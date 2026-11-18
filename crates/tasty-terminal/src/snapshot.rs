@@ -15,15 +15,22 @@ impl TerminalState {
         let mut out: Vec<u8> = Vec::new();
 
         // 모드 복원 — mirror 가 동일 모드를 갖도록 화면 내용보다 먼저 emit.
+        // 재동기화는 같은 mirror 에 snapshot 을 다시 넣으므로 꺼진 모드도 명시적으로 끈다.
+        // 켜진 것만 보내면 끊긴 사이 원본이 끈 마우스 트래킹이 mirror 에 남아 셸에 보고가 찍힌다.
         // alt-screen 이면 alternate surface 로 전환(이후 self.surface() 가 그 surface).
-        if self.is_alternate_screen() {
-            out.extend_from_slice(b"\x1b[?1049h");
-        }
-        if self.application_cursor_keys() {
-            out.extend_from_slice(b"\x1b[?1h");
-        }
-        if self.bracketed_paste() {
-            out.extend_from_slice(b"\x1b[?2004h");
+        let tracking = self.mouse_tracking;
+        for (code, on) in [
+            (1049, self.is_alternate_screen()),
+            (1, self.application_cursor_keys()),
+            (2004, self.bracketed_paste()),
+            (1000, tracking.click),
+            (1002, tracking.cell_motion),
+            (1003, tracking.any_event),
+            (1006, self.sgr_mouse()),
+            (1004, self.focus_tracking()),
+        ] {
+            let suffix = if on { 'h' } else { 'l' };
+            out.extend_from_slice(format!("\x1b[?{code}{suffix}").as_bytes());
         }
 
         // SGR 초기화를 먼저 한다. 같은 mirror에 다시 넣으면 앞 snapshot이 복원한 펜의 배경으로
@@ -72,9 +79,11 @@ impl TerminalState {
         out.extend_from_slice(sgr_for(&self.current_pen).as_bytes());
         let (cx, cy) = surface.cursor_position();
         out.extend_from_slice(format!("\x1b[{};{}H", cy + 1, cx + 1).as_bytes());
-        if !self.cursor_visible() {
-            out.extend_from_slice(b"\x1b[?25l");
-        }
+        out.extend_from_slice(if self.cursor_visible() {
+            b"\x1b[?25h"
+        } else {
+            b"\x1b[?25l"
+        });
 
         out
     }

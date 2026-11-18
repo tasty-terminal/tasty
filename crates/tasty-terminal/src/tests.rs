@@ -1771,6 +1771,30 @@ fn snapshot_as_vt_preserves_alt_screen() {
 }
 
 #[test]
+fn snapshot_as_vt_clears_modes_the_server_turned_off_on_resync() {
+    // 같은 mirror 에 snapshot 을 다시 넣는 재동기화: 끊긴 사이 원본이 끈 모드가 mirror 에 남으면
+    // mirror 가 마우스 보고를 셸에 보낸다.
+    let mut server = test_terminal(20, 4);
+    server
+        .process_bytes(b"\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[?1h\x1b[?25l");
+    let mut mirror = Terminal::new_detached(20, 4);
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::AllMotion);
+    assert!(mirror.sgr_mouse());
+    assert!(!mirror.cursor_visible());
+
+    server
+        .process_bytes(b"\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b[?25h");
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::None);
+    assert!(!mirror.sgr_mouse());
+    assert!(!mirror.focus_tracking());
+    assert!(!mirror.bracketed_paste());
+    assert!(!mirror.application_cursor_keys());
+    assert!(mirror.cursor_visible());
+}
+
+#[test]
 fn alive_check_throttled_within_window() {
     let (mut t, mut pty) = test_pty_terminal(80, 24);
     // In-the-past init: the first process() must check immediately.
