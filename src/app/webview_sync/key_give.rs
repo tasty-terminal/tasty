@@ -44,6 +44,13 @@ pub(crate) fn give_webview_key_focus<W: KeyFocusWebView>(
     if bridge.has_focus_requests() {
         return true;
     }
+    // Linux: 창으로 다시 보낸 키가 눌려 있는 동안 주면 그 키의 반복이 페이지 창에 와 다시 창으로 보내며 X focus 를
+    // 부모로 돌리고, 다음 동기화가 다시 준다. 그 키의 창 뗌(창 경로가 다시 그리게 함)이나 창 소유 상실 뒤 판정한다.
+    #[cfg(any(target_os = "linux", test))]
+    if bridge.window_key_held() {
+        bridge.hold_give();
+        return false;
+    }
     if wv.holds_keyboard_focus() {
         record.judge(sid, None);
         return false;

@@ -77,10 +77,11 @@ impl App {
     }
 
     /// Linux X11: 창 키 경로가 받은 물리 뗌(부모 창이 직접 받은 뗌)을 그 창의 WebView 엇나간 키 표에서 지운다
-    /// (`WebViewKeyBridge::note_window_key_release`, [`physical_release_keycode`]).
+    /// (`WebViewKeyBridge::note_window_key_release`, [`physical_release_keycode`]). 그 뗌으로 미룬 OS 키 포커스 주기를
+    /// 판정할 수 있게 되면 그 창을 다시 그린다.
     #[cfg(target_os = "linux")]
     pub(crate) fn note_window_key_release(
-        &self,
+        &mut self,
         id: winit::window::WindowId,
         event: &winit::event::WindowEvent,
     ) {
@@ -91,9 +92,10 @@ impl App {
         } = event
             && let Some(keycode) =
                 physical_release_keycode(event.state, *is_synthetic, event.physical_key)
-            && let Some(main) = self.view.views.get(&id).and_then(|w| w.as_main())
+            && let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut())
+            && main.webview_key_bridge.note_window_key_release(keycode)
         {
-            main.webview_key_bridge.note_window_key_release(keycode);
+            main.base.mark_dirty();
         }
     }
 

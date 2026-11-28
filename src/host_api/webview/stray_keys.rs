@@ -74,9 +74,14 @@ impl StrayKeys {
     }
 
     /// 창 키 경로가 그 키의 물리 뗌을 받았다(부모 창이 직접 받은 뗌). 부모가 X focus 를 잃을 때 winit 이 합성한 뗌은
-    /// 여기 오지 않는다(키가 아직 눌려 있다).
-    pub(crate) fn released_in_window(&mut self, keycode: u16) {
-        self.owners.remove(&keycode);
+    /// 여기 오지 않는다(키가 아직 눌려 있다). 돌려준 값은 창으로 보낸 키의 뗌이었는지다.
+    pub(crate) fn released_in_window(&mut self, keycode: u16) -> bool {
+        self.owners.remove(&keycode) == Some(Owner::Window)
+    }
+
+    /// 창으로 보낸 키가 아직 눌려 있는지.
+    pub(crate) fn holds_window_key(&self) -> bool {
+        self.owners.values().any(|owner| *owner == Owner::Window)
     }
 
     /// 창이 OS 키 소유를 잃었다. 눌린 키의 뗌이 오지 않을 수 있어 표를 비운다.
@@ -109,8 +114,11 @@ mod tests {
         for window_release in [true, false] {
             let mut keys = StrayKeys::default();
             assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+            assert!(keys.holds_window_key());
             if window_release {
-                keys.released_in_window(X);
+                assert!(keys.released_in_window(X), "창으로 보낸 키의 뗌");
+                assert!(!keys.holds_window_key());
+                assert!(!keys.released_in_window(X), "표에 없는 키");
             }
             let expected = if window_release {
                 StrayRoute::Page

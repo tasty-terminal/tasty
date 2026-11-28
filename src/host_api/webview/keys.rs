@@ -399,6 +399,9 @@ pub struct WebViewKeyBridge {
     /// (`take_focus_returned`).
     #[cfg(any(target_os = "linux", test))]
     focus_returned: RefCell<Vec<u32>>,
+    /// 창으로 다시 보낸 키가 눌려 있어 OS 키 포커스 주기를 미뤘다(`hold_give`).
+    #[cfg(any(target_os = "linux", test))]
+    give_held: std::cell::Cell<bool>,
 }
 
 impl WebViewKeyBridge {
@@ -557,16 +560,33 @@ impl WebViewKeyBridge {
         self.key_holder.set(holder);
     }
 
-    /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 표 정리, `StrayKeys::released_in_window`).
+    /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 표 정리, `StrayKeys::released_in_window`). 돌려준
+    /// 값은 미룬 OS 키 포커스 주기를 이제 판정할 수 있는지다: 주기를 미뤘고 창으로 보낸 키가 더 눌려 있지 않다. 키를
+    /// 받은 페이지 창이 뗌을 창으로 보냈으면 표는 이미 지워졌고 다시 보낸 뗌이 여기 온다.
     #[cfg(any(target_os = "linux", test))]
-    pub fn note_window_key_release(&self, keycode: u16) {
-        self.stray.borrow_mut().released_in_window(keycode);
+    pub fn note_window_key_release(&self, keycode: u16) -> bool {
+        let mut stray = self.stray.borrow_mut();
+        stray.released_in_window(keycode);
+        !stray.holds_window_key() && self.give_held.replace(false)
+    }
+
+    /// 창으로 다시 보낸 키가 눌려 있어 OS 키 포커스 주기를 미뤘다. 그 키의 창 뗌이 다시 판정하게 한다.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn hold_give(&self) {
+        self.give_held.set(true);
+    }
+
+    /// 창으로 다시 보낸 키가 아직 물리적으로 눌려 있는지(`StrayKeys::holds_window_key`).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn window_key_held(&self) -> bool {
+        self.stray.borrow().holds_window_key()
     }
 
     /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 엇나간 키 표를 비운다.
     #[cfg(any(target_os = "linux", test))]
     pub fn clear_stray_keys(&self) {
         self.stray.borrow_mut().clear();
+        self.give_held.set(false);
     }
 
     /// 엇나간 키를 보내려고 X focus 를 부모 창으로 돌린 surface 들을 꺼낸다.

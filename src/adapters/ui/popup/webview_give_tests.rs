@@ -1149,3 +1149,69 @@ fn a_focus_returned_for_a_stray_key_counts_as_a_release_attempt() {
     sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 2, "회수 시도 사건으로 다시 판정했다");
 }
+
+/// L8b: [L 에 준 뒤 R 의 x 누름을 창으로 보냄, x 반복이 L 페이지 창에 와 창으로 보내며 X focus 를 부모로 돌림]에서
+/// x 가 눌린 동안은 다시 주지 않고, 창 경로가 x 의 뗌을 받은 뒤 첫 동기화에서 한 번 준다. 뗌은 부모 창이 직접 받거나
+/// (`via_page` 거짓) 페이지 창이 받아 창으로 보낸 것이다(표는 그때 이미 지워짐). 창으로 보낸 키가 둘이면 마지막 뗌
+/// 뒤다. 창 소유를 잃어도 표를 비워 다시 Owned 가 된 동기화에서 준다.
+#[test]
+fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 53;
+    const Y: u16 = 29;
+    for via_page in [false, true] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        let returned = |state: &mut RequestContext| {
+            l.holds.set(false);
+            bridge.note_focus_returned(SURFACE_L);
+            crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(
+                state, &bridge,
+            );
+        };
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1);
+        assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
+        assert_eq!(bridge.stray_route(SURFACE_R, Y, true), StrayRoute::Window);
+        for _ in 0..3 {
+            assert_eq!(bridge.stray_route(SURFACE_L, X, true), StrayRoute::Window);
+            returned(&mut state);
+            sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+            assert_eq!(l.gives.get(), 1, "창으로 보낸 키가 눌린 동안 주지 않는다");
+        }
+        let release = |key: u16| {
+            if via_page {
+                assert_eq!(
+                    bridge.stray_route(SURFACE_L, key, false),
+                    StrayRoute::Window
+                );
+            }
+            bridge.note_window_key_release(key)
+        };
+        assert!(!release(Y), "x 가 아직 눌려 있다 via_page={via_page}");
+        assert!(release(X), "via_page={via_page}");
+        assert!(
+            !bridge.note_window_key_release(X),
+            "한 번만 다시 판정하게 한다"
+        );
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "뗀 뒤 첫 동기화에서 한 번 준다");
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2);
+
+        // 뗌 대신 창 소유 상실.
+        assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
+        returned(&mut state);
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2);
+        l.sample.set(WindowSample::NotOwned);
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert!(!bridge.window_key_held(), "창 소유를 잃으면 표를 비운다");
+        l.sample.set(WindowSample::Owned);
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 3, "창 소유를 되찾은 동기화에서 준다");
+    }
+}
