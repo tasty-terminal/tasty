@@ -139,7 +139,13 @@ fn hold_at_the_gate(dir: &Path, script: &str) {
     })));
     let mut cmd = Command::new("sh");
     cmd.args(["-c", script]).process_group(0);
-    let _unused = super::super::host_watch::spawn_watched(cmd);
+    // 보통은 훅이 기다리는 동안 SIGKILL 을 받아 여기 오지 않는다. 왔는데 실패했으면 부모가
+    // host.out 에서 읽도록 stderr 에 적고, 호스트 역할 프로세스를 실패로 끝낸다.
+    if let Err(e) = super::super::host_watch::spawn_watched(cmd) {
+        use std::io::Write as _;
+        writeln!(io::stderr(), "spawn_watched in the host role: {e}").expect("write stderr");
+        std::process::exit(1);
+    }
 }
 
 fn host_output(dir: &Path) -> String {
