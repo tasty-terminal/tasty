@@ -24,7 +24,7 @@
 - **플러그인 pane의 공용 Button이 Space·Enter를 뗀 뒤 눌린 모양으로 남지 않는다.** 호스트는 pane의 egui-mesh surface에 키 뗌을 보내지 않으므로, plugin SDK가 surface frame을 뗌 없는 표면 문맥(`tasty_ui_widgets::press_only_keys_ctx`)으로 그리고 Button은 그 안에서 눌림 모양을 누른 frame에만 그린다. Button이 그 frame에서 다시 그리기를 요청하므로 플러그인이 그 키를 같은 frame에 소비해도 다음 입력을 기다리지 않고 모양이 풀린다. 클릭 동작과 팝업의 눌림 모양(뗌까지 유지)은 그대로다.
 ### Added
 
-- **macOS hang 보고서의 `=== Load ===` 절이 값으로 채워진다.** `~/.tasty/crash-reports/hang-*.log`에 부하 평균, 프로세스·메인 스레드 CPU, 메인 스레드 실행 상태, 비자발 문맥 전환, major page fault, 메인 스레드 우선순위·nice·darwinbg 여부, 스택 표본이 나온다. 전에는 창 상태와 워치독 폴링 간격을 뺀 줄이 `unavailable (not supported on this OS)`였다. 첫 보고 때 `/usr/bin/sample`로 2초 동안 뜬 메인 스레드 스택이 보고서와 같은 이름의 `hang-<시각>.sample.txt`로 남는다(600초에 한 번).
+- **macOS hang 보고서의 `=== Load ===` 절이 값으로 채워진다.** `~/.tasty/crash-reports/hang-*.log`에 부하 평균, 프로세스·메인 스레드 CPU, 메인 스레드 실행 상태, 비자발 문맥 전환, major page fault, 메인 스레드 우선순위·nice·darwinbg 여부, 스택 표본 파일 위치가 나온다. 전에는 창 상태와 워치독 폴링 간격을 뺀 줄이 `unavailable (not supported on this OS)`였다. 보고서를 쓸 때 직전 표본을 시작한 지 600초가 지났으면 `/usr/bin/sample`로 모든 스레드의 스택을 2초 동안 떠서 보고서와 같은 이름의 `hang-<시각>.sample.txt`에 남긴다. 파일은 보고서보다 약 2초 늦게 생길 수 있고, 그 600초 안의 다른 보고서에는 표본이 없다. 표본을 시작하지 못하면 `Stack sample` 줄에 이유가 `unavailable (…)`로 적힌다.
 
 ## [0.14.2] - 2026-11-28
 
