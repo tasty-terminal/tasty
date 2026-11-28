@@ -39,8 +39,17 @@ pub(super) struct EditGuard {
     armed: Rc<RefCell<VecDeque<Armed>>>,
     /// 확장이 소유하는 조합. 무장할 때 더하고, 바인딩이 아닌 키로 다시 눌리면 지운다.
     claims: Rc<RefCell<std::collections::HashSet<ArmKey>>>,
-    /// 확장이 무장 상한을 넘어 순서 경로를 닫은 page. 그 page가 사는 동안 바인딩 편집 키는 명령 없이 막는다.
+    /// 확장이 무장 상한을 넘어 순서 경로를 닫은 page. 확장이 다시 열었다고 알릴 때까지 그 page의 바인딩 편집
+    /// 키는 명령 없이 막는다.
     overflowed: Rc<Cell<Option<u64>>>,
+    /// 닫을 때까지 보낸 마지막 무장 번호. 닫은 뒤에는 무장을 보내지 않으므로 이 번호까지의 넘침 응답은 모두
+    /// 이번 닫힘의 것이다.
+    closed_through: Rc<Cell<u64>>,
+    /// 다시 연 닫힘의 `closed_through`. 이 번호 이하 무장의 넘침 응답은 다시 열기 전 것이라 다시 닫지 않는다.
+    /// 그 응답은 다시 열림 알림보다 늦게 올 수 있다.
+    reopened_through: Rc<Cell<u64>>,
+    /// 확장이 알린 지금 닫힘의 회차. 그 회차의 다시 여는 키를 보낸다.
+    closure: Rc<Cell<u32>>,
 }
 
 struct Armed {
@@ -93,15 +102,39 @@ impl EditGuard {
         }
     }
 
-    /// 확장이 이 page의 순서 경로를 닫았다. 기다리는 무장을 모두 버린다.
-    fn overflow(&self, page: u64) {
-        if self.overflowed.replace(Some(page)) != Some(page) {
-            tracing::warn!(
-                "webview: more than 64 edit keys waited, so bound edit keys do nothing in this view \
-                 until it is closed and opened again"
-            );
+    /// 확장이 무장 `nonce`를 넘침으로 거절했다. 이번에 처음 닫았으면 기다리는 무장을 모두 버리고 true를
+    /// 돌려준다(호출한 곳이 다시 여는 키를 보낸다). 이미 닫혔거나 다시 열기 전 응답이면 그 무장만 지운다.
+    fn overflow(&self, page: u64, nonce: u64, closure: u32) -> bool {
+        if nonce <= self.reopened_through.get() || self.overflowed.get() == Some(page) {
+            self.remove_armed(nonce);
+            return false;
         }
+        self.overflowed.set(Some(page));
+        self.closure.set(closure);
+        self.closed_through.set(self.arm_nonce.get());
+        tracing::warn!(
+            "webview: more than 64 edit keys waited, so bound edit keys do nothing in this view \
+             until the keys already sent have passed"
+        );
         self.disarm("edit keys overflowed");
+        true
+    }
+
+    /// 확장이 이 page의 `closure`번째 닫힘을 다시 열었다. 그 뒤에 무장하는 키는 자기 키만 가져간다.
+    fn reopen(&self, page: u64, closure: u32) {
+        if self.overflowed.get() != Some(page) || self.closure.get() != closure {
+            return;
+        }
+        self.overflowed.set(None);
+        self.reopened_through.set(self.closed_through.get());
+        tracing::info!(
+            "webview: the edit keys that waited have passed; bound edit keys work again"
+        );
+    }
+
+    /// 지금도 `page`가 `closure`번째 닫힘에 닫혀 있다. 아니면 예약한 다시 여는 키를 보내지 않는다.
+    fn awaits_reopen(&self, page: u64, closure: u32) -> bool {
+        self.overflowed.get() == Some(page) && self.closure.get() == closure
     }
 
     fn is_overflowed(&self, page: u64) -> bool {
@@ -199,6 +232,7 @@ fn command_name(action: WebViewEditAction) -> &'static str {
 /// 막도록 키를 소비한다), 다른 명령은 바로 실행한다. 함께 돌려주는 번호는 [`echo_arm`]의 무장 번호다.
 pub(super) fn run_key_action(
     webview: &WebView,
+    event: &gtk::gdk::EventKey,
     action: WebViewEditAction,
     key: Option<ArmKey>,
     guard: &EditGuard,
@@ -207,6 +241,8 @@ pub(super) fn run_key_action(
     let command = command_name(action);
     let page = webview.page_id();
     if guard.is_overflowed(page) {
+        // 앞서 보낸 다시 여는 키가 페이지에 막혔을 수 있으므로 누를 때마다 다시 보낸다.
+        queue_reopen_key(webview, event, guard, page, guard.closure.get());
         note(command, "not run (edit keys overflowed in this view)");
         return (Propagation::Stop, None);
     }
@@ -217,9 +253,15 @@ pub(super) fn run_key_action(
             guard.claims.borrow_mut().insert(key);
             let guard = guard.clone();
             let needs_range = matches!(action, WebViewEditAction::Copy | WebViewEditAction::Cut);
+            let target = webview.clone();
+            let template = event.clone();
             selection::arm(webview, nonce, key, needs_range, move |armed| match armed {
                 Ok(()) => {}
-                Err(QueryError::Overflow) => guard.overflow(page),
+                Err(QueryError::Overflow { closure }) => {
+                    if guard.overflow(page, nonce, closure) {
+                        queue_reopen_key(&target, &template, &guard, page, closure);
+                    }
+                }
                 Err(e) => {
                     if guard.remove_armed(nonce) {
                         tracing::warn!(
@@ -247,6 +289,25 @@ pub(super) fn run_key_action(
     }
 }
 
+/// 다시 여는 키를 다음 루프에서 WebKit 입력 큐에 넣는다. 키 콜백 안에서 다른 키를 다시 들여보내지 않는다. 그 사이
+/// 다시 열렸거나 WebView의 page가 바뀌었으면 보내지 않는다.
+fn queue_reopen_key(
+    webview: &WebView,
+    event: &gtk::gdk::EventKey,
+    guard: &EditGuard,
+    page: u64,
+    closure: u32,
+) {
+    let webview = webview.clone();
+    let event = event.clone();
+    let guard = guard.clone();
+    gtk::glib::idle_add_local_once(move || {
+        if webview.page_id() == page && guard.awaits_reopen(page, closure) {
+            selection::send_reopen_key(&webview, &event, closure);
+        }
+    });
+}
+
 /// 무장한 키 중 확장이 막지 않고 엔진·페이지로 넘길 수 있는 키의 무장 번호. 범위 선택이 필요한 Copy·Cut만
 /// 해당하며, 다른 동작은 확장이 늘 기본 동작을 막아 WebKit이 반송하지 않는다.
 pub(super) fn echo_arm(action: WebViewEditAction, nonce: u64) -> Option<u64> {
@@ -271,6 +332,12 @@ pub(super) fn on_view_message(
         Some(ViewMessage::Ready { page }) => {
             if page == webview.page_id() {
                 guard.ready.set(Some(page));
+            }
+            true
+        }
+        Some(ViewMessage::Reopen { page, closure }) => {
+            if page == webview.page_id() {
+                guard.reopen(page, closure);
             }
             true
         }
@@ -429,22 +496,87 @@ mod tests {
         assert!(guard.take_armed(e).is_none(), "폐기는 무장을 버린다");
     }
 
-    /// 상한을 넘으면 그 page의 무장을 모두 버리고, 같은 page에서는 계속 닫혀 있다. 새 page는 영향이 없다.
+    /// 상한을 넘으면 그 page의 무장을 모두 버리고, 다시 열림 알림 전까지 같은 page에서는 닫혀 있다. 새 page는
+    /// 영향이 없다.
     #[test]
     fn an_overflow_closes_the_page_and_drops_every_arm() {
         let guard = EditGuard::default();
         let old = guard.push_armed(WebViewEditAction::Copy, Box::new(|| false));
-        guard.push_armed(WebViewEditAction::Paste, Box::new(|| false));
-        guard.overflow(5);
+        let refused = guard.push_armed(WebViewEditAction::Paste, Box::new(|| false));
+        assert!(
+            guard.overflow(5, refused, 1),
+            "처음 닫을 때 다시 여는 키를 보낸다"
+        );
         assert!(guard.armed.borrow().is_empty());
         assert!(
             guard.take_armed(old).is_none(),
             "닫히기 전 무장의 키 답도 실행하지 않는다"
         );
         assert!(guard.is_overflowed(5));
+        assert!(
+            !guard.overflow(5, old, 1),
+            "같은 닫힘의 다른 거절은 다시 닫지 않는다"
+        );
         guard.unready();
         assert!(guard.is_overflowed(5), "문서가 바뀌어도 열리지 않는다");
         assert!(!guard.is_overflowed(6), "다시 만든 page는 순서 경로를 쓴다");
+    }
+
+    /// 다시 열림은 지금 닫힘의 회차일 때만 연다. 다시 연 뒤에 늦게 온 그 닫힘의 거절은 다시 닫지 않고 새 무장도
+    /// 지우지 않으며, 그 뒤 새 무장의 넘침은 새 닫힘이다.
+    #[test]
+    fn a_reopen_opens_only_its_closure_and_later_replies_of_it_are_stale() {
+        let guard = EditGuard::default();
+        let never = || -> Blocked { Box::new(|| false) };
+        let a = guard.push_armed(WebViewEditAction::Paste, never());
+        let b = guard.push_armed(WebViewEditAction::Paste, never());
+        assert!(guard.overflow(5, b, 1));
+        assert!(
+            guard.awaits_reopen(5, 1),
+            "닫힌 page에는 예약한 다시 여는 키를 보낸다"
+        );
+        assert!(
+            !guard.awaits_reopen(6, 1),
+            "다른 page로 바뀌었으면 보내지 않는다"
+        );
+        assert!(!guard.awaits_reopen(5, 2), "다른 회차의 키는 보내지 않는다");
+        guard.reopen(5, 0);
+        assert!(
+            guard.is_overflowed(5),
+            "앞선 회차의 다시 열림은 열지 않는다"
+        );
+        guard.reopen(6, 1);
+        assert!(
+            guard.is_overflowed(5),
+            "다른 page의 다시 열림은 열지 않는다"
+        );
+        guard.reopen(5, 1);
+        assert!(!guard.is_overflowed(5));
+        assert!(
+            !guard.awaits_reopen(5, 1),
+            "다시 열린 뒤에는 예약한 다시 여는 키를 보내지 않는다"
+        );
+
+        let c = guard.push_armed(WebViewEditAction::Paste, never());
+        assert!(
+            !guard.overflow(5, a, 1),
+            "다시 열기 전에 보낸 무장의 늦은 거절은 다시 닫지 않는다"
+        );
+        assert!(!guard.is_overflowed(5));
+        assert!(
+            guard.take_armed(c).is_some(),
+            "늦은 거절은 새 무장을 지우지 않는다"
+        );
+
+        let d = guard.push_armed(WebViewEditAction::Paste, never());
+        assert!(guard.overflow(5, d, 2), "새 무장의 넘침은 새 닫힘이다");
+        guard.reopen(5, 1);
+        assert!(
+            guard.is_overflowed(5),
+            "지난 회차의 다시 열림은 새 닫힘을 열지 않는다"
+        );
+        guard.reopen(5, 2);
+        assert!(!guard.is_overflowed(5));
     }
 
     /// 거절·실패는 그 무장만 지우고, 키 답은 앞선 무장까지 버린다.

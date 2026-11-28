@@ -19,6 +19,10 @@ pub(super) fn connect(
     key_replay: Rc<KeyReplay>,
 ) {
     webview.connect_key_press_event(move |wv, ev| {
+        // 넘친 page를 다시 여는 키는 Tasty가 넣은 키다. 판정하지 않고 확장으로 보낸다.
+        if selection::is_reopen_key(*ev.keyval(), ev.state(), ev.hardware_keycode()) {
+            return gtk::glib::Propagation::Proceed;
+        }
         // WebKit 기본 처리 전에 Super 계열을 DOM metaKey로 보이게 한다. UI 분류에는 영향이 없다.
         selection::add_meta_for_webkit(ev);
         // host가 처리하지 못해 다시 넣은 키와 페이지가 처리하지 않아 WebKit이 다시 보낸 키는 판정하지 않고
@@ -48,7 +52,7 @@ pub(super) fn connect(
             let blocked: edit::Blocked = Box::new(move || gate.edit_reply_blocked(surface_id));
             let arm_key = selection::ArmKey::from_gdk(ev.keyval(), ev.state());
             let (propagation, echo_arm) =
-                edit::run_key_action(wv, action, arm_key, &edit_guard, blocked);
+                edit::run_key_action(wv, ev, action, arm_key, &edit_guard, blocked);
             if let Some(arm) = echo_arm {
                 // 범위 선택이 없는 Copy·Cut은 확장이 엔진·페이지로 넘기고, 처리되지 않으면 WebKit이 다시 보낸다.
                 // 그 반송이 다시 무장하지 않게 한다. 확장이 범위가 있어 처리했다고 답하면 표지를 지운다.
