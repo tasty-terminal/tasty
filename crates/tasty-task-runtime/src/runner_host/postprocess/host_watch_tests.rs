@@ -372,18 +372,25 @@ fn releasing_the_watch_sends_no_signal() {
     assert!(untouched, "해제한 감시자가 그룹에 신호를 보냈다");
 }
 
-/// 그룹에 보내는 신호: 공통 목록의 USR1, Linux 에만 있는 PWR, 실시간 신호 하나.
-fn group_signals() -> [i32; 3] {
-    [libc::SIGUSR1, libc::SIGPWR, libc::SIGRTMIN()]
+/// 그룹에 보내는 신호: 공통 목록의 USR1, Linux 에만 있는 PWR·STKFLT, 실시간 신호의 처음과 끝.
+fn group_signals() -> [i32; 5] {
+    [
+        libc::SIGUSR1,
+        libc::SIGPWR,
+        libc::SIGSTKFLT,
+        libc::SIGRTMIN(),
+        libc::SIGRTMAX(),
+    ]
 }
 
 /// 후처리가 그룹에 보낸 신호에 감시자는 끝나지 않고, 그 뒤 호스트가 끝나면 그룹을 끝낸다.
 #[test]
 fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     let signals = group_signals();
+    let numbers: Vec<String> = signals.iter().map(i32::to_string).collect();
     let leader = spawn_group(&format!(
-        "trap '' {} {} {}; while :; do sleep 0.05; done",
-        signals[0], signals[1], signals[2]
+        "trap '' {}; while :; do sleep 0.05; done",
+        numbers.join(" ")
     ));
     let pgid = leader.id() as i32;
     let mut watch = HostWatch::start(pgid).unwrap();
