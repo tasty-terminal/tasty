@@ -54,7 +54,8 @@ fn the_holder_give_runs_once_after_the_reveal() {
     assert!(settle < consume, "표시 결정을 넘긴 뒤 주기를 판정한다");
 
     // 제품에서 주기 판정을 부르는 자리는 위 한 곳, backend 호출은 주기 판정 안 한 곳뿐이다. 이름으로 세므로 가변
-    // 참조를 변수에 담아 부르거나 함수를 값으로 넘겨도 센다. 정의와 trait 위임(`KeyFocusWebView` 의 제품 구현)은 뺀다.
+    // 참조를 변수에 담아 부르거나 함수를 값으로 넘겨도 센다. 정의는 빼고, trait 위임(`KeyFocusWebView` 의 제품 구현)은
+    // 그 impl 블록의 그 메서드 한 곳만 뺀다.
     let (mut callers, mut backend) = (0, 0);
     let mut stack = vec![repo_root().join("src")];
     while let Some(dir) = stack.pop() {
@@ -77,9 +78,7 @@ fn the_holder_give_runs_once_after_the_reveal() {
                 - src.matches("fngive_webview_key_focus<").count();
             backend += src.matches("give_keyboard_focus").count()
                 - src.matches("fngive_keyboard_focus(").count()
-                - src
-                    .matches("PlatformWebView::give_keyboard_focus(self)")
-                    .count();
+                - delegations(&path, &src);
         }
     }
     assert_eq!(callers, 1, "주기 판정의 제품 호출 자리가 하나가 아니다");
@@ -114,4 +113,66 @@ fn the_holder_give_runs_once_after_the_reveal() {
         queue < give_body.find(&wrapped).unwrap(),
         "대기열 확인이 호출 뒤다"
     );
+}
+
+/// trait 위임이 있는 파일과 impl 블록, 그 안의 위임 메서드(공백·주석을 뺀 꼴).
+const DELEGATION_FILE: &str = "src/app/webview_sync/key_release.rs";
+const DELEGATION_IMPL: &str = "implKeyFocusWebViewforcrate::webview::PlatformWebView{";
+const DELEGATION_FN: &str = "fngive_keyboard_focus(&self)->crate::webview::GiveOutcome{crate::webview::PlatformWebView::give_keyboard_focus(self)}";
+
+/// 그 파일에서 backend 호출 수에서 뺄 trait 위임 호출 수. 위임 파일의 위임 impl 블록 안에 위임 메서드가 한 번 있으면
+/// 1, 다른 파일은 0 이다. 같은 철자의 호출이 다른 자리(다른 impl·다른 파일)에 있으면 빼지 않아 집계에 든다.
+fn delegations(path: &std::path::Path, src: &str) -> usize {
+    if path != repo_root().join(DELEGATION_FILE) {
+        return 0;
+    }
+    let block = impl_block(src, DELEGATION_IMPL).expect("trait 위임 impl 블록");
+    assert_eq!(
+        block.matches(DELEGATION_FN).count(),
+        1,
+        "trait 위임 메서드는 위임 impl 블록에 한 번이다"
+    );
+    1
+}
+
+/// `header`(여는 중괄호까지)로 시작하는 블록의 본문. 헤더는 한 번이어야 한다.
+fn impl_block<'a>(src: &'a str, header: &str) -> Option<&'a str> {
+    assert!(
+        src.matches(header).count() <= 1,
+        "`{header}` 가 둘 이상이다"
+    );
+    let start = src.find(header)? + header.len();
+    let mut depth = 1usize;
+    for (i, c) in src[start..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&src[start..start + i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// 위임 예외는 위임 impl 블록 안의 그 메서드에만 걸린다: 다른 impl 의 같은 철자 호출은 빼지 않는다.
+#[test]
+fn the_delegation_exception_covers_only_its_impl_block() {
+    let delegation = repo_root().join(DELEGATION_FILE);
+    let other = repo_root().join("src/host_api/webview/windows/key_give.rs");
+    let body = format!("{DELEGATION_IMPL}{DELEGATION_FN}}}");
+    assert_eq!(delegations(&delegation, &body), 1);
+    assert_eq!(delegations(&other, &body), 0, "다른 파일");
+    let outside = format!(
+        "{body}implFooforcrate::webview::PlatformWebView{{fnf(&self){{crate::webview::PlatformWebView::give_keyboard_focus(self);}}}}"
+    );
+    assert_eq!(
+        delegations(&delegation, &outside),
+        1,
+        "다른 impl 의 호출은 빼지 않는다"
+    );
+    assert_eq!(impl_block("a{b{c}d}e", "a{"), Some("b{c}d"));
 }
