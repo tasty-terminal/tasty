@@ -804,6 +804,8 @@ mod theme_changed_after_install;
 
 #[cfg(test)]
 mod popover_frame_call_sites;
+#[cfg(test)]
+mod popup_focus_edge_unread;
 
 #[cfg(test)]
 mod port_scan_proxy_clone_order;
