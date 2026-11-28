@@ -213,7 +213,7 @@ Stack sample: unavailable (not supported on this OS)
   - macOS는 프로세스 값을 `getrusage`·`getloadavg`로, 메인 스레드 값을 `thread_info`로 읽는다. `Main thread state`는 `running`·`waiting`·`uninterruptible` 같은 Mach 실행 상태이고 `wchan`은 없다. `Scheduling`은 메인 스레드의 현재·기본·최대 우선순위, 프로세스 nice, 백그라운드(darwinbg) 등급 여부다.
   - Windows는 아직 수집하지 않아 `Watchdog poll interval`과 `Window`를 뺀 줄이 `unavailable (not supported on this OS)`다.
 - **스택 표본(macOS)**: 앱 실행 뒤 첫 hang 보고서가 표본을 시도하고, 그 뒤에는 직전 시도부터 600초(`STACK_SAMPLE_EVERY`)가 지난 보고서만 시도한다. 시도가 실패해도 그 시각부터 센다. 시도할 때는 보고서보다 먼저 `/usr/bin/sample <pid> 2 -file <보고서와 같은 이름의 hang-<시각>.sample.txt>`를 띄우고 기다리지 않는다. 표본 도구가 수 초 동안 CPU를 쓰기 때문에 그 600초 안에 쓴 다른 보고서에는 표본이 없고 `unavailable (not taken: ...)`이 적힌다. 표본 도구나 그 자식을 거둘 스레드를 시작하지 못하면 `unavailable (<이유>)`를 적고 `tasty::stall` warn을 남긴다. 표본은 메인 스레드를 포함한 프로세스의 모든 스레드를 2초 동안 뜬 것이고 그 뒤에 파일로 써지므로, 파일은 보고서보다 약 2초 늦게 생길 수 있다. 표본 도구가 실패로 끝나면 warn을 남긴다.
-  - 배포본도 함수 이름 표가 남아([배포본의 심볼](#배포본의-심볼)) 표본에 함수 이름이 나오고 파일·줄 번호는 나오지 않는다. `Stack sample` 줄에는 실행 파일의 로드 주소와 slide를 함께 적는다. 이름 표에 없어 주소로만 나오는 프레임을 머리의 `Version`과 같은 빌드와 대조할 때 쓴다. debug 빌드의 표본에도 함수 이름이 나온다.
+  - 배포본도 함수 이름 표가 남아([배포본의 심볼](#배포본의-심볼)) 표본에 Tasty 함수 이름이 나온다. `Stack sample` 줄에는 실행 파일의 로드 주소와 slide를 함께 적는다. 이름 표에 없어 주소로만 나오는 프레임을 머리의 `Version`과 같은 빌드와 대조할 때 쓴다. debug 빌드의 표본에도 함수 이름이 나온다.
   - Linux는 `Main thread state`와 `wchan`까지가 범위이고 Linux·Windows 스택 표본은 다루지 않는다.
 
 - `Render phase`는 현재 계측 구간이다. `acquire`/`submit`/`present`/`configure`도 드라이버 원인을 확정하는 증거는 아니다. 콜백 바깥에서는 `none`이며 `Last callback`과 `Last recorded render phase`는 나이를 함께 표시한 과거 관측이다. 이를 현재 GPU/IME 호출의 스택으로 해석하지 않는다.
