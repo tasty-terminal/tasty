@@ -1,7 +1,9 @@
 //! 시험이 프로세스 종료를 확인하는 판정과, 시험이 실패해도 띄운 프로세스를 남기지 않는 가드.
 //! 판정은 한 번 true가 되면 false로 돌아가지 않는다.
 
-use std::process::{Child, ChildStdin, ExitStatus};
+use std::process::Child;
+#[cfg(target_os = "linux")]
+use std::process::{ChildStdin, ExitStatus};
 
 /// 끝났거나 회수를 기다리거나 회수되는 중이다. `/proc`가 없는 macOS는 `kill(pid, 0)`으로 보므로
 /// 좀비를 남았다고 본다.
@@ -20,7 +22,9 @@ pub(crate) struct OwnedChild {
     group: bool,
 }
 
+/// 그룹을 만들지 않는 자식과 회수·조회 메서드는 Linux 전용 시험(`/proc` 를 읽는 시험)에서만 쓴다.
 impl OwnedChild {
+    #[cfg(target_os = "linux")]
     pub(crate) fn new(child: Child) -> Self {
         Self {
             child: Some(child),
@@ -36,6 +40,7 @@ impl OwnedChild {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn id(&self) -> u32 {
         self.child
             .as_ref()
@@ -43,17 +48,20 @@ impl OwnedChild {
             .id()
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn take_stdin(&mut self) -> Option<ChildStdin> {
         self.child.as_mut()?.stdin.take()
     }
 
     /// 끝나기를 기다려 회수한다. 그 뒤로는 버려도 아무것도 하지 않는다.
+    #[cfg(target_os = "linux")]
     pub(crate) fn wait(&mut self) -> ExitStatus {
         let mut child = self.child.take().expect("the child is not reaped yet");
         child.wait().expect("reap the child")
     }
 
     /// 끝났으면 회수하고 상태를 돌려준다.
+    #[cfg(target_os = "linux")]
     pub(crate) fn try_wait(&mut self) -> Option<ExitStatus> {
         let child = self.child.as_mut()?;
         let status = child.try_wait().expect("poll the child")?;
