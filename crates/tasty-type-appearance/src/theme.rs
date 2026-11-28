@@ -1277,13 +1277,14 @@ impl Theme {
         *self = next;
     }
 
-    /// is_light 플래그를 바꾸고 hover/active/separator 를 재도출.
+    /// is_light 플래그를 바꾸고 hover/active/separator 와 파생 잉크 대비 맞춤을 재도출.
     pub fn set_is_light(&mut self, is_light: bool) {
         let (h, a, s) = derive_overlays(is_light);
         self.is_light = is_light;
         self.hover_overlay = h;
         self.active_overlay = a;
         self.separator = s;
+        self.refit_inks();
     }
 
     /// 색상만 ThemeColors로 모은다. 프로세스 간 전달 후 배율과 설정을 별도로 적용할 수 있다.
