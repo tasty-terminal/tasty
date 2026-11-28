@@ -419,6 +419,10 @@ tempfile = "3"
 # 호스트의 런타임 샘플링은 tasty-host-plugin이 별도 의존성으로 사용한다.
 sysinfo = "0.35"
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# X11 커서 재진입 시험이 winit 창의 XI2 Motion 을 따로 구독해 서버가 낸 motion 을 확인한다.
+x11rb = { version = "0.13", features = ["xinput"] }
+
 # gui_common이 GUI 선택 의존성을 사용하므로 headless 테스트에서 제외한다.
 [[test]]
 name = "gui_tests"
