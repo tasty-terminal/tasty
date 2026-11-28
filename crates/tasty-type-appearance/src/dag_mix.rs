@@ -2,6 +2,7 @@
 //! bg-panel 에 섞는 color-mix 식이라 생성기가 건너뛴다. 디자인 JSON의 해당 식이 바뀌면 함께
 //! 갱신해야 한다. 채움과 transparent와 섞는 테두리 모두 반투명 강조색에서도 정본 color-mix의 알파 규칙을
 //! 따르도록 `mix_srgb_premultiplied`로 섞는다(테두리는 강조색 알파에 비율을 곱한다).
+//! block 채움은 바탕이라 파생 잉크의 대비 맞춤을 받지 않는다. 잉크 접근자 대신 그 정본 함수를 섞는다.
 
 use crate::color::HexColor;
 use crate::state_ink::CSS_TRANSPARENT;
@@ -77,19 +78,27 @@ impl Theme {
     /// `component.dag-status-waiting-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_waiting_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.glyph_dim_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(self.glyph_dim_raised_canonical(), 55, self.surface_raised())
     }
 
     /// `component.dag-status-ready-block-bg` = accent-info-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_ready_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_info_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_info_raised_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 
     /// `component.dag-status-running-block-bg` = accent-primary-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_running_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_primary_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_primary_raised_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 
     /// `component.dag-status-succeeded-block-bg` = accent-success-raised 55% + surface-raised.
@@ -107,31 +116,43 @@ impl Theme {
     /// `component.dag-status-cancelled-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_cancelled_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.glyph_dim_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(self.glyph_dim_raised_canonical(), 55, self.surface_raised())
     }
 
     /// `component.dag-status-skipped-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_skipped_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.glyph_dim_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(self.glyph_dim_raised_canonical(), 55, self.surface_raised())
     }
 
     /// `component.dag-status-unknown-block-bg` = accent-warning-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_unknown_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_warning_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_warning_raised_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 
     /// `component.dag-status-partially-failed-block-bg` = accent-attention-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_partially_failed_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_attention_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_attention_raised_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 
     /// `component.dag-phase-awaiting-block-bg` = accent-warning-strong 55% + surface-raised.
     #[inline]
     pub fn dag_phase_awaiting_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_warning_strong(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_warning_strong_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 }
 

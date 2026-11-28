@@ -120,6 +120,27 @@ pub(crate) fn search(
     })
 }
 
+/// 대상 접근자를 정본 함수와 공개 접근자로 나눈다. 공개 접근자는 맞춘 값이 있으면 그 값,
+/// 없으면 정본 함수의 값을 돌려준다. 맞춤 계산은 정본 함수만 부른다.
+macro_rules! fitted_inks {
+    ($($name:ident => $canonical:ident, $target:ident;)*) => {
+        impl $crate::theme::Theme {
+            $(
+                #[doc = concat!(
+                    "`Theme::", stringify!($canonical), "`의 값을 page 등급에 맞춘 값. ",
+                    "맞출 필요가 없거나 맞출 수 없으면 정본 값이다."
+                )]
+                #[inline]
+                pub fn $name(&self) -> $crate::color::HexColor {
+                    self.fitted_ink($crate::ink_fit::InkTarget::$target)
+                        .unwrap_or_else(|| self.$canonical())
+                }
+            )*
+        }
+    };
+}
+pub(crate) use fitted_inks;
+
 /// 칸 표가 바탕 층이나 보호 칸 잉크를 읽는 함수.
 pub type Read = fn(&Theme) -> HexColor;
 
@@ -190,44 +211,46 @@ fn canonical(target: InkTarget, theme: &Theme) -> HexColor {
         InkTarget::AccentWarningGlyph => theme.accent_warning_glyph(),
         InkTarget::AccentDangerRaised => theme.accent_danger_raised(),
         InkTarget::NotifyWarningFg => theme.notify_warning_fg(),
-        InkTarget::TextOnActive => theme.text_on_active(),
-        InkTarget::AccentPrimaryOnActive => theme.accent_primary_on_active(),
-        InkTarget::AccentWarningRaised => theme.accent_warning_raised(),
-        InkTarget::AccentAttentionRaised => theme.accent_attention_raised(),
-        InkTarget::AccentInfoRaised => theme.accent_info_raised(),
-        InkTarget::TextMuted => theme.text_muted(),
-        InkTarget::AccentWarningOnActive => theme.accent_warning_on_active(),
-        InkTarget::AccentSuccessOnActive => theme.accent_success_on_active(),
-        InkTarget::AccentDangerOnActive => theme.accent_danger_on_active(),
-        InkTarget::AccentAgentOnActive => theme.accent_agent_on_active(),
-        InkTarget::AccentAttachedRaised => theme.accent_attached_raised(),
-        InkTarget::AccentAttachedOnActive => theme.accent_attached_on_active(),
-        InkTarget::BorderControl => theme.border_control(),
-        InkTarget::BorderControlRaised => theme.border_control_raised(),
-        InkTarget::ControlThumb => theme.control_thumb(),
-        InkTarget::TextOnActiveHover => theme.text_on_active_hover(),
-        InkTarget::TextQuiet => theme.text_quiet(),
-        InkTarget::GlyphDim => theme.glyph_dim(),
-        InkTarget::GlyphDimRaised => theme.glyph_dim_raised(),
-        InkTarget::StatusIdle => theme.status_idle(),
-        InkTarget::AccentPrimaryRaised => theme.accent_primary_raised(),
-        InkTarget::AccentAgentRaised => theme.accent_agent_raised(),
-        InkTarget::AccentMoveRaised => theme.accent_move_raised(),
-        InkTarget::AccentPrimaryStrong => theme.accent_primary_strong(),
-        InkTarget::AccentInfoStrong => theme.accent_info_strong(),
-        InkTarget::AccentSuccessStrong => theme.accent_success_strong(),
-        InkTarget::AccentWarningStrong => theme.accent_warning_strong(),
-        InkTarget::AccentAttentionStrong => theme.accent_attention_strong(),
-        InkTarget::AccentDangerStrong => theme.accent_danger_strong(),
-        InkTarget::AccentAgentStrong => theme.accent_agent_strong(),
-        InkTarget::AccentAttachedStrong => theme.accent_attached_strong(),
-        InkTarget::AccentInfoOnActive => theme.accent_info_on_active(),
-        InkTarget::AccentAttentionOnActive => theme.accent_attention_on_active(),
-        InkTarget::AccentMoveOnActive => theme.accent_move_on_active(),
-        InkTarget::ViCursorFg => theme.vi_cursor_fg(),
-        InkTarget::AccentDataStrong => theme.accent_data_strong(),
-        InkTarget::SearchMatchActiveUnfocusedFg => theme.search_match_active_unfocused_fg(),
-        InkTarget::SearchMatchSelectedFg => theme.search_match_selected_fg(),
+        InkTarget::TextOnActive => theme.text_on_active_canonical(),
+        InkTarget::AccentPrimaryOnActive => theme.accent_primary_on_active_canonical(),
+        InkTarget::AccentWarningRaised => theme.accent_warning_raised_canonical(),
+        InkTarget::AccentAttentionRaised => theme.accent_attention_raised_canonical(),
+        InkTarget::AccentInfoRaised => theme.accent_info_raised_canonical(),
+        InkTarget::TextMuted => theme.text_muted_canonical(),
+        InkTarget::AccentWarningOnActive => theme.accent_warning_on_active_canonical(),
+        InkTarget::AccentSuccessOnActive => theme.accent_success_on_active_canonical(),
+        InkTarget::AccentDangerOnActive => theme.accent_danger_on_active_canonical(),
+        InkTarget::AccentAgentOnActive => theme.accent_agent_on_active_canonical(),
+        InkTarget::AccentAttachedRaised => theme.accent_attached_raised_canonical(),
+        InkTarget::AccentAttachedOnActive => theme.accent_attached_on_active_canonical(),
+        InkTarget::BorderControl => theme.border_control_canonical(),
+        InkTarget::BorderControlRaised => theme.border_control_raised_canonical(),
+        InkTarget::ControlThumb => theme.control_thumb_canonical(),
+        InkTarget::TextOnActiveHover => theme.text_on_active_hover_canonical(),
+        InkTarget::TextQuiet => theme.text_quiet_canonical(),
+        InkTarget::GlyphDim => theme.glyph_dim_canonical(),
+        InkTarget::GlyphDimRaised => theme.glyph_dim_raised_canonical(),
+        InkTarget::StatusIdle => theme.status_idle_canonical(),
+        InkTarget::AccentPrimaryRaised => theme.accent_primary_raised_canonical(),
+        InkTarget::AccentAgentRaised => theme.accent_agent_raised_canonical(),
+        InkTarget::AccentMoveRaised => theme.accent_move_raised_canonical(),
+        InkTarget::AccentPrimaryStrong => theme.accent_primary_strong_canonical(),
+        InkTarget::AccentInfoStrong => theme.accent_info_strong_canonical(),
+        InkTarget::AccentSuccessStrong => theme.accent_success_strong_canonical(),
+        InkTarget::AccentWarningStrong => theme.accent_warning_strong_canonical(),
+        InkTarget::AccentAttentionStrong => theme.accent_attention_strong_canonical(),
+        InkTarget::AccentDangerStrong => theme.accent_danger_strong_canonical(),
+        InkTarget::AccentAgentStrong => theme.accent_agent_strong_canonical(),
+        InkTarget::AccentAttachedStrong => theme.accent_attached_strong_canonical(),
+        InkTarget::AccentInfoOnActive => theme.accent_info_on_active_canonical(),
+        InkTarget::AccentAttentionOnActive => theme.accent_attention_on_active_canonical(),
+        InkTarget::AccentMoveOnActive => theme.accent_move_on_active_canonical(),
+        InkTarget::ViCursorFg => theme.vi_cursor_fg_canonical(),
+        InkTarget::AccentDataStrong => theme.accent_data_strong_canonical(),
+        InkTarget::SearchMatchActiveUnfocusedFg => {
+            theme.search_match_active_unfocused_fg_canonical()
+        }
+        InkTarget::SearchMatchSelectedFg => theme.search_match_selected_fg_canonical(),
         InkTarget::TextSecondaryRaised => theme.text_secondary_raised(),
         InkTarget::TextMutedRaised => theme.text_muted_raised(),
     }
@@ -389,7 +412,6 @@ impl Theme {
     }
 
     /// 대상의 맞춘 값. 정본이 모든 칸을 통과했거나 맞추지 못했으면 `None`이다.
-    #[allow(dead_code)] // reason: 대상 접근자를 감싸는 다음 단계에서 쓴다.
     pub(crate) fn fitted_ink(&self, target: InkTarget) -> Option<HexColor> {
         self.ink_fit.values[target as usize]
     }
