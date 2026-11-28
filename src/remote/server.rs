@@ -561,6 +561,12 @@ impl EngineRef<'_> {
                 .map(String::from)
                 .collect(),
             pty_input: tasty_ipc::stream::local_pty_input().to_string(),
+            // client는 이 값으로 원격 경로를 잇고 나눈다. 클라이언트 OS가 아니다.
+            path_syntax: Some(
+                tasty_utils::host_path::PathSyntax::local()
+                    .wire()
+                    .to_string(),
+            ),
         };
         serde_json::to_value(descriptor).expect("descriptor fields are plain JSON values")
     }

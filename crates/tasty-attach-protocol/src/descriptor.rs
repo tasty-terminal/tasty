@@ -11,10 +11,12 @@ const EVENT: &str = "attached_workspace";
 
 /// workspace attach descriptor. `event`는 `attached_workspace`이고, 읽을 때 다른 값이나 빠진 `event`는 거절한다.
 /// `tree`·`surfaces`는 [`crate::StreamControl::StructuralDelta`]와 같은 형식이라 JSON 값으로 둔다.
-/// 키 이름 `stream_capabilities`·`pty_input`은 [`crate::DESCRIPTOR_CAPABILITIES`]·[`crate::DESCRIPTOR_PTY_INPUT`]이다.
+/// 키 이름 `stream_capabilities`·`pty_input`·`path_syntax`는 [`crate::DESCRIPTOR_CAPABILITIES`]·[`crate::DESCRIPTOR_PTY_INPUT`]·
+/// [`crate::DESCRIPTOR_PATH_SYNTAX`]이다.
 ///
 /// 배포된 서버가 만든 descriptor가 계약이다. 서버는 늘 `event`·`workspace_id`·`name`·`tree`·`surfaces`를
-/// 보내므로 이 중 하나라도 빠진 입력은 거부한다. 기본값은 구 서버가 보내지 않던 `stream_capabilities`·`pty_input`에만 있다.
+/// 보내므로 이 중 하나라도 빠진 입력은 거부한다. 기본값은 구 서버가 보내지 않던 `stream_capabilities`·`pty_input`·`path_syntax`에만
+/// 있다.
 ///
 /// 공개 역직렬화 경로는 [`Deserialize`] impl 하나이고, 그 impl이 `event`를 본다.
 /// 태그를 건너뛰는 고유 `deserialize`는 없다.
@@ -44,11 +46,14 @@ pub struct AttachedWorkspaceDescriptor {
     pub stream_capabilities: Vec<String>,
     /// 서버 PTY가 읽는 키 입력 형식. 구 서버는 보내지 않으므로 없으면 [`PTY_INPUT_VT`]다.
     pub pty_input: String,
+    /// 서버 컴퓨터의 경로 문법([`crate::PATH_SYNTAX_POSIX`]·[`crate::PATH_SYNTAX_WINDOWS`]). 구 서버는 보내지 않으므로
+    /// 없으면 None이고, None이면 쓰지 않는다. 모르는 값도 그대로 읽어 두며 판정은 읽는 쪽이 한다.
+    pub path_syntax: Option<String>,
 }
 
 impl Serialize for AttachedWorkspaceDescriptor {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut out = serializer.serialize_struct("AttachedWorkspaceDescriptor", 7)?;
+        let mut out = serializer.serialize_struct("AttachedWorkspaceDescriptor", 8)?;
         out.serialize_field("event", EVENT)?;
         out.serialize_field("workspace_id", &self.workspace_id)?;
         out.serialize_field("name", &self.name)?;
@@ -56,6 +61,10 @@ impl Serialize for AttachedWorkspaceDescriptor {
         out.serialize_field("surfaces", &self.surfaces)?;
         out.serialize_field("stream_capabilities", &self.stream_capabilities)?;
         out.serialize_field("pty_input", &self.pty_input)?;
+        match &self.path_syntax {
+            Some(syntax) => out.serialize_field("path_syntax", syntax)?,
+            None => out.skip_field("path_syntax")?,
+        }
         out.end()
     }
 }
@@ -77,6 +86,7 @@ impl<'de> Deserialize<'de> for AttachedWorkspaceDescriptor {
             surfaces: wire.surfaces,
             stream_capabilities: wire.stream_capabilities,
             pty_input: wire.pty_input,
+            path_syntax: wire.path_syntax,
         })
     }
 }
@@ -92,6 +102,8 @@ struct Wire {
     stream_capabilities: Vec<String>,
     #[serde(default = "vt")]
     pty_input: String,
+    #[serde(default)]
+    path_syntax: Option<String>,
 }
 
 fn vt() -> String {

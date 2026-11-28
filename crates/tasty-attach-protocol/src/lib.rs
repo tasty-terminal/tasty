@@ -43,6 +43,13 @@ pub const DESCRIPTOR_CAPABILITIES: &str = "stream_capabilities";
 /// 값은 [`PTY_INPUT_WIN32_CONSOLE`] 또는 [`PTY_INPUT_VT`]다. 구 서버는 이 키를 보내지 않으므로
 /// 없으면 VT로 읽는다.
 pub const DESCRIPTOR_PTY_INPUT: &str = "pty_input";
+/// workspace attach descriptor에서 서버 컴퓨터의 경로 문법을 담는 키. 값은 [`PATH_SYNTAX_POSIX`] 또는
+/// [`PATH_SYNTAX_WINDOWS`]다. 구 서버는 이 키를 보내지 않으므로 없으면 알리지 않은 것으로 읽는다.
+pub const DESCRIPTOR_PATH_SYNTAX: &str = "path_syntax";
+/// 서버 경로가 POSIX 문법(`/`만 구분자)이다.
+pub const PATH_SYNTAX_POSIX: &str = "posix";
+/// 서버 경로가 Windows 문법(드라이브·UNC 루트, `\` 구분자)이다.
+pub const PATH_SYNTAX_WINDOWS: &str = "windows";
 /// ConPTY: 수식키가 붙은 줄바꿈 키를 win32-input 시퀀스로 받아야 하는 Windows 콘솔.
 pub const PTY_INPUT_WIN32_CONSOLE: &str = "win32-console";
 /// Unix PTY: CSI-u와 제어문자를 그대로 응용 프로그램에 전달한다.

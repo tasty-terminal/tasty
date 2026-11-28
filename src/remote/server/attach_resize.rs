@@ -336,5 +336,14 @@ mod tests {
             tasty_ipc::stream::descriptor_wants_win32_console_input(&descriptor),
             cfg!(windows)
         );
+        // client는 이 값으로 원격 경로 문법을 정한다.
+        assert_eq!(
+            descriptor[tasty_ipc::stream::DESCRIPTOR_PATH_SYNTAX],
+            if cfg!(windows) {
+                tasty_ipc::stream::PATH_SYNTAX_WINDOWS
+            } else {
+                tasty_ipc::stream::PATH_SYNTAX_POSIX
+            }
+        );
     }
 }
