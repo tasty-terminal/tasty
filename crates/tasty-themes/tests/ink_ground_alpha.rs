@@ -239,9 +239,9 @@ fn the_painted_layer_is_the_token_alpha_rounded() {
                 continue;
             };
             mixes += 1;
-            let (painted, (c, ratio)) = (read(th), mix(th));
-            let alpha = (f64::from(c.a()) * ratio + 0.5).floor();
-            assert_eq!(f64::from(painted.a()), alpha, "{id}");
+            let (painted, (c, percent)) = (read(th), mix(th));
+            let alpha = (u32::from(c.a()) * u32::from(percent) * 2 + 100) / 200;
+            assert_eq!(u32::from(painted.a()), alpha, "{id}");
             if painted.a() > 0 {
                 assert_eq!(
                     (painted.r(), painted.g(), painted.b()),
@@ -252,4 +252,31 @@ fn the_painted_layer_is_the_token_alpha_rounded() {
         }
     }
     assert_eq!(mixes, 67 * 4);
+}
+
+/// 토큰 알파 합성이 정확히 반 단계인 채널을 올린다. blue `#a5a5a533`, crust `#282828`이면 `split-zone@crust`
+/// 토큰 알파는 51/255 × 22%이고 채널은 정확히 45.5라 46(`#2e2e2e`)이다. n/255(11/255) 합성은 `#2d2d2d`다.
+/// 4.5 등급 후보 `#949494`는 n/255 바탕에서는 통과하고 토큰 알파 바탕에서는 미달이다.
+#[test]
+fn an_exact_half_step_rounds_up_on_the_token_alpha_ground() {
+    let mut colors = mocha_fallback_colors();
+    colors.blue = hex("#a5a5a533");
+    colors.crust = hex("#282828");
+    let th = Theme::with_colors(colors, false);
+    let (token, rounded) = th.ink_ground("split-zone@crust").expect("split zone");
+    assert_eq!(
+        (token.to_hex(), rounded.to_hex()),
+        ("#2e2e2e".into(), "#2d2d2d".into())
+    );
+    let candidate = hex("#949494");
+    assert!(
+        contrast(candidate, rounded) >= 4.5,
+        "{}",
+        contrast(candidate, rounded)
+    );
+    assert!(
+        contrast(candidate, token) < 4.5,
+        "{}",
+        contrast(candidate, token)
+    );
 }

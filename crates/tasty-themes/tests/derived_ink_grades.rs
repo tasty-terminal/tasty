@@ -83,11 +83,15 @@ fn over(top: HexColor, ground: HexColor) -> HexColor {
     )
 }
 
-/// 채널을 알파 `a`(0..=1) 그대로 합성한다. 채널마다 반올림(.5는 올림)한다.
-fn over_fraction(top: HexColor, a: f64, ground: HexColor) -> HexColor {
+/// 채널을 토큰 알파(알파 바이트 `byte` × `percent`%) 그대로 합성한다. 알파는 유리수
+/// `byte × percent / 25500`이라 몫과 나머지로 정확히 반올림한다(.5는 올림).
+fn over_fraction(top: HexColor, byte: u8, percent: u8, ground: HexColor) -> HexColor {
+    const DEN: u64 = 255 * 100;
+    let a = u64::from(byte) * u64::from(percent);
     let ch = |t: u8, g: u8| {
-        let v = (f64::from(t) * a + f64::from(g) * (1.0 - a) + 0.5).floor();
-        u8::try_from(v as i64).expect("a channel byte")
+        let num = u64::from(t) * a + u64::from(g) * (DEN - a);
+        let (q, r) = (num / DEN, num % DEN);
+        u8::try_from(q + u64::from(2 * r >= DEN)).expect("a channel byte")
     };
     HexColor::from_rgb(
         ch(top.r(), ground.r()),
@@ -127,7 +131,7 @@ fn four(ratio: f64) -> String {
 /// (page `RULES.md` §11 Order).
 /// `token`이 참이면 소수 알파 층을 토큰 알파 그대로, 거짓이면 그리는 값(n/255)으로 합성한다.
 fn ground_with(th: &Theme, ground: u16, token: bool) -> Option<HexColor> {
-    let mut layers: Vec<(HexColor, Option<f64>)> = Vec::new();
+    let mut layers: Vec<(HexColor, Option<u8>)> = Vec::new();
     let mut cur = Some(ground);
     for _ in 0..MAX_DEPTH {
         let (_, layer, parent) = GROUNDS[usize::from(cur?)];
@@ -135,18 +139,18 @@ fn ground_with(th: &Theme, ground: u16, token: bool) -> Option<HexColor> {
             Layer::Read(read) => (read(th), None),
             Layer::Mix(read, _) if !token => (read(th), None),
             Layer::Mix(_, mix) => {
-                let (c, ratio) = mix(th);
-                (c, Some(f64::from(c.a()) / 255.0 * ratio))
+                let (c, percent) = mix(th);
+                (c, Some(percent))
             }
             Layer::Target(t) => (th.canonical_ink(t), None),
         };
-        if top.0.a() == u8::MAX && top.1.is_none_or(|a| a >= 1.0) {
+        if top.0.a() == u8::MAX && top.1.is_none_or(|p| p >= 100) {
             return Some(
                 layers
                     .into_iter()
                     .rev()
                     .fold(top.0, |under, (t, a)| match a {
-                        Some(a) => over_fraction(t, a, under),
+                        Some(p) => over_fraction(t, t.a(), p, under),
                         None => over(t, under),
                     }),
             );

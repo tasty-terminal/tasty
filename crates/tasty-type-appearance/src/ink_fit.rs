@@ -50,15 +50,29 @@ impl Pole {
     }
 }
 
-/// `top`을 불투명 `ground` 위에 sRGB source-over로 합성한다. 채널마다 반올림(.5는 올림)한다.
-pub(crate) fn over(top: HexColor, ground: HexColor) -> HexColor {
-    over_alpha(top, f64::from(top.a()) / 255.0, ground)
+/// 합성 알파의 단위 분모. 알파 바이트(n/255)와 토큰 알파(알파 바이트 × 정수 퍼센트)를 모두 이 분모의
+/// 정수로 나타내 합성을 유리수로 정확히 계산한다.
+const ALPHA_UNIT: u32 = 255 * 100;
+
+/// 알파 바이트 `n`(n/255)을 [`ALPHA_UNIT`] 단위로 바꾼다.
+const fn byte_alpha(n: u8) -> u32 {
+    n as u32 * 100
 }
 
-/// `top`의 채널을 알파 `a`(0..=1)로 불투명 `ground` 위에 합성한다. `top`의 알파 바이트는 보지 않는다.
+/// `top`을 불투명 `ground` 위에 sRGB source-over로 합성한다. 채널마다 반올림(.5는 올림)한다.
+pub(crate) fn over(top: HexColor, ground: HexColor) -> HexColor {
+    over_alpha(top, byte_alpha(top.a()), ground)
+}
+
+/// `top`의 채널을 알파 `a`([`ALPHA_UNIT`] 단위, 0..=`ALPHA_UNIT`)로 불투명 `ground` 위에 합성한다.
+/// `top`의 알파 바이트는 보지 않는다. 정수로 계산해 정확히 반 단계인 채널은 올린다(page measure.composite).
 #[allow(clippy::disallowed_methods)] // reason: 대비 판정용 합성 결과. 그리는 색이 아니다.
-fn over_alpha(top: HexColor, a: f64, ground: HexColor) -> HexColor {
-    let ch = |t: u8, g: u8| (f64::from(t) * a + f64::from(g) * (1.0 - a) + 0.5).floor() as u8;
+fn over_alpha(top: HexColor, a: u32, ground: HexColor) -> HexColor {
+    let a = a.min(ALPHA_UNIT);
+    let ch = |t: u8, g: u8| {
+        let sum = u32::from(t) * a + u32::from(g) * (ALPHA_UNIT - a);
+        u8::try_from((2 * sum + ALPHA_UNIT) / (2 * ALPHA_UNIT)).unwrap_or(u8::MAX)
+    };
     HexColor::from_rgb(
         ch(top.r(), ground.r()),
         ch(top.g(), ground.g()),
@@ -159,9 +173,9 @@ pub(crate) use fitted_inks;
 /// 칸 표가 바탕 층이나 보호 칸 잉크를 읽는 함수.
 pub type Read = fn(&Theme) -> HexColor;
 
-/// 소수 알파 층의 정본 알파를 읽는 함수. (색, 비율)을 돌려주고, 토큰 알파는 색의 알파 × 비율이다.
+/// 소수 알파 층의 정본 알파를 읽는 함수. (색, 정수 퍼센트)를 돌려주고, 토큰 알파는 색의 알파 × 퍼센트다.
 /// 채널은 색의 채널이다(`color-mix(in srgb, 색 비율, transparent)`·`rgba(…, 비율)`).
-pub type MixRead = fn(&Theme) -> (HexColor, f64);
+pub type MixRead = fn(&Theme) -> (HexColor, u8);
 
 /// 바탕 레시피의 층 하나.
 #[derive(Clone, Copy)]
@@ -289,16 +303,16 @@ enum Alpha {
     Rounded,
 }
 
-/// 층 하나의 색과 합성 알파(0..=1). 바탕이기도 한 대상은 보정 전 정본 값이다.
-fn layer_paint(theme: &Theme, layer: Layer, alpha: Alpha) -> (HexColor, f64) {
-    let byte = |c: HexColor| (c, f64::from(c.a()) / 255.0);
+/// 층 하나의 색과 합성 알파([`ALPHA_UNIT`] 단위). 바탕이기도 한 대상은 보정 전 정본 값이다.
+fn layer_paint(theme: &Theme, layer: Layer, alpha: Alpha) -> (HexColor, u32) {
+    let byte = |c: HexColor| (c, byte_alpha(c.a()));
     match (layer, alpha) {
         (Layer::Read(read) | Layer::Mix(read, _), Alpha::Rounded) | (Layer::Read(read), _) => {
             byte(read(theme))
         }
         (Layer::Mix(_, mix), Alpha::Token) => {
-            let (c, ratio) = mix(theme);
-            (c, f64::from(c.a()) / 255.0 * ratio)
+            let (c, percent) = mix(theme);
+            (c, u32::from(c.a()) * u32::from(percent.min(100)))
         }
         (Layer::Target(t), _) => byte(canonical(t, theme)),
     }
@@ -306,13 +320,13 @@ fn layer_paint(theme: &Theme, layer: Layer, alpha: Alpha) -> (HexColor, f64) {
 
 /// 바탕 하나를 위층부터 처음 만나는 불투명 층까지 합성한다. 불투명 층이 없으면 `None`이다.
 fn ground_color(theme: &Theme, ground: u16, alpha: Alpha) -> Option<HexColor> {
-    let mut stack = [(CSS_TRANSPARENT, 0.0); MAX_GROUND_DEPTH];
+    let mut stack = [(CSS_TRANSPARENT, 0); MAX_GROUND_DEPTH];
     let mut depth = 0;
     let mut cur = Some(ground);
     while let Some(g) = cur {
         let (_, layer, parent) = GROUNDS[usize::from(g)];
         let top = layer_paint(theme, layer, alpha);
-        if top.0.a() == u8::MAX && top.1 >= 1.0 {
+        if top.0.a() == u8::MAX && top.1 >= ALPHA_UNIT {
             return Some(
                 stack[..depth]
                     .iter()
@@ -486,24 +500,20 @@ impl Theme {
     }
 }
 
-/// 소수 알파 바탕 층의 토큰 알파. 칸 표의 `Layer::Mix`가 부른다. 각 함수는 (색, 비율)을 돌려주고
-/// 토큰 알파는 색의 알파 × 비율이다. 그리는 접근자는 이 알파를 n/255로 반올림한 값을 쓴다.
+/// 소수 알파 바탕 층의 토큰 알파. 칸 표의 `Layer::Mix`가 부른다. 각 함수는 (색, 정수 퍼센트)를 돌려주고
+/// 토큰 알파는 색의 알파 × 퍼센트다. 그리는 접근자는 이 알파를 n/255로 반올림한 값을 쓴다.
 pub mod token_alpha {
     use super::{
         BLACK, HexColor, PRESET_SPLIT_ZONE_FILL_PERCENT,
         SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT, TINT_FILL_ALPHA, Theme, WHITE, whole_percent,
     };
 
-    /// `semantic.overlay-hover` = `primitive.alpha-white-8`(Latte `alpha-black-8`)의 알파.
-    const OVERLAY_HOVER: f64 = 0.08;
-    /// `semantic.overlay-active` = `primitive.alpha-white-12`(Latte `alpha-black-12`)의 알파.
-    const OVERLAY_ACTIVE: f64 = 0.12;
-    /// `semantic.scrim-bg` = `primitive.alpha-black-50`의 알파.
-    const SCRIM: f64 = 0.5;
-
-    fn ratio(percent: u8) -> f64 {
-        f64::from(percent) / 100.0
-    }
+    /// `semantic.overlay-hover` = `primitive.alpha-white-8`(Latte `alpha-black-8`)의 알파 0.08(%).
+    const OVERLAY_HOVER: u8 = 8;
+    /// `semantic.overlay-active` = `primitive.alpha-white-12`(Latte `alpha-black-12`)의 알파 0.12(%).
+    const OVERLAY_ACTIVE: u8 = 12;
+    /// `semantic.scrim-bg` = `primitive.alpha-black-50`의 알파 0.5(%).
+    const SCRIM: u8 = 50;
 
     /// state overlay의 채널. 다크는 white, 라이트는 black이다.
     const fn overlay_ink(t: &Theme) -> HexColor {
@@ -511,65 +521,65 @@ pub mod token_alpha {
     }
 
     /// `semantic.overlay-hover`.
-    pub fn overlay_hover(t: &Theme) -> (HexColor, f64) {
+    pub fn overlay_hover(t: &Theme) -> (HexColor, u8) {
         (overlay_ink(t), OVERLAY_HOVER)
     }
 
     /// `semantic.overlay-active`.
-    pub fn overlay_active(t: &Theme) -> (HexColor, f64) {
+    pub fn overlay_active(t: &Theme) -> (HexColor, u8) {
         (overlay_ink(t), OVERLAY_ACTIVE)
     }
 
     /// `semantic.scrim-bg`.
-    pub fn scrim(_: &Theme) -> (HexColor, f64) {
+    pub fn scrim(_: &Theme) -> (HexColor, u8) {
         (BLACK, SCRIM)
     }
 
-    fn tint(accent: HexColor) -> (HexColor, f64) {
-        (accent, ratio(whole_percent(TINT_FILL_ALPHA)))
+    fn tint(accent: HexColor) -> (HexColor, u8) {
+        (accent, whole_percent(TINT_FILL_ALPHA))
     }
 
     /// `semantic.tint-primary-bg`. 강조색 × tint-fill-alpha 바탕(drop target·file drop·marquee)도 같다.
-    pub fn tint_primary(t: &Theme) -> (HexColor, f64) {
+    pub fn tint_primary(t: &Theme) -> (HexColor, u8) {
         tint(t.accent_primary())
     }
 
     /// `semantic.tint-info-bg`.
-    pub fn tint_info(t: &Theme) -> (HexColor, f64) {
+    pub fn tint_info(t: &Theme) -> (HexColor, u8) {
         tint(t.accent_info())
     }
 
     /// `semantic.tint-success-bg`.
-    pub fn tint_success(t: &Theme) -> (HexColor, f64) {
+    pub fn tint_success(t: &Theme) -> (HexColor, u8) {
         tint(t.accent_success())
     }
 
     /// `semantic.tint-warning-bg`.
-    pub fn tint_warning(t: &Theme) -> (HexColor, f64) {
+    pub fn tint_warning(t: &Theme) -> (HexColor, u8) {
         tint(t.accent_warning())
     }
 
     /// `semantic.tint-danger-bg`.
-    pub fn tint_danger(t: &Theme) -> (HexColor, f64) {
+    pub fn tint_danger(t: &Theme) -> (HexColor, u8) {
         tint(t.accent_danger())
     }
 
     /// `semantic.tint-agent-bg`.
-    pub fn tint_agent(t: &Theme) -> (HexColor, f64) {
+    pub fn tint_agent(t: &Theme) -> (HexColor, u8) {
         tint(t.accent_agent())
     }
 
     /// `component.preset-split-zone-bg`.
-    pub fn preset_split_zone(t: &Theme) -> (HexColor, f64) {
-        (t.accent_primary(), ratio(PRESET_SPLIT_ZONE_FILL_PERCENT))
+    pub fn preset_split_zone(t: &Theme) -> (HexColor, u8) {
+        (t.accent_primary(), PRESET_SPLIT_ZONE_FILL_PERCENT)
     }
 
     /// `semantic.search-match-active-selected-bg`. 다크는 준 필드 그대로, 라이트는 노랑 80%다.
-    pub fn search_match_active_selected(t: &Theme) -> (HexColor, f64) {
+    pub fn search_match_active_selected(t: &Theme) -> (HexColor, u8) {
         if t.is_light {
-            (t.yellow, ratio(SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT))
+            (t.yellow, SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT)
         } else {
-            (t.search_match_active_bg, 1.0)
+            (t.search_match_active_bg, 100)
         }
     }
 }
@@ -597,7 +607,7 @@ mod tests {
     #[test]
     fn a_token_alpha_layer_rounds_after_compositing() {
         let base = hex!("#1e1e2e");
-        assert_eq!(over_alpha(WHITE, 0.08, base), hex!("#30303f"));
+        assert_eq!(over_alpha(WHITE, 255 * 8, base), hex!("#30303f"));
         assert_eq!(over(hex!("#ffffff14"), base), hex!("#30303e"));
     }
 
