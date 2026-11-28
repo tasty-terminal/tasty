@@ -31,6 +31,28 @@ fn measured_by(f: impl FnOnce() -> Theme) -> (Theme, usize) {
     (th, measured_count() - before)
 }
 
+/// 색 집합과 밝기는 그대로 두고 공개 overlay만 바꿔도 다시 잰다. 되돌리면 기억한 결과를 쓴다. `first`는
+/// 같은 색·밝기로 처음 만든 Theme이다.
+fn overlay_only_changes_refit(first: &Theme) {
+    let mut th = Theme::with_colors(with_green(0x44), false);
+    let (hover, active) = (th.hover_overlay, th.active_overlay);
+    assert_ne!(hover, active);
+    for change in [
+        |t: &mut Theme| t.hover_overlay = t.active_overlay,
+        |t: &mut Theme| t.active_overlay = t.hover_overlay,
+    ] {
+        change(&mut th);
+        let before = measured_count();
+        th.refit_inks();
+        assert_eq!(measured_count() - before, 1);
+        (th.hover_overlay, th.active_overlay) = (hover, active);
+        let before = measured_count();
+        th.refit_inks();
+        assert_eq!(measured_count() - before, 0);
+        assert_eq!(th.ink_fit_record(), first.ink_fit_record());
+    }
+}
+
 #[test]
 fn the_fit_is_remembered_by_its_input() {
     // 같은 입력 두 번: 처음만 잰다. 결과(기록과 공개 값)가 같다.
@@ -64,24 +86,7 @@ fn the_fit_is_remembered_by_its_input() {
     let light = Theme::with_colors(with_green(0x44), true);
     assert_eq!(flipped.ink_fit_record(), light.ink_fit_record());
 
-    // 색 집합과 밝기는 그대로 두고 공개 overlay만 바꿔도 다시 잰다. 되돌리면 기억한 결과를 쓴다.
-    let mut th = Theme::with_colors(with_green(0x44), false);
-    let (hover, active) = (th.hover_overlay, th.active_overlay);
-    assert_ne!(hover, active);
-    for change in [
-        |t: &mut Theme| t.hover_overlay = t.active_overlay,
-        |t: &mut Theme| t.active_overlay = t.hover_overlay,
-    ] {
-        change(&mut th);
-        let before = measured_count();
-        th.refit_inks();
-        assert_eq!(measured_count() - before, 1);
-        (th.hover_overlay, th.active_overlay) = (hover, active);
-        let before = measured_count();
-        th.refit_inks();
-        assert_eq!(measured_count() - before, 0);
-        assert_eq!(th.ink_fit_record(), first.ink_fit_record());
-    }
+    overlay_only_changes_refit(&first);
 
     // 상한: 다른 입력 네 개를 더 재면 처음 입력은 밀려나 다시 잰다. 다시 잰 결과도 같다.
     for level in 0x50..0x54 {
