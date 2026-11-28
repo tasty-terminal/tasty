@@ -122,12 +122,15 @@ fn hold_at_the_gate(dir: &Path, script: &str) {
         // SAFETY: gate_w 는 spawn_watched 가 쥔 유효한 fd 다. dup 은 CLOEXEC 없는 사본을 만든다.
         let leaked = unsafe { libc::dup(gate_w) };
         assert!(leaked >= 0, "dup: {}", io::Error::last_os_error());
-        let holder = Command::new("sleep").arg("60").spawn().unwrap();
+        let mut holder = Command::new("sleep").arg("60").spawn().unwrap();
         for (name, pid) in [("leader", leader as u32), ("holder", holder.id())] {
             std::fs::write(dir.join(format!("{name}.tmp")), pid.to_string()).unwrap();
             std::fs::rename(dir.join(format!("{name}.tmp")), dir.join(name)).unwrap();
         }
         thread::sleep(Duration::from_secs(120));
+        // 보통은 여기까지 오기 전에 SIGKILL 을 받는다. 받지 못하면 holder 를 끝내고 회수한다.
+        holder.kill().expect("kill holder");
+        holder.wait().expect("reap holder");
     })));
     let mut cmd = Command::new("sh");
     cmd.args(["-c", script]).process_group(0);
