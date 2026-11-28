@@ -212,16 +212,16 @@ impl super::PlatformWebView {
     pub fn key_map(&self) -> Option<KeyMap> {
         self.assert_origin_thread();
         let display = self.x11_display as *mut xlib::Display;
-        let mut keys = [0 as std::os::raw::c_char; 32];
+        let mut keys = [0u8; 32];
         let trap = ErrorTrap::open(&self.xlib, display);
-        // SAFETY: 유효한 연결(생성 스레드), out 인자는 Xlib 이 정한 32 바이트 배열이다.
+        // SAFETY: 유효한 연결(생성 스레드), out 인자는 Xlib 이 정한 32 바이트 배열이다(c_char 와 u8 은 크기가 같다).
         unsafe {
-            (self.xlib.XQueryKeymap)(display, keys.as_mut_ptr());
+            (self.xlib.XQueryKeymap)(display, keys.as_mut_ptr().cast());
         }
         if trap.end_replied() {
             return None;
         }
-        Some(KeyMap(keys.map(|b| b as u8)))
+        Some(KeyMap(keys))
     }
 
     fn x11_focus(&self) -> c_ulong {
