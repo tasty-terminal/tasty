@@ -508,11 +508,11 @@ pub mod token_alpha {
         SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT, TINT_FILL_ALPHA, Theme, WHITE, whole_percent,
     };
 
-    /// `semantic.overlay-hover` = `primitive.alpha-white-8`(Latte `alpha-black-8`)의 알파 0.08(%).
+    /// `semantic.overlay-hover` = `primitive.alpha-white-8`(Latte `alpha-black-8`)의 알파 0.08(8%).
     const OVERLAY_HOVER: u8 = 8;
-    /// `semantic.overlay-active` = `primitive.alpha-white-12`(Latte `alpha-black-12`)의 알파 0.12(%).
+    /// `semantic.overlay-active` = `primitive.alpha-white-12`(Latte `alpha-black-12`)의 알파 0.12(12%).
     const OVERLAY_ACTIVE: u8 = 12;
-    /// `semantic.scrim-bg` = `primitive.alpha-black-50`의 알파 0.5(%).
+    /// `semantic.scrim-bg` = `primitive.alpha-black-50`의 알파 0.5(50%).
     const SCRIM: u8 = 50;
 
     /// state overlay의 채널. 다크는 white, 라이트는 black이다.
