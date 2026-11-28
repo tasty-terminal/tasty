@@ -20,10 +20,11 @@ pub(super) fn apply(
     else {
         return;
     };
+    let syntax = sess.transport.path_syntax;
     let entries = entries.map(|entries| {
         entries
             .into_iter()
-            .map(|entry| remote_entry::from_remote(dir.as_deref(), entry))
+            .map(|entry| remote_entry::from_remote(syntax, dir.as_deref(), entry))
             .collect()
     });
     apply_result(
