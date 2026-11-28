@@ -50,6 +50,9 @@ pub(super) struct EditGuard {
     reopened_through: Rc<Cell<u64>>,
     /// 확장이 알린 지금 닫힘의 회차. 그 회차의 다시 여는 키를 보낸다.
     closure: Rc<Cell<u32>>,
+    /// UI가 닫기 전에 온 다시 열림 알림의 page와 그 page에서 가장 큰 회차. 확장은 그 회차까지 이미 다시 열었으므로,
+    /// 뒤에 온 그 회차 이하의 넘침 응답은 닫지 않는다(페이지가 다시 여는 키를 만들어 보낸 경우).
+    reopened_early: Rc<Cell<Option<(u64, u32)>>>,
 }
 
 struct Armed {
@@ -103,9 +106,17 @@ impl EditGuard {
     }
 
     /// 확장이 무장 `nonce`를 넘침으로 거절했다. 이번에 처음 닫았으면 기다리는 무장을 모두 버리고 true를
-    /// 돌려준다(호출한 곳이 다시 여는 키를 보낸다). 이미 닫혔거나 다시 열기 전 응답이면 그 무장만 지운다.
+    /// 돌려준다(호출한 곳이 다시 여는 키를 보낸다). 이미 닫혔거나, 다시 열기 전 응답이거나, 확장이 이미 다시
+    /// 연 회차의 응답이면 그 무장만 지운다.
     fn overflow(&self, page: u64, nonce: u64, closure: u32) -> bool {
-        if nonce <= self.reopened_through.get() || self.overflowed.get() == Some(page) {
+        let already_reopened = self
+            .reopened_early
+            .get()
+            .is_some_and(|(p, c)| p == page && closure <= c);
+        if nonce <= self.reopened_through.get()
+            || self.overflowed.get() == Some(page)
+            || already_reopened
+        {
             self.remove_armed(nonce);
             return false;
         }
@@ -120,9 +131,19 @@ impl EditGuard {
         true
     }
 
-    /// 확장이 이 page의 `closure`번째 닫힘을 다시 열었다. 그 뒤에 무장하는 키는 자기 키만 가져간다.
+    /// 확장이 이 page의 `closure`번째 닫힘을 다시 열었다. 그 뒤에 무장하는 키는 자기 키만 가져간다. UI가 아직
+    /// 그 page를 닫지 않았으면 알림을 기록해 두어, 뒤에 온 그 회차의 넘침 응답으로 닫히지 않게 한다. 그러지 않으면
+    /// 확장은 열려 있어 다시 여는 키를 막기만 하고 UI는 닫힌 채 남는다.
     fn reopen(&self, page: u64, closure: u32) {
-        if self.overflowed.get() != Some(page) || self.closure.get() != closure {
+        if self.overflowed.get() != Some(page) {
+            let latest = match self.reopened_early.get() {
+                Some((p, c)) if p == page => c.max(closure),
+                _ => closure,
+            };
+            self.reopened_early.set(Some((page, latest)));
+            return;
+        }
+        if self.closure.get() != closure {
             return;
         }
         self.overflowed.set(None);
@@ -520,6 +541,35 @@ mod tests {
         guard.unready();
         assert!(guard.is_overflowed(5), "문서가 바뀌어도 열리지 않는다");
         assert!(!guard.is_overflowed(6), "다시 만든 page는 순서 경로를 쓴다");
+    }
+
+    /// 다시 열림 알림이 첫 넘침 응답보다 먼저 와도(페이지가 다시 여는 키를 만들어 보낸 경우) UI는 그 회차의 넘침
+    /// 응답으로 닫히지 않는다. 확장은 이미 열려 있으므로 UI도 열린 채여야 둘이 같은 상태다. 더 뒤 회차와 다른 page의
+    /// 넘침은 닫는다.
+    #[test]
+    fn a_reopen_before_the_first_refusal_keeps_the_page_open() {
+        let guard = EditGuard::default();
+        let never = || -> Blocked { Box::new(|| false) };
+        let a = guard.push_armed(WebViewEditAction::Paste, never());
+        let b = guard.push_armed(WebViewEditAction::Paste, never());
+        guard.reopen(5, 1);
+        assert!(!guard.is_overflowed(5));
+        assert!(
+            !guard.overflow(5, b, 1),
+            "이미 다시 연 회차의 넘침 응답은 닫지 않는다"
+        );
+        assert!(!guard.is_overflowed(5));
+        assert!(guard.take_armed(b).is_none(), "거절된 무장만 지운다");
+        assert!(guard.take_armed(a).is_some(), "다른 무장은 그대로다");
+
+        let c = guard.push_armed(WebViewEditAction::Paste, never());
+        assert!(guard.overflow(6, c, 1), "다른 page의 넘침은 닫는다");
+        guard.reopen(6, 1);
+        assert!(!guard.is_overflowed(6));
+
+        let d = guard.push_armed(WebViewEditAction::Paste, never());
+        assert!(guard.overflow(5, d, 2), "더 뒤 회차의 넘침은 닫는다");
+        assert!(guard.is_overflowed(5));
     }
 
     /// 다시 열림은 지금 닫힘의 회차일 때만 연다. 다시 연 뒤에 늦게 온 그 닫힘의 거절은 다시 닫지 않고 새 무장도
