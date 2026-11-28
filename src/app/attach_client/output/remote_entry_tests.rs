@@ -120,9 +120,9 @@ fn a_remote_folder_and_name_join_with_the_remote_separator() {
     assert_eq!(bare.path.to_str(), Some("tasty"));
 }
 
-/// 실제 응답 경로(attach 출력의 list_dir_result)에서 연결의 원격 문법이 explorer 항목 경로까지 닿는다.
-#[test]
-fn a_listing_reply_joins_entries_with_the_connection_path_syntax() {
+/// 실제 응답 경로(attach 출력의 list_dir_result)로 `dir` 의 목록을 받은 explorer 트리 항목 경로.
+/// 세션의 연결 문법은 `syntax` 다.
+fn listed_paths(syntax: RemoteSyntax, dir: &str) -> Vec<Option<String>> {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(true);
     let ws = sid;
     // 응답은 engine 의 패널로 탭을 맞추므로 같은 패널로 view 를 만든다.
@@ -137,7 +137,7 @@ fn a_listing_reply_joins_entries_with_the_connection_path_syntax() {
     };
     let mut sess =
         crate::app::attach_client::tests::test_session(ws, std::collections::HashMap::new());
-    sess.transport.path_syntax = RemoteSyntax::Announced(PathSyntax::Windows);
+    sess.transport.path_syntax = syntax;
     sess.state
         .pending_list_dir_consumers
         .insert(request_id, Some(sid));
@@ -151,17 +151,38 @@ fn a_listing_reply_joins_entries_with_the_connection_path_syntax() {
                 "event": "list_dir_result",
                 "request_id": request_id,
                 "ok": true,
-                "dir": r"C:\work",
+                "dir": dir,
                 "entries": [{"name": "tasty", "is_dir": true, "size": 0}],
                 "truncated": false,
             }),
         );
     }
     let view = state.explorer_views.get_mut(sid).expect("explorer view");
-    let paths: Vec<Option<String>> = view
-        .tree_children_of(&root, Some(ws))
+    view.tree_children_of(&root, Some(ws))
         .iter()
         .map(|e| e.path.to_str().map(str::to_string))
-        .collect();
-    assert_eq!(paths, [Some(r"C:\work\tasty".to_string())]);
+        .collect()
+}
+
+/// 실제 응답 경로(attach 출력의 list_dir_result)에서 연결의 원격 문법이 explorer 항목 경로까지 닿는다.
+#[test]
+fn a_listing_reply_joins_entries_with_the_connection_path_syntax() {
+    assert_eq!(
+        listed_paths(RemoteSyntax::Announced(PathSyntax::Windows), r"C:\work"),
+        [Some(r"C:\work\tasty".to_string())]
+    );
+}
+
+/// 모양으로는 POSIX로 보이는 폴더(`//server/share/work`)도 서버가 Windows를 알렸으면 Windows 구분자로 잇는다.
+/// 목록 반영이 연결 판정을 버리고 모양 추정으로 가면 `/`로 이어져 잡힌다.
+#[test]
+fn a_listing_reply_follows_the_announced_syntax_over_the_path_shape() {
+    assert_eq!(PathSyntax::guess("//server/share/work"), PathSyntax::Posix);
+    assert_eq!(
+        listed_paths(
+            RemoteSyntax::Announced(PathSyntax::Windows),
+            "//server/share/work"
+        ),
+        [Some(r"//server/share/work\tasty".to_string())]
+    );
 }
