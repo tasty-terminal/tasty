@@ -25,6 +25,9 @@
 ### Added
 
 - **macOS hang 보고서의 `=== Load ===` 절이 값으로 채워진다.** `~/.tasty/crash-reports/hang-*.log`에 부하 평균, 프로세스·메인 스레드 CPU, 메인 스레드 실행 상태, 비자발 문맥 전환, major page fault, 메인 스레드 우선순위·nice·darwinbg 여부가 나오고, 스택 표본을 시작했으면 표본 파일 위치도 나온다. 전에는 창 상태와 워치독 폴링 간격을 뺀 줄이 `unavailable (not supported on this OS)`였다. 앱 실행 뒤 첫 hang 보고서와, 그 뒤 직전 시도부터 600초가 지난 보고서는 `/usr/bin/sample`로 모든 스레드의 스택을 2초 동안 떠서 보고서와 같은 이름의 `hang-<시각>.sample.txt`에 남긴다. 파일은 보고서보다 약 2초 늦게 생길 수 있다. 시도가 실패해도 그 시각부터 600초를 세며, 그 안의 다른 보고서에는 표본이 없다. 표본을 시작하지 못하면 `Stack sample` 줄에 이유가 `unavailable (…)`로 적힌다.
+### Changed
+
+- **팝업은 위쪽 포커스 막대 대신 셸 테두리 색으로 키 포커스를 보인다.** 키를 받을 수 있고 창에 배치되지 않은 셸(좁은 범위 host·plugin 팝업, 접힌 보기 버튼 프레임, 검색 막대, 배너 더보기 메뉴)은 키를 가지면 `border-frame`, 열린 채 키가 다른 곳에 있으면 `border-default` 테두리를 그린다. 키를 받지 않는 셸, 창 범위 팝업, 창 위로 펼친 팝업과 그 자식, 창에 펼친 plugin 팝업은 키와 상관없이 원래 테두리 그대로다. 그래서 좁은 범위 plugin 팝업은 키를 가질 때 `border-default`에서 `border-frame`으로 바뀌고, 검색 막대와 배너 더보기 메뉴는 늘 그리던 `border-strong` 대신 위 두 값을 쓴다. 접힌 보기 버튼의 키 포커스 링(`border-focus`)은 그대로다.
 
 ## [0.14.2] - 2026-11-28
 
