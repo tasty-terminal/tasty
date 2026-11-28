@@ -372,10 +372,12 @@ mod jobs {
     /// 리더 프로세스에 job 핸들을 복제한다. 리더가 끝나면 함께 닫힌다.
     fn share_with(job: &Job, process: &OwnedHandle) -> std::io::Result<()> {
         let mut target: HANDLE = std::ptr::null_mut();
+        // SAFETY: 자기 프로세스를 가리키는 의사 핸들을 돌려줄 뿐이다.
+        let me = unsafe { GetCurrentProcess() };
         // SAFETY: 원본·대상 프로세스 핸들과 job 핸들이 모두 유효하다. 상속하지 않는 사본이다.
         let ok = unsafe {
             DuplicateHandle(
-                GetCurrentProcess(),
+                me,
                 job.raw(),
                 process.as_raw_handle() as HANDLE,
                 &mut target,
