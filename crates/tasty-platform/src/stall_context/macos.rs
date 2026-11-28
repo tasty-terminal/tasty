@@ -134,7 +134,7 @@ fn image_load_address() -> String {
 }
 
 pub(super) fn start_stack_sample(out: &Path) -> Result<String, String> {
-    let mut child = std::process::Command::new("/usr/bin/sample")
+    let child = std::process::Command::new("/usr/bin/sample")
         .arg(std::process::id().to_string())
         .arg("2")
         .arg("-file")
@@ -144,22 +144,42 @@ pub(super) fn start_stack_sample(out: &Path) -> Result<String, String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("spawn /usr/bin/sample: {e}"))?;
-    // 기다리지 않는다. 끝난 자식을 거둘 스레드만 둔다.
+    // 기다리지 않는다. 끝난 자식을 거둘 스레드에 채널로 넘긴다. 스레드를 못 띄우면 자식이 아직
+    // 이쪽에 있으므로 그 자리에서 끝내고 거둔다.
+    let (handoff, receive) = std::sync::mpsc::channel::<std::process::Child>();
     let reaper = std::thread::Builder::new()
         .name("tasty-stall-sample".into())
-        .spawn(move || match child.wait() {
-            Ok(status) if !status.success() => {
-                tracing::warn!(target: "tasty::stall", %status, "hang stack sample exited with failure");
+        .spawn(move || {
+            let Ok(mut child) = receive.recv() else {
+                return;
+            };
+            match child.wait() {
+                Ok(status) if !status.success() => {
+                    tracing::warn!(target: "tasty::stall", %status, "hang stack sample exited with failure");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(target: "tasty::stall", %error, "hang stack sample wait failed")
+                }
             }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(target: "tasty::stall", %error, "hang stack sample wait failed"),
         });
-    if let Err(error) = reaper {
-        tracing::warn!(target: "tasty::stall", %error, "hang stack sample reaper did not start");
-    }
-    Ok(format!(
-        "{} (2 s, started; {})",
-        out.display(),
-        image_load_address()
-    ))
+    let handed = match reaper {
+        Ok(_) => handoff.send(child).map_err(|unsent| {
+            (
+                unsent.0,
+                "sample reaper ended before taking the sample".to_string(),
+            )
+        }),
+        Err(error) => Err((child, format!("sample reaper did not start: {error}"))),
+    };
+    let reaper = handed.map_err(|(mut child, reason)| {
+        if let Err(error) = child.kill() {
+            tracing::warn!(target: "tasty::stall", %error, "hang stack sample kill failed");
+        }
+        if let Err(error) = child.wait() {
+            tracing::warn!(target: "tasty::stall", %error, "hang stack sample wait failed");
+        }
+        reason
+    });
+    mach_text::stack_sample_line(out, reaper, image_load_address)
 }

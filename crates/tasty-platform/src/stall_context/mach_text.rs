@@ -1,6 +1,7 @@
 //! macOS `thread_info`·`getpriority`·`getrusage`가 돌려준 값을 hang 보고서 줄로 바꾸는 순수 함수.
 //! OS 호출은 `macos.rs`가 하고, 이 파일은 값만 받아 어느 OS에서든 시험할 수 있다.
 
+use std::path::Path;
 use std::time::Duration;
 
 /// `timeval`의 초·마이크로초. 음수는 0으로 본다.
@@ -53,6 +54,16 @@ pub(super) fn scheduling(
     )
 }
 
+/// `Stack sample` 값. 표본 자식을 거둘 스레드에 넘겼으면 파일과 로드 주소를 적고, 못 넘겼으면
+/// 그 이유로 unavailable 이 된다(자식은 호출자가 이미 끝내고 거뒀다).
+pub(super) fn stack_sample_line(
+    out: &Path,
+    reaper: Result<(), String>,
+    load_address: impl FnOnce() -> String,
+) -> Result<String, String> {
+    reaper.map(|()| format!("{} (2 s, started; {})", out.display(), load_address()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +90,20 @@ mod tests {
         assert_eq!(
             scheduling(&priorities, Err("getpriority: errno 3".into()), Ok(true)),
             "main thread priority 4 (base 46, max 63), process nice unavailable (getpriority: errno 3), darwinbg true"
+        );
+    }
+
+    #[test]
+    fn a_sample_without_its_reaper_is_unavailable_with_the_reason() {
+        let out = Path::new("/tmp/hang-1.sample.txt");
+        let load = || "load address 0x1000, slide 0x0".to_string();
+        assert_eq!(
+            stack_sample_line(out, Ok(()), load),
+            Ok("/tmp/hang-1.sample.txt (2 s, started; load address 0x1000, slide 0x0)".to_string())
+        );
+        assert_eq!(
+            stack_sample_line(out, Err("sample reaper did not start: busy".into()), load),
+            Err("sample reaper did not start: busy".to_string())
         );
     }
 
