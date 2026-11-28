@@ -6,7 +6,16 @@
 #[path = "stall_context/linux.rs"]
 mod os;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+#[path = "stall_context/macos.rs"]
+mod os;
+
+// OS 호출 없이 값을 보고서 줄로 바꾸는 부분은 시험이 어느 OS에서든 돈다.
+#[cfg(any(target_os = "macos", test))]
+#[path = "stall_context/mach_text.rs"]
+mod mach_text;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod os {
     //! 이 OS에서는 아직 수집하지 않는다.
     use super::{Counters, CpuTimes, ThreadState};
