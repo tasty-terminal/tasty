@@ -303,6 +303,12 @@ host 가 받은 **실제 사용자 입력**만 surface-local 좌표로 변환해
 | 붙여넣기 단축키·팔레트 붙여넣기(회신을 약속하지 않은 plugin 의 `egui_paste` capability 를 가진 kind 한정) | `Paste`(클립보드 내용 없음) | `egui_mesh_push_paste` ← `copy_paste.rs` `run_paste_on` |
 | 복사·잘라내기·붙여넣기 바인딩과 팔레트 명령(회신을 약속한 plugin 의 로컬 surface) | `EditRequest { edit_id, edit }` | `queue_plugin_edit_request` ← `src/app/plugin_popup_edit.rs` `begin_plugin_field_edit` |
 
+**키는 누름만 온다.** 뗌이 없어 egui 의 `key_down` 이 풀리지 않는다. 그래서
+`EguiMeshSurface` 는 frame 을 `tasty_ui_widgets::press_only_keys_ctx` 로 감싸고, 공용
+`tasty_ui_widgets::Button` 은 그 문맥에서 Space·Enter 눌림 표시를 누름이 든 frame 에만 그린다.
+누른 frame 뒤에는 egui 가 다음 frame 을 요청하므로 표시가 사용자 입력 없이 풀린다. popup 은
+뗌을 받으므로 감싸지 않고, 눌림 표시가 뗌까지 남는다.
+
 **스크롤은 한 pass 에 전량 전달된다.** SDK 의 와이어→egui 매핑(`egui_surface.rs` 의
 `push_scroll_events`)이 `Scroll` 한 건을 egui 의 "이미 부드러운 입력" 판정선(8pt) 아래
 조각들로 쪼개 **같은 프레임의 이벤트 목록**에 넣는다. 쪼개지 않으면 egui 가 델타를
