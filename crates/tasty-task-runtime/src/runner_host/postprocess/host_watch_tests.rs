@@ -337,15 +337,19 @@ fn the_watch_is_in_the_group_before_the_command_runs() {
 }
 
 /// 감시자를 그룹에 넣지 못하면 명령을 실행하지 않고 실패한다. 그룹 리더로 띄우지 않으면 감시자가
-/// 들어갈 그룹이 없다.
+/// 들어갈 그룹이 없다. exec 여부는 spawn 이 자식을 돌려줬는지로 본다. 명령이 표지를 남기기 전에
+/// SIGKILL 될 수 있어 파일 표지만으로는 경합에 기댄다.
 #[test]
 fn a_command_does_not_run_when_the_watch_cannot_join() {
+    use super::super::host_watch::UNWATCHED_EXECS;
     let dir = tempfile::tempdir().unwrap();
     let ran = dir.path().join("ran");
     let mut cmd = Command::new("sh");
     cmd.args(["-c", &format!("echo ran > '{}'", ran.display())]);
+    let before = UNWATCHED_EXECS.get();
     let result = super::super::host_watch::spawn_watched(cmd);
+    let execs = UNWATCHED_EXECS.get() - before;
     assert!(result.is_err(), "감시자 없이 시작했다");
-    thread::sleep(Duration::from_millis(200));
+    assert_eq!(execs, 0, "감시자 없이 명령이 exec 됐다");
     assert!(!ran.exists(), "감시자 없이 명령이 실행됐다");
 }

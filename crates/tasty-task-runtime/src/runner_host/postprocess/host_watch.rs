@@ -109,6 +109,8 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
         (spawned, Err(e)) => {
             if let Ok(mut child) = spawned {
                 // 문을 열지 않았으므로 오지 않는 경우다. 남기지 않는다.
+                #[cfg(test)]
+                UNWATCHED_EXECS.set(UNWATCHED_EXECS.get() + 1);
                 end_child(&mut child);
             }
             Err(io::Error::new(e.kind(), format!("host exit watch: {e}")))
@@ -119,6 +121,13 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
             Err(io::Error::other("the child did not report its pid"))
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// 시험용: 감시자 없이 exec 까지 간 자식 수. spawn 이 자식을 돌려줬다는 것은 exec 했다는 뜻이다.
+    /// 이 스레드에서 부른 [`spawn_watched`] 만 센다.
+    pub(super) static UNWATCHED_EXECS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// 감시 없이 시작된 자식을 끝내고 회수한다. 이미 끝났으면 회수만 한다.
