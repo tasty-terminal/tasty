@@ -233,6 +233,23 @@ fn a_finished_postprocess_leaves_no_watch() {
     );
 }
 
+/// 보고를 만들지 못하고 버린 실행은 리더가 이미 끝났어도(회수 전) 그룹에 남은 구성원까지 끝낸다.
+#[test]
+fn dropping_a_run_after_its_leader_ended_ends_the_rest_of_the_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let member_f = dir.path().join("member");
+    let script = format!("sleep 297 & {}; exit 0", write_pid("$!", &member_f));
+    let started = spawn(request(&script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
+    let leader = started.pid;
+    let member = read_pid(&member_f, Duration::from_secs(10)).expect("member pid");
+    let leader_ended = gone_by(leader, Duration::from_secs(10));
+    drop(started);
+    let member_ended = gone_by(member, Duration::from_secs(3));
+    kill_leftovers(&[member]);
+    assert!(leader_ended, "리더 {leader} 가 끝나지 않았다");
+    assert!(member_ended, "실행을 버린 뒤 구성원 {member} 가 남았다");
+}
+
 fn spawn_group(script: &str) -> OsChild {
     use std::os::unix::process::CommandExt;
     Command::new("sh")
