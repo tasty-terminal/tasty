@@ -68,10 +68,13 @@ fn block_fill_tokens_keep_the_previous_mix_for_a_translucent_accent_over_an_opaq
         u8::MAX,
         "this fixture keeps the block ground opaque"
     );
+    // 옛 식은 보정 전 정본 강조색을 섞었다(block 채움도 정본을 섞는다).
+    let canonical =
+        theme.canonical_ink(tasty_type_appearance::ink_fit::InkTarget::AccentInfoRaised);
     let before = theme
         .surface_raised()
         .to_egui()
-        .lerp_to_gamma(accent.to_egui(), BEFORE_BLOCK_FILL_MIX);
+        .lerp_to_gamma(canonical.to_egui(), BEFORE_BLOCK_FILL_MIX);
     let after = dag_block_fill(&theme, DagStatus::Ready, false).to_egui();
     assert_eq!(after.a(), before.a(), "alpha {after:?} vs {before:?}");
     for (a, b) in after.to_array().into_iter().zip(before.to_array()) {

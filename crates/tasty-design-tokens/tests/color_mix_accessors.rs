@@ -8,6 +8,7 @@ use tasty_design_tokens::DTCG_JSON;
 use tasty_design_tokens::dtcg::{self, ThemeMode, Tier, TokenSet};
 use tasty_themes::{LATTE_TOML_TEXT, MOCHA_TOML_TEXT, ThemeFile, mocha_fallback_colors};
 use tasty_type_appearance::color::HexColor;
+use tasty_type_appearance::ink_fit::{InkFitOutcome, InkTarget};
 use tasty_type_appearance::theme::Theme;
 
 fn theme(toml: &str, light: bool) -> Theme {
@@ -383,7 +384,8 @@ fn tint_border_multiplies_a_translucent_accent_alpha() {
 #[test]
 fn dag_block_fill_mixes_a_translucent_accent_alpha() {
     let th = user_theme(MOCHA_TOML_TEXT, false, TRANSLUCENT_SKY);
-    let accent = th.accent_info_raised();
+    // block 채움은 보정 전 정본 잉크를 섞는다(공개 접근자는 바탕 대비로 옮긴 값일 수 있다).
+    let accent = th.canonical_ink(InkTarget::AccentInfoRaised);
     let surface = th.surface_raised();
     assert_eq!(accent.a(), 128, "the user accent must stay translucent");
     assert_eq!(surface.a(), u8::MAX, "the block ground is opaque");
@@ -423,7 +425,10 @@ fn ready_block_against_design(overlay: &str) -> (HexColor, HexColor) {
         "component.dag-status-ready-block-bg",
         ThemeMode::Mocha,
         &[
-            ("accent-info-raised", th.accent_info_raised()),
+            (
+                "accent-info-raised",
+                th.canonical_ink(InkTarget::AccentInfoRaised),
+            ),
             ("surface-raised", th.surface_raised()),
         ],
     );
@@ -792,21 +797,47 @@ fn user_inputs(th: &Theme) -> Inputs {
     inputs
 }
 
-/// 표의 접근자 값이 정본 식 계산값과 다른 자리를 모은다.
+/// 토큰 경로가 바탕 대비 보정 대상 잉크면 그 대상.
+fn ink_target(path: &str) -> Option<InkTarget> {
+    let name = path.rsplit('.').next()?.replace('-', "_");
+    InkTarget::ALL.into_iter().find(|t| t.name() == name)
+}
+
+/// 보정 대상의 공개 값이 정본과 다르면 기록에 그 값으로 맞춘 항목이 있어야 한다.
+fn unrecorded_fit(th: &Theme, target: InkTarget, public: HexColor) -> Option<String> {
+    let recorded = th.ink_fit_record().iter().any(|entry| {
+        entry.target == target
+            && matches!(entry.outcome, InkFitOutcome::Fitted { value, .. } if value == public)
+    });
+    (public != th.canonical_ink(target) && !recorded).then(|| {
+        format!(
+            "{}: public {} differs from the canonical value without a fit record",
+            target.name(),
+            public.to_hex()
+        )
+    })
+}
+
+/// 표의 접근자 값이 정본 식 계산값과 다른 자리를 모은다. 바탕 대비 보정 대상은 정본 값을 비교하고,
+/// 공개 값은 기록에 맞춘 값으로 남았는지 따로 본다.
 fn mix_mismatches(th: &Theme, mode: ThemeMode, inputs: &Inputs) -> Vec<String> {
     let set = dtcg::parse(DTCG_JSON).expect("vendor json must parse");
     MIX_ACCESSORS
         .iter()
-        .filter_map(|(path, accessor)| {
+        .flat_map(|(path, accessor)| {
             let want = design_color(&set, path, mode, inputs);
-            let got = accessor(th);
-            (got != want).then(|| {
+            let public = accessor(th);
+            let target = ink_target(path);
+            let got = target.map_or(public, |t| th.canonical_ink(t));
+            let fit = target.and_then(|t| unrecorded_fit(th, t, public));
+            let mix = (got != want).then(|| {
                 format!(
                     "{path} {mode:?}: app {} design {}",
                     got.to_hex(),
                     want.to_hex()
                 )
-            })
+            });
+            mix.into_iter().chain(fit)
         })
         .collect()
 }

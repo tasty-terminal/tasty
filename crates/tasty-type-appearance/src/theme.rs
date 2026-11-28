@@ -1958,7 +1958,10 @@ mod tests {
     #[test]
     #[allow(clippy::cognitive_complexity)] // complexity-exempt: 반복 assert_eq 테스트 — clippy 과대계상, rca cognitive 0
     fn semantic_accessors_map_to_primitives() {
+        use crate::ink_fit::InkTarget;
+        // 거의 검정 팔레트라 파생 잉크는 대비 맞춤을 받는다. 그 접근자는 정본 값으로 대응을 본다.
         let th = Theme::with_colors(distinct_colors(), false);
+        let canon = |t: InkTarget| th.canonical_ink(t);
 
         // accent (의미색)
         assert_eq!(th.accent_primary(), th.blue);
@@ -1971,7 +1974,8 @@ mod tests {
         // 알림 종류
         assert_eq!(th.attention_needs_input(), th.yellow);
         assert_eq!(th.attention_completion(), th.blue);
-        assert_eq!(th.attention_needs_input_fg(), th.text_on_accent());
+        assert_eq!(th.attention_needs_input_fg(), th.notify_warning_fg());
+        assert_eq!(canon(InkTarget::NotifyWarningFg), th.text_on_accent());
         assert_eq!(th.attention_completion_fg(), th.text_on_accent());
 
         // 배경 / 표면
@@ -1985,29 +1989,30 @@ mod tests {
         // 텍스트
         assert_eq!(th.text_primary(), th.text);
         assert_eq!(th.text_secondary(), th.subtext1);
-        assert_eq!(th.text_muted(), th.subtext0);
+        assert_eq!(canon(InkTarget::TextMuted), th.subtext0);
         assert_eq!(th.text_disabled(), th.overlay1);
-        assert_eq!(th.text_secondary_raised(), th.subtext1);
-        assert_eq!(th.text_muted_raised(), th.subtext0);
+        assert_eq!(canon(InkTarget::TextSecondaryRaised), th.subtext1);
+        assert_eq!(canon(InkTarget::TextMutedRaised), th.subtext0);
         assert_eq!(th.text_placeholder(), th.placeholder);
 
         // 상태 표시
-        assert_eq!(th.status_idle(), th.overlay0);
+        assert_eq!(canon(InkTarget::StatusIdle), th.overlay0);
         assert_eq!(th.text_on_accent(), th.crust); // dark(Mocha): neutral-0=crust
         // light(Latte): accent 위 텍스트는 절대색 white 로 role-remap.
         let light = Theme::with_colors(distinct_colors(), true);
+        let lcanon = |t: InkTarget| light.canonical_ink(t);
         assert_eq!(light.text_on_accent(), TEXT_ON_ACCENT_LIGHT);
         assert_ne!(light.text_on_accent(), light.crust);
         // light(Latte): 비활성 글자는 neutral-800(overlay2)으로 role-remap.
         assert_eq!(light.text_disabled(), light.overlay2);
         assert_ne!(light.text_disabled(), light.overlay1);
         // light(Latte): surface-raised 위 보조 글자는 neutral-1100(text)으로 role-remap.
-        assert_eq!(light.text_secondary_raised(), light.text);
-        assert_ne!(light.text_secondary_raised(), light.subtext1);
-        assert_eq!(light.text_muted(), light.subtext1);
-        assert_ne!(light.text_muted(), light.subtext0);
-        assert_eq!(light.text_muted_raised(), light.text);
-        assert_ne!(light.text_muted_raised(), light.subtext0);
+        assert_eq!(lcanon(InkTarget::TextSecondaryRaised), light.text);
+        assert_ne!(lcanon(InkTarget::TextSecondaryRaised), light.subtext1);
+        assert_eq!(lcanon(InkTarget::TextMuted), light.subtext1);
+        assert_ne!(lcanon(InkTarget::TextMuted), light.subtext0);
+        assert_eq!(lcanon(InkTarget::TextMutedRaised), light.text);
+        assert_ne!(lcanon(InkTarget::TextMutedRaised), light.subtext0);
 
         // 보더
         assert_eq!(th.border_default(), th.surface0);
@@ -2722,8 +2727,17 @@ mod tests {
         assert_eq!(t.status_dot_size().value(), 8.0);
         assert_eq!(t.button_primary_bg(), t.accent_primary());
         assert_eq!(t.input_border_focus(), t.border_focus());
-        assert_eq!(t.status_dot_success(), t.accent_success());
-        assert_eq!(t.tree_row_fg_active(), t.text_primary());
+        // 성공 점·활성 행 글자는 보정 대상의 별칭이다. 정본 값으로 팔레트 대응을 본다.
+        assert_eq!(t.status_dot_success(), t.accent_success_raised());
+        assert_eq!(
+            t.canonical_ink(crate::ink_fit::InkTarget::AccentSuccessInk),
+            t.accent_success()
+        );
+        assert_eq!(t.tree_row_fg_active(), t.text_on_active());
+        assert_eq!(
+            t.canonical_ink(crate::ink_fit::InkTarget::TextOnActive),
+            t.text_primary()
+        );
         assert_eq!(t.table_header_fg(), t.text_muted());
     }
 
