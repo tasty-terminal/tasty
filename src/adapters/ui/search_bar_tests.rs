@@ -878,3 +878,259 @@ fn the_divider_before_close_is_border_strong() {
         assert_eq!(lines[0].2, strong);
     }
 }
+
+/// 검색 막대 한 패스의 관측: 셸 바깥 테두리, 필드 상자(Inside 획) 검출과 그 색·Outside 링, egui 포커스 위젯.
+struct BarPass {
+    label: &'static str,
+    outline: Option<egui::Color32>,
+    field: Option<egui::Rect>,
+    field_edge: Option<egui::Color32>,
+    field_ring: bool,
+    focused: Option<egui::Id>,
+    bar_focused: bool,
+}
+
+/// 실제 surface 범위 검색 막대를 열고 패스마다 `begin_pass`/`end_pass`로 따로 그려 관측을 모은다. 위젯 표지 행은
+/// 기록만 하고(앱이 지금 그리는 대로), 셸 테두리는 포커스 쌍을 단언한다. 단언은 모든 관측을 모은 뒤 한 번에 한다.
+#[test]
+fn the_bar_border_follows_key_focus_on_every_pass_it_takes_or_loses_keys() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = test_state();
+    let sid = state
+        .focused_surface_id(&session.core_state)
+        .expect("a focused surface");
+    open_or_focus_for(&mut state, Some(sid), "find");
+    crate::intent::popup::apply_pending(&mut state, &mut session);
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let screen = PhysicalRect {
+        x: PhysicalPx(0.0),
+        y: PhysicalPx(0.0),
+        width: PhysicalPx(1280.0),
+        height: PhysicalPx(720.0),
+    };
+    let ws = read
+        .workspace_at(state.active_workspace_index(&read))
+        .expect("workspace");
+    let panes = state.pane_rects(&read, ws, screen, 1.0);
+    let th = crate::theme::theme();
+    let ctx = egui::Context::default();
+    let query_id = |ctx: &egui::Context| ctx.memory(|m| m.focused());
+    let mut rows: Vec<BarPass> = Vec::new();
+    let mut pass = |state: &mut MainViewState,
+                    label: &'static str,
+                    events: Vec<egui::Event>,
+                    modifiers: egui::Modifiers| {
+        ctx.begin_pass(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events,
+            modifiers,
+            ..Default::default()
+        });
+        crate::adapters::ui::draw_popups(&ctx, state, &read, &panes, screen, 1.0);
+        let out = ctx.end_pass();
+        state.close_input_pass(&ctx);
+        let bar = state
+            .popups
+            .instances_of(SEARCH_BAR_POPUP_ID)
+            .find(|p| p.open)
+            .and_then(|p| p.box_rect());
+        let painted = crate::painted_test_support::Painted::from_output(&out);
+        let outline = bar.and_then(|b| {
+            painted
+                .strokes_on(b)
+                .into_iter()
+                .find(|(k, _)| *k == egui::StrokeKind::Outside)
+                .map(|(_, c)| c)
+        });
+        // 필드는 막대 상자 안에서 Inside 획을 가진 유일한 사각형이다.
+        let inside: Vec<(egui::Rect, egui::Color32)> = painted
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r)
+                    if r.stroke.width > 0.0
+                        && r.stroke_kind == egui::StrokeKind::Inside
+                        && bar.is_some_and(|b| b.contains_rect(r.rect)) =>
+                {
+                    Some((r.rect, r.stroke.color))
+                }
+                _ => None,
+            })
+            .collect();
+        let field = (inside.len() == 1).then(|| inside[0].0);
+        let field_edge = (inside.len() == 1).then(|| inside[0].1);
+        let focus = th.input_border_focus().to_egui();
+        let field_ring = field.is_some_and(|f| {
+            painted.shapes.iter().any(|s| match s {
+                egui::Shape::Rect(r) => {
+                    r.stroke.width > 0.0
+                        && r.stroke_kind == egui::StrokeKind::Outside
+                        && r.stroke.color == focus
+                        && r.rect.contains_rect(f)
+                        && Some(r.rect) != bar
+                }
+                _ => false,
+            })
+        });
+        rows.push(BarPass {
+            label,
+            outline,
+            field,
+            field_edge,
+            field_ring,
+            focused: query_id(&ctx),
+            bar_focused: state.popups.is_focused(SEARCH_BAR_POPUP_ID),
+        });
+        painted
+    };
+    let none = egui::Modifiers::NONE;
+    pass(&mut state, "a-cold-first", vec![], none);
+    pass(&mut state, "b-first-visible", vec![], none);
+    for _ in 0..3 {
+        pass(&mut state, "settle", vec![], none);
+    }
+    // 이미 보이는 막대가 키를 놓았다가 다시 받는다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, false);
+    pass(&mut state, "c-released", vec![], none);
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "c-retaken", vec![], none);
+    pass(&mut state, "c-retaken-next", vec![], none);
+    let tab = egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: Some(egui::Key::Tab),
+        pressed: true,
+        repeat: false,
+        modifiers: none,
+    };
+    pass(&mut state, "d-tab", vec![tab], none);
+    let painted = pass(&mut state, "d-tab-next", vec![], none);
+    // 늘 활성인 토글(Aa)을 누르고 뗀다. 누름·뗌 패스의 egui 포커스를 따로 적는다.
+    let toggle = painted.text_rect("Aa").center();
+    pass(
+        &mut state,
+        "e-toggle-press",
+        vec![
+            egui::Event::PointerMoved(toggle),
+            egui::Event::PointerButton {
+                pos: toggle,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: none,
+            },
+        ],
+        none,
+    );
+    pass(
+        &mut state,
+        "e-toggle-release",
+        vec![egui::Event::PointerButton {
+            pos: toggle,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: none,
+        }],
+        none,
+    );
+    // 다른 자리(막대 밖) 누름: 바깥 누름은 막대를 연 채 포커스를 놓는다(`outside_click: Unfocus`).
+    let outside = egui::pos2(20.0, 700.0);
+    pass(
+        &mut state,
+        "f1-outside-press",
+        vec![
+            egui::Event::PointerMoved(outside),
+            egui::Event::PointerButton {
+                pos: outside,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: none,
+            },
+        ],
+        none,
+    );
+    pass(
+        &mut state,
+        "f1-outside-release",
+        vec![egui::Event::PointerButton {
+            pos: outside,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: none,
+        }],
+        none,
+    );
+    pass(&mut state, "f1-stable", vec![], none);
+    // 다시 키를 주고 find 로 놓는다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "f2-refocus", vec![], none);
+    pass(&mut state, "f2-refocus-next", vec![], none);
+    bind_to_the_bar(&mut state);
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        ..Default::default()
+    };
+    pass(
+        &mut state,
+        "f2-find",
+        vec![egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: Some(egui::Key::F),
+            pressed: true,
+            repeat: false,
+            modifiers: ctrl,
+        }],
+        ctrl,
+    );
+    pass(&mut state, "f2-after-find", vec![], none);
+    // 행마다 관측을 먼저 모아 모든 단언 메시지에 싣는다(앞 단언이 실패해도 뒤 행 관측이 남는다).
+    let record: String = rows
+        .iter()
+        .map(|r| {
+            format!(
+                "\n{} outline={:?} field={:?} field_edge={:?} field_ring={} focused={:?} bar_focused={}",
+                r.label, r.outline, r.field, r.field_edge, r.field_ring, r.focused, r.bar_focused
+            )
+        })
+        .collect();
+    let row = |label: &str| {
+        rows.iter()
+            .find(|r| r.label == label)
+            .unwrap_or_else(|| panic!("{label} recorded"))
+    };
+    let focused = Some(th.popup_border_focused().to_egui());
+    let unfocused = Some(th.popup_border_unfocused().to_egui());
+    let checks = [
+        ("a-cold-first", focused),
+        ("b-first-visible", focused),
+        ("c-released", unfocused),
+        ("c-retaken", focused),
+        ("f1-stable", unfocused),
+        ("f2-refocus-next", focused),
+        ("f2-after-find", unfocused),
+    ];
+    let wrong: Vec<String> = checks
+        .iter()
+        .filter(|(label, want)| row(label).outline != *want)
+        .map(|(label, want)| format!("{label}: {:?} != {want:?}", row(label).outline))
+        .collect();
+    assert!(wrong.is_empty(), "bar outline: {wrong:?}{record}");
+    assert!(
+        row("b-first-visible").field.is_some(),
+        "the field box is painted on the first visible pass{record}"
+    );
+    assert!(
+        !row("f1-stable").bar_focused
+            && row("f1-stable").field_edge != Some(th.input_border_focus().to_egui())
+            && !row("f1-stable").field_ring,
+        "no field focus mark once the bar has no keys{record}"
+    );
+    assert!(
+        !row("f2-after-find").bar_focused
+            && row("f2-after-find").field_edge != Some(th.input_border_focus().to_egui())
+            && !row("f2-after-find").field_ring,
+        "no field focus mark after find hands the keys back{record}"
+    );
+}
