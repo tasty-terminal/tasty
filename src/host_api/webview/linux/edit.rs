@@ -153,6 +153,23 @@ impl EditGuard {
         );
     }
 
+    /// 닫힌 page의 바인딩 편집 키다. 앞서 보낸 다시 여는 키가 페이지에 막혔을 수 있으므로 누를 때마다 `inject`로
+    /// 지금 회차의 다시 여는 키를 다시 넣고 true를 돌려준다(호출한 곳은 명령 없이 키를 소비한다). 열린 page면 false다.
+    fn closed_press(&self, page: u64, inject: impl FnOnce(u64, u32)) -> bool {
+        if !self.is_overflowed(page) {
+            return false;
+        }
+        inject(page, self.closure.get());
+        true
+    }
+
+    /// 무장 `nonce`의 넘침 응답이다. 이번에 처음 닫았으면 `inject`로 그 회차의 다시 여는 키를 넣는다.
+    fn overflow_reply(&self, page: u64, nonce: u64, closure: u32, inject: impl FnOnce(u64, u32)) {
+        if self.overflow(page, nonce, closure) {
+            inject(page, closure);
+        }
+    }
+
     /// 지금도 `page`가 `closure`번째 닫힘에 닫혀 있다. 아니면 예약한 다시 여는 키를 보내지 않는다.
     fn awaits_reopen(&self, page: u64, closure: u32) -> bool {
         self.overflowed.get() == Some(page) && self.closure.get() == closure
@@ -261,9 +278,9 @@ pub(super) fn run_key_action(
 ) -> (Propagation, Option<u64>) {
     let command = command_name(action);
     let page = webview.page_id();
-    if guard.is_overflowed(page) {
-        // 앞서 보낸 다시 여는 키가 페이지에 막혔을 수 있으므로 누를 때마다 다시 보낸다.
-        queue_reopen_key(webview, event, guard, page, guard.closure.get());
+    if guard.closed_press(page, |page, closure| {
+        queue_reopen_key(webview, event, guard, page, closure);
+    }) {
         note(command, "not run (edit keys overflowed in this view)");
         return (Propagation::Stop, None);
     }
@@ -279,9 +296,9 @@ pub(super) fn run_key_action(
             selection::arm(webview, nonce, key, needs_range, move |armed| match armed {
                 Ok(()) => {}
                 Err(QueryError::Overflow { closure }) => {
-                    if guard.overflow(page, nonce, closure) {
+                    guard.overflow_reply(page, nonce, closure, |page, closure| {
                         queue_reopen_key(&target, &template, &guard, page, closure);
-                    }
+                    });
                 }
                 Err(e) => {
                     if guard.remove_armed(nonce) {

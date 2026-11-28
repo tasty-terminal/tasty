@@ -304,6 +304,11 @@ pub(super) fn send_reopen_key(webview: &WebView, template: &gtk::gdk::EventKey, 
     if !webview.is_realized() {
         return;
     }
+    webview.event(&reopen_event(template, closure));
+}
+
+/// `template`을 복사해 닫힘 회차 `closure`의 다시 여는 키 누름으로 바꾼다. 창·장치·시각은 `template`의 것이다.
+fn reopen_event(template: &gtk::gdk::EventKey, closure: u32) -> gtk::gdk::Event {
     let event: gtk::gdk::Event = (**template).clone();
     let raw: *const gtk::gdk::ffi::GdkEvent = glib::translate::ToGlibPtr::to_glib_none(&event).0;
     let raw = raw.cast_mut().cast::<gtk::gdk::ffi::GdkEventKey>();
@@ -314,7 +319,7 @@ pub(super) fn send_reopen_key(webview: &WebView, template: &gtk::gdk::EventKey, 
         (*raw).hardware_keycode = 0;
         (*raw).is_modifier = 0;
     }
-    webview.event(&event);
+    event
 }
 
 /// 바인딩에서 빠진 조합을 확장의 소유 목록에서 지운다. 그 키보다 먼저 도착하므로 그 키는 엔진 기본
