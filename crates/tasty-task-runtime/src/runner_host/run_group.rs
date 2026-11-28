@@ -552,6 +552,15 @@ mod jobs {
         assign(&job, member).expect("assign to the run job");
     }
 
+    /// 시험용: 재시작한 호스트처럼 이 Run 의 job 을 이름으로 다시 열어 확인 표에 넣는다. 끝내지는
+    /// 않는다(끝내기를 요청받은 job 에는 새 프로세스를 넣을 수 없다).
+    #[cfg(test)]
+    pub(super) fn reopen_for_test(pid: u32, started_at: u64) {
+        let process = open_same_process(pid, started_at).expect("the run process");
+        let job = reopen(pid, started_at, &process).expect("reopen the run job");
+        with_reopened(|jobs| jobs.insert((pid, started_at), job));
+    }
+
     /// 다시 열어 끝낸 job 에 프로세스가 남아 있는가. 비었으면 핸들을 닫는다. 조회하지 못하면 남은
     /// 것으로 보고 다음 확인에서 다시 묻는다(빈 것을 확인하기 전에는 점유를 놓지 않는다).
     pub(super) fn reopened_alive(pid: u32, started_at: u64) -> bool {
@@ -638,8 +647,8 @@ mod windows_reopen_tests {
             .unwrap()
     }
 
-    /// 다시 연 job 을 끝내 손자까지 끝내고, 리더가 끝난 뒤에도 job 에 구성원이 남아 있는 동안은
-    /// 끝나지 않았다고 본다. 빈 것을 본 뒤에만 끝났다고 본다.
+    /// 재시작한 호스트가 다시 연 job 을 끝내면 리더와 job 에 든 손자가 끝나고, job 이 빈 것을 본 뒤에
+    /// 끝났다고 본다. 끝내기를 요청한 job 에는 새 구성원을 넣지 않는다.
     #[test]
     fn a_restarted_host_reopens_the_run_job_and_ends_the_grandchild() {
         let dir = tempfile::tempdir().unwrap();
@@ -655,11 +664,6 @@ mod windows_reopen_tests {
         assert!(terminate(pid, Some(started_at)), "no signal was sent");
         let leader_gone = gone_by(pid, Duration::from_secs(10));
         let grandchild_gone = gone_by(grandchild, Duration::from_secs(10));
-        // 리더가 끝난 뒤 job 에 남은 구성원을 흉내 낸다. 다시 연 job 에 새 프로세스를 넣는다.
-        let mut late = ping();
-        jobs::assign_by_name_for_test(pid, started_at, late.id());
-        let held = !has_ended(pid, Some(started_at));
-        end(&mut late);
         let deadline = Instant::now() + Duration::from_secs(10);
         let ended =
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
@@ -671,6 +675,37 @@ mod windows_reopen_tests {
         end(&mut leader);
         assert!(leader_gone, "leader {pid} survived");
         assert!(grandchild_gone, "grandchild {grandchild} survived");
+        assert!(ended, "the reopened job never reported empty");
+    }
+
+    /// 재시작한 호스트가 다시 연 job 은 리더가 끝난 뒤에도 구성원이 남은 동안 끝나지 않았다고 보고,
+    /// 마지막 구성원이 끝나 job 이 빈 뒤에 끝났다고 본다. 끝내기를 요청하지 않은 job 으로 본다.
+    #[test]
+    fn a_reopened_job_holds_the_run_until_its_last_member_ends() {
+        let mut leader = ping();
+        let pid = leader.id();
+        let started_at = adopt(pid).expect("start time");
+        let mut member = ping();
+        jobs::assign_by_name_for_test(pid, started_at, member.id());
+        // 재시작: 이 호스트의 job 핸들이 사라지고, 새 호스트가 이름으로 다시 열어 확인 표에 넣는다.
+        forget(pid);
+        jobs::reopen_for_test(pid, started_at);
+        // 리더를 끝내고 회수해 핸들까지 놓는다. 그 뒤 제품의 리더 확인이 거짓이 될 때까지 기다린다.
+        end(&mut leader);
+        drop(leader);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let leader_ended =
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
+                !is_running(pid, Some(started_at))
+            });
+        let held = !has_ended(pid, Some(started_at));
+        end(&mut member);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let ended =
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
+                has_ended(pid, Some(started_at))
+            });
+        assert!(leader_ended, "the leader {pid} still reads as running");
         assert!(
             held,
             "the run was reported ended while its job still had a process"
