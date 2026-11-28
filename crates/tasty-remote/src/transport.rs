@@ -87,6 +87,7 @@ pub fn attach_handshake(
             stream::NOTIFICATION_SOUND_CAPABILITY,
         ),
         win32_console_input: stream::descriptor_wants_win32_console_input(&ctrl),
+        path_syntax: super::remote_path_syntax::RemoteSyntax::from_descriptor(&ctrl),
         conn,
         client_id,
         write_half,
@@ -123,6 +124,8 @@ pub struct AttachHandshake {
     pub notification_sounds: bool,
     /// 서버 PTY가 Windows 콘솔 입력을 받는다. 구 서버는 false(VT)다.
     pub win32_console_input: bool,
+    /// 서버 컴퓨터의 경로 문법과 그 근거.
+    pub path_syntax: super::remote_path_syntax::RemoteSyntax,
     pub html: super::html_document::HtmlSession,
 }
 
@@ -1001,6 +1004,7 @@ impl PreparedConnection {
             inherit_cwd,
             notification_sounds,
             win32_console_input,
+            path_syntax,
             html,
         } = attach_handshake(
             port,
@@ -1081,6 +1085,7 @@ impl PreparedConnection {
                 file_download,
                 inherit_cwd,
                 notification_sounds,
+                path_syntax,
                 agent_hello_sent: false,
                 explorer_inbox: Vec::new(),
                 html,

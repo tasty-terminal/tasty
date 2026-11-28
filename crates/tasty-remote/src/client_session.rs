@@ -392,6 +392,8 @@ pub struct ClientTransport {
     /// 서버가 터미널 유래 알림을 직접 만들어 그 소리를 넘긴다(`NOTIFICATION_SOUND_CAPABILITY`). 참이면
     /// mirror가 같은 바이트로 만든 터미널 유래 알림은 소리 없이 기록한다.
     pub notification_sounds: bool,
+    /// 서버 컴퓨터의 경로 문법과 그 근거. 원격 목록의 폴더와 이름을 이 문법으로 잇는다.
+    pub path_syntax: crate::remote_path_syntax::RemoteSyntax,
     /// 이 연결로 출처 hello 를 보냈다. 재연결하면 새 transport 라 다시 보낸다.
     pub agent_hello_sent: bool,
     /// 받은 원격 explorer 작업 통지. 작업 상태를 가진 App 이 도착 순서대로 꺼낸다.

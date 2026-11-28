@@ -40,6 +40,8 @@ pub mod html_source;
 mod input_receipts;
 pub mod outbound;
 pub mod pending_request;
+/// 연결한 원격 Tasty의 경로 문법 판정.
+pub mod remote_path_syntax;
 pub mod transport;
 pub mod transport_end;
 
