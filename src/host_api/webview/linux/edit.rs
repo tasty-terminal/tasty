@@ -560,6 +560,30 @@ mod tests {
         assert!(!guard.is_overflowed(6), "다시 만든 page는 순서 경로를 쓴다");
     }
 
+    /// 다시 여는 키를 넣는 두 자리: 처음 닫는 넘침 응답과 닫힌 동안의 바인딩 편집 키. 넣는 키는 그 page와 지금
+    /// 회차의 것이다. 열린 page, 다른 page, 같은 닫힘의 다른 거절, 다시 연 뒤에는 넣지 않는다.
+    #[test]
+    fn the_reopen_key_is_injected_on_the_first_refusal_and_on_each_closed_press() {
+        let guard = EditGuard::default();
+        let never = || -> Blocked { Box::new(|| false) };
+        let injected = RefCell::new(Vec::new());
+        let sink = |page: u64, closure: u32| injected.borrow_mut().push((page, closure));
+        assert!(!guard.closed_press(5, sink), "열린 page");
+        let a = guard.push_armed(WebViewEditAction::Paste, never());
+        let b = guard.push_armed(WebViewEditAction::Paste, never());
+        guard.overflow_reply(5, b, 3, sink);
+        assert_eq!(*injected.borrow(), [(5, 3)], "처음 닫는 거절");
+        guard.overflow_reply(5, a, 3, sink);
+        assert_eq!(injected.borrow().len(), 1, "같은 닫힘의 다른 거절");
+        assert!(guard.closed_press(5, sink));
+        assert!(guard.closed_press(5, sink));
+        assert!(!guard.closed_press(6, sink), "다른 page");
+        assert_eq!(*injected.borrow(), [(5, 3), (5, 3), (5, 3)], "누를 때마다");
+        guard.reopen(5, 3);
+        assert!(!guard.closed_press(5, sink), "다시 연 뒤");
+        assert_eq!(injected.borrow().len(), 3);
+    }
+
     /// 다시 열림 알림이 첫 넘침 응답보다 먼저 와도(페이지가 다시 여는 키를 만들어 보낸 경우) UI는 그 회차의 넘침
     /// 응답으로 닫히지 않는다. 확장은 이미 열려 있으므로 UI도 열린 채여야 둘이 같은 상태다. 더 뒤 회차와 다른 page의
     /// 넘침은 닫는다.

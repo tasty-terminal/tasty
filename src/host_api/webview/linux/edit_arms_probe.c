@@ -8,7 +8,8 @@
  *           "key unclaimed <keydown>", where <keydown> is "blocked" when the listener cancels the keydown's
  *           default action and later propagation, "passes" otherwise
  *   reopen <closure>                ->  the reopen key of that closure, printed like "key"
- *   unclaim <key code> <mods>       ->  no output */
+ *   unclaim <key code> <mods>       ->  no output
+ *   code <closure>                  ->  "code <closure> <key code>", the key code of that closure's reopen key */
 #include <stdio.h>
 #include <string.h>
 
@@ -52,6 +53,8 @@ main(void)
                 break;
             }
             g_free(taken);
+        } else if (sscanf(line, "code %u", &code) == 1) {
+            printf("code %u %u\n", code, edit_arms_reopen_code(code));
         } else if (sscanf(line, "unclaim %u %u", &code, &mods) == 2) {
             edit_arms_unclaim(&arms, code, mods);
         } else if (strspn(line, " \t\r\n") != strlen(line)) {

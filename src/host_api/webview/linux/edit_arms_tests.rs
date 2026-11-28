@@ -4,7 +4,7 @@
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-use super::{ArmKey, is_reopen_key, reopen_keyval, reopen_state};
+use super::{ArmKey, REOPEN_SPAN, is_reopen_key, reopen_event, reopen_keyval, reopen_state};
 
 const PROBE: &str = concat!(env!("OUT_DIR"), "/tasty-edit-arms-probe");
 /// Ctrl+V: WebKitGTK keyCode V와 Ctrl 비트.
@@ -247,4 +247,70 @@ fn only_the_injected_reopen_key_skips_the_key_judgment() {
         !is_reopen_key(0x0100_0000 | 0xDFFF, reopen_state(), 0),
         "범위 밖 문자"
     );
+}
+
+/// UI의 다시 여는 키 code(Rust `REOPEN_BASE`·`REOPEN_SPAN`)와 확장의 code(`edit_arms_reopen_code`)가 회차 0·1·2와
+/// 되풀이 경계(SPAN-1·SPAN·SPAN+1)에서 같다.
+#[test]
+fn the_reopen_code_matches_the_extension_across_the_span() {
+    let closures = [0, 1, 2, REOPEN_SPAN - 1, REOPEN_SPAN, REOPEN_SPAN + 1];
+    let script: Vec<String> = closures.iter().map(|c| format!("code {c}")).collect();
+    let expected: Vec<String> = closures
+        .iter()
+        .map(|&c| {
+            let keyval = gtk::gdk::keys::Key::from(reopen_keyval(c));
+            let key =
+                ArmKey::from_gdk(keyval, reopen_state()).expect("the reopen key has a key code");
+            format!("code {c} {}", key.code)
+        })
+        .collect();
+    assert_eq!(run(&script), expected);
+}
+
+/// `send_reopen_key`가 넣는 이벤트는 그 회차의 다시 여는 키다: keyval·수정자 넷·X keycode 0, 수정자 키 아님, 시각은
+/// 빌린 누름의 것. UI는 그 키를 판정 없이 넘기고, 확장은 그 회차의 닫힘만 그 키로 다시 연다.
+#[test]
+fn the_injected_event_is_the_reopen_key_of_its_closure() {
+    use gtk::gdk;
+    let template = gdk::Event::new(gdk::EventType::KeyPress);
+    let raw: *const gdk::ffi::GdkEvent = gtk::glib::translate::ToGlibPtr::to_glib_none(&template).0;
+    let raw = raw.cast_mut().cast::<gdk::ffi::GdkEventKey>();
+    // SAFETY: 위에서 만든 키 누름 이벤트다. 실제 Ctrl+V 누름처럼 정수 필드만 채운다.
+    unsafe {
+        (*raw).keyval = 0x76;
+        (*raw).state = gdk::ModifierType::CONTROL_MASK.bits();
+        (*raw).hardware_keycode = 55;
+        (*raw).time = 1234;
+    }
+    let template = template
+        .downcast_ref::<gdk::EventKey>()
+        .expect("a key event");
+    for closure in [1, 2] {
+        let event = reopen_event(template, closure);
+        let key = event.downcast_ref::<gdk::EventKey>().expect("a key event");
+        assert_eq!(*key.keyval(), reopen_keyval(closure));
+        assert_eq!(key.state(), reopen_state());
+        assert_eq!(key.hardware_keycode(), 0);
+        assert!(!key.is_modifier());
+        assert_eq!(key.time(), 1234, "시각은 빌린 누름의 것");
+        assert!(is_reopen_key(
+            *key.keyval(),
+            key.state(),
+            key.hardware_keycode()
+        ));
+        let arm =
+            ArmKey::from_gdk(key.keyval(), key.state()).expect("the reopen key has a key code");
+        let mut script = arms(1..=65, PASTE);
+        script.push(format!("key {} {}", arm.code, arm.mods));
+        let expected = if closure == 1 {
+            "key reopened blocked"
+        } else {
+            "key cancelled blocked"
+        };
+        assert_eq!(
+            run(&script).last().map(String::as_str),
+            Some(expected),
+            "closure {closure}"
+        );
+    }
 }
