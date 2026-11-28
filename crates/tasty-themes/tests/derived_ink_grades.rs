@@ -410,7 +410,7 @@ fn moved(th: &Theme) -> BTreeSet<&'static str> {
 
 // --- 시험 ---------------------------------------------------------------------------------------
 
-/// T1: 내장 Mocha·Latte에서는 맞춤 기록이 비고 공개 값이 정본과 같다.
+/// 내장 Mocha·Latte에서는 맞춤 기록이 비고 공개 값이 정본과 같다.
 #[test]
 fn builtin_themes_keep_every_canonical_ink() {
     for (name, th) in [
@@ -427,7 +427,7 @@ fn builtin_themes_keep_every_canonical_ink() {
     }
 }
 
-/// T2: 재현 팔레트와 거의 검정 팔레트에서 대상 47개의 공개 값이 모든 칸의 등급을 넘는다. 후보가 없어
+/// 재현 팔레트와 거의 검정 팔레트에서 대상 47개의 공개 값이 모든 칸의 등급을 넘는다. 후보가 없어
 /// 정본으로 돌아간 대상(U3 `text_on_accent`)의 칸만 남는다.
 #[test]
 fn fitted_inks_meet_every_grade_in_user_palettes() {
@@ -548,7 +548,7 @@ fn fixed_colors_are_fitted_like_any_derived_ink() {
     }
 }
 
-/// U3에서 맞춘 세 잉크의 값(계획 4.2).
+/// U3에서 맞춘 세 잉크의 값. 성공 강조색이 #444444라 성공 글자 세 역할이 흰색 쪽으로 옮겨진다.
 #[test]
 fn the_reproduced_palette_moves_three_inks() {
     let th = u3();
@@ -583,7 +583,7 @@ fn the_reproduced_palette_moves_three_inks() {
     ));
 }
 
-/// T5: U3 성공 글자는 성공 틴트를 앱 바탕에 올린 바탕 위에서 4.5 이상이다. 틴트는 토큰 알파(0.12)와
+/// U3 성공 글자는 성공 틴트를 앱 바탕에 올린 바탕 위에서 4.5 이상이다. 틴트는 토큰 알파(0.12)와
 /// n/255(31/255) 두 가지로 합성한다.
 #[test]
 fn the_success_ink_reads_on_its_tint() {
@@ -600,7 +600,7 @@ fn the_success_ink_reads_on_its_tint() {
 /// 성공 틴트 알파: 12% × 255(정수 퍼센트 color-mix, .5는 올림).
 const TINT_FILL_ALPHA_BYTE: u8 = 31;
 
-/// T4: 사용자 지정색과 그 별칭은 맞춤과 상관없이 정본이다.
+/// 사용자 지정색과 그 별칭은 맞춤과 상관없이 정본이다.
 #[test]
 fn user_colors_and_non_targets_keep_their_values() {
     let th = u3();
@@ -634,7 +634,7 @@ fn user_colors_and_non_targets_keep_their_values() {
     }
 }
 
-/// T7: 공개 값이 정본과 다른 대상의 합집합이 대상 47개 중 바탕이 고정색인 `text_on_window_close`를 뺀
+/// 공개 값이 정본과 다른 대상의 합집합이 대상 47개 중 바탕이 고정색인 `text_on_window_close`를 뺀
 /// 전부다.
 #[test]
 fn every_target_moves_in_some_palette() {
@@ -661,7 +661,7 @@ fn candidate_fits(th: &Theme, target: InkTarget, cand: HexColor) -> bool {
         .all(|&(_, g, grade)| contrast(cand, g) >= grade)
 }
 
-/// T3: 맞춘 값은 고른 극의 가장 작은 t이고, 반대 극이면 band 극으로는 어느 t도 안 된다.
+/// 맞춘 값은 고른 극의 가장 작은 t이고, 반대 극이면 band 극으로는 어느 t도 안 된다.
 #[test]
 fn each_fit_takes_the_smallest_step_on_its_pole() {
     let mut checked = 0;
@@ -750,7 +750,7 @@ fn a_translucent_ink_keeps_its_alpha_when_fitted() {
     assert!(fitted > 0, "some translucent sky fits");
 }
 
-/// T8: 정본 track 위 판정. `track-raised` 사례에서 테두리 잉크 `border_control_raised`는 자기 칸으로
+/// 정본 track 위 판정. `track-raised` 사례에서 테두리 잉크 `border_control_raised`는 자기 칸으로
 /// 맞춰지고, 꺼진 스위치 트랙은 정본 값으로 칠해 흰 손잡이 대비가 그대로다.
 #[test]
 fn the_raised_track_paints_with_the_canonical_border() {
@@ -771,7 +771,7 @@ fn the_raised_track_paints_with_the_canonical_border() {
     assert!(below(&th).is_empty(), "{:?}", below(&th));
 }
 
-/// T9: 두 극 모두 안 되는 입력에서는 정본을 두고 남는 미달 칸을 기록한다.
+/// 두 극 모두 안 되는 입력에서는 정본을 두고 남는 미달 칸을 기록한다.
 #[test]
 fn an_unfittable_ink_keeps_its_canonical_value() {
     let th = failure_case();
@@ -789,7 +789,7 @@ fn an_unfittable_ink_keeps_its_canonical_value() {
     );
 }
 
-/// T10: 바탕 합성은 처음 만나는 불투명 위층에서 멈춘다.
+/// 바탕 합성은 처음 만나는 불투명 위층에서 멈춘다.
 #[test]
 fn an_opaque_top_layer_is_the_ground() {
     let th = opaque_top_case();
@@ -809,7 +809,7 @@ fn an_opaque_top_layer_is_the_ground() {
     ));
 }
 
-/// T6 일부: 밝기를 바꾸면 같은 색으로 새로 만든 Theme과 같은 기록이 된다.
+/// 밝기를 바꾸면 같은 색으로 새로 만든 Theme과 같은 기록이 된다.
 #[test]
 fn switching_the_band_refits_the_inks() {
     let mut th = Theme::with_colors(mocha_colors(), false);

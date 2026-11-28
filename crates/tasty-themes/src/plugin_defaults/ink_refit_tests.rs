@@ -13,7 +13,7 @@ use tasty_type_appearance::theme::Theme;
 
 /// 터미널 focused 배경으로 넣는 plugin 기본색(Mocha `text`).
 const FOCUSED_BG: &str = "#cdd6f4";
-/// 위 바탕에서 맞춘 `accent_data_strong`(계획 4.2: #94e2d5 → t 43, black).
+/// 위 바탕에서 맞춘 `accent_data_strong`. 정본 #94e2d5를 black 쪽으로 43% 옮긴 값이다.
 const DATA_STRONG: &str = "#548179";
 /// 바뀐 뒤 전체 기록: 맞춤 1 + 맞춤 실패 16.
 const RECORDS: usize = 17;
