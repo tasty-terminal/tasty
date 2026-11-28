@@ -78,6 +78,7 @@ is_light = false      # 선택. 없으면 이전 is_light 보존
 - UI 크기/간격(`spacing_*`/`border_width`/`item_height_*`/`font_size_*`)도 TOML 에 없다 — 모든 테마 공통 `SIZING` const.
 - **HexColor**: `#RGB` / `#RRGGBB`(alpha=255) / `#RRGGBBAA`. 직렬화는 alpha=255 면 6자리, 아니면 8자리.
 - `[terminal]` 강조색(`selection_bg` · `vi_cursor_bg` · `search_match_bg` · `search_match_active_bg`)의 alpha 는 **그 셀의 배경 위에 합성**된다 — 창 아래가 비치는 것이 아니다(이 문서). `search_match_active_fg` 는 불투명 글자색으로, 현재 검색 매치 칸에서만 셀 글자색을 덮어쓴다. 테마 파일에 키가 없으면 Mocha 기본값을 쓰고, 이 키가 없는 직렬화 색 집합(이 필드 이전 host 가 plugin 에 보낸 테마 스냅샷)은 Theme 을 만들 때 base·text 중 active 채움(base 위 합성) 위에서 대비가 큰 색으로 도출한다.
+- 파생 잉크의 대비 맞춤은 Theme 을 만들 때(`with_colors_and_zoom`)와 밝기·plugin surface 색을 바꿀 때 `crates/tasty-type-appearance/src/ink_fit.rs` 가 한다. 대상과 칸은 생성 표 `generated_ink_grounds.rs`, 동작은 `crates/tasty-themes/tests/derived_ink_grades.rs` 시험이 정한다.
 - **빌트인(`mocha`/`latte`) 파일은 직접 편집하지 말 것** — 앱 소유라 부팅 시 임베드 정본으로 되돌아간다. 커스텀 테마는 별도 id(예: `my-theme.toml`)로 만들고, 기존 테마 위 색 조정은 settings 의 `theme_overrides` 로 한다.
 
 ## 부팅 흐름 (`window_lifecycle.rs::boot_apply_theme`)
@@ -340,7 +341,7 @@ Latte의 일부 어두운 배경과 글자 조합은 4.5:1 대비를 충족하�
 | `text_on_active()` · `-on-active` | surface-active. 글자는 hue 없이 `text_on_active()`, 글리프는 3:1의 `-on-active` | `accent_primary_on_active()` |
 | `text_on_active_hover()` | surface-active의 hover·press | 선택 행 라벨과 모양 글리프 |
 
-자체 채움이 있는 자식은 그 채움이 바탕이고, 채움이 없는 자식은 호스트의 현재 바탕을 읽는다. 대비 시험은 내장 Mocha와 Latte만 잰다. 사용자 테마에는 제한·경고·보정이 없다.
+자체 채움이 있는 자식은 그 채움이 바탕이고, 채움이 없는 자식은 호스트의 현재 바탕을 읽는다. 대비 시험과 기록된 표는 내장 Mocha와 Latte만 잰다. 사용자 테마는 제한·경고·차단 없이 적용한다. 테마 파일의 색 필드와 그 순수 별칭은 준 값 그대로 쓰고, 그 필드에서 band 분기나 color-mix로 만든 파생 잉크는 page `RULES.md` §11의 R1대로 허용 칸의 등급에 맞춘다(맞출 수 없으면 정본 값을 둔다). 사용자 테마의 대비는 보장하지 않는다.
 
 메뉴 행 글자는 이 규칙을 역할로 반영한다. `menu_item_fg()`는 semantic `text-secondary-raised`를 가리키며, 이 역할은 Mocha에서 neutral-1000(subtext1), Latte에서 neutral-1100(text, surface0 위 5.17:1)이다. hover 글자 `menu_item_fg_hover()`는 `text_on_active()`이고 hover는 `menu_item_bg_hover()` 채움으로도 구분한다.
 
