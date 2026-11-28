@@ -29,6 +29,23 @@ fn gone_by(pid: u32, within: Duration) -> bool {
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| !alive(pid))
 }
 
+/// 기한 안에 `pid` 가 `signal` 을 무시하게 되는가(`/proc/<pid>/status` 의 SigIgn).
+fn ignores_by(pid: u32, signal: i32, within: Duration) -> bool {
+    let bit = 1u64 << (signal - 1);
+    let deadline = Instant::now() + within;
+    tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
+        std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()
+            .and_then(|status| {
+                status
+                    .lines()
+                    .find_map(|l| l.strip_prefix("SigIgn:"))
+                    .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+            })
+            .is_some_and(|mask| mask & bit != 0)
+    })
+}
+
 fn read_pid(path: &Path, within: Duration) -> Option<u32> {
     let deadline = Instant::now() + within;
     let mut pid = None;
@@ -241,6 +258,42 @@ fn releasing_the_watch_sends_no_signal() {
     unsafe { libc::kill(-(leader.id() as i32), libc::SIGKILL) };
     leader.wait().unwrap();
     assert!(untouched, "해제한 감시자가 그룹에 신호를 보냈다");
+}
+
+/// 후처리가 그룹에 보낸 신호에 감시자는 끝나지 않고, 그 뒤 호스트가 끝나면 그룹을 끝낸다.
+#[test]
+fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
+    let mut leader = spawn_group("trap '' USR1; while :; do sleep 0.05; done");
+    let pgid = leader.id() as i32;
+    let mut watch = HostWatch::start(pgid).unwrap();
+    let watch_pid = watch.pid();
+    // 두 셸이 trap 을 세운 뒤에 보낸다.
+    for pid in [leader.id(), watch_pid] {
+        assert!(
+            ignores_by(pid, libc::SIGUSR1, Duration::from_secs(10)),
+            "{pid} 가 SIGUSR1 을 무시하지 않는다"
+        );
+    }
+    // SAFETY: 이 시험이 띄운 그룹이다. 정수 인자만 넘긴다.
+    assert_eq!(unsafe { libc::kill(-pgid, libc::SIGUSR1) }, 0);
+    // 신호는 비동기로 처리되므로 감시자가 끝났다면 드러날 시간을 둔다.
+    thread::sleep(Duration::from_millis(300));
+    let survived = alive(watch_pid);
+    watch.abandon();
+    let leader_ended = gone_by(leader.id(), Duration::from_secs(3));
+    let watch_ended = gone_by(watch_pid, Duration::from_secs(15));
+    if !leader_ended {
+        // SAFETY: 이 시험이 띄운 그룹이다.
+        unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    }
+    leader.wait().unwrap();
+    drop(watch);
+    assert!(
+        survived,
+        "그룹에 보낸 SIGUSR1 에 감시자 {watch_pid} 가 끝났다"
+    );
+    assert!(leader_ended, "감시자가 호스트 종료 뒤 그룹을 끝내지 않았다");
+    assert!(watch_ended, "감시자 {watch_pid} 가 남았다");
 }
 
 /// 리더가 끝나 회수돼도 감시자가 남은 동안 그룹 id 는 비지 않는다. 그래서 그 id 가 다른 프로세스

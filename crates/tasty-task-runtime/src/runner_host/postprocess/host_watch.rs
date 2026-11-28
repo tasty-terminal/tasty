@@ -28,8 +28,15 @@ const SHELL: &str = "/bin/sh";
 /// 5초)와 맞췄다. 그룹 종료 뒤 파이프 EOF 를 기다리는 `KILL_DRAIN_GRACE` 와는 뜻이 다르다.
 const GRACE_SECS: u64 = 5;
 
-/// 종료 요청 신호는 무시한다(그룹 신호에 자기도 들어 있다). 줄을 읽으면 해제, EOF 면 호스트가 끝났다.
-const SCRIPT: &str = "trap '' HUP INT QUIT TERM; if read -r _; then exit 0; fi; kill -s TERM 0; sleep \"$1\"; kill -s KILL 0";
+/// 기본 동작이 종료나 정지인 신호 가운데 셸이 잡을 수 있는 것은 모두 무시한다. 후처리가 자기
+/// 그룹에 보낸 신호(감시자 자신의 TERM 도 그룹 신호다)에 감시자가 먼저 끝나지 않게 하기 위해서다.
+/// 이름은 Linux 와 macOS 의 `/bin/sh`(dash·bash·busybox) 모두에 있는 것만 쓴다. SIGKILL·SIGSTOP 은
+/// 막을 수 없다.
+const IGNORED: &str = "HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE ALRM TERM TSTP TTIN TTOU XCPU XFSZ VTALRM PROF SYS IO";
+
+/// 줄을 읽으면 해제, EOF 면 호스트가 끝났다. 무시할 신호 목록은 `$2` 로 받는다.
+const SCRIPT: &str =
+    "trap '' $2; if read -r _; then exit 0; fi; kill -s TERM 0; sleep \"$1\"; kill -s KILL 0";
 
 /// 감시자를 띄울 셸이 있는가.
 pub(super) fn available() -> bool {
@@ -395,6 +402,7 @@ impl HostWatch {
         let mut cmd = Command::new(SHELL);
         cmd.args(["-c", SCRIPT, "tasty-postprocess-watch"])
             .arg(GRACE_SECS.to_string())
+            .arg(IGNORED)
             .env_clear()
             .current_dir("/")
             .stdout(Stdio::null())
@@ -417,6 +425,12 @@ impl HostWatch {
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// 시험용: 해제 줄 없이 쓰기 끝을 닫는다. 감시자에게는 호스트가 끝난 것과 같다.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn abandon(&mut self) {
+        self.release.take();
     }
 }
 
