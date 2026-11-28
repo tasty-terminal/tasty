@@ -22,7 +22,7 @@ const SUCCESS_INK_BLACK: HexColor = crate::hex!("#000000");
 impl Theme {
     /// Trusted text and shield on the unchanged success tint. Other green consumers keep accent_success.
     #[inline]
-    pub fn accent_success_ink(&self) -> HexColor {
+    pub(crate) fn accent_success_ink_canonical(&self) -> HexColor {
         if self.is_light {
             mix_srgb_premultiplied(
                 self.accent_success(),
@@ -50,7 +50,7 @@ impl Theme {
 
     /// 밝은 배경 위 경고 글리프. Latte의 노랑은 3:1에 못 미쳐 neutral-1100(text) 쪽으로 섞는다.
     #[inline]
-    pub fn accent_warning_glyph(&self) -> HexColor {
+    pub(crate) fn accent_warning_glyph_canonical(&self) -> HexColor {
         if self.is_light {
             mix_srgb_premultiplied(
                 self.accent_warning(),
@@ -65,7 +65,7 @@ impl Theme {
     /// raised 바탕(surface-raised 카드) 위 위험 글자와 글리프. Latte의 빨강은 그 위에서
     /// 4.5:1에 못 미쳐 neutral-1100(text) 쪽으로 섞는다. 채움과 invalid 테두리는 accent-danger를 쓴다.
     #[inline]
-    pub fn accent_danger_raised(&self) -> HexColor {
+    pub(crate) fn accent_danger_raised_canonical(&self) -> HexColor {
         if self.is_light {
             mix_srgb_premultiplied(
                 self.accent_danger(),
@@ -79,11 +79,18 @@ impl Theme {
 
     /// 경고 배지 안의 숫자와 글리프에 함께 쓰는 전경색.
     #[inline]
-    pub fn notify_warning_fg(&self) -> HexColor {
+    pub(crate) fn notify_warning_fg_canonical(&self) -> HexColor {
         if self.is_light {
             self.text_primary()
         } else {
             self.text_on_accent()
         }
     }
+}
+
+crate::ink_fit::fitted_inks! {
+    accent_success_ink => accent_success_ink_canonical, AccentSuccessInk;
+    accent_warning_glyph => accent_warning_glyph_canonical, AccentWarningGlyph;
+    accent_danger_raised => accent_danger_raised_canonical, AccentDangerRaised;
+    notify_warning_fg => notify_warning_fg_canonical, NotifyWarningFg;
 }

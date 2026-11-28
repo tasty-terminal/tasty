@@ -207,10 +207,10 @@ impl InkFit {
 /// 대상의 정본 식 값. 공개 접근자가 아니라 정본 함수를 부른다.
 fn canonical(target: InkTarget, theme: &Theme) -> HexColor {
     match target {
-        InkTarget::AccentSuccessInk => theme.accent_success_ink(),
-        InkTarget::AccentWarningGlyph => theme.accent_warning_glyph(),
-        InkTarget::AccentDangerRaised => theme.accent_danger_raised(),
-        InkTarget::NotifyWarningFg => theme.notify_warning_fg(),
+        InkTarget::AccentSuccessInk => theme.accent_success_ink_canonical(),
+        InkTarget::AccentWarningGlyph => theme.accent_warning_glyph_canonical(),
+        InkTarget::AccentDangerRaised => theme.accent_danger_raised_canonical(),
+        InkTarget::NotifyWarningFg => theme.notify_warning_fg_canonical(),
         InkTarget::TextOnActive => theme.text_on_active_canonical(),
         InkTarget::AccentPrimaryOnActive => theme.accent_primary_on_active_canonical(),
         InkTarget::AccentWarningRaised => theme.accent_warning_raised_canonical(),

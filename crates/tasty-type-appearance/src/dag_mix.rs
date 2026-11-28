@@ -104,13 +104,21 @@ impl Theme {
     /// `component.dag-status-succeeded-block-bg` = accent-success-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_succeeded_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_success_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_success_ink_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 
     /// `component.dag-status-failed-block-bg` = accent-danger-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_failed_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_danger_raised(), 55, self.surface_raised())
+        mix_srgb_premultiplied(
+            self.accent_danger_raised_canonical(),
+            55,
+            self.surface_raised(),
+        )
     }
 
     /// `component.dag-status-cancelled-block-bg` = glyph-dim-raised 55% + surface-raised.
