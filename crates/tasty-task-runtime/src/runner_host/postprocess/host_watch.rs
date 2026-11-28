@@ -1,7 +1,7 @@
 //! 호스트가 끝나면 후처리 프로세스 그룹 전체를 끝내는 감시자(Linux·macOS).
 //!
-//! 감시자는 `/bin/sh` 한 줄이며 리더의 그룹에 들어간다. stdin 은 호스트만 쓰기 끝을 쥔 파이프다.
-//! 호스트가 어떻게 끝나든 쓰기 끝이 닫혀 EOF 가 오면 자기 그룹에 SIGTERM 을 보내고, 유예 뒤
+//! 감시자는 `/bin/sh` 한 줄이며 리더의 그룹에 들어간다. stdin 은 쓰기 끝을 호스트만 쥐는 통로다
+//! ([`release_channel`]). 호스트가 어떻게 끝나든 쓰기 끝이 닫혀 EOF 가 오면 자기 그룹에 SIGTERM 을 보내고, 유예 뒤
 //! SIGKILL 을 보낸다(자기도 끝난다). 호스트가 실행을 정리할 때는 줄 하나를 써서 신호 없이 끝나게
 //! 한다. 신호 대상은 숫자 그룹 id 가 아니라 자기 그룹(`kill 0`)이고, 감시자가 그룹에 남아 있는
 //! 동안 그 id 는 다른 프로세스에 쓰이지 않는다.
@@ -11,12 +11,14 @@
 //!
 //! 셸을 쓰는 이유: 호스트 산출물(GUI·headless·시험 바이너리)마다 진입점이 달라 숨은 서브커맨드를
 //! 둘 수 없고, exec 하지 않는 fork 는 호스트의 모든 fd 를 쥔 채 남는다. exec 한 셸은 CLOEXEC 로
-//! 호스트 fd 를 갖지 않는다. `sleep` 은 호스트 PATH 에서 찾는다. 찾지 못하면 유예 없이 SIGKILL 한다.
+//! 호스트 fd 를 갖지 않는다. 반대로 호스트가 만든 통로의 쓰기 끝이 다른 자식에게 exec 뒤까지
+//! 새면 EOF 가 오지 않으므로, 쓰기 끝은 만들 때부터 CLOEXEC 여야 한다([`release_channel`]). `sleep` 은 호스트 PATH 에서 찾는다. 찾지 못하면 유예 없이 SIGKILL 한다.
 
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 /// 감시자를 실행하는 셸. 없으면 호출자가 리더만 호스트 수명에 묶는다.
 const SHELL: &str = "/bin/sh";
@@ -60,15 +62,24 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
         .name("agent-postprocess-spawn".into())
         .spawn(move || {
             let spawned = cmd.spawn();
-            // 자식이 복사본을 가졌으므로 호스트 쪽을 닫는다. 자식이 PID 를 쓰기 전에 끝났으면 읽는
-            // 쪽이 EOF 를 본다.
+            // 자식이 PID 를 쓰기 전에 끝났으면 PID 0 을 알린다. EOF 에 기대지 않는다: macOS 는
+            // 파이프를 만든 뒤에 CLOEXEC 를 세우므로 그 사이 동시에 fork 한 다른 자식이 쓰기 끝을
+            // exec 뒤까지 쥘 수 있다. spawn 이 성공했으면 자식이 이미 PID 를 썼다.
+            if spawned.is_err()
+                && let Err(e) = (&info_w).write_all(&0i32.to_ne_bytes())
+            {
+                tracing::debug!("postprocess spawn report: {e}");
+            }
             drop((info_w, gate_r));
             spawned
         })?;
     let mut pid = [0u8; 4];
     let watch = match info_r.read_exact(&mut pid) {
-        Ok(()) => HostWatch::start(i32::from_ne_bytes(pid)).map(Some),
-        // 자식이 exec 전 준비에서 실패했다. 그 오류는 spawn 이 돌려준다.
+        // 0 이나 EOF 면 자식이 exec 전 준비에서 실패했다. 그 오류는 spawn 이 돌려준다.
+        Ok(()) => match i32::from_ne_bytes(pid) {
+            0 => Ok(None),
+            pgid => HostWatch::start(pgid).map(Some),
+        },
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
         Err(e) => Err(e),
     };
@@ -281,10 +292,82 @@ impl HostExit {
     }
 }
 
+/// 감시자의 stdin(읽는 끝)과 호스트가 쥘 쓰기 끝을 만든다. 쓰기 끝은 만들 때부터 CLOEXEC 다.
+/// Linux 는 `pipe2(O_CLOEXEC)` 로 만드는 std 파이프를 쓴다.
+#[cfg(target_os = "linux")]
+fn release_channel() -> io::Result<(Stdio, File)> {
+    let (read, write) = io::pipe()?;
+    Ok((
+        Stdio::from(read),
+        File::from(std::os::fd::OwnedFd::from(write)),
+    ))
+}
+
+/// macOS 는 `pipe2` 가 없어 std 파이프가 `pipe()` 뒤에 fd 마다 CLOEXEC 를 세운다. 그 사이 다른
+/// 스레드가 fork 하면 쓰기 끝이 exec 뒤까지 샌다. 그래서 개인 임시 폴더의 FIFO 를 `open`
+/// (std 는 늘 `O_CLOEXEC` 를 함께 넘긴다)으로 양쪽 열고 이름은 바로 지운다. 읽는 끝을 먼저
+/// `O_NONBLOCK` 으로 열어야 쓰는 끝 `open` 이 막히지 않는다. 감시자의 `read` 가 기다리도록 그 뒤
+/// `O_NONBLOCK` 을 끈다.
+#[cfg(target_os = "macos")]
+fn release_channel() -> io::Result<(Stdio, File)> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "tasty-postprocess-watch-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let fifo = dir.join("release");
+    let opened = std::ffi::CString::new(fifo.as_os_str().as_bytes())
+        .map_err(io::Error::other)
+        .and_then(|path| {
+            // SAFETY: path 는 NUL 로 끝나는 유효한 C 문자열이다.
+            if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let read = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&fifo)?;
+            let write = std::fs::OpenOptions::new().write(true).open(&fifo)?;
+            blocking(&read)?;
+            Ok((Stdio::from(read), write))
+        });
+    if let Err(e) = std::fs::remove_file(&fifo)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!("postprocess host watch fifo {}: {e}", fifo.display());
+    }
+    if let Err(e) = std::fs::remove_dir(&dir) {
+        tracing::warn!("postprocess host watch dir {}: {e}", dir.display());
+    }
+    opened
+}
+
+/// `file` 의 `O_NONBLOCK` 을 끈다.
+#[cfg(target_os = "macos")]
+fn blocking(file: &File) -> io::Result<()> {
+    let fd = file.as_raw_fd();
+    // SAFETY: fd 는 file 이 쥔 유효한 fd 다. 상태 플래그만 읽는다.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: 위와 같다. 상태 플래그에서 O_NONBLOCK 만 끈다.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// 그룹 하나의 감시자. 버리면 신호 없이 끝내고 회수한다.
 pub(super) struct HostWatch {
     child: Child,
-    release: Option<ChildStdin>,
+    release: Option<File>,
 }
 
 impl HostWatch {
@@ -295,16 +378,21 @@ impl HostWatch {
             .arg(GRACE_SECS.to_string())
             .env_clear()
             .current_dir("/")
-            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(pgid);
         if let Some(path) = std::env::var_os("PATH") {
             cmd.env("PATH", path);
         }
-        let mut child = cmd.spawn()?;
-        let release = child.stdin.take();
-        Ok(Self { child, release })
+        let (stdin, release) = release_channel()?;
+        cmd.stdin(stdin);
+        let child = cmd.spawn()?;
+        // 감시자가 읽는 끝의 호스트 사본을 닫는다.
+        drop(cmd);
+        Ok(Self {
+            child,
+            release: Some(release),
+        })
     }
 
     #[cfg(all(test, target_os = "linux"))]
