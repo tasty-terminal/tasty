@@ -1308,6 +1308,28 @@ fn drawn_pass(
     state: &mut RequestContext,
     events: Vec<egui::Event>,
 ) -> (egui::FullOutput, Vec<(PopupInstanceId, egui::Rect)>) {
+    drawn_pass_with(ctx, state, events, None)
+}
+
+/// [`drawn_pass`]와 같고, 누름은 창처럼 누름 스냅샷(`frame::frame_press`, 누르기 직전 포커스 노드)으로 판정한다.
+/// 스냅샷은 패스 끝에 지운다.
+fn drawn_snapshot_pass(
+    ctx: &egui::Context,
+    state: &mut RequestContext,
+    core: &crate::core::CoreState,
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, Vec<(PopupInstanceId, egui::Rect)>) {
+    let drawn = drawn_pass_with(ctx, state, events, Some(core));
+    state.press_snapshot = None;
+    drawn
+}
+
+fn drawn_pass_with(
+    ctx: &egui::Context,
+    state: &mut RequestContext,
+    events: Vec<egui::Event>,
+    core: Option<&crate::core::CoreState>,
+) -> (egui::FullOutput, Vec<(PopupInstanceId, egui::Rect)>) {
     let layout = layout();
     let raw = egui::RawInput {
         screen_rect: Some(rect(0.0, 0.0, 1200.0, 700.0)),
@@ -1321,7 +1343,20 @@ fn drawn_pass(
     let out = ctx.run(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
-        drawn = Some(state.popups.draw(ctx, &mut |_, _| {}, Some(&layout), &[]));
+        drawn = Some(match core {
+            None => state.popups.draw(ctx, &mut |_, _| {}, Some(&layout), &[]),
+            Some(core) => {
+                let press = super::frame::frame_press(ctx, state, core, Some(&layout));
+                state.popups.draw_routed(
+                    ctx,
+                    &mut |_, _| PopupAction::None,
+                    Some(&layout),
+                    &crate::adapters::ui::input::edit_key::EditBindings::default(),
+                    &[],
+                    press.as_ref(),
+                )
+            }
+        });
     });
     state.close_input_pass(ctx);
     // 창의 포인터 판정은 직전에 그린 상자·덮는 범위를 읽는다(`popup/frame.rs`가 하는 일).
@@ -1730,12 +1765,14 @@ fn a_window_scope_menu_keeps_its_own_border_while_it_holds_keys() {
     );
 }
 
-/// 배너 더보기는 열린 동안 키를 가져 popup-border-focused다. 키를 놓으면 열린 채 popup-border-unfocused다. 두 값
-/// 모두 셸 자기 토큰(banner-more-menu-border)과 다르다.
+/// 배너 더보기는 열린 동안 키를 가져 popup-border-focused다. 다른 surface(3) 본문을 실제로 누르면(창 누름 순서:
+/// 포커스 노드 전이 → 누름·뗌 사건) 메뉴는 자기 배치 범위 밖 누름이라 닫히지 않고 키만 옮겨 가며, 같은 인스턴스가
+/// popup-border-unfocused를 그린다. 두 값 모두 셸 자기 토큰(banner-more-menu-border)과 다르다.
 #[test]
 fn the_banner_more_menu_shows_focus_with_its_border() {
+    use crate::adapters::ui::popup::window_input_test_support::WindowInput;
     crate::i18n::init("en");
-    let (mut state, _session) = crate::state::tests::test_state();
+    let (mut state, session) = crate::state::tests::test_state();
     let id = crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
     let menu = state
         .popups
@@ -1759,14 +1796,27 @@ fn the_banner_more_menu_shows_focus_with_its_border() {
         th.popup_border_focused().to_egui()
     );
 
-    state.popups.set_instance_focused(menu, false);
-    drawn_pass(&ctx, &mut state, Vec::new());
+    let elsewhere = egui::pos2(900.0, 400.0);
+    assert!(
+        !box_of(&boxes, menu).contains(elsewhere),
+        "the press lands outside the menu"
+    );
+    let mut input = WindowInput::default();
+    input.press(&mut state, &session.core_state, elsewhere);
+    let pressed = std::mem::take(input.queue_mut());
+    // 누르기 직전 키는 메뉴에 있었으므로 들어오는 첫 클릭이 아니다. 닫히지 않는 것은 배치 범위 밖 누름이라서다.
+    drawn_snapshot_pass(&ctx, &mut state, &session.core_state, pressed);
+    drawn_pass(&ctx, &mut state, press_at(elsewhere, false));
     let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
     assert!(
-        state.popups.instance(menu).unwrap().open,
-        "the menu stays open"
+        state.popups.instance(menu).is_some_and(|p| p.open),
+        "a press on another surface leaves the menu open"
     );
-    assert_eq!(state.popups.focused_dismissal_target(), None);
+    assert_eq!(
+        state.popups.focused_dismissal_target(),
+        None,
+        "the press takes the keys away from the menu"
+    );
     assert_eq!(
         outline(&out, box_of(&boxes, menu)),
         th.popup_border_unfocused().to_egui()
