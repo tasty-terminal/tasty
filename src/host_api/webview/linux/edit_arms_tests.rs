@@ -4,7 +4,7 @@
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-use super::{ArmKey, REOPEN_SPAN, is_reopen_key, reopen_event, reopen_keyval, reopen_state};
+use super::{ArmKey, REOPEN_SPAN, become_reopen_key, is_reopen_key, reopen_keyval, reopen_state};
 
 const PROBE: &str = concat!(env!("OUT_DIR"), "/tasty-edit-arms-probe");
 /// Ctrl+V: WebKitGTK keyCode V와 Ctrl 비트.
@@ -272,34 +272,26 @@ fn the_reopen_code_matches_the_extension_across_the_span() {
 #[test]
 fn the_injected_event_is_the_reopen_key_of_its_closure() {
     use gtk::gdk;
-    let template = gdk::Event::new(gdk::EventType::KeyPress);
-    let raw: *const gdk::ffi::GdkEvent = gtk::glib::translate::ToGlibPtr::to_glib_none(&template).0;
-    let raw = raw.cast_mut().cast::<gdk::ffi::GdkEventKey>();
-    // SAFETY: 위에서 만든 키 누름 이벤트다. 실제 Ctrl+V 누름처럼 정수 필드만 채운다.
-    unsafe {
-        (*raw).keyval = 0x76;
-        (*raw).state = gdk::ModifierType::CONTROL_MASK.bits();
-        (*raw).hardware_keycode = 55;
-        (*raw).time = 1234;
-    }
-    let template = template
-        .downcast_ref::<gdk::EventKey>()
-        .expect("a key event");
     for closure in [1, 2] {
-        let event = reopen_event(template, closure);
-        let key = event.downcast_ref::<gdk::EventKey>().expect("a key event");
-        assert_eq!(*key.keyval(), reopen_keyval(closure));
-        assert_eq!(key.state(), reopen_state());
-        assert_eq!(key.hardware_keycode(), 0);
-        assert!(!key.is_modifier());
-        assert_eq!(key.time(), 1234, "시각은 빌린 누름의 것");
-        assert!(is_reopen_key(
-            *key.keyval(),
-            key.state(),
-            key.hardware_keycode()
-        ));
-        let arm =
-            ArmKey::from_gdk(key.keyval(), key.state()).expect("the reopen key has a key code");
+        // SAFETY: 정수와 포인터만 든 C 구조체라 0으로 채운 값도 올바르다. 포인터는 읽지 않는다.
+        let mut key: gdk::ffi::GdkEventKey = unsafe { std::mem::zeroed() };
+        // 실제 Ctrl+V 누름처럼 정수 필드만 채운다.
+        key.type_ = gdk::ffi::GDK_KEY_PRESS;
+        key.keyval = 0x76;
+        key.state = gdk::ModifierType::CONTROL_MASK.bits();
+        key.hardware_keycode = 55;
+        key.time = 1234;
+        become_reopen_key(&mut key, closure);
+        let state = gdk::ModifierType::from_bits_truncate(key.state);
+        assert_eq!(key.keyval, reopen_keyval(closure));
+        assert_eq!(state, reopen_state());
+        assert_eq!(key.hardware_keycode, 0);
+        assert_eq!(key.is_modifier, 0);
+        assert_eq!(key.type_, gdk::ffi::GDK_KEY_PRESS, "누름은 누름으로 남는다");
+        assert_eq!(key.time, 1234, "시각은 빌린 누름의 것");
+        assert!(is_reopen_key(key.keyval, state, key.hardware_keycode));
+        let arm = ArmKey::from_gdk(gdk::keys::Key::from(key.keyval), state)
+            .expect("the reopen key has a key code");
         let mut script = arms(1..=65, PASTE);
         script.push(format!("key {} {}", arm.code, arm.mods));
         let expected = if closure == 1 {
