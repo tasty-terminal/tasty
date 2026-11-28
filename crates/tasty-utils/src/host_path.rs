@@ -81,7 +81,7 @@ impl PathSyntax {
         }
         let mut chars = rest.chars();
         let first = chars.next()?;
-        self.is_separator(first).then(|| chars.as_str())
+        self.is_separator(first).then_some(chars.as_str())
     }
 }
 
