@@ -129,13 +129,17 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
     }
 }
 
+/// 시험용 [`GATE_HOLD`] 훅(리더 PID, 문의 쓰기 끝).
+#[cfg(test)]
+pub(super) type GateHold = Box<dyn FnOnce(i32, RawFd)>;
+
 #[cfg(test)]
 thread_local! {
     /// 시험용: 감시자 없이 exec 까지 간 자식 수. spawn 이 자식을 돌려줬다는 것은 exec 했다는 뜻이다.
     /// 이 스레드에서 부른 [`spawn_watched`] 만 센다.
     pub(super) static UNWATCHED_EXECS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// 시험용: 리더가 PID 를 알린 뒤, 문을 열기 전에 한 번 부른다(리더 PID, 문의 쓰기 끝).
-    pub(super) static GATE_HOLD: std::cell::Cell<Option<Box<dyn FnOnce(i32, RawFd)>>> =
+    pub(super) static GATE_HOLD: std::cell::Cell<Option<GateHold>> =
         const { std::cell::Cell::new(None) };
 }
 
