@@ -286,6 +286,7 @@ mod tests {
             "surfaces": surfaces,
             "stream_capabilities": capabilities,
             "pty_input": if cfg!(windows) { "win32-console" } else { "vt" },
+            "path_syntax": if cfg!(windows) { "windows" } else { "posix" },
         });
         assert_eq!(
             engine.build_workspace_descriptor(0, ws_id, &class),
