@@ -251,10 +251,15 @@ impl Started {
 }
 
 impl Drop for Started {
-    /// 보고를 만들지 못하고 버려지면(작업 스레드 생성 실패 등) 프로세스를 남기지 않는다. 리더가 이미
-    /// 끝났어도 회수하기 전에 그룹을 종료한다(회수하면 그룹 id 를 믿을 수 없다).
+    /// 보고를 만들지 못하고 버려지면(작업 스레드 생성 실패 등) 프로세스를 남기지 않는다. Linux 는
+    /// 리더가 이미 끝났어도 회수하기 전에 그룹을 종료한다(리더를 회수하지 않은 동안 그룹 id 가
+    /// 재사용되지 않는다). 다른 OS 는 리더가 살아 있을 때만 끝낸다.
     fn drop(&mut self) {
-        if !self.reaped {
+        #[cfg(target_os = "linux")]
+        let end = !self.reaped;
+        #[cfg(not(target_os = "linux"))]
+        let end = !self.reaped && matches!(self.child.try_wait(), Ok(None));
+        if end {
             self.group.kill(&mut self.child);
             reap(&mut self.child);
         }

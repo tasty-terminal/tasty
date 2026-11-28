@@ -470,8 +470,8 @@ fn a_postprocess_that_ended_during_the_restart_ends_unknown_at_the_cleanup() {
     assert!(gpu_holders(&ctx).is_empty());
 }
 
-/// 리더는 끝났는데 그룹 구성원이 남은 채 재시작한 경우(감시자를 띄우지 못했거나 감시자가 먼저
-/// 끝난 경우). 재시작 판정은 리더만 보므로 task 는 결과 불명으로 끝나고 permit 을 반환한다. 리더가
+/// 리더는 끝났는데 그룹 구성원이 남은 채 재시작한 경우(`/bin/sh` 가 없어 리더만 호스트 수명에
+/// 묶었거나, 구성원이 감시자의 유예 안에 아직 끝나지 않은 경우). 재시작 판정은 리더만 보므로 task 는 결과 불명으로 끝나고 permit 을 반환한다. 리더가
 /// 끝난 그룹에는 신호를 보내지 않는다(그 id 가 다시 쓰였을 수 있다).
 #[cfg(target_os = "linux")]
 #[test]
