@@ -1,0 +1,161 @@
+//! 공용 Button 의 Space·Enter 눌림 표시를 pane(뗌 없음)과 popup(뗌 있음) 경로로 그려 본다. 판정은 보낸 mesh 를
+//! decode 한 정점 색(button-overlay-active)과 클릭 횟수다.
+
+use std::cell::Cell;
+
+use egui::epaint::Primitive;
+use tasty_plugin_protocol::mesh_wire::decode_paint;
+use tasty_plugin_protocol::{
+    ModifiersWire, PopupSetContextParams, RawInputEventWire, RawInputWire, SurfaceSetContextParams,
+};
+
+use super::{EguiMeshPopup, EguiMeshSurface};
+
+fn theme() -> tasty_type_appearance::theme::Theme {
+    tasty_themes::mocha_fallback()
+}
+
+fn key(name: &str, pressed: bool) -> RawInputEventWire {
+    RawInputEventWire::Key {
+        key: name.into(),
+        pressed,
+        repeat: false,
+        modifiers: ModifiersWire::default(),
+    }
+}
+
+fn raw(events: Vec<RawInputEventWire>) -> RawInputWire {
+    RawInputWire {
+        events,
+        focused: true,
+        ..Default::default()
+    }
+}
+
+fn surface_params(events: Vec<RawInputEventWire>) -> SurfaceSetContextParams {
+    SurfaceSetContextParams {
+        surface_id: 1,
+        width_px: 320,
+        height_px: 200,
+        pixels_per_point: 1.0,
+        raw_input: raw(events),
+        theme: None,
+        need_full_textures: false,
+    }
+}
+
+fn popup_params(events: Vec<RawInputEventWire>) -> PopupSetContextParams {
+    PopupSetContextParams {
+        instance_id: 1,
+        width_px: 320,
+        height_px: 200,
+        pixels_per_point: 1.0,
+        raw_input: raw(events),
+        theme: None,
+        need_full_textures: false,
+    }
+}
+
+/// 첫 패스에 포커스를 받는 Primary 버튼 하나. 클릭마다 `clicks` 를 센다.
+struct Ui<'a> {
+    theme: tasty_type_appearance::theme::Theme,
+    first: Cell<bool>,
+    clicks: &'a Cell<u32>,
+}
+
+impl<'a> Ui<'a> {
+    fn new(clicks: &'a Cell<u32>) -> Self {
+        Self {
+            theme: theme(),
+            first: Cell::new(true),
+            clicks,
+        }
+    }
+
+    fn draw(&self, ctx: &egui::Context) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let resp = tasty_ui_widgets::Button::new("Run")
+                .request_focus(self.first.replace(false))
+                .show(ui, &self.theme);
+            if resp.clicked() {
+                self.clicks.set(self.clicks.get() + 1);
+            }
+        });
+    }
+}
+
+/// 보낸 frame 에 눌림 덮개 색 정점이 있는지. 보내지 않은 frame(`None`, 출력 같음)은 직전 frame 이 화면에 남는다.
+struct Shown {
+    overlay: egui::Color32,
+    last: bool,
+}
+
+impl Shown {
+    fn new() -> Self {
+        Self {
+            overlay: theme().button_overlay_active().to_egui_premultiplied(),
+            last: false,
+        }
+    }
+
+    fn after(&mut self, frame: Option<super::MeshFrame>) -> bool {
+        if let Some(frame) = frame {
+            let decoded = decode_paint(&frame.bytes).expect("decode mesh");
+            self.last = decoded.primitives.iter().any(|p| match &p.primitive {
+                Primitive::Mesh(m) => m.vertices.iter().any(|v| v.color == self.overlay),
+                Primitive::Callback(_) => false,
+            });
+        }
+        self.last
+    }
+}
+
+/// pane surface 는 뗌을 받지 않는다. Space·Enter 누름의 눌림 표시는 누른 frame 에만 있고, egui 가 요청한
+/// 다음 frame(사건 없는 재그리기)에 풀린다. 클릭은 한 번이다.
+#[test]
+fn a_pane_button_press_look_ends_on_the_next_frame_without_a_release() {
+    for name in ["Space", "Enter"] {
+        let clicks = Cell::new(0);
+        let ui = Ui::new(&clicks);
+        let mut surface = EguiMeshSurface::new(1);
+        let mut shown = Shown::new();
+        let looks = [
+            shown.after(surface.run_frame_inner(&surface_params(Vec::new()), |c| ui.draw(c))),
+            shown.after(
+                surface.run_frame_inner(&surface_params(vec![key(name, true)]), |c| ui.draw(c)),
+            ),
+            {
+                assert!(
+                    surface.core.pending_self_repaint().is_some(),
+                    "{name}: 누른 frame 뒤 egui 가 다음 frame 을 요청한다"
+                );
+                shown.after(surface.repaint_last_frame(|c| ui.draw(c)))
+            },
+        ];
+        assert_eq!(looks, [false, true, false], "{name}");
+        assert_eq!(clicks.get(), 1, "{name}");
+    }
+}
+
+/// popup 은 뗌을 받는다. 눌림 표시는 뗌 frame 까지 남는다(지금 동작). 클릭은 한 번이다.
+#[test]
+fn a_popup_button_press_look_lasts_until_the_release() {
+    for name in ["Space", "Enter"] {
+        let clicks = Cell::new(0);
+        let ui = Ui::new(&clicks);
+        let mut popup = EguiMeshPopup::new(1);
+        let mut shown = Shown::new();
+        let looks = [
+            shown.after(popup.run_frame_inner(&popup_params(Vec::new()), |c| ui.draw(c))),
+            shown
+                .after(popup.run_frame_inner(&popup_params(vec![key(name, true)]), |c| ui.draw(c))),
+            shown.after(popup.core.repaint_last(|c| ui.draw(c))),
+            shown.after(
+                popup.run_frame_inner(&popup_params(vec![key(name, false)]), |c| ui.draw(c)),
+            ),
+            shown.after(popup.core.repaint_last(|c| ui.draw(c))),
+        ];
+        assert_eq!(looks, [false, true, true, false, false], "{name}");
+        assert_eq!(clicks.get(), 1, "{name}");
+    }
+}
