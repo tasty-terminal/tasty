@@ -393,19 +393,16 @@ fn channel() -> io::Result<(File, File)> {
 /// (std 는 늘 `O_CLOEXEC` 를 함께 넘긴다)으로 양쪽 열고 이름은 바로 지운다. 읽는 끝을 먼저
 /// `O_NONBLOCK` 으로 열어야 쓰는 끝 `open` 이 막히지 않는다. 읽는 쪽이 기다리도록 그 뒤
 /// `O_NONBLOCK` 을 끈다.
+///
+/// 폴더 이름은 PID 와 이 프로세스의 일련번호다. 같은 PID 를 쓰던 앞선 호스트가 만들던 도중에 죽어
+/// 폴더를 남겼으면 다음 번호로 다시 만든다([`CHANNEL_DIR_ATTEMPTS`] 번까지). 남은 폴더는 남의
+/// 것일 수 있어 지우지 않는다.
 #[cfg(target_os = "macos")]
 fn channel() -> io::Result<(File, File)> {
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::os::unix::fs::OpenOptionsExt;
 
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "tasty-postprocess-watch-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let dir = channel_dir()?;
     let fifo = dir.join("release");
     let opened = std::ffi::CString::new(fifo.as_os_str().as_bytes())
         .map_err(io::Error::other)
@@ -433,6 +430,44 @@ fn channel() -> io::Result<(File, File)> {
     opened
 }
 
+/// 통로 폴더 이름의 일련번호.
+#[cfg(target_os = "macos")]
+static CHANNEL_DIR_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 이미 있는 이름을 만났을 때 다음 번호로 다시 만드는 횟수(처음 시도 포함).
+#[cfg(target_os = "macos")]
+const CHANNEL_DIR_ATTEMPTS: u32 = 16;
+
+#[cfg(target_os = "macos")]
+fn channel_dir_name(n: u64) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "tasty-postprocess-watch-{}-{n}",
+        std::process::id()
+    ))
+}
+
+/// 개인 임시 폴더(0700)를 새로 만든다. 이미 있는 이름이면 다음 번호로 다시 만든다.
+#[cfg(target_os = "macos")]
+fn channel_dir() -> io::Result<std::path::PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    use std::sync::atomic::Ordering;
+
+    let mut attempt = 1;
+    loop {
+        let dir = channel_dir_name(CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed));
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e)
+                if e.kind() == io::ErrorKind::AlreadyExists && attempt < CHANNEL_DIR_ATTEMPTS =>
+            {
+                tracing::debug!("postprocess host watch dir {} is taken: {e}", dir.display());
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// `file` 의 `O_NONBLOCK` 을 끈다.
 #[cfg(target_os = "macos")]
 fn blocking(file: &File) -> io::Result<()> {
@@ -447,6 +482,34 @@ fn blocking(file: &File) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_channel_tests {
+    use super::*;
+
+    /// 같은 PID 의 앞선 호스트가 남긴 폴더가 다음 이름을 차지하고 있어도 새 통로를 만든다.
+    #[test]
+    fn a_left_behind_watch_folder_does_not_stop_a_new_channel() {
+        use std::sync::atomic::Ordering;
+        let next = CHANNEL_DIR_NEXT.load(Ordering::Relaxed);
+        // 다른 시험이 같은 번호를 먼저 가져갈 수 있어 몇 개를 차지해 둔다.
+        let taken: Vec<std::path::PathBuf> = (next..next + 3)
+            .map(channel_dir_name)
+            .filter(|d| std::fs::create_dir(d).is_ok())
+            .collect();
+        let made = channel();
+        for d in &taken {
+            if let Err(e) = std::fs::remove_dir(d) {
+                tracing::warn!("remove test dir {}: {e}", d.display());
+            }
+        }
+        assert!(!taken.is_empty(), "no folder was taken");
+        assert!(
+            made.is_ok(),
+            "a taken folder name stopped the channel: {made:?}"
+        );
+    }
 }
 
 /// 그룹 하나의 감시자. 버리면 신호 없이 끝내고 회수한다.
