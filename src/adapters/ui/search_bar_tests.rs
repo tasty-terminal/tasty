@@ -1109,6 +1109,8 @@ fn the_bar_border_follows_key_focus_on_every_pass_it_takes_or_loses_keys() {
         ("c-retaken", focused),
         ("f1-stable", unfocused),
         ("f2-refocus-next", focused),
+        // find 가 들어온 패스의 셸은 그리기 시작 때의 표시 소유(막대)로 그린다. 키는 그 패스 안에서 놓는다.
+        ("f2-find", focused),
         ("f2-after-find", unfocused),
     ];
     let wrong: Vec<String> = checks
@@ -1126,6 +1128,10 @@ fn the_bar_border_follows_key_focus_on_every_pass_it_takes_or_loses_keys() {
             && row("f1-stable").field_edge != Some(th.input_border_focus().to_egui())
             && !row("f1-stable").field_ring,
         "no field focus mark once the bar has no keys{record}"
+    );
+    assert!(
+        !row("f2-find").bar_focused,
+        "find hands the keys back within the pass it arrives in{record}"
     );
     assert!(
         !row("f2-after-find").bar_focused
