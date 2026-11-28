@@ -431,7 +431,8 @@ pub(crate) fn fail_run(run: Option<u64>, reason: impl Into<String>) {
 }
 
 /// 핸들러 실행을 요청한다. true는 IPC 큐 등록·OS 위임·탭 생성 요청을 포함하며 최종 열기 성공은 아니다.
-/// 명시 origin이 사라졌거나 대상 종류를 받지 못하거나 OS에 넘기지 못하면 false다.
+/// 명시 origin이 사라졌거나 대상 종류를 받지 못하거나 OS에 넘기지 못하거나 새 workspace에 넘길 경로를
+/// 절대화하지 못하면 false다.
 /// 요청의 run은 OS 위임과 실패는 여기서, 탭 생성은 journal 완료가, IPC는 플러그인 응답이 끝낸다.
 #[cfg(feature = "gui")]
 pub fn execute_handler_action(
@@ -731,17 +732,13 @@ fn open_in_new_local_workspace(
     dispatch_origin: FileDispatchOrigin,
     run: Option<u64>,
 ) -> bool {
-    // 상대 경로는 파일을 읽는 기준(프로세스 cwd)으로 한 번 절대화해 인자와 cwd 에 함께 쓴다. 상대 인자와
-    // 절대 cwd 를 섞으면 cwd 를 기준으로 인자를 푸는 kind 가 다른 파일을 연다.
-    let target = match target {
-        DispatchTarget::File(file) => DispatchTarget::File(crate::file::format::FileTarget::new(
-            std::path::absolute(file.as_path()).unwrap_or_else(|_| file.as_path().to_path_buf()),
-        )),
-        DispatchTarget::Url(url) => DispatchTarget::Url(url.clone()),
-    };
-    let cwd = match &target {
-        DispatchTarget::File(file) => file.as_path().parent().map(std::path::Path::to_path_buf),
-        DispatchTarget::Url(_) => None,
+    let (target, cwd) = match new_workspace_target(target, std::path::absolute) {
+        Ok(resolved) => resolved,
+        Err(message) => {
+            tracing::warn!("{message}");
+            fail_run(run, message);
+            return false;
+        }
     };
     let params = open_surface_params(param_key, &target);
     let intent = crate::app::command::DomainIntent::CreateWorkspace {
@@ -765,6 +762,32 @@ fn open_in_new_local_workspace(
     true
 }
 
+/// 새 workspace 에 넘길 대상과 cwd. 상대 경로는 파일을 읽는 기준(프로세스 cwd)으로 한 번 절대화해 인자와
+/// cwd 에 함께 쓴다. 상대 인자와 절대 cwd 를 섞으면 cwd 를 기준으로 인자를 푸는 kind 가 다른 파일을 연다.
+/// 절대화하지 못하면 기준을 잃으므로 workspace 를 만들지 않고 이유를 돌려준다. URL 이면 cwd 가 없다.
+#[cfg(feature = "gui")]
+fn new_workspace_target(
+    target: &DispatchTarget,
+    absolute: impl FnOnce(std::path::PathBuf) -> std::io::Result<std::path::PathBuf>,
+) -> Result<(DispatchTarget, Option<std::path::PathBuf>), String> {
+    match target {
+        DispatchTarget::File(file) => {
+            let path = absolute(file.as_path().to_path_buf()).map_err(|error| {
+                format!(
+                    "could not make {} absolute for a new workspace: {error}",
+                    file.as_path().display()
+                )
+            })?;
+            let cwd = path.parent().map(std::path::Path::to_path_buf);
+            Ok((
+                DispatchTarget::File(crate::file::format::FileTarget::new(path)),
+                cwd,
+            ))
+        }
+        DispatchTarget::Url(url) => Ok((DispatchTarget::Url(url.clone()), None)),
+    }
+}
+
 /// 경로 구분자를 바꾸고 file URI 접두사를 붙인다. 특수문자 percent-encoding은 하지 않는다.
 fn path_to_file_uri(abs: &std::path::Path) -> String {
     let s = abs.to_string_lossy().replace('\\', "/");
@@ -778,6 +801,39 @@ fn path_to_file_uri(abs: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 절대화하지 못한 파일은 상대 경로로 새 workspace 를 만들지 않고 이유를 돌려준다. 절대화한 파일은 인자와
+    /// cwd 가 같은 경로를 가리키고, URL 은 절대화 없이 cwd 가 없다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_file_that_cannot_be_made_absolute_does_not_reach_a_new_workspace() {
+        let relative = DispatchTarget::File(crate::file::format::FileTarget::new("docs/notes.md"));
+        let failed = new_workspace_target(&relative, |_| {
+            Err(std::io::Error::other("no current directory"))
+        });
+        let Err(message) = failed else {
+            panic!("a relative path kept for a new workspace: {failed:?}");
+        };
+        assert!(message.contains("docs"), "{message}");
+        assert!(message.contains("no current directory"), "{message}");
+
+        let base = std::env::temp_dir();
+        let (resolved, cwd) =
+            new_workspace_target(&relative, |path| Ok(base.join(path))).expect("absolute");
+        assert_eq!(cwd, Some(base.join("docs")));
+        assert_eq!(
+            resolved.surface_param_value(),
+            base.join("docs").join("notes.md").to_string_lossy()
+        );
+
+        let url = DispatchTarget::Url("https://example.com/a".into());
+        let (resolved, cwd) = new_workspace_target(&url, |_| {
+            panic!("a URL is not made absolute");
+        })
+        .expect("url");
+        assert_eq!(resolved.surface_param_value(), "https://example.com/a");
+        assert_eq!(cwd, None);
+    }
 
     #[cfg(feature = "gui")]
     #[test]
