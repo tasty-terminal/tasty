@@ -829,3 +829,28 @@ fn switching_the_band_refits_the_inks() {
     assert_eq!(th.ink_fit_record(), fresh.ink_fit_record());
     assert_eq!(fitted(&th), 31);
 }
+
+/// 이 파일의 독립 합성도 정확히 반 단계인 채널을 올린다. blue #a5a5a533을 22%로 crust #282828 위에 올리면
+/// 토큰 알파는 51 × 22 / 25500이고 채널은 정확히 45.5라 46(#2e2e2e)이다. n/255(11/255) 합성은 #2d2d2d다.
+/// 4.5 등급 후보 #949494는 n/255 바탕에서는 통과하고 토큰 알파 바탕에서는 미달이다.
+#[test]
+fn the_independent_composite_rounds_an_exact_half_step_up() {
+    let (blue, crust) = (hex("#a5a5a533"), hex("#282828"));
+    let token = over_fraction(blue, blue.a(), 22, crust);
+    let rounded = over(hex("#a5a5a50b"), crust);
+    assert_eq!(
+        (token.to_hex(), rounded.to_hex()),
+        ("#2e2e2e".into(), "#2d2d2d".into())
+    );
+    let candidate = hex("#949494");
+    assert!(
+        contrast(candidate, rounded) >= 4.5,
+        "{}",
+        four(contrast(candidate, rounded))
+    );
+    assert!(
+        contrast(candidate, token) < 4.5,
+        "{}",
+        four(contrast(candidate, token))
+    );
+}
