@@ -37,7 +37,7 @@ winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "b766832eb8
   - 한글·CJK IME 입력 수정(macOS 한글 IME 트리거 키, 입력 소스 전환 뒤 첫 글자, Cmd 키를 누른 동안 IME 처리 건너뛰기). 업스트림 PR [#4478](https://github.com/rust-windowing/winit/pull/4478) 로 제출돼 있다.
   - macOS `NSApplicationDelegate` 를 외부에서 바꿔도 panic 하지 않게 하는 수정.
   - Linux X11 원격 XIM을 이벤트 기반 프로토콜로 처리하고 응답 기한이 지나면 연결 세대를 폐기한다. 서버 광고 또는 재시도 기한 뒤 다시 연결한다. local Compose와 키의 불확실한 결과, 자원 수명 및 검증 한계는 [X11 IME 서버 복구](x11-ime-recovery.md)에 있다.
-  - Windows `WM_MOUSELEAVE` 에서 마지막 커서 위치를 비운다. 업스트림은 이 값을 남겨, 포인터가 창(또는 자식 창인 WebView)을 떠났다가 떠난 화소로 곧바로 돌아오면 같은 좌표의 이동으로 보고 `CursorMoved` 를 내지 않는다. 그러면 Tasty 와 egui 가 커서 위치 없이 다음 누름을 받는다.
+  - Windows `WM_MOUSELEAVE` 에서 마지막 커서 위치를 비운다. 업스트림은 이 값을 남겨, 포인터가 창(또는 자식 창인 WebView)을 떠났다가 떠난 화소로 곧바로 돌아오면 같은 좌표의 이동으로 보고 `CursorMoved` 를 내지 않는다. 그러면 다음 누름에서 둘이 따로 어긋난다. Tasty 는 좌표 없는 버튼 사건을 받아 pane 활성화 조건(`src/view/main/mouse.rs` 의 `MainView::try_click_to_activate`)을 채우지 못한다. egui-winit 0.31.1 은 `CursorLeft` 에서 비운 포인터 위치가 다시 채워지지 않아 그 누름으로 egui `PointerButton` 을 만들지 않는다(`State::on_window_event` 의 `CursorLeft` 처리, `State::on_mouse_button_input`).
   - Wayland 외부 xdg-activation 토큰으로 이미 있는 창을 활성화하는 `WindowExtWayland::activate_with_token`. 업스트림에는 대응 API 가 없다. Tasty 는 이 API 를 직접 호출한다(`crates/tasty-platform/src/window_activation.rs`). 그래서 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
 - **빌드 결합**: X11 프로토콜 처리는 선택 의존성 `xim-parser = 0.2.2`, `xim-ctext = 0.4.1`을 사용한다. 포크의 최소 Rust 버전은 1.82이며 본체의 고정 도구 체인 1.96.0이 이를 충족한다. Wayland·macOS·Windows 입력 구현은 이 프로토콜을 사용하지 않는다.
 - **왜 `rev` 핀인가**: `branch =` 핀은 브랜치가 움직이면(force-push 포함) 빌드 입력이 조용히 바뀌어 재현성이 깨진다. 고정 commit(`rev`)에 핀해 빌드 입력을 동결한다. 포크 갱신이 필요하면 `rev` 를 의도적으로 갱신한다.
