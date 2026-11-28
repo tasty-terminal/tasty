@@ -85,11 +85,11 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
         cmd.current_dir(dir);
     }
     ProcessGroup::configure(&mut cmd);
-    // Linux 는 호스트가 끝나면 그룹 전체를 끝내는 감시자를 그룹에 넣고, 감시자가 들어간 뒤에 명령을
+    // Linux·macOS 는 호스트가 끝나면 그룹 전체를 끝내는 감시자를 그룹에 넣고, 감시자가 들어간 뒤에 명령을
     // 실행한다(`super::host_watch`). 리더는 따로 호스트 수명에 묶지 않아 종료 신호를 두 번 받지
     // 않는다. 감시자를 띄울 셸이 없으면 리더만 호스트 수명에 묶는다(리더가 전달하지 않으면 그룹의
     // 다른 프로세스는 남는다).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let (spawned, host_watch) = if super::host_watch::available() {
         match super::host_watch::spawn_watched(cmd) {
             Ok((child, watch)) => (Ok(child), Some(watch)),
@@ -98,13 +98,13 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
     } else {
         (tasty_reaper::spawn_bound_to_host(cmd), None)
     };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let spawned = cmd.spawn();
     let mut child =
         spawned.map_err(|e| fail(PostprocessCause::Spawn, format!("spawn '{program}': {e}")))?;
     let pid = child.id();
     let mut group = ProcessGroup::adopt(pid);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         group.host_watch = host_watch;
     }
@@ -411,7 +411,7 @@ fn reap(child: &mut Child) -> Option<ExitStatus> {
 /// Unix 는 자식을 새 프로세스 그룹의 리더로 만들고 그룹 전체에 SIGKILL 을 보낸다. 자식이 스스로
 /// 새 세션·그룹으로 옮긴 프로세스는 포함되지 않는다. Linux 는 종료한 리더를 회수하지 않은 채
 /// 관찰해(`WNOWAIT`) 그룹을 종료할 때까지 그룹 id 가 다른 프로세스에 재사용되지 않게 한다.
-/// 다른 Unix 는 리더를 회수한 뒤에는 그룹을 종료하지 않는다. Linux 는 그룹에 호스트 종료 감시자를
+/// 다른 Unix 는 리더를 회수한 뒤에는 그룹을 종료하지 않는다. Linux·macOS 는 그룹에 호스트 종료 감시자를
 /// 넣어 호스트가 끝나도 그룹이 남지 않게 한다(`super::host_watch`). 감시자도 그룹 구성원이라
 /// 그룹을 종료하면 함께 끝난다.
 /// Windows 는 `KILL_ON_JOB_CLOSE` job 에 자식을 넣고 job 을 닫아 종료한다. job 에 넣기 전에
@@ -423,7 +423,7 @@ struct ProcessGroup {
     #[cfg(unix)]
     leader_reaped: bool,
     /// 호스트 종료 감시자. 그룹을 종료한 뒤 버려 회수한다.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     host_watch: Option<super::host_watch::HostWatch>,
     #[cfg(windows)]
     job: Option<tasty_reaper::JobObject>,
@@ -446,7 +446,7 @@ impl ProcessGroup {
             Self {
                 pgid: i32::try_from(pid).unwrap_or(0),
                 leader_reaped: false,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 host_watch: None,
             }
         }
@@ -522,7 +522,7 @@ impl ProcessGroup {
             }
         }
         // 그룹을 종료한 뒤 감시자를 회수한다. 그 전까지 감시자가 그룹 id 를 붙잡는다.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.host_watch.take();
         #[cfg(windows)]
         {

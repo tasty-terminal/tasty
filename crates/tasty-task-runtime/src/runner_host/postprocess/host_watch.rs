@@ -1,4 +1,4 @@
-//! 호스트가 끝나면 후처리 프로세스 그룹 전체를 끝내는 감시자(Linux).
+//! 호스트가 끝나면 후처리 프로세스 그룹 전체를 끝내는 감시자(Linux·macOS).
 //!
 //! 감시자는 `/bin/sh` 한 줄이며 리더의 그룹에 들어간다. stdin 은 호스트만 쓰기 끝을 쥔 파이프다.
 //! 호스트가 어떻게 끝나든 쓰기 끝이 닫혀 EOF 가 오면 자기 그룹에 SIGTERM 을 보내고, 유예 뒤
@@ -39,10 +39,8 @@ pub(super) fn available() -> bool {
 /// 명령을 실행하지 않고 실패한다.
 ///
 /// std 의 spawn 은 자식이 exec 할 때까지 돌아오지 않으므로 별도 스레드에서 부른다. 리더는 exec 전에
-/// 자기 PID 를 알리고(그룹은 이미 만들어졌다) 호스트가 문을 열 때까지 기다린다. 기다리는 동안은
-/// 부모 사망 신호(SIGKILL)를 걸어 둔다. 동시에 시작한 다른 리더가 exec 전이라 이 문의 쓰기 끝을
-/// 쥐고 있어도, 호스트가 죽으면 EOF 를 기다리지 않고 끝나게 하기 위해서다. 문이 열리면 exec 전에
-/// 해제한다.
+/// 자기 PID 를 알리고(그룹은 이미 만들어졌다) 호스트가 문을 열 때까지 기다린다. 기다리는 동안
+/// 호스트가 끝나면 리더도 끝난다([`HostExit`]).
 pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> {
     let (mut info_r, info_w) = io::pipe()?;
     let (gate_r, mut gate_w) = io::pipe()?;
@@ -53,8 +51,8 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
         gate_r.as_raw_fd(),
         gate_w.as_raw_fd(),
     ];
-    // SAFETY: 클로저는 fork 뒤 exec 전 자식에서 실행된다. [`wait_for_watch`] 는 async-signal-safe 인
-    // close·getpid·getppid·prctl·write·read 만 부르고 할당하지 않는다.
+    // SAFETY: 클로저는 fork 뒤 exec 전 자식에서 실행된다. [`wait_for_watch`] 는 시스템 호출
+    // (close·getpid·getppid·write·read 와 Linux 의 prctl, macOS 의 kqueue·kevent)만 부르고 할당하지 않는다.
     unsafe {
         cmd.pre_exec(move || wait_for_watch(fds, parent));
     }
@@ -114,22 +112,13 @@ fn end_child(child: &mut Child) {
 }
 
 /// 자식(fork 뒤 exec 전)에서 PID 를 알리고 호스트가 문을 열기를 기다린다. 문이 닫히거나 열지 않는
-/// 값이 오면 실패한다.
+/// 값이 오거나, 기다리는 동안 호스트가 끝나면 실패한다.
 fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4], parent: u32) -> io::Result<()> {
     // SAFETY: 이 자식이 물려받은 fd 를 닫는다. 정수 인자만 넘긴다.
     unsafe { libc::close(info_r) };
     // SAFETY: 위와 같다.
     unsafe { libc::close(gate_w) };
-    // 기다리는 동안 spawn 스레드(곧 호스트)가 끝나면 이 자식도 끝난다.
-    // SAFETY: 정수 인자만 넘기는 prctl 이다.
-    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // 설정 전에 부모가 이미 끝났으면 신호가 오지 않는다.
-    // SAFETY: getppid 는 실패하지 않는다.
-    if u32::try_from(unsafe { libc::getppid() }).ok() != Some(parent) {
-        return Err(io::Error::from_raw_os_error(libc::ECANCELED));
-    }
+    let host = HostExit::watch(parent)?;
     // SAFETY: getpid 는 실패하지 않는다.
     let pid = unsafe { libc::getpid() }.to_ne_bytes();
     let mut done = 0;
@@ -147,6 +136,7 @@ fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4], parent: u32) -> 
     }
     // SAFETY: 위와 같다.
     unsafe { libc::close(info_w) };
+    host.wait_readable(gate_r)?;
     let mut byte = 0u8;
     loop {
         // SAFETY: byte 는 유효한 지역 변수이고 한 바이트만 읽는다.
@@ -161,12 +151,134 @@ fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4], parent: u32) -> 
     }
     // SAFETY: 위와 같다.
     unsafe { libc::close(gate_r) };
-    // 명령은 호스트 수명에 직접 묶지 않는다(감시자가 그룹을 끝낸다).
-    // SAFETY: 정수 인자만 넘기는 prctl 이다.
-    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0) } != 0 {
-        return Err(io::Error::last_os_error());
+    host.release()
+}
+
+/// 문을 기다리는 동안 호스트가 끝나면 자식도 끝나게 한다. 동시에 시작한 다른 자식이 exec 전이라
+/// 문의 쓰기 끝을 쥐고 있으면 EOF 가 오지 않기 때문이다. Linux 는 부모 사망 신호(SIGKILL)를
+/// 쓴다. spawn 스레드가 끝나도 오지만 그 스레드는 문이 열리거나 닫힌 뒤에야 끝난다.
+#[cfg(target_os = "linux")]
+struct HostExit;
+
+#[cfg(target_os = "linux")]
+impl HostExit {
+    fn watch(parent: u32) -> io::Result<Self> {
+        // SAFETY: 정수 인자만 넘기는 prctl 이다.
+        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // 설정 전에 부모가 이미 끝났으면 신호가 오지 않는다.
+        // SAFETY: getppid 는 실패하지 않는다.
+        if u32::try_from(unsafe { libc::getppid() }).ok() != Some(parent) {
+            return Err(io::Error::from_raw_os_error(libc::ECANCELED));
+        }
+        Ok(Self)
     }
-    Ok(())
+
+    /// 신호가 기다림을 끝내므로 따로 기다리지 않는다.
+    fn wait_readable(&self, _fd: RawFd) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// 명령은 호스트 수명에 직접 묶지 않는다(감시자가 그룹을 끝낸다).
+    fn release(self) -> io::Result<()> {
+        // SAFETY: 정수 인자만 넘기는 prctl 이다.
+        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+/// macOS 는 부모 사망 신호가 없어 kqueue 로 부모 종료(`NOTE_EXIT`)와 문을 함께 기다린다.
+#[cfg(target_os = "macos")]
+struct HostExit {
+    kq: RawFd,
+}
+
+#[cfg(target_os = "macos")]
+impl HostExit {
+    const PARENT: usize = 1;
+    const GATE: usize = 2;
+
+    fn watch(parent: u32) -> io::Result<Self> {
+        // SAFETY: 인자 없는 시스템 호출이다.
+        let kq = unsafe { libc::kqueue() };
+        if kq < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let change = libc::kevent {
+            ident: parent as usize,
+            filter: libc::EVFILT_PROC,
+            flags: libc::EV_ADD | libc::EV_ONESHOT,
+            fflags: libc::NOTE_EXIT,
+            data: 0,
+            udata: Self::PARENT as *mut libc::c_void,
+        };
+        Self::register(kq, &change)?;
+        // 등록 전에 부모가 이미 끝났으면(launchd 가 부모가 된다) 알림이 오지 않는다.
+        // SAFETY: getppid 는 실패하지 않는다.
+        if u32::try_from(unsafe { libc::getppid() }).ok() != Some(parent) {
+            return Err(io::Error::from_raw_os_error(libc::ECANCELED));
+        }
+        Ok(Self { kq })
+    }
+
+    fn register(kq: RawFd, change: &libc::kevent) -> io::Result<()> {
+        // SAFETY: change 는 유효한 kevent 하나이고 받는 목록은 비었다.
+        let rc = unsafe { libc::kevent(kq, change, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
+        if rc < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// `fd` 가 읽을 수 있게 될 때까지 기다린다. 그 전에 부모가 끝나면 실패한다.
+    fn wait_readable(&self, fd: RawFd) -> io::Result<()> {
+        let change = libc::kevent {
+            ident: fd as usize,
+            filter: libc::EVFILT_READ,
+            flags: libc::EV_ADD,
+            fflags: 0,
+            data: 0,
+            udata: Self::GATE as *mut libc::c_void,
+        };
+        Self::register(self.kq, &change)?;
+        let mut event = change;
+        loop {
+            // SAFETY: event 는 유효한 kevent 하나다. 바꿀 목록은 비었고 시한 없이 기다린다.
+            let n = unsafe {
+                libc::kevent(
+                    self.kq,
+                    std::ptr::null(),
+                    0,
+                    &mut event,
+                    1,
+                    std::ptr::null(),
+                )
+            };
+            if n < 0 {
+                let e = io::Error::last_os_error();
+                if e.raw_os_error() == Some(libc::EINTR) {
+                    continue;
+                }
+                return Err(e);
+            }
+            if n == 1 {
+                return if event.udata as usize == Self::GATE {
+                    Ok(())
+                } else {
+                    Err(io::Error::from_raw_os_error(libc::ECANCELED))
+                };
+            }
+        }
+    }
+
+    fn release(self) -> io::Result<()> {
+        // SAFETY: 이 자식이 만든 kqueue fd 를 닫는다.
+        unsafe { libc::close(self.kq) };
+        Ok(())
+    }
 }
 
 /// 그룹 하나의 감시자. 버리면 신호 없이 끝내고 회수한다.
@@ -195,7 +307,7 @@ impl HostWatch {
         Ok(Self { child, release })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn pid(&self) -> u32 {
         self.child.id()
     }
