@@ -261,6 +261,9 @@ fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
         .trim()
         .parse()
         .unwrap();
+    // 레지스트리가 손자를 빠뜨려도 시험이 남기지 않는다.
+    let mut leftovers = crate::process_gone_tests_support::Leftovers::default();
+    leftovers.push(child as u32);
     // 앱 종료 때 서비스 소유자가 사라지는 경로. 돌아온 뒤에는 프로세스 종료가 이어져도 된다.
     drop(registry);
     // SIGKILL 은 보낸 뒤 대상이 다시 스케줄돼야 끝나므로 곧바로 읽지 않고 기다린다. 기한(20초)은
