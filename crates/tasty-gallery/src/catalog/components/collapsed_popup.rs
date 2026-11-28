@@ -432,11 +432,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new("bg-panel", "collapsed frame", theme.bg_panel().into()),
-            TokenChip::new(
-                "border-frame",
-                "the frame's own token when its border shows no key focus",
-                theme.border_frame().into(),
-            ),
             TokenChip::without_color("popup-content-margin", "4 around the button"),
             TokenChip::new(
                 "border-focus",
