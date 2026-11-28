@@ -936,16 +936,17 @@ fn opens_tab(pending: &[crate::intent::DispatchedIntent]) -> bool {
         .any(|request| matches!(request.body, crate::intent::Intent::NewTab { .. }))
 }
 
-/// 쌓인 요청 중 새 workspace 생성 요청과 그 (kind, surface_params, cwd, name).
-fn created_workspace(
-    pending: &[crate::intent::DispatchedIntent],
-) -> Option<(
-    &crate::intent::DispatchedIntent,
-    &str,
-    &serde_json::Value,
-    Option<&std::path::Path>,
-    Option<&str>,
-)> {
+/// 새 workspace 생성 요청과 그 (kind, surface_params, cwd, name).
+type CreatedWorkspace<'a> = (
+    &'a crate::intent::DispatchedIntent,
+    &'a str,
+    &'a serde_json::Value,
+    Option<&'a std::path::Path>,
+    Option<&'a str>,
+);
+
+/// 쌓인 요청 중 새 workspace 생성 요청을 찾는다.
+fn created_workspace(pending: &[crate::intent::DispatchedIntent]) -> Option<CreatedWorkspace<'_>> {
     pending.iter().find_map(|request| match &request.body {
         crate::intent::Intent::Domain(DomainIntent::CreateWorkspace {
             kind,
