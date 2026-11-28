@@ -626,18 +626,23 @@ fn host_death_helper() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_postprocess_group_gets_sigterm_when_the_host_dies() {
+    use crate::process_gone_tests_support::{Leftovers, OwnedChild};
     let td = tempfile::tempdir().expect("tempdir");
-    let mut host = std::process::Command::new(std::env::current_exe().expect("exe"))
-        .args([
-            "--exact",
-            "runner_host::postprocess::tests::host_death_helper",
-            "--test-threads=1",
-        ])
-        .env("TASTY_PP_HOST_DEATH_DIR", td.path())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("helper host");
+    // 시험이 어디서 실패해도 helper 와 그 후처리를 남기지 않는다.
+    let mut host = OwnedChild::new(
+        std::process::Command::new(std::env::current_exe().expect("exe"))
+            .args([
+                "--exact",
+                "runner_host::postprocess::tests::host_death_helper",
+                "--test-threads=1",
+            ])
+            .env("TASTY_PP_HOST_DEATH_DIR", td.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("helper host"),
+    );
+    let mut leftovers = Leftovers::default();
     let read_pid = |name: &str| -> Option<i32> {
         std::fs::read_to_string(td.path().join(name))
             .ok()?
@@ -655,11 +660,13 @@ fn the_postprocess_group_gets_sigterm_when_the_host_dies() {
         "the helper host never started the postprocess"
     );
     let leader = leader.expect("leader pid");
+    leftovers.push(leader as u32);
     let grandchild = read_pid("grandchild.pid").expect("grandchild pid");
+    leftovers.push(grandchild as u32);
     let host_pid = i32::try_from(host.id()).expect("pid");
     // SAFETY: 이 시험이 띄운 helper 에만 보낸다.
     assert_eq!(unsafe { libc::kill(host_pid, libc::SIGTERM) }, 0);
-    host.wait().expect("reap helper host");
+    host.wait();
     // 감시자가 그룹 전체에 SIGTERM 을 보내므로 리더와 손자 모두 유예(5초) 전에 끝난다.
     let deadline = Instant::now() + Duration::from_secs(3);
     let both_gone =
@@ -667,13 +674,7 @@ fn the_postprocess_group_gets_sigterm_when_the_host_dies() {
             gone(leader) && gone(grandchild)
         });
     let (leader_gone, grandchild_gone) = (gone(leader), gone(grandchild));
-    // 시험이 실패해도 남긴 것은 정리한다.
-    for pid in [leader, grandchild] {
-        if !gone(pid) {
-            // SAFETY: 이 시험이 띄운 helper 의 후처리가 만든 프로세스다.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
-        }
-    }
+    drop(leftovers);
     assert!(
         both_gone,
         "the postprocess group outlived the host (leader {leader} gone {leader_gone}, grandchild {grandchild} gone {grandchild_gone})"

@@ -3,9 +3,9 @@
 
 use super::*;
 use std::path::{Path, PathBuf};
-use std::process::Child as OsChild;
 
 use super::super::host_watch::HostWatch;
+use crate::process_gone_tests_support::{Leftovers, OwnedChild};
 
 /// 호스트 역할로 다시 실행할 시험의 전체 이름.
 const GRANDCHILD: &str = "runner_host::postprocess::process::host_watch_tests::a_grandchild_ends_when_the_host_is_killed";
@@ -97,8 +97,8 @@ fn act_as_host(dir: &Path, script: &str) {
 }
 
 /// 호스트 역할로 이 시험을 다시 실행한다. 호스트 출력은 파일로 모아 부모 출력에 섞지 않는다.
-fn run_host(test: &str, dir: &Path, script: &str) -> OsChild {
-    host_command(test, dir, script).spawn().unwrap()
+fn run_host(test: &str, dir: &Path, script: &str) -> OwnedChild {
+    OwnedChild::new(host_command(test, dir, script).spawn().unwrap())
 }
 
 fn host_command(test: &str, dir: &Path, script: &str) -> Command {
@@ -141,20 +141,10 @@ fn host_output(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("host.out")).unwrap_or_default()
 }
 
-/// 시험이 실패해도 고아를 남기지 않는다.
-fn kill_leftovers(pids: &[u32]) {
-    for pid in pids {
-        if alive(*pid) {
-            // SAFETY: 이 시험이 띄운 프로세스에만 보낸다. 정수 인자만 넘긴다.
-            unsafe { libc::kill(*pid as i32, libc::SIGKILL) };
-        }
-    }
-}
-
-fn kill_host(host: &mut OsChild) {
+fn kill_host(host: &mut OwnedChild) {
     // SAFETY: 이 시험이 띄운 호스트 역할 프로세스다.
     assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGKILL) }, 0);
-    host.wait().unwrap();
+    host.wait();
 }
 
 /// 호스트 역할이면 그 역할만 하고 `true`.
@@ -189,17 +179,20 @@ fn a_grandchild_ends_when_the_host_is_killed() {
         write_pid("$!", &member_f)
     );
     let mut host = run_host(GRANDCHILD, dir.path(), &script);
+    let mut leftovers = Leftovers::default();
     let wait = Duration::from_secs(10);
     let pids: Vec<u32> = [&leader_f, &member_f, &dir.path().join("watch")]
         .iter()
         .map(|f| {
-            read_pid(f, wait).unwrap_or_else(|| {
+            let pid = read_pid(f, wait).unwrap_or_else(|| {
                 panic!(
                     "{} never appeared\nhost output:\n{}",
                     f.display(),
                     host_output(dir.path())
                 )
-            })
+            });
+            leftovers.push(pid);
+            pid
         })
         .collect();
     assert!(pids.iter().all(|p| alive(*p)), "{pids:?}");
@@ -215,7 +208,7 @@ fn a_grandchild_ends_when_the_host_is_killed() {
         .copied()
         .filter(|p| !gone_by(*p, Duration::from_secs(15)))
         .collect();
-    kill_leftovers(&pids);
+    drop(leftovers);
     assert!(
         left.is_empty(),
         "left after the host was killed: {left:?} (leader, member, watch = {pids:?})"
@@ -239,10 +232,13 @@ fn a_leader_ignoring_sigterm_ends_after_the_grace() {
         write_pid("$$", &leader_f)
     );
     let mut host = run_host(IGNORING, dir.path(), &script);
+    let mut leftovers = Leftovers::default();
     let wait = Duration::from_secs(10);
     let leader = read_pid(&leader_f, wait)
         .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
+    leftovers.push(leader);
     let watch = read_pid(&dir.path().join("watch"), wait).expect("watch pid");
+    leftovers.push(watch);
     let killed = Instant::now();
     kill_host(&mut host);
     // 유예는 5초(GRACE_SECS)다. 그보다 조금 앞에는 살아 있고, 조금 뒤에는 끝나 있어야 한다.
@@ -253,7 +249,7 @@ fn a_leader_ignoring_sigterm_ends_after_the_grace() {
         (killed + Duration::from_secs(7)).saturating_duration_since(Instant::now()),
     );
     let watch_ended = gone_by(watch, Duration::from_secs(2));
-    kill_leftovers(&[leader, watch]);
+    drop(leftovers);
     assert!(
         during_grace,
         "SIGTERM 을 무시한 리더가 호스트 종료 4.5초 안에 끝났다"
@@ -272,18 +268,23 @@ fn a_leader_at_the_gate_ends_without_exec_when_the_host_dies() {
     let dir = tempfile::tempdir().unwrap();
     let ran = dir.path().join("ran");
     let script = format!("echo ran > '{}'", ran.display());
-    let mut host = host_command(GATED, dir.path(), &script)
-        .env(HOST_GATE_ENV, "1")
-        .spawn()
-        .unwrap();
+    let mut host = OwnedChild::new(
+        host_command(GATED, dir.path(), &script)
+            .env(HOST_GATE_ENV, "1")
+            .spawn()
+            .unwrap(),
+    );
+    let mut leftovers = Leftovers::default();
     let wait = Duration::from_secs(10);
     let leader = read_pid(&dir.path().join("leader"), wait)
         .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
+    leftovers.push(leader);
     let holder = read_pid(&dir.path().join("holder"), wait).expect("holder pid");
+    leftovers.push(holder);
     let waiting = alive(leader);
     kill_host(&mut host);
     let ended = gone_by(leader, Duration::from_secs(3));
-    kill_leftovers(&[leader, holder]);
+    drop(leftovers);
     assert!(waiting, "리더 {leader} 가 문 앞에서 기다리지 않았다");
     assert!(ended, "호스트가 죽은 뒤 문 앞의 리더 {leader} 가 남았다");
     assert!(!ran.exists(), "문이 열리지 않았는데 명령이 실행됐다");
@@ -312,22 +313,27 @@ fn dropping_a_run_after_its_leader_ended_ends_the_rest_of_the_group() {
     let started = spawn(request(&script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
     let leader = started.pid;
     let member = read_pid(&member_f, Duration::from_secs(10)).expect("member pid");
+    let mut leftovers = Leftovers::default();
+    leftovers.push(member);
     let leader_ended = gone_by(leader, Duration::from_secs(10));
     drop(started);
     let member_ended = gone_by(member, Duration::from_secs(3));
-    kill_leftovers(&[member]);
+    drop(leftovers);
     assert!(leader_ended, "리더 {leader} 가 끝나지 않았다");
     assert!(member_ended, "실행을 버린 뒤 구성원 {member} 가 남았다");
 }
 
-fn spawn_group(script: &str) -> OsChild {
+/// 새 그룹의 리더로 띄운다. 회수하기 전에 버리면 그룹을 끝낸다.
+fn spawn_group(script: &str) -> OwnedChild {
     use std::os::unix::process::CommandExt;
-    Command::new("sh")
-        .args(["-c", script])
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap()
+    OwnedChild::leading_group(
+        Command::new("sh")
+            .args(["-c", script])
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    )
 }
 
 /// 감시자를 해제하면 그룹에 신호를 보내지 않는다.
@@ -340,17 +346,16 @@ fn releasing_the_watch_sends_no_signal() {
     assert!(!Path::new(&format!("/proc/{watch_pid}")).exists());
     // 신호는 비동기로 처리되므로 보냈다면 드러날 시간을 둔다.
     thread::sleep(Duration::from_millis(500));
-    let untouched = leader.try_wait().unwrap().is_none();
-    // SAFETY: 이 시험이 띄운 그룹이다.
-    unsafe { libc::kill(-(leader.id() as i32), libc::SIGKILL) };
-    leader.wait().unwrap();
+    let untouched = leader.try_wait().is_none();
+    // 회수 전이면 그룹을 끝내고 회수한다.
+    drop(leader);
     assert!(untouched, "해제한 감시자가 그룹에 신호를 보냈다");
 }
 
 /// 후처리가 그룹에 보낸 신호에 감시자는 끝나지 않고, 그 뒤 호스트가 끝나면 그룹을 끝낸다.
 #[test]
 fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
-    let mut leader = spawn_group("trap '' USR1; while :; do sleep 0.05; done");
+    let leader = spawn_group("trap '' USR1; while :; do sleep 0.05; done");
     let pgid = leader.id() as i32;
     let mut watch = HostWatch::start(pgid).unwrap();
     let watch_pid = watch.pid();
@@ -369,11 +374,8 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     watch.abandon();
     let leader_ended = gone_by(leader.id(), Duration::from_secs(3));
     let watch_ended = gone_by(watch_pid, Duration::from_secs(15));
-    if !leader_ended {
-        // SAFETY: 이 시험이 띄운 그룹이다.
-        unsafe { libc::kill(-pgid, libc::SIGKILL) };
-    }
-    leader.wait().unwrap();
+    // 회수 전이므로 그룹을 끝내고 회수한다.
+    drop(leader);
     drop(watch);
     assert!(
         not_ignoring.is_empty(),
@@ -394,8 +396,8 @@ fn the_watch_holds_the_group_id_after_the_leader_is_reaped() {
     let mut leader = spawn_group("read -r _");
     let pgid = leader.id() as i32;
     let watch = HostWatch::start(pgid).unwrap();
-    drop(leader.stdin.take());
-    leader.wait().unwrap();
+    drop(leader.take_stdin());
+    leader.wait();
     // SAFETY: 신호 0 은 보내지 않고 그룹이 있는지만 본다.
     let held = unsafe { libc::kill(-pgid, 0) } == 0;
     let stat = std::fs::read_to_string(format!("/proc/{}/stat", watch.pid())).unwrap();
