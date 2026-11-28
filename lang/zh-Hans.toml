@@ -6783,7 +6783,7 @@ help = "要分派的路径"
 help = "检测深度：`cheap`（扩展名、文件名通配匹配、目录检查）或 `deep`（还检查内容）。来源 Surface 属于镜像工作区时忽略此项：该路径为远程文件，因此仅检查扩展名和文件名通配匹配。响应仍会回显请求的深度"
 
 [cli.help._root.file-handler.dispatch.arg.origin_surface]
-help = "将生成的 Surface 作为标签页添加到此 Surface 所属的窗格，而非当前焦点所在窗格"
+help = "将生成的 Surface 作为标签页添加到此 Surface 所属的窗格，而非当前焦点所在窗格。未指定时，若以标签页打开的处理器无法在当前焦点所在窗格中打开（例如没有工作区，或镜像工作区处于活动状态时打开本地文件），则改为在新的本地工作区中打开"
 
 [cli.help._root.file-handler.dispatch.arg.ignore_size_limit]
 help = "跳过大文件确认弹窗并立即打开"
