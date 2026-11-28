@@ -625,7 +625,7 @@ fn host_death_helper() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_postprocess_leader_gets_sigterm_when_the_host_dies() {
+fn the_postprocess_group_gets_sigterm_when_the_host_dies() {
     let td = tempfile::tempdir().expect("tempdir");
     let mut host = std::process::Command::new(std::env::current_exe().expect("exe"))
         .args([
@@ -660,18 +660,22 @@ fn the_postprocess_leader_gets_sigterm_when_the_host_dies() {
     // SAFETY: 이 시험이 띄운 helper 에만 보낸다.
     assert_eq!(unsafe { libc::kill(host_pid, libc::SIGTERM) }, 0);
     host.wait().expect("reap helper host");
+    // 감시자가 그룹 전체에 SIGTERM 을 보내므로 리더와 손자 모두 유예(5초) 전에 끝난다.
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !gone(leader) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let leader_gone = gone(leader);
-    // 그룹의 다른 프로세스는 신호를 받지 않는다(문서화한 한계). 시험이 남긴 것은 정리한다.
-    if !gone(grandchild) {
-        // SAFETY: 이 시험이 띄운 helper 의 후처리가 만든 프로세스다.
-        unsafe { libc::kill(grandchild, libc::SIGKILL) };
+    let both_gone =
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(10), |_| {
+            gone(leader) && gone(grandchild)
+        });
+    let (leader_gone, grandchild_gone) = (gone(leader), gone(grandchild));
+    // 시험이 실패해도 남긴 것은 정리한다.
+    for pid in [leader, grandchild] {
+        if !gone(pid) {
+            // SAFETY: 이 시험이 띄운 helper 의 후처리가 만든 프로세스다.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
     }
     assert!(
-        leader_gone,
-        "the postprocess leader {leader} outlived the host"
+        both_gone,
+        "the postprocess group outlived the host (leader {leader} gone {leader_gone}, grandchild {grandchild} gone {grandchild_gone})"
     );
 }
