@@ -1,7 +1,9 @@
 //! T13: OS 키 포커스 주기(`key_give::give_webview_key_focus`)의 제품 자리는 프레임 동기화(`sync_webviews`) 한 곳이고,
-//! 표시 적용(`apply_reveal`)과 게시(`key_release::publish_key_holder`) 뒤다. 표시 적용 앞이면 이번 표시 결정이 아닌 값으로
-//! 판정하고, 게시 앞이면 다음 입력이 볼 키 쥘 곳이 아닌 surface 에 준다. 판정 결과는 `popup::route::tests::webview_give`
-//! 시험이 보고, 이 검사는 자리와 순서, 거름 표지가 호출을 감싸는지만 본다. 계약: `docs/design/systems/webview.md`.
+//! 표시 적용(`apply_reveal`)과 게시(`key_release::publish_key_holder`), 세 회수 자리 뒤다. 표시 적용 앞이면 이번 표시
+//! 결정이 아닌 값으로 판정하고, 게시 앞이면 다음 입력이 볼 키 쥘 곳이 아닌 surface 에 주며, 회수 앞이면 같은 동기화의
+//! 회수가 준 포커스를 다시 가져간다. backend 호출(`give_keyboard_focus`)도 그 함수 안 한 곳이다. 판정 결과는
+//! `popup::route::tests::webview_give` 시험이 보고, 이 검사는 자리와 순서, 거름 표지가 호출을 감싸는지만 본다. 계약:
+//! `docs/design/systems/webview.md`.
 
 use super::{fn_body, repo_root, strip_comments};
 
@@ -39,13 +41,21 @@ fn the_holder_give_runs_once_after_the_reveal() {
     );
     let settle = at("key_give::settle_key_focus_due(&mutview.state,held_release,held_give);");
     let consume = at("publish_native_content_rects(view,&active_physical,revealed);");
+    for release in [
+        "key_release::note_focus_returned_by_stray_keys(",
+        "key_release::release_page_under_band(",
+        "key_release::release_hidden_pages(",
+    ] {
+        assert!(at(release) < give, "회수 `{release}` 가 주기 뒤다");
+    }
     assert!(publish < reveal, "게시가 표시 적용 뒤다");
     assert!(reveal < give, "주기가 표시 적용 앞이다");
     assert!(give < settle, "정산이 주기 앞이다");
     assert!(settle < consume, "표시 결정을 넘긴 뒤 주기를 판정한다");
 
-    // 제품에서 주기 판정과 backend 호출을 부르는 자리는 위 한 곳뿐이다.
-    let mut callers = 0;
+    // 제품에서 주기 판정을 부르는 자리는 위 한 곳, backend 호출은 주기 판정 안 한 곳뿐이다. 이름으로 세므로 가변
+    // 참조를 변수에 담아 부르거나 함수를 값으로 넘겨도 센다. 정의와 trait 위임(`KeyFocusWebView` 의 제품 구현)은 뺀다.
+    let (mut callers, mut backend) = (0, 0);
     let mut stack = vec![repo_root().join("src")];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("src 를 읽는다") {
@@ -63,10 +73,17 @@ fn the_holder_give_runs_once_after_the_reveal() {
                 continue;
             }
             let src = squeeze(&std::fs::read_to_string(&path).expect("소스"));
-            callers += src.matches("give_webview_key_focus(&mut").count();
+            callers += src.matches("give_webview_key_focus").count()
+                - src.matches("fngive_webview_key_focus<").count();
+            backend += src.matches("give_keyboard_focus").count()
+                - src.matches("fngive_keyboard_focus(").count()
+                - src
+                    .matches("PlatformWebView::give_keyboard_focus(self)")
+                    .count();
         }
     }
     assert_eq!(callers, 1, "주기 판정의 제품 호출 자리가 하나가 아니다");
+    assert_eq!(backend, 1, "backend 호출의 제품 자리가 하나가 아니다");
 
     // 거름 표지(Windows·macOS·test)가 backend 호출 하나를 감싼다. 표지 사이에 다른 호출이 없다.
     let give_body = squeeze(
