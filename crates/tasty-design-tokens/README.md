@@ -8,9 +8,9 @@
 
 ## 토큰 갱신 절차
 
-1. tasty-page `develop`의 커밋 X에서 `vendor/tokens/tasty.tokens.json`을 가져와
-   `dtcg/tasty.tokens.json`을 교체하고 `dtcg/SOURCE`에 X를 적는다. 이 JSON은 디자인 측 CSS에서
-   생성하므로 누락된 토큰이나 값을 직접 채우지 않는다.
+1. tasty-page `develop`의 커밋 X에서 `vendor/tokens/tasty.tokens.json`과 `vendor/tokens/ground-ink-rules.json`을
+   가져와 `dtcg/` 아래 같은 이름의 파일을 교체하고 `dtcg/SOURCE`에 X를 적는다. 두 JSON은 디자인 측에서
+   생성하므로 누락된 토큰·칸이나 값을 직접 채우지 않는다.
 2. 커밋 X로 둔 tasty-page 체크아웃에서 JSON과 토큰 CSS를 비교한다. 이름·값·별칭·Latte 값을
    양방향으로 비교하고 차이가 있으면 1로 끝난다.
 
@@ -26,7 +26,7 @@
      `tests/freshness.rs`의 스냅샷도 갱신한다.
    - `sizing_parity`나 `color_drift`가 실패하면 디자인 변경 내용을 확인한다.
      검사를 통과시키려고 값을 임의로 맞추지 않는다.
-5. JSON, `dtcg/SOURCE`, 재생성된 토큰 상수와 `tasty-type-appearance` 접근자, 필요한 시험 변경을
+5. 두 JSON, `dtcg/SOURCE`, 재생성된 토큰 상수와 `tasty-type-appearance` 접근자, 필요한 시험 변경을
    같은 커밋으로 저장한다.
 
 ## JSON 재생성

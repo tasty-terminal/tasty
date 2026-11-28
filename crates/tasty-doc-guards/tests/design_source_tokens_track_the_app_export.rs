@@ -2,7 +2,8 @@
 //! 정본 커밋은 crates/tasty-design-tokens/dtcg/SOURCE에 기록하고, 체크아웃 경로는
 //! TASTY_PAGE_DIR로 받는다(tasty_doc_guards::design_source). 경로가 없거나 HEAD가 기록과 다르면 실패한다.
 //!
-//! 앱 JSON은 정본 vendor/tokens/tasty.tokens.json과 바이트가 같아야 한다.
+//! 앱 JSON은 정본 vendor/tokens/tasty.tokens.json과, 바탕·잉크 칸 규칙 사본은 정본
+//! vendor/tokens/ground-ink-rules.json과 바이트가 같아야 한다.
 //! 정본 CSS 토큰 이름도 티어별로 비교한다. 앱에만 있는 이름은 LAGGING의 기록과 같아야 하고
 //! 정본에만 있는 이름은 없어야 한다. 토큰 값이나 문구·레이아웃·컨트롤의 추가·삭제는 검사하지 않는다.
 //! 갱신 절차는 crates/tasty-design-tokens/README.md를 따른다.
@@ -23,6 +24,9 @@ const TIERS: [(&str, &str); 3] = [
 
 const APP_JSON: &str = "crates/tasty-design-tokens/dtcg/tasty.tokens.json";
 const SOURCE_JSON: &str = "vendor/tokens/tasty.tokens.json";
+/// 바탕·잉크 칸 규칙. 생성기가 파생 잉크의 대비 칸 표를 만든다.
+const APP_GROUND_INK_JSON: &str = "crates/tasty-design-tokens/dtcg/ground-ink-rules.json";
+const SOURCE_GROUND_INK_JSON: &str = "vendor/tokens/ground-ink-rules.json";
 
 /// 정본 CSS에 없는 앱 토큰을 이름별로 기록한다. 개수만 같고 이름이 달라져도 실패한다.
 /// 갱신된 토큰은 목록에서 제거한다. 반영을 미루며 항목을 추가하려면 커밋 메시지에 사유를 적는다.
@@ -152,6 +156,20 @@ fn the_app_json_is_the_recorded_design_source_json() {
         app == source,
         "{APP_JSON}이 tasty-page {} 커밋의 {SOURCE_JSON}과 다르다. 토큰 JSON을 손으로 고쳤거나 \
          SOURCE만 바꿨다. crates/tasty-design-tokens/README.md의 토큰 갱신 절차로 둘을 함께 맞춘다.",
+        design_source::recorded_commit()
+    );
+}
+
+#[test]
+fn the_app_ground_ink_rules_are_the_recorded_design_source_rules() {
+    let app = std::fs::read(repo_root().join(APP_GROUND_INK_JSON))
+        .unwrap_or_else(|e| panic!("{APP_GROUND_INK_JSON} 를 못 읽었다: {e}"));
+    let source = std::fs::read(design_source::root().join(SOURCE_GROUND_INK_JSON))
+        .unwrap_or_else(|e| panic!("tasty-page의 {SOURCE_GROUND_INK_JSON} 를 못 읽었다: {e}"));
+    assert!(
+        app == source,
+        "{APP_GROUND_INK_JSON}이 tasty-page {} 커밋의 {SOURCE_GROUND_INK_JSON}과 다르다. 파일을 손으로 \
+         고쳤거나 SOURCE만 바꿨다. crates/tasty-design-tokens/README.md의 토큰 갱신 절차로 함께 맞춘다.",
         design_source::recorded_commit()
     );
 }
