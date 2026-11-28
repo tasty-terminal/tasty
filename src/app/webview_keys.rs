@@ -25,13 +25,16 @@ impl App {
                 main.base.state.focused,
                 || main.webviews.values().any(|wv| wv.holds_keyboard_focus()),
             );
-            // 자식 WebView 가 X focus 를 쥔 동안 부모 창은 이미 focus 밖이라, 다른 앱으로 가도 winit 사건이 없다.
-            // 폴링이 끝나는 패스가 창의 OS 활성이 끝난 것을 본 유일한 자리이므로 다시 그려, 다음 프레임 동기화가 창
-            // 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건).
-            if webview_poll_ended(main.webview_polling, poll) {
-                main.base.mark_dirty();
+            // Linux X11: 자식 WebView 가 X focus 를 쥔 동안 부모 창은 이미 focus 밖이라, 다른 앱으로 가도 winit
+            // 사건이 없다. 폴링이 끝나는 패스가 창의 OS 활성이 끝난 것을 본 유일한 자리이므로 다시 그려, 다음 프레임
+            // 동기화가 창 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건). 다른 OS 는 창 포커스 사건이 온다.
+            #[cfg(target_os = "linux")]
+            {
+                if webview_poll_ended(main.webview_polling, poll) {
+                    main.base.mark_dirty();
+                }
+                main.webview_polling = poll;
             }
-            main.webview_polling = poll;
             needs_poll |= poll;
         }
         #[cfg(target_os = "linux")]
@@ -596,6 +599,7 @@ fn webview_poll_needed(
 }
 
 /// 앞 패스에 폴링했는데 이번 패스에 폴링하지 않는지(창의 OS 활성이 끝남).
+#[cfg(target_os = "linux")]
 fn webview_poll_ended(was_polling: bool, polls: bool) -> bool {
     was_polling && !polls
 }
@@ -914,6 +918,7 @@ mod tests {
     }
 
     /// 폴링이 끝나는 패스(창의 OS 활성이 끝남)만 창을 다시 그린다. 이어지는 폴링·이어지는 쉼·새로 시작은 아니다.
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_the_pass_that_ends_the_poll_redraws_the_window() {
         assert!(super::webview_poll_ended(true, false));
