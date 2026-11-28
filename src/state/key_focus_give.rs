@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::webview::GiveOutcome;
+use crate::webview::{GiveOutcome, WindowSample};
 
 /// 사건 하나당 주기 호출은 한 번이다. 판정한 surface(`judged`)는 다음 사건(키 쥘 곳 바뀜, 보임 구간 시작, 그 surface
-/// 의 회수 시도, view 수명 끝)까지 다시 판정하지 않는다.
+/// 의 회수 시도, view 수명 끝, 창 재활성)까지 다시 판정하지 않는다.
 #[derive(Debug, Default)]
 pub(crate) struct KeyFocusGive {
     /// 앞 주기 자리에서 본 게시 키 쥘 곳.
@@ -19,6 +19,8 @@ pub(crate) struct KeyFocusGive {
     shown_before: BTreeSet<u32>,
     /// 앞 주기 자리 뒤 OS 키 포커스 회수를 부른 surface.
     released: BTreeSet<u32>,
+    /// 저장한 창 소유 표본(`Owned`·`NotOwned`). `Unknown` 표본은 저장하지 않는다.
+    window: Option<WindowSample>,
 }
 
 impl KeyFocusGive {
@@ -48,6 +50,24 @@ impl KeyFocusGive {
             self.reopen(sid);
         }
         self.shown_before = shown;
+    }
+
+    /// 이번 동기화의 창 소유 표본을 반영한다. 저장값이 `NotOwned` 인데 `Owned` 를 보면 창이 다시 활성이 된 사건이라
+    /// 판정을 다시 연다. `Unknown`(X focus None·PointerRoot, foreground 전환 중)은 저장값을 바꾸지 않는다.
+    pub(crate) fn observe_window(&mut self, sample: WindowSample) {
+        if sample == WindowSample::Unknown {
+            return;
+        }
+        if self.window == Some(WindowSample::NotOwned) && sample == WindowSample::Owned {
+            self.judged = None;
+        }
+        self.window = Some(sample);
+    }
+
+    /// 주기 호출이 창 비활성(`Refused(NotActive)`)으로 끝났다. 다음 `Owned` 표본이 재활성 사건이 되게 `NotOwned` 로
+    /// 저장한다.
+    pub(crate) fn note_not_active(&mut self) {
+        self.window = Some(WindowSample::NotOwned);
     }
 
     /// 그 surface 를 판정했는지.

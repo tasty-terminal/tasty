@@ -11,22 +11,28 @@ impl App {
     pub(crate) fn pump_webview_key_events(&mut self) -> bool {
         let mut any_webview = false;
         let mut needs_poll = false;
-        for w in self.view.views.values() {
-            let Some(main) = w.as_main() else {
+        for w in self.view.views.values_mut() {
+            let Some(main) = w.as_main_mut() else {
                 continue;
             };
             if main.webviews.is_empty() {
                 continue;
             }
             any_webview = true;
-            if webview_poll_needed(
+            let poll = webview_poll_needed(
                 main.webview_any_visible || main.webviews.values().any(received_work_pending),
                 main.base.winit.is_minimized() == Some(true),
                 main.base.state.focused,
                 || main.webviews.values().any(|wv| wv.holds_keyboard_focus()),
-            ) {
-                needs_poll = true;
+            );
+            // 자식 WebView 가 X focus 를 쥔 동안 부모 창은 이미 focus 밖이라, 다른 앱으로 가도 winit 사건이 없다.
+            // 폴링이 끝나는 패스가 창의 OS 활성이 끝난 것을 본 유일한 자리이므로 다시 그려, 다음 프레임 동기화가 창
+            // 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건).
+            if webview_poll_ended(main.webview_polling, poll) {
+                main.base.mark_dirty();
             }
+            main.webview_polling = poll;
+            needs_poll |= poll;
         }
         #[cfg(target_os = "linux")]
         let any_webview = any_webview || crate::webview::entry_response::callbacks_pending();
@@ -541,6 +547,11 @@ fn webview_poll_needed(
         && crate::view::main::redraw::host_window_has_os_focus(winit_focused, webview_holds)
 }
 
+/// 앞 패스에 폴링했는데 이번 패스에 폴링하지 않는지(창의 OS 활성이 끝남).
+fn webview_poll_ended(was_polling: bool, polls: bool) -> bool {
+    was_polling && !polls
+}
+
 /// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_gate_open`)가 닫히면 `Gated`, plugin
 /// 단축키(`plugin_shortcut_in_window`)가 처리하면 `Handled` 로 결과가 정해진다. 정해지지 않으면 None 이고 호출자는
 /// 새로고침·내장 단축키 단계로 간다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
@@ -787,6 +798,15 @@ mod tests {
         assert!(webview_poll_needed(true, false, false, || true));
         assert!(webview_poll_needed(true, false, true, || false));
         assert!(!webview_poll_needed(true, false, false, || false));
+    }
+
+    /// 폴링이 끝나는 패스(창의 OS 활성이 끝남)만 창을 다시 그린다. 이어지는 폴링·이어지는 쉼·새로 시작은 아니다.
+    #[test]
+    fn only_the_pass_that_ends_the_poll_redraws_the_window() {
+        assert!(super::webview_poll_ended(true, false));
+        assert!(!super::webview_poll_ended(true, true));
+        assert!(!super::webview_poll_ended(false, false));
+        assert!(!super::webview_poll_ended(false, true));
     }
 
     /// 보이는 WebView가 없거나 최소화됐으면 OS에 포커스를 묻지 않고 폴링하지 않는다.

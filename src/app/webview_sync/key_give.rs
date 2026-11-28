@@ -1,13 +1,12 @@
 //! 주기: 게시 키 쥘 곳이 html surface 이고 그 WebView 가 이번 동기화에 보이도록 결정됐으면, Tasty 창이 OS 키 포커스를
-//! 가진 동안 그 WebView 에 OS 키 포커스를 준다. 프레임 동기화(`sync_webviews`)가 표시 적용 뒤 이 판정 하나를 부른다.
-//! 사건 하나당 호출은 한 번이다(`state::key_focus_give`). 계약: `docs/design/systems/webview.md`.
+//! 가진 동안 그 WebView 에 OS 키 포커스를 준다. Tasty 창의 OS 활성을 다시 관측하면 다시 판정한다. 프레임
+//! 동기화(`sync_webviews`)가 표시 적용 뒤 이 판정 하나를 부른다. 사건 하나당 호출은 한 번이다
+//! (`state::key_focus_give`). 계약: `docs/design/systems/webview.md`.
 
 use crate::app::webview_sync::key_release::KeyFocusWebView;
 use crate::state::MainViewState;
 use crate::state::key_focus_give::KeyFocusGive;
-#[cfg(test)]
-use crate::webview::GiveOutcome;
-use crate::webview::WindowSample;
+use crate::webview::{GiveOutcome, WindowSample};
 
 /// 사건을 반영한 뒤 주기를 판정한다. `published` 는 이번 동기화의 게시 키 쥘 곳(`key_release::publish_key_holder`),
 /// `shown` 은 이번 표시 결정(`apply_reveal`)이다. 대기열에 native 입력이 남았거나 소비 중이면 판정하지 않고 참을
@@ -27,7 +26,10 @@ pub(crate) fn give_webview_key_focus<W: KeyFocusWebView>(
     let Some(&(_, wv)) = webviews.iter().find(|(s, _)| *s == sid) else {
         return false;
     };
-    if !shown.contains(&sid) || record.judged(sid) || wv.window_sample() != WindowSample::Owned {
+    // 창 소유 표본은 다른 사건과 함께 판정 전에 반영한다(재활성 사건).
+    let sample = wv.window_sample();
+    record.observe_window(sample);
+    if !shown.contains(&sid) || record.judged(sid) || sample != WindowSample::Owned {
         return false;
     }
     if bridge.has_focus_requests() {
@@ -42,6 +44,9 @@ pub(crate) fn give_webview_key_focus<W: KeyFocusWebView>(
     let outcome = wv.give_keyboard_focus();
     #[cfg(any(windows, target_os = "macos", test))]
     bridge.end_give();
+    if outcome == GiveOutcome::Refused(crate::webview::GiveRefusal::NotActive) {
+        record.note_not_active();
+    }
     record.judge(sid, Some(outcome));
     tracing::debug!(surface_id = sid, outcome = ?record.outcome(), "webview key focus give");
     false

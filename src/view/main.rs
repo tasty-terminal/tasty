@@ -172,6 +172,8 @@ pub struct MainView {
     pub(crate) webview_focus_release_pending: std::collections::HashSet<u32>,
     /// 마지막 동기화에서 실제 표시 중인 native webview가 있는지. Linux 키 조회 타이머에 사용한다.
     pub(crate) webview_any_visible: bool,
+    /// 앞 `pump_webview_key_events` 패스에서 이 창 때문에 Linux 폴링을 예약했는지. 폴링이 끝나는 패스를 찾는다.
+    pub(crate) webview_polling: bool,
     /// 바인딩 정책을 매 프레임 만들지 않도록 마지막 원본 설정과 카테고리 사용 여부를 보관한다.
     pub(crate) webview_policy_src: Option<(crate::settings::KeybindingSettings, bool)>,
     /// 같은 스냅샷을 만들 때 본 plugin 쪽 epoch 쌍
@@ -309,6 +311,7 @@ impl MainView {
             html_script_phases: std::collections::HashMap::new(),
             webview_focus_release_pending: std::collections::HashSet::new(),
             webview_any_visible: false,
+            webview_polling: false,
             webview_policy_src: None,
             webview_policy_plugin_epoch: None,
             hovered_link: None,

@@ -957,3 +957,79 @@ fn the_give_call_does_not_hold_a_bridge_borrow() {
         ]
     );
 }
+
+/// T10: Given L 에 준 뒤 같은 키 쥘 곳·같은 view·계속 보이는 채 창이 비활성인 동안 L 이 OS 키 포커스를 잃었을 때, When
+/// 창 소유 표본이 `NotOwned` 에서 `Owned` 로 바뀌면(다른 앱에서 돌아옴, 같은 앱 다른 창에서 돌아옴), Then L 에 한 번 더
+/// 준다. 대조(추가 0): 표본이 `Owned` 로 이어짐(자식→부모 알림 지연 패스와 그 뒤 패스), `Unknown`(X focus None·
+/// PointerRoot) 경유, 두 동기화 사이에 비활성→활성이 끝남, 키 쥘 곳이 터미널. 호출이 `Refused(NotActive)` 로 끝나면
+/// 다음 `Owned` 표본에서 다시 준다.
+#[test]
+fn regaining_window_activity_gives_the_holder_again() {
+    let scenes: [(&str, &[WindowSample], u32); 5] = [
+        ("다른 앱", &[WindowSample::NotOwned, WindowSample::Owned], 2),
+        (
+            "같은 앱 다른 창",
+            &[
+                WindowSample::NotOwned,
+                WindowSample::NotOwned,
+                WindowSample::Owned,
+            ],
+            2,
+        ),
+        (
+            "알림 지연 패스와 뒤 패스",
+            &[WindowSample::Owned, WindowSample::Owned],
+            1,
+        ),
+        (
+            "Unknown 경유",
+            &[WindowSample::Unknown, WindowSample::Owned],
+            1,
+        ),
+        ("동기화 사이 비활성→활성", &[WindowSample::Owned], 1),
+    ];
+    for (label, samples, gives) in scenes {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1, "{label}");
+        l.holds.set(false);
+        for &sample in samples {
+            l.sample.set(sample);
+            sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        }
+        assert_eq!(l.gives.get(), gives, "{label}");
+    }
+    // 키 쥘 곳이 터미널(R): L 표본이 바뀌어도 주지 않는다.
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        assert!(state.focus_surface_by_id(&core, SURFACE_R));
+        for sample in [WindowSample::NotOwned, WindowSample::Owned] {
+            l.sample.set(sample);
+            sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        }
+        assert_eq!(l.gives.get(), 0, "터미널");
+    }
+    // 호출 안의 재확인이 비활성을 보면(`NotActive`) 표본이 `Owned` 였어도 다음 `Owned` 를 재활성으로 본다.
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        l.give_result
+            .set(GiveOutcome::Refused(GiveRefusal::NotActive));
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1);
+        l.give_result.set(GiveOutcome::Given);
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "NotActive 뒤 Owned 는 재활성 사건이다");
+    }
+}
