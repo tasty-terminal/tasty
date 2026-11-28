@@ -617,11 +617,14 @@ fn host_death_helper() {
         run: 1,
         env: child_env(std::env::vars_os()),
     };
+    // 부모의 HostRole 가 실패 정리에 쓰도록 후처리 그룹 id 를 문을 열기 전(명령이 실행되기 전)에 적는다.
+    let group_dir = dir.clone();
+    super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, _gate_w| {
+        std::fs::write(group_dir.join("group.tmp"), leader.to_string()).expect("write group");
+        std::fs::rename(group_dir.join("group.tmp"), group_dir.join("group"))
+            .expect("publish group");
+    })));
     let started = spawn(req).expect("spawn");
-    // 부모의 HostRole 가 실패 정리에 쓰도록 후처리 그룹 id 를 적는다.
-    let group = dir.join("group");
-    std::fs::write(dir.join("group.tmp"), started.pid.to_string()).expect("write group");
-    std::fs::rename(dir.join("group.tmp"), &group).expect("publish group");
     // 신호로 끝나기를 기다린다.
     std::thread::sleep(Duration::from_secs(60));
     drop(started);

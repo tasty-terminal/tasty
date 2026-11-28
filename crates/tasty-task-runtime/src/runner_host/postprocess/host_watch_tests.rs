@@ -93,10 +93,14 @@ fn write_pid(var: &str, file: &Path) -> String {
     format!("echo {var} > '{0}.tmp'; mv '{0}.tmp' '{0}'", file.display())
 }
 
-/// 호스트 역할: 후처리를 띄우고 감시자 PID 를 알린 뒤 SIGKILL 을 기다린다.
+/// 호스트 역할: 후처리를 띄우고 감시자 PID 를 알린 뒤 SIGKILL 을 기다린다. 후처리 그룹 id 는 문을
+/// 열기 전(명령이 실행되기 전)에 알린다.
 fn act_as_host(dir: &Path, script: &str) {
+    let group_dir = dir.to_path_buf();
+    super::super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, _gate_w| {
+        publish(&group_dir, GROUP_FILE, leader as u32);
+    })));
     let started = spawn(request(script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
-    publish(dir, GROUP_FILE, started.pid);
     let watch = started
         .group
         .host_watch
