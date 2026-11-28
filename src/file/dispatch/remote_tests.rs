@@ -936,11 +936,32 @@ fn opens_tab(pending: &[crate::intent::DispatchedIntent]) -> bool {
         .any(|request| matches!(request.body, crate::intent::Intent::NewTab { .. }))
 }
 
-/// 플랫폼마다 절대 경로인 시험용 폴더. 절대 경로는 절대화해도 그대로라 입력과 기대값에 함께 쓴다
-/// (`/tmp/..` 는 Windows 에서 드라이브 없는 루트 상대 경로라 절대화하면 드라이브가 붙는다).
+/// 플랫폼마다 절대 경로인 시험용 폴더. 제품과 같은 `std::path::absolute` 로 먼저 절대화해 두므로 제품이 다시
+/// 절대화해도 문자열이 그대로라 입력과 기대값에 함께 쓴다(`/tmp/..` 는 Windows 에서 드라이브 없는 루트 상대
+/// 경로이고, temp 폴더가 상대 경로이거나 `.`·중복 구분자를 담으면 절대화가 문자열을 바꾼다).
 fn fixture_dir() -> std::path::PathBuf {
     // 이유: 이 경로에 파일을 만들지 않는다. 핸들러 인자와 cwd 로 비교할 문자열일 뿐이다.
-    std::env::temp_dir().join("fhfall")
+    fixture_dir_under(std::env::temp_dir())
+}
+
+fn fixture_dir_under(base: std::path::PathBuf) -> std::path::PathBuf {
+    std::path::absolute(base.join("fhfall")).expect("absolute fixture dir")
+}
+
+/// 픽스처 폴더는 기준 폴더가 상대 경로여도 절대 경로이고, 제품의 절대화를 다시 거쳐도 문자열이 같다.
+#[test]
+fn the_fixture_dir_is_already_absolute() {
+    let relative_base = std::path::Path::new("tmp").join(".").join("base");
+    for dir in [fixture_dir(), fixture_dir_under(relative_base)] {
+        assert!(dir.is_absolute(), "{}", dir.display());
+        let again = std::path::absolute(dir.join("a.md")).expect("absolute");
+        assert_eq!(
+            again.to_string_lossy(),
+            dir.join("a.md").to_string_lossy(),
+            "{}",
+            dir.display()
+        );
+    }
 }
 
 /// 새 workspace 생성 요청과 그 (kind, surface_params, cwd, name).
