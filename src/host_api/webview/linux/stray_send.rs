@@ -4,9 +4,13 @@
 //! 창을 모르므로 먼저 X focus 를 부모로 돌린다. 창 소유 확인부터 송신까지는 서버 보호 구간 안에서 해, 그 사이 다른
 //! 클라이언트가 옮긴 포커스를 덮거나 소유를 잃은 창에 키를 보내지 않는다. 계약: `docs/design/systems/webview.md`.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::os::raw::{c_int, c_long, c_uint, c_ulong};
 
 use x11_dl::xlib;
+
+use super::super::keys::WebViewKeySink;
 
 use super::key_give::{ErrorTrap, ServerGrab};
 
@@ -46,13 +50,21 @@ pub(super) enum Pointer {
     Failed,
 }
 
-/// 보낸 결과.
+/// 다시 보낸 결과. 포커스 반환과 송신은 따로 정산한다: 포커스를 돌린 뒤 송신이 실패해도 그 창은 포커스를 잃었다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Sent {
-    /// 보냈다. `focus_returned` 는 보내기 전에 이 WebView 에서 X focus 를 부모로 돌렸는지다.
-    Sent { focus_returned: bool },
-    /// 보내지 않았다(X focus 가 부모 창 밖, 포인터 조회 오류, 송신 실패).
-    NotSent,
+pub(super) struct Resend {
+    /// 키를 보냈다. 거짓이면 X focus 가 부모 창 밖이었거나 포인터 조회·송신이 실패했다.
+    pub(super) sent: bool,
+    /// X focus 를 부모로 돌린 부모의 자식 창(X focus 가 있던 창이거나 그 조상). 돌리지 않았거나 돌리는 요청이 X
+    /// 오류로 끝났으면 None 이다.
+    pub(super) returned_from: Option<c_ulong>,
+}
+
+impl Resend {
+    const NOT_SENT: Self = Self {
+        sent: false,
+        returned_from: None,
+    };
 }
 
 /// 송신이 쓰는 X 연산. 시험은 기록하는 대역을 쓴다.
@@ -62,8 +74,11 @@ pub(super) trait XKeyOps {
     fn input_focus(&self) -> c_ulong;
     /// `window` 가 `top` 이거나 그 자손인지.
     fn within(&self, window: c_ulong, top: c_ulong) -> bool;
+    /// `window` 가 `top` 의 자손이면 `top` 의 자식 가운데 `window` 를 품은 창이다.
+    fn child_holding(&self, window: c_ulong, top: c_ulong) -> Option<c_ulong>;
     fn query_pointer(&self, window: c_ulong) -> Pointer;
-    fn set_input_focus(&self, window: c_ulong);
+    /// 돌렸으면 참이다(그 요청의 X 오류가 없음).
+    fn set_input_focus(&self, window: c_ulong) -> bool;
     /// 보냈으면 참이다(Xlib 반환이 0 이 아니고 그 요청의 X 오류가 없음).
     fn send_event(
         &self,
@@ -122,21 +137,20 @@ fn focus_within(ops: &impl XKeyOps, focus: c_ulong, parent: c_ulong) -> bool {
     focus > FOCUS_POINTER_ROOT && ops.within(focus, parent)
 }
 
-/// 키 사건 하나를 부모 창으로 보낸다. `own` 은 키를 받은 WebView 의 X 창이다. 먼저 서버를 잡지 않고 창 소유를 보고,
-/// 소유했으면 서버 보호 구간 안에서 다시 확인한 뒤 포커스 반환·포인터 조회·송신을 한다.
+/// 키 사건 하나를 부모 창으로 보낸다. 먼저 서버를 잡지 않고 창 소유를 보고, 소유했으면 서버 보호 구간 안에서 다시
+/// 확인한 뒤 포커스 반환·포인터 조회·송신을 한다.
 pub(super) fn send_to_parent(
     ops: &impl XKeyOps,
     fields: KeyFields,
     display: *mut xlib::Display,
     parent: c_ulong,
     root: c_ulong,
-    own: c_ulong,
-) -> Sent {
+) -> Resend {
     if !focus_within(ops, ops.input_focus(), parent) {
         tracing::debug!("stray WebView key: X focus is outside the Tasty window");
-        return Sent::NotSent;
+        return Resend::NOT_SENT;
     }
-    ops.protected(|| send_while_protected(ops, fields, display, parent, root, own))
+    ops.protected(|| send_while_protected(ops, fields, display, parent, root))
 }
 
 fn send_while_protected(
@@ -145,27 +159,36 @@ fn send_while_protected(
     display: *mut xlib::Display,
     parent: c_ulong,
     root: c_ulong,
-    own: c_ulong,
-) -> Sent {
+) -> Resend {
     let focus = ops.input_focus();
     if !focus_within(ops, focus, parent) {
         tracing::debug!(
             focus,
             "stray WebView key: the Tasty window lost the X focus before the resend"
         );
-        return Sent::NotSent;
+        return Resend::NOT_SENT;
     }
     // X focus 가 자식 창 안이면 winit 은 활성 창을 모른다. 같은 연결의 요청은 차례로 처리되므로 부모의 FocusIn 이
-    // 보낸 키보다 먼저 생긴다.
-    let focus_returned = focus != parent;
-    let returned_from_own = focus_returned && ops.within(focus, own);
-    if focus_returned {
-        ops.set_input_focus(parent);
-    }
+    // 보낸 키보다 먼저 생긴다. 돌리는 요청이 실패해도 키는 보낸다(winit 이 부모의 FocusIn 을 못 볼 뿐 창은 X focus
+    // 를 가졌다).
+    let returned_from = if focus == parent {
+        None
+    } else {
+        let child = ops.child_holding(focus, parent);
+        if ops.set_input_focus(parent) {
+            child
+        } else {
+            tracing::debug!(focus, "stray WebView key: returning the X focus failed");
+            None
+        }
+    };
     let pointer = ops.query_pointer(parent);
     if pointer == Pointer::Failed {
         tracing::debug!("stray WebView key: pointer query failed");
-        return Sent::NotSent;
+        return Resend {
+            sent: false,
+            returned_from,
+        };
     }
     let mut event = key_event(fields, display, parent, root, pointer);
     let mask = if fields.press {
@@ -173,14 +196,60 @@ fn send_while_protected(
     } else {
         xlib::KeyReleaseMask
     };
-    if ops.send_event(parent, false, mask, &mut event) {
-        Sent::Sent {
-            focus_returned: returned_from_own,
-        }
-    } else {
+    let sent = ops.send_event(parent, false, mask, &mut event);
+    if !sent {
         tracing::debug!("stray WebView key: XSendEvent failed");
-        Sent::NotSent
     }
+    Resend {
+        sent,
+        returned_from,
+    }
+}
+
+thread_local! {
+    /// 이 GUI 스레드의 WebView X 창(부모의 자식 창)과 그 surface. 포커스를 돌린 창을 surface 로 바꾼다.
+    static PAGE_WINDOWS: RefCell<HashMap<c_ulong, u32>> = RefCell::default();
+}
+
+/// WebView 의 X 창을 그 surface 로 적는다. 창을 지울 때 [`forget_page_window`] 한다.
+pub(super) fn note_page_window(window: c_ulong, surface_id: u32) {
+    PAGE_WINDOWS.with(|w| w.borrow_mut().insert(window, surface_id));
+}
+
+pub(super) fn forget_page_window(window: c_ulong) {
+    PAGE_WINDOWS.with(|w| w.borrow_mut().remove(&window));
+}
+
+fn page_of_window(window: c_ulong) -> Option<u32> {
+    PAGE_WINDOWS.with(|w| w.borrow().get(&window).copied())
+}
+
+/// 다시 보낸 결과를 다리에 적는다. 포커스를 돌린 창의 surface 는 송신 결과와 상관없이 회수 기록에 넣는다. 창으로
+/// 보내야 했던 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 반복·뗌은 버리게 한다.
+pub(super) fn settle(
+    bridge: &dyn WebViewKeySink,
+    keycode: u16,
+    press: bool,
+    resend: Option<Resend>,
+    page_of: impl Fn(c_ulong) -> Option<u32>,
+) {
+    let resend = resend.unwrap_or(Resend::NOT_SENT);
+    if let Some(sid) = resend.returned_from.and_then(page_of) {
+        bridge.note_focus_returned(sid);
+    }
+    if press && !resend.sent {
+        bridge.note_stray_dropped(keycode);
+    }
+}
+
+/// [`settle`] 에 이 스레드의 WebView 창 표를 쓴다.
+pub(super) fn settle_with_page_windows(
+    bridge: &dyn WebViewKeySink,
+    keycode: u16,
+    press: bool,
+    resend: Option<Resend>,
+) {
+    settle(bridge, keycode, press, resend, page_of_window);
 }
 
 /// WebView 를 만든 X 연결로 보내는 X 연산. 부모 창 화면의 root 는 만들 때 한 번 읽는다.
@@ -189,12 +258,11 @@ pub(super) struct X11KeyOps {
     display: *mut xlib::Display,
     pub(super) parent: c_ulong,
     pub(super) root: c_ulong,
-    pub(super) own: c_ulong,
 }
 
 impl X11KeyOps {
     /// Xlib 을 열지 못했거나 부모 창 속성을 읽지 못하면 None 이다(그러면 엇나간 키를 보내지 않고 버린다).
-    pub(super) fn new(display: *mut xlib::Display, parent: c_ulong, own: c_ulong) -> Option<Self> {
+    pub(super) fn new(display: *mut xlib::Display, parent: c_ulong) -> Option<Self> {
         let xlib = xlib::Xlib::open().ok()?;
         // SAFETY: zeroed 는 out 구조체의 초기값이고 Xlib 이 채운다.
         let mut attrs: xlib::XWindowAttributes = unsafe { std::mem::zeroed() };
@@ -205,7 +273,6 @@ impl X11KeyOps {
             display,
             parent,
             root: attrs.root,
-            own,
         })
     }
 
@@ -254,18 +321,20 @@ impl XKeyOps for X11KeyOps {
     }
 
     fn within(&self, window: c_ulong, top: c_ulong) -> bool {
+        window == top || self.child_holding(window, top).is_some()
+    }
+
+    fn child_holding(&self, window: c_ulong, top: c_ulong) -> Option<c_ulong> {
         let mut w = window;
         // 손상된 부모 관계에서 무한 순회하지 않도록 깊이를 제한한다.
         for _ in 0..32 {
-            if w == top {
-                return true;
-            }
             match self.parent_of(w) {
+                Some(parent) if parent == top => return Some(w),
                 Some(parent) if parent != 0 && parent != w => w = parent,
-                _ => return false,
+                _ => return None,
             }
         }
-        false
+        None
     }
 
     fn query_pointer(&self, window: c_ulong) -> Pointer {
@@ -301,7 +370,8 @@ impl XKeyOps for X11KeyOps {
         }
     }
 
-    fn set_input_focus(&self, window: c_ulong) {
+    fn set_input_focus(&self, window: c_ulong) -> bool {
+        let trap = ErrorTrap::open(&self.xlib, self.display);
         // SAFETY: 유효한 연결과 winit 이 만든 부모 창이다.
         unsafe {
             (self.xlib.XSetInputFocus)(
@@ -311,6 +381,7 @@ impl XKeyOps for X11KeyOps {
                 xlib::CurrentTime,
             );
         }
+        !trap.end()
     }
 
     fn send_event(
@@ -345,15 +416,23 @@ mod tests {
     const PARENT: c_ulong = 100;
     const ROOT: c_ulong = 1000;
     const OWN: c_ulong = 200;
+    /// OWN 안의 창(WebView 위젯의 GDK 창). 포커스를 줄 때 X focus 는 여기 있다.
+    const OWN_INNER: c_ulong = 201;
     const OTHER_CHILD: c_ulong = 300;
     const OUTSIDE: c_ulong = 900;
 
-    /// 부모 아래 자식 둘(OWN·OTHER_CHILD)과 바깥 창 하나가 있는 대역. 부른 연산을 차례로 적는다.
+    const SENT_NOT_RETURNED: Resend = Resend {
+        sent: true,
+        returned_from: None,
+    };
+
+    /// 부모 아래 자식 둘(OWN·OTHER_CHILD, OWN 안에 OWN_INNER)과 바깥 창 하나가 있는 대역. 부른 연산을 차례로 적는다.
     struct FakeOps {
         focus: Cell<c_ulong>,
         /// 서버 보호 구간을 잡을 때 다른 클라이언트가 이미 옮겨 둔 X focus.
         focus_at_grab: Option<c_ulong>,
         pointer: Pointer,
+        focus_ok: bool,
         send_ok: bool,
         calls: RefCell<Vec<String>>,
         sent: RefCell<Vec<(c_ulong, bool, c_long, xlib::XKeyEvent)>>,
@@ -370,6 +449,7 @@ mod tests {
                     x_root: 50,
                     y_root: 60,
                 },
+                focus_ok: true,
                 send_ok: true,
                 calls: RefCell::default(),
                 sent: RefCell::default(),
@@ -393,15 +473,28 @@ mod tests {
         }
 
         fn within(&self, window: c_ulong, top: c_ulong) -> bool {
-            window == top || (top == PARENT && (window == OWN || window == OTHER_CHILD))
+            window == top || self.child_holding(window, top).is_some()
+        }
+
+        fn child_holding(&self, window: c_ulong, top: c_ulong) -> Option<c_ulong> {
+            match (window, top) {
+                (OWN | OWN_INNER, PARENT) => Some(OWN),
+                (OTHER_CHILD, PARENT) => Some(OTHER_CHILD),
+                (OWN_INNER, OWN) => Some(OWN_INNER),
+                _ => None,
+            }
         }
 
         fn query_pointer(&self, _window: c_ulong) -> Pointer {
             self.pointer
         }
 
-        fn set_input_focus(&self, window: c_ulong) {
+        fn set_input_focus(&self, window: c_ulong) -> bool {
             self.calls.borrow_mut().push(format!("focus {window}"));
+            if self.focus_ok {
+                self.focus.set(window);
+            }
+            self.focus_ok
         }
 
         fn send_event(
@@ -430,8 +523,8 @@ mod tests {
         }
     }
 
-    fn send(ops: &FakeOps, press: bool) -> Sent {
-        send_to_parent(ops, fields(press), std::ptr::null_mut(), PARENT, ROOT, OWN)
+    fn send(ops: &FakeOps, press: bool) -> Resend {
+        send_to_parent(ops, fields(press), std::ptr::null_mut(), PARENT, ROOT)
     }
 
     /// 사건 구성: core 비트와 group 비트, Meta 같은 GDK 가상 비트는 뺀다. root 는 부모 화면의 root, subwindow 0. 좌표
@@ -467,7 +560,7 @@ mod tests {
         assert_eq!((other.x, other.y, other.same_screen), (0, 0, xlib::False));
         let mut ops = FakeOps::new(PARENT);
         ops.pointer = Pointer::Failed;
-        assert_eq!(send(&ops, true), Sent::NotSent);
+        assert_eq!(send(&ops, true), Resend::NOT_SENT);
         assert!(ops.sent.borrow().is_empty(), "조회 오류면 보내지 않는다");
     }
 
@@ -476,12 +569,7 @@ mod tests {
     fn the_key_goes_to_the_parent_without_propagation() {
         for (press, mask) in [(true, xlib::KeyPressMask), (false, xlib::KeyReleaseMask)] {
             let ops = FakeOps::new(PARENT);
-            assert_eq!(
-                send(&ops, press),
-                Sent::Sent {
-                    focus_returned: false
-                }
-            );
+            assert_eq!(send(&ops, press), SENT_NOT_RETURNED);
             let sent = ops.sent.borrow();
             assert_eq!(sent.len(), 1);
             assert_eq!((sent[0].0, sent[0].1, sent[0].2), (PARENT, false, mask));
@@ -493,29 +581,32 @@ mod tests {
         }
         let mut ops = FakeOps::new(PARENT);
         ops.send_ok = false;
-        assert_eq!(send(&ops, true), Sent::NotSent, "송신 실패");
+        assert_eq!(send(&ops, true), Resend::NOT_SENT, "송신 실패");
     }
 
-    /// 송신 직전 X focus 가 부모 밖·None·PointerRoot 면 보내지 않는다.
+    /// 송신 직전 X focus 가 부모 밖·None·PointerRoot 면 서버를 잡지도 보내지도 않는다.
     #[test]
     fn no_key_is_sent_while_the_x_focus_is_outside_the_window() {
         for focus in [OUTSIDE, 0, FOCUS_POINTER_ROOT] {
             let ops = FakeOps::new(focus);
-            assert_eq!(send(&ops, true), Sent::NotSent, "focus {focus}");
+            assert_eq!(send(&ops, true), Resend::NOT_SENT, "focus {focus}");
             assert!(ops.calls.borrow().is_empty(), "focus {focus}");
         }
     }
 
-    /// X focus 가 자식 안이면 부모로 먼저 돌린 뒤 보낸다. 키를 받은 WebView 에서 돌렸으면 그 사실을 돌려준다.
+    /// X focus 가 자식 안이면 부모로 먼저 돌린 뒤 보낸다. 돌린 창은 X focus 를 품은 부모의 자식 창이다: 키를 받은
+    /// WebView 안(그 GDK 창)이든 다른 자식이든 그 창을 돌려준다.
     #[test]
     fn the_x_focus_returns_to_the_parent_before_the_key_is_sent() {
-        for (focus, own) in [(OWN, true), (OTHER_CHILD, false)] {
+        for (focus, from) in [(OWN_INNER, OWN), (OWN, OWN), (OTHER_CHILD, OTHER_CHILD)] {
             let ops = FakeOps::new(focus);
             assert_eq!(
                 send(&ops, true),
-                Sent::Sent {
-                    focus_returned: own
-                }
+                Resend {
+                    sent: true,
+                    returned_from: Some(from)
+                },
+                "focus {focus}"
             );
             assert_eq!(
                 *ops.calls.borrow(),
@@ -525,20 +616,101 @@ mod tests {
         }
     }
 
+    /// 포커스 반환은 송신과 따로 정산한다: [자식 쥠, 포인터 조회 실패]·[자식 쥠, 송신 실패]는 돌린 창을 싣고 보내지
+    /// 않았다고 한다. [반환 요청 오류, 송신 성공]은 돌리지 않았다고 한다.
+    #[test]
+    fn the_focus_return_is_settled_apart_from_the_send() {
+        let mut query_fails = FakeOps::new(OWN_INNER);
+        query_fails.pointer = Pointer::Failed;
+        let mut send_fails = FakeOps::new(OWN_INNER);
+        send_fails.send_ok = false;
+        for (label, ops) in [("query", &query_fails), ("send", &send_fails)] {
+            assert_eq!(
+                send(ops, true),
+                Resend {
+                    sent: false,
+                    returned_from: Some(OWN)
+                },
+                "{label}"
+            );
+        }
+        let mut focus_fails = FakeOps::new(OWN_INNER);
+        focus_fails.focus_ok = false;
+        assert_eq!(send(&focus_fails, true), SENT_NOT_RETURNED);
+        assert_eq!(
+            *focus_fails.calls.borrow(),
+            ["grab", "focus 100", "send 100", "ungrab"]
+        );
+    }
+
     /// 서버를 잡지 않은 첫 확인 뒤 다른 클라이언트가 X focus 를 창 밖으로 옮겼으면, 보호 구간 안의 확인이 그것을 보고
     /// 포커스를 돌리지도 보내지도 않는다. 첫 확인 때 X focus 가 자식(포커스를 돌릴 경우)이든 부모든 같다. 창이 없어진
     /// 경우(X focus 가 None 으로 돌아감)도 같다.
     #[test]
     fn an_activation_by_another_client_before_the_grab_stops_the_resend() {
-        for (first, at_grab) in [(OWN, OUTSIDE), (PARENT, OUTSIDE), (OWN, 0)] {
+        for (first, at_grab) in [(OWN_INNER, OUTSIDE), (PARENT, OUTSIDE), (OWN_INNER, 0)] {
             let mut ops = FakeOps::new(first);
             ops.focus_at_grab = Some(at_grab);
-            assert_eq!(send(&ops, true), Sent::NotSent, "{first} -> {at_grab}");
+            assert_eq!(send(&ops, true), Resend::NOT_SENT, "{first} -> {at_grab}");
             assert_eq!(
                 *ops.calls.borrow(),
                 ["grab", "ungrab"],
                 "{first} -> {at_grab}"
             );
+        }
+    }
+
+    /// 다리 정산: 돌린 창의 surface 는 송신 결과와 상관없이 포커스 반환으로 적고, 보내지 못한 누름은 버림으로 적는다.
+    /// 표에 없는 창(WebView 가 아닌 자식)은 적지 않는다. 보낼 수단이 없으면(None) 버림이다.
+    #[test]
+    fn the_bridge_records_the_page_that_lost_the_focus_and_the_dropped_press() {
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
+        const B: u32 = 7;
+        const L: u32 = 9;
+        let page_of = |w| match w {
+            OWN => Some(B),
+            OTHER_CHILD => Some(L),
+            _ => None,
+        };
+        let cases = [
+            (
+                Some(Resend {
+                    sent: false,
+                    returned_from: Some(OWN),
+                }),
+                vec![B],
+                true,
+            ),
+            (
+                Some(Resend {
+                    sent: true,
+                    returned_from: Some(OTHER_CHILD),
+                }),
+                vec![L],
+                false,
+            ),
+            (Some(SENT_NOT_RETURNED), vec![], false),
+            (
+                Some(Resend {
+                    sent: true,
+                    returned_from: Some(OUTSIDE),
+                }),
+                vec![],
+                false,
+            ),
+            (None, vec![], true),
+        ];
+        for (resend, returned, dropped) in cases {
+            let bridge = WebViewKeyBridge::new();
+            assert_eq!(bridge.stray_route(B, 38, true), StrayRoute::Window);
+            settle(&bridge, 38, true, resend, page_of);
+            assert_eq!(bridge.take_focus_returned(), returned, "{resend:?}");
+            let next = if dropped {
+                StrayRoute::Drop
+            } else {
+                StrayRoute::Window
+            };
+            assert_eq!(bridge.stray_route(B, 38, true), next, "{resend:?}");
         }
     }
 }

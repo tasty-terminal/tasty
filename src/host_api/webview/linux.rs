@@ -444,7 +444,7 @@ impl PlatformWebView {
 
         // 키는 WebKit 기본 처리 전에 host 정책에 묻고 클릭은 페이지에도 전달한다. 키 쥘 곳이 아닌 이 페이지가 받은
         // 키는 같은 연결로 부모 창에 다시 보낸다.
-        let stray_ops = stray_send::X11KeyOps::new(display as _, parent_xid as _, x11_window);
+        let stray_ops = stray_send::X11KeyOps::new(display as _, parent_xid as _);
         if stray_ops.is_none() {
             tracing::warn!(
                 "WebView surface {surface_id}: X11 key resend is unavailable; keys reaching this \
@@ -506,6 +506,9 @@ impl PlatformWebView {
         let xfixes = linux_shape::shape_extension_ready(&xlib, display as _)
             .then(|| open_xfixes(display as _))
             .flatten();
+
+        // 엇나간 키를 보내려고 X focus 를 돌린 창을 surface 로 바꾼다. Drop 이 지운다.
+        stray_send::note_page_window(x11_window, surface_id);
 
         Ok(Self {
             entry_source,
@@ -1022,6 +1025,7 @@ impl Drop for PlatformWebView {
         // GDK는 자기 연결로 요청을 내고 X 창은 아래에서 winit 연결로 지운다. 서버는 연결 사이의 처리 순서를
         // 보장하지 않으므로 GDK 연결을 sync해 trap 전에 낸 요청(drop 직전 set_visible(false)의 hide 등)까지 먼저 처리시킨다.
         self.gdk_window.display().sync();
+        stray_send::forget_page_window(self.x11_window);
         // SAFETY: 이 객체가 생성한 X 창을 생성 스레드에서 지운다. GDK의 후속 오류는 위 트랩으로 기록한다.
         unsafe {
             (self.xlib.XDestroyWindow)(self.x11_display as _, self.x11_window);

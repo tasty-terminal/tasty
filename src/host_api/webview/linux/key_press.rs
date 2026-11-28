@@ -9,7 +9,7 @@ use webkit2gtk::WebView;
 use super::super::StrayRoute;
 use super::super::keys::WebViewKeySink;
 use super::key_replay::KeyReplay;
-use super::stray_send::{self, KeyFields, Sent, X11KeyOps};
+use super::stray_send::{self, KeyFields, X11KeyOps};
 use super::{edit, selection};
 use super::{gdk_keyval_to_winit_key, gdk_state_to_winit_mods, x11_keycode_to_physical};
 
@@ -99,7 +99,7 @@ pub(super) fn connect(
 
 /// 이 페이지가 받은 키 사건의 행선을 다리에 묻고(`WebViewKeySink::stray_route`), 창으로 갈 키는 부모 창에 다시 보낸다.
 /// 페이지가 처리할 키면 None 이다. 이미 합성된 GDK 사건은 다시 보내지 않고 페이지 경로에 둔다. 보내지 못한 누름은
-/// 버리고 그 반복·뗌도 버리게 한다.
+/// 버리고 그 반복·뗌도 버리게 한다. X focus 를 돌린 창의 surface 는 송신 결과와 따로 적는다(`stray_send::settle`).
 fn route_stray(
     bridge: &dyn WebViewKeySink,
     surface_id: u32,
@@ -122,28 +122,10 @@ fn route_stray(
                 group: ev.group(),
                 time: ev.time(),
             };
-            let sent = ops.map(|ops| {
-                stray_send::send_to_parent(
-                    ops,
-                    fields,
-                    ops.display(),
-                    ops.parent,
-                    ops.root,
-                    ops.own,
-                )
+            let resend = ops.map(|ops| {
+                stray_send::send_to_parent(ops, fields, ops.display(), ops.parent, ops.root)
             });
-            match sent {
-                Some(Sent::Sent { focus_returned }) => {
-                    if focus_returned {
-                        bridge.note_focus_returned(surface_id);
-                    }
-                }
-                Some(Sent::NotSent) | None => {
-                    if press {
-                        bridge.note_stray_dropped(keycode);
-                    }
-                }
-            }
+            stray_send::settle_with_page_windows(bridge, keycode, press, resend);
         }
     }
     Some(gtk::glib::Propagation::Stop)
