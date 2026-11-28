@@ -6,11 +6,15 @@
 //! 한다. 신호 대상은 숫자 그룹 id 가 아니라 자기 그룹(`kill 0`)이고, 감시자가 그룹에 남아 있는
 //! 동안 그 id 는 다른 프로세스에 쓰이지 않는다.
 //!
+//! 리더는 감시자가 그룹에 들어간 뒤에야 명령을 exec 한다([`spawn_watched`]). 그 전에 호스트가
+//! 끝나면 리더는 exec 하지 않고 끝난다. 그래서 감시 없이 실행되는 순간이 없다.
+//!
 //! 셸을 쓰는 이유: 호스트 산출물(GUI·headless·시험 바이너리)마다 진입점이 달라 숨은 서브커맨드를
 //! 둘 수 없고, exec 하지 않는 fork 는 호스트의 모든 fd 를 쥔 채 남는다. exec 한 셸은 CLOEXEC 로
-//! 호스트 fd 를 갖지 않는다.
+//! 호스트 fd 를 갖지 않는다. `sleep` 은 호스트 PATH 에서 찾는다. 찾지 못하면 유예 없이 SIGKILL 한다.
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 
@@ -28,6 +32,122 @@ const SCRIPT: &str = "trap '' HUP INT QUIT TERM; if read -r _; then exit 0; fi; 
 /// 감시자를 띄울 셸이 있는가.
 pub(super) fn available() -> bool {
     std::path::Path::new(SHELL).is_file()
+}
+
+/// `cmd` 를 새 그룹의 리더로 띄우고 그 그룹에 감시자를 넣는다. 호출자가 `process_group(0)` 을
+/// 설정해야 한다. 리더는 감시자가 그룹에 들어간 것을 확인한 뒤에 exec 하며, 감시자를 띄우지 못하면
+/// 명령을 실행하지 않고 실패한다.
+///
+/// std 의 spawn 은 자식이 exec 할 때까지 돌아오지 않으므로 별도 스레드에서 부른다. 리더는 exec 전에
+/// 자기 PID 를 알리고(그룹은 이미 만들어졌다) 호스트가 문을 열 때까지 기다린다.
+pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> {
+    let (mut info_r, info_w) = io::pipe()?;
+    let (gate_r, mut gate_w) = io::pipe()?;
+    let fds = [
+        info_r.as_raw_fd(),
+        info_w.as_raw_fd(),
+        gate_r.as_raw_fd(),
+        gate_w.as_raw_fd(),
+    ];
+    // SAFETY: 클로저는 fork 뒤 exec 전 자식에서 실행된다. [`wait_for_watch`] 는 async-signal-safe 인
+    // close·getpid·write·read 만 부르고 할당하지 않는다.
+    unsafe {
+        cmd.pre_exec(move || wait_for_watch(fds));
+    }
+    let spawner = std::thread::Builder::new()
+        .name("agent-postprocess-spawn".into())
+        .spawn(move || {
+            let spawned = cmd.spawn();
+            // 자식이 복사본을 가졌으므로 호스트 쪽을 닫는다. 자식이 PID 를 쓰기 전에 끝났으면 읽는
+            // 쪽이 EOF 를 본다.
+            drop((info_w, gate_r));
+            spawned
+        })?;
+    let mut pid = [0u8; 4];
+    let watch = match info_r.read_exact(&mut pid) {
+        Ok(()) => HostWatch::start(i32::from_ne_bytes(pid)).map(Some),
+        // 자식이 exec 전 준비에서 실패했다. 그 오류는 spawn 이 돌려준다.
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+        Err(e) => Err(e),
+    };
+    if let Ok(Some(_)) = &watch
+        && let Err(e) = gate_w.write_all(&[1])
+    {
+        tracing::warn!("postprocess spawn gate: {e}");
+    }
+    // 문을 열지 않고 닫으면 자식은 exec 하지 않고 실패한다.
+    drop(gate_w);
+    let spawned = spawner
+        .join()
+        .map_err(|_| io::Error::other("the postprocess spawn thread panicked"))?;
+    match (spawned, watch) {
+        (Ok(child), Ok(Some(watch))) => Ok((child, watch)),
+        (spawned, Err(e)) => {
+            if let Ok(mut child) = spawned {
+                // 문을 열지 않았으므로 오지 않는 경우다. 남기지 않는다.
+                end_child(&mut child);
+            }
+            Err(io::Error::new(e.kind(), format!("host exit watch: {e}")))
+        }
+        (Err(e), Ok(_)) => Err(e),
+        (Ok(mut child), Ok(None)) => {
+            end_child(&mut child);
+            Err(io::Error::other("the child did not report its pid"))
+        }
+    }
+}
+
+/// 감시 없이 시작된 자식을 끝내고 회수한다. 이미 끝났으면 회수만 한다.
+fn end_child(child: &mut Child) {
+    if let Err(e) = child.kill()
+        && e.kind() != io::ErrorKind::InvalidInput
+    {
+        tracing::warn!("postprocess kill unwatched pid {}: {e}", child.id());
+    }
+    if let Err(e) = child.wait() {
+        tracing::warn!("postprocess reap unwatched pid {}: {e}", child.id());
+    }
+}
+
+/// 자식(fork 뒤 exec 전)에서 PID 를 알리고 호스트가 문을 열기를 기다린다. 문이 닫히면 실패한다.
+fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4]) -> io::Result<()> {
+    // SAFETY: 이 자식이 물려받은 fd 를 닫는다. 정수 인자만 넘긴다.
+    unsafe {
+        libc::close(info_r);
+        libc::close(gate_w);
+    }
+    // SAFETY: getpid 는 실패하지 않는다.
+    let pid = unsafe { libc::getpid() }.to_ne_bytes();
+    let mut done = 0;
+    while done < pid.len() {
+        // SAFETY: pid 는 유효한 지역 배열이고 남은 길이만 쓴다.
+        let n = unsafe { libc::write(info_w, pid[done..].as_ptr().cast(), pid.len() - done) };
+        if n < 0 {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
+            return Err(e);
+        }
+        done += n as usize;
+    }
+    // SAFETY: 위와 같다.
+    unsafe { libc::close(info_w) };
+    let mut byte = 0u8;
+    loop {
+        // SAFETY: byte 는 유효한 지역 변수이고 한 바이트만 읽는다.
+        let n = unsafe { libc::read(gate_r, (&raw mut byte).cast(), 1) };
+        if n == 1 {
+            break;
+        }
+        if n < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            continue;
+        }
+        return Err(io::Error::from_raw_os_error(libc::ECANCELED));
+    }
+    // SAFETY: 위와 같다.
+    unsafe { libc::close(gate_r) };
+    Ok(())
 }
 
 /// 그룹 하나의 감시자. 버리면 신호 없이 끝내고 회수한다.

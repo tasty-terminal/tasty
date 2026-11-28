@@ -152,6 +152,12 @@ fn a_grandchild_ends_when_the_host_is_killed() {
         .collect();
     assert!(pids.iter().all(|p| alive(*p)), "{pids:?}");
     kill_host(&mut host);
+    // 리더와 손자는 SIGTERM 을 처리하므로 유예(5초)가 끝나기 전에 끝나야 한다.
+    let after_term: Vec<u32> = pids[..2]
+        .iter()
+        .copied()
+        .filter(|p| !gone_by(*p, Duration::from_secs(3)))
+        .collect();
     let left: Vec<u32> = pids
         .iter()
         .copied()
@@ -161,6 +167,10 @@ fn a_grandchild_ends_when_the_host_is_killed() {
     assert!(
         left.is_empty(),
         "left after the host was killed: {left:?} (leader, member, watch = {pids:?})"
+    );
+    assert!(
+        after_term.is_empty(),
+        "SIGTERM 이 유예 전에 닿지 않았다: {after_term:?}"
     );
 }
 
@@ -254,4 +264,35 @@ fn the_watch_holds_the_group_id_after_the_leader_is_reaped() {
     drop(watch);
     assert!(held, "리더를 회수한 뒤 그룹 {pgid} 가 비었다");
     assert_eq!(group, pgid);
+}
+
+/// 명령이 시작할 때 감시자는 이미 그룹에 있다. 명령의 첫 동작으로 자기 그룹의 구성원을 적는다.
+#[test]
+fn the_watch_is_in_the_group_before_the_command_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let members = dir.path().join("members");
+    let script = format!("pgrep -g $$ > '{}'; printf '{{}}'", members.display());
+    let started = spawn(request(&script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
+    let watch = started.group.host_watch.as_ref().expect("watch").pid();
+    let report = started.wait(&std::sync::atomic::AtomicU8::new(STOP_NONE));
+    assert_eq!(report.exit_code, Some(0), "{report:?}");
+    let listed = std::fs::read_to_string(&members).unwrap();
+    assert!(
+        listed.lines().any(|l| l.trim() == watch.to_string()),
+        "명령이 시작할 때 감시자 {watch} 가 그룹에 없었다: {listed:?}"
+    );
+}
+
+/// 감시자를 그룹에 넣지 못하면 명령을 실행하지 않고 실패한다. 그룹 리더로 띄우지 않으면 감시자가
+/// 들어갈 그룹이 없다.
+#[test]
+fn a_command_does_not_run_when_the_watch_cannot_join() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", &format!("echo ran > '{}'", ran.display())]);
+    let result = super::super::host_watch::spawn_watched(cmd);
+    assert!(result.is_err(), "감시자 없이 시작했다");
+    thread::sleep(Duration::from_millis(200));
+    assert!(!ran.exists(), "감시자 없이 명령이 실행됐다");
 }

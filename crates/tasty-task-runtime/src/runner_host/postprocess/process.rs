@@ -48,6 +48,8 @@ pub(crate) struct Started {
     stdout: StdoutSpec,
     deadline: Instant,
     run: u32,
+    /// 직접 자식을 회수했다. 그 뒤로는 그룹을 종료하지 않는다.
+    reaped: bool,
 }
 
 #[derive(Default)]
@@ -83,16 +85,18 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
         cmd.current_dir(dir);
     }
     ProcessGroup::configure(&mut cmd);
-    // Linux 는 호스트가 끝나면 그룹 전체를 끝내는 감시자를 그룹에 넣는다(`super::host_watch`).
-    // 리더는 따로 호스트 수명에 묶지 않아 종료 신호를 두 번 받지 않는다. 감시자를 띄울 셸이 없으면
-    // 리더만 호스트 수명에 묶는다(리더가 전달하지 않으면 그룹의 다른 프로세스는 남는다).
+    // Linux 는 호스트가 끝나면 그룹 전체를 끝내는 감시자를 그룹에 넣고, 감시자가 들어간 뒤에 명령을
+    // 실행한다(`super::host_watch`). 리더는 따로 호스트 수명에 묶지 않아 종료 신호를 두 번 받지
+    // 않는다. 감시자를 띄울 셸이 없으면 리더만 호스트 수명에 묶는다(리더가 전달하지 않으면 그룹의
+    // 다른 프로세스는 남는다).
     #[cfg(target_os = "linux")]
-    let watched = super::host_watch::available();
-    #[cfg(target_os = "linux")]
-    let spawned = if watched {
-        cmd.spawn()
+    let (spawned, host_watch) = if super::host_watch::available() {
+        match super::host_watch::spawn_watched(cmd) {
+            Ok((child, watch)) => (Ok(child), Some(watch)),
+            Err(e) => (Err(e), None),
+        }
     } else {
-        tasty_reaper::spawn_bound_to_host(cmd)
+        (tasty_reaper::spawn_bound_to_host(cmd), None)
     };
     #[cfg(not(target_os = "linux"))]
     let spawned = cmd.spawn();
@@ -101,8 +105,8 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
     let pid = child.id();
     let mut group = ProcessGroup::adopt(pid);
     #[cfg(target_os = "linux")]
-    if watched {
-        group.watch_host_exit();
+    {
+        group.host_watch = host_watch;
     }
 
     let (Some(stdin), Some(stdout), Some(stderr)) =
@@ -146,6 +150,7 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
         stdout: req.stdout,
         deadline,
         run: req.run,
+        reaped: false,
     })
 }
 
@@ -181,7 +186,9 @@ impl Started {
         };
         // 남은 그룹 구성원은 이 실행이 만든 프로세스다. 함께 정리하고 직접 자식을 회수한다.
         self.group.kill(&mut self.child);
-        let Some(status) = reap(&mut self.child) else {
+        let reaped = reap(&mut self.child);
+        self.reaped = true;
+        let Some(status) = reaped else {
             return PostprocessReport::failed(
                 self.run,
                 PostprocessCause::StdoutRead,
@@ -230,6 +237,7 @@ impl Started {
     fn stop(mut self, cause: PostprocessCause, message: String) -> PostprocessReport {
         self.group.kill(&mut self.child);
         let status = reap(&mut self.child);
+        self.reaped = true;
         // 종료 뒤 남은 stderr 를 진단으로 남긴다. 그룹 밖 프로세스가 쥐고 있으면 기다리지 않는다.
         let stderr = self.stderr_rx.recv_timeout(KILL_DRAIN_GRACE).ok();
         let mut report = PostprocessReport::failed(self.run, cause, message);
@@ -243,9 +251,10 @@ impl Started {
 }
 
 impl Drop for Started {
-    /// 보고를 만들지 못하고 버려지면(작업 스레드 생성 실패 등) 프로세스를 남기지 않는다.
+    /// 보고를 만들지 못하고 버려지면(작업 스레드 생성 실패 등) 프로세스를 남기지 않는다. 리더가 이미
+    /// 끝났어도 회수하기 전에 그룹을 종료한다(회수하면 그룹 id 를 믿을 수 없다).
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
+        if !self.reaped {
             self.group.kill(&mut self.child);
             reap(&mut self.child);
         }
@@ -457,21 +466,6 @@ impl ProcessGroup {
         {
             let _unused = pid;
             Self {}
-        }
-    }
-
-    /// 그룹에 호스트 종료 감시자를 넣는다. 띄우지 못하면 경고하고 감시 없이 실행한다.
-    #[cfg(target_os = "linux")]
-    fn watch_host_exit(&mut self) {
-        if self.pgid <= 0 {
-            return;
-        }
-        match super::host_watch::HostWatch::start(self.pgid) {
-            Ok(watch) => self.host_watch = Some(watch),
-            Err(e) => tracing::warn!(
-                "postprocess group {}: the host exit watch did not start; the group may outlive an abnormal host exit: {e}",
-                self.pgid
-            ),
         }
     }
 
