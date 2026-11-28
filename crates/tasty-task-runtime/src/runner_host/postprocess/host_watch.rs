@@ -12,7 +12,11 @@
 //! 셸을 쓰는 이유: 호스트 산출물(GUI·headless·시험 바이너리)마다 진입점이 달라 숨은 서브커맨드를
 //! 둘 수 없고, exec 하지 않는 fork 는 호스트의 모든 fd 를 쥔 채 남는다. exec 한 셸은 CLOEXEC 로
 //! 호스트 fd 를 갖지 않는다. 반대로 호스트가 만든 통로의 쓰기 끝이 다른 자식에게 exec 뒤까지
-//! 새면 EOF 가 오지 않으므로, 쓰기 끝은 만들 때부터 CLOEXEC 여야 한다([`release_channel`]). `sleep` 은 호스트 PATH 에서 찾는다. 찾지 못하면 유예 없이 SIGKILL 한다.
+//! 새면 EOF 가 오지 않으므로, 쓰기 끝은 만들 때부터 CLOEXEC 여야 한다([`release_channel`]).
+//!
+//! 유예 타이머는 PATH 에 기대지 않고 `/bin/sleep` 을 부른다(Linux·macOS 모두 있다). 그것이 없거나
+//! 실행되지 않으면 유예 없이 바로 SIGKILL 한다. 감시자는 환경을 비운 채 실행하며, 나머지는 셸
+//! 내장 명령(`trap`·`read`·`kill`)이다.
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -36,7 +40,7 @@ const IGNORED: &str = "HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE AL
 
 /// 줄을 읽으면 해제, EOF 면 호스트가 끝났다. 무시할 신호 목록은 `$2` 로 받는다.
 const SCRIPT: &str =
-    "trap '' $2; if read -r _; then exit 0; fi; kill -s TERM 0; sleep \"$1\"; kill -s KILL 0";
+    "trap '' $2; if read -r _; then exit 0; fi; kill -s TERM 0; /bin/sleep \"$1\"; kill -s KILL 0";
 
 /// 감시자를 띄울 셸이 있는가.
 pub(super) fn available() -> bool {
@@ -408,9 +412,6 @@ impl HostWatch {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(pgid);
-        if let Some(path) = std::env::var_os("PATH") {
-            cmd.env("PATH", path);
-        }
         let (stdin, release) = release_channel()?;
         cmd.stdin(stdin);
         let child = cmd.spawn()?;
