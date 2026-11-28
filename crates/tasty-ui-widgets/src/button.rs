@@ -301,7 +301,13 @@ impl<'a> Button<'a> {
 
         // 포커스된 버튼에서 Space·Enter가 눌린 상태(`key_held`)도 포인터 누름과 같은 눌림 상태다.
         // 뗌이 오는 표면에서는 누르고 있는 동안이고, 뗌이 오지 않는 표면에서는 누름 사건이 든 패스에서만이다.
-        let pressed = resp.is_pointer_button_down_on() || (resp.has_focus() && key_held(ui));
+        let key_look = resp.has_focus() && key_held(ui);
+        // 뗌이 오지 않는 표면에서는 다음 패스가 이 모양을 지운다. 같은 패스에서 누름 사건이 소비되면
+        // egui가 남은 사건으로 다음 패스를 요청하지 않으므로 여기서 직접 요청한다.
+        if key_look && keys_are_press_only(ui.ctx()) {
+            ui.ctx().request_repaint();
+        }
+        let pressed = resp.is_pointer_button_down_on() || key_look;
         let (fill, border, fg) = if !self.enabled {
             // accent 채움은 빠지고 모든 variant가 같은 중립 상자를 쓴다. Ghost는 상자가 없다.
             let fg = theme.button_disabled_fg().to_egui();
