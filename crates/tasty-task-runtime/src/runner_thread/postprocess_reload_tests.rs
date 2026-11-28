@@ -263,8 +263,15 @@ fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
         .unwrap();
     // 앱 종료 때 서비스 소유자가 사라지는 경로. 돌아온 뒤에는 프로세스 종료가 이어져도 된다.
     drop(registry);
+    // SIGKILL 은 보낸 뒤 대상이 다시 스케줄돼야 끝나므로 곧바로 읽지 않고 기다린다. 기한(20초)은
+    // 손자의 sleep 30 보다 짧아 그룹을 종료하지 않았으면 여전히 드러난다.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     assert!(
-        gone(child),
+        tasty_utils::test_wait::holds_by_every(
+            deadline,
+            std::time::Duration::from_millis(10),
+            |_| gone(child)
+        ),
         "postprocess grandchild {child} survived the shutdown"
     );
     let stored = ctx.with_store(|mem| {
