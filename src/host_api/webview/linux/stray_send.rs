@@ -1,13 +1,14 @@
 //! X11 에서 키 쥘 곳이 아닌 WebView 가 받은 키를 Tasty 창(부모 X 창)으로 다시 보낸다. 부모 창에는 winit 이 키
 //! 사건을 골라 두었으므로(`KeyPressMask`·`KeyReleaseMask`) `XSendEvent` 로 보낸 사건을 winit 이 창 키로 처리한다.
 //! X focus 가 부모 창 밖이면 보내지 않는다(Tasty 창 키로 만들지 않는다). X focus 가 자식 창 안이면 winit 이 활성
-//! 창을 모르므로 먼저 X focus 를 부모로 돌린다. 계약: `docs/design/systems/webview.md`.
+//! 창을 모르므로 먼저 X focus 를 부모로 돌린다. 창 소유 확인부터 송신까지는 서버 보호 구간 안에서 해, 그 사이 다른
+//! 클라이언트가 옮긴 포커스를 덮거나 소유를 잃은 창에 키를 보내지 않는다. 계약: `docs/design/systems/webview.md`.
 
 use std::os::raw::{c_int, c_long, c_uint, c_ulong};
 
 use x11_dl::xlib;
 
-use super::key_give::ErrorTrap;
+use super::key_give::{ErrorTrap, ServerGrab};
 
 /// X focus 조회의 특수값. 0 은 None, 1 은 PointerRoot 다.
 const FOCUS_POINTER_ROOT: c_ulong = 1;
@@ -56,6 +57,8 @@ pub(super) enum Sent {
 
 /// 송신이 쓰는 X 연산. 시험은 기록하는 대역을 쓴다.
 pub(super) trait XKeyOps {
+    /// 서버 보호 구간 안에서 `f` 를 부른다. 그동안 다른 클라이언트의 요청은 서버가 처리하지 않는다.
+    fn protected<R>(&self, f: impl FnOnce() -> R) -> R;
     fn input_focus(&self) -> c_ulong;
     /// `window` 가 `top` 이거나 그 자손인지.
     fn within(&self, window: c_ulong, top: c_ulong) -> bool;
@@ -113,7 +116,14 @@ pub(super) fn key_event(
     }
 }
 
-/// 키 사건 하나를 부모 창으로 보낸다. `own` 은 키를 받은 WebView 의 X 창이다.
+/// X focus 가 `parent` 창 안(부모 자신이나 그 자손)인지. None·PointerRoot 는 밖이다. 부모가 없어졌으면 자손 순회가
+/// 부모에 닿지 않아 밖이다.
+fn focus_within(ops: &impl XKeyOps, focus: c_ulong, parent: c_ulong) -> bool {
+    focus > FOCUS_POINTER_ROOT && ops.within(focus, parent)
+}
+
+/// 키 사건 하나를 부모 창으로 보낸다. `own` 은 키를 받은 WebView 의 X 창이다. 먼저 서버를 잡지 않고 창 소유를 보고,
+/// 소유했으면 서버 보호 구간 안에서 다시 확인한 뒤 포커스 반환·포인터 조회·송신을 한다.
 pub(super) fn send_to_parent(
     ops: &impl XKeyOps,
     fields: KeyFields,
@@ -122,11 +132,26 @@ pub(super) fn send_to_parent(
     root: c_ulong,
     own: c_ulong,
 ) -> Sent {
+    if !focus_within(ops, ops.input_focus(), parent) {
+        tracing::debug!("stray WebView key: X focus is outside the Tasty window");
+        return Sent::NotSent;
+    }
+    ops.protected(|| send_while_protected(ops, fields, display, parent, root, own))
+}
+
+fn send_while_protected(
+    ops: &impl XKeyOps,
+    fields: KeyFields,
+    display: *mut xlib::Display,
+    parent: c_ulong,
+    root: c_ulong,
+    own: c_ulong,
+) -> Sent {
     let focus = ops.input_focus();
-    if focus <= FOCUS_POINTER_ROOT || !ops.within(focus, parent) {
+    if !focus_within(ops, focus, parent) {
         tracing::debug!(
             focus,
-            "stray WebView key: X focus is outside the Tasty window"
+            "stray WebView key: the Tasty window lost the X focus before the resend"
         );
         return Sent::NotSent;
     }
@@ -214,6 +239,11 @@ impl X11KeyOps {
 }
 
 impl XKeyOps for X11KeyOps {
+    fn protected<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _grab = ServerGrab::take(&self.xlib, self.display);
+        f()
+    }
+
     fn input_focus(&self) -> c_ulong {
         let (mut focus, mut revert): (c_ulong, c_int) = (0, 0);
         // SAFETY: 유효한 연결, out 인자는 살아 있는 스택 변수다.
@@ -308,7 +338,7 @@ impl XKeyOps for X11KeyOps {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
 
@@ -320,7 +350,9 @@ mod tests {
 
     /// 부모 아래 자식 둘(OWN·OTHER_CHILD)과 바깥 창 하나가 있는 대역. 부른 연산을 차례로 적는다.
     struct FakeOps {
-        focus: c_ulong,
+        focus: Cell<c_ulong>,
+        /// 서버 보호 구간을 잡을 때 다른 클라이언트가 이미 옮겨 둔 X focus.
+        focus_at_grab: Option<c_ulong>,
         pointer: Pointer,
         send_ok: bool,
         calls: RefCell<Vec<String>>,
@@ -330,7 +362,8 @@ mod tests {
     impl FakeOps {
         fn new(focus: c_ulong) -> Self {
             Self {
-                focus,
+                focus: Cell::new(focus),
+                focus_at_grab: None,
                 pointer: Pointer::SameScreen {
                     x: 5,
                     y: 6,
@@ -345,8 +378,18 @@ mod tests {
     }
 
     impl XKeyOps for FakeOps {
+        fn protected<R>(&self, f: impl FnOnce() -> R) -> R {
+            self.calls.borrow_mut().push("grab".into());
+            if let Some(focus) = self.focus_at_grab {
+                self.focus.set(focus);
+            }
+            let r = f();
+            self.calls.borrow_mut().push("ungrab".into());
+            r
+        }
+
         fn input_focus(&self) -> c_ulong {
-            self.focus
+            self.focus.get()
         }
 
         fn within(&self, window: c_ulong, top: c_ulong) -> bool {
@@ -442,7 +485,11 @@ mod tests {
             let sent = ops.sent.borrow();
             assert_eq!(sent.len(), 1);
             assert_eq!((sent[0].0, sent[0].1, sent[0].2), (PARENT, false, mask));
-            assert_eq!(*ops.calls.borrow(), ["send 100"], "포커스를 돌리지 않는다");
+            assert_eq!(
+                *ops.calls.borrow(),
+                ["grab", "send 100", "ungrab"],
+                "포커스를 돌리지 않는다"
+            );
         }
         let mut ops = FakeOps::new(PARENT);
         ops.send_ok = false;
@@ -472,8 +519,25 @@ mod tests {
             );
             assert_eq!(
                 *ops.calls.borrow(),
-                ["focus 100", "send 100"],
+                ["grab", "focus 100", "send 100", "ungrab"],
                 "focus {focus}"
+            );
+        }
+    }
+
+    /// 서버를 잡지 않은 첫 확인 뒤 다른 클라이언트가 X focus 를 창 밖으로 옮겼으면, 보호 구간 안의 확인이 그것을 보고
+    /// 포커스를 돌리지도 보내지도 않는다. 첫 확인 때 X focus 가 자식(포커스를 돌릴 경우)이든 부모든 같다. 창이 없어진
+    /// 경우(X focus 가 None 으로 돌아감)도 같다.
+    #[test]
+    fn an_activation_by_another_client_before_the_grab_stops_the_resend() {
+        for (first, at_grab) in [(OWN, OUTSIDE), (PARENT, OUTSIDE), (OWN, 0)] {
+            let mut ops = FakeOps::new(first);
+            ops.focus_at_grab = Some(at_grab);
+            assert_eq!(send(&ops, true), Sent::NotSent, "{first} -> {at_grab}");
+            assert_eq!(
+                *ops.calls.borrow(),
+                ["grab", "ungrab"],
+                "{first} -> {at_grab}"
             );
         }
     }

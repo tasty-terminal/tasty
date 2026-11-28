@@ -108,14 +108,14 @@ impl Drop for ErrorTrap<'_> {
     }
 }
 
-/// 서버 보호 구간. 어느 경로로 끝나도 서버를 놓는다.
-struct ServerGrab<'a> {
+/// 서버 보호 구간. 어느 경로로 끝나도 서버를 놓고 그 요청을 바로 서버에 보낸다.
+pub(super) struct ServerGrab<'a> {
     xlib: &'a xlib::Xlib,
     display: *mut xlib::Display,
 }
 
 impl<'a> ServerGrab<'a> {
-    fn take(xlib: &'a xlib::Xlib, display: *mut xlib::Display) -> Self {
+    pub(super) fn take(xlib: &'a xlib::Xlib, display: *mut xlib::Display) -> Self {
         // SAFETY: 유효한 연결·생성 스레드. Drop 이 놓는다.
         unsafe {
             (xlib.XGrabServer)(display);
@@ -126,9 +126,10 @@ impl<'a> ServerGrab<'a> {
 
 impl Drop for ServerGrab<'_> {
     fn drop(&mut self) {
-        // SAFETY: 같은 연결·스레드에서 잡은 서버를 놓는다.
+        // SAFETY: 같은 연결·스레드에서 잡은 서버를 놓는다. 놓는 요청이 버퍼에 남으면 다른 클라이언트가 계속 기다린다.
         unsafe {
             (self.xlib.XUngrabServer)(self.display);
+            (self.xlib.XFlush)(self.display);
         }
     }
 }
