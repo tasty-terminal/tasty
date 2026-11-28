@@ -112,9 +112,14 @@ impl Scene {
 
     /// 제품 순서의 한 패스: host 팝업 층(실제 정의 본문) 뒤 plugin 팝업 렌더.
     fn frame(&mut self) {
+        drop(self.frame_out());
+    }
+
+    /// [`Self::frame`]과 같고 그 패스 출력을 돌려준다.
+    fn frame_out(&mut self) -> egui::FullOutput {
         let engine = self.session.borrow_mut();
         let (state, mgr, layout) = (&mut self.state, &self.mgr, &self.layout);
-        drop(self.ctx.run(Self::raw(Vec::new()), |ctx| {
+        let out = self.ctx.run(Self::raw(Vec::new()), |ctx| {
             crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &engine.read(), layout);
             sync_plugin_popup_scopes(state, mgr.popup_instances());
             crate::plugin_bridge::popup_render::draw_plugin_popups(
@@ -124,9 +129,10 @@ impl Scene {
                 Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
                 Some(layout),
             );
-        }));
+        });
         self.state.close_input_pass(&self.ctx);
         self.state.press_snapshot = None;
+        out
     }
 
     /// `pos` 의 주 버튼 누름 한 패스. 누름을 그리기 전에 적용하고(`frame_press`) host 팝업을 누름과 함께 그린다.
@@ -226,4 +232,81 @@ fn the_picker_collapse_button_hands_the_keys_to_the_parent_view_button() {
         "피커 접기 버튼은 plugin 부모도 접는다"
     );
     scene.assert_folded_with_the_button_keyed("피커 접기 버튼");
+}
+
+/// P5: 펼친 plugin 부모와 함께 창 위에 펼친 host 피커가 자기 자식을 열면, 덮는 맨 위 노드인 그 자식이 키를 갖고
+/// 피커는 열린 채 키 없이 창 배치다. 그 안정 패스에도 피커는 셸 자기 토큰(Panel border-frame)이다. 키 소유로 고르는
+/// 쌍이었다면 popup-border-unfocused였다. 피커가 맨 위 덮개일 때는 plugin 부모에 포커스를 줘도 정규화가 피커로 되돌려
+/// (키 주인 Host) plugin 부모가 키를 가진 안정 패스는 피커가 보이는 동안 없다.
+#[test]
+fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
+    use crate::adapters::ui::popup::focus::PopupNode;
+    use crate::adapters::ui::popup::{PopupScope, PopupState};
+    use crate::intent::OpenRequest;
+    const CHILD: crate::adapters::ui::popup::PopupId = "fold_focus_test_picker_child";
+    let mut scene = Scene::new();
+    scene
+        .state
+        .popups
+        .set_focus(Some(PopupNode::Plugin(PARENT)));
+    scene.frame();
+    assert_eq!(
+        scene.state.popup_key_owner(),
+        Some(PopupKeyOwner::Host),
+        "normalization hands the keys back to the picker on top"
+    );
+    let picker = scene
+        .state
+        .popups
+        .get_mut(FILE_PICKER_POPUP_ID)
+        .unwrap()
+        .instance;
+    scene.state.popups.register(PopupState::new(
+        CHILD,
+        "test",
+        egui::vec2(120.0, 80.0),
+        PopupScope::Window,
+    ));
+    let sid = scene
+        .state
+        .focused_surface_id(&scene.session.borrow_mut().read())
+        .expect("surface");
+    let mut request = OpenRequest::new(CHILD, PopupScope::Surface(sid)).focused();
+    request.parent = Some(picker);
+    let child = scene
+        .state
+        .popups
+        .open_request(&request, true)
+        .expect("picker child");
+    scene.frame();
+    let out = scene.frame_out();
+    assert_eq!(
+        scene.state.popups.focused_dismissal_target().map(|t| t.1),
+        Some(child),
+        "the picker child on top holds the keys"
+    );
+    let p = scene.state.popups.get_mut(FILE_PICKER_POPUP_ID).unwrap();
+    assert!(
+        p.open && p.expanded(),
+        "the picker is shown over the window"
+    );
+    assert_eq!(p.placement_scope(), PopupScope::Window);
+    assert_eq!(p.plugin_parent, Some(PARENT));
+    let frame = p.box_rect().expect("the picker box is drawn");
+    let outer: Vec<egui::Color32> = crate::painted_test_support::Painted::from_output(&out)
+        .strokes_on(frame)
+        .into_iter()
+        .filter(|(kind, _)| *kind == egui::StrokeKind::Outside)
+        .map(|(_, color)| color)
+        .collect();
+    let th = crate::theme::theme();
+    assert_eq!(
+        outer,
+        vec![th.border_frame().to_egui()],
+        "the picker keeps its own border without the keys"
+    );
+    assert_ne!(
+        th.border_frame().to_egui(),
+        th.popup_border_unfocused().to_egui()
+    );
 }

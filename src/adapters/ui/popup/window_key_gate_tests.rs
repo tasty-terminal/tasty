@@ -1996,6 +1996,50 @@ fn the_child_over_the_window_takes_both_points(
     let (listed, edges, beds) = surface_marks(state, session);
     assert!(listed > 0);
     assert_eq!((edges, beds), (0, 0), "the child: no surface lit");
+    the_child_without_the_keys_keeps_its_own_border(state, ctx, child);
+}
+
+/// 창 위의 자식이 손자를 열면 덮는 맨 위 노드인 손자가 키를 갖고, 자식은 열린 채 키 없이 창 배치다. 그 안정 패스에도
+/// 자식은 자기 토큰이다. 키 소유로 고르는 쌍이었다면 popup-border-unfocused였다. 창 위로 펼친 자식은 덮는 노드라 맨 위
+/// 하나일 때는 정규화가 키를 늘 그 자식에게 둔다(그래서 손자로 자식의 키를 옮긴다).
+fn the_child_without_the_keys_keeps_its_own_border(
+    state: &mut RequestContext,
+    ctx: &egui::Context,
+    child: PopupInstanceId,
+) {
+    const GRANDCHILD: PopupId = "window_key_gate_test_cover_grandchild";
+    let th = crate::theme::theme();
+    state.popups.register(PopupState::new(
+        GRANDCHILD,
+        "test",
+        egui::vec2(80.0, 60.0),
+        PopupScope::Window,
+    ));
+    let mut request = OpenRequest::new(GRANDCHILD, PopupScope::Surface(2)).focused();
+    request.parent = Some(child);
+    let grandchild = state
+        .popups
+        .open_request(&request, true)
+        .expect("grandchild");
+    drawn_pass(ctx, state, Vec::new());
+    let (out, boxes) = drawn_pass(ctx, state, Vec::new());
+    assert_eq!(
+        state.popups.focused_dismissal_target().map(|t| t.1),
+        Some(grandchild),
+        "the grandchild on top holds the keys"
+    );
+    let c = state.popups.instance(child).unwrap();
+    assert!(c.open, "the child stays open");
+    assert_eq!(c.placement_scope(), PopupScope::Window);
+    assert_eq!(
+        outline(&out, box_of(&boxes, child)),
+        th.border_frame().to_egui(),
+        "the child keeps its own border without the keys"
+    );
+    assert_ne!(
+        th.border_frame().to_egui(),
+        th.popup_border_unfocused().to_egui()
+    );
 }
 
 /// 접힌 G가 키를 가지면 프레임 안쪽 선은 popup-border-focused, 버튼 링 하나, 막대 0이다. 키가 X로 가면 G는 열린 채
