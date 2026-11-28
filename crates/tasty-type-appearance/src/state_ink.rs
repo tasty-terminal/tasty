@@ -174,8 +174,9 @@ impl Theme {
     }
 
     /// raised 위 꺼진 스위치의 손잡이. `semantic.control-thumb-raised`.
+    /// 고정색도 보정 대상이다(page `RULES.md` §11).
     #[inline]
-    pub fn control_thumb_raised(&self) -> HexColor {
+    pub(crate) fn control_thumb_raised_canonical(&self) -> HexColor {
         WHITE
     }
 
@@ -573,6 +574,7 @@ crate::ink_fit::fitted_inks! {
     accent_attached_raised => accent_attached_raised_canonical, AccentAttachedRaised;
     accent_attached_on_active => accent_attached_on_active_canonical, AccentAttachedOnActive;
     border_control => border_control_canonical, BorderControl;
+    control_thumb_raised => control_thumb_raised_canonical, ControlThumbRaised;
     border_control_raised => border_control_raised_canonical, BorderControlRaised;
     control_thumb => control_thumb_canonical, ControlThumb;
     text_on_active_hover => text_on_active_hover_canonical, TextOnActiveHover;

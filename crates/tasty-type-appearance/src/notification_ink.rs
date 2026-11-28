@@ -83,7 +83,7 @@ impl Theme {
         if self.is_light {
             self.text_primary()
         } else {
-            self.text_on_accent()
+            self.text_on_accent_canonical()
         }
     }
 }

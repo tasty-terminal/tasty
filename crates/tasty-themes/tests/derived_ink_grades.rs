@@ -1,5 +1,5 @@
 //! 사용자 팔레트에서 파생 잉크가 page 칸 표의 등급을 지키는지 본다.
-//! 잉크는 공개 접근자로 읽고, 바탕은 칸 표의 레시피를 공개 접근자로 합성한다(바탕이기도 한 대상은 맞춘
+//! 잉크는 공개 접근자로 읽고, 바탕은 칸 표의 레시피를 공개 접근자로 합성한다(바탕이기도 한 대상은 정본
 //! 값). 합성·대비는 page 측정과 같은 8비트 산술을 이 파일에서 따로 구현한다.
 #![allow(clippy::disallowed_methods)] // reason: 대비 판정용 합성 색과 극 쪽 후보 색을 만든다.
 
@@ -62,6 +62,9 @@ fn public(target: InkTarget) -> fn(&Theme) -> HexColor {
         T::SearchMatchSelectedFg => Theme::search_match_selected_fg,
         T::TextSecondaryRaised => Theme::text_secondary_raised,
         T::TextMutedRaised => Theme::text_muted_raised,
+        T::ControlThumbRaised => Theme::control_thumb_raised,
+        T::TextOnWindowClose => Theme::text_on_window_close,
+        T::TextOnAccent => Theme::text_on_accent,
     }
 }
 
@@ -304,7 +307,7 @@ fn distinct(light: bool) -> Theme {
     Theme::with_colors(distinct_colors(), light)
 }
 
-/// 1.5 조건 사례: 다크, crust·mantle·base·surface0·터미널 focused 배경 #484848, overlay1 #444444.
+/// #484848 사례: 다크, crust·mantle·base·surface0·터미널 focused 배경 #484848, overlay1 #444444.
 fn track_raised_case() -> Theme {
     let mut c = mocha_colors();
     let g = hex("#484848");
@@ -330,6 +333,22 @@ fn opaque_top_case() -> Theme {
     let mut c = mocha_colors();
     c.base = hex("#1e1e2e80");
     c.search_match_active_bg = hex("#1e1e2e");
+    Theme::with_colors(c, false)
+}
+
+/// 1.4 실패 기록이 남은 대상.
+fn failed(th: &Theme) -> BTreeSet<&'static str> {
+    th.ink_fit_record()
+        .iter()
+        .filter(|e| matches!(e.outcome, InkFitOutcome::Failed { .. }))
+        .map(|e| e.target.name())
+        .collect()
+}
+
+/// 흰 raised 트랙: 다크, overlay1 #ffffff. 고정 흰 손잡이 `control_thumb_raised`가 트랙과 같은 색이다.
+fn white_track_raised_case() -> Theme {
+    let mut c = mocha_colors();
+    c.overlay1 = hex("#ffffff");
     Theme::with_colors(c, false)
 }
 
@@ -361,17 +380,23 @@ fn builtin_themes_keep_every_canonical_ink() {
     }
 }
 
-/// T2: 재현 팔레트와 거의 검정 팔레트에서 대상 44개의 공개 값이 모든 칸의 등급을 넘는다.
+/// T2: 재현 팔레트와 거의 검정 팔레트에서 대상 47개의 공개 값이 모든 칸의 등급을 넘는다. 후보가 없어
+/// 정본으로 돌아간 대상(U3 `text_on_accent`)의 칸만 남는다.
 #[test]
 fn fitted_inks_meet_every_grade_in_user_palettes() {
-    for (name, th) in [
-        ("U1", u1()),
-        ("U2", u2()),
-        ("U3", u3()),
-        ("near-black dark", distinct(false)),
-        ("near-black light", distinct(true)),
+    for (name, th, unfit) in [
+        ("U1", u1(), &[][..]),
+        ("U2", u2(), &[]),
+        ("U3", u3(), &["text_on_accent"]),
+        ("near-black dark", distinct(false), &[]),
+        ("near-black light", distinct(true), &[]),
+        ("white raised track", white_track_raised_case(), &[]),
     ] {
-        let bad = below(&th);
+        assert_eq!(failed(&th), unfit.iter().copied().collect(), "{name}");
+        let bad: Vec<String> = below(&th)
+            .into_iter()
+            .filter(|b| !unfit.iter().any(|u| b.starts_with(&format!("{u} on "))))
+            .collect();
         assert!(bad.is_empty(), "{name}:\n{}", bad.join("\n"));
     }
     // 테두리 잉크 `border_control`은 맞춰 옮겨지지만, 꺼진 스위치 트랙은 정본 값으로 칠하고 손잡이는
@@ -384,18 +409,96 @@ fn fitted_inks_meet_every_grade_in_user_palettes() {
     assert!(contrast(th.control_thumb(), th.switch_track_bg()) >= 3.0);
 }
 
-/// 제외한 `text_on_accent`는 대상이 아니고 값도 그대로라, U3 `fill-success`의 두 칸이 미달로 남는다.
+/// band 역할 `text_on_accent`도 대상이다. U3에서는 `fill-success` 두 칸을 통과하는 후보가 두 극 모두
+/// 없어 정본 값으로 돌아가고(page `RULES.md` §11 Limits), 다른 팔레트에서는 옮겨진다.
 #[test]
-fn text_on_accent_stays_out_of_the_fit() {
-    assert!(InkTarget::ALL.iter().all(|t| t.name() != "text_on_accent"));
+fn text_on_accent_falls_back_when_no_value_passes_every_fill() {
+    assert!(InkTarget::ALL.contains(&InkTarget::TextOnAccent));
+    let record = |th: &Theme| {
+        th.ink_fit_record()
+            .iter()
+            .find(|e| e.target == InkTarget::TextOnAccent)
+            .map(|e| e.outcome.clone())
+    };
     let th = u3();
-    // 다크의 정본 식은 앱 바탕(`crust`)이다(`theme.rs` `text_on_accent`).
+    // 다크의 정본 식은 앱 바탕(`crust`)이다(`theme.rs` `text_on_accent_canonical`).
+    assert_eq!(th.canonical_ink(InkTarget::TextOnAccent), th.crust);
     assert_eq!(th.text_on_accent(), th.crust);
+    assert_eq!(
+        record(&th),
+        Some(InkFitOutcome::Failed {
+            below: vec!["fill-success", "fill-success"]
+        })
+    );
     let fill = ground(&th, ground_id("fill-success")).expect("opaque fill");
-    let ratio = contrast(th.text_on_accent(), fill);
-    assert_eq!(four(ratio), "2.1561");
-    // 두 칸의 등급은 3과 4.5다. 낮은 등급에도 못 미치니 두 칸 모두 미달이다.
-    assert!(ratio < 3.0, "both fill-success cells stay below");
+    assert_eq!(four(contrast(th.text_on_accent(), fill)), "2.1561");
+
+    let th = distinct(false);
+    assert_eq!(
+        record(&th),
+        Some(InkFitOutcome::Fitted {
+            value: hex("#bdbdbd"),
+            t: 74,
+            pole: Pole::White
+        })
+    );
+    // 순수 별칭은 원천의 맞춘 값을 읽고, band 역할 `notify_warning_fg`의 정본 식은 정본 값을 읽는다.
+    assert_eq!(th.attention_completion_fg(), hex("#bdbdbd"));
+    assert_eq!(
+        th.canonical_ink(InkTarget::NotifyWarningFg),
+        th.canonical_ink(InkTarget::TextOnAccent)
+    );
+    let th = track_raised_case();
+    assert_eq!(
+        record(&th),
+        Some(InkFitOutcome::Fitted {
+            value: hex("#1c1c1c"),
+            t: 61,
+            pole: Pole::Black
+        })
+    );
+}
+
+/// 고정색도 대상이다. 흰 raised 트랙 위 흰 손잡이는 흰 극으로는 맞출 수 없어 검정 쪽으로 옮겨지고, 별칭
+/// `switch_thumb_raised_bg`가 그 값을 읽는다. 트랙은 정본 값이다.
+#[test]
+fn fixed_colors_are_fitted_like_any_derived_ink() {
+    let th = white_track_raised_case();
+    let target = InkTarget::ControlThumbRaised;
+    assert_eq!(th.canonical_ink(target), hex("#ffffff"));
+    let track = ground(&th, ground_id("track-raised")).expect("opaque track");
+    assert_eq!(track, hex("#ffffff"));
+    assert_eq!(
+        th.ink_fit_record()
+            .iter()
+            .find(|e| e.target == target)
+            .map(|e| e.outcome.clone()),
+        Some(InkFitOutcome::Fitted {
+            value: hex("#949494"),
+            t: 42,
+            pole: Pole::Black
+        })
+    );
+    assert_eq!(th.control_thumb_raised(), hex("#949494"));
+    assert_eq!(th.switch_thumb_raised_bg(), hex("#949494"));
+    assert!(contrast(th.control_thumb_raised(), track) >= 3.0);
+
+    // `text_on_window_close`의 바탕 `fill-close`는 테마와 무관한 고정색이라 흰 글리프가 늘 통과한다.
+    let mocha = Theme::with_colors(mocha_colors(), false);
+    for th in [
+        u3(),
+        distinct(false),
+        distinct(true),
+        track_raised_case(),
+        th,
+    ] {
+        assert_eq!(
+            ground(&th, ground_id("fill-close")),
+            ground(&mocha, ground_id("fill-close"))
+        );
+        assert_eq!(th.text_on_window_close(), hex("#ffffff"));
+        assert!(!moved(&th).contains("text_on_window_close"));
+    }
 }
 
 /// U3에서 맞춘 세 잉크의 값(계획 4.2).
@@ -442,7 +545,7 @@ fn the_success_ink_reads_on_its_tint() {
 /// 성공 틴트 알파: 12% × 255(정수 퍼센트 color-mix, .5는 올림).
 const TINT_FILL_ALPHA_BYTE: u8 = 31;
 
-/// T4: 사용자 지정색과 대상 밖 잉크는 맞춤과 상관없이 정본이다.
+/// T4: 사용자 지정색과 그 별칭은 맞춤과 상관없이 정본이다.
 #[test]
 fn user_colors_and_non_targets_keep_their_values() {
     let th = u3();
@@ -455,7 +558,6 @@ fn user_colors_and_non_targets_keep_their_values() {
     assert_eq!(th.text_primary(), th.text);
     assert_eq!(th.bg_app(), th.crust);
 
-    let mocha = Theme::with_colors(mocha_colors(), false);
     for light in [false, true] {
         let th = distinct(light);
         let fields: [(&str, HexColor, HexColor); 11] = [
@@ -474,21 +576,27 @@ fn user_colors_and_non_targets_keep_their_values() {
         for (name, got, want) in fields {
             assert_eq!(got, want, "{name} light={light}");
         }
-        assert_eq!(th.control_thumb_raised(), hex("#ffffff"));
-        assert_eq!(th.text_on_window_close(), mocha.text_on_window_close());
     }
 }
 
-/// T7: 공개 값이 정본과 다른 대상의 합집합이 대상 44개 전부다.
+/// T7: 공개 값이 정본과 다른 대상의 합집합이 대상 47개 중 바탕이 고정색인 `text_on_window_close`를 뺀
+/// 전부다.
 #[test]
 fn every_target_moves_in_some_palette() {
-    let dark = moved(&distinct(false));
-    let light = moved(&distinct(true));
-    let raised = moved(&track_raised_case());
-    let all: BTreeSet<&str> = dark.iter().chain(&light).chain(&raised).copied().collect();
+    let all: BTreeSet<&str> = [
+        distinct(false),
+        distinct(true),
+        track_raised_case(),
+        white_track_raised_case(),
+    ]
+    .iter()
+    .flat_map(moved)
+    .collect();
     let targets: BTreeSet<&str> = InkTarget::ALL.into_iter().map(InkTarget::name).collect();
-    assert_eq!(all, targets);
-    assert!(!all.contains("text_on_accent"));
+    assert_eq!(
+        targets.difference(&all).copied().collect::<Vec<_>>(),
+        ["text_on_window_close"]
+    );
 }
 
 /// 후보가 칸 전부를 통과하는지.
@@ -560,6 +668,9 @@ fn the_raised_track_paints_with_the_canonical_border() {
     let track = ground(&th, ground_id("track-raised")).expect("opaque track");
     assert_eq!(track, canonical);
     assert_eq!(four(contrast(th.control_thumb_raised(), track)), "9.7398");
+    // 바탕을 정본으로 읽으니 손잡이 조건 없이 맞춰지고, 이 사례에서 남는 미달 칸이 없다.
+    assert_eq!(th.border_control_raised(), hex("#b2b2b2"));
+    assert!(below(&th).is_empty(), "{:?}", below(&th));
 }
 
 /// T9: 두 극 모두 안 되는 입력에서는 정본을 두고 남는 미달 칸을 기록한다.
@@ -614,5 +725,5 @@ fn switching_the_band_refits_the_inks() {
     th.set_is_light(true);
     let fresh = Theme::with_colors(mocha_colors(), true);
     assert_eq!(th.ink_fit_record(), fresh.ink_fit_record());
-    assert_eq!(fitted(&th), 29);
+    assert_eq!(fitted(&th), 31);
 }

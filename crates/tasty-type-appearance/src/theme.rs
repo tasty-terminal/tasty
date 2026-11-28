@@ -1371,9 +1371,9 @@ impl Theme {
 // 아래에는 밝기 모드 분기·오버레이·합성색·OS/브랜드 고정색처럼 별도 계산이 필요한 접근자를 둔다.
 impl Theme {
     /// 강조색 위 텍스트. 어두운 테마는 crust, 밝은 테마는 흰색을 사용한다.
-    /// 파생 잉크 대비 맞춤에서 뺀다. 채움마다 필요한 극이 달라 값 하나로 모든 채움을 맞출 수 없다.
+    /// band 역할도 보정 대상이다. 모든 채움을 통과하는 후보가 없으면 이 값으로 돌아간다(page `RULES.md` §11).
     #[inline]
-    pub fn text_on_accent(&self) -> HexColor {
+    pub(crate) fn text_on_accent_canonical(&self) -> HexColor {
         if self.is_light {
             TEXT_ON_ACCENT_LIGHT
         } else {
@@ -1599,9 +1599,9 @@ impl Theme {
     pub fn accent_window_close(&self) -> HexColor {
         ACCENT_WINDOW_CLOSE
     }
-    /// close 버튼 글리프 — 두 테마 모두 white 고정.
+    /// close 버튼 글리프 — 두 테마 모두 white 고정. 고정색도 보정 대상이다(page `RULES.md` §11).
     #[inline]
-    pub fn text_on_window_close(&self) -> HexColor {
+    pub(crate) fn text_on_window_close_canonical(&self) -> HexColor {
         TEXT_ON_WINDOW_CLOSE
     }
 
@@ -1975,7 +1975,10 @@ mod tests {
         assert_eq!(th.attention_needs_input(), th.yellow);
         assert_eq!(th.attention_completion(), th.blue);
         assert_eq!(th.attention_needs_input_fg(), th.notify_warning_fg());
-        assert_eq!(canon(InkTarget::NotifyWarningFg), th.text_on_accent());
+        assert_eq!(
+            canon(InkTarget::NotifyWarningFg),
+            canon(InkTarget::TextOnAccent)
+        );
         assert_eq!(th.attention_completion_fg(), th.text_on_accent());
 
         // 배경 / 표면
@@ -1997,12 +2000,12 @@ mod tests {
 
         // 상태 표시
         assert_eq!(canon(InkTarget::StatusIdle), th.overlay0);
-        assert_eq!(th.text_on_accent(), th.crust); // dark(Mocha): neutral-0=crust
+        assert_eq!(canon(InkTarget::TextOnAccent), th.crust); // dark(Mocha): neutral-0=crust
         // light(Latte): accent 위 텍스트는 절대색 white 로 role-remap.
         let light = Theme::with_colors(distinct_colors(), true);
         let lcanon = |t: InkTarget| light.canonical_ink(t);
-        assert_eq!(light.text_on_accent(), TEXT_ON_ACCENT_LIGHT);
-        assert_ne!(light.text_on_accent(), light.crust);
+        assert_eq!(lcanon(InkTarget::TextOnAccent), TEXT_ON_ACCENT_LIGHT);
+        assert_ne!(lcanon(InkTarget::TextOnAccent), light.crust);
         // light(Latte): 비활성 글자는 neutral-800(overlay2)으로 role-remap.
         assert_eq!(light.text_disabled(), light.overlay2);
         assert_ne!(light.text_disabled(), light.overlay1);
@@ -2900,4 +2903,6 @@ mod tests {
 crate::ink_fit::fitted_inks! {
     text_secondary_raised => text_secondary_raised_canonical, TextSecondaryRaised;
     text_muted_raised => text_muted_raised_canonical, TextMutedRaised;
+    text_on_window_close => text_on_window_close_canonical, TextOnWindowClose;
+    text_on_accent => text_on_accent_canonical, TextOnAccent;
 }

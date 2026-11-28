@@ -18,8 +18,6 @@ const FIELD_INKS: [&str; 3] = [
     "surface_terminal_focused_fg",
     "surface_terminal_unfocused_fg",
 ];
-/// 대상에서 뺀 잉크(`theme.rs` `text_on_accent` 문서).
-const EXCLUDED: &str = "text_on_accent";
 /// page 토큰 이름과 앱 접근자 이름이 다른 잉크 토큰.
 const RENAMED: [(&str, &str); 1] = [("accent-attached", "border-attached")];
 /// 순수 별칭을 따라갈 최대 깊이.
@@ -28,8 +26,8 @@ const MAX_ALIAS_DEPTH: usize = 16;
 /// 원본에서 센 값(핀 `dtcg/SOURCE` a7d460b, 계획 E7).
 const SOURCE_ACCESSORS: usize = 58;
 const SOURCE_PAIRS: usize = 1_010;
-const FIT_ACCESSORS: usize = 44;
-const FIT_PAIRS: usize = 710;
+const FIT_ACCESSORS: usize = 47;
+const FIT_PAIRS: usize = 734;
 const SUCCESS_INK_CELLS: usize = 48;
 const BORDER_CONTROL_CELLS: usize = 6;
 
@@ -43,13 +41,12 @@ fn tokens() -> Value {
     serde_json::from_str(DTCG_JSON).expect("vendor json must parse")
 }
 
-/// 앱이 아는 잉크 접근자 이름(대상, 대상 밖, 제외).
+/// 앱이 아는 잉크 접근자 이름(대상, 대상 밖).
 fn known() -> BTreeSet<&'static str> {
     INK_FIT_TARGETS
         .iter()
         .copied()
         .chain(INK_FIT_NON_TARGETS.iter().map(|(n, _)| *n))
-        .chain([EXCLUDED])
         .collect()
 }
 
@@ -146,7 +143,6 @@ fn the_generated_cells_are_the_source_pairs_of_the_fitted_inks() {
     let fitted_names: BTreeSet<&str> = fitted.iter().map(|(n, _, _)| n.as_str()).collect();
     assert_eq!(fitted_names.len(), FIT_ACCESSORS);
     assert_eq!(fitted.len(), FIT_PAIRS);
-    assert!(!fitted_names.contains(EXCLUDED));
 
     let generated = generated_pairs();
     let missing: Vec<_> = fitted.difference(&generated).collect();

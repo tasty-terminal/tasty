@@ -98,11 +98,17 @@ pub enum InkTarget {
     TextSecondaryRaised,
     /// `text_muted_raised`
     TextMutedRaised,
+    /// `control_thumb_raised`
+    ControlThumbRaised,
+    /// `text_on_window_close`
+    TextOnWindowClose,
+    /// `text_on_accent`
+    TextOnAccent,
 }
 
 impl InkTarget {
     /// 대상 전부. 순번은 `self as usize`와 같다.
-    pub const ALL: [InkTarget; 44] = [
+    pub const ALL: [InkTarget; 47] = [
         InkTarget::AccentSuccessInk,
         InkTarget::AccentWarningGlyph,
         InkTarget::AccentDangerRaised,
@@ -147,6 +153,9 @@ impl InkTarget {
         InkTarget::SearchMatchSelectedFg,
         InkTarget::TextSecondaryRaised,
         InkTarget::TextMutedRaised,
+        InkTarget::ControlThumbRaised,
+        InkTarget::TextOnWindowClose,
+        InkTarget::TextOnAccent,
     ];
 
     /// 접근자 이름.
@@ -196,6 +205,9 @@ impl InkTarget {
             InkTarget::SearchMatchSelectedFg => "search_match_selected_fg",
             InkTarget::TextSecondaryRaised => "text_secondary_raised",
             InkTarget::TextMutedRaised => "text_muted_raised",
+            InkTarget::ControlThumbRaised => "control_thumb_raised",
+            InkTarget::TextOnWindowClose => "text_on_window_close",
+            InkTarget::TextOnAccent => "text_on_accent",
         }
     }
 }
@@ -610,7 +622,7 @@ pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
 ];
 
 /// 대상 잉크 칸: 대상, 바탕(`GROUNDS` 순번), 등급.
-pub const CELLS: [(InkTarget, u16, f64); 710] = [
+pub const CELLS: [(InkTarget, u16, f64); 734] = [
     (InkTarget::AccentSuccessInk, 0, 3.0),
     (InkTarget::AccentSuccessInk, 0, 4.5),
     (InkTarget::AccentSuccessInk, 1, 3.0),
@@ -1321,4 +1333,28 @@ pub const CELLS: [(InkTarget, u16, f64); 710] = [
     (InkTarget::TextMutedRaised, 98, 4.5),
     (InkTarget::TextMutedRaised, 99, 4.5),
     (InkTarget::TextMutedRaised, 104, 4.5),
+    (InkTarget::ControlThumbRaised, 28, 3.0),
+    (InkTarget::TextOnWindowClose, 16, 3.0),
+    (InkTarget::TextOnWindowClose, 16, 4.5),
+    (InkTarget::TextOnAccent, 11, 3.0),
+    (InkTarget::TextOnAccent, 11, 4.5),
+    (InkTarget::TextOnAccent, 12, 3.0),
+    (InkTarget::TextOnAccent, 12, 4.5),
+    (InkTarget::TextOnAccent, 13, 3.0),
+    (InkTarget::TextOnAccent, 13, 4.5),
+    (InkTarget::TextOnAccent, 14, 3.0),
+    (InkTarget::TextOnAccent, 14, 4.5),
+    (InkTarget::TextOnAccent, 16, 3.0),
+    (InkTarget::TextOnAccent, 43, 3.0),
+    (InkTarget::TextOnAccent, 43, 4.5),
+    (InkTarget::TextOnAccent, 44, 3.0),
+    (InkTarget::TextOnAccent, 44, 4.5),
+    (InkTarget::TextOnAccent, 45, 3.0),
+    (InkTarget::TextOnAccent, 45, 4.5),
+    (InkTarget::TextOnAccent, 46, 3.0),
+    (InkTarget::TextOnAccent, 46, 4.5),
+    (InkTarget::TextOnAccent, 47, 3.0),
+    (InkTarget::TextOnAccent, 47, 4.5),
+    (InkTarget::TextOnAccent, 48, 3.0),
+    (InkTarget::TextOnAccent, 48, 4.5),
 ];

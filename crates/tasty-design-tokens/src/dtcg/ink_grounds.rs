@@ -15,7 +15,7 @@ use super::accessor::{
 };
 use super::{Tier, Token, TokenSet, alias_target};
 
-/// 대비를 맞추는 대상 잉크 접근자. 밝기 band 분기나 color-mix로 값을 만드는 접근자다.
+/// 대비를 맞추는 대상 잉크 접근자. 밝기 band 분기·color-mix·고정색·band 역할로 값을 만드는 접근자다.
 pub const INK_FIT_TARGETS: &[&str] = &[
     "accent_success_ink",
     "accent_warning_glyph",
@@ -61,6 +61,9 @@ pub const INK_FIT_TARGETS: &[&str] = &[
     "search_match_selected_fg",
     "text_secondary_raised",
     "text_muted_raised",
+    "control_thumb_raised",
+    "text_on_window_close",
+    "text_on_accent",
 ];
 
 /// 등급 칸에 놓이지만 맞추지 않는 잉크 접근자와 그 사유.
@@ -76,12 +79,6 @@ pub const INK_FIT_NON_TARGETS: &[(&str, &str)] = &[
     ("accent_route", "사용자 필드의 별칭"),
     ("attention_completion", "사용자 필드의 별칭"),
     ("border_focus", "사용자 필드의 별칭"),
-    ("control_thumb_raised", "고정색"),
-    ("text_on_window_close", "고정색"),
-    (
-        "text_on_accent",
-        "채움마다 필요한 극이 달라 값 하나로 맞출 수 없어 정본 값을 둔다",
-    ),
     ("search_match_active_fg", "사용자 필드"),
     ("surface_terminal_focused_fg", "사용자 필드"),
     ("surface_terminal_unfocused_fg", "사용자 필드"),

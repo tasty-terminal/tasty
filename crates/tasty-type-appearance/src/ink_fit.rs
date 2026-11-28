@@ -248,6 +248,9 @@ fn canonical(target: InkTarget, theme: &Theme) -> HexColor {
         InkTarget::SearchMatchSelectedFg => theme.search_match_selected_fg_canonical(),
         InkTarget::TextSecondaryRaised => theme.text_secondary_raised_canonical(),
         InkTarget::TextMutedRaised => theme.text_muted_raised_canonical(),
+        InkTarget::ControlThumbRaised => theme.control_thumb_raised_canonical(),
+        InkTarget::TextOnWindowClose => theme.text_on_window_close_canonical(),
+        InkTarget::TextOnAccent => theme.text_on_accent_canonical(),
     }
 }
 
