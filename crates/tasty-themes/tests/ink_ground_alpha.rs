@@ -81,10 +81,35 @@ fn differ(pick: fn(HexColor, HexColor) -> HexColor) -> Vec<String> {
         .collect()
 }
 
-/// 사용자가 준 반투명 필드(`search_match_bg`·`search_match_active_bg`)를 맨 위에 둔 바탕. 앱은 준 값
-/// (n/255)으로만 재고, page는 내장 테마에서 같은 토큰을 노랑 × 비율(소수 알파)로 기록한다.
-fn on_a_given_field(id: &str) -> bool {
-    id.starts_with("match@") || id.starts_with("match-active@term") || id == "match-active@base"
+/// 그 테마에서 사용자가 준 반투명 필드(`search_match_bg`·`search_match_active_bg`)를 맨 위에 둔 바탕.
+/// 칸 표 층으로 가린다: 토큰 알파 읽기가 없는 반투명 층(`Layer::Read`)이거나, 토큰 알파 읽기가 준 필드를
+/// 100% 그대로 돌려주는 층(다크의 선택 위 현재 매치)이다. 라이트의 선택 위 현재 매치는 노랑 80%라 아니다.
+/// 앱은 준 값(n/255)으로만 재고, page는 내장 테마에서 같은 토큰을 노랑 × 비율(소수 알파)로 기록한다.
+fn on_a_given_field(th: &Theme, id: &str) -> bool {
+    let (_, layer, parent) = GROUNDS
+        .iter()
+        .find(|(g, _, _)| *g == id)
+        .unwrap_or_else(|| panic!("{id}: 칸 표에 없는 바탕"));
+    match layer {
+        Layer::Read(_) => parent.is_some(),
+        Layer::Mix(_, mix) => mix(th).1 == 100,
+        Layer::Target(_) => false,
+    }
+}
+
+/// `differ` 행(`<바탕 id> <테마> …`)이 준 필드 위 바탕인지.
+fn row_on_a_given_field(row: &str) -> bool {
+    let mut words = row.split(' ');
+    let (id, key) = (
+        words.next().unwrap_or_default(),
+        words.next().unwrap_or_default(),
+    );
+    let themes = builtins();
+    let (_, th) = themes
+        .iter()
+        .find(|(k, _)| *k == key)
+        .unwrap_or_else(|| panic!("{key}: 내장 테마가 아니다"));
+    on_a_given_field(th, id)
 }
 
 /// 내장 Mocha·Latte의 바탕 105개를 토큰 알파로 합성하면 정본 `grounds[].values`와 같다. 다른 것은 준
@@ -97,7 +122,7 @@ fn builtin_grounds_match_the_recorded_values() {
     let token = differ(|t, _| t);
     let unexplained: Vec<&String> = token
         .iter()
-        .filter(|row| !on_a_given_field(row.split(' ').next().unwrap_or_default()))
+        .filter(|row| !row_on_a_given_field(row))
         .collect();
     assert!(unexplained.is_empty(), "{unexplained:#?}");
     assert_eq!(token.len(), 8, "{token:#?}");
@@ -105,7 +130,7 @@ fn builtin_grounds_match_the_recorded_values() {
     assert_eq!(rounded.len(), 76, "{rounded:#?}");
     let rounded_layers = rounded
         .iter()
-        .filter(|row| !on_a_given_field(row.split(' ').next().unwrap_or_default()))
+        .filter(|row| !row_on_a_given_field(row))
         .count();
     assert_eq!(rounded_layers, 76 - 8, "{rounded:#?}");
 }
@@ -142,7 +167,7 @@ fn builtin_contrasts_match_the_recorded_contrast() {
                 let (bg, rounded) = th
                     .ink_ground(ground)
                     .unwrap_or_else(|| panic!("{ground}: 칸 표에 없는 바탕"));
-                if on_a_given_field(ground) {
+                if on_a_given_field(th, ground) {
                     given += 1;
                     continue;
                 }
@@ -168,7 +193,7 @@ fn builtin_contrasts_match_the_recorded_contrast() {
     // 잰 칸·건넌 칸 수(page 기록이 바뀌면 함께 바뀐다). 건넌 칸은 대비 기록이나 잉크 값이 없는 칸이다.
     assert_eq!(
         (same, skipped, given, translucent),
-        (4888, 5454, 36, 66),
+        (4891, 5454, 33, 66),
         "same, skipped, given, translucent"
     );
     // n/255 바탕으로만 재면 기록과 다른 칸(대조값).
