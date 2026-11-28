@@ -730,3 +730,43 @@ pub(crate) fn typed_decision(
         crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(state, engine),
     )
 }
+
+/// surface 표지: (띠 leaf 수, 켜진 띠 수, 바탕 값이 focus인 surface 수). 창 범위 시험
+/// (`surface_focus_edge::scene_tests`)과 같은 계수(화면 1200×700)이고, 프레임 값을 지금 키 포커스로 채운 뒤 센다.
+pub(crate) fn surface_marks(
+    state: &mut RequestContext,
+    session: &mut crate::runtime::engine_session::EngineSession,
+) -> (usize, usize, usize) {
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    state.refresh_frame_key_focus(&read);
+    let ws = read
+        .workspace_at(state.active_workspace_index(&read))
+        .expect("workspace");
+    let screen = crate::model::PhysicalRect {
+        x: crate::model::PhysicalPx(0.0),
+        y: crate::model::PhysicalPx(0.0),
+        width: crate::model::PhysicalPx(1200.0),
+        height: crate::model::PhysicalPx(700.0),
+    };
+    let panes = state.pane_rects(&read, ws, screen, 1.0);
+    crate::adapters::ui::surface_focus_edge::collect(state, &read, &panes, 1.0);
+    let listed = state.surface_focus_edges.len();
+    let edges = state
+        .surface_focus_edges
+        .iter()
+        .filter(|e| e.focused)
+        .count();
+    let beds = ws
+        .all_surface_ids()
+        .into_iter()
+        .filter(|&sid| {
+            crate::state::surface_focus::bed_focused(
+                state.frame_key_focus(),
+                sid,
+                &read.live.occupancy,
+            )
+        })
+        .count();
+    (listed, edges, beds)
+}

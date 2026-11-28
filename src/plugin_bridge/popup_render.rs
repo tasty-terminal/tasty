@@ -400,7 +400,12 @@ fn draw_plugin_popups_with_keys(
         painter.rect_stroke(
             rect,
             radius,
-            Stroke::new(th.border_width.value(), th.border_default().to_egui()),
+            Stroke::new(
+                th.border_width.value(),
+                // plugin 팝업은 열면 키를 받는다. 배치 범위로 판정하므로 창 위로 펼친 팝업은 자기 토큰이다.
+                crate::adapters::ui::popup::focus_border::judge(true, &snap.scope, has_key_focus)
+                    .color(&th, th.border_default().to_egui()),
+            ),
             egui::StrokeKind::Outside,
         );
 
@@ -425,9 +430,6 @@ fn draw_plugin_popups_with_keys(
             if keyed || hovered && press.as_ref().is_some_and(|p| p.is_primary()) {
                 state.popups.refold_plugin(snap.instance_id);
             }
-        } else if has_key_focus && snap.scope != PopupScope::Window {
-            // 키 주인인 좁은 범위 팝업은 셸 위쪽에 포커스 가장자리를 켠다.
-            tasty_ui_widgets::paint_popup_focus_edge(&painter, &th, rect);
         }
 
         // 펼친 팝업의 Esc 는 선언과 무관하게 다시 접기다. 다시 접기와 Ignore 는 넘긴 Esc 누름을 내용에 보내지 않는다
@@ -1239,7 +1241,7 @@ mod tests {
         }
     }
 
-    fn instance(
+    pub(super) fn instance(
         scope: PopupScopeDecl,
         scope_surface: Option<u32>,
         anchor: PopupAnchor,
@@ -1396,7 +1398,7 @@ mod tests {
         assert!(SURFACE_7.contains_rect(rect));
     }
 
-    fn layout_with_surface(id: u32, rect: Rect) -> LayoutContext {
+    pub(super) fn layout_with_surface(id: u32, rect: Rect) -> LayoutContext {
         LayoutContext {
             surface_rects: vec![(id, rect)],
             ..layout_with_surface_7(false)
@@ -2948,6 +2950,10 @@ mod tests {
         assert_eq!(keys.get(&2), None, "{keys:?}");
     }
 }
+
+// plugin 팝업 셸 테두리의 포커스 쌍 장면 시험. 인라인 `tests`의 장면 도우미를 쓴다.
+#[cfg(all(test, feature = "gui"))]
+mod focus_border_tests;
 
 // 플러그인 프로세스 없이 렌더 루프의 사용자 활성화 기록과 정리를 검사한다.
 #[cfg(test)]

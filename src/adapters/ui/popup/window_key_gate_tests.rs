@@ -6,6 +6,7 @@
 //! 잡는다. 창 호출부(`view::main::feed_egui_keyboard`, `keyboard::handle_keyboard_input`)가 그 함수를 거치지 않고
 //! 키를 보내는 우회는 이 시험이 잡지 못하고 소스 가드 `source_guards::window_key_gate_call_sites` 가 잡는다.
 
+use super::window_input_test_support::surface_marks;
 use super::*;
 use crate::adapters::ui::LayoutContext;
 use crate::intent::OpenRequest;
@@ -1343,46 +1344,6 @@ fn focus_bars(ctx: &egui::Context, state: &mut RequestContext) -> usize {
     let (out, boxes) = drawn_pass(ctx, state, Vec::new());
     let frames: Vec<egui::Rect> = boxes.into_iter().map(|(_, r)| r).collect();
     super::focus_bar_count(&out, &frames)
-}
-
-/// surface 표지: (띠 leaf 수, 켜진 띠 수, 바탕 값이 focus인 surface 수). 창 범위 시험
-/// (`surface_focus_edge::scene_tests`)과 같은 계수이고, 프레임 값을 지금 키 포커스로 채운 뒤 센다.
-fn surface_marks(
-    state: &mut RequestContext,
-    session: &mut crate::runtime::engine_session::EngineSession,
-) -> (usize, usize, usize) {
-    let engine = session.borrow_mut();
-    let read = engine.read();
-    state.refresh_frame_key_focus(&read);
-    let ws = read
-        .workspace_at(state.active_workspace_index(&read))
-        .expect("workspace");
-    let screen = crate::model::PhysicalRect {
-        x: crate::model::PhysicalPx(0.0),
-        y: crate::model::PhysicalPx(0.0),
-        width: crate::model::PhysicalPx(1200.0),
-        height: crate::model::PhysicalPx(700.0),
-    };
-    let panes = state.pane_rects(&read, ws, screen, 1.0);
-    crate::adapters::ui::surface_focus_edge::collect(state, &read, &panes, 1.0);
-    let listed = state.surface_focus_edges.len();
-    let edges = state
-        .surface_focus_edges
-        .iter()
-        .filter(|e| e.focused)
-        .count();
-    let beds = ws
-        .all_surface_ids()
-        .into_iter()
-        .filter(|&sid| {
-            crate::state::surface_focus::bed_focused(
-                state.frame_key_focus(),
-                sid,
-                &read.live.occupancy,
-            )
-        })
-        .count();
-    (listed, edges, beds)
 }
 
 /// 좁은 범위 키 주인은 자기 막대 하나를 켠다. 창 위로 펼친 팝업이 키를 가진 프레임과 그 팝업이 연 자식이 키를 가진
