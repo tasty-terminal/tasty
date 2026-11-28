@@ -50,8 +50,9 @@ pub(super) struct EditGuard {
     reopened_through: Rc<Cell<u64>>,
     /// 확장이 알린 지금 닫힘의 회차. 그 회차의 다시 여는 키를 보낸다.
     closure: Rc<Cell<u32>>,
-    /// UI가 닫기 전에 온 다시 열림 알림의 page와 그 page에서 가장 큰 회차. 확장은 그 회차까지 이미 다시 열었으므로,
-    /// 뒤에 온 그 회차 이하의 넘침 응답은 닫지 않는다(페이지가 다시 여는 키를 만들어 보낸 경우).
+    /// 확장이 다시 열었다고 알린 page와 그 page에서 가장 큰 회차. UI가 닫기 전에 온 알림(페이지가 다시 여는 키를
+    /// 만들어 보낸 경우)도 기록한다. 확장은 그 회차까지 이미 다시 열었으므로 뒤에 온 그 회차 이하의 넘침 응답은
+    /// 닫지 않고, 더 뒤 회차의 넘침 응답은 무장 번호와 관계없이 닫는다.
     reopened_early: Rc<Cell<Option<(u64, u32)>>>,
 }
 
@@ -106,17 +107,19 @@ impl EditGuard {
     }
 
     /// 확장이 무장 `nonce`를 넘침으로 거절했다. 이번에 처음 닫았으면 기다리는 무장을 모두 버리고 true를
-    /// 돌려준다(호출한 곳이 다시 여는 키를 보낸다). 이미 닫혔거나, 다시 열기 전 응답이거나, 확장이 이미 다시
-    /// 연 회차의 응답이면 그 무장만 지운다.
+    /// 돌려준다(호출한 곳이 다시 여는 키를 보낸다). 이미 닫혔거나, 확장이 이미 다시 연 회차의 응답이면 그 무장만
+    /// 지운다. 이 page의 다시 열림을 모르면 다시 열기 전에 보낸 무장의 응답도 그 무장만 지운다.
     fn overflow(&self, page: u64, nonce: u64, closure: u32) -> bool {
-        let already_reopened = self
+        let reopened = self
             .reopened_early
             .get()
-            .is_some_and(|(p, c)| p == page && closure <= c);
-        if nonce <= self.reopened_through.get()
-            || self.overflowed.get() == Some(page)
-            || already_reopened
-        {
+            .and_then(|(p, c)| (p == page).then_some(c));
+        let stale = match reopened {
+            // 다시 열기 전에 보낸 무장도 확장에는 다시 연 뒤에 닿아 새 회차로 거절될 수 있다.
+            Some(reopened) => closure <= reopened,
+            None => nonce <= self.reopened_through.get(),
+        };
+        if stale || self.overflowed.get() == Some(page) {
             self.remove_armed(nonce);
             return false;
         }
@@ -136,21 +139,26 @@ impl EditGuard {
     /// 확장은 열려 있어 다시 여는 키를 막기만 하고 UI는 닫힌 채 남는다.
     fn reopen(&self, page: u64, closure: u32) {
         if self.overflowed.get() != Some(page) {
-            let latest = match self.reopened_early.get() {
-                Some((p, c)) if p == page => c.max(closure),
-                _ => closure,
-            };
-            self.reopened_early.set(Some((page, latest)));
+            self.note_reopened(page, closure);
             return;
         }
         if self.closure.get() != closure {
             return;
         }
+        self.note_reopened(page, closure);
         self.overflowed.set(None);
         self.reopened_through.set(self.closed_through.get());
         tracing::info!(
             "webview: the edit keys that waited have passed; bound edit keys work again"
         );
+    }
+
+    fn note_reopened(&self, page: u64, closure: u32) {
+        let latest = match self.reopened_early.get() {
+            Some((p, c)) if p == page => c.max(closure),
+            _ => closure,
+        };
+        self.reopened_early.set(Some((page, latest)));
     }
 
     /// 닫힌 page의 바인딩 편집 키다. 앞서 보낸 다시 여는 키가 페이지에 막혔을 수 있으므로 누를 때마다 `inject`로
@@ -611,6 +619,35 @@ mod tests {
         let d = guard.push_armed(WebViewEditAction::Paste, never());
         assert!(guard.overflow(5, d, 2), "더 뒤 회차의 넘침은 닫는다");
         assert!(guard.is_overflowed(5));
+    }
+
+    /// 다시 열기 전에 보낸 무장이 확장에는 다시 연 뒤 닿아 다음 회차로 거절되면, 무장 번호가 앞 닫힘 안이어도 UI는
+    /// 그 회차로 닫고 그 회차의 다시 여는 키를 넣는다. 같은 회차·앞 회차의 늦은 거절은 그 무장만 지운다.
+    #[test]
+    fn a_later_closure_closes_even_for_an_arm_sent_before_the_reopen() {
+        let guard = EditGuard::default();
+        let never = || -> Blocked { Box::new(|| false) };
+        let injected = RefCell::new(Vec::new());
+        let sink = |page: u64, closure: u32| injected.borrow_mut().push((page, closure));
+        let a = guard.push_armed(WebViewEditAction::Paste, never());
+        let b = guard.push_armed(WebViewEditAction::Paste, never());
+        let c = guard.push_armed(WebViewEditAction::Paste, never());
+        guard.overflow_reply(5, c, 1, sink);
+        guard.reopen(5, 1);
+        guard.overflow_reply(5, b, 1, sink);
+        assert!(!guard.is_overflowed(5), "같은 회차의 늦은 거절");
+        guard.overflow_reply(5, a, 2, sink);
+        assert!(guard.is_overflowed(5), "다음 회차의 거절은 닫는다");
+        assert!(guard.awaits_reopen(5, 2));
+        assert_eq!(
+            *injected.borrow(),
+            [(5, 1), (5, 2)],
+            "다음 회차의 다시 여는 키"
+        );
+        guard.reopen(5, 2);
+        guard.overflow_reply(5, b, 1, sink);
+        assert!(!guard.is_overflowed(5), "앞 회차의 늦은 거절");
+        assert_eq!(injected.borrow().len(), 2);
     }
 
     /// 다시 열림은 지금 닫힘의 회차일 때만 연다. 다시 연 뒤에 늦게 온 그 닫힘의 거절은 다시 닫지 않고 새 무장도
