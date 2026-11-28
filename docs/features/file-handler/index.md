@@ -45,7 +45,7 @@ URL 대상의 picker 헤더에는 **URL 전용 형태가 따로 없다** — det
 탭을 여는 핸들러(`OpenSurface`)를 origin 없이 실행할 때 결과 자리에 탭을 열 수 없으면 새 로컬 workspace 를 만들어 그 첫 surface 로 연다. 판정은 `file::dispatch` 의 `cannot_open_here` 한 곳이다.
 
 - 열 수 없는 자리: 로컬 파일을 mirror workspace 에 여는 경우(입력이 정한 pane 이 mirror 의 pane 이거나, 자리를 정하지 않은 요청에서 활성 workspace 가 mirror), 받은 파일(받기를 요청한 자리가 mirror), 자리를 정하지 않은 요청에서 선택 pane 이 없는 경우(workspace 가 없음 등), 자리를 정하지 않은 요청에서 탭이 아닌 생성(분할)의 attach 대기 초안을 골라 둔 경우다. 입력이 정한 pane 이 살아 있으면 선택 pane·초안과 상관없이 그 pane 의 workspace 만 본다(mirror 면 로컬 파일은 새 workspace, 아니면 그 pane). mirror 의 탭은 원격으로 forward 되어 로컬 경로를 원격이 열게 되므로 로컬 파일만 해당한다. URL 은 mirror 만으로는 해당하지 않는다.
-- 새 workspace 는 일반 workspace 다. 이름은 자동 이름이고 cwd 는 파일의 상위 폴더(URL 이면 없음)다. 상대 경로는 Tasty 프로세스의 작업 폴더 기준으로 절대화해 surface 인자와 cwd 에 함께 쓴다. mirror 와 원격 서버는 그대로 둔다.
+- 새 workspace 는 일반 workspace 다. 이름은 자동 이름이고 cwd 는 파일의 상위 폴더(URL 이면 없음)다. 상대 경로는 Tasty 프로세스의 작업 폴더 기준으로 절대화해 surface 인자와 cwd 에 함께 쓴다. 절대화에 실패하면(작업 폴더를 읽지 못하는 등) workspace 생성을 요청하지 않고 run 을 `failed` 로 끝내며 `result` 에 실패 이유를 싣는다(`code` 는 없다). mirror 와 원격 서버는 그대로 둔다.
 - 요청 출처를 그대로 싣는다. 사용자 요청은 생성이 끝날 때 새 workspace 로 선택을 옮긴다(그 사이 요청한 창이 교체됐거나 그 창에서 사용자가 선택을 바꿨으면 옮기지 않는 공통 완료 규칙을 따른다). Agent·PluginUnverified 요청은 workspace 만 만들고 사용자 선택을 유지한다([포커스 정책](../../design/policies/focus.md)).
 - 판정은 핸들러를 실행할 때 한다. picker 를 거치는 요청(아래 [Picker + Recent](#picker--recent)의 fallback picker, 연결 동작)은 picker 를 지금 자리에서 먼저 띄우고, 고른 핸들러가 탭 핸들러일 때 판정한다. `System`(외부 앱)과 `Ipc`(plugin 이 자리를 정함) 핸들러는 workspace 를 만들지 않는다.
 - origin 을 준 요청과 입력이 정한 pane 이 사라진 요청은 이 규칙을 쓰지 않는다. 지금처럼 실패하거나 버리고 다른 곳에 열지 않는다([Origin 소유권과 비동기 완료](#origin-소유권과-비동기-완료)).
@@ -167,7 +167,7 @@ picker에서 고른 핸들러는 이번 한 번만 실행한다. 형식별 기�
 
 | 경로 | 최종 결과 |
 |------|-----------|
-| `OpenSurface` 핸들러 | 탭 생성([열 수 없는 자리](#열-수-없는-자리)면 새 workspace 생성) journal 완료로 `succeeded`("surface N is ready", `surface_id`). 생성 오류는 `failed`(오류 문장, `code`) |
+| `OpenSurface` 핸들러 | 탭 생성([열 수 없는 자리](#열-수-없는-자리)면 새 workspace 생성) journal 완료로 `succeeded`("surface N is ready", `surface_id`). 생성 오류는 `failed`(오류 문장, `code`). 새 workspace 로 보낼 경로를 절대화하지 못하면 생성 요청 전에 `failed`(실패 이유, `code` 없음) |
 | `System` 핸들러 | OS opener에 넘기면 `succeeded`("handed to the OS opener"). 외부 프로그램의 작업 완료는 판정하지 않는다. 넘기지 못하면 `failed` |
 | `Ipc` 핸들러 | plugin 응답이 오면 `succeeded`("<method> answered", `response`), 오류 응답은 `failed`("<method> failed: <message>", `code`). plugin manager가 없거나 응답 없이 채널이 닫히면 `failed` |
 | `markdown.navigate` | 변환 journal 완료로 `succeeded`(같은 `surface_id`). 접수 뒤 대상 surface가 사라지는 등 변환 오류는 `failed`(오류 문장, `code`) |
