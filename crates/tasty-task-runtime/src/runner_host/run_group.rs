@@ -21,8 +21,9 @@
 //! 취소하면 그룹 전체를 끝내고 그룹이 빈 것을 확인한다. Windows 는 그룹이 없어 job 으로 묶는다.
 //! job 이름은 PID 와 시작 시각에서 정하고 job 핸들을 리더 프로세스에도 넣어, 리더가 사는 동안은
 //! 호스트가 다시 시작해도 job 을 다시 열 수 있다. 다시 연 job 이 저장한 프로세스를 담고 있을 때만
-//! 끝내고, job 이 빈 것을 확인한다. 열지 못하면(이름 없는 job, 확인 실패) 직접 자식만 끝내고
-//! 리더의 종료만 확인한다(손자는 남을 수 있다). 시작 시각이 없는 기록은 [`terminate`] 가 신호를 보내지
+//! 끝내고, job 이 빈 것을 확인한다. 열지 못하면(이름 없는 job, 그 job 에 저장한 프로세스가 없음)
+//! 직접 자식만 끝내고 리더의 종료만 확인한다(손자는 남을 수 있다). 확인과 종료는 시작 시각을 비교한
+//! 같은 프로세스 핸들로 한다. 시작 시각이 없는 기록은 [`terminate`] 가 신호를 보내지
 //! 않는다. job 에 넣기 전에 자식이 만든
 //! 프로세스는 job 에 들지 않는다.
 
@@ -170,8 +171,10 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Threading::TerminateProcess;
 
     /// 재시작 뒤 다시 열어 끝낸 job 에 프로세스가 남아 있는가. 이 호스트가 만든 job 의 남은 구성원은
     /// 확인하지 않는다(job 종료가 구성원을 함께 끝낸다).
@@ -188,26 +191,19 @@ mod imp {
         if super::jobs::terminate(pid) {
             return;
         }
-        match super::jobs::reopen_and_terminate(pid, started_at) {
-            // 바뀐 것을 확인한 프로세스는 숫자 PID 로 끝내지 않는다.
-            super::jobs::Reopen::Terminated | super::jobs::Reopen::Stale => return,
-            super::jobs::Reopen::Unavailable => {}
-        }
-        // SAFETY: OpenProcess 는 실패하면 NULL 을 돌려준다. 그 경우 끝낼 프로세스가 없다.
-        let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
-        if handle.is_null() {
+        // 확인과 종료에 같은 핸들을 쓴다. 그 핸들을 쥔 동안 PID 는 다른 프로세스에 쓰이지 않는다.
+        let Some(process) = super::jobs::open_same_process(pid, started_at) else {
+            return;
+        };
+        if super::jobs::reopen_and_terminate(pid, started_at, &process) {
             return;
         }
-        // SAFETY: handle 은 위에서 PROCESS_TERMINATE 로 연 유효한 핸들이다.
-        if unsafe { TerminateProcess(handle, 1) } == 0 {
+        // SAFETY: process 는 PROCESS_TERMINATE 로 연 유효한 핸들이다.
+        if unsafe { TerminateProcess(process.as_raw_handle() as HANDLE, 1) } == 0 {
             tracing::warn!(
                 "run terminate pid {pid}: {}",
                 std::io::Error::last_os_error()
             );
-        }
-        // SAFETY: 위 OpenProcess 의 NULL 이 아닌 핸들이다.
-        unsafe {
-            CloseHandle(handle);
         }
     }
 }
@@ -443,37 +439,42 @@ mod jobs {
         })
     }
 
-    /// [`reopen_and_terminate`] 의 결과.
-    pub(super) enum Reopen {
-        /// 저장한 프로세스가 든 job 을 끝냈다. 빈 것은 [`reopened_alive`] 로 확인한다.
-        Terminated,
-        /// 연 프로세스가 저장한 Run 이 아니다(그 사이 끝나고 PID 가 다시 쓰였다). 아무것도 끝내지 않는다.
-        Stale,
-        /// job 을 열지 못했거나 저장한 프로세스가 그 job 에 없다. 호출자가 그 프로세스만 끝낸다.
-        Unavailable,
+    /// 저장한 PID·시작 시각의 프로세스를 끝낼 수 있게 연다. 시작 시각이 다르거나(그 사이 끝나고
+    /// PID 가 다시 쓰였다) 열지 못하면 `None` 이고, 그때는 아무것도 끝내지 않는다.
+    pub(super) fn open_same_process(pid: u32, started_at: u64) -> Option<OwnedHandle> {
+        let process =
+            open_process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+        (start_time_of(&process) == Some(started_at)).then_some(process)
     }
 
-    /// 다시 시작한 호스트에서 저장한 Run 의 job 을 이름으로 열어, 그 프로세스가 든 job 이면 끝낸다.
-    /// 확인할 job 은 끝내기 전에 같은 잠금 아래 등록해, 다른 정리 경로도 빈 것을 확인하게 한다.
-    pub(super) fn reopen_and_terminate(pid: u32, started_at: u64) -> Reopen {
-        let job = match reopen(pid, started_at) {
-            Ok(Some(job)) => job,
-            Ok(None) => return Reopen::Stale,
+    /// 다시 시작한 호스트에서 저장한 Run 의 job 을 이름으로 열어, `process` 가 든 job 이면 끝낸다.
+    /// 끝냈으면 `true`. 확인할 job 은 끝내기 전에 같은 잠금 아래 등록해, 다른 정리 경로도 빈 것을
+    /// 확인하게 한다. job 을 열지 못했거나 그 job 에 `process` 가 없으면 `false` 이고 호출자가 그
+    /// 프로세스만 끝낸다.
+    pub(super) fn reopen_and_terminate(pid: u32, started_at: u64, process: &OwnedHandle) -> bool {
+        let job = match reopen(pid, started_at, process) {
+            Ok(job) => job,
             Err(e) => {
                 tracing::warn!(
                     "run job for pid {pid} could not be reopened after a host restart; stopping only that process: {e}"
                 );
-                return Reopen::Unavailable;
+                return false;
             }
         };
         with_reopened(|jobs| {
-            let job = jobs.entry((pid, started_at)).or_insert(job);
+            let key = (pid, started_at);
+            // 이미 끝내기를 요청한 job 이면 그 확인 기록을 그대로 둔다.
+            if jobs.contains_key(&key) {
+                return true;
+            }
+            // 끝내기 전에 등록한다(같은 잠금 안이라 다른 경로는 등록된 기록을 본다).
+            let job = jobs.entry(key).or_insert(job);
             match job.terminate() {
-                Ok(()) => Reopen::Terminated,
+                Ok(()) => true,
                 Err(e) => {
                     tracing::warn!("run job terminate pid {pid} after a host restart: {e}");
-                    jobs.remove(&(pid, started_at));
-                    Reopen::Unavailable
+                    jobs.remove(&key);
+                    false
                 }
             }
         })
@@ -500,13 +501,8 @@ mod jobs {
             .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
     }
 
-    /// 이름으로 job 을 연다. 연 프로세스 핸들의 시작 시각이 다르면 `Ok(None)`. 그 핸들을 쥔 동안
-    /// PID 는 다른 프로세스에 쓰이지 않는다.
-    fn reopen(pid: u32, started_at: u64) -> std::io::Result<Option<Job>> {
-        let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-        if start_time_of(&process) != Some(started_at) {
-            return Ok(None);
-        }
+    /// 이름으로 job 을 열고 `process` 가 그 job 에 있는지 확인한다.
+    fn reopen(pid: u32, started_at: u64, process: &OwnedHandle) -> std::io::Result<Job> {
         let name = name(pid, started_at);
         // SAFETY: name 은 NUL 로 끝나는 유효한 UTF-16 이다. 상속하지 않는 핸들을 연다.
         let job = Job(owned(unsafe {
@@ -523,7 +519,7 @@ mod jobs {
                 "the stored run is not in the job with its name",
             ));
         }
-        Ok(Some(job))
+        Ok(job)
     }
 
     /// 시험용: 이 Run 의 이름으로 `member` 만 든 job 을 만든다. 돌려준 값을 버리면 닫힌다.
@@ -611,6 +607,7 @@ mod windows_reopen_tests {
         let pid = leader.id();
         let started_at = adopt(pid).expect("start time");
         let grandchild = read_pid(&pid_file);
+        let grandchild_started = process_start::start_time(grandchild);
         // 재시작: 이 호스트가 쥔 job 핸들과 watcher 기록이 사라진다. job 은 리더가 쥔 사본으로 남는다.
         forget(pid);
         assert!(terminate(pid, Some(started_at)), "no signal was sent");
@@ -621,8 +618,8 @@ mod windows_reopen_tests {
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
                 has_ended(pid, Some(started_at))
             });
-        if !grandchild_gone {
-            imp::terminate(grandchild, 0);
+        if !grandchild_gone && let Some(t) = grandchild_started {
+            imp::terminate(grandchild, t);
         }
         let _reaped = leader.wait();
         assert!(leader_gone, "leader {pid} survived");
