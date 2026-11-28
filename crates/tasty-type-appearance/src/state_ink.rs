@@ -9,9 +9,9 @@ use crate::theme::{
 };
 
 /// color-mix가 섞는 DTCG `primitive.color-black`.
-const BLACK: HexColor = crate::hex!("#000000");
+pub(crate) const BLACK: HexColor = crate::hex!("#000000");
 /// color-mix가 섞는 DTCG `primitive.color-white`.
-const WHITE: HexColor = crate::hex!("#ffffff");
+pub(crate) const WHITE: HexColor = crate::hex!("#ffffff");
 /// CSS color-mix 결과 알파가 0일 때의 값(투명 검정). 정본 식의 `transparent`와 같다.
 pub(crate) const CSS_TRANSPARENT: HexColor = crate::hex!("#00000000");
 

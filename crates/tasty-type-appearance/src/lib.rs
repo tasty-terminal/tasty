@@ -27,6 +27,10 @@ mod approval_danger;
 mod notification_ink;
 mod state_ink;
 
+/// 파생 잉크의 최소 대비 맞춤(합성·대비·탐색).
+#[allow(dead_code)] // reason: 산술만 먼저 둔다. Theme 생성이 다음 커밋에서 부른다.
+mod ink_fit;
+
 /// DAG 표시 색의 color-mix 수기 접근자 (`impl Theme`).
 mod dag_mix;
 
