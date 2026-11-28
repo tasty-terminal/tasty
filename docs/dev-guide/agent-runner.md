@@ -400,9 +400,9 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
   그룹이 비면 그룹 id 가 다시 쓰일 수 있는데(PID 가 한 바퀴 돈 뒤), 그 경우는 막지 않는다.
 - Windows 는 시작 시각을 아는 Run 의 job 에 PID·시작 시각에서 정한 이름을 붙이고 job 핸들을 리더
   프로세스에도 넣어 둔다. 그래서 리더가 살아 있으면 Tasty 가 다시 시작한 뒤에도 그 job 을 열어
-  끝내고, job 이 빈 것을 확인한 뒤에 반환한다. 연 job 에 저장한 프로세스가 없으면 끝내지 않는다.
-  job 을 열지 못하면(시작 시각이 없는 레코드, 이름을 붙이지 못한 job, 확인 실패) 직접 자식만 끝내고
-  리더의 종료만 확인한다. 그때 손자 프로세스는 남을 수 있다. job 에 넣기 전에 자식이 만든 프로세스는
+  끝내고, job 이 빈 것을 확인한 뒤에 반환한다. 연 job 에 저장한 프로세스가 없으면 그 job 을 끝내지
+  않는다. job 을 열지 못하면(이름을 붙이지 못한 job, 확인 실패) 직접 자식만 끝내고 리더의 종료만
+  확인한다. 그때 손자 프로세스는 남을 수 있다. 시작 시각이 없는 레코드는 아래처럼 신호를 보내지 않는다. job 에 넣기 전에 자식이 만든 프로세스는
   어느 경우에도 대상에 들지 않는다.
 
 끝낼 프로세스는 저장한 PID 와 프로세스 시작 시각으로 같은 프로세스임을 확인한 뒤에만 정한다
@@ -949,7 +949,7 @@ stdout 해석과 성공 판정:
 - 각 실행 보고는 `tasty.agent.postprocess_result.<task id>` 에 회차 id 와 함께 저장한다. 재시작하면 `phase` 로 복원한다. `pending` 은 점유를 쥔 채 예약대로 실행하고, `started` 는 같은 회차·번호의 저장된 보고가 있으면 그것으로 확정한다. 없으면 저장한 handle 의 PID·시작 시각(`started_at`)이 가리키는 같은 프로세스가 아직 살아 있는지 본다. 살아 있으면 그 handle 로 기다리며 task 는 Running, semaphore·lease 는 그대로 쥔다(재시작한 호스트는 출력 파이프를 읽을 수 없으니 기다리는 것은 끝뿐이다). 끝나면 `outcome_unknown`(`… ended after a host restart and its result could not be collected …`)으로 끝내고 점유를 반환한다. 살아 있지 않거나 시작 시각이 없는 handle 이면 reload 가 바로 `outcome_unknown` 으로 확정하고 점유를 반환한다(Run 의 결과 불명과 같다). 점유를 쥐었다고 `host restart` 실패가 되지 않는다. 결과 불명인 실행은 재시도 예산이 남아도 다시 실행하지 않는다. 다시 실행하려면 `retry` 로 새 회차를 연다(본 작업부터 실행한다).
 - 러너가 멈추면(명시 stop·workspace 정리·앱 종료) 진행 중인 후처리를 `cancelled` 로 중단하고 보고를 저장한다. task 상태는 바꾸지 않으므로 다음 러너 시작이나 재시작까지 Running(`postprocessing`)으로 보인다. 그때 이 보고로 실패하며 재시도 예산이 남아도 다시 실행하지 않는다. 보고를 저장하기 전에 호스트가 끝났으면 `outcome_unknown` 이다.
 - 정상 종료 때는 그룹 종료와 보고 저장을 기다린다. executor 는 작업 스레드를 최대 3초, runner registry 는 runner 스레드를 최대 4초 기다린 뒤 경고하고 돌아간다. 보통은 수십 ms 안에 끝난다.
-- 비정상 종료(SIGTERM·SIGKILL 등, Tasty 에는 SIGTERM 처리기가 없다): Linux 는 후처리 그룹에 호스트 종료 감시자(`/bin/sh` 한 줄, `crates/tasty-task-runtime/src/runner_host/postprocess/host_watch.rs`)를 넣는다. 호스트가 끝나면 감시자가 그룹 전체에 SIGTERM 을 보내고 유예(`GRACE_SECS`) 뒤 SIGKILL 을 보내므로, 리더가 띄운 프로세스도 SIGTERM 을 무시하는 리더도 남지 않는다. 호스트가 실행을 정리할 때(정상 끝남·취소·시간 초과)는 감시자를 신호 없이 끝낸다. 감시자가 그룹 구성원이라 기다리는 동안 그 그룹 id 는 다시 쓰이지 않는다. `/bin/sh` 가 없으면 리더만 호스트 수명에 묶어(`tasty_reaper::spawn_bound_to_host`, PDEATHSIG) 리더가 SIGTERM 을 받고, 그룹의 다른 프로세스는 리더가 전달하지 않으면 남는다. Windows 는 실행별 KILL_ON_JOB_CLOSE job 이 호스트 종료와 함께 닫혀 job 안의 프로세스가 끝난다. macOS 는 묶지 않아 그룹 전체가 남는다. 재시작 뒤 리더가 살아 있으면 위처럼 끝날 때까지 점유를 쥐고 기다리며, 그동안 `cancel` 하면 그 그룹을 끝낸다. 리더가 끝난 뒤 남은 그룹 구성원은 정리하지 않는다. 재시작 판정은 리더만 보므로 구성원이 살아 있어도 task 는 `outcome_unknown` 으로 끝난다. Linux 에서 호스트가 유예 안에 다시 시작해 SIGTERM 을 무시한 리더가 아직 살아 있으면, 감시자의 SIGKILL 로 리더가 끝난 뒤 `outcome_unknown` 으로 끝나고 점유를 반환한다. 리더가 이미 끝났으면 SIGTERM 을 무시한 구성원이 유예 동안 남아 있어도 기다리지 않고 바로 `outcome_unknown` 으로 끝나 점유를 반환한다(그 구성원은 유예 뒤 감시자가 끝낸다). 예를 들어 `["sh", "-c", "sleep 300; echo x"]` 는 Linux 에서 `sh`·`sleep` 이 모두 끝나고, macOS 에서는 둘 다 남는다.
+- 비정상 종료(SIGTERM·SIGKILL 등, Tasty 에는 SIGTERM 처리기가 없다): Linux 는 후처리 그룹에 호스트 종료 감시자(`/bin/sh` 한 줄, `crates/tasty-task-runtime/src/runner_host/postprocess/host_watch.rs`)를 넣는다. 호스트가 끝나면 감시자가 그룹 전체에 SIGTERM 을 보내고 유예(`GRACE_SECS`) 뒤 SIGKILL 을 보내므로, 리더가 띄운 프로세스도 SIGTERM 을 무시하는 리더도 남지 않는다. 호스트가 실행을 정리할 때(정상 끝남·취소·시간 초과)는 호스트가 그룹을 끝내며 감시자도 함께 끝나고, 감시자는 그룹에 신호를 보내지 않는다. 감시자를 띄우지 못하면 명령을 실행하지 않고 시작 실패(`spawn`)로 끝난다. 감시자가 그룹 구성원이라 기다리는 동안 그 그룹 id 는 다시 쓰이지 않는다. `/bin/sh` 가 없으면 리더만 호스트 수명에 묶어(`tasty_reaper::spawn_bound_to_host`, PDEATHSIG) 리더가 SIGTERM 을 받고, 그룹의 다른 프로세스는 리더가 전달하지 않으면 남는다. Windows 는 실행별 KILL_ON_JOB_CLOSE job 이 호스트 종료와 함께 닫혀 job 안의 프로세스가 끝난다. macOS 는 묶지 않아 그룹 전체가 남는다. 재시작 뒤 리더가 살아 있으면 위처럼 끝날 때까지 점유를 쥐고 기다리며, 그동안 `cancel` 하면 그 그룹을 끝낸다. 리더가 끝난 뒤 남은 그룹 구성원은 정리하지 않는다. 재시작 판정은 리더만 보므로 구성원이 살아 있어도 task 는 `outcome_unknown` 으로 끝난다. Linux 에서 호스트가 유예 안에 다시 시작해 SIGTERM 을 무시한 리더가 아직 살아 있으면, 감시자의 SIGKILL 로 리더가 끝난 뒤 `outcome_unknown` 으로 끝나고 점유를 반환한다. 리더가 이미 끝났으면 SIGTERM 을 무시한 구성원이 유예 동안 남아 있어도 기다리지 않고 바로 `outcome_unknown` 으로 끝나 점유를 반환한다(그 구성원은 유예 뒤 감시자가 끝낸다). 예를 들어 `["sh", "-c", "sleep 300; echo x"]` 는 Linux 에서 `sh`·`sleep` 이 모두 끝나고, macOS 에서는 둘 다 남는다.
 
 ### 입력 binding
 
