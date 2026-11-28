@@ -312,14 +312,17 @@ fn reopen_event(template: &gtk::gdk::EventKey, closure: u32) -> gtk::gdk::Event 
     let event: gtk::gdk::Event = (**template).clone();
     let raw: *const gtk::gdk::ffi::GdkEvent = glib::translate::ToGlibPtr::to_glib_none(&event).0;
     let raw = raw.cast_mut().cast::<gtk::gdk::ffi::GdkEventKey>();
-    // SAFETY: 위에서 복사해 이 함수만 가진 키 이벤트다(GdkEvent 공용체의 키 이벤트). 정수 필드만 바꾼다.
-    unsafe {
-        (*raw).keyval = reopen_keyval(closure);
-        (*raw).state = reopen_state().bits();
-        (*raw).hardware_keycode = 0;
-        (*raw).is_modifier = 0;
-    }
+    // SAFETY: 위에서 복사해 이 함수만 가진 키 이벤트다(GdkEvent 공용체의 키 이벤트).
+    become_reopen_key(unsafe { &mut *raw }, closure);
     event
+}
+
+/// 키 이벤트 `key`의 정수 필드를 닫힘 회차 `closure`의 다시 여는 키로 바꾼다. 나머지 필드는 그대로 둔다.
+fn become_reopen_key(key: &mut gtk::gdk::ffi::GdkEventKey, closure: u32) {
+    key.keyval = reopen_keyval(closure);
+    key.state = reopen_state().bits();
+    key.hardware_keycode = 0;
+    key.is_modifier = 0;
 }
 
 /// 바인딩에서 빠진 조합을 확장의 소유 목록에서 지운다. 그 키보다 먼저 도착하므로 그 키는 엔진 기본
