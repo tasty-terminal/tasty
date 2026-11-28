@@ -355,8 +355,17 @@ fn a_motion_back_to_the_last_spot_before_leaving_is_reported_after_reentry() {
         "2단계(P 심기): 진입 없는 CursorMoved(P) 가 와야 한다. events: {seen:?}, pointer: {:?}",
         h.pointer()
     );
+    let after_p = from
+        + 1
+        + seen
+            .iter()
+            .position(|s| *s == moved(P))
+            .expect("2단계에서 CursorMoved(P) 를 확인했다");
 
-    // 3. 떠나기: Q 로 워프하면 포인터는 C 위에 있고 W 는 CursorLeft 만 받는다.
+    // 3. 떠나기: Q 로 워프하면 포인터는 C 위에 있고 W 는 CursorLeft 를 받는다.
+    //    5단계는 winit 이 기억한 마지막 커서 위치가 P 일 때만 고치기 전 동작(같은 좌표 motion 버림)을 드러낸다.
+    //    그래서 2단계에서 P 를 받은 뒤 이 단계가 끝날 때까지 W 에 P 가 아닌 CursorMoved 가 오면 안 된다.
+    //    오면 고치기 전 winit 도 기억한 위치가 바뀌어 5단계를 거짓으로 통과한다.
     let from = h.app.events.len();
     h.warp_in_w(Q);
     let pointer = h.pointer();
@@ -368,9 +377,15 @@ fn a_motion_back_to_the_last_spot_before_leaving_is_reported_after_reentry() {
     let ok = h.pump_until(deadline, |h| h.w_events(from).contains(&Seen::Left));
     h.pump_to(deadline);
     let seen = h.w_events(from);
+    let stray: Vec<Seen> = h
+        .w_events(after_p)
+        .into_iter()
+        .filter(|s| matches!(s, Seen::Moved(..)) && *s != moved(P))
+        .collect();
     assert!(
-        ok && !seen.contains(&moved(Q)),
-        "3단계(Q 떠나기): CursorMoved(Q) 없이 CursorLeft 가 와야 한다. events: {seen:?}, pointer: {pointer:?}"
+        ok && stray.is_empty(),
+        "3단계(Q 떠나기): P 를 받은 뒤 P 가 아닌 CursorMoved 없이 CursorLeft 가 와야 한다. \
+         stray: {stray:?}, events: {seen:?}, pointer: {pointer:?}"
     );
 
     // 4. 재진입: 포인터를 멈춘 채 C 를 내리면 W 가 CursorEntered 와 CursorMoved(Q) 를 받는다.
