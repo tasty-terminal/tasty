@@ -93,6 +93,14 @@ impl EditGuard {
         self.disarm("document committed");
     }
 
+    /// web process가 끝났다. 확장의 무장 상태는 새 WebKitWebPage마다 처음부터 시작하므로 순서 경로의 닫힘·다시
+    /// 열림 기록도 비운다. page id가 다시 쓰여도 새 page의 첫 넘침은 새로 닫는다.
+    pub(super) fn process_ended(&self) {
+        self.overflowed.set(None);
+        self.closure.set(0);
+        self.reopened_early.set(None);
+    }
+
     pub(super) fn retire(&self) {
         self.retired.set(true);
         self.cancel_pending();
@@ -648,6 +656,35 @@ mod tests {
         guard.overflow_reply(5, b, 1, sink);
         assert!(!guard.is_overflowed(5), "앞 회차의 늦은 거절");
         assert_eq!(injected.borrow().len(), 2);
+    }
+
+    /// web process가 끝나면 닫힘·다시 열림 기록을 비운다. 새 process의 확장은 회차를 처음부터 세므로, 같은 page id의
+    /// 1회차 넘침도 닫고 다시 여는 키를 넣는다.
+    #[test]
+    fn a_new_web_process_starts_the_order_state_again() {
+        let guard = EditGuard::default();
+        let never = || -> Blocked { Box::new(|| false) };
+        let injected = RefCell::new(Vec::new());
+        let sink = |page: u64, closure: u32| injected.borrow_mut().push((page, closure));
+        let a = guard.push_armed(WebViewEditAction::Paste, never());
+        guard.overflow_reply(5, a, 1, sink);
+        guard.reopen(5, 1);
+        let b = guard.push_armed(WebViewEditAction::Paste, never());
+        guard.overflow_reply(5, b, 2, sink);
+        assert!(guard.is_overflowed(5));
+        guard.process_ended();
+        assert!(
+            !guard.closed_press(5, sink),
+            "끝난 process의 닫힘은 남지 않는다"
+        );
+        let c = guard.push_armed(WebViewEditAction::Paste, never());
+        guard.overflow_reply(5, c, 1, sink);
+        assert!(guard.is_overflowed(5), "새 process의 1회차 넘침은 닫는다");
+        assert_eq!(
+            *injected.borrow(),
+            [(5, 1), (5, 2), (5, 1)],
+            "새 process의 1회차 다시 여는 키"
+        );
     }
 
     /// 다시 열림은 지금 닫힘의 회차일 때만 연다. 다시 연 뒤에 늦게 온 그 닫힘의 거절은 다시 닫지 않고 새 무장도

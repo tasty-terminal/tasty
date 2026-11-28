@@ -370,10 +370,12 @@ impl PlatformWebView {
             let clear_area = xlib.XClearArea;
             let flush = xlib.XFlush;
             let wake_display = display;
+            let edit_guard = edit_guard.clone();
             webview.connect_web_process_terminated(move |wv, reason| {
                 tracing::warn!(
                     "WebView surface {surface_id}: WebKit web process terminated ({reason:?})"
                 );
+                edit_guard.process_ended();
                 // WebKitGTK의 종료 신호는 모두 web process 종료다.
                 end_process(
                     ProcessEnd::Renderer,
