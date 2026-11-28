@@ -1220,6 +1220,10 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
         l.sample.set(WindowSample::NotOwned);
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         assert!(!bridge.window_key_held(), "창 소유를 잃으면 표를 비운다");
+        assert!(
+            crate::app::webview_sync::key_give::held_give_settled(&bridge, || l.key_map()),
+            "미룸이 끝나 다음 동기화를 예약한다"
+        );
         l.sample.set(WindowSample::Owned);
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         assert_eq!(l.gives.get(), 3, "창 소유를 되찾은 동기화에서 준다");
@@ -1246,6 +1250,7 @@ fn hold_for_window_key(
     crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(state, bridge);
     sync(state, core, bridge, &[(SURFACE_L, l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 1, "X 가 눌린 동안 미룬다");
+    assert!(bridge.give_is_held());
 }
 
 /// 미룸의 근거는 X 서버의 키 상태다. X 의 물리 뗌이 창 경로에 오지 않았어도(창 관리자의 키보드 잡기 중 뗌, 다른
@@ -1311,4 +1316,44 @@ fn a_failed_key_state_query_does_not_hold_the_give() {
     l.keys.set(None);
     sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 2, "조회 실패면 준다");
+}
+
+/// 미룸이 끝나는 길마다 펌프의 확인(`held_give_settled`)이 다음 동기화를 한 번 예약한다: 페이지 창이 받은 X 뗌이 마지막
+/// 행을 지우고 창으로 다시 보낸 뗌은 창 콜백에 오지 않음(XIM 에 소비), 키 상태가 X 를 뗀 것으로 보임, 창 소유 상실.
+/// 미루는 동안 X 가 눌려 있으면 예약하지 않는다.
+#[test]
+fn every_end_of_the_hold_schedules_one_sync() {
+    use crate::app::webview_sync::key_give::held_give_settled;
+    use crate::webview::StrayRoute;
+    const X: u16 = 64;
+    for end in ["page_release", "key_state", "not_owned"] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        hold_for_window_key(&mut state, &core, &bridge, &l, X);
+        assert!(
+            !held_give_settled(&bridge, || l.key_map()),
+            "X 가 눌려 있다"
+        );
+        match end {
+            "page_release" => {
+                assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Window);
+            }
+            "key_state" => l.keys.set(Some(KeyMap::default())),
+            _ => {
+                l.sample.set(WindowSample::NotOwned);
+                sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+                l.sample.set(WindowSample::Owned);
+            }
+        }
+        assert!(held_give_settled(&bridge, || l.key_map()), "예약 end={end}");
+        assert!(
+            !held_give_settled(&bridge, || l.key_map()),
+            "한 번 end={end}"
+        );
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "다음 동기화에서 준다 end={end}");
+    }
 }

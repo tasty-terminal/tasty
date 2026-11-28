@@ -25,6 +25,9 @@ impl App {
                 main.base.state.focused,
                 || main.webviews.values().any(|wv| wv.holds_keyboard_focus()),
             );
+            // Linux: 미룬 OS 키 포커스 주기는 펌프마다 미룸이 끝났는지 본다(`held_give_settled`).
+            #[cfg(target_os = "linux")]
+            let poll = poll || main.webview_key_bridge.give_is_held();
             // Linux X11: 자식 WebView 가 X focus 를 쥔 동안 부모 창은 이미 focus 밖이라, 다른 앱으로 가도 winit
             // 사건이 없다. 폴링이 끝나는 패스가 창의 OS 활성이 끝난 것을 본 유일한 자리이므로 다시 그려, 다음 프레임
             // 동기화가 창 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건). 다른 OS 는 창 포커스 사건이 온다.
@@ -48,7 +51,28 @@ impl App {
 
         // 누름 알림·전달 키를 창마다 도착 순서대로 소비한다. 단축키는 그 앞 누름이 옮긴 포커스로 판정된다.
         self.consume_webview_focus_requests();
+        #[cfg(target_os = "linux")]
+        self.settle_held_webview_gives();
         needs_poll
+    }
+
+    /// Linux: 창마다 미룬 OS 키 포커스 주기의 미룸이 끝났는지 보고(`key_give::held_give_settled`), 끝났으면 그 창을
+    /// 다시 그려 다음 동기화가 판정하게 한다. GTK 사건 처리 뒤라 페이지 창이 받은 뗌도 반영돼 있다.
+    #[cfg(target_os = "linux")]
+    fn settle_held_webview_gives(&mut self) {
+        for w in self.view.views.values_mut() {
+            // WebView 가 없는 창은 키 상태를 물을 곳이 없다. 새 WebView 의 동기화가 판정 때 확인한다.
+            let Some(main) = w.as_main_mut().filter(|main| !main.webviews.is_empty()) else {
+                continue;
+            };
+            let webviews = &main.webviews;
+            if crate::app::webview_sync::key_give::held_give_settled(
+                &main.webview_key_bridge,
+                || webviews.values().next().and_then(|wv| wv.key_map()),
+            ) {
+                main.base.mark_dirty();
+            }
+        }
     }
 
     /// GTK 대기 이벤트를 하나씩 처리하고, 이벤트마다 native 포커스 알림을 소비한다(`consume_webview_focus_requests`).

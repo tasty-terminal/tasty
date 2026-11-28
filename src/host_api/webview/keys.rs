@@ -561,19 +561,31 @@ impl WebViewKeyBridge {
     }
 
     /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 표 정리, `StrayKeys::released_in_window`). 돌려준
-    /// 값은 미룬 OS 키 포커스 주기를 이제 판정할 수 있는지다: 주기를 미뤘고 창으로 보낸 키가 더 눌려 있지 않다. 키를
-    /// 받은 페이지 창이 뗌을 창으로 보냈으면 표는 이미 지워졌고 다시 보낸 뗌이 여기 온다.
+    /// 값은 미룬 OS 키 포커스 주기를 이제 판정할 수 있는지다(`hold_ended`). 키를 받은 페이지 창이 뗌을 창으로
+    /// 보냈으면 표는 이미 지워졌고 다시 보낸 뗌이 여기 온다(오지 않으면 펌프의 `hold_ended` 확인이 끝낸다).
     #[cfg(any(target_os = "linux", test))]
     pub fn note_window_key_release(&self, keycode: u16) -> bool {
-        let mut stray = self.stray.borrow_mut();
-        stray.released_in_window(keycode);
-        !stray.holds_window_key() && self.give_held.replace(false)
+        self.stray.borrow_mut().released_in_window(keycode);
+        self.hold_ended()
     }
 
-    /// 창으로 다시 보낸 키가 눌려 있어 OS 키 포커스 주기를 미뤘다. 그 키의 창 뗌이 다시 판정하게 한다.
+    /// 창으로 다시 보낸 키가 눌려 있어 OS 키 포커스 주기를 미뤘다. 미룸이 끝나면(`hold_ended`) 다시 판정한다.
     #[cfg(any(target_os = "linux", test))]
     pub fn hold_give(&self) {
         self.give_held.set(true);
+    }
+
+    /// OS 키 포커스 주기를 미루고 있는지(`hold_give`).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn give_is_held(&self) -> bool {
+        self.give_held.get()
+    }
+
+    /// 미룬 주기를 이제 판정할 수 있는지: 미뤘고 창으로 보낸 키가 더 눌려 있지 않다(그 키의 뗌, 서버 키 상태 확인,
+    /// 창 소유 상실 중 어느 길로 행이 지워졌든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn hold_ended(&self) -> bool {
+        !self.stray.borrow().holds_window_key() && self.give_held.replace(false)
     }
 
     /// 창으로 보낸 키의 행을 X 서버의 키 상태에 맞춘다(`StrayKeys::forget_released_window_keys`). `None` 은 조회
@@ -591,11 +603,10 @@ impl WebViewKeyBridge {
         self.stray.borrow().holds_window_key()
     }
 
-    /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 엇나간 키 표를 비운다.
+    /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 엇나간 키 표를 비운다. 미룬 주기는 `hold_ended` 가 끝낸다.
     #[cfg(any(target_os = "linux", test))]
     pub fn clear_stray_keys(&self) {
         self.stray.borrow_mut().clear();
-        self.give_held.set(false);
     }
 
     /// 엇나간 키를 보내려고 X focus 를 부모 창으로 돌린 surface 들을 꺼낸다.

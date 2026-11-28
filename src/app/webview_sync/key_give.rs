@@ -46,7 +46,7 @@ pub(crate) fn give_webview_key_focus<W: KeyFocusWebView>(
     }
     // Linux: 창으로 다시 보낸 키가 눌려 있는 동안 주면 그 키의 반복이 페이지 창에 와 다시 창으로 보내며 X focus 를
     // 부모로 돌리고, 다음 동기화가 다시 준다. 눌려 있는지는 X 서버의 키 상태로 본다(뗌이 창 경로에 오지 않았을 수
-    // 있다). 미룬 주기는 그 키의 창 뗌(창 경로가 다시 그리게 함)이나 창 소유 상실 뒤 판정한다.
+    // 있다). 미룬 주기는 미룸이 끝난 뒤(`held_give_settled`) 판정한다.
     #[cfg(any(target_os = "linux", test))]
     if bridge.window_key_held() {
         bridge.settle_window_keys(wv.key_map());
@@ -70,6 +70,21 @@ pub(crate) fn give_webview_key_focus<W: KeyFocusWebView>(
     record.judge(sid, Some(outcome));
     tracing::debug!(surface_id = sid, outcome = ?record.outcome(), "webview key focus give");
     false
+}
+
+/// Linux: 미룬 주기의 미룸이 끝났는지 펌프마다 본다. 창으로 보낸 키가 남아 있으면 X 서버의 키 상태(`key_map`)로
+/// 맞춘다. 뗌이 창 경로에 오지 않은 경우(다른 클라이언트의 키보드 잡기 중 뗌, 페이지 창이 받아 다시 보낸 뗌이 창
+/// 입력으로 끝나지 않음)와 창 소유 상실도 여기서 끝난다. 참이면 호출자가 그 창의 다음 동기화를 예약한다. 미루는 동안
+/// 폴링이 이어지므로(`App::pump_webview_key_events`) 이 확인이 다시 온다.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn held_give_settled(
+    bridge: &crate::webview::WebViewKeyBridge,
+    key_map: impl FnOnce() -> Option<crate::webview::KeyMap>,
+) -> bool {
+    if bridge.give_is_held() && bridge.window_key_held() {
+        bridge.settle_window_keys(key_map());
+    }
+    bridge.hold_ended()
 }
 
 /// 이번 동기화의 의무를 정한다. 회수 판정이 보류한 후보(`held_release`)나 대기열 때문에 보류한 주기(`held_give`)가
