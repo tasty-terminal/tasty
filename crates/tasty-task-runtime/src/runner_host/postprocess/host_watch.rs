@@ -117,10 +117,9 @@ fn end_child(child: &mut Child) {
 /// 값이 오면 실패한다.
 fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4], parent: u32) -> io::Result<()> {
     // SAFETY: 이 자식이 물려받은 fd 를 닫는다. 정수 인자만 넘긴다.
-    unsafe {
-        libc::close(info_r);
-        libc::close(gate_w);
-    }
+    unsafe { libc::close(info_r) };
+    // SAFETY: 위와 같다.
+    unsafe { libc::close(gate_w) };
     // 기다리는 동안 spawn 스레드(곧 호스트)가 끝나면 이 자식도 끝난다.
     // SAFETY: 정수 인자만 넘기는 prctl 이다.
     if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
