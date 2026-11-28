@@ -817,6 +817,7 @@ mod tests {
         assert!(message.contains("docs"), "{message}");
         assert!(message.contains("no current directory"), "{message}");
 
+        // 이유: 파일을 만들지 않고 절대 경로의 기준으로만 쓴다.
         let base = std::env::temp_dir();
         let (resolved, cwd) =
             new_workspace_target(&relative, |path| Ok(base.join(path))).expect("absolute");

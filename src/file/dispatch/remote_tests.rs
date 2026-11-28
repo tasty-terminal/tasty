@@ -939,6 +939,7 @@ fn opens_tab(pending: &[crate::intent::DispatchedIntent]) -> bool {
 /// 플랫폼마다 절대 경로인 시험용 폴더. 절대 경로는 절대화해도 그대로라 입력과 기대값에 함께 쓴다
 /// (`/tmp/..` 는 Windows 에서 드라이브 없는 루트 상대 경로라 절대화하면 드라이브가 붙는다).
 fn fixture_dir() -> std::path::PathBuf {
+    // 이유: 이 경로에 파일을 만들지 않는다. 핸들러 인자와 cwd 로 비교할 문자열일 뿐이다.
     std::env::temp_dir().join("fhfall")
 }
 
