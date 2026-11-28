@@ -8,8 +8,9 @@
 //! - 접근자 `popup_focus_edge_focused`·`popup_focus_edge_width`가 단어로 나오면 위반이다(메서드·경로 호출, 함수
 //!   참조 모두).
 //! - 상수 `FOCUS_EDGE_WIDTH`는 surface 모듈에도 같은 이름이 있어 popup 모듈을 거친 것만 위반이다:
-//!   `popup::FOCUS_EDGE_WIDTH`, `popup::{.., FOCUS_EDGE_WIDTH ..}` 가져오기(별칭 포함), popup 모듈에 붙인 별칭
-//!   `p::FOCUS_EDGE_WIDTH`.
+//!   `popup::FOCUS_EDGE_WIDTH`, `popup::{.., FOCUS_EDGE_WIDTH ..}` 가져오기(별칭·중첩 묶음 포함), popup 모듈에
+//!   붙인 별칭(`popup as p`, `popup::{self as p}`)의 `p::FOCUS_EDGE_WIDTH`, popup 모듈(또는 별칭)을 `*`로 가져온
+//!   파일에서 경로 없이 쓴 `FOCUS_EDGE_WIDTH`.
 
 use super::{mask_non_code, rust_sources_with_integration_tests};
 use regex::Regex;
@@ -17,28 +18,85 @@ use regex::Regex;
 const TOKENS_FILE: &str = "crates/tasty-design-tokens/src/generated/component.rs";
 const ACCESSORS_FILE: &str = "crates/tasty-type-appearance/src/generated_component.rs";
 
+const IDENT: &str = r"([A-Za-z_][A-Za-z0-9_]*)";
+
+/// `{module}::{ … }` 묶음마다 바깥 중괄호 안(중첩 포함)의 바이트 범위.
+fn groups(masked: &str, module: &str) -> Vec<std::ops::Range<usize>> {
+    let open = Regex::new(&format!(r"\b{module}\s*::\s*\{{")).unwrap();
+    open.find_iter(masked)
+        .filter_map(|m| {
+            let start = m.end();
+            let mut depth = 1usize;
+            for (i, ch) in masked[start..].char_indices() {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(start..start + i);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// popup 모듈을 가리키는 이름: `popup`과, 이 파일에서 붙인 별칭(`popup as p`, `popup::{self as p}`).
+fn module_names(masked: &str) -> Vec<String> {
+    let mut names = vec!["popup".to_string()];
+    let alias = Regex::new(&format!(r"\bpopup\s+as\s+{IDENT}")).unwrap();
+    names.extend(alias.captures_iter(masked).map(|c| c[1].to_string()));
+    let self_alias = Regex::new(&format!(r"\bself\s+as\s+{IDENT}")).unwrap();
+    for range in groups(masked, "popup") {
+        names.extend(
+            self_alias
+                .captures_iter(&masked[range])
+                .map(|c| c[1].to_string()),
+        );
+    }
+    names
+}
+
+/// 경로 없이 쓴 상수 이름의 시작 위치. 앞이 `::`이면 다른 모듈을 거친 것이라 뺀다.
+fn bare_names(masked: &str) -> Vec<usize> {
+    let name = Regex::new(r"\bFOCUS_EDGE_WIDTH\b").unwrap();
+    name.find_iter(masked)
+        .map(|m| m.start())
+        .filter(|&at| !masked[..at].trim_end().ends_with("::"))
+        .collect()
+}
+
+/// 한 모듈 이름을 거쳐 상수를 읽는 위치: 경로, 가져오기 묶음, `*` 가져오기 뒤 경로 없는 이름.
+fn module_reads(masked: &str, module: &str) -> Vec<usize> {
+    let name = Regex::new(r"\bFOCUS_EDGE_WIDTH\b").unwrap();
+    let path = Regex::new(&format!(r"\b{module}\s*::\s*FOCUS_EDGE_WIDTH\b")).unwrap();
+    let mut at: Vec<usize> = path.find_iter(masked).map(|m| m.start()).collect();
+    for range in groups(masked, module) {
+        let base = range.start;
+        at.extend(name.find_iter(&masked[range]).map(|m| base + m.start()));
+    }
+    let glob = Regex::new(&format!(r"\b{module}\s*::\s*\*")).unwrap();
+    if glob.is_match(masked) {
+        at.extend(bare_names(masked));
+    }
+    at
+}
+
 /// 마스킹한 원본에서 막대 토큰을 읽는 줄(1부터).
 fn violations(masked: &str) -> Vec<usize> {
     let line_of = |at: usize| masked[..at].matches('\n').count() + 1;
-    let mut lines = Vec::new();
     let accessor = Regex::new(r"\bpopup_focus_edge_(?:focused|width)\b").unwrap();
-    lines.extend(accessor.find_iter(masked).map(|m| line_of(m.start())));
-
-    // popup 모듈 경로와, 파일 안에서 popup 모듈에 붙인 별칭.
-    let alias = Regex::new(r"\bpopup\s+as\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
-    let mut modules = vec!["popup".to_string()];
-    modules.extend(alias.captures_iter(masked).map(|c| c[1].to_string()));
-    let name = Regex::new(r"\bFOCUS_EDGE_WIDTH\b").unwrap();
-    for module in modules {
-        let path = Regex::new(&format!(r"\b{module}\s*::\s*FOCUS_EDGE_WIDTH\b")).unwrap();
-        lines.extend(path.find_iter(masked).map(|m| line_of(m.start())));
-        let group = Regex::new(&format!(r"\b{module}\s*::\s*\{{([^}}]*)\}}")).unwrap();
-        for c in group.captures_iter(masked) {
-            let inner = c.get(1).unwrap();
-            lines.extend(
-                name.find_iter(inner.as_str())
-                    .map(|m| line_of(inner.start() + m.start())),
-            );
+    let mut lines: Vec<usize> = accessor
+        .find_iter(masked)
+        .map(|m| line_of(m.start()))
+        .collect();
+    // 상수 이름이 없는 파일은 모듈 경로를 볼 필요가 없다(원본 대부분).
+    if masked.contains("FOCUS_EDGE_WIDTH") {
+        for module in module_names(masked) {
+            lines.extend(module_reads(masked, &module).into_iter().map(line_of));
         }
     }
     lines.sort_unstable();
@@ -134,4 +192,37 @@ fn the_check_catches_every_way_to_reach_the_bar_tokens_and_skips_text_and_the_su
         vec![3],
         "reports the line that reads it"
     );
+}
+
+/// popup 모듈을 `{self as p}`로 별칭하거나 `*`로 가져온 뒤 읽는 경우도 잡는다. surface 모듈의 같은 이름 상수는
+/// 같은 형태로 가져와도 위반이 아니다.
+#[test]
+fn the_check_catches_a_self_alias_and_a_glob_import_of_the_popup_module() {
+    let caught = [
+        (
+            "use x::component::popup::{self as p};\nlet w = p::FOCUS_EDGE_WIDTH;",
+            vec![2],
+        ),
+        (
+            "use x::component::popup::*;\nlet w = FOCUS_EDGE_WIDTH;",
+            vec![2],
+        ),
+        (
+            "use x::component::popup::{self as p};\nuse p::*;\nlet w = FOCUS_EDGE_WIDTH;",
+            vec![3],
+        ),
+        ("use x::popup::{a::{B}, FOCUS_EDGE_WIDTH};", vec![1]),
+    ];
+    for (src, lines) in caught {
+        assert_eq!(violations(&mask_non_code(src)), lines, "caught: {src}");
+    }
+    let skipped = [
+        "use x::component::surface::{self as s};\nlet w = s::FOCUS_EDGE_WIDTH;",
+        "use x::component::surface::*;\nlet w = FOCUS_EDGE_WIDTH;",
+        "use x::component::popup::*;\nlet w = surface::FOCUS_EDGE_WIDTH;",
+        "use x::component::popup::{self as p};\nlet w = q::FOCUS_EDGE_WIDTH;",
+    ];
+    for src in skipped {
+        assert!(violations(&mask_non_code(src)).is_empty(), "skipped: {src}");
+    }
 }
