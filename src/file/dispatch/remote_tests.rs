@@ -936,6 +936,12 @@ fn opens_tab(pending: &[crate::intent::DispatchedIntent]) -> bool {
         .any(|request| matches!(request.body, crate::intent::Intent::NewTab { .. }))
 }
 
+/// 플랫폼마다 절대 경로인 시험용 폴더. 절대 경로는 절대화해도 그대로라 입력과 기대값에 함께 쓴다
+/// (`/tmp/..` 는 Windows 에서 드라이브 없는 루트 상대 경로라 절대화하면 드라이브가 붙는다).
+fn fixture_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("fhfall")
+}
+
 /// 새 workspace 생성 요청과 그 (kind, surface_params, cwd, name).
 type CreatedWorkspace<'a> = (
     &'a crate::intent::DispatchedIntent,
@@ -1005,15 +1011,18 @@ fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() 
 #[test]
 fn a_local_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
     use crate::file::dispatch::FileResultPlace;
-    let local = || std::path::PathBuf::from("/tmp/fhfall/other.md");
+    let local = || fixture_dir().join("other.md");
     let pending = open_locally(true, local, FileDispatchOrigin::User);
     assert!(!opens_tab(&pending), "{pending:?}");
     let (request, kind, surface_params, cwd, name) =
         created_workspace(&pending).expect("a new workspace");
     assert!(request.origin.is_user());
     assert_eq!(kind, "markdown");
-    assert_eq!(surface_params["file"], "/tmp/fhfall/other.md");
-    assert_eq!(cwd, Some(std::path::Path::new("/tmp/fhfall")));
+    assert_eq!(
+        surface_params["file"],
+        fixture_dir().join("other.md").to_string_lossy().as_ref()
+    );
+    assert_eq!(cwd, Some(fixture_dir().as_path()));
     assert!(name.is_none());
 
     // 상대 경로는 프로세스 cwd 로 절대화해 인자와 cwd 가 같은 파일을 가리키게 한다.
@@ -1053,7 +1062,7 @@ fn a_local_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
 /// 사용자 출처에서만 선택을 옮기므로(journal completion) 사용자 포커스는 그대로다.
 #[test]
 fn an_agent_open_on_an_active_mirror_does_not_move_focus() {
-    let local = || std::path::PathBuf::from("/tmp/fhfall/agent.md");
+    let local = || fixture_dir().join("agent.md");
     for origin in [
         FileDispatchOrigin::Agent,
         FileDispatchOrigin::PluginUnverified,
@@ -1084,7 +1093,7 @@ fn an_open_with_no_workspace_goes_to_a_new_workspace() {
         &mut core,
         &mut state,
         &mut engine,
-        FileTarget::new("/tmp/fhfall/empty.md"),
+        FileTarget::new(fixture_dir().join("empty.md")),
         Some(DetectorId::new("remote-test")),
         None,
         crate::file::dispatch::FileDispatchPolicy {
@@ -1098,7 +1107,7 @@ fn an_open_with_no_workspace_goes_to_a_new_workspace() {
     assert!(!opens_tab(&pending), "{pending:?}");
     let (request, _, _, cwd, _) = created_workspace(&pending).expect("a new workspace");
     assert!(request.origin.is_user());
-    assert_eq!(cwd, Some(std::path::Path::new("/tmp/fhfall")));
+    assert_eq!(cwd, Some(fixture_dir().as_path()));
 }
 
 /// 탭이 아닌 생성(분할) 초안을 골라 두었으면 그 자리에 탭을 열 수 없어 새 workspace 를 만든다. URL 은 로컬
@@ -1171,7 +1180,9 @@ fn a_picked_tab_handler_for_a_local_file_on_a_mirror_pane_opens_a_new_workspace(
         &mut core,
         &mut state,
         &mut engine,
-        crate::file::dispatch::DispatchTarget::File(FileTarget::new("/tmp/fhfall/picked.md")),
+        crate::file::dispatch::DispatchTarget::File(FileTarget::new(
+            fixture_dir().join("picked.md"),
+        )),
         crate::state::FileHandlerPickerResult::Selected(HandlerId::new("com.tasty.markdown/open")),
         None,
         crate::file::dispatch::FileDispatchPolicy {
@@ -1185,7 +1196,7 @@ fn a_picked_tab_handler_for_a_local_file_on_a_mirror_pane_opens_a_new_workspace(
     assert!(!opens_tab(&pending), "{pending:?}");
     let (request, kind, _, cwd, _) = created_workspace(&pending).expect("a new workspace");
     assert_eq!(kind, "markdown");
-    assert_eq!(cwd, Some(std::path::Path::new("/tmp/fhfall")));
+    assert_eq!(cwd, Some(fixture_dir().as_path()));
     assert_eq!(request.completion, Some(run));
 }
 
@@ -1211,7 +1222,9 @@ fn the_place_is_judged_by_its_own_workspace_not_the_active_one() {
             state,
             engine,
             open_surface("markdown"),
-            crate::file::dispatch::DispatchTarget::File(FileTarget::new("/tmp/fhfall/mixed.md")),
+            crate::file::dispatch::DispatchTarget::File(FileTarget::new(
+                fixture_dir().join("mixed.md"),
+            )),
             place,
         )
     };
