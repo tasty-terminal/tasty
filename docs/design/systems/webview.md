@@ -578,12 +578,38 @@ session 0에서 실행한 하네스에서는 같은 생성이 `REGDB_E_CLASSNOTR
 폴백은 그 view가 닫힐 때까지 유지되며 warn 로그 외의 표시는 없다.
 
 키 도착만으로 모델 focus를 바꾸지 않는다. X11에서는 포인터가 자식 위에 있다는 이유로 키가 올 수 있다.
+
+Linux X11에서 키 쥘 곳이 아닌 webview가 받은 키(엇나간 키)는 Tasty 창으로 다시 보낸다(`linux/key_press.rs`의
+`route_stray`, `linux/stray_send.rs`). 판정은 재전송·반송 표지 검사 바로 뒤, 수식키·편집·host 판정보다 앞이다. 키를 받은
+surface가 다음 키가 볼 키 쥘 곳(대기 알림까지 적용한 값, `holder_after_pending`)이 아니거나 OS 모달이 열렸으면
+엇나간 키다(`WebViewKeySink::stray_route`). 그 키는 같은 X 연결로 부모 X 창에 `XSendEvent`(propagate 거짓, 누름은
+`KeyPressMask`, 뗌은 `KeyReleaseMask`)로 보내고, 부모에 키 사건을 고른 winit이 창 키로 처리한다. 사건의 `window`는 부모,
+`root`는 부모 창 화면의 root, `subwindow`는 0이다. state에는 core 수식키·버튼 비트(0–12)와 keyboard group(13·14)만 두고
+GDK 가상 비트(Super·Meta 등)는 뺀다. 좌표는 부모 기준 `XQueryPointer`가 같은 화면이면 그대로, 다른 화면이면 0·0과
+`same_screen` 거짓이다. 조회 오류면 보내지 않는다.
+
+- 송신 직전 X focus가 부모 창 밖이거나 None·PointerRoot면 보내지 않는다. Tasty가 X focus를 갖지 않은 동안의 키를 Tasty
+  창 키로 만들지 않는다.
+- X focus가 자식 창(어느 webview든) 안이면 winit은 활성 창을 모르므로, 같은 연결로 먼저 `XSetInputFocus(부모)`를 보낸 뒤
+  키를 보낸다. 키를 받은 webview에서 돌렸으면 다음 동기화가 그 surface의 회수 기록과 주기 기록의 회수 시도에
+  넣는다(`key_release::note_focus_returned_by_stray_keys`).
+- 이미 합성된 GDK 사건(`send_event` 참)은 다시 보내지 않고 페이지 경로에 둔다.
+- 반복·뗌은 누름의 행선을 따른다. 그 사이 키 쥘 곳이 바뀌어도 그렇다. 창 단위 물리 키 표(`stray_keys::StrayKeys`, 창의
+  모든 webview가 공유, 열쇠는 X keycode)가 누름마다 행선을 적는다. 창으로 보낸 키의 반복·뗌은 어느 webview에 와도 창으로
+  보내고, 보내지 못한 누름의 반복·뗌은 버리고, 페이지가 받은 누름의 반복·뗌은 그 페이지에 오면 그 페이지에 둔다. 그 밖
+  (표에 없거나 다른 페이지가 받은 키)은 새로 판정한다. GTK 누름에는 반복 표시가 없어 표에 남은 누름을 반복으로 본다.
+  뗌은 표에서 지운다. 부모 창이 직접 받은 뗌과 창 포커스를 잃을 때 winit이 합성한 뗌은 창 키 경로가 지우고
+  (`App::note_window_key_release`), 창 소유 표본이 `NotOwned`면 표를 비운다.
+- 다른 페이지 C에 온 반복·뗌(그 페이지가 받은 누름의 짝), 판정 때 대기열에 항목이 있거나 소비 중인 경우, 같은 펌프의
+  뒤 GTK 클릭·전달 키와 재전송 키의 상대 순서는 이 경로가 보장하지 않는다(입력 순서 경계 설계의 몫).
+- 키를 보낸 뒤 winit이 읽기 전에 활성 창이 바뀌면 그때의 활성 창이 받는다. 비기본 keyboard group(XKB 그룹 전환),
+  AltGr(ISO_Level3) 조합, 포인터가 다른 화면에 있는 경우는 측정 장치가 없어 확인하지 않았고 보장 밖이다.
 Linux만 보이는 webview와 활성 창이 있을 때 16ms GTK poll을 사용하고 숨김·비활성 때 취소한다.
 macOS의 performKeyEquivalent도 실제 first responder가 자기 뷰 안에 있을 때만 가로챈다.
 
 ## 포커스 — 회수는 **조건부**다
 
-host는 실제 focus가 해당 자식 안에 있을 때만 부모 winit 창으로 회수한다. 회수하는 경로는 두 가지다.
+host는 실제 focus가 해당 자식 안에 있을 때만 부모 winit 창으로 회수한다. 회수하는 경로는 세 가지다.
 
 - 동기화마다: OS 키 포커스를 쥔 webview를 회수할지는 판정 하나(`webview_sync::key_release::release_webview_key_focus`,
   키 쥘 곳은 `key_focus::webview_key_holder_of`)가 정한다. 조건은 그 함수와 W2 시험(`popup::route::tests::webview_release`)이
@@ -595,9 +621,12 @@ host는 실제 focus가 해당 자식 안에 있을 때만 부모 winit 창으�
   예측표로 도착 순서대로 적용할 때 키 쥘 곳이 되는 surface만 회수를 보류하고(`WebViewKeyBridge::pending_holders`, 대기
   알림 예측과 같은 걸음) 나머지는 회수한다. 덮개가 가지는 누름, 창 전체를 막는 노드 밑의 누름, binding이 맞지 않은
   누름, 앞 노드(주소 띠·팝업)를 놓지 못하는 포커스 획득은 보류하지 않는다. 앞 키가 상태를 바꿔 그 알림이 소비될 때
-  키 쥘 곳을 만들어도, 이미 회수한 OS 키 포커스는 돌려주지 않는다. 이번 프레임에 숨는 webview(모드 `Hide`, overlay 열림)는 보류하지 않는다. 보류한 후보가 있으면
-  재판정 의무를 남기고, 대기열이 비면(소비, `retire_view`, 동기화의 선두 소비 어느 쪽이든) 동기화를 한 번 예약한다
-  (`key_release::key_focus_retry_due`). 회수를 적용한 동기화는 의무를 지운다.
+  키 쥘 곳을 만들어도, 이미 회수한 OS 키 포커스는 돌려주지 않는다. 이번 프레임에 숨는 webview(모드 `Hide`, overlay 열림)는 보류하지 않는다. 보류한 후보가 있었는지를
+  돌려주고, 같은 동기화의 주기 자리가 아래 주기 보류와 합쳐 의무(`MainViewState::webview_key_focus_due`)를 한 번
+  정한다(`key_give::settle_key_focus_due`). 대기열이 비면(소비, `retire_view`, HTTP 문서 교체의 `retire_page`, 동기화의
+  선두 소비 어느 쪽이든) 동기화를 한 번 예약한다(`key_release::key_focus_retry_due`). 판정을 마친 동기화는 의무를 지운다.
+- 주소 띠가 키보드 포커스를 새로 얻을 때: 그 surface의 페이지가 OS 키 포커스를 쥐었으면 회수한다
+  (`key_release::release_page_under_band`). 띠가 포커스를 가진 동안에만 OS 포커스를 조회한다.
 - 탭·workspace 전환으로 surface가 활성 탭에서 빠질 때: 그 surface만 전이마다 한 번 회수한다.
   숨기기 전에 회수한다. 숨긴 뒤에는 backend가 focus가 이미 자식 밖에 있다고 판정할 수 있다.
   창이 비활성이면 창이 활성이 될 때까지 미루고, 그 사이 다시 활성 탭에 들어오거나 닫힌 surface는 뺀다.
@@ -608,7 +637,59 @@ webview만 숨긴다.
 포커스를 받지 않는다고 선언한 팝업(`keyboard: None`)은 제외한다. 이 팝업은 webview를 숨기지 않고 그 사각형을 webview에서 구멍으로 뺀다([passive 팝업](popup.md#passive-팝업)). 이 규칙은 host 팝업에 한한다. plugin 팝업은 `keyboard: none`을 선언해도 아직 기존 WebView 오버레이 규칙을 따른다.
 
 탐색이 끝나지 않아 활성 탭의 webview를 숨기는 경우, 토스트 카드나 passive 팝업(포커스를 받지 않는다고 선언한 팝업(`keyboard: None`)은 제외한다, [passive 팝업](popup.md#passive-팝업))과 겹쳐 그 webview만 숨기는 경우([토스트](toast.md#native-webview-위의-토스트), 키를 받는 webview는 숨기지 않는다), surface를 닫는 경우는 회수하지 않는다.
-다시 보이거나 overlay가 닫혀도 native 자식 focus를 자동 복원하지 않는다.
+다시 보이거나 overlay가 닫혀도 회수한 자리에 native 자식 focus를 되돌리지 않는다. 키 쥘 곳 webview가 다시 보이면 아래
+주기가 OS 키 포커스를 준다.
+
+### 주기
+
+키 쥘 곳 webview에는 OS 키 포커스를 준다(`webview_sync::key_give::give_webview_key_focus`). 판정 자리는 프레임 동기화의
+표시 적용(`apply_reveal`) 뒤 한 곳이다. 회수가 모두 그 앞이라 두 자식이 포커스를 다투지 않는다. 다음이 모두 참이면 준다.
+
+- 대상: 이번 동기화가 다리에 게시한 키 쥘 곳(`key_release::publish_key_holder`의 반환값)이 그 surface다. binding이 맞지
+  않으면 키 쥘 곳이 없다.
+- 보임: 이번 표시 결정(`apply_reveal`이 돌려준, 보이도록 정한 surface들)에 그 surface가 있다. W2의 드러남(`Hide`가 아님)만으로는
+  주지 않는다. 그림이 준비되지 않아 표시를 미룬 webview에는 주지 않는다.
+- 창: 이번 동기화의 창 소유 표본(`WindowSample`, 아래)이 `Owned`다. backend가 호출 직전에 같은 관측을 한 번 더 하고 그
+  결과가 앞선다. 다른 앱의 포커스는 가져오지 않는다.
+- 순서: 대기열에 native 입력이 남지 않았고 소비 중이 아니다(`has_focus_requests` 거짓). 남았으면 판정하지 않고 의무를
+  세운다(위 회수의 의무와 같은 하나).
+- 사건: 주기 기록(`state::key_focus_give::KeyFocusGive`)이 그 surface를 판정함으로 갖지 않는다. 이미 OS 키 포커스를 쥐었으면
+  부르지 않고 판정함으로 둔다.
+
+사건 하나당 호출은 한 번이다. 기록은 매 주기 자리에서 사건을 먼저 반영한 뒤 판정한다. 판정함을 비우는 사건은 키 쥘 곳이
+바뀜, 그 surface의 보임 구간 시작(앞 동기화 표시 결정에 없던 surface), 이 패스에 그 surface에 회수를 부름(주소 띠, 탭
+회수, W2, Linux 엇나간 키의 포커스 돌림), view 수명 끝(`retire_view` 두 자리, `retire_page`), Tasty 창의 OS 활성을 다시
+관측함(표본 `NotOwned` 뒤 `Owned`)이다. 사건 없이 OS 포커스가 부모로 간 경우(외부 도구, 페이지 UI가 닫히며 부모에 남김)는
+누를 때까지 그대로다. 실패한 호출도 같은 사건에서 다시 부르지 않는다.
+
+창 소유 표본은 winit의 Focused 저장값(`host_window_has_os_focus`)이 아니라 backend의 창 단위 native 관측이다. 키 쥘 곳
+webview가 없으면 창의 다른 webview로 잰다. `Unknown`은 저장값을 바꾸지 않아, 다른 창을 활성화한 적 없이 None·PointerRoot를
+거쳐 돌아오면 사건이 아니다. 창 단위 관측이라 자식↔부모 전환(회수 직후 포함)에서도 `Owned`가 이어진다. 호출이 비활성
+(`Refused(NotActive)`)으로 끝나면 `NotOwned`로 저장해 다음 `Owned`가 재활성 사건이 된다. 두 동기화 사이에 비활성→활성이 모두
+끝나면 표본이 `Owned`로 이어져 사건을 놓친다(Tasty 추가 호출 없음). 키 쥘 곳 webview가 OS 키 포커스를 쥔 채 다른 앱으로 가면 부모 창은 이미 focus 밖이라 winit 사건이 없다. 그래서 창의 WebView 폴링(`App::pump_webview_key_events`)이 그 창 때문에 폴링하다 멈추는 패스(창의 OS 활성이 끝남)에서 창을 다시 그려, 다음 동기화가 `NotOwned`를 잰다.
+
+| 플랫폼 | 창 소유 표본 `Owned` / `NotOwned` / `Unknown` | 호출 직전 확인 | 주는 호출 | 결과 |
+|--------|-------------------------------------------|----------------|----------|------|
+| Linux | `XGetInputFocus`가 부모 X 창이나 그 자손 / 그 밖의 실제 창 / None·PointerRoot | 서버 보호(`XGrabServer`) 안에서 자기 X 창의 map 상태, X focus가 부모 창 안 | WebView 위젯의 GDK native 창(`webview.window()`의 XID)에 `XSetInputFocus(RevertToParent, CurrentTime)` | 보호 안 재확인이 자기 X 창 안이면 `Given`, 아니면 `Raced`. 그 구간 그 연결·그 요청의 X 오류는 `Failed` |
+| macOS | `isKeyWindow` / key window 아님 / 창 없음 | key window, `isHiddenOrHasHiddenAncestor` | `makeFirstResponder` | 거절이면 `Failed`, 뒤 first responder가 자기 계층 안이면 `Given`, 아니면 `Raced` |
+| Windows | `GetForegroundWindow`의 root가 부모 root / 다른 창 / foreground 없음 | 표본 `Owned`, `IsWindowVisible`과 controller `IsVisible` | controller `MoveFocus(PROGRAMMATIC)` | 실패 HRESULT는 `Failed`, 직후 `GetFocus`가 자기 계층 안이면 `Given`, 아니면 `Requested` |
+
+- 보장: 페이지가 키를 받는다고 말할 수 있는 것은 `Given`뿐이다. `Requested`는 요청만 성공한 것이다. `NotViewable`이면
+  나중에 native 표시가 늦게 반영되어도 그 보임 구간 안에서는 다시 부르지 않는다. 포커스를 옮긴 사건과 주기 사이에 친
+  글자는 부모 창이 실제로 받았다면 html 노드에서 편집 바인딩만 처리되고 페이지로 가지 않는다. 그래서 OS 포커스 주기가 끝난
+  뒤 그 페이지가 키를 받는다.
+- Linux 서버 보호: 확인과 변경 사이에 다른 클라이언트가 포커스를 얻는 경합을 막는다(`linux/key_give.rs`). GTK 초기화가
+  Xlib 전역 오류 처리기를 바꾸므로, 보호 구간 동안만 처리기를 바꿔 그 연결·그 요청 번호 이후의 오류만 이 호출의 것으로
+  보고 나머지는 앞 처리기로 넘긴다. 대상이 우리 X 자식 창이 아니라 GDK native 창인 것은 GDK가 그 위젯의 키 사건을 그
+  창에서 고르기 때문이다.
+- 반향: Windows·macOS는 주기 호출 동안 같은 surface의 포커스 획득 알림을 대기열에 넣지 않는다(`WebViewKeyBridge::begin_give`).
+  다른 surface의 알림과 누름·전달 키는 그대로 넣는다. macOS `becomeFirstResponder`는 호출 안에서 한 번 온다. Windows
+  `GotFocus`는 호출 뒤 비동기로 오거나(훅 없는 view, 측정 10/10) host 입력 경로에서 오지 않을 수 있다(측정 9/10). 호출 밖에
+  온 포커스 획득은 모두 사용자 획득으로 소비한다. 그래서 [주기 L, 키 쥘 곳 R로 옮김, 늦은 GotFocus(L)]은 Windows에서 선택이
+  L로 돌아온다. 소비한 포커스 획득이 선택을 바꾸지 않았는데 그 surface가 키 쥘 곳이 아니면서 OS 키 포커스를 쥐었으면 창을
+  다시 그려 다음 동기화가 회수한다(`webview_keys::press_needs_sync`).
+- 이 주기는 큐가 빈 동기화의 게시 키 쥘 곳만 다룬다. 포커스를 옮긴 직후 다음 동기화 전의 글자, 대기열에 섞인 클릭·전달
+  키와의 순서는 입력 순서 경계 설계가 맡는다.
 
 | 플랫폼 | 자식 focus 확인 | 회수 대상 |
 |--------|----------------|-----------|
@@ -616,7 +697,7 @@ webview만 숨긴다.
 | macOS | firstResponder가 자기 뷰 또는 하위 뷰인지 확인 | contentView(winit 뷰), nil 사용 금지 |
 | Windows | GetFocus가 자기 HWND 또는 IsChild인지 확인 | 부모 HWND |
 
-창 활성 판정은 `host_window_has_os_focus`가 맡는다. base.focused가 참이거나, 어느 webview의
+탭 회수 미룸과 오버레이 층의 창 활성 판정은 `host_window_has_os_focus`가 맡는다(주기의 창 소유 표본과 다르다). base.focused가 참이거나, 어느 webview의
 holds_keyboard_focus가 참이면 창이 활성이다. base.focused는 winit의 Focused 이벤트를 따르는데,
 Linux/X11에서는 자식 창이 focus를 가져가면 winit이 부모 창에 Focused(false)를 보낸다(실측).
 Windows의 winit도 WM_KILLFOCUS를 Focused(false)로 바꾼다(winit 소스 확인).
@@ -812,8 +893,8 @@ macOS·Windows는 투명 모드를 보고하지 않고 주 표면의 불투명 �
 입력·키보드·포커스·캡처 계약:
 
 - **포인터**: 대상 층이 보이는 동안 WebView 영역 전체의 클릭·휠은 호스트로 온다(`host_takes_pointer`). 입력 의미는 숨긴 상태와 같다. 페이지 클릭은 egui의 바깥 클릭으로 도착하고, 그 처리는 팝업 정의를 그대로 따른다. `close_on_outside_click`(plugin은 `dismiss_on_outside_click`)이 참이면 닫고, 거짓이면 닫지 않고 언포커스만 한다. `sticky_focus` 는 포커스 판정이 읽지 않는다([팝업 §포커스](popup.md#포커스), [§sticky_focus](popup.md#sticky_focus)). 어느 경우에도 그 클릭은 페이지로 가지 않는다. 대상 층이 사라지면 다음 프레임부터 포인터가 페이지로 간다.
-- **키보드·IME**: 페이지가 OS 키 포커스를 지키는지는 위 "포커스" 절의 회수 판정(`release_webview_key_focus`)이 정한다. Linux에서 포인터가 페이지 위에 있으면 X 서버가 키를 WebView로 보내므로, 포인터를 호스트로 돌리는 처리가 이 라우팅도 막아야 한다. WebView가 넘긴 host 조합은 전달 키 게이트(`webview_keys::forwarded_key_gate_open`, [키 경로](../../architecture/input-layer.md#plugin-명령과-webview-전달-키))가, 편집 키는 bridge 판정(`WebViewKeyBridge::input_blocked`)이 정한다. 닫을 때 native 자식 포커스를 자동 복원하지 않는다.
-- **포커스**: 새 OS 층(오버레이 창 등)은 OS 포커스나 창 활성화를 가져가지 않는다. 창이 비활성일 때 first responder·포커스를 바꾸지 않는 판정(`host_window_has_os_focus`)을 그대로 따른다.
+- **키보드·IME**: 페이지가 OS 키 포커스를 지키는지는 위 "포커스" 절의 회수 판정(`release_webview_key_focus`)이 정하고, 대상 층이 닫혀 키 쥘 곳 페이지가 다시 보이면 주기가 OS 키 포커스를 준다. Linux에서 포인터가 페이지 위에 있으면 X 서버가 키를 WebView로 보내므로, 포인터를 호스트로 돌리는 처리가 이 라우팅도 막아야 한다. WebView가 넘긴 host 조합은 전달 키 게이트(`webview_keys::forwarded_key_gate_open`, [키 경로](../../architecture/input-layer.md#plugin-명령과-webview-전달-키))가, 편집 키는 bridge 판정(`WebViewKeyBridge::input_blocked`)이 정한다. 닫을 때 native 자식 포커스를 자동 복원하지 않는다.
+- **포커스**: 새 OS 층(오버레이 창 등)은 OS 포커스나 창 활성화를 가져가지 않는다. 창이 비활성일 때 first responder·포커스를 바꾸지 않는 판정(`host_window_has_os_focus`)을 그대로 따른다. 주기는 이 판정 대신 native 창 소유 표본을 쓴다(위 "주기").
 - **그리기**: 팝업은 주 표면에도 계속 그린다. 오버레이 창은 페이지 위 영역만 칠하므로 한 픽셀은 scrim과 정확히 한 번 합성된다(아래 GPU 분리).
 - **캡처**: `ui.screenshot`은 주 표면을 읽으므로 팝업은 지금처럼 캡처에 남고 WebView 픽셀은 지금처럼 없다. 페이지와 팝업이 함께 보이는지는 OS 화면 캡처로 확인한다. 원격 attach mesh 중계는 host 팝업 픽셀을 보내지 않아 영향이 없다.
 
@@ -896,7 +977,7 @@ debug 빌드의 `debug.webview.overlay`(CLI `tasty debug webview-overlay [--forc
 - `overlay_paint_source`: 불투명은 주 표면이라 오버레이 창을 만들지 않는다. 투명은 오버레이 창이다.
 - `apply_overlay`: 숨김이면 `Unsupported`다. 요청 영역과 `host_takes_pointer`를 저장하고 shape를 다시 맞춘다. `clear_overlay`는 저장을 지우고 다시 맞춘다.
 - shape 합성: X 창의 shape는 하나라서 `set_native_holes`의 입력 구멍·그림 구멍과 오버레이 영역을 한 함수(`linux_shape::compose`)로 합친다. 그림(`ShapeBounding`)에서는 안내 카드와 불투명 모드의 팝업 상자를 뺀다. 투명 모드는 페이지 그림을 그대로 두고 입력만 가져간다. 입력(`ShapeInput`)은 `host_takes_pointer`면 빈 region이고, 아니면 모든 구멍을 뺀다. 마지막 적용값과 같으면 X 요청을 보내지 않는다. 동기화는 `apply_overlay`를 `set_bounds`보다 먼저 부르므로 창 크기가 바뀐 프레임은 뒤의 `set_native_holes`가 새 크기로 다시 맞춘다. 오버레이를 지우면 native 구멍만 남은 shape로 돌아간다.
-- 키: 입력 shape가 비면 포인터가 페이지 위에 있어도 X 서버가 키를 부모 창으로 보낸다. 그래서 오버레이가 포인터를 가져간 동안 `receives_keyboard_input`은 X 포커스가 WebView 안에 있는지만 본다. 포커스 회수(위 "포커스" 절)와 닫을 때 복원하지 않는 규칙은 공통 동기화가 그대로 맡는다. 이 backend는 포커스를 옮기지 않는다.
+- 키: 입력 shape가 비면 포인터가 페이지 위에 있어도 X 서버가 키를 부모 창으로 보낸다. 그래서 오버레이가 포인터를 가져간 동안 `receives_keyboard_input`은 X 포커스가 WebView 안에 있는지만 본다. 포커스 회수와 주기(위 "포커스" 절)는 공통 동기화가 그대로 맡는다. 이 backend는 포커스를 옮기지 않는다.
 - 표시: GTK `show_all`이 매 프레임 불려도 X 창 shape는 유지됐다(아래 측정).
 
 2026-10-22 격리 debug 인스턴스(Xvfb, 창 관리자 없음)에서 확인한 범위다. 배율은 1, 그리고 `WINIT_X11_SCALE_FACTOR`로 준 2와 1.25다. 첫 불투명 측정의 배율 2는 `GDK_SCALE=2`를 함께 줬다. 아래 픽셀 경계 측정의 배율 2·1.25는 `GDK_SCALE`을 주지 않았다(배율 1.25 실행 로그의 GDK 배율은 1).
