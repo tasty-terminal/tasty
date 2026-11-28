@@ -585,7 +585,12 @@ impl PopupManager {
                             .map(|(_, r)| *r)
                             .filter(|r| !tasty_egui_theme::overlay_edge::scrim_skipped(*r, &pages)),
                         on_scrim: popup.look.covers_scope,
-                        focused: shown_focus == Some(popup.instance),
+                        ring: shown_focus == Some(popup.instance),
+                        border: super::focus_border::judge(
+                            popup.arrange.takes_focus,
+                            &placement,
+                            shown_focus == Some(popup.instance),
+                        ),
                     };
                     if !popup.passive && popup.arrange.takes_focus {
                         overlay_targets.push(super::display::collapsed_overlay_target(

@@ -770,3 +770,39 @@ pub(crate) fn surface_marks(
         .count();
     (listed, edges, beds)
 }
+
+/// 접힌 프레임 `frame`의 표지: (그 사각형 Inside 획 색들, 프레임에 걸친 버튼 링 수, 프레임 위쪽 막대 수). 링은 버튼
+/// 사각형을 `focus_ring_offset`만큼 넓힌 Outside `border-focus` 획이고, 막대는 `focus_bar_count`와 같은 계수다.
+pub(crate) fn collapsed_marks(
+    out: &egui::FullOutput,
+    frame: egui::Rect,
+) -> (Vec<egui::Color32>, usize, usize) {
+    let th = crate::theme::theme();
+    let painted = crate::painted_test_support::Painted::from_output(out);
+    let inside = painted
+        .strokes_on(frame)
+        .into_iter()
+        .filter(|(kind, _)| *kind == egui::StrokeKind::Inside)
+        .map(|(_, color)| color)
+        .collect();
+    let ring = th.border_focus().to_egui();
+    let rings = painted
+        .shapes
+        .iter()
+        .filter(|s| match s {
+            egui::Shape::Rect(r) => {
+                r.stroke.width > 0.0
+                    && r.stroke_kind == egui::StrokeKind::Outside
+                    && r.stroke.color == ring
+                    && r.rect != frame
+                    && frame.intersects(r.rect)
+            }
+            _ => false,
+        })
+        .count();
+    (
+        inside,
+        rings,
+        crate::adapters::ui::popup::focus_bar_count(out, &[frame]),
+    )
+}

@@ -290,7 +290,12 @@ fn draw_plugin_popups_with_keys(
                     && !tasty_egui_theme::overlay_edge::scrim_skipped(scope_rect, &pages))
                 .then_some(scope_rect),
                 on_scrim: snap.layout.covers_scope,
-                focused: has_key_focus,
+                ring: has_key_focus,
+                border: crate::adapters::ui::popup::focus_border::judge(
+                    true,
+                    &snap.scope,
+                    has_key_focus,
+                ),
             };
             state
                 .webview_overlay

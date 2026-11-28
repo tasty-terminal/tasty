@@ -78,7 +78,9 @@ fn paint_collapsed(
             tooltip: t(TOOLTIP_KEY),
             on_scrim,
             ring: focus == Focus::Held,
-            edge: focus == Focus::Held,
+            border: tasty_ui_widgets::PopupFocusBorder::Shown {
+                owns_keys: focus == Focus::Held,
+            },
         },
     );
 }

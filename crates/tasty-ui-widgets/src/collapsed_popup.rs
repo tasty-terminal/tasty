@@ -181,8 +181,8 @@ pub struct CollapsedLook<'a> {
     pub on_scrim: bool,
     /// 버튼 키 포커스 링. 사용자가 열어 키 포커스가 있을 때.
     pub ring: bool,
-    /// 프레임 위쪽 포커스 가장자리. 팝업이 키 포커스를 가질 때.
-    pub edge: bool,
+    /// 프레임 1px 안쪽 선이 키 포커스를 보이는지. 보이지 않으면 셸 자기 토큰 `border-frame`이다.
+    pub border: crate::PopupFocusBorder,
 }
 
 /// 접힌 팝업 자체 프레임과 버튼을 그리고 버튼 응답을 돌려준다. `clip`은 범위 사각형이다.
@@ -205,12 +205,12 @@ pub fn paint_collapsed_popup(
         placed.rect,
         radius,
         theme.bg_panel().to_egui(),
-        egui::Stroke::new(theme.border_width.value(), theme.border_frame().to_egui()),
+        egui::Stroke::new(
+            theme.border_width.value(),
+            look.border.color(theme, theme.border_frame().to_egui()),
+        ),
         egui::StrokeKind::Inside,
     );
-    if look.edge {
-        paint_popup_focus_edge(&painter, theme, placed.rect);
-    }
 
     let inner = placed.rect.shrink(frame_pad(theme));
     let icon = fit_icon(theme);
@@ -522,6 +522,111 @@ mod tests {
             place_collapsed_at(b, needed, label, icon, None),
             place_collapsed(b, needed, label, icon)
         );
+    }
+
+    fn flatten(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| flatten(s, out)),
+            other => out.push(other.clone()),
+        }
+    }
+
+    /// 접힌 프레임 안쪽 선은 `border`의 세 값을 따르고, 링은 `ring`일 때만 하나다. 어느 조합도 프레임 위쪽 막대를
+    /// 칠하지 않는다.
+    #[test]
+    fn the_collapsed_frame_shows_focus_with_its_inner_line_and_keeps_the_ring_apart() {
+        let theme = tasty_themes::mocha_fallback();
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(120.0, 40.0));
+        let placed = CollapsedPlacement {
+            form: CollapsedForm::Label,
+            rect,
+        };
+        let frame = theme.border_frame().to_egui();
+        let inner = rect.shrink(theme.border_width.value());
+        let bar = egui::Rect::from_min_size(
+            inner.min,
+            egui::vec2(
+                inner.width(),
+                theme.selection_edge_width.value().min(inner.height()),
+            ),
+        );
+        let cases = [
+            (crate::PopupFocusBorder::Own, frame),
+            (
+                crate::PopupFocusBorder::Shown { owns_keys: true },
+                theme.popup_border_focused().to_egui(),
+            ),
+            (
+                crate::PopupFocusBorder::Shown { owns_keys: false },
+                theme.popup_border_unfocused().to_egui(),
+            ),
+        ];
+        for (border, want) in cases {
+            for ring in [true, false] {
+                let ctx = egui::Context::default();
+                let mut button = egui::Rect::NOTHING;
+                let out = ctx.run(egui::RawInput::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        button = paint_collapsed_popup(
+                            ui,
+                            &theme,
+                            placed,
+                            ctx.screen_rect(),
+                            CollapsedLook {
+                                label: "Show popup",
+                                tooltip: "tip",
+                                on_scrim: false,
+                                ring,
+                                border,
+                            },
+                        )
+                        .rect;
+                    });
+                });
+                let mut shapes = Vec::new();
+                for c in &out.shapes {
+                    flatten(&c.shape, &mut shapes);
+                }
+                let rects: Vec<&egui::epaint::RectShape> = shapes
+                    .iter()
+                    .filter_map(|s| match s {
+                        egui::Shape::Rect(r) => Some(r),
+                        _ => None,
+                    })
+                    .collect();
+                let inside: Vec<egui::Color32> = rects
+                    .iter()
+                    .filter(|r| {
+                        r.rect == rect
+                            && r.stroke.width > 0.0
+                            && r.stroke_kind == egui::StrokeKind::Inside
+                    })
+                    .map(|r| r.stroke.color)
+                    .collect();
+                let ring_rect = button.expand(crate::focus_ring::control_ring_gap(&theme).value());
+                let rings = rects
+                    .iter()
+                    .filter(|r| {
+                        r.rect == ring_rect
+                            && r.stroke_kind == egui::StrokeKind::Outside
+                            && r.stroke.color == theme.border_focus().to_egui()
+                    })
+                    .count();
+                let bars = rects
+                    .iter()
+                    .filter(|r| {
+                        r.fill == theme.text_secondary().to_egui()
+                            && (r.rect.min - bar.min).length() < 0.01
+                            && (r.rect.max - bar.max).length() < 0.01
+                    })
+                    .count();
+                assert_eq!(
+                    (inside, rings, bars),
+                    (vec![want], usize::from(ring), 0),
+                    "border={border:?} ring={ring}"
+                );
+            }
+        }
     }
 
     /// Given 작은 surface, Then inset 은 폭·높이의 절반까지 줄어든다.

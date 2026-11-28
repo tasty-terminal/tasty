@@ -1947,3 +1947,47 @@ fn the_child_over_the_window_takes_both_points(
     assert!(listed > 0);
     assert_eq!((edges, beds), (0, 0), "the child: no surface lit");
 }
+
+/// 접힌 G가 키를 가지면 프레임 안쪽 선은 popup-border-focused, 버튼 링 하나, 막대 0이다. 키가 X로 가면 G는 열린 채
+/// 안쪽 선이 popup-border-unfocused이고 링이 없다. 접힌 Area의 첫 크기 측정·페이드인 패스는 건너뛰고 본다.
+#[test]
+fn a_collapsed_frame_shows_focus_with_its_inner_line_and_its_ring() {
+    let Scene {
+        mut state,
+        ctx,
+        g,
+        x,
+        ..
+    } = open_scene(|_| {});
+    let th = crate::theme::theme();
+    let mut seen = Vec::new();
+    for (label, owner) in [("T7a G owns", g), ("T7b X owns", x)] {
+        state.popups.set_instance_focused(owner, true);
+        // 접힌 프레임은 Area 안에 그려 페이드인이 끝난 패스에서 색을 본다.
+        for _ in 0..30 {
+            drawn_pass(&ctx, &mut state, Vec::new());
+        }
+        let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+        assert_eq!(
+            state.popups.focused_dismissal_target().map(|t| t.1),
+            Some(owner),
+            "{label}: the owner"
+        );
+        assert!(state.popups.instance(g).unwrap().collapsed(), "{label}");
+        let marks = super::window_input_test_support::collapsed_marks(&out, box_of(&boxes, g));
+        seen.push((label, marks));
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (
+                "T7a G owns",
+                (vec![th.popup_border_focused().to_egui()], 1, 0)
+            ),
+            (
+                "T7b X owns",
+                (vec![th.popup_border_unfocused().to_egui()], 0, 0)
+            ),
+        ]
+    );
+}

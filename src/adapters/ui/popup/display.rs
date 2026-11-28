@@ -63,8 +63,10 @@ pub(crate) struct CollapsedDraw {
     pub(crate) scrim: Option<egui::Rect>,
     /// 범위를 덮는 팝업이면 modal 그림자.
     pub(crate) on_scrim: bool,
-    /// 포커스 표시. 버튼 링·포커스 가장자리를 켠다. 키는 받지 않는다.
-    pub(crate) focused: bool,
+    /// 버튼 키 포커스 링. 이번 패스 표시용 키 주인일 때 켠다. 키는 받지 않는다.
+    pub(crate) ring: bool,
+    /// 프레임 안쪽 선의 포커스 쌍 판정(`focus_border::judge`).
+    pub(crate) border: tasty_ui_widgets::PopupFocusBorder,
 }
 
 /// 접힌 팝업의 WebView 오버레이 대상. 펼친 상자 대신 버튼 프레임을 페이지 위에 합성한다.
@@ -126,8 +128,8 @@ pub(crate) fn draw_collapsed(
                     label: crate::i18n::t("popup.collapsed_button.label"),
                     tooltip: crate::i18n::t("popup.collapsed_button.tooltip"),
                     on_scrim: look.on_scrim,
-                    ring: look.focused,
-                    edge: look.focused,
+                    ring: look.ring,
+                    border: look.border,
                 },
             )
         })

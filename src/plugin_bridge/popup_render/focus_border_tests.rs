@@ -498,3 +498,49 @@ fn one_place_shows_focus_as_the_keys_move_between_a_host_popup_a_plugin_popup_an
         "P3: the surface shows focus in one place{record}"
     );
 }
+
+/// 좁은 범위에서 접힌 plugin 팝업도 키를 가지면 프레임 안쪽 선이 popup-border-focused이고 버튼 링 하나, 막대 0이다.
+/// 키가 없으면 안쪽 선이 popup-border-unfocused이고 링이 없다.
+#[test]
+fn a_collapsed_plugin_frame_shows_focus_with_its_inner_line_and_its_ring() {
+    let mut scene = Scene::new(surface_setup(narrow()));
+    let th = crate::theme::theme();
+    let mut seen = Vec::new();
+    for (label, node) in [
+        ("T7a plugin owns", Some(PopupNode::Plugin(PLUGIN))),
+        ("T7b surface owns", None),
+    ] {
+        scene.state.popups.set_focus(node);
+        // 접힌 프레임은 Area 안에 그려 페이드인이 끝난 패스에서 색을 본다.
+        for _ in 0..30 {
+            drop(scene.pass());
+        }
+        let out = scene.pass();
+        let [frame] = scene.state.plugin_popup_hittest[..] else {
+            panic!("{label}: one plugin frame");
+        };
+        assert!(
+            scene.state.webview_overlay.prev_plugin_rects.is_empty(),
+            "{label}: the plugin popup is collapsed"
+        );
+        seen.push((
+            label,
+            crate::adapters::ui::popup::window_input_test_support::collapsed_marks(
+                &out, frame.rect,
+            ),
+        ));
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (
+                "T7a plugin owns",
+                (vec![th.popup_border_focused().to_egui()], 1, 0)
+            ),
+            (
+                "T7b surface owns",
+                (vec![th.popup_border_unfocused().to_egui()], 0, 0)
+            ),
+        ]
+    );
+}
