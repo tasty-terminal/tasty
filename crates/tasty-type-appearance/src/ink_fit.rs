@@ -11,7 +11,7 @@ use crate::color::HexColor;
 pub use crate::generated_ink_grounds::InkTarget;
 use crate::generated_ink_grounds::{CELLS, GROUNDS};
 use crate::state_ink::{BLACK, CSS_TRANSPARENT, WHITE};
-use crate::theme::{Theme, mix_srgb_premultiplied};
+use crate::theme::Theme;
 
 /// 섞는 극.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,9 +90,18 @@ pub(crate) fn fits(ink: HexColor, cells: &[(HexColor, f64)]) -> bool {
         .all(|&(g, grade)| passes(contrast(ink, g), grade))
 }
 
-/// 극 쪽으로 `t`%만큼 옮긴 후보. `t`는 1..=100이다.
+/// 극 쪽으로 `t`%만큼 옮긴 후보. `t`는 1..=100이다. sRGB 채널만 극의 채널과 `t`%로 섞어 8비트로
+/// 반올림(.5는 올림)하고 알파는 `v`의 것을 그대로 둔다(page `RULES.md` §11 R1 1단계). 불투명 잉크에서는
+/// `color-mix(in srgb, v (100 − t)%, 극)`과 같다.
+#[allow(clippy::disallowed_methods)] // reason: 대비 판정용 후보 색. 정본 값을 극 쪽으로 옮긴 결과다.
 pub(crate) fn toward(v: HexColor, t: u8, pole: Pole) -> HexColor {
-    mix_srgb_premultiplied(v, 100 - t, pole.color())
+    let (keep, step) = (u32::from(100 - t), u32::from(t));
+    let p = u32::from(pole.color().r());
+    let ch = |c: u8| {
+        let mixed = (2 * (u32::from(c) * keep + p * step) + 100) / 200;
+        u8::try_from(mixed).unwrap_or(u8::MAX)
+    };
+    HexColor::from_rgba(ch(v.r()), ch(v.g()), ch(v.b()), v.a())
 }
 
 /// 맞춘 결과: 값, 옮긴 비율, 극.
@@ -368,6 +377,42 @@ mod tests {
         let top = hex!("#89b4fa1f");
         let out = over(top, hex!("#1e1e2e"));
         assert_eq!((out.r(), out.g(), out.b(), out.a()), (43, 48, 71, 255));
+    }
+
+    /// 불투명 잉크의 후보는 `color-mix(in srgb, v (100 − t)%, 극)`과 같다.
+    #[test]
+    fn toward_matches_color_mix_for_opaque_ink() {
+        for v in [
+            hex!("#89b4fa"),
+            hex!("#010000"),
+            hex!("#7f849c"),
+            hex!("#ffffff"),
+        ] {
+            for pole in [Pole::White, Pole::Black] {
+                for t in 1..=100u8 {
+                    let mixed = crate::theme::mix_srgb_premultiplied(v, 100 - t, pole.color());
+                    assert_eq!(toward(v, t, pole), mixed, "{v:?} {t} {pole:?}");
+                }
+            }
+        }
+    }
+
+    /// 반투명 잉크는 채널만 극과 섞고 알파를 둔다. 채널은 .5를 올린다.
+    #[test]
+    fn toward_keeps_the_alpha_of_a_translucent_ink() {
+        assert_eq!(
+            toward(hex!("#89dceb80"), 50, Pole::White),
+            hex!("#c4eef580")
+        );
+        // 1 × 50% = 0.5 → 1.
+        assert_eq!(
+            toward(hex!("#01000040"), 50, Pole::Black),
+            hex!("#01000040")
+        );
+        assert_eq!(
+            toward(hex!("#89dceb80"), 100, Pole::Black),
+            hex!("#00000080")
+        );
     }
 
     /// 계산한 비를 그대로 등급으로 주면 통과다(경계 포함).

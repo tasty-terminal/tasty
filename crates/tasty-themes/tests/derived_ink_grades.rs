@@ -172,20 +172,18 @@ fn below(th: &Theme) -> Vec<String> {
         .collect()
 }
 
-/// `color-mix(in srgb, v (100 − t)%, 극)`. 극은 불투명이다.
+/// 채널만 극과 `t`%로 섞고 알파는 `v`의 것을 둔다(page `RULES.md` §11 R1 1단계). 채널은 8비트로
+/// 반올림한다(.5는 올림).
 fn toward(v: HexColor, t: u8, pole: Pole) -> HexColor {
     let p = match pole {
-        Pole::White => u8::MAX,
+        Pole::White => u32::from(u8::MAX),
         Pole::Black => 0,
     };
-    let (wa, wb) = (u32::from(v.a()) * u32::from(100 - t), 255 * u32::from(t));
-    let sum = wa + wb;
+    let (keep, step) = (u32::from(100 - t), u32::from(t));
     let ch = |x: u8| {
-        let n = u32::from(x) * wa + u32::from(p) * wb;
-        u8::try_from((2 * n + sum) / (2 * sum)).expect("a channel byte")
+        u8::try_from((2 * (u32::from(x) * keep + p * step) + 100) / 200).expect("a channel byte")
     };
-    let a = u8::try_from((2 * sum + 100) / 200).expect("an alpha byte");
-    HexColor::from_rgba(ch(v.r()), ch(v.g()), ch(v.b()), a)
+    HexColor::from_rgba(ch(v.r()), ch(v.g()), ch(v.b()), v.a())
 }
 
 const fn band(is_light: bool) -> Pole {
@@ -349,6 +347,13 @@ fn failed(th: &Theme) -> BTreeSet<&'static str> {
 fn white_track_raised_case() -> Theme {
     let mut c = mocha_colors();
     c.overlay1 = hex("#ffffff");
+    Theme::with_colors(c, false)
+}
+
+/// 반투명 sky: Mocha 다크에 `[accent] sky = "#89dceb80"`(알파 128).
+fn translucent_sky_case() -> Theme {
+    let mut c = mocha_colors();
+    c.sky = hex("#89dceb80");
     Theme::with_colors(c, false)
 }
 
@@ -617,6 +622,7 @@ fn each_fit_takes_the_smallest_step_on_its_pole() {
         track_raised_case(),
         failure_case(),
         opaque_top_case(),
+        translucent_sky_case(),
     ] {
         for entry in th.ink_fit_record() {
             let InkFitOutcome::Fitted { value, t, pole } = entry.outcome else {
@@ -650,6 +656,48 @@ fn each_fit_takes_the_smallest_step_on_its_pole() {
         }
     }
     assert!(checked > 0);
+}
+
+/// R1 1단계는 채널만 옮기고 알파를 둔다. 반투명 sky(알파 128)를 읽는 `accent_info_raised`는 알파 128
+/// 후보로는 두 극 모두 통과하지 못해 `v`로 돌아간다(premultiplied `color-mix`로 섞으면 알파가 195로 올라
+/// 맞춰진다).
+#[test]
+fn a_translucent_ink_keeps_its_alpha_when_fitted() {
+    let th = translucent_sky_case();
+    let target = InkTarget::AccentInfoRaised;
+    let v = th.canonical_ink(target);
+    assert_eq!(v.a(), 128);
+    assert!(matches!(
+        th.ink_fit_record()
+            .iter()
+            .find(|e| e.target == target)
+            .map(|e| &e.outcome),
+        Some(InkFitOutcome::Failed { .. })
+    ));
+    assert_eq!(th.accent_info_raised(), v);
+
+    // 맞춰지는 반투명 sky에서도 맞춘 값은 정본 알파 그대로다.
+    let mut fitted = 0;
+    for alpha in 129..u8::MAX {
+        let mut c = mocha_colors();
+        c.sky = hex("#89dceb").with_alpha(alpha);
+        let th = Theme::with_colors(c, false);
+        for entry in th.ink_fit_record() {
+            if let InkFitOutcome::Fitted { value, t, pole } = entry.outcome {
+                assert_eq!(
+                    value.a(),
+                    entry.canonical.a(),
+                    "{} {alpha}",
+                    entry.target.name()
+                );
+                assert_eq!(value, toward(entry.canonical, t, pole));
+                if entry.canonical.a() < u8::MAX {
+                    fitted += 1;
+                }
+            }
+        }
+    }
+    assert!(fitted > 0, "some translucent sky fits");
 }
 
 /// T8: 정본 track 위 판정. `track-raised` 사례에서 테두리 잉크 `border_control_raised`는 자기 칸으로
