@@ -9,11 +9,16 @@
 //! 알파 두 가지로 합성하고, 칸은 두 바탕 모두에서 등급을 넘어야 통과다(page `RULES.md` measure.alpha).
 //! egui의 premultiplied 경로나 터미널의 f32 합성과 바이트까지 같다고 약속하지 않는다.
 
-use crate::color::HexColor;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use crate::color::{HexColor, PremulColor};
 pub use crate::generated_ink_grounds::InkTarget;
 use crate::generated_ink_grounds::{CELLS, GROUNDS};
 use crate::state_ink::{BLACK, CSS_TRANSPARENT, SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT, WHITE};
-use crate::theme::{PRESET_SPLIT_ZONE_FILL_PERCENT, TINT_FILL_ALPHA, Theme, whole_percent};
+use crate::theme::{
+    PRESET_SPLIT_ZONE_FILL_PERCENT, TINT_FILL_ALPHA, Theme, ThemeColors, whole_percent,
+};
 
 /// 섞는 극.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,12 +383,74 @@ fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
 }
 
 /// 대상 전부를 맞춘다. 바탕은 모두 정본 값이라 맞추는 순서는 결과를 바꾸지 않는다.
-pub(crate) fn fit(theme: &Theme) -> InkFit {
+fn measure(theme: &Theme) -> InkFit {
+    MEASURED.fetch_add(1, Ordering::Relaxed);
     let mut fit = InkFit::empty();
     for t in InkTarget::ALL {
         fit_target(theme, &mut fit, t);
     }
     fit
+}
+
+/// 맞춤이 읽는 입력 전부: 색 집합(서피스 색 포함), 밝기, 밝기에서 도출한 overlay·구분선. 배율·모션
+/// 설정은 색을 바꾸지 않아 넣지 않는다.
+#[derive(PartialEq)]
+struct FitKey {
+    colors: ThemeColors,
+    is_light: bool,
+    overlays: [PremulColor; 3],
+}
+
+impl FitKey {
+    fn of(theme: &Theme) -> Self {
+        Self {
+            colors: theme.to_colors(),
+            is_light: theme.is_light,
+            overlays: [theme.hover_overlay, theme.active_overlay, theme.separator],
+        }
+    }
+}
+
+/// 기억하는 맞춤 결과 수. plugin·gallery처럼 프레임마다 Theme을 새로 만드는 소비자는 같은 입력을
+/// 되풀이하고, 다크·라이트 표본을 함께 그리는 화면도 몇 개뿐이다.
+const FIT_CACHE_LEN: usize = 4;
+
+/// 최근 맞춤 결과. 맨 앞이 가장 최근에 쓴 것이다. 결과는 입력의 순수 함수라 다시 써도 같다.
+static FIT_CACHE: Mutex<Vec<(FitKey, InkFit)>> = Mutex::new(Vec::new());
+
+/// 이 프로세스에서 실제로 잰 횟수. 기억한 결과를 쓴 호출은 세지 않는다.
+static MEASURED: AtomicUsize = AtomicUsize::new(0);
+
+fn cache() -> MutexGuard<'static, Vec<(FitKey, InkFit)>> {
+    // 항목을 넣고 자르는 중에 패닉해도 남은 항목은 각자 온전한 (입력, 결과) 쌍이다.
+    FIT_CACHE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 입력이 최근 맞춤과 같으면 그 결과를, 아니면 새로 잰 결과를 돌려준다.
+pub(crate) fn fit(theme: &Theme) -> InkFit {
+    let key = FitKey::of(theme);
+    {
+        let mut cache = cache();
+        if let Some(i) = cache.iter().position(|(k, _)| *k == key) {
+            let hit = cache.remove(i);
+            let out = hit.1.clone();
+            cache.insert(0, hit);
+            return out;
+        }
+    }
+    // 재는 동안 잠그지 않는다. 같은 입력을 두 스레드가 함께 재도 결과가 같다.
+    let out = measure(theme);
+    let mut cache = cache();
+    if !cache.iter().any(|(k, _)| *k == key) {
+        cache.insert(0, (key, out.clone()));
+        cache.truncate(FIT_CACHE_LEN);
+    }
+    out
+}
+
+/// 이 프로세스에서 맞춤을 실제로 잰 횟수. 같은 입력의 Theme을 다시 만들면 늘지 않는다. 시험·진단용이다.
+pub fn measured_count() -> usize {
+    MEASURED.load(Ordering::Relaxed)
 }
 
 impl Theme {
