@@ -25,22 +25,23 @@ cargo tree -i block@0.1.6     # 빈 출력이면 본 항목 삭제
 
 다음 중 하나면 대기 종료 후 우회 적용: Rust release note 에 hard-error 화 버전 공지 / 경고가 deny 승격으로 빌드 실패. 전환 시 ① `[patch.crates-io]` 로 fixed fork 대체(ABI 호환 필수) ② wgpu 를 block2 기반으로 선제 업그레이드.
 
-## `winit` — 개인 포크 핀 (IME · X11 서버 재연결 · 외부 토큰 활성화)
+## `winit` — 개인 포크 핀 (IME · X11 서버 재연결 · 외부 토큰 활성화 · Windows 커서 복귀)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 개인 포크 `zilhak/winit-ime-fix` 의 `tasty/xim-bounded-20261024` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 개인 포크 `zilhak/winit-ime-fix` 의 `tasty/win-leave-20261128` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "83d620da3b15518fd9b6371138957a6da85964ab" }
+winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "b766832eb8800567ccf9458499d628097076c688" }
 ```
 
 - **포크가 담은 패치**: 업스트림 winit 0.30.13 위에 아래 변경을 얹었다.
   - 한글·CJK IME 입력 수정(macOS 한글 IME 트리거 키, 입력 소스 전환 뒤 첫 글자, Cmd 키를 누른 동안 IME 처리 건너뛰기). 업스트림 PR [#4478](https://github.com/rust-windowing/winit/pull/4478) 로 제출돼 있다.
   - macOS `NSApplicationDelegate` 를 외부에서 바꿔도 panic 하지 않게 하는 수정.
   - Linux X11 원격 XIM을 이벤트 기반 프로토콜로 처리하고 응답 기한이 지나면 연결 세대를 폐기한다. 서버 광고 또는 재시도 기한 뒤 다시 연결한다. local Compose와 키의 불확실한 결과, 자원 수명 및 검증 한계는 [X11 IME 서버 복구](x11-ime-recovery.md)에 있다.
+  - Windows `WM_MOUSELEAVE` 에서 마지막 커서 위치를 비운다. 업스트림은 이 값을 남겨, 포인터가 창(또는 자식 창인 WebView)을 떠났다가 떠난 화소로 곧바로 돌아오면 같은 좌표의 이동으로 보고 `CursorMoved` 를 내지 않는다. 그러면 Tasty 와 egui 가 커서 위치 없이 다음 누름을 받는다.
   - Wayland 외부 xdg-activation 토큰으로 이미 있는 창을 활성화하는 `WindowExtWayland::activate_with_token`. 업스트림에는 대응 API 가 없다. Tasty 는 이 API 를 직접 호출한다(`crates/tasty-platform/src/window_activation.rs`). 그래서 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
 - **빌드 결합**: X11 프로토콜 처리는 선택 의존성 `xim-parser = 0.2.2`, `xim-ctext = 0.4.1`을 사용한다. 포크의 최소 Rust 버전은 1.82이며 본체의 고정 도구 체인 1.96.0이 이를 충족한다. Wayland·macOS·Windows 입력 구현은 이 프로토콜을 사용하지 않는다.
 - **왜 `rev` 핀인가**: `branch =` 핀은 브랜치가 움직이면(force-push 포함) 빌드 입력이 조용히 바뀌어 재현성이 깨진다. 고정 commit(`rev`)에 핀해 빌드 입력을 동결한다. 포크 갱신이 필요하면 `rev` 를 의도적으로 갱신한다.
-- **리스크**: 포크 레포가 사라지거나 commit 이 GC 되면 빌드 재현 불가. 핀한 커밋을 가리키는 `tasty/xim-bounded-20261024` 브랜치를 보존한다. 이 커밋에 도달하는 참조를 모두 지우거나 force-push 하면 GC 대상이 된다. 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). winit 0.30 업스트림 업그레이드는 포크가 따라가야 가능(wgpu/egui-winit 업글과 충돌 여지).
+- **리스크**: 포크 레포가 사라지거나 commit 이 GC 되면 빌드 재현 불가. 핀한 커밋을 가리키는 `tasty/win-leave-20261128` 브랜치를 보존한다. 앞 핀 커밋을 가리키는 `tasty/xim-bounded-20261024` 브랜치도 지우지 않는다. 이 커밋에 도달하는 참조를 모두 지우거나 force-push 하면 GC 대상이 된다. 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). winit 0.30 업스트림 업그레이드는 포크가 따라가야 가능(wgpu/egui-winit 업글과 충돌 여지).
 
 ### 점검 / 전환 트리거
 
@@ -48,6 +49,7 @@ winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "83d620da3b
   - PR #4478(한글 IME 수정)의 머지·릴리스.
   - X11 XIM 서버 종료·교체 시 동기 요청 보호와 fallback 이후 재연결을 제공하는 상류 수정. 전환할 때 [복구 계약](x11-ime-recovery.md)의 생존 확인·콜백 경계를 대조한다.
   - 이미 있는 창을 외부 xdg-activation 토큰으로 활성화하는 상류 API. 들어오면 `window_activation.rs` 의 Wayland 호출을 그 API 로 바꾼다.
+  - Windows 에서 `WM_MOUSELEAVE` 뒤 같은 좌표로 들어오는 이동도 `CursorMoved` 로 알리는 상류 수정.
   - `NSApplicationDelegate` 교체 수정의 상류 반영. 또는 Tasty 가 이 수정에 의존하지 않는지 확인한다(Tasty 는 위임자를 바꾸지 않고 winit 위임자 클래스에 메서드를 주입한다, `crates/tasty-platform/src/macos_delegate.rs`).
 - PR #4478 상태와 외부 토큰 활성화 API 의 상류 진행을 주기적으로 확인한다(머지/클로즈/대체 PR 여부).
 - **대비책**(포크 레포 소실 시): 해당 commit 을 조직 레포에 미러링하거나 `vendor/` 로 캐싱. 핀 고정으로 충분할 수 있으므로 레포 소실 징후가 보일 때만 착수(과투자 주의).
