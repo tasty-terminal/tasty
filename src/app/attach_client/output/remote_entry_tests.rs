@@ -125,10 +125,14 @@ fn a_remote_folder_and_name_join_with_the_remote_separator() {
 fn a_listing_reply_joins_entries_with_the_connection_path_syntax() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(true);
     let ws = sid;
-    let panel = tasty_model::ExplorerPanel::new(sid, root.clone());
+    // 응답은 engine 의 패널로 탭을 맞추므로 같은 패널로 view 를 만든다.
     let request_id = {
-        let view = state.explorer_views.get_or_init(&panel, Some(ws));
-        view.sync(&panel, Some(ws));
+        let engine = session.borrow_mut();
+        let panel = engine
+            .find_surface_by_id(sid)
+            .and_then(|s| s.as_any().downcast_ref::<crate::model::ExplorerPanel>())
+            .expect("explorer panel");
+        let view = state.explorer_views.get_or_init(panel, Some(ws));
         view.drain_outbox().pop().expect("list request").request_id
     };
     let mut sess =
