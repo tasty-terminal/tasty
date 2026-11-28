@@ -936,8 +936,36 @@ fn opens_tab(pending: &[crate::intent::DispatchedIntent]) -> bool {
         .any(|request| matches!(request.body, crate::intent::Intent::NewTab { .. }))
 }
 
+/// 쌓인 요청 중 새 workspace 생성 요청과 그 (kind, surface_params, cwd, name).
+fn created_workspace(
+    pending: &[crate::intent::DispatchedIntent],
+) -> Option<(
+    &crate::intent::DispatchedIntent,
+    &str,
+    &serde_json::Value,
+    Option<&std::path::Path>,
+    Option<&str>,
+)> {
+    pending.iter().find_map(|request| match &request.body {
+        crate::intent::Intent::Domain(DomainIntent::CreateWorkspace {
+            kind,
+            surface_params,
+            cwd,
+            name,
+            ..
+        }) => Some((
+            request,
+            kind.as_str(),
+            surface_params,
+            cwd.as_deref(),
+            name.as_deref(),
+        )),
+        _ => None,
+    })
+}
+
 /// 다운로드 후 실행: 탭을 여는 로컬 핸들러가 mirror 활성 상태에서 받은 파일을 열면 새 로컬
-/// workspace 를 만들어 거기서 연다. 그 밖의 경우는 지금까지처럼 활성 workspace 에 탭을 연다.
+/// workspace 를 만들어 거기서 연다. 받은 파일 전용 분기 없이 일반 규칙(로컬 파일 + mirror)이 정한다.
 #[test]
 fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
     // 픽스처가 데이터 홈을 테스트 폴더로 바꾸므로 경로는 픽스처를 만든 뒤 계산한다.
@@ -947,39 +975,21 @@ fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() 
             .join("notes.md")
     };
     let pending = open_locally(true, downloaded, FileDispatchOrigin::User);
-    assert!(creates_workspace(&pending), "{pending:?}");
-    assert!(!opens_tab(&pending));
-    let request = pending
-        .iter()
-        .find(|request| {
-            matches!(
-                request.body,
-                crate::intent::Intent::Domain(DomainIntent::CreateWorkspace { .. })
-            )
-        })
-        .unwrap();
+    assert!(!opens_tab(&pending), "{pending:?}");
+    let (request, kind, surface_params, cwd, name) =
+        created_workspace(&pending).expect("a new workspace");
     assert!(request.origin.is_user());
-    let crate::intent::Intent::Domain(DomainIntent::CreateWorkspace {
-        kind,
-        surface_params,
-        name,
-        ..
-    }) = &request.body
-    else {
-        unreachable!();
-    };
     assert_eq!(kind, "markdown");
+    let run_dir = std::path::Path::new("download-run").join("run-1");
     assert!(
         surface_params["file"]
             .as_str()
-            .is_some_and(|f| std::path::Path::new(f).ends_with(
-                std::path::Path::new("download-run")
-                    .join("run-1")
-                    .join("notes.md")
-            )),
+            .is_some_and(|f| std::path::Path::new(f).ends_with(run_dir.join("notes.md"))),
         "{surface_params}"
     );
-    assert!(name.is_none(), "the name waits for a design");
+    // cwd 는 파일의 상위 폴더, 이름은 자동 이름이다.
+    assert!(cwd.is_some_and(|cwd| cwd.ends_with(&run_dir)), "{cwd:?}");
+    assert!(name.is_none());
 
     // 로컬 workspace 가 활성이면 그 workspace 에 탭을 연다.
     let pending = open_locally(false, downloaded, FileDispatchOrigin::User);
@@ -987,20 +997,283 @@ fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() 
         opens_tab(&pending) && !creates_workspace(&pending),
         "{pending:?}"
     );
-    // 받은 파일이 아니면 mirror 활성이어도 바꾸지 않는다.
-    let pending = open_locally(true, || "/tmp/other.md".into(), FileDispatchOrigin::User);
-    assert!(!creates_workspace(&pending), "{pending:?}");
-    // `..` 로 폴더 밖을 가리키면 받은 파일로 보지 않는다.
-    let outside = || {
-        crate::remote::file_download::client::run_root()
-            .join("..")
-            .join("escaped.md")
+}
+
+/// 받은 파일이 아닌 로컬 파일도 mirror workspace 의 탭으로는 열 수 없어 새 로컬 workspace 에 연다.
+/// 원격으로 forward 될 NewTab 은 쌓이지 않는다. 입력이 정한 pane 이면 그 pane 의 workspace 를 본다.
+#[test]
+fn a_local_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
+    use crate::file::dispatch::FileResultPlace;
+    let local = || std::path::PathBuf::from("/tmp/fhfall/other.md");
+    let pending = open_locally(true, local, FileDispatchOrigin::User);
+    assert!(!opens_tab(&pending), "{pending:?}");
+    let (request, kind, surface_params, cwd, name) =
+        created_workspace(&pending).expect("a new workspace");
+    assert!(request.origin.is_user());
+    assert_eq!(kind, "markdown");
+    assert_eq!(surface_params["file"], "/tmp/fhfall/other.md");
+    assert_eq!(cwd, Some(std::path::Path::new("/tmp/fhfall")));
+    assert!(name.is_none());
+
+    // 상대 경로는 프로세스 cwd 로 절대화해 인자와 cwd 가 같은 파일을 가리키게 한다.
+    let pending = open_locally(true, || "docs/notes.md".into(), FileDispatchOrigin::User);
+    let (_, _, surface_params, cwd, _) = created_workspace(&pending).expect("a new workspace");
+    let base = std::env::current_dir().expect("cwd");
+    assert_eq!(cwd, Some(base.join("docs").as_path()));
+    assert_eq!(
+        surface_params["file"]
+            .as_str()
+            .map(std::path::PathBuf::from),
+        Some(base.join("docs").join("notes.md"))
+    );
+
+    let pending = open_locally(false, local, FileDispatchOrigin::User);
+    assert!(
+        opens_tab(&pending) && !creates_workspace(&pending),
+        "{pending:?}"
+    );
+    let first_pane = |engine: &crate::core::CoreState| {
+        let workspace = engine.workspace_at(0).expect("workspace");
+        FileResultPlace::Pane(workspace.pane_layout().all_pane_ids()[0])
     };
-    let pending = open_locally(true, outside, FileDispatchOrigin::User);
-    assert!(!creates_workspace(&pending), "{pending:?}");
-    // 에이전트 요청은 활성 workspace 를 바꾸지 않는다.
-    let pending = open_locally(true, downloaded, FileDispatchOrigin::Agent);
-    assert!(!creates_workspace(&pending), "{pending:?}");
+    let pending = open_locally_at(true, local, FileDispatchOrigin::User, first_pane);
+    assert!(
+        creates_workspace(&pending) && !opens_tab(&pending),
+        "{pending:?}"
+    );
+    let pending = open_locally_at(false, local, FileDispatchOrigin::User, first_pane);
+    assert!(
+        opens_tab(&pending) && !creates_workspace(&pending),
+        "{pending:?}"
+    );
+}
+
+/// 에이전트·확인 안 된 plugin 요청도 같은 자리에서 새 workspace 를 만들되 에이전트 출처로 보낸다. 완료가
+/// 사용자 출처에서만 선택을 옮기므로(journal completion) 사용자 포커스는 그대로다.
+#[test]
+fn an_agent_open_on_an_active_mirror_does_not_move_focus() {
+    let local = || std::path::PathBuf::from("/tmp/fhfall/agent.md");
+    for origin in [
+        FileDispatchOrigin::Agent,
+        FileDispatchOrigin::PluginUnverified,
+    ] {
+        let pending = open_locally(true, local, origin);
+        assert!(!opens_tab(&pending), "{origin:?} {pending:?}");
+        let (request, ..) = created_workspace(&pending).expect("a new workspace");
+        assert!(request.origin.is_agent(), "{origin:?} {:?}", request.origin);
+    }
+}
+
+/// workspace 가 하나도 없으면 탭을 열 pane 이 없으므로 새 workspace 를 만든다.
+#[test]
+fn an_open_with_no_workspace_goes_to_a_new_workspace() {
+    let (mut core, _) = build_test_core();
+    let (mut state, mut engine_session) =
+        crate::state::tests::test_state_from_model(crate::state::tests::test_model(Vec::new()));
+    let mut engine = engine_session.borrow_mut();
+    assert!(engine.workspaces().is_empty());
+    register_kind(&engine, "com.tasty.markdown", "markdown");
+    install_handler(
+        &engine,
+        "com.tasty.markdown",
+        serde_json::json!({"kind": "open_surface", "surface_kind": "markdown", "param_key": "file"}),
+    );
+    // 창이 있는 채 workspace 가 0개인 장면을 식별 완료부터 지난다.
+    apply_identify_result(
+        &mut core,
+        &mut state,
+        &mut engine,
+        FileTarget::new("/tmp/fhfall/empty.md"),
+        Some(DetectorId::new("remote-test")),
+        None,
+        crate::file::dispatch::FileDispatchPolicy {
+            dispatch_origin: FileDispatchOrigin::User,
+            ignore_size_limit: false,
+            run: None,
+            result_place: Default::default(),
+        },
+    );
+    let pending = state.take_pending_intents();
+    assert!(!opens_tab(&pending), "{pending:?}");
+    let (request, _, _, cwd, _) = created_workspace(&pending).expect("a new workspace");
+    assert!(request.origin.is_user());
+    assert_eq!(cwd, Some(std::path::Path::new("/tmp/fhfall")));
+}
+
+/// 탭이 아닌 생성(분할) 초안을 골라 두었으면 그 자리에 탭을 열 수 없어 새 workspace 를 만든다. URL 은 로컬
+/// 파일이 아니라 mirror 만으로는 새 workspace 를 만들지 않고, 새 workspace 의 cwd 도 없다.
+#[test]
+fn a_non_tab_draft_sends_the_open_to_a_new_workspace() {
+    let url = || crate::file::dispatch::DispatchTarget::Url("https://example.com/a".into());
+    let url_surface = || HandlerAction::OpenSurface {
+        surface_kind: "html".into(),
+        param_key: crate::file::dispatch::URL_SURFACE_PARAM_KEY.into(),
+    };
+    let split_pane = |anchor| tasty_ipc::stream::StructuralOp::SplitPane {
+        anchor_surface_id: anchor,
+        direction: tasty_ipc::stream::SplitAxis::Vertical,
+        surface_kind: "terminal".into(),
+        params: serde_json::json!({}),
+        inherit_cwd: None,
+    };
+    let new_tab = |anchor| tasty_ipc::stream::StructuralOp::NewTab {
+        anchor_surface_id: anchor,
+        surface_kind: "terminal".into(),
+        params: serde_json::json!({}),
+        inherit_cwd: None,
+    };
+    let run = |op: Option<fn(u32) -> tasty_ipc::stream::StructuralOp>| {
+        let (mut core, _) = build_test_core();
+        let (mut state, mut engine_session) = crate::state::tests::test_mirror_state();
+        let mut engine = engine_session.borrow_mut();
+        let _draft = op.map(|op| {
+            crate::state::tests::select_pending_draft_for(&mut state, &engine.read(), op)
+        });
+        execute_open(&mut core, &mut state, &mut engine, url_surface(), url())
+    };
+    let pending = run(Some(split_pane));
+    assert!(!opens_tab(&pending), "{pending:?}");
+    let (_, kind, surface_params, cwd, _) = created_workspace(&pending).expect("a new workspace");
+    assert_eq!(kind, "html");
+    assert_eq!(surface_params["url"], "https://example.com/a");
+    assert_eq!(cwd, None);
+    for op in [None, Some(new_tab as fn(u32) -> _)] {
+        let pending = run(op);
+        assert!(
+            opens_tab(&pending) && !creates_workspace(&pending),
+            "{pending:?}"
+        );
+    }
+}
+
+/// 고른 핸들러는 picker 를 띄운 자리가 아니라 실행할 때 판정한다. mirror pane 을 결과 자리로 실은 로컬 파일을
+/// picker 에서 고른 탭 핸들러로 열면 새 workspace 가 생기고, 요청의 run 이 그 생성 요청에 실린다.
+#[test]
+fn a_picked_tab_handler_for_a_local_file_on_a_mirror_pane_opens_a_new_workspace() {
+    use crate::file::dispatch::FileResultPlace;
+    let (mut core, _) = build_test_core();
+    let (mut state, mut engine_session) = crate::state::tests::test_mirror_state();
+    let mut engine = engine_session.borrow_mut();
+    register_kind(&engine, "com.tasty.markdown", "markdown");
+    install_handler(
+        &engine,
+        "com.tasty.markdown",
+        serde_json::json!({"kind": "open_surface", "surface_kind": "markdown", "param_key": "file"}),
+    );
+    let pane = engine
+        .workspace_at(0)
+        .expect("mirror workspace")
+        .pane_layout()
+        .all_pane_ids()[0];
+    let run = crate::request_runs::begin("file_handler.dispatch", None, serde_json::Value::Null);
+    crate::file::dispatch::apply_file_picker_result(
+        &mut core,
+        &mut state,
+        &mut engine,
+        crate::file::dispatch::DispatchTarget::File(FileTarget::new("/tmp/fhfall/picked.md")),
+        crate::state::FileHandlerPickerResult::Selected(HandlerId::new("com.tasty.markdown/open")),
+        None,
+        crate::file::dispatch::FileDispatchPolicy {
+            dispatch_origin: FileDispatchOrigin::User,
+            ignore_size_limit: false,
+            run: Some(run),
+            result_place: FileResultPlace::Pane(pane),
+        },
+    );
+    let pending = state.take_pending_intents();
+    assert!(!opens_tab(&pending), "{pending:?}");
+    let (request, kind, _, cwd, _) = created_workspace(&pending).expect("a new workspace");
+    assert_eq!(kind, "markdown");
+    assert_eq!(cwd, Some(std::path::Path::new("/tmp/fhfall")));
+    assert_eq!(request.completion, Some(run));
+}
+
+/// 입력이 정한 pane 은 활성 workspace 가 아니라 그 pane 의 workspace 로 판정하고, 자리를 정하지 않은 요청은
+/// 활성 workspace 로 판정한다. 로컬 workspace 와 mirror workspace 를 함께 두고 활성을 바꿔 가며 본다.
+#[test]
+fn the_place_is_judged_by_its_own_workspace_not_the_active_one() {
+    use crate::file::dispatch::FileResultPlace;
+    let (mut core, _) = build_test_core();
+    let (mut state, mut engine_session) = crate::state::tests::test_state();
+    let mut engine = engine_session.borrow_mut();
+    let local_pane = engine
+        .workspace_at(0)
+        .expect("local workspace")
+        .pane_layout()
+        .all_pane_ids()[0];
+    let mirror_pane = crate::state::tests::add_mirror_test_workspace(&mut state, &mut engine);
+    let mut open = |state: &mut crate::state::RequestContext,
+                    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+                    place| {
+        execute_open_at(
+            &mut core,
+            state,
+            engine,
+            open_surface("markdown"),
+            crate::file::dispatch::DispatchTarget::File(FileTarget::new("/tmp/fhfall/mixed.md")),
+            place,
+        )
+    };
+    // 활성은 mirror 다.
+    let pending = open(&mut state, &mut engine, FileResultPlace::Pane(local_pane));
+    assert!(
+        opens_tab(&pending) && !creates_workspace(&pending),
+        "{pending:?}"
+    );
+    let pending = open(&mut state, &mut engine, FileResultPlace::Unbound);
+    assert!(
+        creates_workspace(&pending) && !opens_tab(&pending),
+        "{pending:?}"
+    );
+    // 활성을 로컬로 바꾼다.
+    state.set_active_workspace_index(&engine.read(), 0);
+    let pending = open(&mut state, &mut engine, FileResultPlace::Pane(mirror_pane));
+    assert!(
+        creates_workspace(&pending) && !opens_tab(&pending),
+        "{pending:?}"
+    );
+    let pending = open(&mut state, &mut engine, FileResultPlace::Unbound);
+    assert!(
+        opens_tab(&pending) && !creates_workspace(&pending),
+        "{pending:?}"
+    );
+}
+
+/// 사용자 요청으로 origin·결과 자리 없이 핸들러를 바로 실행하고 쌓인 요청을 돌려준다.
+fn execute_open(
+    core: &mut crate::app::services::AppServices,
+    state: &mut crate::state::RequestContext,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    action: HandlerAction,
+    target: crate::file::dispatch::DispatchTarget,
+) -> Vec<crate::intent::DispatchedIntent> {
+    execute_open_at(core, state, engine, action, target, Default::default())
+}
+
+/// [`execute_open`] 과 같고 결과 자리를 준다.
+fn execute_open_at(
+    core: &mut crate::app::services::AppServices,
+    state: &mut crate::state::RequestContext,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    action: HandlerAction,
+    target: crate::file::dispatch::DispatchTarget,
+    result_place: crate::file::dispatch::FileResultPlace,
+) -> Vec<crate::intent::DispatchedIntent> {
+    assert!(crate::file::dispatch::execute_handler_action(
+        core,
+        state,
+        engine,
+        &handler(action),
+        &target,
+        None,
+        crate::file::dispatch::FileDispatchPolicy {
+            dispatch_origin: FileDispatchOrigin::User,
+            ignore_size_limit: false,
+            run: None,
+            result_place,
+        },
+    ));
+    state.take_pending_intents()
 }
 
 /// 받은 파일은 받기를 요청한 mirror 가 정한 자리라 완료 때 활성 workspace 가 로컬이어도 새 로컬

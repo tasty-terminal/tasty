@@ -151,19 +151,6 @@ pub(crate) fn safe_file_name(name: &str) -> String {
     }
 }
 
-/// 다운로드가 만든 파일인지. 받은 파일을 여는 핸들러가 탭을 어디에 만들지 정할 때 쓴다.
-pub(crate) fn is_downloaded_file(path: &Path) -> bool {
-    inside(&run_root(), path)
-}
-
-/// `..` 로 폴더 밖을 가리키는 경로는 안으로 보지 않는다.
-fn inside(root: &Path, path: &Path) -> bool {
-    path.starts_with(root)
-        && !path
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-}
-
 impl Client {
     pub(crate) fn new(root: PathBuf) -> Self {
         Self {
@@ -176,9 +163,13 @@ impl Client {
         }
     }
 
+    /// `..` 로 폴더 밖을 가리키는 경로는 안으로 보지 않는다.
     #[cfg(test)]
     pub(crate) fn owns(&self, path: &Path) -> bool {
-        inside(&self.root, path)
+        path.starts_with(&self.root)
+            && !path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
     }
 
     /// 다운로드를 시작한다. 서버가 기능을 알리지 않았거나 연결되지 않았으면 바로 실패를 돌려준다.

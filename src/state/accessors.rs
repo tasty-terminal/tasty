@@ -157,6 +157,16 @@ impl RequestContext {
             .is_some()
     }
 
+    /// 골라 둔 생성 대기 초안이 새 탭이 아닌 생성(surface·pane 분할)인지. 그 초안 자리에는 탭을 열 수 없다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn non_tab_draft_selected(&self, engine: &CoreState) -> bool {
+        self.attach_pending
+            .selected(engine, &self.navigation)
+            .is_some_and(|entry| {
+                !matches!(entry.creation, Some(super::attach_pending::Creation::Tab))
+            })
+    }
+
     pub fn focused_surface_id(&self, engine: &CoreState) -> Option<u32> {
         #[cfg(feature = "gui")]
         if self

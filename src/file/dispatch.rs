@@ -473,13 +473,18 @@ pub fn execute_handler_action(
             // 이유: 파일 크기 확인은 plugin이 맡으므로 호환 인자를 여기서는 사용하지 않는다.
             let _ = ignore_size_limit;
 
-            let params = open_surface_params(param_key, target);
-            if origin_surface_id.is_none()
-                && dispatch_origin == FileDispatchOrigin::User
-                && opens_in_new_local_workspace(state, engine, target, result_place)
+            if origin_surface_id.is_none() && cannot_open_here(state, engine, target, result_place)
             {
-                return open_in_new_local_workspace(state, surface_kind, params, run);
+                return open_in_new_local_workspace(
+                    state,
+                    surface_kind,
+                    param_key,
+                    target,
+                    dispatch_origin,
+                    run,
+                );
             }
+            let params = open_surface_params(param_key, target);
             open_surface_tab(
                 core,
                 state,
@@ -684,47 +689,63 @@ pub(crate) fn open_surface_tab(
     true
 }
 
-/// 원격에서 받은 파일을 mirror workspace 의 탭으로 열면 탭이 원격으로 forward 되어 로컬 임시 경로가
-/// 원격에서 열리지 않는다. 그래서 새 로컬 workspace 를 만든다
-/// ([원격 attach (Remote attach)](../../docs/features/remote-attach/index.md)의 "다운로드 후 실행").
-/// 받기를 요청한 mirror 가 정한 자리면 늘 새 workspace 다. 입력이 정한 pane 이면 그 pane 의 workspace 를,
-/// 자리를 정하지 않은 요청이면 활성 workspace 를 본다.
+/// origin 없이 탭을 여는 핸들러를 결과 자리에서 열 수 없는지. 열 수 없으면 새 로컬 workspace 를 만들어 연다
+/// ([파일 핸들러 (File handler)](../../docs/features/file-handler/index.md)의 "열 수 없는 자리").
+/// mirror workspace 의 탭은 원격으로 forward 되므로 로컬 파일을 열 수 없다. 받기를 요청한 mirror 가 정한
+/// 자리(받은 파일)는 늘 새 workspace 다. 입력이 정한 pane 은 그 pane 의 workspace 를 보고, 그 pane 이
+/// 사라졌으면 여기서 바꾸지 않는다(해석이 버린다). 자리를 정하지 않은 요청은 지금 선택을 본다.
 #[cfg(feature = "gui")]
-fn opens_in_new_local_workspace(
+fn cannot_open_here(
     state: &RequestContext,
     engine: &EngineMut<'_>,
     target: &DispatchTarget,
     result_place: FileResultPlace,
 ) -> bool {
-    let DispatchTarget::File(file) = target else {
-        return false;
-    };
-    if !crate::remote::file_download::client::is_downloaded_file(file.as_path()) {
-        return false;
-    }
+    let local_file = matches!(target, DispatchTarget::File(_));
     match result_place {
         FileResultPlace::NewLocalWorkspace => true,
-        FileResultPlace::Pane(pane) => engine
-            .find_workspace_index_for_pane(pane)
-            .and_then(|index| engine.workspace_at(index))
-            .is_some_and(|workspace| workspace.mirror),
+        FileResultPlace::Pane(pane) => {
+            local_file
+                && engine
+                    .find_workspace_index_for_pane(pane)
+                    .and_then(|index| engine.workspace_at(index))
+                    .is_some_and(|workspace| workspace.mirror)
+        }
+        // focused_pane 은 workspace 가 없으면 None 이라 active_workspace 보다 먼저 본다.
         FileResultPlace::Unbound => {
-            !engine.workspaces().is_empty() && state.active_workspace(engine).mirror
+            state.focused_pane(engine).is_none()
+                || local_file && state.active_workspace(engine).mirror
+                || state.non_tab_draft_selected(engine)
         }
     }
 }
 
-/// 이름 없이(자동 이름) 일반 로컬 workspace 를 만들고 첫 surface 로 연다. 만든 workspace 가 활성화되므로
-/// 사용자 요청에서만 쓴다. 다운로드는 사용자만 시작한다.
+/// 이름 없이(자동 이름) 일반 로컬 workspace 를 만들고 첫 surface 로 연다. cwd 는 파일의 상위 폴더이고 URL 이면
+/// 없다. 요청 출처를 그대로 실어서 에이전트 요청은 만든 workspace 로 선택을 옮기지 않는다.
 #[cfg(feature = "gui")]
 fn open_in_new_local_workspace(
     state: &mut RequestContext,
     surface_kind: &str,
-    params: serde_json::Value,
+    param_key: &str,
+    target: &DispatchTarget,
+    dispatch_origin: FileDispatchOrigin,
     run: Option<u64>,
 ) -> bool {
+    // 상대 경로는 파일을 읽는 기준(프로세스 cwd)으로 한 번 절대화해 인자와 cwd 에 함께 쓴다. 상대 인자와
+    // 절대 cwd 를 섞으면 cwd 를 기준으로 인자를 푸는 kind 가 다른 파일을 연다.
+    let target = match target {
+        DispatchTarget::File(file) => DispatchTarget::File(crate::file::format::FileTarget::new(
+            std::path::absolute(file.as_path()).unwrap_or_else(|_| file.as_path().to_path_buf()),
+        )),
+        DispatchTarget::Url(url) => DispatchTarget::Url(url.clone()),
+    };
+    let cwd = match &target {
+        DispatchTarget::File(file) => file.as_path().parent().map(std::path::Path::to_path_buf),
+        DispatchTarget::Url(_) => None,
+    };
+    let params = open_surface_params(param_key, &target);
     let intent = crate::app::command::DomainIntent::CreateWorkspace {
-        cwd: None,
+        cwd,
         kind: surface_kind.to_string(),
         surface_params: params,
         name: None,
@@ -732,7 +753,15 @@ fn open_in_new_local_workspace(
         description: None,
         category: None,
     };
-    state.dispatch_intent(intent.from_user_menu("file_dispatch").with_completion(run));
+    state.dispatch_intent(
+        match dispatch_origin {
+            FileDispatchOrigin::User => intent.from_user_menu("file_dispatch"),
+            FileDispatchOrigin::Agent | FileDispatchOrigin::PluginUnverified => {
+                intent.from_agent_ipc()
+            }
+        }
+        .with_completion(run),
+    );
     true
 }
 

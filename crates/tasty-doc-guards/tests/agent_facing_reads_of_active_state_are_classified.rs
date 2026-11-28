@@ -124,7 +124,7 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
         "src/file/dispatch.rs",
         CompatibilityDefault,
         2,
-        "결과 자리(result_place)를 정하지 않은 파일 요청만 처리할 때 선택 pane과 surface에 열고, 받은 파일이면 활성 workspace가 mirror인지 본다. 입력이 pane이나 새 로컬 workspace를 정했으면 그 자리를 쓴다",
+        "결과 자리(result_place)를 정하지 않은 파일 요청만 처리할 때 선택 pane과 surface에 열고, 로컬 파일이면 활성 workspace가 mirror인지 보아 열 수 없으면 새 로컬 workspace에 연다. 입력이 pane이나 새 로컬 workspace를 정했으면 그 자리를 쓴다",
     ),
     (
         "src/file/dispatch.rs",
