@@ -1,5 +1,6 @@
 //! 시험이 프로세스 종료를 확인하는 판정과, 시험이 실패해도 띄운 프로세스를 남기지 않는 가드.
-//! 판정은 한 번 true가 되면 false로 돌아가지 않는다.
+//! 판정은 PID 만 본다. 끝난 프로세스의 PID 가 다른 프로세스에 다시 쓰이면 true 가 false 로 돌아갈
+//! 수 있다.
 
 use std::process::Child;
 #[cfg(target_os = "linux")]
@@ -165,21 +166,28 @@ impl Drop for HostRole {
     }
 }
 
-/// 시험이 알게 된, 직접 자식이 아닌 프로세스. 버려질 때 남은 것을 SIGKILL 로 끝낸다.
+/// 시험이 알게 된, 직접 자식이 아닌 프로세스와 그 시작 시각. 버려질 때 같은 프로세스(PID 와 시작
+/// 시각이 같다)가 아직 끝나지 않았으면 SIGKILL 로 끝낸다. 넣을 때 시작 시각을 읽지 못한 PID 는
+/// 남겨 둔다(다른 프로세스를 끝내는 것보다 남기는 편이 안전하다). 확인과 신호 사이에 대상이 끝나고
+/// PID 가 다시 쓰이는 짧은 틈은 막지 않는다.
 #[derive(Default)]
-pub(crate) struct Leftovers(Vec<u32>);
+pub(crate) struct Leftovers(Vec<(u32, Option<u64>)>);
 
 impl Leftovers {
     pub(crate) fn push(&mut self, pid: u32) {
-        self.0.push(pid);
+        self.0
+            .push((pid, tasty_agent::platform::process_start::start_time(pid)));
     }
 }
 
 impl Drop for Leftovers {
     fn drop(&mut self) {
-        for &pid in &self.0 {
-            if !gone(pid) {
-                // SAFETY: 이 시험이 띄운 프로세스가 만든 프로세스에만 보낸다. 정수 인자만 넘긴다.
+        for &(pid, started_at) in &self.0 {
+            let same = started_at.is_some()
+                && tasty_agent::platform::process_start::start_time(pid) == started_at;
+            if same && !gone(pid) {
+                // SAFETY: 이 시험이 띄운 프로세스가 만든, 시작 시각까지 같은 프로세스에만 보낸다. 정수
+                // 인자만 넘긴다.
                 unsafe { libc::kill(pid as i32, libc::SIGKILL) };
             }
         }
@@ -233,4 +241,39 @@ fn dropping_an_unreaped_group_leader_ends_the_rest_of_its_group() {
     });
     drop(leftovers);
     assert!(ended, "그룹 리더를 버린 뒤 구성원 {member} 가 남았다");
+}
+
+/// 남은 프로세스는 시작 시각까지 같을 때만 끝낸다. 시작 시각이 다르면 PID 가 다시 쓰인 것으로 보고 둔다.
+#[test]
+fn leftovers_end_only_the_process_with_the_recorded_start_time() {
+    use std::time::{Duration, Instant};
+    let spawn = || {
+        std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("spawn sleep")
+    };
+    let (mut other, mut same) = (spawn(), spawn());
+    let start = |pid| tasty_agent::platform::process_start::start_time(pid).expect("start time");
+    let other_start = start(other.id());
+    drop(Leftovers(vec![
+        (other.id(), Some(other_start.wrapping_add(1))),
+        (same.id(), Some(start(same.id()))),
+    ]));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let same_ended =
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
+            matches!(same.try_wait(), Ok(Some(_)))
+        });
+    let other_alive = matches!(other.try_wait(), Ok(None));
+    for child in [&mut other, &mut same] {
+        if let Err(e) = child.kill() {
+            tracing::warn!("kill test child {}: {e}", child.id());
+        }
+        if let Err(e) = child.wait() {
+            tracing::warn!("reap test child {}: {e}", child.id());
+        }
+    }
+    assert!(other_alive, "a pid whose start time changed was killed");
+    assert!(same_ended, "the recorded process was left running");
 }
