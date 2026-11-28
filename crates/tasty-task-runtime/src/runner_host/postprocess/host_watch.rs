@@ -27,7 +27,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 
-/// 감시자를 실행하는 셸. 없으면 호출자가 리더만 호스트 수명에 묶는다.
+/// 감시자를 실행하는 셸. 없으면 Linux 는 호출자가 리더만 호스트 수명에 묶고, macOS 는 묶지 않는다.
 const SHELL: &str = "/bin/sh";
 
 /// SIGTERM 뒤 SIGKILL 까지 기다리는 시간(초). 같은 뜻(그룹 SIGTERM 뒤 SIGKILL 까지)으로 쓰는
