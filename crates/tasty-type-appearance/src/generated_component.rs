@@ -6226,12 +6226,6 @@ impl crate::theme::Theme {
         LogicalPx((12.0 * self.ui_zoom).round())
     }
 
-    /// `component.switch-track-bg` → `{semantic.border-control}`
-    #[inline]
-    pub fn switch_track_bg(&self) -> HexColor {
-        self.border_control()
-    }
-
     /// `component.switch-track-bg-on` → `{semantic.accent-primary}`
     #[inline]
     pub fn switch_track_bg_on(&self) -> HexColor {
@@ -6242,12 +6236,6 @@ impl crate::theme::Theme {
     #[inline]
     pub fn switch_track_height(&self) -> LogicalPx {
         LogicalPx((16.0 * self.ui_zoom).round())
-    }
-
-    /// `component.switch-track-raised-bg` → `{semantic.border-control-raised}`
-    #[inline]
-    pub fn switch_track_raised_bg(&self) -> HexColor {
-        self.border_control_raised()
     }
 
     /// `component.switch-track-width` → `{primitive.size-28}` = 28px

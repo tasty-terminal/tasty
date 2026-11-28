@@ -9,7 +9,7 @@
 
 use crate::color::HexColor;
 pub use crate::generated_ink_grounds::InkTarget;
-use crate::generated_ink_grounds::{CELLS, GROUNDS, PROTECTED};
+use crate::generated_ink_grounds::{CELLS, GROUNDS};
 use crate::state_ink::{BLACK, CSS_TRANSPARENT, WHITE};
 use crate::theme::{Theme, mix_srgb_premultiplied};
 
@@ -104,18 +104,13 @@ pub(crate) struct Fit {
 }
 
 /// 정본 `v`가 모든 칸을 통과하지 못할 때 가장 작은 `t`를 찾는다. band 극을 먼저, 그다음 반대 극을 본다.
-/// `accept`가 거절한 후보는 쓰지 않는다. 어느 극으로도 안 되면 `None`이다.
-pub(crate) fn search(
-    v: HexColor,
-    cells: &[(HexColor, f64)],
-    is_light: bool,
-    accept: impl Fn(HexColor) -> bool,
-) -> Option<Fit> {
+/// 어느 극으로도 안 되면 `None`이다.
+pub(crate) fn search(v: HexColor, cells: &[(HexColor, f64)], is_light: bool) -> Option<Fit> {
     let first = Pole::for_band(is_light);
     [first, first.opposite()].into_iter().find_map(|pole| {
         (1..=100u8).find_map(|t| {
             let value = toward(v, t, pole);
-            (fits(value, cells) && accept(value)).then_some(Fit { value, t, pole })
+            fits(value, cells).then_some(Fit { value, t, pole })
         })
     })
 }
@@ -149,7 +144,7 @@ pub type Read = fn(&Theme) -> HexColor;
 pub enum Layer {
     /// Theme 접근자·필드를 그대로 읽는다.
     Read(Read),
-    /// 바탕이기도 한 대상 잉크. 먼저 맞춘 값(없으면 정본)을 쓴다.
+    /// 바탕이기도 한 대상 잉크. 바탕은 보정 전 정본 값을 읽는다(page `RULES.md` §11 Order).
     Target(InkTarget),
 }
 
@@ -256,35 +251,22 @@ fn canonical(target: InkTarget, theme: &Theme) -> HexColor {
     }
 }
 
-/// 층 하나의 색. `pending`은 시험 중인 대상 후보다.
-fn layer_color(
-    theme: &Theme,
-    layer: Layer,
-    fit: &InkFit,
-    pending: Option<(InkTarget, HexColor)>,
-) -> HexColor {
+/// 층 하나의 색. 바탕이기도 한 대상은 보정 전 정본 값이다.
+fn layer_color(theme: &Theme, layer: Layer) -> HexColor {
     match layer {
         Layer::Read(read) => read(theme),
-        Layer::Target(t) => match pending {
-            Some((p, c)) if p == t => c,
-            _ => fit.values[t as usize].unwrap_or_else(|| canonical(t, theme)),
-        },
+        Layer::Target(t) => canonical(t, theme),
     }
 }
 
 /// 바탕 하나를 위층부터 처음 만나는 불투명 층까지 합성한다. 불투명 층이 없으면 `None`이다.
-fn ground_color(
-    theme: &Theme,
-    ground: u16,
-    fit: &InkFit,
-    pending: Option<(InkTarget, HexColor)>,
-) -> Option<HexColor> {
+fn ground_color(theme: &Theme, ground: u16) -> Option<HexColor> {
     let mut stack = [CSS_TRANSPARENT; MAX_GROUND_DEPTH];
     let mut depth = 0;
     let mut cur = Some(ground);
     while let Some(g) = cur {
         let (_, layer, parent) = GROUNDS[usize::from(g)];
-        let top = layer_color(theme, layer, fit, pending);
+        let top = layer_color(theme, layer);
         if top.a() == u8::MAX {
             return Some(
                 stack[..depth]
@@ -300,57 +282,19 @@ fn ground_color(
     None
 }
 
-/// `ground`의 부모 사슬에 `target`인 층이 있는지.
-fn chain_has_target(ground: u16, target: InkTarget) -> bool {
-    let mut cur = Some(ground);
-    for _ in 0..MAX_GROUND_DEPTH {
-        let Some(g) = cur else { return false };
-        let (_, layer, parent) = GROUNDS[usize::from(g)];
-        if matches!(layer, Layer::Target(t) if t == target) {
-            return true;
-        }
-        cur = parent;
-    }
-    false
-}
-
-/// 바탕이기도 한 `target` 위의 보호 칸 중 정본 바탕에서 통과하던 칸.
-fn protected_cells(theme: &Theme, target: InkTarget) -> Vec<(HexColor, u16, f64)> {
-    let canonical_fit = InkFit::empty();
-    PROTECTED
-        .iter()
-        .filter(|(_, g, _)| chain_has_target(*g, target))
-        .filter_map(|&(ink, g, grade)| {
-            let ground = ground_color(theme, g, &canonical_fit, None)?;
-            passes(contrast(ink(theme), ground), grade).then_some((ink(theme), g, grade))
-        })
-        .collect()
-}
-
-/// 대상 하나를 맞춰 `fit`에 쓴다. 바탕은 지금까지 맞춘 값으로 잰다.
-fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget, ground_target: bool) {
+/// 대상 하나를 맞춰 `fit`에 쓴다. 바탕은 보정 전 정본 값으로 잰다.
+fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
     let v = canonical(target, theme);
     let cells: Vec<(u16, HexColor, f64)> = CELLS
         .iter()
         .filter(|(t, _, _)| *t == target)
-        .filter_map(|&(_, g, grade)| Some((g, ground_color(theme, g, fit, None)?, grade)))
+        .filter_map(|&(_, g, grade)| Some((g, ground_color(theme, g)?, grade)))
         .collect();
     let measured: Vec<(HexColor, f64)> = cells.iter().map(|&(_, c, grade)| (c, grade)).collect();
     if fits(v, &measured) {
         return;
     }
-    let keep = if ground_target {
-        protected_cells(theme, target)
-    } else {
-        Vec::new()
-    };
-    let accept = |cand: HexColor| {
-        keep.iter().all(|&(ink, g, grade)| {
-            ground_color(theme, g, fit, Some((target, cand)))
-                .is_some_and(|ground| passes(contrast(ink, ground), grade))
-        })
-    };
-    let outcome = match search(v, &measured, theme.is_light, accept) {
+    let outcome = match search(v, &measured, theme.is_light) {
         Some(found) => {
             fit.values[target as usize] = Some(found.value);
             InkFitOutcome::Fitted {
@@ -374,23 +318,11 @@ fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget, ground_target:
     });
 }
 
-/// 대상 전부를 두 단계로 맞춘다. 바탕이기도 한 대상을 먼저 맞추고, 다른 대상은 그 결과 위에서 잰다.
+/// 대상 전부를 맞춘다. 바탕은 모두 정본 값이라 맞추는 순서는 결과를 바꾸지 않는다.
 pub(crate) fn fit(theme: &Theme) -> InkFit {
     let mut fit = InkFit::empty();
-    let ground_targets: Vec<InkTarget> = GROUNDS
-        .iter()
-        .filter_map(|(_, layer, _)| match layer {
-            Layer::Target(t) => Some(*t),
-            Layer::Read(_) => None,
-        })
-        .collect();
-    for &t in &ground_targets {
-        fit_target(theme, &mut fit, t, true);
-    }
     for t in InkTarget::ALL {
-        if !ground_targets.contains(&t) {
-            fit_target(theme, &mut fit, t, false);
-        }
+        fit_target(theme, &mut fit, t);
     }
     fit
 }
@@ -447,9 +379,9 @@ mod tests {
     #[test]
     fn the_band_pole_wins_when_both_poles_fit() {
         let cells = [(hex!("#777777"), GRADE_NON_TEXT)];
-        let dark = search(hex!("#777777"), &cells, false, |_| true).expect("dark fits");
+        let dark = search(hex!("#777777"), &cells, false).expect("dark fits");
         assert_eq!((dark.pole, dark.t), (Pole::White, 69));
-        let light = search(hex!("#777777"), &cells, true, |_| true).expect("light fits");
+        let light = search(hex!("#777777"), &cells, true).expect("light fits");
         assert_eq!((light.pole, light.t), (Pole::Black, 61));
     }
 
@@ -458,7 +390,7 @@ mod tests {
     fn the_opposite_pole_is_tried_after_the_band_pole() {
         let cells = [(hex!("#ffffff"), GRADE_NON_TEXT)];
         for (ink, t) in [(hex!("#aaaaaa"), 13), (hex!("#a8a8a8"), 12)] {
-            let fit = search(ink, &cells, false, |_| true).expect("black fits");
+            let fit = search(ink, &cells, false).expect("black fits");
             assert_eq!((fit.pole, fit.t), (Pole::Black, t), "{ink:?}");
         }
     }
@@ -468,7 +400,7 @@ mod tests {
     fn every_earlier_step_on_the_chosen_pole_fails() {
         let cells = [(hex!("#ffffff"), GRADE_NON_TEXT), (hex!("#eeeeee"), 4.5)];
         let v = hex!("#bbbbbb");
-        let fit = search(v, &cells, true, |_| true).expect("fits");
+        let fit = search(v, &cells, true).expect("fits");
         for t in 1..fit.t {
             assert!(!fits(toward(v, t, fit.pole), &cells), "t={t}");
         }
@@ -478,15 +410,6 @@ mod tests {
     #[test]
     fn no_fit_when_both_poles_fail() {
         let cells = [(hex!("#000000"), 4.5), (hex!("#777777"), 4.5)];
-        assert_eq!(search(hex!("#89dceb"), &cells, false, |_| true), None);
-    }
-
-    /// 거절된 후보는 건너뛴다.
-    #[test]
-    fn rejected_candidates_are_skipped() {
-        let cells = [(hex!("#777777"), GRADE_NON_TEXT)];
-        let free = search(hex!("#777777"), &cells, false, |_| true).expect("fits");
-        let guarded = search(hex!("#777777"), &cells, false, |c| c != free.value).expect("fits");
-        assert!(guarded.t > free.t || guarded.pole != free.pole);
+        assert_eq!(search(hex!("#89dceb"), &cells, false), None);
     }
 }

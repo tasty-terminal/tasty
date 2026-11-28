@@ -1,6 +1,6 @@
 //! 파생 잉크 칸 표(`generated_ink_grounds.rs`)를 생성기를 거치지 않고 page 원본 JSON과 대조한다.
 //! 원본의 matrix·components 칸을 DTCG 순수 별칭과 잉크 별칭 표로 접어 (접근자, 바탕, 등급) 쌍을 만들고,
-//! 대상 접근자 쌍이 생성 표의 칸과 같은지, 고정색 보호 칸이 생성 표와 같은지 본다.
+//! 대상 접근자 쌍이 생성 표의 칸과 같은지, 바탕이기도 한 대상이 두 track인지 본다.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,7 +8,7 @@ use serde_json::Value;
 use tasty_design_tokens::dtcg::{INK_ALIASES, INK_FIT_NON_TARGETS, INK_FIT_TARGETS};
 use tasty_design_tokens::{DTCG_JSON, GROUND_INK_JSON};
 use tasty_themes::{MOCHA_TOML_TEXT, ThemeFile, mocha_fallback_colors};
-use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS, PROTECTED};
+use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS};
 use tasty_type_appearance::ink_fit::Layer;
 use tasty_type_appearance::theme::Theme;
 
@@ -224,69 +224,15 @@ fn direct_mix_grounds_read_their_hand_accessors() {
     }
 }
 
-/// 고정색 보호 칸: 바탕이기도 한 대상 위에 놓이는 대상 밖 잉크 칸이 생성 표의 보호 칸과 같다.
+/// 바탕이기도 한 대상 잉크는 `track`·`track-raised` 두 바탕이다. 맞춤은 이 바탕을 정본 값으로 읽는다.
 #[test]
-fn the_protected_cells_are_the_fixed_inks_on_a_ground_target() {
-    let rules = rules();
-    let parents: BTreeMap<String, Option<String>> = rules["grounds"]
-        .as_array()
-        .expect("grounds")
-        .iter()
-        .map(|g| {
-            let parent = g["parents"]
-                .as_array()
-                .and_then(|p| p.first())
-                .and_then(Value::as_str);
-            (
-                g["id"].as_str().expect("id").to_string(),
-                parent.map(str::to_string),
-            )
-        })
-        .collect();
+fn the_ground_targets_are_the_two_tracks() {
     let ground_targets: BTreeSet<&str> = GROUNDS
         .iter()
         .filter(|(_, layer, _)| matches!(layer, Layer::Target(_)))
         .map(|(id, _, _)| *id)
         .collect();
-    assert_eq!(
-        ground_targets,
-        BTreeSet::from(["track", "track-raised"]),
-        "the grounds that are fitted inks"
-    );
-    let on_target = |ground: &str| {
-        let mut cur = Some(ground.to_string());
-        std::iter::from_fn(|| {
-            let g = cur.take()?;
-            cur = parents.get(&g).cloned().flatten();
-            Some(g)
-        })
-        .take(MAX_ALIAS_DEPTH)
-        .any(|g| ground_targets.contains(g.as_str()))
-    };
-    let targets: BTreeSet<&str> = INK_FIT_TARGETS.iter().copied().collect();
-    let protected: BTreeSet<Pair> = source_pairs()
-        .into_iter()
-        .filter(|(n, g, _)| !targets.contains(n.as_str()) && on_target(g))
-        .collect();
-    let want = BTreeSet::from([(
-        "control_thumb_raised".to_string(),
-        "track-raised".to_string(),
-        grade_key(3.0),
-    )]);
-    assert_eq!(protected, want);
-
-    let th = mocha();
-    let generated: Vec<(String, String)> = PROTECTED
-        .iter()
-        .map(|&(ink, g, grade)| {
-            assert_eq!(ink(&th), th.control_thumb_raised(), "the protected ink");
-            (GROUNDS[usize::from(g)].0.to_string(), grade_key(grade))
-        })
-        .collect();
-    assert_eq!(
-        generated,
-        vec![("track-raised".to_string(), grade_key(3.0))]
-    );
+    assert_eq!(ground_targets, BTreeSet::from(["track", "track-raised"]));
 }
 
 type Read = fn(&Theme) -> tasty_type_appearance::color::HexColor;

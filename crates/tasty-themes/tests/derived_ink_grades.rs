@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use tasty_themes::{LATTE_TOML_TEXT, MOCHA_TOML_TEXT, ThemeFile, mocha_fallback_colors};
 use tasty_type_appearance::color::HexColor;
-use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS, PROTECTED};
+use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS};
 use tasty_type_appearance::ink_fit::{InkFitOutcome, InkTarget, Layer, Pole};
 use tasty_type_appearance::theme::{Theme, ThemeColors};
 
@@ -106,18 +106,16 @@ fn four(ratio: f64) -> String {
     format!("{ratio:.4}")
 }
 
-/// 바탕 하나: 위층부터 처음 만나는 불투명 층까지 합성한다. `swap`은 바탕이기도 한 대상의 값을 바꿔 본다.
-fn ground_with(th: &Theme, ground: u16, swap: Option<(InkTarget, HexColor)>) -> Option<HexColor> {
+/// 바탕 하나: 위층부터 처음 만나는 불투명 층까지 합성한다. 바탕이기도 한 대상은 보정 전 정본 값이다
+/// (page `RULES.md` §11 Order).
+fn ground(th: &Theme, ground: u16) -> Option<HexColor> {
     let mut layers = Vec::new();
     let mut cur = Some(ground);
     for _ in 0..MAX_DEPTH {
         let (_, layer, parent) = GROUNDS[usize::from(cur?)];
         let top = match layer {
             Layer::Read(read) => read(th),
-            Layer::Target(t) => match swap {
-                Some((s, c)) if s == t => c,
-                _ => public(t)(th),
-            },
+            Layer::Target(t) => th.canonical_ink(t),
         };
         if top.a() == u8::MAX {
             return Some(
@@ -131,10 +129,6 @@ fn ground_with(th: &Theme, ground: u16, swap: Option<(InkTarget, HexColor)>) -> 
         cur = parent;
     }
     None
-}
-
-fn ground(th: &Theme, ground: u16) -> Option<HexColor> {
-    ground_with(th, ground, None)
 }
 
 fn ground_id(id: &str) -> u16 {
@@ -380,16 +374,14 @@ fn fitted_inks_meet_every_grade_in_user_palettes() {
         let bad = below(&th);
         assert!(bad.is_empty(), "{name}:\n{}", bad.join("\n"));
     }
-    // 손잡이는 맞춘 `track` 위에서 잰다(정본 `track` 위에서 맞췄다면 공개 `track` 위 1.6274).
+    // 테두리 잉크 `border_control`은 맞춰 옮겨지지만, 꺼진 스위치 트랙은 정본 값으로 칠하고 손잡이는
+    // 그 위에서 잰다(page `RULES.md` §11 Order).
     let th = distinct(false);
-    assert_ne!(
-        th.border_control(),
-        th.canonical_ink(InkTarget::BorderControl)
-    );
-    assert_eq!(
-        four(contrast(th.control_thumb(), th.border_control())),
-        "3.0227"
-    );
+    let canonical = th.canonical_ink(InkTarget::BorderControl);
+    assert_ne!(th.border_control(), canonical);
+    assert_eq!(th.switch_track_bg(), canonical);
+    assert_eq!(ground(&th, ground_id("track")), Some(canonical));
+    assert!(contrast(th.control_thumb(), th.switch_track_bg()) >= 3.0);
 }
 
 /// 제외한 `text_on_accent`는 대상이 아니고 값도 그대로라, U3 `fill-success`의 두 칸이 미달로 남는다.
@@ -493,33 +485,17 @@ fn every_target_moves_in_some_palette() {
     let dark = moved(&distinct(false));
     let light = moved(&distinct(true));
     let raised = moved(&track_raised_case());
-    assert_eq!((dark.len(), light.len()), (42, 42));
-    assert!(!dark.contains("control_thumb"), "the thumb already reads");
     let all: BTreeSet<&str> = dark.iter().chain(&light).chain(&raised).copied().collect();
     let targets: BTreeSet<&str> = InkTarget::ALL.into_iter().map(InkTarget::name).collect();
     assert_eq!(all, targets);
     assert!(!all.contains("text_on_accent"));
 }
 
-/// 보호 칸: 바탕이기도 한 `target`을 `cand`로 바꿨을 때 정본 바탕에서 통과하던 보호 칸이 계속 통과하는지.
-fn keeps_protected(th: &Theme, target: InkTarget, cand: HexColor) -> bool {
-    let canonical = th.canonical_ink(target);
-    PROTECTED.iter().all(|&(ink, g, grade)| {
-        let on = |c| ground_with(th, g, Some((target, c)));
-        let was = on(canonical).is_some_and(|bg| contrast(ink(th), bg) >= grade);
-        !was || on(cand).is_some_and(|bg| contrast(ink(th), bg) >= grade)
-    })
-}
-
-/// 후보가 칸 전부를 통과하는지(바탕이기도 한 대상은 보호 칸도).
+/// 후보가 칸 전부를 통과하는지.
 fn candidate_fits(th: &Theme, target: InkTarget, cand: HexColor) -> bool {
-    let ground_target = GROUNDS
-        .iter()
-        .any(|(_, l, _)| matches!(l, Layer::Target(t) if *t == target));
     cells(th, target)
         .iter()
         .all(|&(_, g, grade)| contrast(cand, g) >= grade)
-        && (!ground_target || keeps_protected(th, target, cand))
 }
 
 /// T3: 맞춘 값은 고른 극의 가장 작은 t이고, 반대 극이면 band 극으로는 어느 t도 안 된다.
@@ -568,36 +544,21 @@ fn each_fit_takes_the_smallest_step_on_its_pole() {
     assert!(checked > 0);
 }
 
-/// T8: 1.5 조건 사례에서 `border_control_raised`는 정본으로 남고 흰 손잡이 대비가 그대로다.
+/// T8: 정본 track 위 판정. `track-raised` 사례에서 테두리 잉크 `border_control_raised`는 자기 칸으로
+/// 맞춰지고, 꺼진 스위치 트랙은 정본 값으로 칠해 흰 손잡이 대비가 그대로다.
 #[test]
-fn the_raised_track_keeps_the_white_thumb_readable() {
+fn the_raised_track_paints_with_the_canonical_border() {
     let th = track_raised_case();
     let target = InkTarget::BorderControlRaised;
-    assert_eq!(th.border_control_raised(), th.canonical_ink(target));
-    let entry = th
-        .ink_fit_record()
-        .iter()
-        .find(|e| e.target == target)
-        .expect("a record for the raised track");
-    let InkFitOutcome::Failed { below } = &entry.outcome else {
-        panic!("{:?}", entry.outcome);
-    };
-    assert_eq!(below.len(), 15, "{below:?}");
-    let ratios: Vec<f64> = below
-        .iter()
-        .map(|id| {
-            let bg = ground(&th, ground_id(id)).expect("opaque ground");
-            contrast(th.border_control_raised(), bg)
-        })
-        .collect();
-    let (lo, hi) = ratios
-        .iter()
-        .fold((f64::MAX, 0.0f64), |(lo, hi), r| (lo.min(*r), hi.max(*r)));
-    assert_eq!(
-        (format!("{lo:.2}"), format!("{hi:.2}")),
-        ("1.06".into(), "1.50".into())
-    );
+    let canonical = th.canonical_ink(target);
+    assert_ne!(th.border_control_raised(), canonical, "the ink moves");
+    assert!(matches!(
+        th.ink_fit_record().iter().find(|e| e.target == target),
+        Some(e) if matches!(e.outcome, InkFitOutcome::Fitted { .. })
+    ));
+    assert_eq!(th.switch_track_raised_bg(), canonical);
     let track = ground(&th, ground_id("track-raised")).expect("opaque track");
+    assert_eq!(track, canonical);
     assert_eq!(four(contrast(th.control_thumb_raised(), track)), "9.7398");
 }
 

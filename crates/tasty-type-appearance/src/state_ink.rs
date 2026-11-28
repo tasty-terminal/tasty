@@ -179,6 +179,20 @@ impl Theme {
         WHITE
     }
 
+    /// 꺼진 스위치 트랙. `component.switch-track-bg` → `semantic.border-control`.
+    /// 트랙은 손잡이의 바탕이라 보정 전 정본 값으로 칠한다(page `RULES.md` §11 Order).
+    #[inline]
+    pub fn switch_track_bg(&self) -> HexColor {
+        self.border_control_canonical()
+    }
+
+    /// raised 위 꺼진 스위치 트랙. `component.switch-track-raised-bg` → `semantic.border-control-raised`.
+    /// 바탕이라 보정 전 정본 값으로 칠한다.
+    #[inline]
+    pub fn switch_track_raised_bg(&self) -> HexColor {
+        self.border_control_raised_canonical()
+    }
+
     /// 스크롤바 손잡이. `semantic.scrollbar-thumb`.
     #[inline]
     pub fn scrollbar_thumb(&self) -> HexColor {

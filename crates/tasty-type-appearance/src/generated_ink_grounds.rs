@@ -1,10 +1,10 @@
 //! Generated from `dtcg/ground-ink-rules.json` — DO NOT EDIT.
 //! 재생성: `cargo run -p tasty-design-tokens --bin generate`.
 //!
-//! 파생 잉크 대비 맞춤의 칸 표. 대상 잉크마다 page가 허용한 (바탕, 등급) 칸과 바탕 레시피,
-//! 바탕이기도 한 대상 위에 놓이는 대상 밖 잉크의 보호 칸을 담는다. 맞춤은 `ink_fit.rs`가 한다.
+//! 파생 잉크 대비 맞춤의 칸 표. 대상 잉크마다 page가 허용한 (바탕, 등급) 칸과 바탕 레시피를
+//! 담는다. 맞춤은 `ink_fit.rs`가 한다.
 
-use crate::ink_fit::{Layer, Read};
+use crate::ink_fit::Layer;
 use crate::theme::Theme;
 
 /// 대비를 맞추는 파생 잉크 접근자.
@@ -1321,10 +1321,4 @@ pub const CELLS: [(InkTarget, u16, f64); 710] = [
     (InkTarget::TextMutedRaised, 98, 4.5),
     (InkTarget::TextMutedRaised, 99, 4.5),
     (InkTarget::TextMutedRaised, 104, 4.5),
-];
-
-/// 바탕이기도 한 대상 위의 대상 밖 잉크 칸: 잉크, 바탕(`GROUNDS` 순번), 등급.
-pub const PROTECTED: [(Read, u16, f64); 1] = [
-    // track-raised
-    (Theme::control_thumb_raised, 28, 3.0),
 ];

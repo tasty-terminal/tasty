@@ -614,6 +614,9 @@ const EXISTING_THEME_ACCESSOR_NAMES: &[&str] = &[
     "modhint_role_bg",
     "modhint_role_fg",
     "modhint_empty_fg",
+    // 꺼진 스위치 트랙은 바탕이라 보정 전 정본 테두리로 칠한다(page RULES.md §11 Order).
+    "switch_track_bg",
+    "switch_track_raised_bg",
 ];
 
 /// theme.rs에 직접 구현한 치수 접근자. 같은 이름으로 생성하지 않는다.

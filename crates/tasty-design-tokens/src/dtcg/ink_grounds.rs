@@ -1,8 +1,8 @@
 //! 바탕·잉크 칸 규칙(`dtcg/ground-ink-rules.json`)에서 파생 잉크 대비 맞춤의 칸 표를 만든다.
 //!
 //! 잉크 토큰은 별칭을 따라 Theme 접근자 이름으로 접고, 수기 별칭 접근자는 [`INK_ALIASES`]로
-//! 대상 접근자에 모은다. 대상([`INK_FIT_TARGETS`])의 허용 칸만 표에 넣는다. 대상 밖
-//! 잉크([`INK_FIT_NON_TARGETS`])는 바탕이기도 한 대상 위에 놓일 때만 보호 칸으로 넣는다.
+//! 대상 접근자에 모은다. 대상([`INK_FIT_TARGETS`])의 허용 칸만 표에 넣고, 대상 밖
+//! 잉크([`INK_FIT_NON_TARGETS`])의 칸은 넣지 않는다.
 //! 대응을 찾지 못한 토큰이나 분류되지 않은 접근자는 오류로 돌려준다.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -460,69 +460,31 @@ fn variant(name: &str) -> String {
         .collect()
 }
 
-/// 바탕 id → 위층에서 뿌리까지의 바탕 id 사슬에 `target_id`가 있는지.
-fn chain_has(grounds: &[Ground], index: &BTreeMap<&str, usize>, id: &str, target_id: &str) -> bool {
-    let mut cur = Some(id);
-    for _ in 0..16 {
-        match cur {
-            Some(c) if c == target_id => return true,
-            Some(c) => cur = index.get(c).and_then(|i| grounds[*i].parent.as_deref()),
-            None => return false,
-        }
-    }
-    false
-}
-
-/// 표 본문: 대상 칸과 보호 칸.
+/// 표 본문: 대상 칸 (대상 순번, 바탕 순번, 등급).
 struct Tables {
     cells: BTreeSet<(usize, usize, String)>,
-    protected: BTreeSet<(String, usize, String)>,
 }
 
-fn tables(
-    set: &TokenSet,
-    rules: &Value,
-    grounds: &[Ground],
-    generated: &BTreeSet<String>,
-) -> Result<Tables, String> {
+fn tables(set: &TokenSet, rules: &Value, grounds: &[Ground]) -> Result<Tables, String> {
     let index: BTreeMap<&str, usize> = grounds
         .iter()
         .enumerate()
         .map(|(i, g)| (g.id.as_str(), i))
         .collect();
-    let ground_targets: Vec<&str> = grounds
-        .iter()
-        .filter(|g| g.target.is_some())
-        .map(|g| g.id.as_str())
-        .collect();
     let mut t = Tables {
         cells: BTreeSet::new(),
-        protected: BTreeSet::new(),
     };
-    let mut seen: BTreeSet<(String, usize, String)> = BTreeSet::new();
     for (ink, ground, grade) in graded_cells(rules)? {
         let gi = *index
             .get(ground.as_str())
             .ok_or_else(|| format!("{ground}: 바탕이 없다"))?;
         let grade = format!("{grade:?}");
-        match classify(&end_name(set, &ink)?)? {
-            Some(target) => {
-                let ti = INK_FIT_TARGETS
-                    .iter()
-                    .position(|n| *n == target)
-                    .unwrap_or(0);
-                t.cells.insert((ti, gi, grade));
-            }
-            None => {
-                let on_target = ground_targets
-                    .iter()
-                    .any(|g| chain_has(grounds, &index, &ground, g));
-                // 같은 접근자에 닿는 별칭 토큰은 보호 칸 하나로 센다.
-                if on_target && seen.insert((end_name(set, &ink)?, gi, grade.clone())) {
-                    t.protected
-                        .insert((first_read(set, &ink, generated)?.0, gi, grade));
-                }
-            }
+        if let Some(target) = classify(&end_name(set, &ink)?)? {
+            let ti = INK_FIT_TARGETS
+                .iter()
+                .position(|n| *n == target)
+                .unwrap_or(0);
+            t.cells.insert((ti, gi, grade));
         }
     }
     Ok(t)
@@ -531,9 +493,9 @@ fn tables(
 const HEADER: &str = "//! Generated from `dtcg/ground-ink-rules.json` — DO NOT EDIT.\n\
 //! 재생성: `cargo run -p tasty-design-tokens --bin generate`.\n\
 //!\n\
-//! 파생 잉크 대비 맞춤의 칸 표. 대상 잉크마다 page가 허용한 (바탕, 등급) 칸과 바탕 레시피,\n\
-//! 바탕이기도 한 대상 위에 놓이는 대상 밖 잉크의 보호 칸을 담는다. 맞춤은 `ink_fit.rs`가 한다.\n\n\
-use crate::ink_fit::{Layer, Read};\n\
+//! 파생 잉크 대비 맞춤의 칸 표. 대상 잉크마다 page가 허용한 (바탕, 등급) 칸과 바탕 레시피를\n\
+//! 담는다. 맞춤은 `ink_fit.rs`가 한다.\n\n\
+use crate::ink_fit::Layer;\n\
 use crate::theme::Theme;\n";
 
 fn emit_targets(out: &mut String) {
@@ -602,7 +564,7 @@ fn emit_grounds(out: &mut String, grounds: &[Ground]) {
     out.push_str("];\n");
 }
 
-fn emit_cells(out: &mut String, t: &Tables, ground_ids: &[&str]) {
+fn emit_cells(out: &mut String, t: &Tables) {
     out.push_str("\n/// 대상 잉크 칸: 대상, 바탕(`GROUNDS` 순번), 등급.\n");
     out.push_str(&format!(
         "pub const CELLS: [(InkTarget, u16, f64); {}] = [\n",
@@ -611,18 +573,6 @@ fn emit_cells(out: &mut String, t: &Tables, ground_ids: &[&str]) {
     for (ti, gi, grade) in &t.cells {
         let target = format!("InkTarget::{}", variant(INK_FIT_TARGETS[*ti]));
         out.push_str(&tuple_row(&[target, gi.to_string(), grade.clone()]));
-    }
-    out.push_str(
-        "];\n\n/// 바탕이기도 한 대상 위의 대상 밖 잉크 칸: 잉크, 바탕(`GROUNDS` 순번), 등급.\n",
-    );
-    out.push_str(&format!(
-        "pub const PROTECTED: [(Read, u16, f64); {}] = [\n",
-        t.protected.len()
-    ));
-    for (expr, gi, grade) in &t.protected {
-        // 원소마다 바탕 id 주석을 두면 원소가 하나여도 rustfmt가 세로 배치를 유지한다.
-        out.push_str(&format!("    // {}\n", ground_ids[*gi]));
-        out.push_str(&tuple_row(&[expr.clone(), gi.to_string(), grade.clone()]));
     }
     out.push_str("];\n");
 }
@@ -636,11 +586,10 @@ pub(super) fn generate_ink_grounds(
     let rules: Value = serde_json::from_str(rules_json)
         .map_err(|e| format!("ground-ink-rules.json 파싱 실패: {e}"))?;
     let grounds = grounds(set, &rules, generated)?;
-    let tables = tables(set, &rules, &grounds, generated)?;
+    let tables = tables(set, &rules, &grounds)?;
     let mut out = HEADER.to_string();
     emit_targets(&mut out);
     emit_grounds(&mut out, &grounds);
-    let ids: Vec<&str> = grounds.iter().map(|g| g.id.as_str()).collect();
-    emit_cells(&mut out, &tables, &ids);
+    emit_cells(&mut out, &tables);
     Ok(out)
 }
