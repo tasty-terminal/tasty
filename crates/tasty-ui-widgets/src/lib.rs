@@ -79,6 +79,7 @@ mod plugin_avatar;
 mod plugin_banner_body;
 mod plugin_detail;
 mod plugin_paths;
+mod popup_focus_border;
 mod popup_title;
 mod ports_table;
 mod rail_marks;
@@ -329,6 +330,7 @@ pub use plugin_paths::{
     PluginInstallPathsView, plugin_detail_section, plugin_detail_section_gap, plugin_folder_path,
     plugin_install_paths,
 };
+pub use popup_focus_border::PopupFocusBorder;
 pub use popup_title::{
     elide_popup_title, paint_popup_title_glyph, popup_title_font, popup_title_text_rect,
     show_popup_title_tooltip,
