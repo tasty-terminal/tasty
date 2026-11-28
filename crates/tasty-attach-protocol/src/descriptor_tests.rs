@@ -148,3 +148,144 @@ fn an_unknown_path_syntax_value_still_reads_the_descriptor() {
         serde_json::from_value(value).expect("descriptor parses");
     assert_eq!(read.path_syntax.as_deref(), Some("vms"));
 }
+
+/// serialize_struct가 받은 필드 수만 알려 주는 Serializer. 다른 형식은 쓰지 않는다.
+mod struct_len_probe {
+    use serde::ser::{self, Impossible, Serialize};
+    use std::fmt;
+
+    #[derive(Debug)]
+    pub(super) enum Probe {
+        Len(usize),
+        Other(String),
+    }
+    impl fmt::Display for Probe {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Len(len) => write!(f, "struct of {len} fields"),
+                Self::Other(what) => write!(f, "not a struct: {what}"),
+            }
+        }
+    }
+    impl std::error::Error for Probe {}
+    impl ser::Error for Probe {
+        fn custom<T: fmt::Display>(msg: T) -> Self {
+            Self::Other(msg.to_string())
+        }
+    }
+
+    struct LenProbe;
+
+    macro_rules! not_a_struct {
+        ($($name:ident($($arg:ty),*);)*) => {$(
+            fn $name(self, $(_: $arg),*) -> Result<(), Probe> {
+                Err(Probe::Other(stringify!($name).into()))
+            }
+        )*};
+    }
+
+    impl ser::Serializer for LenProbe {
+        type Ok = ();
+        type Error = Probe;
+        type SerializeSeq = Impossible<(), Probe>;
+        type SerializeTuple = Impossible<(), Probe>;
+        type SerializeTupleStruct = Impossible<(), Probe>;
+        type SerializeTupleVariant = Impossible<(), Probe>;
+        type SerializeMap = Impossible<(), Probe>;
+        type SerializeStruct = Impossible<(), Probe>;
+        type SerializeStructVariant = Impossible<(), Probe>;
+
+        not_a_struct! {
+            serialize_bool(bool); serialize_i8(i8); serialize_i16(i16); serialize_i32(i32);
+            serialize_i64(i64); serialize_u8(u8); serialize_u16(u16); serialize_u32(u32);
+            serialize_u64(u64); serialize_f32(f32); serialize_f64(f64); serialize_char(char);
+            serialize_str(&str); serialize_bytes(&[u8]); serialize_none(); serialize_unit();
+            serialize_unit_struct(&'static str);
+            serialize_unit_variant(&'static str, u32, &'static str);
+        }
+
+        fn serialize_some<T: ?Sized + Serialize>(self, _: &T) -> Result<(), Probe> {
+            Err(Probe::Other("some".into()))
+        }
+        fn serialize_newtype_struct<T: ?Sized + Serialize>(
+            self,
+            _: &'static str,
+            _: &T,
+        ) -> Result<(), Probe> {
+            Err(Probe::Other("newtype_struct".into()))
+        }
+        fn serialize_newtype_variant<T: ?Sized + Serialize>(
+            self,
+            _: &'static str,
+            _: u32,
+            _: &'static str,
+            _: &T,
+        ) -> Result<(), Probe> {
+            Err(Probe::Other("newtype_variant".into()))
+        }
+        fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Probe> {
+            Err(Probe::Other("seq".into()))
+        }
+        fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Probe> {
+            Err(Probe::Other("tuple".into()))
+        }
+        fn serialize_tuple_struct(
+            self,
+            _: &'static str,
+            _: usize,
+        ) -> Result<Self::SerializeTupleStruct, Probe> {
+            Err(Probe::Other("tuple_struct".into()))
+        }
+        fn serialize_tuple_variant(
+            self,
+            _: &'static str,
+            _: u32,
+            _: &'static str,
+            _: usize,
+        ) -> Result<Self::SerializeTupleVariant, Probe> {
+            Err(Probe::Other("tuple_variant".into()))
+        }
+        fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Probe> {
+            Err(Probe::Other("map".into()))
+        }
+        fn serialize_struct(
+            self,
+            _: &'static str,
+            len: usize,
+        ) -> Result<Self::SerializeStruct, Probe> {
+            Err(Probe::Len(len))
+        }
+        fn serialize_struct_variant(
+            self,
+            _: &'static str,
+            _: u32,
+            _: &'static str,
+            _: usize,
+        ) -> Result<Self::SerializeStructVariant, Probe> {
+            Err(Probe::Other("struct_variant".into()))
+        }
+    }
+
+    /// `value`가 serialize_struct에 알린 필드 수.
+    pub(super) fn struct_len<T: Serialize>(value: &T) -> usize {
+        match value.serialize(LenProbe) {
+            Err(Probe::Len(len)) => len,
+            other => panic!("serialize_struct를 부르지 않았다: {other:?}"),
+        }
+    }
+}
+
+/// 길이 힌트를 쓰는 형식(예: 길이를 먼저 적는 이진 형식)이 깨지지 않게 알린 필드 수가 실제로 쓰는 수와 같다.
+#[test]
+fn the_struct_length_counts_only_the_fields_that_are_written() {
+    let with = sample();
+    let written = serde_json::to_value(&with).expect("descriptor serializes");
+    assert_eq!(struct_len_probe::struct_len(&with), 8);
+    assert_eq!(written.as_object().expect("object").len(), 8);
+
+    let mut without = sample();
+    without.path_syntax = None;
+    let written = serde_json::to_value(&without).expect("descriptor serializes");
+    assert_eq!(struct_len_probe::struct_len(&without), 7);
+    assert_eq!(written.as_object().expect("object").len(), 7);
+}

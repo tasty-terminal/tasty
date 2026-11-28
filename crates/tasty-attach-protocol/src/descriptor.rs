@@ -53,7 +53,9 @@ pub struct AttachedWorkspaceDescriptor {
 
 impl Serialize for AttachedWorkspaceDescriptor {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut out = serializer.serialize_struct("AttachedWorkspaceDescriptor", 8)?;
+        // 길이는 실제로 쓰는 필드 수다. 건너뛰는 path_syntax는 세지 않는다.
+        let len = 7 + usize::from(self.path_syntax.is_some());
+        let mut out = serializer.serialize_struct("AttachedWorkspaceDescriptor", len)?;
         out.serialize_field("event", EVENT)?;
         out.serialize_field("workspace_id", &self.workspace_id)?;
         out.serialize_field("name", &self.name)?;
