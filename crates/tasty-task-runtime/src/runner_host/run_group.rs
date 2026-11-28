@@ -532,10 +532,9 @@ mod jobs {
             .expect("a new name");
         let process = open_process(member, PROCESS_SET_QUOTA | PROCESS_TERMINATE).expect("member");
         // SAFETY: 두 핸들 모두 유효하다.
-        assert_ne!(
-            unsafe { AssignProcessToJobObject(job.raw(), process.as_raw_handle() as HANDLE) },
-            0
-        );
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.raw(), process.as_raw_handle() as HANDLE) };
+        assert_ne!(assigned, 0);
         job.0
     }
 
