@@ -5,7 +5,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 
 use super::super::host_watch::HostWatch;
-use crate::process_gone_tests_support::{Leftovers, OwnedChild};
+use crate::process_gone_tests_support::{HostRole, Leftovers, OwnedChild};
 
 /// 호스트 역할로 다시 실행할 시험의 전체 이름.
 const GRANDCHILD: &str = "runner_host::postprocess::process::host_watch_tests::a_grandchild_ends_when_the_host_is_killed";
@@ -18,6 +18,14 @@ const HOST_DIR_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_DIR";
 const HOST_SCRIPT_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_SCRIPT";
 /// 있으면 호스트 역할이 문을 열지 않고 멈춘다([`hold_at_the_gate`]).
 const HOST_GATE_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_GATE";
+/// 호스트 역할이 후처리 그룹 id 를 적는 파일. 부모의 [`HostRole`] 가 실패 정리에 쓴다.
+const GROUP_FILE: &str = "group";
+
+/// `dir/name` 에 PID 를 적는다. 임시 파일에 쓰고 이름을 바꿔 읽는 쪽이 반쯤 쓴 값을 보지 않게 한다.
+fn publish(dir: &Path, name: &str, pid: u32) {
+    std::fs::write(dir.join(format!("{name}.tmp")), pid.to_string()).unwrap();
+    std::fs::rename(dir.join(format!("{name}.tmp")), dir.join(name)).unwrap();
+}
 
 fn alive(pid: u32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
@@ -88,22 +96,22 @@ fn write_pid(var: &str, file: &Path) -> String {
 /// 호스트 역할: 후처리를 띄우고 감시자 PID 를 알린 뒤 SIGKILL 을 기다린다.
 fn act_as_host(dir: &Path, script: &str) {
     let started = spawn(request(script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
+    publish(dir, GROUP_FILE, started.pid);
     let watch = started
         .group
         .host_watch
         .as_ref()
         .expect("the host exit watch started")
         .pid();
-    std::fs::write(dir.join("watch.tmp"), watch.to_string()).unwrap();
-    std::fs::rename(dir.join("watch.tmp"), dir.join("watch")).unwrap();
+    publish(dir, "watch", watch);
     // 보통은 여기까지 오기 전에 SIGKILL 을 받는다. 받지 못하면 Started 를 버려 그룹을 정리한다.
     thread::sleep(Duration::from_secs(120));
     drop(started);
 }
 
 /// 호스트 역할로 이 시험을 다시 실행한다. 호스트 출력은 파일로 모아 부모 출력에 섞지 않는다.
-fn run_host(test: &str, dir: &Path, script: &str) -> OwnedChild {
-    OwnedChild::new(host_command(test, dir, script).spawn().unwrap())
+fn run_host(test: &str, dir: &Path, script: &str) -> HostRole {
+    HostRole::spawn(host_command(test, dir, script), dir.join(GROUP_FILE))
 }
 
 fn host_command(test: &str, dir: &Path, script: &str) -> Command {
@@ -124,18 +132,18 @@ fn hold_at_the_gate(dir: &Path, script: &str) {
     use std::os::unix::process::CommandExt;
     let dir = dir.to_path_buf();
     super::super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, gate_w| {
+        publish(&dir, GROUP_FILE, leader as u32);
         // SAFETY: gate_w 는 spawn_watched 가 쥔 유효한 fd 다. dup 은 CLOEXEC 없는 사본을 만든다.
         let leaked = unsafe { libc::dup(gate_w) };
         assert!(leaked >= 0, "dup: {}", io::Error::last_os_error());
-        let mut holder = Command::new("sleep").arg("60").spawn().unwrap();
-        for (name, pid) in [("leader", leader as u32), ("holder", holder.id())] {
-            std::fs::write(dir.join(format!("{name}.tmp")), pid.to_string()).unwrap();
-            std::fs::rename(dir.join(format!("{name}.tmp")), dir.join(name)).unwrap();
-        }
+        // 만들자마자 가드에 넣는다. 이 호스트 역할이 실패로 풀리면 holder 를 끝낸다. 부모가 먼저
+        // 실패하면 부모의 HostRole 이 이 호스트의 그룹(holder 포함)을 끝낸다.
+        let holder = OwnedChild::new(Command::new("sleep").arg("60").spawn().unwrap());
+        publish(&dir, "leader", leader as u32);
+        publish(&dir, "holder", holder.id());
+        // 보통은 이 동안 SIGKILL 을 받는다. 받지 못하면 holder 를 버려 끝내고 회수한다.
         thread::sleep(Duration::from_secs(120));
-        // 보통은 여기까지 오기 전에 SIGKILL 을 받는다. 받지 못하면 holder 를 끝내고 회수한다.
-        holder.kill().expect("kill holder");
-        holder.wait().expect("reap holder");
+        drop(holder);
     })));
     let mut cmd = Command::new("sh");
     cmd.args(["-c", script]).process_group(0);
@@ -152,7 +160,7 @@ fn host_output(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("host.out")).unwrap_or_default()
 }
 
-fn kill_host(host: &mut OwnedChild) {
+fn kill_host(host: &mut HostRole) {
     // SAFETY: 이 시험이 띄운 호스트 역할 프로세스다.
     assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGKILL) }, 0);
     host.wait();
@@ -279,12 +287,9 @@ fn a_leader_at_the_gate_ends_without_exec_when_the_host_dies() {
     let dir = tempfile::tempdir().unwrap();
     let ran = dir.path().join("ran");
     let script = format!("echo ran > '{}'", ran.display());
-    let mut host = OwnedChild::new(
-        host_command(GATED, dir.path(), &script)
-            .env(HOST_GATE_ENV, "1")
-            .spawn()
-            .unwrap(),
-    );
+    let mut cmd = host_command(GATED, dir.path(), &script);
+    cmd.env(HOST_GATE_ENV, "1");
+    let mut host = HostRole::spawn(cmd, dir.path().join(GROUP_FILE));
     let mut leftovers = Leftovers::default();
     let wait = Duration::from_secs(10);
     let leader = read_pid(&dir.path().join("leader"), wait)

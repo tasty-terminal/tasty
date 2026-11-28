@@ -618,6 +618,10 @@ fn host_death_helper() {
         env: child_env(std::env::vars_os()),
     };
     let started = spawn(req).expect("spawn");
+    // 부모의 HostRole 가 실패 정리에 쓰도록 후처리 그룹 id 를 적는다.
+    let group = dir.join("group");
+    std::fs::write(dir.join("group.tmp"), started.pid.to_string()).expect("write group");
+    std::fs::rename(dir.join("group.tmp"), &group).expect("publish group");
     // 신호로 끝나기를 기다린다.
     std::thread::sleep(Duration::from_secs(60));
     drop(started);
@@ -626,22 +630,19 @@ fn host_death_helper() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_postprocess_group_gets_sigterm_when_the_host_dies() {
-    use crate::process_gone_tests_support::{Leftovers, OwnedChild};
+    use crate::process_gone_tests_support::{HostRole, Leftovers};
     let td = tempfile::tempdir().expect("tempdir");
-    // 시험이 어디서 실패해도 helper 와 그 후처리를 남기지 않는다.
-    let mut host = OwnedChild::new(
-        std::process::Command::new(std::env::current_exe().expect("exe"))
-            .args([
-                "--exact",
-                "runner_host::postprocess::tests::host_death_helper",
-                "--test-threads=1",
-            ])
-            .env("TASTY_PP_HOST_DEATH_DIR", td.path())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("helper host"),
-    );
+    // 시험이 어디서 실패해도(PID 를 배우기 전 포함) helper 와 그 후처리 그룹을 남기지 않는다.
+    let mut cmd = std::process::Command::new(std::env::current_exe().expect("exe"));
+    cmd.args([
+        "--exact",
+        "runner_host::postprocess::tests::host_death_helper",
+        "--test-threads=1",
+    ])
+    .env("TASTY_PP_HOST_DEATH_DIR", td.path())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    let mut host = HostRole::spawn(cmd, td.path().join("group"));
     let mut leftovers = Leftovers::default();
     let read_pid = |name: &str| -> Option<i32> {
         std::fs::read_to_string(td.path().join(name))

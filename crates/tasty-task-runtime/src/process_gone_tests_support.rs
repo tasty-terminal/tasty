@@ -3,7 +3,7 @@
 
 use std::process::Child;
 #[cfg(target_os = "linux")]
-use std::process::{ChildStdin, ExitStatus};
+use std::process::{ChildStdin, Command, ExitStatus};
 
 /// 끝났거나 회수를 기다리거나 회수되는 중이다. `/proc`가 없는 macOS는 `kill(pid, 0)`으로 보므로
 /// 좀비를 남았다고 본다.
@@ -83,6 +83,84 @@ impl Drop for OwnedChild {
         }
         if let Err(e) = child.wait() {
             tracing::warn!("reap test child {}: {e}", child.id());
+        }
+    }
+}
+
+/// 시험이 다시 실행한 호스트 역할 프로세스. 자기 그룹의 리더로 띄운다. 회수하기 전에 버려지면
+/// (단언이 실패해 풀릴 때 포함) 호스트가 `group_file` 에 적은 후처리 그룹을 먼저 끝내고, 이어
+/// 호스트 자기 그룹(호스트와 호스트가 띄운 그룹 밖 자식)을 끝내고 회수한다. 후처리 그룹은 호스트가
+/// 아직 끝나지 않았을 때만 끝낸다. 그때는 호스트가 그 리더를 회수하지 않아 그룹 id 가 다른 그룹에
+/// 쓰이지 않는다. 호스트 자기 그룹은 호스트를 회수하기 전이라 같은 이유로 안전하다.
+#[cfg(target_os = "linux")]
+pub(crate) struct HostRole {
+    child: Option<Child>,
+    group_file: std::path::PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl HostRole {
+    pub(crate) fn spawn(mut cmd: Command, group_file: std::path::PathBuf) -> Self {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+        Self {
+            child: Some(cmd.spawn().expect("spawn the host role")),
+            group_file,
+        }
+    }
+
+    pub(crate) fn id(&self) -> u32 {
+        self.child
+            .as_ref()
+            .expect("the host role is not reaped yet")
+            .id()
+    }
+
+    /// 끝나기를 기다려 회수한다. 그 뒤로는 버려도 아무것도 하지 않는다.
+    pub(crate) fn wait(&mut self) -> ExitStatus {
+        let mut child = self.child.take().expect("the host role is not reaped yet");
+        child.wait().expect("reap the host role")
+    }
+
+    /// 회수하지 않고 아직 끝나지 않았는지 본다.
+    fn running(pid: u32) -> bool {
+        // SAFETY: siginfo_t 는 POD 이며 0 으로 채운 값이 유효하다.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: info 는 유효한 포인터다. WNOWAIT 라 회수하지 않는다.
+        let rc = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        // SAFETY: waitid 가 성공했으면 si_pid 를 읽을 수 있다. 끝나지 않았으면 0 이다.
+        rc == 0 && unsafe { info.si_pid() } == 0
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for HostRole {
+    fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let host = child.id() as i32;
+        let group = std::fs::read_to_string(&self.group_file)
+            .ok()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .filter(|g| *g > 0);
+        if let Some(group) = group
+            && Self::running(child.id())
+        {
+            // SAFETY: 아직 끝나지 않은 호스트 역할이 띄워 회수하지 않은 리더의 그룹이다.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        // SAFETY: 이 시험이 띄워 아직 회수하지 않은 호스트 역할의 그룹이다.
+        unsafe { libc::kill(-host, libc::SIGKILL) };
+        if let Err(e) = child.wait() {
+            tracing::warn!("reap the host role {host}: {e}");
         }
     }
 }
