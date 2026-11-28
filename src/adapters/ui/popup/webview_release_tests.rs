@@ -434,7 +434,7 @@ fn a_frame_sync_consumes_a_pending_press_notice_before_it_releases_the_pressed_w
 #[test]
 fn a_skipped_webview_release_retries_when_native_input_drains() {
     use crate::app::webview_sync::key_release::{
-        release_after_native_focus_notices, release_retry_due,
+        key_focus_retry_due, release_after_native_focus_notices,
     };
     use crate::host_api::webview::keys::{HostShortcutPolicy, ShortcutSources, WebViewKeySink};
     use winit::keyboard::{Key, ModifiersState, NativeKeyCode, PhysicalKey};
@@ -475,12 +475,12 @@ fn a_skipped_webview_release_retries_when_native_input_drains() {
         if !press_behind {
             assert_eq!(r.released.get(), 1, "키만 남았으면 바로 회수한다");
             assert_eq!(got, Some(SURFACE_L));
-            assert!(!release_retry_due(&mut state, &bridge), "의무가 없다");
+            assert!(!key_focus_retry_due(&mut state, &bridge), "의무가 없다");
             continue;
         }
         assert_eq!(r.released.get(), 0, "R 누름이 남은 동안 회수하지 않는다");
         assert!(
-            !release_retry_due(&mut state, &bridge),
+            !key_focus_retry_due(&mut state, &bridge),
             "대기열이 남은 동안은 다시 판정하지 않는다"
         );
         // 회차 끝 소비: 전달 키를 처리하고 R 누름을 적용한다.
@@ -497,10 +497,13 @@ fn a_skipped_webview_release_retries_when_native_input_drains() {
             }
         }
         assert!(
-            release_retry_due(&mut state, &bridge),
+            key_focus_retry_due(&mut state, &bridge),
             "비면 한 번 예약한다"
         );
-        assert!(!release_retry_due(&mut state, &bridge), "예약은 한 번이다");
+        assert!(
+            !key_focus_retry_due(&mut state, &bridge),
+            "예약은 한 번이다"
+        );
         assert_eq!(sync_once(&mut state), Some(SURFACE_R));
         assert_eq!(r.released.get(), 0, "R 은 키 쥘 곳이라 회수하지 않는다");
     }
@@ -561,7 +564,7 @@ fn sync_with_notices(
 /// 남긴다(지금 R 이 덮이지 않아 그 누름이 R 을 키 쥘 곳으로 만든다).
 #[test]
 fn a_pending_press_holds_only_the_release_of_its_own_webview() {
-    use crate::app::webview_sync::key_release::release_retry_due;
+    use crate::app::webview_sync::key_release::key_focus_retry_due;
     for (press, released) in [(SURFACE_L, 1), (SURFACE_R, 0)] {
         let (mut state, mut session) = defs_scene();
         let bridge = key_then_press(press);
@@ -576,12 +579,12 @@ fn a_pending_press_holds_only_the_release_of_its_own_webview() {
         );
         assert_eq!(r.released.get(), released, "press={press}");
         assert_eq!(
-            state.webview_release_due,
+            state.webview_key_focus_due,
             released == 0,
             "press={press}: 보류한 후보가 있을 때만 의무가 남는다"
         );
         bridge.take_inputs();
-        assert_eq!(release_retry_due(&mut state, &bridge), released == 0);
+        assert_eq!(key_focus_retry_due(&mut state, &bridge), released == 0);
     }
 }
 
@@ -605,7 +608,7 @@ fn a_webview_hidden_by_the_overlay_is_released_despite_its_pending_press() {
             &[(SURFACE_R, &r)],
         );
         assert_eq!(r.released.get(), released, "{mode:?}");
-        assert_eq!(state.webview_release_due, released == 0, "{mode:?}");
+        assert_eq!(state.webview_key_focus_due, released == 0, "{mode:?}");
     }
 }
 
@@ -644,7 +647,7 @@ fn a_pending_press_that_cannot_hold_does_not_keep_the_release() {
             );
             let label = format!("덮개 {covered} binding {bound} {mode:?}");
             assert_eq!(r.released.get(), released, "{label}");
-            assert_eq!(state.webview_release_due, released == 0, "{label}");
+            assert_eq!(state.webview_key_focus_due, released == 0, "{label}");
         }
     }
 }
@@ -676,7 +679,7 @@ fn a_pending_focus_that_cannot_take_the_keys_does_not_keep_the_release() {
         );
         let label = format!("L 본문 누름 {body_press}");
         assert_eq!(r.released.get(), released, "{label}");
-        assert_eq!(state.webview_release_due, released == 0, "{label}");
+        assert_eq!(state.webview_key_focus_due, released == 0, "{label}");
     }
 }
 
@@ -717,7 +720,7 @@ fn a_focus_back_after_a_focus_that_kept_the_popup_keeps_the_release() {
         );
         let label = format!("포커스 획득 {notices:?}");
         assert_eq!(l.released.get(), released, "{label}");
-        assert_eq!(state.webview_release_due, released == 0, "{label}");
+        assert_eq!(state.webview_key_focus_due, released == 0, "{label}");
     }
 }
 
@@ -726,7 +729,7 @@ fn a_focus_back_after_a_focus_that_kept_the_popup_keeps_the_release() {
 /// R 누름을 선두에서 직접 소비하고 회수를 판정하면, Then 그 판정이 의무를 지워 대기열이 비어도 예약은 0번이다.
 #[test]
 fn a_held_release_settles_where_its_queue_empties_or_its_sync_applies() {
-    use crate::app::webview_sync::key_release::release_retry_due;
+    use crate::app::webview_sync::key_release::key_focus_retry_due;
     for retired in [true, false] {
         let (mut state, mut session) = defs_scene();
         let bridge = key_then_press(SURFACE_R);
@@ -740,7 +743,7 @@ fn a_held_release_settles_where_its_queue_empties_or_its_sync_applies() {
             OverlayMode::Opaque,
             &wvs,
         );
-        assert!(state.webview_release_due, "R 회수를 보류했다");
+        assert!(state.webview_key_focus_due, "R 회수를 보류했다");
         assert!(
             matches!(
                 bridge.pop_input(),
@@ -751,10 +754,13 @@ fn a_held_release_settles_where_its_queue_empties_or_its_sync_applies() {
         if retired {
             bridge.retire_view(SURFACE_R);
             assert!(
-                release_retry_due(&mut state, &bridge),
+                key_focus_retry_due(&mut state, &bridge),
                 "비면 한 번 예약한다"
             );
-            assert!(!release_retry_due(&mut state, &bridge), "예약은 한 번이다");
+            assert!(
+                !key_focus_retry_due(&mut state, &bridge),
+                "예약은 한 번이다"
+            );
             continue;
         }
         sync_with_notices(
@@ -767,7 +773,7 @@ fn a_held_release_settles_where_its_queue_empties_or_its_sync_applies() {
         assert!(!bridge.has_focus_requests(), "동기화가 R 누름을 소비했다");
         assert_eq!(r.released.get(), 0, "R 은 키 쥘 곳이 됐다");
         assert!(
-            !release_retry_due(&mut state, &bridge),
+            !key_focus_retry_due(&mut state, &bridge),
             "회수를 적용한 동기화 뒤 예약은 0번이다"
         );
     }

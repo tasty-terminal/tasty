@@ -279,7 +279,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             webview_key_released: std::collections::BTreeSet::new(),
             #[cfg(feature = "gui")]
-            webview_release_due: false,
+            webview_key_focus_due: false,
             #[cfg(feature = "gui")]
             segment_notice: None,
             #[cfg(feature = "gui")]

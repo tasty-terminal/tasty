@@ -87,7 +87,7 @@ impl App {
             // 남은 누름 때문에 미룬 W2 회수는 대기열이 비면 다음 동기화로 다시 판정한다. 소비가 없었어도 본다: 그 view 를
             // 지운 retire 나 동기화의 선두 알림 소비가 대기열을 비웠을 수 있다.
             if let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut())
-                && crate::app::webview_sync::key_release::release_retry_due(
+                && crate::app::webview_sync::key_release::key_focus_retry_due(
                     &mut main.state,
                     &main.webview_key_bridge,
                 )

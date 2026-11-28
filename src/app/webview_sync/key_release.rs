@@ -63,8 +63,8 @@ pub(crate) fn release_webview_key_focus<W: KeyFocusWebView>(
 /// 소비한 뒤 회수를 판정한다. 그 뒤에도 남은 누름은 모두 전달 키 뒤에 있어 지금 적용할 수 없다(앞 키가 탭·덮개·포커스를
 /// 바꿀 수 있다). 남은 알림을 지금 상태의 예측표로 도착 순서대로 적용할 때 키 쥘 곳이 되는 surface 만 회수를
 /// 보류하고(`WebViewKeyBridge::pending_holders`, 대기 알림 예측과 같은 걸음) 나머지는 그대로 회수한다. 이번 프레임에 숨는 WebView(모드가 `Hide` 이고 overlay 가 열림)는 보류하지 않는다. 보류한 후보가 있으면
-/// 재판정 의무(`MainViewState::webview_release_due`)를 남기고, 없으면 이 판정이 의무를 지운다. 의무는 대기열이 비면
-/// 동기화 한 번으로 정산한다(`release_retry_due`).
+/// 재판정 의무(`MainViewState::webview_key_focus_due`)를 남기고, 없으면 이 판정이 의무를 지운다. 의무는 대기열이 비면
+/// 동기화 한 번으로 정산한다(`key_focus_retry_due`).
 /// Windows 는 winit 이 누름 메시지와 다시 그리기를 한 회차 안에서 차례로 처리하므로, 누름 알림 뒤 회차 끝 소비
 /// 전에 동기화가 올 수 있다. 그 동기화가 앞 포커스 노드로 판정하면 방금 누른 WebView 의 OS 키 포커스를 회수해
 /// 뒤따르는 글자 키가 그 페이지에 가지 않는다. 돌려준 값은 키 쥘 곳과, 알림으로 포커스가 바뀌었는지다.
@@ -87,21 +87,21 @@ pub(crate) fn release_after_native_focus_notices<W: KeyFocusWebView>(
     };
     let (holder, held_any) =
         release_webview_key_focus(state, core, overlay_mode, overlay_open, webviews, &held);
-    state.webview_release_due = held_any;
+    state.webview_key_focus_due = held_any;
     (holder, changed)
 }
 
 /// 미룬 회수를 다시 판정할 때인지. 의무가 있고 대기열을 다 소비했으면(소비, 그 view 를 지운 `retire_view`, 동기화의
 /// 선두 알림 소비 어느 쪽으로 비었든) 의무를 지우고 참이다. 호출자는 그 창의 프레임 동기화를 한 번 예약한다(외부 다시
 /// 그리기를 기다리지 않는다). 대기열이 비기 전에 동기화가 회수를 적용했으면 그 판정이 이미 의무를 지웠다.
-pub(crate) fn release_retry_due(
+pub(crate) fn key_focus_retry_due(
     state: &mut MainViewState,
     bridge: &crate::webview::WebViewKeyBridge,
 ) -> bool {
-    if !state.webview_release_due || bridge.has_focus_requests() {
+    if !state.webview_key_focus_due || bridge.has_focus_requests() {
         return false;
     }
-    state.webview_release_due = false;
+    state.webview_key_focus_due = false;
     true
 }
 
