@@ -110,34 +110,49 @@ impl Shown {
     }
 }
 
+/// 누른 frame 뒤의 다음 frame. host 는 egui 가 요청한 재그리기를 `SurfaceInvalidated` 로 받아 사건 없는
+/// `set_context` 를 보내고(`run_frame`), plugin 이 직접 다시 그리면 `repaint_last` 다.
+#[derive(Clone, Copy, Debug)]
+enum Next {
+    SetContext,
+    RepaintLast,
+}
+
 /// pane surface 는 뗌을 받지 않는다. Space·Enter 누름의 눌림 표시는 누른 frame 에만 있고, egui 가 요청한
-/// 다음 frame(사건 없는 재그리기)에 풀린다. 클릭은 한 번이다.
+/// 다음 frame(사건 없음)에 풀린다. 클릭은 한 번이다.
 #[test]
 fn a_pane_button_press_look_ends_on_the_next_frame_without_a_release() {
     for name in ["Space", "Enter"] {
-        let clicks = Cell::new(0);
-        let ui = Ui::new(&clicks);
-        let mut surface = EguiMeshSurface::new(1);
-        let mut shown = Shown::new();
-        let looks = [
-            shown.after(surface.run_frame_inner(&surface_params(Vec::new()), |c| ui.draw(c))),
-            shown.after(
-                surface.run_frame_inner(&surface_params(vec![key(name, true)]), |c| ui.draw(c)),
-            ),
-            {
-                assert!(
-                    surface.core.pending_self_repaint().is_some(),
-                    "{name}: 누른 frame 뒤 egui 가 다음 frame 을 요청한다"
-                );
-                shown.after(surface.repaint_last_frame(|c| ui.draw(c)))
-            },
-        ];
-        assert_eq!(looks, [false, true, false], "{name}");
-        assert_eq!(clicks.get(), 1, "{name}");
+        for next in [Next::SetContext, Next::RepaintLast] {
+            let clicks = Cell::new(0);
+            let ui = Ui::new(&clicks);
+            let mut surface = EguiMeshSurface::new(1);
+            let mut shown = Shown::new();
+            let looks = [
+                shown.after(surface.run_frame_inner(&surface_params(Vec::new()), |c| ui.draw(c))),
+                shown.after(
+                    surface.run_frame_inner(&surface_params(vec![key(name, true)]), |c| ui.draw(c)),
+                ),
+                {
+                    assert!(
+                        surface.core.pending_self_repaint().is_some(),
+                        "{name}: 누른 frame 뒤 egui 가 다음 frame 을 요청한다"
+                    );
+                    shown.after(match next {
+                        Next::SetContext => {
+                            surface.run_frame_inner(&surface_params(Vec::new()), |c| ui.draw(c))
+                        }
+                        Next::RepaintLast => surface.repaint_last_frame(|c| ui.draw(c)),
+                    })
+                },
+            ];
+            assert_eq!(looks, [false, true, false], "{name} {next:?}");
+            assert_eq!(clicks.get(), 1, "{name} {next:?}");
+        }
     }
 }
 
-/// popup 은 뗌을 받는다. 눌림 표시는 뗌 frame 까지 남는다(지금 동작). 클릭은 한 번이다.
+/// popup 은 뗌을 받는다. 눌림 표시는 누른 뒤 사건 없는 frame 에도 남고 뗌 frame 에 풀린다(지금 동작). 클릭은 한 번이다.
 #[test]
 fn a_popup_button_press_look_lasts_until_the_release() {
     for name in ["Space", "Enter"] {
@@ -149,11 +164,11 @@ fn a_popup_button_press_look_lasts_until_the_release() {
             shown.after(popup.run_frame_inner(&popup_params(Vec::new()), |c| ui.draw(c))),
             shown
                 .after(popup.run_frame_inner(&popup_params(vec![key(name, true)]), |c| ui.draw(c))),
-            shown.after(popup.core.repaint_last(|c| ui.draw(c))),
+            shown.after(popup.run_frame_inner(&popup_params(Vec::new()), |c| ui.draw(c))),
             shown.after(
                 popup.run_frame_inner(&popup_params(vec![key(name, false)]), |c| ui.draw(c)),
             ),
-            shown.after(popup.core.repaint_last(|c| ui.draw(c))),
+            shown.after(popup.run_frame_inner(&popup_params(Vec::new()), |c| ui.draw(c))),
         ];
         assert_eq!(looks, [false, true, true, false, false], "{name}");
         assert_eq!(clicks.get(), 1, "{name}");
