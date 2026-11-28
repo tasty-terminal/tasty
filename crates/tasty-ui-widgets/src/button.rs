@@ -57,6 +57,45 @@ fn on_banner_surface(ui: &egui::Ui) -> bool {
     in_banner_surface(ui.ctx())
 }
 
+/// 키 누름만 오고 뗌은 오지 않는 표면이라는 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이다.
+fn press_only_keys_id() -> egui::Id {
+    egui::Id::new("tasty_ui_widgets::button::press_only_keys")
+}
+
+/// `content`가 `ctx`에 그리는 동안 키 뗌이 오지 않는 표면 문맥을 연다. 호스트는 plugin pane의
+/// egui-mesh surface에 키 누름만 보내므로 egui의 `key_down`이 풀리지 않는다. plugin SDK의
+/// `EguiMeshSurface`가 매 프레임을 이것으로 감싼다. 끝나면 이전 깊이로 돌아간다.
+pub fn press_only_keys_ctx<R>(ctx: &egui::Context, content: impl FnOnce() -> R) -> R {
+    let id = press_only_keys_id();
+    let prev = ctx.data(|d| d.get_temp::<u32>(id)).unwrap_or(0);
+    ctx.data_mut(|d| d.insert_temp(id, prev + 1));
+    let out = content();
+    ctx.data_mut(|d| d.insert_temp(id, prev));
+    out
+}
+
+/// `ctx`에 지금 키 뗌이 오지 않는 표면 문맥이 열려 있는지.
+pub fn keys_are_press_only(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<u32>(press_only_keys_id()))
+        .unwrap_or(0)
+        > 0
+}
+
+/// 포커스된 버튼에서 Space·Enter가 눌린 상태인지. 뗌이 오는 표면에서는 누르고 있는 동안이고,
+/// 뗌이 오지 않는 표면([`press_only_keys_ctx`])에서는 누름 사건이 든 패스에서만이다.
+fn key_held(ui: &egui::Ui) -> bool {
+    let press_only = keys_are_press_only(ui.ctx());
+    ui.input(|i| {
+        [egui::Key::Space, egui::Key::Enter].into_iter().any(|key| {
+            if press_only {
+                i.key_pressed(key)
+            } else {
+                i.key_down(key)
+            }
+        })
+    })
+}
+
 /// Button 빌더.
 pub struct Button<'a> {
     label: &'a str,
@@ -261,9 +300,7 @@ impl<'a> Button<'a> {
         request_initial_focus(&resp, self.request_focus && self.enabled);
 
         // 포커스된 버튼에서 Space·Enter를 누르고 있는 동안도 포인터 누름과 같은 눌림 상태다.
-        let pressed = resp.is_pointer_button_down_on()
-            || (resp.has_focus()
-                && ui.input(|i| i.key_down(egui::Key::Space) || i.key_down(egui::Key::Enter)));
+        let pressed = resp.is_pointer_button_down_on() || (resp.has_focus() && key_held(ui));
         let (fill, border, fg) = if !self.enabled {
             // accent 채움은 빠지고 모든 variant가 같은 중립 상자를 쓴다. Ghost는 상자가 없다.
             let fg = theme.button_disabled_fg().to_egui();
@@ -538,6 +575,93 @@ mod tests {
                 "select_rest"
             );
         }
+    }
+
+    fn key(key: egui::Key, pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// 첫 패스에 포커스를 준 Primary 버튼을 패스마다 `frames`의 사건으로 그린다. 패스마다 눌림 덮개
+    /// (button-overlay-active 채움)를 그렸는지와 클릭했는지를 돌려준다. `press_only`면 매 패스를 뗌이 오지
+    /// 않는 표면 문맥으로 감싼다.
+    fn press_frames(press_only: bool, frames: &[Vec<egui::Event>]) -> Vec<(bool, bool)> {
+        let theme = tasty_themes::mocha_fallback();
+        let overlay = theme.button_overlay_active().to_egui_premultiplied();
+        let ctx = egui::Context::default();
+        let mut out = Vec::new();
+        for (n, events) in std::iter::once(&Vec::new()).chain(frames).enumerate() {
+            let raw = egui::RawInput {
+                events: events.clone(),
+                ..Default::default()
+            };
+            let mut clicked = false;
+            let full = ctx.run(raw, |ctx| {
+                let mut draw = || {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        clicked = Button::new("Run")
+                            .request_focus(n == 0)
+                            .show(ui, &theme)
+                            .clicked();
+                    });
+                };
+                if press_only {
+                    press_only_keys_ctx(ctx, draw);
+                } else {
+                    draw();
+                }
+            });
+            let pressed_look = full.shapes.iter().any(|c| {
+                matches!(&c.shape, egui::Shape::Rect(r) if r.fill == overlay && r.stroke.width == 0.0)
+            });
+            if n > 0 {
+                out.push((pressed_look, clicked));
+            }
+        }
+        out
+    }
+
+    /// 뗌이 오지 않는 표면에서는 Space·Enter 누름의 눌림 덮개가 누른 패스에만 있고 다음 패스에 풀린다.
+    /// 뗌이 오는 표면에서는 뗌 패스까지 남는다. 두 표면 모두 클릭은 누른 패스에 한 번이다.
+    #[test]
+    fn a_key_press_look_ends_next_pass_only_where_releases_never_come() {
+        for k in [egui::Key::Space, egui::Key::Enter] {
+            let frames = [
+                vec![key(k, true)],
+                Vec::new(),
+                vec![key(k, false)],
+                Vec::new(),
+            ];
+            assert_eq!(
+                press_frames(true, &frames),
+                [(true, true), (false, false), (false, false), (false, false)],
+                "{k:?} 뗌 없는 표면"
+            );
+            assert_eq!(
+                press_frames(false, &frames),
+                [(true, true), (true, false), (false, false), (false, false)],
+                "{k:?} 뗌 있는 표면"
+            );
+        }
+    }
+
+    #[test]
+    fn press_only_keys_marks_only_its_own_scope_and_nests() {
+        let ctx = egui::Context::default();
+        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+            assert!(!keys_are_press_only(ctx));
+            press_only_keys_ctx(ctx, || {
+                assert!(keys_are_press_only(ctx));
+                press_only_keys_ctx(ctx, || assert!(keys_are_press_only(ctx)));
+                assert!(keys_are_press_only(ctx));
+            });
+            assert!(!keys_are_press_only(ctx));
+        });
     }
 
     #[test]
