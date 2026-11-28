@@ -251,8 +251,8 @@ fn canonical(target: InkTarget, theme: &Theme) -> HexColor {
             theme.search_match_active_unfocused_fg_canonical()
         }
         InkTarget::SearchMatchSelectedFg => theme.search_match_selected_fg_canonical(),
-        InkTarget::TextSecondaryRaised => theme.text_secondary_raised(),
-        InkTarget::TextMutedRaised => theme.text_muted_raised(),
+        InkTarget::TextSecondaryRaised => theme.text_secondary_raised_canonical(),
+        InkTarget::TextMutedRaised => theme.text_muted_raised_canonical(),
     }
 }
 

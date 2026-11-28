@@ -1370,6 +1370,7 @@ impl Theme {
 // 아래에는 밝기 모드 분기·오버레이·합성색·OS/브랜드 고정색처럼 별도 계산이 필요한 접근자를 둔다.
 impl Theme {
     /// 강조색 위 텍스트. 어두운 테마는 crust, 밝은 테마는 흰색을 사용한다.
+    /// 파생 잉크 대비 맞춤에서 뺀다. 채움마다 필요한 극이 달라 값 하나로 모든 채움을 맞출 수 없다.
     #[inline]
     pub fn text_on_accent(&self) -> HexColor {
         if self.is_light {
@@ -1408,7 +1409,7 @@ impl Theme {
     /// surface0 위에서 4.5:1에 못 미쳐 neutral-1100(text)을 사용한다.
     /// `semantic.text-secondary-raised`의 Latte remap이다.
     #[inline]
-    pub fn text_secondary_raised(&self) -> HexColor {
+    pub(crate) fn text_secondary_raised_canonical(&self) -> HexColor {
         if self.is_light {
             self.text
         } else {
@@ -1418,7 +1419,7 @@ impl Theme {
     /// surface-raised(배너 본문) 위의 약한 글자. 밝은 테마는 neutral-900이 surface0 위에서
     /// 4.5:1에 못 미쳐 neutral-1100(text)을 사용한다. `semantic.text-muted-raised`의 Latte remap이다.
     #[inline]
-    pub fn text_muted_raised(&self) -> HexColor {
+    pub(crate) fn text_muted_raised_canonical(&self) -> HexColor {
         if self.is_light {
             self.text
         } else {
@@ -2878,4 +2879,10 @@ mod tests {
         // 반환값이 아니라 debug_assert의 패닉을 확인한다.
         let _ = t.to_egui();
     }
+}
+
+// raised 바탕 위 글자 두 역할은 파생 잉크 대비 맞춤 값을 돌려준다(`ink_fit.rs`).
+crate::ink_fit::fitted_inks! {
+    text_secondary_raised => text_secondary_raised_canonical, TextSecondaryRaised;
+    text_muted_raised => text_muted_raised_canonical, TextMutedRaised;
 }
