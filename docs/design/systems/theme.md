@@ -341,13 +341,13 @@ Latte의 일부 어두운 배경과 글자 조합은 4.5:1 대비를 충족하�
 | `text_on_active()` · `-on-active` | surface-active. 글자는 hue 없이 `text_on_active()`, 글리프는 3:1의 `-on-active` | `accent_primary_on_active()` |
 | `text_on_active_hover()` | surface-active의 hover·press | 선택 행 라벨과 모양 글리프 |
 
-자체 채움이 있는 자식은 그 채움이 바탕이고, 채움이 없는 자식은 호스트의 현재 바탕을 읽는다. 대비 시험과 기록된 표는 내장 Mocha와 Latte만 잰다. 사용자 테마는 제한·경고·차단 없이 적용한다. 테마 파일의 색 필드와 그 순수 별칭은 준 값 그대로 쓰고, 그 필드에서 band 분기나 color-mix로 만든 파생 잉크는 page `RULES.md` §11의 R1대로 허용 칸의 등급에 맞춘다(맞출 수 없으면 정본 값을 둔다). 사용자 테마의 대비는 보장하지 않는다.
+자체 채움이 있는 자식은 그 채움이 바탕이고, 채움이 없는 자식은 호스트의 현재 바탕을 읽는다. 기록된 표와 갤러리·사이트 검사는 내장 Mocha와 Latte만 잰다. 앱 시험(`crates/tasty-themes/tests/derived_ink_grades.rs`)은 내장 두 테마가 정본 값을 그대로 지키는지와, 사용자 팔레트에서 파생 잉크가 허용 칸의 등급을 넘는지(넘는 값이 없으면 정본 값을 두는지)를 본다. 사용자 테마는 제한·경고·차단 없이 적용한다. 보장 범위는 page `RULES.md` §11 "Built-in record and checks"를 따른다. 테마 파일의 색 필드와 그 순수 별칭은 준 값 그대로 쓰고 대비를 보장하지 않는다. 파생 잉크는 R1대로 허용 칸의 등급에 맞추고, 어느 극으로도 맞출 수 없으면 정본 값을 둔다. 파생 잉크는 그 필드에서 band 분기나 color-mix로 만든 잉크, 고정색 `control_thumb_raised`·`text_on_window_close`, band 역할 `text_on_accent`다.
 
 메뉴 행 글자는 이 규칙을 역할로 반영한다. `menu_item_fg()`는 semantic `text-secondary-raised`를 가리키며, 이 역할은 Mocha에서 neutral-1000(subtext1), Latte에서 neutral-1100(text, surface0 위 5.17:1)이다. hover 글자 `menu_item_fg_hover()`는 `text_on_active()`이고 hover는 `menu_item_bg_hover()` 채움으로도 구분한다.
 
 ### 상태별 대비 기준
 
-글자는 hover와 눌림을 포함해 4.5:1, 글리프·컨트롤 테두리·포커스 링·스크롤바 thumb 같은 비텍스트는 3:1을 지킨다. disabled, 장식, 구획선은 목표가 없다. 값은 채널별 half-up 반올림으로 합성한 뒤 8비트 색으로 잰다. 반투명 overlay의 알파도 n/255로 반올림한다.
+글자는 hover와 눌림을 포함해 4.5:1, 글리프·컨트롤 테두리·포커스 링·스크롤바 thumb 같은 비텍스트는 3:1을 지킨다. disabled, 장식, 구획선은 목표가 없다. 값은 채널별 half-up 반올림으로 합성한 뒤 8비트 색으로 잰다. 반투명 층은 토큰이 주는 알파 그대로와 n/255로 반올림한 알파 두 가지로 합성하고, 두 바탕 모두에서 기준을 지킨다(page `RULES.md` measure.alpha).
 
 앱의 화면 합성도 같은 축이다. 표면 포맷은 sRGB가 아닌 포맷을 고르고(`src/gfx/gpu.rs`), egui는 premultiplied `Color32`를 감마 공간에서 source-over로 합성해 8비트로 저장한다. 그래서 `to_egui()`의 straight 알파와 `to_egui_premultiplied()`의 overlay 모두 sRGB 바이트 합성으로 재면 된다. 불투명하게 미리 합성해야 하는 선택 행 hover·press 채움은 `RowState::fill()`이 같은 계산을 한다.
 
