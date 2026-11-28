@@ -1359,6 +1359,13 @@ pub mod multiselect {
     pub const ROW_PADDING_X: LogicalPx = super::menu::ITEM_PADDING_X;
 }
 
+pub mod narrow {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.narrow-window-specimen-width` → `{primitive.size-400}` = 400px
+    pub const WINDOW_SPECIMEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_400;
+}
+
 pub mod notice {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -1461,6 +1468,9 @@ pub mod number {
 
 pub mod palette {
     use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.palette-hint-gap` → `{primitive.size-14}` = 14px
+    pub const HINT_GAP: LogicalPx = crate::generated::primitive::SIZE_14;
 
     /// `component.palette-list-max-height` → `{primitive.size-320}` = 320px
     pub const LIST_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_320;
@@ -1610,6 +1620,9 @@ pub mod port {
     /// `component.port-addr-col-min-width` → `{primitive.size-140}` = 140px
     pub const ADDR_COL_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_140;
 
+    /// `component.port-columns-menu-min-width` → `{primitive.size-180}` = 180px
+    pub const COLUMNS_MENU_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_180;
+
     /// `component.port-favorites-max-height` → `{primitive.size-112}` = 112px
     pub const FAVORITES_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_112;
 
@@ -1646,6 +1659,15 @@ pub mod port {
 
 pub mod ports {
     use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.ports-columns-menu-specimen-height` → `{primitive.size-300}` = 300px
+    pub const COLUMNS_MENU_SPECIMEN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_300;
+
+    /// `component.ports-columns-menu-specimen-side` → `{primitive.size-80}` = 80px
+    pub const COLUMNS_MENU_SPECIMEN_SIDE: LogicalPx = crate::generated::primitive::SIZE_80;
+
+    /// `component.ports-narrow-window-specimen-height` → `{primitive.size-120}` = 120px
+    pub const NARROW_WINDOW_SPECIMEN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_120;
 
     /// `component.ports-pad-x` → `{primitive.size-14}` = 14px
     pub const PAD_X: LogicalPx = crate::generated::primitive::SIZE_14;
@@ -1692,6 +1714,9 @@ pub mod preset {
 
     /// `component.preset-leaf-value-font-size` → `{semantic.font-size-caption}` = 11px
     pub const LEAF_VALUE_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_CAPTION;
+
+    /// `component.preset-rename-text-width` → `{primitive.size-150}` = 150px
+    pub const RENAME_TEXT_WIDTH: LogicalPx = crate::generated::primitive::SIZE_150;
 
     /// `component.preset-split-divider-width` → `{semantic.selection-edge-width}` = 2px
     pub const SPLIT_DIVIDER_WIDTH: LogicalPx = crate::generated::semantic::SELECTION_EDGE_WIDTH;
@@ -1924,6 +1949,13 @@ pub mod settings {
     pub const WINDOW_WIDTH: LogicalPx = crate::generated::primitive::SIZE_1100;
 }
 
+pub mod short {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.short-screen-specimen-height` → `{primitive.size-240}` = 240px
+    pub const SCREEN_SPECIMEN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_240;
+}
+
 pub mod sidebar {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -2102,8 +2134,14 @@ pub mod tab {
     /// `component.tab-height` → `{semantic.control-height-tab}` = 24px
     pub const HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT_TAB;
 
+    /// `component.tab-icon-gap` → `{primitive.size-6}` = 6px
+    pub const ICON_GAP: LogicalPx = crate::generated::primitive::SIZE_6;
+
     /// `component.tab-icon-size` → `{semantic.icon-size-sm}` = 14px
     pub const ICON_SIZE: LogicalPx = crate::generated::semantic::ICON_SIZE_SM;
+
+    /// `component.tab-indicator-dot-size` → `{primitive.size-4}` = 4px
+    pub const INDICATOR_DOT_SIZE: LogicalPx = crate::generated::primitive::SIZE_4;
 
     /// `component.tab-indicator-width` → `{semantic.selection-edge-width}` = 2px
     pub const INDICATOR_WIDTH: LogicalPx = crate::generated::semantic::SELECTION_EDGE_WIDTH;

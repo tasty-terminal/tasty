@@ -2990,6 +2990,10 @@
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
+    "tab-icon-gap": {
+      "$type": "dimension",
+      "$value": "{primitive.size-6}"
+    },
     "tab-bg": {
       "$type": "color",
       "$value": "{semantic.bg-sidebar}"
@@ -3009,6 +3013,14 @@
     "tab-fg-active": {
       "$type": "color",
       "$value": "{semantic.text-primary}"
+    },
+    "tab-bg-raised": {
+      "$type": "color",
+      "$value": "{semantic.surface-raised}"
+    },
+    "tab-fg-raised": {
+      "$type": "color",
+      "$value": "{semantic.text-muted-raised}"
     },
     "tab-fg-needs-input": {
       "$type": "color",
@@ -3037,6 +3049,10 @@
     "tab-indicator-width": {
       "$type": "dimension",
       "$value": "{semantic.selection-edge-width}"
+    },
+    "tab-indicator-dot-size": {
+      "$type": "dimension",
+      "$value": "{primitive.size-4}"
     },
     "tab-dot-size": {
       "$type": "dimension",
@@ -4248,6 +4264,14 @@
       "$type": "dimension",
       "$value": "{semantic.selection-edge-width}"
     },
+    "popup-border-unfocused": {
+      "$type": "color",
+      "$value": "{semantic.border-default}"
+    },
+    "popup-border-focused": {
+      "$type": "color",
+      "$value": "{semantic.border-frame}"
+    },
     "table-cell-height": {
       "$type": "dimension",
       "$value": "{semantic.control-height}"
@@ -4540,6 +4564,10 @@
       "$type": "dimension",
       "$value": "{primitive.size-80}"
     },
+    "port-columns-menu-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-180}"
+    },
     "port-state-col-width": {
       "$type": "dimension",
       "$value": "{primitive.size-140}"
@@ -4791,6 +4819,26 @@
     "explorer-full-specimen-width": {
       "$type": "dimension",
       "$value": "{primitive.size-760}"
+    },
+    "short-screen-specimen-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
+    "narrow-window-specimen-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-400}"
+    },
+    "ports-narrow-window-specimen-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-120}"
+    },
+    "ports-columns-menu-specimen-side": {
+      "$type": "dimension",
+      "$value": "{primitive.size-80}"
+    },
+    "ports-columns-menu-specimen-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-300}"
     },
     "specimen-annotation-border": {
       "$type": "color",
@@ -6083,6 +6131,10 @@
       "$type": "dimension",
       "$value": "{primitive.size-540}"
     },
+    "palette-hint-gap": {
+      "$type": "dimension",
+      "$value": "{primitive.size-14}"
+    },
     "settings-window-width": {
       "$type": "dimension",
       "$value": "{primitive.size-1100}"
@@ -6182,6 +6234,10 @@
     "preset-window-height": {
       "$type": "dimension",
       "$value": "{primitive.size-640}"
+    },
+    "preset-rename-text-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-150}"
     },
     "toast-stack-offset-bottom": {
       "$type": "dimension",

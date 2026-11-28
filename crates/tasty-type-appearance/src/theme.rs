@@ -1804,11 +1804,6 @@ impl Theme {
     }
 
     // 대응 디자인 토큰이 없는 치수도 UI 배율을 함께 적용하도록 접근자로 관리한다.
-    /// 포트 스캐너 컬럼 메뉴 최소 폭 (180px).
-    #[inline]
-    pub fn port_columns_menu_min_width(&self) -> LogicalPx {
-        LogicalPx((180.0 * self.ui_zoom).round())
-    }
     /// 포트 스캐너 상태 필터 메뉴 최소 폭 (216px). 컬럼 메뉴보다 넓은 것은 라벨이
     /// 길어서다 — 두 값을 하나로 합치면 컬럼 메뉴가 불필요하게 넓어진다.
     #[inline]

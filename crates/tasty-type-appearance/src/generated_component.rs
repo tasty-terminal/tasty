@@ -4146,6 +4146,12 @@ impl crate::theme::Theme {
         self.text_placeholder()
     }
 
+    /// `component.narrow-window-specimen-width` → `{primitive.size-400}` = 400px
+    #[inline]
+    pub fn narrow_window_specimen_width(&self) -> LogicalPx {
+        LogicalPx((400.0 * self.ui_zoom).round())
+    }
+
     /// `component.notice-column-gap` → `{semantic.space-sm}` = 8px
     #[inline]
     pub fn notice_column_gap(&self) -> LogicalPx {
@@ -4468,6 +4474,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn number_field_unit_gap(&self) -> LogicalPx {
         self.spacing_sm
+    }
+
+    /// `component.palette-hint-gap` → `{primitive.size-14}` = 14px
+    #[inline]
+    pub fn palette_hint_gap(&self) -> LogicalPx {
+        LogicalPx((14.0 * self.ui_zoom).round())
     }
 
     /// `component.palette-list-max-height` → `{primitive.size-320}` = 320px
@@ -4806,6 +4818,18 @@ impl crate::theme::Theme {
         LogicalPx((880.0 * self.ui_zoom).round())
     }
 
+    /// `component.popup-border-focused` → `{semantic.border-frame}`
+    #[inline]
+    pub fn popup_border_focused(&self) -> HexColor {
+        self.border_frame()
+    }
+
+    /// `component.popup-border-unfocused` → `{semantic.border-default}`
+    #[inline]
+    pub fn popup_border_unfocused(&self) -> HexColor {
+        self.border_default()
+    }
+
     /// `component.popup-content-margin` → `{semantic.space-xs}` = 4px
     #[inline]
     pub fn popup_content_margin(&self) -> LogicalPx {
@@ -4852,6 +4876,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn port_addr_col_min_width(&self) -> LogicalPx {
         LogicalPx((140.0 * self.ui_zoom).round())
+    }
+
+    /// `component.port-columns-menu-min-width` → `{primitive.size-180}` = 180px
+    #[inline]
+    pub fn port_columns_menu_min_width(&self) -> LogicalPx {
+        LogicalPx((180.0 * self.ui_zoom).round())
     }
 
     /// `component.port-favorites-bg` → `{semantic.bg-sidebar}`
@@ -4962,6 +4992,24 @@ impl crate::theme::Theme {
         LogicalPx((120.0 * self.ui_zoom).round())
     }
 
+    /// `component.ports-columns-menu-specimen-height` → `{primitive.size-300}` = 300px
+    #[inline]
+    pub fn ports_columns_menu_specimen_height(&self) -> LogicalPx {
+        LogicalPx((300.0 * self.ui_zoom).round())
+    }
+
+    /// `component.ports-columns-menu-specimen-side` → `{primitive.size-80}` = 80px
+    #[inline]
+    pub fn ports_columns_menu_specimen_side(&self) -> LogicalPx {
+        LogicalPx((80.0 * self.ui_zoom).round())
+    }
+
+    /// `component.ports-narrow-window-specimen-height` → `{primitive.size-120}` = 120px
+    #[inline]
+    pub fn ports_narrow_window_specimen_height(&self) -> LogicalPx {
+        LogicalPx((120.0 * self.ui_zoom).round())
+    }
+
     /// `component.ports-pad-x` → `{primitive.size-14}` = 14px
     #[inline]
     pub fn ports_pad_x(&self) -> LogicalPx {
@@ -5044,6 +5092,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn preset_leaf_value_font_size(&self) -> LogicalPx {
         self.font_size_caption
+    }
+
+    /// `component.preset-rename-text-width` → `{primitive.size-150}` = 150px
+    #[inline]
+    pub fn preset_rename_text_width(&self) -> LogicalPx {
+        LogicalPx((150.0 * self.ui_zoom).round())
     }
 
     /// `component.preset-split-divider-width` → `{semantic.selection-edge-width}` = 2px
@@ -5662,6 +5716,12 @@ impl crate::theme::Theme {
         self.settings_window_width
     }
 
+    /// `component.short-screen-specimen-height` → `{primitive.size-240}` = 240px
+    #[inline]
+    pub fn short_screen_specimen_height(&self) -> LogicalPx {
+        LogicalPx((240.0 * self.ui_zoom).round())
+    }
+
     /// `component.sidebar-button-label-font-size` → `{semantic.font-size-caption}` = 11px
     #[inline]
     pub fn sidebar_button_label_font_size(&self) -> LogicalPx {
@@ -6178,6 +6238,12 @@ impl crate::theme::Theme {
         self.bg_panel()
     }
 
+    /// `component.tab-bg-raised` → `{semantic.surface-raised}`
+    #[inline]
+    pub fn tab_bg_raised(&self) -> HexColor {
+        self.surface_raised()
+    }
+
     /// `component.tab-close-radius` → `{semantic.radius-sm}` = 2px
     #[inline]
     pub fn tab_close_radius(&self) -> LogicalPx {
@@ -6226,6 +6292,12 @@ impl crate::theme::Theme {
         self.accent_warning_raised()
     }
 
+    /// `component.tab-fg-raised` → `{semantic.text-muted-raised}`
+    #[inline]
+    pub fn tab_fg_raised(&self) -> HexColor {
+        self.text_muted_raised()
+    }
+
     /// `component.tab-gap` → `{semantic.space-sm}` = 8px
     #[inline]
     pub fn tab_gap(&self) -> LogicalPx {
@@ -6238,6 +6310,12 @@ impl crate::theme::Theme {
         self.item_height_tab
     }
 
+    /// `component.tab-icon-gap` → `{primitive.size-6}` = 6px
+    #[inline]
+    pub fn tab_icon_gap(&self) -> LogicalPx {
+        LogicalPx((6.0 * self.ui_zoom).round())
+    }
+
     /// `component.tab-icon-size` → `{semantic.icon-size-sm}` = 14px
     #[inline]
     pub fn tab_icon_size(&self) -> LogicalPx {
@@ -6248,6 +6326,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn tab_indicator(&self) -> HexColor {
         self.accent_primary()
+    }
+
+    /// `component.tab-indicator-dot-size` → `{primitive.size-4}` = 4px
+    #[inline]
+    pub fn tab_indicator_dot_size(&self) -> LogicalPx {
+        LogicalPx((4.0 * self.ui_zoom).round())
     }
 
     /// `component.tab-indicator-width` → `{semantic.selection-edge-width}` = 2px
