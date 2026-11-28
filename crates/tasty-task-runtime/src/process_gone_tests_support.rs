@@ -23,9 +23,8 @@ pub(crate) struct OwnedChild {
     group: bool,
 }
 
-/// 그룹을 만들지 않는 자식과 회수·조회 메서드는 Linux 전용 시험(`/proc` 를 읽는 시험)에서만 쓴다.
+/// stdin 을 넘기거나 기다려 회수하는 메서드는 Linux 전용 시험(`/proc` 를 읽는 시험)에서만 쓴다.
 impl OwnedChild {
-    #[cfg(target_os = "linux")]
     pub(crate) fn new(child: Child) -> Self {
         Self {
             child: Some(child),
@@ -41,7 +40,6 @@ impl OwnedChild {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn id(&self) -> u32 {
         self.child
             .as_ref()
@@ -62,7 +60,6 @@ impl OwnedChild {
     }
 
     /// 끝났으면 회수하고 상태를 돌려준다.
-    #[cfg(target_os = "linux")]
     pub(crate) fn try_wait(&mut self) -> Option<ExitStatus> {
         let child = self.child.as_mut()?;
         let status = child.try_wait().expect("poll the child")?;
@@ -267,11 +264,14 @@ fn dropping_an_unreaped_group_leader_ends_the_rest_of_its_group() {
 #[test]
 fn leftovers_end_only_the_process_with_the_recorded_start_time() {
     use std::time::{Duration, Instant};
+    // 만들자마자 가드에 넣는다. 준비 중(두 번째 spawn·시작 시각 읽기) 실패해도 둘 다 끝내고 회수한다.
     let spawn = || {
-        std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .expect("spawn sleep")
+        OwnedChild::new(
+            std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .expect("spawn sleep"),
+        )
     };
     let (mut other, mut same) = (spawn(), spawn());
     let start = |pid| tasty_agent::platform::process_start::start_time(pid).expect("start time");
@@ -283,17 +283,10 @@ fn leftovers_end_only_the_process_with_the_recorded_start_time() {
     let deadline = Instant::now() + Duration::from_secs(3);
     let same_ended =
         tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
-            matches!(same.try_wait(), Ok(Some(_)))
+            same.try_wait().is_some()
         });
-    let other_alive = matches!(other.try_wait(), Ok(None));
-    for child in [&mut other, &mut same] {
-        if let Err(e) = child.kill() {
-            tracing::warn!("kill test child {}: {e}", child.id());
-        }
-        if let Err(e) = child.wait() {
-            tracing::warn!("reap test child {}: {e}", child.id());
-        }
-    }
+    let other_alive = other.try_wait().is_none();
+    drop((other, same));
     assert!(other_alive, "a pid whose start time changed was killed");
     assert!(same_ended, "the recorded process was left running");
 }
