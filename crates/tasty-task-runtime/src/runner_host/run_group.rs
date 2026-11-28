@@ -713,15 +713,23 @@ mod windows_reopen_tests {
         let signalled = terminate(pid, Some(started_at));
         let leader_gone = gone_by(pid, Duration::from_secs(10));
         let grandchild_gone = gone_by(grandchild, Duration::from_secs(10));
+        // 재시작한 호스트는 리더 핸들을 쥐지 않는다. 시험의 핸들을 놓고 제품의 리더 확인이 거짓이 될
+        // 때까지 기다린 뒤에 끝을 본다.
+        drop(leader);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let leader_ended =
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
+                !is_running(pid, Some(started_at))
+            });
         let deadline = Instant::now() + Duration::from_secs(10);
         let ended =
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
                 has_ended(pid, Some(started_at))
             });
-        drop(leader);
         assert!(signalled, "no signal was sent");
         assert!(leader_gone, "leader {pid} survived");
         assert!(grandchild_gone, "grandchild {grandchild} survived");
+        assert!(leader_ended, "the leader {pid} still reads as running");
         assert!(ended, "the reopened job never reported empty");
     }
 
