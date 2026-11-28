@@ -266,6 +266,31 @@ const HAND_READS: &[(&str, HandRead)] = &[
     ),
 ];
 
+/// 반투명 바탕 층 토큰 → 토큰 알파를 읽는 `ink_fit::token_alpha` 함수. 그리는 접근자의 알파는 n/255로
+/// 반올림한 값이라, 맞춤은 이 함수로 토큰이 주는 알파 그대로도 합성한다(page `RULES.md` measure.alpha).
+const MIX_READS: &[(&str, &str)] = &[
+    ("overlay-hover", "overlay_hover"),
+    ("overlay-active", "overlay_active"),
+    ("scrim-bg", "scrim"),
+    ("tint-primary-bg", "tint_primary"),
+    ("tint-info-bg", "tint_info"),
+    ("tint-success-bg", "tint_success"),
+    ("tint-warning-bg", "tint_warning"),
+    ("tint-danger-bg", "tint_danger"),
+    ("tint-agent-bg", "tint_agent"),
+    ("explorer-drop-target-bg", "tint_primary"),
+    ("file-drop-overlay-bg", "tint_primary"),
+    ("explorer-marquee-bg", "tint_primary"),
+    ("preset-split-zone-bg", "preset_split_zone"),
+    (
+        "search-match-active-selected-bg",
+        "search_match_active_selected",
+    ),
+];
+
+/// 반투명 바탕 층 중 사용자가 준 필드. 토큰 알파가 준 값의 n/255라 한 가지로 잰다.
+const GIVEN_TRANSLUCENT_GROUNDS: &[&str] = &["search-match-bg", "search-match-active-bg"];
+
 /// 읽는 법 하나: `fn(&Theme) -> HexColor` 자리에 넣는 식과, 분류에 쓰는 접근자(또는 필드) 이름.
 type Read = (String, String);
 
@@ -385,6 +410,7 @@ fn classify(name: &str) -> Result<Option<&'static str>, String> {
 struct Ground {
     id: String,
     top: Read,
+    mix: Option<&'static str>,
     target: Option<&'static str>,
     parent: Option<String>,
 }
@@ -409,9 +435,14 @@ fn grounds(
             }
             let parent = parents.first().and_then(Value::as_str).map(str::to_string);
             let target = classify(&end_name(set, token)?).unwrap_or(None);
+            let mix = MIX_READS.iter().find(|(t, _)| *t == token).map(|(_, f)| *f);
+            if parent.is_some() && mix.is_none() && !GIVEN_TRANSLUCENT_GROUNDS.contains(&token) {
+                return Err(format!("{id}: 반투명 층 {token}의 토큰 알파 읽기가 없다"));
+            }
             Ok(Ground {
                 id,
                 top: first_read(set, token, generated)?,
+                mix,
                 target,
                 parent,
             })
@@ -492,7 +523,7 @@ const HEADER: &str = "//! Generated from `dtcg/ground-ink-rules.json` — DO NOT
 //!\n\
 //! 파생 잉크 대비 맞춤의 칸 표. 대상 잉크마다 page가 허용한 (바탕, 등급) 칸과 바탕 레시피를\n\
 //! 담는다. 맞춤은 `ink_fit.rs`가 한다.\n\n\
-use crate::ink_fit::Layer;\n\
+use crate::ink_fit::{Layer, token_alpha};\n\
 use crate::theme::Theme;\n";
 
 fn emit_targets(out: &mut String) {
@@ -533,6 +564,15 @@ fn tuple_row(items: &[String]) -> String {
     out
 }
 
+/// `Layer::Mix(그리는 값, 토큰 알파)` 식. rustfmt처럼 인자가 60자를 넘으면 인자를 줄마다 둔다.
+fn mix_layer(read: &str, mix: &str) -> String {
+    let args = format!("{read}, token_alpha::{mix}");
+    if args.len() <= 60 {
+        return format!("Layer::Mix({args})");
+    }
+    format!("Layer::Mix(\n            {read},\n            token_alpha::{mix},\n        )")
+}
+
 fn emit_grounds(out: &mut String, grounds: &[Ground]) {
     let index: BTreeMap<&str, usize> = grounds
         .iter()
@@ -547,9 +587,10 @@ fn emit_grounds(out: &mut String, grounds: &[Ground]) {
         grounds.len()
     ));
     for g in grounds {
-        let layer = match g.target {
-            Some(t) => format!("Layer::Target(InkTarget::{})", variant(t)),
-            None => format!("Layer::Read({})", g.top.0),
+        let layer = match (g.target, g.mix) {
+            (Some(t), _) => format!("Layer::Target(InkTarget::{})", variant(t)),
+            (None, Some(m)) => mix_layer(&g.top.0, m),
+            (None, None) => format!("Layer::Read({})", g.top.0),
         };
         let parent = g
             .parent

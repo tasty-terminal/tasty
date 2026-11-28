@@ -15,6 +15,9 @@ pub(crate) const WHITE: HexColor = crate::hex!("#ffffff");
 /// CSS color-mix 결과 알파가 0일 때의 값(투명 검정). 정본 식의 `transparent`와 같다.
 pub(crate) const CSS_TRANSPARENT: HexColor = crate::hex!("#00000000");
 
+/// Latte `semantic.search-match-active-selected-bg`의 노랑 비율(%). `color-mix(yellow 80%, transparent)`.
+pub(crate) const SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT: u8 = 80;
+
 impl Theme {
     #[inline]
     fn band(&self, mocha: HexColor, latte: HexColor) -> HexColor {
@@ -524,7 +527,11 @@ impl Theme {
     pub fn search_match_active_selected_bg(&self) -> HexColor {
         self.band(
             self.search_match_active_bg,
-            mix_srgb_premultiplied(self.yellow, 80, CSS_TRANSPARENT),
+            mix_srgb_premultiplied(
+                self.yellow,
+                SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT,
+                CSS_TRANSPARENT,
+            ),
         )
     }
 

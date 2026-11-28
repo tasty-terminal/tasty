@@ -6402,6 +6402,7 @@ name = "tasty-themes"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "tasty-type-appearance",
  "tasty-utils",
  "tempfile",

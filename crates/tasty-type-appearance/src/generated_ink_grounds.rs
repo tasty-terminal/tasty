@@ -4,7 +4,7 @@
 //! 파생 잉크 대비 맞춤의 칸 표. 대상 잉크마다 page가 허용한 (바탕, 등급) 칸과 바탕 레시피를
 //! 담는다. 맞춤은 `ink_fit.rs`가 한다.
 
-use crate::ink_fit::Layer;
+use crate::ink_fit::{Layer, token_alpha};
 use crate::theme::Theme;
 
 /// 대비를 맞추는 파생 잉크 접근자.
@@ -291,249 +291,311 @@ pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
     ("term-cursor", Layer::Read(|t| t.vi_cursor_bg), None),
     (
         "crust+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(0),
     ),
     (
         "crust+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(0),
     ),
     (
         "mantle+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(1),
     ),
     (
         "mantle+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(1),
     ),
     (
         "base+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(2),
     ),
     (
         "base+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(2),
     ),
     (
         "raised+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(3),
     ),
     (
         "raised+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(3),
     ),
     (
         "on-raised+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(4),
     ),
     (
         "on-raised+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(4),
     ),
     (
         "active+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(7),
     ),
     (
         "active+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(7),
     ),
     (
         "fill-primary+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(11),
     ),
     (
         "fill-primary+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(11),
     ),
     (
         "fill-agent+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(12),
     ),
     (
         "fill-agent+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(12),
     ),
     (
         "fill-danger+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(13),
     ),
     (
         "fill-danger+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(13),
     ),
     (
         "tint-primary@mantle",
-        Layer::Read(Theme::tint_primary_bg),
+        Layer::Mix(Theme::tint_primary_bg, token_alpha::tint_primary),
         Some(1),
     ),
     (
         "tint-primary@base",
-        Layer::Read(Theme::tint_primary_bg),
+        Layer::Mix(Theme::tint_primary_bg, token_alpha::tint_primary),
         Some(2),
     ),
     (
         "tint-primary@raised",
-        Layer::Read(Theme::tint_primary_bg),
+        Layer::Mix(Theme::tint_primary_bg, token_alpha::tint_primary),
         Some(3),
     ),
-    ("tint-info@crust", Layer::Read(Theme::tint_info_bg), Some(0)),
+    (
+        "tint-info@crust",
+        Layer::Mix(Theme::tint_info_bg, token_alpha::tint_info),
+        Some(0),
+    ),
     (
         "tint-info@mantle",
-        Layer::Read(Theme::tint_info_bg),
+        Layer::Mix(Theme::tint_info_bg, token_alpha::tint_info),
         Some(1),
     ),
-    ("tint-info@base", Layer::Read(Theme::tint_info_bg), Some(2)),
+    (
+        "tint-info@base",
+        Layer::Mix(Theme::tint_info_bg, token_alpha::tint_info),
+        Some(2),
+    ),
     (
         "tint-info@raised",
-        Layer::Read(Theme::tint_info_bg),
+        Layer::Mix(Theme::tint_info_bg, token_alpha::tint_info),
         Some(3),
     ),
     (
         "tint-success@crust",
-        Layer::Read(Theme::tint_success_bg),
+        Layer::Mix(Theme::tint_success_bg, token_alpha::tint_success),
         Some(0),
     ),
     (
         "tint-success@mantle",
-        Layer::Read(Theme::tint_success_bg),
+        Layer::Mix(Theme::tint_success_bg, token_alpha::tint_success),
         Some(1),
     ),
     (
         "tint-success@base",
-        Layer::Read(Theme::tint_success_bg),
+        Layer::Mix(Theme::tint_success_bg, token_alpha::tint_success),
         Some(2),
     ),
     (
         "tint-success@raised",
-        Layer::Read(Theme::tint_success_bg),
+        Layer::Mix(Theme::tint_success_bg, token_alpha::tint_success),
         Some(3),
     ),
     (
         "tint-warning@mantle",
-        Layer::Read(Theme::tint_warning_bg),
+        Layer::Mix(Theme::tint_warning_bg, token_alpha::tint_warning),
         Some(1),
     ),
     (
         "tint-warning@base",
-        Layer::Read(Theme::tint_warning_bg),
+        Layer::Mix(Theme::tint_warning_bg, token_alpha::tint_warning),
         Some(2),
     ),
     (
         "tint-warning@raised",
-        Layer::Read(Theme::tint_warning_bg),
+        Layer::Mix(Theme::tint_warning_bg, token_alpha::tint_warning),
         Some(3),
     ),
     (
         "tint-danger@crust",
-        Layer::Read(Theme::tint_danger_bg),
+        Layer::Mix(Theme::tint_danger_bg, token_alpha::tint_danger),
         Some(0),
     ),
     (
         "tint-danger@mantle",
-        Layer::Read(Theme::tint_danger_bg),
+        Layer::Mix(Theme::tint_danger_bg, token_alpha::tint_danger),
         Some(1),
     ),
     (
         "tint-danger@base",
-        Layer::Read(Theme::tint_danger_bg),
+        Layer::Mix(Theme::tint_danger_bg, token_alpha::tint_danger),
         Some(2),
     ),
     (
         "tint-danger@raised",
-        Layer::Read(Theme::tint_danger_bg),
+        Layer::Mix(Theme::tint_danger_bg, token_alpha::tint_danger),
         Some(3),
     ),
     (
         "tint-agent@mantle",
-        Layer::Read(Theme::tint_agent_bg),
+        Layer::Mix(Theme::tint_agent_bg, token_alpha::tint_agent),
         Some(1),
     ),
     (
         "tint-agent@base",
-        Layer::Read(Theme::tint_agent_bg),
+        Layer::Mix(Theme::tint_agent_bg, token_alpha::tint_agent),
         Some(2),
     ),
     (
         "tint-agent@raised",
-        Layer::Read(Theme::tint_agent_bg),
+        Layer::Mix(Theme::tint_agent_bg, token_alpha::tint_agent),
         Some(3),
     ),
     (
         "drop-target@mantle",
-        Layer::Read(Theme::explorer_drop_target_bg),
+        Layer::Mix(Theme::explorer_drop_target_bg, token_alpha::tint_primary),
         Some(1),
     ),
     (
         "drop-target@base",
-        Layer::Read(Theme::explorer_drop_target_bg),
+        Layer::Mix(Theme::explorer_drop_target_bg, token_alpha::tint_primary),
         Some(2),
     ),
     (
         "drop-target@raised",
-        Layer::Read(Theme::explorer_drop_target_bg),
+        Layer::Mix(Theme::explorer_drop_target_bg, token_alpha::tint_primary),
         Some(3),
     ),
     (
         "file-drop@crust",
-        Layer::Read(Theme::file_drop_overlay_bg),
+        Layer::Mix(Theme::file_drop_overlay_bg, token_alpha::tint_primary),
         Some(0),
     ),
     (
         "file-drop@mantle",
-        Layer::Read(Theme::file_drop_overlay_bg),
+        Layer::Mix(Theme::file_drop_overlay_bg, token_alpha::tint_primary),
         Some(1),
     ),
     (
         "file-drop@base",
-        Layer::Read(Theme::file_drop_overlay_bg),
+        Layer::Mix(Theme::file_drop_overlay_bg, token_alpha::tint_primary),
         Some(2),
     ),
     (
         "file-drop@term",
-        Layer::Read(Theme::file_drop_overlay_bg),
+        Layer::Mix(Theme::file_drop_overlay_bg, token_alpha::tint_primary),
         Some(8),
     ),
     (
         "marquee@mantle",
-        Layer::Read(Theme::explorer_marquee_bg),
+        Layer::Mix(Theme::explorer_marquee_bg, token_alpha::tint_primary),
         Some(1),
     ),
     (
         "marquee@base",
-        Layer::Read(Theme::explorer_marquee_bg),
+        Layer::Mix(Theme::explorer_marquee_bg, token_alpha::tint_primary),
         Some(2),
     ),
     (
         "split-zone@crust",
-        Layer::Read(Theme::preset_split_zone_bg),
+        Layer::Mix(Theme::preset_split_zone_bg, token_alpha::preset_split_zone),
         Some(0),
     ),
     (
         "split-zone@mantle",
-        Layer::Read(Theme::preset_split_zone_bg),
+        Layer::Mix(Theme::preset_split_zone_bg, token_alpha::preset_split_zone),
         Some(1),
     ),
     (
         "split-zone@base",
-        Layer::Read(Theme::preset_split_zone_bg),
+        Layer::Mix(Theme::preset_split_zone_bg, token_alpha::preset_split_zone),
         Some(2),
     ),
     ("match@term", Layer::Read(|t| t.search_match_bg), Some(8)),
@@ -548,50 +610,86 @@ pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
         Layer::Read(|t| t.search_match_active_bg),
         Some(2),
     ),
-    ("scrim@crust", Layer::Read(Theme::scrim), Some(0)),
-    ("scrim@mantle", Layer::Read(Theme::scrim), Some(1)),
-    ("scrim@base", Layer::Read(Theme::scrim), Some(2)),
-    ("scrim@raised", Layer::Read(Theme::scrim), Some(3)),
-    ("scrim@active", Layer::Read(Theme::scrim), Some(7)),
-    ("scrim@term", Layer::Read(Theme::scrim), Some(8)),
+    (
+        "scrim@crust",
+        Layer::Mix(Theme::scrim, token_alpha::scrim),
+        Some(0),
+    ),
+    (
+        "scrim@mantle",
+        Layer::Mix(Theme::scrim, token_alpha::scrim),
+        Some(1),
+    ),
+    (
+        "scrim@base",
+        Layer::Mix(Theme::scrim, token_alpha::scrim),
+        Some(2),
+    ),
+    (
+        "scrim@raised",
+        Layer::Mix(Theme::scrim, token_alpha::scrim),
+        Some(3),
+    ),
+    (
+        "scrim@active",
+        Layer::Mix(Theme::scrim, token_alpha::scrim),
+        Some(7),
+    ),
+    (
+        "scrim@term",
+        Layer::Mix(Theme::scrim, token_alpha::scrim),
+        Some(8),
+    ),
     (
         "term+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(8),
     ),
     (
         "term+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(8),
     ),
     (
         "drop-target@term",
-        Layer::Read(Theme::explorer_drop_target_bg),
+        Layer::Mix(Theme::explorer_drop_target_bg, token_alpha::tint_primary),
         Some(8),
     ),
     (
         "marquee@term",
-        Layer::Read(Theme::explorer_marquee_bg),
+        Layer::Mix(Theme::explorer_marquee_bg, token_alpha::tint_primary),
         Some(8),
     ),
     (
         "term-unfocused+hover",
-        Layer::Read(|t| t.overlay_hover().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_hover().unpremultiplied(),
+            token_alpha::overlay_hover,
+        ),
         Some(9),
     ),
     (
         "term-unfocused+press",
-        Layer::Read(|t| t.overlay_active().unpremultiplied()),
+        Layer::Mix(
+            |t| t.overlay_active().unpremultiplied(),
+            token_alpha::overlay_active,
+        ),
         Some(9),
     ),
     (
         "drop-target@term-unfocused",
-        Layer::Read(Theme::explorer_drop_target_bg),
+        Layer::Mix(Theme::explorer_drop_target_bg, token_alpha::tint_primary),
         Some(9),
     ),
     (
         "marquee@term-unfocused",
-        Layer::Read(Theme::explorer_marquee_bg),
+        Layer::Mix(Theme::explorer_marquee_bg, token_alpha::tint_primary),
         Some(9),
     ),
     (
@@ -611,12 +709,15 @@ pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
     ),
     (
         "match-active@term-selection",
-        Layer::Read(Theme::search_match_active_selected_bg),
+        Layer::Mix(
+            Theme::search_match_active_selected_bg,
+            token_alpha::search_match_active_selected,
+        ),
         Some(29),
     ),
     (
         "file-drop@term-unfocused",
-        Layer::Read(Theme::file_drop_overlay_bg),
+        Layer::Mix(Theme::file_drop_overlay_bg, token_alpha::tint_primary),
         Some(9),
     ),
 ];

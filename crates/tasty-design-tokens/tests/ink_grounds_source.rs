@@ -216,6 +216,7 @@ fn direct_mix_grounds_read_their_hand_accessors() {
         match layer(id) {
             Layer::Read(read) => assert_eq!(read(&th), want, "{id}"),
             Layer::Target(t) => panic!("{id} reads the target {}", t.name()),
+            Layer::Mix(..) => panic!("{id} is a translucent layer"),
         }
     }
 }
@@ -343,4 +344,26 @@ fn ink_aliases_return_their_target_values() {
         }
     }
     assert!(moved > 0, "some alias reads a moved ink");
+}
+
+/// 부모가 있는 바탕의 맨 위 층은 반투명이다. 그 층은 토큰 알파 읽기를 함께 두거나(`Layer::Mix`), 사용자가
+/// 준 검색 매치 필드(`search_match_bg`·`search_match_active_bg`, 알파가 준 n/255 그대로)다. 뿌리 바탕은
+/// 불투명이라 토큰 알파 읽기가 없다.
+#[test]
+fn translucent_grounds_carry_their_token_alpha() {
+    let (mut mix, mut given) = (0usize, 0usize);
+    for (id, layer, parent) in GROUNDS {
+        match (layer, parent) {
+            (Layer::Mix(..), Some(_)) => mix += 1,
+            (Layer::Read(_), Some(_)) => {
+                assert!(id.starts_with("match"), "{id}");
+                given += 1;
+            }
+            (Layer::Target(_), Some(_)) | (Layer::Mix(..), None) => {
+                panic!("{id}")
+            }
+            (Layer::Read(_) | Layer::Target(_), None) => {}
+        }
+    }
+    assert_eq!((mix, given), (67, 7));
 }

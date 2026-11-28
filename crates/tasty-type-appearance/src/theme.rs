@@ -205,6 +205,9 @@ pub const SCRIM_ALPHA: u8 = 128;
 /// 강조색으로 옅게 채우는 공통 비율. 알파 바이트가 아닌 계산용 f32 계수다.
 pub const TINT_FILL_ALPHA: f32 = 0.12;
 
+/// design `--tasty-preset-split-zone-bg`의 강조색 비율(%). `color-mix(accent-primary 22%, transparent)`.
+pub(crate) const PRESET_SPLIT_ZONE_FILL_PERCENT: u8 = 22;
+
 /// 같은 강조색을 사용하는 테두리의 공통 비율.
 pub const TINT_BORDER_ALPHA: f32 = 0.36;
 
@@ -1496,7 +1499,11 @@ impl Theme {
     /// transparent(강조색 알파 × 22%).
     #[inline]
     pub fn preset_split_zone_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.accent_primary(), 22, CSS_TRANSPARENT)
+        mix_srgb_premultiplied(
+            self.accent_primary(),
+            PRESET_SPLIT_ZONE_FILL_PERCENT,
+            CSS_TRANSPARENT,
+        )
     }
 
     /// 드래그 중 놓을 수 있는 폴더 행·셀·트리 노드·목록 본문의 채움. design

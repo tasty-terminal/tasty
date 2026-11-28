@@ -5,13 +5,15 @@
 //! 그 극으로 안 되면 반대 극을 찾고, 둘 다 안 되면 정본 값을 둔다.
 //!
 //! 대비는 page 측정과 같은 8비트 산술로 잰다. 반투명 층은 sRGB source-over로 합성하고 채널마다
-//! 반올림한다. egui의 premultiplied 경로나 터미널의 f32 합성과 바이트까지 같다고 약속하지 않는다.
+//! 반올림한다. 소수 알파 층(state overlay·tint·scrim 등)은 토큰이 주는 알파 그대로와 n/255로 반올림한
+//! 알파 두 가지로 합성하고, 칸은 두 바탕 모두에서 등급을 넘어야 통과다(page `RULES.md` measure.alpha).
+//! egui의 premultiplied 경로나 터미널의 f32 합성과 바이트까지 같다고 약속하지 않는다.
 
 use crate::color::HexColor;
 pub use crate::generated_ink_grounds::InkTarget;
 use crate::generated_ink_grounds::{CELLS, GROUNDS};
-use crate::state_ink::{BLACK, CSS_TRANSPARENT, WHITE};
-use crate::theme::Theme;
+use crate::state_ink::{BLACK, CSS_TRANSPARENT, SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT, WHITE};
+use crate::theme::{PRESET_SPLIT_ZONE_FILL_PERCENT, TINT_FILL_ALPHA, Theme, whole_percent};
 
 /// 섞는 극.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,9 +46,13 @@ impl Pole {
 }
 
 /// `top`을 불투명 `ground` 위에 sRGB source-over로 합성한다. 채널마다 반올림(.5는 올림)한다.
-#[allow(clippy::disallowed_methods)] // reason: 대비 판정용 합성 결과. 그리는 색이 아니다.
 pub(crate) fn over(top: HexColor, ground: HexColor) -> HexColor {
-    let a = f64::from(top.a()) / 255.0;
+    over_alpha(top, f64::from(top.a()) / 255.0, ground)
+}
+
+/// `top`의 채널을 알파 `a`(0..=1)로 불투명 `ground` 위에 합성한다. `top`의 알파 바이트는 보지 않는다.
+#[allow(clippy::disallowed_methods)] // reason: 대비 판정용 합성 결과. 그리는 색이 아니다.
+fn over_alpha(top: HexColor, a: f64, ground: HexColor) -> HexColor {
     let ch = |t: u8, g: u8| (f64::from(t) * a + f64::from(g) * (1.0 - a) + 0.5).floor() as u8;
     HexColor::from_rgb(
         ch(top.r(), ground.r()),
@@ -148,11 +154,17 @@ pub(crate) use fitted_inks;
 /// 칸 표가 바탕 층이나 보호 칸 잉크를 읽는 함수.
 pub type Read = fn(&Theme) -> HexColor;
 
+/// 소수 알파 층의 정본 알파를 읽는 함수. (색, 비율)을 돌려주고, 토큰 알파는 색의 알파 × 비율이다.
+/// 채널은 색의 채널이다(`color-mix(in srgb, 색 비율, transparent)`·`rgba(…, 비율)`).
+pub type MixRead = fn(&Theme) -> (HexColor, f64);
+
 /// 바탕 레시피의 층 하나.
 #[derive(Clone, Copy)]
 pub enum Layer {
     /// Theme 접근자·필드를 그대로 읽는다.
     Read(Read),
+    /// 소수 알파 층. 그리는 값(알파 n/255)과 토큰이 주는 알파를 함께 읽는다.
+    Mix(Read, MixRead),
     /// 바탕이기도 한 대상 잉크. 바탕은 보정 전 정본 값을 읽는다(page `RULES.md` §11 Order).
     Target(InkTarget),
 }
@@ -174,9 +186,9 @@ pub enum InkFitOutcome {
         /// 옮긴 극.
         pole: Pole,
     },
-    /// 어느 극으로도 맞출 수 없어 정본을 둔다. 정본이 등급 미만인 바탕 id를 담는다.
+    /// 어느 극으로도 맞출 수 없어 정본을 둔다. 정본이 등급 미만인 칸의 바탕 id를 담는다.
     Failed {
-        /// 정본이 등급 미만인 page 바탕 id(칸 순서).
+        /// 정본이 두 알파 중 하나라도 등급 미만인 칸의 page 바탕 id(칸 순서).
         below: Vec<&'static str>,
     },
 }
@@ -263,28 +275,44 @@ fn canonical(target: InkTarget, theme: &Theme) -> HexColor {
     }
 }
 
-/// 층 하나의 색. 바탕이기도 한 대상은 보정 전 정본 값이다.
-fn layer_color(theme: &Theme, layer: Layer) -> HexColor {
-    match layer {
-        Layer::Read(read) => read(theme),
-        Layer::Target(t) => canonical(t, theme),
+/// 반투명 층을 어느 알파로 합성하는지.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Alpha {
+    /// 토큰이 주는 알파 그대로.
+    Token,
+    /// 알파를 n/255로 반올림한 값(그리는 값).
+    Rounded,
+}
+
+/// 층 하나의 색과 합성 알파(0..=1). 바탕이기도 한 대상은 보정 전 정본 값이다.
+fn layer_paint(theme: &Theme, layer: Layer, alpha: Alpha) -> (HexColor, f64) {
+    let byte = |c: HexColor| (c, f64::from(c.a()) / 255.0);
+    match (layer, alpha) {
+        (Layer::Read(read) | Layer::Mix(read, _), Alpha::Rounded) | (Layer::Read(read), _) => {
+            byte(read(theme))
+        }
+        (Layer::Mix(_, mix), Alpha::Token) => {
+            let (c, ratio) = mix(theme);
+            (c, f64::from(c.a()) / 255.0 * ratio)
+        }
+        (Layer::Target(t), _) => byte(canonical(t, theme)),
     }
 }
 
 /// 바탕 하나를 위층부터 처음 만나는 불투명 층까지 합성한다. 불투명 층이 없으면 `None`이다.
-fn ground_color(theme: &Theme, ground: u16) -> Option<HexColor> {
-    let mut stack = [CSS_TRANSPARENT; MAX_GROUND_DEPTH];
+fn ground_color(theme: &Theme, ground: u16, alpha: Alpha) -> Option<HexColor> {
+    let mut stack = [(CSS_TRANSPARENT, 0.0); MAX_GROUND_DEPTH];
     let mut depth = 0;
     let mut cur = Some(ground);
     while let Some(g) = cur {
         let (_, layer, parent) = GROUNDS[usize::from(g)];
-        let top = layer_color(theme, layer);
-        if top.a() == u8::MAX {
+        let top = layer_paint(theme, layer, alpha);
+        if top.0.a() == u8::MAX && top.1 >= 1.0 {
             return Some(
                 stack[..depth]
                     .iter()
                     .rev()
-                    .fold(top, |under, t| over(*t, under)),
+                    .fold(top.0, |under, &(c, a)| over_alpha(c, a, under)),
             );
         }
         *stack.get_mut(depth)? = top;
@@ -294,15 +322,32 @@ fn ground_color(theme: &Theme, ground: u16) -> Option<HexColor> {
     None
 }
 
+/// 바탕 하나의 잴 색. 토큰 알파 합성, 그와 다르면 n/255 합성도 담는다. 불투명 층이 없으면 빈 목록이다.
+fn ground_colors(theme: &Theme, ground: u16) -> Vec<HexColor> {
+    let mut out = Vec::with_capacity(2);
+    for alpha in [Alpha::Token, Alpha::Rounded] {
+        if let Some(c) = ground_color(theme, ground, alpha)
+            && !out.contains(&c)
+        {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// 대상 하나를 맞춰 `fit`에 쓴다. 바탕은 보정 전 정본 값으로 잰다.
 fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
     let v = canonical(target, theme);
-    let cells: Vec<(u16, HexColor, f64)> = CELLS
+    // 칸마다 (바탕, 잴 색들, 등급). 소수 알파 바탕은 토큰 알파와 n/255 두 색을 모두 잰다.
+    let cells: Vec<(u16, Vec<HexColor>, f64)> = CELLS
         .iter()
         .filter(|(t, _, _)| *t == target)
-        .filter_map(|&(_, g, grade)| Some((g, ground_color(theme, g)?, grade)))
+        .map(|&(_, g, grade)| (g, ground_colors(theme, g), grade))
         .collect();
-    let measured: Vec<(HexColor, f64)> = cells.iter().map(|&(_, c, grade)| (c, grade)).collect();
+    let measured: Vec<(HexColor, f64)> = cells
+        .iter()
+        .flat_map(|(_, colors, grade)| colors.iter().map(|&c| (c, *grade)))
+        .collect();
     if fits(v, &measured) {
         return;
     }
@@ -318,7 +363,9 @@ fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
         None => InkFitOutcome::Failed {
             below: cells
                 .iter()
-                .filter(|&&(_, c, grade)| !passes(contrast(v, c), grade))
+                .filter(|(_, colors, grade)| {
+                    colors.iter().any(|&c| !passes(contrast(v, c), *grade))
+                })
                 .map(|&(g, _, _)| GROUNDS[usize::from(g)].0)
                 .collect(),
         },
@@ -355,9 +402,108 @@ impl Theme {
         canonical(target, self)
     }
 
+    /// page 바탕 하나의 합성 색: (토큰 알파 합성, n/255 합성). 두 알파가 같은 바탕은 두 값이 같다.
+    /// 없는 id이거나 불투명 층이 없으면 `None`이다. 시험·진단용이다.
+    pub fn ink_ground(&self, id: &str) -> Option<(HexColor, HexColor)> {
+        let g = GROUNDS.iter().position(|(gid, _, _)| *gid == id)?;
+        let g = u16::try_from(g).ok()?;
+        Some((
+            ground_color(self, g, Alpha::Token)?,
+            ground_color(self, g, Alpha::Rounded)?,
+        ))
+    }
+
     /// 대상의 맞춘 값. 정본이 모든 칸을 통과했거나 맞추지 못했으면 `None`이다.
     pub(crate) fn fitted_ink(&self, target: InkTarget) -> Option<HexColor> {
         self.ink_fit.values[target as usize]
+    }
+}
+
+/// 소수 알파 바탕 층의 토큰 알파. 칸 표의 `Layer::Mix`가 부른다. 각 함수는 (색, 비율)을 돌려주고
+/// 토큰 알파는 색의 알파 × 비율이다. 그리는 접근자는 이 알파를 n/255로 반올림한 값을 쓴다.
+pub mod token_alpha {
+    use super::{
+        BLACK, HexColor, PRESET_SPLIT_ZONE_FILL_PERCENT,
+        SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT, TINT_FILL_ALPHA, Theme, WHITE, whole_percent,
+    };
+
+    /// `semantic.overlay-hover` = `primitive.alpha-white-8`(Latte `alpha-black-8`)의 알파.
+    const OVERLAY_HOVER: f64 = 0.08;
+    /// `semantic.overlay-active` = `primitive.alpha-white-12`(Latte `alpha-black-12`)의 알파.
+    const OVERLAY_ACTIVE: f64 = 0.12;
+    /// `semantic.scrim-bg` = `primitive.alpha-black-50`의 알파.
+    const SCRIM: f64 = 0.5;
+
+    fn ratio(percent: u8) -> f64 {
+        f64::from(percent) / 100.0
+    }
+
+    /// state overlay의 채널. 다크는 white, 라이트는 black이다.
+    const fn overlay_ink(t: &Theme) -> HexColor {
+        if t.is_light { BLACK } else { WHITE }
+    }
+
+    /// `semantic.overlay-hover`.
+    pub fn overlay_hover(t: &Theme) -> (HexColor, f64) {
+        (overlay_ink(t), OVERLAY_HOVER)
+    }
+
+    /// `semantic.overlay-active`.
+    pub fn overlay_active(t: &Theme) -> (HexColor, f64) {
+        (overlay_ink(t), OVERLAY_ACTIVE)
+    }
+
+    /// `semantic.scrim-bg`.
+    pub fn scrim(_: &Theme) -> (HexColor, f64) {
+        (BLACK, SCRIM)
+    }
+
+    fn tint(accent: HexColor) -> (HexColor, f64) {
+        (accent, ratio(whole_percent(TINT_FILL_ALPHA)))
+    }
+
+    /// `semantic.tint-primary-bg`. 강조색 × tint-fill-alpha 바탕(drop target·file drop·marquee)도 같다.
+    pub fn tint_primary(t: &Theme) -> (HexColor, f64) {
+        tint(t.accent_primary())
+    }
+
+    /// `semantic.tint-info-bg`.
+    pub fn tint_info(t: &Theme) -> (HexColor, f64) {
+        tint(t.accent_info())
+    }
+
+    /// `semantic.tint-success-bg`.
+    pub fn tint_success(t: &Theme) -> (HexColor, f64) {
+        tint(t.accent_success())
+    }
+
+    /// `semantic.tint-warning-bg`.
+    pub fn tint_warning(t: &Theme) -> (HexColor, f64) {
+        tint(t.accent_warning())
+    }
+
+    /// `semantic.tint-danger-bg`.
+    pub fn tint_danger(t: &Theme) -> (HexColor, f64) {
+        tint(t.accent_danger())
+    }
+
+    /// `semantic.tint-agent-bg`.
+    pub fn tint_agent(t: &Theme) -> (HexColor, f64) {
+        tint(t.accent_agent())
+    }
+
+    /// `component.preset-split-zone-bg`.
+    pub fn preset_split_zone(t: &Theme) -> (HexColor, f64) {
+        (t.accent_primary(), ratio(PRESET_SPLIT_ZONE_FILL_PERCENT))
+    }
+
+    /// `semantic.search-match-active-selected-bg`. 다크는 준 필드 그대로, 라이트는 노랑 80%다.
+    pub fn search_match_active_selected(t: &Theme) -> (HexColor, f64) {
+        if t.is_light {
+            (t.yellow, ratio(SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT))
+        } else {
+            (t.search_match_active_bg, 1.0)
+        }
     }
 }
 
@@ -377,6 +523,15 @@ mod tests {
         let top = hex!("#89b4fa1f");
         let out = over(top, hex!("#1e1e2e"));
         assert_eq!((out.r(), out.g(), out.b(), out.a()), (43, 48, 71, 255));
+    }
+
+    /// page `base+hover`(Mocha): bg-panel 위 white 0.08은 62.72 → 63이고, n/255(20/255)로 반올림한 알파는
+    /// 62.39 → 62다. 두 합성이 갈리는 바탕이다.
+    #[test]
+    fn a_token_alpha_layer_rounds_after_compositing() {
+        let base = hex!("#1e1e2e");
+        assert_eq!(over_alpha(WHITE, 0.08, base), hex!("#30303f"));
+        assert_eq!(over(hex!("#ffffff14"), base), hex!("#30303e"));
     }
 
     /// 불투명 잉크의 후보는 `color-mix(in srgb, v (100 − t)%, 극)`과 같다.

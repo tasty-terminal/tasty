@@ -1,6 +1,7 @@
 //! 사용자 팔레트에서 파생 잉크가 page 칸 표의 등급을 지키는지 본다.
 //! 잉크는 공개 접근자로 읽고, 바탕은 칸 표의 레시피를 공개 접근자로 합성한다(바탕이기도 한 대상은 정본
-//! 값). 합성·대비는 page 측정과 같은 8비트 산술을 이 파일에서 따로 구현한다.
+//! 값). 합성·대비는 page 측정과 같은 8비트 산술을 이 파일에서 따로 구현한다. 소수 알파 층은 토큰 알파
+//! 그대로와 n/255 두 가지로 합성하고, 칸은 두 바탕 모두에서 잰다(page `RULES.md` measure.alpha).
 #![allow(clippy::disallowed_methods)] // reason: 대비 판정용 합성 색과 극 쪽 후보 색을 만든다.
 
 use std::collections::BTreeSet;
@@ -82,6 +83,19 @@ fn over(top: HexColor, ground: HexColor) -> HexColor {
     )
 }
 
+/// 채널을 알파 `a`(0..=1) 그대로 합성한다. 채널마다 반올림(.5는 올림)한다.
+fn over_fraction(top: HexColor, a: f64, ground: HexColor) -> HexColor {
+    let ch = |t: u8, g: u8| {
+        let v = (f64::from(t) * a + f64::from(g) * (1.0 - a) + 0.5).floor();
+        u8::try_from(v as i64).expect("a channel byte")
+    };
+    HexColor::from_rgb(
+        ch(top.r(), ground.r()),
+        ch(top.g(), ground.g()),
+        ch(top.b(), ground.b()),
+    )
+}
+
 fn luminance(c: HexColor) -> f64 {
     let lin = |v: u8| {
         let v = f64::from(v) / 255.0;
@@ -111,27 +125,55 @@ fn four(ratio: f64) -> String {
 
 /// 바탕 하나: 위층부터 처음 만나는 불투명 층까지 합성한다. 바탕이기도 한 대상은 보정 전 정본 값이다
 /// (page `RULES.md` §11 Order).
-fn ground(th: &Theme, ground: u16) -> Option<HexColor> {
-    let mut layers = Vec::new();
+/// `token`이 참이면 소수 알파 층을 토큰 알파 그대로, 거짓이면 그리는 값(n/255)으로 합성한다.
+fn ground_with(th: &Theme, ground: u16, token: bool) -> Option<HexColor> {
+    let mut layers: Vec<(HexColor, Option<f64>)> = Vec::new();
     let mut cur = Some(ground);
     for _ in 0..MAX_DEPTH {
         let (_, layer, parent) = GROUNDS[usize::from(cur?)];
         let top = match layer {
-            Layer::Read(read) => read(th),
-            Layer::Target(t) => th.canonical_ink(t),
+            Layer::Read(read) => (read(th), None),
+            Layer::Mix(read, _) if !token => (read(th), None),
+            Layer::Mix(_, mix) => {
+                let (c, ratio) = mix(th);
+                (c, Some(f64::from(c.a()) / 255.0 * ratio))
+            }
+            Layer::Target(t) => (th.canonical_ink(t), None),
         };
-        if top.a() == u8::MAX {
+        if top.0.a() == u8::MAX && top.1.is_none_or(|a| a >= 1.0) {
             return Some(
                 layers
                     .into_iter()
                     .rev()
-                    .fold(top, |under, t| over(t, under)),
+                    .fold(top.0, |under, (t, a)| match a {
+                        Some(a) => over_fraction(t, a, under),
+                        None => over(t, under),
+                    }),
             );
         }
         layers.push(top);
         cur = parent;
     }
     None
+}
+
+/// 바탕 하나의 잴 색: 토큰 알파 합성과, 그와 다르면 n/255 합성.
+fn ground(th: &Theme, ground: u16) -> Vec<HexColor> {
+    let mut out = Vec::new();
+    for c in [true, false]
+        .into_iter()
+        .filter_map(|t| ground_with(th, ground, t))
+    {
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// 불투명 바탕(층이 하나뿐이라 두 알파가 같다)의 색.
+fn opaque(th: &Theme, ground: u16) -> Option<HexColor> {
+    ground_with(th, ground, true)
 }
 
 fn ground_id(id: &str) -> u16 {
@@ -147,7 +189,7 @@ fn cells(th: &Theme, target: InkTarget) -> Vec<(u16, HexColor, f64)> {
     CELLS
         .iter()
         .filter(|(t, _, _)| *t == target)
-        .filter_map(|&(_, g, grade)| Some((g, ground(th, g)?, grade)))
+        .flat_map(|&(_, g, grade)| ground(th, g).into_iter().map(move |c| (g, c, grade)))
         .collect()
 }
 
@@ -410,7 +452,7 @@ fn fitted_inks_meet_every_grade_in_user_palettes() {
     let canonical = th.canonical_ink(InkTarget::BorderControl);
     assert_ne!(th.border_control(), canonical);
     assert_eq!(th.switch_track_bg(), canonical);
-    assert_eq!(ground(&th, ground_id("track")), Some(canonical));
+    assert_eq!(opaque(&th, ground_id("track")), Some(canonical));
     assert!(contrast(th.control_thumb(), th.switch_track_bg()) >= 3.0);
 }
 
@@ -435,7 +477,7 @@ fn text_on_accent_falls_back_when_no_value_passes_every_fill() {
             below: vec!["fill-success", "fill-success"]
         })
     );
-    let fill = ground(&th, ground_id("fill-success")).expect("opaque fill");
+    let fill = opaque(&th, ground_id("fill-success")).expect("opaque fill");
     assert_eq!(four(contrast(th.text_on_accent(), fill)), "2.1561");
 
     let th = distinct(false);
@@ -471,7 +513,7 @@ fn fixed_colors_are_fitted_like_any_derived_ink() {
     let th = white_track_raised_case();
     let target = InkTarget::ControlThumbRaised;
     assert_eq!(th.canonical_ink(target), hex("#ffffff"));
-    let track = ground(&th, ground_id("track-raised")).expect("opaque track");
+    let track = opaque(&th, ground_id("track-raised")).expect("opaque track");
     assert_eq!(track, hex("#ffffff"));
     assert_eq!(
         th.ink_fit_record()
@@ -498,8 +540,8 @@ fn fixed_colors_are_fitted_like_any_derived_ink() {
         th,
     ] {
         assert_eq!(
-            ground(&th, ground_id("fill-close")),
-            ground(&mocha, ground_id("fill-close"))
+            opaque(&th, ground_id("fill-close")),
+            opaque(&mocha, ground_id("fill-close"))
         );
         assert_eq!(th.text_on_window_close(), hex("#ffffff"));
         assert!(!moved(&th).contains("text_on_window_close"));
@@ -516,7 +558,9 @@ fn the_reproduced_palette_moves_three_inks() {
         "accent_success_strong",
     ]);
     assert_eq!(moved(&th), want);
-    assert_eq!(th.accent_success_ink().to_hex(), "#cbcbcb");
+    // 성공 틴트(0.12) 바탕을 토큰 알파 그대로도 재서 성공 글자는 n/255만 잴 때(#cbcbcb, t 72)보다 한 단계
+    // 더 간다.
+    assert_eq!(th.accent_success_ink().to_hex(), "#cdcdcd");
     assert_eq!(th.accent_success_on_active().to_hex(), "#cbcbcb");
     assert_eq!(th.accent_success_strong().to_hex(), "#bcbcbc");
     let fitted = |target: InkTarget| {
@@ -528,8 +572,8 @@ fn the_reproduced_palette_moves_three_inks() {
     assert_eq!(
         fitted(InkTarget::AccentSuccessInk),
         Some(InkFitOutcome::Fitted {
-            value: hex("#cbcbcb"),
-            t: 72,
+            value: hex("#cdcdcd"),
+            t: 73,
             pole: Pole::White
         })
     );
@@ -539,12 +583,18 @@ fn the_reproduced_palette_moves_three_inks() {
     ));
 }
 
-/// T5: U3 성공 글자는 성공 틴트를 앱 바탕에 올린 바탕 위에서 4.5 이상이다.
+/// T5: U3 성공 글자는 성공 틴트를 앱 바탕에 올린 바탕 위에서 4.5 이상이다. 틴트는 토큰 알파(0.12)와
+/// n/255(31/255) 두 가지로 합성한다.
 #[test]
 fn the_success_ink_reads_on_its_tint() {
     let th = u3();
     let tint = over(th.tint_success_bg(), th.bg_app());
     assert!(contrast(th.accent_success_raised(), tint) >= 4.5);
+    let grounds = ground(&th, ground_id("tint-success@crust"));
+    assert!(grounds.contains(&tint));
+    for g in grounds {
+        assert!(contrast(th.accent_success_raised(), g) >= 4.5);
+    }
 }
 
 /// 성공 틴트 알파: 12% × 255(정수 퍼센트 color-mix, .5는 올림).
@@ -713,7 +763,7 @@ fn the_raised_track_paints_with_the_canonical_border() {
         Some(e) if matches!(e.outcome, InkFitOutcome::Fitted { .. })
     ));
     assert_eq!(th.switch_track_raised_bg(), canonical);
-    let track = ground(&th, ground_id("track-raised")).expect("opaque track");
+    let track = opaque(&th, ground_id("track-raised")).expect("opaque track");
     assert_eq!(track, canonical);
     assert_eq!(four(contrast(th.control_thumb_raised(), track)), "9.7398");
     // 바탕을 정본으로 읽으니 손잡이 조건 없이 맞춰지고, 이 사례에서 남는 미달 칸이 없다.
