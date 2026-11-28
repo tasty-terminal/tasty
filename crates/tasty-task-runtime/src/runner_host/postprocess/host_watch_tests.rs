@@ -354,18 +354,18 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     let pgid = leader.id() as i32;
     let mut watch = HostWatch::start(pgid).unwrap();
     let watch_pid = watch.pid();
-    // 두 셸이 trap 을 세운 뒤에 보낸다.
-    for pid in [leader.id(), watch_pid] {
-        assert!(
-            ignores_by(pid, libc::SIGUSR1, Duration::from_secs(10)),
-            "{pid} 가 SIGUSR1 을 무시하지 않는다"
-        );
-    }
-    // SAFETY: 이 시험이 띄운 그룹이다. 정수 인자만 넘긴다.
-    assert_eq!(unsafe { libc::kill(-pgid, libc::SIGUSR1) }, 0);
-    // 신호는 비동기로 처리되므로 감시자가 끝났다면 드러날 시간을 둔다.
-    thread::sleep(Duration::from_millis(300));
-    let survived = alive(watch_pid);
+    // 두 셸이 trap 을 세운 뒤에 보낸다. 단언은 그룹을 정리한 뒤에 한다(실패해도 리더를 남기지 않는다).
+    let not_ignoring: Vec<u32> = [leader.id(), watch_pid]
+        .into_iter()
+        .filter(|pid| !ignores_by(*pid, libc::SIGUSR1, Duration::from_secs(10)))
+        .collect();
+    let survived = not_ignoring.is_empty() && {
+        // SAFETY: 이 시험이 띄운 그룹이다. 정수 인자만 넘긴다.
+        assert_eq!(unsafe { libc::kill(-pgid, libc::SIGUSR1) }, 0);
+        // 신호는 비동기로 처리되므로 감시자가 끝났다면 드러날 시간을 둔다.
+        thread::sleep(Duration::from_millis(300));
+        alive(watch_pid)
+    };
     watch.abandon();
     let leader_ended = gone_by(leader.id(), Duration::from_secs(3));
     let watch_ended = gone_by(watch_pid, Duration::from_secs(15));
@@ -375,6 +375,10 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     }
     leader.wait().unwrap();
     drop(watch);
+    assert!(
+        not_ignoring.is_empty(),
+        "{not_ignoring:?} 가 SIGUSR1 을 무시하지 않는다"
+    );
     assert!(
         survived,
         "그룹에 보낸 SIGUSR1 에 감시자 {watch_pid} 가 끝났다"
