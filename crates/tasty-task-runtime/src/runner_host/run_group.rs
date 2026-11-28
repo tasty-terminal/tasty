@@ -538,6 +538,20 @@ mod jobs {
         job.0
     }
 
+    /// 시험용: 이 Run 의 이름으로 job 을 열어 `member` 를 넣는다.
+    #[cfg(test)]
+    pub(super) fn assign_by_name_for_test(pid: u32, started_at: u64, member: u32) {
+        use windows_sys::Win32::System::SystemServices::JOB_OBJECT_ASSIGN_PROCESS;
+        let name = name(pid, started_at);
+        // SAFETY: name 은 NUL 로 끝나는 유효한 UTF-16 이다. 상속하지 않는 핸들을 연다.
+        let job =
+            Job(
+                owned(unsafe { OpenJobObjectW(JOB_OBJECT_ASSIGN_PROCESS, 0, name.as_ptr()) })
+                    .expect("the run job by name"),
+            );
+        assign(&job, member).expect("assign to the run job");
+    }
+
     /// 다시 열어 끝낸 job 에 프로세스가 남아 있는가. 비었으면 핸들을 닫는다. 조회하지 못하면 남은
     /// 것으로 보고 다음 확인에서 다시 묻는다(빈 것을 확인하기 전에는 점유를 놓지 않는다).
     pub(super) fn reopened_alive(pid: u32, started_at: u64) -> bool {
@@ -575,11 +589,14 @@ mod windows_reopen_tests {
         })
     }
 
-    /// 손자 PID 를 파일에 적고 오래 기다리는 리더.
-    fn spawn_leader(pid_file: &std::path::Path) -> std::process::Child {
+    /// `go` 파일이 생기면 손자를 만들어 PID 를 파일에 적고 오래 기다리는 리더. 손자를 job 편입 뒤에
+    /// 만들어, 시험이 spawn 과 편입 사이의 틈을 밟지 않게 한다.
+    fn spawn_leader(pid_file: &std::path::Path, go: &std::path::Path) -> std::process::Child {
         let script = format!(
-            "$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','300','127.0.0.1'; \
+            "while (-not (Test-Path '{}')) {{ Start-Sleep -Milliseconds 50 }}; \
+             $p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','300','127.0.0.1'; \
              Set-Content -NoNewline -Path '{}' -Value $p.Id; Start-Sleep 300",
+            go.display(),
             pid_file.display()
         );
         let mut cmd = Command::new("powershell");
@@ -600,13 +617,37 @@ mod windows_reopen_tests {
         pid.expect("grandchild pid")
     }
 
+    /// 시험 정리: 끝낸다. 이미 끝났으면 회수만 한다.
+    fn end(child: &mut std::process::Child) {
+        if let Err(e) = child.kill() {
+            assert!(
+                matches!(child.try_wait(), Ok(Some(_))),
+                "could not stop pid {}: {e}",
+                child.id()
+            );
+        }
+        if let Err(e) = child.wait() {
+            panic!("could not reap pid {}: {e}", child.id());
+        }
+    }
+
+    fn ping() -> std::process::Child {
+        Command::new("ping")
+            .args(["-n", "300", "127.0.0.1"])
+            .spawn()
+            .unwrap()
+    }
+
+    /// 다시 연 job 을 끝내 손자까지 끝내고, 리더가 끝난 뒤에도 job 에 구성원이 남아 있는 동안은
+    /// 끝나지 않았다고 본다. 빈 것을 본 뒤에만 끝났다고 본다.
     #[test]
     fn a_restarted_host_reopens_the_run_job_and_ends_the_grandchild() {
         let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("grandchild.pid");
-        let mut leader = spawn_leader(&pid_file);
+        let (pid_file, go) = (dir.path().join("grandchild.pid"), dir.path().join("go"));
+        let mut leader = spawn_leader(&pid_file, &go);
         let pid = leader.id();
         let started_at = adopt(pid).expect("start time");
+        std::fs::write(&go, "").unwrap();
         let grandchild = read_pid(&pid_file);
         let grandchild_started = process_start::start_time(grandchild);
         // 재시작: 이 호스트가 쥔 job 핸들과 watcher 기록이 사라진다. job 은 리더가 쥔 사본으로 남는다.
@@ -614,6 +655,11 @@ mod windows_reopen_tests {
         assert!(terminate(pid, Some(started_at)), "no signal was sent");
         let leader_gone = gone_by(pid, Duration::from_secs(10));
         let grandchild_gone = gone_by(grandchild, Duration::from_secs(10));
+        // 리더가 끝난 뒤 job 에 남은 구성원을 흉내 낸다. 다시 연 job 에 새 프로세스를 넣는다.
+        let mut late = ping();
+        jobs::assign_by_name_for_test(pid, started_at, late.id());
+        let held = !has_ended(pid, Some(started_at));
+        end(&mut late);
         let deadline = Instant::now() + Duration::from_secs(10);
         let ended =
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
@@ -622,23 +668,21 @@ mod windows_reopen_tests {
         if !grandchild_gone && let Some(t) = grandchild_started {
             imp::terminate(grandchild, t);
         }
-        let _reaped = leader.wait();
+        end(&mut leader);
         assert!(leader_gone, "leader {pid} survived");
         assert!(grandchild_gone, "grandchild {grandchild} survived");
+        assert!(
+            held,
+            "the run was reported ended while its job still had a process"
+        );
         assert!(ended, "the reopened job never reported empty");
     }
 
     /// 같은 이름의 job 이 저장한 프로세스를 담고 있지 않으면 그 job 을 끝내지 않는다.
     #[test]
     fn a_job_with_the_name_but_without_the_run_is_left_alone() {
-        let mut run = Command::new("ping")
-            .args(["-n", "300", "127.0.0.1"])
-            .spawn()
-            .unwrap();
-        let mut bystander = Command::new("ping")
-            .args(["-n", "300", "127.0.0.1"])
-            .spawn()
-            .unwrap();
+        let mut run = ping();
+        let mut bystander = ping();
         let pid = run.id();
         let started_at = process_start::start_time(pid).expect("start time");
         // 이 Run 의 이름으로 다른 프로세스만 든 job 을 만든다(이 호스트의 job 표에는 넣지 않는다).
@@ -648,8 +692,8 @@ mod windows_reopen_tests {
         std::thread::sleep(Duration::from_millis(500));
         let bystander_alive = is_alive(bystander.id());
         drop(decoy);
-        let _ = bystander.kill(); // 이유: 시험 정리. 이미 끝났으면 오류여도 된다.
-        let _reaped = (run.wait(), bystander.wait());
+        end(&mut bystander);
+        end(&mut run);
         assert!(run_gone, "the run itself is still stopped directly");
         assert!(bystander_alive, "a job with the run's name was terminated");
     }
