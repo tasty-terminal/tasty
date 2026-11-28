@@ -35,15 +35,35 @@ const SHELL: &str = "/bin/sh";
 /// 5초)와 맞췄다. 그룹 종료 뒤 파이프 EOF 를 기다리는 `KILL_DRAIN_GRACE` 와는 뜻이 다르다.
 const GRACE_SECS: u64 = 5;
 
-/// 기본 동작이 종료나 정지인 신호 가운데 셸이 잡을 수 있는 것은 모두 무시한다. 후처리가 자기
-/// 그룹에 보낸 신호(감시자 자신의 TERM 도 그룹 신호다)에 감시자가 먼저 끝나지 않게 하기 위해서다.
-/// 이름은 Linux 와 macOS 의 `/bin/sh`(dash·bash·busybox) 모두에 있는 것만 쓴다. SIGKILL·SIGSTOP 은
-/// 막을 수 없다.
-const IGNORED: &str = "HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE ALRM TERM TSTP TTIN TTOU XCPU XFSZ VTALRM PROF SYS IO";
+/// 기본 동작이 종료나 정지인 신호 가운데 Linux 와 macOS 의 `/bin/sh`(dash·bash·busybox)가 모두 이름을
+/// 아는 것.
+const COMMON_IGNORED: &str = "HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE ALRM TERM TSTP TTIN TTOU XCPU XFSZ VTALRM PROF SYS IO";
 
-/// 신호 무시를 세운 뒤 준비 표지(빈 줄)를 stdout 에 쓴다. 줄을 읽으면 해제, EOF 면 호스트가
-/// 끝났다. 무시할 신호 목록은 `$2` 로 받는다.
-const SCRIPT: &str = "trap '' $2; echo; if read -r _; then exit 0; fi; kill -s TERM 0; /bin/sleep \"$1\"; kill -s KILL 0";
+/// 감시자가 무시하는 신호. 후처리가 자기 그룹에 보낸 신호(감시자 자신의 TERM 도 그룹 신호다)에
+/// 감시자가 먼저 끝나지 않게 하기 위해서다. Linux 는 공통 목록에 SIGPWR·SIGSTKFLT 와 실시간 신호
+/// (SIGRTMIN~SIGRTMAX, glibc 에서 34~64)를 더한다. dash 는 STKFLT 라는 이름을 모르고, 모르는 이름을
+/// 만나면 그 뒤를 세우지 않으므로 공통 목록 밖은 번호로 넘긴다. glibc 가 스레드 구현에 쓰는 32·33 은
+/// 넣지 않는다. macOS 는 SIGEMT 를 더한다. 그 OS 에 없는 이름은 섞지 않는다(macOS `/bin/sh` 는 특수
+/// 내장 명령의 오류로 끝날 수 있다). SIGKILL·SIGSTOP 은 막을 수 없다.
+#[cfg(target_os = "linux")]
+fn ignored() -> String {
+    use std::fmt::Write as _;
+    let mut list = format!("{COMMON_IGNORED} {} {}", libc::SIGPWR, libc::SIGSTKFLT);
+    for signal in libc::SIGRTMIN()..=libc::SIGRTMAX() {
+        // String 에 쓰는 것은 실패하지 않는다.
+        write!(list, " {signal}").expect("write to a String");
+    }
+    list
+}
+
+#[cfg(target_os = "macos")]
+fn ignored() -> String {
+    format!("{COMMON_IGNORED} EMT")
+}
+
+/// 신호 무시를 세운 뒤 준비 표지(빈 줄)를 stdout 에 쓴다. 무시를 세우지 못하면(모르는 이름) 표지
+/// 없이 끝난다. 줄을 읽으면 해제, EOF 면 호스트가 끝났다. 무시할 신호 목록은 `$2` 로 받는다.
+const SCRIPT: &str = "trap '' $2 || exit 1; echo; if read -r _; then exit 0; fi; kill -s TERM 0; /bin/sleep \"$1\"; kill -s KILL 0";
 
 /// 감시자를 띄울 셸이 있는가.
 pub(super) fn available() -> bool {
@@ -438,10 +458,15 @@ pub(super) struct HostWatch {
 impl HostWatch {
     /// `pgid` 그룹에 감시자를 넣는다. 그룹의 리더를 아직 회수하지 않았어야 한다.
     pub(super) fn start(pgid: i32) -> io::Result<Self> {
+        Self::start_ignoring(pgid, &ignored())
+    }
+
+    /// [`HostWatch::start`] 와 같고 무시할 신호 목록만 받는다. 시험이 모르는 이름으로 trap 실패를 본다.
+    pub(super) fn start_ignoring(pgid: i32, ignored: &str) -> io::Result<Self> {
         let mut cmd = Command::new(SHELL);
         cmd.args(["-c", SCRIPT, "tasty-postprocess-watch"])
             .arg(GRACE_SECS.to_string())
-            .arg(IGNORED)
+            .arg(ignored)
             .env_clear()
             .current_dir("/")
             .stderr(Stdio::null())

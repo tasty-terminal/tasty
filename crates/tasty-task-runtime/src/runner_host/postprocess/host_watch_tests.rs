@@ -357,27 +357,45 @@ fn releasing_the_watch_sends_no_signal() {
     assert!(untouched, "해제한 감시자가 그룹에 신호를 보냈다");
 }
 
+/// 그룹에 보내는 신호: 공통 목록의 USR1, Linux 에만 있는 PWR, 실시간 신호 하나.
+fn group_signals() -> [i32; 3] {
+    [libc::SIGUSR1, libc::SIGPWR, libc::SIGRTMIN()]
+}
+
 /// 후처리가 그룹에 보낸 신호에 감시자는 끝나지 않고, 그 뒤 호스트가 끝나면 그룹을 끝낸다.
 #[test]
 fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
-    let leader = spawn_group("trap '' USR1; while :; do sleep 0.05; done");
+    let signals = group_signals();
+    let leader = spawn_group(&format!(
+        "trap '' {} {} {}; while :; do sleep 0.05; done",
+        signals[0], signals[1], signals[2]
+    ));
     let pgid = leader.id() as i32;
     let mut watch = HostWatch::start(pgid).unwrap();
     let watch_pid = watch.pid();
     // 감시자는 준비 표지를 보내기 전에 무시를 세운다. 그래서 start 가 돌아온 즉시 읽는다(기다리지
     // 않는다). 리더는 자기 trap 을 세울 때까지 기다린다. 단언은 그룹을 정리한 뒤에 한다(실패해도
     // 리더를 남기지 않는다).
-    let watch_ready = ignores_now(watch_pid, libc::SIGUSR1);
+    let watch_unready: Vec<i32> = signals
+        .into_iter()
+        .filter(|s| !ignores_now(watch_pid, *s))
+        .collect();
+    let watch_ready = watch_unready.is_empty();
     let mut not_ignoring: Vec<u32> = Vec::new();
     if !watch_ready {
         not_ignoring.push(watch_pid);
     }
-    if !ignores_by(leader.id(), libc::SIGUSR1, Duration::from_secs(10)) {
+    if !signals
+        .iter()
+        .all(|s| ignores_by(leader.id(), *s, Duration::from_secs(10)))
+    {
         not_ignoring.push(leader.id());
     }
     let survived = not_ignoring.is_empty() && {
-        // SAFETY: 이 시험이 띄운 그룹이다. 정수 인자만 넘긴다.
-        assert_eq!(unsafe { libc::kill(-pgid, libc::SIGUSR1) }, 0);
+        for signal in signals {
+            // SAFETY: 이 시험이 띄운 그룹이다. 정수 인자만 넘긴다.
+            assert_eq!(unsafe { libc::kill(-pgid, signal) }, 0);
+        }
         // 신호는 비동기로 처리되므로 감시자가 끝났다면 드러날 시간을 둔다.
         thread::sleep(Duration::from_millis(300));
         alive(watch_pid)
@@ -390,18 +408,31 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     drop(watch);
     assert!(
         watch_ready,
-        "감시자 {watch_pid} 가 준비를 알린 때에 SIGUSR1 을 무시하지 않았다"
+        "감시자 {watch_pid} 가 준비를 알린 때에 신호 {watch_unready:?} 를 무시하지 않았다"
     );
     assert!(
         not_ignoring.is_empty(),
-        "{not_ignoring:?} 가 SIGUSR1 을 무시하지 않는다"
+        "{not_ignoring:?} 가 신호 {signals:?} 를 무시하지 않는다"
     );
     assert!(
         survived,
-        "그룹에 보낸 SIGUSR1 에 감시자 {watch_pid} 가 끝났다"
+        "그룹에 보낸 신호 {signals:?} 에 감시자 {watch_pid} 가 끝났다"
     );
     assert!(leader_ended, "감시자가 호스트 종료 뒤 그룹을 끝내지 않았다");
     assert!(watch_ended, "감시자 {watch_pid} 가 남았다");
+}
+
+/// 감시자가 신호 무시를 세우지 못하면(셸이 모르는 이름) 준비를 알리지 않고, 그 감시자는 쓰지 않는다.
+#[test]
+fn a_watch_that_cannot_set_its_traps_is_not_used() {
+    let leader = spawn_group("read -r _");
+    let result = HostWatch::start_ignoring(leader.id() as i32, "USR1 TASTYNOSUCHSIGNAL USR2");
+    // 회수 전이므로 그룹을 끝내고 회수한다.
+    drop(leader);
+    assert!(
+        result.is_err(),
+        "무시를 세우지 못한 감시자를 준비됐다고 봤다"
+    );
 }
 
 /// 리더가 끝나 회수돼도 감시자가 남은 동안 그룹 id 는 비지 않는다. 그래서 그 id 가 다른 프로세스
