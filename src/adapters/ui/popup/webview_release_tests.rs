@@ -15,11 +15,27 @@ use crate::core::CoreState;
 use crate::intent::OpenRequest;
 use crate::state::RequestContext;
 use crate::state::webview_overlay::OverlayMode;
+use crate::webview::{GiveOutcome, WindowSample};
 
-#[derive(Default)]
-struct FakeWebView {
-    holds: Cell<bool>,
-    released: Cell<u32>,
+/// 시험용 WebView. 회수·주기 호출 수를 세고, 주기 결과와 창 소유 관측은 시험이 정한다(기본: 준다, 창 소유).
+pub(super) struct FakeWebView {
+    pub(super) holds: Cell<bool>,
+    pub(super) released: Cell<u32>,
+    pub(super) gives: Cell<u32>,
+    pub(super) give_result: Cell<GiveOutcome>,
+    pub(super) sample: Cell<WindowSample>,
+}
+
+impl Default for FakeWebView {
+    fn default() -> Self {
+        Self {
+            holds: Cell::new(false),
+            released: Cell::new(0),
+            gives: Cell::new(0),
+            give_result: Cell::new(GiveOutcome::Given),
+            sample: Cell::new(WindowSample::Owned),
+        }
+    }
 }
 
 impl KeyFocusWebView for FakeWebView {
@@ -31,15 +47,75 @@ impl KeyFocusWebView for FakeWebView {
         self.released.set(self.released.get() + 1);
         self.holds.set(false);
     }
+
+    fn give_keyboard_focus(&self) -> GiveOutcome {
+        self.gives.set(self.gives.get() + 1);
+        let outcome = self.give_result.get();
+        if outcome == GiveOutcome::Given {
+            self.holds.set(true);
+        }
+        outcome
+    }
+
+    fn window_sample(&self) -> WindowSample {
+        self.sample.get()
+    }
 }
 
-fn holding() -> FakeWebView {
+/// 프레임 동기화의 회수·주기 꼬리 한 번의 결과(`sync_tail`).
+pub(super) struct SyncTail {
+    pub(super) holder: Option<u32>,
+    pub(super) moved: bool,
+    pub(super) published: Option<u32>,
+}
+
+/// 프레임 동기화(`sync_webviews`)의 회수·주기 꼬리를 같은 순서로 한 번 돈다: 선두 알림 소비와 회수 판정, 게시, 표시
+/// 결정 `shown` 으로 주기 판정, 의무 정산. 표시 적용(`apply_reveal`)은 `shown` 이 대신한다.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sync_tail<W: KeyFocusWebView>(
+    state: &mut RequestContext,
+    core: &CoreState,
+    bridge: &crate::webview::WebViewKeyBridge,
+    bound: &dyn Fn(u32) -> bool,
+    mode: OverlayMode,
+    overlay_open: bool,
+    wvs: &[(u32, &W)],
+    shown: &[u32],
+) -> SyncTail {
+    let (holder, moved, held_release) =
+        crate::app::webview_sync::key_release::release_after_native_focus_notices(
+            state,
+            core,
+            bridge,
+            bound,
+            mode,
+            overlay_open,
+            wvs,
+        );
+    let published =
+        crate::app::webview_sync::key_release::publish_key_holder(state, core, bridge, bound);
+    let held_give = crate::app::webview_sync::key_give::give_webview_key_focus(
+        &mut state.webview_key_give,
+        bridge,
+        published,
+        shown,
+        wvs,
+    );
+    crate::app::webview_sync::key_give::settle_key_focus_due(state, held_release, held_give);
+    SyncTail {
+        holder,
+        moved,
+        published,
+    }
+}
+
+pub(super) fn holding() -> FakeWebView {
     let wv = FakeWebView::default();
     wv.holds.set(true);
     wv
 }
 
-fn defs_scene() -> (
+pub(super) fn defs_scene() -> (
     RequestContext,
     crate::runtime::engine_session::EngineSession,
 ) {
@@ -62,7 +138,7 @@ fn sync(
 }
 
 /// 창 범위 덮개 정의 `id` 를 등록하고 연다.
-fn open_window_cover(state: &mut RequestContext, id: PopupId, focused: bool) {
+pub(super) fn open_window_cover(state: &mut RequestContext, id: PopupId, focused: bool) {
     let mut p = PopupState::new(
         id,
         "cover".to_string(),
@@ -400,7 +476,6 @@ fn the_record_clears_for_the_holder_and_for_a_gone_surface() {
 /// 알림이 없으면 같은 동기화가 R 에서 회수한다.
 #[test]
 fn a_frame_sync_consumes_a_pending_press_notice_before_it_releases_the_pressed_webview() {
-    use crate::app::webview_sync::key_release::release_after_native_focus_notices;
     for (notice, released, holder) in [(true, 0, Some(SURFACE_R)), (false, 1, Some(SURFACE_L))] {
         let (mut state, mut session) = defs_scene();
         let bridge = crate::webview::WebViewKeyBridge::default();
@@ -411,7 +486,9 @@ fn a_frame_sync_consumes_a_pending_press_notice_before_it_releases_the_pressed_w
         let r = holding();
         let engine = session.borrow_mut();
         let overlay_open = state.has_egui_overlay_open();
-        let (got, moved) = release_after_native_focus_notices(
+        let SyncTail {
+            holder: got, moved, ..
+        } = sync_tail(
             &mut state,
             &engine.read(),
             &bridge,
@@ -419,6 +496,7 @@ fn a_frame_sync_consumes_a_pending_press_notice_before_it_releases_the_pressed_w
             OverlayMode::Opaque,
             overlay_open,
             &[(SURFACE_R, &r)],
+            &[],
         );
         assert_eq!(r.released.get(), released, "notice={notice}");
         assert_eq!(got, holder, "notice={notice}");
@@ -433,9 +511,7 @@ fn a_frame_sync_consumes_a_pending_press_notice_before_it_releases_the_pressed_w
 /// 예약하고(외부 다시 그리기 없이), 그 동기화는 R 을 키 쥘 곳으로 두고 회수하지 않는다.
 #[test]
 fn a_skipped_webview_release_retries_when_native_input_drains() {
-    use crate::app::webview_sync::key_release::{
-        key_focus_retry_due, release_after_native_focus_notices,
-    };
+    use crate::app::webview_sync::key_release::key_focus_retry_due;
     use crate::host_api::webview::keys::{HostShortcutPolicy, ShortcutSources, WebViewKeySink};
     use winit::keyboard::{Key, ModifiersState, NativeKeyCode, PhysicalKey};
     for press_behind in [false, true] {
@@ -460,7 +536,7 @@ fn a_skipped_webview_release_retries_when_native_input_drains() {
         let engine = session.borrow_mut();
         let sync_once = |state: &mut RequestContext| {
             let overlay_open = state.has_egui_overlay_open();
-            release_after_native_focus_notices(
+            sync_tail(
                 state,
                 &engine.read(),
                 &bridge,
@@ -468,8 +544,9 @@ fn a_skipped_webview_release_retries_when_native_input_drains() {
                 OverlayMode::Opaque,
                 overlay_open,
                 &[(SURFACE_R, &r)],
+                &[],
             )
-            .0
+            .holder
         };
         let got = sync_once(&mut state);
         if !press_behind {
@@ -539,7 +616,7 @@ fn key_then(
     bridge
 }
 
-/// 동기화의 회수 판정 한 번(`release_after_native_focus_notices`).
+/// 동기화의 회수·주기 꼬리 한 번(`sync_tail`). 표시 결정은 비어 있다.
 fn sync_with_notices(
     state: &mut RequestContext,
     core: &CoreState,
@@ -548,15 +625,7 @@ fn sync_with_notices(
     wvs: &[(u32, &FakeWebView)],
 ) {
     let overlay_open = state.has_egui_overlay_open();
-    crate::app::webview_sync::key_release::release_after_native_focus_notices(
-        state,
-        core,
-        bridge,
-        &|_| true,
-        mode,
-        overlay_open,
-        wvs,
-    );
+    sync_tail(state, core, bridge, &|_| true, mode, overlay_open, wvs, &[]);
 }
 
 /// P4 sid 별 보류: Given L 이 포커스 노드이고 R WebView 가 OS 키 포커스를 쥔다, When 키 뒤에 남은 누름이 L 의
@@ -598,7 +667,7 @@ fn a_webview_hidden_by_the_overlay_is_released_despite_its_pending_press() {
         let bridge = key_then_press(SURFACE_R);
         let r = holding();
         let engine = session.borrow_mut();
-        crate::app::webview_sync::key_release::release_after_native_focus_notices(
+        sync_tail(
             &mut state,
             &engine.read(),
             &bridge,
@@ -606,6 +675,7 @@ fn a_webview_hidden_by_the_overlay_is_released_despite_its_pending_press() {
             mode,
             true,
             &[(SURFACE_R, &r)],
+            &[],
         );
         assert_eq!(r.released.get(), released, "{mode:?}");
         assert_eq!(state.webview_key_focus_due, released == 0, "{mode:?}");
@@ -636,7 +706,7 @@ fn a_pending_press_that_cannot_hold_does_not_keep_the_release() {
             }
             let r = holding();
             let engine = session.borrow_mut();
-            crate::app::webview_sync::key_release::release_after_native_focus_notices(
+            sync_tail(
                 &mut state,
                 &engine.read(),
                 &bridge,
@@ -644,6 +714,7 @@ fn a_pending_press_that_cannot_hold_does_not_keep_the_release() {
                 mode,
                 false,
                 &[(SURFACE_R, &r)],
+                &[],
             );
             let label = format!("덮개 {covered} binding {bound} {mode:?}");
             assert_eq!(r.released.get(), released, "{label}");

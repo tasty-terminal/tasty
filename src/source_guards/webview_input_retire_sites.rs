@@ -22,15 +22,15 @@ fn pos(body: &str, needle: &str, what: &str) -> usize {
 
 /// WebView 를 지우는 자리(binding 이 맞지 않은 view, 닫힌 surface 의 view)는 그 surface 의 대기열 항목을 지우고
 /// (`retire_view`), 유지한 HTTP 세션이 새 문서로 바뀐 자리는 새 binding 을 적기 전에 옛 문서 항목을 지운다
-/// (`retire_page`). 제품에서 `view.webviews` 를 지우는 자리는 이 두 곳뿐이다(맞지 않은 view 는
-/// `key_release::drop_stale_views` 가 지운다).
+/// (`retire_page`). 세 자리 모두 그 surface 의 OS 키 포커스 주기 기록을 다시 연다(`KeyFocusGive::forget`). 제품에서
+/// `view.webviews` 를 지우는 자리는 이 두 곳뿐이다(맞지 않은 view 는 `key_release::drop_stale_views` 가 지운다).
 #[test]
 fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     let rel = "src/app/webview_sync.rs";
     let sync = body_of(rel, "pub(crate) fn synchronize(");
     let swap = pos(
         &sync,
-        "view.webview_key_bridge.retire_page(sid);",
+        "view.webview_key_bridge.retire_page(sid);view.state.webview_key_give.forget(sid);",
         "문서 교체",
     );
     let capture = pos(&sync, "NativeWebviewBinding::capture(", "새 binding");
@@ -48,13 +48,13 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     );
     pos(
         &stale,
-        "for&sidinstale{letview=webviews.remove(&sid);publish_before_gtk_pump(state,core,bridge,bound,||drop(view));bridge.retire_view(sid);}",
+        "for&sidinstale{letview=webviews.remove(&sid);publish_before_gtk_pump(state,core,bridge,bound,||drop(view));bridge.retire_view(sid);state.webview_key_give.forget(sid);}",
         "view 마다 Drop 뒤 지움",
     );
     let webviews = body_of(rel, "fn sync_webviews(");
     pos(
         &webviews,
-        "view.webviews.retain(|sid,_|all_html_ids.contains(sid));closed.into_iter().for_each(|sid|view.webview_key_bridge.retire_view(sid));",
+        "view.webviews.retain(|sid,_|all_html_ids.contains(sid));forsidinclosed{view.webview_key_bridge.retire_view(sid);view.state.webview_key_give.forget(sid);}",
         "닫힌 surface 지움",
     );
     let src = std::fs::read_to_string(repo_root().join(rel)).expect("webview_sync.rs");
@@ -90,7 +90,8 @@ fn the_key_focus_retry_runs_even_when_the_queue_is_already_empty() {
 }
 
 /// native 누름 알림의 두 소비 입구(동기화의 선두 소비, 창 소비 루프의 누름)는 전이와 게시(`press_and_publish`) 전에
-/// 그 surface 의 binding 을 본다(`webview_binding_current`). 동기화는 그 판정을 `bound` 로 넘긴다.
+/// 그 surface 의 binding 을 본다(`webview_binding_current`). 동기화는 그 판정을 `bound` 로 넘긴다. 창 소비 루프의
+/// 누름은 `press_needs_sync` 를 거치고, 그 함수는 먼저 전이와 게시를 적용한다.
 #[test]
 fn both_press_entrances_check_the_binding_before_the_press_and_its_publish() {
     let keys = "src/app/webview_keys.rs";
@@ -116,8 +117,15 @@ fn both_press_entrances_check_the_binding_before_the_press_and_its_publish() {
         "if!crate::app::webview_sync::webview_binding_current(",
         "창 소비 루프의 누름",
     );
-    let press = pos(&native, "press_and_publish(", "전이와 게시");
+    let press = pos(&native, "press_needs_sync(", "전이와 게시");
     assert!(bound < press, "binding 검사가 전이 뒤다");
+    let needs = body_of(keys, "pub(crate) fn press_needs_sync(");
+    assert!(
+        needs.starts_with(
+            "{ifpress_and_publish(state,core,bridge,surface_id,kind,bound){returntrue;}"
+        ),
+        "창 소비 루프의 누름이 먼저 전이와 게시를 적용하지 않는다: {needs}"
+    );
     let sync = body_of("src/app/webview_sync.rs", "fn sync_webviews(");
     let closure = pos(
         &sync,

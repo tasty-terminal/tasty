@@ -12,6 +12,7 @@ mod edit_command;
 mod host_document;
 mod host_input;
 mod http;
+mod key_give;
 mod key_replay;
 mod keyboard;
 mod navigation;

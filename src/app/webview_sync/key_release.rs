@@ -10,6 +10,10 @@ use crate::state::webview_overlay::OverlayMode;
 pub(crate) trait KeyFocusWebView {
     fn holds_keyboard_focus(&self) -> bool;
     fn release_keyboard_focus(&self);
+    /// 키 쥘 곳이 된 이 WebView 에 OS 키 포커스를 준다. 호출 직전에 창 소유와 native 보임을 다시 본다.
+    fn give_keyboard_focus(&self) -> crate::webview::GiveOutcome;
+    /// 이 WebView 를 가진 창의 OS 키 소유 관측.
+    fn window_sample(&self) -> crate::webview::WindowSample;
 }
 
 impl KeyFocusWebView for crate::webview::PlatformWebView {
@@ -19,6 +23,14 @@ impl KeyFocusWebView for crate::webview::PlatformWebView {
 
     fn release_keyboard_focus(&self) {
         crate::webview::PlatformWebView::release_keyboard_focus(self)
+    }
+
+    fn give_keyboard_focus(&self) -> crate::webview::GiveOutcome {
+        crate::webview::PlatformWebView::give_keyboard_focus(self)
+    }
+
+    fn window_sample(&self) -> crate::webview::WindowSample {
+        crate::webview::PlatformWebView::window_sample(self)
     }
 }
 
@@ -53,21 +65,55 @@ pub(crate) fn release_webview_key_focus<W: KeyFocusWebView>(
             }
             wv.release_keyboard_focus();
             state.webview_key_released.insert(sid);
+            state.webview_key_give.note_release(sid);
         }
     }
     (holder, held_any)
+}
+
+/// 탭·workspace 전환으로 활성 탭에서 빠진 webview 의 포커스를 회수하고, 그 회수 시도를 주기 기록에 적는다
+/// (`KeyFocusGive::note_release`).
+pub(crate) fn release_hidden_pages<W: KeyFocusWebView>(
+    state: &mut MainViewState,
+    webviews: &[(u32, &W)],
+    release: impl IntoIterator<Item = u32>,
+) {
+    for sid in release {
+        if let Some((_, wv)) = webviews.iter().find(|(s, _)| *s == sid) {
+            wv.release_keyboard_focus();
+            state.webview_key_give.note_release(sid);
+        }
+    }
+}
+
+/// 주소 띠가 키보드 포커스를 새로 얻었고 그 surface 의 페이지가 OS 키 포커스를 쥐었으면 회수하고, 그 회수 시도를
+/// 주기 기록에 적는다(`KeyFocusGive::note_release`). 띠가 포커스를 가진 동안에만 OS 포커스를 조회한다
+/// (`HtmlAddressBands::sync_page_focus`).
+pub(crate) fn release_page_under_band<W: KeyFocusWebView>(
+    state: &mut MainViewState,
+    webviews: &[(u32, &W)],
+) {
+    let find = |sid: u32| webviews.iter().find(|(s, _)| *s == sid).map(|(_, wv)| *wv);
+    if let Some(sid) = state
+        .html_address
+        .sync_page_focus(|sid| find(sid).is_some_and(|wv| wv.holds_keyboard_focus()))
+        && let Some(wv) = find(sid)
+    {
+        wv.release_keyboard_focus();
+        state.webview_key_give.note_release(sid);
+    }
 }
 
 /// 프레임 동기화의 회수 판정. 대기열 앞의 아직 소비하지 않은 native 누름 알림을 알림 소비와 같은 전이
 /// (`webview_keys::consume_native_focus_requests`, binding 이 맞지 않는 surface 의 알림은 `bound` 가 거른다)로 먼저
 /// 소비한 뒤 회수를 판정한다. 그 뒤에도 남은 누름은 모두 전달 키 뒤에 있어 지금 적용할 수 없다(앞 키가 탭·덮개·포커스를
 /// 바꿀 수 있다). 남은 알림을 지금 상태의 예측표로 도착 순서대로 적용할 때 키 쥘 곳이 되는 surface 만 회수를
-/// 보류하고(`WebViewKeyBridge::pending_holders`, 대기 알림 예측과 같은 걸음) 나머지는 그대로 회수한다. 이번 프레임에 숨는 WebView(모드가 `Hide` 이고 overlay 가 열림)는 보류하지 않는다. 보류한 후보가 있으면
-/// 재판정 의무(`MainViewState::webview_key_focus_due`)를 남기고, 없으면 이 판정이 의무를 지운다. 의무는 대기열이 비면
-/// 동기화 한 번으로 정산한다(`key_focus_retry_due`).
+/// 보류하고(`WebViewKeyBridge::pending_holders`, 대기 알림 예측과 같은 걸음) 나머지는 그대로 회수한다. 이번 프레임에 숨는 WebView(모드가 `Hide` 이고 overlay 가 열림)는 보류하지 않는다. 보류한 후보가
+/// 있었는지를 돌려주고, 같은 동기화의 주기 자리가 그 값으로 의무를 정한다(`key_give::settle_key_focus_due`).
 /// Windows 는 winit 이 누름 메시지와 다시 그리기를 한 회차 안에서 차례로 처리하므로, 누름 알림 뒤 회차 끝 소비
 /// 전에 동기화가 올 수 있다. 그 동기화가 앞 포커스 노드로 판정하면 방금 누른 WebView 의 OS 키 포커스를 회수해
-/// 뒤따르는 글자 키가 그 페이지에 가지 않는다. 돌려준 값은 키 쥘 곳과, 알림으로 포커스가 바뀌었는지다.
+/// 뒤따르는 글자 키가 그 페이지에 가지 않는다. 돌려준 값은 키 쥘 곳, 알림으로 포커스가 바뀌었는지, 보류한 회수
+/// 후보가 있었는지다.
 pub(crate) fn release_after_native_focus_notices<W: KeyFocusWebView>(
     state: &mut MainViewState,
     core: &crate::core::CoreState,
@@ -76,7 +122,7 @@ pub(crate) fn release_after_native_focus_notices<W: KeyFocusWebView>(
     overlay_mode: OverlayMode,
     overlay_open: bool,
     webviews: &[(u32, &W)],
-) -> (Option<u32>, bool) {
+) -> (Option<u32>, bool, bool) {
     let changed =
         crate::app::webview_keys::consume_native_focus_requests(state, core, bridge, bound);
     let hidden = overlay_open && overlay_mode == OverlayMode::Hide;
@@ -87,13 +133,12 @@ pub(crate) fn release_after_native_focus_notices<W: KeyFocusWebView>(
     };
     let (holder, held_any) =
         release_webview_key_focus(state, core, overlay_mode, overlay_open, webviews, &held);
-    state.webview_key_focus_due = held_any;
-    (holder, changed)
+    (holder, changed, held_any)
 }
 
-/// 미룬 회수를 다시 판정할 때인지. 의무가 있고 대기열을 다 소비했으면(소비, 그 view 를 지운 `retire_view`, 동기화의
+/// 미룬 회수·주기를 다시 판정할 때인지. 의무가 있고 대기열을 다 소비했으면(소비, 그 view 를 지운 `retire_view`, 동기화의
 /// 선두 알림 소비 어느 쪽으로 비었든) 의무를 지우고 참이다. 호출자는 그 창의 프레임 동기화를 한 번 예약한다(외부 다시
-/// 그리기를 기다리지 않는다). 대기열이 비기 전에 동기화가 회수를 적용했으면 그 판정이 이미 의무를 지웠다.
+/// 그리기를 기다리지 않는다). 대기열이 비기 전에 동기화가 판정을 마쳤으면 그 동기화가 이미 의무를 지웠다.
 pub(crate) fn key_focus_retry_due(
     state: &mut MainViewState,
     bridge: &crate::webview::WebViewKeyBridge,
@@ -164,6 +209,7 @@ pub(crate) fn drop_stale_views<W>(
         let view = webviews.remove(&sid);
         publish_before_gtk_pump(state, core, bridge, bound, || drop(view));
         bridge.retire_view(sid);
+        state.webview_key_give.forget(sid);
     }
 }
 

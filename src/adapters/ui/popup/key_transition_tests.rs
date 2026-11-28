@@ -569,6 +569,15 @@ impl crate::app::webview_sync::key_release::KeyFocusWebView for HoldingWebView {
         self.released.set(self.released.get() + 1);
         self.holds.set(false);
     }
+
+    fn give_keyboard_focus(&self) -> crate::webview::GiveOutcome {
+        self.holds.set(true);
+        crate::webview::GiveOutcome::Given
+    }
+
+    fn window_sample(&self) -> crate::webview::WindowSample {
+        crate::webview::WindowSample::Owned
+    }
 }
 
 /// T-W2-3(생산 경로): Given R 터미널이 포커스 노드이고 그 WebView 가 OS 키 포커스를 쥐었을 때, When plugin 이 포커스가

@@ -8,6 +8,7 @@ mod debug_snapshot;
 mod delegate_state;
 mod edit_command;
 mod http;
+mod key_give;
 mod key_replay;
 mod keyboard;
 mod navigation_debug;

@@ -271,6 +271,36 @@ pub(crate) fn press_and_publish(
     changed
 }
 
+/// 회차 끝 소비의 누름 한 건(`App::native_press`): 전이와 게시(`press_and_publish`)를 적용하고 그 창을 다시 그릴지
+/// 돌려준다. 선택이 바뀌었으면 참이다. 선택을 바꾸지 않은 포커스 획득이라도 그 surface 가 게시 키 쥘 곳이 아니면서
+/// OS 키 포커스를 쥐었으면(`holds`) 다음 동기화의 회수가 달라지므로 참이다(`key_give::late_focus_needs_sync`). 동기화의
+/// 선두 소비는 같은 동기화가 이어서 회수하므로 이 판정이 필요 없다.
+pub(crate) fn press_needs_sync(
+    state: &mut crate::state::MainViewState,
+    core: &crate::core::CoreState,
+    bridge: &crate::webview::WebViewKeyBridge,
+    surface_id: u32,
+    kind: crate::webview::PressKind,
+    bound: &dyn Fn(u32) -> bool,
+    holds: impl FnOnce() -> bool,
+) -> bool {
+    if press_and_publish(state, core, bridge, surface_id, kind, bound) {
+        return true;
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    if kind == crate::webview::PressKind::Focus {
+        return crate::app::webview_sync::key_give::late_focus_needs_sync(
+            bridge.key_holder(),
+            surface_id,
+            holds,
+        );
+    }
+    // Linux 에는 포커스 획득 알림이 없다.
+    #[cfg(not(any(windows, target_os = "macos", test)))]
+    let _ = holds;
+    false
+}
+
 /// 한 창의 native 입력을 도착 순서대로 소비하는 쪽. 제품은 `App` 이고, 순서 시험은 대역을 쓴다.
 pub(crate) trait NativeInputConsumer: ForwardedKeyConsumer {
     /// 그 창 대기열 소비를 시작한다(`WebViewKeyBridge::begin_consuming`). 이미 소비 중이면 false 다.
@@ -406,13 +436,19 @@ impl NativeInputConsumer for App {
                 sid,
             )
         };
-        if press_and_publish(
+        let holds = || {
+            webviews
+                .get(&surface_id)
+                .is_some_and(|wv| wv.holds_keyboard_focus())
+        };
+        if press_needs_sync(
             &mut main.state,
             engine.core,
             &main.webview_key_bridge,
             surface_id,
             kind,
             &bound,
+            holds,
         ) {
             main.mark_dirty();
         }

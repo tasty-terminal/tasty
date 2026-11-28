@@ -31,6 +31,7 @@ mod bed_focus;
 mod content_filter;
 pub(super) mod direct_paths;
 mod edit;
+mod key_give;
 mod key_press;
 mod key_replay;
 mod navigation_policy;

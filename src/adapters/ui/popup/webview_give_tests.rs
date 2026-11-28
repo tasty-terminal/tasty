@@ -1,0 +1,924 @@
+//! OS 키 포커스 주기(`webview_sync::key_give::give_webview_key_focus`): 게시 키 쥘 곳 WebView 가 이번 동기화에 보이도록
+//! 결정됐고 창이 OS 키 소유를 가지며 대기열이 비었으면, 사건 하나당 한 번 OS 키 포커스를 준다. 장면은 좌우 두
+//! surface(L·R)의 실제 엔진이고 엔진 포커스는 L 이다. 동기화는 회수·게시·주기·정산 꼬리(`sync_tail`)를 같은 순서로
+//! 돌고, 표시 결정은 `shown` 이 대신한다.
+
+use std::cell::{Cell, RefCell};
+
+use super::webview_release::{FakeWebView, SyncTail, defs_scene, holding, sync_tail};
+use super::{SURFACE_L, SURFACE_R};
+use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
+use crate::adapters::ui::popup::{PopupScope, PopupState};
+use crate::app::webview_sync::key_give::last_given;
+use crate::app::webview_sync::key_release::{KeyFocusWebView, key_focus_retry_due};
+use crate::core::CoreState;
+use crate::host_api::webview::keys::{HostShortcutPolicy, ShortcutSources, WebViewKeySink};
+use crate::intent::OpenRequest;
+use crate::state::RequestContext;
+use crate::state::webview_overlay::OverlayMode;
+use crate::webview::{GiveOutcome, GiveRefusal, NativeInput, WebViewKeyBridge, WindowSample};
+
+/// 키 쥘 곳이 L 이고 host 조합 Ctrl+J 를 가져가는 다리.
+fn bridge() -> WebViewKeyBridge {
+    let bridge = WebViewKeyBridge::default();
+    bridge.set_policy(HostShortcutPolicy::new(ShortcutSources {
+        host: vec!["ctrl+j".to_string()],
+        ..Default::default()
+    }));
+    bridge.set_key_holder(Some(SURFACE_L));
+    bridge
+}
+
+/// `sid` 가 넘긴 host 키 한 건을 대기열에 넣는다.
+fn forward(bridge: &WebViewKeyBridge, sid: u32) {
+    use winit::keyboard::{Key, ModifiersState, NativeKeyCode, PhysicalKey};
+    let holder = bridge.key_holder();
+    bridge.set_key_holder(Some(sid));
+    let forwarded = bridge.forward_key(
+        sid,
+        Key::Character("j".into()),
+        PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
+        ModifiersState::CONTROL,
+    );
+    bridge.set_key_holder(holder);
+    assert!(forwarded.is_some(), "키가 대기열에 든다");
+}
+
+/// 동기화 한 번. 모드는 Opaque, overlay 값은 동기화처럼 지금 상태에서 읽는다.
+fn sync<W: KeyFocusWebView>(
+    state: &mut RequestContext,
+    core: &CoreState,
+    bridge: &WebViewKeyBridge,
+    wvs: &[(u32, &W)],
+    shown: &[u32],
+) -> SyncTail {
+    let overlay_open = state.has_egui_overlay_open();
+    sync_tail(
+        state,
+        core,
+        bridge,
+        &|_| true,
+        OverlayMode::Opaque,
+        overlay_open,
+        wvs,
+        shown,
+    )
+}
+
+/// 회차 끝 소비: 대기열을 도착 순서대로 꺼내 누름 알림의 전이와 게시를 적용한다(전달 키는 처리한 것으로 버린다).
+/// 선택이 바뀐 누름이 있었으면 참이다(소비 자체의 다시 그리기).
+fn drain(state: &mut RequestContext, core: &CoreState, bridge: &WebViewKeyBridge) -> bool {
+    let mut changed = false;
+    while let Some(input) = bridge.pop_input() {
+        if let NativeInput::Press { surface_id, kind } = input {
+            changed |= crate::app::webview_keys::press_and_publish(
+                state,
+                core,
+                bridge,
+                surface_id,
+                kind,
+                &|_| true,
+            );
+        }
+    }
+    changed
+}
+
+/// surface `sid` 범위 덮개를 등록하고 포커스 없이 연다.
+fn open_surface_cover(state: &mut RequestContext, id: &'static str, sid: u32) {
+    let mut p = PopupState::new(
+        id,
+        "cover".to_string(),
+        egui::vec2(120.0, 60.0),
+        PopupScope::Surface(sid),
+    );
+    p.look = p.look.covering(true);
+    p.declared_look = p.look;
+    state.popups.register(p);
+    state
+        .popups
+        .open_request(&OpenRequest::new(id, PopupScope::Surface(sid)), false)
+        .expect("덮개가 열린다");
+}
+
+fn open_palette(state: &mut RequestContext) {
+    state
+        .popups
+        .open_request(
+            &OpenRequest::new(COMMAND_PALETTE_POPUP_ID, PopupScope::Window)
+                .centered()
+                .focused(),
+            true,
+        )
+        .expect("팔레트가 열린다");
+}
+
+/// T1: Given 키 쥘 곳 L, L 이 보이도록 결정됐고 창이 OS 키 소유를 가지며 대기열이 비었을 때, When 동기화하면, Then L 에
+/// 한 번 주고 같은 사건으로는 다시 주지 않는다. 대조(모두 0): 창 소유가 아님, Hide 가 아닌 모드에서 그림이 준비되지
+/// 않아 표시 결정만 빔(W2 의 드러남은 참), Hide 모드, 주소 띠가 키를 쥠, L 이 이미 쥠, 키 쥘 곳이 터미널(R).
+#[test]
+fn the_published_holder_webview_gets_the_os_key_focus_once_it_is_shown() {
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    let tail = sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(tail.published, Some(SURFACE_L));
+    assert_eq!(l.gives.get(), 1);
+    assert!(l.holds.get());
+    assert!(last_given(&state.webview_key_give));
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 1, "같은 사건으로는 다시 주지 않는다");
+
+    type Setup = fn(&mut RequestContext, &CoreState, &FakeWebView) -> (OverlayMode, bool, Vec<u32>);
+    let controls: [(&str, Setup); 6] = [
+        ("창 소유 아님", |_, _, l| {
+            l.sample.set(WindowSample::NotOwned);
+            (OverlayMode::Opaque, false, vec![SURFACE_L])
+        }),
+        ("그림 미준비", |_, _, _| {
+            (OverlayMode::Opaque, false, vec![])
+        }),
+        ("Hide", |_, _, _| (OverlayMode::Hide, true, vec![])),
+        ("주소 띠", |state, _, _| {
+            state.html_address.set_focused_for_test(SURFACE_L);
+            (OverlayMode::Opaque, false, vec![SURFACE_L])
+        }),
+        ("이미 쥠", |_, _, l| {
+            l.holds.set(true);
+            (OverlayMode::Opaque, false, vec![SURFACE_L])
+        }),
+        ("터미널", |state, core, _| {
+            assert!(state.focus_surface_by_id(core, SURFACE_R));
+            (OverlayMode::Opaque, false, vec![SURFACE_L])
+        }),
+    ];
+    for (label, setup) in controls {
+        let (mut state, mut session) = defs_scene();
+        let bridge = self::bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        let (mode, overlay_open, shown) = setup(&mut state, &core, &l);
+        sync_tail(
+            &mut state,
+            &core,
+            &bridge,
+            &|_| true,
+            mode,
+            overlay_open,
+            &[(SURFACE_L, &l)],
+            &shown,
+        );
+        assert_eq!(l.gives.get(), 0, "{label}");
+    }
+}
+
+/// T2: Given L·R 이 계속 보이고 L 에 줬을 때, When 키 쥘 곳이 R 로 옮겨지면(R 누름), Then 같은 동기화가 L 을 회수하고 R
+/// 에 한 번 준다. When 창 팔레트가 열렸다 닫혀 R 이 다시 키 쥘 곳이 되면, Then R 에 한 번 더 준다.
+#[test]
+fn an_already_shown_webview_gets_the_focus_when_the_holder_moves_to_it() {
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let (l, r) = (FakeWebView::default(), FakeWebView::default());
+    let wvs = [(SURFACE_L, &l), (SURFACE_R, &r)];
+    let shown = [SURFACE_L, SURFACE_R];
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    sync(&mut state, &core, &bridge, &wvs, &shown);
+    assert_eq!((l.gives.get(), r.gives.get()), (1, 0));
+    bridge.note_press(SURFACE_R);
+    let tail = sync(&mut state, &core, &bridge, &wvs, &shown);
+    assert_eq!(tail.published, Some(SURFACE_R));
+    assert_eq!(l.released.get(), 1, "L 을 회수했다");
+    assert_eq!(r.gives.get(), 1, "R 에 줬다");
+    open_palette(&mut state);
+    let tail = sync(&mut state, &core, &bridge, &wvs, &shown);
+    assert_eq!(tail.published, None);
+    assert_eq!(r.released.get(), 1, "팔레트가 키를 쥐어 R 을 회수했다");
+    state.popups.close(COMMAND_PALETTE_POPUP_ID);
+    let tail = sync(&mut state, &core, &bridge, &wvs, &shown);
+    assert_eq!(tail.published, Some(SURFACE_R));
+    assert_eq!(r.gives.get(), 2, "R 로 돌아와 한 번 더 줬다");
+    assert_eq!(l.gives.get(), 1);
+}
+
+/// T3: 대기열 때문에 보류한 주기는 대기열이 비는 경로마다 한 번 다시 판정된다. (a) 회차 끝 소비가 [L 키, R 누름] 을
+/// 비움: 소비가 선택을 바꾸고(소비의 다시 그리기) 의무가 한 번 예약하며 다음 동기화가 R 에 준다. (b) 마지막 항목의
+/// 발신 view(R)를 지움: 키 쥘 곳 L 이 남아 다음 동기화가 L 에 준다. (c) 대기열이 [R 누름] 뿐: 같은 동기화가 선두에서
+/// 소비하고 바로 R 에 준다(의무 0). (d) 키 쥘 곳 R 의 키만 남았다가 R 문서가 바뀜(`retire_page`): 다음 동기화가 R 에
+/// 준다. 대조: L 의 키도 남으면 의무가 남는다. 소비 중(꺼낸 항목을 처리하는 동안)의 동기화는 보류한다.
+#[test]
+fn a_give_held_by_the_queue_runs_once_after_each_drain_path() {
+    drain_by_round_end();
+    drain_by_retire_view();
+    drain_at_the_sync_head();
+    drain_by_retire_page();
+    hold_while_consuming();
+}
+
+/// T3 (a) L 이 쥐지 않아 키 뒤 R 누름 때문에 L 주기를 보류한다.
+fn drain_by_round_end() {
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        forward(&bridge, SURFACE_L);
+        bridge.note_press(SURFACE_R);
+        let (l, r) = (FakeWebView::default(), FakeWebView::default());
+        let wvs = [(SURFACE_L, &l), (SURFACE_R, &r)];
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &wvs, &[SURFACE_L, SURFACE_R]);
+        assert_eq!(
+            (l.gives.get(), r.gives.get()),
+            (0, 0),
+            "대기열이 남아 보류한다"
+        );
+        assert!(state.webview_key_focus_due);
+        assert!(
+            !key_focus_retry_due(&mut state, &bridge),
+            "남은 동안 예약하지 않는다"
+        );
+        assert!(drain(&mut state, &core, &bridge));
+        let mut reservations = 0;
+        while key_focus_retry_due(&mut state, &bridge) {
+            reservations += 1;
+        }
+        assert_eq!(reservations, 1, "(a) 의무 예약은 한 번이다");
+        sync(&mut state, &core, &bridge, &wvs, &[SURFACE_L, SURFACE_R]);
+        assert_eq!((l.gives.get(), r.gives.get()), (0, 1), "(a)");
+        assert!(!state.webview_key_focus_due);
+    }
+}
+
+/// T3 (b)
+fn drain_by_retire_view() {
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        forward(&bridge, SURFACE_L);
+        bridge.note_press(SURFACE_R);
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 0);
+        assert!(matches!(
+            bridge.pop_input(),
+            Some(NativeInput::Forwarded(_))
+        ));
+        bridge.retire_view(SURFACE_R);
+        state.webview_key_give.forget(SURFACE_R);
+        assert!(
+            key_focus_retry_due(&mut state, &bridge),
+            "(b) 한 번 예약한다"
+        );
+        assert!(!key_focus_retry_due(&mut state, &bridge));
+        let tail = sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(tail.published, Some(SURFACE_L));
+        assert_eq!(l.gives.get(), 1, "(b)");
+    }
+}
+
+/// T3 (c)
+fn drain_at_the_sync_head() {
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        bridge.note_press(SURFACE_R);
+        let r = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        let tail = sync(&mut state, &core, &bridge, &[(SURFACE_R, &r)], &[SURFACE_R]);
+        assert!(tail.moved);
+        assert_eq!(r.gives.get(), 1, "(c) 같은 동기화가 준다");
+        assert!(!key_focus_retry_due(&mut state, &bridge), "(c) 의무 0");
+    }
+}
+
+/// T3 (d)
+fn drain_by_retire_page() {
+    for other_key in [false, true] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let r = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        assert!(state.focus_surface_by_id(&core, SURFACE_R));
+        forward(&bridge, SURFACE_R);
+        if other_key {
+            forward(&bridge, SURFACE_L);
+        }
+        sync(&mut state, &core, &bridge, &[(SURFACE_R, &r)], &[SURFACE_R]);
+        assert_eq!(r.gives.get(), 0, "(d) 대기열이 남아 보류한다");
+        let retired = bridge.retire_page(SURFACE_R);
+        assert_eq!(retired.len(), 1);
+        state.webview_key_give.forget(SURFACE_R);
+        assert_eq!(
+            key_focus_retry_due(&mut state, &bridge),
+            !other_key,
+            "(d) 다른 키가 남으면 예약하지 않는다"
+        );
+        assert_eq!(state.webview_key_focus_due, other_key, "(d) 의무 유지");
+        if !other_key {
+            sync(&mut state, &core, &bridge, &[(SURFACE_R, &r)], &[SURFACE_R]);
+            assert_eq!(r.gives.get(), 1, "(d)");
+        }
+    }
+}
+
+/// T3 소비 중
+fn hold_while_consuming() {
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        assert!(bridge.begin_consuming());
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 0, "소비 중에는 보류한다");
+        assert!(state.webview_key_focus_due);
+        bridge.end_consuming();
+        assert!(key_focus_retry_due(&mut state, &bridge));
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1);
+    }
+}
+
+/// T4: Given 키 쥘 곳 L(아직 OS 키 포커스 없음)이고 R 이 surface 범위 덮개에 덮였으며 R WebView 가 OS 키 포커스를 쥘 때,
+/// 대기열이 [L 키(R 덮개를 닫는 키), R 누름] 이면, When 동기화하면, Then 덮인 R 누름은 R 을 키 쥘 곳으로 만들지 못해 R
+/// 을 회수하고 L 주기는 보류해 의무를 남긴다. When 회차 끝 소비에서 키가 덮개를 닫고 R 누름이 R 을 키 쥘 곳으로
+/// 만들면, Then 의무가 예약한 동기화가 R 에 한 번 준다. 대조: 덮개가 그대로면 R 누름은 덮개가 가져 R 에 주지 않는다.
+#[test]
+fn a_forwarded_key_that_opens_a_covered_page_gives_it_the_focus_after_the_queue() {
+    for closes in [true, false] {
+        let (mut state, mut session) = defs_scene();
+        open_surface_cover(&mut state, "r_cover", SURFACE_R);
+        let bridge = bridge();
+        forward(&bridge, SURFACE_L);
+        bridge.note_press(SURFACE_R);
+        let (l, r) = (FakeWebView::default(), holding());
+        let wvs = [(SURFACE_L, &l), (SURFACE_R, &r)];
+        let shown = [SURFACE_L, SURFACE_R];
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        let tail = sync(&mut state, &core, &bridge, &wvs, &shown);
+        assert_eq!(tail.published, Some(SURFACE_L), "closes={closes}");
+        assert_eq!(r.released.get(), 1, "덮인 누름은 회수를 보류하지 않는다");
+        assert_eq!(l.gives.get(), 0, "대기열 때문에 보류한다");
+        assert!(state.webview_key_focus_due);
+        assert!(matches!(
+            bridge.pop_input(),
+            Some(NativeInput::Forwarded(_))
+        ));
+        if closes {
+            state.popups.close("r_cover");
+        }
+        drain(&mut state, &core, &bridge);
+        assert!(key_focus_retry_due(&mut state, &bridge));
+        sync(&mut state, &core, &bridge, &wvs, &shown);
+        assert_eq!(r.gives.get(), u32::from(closes), "closes={closes}");
+        assert_eq!(r.holds.get(), closes, "closes={closes}");
+    }
+}
+
+/// T5: 대기열에 L 키만 있어 주기만 보류해도 의무가 하나 서고 대기열이 빈 뒤 L 에 준다. Given 키 쥘 곳 L(아직 OS 키
+/// 포커스 없음)이고 R WebView 가 OS 키 포커스를 쥐며 대기열이 [L 키, R 누름] 일 때, When
+/// 동기화하면, Then R 회수 보류와 L 주기 보류가 의무 하나가 된다. When 대기 중 R 이 닫혀(view 지움) 대기열이 비면,
+/// Then 의무가 한 번 예약하고 그 동기화가 L 에 주며 의무가 풀린다. R 에는 주지 않는다.
+#[test]
+fn a_held_release_and_a_held_give_settle_into_one_duty() {
+    // 주기 보류 하나만으로도 의무가 선다.
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        forward(&bridge, SURFACE_L);
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 0, "주기만 보류했다");
+        assert!(state.webview_key_focus_due, "주기 보류가 의무가 된다");
+        assert!(bridge.pop_input().is_some());
+        assert!(key_focus_retry_due(&mut state, &bridge));
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1);
+        assert!(!state.webview_key_focus_due);
+    }
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    forward(&bridge, SURFACE_L);
+    bridge.note_press(SURFACE_R);
+    let (l, r) = (FakeWebView::default(), holding());
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    sync(
+        &mut state,
+        &core,
+        &bridge,
+        &[(SURFACE_L, &l), (SURFACE_R, &r)],
+        &[SURFACE_L, SURFACE_R],
+    );
+    assert_eq!((r.released.get(), l.gives.get()), (0, 0), "둘 다 보류했다");
+    assert!(state.webview_key_focus_due);
+    assert!(matches!(
+        bridge.pop_input(),
+        Some(NativeInput::Forwarded(_))
+    ));
+    bridge.retire_view(SURFACE_R);
+    state.webview_key_give.forget(SURFACE_R);
+    let mut reservations = 0;
+    while key_focus_retry_due(&mut state, &bridge) {
+        reservations += 1;
+    }
+    assert_eq!(reservations, 1, "의무는 하나다");
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!((l.gives.get(), r.gives.get()), (1, 0));
+    assert!(!state.webview_key_focus_due, "의무가 풀렸다");
+}
+
+/// T6: 기록은 사건마다 다시 열리고 사건 없이는 닫혀 있다. 각 장면은 L 에 한 번 준 뒤 시작한다. (i) 사건 없이 L 이
+/// 쥐지 않게 됨 → 추가 0. (ii) 두 동기화 사이에 L→R(터미널)→L → 추가 0. (iii) L 이 쥐지 않은 채 동기화마다 L→R→L →
+/// 추가 1. (iv) 숨음→
+/// 보임 → 추가 1. (v) view 교체(`drop_stale_views`) → 추가 1. (vi) 실패 뒤 세 동기화 → 호출은 처음 1 뿐. (vii) HTTP 문서
+/// 교체(`retire_page` 자리의 `forget`) → 추가 1. (viii) `NotViewable` 뒤 보임이 이어지는 동안 native 보임이 돌아옴 →
+/// 추가 0(한계).
+#[test]
+fn the_record_reopens_on_each_event_and_stays_shut_without_one() {
+    type Step = fn(
+        &mut RequestContext,
+        &CoreState,
+        &WebViewKeyBridge,
+        &FakeWebView,
+        &dyn Fn(&mut RequestContext, &[u32]),
+    );
+    let scenes: [(&str, u32, Option<GiveOutcome>, Step); 8] = [
+        ("(i)", 1, None, |state, _, _, l, sync| {
+            l.holds.set(false);
+            sync(state, &[SURFACE_L]);
+        }),
+        ("(ii)", 1, None, |state, core, _, l, sync| {
+            l.holds.set(false);
+            assert!(state.focus_surface_by_id(core, SURFACE_R));
+            assert!(state.focus_surface_by_id(core, SURFACE_L));
+            sync(state, &[SURFACE_L]);
+        }),
+        ("(iii)", 2, None, |state, core, _, l, sync| {
+            // L 이 쥐지 않으니 회수 시도가 없다. 다시 여는 것은 키 쥘 곳 바뀜뿐이다.
+            l.holds.set(false);
+            assert!(state.focus_surface_by_id(core, SURFACE_R));
+            sync(state, &[SURFACE_L]);
+            assert!(state.focus_surface_by_id(core, SURFACE_L));
+            sync(state, &[SURFACE_L]);
+        }),
+        ("(iv)", 2, None, |state, _, _, l, sync| {
+            // 숨은 native view 는 OS 키 포커스를 잃는다.
+            l.holds.set(false);
+            sync(state, &[]);
+            sync(state, &[SURFACE_L]);
+        }),
+        ("(v)", 2, None, |state, core, bridge, l, sync| {
+            let mut views = std::collections::HashMap::from([(SURFACE_L, FakeWebView::default())]);
+            let bound = std::collections::HashSet::new();
+            crate::app::webview_sync::key_release::drop_stale_views(
+                state,
+                core,
+                bridge,
+                &bound,
+                &mut views,
+                &[SURFACE_L],
+            );
+            l.holds.set(false);
+            sync(state, &[SURFACE_L]);
+        }),
+        (
+            "(vi)",
+            1,
+            Some(GiveOutcome::Refused(GiveRefusal::Failed)),
+            |state, _, _, _, sync| {
+                for _ in 0..3 {
+                    sync(state, &[SURFACE_L]);
+                }
+            },
+        ),
+        ("(vii)", 2, None, |state, _, bridge, l, sync| {
+            bridge.retire_page(SURFACE_L);
+            state.webview_key_give.forget(SURFACE_L);
+            l.holds.set(false);
+            sync(state, &[SURFACE_L]);
+        }),
+        (
+            "(viii)",
+            1,
+            Some(GiveOutcome::Refused(GiveRefusal::NotViewable)),
+            |state, _, _, _, sync| {
+                for _ in 0..3 {
+                    sync(state, &[SURFACE_L]);
+                }
+            },
+        ),
+    ];
+    for (label, gives, first, step) in scenes {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        if let Some(outcome) = first {
+            l.give_result.set(outcome);
+        }
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        let run = |state: &mut RequestContext, shown: &[u32]| {
+            sync(state, &core, &bridge, &[(SURFACE_L, &l)], shown);
+        };
+        run(&mut state, &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1, "{label} 처음 준다");
+        step(&mut state, &core, &bridge, &l, &run);
+        assert_eq!(l.gives.get(), gives, "{label}");
+    }
+}
+
+/// T7: Given L 의 binding 이 맞지 않지만 표시 결정에 L 이 남은 조합일 때, When 동기화하면, Then 게시 키 쥘 곳은 없고
+/// 주기 호출도 0이다(주기 대상은 게시값이다).
+#[test]
+fn a_stale_binding_holder_gets_no_give() {
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let tail = sync_tail(
+        &mut state,
+        &engine.read(),
+        &bridge,
+        &|sid| sid != SURFACE_L,
+        OverlayMode::Opaque,
+        false,
+        &[(SURFACE_L, &l)],
+        &[SURFACE_L],
+    );
+    assert_eq!(tail.holder, Some(SURFACE_L), "원시 키 쥘 곳은 L 이다");
+    assert_eq!(tail.published, None);
+    assert_eq!(l.gives.get(), 0);
+}
+
+/// T8: Given 앞 패스에서 L 에 줘 기록이 L 을 판정함으로 가질 때, When 주소 띠가 키보드 포커스를 새로 얻고 대기열 선두에
+/// L 본문 누름이 있으면, Then 같은 패스에서 띠 자리가 L 을 회수하고(1), 누름이 띠를 놓아 L 이 게시되며, 회수 시도
+/// 사건으로 다시 열린 기록이 L 에 한 번 더 줘 L 이 쥔다. 대조: 띠가 이미 포커스를 가져 회수하지 않는 패스는 주지 않는다.
+#[test]
+fn an_address_band_release_and_a_click_on_its_page_give_it_once() {
+    for newly in [true, false] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert!(state.webview_key_give.judged(SURFACE_L));
+        if newly {
+            state.html_address.set_newly_focused_for_test(SURFACE_L);
+        } else {
+            state.html_address.set_focused_for_test(SURFACE_L);
+        }
+        bridge.note_press(SURFACE_L);
+        crate::app::webview_sync::key_release::release_page_under_band(
+            &mut state,
+            &[(SURFACE_L, &l)],
+        );
+        let tail = sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(tail.published, Some(SURFACE_L), "newly={newly}");
+        assert_eq!(l.released.get(), u32::from(newly), "newly={newly}");
+        assert_eq!(l.gives.get(), 1 + u32::from(newly), "newly={newly}");
+        assert!(l.holds.get(), "newly={newly}");
+    }
+}
+
+/// T9: W2 회수(`holder != sid || !revealed`)와 주기(`published == sid && sid ∈ shown`)는 한 동기화에서 같은 sid 에 겹치지
+/// 않는다. 키 쥘 곳(L·R 터미널) × 모드와 표시 결정(Opaque 보임, Opaque 그림 미준비, Hide 열림) × L 이 처음 쥠 여부의
+/// 12행. 판별 행: Hide·overlay 열림·키 쥘 곳 L·L 쥠 → 회수 1, 주기 0, 끝에 쥐지 않음.
+#[test]
+fn the_w2_release_and_the_give_never_meet_on_one_sid() {
+    for holder in [SURFACE_L, SURFACE_R] {
+        for (mode, overlay_open, shown) in [
+            (OverlayMode::Opaque, false, &[SURFACE_L][..]),
+            (OverlayMode::Opaque, false, &[][..]),
+            (OverlayMode::Hide, true, &[][..]),
+        ] {
+            for holds in [true, false] {
+                let (mut state, mut session) = defs_scene();
+                let bridge = bridge();
+                let l = FakeWebView::default();
+                l.holds.set(holds);
+                let engine = session.borrow_mut();
+                let core = engine.read();
+                assert!(state.focus_surface_by_id(&core, holder) || holder == SURFACE_L);
+                sync_tail(
+                    &mut state,
+                    &core,
+                    &bridge,
+                    &|_| true,
+                    mode,
+                    overlay_open,
+                    &[(SURFACE_L, &l)],
+                    shown,
+                );
+                let label = format!("holder {holder} {mode:?} shown {shown:?} holds {holds}");
+                let revealed = !(overlay_open && mode == OverlayMode::Hide);
+                let release = (holder != SURFACE_L || !revealed) && holds;
+                let give = holder == SURFACE_L && shown.contains(&SURFACE_L) && !holds;
+                assert_eq!(l.released.get(), u32::from(release), "{label}");
+                assert_eq!(l.gives.get(), u32::from(give), "{label}");
+                assert!(l.released.get() + l.gives.get() <= 1, "{label}: 겹쳤다");
+                if holder == SURFACE_L && mode == OverlayMode::Hide && holds {
+                    assert!(!l.holds.get(), "{label}: 판별 행");
+                }
+            }
+        }
+    }
+}
+
+/// 주기 호출 안에서 다리에 알림을 넣는 시험용 WebView(포커스 반향·다른 콜백의 대역). 호출 안에서 읽은 대기 알림
+/// 반영 키 쥘 곳(`holder_after_pending`)을 적는다.
+struct EchoWebView<'a> {
+    bridge: &'a WebViewKeyBridge,
+    holds: Cell<bool>,
+    released: Cell<u32>,
+    gives: Cell<u32>,
+    give_result: GiveOutcome,
+    during: Box<dyn Fn(&WebViewKeyBridge) + 'a>,
+    seen_holder: RefCell<Option<Option<u32>>>,
+}
+
+impl<'a> EchoWebView<'a> {
+    fn new(bridge: &'a WebViewKeyBridge, during: impl Fn(&WebViewKeyBridge) + 'a) -> Self {
+        Self {
+            bridge,
+            holds: Cell::new(false),
+            released: Cell::new(0),
+            gives: Cell::new(0),
+            give_result: GiveOutcome::Given,
+            during: Box::new(during),
+            seen_holder: RefCell::new(None),
+        }
+    }
+}
+
+impl KeyFocusWebView for EchoWebView<'_> {
+    fn holds_keyboard_focus(&self) -> bool {
+        self.holds.get()
+    }
+
+    fn release_keyboard_focus(&self) {
+        self.released.set(self.released.get() + 1);
+        self.holds.set(false);
+    }
+
+    fn give_keyboard_focus(&self) -> GiveOutcome {
+        self.gives.set(self.gives.get() + 1);
+        (self.during)(self.bridge);
+        *self.seen_holder.borrow_mut() = Some(self.bridge.holder_after_pending());
+        if self.give_result == GiveOutcome::Given {
+            self.holds.set(true);
+        }
+        self.give_result
+    }
+
+    fn window_sample(&self) -> WindowSample {
+        WindowSample::Owned
+    }
+}
+
+/// 대기열의 (surface, 누름 종류) 목록. 전달 키는 `None` 이다.
+fn queue(bridge: &WebViewKeyBridge) -> Vec<Option<(u32, crate::webview::PressKind)>> {
+    let mut out = Vec::new();
+    while let Some(input) = bridge.pop_input() {
+        out.push(match input {
+            NativeInput::Press { surface_id, kind } => Some((surface_id, kind)),
+            _ => None,
+        });
+    }
+    out
+}
+
+/// T11(J2 b-sync 거름과 소비 계약). 1: 호출 안 같은 sid 반향은 대기열에 들지 않는다. 2: 호출 안 전달 키와 다른 sid 의
+/// 포커스 획득·누름은 순서대로 남는다. 3: 같은 호출 안 뒤 콜백의 대기 알림 판정에 반향이 없다. 4: 알림이 없으면
+/// 대기열 그대로. 5·7: 호출 뒤 온 같은 sid 의 포커스 획득은 사용자 획득으로 소비된다(Windows 의 늦은 GotFocus 포함).
+/// 6: [주기 L, 키 쥘 곳 R, 늦은 Focus(L)] 은 선택이 L 로 돌아온다(한계 고정). 11: 호출 안 다른 콜백이 Focus(R) 을
+/// 넣고 반향 Focus(L) 은 걸러져 소비 뒤 모델 R, 다음 동기화 W2 가 L 회수 1. 14: 거절(`Refused(Failed)`)에도 반향은
+/// 거르고 결과를 기록한다.
+#[test]
+fn a_focus_echo_inside_the_give_call_stays_out_of_the_queue() {
+    use crate::webview::PressKind::{Click, Focus};
+    // 1·4
+    for echo in [true, false] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = EchoWebView::new(&bridge, move |b| {
+            if echo {
+                b.note_focus(SURFACE_L);
+            }
+        });
+        let engine = session.borrow_mut();
+        sync(
+            &mut state,
+            &engine.read(),
+            &bridge,
+            &[(SURFACE_L, &l)],
+            &[SURFACE_L],
+        );
+        assert_eq!(l.gives.get(), 1, "echo={echo}");
+        assert!(!bridge.has_focus_requests(), "echo={echo}: 대기열 0건");
+    }
+    // 2·3
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = EchoWebView::new(&bridge, |b| {
+            b.note_focus(SURFACE_L);
+            forward(b, SURFACE_L);
+            b.note_focus(SURFACE_R);
+            b.note_press(SURFACE_R);
+            b.note_focus(SURFACE_L);
+        });
+        let engine = session.borrow_mut();
+        sync(
+            &mut state,
+            &engine.read(),
+            &bridge,
+            &[(SURFACE_L, &l)],
+            &[SURFACE_L],
+        );
+        assert_eq!(
+            *l.seen_holder.borrow(),
+            Some(Some(SURFACE_R)),
+            "3: 뒤 콜백의 판정은 R 알림만 반영한다"
+        );
+        assert_eq!(
+            queue(&bridge),
+            [None, Some((SURFACE_R, Focus)), Some((SURFACE_R, Click))],
+            "2: 다른 알림은 순서대로 남는다"
+        );
+    }
+    // 5·7: 호출 뒤 같은 sid 포커스 획득은 사용자 획득이다. 6: 그 사이 키 쥘 곳이 R 로 바뀌었으면 L 로 돌아온다.
+    for moved_to_r in [false, true] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = EchoWebView::new(&bridge, |_| {});
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        if moved_to_r {
+            assert!(state.focus_surface_by_id(&core, SURFACE_R));
+        }
+        bridge.note_focus(SURFACE_L);
+        assert!(bridge.has_focus_requests(), "호출 밖 알림은 대기열에 든다");
+        let tail = sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(tail.moved, moved_to_r, "moved_to_r={moved_to_r}");
+        assert_eq!(tail.published, Some(SURFACE_L), "moved_to_r={moved_to_r}");
+    }
+    // 11
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = EchoWebView::new(&bridge, |b| {
+            b.note_focus(SURFACE_R);
+            b.note_focus(SURFACE_L);
+        });
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(
+            queue(&bridge),
+            [Some((SURFACE_R, Focus))],
+            "Focus(L) 은 걸렀다"
+        );
+        crate::app::webview_keys::press_and_publish(
+            &mut state,
+            &core,
+            &bridge,
+            SURFACE_R,
+            Focus,
+            &|_| true,
+        );
+        let tail = sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(tail.published, Some(SURFACE_R), "소비 뒤 모델 R");
+        assert_eq!(l.released.get(), 1, "다음 동기화 W2 가 L 회수");
+    }
+    // 14
+    {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let mut l = EchoWebView::new(&bridge, |b| b.note_focus(SURFACE_L));
+        l.give_result = GiveOutcome::Refused(GiveRefusal::Failed);
+        let engine = session.borrow_mut();
+        sync(
+            &mut state,
+            &engine.read(),
+            &bridge,
+            &[(SURFACE_L, &l)],
+            &[SURFACE_L],
+        );
+        assert!(!bridge.has_focus_requests(), "거절에도 반향은 걸렀다");
+        assert_eq!(
+            state.webview_key_give.outcome(),
+            Some(GiveOutcome::Refused(GiveRefusal::Failed))
+        );
+        assert!(!last_given(&state.webview_key_give));
+    }
+}
+
+/// T11 행 12·13(회차 끝 소비 입구, `press_needs_sync`): 선택을 바꾸지 않은 Focus(L) 소비 뒤 게시 키 쥘 곳이 R 이고 L 이
+/// 쥐면 다시 그리고(12) 다음 동기화 W2 가 L 을 회수한다. 게시 키 쥘 곳이 L 이고 L 이 쥐지 않으며 판정함이면 다시
+/// 그리지 않고(13) 주기도 0이다. 동기화 선두 입구는 같은 동기화가 이어서 회수·판정한다(12: 회수 1, 13: 주기 0).
+#[test]
+fn a_late_focus_that_keeps_the_selection_redraws_only_when_the_owner_differs() {
+    for leading in [false, true] {
+        // 12: L 이 덮여 Focus(L) 은 선택을 바꾸지 않는다. 키 쥘 곳은 R(터미널).
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        assert!(state.focus_surface_by_id(&core, SURFACE_R));
+        open_surface_cover(&mut state, "l_cover", SURFACE_L);
+        let l = holding();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        let released = l.released.get();
+        l.holds.set(true);
+        bridge.note_focus(SURFACE_L);
+        if leading {
+            sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+            assert_eq!(
+                l.released.get(),
+                released + 1,
+                "12 선두: 같은 동기화가 회수"
+            );
+        } else {
+            let redraw = pop_press_needs_sync(&mut state, &core, &bridge, &l);
+            assert!(redraw, "12 회차 끝: 다시 그린다");
+            sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+            assert_eq!(
+                l.released.get(),
+                released + 1,
+                "12 회차 끝: 다음 동기화가 회수"
+            );
+        }
+
+        // 13: 키 쥘 곳 L, 판정함, L 은 쥐지 않음(포커스는 부모).
+        let (mut state, mut session) = defs_scene();
+        let bridge = self::bridge();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        let l = FakeWebView::default();
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        l.holds.set(false);
+        bridge.note_focus(SURFACE_L);
+        if !leading {
+            let redraw = pop_press_needs_sync(&mut state, &core, &bridge, &l);
+            assert!(!redraw, "13 회차 끝: 다시 그리지 않는다");
+        }
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1, "13 leading={leading}: 주기 0");
+    }
+}
+
+/// 회차 끝 소비의 누름 한 건(`press_needs_sync`)을 대기열 앞 항목에 적용한다.
+fn pop_press_needs_sync(
+    state: &mut RequestContext,
+    core: &CoreState,
+    bridge: &WebViewKeyBridge,
+    wv: &impl KeyFocusWebView,
+) -> bool {
+    let Some(NativeInput::Press { surface_id, kind }) = bridge.pop_input() else {
+        panic!("누름 알림이 앞에 있다");
+    };
+    crate::app::webview_keys::press_needs_sync(
+        state,
+        core,
+        bridge,
+        surface_id,
+        kind,
+        &|_| true,
+        || wv.holds_keyboard_focus(),
+    )
+}
+
+/// Windows 의 `Requested`(요청은 성공했지만 직후 관측이 아직 WebView 밖): 판정함으로 기록하고 같은 사건으로 다시 부르지
+/// 않는다. 준 결과(`Given`)로 세지 않는다.
+#[test]
+fn a_requested_give_is_judged_once_and_is_not_counted_as_given() {
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    l.give_result.set(GiveOutcome::Requested);
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    for _ in 0..3 {
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    }
+    assert_eq!(l.gives.get(), 1);
+    assert_eq!(
+        state.webview_key_give.outcome(),
+        Some(GiveOutcome::Requested)
+    );
+    assert!(!last_given(&state.webview_key_give));
+}

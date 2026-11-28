@@ -20,6 +20,7 @@ pub(crate) mod http_native;
 #[cfg(any(windows, target_os = "macos"))]
 #[path = "webview/http_native/proxy_front.rs"]
 pub(crate) mod http_native;
+pub mod key_give;
 #[cfg(any(windows, target_os = "macos", test))]
 mod key_hold;
 pub mod keys;
@@ -92,6 +93,7 @@ impl WebViewCreateError {
 
 pub use crate::model::NavState;
 
+pub use key_give::{GiveOutcome, GiveRefusal, WindowSample};
 pub use keys::{
     HostShortcutPolicy, NativeInput, PressKind, ShortcutSources, WebViewEditAction,
     WebViewKeyBridge, WebViewKeyEvent,

@@ -374,6 +374,10 @@ pub struct WebViewKeyBridge {
     key_holder: std::cell::Cell<Option<u32>>,
     /// 게시 시점 상태에서 누름 알림 한 건의 결과(`press_forecast`). 키 쥘 곳과 함께 게시한다.
     forecast: RefCell<super::PressForecast>,
+    /// 프레임 동기화가 이 surface 에 OS 키 포커스를 주는 호출 중이다(`begin_give`). 그동안 온 같은 surface 의 포커스
+    /// 획득 알림은 그 호출의 반향이라 대기열에 넣지 않는다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    give_in_progress: std::cell::Cell<Option<u32>>,
 }
 
 impl WebViewKeyBridge {
@@ -511,12 +515,31 @@ impl WebViewKeyBridge {
         }
     }
 
+    /// 프레임 동기화가 그 surface 에 OS 키 포커스를 주는 호출을 시작한다. `end_give` 까지 같은 surface 의 포커스
+    /// 획득 알림(`note_focus`)을 넣지 않는다. 다른 surface 의 알림과 누름·전달 키는 그대로 넣는다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub fn begin_give(&self, surface_id: u32) {
+        self.give_in_progress.set(Some(surface_id));
+    }
+
+    /// OS 키 포커스를 주는 호출을 마친다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub fn end_give(&self) {
+        self.give_in_progress.set(None);
+    }
+
     pub fn set_modal_open(&self, open: bool) {
         self.modal_open.set(open);
     }
 
     pub fn set_key_holder(&self, holder: Option<u32>) {
         self.key_holder.set(holder);
+    }
+
+    /// 게시한 키 쥘 곳(`set_key_holder`).
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn key_holder(&self) -> Option<u32> {
+        self.key_holder.get()
     }
 
     /// 누름 알림 결과표를 게시한다(`key_release::publish_key_holder`).
@@ -687,6 +710,9 @@ impl WebViewKeySink for WebViewKeyBridge {
 
     #[cfg(any(windows, target_os = "macos", test))]
     fn note_focus(&self, surface_id: u32) {
+        if self.give_in_progress.get() == Some(surface_id) {
+            return;
+        }
         self.push_press(surface_id, PressKind::Focus);
     }
 

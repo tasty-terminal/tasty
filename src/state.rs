@@ -43,6 +43,8 @@ pub(crate) mod input_destination;
 pub(crate) mod key_focus;
 #[cfg(feature = "gui")]
 pub(crate) mod key_focus_exits;
+#[cfg(feature = "gui")]
+pub(crate) mod key_focus_give;
 #[cfg(any(feature = "gui", test))]
 mod layout;
 #[cfg(feature = "gui")]
@@ -280,6 +282,8 @@ impl RequestContext {
             webview_key_released: std::collections::BTreeSet::new(),
             #[cfg(feature = "gui")]
             webview_key_focus_due: false,
+            #[cfg(feature = "gui")]
+            webview_key_give: Default::default(),
             #[cfg(feature = "gui")]
             segment_notice: None,
             #[cfg(feature = "gui")]

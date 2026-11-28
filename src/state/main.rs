@@ -188,10 +188,13 @@ pub struct MainViewState {
     /// 막지 않는다.
     #[cfg(feature = "gui")]
     pub(crate) webview_key_released: std::collections::BTreeSet<u32>,
-    /// 프레임 동기화가 뒤에 남은 native 누름의 surface 회수를 미뤘다. 대기열이 비면 동기화를 한 번 다시 예약하고
-    /// (`webview_sync::key_release::key_focus_retry_due`), 그 전에 회수를 적용한 동기화가 지운다.
+    /// 프레임 동기화가 대기열에 남은 native 입력 때문에 OS 키 포커스 회수나 주기를 미뤘다. 대기열이 비면 동기화를 한 번
+    /// 다시 예약하고(`webview_sync::key_release::key_focus_retry_due`), 그 전에 판정을 마친 동기화가 지운다.
     #[cfg(feature = "gui")]
     pub(crate) webview_key_focus_due: bool,
+    /// OS 키 포커스 주기의 사건 기록(`webview_sync::key_give`).
+    #[cfg(feature = "gui")]
+    pub(crate) webview_key_give: crate::state::key_focus_give::KeyFocusGive,
     /// 이번 그리기 몫 키들의 사건 시점 복원 안내(안쪽 포커스를 가진 인스턴스, 없으면 `Some(None)`,
     /// `cut_key_frame`). 키가 없는 몫은 `None` 이다.
     #[cfg(feature = "gui")]

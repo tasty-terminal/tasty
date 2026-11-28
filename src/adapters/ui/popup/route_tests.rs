@@ -469,6 +469,10 @@ mod tutorial_escape;
 mod webview_release;
 
 #[cfg(feature = "gui")]
+#[path = "webview_give_tests.rs"]
+mod webview_give;
+
+#[cfg(feature = "gui")]
 #[path = "frame_key_owner_tests.rs"]
 mod frame_keys;
 

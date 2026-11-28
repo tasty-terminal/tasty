@@ -287,6 +287,12 @@ impl HtmlAddressBands {
         self.focused = Some((sid, false));
     }
 
+    /// 시험용: `sid` 띠가 이번 프레임에 키보드 포커스를 새로 얻은 것으로 둔다.
+    #[cfg(test)]
+    pub(crate) fn set_newly_focused_for_test(&mut self, sid: u32) {
+        self.focused = Some((sid, true));
+    }
+
     #[cfg(test)]
     pub(crate) fn focus_requested(&self) -> Option<u32> {
         self.focus_request

@@ -28,6 +28,7 @@ use tasty_model::html_script::BannerPhase;
 
 mod script_gate;
 use script_gate::attach_script_gate;
+pub(crate) mod key_give;
 pub(crate) mod key_release;
 mod overlay_host_settle;
 mod overlay_settle;
@@ -81,6 +82,7 @@ pub(crate) fn synchronize(
             // 새 문서는 옛 문서가 낸 대기열 항목을 받지 않는다(옛 binding 의 누름·키는 새 binding 과 구별되지 않는다).
             // 옛 문서가 붙잡은 키는 페이지로 다시 넣지 않고 끝낸다.
             let retired = view.webview_key_bridge.retire_page(sid);
+            view.state.webview_key_give.forget(sid);
             if let Some(wv) = view.webviews.get(&sid) {
                 for key in retired {
                     wv.finish_forwarded_key(key, false);
@@ -780,15 +782,8 @@ fn sync_webviews(
 
     // 주소 띠가 키보드 포커스를 새로 얻으면 그 surface의 페이지에서 포커스를 회수해 키가 페이지로
     // 가지 않게 한다. 띠가 포커스를 가진 동안에만 OS 포커스를 조회한다.
-    let webviews = &view.webviews;
-    if let Some(sid) = view.state.html_address.sync_page_focus(|sid| {
-        webviews
-            .get(&sid)
-            .is_some_and(|wv| wv.holds_keyboard_focus())
-    }) && let Some(wv) = view.webviews.get(&sid)
-    {
-        wv.release_keyboard_focus();
-    }
+    let webviews: Vec<_> = view.webviews.iter().map(|(sid, wv)| (*sid, wv)).collect();
+    key_release::release_page_under_band(&mut view.state, &webviews);
 
     // 탭·workspace 전환으로 활성 탭에서 빠진 webview도 숨기기 전에 포커스를 회수한다.
     // Linux·Windows의 webview는 별도 OS 창이라 숨겨도 포커스가 부모로 돌아오지 않을 수 있다.
@@ -809,11 +804,7 @@ fn sync_webviews(
             })
         },
     );
-    for sid in release {
-        if let Some(wv) = view.webviews.get(&sid) {
-            wv.release_keyboard_focus();
-        }
-    }
+    key_release::release_hidden_pages(&mut view.state, &webviews, release);
     view.webview_prev_active = now_active;
 
     // 대상 팝업이 떠 있으면 backend 가 낼 수 있는 모드를 정하고 적용한다. 지원하지 않거나 실패하면
@@ -904,7 +895,7 @@ fn sync_webviews(
     let webviews: Vec<_> = view.webviews.iter().map(|(sid, wv)| (*sid, wv)).collect();
     let runtime = &view.webview_runtime;
     let bound = |sid| webview_binding_current(&view.webviews, runtime, engine, sid);
-    let (_holder, notice_moved_focus) = key_release::release_after_native_focus_notices(
+    let (_, notice_moved_focus, held_release) = key_release::release_after_native_focus_notices(
         &mut view.state,
         engine.core,
         &view.webview_key_bridge,
@@ -914,7 +905,7 @@ fn sync_webviews(
         &webviews,
     );
     let (state, bridge) = (&mut view.state, &view.webview_key_bridge);
-    key_release::publish_key_holder(state, engine.core, bridge, &bound);
+    let published = key_release::publish_key_holder(state, engine.core, bridge, &bound);
     // 이 프레임은 알림 전 포커스로 그렸다. 알림이 옮긴 포커스는 다음 프레임이 그린다.
     if notice_moved_focus {
         view.mark_dirty();
@@ -928,6 +919,16 @@ fn sync_webviews(
         planned,
         scale_factor,
     );
+    // 표시를 적용한 뒤 게시 키 쥘 곳 WebView 에 OS 키 포커스를 준다. 회수가 모두 이 앞이라 두 자식이 다투지 않는다.
+    let webviews: Vec<_> = view.webviews.iter().map(|(sid, wv)| (*sid, wv)).collect();
+    let held_give = key_give::give_webview_key_focus(
+        &mut view.state.webview_key_give,
+        &view.webview_key_bridge,
+        published,
+        &revealed,
+        &webviews,
+    );
+    key_give::settle_key_focus_due(&mut view.state, held_release, held_give);
     let any_visible = !revealed.is_empty();
     publish_native_content_rects(view, &active_physical, revealed);
     note_reveal_pending(view, &reveal_pending);
@@ -940,9 +941,10 @@ fn sync_webviews(
         .filter(|sid| !all_html_ids.contains(sid))
         .collect();
     view.webviews.retain(|sid, _| all_html_ids.contains(sid));
-    closed
-        .into_iter()
-        .for_each(|sid| view.webview_key_bridge.retire_view(sid));
+    for sid in closed {
+        view.webview_key_bridge.retire_view(sid);
+        view.state.webview_key_give.forget(sid);
+    }
     view.webview_runtime
         .retain(|sid, _| all_html_ids.contains(sid));
     view.webview_applied_settings
