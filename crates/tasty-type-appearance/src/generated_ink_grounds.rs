@@ -201,7 +201,7 @@ impl InkTarget {
 }
 
 /// 바탕 레시피: page 바탕 id, 맨 위 층, 부모 바탕(`GROUNDS` 순번, 없으면 뿌리).
-pub(crate) const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
+pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
     ("crust", Layer::Read(Theme::bg_app), None),
     ("mantle", Layer::Read(Theme::bg_sidebar), None),
     ("base", Layer::Read(Theme::bg_panel), None),
@@ -610,7 +610,7 @@ pub(crate) const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
 ];
 
 /// 대상 잉크 칸: 대상, 바탕(`GROUNDS` 순번), 등급.
-pub(crate) const CELLS: [(InkTarget, u16, f64); 709] = [
+pub const CELLS: [(InkTarget, u16, f64); 709] = [
     (InkTarget::AccentSuccessInk, 0, 3.0),
     (InkTarget::AccentSuccessInk, 0, 4.5),
     (InkTarget::AccentSuccessInk, 1, 3.0),
@@ -1323,7 +1323,7 @@ pub(crate) const CELLS: [(InkTarget, u16, f64); 709] = [
 ];
 
 /// 바탕이기도 한 대상 위의 대상 밖 잉크 칸: 잉크, 바탕(`GROUNDS` 순번), 등급.
-pub(crate) const PROTECTED: [(Read, u16, f64); 1] = [
+pub const PROTECTED: [(Read, u16, f64); 1] = [
     // track-raised
     (Theme::control_thumb_raised, 28, 3.0),
 ];

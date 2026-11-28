@@ -1036,6 +1036,9 @@ pub struct Theme {
     /// `"terminal"`, `"markdown"`, 또는 plugin 등록 id → `SurfaceTheme`.
     /// 호출자는 보통 [`Theme::surface`] 헬퍼를 통해 접근 (없는 id 는 `FALLBACK_SURFACE`).
     pub surface_themes: BTreeMap<String, SurfaceTheme>,
+
+    /// 파생 잉크의 대비 맞춤 결과. 색·밝기를 바꾸면 [`Theme::refit_inks`]로 다시 맞춘다.
+    pub(crate) ink_fit: crate::ink_fit::InkFit,
 }
 
 /// `is_light` 에 따른 hover/active/separator 도출. premultiplied sRGB 바이트다.
@@ -1066,7 +1069,7 @@ impl Theme {
     pub fn with_colors_and_zoom(c: ThemeColors, is_light: bool, ui_zoom: f32) -> Self {
         let (hover_overlay, active_overlay, separator) = derive_overlays(is_light);
         let zoomed = |px: LogicalPx| LogicalPx((px.value() * ui_zoom).round());
-        Self {
+        let mut theme = Self {
             crust: c.crust,
             mantle: c.mantle,
             base: c.base,
@@ -1202,7 +1205,10 @@ impl Theme {
             reduced_motion: false,
             is_light,
             surface_themes: c.surface_themes,
-        }
+            ink_fit: crate::ink_fit::InkFit::empty(),
+        };
+        theme.refit_inks();
+        theme
     }
 
     /// 서피스 종류의 색을 조회한다. 등록되지 않은 ID는 FALLBACK_SURFACE를 사용한다.

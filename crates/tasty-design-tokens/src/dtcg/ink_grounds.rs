@@ -584,7 +584,7 @@ fn emit_grounds(out: &mut String, grounds: &[Ground]) {
         "\n/// 바탕 레시피: page 바탕 id, 맨 위 층, 부모 바탕(`GROUNDS` 순번, 없으면 뿌리).\n",
     );
     out.push_str(&format!(
-        "pub(crate) const GROUNDS: [(&str, Layer, Option<u16>); {}] = [\n",
+        "pub const GROUNDS: [(&str, Layer, Option<u16>); {}] = [\n",
         grounds.len()
     ));
     for g in grounds {
@@ -605,7 +605,7 @@ fn emit_grounds(out: &mut String, grounds: &[Ground]) {
 fn emit_cells(out: &mut String, t: &Tables, ground_ids: &[&str]) {
     out.push_str("\n/// 대상 잉크 칸: 대상, 바탕(`GROUNDS` 순번), 등급.\n");
     out.push_str(&format!(
-        "pub(crate) const CELLS: [(InkTarget, u16, f64); {}] = [\n",
+        "pub const CELLS: [(InkTarget, u16, f64); {}] = [\n",
         t.cells.len()
     ));
     for (ti, gi, grade) in &t.cells {
@@ -616,7 +616,7 @@ fn emit_cells(out: &mut String, t: &Tables, ground_ids: &[&str]) {
         "];\n\n/// 바탕이기도 한 대상 위의 대상 밖 잉크 칸: 잉크, 바탕(`GROUNDS` 순번), 등급.\n",
     );
     out.push_str(&format!(
-        "pub(crate) const PROTECTED: [(Read, u16, f64); {}] = [\n",
+        "pub const PROTECTED: [(Read, u16, f64); {}] = [\n",
         t.protected.len()
     ));
     for (expr, gi, grade) in &t.protected {

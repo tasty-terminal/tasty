@@ -27,9 +27,8 @@ mod approval_danger;
 mod notification_ink;
 mod state_ink;
 
-/// 파생 잉크의 최소 대비 맞춤(합성·대비·탐색).
-#[allow(dead_code)] // reason: 산술만 먼저 둔다. Theme 생성이 다음 커밋에서 부른다.
-mod ink_fit;
+/// 파생 잉크의 최소 대비 맞춤(합성·대비·탐색과 Theme의 맞춤 기록).
+pub mod ink_fit;
 
 /// DAG 표시 색의 color-mix 수기 접근자 (`impl Theme`).
 mod dag_mix;
@@ -47,6 +46,10 @@ mod semantic_color_generated;
 /// `tasty-design-tokens` 생성기가 산출하는 component 접근자 (`impl Theme`).
 /// DO NOT EDIT — `cargo run -p tasty-design-tokens --bin generate` 로 재생성.
 mod generated_component;
+
+/// `tasty-design-tokens` 생성기가 산출하는 파생 잉크 대비 맞춤의 칸 표.
+/// DO NOT EDIT — `cargo run -p tasty-design-tokens --bin generate` 로 재생성.
+pub mod generated_ink_grounds;
 
 /// `tasty-design-tokens` 생성기가 산출하는 em 자간 접근자 (`impl Theme`).
 /// DO NOT EDIT — `cargo run -p tasty-design-tokens --bin generate` 로 재생성.
