@@ -232,6 +232,12 @@ impl HostExit {
 }
 
 /// macOS 는 부모 사망 신호가 없어 kqueue 로 부모 종료(`NOTE_EXIT`)와 문을 함께 기다린다.
+///
+/// fork 뒤 exec 전(멀티스레드 호스트의 자식)에서 불러도 되는 근거: libSystem 의 `kqueue`·`kevent` 는
+/// libsystem_kernel 이 XNU `syscalls.master`(362 `kqueue`, 363 `kevent`)에서 만든 시스템 호출 stub
+/// 이다. 사용자 공간에서 할당하거나 락을 잡지 않고 커널로 들어간다. `close`·`getppid` 도 같은
+/// stub 이다. kqueue fd 는 fork 로 물려받지 않으므로 자식에서 새로 만든다. 이 근거는 XNU 소스의
+/// 구성에 기댄 것이고 POSIX 의 async-signal-safe 목록에 있는 함수는 아니다.
 #[cfg(target_os = "macos")]
 struct HostExit {
     kq: RawFd,
@@ -243,7 +249,7 @@ impl HostExit {
     const GATE: usize = 2;
 
     fn watch(parent: u32) -> io::Result<Self> {
-        // SAFETY: 인자 없는 시스템 호출이다.
+        // SAFETY: 인자 없는 시스템 호출 stub 이다(fork 뒤 근거는 [`HostExit`]).
         let kq = unsafe { libc::kqueue() };
         if kq < 0 {
             return Err(io::Error::last_os_error());
@@ -266,7 +272,8 @@ impl HostExit {
     }
 
     fn register(kq: RawFd, change: &libc::kevent) -> io::Result<()> {
-        // SAFETY: change 는 유효한 kevent 하나이고 받는 목록은 비었다.
+        // SAFETY: change 는 유효한 kevent 하나이고 받는 목록은 비었다. 시스템 호출 stub 이다(fork 뒤
+        // 근거는 [`HostExit`]).
         let rc = unsafe { libc::kevent(kq, change, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
         if rc < 0 {
             return Err(io::Error::last_os_error());
@@ -287,7 +294,8 @@ impl HostExit {
         Self::register(self.kq, &change)?;
         let mut event = change;
         loop {
-            // SAFETY: event 는 유효한 kevent 하나다. 바꿀 목록은 비었고 시한 없이 기다린다.
+            // SAFETY: event 는 유효한 kevent 하나다. 바꿀 목록은 비었고 시한 없이 기다린다. 시스템 호출
+            // stub 이다(fork 뒤 근거는 [`HostExit`]).
             let n = unsafe {
                 libc::kevent(
                     self.kq,
