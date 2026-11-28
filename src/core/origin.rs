@@ -100,7 +100,8 @@ impl FileDispatchOrigin {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FileResultPlace {
     /// 입력이 자리를 정하지 않은 요청(에이전트 IPC 등). 결과 탭은 처리 때의 선택 pane에 연다. 그 자리에서
-    /// 열 수 없으면(선택 pane 없음, mirror workspace에 로컬 파일) 새 로컬 workspace에 연다.
+    /// 열 수 없으면(선택 pane 없음, mirror workspace에 로컬 파일, 탭이 아닌 attach 대기 초안 선택) 새 로컬
+    /// workspace에 연다.
     #[default]
     Unbound,
     /// 입력 때 정한 pane. 그 사이 사라졌으면 다른 pane에 열지 않고 버린다. mirror workspace의 pane에 로컬

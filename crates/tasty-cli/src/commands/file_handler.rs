@@ -30,7 +30,9 @@ pub enum FileHandlerCommands {
         #[arg(long, default_value = "cheap")]
         depth: String,
         /// Add the resulting surface as a tab of this surface's pane instead of
-        /// the focused pane.
+        /// the focused pane. Without it, a tab handler that cannot open in the
+        /// focused pane (for example no workspace, or a local file while a mirror
+        /// workspace is active) opens in a new local workspace instead.
         #[arg(long)]
         origin_surface: Option<u32>,
         /// Skip the large-file confirmation popup and open immediately.
