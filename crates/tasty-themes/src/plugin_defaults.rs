@@ -60,6 +60,8 @@ pub fn add_plugin_surface_default(kind: &str, partial: PartialSurfaceTheme) {
     crate::global::mutate_theme(|theme| {
         let entry = theme.surface_themes.entry(kind.to_string()).or_default();
         entry.apply_partial(&partial);
+        // 터미널 바탕 같은 surface 색은 파생 잉크의 대비 칸이다.
+        theme.refit_inks();
     });
 }
 
@@ -82,12 +84,18 @@ pub fn apply_plugin_defaults_to(theme: &mut Theme) {
         &DEFAULTS_POISON_REPORTED,
     );
     let user_def = read_user_defined();
+    let mut merged = false;
     for (kind, partial) in defaults.iter() {
         if user_def.as_ref().is_some_and(|set| set.contains(kind)) {
             continue;
         }
         let entry = theme.surface_themes.entry(kind.clone()).or_default();
         entry.apply_partial(partial);
+        merged = true;
+    }
+    // 합친 surface 색은 파생 잉크의 대비 칸이라 전부 합친 뒤 한 번 다시 맞춘다.
+    if merged {
+        theme.refit_inks();
     }
 }
 
