@@ -84,7 +84,8 @@ pub(crate) struct Counters {
 /// 메인 스레드의 스케줄러 상태.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ThreadState {
-    /// Linux `/proc` 상태 문자(`R` 실행·대기, `S` 잠듦, `D` 끊을 수 없는 대기 등).
+    /// Linux는 `/proc` 상태 문자(`R` 실행·대기, `S` 잠듦, `D` 끊을 수 없는 대기 등),
+    /// macOS는 Mach 실행 상태 이름(`running`·`waiting`·`uninterruptible` 등, 뒤에 `swapped`·`idle` 표시).
     pub state: String,
     /// 잠든 커널 함수. 커널이 감추면 `None`.
     pub wait_channel: Option<String>,
