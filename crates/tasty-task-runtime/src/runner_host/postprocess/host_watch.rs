@@ -1,18 +1,21 @@
 //! 호스트가 끝나면 후처리 프로세스 그룹 전체를 끝내는 감시자(Linux·macOS).
 //!
 //! 감시자는 `/bin/sh` 한 줄이며 리더의 그룹에 들어간다. stdin 은 쓰기 끝을 호스트만 쥐는 통로다
-//! ([`release_channel`]). 호스트가 어떻게 끝나든 쓰기 끝이 닫혀 EOF 가 오면 자기 그룹에 SIGTERM 을 보내고, 유예 뒤
+//! ([`channel`]). 감시자는 신호 무시를 세운 뒤 stdout(읽는 끝을 호스트만 쥐는 통로)에 준비 표지를
+//! 쓰고, 호스트는 그 표지를 받은 뒤에만 리더의 문을 연다. 호스트가 어떻게 끝나든 쓰기 끝이 닫혀
+//! EOF 가 오면 자기 그룹에 SIGTERM 을 보내고, 유예 뒤
 //! SIGKILL 을 보낸다(자기도 끝난다). 호스트가 실행을 정리할 때는 줄 하나를 써서 신호 없이 끝나게
 //! 한다. 신호 대상은 숫자 그룹 id 가 아니라 자기 그룹(`kill 0`)이고, 감시자가 그룹에 남아 있는
 //! 동안 그 id 는 다른 프로세스에 쓰이지 않는다.
 //!
-//! 리더는 감시자가 그룹에 들어간 뒤에야 명령을 exec 한다([`spawn_watched`]). 그 전에 호스트가
-//! 끝나면 리더는 exec 하지 않고 끝난다. 그래서 감시 없이 실행되는 순간이 없다.
+//! 리더는 감시자가 그룹에 들어가 준비를 마친 뒤에야 명령을 exec 한다([`spawn_watched`]). 그 전에
+//! 호스트가 끝나면 리더는 exec 하지 않고 끝난다. 그래서 감시 없이 실행되는 순간이 없고, 명령이 처음
+//! 보낸 그룹 신호도 감시자가 무시한다.
 //!
 //! 셸을 쓰는 이유: 호스트 산출물(GUI·headless·시험 바이너리)마다 진입점이 달라 숨은 서브커맨드를
 //! 둘 수 없고, exec 하지 않는 fork 는 호스트의 모든 fd 를 쥔 채 남는다. exec 한 셸은 CLOEXEC 로
 //! 호스트 fd 를 갖지 않는다. 반대로 호스트가 만든 통로의 쓰기 끝이 다른 자식에게 exec 뒤까지
-//! 새면 EOF 가 오지 않으므로, 쓰기 끝은 만들 때부터 CLOEXEC 여야 한다([`release_channel`]).
+//! 새면 EOF 가 오지 않으므로, 쓰기 끝은 만들 때부터 CLOEXEC 여야 한다([`channel`]).
 //!
 //! 유예 타이머는 PATH 에 기대지 않고 `/bin/sleep` 을 부른다(Linux·macOS 모두 있다). 그것이 없거나
 //! 실행되지 않으면 유예 없이 바로 SIGKILL 한다. 감시자는 환경을 비운 채 실행하며, 나머지는 셸
@@ -38,9 +41,9 @@ const GRACE_SECS: u64 = 5;
 /// 막을 수 없다.
 const IGNORED: &str = "HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE ALRM TERM TSTP TTIN TTOU XCPU XFSZ VTALRM PROF SYS IO";
 
-/// 줄을 읽으면 해제, EOF 면 호스트가 끝났다. 무시할 신호 목록은 `$2` 로 받는다.
-const SCRIPT: &str =
-    "trap '' $2; if read -r _; then exit 0; fi; kill -s TERM 0; /bin/sleep \"$1\"; kill -s KILL 0";
+/// 신호 무시를 세운 뒤 준비 표지(빈 줄)를 stdout 에 쓴다. 줄을 읽으면 해제, EOF 면 호스트가
+/// 끝났다. 무시할 신호 목록은 `$2` 로 받는다.
+const SCRIPT: &str = "trap '' $2; echo; if read -r _; then exit 0; fi; kill -s TERM 0; /bin/sleep \"$1\"; kill -s KILL 0";
 
 /// 감시자를 띄울 셸이 있는가.
 pub(super) fn available() -> bool {
@@ -48,8 +51,8 @@ pub(super) fn available() -> bool {
 }
 
 /// `cmd` 를 새 그룹의 리더로 띄우고 그 그룹에 감시자를 넣는다. 호출자가 `process_group(0)` 을
-/// 설정해야 한다. 리더는 감시자가 그룹에 들어간 것을 확인한 뒤에 exec 하며, 감시자를 띄우지 못하면
-/// 명령을 실행하지 않고 실패한다.
+/// 설정해야 한다. 리더는 감시자가 그룹에 들어가 준비 표지를 보낸 뒤에 exec 하며, 감시자를 띄우지
+/// 못하거나 표지가 오지 않으면 명령을 실행하지 않고 실패한다.
 ///
 /// std 의 spawn 은 자식이 exec 할 때까지 돌아오지 않으므로 별도 스레드에서 부른다. 리더는 exec 전에
 /// 자기 PID 를 알리고(그룹은 이미 만들어졌다) 호스트가 문을 열 때까지 기다린다. 기다리는 동안
@@ -352,24 +355,26 @@ impl HostExit {
     }
 }
 
-/// 감시자의 stdin(읽는 끝)과 호스트가 쥘 쓰기 끝을 만든다. 쓰기 끝은 만들 때부터 CLOEXEC 다.
-/// Linux 는 `pipe2(O_CLOEXEC)` 로 만드는 std 파이프를 쓴다.
+/// 감시자와 호스트 사이의 단방향 통로(읽는 끝, 쓰는 끝). 두 끝 모두 만들 때부터 CLOEXEC 다. 감시자
+/// 몫이 아닌 끝이 다른 자식에게 새지 않아야 EOF 가 온다. Linux 는 `pipe2(O_CLOEXEC)` 로 만드는 std
+/// 파이프를 쓴다.
 #[cfg(target_os = "linux")]
-fn release_channel() -> io::Result<(Stdio, File)> {
+fn channel() -> io::Result<(File, File)> {
+    use std::os::fd::OwnedFd;
     let (read, write) = io::pipe()?;
     Ok((
-        Stdio::from(read),
-        File::from(std::os::fd::OwnedFd::from(write)),
+        File::from(OwnedFd::from(read)),
+        File::from(OwnedFd::from(write)),
     ))
 }
 
 /// macOS 는 `pipe2` 가 없어 std 파이프가 `pipe()` 뒤에 fd 마다 CLOEXEC 를 세운다. 그 사이 다른
 /// 스레드가 fork 하면 쓰기 끝이 exec 뒤까지 샌다. 그래서 개인 임시 폴더의 FIFO 를 `open`
 /// (std 는 늘 `O_CLOEXEC` 를 함께 넘긴다)으로 양쪽 열고 이름은 바로 지운다. 읽는 끝을 먼저
-/// `O_NONBLOCK` 으로 열어야 쓰는 끝 `open` 이 막히지 않는다. 감시자의 `read` 가 기다리도록 그 뒤
+/// `O_NONBLOCK` 으로 열어야 쓰는 끝 `open` 이 막히지 않는다. 읽는 쪽이 기다리도록 그 뒤
 /// `O_NONBLOCK` 을 끈다.
 #[cfg(target_os = "macos")]
-fn release_channel() -> io::Result<(Stdio, File)> {
+fn channel() -> io::Result<(File, File)> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -395,7 +400,7 @@ fn release_channel() -> io::Result<(Stdio, File)> {
                 .open(&fifo)?;
             let write = std::fs::OpenOptions::new().write(true).open(&fifo)?;
             blocking(&read)?;
-            Ok((Stdio::from(read), write))
+            Ok((read, write))
         });
     if let Err(e) = std::fs::remove_file(&fifo)
         && e.kind() != io::ErrorKind::NotFound
@@ -439,18 +444,30 @@ impl HostWatch {
             .arg(IGNORED)
             .env_clear()
             .current_dir("/")
-            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(pgid);
-        let (stdin, release) = release_channel()?;
-        cmd.stdin(stdin);
+        let (stdin, release) = channel()?;
+        let (mut ready, ready_w) = channel()?;
+        cmd.stdin(Stdio::from(stdin)).stdout(Stdio::from(ready_w));
         let child = cmd.spawn()?;
-        // 감시자가 읽는 끝의 호스트 사본을 닫는다.
+        // 감시자 몫인 두 끝의 호스트 사본을 닫는다. 그래야 감시자가 표지 없이 끝나면 EOF 가 온다.
         drop(cmd);
-        Ok(Self {
+        let watch = Self {
             child,
             release: Some(release),
-        })
+        };
+        // 표지는 신호 무시를 세운 뒤에 온다. 그 전에 끝났으면 감시자로 쓸 수 없다(버리면 회수한다).
+        let mut mark = [0u8; 1];
+        match ready.read_exact(&mut mark) {
+            Ok(()) if mark == *b"\n" => Ok(watch),
+            Ok(()) => Err(io::Error::other(
+                "the host exit watch sent an unknown ready mark",
+            )),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Err(io::Error::other(
+                "the host exit watch ended before it was ready",
+            )),
+            Err(e) => Err(e),
+        }
     }
 
     #[cfg(all(test, target_os = "linux"))]

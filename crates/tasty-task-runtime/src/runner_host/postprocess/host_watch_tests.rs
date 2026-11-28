@@ -32,20 +32,25 @@ fn gone_by(pid: u32, within: Duration) -> bool {
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| !alive(pid))
 }
 
-/// 기한 안에 `pid` 가 `signal` 을 무시하게 되는가(`/proc/<pid>/status` 의 SigIgn).
-fn ignores_by(pid: u32, signal: i32, within: Duration) -> bool {
+/// 지금 `pid` 가 `signal` 을 무시하는가(`/proc/<pid>/status` 의 SigIgn).
+fn ignores_now(pid: u32, signal: i32) -> bool {
     let bit = 1u64 << (signal - 1);
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|l| l.strip_prefix("SigIgn:"))
+                .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        })
+        .is_some_and(|mask| mask & bit != 0)
+}
+
+/// 기한 안에 `pid` 가 `signal` 을 무시하게 되는가.
+fn ignores_by(pid: u32, signal: i32, within: Duration) -> bool {
     let deadline = Instant::now() + within;
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
-        std::fs::read_to_string(format!("/proc/{pid}/status"))
-            .ok()
-            .and_then(|status| {
-                status
-                    .lines()
-                    .find_map(|l| l.strip_prefix("SigIgn:"))
-                    .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
-            })
-            .is_some_and(|mask| mask & bit != 0)
+        ignores_now(pid, signal)
     })
 }
 
@@ -359,11 +364,17 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     let pgid = leader.id() as i32;
     let mut watch = HostWatch::start(pgid).unwrap();
     let watch_pid = watch.pid();
-    // 두 셸이 trap 을 세운 뒤에 보낸다. 단언은 그룹을 정리한 뒤에 한다(실패해도 리더를 남기지 않는다).
-    let not_ignoring: Vec<u32> = [leader.id(), watch_pid]
-        .into_iter()
-        .filter(|pid| !ignores_by(*pid, libc::SIGUSR1, Duration::from_secs(10)))
-        .collect();
+    // 감시자는 준비 표지를 보내기 전에 무시를 세운다. 그래서 start 가 돌아온 즉시 읽는다(기다리지
+    // 않는다). 리더는 자기 trap 을 세울 때까지 기다린다. 단언은 그룹을 정리한 뒤에 한다(실패해도
+    // 리더를 남기지 않는다).
+    let watch_ready = ignores_now(watch_pid, libc::SIGUSR1);
+    let mut not_ignoring: Vec<u32> = Vec::new();
+    if !watch_ready {
+        not_ignoring.push(watch_pid);
+    }
+    if !ignores_by(leader.id(), libc::SIGUSR1, Duration::from_secs(10)) {
+        not_ignoring.push(leader.id());
+    }
     let survived = not_ignoring.is_empty() && {
         // SAFETY: 이 시험이 띄운 그룹이다. 정수 인자만 넘긴다.
         assert_eq!(unsafe { libc::kill(-pgid, libc::SIGUSR1) }, 0);
@@ -377,6 +388,10 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
     // 회수 전이므로 그룹을 끝내고 회수한다.
     drop(leader);
     drop(watch);
+    assert!(
+        watch_ready,
+        "감시자 {watch_pid} 가 준비를 알린 때에 SIGUSR1 을 무시하지 않았다"
+    );
     assert!(
         not_ignoring.is_empty(),
         "{not_ignoring:?} 가 SIGUSR1 을 무시하지 않는다"
