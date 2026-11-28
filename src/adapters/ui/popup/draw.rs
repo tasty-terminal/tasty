@@ -540,8 +540,9 @@ impl PopupManager {
 
         // 불투명 모드 WebView 페이지(직전 동기화 값). 비어 있으면 모든 팝업이 원래 모양이다.
         let pages = tasty_egui_theme::overlay_edge::opaque_pages(ctx);
-        // 포커스 표시(가장자리·접힌 버튼 링)는 이번 프레임 누름을 반영한 포커스 팝업에 그린다. 표시만 정하고 키는
-        // 받지 않는다. 키를 받는 것은 `keys_at_start`다. plugin 팝업이 키 주인이면 host 쪽 표시도 없다.
+        // 포커스 표시(셸 테두리 쌍·접힌 프레임 안쪽 선·접힌 버튼 링)는 이번 프레임 누름을 반영한 포커스 팝업을
+        // 따른다. 표시만 정하고 키는 받지 않는다. 키를 받는 것은 `keys_at_start`다. plugin 팝업이 키 주인이면 host
+        // 쪽 표시도 없다.
         let shown_focus: Option<PopupInstanceId> = self
             .host_key_owner()
             .filter(|_| {

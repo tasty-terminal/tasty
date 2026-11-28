@@ -1346,10 +1346,10 @@ fn focus_bars(ctx: &egui::Context, state: &mut RequestContext) -> usize {
     super::focus_bar_count(&out, &frames)
 }
 
-/// 좁은 범위 키 주인은 자기 막대 하나를 켠다. 창 위로 펼친 팝업이 키를 가진 프레임과 그 팝업이 연 자식이 키를 가진
-/// 프레임에는 어느 팝업도 막대를 그리지 않고 키 포커스 surface도 없어 창 안에 켜진 표지가 없다(정본 RULES 4절
-/// "Shown over the window"). 선택 surface는 띠를 예약하는 로컬 mesh라(`surface_focus_edge::scene_tests`와 같은
-/// 꾸밈) 띠 계수가 실제로 센다. 둘을 닫아 키가 surface로 돌아오면 그 띠가 켜진다.
+/// 어느 프레임에도 옛 위쪽 막대는 없다. 좁은 범위 키 주인은 셸 테두리로만 포커스를 보인다. 창 위로 펼친 팝업이 키를
+/// 가진 프레임과 그 팝업이 연 자식이 키를 가진 프레임에는 키 포커스 surface도 없어 surface 띠·바탕이 켜지지 않는다
+/// (정본 RULES 4절 "Shown over the window"). 선택 surface는 띠를 예약하는 로컬 mesh라(`surface_focus_edge::scene_tests`와
+/// 같은 꾸밈) 띠 계수가 실제로 센다. 둘을 닫아 키가 surface로 돌아오면 그 띠가 켜진다.
 #[test]
 fn a_popup_shown_over_the_window_and_its_child_light_nothing() {
     const CHILD: PopupId = "window_key_gate_test_child";
