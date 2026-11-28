@@ -438,6 +438,12 @@ static CHANNEL_DIR_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 #[cfg(target_os = "macos")]
 const CHANNEL_DIR_ATTEMPTS: u32 = 16;
 
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    /// 시험용: 이 스레드가 다음에 만드는 통로 폴더의 첫 번호. 한 번 쓰면 비운다.
+    static CHANNEL_DIR_FIRST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 #[cfg(target_os = "macos")]
 fn channel_dir_name(n: u64) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
@@ -454,7 +460,10 @@ fn channel_dir() -> io::Result<std::path::PathBuf> {
 
     let mut attempt = 1;
     loop {
-        let dir = channel_dir_name(CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed));
+        let n = CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        let n = CHANNEL_DIR_FIRST.take().unwrap_or(n);
+        let dir = channel_dir_name(n);
         match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
             Ok(()) => return Ok(dir),
             Err(e)
@@ -488,27 +497,36 @@ fn blocking(file: &File) -> io::Result<()> {
 mod macos_channel_tests {
     use super::*;
 
-    /// 같은 PID 의 앞선 호스트가 남긴 폴더가 다음 이름을 차지하고 있어도 새 통로를 만든다.
+    /// 같은 PID 의 앞선 호스트가 남긴 폴더가 첫 이름을 차지하고 있어도 새 통로를 만들고, 남은 폴더는
+    /// 지우지 않는다.
     #[test]
     fn a_left_behind_watch_folder_does_not_stop_a_new_channel() {
         use std::sync::atomic::Ordering;
-        let next = CHANNEL_DIR_NEXT.load(Ordering::Relaxed);
-        // 다른 시험이 같은 번호를 먼저 가져갈 수 있어 몇 개를 차지해 둔다.
-        let taken: Vec<std::path::PathBuf> = (next..next + 3)
-            .map(channel_dir_name)
-            .filter(|d| std::fs::create_dir(d).is_ok())
-            .collect();
+        // 이 시험만 쓰는 번호를 받아 그 이름에 폴더를 남기고, 통로가 그 번호부터 만들게 한다. 다른
+        // 시험이 같은 번호를 쓰지 않으므로 첫 시도는 반드시 충돌한다.
+        let n = CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed);
+        let taken = channel_dir_name(n);
+        let created = std::fs::create_dir(&taken);
+        CHANNEL_DIR_FIRST.set(Some(n));
         let made = channel();
-        for d in &taken {
-            if let Err(e) = std::fs::remove_dir(d) {
-                tracing::warn!("remove test dir {}: {e}", d.display());
-            }
+        let first_used = CHANNEL_DIR_FIRST.take().is_none();
+        let left = taken.is_dir();
+        if created.is_ok()
+            && let Err(e) = std::fs::remove_dir(&taken)
+        {
+            tracing::warn!("remove test dir {}: {e}", taken.display());
         }
-        assert!(!taken.is_empty(), "no folder was taken");
+        assert!(
+            created.is_ok(),
+            "could not take {}: {created:?}",
+            taken.display()
+        );
+        assert!(first_used, "the channel did not start from the taken name");
         assert!(
             made.is_ok(),
             "a taken folder name stopped the channel: {made:?}"
         );
+        assert!(left, "the left-behind folder was removed");
     }
 }
 
