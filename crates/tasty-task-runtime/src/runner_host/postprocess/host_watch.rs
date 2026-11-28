@@ -39,10 +39,14 @@ pub(super) fn available() -> bool {
 /// 명령을 실행하지 않고 실패한다.
 ///
 /// std 의 spawn 은 자식이 exec 할 때까지 돌아오지 않으므로 별도 스레드에서 부른다. 리더는 exec 전에
-/// 자기 PID 를 알리고(그룹은 이미 만들어졌다) 호스트가 문을 열 때까지 기다린다.
+/// 자기 PID 를 알리고(그룹은 이미 만들어졌다) 호스트가 문을 열 때까지 기다린다. 기다리는 동안은
+/// 부모 사망 신호(SIGKILL)를 걸어 둔다. 동시에 시작한 다른 리더가 exec 전이라 이 문의 쓰기 끝을
+/// 쥐고 있어도, 호스트가 죽으면 EOF 를 기다리지 않고 끝나게 하기 위해서다. 문이 열리면 exec 전에
+/// 해제한다.
 pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> {
     let (mut info_r, info_w) = io::pipe()?;
     let (gate_r, mut gate_w) = io::pipe()?;
+    let parent = std::process::id();
     let fds = [
         info_r.as_raw_fd(),
         info_w.as_raw_fd(),
@@ -50,9 +54,9 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
         gate_w.as_raw_fd(),
     ];
     // SAFETY: 클로저는 fork 뒤 exec 전 자식에서 실행된다. [`wait_for_watch`] 는 async-signal-safe 인
-    // close·getpid·write·read 만 부르고 할당하지 않는다.
+    // close·getpid·getppid·prctl·write·read 만 부르고 할당하지 않는다.
     unsafe {
-        cmd.pre_exec(move || wait_for_watch(fds));
+        cmd.pre_exec(move || wait_for_watch(fds, parent));
     }
     let spawner = std::thread::Builder::new()
         .name("agent-postprocess-spawn".into())
@@ -70,12 +74,12 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
         Err(e) => Err(e),
     };
-    if let Ok(Some(_)) = &watch
-        && let Err(e) = gate_w.write_all(&[1])
-    {
+    // 1 이면 연다. 그 밖의 값이나 EOF 면 자식은 exec 하지 않고 실패한다. 실패 값을 보내면 동시에
+    // 시작한 다른 자식이 쓰기 끝을 쥐고 있어도 EOF 를 기다리지 않는다.
+    let gate = u8::from(matches!(&watch, Ok(Some(_))));
+    if let Err(e) = gate_w.write_all(&[gate]) {
         tracing::warn!("postprocess spawn gate: {e}");
     }
-    // 문을 열지 않고 닫으면 자식은 exec 하지 않고 실패한다.
     drop(gate_w);
     let spawned = spawner
         .join()
@@ -109,12 +113,23 @@ fn end_child(child: &mut Child) {
     }
 }
 
-/// 자식(fork 뒤 exec 전)에서 PID 를 알리고 호스트가 문을 열기를 기다린다. 문이 닫히면 실패한다.
-fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4]) -> io::Result<()> {
+/// 자식(fork 뒤 exec 전)에서 PID 를 알리고 호스트가 문을 열기를 기다린다. 문이 닫히거나 열지 않는
+/// 값이 오면 실패한다.
+fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4], parent: u32) -> io::Result<()> {
     // SAFETY: 이 자식이 물려받은 fd 를 닫는다. 정수 인자만 넘긴다.
     unsafe {
         libc::close(info_r);
         libc::close(gate_w);
+    }
+    // 기다리는 동안 spawn 스레드(곧 호스트)가 끝나면 이 자식도 끝난다.
+    // SAFETY: 정수 인자만 넘기는 prctl 이다.
+    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // 설정 전에 부모가 이미 끝났으면 신호가 오지 않는다.
+    // SAFETY: getppid 는 실패하지 않는다.
+    if u32::try_from(unsafe { libc::getppid() }).ok() != Some(parent) {
+        return Err(io::Error::from_raw_os_error(libc::ECANCELED));
     }
     // SAFETY: getpid 는 실패하지 않는다.
     let pid = unsafe { libc::getpid() }.to_ne_bytes();
@@ -137,7 +152,7 @@ fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4]) -> io::Result<()
     loop {
         // SAFETY: byte 는 유효한 지역 변수이고 한 바이트만 읽는다.
         let n = unsafe { libc::read(gate_r, (&raw mut byte).cast(), 1) };
-        if n == 1 {
+        if n == 1 && byte == 1 {
             break;
         }
         if n < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
@@ -147,6 +162,11 @@ fn wait_for_watch([info_r, info_w, gate_r, gate_w]: [RawFd; 4]) -> io::Result<()
     }
     // SAFETY: 위와 같다.
     unsafe { libc::close(gate_r) };
+    // 명령은 호스트 수명에 직접 묶지 않는다(감시자가 그룹을 끝낸다).
+    // SAFETY: 정수 인자만 넘기는 prctl 이다.
+    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
     Ok(())
 }
 
