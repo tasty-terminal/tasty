@@ -87,8 +87,8 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
     ProcessGroup::configure(&mut cmd);
     // Linux·macOS 는 호스트가 끝나면 그룹 전체를 끝내는 감시자를 그룹에 넣고, 감시자가 들어간 뒤에 명령을
     // 실행한다(`super::host_watch`). 리더는 따로 호스트 수명에 묶지 않아 종료 신호를 두 번 받지
-    // 않는다. 감시자를 띄울 셸이 없으면 리더만 호스트 수명에 묶는다(리더가 전달하지 않으면 그룹의
-    // 다른 프로세스는 남는다).
+    // 않는다. 감시자를 띄울 셸이 없으면 Linux 는 리더만 호스트 수명에 묶고(리더가 전달하지 않으면
+    // 그룹의 다른 프로세스는 남는다), macOS 는 묶지 않는다.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let (spawned, host_watch) = if super::host_watch::available() {
         match super::host_watch::spawn_watched(cmd) {
@@ -96,7 +96,11 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
             Err(e) => (Err(e), None),
         }
     } else {
-        (tasty_reaper::spawn_bound_to_host(cmd), None)
+        #[cfg(target_os = "linux")]
+        let spawned = tasty_reaper::spawn_bound_to_host(cmd);
+        #[cfg(target_os = "macos")]
+        let spawned = cmd.spawn();
+        (spawned, None)
     };
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let spawned = cmd.spawn();
