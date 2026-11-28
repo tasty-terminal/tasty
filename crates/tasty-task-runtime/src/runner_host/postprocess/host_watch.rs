@@ -174,8 +174,18 @@ struct HostExit;
 #[cfg(target_os = "linux")]
 impl HostExit {
     fn watch(parent: u32) -> io::Result<Self> {
-        // SAFETY: 정수 인자만 넘기는 prctl 이다.
-        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
+        // SAFETY: prctl(2) 은 옵션 뒤에 unsigned long 네 개를 받는 가변 인자 함수다. 네 슬롯을 모두
+        // 그 폭으로 채워 넘기고(쓰지 않는 슬롯은 0), 포인터는 넘기지 않는다.
+        if unsafe {
+            libc::prctl(
+                libc::PR_SET_PDEATHSIG,
+                libc::SIGKILL as libc::c_ulong,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+            )
+        } != 0
+        {
             return Err(io::Error::last_os_error());
         }
         // 설정 전에 부모가 이미 끝났으면 신호가 오지 않는다.
@@ -193,8 +203,17 @@ impl HostExit {
 
     /// 명령은 호스트 수명에 직접 묶지 않는다(감시자가 그룹을 끝낸다).
     fn release(self) -> io::Result<()> {
-        // SAFETY: 정수 인자만 넘기는 prctl 이다.
-        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, 0) } != 0 {
+        // SAFETY: 위와 같다. 신호 번호 0 은 해제다.
+        if unsafe {
+            libc::prctl(
+                libc::PR_SET_PDEATHSIG,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+            )
+        } != 0
+        {
             return Err(io::Error::last_os_error());
         }
         Ok(())
