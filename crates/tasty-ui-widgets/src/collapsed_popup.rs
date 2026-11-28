@@ -1,5 +1,5 @@
-//! 범위에 들어가지 않는 팝업의 접힌 형태("팝업 보기" 버튼만 담은 그 팝업의 프레임)와, 키 포커스를 가진
-//! 팝업 셸 위쪽의 포커스 가장자리. 본체와 갤러리가 같은 배치·그리기를 쓴다.
+//! 범위에 들어가지 않는 팝업의 접힌 형태("팝업 보기" 버튼만 담은 그 팝업의 프레임). 프레임 안쪽 선은
+//! [`crate::PopupFocusBorder`]로 키 포커스를 보인다. 본체와 갤러리가 같은 배치·그리기를 쓴다.
 //!
 //! 정본은 tasty-page 갤러리 Overlays › Dialogs의 collapsed popup Spec과 popup focus Spec이다.
 
@@ -319,29 +319,6 @@ pub fn popup_collapse_button(
         focused,
         glyph_error,
     }
-}
-
-/// 키 포커스를 가진 팝업 프레임 위쪽의 2px 막대. 1px 테두리 안쪽에 전체 폭으로 그리고 모서리 반경으로
-/// 자른다. 콘텐츠 여백 위에 그리므로 자리를 따로 두지 않는다.
-pub fn paint_popup_focus_edge(painter: &egui::Painter, theme: &Theme, frame: egui::Rect) {
-    let border = theme.border_width.value();
-    let inner = frame.shrink(border);
-    if !inner.is_positive() {
-        return;
-    }
-    let height = theme.popup_focus_edge_width().value().min(inner.height());
-    let bar = egui::Rect::from_min_size(inner.min, egui::vec2(inner.width(), height));
-    let r = (theme.corner_radius.value() - border).max(0.0).round() as u8;
-    painter.rect_filled(
-        bar,
-        egui::CornerRadius {
-            nw: r,
-            ne: r,
-            sw: 0,
-            se: 0,
-        },
-        theme.popup_focus_edge_focused().to_egui(),
-    );
 }
 
 #[cfg(test)]
