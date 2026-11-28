@@ -73,17 +73,21 @@ impl App {
         }
     }
 
-    /// Linux X11: 창 키 경로가 받은 뗌(부모 창이 직접 받은 뗌, 창 포커스를 잃을 때 winit 이 합성한 뗌)을 그 창의
-    /// WebView 엇나간 키 표에서 지운다(`WebViewKeyBridge::note_window_key_release`).
+    /// Linux X11: 창 키 경로가 받은 물리 뗌(부모 창이 직접 받은 뗌)을 그 창의 WebView 엇나간 키 표에서 지운다
+    /// (`WebViewKeyBridge::note_window_key_release`, [`physical_release_keycode`]).
     #[cfg(target_os = "linux")]
     pub(crate) fn note_window_key_release(
         &self,
         id: winit::window::WindowId,
         event: &winit::event::WindowEvent,
     ) {
-        if let winit::event::WindowEvent::KeyboardInput { event, .. } = event
-            && event.state == winit::event::ElementState::Released
-            && let Some(keycode) = x11_keycode_of(event.physical_key)
+        if let winit::event::WindowEvent::KeyboardInput {
+            event,
+            is_synthetic,
+            ..
+        } = event
+            && let Some(keycode) =
+                physical_release_keycode(event.state, *is_synthetic, event.physical_key)
             && let Some(main) = self.view.views.get(&id).and_then(|w| w.as_main())
         {
             main.webview_key_bridge.note_window_key_release(keycode);
@@ -304,6 +308,21 @@ pub(crate) fn x11_keycode_of(physical: winit::keyboard::PhysicalKey) -> Option<u
         return None;
     }
     u16::try_from(physical.to_scancode()? + 8).ok()
+}
+
+/// 엇나간 키 표에서 지울 창 키 뗌의 X keycode. 물리 뗌만이다. 부모 창이 X focus 를 잃을 때 winit 은 눌린 키마다
+/// 합성 뗌을 내는데, 같은 창의 WebView 로 포커스가 옮겨 간 경우에도 그렇다. 그 키는 아직 눌려 있어 반복·뗌이 그
+/// WebView 에 오므로 표의 행선을 지우지 않는다. 창이 OS 키 소유를 잃은 경우는 창 소유 표본(`NotOwned`)이 표를 비운다.
+#[cfg(target_os = "linux")]
+pub(crate) fn physical_release_keycode(
+    state: winit::event::ElementState,
+    is_synthetic: bool,
+    physical: winit::keyboard::PhysicalKey,
+) -> Option<u16> {
+    if state != winit::event::ElementState::Released || is_synthetic {
+        return None;
+    }
+    x11_keycode_of(physical)
 }
 
 /// 회차 끝 소비의 누름 한 건(`App::native_press`): 전이와 게시(`press_and_publish`)를 적용하고 그 창을 다시 그릴지
@@ -686,6 +705,52 @@ mod state_tests;
 #[cfg(test)]
 mod tests {
     use super::webview_poll_needed;
+
+    /// [부모 X focus, B 의 x 누름을 창으로 다시 보냄, x 를 누른 채 같은 창의 L 에 포커스, L 에 온 x 반복·뗌]: 부모가
+    /// 포커스를 잃을 때 winit 이 낸 합성 뗌은 표를 지우지 않아 L 에 온 반복·뗌은 창으로 간다. 대조: 물리 뗌이었으면
+    /// 표를 지워 L 의 같은 키 누름은 L 페이지다. 누름은 지우지 않는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_synthetic_window_release_keeps_the_stray_key_route() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
+        use winit::event::ElementState;
+        use winit::keyboard::{KeyCode, PhysicalKey};
+        const B: u32 = 1;
+        const L: u32 = 2;
+        let x = PhysicalKey::Code(KeyCode::KeyX);
+        assert_eq!(
+            super::physical_release_keycode(ElementState::Pressed, false, x),
+            None
+        );
+        for synthetic in [true, false] {
+            let bridge = WebViewKeyBridge::new();
+            let keycode = super::x11_keycode_of(x).unwrap();
+            assert_eq!(bridge.stray_route(B, keycode, true), StrayRoute::Window);
+            // L 에 포커스가 가 L 이 키 쥘 곳이 되고 부모는 X focus 를 잃는다(같은 창 안이라 창 소유는 그대로다).
+            bridge.set_key_holder(Some(L));
+            if let Some(released) =
+                super::physical_release_keycode(ElementState::Released, synthetic, x)
+            {
+                bridge.note_window_key_release(released);
+            }
+            let (repeat, release) = if synthetic {
+                (StrayRoute::Window, StrayRoute::Window)
+            } else {
+                (StrayRoute::Page, StrayRoute::Page)
+            };
+            assert_eq!(
+                bridge.stray_route(L, keycode, true),
+                repeat,
+                "synthetic={synthetic}"
+            );
+            assert_eq!(
+                bridge.stray_route(L, keycode, false),
+                release,
+                "synthetic={synthetic}"
+            );
+        }
+    }
 
     /// 창 키 경로의 물리 키를 X keycode(evdev + 8)로 바꾼다. 엇나간 키 표의 열쇠와 같다.
     #[cfg(target_os = "linux")]

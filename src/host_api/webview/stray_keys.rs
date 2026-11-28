@@ -73,7 +73,8 @@ impl StrayKeys {
         self.owners.insert(keycode, Owner::Dropped);
     }
 
-    /// 창 키 경로가 그 키의 뗌을 받았다(부모 창이 직접 받은 뗌, 창 포커스를 잃을 때 winit 이 합성한 뗌).
+    /// 창 키 경로가 그 키의 물리 뗌을 받았다(부모 창이 직접 받은 뗌). 부모가 X focus 를 잃을 때 winit 이 합성한 뗌은
+    /// 여기 오지 않는다(키가 아직 눌려 있다).
     pub(crate) fn released_in_window(&mut self, keycode: u16) {
         self.owners.remove(&keycode);
     }

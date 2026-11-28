@@ -301,7 +301,7 @@ impl ApplicationHandler<AppEvent> for App {
             } as u8,
             self.state.shutdown.is_some(),
         );
-        // 창 키 경로가 받은 뗌(합성 뗌 포함)은 WebView 엇나간 키 표에서 그 키를 지운다.
+        // 창 키 경로가 받은 물리 뗌은 WebView 엇나간 키 표에서 그 키를 지운다(합성 뗌은 지우지 않는다).
         #[cfg(target_os = "linux")]
         self.note_window_key_release(id, &event);
         // 포커스를 얻거나 잃을 때 winit이 합성한 키는 사용자가 이 창에서 누른 입력이 아니다.
