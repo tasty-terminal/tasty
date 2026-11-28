@@ -373,8 +373,11 @@ WebKitGTK의 기본 Copy는 선택이 없어도 빈 내용으로 클립보드를
   `stopImmediatePropagation`이 없다). 요소·bubble 단계 처리기는 받지 않는다. 먼저 받은 처리기가 바꾼 선택은 판정에
   반영되고, 그 처리기의 `preventDefault()`는 명령을 막지 않는다. 바인딩 조합의 수정자 키(Ctrl 등) 자체의 keydown과
   바인딩이 아닌 키는 모든 페이지 처리기가 그대로 받으므로, 그 keydown에서 페이지가 지운 선택도 판정에 반영된다.
-  넘침 회복 때 위 처리기들은 다시 여는 keydown 하나를 볼 수 있다(사용 영역 문자에 Ctrl·Shift·Alt·Meta를 붙인 조합).
-  Tasty 리스너가 그 keydown을 받으면 기본 동작과 이후 전파를 막는다. 리스너에 닿지 않으면 그 page는 닫힌 채 남는다.
+  넘침 회복 때 위 처리기들은 다시 여는 keydown(사용 영역 문자에 Ctrl·Shift·Alt·Meta를 붙인 조합)을 넘침 응답 때
+  하나, 닫힌 동안 바인딩 편집 키를 누를 때마다 하나씩 볼 수 있다. Tasty 리스너가 그 keydown을 받으면 기본 동작과 이후
+  전파를 막는다. 리스너 앞의 처리기가 전파를 막아 리스너에 닿지 않으면 확장은 막지 않고, 그 page는 닫힌 채 남는다.
+  확장은 사용 영역 문자(U+E000~U+EFFF)에 Ctrl·Shift·Alt·Meta(Super)를 모두 붙인 keydown을 넘침과 상관없이 다시 여는
+  키로 보고 늘 취소하므로, 그런 문자를 내는 키를 네 수정자와 함께 누른 입력은 페이지 기본 동작과 편집 바인딩에 쓰이지 않는다.
 - 남은 범위: window capture 처리기가 `stopPropagation`이나 `stopImmediatePropagation`을 부르거나, 같은 document에서
   먼저 받은 처리기가 `stopImmediatePropagation`을 부르면 키가 Tasty 리스너에 닿지 않아 Tasty는 실행하지 않는다. 그
   처리기가 기본 동작도 막지 않았으면 다른 브라우저처럼 엔진 기본 동작이 실행된다. 무장과 그 키 사이에 main document나

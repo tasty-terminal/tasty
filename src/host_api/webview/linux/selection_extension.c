@@ -13,7 +13,8 @@
  *   sent before it (edit_arms.h); then the view is told the page accepts arms again.
  * - Direct query: for commands the host starts without a key, the UI asks for the focused frame's
  *   selection.
- * Messages carry only nonces, the page id, key codes, modifier bits and one boolean, never content. Contract: docs/design/systems/webview.md, editing actions section. */
+ * Messages carry only nonces, the page id, key codes, modifier bits, one boolean and the page's closure count,
+ * never content. Contract: docs/design/systems/webview.md, editing actions section. */
 #include <webkit2/webkit-web-extension.h>
 
 #include "edit_arms.h"
