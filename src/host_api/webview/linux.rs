@@ -38,6 +38,7 @@ mod navigation_policy;
 mod overlay_backend;
 mod remote_block;
 pub(super) mod selection;
+mod stray_send;
 mod view_navigation;
 use super::entry_response::EntryResponseSource;
 use content_filter::compile_remote_block_filter;
@@ -441,13 +442,22 @@ impl PlatformWebView {
             });
         }
 
-        // 키는 WebKit 기본 처리 전에 host 정책에 묻고 클릭은 페이지에도 전달한다.
+        // 키는 WebKit 기본 처리 전에 host 정책에 묻고 클릭은 페이지에도 전달한다. 키 쥘 곳이 아닌 이 페이지가 받은
+        // 키는 같은 연결로 부모 창에 다시 보낸다.
+        let stray_ops = stray_send::X11KeyOps::new(display as _, parent_xid as _, x11_window);
+        if stray_ops.is_none() {
+            tracing::warn!(
+                "WebView surface {surface_id}: X11 key resend is unavailable; keys reaching this \
+                 page while it is not the key holder are dropped"
+            );
+        }
         key_press::connect(
             &webview,
             surface_id,
             key_bridge.clone(),
             edit_guard.clone(),
             key_replay.clone(),
+            stray_ops.map(Rc::new),
         );
         {
             let bridge = key_bridge.clone();

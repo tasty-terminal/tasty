@@ -20,15 +20,24 @@ pub(crate) fn give_webview_key_focus<W: KeyFocusWebView>(
     webviews: &[(u32, &W)],
 ) -> bool {
     record.apply_events(published, shown);
-    let Some(sid) = published else {
+    let holder_view = published.and_then(|sid| webviews.iter().find(|(s, _)| *s == sid));
+    // 창 소유 표본은 다른 사건과 함께 판정 전에 반영한다(재활성 사건). 키 쥘 곳 WebView 가 없어도 창의 다른
+    // WebView 로 관측한다.
+    let Some(sample) = holder_view
+        .or(webviews.first())
+        .map(|(_, wv)| wv.window_sample())
+    else {
         return false;
     };
-    let Some(&(_, wv)) = webviews.iter().find(|(s, _)| *s == sid) else {
-        return false;
-    };
-    // 창 소유 표본은 다른 사건과 함께 판정 전에 반영한다(재활성 사건).
-    let sample = wv.window_sample();
     record.observe_window(sample);
+    // 창이 OS 키 소유를 잃으면 눌린 엇나간 키의 뗌이 오지 않을 수 있다.
+    #[cfg(any(target_os = "linux", test))]
+    if sample == WindowSample::NotOwned {
+        bridge.clear_stray_keys();
+    }
+    let (Some(sid), Some(&(_, wv))) = (published, holder_view) else {
+        return false;
+    };
     if !shown.contains(&sid) || record.judged(sid) || sample != WindowSample::Owned {
         return false;
     }

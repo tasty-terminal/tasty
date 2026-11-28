@@ -1,0 +1,171 @@
+//! Linux X11 에서 키 쥘 곳이 아닌 WebView 가 받은 키(엇나간 키)의 행선. X 는 키를 X focus 창이나 포인터 아래 자식
+//! 창에 주므로, 키 쥘 곳이 아닌 페이지 창이 키를 받을 수 있다. 그 키는 Tasty 창(부모 X 창)으로 다시 보내 창 키
+//! 경로가 처리한다. 반복·뗌은 누름의 행선을 따른다. 그 사이 키 쥘 곳이 바뀌어도 그렇다. 표는 창 하나에 하나이고 그
+//! 창의 모든 WebView 가 함께 쓴다. 계약: `docs/design/systems/webview.md`.
+
+use std::collections::HashMap;
+
+/// 받은 키 사건 한 건의 행선.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrayRoute {
+    /// 키를 받은 페이지가 처리한다(지금의 페이지 경로).
+    Page,
+    /// Tasty 창으로 다시 보낸다.
+    Window,
+    /// 버린다(창으로 보내지 못한 누름의 반복·뗌).
+    Drop,
+}
+
+/// 눌린 물리 키의 행선.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    /// 창으로 다시 보냈다.
+    Window,
+    /// 창으로 보내야 했지만 보내지 못했다.
+    Dropped,
+    /// 그 surface 의 페이지가 받았다.
+    Page(u32),
+}
+
+/// 창 단위 물리 키 행선 표. 열쇠는 X keycode 다.
+#[derive(Debug, Default)]
+pub(crate) struct StrayKeys {
+    owners: HashMap<u16, Owner>,
+}
+
+impl StrayKeys {
+    /// surface 가 받은 키 사건의 행선을 정한다. `routes_to_page` 는 그 surface 가 다음 키가 볼 키 쥘 곳인지다.
+    /// 눌린 물리 키의 반복·뗌은 누름의 행선을 따른다: 창으로 보낸 키는 어느 페이지에 와도 창으로, 보내지 못한 키는
+    /// 버림, 페이지가 받은 키는 그 페이지에 오면 그 페이지다. 그 밖(표에 없거나 다른 페이지가 받은 키)은 새로
+    /// 판정한다. GTK 누름에는 반복 표시가 없어 표에 남은 누름을 반복으로 본다. 뗌은 표에서 지운다.
+    pub(crate) fn route(
+        &mut self,
+        surface_id: u32,
+        keycode: u16,
+        press: bool,
+        routes_to_page: bool,
+    ) -> StrayRoute {
+        let follows = match self.owners.get(&keycode) {
+            Some(Owner::Window) => Some(StrayRoute::Window),
+            Some(Owner::Dropped) => Some(StrayRoute::Drop),
+            Some(Owner::Page(sid)) if *sid == surface_id => Some(StrayRoute::Page),
+            _ => None,
+        };
+        let route = follows.unwrap_or(if routes_to_page {
+            StrayRoute::Page
+        } else {
+            StrayRoute::Window
+        });
+        if !press {
+            self.owners.remove(&keycode);
+        } else if follows.is_none() {
+            let owner = match route {
+                StrayRoute::Window => Owner::Window,
+                _ => Owner::Page(surface_id),
+            };
+            self.owners.insert(keycode, owner);
+        }
+        route
+    }
+
+    /// 창으로 보내야 했던 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
+    pub(crate) fn note_dropped(&mut self, keycode: u16) {
+        self.owners.insert(keycode, Owner::Dropped);
+    }
+
+    /// 창 키 경로가 그 키의 뗌을 받았다(부모 창이 직접 받은 뗌, 창 포커스를 잃을 때 winit 이 합성한 뗌).
+    pub(crate) fn released_in_window(&mut self, keycode: u16) {
+        self.owners.remove(&keycode);
+    }
+
+    /// 창이 OS 키 소유를 잃었다. 눌린 키의 뗌이 오지 않을 수 있어 표를 비운다.
+    pub(crate) fn clear(&mut self) {
+        self.owners.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const B: u32 = 1;
+    const C: u32 = 2;
+    const X: u16 = 53;
+
+    /// [B 누름 엇나감, C 뗌]: C 뗌은 창으로 가고 표를 비운다. 뒤 C 누름은 새로 판정한다.
+    #[test]
+    fn a_stray_press_takes_its_release_to_the_window_from_another_page() {
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+        assert_eq!(keys.route(C, X, false, true), StrayRoute::Window);
+        assert_eq!(keys.route(C, X, true, true), StrayRoute::Page);
+    }
+
+    /// [B 엇나감 누름, 부모 직접 뗌(창 경로), C 같은 keycode 새 누름(C 키 쥘 곳)]: 창 경로가 표를 지워 C 누름은
+    /// 페이지다. 대조: 뗌 관측이 없으면 C 누름을 반복으로 보고 창으로 보낸다.
+    #[test]
+    fn a_window_release_clears_the_stray_press() {
+        for window_release in [true, false] {
+            let mut keys = StrayKeys::default();
+            assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+            if window_release {
+                keys.released_in_window(X);
+            }
+            let expected = if window_release {
+                StrayRoute::Page
+            } else {
+                StrayRoute::Window
+            };
+            assert_eq!(keys.route(C, X, true, true), expected, "{window_release}");
+        }
+    }
+
+    /// [부모 직접 누름, C 뗌, C 키 쥘 곳 아님]: 표가 비어 C 판정이 엇나감이라 창으로 간다.
+    #[test]
+    fn a_release_of_a_window_press_on_a_non_holder_page_goes_to_the_window() {
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(C, X, false, false), StrayRoute::Window);
+    }
+
+    /// [B 엇나감 누름 송신 실패, C 반복·뗌]: 반복·뗌은 버리고 뗌에서 지운다.
+    #[test]
+    fn a_dropped_stray_press_drops_its_repeat_and_release() {
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+        keys.note_dropped(X);
+        assert_eq!(keys.route(C, X, true, true), StrayRoute::Drop);
+        assert_eq!(keys.route(C, X, false, true), StrayRoute::Drop);
+        assert_eq!(keys.route(C, X, true, true), StrayRoute::Page);
+    }
+
+    /// 반복·뗌은 누름 행선을 따른다: B 가 키 쥘 곳일 때 받은 누름의 반복·뗌은 그 사이 키 쥘 곳이 바뀌어도 B 페이지다.
+    /// 다른 페이지 C 에 오면 C 의 판정을 받는다.
+    #[test]
+    fn a_page_press_keeps_its_repeat_and_release_on_that_page() {
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, true), StrayRoute::Page);
+        assert_eq!(keys.route(B, X, true, false), StrayRoute::Page, "반복");
+        assert_eq!(keys.route(B, X, false, false), StrayRoute::Page, "뗌");
+        assert_eq!(
+            keys.route(B, X, true, false),
+            StrayRoute::Window,
+            "뗌 뒤 새 누름"
+        );
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, true), StrayRoute::Page);
+        assert_eq!(
+            keys.route(C, X, true, false),
+            StrayRoute::Window,
+            "다른 페이지"
+        );
+    }
+
+    /// 창이 OS 키 소유를 잃으면 표를 비운다.
+    #[test]
+    fn losing_the_window_clears_the_table() {
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+        keys.clear();
+        assert_eq!(keys.route(B, X, true, true), StrayRoute::Page);
+    }
+}

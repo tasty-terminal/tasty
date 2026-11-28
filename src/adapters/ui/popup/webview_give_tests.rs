@@ -1033,3 +1033,119 @@ fn regaining_window_activity_gives_the_holder_again() {
         assert_eq!(l.gives.get(), 2, "NotActive 뒤 Owned 는 재활성 사건이다");
     }
 }
+
+/// T12(다리): 키를 받은 surface 가 다음 키가 볼 키 쥘 곳이 아니면 창으로 간다. 대기 알림까지 적용한 값으로 보고, OS
+/// 모달이 열리면 키 쥘 곳 페이지의 키도 창으로 간다.
+#[test]
+fn a_key_reaching_a_page_that_is_not_the_holder_goes_to_the_window() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 38;
+    let bridge = bridge();
+    assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
+    assert_eq!(bridge.stray_route(SURFACE_R, X, false), StrayRoute::Window);
+    assert_eq!(bridge.stray_route(SURFACE_L, X, true), StrayRoute::Page);
+    assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Page);
+    bridge.set_modal_open(true);
+    assert_eq!(
+        bridge.stray_route(SURFACE_L, X, true),
+        StrayRoute::Window,
+        "OS 모달"
+    );
+    assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Window);
+    bridge.set_modal_open(false);
+    let (mut state, mut session) = defs_scene();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    crate::app::webview_sync::key_release::publish_key_holder(&mut state, &core, &bridge, &|_| {
+        true
+    });
+    bridge.note_press(SURFACE_R);
+    assert_eq!(
+        bridge.stray_route(SURFACE_R, X, true),
+        StrayRoute::Page,
+        "대기 R 누름을 적용한 키 쥘 곳은 R 이다"
+    );
+}
+
+/// T12(창 경로 뗌): [R 엇나간 누름, 부모 창이 직접 받은 뗌, 키 쥘 곳 L 의 같은 keycode 새 누름]에서 창 키 경로가 다리에
+/// 알린 뗌이 표를 지워 L 누름은 페이지다. 대조: 뗌 알림이 없으면 L 누름을 반복으로 보고 창으로 보낸다.
+#[test]
+fn a_window_release_through_the_bridge_clears_the_stray_press() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 38;
+    for window_release in [true, false] {
+        let bridge = bridge();
+        assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
+        if window_release {
+            bridge.note_window_key_release(X);
+        }
+        let expected = if window_release {
+            StrayRoute::Page
+        } else {
+            StrayRoute::Window
+        };
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, true),
+            expected,
+            "window_release={window_release}"
+        );
+    }
+}
+
+/// T12(창 소유 표본 `NotOwned`): 창이 OS 키 소유를 잃은 동기화가 엇나간 키 표를 비운다. 보내지 못한 누름의 반복이
+/// 버려지던 키도 새로 판정한다. 키 쥘 곳이 터미널이어도 창의 WebView 로 관측한다.
+#[test]
+fn losing_window_ownership_clears_the_stray_key_table() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 38;
+    for holder_terminal in [false, true] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        if holder_terminal {
+            assert!(state.focus_surface_by_id(&core, SURFACE_R));
+            crate::app::webview_sync::key_release::publish_key_holder(
+                &mut state,
+                &core,
+                &bridge,
+                &|_| true,
+            );
+        }
+        let stray = if holder_terminal {
+            SURFACE_L
+        } else {
+            SURFACE_R
+        };
+        assert_eq!(bridge.stray_route(stray, X, true), StrayRoute::Window);
+        bridge.note_stray_dropped(X);
+        assert_eq!(bridge.stray_route(stray, X, true), StrayRoute::Drop);
+        l.sample.set(WindowSample::NotOwned);
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(
+            bridge.stray_route(stray, X, true),
+            StrayRoute::Window,
+            "holder_terminal={holder_terminal}"
+        );
+    }
+}
+
+/// T12(포커스 먼저 돌림): 엇나간 키를 보내려고 X focus 를 L WebView 에서 부모로 돌렸으면 다음 동기화가 L 의 회수
+/// 기록과 주기 기록의 회수 시도로 옮긴다. 그래서 L 이 키 쥘 곳이면 같은 동기화에서 다시 판정해 준다.
+#[test]
+fn a_focus_returned_for_a_stray_key_counts_as_a_release_attempt() {
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 1);
+    l.holds.set(false);
+    bridge.note_focus_returned(SURFACE_L);
+    crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(&mut state, &bridge);
+    assert!(bridge.take_focus_returned().is_empty(), "옮겼다");
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 2, "회수 시도 사건으로 다시 판정했다");
+}

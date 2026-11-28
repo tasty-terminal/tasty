@@ -1,13 +1,15 @@
-//! native WebView의 키 누름을 host 정책으로 판정한다. 편집 바인딩은 입력 순서 경로로, host 단축키는 host 큐로
-//! 보내고 나머지는 WebKit 기본 처리에 둔다. 계약: `docs/design/systems/webview.md`.
+//! native WebView의 키 누름을 host 정책으로 판정한다. 키 쥘 곳이 아닌 이 페이지가 받은 키는 창으로 다시 보낸다.
+//! 편집 바인딩은 입력 순서 경로로, host 단축키는 host 큐로 보내고 나머지는 WebKit 기본 처리에 둔다. 계약: `docs/design/systems/webview.md`.
 
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use webkit2gtk::WebView;
 
+use super::super::StrayRoute;
 use super::super::keys::WebViewKeySink;
 use super::key_replay::KeyReplay;
+use super::stray_send::{self, KeyFields, Sent, X11KeyOps};
 use super::{edit, selection};
 use super::{gdk_keyval_to_winit_key, gdk_state_to_winit_mods, x11_keycode_to_physical};
 
@@ -17,7 +19,10 @@ pub(super) fn connect(
     bridge: Rc<dyn WebViewKeySink>,
     edit_guard: edit::EditGuard,
     key_replay: Rc<KeyReplay>,
+    stray_ops: Option<Rc<X11KeyOps>>,
 ) {
+    let release_bridge = bridge.clone();
+    let release_ops = stray_ops.clone();
     webview.connect_key_press_event(move |wv, ev| {
         // 넘친 page를 다시 여는 키는 Tasty가 넣은 키다. 판정하지 않고 확장으로 보낸다.
         if selection::is_reopen_key(*ev.keyval(), ev.state(), ev.hardware_keycode()) {
@@ -31,6 +36,11 @@ pub(super) fn connect(
             return gtk::glib::Propagation::Proceed;
         }
         key_replay.note_judged(ev);
+        // 키 쥘 곳이 아닌 이 페이지가 받은 키는 수식키·편집·host 판정 전에 창으로 보낸다.
+        if let Some(propagation) = route_stray(&*bridge, surface_id, stray_ops.as_deref(), ev, true)
+        {
+            return propagation;
+        }
         // 이 press 신호에는 repeat 플래그가 없어 반복 입력도 host로 전달한다.
         if ev.is_modifier() {
             return gtk::glib::Propagation::Proceed;
@@ -74,8 +84,67 @@ pub(super) fn connect(
             gtk::glib::Propagation::Proceed
         }
     });
-    webview.connect_key_release_event(|_wv, ev| {
+    webview.connect_key_release_event(move |_wv, ev| {
         selection::add_meta_for_webkit(ev);
-        gtk::glib::Propagation::Proceed
+        route_stray(
+            &*release_bridge,
+            surface_id,
+            release_ops.as_deref(),
+            ev,
+            false,
+        )
+        .unwrap_or(gtk::glib::Propagation::Proceed)
     });
+}
+
+/// 이 페이지가 받은 키 사건의 행선을 다리에 묻고(`WebViewKeySink::stray_route`), 창으로 갈 키는 부모 창에 다시 보낸다.
+/// 페이지가 처리할 키면 None 이다. 이미 합성된 GDK 사건은 다시 보내지 않고 페이지 경로에 둔다. 보내지 못한 누름은
+/// 버리고 그 반복·뗌도 버리게 한다.
+fn route_stray(
+    bridge: &dyn WebViewKeySink,
+    surface_id: u32,
+    ops: Option<&X11KeyOps>,
+    ev: &gtk::gdk::EventKey,
+    press: bool,
+) -> Option<gtk::glib::Propagation> {
+    if ev.is_send_event() {
+        return None;
+    }
+    let keycode = ev.hardware_keycode();
+    match bridge.stray_route(surface_id, keycode, press) {
+        StrayRoute::Page => return None,
+        StrayRoute::Drop => {}
+        StrayRoute::Window => {
+            let fields = KeyFields {
+                press,
+                keycode,
+                state: ev.state().bits(),
+                group: ev.group(),
+                time: ev.time(),
+            };
+            let sent = ops.map(|ops| {
+                stray_send::send_to_parent(
+                    ops,
+                    fields,
+                    ops.display(),
+                    ops.parent,
+                    ops.root,
+                    ops.own,
+                )
+            });
+            match sent {
+                Some(Sent::Sent { focus_returned }) => {
+                    if focus_returned {
+                        bridge.note_focus_returned(surface_id);
+                    }
+                }
+                Some(Sent::NotSent) | None => {
+                    if press {
+                        bridge.note_stray_dropped(keycode);
+                    }
+                }
+            }
+        }
+    }
+    Some(gtk::glib::Propagation::Stop)
 }

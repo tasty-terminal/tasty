@@ -782,6 +782,8 @@ fn sync_webviews(
 
     // 주소 띠가 키보드 포커스를 새로 얻으면 그 surface의 페이지에서 포커스를 회수해 키가 페이지로
     // 가지 않게 한다. 띠가 포커스를 가진 동안에만 OS 포커스를 조회한다.
+    #[cfg(target_os = "linux")]
+    key_release::note_focus_returned_by_stray_keys(&mut view.state, &view.webview_key_bridge);
     let webviews: Vec<_> = view.webviews.iter().map(|(sid, wv)| (*sid, wv)).collect();
     key_release::release_page_under_band(&mut view.state, &webviews);
 

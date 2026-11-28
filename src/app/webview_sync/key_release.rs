@@ -71,6 +71,20 @@ pub(crate) fn release_webview_key_focus<W: KeyFocusWebView>(
     (holder, held_any)
 }
 
+/// Linux X11: 엇나간 키를 창으로 보내려고 X focus 를 부모 창으로 돌린 WebView(`WebViewKeyBridge::take_focus_returned`)를
+/// 회수 기록(`MainViewState::webview_key_released`)과 주기 기록의 회수 시도(`KeyFocusGive::note_release`)에 옮긴다.
+/// 다음 W2 가 할 회수를 앞당긴 것이다.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn note_focus_returned_by_stray_keys(
+    state: &mut MainViewState,
+    bridge: &crate::webview::WebViewKeyBridge,
+) {
+    for sid in bridge.take_focus_returned() {
+        state.webview_key_released.insert(sid);
+        state.webview_key_give.note_release(sid);
+    }
+}
+
 /// 탭·workspace 전환으로 활성 탭에서 빠진 webview 의 포커스를 회수하고, 그 회수 시도를 주기 기록에 적는다
 /// (`KeyFocusGive::note_release`).
 pub(crate) fn release_hidden_pages<W: KeyFocusWebView>(

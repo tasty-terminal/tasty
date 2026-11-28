@@ -73,6 +73,23 @@ impl App {
         }
     }
 
+    /// Linux X11: 창 키 경로가 받은 뗌(부모 창이 직접 받은 뗌, 창 포커스를 잃을 때 winit 이 합성한 뗌)을 그 창의
+    /// WebView 엇나간 키 표에서 지운다(`WebViewKeyBridge::note_window_key_release`).
+    #[cfg(target_os = "linux")]
+    pub(crate) fn note_window_key_release(
+        &self,
+        id: winit::window::WindowId,
+        event: &winit::event::WindowEvent,
+    ) {
+        if let winit::event::WindowEvent::KeyboardInput { event, .. } = event
+            && event.state == winit::event::ElementState::Released
+            && let Some(keycode) = x11_keycode_of(event.physical_key)
+            && let Some(main) = self.view.views.get(&id).and_then(|w| w.as_main())
+        {
+            main.webview_key_bridge.note_window_key_release(keycode);
+        }
+    }
+
     /// 창마다 native 입력(누름 알림·전달 키)을 도착 순서대로 소비한다(`consume_native_inputs`). 누름으로 포커스가
     /// 바뀐 창은 다시 그린다.
     pub(crate) fn consume_webview_focus_requests(&mut self) {
@@ -275,6 +292,18 @@ pub(crate) fn press_and_publish(
     let changed = apply_native_press(state, core, surface_id, kind);
     crate::app::webview_sync::key_release::publish_key_holder(state, core, bridge, bound);
     changed
+}
+
+/// winit 물리 키의 X keycode(evdev scancode + 8). 모르는 키는 None 이다. winit 은 코드 없는 키를 evdev
+/// `KEY_UNKNOWN` 으로 돌려주므로 따로 거른다.
+#[cfg(target_os = "linux")]
+pub(crate) fn x11_keycode_of(physical: winit::keyboard::PhysicalKey) -> Option<u16> {
+    use winit::keyboard::{NativeKeyCode, PhysicalKey};
+    use winit::platform::scancode::PhysicalKeyExtScancode;
+    if physical == PhysicalKey::Unidentified(NativeKeyCode::Unidentified) {
+        return None;
+    }
+    u16::try_from(physical.to_scancode()? + 8).ok()
 }
 
 /// 회차 끝 소비의 누름 한 건(`App::native_press`): 전이와 게시(`press_and_publish`)를 적용하고 그 창을 다시 그릴지
@@ -657,6 +686,25 @@ mod state_tests;
 #[cfg(test)]
 mod tests {
     use super::webview_poll_needed;
+
+    /// 창 키 경로의 물리 키를 X keycode(evdev + 8)로 바꾼다. 엇나간 키 표의 열쇠와 같다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_key_maps_to_its_x_keycode() {
+        use winit::keyboard::{KeyCode, NativeKeyCode, PhysicalKey};
+        assert_eq!(
+            super::x11_keycode_of(PhysicalKey::Code(KeyCode::KeyA)),
+            Some(38)
+        );
+        assert_eq!(
+            super::x11_keycode_of(PhysicalKey::Code(KeyCode::Escape)),
+            Some(9)
+        );
+        assert_eq!(
+            super::x11_keycode_of(PhysicalKey::Unidentified(NativeKeyCode::Unidentified)),
+            None
+        );
+    }
 
     /// 소비 순서 시험의 대역. 첫 키(명령 팔레트 토글)는 포커스를 주는 팝업 열기를 대기열에 넣고, 대기열 적용이 그
     /// 팝업을 연다. 팝업이 열려 있으면 다음 키는 입력 게이트에 막힌다(`Gated`). 열기가 포커스를 주지 않으면

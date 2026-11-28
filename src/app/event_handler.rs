@@ -301,6 +301,9 @@ impl ApplicationHandler<AppEvent> for App {
             } as u8,
             self.state.shutdown.is_some(),
         );
+        // 창 키 경로가 받은 뗌(합성 뗌 포함)은 WebView 엇나간 키 표에서 그 키를 지운다.
+        #[cfg(target_os = "linux")]
+        self.note_window_key_release(id, &event);
         // 포커스를 얻거나 잃을 때 winit이 합성한 키는 사용자가 이 창에서 누른 입력이 아니다.
         // 모든 창·모드로 보내기 전에 제외해 단축키·PTY·egui에 전달되지 않게 한다.
         if is_synthetic_key_event(&event) {

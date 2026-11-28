@@ -333,6 +333,20 @@ pub trait WebViewKeySink {
     /// 포커스 이탈·숨김·문서 교체는 응답 쪽 수명 검사(`EditGuard::bump`)가 버린다.
     #[cfg(any(target_os = "linux", test))]
     fn edit_reply_blocked(&self, surface_id: u32) -> bool;
+
+    /// Linux X11: 그 WebView 가 받은 키 사건(X `keycode`, 누름이면 `press`)의 행선. 키를 받은 surface 가 다음 키가
+    /// 볼 키 쥘 곳(대기 알림까지 적용한 값)이 아니거나 OS 모달이 열렸으면 창으로 보낸다. 눌린 키의 반복·뗌은 누름
+    /// 행선을 따른다(`StrayKeys::route`).
+    #[cfg(any(target_os = "linux", test))]
+    fn stray_route(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayRoute;
+
+    /// 창으로 보내야 했던 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
+    #[cfg(any(target_os = "linux", test))]
+    fn note_stray_dropped(&self, keycode: u16);
+
+    /// 엇나간 키를 보내려고 그 surface 의 WebView 에서 X focus 를 부모 창으로 돌렸다.
+    #[cfg(any(target_os = "linux", test))]
+    fn note_focus_returned(&self, surface_id: u32);
 }
 
 /// native 누름 알림의 종류.
@@ -378,6 +392,13 @@ pub struct WebViewKeyBridge {
     /// 획득 알림은 그 호출의 반향이라 대기열에 넣지 않는다.
     #[cfg(any(windows, target_os = "macos", test))]
     give_in_progress: std::cell::Cell<Option<u32>>,
+    /// Linux X11 엇나간 키의 창 단위 물리 키 행선 표(`stray_keys`).
+    #[cfg(any(target_os = "linux", test))]
+    stray: RefCell<super::stray_keys::StrayKeys>,
+    /// 엇나간 키를 창으로 보내려고 X focus 를 부모 창으로 돌린 surface. 다음 프레임 동기화가 회수 기록에 옮긴다
+    /// (`take_focus_returned`).
+    #[cfg(any(target_os = "linux", test))]
+    focus_returned: RefCell<Vec<u32>>,
 }
 
 impl WebViewKeyBridge {
@@ -534,6 +555,24 @@ impl WebViewKeyBridge {
 
     pub fn set_key_holder(&self, holder: Option<u32>) {
         self.key_holder.set(holder);
+    }
+
+    /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 표 정리, `StrayKeys::released_in_window`).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn note_window_key_release(&self, keycode: u16) {
+        self.stray.borrow_mut().released_in_window(keycode);
+    }
+
+    /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 엇나간 키 표를 비운다.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn clear_stray_keys(&self) {
+        self.stray.borrow_mut().clear();
+    }
+
+    /// 엇나간 키를 보내려고 X focus 를 부모 창으로 돌린 surface 들을 꺼낸다.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn take_focus_returned(&self) -> Vec<u32> {
+        std::mem::take(&mut *self.focus_returned.borrow_mut())
     }
 
     /// 게시한 키 쥘 곳(`set_key_holder`).
@@ -720,6 +759,24 @@ impl WebViewKeySink for WebViewKeyBridge {
     fn edit_reply_blocked(&self, surface_id: u32) -> bool {
         let forecast = self.forecast.borrow();
         self.modal_open.get() || forecast.window_blocked || forecast.covered.contains(&surface_id)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn stray_route(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayRoute {
+        let routes_to_page = !self.input_blocked(surface_id);
+        self.stray
+            .borrow_mut()
+            .route(surface_id, keycode, press, routes_to_page)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn note_stray_dropped(&self, keycode: u16) {
+        self.stray.borrow_mut().note_dropped(keycode);
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn note_focus_returned(&self, surface_id: u32) {
+        self.focus_returned.borrow_mut().push(surface_id);
     }
 }
 
