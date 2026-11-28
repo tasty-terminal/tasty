@@ -208,8 +208,13 @@ Stack sample: unavailable (not supported on this OS)
 | `Window` | 마지막으로 받은 창 `Focused`·`Occluded` 이벤트 값. 받지 못했으면 `unknown`. 여러 창이면 마지막 이벤트를 보낸 창의 값이다 | 가려지거나 포커스가 없는 창인지 본다. 이 값으로 렌더 동작을 바꾸지 않는다 |
 | `Stack sample` | 메인 스레드 스택 표본 파일 또는 만들지 않은 이유 | 아래 "스택 표본" |
 
-- **OS 범위**: Linux는 `Stack sample`을 뺀 항목을 모두 채운다(프로세스 값은 `getrusage`, 메인 스레드 값은 `/proc/self/task/<tid>`). `Stack sample`은 아래 "스택 표본"대로 아직 모든 OS에서 `unavailable`이다. 메인 스레드를 기록하지 못했으면 메인 스레드 줄이 `unavailable (main thread not recorded)`이고, 기록했는데 읽지 못했으면 읽기 실패 이유가 나온다. 메인 스레드는 워치독을 띄운 스레드(`stall_watchdog::spawn` 호출 스레드)다. macOS와 Windows는 아직 수집하지 않아 `Watchdog poll interval`과 `Window`를 뺀 줄이 `unavailable (not supported on this OS)`다.
-- **스택 표본**: 표본을 만들 수 있는 OS에서는 첫 보고 때 보고서와 같은 이름의 `hang-<시각>.sample.txt`에 메인 스레드 스택을 남기도록 표본 도구를 띄우고 기다리지 않는다. 사건마다 한 번, 전체로는 600초(`STACK_SAMPLE_EVERY`)에 한 번만 만든다. 표본 도구가 수 초 동안 CPU를 쓰기 때문이다. 지금은 표본을 만드는 OS가 없어 `unavailable (not supported on this OS)`다. Linux는 `Main thread state`와 `wchan`까지가 범위이고 Linux·Windows 스택 표본은 다루지 않는다.
+- **OS 범위**: 메인 스레드는 워치독을 띄운 스레드(`stall_watchdog::spawn` 호출 스레드)다. 메인 스레드를 기록하지 못했으면 메인 스레드 줄이 `unavailable (main thread not recorded)`이고, 기록했는데 읽지 못했으면 읽기 실패 이유가 나온다.
+  - Linux는 `Stack sample`을 뺀 항목을 모두 채운다(프로세스 값은 `getrusage`, 메인 스레드 값은 `/proc/self/task/<tid>`).
+  - macOS는 프로세스 값을 `getrusage`·`getloadavg`로, 메인 스레드 값을 `thread_info`로 읽는다. `Main thread state`는 `running`·`waiting`·`uninterruptible` 같은 Mach 실행 상태이고 `wchan`은 없다. `Scheduling`은 메인 스레드의 현재·기본·최대 우선순위(`ps -M`의 PRI가 현재 우선순위다), 프로세스 nice, 백그라운드(darwinbg) 등급 여부다.
+  - Windows는 아직 수집하지 않아 `Watchdog poll interval`과 `Window`를 뺀 줄이 `unavailable (not supported on this OS)`다.
+- **스택 표본(macOS)**: 첫 보고 때 `/usr/bin/sample <pid> 2 -file <보고서와 같은 이름의 hang-<시각>.sample.txt>`를 띄우고 기다리지 않는다. 표본은 보고서보다 먼저 시작한다. 사건마다 한 번, 전체로는 600초(`STACK_SAMPLE_EVERY`)에 한 번만 만든다. 표본 도구가 수 초 동안 CPU를 쓰기 때문이다. 만들지 않은 보고서에는 `unavailable (not taken: ...)`로 이유를 적고, 실행에 실패하면 `tasty::stall` warn을 남긴다. 표본은 2초 뒤에 파일로 생기므로 보고서보다 늦게 나타난다.
+  - 배포 바이너리는 `strip = true`라 표본에 함수 이름이 없고 주소만 나온다. 그래서 `Stack sample` 줄에 실행 파일의 로드 주소와 slide를 함께 적는다. 머리의 `Version`과 같은 버전을 심볼 있게 다시 빌드해 주소를 대조한다. debug 빌드의 표본에는 함수 이름이 나온다.
+  - Linux는 `Main thread state`와 `wchan`까지가 범위이고 Linux·Windows 스택 표본은 다루지 않는다.
 
 - `Render phase`는 현재 계측 구간이다. `acquire`/`submit`/`present`/`configure`도 드라이버 원인을 확정하는 증거는 아니다. 콜백 바깥에서는 `none`이며 `Last callback`과 `Last recorded render phase`는 나이를 함께 표시한 과거 관측이다. 이를 현재 GPU/IME 호출의 스택으로 해석하지 않는다.
 - pending은 응답을 기다리는 호출자 수가 아니라 성공적으로 큐에 게시된 메인 루프 처리 의무다. send 성공 뒤 기존 wake 전에 시작하며 dequeue·claim·실행 전 철회·명령 drop·확인한 응답으로 한 번만 끝난다. 이미 시작한 비동기 작업이나 늦은 응답 소유권은 pending을 유지하지 않는다. 기한 없이 보낸 명령은 호출자가 떠나도 실제 dequeue/drop까지 남는다. pending 나이는 개별 최장 요청이 아니라 큐 의무가 연속해서 남아 있는 기간이다.
