@@ -2,6 +2,8 @@
 //! 치수에는 UI 배율을 적용하고 시간에는 적용하지 않는다.
 //! 배율을 적용하지 않은 상수는 `super`에서 생성한다.
 
+use std::collections::BTreeSet;
+
 use super::{
     ThemeMode, Tier, Token, TokenSet, alias_target,
     duration_accessor::{emit_duration_accessor, resolve_duration_accessor},
@@ -730,7 +732,7 @@ pub const PREMULTIPLIED_SEMANTIC_COLORS: &[&str] = &[
 ];
 
 /// alias 체인이 premultiplied semantic 색에 닿는지.
-fn chain_reaches_premultiplied(set: &TokenSet, token: &Token) -> bool {
+pub(super) fn chain_reaches_premultiplied(set: &TokenSet, token: &Token) -> bool {
     let mut cur = token;
     // alias 체인은 짧다. 순환이 있어도 멈추도록 단계 수를 제한한다.
     for _ in 0..16 {
@@ -786,6 +788,19 @@ fn resolve_color_accessor(set: &TokenSet, token: &Token) -> Result<ColorAccessor
             "{own_path}: alias 대상 없음 ({target_path}) — 생성 스킵"
         )),
     }
+}
+
+/// 생성기가 만드는 component 색 접근자 이름. 바탕·잉크 칸 표가 이 접근자로 토큰을 읽는다.
+pub(super) fn generated_color_accessor_names(set: &TokenSet) -> BTreeSet<String> {
+    set.iter()
+        .filter(|t| t.tier == Tier::Component && t.ty == "color")
+        .map(|t| (t, accessor_fn_name(&t.name)))
+        .filter(|(t, f)| {
+            !EXISTING_THEME_ACCESSOR_NAMES.contains(&f.as_str())
+                && resolve_color_accessor(set, t).is_ok()
+        })
+        .map(|(_, f)| f)
+        .collect()
 }
 
 /// 치수 접근자 하나의 `impl Theme` 메서드 텍스트.

@@ -32,6 +32,12 @@ fn main() -> ExitCode {
     );
 
     let generated = dtcg::generate(&set);
+    if !generated.errors.is_empty() {
+        for e in &generated.errors {
+            tracing::error!("생성 실패: {e}");
+        }
+        return ExitCode::FAILURE;
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/generated");
     if let Err(e) = fs::create_dir_all(&dir) {
         tracing::error!("{} 생성 실패: {e}", dir.display());

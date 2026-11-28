@@ -21,6 +21,9 @@
    차이가 있으면 갱신을 중단하고 디자인 측에 JSON 재생성을 요청한다.
    요청 절차는 [디자인 변경 워크플로](../../docs/dev-guide/design-change-workflow.md)를 따른다.
 3. 생성기를 실행한다: `cargo run -p tasty-design-tokens --bin generate`
+   `ground-ink-rules.json`에서는 파생 잉크의 대비 칸 표(`tasty-type-appearance`의 `generated_ink_grounds.rs`)를
+   만든다. 칸의 토큰을 읽을 접근자가 없거나 잉크 접근자가 대상·대상 밖 목록에 없으면 생성이 실패한다.
+   그때는 `src/dtcg/ink_grounds.rs`의 대응 표와 목록을 고친다.
 4. `cargo test -p tasty-design-tokens`로 검증한다.
    - 토큰 census(1745 = 167/273/1305)가 바뀌면 추가·삭제 항목을 확인하고
      `tests/freshness.rs`의 스냅샷도 갱신한다.

@@ -29,3 +29,6 @@ pub mod generated;
 
 /// vendor 된 DTCG 토큰 파일 원문. 파서/생성기/테스트가 공유하는 단일 입력.
 pub const DTCG_JSON: &str = include_str!("../dtcg/tasty.tokens.json");
+
+/// vendor 된 바탕·잉크 칸 규칙 원문. 생성기가 파생 잉크의 대비 칸 표를 만드는 입력이다.
+pub const GROUND_INK_JSON: &str = include_str!("../dtcg/ground-ink-rules.json");
