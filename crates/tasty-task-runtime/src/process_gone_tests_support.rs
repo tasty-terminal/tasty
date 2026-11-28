@@ -89,10 +89,12 @@ impl Drop for OwnedChild {
 }
 
 /// 시험이 다시 실행한 호스트 역할 프로세스. 자기 그룹의 리더로 띄운다. 회수하기 전에 버려지면
-/// (단언이 실패해 풀릴 때 포함) 호스트가 `group_file` 에 적은 후처리 그룹을 먼저 끝내고, 이어
-/// 호스트 자기 그룹(호스트와 호스트가 띄운 그룹 밖 자식)을 끝내고 회수한다. 후처리 그룹은 호스트가
-/// 아직 끝나지 않았을 때만 끝낸다. 그때는 호스트가 그 리더를 회수하지 않아 그룹 id 가 다른 그룹에
-/// 쓰이지 않는다. 호스트 자기 그룹은 호스트를 회수하기 전이라 같은 이유로 안전하다.
+/// (단언이 실패해 풀릴 때 포함) 호스트를 SIGSTOP 으로 멈춘 뒤, 호스트가 `group_file` 에 적은 후처리
+/// 그룹의 리더가 아직 호스트의 회수되지 않은 자식이면 그 그룹을 끝낸다. 멈춘 호스트는 자식을
+/// 회수하지 못하므로 그동안 그 그룹 id 는 다른 그룹에 쓰이지 않는다. 호스트가 이미 끝났거나 리더를
+/// 회수했으면(그룹 id 가 다시 쓰였을 수 있다) 그룹에 보내지 않고 남긴다. 이어서 호스트 자기
+/// 그룹(호스트와 호스트가 띄운 그룹 밖 자식)을 끝내고 회수한다. 호스트를 회수하기 전이라 그 그룹
+/// id 도 다른 그룹에 쓰이지 않는다.
 #[cfg(target_os = "linux")]
 pub(crate) struct HostRole {
     child: Option<Child>,
@@ -123,21 +125,38 @@ impl HostRole {
         child.wait().expect("reap the host role")
     }
 
-    /// 회수하지 않고 아직 끝나지 않았는지 본다.
-    fn running(pid: u32) -> bool {
+    /// 회수하지 않은 자식 `pid` 를 SIGSTOP 으로 멈추고 멈출 때까지 기다린다. 멈췄으면 `true`, 그 전에
+    /// 끝났거나 기다리지 못했으면 `false`.
+    fn stop(pid: u32) -> bool {
+        // SAFETY: 이 시험이 띄워 아직 회수하지 않은 자식이다. 정수 인자만 넘긴다.
+        unsafe { libc::kill(pid as i32, libc::SIGSTOP) };
         // SAFETY: siginfo_t 는 POD 이며 0 으로 채운 값이 유효하다.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        // SAFETY: info 는 유효한 포인터다. WNOWAIT 라 회수하지 않는다.
+        // SAFETY: info 는 유효한 포인터다. WNOWAIT 라 회수하지 않는다. 멈추거나 끝날 때 돌아온다.
         let rc = unsafe {
             libc::waitid(
                 libc::P_PID,
                 pid as libc::id_t,
                 &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                libc::WSTOPPED | libc::WEXITED | libc::WNOWAIT,
             )
         };
-        // SAFETY: waitid 가 성공했으면 si_pid 를 읽을 수 있다. 끝나지 않았으면 0 이다.
-        rc == 0 && unsafe { info.si_pid() } == 0
+        rc == 0 && info.si_code == libc::CLD_STOPPED
+    }
+
+    /// `leader` 가 `host` 의 회수되지 않은 자식이고 그룹 `leader` 의 리더인가(`/proc` 의 부모·그룹).
+    fn leads_unreaped(leader: i32, host: i32) -> bool {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{leader}/stat")) else {
+            return false;
+        };
+        // comm 은 괄호 안에 공백을 담을 수 있어 마지막 ')' 뒤부터 센다: 상태, 부모, 그룹 순이다.
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            return false;
+        };
+        let mut fields = rest.split_whitespace().skip(1);
+        let parent = fields.next().and_then(|f| f.parse::<i32>().ok());
+        let group = fields.next().and_then(|f| f.parse::<i32>().ok());
+        parent == Some(host) && group == Some(leader)
     }
 }
 
@@ -153,12 +172,13 @@ impl Drop for HostRole {
             .and_then(|s| s.trim().parse::<i32>().ok())
             .filter(|g| *g > 0);
         if let Some(group) = group
-            && Self::running(child.id())
+            && Self::stop(child.id())
+            && Self::leads_unreaped(group, host)
         {
-            // SAFETY: 아직 끝나지 않은 호스트 역할이 띄워 회수하지 않은 리더의 그룹이다.
+            // SAFETY: 멈춘 호스트의 회수되지 않은 자식이 리더인 그룹이다. 정수 인자만 넘긴다.
             unsafe { libc::kill(-group, libc::SIGKILL) };
         }
-        // SAFETY: 이 시험이 띄워 아직 회수하지 않은 호스트 역할의 그룹이다.
+        // SAFETY: 이 시험이 띄워 아직 회수하지 않은 호스트 역할의 그룹이다. 멈춘 프로세스도 끝난다.
         unsafe { libc::kill(-host, libc::SIGKILL) };
         if let Err(e) = child.wait() {
             tracing::warn!("reap the host role {host}: {e}");
@@ -276,4 +296,83 @@ fn leftovers_end_only_the_process_with_the_recorded_start_time() {
     }
     assert!(other_alive, "a pid whose start time changed was killed");
     assert!(same_ended, "the recorded process was left running");
+}
+
+/// `dir/name` 에 적힌 PID 를 기다려 읽는다.
+#[cfg(target_os = "linux")]
+fn read_pid_by(dir: &std::path::Path, name: &str) -> Option<u32> {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pid = None;
+    tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
+        pid = std::fs::read_to_string(dir.join(name))
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        pid.is_some()
+    });
+    pid
+}
+
+/// 호스트 역할 `sh -c script` 를 `dir` 에서 띄운다. 그룹 파일은 `dir/group` 이다.
+#[cfg(target_os = "linux")]
+fn host_role_sh(dir: &std::path::Path, script: &str) -> HostRole {
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", script])
+        .current_dir(dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    HostRole::spawn(cmd, dir.join("group"))
+}
+
+/// 호스트 역할을 버리면, 호스트가 아직 회수하지 않은 리더의 후처리 그룹을 끝낸다.
+#[cfg(target_os = "linux")]
+#[test]
+fn dropping_a_host_role_ends_the_group_of_a_leader_it_has_not_reaped() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = host_role_sh(
+        dir.path(),
+        "setsid sleep 60 & echo $! > group.tmp; mv group.tmp group; wait",
+    );
+    let leader = read_pid_by(dir.path(), "group").expect("leader pid");
+    let mut leftovers = Leftovers::default();
+    leftovers.push(leader);
+    drop(host);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let ended = tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
+        gone(leader)
+    });
+    drop(leftovers);
+    assert!(ended, "the group of the unreaped leader {leader} was left");
+}
+
+/// 호스트가 리더를 이미 회수했으면, 적힌 그룹 id 에 남은 구성원이 있어도 그 그룹에 보내지 않는다.
+#[cfg(target_os = "linux")]
+#[test]
+fn dropping_a_host_role_leaves_the_group_of_a_leader_it_reaped() {
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let host = host_role_sh(
+        dir.path(),
+        "setsid sh -c 'sleep 60 & echo $! > member.tmp; mv member.tmp member' & \
+         echo $! > group.tmp; mv group.tmp group; wait; touch reaped; sleep 60",
+    );
+    let member = read_pid_by(dir.path(), "member").expect("member pid");
+    let mut leftovers = Leftovers::default();
+    leftovers.push(member);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let reaped =
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
+            dir.path().join("reaped").exists()
+        });
+    drop(host);
+    // 신호는 비동기로 처리되므로 끝났다면 드러날 시간을 둔다.
+    std::thread::sleep(Duration::from_millis(300));
+    let member_alive = !gone(member);
+    drop(leftovers);
+    assert!(reaped, "the host never reaped the leader");
+    assert!(
+        member_alive,
+        "the group of a leader the host had reaped was signalled (member {member})"
+    );
 }
