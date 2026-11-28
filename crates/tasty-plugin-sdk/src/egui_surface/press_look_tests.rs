@@ -61,6 +61,8 @@ struct Ui<'a> {
     theme: tasty_type_appearance::theme::Theme,
     first: Cell<bool>,
     clicks: &'a Cell<u32>,
+    /// 그린 뒤 같은 패스에서 소비할 키. 플러그인이 `consume_key` 로 키를 가져가는 경우다.
+    consume: Option<egui::Key>,
 }
 
 impl<'a> Ui<'a> {
@@ -69,6 +71,7 @@ impl<'a> Ui<'a> {
             theme: theme(),
             first: Cell::new(true),
             clicks,
+            consume: None,
         }
     }
 
@@ -81,6 +84,9 @@ impl<'a> Ui<'a> {
                 self.clicks.set(self.clicks.get() + 1);
             }
         });
+        if let Some(key) = self.consume {
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+        }
     }
 }
 
@@ -171,6 +177,42 @@ fn a_popup_button_press_look_lasts_until_the_release() {
             shown.after(popup.run_frame_inner(&popup_params(Vec::new()), |c| ui.draw(c))),
         ];
         assert_eq!(looks, [false, true, true, false, false], "{name}");
+        assert_eq!(clicks.get(), 1, "{name}");
+    }
+}
+
+/// 플러그인이 Button 을 그린 뒤 같은 패스에서 그 키를 `consume_key` 로 가져가면 egui 는 남은 사건이 없어
+/// 다음 frame 을 요청하지 않는다. 유휴 pane 에서도 Button 이 즉시 다음 frame 을 요청하고, 그 frame 에 눌림
+/// 표시가 풀린다.
+#[test]
+fn a_pane_button_press_look_ends_even_when_the_plugin_consumes_the_key() {
+    for (name, egui_key) in [("Enter", egui::Key::Enter), ("Space", egui::Key::Space)] {
+        let clicks = Cell::new(0);
+        let mut ui = Ui::new(&clicks);
+        ui.consume = Some(egui_key);
+        let mut surface = EguiMeshSurface::new(1);
+        let mut shown = Shown::new();
+        let mut idle = false;
+        for _ in 0..64 {
+            shown.after(surface.run_frame_inner(&surface_params(Vec::new()), |c| ui.draw(c)));
+            if surface.core.pending_self_repaint().is_none() {
+                idle = true;
+                break;
+            }
+        }
+        assert!(idle, "{name}: 누르기 전에 pane 이 유휴가 된다");
+        assert!(!shown.last, "{name}: 누르기 전에는 눌림 표시가 없다");
+        let pressed = shown
+            .after(surface.run_frame_inner(&surface_params(vec![key(name, true)]), |c| ui.draw(c)));
+        assert!(pressed, "{name}: 누른 frame 에 눌림 표시가 있다");
+        assert_eq!(
+            surface.core.pending_self_repaint(),
+            Some(std::time::Duration::ZERO),
+            "{name}: 키를 소비해도 누른 frame 뒤 다음 frame 을 즉시 요청한다"
+        );
+        let next =
+            shown.after(surface.run_frame_inner(&surface_params(Vec::new()), |c| ui.draw(c)));
+        assert!(!next, "{name}: 다음 frame 에 눌림 표시가 풀린다");
         assert_eq!(clicks.get(), 1, "{name}");
     }
 }
