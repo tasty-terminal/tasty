@@ -9,8 +9,9 @@
  * - Claimed keys: every armed combination stays claimed until the UI unclaims it. A claimed key that
  *   matches no live arm is cancelled without a command. A bound Copy or Cut that finds no range
  *   selection does not act, so it is not cancelled and reaches the engine default and the page.
- * - Overflow: too many waiting arms close the page until the UI's reopen key arrives behind every key
- *   sent before it (edit_arms.h); then the view is told the page accepts arms again.
+ * - Overflow: too many waiting arms close the page until a reopen key of the current closure reaches the
+ *   listener (edit_arms.h); the extension takes such a key from any source. The UI sends one behind every
+ *   key sent before it. Then the view is told the page accepts arms again.
  * - Direct query: for commands the host starts without a key, the UI asks for the focused frame's
  *   selection.
  * Messages carry only nonces, the page id, key codes, modifier bits, one boolean and the page's closure count,
