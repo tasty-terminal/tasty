@@ -671,6 +671,42 @@ mod windows_reopen_tests {
         }
     }
 
+    /// 이 호스트에 편입한 Run. 재시작을 흉내 내기([`Adopted::forget`]) 전에 버려지면(손자 PID 를
+    /// 받기 전이나 편입과 재시작 사이에 실패한 경우) 원래 job 을 끝내 그 안의 손자·구성원까지
+    /// 끝내고, 원래 job 표와 watcher 기록을 지운다. 리더보다 뒤에 만들어 리더를 회수하기 전에
+    /// 버려지므로 그동안 PID 는 다른 프로세스에 쓰이지 않는다.
+    struct Adopted {
+        pid: u32,
+        started_at: Option<u64>,
+        armed: bool,
+    }
+
+    impl Adopted {
+        fn new(pid: u32) -> Self {
+            Self {
+                pid,
+                started_at: adopt(pid),
+                armed: true,
+            }
+        }
+
+        /// 재시작: 이 호스트가 쥔 job 핸들과 watcher 기록을 놓는다. 그 뒤로는 버려도 아무것도 하지
+        /// 않는다.
+        fn forget(&mut self) {
+            self.armed = false;
+            forget(self.pid);
+        }
+    }
+
+    impl Drop for Adopted {
+        fn drop(&mut self) {
+            if self.armed {
+                jobs::terminate(self.pid);
+                forget(self.pid);
+            }
+        }
+    }
+
     /// 다시 연 job 의 확인 기록. 버려질 때 표에 남아 있으면 닫는다(빈 것을 보기 전에 실패한 경우).
     struct ReopenedJob {
         pid: u32,
@@ -700,7 +736,8 @@ mod windows_reopen_tests {
         let (pid_file, go) = (dir.path().join("grandchild.pid"), dir.path().join("go"));
         let leader = spawn_leader(&pid_file, &go);
         let pid = leader.id();
-        let started_at = adopt(pid).expect("start time");
+        let mut run = Adopted::new(pid);
+        let started_at = run.started_at.expect("start time");
         std::fs::write(&go, "").unwrap();
         let grandchild = read_pid(&pid_file);
         let _stray = Stray {
@@ -708,7 +745,7 @@ mod windows_reopen_tests {
             started_at: process_start::start_time(grandchild),
         };
         // 재시작: 이 호스트가 쥔 job 핸들과 watcher 기록이 사라진다. job 은 리더가 쥔 사본으로 남는다.
-        forget(pid);
+        run.forget();
         let _reopened = ReopenedJob { pid, started_at };
         let signalled = terminate(pid, Some(started_at));
         let leader_gone = gone_by(pid, Duration::from_secs(10));
@@ -739,11 +776,12 @@ mod windows_reopen_tests {
     fn a_reopened_job_holds_the_run_until_its_last_member_ends() {
         let leader = ping();
         let pid = leader.id();
-        let started_at = adopt(pid).expect("start time");
+        let mut run = Adopted::new(pid);
+        let started_at = run.started_at.expect("start time");
         let member = ping();
         jobs::assign_by_name_for_test(pid, started_at, member.id());
         // 재시작: 이 호스트의 job 핸들이 사라지고, 새 호스트가 이름으로 다시 열어 확인 표에 넣는다.
-        forget(pid);
+        run.forget();
         let _reopened = ReopenedJob { pid, started_at };
         jobs::reopen_for_test(pid, started_at);
         // 리더를 끝내고 회수해 핸들까지 놓는다. 그 뒤 제품의 리더 확인이 거짓이 될 때까지 기다린다.
