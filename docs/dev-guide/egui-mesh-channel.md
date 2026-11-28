@@ -306,7 +306,9 @@ host 가 받은 **실제 사용자 입력**만 surface-local 좌표로 변환해
 **키는 누름만 온다.** 뗌이 없어 egui 의 `key_down` 이 풀리지 않는다. 그래서
 `EguiMeshSurface` 는 frame 을 `tasty_ui_widgets::press_only_keys_ctx` 로 감싸고, 공용
 `tasty_ui_widgets::Button` 은 그 문맥에서 Space·Enter 눌림 표시를 누름이 든 frame 에만 그린다.
-누른 frame 뒤에는 egui 가 다음 frame 을 요청하므로 표시가 사용자 입력 없이 풀린다. popup 은
+표시를 그린 frame 에서 Button 이 다음 frame 을 요청하므로(plugin 이 그 키를 같은 frame 에
+`consume_key` 로 가져가도) 표시가 사용자 입력 없이 풀린다. SDK 가 이미 더 늦은 다음 frame 을
+예약해 두었으면 그 시각에 풀린다. popup 은
 뗌을 받으므로 감싸지 않고, 눌림 표시가 뗌까지 남는다.
 
 **스크롤은 한 pass 에 전량 전달된다.** SDK 의 와이어→egui 매핑(`egui_surface.rs` 의
