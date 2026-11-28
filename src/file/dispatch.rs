@@ -807,7 +807,11 @@ mod tests {
     #[cfg(feature = "gui")]
     #[test]
     fn a_file_that_cannot_be_made_absolute_does_not_reach_a_new_workspace() {
-        let relative = DispatchTarget::File(crate::file::format::FileTarget::new("docs/notes.md"));
+        // 구분자를 플랫폼 것으로 조립해 기대값과 같은 문자열이 되게 한다(Windows 에서 `docs/notes.md` 를 join 하면
+        // `/` 가 남아 문자열이 달라진다).
+        let relative = DispatchTarget::File(crate::file::format::FileTarget::new(
+            std::path::Path::new("docs").join("notes.md"),
+        ));
         let failed = new_workspace_target(&relative, |_| {
             Err(std::io::Error::other("no current directory"))
         });
