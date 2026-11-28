@@ -119,3 +119,45 @@ fn a_remote_folder_and_name_join_with_the_remote_separator() {
     let bare = from_remote(RemoteSyntax::Unknown, None, remote("tasty", false));
     assert_eq!(bare.path.to_str(), Some("tasty"));
 }
+
+/// 실제 응답 경로(attach 출력의 list_dir_result)에서 연결의 원격 문법이 explorer 항목 경로까지 닿는다.
+#[test]
+fn a_listing_reply_joins_entries_with_the_connection_path_syntax() {
+    let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(true);
+    let ws = sid;
+    let panel = tasty_model::ExplorerPanel::new(sid, root.clone());
+    let request_id = {
+        let view = state.explorer_views.get_or_init(&panel, Some(ws));
+        view.sync(&panel, Some(ws));
+        view.drain_outbox().pop().expect("list request").request_id
+    };
+    let mut sess =
+        crate::app::attach_client::tests::test_session(ws, std::collections::HashMap::new());
+    sess.transport.path_syntax = RemoteSyntax::Announced(PathSyntax::Windows);
+    sess.state
+        .pending_list_dir_consumers
+        .insert(request_id, Some(sid));
+    {
+        let mut engine = session.borrow_mut();
+        crate::app::attach_client::tests::apply_control_event_in_window(
+            &mut sess,
+            &mut state,
+            &mut engine,
+            &serde_json::json!({
+                "event": "list_dir_result",
+                "request_id": request_id,
+                "ok": true,
+                "dir": r"C:\work",
+                "entries": [{"name": "tasty", "is_dir": true, "size": 0}],
+                "truncated": false,
+            }),
+        );
+    }
+    let view = state.explorer_views.get_mut(sid).expect("explorer view");
+    let paths: Vec<Option<String>> = view
+        .tree_children_of(&root, Some(ws))
+        .iter()
+        .map(|e| e.path.to_str().map(str::to_string))
+        .collect();
+    assert_eq!(paths, [Some(r"C:\work\tasty".to_string())]);
+}
