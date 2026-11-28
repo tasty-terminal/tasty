@@ -25,11 +25,11 @@ const RENAMED: [(&str, &str); 1] = [("accent-attached", "border-attached")];
 /// 순수 별칭을 따라갈 최대 깊이.
 const MAX_ALIAS_DEPTH: usize = 16;
 
-/// 원본에서 센 값(계획 1.1·E7).
+/// 원본에서 센 값(핀 `dtcg/SOURCE` a7d460b, 계획 E7).
 const SOURCE_ACCESSORS: usize = 58;
-const SOURCE_PAIRS: usize = 1_009;
+const SOURCE_PAIRS: usize = 1_010;
 const FIT_ACCESSORS: usize = 44;
-const FIT_PAIRS: usize = 709;
+const FIT_PAIRS: usize = 710;
 const SUCCESS_INK_CELLS: usize = 48;
 const BORDER_CONTROL_CELLS: usize = 6;
 

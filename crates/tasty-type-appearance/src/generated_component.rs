@@ -4170,6 +4170,18 @@ impl crate::theme::Theme {
         LogicalPx((360.0 * self.ui_zoom).round())
     }
 
+    /// `component.notice-search-specimen-height` → `{primitive.size-32}` = 32px
+    #[inline]
+    pub fn notice_search_specimen_height(&self) -> LogicalPx {
+        LogicalPx((32.0 * self.ui_zoom).round())
+    }
+
+    /// `component.notice-search-specimen-width` → `{primitive.size-240}` = 240px
+    #[inline]
+    pub fn notice_search_specimen_width(&self) -> LogicalPx {
+        LogicalPx((240.0 * self.ui_zoom).round())
+    }
+
     /// `component.notification-badge-error-bg` → `{semantic.notify-error}`
     #[inline]
     pub fn notification_badge_error_bg(&self) -> HexColor {
@@ -4486,6 +4498,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn palette_list_max_height(&self) -> LogicalPx {
         LogicalPx((320.0 * self.ui_zoom).round())
+    }
+
+    /// `component.palette-unavailable-specimen-height` → `{primitive.size-300}` = 300px
+    #[inline]
+    pub fn palette_unavailable_specimen_height(&self) -> LogicalPx {
+        LogicalPx((300.0 * self.ui_zoom).round())
     }
 
     /// `component.palette-width` → `{primitive.size-540}` = 540px
@@ -5992,6 +6010,12 @@ impl crate::theme::Theme {
         self.status_dot_size_compact()
     }
 
+    /// `component.statusbar-gap` → `{primitive.size-10}` = 10px
+    #[inline]
+    pub fn statusbar_gap(&self) -> LogicalPx {
+        LogicalPx((10.0 * self.ui_zoom).round())
+    }
+
     /// `component.statusbar-glyph` → `{semantic.glyph-dim}`
     #[inline]
     pub fn statusbar_glyph(&self) -> HexColor {
@@ -6002,6 +6026,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn statusbar_glyph_size(&self) -> LogicalPx {
         self.icon_glyph_size_xs
+    }
+
+    /// `component.statusbar-pad-x` → `{primitive.size-10}` = 10px
+    #[inline]
+    pub fn statusbar_pad_x(&self) -> LogicalPx {
+        LogicalPx((10.0 * self.ui_zoom).round())
     }
 
     /// `component.statusbar-remote-fg` → `{semantic.accent-remote-raised}`
@@ -6392,6 +6422,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn tab_status_gap(&self) -> LogicalPx {
         self.spacing_xs
+    }
+
+    /// `component.tab-strip-action-gap` → `{primitive.size-2}` = 2px
+    #[inline]
+    pub fn tab_strip_action_gap(&self) -> LogicalPx {
+        LogicalPx((2.0 * self.ui_zoom).round())
     }
 
     /// `component.tab-strip-width` → `{semantic.tab-width}` = 150px

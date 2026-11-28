@@ -610,7 +610,7 @@ pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
 ];
 
 /// 대상 잉크 칸: 대상, 바탕(`GROUNDS` 순번), 등급.
-pub const CELLS: [(InkTarget, u16, f64); 709] = [
+pub const CELLS: [(InkTarget, u16, f64); 710] = [
     (InkTarget::AccentSuccessInk, 0, 3.0),
     (InkTarget::AccentSuccessInk, 0, 4.5),
     (InkTarget::AccentSuccessInk, 1, 3.0),
@@ -705,6 +705,7 @@ pub const CELLS: [(InkTarget, u16, f64); 709] = [
     (InkTarget::AccentDangerRaised, 96, 4.5),
     (InkTarget::NotifyWarningFg, 15, 3.0),
     (InkTarget::NotifyWarningFg, 15, 4.5),
+    (InkTarget::TextOnActive, 3, 4.5),
     (InkTarget::TextOnActive, 6, 4.5),
     (InkTarget::TextOnActive, 7, 3.0),
     (InkTarget::TextOnActive, 7, 4.5),

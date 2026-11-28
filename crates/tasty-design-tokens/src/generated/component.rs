@@ -1377,6 +1377,12 @@ pub mod notice {
 
     /// `component.notice-column-width` → `{primitive.size-360}` = 360px
     pub const COLUMN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_360;
+
+    /// `component.notice-search-specimen-height` → `{primitive.size-32}` = 32px
+    pub const SEARCH_SPECIMEN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_32;
+
+    /// `component.notice-search-specimen-width` → `{primitive.size-240}` = 240px
+    pub const SEARCH_SPECIMEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_240;
 }
 
 pub mod notification {
@@ -1474,6 +1480,9 @@ pub mod palette {
 
     /// `component.palette-list-max-height` → `{primitive.size-320}` = 320px
     pub const LIST_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_320;
+
+    /// `component.palette-unavailable-specimen-height` → `{primitive.size-300}` = 300px
+    pub const UNAVAILABLE_SPECIMEN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_300;
 
     /// `component.palette-width` → `{primitive.size-540}` = 540px
     pub const WIDTH: LogicalPx = crate::generated::primitive::SIZE_540;
@@ -2045,8 +2054,14 @@ pub mod statusbar {
     /// `component.statusbar-dot-size` → `{component.status-dot-size-compact}` = 6px
     pub const DOT_SIZE: LogicalPx = super::status_dot::SIZE_COMPACT;
 
+    /// `component.statusbar-gap` → `{primitive.size-10}` = 10px
+    pub const GAP: LogicalPx = crate::generated::primitive::SIZE_10;
+
     /// `component.statusbar-glyph-size` → `{semantic.icon-size-xs}` = 12px
     pub const GLYPH_SIZE: LogicalPx = crate::generated::semantic::ICON_SIZE_XS;
+
+    /// `component.statusbar-pad-x` → `{primitive.size-10}` = 10px
+    pub const PAD_X: LogicalPx = crate::generated::primitive::SIZE_10;
 
     /// `component.statusbar-remote-gap` → `{semantic.space-xs}` = 4px
     pub const REMOTE_GAP: LogicalPx = crate::generated::semantic::SPACE_XS;
@@ -2157,6 +2172,9 @@ pub mod tab {
 
     /// `component.tab-status-gap` → `{semantic.space-xs}` = 4px
     pub const STATUS_GAP: LogicalPx = crate::generated::semantic::SPACE_XS;
+
+    /// `component.tab-strip-action-gap` → `{primitive.size-2}` = 2px
+    pub const STRIP_ACTION_GAP: LogicalPx = crate::generated::primitive::SIZE_2;
 
     /// `component.tab-strip-width` → `{semantic.tab-width}` = 150px
     pub const STRIP_WIDTH: LogicalPx = crate::generated::semantic::TAB_WIDTH;

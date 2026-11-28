@@ -3054,6 +3054,10 @@
       "$type": "dimension",
       "$value": "{primitive.size-4}"
     },
+    "tab-strip-action-gap": {
+      "$type": "dimension",
+      "$value": "{primitive.size-2}"
+    },
     "tab-dot-size": {
       "$type": "dimension",
       "$value": "{component.status-dot-size-compact}"
@@ -3805,6 +3809,14 @@
     "statusbar-glyph-size": {
       "$type": "dimension",
       "$value": "{semantic.icon-size-xs}"
+    },
+    "statusbar-gap": {
+      "$type": "dimension",
+      "$value": "{primitive.size-10}"
+    },
+    "statusbar-pad-x": {
+      "$type": "dimension",
+      "$value": "{primitive.size-10}"
     },
     "statusbar-remote-fg": {
       "$type": "color",
@@ -4837,6 +4849,10 @@
       "$value": "{primitive.size-80}"
     },
     "ports-columns-menu-specimen-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-300}"
+    },
+    "palette-unavailable-specimen-height": {
       "$type": "dimension",
       "$value": "{primitive.size-300}"
     },
@@ -7070,6 +7086,14 @@
       "$type": "color",
       "$value": "{semantic.border-default}",
       "$description": "path box 1px edge"
+    },
+    "notice-search-specimen-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
+    "notice-search-specimen-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-32}"
     },
     "restore-notice-path-fg": {
       "$type": "color",
