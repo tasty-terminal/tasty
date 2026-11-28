@@ -1,7 +1,7 @@
 //! 범위에 들어가지 않는 팝업을 접어 "팝업 보기" 버튼만 남기는 정적 예제.
 //! 정본은 tasty-page 갤러리 Overlays › Dialogs 의
 //! `collapse-a-surface-popup-that-does-not-fit-leaves-a-show-button` Spec 과 popup focus Spec 이다.
-//! 접힘 판정·버튼 모양·자리·포커스 가장자리는 본체와 같은 `tasty_ui_widgets` 함수로 계산하고 그린다.
+//! 접힘 판정·버튼 모양·자리·포커스 테두리는 본체와 같은 `tasty_ui_widgets` 함수로 계산하고 그린다.
 //! 프레임마다 다른 surface 폭만 준다.
 
 use tasty_type_appearance::theme::Theme;
@@ -135,7 +135,7 @@ fn paint_expanded_card(
 /// 팝업의 키 포커스 상태.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Focus {
-    /// 사용자가 열어 키 포커스가 있다. 버튼 링과 포커스 가장자리를 그린다.
+    /// 사용자가 열어 키 포커스가 있다. 버튼 링을 그리고 프레임 테두리는 popup-border-focused다.
     Held,
     /// 열려 있지만 키는 다른 곳(옆 surface 입력, 또는 agent 가 연 passive)에 있다.
     Elsewhere,
@@ -219,7 +219,7 @@ fn shell_frame(ui: &mut egui::Ui, theme: &Theme, frame: Frame) {
         Frame::Pressed { .. } => {
             p.rect_filled(rect, theme.corner_radius.value(), theme.scrim().to_egui());
             let needed = needed_size(theme);
-            // 창 범위로 펼친 팝업은 포커스 가장자리를 그리지 않는다. 프레임은 본체와 같은 공용 배치로 창에
+            // 창 범위로 펼친 팝업은 포커스 테두리 쌍을 쓰지 않고 자기 획을 그린다. 프레임은 본체와 같은 공용 배치로 창에
             // 맞추고(제목줄과 버튼은 온전히) 넘친 내용의 오른쪽·아래만 잘린다.
             let inner = rect.shrink(theme.border_width.value());
             let centered = egui::Rect::from_center_size(inner.center(), needed).min;
@@ -241,7 +241,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             surface(OwnerWidth::Fraction(NARROW_FRACTION), Focus::Held),
         ),
         (
-            "narrow surface — collapsed, the user typing in the other surface (no ring, no edge)",
+            "narrow surface — collapsed, the user typing in the other surface (no ring, unfocused border)",
             surface(OwnerWidth::Fraction(NARROW_FRACTION), Focus::Elsewhere),
         ),
         (
@@ -338,7 +338,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         }
     });
 
-    // 포커스 가장자리 확대: 키 포커스를 가진 프레임과 열려 있지만 포커스가 다른 곳인 프레임.
+    // 포커스 테두리 확대: 키 포커스를 가진 프레임과 열려 있지만 포커스가 다른 곳인 프레임.
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         let label = t(LABEL_KEY);
         for (i, (cap, focus)) in [
@@ -351,7 +351,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             spec::cluster(ui, theme, cap, |ui| {
                 let (label_frame, _) = collapsed_frame_sizes(ui, theme, label);
                 let (rect, _) = ui.allocate_exact_size(label_frame, egui::Sense::hover());
-                ui.push_id(("focus-edge", i), |ui| {
+                ui.push_id(("focus-border", i), |ui| {
                     paint_collapsed(
                         ui,
                         theme,
@@ -387,7 +387,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "frame",
-                "the popup's own frame: bg-panel · 1px border-frame · 4 radius · padding popup-content-margin 4 · the button only",
+                "the popup's own frame: bg-panel · 1px border, popup-border-focused while the frame holds key focus and popup-border-unfocused while it does not · 4 radius · padding popup-content-margin 4 · the button only",
             ),
             (
                 "shadow",
@@ -415,15 +415,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "focus",
-                "border-focus · focus-ring-width 2 · 1px offset on the button · passive (agent-opened): no ring · the frame lights the popup focus edge while it holds key focus",
-            ),
-            (
-                "popup focus edge",
-                "popup-focus-edge-focused · popup-focus-edge-width 2 across the top inside the 1px border, clipped by the radius · scopes narrower than the window only · no row reserved · unfocused: nothing else changes",
+                "border-focus · focus-ring-width 2 · 1px offset on the button · user-opened: the ring in the first frame · passive (agent-opened): no ring until it gets key focus · the frame shows key focus with its own border · the user typing in another surface: popup-border-unfocused, no ring",
             ),
             (
                 "pressed",
-                "shown in window scope (logical scope unchanged): centred, full-window scrim, shadow-modal, no focus edge · window too small: left and top on the window's inner edge, frame fitted to the window, the title bar and its buttons whole, the content cut at the bottom",
+                "shown in window scope (logical scope unchanged): centred, full-window scrim, shadow-modal, its own border (not the focus pair) · window too small: left and top on the window's inner edge, frame fitted to the window, the title bar and its buttons whole, the content cut at the bottom",
             ),
             (
                 "collapse back",
@@ -436,7 +432,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new("bg-panel", "collapsed frame", theme.bg_panel().into()),
-            TokenChip::new("border-frame", "frame edge", theme.border_frame().into()),
+            TokenChip::new(
+                "border-frame",
+                "the frame's own token when its border shows no key focus",
+                theme.border_frame().into(),
+            ),
             TokenChip::without_color("popup-content-margin", "4 around the button"),
             TokenChip::new(
                 "border-focus",
