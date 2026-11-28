@@ -112,13 +112,13 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
 #[cfg(test)]
 // 테스트 더미 색 생성 — 정상 운영 경로 아님.
 #[allow(clippy::disallowed_methods)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tasty_type_appearance::color::HexColor;
     use tasty_type_appearance::theme::{PartialColors, ThemeColors};
 
     /// 테스트용 ctx — `AppearanceSettings` 의 핵심 필드만 흉내낸다.
-    struct TestCtx {
+    pub(crate) struct TestCtx {
         id: String,
         base: ThemeColors,
         overrides: PartialColors,
@@ -126,7 +126,7 @@ mod tests {
     }
 
     impl TestCtx {
-        fn mocha() -> Self {
+        pub(crate) fn mocha() -> Self {
             Self {
                 id: "mocha".to_string(),
                 base: mocha_fallback_colors(),

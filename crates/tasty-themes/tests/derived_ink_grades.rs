@@ -1,0 +1,657 @@
+//! 사용자 팔레트에서 파생 잉크가 page 칸 표의 등급을 지키는지 본다.
+//! 잉크는 공개 접근자로 읽고, 바탕은 칸 표의 레시피를 공개 접근자로 합성한다(바탕이기도 한 대상은 맞춘
+//! 값). 합성·대비는 page 측정과 같은 8비트 산술을 이 파일에서 따로 구현한다.
+#![allow(clippy::disallowed_methods)] // reason: 대비 판정용 합성 색과 극 쪽 후보 색을 만든다.
+
+use std::collections::BTreeSet;
+
+use tasty_themes::{LATTE_TOML_TEXT, MOCHA_TOML_TEXT, ThemeFile, mocha_fallback_colors};
+use tasty_type_appearance::color::HexColor;
+use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS, PROTECTED};
+use tasty_type_appearance::ink_fit::{InkFitOutcome, InkTarget, Layer, Pole};
+use tasty_type_appearance::theme::{Theme, ThemeColors};
+
+/// 바탕 사슬을 따라갈 최대 깊이.
+const MAX_DEPTH: usize = 16;
+
+/// 대상의 공개 접근자.
+fn public(target: InkTarget) -> fn(&Theme) -> HexColor {
+    use InkTarget as T;
+    match target {
+        T::AccentSuccessInk => Theme::accent_success_ink,
+        T::AccentWarningGlyph => Theme::accent_warning_glyph,
+        T::AccentDangerRaised => Theme::accent_danger_raised,
+        T::NotifyWarningFg => Theme::notify_warning_fg,
+        T::TextOnActive => Theme::text_on_active,
+        T::AccentPrimaryOnActive => Theme::accent_primary_on_active,
+        T::AccentWarningRaised => Theme::accent_warning_raised,
+        T::AccentAttentionRaised => Theme::accent_attention_raised,
+        T::AccentInfoRaised => Theme::accent_info_raised,
+        T::TextMuted => Theme::text_muted,
+        T::AccentWarningOnActive => Theme::accent_warning_on_active,
+        T::AccentSuccessOnActive => Theme::accent_success_on_active,
+        T::AccentDangerOnActive => Theme::accent_danger_on_active,
+        T::AccentAgentOnActive => Theme::accent_agent_on_active,
+        T::AccentAttachedRaised => Theme::accent_attached_raised,
+        T::AccentAttachedOnActive => Theme::accent_attached_on_active,
+        T::BorderControl => Theme::border_control,
+        T::BorderControlRaised => Theme::border_control_raised,
+        T::ControlThumb => Theme::control_thumb,
+        T::TextOnActiveHover => Theme::text_on_active_hover,
+        T::TextQuiet => Theme::text_quiet,
+        T::GlyphDim => Theme::glyph_dim,
+        T::GlyphDimRaised => Theme::glyph_dim_raised,
+        T::StatusIdle => Theme::status_idle,
+        T::AccentPrimaryRaised => Theme::accent_primary_raised,
+        T::AccentAgentRaised => Theme::accent_agent_raised,
+        T::AccentMoveRaised => Theme::accent_move_raised,
+        T::AccentPrimaryStrong => Theme::accent_primary_strong,
+        T::AccentInfoStrong => Theme::accent_info_strong,
+        T::AccentSuccessStrong => Theme::accent_success_strong,
+        T::AccentWarningStrong => Theme::accent_warning_strong,
+        T::AccentAttentionStrong => Theme::accent_attention_strong,
+        T::AccentDangerStrong => Theme::accent_danger_strong,
+        T::AccentAgentStrong => Theme::accent_agent_strong,
+        T::AccentAttachedStrong => Theme::accent_attached_strong,
+        T::AccentInfoOnActive => Theme::accent_info_on_active,
+        T::AccentAttentionOnActive => Theme::accent_attention_on_active,
+        T::AccentMoveOnActive => Theme::accent_move_on_active,
+        T::ViCursorFg => Theme::vi_cursor_fg,
+        T::AccentDataStrong => Theme::accent_data_strong,
+        T::SearchMatchActiveUnfocusedFg => Theme::search_match_active_unfocused_fg,
+        T::SearchMatchSelectedFg => Theme::search_match_selected_fg,
+        T::TextSecondaryRaised => Theme::text_secondary_raised,
+        T::TextMutedRaised => Theme::text_muted_raised,
+    }
+}
+
+// --- page 측정 산술 -----------------------------------------------------------------------------
+
+/// 불투명 바탕 위 sRGB source-over, 채널마다 8비트 반올림(.5는 올림).
+fn over(top: HexColor, ground: HexColor) -> HexColor {
+    let a = u32::from(top.a());
+    let ch = |t: u8, g: u8| ((u32::from(t) * a + u32::from(g) * (255 - a)) * 2 + 255) / 510;
+    let ch = |t: u8, g: u8| u8::try_from(ch(t, g)).expect("a channel byte");
+    HexColor::from_rgb(
+        ch(top.r(), ground.r()),
+        ch(top.g(), ground.g()),
+        ch(top.b(), ground.b()),
+    )
+}
+
+fn luminance(c: HexColor) -> f64 {
+    let lin = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+}
+
+/// WCAG 2 대비. 반투명 잉크는 바탕 위에 합성한 뒤 잰다.
+fn contrast(ink: HexColor, ground: HexColor) -> f64 {
+    let ink = if ink.a() < u8::MAX {
+        over(ink, ground)
+    } else {
+        ink
+    };
+    let (a, b) = (luminance(ink), luminance(ground));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn four(ratio: f64) -> String {
+    format!("{ratio:.4}")
+}
+
+/// 바탕 하나: 위층부터 처음 만나는 불투명 층까지 합성한다. `swap`은 바탕이기도 한 대상의 값을 바꿔 본다.
+fn ground_with(th: &Theme, ground: u16, swap: Option<(InkTarget, HexColor)>) -> Option<HexColor> {
+    let mut layers = Vec::new();
+    let mut cur = Some(ground);
+    for _ in 0..MAX_DEPTH {
+        let (_, layer, parent) = GROUNDS[usize::from(cur?)];
+        let top = match layer {
+            Layer::Read(read) => read(th),
+            Layer::Target(t) => match swap {
+                Some((s, c)) if s == t => c,
+                _ => public(t)(th),
+            },
+        };
+        if top.a() == u8::MAX {
+            return Some(
+                layers
+                    .into_iter()
+                    .rev()
+                    .fold(top, |under, t| over(t, under)),
+            );
+        }
+        layers.push(top);
+        cur = parent;
+    }
+    None
+}
+
+fn ground(th: &Theme, ground: u16) -> Option<HexColor> {
+    ground_with(th, ground, None)
+}
+
+fn ground_id(id: &str) -> u16 {
+    let i = GROUNDS
+        .iter()
+        .position(|(g, _, _)| *g == id)
+        .unwrap_or_else(|| panic!("no ground {id}"));
+    u16::try_from(i).expect("ground index")
+}
+
+/// 대상의 칸: (바탕 index, 합성 바탕, 등급). 불투명 층이 없는 칸은 재지 않는다.
+fn cells(th: &Theme, target: InkTarget) -> Vec<(u16, HexColor, f64)> {
+    CELLS
+        .iter()
+        .filter(|(t, _, _)| *t == target)
+        .filter_map(|&(_, g, grade)| Some((g, ground(th, g)?, grade)))
+        .collect()
+}
+
+/// 공개 값이 등급 미만인 칸.
+fn below(th: &Theme) -> Vec<String> {
+    InkTarget::ALL
+        .into_iter()
+        .flat_map(|t| {
+            let ink = public(t)(th);
+            cells(th, t)
+                .into_iter()
+                .filter(move |&(_, g, grade)| contrast(ink, g) < grade)
+                .map(move |(g, bg, grade)| {
+                    format!(
+                        "{} on {} {} < {grade}",
+                        t.name(),
+                        GROUNDS[usize::from(g)].0,
+                        four(contrast(ink, bg))
+                    )
+                })
+        })
+        .collect()
+}
+
+/// `color-mix(in srgb, v (100 − t)%, 극)`. 극은 불투명이다.
+fn toward(v: HexColor, t: u8, pole: Pole) -> HexColor {
+    let p = match pole {
+        Pole::White => u8::MAX,
+        Pole::Black => 0,
+    };
+    let (wa, wb) = (u32::from(v.a()) * u32::from(100 - t), 255 * u32::from(t));
+    let sum = wa + wb;
+    let ch = |x: u8| {
+        let n = u32::from(x) * wa + u32::from(p) * wb;
+        u8::try_from((2 * n + sum) / (2 * sum)).expect("a channel byte")
+    };
+    let a = u8::try_from((2 * sum + 100) / 200).expect("an alpha byte");
+    HexColor::from_rgba(ch(v.r()), ch(v.g()), ch(v.b()), a)
+}
+
+const fn band(is_light: bool) -> Pole {
+    if is_light { Pole::Black } else { Pole::White }
+}
+
+// --- fixture ------------------------------------------------------------------------------------
+
+fn hex(s: &str) -> HexColor {
+    HexColor::from_hex(s).unwrap_or_else(|| panic!("{s}"))
+}
+
+fn builtin(toml: &str) -> ThemeColors {
+    let mut colors = mocha_fallback_colors();
+    let file = ThemeFile::parse(toml).expect("theme toml");
+    colors.apply_partial(&file.to_partial().0);
+    colors
+}
+
+fn mocha_colors() -> ThemeColors {
+    builtin(MOCHA_TOML_TEXT)
+}
+
+fn latte_colors() -> ThemeColors {
+    builtin(LATTE_TOML_TEXT)
+}
+
+/// U1: 다크, crust·mantle·base #000, text #fff.
+fn u1_colors() -> ThemeColors {
+    let mut c = mocha_colors();
+    (c.crust, c.mantle, c.base) = (hex("#000000"), hex("#000000"), hex("#000000"));
+    c.text = hex("#ffffff");
+    c
+}
+
+fn u1() -> Theme {
+    Theme::with_colors(u1_colors(), false)
+}
+
+/// U2: 라이트, crust·mantle·base #fff, text #000.
+fn u2() -> Theme {
+    let mut c = latte_colors();
+    (c.crust, c.mantle, c.base) = (hex("#ffffff"), hex("#ffffff"), hex("#ffffff"));
+    c.text = hex("#000000");
+    Theme::with_colors(c, true)
+}
+
+/// U3: U1에 green #444444.
+fn u3() -> Theme {
+    let mut c = u1_colors();
+    c.green = hex("#444444");
+    Theme::with_colors(c, false)
+}
+
+/// 모든 색 #123456 위에 서로 다른 거의 검정 17색(`theme.rs` `distinct_colors`). surface는 Mocha.
+fn distinct_colors() -> ThemeColors {
+    let d = hex("#123456");
+    let mut c = mocha_colors();
+    for f in [
+        &mut c.overlay0,
+        &mut c.overlay2,
+        &mut c.peach,
+        &mut c.teal,
+        &mut c.lavender,
+        &mut c.flamingo,
+        &mut c.pink,
+        &mut c.maroon,
+        &mut c.rosewater,
+        &mut c.selection_bg,
+        &mut c.vi_cursor_bg,
+        &mut c.search_match_bg,
+        &mut c.search_match_active_bg,
+        &mut c.search_match_active_fg,
+        &mut c.ansi_black,
+        &mut c.ansi_red,
+        &mut c.ansi_green,
+        &mut c.ansi_yellow,
+        &mut c.ansi_blue,
+        &mut c.ansi_magenta,
+        &mut c.ansi_cyan,
+        &mut c.ansi_white,
+        &mut c.ansi_bright_black,
+        &mut c.ansi_bright_red,
+        &mut c.ansi_bright_green,
+        &mut c.ansi_bright_yellow,
+        &mut c.ansi_bright_blue,
+        &mut c.ansi_bright_magenta,
+        &mut c.ansi_bright_cyan,
+        &mut c.ansi_bright_white,
+    ] {
+        *f = d;
+    }
+    let near_black = [
+        &mut c.crust,
+        &mut c.mantle,
+        &mut c.base,
+        &mut c.surface0,
+        &mut c.surface1,
+        &mut c.surface2,
+        &mut c.overlay1,
+        &mut c.subtext0,
+        &mut c.subtext1,
+        &mut c.text,
+        &mut c.placeholder,
+        &mut c.blue,
+        &mut c.green,
+        &mut c.red,
+        &mut c.yellow,
+        &mut c.sky,
+        &mut c.mauve,
+    ];
+    for (r, f) in (1u8..).zip(near_black) {
+        *f = HexColor::from_rgb(r, 0, 0);
+    }
+    c
+}
+
+fn distinct(light: bool) -> Theme {
+    Theme::with_colors(distinct_colors(), light)
+}
+
+/// 1.5 조건 사례: 다크, crust·mantle·base·surface0·터미널 focused 배경 #484848, overlay1 #444444.
+fn track_raised_case() -> Theme {
+    let mut c = mocha_colors();
+    let g = hex("#484848");
+    (c.crust, c.mantle, c.base, c.surface0) = (g, g, g, g);
+    c.overlay1 = hex("#444444");
+    c.surface_themes
+        .get_mut("terminal")
+        .expect("mocha terminal surface")
+        .focused_bg = g;
+    Theme::with_colors(c, false)
+}
+
+/// 1.4 실패 예: 다크, crust #000, surface0 #777.
+fn failure_case() -> Theme {
+    let mut c = mocha_colors();
+    c.crust = hex("#000000");
+    c.surface0 = hex("#777777");
+    Theme::with_colors(c, false)
+}
+
+/// 1.3 불투명 위층: Mocha, base #1e1e2e80, search_match_active_bg #1e1e2e.
+fn opaque_top_case() -> Theme {
+    let mut c = mocha_colors();
+    c.base = hex("#1e1e2e80");
+    c.search_match_active_bg = hex("#1e1e2e");
+    Theme::with_colors(c, false)
+}
+
+/// 공개 값이 정본과 다른 대상.
+fn moved(th: &Theme) -> BTreeSet<&'static str> {
+    InkTarget::ALL
+        .into_iter()
+        .filter(|&t| public(t)(th) != th.canonical_ink(t))
+        .map(InkTarget::name)
+        .collect()
+}
+
+// --- 시험 ---------------------------------------------------------------------------------------
+
+/// T1: 내장 Mocha·Latte에서는 맞춤 기록이 비고 공개 값이 정본과 같다.
+#[test]
+fn builtin_themes_keep_every_canonical_ink() {
+    for (name, th) in [
+        ("mocha", Theme::with_colors(mocha_colors(), false)),
+        ("latte", Theme::with_colors(latte_colors(), true)),
+    ] {
+        assert!(
+            th.ink_fit_record().is_empty(),
+            "{name}: {:?}",
+            th.ink_fit_record()
+        );
+        assert!(moved(&th).is_empty(), "{name}: {:?}", moved(&th));
+        assert!(below(&th).is_empty(), "{name}: {:?}", below(&th));
+    }
+}
+
+/// T2: 재현 팔레트와 거의 검정 팔레트에서 대상 44개의 공개 값이 모든 칸의 등급을 넘는다.
+#[test]
+fn fitted_inks_meet_every_grade_in_user_palettes() {
+    for (name, th) in [
+        ("U1", u1()),
+        ("U2", u2()),
+        ("U3", u3()),
+        ("near-black dark", distinct(false)),
+        ("near-black light", distinct(true)),
+    ] {
+        let bad = below(&th);
+        assert!(bad.is_empty(), "{name}:\n{}", bad.join("\n"));
+    }
+    // 손잡이는 맞춘 `track` 위에서 잰다(정본 `track` 위에서 맞췄다면 공개 `track` 위 1.6274).
+    let th = distinct(false);
+    assert_ne!(
+        th.border_control(),
+        th.canonical_ink(InkTarget::BorderControl)
+    );
+    assert_eq!(
+        four(contrast(th.control_thumb(), th.border_control())),
+        "3.0227"
+    );
+}
+
+/// 제외한 `text_on_accent`는 대상이 아니고 값도 그대로라, U3 `fill-success`의 두 칸이 미달로 남는다.
+#[test]
+fn text_on_accent_stays_out_of_the_fit() {
+    assert!(InkTarget::ALL.iter().all(|t| t.name() != "text_on_accent"));
+    let th = u3();
+    // 다크의 정본 식은 앱 바탕(`crust`)이다(`theme.rs` `text_on_accent`).
+    assert_eq!(th.text_on_accent(), th.crust);
+    let fill = ground(&th, ground_id("fill-success")).expect("opaque fill");
+    let ratio = contrast(th.text_on_accent(), fill);
+    assert_eq!(four(ratio), "2.1561");
+    // 두 칸의 등급은 3과 4.5다. 낮은 등급에도 못 미치니 두 칸 모두 미달이다.
+    assert!(ratio < 3.0, "both fill-success cells stay below");
+}
+
+/// U3에서 맞춘 세 잉크의 값(계획 4.2).
+#[test]
+fn the_reproduced_palette_moves_three_inks() {
+    let th = u3();
+    let want = BTreeSet::from([
+        "accent_success_ink",
+        "accent_success_on_active",
+        "accent_success_strong",
+    ]);
+    assert_eq!(moved(&th), want);
+    assert_eq!(th.accent_success_ink().to_hex(), "#cbcbcb");
+    assert_eq!(th.accent_success_on_active().to_hex(), "#cbcbcb");
+    assert_eq!(th.accent_success_strong().to_hex(), "#bcbcbc");
+    let fitted = |target: InkTarget| {
+        th.ink_fit_record()
+            .iter()
+            .find(|e| e.target == target)
+            .map(|e| e.outcome.clone())
+    };
+    assert_eq!(
+        fitted(InkTarget::AccentSuccessInk),
+        Some(InkFitOutcome::Fitted {
+            value: hex("#cbcbcb"),
+            t: 72,
+            pole: Pole::White
+        })
+    );
+    assert!(matches!(
+        fitted(InkTarget::AccentSuccessStrong),
+        Some(InkFitOutcome::Fitted { t: 64, .. })
+    ));
+}
+
+/// T5: U3 성공 글자는 성공 틴트를 앱 바탕에 올린 바탕 위에서 4.5 이상이다.
+#[test]
+fn the_success_ink_reads_on_its_tint() {
+    let th = u3();
+    let tint = over(th.tint_success_bg(), th.bg_app());
+    assert!(contrast(th.accent_success_raised(), tint) >= 4.5);
+}
+
+/// 성공 틴트 알파: 12% × 255(정수 퍼센트 color-mix, .5는 올림).
+const TINT_FILL_ALPHA_BYTE: u8 = 31;
+
+/// T4: 사용자 지정색과 대상 밖 잉크는 맞춤과 상관없이 정본이다.
+#[test]
+fn user_colors_and_non_targets_keep_their_values() {
+    let th = u3();
+    assert_eq!(th.accent_success(), th.green);
+    assert_eq!(th.accent_success_fill(), th.green);
+    assert_eq!(
+        th.tint_success_bg(),
+        th.green.with_alpha(TINT_FILL_ALPHA_BYTE)
+    );
+    assert_eq!(th.text_primary(), th.text);
+    assert_eq!(th.bg_app(), th.crust);
+
+    let mocha = Theme::with_colors(mocha_colors(), false);
+    for light in [false, true] {
+        let th = distinct(light);
+        let fields: [(&str, HexColor, HexColor); 11] = [
+            ("text_primary", th.text_primary(), th.text),
+            ("text_secondary", th.text_secondary(), th.subtext1),
+            ("text_placeholder", th.text_placeholder(), th.placeholder),
+            ("accent_primary", th.accent_primary(), th.blue),
+            ("accent_success", th.accent_success(), th.green),
+            ("accent_danger", th.accent_danger(), th.red),
+            ("accent_agent", th.accent_agent(), th.mauve),
+            ("border_attached", th.border_attached(), th.lavender),
+            ("accent_route", th.accent_route(), th.lavender),
+            ("attention_completion", th.attention_completion(), th.blue),
+            ("border_focus", th.border_focus(), th.blue),
+        ];
+        for (name, got, want) in fields {
+            assert_eq!(got, want, "{name} light={light}");
+        }
+        assert_eq!(th.control_thumb_raised(), hex("#ffffff"));
+        assert_eq!(th.text_on_window_close(), mocha.text_on_window_close());
+    }
+}
+
+/// T7: 공개 값이 정본과 다른 대상의 합집합이 대상 44개 전부다.
+#[test]
+fn every_target_moves_in_some_palette() {
+    let dark = moved(&distinct(false));
+    let light = moved(&distinct(true));
+    let raised = moved(&track_raised_case());
+    assert_eq!((dark.len(), light.len()), (42, 42));
+    assert!(!dark.contains("control_thumb"), "the thumb already reads");
+    let all: BTreeSet<&str> = dark.iter().chain(&light).chain(&raised).copied().collect();
+    let targets: BTreeSet<&str> = InkTarget::ALL.into_iter().map(InkTarget::name).collect();
+    assert_eq!(all, targets);
+    assert!(!all.contains("text_on_accent"));
+}
+
+/// 보호 칸: 바탕이기도 한 `target`을 `cand`로 바꿨을 때 정본 바탕에서 통과하던 보호 칸이 계속 통과하는지.
+fn keeps_protected(th: &Theme, target: InkTarget, cand: HexColor) -> bool {
+    let canonical = th.canonical_ink(target);
+    PROTECTED.iter().all(|&(ink, g, grade)| {
+        let on = |c| ground_with(th, g, Some((target, c)));
+        let was = on(canonical).is_some_and(|bg| contrast(ink(th), bg) >= grade);
+        !was || on(cand).is_some_and(|bg| contrast(ink(th), bg) >= grade)
+    })
+}
+
+/// 후보가 칸 전부를 통과하는지(바탕이기도 한 대상은 보호 칸도).
+fn candidate_fits(th: &Theme, target: InkTarget, cand: HexColor) -> bool {
+    let ground_target = GROUNDS
+        .iter()
+        .any(|(_, l, _)| matches!(l, Layer::Target(t) if *t == target));
+    cells(th, target)
+        .iter()
+        .all(|&(_, g, grade)| contrast(cand, g) >= grade)
+        && (!ground_target || keeps_protected(th, target, cand))
+}
+
+/// T3: 맞춘 값은 고른 극의 가장 작은 t이고, 반대 극이면 band 극으로는 어느 t도 안 된다.
+#[test]
+fn each_fit_takes_the_smallest_step_on_its_pole() {
+    let mut checked = 0;
+    for th in [
+        u3(),
+        distinct(false),
+        distinct(true),
+        track_raised_case(),
+        failure_case(),
+        opaque_top_case(),
+    ] {
+        for entry in th.ink_fit_record() {
+            let InkFitOutcome::Fitted { value, t, pole } = entry.outcome else {
+                continue;
+            };
+            let target = entry.target;
+            let v = th.canonical_ink(target);
+            assert_eq!(entry.canonical, v);
+            assert_eq!(value, toward(v, t, pole), "{}", target.name());
+            assert_eq!(public(target)(&th), value, "{}", target.name());
+            assert!(candidate_fits(&th, target, value), "{}", target.name());
+            for step in 1..t {
+                assert!(
+                    !candidate_fits(&th, target, toward(v, step, pole)),
+                    "{} passes at t {step} < {t}",
+                    target.name()
+                );
+            }
+            if pole != band(th.is_light) {
+                assert!(
+                    (1..=100).all(|s| !candidate_fits(
+                        &th,
+                        target,
+                        toward(v, s, band(th.is_light))
+                    )),
+                    "{} fits on the band pole",
+                    target.name()
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+/// T8: 1.5 조건 사례에서 `border_control_raised`는 정본으로 남고 흰 손잡이 대비가 그대로다.
+#[test]
+fn the_raised_track_keeps_the_white_thumb_readable() {
+    let th = track_raised_case();
+    let target = InkTarget::BorderControlRaised;
+    assert_eq!(th.border_control_raised(), th.canonical_ink(target));
+    let entry = th
+        .ink_fit_record()
+        .iter()
+        .find(|e| e.target == target)
+        .expect("a record for the raised track");
+    let InkFitOutcome::Failed { below } = &entry.outcome else {
+        panic!("{:?}", entry.outcome);
+    };
+    assert_eq!(below.len(), 15, "{below:?}");
+    let ratios: Vec<f64> = below
+        .iter()
+        .map(|id| {
+            let bg = ground(&th, ground_id(id)).expect("opaque ground");
+            contrast(th.border_control_raised(), bg)
+        })
+        .collect();
+    let (lo, hi) = ratios
+        .iter()
+        .fold((f64::MAX, 0.0f64), |(lo, hi), r| (lo.min(*r), hi.max(*r)));
+    assert_eq!(
+        (format!("{lo:.2}"), format!("{hi:.2}")),
+        ("1.06".into(), "1.50".into())
+    );
+    let track = ground(&th, ground_id("track-raised")).expect("opaque track");
+    assert_eq!(four(contrast(th.control_thumb_raised(), track)), "9.7398");
+}
+
+/// T9: 두 극 모두 안 되는 입력에서는 정본을 두고 남는 미달 칸을 기록한다.
+#[test]
+fn an_unfittable_ink_keeps_its_canonical_value() {
+    let th = failure_case();
+    let target = InkTarget::AccentInfoRaised;
+    assert_eq!(th.accent_info_raised(), th.canonical_ink(target));
+    let entry = th
+        .ink_fit_record()
+        .iter()
+        .find(|e| e.target == target)
+        .expect("a record for accent_info_raised");
+    assert!(
+        matches!(&entry.outcome, InkFitOutcome::Failed { below } if !below.is_empty()),
+        "{:?}",
+        entry.outcome
+    );
+}
+
+/// T10: 바탕 합성은 처음 만나는 불투명 위층에서 멈춘다.
+#[test]
+fn an_opaque_top_layer_is_the_ground() {
+    let th = opaque_top_case();
+    assert_eq!(th.search_match_active_unfocused_fg().to_hex(), "#86868e");
+    let entry = th
+        .ink_fit_record()
+        .iter()
+        .find(|e| e.target == InkTarget::SearchMatchActiveUnfocusedFg)
+        .expect("a record");
+    assert!(matches!(
+        entry.outcome,
+        InkFitOutcome::Fitted {
+            t: 46,
+            pole: Pole::White,
+            ..
+        }
+    ));
+}
+
+/// T6 일부: 밝기를 바꾸면 같은 색으로 새로 만든 Theme과 같은 기록이 된다.
+#[test]
+fn switching_the_band_refits_the_inks() {
+    let mut th = Theme::with_colors(mocha_colors(), false);
+    let fitted = |th: &Theme| {
+        th.ink_fit_record()
+            .iter()
+            .filter(|e| matches!(e.outcome, InkFitOutcome::Fitted { .. }))
+            .count()
+    };
+    assert_eq!(fitted(&th), 0);
+    th.set_is_light(true);
+    let fresh = Theme::with_colors(mocha_colors(), true);
+    assert_eq!(th.ink_fit_record(), fresh.ink_fit_record());
+    assert_eq!(fitted(&th), 29);
+}

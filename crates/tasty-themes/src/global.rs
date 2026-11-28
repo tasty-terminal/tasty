@@ -44,6 +44,8 @@ mod poison_tests {
     /// 이 검사 뒤에는 전역 락의 poison 상태가 같은 프로세스에 계속 남는다.
     #[test]
     fn a_poisoned_global_theme_still_renders_and_says_so() {
+        // 전역 Theme을 바꾸는 다른 시험(plugin 경로의 잉크 재계산)과 직렬화한다.
+        let _guard = crate::plugin_defaults::test_guard();
         let before = theme().is_light;
 
         let panicked = std::thread::spawn(|| {

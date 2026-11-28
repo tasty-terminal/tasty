@@ -115,7 +115,7 @@ mod tests {
     use tasty_type_appearance::theme::SurfaceTheme;
 
     /// 초기화 후 반환한 가드를 이름 있는 변수로 받아 검사 끝까지 유지해야 한다.
-    fn reset() -> MutexGuard<'static, ()> {
+    pub(super) fn reset() -> MutexGuard<'static, ()> {
         let guard = test_guard();
         PLUGIN_DEFAULTS
             .write()
@@ -223,3 +223,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod ink_refit_tests;
