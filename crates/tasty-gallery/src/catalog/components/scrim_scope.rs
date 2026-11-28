@@ -177,6 +177,7 @@ pub(super) fn paint_card(
     theme: &Theme,
     rect: egui::Rect,
     fill: egui::Color32,
+    edge: egui::Color32,
     label: &str,
 ) {
     let radius = theme.corner_radius.value();
@@ -185,7 +186,7 @@ pub(super) fn paint_card(
     p.rect_stroke(
         rect,
         radius,
-        egui::Stroke::new(theme.border_width.value(), theme.border_strong().to_egui()),
+        egui::Stroke::new(theme.border_width.value(), edge),
         egui::StrokeKind::Inside,
     );
     // 자식 카드가 겹쳐도 부모의 제목이 보이도록 왼쪽 위에 놓는다.
@@ -335,6 +336,7 @@ fn shell_mock(
         theme,
         parent,
         theme.bg_panel().to_egui(),
+        theme.border_strong().to_egui(),
         "Convert surface",
     );
     if props.child {
@@ -349,6 +351,7 @@ fn shell_mock(
             theme,
             child,
             theme.surface_raised().to_egui(),
+            theme.border_strong().to_egui(),
             "Choose file",
         );
     }

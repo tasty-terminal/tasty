@@ -620,12 +620,15 @@ fn leaf_under_popup(ui: &mut egui::Ui, theme: &Theme, popup_has_keys: bool) {
     p.rect_stroke(
         popup,
         r,
-        egui::Stroke::new(theme.border_width.value(), theme.border_frame().to_egui()),
+        egui::Stroke::new(
+            theme.border_width.value(),
+            tasty_ui_widgets::PopupFocusBorder::Shown {
+                owns_keys: popup_has_keys,
+            }
+            .color(theme, theme.border_frame().to_egui()),
+        ),
         egui::StrokeKind::Inside,
     );
-    if popup_has_keys {
-        tasty_ui_widgets::paint_popup_focus_edge(&p, theme, popup);
-    }
     let at = popup.min + egui::vec2(margin, margin);
     p.text(
         at,

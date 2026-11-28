@@ -7,8 +7,8 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    CollapsedForm as Form, CollapsedLook, CollapsedPlacement as Placed, collapsed_frame_sizes,
-    paint_collapsed_popup, paint_popup_focus_edge, place_collapsed, scope_inset,
+    CollapsedForm as Form, CollapsedLook, CollapsedPlacement as Placed, PopupFocusBorder,
+    collapsed_frame_sizes, paint_collapsed_popup, place_collapsed, scope_inset,
 };
 
 use super::scrim_scope::{SURFACE_RADIUS, paint_card, paint_shell, paint_surface, shell_size};
@@ -78,7 +78,7 @@ fn paint_collapsed(
             tooltip: t(TOOLTIP_KEY),
             on_scrim,
             ring: focus == Focus::Held,
-            border: tasty_ui_widgets::PopupFocusBorder::Shown {
+            border: PopupFocusBorder::Shown {
                 owns_keys: focus == Focus::Held,
             },
         },
@@ -206,11 +206,12 @@ fn shell_frame(ui: &mut egui::Ui, theme: &Theme, frame: Frame) {
                     theme,
                     placed.rect,
                     theme.bg_panel().to_egui(),
+                    PopupFocusBorder::Shown {
+                        owns_keys: focus == Focus::Held,
+                    }
+                    .color(theme, theme.border_strong().to_egui()),
                     t(TITLE_KEY),
                 );
-                if focus == Focus::Held {
-                    paint_popup_focus_edge(&painter, theme, placed.rect);
-                }
             } else {
                 paint_collapsed(ui, theme, placed, owner, label, true, focus);
             }
@@ -447,11 +448,15 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             TokenChip::without_color("shadow-popover", "without a scrim"),
             TokenChip::new("scrim-bg", "unchanged by collapsing", theme.scrim().into()),
             TokenChip::new(
-                "popup-focus-edge-focused",
-                "the lit bar",
-                theme.popup_focus_edge_focused().into(),
+                "popup-border-focused",
+                "The collapsed frame border while it holds key focus.",
+                theme.popup_border_focused().into(),
             ),
-            TokenChip::without_color("popup-focus-edge-width", "2"),
+            TokenChip::new(
+                "popup-border-unfocused",
+                "The collapsed frame border while it has no key focus.",
+                theme.popup_border_unfocused().into(),
+            ),
             TokenChip::new(
                 "bg-sidebar",
                 "host title bar of a headless expanded popup",
