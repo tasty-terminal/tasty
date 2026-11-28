@@ -470,9 +470,9 @@ fn a_postprocess_that_ended_during_the_restart_ends_unknown_at_the_cleanup() {
     assert!(gpu_holders(&ctx).is_empty());
 }
 
-/// Linux 에서 호스트가 비정상 종료하면 리더만 PDEATHSIG 로 끝나고 리더가 띄운 프로세스는 남는다.
-/// 재시작 판정은 리더만 보므로 task 는 결과 불명으로 끝나고 permit 을 반환한다. 남은 그룹 구성원은
-/// 정리하지 않는다(docs/dev-guide/agent-runner.md 의 비정상 종료 한계).
+/// 리더는 끝났는데 그룹 구성원이 남은 채 재시작한 경우(감시자를 띄우지 못했거나 감시자가 먼저
+/// 끝난 경우). 재시작 판정은 리더만 보므로 task 는 결과 불명으로 끝나고 permit 을 반환한다. 리더가
+/// 끝난 그룹에는 신호를 보내지 않는다(그 id 가 다시 쓰였을 수 있다).
 #[cfg(target_os = "linux")]
 #[test]
 fn a_dead_leader_ends_unknown_even_while_its_group_member_lives() {
@@ -506,7 +506,7 @@ fn a_dead_leader_ends_unknown_even_while_its_group_member_lives() {
         "member never started"
     );
     let member: i32 = member.expect("member pid");
-    // 비정상 종료 때 PDEATHSIG 가 리더에게만 보내는 신호를 흉내 낸다.
+    // 리더에게만 간 종료 신호를 흉내 낸다.
     // SAFETY: 이 시험이 띄운 리더에게만 보낸다.
     assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGTERM) }, 0);
     leader.wait().unwrap();

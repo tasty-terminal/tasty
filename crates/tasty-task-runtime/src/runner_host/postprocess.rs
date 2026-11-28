@@ -3,6 +3,8 @@
 //! 프로세스 실행과 출력 수집은 작업 스레드에서 하며 저장소 잠금을 잡지 않는다. 잠금은 시작
 //! 기록과 결과 영속에만 짧게 쓴다.
 
+#[cfg(target_os = "linux")]
+mod host_watch;
 mod process;
 
 use std::path::PathBuf;

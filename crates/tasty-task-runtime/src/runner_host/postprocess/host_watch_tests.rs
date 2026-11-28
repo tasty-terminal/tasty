@@ -1,0 +1,257 @@
+//! 후처리 그룹의 호스트 종료 감시자(`super::super::host_watch`). 호스트가 SIGKILL 로 끝나는 경우는
+//! 이 시험 바이너리를 호스트 역할로 다시 실행하고, 그 호스트를 SIGKILL 한다.
+
+use super::*;
+use std::path::{Path, PathBuf};
+use std::process::Child as OsChild;
+
+use super::super::host_watch::HostWatch;
+
+/// 호스트 역할로 다시 실행할 시험의 전체 이름.
+const GRANDCHILD: &str = "runner_host::postprocess::process::host_watch_tests::a_grandchild_ends_when_the_host_is_killed";
+const IGNORING: &str = "runner_host::postprocess::process::host_watch_tests::a_leader_ignoring_sigterm_ends_after_the_grace";
+
+/// 호스트 역할로 실행할 때 PID 파일을 쓸 폴더.
+const HOST_DIR_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_DIR";
+/// 호스트 역할이 띄울 후처리 스크립트.
+const HOST_SCRIPT_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_SCRIPT";
+
+fn alive(pid: u32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => !tasty_test_support::proc_stat_reads_finished(&stat),
+        Err(_) => false,
+    }
+}
+
+/// 기한 안에 끝나는가. 거짓을 읽은 뒤 기한이 지났으면 한 번 더 읽고 판정한다.
+fn gone_by(pid: u32, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| !alive(pid))
+}
+
+fn read_pid(path: &Path, within: Duration) -> Option<u32> {
+    let deadline = Instant::now() + within;
+    let mut pid = None;
+    tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
+        pid = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| s.trim().parse().ok());
+        pid.is_some()
+    });
+    pid
+}
+
+fn request(script: &str) -> ProcessRequest {
+    ProcessRequest {
+        command: vec!["sh".into(), "-c".into(), script.into()],
+        cwd: None,
+        stdin: b"{}".to_vec(),
+        stdout: StdoutSpec::default(),
+        timeout: Duration::from_secs(600),
+        run: 1,
+        env: std::env::var_os("PATH")
+            .map(|p| vec![("PATH".into(), p)])
+            .unwrap_or_default(),
+    }
+}
+
+/// 스크립트는 PID 를 임시 파일에 쓰고 이름을 바꿔, 읽는 쪽이 반쯤 쓴 값을 보지 않게 한다.
+fn write_pid(var: &str, file: &Path) -> String {
+    format!("echo {var} > '{0}.tmp'; mv '{0}.tmp' '{0}'", file.display())
+}
+
+/// 호스트 역할: 후처리를 띄우고 감시자 PID 를 알린 뒤 SIGKILL 을 기다린다.
+fn act_as_host(dir: &Path, script: &str) {
+    let started = spawn(request(script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
+    let watch = started
+        .group
+        .host_watch
+        .as_ref()
+        .expect("the host exit watch started")
+        .pid();
+    std::fs::write(dir.join("watch.tmp"), watch.to_string()).unwrap();
+    std::fs::rename(dir.join("watch.tmp"), dir.join("watch")).unwrap();
+    // 보통은 여기까지 오기 전에 SIGKILL 을 받는다. 받지 못하면 Started 를 버려 그룹을 정리한다.
+    thread::sleep(Duration::from_secs(120));
+    drop(started);
+}
+
+/// 호스트 역할로 이 시험을 다시 실행한다. 호스트 출력은 파일로 모아 부모 출력에 섞지 않는다.
+fn run_host(test: &str, dir: &Path, script: &str) -> OsChild {
+    let log = std::fs::File::create(dir.join("host.out")).unwrap();
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(HOST_DIR_ENV, dir)
+        .env(HOST_SCRIPT_ENV, script)
+        .stdout(log.try_clone().unwrap())
+        .stderr(log)
+        .spawn()
+        .unwrap()
+}
+
+fn host_output(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("host.out")).unwrap_or_default()
+}
+
+/// 시험이 실패해도 고아를 남기지 않는다.
+fn kill_leftovers(pids: &[u32]) {
+    for pid in pids {
+        if alive(*pid) {
+            // SAFETY: 이 시험이 띄운 프로세스에만 보낸다. 정수 인자만 넘긴다.
+            unsafe { libc::kill(*pid as i32, libc::SIGKILL) };
+        }
+    }
+}
+
+fn kill_host(host: &mut OsChild) {
+    // SAFETY: 이 시험이 띄운 호스트 역할 프로세스다.
+    assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGKILL) }, 0);
+    host.wait().unwrap();
+}
+
+/// 호스트 역할이면 그 역할만 하고 `true`.
+fn hosted() -> bool {
+    match (
+        std::env::var_os(HOST_DIR_ENV),
+        std::env::var(HOST_SCRIPT_ENV),
+    ) {
+        (Some(dir), Ok(script)) => {
+            act_as_host(&PathBuf::from(dir), &script);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// 리더가 SIGTERM 으로 끝나도 리더가 띄운 프로세스까지 끝난다. 감시자도 남지 않는다.
+#[test]
+fn a_grandchild_ends_when_the_host_is_killed() {
+    if hosted() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (leader_f, member_f) = (dir.path().join("leader"), dir.path().join("member"));
+    let script = format!(
+        "{}; sleep 297 & {}; wait; echo x",
+        write_pid("$$", &leader_f),
+        write_pid("$!", &member_f)
+    );
+    let mut host = run_host(GRANDCHILD, dir.path(), &script);
+    let wait = Duration::from_secs(10);
+    let pids: Vec<u32> = [&leader_f, &member_f, &dir.path().join("watch")]
+        .iter()
+        .map(|f| {
+            read_pid(f, wait).unwrap_or_else(|| {
+                panic!(
+                    "{} never appeared\nhost output:\n{}",
+                    f.display(),
+                    host_output(dir.path())
+                )
+            })
+        })
+        .collect();
+    assert!(pids.iter().all(|p| alive(*p)), "{pids:?}");
+    kill_host(&mut host);
+    let left: Vec<u32> = pids
+        .iter()
+        .copied()
+        .filter(|p| !gone_by(*p, Duration::from_secs(15)))
+        .collect();
+    kill_leftovers(&pids);
+    assert!(
+        left.is_empty(),
+        "left after the host was killed: {left:?} (leader, member, watch = {pids:?})"
+    );
+}
+
+/// SIGTERM 을 무시하는 리더는 유예 동안 남았다가 SIGKILL 로 끝난다.
+#[test]
+fn a_leader_ignoring_sigterm_ends_after_the_grace() {
+    if hosted() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let leader_f = dir.path().join("leader");
+    let script = format!(
+        "trap '' TERM; {}; while :; do sleep 0.2; done",
+        write_pid("$$", &leader_f)
+    );
+    let mut host = run_host(IGNORING, dir.path(), &script);
+    let wait = Duration::from_secs(10);
+    let leader = read_pid(&leader_f, wait)
+        .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
+    let watch = read_pid(&dir.path().join("watch"), wait).expect("watch pid");
+    kill_host(&mut host);
+    thread::sleep(Duration::from_secs(1));
+    let during_grace = alive(leader);
+    let ended = gone_by(leader, Duration::from_secs(15));
+    let watch_ended = gone_by(watch, Duration::from_secs(2));
+    kill_leftovers(&[leader, watch]);
+    assert!(during_grace, "SIGTERM 을 무시한 리더가 유예 전에 끝났다");
+    assert!(ended, "리더 {leader} 가 유예 뒤에도 남았다");
+    assert!(watch_ended, "감시자 {watch} 가 남았다");
+}
+
+/// 후처리가 정상 끝나면 감시자도 회수돼 남지 않는다.
+#[test]
+fn a_finished_postprocess_leaves_no_watch() {
+    let started = spawn(request("printf '{}'")).unwrap_or_else(|r| panic!("spawn: {r:?}"));
+    let watch = started.group.host_watch.as_ref().expect("watch").pid();
+    let report = started.wait(&std::sync::atomic::AtomicU8::new(STOP_NONE));
+    assert_eq!(report.exit_code, Some(0), "{report:?}");
+    // 회수까지 끝났으면 /proc 항목이 없다(좀비면 stat 이 남는다).
+    assert!(
+        !Path::new(&format!("/proc/{watch}")).exists(),
+        "감시자 {watch} 가 회수되지 않았다"
+    );
+}
+
+fn spawn_group(script: &str) -> OsChild {
+    use std::os::unix::process::CommandExt;
+    Command::new("sh")
+        .args(["-c", script])
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+/// 감시자를 해제하면 그룹에 신호를 보내지 않는다.
+#[test]
+fn releasing_the_watch_sends_no_signal() {
+    let mut leader = spawn_group("trap 'exit 3' TERM; while :; do sleep 0.05; done");
+    let watch = HostWatch::start(leader.id() as i32).unwrap();
+    let watch_pid = watch.pid();
+    drop(watch);
+    assert!(!Path::new(&format!("/proc/{watch_pid}")).exists());
+    // 신호는 비동기로 처리되므로 보냈다면 드러날 시간을 둔다.
+    thread::sleep(Duration::from_millis(500));
+    let untouched = leader.try_wait().unwrap().is_none();
+    // SAFETY: 이 시험이 띄운 그룹이다.
+    unsafe { libc::kill(-(leader.id() as i32), libc::SIGKILL) };
+    leader.wait().unwrap();
+    assert!(untouched, "해제한 감시자가 그룹에 신호를 보냈다");
+}
+
+/// 리더가 끝나 회수돼도 감시자가 남은 동안 그룹 id 는 비지 않는다. 그래서 그 id 가 다른 프로세스
+/// 그룹에 쓰이지 않고, 감시자의 신호(`kill 0`)는 자기 그룹에만 간다.
+#[test]
+fn the_watch_holds_the_group_id_after_the_leader_is_reaped() {
+    let mut leader = spawn_group("read -r _");
+    let pgid = leader.id() as i32;
+    let watch = HostWatch::start(pgid).unwrap();
+    drop(leader.stdin.take());
+    leader.wait().unwrap();
+    // SAFETY: 신호 0 은 보내지 않고 그룹이 있는지만 본다.
+    let held = unsafe { libc::kill(-pgid, 0) } == 0;
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", watch.pid())).unwrap();
+    // stat 의 다섯째 칸이 프로세스 그룹이다(comm 뒤 상태·ppid 다음).
+    let group: i32 = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().nth(2))
+        .and_then(|g| g.parse().ok())
+        .unwrap();
+    drop(watch);
+    assert!(held, "리더를 회수한 뒤 그룹 {pgid} 가 비었다");
+    assert_eq!(group, pgid);
+}
