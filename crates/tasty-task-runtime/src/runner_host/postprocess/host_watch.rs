@@ -89,7 +89,13 @@ pub(super) fn spawn_watched(mut cmd: Command) -> io::Result<(Child, HostWatch)> 
         // 0 이나 EOF 면 자식이 exec 전 준비에서 실패했다. 그 오류는 spawn 이 돌려준다.
         Ok(()) => match i32::from_ne_bytes(pid) {
             0 => Ok(None),
-            pgid => HostWatch::start(pgid).map(Some),
+            pgid => {
+                #[cfg(test)]
+                if let Some(hold) = GATE_HOLD.take() {
+                    hold(pgid, gate_w.as_raw_fd());
+                }
+                HostWatch::start(pgid).map(Some)
+            }
         },
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
         Err(e) => Err(e),
@@ -128,6 +134,9 @@ thread_local! {
     /// 시험용: 감시자 없이 exec 까지 간 자식 수. spawn 이 자식을 돌려줬다는 것은 exec 했다는 뜻이다.
     /// 이 스레드에서 부른 [`spawn_watched`] 만 센다.
     pub(super) static UNWATCHED_EXECS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// 시험용: 리더가 PID 를 알린 뒤, 문을 열기 전에 한 번 부른다(리더 PID, 문의 쓰기 끝).
+    pub(super) static GATE_HOLD: std::cell::Cell<Option<Box<dyn FnOnce(i32, RawFd)>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// 감시 없이 시작된 자식을 끝내고 회수한다. 이미 끝났으면 회수만 한다.

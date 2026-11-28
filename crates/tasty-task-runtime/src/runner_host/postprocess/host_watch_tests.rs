@@ -10,11 +10,14 @@ use super::super::host_watch::HostWatch;
 /// 호스트 역할로 다시 실행할 시험의 전체 이름.
 const GRANDCHILD: &str = "runner_host::postprocess::process::host_watch_tests::a_grandchild_ends_when_the_host_is_killed";
 const IGNORING: &str = "runner_host::postprocess::process::host_watch_tests::a_leader_ignoring_sigterm_ends_after_the_grace";
+const GATED: &str = "runner_host::postprocess::process::host_watch_tests::a_leader_at_the_gate_ends_without_exec_when_the_host_dies";
 
 /// 호스트 역할로 실행할 때 PID 파일을 쓸 폴더.
 const HOST_DIR_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_DIR";
 /// 호스트 역할이 띄울 후처리 스크립트.
 const HOST_SCRIPT_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_SCRIPT";
+/// 있으면 호스트 역할이 문을 열지 않고 멈춘다([`hold_at_the_gate`]).
+const HOST_GATE_ENV: &str = "TASTY_POSTPROCESS_HOST_WATCH_GATE";
 
 fn alive(pid: u32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
@@ -95,15 +98,40 @@ fn act_as_host(dir: &Path, script: &str) {
 
 /// 호스트 역할로 이 시험을 다시 실행한다. 호스트 출력은 파일로 모아 부모 출력에 섞지 않는다.
 fn run_host(test: &str, dir: &Path, script: &str) -> OsChild {
+    host_command(test, dir, script).spawn().unwrap()
+}
+
+fn host_command(test: &str, dir: &Path, script: &str) -> Command {
     let log = std::fs::File::create(dir.join("host.out")).unwrap();
-    Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture"])
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", test, "--nocapture"])
         .env(HOST_DIR_ENV, dir)
         .env(HOST_SCRIPT_ENV, script)
         .stdout(log.try_clone().unwrap())
-        .stderr(log)
-        .spawn()
-        .unwrap()
+        .stderr(log);
+    cmd
+}
+
+/// 호스트 역할: 리더가 PID 를 알리면 문을 열지 않고, 문의 쓰기 끝을 CLOEXEC 없이 복제해 다른
+/// 프로세스(`sleep`)에 넘긴 채 SIGKILL 을 기다린다. 동시에 시작한 다른 리더가 exec 전이라 문을 쥔
+/// 경우와 같아서, 호스트가 죽어도 리더에게 EOF 가 오지 않는다.
+fn hold_at_the_gate(dir: &Path, script: &str) {
+    use std::os::unix::process::CommandExt;
+    let dir = dir.to_path_buf();
+    super::super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, gate_w| {
+        // SAFETY: gate_w 는 spawn_watched 가 쥔 유효한 fd 다. dup 은 CLOEXEC 없는 사본을 만든다.
+        let leaked = unsafe { libc::dup(gate_w) };
+        assert!(leaked >= 0, "dup: {}", io::Error::last_os_error());
+        let holder = Command::new("sleep").arg("60").spawn().unwrap();
+        for (name, pid) in [("leader", leader as u32), ("holder", holder.id())] {
+            std::fs::write(dir.join(format!("{name}.tmp")), pid.to_string()).unwrap();
+            std::fs::rename(dir.join(format!("{name}.tmp")), dir.join(name)).unwrap();
+        }
+        thread::sleep(Duration::from_secs(120));
+    })));
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", script]).process_group(0);
+    let _unused = super::super::host_watch::spawn_watched(cmd);
 }
 
 fn host_output(dir: &Path) -> String {
@@ -133,7 +161,11 @@ fn hosted() -> bool {
         std::env::var(HOST_SCRIPT_ENV),
     ) {
         (Some(dir), Ok(script)) => {
-            act_as_host(&PathBuf::from(dir), &script);
+            if std::env::var_os(HOST_GATE_ENV).is_some() {
+                hold_at_the_gate(&PathBuf::from(dir), &script);
+            } else {
+                act_as_host(&PathBuf::from(dir), &script);
+            }
             true
         }
         _ => false,
@@ -208,15 +240,50 @@ fn a_leader_ignoring_sigterm_ends_after_the_grace() {
     let leader = read_pid(&leader_f, wait)
         .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
     let watch = read_pid(&dir.path().join("watch"), wait).expect("watch pid");
+    let killed = Instant::now();
     kill_host(&mut host);
-    thread::sleep(Duration::from_secs(1));
+    // 유예는 5초(GRACE_SECS)다. 그보다 조금 앞에는 살아 있고, 조금 뒤에는 끝나 있어야 한다.
+    thread::sleep((killed + Duration::from_millis(4500)).saturating_duration_since(Instant::now()));
     let during_grace = alive(leader);
-    let ended = gone_by(leader, Duration::from_secs(15));
+    let ended = gone_by(
+        leader,
+        (killed + Duration::from_secs(7)).saturating_duration_since(Instant::now()),
+    );
     let watch_ended = gone_by(watch, Duration::from_secs(2));
     kill_leftovers(&[leader, watch]);
-    assert!(during_grace, "SIGTERM 을 무시한 리더가 유예 전에 끝났다");
-    assert!(ended, "리더 {leader} 가 유예 뒤에도 남았다");
+    assert!(
+        during_grace,
+        "SIGTERM 을 무시한 리더가 호스트 종료 4.5초 안에 끝났다"
+    );
+    assert!(ended, "리더 {leader} 가 호스트 종료 7초 뒤에도 남았다");
     assert!(watch_ended, "감시자 {watch} 가 남았다");
+}
+
+/// 문을 기다리는 리더는 호스트가 죽으면 exec 하지 않고 끝난다. 다른 프로세스가 문의 쓰기 끝을
+/// 쥐고 있어도(EOF 가 오지 않아도) 끝나야 한다.
+#[test]
+fn a_leader_at_the_gate_ends_without_exec_when_the_host_dies() {
+    if hosted() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let script = format!("echo ran > '{}'", ran.display());
+    let mut host = host_command(GATED, dir.path(), &script)
+        .env(HOST_GATE_ENV, "1")
+        .spawn()
+        .unwrap();
+    let wait = Duration::from_secs(10);
+    let leader = read_pid(&dir.path().join("leader"), wait)
+        .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
+    let holder = read_pid(&dir.path().join("holder"), wait).expect("holder pid");
+    let waiting = alive(leader);
+    kill_host(&mut host);
+    let ended = gone_by(leader, Duration::from_secs(3));
+    kill_leftovers(&[leader, holder]);
+    assert!(waiting, "리더 {leader} 가 문 앞에서 기다리지 않았다");
+    assert!(ended, "호스트가 죽은 뒤 문 앞의 리더 {leader} 가 남았다");
+    assert!(!ran.exists(), "문이 열리지 않았는데 명령이 실행됐다");
 }
 
 /// 후처리가 정상 끝나면 감시자도 회수돼 남지 않는다.
