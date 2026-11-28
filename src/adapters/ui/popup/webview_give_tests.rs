@@ -922,3 +922,38 @@ fn a_requested_give_is_judged_once_and_is_not_counted_as_given() {
     );
     assert!(!last_given(&state.webview_key_give));
 }
+
+/// 주기 호출 동안 다리를 빌리지 않는다: backend 호출 안의 native 콜백이 다리의 모든 입구(포커스 획득·누름 알림, 전달
+/// 키, 대기 알림 판정, 대기열 조회·꺼냄)를 불러도 빌림이 겹치지 않고, 호출 뒤 대기열과 게시값이 그 콜백의 결과다.
+#[test]
+fn the_give_call_does_not_hold_a_bridge_borrow() {
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = EchoWebView::new(&bridge, |b| {
+        forward(b, SURFACE_L);
+        b.note_focus(SURFACE_R);
+        b.note_press(SURFACE_R);
+        assert!(b.has_focus_requests());
+        assert_eq!(b.holder_after_pending(), Some(SURFACE_R));
+        assert!(
+            matches!(b.pop_input(), Some(NativeInput::Forwarded(_))),
+            "꺼낼 수 있다"
+        );
+    });
+    let engine = session.borrow_mut();
+    sync(
+        &mut state,
+        &engine.read(),
+        &bridge,
+        &[(SURFACE_L, &l)],
+        &[SURFACE_L],
+    );
+    assert_eq!(l.gives.get(), 1);
+    assert_eq!(
+        queue(&bridge),
+        [
+            Some((SURFACE_R, crate::webview::PressKind::Focus)),
+            Some((SURFACE_R, crate::webview::PressKind::Click))
+        ]
+    );
+}

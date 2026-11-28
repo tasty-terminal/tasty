@@ -720,6 +720,10 @@ mod webview_key_release_order;
 #[cfg(test)]
 mod webview_input_retire_sites;
 
+/// OS 키 포커스 주기 자리는 표시 적용과 게시 뒤 한 곳이다(T13).
+#[cfg(test)]
+mod webview_key_give_site;
+
 /// 보류 검사는 창 입력 맨 앞 한 자리다.
 #[cfg(test)]
 mod window_input_hold_order;
