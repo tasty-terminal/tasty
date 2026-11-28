@@ -299,7 +299,8 @@ impl<'a> Button<'a> {
         // 초기 포커스는 할당 직후 요청한다(즉시 반영되어 이 패스의 링 판정에 든다).
         request_initial_focus(&resp, self.request_focus && self.enabled);
 
-        // 포커스된 버튼에서 Space·Enter를 누르고 있는 동안도 포인터 누름과 같은 눌림 상태다.
+        // 포커스된 버튼에서 Space·Enter가 눌린 상태(`key_held`)도 포인터 누름과 같은 눌림 상태다.
+        // 뗌이 오는 표면에서는 누르고 있는 동안이고, 뗌이 오지 않는 표면에서는 누름 사건이 든 패스에서만이다.
         let pressed = resp.is_pointer_button_down_on() || (resp.has_focus() && key_held(ui));
         let (fill, border, fg) = if !self.enabled {
             // accent 채움은 빠지고 모든 variant가 같은 중립 상자를 쓴다. Ghost는 상자가 없다.
