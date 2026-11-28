@@ -102,7 +102,7 @@ pub use keys::{
 };
 pub use press_forecast::PressForecast;
 #[cfg(any(target_os = "linux", test))]
-pub use stray_keys::StrayRoute;
+pub use stray_keys::{KeyMap, StrayRoute};
 
 /// backend가 기록한 탐색 시도. user_gesture는 Linux·Windows 엔진의 보고값이고, macOS는 WebView가 받은 OS 클릭으로 정한다.
 /// 제스처 안에서 페이지 스크립트가 바꾼 목적지도 포함될 수 있어 목적지에 대한 별도 사용자 동의는 아니다.

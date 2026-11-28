@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use gtk::prelude::*;
 use x11_dl::xlib;
 
-use crate::webview::{GiveOutcome, GiveRefusal, WindowSample};
+use crate::webview::{GiveOutcome, GiveRefusal, KeyMap, WindowSample};
 
 /// X focus 조회의 특수값. 0 은 None(키가 버려짐), 1 은 PointerRoot(포인터 아래 창이 받음)다.
 const FOCUS_POINTER_ROOT: c_ulong = 1;
@@ -80,15 +80,25 @@ impl<'a> ErrorTrap<'a> {
 
     /// 보낸 요청을 서버가 모두 처리하게 한 뒤 칸을 닫는다. 칸에 든 오류가 있었으면 참이다.
     pub(super) fn end(self) -> bool {
-        let caught = self.close();
+        let caught = self.close(true);
         std::mem::forget(self);
         caught
     }
 
-    fn close(&self) -> bool {
-        // SAFETY: 같은 연결·스레드다. 남은 요청의 오류를 이 칸에서 받는다.
-        unsafe {
-            (self.xlib.XSync)(self.display, 0);
+    /// 칸 안의 마지막 요청이 응답을 기다리는 요청이었을 때 칸을 닫는다. 응답을 받으며 그 요청까지의 오류가 이미
+    /// 처리기에 왔으므로 서버를 다시 기다리지 않는다.
+    fn end_replied(self) -> bool {
+        let caught = self.close(false);
+        std::mem::forget(self);
+        caught
+    }
+
+    fn close(&self, sync: bool) -> bool {
+        if sync {
+            // SAFETY: 같은 연결·스레드다. 남은 요청의 오류를 이 칸에서 받는다.
+            unsafe {
+                (self.xlib.XSync)(self.display, 0);
+            }
         }
         let slot = slot().take();
         if let Some(slot) = &slot {
@@ -104,7 +114,7 @@ impl<'a> ErrorTrap<'a> {
 impl Drop for ErrorTrap<'_> {
     fn drop(&mut self) {
         // `end` 없이 끝난 경로(되감기)다. 처리기만 되돌리고 잡은 오류는 볼 호출자가 없다.
-        let _ = self.close();
+        let _ = self.close(true);
     }
 }
 
@@ -196,6 +206,22 @@ impl super::PlatformWebView {
         } else {
             WindowSample::NotOwned
         }
+    }
+
+    /// X 서버의 지금 키 상태(`XQueryKeymap`, 한 왕복). 요청 오류면 `None` 이다.
+    pub fn key_map(&self) -> Option<KeyMap> {
+        self.assert_origin_thread();
+        let display = self.x11_display as *mut xlib::Display;
+        let mut keys = [0 as std::os::raw::c_char; 32];
+        let trap = ErrorTrap::open(&self.xlib, display);
+        // SAFETY: 유효한 연결(생성 스레드), out 인자는 Xlib 이 정한 32 바이트 배열이다.
+        unsafe {
+            (self.xlib.XQueryKeymap)(display, keys.as_mut_ptr());
+        }
+        if trap.end_replied() {
+            return None;
+        }
+        Some(KeyMap(keys.map(|b| b as u8)))
     }
 
     fn x11_focus(&self) -> c_ulong {

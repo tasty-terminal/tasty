@@ -14,6 +14,9 @@ pub(crate) trait KeyFocusWebView {
     fn give_keyboard_focus(&self) -> crate::webview::GiveOutcome;
     /// 이 WebView 를 가진 창의 OS 키 소유 관측.
     fn window_sample(&self) -> crate::webview::WindowSample;
+    /// Linux: 이 WebView 를 가진 창의 X 서버 키 상태. 조회 실패면 `None` 이다.
+    #[cfg(any(target_os = "linux", test))]
+    fn key_map(&self) -> Option<crate::webview::KeyMap>;
 }
 
 impl KeyFocusWebView for crate::webview::PlatformWebView {
@@ -31,6 +34,14 @@ impl KeyFocusWebView for crate::webview::PlatformWebView {
 
     fn window_sample(&self) -> crate::webview::WindowSample {
         crate::webview::PlatformWebView::window_sample(self)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn key_map(&self) -> Option<crate::webview::KeyMap> {
+        #[cfg(target_os = "linux")]
+        return crate::webview::PlatformWebView::key_map(self);
+        #[cfg(not(target_os = "linux"))]
+        None
     }
 }
 

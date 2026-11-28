@@ -576,6 +576,15 @@ impl WebViewKeyBridge {
         self.give_held.set(true);
     }
 
+    /// 창으로 보낸 키의 행을 X 서버의 키 상태에 맞춘다(`StrayKeys::forget_released_window_keys`). `None` 은 조회
+    /// 실패이고, 그 행을 눌려 있지 않은 것으로 본다(미루지 않는다).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn settle_window_keys(&self, map: Option<crate::webview::KeyMap>) {
+        self.stray
+            .borrow_mut()
+            .forget_released_window_keys(map.as_ref());
+    }
+
     /// 창으로 다시 보낸 키가 아직 물리적으로 눌려 있는지(`StrayKeys::holds_window_key`).
     #[cfg(any(target_os = "linux", test))]
     pub fn window_key_held(&self) -> bool {

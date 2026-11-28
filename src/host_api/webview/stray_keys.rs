@@ -16,6 +16,28 @@ pub enum StrayRoute {
     Drop,
 }
 
+/// X 서버의 키 상태(`XQueryKeymap`). keycode 마다 한 비트이고 눌린 키는 1 이다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KeyMap(pub [u8; 32]);
+
+impl KeyMap {
+    /// 그 keycode 가 지금 눌려 있는지.
+    pub fn is_down(&self, keycode: u16) -> bool {
+        let k = usize::from(keycode);
+        k < 256 && self.0[k / 8] & (1 << (k % 8)) != 0
+    }
+
+    /// 그 keycode 들만 눌린 상태.
+    #[cfg(test)]
+    pub fn pressed(keycodes: &[u16]) -> Self {
+        let mut map = Self::default();
+        for &k in keycodes {
+            map.0[usize::from(k) / 8] |= 1 << (k % 8);
+        }
+        map
+    }
+}
+
 /// 눌린 물리 키의 행선.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
@@ -82,6 +104,15 @@ impl StrayKeys {
     /// 창으로 보낸 키가 아직 눌려 있는지.
     pub(crate) fn holds_window_key(&self) -> bool {
         self.owners.values().any(|owner| *owner == Owner::Window)
+    }
+
+    /// 창으로 보낸 키의 행을 서버의 키 상태에 맞춘다. 눌려 있지 않은 키의 행을 지운다: 그 키의 물리 뗌이 창
+    /// 경로에 오지 않았다(다른 클라이언트의 키보드 잡기 중 뗌, 창에 WebView 가 없는 동안의 뗌 등). 키 상태를 모르면
+    /// (`None`, 조회 실패) 모두 눌려 있지 않은 것으로 본다.
+    pub(crate) fn forget_released_window_keys(&mut self, map: Option<&KeyMap>) {
+        self.owners.retain(|keycode, owner| {
+            *owner != Owner::Window || map.is_some_and(|m| m.is_down(*keycode))
+        });
     }
 
     /// 창이 OS 키 소유를 잃었다. 눌린 키의 뗌이 오지 않을 수 있어 표를 비운다.
@@ -176,5 +207,28 @@ mod tests {
         assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
         keys.clear();
         assert_eq!(keys.route(B, X, true, true), StrayRoute::Page);
+    }
+
+    /// 서버 키 상태에 맞추면 눌려 있지 않은 창 행만 지운다. 페이지·버림 행은 남는다. 조회 실패면 창 행을 모두 지운다.
+    #[test]
+    fn the_server_key_state_forgets_window_keys_that_are_up() {
+        const Y: u16 = 29;
+        const Z: u16 = 30;
+        const W: u16 = 31;
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+        assert_eq!(keys.route(B, Y, true, false), StrayRoute::Window);
+        assert_eq!(keys.route(B, Z, true, true), StrayRoute::Page);
+        keys.note_dropped(W);
+        keys.forget_released_window_keys(Some(&KeyMap::pressed(&[Y])));
+        assert!(keys.holds_window_key(), "Y 는 눌려 있다");
+        assert_eq!(keys.route(C, X, true, true), StrayRoute::Page, "X 는 뗐다");
+        assert_eq!(keys.route(B, Z, true, false), StrayRoute::Page, "페이지 행");
+        assert_eq!(keys.route(B, W, true, true), StrayRoute::Drop, "버림 행");
+        keys.forget_released_window_keys(None);
+        assert!(!keys.holds_window_key(), "조회 실패");
+        assert!(KeyMap::pressed(&[Y]).is_down(Y));
+        assert!(!KeyMap::pressed(&[Y]).is_down(Z));
+        assert!(!KeyMap::pressed(&[255]).is_down(256), "범위 밖");
     }
 }

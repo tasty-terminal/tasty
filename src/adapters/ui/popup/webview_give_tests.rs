@@ -16,7 +16,9 @@ use crate::host_api::webview::keys::{HostShortcutPolicy, ShortcutSources, WebVie
 use crate::intent::OpenRequest;
 use crate::state::RequestContext;
 use crate::state::webview_overlay::OverlayMode;
-use crate::webview::{GiveOutcome, GiveRefusal, NativeInput, WebViewKeyBridge, WindowSample};
+use crate::webview::{
+    GiveOutcome, GiveRefusal, KeyMap, NativeInput, WebViewKeyBridge, WindowSample,
+};
 
 /// 키 쥘 곳이 L 이고 host 조합 Ctrl+J 를 가져가는 다리.
 fn bridge() -> WebViewKeyBridge {
@@ -686,6 +688,10 @@ impl KeyFocusWebView for EchoWebView<'_> {
     fn window_sample(&self) -> WindowSample {
         WindowSample::Owned
     }
+
+    fn key_map(&self) -> Option<crate::webview::KeyMap> {
+        Some(crate::webview::KeyMap::default())
+    }
 }
 
 /// 대기열의 (surface, 누름 종류) 목록. 전달 키는 `None` 이다.
@@ -1176,6 +1182,7 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
         assert_eq!(l.gives.get(), 1);
         assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
         assert_eq!(bridge.stray_route(SURFACE_R, Y, true), StrayRoute::Window);
+        l.keys.set(Some(KeyMap::pressed(&[X, Y])));
         for _ in 0..3 {
             assert_eq!(bridge.stray_route(SURFACE_L, X, true), StrayRoute::Window);
             returned(&mut state);
@@ -1183,6 +1190,8 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
             assert_eq!(l.gives.get(), 1, "창으로 보낸 키가 눌린 동안 주지 않는다");
         }
         let release = |key: u16| {
+            let still: Vec<u16> = [X, Y].into_iter().filter(|k| *k != key).collect();
+            l.keys.set(Some(KeyMap::pressed(&still)));
             if via_page {
                 assert_eq!(
                     bridge.stray_route(SURFACE_L, key, false),
@@ -1204,6 +1213,7 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
 
         // 뗌 대신 창 소유 상실.
         assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
+        l.keys.set(Some(KeyMap::pressed(&[X])));
         returned(&mut state);
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         assert_eq!(l.gives.get(), 2);
@@ -1214,4 +1224,91 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         assert_eq!(l.gives.get(), 3, "창 소유를 되찾은 동기화에서 준다");
     }
+}
+
+/// 창으로 보낸 X 누름으로 L 주기를 미룬 장면: L 에 준 뒤 R 의 X 누름을 창으로 보내고, X 반복이 L 페이지 창에 와 창으로
+/// 보내며 X focus 를 부모로 돌린 동기화가 미룬다. 서버 키 상태는 X 가 눌려 있다.
+fn hold_for_window_key(
+    state: &mut RequestContext,
+    core: &CoreState,
+    bridge: &WebViewKeyBridge,
+    l: &FakeWebView,
+    x: u16,
+) {
+    use crate::webview::StrayRoute;
+    sync(state, core, bridge, &[(SURFACE_L, l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 1);
+    assert_eq!(bridge.stray_route(SURFACE_R, x, true), StrayRoute::Window);
+    l.keys.set(Some(KeyMap::pressed(&[x])));
+    assert_eq!(bridge.stray_route(SURFACE_L, x, true), StrayRoute::Window);
+    l.holds.set(false);
+    bridge.note_focus_returned(SURFACE_L);
+    crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(state, bridge);
+    sync(state, core, bridge, &[(SURFACE_L, l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 1, "X 가 눌린 동안 미룬다");
+}
+
+/// 미룸의 근거는 X 서버의 키 상태다. X 의 물리 뗌이 창 경로에 오지 않았어도(창 관리자의 키보드 잡기 중 뗌, 다른
+/// 앱에서 뗀 뒤 같은 창으로 돌아옴) 키 상태에 X 가 없으면 다음 동기화가 L 에 준다. 키 상태에 X 가 있으면 미룸을
+/// 이어 간다.
+#[test]
+fn a_window_key_released_where_the_window_cannot_see_it_ends_the_hold() {
+    const X: u16 = 64;
+    for up in [true, false] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        hold_for_window_key(&mut state, &core, &bridge, &l, X);
+        if up {
+            l.keys.set(Some(KeyMap::default()));
+        }
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        let expected = if up { 2 } else { 1 };
+        assert_eq!(l.gives.get(), expected, "키 상태로 판정한다 up={up}");
+        assert_eq!(bridge.window_key_held(), !up, "up={up}");
+    }
+}
+
+/// 마지막 WebView 를 닫은 동안 다른 앱에서 X 를 떼면 뗌은 오지 않고 표는 창에 남는다. 새 html pane 이 처음 Owned 로
+/// 보인 동기화가 키 상태로 X 행을 지우고 그 pane 에 준다.
+#[test]
+fn a_window_key_released_while_no_webview_is_open_does_not_hold_the_next_pane() {
+    const X: u16 = 64;
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    bridge.retire_view(SURFACE_L);
+    state.webview_key_give.forget(SURFACE_L);
+    sync::<FakeWebView>(&mut state, &core, &bridge, &[], &[]);
+    assert!(bridge.window_key_held(), "WebView 가 없어 표는 남는다");
+    let fresh = FakeWebView::default();
+    sync(
+        &mut state,
+        &core,
+        &bridge,
+        &[(SURFACE_L, &fresh)],
+        &[SURFACE_L],
+    );
+    assert_eq!(fresh.gives.get(), 1, "새 pane 에 준다");
+    assert!(!bridge.window_key_held());
+}
+
+/// 키 상태 조회가 실패하면 미루지 않고 판정한다.
+#[test]
+fn a_failed_key_state_query_does_not_hold_the_give() {
+    const X: u16 = 64;
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    l.keys.set(None);
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 2, "조회 실패면 준다");
 }

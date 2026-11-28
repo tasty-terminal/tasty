@@ -24,6 +24,8 @@ pub(super) struct FakeWebView {
     pub(super) gives: Cell<u32>,
     pub(super) give_result: Cell<GiveOutcome>,
     pub(super) sample: Cell<WindowSample>,
+    /// X 서버 키 상태(`key_map`). `None` 은 조회 실패다.
+    pub(super) keys: Cell<Option<crate::webview::KeyMap>>,
 }
 
 impl Default for FakeWebView {
@@ -34,6 +36,7 @@ impl Default for FakeWebView {
             gives: Cell::new(0),
             give_result: Cell::new(GiveOutcome::Given),
             sample: Cell::new(WindowSample::Owned),
+            keys: Cell::new(Some(crate::webview::KeyMap::default())),
         }
     }
 }
@@ -59,6 +62,10 @@ impl KeyFocusWebView for FakeWebView {
 
     fn window_sample(&self) -> WindowSample {
         self.sample.get()
+    }
+
+    fn key_map(&self) -> Option<crate::webview::KeyMap> {
+        self.keys.get()
     }
 }
 
