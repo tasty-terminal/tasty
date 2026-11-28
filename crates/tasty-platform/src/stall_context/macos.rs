@@ -1,6 +1,6 @@
 //! macOS 수집: 프로세스 값은 getrusage·getloadavg·getpriority, 메인 스레드 값은 thread_info.
-//! 스택 표본은 /usr/bin/sample 로 남긴다. 배포 바이너리는 심볼이 없어 표본에 주소만 나오므로
-//! 보고서에 실행 파일의 로드 주소를 함께 적어 같은 빌드를 심볼 있게 다시 만들어 대조한다.
+//! 스택 표본은 /usr/bin/sample 로 남긴다. 배포본도 함수 이름 표가 남아 표본에 함수 이름이 나온다.
+//! 보고서에는 실행 파일의 로드 주소를 함께 적어, 이름 표에 없어 주소로만 나오는 프레임을 같은 빌드와 대조한다.
 
 use super::mach_text::{self, Priorities};
 use super::{Counters, CpuTimes, ThreadState};
