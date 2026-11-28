@@ -711,11 +711,18 @@ impl PopupManager {
                 });
             }
             if !shell_by_content {
+                // 테두리는 셸 자기 토큰이거나, 키 포커스를 보이는 셸이면 키 소유에 따른 쌍의 값이다.
+                let border = super::focus_border::judge(
+                    popup.arrange.takes_focus,
+                    &placement,
+                    shown_focus == Some(popup_iid),
+                )
+                .color(&th, shell.border);
                 painter.rect_filled(popup_rect, radius, bg_fill);
                 painter.rect_stroke(
                     popup_rect,
                     radius,
-                    egui::Stroke::new(th.border_width.value(), shell.border),
+                    egui::Stroke::new(th.border_width.value(), border),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -839,14 +846,6 @@ impl PopupManager {
                     );
                 }
             }
-            // 키 주인인 좁은 범위 팝업은 셸 위쪽에 포커스 가장자리를 켠다. 창 범위(펼친 팝업 포함)는 켜지 않는다.
-            if !shell_by_content
-                && shown_focus == Some(popup_iid)
-                && placement != PopupScope::Window
-            {
-                tasty_ui_widgets::paint_popup_focus_edge(&painter, &th, popup_rect);
-            }
-
             // egui가 스크롤·호버 영역으로 인식하도록 같은 layer ID의 Area에 콘텐츠를 그린다.
             // 이동은 이 매니저가 처리하고 내부 위젯에는 클릭·드래그를 남긴다.
             {

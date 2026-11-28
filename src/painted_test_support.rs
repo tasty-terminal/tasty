@@ -57,6 +57,15 @@ pub(crate) fn paint_ctx(ctx: &egui::Context, mut run: impl FnMut(&egui::Context)
 }
 
 impl Painted {
+    /// 이미 돌린 패스 하나의 출력에서 도형을 모은다. 첫 패스처럼 한 패스만 봐야 하는 시험이 쓴다.
+    pub(crate) fn from_output(out: &egui::FullOutput) -> Self {
+        let mut shapes = Vec::new();
+        for clipped in &out.shapes {
+            flatten(&clipped.shape, &mut shapes);
+        }
+        Self { shapes }
+    }
+
     /// 그려진 곧은 선의 두 끝점과 획 색.
     pub(crate) fn segments(&self) -> Vec<(egui::Pos2, egui::Pos2, egui::Color32)> {
         self.shapes

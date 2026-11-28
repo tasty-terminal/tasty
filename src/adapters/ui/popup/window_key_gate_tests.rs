@@ -1301,23 +1301,48 @@ fn a_new_escape_after_a_press_that_cut_the_frame_is_not_a_repeat() {
     assert!(input.is_empty());
 }
 
-/// [`frame`]과 같은 순서로 한 프레임을 그리고 팝업 포커스 막대 수를 센다.
-fn focus_bars(ctx: &egui::Context, state: &mut RequestContext) -> usize {
+/// [`frame`]과 같은 순서로 한 프레임을 그리고, 그 출력과 그린 상자(접힌 팝업은 버튼 프레임) 사각형을 돌려준다.
+fn drawn_pass(
+    ctx: &egui::Context,
+    state: &mut RequestContext,
+    events: Vec<egui::Event>,
+) -> (egui::FullOutput, Vec<(PopupInstanceId, egui::Rect)>) {
     let layout = layout();
     let raw = egui::RawInput {
         screen_rect: Some(rect(0.0, 0.0, 1200.0, 700.0)),
+        events,
         ..Default::default()
     };
     state
         .popups
         .begin_key_pass(ctx.input(|i| i.key_down(egui::Key::Escape)));
+    let mut drawn = None;
     let out = ctx.run(raw, |ctx| {
         state.popups.prepare_frame_for_draw(ctx, Some(&layout));
         state.decide_frame_key_owner(Some(&layout));
-        state.popups.draw(ctx, &mut |_, _| {}, Some(&layout), &[]);
+        drawn = Some(state.popups.draw(ctx, &mut |_, _| {}, Some(&layout), &[]));
     });
     state.close_input_pass(ctx);
-    super::focus_bar_count(&out)
+    // 창의 포인터 판정은 직전에 그린 상자·덮는 범위를 읽는다(`popup/frame.rs`가 하는 일).
+    if let Some(drawn) = drawn {
+        state.host_popup_hittest = drawn.hit_rects;
+        state.host_popup_covers = drawn.covers;
+    }
+    let boxes = state
+        .popups
+        .popups
+        .iter()
+        .filter(|p| p.open)
+        .filter_map(|p| p.box_rect().map(|r| (p.instance, r)))
+        .collect();
+    (out, boxes)
+}
+
+/// [`frame`]과 같은 순서로 한 프레임을 그리고, 그 패스에 그린 모든 상자의 팝업 포커스 막대 수를 센다.
+fn focus_bars(ctx: &egui::Context, state: &mut RequestContext) -> usize {
+    let (out, boxes) = drawn_pass(ctx, state, Vec::new());
+    let frames: Vec<egui::Rect> = boxes.into_iter().map(|(_, r)| r).collect();
+    super::focus_bar_count(&out, &frames)
 }
 
 /// surface 표지: (띠 leaf 수, 켜진 띠 수, 바탕 값이 focus인 surface 수). 창 범위 시험
@@ -1394,7 +1419,11 @@ fn a_popup_shown_over_the_window_and_its_child_light_nothing() {
             None,
         )),
     );
-    assert_eq!(focus_bars(&ctx, &mut state), 1, "the narrow owner X");
+    assert_eq!(
+        focus_bars(&ctx, &mut state),
+        0,
+        "the narrow owner X draws no bar"
+    );
     assert_eq!(state.key_focus_surface(&session.borrow_mut().read()), None);
     let (listed, edges, beds) = surface_marks(&mut state, &mut session);
     assert!(listed > 0, "the mesh leaf reserves an edge");
@@ -1643,4 +1672,317 @@ fn the_next_key_after_a_focus_moving_pass_is_received_at_the_node_it_left() {
         Some(KeyReceiver::Surface(sid)),
         "그 패스 뒤의 a 는 터미널 surface 가 받는다"
     );
+}
+
+/// 그 패스에 `frame`(그린 상자)에 그린 바깥 1px 테두리 색. 바깥 테두리는 정확히 한 번 그려진다.
+fn outline(out: &egui::FullOutput, frame: egui::Rect) -> egui::Color32 {
+    let painted = crate::painted_test_support::Painted::from_output(out);
+    let outer: Vec<egui::Color32> = painted
+        .strokes_on(frame)
+        .into_iter()
+        .filter(|(kind, _)| *kind == egui::StrokeKind::Outside)
+        .map(|(_, color)| color)
+        .collect();
+    assert_eq!(outer.len(), 1, "one outline on {frame:?}: {outer:?}");
+    outer[0]
+}
+
+/// `iid`가 그 패스에 그린 상자.
+fn box_of(boxes: &[(PopupInstanceId, egui::Rect)], iid: PopupInstanceId) -> egui::Rect {
+    boxes
+        .iter()
+        .find(|(i, _)| *i == iid)
+        .map(|(_, r)| *r)
+        .unwrap_or_else(|| panic!("{iid:?} was drawn"))
+}
+
+/// 좁은 범위 키 주인 X는 테두리를 popup-border-focused로 칠하고 막대를 그리지 않는다. 키가 surface로 가면 X는 열린
+/// 채 popup-border-unfocused다(셸 자기 토큰 border-frame과 다른 값이다).
+#[test]
+fn a_narrow_key_owner_shows_focus_with_its_border_and_loses_it_with_the_keys() {
+    let Scene {
+        mut state, ctx, x, ..
+    } = open_scene(|_| {});
+    let th = crate::theme::theme();
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    let x_box = box_of(&boxes, x);
+    assert_eq!(outline(&out, x_box), th.popup_border_focused().to_egui());
+    assert_eq!(super::focus_bar_count(&out, &[x_box]), 0, "X draws no bar");
+
+    state.popups.set_instance_focused(x, false);
+    drawn_pass(&ctx, &mut state, Vec::new());
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    assert!(state.popups.instance(x).unwrap().open, "X stays open");
+    assert_eq!(
+        state.popups.focused_dismissal_target(),
+        None,
+        "no popup holds keys"
+    );
+    assert_eq!(
+        outline(&out, box_of(&boxes, x)),
+        th.popup_border_unfocused().to_egui()
+    );
+}
+
+/// 키를 받지 않는 좁은 범위 셸은 테두리를 그려도 키 소유를 따지지 않고 자기 토큰(Raised 셸의 border-frame)이다.
+#[test]
+fn a_narrow_shell_that_takes_no_keys_keeps_its_own_border() {
+    let mut n = None;
+    let Scene { mut state, ctx, .. } = open_scene(|state| {
+        let iid = open(state, 3, false);
+        let p = state.popups.instance_mut(iid).unwrap();
+        // 포커스를 받지 않는 선언과 같게 두 값을 함께 바꾼다(`takes_focus == (keyboard != None)`).
+        p.arrange.takes_focus = false;
+        p.keyboard = super::PopupKeyboard::None;
+        n = Some(iid);
+    });
+    let n = n.unwrap();
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    assert_eq!(
+        outline(&out, box_of(&boxes, n)),
+        crate::theme::theme().border_frame().to_egui()
+    );
+}
+
+/// 창 범위 메뉴(Tools)는 키를 가져도 자기 토큰 menu-border다.
+#[test]
+fn a_window_scope_menu_keeps_its_own_border_while_it_holds_keys() {
+    crate::i18n::init("en");
+    let (mut state, _session) = crate::state::tests::test_state();
+    let menu = state
+        .popups
+        .open_request(
+            &OpenRequest::new("tools_menu", PopupScope::Window).focused(),
+            true,
+        )
+        .expect("tools menu");
+    let ctx = egui::Context::default();
+    drawn_pass(&ctx, &mut state, Vec::new());
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    assert_eq!(
+        state.popups.focused_dismissal_target().map(|t| t.1),
+        Some(menu)
+    );
+    assert_eq!(
+        outline(&out, box_of(&boxes, menu)),
+        crate::theme::theme().menu_border().to_egui()
+    );
+}
+
+/// 배너 더보기는 열린 동안 키를 가져 popup-border-focused다. 키를 놓으면 열린 채 popup-border-unfocused다. 두 값
+/// 모두 셸 자기 토큰(banner-more-menu-border)과 다르다.
+#[test]
+fn the_banner_more_menu_shows_focus_with_its_border() {
+    crate::i18n::init("en");
+    let (mut state, _session) = crate::state::tests::test_state();
+    let id = crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
+    let menu = state
+        .popups
+        .open_request(
+            &OpenRequest::new(id, PopupScope::Surface(1)).focused(),
+            true,
+        )
+        .expect("banner more menu");
+    let ctx = egui::Context::default();
+    let th = crate::theme::theme();
+    drawn_pass(&ctx, &mut state, Vec::new());
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    assert!(state.popups.instance(menu).unwrap().open);
+    assert_eq!(
+        state.popups.focused_dismissal_target().map(|t| t.1),
+        Some(menu),
+        "the menu holds keys"
+    );
+    assert_eq!(
+        outline(&out, box_of(&boxes, menu)),
+        th.popup_border_focused().to_egui()
+    );
+
+    state.popups.set_instance_focused(menu, false);
+    drawn_pass(&ctx, &mut state, Vec::new());
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    assert!(
+        state.popups.instance(menu).unwrap().open,
+        "the menu stays open"
+    );
+    assert_eq!(state.popups.focused_dismissal_target(), None);
+    assert_eq!(
+        outline(&out, box_of(&boxes, menu)),
+        th.popup_border_unfocused().to_egui()
+    );
+}
+
+fn press_at(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]
+}
+
+/// 좁은 X를 연 채로 G를 창 위로 펼친다. 펼치기 전 X 상자 안의 점 A는 X가 받고(누르면 X가 다시 키를 가진다), 팝업
+/// 밖의 점 B는 아래 내용이 받는다. 펼친 뒤에는 G가 창을 덮어 A·B 모두 G가 대상이고 A를 눌러도 X는 키를 얻지
+/// 못한다. G의 자식을 열면 자식이 대상이다. 그동안 G·자식은 자기 토큰(Raised border-frame)을, 아래 X는
+/// popup-border-unfocused를 그리고 창 안에 켜진 surface 표지는 없다.
+#[test]
+fn a_popup_shown_over_the_window_takes_the_points_of_the_open_popup_below() {
+    const CHILD: PopupId = "window_key_gate_test_cover_child";
+    let Scene {
+        mut state,
+        mut session,
+        ctx,
+        g,
+        x,
+    } = open_scene(|state| {
+        state.popups.register(PopupState::new(
+            CHILD,
+            "test",
+            egui::vec2(120.0, 80.0),
+            PopupScope::Window,
+        ));
+    });
+    let selected = state
+        .focused_surface_id(&session.core_state)
+        .expect("a selected surface");
+    session.runtime.surfaces.insert(
+        selected,
+        Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
+            selected,
+            "demo",
+            "com.example.demo".into(),
+            "Mesh".into(),
+            None,
+        )),
+    );
+    let th = crate::theme::theme();
+    let (_, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    let x_box = box_of(&boxes, x);
+    let a = egui::pos2(x_box.left() + 4.0, x_box.center().y);
+    let b = egui::pos2(10.0, 10.0);
+    assert!(
+        !boxes.iter().any(|(_, r)| r.contains(b)),
+        "B is outside every popup"
+    );
+
+    // 펼치기 전: A는 X, B는 아래 내용. X의 키를 놓았다가 A를 누르면 X가 다시 키를 가진다.
+    x_takes_point_a_before_the_cover(&mut state, &ctx, x, [a, b]);
+
+    // G를 펼치고 덮은 프레임을 한 번 그린 뒤 같은 점을 본다.
+    state.popups.expand(g);
+    drawn_pass(&ctx, &mut state, Vec::new());
+    assert_eq!(
+        state.popups.instance(g).unwrap().placement_scope(),
+        PopupScope::Window
+    );
+    let g_z = state.popups.instance(g).unwrap().z_seq;
+    assert_eq!(state.popup_pointer_target(a).map(|o| o.z_seq), Some(g_z));
+    assert_eq!(state.popup_pointer_target(b).map(|o| o.z_seq), Some(g_z));
+    drawn_pass(&ctx, &mut state, press_at(a, true));
+    drawn_pass(&ctx, &mut state, press_at(a, false));
+    assert_eq!(
+        state.popups.focused_dismissal_target().map(|t| t.1),
+        Some(g),
+        "a press on A stays with G"
+    );
+    let (out, boxes) = drawn_pass(&ctx, &mut state, Vec::new());
+    assert!(state.popups.instance(x).unwrap().open, "X stays open below");
+    assert_eq!(
+        outline(&out, box_of(&boxes, g)),
+        th.border_frame().to_egui()
+    );
+    assert_eq!(
+        outline(&out, box_of(&boxes, x)),
+        th.popup_border_unfocused().to_egui()
+    );
+    let frames: Vec<egui::Rect> = boxes.iter().map(|(_, r)| *r).collect();
+    assert_eq!(super::focus_bar_count(&out, &frames), 0);
+    let (listed, edges, beds) = surface_marks(&mut state, &mut session);
+    assert!(listed > 0, "the edge leaf is listed");
+    assert_eq!((edges, beds), (0, 0), "G: no surface lit");
+
+    // G의 자식은 G와 함께 창 위에 있고 맨 위라 대상이다.
+    the_child_over_the_window_takes_both_points(
+        &mut state,
+        &mut session,
+        &ctx,
+        [g, x],
+        [a, b],
+        CHILD,
+    );
+}
+
+/// 창을 덮기 전에는 X 상자 안의 점 A가 X, 팝업 밖의 점 B가 아래 내용의 대상이다. X의 키를 놓았다가 A를 누르면
+/// X가 다시 키를 가진다.
+fn x_takes_point_a_before_the_cover(
+    state: &mut RequestContext,
+    ctx: &egui::Context,
+    x: PopupInstanceId,
+    [a, b]: [egui::Pos2; 2],
+) {
+    assert_eq!(
+        state.popup_pointer_target(a).map(|o| o.z_seq),
+        Some(state.popups.instance(x).unwrap().z_seq)
+    );
+    assert_eq!(
+        state.popup_pointer_target(b).map(|o| o.z_seq),
+        None,
+        "B reaches the content below"
+    );
+    state.popups.set_instance_focused(x, false);
+    drawn_pass(ctx, state, Vec::new());
+    drawn_pass(ctx, state, press_at(a, true));
+    drawn_pass(ctx, state, press_at(a, false));
+    assert_eq!(
+        state.popups.focused_dismissal_target().map(|t| t.1),
+        Some(x),
+        "a press on A reaches X before G covers the window"
+    );
+}
+
+/// 창 위로 펼친 G가 연 자식은 G와 함께 창 위에 있고 맨 위라 점 A·B의 대상이다. 자식과 G는 자기 토큰, 아래 X는
+/// popup-border-unfocused이고 켜진 surface 표지는 없다.
+fn the_child_over_the_window_takes_both_points(
+    state: &mut RequestContext,
+    session: &mut crate::runtime::engine_session::EngineSession,
+    ctx: &egui::Context,
+    [g, x]: [PopupInstanceId; 2],
+    [a, b]: [egui::Pos2; 2],
+    child_id: PopupId,
+) {
+    let th = crate::theme::theme();
+    let mut request = OpenRequest::new(child_id, PopupScope::Surface(2)).focused();
+    request.parent = Some(g);
+    let child = state.popups.open_request(&request, true).expect("child");
+    drawn_pass(ctx, state, Vec::new());
+    let child_z = state.popups.instance(child).unwrap().z_seq;
+    assert_eq!(
+        state.popup_pointer_target(a).map(|o| o.z_seq),
+        Some(child_z)
+    );
+    assert_eq!(
+        state.popup_pointer_target(b).map(|o| o.z_seq),
+        Some(child_z)
+    );
+    let (out, boxes) = drawn_pass(ctx, state, Vec::new());
+    assert_eq!(
+        outline(&out, box_of(&boxes, child)),
+        th.border_frame().to_egui(),
+        "the child keeps its own border while it holds keys"
+    );
+    assert_eq!(
+        outline(&out, box_of(&boxes, g)),
+        th.border_frame().to_egui(),
+        "G keeps its own border without keys"
+    );
+    assert_eq!(
+        outline(&out, box_of(&boxes, x)),
+        th.popup_border_unfocused().to_egui()
+    );
+    let (listed, edges, beds) = surface_marks(state, session);
+    assert!(listed > 0);
+    assert_eq!((edges, beds), (0, 0), "the child: no surface lit");
 }

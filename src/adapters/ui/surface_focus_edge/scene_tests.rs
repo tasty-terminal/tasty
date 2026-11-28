@@ -398,7 +398,14 @@ fn a_window_scope_popup_with_key_focus_leaves_nothing_lit() {
         let out = ctx.run(egui::RawInput::default(), |ctx| {
             crate::adapters::ui::draw_popups(ctx, state, &read, &panes, screen(), SCALE);
         });
-        crate::adapters::ui::popup::focus_bar_count(&out)
+        let frames: Vec<egui::Rect> = state
+            .popups
+            .instances_of("notifications")
+            .filter(|p| p.open)
+            .filter_map(|p| p.box_rect())
+            .collect();
+        assert!(!frames.is_empty(), "the popup box was drawn");
+        crate::adapters::ui::popup::focus_bar_count(&out, &frames)
     };
     assert!(!state.surface_focus_edges.is_empty(), "an edge leaf");
     assert_eq!(lit(&state), 0, "the popup holds key focus");

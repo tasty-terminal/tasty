@@ -23,6 +23,7 @@ pub(crate) mod explorer_properties;
 pub(crate) mod file_handler_picker;
 pub(crate) mod file_picker;
 pub(crate) mod focus;
+pub(crate) mod focus_border;
 #[cfg(test)]
 #[path = "popup/focus_owner_tests.rs"]
 mod focus_owner_tests;
@@ -1462,26 +1463,47 @@ impl PopupManager {
     }
 }
 
-/// 시험용: 그린 프레임에서 팝업 포커스 막대(`tasty_ui_widgets::paint_popup_focus_edge`)를 칠한 사각형 수. 막대 색과
-/// 막대 높이가 함께 맞는 채움만 센다.
+/// 시험용: 그린 프레임에서 옛 팝업 포커스 막대 모양의 채움 수. `frames`는 그 패스에 그린 셸(접힌 셸은 접힌 프레임)
+/// 사각형이다. 막대는 1px 테두리 안쪽 위 끝에 안쪽 전체 폭, `selection_edge_width`(안쪽 높이로 제한) 높이,
+/// `text_secondary` 색으로 칠했으므로 그 사각형과 색이 함께 맞는 채움만 센다.
 #[cfg(test)]
-pub(crate) fn focus_bar_count(out: &egui::FullOutput) -> usize {
+pub(crate) fn focus_bar_count(out: &egui::FullOutput, frames: &[egui::Rect]) -> usize {
     let theme = crate::theme::theme();
-    let fill = theme.popup_focus_edge_focused().to_egui();
-    let height = theme.popup_focus_edge_width().value();
-    fn count(shape: &egui::Shape, fill: egui::Color32, height: f32) -> usize {
-        match shape {
-            egui::Shape::Rect(r) => {
-                usize::from(r.fill == fill && (r.rect.height() - height).abs() < 0.01)
+    let fill = theme.text_secondary().to_egui();
+    let bars: Vec<egui::Rect> = frames
+        .iter()
+        .filter_map(|frame| {
+            let inner = frame.shrink(theme.border_width.value());
+            if !inner.is_positive() {
+                return None;
             }
-            egui::Shape::Vec(shapes) => shapes.iter().map(|s| count(s, fill, height)).sum(),
-            _ => 0,
+            let height = theme.selection_edge_width.value().min(inner.height());
+            Some(egui::Rect::from_min_size(
+                inner.min,
+                egui::vec2(inner.width(), height),
+            ))
+        })
+        .collect();
+    let mut shapes = Vec::new();
+    fn flatten(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| flatten(s, out)),
+            other => out.push(other.clone()),
         }
     }
-    out.shapes
+    for clipped in &out.shapes {
+        flatten(&clipped.shape, &mut shapes);
+    }
+    let same = |a: egui::Rect, b: egui::Rect| {
+        (a.min - b.min).length() < 0.01 && (a.max - b.max).length() < 0.01
+    };
+    shapes
         .iter()
-        .map(|c| count(&c.shape, fill, height))
-        .sum()
+        .filter(|s| match s {
+            egui::Shape::Rect(r) => r.fill == fill && bars.iter().any(|b| same(r.rect, *b)),
+            _ => false,
+        })
+        .count()
 }
 
 #[cfg(test)]
