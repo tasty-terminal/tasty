@@ -428,7 +428,7 @@ required-features = ["gui"]
 # Tasty가 포크 전용 API를 호출하므로 패치만 걷으면 컴파일이 실패한다.
 # 포크가 담은 패치와 상류 반영 후 교체 조건: docs/dev-guide/dep-issues.md
 [patch.crates-io]
-winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "b766832eb8800567ccf9458499d628097076c688" }
+winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "2486bb9071730128bac2b6670db0247eca392892" }
 # egui 포크(패스 사이에 닫힌 modal 하한을 그 패스 안에서 내리는 Memory::sync_top_modal_layer)는 커밋으로 고정한다.
 # Tasty가 포크 전용 API를 호출하므로 패치만 걷으면 컴파일이 실패한다.
 # 포크가 담은 패치와 상류 반영 후 교체 조건: docs/dev-guide/dep-issues.md
