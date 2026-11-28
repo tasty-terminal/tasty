@@ -504,10 +504,10 @@ mod macos_channel_tests {
         use std::sync::atomic::Ordering;
         // 이 시험만 쓰는 번호를 받아 그 이름에 폴더를 남기고, 통로가 그 번호부터 만들게 한다. 다른
         // 시험이 같은 번호를 쓰지 않으므로 첫 시도는 반드시 충돌한다.
-        let n = CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed);
-        let taken = channel_dir_name(n);
+        let reserved = CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed);
+        let taken = channel_dir_name(reserved);
         let created = std::fs::create_dir(&taken);
-        CHANNEL_DIR_FIRST.set(Some(n));
+        CHANNEL_DIR_FIRST.set(Some(reserved));
         let made = channel();
         let first_used = CHANNEL_DIR_FIRST.take().is_none();
         let left = taken.is_dir();
