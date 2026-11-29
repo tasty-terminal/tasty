@@ -47,6 +47,20 @@ pub(super) fn temp_limit() -> std::path::PathBuf {
 /// 오류로 돌려준다. 있는지를 먼저 보지 않아야 시험이 없는 경로로 한계를 잴 수 있다.
 #[cfg(test)]
 pub(super) fn remove_within(limit: &Path, path: &Path) -> Result<(), trash::Error> {
+    let meta = within(limit, path)?;
+    let removed = if meta.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    removed.map_err(|e| trash::Error::Unknown {
+        description: e.to_string(),
+    })
+}
+
+/// [`remove_within`] 의 경로 검사. 있는 항목이면 그 메타데이터다.
+#[cfg(test)]
+fn within(limit: &Path, path: &Path) -> Result<std::fs::Metadata, trash::Error> {
     let target = path.display().to_string();
     let parent = path.parent().and_then(|parent| parent.canonicalize().ok());
     let meta = path.symlink_metadata();
@@ -56,15 +70,5 @@ pub(super) fn remove_within(limit: &Path, path: &Path) -> Result<(), trash::Erro
         "a test sent {target} to the trash from outside {}",
         limit.display()
     );
-    let Ok(meta) = meta else {
-        return Err(trash::Error::CouldNotAccess { target });
-    };
-    let removed = if meta.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
-    };
-    removed.map_err(|e| trash::Error::Unknown {
-        description: e.to_string(),
-    })
+    meta.map_err(|_| trash::Error::CouldNotAccess { target })
 }
