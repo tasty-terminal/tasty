@@ -43,6 +43,9 @@ impl KeyMap {
 enum Owner {
     /// 창으로 다시 보냈다.
     Window,
+    /// 창으로 다시 보냈고 X 서버가 그 키를 뗀 것으로 본다. 미룸 판정은 이 행을 세지 않는다. 이미 페이지 창에 와 있던
+    /// 뗌은 창으로 보내고, 다음 누름은 새로 판정한다.
+    WindowReleased,
     /// 창으로 보내야 했지만 보내지 못했다.
     Dropped,
     /// 그 surface 의 페이지가 받았다.
@@ -59,7 +62,8 @@ impl StrayKeys {
     /// surface 가 받은 키 사건의 행선을 정한다. `routes_to_page` 는 그 surface 가 다음 키가 볼 키 쥘 곳인지다.
     /// 눌린 물리 키의 반복·뗌은 누름의 행선을 따른다: 창으로 보낸 키는 어느 페이지에 와도 창으로, 보내지 못한 키는
     /// 버림, 페이지가 받은 키는 그 페이지에 오면 그 페이지다. 그 밖(표에 없거나 다른 페이지가 받은 키)은 새로
-    /// 판정한다. GTK 누름에는 반복 표시가 없어 표에 남은 누름을 반복으로 본다. 뗌은 표에서 지운다.
+    /// 판정한다. GTK 누름에는 반복 표시가 없어 표에 남은 누름을 반복으로 본다. 뗌은 표에서 지운다. 서버가 뗀 것으로
+    /// 본 창 행(`forget_released_window_keys`)의 뗌은 창으로 가고, 누름은 새 누름이다.
     pub(crate) fn route(
         &mut self,
         surface_id: u32,
@@ -69,6 +73,7 @@ impl StrayKeys {
     ) -> StrayRoute {
         let follows = match self.owners.get(&keycode) {
             Some(Owner::Window) => Some(StrayRoute::Window),
+            Some(Owner::WindowReleased) if !press => Some(StrayRoute::Window),
             Some(Owner::Dropped) => Some(StrayRoute::Drop),
             Some(Owner::Page(sid)) if *sid == surface_id => Some(StrayRoute::Page),
             _ => None,
@@ -98,7 +103,10 @@ impl StrayKeys {
     /// 창 키 경로가 그 키의 물리 뗌을 받았다(부모 창이 직접 받은 뗌). 부모가 X focus 를 잃을 때 winit 이 합성한 뗌은
     /// 여기 오지 않는다(키가 아직 눌려 있다). 돌려준 값은 창으로 보낸 키의 뗌이었는지다.
     pub(crate) fn released_in_window(&mut self, keycode: u16) -> bool {
-        self.owners.remove(&keycode) == Some(Owner::Window)
+        matches!(
+            self.owners.remove(&keycode),
+            Some(Owner::Window | Owner::WindowReleased)
+        )
     }
 
     /// 창으로 보낸 키가 아직 눌려 있는지.
@@ -106,13 +114,16 @@ impl StrayKeys {
         self.owners.values().any(|owner| *owner == Owner::Window)
     }
 
-    /// 창으로 보낸 키의 행을 서버의 키 상태에 맞춘다. 눌려 있지 않은 키의 행을 지운다: 그 키의 물리 뗌이 창
-    /// 경로에 오지 않았다(다른 클라이언트의 키보드 잡기 중 뗌, 창에 WebView 가 없는 동안의 뗌 등). 키 상태를 모르면
-    /// (`None`, 조회 실패) 모두 눌려 있지 않은 것으로 본다.
+    /// 창으로 보낸 키의 행을 서버의 키 상태에 맞춘다. 눌려 있지 않은 키의 행을 뗀 것으로 표시한다: 그 키의 물리
+    /// 뗌이 창 경로에 오지 않았거나(다른 클라이언트의 키보드 잡기 중 뗌, 창에 WebView 가 없는 동안의 뗌 등) 페이지
+    /// 창에 와서 아직 처리하지 않았다. 행을 남겨 그 뗌도 창으로 간다. 키 상태를 모르면(`None`, 조회 실패) 모두 눌려
+    /// 있지 않은 것으로 본다.
     pub(crate) fn forget_released_window_keys(&mut self, map: Option<&KeyMap>) {
-        self.owners.retain(|keycode, owner| {
-            *owner != Owner::Window || map.is_some_and(|m| m.is_down(*keycode))
-        });
+        for (keycode, owner) in &mut self.owners {
+            if *owner == Owner::Window && !map.is_some_and(|m| m.is_down(*keycode)) {
+                *owner = Owner::WindowReleased;
+            }
+        }
     }
 
     /// 창이 OS 키 소유를 잃었다. 눌린 키의 뗌이 오지 않을 수 있어 표를 비운다.
@@ -209,7 +220,8 @@ mod tests {
         assert_eq!(keys.route(B, X, true, true), StrayRoute::Page);
     }
 
-    /// 서버 키 상태에 맞추면 눌려 있지 않은 창 행만 지운다. 페이지·버림 행은 남는다. 조회 실패면 창 행을 모두 지운다.
+    /// 서버 키 상태에 맞추면 눌려 있지 않은 창 행만 뗀 것으로 표시한다. 페이지·버림 행은 남는다. 조회 실패면 창 행을
+    /// 모두 뗀 것으로 표시한다. 표시한 행의 뗌은 창으로 가고 표에서 지운다. 누름은 새로 판정한다.
     #[test]
     fn the_server_key_state_forgets_window_keys_that_are_up() {
         const Y: u16 = 29;
@@ -222,11 +234,16 @@ mod tests {
         keys.note_dropped(W);
         keys.forget_released_window_keys(Some(&KeyMap::pressed(&[Y])));
         assert!(keys.holds_window_key(), "Y 는 눌려 있다");
-        assert_eq!(keys.route(C, X, true, true), StrayRoute::Page, "X 는 뗐다");
+        assert_eq!(keys.route(C, X, false, true), StrayRoute::Window, "X 뗌");
+        assert_eq!(keys.route(C, X, false, true), StrayRoute::Page, "지웠다");
+        keys.route(B, X, true, false);
+        keys.forget_released_window_keys(Some(&KeyMap::pressed(&[Y])));
+        assert_eq!(keys.route(C, X, true, true), StrayRoute::Page, "새 누름");
         assert_eq!(keys.route(B, Z, true, false), StrayRoute::Page, "페이지 행");
         assert_eq!(keys.route(B, W, true, true), StrayRoute::Drop, "버림 행");
         keys.forget_released_window_keys(None);
         assert!(!keys.holds_window_key(), "조회 실패");
+        assert!(keys.released_in_window(Y), "창으로 보낸 키의 뗌");
         assert!(KeyMap::pressed(&[Y]).is_down(Y));
         assert!(!KeyMap::pressed(&[Y]).is_down(Z));
         assert!(!KeyMap::pressed(&[255]).is_down(256), "범위 밖");

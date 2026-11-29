@@ -669,8 +669,9 @@ webview만 숨긴다.
 - Linux 엇나간 키: 창으로 다시 보낸 키(`StrayKeys`의 창 행)가 물리적으로 눌려 있지 않다(`WebViewKeyBridge::window_key_held`).
   눌린 동안 주면 그 키의 반복이 페이지 창에 와 다시 창으로 보내며 X focus를 부모로 돌리고 다음 동기화가 다시 주는 왕복이
   생긴다. 창 행이 있으면 판정 때 X 서버 키 상태(`KeyFocusWebView::key_map`, winit 연결의 `XQueryKeymap` 한 왕복)를 물어
-  눌려 있지 않은 키의 행을 지운 뒤 본다(`WebViewKeyBridge::settle_window_keys`). 조회가 실패하면 그 행을 지우고 미루지
-  않는다. 남은 창 행이 있으면 판정하지 않고 미룬다(`WebViewKeyBridge::hold_give`). 미룸이 끝나는 자리는 하나다
+  눌려 있지 않은 키의 행을 뗀 것으로 표시한 뒤 본다(`WebViewKeyBridge::settle_window_keys`). 조회가 실패하면 창 행을 모두
+  뗀 것으로 표시하고 미루지 않는다. 표시한 행은 미룸 판정에 세지 않지만 표에 남아, 이미 페이지 창에 와 아직 처리하지 않은
+  그 키의 뗌은 창으로 가고 행을 지우며, 그 키의 다음 누름은 새로 판정한다. 뗀 것으로 표시하지 않은 창 행이 남아 있으면 판정하지 않고 미룬다(`WebViewKeyBridge::hold_give`). 미룸이 끝나는 자리는 하나다
   (`WebViewKeyBridge::hold_ended`: 미뤘고 창 행이 더 남지 않음). 창 키 경로의 뗌(`App::note_window_key_release`)과 Linux
   펌프마다의 확인(`key_give::held_give_settled`, GTK 사건 처리 뒤, 미루는 동안 남은 창 행을 서버 키 상태로 맞춘다)이 이를
   보고 창을 다시 그려 다음 동기화의 키 쥘 곳에 한 번 준다. 그래서 페이지 창이 받은 뗌이 표를 지우고 창으로 다시 보낸

@@ -1318,6 +1318,74 @@ fn a_failed_key_state_query_does_not_hold_the_give() {
     assert_eq!(l.gives.get(), 2, "조회 실패면 준다");
 }
 
+/// 키 상태가 X 를 뗀 것으로 본 뒤에 X 의 뗌이 키 쥘 곳 L 의 페이지 창에 오면(뗌이 서버에서 처리된 뒤 GTK 콜백 전에
+/// 동기화가 키 상태를 읽음) 그 뗌은 누름처럼 창으로 가고 행은 지워진다. 조회 실패 뒤에도 같다.
+#[test]
+fn a_release_after_the_key_state_shows_it_up_goes_to_the_window() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 64;
+    for keys in [Some(KeyMap::default()), None] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        hold_for_window_key(&mut state, &core, &bridge, &l, X);
+        l.keys.set(keys);
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "keys={keys:?}");
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, false),
+            StrayRoute::Window,
+            "창으로 보낸 누름의 뗌 keys={keys:?}"
+        );
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, false),
+            StrayRoute::Page,
+            "행을 지웠다 keys={keys:?}"
+        );
+    }
+}
+
+/// 키 상태가 X 를 뗀 것으로 본 뒤의 X 누름은 새 누름이다: 키 쥘 곳 L 에 오면 페이지가 받는다(반복으로 보고 창으로
+/// 보내지 않는다).
+#[test]
+fn a_press_after_the_key_state_shows_it_up_is_a_new_press() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 64;
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    l.keys.set(Some(KeyMap::default()));
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(bridge.stray_route(SURFACE_L, X, true), StrayRoute::Page);
+    assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Page);
+}
+
+/// 키 상태가 뗀 것으로 본 행만 남으면 미룸이 끝난다. 펌프의 확인이 한 번 예약하고, 그 행의 뗌이 뒤에 와도 다시
+/// 예약하지 않는다.
+#[test]
+fn only_rows_the_key_state_shows_up_end_the_hold() {
+    use crate::app::webview_sync::key_give::held_give_settled;
+    const X: u16 = 64;
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    l.keys.set(Some(KeyMap::default()));
+    assert!(held_give_settled(&bridge, || l.key_map()), "미룸이 끝났다");
+    assert!(!bridge.window_key_held());
+    assert!(!bridge.note_window_key_release(X), "한 번");
+    assert!(!held_give_settled(&bridge, || l.key_map()), "한 번");
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 2);
+}
+
 /// 미룸이 끝나는 길마다 펌프의 확인(`held_give_settled`)이 다음 동기화를 한 번 예약한다: 페이지 창이 받은 X 뗌이 마지막
 /// 행을 지우고 창으로 다시 보낸 뗌은 창 콜백에 오지 않음(XIM 에 소비), 키 상태가 X 를 뗀 것으로 보임, 창 소유 상실.
 /// 미루는 동안 X 가 눌려 있으면 예약하지 않는다.
