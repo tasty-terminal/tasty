@@ -114,7 +114,9 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 | (b) | `protocol_version` | `crates/tasty-plugin-protocol/Cargo.toml` version |
 | (c) | `manifest_version` | `types.rs` `MANIFEST_VERSION` |
 | (d) | `epaint_version` | `Cargo.lock`의 epaint |
-| (e) | `epaint_patch_tree` | `git rev-parse HEAD:vendor/epaint` |
+| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`) |
+
+(e)축의 사정: 잠금 릴리스는 이 저장소에 있던 epaint 사본(트리 `37251c43…`)으로 빌드됐고, 본체는 지금 같은 패치를 담은 egui 포크 커밋에서 epaint를 받는다([의존성 이슈](dep-issues.md)). 계약 행은 그 포크 출처 하나를 사본 트리에 잇는다. 행이 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_release_tree`가 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 사본과 비교하고 빌드 입력과 잠금 값까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
 
 같은 시험이 집합 두 가지도 본다. `BUILTINS`와 `OFFICIAL_PLUGIN_IDS`는 잠금 파일 전체 id 집합이어야 하고, 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)는 `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true`만 받고, 개발 번들(`scripts/stage-dev-plugins.sh` 기본 경로)은 `--all`로 전부 받는지 호출 옵션을 본다. 잠금 항목과 매니페스트의 `bundle`이 같은지는 픽스처 가드가 본다([호스트 시험 픽스처](#호스트-시험-픽스처)). 받은 매니페스트는 받기 스크립트가 현재 검증기로 읽고, 배포 패키징 호출은 최소 Tasty 버전도 본다([받기 스크립트](#받기-스크립트)). 이 검사는 "이 판이 잠금된 플러그인을 받아들이는가"만 본다. 공개된 옛 Tasty가 새 플러그인을 읽는지는 보지 않는다. 그 안내는 플러그인 쪽 `min_tasty_version`이 키를 아는 판부터 한다.
 

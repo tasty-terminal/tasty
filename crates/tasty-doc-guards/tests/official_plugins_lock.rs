@@ -4,7 +4,7 @@
 //!    sha256·파일 이름·URL 형태가 맞다.
 //! 2. 계약 호환: 잠금 파일이 가리키는 릴리스가 빌드에 쓴 계약 값이 현재 tasty와 같다.
 //!    (a) host_api_version, (b) protocol 크레이트 버전, (c) manifest_version,
-//!    (d) Cargo.lock의 epaint 버전, (e) `HEAD:vendor/epaint` 트리 id.
+//!    (d) Cargo.lock의 epaint 버전, (e) Cargo.lock epaint 출처로 고른 계약 행의 사본 트리 id(`epaint_fork`).
 //! 3. 집합: 호스트 `BUILTINS`의 id 집합과 `OFFICIAL_PLUGIN_IDS`가 잠금 파일 전체 id 집합과 같다.
 //! 4. 배포 집합: 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)는
 //!    `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true` 항목만 받고, 개발 번들

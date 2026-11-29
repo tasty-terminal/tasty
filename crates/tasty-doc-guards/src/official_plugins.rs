@@ -804,7 +804,7 @@ pub fn contract_mismatches(release: &Release, host: &HostContract) -> Vec<String
         "epaint_patch_tree",
         release.epaint_patch_tree.clone(),
         host.epaint_patch_tree.clone(),
-        "git rev-parse HEAD:vendor/epaint",
+        "Cargo.lock epaint 출처의 계약 행(epaint_fork::ACTIVE)",
     );
     out
 }
@@ -867,7 +867,8 @@ pub fn lock_package_version(cargo_lock: &str, name: &str) -> Result<String, Stri
     }
 }
 
-/// 저장소에서 현재 계약 값을 읽는다. `epaint_patch_tree`는 `git rev-parse HEAD:vendor/epaint`다.
+/// 저장소에서 현재 계약 값을 읽는다. `epaint_patch_tree`는 `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리다
+/// ([`crate::epaint_fork`]). 그 출처가 사본과 같은 패치인지는 `epaint_fork`의 대조 시험이 본다.
 pub fn read_host_contract(root: &Path) -> Result<HostContract, String> {
     let read = |rel: &str| {
         std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}를 읽지 못했다: {e}"))
@@ -876,23 +877,14 @@ pub fn read_host_contract(root: &Path) -> Result<HostContract, String> {
     let manifest_version = rust_const_value(&types, "MANIFEST_VERSION")?
         .parse::<i64>()
         .map_err(|e| format!("MANIFEST_VERSION을 정수로 읽지 못했다: {e}"))?;
-    let out = crate::git_env::command("git")
-        .current_dir(root)
-        .args(["rev-parse", "HEAD:vendor/epaint"])
-        .output()
-        .map_err(|e| format!("git rev-parse를 실행하지 못했다: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git rev-parse HEAD:vendor/epaint 실패: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
+    let cargo_lock = read("Cargo.lock")?;
+    let row = crate::epaint_fork::select_row(&cargo_lock)?;
     Ok(HostContract {
         host_api_version: rust_const_value(&types, "HOST_API_VERSION")?,
         protocol_version: package_version(&read("crates/tasty-plugin-protocol/Cargo.toml")?)?,
         manifest_version,
-        epaint_version: lock_package_version(&read("Cargo.lock")?, "epaint")?,
-        epaint_patch_tree: String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        epaint_version: lock_package_version(&cargo_lock, "epaint")?,
+        epaint_patch_tree: row.vendor_tree.to_string(),
     })
 }
 

@@ -63,6 +63,9 @@ pub mod sha256;
 /// 공식 플러그인 잠금 파일의 형식·생성·검사·계약 대조. `official-plugins` bin과 가드가 쓴다.
 pub mod official_plugins;
 
+/// 공식 플러그인 계약 (e)축: Cargo.lock 의 포크 epaint 출처를 사본 트리에 잇고 Git 객체로 대조한다.
+pub mod epaint_fork;
+
 /// 플러그인 매니페스트 최상위 id·version·bundle을 TOML 스캐너 레코드로 읽는다.
 pub mod plugin_manifest_scan;
 

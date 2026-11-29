@@ -1188,7 +1188,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.31.1"
-source = "git+https://github.com/zilhak/egui.git?rev=5f4480c8d453c12347274ebcf790ea4639f4d196#5f4480c8d453c12347274ebcf790ea4639f4d196"
+source = "git+https://github.com/zilhak/egui.git?rev=68b3f02d85de99ac7a87e605566370c7653c3f78#68b3f02d85de99ac7a87e605566370c7653c3f78"
 dependencies = [
  "ahash",
  "bitflags 2.13.2",
@@ -1347,6 +1347,7 @@ checksum = "c7f84e12ccf0a7ddc17a6c41c93326024c42920d7ee630d04950e6926645c0fe"
 [[package]]
 name = "epaint"
 version = "0.31.1"
+source = "git+https://github.com/zilhak/egui.git?rev=68b3f02d85de99ac7a87e605566370c7653c3f78#68b3f02d85de99ac7a87e605566370c7653c3f78"
 dependencies = [
  "ab_glyph",
  "ahash",
