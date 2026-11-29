@@ -1291,7 +1291,7 @@ fn a_window_key_released_where_the_window_cannot_see_it_ends_the_hold() {
 /// 마지막 WebView 를 닫은 동안 다른 앱에서 X 를 떼면 뗌은 오지 않고 표는 창에 남는다. 새 html pane 이 처음 Owned 로
 /// 보인 동기화가 키 상태로 X 행을 뗀 것으로 표시하고, 그 뒤 GTK 펌프가 끝나 다음 동기화가 그 pane 에 준다.
 #[test]
-fn a_window_key_released_while_no_webview_is_open_does_not_hold_the_next_pane() {
+fn a_window_key_released_while_no_webview_is_open_gives_the_next_pane_after_a_gtk_pump() {
     const X: u16 = 64;
     let (mut state, mut session) = defs_scene();
     let bridge = bridge();
@@ -1326,7 +1326,7 @@ fn a_window_key_released_while_no_webview_is_open_does_not_hold_the_next_pane() 
 
 /// 키 상태 조회가 실패하면 창 행을 뗀 것으로 보고, 그 뒤 GTK 펌프가 끝나 다음 동기화가 판정한다.
 #[test]
-fn a_failed_key_state_query_does_not_hold_the_give() {
+fn a_failed_key_state_query_gives_after_a_gtk_pump() {
     const X: u16 = 64;
     let (mut state, mut session) = defs_scene();
     let bridge = bridge();
