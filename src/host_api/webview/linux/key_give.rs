@@ -253,3 +253,13 @@ impl super::PlatformWebView {
         false
     }
 }
+
+/// GDK 연결을 X 서버와 맞춘다(`gdk_display_sync`, 한 왕복). 서버가 이미 처리한 사건이 GDK 대기열에 들어와 바로 뒤의
+/// GTK 펌프가 처리한다. GTK 를 초기화하지 않았으면 아무것도 하지 않는다.
+pub fn sync_gdk_with_server() {
+    if gtk::is_initialized_main_thread()
+        && let Some(display) = gtk::gdk::Display::default()
+    {
+        display.sync();
+    }
+}

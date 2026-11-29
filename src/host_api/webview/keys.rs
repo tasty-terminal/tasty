@@ -582,7 +582,7 @@ impl WebViewKeyBridge {
     }
 
     /// 미룬 주기를 이제 판정할 수 있는지: 미뤘고 창으로 보낸 키가 더 눌려 있지 않다(그 키의 뗌·창 소유 상실로 행이
-    /// 지워졌든, 서버 키 상태가 뗀 것으로 보였든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
+    /// 지워졌든, 서버 키 상태가 뗀 것으로 보인 뒤 시작한 GTK 펌프가 끝났든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
     #[cfg(any(target_os = "linux", test))]
     pub fn hold_ended(&self) -> bool {
         !self.stray.borrow().holds_window_key() && self.give_held.replace(false)
@@ -601,6 +601,25 @@ impl WebViewKeyBridge {
     #[cfg(any(target_os = "linux", test))]
     pub fn window_key_held(&self) -> bool {
         self.stray.borrow().holds_window_key()
+    }
+
+    /// 서버가 뗀 것으로 본 창 행이 그 뒤 시작할 GTK 펌프를 기다리는지(`StrayKeys::awaits_gtk_pump`). 그러면 펌프가
+    /// 시작할 때 GDK 연결을 서버와 맞춘다.
+    #[cfg(target_os = "linux")]
+    pub fn awaits_gtk_pump(&self) -> bool {
+        self.stray.borrow().awaits_gtk_pump()
+    }
+
+    /// GTK 펌프(서버와 맞춘 GDK 대기 사건을 모두 처리하는 한 번)를 시작한다(`StrayKeys::begin_gtk_pump`).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn begin_gtk_pump(&self) {
+        self.stray.borrow_mut().begin_gtk_pump();
+    }
+
+    /// 시작한 GTK 펌프가 끝났다(`StrayKeys::end_gtk_pump`).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn end_gtk_pump(&self) {
+        self.stray.borrow_mut().end_gtk_pump();
     }
 
     /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 엇나간 키 표를 비운다. 미룬 주기는 `hold_ended` 가 끝낸다.

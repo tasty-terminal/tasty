@@ -43,9 +43,10 @@ impl KeyMap {
 enum Owner {
     /// 창으로 다시 보냈다.
     Window,
-    /// 창으로 다시 보냈고 X 서버가 그 키를 뗀 것으로 본다. 미룸 판정은 이 행을 세지 않는다. 이미 페이지 창에 와 있던
-    /// 뗌은 창으로 보내고, 다음 누름은 새로 판정한다.
-    WindowReleased,
+    /// 창으로 다시 보냈고 X 서버가 그 키를 뗀 것으로 본다. 값은 그때까지 시작한 GTK 펌프 수다. 그 뒤 시작한 펌프
+    /// 하나가 끝날 때까지는 창으로 보낸 키가 눌린 것으로 센다(그 뗌이 페이지 창에 와 있을 수 있다). 이 행의 뗌은
+    /// 창으로 보내고, 다음 누름은 새로 판정한다.
+    WindowReleased(u64),
     /// 창으로 보내야 했지만 보내지 못했다.
     Dropped,
     /// 그 surface 의 페이지가 받았다.
@@ -56,6 +57,12 @@ enum Owner {
 #[derive(Debug, Default)]
 pub(crate) struct StrayKeys {
     owners: HashMap<u16, Owner>,
+    /// 시작한 GTK 펌프 수(`begin_gtk_pump`).
+    pumps_begun: u64,
+    /// 끝난 GTK 펌프 가운데 마지막 것의 번호(`end_gtk_pump`).
+    pumps_done: u64,
+    /// 진행 중인 GTK 펌프의 번호.
+    pump_in_progress: Option<u64>,
 }
 
 impl StrayKeys {
@@ -73,7 +80,7 @@ impl StrayKeys {
     ) -> StrayRoute {
         let follows = match self.owners.get(&keycode) {
             Some(Owner::Window) => Some(StrayRoute::Window),
-            Some(Owner::WindowReleased) if !press => Some(StrayRoute::Window),
+            Some(Owner::WindowReleased(_)) if !press => Some(StrayRoute::Window),
             Some(Owner::Dropped) => Some(StrayRoute::Drop),
             Some(Owner::Page(sid)) if *sid == surface_id => Some(StrayRoute::Page),
             _ => None,
@@ -105,23 +112,52 @@ impl StrayKeys {
     pub(crate) fn released_in_window(&mut self, keycode: u16) -> bool {
         matches!(
             self.owners.remove(&keycode),
-            Some(Owner::Window | Owner::WindowReleased)
+            Some(Owner::Window | Owner::WindowReleased(_))
         )
     }
 
-    /// 창으로 보낸 키가 아직 눌려 있는지.
+    /// 창으로 보낸 키가 아직 눌려 있는지. 서버가 뗀 것으로 본 행은 그 뒤 시작한 GTK 펌프가 끝날 때까지 센다.
     pub(crate) fn holds_window_key(&self) -> bool {
-        self.owners.values().any(|owner| *owner == Owner::Window)
+        self.owners.values().any(|owner| match owner {
+            Owner::Window => true,
+            Owner::WindowReleased(begun) => self.awaits_pump(*begun),
+            _ => false,
+        })
+    }
+
+    /// 서버가 뗀 것으로 본 행 가운데 그 뒤 시작한 GTK 펌프를 아직 기다리는 행이 있는지.
+    pub(crate) fn awaits_gtk_pump(&self) -> bool {
+        self.owners
+            .values()
+            .any(|owner| matches!(owner, Owner::WindowReleased(begun) if self.awaits_pump(*begun)))
+    }
+
+    /// `begun` 개의 펌프를 시작한 뒤 표시한 행이 그 뒤 시작한 펌프의 끝을 아직 보지 못했는지.
+    fn awaits_pump(&self, begun: u64) -> bool {
+        self.pumps_done <= begun
+    }
+
+    /// GTK 펌프(서버와 맞춘 GDK 대기 사건을 모두 처리하는 한 번)를 시작한다.
+    pub(crate) fn begin_gtk_pump(&mut self) {
+        self.pumps_begun += 1;
+        self.pump_in_progress = Some(self.pumps_begun);
+    }
+
+    /// 시작한 GTK 펌프가 끝났다. 그 펌프 시작 전에 뗀 것으로 표시한 행은 더 세지 않는다.
+    pub(crate) fn end_gtk_pump(&mut self) {
+        if let Some(pump) = self.pump_in_progress.take() {
+            self.pumps_done = pump;
+        }
     }
 
     /// 창으로 보낸 키의 행을 서버의 키 상태에 맞춘다. 눌려 있지 않은 키의 행을 뗀 것으로 표시한다: 그 키의 물리
     /// 뗌이 창 경로에 오지 않았거나(다른 클라이언트의 키보드 잡기 중 뗌, 창에 WebView 가 없는 동안의 뗌 등) 페이지
-    /// 창에 와서 아직 처리하지 않았다. 행을 남겨 그 뗌도 창으로 간다. 키 상태를 모르면(`None`, 조회 실패) 모두 눌려
-    /// 있지 않은 것으로 본다.
+    /// 창에 와서 아직 처리하지 않았다. 행을 남겨 그 뗌도 창으로 가고, 그 뒤 시작한 GTK 펌프가 끝날 때까지는 눌린 것으로
+    /// 센다(`holds_window_key`). 키 상태를 모르면(`None`, 조회 실패) 모두 눌려 있지 않은 것으로 본다.
     pub(crate) fn forget_released_window_keys(&mut self, map: Option<&KeyMap>) {
         for (keycode, owner) in &mut self.owners {
             if *owner == Owner::Window && !map.is_some_and(|m| m.is_down(*keycode)) {
-                *owner = Owner::WindowReleased;
+                *owner = Owner::WindowReleased(self.pumps_begun);
             }
         }
     }
@@ -242,10 +278,38 @@ mod tests {
         assert_eq!(keys.route(B, Z, true, false), StrayRoute::Page, "페이지 행");
         assert_eq!(keys.route(B, W, true, true), StrayRoute::Drop, "버림 행");
         keys.forget_released_window_keys(None);
-        assert!(!keys.holds_window_key(), "조회 실패");
+        assert!(keys.holds_window_key(), "조회 실패: 펌프 전");
+        keys.begin_gtk_pump();
+        keys.end_gtk_pump();
+        assert!(!keys.holds_window_key(), "조회 실패: 펌프 뒤");
         assert!(keys.released_in_window(Y), "창으로 보낸 키의 뗌");
         assert!(KeyMap::pressed(&[Y]).is_down(Y));
         assert!(!KeyMap::pressed(&[Y]).is_down(Z));
         assert!(!KeyMap::pressed(&[255]).is_down(256), "범위 밖");
+    }
+
+    /// 서버가 뗀 것으로 본 행은 그 뒤 시작한 GTK 펌프가 끝날 때까지 눌린 것으로 센다. 표시 전에 시작한 펌프의 끝은
+    /// 세지 않는다.
+    #[test]
+    fn a_row_the_server_shows_up_waits_for_a_gtk_pump_begun_after_it() {
+        let mut keys = StrayKeys::default();
+        assert_eq!(keys.route(B, X, true, false), StrayRoute::Window);
+        keys.begin_gtk_pump();
+        keys.forget_released_window_keys(Some(&KeyMap::default()));
+        assert!(keys.holds_window_key() && keys.awaits_gtk_pump());
+        keys.end_gtk_pump();
+        assert!(keys.holds_window_key(), "표시 전에 시작한 펌프");
+        keys.begin_gtk_pump();
+        assert!(keys.holds_window_key(), "펌프 중");
+        keys.end_gtk_pump();
+        assert!(
+            !keys.holds_window_key() && !keys.awaits_gtk_pump(),
+            "표시 뒤 시작한 펌프의 끝"
+        );
+        assert_eq!(
+            keys.route(C, X, false, true),
+            StrayRoute::Window,
+            "늦은 뗌도 창으로"
+        );
     }
 }

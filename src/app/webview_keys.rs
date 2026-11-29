@@ -78,9 +78,23 @@ impl App {
     /// 한 번의 처리에 [WebView B 누름, B 편집 키]가 함께 들어도 누름 알림이 키 쥘 곳을 게시한 뒤 키 신호가 판정한다.
     /// 키·포커스를 전달하는 호스트 루프 두 자리(`pump_webview_key_events`, `poll_tray_menu_events`)가 이 함수를
     /// 부른다. halt 펌프(`halted_webview_paint_deadline`)는 입력을 전달하지 않으므로 소비하지 않는 펌프를 쓴다.
+    ///
+    /// 펌프 한 번의 시작과 끝을 창마다 엇나간 키 표에 알린다(`WebViewKeyBridge::begin_gtk_pump`). 서버 키 상태가 뗀
+    /// 것으로 본 창 행은 그 뒤 시작한 펌프가 끝날 때까지 OS 키 포커스 주기를 미루게 한다. 그 행이 있으면 펌프 앞에서
+    /// GDK 연결을 서버와 맞춰(`sync_gdk_with_server`) 서버가 이미 처리한 그 키의 뗌을 이 펌프가 받게 한다.
     #[cfg(target_os = "linux")]
     pub(crate) fn pump_gtk_events(&mut self) {
+        let mains = || self.view.views.values().filter_map(|w| w.as_main());
+        if mains().any(|main| main.webview_key_bridge.awaits_gtk_pump()) {
+            crate::webview::sync_gdk_with_server();
+        }
+        for main in mains() {
+            main.webview_key_bridge.begin_gtk_pump();
+        }
         crate::system_tray::pump_gtk_events_each(|| self.consume_webview_focus_requests());
+        for main in self.view.views.values().filter_map(|w| w.as_main()) {
+            main.webview_key_bridge.end_gtk_pump();
+        }
     }
 
     /// WebView 가 있는 창마다 키 쥘 곳을 다리에 게시한다(`key_release::publish_key_holder`). 창 이벤트(winit 키·누름)

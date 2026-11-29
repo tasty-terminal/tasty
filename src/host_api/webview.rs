@@ -55,6 +55,8 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::PlatformWebView;
+#[cfg(target_os = "linux")]
+pub use linux::sync_gdk_with_server;
 #[cfg(target_os = "macos")]
 pub use macos::PlatformWebView;
 

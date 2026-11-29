@@ -32,6 +32,7 @@ mod content_filter;
 pub(super) mod direct_paths;
 mod edit;
 mod key_give;
+pub use key_give::sync_gdk_with_server;
 mod key_press;
 mod key_replay;
 mod navigation_policy;

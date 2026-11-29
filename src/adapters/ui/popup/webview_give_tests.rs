@@ -1253,9 +1253,18 @@ fn hold_for_window_key(
     assert!(bridge.give_is_held());
 }
 
+/// GTK 펌프 한 번: 시작, 그 사이 GTK 사건(`events`), 끝. 그 뒤 펌프의 미룸 확인(`held_give_settled`)이 다음 동기화를
+/// 예약하는지 돌려준다.
+fn gtk_pump(bridge: &WebViewKeyBridge, l: &FakeWebView, events: impl FnOnce()) -> bool {
+    bridge.begin_gtk_pump();
+    events();
+    bridge.end_gtk_pump();
+    crate::app::webview_sync::key_give::held_give_settled(bridge, || l.key_map())
+}
+
 /// 미룸의 근거는 X 서버의 키 상태다. X 의 물리 뗌이 창 경로에 오지 않았어도(창 관리자의 키보드 잡기 중 뗌, 다른
-/// 앱에서 뗀 뒤 같은 창으로 돌아옴) 키 상태에 X 가 없으면 다음 동기화가 L 에 준다. 키 상태에 X 가 있으면 미룸을
-/// 이어 간다.
+/// 앱에서 뗀 뒤 같은 창으로 돌아옴) 키 상태에 X 가 없으면, 그 뒤 GTK 펌프가 끝나 다음 동기화가 L 에 준다. 키 상태에
+/// X 가 있으면 미룸을 이어 간다.
 #[test]
 fn a_window_key_released_where_the_window_cannot_see_it_ends_the_hold() {
     const X: u16 = 64;
@@ -1270,6 +1279,9 @@ fn a_window_key_released_where_the_window_cannot_see_it_ends_the_hold() {
             l.keys.set(Some(KeyMap::default()));
         }
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 1, "같은 동기화에서 주지 않는다 up={up}");
+        assert_eq!(gtk_pump(&bridge, &l, || {}), up, "펌프 뒤 미룸 끝 up={up}");
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         let expected = if up { 2 } else { 1 };
         assert_eq!(l.gives.get(), expected, "키 상태로 판정한다 up={up}");
         assert_eq!(bridge.window_key_held(), !up, "up={up}");
@@ -1277,7 +1289,7 @@ fn a_window_key_released_where_the_window_cannot_see_it_ends_the_hold() {
 }
 
 /// 마지막 WebView 를 닫은 동안 다른 앱에서 X 를 떼면 뗌은 오지 않고 표는 창에 남는다. 새 html pane 이 처음 Owned 로
-/// 보인 동기화가 키 상태로 X 행을 지우고 그 pane 에 준다.
+/// 보인 동기화가 키 상태로 X 행을 뗀 것으로 표시하고, 그 뒤 GTK 펌프가 끝나 다음 동기화가 그 pane 에 준다.
 #[test]
 fn a_window_key_released_while_no_webview_is_open_does_not_hold_the_next_pane() {
     const X: u16 = 64;
@@ -1299,11 +1311,20 @@ fn a_window_key_released_while_no_webview_is_open_does_not_hold_the_next_pane() 
         &[(SURFACE_L, &fresh)],
         &[SURFACE_L],
     );
+    assert_eq!(fresh.gives.get(), 0, "같은 동기화에서 주지 않는다");
+    assert!(gtk_pump(&bridge, &fresh, || {}), "펌프 뒤 미룸 끝");
+    sync(
+        &mut state,
+        &core,
+        &bridge,
+        &[(SURFACE_L, &fresh)],
+        &[SURFACE_L],
+    );
     assert_eq!(fresh.gives.get(), 1, "새 pane 에 준다");
     assert!(!bridge.window_key_held());
 }
 
-/// 키 상태 조회가 실패하면 미루지 않고 판정한다.
+/// 키 상태 조회가 실패하면 창 행을 뗀 것으로 보고, 그 뒤 GTK 펌프가 끝나 다음 동기화가 판정한다.
 #[test]
 fn a_failed_key_state_query_does_not_hold_the_give() {
     const X: u16 = 64;
@@ -1315,11 +1336,15 @@ fn a_failed_key_state_query_does_not_hold_the_give() {
     hold_for_window_key(&mut state, &core, &bridge, &l, X);
     l.keys.set(None);
     sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 1, "같은 동기화에서 주지 않는다");
+    assert!(gtk_pump(&bridge, &l, || {}), "펌프 뒤 미룸 끝");
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 2, "조회 실패면 준다");
 }
 
-/// 키 상태가 X 를 뗀 것으로 본 뒤에 X 의 뗌이 키 쥘 곳 L 의 페이지 창에 오면(뗌이 서버에서 처리된 뒤 GTK 콜백 전에
-/// 동기화가 키 상태를 읽음) 그 뗌은 누름처럼 창으로 가고 행은 지워진다. 조회 실패 뒤에도 같다.
+/// 키 상태가 X 를 뗀 것으로 본 동기화는 아직 주지 않는다(그 뗌이 키 쥘 곳 L 의 페이지 창에 와 있을 수 있다). 그 뒤
+/// GTK 펌프가 L 에 온 X 뗌을 처리하면 그 뗌은 누름처럼 창으로 가고 행은 지워진다. 그 펌프 끝에 미룸이 끝나 다음 동기화가
+/// 한 번 준다. 창으로 다시 보낼 때 X focus 는 아직 부모다. 조회 실패 뒤에도 같다.
 #[test]
 fn a_release_after_the_key_state_shows_it_up_goes_to_the_window() {
     use crate::webview::StrayRoute;
@@ -1333,12 +1358,21 @@ fn a_release_after_the_key_state_shows_it_up_goes_to_the_window() {
         hold_for_window_key(&mut state, &core, &bridge, &l, X);
         l.keys.set(keys);
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
-        assert_eq!(l.gives.get(), 2, "keys={keys:?}");
         assert_eq!(
-            bridge.stray_route(SURFACE_L, X, false),
-            StrayRoute::Window,
-            "창으로 보낸 누름의 뗌 keys={keys:?}"
+            l.gives.get(),
+            1,
+            "같은 동기화에서 주지 않는다 keys={keys:?}"
         );
+        let settled = gtk_pump(&bridge, &l, || {
+            assert_eq!(
+                bridge.stray_route(SURFACE_L, X, false),
+                StrayRoute::Window,
+                "창으로 보낸 누름의 뗌 keys={keys:?}"
+            );
+        });
+        assert!(settled, "펌프 끝에 미룸 끝 keys={keys:?}");
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "뒤 동기화에서 한 번 keys={keys:?}");
         assert_eq!(
             bridge.stray_route(SURFACE_L, X, false),
             StrayRoute::Page,
@@ -1365,10 +1399,43 @@ fn a_press_after_the_key_state_shows_it_up_is_a_new_press() {
     assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Page);
 }
 
-/// 키 상태가 뗀 것으로 본 행만 남으면 미룸이 끝난다. 펌프의 확인이 한 번 예약하고, 그 행의 뗌이 뒤에 와도 다시
-/// 예약하지 않는다.
+/// 키 상태가 뗀 것으로 본 행만 남고 그 뒤 GTK 펌프에 그 키의 뗌이 오지 않으면(입력기 소비, 다른 클라이언트의 잡기)
+/// 그 펌프 끝에 미룸이 끝나 다음 동기화를 한 번 예약하고, 다음 동기화가 한 번 준다. 조회 실패에서도 같다.
 #[test]
 fn only_rows_the_key_state_shows_up_end_the_hold() {
+    use crate::app::webview_sync::key_give::held_give_settled;
+    const X: u16 = 64;
+    for keys in [Some(KeyMap::default()), None] {
+        let (mut state, mut session) = defs_scene();
+        let bridge = bridge();
+        let l = FakeWebView::default();
+        let engine = session.borrow_mut();
+        let core = engine.read();
+        hold_for_window_key(&mut state, &core, &bridge, &l, X);
+        l.keys.set(keys);
+        assert!(
+            !held_give_settled(&bridge, || l.key_map()),
+            "펌프 전 keys={keys:?}"
+        );
+        assert!(bridge.window_key_held(), "펌프 전 keys={keys:?}");
+        assert!(
+            gtk_pump(&bridge, &l, || {}),
+            "펌프 끝에 미룸 끝 keys={keys:?}"
+        );
+        assert!(!bridge.window_key_held());
+        assert!(!bridge.note_window_key_release(X), "한 번");
+        assert!(!held_give_settled(&bridge, || l.key_map()), "한 번");
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "keys={keys:?}");
+        sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+        assert_eq!(l.gives.get(), 2, "keys={keys:?}");
+    }
+}
+
+/// 키 상태를 읽기 전부터 돌던 GTK 펌프의 끝은 미룸을 끝내지 않는다. 그 펌프는 키 상태가 본 뗌을 아직 받지 못했을 수
+/// 있다. 키 상태를 읽은 뒤 시작한 펌프가 끝나야 끝난다.
+#[test]
+fn a_gtk_pump_begun_before_the_key_state_does_not_end_the_hold() {
     use crate::app::webview_sync::key_give::held_give_settled;
     const X: u16 = 64;
     let (mut state, mut session) = defs_scene();
@@ -1377,11 +1444,15 @@ fn only_rows_the_key_state_shows_up_end_the_hold() {
     let engine = session.borrow_mut();
     let core = engine.read();
     hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    bridge.begin_gtk_pump();
     l.keys.set(Some(KeyMap::default()));
-    assert!(held_give_settled(&bridge, || l.key_map()), "미룸이 끝났다");
-    assert!(!bridge.window_key_held());
-    assert!(!bridge.note_window_key_release(X), "한 번");
-    assert!(!held_give_settled(&bridge, || l.key_map()), "한 번");
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    bridge.end_gtk_pump();
+    assert!(
+        !held_give_settled(&bridge, || l.key_map()),
+        "키 상태 전에 시작한 펌프"
+    );
+    assert!(gtk_pump(&bridge, &l, || {}), "키 상태 뒤 시작한 펌프");
     sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 2);
 }
@@ -1409,7 +1480,12 @@ fn every_end_of_the_hold_schedules_one_sync() {
             "page_release" => {
                 assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Window);
             }
-            "key_state" => l.keys.set(Some(KeyMap::default())),
+            "key_state" => {
+                l.keys.set(Some(KeyMap::default()));
+                assert!(!held_give_settled(&bridge, || l.key_map()), "펌프 전");
+                bridge.begin_gtk_pump();
+                bridge.end_gtk_pump();
+            }
             _ => {
                 l.sample.set(WindowSample::NotOwned);
                 sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
