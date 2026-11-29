@@ -31,7 +31,6 @@ const ALLOWLIST: &[(&str, &[&str])] = &[
     ),
     ("scripts/check-allow-reason.sh", &["P7"]),
     ("vendor/tiny_http/src/response.rs", &["P7"]),
-    ("vendor/epaint/src/stats.rs", &["P7"]),
 ];
 
 /// 탐지 패턴 표 — (id, 설명, 판정 함수). 한 줄에 대해 **전부** 돌린다.

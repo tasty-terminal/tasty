@@ -74,24 +74,28 @@ tiny_http = { path = "vendor/tiny_http" }
 - 전환 조건: 상류가 요청 단위로 잔여 body 를 읽지 않고 연결을 닫는 공개 API 를 릴리스 → 사본과 `[patch.crates-io]` 줄을 지우고 그 API 로 옮긴다. 옮긴 뒤 `src/webhook/listener_body_tests.rs` 의 `raw_oversize_*` 시험 넷(413)과 `raw_blocked_source_is_closed_without_draining`(429)이 통과해야 한다 — 뒤의 것은 이름 패턴이 달라 `raw_oversize_*` 로 걸리지 않는다.
 - RustSec 에 `tiny_http` 권고가 붙으면 사본에 수정을 옮기거나 상류 새 버전 위에 패치를 다시 얹는다.
 
-## `epaint` — 레포 사본 + 최소 패치 (글리프가 atlas보다 클 때 패닉)
+<a id="epaint-포크-패치"></a>
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 epaint 를 레포 안의 사본에 핀:
+## `epaint` — egui 포크의 패치 (글리프가 atlas보다 클 때 패닉)
+
+`Cargo.toml` 의 `[patch.crates-io]` 가 epaint 를 egui 와 같은 포크 커밋에 핀:
 
 ```toml
-epaint = { path = "vendor/epaint" }
+epaint = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87e605566370c7653c3f78" }
 ```
 
-- **왜 사본인가**: 상류 0.31.1 은 글리프가 글꼴 atlas 보다 크면 패닉한다. 파일을 미리 판정해서는 막을 수 없다. 패닉 여부가 글자 크기·배율·앞서 그린 글자에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 글리프를 만드는 지점에서 그 글자만 비우는 패치다. 사본 범위와 패치 내용은 [`vendor/epaint/PATCHES.md`](../../vendor/epaint/PATCHES.md).
-- **적용 범위**: `[patch.crates-io]` 는 이 workspace 의 빌드에만 적용된다. `tasty-official-plugins` 레포는 자기 workspace 로 빌드하며, 그 레포 루트 `Cargo.toml`의 `[patch.crates-io]`가 epaint 를 이 저장소의 고정 커밋(git `rev`)으로 받아 같은 사본으로 빌드한다. 사본을 지울 때는 그 레포의 항목도 상류로 함께 돌린다.
-- **egui 를 올릴 때**: 사본도 함께 옮긴다. `Cargo.lock` 의 epaint 판이 사본과 어긋나면 `[patch]` 가 쓰이지 않으므로 `crates/tasty-egui-theme/tests/oversized_glyphs.rs` 를 같이 돌린다.
-- **라벨 글꼴 family**: 사본은 `MONO_LINE_SANS_FAMILY`도 제공한다. `tasty_ui_widgets::label_font`가 ja·zh-Hans에서 쓴다. 사본을 지우려면 이 기능을 옮길 곳도 있어야 한다. 상류 epaint로는 이 이름이 등록되지 않은 family라 패닉한다.
-- **사본을 지울 수 있는 조건**: 상류 epaint 가 폭·높이가 큰 글리프와 atlas 넘침 뒤 되돌림에서 패닉하지 않고, 이미지 높이가 GPU 텍스처 한도를 넘지 않으며, 위 시험의 입력을 사본 없이 통과할 때. 상류로 확인할 때는 사본에만 있는 `can_always_allocate` 를 부르는 시험 2개(`the_limits_are_the_atlas_width_and_half_of_it`, `any_order_of_allowed_sizes_stays_in_bounds`)를 먼저 뺀다. 조건을 만족하면 `vendor/epaint`, `[patch.crates-io]` 항목, 저장소 `exclude` 항목, `no_todo_file_citation` 의 예외 줄, 이 두 시험을 함께 지운다. epaint 0.36.1 에는 같은 assert, 커서 되돌림, 높이 증가 조건이 있다(코드 읽기).
-- **상류와의 차이를 재는 방법**: crates.io 묶음과 비교한다. `vendor/epaint/src/text/font.rs`, `vendor/epaint/src/text/fonts.rs`, `vendor/epaint/src/text/mod.rs`, `vendor/epaint/src/texture_atlas.rs` 만 달라야 한다.
-
-  ```bash
-  diff -r "$(ls -d ~/.cargo/registry/src/*/epaint-0.31.1)/src" vendor/epaint/src
-  ```
+- **왜 패치인가**: 상류 0.31.1 은 글리프가 글꼴 atlas 보다 크면 패닉한다. 파일을 미리 판정해서는 막을 수 없다. 패닉 여부가 글자 크기·배율·앞서 그린 글자에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 글리프를 만드는 지점에서 그 글자만 비우는 패치다. 예전에는 이 저장소의 사본(`vendor/epaint`)이었고, 같은 내용을 포크의 `tasty/epaint-patches-20261130` 브랜치로 옮겼다. 포크 커밋은 패치마다 하나이고 메시지와 주석에 `Tasty patch: not part of upstream` 표지가 있다.
+- **포크가 담은 epaint 패치** (상류 `1669e52a7c` 의 epaint 크레이트 기준, 바뀐 곳은 그 `src` 아래 `texture_atlas.rs`, `text/font.rs`, `text/fonts.rs`, `text/mod.rs`):
+  - 담을 수 없는 글리프 비우기. 상류는 폭이 atlas 보다 크면 `TextureAtlas::allocate` 의 assert 에서, 높이가 넘치면 커서를 이미지 높이의 3분의 1로 되돌린 뒤 `text/font.rs` 의 쓰기나 `take_delta` 의 region 에서 패닉한다. `TextureAtlas::can_always_allocate` 가 폭은 atlas 폭까지, 높이는 atlas 폭 이하의 가장 큰 2의 거듭제곱의 절반까지 허용하고(atlas 폭 2048 이면 2048×1024), `FontImpl::allocate_glyph` 가 `allocate` 전에 이 판정을 부른다. 통과하지 못한 글리프는 `UvRect::default()` 로 비우고 advance 를 1em 이하로 줄인다. 원래 advance 를 두면 수만 pt 가 되어 같은 줄의 나머지가 창 밖으로 밀린다. epaint 의 `log` feature 가 켜진 빌드는 경고 로그도 남긴다. 판정을 상태에 맞추지 않고 크기만 보므로 같은 글자가 앞서 그린 글자에 따라 비거나 그려지지 않는다.
+  - atlas 이미지 높이 상한. 상류는 행이 이미지 높이에 정확히 맞으면 이미지를 두 배로 늘리고 넘침 판정 한도도 함께 올라가, 판정을 통과한 크기만으로 이미지 높이가 GPU 텍스처 한도를 넘을 수 있다. `resize_to_min_height` 는 이미지 높이가 폭에 이르면 더 늘리지 않는다. `allocate` 는 필요 높이가 `max(이미지 높이, 폭)` 이하일 때만 이 함수를 부르므로 글리프는 계속 이미지 안에 들어간다.
+  - `MONO_LINE_SANS_FAMILY`. `tasty_ui_widgets::label_font` 가 ja·zh-Hans 에서 쓰는 family 다. 등록 없이 Proportional 체인을 쓰고, 체인의 글꼴마다 같은 크기 Monospace 첫 글꼴의 행 높이와 ascent 를 주며, 그 Monospace 글꼴을 체인 끝에 더한다(`FontImpl::with_line_box_of`, 글리프 캐시는 따로라 같은 글자가 atlas 에 한 번 더 들어간다). 상류 epaint 로는 이 이름이 등록되지 않은 family 라 패닉한다.
+  - 패치가 바꾸지 않는 것: 허용 크기 안의 글리프가 atlas 를 넘치게 하면 상류와 같이 앞선 글리프 자리를 덮어쓰고 다음 프레임에 atlas 를 다시 만든다. 공개 타입은 그대로이고 `TextureAtlas` 메서드 하나와 상수 하나가 늘었다. egui-mesh 채널의 와이어 형식에 닿지 않는다.
+- **적용 범위**: `[patch.crates-io]` 는 이 workspace 의 빌드에만 적용된다. `tasty-official-plugins` 레포는 자기 workspace 로 빌드하며, 그 레포 루트 `Cargo.toml`의 `[patch.crates-io]`가 epaint 를 이 저장소의 옛 고정 커밋(git `rev`)에 있던 사본으로 받는다. 그 커밋은 계속 유효하다. 그 사본과 포크가 같은 패치라는 것은 doc-guards 의 `epaint_fork` 대조 시험이 본다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)).
+- **시험**: `crates/tasty-egui-theme/tests/oversized_glyphs.rs` 가 앞의 두 패치를, `crates/tasty-ui-widgets/src/label_font.rs` 의 시험이 `MONO_LINE_SANS_FAMILY` 의 행 높이·baseline·글자 폭을 잰다.
+- **egui 를 올릴 때**: 포크 브랜치에서 이 패치들을 새 판 위로 옮긴다. `Cargo.lock` 의 epaint 판이 포크와 어긋나면 `[patch]` 가 쓰이지 않으므로 위 시험을 같이 돌린다. 포크 rev 를 바꾸면 `epaint_fork` 의 계약 행도 바꾼다.
+- **빌드 입력 대조**: 계약 행에 적은 포크 epaint 크레이트의 `Cargo.toml`·포크 루트 `Cargo.toml` blob 은, workspace 상속을 푼 의존 선언·버전 요구·기본값·optional·feature 집합·타깃 조건과 실제 lib 타깃(epaint 의 `lib.rs`), 빌드 스크립트 없음이 사본의 정규화 매니페스트와 같은 것을 확인한 값이다. 매니페스트가 바뀐 rev 로 옮길 때는 이 대조를 다시 한다.
+- **패치를 걷는 조건**: 상류 epaint 가 폭·높이가 큰 글리프와 atlas 넘침 뒤 되돌림에서 패닉하지 않고, 이미지 높이가 GPU 텍스처 한도를 넘지 않으며, 위 시험의 입력을 패치 없이 통과하고, 라벨 family 를 옮길 곳이 있을 때. 상류로 확인할 때는 패치에만 있는 `can_always_allocate` 를 부르는 시험 2개(`the_limits_are_the_atlas_width_and_half_of_it`, `any_order_of_allowed_sizes_stays_in_bounds`)를 먼저 뺀다. epaint 0.36.1 에는 같은 assert, 커서 되돌림, 높이 증가 조건이 있다(코드 읽기). 걷는 순서와 계약 조건은 아래 egui 절 "점검 / 전환 트리거".
+- **상류와의 차이를 재는 방법**: 포크에서 `git diff 1669e52a7c 68b3f02d85 -- crates/epaint` 로 본다. 위 네 파일만 달라야 한다.
 
 ### 남는 한계
 
@@ -126,22 +130,26 @@ vtparse = { path = "vendor/vtparse" }
 
 ## `egui` — 개인 포크 핀 (패스 사이에 닫힌 modal 하한)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 개인 포크 `zilhak/egui` 의 `tasty/modal-floor-20261127` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 개인 포크 `zilhak/egui` 의 `tasty/epaint-patches-20261130` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-egui = { git = "https://github.com/zilhak/egui.git", rev = "5f4480c8d453c12347274ebcf790ea4639f4d196" }
+egui = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87e605566370c7653c3f78" }
 ```
 
-- **포크가 담은 패치**: 상류 egui 0.31.1(`1669e52a7c`, 포크의 `tasty/0.31.1` 브랜치) 위에 커밋 하나를 얹었다. 다른 동작 변화는 없다.
+- **포크가 담은 패치**: 상류 egui 0.31.1(`1669e52a7c`, 포크의 `tasty/0.31.1` 브랜치) 위에 egui 커밋 하나와 epaint 커밋 셋을 얹었다. epaint 커밋은 [위 epaint 절](#epaint-포크-패치)이다. egui 쪽 다른 동작 변화는 없다.
   - `Memory::sync_top_modal_layer(Option<LayerId>)`. egui 가 한 패스 동안 읽는 modal 하한은 지난 패스 끝에 등록된 값이고, 상류에는 이를 바꾸는 공개 API 가 없다. 그래서 패스 사이(그리기 밖의 명령, `close_orphans`)에 닫힌 창 전체 덮개의 하한이 다음 패스의 첫 Tab 을 막는다. Tasty 는 패스 첫머리 `PopupManager::release_closed_focus`(`src/adapters/ui/popup/focus.rs`)에서 그 하한을 지난 패스에 그려진 살아 있는 덮개의 하한으로 내린다(판정은 그 함수 주석). Tasty 가 이 API 를 직접 호출하므로 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
-- **같은 워크스페이스 crate**: 포크의 egui 는 epaint·emath·ecolor 를 포크 워크스페이스 경로로 가리킨다. 그대로 두면 이 세 crate 가 두 벌(포크와 crates.io·`vendor/epaint`)이 되어 egui-wgpu·egui-winit 과 타입이 갈린다. `Cargo.toml` 의 `[patch."https://github.com/zilhak/egui.git"]` 가 이들을 crates.io 판(epaint 는 `vendor/epaint` 사본)으로 돌려 한 벌만 남긴다. `Cargo.lock` 에서 바뀌는 것은 egui 의 출처뿐이다.
+- **같은 워크스페이스 crate**: 포크의 egui·epaint 는 epaint·emath·ecolor·epaint_default_fonts 를 포크 워크스페이스 경로로 가리킨다. epaint 는 `[patch.crates-io]` 가 같은 포크 rev 로 돌리므로 egui-wgpu·egui-winit 이 쓰는 epaint 와 한 벌이다(같은 출처로 다시 patch 하면 Cargo 가 거절한다). emath·ecolor·epaint_default_fonts 는 `Cargo.toml` 의 `[patch."https://github.com/zilhak/egui.git"]` 가 crates.io 판으로 돌려 한 벌만 남긴다. 사본을 쓸 때와 비교해 `Cargo.lock` 에서 바뀐 것은 egui 와 epaint 의 출처뿐이다.
 - **적용 범위**: `tasty-official-plugins` 는 자기 workspace 로 빌드하고 이 API 를 쓰지 않으므로 상류 egui 0.31.1 그대로 둔다. 패치는 epaint wire 형식을 바꾸지 않는다([egui 버전 호환](#egui-버전-호환)).
 - **왜 `rev` 핀인가**: winit 항목과 같다. 고정 commit 에 핀해 빌드 입력을 동결하고, 갱신이 필요하면 `rev` 를 의도적으로 바꾼다.
-- **리스크**: 핀한 커밋을 가리키는 `tasty/modal-floor-20261127` 브랜치를 보존한다. 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치를 새 버전 위로 옮긴다.
+- **리스크**: 핀한 커밋을 가리키는 `tasty/epaint-patches-20261130` 브랜치를 보존한다(그 전 핀의 `tasty/modal-floor-20261127` 도 그대로 둔다). 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치를 새 버전 위로 옮긴다.
 
 ### 점검 / 전환 트리거
 
-- 전환 조건: 상류 egui 에 패스 안에서 modal 하한을 바꾸거나 닫힌 modal 레이어의 하한을 그 패스에 풀어 주는 공개 API(또는 동작)가 들어오면, `release_closed_focus` 의 호출을 그 API 로 바꾸고 `[patch.crates-io]` 의 egui 항목과 `[patch."https://github.com/zilhak/egui.git"]` 절을 제거한다.
+- 전환 조건: 상류 egui 에 패스 안에서 modal 하한을 바꾸거나 닫힌 modal 레이어의 하한을 그 패스에 풀어 주는 공개 API(또는 동작)가 들어오면, `release_closed_focus` 의 호출을 그 API 로 바꾼다. 무엇을 걷는지는 epaint 패치가 어디 있느냐에 따른다.
+  - modal 만 상류에 오면 `[patch.crates-io]` 의 egui 항목만 걷는다. epaint 는 계속 포크에서 받으므로 포크 URL patch 절의 공통 crate 정렬은 남긴다. 채택할 상류 egui 와 남길 포크 epaint 가 한 호환 버전 그래프로 풀려야 한다.
+  - epaint 패치만 상류에 오고 modal 핀이 남으면 `[patch.crates-io]` 의 epaint 항목을 걷고, 포크 URL patch 절에 epaint 를 레지스트리 판으로 돌리는 줄을 넣는다(emath·ecolor·epaint_default_fonts 줄은 그대로). 포크 egui 가 workspace 경로로 요구하는 epaint `0.31.1` 과 호환되는 레지스트리 판이어야 하므로, 패치가 더 새 minor 에서 처음 상류에 오면 핀을 걷는 것만으로는 그 판을 고를 수 없다.
+  - 둘 다 상류에 오면 두 항목과 포크 URL patch 절을 지운다.
+  - epaint 를 레지스트리 판으로 바꾸는 두 경우는 공식 플러그인 계약 (e)축의 계약 행이 거절한다. 공식 플러그인 잠금을 맞는 릴리스로 바꾸고 (e)축 검사를 새 출처에 맞게 고치는 것도 걷는 조건이다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)).
 - 상류 API 가 없으면 egui 를 올릴 때 이 패치를 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_keeps_the_live_cover_below_as_the_floor`·`a_cover_opened_with_the_only_close_keeps_the_closed_floor_for_its_first_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)를 돌린다.
 
 <a id="은퇴-egui_commonmark--egui-버전-lockstep"></a>

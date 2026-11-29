@@ -6,7 +6,7 @@
 //!
 //! UI sans 라벨의 글자는 Proportional 체인의 것이고 행 높이와 baseline은 같은 크기 mono의 값이다.
 //! 언어를 바꿔도 레이아웃이 움직이지 않게 하는 규칙이며(RULES 8절) 본문 UI sans는 움직이지 않는다.
-//! 값은 epaint가 family를 풀 때 mono에서 읽는다(`vendor/epaint/PATCHES.md`).
+//! 값은 epaint가 family를 풀 때 mono에서 읽는다(`docs/dev-guide/dep-issues.md` epaint 절).
 //! 체인 전체에 없는 글자는 같은 mono로 그린다. 시스템 CJK 글꼴에 없는 ー·상태 글리프가 고정폭 라벨
 //! 시절처럼 나오게 하는 마지막 대체이며 앞선 글꼴의 글자를 빼앗지 않는다.
 //!

@@ -1,7 +1,8 @@
 //! A glyph too big for the font atlas draws nothing instead of panicking.
 //!
-//! epaint is patched for this in vendor/epaint. The inputs are built from fixed
-//! bytes, so these tests do not depend on the fonts of the machine.
+//! epaint is patched for this in the egui fork (see the epaint section of
+//! docs/dev-guide/dep-issues.md). The inputs are built from fixed bytes, so these
+//! tests do not depend on the fonts of the machine.
 
 use std::sync::Arc;
 
