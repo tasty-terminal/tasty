@@ -8,6 +8,7 @@
 //! 11 직후 포커스)으로 하고, 한 행의 입력과 패스를 모두 진행해 기록을 모은 뒤 단언한다.
 
 use egui::{Context, Event};
+use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl, PopupSizeHint};
 
 use super::repro::screen;
 use super::{PANE_R, SURFACE_R, layout, scene, surface_rect_r};
@@ -28,6 +29,8 @@ use crate::state::RequestContext;
 use crate::state::focus_node::FocusNode;
 
 const G_ID: PopupId = "fold_escape_test";
+/// plugin 팝업 P 의 인스턴스 ID.
+const P: u64 = 31;
 
 /// 창 입구에 줄 서는 사건의 대역.
 #[derive(Clone, Debug)]
@@ -93,6 +96,7 @@ fn letter() -> Ev {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
     Host(PopupInstanceId),
+    Plugin(u64),
 }
 
 /// Esc 한 번의 창 입구 기록.
@@ -108,8 +112,12 @@ struct EscapeEntry {
     expanded: Option<bool>,
     /// ② 그 호출이 단계 8·11 에 넘긴 단계 4 수신자.
     receiver: Option<KeyReceiver>,
+    /// ③ 단계 11 직후 포커스 노드.
+    node_after: Option<FocusNode>,
     /// ③ 단계 11 직후 host 인스턴스 포커스(host 관찰일 때).
     focused_after: Option<bool>,
+    /// 그 호출이 Esc 를 egui 큐에 실었는지.
+    fed: bool,
 }
 
 /// 패스 하나의 기록.
@@ -150,12 +158,14 @@ impl Scene {
     fn expanded(&self) -> bool {
         match self.target {
             Target::Host(g) => self.state.popups.instance(g).is_some_and(|p| p.expanded()),
+            Target::Plugin(id) => self.state.popups.plugin_expanded().contains(&id),
         }
     }
 
     fn open(&self) -> bool {
         match self.target {
             Target::Host(g) => self.state.popups.instance(g).is_some_and(|p| p.open),
+            Target::Plugin(id) => self.mgr.popup_instances().any(|(pid, _)| pid == id),
         }
     }
 
@@ -209,8 +219,10 @@ impl Scene {
                 let queued_before = self.input.queue_mut().len();
                 self.input.escape(&self.ctx, &mut self.state, &read, true);
                 let receiver = receiver_of(self.input.last_escape_decision());
+                let node_after = self.state.focus_node(&read);
                 let focused_after = match self.target {
                     Target::Host(g) => Some(self.state.popups.is_instance_focused(g)),
+                    Target::Plugin(_) => None,
                 };
                 self.escapes.push(EscapeEntry {
                     after_passes: self.passes.len(),
@@ -218,7 +230,9 @@ impl Scene {
                     queued_before,
                     expanded,
                     receiver,
+                    node_after: Some(node_after),
                     focused_after,
+                    fed: self.input.escape_fed(),
                 });
             }
             Ev::Press(pos) => self.input.press(&mut self.state, &read, pos),
@@ -660,4 +674,198 @@ fn m5_an_escape_after_the_collapse_key_closes_the_collapsed_popup() {
         s.state.popups.instance(g).is_none(),
         "collapsed popup was not closed by escape: {rec}"
     );
+}
+
+/// R 범위에 결속된 plugin 팝업 P. R(450 폭)보다 넓어 기본 `Collapse`로 접힌다.
+fn plugin_popup(
+    escape: tasty_plugin_protocol::popup_decl::PopupEscape,
+) -> tasty_host_plugin::PopupInstance {
+    let layout = tasty_plugin_manifest::PopupLayout {
+        escape,
+        ..Default::default()
+    };
+    tasty_host_plugin::PopupInstance {
+        plugin_id: "com.example.fold".into(),
+        popup_id: "fold".into(),
+        contribute: PopupContribute {
+            id: "fold".into(),
+            trigger: tasty_plugin_manifest::PopupTrigger::Ipc,
+            size_hint: Some(PopupSizeHint {
+                width: 700,
+                height: 400,
+            }),
+            anchor: crate::plugin::manifest::PopupAnchor::ScreenCenter,
+            scope: PopupScopeDecl::Surface,
+            dismiss_on_outside_click: false,
+            rendering: PopupRendering::EguiMesh,
+            layout,
+        },
+        z_seq: 1,
+        scope_surface: Some(SURFACE_R),
+    }
+}
+
+/// 접힌 plugin 팝업 P 하나가 포커스 노드인 장면.
+fn plugin_scene(escape: tasty_plugin_protocol::popup_decl::PopupEscape) -> Scene {
+    crate::i18n::init("en");
+    let (state, session) = scene(PANE_R);
+    let mut mgr = empty_manager();
+    mgr.insert_popup_instance_for_test(P, plugin_popup(escape));
+    let mut s = Scene {
+        state,
+        session,
+        mgr,
+        ctx: Context::default(),
+        input: WindowInput::default(),
+        line: EditKeyState::default(),
+        target: Target::Plugin(P),
+        passes: Vec::new(),
+        escapes: Vec::new(),
+        letter: None,
+    };
+    s.pass();
+    s.state.popups.set_focus(Some(PopupNode::Plugin(P)));
+    s.pass();
+    assert!(!s.expanded(), "P 는 펼치지 않았다");
+    assert!(s.plugin_button_drawn(), "P 는 접힌 보기 버튼으로 그려진다");
+    assert_eq!(
+        s.node(),
+        FocusNode::Popup(PopupNode::Plugin(P)),
+        "P 가 포커스 노드다"
+    );
+    assert!(
+        !s.state.popups.popups.iter().any(|p| p.open),
+        "장면에 다른 팝업은 없다"
+    );
+    s.passes.clear();
+    s
+}
+
+impl Scene {
+    /// 이번 패스에 P 의 접힌 보기 버튼(셸이 아니라 버튼 프레임 크기)이 그려졌는지.
+    fn plugin_button_drawn(&self) -> bool {
+        let (label, icon) = crate::adapters::ui::popup::display::collapsed_frames(&self.ctx);
+        self.state.webview_overlay.targets.iter().any(|t| {
+            t.kind == crate::state::webview_overlay::TargetKind::PluginPopup
+                && [label, icon]
+                    .iter()
+                    .any(|f| (t.rect.size() - *f).length() < 0.5)
+        })
+    }
+
+    /// 정착한 뒤 빈 패스 하나를 그려 P 의 표시를 본다.
+    fn plugin_settled_view(&mut self) -> (bool, bool) {
+        self.pass();
+        (self.plugin_button_drawn(), self.expanded())
+    }
+}
+
+/// 펼치기 Enter 뒤 같은 묶음의 [Esc, 글자]. Esc 는 펼친 P 의 규칙(P 가 받아 다시 접기)이다(P1·P2).
+fn assert_plugin_escape_after_expand(s: &mut Scene) {
+    s.run(vec![enter(), Ev::Escape, letter()]);
+    let rec = s.record();
+    let fold_pass = s
+        .passes
+        .iter()
+        .position(|p| p.took_fold_input)
+        .unwrap_or_else(|| panic!("앞 입력을 가져간 패스가 있다: {rec}"));
+    let first = s.escapes.first().cloned().unwrap_or_default();
+    assert!(
+        first.held && first.after_passes == 0,
+        "escape judged before the fold pass(첫 Esc 는 앞 입력이 큐에 남은 채(패스 전) 와서 줄에 선다): {rec}"
+    );
+    assert!(
+        s.passes[fold_pass].expanded_after,
+        "앞 입력의 패스가 P 를 펼친다: {rec}"
+    );
+    let esc = s.judged_escape();
+    assert!(
+        esc.after_passes > fold_pass,
+        "escape judged before the fold pass(Esc 판정은 앞 입력의 패스 뒤다): {rec}"
+    );
+    assert_eq!(
+        esc.queued_before, 0,
+        "escape judged before the fold pass(Esc 판정 때 창 큐에 앞 입력이 남지 않았다): {rec}"
+    );
+    assert_eq!(
+        esc.expanded,
+        Some(true),
+        "escape judged before the fold pass: {rec}"
+    );
+    assert_eq!(
+        esc.receiver,
+        Some(KeyReceiver::PluginPopup(P)),
+        "plugin path read the fold as collapsed: {rec}"
+    );
+    assert_eq!(
+        esc.node_after,
+        Some(FocusNode::Popup(PopupNode::Plugin(P))),
+        "단계 11 뒤 P 가 포커스 노드다: {rec}"
+    );
+    assert_eq!(
+        s.letter,
+        Some(KeyReceiver::PluginPopup(P)),
+        "뒤 글자는 P 가 받는다: {rec}"
+    );
+    assert!(
+        s.passes.iter().all(|p| p.open_after),
+        "P 는 관리자에 남는다: {rec}"
+    );
+    assert!(
+        !s.state.plugin_popup_closes.iter().any(|(id, _)| *id == P),
+        "P 의 닫기 요청이 없다: {rec}"
+    );
+    let (button, expanded) = s.plugin_settled_view();
+    assert!(
+        !expanded && button,
+        "expanded popup stayed expanded after escape: {rec}"
+    );
+    assert_eq!(
+        s.node(),
+        FocusNode::Popup(PopupNode::Plugin(P)),
+        "P 가 포커스 노드다: {rec}"
+    );
+}
+
+/// P0. Given 접힌 P(Ignore) 단독, When Esc, Then 접힌 Ignore 는 Esc 를 받지 않는다. 경로를 올라가 받는 노드가 없어
+/// 버린다. egui 에 싣지 않고 P 에 넘기지 않으며 P 는 접힌 채 포커스를 지닌다.
+#[test]
+fn p0_a_collapsed_ignore_plugin_popup_does_not_take_an_escape() {
+    let mut s = plugin_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Ignore);
+    s.enter(Ev::Escape);
+    let rec = s.record();
+    let esc = s.judged_escape();
+    assert_eq!(esc.expanded, Some(false), "{rec}");
+    assert_eq!(
+        esc.receiver,
+        Some(KeyReceiver::Drop),
+        "plugin path read the fold as collapsed: {rec}"
+    );
+    assert!(!esc.fed, "Esc 를 egui 에 싣지 않는다: {rec}");
+    assert!(
+        !s.state.popups.has_undrawn_handed_escape(),
+        "넘길 Esc 가 없다: {rec}"
+    );
+    assert_eq!(
+        esc.node_after,
+        Some(FocusNode::Popup(PopupNode::Plugin(P))),
+        "P 가 포커스 노드다: {rec}"
+    );
+    let (button, expanded) = s.plugin_settled_view();
+    assert!(button && !expanded, "P 는 접힌 채 열려 있다: {rec}");
+    assert_eq!(s.node(), FocusNode::Popup(PopupNode::Plugin(P)), "{rec}");
+}
+
+/// P1. Given 접힌 P(Close), When [Enter, Esc, 글자], Then Esc 는 펼친 P 가 받아 다시 접는다(닫지 않는다).
+#[test]
+fn p1_an_escape_after_enter_refolds_a_close_plugin_popup() {
+    let mut s = plugin_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Close);
+    assert_plugin_escape_after_expand(&mut s);
+}
+
+/// P2. Given 접힌 P(Ignore), When [Enter, Esc, 글자], Then 펼친 Ignore 는 Esc 의 수신자라 P 가 받아 다시 접는다.
+#[test]
+fn p2_an_escape_after_enter_reaches_an_expanded_ignore_plugin_popup() {
+    let mut s = plugin_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Ignore);
+    assert_plugin_escape_after_expand(&mut s);
 }
