@@ -1108,7 +1108,13 @@ pub(crate) fn run_undo(shared: &Shared, steps: &[UndoStep]) -> Report {
                 shared.set_current(path);
                 let result = match super::named::blocked(step) {
                     Some(reason) => Err(reason),
-                    None => os_trash::send(shared, path).map_err(|e| Reason::Os(e.to_string())),
+                    None => {
+                        let before = trash_identity(path);
+                        match os_trash::send(shared, path) {
+                            Ok(()) if left_behind(path, before) => Err(Reason::StillThere),
+                            sent => sent.map_err(|e| Reason::Os(e.to_string())),
+                        }
+                    }
                 };
                 (path, result)
             }

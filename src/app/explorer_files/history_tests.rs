@@ -691,6 +691,35 @@ fn an_undo_the_trash_refuses_does_not_reach_the_redo_list() {
     assert!(history(&state, sid).peek_redo().is_none());
 }
 
+/// 휴지통이 성공을 돌려줬는데 사본 하나가 남은 되돌리기는 나머지를 되돌렸어도 실패로 보고되고 다시 실행
+/// 목록에 오르지 않는다.
+#[test]
+fn an_undo_whose_copy_the_trash_left_behind_does_not_reach_the_redo_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(src.join("a.txt"), b"a").unwrap();
+    std::fs::write(src.join("b.txt"), b"b").unwrap();
+    let (mut state, engine, sid) = explorer_state(dir.path());
+    let copy = Operation::Paste {
+        paths: vec![src.join("a.txt"), src.join("b.txt")],
+        destination: dest.clone(),
+        cut: false,
+    };
+    state.request_explorer_file_direct(&engine.read(), sid, copy, user());
+    finish_next(&mut state, sid);
+
+    state.explorer_history_step(&engine.read(), sid, false, user(), false);
+    let keeping = quiet();
+    keeping.keep_on_trash(&dest.join("b.txt"));
+    let undone = finish_next_with(&mut state, sid, &keeping);
+    assert_eq!((undone.done, undone.failed.len()), (1, 1), "{undone:?}");
+    assert_eq!(undone.failed[0].reason, job::Reason::StillThere);
+    assert!(!dest.join("a.txt").exists() && dest.join("b.txt").exists());
+    assert!(history(&state, sid).peek_redo().is_none());
+}
+
 /// 되돌리기 시험은 격리하지 않은 프로세스에서도 실제 휴지통에 아무것도 보내지 않는다. 자식 프로세스의
 /// 휴지통 자리를 비워 두고 두 시험을 실행해 그 자리를 본다.
 #[cfg(target_os = "linux")]

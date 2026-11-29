@@ -87,6 +87,29 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
     }
 }
 
+/// 휴지통이 성공을 돌려줬는데 사본이나 새 항목이 남은 되돌리기는 되돌린 것으로 세지 않고 그 사유를 남긴다.
+#[test]
+fn an_undo_whose_copy_the_trash_left_behind_is_a_failure() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let copy = a_file(root.path(), "b.txt");
+    let made = root.path().join("new folder");
+    std::fs::create_dir(&made).expect("mkdir");
+    let shared = Shared::fixed(Choice::KeepBoth);
+    shared.keep_on_trash(&copy);
+    shared.keep_on_trash(&made);
+    let steps = [
+        copy_of(&copy),
+        UndoStep::Made(made.clone(), modified_at(&made)),
+    ];
+    let undone = run_undo(&shared, &steps);
+    assert_eq!((undone.done, undone.failed.len()), (0, 2), "{undone:?}");
+    assert!(
+        undone.failed.iter().all(|f| f.reason == Reason::StillThere),
+        "{undone:?}"
+    );
+    assert!(copy.exists() && made.exists());
+}
+
 /// 취소는 항목 사이에서 듣는다. 처리한 항목은 끝난 것으로 세고, 남은 항목에는 휴지통을 부르지 않는다.
 #[test]
 fn a_cancel_between_items_leaves_the_rest_alone() {
