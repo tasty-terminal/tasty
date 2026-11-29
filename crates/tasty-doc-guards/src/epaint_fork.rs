@@ -91,6 +91,7 @@ pub struct LockPackage {
 }
 
 /// `Cargo.lock`의 `[[package]]` 블록마다 `name`·`version`·`source`·`checksum`을 읽는다.
+/// Cargo 가 생성한 형식(`[[package]]` 머리 줄, 한 줄에 `키 = "값"` 하나)을 전제하며, 사람이 다르게 쓴 TOML 은 판독 대상이 아니다.
 pub fn lock_packages(cargo_lock: &str) -> Vec<LockPackage> {
     let mut out: Vec<LockPackage> = Vec::new();
     let mut in_package = false;
