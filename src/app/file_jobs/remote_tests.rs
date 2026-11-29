@@ -292,6 +292,86 @@ fn an_oversized_report_is_truncated_without_undo_steps() {
     assert_eq!(report.total, 10_000);
 }
 
+/// 빈 결과. 시험이 필요한 칸만 채운다.
+fn report_of(kind: job::OpKind) -> Report {
+    Report {
+        kind,
+        dest: None,
+        total: 0,
+        done: 0,
+        undo: Vec::new(),
+        failed: Vec::new(),
+        skipped: Vec::new(),
+        cancelled: false,
+        trash_unavailable: false,
+        leftovers: Vec::new(),
+        unprocessed: Vec::new(),
+        staging_left: Vec::new(),
+        resend: None,
+    }
+}
+
+/// 휴지통이 성공을 돌려줬는데 남은 항목의 사유는 옛 client 도 읽는 OS 오류 모양으로, 이 server 언어의 문구를
+/// 실어 보낸다.
+#[test]
+fn an_item_the_trash_left_behind_reaches_clients_as_an_os_reason() {
+    let report = Report {
+        total: 1,
+        failed: vec![job::Failure {
+            path: "/srv/a".into(),
+            reason: job::Reason::StillThere,
+        }],
+        ..report_of(job::OpKind::Trash)
+    };
+    let bytes = result_message(
+        1,
+        OpResult::Report {
+            report,
+            truncated: false,
+        },
+    );
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let text = crate::i18n::t("explorer.result.still_there_after_trash");
+    assert_ne!(text, "explorer.result.still_there_after_trash");
+    assert_eq!(
+        value["result"]["report"]["report"]["failed"][0]["reason"],
+        serde_json::json!({ "os": text }),
+        "{value}"
+    );
+
+    // 예산을 넘어 줄인 결과도 같은 모양으로 보낸다.
+    let long = "x".repeat(200);
+    let failed: Vec<job::Failure> = (0..10_000)
+        .map(|i| job::Failure {
+            path: PathBuf::from(format!("/srv/{long}/{i}")),
+            reason: job::Reason::StillThere,
+        })
+        .collect();
+    let report = Report {
+        total: failed.len(),
+        failed,
+        ..report_of(job::OpKind::Trash)
+    };
+    let bytes = result_message(
+        1,
+        OpResult::Report {
+            report,
+            truncated: false,
+        },
+    );
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["result"]["report"]["truncated"], true);
+    let failed = value["result"]["report"]["report"]["failed"]
+        .as_array()
+        .expect("a failure list");
+    assert!(!failed.is_empty());
+    assert!(
+        failed
+            .iter()
+            .all(|f| f["reason"] == serde_json::json!({ "os": text }))
+    );
+}
+
 /// 같은 연결이라도 실행 중인 작업과 번호가 다른 답·취소는 그 작업에 닿지 않는다.
 #[test]
 fn answers_and_cancels_for_another_op_id_are_ignored() {

@@ -123,6 +123,15 @@ impl RemoteOp {
     }
 }
 
+/// 이 갈래를 모르는 옛 client 는 결과 통지 전체를 읽지 못해 작업이 끝나지 않은 채 남으므로, 사유를 이
+/// server 언어의 문구로 바꿔 OS 오류처럼 보낸다.
+fn for_older_clients(reason: &mut job::Reason) {
+    if *reason == job::Reason::StillThere {
+        *reason =
+            job::Reason::Os(crate::i18n::t("explorer.result.still_there_after_trash").to_owned());
+    }
+}
+
 /// 결과 통지. 예산을 넘으면 되돌리기 단계·남은 원본을 빼고 항목 목록을 반씩 줄인다.
 /// 줄인 결과로 Undo·원본 지우기를 보내면 일부만 처리되므로 client 는 그 결과를 이력과 Undo 에 쓰지 않는다.
 fn result_message(op_id: u64, result: OpResult) -> Vec<u8> {
@@ -136,6 +145,9 @@ fn result_message(op_id: u64, result: OpResult) -> Vec<u8> {
     let OpResult::Report { mut report, .. } = result else {
         return encode(result);
     };
+    for failure in &mut report.failed {
+        for_older_clients(&mut failure.reason);
+    }
     let whole = encode(OpResult::Report {
         report: report.clone(),
         truncated: false,
