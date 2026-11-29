@@ -603,8 +603,8 @@ impl WebViewKeyBridge {
             .forget_released_window_keys(map.as_ref());
     }
 
-    /// 창으로 다시 보낸 키가 아직 물리적으로 눌려 있는지(`StrayKeys::holds_window_key`). 서버가 뗀 것으로 본 행도
-    /// 그 뒤 시작한 GTK 펌프가 끝날 때까지 눌린 것으로 센다.
+    /// 창으로 다시 보낸 키의 행 가운데 눌린 것으로 세는 행이 있는지(`StrayKeys::holds_window_key`). 물리 눌림을 묻지
+    /// 않고 행의 상태로 센다: 표시하지 않은 창 행, 그리고 뗀 것으로 표시한 뒤 시작한 GTK 펌프가 아직 끝나지 않은 행.
     #[cfg(any(target_os = "linux", test))]
     pub fn window_key_held(&self) -> bool {
         self.stray.borrow().holds_window_key()
