@@ -25,19 +25,18 @@ impl App {
                 main.base.state.focused,
                 || main.webviews.values().any(|wv| wv.holds_keyboard_focus()),
             );
-            // Linux: 미룬 OS 키 포커스 주기는 펌프마다 미룸이 끝났는지 본다(`held_give_settled`).
             #[cfg(target_os = "linux")]
-            let poll = poll || main.webview_key_bridge.give_is_held();
-            // Linux X11: 자식 WebView 가 X focus 를 쥔 동안 부모 창은 이미 focus 밖이라, 다른 앱으로 가도 winit
-            // 사건이 없다. 폴링이 끝나는 패스가 창의 OS 활성이 끝난 것을 본 유일한 자리이므로 다시 그려, 다음 프레임
-            // 동기화가 창 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건). 다른 OS 는 창 포커스 사건이 온다.
-            #[cfg(target_os = "linux")]
-            {
-                if webview_poll_ended(main.webview_polling, poll) {
+            let poll = {
+                let pass = webview_poll_pass(
+                    &mut main.webview_polling,
+                    poll,
+                    main.webview_key_bridge.give_is_held(),
+                );
+                if pass.redraw {
                     main.base.mark_dirty();
                 }
-                main.webview_polling = poll;
-            }
+                pass.timer
+            };
             needs_poll |= poll;
         }
         #[cfg(target_os = "linux")]
@@ -630,6 +629,32 @@ fn webview_poll_ended(was_polling: bool, polls: bool) -> bool {
     was_polling && !polls
 }
 
+/// Linux 에서 한 창의 폴링 패스가 할 일.
+#[cfg(target_os = "linux")]
+#[derive(Debug, PartialEq, Eq)]
+struct WebViewPollPass {
+    /// 창을 다시 그린다.
+    redraw: bool,
+    /// 폴링 타이머를 이어 간다.
+    timer: bool,
+}
+
+/// Linux 에서 한 창의 폴링 패스를 정한다. `polls` 는 이번 패스의 폴링 조건(`webview_poll_needed`), `give_held` 는
+/// OS 키 포커스 주기를 미루는지(`WebViewKeyBridge::give_is_held`)다. X11 에서 자식 WebView 가 X focus 를 쥔 동안 부모
+/// 창은 이미 focus 밖이라, 다른 앱으로 가도 winit 사건이 없다. 폴링 조건이 끝나는 패스가 창의 OS 활성이 끝난 것을
+/// 본 유일한 자리이므로 다시 그려, 다음 프레임 동기화가 창 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건).
+/// 다른 OS 는 창 포커스 사건이 온다. 미루는 동안은 펌프마다 미룸이 끝났는지 보도록(`held_give_settled`) 타이머만
+/// 이어 가고, 폴링 조건의 끝은 미룸과 상관없이 본다. `was_polling` 에는 이번 폴링 조건을 남긴다.
+#[cfg(target_os = "linux")]
+fn webview_poll_pass(was_polling: &mut bool, polls: bool, give_held: bool) -> WebViewPollPass {
+    let redraw = webview_poll_ended(*was_polling, polls);
+    *was_polling = polls;
+    WebViewPollPass {
+        redraw,
+        timer: polls || give_held,
+    }
+}
+
 /// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_gate_open`)가 닫히면 `Gated`, plugin
 /// 단축키(`plugin_shortcut_in_window`)가 처리하면 `Handled` 로 결과가 정해진다. 정해지지 않으면 None 이고 호출자는
 /// 새로고침·내장 단축키 단계로 간다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
@@ -951,6 +976,34 @@ mod tests {
         assert!(!super::webview_poll_ended(true, true));
         assert!(!super::webview_poll_ended(false, false));
         assert!(!super::webview_poll_ended(false, true));
+    }
+
+    /// 미루는 동안 폴링 조건이 끝나면 그 패스에서 한 번 다시 그린다. 미루는 동안 타이머는 이어 가고, 미룸이 끝나면
+    /// 멈춘다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_end_of_the_poll_redraws_while_the_give_is_held() {
+        use super::{WebViewPollPass, webview_poll_pass};
+        let pass = |redraw, timer| WebViewPollPass { redraw, timer };
+        let mut polling = false;
+        assert_eq!(
+            webview_poll_pass(&mut polling, true, true),
+            pass(false, true)
+        );
+        assert_eq!(
+            webview_poll_pass(&mut polling, false, true),
+            pass(true, true),
+            "폴링 조건이 끝난 패스"
+        );
+        assert_eq!(
+            webview_poll_pass(&mut polling, false, true),
+            pass(false, true)
+        );
+        assert_eq!(
+            webview_poll_pass(&mut polling, false, false),
+            pass(false, false),
+            "미룸이 끝남"
+        );
     }
 
     /// 보이는 WebView가 없거나 최소화됐으면 OS에 포커스를 묻지 않고 폴링하지 않는다.
