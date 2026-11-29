@@ -66,7 +66,7 @@ pub(crate) struct FileId {
 
 impl FileId {
     /// 맨 끝 링크는 따라가지 않고 링크 자체의 식별자를 읽는다.
-    fn read(path: &Path, meta: &std::fs::Metadata) -> io::Result<Self> {
+    pub(super) fn read(path: &Path, meta: &std::fs::Metadata) -> io::Result<Self> {
         Self::read_links(path, meta).map(|(id, _)| id)
     }
 

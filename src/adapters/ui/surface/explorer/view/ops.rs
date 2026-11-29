@@ -537,6 +537,7 @@ pub(crate) fn reason_text(reason: &Reason) -> String {
         ),
         Reason::RemoveCancelled => t("explorer.result.remove_cancelled").to_owned(),
         Reason::SameAsCopy => t("explorer.result.same_as_copy").to_owned(),
+        Reason::StillThere => t("explorer.result.still_there_after_trash").to_owned(),
     }
 }
 

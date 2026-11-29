@@ -114,6 +114,41 @@ fn trash_that_is_not_available_says_nothing_was_deleted() {
     assert_eq!(text.title, t("explorer.trash.unavailable"));
 }
 
+/// 휴지통이 성공을 돌려줬는데 남은 항목은 휴지통이 없다는 카드가 아니라 실패 카드에 그 사유로 보인다.
+#[test]
+fn an_item_the_trash_left_behind_is_a_failed_line_with_its_reason() {
+    let mut r = report(OpKind::Trash, 1, 0);
+    r.dest = None;
+    r.failed = vec![failure("/x", Reason::StillThere)];
+    let text = card_text(&card(r));
+    assert_eq!(text.kind, ToastKind::Error);
+    assert_eq!(
+        text.title,
+        t_count("explorer.result.failed_trash", 1, &["1"])
+    );
+    assert_eq!(
+        text.lines[0].1,
+        t("explorer.result.still_there_after_trash")
+    );
+    assert_ne!(text.lines[0].1, "explorer.result.still_there_after_trash");
+}
+
+/// 일부만 남으면 부분 실패 카드가 되고 Retry 는 남은 항목만 다시 보낸다.
+#[test]
+fn a_trash_that_left_one_of_two_behind_retries_only_that_one() {
+    let mut r = report(OpKind::Trash, 2, 1);
+    r.dest = None;
+    r.undo.clear();
+    r.failed = vec![failure("/x", Reason::StillThere)];
+    let text = card_text(&card(r));
+    assert_eq!(text.kind, ToastKind::Warning);
+    assert_eq!(
+        text.title,
+        t_args("explorer.result.partial_trash", &["1", "2", "1"])
+    );
+    assert_eq!(labels(&text)[0], t_fmt("explorer.result.retry", "1"));
+}
+
 #[test]
 fn a_cancelled_job_retries_what_failed_or_was_not_done_but_never_undoes() {
     let mut r = report(OpKind::Copy, 10, 3);

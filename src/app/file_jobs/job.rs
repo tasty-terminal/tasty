@@ -152,6 +152,12 @@ pub(crate) struct Shared {
     /// 시험의 휴지통 대역이 항목을 처리한 뒤 작업을 취소한다.
     #[cfg(test)]
     cancel_after_trash: AtomicBool,
+    /// 시험의 휴지통 대역이 이 항목들을 지우지 않고 성공을 돌려준다.
+    #[cfg(test)]
+    trash_keeps: Mutex<Vec<PathBuf>>,
+    /// 시험의 휴지통 대역이 이 항목들을 옆으로 치운 뒤 같은 자리에 새 파일을 만든다.
+    #[cfg(test)]
+    trash_refills: Mutex<Vec<PathBuf>>,
 }
 
 impl Shared {
@@ -188,12 +194,26 @@ impl Shared {
             trash_refusal: Mutex::new(None),
             #[cfg(test)]
             cancel_after_trash: AtomicBool::new(false),
+            #[cfg(test)]
+            trash_keeps: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            trash_refills: Mutex::new(Vec::new()),
         }
     }
     /// 이 작업의 휴지통 호출을 `reason` 으로 거절한다.
     #[cfg(test)]
     pub(crate) fn refuse_trash(&self, reason: &str) {
         *lock(&self.trash_refusal) = Some(reason.to_owned());
+    }
+    /// 이 작업의 휴지통 호출이 `path` 를 지우지 않고 성공을 돌려준다.
+    #[cfg(test)]
+    pub(crate) fn keep_on_trash(&self, path: &Path) {
+        lock(&self.trash_keeps).push(path.to_path_buf());
+    }
+    /// 이 작업의 휴지통 호출이 `path` 를 옆으로 치우고 그 자리에 새 파일을 둔 채 성공을 돌려준다.
+    #[cfg(test)]
+    pub(crate) fn refill_on_trash(&self, path: &Path) {
+        lock(&self.trash_refills).push(path.to_path_buf());
     }
     /// 아직 끝나지 않은 항목을 멈춘다. 답을 기다리던 작업도 깨운다.
     pub(crate) fn cancel(&self) {
@@ -371,6 +391,8 @@ pub(crate) enum Reason {
     RemoveCancelled,
     /// 사본 경로가 링크·마운트·하드링크로 원본과 같은 파일을 가리켜 원본을 지우지 않았다.
     SameAsCopy,
+    /// 휴지통 호출은 성공을 돌려줬는데 항목이 그 자리에 그대로 있다(`left_behind`).
+    StillThere,
 }
 
 impl Reason {
@@ -1015,7 +1037,12 @@ pub(crate) fn run_trash(shared: &Shared, paths: &[PathBuf]) -> Report {
             break;
         }
         shared.set_current(path);
+        let before = trash_identity(path);
         match os_trash::send(shared, path) {
+            Ok(()) if left_behind(path, before) => report.failed.push(Failure {
+                path: path.clone(),
+                reason: Reason::StillThere,
+            }),
             Ok(()) => report.done += 1,
             Err(e) => {
                 if trash_refused(&e, path) {
@@ -1032,6 +1059,28 @@ pub(crate) fn run_trash(shared: &Shared, paths: &[PathBuf]) -> Report {
     report.trash_unavailable =
         report.done == 0 && !report.failed.is_empty() && refused == report.failed.len();
     report
+}
+
+/// 휴지통에 보내기 전 항목(링크면 링크 자신)의 식별자. 남았는지 다시 볼 OS 가 아니거나 읽지 못하면 None.
+fn trash_identity(path: &Path) -> Option<leftover::FileId> {
+    if !(cfg!(target_os = "macos") || cfg!(test)) {
+        return None;
+    }
+    let meta = path.symlink_metadata().ok()?;
+    leftover::FileId::read(path, &meta).ok()
+}
+
+/// 휴지통 호출이 성공을 돌려줬는데 보내기 전의 그 항목이 그 자리에 그대로 있는가. macOS 의 `trash`
+/// 크레이트는 Finder 에 보내는 `osascript` 가 0 으로 끝나면 항목을 다시 보지 않고 성공으로 돌려준다.
+/// 그 자리에 다른 항목이 새로 생겼거나, 앞뒤 어느 쪽이든 식별자를 읽지 못하면 성공을 믿는다. 다른 OS 의
+/// 성공은 그대로 믿고(`trash_identity` 가 None), 시험 빌드는 대역으로 이 판정을 잰다.
+fn left_behind(path: &Path, before: Option<leftover::FileId>) -> bool {
+    let Some(before) = before else {
+        return false;
+    };
+    path.symlink_metadata()
+        .and_then(|meta| leftover::FileId::read(path, &meta))
+        .is_ok_and(|now| now == before)
 }
 
 /// 항목은 읽을 수 있는데 휴지통이 받지 않았는가. 없는 항목·권한 문제는 휴지통 탓이 아니다.

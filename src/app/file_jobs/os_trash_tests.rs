@@ -44,6 +44,49 @@ fn a_refused_trash_deletes_nothing_and_is_marked_unavailable() {
     assert!(path.exists());
 }
 
+/// 휴지통이 성공을 돌려줬는데 남은 항목은 휴지통으로 보낸 것으로 세지 않고 다시 보낼 항목에 넣는다. 휴지통이
+/// 없다는 카드로는 보지 않는다. 남지 않은 항목은 그대로 끝난 것으로 센다. 링크는 링크 자신을 본다.
+#[test]
+fn a_trash_success_that_leaves_the_item_is_a_failure() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let (kept, gone) = (a_file(root.path(), "a.txt"), a_file(root.path(), "b.txt"));
+    let shared = Shared::fixed(Choice::KeepBoth);
+    shared.keep_on_trash(&kept);
+    let report = run_trash(&shared, &[kept.clone(), gone.clone()]);
+    assert_eq!((report.done, report.failed.len()), (1, 1), "{report:?}");
+    assert_eq!(report.failed[0].reason, Reason::StillThere);
+    assert_eq!(report.failed[0].path, kept);
+    assert_eq!(report.retryable(), std::slice::from_ref(&kept));
+    assert!(!report.trash_unavailable);
+    assert!(kept.exists() && !gone.exists());
+
+    let only = a_file(root.path(), "c.txt");
+    let shared = Shared::fixed(Choice::KeepBoth);
+    shared.keep_on_trash(&only);
+    let report = run_trash(&shared, std::slice::from_ref(&only));
+    assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
+    assert!(!report.trash_unavailable);
+
+    // 보낸 항목은 갔고 같은 자리에 다른 항목이 새로 생겼으면 휴지통의 성공을 믿는다.
+    let refilled = a_file(root.path(), "d.txt");
+    let shared = Shared::fixed(Choice::KeepBoth);
+    shared.refill_on_trash(&refilled);
+    let report = run_trash(&shared, std::slice::from_ref(&refilled));
+    assert_eq!((report.done, report.failed.len()), (1, 0), "{report:?}");
+    assert_eq!(std::fs::read(&refilled).expect("the new file"), b"new");
+
+    #[cfg(unix)]
+    {
+        let link = root.path().join("dangling");
+        std::os::unix::fs::symlink(root.path().join("nowhere"), &link).expect("symlink");
+        let shared = Shared::fixed(Choice::KeepBoth);
+        shared.keep_on_trash(&link);
+        let report = run_trash(&shared, std::slice::from_ref(&link));
+        assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
+        assert_eq!(report.failed[0].reason, Reason::StillThere);
+    }
+}
+
 /// 취소는 항목 사이에서 듣는다. 처리한 항목은 끝난 것으로 세고, 남은 항목에는 휴지통을 부르지 않는다.
 #[test]
 fn a_cancel_between_items_leaves_the_rest_alone() {

@@ -26,11 +26,29 @@ pub(super) fn send(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
     result
 }
 
-/// 휴지통을 대신해 항목을 지운다.
+/// 휴지통을 대신해 항목을 지운다. 남기라고 한 항목은 같은 경로 검사만 하고 지우지 않은 채, 새로 채우라고 한
+/// 항목은 옆으로 치우고 그 자리에 새 파일을 둔 채 성공을 돌려준다.
 #[cfg(test)]
 fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
     if let Some(description) = super::lock(&shared.trash_refusal).clone() {
         return Err(trash::Error::Unknown { description });
+    }
+    if super::lock(&shared.trash_keeps)
+        .iter()
+        .any(|kept| kept == path)
+    {
+        return within(&temp_limit(), path).map(drop);
+    }
+    if super::lock(&shared.trash_refills).iter().any(|r| r == path) {
+        within(&temp_limit(), path)?;
+        // 치운 항목이 살아 있어야 새 파일이 그 식별자를 다시 받지 않는다. 휴지통으로 옮긴 경우와 같다.
+        let unknown = |e: std::io::Error| trash::Error::Unknown {
+            description: e.to_string(),
+        };
+        let parent = path.parent().expect("a checked path has a parent");
+        let aside = tempfile::tempdir_in(parent).map_err(unknown)?.keep();
+        std::fs::rename(path, aside.join("entry")).map_err(unknown)?;
+        return std::fs::write(path, b"new").map_err(unknown);
     }
     remove_within(&temp_limit(), path)
 }
