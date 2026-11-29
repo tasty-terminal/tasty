@@ -2,9 +2,9 @@
 //! 판정은 PID 만 본다. 끝난 프로세스의 PID 가 다른 프로세스에 다시 쓰이면 true 가 false 로 돌아갈
 //! 수 있다.
 
-use std::process::Child;
+use std::process::{Child, ExitStatus};
 #[cfg(target_os = "linux")]
-use std::process::{ChildStdin, Command, ExitStatus};
+use std::process::{ChildStdin, Command};
 
 /// 끝났거나 회수를 기다리거나 회수되는 중이다. `/proc`가 없는 macOS는 `kill(pid, 0)`으로 보므로
 /// 좀비를 남았다고 본다.
