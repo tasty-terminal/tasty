@@ -477,6 +477,10 @@ mod webview_give;
 mod frame_keys;
 
 #[cfg(feature = "gui")]
+#[path = "fold_escape_tests.rs"]
+mod fold_escape;
+
+#[cfg(feature = "gui")]
 #[path = "popup_decode_tests.rs"]
 mod popup_decode;
 

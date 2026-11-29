@@ -24,6 +24,8 @@ pub(crate) struct WindowInput {
     escape_fed: bool,
     /// 마지막 `key_events` 의 단계 4 판정.
     last_decision: crate::adapters::ui::input::key_nodes::KeyDecision,
+    /// 마지막 `escape_with` 가 단계 8·11 에 넘긴 단계 4 판정. 그 Esc 를 판정한 호출의 값이다.
+    last_escape_decision: crate::adapters::ui::input::key_nodes::KeyDecision,
     /// debug 키 주입이 유지하는 수식 키(`EguiKeySink::hold_modifiers`).
     #[cfg(debug_assertions)]
     debug_held: egui::Modifiers,
@@ -220,6 +222,7 @@ impl WindowInput {
             modifiers,
         };
         let decision = self.settle(state, engine, &event, false);
+        self.last_escape_decision = decision;
         let bare = is_bare_escape_event(&event, self.held_super());
         self.escape_fed = state.window_feeds_key(decision, false, true).is_some();
         state.mark_escape_segment(self.escape_fed, bare);
@@ -234,6 +237,13 @@ impl WindowInput {
             &mut self.queue,
             ctx.input(|i| i.key_down(egui::Key::Escape)),
         )
+    }
+
+    /// 마지막 `escape_with` 가 단계 8·11 에 넘긴 단계 4 판정.
+    pub(crate) fn last_escape_decision(
+        &self,
+    ) -> crate::adapters::ui::input::key_nodes::KeyDecision {
+        self.last_escape_decision
     }
 
     /// 마지막 `escape_with` 가 그 사건을 egui 큐에 실었는지.
