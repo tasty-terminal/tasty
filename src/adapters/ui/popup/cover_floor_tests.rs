@@ -1,6 +1,7 @@
-//! 메인 창의 host Window 덮개(명령 팔레트) 아래 창 위젯은 egui 포커스를 받지 않는다. 창 하한은 관리자의 Window
-//! 덮개 가운데 맨 위의 덮음 막이 레이어다(`PopupManager::window_cover_floor`). 창처럼 배경 위젯을 그린 뒤 host 팝업
-//! 층(`draw_popup_layer`)을 그리고, 키는 창 입력 큐(`WindowInput`)로 넣는다.
+//! 메인 창의 host Window 덮개(명령 팔레트) 아래 창 위젯은 egui 포커스를 받지 않는다. 창 하한은 Window 덮개 후보
+//! 가운데 맨 위의 덮음 막이 레이어다(`PopupManager::window_cover_floor`). 창처럼 배경 위젯을 그린 뒤 host 팝업
+//! 층(`draw_popup_layer`)과 메인 창 패스 끝(`finish_pass_focus`)을 그리고, 키는 창 입력 큐(`WindowInput`)로 넣는다.
+//! 패스 시작은 그 패스 후보로 하한을 다시 정한다(`release_closed_focus`).
 
 use super::repro::screen;
 use super::{PANE_L, layout, scene};
@@ -53,6 +54,7 @@ fn drain(
                     });
                 });
                 draw_popup_layer(ctx, state, engine, &layout());
+                state.popups.finish_pass_focus(ctx, &[]);
             },
         ));
         if !more {
@@ -83,6 +85,7 @@ fn floor_in_pass(
                 ui.add(egui::TextEdit::singleline(side).id(egui::Id::new(SIDE)));
             });
             draw_popup_layer(ctx, state, engine, &layout());
+            state.popups.finish_pass_focus(ctx, &[]);
         },
     ));
     floor
@@ -143,47 +146,6 @@ fn tab_under_the_command_palette_stays_off_the_window_widgets() {
     }
 }
 
-/// T-TAB-11: Given 메인 창에 명령 팔레트(host Window 덮개)가 그려졌고 그 위에 plugin Window 덮개가 있어 포커스 노드가
-/// plugin 덮개다, When 창 하한을 고르면, Then 하한은 아래 host 덮개(팔레트)의 덮음 막이다. plugin 덮개는 하한에 들지
-/// 않는다(계획 §1.1 범위).
-#[test]
-fn a_plugin_window_cover_over_a_host_cover_keeps_the_host_floor() {
-    let (mut state, mut session) = scene(PANE_L);
-    for def in defs::all_defs() {
-        state.popups.register_def(def, 1.0);
-    }
-    let engine = session.borrow_mut();
-    let read = engine.read();
-    let ctx = egui::Context::default();
-    let mut input = WindowInput::default();
-    let mut side = String::new();
-    let palette = open_palette(&mut state);
-    drain(&ctx, &mut state, &read, &mut input, &mut side);
-    drain(&ctx, &mut state, &read, &mut input, &mut side);
-    let z = tasty_host_plugin::next_popup_z_seq();
-    state.plugin_popup_key_candidates.push((42, z));
-    state
-        .plugin_popup_bound_scopes
-        .insert(42, ("p".to_string(), Some(PopupScope::Window)));
-    state
-        .plugin_popup_covers
-        .push(crate::adapters::ui::popup::occlusion::Occluder {
-            rect: screen(),
-            z_seq: z,
-        });
-    state.normalize_focus(&read);
-    assert_eq!(
-        state.focus_node(&read),
-        FocusNode::Popup(PopupNode::Plugin(42)),
-        "the plugin cover is the focus node"
-    );
-    assert_eq!(
-        state.popups.window_cover_floor(),
-        Some(cover_block(COMMAND_PALETTE_POPUP_ID, palette)),
-        "the floor stays on the host cover"
-    );
-}
-
 /// Window 덮개 정의 `id` 를 연다.
 fn open_window(
     state: &mut RequestContext,
@@ -201,10 +163,10 @@ fn open_window(
 }
 
 /// E1: Given 팔레트(A) 위에 튜토리얼 목록(B)이 그려져 B 가 창 하한이다, When 패스 사이에 B 를 닫고 원격 도구(C)를
-/// 함께 열면, Then 다음 패스가 위젯을 그리는 때의 하한은 지난 패스에 그려진 A 다(C 는 아직 그려지지 않았다). 하한이
-/// 비면 그 패스의 Tab 이 덮인 창 위젯으로 갈 수 있다. 대조: C 없이 B 만 닫아도 하한은 A 다.
+/// 함께 열면, Then 다음 패스가 위젯을 그리는 때의 하한은 이번 후보(A, C) 가운데 맨 위인 C 다(아직 그리지 않았어도
+/// 후보다). 하한이 비면 그 패스의 Tab 이 덮인 창 위젯으로 갈 수 있다. 대조: C 없이 B 만 닫으면 하한은 A 다.
 #[test]
-fn a_cover_opened_with_the_close_keeps_the_live_cover_below_as_the_floor() {
+fn a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate() {
     use crate::adapters::ui::popup::remote_tool::REMOTE_TOOL_POPUP_ID;
     use crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID;
     for open_c in [true, false] {
@@ -231,23 +193,24 @@ fn a_cover_opened_with_the_close_keeps_the_live_cover_below_as_the_floor() {
             topics,
             crate::adapters::ui::popup::PopupCloseReason::Command,
         );
-        if open_c {
-            open_window(&mut state, REMOTE_TOOL_POPUP_ID);
-        }
+        let c = open_c.then(|| open_window(&mut state, REMOTE_TOOL_POPUP_ID));
         state.normalize_focus(&read);
+        let expected = match c {
+            Some(c) => cover_block(REMOTE_TOOL_POPUP_ID, c),
+            None => cover_block(COMMAND_PALETTE_POPUP_ID, palette),
+        };
         assert_eq!(
             floor_in_pass(&ctx, &mut state, &read, &mut input, &mut side),
-            Some(cover_block(COMMAND_PALETTE_POPUP_ID, palette)),
-            "open_c={open_c}: 위젯을 그리는 때의 하한이 남은 A 가 아니다"
+            Some(expected),
+            "open_c={open_c}: 위젯을 그리는 때의 하한이 이번 후보의 맨 위가 아니다"
         );
     }
 }
 
-/// E1: Given 팔레트(A) 하나가 그려져 하한이다, When 패스 사이에 A 를 닫고 원격 도구(C)를 함께 열면, Then 지난 패스에
-/// 그려진 살아 있는 덮개가 없어도 열린 덮개가 있으므로 다음 패스가 위젯을 그리는 때 닫힌 A 의 하한을 둔다(비우지
-/// 않는다). 그 패스 끝이 C 를 하한으로 등록한다.
+/// E1: Given 팔레트(A) 하나가 그려져 하한이다, When 패스 사이에 A 를 닫고 원격 도구(C)를 함께 열면, Then 다음 패스가
+/// 위젯을 그리는 때의 하한은 이번 후보 C 다(비우지 않는다). 그 패스 끝도 C 를 하한으로 등록한다.
 #[test]
-fn a_cover_opened_with_the_only_close_keeps_the_closed_floor_for_its_first_pass() {
+fn a_cover_opened_with_the_only_close_floors_its_first_pass() {
     use crate::adapters::ui::popup::remote_tool::REMOTE_TOOL_POPUP_ID;
     let (mut state, mut session) = scene(PANE_L);
     for def in defs::all_defs() {
@@ -269,8 +232,8 @@ fn a_cover_opened_with_the_only_close_keeps_the_closed_floor_for_its_first_pass(
     state.normalize_focus(&read);
     assert_eq!(
         floor_in_pass(&ctx, &mut state, &read, &mut input, &mut side),
-        Some(cover_block(COMMAND_PALETTE_POPUP_ID, palette)),
-        "위젯을 그리는 때 하한이 비었다"
+        Some(cover_block(REMOTE_TOOL_POPUP_ID, c)),
+        "위젯을 그리는 때 하한이 이번 후보 C 가 아니다"
     );
     assert_eq!(
         ctx.memory(|m| m.top_modal_layer()),
@@ -280,13 +243,11 @@ fn a_cover_opened_with_the_only_close_keeps_the_closed_floor_for_its_first_pass(
 }
 
 /// Given 팔레트(A)가 그려져 있고 지난 패스 끝 하한이 그 패스 순서에 없는 덮개 B 의 막이 레이어다(B 는 열렸지만
-/// 아직 그려지지 않았다), When 다음 패스 전에 B 를 닫으면, Then 그 아래에 놓일 덮개가 없다(포크는 순서에 없는 레이어를
-/// 순서 있는 레이어보다 낮게 비교한다). 살아 있는 A 가 있으므로 하한 B 를 그대로 둔다(A 로 올리지 않는다). 포크의
-/// 등록(`set_modal_layer`)은 순서 있는 레이어가 이미 등록된 패스에서 순서 없는 B 를 받지 않으므로, 이 시험은 지난 패스 끝
-/// 하한을 포크 패치(`sync_top_modal_layer`)로 B 로 둔다. 대조: B 가 그려진 뒤 닫히면 A 로 내린다
-/// (`a_cover_opened_with_the_close_keeps_the_live_cover_below_as_the_floor`).
+/// 아직 그려지지 않았다), When 다음 패스 전에 B 를 닫으면, Then 다음 패스가 위젯을 그리는 때의 하한은 이번 후보 A 다.
+/// 포크의 등록(`set_modal_layer`)은 순서 있는 레이어가 이미 등록된 패스에서 순서 없는 B 를 받지 않으므로, 이 시험은
+/// 지난 패스 끝 하한을 포크 패치(`sync_top_modal_layer`)로 B 로 둔다.
 #[test]
-fn a_closed_floor_that_was_never_drawn_has_no_cover_below_it() {
+fn a_closed_floor_that_was_never_drawn_gives_way_to_the_live_cover() {
     use crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID;
     let (mut state, mut session) = scene(PANE_L);
     for def in defs::all_defs() {
@@ -312,11 +273,120 @@ fn a_closed_floor_that_was_never_drawn_has_no_cover_below_it() {
         crate::adapters::ui::popup::PopupCloseReason::Command,
     );
     state.normalize_focus(&read);
-    let floor = floor_in_pass(&ctx, &mut state, &read, &mut input, &mut side);
-    assert_ne!(
-        floor,
+    assert_eq!(
+        floor_in_pass(&ctx, &mut state, &read, &mut input, &mut side),
         Some(cover_block(COMMAND_PALETTE_POPUP_ID, palette)),
-        "순서에 없는 닫힌 하한을 A 로 올렸다"
+        "닫힌 B 대신 살아 있는 A 가 하한이다"
     );
-    assert_eq!(floor, Some(b), "살아 있는 덮개가 있는데 하한을 바꿨다");
+}
+
+/// 좁은 surface 에서 접힌 뒤 창 위로 펼친 DAG 목록(host Surface 팝업, Window 배치 덮개)을 연다.
+fn open_expanded_dag(
+    s: &mut crate::plugin_bridge::popup_render::cover_floor_tests::Scene,
+) -> PopupInstanceId {
+    use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
+    s.surface = Some(egui::Rect::from_min_size(
+        egui::pos2(900.0, 0.0),
+        egui::vec2(380.0, 300.0),
+    ));
+    let iid = s
+        .state
+        .popups
+        .open_request(
+            &OpenRequest::new(DAG_LIST_POPUP_ID, PopupScope::Surface(s.sid))
+                .centered()
+                .focused(),
+            true,
+        )
+        .expect("dag list opens");
+    if let Some(p) = s.state.popups.instance_mut(iid) {
+        p.arrange.fit = crate::adapters::ui::popup::PopupFit::Collapse;
+        p.size_user_overridden = true;
+        p.set_needed_size(egui::vec2(800.0, 800.0));
+    }
+    s.settle();
+    assert!(
+        s.state.popups.instance(iid).is_some_and(|p| p.collapsed()),
+        "좁아 접힌다"
+    );
+    s.state.popups.expand(iid);
+    s.settle();
+    assert!(
+        s.state.popups.instance(iid).is_some_and(|p| p.expanded()),
+        "펼쳤다"
+    );
+    iid
+}
+
+fn dag_block(iid: PopupInstanceId) -> egui::LayerId {
+    cover_block(crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID, iid)
+}
+
+/// T-PC-13: Given 펼친 host Surface 팝업(DAG 목록)이 창 하한이다, When 그 팝업을 다시 접으면, Then 다음 몫 시작
+/// 하한은 없고 첫 Tab 은 창 입력칸으로 간다. 펼친 패스 끝 하한은 그 팝업의 막이다.
+#[test]
+fn refolding_an_expanded_host_cover_returns_tab_to_the_window() {
+    use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
+    let mut s = Scene::new();
+    let iid = open_expanded_dag(&mut s);
+    assert_eq!(
+        s.pass().end_floor,
+        Some(dag_block(iid)),
+        "the expanded floor"
+    );
+    assert!(s.state.popups.refold(iid), "refolds");
+    s.normalize();
+    let seen = s.press_tab();
+    assert_eq!(seen.start_floor, None, "start floor after the refold");
+    assert!(s.on_side(), "first Tab focused {:?}", s.focused());
+}
+
+/// T-PC-15: Given 펼친 host Surface 팝업(DAG 목록)이 창 하한이다, When 패스 사이에 그 범위를 숨기면(그 surface 가
+/// 이 프레임 배치에 없다), Then 다음 몫의 시작 하한은 없고 첫 Tab 은 창 입력칸으로 간다. 다시 보이면 하한이 돌아온다.
+#[test]
+fn hiding_an_expanded_host_cover_returns_tab_to_the_window() {
+    use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
+    let mut s = Scene::new();
+    let iid = open_expanded_dag(&mut s);
+    assert_eq!(
+        s.pass().end_floor,
+        Some(dag_block(iid)),
+        "the expanded floor"
+    );
+    let shown = s.surface.take();
+    s.normalize();
+    let seen = s.press_tab();
+    assert_eq!(seen.start_floor, None, "start floor while hidden");
+    assert!(s.on_side(), "first Tab focused {:?}", s.focused());
+    s.surface = shown;
+    s.normalize();
+    assert_eq!(
+        s.pass().start_floor,
+        Some(dag_block(iid)),
+        "the floor returns"
+    );
+}
+
+/// T-PC-16: Given host 덮개(팔레트)가 창 하한이다, When 무대 화면을 그리면, Then 첫 무대 패스의 시작 하한은 없고 무대
+/// 레이어(배경)가 입력을 받는다. 둘째 무대 패스의 Tab 은 무대 입력칸으로 간다.
+#[test]
+fn the_stage_pass_puts_no_window_floor() {
+    use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
+    let mut s = Scene::new();
+    let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
+    s.settle();
+    assert_eq!(
+        s.pass().end_floor,
+        Some(cover_block(COMMAND_PALETTE_POPUP_ID, palette)),
+        "the palette floor"
+    );
+    s.stage = true;
+    let mut allowed = None;
+    let seen = s.pass_with(|ctx, _| {
+        allowed = Some(ctx.memory(|m| m.allows_interaction(egui::LayerId::background())));
+    });
+    assert_eq!(seen.start_floor, None, "first stage pass floor");
+    assert_eq!(allowed, Some(true), "the stage layer takes input");
+    s.press_tab();
+    assert!(s.on_side(), "stage Tab focused {:?}", s.focused());
 }

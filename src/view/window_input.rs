@@ -37,8 +37,11 @@ impl<T: WindowPopups> InputPassState for WindowPass<'_, T> {
         self.state.window_popups().begin_key_pass(escape_held);
     }
 
+    /// 별도 창의 창 덮개 후보는 그 창 관리자의 host 팝업뿐이다.
     fn release_closed_focus(&mut self, ctx: &egui::Context) {
-        self.state.window_popups().release_closed_focus(ctx);
+        let popups = self.state.window_popups();
+        let covers = popups.host_window_covers(None).collect();
+        popups.release_closed_focus(ctx, covers);
     }
 
     /// 별도 창은 IME 허용을 포커스 노드로 정하지 않는다.

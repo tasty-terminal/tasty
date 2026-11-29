@@ -762,16 +762,20 @@ impl GpuState {
             shapes,
             pixels_per_point,
             viewport_output: _,
-        } = self.run_main_pass(
-            window,
-            state,
-            |_| {},
-            |ctx, state| {
-                // 무대는 타이틀바를 그리지 않는다. 지난 패스의 타이틀바 영역이 누름 판정에 남지 않게 한다.
-                state.titlebar_rect = None;
-                crate::adapters::ui::draw_fullscreen_stage(ctx, state, engine);
-            },
-        );
+        } = {
+            // 무대는 창 덮개를 그리지 않는다. 패스 시작이 지난 창 하한을 내린다.
+            crate::plugin_bridge::window_covers::prepare_stage(state);
+            self.run_main_pass(
+                window,
+                state,
+                |_| {},
+                |ctx, state| {
+                    // 무대는 타이틀바를 그리지 않는다. 지난 패스의 타이틀바 영역이 누름 판정에 남지 않게 한다.
+                    state.titlebar_rect = None;
+                    crate::adapters::ui::draw_fullscreen_stage(ctx, state, engine);
+                },
+            )
+        };
         self.apply_platform_output(window, state, engine, platform_output);
 
         let paint_jobs = self.egui_ctx.tessellate(shapes, pixels_per_point);

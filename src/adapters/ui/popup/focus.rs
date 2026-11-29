@@ -200,77 +200,78 @@ impl PopupManager {
             .map(|p| (p.instance, p.placement_scope(), p.z_seq))
     }
 
-    /// 창 전체를 덮는 host 덮개 가운데 맨 위(z 최대)의 덮음 막이 레이어. 창의 egui 하한이다: 그 아래 레이어의 위젯은
-    /// 포커스를 얻지 못하고 그릴 때 포커스를 놓는다. 포커스 노드를 출발로 찾지 않는다(정규화로 덮개가 포커스가 되면
-    /// 그 위를 찾아 덮개가 빠진다). 막이 위의 팝업 Area와 등록 자식은 하한 위다.
-    pub(crate) fn window_cover_floor(&self) -> Option<egui::LayerId> {
-        self.window_cover_layers()
-            .max_by_key(|(_, z)| *z)
-            .map(|(layer, _)| layer)
-    }
-
-    /// 창 전체를 덮는 host 덮개마다 그 덮음 막이 레이어와 순번.
-    fn window_cover_layers(&self) -> impl Iterator<Item = (egui::LayerId, u64)> + '_ {
-        self.covering_nodes()
-            .filter(|(_, scope, _)| matches!(scope, PopupScope::Window))
-            .filter_map(|(iid, _, z)| {
-                self.instance(iid)
-                    .map(|p| (cover_block_layer(p.id, p.instance), z))
+    /// 창 전체를 덮는 host 덮개(창 하한 후보). 열려 있고, 덮고, 포커스를 받고, 부모 버튼이 대표하지 않고, 배치 범위가
+    /// 창이고, 논리 범위가 보이는 인스턴스다. 보임은 `visible`(이번 패스 레이아웃)로 판정하고, 없으면 지난 그리기의
+    /// 판정(`scope_visible`)을 쓴다. 패스 끝에는 그 패스 그리기가 갱신한 판정이 남아 있다.
+    pub(crate) fn host_window_covers<'a>(
+        &'a self,
+        visible: Option<&'a crate::adapters::ui::LayoutContext>,
+    ) -> impl Iterator<Item = WindowCover> + 'a {
+        self.popups
+            .iter()
+            .filter(|p| p.open && p.covers() && p.arrange.takes_focus)
+            .filter(|p| p.display != super::display::PopupDisplay::Collapsed(None))
+            .filter(|p| matches!(p.placement_scope(), PopupScope::Window))
+            .filter(move |p| match visible {
+                Some(layout) => Self::is_scope_visible(&p.scope, Some(layout)),
+                None => p.scope_visible,
+            })
+            .map(|p| WindowCover {
+                block: cover_block_layer(p.id, p.instance),
+                release: super::draw::area_id_of(p.id, p.instance),
+                z: p.z_seq,
             })
     }
 
-    /// egui 패스마다 위젯을 그리기 전(`run_input_pass`가 패스 콜백 첫머리에서) 부른다. 닫힘 기록(그리기 밖의 명령·
-    /// `close_orphans` 닫기)의 레이어에 egui 포커스가 있으면 놓는다. egui 는 패스 시작에서 Tab 방향을 정하고, 포커스
-    /// 위젯이 그 패스에 그려지지 않으면 Tab 이 어느 위젯에도 가지 않는다. 그래서 닫힌 레이어의 포커스를 위젯 탐색 전에
-    /// 놓아, 닫은 뒤 첫 Tab 이 포커스 없음에서 출발하게 한다. 역방향 탐색이 예약해 이 패스 시작에 옮겨진 포커스도 같다.
-    /// egui 의 창 하한은 지난 패스 끝에 등록한 값이다. 그 하한이 이번 패스 전에 닫힌 덮개의 막이 레이어면, 위젯 탐색
-    /// 전에 지난 패스의 층 순서에서 닫힌 하한 아래에 있고 지난 패스에 그려진 살아 있는 Window 덮개 가운데 맨 위로
-    /// 내린다(`egui::Memory::sync_top_modal_layer`, 포크 패치). 그런 덮개가 없고 새로 연 덮개만 있으면 그대로 두고,
-    /// 덮개가 없으면 하한을 비운다. 그래서 닫은 뒤 첫 Tab 이
-    /// 닫힌 덮개 아래 창 위젯으로 가고, 닫기와 함께 연 새 덮개가 남은 덮개를 하한에서 빼지 않는다. 올리는 쪽(새로 연
-    /// 덮개)은 지난 패스 순서표에 없어 바꾸지 않는다. 기록은 지우지 않는다(패스 끝이 지운다).
-    pub(crate) fn release_closed_focus(&self, ctx: &egui::Context) {
+    /// 창 하한 = host 패스 끝 후보 가운데 맨 위의 덮음 막이(별도 창과 plugin 없는 장면의 시험용).
+    #[cfg(test)]
+    pub(crate) fn window_cover_floor(&self) -> Option<egui::LayerId> {
+        top_cover(self.host_window_covers(None))
+    }
+
+    /// egui 패스마다 위젯을 그리기 전(`run_input_pass`가 패스 콜백 첫머리에서) 부른다. `covers`는 이번 패스 창 덮개
+    /// 후보 전체다(무대면 비어 있다). egui 는 패스 시작에서 Tab 방향을 정하고, 포커스 위젯이 그 패스에 그려지지 않으면
+    /// Tab 이 어느 위젯에도 가지 않는다. 그래서 위젯 탐색 전에 두 가지를 한다.
+    /// - 닫힘 기록(그리기 밖의 명령·`close_orphans` 닫기)의 레이어와, 지난 패스에 창 덮개였는데 이번 후보가 아닌
+    ///   덮개(닫힘·접힘·범위 숨김·무대)의 레이어에 egui 포커스가 있으면 놓는다.
+    /// - 이 패스의 창 하한을 이번 후보 가운데 맨 위(z 최대)의 덮음 막이로 둔다(`egui::Memory::sync_top_modal_layer`,
+    ///   포크 패치). 후보가 없으면 비운다. egui 가 읽는 하한은 지난 패스 끝 등록값이라, 패스 사이에 덮개가 빠지거나
+    ///   새로 열린 몫도 이번 후보로 정한다. 아직 그리지 않은 막이는 지난 층 순서에 없어 같은 층(Foreground)의 순서 있는
+    ///   레이어보다 낮게 비교되므로, 그 첫 패스에는 순서 있는 Foreground 레이어가 막히지 않는다.
+    ///
+    /// 기록은 지우지 않는다(패스 끝이 지운다).
+    pub(crate) fn release_closed_focus(&mut self, ctx: &egui::Context, covers: Vec<WindowCover>) {
         if let Some(focused) = self.closed_layer_focus(ctx, &self.closed_this_pass) {
             ctx.memory_mut(|m| m.surrender_focus(focused));
         }
-        let Some(floor) = ctx.memory(|m| m.top_modal_layer()) else {
-            return;
-        };
-        let floor_closed =
-            (self.closed_this_pass.iter()).any(|(id, iid, _)| floor == cover_block_layer(id, *iid));
-        if !floor_closed {
-            return;
+        if let Some((focused, layer)) = focused_layer(ctx)
+            && self.covers.drawn.contains(&layer)
+            && !covers.iter().any(|c| c.release == layer)
+        {
+            ctx.memory_mut(|m| m.surrender_focus(focused));
         }
-        // 지난 패스의 층 순서(`Memory::layer_ids`, 뒤 → 앞)에서 닫힌 하한 아래에 있고, 아직 열렸고, 지난 패스에 그려진
-        // Window 덮개 가운데 맨 위로 내린다. 새로 연 덮개는 지난 패스 순서에 없어 후보가 아니다. 그런 덮개가 없는데
-        // 열린 덮개가 있으면 닫힌 하한을 둔다(패스 끝이 새 덮개를 하한으로 등록한다). 덮개가 없으면 하한을 비운다.
-        let live: Vec<egui::LayerId> = self.window_cover_layers().map(|(layer, _)| layer).collect();
-        let below = ctx.memory(|m| {
-            let order: Vec<egui::LayerId> = m.layer_ids().collect();
-            // 지난 패스에 그려지지 않은 하한은 순서에 없다. 포크는 순서에 없는 레이어를 순서 있는 레이어보다 낮게
-            // 비교하므로 그 하한 아래에 놓일 덮개는 없다.
-            let top = order.iter().position(|l| *l == floor)?;
-            (order[..top].iter().rev())
-                .find(|l| live.contains(l) && m.areas().visible_last_frame(l))
-                .copied()
-        });
-        match below {
-            Some(layer) => ctx.memory_mut(|m| m.sync_top_modal_layer(Some(layer))),
-            None if live.is_empty() => ctx.memory_mut(|m| m.sync_top_modal_layer(None)),
-            None => {}
-        }
+        let floor = top_cover(covers.iter().copied());
+        ctx.memory_mut(|m| m.sync_top_modal_layer(floor));
+        self.covers.pass_start = covers;
     }
 
-    /// 창마다 패스 끝 한 곳(그 패스의 닫기를 모두 적용한 뒤, `end_pass` 전)에서 부른다. 닫힘 기록의 레이어에 egui
-    /// 포커스가 있으면 놓고(그리기 중 닫힘), 기록을 비운다. 창 하한(`window_cover_floor`)이 있으면 egui에 등록한다.
-    /// egui는 등록한 다음 패스부터 하한을 적용하고, 등록이 없는 패스 뒤에는 하한을 비운다(패스 사이에 닫힌 덮개의 하한은
-    /// 다음 패스 첫머리 `release_closed_focus`가 내린다).
-    pub(crate) fn finish_pass_focus(&mut self, ctx: &egui::Context) {
+    /// 창마다 패스 끝 한 곳(그 패스의 닫기를 모두 적용한 뒤, `end_pass` 전)에서 부른다. 메인 창은 plugin 그리기 뒤다.
+    /// 닫힘 기록의 레이어에 egui 포커스가 있으면 놓고(그리기 중 닫힘), 기록을 비운다. 창 하한(host 패스 끝 후보와 이번
+    /// 패스에 그린 plugin 창 덮개 `plugin` 가운데 맨 위의 덮음 막이)이 있으면 egui에 등록한다. egui는 등록한 다음
+    /// 패스부터 하한을 적용하고, 등록이 없는 패스 뒤에는 하한을 비운다. 이 패스 시작·끝 후보의 레이어를 다음 패스
+    /// 시작이 포커스를 놓을 기록으로 남긴다.
+    pub(crate) fn finish_pass_focus(&mut self, ctx: &egui::Context, plugin: &[WindowCover]) {
         let closed = std::mem::take(&mut self.closed_this_pass);
         if let Some(focused) = self.closed_layer_focus(ctx, &closed) {
             ctx.memory_mut(|m| m.surrender_focus(focused));
         }
-        if let Some(floor) = self.window_cover_floor() {
+        let end: Vec<WindowCover> = self
+            .host_window_covers(None)
+            .chain(plugin.iter().copied())
+            .collect();
+        let start = std::mem::take(&mut self.covers.pass_start);
+        self.covers.drawn = start.iter().chain(&end).map(|c| c.release).collect();
+        if let Some(floor) = top_cover(end.iter().copied()) {
             ctx.memory_mut(|m| m.set_modal_layer(floor));
         }
     }
@@ -283,14 +284,7 @@ impl PopupManager {
         ctx: &egui::Context,
         closed: &[(PopupId, PopupInstanceId, Vec<egui::Id>)],
     ) -> Option<egui::Id> {
-        let focused = ctx.memory(|m| m.focused())?;
-        let layer = ctx.viewport(|v| {
-            v.this_pass
-                .widgets
-                .get(focused)
-                .or_else(|| v.prev_pass.widgets.get(focused))
-                .map(|w| w.layer_id.id)
-        })?;
+        let (focused, layer) = focused_layer(ctx)?;
         closed
             .iter()
             .any(|(id, iid, children)| {
@@ -324,6 +318,44 @@ impl PopupManager {
             .iter()
             .any(|p| p.id == id && p.open && p.scope_visible && p.passive)
     }
+}
+
+/// 창 전체를 덮는 덮개 하나(host 또는 plugin). 창 하한 후보다.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WindowCover {
+    /// 그 덮개의 덮음 막이 레이어. 맨 위 덮개의 막이가 창 하한이다.
+    pub(crate) block: egui::LayerId,
+    /// 덮개가 빠질 때 egui 포커스를 놓을 레이어 id(host 팝업 Area, plugin 셸).
+    pub(crate) release: egui::Id,
+    pub(crate) z: u64,
+}
+
+/// 창 하한 경계의 기록.
+#[derive(Debug, Default)]
+pub(crate) struct CoverRecord {
+    /// 이번 패스 시작의 후보. 패스 끝이 꺼낸다.
+    pass_start: Vec<WindowCover>,
+    /// 지난 패스 시작·끝 후보의 놓을 레이어. 그 패스에 접혀 끝 후보에서 빠진 덮개도 시작 후보로 남는다.
+    drawn: Vec<egui::Id>,
+}
+
+/// 후보 가운데 맨 위(z 최대)의 덮음 막이.
+fn top_cover(covers: impl Iterator<Item = WindowCover>) -> Option<egui::LayerId> {
+    covers.max_by_key(|c| c.z).map(|c| c.block)
+}
+
+/// egui 포커스 위젯과 그 레이어 id. 레이어는 위젯 기록에서 읽는다. `Context::read_response`는 그 패스에 다른 곳을
+/// 누른 포커스 위젯의 포커스를 놓으므로 쓰지 않는다.
+fn focused_layer(ctx: &egui::Context) -> Option<(egui::Id, egui::Id)> {
+    let focused = ctx.memory(|m| m.focused())?;
+    let layer = ctx.viewport(|v| {
+        v.this_pass
+            .widgets
+            .get(focused)
+            .or_else(|| v.prev_pass.widgets.get(focused))
+            .map(|w| w.layer_id.id)
+    })?;
+    Some((focused, layer))
 }
 
 /// 덮개 인스턴스의 덮음 막이 레이어(그 덮개가 세우는 창 하한).

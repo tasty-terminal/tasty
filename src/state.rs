@@ -271,6 +271,10 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugin_popup_covers: Vec::new(),
             #[cfg(feature = "gui")]
+            cover_pass: Default::default(),
+            #[cfg(feature = "gui")]
+            plugin_drawn_covers: Vec::new(),
+            #[cfg(feature = "gui")]
             press_snapshot: None,
             #[cfg(feature = "gui")]
             segment_focus: None,

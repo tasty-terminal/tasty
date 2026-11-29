@@ -17,6 +17,8 @@ pub mod remote_surface;
 #[cfg(feature = "gui")]
 pub(crate) mod user_navigation;
 #[cfg(feature = "gui")]
+pub(crate) mod window_covers;
+#[cfg(feature = "gui")]
 pub mod wire_scroll;
 
 #[cfg(feature = "gui")]

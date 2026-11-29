@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use super::popup_scope::popup_scope;
-use egui::{Context, Event, Id, ImeEvent, Order, Pos2, Rect, Stroke, Vec2};
+use egui::{Context, Event, Id, ImeEvent, Pos2, Rect, Stroke, Vec2};
 use tasty_plugin_manifest::PopupRendering;
 #[cfg(test)]
 use tasty_plugin_manifest::PopupScopeDecl;
@@ -27,6 +27,8 @@ use tasty_ui_widgets::CollapsedPlacement;
 
 mod cover_layers;
 mod plugin_keys;
+
+pub(crate) use cover_layers::window_cover;
 
 use plugin_keys::{KeyRoutes, pass_keys, send_undrawn_releases};
 
@@ -78,6 +80,7 @@ fn draw_plugin_popups_with_keys(
     state.plugin_popup_open = false;
     state.plugin_popup_hittest.clear();
     state.plugin_popup_covers.clear();
+    state.plugin_drawn_covers.clear();
     state.plugin_popup_key_candidates.clear();
     state.plugin_popup_replies.clear();
     state.plugin_popup_ime_cursor_area = None;
@@ -266,18 +269,20 @@ fn draw_plugin_popups_with_keys(
         let scope_rect = scrim_rects[idx];
         let ownership = pointer_pos.map(|p| point_ownership(rect, snap.z_seq, &occluders, p));
 
-        let layer_id = egui::LayerId::new(
-            Order::Foreground,
-            Id::new("plugin_mesh_popup").with(snap.instance_id),
-        );
-        // 덮는 범위의 아래 위젯 입력은 팝업 바로 아래 막는 레이어가 받는다.
-        cover_layers::push_popup_layers(
+        let layer_id = cover_layers::shell_layer(snap.instance_id);
+        // 덮는 범위의 아래 위젯 입력은 팝업 바로 아래 막는 레이어가 받는다. 창을 덮으면 그 막이가 창 하한 후보다.
+        let block = cover_layers::push_popup_layers(
             ctx,
             &mut state.plugin_popup_layers,
             &mut lift,
             layer_id,
             snap.covers().then_some(scope_rect),
         );
+        if block.is_some() && snap.scope == PopupScope::Window {
+            state
+                .plugin_drawn_covers
+                .push(window_cover(snap.instance_id, snap.z_seq));
+        }
         let has_key_focus = crate::adapters::ui::popup::frame_keys::receives_frame_keys(
             key_target,
             snap.instance_id,
@@ -2964,3 +2969,7 @@ mod focus_border_tests;
 #[cfg(test)]
 #[path = "popup_render_activation_tests.rs"]
 mod activation_tests;
+
+// 메인 창 plugin Window 덮개의 창 하한 장면 시험. host 장면 시험과 gfx 층 정렬 시험도 이 장면을 쓴다.
+#[cfg(all(test, feature = "gui"))]
+pub(crate) mod cover_floor_tests;

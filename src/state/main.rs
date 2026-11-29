@@ -165,6 +165,12 @@ pub struct MainViewState {
     /// 이전 프레임 플러그인 팝업의 덮는 사각형과 z_seq. 플러그인 팝업은 모두 덮는다.
     #[cfg(feature = "gui")]
     pub(crate) plugin_popup_covers: Vec<crate::adapters::ui::popup::occlusion::Occluder>,
+    /// 이번 프레임 창 덮개 후보의 입력(`plugin_bridge::window_covers`). 프레임마다 그리기 전에 둔다.
+    #[cfg(feature = "gui")]
+    pub(crate) cover_pass: crate::plugin_bridge::window_covers::CoverPass,
+    /// 이번 egui 패스에 그린 plugin 창 덮개. plugin 그리기가 비우고 채우며 메인 창 패스 끝이 읽는다.
+    #[cfg(feature = "gui")]
+    pub(crate) plugin_drawn_covers: Vec<crate::adapters::ui::popup::focus::WindowCover>,
     /// winit 이 누름을 처리할 때 남긴 누르기 직전 포커스. 그 누름을 처리한 egui 프레임이 끝나면 비운다.
     #[cfg(feature = "gui")]
     pub(crate) press_snapshot: Option<crate::adapters::ui::popup::route::PressSnapshot>,

@@ -329,8 +329,7 @@ pub(crate) fn draw_popup_layer(
     }
 
     drain_on_close_hooks(ctx, state, engine);
-    // 이 패스의 닫기를 모두 적용한 뒤 창마다 한 번: 닫힌 인스턴스의 egui 포커스를 놓고 창 하한을 등록한다.
-    state.popups.finish_pass_focus(ctx);
+    // 닫힌 인스턴스의 egui 포커스와 창 하한은 메인 창 패스 끝(plugin 팝업을 그린 뒤)이 한 번에 정한다.
 }
 
 #[cfg(test)]

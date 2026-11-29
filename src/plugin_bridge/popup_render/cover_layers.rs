@@ -1,6 +1,36 @@
 //! plugin 팝업 하나의 egui 레이어를 아래에서 위 순서로 모은다. 덮는 팝업은 덮음 막이 Area와 셸 두 레이어다.
 
-use egui::{Context, LayerId, Rect};
+use egui::{Context, Id, LayerId, Order, Rect};
+
+use crate::adapters::ui::popup::focus::WindowCover;
+
+/// plugin 팝업 인스턴스의 셸 레이어.
+pub(super) fn shell_layer(instance_id: u64) -> LayerId {
+    LayerId::new(
+        Order::Foreground,
+        Id::new("plugin_mesh_popup").with(instance_id),
+    )
+}
+
+/// 셸의 덮음 막이 레이어. 셸 바로 아래에 둔다.
+fn block_layer(shell: LayerId) -> LayerId {
+    LayerId::new(
+        shell.order,
+        shell
+            .id
+            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+    )
+}
+
+/// 창을 덮는 plugin 팝업 인스턴스의 창 하한 경계. 창 하한은 막이이고, 하한이 내려갈 때 포커스를 놓을 레이어는 셸이다.
+pub(crate) fn window_cover(instance_id: u64, z_seq: u64) -> WindowCover {
+    let shell = shell_layer(instance_id);
+    WindowCover {
+        block: block_layer(shell),
+        release: shell.id,
+        z: z_seq,
+    }
+}
 
 /// 이번 패스에 plugin 레이어를 올려야 하는지 모은다. 누름이 든 패스와 막이가 다시 보인 패스는 모두 함께 올리고
 /// (`all`), 막이가 자기 셸 위에 있는 패스는 그 셸 자리부터 뒤만 올린다(`fix`).
@@ -55,7 +85,7 @@ impl PassLift {
 }
 
 /// 이번 패스에 그릴 plugin 팝업 하나의 레이어를 `layers`에 넣는다. 덮는 팝업(`cover`가 덮는 범위)은 덮음 막이
-/// Area를 먼저 등록해 그 범위의 아래 위젯 입력을 막고, 셸(`shell`)을 그 뒤에 넣는다.
+/// Area를 먼저 등록해 그 범위의 아래 위젯 입력을 막고, 셸(`shell`)을 그 뒤에 넣는다. 등록한 막이 레이어를 돌려준다.
 ///
 /// 막이는 Area라 직전 패스에 보이지 않았으면 egui가 혼자 맨 위로 올린다. 셸은 Area 없이 칠하는 레이어라 함께
 /// 오르지 않아, 숨었다가 다시 보인 패스(워크스페이스를 오갈 때)에 막이가 셸 위로 간다. 그 패스에는 `lift`로
@@ -80,12 +110,10 @@ pub(super) fn push_popup_layers(
     lift: &mut PassLift,
     shell: LayerId,
     cover: Option<Rect>,
-) {
-    if let Some(scope) = cover {
-        let block_id = shell
-            .id
-            .with(crate::adapters::ui::popup::focus::COVER_BLOCK);
-        let block = LayerId::new(shell.order, block_id);
+) -> Option<LayerId> {
+    let block = cover.map(|scope| {
+        let block = block_layer(shell);
+        let block_id = block.id;
         let (reappears, above_shell) = ctx.memory(|m| {
             let at = |layer: LayerId| m.layer_ids().position(|l| l == layer);
             let above_shell = at(block).zip(at(shell)).is_some_and(|(b, s)| b > s);
@@ -102,8 +130,10 @@ pub(super) fn push_popup_layers(
         if !ctx.memory(|m| m.layer_ids().any(|l| l == shell)) {
             ctx.move_to_top(shell);
         }
-    }
+        block
+    });
     layers.push(shell);
+    block
 }
 
 #[cfg(test)]

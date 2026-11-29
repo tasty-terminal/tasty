@@ -188,6 +188,21 @@ impl GpuState {
             self.prepare_mesh_popups(bodies.iter().copied(), mgr);
         }
         let composed_popups = self.composed_popups();
+        // egui 내부 패스마다 패스 시작이 고를 창 덮개 후보의 입력. 보임은 이번 프레임 레이아웃으로 판정한다.
+        let cover_layout = ui::layout_context::build_layout_context(
+            state,
+            engine,
+            pane_rects,
+            terminal_rect,
+            scale_factor,
+        );
+        crate::plugin_bridge::window_covers::prepare(
+            state,
+            Some(cover_layout),
+            plugin_manager
+                .into_iter()
+                .flat_map(|mgr| mgr.popup_instances()),
+        );
         let output = self.run_main_pass(
             window,
             state,
@@ -261,6 +276,10 @@ impl GpuState {
                     plugin_manager,
                     Some(&popup_layout),
                 );
+                // host·plugin 팝업을 모두 그린 뒤 창마다 한 번: 닫힌 인스턴스의 egui 포커스를 놓고 창 하한을 등록한다.
+                state
+                    .popups
+                    .finish_pass_focus(ctx, &state.plugin_drawn_covers);
                 // plugin 본문 영역이 정해진 뒤 띠를 칠한다. 쌓임은 층이 정하므로 늦게 칠해도 팝업 아래다.
                 ui::surface_focus_edge::paint(
                     ctx,
@@ -783,3 +802,7 @@ mod tests {
 #[cfg(test)]
 #[path = "egui_bridge_popup_order_tests.rs"]
 mod popup_order_tests;
+
+#[cfg(test)]
+#[path = "egui_bridge_cover_floor_tests.rs"]
+mod cover_floor_tests;

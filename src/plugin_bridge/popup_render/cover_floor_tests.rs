@@ -1,0 +1,755 @@
+//! 메인 창의 plugin Window 덮개 아래 창 위젯은 egui 포커스를 받지 않는다. 창 하한은 host 와 plugin 의 창 덮개
+//! 후보 가운데 맨 위(z 최대)의 덮음 막이 레이어다. 패스 시작은 그 패스 후보로 하한을 다시 정하고(`release_closed_focus`),
+//! 메인 창 패스 끝(plugin 팝업을 그린 뒤)이 다음 패스 하한을 등록한다(`finish_pass_focus`).
+//!
+//! 장면은 제품 패스 순서로 그린다: 창 입력 큐(`WindowInput`)가 몫을 열고 패스 시작 보정을 부른 뒤, 창 위젯(입력칸
+//! 둘) → plugin 범위 동기화 → host 팝업 층 → plugin 팝업 층 → 메인 창 패스 끝(`Scene::pass`).
+
+use super::tests::{instance, layout_with_surface};
+use super::*;
+use crate::adapters::ui::popup::window_input_test_support::WindowInput;
+use crate::adapters::ui::popup::{PopupCloseReason as HostClose, PopupInstanceId, defs};
+use crate::gfx::gpu::text_selection::HeldPastes;
+use crate::intent::OpenRequest;
+use egui::{Key, LayerId, Modifiers, Order};
+
+/// 창 위젯 입력칸 둘. 덮개가 없으면 Tab 이 A → B 순서로 돈다.
+pub(crate) const SIDE_A: &str = "plugin_cover_floor_side_a";
+pub(crate) const SIDE_B: &str = "plugin_cover_floor_side_b";
+
+const SIZE: Vec2 = Vec2::new(1280.0, 900.0);
+/// host z(프로세스 전역 증가값) 위·아래에 놓을 plugin z. 시험 프로세스가 닿을 수 없는 값과 0 근처 값을 쓴다.
+pub(crate) const ABOVE_HOST: u64 = 1 << 40;
+pub(crate) const BELOW_HOST: u64 = 1;
+
+pub(crate) fn screen() -> Rect {
+    Rect::from_min_size(Pos2::ZERO, SIZE)
+}
+
+pub(crate) fn key(k: Key, modifiers: Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key: k,
+        physical_key: Some(k),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// plugin 인스턴스 `id` 의 셸과 덮음 막이 레이어. 그리는 자리와 따로 계산한다.
+pub(crate) fn plugin_shell(id: u64) -> LayerId {
+    LayerId::new(Order::Foreground, Id::new("plugin_mesh_popup").with(id))
+}
+
+pub(crate) fn plugin_block(id: u64) -> LayerId {
+    LayerId::new(
+        Order::Foreground,
+        plugin_shell(id)
+            .id
+            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+    )
+}
+
+/// host 인스턴스의 Area 레이어(그리는 자리 `draw::area_id_of` 와 따로 계산한다).
+pub(crate) fn host_area(id: crate::adapters::ui::popup::PopupId, iid: PopupInstanceId) -> LayerId {
+    LayerId::new(Order::Foreground, Id::new("popup").with(id).with(iid.0))
+}
+
+/// host 인스턴스의 덮음 막이 레이어.
+pub(crate) fn host_block(id: crate::adapters::ui::popup::PopupId, iid: PopupInstanceId) -> LayerId {
+    LayerId::new(
+        Order::Foreground,
+        host_area(id, iid)
+            .id
+            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+    )
+}
+
+/// 패스 하나에서 본 값.
+#[derive(Debug, Default)]
+pub(crate) struct Seen {
+    /// 위젯을 그리는 때(패스 시작 보정 뒤) egui 가 읽는 창 하한.
+    pub(crate) start_floor: Option<LayerId>,
+    /// 패스 끝 등록 뒤의 다음 패스 하한.
+    pub(crate) end_floor: Option<LayerId>,
+    /// plugin 셸 접기 버튼 등록 직후·뒤 창 위젯 등록 전의 egui 포커스.
+    pub(crate) focus_before_late: Option<Id>,
+    /// plugin 덮개 뒤에 그린 창 위젯(attach 대기 타일과 같은 자리, Middle)의 버튼 id.
+    pub(crate) late: Option<Id>,
+}
+
+/// 메인 창 장면. host 정의를 모두 등록하고 plugin 매니저는 비어 있다.
+pub(crate) struct Scene {
+    pub(crate) state: crate::state::RequestContext,
+    pub(crate) session: crate::runtime::engine_session::EngineSession,
+    pub(crate) mgr: crate::plugin::PluginManager,
+    pub(crate) ctx: Context,
+    pub(crate) input: WindowInput,
+    pub(crate) sid: u32,
+    /// 포커스 surface 범위 사각형. `None` 이면 그 surface 가 이 프레임 배치에 보이지 않는다.
+    pub(crate) surface: Option<Rect>,
+    /// plugin 덮개 뒤에 창 위젯 하나를 그린다(`Seen::late`).
+    late: bool,
+    /// 무대 화면을 그린다.
+    pub(crate) stage: bool,
+    side: [String; 2],
+}
+
+impl Scene {
+    pub(crate) fn new() -> Self {
+        crate::i18n::init("en");
+        let (mut state, session) = crate::state::tests::test_state();
+        let sid = state
+            .focused_surface_id(&session.core_state)
+            .expect("surface");
+        for def in defs::all_defs() {
+            state.popups.register_def(def, 1.0);
+        }
+        let mgr = empty_manager();
+        Self {
+            state,
+            session,
+            mgr,
+            ctx: Context::default(),
+            input: WindowInput::default(),
+            sid,
+            surface: Some(screen()),
+            late: false,
+            stage: false,
+            side: Default::default(),
+        }
+    }
+
+    pub(crate) fn layout(&self) -> LayoutContext {
+        match self.surface {
+            Some(rect) => layout_with_surface(self.sid, rect),
+            None => LayoutContext {
+                surface_rects: Vec::new(),
+                ..layout_with_surface(self.sid, screen())
+            },
+        }
+    }
+
+    /// plugin 덮개 `id` 를 넣는다. Window 선언은 이 창에 결속한다. 넣기만 하고 포커스 노드는 바꾸지 않는다(passive).
+    pub(crate) fn add_plugin(&mut self, id: u64, decl: PopupScopeDecl, covers: bool, z: u64) {
+        let surface = (decl == PopupScopeDecl::Surface).then_some(self.sid);
+        let mut inst = instance(decl, surface, PopupAnchor::ScreenCenter);
+        inst.contribute.dismiss_on_outside_click = false;
+        inst.contribute.layout.covers_scope = covers;
+        inst.z_seq = z;
+        if decl == PopupScopeDecl::Window {
+            self.state.plugin_window_popups.insert(id);
+        }
+        self.mgr.insert_popup_instance_for_test(id, inst);
+    }
+
+    /// 사용자가 이 창에서 연 것처럼 plugin 덮개 `id` 를 넣고 포커스 노드로 한다(`focus_opened_popup`).
+    pub(crate) fn open_plugin_by_user(&mut self, id: u64, z: u64) {
+        self.add_plugin(id, PopupScopeDecl::Window, true, z);
+        crate::plugin_bridge::popup_scope::focus_opened_popup(
+            &mut self.state,
+            &self.mgr,
+            id,
+            crate::plugin_bridge::popup_scope::PopupOpener::UserCommand,
+        );
+    }
+
+    /// plugin 인스턴스 `id` 가 패스 사이에 매니저에서 사라진다(닫힘·열기 실패와 같은 결과). 제품의 닫기는 App 한
+    /// 곳에서만 하므로, 남은 인스턴스로 매니저를 다시 채운다.
+    pub(crate) fn close_plugin(&mut self, id: u64) {
+        let rest: Vec<(u64, tasty_host_plugin::PopupInstance)> = self
+            .mgr
+            .popup_instances()
+            .filter(|(i, _)| *i != id)
+            .map(|(i, inst)| (i, inst.clone()))
+            .collect();
+        self.mgr = empty_manager();
+        for (i, inst) in rest {
+            self.mgr.insert_popup_instance_for_test(i, inst);
+        }
+    }
+
+    pub(crate) fn open_host(&mut self, id: crate::adapters::ui::popup::PopupId) -> PopupInstanceId {
+        self.state
+            .popups
+            .open_request(
+                &OpenRequest::new(id, crate::adapters::ui::popup::PopupScope::Window)
+                    .centered()
+                    .focused(),
+                true,
+            )
+            .unwrap_or_else(|| panic!("{id} opens"))
+    }
+
+    pub(crate) fn close_host(&mut self, iid: PopupInstanceId) {
+        self.state.popups.close_instance(iid, HostClose::Command);
+    }
+
+    pub(crate) fn normalize(&mut self) {
+        let engine = self.session.borrow_mut();
+        self.state.normalize_focus(&engine.read());
+    }
+
+    /// 제품 순서의 메인 창 패스 하나. `after` 는 plugin 팝업 층과 패스 끝 등록 뒤(제품의 층 정렬 자리)에 돈다.
+    pub(crate) fn pass_with(
+        &mut self,
+        mut after: impl FnMut(&Context, &mut crate::state::RequestContext),
+    ) -> Seen {
+        let layout = self.layout();
+        let cover_layout = self.layout();
+        let stage = self.stage;
+        let late = self.late;
+        let Self {
+            state,
+            session,
+            mgr,
+            ctx,
+            input,
+            side,
+            ..
+        } = self;
+        if stage {
+            prepare_stage(state);
+        } else {
+            prepare_pass(state, Some(cover_layout), mgr);
+        }
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let mut seen = Seen::default();
+        let mut held = HeldPastes::default();
+        drop(input.run_pass(
+            state,
+            ctx,
+            screen(),
+            &mut held,
+            &mut |_| {},
+            |ctx, state| {
+                seen.start_floor = ctx.memory(|m| m.top_modal_layer());
+                let take = state.surfaces_take_keys();
+                crate::adapters::ui::popup::body_keys::with_body_keys(ctx, take, || {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let [a, b] = side;
+                        ui.add(egui::TextEdit::singleline(a).id(Id::new(SIDE_A)));
+                        ui.add(egui::TextEdit::singleline(b).id(Id::new(SIDE_B)));
+                    });
+                });
+                if stage {
+                    // 무대 패스는 팝업 층과 패스 끝 등록을 그리지 않는다.
+                    after(ctx, state);
+                    return;
+                }
+                crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(
+                    state,
+                    mgr.popup_instances(),
+                );
+                crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &read, &layout);
+                draw_plugin_popups(
+                    ctx,
+                    state,
+                    &read,
+                    Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+                    Some(&layout),
+                );
+                seen.focus_before_late = ctx.memory(|m| m.focused());
+                end_pass(ctx, state);
+                if late {
+                    egui::Area::new(Id::new("plugin_cover_floor_late_area"))
+                        .order(Order::Middle)
+                        .fixed_pos(Pos2::new(8.0, 860.0))
+                        .show(ctx, |ui| {
+                            seen.late = Some(ui.button("late").id);
+                        });
+                }
+                after(ctx, state);
+            },
+        ));
+        // 패스 안의 `top_modal_layer` 는 그 패스가 읽는 하한이다. 패스 끝 등록은 egui 패스가 끝난 뒤에 보인다.
+        seen.end_floor = ctx.memory(|m| m.top_modal_layer());
+        seen
+    }
+
+    pub(crate) fn pass(&mut self) -> Seen {
+        self.pass_with(|_, _| {})
+    }
+
+    /// 남은 몫이 없을 때까지 패스를 돌리고 빈 패스 하나를 더 그린다.
+    pub(crate) fn drain(&mut self) -> Seen {
+        loop {
+            let more = !self.input.is_empty();
+            let seen = self.pass();
+            if !more {
+                return seen;
+            }
+        }
+    }
+
+    /// 두 빈 패스로 안정화하고 포커스 노드를 정리한다.
+    pub(crate) fn settle(&mut self) {
+        self.drain();
+        self.drain();
+        self.normalize();
+    }
+
+    /// 창이 받은 키 하나를 창 입력 큐로 넣는다. egui 에 넣었으면 참이다. 창 입력칸은 egui 로 그리는 surface 의 위젯
+    /// 자리라, 포커스 노드가 surface 면 키는 egui 로 간다(`egui_surface`).
+    pub(crate) fn feed(&mut self, event: egui::Event) -> bool {
+        let engine = self.session.borrow_mut();
+        self.input
+            .key(&mut self.state, &engine.read(), true, event)
+            .is_some()
+    }
+
+    /// 키 하나를 넣고 그 몫의 패스를 돈다. 그 몫의 첫 패스 값을 돌려준다.
+    pub(crate) fn press(&mut self, event: egui::Event) -> Seen {
+        assert!(self.feed(event), "the key reaches egui");
+        let first = self.pass();
+        self.drain();
+        first
+    }
+
+    pub(crate) fn press_tab(&mut self) -> Seen {
+        self.press(tab())
+    }
+
+    pub(crate) fn focused(&self) -> Option<Id> {
+        self.ctx.memory(|m| m.focused())
+    }
+
+    /// 지금 egui 포커스가 창 위젯 입력칸인지.
+    pub(crate) fn on_side(&self) -> bool {
+        matches!(self.focused(), Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B))
+    }
+}
+
+/// 제품 `run_egui_frame` 이 egui 패스 앞에 두는 이번 프레임 창 덮개 후보 입력.
+fn prepare_pass(
+    state: &mut crate::state::RequestContext,
+    layout: Option<LayoutContext>,
+    mgr: &crate::plugin::PluginManager,
+) {
+    crate::plugin_bridge::window_covers::prepare(state, layout, mgr.popup_instances());
+}
+
+fn prepare_stage(state: &mut crate::state::RequestContext) {
+    crate::plugin_bridge::window_covers::prepare_stage(state);
+}
+
+/// 제품 메인 창 패스 끝(plugin 팝업을 그린 뒤 한 번).
+fn end_pass(ctx: &Context, state: &mut crate::state::RequestContext) {
+    let drawn = std::mem::take(&mut state.plugin_drawn_covers);
+    state.popups.finish_pass_focus(ctx, &drawn);
+    state.plugin_drawn_covers = drawn;
+}
+
+fn empty_manager() -> crate::plugin::PluginManager {
+    crate::plugin::PluginManager::with_registries(
+        std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+        std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
+        std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+    )
+}
+
+const P: u64 = 42;
+const Q: u64 = 43;
+
+/// Tab 을 `n` 번 치는 동안 창 위젯이 포커스를 얻은 차례.
+fn side_hits(scene: &mut Scene, event: impl Fn() -> egui::Event, n: usize) -> Vec<usize> {
+    let mut hits = Vec::new();
+    for step in 0..n {
+        scene.press(event());
+        if scene.on_side() {
+            hits.push(step);
+        }
+    }
+    hits
+}
+
+fn tab() -> egui::Event {
+    key(Key::Tab, Modifiers::NONE)
+}
+
+fn shift_tab() -> egui::Event {
+    key(Key::Tab, Modifiers::SHIFT)
+}
+
+/// T-PC-1: Given 메인 창에 plugin Window 덮개가 그려져 포커스 노드다, When Tab 을 거듭 치면, Then 덮인 창 입력칸은
+/// 포커스를 얻지 않는다. 패스 시작 하한과 패스 끝 하한은 그 plugin 덮개의 막이다.
+#[test]
+fn tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
+    let mut s = Scene::new();
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.settle();
+    let hits = side_hits(&mut s, tab, 4);
+    assert!(
+        hits.is_empty(),
+        "Tab moved to a covered window widget at {hits:?}"
+    );
+    let seen = s.pass();
+    assert_eq!(seen.start_floor, Some(plugin_block(P)), "start floor");
+    assert_eq!(seen.end_floor, Some(plugin_block(P)), "end floor");
+}
+
+/// T-PC-2: Given 같은 장면에서 덮개를 열기 전 패스의 마지막 관심 위젯이 `SIDE_B` 다, When Shift+Tab 을 거듭 치면,
+/// Then 창 입력칸은 포커스를 얻지 않는다.
+#[test]
+fn shift_tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
+    let mut s = Scene::new();
+    s.settle();
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.settle();
+    let hits = side_hits(&mut s, shift_tab, 4);
+    assert!(
+        hits.is_empty(),
+        "Shift+Tab moved to a covered window widget at {hits:?}"
+    );
+}
+
+/// T-PC-2b(기록 행): Given 펼친 plugin 셸(접기 버튼은 하한 위)과 plugin 뒤에 그리는 창 위젯(Middle)이 있고 덮개를
+/// 처음 그린 패스 뒤 포커스가 없다, When 다음 몫에 Shift+Tab 을 치면, Then (i) 그 패스 안 즉시 배정과 (ii) 다음 패스
+/// 예약에서 뒤 창 위젯이 포커스를 얻는지 기록한다. 기대는 둘 다 얻지 않음이다. egui 는 역방향 순회에 지난 패스의 마지막
+/// 관심 위젯을 지금 하한으로 다시 보지 않는다.
+#[test]
+fn shift_tab_after_the_first_cover_pass_keeps_the_late_window_widget_unfocused() {
+    for focused in [false, true] {
+        let mut s = Scene::new();
+        s.late = true;
+        s.settle();
+        s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+        s.state.popups.expand_plugin(P);
+        s.pass();
+        if focused {
+            // (ii) 포커스가 있으면 Shift+Tab 은 다음 패스 예약(`id_next_frame`)으로 간다.
+            s.ctx.memory_mut(|m| m.request_focus(Id::new(SIDE_A)));
+            s.pass();
+        }
+        assert!(s.feed(shift_tab()), "Shift+Tab reaches egui");
+        let first = s.pass();
+        let in_pass_end = s.focused();
+        let second = s.pass();
+        let next_pass = s.focused();
+        assert_eq!(
+            first.start_floor,
+            Some(plugin_block(P)),
+            "focused={focused}: start floor"
+        );
+        assert_eq!(
+            second.start_floor,
+            Some(plugin_block(P)),
+            "focused={focused}: next start floor"
+        );
+        assert!(first.late.is_some(), "the late window widget is drawn");
+        // 기록: Shift+Tab 은 (i)(ii) 모두 하한 위 펼친 셸의 위젯(접기 버튼)으로 가고 그 뒤 패스에도 그대로다.
+        assert!(
+            first.focus_before_late.is_some() && in_pass_end == first.focus_before_late,
+            "focused={focused}: Shift+Tab went to {in_pass_end:?}, not the expanded shell ({:?})",
+            first.focus_before_late
+        );
+        assert_eq!(
+            next_pass, in_pass_end,
+            "focused={focused}: the focus moved on the next pass"
+        );
+        for (row, f) in [("pass end", in_pass_end), ("next pass", next_pass)] {
+            assert_ne!(
+                f, first.late,
+                "focused={focused} {row}: the late window widget took focus"
+            );
+        }
+        assert!(
+            !s.on_side(),
+            "focused={focused}: Shift+Tab gave a covered window widget focus"
+        );
+    }
+}
+
+/// T-PC-3a: Given passive 로 넣은 plugin Window 덮개를 입력 없는 패스로 처음 그렸다, When 바로 다음 몫에 Tab 을
+/// 치면, Then 그 몫의 시작 하한은 plugin 막이고 창 입력칸은 포커스를 얻지 않는다.
+#[test]
+fn a_passive_plugin_cover_floors_the_next_input_pass() {
+    let mut s = Scene::new();
+    s.settle();
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.pass();
+    let seen = s.press(tab());
+    assert_eq!(seen.start_floor, Some(plugin_block(P)));
+    assert!(!s.on_side(), "Tab focused {:?}", s.focused());
+}
+
+/// T-PC-3b: Given passive 로 넣은 plugin Window 덮개, When 그리기 전에 Tab 을 큐에 넣고 패스를 돌면, Then 그 Tab
+/// 의 수신자를 기록하고(수신자가 창이어도) 그 몫부터 창 입력칸은 포커스를 얻지 않는다.
+#[test]
+fn a_tab_queued_before_a_passive_cover_is_drawn_stays_off_the_window_widgets() {
+    let mut s = Scene::new();
+    s.settle();
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    assert!(s.feed(tab()), "Tab reaches egui");
+    // 기록: 그리기 전 Tab 의 수신자는 창(egui surface)이다.
+    let receiver = format!("{:?}", s.input.last_decision());
+    assert!(receiver.contains("EguiSurface"), "receiver {receiver}");
+    let seen = s.pass();
+    s.drain();
+    assert_eq!(
+        seen.start_floor,
+        Some(plugin_block(P)),
+        "first drawn pass floor"
+    );
+    assert!(!s.on_side(), "first pass Tab focused {:?}", s.focused());
+    s.press(tab());
+    assert!(!s.on_side(), "next pass Tab focused {:?}", s.focused());
+}
+
+/// T-PC-3c: Given 사용자가 plugin Window 덮개를 열어 포커스 노드다(아직 그리지 않았다), When 바로 Tab 을 치면, Then
+/// 그 몫(첫 그리기 몫)의 시작 하한은 plugin 막이고 창 입력칸은 포커스를 얻지 않는다. 이미 있는 Foreground 창 위젯은
+/// 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에 막히는지 기록한다.
+#[test]
+fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
+    let mut s = Scene::new();
+    s.settle();
+    let fg = LayerId::new(Order::Foreground, Id::new("plugin_cover_floor_status"));
+    let mut allowed = Vec::new();
+    // 상태 막대 같은 Foreground 창 위젯 레이어를 순서에 올린다.
+    s.pass_with(|ctx, _| {
+        egui::Area::new(fg.id)
+            .order(Order::Foreground)
+            .show(ctx, |ui| {
+                ui.label("status");
+            });
+    });
+    s.open_plugin_by_user(P, ABOVE_HOST);
+    assert!(s.feed(tab()), "Tab reaches egui");
+    let receiver = format!("{:?}", s.input.last_decision());
+    assert!(receiver.contains("PluginPopup(42)"), "receiver {receiver}");
+    let first = s.pass_with(|ctx, _| allowed.push(ctx.memory(|m| m.allows_interaction(fg))));
+    s.pass_with(|ctx, _| allowed.push(ctx.memory(|m| m.allows_interaction(fg))));
+    // 기록(알려진 한계): 이미 순서에 있는 Foreground 창 위젯은 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에 막힌다.
+    assert_eq!(
+        allowed,
+        [true, false],
+        "foreground window widget allowed per pass"
+    );
+    assert_eq!(
+        first.start_floor,
+        Some(plugin_block(P)),
+        "first drawn pass floor"
+    );
+    assert!(!s.on_side(), "Tab focused {:?}", s.focused());
+}
+
+/// T-PC-6: Given 보이는 surface 의 plugin Surface 덮개만 있다, When Tab 을 치면, Then 막이는 그려지지만 창 하한은
+/// 없고 Tab 은 창 입력칸으로 간다.
+#[test]
+fn a_plugin_surface_cover_puts_no_window_floor() {
+    let mut s = Scene::new();
+    s.surface = Some(Rect::from_min_size(
+        Pos2::new(600.0, 0.0),
+        Vec2::new(680.0, 900.0),
+    ));
+    s.add_plugin(P, PopupScopeDecl::Surface, true, ABOVE_HOST);
+    s.settle();
+    let seen = s.pass();
+    assert!(
+        s.state.plugin_popup_layers.contains(&plugin_block(P)),
+        "the surface cover block is drawn"
+    );
+    assert_eq!(seen.end_floor, None, "end floor");
+    assert_eq!(seen.start_floor, None, "start floor");
+    s.press(tab());
+    assert_eq!(s.focused(), Some(Id::new(SIDE_A)));
+}
+
+/// T-PC-7: Given T-PC-1 장면(포커스 없음), When plugin 덮개가 닫히면, Then 다음 몫의 시작 하한은 없고 첫 Tab 은
+/// `SIDE_A`, 둘째 Tab 은 `SIDE_B` 로 간다.
+#[test]
+fn closing_the_plugin_cover_returns_tab_to_the_window_widgets() {
+    let mut s = Scene::new();
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.settle();
+    s.close_plugin(P);
+    s.normalize();
+    let seen = s.press(tab());
+    assert_eq!(seen.start_floor, None, "start floor after the close");
+    assert_eq!(s.focused(), Some(Id::new(SIDE_A)), "first Tab");
+    s.press(tab());
+    assert_eq!(s.focused(), Some(Id::new(SIDE_B)), "second Tab");
+}
+
+/// 펼친 plugin 셸의 접기 버튼에 Tab 으로 포커스를 둔다. 닿았으면 그 버튼 id 를 돌려준다.
+fn focus_fold_button(s: &mut Scene) -> Option<Id> {
+    for _ in 0..4 {
+        s.press(tab());
+        if s.focused().is_some() && !s.on_side() {
+            return s.focused();
+        }
+    }
+    None
+}
+
+/// T-PC-8: Given 펼친 Window 배치 plugin 의 접기 버튼이 egui 포커스다, When 그 인스턴스가 닫히면, Then 첫 Tab 은
+/// `SIDE_A` 로 간다(닫힌 셸의 묵은 포커스가 남지 않는다).
+#[test]
+fn closing_an_expanded_plugin_with_a_focused_fold_button_returns_tab_to_the_window() {
+    let mut s = Scene::new();
+    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.state.popups.expand_plugin(P);
+    s.settle();
+    let fold = focus_fold_button(&mut s);
+    assert!(fold.is_some(), "Tab reached the fold button");
+    s.close_plugin(P);
+    s.normalize();
+    let seen = s.press(tab());
+    assert_eq!(seen.start_floor, None, "start floor after the close");
+    assert_eq!(s.focused(), Some(Id::new(SIDE_A)), "first Tab");
+}
+
+/// T-PC-9(iii)·10: Given 펼친 plugin Surface 팝업이 창 하한이다, When 패스 사이에 다시 접거나 그 범위를 숨기면,
+/// Then 다음 몫의 시작 하한은 없고 첫 Tab 은 창 입력칸으로 간다.
+#[test]
+fn refolding_or_hiding_an_expanded_plugin_cover_returns_tab_to_the_window() {
+    for hide in [false, true] {
+        let mut s = Scene::new();
+        s.surface = Some(Rect::from_min_size(
+            Pos2::new(600.0, 0.0),
+            Vec2::new(680.0, 900.0),
+        ));
+        s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+        s.state.popups.expand_plugin(P);
+        s.settle();
+        assert_eq!(
+            s.pass().end_floor,
+            Some(plugin_block(P)),
+            "hide={hide}: the expanded floor"
+        );
+        if hide {
+            s.surface = None;
+        } else {
+            s.state.popups.refold_plugin(P);
+        }
+        s.normalize();
+        let seen = s.press(tab());
+        assert_eq!(seen.start_floor, None, "hide={hide}: start floor");
+        assert!(
+            s.on_side(),
+            "hide={hide}: first Tab focused {:?}",
+            s.focused()
+        );
+    }
+}
+
+/// T-PC-11(a)(b)(e): 위 하한이 빠지면 패스 시작 하한이 바로 아래 살아 있는 덮개로 간다. (a) host 덮개 위 plugin
+/// 하한 제거 → host 막이 (b) plugin 위 plugin 제거 → 아래 plugin 막이 (e) host 하한 아래 plugin 덮개가 있고 host 를
+/// 닫음 → plugin 막이.
+#[test]
+fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
+    use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
+    // (a)
+    let mut s = Scene::new();
+    let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
+    s.settle();
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.settle();
+    assert_eq!(
+        s.pass().end_floor,
+        Some(plugin_block(P)),
+        "(a) plugin floor"
+    );
+    s.close_plugin(P);
+    s.normalize();
+    assert_eq!(
+        s.pass().start_floor,
+        Some(host_block(COMMAND_PALETTE_POPUP_ID, palette)),
+        "(a) start floor"
+    );
+    // (b)
+    let mut s = Scene::new();
+    s.add_plugin(Q, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST + 1);
+    s.settle();
+    assert_eq!(
+        s.pass().end_floor,
+        Some(plugin_block(P)),
+        "(b) top plugin floor"
+    );
+    s.close_plugin(P);
+    s.normalize();
+    assert_eq!(
+        s.pass().start_floor,
+        Some(plugin_block(Q)),
+        "(b) start floor"
+    );
+    // (e)
+    let mut s = Scene::new();
+    s.add_plugin(P, PopupScopeDecl::Window, true, BELOW_HOST);
+    s.settle();
+    let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
+    s.settle();
+    assert_eq!(
+        s.pass().end_floor,
+        Some(host_block(COMMAND_PALETTE_POPUP_ID, palette)),
+        "(e) host floor"
+    );
+    s.close_host(palette);
+    s.normalize();
+    assert_eq!(
+        s.pass().start_floor,
+        Some(plugin_block(P)),
+        "(e) start floor"
+    );
+    let hits = side_hits(&mut s, tab, 2);
+    assert!(
+        hits.is_empty(),
+        "(e) Tab moved to a covered window widget at {hits:?}"
+    );
+}
+
+/// T-PC-11(c): Given plugin 하한 하나, When 패스 사이에 그것을 닫고 새 host Window 덮개(아직 안 그림)를 열면, Then
+/// 그 몫의 시작 하한은 새 덮개의 막이다(이번 후보의 z 최대). 대조: 이미 순서에 있던 Foreground 창 위젯이 그 첫
+/// 패스에 다시 허용되는지 기록한다.
+#[test]
+fn a_cover_opened_with_the_plugin_close_floors_its_first_pass() {
+    use crate::adapters::ui::popup::remote_tool::REMOTE_TOOL_POPUP_ID;
+    let mut s = Scene::new();
+    let fg = LayerId::new(Order::Foreground, Id::new("plugin_cover_floor_status"));
+    let mut allowed = Vec::new();
+    s.pass_with(|ctx, _| {
+        egui::Area::new(fg.id)
+            .order(Order::Foreground)
+            .show(ctx, |ui| {
+                ui.label("status");
+            });
+    });
+    s.add_plugin(P, PopupScopeDecl::Window, true, BELOW_HOST);
+    s.settle();
+    s.close_plugin(P);
+    let c = s.open_host(REMOTE_TOOL_POPUP_ID);
+    s.normalize();
+    let first = s.pass_with(|ctx, _| allowed.push(ctx.memory(|m| m.allows_interaction(fg))));
+    // 기록(알려진 한계): 새 덮개 C 가 순서에 없는 첫 패스에는 이미 순서에 있던 Foreground 창 위젯이 허용된다.
+    assert_eq!(
+        allowed,
+        [true],
+        "foreground window widget allowed in the first pass"
+    );
+    assert_eq!(first.start_floor, Some(host_block(REMOTE_TOOL_POPUP_ID, c)));
+    assert_eq!(first.end_floor, Some(host_block(REMOTE_TOOL_POPUP_ID, c)));
+}
+
+/// T-PC-11(d): Given 펼친 plugin Window 배치 덮개가 하한이다, When 같은 인스턴스를 다시 접어 좁은 범위로 돌리면,
+/// Then 다음 몫 시작 하한은 없다. 대조: 이 장면의 surface 는 보인다(접힌 셸은 그 surface 안에 그린다).
+#[test]
+fn refolding_the_expanded_plugin_clears_the_floor() {
+    let mut s = Scene::new();
+    s.surface = Some(Rect::from_min_size(
+        Pos2::new(600.0, 0.0),
+        Vec2::new(680.0, 900.0),
+    ));
+    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.state.popups.expand_plugin(P);
+    s.settle();
+    assert_eq!(s.pass().end_floor, Some(plugin_block(P)));
+    s.state.popups.refold_plugin(P);
+    let seen = s.pass();
+    assert_eq!(seen.start_floor, None);
+    assert!(
+        s.state.plugin_popup_layers.contains(&plugin_shell(P)),
+        "대조: the folded shell is still drawn"
+    );
+}

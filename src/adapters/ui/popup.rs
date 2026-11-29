@@ -938,6 +938,8 @@ pub struct PopupManager {
     /// 닫힌 인스턴스와 닫힌 순간의 등록 자식 레이어 id. 다음 egui 패스의 시작(`release_closed_focus`)과 패스 끝
     /// (`finish_pass_focus`)이 그 레이어들의 egui 포커스를 놓고, 패스 끝이 비운다.
     closed_this_pass: Vec<(PopupId, PopupInstanceId, Vec<egui::Id>)>,
+    /// 창 하한 경계의 기록(`focus::CoverRecord`). 패스 시작 보정과 패스 끝 등록이 쓴다.
+    covers: focus::CoverRecord,
     /// 열린 인스턴스의 등록 자식 레이어 id(`child_popup_ids::child_layer_ids`). 그리기가 본문을 그린 뒤 적는다. 그리기
     /// 밖에서 닫혀도 닫힘 기록(`close_at`)이 그 순간의 값을 보존한다. 다음 그리기 첫머리는 닫힌 인스턴스의 등록을
     /// 지운다.
@@ -957,6 +959,7 @@ impl PopupManager {
             focus: None,
             window: Default::default(),
             closed_this_pass: Vec::new(),
+            covers: Default::default(),
             child_layers: Default::default(),
         }
     }
@@ -1577,6 +1580,7 @@ mod tests {
             focus,
             window: Default::default(),
             closed_this_pass: Vec::new(),
+            covers: Default::default(),
             child_layers: Default::default(),
         }
     }

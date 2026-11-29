@@ -51,8 +51,10 @@ impl InputPassState for MainViewState {
         self.popups.begin_key_pass(escape_held);
     }
 
+    /// 이번 패스의 창 덮개 후보는 host 팝업과 plugin 팝업을 함께 본다(`plugin_bridge::window_covers`).
     fn release_closed_focus(&mut self, ctx: &egui::Context) {
-        self.popups.release_closed_focus(ctx);
+        let covers = crate::plugin_bridge::window_covers::window_covers(self);
+        self.popups.release_closed_focus(ctx, covers);
     }
 
     /// 이 내부 패스가 IME 출력을 냈으면 지금 그린 몫의 노드(팝업 층을 그리지 않았으면 몫의 노드)를 그 출처로 남긴다.

@@ -48,6 +48,40 @@ fn the_guard_reads_the_frame_closure_and_not_some_other_function() {
     }
 }
 
+/// 메인 창의 창 하한 등록(`finish_pass_focus`)은 host·plugin 팝업을 모두 그린 뒤 패스마다 한 번이다. host 팝업 층
+/// (`draw_popup_layer`)에서 등록하면 그 뒤에 그리는 plugin Window 덮개가 하한에 들지 않는다.
+#[test]
+fn the_window_floor_is_registered_once_after_the_plugin_popups() {
+    const FINISH: &str = "finish_pass_focus(";
+    let body = frame_body();
+    assert_eq!(
+        body.matches(FINISH).count(),
+        1,
+        "`{FRAME_FN}` 안에 `{FINISH}` 가 정확히 한 번이어야 한다"
+    );
+    let finish = body.find(FINISH).expect("pass end");
+    let pass = body.find("self.run_main_pass(").expect("main pass");
+    let plugin = body.find(PLUGIN_DRAW).expect("plugin draw");
+    assert!(
+        pass < plugin && plugin < finish,
+        "`{FINISH}` 는 `self.run_main_pass(` 콜백 안 `{PLUGIN_DRAW}` 뒤에 있어야 한다"
+    );
+    const LAYER: &str = "src/adapters/ui/popup/frame.rs";
+    let src = std::fs::read_to_string(repo_root().join(LAYER))
+        .unwrap_or_else(|e| panic!("{LAYER} 을 읽지 못했다: {e}"))
+        .replace("\r\n", "\n");
+    let layer = strip_comments(&fn_body(&src, "fn draw_popup_layer").expect("draw_popup_layer"));
+    assert!(
+        layer.contains("drain_on_close_hooks("),
+        "대조: 잘라 온 본문이 `draw_popup_layer` 다"
+    );
+    assert_eq!(
+        layer.matches(FINISH).count(),
+        0,
+        "host 팝업 층이 창 하한을 등록한다"
+    );
+}
+
 #[test]
 fn child_scope_is_resolved_before_the_first_host_paint() {
     let body = frame_body();
