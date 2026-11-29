@@ -226,7 +226,8 @@ fn page_of_window(window: c_ulong) -> Option<u32> {
 
 /// 다시 보낸 결과를 다리에 적는다. 포커스를 돌린 창의 surface 는 송신 결과와 상관없이 회수 기록에 넣는다. 창으로
 /// 보내야 했던 새 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 반복·뗌은 버리게 한다. 표의
-/// 창 행을 따른 누름(`follows`, 반복)을 보내지 못했으면 그 사건만 버리고 행은 둔다(뒤 반복·뗌은 계속 창으로 간다).
+/// 창 행을 따른 누름(`follows`, 반복)을 보내지 못했으면 그 사건만 버리고 행은 바꾸지 않는다. 이후 사건은 그때 남은
+/// 행과 펌프 규칙을 따른다.
 pub(super) fn settle(
     bridge: &dyn WebViewKeySink,
     keycode: u16,
