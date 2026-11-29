@@ -137,7 +137,7 @@ egui = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87
 ```
 
 - **포크가 담은 패치**: 상류 egui 0.31.1(`1669e52a7c`, 포크의 `tasty/0.31.1` 브랜치) 위에 egui 커밋 하나와 epaint 커밋 셋을 얹었다. epaint 커밋은 [위 epaint 절](#epaint-포크-패치)이다. egui 쪽 다른 동작 변화는 없다.
-  - `Memory::sync_top_modal_layer(Option<LayerId>)`. egui 가 한 패스 동안 읽는 modal 하한은 지난 패스 끝에 등록된 값이고, 상류에는 이를 바꾸는 공개 API 가 없다. 그래서 패스 사이(그리기 밖의 명령, `close_orphans`)에 닫힌 창 전체 덮개의 하한이 다음 패스의 첫 Tab 을 막는다. Tasty 는 패스 첫머리 `PopupManager::release_closed_focus`(`src/adapters/ui/popup/focus.rs`)에서 그 하한을 지난 패스에 그려진 살아 있는 덮개의 하한으로 내린다(판정은 그 함수 주석). Tasty 가 이 API 를 직접 호출하므로 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
+  - `Memory::sync_top_modal_layer(Option<LayerId>)`. egui 가 한 패스 동안 읽는 modal 하한은 지난 패스 끝에 등록된 값이고, 상류에는 이를 바꾸는 공개 API 가 없다. 그래서 패스 사이(그리기 밖의 명령, `close_orphans`)에 닫힌 창 전체 덮개의 하한이 다음 패스의 첫 Tab 을 막는다. Tasty 는 패스 첫머리 `PopupManager::release_closed_focus`(`src/adapters/ui/popup/focus.rs`)에서 그 하한을 그 패스의 창 덮개 후보(host·plugin, 무대 화면은 없음) 가운데 z 최대의 덮음 막이로 다시 정한다. 그래서 덮개가 닫히거나 접히거나 범위가 숨거나 무대로 바뀌어 후보에서 빠지면 그 패스부터 하한이 내려간다(판정은 그 함수 주석). Tasty 가 이 API 를 직접 호출하므로 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
 - **같은 워크스페이스 crate**: 포크의 egui·epaint 는 epaint·emath·ecolor·epaint_default_fonts 를 포크 워크스페이스 경로로 가리킨다. epaint 는 `[patch.crates-io]` 가 같은 포크 rev 로 돌리므로 egui-wgpu·egui-winit 이 쓰는 epaint 와 한 벌이다(같은 출처로 다시 patch 하면 Cargo 가 거절한다). emath·ecolor·epaint_default_fonts 는 `Cargo.toml` 의 `[patch."https://github.com/zilhak/egui.git"]` 가 crates.io 판으로 돌려 한 벌만 남긴다. 그래서 `Cargo.lock` 에는 egui·epaint 가 포크 git 출처로, emath·ecolor·epaint_default_fonts 가 crates.io 출처로 한 항목씩 있다.
 - **적용 범위**: `tasty-official-plugins` 는 자기 workspace 로 빌드하고 이 API 를 쓰지 않으므로 상류 egui 0.31.1 그대로 둔다. 패치는 epaint wire 형식을 바꾸지 않는다([egui 버전 호환](#egui-버전-호환)).
 - **왜 `rev` 핀인가**: winit 항목과 같다. 고정 commit 에 핀해 빌드 입력을 동결하고, 갱신이 필요하면 `rev` 를 의도적으로 바꾼다.
@@ -150,7 +150,7 @@ egui = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87
   - epaint 패치만 상류에 오고 modal 핀이 남으면 `[patch.crates-io]` 의 epaint 항목을 걷고, 포크 URL patch 절에 epaint 를 레지스트리 판으로 돌리는 줄을 넣는다(emath·ecolor·epaint_default_fonts 줄은 그대로). 포크 egui 가 workspace 경로로 요구하는 epaint `0.31.1` 과 호환되는 레지스트리 판이어야 하므로, 패치가 더 새 minor 에서 처음 상류에 오면 핀을 걷는 것만으로는 그 판을 고를 수 없다.
   - 둘 다 상류에 오면 두 항목과 포크 URL patch 절을 지운다.
   - epaint 를 레지스트리 판으로 바꾸는 두 경우는 공식 플러그인 계약 (e)축의 계약 행이 거절한다. 공식 플러그인 잠금을 맞는 릴리스로 바꾸고 (e)축 검사를 새 출처에 맞게 고치는 것도 걷는 조건이다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)).
-- 상류 API 가 없으면 egui 를 올릴 때 이 패치를 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_keeps_the_live_cover_below_as_the_floor`·`a_cover_opened_with_the_only_close_keeps_the_closed_floor_for_its_first_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)를 돌린다.
+- 상류 API 가 없으면 egui 를 올릴 때 이 패치를 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate`·`a_cover_opened_with_the_only_close_floors_its_first_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)와 `src/plugin_bridge/popup_render/cover_floor_tests.rs` 를 돌린다.
 
 <a id="은퇴-egui_commonmark--egui-버전-lockstep"></a>
 
