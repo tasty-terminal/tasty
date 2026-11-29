@@ -637,7 +637,8 @@ fn webview_poll_needed(
         && crate::view::main::redraw::host_window_has_os_focus(winit_focused, webview_holds)
 }
 
-/// 앞 패스에 폴링했는데 이번 패스에 폴링하지 않는지(창의 OS 활성이 끝남).
+/// 앞 패스에 폴링했는데 이번 패스에 폴링하지 않는지(일반 폴링 조건 `webview_poll_needed` 가 내려감: 창의 OS 활성이
+/// 끝남, 최소화, 보이는 webview·native 작업이 없어짐).
 #[cfg(target_os = "linux")]
 fn webview_poll_ended(was_polling: bool, polls: bool) -> bool {
     was_polling && !polls
@@ -655,9 +656,10 @@ struct WebViewPollPass {
 
 /// Linux 에서 한 창의 폴링 패스를 정한다. `polls` 는 이번 패스의 폴링 조건(`webview_poll_needed`), `give_held` 는
 /// OS 키 포커스 주기를 미루는지(`WebViewKeyBridge::give_is_held`)다. X11 에서 자식 WebView 가 X focus 를 쥔 동안 부모
-/// 창은 이미 focus 밖이라, 다른 앱으로 가도 winit 사건이 없다. 폴링 조건이 끝나는 패스가 창의 OS 활성이 끝난 것을
-/// 본 유일한 자리이므로 다시 그려, 다음 프레임 동기화가 창 소유 표본(`NotOwned`)을 재게 한다(돌아오면 재활성 사건).
-/// 다른 OS 는 창 포커스 사건이 온다. 미루는 동안은 펌프마다 미룸이 끝났는지 보도록(`held_give_settled`) 타이머만
+/// 창은 이미 focus 밖이라, 다른 앱으로 가도 winit 사건이 없다. 그래서 일반 폴링 조건이 내려가는 패스에서 창을 다시
+/// 그린다. 이 다시 그리기는 다음 동기화가 창 소유 표본을 다시 관측하게 할 뿐이다: 그때 X focus 가 다른 창이면
+/// `NotOwned`, 창이 여전히 OS 포커스를 쥐었으면 `Owned`, None·PointerRoot 면 `Unknown` 일 수 있다. 다른 OS 는 창 포커스
+/// 사건이 온다. 미루는 동안은 펌프마다 미룸이 끝났는지 보도록(`held_give_settled`) 타이머만
 /// 이어 가고, 폴링 조건의 끝은 미룸과 상관없이 본다. `was_polling` 에는 이번 폴링 조건을 남긴다.
 #[cfg(target_os = "linux")]
 fn webview_poll_pass(was_polling: &mut bool, polls: bool, give_held: bool) -> WebViewPollPass {
