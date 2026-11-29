@@ -486,10 +486,13 @@ fn blob_of(entries: &[Entry], name: &str) -> Result<String, String> {
         .ok_or_else(|| format!("포크에 {name} 가 없다"))
 }
 
-/// 저장소 지정 변수를 지우고 가져오기·대체 객체·네트워크 프로토콜을 막은 git.
+/// 저장소 지정 변수를 지운 git. 환경 변수로 주는 추가 객체 디렉터리를 빼고, 대체 ref
+/// (`refs/replace/*`)를 따르지 않아 잠금 SHA 가 가리키는 원본 객체를 읽으며, 지연 가져오기·
+/// 네트워크 프로토콜·암호 입력을 막는다.
 fn isolated_git() -> Command {
     let mut cmd = crate::git_env::command("git");
     cmd.env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "")
         .env("GIT_TERMINAL_PROMPT", "0");

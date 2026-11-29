@@ -357,3 +357,54 @@ fn a_changed_release_tree_breaks_the_link() {
     let e = release_link(&"0".repeat(40), ACTIVE.vendor_tree).unwrap_err();
     assert!(e.contains("epaint_patch_tree"), "{e}");
 }
+
+/// 대체 ref 가 있는 clone 에서도 잠금 SHA 의 원본 커밋과 blob 을 읽는다. 대조값으로 대체를 따르는
+/// git 이 같은 blob id 에서 바꾼 내용을 읽는 것을 먼저 본다.
+#[test]
+fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
+    let scratch = crate::temp_scratch::Scratch::new("epaint-fork-replace");
+    let dir = scratch.path();
+    let run = |args: &[&str]| -> String {
+        let out = crate::git_env::command("git")
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let src = dir.join("crates/epaint/src");
+    std::fs::create_dir_all(&src).unwrap();
+    run(&["init", "-q"]);
+    std::fs::write(src.join("lib.rs"), "original\n").unwrap();
+    run(&["add", "-A"]);
+    run(&["-c", "commit.gpgsign=false", "commit", "-qm", "pinned"]);
+    let pinned = run(&["rev-parse", "HEAD"]);
+    let blob = run(&["rev-parse", "HEAD:crates/epaint/src/lib.rs"]);
+    std::fs::write(src.join("lib.rs"), "replaced\n").unwrap();
+    run(&["-c", "commit.gpgsign=false", "commit", "-qam", "other"]);
+    let other = run(&["rev-parse", "HEAD"]);
+    let other_blob = run(&["rev-parse", "HEAD:crates/epaint/src/lib.rs"]);
+    run(&["replace", &pinned, &other]);
+    run(&["replace", &blob, &other_blob]);
+    assert_eq!(run(&["cat-file", "blob", &blob]), "replaced");
+
+    let fork = GitFork {
+        git_dir: dir.join(".git"),
+        sha: pinned,
+    };
+    let listed = fork.list("crates/epaint/src", true).unwrap();
+    assert_eq!(
+        listed.iter().map(|e| e.oid.as_str()).collect::<Vec<_>>(),
+        [blob.as_str()]
+    );
+    assert_eq!(fork.blob(&blob).unwrap(), b"original\n");
+}
