@@ -711,7 +711,7 @@ webview만 숨긴다.
 webview가 없으면 창의 다른 webview로 잰다. `Unknown`은 저장값을 바꾸지 않아, 다른 창을 활성화한 적 없이 None·PointerRoot를
 거쳐 돌아오면 사건이 아니다. 창 단위 관측이라 자식↔부모 전환(회수 직후 포함)에서도 `Owned`가 이어진다. 호출이 비활성
 (`Refused(NotActive)`)으로 끝나면 `NotOwned`로 저장해 다음 `Owned`가 재활성 사건이 된다. 두 동기화 사이에 비활성→활성이 모두
-끝나면 표본이 `Owned`로 이어져 사건을 놓친다(Tasty 추가 호출 없음). Linux X11에서 키 쥘 곳 webview가 X focus를 쥔 채 다른 앱으로 가면 부모 창은 이미 focus 밖이라 winit 사건이 없다. 그래서 Linux에서는 창의 WebView 폴링(`App::pump_webview_key_events`)에서 그 창의 일반 폴링 조건(`webview_poll_needed`)이 내려가는 패스(창의 OS 활성이 끝남, 최소화, 보이는 webview·native 작업이 없어짐)에서 창을 다시 그려, 다음 동기화가 `NotOwned`를 잰다. 포커스 넘김을 미루는 동안이면 그 패스 뒤에도 폴링 타이머가 남을 수 있다(`webview_poll_pass`). Windows·macOS는 창 포커스 사건이 오므로 이 다시 그리기가 없다.
+끝나면 표본이 `Owned`로 이어져 사건을 놓친다(Tasty 추가 호출 없음). Linux X11에서 키 쥘 곳 webview가 X focus를 쥔 채 다른 앱으로 가면 부모 창은 이미 focus 밖이라 winit 사건이 없다. 그래서 Linux에서는 창의 WebView 폴링(`App::pump_webview_key_events`)에서 그 창의 일반 폴링 조건(`webview_poll_needed`)이 내려가는 패스(창의 OS 활성이 끝남, 최소화, 보이는 webview·native 작업이 없어짐)에서 창을 다시 그린다. 이 다시 그리기는 다음 동기화가 창 소유를 다시 관측하게 할 뿐이다. 그때 X focus가 다른 창으로 옮겨 가 있으면 `NotOwned`로 기록한다. 창이 여전히 OS 포커스를 쥐었으면 `Owned`, X focus가 None·PointerRoot면 `Unknown`일 수 있다. 마지막 WebView가 사라진 창은 그 패스를 건너뛴다(폴링 판정을 하지 않는다). 포커스 넘김을 미루는 동안이면 그 패스 뒤에도 폴링 타이머가 남을 수 있다(`webview_poll_pass`). Windows·macOS는 창 포커스 사건이 오므로 이 다시 그리기가 없다.
 
 | 플랫폼 | 창 소유 표본 `Owned` / `NotOwned` / `Unknown` | 호출 직전 확인 | 주는 호출 | 결과 |
 |--------|-------------------------------------------|----------------|----------|------|
