@@ -581,8 +581,8 @@ impl WebViewKeyBridge {
         self.give_held.get()
     }
 
-    /// 미룬 주기를 이제 판정할 수 있는지: 미뤘고 창으로 보낸 키가 더 눌려 있지 않다(그 키의 뗌, 서버 키 상태 확인,
-    /// 창 소유 상실 중 어느 길로 행이 지워졌든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
+    /// 미룬 주기를 이제 판정할 수 있는지: 미뤘고 창으로 보낸 키가 더 눌려 있지 않다(그 키의 뗌·창 소유 상실로 행이
+    /// 지워졌든, 서버 키 상태가 뗀 것으로 보였든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
     #[cfg(any(target_os = "linux", test))]
     pub fn hold_ended(&self) -> bool {
         !self.stray.borrow().holds_window_key() && self.give_held.replace(false)
