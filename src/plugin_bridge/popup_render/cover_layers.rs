@@ -82,7 +82,9 @@ pub(super) fn push_popup_layers(
     cover: Option<Rect>,
 ) {
     if let Some(scope) = cover {
-        let block_id = shell.id.with("cover_block");
+        let block_id = shell
+            .id
+            .with(crate::adapters::ui::popup::focus::COVER_BLOCK);
         let block = LayerId::new(shell.order, block_id);
         let (reappears, above_shell) = ctx.memory(|m| {
             let at = |layer: LayerId| m.layer_ids().position(|l| l == layer);

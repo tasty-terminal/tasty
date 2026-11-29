@@ -92,7 +92,12 @@ fn stacked_in_order(ctx: &egui::Context, layers: &[egui::LayerId]) -> bool {
 
 /// 덮는 팝업 `shell`의 덮음 막이 레이어.
 fn block(shell: egui::LayerId) -> egui::LayerId {
-    egui::LayerId::new(shell.order, shell.id.with("cover_block"))
+    egui::LayerId::new(
+        shell.order,
+        shell
+            .id
+            .with(crate::adapters::ui::popup::focus::COVER_BLOCK),
+    )
 }
 
 /// 접힌 팝업의 보기 버튼 가운데(`Shown::Collapsed`의 Area 자리). 덮는 범위 `scope()` 안이다.

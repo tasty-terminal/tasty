@@ -1,6 +1,8 @@
 //! 창의 포커스 위치(팝업 노드 하나)와 passive 전이. 포커스 위치는 창마다 하나다(`PopupManager::focus`).
 
 use super::{PopupId, PopupInstanceId, PopupManager, PopupScope, PopupState};
+// 덮는 팝업의 덮음 막이 레이어 id 꼬리. host와 plugin 덮개가 같은 값을 쓴다.
+pub(crate) use super::draw::COVER_BLOCK;
 
 /// 팝업 노드 하나. 창의 포커스 위치와 창이 입력 시점에 묶은 키 주인이 이 값이다. host 팝업은 인스턴스,
 /// plugin 팝업은 plugin 매니저의 instance id 다.
