@@ -706,16 +706,62 @@ mod tests {
         ];
         for (resend, returned, dropped) in cases {
             let bridge = WebViewKeyBridge::new();
-            assert_eq!(bridge.stray_route(B, 38, true), StrayRoute::Window);
-            settle(&bridge, 38, true, false, resend, page_of);
+            let press = bridge.stray_decision(B, 38, true);
+            assert_eq!(press.route, StrayRoute::Window);
+            assert!(!press.follows, "새 판정");
+            settle(&bridge, 38, true, press.follows, resend, page_of);
             assert_eq!(bridge.take_focus_returned(), returned, "{resend:?}");
             let next = if dropped {
                 StrayRoute::Drop
             } else {
                 StrayRoute::Window
             };
-            assert_eq!(bridge.stray_route(B, 38, true), next, "{resend:?}");
+            assert_eq!(bridge.stray_route(B, 38, true), next, "반복 {resend:?}");
+            assert_eq!(bridge.stray_route(B, 38, false), next, "뗌 {resend:?}");
         }
+    }
+
+    /// 서버가 뗀 것으로 본 창 행의 기다림(표시 뒤 시작한 GTK 펌프)이 끝난 뒤 온 누름은 새 판정으로 그 행을 덮는다
+    /// (`follows` 거짓). 그 누름을 보내지 못하면 버림 행이 되어 뒤 반복·뗌을 버린다.
+    #[test]
+    fn a_failed_new_press_over_a_released_row_after_the_pump_drops_the_key() {
+        use crate::webview::{KeyMap, StrayRoute, WebViewKeyBridge};
+        const B: u32 = 7;
+        let bridge = WebViewKeyBridge::new();
+        let first = bridge.stray_decision(B, 38, true);
+        settle(
+            &bridge,
+            38,
+            true,
+            first.follows,
+            Some(SENT_NOT_RETURNED),
+            |_| None,
+        );
+        bridge.settle_window_keys(Some(KeyMap::default()));
+        bridge.begin_gtk_pump();
+        bridge.end_gtk_pump();
+        assert!(!bridge.window_key_held(), "기다림이 끝났다");
+        let press = bridge.stray_decision(B, 38, true);
+        assert_eq!(press.route, StrayRoute::Window, "새 판정의 행선");
+        assert!(!press.follows, "펌프가 끝난 행의 누름은 새 판정");
+        settle(
+            &bridge,
+            38,
+            true,
+            press.follows,
+            Some(Resend::NOT_SENT),
+            |_| None,
+        );
+        assert_eq!(
+            bridge.stray_route(B, 38, true),
+            StrayRoute::Drop,
+            "새 누름 실패 뒤 반복"
+        );
+        assert_eq!(
+            bridge.stray_route(B, 38, false),
+            StrayRoute::Drop,
+            "새 누름 실패 뒤 뗌"
+        );
     }
 
     /// 창 행을 따른 누름(반복)을 보내지 못하면 그 사건만 버린다: 행은 창에 남아 뒤 반복·뗌을 창으로 판정한다.
