@@ -336,11 +336,17 @@ pub trait WebViewKeySink {
 
     /// Linux X11: 그 WebView 가 받은 키 사건(X `keycode`, 누름이면 `press`)의 행선. 키를 받은 surface 가 다음 키가
     /// 볼 키 쥘 곳(대기 알림까지 적용한 값)이 아니거나 OS 모달이 열렸으면 창으로 보낸다. 눌린 키의 반복·뗌은 누름
-    /// 행선을 따른다(`StrayKeys::route`).
+    /// 행선을 따른다(`StrayKeys::decide`). 판정은 그 사건이 표의 기존 행을 따랐는지도 담는다.
     #[cfg(any(target_os = "linux", test))]
-    fn stray_route(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayRoute;
+    fn stray_decision(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayDecision;
 
-    /// 창으로 보내야 했던 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
+    /// [`Self::stray_decision`] 의 행선만.
+    #[cfg(test)]
+    fn stray_route(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayRoute {
+        self.stray_decision(surface_id, keycode, press).route
+    }
+
+    /// 창으로 보내야 했던 새 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
     #[cfg(any(target_os = "linux", test))]
     fn note_stray_dropped(&self, keycode: u16);
 
@@ -822,11 +828,11 @@ impl WebViewKeySink for WebViewKeyBridge {
     }
 
     #[cfg(any(target_os = "linux", test))]
-    fn stray_route(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayRoute {
+    fn stray_decision(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayDecision {
         let routes_to_page = !self.input_blocked(surface_id);
         self.stray
             .borrow_mut()
-            .route(surface_id, keycode, press, routes_to_page)
+            .decide(surface_id, keycode, press, routes_to_page)
     }
 
     #[cfg(any(target_os = "linux", test))]

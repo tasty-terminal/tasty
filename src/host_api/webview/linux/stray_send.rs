@@ -225,11 +225,13 @@ fn page_of_window(window: c_ulong) -> Option<u32> {
 }
 
 /// 다시 보낸 결과를 다리에 적는다. 포커스를 돌린 창의 surface 는 송신 결과와 상관없이 회수 기록에 넣는다. 창으로
-/// 보내야 했던 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 반복·뗌은 버리게 한다.
+/// 보내야 했던 새 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 반복·뗌은 버리게 한다. 표의
+/// 창 행을 따른 누름(`follows`, 반복)을 보내지 못했으면 그 사건만 버리고 행은 둔다(뒤 반복·뗌은 계속 창으로 간다).
 pub(super) fn settle(
     bridge: &dyn WebViewKeySink,
     keycode: u16,
     press: bool,
+    follows: bool,
     resend: Option<Resend>,
     page_of: impl Fn(c_ulong) -> Option<u32>,
 ) {
@@ -237,7 +239,7 @@ pub(super) fn settle(
     if let Some(sid) = resend.returned_from.and_then(page_of) {
         bridge.note_focus_returned(sid);
     }
-    if press && !resend.sent {
+    if press && !follows && !resend.sent {
         bridge.note_stray_dropped(keycode);
     }
 }
@@ -247,9 +249,10 @@ pub(super) fn settle_with_page_windows(
     bridge: &dyn WebViewKeySink,
     keycode: u16,
     press: bool,
+    follows: bool,
     resend: Option<Resend>,
 ) {
-    settle(bridge, keycode, press, resend, page_of_window);
+    settle(bridge, keycode, press, follows, resend, page_of_window);
 }
 
 /// WebView 를 만든 X 연결로 보내는 X 연산. 부모 창 화면의 root 는 만들 때 한 번 읽는다.
@@ -703,7 +706,7 @@ mod tests {
         for (resend, returned, dropped) in cases {
             let bridge = WebViewKeyBridge::new();
             assert_eq!(bridge.stray_route(B, 38, true), StrayRoute::Window);
-            settle(&bridge, 38, true, resend, page_of);
+            settle(&bridge, 38, true, false, resend, page_of);
             assert_eq!(bridge.take_focus_returned(), returned, "{resend:?}");
             let next = if dropped {
                 StrayRoute::Drop
@@ -712,5 +715,99 @@ mod tests {
             };
             assert_eq!(bridge.stray_route(B, 38, true), next, "{resend:?}");
         }
+    }
+
+    /// 창 행을 따른 누름(반복)을 보내지 못하면 그 사건만 버린다: 행은 창에 남아 뒤 반복·뗌을 창으로 판정한다.
+    #[test]
+    fn a_failed_repeat_send_keeps_the_window_row() {
+        use crate::webview::{StrayDecision, StrayRoute, WebViewKeyBridge};
+        const B: u32 = 7;
+        let bridge = WebViewKeyBridge::new();
+        let press = bridge.stray_decision(B, 38, true);
+        assert_eq!(
+            press,
+            StrayDecision {
+                route: StrayRoute::Window,
+                follows: false
+            }
+        );
+        settle(
+            &bridge,
+            38,
+            true,
+            press.follows,
+            Some(SENT_NOT_RETURNED),
+            |_| None,
+        );
+        let repeat = bridge.stray_decision(B, 38, true);
+        assert_eq!(
+            repeat,
+            StrayDecision {
+                route: StrayRoute::Window,
+                follows: true
+            },
+            "반복"
+        );
+        settle(
+            &bridge,
+            38,
+            true,
+            repeat.follows,
+            Some(Resend::NOT_SENT),
+            |_| None,
+        );
+        assert!(bridge.window_key_held(), "행이 창에 남는다");
+        assert_eq!(
+            bridge.stray_route(B, 38, true),
+            StrayRoute::Window,
+            "뒤 반복"
+        );
+        assert_eq!(
+            bridge.stray_route(B, 38, false),
+            StrayRoute::Window,
+            "뒤 뗌"
+        );
+    }
+
+    /// 서버가 뗀 것으로 본 창 행이 GTK 펌프를 기다리는 동안 그 행을 따른 반복을 보내지 못해도 행은 같은 표시로 남는다:
+    /// 미룸은 이어지고, 표시 뒤 시작한 그 펌프가 끝나면 끝나며, 뒤 뗌은 창으로 판정한다.
+    #[test]
+    fn a_failed_repeat_send_keeps_a_waiting_released_row() {
+        use crate::webview::{KeyMap, StrayRoute, WebViewKeyBridge};
+        const B: u32 = 7;
+        let bridge = WebViewKeyBridge::new();
+        let press = bridge.stray_decision(B, 38, true);
+        settle(
+            &bridge,
+            38,
+            true,
+            press.follows,
+            Some(SENT_NOT_RETURNED),
+            |_| None,
+        );
+        bridge.settle_window_keys(Some(KeyMap::default()));
+        bridge.begin_gtk_pump();
+        let repeat = bridge.stray_decision(B, 38, true);
+        assert_eq!(repeat.route, StrayRoute::Window, "반복");
+        assert!(repeat.follows, "기존 행을 따른다");
+        settle(
+            &bridge,
+            38,
+            true,
+            repeat.follows,
+            Some(Resend::NOT_SENT),
+            |_| None,
+        );
+        assert!(bridge.window_key_held(), "기다리는 행이 남는다");
+        bridge.end_gtk_pump();
+        assert!(
+            !bridge.window_key_held(),
+            "표시 뒤 시작한 펌프가 끝나 미룸 끝"
+        );
+        assert_eq!(
+            bridge.stray_route(B, 38, false),
+            StrayRoute::Window,
+            "뒤 뗌"
+        );
     }
 }

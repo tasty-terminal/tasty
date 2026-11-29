@@ -16,6 +16,15 @@ pub enum StrayRoute {
     Drop,
 }
 
+/// 받은 키 사건 한 건의 판정.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StrayDecision {
+    /// 행선.
+    pub route: StrayRoute,
+    /// 표의 기존 행을 따랐는지(반복·뗌). 거짓이면 새로 판정했다(표에 없었거나 새 행으로 덮어씀).
+    pub follows: bool,
+}
+
 /// X 서버의 키 상태(`XQueryKeymap`). keycode 마다 한 비트이고 눌린 키는 1 이다.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyMap(pub [u8; 32]);
@@ -72,13 +81,13 @@ impl StrayKeys {
     /// 판정한다. GTK 누름에는 반복 표시가 없어 표에 남은 누름을 반복으로 본다. 뗌은 표에서 지운다. 서버가 뗀 것으로
     /// 본 창 행(`forget_released_window_keys`)의 뗌은 창으로 간다. 그 행이 GTK 펌프를 기다리는 동안 온 누름은 서버가 본
     /// 뗌보다 앞선 사건, 곧 원래 누름의 반복이라 창으로 가고 행을 둔다. 기다림이 끝난 뒤의 누름은 새 누름이다.
-    pub(crate) fn route(
+    pub(crate) fn decide(
         &mut self,
         surface_id: u32,
         keycode: u16,
         press: bool,
         routes_to_page: bool,
-    ) -> StrayRoute {
+    ) -> StrayDecision {
         let follows = match self.owners.get(&keycode) {
             Some(Owner::Window) => Some(StrayRoute::Window),
             Some(Owner::WindowReleased(begun)) if !press || self.awaits_pump(*begun) => {
@@ -102,10 +111,26 @@ impl StrayKeys {
             };
             self.owners.insert(keycode, owner);
         }
-        route
+        StrayDecision {
+            route,
+            follows: follows.is_some(),
+        }
     }
 
-    /// 창으로 보내야 했던 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
+    /// [`Self::decide`] 의 행선만.
+    #[cfg(test)]
+    pub(crate) fn route(
+        &mut self,
+        surface_id: u32,
+        keycode: u16,
+        press: bool,
+        routes_to_page: bool,
+    ) -> StrayRoute {
+        self.decide(surface_id, keycode, press, routes_to_page)
+            .route
+    }
+
+    /// 창으로 보내야 했던 새 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
     pub(crate) fn note_dropped(&mut self, keycode: u16) {
         self.owners.insert(keycode, Owner::Dropped);
     }
