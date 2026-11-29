@@ -1381,8 +1381,8 @@ fn a_release_after_the_key_state_shows_it_up_goes_to_the_window() {
     }
 }
 
-/// 키 상태가 X 를 뗀 것으로 본 뒤의 X 누름은 새 누름이다: 키 쥘 곳 L 에 오면 페이지가 받는다(반복으로 보고 창으로
-/// 보내지 않는다).
+/// 키 상태가 X 를 뗀 것으로 본 뒤, 그 뒤 GTK 펌프가 끝난 다음의 X 누름은 새 누름이다: 키 쥘 곳 L 에 오면 페이지가
+/// 받는다(반복으로 보고 창으로 보내지 않는다).
 #[test]
 fn a_press_after_the_key_state_shows_it_up_is_a_new_press() {
     use crate::webview::StrayRoute;
@@ -1395,8 +1395,73 @@ fn a_press_after_the_key_state_shows_it_up_is_a_new_press() {
     hold_for_window_key(&mut state, &core, &bridge, &l, X);
     l.keys.set(Some(KeyMap::default()));
     sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert!(gtk_pump(&bridge, &l, || {}), "펌프 끝에 미룸 끝");
     assert_eq!(bridge.stray_route(SURFACE_L, X, true), StrayRoute::Page);
     assert_eq!(bridge.stray_route(SURFACE_L, X, false), StrayRoute::Page);
+}
+
+/// 키 상태가 X 를 뗀 것으로 본 뒤 비우는 GTK 펌프에 [X 누름, X 뗌]이 오면 그 누름은 서버가 본 뗌보다 앞선 원래
+/// 누름의 반복이다: 둘 다 창으로 가고 행은 뗌에서 사라지며, 그 펌프 끝에 미룸이 끝나 다음 동기화가 한 번 준다.
+#[test]
+fn a_repeat_before_the_release_in_the_pump_after_the_key_state_goes_to_the_window() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 64;
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    l.keys.set(Some(KeyMap::default()));
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    let settled = gtk_pump(&bridge, &l, || {
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, true),
+            StrayRoute::Window,
+            "반복 누름"
+        );
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, false),
+            StrayRoute::Window,
+            "뗌"
+        );
+    });
+    assert!(settled, "펌프 끝에 미룸 끝");
+    assert_eq!(
+        bridge.stray_route(SURFACE_L, X, false),
+        StrayRoute::Page,
+        "행을 지웠다"
+    );
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    assert_eq!(l.gives.get(), 2, "뒤 동기화에서 한 번");
+}
+
+/// 키 상태가 X 를 뗀 것으로 본 뒤 비우는 GTK 펌프에 [X 뗌, X 누름]이 오면 뗌은 창으로 가 행을 지우고, 뒤 누름은 새
+/// 누름으로 판정한다(키 쥘 곳 L 이 받는다).
+#[test]
+fn a_new_press_after_the_release_in_the_pump_is_judged_anew() {
+    use crate::webview::StrayRoute;
+    const X: u16 = 64;
+    let (mut state, mut session) = defs_scene();
+    let bridge = bridge();
+    let l = FakeWebView::default();
+    let engine = session.borrow_mut();
+    let core = engine.read();
+    hold_for_window_key(&mut state, &core, &bridge, &l, X);
+    l.keys.set(Some(KeyMap::default()));
+    sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
+    gtk_pump(&bridge, &l, || {
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, false),
+            StrayRoute::Window,
+            "뗌"
+        );
+        assert_eq!(
+            bridge.stray_route(SURFACE_L, X, true),
+            StrayRoute::Page,
+            "새 누름"
+        );
+    });
 }
 
 /// 키 상태가 뗀 것으로 본 행만 남고 그 뒤 GTK 펌프에 그 키의 뗌이 오지 않으면(입력기 소비, 다른 클라이언트의 잡기)

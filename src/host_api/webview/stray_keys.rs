@@ -45,7 +45,7 @@ enum Owner {
     Window,
     /// 창으로 다시 보냈고 X 서버가 그 키를 뗀 것으로 본다. 값은 그때까지 시작한 GTK 펌프 수다. 그 뒤 시작한 펌프
     /// 하나가 끝날 때까지는 창으로 보낸 키가 눌린 것으로 센다(그 뗌이 페이지 창에 와 있을 수 있다). 이 행의 뗌은
-    /// 창으로 보내고, 다음 누름은 새로 판정한다.
+    /// 창으로 보낸다. 누름은 기다리는 동안이면 반복으로 창으로 보내고, 기다림이 끝난 뒤면 새로 판정한다.
     WindowReleased(u64),
     /// 창으로 보내야 했지만 보내지 못했다.
     Dropped,
@@ -70,7 +70,8 @@ impl StrayKeys {
     /// 눌린 물리 키의 반복·뗌은 누름의 행선을 따른다: 창으로 보낸 키는 어느 페이지에 와도 창으로, 보내지 못한 키는
     /// 버림, 페이지가 받은 키는 그 페이지에 오면 그 페이지다. 그 밖(표에 없거나 다른 페이지가 받은 키)은 새로
     /// 판정한다. GTK 누름에는 반복 표시가 없어 표에 남은 누름을 반복으로 본다. 뗌은 표에서 지운다. 서버가 뗀 것으로
-    /// 본 창 행(`forget_released_window_keys`)의 뗌은 창으로 가고, 누름은 새 누름이다.
+    /// 본 창 행(`forget_released_window_keys`)의 뗌은 창으로 간다. 그 행이 GTK 펌프를 기다리는 동안 온 누름은 서버가 본
+    /// 뗌보다 앞선 사건, 곧 원래 누름의 반복이라 창으로 가고 행을 둔다. 기다림이 끝난 뒤의 누름은 새 누름이다.
     pub(crate) fn route(
         &mut self,
         surface_id: u32,
@@ -80,7 +81,9 @@ impl StrayKeys {
     ) -> StrayRoute {
         let follows = match self.owners.get(&keycode) {
             Some(Owner::Window) => Some(StrayRoute::Window),
-            Some(Owner::WindowReleased(_)) if !press => Some(StrayRoute::Window),
+            Some(Owner::WindowReleased(begun)) if !press || self.awaits_pump(*begun) => {
+                Some(StrayRoute::Window)
+            }
             Some(Owner::Dropped) => Some(StrayRoute::Drop),
             Some(Owner::Page(sid)) if *sid == surface_id => Some(StrayRoute::Page),
             _ => None,
@@ -257,7 +260,8 @@ mod tests {
     }
 
     /// 서버 키 상태에 맞추면 눌려 있지 않은 창 행만 뗀 것으로 표시한다. 페이지·버림 행은 남는다. 조회 실패면 창 행을
-    /// 모두 뗀 것으로 표시한다. 표시한 행의 뗌은 창으로 가고 표에서 지운다. 누름은 새로 판정한다.
+    /// 모두 뗀 것으로 표시한다. 표시한 행의 뗌은 창으로 가고 표에서 지운다. 누름은 그 뒤 GTK 펌프가 끝나기 전이면
+    /// 반복으로 창으로 가고 행을 두며, 끝난 뒤면 새로 판정한다.
     #[test]
     fn the_server_key_state_forgets_window_keys_that_are_up() {
         const Y: u16 = 29;
@@ -274,7 +278,19 @@ mod tests {
         assert_eq!(keys.route(C, X, false, true), StrayRoute::Page, "지웠다");
         keys.route(B, X, true, false);
         keys.forget_released_window_keys(Some(&KeyMap::pressed(&[Y])));
-        assert_eq!(keys.route(C, X, true, true), StrayRoute::Page, "새 누름");
+        assert_eq!(
+            keys.route(C, X, true, true),
+            StrayRoute::Window,
+            "펌프 전 반복"
+        );
+        assert!(keys.holds_window_key(), "반복 뒤에도 행이 남는다");
+        keys.begin_gtk_pump();
+        keys.end_gtk_pump();
+        assert_eq!(
+            keys.route(C, X, true, true),
+            StrayRoute::Page,
+            "펌프 뒤 새 누름"
+        );
         assert_eq!(keys.route(B, Z, true, false), StrayRoute::Page, "페이지 행");
         assert_eq!(keys.route(B, W, true, true), StrayRoute::Drop, "버림 행");
         keys.forget_released_window_keys(None);
