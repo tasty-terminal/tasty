@@ -97,14 +97,14 @@ git push origin release
 
 ### 3. 사이트 갱신
 
-공개 사이트(`https://tasty.zilhak.org/`)와 사용자 가이드는 [tasty-page](https://github.com/zilhak/tasty-page) 레포에 있다.
+공개 사이트(`https://tasty.zilhak.org/`)와 사용자 가이드는 [tasty-page](https://github.com/tasty-terminal/tasty-page) 레포에 있다.
 그 레포의 `develop`은 개발 중 갱신하는 최신 페이지이고 `main`이 사이트 게시본이다. 사이트는 사용자가 받을 수 있는
 버전을 설명하므로 기능 설명이나 버전이 바뀌는 변경은 Tasty 릴리스와 함께 게시본으로 승격한다. 공개된 Tasty 버전의
 기능 설명이나 버전이 바뀌지 않는 변경(문구, 메타데이터 등)은 릴리스와 무관하게 바로 게시한다([8. 사이트 게시](#8-사이트-게시)).
 태그를 만들기 전에 tasty-page `develop`을 준비한다.
 
 1. **기획서 반영:** 로컬 지침이 정한 홈페이지 기획서가 tasty-page `develop`의 랜딩, 디자인 소개, 사용자 가이드에 반영됐는지 확인하고 명령어·설정 키·메뉴 이름을 이번 버전과 대조한다.
-2. **검사:** tasty-page `develop`의 최신 커밋에서 그 레포의 CI가 통과했는지 확인한다. 이 검사는 사용자 가이드를 Tasty `develop`과 대조한다. Tasty `release`에만 있는 변경(버전 커밋, 릴리스 버그 수정)과의 대조는 태그 전에 여기서 하지 않는다. 그 대조는 [8. 사이트 게시](#8-사이트-게시)의 1번에서 tasty-page `develop`을 그 레포의 `release`로 승격할 때 그 레포의 `release` 검사가 Tasty `release`와 비교해 잡는다. 사용자 가이드와 본체의 대조는 그 레포의 `checks.yml`이 하며, 워크플로 이름과 브랜치마다 본체를 받는 ref는 [tasty-page 사이트 개발 문서](https://github.com/zilhak/tasty-page/blob/develop/docs/dev/site.md)를 따른다.
+2. **검사:** tasty-page `develop`의 최신 커밋에서 그 레포의 CI가 통과했는지 확인한다. 이 검사는 사용자 가이드를 Tasty `develop`과 대조한다. Tasty `release`에만 있는 변경(버전 커밋, 릴리스 버그 수정)과의 대조는 태그 전에 여기서 하지 않는다. 그 대조는 [8. 사이트 게시](#8-사이트-게시)의 1번에서 tasty-page `develop`을 그 레포의 `release`로 승격할 때 그 레포의 `release` 검사가 Tasty `release`와 비교해 잡는다. 사용자 가이드와 본체의 대조는 그 레포의 `checks.yml`이 하며, 워크플로 이름과 브랜치마다 본체를 받는 ref는 [tasty-page 사이트 개발 문서](https://github.com/tasty-terminal/tasty-page/blob/develop/docs/dev/site.md)를 따른다.
 
 기획서를 읽을 수 없거나 tasty-page `develop`의 CI가 실패하면 태그를 만들지 않고 사용자에게 알린다. 태그 뒤 승격에서 tasty-page `release` 검사가 실패하면 게시를 멈추고, 원인이 Tasty `release`의 변경이면 tasty-page를 고친 뒤 다시 승격한다.
 
@@ -178,7 +178,7 @@ publish-release가 끝나 GitHub Release가 공개된 뒤 tasty-page의 최신 �
 
 1번의 tasty-page `release` 검사는 Tasty `release`와 대조한다. 그래서 hotfix 릴리스는 Tasty가 `main`을 `release`에 역병합한 뒤에 승격한다([hotfix](branching.md#hotfix)의 3번).
 
-태그 이름, 검사와 배포 워크플로의 이름, 브랜치마다 대조하는 Tasty ref는 [tasty-page 사이트 개발 문서](https://github.com/zilhak/tasty-page/blob/develop/docs/dev/site.md)를 따른다.
+태그 이름, 검사와 배포 워크플로의 이름, 브랜치마다 대조하는 Tasty ref는 [tasty-page 사이트 개발 문서](https://github.com/tasty-terminal/tasty-page/blob/develop/docs/dev/site.md)를 따른다.
 
 공개된 Tasty 버전의 기능 설명이나 버전이 바뀌지 않는 사이트 변경(문구, 메타데이터 등)은 릴리스와 무관하게 바로
 게시한다. 이런 게시용 수정은 tasty-page `main`에 커밋해 배포한 뒤 그 레포의 `release`와 `develop`에 역병합한다.
@@ -339,8 +339,8 @@ sudo journalctl -u "$RUNNER_SERVICE" -f
 GitHub 측 등록 상태는 `gh`가 인증된 작업 환경에서 조회한다.
 
 ```bash
-gh api repos/zilhak/tasty/actions/runners        # GitHub 측 등록 상태
-gh api repos/zilhak/tasty/actions/runners --jq '.runners[] | select(.name=="tasty-win-arm64") | {status, busy}'   # Windows arm64 전용 러너
+gh api repos/tasty-terminal/tasty/actions/runners        # GitHub 측 등록 상태
+gh api repos/tasty-terminal/tasty/actions/runners --jq '.runners[] | select(.name=="tasty-win-arm64") | {status, busy}'   # Windows arm64 전용 러너
 ```
 
 Windows arm64 전용 러너는 서비스가 아니다. offline 이면 Windows 호스트에 로그온한 세션에서 예약 작업을 실행한다.

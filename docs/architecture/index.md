@@ -180,7 +180,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/utils). App은 실제 completion registry resolver와 명시 DAG 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
 
 ### 번들 plugin
-이 레포에는 plugin 크레이트가 없다. 번들 플러그인(claude·codex·git-viewer·clipboard-viewer·image·html·markdown·agent-stream)은 [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)의 릴리스 산출물을 잠금 파일(`official-plugins.lock.toml`)로 받는다. 플러그인을 만들 때 참고할 소스도 그 레포에 있다. — [concepts/plugins](../concepts/plugins.md)
+이 레포에는 plugin 크레이트가 없다. 번들 플러그인(claude·codex·git-viewer·clipboard-viewer·image·html·markdown·agent-stream)은 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 릴리스 산출물을 잠금 파일(`official-plugins.lock.toml`)로 받는다. 플러그인을 만들 때 참고할 소스도 그 레포에 있다. — [concepts/plugins](../concepts/plugins.md)
 
 ### 도구 / standalone
 `tasty-tui-simulator`(E2E TUI 시뮬레이터, lib + `tasty-tui-sim` binary — 로직은 lib 공유, debug 빌드에선 `tasty debug sim` 으로도 노출) · `tasty-gallery`(ui-widgets 데모 바이너리, `cargo run -p tasty-gallery` — 본체 빌드와 분리)

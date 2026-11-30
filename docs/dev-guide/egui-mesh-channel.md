@@ -41,7 +41,7 @@ epaint 의 `serde` feature 가 꺼져 있어 paint 타입은 JSON 직렬화가 �
 | 보조 핸들 채널 (shared buffer 핸들 전송) | host `crates/tasty-host-plugin/src/handle_channel.rs` · plugin `crates/tasty-plugin-sdk/src/handle_channel.rs` · 매핑 `crates/tasty-shm/` |
 | host 측 surface stand-in | `src/runtime/egui_mesh_surface.rs` |
 | 화이트리스트 + api_version gate + registry 등록 | `src/runtime/surface_registry/egui_mesh.rs` |
-| 소비자 | [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)의 image 플러그인 |
+| 소비자 | [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 image 플러그인 |
 
 ### 보조 핸들 채널 — shared buffer 를 plugin 에 넘기는 전송 (크로스플랫폼)
 
@@ -602,7 +602,7 @@ plugin 이 그린 mesh 를 자기 화면에 렌더하고, 자기 입력을 원�
 `tasty-plugin.toml` 의 `[[surface_kinds]]` 에 `rendering = "egui-mesh"` 를 선언하고,
 SDK 를 `features = ["egui-mesh"]` 로 받아 `EguiMeshSurface::paint(&ctx.host,
 &ctx.params, |egui_ctx| { ... })` 를 `Plugin::paint_surface` 에서 호출하면 된다.
-인코딩과 송신은 SDK가 처리한다. 예시는 [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)의 image 플러그인이다.
+인코딩과 송신은 SDK가 처리한다. 예시는 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 image 플러그인이다.
 
 ## plugin 콘텐츠의 clip 규약 (surface·popup·banner 공통)
 
@@ -798,14 +798,14 @@ plugin `api_version` 이 호스트와 일치할 때만 열린다(`open_popup_ins
 | host 라우팅 (popup_mesh_frames / set_context 송신) | `crates/tasty-host-plugin/src/manager/{pump,events,buffer,popup}.rs` |
 | host 셸 + 입력 forward + 영역 수집 + IME 커서 영역 캐시 | `src/plugin_bridge/popup_render.rs` |
 | host 합성 (decode + 전용 Renderer) | `src/gfx/gpu/egui_mesh_prepare.rs` (`render_egui_mesh_popups`) |
-| 소비자 | [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)의 git-viewer·clipboard-viewer·markdown |
+| 소비자 | [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 git-viewer·clipboard-viewer·markdown |
 
 ### plugin 작성
 
 `tasty-plugin.toml` 의 `[[contributes.popup]]` 에 `rendering = "egui-mesh"` 를 선언하고
 `Plugin::paint_popup` 에서 `EguiMeshPopup::paint(&ctx.host,
 &ctx.params, |egui_ctx| { ... })` 를 호출한다. `open_popup`/`on_popup_closed` 로
-인스턴스별 상태를 초기화/정리한다. 예시는 [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)의 clipboard-viewer 다.
+인스턴스별 상태를 초기화/정리한다. 예시는 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 clipboard-viewer 다.
 
 > egui-mesh 는 plugin popup 콘텐츠의 **유일한 렌더 채널**이다 — git-viewer /
 > clipboard-viewer 가 이 채널로 자가 렌더하며, 옛 UiNode popup 렌더 경로는 존재하지

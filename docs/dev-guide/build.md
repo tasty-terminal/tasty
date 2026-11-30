@@ -16,7 +16,7 @@ Cargo.toml을 가진 디렉터리 수다. workspace에서 제외된 크레이트
 | **type-\*** primitive | `tasty-type-geometry`(길이), `tasty-type-appearance`(색·theme schema) | 최하위 schema/primitive |
 | 도메인 leaf (GUI-free) | `tasty-model`, `tasty-i18n`, `tasty-settings`, `tasty-themes`, `tasty-terminal`, `tasty-memory`, `tasty-hooks`, `tasty-ipc`, `tasty-ssh`, `tasty-remote`, `tasty-portscan` 등 | 공용 도메인·IO |
 | plugin 인프라 | `tasty-plugin-protocol`, `tasty-plugin-sdk`, `tasty-plugin-manifest`, `tasty-host-plugin` | 호스트↔plugin 와이어·SDK·매니페스트 |
-| 번들 plugin | (이 workspace 에 없음) | 공식 플러그인 8개는 [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)에서 빌드하고 잠금 파일로 받는다. → [`../plugins/`](../plugins/index.md) |
+| 번들 plugin | (이 workspace 에 없음) | 공식 플러그인 8개는 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)에서 빌드하고 잠금 파일로 받는다. → [`../plugins/`](../plugins/index.md) |
 | CLI / 테스트 | `tasty-cli`, `tasty-tui-simulator` | |
 
 본 바이너리는 각 크레이트를 재수출해 `crate::model::X` / `crate::theme::theme()` 같은 경로가 그대로 동작한다.
@@ -296,7 +296,7 @@ append 하게 해서 **실행 횟수**를 세야 갈린다. 저장소 밖 임시
 상한이나 예외를 바꿔 검사를 통과시키지 않는다.
 
 workspace에서 제외된 `tasty-plugin-sdk-wasm`은 `--manifest-path`로 따로 검사한다.
-홈페이지와 디자인 정본은 이 레포에 없다. 그 검사는 [tasty-page](https://github.com/zilhak/tasty-page) 레포의 절차를 따른다.
+홈페이지와 디자인 정본은 이 레포에 없다. 그 검사는 [tasty-page](https://github.com/tasty-terminal/tasty-page) 레포의 절차를 따른다.
 Cargo에는 별도 의존성 설치 단계가 없고 build/test 때 필요한 것을 가져온다.
 일반적인 소스 변경 검증에 무조건 전체 캐시를 지우지는 않는다.
 

@@ -4,7 +4,7 @@
 
 ## 번들 plugin 목록 (SoT)
 
-`crates/tasty-host-plugin/src/builtin.rs::BUILTINS` 가 기준 목록이다. 아래 표는 탐색용이다. 추가·제거할 때는 실제 `BUILTINS` 목록과 패키징 설정을 함께 확인한다. crate 는 모두 [공식 플러그인 레포](https://github.com/zilhak/tasty-official-plugins)에 있고, 이 레포는 잠금 파일(`official-plugins.lock.toml`)이 가리키는 릴리스 산출물을 받는다:
+`crates/tasty-host-plugin/src/builtin.rs::BUILTINS` 가 기준 목록이다. 아래 표는 탐색용이다. 추가·제거할 때는 실제 `BUILTINS` 목록과 패키징 설정을 함께 확인한다. crate 는 모두 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)에 있고, 이 레포는 잠금 파일(`official-plugins.lock.toml`)이 가리키는 릴리스 산출물을 받는다:
 
 | crate | plugin ID |
 |-------|-----------|
@@ -36,7 +36,7 @@
 
 ## 공식 플러그인 잠금 파일
 
-공식 플러그인 8개는 [tasty-official-plugins](https://github.com/zilhak/tasty-official-plugins) 레포가 릴리스한다. 루트의 `official-plugins.lock.toml`이 그 릴리스 하나를 고정한다. 배포 패키징 스크립트는 이 파일의 산출물을 받아 넣는다([배포 패키지의 번들 플러그인](#배포-패키지의-번들-플러그인)). 개발 스테이징(`just build-plugins`, 즉 `scripts/stage-dev-plugins.sh`)도 기본으로 이 파일의 산출물을 받는다(`fetch-official-plugins.sh --all`이라 `bundle = false`인 플러그인도 받는다). 공식 플러그인을 빌드하는 것은 `--from-checkout`으로 공식 플러그인 레포 체크아웃을 줄 때뿐이다([build.md](build.md#plugin-빌드--스테이징)).
+공식 플러그인 8개는 [tasty-official-plugins](https://github.com/tasty-terminal/tasty-official-plugins) 레포가 릴리스한다. 루트의 `official-plugins.lock.toml`이 그 릴리스 하나를 고정한다. 배포 패키징 스크립트는 이 파일의 산출물을 받아 넣는다([배포 패키지의 번들 플러그인](#배포-패키지의-번들-플러그인)). 개발 스테이징(`just build-plugins`, 즉 `scripts/stage-dev-plugins.sh`)도 기본으로 이 파일의 산출물을 받는다(`fetch-official-plugins.sh --all`이라 `bundle = false`인 플러그인도 받는다). 공식 플러그인을 빌드하는 것은 `--from-checkout`으로 공식 플러그인 레포 체크아웃을 줄 때뿐이다([build.md](build.md#plugin-빌드--스테이징)).
 
 ### 형식
 
@@ -82,7 +82,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 1. 릴리스의 `release-meta.toml`과 `plugins-<platform>.tsv` 5개를 받는다.
 
    ```bash
-   gh release download <tag> -R zilhak/tasty-official-plugins -p 'release-meta.toml' -p 'plugins-*.tsv' -D <임시 폴더>
+   gh release download <tag> -R tasty-terminal/tasty-official-plugins -p 'release-meta.toml' -p 'plugins-*.tsv' -D <임시 폴더>
    ```
 
 2. 잠금 파일을 만든다.

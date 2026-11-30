@@ -1,6 +1,6 @@
 # 설치
 
-Tasty는 GitHub Releases 에서 OS·아키텍처·설치 형태별 산출물로 배포된다. 자동 설치 스크립트나 패키지 매니저 통합은 제공하지 않는다 — 모든 설치는 [릴리스 페이지](https://github.com/zilhak/tasty/releases)에서 직접 받는다.
+Tasty는 GitHub Releases 에서 OS·아키텍처·설치 형태별 산출물로 배포된다. 자동 설치 스크립트나 패키지 매니저 통합은 제공하지 않는다 — 모든 설치는 [릴리스 페이지](https://github.com/tasty-terminal/tasty/releases)에서 직접 받는다.
 
 ## 산출물 매트릭스
 

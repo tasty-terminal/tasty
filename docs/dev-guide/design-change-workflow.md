@@ -6,7 +6,7 @@
 > 디자인에 *이미 있는데* 소스만 못 따라간 경우(구현 누락/불일치)는 이 워크플로가 필요 없다 —
 > 디자인 변경이 아니므로 바로 [gallery-first](gallery-first.md) 의 구조 전사(1단계)로 간다.
 
-디자인 정본은 공개 레포 [tasty-page](https://github.com/zilhak/tasty-page)의 `develop`에 있는 `vendor/`다.
+디자인 정본은 공개 레포 [tasty-page](https://github.com/tasty-terminal/tasty-page)의 `develop`에 있는 `vendor/`다.
 그 안의 갤러리(tasty-page `vendor/gallery/`)가 UI 디자인의 기준이며 이 저장소에는 디자인 사본을 두지 않는다.
 디자인은 구현 세션이 정하지 않는다. 디자인을 맡은 별도의 Claude 세션(디자이너 세션)이 tasty-page worktree에서
 `vendor/`를 고쳐 커밋한다. 정합 순서와 그 근거·재검토 조건은 [테마 시스템 (운영 상세)](../design/systems/theme.md) 에 있다.

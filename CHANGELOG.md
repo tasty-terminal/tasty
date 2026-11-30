@@ -205,7 +205,7 @@
 - **Wayland 세션의 GNOME에서 Explorer 항목을 GNOME Files로 끌어 놓을 수 있다.** X11 백엔드로 실행할 때 포인터가 창을 떠난 뒤에야 XDND 선택을 잡아 대상을 찾지 못하고 취소됐다. 이제 Explorer에 끌기 내용이 생기면 미리 잡는다. 내부 끌기는 그대로 Tasty 안에서 끝난다.
 - **Linux에서 정리 감사 중 끝난 프로세스 때문에 죽은 private profile 폴더가 다음 정리까지 남지 않는다.** 권한 오류로 답한 프로세스를 stat 파일로 다시 읽어, 사라졌으면 사용자가 아닌 것으로 본다. 살아 있는 대상이나 다른 실패는 그대로 거부로 둔다.
 - **설정의 파일 핸들러 행에서 우선순위 낱말이 번역된다.**
-- **`tasty-cli` 매니페스트의 저장소 URL을 고쳤다.** 소유자 구간이 반복된 주소를 루트 `Cargo.toml`과 같은 `https://github.com/zilhak/tasty`로 바꿨다.
+- **`tasty-cli` 매니페스트의 저장소 URL을 고쳤다.** 소유자 구간이 반복된 주소를 루트 `Cargo.toml`과 같은 `https://github.com/tasty-terminal/tasty`로 바꿨다.
 
 ### Security
 

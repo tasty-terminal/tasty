@@ -3,7 +3,7 @@
 디자인 정본의 DTCG 토큰을 저장하고 Rust 상수와 Theme 접근자를 생성한다.
 배율 적용과 색 접근 규칙은 `src/lib.rs`의 크레이트 문서를 따른다.
 
-디자인 정본은 공개 레포 [tasty-page](https://github.com/zilhak/tasty-page)의 `develop`에 있는 `vendor/`다.
+디자인 정본은 공개 레포 [tasty-page](https://github.com/tasty-terminal/tasty-page)의 `develop`에 있는 `vendor/`다.
 `dtcg/SOURCE`에는 앱이 따르는 tasty-page 커밋 해시(40자) 한 줄을 적는다.
 
 ## 토큰 갱신 절차

@@ -98,7 +98,7 @@ docs/features/<feature>/
 
 ## 5. design ↔ code 연계 (디자인 정본 협업)
 
-디자인 원본은 [tasty-page](https://github.com/zilhak/tasty-page) 레포 `develop`의 `vendor/`에 있고 이 저장소에는 사본을 두지 않는다. 코드 작업자는 원본을 직접 수정하지 않는다. docs에는 화면 요소와 동작 관계를 설명하고 픽셀·토큰 정의는 디자인 원본으로 연결한다.
+디자인 원본은 [tasty-page](https://github.com/tasty-terminal/tasty-page) 레포 `develop`의 `vendor/`에 있고 이 저장소에는 사본을 두지 않는다. 코드 작업자는 원본을 직접 수정하지 않는다. docs에는 화면 요소와 동작 관계를 설명하고 픽셀·토큰 정의는 디자인 원본으로 연결한다.
 
 디자인 변경은 [디자인 변경 워크플로](dev-guide/design-change-workflow.md)대로 디자이너 세션에 요청한 뒤 받은 결과를 코드에 반영한다. 소스를 먼저 바꾸어 새 디자인 값을 정하지 않는다. 문서는 §6의 배치 규칙에 따라 동작을 features·surfaces에, 디자인 원본 링크를 화면 설명에, 일반 선택의 이유는 해당 명세에, 원칙의 예외·미충족 결정은 ADR에 반영한다. 요청 제출과 결과 확인은 [디자인 변경 절차](dev-guide/design-change-workflow.md)를 따른다.
 
@@ -111,7 +111,7 @@ docs/features/<feature>/
 - 새 기능이 구현되면 `docs/features/`의 해당 카테고리 문서에 추가한다. 인덱스는 `docs/features/index.md`다.
 - Surface 종류(kind)의 동작은 제공 주체(host·plugin)와 관계없이 `docs/surfaces/`의 kind 문서에 둔다.
 - 기존 기능이 바뀌면 해당 문서를 고친다.
-- 사용자에게 보이는 동작(메뉴·단축키·설정 키·CLI 명령·설치 절차)이 바뀌면 홈페이지 기획서와 최신 페이지를 바로 맞춘다. 누가 어떻게 고치는지는 로컬 지침을 따른다. 공개 사이트와 사용자 가이드는 [tasty-page](https://github.com/zilhak/tasty-page) 레포에 있다. 그 레포의 `develop`이 최신 페이지이고 `main`이 게시본이다. 기능 설명이나 버전이 바뀌는 변경은 릴리스할 때 게시본으로 승격해 공개한다. 사이트는 사용자가 받을 수 있는 버전을 설명하기 때문이다. 공개된 Tasty 버전의 기능 설명이나 버전이 바뀌지 않는 변경(문구, 메타데이터 등)은 릴리스와 무관하게 바로 게시한다([릴리스 절차](dev-guide/release.md) "3. 사이트 갱신"). 가이드는 `docs/` 명세와 독자가 다르다(설치해서 쓰는 사람). 집필 규칙·번역·사이트 구조는 그 레포의 문서를 따른다.
+- 사용자에게 보이는 동작(메뉴·단축키·설정 키·CLI 명령·설치 절차)이 바뀌면 홈페이지 기획서와 최신 페이지를 바로 맞춘다. 누가 어떻게 고치는지는 로컬 지침을 따른다. 공개 사이트와 사용자 가이드는 [tasty-page](https://github.com/tasty-terminal/tasty-page) 레포에 있다. 그 레포의 `develop`이 최신 페이지이고 `main`이 게시본이다. 기능 설명이나 버전이 바뀌는 변경은 릴리스할 때 게시본으로 승격해 공개한다. 사이트는 사용자가 받을 수 있는 버전을 설명하기 때문이다. 공개된 Tasty 버전의 기능 설명이나 버전이 바뀌지 않는 변경(문구, 메타데이터 등)은 릴리스와 무관하게 바로 게시한다([릴리스 절차](dev-guide/release.md) "3. 사이트 갱신"). 가이드는 `docs/` 명세와 독자가 다르다(설치해서 쓰는 사람). 집필 규칙·번역·사이트 구조는 그 레포의 문서를 따른다.
 - 해당 카테고리의 인덱스(예: [`docs/features/index.md`](features/index.md), [`docs/dev-guide/index.md`](dev-guide/index.md))를 갱신한다. [`docs/index.md`](index.md)는 카테고리 진입점 표라 카테고리 자체가 신설·폐지될 때만 손댄다.
 - 구현 히스토리는 남기지 않는다. 현재 상태만 기술한다.
 - docs 문서에는 Markdown 체크박스 목록을 넣지 않는다. 진행 상태는 계속 바뀌므로 로컬 작업 문서에서 관리한다. 완료 조건은 Given/When/Then 형식의 평문 불릿으로, 검증·절차 항목은 평문 불릿이나 번호 목록으로 적는다. 체크박스 목록은 `crates/tasty-doc-guards/tests/no_checkbox_in_docs.rs`가 검사한다.

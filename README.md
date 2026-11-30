@@ -65,11 +65,11 @@ Details: [`docs/features/remote-attach/index.md`](docs/features/remote-attach/in
 
 Full instructions: [`docs/installation.md`](docs/installation.md).
 
-Grab prebuilt binaries for macOS (DMG), Windows (MSI), and Linux (AppImage, etc.) from **[GitHub Releases](https://github.com/zilhak/tasty/releases/latest)**. The source tree can be ahead of the latest release, so build from source below if you need the newest features.
+Grab prebuilt binaries for macOS (DMG), Windows (MSI), and Linux (AppImage, etc.) from **[GitHub Releases](https://github.com/tasty-terminal/tasty/releases/latest)**. The source tree can be ahead of the latest release, so build from source below if you need the newest features.
 
 ```bash
 # Build from source (all platforms)
-git clone https://github.com/zilhak/tasty.git
+git clone https://github.com/tasty-terminal/tasty.git
 cd tasty
 cargo build --release
 ./target/release/tasty
@@ -87,7 +87,7 @@ cargo build --release
 - **Watch terminal output live and trigger follow-up work** — parses PTY output lines and writes the results to memory or files ([`docs/features/terminal-output/index.md`](docs/features/terminal-output/index.md))
 - **Cap agent token spend automatically** — tracks and aggregates usage, auto-blocking once a cost cap is exceeded ([`docs/features/telemetry/index.md`](docs/features/telemetry/index.md))
 - **Theme it your way** — a user-customizable theme system built on a 4px grid and a 14px font-size ceiling ([`docs/features/themes/index.md`](docs/features/themes/index.md))
-- **Run several child Claude instances and get notified as each finishes** — spawn/tell return immediately, and a completion notification arrives automatically whenever a child goes idle, needs input, or exits ([Claude plugin documentation](https://github.com/zilhak/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md))
+- **Run several child Claude instances and get notified as each finishes** — spawn/tell return immediately, and a completion notification arrives automatically whenever a child goes idle, needs input, or exits ([Claude plugin documentation](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md))
 
 ## Documentation
 
