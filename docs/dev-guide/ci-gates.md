@@ -477,7 +477,7 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
   스테이징 잠금과 임시 폴더, 시험 하네스의 번들 스냅숏, 픽스처 대조 폴더)를 지워 처음부터 빌드한 실행과
   같게 만든다. 받기 캐시 `target/official-plugins`는 해시 대조 뒤에만 쓰므로 남긴다. 프로필 폴더나
   교차 타깃 프로필 폴더가 심볼릭 링크면 링크 대상은 건드리지 않고 링크만 지운다.
-- Windows: 두 Windows 잡은 `pwsh` 스텝에서 `git` 옆의 Git Bash로 같은 스크립트를 부른다. `shell: bash`는 잡의
+- Windows: `check-windows`는 `pwsh` 스텝에서 `git` 옆의 Git Bash로 같은 스크립트를 부른다. `shell: bash`는 잡의
   PATH에서 bash를 찾으므로 WSL bash가 잡힐 수 있다.
 - `target`을 지우는 때: 그 작업 트리에서 그날(러너 머신의 지역 날짜) 처음 도는 잡, 표지가 없을 때,
   빌드 캐시가 놓인 볼륨(`target`, 없으면 작업 트리)의 여유가 임계값 이하일 때다. 임계값은 150GB(10^9 바이트, `df -h`로는 약 140G)이고 러너 환경변수
@@ -495,8 +495,9 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
   이름 뒤 공백에 상관없이 하나라도 들어간) 판정 스텝은 `steps.prepare.outcome == 'success'`를 최상위 `&&` 항으로
   조건에 둔다. `script-gates`의 판정기를 쓰는 스텝은
   판정기 빌드 스텝(id `judge`)의 성공도 같은 방식으로 조건에 둔다.
-  - 준비 결과와 상관없이 도는 스텝은 `crossplatform-check`의 진단 스텝 세 개(`desktop session`·`xvfb`·`disk`)뿐이다.
-    조건이 `!cancelled()`뿐이고 `continue-on-error: true`라 판정을 내지 않는다.
+  - 준비 결과와 상관없이 도는 진단 스텝은 `crossplatform-check`에 네 개다. `check-windows`의
+    `desktop session`, `check-headless`와 `check-linux-gui`의 `disk`가 하나씩, `check-linux-gui`의
+    `xvfb`가 있다. 네 단계 모두 취소되지 않은 실행에서 동작하며 단계 실패를 허용한다.
   - 관측용 gui e2e 스텝(`cargo test (linux, gui, e2e — 관측용)`)은 `continue-on-error: true`지만 준비 성공을 조건으로 둔다.
 - 배선 가드: `crates/tasty-doc-guards/tests/ci_build_cache_prepare_is_wired.rs`가 워크플로 글자로 확인한다.
   워크플로를 고치다 생기는 실수(조건 하나 빠뜨림, 준비 스텝 순서·조건 변경, 표기 변경)를 막는 것이 목적이다. 받는 표기를 좁게
