@@ -84,6 +84,7 @@ pub(crate) struct PeerAddress {
 
 /// 시험마다 새로 만들 필요가 없는 가짜 상대의 기기 키. 실제 데이터 루트 밖에 둔다.
 fn peer_key() -> remote_link::DeviceKey {
+    // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
     remote_link::device_key_in(&std::env::temp_dir().join("tasty-test-fake-peer-key"))
         .expect("fake peer device key")
 }

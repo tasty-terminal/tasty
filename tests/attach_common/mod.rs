@@ -77,6 +77,7 @@ pub fn server_record(port: u16) -> ConnectionRecord {
 
 /// 이 시험 프로세스의 기기 키. 실제 데이터 루트 밖의 고정 폴더에 둔다.
 fn client_key() -> remote_link::DeviceKey {
+    // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
     remote_link::device_key_in(&std::env::temp_dir().join("tasty-attach-test-client-key"))
         .expect("attach test client key")
 }

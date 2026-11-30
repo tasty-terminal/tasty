@@ -46,6 +46,7 @@ pub fn device_key() -> Result<DeviceKey, DeviceKeyError> {
     KEY.get_or_init(|| {
         // 시험 빌드는 어느 스레드가 먼저 불러도 실제 데이터 루트에 키를 만들지 않는다.
         #[cfg(any(test, feature = "test-support"))]
+        // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
         return device_key_in(&std::env::temp_dir().join("tasty-test-device-key"));
         #[cfg(not(any(test, feature = "test-support")))]
         {
