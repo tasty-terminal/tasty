@@ -50,8 +50,9 @@ fn serve() -> Served1 {
     let (done_tx, done) = mpsc::channel();
     std::thread::spawn(move || {
         TcpIpcServer::handle_connection(server_side, queue, None, ctx, slot, WAIT);
-        // 받는 쪽이 이미 실패해 사라졌을 수 있다 — 그때 시험은 다른 실패문으로 끝난다.
-        let _ = done_tx.send(());
+        if done_tx.send(()).is_err() {
+            // 받는 쪽 시험이 이미 끝났다. 그 시험은 자기 실패문으로 끝났으므로 알릴 곳이 없다.
+        }
     });
     Served1 {
         client,
