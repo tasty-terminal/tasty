@@ -10,6 +10,78 @@ use std::ops::Range;
 
 use crate::source_text::{mask_comments_aligned, mask_non_code_aligned};
 
+/// 시그니처의 함수 정의가 **하나일 때** 그 원문 본문을 반환한다. 없으면 None 이다.
+///
+/// 같은 이름의 정의가 둘 이상이면(cfg 로 갈린 정의) 첫 정의만 읽지 않고 실패한다. 첫 정의만
+/// 읽으면 뒤 정의에만 들어간 위반을 검출하지 못하고 통과한다. 둘 이상을 만난 소비자는 [`fn_bodies_of`]
+/// 로 옮기고 전부 대조할지, 하나만 있어야 하는지, 첫 것만 볼지(사유와 함께)를 정한다.
+/// 재는 변이: `should_rate_limit` 뒤에 `#[cfg(any())]` 로 둘째 정의를 두면 이 함수를 쓰는
+/// 소비자는 실패한다(`fn_body_refuses_a_second_definition`).
+pub fn fn_body(src: &str, signature: &str) -> Option<String> {
+    let mut bodies = fn_bodies_of(src, signature);
+    assert!(
+        bodies.len() <= 1,
+        "`{signature}` 정의가 {}개다. fn_body 는 첫 정의만 읽을 수 없다 — 소비자를 fn_bodies_of 로 \
+         옮기고 둘 이상일 때의 대조 방법을 정하라",
+        bodies.len()
+    );
+    bodies.pop()
+}
+
+/// 시그니처(`fn 이름(` · `pub(crate) fn 이름` …)의 함수 이름과 같은 정의의 원문 본문을 모두
+/// 반환한다. cfg 로 갈린 정의도 포함하며 주석·리터럴 속 언급과 이름이 더 긴 함수는 제외한다.
+pub fn fn_bodies_of(src: &str, signature: &str) -> Vec<String> {
+    fn_definitions_of(src, signature)
+        .into_iter()
+        .map(|d| d.body)
+        .collect()
+}
+
+/// 함수 정의 하나 — 앞에 붙은 속성 줄들과 원문 본문.
+pub struct FnDefinition {
+    /// `fn` 줄 바로 앞에 이어진 `#[…]` 줄들(주석·doc 줄은 건너뛴다).
+    pub attrs: String,
+    pub body: String,
+}
+
+/// [`fn_bodies_of`] 와 같은 정의들을 앞 속성과 함께 돌려준다. 속성은 줄 단위로 읽으므로
+/// `fn` 과 같은 줄에 쓴 속성은 들지 않는다.
+pub fn fn_definitions_of(src: &str, signature: &str) -> Vec<FnDefinition> {
+    let name: String = signature
+        .rsplit_once("fn ")
+        .map_or("", |(_, rest)| rest)
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    assert!(
+        !name.is_empty(),
+        "시그니처에서 함수 이름을 못 읽었다: {signature}"
+    );
+    let source = Source::new(src);
+    let head = format!("fn {name}");
+    source
+        .fn_bodies(&name)
+        .iter()
+        .map(|r| {
+            let fn_at = source.code[..r.start].rfind(&head).unwrap_or(r.start);
+            let line_start = src[..fn_at].rfind('\n').map_or(0, |i| i + 1);
+            let mut attrs: Vec<&str> = src[..line_start]
+                .lines()
+                .rev()
+                .map(str::trim)
+                .take_while(|l| l.starts_with("#[") || l.starts_with("//"))
+                .filter(|l| l.starts_with("#["))
+                .collect();
+            attrs.reverse();
+            FnDefinition {
+                attrs: attrs.join("\n"),
+                body: source.slice(r).to_string(),
+            }
+        })
+        .collect()
+}
+
 /// 원본과, 바이트 위치가 같은 두 사본.
 pub struct Source<'a> {
     /// 원본 텍스트.

@@ -28,6 +28,10 @@ const ALLOWLIST_PATH_PREFIXES: &[(&str, &str)] = &[
     ),
     ("crates/tasty-tui-simulator/", "테스트용 TUI 시뮬레이터"),
     (
+        "crates/tasty-doc-guards/src/source_guards/",
+        "tasty-doc-guards의 lib.rs에서 cfg(test)로 선언한 테스트 전용 모듈이다.",
+    ),
+    (
         "src/source_guards/",
         "src/lib.rs에서 cfg(test)로 선언한 테스트 전용 모듈이다. 이 검사는 다른 파일의 모듈 선언을 따라가지 못하므로 경로로 제외한다.",
     ),

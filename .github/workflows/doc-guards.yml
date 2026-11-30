@@ -27,6 +27,7 @@ jobs:
           dir="$(bash scripts/fetch-design-source.sh "$RUNNER_TEMP/tasty-page")"
           echo "TASTY_PAGE_DIR=$dir" >> "$GITHUB_ENV"
 
+      # 소스 가드는 lib 단위 시험으로, 문서 가드는 통합 타깃도 실행한다.
       # 한 테스트 바이너리가 실패해도 나머지 결과를 수집한다.
       - name: cargo test -p tasty-doc-guards
         run: cargo test -p tasty-doc-guards --locked --no-fail-fast

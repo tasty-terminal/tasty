@@ -123,7 +123,7 @@ match를 감싼 블록·문장의 cfg를 본다. 마지막 것은 팔 속성을 
 한 줄에 놓인 다음 팔이 앞 팔의 cfg로 칠해지지 않는다. `==`·`starts_with` 비교는 판정기 밖이라
 줄 단위로 읽으며, 한 줄에 둔 cfg 문장이 같은 줄의 다른 비교까지 칠하는 한계를 시험으로 고정한다.
 
-`src/source_guards`의 debug_gate_dagger와 platform_gated_dispatch_complement도 dispatch 파일의
+`crates/tasty-doc-guards/src/source_guards`의 debug_gate_dagger와 platform_gated_dispatch_complement도 dispatch 파일의
 모든 match 블록을 `Source::match_blocks`와 `match_arms`로 읽고 Err면 실패한다. 이름은 패턴의
 `|` 조각에서만 읽으므로 guard 안의 쉼표·중괄호·리터럴이나 긴 alternation이 판독을 바꾸지 않는다.
 
@@ -132,8 +132,8 @@ match를 감싼 블록·문장의 cfg를 본다. 마지막 것은 팔 속성을 
 | 구현 | 범위와 제약 |
 |---|---|
 | 공용 match_arms의 fn_bodies | 같은 이름의 정의를 모두 반환. 소비자가 전부 검사하거나 정확히 하나를 요구함 |
-| src/source_guards의 fn_body | 정의가 하나일 때만 반환. 같은 이름의 정의가 둘 이상이면 실패하므로 소비자가 아래 함수로 옮겨 대조 방법을 정함 |
-| src/source_guards의 fn_bodies_of · fn_definitions_of | 공용 fn_bodies로 같은 이름의 정의를 모두 반환. fn_definitions_of는 정의마다 앞 속성 줄도 함께 줌 |
+| `match_arms::fn_body` | 정의가 하나일 때만 반환. 같은 이름의 정의가 둘 이상이면 실패하므로 소비자가 아래 함수로 옮겨 대조 방법을 정함 |
+| `match_arms::fn_bodies_of` · `match_arms::fn_definitions_of` | 공용 fn_bodies로 같은 이름의 정의를 모두 반환. fn_definitions_of는 정의마다 앞 속성 줄도 함께 줌 |
 | routing_key_method_scope의 fn_index | 공용 fn_bodies로 뗀 본문을 모듈·이름으로 등록하며 같은 열쇠의 정의를 모두 모음. 소비자는 모든 본문을 읽음 |
 | 직접 find로 정의를 찾는 소비자 | 첫 일치 뒤만 읽을 수 있으므로 개별 확인 필요 |
 
@@ -493,7 +493,7 @@ CI 문서의 `tests/*.rs`도 검사 대상 전체를 가리키는 표현이다.
 | 확인할 내용 | 공용 구현 |
 |---|---|
 | cfg가 특정 조건을 함의하는지와 적용 줄 범위 | `cfg_predicate` |
-| 인라인 테스트 모듈과 자식 모듈 선언 | `src/source_guards/test_gate` |
+| 인라인 테스트 모듈과 자식 모듈 선언 | `crates/tasty-doc-guards/src/source_guards/test_gate.rs` |
 | 파일 전체가 제품 코드에 포함되는지 | `shipping_scope::test_only_files` |
 
 `shipping_scope`는 선언 관계와 Cargo 테스트 타깃을 다룬다.

@@ -63,7 +63,7 @@ arboard다. 성공하면 호출한 쪽이 정한 키의 Info 토스트를, 실�
   글자를 꺼내 쓴다. 이 화면에 고를 수 있는 위젯을 넣으면 다른 화면처럼 토스트 스택을 두고 공통
   함수로 넘긴다.
 
-공통 함수를 거치지 않는 쓰기는 아래뿐이다. `src/source_guards/clipboard_write_has_one_door.rs`가
+공통 함수를 거치지 않는 쓰기는 아래뿐이다. `crates/tasty-doc-guards/src/source_guards/clipboard_write_has_one_door.rs`가
 쓰기 호출 형태마다 허용한 구현 함수 밖의 호출을 막는다. 형태에는 상위 API(arboard,
 `TerminalClipboard`, egui-winit 출력 처리, Core 포트)와 프로토콜 쓰기(Wayland `set_selection`, X11
 `set_selection_owner`, macOS pasteboard, Windows `SetClipboardData`), 허용한 구현의 진입

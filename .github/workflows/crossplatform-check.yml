@@ -98,17 +98,14 @@ jobs:
 
       # Windows 전용 분기와 플랫폼 의존 동작을 검사한다.
       # --no-fail-fast로 한 테스트 바이너리가 실패해도 나머지 결과를 수집한다.
-      # GUI 통합 테스트는 데스크톱 세션을 요구하므로 아래에서 대상 패키지를 따로 지정한다.
+      # 문서·소스 가드 패키지의 단위 시험은 아래 패키지 전체 실행에서 한 번 돌린다.
       - name: cargo test (unit)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         shell: pwsh
-        run: cargo test --workspace --lib --bins --locked --no-fail-fast
+        run: cargo test --workspace --exclude tasty-doc-guards --lib --bins --locked --no-fail-fast
 
-      # 화면 없이 실행할 수 있는 공유 메모리·문서 검사 패키지의 통합 테스트만 실행한다.
-      # Windows의 핸들 전달과 경로 구분자는 Linux 실행 결과로 검증할 수 없다.
-      # GUI를 사용하는 루트 통합 테스트는 여기에 포함하지 않는다.
       # 문서 검사의 design_source_* 시험은 dtcg/SOURCE 커밋의 tasty-page가 필요하다.
-      - name: cargo test (windows integration — shm · doc-guards)
+      - name: Fetch the recorded tasty-page commit
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         shell: pwsh
         run: |
@@ -126,8 +123,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "tasty-page fetch failed" }
           git -C $dir checkout -q --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw "tasty-page checkout failed" }
-          $env:TASTY_PAGE_DIR = $dir
-          cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast
+          Add-Content -Path $env:GITHUB_ENV -Value "TASTY_PAGE_DIR=$dir" -Encoding utf8
+
+      # 정본 준비에 실패해도 단위 시험 등 나머지 결과를 수집한다.
+      # 공유 메모리 패키지는 workspace 선택과 별도의 Windows 의존성 feature 조합도 실행한다.
+      - name: cargo test (windows integration — shm · doc-guards)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: pwsh
+        run: cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast
 
       # 데스크톱 세션을 조사하는 참고 정보이며 실패해도 잡을 중단하지 않는다.
       # Windows Forms의 창 생성 성공만으로 winit/wgpu 실행을 보장하지 않는다.

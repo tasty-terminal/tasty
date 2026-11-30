@@ -31,6 +31,15 @@ pub mod source_text;
 /// 함수 본문과 `match` 팔을 구간으로 읽는다 — 팔 명부 가드들의 공용 판정기.
 pub mod match_arms;
 
+/// 본체와 소스 가드가 공유하는 IPC 소스 판독기.
+pub mod ipc_source;
+
+/// 본체와 소스 가드가 공유하는 번들 플러그인 명부·문서 판독기.
+pub mod builtin_source;
+
+#[cfg(test)]
+mod source_guards;
+
 /// 소스가 부르는 크레이트 루트 경로(`crate::…` · `super::…` · 중괄호 import)를 편다.
 pub mod crate_paths;
 

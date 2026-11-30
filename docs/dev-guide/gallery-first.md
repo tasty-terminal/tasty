@@ -44,8 +44,8 @@ gallery-first 이전에 만들어져 본체 binary 에만 있는 view 는 갤러
 
 ## 무엇이 이 순서를 강제하는가
 
-절차만 적어 두면 지켜지지 않는다. 아래 셋이 `src/source_guards/` 에 있고 본체 lib의 단위
-테스트로 돈다.
+등록표를 호출하는 검사는 `tasty`의 lib에서 실행한다. 갤러리 소스와 치수를 읽는 두 검사는
+`tasty-doc-guards`의 lib에서 실행한다.
 
 - **등록처 ↔ specimen**(`gallery_specimen_parity`) — 본체 popup 등록처(`all_defs`)와 전체화면
   무대 표(`all_metas`)의 각 항목에 대응하는 갤러리 specimen 이 명부에 있는지 본다. 새 popup 이

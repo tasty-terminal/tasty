@@ -419,7 +419,7 @@ mod tests {
     /// 이 파일 자체를 읽으므로 주석·문자열은 mask_non_code로 제외한다.
     #[test]
     fn this_file_does_not_paint_the_keycap_itself() {
-        let code = crate::source_guards::mask_non_code(include_str!("switch_overlay.rs"));
+        let code = tasty_doc_guards::source_text::mask_non_code(include_str!("switch_overlay.rs"));
         for needle in [
             "rect_filled",
             "rect_stroke",

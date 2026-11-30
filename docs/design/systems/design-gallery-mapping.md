@@ -408,7 +408,7 @@ crate 쪽 view 가 **소유하지 않는 것**(=본체 wrapper 잔류): `egui::A
 - `crates/tasty-ui-widgets/src/file_handler.rs`의 ID·헤더 경로 앞자름과 문자 예산 계산.
 - 예약된 “언제” 열의 `component.fh-when-width`(56px)는 Theme에서 읽는다.
 
-420·264·20·32는 4px 배수지만 해당 역할의 토큰은 없다. 숫자가 같아도 프레임 폭·목록 상한·페이드 높이·블록 여백을 다른 역할의 토큰으로 대체하지 않는다. [토큰 매핑](design-token-mapping.md)의 File handler picker 절과 `src/source_guards/on_scale_length_literal.rs`의 `AREAS`가 같은 구분을 사용한다.
+420·264·20·32는 4px 배수지만 해당 역할의 토큰은 없다. 숫자가 같아도 프레임 폭·목록 상한·페이드 높이·블록 여백을 다른 역할의 토큰으로 대체하지 않는다. [토큰 매핑](design-token-mapping.md)의 File handler picker 절과 `crates/tasty-doc-guards/src/source_guards/on_scale_length_literal.rs`의 `AREAS`가 같은 구분을 사용한다.
 
 footer에는 “Always open …” 체크박스를 두지 않는다. 파일 피커는 이번 열기만 처리하며 저장되는 연결 설정은 설정 › 핸들러에서 관리한다. 행 아이콘은 action이 여는 surface kind에서 고르고, 알 수 없으면 `file`을 쓴다. 이름은 선언된 이름을 우선하며 없으면 ID의 마지막 `/` 뒤 부분을 고정폭 글꼴로 표시한다.
 

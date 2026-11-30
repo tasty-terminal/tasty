@@ -129,7 +129,7 @@ TASTY_SURFACE_ID는 호출자가 있는 surface이며 사용자 포커스와 다
 
 ## 기본 라우팅을 사용하는 메서드
 
-`src/source_guards/unrouted_dispatch_reasons.rs`는 라우팅 대상 키가 드러나지 않는 메서드를 분류한다.
+`crates/tasty-doc-guards/src/source_guards/unrouted_dispatch_reasons.rs`는 라우팅 대상 키가 드러나지 않는 메서드를 분류한다.
 명부에는 주인 창이 정해지지 않아도 답이 올바른 이유를 적는다.
 
 | 분류 | 이유 |

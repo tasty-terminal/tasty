@@ -2,6 +2,20 @@
 
 use std::path::PathBuf;
 
+/// 공용 렉서로 주석을 가리고 주석뿐인 줄은 제거한다. 리터럴을 보존하지만 원문의 줄 번호는 유지하지 않는다.
+pub fn strip_comment_lines(src: &str) -> String {
+    let masked = mask_comments(src);
+    let mut out = String::with_capacity(src.len());
+    for (orig, line) in src.lines().zip(masked.lines()) {
+        if line.trim().is_empty() && !orig.trim().is_empty() {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// 주석·문자열·문자 리터럴을 공백으로 바꾼다. 줄바꿈과 문자 수는 유지한다.
 /// 라이프타임의 작은따옴표는 문자 리터럴과 구분한다.
 pub fn mask_non_code(src: &str) -> String {

@@ -114,8 +114,8 @@ push 저장소의 경로를 전달하지 않는다. 이는 [Git 훅의 저장소
 | B.4 | `cargo clippy --workspace --all-targets -- -D warnings`로 워크스페이스의 개발 빌드·테스트 코드 컴파일과 lint를 함께 검사한다. workspace 멤버의 rustc·Clippy lint 경고는 하나라도 실패이며 CI clippy 단계와 같은 기준이다. Cargo 자체 메시지(future-incompat 보고, build script의 `cargo:warning`)는 `-D warnings`가 바꾸지 않아 실패가 아니다. 훅을 실행하는 호스트의 기본 feature·기본 타깃으로 잰다. |
 | B.8 | `cargo check --workspace --release --locked` |
 | B.6 | `cargo check --no-default-features` |
-| B.7 | `cargo test -p tasty-doc-guards`. `TASTY_PAGE_DIR`가 없으면 `scripts/fetch-design-source.sh`로 `crates/tasty-design-tokens/dtcg/SOURCE` 커밋의 tasty-page를 공용 `.git/design-source/<SOURCE 커밋>`에 받아 넘긴다(네트워크 필요). |
-| B.10 | `cargo test --lib --locked --no-fail-fast -- source_guards`로 루트 lib의 소스 가드를 실행한다. 종료 코드가 0이어도 로그에 `test source_guards::… ... ok` 줄이 없으면 실패한다. |
+| B.7 | `cargo test -p tasty-doc-guards`로 문서와 소스만 읽는 가드를 실행한다. `TASTY_PAGE_DIR`가 없으면 `scripts/fetch-design-source.sh`로 `crates/tasty-design-tokens/dtcg/SOURCE` 커밋의 tasty-page를 공용 `.git/design-source/<SOURCE 커밋>`에 받아 넘긴다(네트워크 필요). |
+| B.10 | `cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::`로 실제 IPC·플러그인 값과 팝업·무대 등록표를 사용하는 루트 lib 가드를 실행한다. 종료 코드가 0이어도 로그에 `test source_guards::… ... ok` 줄이 없으면 실패한다. |
 
 기본 feature의 개발 빌드·테스트 코드 컴파일 검사는 Clippy 한 번으로 수행한다.
 같은 타깃에 대한 `cargo check --workspace --all-targets`는 중복 실행하지 않는다.

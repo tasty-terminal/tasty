@@ -362,7 +362,7 @@ impl PluginManager {
 
     /// 첫 set_context보다 먼저 surface.create를 보내 생성 인자를 전달한다.
     /// 두 요청은 같은 plugin 채널의 FIFO 순서를 따른다. 응답은 별도로 기다리지 않는다.
-    /// 호출 순서는 src/source_guards/mesh_bootstrap_order.rs에서 검사한다.
+    /// 호출 순서는 crates/tasty-doc-guards/src/source_guards/mesh_bootstrap_order.rs에서 검사한다.
     pub fn needs_egui_mesh_bootstrap(
         &self,
         plugin_id: &str,

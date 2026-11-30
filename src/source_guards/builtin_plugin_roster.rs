@@ -4,62 +4,12 @@
 
 use std::collections::BTreeSet;
 
-use super::{repo_root, strip_comments};
+use super::repo_root;
+use tasty_doc_guards::builtin_source::{
+    CATALOG_DOC, ID_PREFIX, PACKAGING_DOC, builtin_ids, catalog_ids, packaging_specs,
+};
 
-const BUILTIN_SRC: &str = "crates/tasty-host-plugin/src/builtin.rs";
-const PACKAGING_DOC: &str = "docs/dev-guide/plugin-packaging.md";
-const PACKAGING_TABLE_HEAD: &str = "| crate | plugin ID |";
-const CATALOG_DOC: &str = "docs/plugins/index.md";
-const CATALOG_TABLE_HEAD: &str = "| 플러그인 (id) | 무엇 | 주요 기여 |";
 const PLUGIN_CRATE_PREFIX: &str = "tasty-plugin-";
-/// 검사 대상 문자열을 소스에 직접 남기지 않도록 조립한다.
-const ID_PREFIX: &str = concat!("com.", "tasty.");
-
-fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
-}
-
-/// `BuiltinSpec { id: "..." }` 항목에서 id를 뽑는다.
-fn ids_in(block: &str) -> BTreeSet<String> {
-    block
-        .lines()
-        .filter_map(|line| field(line.trim(), "id:"))
-        .collect()
-}
-
-fn field(line: &str, key: &str) -> Option<String> {
-    let rest = line.strip_prefix(key)?.trim_start();
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
-}
-
-/// 주석을 지운 뒤 BUILTINS 배열 정의마다 id 집합을 읽는다.
-fn builtin_tables() -> Vec<BTreeSet<String>> {
-    let src = strip_comments(&read(BUILTIN_SRC));
-    let mut tables = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(i) = src[cursor..].find("const BUILTINS") {
-        let start = cursor + i;
-        let end = src[start..]
-            .find("\n];")
-            .map(|e| start + e)
-            .unwrap_or(src.len());
-        tables.push(ids_in(&src[start..end]));
-        cursor = end;
-    }
-    tables
-}
-
-/// BUILTINS의 id 집합. 정의가 하나라는 것은 `builtins_is_one_table_of_plugins`가 본다.
-fn builtin_ids() -> BTreeSet<String> {
-    builtin_tables()
-        .into_iter()
-        .next()
-        .expect("BUILTINS 정의 없음")
-}
-
 /// 매니페스트 폴더의 최상위 `id`. 매니페스트가 없으면 None이다(번들 대상이 아닌 라이브러리 크레이트).
 /// 호스트와 같은 해석기(`Manifest::read`)로 읽어 공백·인용 표기에 따라 id를 놓치지 않는다.
 fn manifest_id(dir: &std::path::Path) -> Option<String> {
@@ -126,77 +76,6 @@ fn manifest_specs() -> BTreeSet<(String, String)> {
         .collect()
 }
 
-/// 지정한 머리글로 시작하는 표만 읽는다.
-fn table_rows(doc: &str, head: &str) -> Vec<Vec<String>> {
-    let text = read(doc);
-    let mut rows = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        let t = line.trim();
-        if !inside {
-            if t == head {
-                inside = true;
-            }
-            continue;
-        }
-        if !t.starts_with('|') {
-            break;
-        }
-        if t.chars().all(|c| "|-: ".contains(c)) {
-            continue; // 구분선
-        }
-        rows.push(
-            t.trim_matches('|')
-                .split('|')
-                .map(|c| c.trim().to_string())
-                .collect(),
-        );
-    }
-    assert!(
-        !rows.is_empty(),
-        "{doc} 에서 헤더 {head:?} 로 시작하는 표를 못 찾았다 — 표가 옮겨졌거나 헤더가 바뀌었다"
-    );
-    rows
-}
-
-fn backticked(cell: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = cell;
-    while let Some(i) = rest.find('`') {
-        let after = &rest[i + 1..];
-        match after.find('`') {
-            Some(j) => {
-                out.push(after[..j].to_string());
-                rest = &after[j + 1..];
-            }
-            None => break,
-        }
-    }
-    out
-}
-
-fn packaging_specs() -> BTreeSet<(String, String)> {
-    table_rows(PACKAGING_DOC, PACKAGING_TABLE_HEAD)
-        .iter()
-        .filter_map(|r| {
-            let krate = backticked(r.first()?).into_iter().next()?;
-            let id = backticked(r.get(1)?).into_iter().next()?;
-            Some((id, krate))
-        })
-        .collect()
-}
-
-fn catalog_ids() -> BTreeSet<String> {
-    table_rows(CATALOG_DOC, CATALOG_TABLE_HEAD)
-        .iter()
-        .filter_map(|r| {
-            backticked(r.first()?)
-                .into_iter()
-                .find(|t| t.starts_with(ID_PREFIX))
-        })
-        .collect()
-}
-
 fn ids(specs: &BTreeSet<(String, String)>) -> BTreeSet<String> {
     specs.iter().map(|(i, _)| i.clone()).collect()
 }
@@ -204,21 +83,6 @@ fn ids(specs: &BTreeSet<(String, String)>) -> BTreeSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn builtins_is_one_table_of_plugins() {
-        let tables = builtin_tables();
-        assert_eq!(
-            tables.len(),
-            1,
-            "{BUILTIN_SRC} 의 BUILTINS 정의가 하나가 아니다: {tables:?}"
-        );
-        assert!(
-            tables[0].len() >= 5,
-            "BUILTINS가 비었거나 너무 작다. 파싱 범위를 확인한다: {:?}",
-            tables[0]
-        );
-    }
 
     /// 코드 목록을 별도로 수집한 매니페스트와 대조한다.
     #[test]
@@ -279,36 +143,6 @@ mod tests {
             mutated,
             ids(&manifest_specs()),
             "다른 플러그인으로 바꾼 목록을 같은 집합으로 판단했다"
-        );
-    }
-
-    /// 같은 문서의 다른 표가 목록에 섞이지 않는지 확인한다.
-    #[test]
-    fn the_table_parser_reads_only_the_table_it_was_pointed_at() {
-        let text = read(PACKAGING_DOC);
-        let heads: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with('|') && !l.chars().all(|c| "|-: ".contains(c)))
-            .collect();
-        let other_heads = heads
-            .iter()
-            .filter(|l| **l != PACKAGING_TABLE_HEAD && l.matches('|').count() >= 3)
-            .count();
-        assert!(
-            other_heads > 0,
-            "{PACKAGING_DOC}에 비교할 다른 표가 없어 표 선택 범위를 확인할 수 없다"
-        );
-        let rows = table_rows(PACKAGING_DOC, PACKAGING_TABLE_HEAD);
-        assert!(
-            rows.iter().all(|r| r.len() == 2),
-            "번들 목록 표는 2 열인데 다른 열 수의 행이 섞였다 — 표 경계를 넘어 읽었다: {rows:?}"
-        );
-        assert!(
-            rows.iter().all(|r| backticked(&r[1])
-                .first()
-                .is_some_and(|t| t.starts_with(ID_PREFIX))),
-            "표 밖의 행을 읽었다: {rows:?}"
         );
     }
 }

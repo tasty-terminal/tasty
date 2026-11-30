@@ -191,7 +191,7 @@ GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막�
 ## app 층 메서드 — 무엇이 답하고 무엇이 왜 없는가
 
 다음 표는 GUI의 `src/app/ipc/app_methods.rs`에 있는 메서드와 헤드리스의 지원 차이다.
-`src/source_guards/headless_app_layer_coverage.rs`가 표와 소스를 대조한다.
+`crates/tasty-doc-guards/src/source_guards/headless_app_layer_coverage.rs`가 표와 소스를 대조한다.
 검사 통과는 두 빌드가 같은 기능을 제공한다는 뜻이 아니라, 차이가 빠짐없이 사유와 함께
 기록됐다는 뜻이다.
 
@@ -394,7 +394,7 @@ event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 —
 | `debug.popup.open` | 매니저만 읽어 **답은 정의된다.** 그런데 헤드리스에는 그 인스턴스를 **닫는 경로가 하나도 없다** — debug close 도, plugin 자신의 release `popup.close` 도 gui 게이트 안의 `app::dispatch` 에 산다. 여는 것만 열면 그 빌드에서 닫을 수 없는 상태가 남는다 |
 | `debug.popup.close` | 렌더가 수집하는 close 큐로 합류해야 `cancel_child_file_picker` 연쇄 정리가 돈다([내부 팝업 시스템](../design/systems/popup.md)). 그 glue 가 gui 게이트 안이다 |
 
-`src/source_guards/headless_app_layer_coverage.rs` 가 이 표와 두 라우터의 정합을 강제한다 —
+`crates/tasty-doc-guards/src/source_guards/headless_app_layer_coverage.rs` 가 이 표와 두 라우터의 정합을 강제한다 —
 app 층 step 과 debug step 두 쌍을 같은 규약으로 본다.
 
 헤드리스 쪽에서 검사 범위는 dispatch 함수 명부다(`pump_ipc` ·

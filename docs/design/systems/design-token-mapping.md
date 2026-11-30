@@ -577,7 +577,7 @@ max 를 이긴다(트리거가 320 보다 넓으면 트리거를 따른다). 행
 > 어떤 토큰과 겹치지만 그 축이 아니다** — 14 는 `icon_glyph_size_sm`·`font_size_max` 와,
 > 32 는 정사각 요소의 한 변(`PLUGIN_AVATAR_ROW_SIZE`)과 같다. 겹치는 토큰을 부르면
 > "아이콘이 커지면 여백도 커진다" 는 없는 관계가 생긴다. spacing 스텝(4·8·12·16·24)에는
-> 둘 다 없다. `src/source_guards/on_scale_length_literal.rs` 의 래칫이 이 셋을 세고 있고,
+> 둘 다 없다. `crates/tasty-doc-guards/src/source_guards/on_scale_length_literal.rs` 의 래칫이 이 셋을 세고 있고,
 > 사유는 각 상수의 doc 주석에도 값 옆에 적혀 있다.
 
 ## Rust 필드 → 호출처 (토큰 크로스워크)

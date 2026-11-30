@@ -46,7 +46,7 @@ IPC·CLI는 대상의 실제 상태를 보고한다. 숨은 터미널이라면 `
 
 구현은 레이아웃 리사이즈 스윕 하나에 있다. `MainViewState::resize_all`(`src/state/layout.rs`)은 모든 workspace의 초기화된 탭을 돌며 target마다 그 창이 지금 그리는지(`drawn`)를 싣는다. 그리는 판정은 `MainViewState::draws_tab` 하나이고 창이 그리는 영역(`surface_regions`)과 가시성 판정(`draws_surface`, `shows_any_surface`)도 이 함수를 쓴다. attach 임시 탭이 가린 탭도 영역(`tab_layout_regions`)을 받아 숨은 target이 된다. 최소화·트레이로 숨긴 창(`frames_stopped`)이면 모든 target이 숨는다. 적용은 `TerminalStore::apply_layout_size`(`src/runtime/terminal_store.rs`)가 한다. 숨은 target은 항목의 목표 크기 기록만 바꾸고, 보이는 target은 기록을 지우고 grid reflow·resize tap·OS 크기 예약(mirror는 서버 요청)을 한 번 한다. 숨은 동안 여러 번 바뀌어도 마지막 목표 하나만 남는다. 동작은 `src/runtime/terminal_store/layout_tests.rs`와 `src/state/layout_sweep_tests.rs`가 확인한다.
 
-보이게 되는 순간은 그 터미널을 처음 그리는 프레임이다. 일반 프레임은 그리기 전에 스윕하므로 그 프레임에 적용된다. 사이드바·탭 바 클릭처럼 그리기 단계(egui) 안에서 workspace나 탭이 바뀌면 그 프레임의 스윕은 이미 끝나 새로 보인 터미널이 옛 크기로 한 장 그려진다. 그리기가 마지막 스윕이 처리하지 않은 터미널을 그렸거나(`MainViewState::draws_unswept_terminal`) 그 프레임에 터미널 글꼴이 바뀌었으면 다음 redraw를 요청해 바로 다음 프레임에 맞춘다. 프레임 단계 순서 가드(`src/source_guards/frame_phase_order.rs`)는 호출 순서 문자열만 보므로 egui 안의 전환은 잡지 못한다. 이 경우는 다음 redraw 요청이 막는다.
+보이게 되는 순간은 그 터미널을 처음 그리는 프레임이다. 일반 프레임은 그리기 전에 스윕하므로 그 프레임에 적용된다. 사이드바·탭 바 클릭처럼 그리기 단계(egui) 안에서 workspace나 탭이 바뀌면 그 프레임의 스윕은 이미 끝나 새로 보인 터미널이 옛 크기로 한 장 그려진다. 그리기가 마지막 스윕이 처리하지 않은 터미널을 그렸거나(`MainViewState::draws_unswept_terminal`) 그 프레임에 터미널 글꼴이 바뀌었으면 다음 redraw를 요청해 바로 다음 프레임에 맞춘다. 프레임 단계 순서 가드(`crates/tasty-doc-guards/src/source_guards/frame_phase_order.rs`)는 호출 순서 문자열만 보므로 egui 안의 전환은 잡지 못한다. 이 경우는 다음 redraw 요청이 막는다.
 
 ## 적용이 일으킨 출력
 

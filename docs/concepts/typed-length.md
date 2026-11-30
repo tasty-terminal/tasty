@@ -65,7 +65,7 @@ egui::FontId::proportional(th.font_size_body.value());
 |---|---|---|
 | 컴파일러 | 서로 다른 길이 타입의 혼합 | raw 값에 잘못 붙인 타입 |
 | `src/dpi_conversion_guard.rs` | 인식 가능한 scale factor 이름 주변의 수동 산술 | 모든 변환 누락, 여러 줄로 분리된 식, 생성된 코드의 의미 |
-| `src/source_guards/length_constant_frontier.rs` | 길이로 보이는 f32·f64 const 선언 | 모든 변수와 함수 인자의 실제 단위 |
+| `crates/tasty-doc-guards/src/source_guards/length_constant_frontier.rs` | 길이로 보이는 f32·f64 const 선언 | 모든 변수와 함수 인자의 실제 단위 |
 
 DPI 가드는 `src`·`crates`를 검사한다. `ALLOWED`는 변환 API 본체, WebView bounds 변환, 폰트 배율 계산을 사유·건수로 관리한다. `PENDING_PORT`는 아직 변환 API로 옮기지 못한 코드용이며 현재 비어 있다. 허용 파일 안에서 같은 건수를 유지한 채 식이 바뀌면 건수 검사만으로는 구분할 수 없다. 줄 번호 고정은 무관한 편집에도 실패하므로 쓰지 않으며, 정규화된 식 비교는 아직 도입하지 않았다.
 

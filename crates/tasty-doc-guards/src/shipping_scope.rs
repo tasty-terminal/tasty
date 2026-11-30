@@ -172,16 +172,18 @@ mod tests {
         // 후보 자식 파일의 존재를 확인하므로 실제 파일을 입력으로 사용한다.
         let sources = vec![
             (
-                PathBuf::from("src/source_guards/mod.rs"),
+                PathBuf::from("crates/tasty-doc-guards/src/source_guards/mod.rs"),
                 "#[cfg(test)]\nmod sloc_gate_skip_proxy;\n".to_string(),
             ),
             (
-                PathBuf::from("src/source_guards/sloc_gate_skip_proxy.rs"),
+                PathBuf::from("crates/tasty-doc-guards/src/source_guards/sloc_gate_skip_proxy.rs"),
                 String::new(),
             ),
         ];
         let found = test_only_files(&root, &sources);
-        assert!(found.contains(&PathBuf::from("src/source_guards/sloc_gate_skip_proxy.rs")));
+        assert!(found.contains(&PathBuf::from(
+            "crates/tasty-doc-guards/src/source_guards/sloc_gate_skip_proxy.rs"
+        )));
     }
 
     /// 하나라도 제품 경로의 선언이 있으면 입력 순서와 관계없이 제품 파일이다.
@@ -189,17 +191,17 @@ mod tests {
     fn a_file_declared_both_ways_ships() {
         let root = crate::repo_root();
         let child = (
-            PathBuf::from("src/source_guards/sloc_gate_skip_proxy.rs"),
+            PathBuf::from("crates/tasty-doc-guards/src/source_guards/sloc_gate_skip_proxy.rs"),
             String::new(),
         );
         let gated = (
-            PathBuf::from("src/source_guards/mod.rs"),
+            PathBuf::from("crates/tasty-doc-guards/src/source_guards/mod.rs"),
             "#[cfg(test)]\nmod sloc_gate_skip_proxy;\n".to_string(),
         );
         // 부모 경로는 실재하지 않아도 된다 — `declaration_edges` 는 후보 **자식**의
         // 실재만 확인하고 부모는 인자로 받은 것을 그대로 믿는다.
         let plain = (
-            PathBuf::from("src/source_guards/mod2.rs"),
+            PathBuf::from("crates/tasty-doc-guards/src/source_guards/mod2.rs"),
             "#[path = \"sloc_gate_skip_proxy.rs\"]\nmod reused;\n".to_string(),
         );
         for sources in [
@@ -219,11 +221,11 @@ mod tests {
         let root = crate::repo_root();
         let sources = vec![
             (
-                PathBuf::from("src/source_guards/mod.rs"),
+                PathBuf::from("crates/tasty-doc-guards/src/source_guards/mod.rs"),
                 "mod sloc_gate_skip_proxy;\n".to_string(),
             ),
             (
-                PathBuf::from("src/source_guards/sloc_gate_skip_proxy.rs"),
+                PathBuf::from("crates/tasty-doc-guards/src/source_guards/sloc_gate_skip_proxy.rs"),
                 String::new(),
             ),
         ];

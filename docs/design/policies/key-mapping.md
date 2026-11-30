@@ -227,7 +227,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   프레임 입력을 가져가기 전에 egui-winit에 넘긴다. 자체 키 처리를 가진 보조 창(설정·Preset·Plugins·종료 확인)은 다음
   그리기 전에 그 창이 egui와 자체 처리에 넘긴다. 메인 창은 App이 다음 그리기 전에 그 창의 평소 이벤트 경로로 넘겨
   egui-winit과 Tasty 단축키가 받는다.
-- 판정 순서는 소스 가드(`src/source_guards/edit_key_judgment_order.rs`)가 호출 위치로 확인한다. egui 전용 창의 두
+- 판정 순서는 소스 가드(`crates/tasty-doc-guards/src/source_guards/edit_key_judgment_order.rs`)가 호출 위치로 확인한다. egui 전용 창의 두
   입구와 메인 창 이벤트 경로에서 판정이 egui-winit 호출보다 앞에 있는지, 보조 창이 공통 흐름
   (`src/view/judged_event.rs`)으로만 egui에 넘기는지를 본다. 조건 분기의 실제 실행과 이 목록 밖의 창은 보지 않는다.
   보조 창의 판정 결과 → 자체 처리 분기는 그 공통 흐름의 시험이 가짜 창으로 동작을 확인한다. 판정이 가져간 이벤트는

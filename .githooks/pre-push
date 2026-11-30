@@ -179,7 +179,7 @@ run_check B.8 'cargo check --workspace --release --locked' cargo check --workspa
 run_check B.6 'cargo check --no-default-features' cargo check --no-default-features
 
 # ─
-# B.7  문서, 매니페스트, 인덱스 검사
+# B.7  문서와 제품에 링크하지 않는 소스 가드
 # design_source_* 시험은 dtcg/SOURCE 커밋의 tasty-page가 필요하다. 넘겨받은 경로가 없으면 받는다.
 doc_guards_with_design_source() {
     if [ -z "${TASTY_PAGE_DIR:-}" ]; then
@@ -191,16 +191,16 @@ doc_guards_with_design_source() {
 run_check B.7 'cargo test -p tasty-doc-guards' doc_guards_with_design_source
 
 # ─
-# B.10  루트 lib의 소스 가드 실행
+# B.10  제품 값을 사용하는 루트 lib 가드 실행
 # 이름 필터는 부분 일치이고 시험이 0개여도 cargo는 0을 돌려준다. 그래서 모듈 경로로 통과한 시험을 찾는다.
 # run_check가 if 안에서 부르므로 set -e가 꺼져 있다. 실패는 직접 돌려준다.
 root_lib_source_guards() {
-    cargo test --lib --locked --no-fail-fast -- source_guards || return
-    if ! grep -Eq '^test source_guards::[^ ]+ \.\.\. ok' "$LOG_DIR/B.10.log"; then
+    cargo test -p tasty --lib --locked --no-fail-fast -- source_guards:: || return
+    if ! grep -Eq '^test source_guards::[^ ]+ \.\.\. ok$' "$LOG_DIR/B.10.log"; then
         echo 'source_guards 모듈의 시험이 하나도 통과하지 않았습니다. 필터와 모듈 이름을 확인해 주세요.'
         return 1
     fi
 }
-run_check B.10 'cargo test --lib --locked --no-fail-fast -- source_guards' root_lib_source_guards
+run_check B.10 'cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::' root_lib_source_guards
 
 finish

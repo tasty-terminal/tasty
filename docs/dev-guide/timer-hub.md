@@ -187,7 +187,7 @@ let Some(event) = pending else { continue };
 `run_due_timers` 는 앱 허브를 비운 뒤 plugin 허브의 데드라인이 지났으면 그쪽도 pump 한다
 (`pump_plugins_if_due`). 대기가 두 허브의 `min` 이라 plugin 데드라인에 깨어난 바퀴가 그것을 안
 거두면 데드라인이 과거에 남고 다음 대기가 0 이 된다 — 루프가 다음 `Tick::Busy` 까지 헛돈다(실측:
-`PluginTick::Ping` 15 s 마다 약 1 s 동안 160 만 회). `src/source_guards/headless_loop_reaps_both_hubs.rs`
+`PluginTick::Ping` 15 s 마다 약 1 s 동안 160 만 회). `crates/tasty-doc-guards/src/source_guards/headless_loop_reaps_both_hubs.rs`
 가 타이머 처리 경로에서 해당 함수가 호출되는지 검사한다.
 
 `Wait` 가 필요한 이유는 `Option<AppEvent>` 하나로는 "타이머만 돌린다"(계속)와

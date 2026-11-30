@@ -241,7 +241,8 @@ fn run_pre_push_fixture(
     )
 }
 
-const SOURCE_GUARD_TITLE: &str = "cargo test --lib --locked --no-fail-fast -- source_guards";
+const SOURCE_GUARD_TITLE: &str =
+    "cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::";
 
 fn run_pre_push_fixture_with(
     refs: &str,
@@ -372,7 +373,7 @@ fn pre_push_reports_failures_and_retains_complete_logs() {
         "cargo check --workspace --release --locked",
         "cargo check --no-default-features",
         "cargo test -p tasty-doc-guards",
-        "cargo test --lib --locked --no-fail-fast -- source_guards",
+        "cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::",
     ];
     assert_eq!(calls.lines().collect::<Vec<_>>(), expected_calls);
     for title in [
@@ -456,11 +457,15 @@ fn pre_push_fails_when_no_source_guard_test_passed() {
         "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5024 filtered out",
         "running 1 test\ntest other::source_guards_like ... ok\ntest result: ok. 1 passed; 0 failed",
         "running 1 test\ntest source_guards::ignored ... ignored\ntest result: ok. 0 passed; 0 failed",
+        "running 1 test\ntest source_guards::lookalike ... okay\ntest result: ok. 0 passed; 0 failed",
     ] {
         let (success, output, calls, logs) =
             run_pre_push_fixture_with(refs, 0, 0, output_of_cargo, None);
         assert!(!success, "{output_of_cargo}: {output}");
-        assert!(calls.contains("-- source_guards"), "{calls}");
+        assert!(
+            calls.lines().any(|line| line == SOURCE_GUARD_TITLE),
+            "{calls}"
+        );
         assert!(
             logs.contains(&format!("실패: {SOURCE_GUARD_TITLE}")),
             "{logs}"

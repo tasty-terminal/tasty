@@ -108,7 +108,7 @@ per-frame accumulator(`bg_instances`, `glyph_instances`, `surface_ranges`)와 dr
 
 그 bump 는 LRU stamp 만이 아니라 **atlas의 프레임당 eviction 제한을 초기화한다** — atlas 는 한 프레임에 페이지를 한 번만 evict 하고, 그 제한을 푸는 것은 이 bump 뿐이다. 그래서 이 호출을 건너뛴 렌더 경로는 **다음 프레임으로 인식하지 못해 추가 eviction을 거절하고**, 증상은 glyph 가 조용히 rasterize 되지 않는 것으로만 나타난다. 그 상태 기계(`FrameClock`)는 device 없이 단독으로 검증된다(`cargo test -p tasty-font`).
 
-`src/source_guards/frame_clock_arming.rs`는 `append_terminal_viewport`를 호출하는 함수에서
+`crates/tasty-doc-guards/src/source_guards/frame_clock_arming.rs`는 `append_terminal_viewport`를 호출하는 함수에서
 첫 append 전에 같은 수신자의 `begin_frame`을 루프 밖에서 호출하는지 검사한다.
 `src/view/base.rs`에도 이름이 같은 함수가 있어 수신자까지 비교해야 한다.
 이 소스 검사는 조건 분기, 호출 횟수, 프레임당 실행 횟수까지 확인하지 않는다.
