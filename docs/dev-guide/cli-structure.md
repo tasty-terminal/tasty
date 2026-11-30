@@ -327,9 +327,15 @@ CLI는 요청 params에 예약 키 `_tasty_context`(객체)를 붙인다.
 디렉터리의 `.exe`·`.cmd`·`.bat`·`.com` 순으로 찾는다. 실행 파일 경로나 PATH가 UTF-8이 아니면
 쓸 수 없는 값으로 본다. 선언한 변수·실행 파일과 PATH 외의 환경·인증 값은 복사하지 않는다.
 
-호스트 명령(`request.rs`)은 이 규칙을 쓰지 않는다. 대상 선택(`resolve_surface_id`·`"this"`)과
-close 계열의 호출자 자기 보호(`caller_surface_id`)는 호출자 문맥과 관계없이
-`TASTY_SURFACE_ID`를 읽는다. 대상 선택과 자기 보호는 목적이 달라 한 규칙으로 묶지 않는다.
+호스트 명령(`request.rs`)은 이 규칙을 쓰지 않는다. 다음 세 가지는 호출자 문맥과 관계없이
+`TASTY_SURFACE_ID`를 읽는다.
+
+- 대상 선택(`resolve_surface_id`·`"this"`).
+- close 계열의 호출자 자기 보호(`caller_surface_id`).
+- `agent task-create`·`agent task-graph-submit`(`--dry-run` 포함)의 생성자 기록(`caller_surface_id`).
+  호스트는 이 값을 작업의 `created_by_surface`로 남긴다.
+
+세 가지는 목적이 달라 한 규칙으로 묶지 않는다.
 
 ## `debug` 갈래
 

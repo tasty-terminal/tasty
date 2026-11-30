@@ -1206,8 +1206,9 @@ fn require_pane_id(
     params::require_u32(params, "pane_id", id)
 }
 
-/// 알림을 돌려줄 caller_surface_id는 부가 정보다.
-/// 범위는 검사하되 잘못된 값 때문에 본 요청을 거절하지는 않는다.
+/// caller_surface_id는 부가 정보다. close 계열의 자기 보호와
+/// task_create·task_graph_submit의 생성자 기록(created_by_surface)에 쓴다.
+/// 범위는 검사하되 잘못된 값 때문에 본 요청을 거절하지는 않는다. 그 경우 None이다.
 pub(crate) fn caller_surface_id(params: &serde_json::Value) -> Option<u32> {
     params::read_int::<u32>(params, "caller_surface_id")
         .ok()
