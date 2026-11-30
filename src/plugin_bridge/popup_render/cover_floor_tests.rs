@@ -404,10 +404,10 @@ fn shift_tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
     );
 }
 
-/// T-PC-2b(기록 행): Given 펼친 plugin 셸(접기 버튼은 하한 위)과 plugin 뒤에 그리는 창 위젯(Middle)이 있고 덮개를
-/// 처음 그린 패스 뒤 포커스가 없다, When 다음 몫에 Shift+Tab 을 치면, Then (i) 그 패스 안 즉시 배정과 (ii) 다음 패스
-/// 예약에서 뒤 창 위젯이 포커스를 얻는지 기록한다. 기대는 둘 다 얻지 않음이다. egui 는 역방향 순회에 지난 패스의 마지막
-/// 관심 위젯을 지금 하한으로 다시 보지 않는다.
+/// T-PC-2b(기록 행): Given 펼친 plugin 셸(접기 버튼은 하한 위)과 plugin 뒤에 그리는 창 위젯(Middle)이 있다, When
+/// Shift+Tab 을 치면, Then (i) 포커스가 없을 때 그 패스 안 즉시 배정과 (ii) 하한 위 접기 버튼이 포커스일 때 다음 패스
+/// 예약(`id_next_frame`)이 뒤 창 위젯이나 덮인 창 입력칸에 가는지 기록한다. 기대는 둘 다 가지 않음이다. egui 는 역방향
+/// 순회에 지난 관심 위젯을 지금 하한으로 다시 보지 않는다.
 #[test]
 fn shift_tab_after_the_first_cover_pass_keeps_the_late_window_widget_unfocused() {
     for focused in [false, true] {
@@ -417,11 +417,21 @@ fn shift_tab_after_the_first_cover_pass_keeps_the_late_window_widget_unfocused()
         s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
         s.state.popups.expand_plugin(P);
         s.pass();
-        if focused {
-            // (ii) 포커스가 있으면 Shift+Tab 은 다음 패스 예약(`id_next_frame`)으로 간다.
-            s.ctx.memory_mut(|m| m.request_focus(Id::new(SIDE_A)));
-            s.pass();
-        }
+        // (ii) 하한 위 위젯이 포커스면 Shift+Tab 은 그 패스에 바로 옮기지 않고 다음 패스로 예약한다.
+        let before = if focused {
+            let fold = focus_fold_button(&mut s);
+            assert!(fold.is_some(), "Tab reached the fold button");
+            assert!(s.pass().late.is_some(), "the late widget is drawn");
+            assert_eq!(
+                s.focused(),
+                fold,
+                "the fold button keeps focus before Shift+Tab"
+            );
+            fold
+        } else {
+            assert_eq!(s.focused(), None, "no focus before Shift+Tab");
+            None
+        };
         assert!(s.feed(shift_tab()), "Shift+Tab reaches egui");
         let first = s.pass();
         let in_pass_end = s.focused();
@@ -438,16 +448,25 @@ fn shift_tab_after_the_first_cover_pass_keeps_the_late_window_widget_unfocused()
             "focused={focused}: next start floor"
         );
         assert!(first.late.is_some(), "the late window widget is drawn");
-        // 기록: Shift+Tab 은 (i)(ii) 모두 하한 위 펼친 셸의 위젯(접기 버튼)으로 가고 그 뒤 패스에도 그대로다.
-        assert!(
-            first.focus_before_late.is_some() && in_pass_end == first.focus_before_late,
-            "focused={focused}: Shift+Tab went to {in_pass_end:?}, not the expanded shell ({:?})",
-            first.focus_before_late
-        );
-        assert_eq!(
-            next_pass, in_pass_end,
-            "focused={focused}: the focus moved on the next pass"
-        );
+        if focused {
+            // 예약 분기: 그 패스 동안 포커스는 접기 버튼에 남고, 예약은 다음 패스 시작에 적용된다.
+            assert_eq!(
+                in_pass_end, before,
+                "the focus stays until the reservation applies"
+            );
+            assert_eq!(next_pass, before, "focused=true: the reserved focus");
+        } else {
+            // 즉시 배정 분기: Shift+Tab 은 그 패스 안 하한 위 펼친 셸의 위젯(접기 버튼)으로 가고 그 뒤 패스에도 그대로다.
+            assert!(
+                first.focus_before_late.is_some() && in_pass_end == first.focus_before_late,
+                "focused=false: Shift+Tab went to {in_pass_end:?}, not the expanded shell ({:?})",
+                first.focus_before_late
+            );
+            assert_eq!(
+                next_pass, in_pass_end,
+                "focused=false: the focus moved on the next pass"
+            );
+        }
         for (row, f) in [("pass end", in_pass_end), ("next pass", next_pass)] {
             assert_ne!(
                 f, first.late,
