@@ -300,6 +300,12 @@ fn run_commands(run: &crate::workflow_yaml::Field) -> Vec<String> {
     if !current.is_empty() {
         commands.push(current);
     }
+    if commands
+        .iter()
+        .any(|command| contains_here_document(&shell_words(command)))
+    {
+        return Vec::new();
+    }
     commands
 }
 
@@ -322,7 +328,7 @@ fn shell_words(line: &str) -> Vec<&str> {
                 quote = Some(ch);
             }
             (None, '#') if start.is_none() => break,
-            (None, ch) if ch.is_whitespace() || matches!(ch, ';' | '&' | '|') => {
+            (None, ch) if ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '<') => {
                 if let Some(from) = start.take() {
                     words.push(&line[from..at]);
                 }
@@ -386,7 +392,20 @@ fn direct_cargo_test(words: &[&str]) -> Option<String> {
     Some(args.join(" "))
 }
 
-fn cargo_test_in_command(mut words: &[&str]) -> Option<String> {
+fn contains_here_document(words: &[&str]) -> bool {
+    words.windows(2).any(|pair| pair == ["<", "<"])
+}
+
+/// `||`가 있는 목록은 실행 경로를 정적으로 판정하지 않는다.
+fn shell_commands<'a, 'b>(words: &'a [&'b str]) -> impl Iterator<Item = &'a [&'b str]> {
+    let has_data = contains_here_document(words);
+    words
+        .split(|word| *word == ";")
+        .filter(move |list| !has_data && !list.windows(2).any(|pair| pair == ["|", "|"]))
+        .flat_map(|list| list.split(|word| matches!(*word, "&" | "|")))
+}
+
+fn collect_cargo_tests(mut words: &[&str], tails: &mut Vec<String>) {
     if let ["env", rest @ ..] = words {
         words = rest;
         while let ["-u", _, rest @ ..] = words {
@@ -397,18 +416,21 @@ fn cargo_test_in_command(mut words: &[&str]) -> Option<String> {
         words = xvfb_command(rest);
     }
     if let ["sh", "-c", script] = words {
-        let script = script.strip_prefix('\'')?.strip_suffix('\'')?;
-        return direct_cargo_test(&shell_words(script));
+        if let Some(script) = script.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+            tails.extend(shell_commands(&shell_words(script)).filter_map(direct_cargo_test));
+        }
+    } else {
+        tails.extend(direct_cargo_test(words));
     }
-    direct_cargo_test(words)
 }
 
 /// 한 셸 줄에서 실행 위치의 Cargo 시험과 인자를 읽는다. Xvfb의 단일 sh -c 호출도 읽는다.
 fn cargo_test_command_tails(command: &str) -> Vec<String> {
-    shell_words(command)
-        .split(|word| matches!(*word, ";" | "&" | "|"))
-        .filter_map(cargo_test_in_command)
-        .collect()
+    let mut tails = Vec::new();
+    for words in shell_commands(&shell_words(command)) {
+        collect_cargo_tests(words, &mut tails);
+    }
+    tails
 }
 
 /// 잡 하나 — 헤더에 적힌 이름과, 그 헤더부터 다음 헤더 직전까지의 본문.
@@ -1254,6 +1276,10 @@ mod shared_reader_tests {
             format!("{steps}      - run: {command} --examples\n"),
             format!("{steps}      - run: {command} --benches\n"),
             format!("{steps}      - run: {command} --no-run\n"),
+            format!(
+                "{steps}      - run: |\n          cat <<'EOF'\n          {command}\n          EOF\n"
+            ),
+            format!("{steps}      - run: true || {command}\n"),
         ];
         for suffix in fixtures {
             let yaml = format!("{head}{suffix}");
@@ -1281,5 +1307,32 @@ mod shared_reader_tests {
                 "--workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact",
             ]
         );
+    }
+
+    #[test]
+    fn xvfb_shell_keeps_each_cargo_call_and_its_own_options() {
+        let old = "cargo test --workspace --exclude tasty-gallery --locked";
+        let gallery = "cargo test -p tasty-gallery --locked";
+        let cases = [
+            (
+                format!("{old} && {gallery}"),
+                vec![
+                    "--workspace --exclude tasty-gallery --locked",
+                    "-p tasty-gallery --locked",
+                ],
+            ),
+            (
+                format!("{gallery} --lib; cargo test --workspace --locked"),
+                vec!["-p tasty-gallery --locked --lib", "--workspace --locked"],
+            ),
+            (
+                format!("{old}; {gallery} --no-run"),
+                vec!["--workspace --exclude tasty-gallery --locked"],
+            ),
+        ];
+        for (script, expected) in cases {
+            let command = format!("xvfb-run -a sh -c '{script}'");
+            assert_eq!(cargo_test_command_tails(&command), expected, "{script}");
+        }
     }
 }

@@ -3288,6 +3288,8 @@ fn a_gallery_step_removed_narrowed_or_made_nonblocking_is_rejected() {
         "run: echo gallery step omitted",
         "run: cargo test -p tasty-gallery --lib --no-default-features --locked --no-fail-fast",
         &format!("continue-on-error: true\n        run: {test}"),
+        &format!("run: |\n          cat <<'EOF'\n          {test}\n          EOF"),
+        &format!("run: true || {test}"),
     ] {
         let command = format!("run: {test}");
         assert_eq!(yaml.matches(&command).count(), 1);
