@@ -243,17 +243,19 @@ fn interact<G: GraphData>(
     }
 
     if !response.hovered() || on_chrome {
+        view.reset_wheel_zoom();
         return;
     }
+    let anchor = response
+        .hover_pos()
+        .map(|p| p - rect.min)
+        .unwrap_or(rect.size() / 2.0);
+    let notch = ui.ctx().options(|o| o.line_scroll_speed);
+    view.zoom_by_wheel(command_wheel_y(ui), notch, anchor);
+    // Ctrl·Cmd 휠은 egui가 스크롤 값에서 빼므로 여기에는 일반 휠과 Shift+휠만 남는다.
     let (scroll, modifiers) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers));
     if scroll != egui::Vec2::ZERO {
-        if modifiers.command {
-            let anchor = response
-                .hover_pos()
-                .map(|p| p - rect.min)
-                .unwrap_or(rect.size() / 2.0);
-            view.zoom_by(scroll.y.signum(), anchor);
-        } else if modifiers.shift {
+        if modifiers.shift {
             view.offset.x += scroll.y + scroll.x;
         } else {
             view.offset += scroll;
@@ -262,6 +264,30 @@ fn interact<G: GraphData>(
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         view.selected = None;
     }
+}
+
+/// 이번 프레임에 Ctrl(macOS Cmd)을 누른 채 돌린 휠의 세로 양(포인트). egui는 이 휠을 스크롤 대신 여러 프레임에
+/// 나눠 내는 줌 값으로 보내므로 입력 이벤트를 직접 읽는다. 단위 환산은 egui와 같다.
+fn command_wheel_y(ui: &egui::Ui) -> f32 {
+    let line = ui.ctx().options(|o| o.line_scroll_speed);
+    let page = ui.ctx().screen_rect().height();
+    ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                } if modifiers.command => Some(match unit {
+                    egui::MouseWheelUnit::Point => delta.y,
+                    egui::MouseWheelUnit::Line => line * delta.y,
+                    egui::MouseWheelUnit::Page => page * delta.y,
+                }),
+                _ => None,
+            })
+            .sum()
+    })
 }
 
 /// 점 아래의 노드 인덱스. 뒤에서부터 찾아 위에 그려진 카드가 이긴다.

@@ -64,6 +64,8 @@ pub struct GraphView {
     /// 자동 맞춤을 적용한 그래프·방향·뷰포트 조합.
     fit_key: Option<String>,
     layout: Option<CachedLayout>,
+    /// 한 노치에 못 미친 줌 휠 양(포인트). 고해상도 휠의 작은 입력을 모은다.
+    wheel_zoom_rest: f32,
 }
 
 impl Default for GraphView {
@@ -74,6 +76,7 @@ impl Default for GraphView {
             selected: None,
             fit_key: None,
             layout: None,
+            wheel_zoom_rest: 0.0,
         }
     }
 }
@@ -129,6 +132,27 @@ impl GraphView {
         }
         self.offset = anchor - (anchor - self.offset) / self.zoom * next;
         self.zoom = next;
+    }
+
+    /// 줌 휠 양(포인트)을 모아 `notch`마다 [`Self::zoom_by`]를 한 단계씩 부른다. 방향이 바뀌면 남은 양을 버린다.
+    pub fn zoom_by_wheel(&mut self, points: f32, notch: f32, anchor: egui::Vec2) {
+        if points == 0.0 || notch <= 0.0 {
+            return;
+        }
+        if self.wheel_zoom_rest * points < 0.0 {
+            self.wheel_zoom_rest = 0.0;
+        }
+        self.wheel_zoom_rest += points;
+        let steps = (self.wheel_zoom_rest / notch).trunc();
+        if steps != 0.0 {
+            self.wheel_zoom_rest -= steps * notch;
+            self.zoom_by(steps, anchor);
+        }
+    }
+
+    /// 포인터가 캔버스를 떠나면 모으던 줌 휠 양을 버린다.
+    pub fn reset_wheel_zoom(&mut self) {
+        self.wheel_zoom_rest = 0.0;
     }
 
     /// 그래프 전체가 들어오도록 줌/오프셋을 맞춘다.
