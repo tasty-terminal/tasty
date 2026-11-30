@@ -3483,13 +3483,26 @@ help = "親サーフェスID（既定値：既知の親が一つならその親�
 help = "親サーフェスの代わりに使う外部親キー（`spawn --parent-external` を参照）"
 
 [cli.help._root.terminal.children.arg.workspace]
-help = "子があるワークスペース（IDまたは名前）。複数のウィンドウが開いている場合は --parent-external と一緒に指定する必要があります"
+help = "子があるワークスペース（IDまたは名前）。複数のウィンドウが開いていて --parent-external を使う場合に必要です"
 
 [cli.help._root.terminal.children.arg.format]
 help = "形式: table | json。デフォルト: table（親 ID 表）"
 
+[cli.help._root.terminal.tree]
+about = "基準サーフェスの祖先とすべての子孫を含む子ツリーを表示"
+long = "基準サーフェスの祖先とすべての子孫を含む子ツリーを表示します。\n\n`--full-tree` を指定すると、兄弟を含むルート配下のツリー全体を表示します。Codex スレッドのようにサーフェスではない親は 1 行で表示し、その先はたどりません。ツリーは別のマシン上の親（`attach:o<n>`）で終わり、そのマシン上で親より先にある項目は表示しません。親サーフェスが閉じられた子はルートとして表示します。JSON 出力には、表示しなかった親リンクとその理由も一覧で示します（`diagnostics`）。"
+
+[cli.help._root.terminal.tree.arg.surface]
+help = "基準サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[cli.help._root.terminal.tree.arg.parent_external]
+help = "サーフェスの代わりに基準として使う外部親キー（`spawn --parent-external` を参照）"
+
 [cli.help._root.terminal.tree.arg.workspace]
-help = "子があるワークスペース（IDまたは名前）。複数のウィンドウが開いている場合は --parent-external と一緒に指定する必要があります"
+help = "子があるワークスペース（IDまたは名前）。複数のウィンドウが開いていて --parent-external を使う場合に必要です"
+
+[cli.help._root.terminal.tree.arg.full_tree]
+help = "兄弟を含むルート配下のツリー全体を表示"
 
 [cli.help._root.terminal.tree.arg.format]
 help = "形式: table | json。デフォルト: table（親 ID 表）"

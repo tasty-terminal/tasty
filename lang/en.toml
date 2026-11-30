@@ -3564,13 +3564,13 @@ help = "Format: table | json. Default: table (parent ID table)"
 
 [cli.help._root.terminal.tree]
 about = "Show the child tree around a surface: its ancestors and every descendant"
-long = "Show the child tree around a surface: its ancestors and every descendant.\n\nWith `--full-tree`, show everything under the root, including siblings. A parent that is not a surface, such as a Codex thread, is one row and is not followed further. A remote origin parent (`attach:o<n>`) is the edge of this Tasty: what lies beyond it on the other machine is not shown. A child whose parent surface is closed is shown as a root. The JSON reply also lists the parent links that were not drawn and why (`diagnostics`)."
+long = "Show the child tree around a surface: its ancestors and every descendant.\n\nWith `--full-tree`, show everything under the root, including siblings. A parent that is not a surface, such as a Codex thread, is one row and is not followed further. The tree stops at a parent on another machine (`attach:o<n>`), omitting everything beyond that parent on that machine. A child whose parent surface is closed is shown as a root. The JSON output also lists the parent links that were not drawn and why (`diagnostics`)."
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "Base surface ID (defaults to caller's TASTY_SURFACE_ID)"
 
 [cli.help._root.terminal.tree.arg.parent_external]
-help = "External parent key as the base instead of a surface"
+help = "External parent key to use as the base instead of a surface (see `spawn --parent-external`)"
 
 [cli.help._root.terminal.tree.arg.workspace]
 help = "Workspace (ID or name) holding the children; needed with --parent-external when several windows are open"

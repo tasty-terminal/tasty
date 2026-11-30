@@ -72,15 +72,16 @@ pub enum TerminalCommands {
     ///
     /// With `--full-tree`, show everything under the root, including siblings. A
     /// parent that is not a surface, such as a Codex thread, is one row and is not
-    /// followed further. A remote origin parent (`attach:o<n>`) is the edge of this
-    /// Tasty: what lies beyond it on the other machine is not shown. A child whose
-    /// parent surface is closed is shown as a root. The JSON reply also lists the
-    /// parent links that were not drawn and why (`diagnostics`).
+    /// followed further. The tree stops at a parent on another machine
+    /// (`attach:o<n>`), omitting everything beyond that parent on that machine. A
+    /// child whose parent surface is closed is shown as a root. The JSON output also
+    /// lists the parent links that were not drawn and why (`diagnostics`).
     Tree {
         /// Base surface ID (defaults to caller's TASTY_SURFACE_ID)
         #[arg(long)]
         surface: Option<u32>,
-        /// External parent key as the base instead of a surface
+        /// External parent key to use as the base instead of a surface
+        /// (see `spawn --parent-external`)
         #[arg(long, conflicts_with = "surface")]
         parent_external: Option<String>,
         /// Workspace (ID or name) holding the children; needed with --parent-external
