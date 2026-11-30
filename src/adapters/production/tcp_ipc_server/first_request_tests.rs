@@ -6,8 +6,17 @@ use super::*;
 const WAIT: Duration = Duration::from_secs(5);
 const PUT: &str =
     r#"{"jsonrpc":"2.0","id":7,"method":"memory.put","params":{"key":"k","value":"v"}}"#;
-const OPEN: &str =
-    r#"{"jsonrpc":"2.0","id":1,"method":"stream.open","params":{"proto":0,"target_workspace":1}}"#;
+
+/// 첫 줄로 보내면 workspace 1 의 attach 요청이 되는 스트림 업그레이드 줄. 서버가 지원하는 프로토콜 버전을 싣는다.
+fn open_line() -> String {
+    serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "stream.open",
+        "params": { "proto": stream::STREAM_PROTO, "target_workspace": 1 },
+    })
+    .to_string()
+}
 
 struct Served1 {
     client: std::net::TcpStream,
@@ -100,9 +109,9 @@ fn assert_ended_with_nothing_run(s: &Served1) {
 
 #[test]
 fn a_browser_shaped_request_runs_nothing_and_gets_no_reply() {
-    for body in [PUT, OPEN] {
+    for body in [PUT.to_string(), open_line()] {
         let mut s = serve();
-        s.client.write_all(&browser_request(body)).expect("send");
+        s.client.write_all(&browser_request(&body)).expect("send");
         let got = read_until_closed(&mut s.client);
         assert!(
             got.is_empty(),
@@ -178,6 +187,25 @@ fn the_same_body_line_sent_as_the_first_line_runs() {
         .expect("read");
     let resp: JsonRpcResponse = serde_json::from_str(line.trim()).expect("JSON line");
     assert_eq!(resp.result, Some(serde_json::json!("ok")));
+}
+
+#[test]
+fn the_same_stream_line_sent_as_the_first_line_attaches() {
+    let mut s = serve();
+    s.client
+        .write_all(format!("{}\n", open_line()).as_bytes())
+        .expect("send");
+    match s.inbound_rx.recv_timeout(WAIT) {
+        Ok(StreamInbound::AttachWorkspaceRequest {
+            target_workspace_id,
+            ..
+        }) => assert_eq!(target_workspace_id, 1),
+        Ok(_) => panic!("the first stream event was not the workspace attach request"),
+        Err(e) => panic!("no attach request reached the stream channel: {e}"),
+    }
+    s.client
+        .shutdown(std::net::Shutdown::Both)
+        .expect("close the stream");
 }
 
 #[test]
