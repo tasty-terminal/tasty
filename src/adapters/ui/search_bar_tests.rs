@@ -1164,6 +1164,36 @@ struct MarkPass {
     bar_focused: bool,
 }
 
+impl MarkPass {
+    /// 필드 테두리·링과 버튼 링이 바깥선의 키 소유와 어긋난 곳. 필드를 찾지 못한 행도 어긋남으로 적는다.
+    fn off_the_outline(&self) -> Vec<String> {
+        let label = self.label;
+        let (Some(border), Some(ring)) = (self.field_border, self.field_ring) else {
+            return vec![format!("{label}: the field box was not found")];
+        };
+        let keys = self.outline_focused == Some(true);
+        let field = keys && self.button_rings.is_empty();
+        let mut wrong = Vec::new();
+        if border != field {
+            wrong.push(format!(
+                "{label}: field border {border} differs from the bar outline"
+            ));
+        }
+        if ring != field {
+            wrong.push(format!(
+                "{label}: field ring {ring} differs from the bar outline"
+            ));
+        }
+        if !keys && !self.button_rings.is_empty() {
+            wrong.push(format!("{label}: a button ring without the bar keys"));
+        }
+        if self.button_rings.len() > 1 {
+            wrong.push(format!("{label}: more than one button ring"));
+        }
+        wrong
+    }
+}
+
 /// 막대 표지는 같은 패스의 키 소유를 따른다: 필드 표지와 버튼 링은 셸 바깥선이 포커스 쌍인 패스에만 있고, 키를 받은
 /// 패스부터 보이며 놓은 패스에 사라진다. Tab으로 간 버튼은 링을 두르고 필드가 포커스를 되찾지 않는다. 마우스 누름은
 /// 링을 만들지 않는다.
@@ -1441,38 +1471,13 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
     };
     // 마지막 버튼에서 누른 Tab은 막대 밖으로 나간다. 그 패스와 다음 패스는 아래에서 지금 동작을 따로 적는다.
     let leaves_the_bar = ["j-tab-last", "j-tab-last-next"];
-    let mut wrong: Vec<String> = Vec::new();
     // 첫 가시 패스부터 모든 행: 필드를 찾고, 테두리와 링이 각각 바깥선의 키 소유를 따른다.
-    for r in rows
+    let mut wrong: Vec<String> = rows
         .iter()
         .skip(1)
         .filter(|r| !leaves_the_bar.contains(&r.label))
-    {
-        let (Some(border), Some(ring)) = (r.field_border, r.field_ring) else {
-            wrong.push(format!("{}: the field box was not found", r.label));
-            continue;
-        };
-        let keys = r.outline_focused == Some(true);
-        let field = keys && r.button_rings.is_empty();
-        if border != field {
-            wrong.push(format!(
-                "{}: field border {border} differs from the bar outline",
-                r.label
-            ));
-        }
-        if ring != field {
-            wrong.push(format!(
-                "{}: field ring {ring} differs from the bar outline",
-                r.label
-            ));
-        }
-        if !keys && !r.button_rings.is_empty() {
-            wrong.push(format!("{}: a button ring without the bar keys", r.label));
-        }
-        if r.button_rings.len() > 1 {
-            wrong.push(format!("{}: more than one button ring", r.label));
-        }
-    }
+        .flat_map(MarkPass::off_the_outline)
+        .collect();
     let field_id = row("b-first-visible").focused;
     let expect = |wrong: &mut Vec<String>, label: &str, mark: bool, rings: &[&str]| {
         let r = row(label);
