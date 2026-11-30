@@ -141,10 +141,12 @@ struct EscapeEntry {
 /// 패스 하나의 기록.
 #[derive(Clone, Debug)]
 struct PassEntry {
-    /// 이 패스가 실제로 꺼낸 사건 수.
-    taken: usize,
     /// 꺼낸 사건에 Enter·Space·누름·뗌이 있었는지.
     took_fold_input: bool,
+    /// 몫 필터 뒤 이 패스에 실제로 든 사건에 주 버튼 누름이 있었는지.
+    drawn_press: bool,
+    /// 몫 필터 뒤 이 패스에 실제로 든 사건에 주 버튼 뗌이 있었는지.
+    drawn_release: bool,
     /// 패스 뒤 관찰 노드의 펼침.
     expanded_after: bool,
     /// 패스 뒤 관찰 노드가 열려 있는지(host 는 인스턴스가 남았는지, plugin 은 관리자에 남았는지).
@@ -275,7 +277,7 @@ impl Scene {
             let read = engine.read();
             let mgr = &self.mgr;
             let line = &mut self.line;
-            let (_, output) = self.input.run_pass(
+            let (drawn, output) = self.input.run_pass(
                 &mut self.state,
                 &self.ctx,
                 screen(),
@@ -302,7 +304,13 @@ impl Scene {
                     );
                 },
             );
-            output
+            (drawn, output)
+        };
+        let (drawn, output) = output;
+        let drawn_button = |pressed: bool| {
+            drawn.iter().any(|e| {
+                matches!(e, Event::PointerButton { button: egui::PointerButton::Primary, pressed: p, .. } if *p == pressed)
+            })
         };
         let platform = self.line.after_pass(output.platform_output, &self.ctx);
         drop(platform);
@@ -317,8 +325,9 @@ impl Scene {
             )
         });
         self.passes.push(PassEntry {
-            taken: taken.len(),
             took_fold_input,
+            drawn_press: drawn_button(true),
+            drawn_release: drawn_button(false),
             expanded_after: self.expanded(),
             open_after: self.open(),
         });
@@ -614,10 +623,16 @@ fn m6_an_escape_after_a_view_button_click_follows_the_expanded_popup() {
         "창의 누름 판정이 G 를 대상으로 본다"
     );
     assert_escape_after_expand(&mut s, g, vec![Ev::Release(at)]);
+    let rec = s.record();
+    let expand_pass = s
+        .passes
+        .iter()
+        .position(|p| p.expanded_after)
+        .unwrap_or_else(|| panic!("G 를 펼친 패스가 있다: {rec}"));
+    let p = &s.passes[expand_pass];
     assert!(
-        s.passes.iter().any(|p| p.took_fold_input && p.taken >= 2),
-        "클릭 패스가 누름과 뗌을 받는다: {}",
-        s.record()
+        p.drawn_press && p.drawn_release,
+        "G 를 처음 펼친 패스에 주 버튼 누름과 뗌이 둘 다 들었다: {rec}"
     );
 }
 
