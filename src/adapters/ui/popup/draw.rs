@@ -1016,7 +1016,8 @@ impl PopupManager {
         // 수동 드래그는 egui 위젯이 아니므로 is_using_pointer를 스스로 설정하지 않는다.
         let handle_owns_press =
             handle_pressed.is_some_and(|g| hovered_resize.is_some_and(|(iid, _)| iid == g));
-        if primary_pressed && (!ctx.is_using_pointer() || handle_owns_press) {
+        // 한 프레임 안에 누르고 뗀 클릭은 시작하지 않는다. 떼기 처리가 위에서 이미 지나가 시작한 상태가 남는다.
+        if primary_pressed && primary_down && (!ctx.is_using_pointer() || handle_owns_press) {
             if let Some((iid, edges)) = hovered_resize {
                 if let Some(popup) = self.instance_mut(iid) {
                     popup.resizing = Some(edges);

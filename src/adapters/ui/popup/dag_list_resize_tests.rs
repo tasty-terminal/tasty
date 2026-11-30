@@ -388,3 +388,44 @@ fn the_body_keeps_the_pointer_after_a_title_press_or_a_resize() {
         "테두리로 크기를 바꾼 뒤 본문이 휠을 받지 못한다"
     );
 }
+
+/// Given 상세 화면, When 한 프레임 안에 누르고 뗀 제목줄 클릭(프레임이 느릴 때의 짧은 클릭) 뒤 모서리를 끌면,
+/// Then 크기만 바뀌고 왼쪽 위는 그 자리다. 클릭이 이동을 시작한 채로 남으면 모서리 끌기가 팝업을 옮긴다.
+#[test]
+fn a_title_click_within_one_frame_leaves_no_move_behind() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    open(&mut state, PopupScope::Window);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut state, &read, Vec::new());
+    set_payload(&mut state, detail_payload);
+    frame(&ctx, &mut state, &read, Vec::new());
+    frame(&ctx, &mut state, &read, Vec::new());
+    let rect = popup_rect(&state);
+
+    let title = egui::pos2(rect.left() + 40.0, rect.top() + 10.0);
+    frame(
+        &ctx,
+        &mut state,
+        &read,
+        vec![egui::Event::PointerMoved(title)],
+    );
+    frame(
+        &ctx,
+        &mut state,
+        &read,
+        vec![press(title, true), press(title, false)],
+    );
+    frame(&ctx, &mut state, &read, Vec::new());
+    let corner = rect.max - egui::vec2(2.0, 2.0);
+    drag(&ctx, &mut state, &read, corner, egui::vec2(60.0, 40.0));
+
+    let after = popup_rect(&state);
+    assert_eq!(after.min, rect.min, "모서리 끌기가 팝업을 옮겼다");
+    assert_eq!(after.max, corner + egui::vec2(60.0, 40.0));
+}
