@@ -517,8 +517,11 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
 - 처음부터 빌드하는 잡: `build-check.yml`(수동 패키징)은 checkout에 `clean: true`를 적어 둔다. `release.yml`은
   기본값(`clean: true`)으로 태그 push와 수동 실행 모두 `target`을 지운다. 패키징 스크립트가 이전 실행의 산출물을
   고를 수 있어서다(`scripts/build-linux.sh`의 `ls -t target/debian/…`, `scripts/build-windows.ps1`의 DLL 수집).
-  이 잡들은 표지 없이 `target`을 남기거나(빌드한 잡) 없애므로(빌드하지 않는 `create-release`·`publish-release`),
-  그 러너의 다음 일반 잡은 `no-marker`로 지우거나 `target-absent`로 시작한다.
+  Windows x64 패키징 두 잡은 `windows-package/`에 체크아웃한다. 빌드는 러너 임시 폴더의 새 Git worktree에서
+  실행해 일반 검사 체크아웃의 상위 Cargo 설정을 읽지 않는다. 패키징 checkout이 비워져도 일반 검사의 루트
+  `target/`과 일일 표지는 남는다. 다음 일반 검사의 준비 단계가 `windows-package/`를 다른 미추적 파일과 함께
+  정리한다. 같은 작업 폴더를 공유하는 다른 패키징·릴리스 잡 뒤에는 일반 검사가 `no-marker`로 지우거나
+  `target-absent`로 시작할 수 있다.
 - 대상 밖: `doc-guards.yml`·`format-check.yml`은 GitHub 호스팅 러너라 작업 폴더가 남지 않는다.
 - 동시 실행: 러너 하나는 한 번에 잡 하나만 돌고 작업 트리는 러너마다 따로다. 준비 스텝은 자기 작업 트리만
   다룬다. 같은 Windows 호스트의 두 러너도 작업 트리가 다르다.

@@ -92,17 +92,31 @@ jobs:
     runs-on: [self-hosted, Windows]
     # build-check build-windows 대리 실측 최대 29.9분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: windows-package
     steps:
+      # 패키징 체크아웃만 정리하여 같은 러너의 검사 target을 보존한다.
       - uses: actions/checkout@v4
+        with:
+          path: windows-package
+
+      # Cargo는 상위 폴더의 .cargo 설정도 읽으므로 실제 빌드는 러너 임시 폴더에서 한다.
+      - name: Prepare packaging worktree
+        id: package-tree
+        shell: pwsh
+        run: git worktree add --detach (Join-Path $env:RUNNER_TEMP 'tasty-windows-package') HEAD
 
       # 빌드 스크립트가 cleanup 전에 PE 머신 타입·체크섬·산출물 명부를 확인하고 로그에 남긴다.
       - name: Build ZIP, MSI and headless ZIP (x64)
         shell: pwsh
+        working-directory: ${{ runner.temp }}/tasty-windows-package
         run: ./scripts/build-windows.ps1 -Arch x64
 
       - name: Upload to release
         if: github.event_name == 'push'
         shell: pwsh
+        working-directory: ${{ runner.temp }}/tasty-windows-package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -112,10 +126,11 @@ jobs:
           gh release upload --clobber "v${VERSION}" "dist/tasty-headless-${VERSION}-windows-x64.zip"
           gh release upload --clobber "v${VERSION}" "dist/SHA256SUMS-windows.txt"
 
-      - name: Clean up dist
-        if: always()
+      - name: Clean up packaging worktree
+        if: ${{ always() && steps.package-tree.outcome == 'success' }}
+        continue-on-error: true
         shell: pwsh
-        run: Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+        run: git worktree remove --force (Join-Path $env:RUNNER_TEMP 'tasty-windows-package')
 
   build-windows-arm64:
     needs: create-release

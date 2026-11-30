@@ -34,14 +34,25 @@ jobs:
     runs-on: [self-hosted, Windows]
     # 실측 최대 29.9분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: windows-package
     steps:
-      # 패키지는 처음부터 빌드한다. 이전 실행의 target을 지우도록 정리를 끄지 않는다. 기준: docs/dev-guide/ci-gates.md#러너의-빌드-캐시
+      # 패키징 체크아웃만 정리하여 같은 러너의 검사 target을 보존한다.
       - uses: actions/checkout@v4
         with:
           clean: true
+          path: windows-package
+
+      # Cargo는 상위 폴더의 .cargo 설정도 읽으므로 실제 빌드는 러너 임시 폴더에서 한다.
+      - name: Prepare packaging worktree
+        id: package-tree
+        shell: pwsh
+        run: git worktree add --detach (Join-Path $env:RUNNER_TEMP 'tasty-windows-package') HEAD
 
       - name: PowerShell syntax check
         shell: pwsh
+        working-directory: ${{ runner.temp }}/tasty-windows-package
         run: |
           $errors = $null
           [System.Management.Automation.PSParser]::Tokenize(
@@ -56,6 +67,7 @@ jobs:
 
       - name: PSScriptAnalyzer
         shell: pwsh
+        working-directory: ${{ runner.temp }}/tasty-windows-package
         run: |
           if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
             Install-Module -Name PSScriptAnalyzer -Force -SkipPublisherCheck -Scope CurrentUser
@@ -69,12 +81,14 @@ jobs:
 
       - name: Build ZIP, MSI and headless ZIP (x64)
         shell: pwsh
+        working-directory: ${{ runner.temp }}/tasty-windows-package
         run: ./scripts/build-windows.ps1 -Arch x64
 
-      - name: Clean up dist
-        if: always()
+      - name: Clean up packaging worktree
+        if: ${{ always() && steps.package-tree.outcome == 'success' }}
+        continue-on-error: true
         shell: pwsh
-        run: Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
+        run: git worktree remove --force (Join-Path $env:RUNNER_TEMP 'tasty-windows-package')
 
   build-linux-x64:
     runs-on: [self-hosted, Linux, X64]
