@@ -268,10 +268,7 @@ impl MainView {
                 && let Some((point, _)) = self.mouse_to_grid(&engine.as_ref(), x, y, &terminal_rect)
             {
                 if let Some(sel) = &mut self.text_selection {
-                    if sel.anchor.epoch != point.epoch {
-                        sel.anchor = point;
-                    }
-                    sel.cursor = point;
+                    sel.drag_to(point);
                 }
                 self.mark_dirty();
             }
