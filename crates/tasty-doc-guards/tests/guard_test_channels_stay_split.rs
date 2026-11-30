@@ -1,13 +1,18 @@
 //! doc-guards의 Windows 컴파일 경로와 Ubuntu·Windows 실행 경로를 워크플로 소스에서 확인한다.
-//! 러너 라벨과 명령 문자열을 검색하며 실제 러너 OS나 실행 성공을 검증하지 않는다.
+//! 러너 라벨과 실행 스텝의 Cargo 인자를 읽는다.
 //! 자동 잡 분류도 공유 파서의 모델을 따른다. 워크플로의 변경은 docs/dev-guide/ci-gates.md와 함께 검토한다.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
-use tasty_doc_guards::workflow_triggers::automatic_job_bodies;
+use tasty_doc_guards::repo_root;
+use tasty_doc_guards::workflow_triggers::{
+    JobCargoTests, automatic_job_cargo_tests, cargo_option_values, cargo_test_targets_narrowed,
+    excludes_package,
+};
 
 const DOC: &str = "docs/dev-guide/ci-gates.md";
+const GUARD_PACKAGE: &str = "tasty-doc-guards";
 
 /// 워크플로 파일 수집의 하한.
 const WORKFLOW_FLOOR: Floor = Floor {
@@ -18,20 +23,20 @@ const WORKFLOW_FLOOR: Floor = Floor {
     why_this_gap: "워크플로 yml 수집에서 소수 파일의 통폐합을 허용하는 하한 8이다. 미달하면 실제 파일 감소와 수집 범위를 확인한다.",
 };
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(|p| p.parent())
-        .expect("레포 루트")
-        .to_path_buf()
+fn parse_jobs(file: &str, yaml: &str) -> Vec<(String, JobCargoTests)> {
+    automatic_job_cargo_tests(file, yaml)
+        .unwrap_or_else(|e| panic!("{}", e.join("\n")))
+        .into_iter()
+        .map(|job| (file.to_owned(), job))
+        .collect()
 }
 
-fn automatic_jobs() -> Vec<(String, String)> {
+fn automatic_jobs() -> Vec<(String, JobCargoTests)> {
     automatic_jobs_under(&repo_root().join(".github/workflows"), &WORKFLOW_FLOOR)
 }
 
 /// 작은 합성 디렉터리도 같은 수집을 사용하도록 경로·하한을 인자로 받는다. .yml만 읽는다.
-fn automatic_jobs_under(dir: &Path, floor: &Floor) -> Vec<(String, String)> {
+fn automatic_jobs_under(dir: &Path, floor: &Floor) -> Vec<(String, JobCargoTests)> {
     let walked = walk_with_floor(dir, dir, floor, Descend::Everything, &|w| {
         w.rel.ends_with(".yml")
     })
@@ -46,11 +51,7 @@ fn automatic_jobs_under(dir: &Path, floor: &Floor) -> Vec<(String, String)> {
                 w.rel
             )
         });
-        for body in
-            automatic_job_bodies(&w.rel, &text).unwrap_or_else(|e| panic!("{}", e.join("\n")))
-        {
-            out.push((w.rel.clone(), body));
-        }
+        out.extend(parse_jobs(&w.rel, &text));
     }
     out
 }
@@ -79,21 +80,24 @@ fn runs_on_ubuntu(body: &str) -> bool {
 }
 
 /// Windows 러너 라벨과 주석 제거 후 --all-targets 문자열을 함께 찾는다.
-fn windows_compile_jobs(jobs: &[(String, String)]) -> Vec<&str> {
+fn windows_compile_jobs(jobs: &[(String, JobCargoTests)]) -> Vec<&str> {
     jobs.iter()
-        .filter(|(_, b)| runs_on_windows(b) && commands_only(b).contains("--all-targets"))
+        .filter(|(_, job)| {
+            runs_on_windows(&job.body) && commands_only(&job.body).contains("--all-targets")
+        })
         .map(|(n, _)| n.as_str())
         .collect()
 }
 
-/// doc-guards 패키지 테스트 호출을 찾되 특정 bin만 선택한 경우는 통합 가드 실행으로 세지 않는다.
-fn guard_test_jobs(jobs: &[(String, String)]) -> Vec<&(String, String)> {
+/// 한 Cargo 호출에서 doc-guards 패키지를 지목하고 기본 타깃 전체를 실행하는 잡을 찾는다.
+fn guard_test_jobs(jobs: &[(String, JobCargoTests)]) -> Vec<&(String, JobCargoTests)> {
     jobs.iter()
-        .filter(|(_, b)| {
-            let cmds = commands_only(b);
-            cmds.contains("cargo test")
-                && cmds.contains("-p tasty-doc-guards")
-                && !cmds.contains("--bin ")
+        .filter(|(_, job)| {
+            job.tails.iter().any(|tail| {
+                cargo_option_values(tail, &["-p", "--package"]).contains(&GUARD_PACKAGE)
+                    && !cargo_test_targets_narrowed(tail)
+                    && !excludes_package(&cargo_option_values(tail, &["--exclude"]), GUARD_PACKAGE)
+            })
         })
         .collect()
 }
@@ -104,7 +108,7 @@ fn the_compile_channel_for_guard_tests_still_exists_on_windows() {
     let jobs = automatic_jobs();
     assert!(
         !jobs.is_empty(),
-        "자동으로 분류된 잡을 읽지 못했다. 파일 수집과 automatic_job_bodies의 헤더·조건 판독을 확인한다."
+        "자동으로 분류된 잡을 읽지 못했다. 파일 수집과 공유 파서의 헤더·조건 판독을 확인한다."
     );
 
     let compilers = windows_compile_jobs(&jobs);
@@ -120,25 +124,25 @@ fn the_execution_channel_for_guard_tests_spans_ubuntu_and_windows() {
     let runners = guard_test_jobs(&jobs);
     assert!(
         !runners.is_empty(),
-        "doc-guards 패키지 테스트 호출을 찾지 못했다. 판독과 실행 구성을 확인하고 {DOC}와 맞춘다."
+        "doc-guards 패키지 전체 테스트 호출을 찾지 못했다. 판독과 실행 구성을 확인하고 {DOC}와 맞춘다."
     );
 
     assert!(
-        runners.iter().any(|(_, b)| runs_on_ubuntu(b)),
-        "Ubuntu 러너의 doc-guards 실행 호출을 찾지 못했다. 실제 실행 경로와 {DOC}를 확인한다."
+        runners.iter().any(|(_, job)| runs_on_ubuntu(&job.body)),
+        "Ubuntu 러너의 doc-guards 패키지 전체 테스트 호출을 찾지 못했다. 실제 실행 경로와 {DOC}를 확인한다."
     );
 
     assert!(
-        runners.iter().any(|(_, b)| runs_on_windows(b)),
-        "Windows 러너의 doc-guards 실행 호출을 찾지 못했다. 경로 구분자·줄 끝 처리를 Windows에서도 검증할 경로와 {DOC}를 함께 확인한다."
+        runners.iter().any(|(_, job)| runs_on_windows(&job.body)),
+        "Windows 러너의 doc-guards 패키지 전체 테스트 호출을 찾지 못했다. 경로 구분자·줄 끝 처리를 Windows에서도 검증할 경로와 {DOC}를 함께 확인한다."
     );
 }
 
-/// 실제 파일 없이 잡 이름과 본문을 합성해 러너·명령 판독을 검증한다.
-fn jobs(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+/// 실제 파일 없이 워크플로를 합성해 공유 파서로 러너·명령 판독을 검증한다.
+fn jobs(pairs: &[(&str, &str)]) -> Vec<(String, JobCargoTests)> {
     pairs
         .iter()
-        .map(|(n, b)| ((*n).to_string(), (*b).to_string()))
+        .flat_map(|(file, body)| parse_jobs(file, &format!("jobs:\n  verify:\n{body}")))
         .collect()
 }
 
@@ -166,28 +170,28 @@ fn the_readers_look_at_commands_and_at_the_runs_on_line_only() {
     );
 
     assert!(
-        runs_on_windows(&roster[1].1),
+        runs_on_windows(&roster[1].1.body),
         "runs-on 줄의 windows 를 못 셌다"
     );
     assert!(
-        !runs_on_windows(&roster[2].1),
+        !runs_on_windows(&roster[2].1.body),
         "스텝 이름 속 `Windows` 를 러너로 셌다"
     );
     assert!(
-        runs_on_ubuntu(&roster[2].1),
+        runs_on_ubuntu(&roster[2].1.body),
         "runs-on 줄의 ubuntu 를 못 셌다"
     );
     assert!(
-        !runs_on_ubuntu(&roster[0].1),
+        !runs_on_ubuntu(&roster[0].1.body),
         "runs-on 줄이 아닌 곳의 ubuntu 를 러너로 셌다"
     );
 
     assert!(
-        !commands_only(&roster[1].1).contains("--all-targets"),
+        !commands_only(&roster[1].1.body).contains("--all-targets"),
         "주석을 안 뗐다 — 규칙을 *설명하는* 주석이 명령으로 읽힌다"
     );
     assert!(
-        commands_only(&roster[0].1).contains("--all-targets"),
+        commands_only(&roster[0].1.body).contains("--all-targets"),
         "주석을 떼면서 명령까지 지웠다"
     );
 }
@@ -226,16 +230,67 @@ fn the_runner_roster_excludes_the_judge_build_and_the_other_package() {
 
     let runners = guard_test_jobs(&roster);
     assert!(
-        runners.iter().any(|(_, b)| runs_on_ubuntu(b)),
+        runners.iter().any(|(_, job)| runs_on_ubuntu(&job.body)),
         "ubuntu 채널을 못 골랐다"
     );
     assert!(
-        runners.iter().any(|(_, b)| runs_on_windows(b)),
+        runners.iter().any(|(_, job)| runs_on_windows(&job.body)),
         "Windows 채널을 못 골랐다"
     );
 
     assert!(
         windows_compile_jobs(&roster).is_empty(),
         "실행 채널을 컴파일 채널로 셌다"
+    );
+}
+
+#[test]
+fn a_whole_package_call_is_required_on_each_runner() {
+    for runner in ["ubuntu-latest", "windows-latest"] {
+        for command in [
+            "cargo test -p tasty-doc-guards --locked --test changelog_unreleased",
+            "cargo test --package=tasty-doc-guards --test=changelog_unreleased",
+            "cargo test -p tasty-doc-guards --lib",
+            "cargo test -p tasty-doc-guards --tests",
+            "cargo test -p tasty-doc-guards --all-targets",
+            "cargo test -p tasty-doc-guards --no-run",
+            "cargo check -p tasty-doc-guards; cargo test -p tasty",
+        ] {
+            let body = format!("    runs-on: {runner}\n    steps:\n      - run: {command}\n");
+            let roster = jobs(&[("fixture.yml", &body)]);
+            assert_eq!(roster.len(), 1, "{runner}: {command}");
+            assert!(guard_test_jobs(&roster).is_empty(), "{runner}: {command}");
+        }
+    }
+}
+
+#[test]
+fn other_calls_do_not_narrow_the_whole_package_call() {
+    let roster = jobs(&[
+        (
+            "windows.yml",
+            concat!(
+                "    runs-on: windows-latest\n    steps:\n",
+                "      - run: cargo test --workspace --exclude tasty-doc-guards --lib --bins\n",
+                "      - run: cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast\n",
+                "      - run: cargo test -p tasty-doc-guards --bin mask-source\n",
+            ),
+        ),
+        (
+            "ubuntu.yml",
+            concat!(
+                "    runs-on: ubuntu-latest\n    steps:\n",
+                "      - run: cargo test -p tasty-doc-guards --bin mask-source --no-run; ",
+                "cargo test --package=tasty-doc-guards --locked\n",
+            ),
+        ),
+    ]);
+    let runners = guard_test_jobs(&roster);
+    assert_eq!(
+        runners
+            .iter()
+            .map(|(file, _)| file.as_str())
+            .collect::<Vec<_>>(),
+        ["windows.yml", "ubuntu.yml"]
     );
 }

@@ -269,11 +269,23 @@ const NARROWING: &[&str] = &[
     "--benches",
 ];
 
-/// cargo test 호출이 특정 타깃이나 종류로 제한되는지 확인한다.
-fn narrows(inv: &str) -> bool {
+fn cargo_long_flags(inv: &str) -> impl Iterator<Item = &str> {
     inv.split_whitespace()
+        .map(|word| word.trim_matches(['\'', '"']))
         .take_while(|w| *w != "--")
-        .any(|w| NARROWING.contains(&w.split_once('=').map_or(w, |(flag, _)| flag)))
+        .filter(|w| w.starts_with("--"))
+        .map(|w| w.split_once('=').map_or(w, |(flag, _)| flag))
+}
+
+/// `--tests`와 `--all-targets`는 통합 타깃 전체를 포함한다.
+fn narrows(inv: &str) -> bool {
+    cargo_long_flags(inv).any(|flag| NARROWING.contains(&flag))
+}
+
+/// 기본 패키지 시험 타깃 선택을 바꾸는 Cargo 옵션이 있는가.
+pub fn cargo_test_targets_narrowed(inv: &str) -> bool {
+    cargo_long_flags(inv)
+        .any(|flag| NARROWING.contains(&flag) || matches!(flag, "--tests" | "--all-targets"))
 }
 
 /// 접힘 스칼라와 일반 스칼라는 행을 합치고, 리터럴 스칼라는 백슬래시 연속행만 합친다.
@@ -521,6 +533,14 @@ pub struct JobSpan {
     pub body: String,
 }
 
+fn job_body(job: &crate::workflow_yaml::Job) -> String {
+    job.raw.iter().fold(String::new(), |mut acc, (_, line)| {
+        acc.push_str(line);
+        acc.push('\n');
+        acc
+    })
+}
+
 /// 공용 판독([`crate::workflow_yaml::parse`])으로 잡을 나눈다. 구조가 지원 밖 표기면 Err(파일:행 오류 줄)다.
 fn parsed_jobs(file: &str, yaml: &str) -> Result<Vec<crate::workflow_yaml::Job>, Vec<String>> {
     let (jobs, errs) = crate::workflow_yaml::parse(file, yaml);
@@ -534,12 +554,8 @@ pub fn job_spans(file: &str, yaml: &str) -> Result<Vec<JobSpan>, Vec<String>> {
     Ok(parsed_jobs(file, yaml)?
         .into_iter()
         .map(|j| JobSpan {
+            body: job_body(&j),
             name: j.name,
-            body: j.raw.iter().fold(String::new(), |mut acc, (_, l)| {
-                acc.push_str(l);
-                acc.push('\n');
-                acc
-            }),
         })
         .collect())
 }
@@ -595,30 +611,58 @@ fn automatic_condition(fields: &[crate::workflow_yaml::Field]) -> bool {
     !expr.trim().eq_ignore_ascii_case("false") && !is_manual_only(expr)
 }
 
+/// 자동 잡의 원문과 실행 가능한 스텝에서 읽은 Cargo 시험 인자열.
+pub struct JobCargoTests {
+    pub body: String,
+    pub tails: Vec<String>,
+}
+
+fn cargo_test_tails_in_job(job: &crate::workflow_yaml::Job) -> Vec<String> {
+    let mut tails = Vec::new();
+    for step in &job.steps {
+        if !automatic_condition(&step.fields) || step.fields.iter().any(|field| field.key == "uses")
+        {
+            continue;
+        }
+        if let Some(run) = step.fields.iter().find(|field| field.key == "run") {
+            tails.extend(
+                run_commands(run)
+                    .iter()
+                    .flat_map(|cmd| cargo_test_command_tails(cmd)),
+            );
+        }
+    }
+    tails
+}
+
+fn automatic_jobs_with_steps(
+    file: &str,
+    yaml: &str,
+) -> Result<impl Iterator<Item = crate::workflow_yaml::Job>, Vec<String>> {
+    Ok(parsed_jobs(file, yaml)?
+        .into_iter()
+        .filter(|job| automatic_condition(&job.fields)))
+}
+
+/// 러너처럼 잡별 속성과 함께 대조할 수 있도록 Cargo 시험 호출을 잡별로 돌려준다.
+pub fn automatic_job_cargo_tests(
+    file: &str,
+    yaml: &str,
+) -> Result<Vec<JobCargoTests>, Vec<String>> {
+    Ok(automatic_jobs_with_steps(file, yaml)?
+        .map(|job| JobCargoTests {
+            body: job_body(&job),
+            tails: cargo_test_tails_in_job(&job),
+        })
+        .collect())
+}
+
 /// 자동 잡의 실행 가능한 스텝에서 Cargo 시험 호출의 인자를 읽는다.
 /// 트리거는 호출자가 확인한다. 조건식에서 리터럴 false와 수동 전용 표지를 제외한다.
 pub fn automatic_cargo_test_tails(file: &str, yaml: &str) -> Result<Vec<String>, Vec<String>> {
-    let mut tails = Vec::new();
-    for job in parsed_jobs(file, yaml)? {
-        if !automatic_condition(&job.fields) {
-            continue;
-        }
-        for step in job.steps {
-            if !automatic_condition(&step.fields)
-                || step.fields.iter().any(|field| field.key == "uses")
-            {
-                continue;
-            }
-            if let Some(run) = step.fields.iter().find(|field| field.key == "run") {
-                tails.extend(
-                    run_commands(run)
-                        .iter()
-                        .flat_map(|cmd| cargo_test_command_tails(cmd)),
-                );
-            }
-        }
-    }
-    Ok(tails)
+    Ok(automatic_jobs_with_steps(file, yaml)?
+        .flat_map(|job| cargo_test_tails_in_job(&job))
+        .collect())
 }
 
 /// 워크플로 디렉터리에서 경로 필터 없는 push 채널의 검사 범위를 읽는다. 판독하지 못한 파일은 Err로 반환한다.
@@ -1377,7 +1421,7 @@ mod shared_reader_tests {
         assert_eq!(
             calls,
             [
-                "--workspace --lib --bins --locked --no-fail-fast",
+                "--workspace --exclude tasty-doc-guards --lib --bins --locked --no-fail-fast",
                 "-p tasty-shm -p tasty-doc-guards --locked --no-fail-fast",
                 "--workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast",
                 "-p tasty-gallery --no-default-features --locked --no-fail-fast",
