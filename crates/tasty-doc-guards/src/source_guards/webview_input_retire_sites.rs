@@ -54,8 +54,14 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     let webviews = body_of(rel, "fn sync_webviews(");
     pos(
         &webviews,
-        "view.webviews.retain(|sid,_|all_html_ids.contains(sid));forsidinclosed{view.webview_key_bridge.retire_view(sid);view.state.webview_key_give.forget(sid);}",
+        "retain_webview_state(view,|sid|all_html_ids.contains(&sid));",
         "닫힌 surface 지움",
+    );
+    let retain = body_of(rel, "fn retain_webview_state(");
+    pos(
+        &retain,
+        "view.webviews.retain(|&sid,_|keep(sid));forsidindropped{view.webview_key_bridge.retire_view(sid);view.state.webview_key_give.forget(sid);}",
+        "지운 view 의 항목 지움",
     );
     let src = std::fs::read_to_string(repo_root().join(rel)).expect("webview_sync.rs");
     let removals =
