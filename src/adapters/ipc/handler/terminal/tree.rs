@@ -24,7 +24,7 @@ pub(crate) fn handle_tree(
     params: &Value,
     open_surfaces: Option<&HashSet<u32>>,
 ) -> JsonRpcResponse {
-    engine.reconcile_child_terminals();
+    // 인자 검사는 reconcile 앞에 둔다. 거절한 요청이 받은 창의 registry를 정리·저장하지 않게 한다.
     // 라우터는 찾지 못한 `workspace`를 포커스 창으로 보낸다. 그 창의 사본으로 답하지 않는다.
     match super::named_workspace_missing_here(&engine.as_ref(), params, &id) {
         Ok(None) => {}
@@ -47,6 +47,7 @@ pub(crate) fn handle_tree(
         Ok(value) => value,
         Err(error) => return error,
     };
+    engine.reconcile_child_terminals();
     let own = engine.live_surface_ids();
     let live = open_surfaces.unwrap_or(&own);
     if let NodeId::Local(surface) = base

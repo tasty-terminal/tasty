@@ -240,6 +240,37 @@ fn a_link_only_in_the_parent_index_is_a_registry_mismatch_diagnostic() {
     }
 }
 
+/// 거절한 요청은 reconcile하지 않는다. 닫힌 소유 자식(99)의 기록이 거절 뒤에도 남고, 받아들인 요청은 지운다.
+#[test]
+fn a_refused_tree_request_leaves_the_registry_as_it_was() {
+    let mut session = engine_with_extra(&[]);
+    let mut e = session.borrow_mut();
+    e.runtime
+        .child_terminals
+        .register_child(ParentKey::External("codex:t1".into()), child(99, 0));
+    let recorded = |e: &EngineMut<'_>| e.runtime.child_terminals.relations().parent_of(99).cloned();
+    for params in [
+        json!({ "parent_external": "codex:t1", "workspace": "no-such-workspace" }),
+        json!({ "parent_external": "codex:t1", "full_tree": "yes" }),
+        json!({}),
+    ] {
+        let (code, _) = error_code(handle_tree(&mut e, json!(1), &params, None));
+        assert_eq!(code, -32602, "{params}");
+        assert_eq!(
+            recorded(&e),
+            Some(ParentKey::External("codex:t1".into())),
+            "{params}"
+        );
+    }
+    let params = json!({ "parent_external": "codex:t1", "workspace": "workspace" });
+    ok(handle_tree(&mut e, json!(1), &params, None));
+    assert_eq!(
+        recorded(&e),
+        None,
+        "받아들인 요청은 닫힌 자식 기록을 정리한다"
+    );
+}
+
 /// 창이 둘일 때 라우터는 어느 창에도 없는 `workspace`를 포커스 창으로 보낸다. 이 engine이 그 포커스 창이다.
 /// 받은 창에 그 workspace가 없으면 그 창의 트리로 답하지 않고 거절한다. 있는 workspace(이름·ID)는 그대로 답한다.
 #[test]

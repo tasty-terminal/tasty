@@ -308,7 +308,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 | 3 | 2 | me | active | /w | 2026-01-05T11:41:00Z | 0 | heuristic | recent_output |
 ```
 
-기준 surface가 열려 있지 않거나, 기준이 없거나, `full_tree`가 boolean도 `null`도 아니거나, 기준 키가 출처 번호 없는 `attach:` 키면 `-32602`다. Agent 호출자는 `surface.read` 권한이 필요하다. 창이 둘 이상인 GUI에서 `parent_external`만으로 기준을 주면 `workspace`를 함께 준다.
+기준 surface가 열려 있지 않거나, 기준이 없거나, `full_tree`가 boolean도 `null`도 아니거나, 기준 키가 출처 번호 없는 `attach:` 키거나, 숫자 기준 없이 명시한 `workspace`를 요청을 받은 창이 갖고 있지 않으면 `-32602`다. 이 검사는 registry 정리(닫힌 자식 기록 정리) 앞에서 하므로, 거절한 요청은 받은 창의 registry를 바꾸지 않는다. Agent 호출자는 `surface.read` 권한이 필요하다. 창이 둘 이상인 GUI에서 `parent_external`만으로 기준을 주면 `workspace`를 함께 준다.
 
 ### 판정 응답 필드
 
@@ -403,6 +403,7 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 - Given 부모 키 표에는 3의 부모 2가 있지만 2의 자식 목록에 3이 없는 registry(2·3 열림) When 3을 기준으로 `terminal.tree` Then 3은 root이고 `diagnostics`에 `registry_mismatch`(child 3, parent 2)가 있다(`a_link_only_in_the_parent_index_is_a_registry_mismatch_diagnostic`).
 - Given 다른 윈도우가 등록한 자식 When 이 윈도우에서 `terminal.set_nickname` Then `-32602`로 거절하고 그 관계는 이 윈도우의 정리 뒤에도 남는다(`set_nickname_refuses_a_child_open_in_another_window`).
 - Given 포커스 창에 External 부모 K의 자식 0 When 어느 창에도 없는 `workspace`와 K로 `terminal.set_nickname` Then `-32602`로 거절하고 nickname은 그대로다(`set_nickname_refuses_a_workspace_this_window_does_not_hold`).
+- Given 창 둘, 포커스 창에 External 부모 K 아래 닫힌 자식 기록 When 어느 창에도 없는 `workspace`와 K로 `terminal.tree` Then `-32602`로 거절하고 그 기록은 저장 파일에 남는다. 같은 K와 맞는 `workspace`로 다시 조회하면 기록이 정리된다(`a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry`, `a_refused_tree_request_leaves_the_registry_as_it_was`, `a_workspace_this_window_does_not_hold_is_refused`).
 - Given C 와 무관한 다른 surface 가 hard 점유 중 When `terminal.release{child=C}` Then 그 hard 점유는 영향받지 않음.
 - Given External 부모 A·B에 자식이 하나씩 있다 When `terminal.children{parent_external=A}`·`terminal.release{parent_external=A, child=0}` Then A의 자식만 나오고 해제되며 A의 다음 번호는 0으로 돌아가고 B는 그대로다(`external_parents_list_report_and_release_only_their_own_children`).
 - Given 두 윈도우가 같은 External 부모에 자식을 단다 When 각자 번호를 예약하고 저장한다 Then 번호가 겹치지 않고, 마지막 자식이 빠진 저장이 파일의 다음 번호를 지운다(`two_engines_share_an_external_parent_without_duplicate_indices`).
