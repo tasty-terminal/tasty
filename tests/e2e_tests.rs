@@ -1563,28 +1563,23 @@ fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
     tasty.wait_for_shell(ws.surface_id);
     let key = "codex:e2e-tree-missing-ws";
 
-    // 포커스 창의 workspace에 탭을 하나 더 열어 External 키 아래 자식으로 등록한 뒤 닫는다.
-    let pane = tasty.first_pane_id_in_workspace(ws.id);
-    let tab_surfaces = |tasty: &common::TastyInstance| -> Vec<(u64, u64)> {
-        tasty.call("tab.list", json!({ "pane_id": pane }))["tabs"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|t| Some((t["id"].as_u64()?, t["surface_id"].as_u64()?)))
-            .collect()
-    };
-    let before = tab_surfaces(tasty);
-    tasty.call("tab.create", json!({ "pane_id": pane }));
-    let (kid_tab, kid) = tab_surfaces(tasty)
-        .into_iter()
-        .find(|tab| !before.contains(tab))
-        .expect("tab.create 뒤 새 탭의 surface가 있어야 한다");
-    tasty.wait_for_shell(kid);
-    tasty.call(
-        "terminal.adopt",
-        json!({ "parent_external": key, "target": kid }),
+    // 포커스 창의 workspace에 External 키 아래 자식을 하나 띄운 뒤 그 탭을 닫는다.
+    let spawned = tasty.call(
+        "terminal.spawn",
+        json!({ "parent_external": key, "workspace": ws.id.to_string() }),
     );
+    let kid = spawned["child_surface_id"].as_u64().unwrap_or_else(|| {
+        panic!("terminal.spawn 응답에 child_surface_id가 있어야 한다: {spawned}")
+    });
+    let pane = tasty.first_pane_id_in_workspace(ws.id);
+    let kid_tab = tasty.call("tab.list", json!({ "pane_id": pane }))["tabs"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .find(|t| t["surface_id"].as_u64() == Some(kid))
+        .and_then(|t| t["id"].as_u64())
+        .unwrap_or_else(|| panic!("자식 {kid}의 탭을 pane {pane}에서 찾지 못했다"));
 
     let registry = tasty.tasty_home().join("child-terminals.json");
     let recorded = || -> bool {
