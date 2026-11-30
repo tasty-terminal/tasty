@@ -386,6 +386,12 @@ mod tests {
     }
 
     #[test]
+    fn erasing_the_primary_scrollback_rejects_the_selection() {
+        // 스크롤백 한 줄이 있는 일반 화면. ED3는 화면 글자를 그대로 두지만 스크롤백 epoch를 새로 낸다.
+        rejected_at(b"x\r\nx\r\nx\r\nx\r\nKEEP_ME", 3, 7, b"\x1b[3J");
+    }
+
+    #[test]
     fn a_47_round_trip_rejects_the_selection() {
         rejected(b"\x1b[?47hKEEP_ME", 7, b"\x1b[?47l\x1b[?47h");
     }
