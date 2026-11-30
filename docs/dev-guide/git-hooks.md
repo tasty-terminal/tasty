@@ -183,7 +183,7 @@ pre-merge-commit과 M.1은 `scripts/lib/merge-policy.sh`의 `merge_commit_allowe
 - 커밋 두 개 이상을 한 번에 합치는 merge, 합치는 커밋을 `MERGE_HEAD`와 `GITHEAD_*` 어디에서도 찾지 못한 경우는 거부한다.
 - 판정 파일이 없는 트리에서는 모든 merge 커밋을 막는다.
 
-`scripts/tests/merge-policy.sh`가 판정 표 전체와 일회용 저장소의 실제 merge를 확인한다. 일회용 저장소에는 이 저장소의 pre-commit·pre-merge-commit을 설치하고, pre-commit의 다른 검사가 부르는 cargo와 검사 스크립트는 항상 성공하는 대역으로 바꾼다. 확인하는 경우는 허용 다섯 방향, 장기 브랜치의 과거 시점, 장기 브랜치 둘에 있는 커밋, 로컬 브랜치 없이 `origin/`만 있는 경우, 로컬 브랜치가 `origin`보다 뒤처진 경우(역병합과 과거 시점 승격), `origin/<작업 브랜치>`에만 있는 커밋, 작업 브랜치 tip(이름과 해시), detached HEAD, 여러 커밋 merge, merge 상태가 아닌 판정, merge가 아닌 커밋의 pre-commit 통과, 충돌을 해결한 merge의 pre-commit 판정이다. `githooks_are_pinned` 시험이 이 스크립트를 실행한다.
+`scripts/tests/merge-policy.sh`가 판정 표 전체와 일회용 저장소의 실제 merge를 확인한다. 일회용 저장소에는 이 저장소의 pre-commit·pre-merge-commit을 설치하고, pre-commit의 다른 검사가 부르는 검사 스크립트는 항상 성공하는 대역으로 바꾼다. 확인하는 경우는 허용 다섯 방향, 장기 브랜치의 과거 시점, 장기 브랜치 둘에 있는 커밋, 로컬 브랜치 없이 `origin/`만 있는 경우, 로컬 브랜치가 `origin`보다 뒤처진 경우(역병합과 과거 시점 승격), `origin/<작업 브랜치>`에만 있는 커밋, 작업 브랜치 tip(이름과 해시), detached HEAD, 여러 커밋 merge, merge 상태가 아닌 판정, merge가 아닌 커밋의 pre-commit 통과, 충돌을 해결한 merge의 pre-commit 판정이다. `githooks_are_pinned` 시험이 이 스크립트를 실행한다.
 
 ## 검사 추가와 검증
 
