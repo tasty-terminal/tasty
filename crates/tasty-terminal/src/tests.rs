@@ -1860,12 +1860,21 @@ fn snapshot_as_vt_keeps_the_saved_cursor_both_sides_share_on_resync() {
 #[test]
 fn snapshot_as_vt_keeps_each_mouse_tracking_bit_on_resync() {
     // 1000·1002 는 독립 비트다. 원본이 1002 만 끄면 1000 이 남아 Click 이 된다.
+    // 비트를 따로 옮겨야 snapshot 뒤 delta 로 한 비트만 꺼도 mirror 가 원본과 같다.
     let mut server = test_terminal(20, 4);
     server.process_bytes(b"\x1b[?1000h\x1b[?1002h");
     let mut mirror = Terminal::new_detached(20, 4);
     mirror.feed_bytes(&server.snapshot_as_vt());
     assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::CellMotion);
+    server.process_bytes(b"\x1b[?1002l");
+    mirror.feed_bytes(b"\x1b[?1002l");
+    assert_eq!(server.mouse_tracking(), MouseTrackingMode::Click);
+    assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::Click);
 
+    let mut server = test_terminal(20, 4);
+    server.process_bytes(b"\x1b[?1000h\x1b[?1002h");
+    let mut mirror = Terminal::new_detached(20, 4);
+    mirror.feed_bytes(&server.snapshot_as_vt());
     server.process_bytes(b"\x1b[?1002l");
     assert_eq!(server.mouse_tracking(), MouseTrackingMode::Click);
     mirror.feed_bytes(&server.snapshot_as_vt());
