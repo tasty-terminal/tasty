@@ -118,6 +118,46 @@ fn a_remote_origin_parent_is_a_frontier_node() {
     assert_eq!(parent_of(&graph, &NodeId::Local(3)), Some(frontier));
 }
 
+/// 원격 출처 아래 형제(8)는 켜짐 모드에서도 펼치지 않는다. 출처 노드, 기준까지의 경로, 기준의 자손만 나온다.
+/// 출처를 기준으로 열면 그 아래 자식 전체가 나온다.
+#[test]
+fn the_full_tree_does_not_expand_siblings_under_a_remote_origin() {
+    let relations = Relations::from_edges(&[
+        (external("attach:o3"), 2),
+        (external("attach:o3"), 8),
+        (surface(2), 3),
+        (surface(3), 4),
+        (surface(2), 9),
+    ]);
+    let frontier = NodeId::RemoteFrontier {
+        origin: 3,
+        key: "attach:o3".into(),
+    };
+    let alive = live(&[2, 3, 4, 8, 9]);
+    let path_and_below = vec![
+        frontier.clone(),
+        NodeId::Local(2),
+        NodeId::Local(3),
+        NodeId::Local(4),
+    ];
+    for full_tree in [false, true] {
+        let graph = visible(&relations, &alive, NodeId::Local(3), full_tree);
+        assert_eq!(ids(&graph), path_and_below, "full_tree={full_tree}");
+    }
+    let from_origin = visible(&relations, &alive, frontier.clone(), true);
+    assert_eq!(
+        ids(&from_origin),
+        vec![
+            frontier,
+            NodeId::Local(2),
+            NodeId::Local(3),
+            NodeId::Local(4),
+            NodeId::Local(9),
+            NodeId::Local(8),
+        ]
+    );
+}
+
 /// 출처 번호가 없는 `attach:` 키는 경계도 external 도 아니다. 자식을 root 로 두고 진단을 남긴다.
 #[test]
 fn a_malformed_remote_parent_is_a_diagnostic_and_the_child_is_a_root() {

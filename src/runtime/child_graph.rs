@@ -96,7 +96,10 @@ pub(crate) fn visible(
     };
     let path = walk.ancestors(&base);
     let mut nodes = Vec::new();
-    let start = if full_tree {
+    // 원격 출처 노드는 client 연결마다 하나라 그 아래 형제가 원격 머신의 서로 다른 부모에 속할 수 있다.
+    // 그래서 root 가 원격 출처면 켜짐 모드에서도 형제를 펼치지 않고 꺼짐 모드처럼 경로와 기준 아래만 싣는다.
+    let expand_root = full_tree && !matches!(path[0], NodeId::RemoteFrontier { .. });
+    let start = if expand_root {
         let root = path[0].clone();
         nodes.push(walk.node(root.clone(), None));
         root
