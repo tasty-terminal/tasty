@@ -2,8 +2,8 @@
 //! `org.freedesktop.Application.Activate`를 받는다. 두 번째 프로세스는 실행기가 준 증거를
 //! `platform_data`에 실어 이 메서드를 부른다.
 //!
-//! 이름은 데이터 홈마다 하나다. 기본 홈(`~/.tasty`)은 `io.github.zilhak.tasty`, 다른 홈은 정규화한
-//! 경로의 해시를 붙인 `io.github.zilhak.tasty.h<16진>`이다. 기본 홈인지는 `TASTY_HOME` 설정 여부가
+//! 이름은 데이터 홈마다 하나다. 기본 홈(`~/.tasty`)은 `io.github.tasty_terminal.tasty`, 다른 홈은 정규화한
+//! 경로의 해시를 붙인 `io.github.tasty_terminal.tasty.h<16진>`이다. 기본 홈인지는 `TASTY_HOME` 설정 여부가
 //! 아니라 정규화한 실제 경로로 판정한다. 상대 경로·심볼릭 링크·기본 홈을 명시한 경우가 같은 홈을
 //! 가리킬 수 있기 때문이다.
 
@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use super::evidence::LaunchEvidence;
 
-pub(crate) const BASE_NAME: &str = "io.github.zilhak.tasty";
-pub(crate) const OBJECT_PATH: &str = "/io/github/zilhak/tasty";
+pub(crate) const BASE_NAME: &str = "io.github.tasty_terminal.tasty";
+pub(crate) const OBJECT_PATH: &str = "/io/github/tasty_terminal/tasty";
 const APPLICATION_INTERFACE: &str = "org.freedesktop.Application";
 
 /// release 기본 홈. debug 빌드에서도 같은 규칙으로 계산한다(이름 규칙 시험용).
@@ -199,12 +199,25 @@ mod tests {
         let default = Path::new("/home/u/.tasty");
         assert_eq!(bus_name_for(default, Some(default)), BASE_NAME);
         let other = bus_name_for(Path::new("/tmp/h1"), Some(default));
-        assert!(other.starts_with("io.github.zilhak.tasty.h"), "{other}");
+        assert!(
+            other.starts_with("io.github.tasty_terminal.tasty.h"),
+            "{other}"
+        );
         assert_eq!(other.len(), BASE_NAME.len() + 2 + 16);
         assert_ne!(other, bus_name_for(Path::new("/tmp/h2"), Some(default)));
         assert_eq!(other, bus_name_for(Path::new("/tmp/h1"), None));
         // 버스 이름 문법을 만족한다.
         assert!(zbus::names::WellKnownName::try_from(other.as_str()).is_ok());
+    }
+
+    /// 객체 경로는 `-`를 받지 않으므로 조직 이름의 `-`는 `_`로 쓴다.
+    #[test]
+    fn the_base_name_and_object_path_follow_the_bus_grammar() {
+        assert!(zbus::names::WellKnownName::try_from(BASE_NAME).is_ok());
+        assert!(
+            zbus::ObjectPath::try_from(OBJECT_PATH).is_ok(),
+            "{OBJECT_PATH}"
+        );
     }
 
     #[test]
