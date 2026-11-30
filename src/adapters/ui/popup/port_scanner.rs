@@ -1107,12 +1107,15 @@ fn header_tag_text(props: &PortScannerProps<'_>) -> Option<String> {
     }
 }
 
-/// egui 팝업처럼 열 선택기가 열린 동안은 같은 레이어(포트 창)의 tooltip 을 붙이지 않는다. 선택기 도우미는 egui 의
-/// 레이어 팝업 목록에 오르지 못하므로 머리 버튼과 본문 tooltip 이 모두 이 함수로 붙인다. 선택기 id 는 창 레이어로
-/// 정해 본문에서도 같은 id 를 읽는다.
+/// egui 팝업처럼 열 선택기나 상태 필터가 열린 동안은 같은 레이어(포트 창)의 tooltip 을 붙이지 않는다. 두 팝오버의
+/// 도우미는 egui 의 레이어 팝업 목록에 오르지 못하므로 머리 버튼과 본문 tooltip 이 모두 이 함수로 붙인다. 선택기 id 는
+/// 창 레이어로 정해 본문에서도 같은 id 를 읽는다.
 fn hover_text(resp: egui::Response, text: impl Into<egui::WidgetText>) -> egui::Response {
     let chooser = egui::Id::new(COLUMN_CHOOSER_POPUP_ID).with(resp.layer_id);
-    let open = resp.ctx.memory(|m| m.is_popup_open(chooser));
+    let state_filter = egui::Id::new(STATE_FILTER_POPUP_ID);
+    let open = resp
+        .ctx
+        .memory(|m| m.is_popup_open(chooser) || m.is_popup_open(state_filter));
     if open { resp } else { resp.on_hover_text(text) }
 }
 
@@ -1373,12 +1376,13 @@ fn draw_state_filter(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<
     }
 
     let mut applied: Option<PortScannerAction> = None;
+    // 필터 Area 는 Tab 대상이 아니다. 버튼 다음 Tab 이 바로 첫 상태 체크박스로 간다. 열린 동안 창의 tooltip 은
+    // `hover_text` 가 숨긴다.
     tasty_egui_theme::with_popover_frame(ui, th, |ui| {
-        egui::popup::popup_above_or_below_widget(
+        tasty_egui_theme::popup_below_widget_unfocused(
             ui,
             popup_id,
             &btn,
-            egui::AboveOrBelow::Below,
             egui::PopupCloseBehavior::CloseOnClickOutside,
             |ui| {
                 ui.set_min_width(th.port_state_menu_min_width().value());
