@@ -138,7 +138,7 @@ egui 는 `egui::Order` enum(`Background` / `Middle` / `Foreground` / `Tooltip` /
 - `banner_layer` 를 부모로, `status_bar`/각 pane 의 `tab_bar` 를 자식으로 묶어 **Banner < {상태바, 탭바}** 를 등록 시점과 무관하게 고정한다.
 - `set_sublayer` 는 **1단 들여쓰기만** 지원한다. parent 가 다른 sublayer 의 child 이면 동작이 egui 문서상 unspecified 다(실측: `Areas::end_pass` 가 `sublayers` HashMap 을 순회하는 순서에 좌우돼 비결정적으로 깨질 수 있음). 그래서 다른 그룹을 이 체인에 엮지 않는다.
 
-**Modifier-hint < Popup** 은 팝업 관리자(`PopupManager::draw`)가 정한다. 포커스를 받지 않는 팝업(modifier-hint·복원 안내)을 그리기 순서 맨 앞에 두고 `restack_layers` 로 egui 순서를 맞춘다. egui 는 누른 영역을 맨 위로 올리므로, 포커스를 받지 않는 팝업을 누른 프레임에는 모든 팝업 레이어를 함께 올려 순서를 지킨다. modifier-hint 는 사용자가 modifier 를 처음 누르는 프레임에야 등록되므로 배너보다 늘 늦게 등록되고, 안정 정렬에서 배너 위에 남는다.
+**Modifier-hint < Popup** 은 팝업 관리자(`PopupManager::draw`)가 정한다. 포커스를 받지 않는 팝업(modifier-hint·복원 안내)을 그리기 순서 맨 앞에 두고 `restack_layers` 로 egui 순서를 맞춘다. egui 는 누른 영역을 맨 위로 올리므로, 포커스를 받지 않는 팝업을 누른 프레임에는 모든 팝업 레이어를 함께 올려 순서를 지킨다. 덮는 범위를 막는 레이어를 누른 프레임과, 팝업 상자 안이지만 콘텐츠 Area 밖(제목줄·테두리 띠)을 누른 프레임도 같다. 그 자리는 egui가 상자 아래 막는 레이어를 누른 영역으로 보고 올리므로, 함께 올리지 않으면 막는 레이어가 본문을 덮어 본문이 포인터를 받지 못한다. modifier-hint 는 사용자가 modifier 를 처음 누르는 프레임에야 등록되므로 배너보다 늘 늦게 등록되고, 안정 정렬에서 배너 위에 남는다.
 
 결과적으로 Banner(5) < {상태바·탭바}(4) < Modifier-hint(2b) < Popup(2) 이 재현된다. Modal(1)은 별도 OS 창이라 범위 밖, Divider/Terminal(6/7)은 다른 `Order` tier 라 범위 밖이다.
 
