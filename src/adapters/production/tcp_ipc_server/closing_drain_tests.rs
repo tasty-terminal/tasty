@@ -185,7 +185,7 @@ fn a_refusal_drains_a_client_that_already_closed_its_write_side() {
     std::thread::sleep(Duration::from_millis(100));
     let probe = server_side.try_clone().expect("clone");
 
-    super::closing_drain::drain_before_close(&mut server_side);
+    super::closing_drain::drain_before_close(&mut server_side, "oversize");
 
     probe.set_nonblocking(true).expect("nonblocking");
     let mut b = [0u8; 1];

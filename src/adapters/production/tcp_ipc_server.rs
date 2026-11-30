@@ -1004,7 +1004,7 @@ impl TcpIpcServer {
         if let Err(e) = flush_result {
             tracing::debug!("IPC oversize refusal flush failed for {peer:?}: {e}");
         }
-        closing_drain::close_after_refusal(writer);
+        closing_drain::close_after_refusal(writer, "oversize");
     }
 
     /// 첫 줄 기한 만료를 알리고 연결을 끝낸다. 미완성 줄이므로 id는 null이다.

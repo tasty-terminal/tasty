@@ -98,6 +98,6 @@ impl TcpIpcServer {
             ),
         );
         Self::write_final_line(writer, &resp, peer);
-        super::closing_drain::close_after_refusal(writer);
+        super::closing_drain::close_after_refusal(writer, "first-line");
     }
 }
