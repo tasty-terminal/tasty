@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Canonical line/fill icon set (SVG single source) shared by host, gallery, and plugin build-time bake"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 # 플러그인 build.rs는 SVG만 읽으므로 egui를 기본 의존성에 넣지 않는다.

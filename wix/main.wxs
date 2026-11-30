@@ -235,7 +235,7 @@
         <Icon Id='ProductIcon.ico' SourceFile='assets\icons\icon.ico'/>
         <Property Id='ARPPRODUCTICON' Value='ProductIcon.ico' />
 
-        <Property Id='ARPHELPLINK' Value='https://github.com/zilhak/tasty'/>
+        <Property Id='ARPHELPLINK' Value='https://github.com/tasty-terminal/tasty'/>
 
         <UI>
             <UIRef Id='WixUI_FeatureTree'/>

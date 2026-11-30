@@ -8,7 +8,7 @@ version = "0.1.2-poc"
 edition = "2024"
 license = "MIT"
 description = "POC: Host-side WASM (wasi-preview2 component) runtime for Tasty plugins. Excluded from main workspace."
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 publish = false
 
 # 메인 workspace에서 제외한 WASM 실행 실험. 자체 Cargo.lock을 사용한다.

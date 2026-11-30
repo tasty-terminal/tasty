@@ -4,7 +4,7 @@ version = "0.1.4"
 edition = "2024"
 license = "MIT"
 description = "Tasty plugin manager — host-side process lifecycle, IPC routing, manifest registry"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

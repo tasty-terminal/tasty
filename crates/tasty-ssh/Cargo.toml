@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "System-ssh delegation for Tasty — ssh process spawn, tunnel lifecycle, remote port discovery, backoff and cancellation"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 # Workspace crates

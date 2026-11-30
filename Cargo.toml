@@ -47,7 +47,7 @@ edition = "2024"
 authors = ["zilhak <zilhak1@gmail.com>"]
 license = "MIT"
 description = "Cross-platform GPU-accelerated terminal emulator for AI coding agents"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [package.metadata.deb]
 maintainer = "zilhak <zilhak1@gmail.com>"

@@ -4,7 +4,7 @@ version = "0.1.22"
 edition = "2024"
 license = "MIT"
 description = "SDK for writing external Tasty plugins (handshake, runtime, UI builder helpers)"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 tasty-plugin-protocol = { path = "../tasty-plugin-protocol" }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "OS-native surface of tasty — crash/hang reports, native context menu, tray, jump list, window chrome, screen capture, macOS permissions"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 # App/View에는 의존하지 않는다. OS 신호의 앱 동작은 호출자가 정한다.

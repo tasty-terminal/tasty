@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Tasty attach stream control messages, capability names and workspace descriptor wire types"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 # 다른 client가 데스크톱 의존 없이 쓰도록 serde 수준만 받는다.
 # 허용 범위는 crates/tasty-attach-protocol/tests/dependency_closure.rs가 지킨다.

@@ -119,7 +119,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "git config failed" }
           git -C $dir config core.eol lf
           if ($LASTEXITCODE -ne 0) { throw "git config failed" }
-          git -C $dir fetch -q --depth 1 https://github.com/zilhak/tasty-page.git $commit
+          git -C $dir fetch -q --depth 1 https://github.com/tasty-terminal/tasty-page.git $commit
           if ($LASTEXITCODE -ne 0) { throw "tasty-page fetch failed" }
           git -C $dir checkout -q --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw "tasty-page checkout failed" }

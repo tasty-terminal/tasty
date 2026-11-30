@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Tasty child-process reaper — binds spawned children (terminal shells) to the host lifetime so they can't orphan on abnormal exit"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 tracing = "0.1"

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Read-only git2 wrapper (repo discovery, status/log/diff/worktrees) shared by the host core (remote attach git query) and the official git-viewer plugin (local)."
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 anyhow = "1"

@@ -35,7 +35,7 @@ if [ "$head" != "$commit" ] || [ "$autocrlf" != false ]; then
     git -C "$dir" config core.autocrlf false
     git -C "$dir" config core.eol lf
     if [ "$head" != "$commit" ]; then
-        git -C "$dir" fetch -q --depth 1 https://github.com/zilhak/tasty-page.git "$commit"
+        git -C "$dir" fetch -q --depth 1 https://github.com/tasty-terminal/tasty-page.git "$commit"
         git -C "$dir" checkout -q -f --detach FETCH_HEAD
     else
         # 옛 설정으로 줄 끝을 바꿔 쓴 파일을 지금 설정으로 다시 쓴다.

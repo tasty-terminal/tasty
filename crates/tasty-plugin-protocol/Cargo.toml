@@ -4,7 +4,7 @@ version = "0.2.16"
 edition = "2024"
 license = "MIT"
 description = "Wire types shared between Tasty host and external plugins (UI tree DSL, JSON-RPC envelope)"
-repository = "https://github.com/zilhak/tasty"
+repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
