@@ -47,6 +47,8 @@ done
 EXPECTED_PARENT="$(git -C "$repo" rev-parse --show-toplevel)"
 EXPECTED_FIXTURE="$fixture"
 export EXPECTED_PARENT EXPECTED_FIXTURE
+# B.7은 넘겨받은 디자인 정본 경로가 있으면 받지 않는다. 대역 cargo는 이 경로를 읽지 않는다.
+export TASTY_PAGE_DIR="$fixture/design-source"
 export PATH="$fixture/bin:$PATH"
 # Only this disposable repository is ever exported as the hook's Git context.
 export GIT_DIR="$repo/.git" GIT_COMMON_DIR="$repo/.git" GIT_WORK_TREE="$repo"

@@ -2,8 +2,11 @@
 # push할 커밋의 플러그인 버전을 확인한 뒤 CI의 빠른 스크립트 검사와 빌드·문서·소스 가드를 검사한다.
 # 설치: git config core.hooksPath .githooks
 # 검사별 실행 방법: docs/dev-guide/git-hooks.md
+# 공용 git 디렉터리에 hooks/pre-push.remote가 있으면 검사를 그 확장에 맡기고 결과 줄로 판정한다(R.1).
 set -e -o pipefail
 
+# 결과 줄에 적을 훅 파일이다. 작업 디렉터리를 옮기기 전에 절대 경로로 바꾼다.
+HOOK_FILE="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 # Git exports repository-local paths to hooks; do not leak them into synthetic repos.
@@ -14,6 +17,8 @@ yellow() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
 
 FAIL=0
 STARTED=$SECONDS
+# 실행한 검사의 "ID 종료코드"를 순서대로 모은다. 결과 줄(PRE_PUSH_ITEM)로 찍는다.
+ITEM_RESULTS=()
 LOG_ROOT="$(git rev-parse --git-path hook-logs)"
 mkdir -p "$LOG_ROOT"
 LOG_DIR="$(mktemp -d "$LOG_ROOT/pre-push.XXXXXX")"
@@ -34,18 +39,86 @@ run_check() {
     ) > "$LOG_DIR/$id.log" 2>&1; then
         green "통과: $title ($((SECONDS - started))초)"
         printf '통과: %s (%s초)\n' "$title" "$((SECONDS - started))" >> "$SUMMARY"
+        ITEM_RESULTS+=("$id 0")
     else
         rc=$?
         tail -60 "$LOG_DIR/$id.log" >&2
         red "실패: $title ($((SECONDS - started))초, 종료 코드 $rc). 전체 로그: $LOG_DIR/$id.log"
         printf '실패: %s (%s초)\n' "$title" "$((SECONDS - started))" >> "$SUMMARY"
+        ITEM_RESULTS+=("$id $rc")
         FAIL=1
     fi
+}
+
+# 원격 확장이 이 훅을 부를 때 넘기는 요청 ID. 결과 줄에 그대로 적어 이번 요청의 결과임을 밝힌다.
+# 검사를 건너뛰게 하는 값이 아니다. 형식이 틀리면 검사를 시작하지 않는다.
+REQUEST_ID=none
+if [ -n "${PRE_PUSH_REQUEST_ID:-}" ]; then
+    if ! [[ "$PRE_PUSH_REQUEST_ID" =~ ^[0-9a-f]{32}$ ]]; then
+        red "PRE_PUSH_REQUEST_ID는 16진수 32자리여야 합니다: $PRE_PUSH_REQUEST_ID"
+        exit 1
+    fi
+    REQUEST_ID="$PRE_PUSH_REQUEST_ID"
+fi
+
+# 작업 트리가 커밋과 같은지 본다. 1 같음, 0 다름, unknown 조회 실패.
+# 무시 파일(빌드 캐시 등)은 허용한다. 추적·미추적 변경, 인덱스 플래그, 미병합, sparse checkout은 다름이다.
+worktree_clean() {
+    local st v u sp flags
+    git rev-parse --verify -q HEAD >/dev/null 2>&1 || { echo unknown; return 0; }
+    st="$(git --no-optional-locks status --porcelain --untracked-files=all 2>/dev/null)" || { echo unknown; return 0; }
+    v="$(git ls-files -v 2>/dev/null)" || { echo unknown; return 0; }
+    u="$(git ls-files -u 2>/dev/null)" || { echo unknown; return 0; }
+    sp="$(git config --bool core.sparseCheckout 2>/dev/null || true)"
+    flags="$(printf '%s\n' "$v" | grep -cE '^([a-z]|S) ' || true)"
+    if [ -z "$st" ] && [ -z "$u" ] && [ "$flags" = 0 ] && [ "$sp" != true ]; then
+        echo 1
+    else
+        echo 0
+    fi
+}
+
+# 검사 뒤에도 HEAD가 그대로이고 추적 파일이 바뀌지 않았는지 본다.
+worktree_unchanged() {
+    local head st
+    head="$(git --no-replace-objects rev-parse --verify -q HEAD 2>/dev/null)" || { echo unknown; return 0; }
+    st="$(git --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null)" || { echo unknown; return 0; }
+    if [ "$head" = "$START_SHA" ] && [ -z "$st" ]; then echo 1; else echo 0; fi
+}
+
+# ref 줄 묶음의 지문. 빈 줄을 빼고 정렬한 뒤 Git blob 해시로 낸다. 줄이 없으면 none.
+refs_digest() {
+    local lines
+    lines="$(printf '%s\n' "$1" | grep -v '^$' | LC_ALL=C sort || true)"
+    if [ -z "$lines" ]; then
+        echo none
+        return 0
+    fi
+    printf '%s\n' "$lines" | git hash-object --stdin 2>/dev/null || echo unknown
+}
+
+# 검사를 시작하기 전의 HEAD·트리·훅·작업 트리 상태. 읽지 못한 값은 unknown이다(원격 대조에서 거절된다).
+START_SHA="$(git --no-replace-objects rev-parse --verify -q HEAD 2>/dev/null)" || START_SHA=unknown
+START_TREE="$(git --no-replace-objects rev-parse --verify -q 'HEAD^{tree}' 2>/dev/null)" || START_TREE=unknown
+HOOK_BLOB="$(git hash-object --no-filters -- "$HOOK_FILE" 2>/dev/null)" || HOOK_BLOB=unknown
+START_CLEAN="$(worktree_clean)"
+
+# 기계 판독 결과 줄. key=value를 공백으로 나눠 한 줄에 쓴다. 각 검사의 출력은 검사별 로그 파일로 가고
+# 이 줄은 훅만 stdout에 찍는다. 원격 확장은 이번 요청 ID가 붙은 줄만 가져간다.
+print_result_lines() {
+    local entry
+    for entry in "${ITEM_RESULTS[@]}"; do
+        printf 'PRE_PUSH_ITEM req=%s sha=%s id=%s rc=%s\n' "$REQUEST_ID" "$START_SHA" "${entry% *}" "${entry#* }"
+    done
+    printf 'PRE_PUSH_RESULT req=%s sha=%s tree=%s hook=%s refs=%s clean=%s after=%s items=%s rc=%s\n' \
+        "$REQUEST_ID" "$START_SHA" "$START_TREE" "$HOOK_BLOB" "$(refs_digest "$PUSH_REFS")" \
+        "$START_CLEAN" "$(worktree_unchanged)" "${#ITEM_RESULTS[@]}" "$FAIL"
 }
 
 finish() {
     printf '\npush 전 검사 결과 (총 %s초)\n' "$((SECONDS - STARTED))"
     cat "$SUMMARY"
+    print_result_lines
     if [ "$FAIL" -ne 0 ]; then
         red "push를 중단했습니다. 실패한 항목을 수정하고 커밋한 뒤 다시 push해 주세요."
         return 1
@@ -55,6 +128,7 @@ finish() {
 
 GIT_NULL_SHA=0000000000000000000000000000000000000000
 PUSH_REMOTE="${1:-origin}"
+PUSH_URL="${2:-}"
 PUSH_REFS=""
 PUSH_INVOKED_BY_GIT=0
 # Git이 전달하는 ref 목록은 두 검사에서 함께 사용한다. 직접 실행할 때는 stdin을 기다리지 않는다.
@@ -104,22 +178,11 @@ EOF
     return "$failed"
 }
 
-if [ "$PUSH_INVOKED_BY_GIT" -eq 1 ]; then
-    if [ -z "$PUSH_REFS" ]; then
-        green "push할 변경 사항이 없어 검사를 생략합니다."
-        exit 0
-    fi
-    run_check B.9 '플러그인 버전' check_published_plugin_version
-    if [ "$FAIL" -ne 0 ]; then
-        yellow '커밋 검사에 실패해 빌드 검사는 실행하지 않습니다.'
-        finish
-        exit 1
-    fi
-else
-    yellow '생략: 플러그인 버전 — 직접 실행했으므로 Git의 원격 ref 정보가 없습니다.'
-    yellow '직접 검사: bash scripts/check-plugin-version-bump.sh --range <원격 커밋> HEAD'
-    printf '생략: 플러그인 버전 — Git의 ref 정보 없음\n' >> "$SUMMARY"
+if [ "$PUSH_INVOKED_BY_GIT" -eq 1 ] && [ -z "$PUSH_REFS" ]; then
+    green "push할 변경 사항이 없어 검사를 생략합니다."
+    exit 0
 fi
+
 
 # ─
 # B.11  CI 스크립트 검사가 쓰는 판정기(문자열 마스킹·test 전용 코드 제외) 빌드
@@ -226,6 +289,288 @@ run_build_items() {
         run_check "$id" "$title" "$fn"
     done
 }
+
+# ─
+# R.1  원격 확장 위임
+# 공용 git 디렉터리의 hooks/pre-push.remote가 있으면 아래 검사를 이 머신에서 돌리지 않고 확장에 맡긴다.
+# 확장은 push할 커밋마다 그 커밋의 이 훅을 다른 곳에서 돌리고, 훅은 돌아온 결과 줄을 대조해 판정한다.
+# 확장이 없으면 같은 목록을 이 머신에서 돈다. 호출 꼴과 판정 조건: docs/dev-guide/git-hooks.md#원격-확장-위임
+REMOTE_EXT=""
+# 0 확장 있음, 1 확장 없음(로컬 실행), 2 거절할 상태(이유를 출력한다)
+detect_remote_extension() {
+    local common required
+    if ! common="$(git rev-parse --git-common-dir 2>/dev/null)" || [ -z "$common" ]; then
+        red "공용 git 디렉터리를 찾지 못해 원격 확장 설치 여부를 판단할 수 없습니다."
+        return 2
+    fi
+    case "$common" in
+        /*) ;;
+        *) common="$REPO_ROOT/$common" ;;
+    esac
+    REMOTE_EXT="$common/hooks/pre-push.remote"
+    if [ -e "$REMOTE_EXT" ] || [ -L "$REMOTE_EXT" ]; then
+        if [ "$REQUEST_ID" != none ]; then
+            red "원격 확장이 맡긴 실행인데 여기에도 원격 확장이 있습니다: $REMOTE_EXT. 위임이 되풀이되지 않게 중단합니다."
+            return 2
+        fi
+        if ! [ -f "$REMOTE_EXT" ] || ! [ -x "$REMOTE_EXT" ]; then
+            red "원격 확장 파일이 있지만 실행할 수 있는 파일이 아닙니다: $REMOTE_EXT"
+            return 2
+        fi
+        return 0
+    fi
+    required="$(git config --get tasty.prePushRemote 2>/dev/null || true)"
+    if [ "$required" = required ]; then
+        red "tasty.prePushRemote=required인데 원격 확장이 없습니다: $REMOTE_EXT"
+        return 2
+    fi
+    return 1
+}
+
+# Git이 넘긴 ref 줄을 커밋 기준으로 바꾼다. 결과: NORM_REFS(삭제 아닌 줄), DELETE_REFS, CHECK_SHAS.
+normalize_push_refs() {
+    local local_ref local_sha remote_ref remote_sha commit base seen
+    NORM_REFS=""; DELETE_REFS=""; CHECK_SHAS=()
+    while read -r local_ref local_sha remote_ref remote_sha; do
+        [ -n "${local_ref:-}" ] || continue
+        if [ "$local_sha" = "$GIT_NULL_SHA" ]; then
+            DELETE_REFS="$DELETE_REFS$local_ref $local_sha $remote_ref $remote_sha"$'\n'
+            continue
+        fi
+        if ! commit="$(git --no-replace-objects rev-parse --verify -q "$local_sha^{commit}" 2>/dev/null)"; then
+            red "$local_ref: push할 객체 ${local_sha}를 커밋으로 풀 수 없어 검사할 수 없습니다."
+            return 1
+        fi
+        base="$remote_sha"
+        if [ "$remote_sha" != "$GIT_NULL_SHA" ] \
+            && ! base="$(git --no-replace-objects rev-parse --verify -q "$remote_sha^{commit}" 2>/dev/null)"; then
+            red "$remote_ref: 원격 커밋 ${remote_sha}를 로컬에서 찾을 수 없습니다."
+            red "git fetch $PUSH_REMOTE 후 다시 시도해 주세요. 얕은 복제라면 git fetch --unshallow가 필요합니다."
+            return 1
+        fi
+        NORM_REFS="$NORM_REFS$local_ref $commit $remote_ref $base"$'\n'
+        for seen in "${CHECK_SHAS[@]}"; do
+            [ "$seen" != "$commit" ] || continue 2
+        done
+        CHECK_SHAS+=("$commit")
+    done <<REFS
+$PUSH_REFS
+REFS
+}
+
+# 커밋 하나에 해당하는 정규화 ref 줄.
+refs_of() {
+    local sha="$1" local_ref local_sha remote_ref remote_sha
+    while read -r local_ref local_sha remote_ref remote_sha; do
+        [ -n "${local_ref:-}" ] && [ "$local_sha" = "$sha" ] || continue
+        printf '%s %s %s %s\n' "$local_ref" "$local_sha" "$remote_ref" "$remote_sha"
+    done <<REFS
+$NORM_REFS
+REFS
+}
+
+# ref 줄이 있는 커밋은 B.9부터, 없는 커밋(직접 실행·삭제만)은 빌드 항목만 기대한다.
+expected_items_for() {
+    local item ids=""
+    [ -z "$(refs_of "$1")" ] || ids="B.9"
+    for item in "${BUILD_ITEMS[@]}"; do
+        ids="${ids:+$ids }${item%%|*}"
+    done
+    printf '%s\n' "$ids"
+}
+
+HEX_ID='[0-9a-f]{40}([0-9a-f]{24})?'
+
+# 결과 파일의 모든 줄이 이번 요청의 올바른 줄이고 요청한 커밋에 속하는지 본다.
+verify_result_file_lines() {
+    local file="$1" line n=0 sha seen ok
+    local item_re="^PRE_PUSH_ITEM req=$REQUEST_ID sha=($HEX_ID) id=[A-Z]\.[0-9]+ rc=[0-9]+\$"
+    local result_re="^PRE_PUSH_RESULT req=$REQUEST_ID sha=($HEX_ID) tree=$HEX_ID hook=$HEX_ID refs=($HEX_ID|none) clean=(1|0|unknown) after=(1|0|unknown) items=[0-9]+ rc=[0-9]+\$"
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        if [[ "$line" =~ $item_re ]] || [[ "$line" =~ $result_re ]]; then
+            sha="${BASH_REMATCH[1]}"
+        else
+            echo "결과 파일 ${n}번째 줄이 이번 요청의 결과 줄 형식이 아니다: $line"
+            return 1
+        fi
+        ok=0
+        for seen in "${CHECK_SHAS[@]}"; do
+            [ "$seen" != "$sha" ] || ok=1
+        done
+        if [ "$ok" -ne 1 ]; then
+            echo "결과 파일에 요청하지 않은 커밋의 줄이 있다: $sha"
+            return 1
+        fi
+    done < "$file"
+}
+
+# 한 커밋의 결과를 대조한다. 어긋난 이유를 출력하고 1을 돌려준다.
+verify_remote_result() {
+    local file="$1" sha="$2" lines count want_tree want_ids want_refs got_ids="" bad_rc=0 failed=""
+    local field tree="" hook="" refs="" clean="" after="" items="" rc="" tag id item_rc
+    lines="$(grep -E "^PRE_PUSH_RESULT req=$REQUEST_ID sha=$sha " "$file" || true)"
+    count="$(printf '%s' "$lines" | grep -c '^' || true)"
+    if [ "$count" -ne 1 ]; then
+        echo "$sha: 결과 줄이 ${count}개다(1개여야 한다)."
+        return 1
+    fi
+    for field in $lines; do
+        case "$field" in
+            tree=*) tree="${field#tree=}" ;;
+            hook=*) hook="${field#hook=}" ;;
+            refs=*) refs="${field#refs=}" ;;
+            clean=*) clean="${field#clean=}" ;;
+            after=*) after="${field#after=}" ;;
+            items=*) items="${field#items=}" ;;
+            rc=*) rc="${field#rc=}" ;;
+        esac
+    done
+    want_tree="$(git --no-replace-objects rev-parse --verify -q "$sha^{tree}" 2>/dev/null)" || want_tree=""
+    if [ -z "$want_tree" ] || [ "$tree" != "$want_tree" ]; then
+        echo "$sha: 검사한 트리($tree)가 push할 커밋의 트리(${want_tree:-읽지 못함})와 다르다."
+        return 1
+    fi
+    if [ "$hook" != "$HOOK_BLOB" ]; then
+        echo "$sha: 원격이 돌린 훅($hook)이 지금 도는 훅($HOOK_BLOB)과 다르다."
+        return 1
+    fi
+    want_refs="$(refs_digest "$(refs_of "$sha")")"
+    if [ "$refs" != "$want_refs" ]; then
+        echo "$sha: 원격이 받은 ref 줄의 지문($refs)이 이번 push의 ref 줄 지문($want_refs)과 다르다."
+        return 1
+    fi
+    if [ "$clean" != 1 ] || [ "$after" != 1 ]; then
+        echo "$sha: 원격 작업 트리가 검사 전후로 커밋과 같지 않았다(clean=$clean after=$after)."
+        return 1
+    fi
+    while read -r tag _ field id item_rc; do
+        [ "$tag" = PRE_PUSH_ITEM ] || continue
+        got_ids="${got_ids:+$got_ids }${id#id=}"
+        if [ "$item_rc" != rc=0 ]; then
+            bad_rc=1
+            failed="${failed:+$failed }${id#id=}(${item_rc})"
+        fi
+    done <<ITEMS
+$(grep -E "^PRE_PUSH_ITEM req=$REQUEST_ID sha=$sha " "$file" || true)
+ITEMS
+    if [ "$bad_rc" -ne 0 ] || [ "$rc" != 0 ]; then
+        echo "$sha: 실패한 검사가 있다(${failed:-항목 줄 모두 rc=0}, 결과 줄 rc=$rc). 위 원격 출력과 로그를 확인해 주세요."
+        return 1
+    fi
+    want_ids="$(expected_items_for "$sha")"
+    if [ "$got_ids" != "$want_ids" ]; then
+        echo "$sha: 실행한 검사 [$got_ids]가 이 훅의 목록 [$want_ids]과 다르다."
+        return 1
+    fi
+    if [ "$items" != "$(wc -w <<< "$want_ids" | tr -d ' ')" ]; then
+        echo "$sha: 결과 줄의 검사 수($items)가 목록의 검사 수와 다르다."
+        return 1
+    fi
+}
+
+run_remote_checks() {
+    local results="$LOG_DIR/remote-results.txt" sha want reason rc=0 saved_refs
+    normalize_push_refs || return 1
+    if [ -n "$DELETE_REFS" ]; then
+        # 삭제할 ref는 B.9가 생략을 기록한다. 이 갈래는 빌드 도구를 부르지 않는다.
+        saved_refs="$PUSH_REFS"
+        PUSH_REFS="$DELETE_REFS"
+        run_check B.9 '플러그인 버전' check_published_plugin_version
+        PUSH_REFS="$saved_refs"
+        [ "$FAIL" -eq 0 ] || return 1
+    fi
+    if [ "${#CHECK_SHAS[@]}" -eq 0 ]; then
+        sha="$(git --no-replace-objects rev-parse --verify -q HEAD 2>/dev/null)" || sha=""
+        if [ -z "$sha" ]; then
+            red "HEAD를 읽지 못해 원격 검사에 넘길 커밋이 없습니다."
+            return 1
+        fi
+        CHECK_SHAS=("$sha")
+    fi
+    if [ "$HOOK_BLOB" = unknown ]; then
+        red "실행 중인 훅 파일의 해시를 읽지 못했습니다: $HOOK_FILE"
+        return 1
+    fi
+    for sha in "${CHECK_SHAS[@]}"; do
+        want="$(git --no-replace-objects rev-parse --verify -q "$sha:.githooks/pre-push" 2>/dev/null)" || want=""
+        if [ "$want" != "$HOOK_BLOB" ]; then
+            red "$sha의 .githooks/pre-push(${want:-없음})가 지금 도는 훅($HOOK_FILE, $HOOK_BLOB)과 다릅니다."
+            red "훅을 바꾼 커밋은 그 훅이 도는 작업 트리에서 push하고, 훅 판이 다른 커밋은 나눠서 push해 주세요."
+            return 1
+        fi
+    done
+    if ! REQUEST_ID="$(od -An -tx1 -N16 /dev/urandom 2>/dev/null | tr -d ' \n')" \
+        || ! [[ "$REQUEST_ID" =~ ^[0-9a-f]{32}$ ]]; then
+        red "요청 ID를 만들지 못했습니다."
+        return 1
+    fi
+    yellow "원격 확장에 검사를 맡깁니다: $REMOTE_EXT (커밋 ${#CHECK_SHAS[@]}개, 요청 $REQUEST_ID)"
+    : > "$results"
+    (
+        while IFS= read -r name; do
+            [ -z "$name" ] || unset "$name"
+        done <<< "$GIT_LOCAL_ENV_VARS"
+        cd "$REPO_ROOT" || exit 1
+        printf '%s' "$NORM_REFS" | "$REMOTE_EXT" "$results" "$REQUEST_ID" "$PUSH_REMOTE" "$PUSH_URL" "${CHECK_SHAS[@]}"
+    ) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        red "원격 확장이 실패했습니다(종료 코드 $rc. 전송 실패나 원격 칸 없음 등)."
+        printf '실패: 원격 확장 (종료 코드 %s)\n' "$rc" >> "$SUMMARY"
+        return 1
+    fi
+    if [ ! -f "$results" ]; then
+        red "원격 확장이 결과 파일을 남기지 않았습니다: $results"
+        return 1
+    fi
+    if ! reason="$(verify_result_file_lines "$results")"; then
+        red "실패: 원격 결과 — $reason"
+        printf '실패: 원격 결과 파일\n' >> "$SUMMARY"
+        red "원격 결과 파일: $results"
+        return 1
+    fi
+    for sha in "${CHECK_SHAS[@]}"; do
+        if reason="$(verify_remote_result "$results" "$sha")"; then
+            green "통과: 원격 검사 $sha"
+            printf '통과: 원격 검사 %s\n' "$sha" >> "$SUMMARY"
+        else
+            red "실패: 원격 검사 — $reason"
+            printf '실패: 원격 검사 %s\n' "$sha" >> "$SUMMARY"
+            rc=1
+        fi
+    done
+    [ "$rc" -eq 0 ] || red "원격 결과 파일: $results"
+    return "$rc"
+}
+
+ext_rc=0
+detect_remote_extension || ext_rc=$?
+if [ "$ext_rc" -ne 1 ]; then
+    if [ "$ext_rc" -eq 0 ] && run_remote_checks; then
+        printf '\npush 전 검사 결과 (총 %s초)\n' "$((SECONDS - STARTED))"
+        cat "$SUMMARY"
+        green "원격 확장이 돌린 push 전 검사를 모두 통과했습니다."
+        exit 0
+    fi
+    printf '\npush 전 검사 결과 (총 %s초)\n' "$((SECONDS - STARTED))"
+    cat "$SUMMARY"
+    red "push를 중단했습니다. 위 원격 검사 결과를 확인하고 다시 push해 주세요."
+    exit 1
+fi
+
+if [ "$PUSH_INVOKED_BY_GIT" -eq 1 ]; then
+    run_check B.9 '플러그인 버전' check_published_plugin_version
+    if [ "$FAIL" -ne 0 ]; then
+        yellow '커밋 검사에 실패해 빌드 검사는 실행하지 않습니다.'
+        run_build_items
+finish
+        exit 1
+    fi
+else
+    yellow '생략: 플러그인 버전 — 직접 실행했으므로 Git의 원격 ref 정보가 없습니다.'
+    yellow '직접 검사: bash scripts/check-plugin-version-bump.sh --range <원격 커밋> HEAD'
+    printf '생략: 플러그인 버전 — Git의 ref 정보 없음\n' >> "$SUMMARY"
+fi
 
 run_build_items
 finish

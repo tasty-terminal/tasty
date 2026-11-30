@@ -101,7 +101,7 @@ const HOOK_STEPS: &[(&str, &[&str])] = &[
         "pre-push",
         &[
             "B.4", "B.6", "B.7", "B.8", "B.9", "B.10", "B.11", "B.12", "B.13", "B.14", "B.15",
-            "B.16", "B.17", "B.18", "B.19",
+            "B.16", "B.17", "B.18", "B.19", "R.1",
         ],
     ),
 ];
@@ -269,6 +269,8 @@ git() {
         'rev-parse --show-toplevel') printf '%s\n' "$HOOK_FIXTURE" ;;
         'rev-parse --local-env-vars') command git rev-parse --local-env-vars ;;
         'rev-parse --git-path hook-logs') printf '%s/logs\n' "$HOOK_FIXTURE" ;;
+        # 원격 확장이 없는 공용 git 디렉터리. 훅은 이 머신에서 검사를 돈다.
+        'rev-parse --git-common-dir') printf '%s/common\n' "$HOOK_FIXTURE" ;;
         cat-file*) return 0 ;;
         *) return 99 ;;
     esac
@@ -304,6 +306,8 @@ cargo() {
         .env("HOOK_CARGO_FAIL_ARGS", failing_cargo.unwrap_or(""))
         .env("HOOK_SCRIPT_RC", cargo_rc.to_string())
         .env("HOOK_SOURCE_GUARD_OUTPUT", source_guard_output)
+        // B.7은 넘겨받은 디자인 정본 경로가 있으면 받지 않는다. 대역 cargo는 이 경로를 읽지 않는다.
+        .env("TASTY_PAGE_DIR", hook_path(&root.join("design-source")))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -521,6 +525,31 @@ fn pre_push_checks_do_not_inherit_the_pushing_repository_environment() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// 원격 확장 위임(R.1)을 일회용 저장소의 실제 Git으로 확인한다. 확장 대역이 push할 커밋을 복제해
+/// 그 커밋의 훅을 돌리고, 결과를 하나씩 어긋나게 해 push가 막히는지 본다. 경우 목록은 스크립트에 있다.
+#[test]
+fn pre_push_delegates_to_the_remote_extension_and_checks_its_results() {
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("pre-push-remote");
+    let output = hook_bash_command()
+        .arg(hook_path(
+            &repo_root().join("scripts/tests/pre-push-remote.sh"),
+        ))
+        .arg(hook_path(&repo_root().join(".githooks/pre-push")))
+        .arg(hook_path(scratch.path()))
+        .env_remove("PRE_PUSH_REQUEST_ID")
+        .output()
+        .expect("run disposable remote delegation fixture");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "stdout={stdout}\nstderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // 스크립트가 일찍 끝나 경우를 건너뛰지 않았는지 통과 줄 수로 본다.
+    let passed = stdout.lines().filter(|l| l.starts_with("ok   ")).count();
+    assert!(passed >= 32, "통과한 경우가 {passed}개뿐이다:\n{stdout}");
 }
 
 /// 역병합·승격 merge 커밋만 허용하는 판정을 일회용 저장소의 실제 `git merge` 로 확인한다.
