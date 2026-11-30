@@ -77,11 +77,17 @@ pub(super) fn handle_ui_state(
     });
     #[cfg(not(feature = "gui"))]
     let attach_pending = serde_json::Value::Null;
-    // 그린 탐색기 칸마다 목록 상태. 시험이 권한 거부·읽기 오류 화면이 반영된 뒤에 조작하게 한다.
+    // 뷰가 캐시된 탐색기 surface마다, 그 뷰가 마지막으로 맞춘 내부 탭의 목록 상태. 시험이 권한 거부·읽기
+    // 오류 상태가 뷰에 반영된 뒤에 조작하게 한다. 같은 ID로 다른 kind로 바뀐 surface의 남은 뷰는 넣지 않는다.
     #[cfg(feature = "gui")]
     let explorer_load_states: serde_json::Map<String, serde_json::Value> = state
         .explorer_views
         .cached_surfaces()
+        .filter(|sid| {
+            engine
+                .find_surface_by_id(*sid)
+                .is_some_and(|surface| surface.kind == "explorer")
+        })
         .filter_map(|sid| {
             use crate::adapters::ui::surface::explorer::view::LoadState as L;
             let name = match state.explorer_views.get(sid)?.state {
@@ -379,6 +385,66 @@ mod tests {
             state.active_workspace_index(&engine)
         );
         assert!(result["keyboard_shortcuts_gated"].is_boolean(), "{result}");
+    }
+
+    /// Given 뷰가 캐시된 탐색기 surface, When ui.state 를 읽는다, Then 그 ID 의 목록 상태가 있다.
+    /// 같은 ID 를 터미널로 변환한 뒤에는 남은 뷰가 있어도 그 ID 가 빠진다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn explorer_load_states_drops_a_surface_converted_away_from_explorer() {
+        use tasty_core::DomainEvent as E;
+        let id = 700_201;
+        for converted in [false, true] {
+            let mut events = vec![
+                E::CategoryCreated {
+                    id: 0,
+                    name: "normal".into(),
+                    index: 0,
+                },
+                E::WorkspaceCreated {
+                    id,
+                    name: "Explorer".into(),
+                    category: 0,
+                    index: 0,
+                    pane: id,
+                },
+                E::TabCreated {
+                    id,
+                    pane: id,
+                    index: 0,
+                    name: "Explorer".into(),
+                    surface: tasty_core::SurfaceSpec {
+                        id,
+                        kind: "explorer".into(),
+                        data: None,
+                    },
+                },
+            ];
+            if converted {
+                events.push(E::SurfaceConverted {
+                    id,
+                    kind: "terminal".into(),
+                    data: None,
+                });
+            }
+            let (mut state, mut engine_session) =
+                crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
+            let panel = crate::model::ExplorerPanel::from_tabs(
+                id,
+                vec![crate::model::ExplorerTab::new(std::env::temp_dir())],
+                0,
+            );
+            state.explorer_views.get_or_init(&panel, None);
+            let engine = engine_session.borrow_mut();
+            let result = handle_ui_state(&state, &engine, serde_json::json!(1))
+                .result
+                .expect("성공 응답이어야 한다");
+            assert_eq!(
+                result["explorer_load_states"].get(id.to_string()).is_some(),
+                !converted,
+                "converted={converted}: {result}"
+            );
+        }
     }
 
     #[test]
