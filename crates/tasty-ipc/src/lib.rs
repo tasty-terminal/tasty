@@ -9,6 +9,7 @@ pub mod alias;
 pub mod caller;
 pub mod capability;
 pub mod client;
+pub mod connection_record;
 pub mod dispatch;
 pub mod explorer_op;
 pub mod file_download;

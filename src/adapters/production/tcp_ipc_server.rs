@@ -22,6 +22,7 @@ use crate::ports::ipc_server::IpcServerPort;
 use tasty_ipc::admission::{
     CommandAdmission, INJECTED_DEPTH_LIMIT, Origin, QUEUED_BYTES_LIMIT, QueueLimits,
 };
+use tasty_ipc::connection_record::{self, InstanceIdentity, PublishedRecord};
 use tasty_ipc::stream_hub::{StreamClientId, StreamContext, StreamInbound};
 
 mod accept_clock;
@@ -234,6 +235,9 @@ pub struct TcpIpcServer {
     shutdown: Arc<AtomicBool>,
     /// Completed publication owned by this listener, used for guarded teardown.
     publication: Option<port_file::PortFilePublication>,
+    /// 원격 dialer용 연결 레코드(포트 파일 경로 + `.record-v2`). 게시하지 못했으면 없다.
+    /// 종료 때 숫자 포트 파일보다 먼저 자기 게시분만 지운다.
+    record: Option<PublishedRecord>,
     /// 명령 큐의 입장 장부. 소켓 경로와 호스트 주입기(`HostIpcInjector`)가 같은 것을 든다.
     admission: Arc<CommandAdmission>,
 }
@@ -263,7 +267,10 @@ impl TcpIpcServer {
         let custom_port_file = port_file_override.map(std::path::PathBuf::from);
 
         listener.set_nonblocking(true)?;
-        let publication = Self::clear_notify_then_publish_port(
+        let Addresses {
+            port: publication,
+            record,
+        } = Self::clear_notify_then_publish_port(
             Self::notify_dir_to_clear(tasty_utils::path::tasty_home(), custom_port_file.as_deref()),
             port,
             custom_port_file.as_deref(),
@@ -338,6 +345,7 @@ impl TcpIpcServer {
             });
 
         if let Err(error) = accept {
+            retire_record(record);
             if let Err(cleanup) = publication.cleanup_if_owned() {
                 tracing::warn!(%cleanup, "failed to clean up port after accept spawn failure");
             }
@@ -350,6 +358,7 @@ impl TcpIpcServer {
             port,
             shutdown,
             publication: Some(publication),
+            record,
             admission,
         })
     }
@@ -358,16 +367,30 @@ impl TcpIpcServer {
         self.admission.clone()
     }
 
-    /// 이전 완료 로그를 정리한 뒤 포트 파일을 쓴다. 먼저 주소를 공개하면
+    /// 이전 완료 로그를 정리한 뒤 연결 레코드와 포트 파일을 쓴다. 먼저 주소를 공개하면
     /// 새로 기록된 완료 로그를 부팅 정리가 지울 수 있다.
     /// 홈을 모르거나 포트 파일이 데이터 루트 밖이면 로그 정리는 건너뛴다.
+    ///
+    /// 레코드를 숫자 포트 파일보다 먼저 쓴다. 새 dialer는 레코드를 먼저 보고 없을 때만 숫자를 보므로,
+    /// 숫자만 보이는 틈을 만들지 않는다. 레코드를 쓰지 못하면 경고만 남기고 숫자 포트로 계속 뜬다.
+    /// 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로 이미 쓴 레코드를 지우고 오류를 돌려준다.
     fn clear_notify_then_publish_port(
         notify_dir: Option<std::path::PathBuf>,
         port: u16,
         custom_port_file: Option<&std::path::Path>,
-    ) -> Result<port_file::PortFilePublication> {
+    ) -> Result<Addresses> {
         Self::clear_notify_then_publish(notify_dir, || {
-            port_file::publish_port_file_to(port, custom_port_file)
+            let record = publish_record(port, custom_port_file);
+            match port_file::publish_port_file_to(port, custom_port_file) {
+                Ok(publication) => Ok(Addresses {
+                    port: publication,
+                    record,
+                }),
+                Err(error) => {
+                    retire_record(record);
+                    Err(error)
+                }
+            }
         })
     }
 
@@ -1477,6 +1500,7 @@ mod admission_tests {
             shutdown: Arc::new(AtomicBool::new(false)),
             // This fabricated server owns no port publication.
             publication: None,
+            record: None,
             admission: admission.clone(),
         };
         let (resp_tx, _resp_rx) = mpsc::sync_channel(1);
@@ -1999,6 +2023,9 @@ mod admission_tests {
 }
 
 #[cfg(test)]
+mod record_tests;
+
+#[cfg(test)]
 mod notify_cleanup_tests {
     use super::*;
 
@@ -2141,6 +2168,8 @@ mod notify_cleanup_tests {
         );
         assert!(!notify.exists());
         assert!(path.is_dir());
+        // 숫자 포트를 쓰지 못한 시작은 먼저 쓴 레코드를 남기지 않는다.
+        assert!(!tasty_ipc::connection_record::record_path_for(&path).exists());
     }
 
     #[test]
@@ -2155,11 +2184,67 @@ mod notify_cleanup_tests {
     }
 }
 
+/// 시작 때 공개한 두 주소. 숫자 포트 파일은 반드시 있고 레코드는 게시에 실패하면 없다.
+struct Addresses {
+    port: port_file::PortFilePublication,
+    record: Option<PublishedRecord>,
+}
+
+/// 포트 파일 경로 옆에 이 인스턴스의 연결 레코드를 게시한다. 실패는 경고로 남기고 없음으로 돌려준다.
+/// 오류 글에는 토큰이 없다(`IdentityError`는 비밀 원문을 담지 않는다).
+fn publish_record(
+    port: u16,
+    custom_port_file: Option<&std::path::Path>,
+) -> Option<PublishedRecord> {
+    let Some(port_path) = custom_port_file
+        .map(std::path::Path::to_path_buf)
+        .or_else(port_file::port_file_path)
+    else {
+        tracing::warn!("connection record not published: the data root is unknown");
+        return None;
+    };
+    let path = connection_record::record_path_for(&port_path);
+    let identity = match InstanceIdentity::issue() {
+        Ok(identity) => identity,
+        Err(error) => {
+            tracing::warn!(%error, "connection record not published: no token");
+            return None;
+        }
+    };
+    match PublishedRecord::publish(identity, port, &path) {
+        Ok(record) => {
+            tracing::info!(path = %path.display(), "published connection record");
+            Some(record)
+        }
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "connection record not published");
+            None
+        }
+    }
+}
+
+/// 자기 게시분일 때만 레코드를 지운다. 새 인스턴스가 바꾼 레코드는 그대로 둔다.
+fn retire_record(record: Option<PublishedRecord>) {
+    let Some(record) = record else {
+        return;
+    };
+    let path = record.path().to_path_buf();
+    match record.retire() {
+        Ok(outcome) => {
+            tracing::debug!(path = %path.display(), ?outcome, "connection record retired");
+        }
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "connection record retire failed");
+        }
+    }
+}
+
 impl Drop for TcpIpcServer {
     fn drop(&mut self) {
         // 포트 파일이 남는 시간을 확인하기 위해 Drop 종료 시간을 기록한다.
         let t_drop = std::time::Instant::now();
         self.shutdown.store(true, Ordering::Relaxed);
+        retire_record(self.record.take());
         if let Some(publication) = &self.publication
             && let Err(error) = publication.cleanup_if_owned()
         {

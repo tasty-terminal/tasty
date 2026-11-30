@@ -12,6 +12,26 @@ pub fn read_port(port_file: Option<&str>) -> Result<u16> {
     read_port_diagnosed(port_file).map_err(|e| anyhow::anyhow!("{}", localize(&e)))
 }
 
+/// 포트 파일 옆 연결 레코드를 읽는다. 실패 문구는 포트 파일과 같은 키를 쓴다: 없으면
+/// `cli.port_file.no_instance`(레코드 경로), 그 밖(권한·형식·읽기)은 `cli.port_file.invalid_contents`.
+/// 오류에 레코드 내용은 싣지 않는다.
+pub fn read_record(
+    port_file: Option<&str>,
+) -> Result<tasty_ipc::connection_record::ConnectionRecord> {
+    use tasty_ipc::connection_record::{self as cr, RecordReadError};
+    let path =
+        pf::resolve_port_file_path(port_file).map_err(|e| anyhow::anyhow!("{}", localize(&e)))?;
+    cr::read_record(&cr::record_path_for(&path)).map_err(|e| match e {
+        RecordReadError::NotFound { path } => {
+            anyhow::anyhow!(
+                "{}",
+                t_fmt("cli.port_file.no_instance", &path.display().to_string())
+            )
+        }
+        _ => anyhow::anyhow!("{}", t("cli.port_file.invalid_contents")),
+    })
+}
+
 /// 로그에 쓸 번역 전 오류를 반환한다. PortFileError의 Display는 영어 카탈로그와 일치해야 한다.
 pub fn read_port_diagnosed(port_file: Option<&str>) -> std::result::Result<u16, PortFileError> {
     pf::read_port_file_from(port_file)

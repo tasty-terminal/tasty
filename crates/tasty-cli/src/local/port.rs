@@ -22,6 +22,22 @@ pub fn run_port(port_file: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// 포트 파일 옆 연결 레코드(포트 파일 경로 + `.record-v2`)를 JSON 한 줄로 출력한다. 원격 dialer가
+/// `ssh host tasty port --record`로 읽는다. 레코드는 권한 계약대로 읽고, 그 포트의 인스턴스가
+/// 끝났으면 [`run_port`]와 같이 출력하지 않고 종료 코드 3으로 끝낸다. 토큰은 stdout에만 나간다.
+pub fn run_port_record(port_file: Option<&str>) -> Result<()> {
+    let record = crate::port_file::read_record(port_file)?;
+    if let Some(owner) = crate::port_file::exited_owner(port_file, record.port) {
+        crate::out::errln!(
+            "{}",
+            crate::port_file::exited_message(port_file, record.port, owner.pid)
+        );
+        std::process::exit(tasty_ssh::PORT_COMMAND_EXITED_INSTANCE_CODE);
+    }
+    outln!("{}", record.to_line().trim_end())?;
+    Ok(())
+}
+
 /// Synchronous standalone participant. Returns after the shared webhooks.toml guard drops;
 /// caller-side output/publication must follow this result rather than run under the lock.
 pub fn save_webhook_port_at(path: &std::path::Path, port: Option<u16>) -> std::io::Result<()> {
@@ -105,5 +121,75 @@ mod webhook_file_tests {
         assert!(!error.to_string().contains("isolated-cli-fixture"));
         assert!(save_webhook_port_at(&path, None).is_err());
         assert!(std::fs::read_to_string(&path).unwrap() == original);
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use clap::Parser;
+    use tasty_ipc::connection_record::{self as cr, InstanceIdentity, PublishedRecord};
+
+    /// 원격 발견(tasty-ssh)이 찾는 이름과 게시하는 쪽(tasty-ipc)·CLI 선언이 같다.
+    #[test]
+    fn discovery_names_match_the_publisher_and_the_cli() {
+        assert_eq!(
+            tasty_ssh::RECORD_FILE_NAME,
+            cr::record_file_name("tasty.port")
+        );
+        assert_eq!(tasty_ssh::RECORD_FLAG, cr::RECORD_FLAG);
+        let cli = crate::Cli::try_parse_from(["tasty", "port", tasty_ssh::RECORD_FLAG]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(crate::Commands::Port { record: true })
+        ));
+        let bare = crate::Cli::try_parse_from(["tasty", "port"]).unwrap();
+        assert!(matches!(
+            bare.command,
+            Some(crate::Commands::Port { record: false })
+        ));
+    }
+
+    #[test]
+    fn the_record_beside_the_port_file_is_read_and_a_missing_one_names_its_path() {
+        tasty_i18n::init("en");
+        let dir = tempfile::tempdir().unwrap();
+        let port_file = dir.path().join("tasty.port");
+        let port_arg = port_file.to_string_lossy().into_owned();
+
+        let error = crate::port_file::read_record(Some(&port_arg)).unwrap_err();
+        let record_path = cr::record_path_for(&port_file);
+        assert!(
+            error
+                .to_string()
+                .contains(&record_path.display().to_string()),
+            "{error}"
+        );
+
+        let identity = InstanceIdentity::issue().unwrap();
+        let published = PublishedRecord::publish(identity.clone(), 4242, &record_path).unwrap();
+        let record = crate::port_file::read_record(Some(&port_arg)).unwrap();
+        assert_eq!(record.port, 4242);
+        assert_eq!(record.instance_id, identity.instance_id());
+        published.retire().unwrap();
+    }
+
+    /// 숫자만 든 레코드 파일은 형식 오류이고 내용을 싣지 않는다.
+    #[test]
+    fn a_numeric_record_file_is_invalid() {
+        tasty_i18n::init("en");
+        let dir = tempfile::tempdir().unwrap();
+        let port_file = dir.path().join("tasty.port");
+        let record_path = cr::record_path_for(&port_file);
+        std::fs::write(&record_path, "4242").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&record_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let error = crate::port_file::read_record(Some(&port_file.to_string_lossy())).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            tasty_i18n::t("cli.port_file.invalid_contents")
+        );
     }
 }

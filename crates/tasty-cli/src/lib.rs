@@ -363,7 +363,11 @@ pub enum Commands {
     },
     /// Print this instance's IPC port to stdout (first step of the auto remote
     /// port-discovery chain, `ssh host tasty port`). Reads the port file only — no IPC.
-    Port,
+    Port {
+        /// Print the connection record (one JSON line with the port, token and instance ID) instead of just the port number
+        #[arg(long)]
+        record: bool,
+    },
     /// Capture a screenshot to a PNG file (focus-independent).
     ///
     /// With `--surface`, captures that terminal surface via an offscreen render at

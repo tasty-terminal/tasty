@@ -23,7 +23,12 @@ tasty-agent = { path = "../tasty-agent" }
 tasty-attach-protocol = { path = "../tasty-attach-protocol" }
 # tasty-network v0.1.0. tasty-network 크레이트는 모두 같은 rev로 고정한다.
 tasty-net-frame = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
+tasty-net-identity = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
 tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+# 연결 레코드를 읽을 때 링크를 따르지 않고 열어 소유자(유효 uid)와 권한을 본다.
+rustix = { version = "1.1.6", features = ["fs", "process"] }
 
 [dev-dependencies]
 tempfile = "3"

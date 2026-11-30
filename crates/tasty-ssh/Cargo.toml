@@ -14,6 +14,7 @@ tasty-i18n = { path = "../tasty-i18n" }
 tasty-reaper = { path = "../tasty-reaper" }
 # tasty-network v0.1.0. tasty-network 크레이트는 모두 같은 rev로 고정한다.
 tasty-net-ssh = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb", default-features = false, features = ["system-ssh"] }
+tasty-net-identity = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
 
 # Logging
 tracing = "0.1"

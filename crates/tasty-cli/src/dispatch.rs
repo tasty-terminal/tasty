@@ -49,7 +49,7 @@ impl Commands {
 fn classify(command: &Commands) -> Result<Option<Box<dyn ClientCommand + '_>>> {
     let driven: Box<dyn ClientCommand + '_> = match command {
         // ── 로컬 파일/프로세스 (통신 없음) ──────────────────────────────────
-        Commands::Port => Box::new(crate::local::Port),
+        Commands::Port { record } => Box::new(crate::local::Port { record: *record }),
         Commands::Tool {
             command: ToolCommands::Ssh { profile, command },
         } => Box::new(crate::local::ToolSsh { profile, command }),

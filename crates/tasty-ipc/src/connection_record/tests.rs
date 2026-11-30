@@ -1,0 +1,164 @@
+use super::*;
+
+fn private_dir() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
+}
+
+#[test]
+fn the_record_path_follows_its_port_file() {
+    assert_eq!(
+        record_path_for(Path::new("/h/.tasty/tasty.port")),
+        PathBuf::from("/h/.tasty/tasty.port.record-v2")
+    );
+    assert_eq!(
+        record_path_for(Path::new("/x/isolated")),
+        PathBuf::from("/x/isolated.record-v2")
+    );
+    assert_eq!(record_file_name("tasty.port"), "tasty.port.record-v2");
+}
+
+#[test]
+fn a_published_record_reads_back_and_retires() {
+    let dir = private_dir();
+    let path = record_path_for(&dir.path().join("tasty.port"));
+    let identity = InstanceIdentity::issue().unwrap();
+    let published = PublishedRecord::publish(identity.clone(), 4242, &path).unwrap();
+
+    let read = read_record(&path).unwrap();
+    assert_eq!(read.port, 4242);
+    assert_eq!(read.token, *identity.token());
+    assert_eq!(read.instance_id, identity.instance_id());
+
+    assert_eq!(published.retire().unwrap(), RetireOutcome::Removed);
+    assert!(matches!(
+        read_record(&path),
+        Err(RecordReadError::NotFound { .. })
+    ));
+}
+
+/// 새 인스턴스가 같은 경로에 다시 게시하면 앞 인스턴스의 정리는 새 레코드를 지우지 않는다.
+#[test]
+fn retiring_an_old_publication_keeps_the_newer_record() {
+    let dir = private_dir();
+    let path = record_path_for(&dir.path().join("tasty.port"));
+    let old = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4242, &path).unwrap();
+    let newer = InstanceIdentity::issue().unwrap();
+    let _kept = PublishedRecord::publish(newer.clone(), 4343, &path).unwrap();
+
+    assert_eq!(old.retire().unwrap(), RetireOutcome::Replaced);
+    let read = read_record(&path).unwrap();
+    assert_eq!(read.port, 4343);
+    assert_eq!(read.instance_id, newer.instance_id());
+}
+
+#[test]
+fn two_issued_identities_differ() {
+    let a = InstanceIdentity::issue().unwrap();
+    let b = InstanceIdentity::issue().unwrap();
+    assert_ne!(a.token(), b.token());
+    assert_ne!(a.instance_id(), b.instance_id());
+    assert_eq!(a.instance_id().len(), 32);
+}
+
+/// 숫자 포트만 있는 파일은 레코드가 아니다.
+#[test]
+fn a_bare_port_is_not_a_record() {
+    let dir = private_dir();
+    let path = dir.path().join("tasty.port.record-v2");
+    write_private(&path, b"4242\n");
+    assert!(matches!(
+        read_record(&path),
+        Err(RecordReadError::Invalid { .. })
+    ));
+}
+
+/// 레코드를 다루는 값의 Debug·Display와 읽기 오류에 토큰 hex가 없다.
+#[test]
+fn the_token_stays_out_of_debug_and_errors() {
+    let dir = private_dir();
+    let path = record_path_for(&dir.path().join("tasty.port"));
+    let identity = InstanceIdentity::issue().unwrap();
+    let hex = identity.token().expose_hex().to_string();
+    let published = PublishedRecord::publish(identity.clone(), 4242, &path).unwrap();
+
+    let shown = [
+        format!("{identity:?}"),
+        format!("{published:?}"),
+        format!("{:?}", read_record(&path).unwrap()),
+        format!("{}", identity.token()),
+    ];
+    for text in shown {
+        assert!(!text.contains(&hex), "token in {text}");
+    }
+
+    // 레코드 뒤에 쓰레기가 붙은 파일의 오류에도 내용이 실리지 않는다.
+    let broken = dir.path().join("broken.record-v2");
+    let mut body = identity.record(4242).to_line();
+    body.push_str("trailing");
+    write_private(&broken, body.as_bytes());
+    let error = read_record(&broken).unwrap_err();
+    assert!(!format!("{error} {error:?}").contains(&hex));
+    published.retire().unwrap();
+}
+
+fn write_private(path: &Path, bytes: &[u8]) {
+    std::fs::write(path, bytes).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_link_to_a_record_is_refused() {
+        let dir = private_dir();
+        let real = record_path_for(&dir.path().join("tasty.port"));
+        let published =
+            PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4242, &real).unwrap();
+        let link = dir.path().join("link.record-v2");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(matches!(
+            read_record(&link),
+            Err(RecordReadError::Unsafe { .. })
+        ));
+        // 양성 대조: 같은 레코드를 실제 경로로는 읽는다.
+        assert!(read_record(&real).is_ok());
+        published.retire().unwrap();
+    }
+
+    #[test]
+    fn a_record_readable_by_others_is_refused() {
+        let dir = private_dir();
+        let path = dir.path().join("wide.record-v2");
+        let line = InstanceIdentity::issue().unwrap().record(4242).to_line();
+        write_private(&path, line.as_bytes());
+        assert!(read_record(&path).is_ok());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(matches!(
+            read_record(&path),
+            Err(RecordReadError::Unsafe { .. })
+        ));
+    }
+
+    #[test]
+    fn a_fifo_is_refused_without_waiting() {
+        let dir = private_dir();
+        let path = dir.path().join("fifo.record-v2");
+        rustix::fs::mkfifoat(
+            rustix::fs::CWD,
+            &path,
+            rustix::fs::Mode::from_raw_mode(0o600),
+        )
+        .unwrap();
+        assert!(matches!(
+            read_record(&path),
+            Err(RecordReadError::Unsafe { .. })
+        ));
+    }
+}

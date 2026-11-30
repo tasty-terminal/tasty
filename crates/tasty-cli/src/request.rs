@@ -442,7 +442,7 @@ pub fn command_to_request(command: &Commands) -> JsonRpcRequest {
         Commands::Terminal { command } => terminal_command_to_method_params(command),
         Commands::Pty { command } => pty_command_to_method_params(command),
         // `tasty port` 는 run.rs 에서 IPC 전에 로컬 처리됨 — 여기 도달하지 않음.
-        Commands::Port => ("port.noop", serde_json::json!({})),
+        Commands::Port { .. } => ("port.noop", serde_json::json!({})),
         // focus 독립 캡처. surface/window 를 ID 로 직접 지정 (focused 의존 없음).
         Commands::Screenshot {
             path,

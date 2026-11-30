@@ -299,12 +299,22 @@ impl std::fmt::Display for PortDiscoveryError {
 
 impl std::error::Error for PortDiscoveryError {}
 
+/// 원격 숫자 포트 파일 이름. 게시하는 쪽은 `tasty_ipc::port_file::port_file_path`다.
+const PORT_FILE_NAME: &str = "tasty.port";
+
+/// 원격 연결 레코드 파일 이름(포트 파일 이름 + `.record-v2`). 게시하는 쪽은
+/// `tasty_ipc::connection_record::record_path_for`이고 tasty-cli 시험이 두 값을 맞춘다.
+pub const RECORD_FILE_NAME: &str = "tasty.port.record-v2";
+
+/// 레코드를 출력하는 원격 인자(`tasty port --record`). tasty-cli 시험이 선언과 맞춘다.
+pub const RECORD_FLAG: &str = "--record";
+
 /// debug/release 빌드에 맞는 원격 데이터 폴더 이름. 포트 파일 이름은 양쪽 모두 `tasty.port`다.
 fn remote_tasty_dir(debug: bool) -> &'static str {
     if debug { ".tasty-debug" } else { ".tasty" }
 }
 
-/// 포트 발견의 tasty 관례: subcommand는 `<remote_tasty> port`, 관례 파일은
+/// 숫자 포트 발견의 tasty 관례: subcommand는 `<remote_tasty> port`, 관례 파일은
 /// `~/<.tasty|.tasty-debug>/tasty.port`, 명시 경로가 있으면 그 경로만 읽는다.
 fn discovery_config(
     remote_tasty: &str,
@@ -315,9 +325,61 @@ fn discovery_config(
         remote_program: remote_tasty.to_string(),
         remote_args: vec!["port".to_string()],
         data_dir: remote_tasty_dir(debug).to_string(),
-        port_file: "tasty.port".to_string(),
+        port_file: PORT_FILE_NAME.to_string(),
         explicit_port_file: port_file.map(str::to_string),
     }
+}
+
+/// 연결 레코드 발견의 tasty 관례: subcommand는 `<remote_tasty> port --record`, 관례 파일은
+/// `~/<.tasty|.tasty-debug>/tasty.port.record-v2`. 프로필의 명시 `port_file`은 레코드 경로로 본다.
+fn record_discovery_config(
+    remote_tasty: &str,
+    debug: bool,
+    port_file: Option<&str>,
+) -> PortDiscoveryConfig {
+    PortDiscoveryConfig {
+        remote_args: vec!["port".to_string(), RECORD_FLAG.to_string()],
+        port_file: RECORD_FILE_NAME.to_string(),
+        ..discovery_config(remote_tasty, debug, port_file)
+    }
+}
+
+/// 원격 발견이 찾은 대상. `Record`는 연결 레코드(포트·토큰·인스턴스 ID)를 낸 판, `PortOnly`는
+/// 숫자 포트만 낸 판(레코드를 게시하지 않는 옛 판, 또는 명시 경로가 숫자 파일)이다. 토큰은
+/// `Debug`에서 가려진다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteEndpoint {
+    Record(tasty_net_identity::ConnectionRecord),
+    PortOnly(u16),
+}
+
+impl RemoteEndpoint {
+    pub fn port(&self) -> u16 {
+        match self {
+            Self::Record(record) => record.port,
+            Self::PortOnly(port) => *port,
+        }
+    }
+}
+
+impl From<tasty_net_identity::ParsedRecord> for RemoteEndpoint {
+    fn from(parsed: tasty_net_identity::ParsedRecord) -> Self {
+        match parsed {
+            tasty_net_identity::ParsedRecord::Record(record) => Self::Record(record),
+            tasty_net_identity::ParsedRecord::LegacyPort(port) => Self::PortOnly(port),
+        }
+    }
+}
+
+/// 레코드 발견이 실패했을 때 숫자 발견을 한 번 더 할지. 원격 명령이 돌았지만 레코드가 없거나
+/// 읽히지 않은 경우만이다(레코드를 게시하지 않는 판). 연결 실패·시간 초과는 같은 대상의 두 번째
+/// 시도도 같게 끝나므로 기다림만 늘고, 취소와 끝난 인스턴스는 원격이 이미 답한 결과다.
+fn falls_back_to_port(kind: PortDiscoveryFailureKind) -> bool {
+    matches!(
+        kind,
+        PortDiscoveryFailureKind::RemoteInstanceNotRunning
+            | PortDiscoveryFailureKind::PortParseFailed
+    )
 }
 
 /// 원격 Tasty의 IPC 포트를 발견한다. 발견 순서·시간 예산·취소·실패 분류는 tasty-net-ssh가 정한다
@@ -331,13 +393,48 @@ pub fn discover_remote_port(
     debug: bool,
     port_file: Option<&str>,
 ) -> Result<u16> {
-    tasty_net_ssh::discover_remote_port(
-        &launcher(ssh, verify),
+    discover_remote_endpoint(ssh, target, remote_tasty, mode, verify, debug, port_file)
+        .map(|endpoint| endpoint.port())
+}
+
+/// 원격 Tasty의 연결 레코드를 먼저 찾고, 레코드를 게시하지 않는 판이면 숫자 포트를 찾는다.
+///
+/// 명시 `port_file`이 있으면 그 경로 하나를 레코드 경로로 읽고, 숫자만 있으면 `PortOnly`다(다른
+/// 경로로 넘어가지 않는다). 없으면 `tasty port --record`·관례 레코드 파일로 찾고, 원격 명령이 돌았는데
+/// 레코드가 없으면 같은 모드로 `tasty port`·`tasty.port`를 한 번 더 본다. 블로킹한다.
+pub fn discover_remote_endpoint(
+    ssh: &Path,
+    target: &SshTarget,
+    remote_tasty: &str,
+    mode: PortMode,
+    verify: bool,
+    debug: bool,
+    port_file: Option<&str>,
+) -> Result<RemoteEndpoint> {
+    let launcher = launcher(ssh, verify);
+    let record = tasty_net_ssh::discover_remote_port(
+        &launcher,
         target,
         mode,
-        &discovery_config(remote_tasty, debug, port_file),
+        &record_discovery_config(remote_tasty, debug, port_file),
+        tasty_net_identity::ConnectionRecord::parse,
+    );
+    let error = match record {
+        Ok(parsed) => return Ok(parsed.into()),
+        Err(error) if port_file.is_some() || !falls_back_to_port(error.kind()) => {
+            return Err(PortDiscoveryError::from(error).into());
+        }
+        Err(error) => error,
+    };
+    tracing::debug!(kind = ?error.kind(), "no connection record; looking up the bare port");
+    tasty_net_ssh::discover_remote_port(
+        &launcher,
+        target,
+        mode,
+        &discovery_config(remote_tasty, debug, None),
         tasty_net_ssh::decode_port,
     )
+    .map(RemoteEndpoint::PortOnly)
     .map_err(|e| PortDiscoveryError::from(e).into())
 }
 
@@ -637,65 +734,232 @@ mod tests {
         assert_eq!(expand_tilde("/a/~/b"), "/a/~/b");
     }
 
-    /// 원격 셸 대신 쓰는 ssh 대역. `tasty port`에는 `port_rc`로 끝나고, 파일 읽기 명령에는 남은
-    /// 포트 파일처럼 45123을 출력한다.
+    /// 원격 명령별 응답을 정한 가짜 ssh. 받은 명령 줄은 `log`에 한 줄씩 남는다.
     #[cfg(unix)]
-    struct FakeSsh(std::path::PathBuf);
+    struct FakeRemote {
+        ssh: std::path::PathBuf,
+        log: std::path::PathBuf,
+    }
+
+    /// 원격 명령 하나의 응답: 종료 코드와 stdout.
+    #[cfg(unix)]
+    #[derive(Clone, Copy)]
+    struct Reply(i32, &'static str);
 
     #[cfg(unix)]
-    impl FakeSsh {
-        fn new(name: &str, port_rc: i32) -> Self {
+    impl FakeRemote {
+        /// 순서: 레코드 subcommand, 숫자 subcommand, 레코드 파일, 숫자 파일, 명시 경로 `/x/explicit`.
+        fn new(name: &str, replies: [Reply; 5]) -> Self {
             use std::sync::atomic::AtomicUsize;
             static SEQ: AtomicUsize = AtomicUsize::new(0);
             let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "tasty-ssh-fake-{}-{seq}-{name}",
+            let base = std::env::temp_dir().join(format!(
+                "tasty-ssh-remote-{}-{seq}-{name}",
                 std::process::id()
             ));
+            let log = base.with_extension("log");
+            let arm = |pattern: &str, Reply(rc, out): Reply| {
+                format!("  {pattern}) printf '%s' '{out}'; exit {rc};;\n")
+            };
+            let [record_cmd, port_cmd, record_file, port_file, explicit] = replies;
             let script = format!(
-                "#!/bin/sh\nfor a in \"$@\"; do last=\"$a\"; done\n\
-                 if [ \"$last\" = port ]; then exit {port_rc}; fi\necho 45123\n"
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\ncase \"$*\" in\n{}{}{}{}{}  *) echo 45123;;\nesac\n",
+                arm("*/x/explicit*", explicit),
+                arm("*record-v2*", record_file),
+                arm(
+                    "*'port --record'|*\"port --record\"|*' port --record'",
+                    record_cmd
+                ),
+                arm("*tasty.port*", port_file),
+                arm("*' port'", port_cmd),
+                log = log.display(),
             );
-            crate::write_test_script(&path, &script);
-            Self(path)
+            crate::write_test_script(&base, &script);
+            Self { ssh: base, log }
+        }
+
+        fn discover(&self, mode: PortMode, port_file: Option<&str>) -> Result<RemoteEndpoint> {
+            discover_remote_endpoint(
+                &self.ssh,
+                &SshTarget::parse("fake-host"),
+                "tasty",
+                mode,
+                false,
+                false,
+                port_file,
+            )
+        }
+
+        fn commands(&self) -> Vec<String> {
+            std::fs::read_to_string(&self.log)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
         }
     }
 
     #[cfg(unix)]
-    impl Drop for FakeSsh {
+    impl Drop for FakeRemote {
         fn drop(&mut self) {
-            if let Err(e) = std::fs::remove_file(&self.0) {
-                tracing::warn!("fake ssh cleanup failed: {e}");
+            for path in [&self.ssh, &self.log] {
+                if let Err(e) = std::fs::remove_file(path)
+                    && e.kind() != std::io::ErrorKind::NotFound
+                {
+                    tracing::warn!("fake remote cleanup failed: {e}");
+                }
             }
         }
     }
 
-    /// 원격이 끝난 인스턴스라고 답하면 auto 체인이 파일 모드로 넘어가 남은 포트를 돌려주지 않는다.
-    /// 판별이 없는 옛 원격(종료 코드 1)은 지금처럼 파일 모드의 포트를 쓴다.
+    #[cfg(unix)]
+    const RECORD_LINE: &str = r#"{"port":45200,"token":"5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e","instance_id":"fake"}"#;
+
+    #[cfg(unix)]
+    const NONE: Reply = Reply(1, "");
+
+    /// 레코드를 내는 판은 레코드로 찾고 숫자 발견을 하지 않는다.
     #[cfg(unix)]
     #[test]
-    fn auto_discovery_stops_at_an_exited_remote_instance() {
-        let target = SshTarget::parse("fake-host");
-        let exited = FakeSsh::new("exited", PORT_COMMAND_EXITED_INSTANCE_CODE);
-        let err = discover_remote_port(
-            &exited.0,
-            &target,
-            "tasty",
-            PortMode::Auto,
-            false,
-            false,
-            None,
-        )
-        .expect_err("exited instance");
+    fn a_remote_with_a_record_is_found_by_its_record() {
+        let remote = FakeRemote::new(
+            "new",
+            [Reply(0, RECORD_LINE), Reply(0, "45123"), NONE, NONE, NONE],
+        );
+        let RemoteEndpoint::Record(record) =
+            remote.discover(PortMode::Subcommand, None).expect("record")
+        else {
+            panic!("expected a record");
+        };
+        assert_eq!(record.port, 45200);
+        assert_eq!(record.instance_id, "fake");
+        assert!(
+            !format!("{record:?}").contains("5e5e5e5e"),
+            "token in the record Debug"
+        );
+        let commands = remote.commands();
+        assert!(commands.iter().any(|c| c.ends_with("port --record")));
+        assert!(
+            !commands.iter().any(|c| c.ends_with(" port")),
+            "{commands:?}"
+        );
+    }
+
+    /// 레코드를 게시하지 않는 옛 판: subcommand는 모르는 인자로 실패하고 레코드 파일도 없어 숫자
+    /// 발견으로 넘어간다. 양성 대조로 숫자 파일만 있는 auto도 같은 포트를 찾는다.
+    #[cfg(unix)]
+    #[test]
+    fn an_old_remote_without_a_record_is_found_by_its_port_only() {
+        let remote = FakeRemote::new("old", [Reply(2, ""), Reply(0, "45124"), NONE, NONE, NONE]);
+        assert_eq!(
+            remote.discover(PortMode::Subcommand, None).expect("port"),
+            RemoteEndpoint::PortOnly(45124)
+        );
+        let files = FakeRemote::new(
+            "old-files",
+            [Reply(2, ""), Reply(1, ""), NONE, Reply(0, "45125"), NONE],
+        );
+        assert_eq!(
+            files.discover(PortMode::Auto, None).expect("port"),
+            RemoteEndpoint::PortOnly(45125)
+        );
+    }
+
+    /// 원격이 끝난 인스턴스라고 답하면 레코드 단계에서 끝나고 숫자 발견으로 넘어가지 않는다.
+    #[cfg(unix)]
+    #[test]
+    fn an_exited_remote_instance_stops_before_the_port_lookup() {
+        let remote = FakeRemote::new(
+            "exited",
+            [
+                Reply(PORT_COMMAND_EXITED_INSTANCE_CODE, ""),
+                Reply(0, "45123"),
+                Reply(0, RECORD_LINE),
+                Reply(0, "45123"),
+                NONE,
+            ],
+        );
+        let err = remote.discover(PortMode::Auto, None).expect_err("exited");
         assert_eq!(
             err.downcast_ref::<PortDiscoveryError>().map(|e| e.kind),
             Some(PortDiscoveryFailureKind::RemoteInstanceExited)
         );
-        let old = FakeSsh::new("old", 1);
-        let port =
-            discover_remote_port(&old.0, &target, "tasty", PortMode::Auto, false, false, None)
-                .expect("old remote falls back to the file");
-        assert_eq!(port, 45123);
+        assert!(!remote.commands().iter().any(|c| c.ends_with(" port")));
+    }
+
+    /// SSH 연결 실패는 같은 대상의 숫자 발견으로 다시 시도하지 않는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_failure_is_not_retried_as_a_port_lookup() {
+        let remote = FakeRemote::new(
+            "down",
+            [Reply(255, ""), Reply(0, "45123"), NONE, NONE, NONE],
+        );
+        let err = remote
+            .discover(PortMode::Subcommand, None)
+            .expect_err("connection failure");
+        assert_eq!(
+            err.downcast_ref::<PortDiscoveryError>().map(|e| e.kind),
+            Some(PortDiscoveryFailureKind::SshConnectionFailed)
+        );
+        assert!(!remote.commands().iter().any(|c| c.ends_with(" port")));
+    }
+
+    /// 명시 경로는 레코드 경로로 읽는다. 숫자면 `PortOnly`, 없으면 다른 경로로 넘어가지 않는다.
+    #[cfg(unix)]
+    #[test]
+    fn an_explicit_path_is_read_as_the_record_and_alone() {
+        let record = FakeRemote::new(
+            "explicit-record",
+            [NONE, NONE, NONE, NONE, Reply(0, RECORD_LINE)],
+        );
+        assert!(matches!(
+            record.discover(PortMode::Auto, Some("/x/explicit")),
+            Ok(RemoteEndpoint::Record(r)) if r.port == 45200
+        ));
+        let numeric = FakeRemote::new("explicit-port", [NONE, NONE, NONE, NONE, Reply(0, "45126")]);
+        assert_eq!(
+            numeric
+                .discover(PortMode::Auto, Some("/x/explicit"))
+                .expect("port"),
+            RemoteEndpoint::PortOnly(45126)
+        );
+        let missing = FakeRemote::new(
+            "explicit-missing",
+            [
+                Reply(0, RECORD_LINE),
+                Reply(0, "45123"),
+                NONE,
+                Reply(0, "45123"),
+                NONE,
+            ],
+        );
+        assert!(
+            missing
+                .discover(PortMode::Auto, Some("/x/explicit"))
+                .is_err()
+        );
+        assert!(
+            missing
+                .commands()
+                .iter()
+                .filter(|c| c.contains("fake-host"))
+                .all(|c| c.contains("/x/explicit")),
+            "{:?}",
+            missing.commands()
+        );
+    }
+
+    #[test]
+    fn the_record_config_carries_the_record_names() {
+        let config = record_discovery_config("tasty", true, None);
+        assert_eq!(config.remote_args, vec!["port", "--record"]);
+        assert_eq!(config.port_file, "tasty.port.record-v2");
+        assert_eq!(config.data_dir, ".tasty-debug");
+        assert_eq!(
+            record_discovery_config("tasty", false, Some("/p")).explicit_port_file,
+            Some("/p".to_string())
+        );
     }
 
     #[test]

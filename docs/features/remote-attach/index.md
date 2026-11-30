@@ -422,6 +422,16 @@ IPC·CLI·plugin 요청이 연결되지 않은 저장된 원격 행을 쓰려 �
 
 IPC `remote.attach` 등 에이전트가 붙인 저장되지 않은 mirror 는 재연결 대상이 아니라 끊기면 바로 정리된다. 상세: [`dev-guide/attach-behavior` "GUI 자동 재연결 스코프"](../../dev-guide/attach-behavior.md#gui-자동-재연결-스코프) / ["재연결 시 세션 상태 보존"](../../dev-guide/attach-behavior.md#재연결-시-세션-상태-보존).
 
+### 연결 레코드
+
+IPC 서버는 숫자 포트 파일 옆에 연결 레코드를 함께 게시한다. 경로는 포트 파일 경로 + `.record-v2`(기본 `~/.tasty/tasty.port.record-v2`, `--port-file P`면 `P.record-v2`)이고 내용은 tasty-network `tasty-net-identity`의 JSON 한 줄 `{"port", "token", "instance_id"}`이다. 토큰과 인스턴스 ID는 인스턴스를 시작할 때마다 새로 만든다. 숫자 포트 파일(`tasty.port`·`tasty port`)은 로컬 IPC와 옛 판을 위해 그대로 둔다.
+
+- 게시 순서: notify 정리 → 레코드 → 숫자 포트 파일. 새 dialer는 레코드를 먼저 보므로 숫자만 보이는 틈이 없다. 숫자 포트 파일을 쓰지 못한 시작은 먼저 쓴 레코드를 지우고 실패한다. 레코드를 쓰지 못하면 경고 로그만 남기고 숫자 포트로 뜬다. 게시·권한·잠금은 `ConnectionRecord::publish`가 맡아 Unix에서 레코드 파일 0600, 부모 폴더 0700을 건다. 잠금 파일 `<레코드>.lock`은 정리 뒤에도 남는다.
+- 정리: 서버 Drop이 숫자 포트 파일보다 먼저 `RecordPublication::retire`로 자기 게시분만 지운다. 새 인스턴스가 바꾼 레코드는 그대로 둔다.
+- `tasty port --record`는 레코드를 권한 계약대로 읽어(Unix: 링크를 따르지 않고 열어 일반 파일·현재 사용자 소유·그룹·기타 비트 없음, Windows: 링크·일반 파일 아님만 거절) 한 줄로 출력한다. 그 포트의 인스턴스가 끝났으면 `tasty port`와 같이 종료 코드 3이다. 실패 문구는 포트 파일과 같은 키(`cli.port_file.no_instance`·`cli.port_file.invalid_contents`)다.
+- dialer(`tasty_ssh::discover_remote_endpoint`)는 레코드를 먼저 찾는다: subcommand `tasty port --record`, 관례 파일 `~/<.tasty|.tasty-debug>/tasty.port.record-v2`. 원격 명령이 돌았지만 레코드가 없거나 읽히지 않으면(레코드를 게시하지 않는 옛 판) 같은 모드로 숫자 발견을 한 번 더 한다. 연결 실패·시간 초과·취소·끝난 인스턴스는 다시 보지 않는다. 프로필의 명시 `port_file`은 레코드 경로로 읽고 숫자만 있으면 숫자 포트만 낸 판으로 본다(다른 경로로 넘어가지 않는다).
+- 지금 판의 dialer는 레코드에서 포트만 쓰고 proto 1로 붙는다. 토큰은 레코드 파일과 `tasty port --record`의 stdout에만 있고 로그·오류·진단에는 없다(토큰의 `Debug`·`Display`는 가린 값, 발견 진단은 stdout을 싣지 않음).
+
 ### 원격 포트 발견 실패 진단
 
 포트 발견(`ssh.rs::discover_remote_port`, auto fallback 체인 subcommand→file-unix→file-windows)이 전 단계 실패하면 `PortDiscoveryError` 로 원인을 6분류한다 — **원격 stderr 문자열 매칭에 의존하지 않는다**(원격 로케일에 따라 문자열이 달라져 신뢰 불가, 실측: 한국어 "그런 파일이나 디렉터리가 없습니다" / 영어 "No such file or directory"). 대신 ssh(1) exit code 로 로케일 독립적으로 판정한다:
@@ -466,7 +476,7 @@ Auto 체인이 전 단계 실패하면 가장 확정적인 분류(취소 > 인�
 인스턴스가 비정상 종료하면 `tasty.port` 와 `tasty.instance` 가 남는다. `tasty port` 는 포트 파일과 같은 폴더의 `tasty.instance` 를 읽어, 그 기록이 같은 포트를 적었는데 기록한 PID 가 없거나 시작 시각이 다른 프로세스(PID 재사용)면 포트를 출력하지 않는다. stderr 에 포트 파일이 남은 것이라고 알리고 종료 코드 3(`tasty_ssh::PORT_COMMAND_EXITED_INSTANCE_CODE`)으로 끝난다. 판별은 두 번째 실행이 쓰는 것과 같은 `tasty_ipc::instance_file` 이다.
 
 - 인스턴스 파일이 없거나(옛 버전, headless 실행, 다른 폴더를 가리키는 `--port-file`), 읽지 못하거나, 다른 포트를 적었거나, 아직 포트를 적지 않았으면 판별하지 않고 지금처럼 포트를 출력한다.
-- 원격의 `file-unix`·`file-windows` 모드와 프로필의 명시 `port_file` 은 `tasty port` 를 거치지 않아 이 판별이 없다. 그 경우는 아래 "원격 포트의 리스너 없음" 이 알린다.
+- 원격의 `file-unix`·`file-windows` 모드와 프로필의 명시 `port_file` 은 `tasty port`(`--record` 포함)를 거치지 않아 이 판별이 없다. 그 경우는 아래 "원격 포트의 리스너 없음" 이 알린다.
 - 일반 CLI 요청은 연결을 그대로 시도한다. 연결이 실패한 뒤에만 같은 판별을 해, 끝난 인스턴스의 포트 파일이면 "Is tasty running?" 대신 포트 파일이 남은 것이라고 알린다.
 
 ### 원격 포트의 리스너 없음
@@ -705,7 +715,9 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - Given workspace attach When 멤버 터미널 하나가 이미 다른 client 점유 Then workspace attach 가 거부된다.
 - Given stale 포트 파일만 있는 죽은 인스턴스 When `tasty remote check` Then dead(exit≠0)로 판정한다.
 - Given 원격에 `tasty.port` 와 `tasty.instance` 가 남았고 그 PID 가 없거나 다른 프로세스다 When 원격에서 `tasty port` Then 포트를 출력하지 않고 종료 코드 3으로 끝나며 포트 파일이 남은 것이라고 알린다(`crates/tasty-cli/src/port_file.rs`, `crates/tasty-ipc/src/instance_file.rs` 시험. 실측: 격리 홈 debug GUI 를 `kill -9` 한 뒤 rc 3). 인스턴스가 실행 중이면 지금처럼 포트를 출력하고 0으로 끝난다(실측).
-- Given 같은 상태 When auto 모드 포트 발견 Then 파일 모드로 넘어가지 않고 원격 인스턴스 종료 확정으로 실패한다(`crates/tasty-ssh/src/lib.rs` 의 ssh 대역 시험).
+- Given 같은 상태 When auto 모드 포트 발견 Then 파일 모드와 숫자 발견으로 넘어가지 않고 원격 인스턴스 종료 확정으로 실패한다(`crates/tasty-ssh/src/lib.rs` 의 `an_exited_remote_instance_stops_before_the_port_lookup`).
+- Given 원격이 연결 레코드를 게시한다 When 포트 발견 Then 레코드로 찾고 숫자 발견을 하지 않는다. Given 레코드를 게시하지 않는 옛 판 When 포트 발견 Then 숫자 포트로 찾는다. 명시 `port_file`은 레코드 경로 하나로 읽는다(`crates/tasty-ssh/src/lib.rs` 의 ssh 대역 시험).
+- Given IPC 서버가 뜬다 When 끝난다 Then 포트 파일 옆 `.record-v2` 레코드가 게시되고 종료 때 지워지며, 그 사이 새 인스턴스가 바꾼 레코드는 남는다(`src/adapters/production/tcp_ipc_server/record_tests.rs`).
 - Given 원격 포트 파일이 가리키는 포트에 리스너가 없다 When `tasty remote check`·`remote workspaces`·`remote new-workspace`·`tool attach` Then 오류가 원격 tasty 미실행 또는 오래된 포트 파일을 원인으로 적고 "터널을 연결했지만" 문장을 쓰지 않는다. 원격 포트에 다른 서비스가 리스닝 중이면 기존 IPC 실패 안내가 나온다(실측: Linux 측정 머신의 빈 포트와 sshd 포트).
 - Given 같은 원격 When GUI 에서 `tasty remote attach --into-gui --workspace <id>`·`--into-gui --new-workspace` 또는 저장된 원격 행을 연결한다 Then 실패 결과가 같은 리스너 없음 안내다(`src/app/ipc/app_methods/remote.rs`·`src/app/auto_attach.rs` 시험, 실측: 저장 행이 없는 두 IPC 경로). 채널 연결 실패 줄 없이 끊긴 경우는 원래 오류를 남긴다.
 - Given 같은 원격 When 원격 연결 팝업이 그 프로필의 workspace 목록을 받는다 Then 팝업 문구에 리스너 없음 안내와 끊긴 원인이 함께 나온다. 채널 연결 실패 줄 없이 끊긴 경우는 원래 문구다(`crates/tasty-remote/src/browser.rs` 시험).

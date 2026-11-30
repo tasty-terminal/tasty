@@ -6860,6 +6860,9 @@ help = "리스너 포트를 저장한다(1-65535). 다음 실행부터 적용된
 [cli.help._root.port]
 about = "이 인스턴스의 IPC 포트를 stdout 에 출력 (원격 포트 자동 발견 사슬의 첫 걸음, `ssh host tasty port`). 포트 파일만 읽으며 IPC 는 쓰지 않는다"
 
+[cli.help._root.port.arg.record]
+help = "포트 번호만 출력하는 대신 연결 레코드 출력(포트, 토큰, 인스턴스 ID가 담긴 JSON 한 줄)"
+
 [cli.help._root.screenshot]
 about = "스크린샷을 PNG 파일로 캡처 (포커스와 무관)"
 long = "스크린샷을 PNG 파일로 저장합니다(포커스 독립). `--surface`는 해당 터미널 서피스를 자체 그리드 크기로 오프스크린 렌더링하여 캡처합니다. 백그라운드 탭/워크스페이스에서도 동작하며 포커스나 보이는 프레임은 바뀌지 않습니다. 그 외에는 전체 윈도우를 캡처합니다. `--window`로 ID를 지정(`list windows` 참조)하며 생략 시 열린 윈도우가 하나이면 그것을 사용합니다. 명시적 `--window`는 설정·plugin 모달처럼 `list windows`에 없는 윈도우도 지정할 수 있습니다. 자동 선택(--window 없음)만 메인 윈도우로 제한되며 포커스된 윈도우로 폴백하지 않습니다."

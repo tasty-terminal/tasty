@@ -25,10 +25,16 @@ use crate::dispatch::{ClientCommand, ClientCtx};
 /// 셸 독립성은 체인 전체(subcommand → file-unix → file-windows)가 주는 것이지
 /// 이 단계 하나가 주는 것이 아니다 — subcommand 단계는 Windows GUI release
 /// 셸에서 조용히 실패한다.
-pub struct Port;
+pub struct Port {
+    pub record: bool,
+}
 impl ClientCommand for Port {
     fn run(self: Box<Self>, ctx: &ClientCtx<'_>) -> Result<()> {
-        crate::local::port::run_port(ctx.port_file)
+        if self.record {
+            crate::local::port::run_port_record(ctx.port_file)
+        } else {
+            crate::local::port::run_port(ctx.port_file)
+        }
     }
 }
 

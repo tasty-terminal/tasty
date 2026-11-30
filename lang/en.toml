@@ -6947,6 +6947,9 @@ help = "Save the listener port (1-65535). Applies from the next start"
 [cli.help._root.port]
 about = "Print this instance's IPC port to stdout (first step of the auto remote port-discovery chain, `ssh host tasty port`). Reads the port file only — no IPC"
 
+[cli.help._root.port.arg.record]
+help = "Print the connection record (one JSON line with the port, token and instance ID) instead of just the port number"
+
 [cli.help._root.screenshot]
 about = "Capture a screenshot to a PNG file (focus-independent)"
 long = "Capture a screenshot to a PNG file (focus-independent).\n\nWith `--surface`, captures that terminal surface via an offscreen render at its own grid size — works for background tabs/workspaces and never changes focus or the visible frame. Otherwise captures a whole window: `--window` selects it by ID (see `list windows`); if omitted and only one window is open, that one is used.\n\nAn explicit `--window` may name a window that `list windows` does not show, such as the settings or plugins modal. Only the automatic (no `--window`) choice is limited to main windows, and it never falls back to whichever window happens to be focused."

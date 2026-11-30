@@ -7151,6 +7151,9 @@ help = "保存监听器端口（1-65535）。从下次启动起生效"
 [cli.help._root.port]
 about = "将此实例的 IPC 端口输出到 stdout（远程端口自动发现链的第一步，`ssh host tasty port`）。仅读取端口文件，不使用 IPC"
 
+[cli.help._root.port.arg.record]
+help = "输出连接记录（单行 JSON，包含端口、令牌和实例 ID），替代仅含端口号的输出"
+
 [cli.help._root.screenshot]
 about = "将截图保存为 PNG 文件（不依赖焦点）"
 long = """
