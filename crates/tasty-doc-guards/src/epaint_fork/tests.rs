@@ -359,7 +359,8 @@ fn a_changed_release_tree_breaks_the_link() {
 }
 
 /// 대체 ref 가 있는 clone 에서도 잠금 SHA 의 원본 커밋과 blob 을 읽는다. 대조값으로 대체를 따르는
-/// git 이 같은 blob id 에서 바꾼 내용을 읽는 것을 먼저 본다.
+/// git 이 같은 blob id 에서 바꾼 내용을 읽는 것을 먼저 본다. 저장소 설정 `core.useReplaceRefs=true` 가
+/// 전역 설정보다 앞서므로 대조군은 사용자 설정과 무관하다.
 #[test]
 fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
     let scratch = crate::temp_scratch::Scratch::new("epaint-fork-replace");
@@ -384,6 +385,8 @@ fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
     let src = dir.join("crates/epaint/src");
     std::fs::create_dir_all(&src).unwrap();
     run(&["init", "-q"]);
+    // 대조군이 사용자 전역 설정과 상관없이 대체 객체를 따르게 한다.
+    run(&["config", "core.useReplaceRefs", "true"]);
     std::fs::write(src.join("lib.rs"), "original\n").unwrap();
     run(&["add", "-A"]);
     run(&["-c", "commit.gpgsign=false", "commit", "-qm", "pinned"]);
