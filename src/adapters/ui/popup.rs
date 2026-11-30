@@ -1522,6 +1522,10 @@ mod open_when_tests;
 mod arrange_tests;
 
 #[cfg(test)]
+#[path = "popup/edge_band_tests.rs"]
+mod edge_band_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
