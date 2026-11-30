@@ -82,6 +82,17 @@ cargo build --profile dist  # 배포용
 
 일상 개발은 `cargo build` 또는 `cargo build --release`를 쓴다. 배포 산출물(DMG / MSI / AppImage 등)은 `cargo build --profile dist`로 빌드하고 일상 빌드에는 쓰지 않는다.
 
+### 검사 빌드의 디버그 정보
+
+Linux x64 CI의 헤드리스·GUI 검사, SemVer 가드, 수동 전체 시험은 `dev`와 `test`에
+`line-tables-only`를 쓴다. 소스·셸 규칙, 파일 크기, 플러그인 버전 검사에서 빌드하는
+판정기는 `dev`에 같은 값을 쓴다. 이 설정은 [크래시 백트레이스의 파일·줄 번호](crash-diagnostics.md#빌드-모드별-차이-요약)를 남긴다.
+
+디버거에서 지역 변수와 함수 인자를 보려면 기본 로컬 `dev`·`test` 빌드로 재현한다.
+줄 정보만 쓰는 원격 검사를 한 번 전체 디버그 정보로 실행하려면 원격에서 실행할 Cargo
+명령에 `env CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2`를 붙인다.
+`--release`와 `--profile dist`는 각 프로필의 최적화·심볼 설정을 따른다.
+
 ### headless(`--no-default-features`) 빌드
 
 `gui` 는 default feature 라 `cargo build` 는 winit/wgpu/egui 를 켠다. gui 없는 headless/CLI 인스턴스(로컬 GUI 사용자 없이 IPC/CLI + 원격 attach 만 쓰는 인스턴스, [헤드리스 정의 경계](headless-build-boundaries.md))는 `--no-default-features` 로 빌드한다.

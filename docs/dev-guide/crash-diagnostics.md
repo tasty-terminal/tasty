@@ -142,6 +142,10 @@ host 역할의 파일 로그는 공용 부팅 경로에서 설치한다.
 | 에러 루프 자동 감지 | GUI는 no-op; headless는 제외 | GUI에서만 동작 |
 | 심볼 / backtrace 품질 | 함수 이름은 나오고 파일·줄 번호는 없다([배포본의 심볼](#배포본의-심볼)) | 미최적화·디버그 정보 포함 → 함수 이름과 파일·줄 번호 |
 
+Linux CI에서 `line-tables-only`로 빌드한 `dev`·`test`의 크래시 보고서는 `Backtrace`의
+Tasty 프레임에 소스 파일과 줄 번호를 남긴다. 디버거로 지역 변수나 함수 인자를 조사할 때는
+[전체 디버그 정보로 다시 빌드](build.md#검사-빌드의-디버그-정보)한다.
+
 **release 에서 줄 번호가 필요할 때**: 배포본에는 디버그 정보가 없어 backtrace 프레임에 파일·줄 번호가 붙지 않는다. 줄 번호가 필요하면 dev 빌드로 재현하거나 `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none` 으로 release 를 다시 빌드한다.
 
 ## 배포본의 심볼
