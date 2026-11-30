@@ -169,18 +169,35 @@ pub(crate) fn run_attach_on_port(
     send: Option<&str>,
     raw: bool,
 ) -> Result<AttachExit> {
-    // 재동기화로 이어지는 raw 세션들이 함께 쓰는 출력. 이 함수를 벗어날 때 한 번 정리된다.
-    let mut out = RawOutput::new(std::io::stdout());
+    attach_with_raw_output(
+        std::io::stdout(),
+        raw,
+        send,
+        |send, resync_allowed, mut out| {
+            attach_surface_once(
+                port,
+                surface,
+                dump_after,
+                send,
+                raw,
+                resync_allowed,
+                &mut out,
+            )
+        },
+    )
+}
+
+/// 재동기화로 이어지는 raw 세션들이 함께 쓰는 정리 경계를 하나 만들어 반복 전체를 감싼다.
+/// 경계는 이 함수를 벗어날 때 한 번 정리된다.
+fn attach_with_raw_output(
+    out: impl Write,
+    raw: bool,
+    send: Option<&str>,
+    mut once: impl FnMut(Option<&str>, bool, &mut dyn Write) -> Result<SessionEnd>,
+) -> Result<AttachExit> {
+    let mut out = RawOutput::new(out);
     attach_with_resync(raw, send, |send, resync_allowed| {
-        attach_surface_once(
-            port,
-            surface,
-            dump_after,
-            send,
-            raw,
-            resync_allowed,
-            &mut out,
-        )
+        once(send, resync_allowed, &mut out)
     })
 }
 
@@ -1205,7 +1222,7 @@ mod tests {
 // 이유: 테스트는 let _ = 사유 주석 정책의 대상이 아니며 제품 lint는 유지한다.
 #[allow(clippy::let_underscore_must_use)]
 mod raw_bridge_tests {
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
@@ -1214,8 +1231,9 @@ mod raw_bridge_tests {
     use tasty_ipc::stream::{StreamFrame, StreamTag};
 
     use super::{
-        AttachExit, RawEvent, RawOutput, SessionEnd, StdinEofLatch, StdinSlot, attach_with_resync,
-        install_sender, raw_bridge_main_loop, route_stdin_chunk, route_stdin_eof,
+        AttachExit, RawEvent, RawOutput, SessionEnd, StdinEofLatch, StdinSlot,
+        attach_with_raw_output, install_sender, raw_bridge_main_loop, route_stdin_chunk,
+        route_stdin_eof,
     };
 
     /// writer.lock() 이 실제로 잠글 대상이 필요할 뿐 내용은 검사하지 않으므로,
@@ -1380,14 +1398,26 @@ mod raw_bridge_tests {
     }
 
     /// The reset is written once when the attach finally ends, after any number of resyncs,
-    /// and never when nothing reached the terminal.
+    /// and never when nothing reached the terminal. It goes through the boundary that
+    /// run_attach_on_port uses, so a boundary made per connection would be caught.
     #[test]
     fn the_reset_is_written_once_when_the_attach_ends() {
         enum Step {
             Session(Result<SessionEnd, ()>),
             ConnectFails,
         }
-        let cases: [(bool, Vec<Step>, usize); 4] = [
+        let cases: [(bool, Vec<Step>, bool, usize); 5] = [
+            // Two losses, then the user detaches.
+            (
+                true,
+                vec![
+                    Step::Session(Ok(SessionEnd::Desynced(1))),
+                    Step::Session(Ok(SessionEnd::Desynced(2))),
+                    Step::Session(Ok(SessionEnd::Exit(AttachExit::Completed))),
+                ],
+                true,
+                1,
+            ),
             // Loss, then the re-attach cannot connect.
             (
                 true,
@@ -1395,6 +1425,7 @@ mod raw_bridge_tests {
                     Step::Session(Ok(SessionEnd::Desynced(1))),
                     Step::ConnectFails,
                 ],
+                false,
                 1,
             ),
             // Loss, re-attach, then an output error.
@@ -1404,28 +1435,28 @@ mod raw_bridge_tests {
                     Step::Session(Ok(SessionEnd::Desynced(1))),
                     Step::Session(Err(())),
                 ],
+                false,
                 1,
             ),
             // The first connection fails.
-            (true, vec![Step::ConnectFails], 0),
+            (true, vec![Step::ConnectFails], false, 0),
             // A dump never writes through the raw output.
-            (false, vec![Step::ConnectFails], 0),
+            (false, vec![Step::ConnectFails], false, 0),
         ];
-        for (raw, steps, resets) in cases {
+        for (raw, steps, ok, resets) in cases {
             let mut kept = Vec::new();
-            {
-                let mut out = RawOutput::new(&mut kept);
-                let mut steps = steps.into_iter();
-                let result = attach_with_resync(raw, None, |_, _| match steps.next().unwrap() {
+            let mut steps = steps.into_iter();
+            let result = attach_with_raw_output(&mut kept, raw, None, |_, _, out| {
+                match steps.next().unwrap() {
                     Step::ConnectFails => Err(anyhow::anyhow!("connect failed")),
                     Step::Session(end) => {
                         out.write_all(b"snapshot").unwrap();
                         end.map_err(|()| anyhow::anyhow!("output error"))
                     }
-                });
-                assert!(result.is_err());
-                assert!(steps.next().is_none());
-            }
+                }
+            });
+            assert_eq!(result.is_ok(), ok, "raw={raw}");
+            assert!(steps.next().is_none());
             let count = kept
                 .windows(END_RESET.len())
                 .filter(|w| *w == END_RESET)
