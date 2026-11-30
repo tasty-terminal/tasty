@@ -53,6 +53,9 @@ cp "$fixture/check" "$fixture/bin/cargo"
 for gate in plugin-version-bump file-size frozen-sum-ratchet intent-discipline allow-reason shared-walk-ratchet core-writer-ratchet shell-assets; do
     cp "$fixture/check" "$repo/scripts/check-$gate.sh"
 done
+# 이 저장소의 .gitattributes처럼 줄바꿈을 LF로 고정한다. 없으면 core.autocrlf=true(Windows 러너 기본)인 곳에서
+# 확장 대역의 복제가 훅을 CRLF로 체크아웃해 원격 쪽 훅이 결과 줄을 내지 못한다.
+printf '* text=auto eol=lf\n' > "$repo/.gitattributes"
 printf 'original\n' > "$repo/original"
 git -C "$repo" add -A
 git -C "$repo" commit -qm original
@@ -228,8 +231,13 @@ expect 0 "$(run_push ok '' '')" "push할 ref가 없으면 생략"
 
 # 7. 설치 상태: 실행할 수 없는 확장은 거절, 맡긴 실행 안의 확장은 거절, 없을 때만 로컬, 필수 표지면 거절.
 chmod -x "$ext"
-expect 1 "$(run_push ok '')" "실행할 수 없는 확장이 있으면 거절"
-[ ! -e "$fixture/ext-args" ] || bad "실행 권한 없는 확장이 불렸다"
+if [ -x "$ext" ]; then
+    # 실행 비트를 표현하지 못하는 OS(Windows의 Git Bash는 #! 줄로 실행 여부를 정한다)에서는 이 경우를 만들 수 없다.
+    printf 'skip %s\n' "실행할 수 없는 확장이 있으면 거절 — 이 OS는 실행 비트를 지우지 못한다"
+else
+    expect 1 "$(run_push ok '')" "실행할 수 없는 확장이 있으면 거절"
+    [ ! -e "$fixture/ext-args" ] || bad "실행 권한 없는 확장이 불렸다"
+fi
 chmod +x "$ext"
 rc=0
 (cd "$repo" && printf '%s\n' "$refs" | PRE_PUSH_REQUEST_ID=0123456789abcdef0123456789abcdef FAKE_MODE=ok bash .githooks/pre-push origin unused > "$fixture/out" 2>&1) || rc=$?

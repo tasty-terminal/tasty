@@ -598,9 +598,18 @@ fn pre_push_delegates_to_the_remote_extension_and_checks_its_results() {
         "stdout={stdout}\nstderr={}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // 스크립트가 일찍 끝나 경우를 건너뛰지 않았는지 통과 줄 수로 본다.
+    // 스크립트가 일찍 끝나 경우를 건너뛰지 않았는지 통과 줄 수로 본다. OS가 만들 수 없어 건너뛴 경우(skip 줄)는
+    // 실행 비트 경우 하나뿐이고 실행 비트를 표현하는 OS에서는 0이어야 한다.
     let passed = stdout.lines().filter(|l| l.starts_with("ok   ")).count();
-    assert!(passed >= 46, "통과한 경우가 {passed}개뿐이다:\n{stdout}");
+    let skipped = stdout.lines().filter(|l| l.starts_with("skip ")).count();
+    assert!(
+        skipped <= usize::from(cfg!(windows)),
+        "건너뛴 경우가 {skipped}개다:\n{stdout}"
+    );
+    assert!(
+        passed + skipped >= 46,
+        "통과한 경우가 {passed}개뿐이다:\n{stdout}"
+    );
 }
 
 /// 역병합·승격 merge 커밋만 허용하는 판정을 일회용 저장소의 실제 `git merge` 로 확인한다.
