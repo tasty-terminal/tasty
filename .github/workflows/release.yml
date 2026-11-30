@@ -190,7 +190,10 @@ jobs:
     # build-check 수동 실행 46363813746(시험 브랜치, 같은 러너·같은 스크립트) 33.3분(1회) × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 170
     steps:
+      # 서드파티 도구를 받아 설치하는 잡이라 checkout 자격증명을 작업 트리에 남기지 않는다. 업로드는 GH_TOKEN으로 따로 인증한다.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup PATH
         run: |
