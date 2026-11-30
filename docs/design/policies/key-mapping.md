@@ -256,11 +256,14 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   옮기기 전의 것이기 때문이다.
 - 보류를 판정하는 패스는 그 편집이 든 입력 몫의 패스다. 편집을 큐에 넣을 때 그 앞에 남은 끊은 자리 수를 함께 기록하고,
   그 수만큼의 앞 패스(빈 몫 패스 포함)는 편집을 끝내지 않는다(`EditKeyState::input_taken`). 그 몫을 그리는 패스의 결과로
-  판정하고, 그 몫의 입력이 빠지면([팝업 시스템의 몫 입력 정리](../systems/popup.md)) 대상이 사라진 것으로 끝낸다.
+  판정하고, 그 몫의 입력이 빠지거나([팝업 시스템의 몫 입력 정리](../systems/popup.md)) egui 포커스 입력칸이 든 surface 가
+  그 몫의 키 노드가 아니면(`MainViewState::focus_body_takes_keys`) 대상이 사라진 것으로 끝낸다. 요청한 뒤 사용자가 포커스
+  노드를 다른 surface 로 옮긴 경우다.
 - egui 포커스 입력칸의 태그로 도착한 붙여넣기(`HeldPastes`)는 포커스 입력이 두 패스 동안 없을 때 정착해 그 입력칸에 든다.
   탐색기 Find 입력칸 태그의 정착한 항목은 그 칸이 키를 받는 패스까지 기다린다. 일반 화면 패스가 그린 Find 입력칸 ID 를 적고,
-  다음 패스가 일반 화면을 그리고 surface 본문이 키를 받을 때만(`MainViewState::find_paste_open`) 몫 필터 뒤에 넣는다
-  (`HeldPastes::receive_find`). 팝업이 키를 묶은 패스와 무대 패스는 그 항목을 남긴다. 기다림 한도(`PASTE_LIMIT`)를 넘기거나
+  다음 패스가 일반 화면을 그리고 그 칸의 surface 본문이 키를 받을 때만(그 surface 가 몫의 키 노드, `MainViewState::find_paste_open`)
+  몫 필터 뒤에 넣는다(`HeldPastes::receive_find`). 팝업이 키를 묶은 패스, 다른 surface 나 팝업이 노드인 패스, 무대 패스는 그
+  항목을 남긴다. 기다림 한도(`PASTE_LIMIT`)를 넘기거나
   egui 포커스가 다른 입력칸으로 옮기면 버린다. 그 밖의 태그(명령 팔레트, plugin 팝업)는 몫 필터 앞에 넣어 그 몫의 필터를 받는다.
 
 플러그인 입력칸의 같은 경우는 [플러그인 입력칸](#플러그인-입력칸)의 기다림이다.
