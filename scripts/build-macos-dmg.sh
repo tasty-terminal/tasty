@@ -46,7 +46,7 @@ fi
 
 VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
 APP_NAME="Tasty"
-BUNDLE_ID="com.zilhak.tasty"
+BUNDLE_ID="io.github.tasty-terminal.tasty"
 DIST_DIR="dist"
 APP_DIR="$DIST_DIR/$APP_NAME.app"
 DMG_NAME="$APP_NAME-$VERSION-macos-arm64.dmg"

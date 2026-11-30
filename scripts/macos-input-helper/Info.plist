@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.zilhak.tasty.input-helper</string>
+    <string>io.github.tasty-terminal.tasty.input-helper</string>
     <key>CFBundleName</key>
     <string>TastyInputHelper</string>
     <key>CFBundleExecutable</key>

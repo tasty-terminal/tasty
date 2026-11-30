@@ -135,7 +135,7 @@ const PROBE_INFO_PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
     <key>CFBundleName</key>
     <string>Probe</string>
     <key>CFBundleIdentifier</key>
-    <string>com.zilhak.tasty.codesign-probe</string>
+    <string>io.github.tasty-terminal.tasty.codesign-probe</string>
     <key>CFBundleExecutable</key>
     <string>probe</string>
     <key>CFBundlePackageType</key>

@@ -17,7 +17,7 @@ fi
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_NAME="TastyInputHelper"
-BUNDLE_ID="com.zilhak.tasty.input-helper"
+BUNDLE_ID="io.github.tasty-terminal.tasty.input-helper"
 IDENTITY="${TASTY_CODESIGN_IDENTITY:-Tasty Dev}"
 INSTALL_APP="${TASTY_INPUT_HELPER_APP:-$HOME/Applications/$APP_NAME.app}"
 

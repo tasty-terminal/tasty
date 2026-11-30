@@ -354,7 +354,7 @@ just build-all                                          # 번들 준비 + 본체
   | `NSNetworkVolumesUsageDescription` | 마운트된 네트워크 볼륨 접근 시 |
 
   문구는 "터미널이 사용자가 친 명령을 대신 실행한다" 는 tasty 의 실제 접근 이유를 담는다. `t()` i18n 을 타지 않는다 — plist 문자열은 OS 가 표시하며, 다국어화는 `Contents/Resources/*.lproj/InfoPlist.strings` 라는 별개 메커니즘이 필요하다(현재 미도입, 영어 단일). `NSAppleEventsUsageDescription` 은 넣지 않는다 — tasty 자신은 Apple Events 를 보내지 않고(소스 전체에 `osascript`/`NSAppleScript` 호출 0건), 셸 자식 프로세스가 `osascript` 를 실행할 때 Automation 승인이 tasty 로 귀속되는지는 실 기기 확인이 필요한 별건이다. 키 누락 회귀는 `tests/macos_bundle_codesign.rs` 의 정적 검사가 막는다(스크립트 heredoc 을 직접 파싱하므로 Linux CI 에서도 돈다).
-- **macOS 개발 중 권한 프롬프트가 매번 다시 뜬다면** — ad-hoc 서명은 designated requirement 가 cdhash 뿐이라 재빌드마다 macOS 가 다른 앱으로 보고 TCC 승인을 버린다. `./scripts/macos-codesign-identity.sh --create` 로 self-signed 인증서(`Tasty Dev`)를 한 번 발급해두면, 이후 `./scripts/install-macos.sh` 가 키체인에서 그것을 자동으로 집어 서명하므로 재빌드해도 승인이 유지된다. DR 이 cdhash 대신 `identifier "com.zilhak.tasty" and certificate leaf` 가 되기 때문이다. 자동 선택은 로컬 설치 빌드(`NO_DMG=1`)에서만 동작한다 — DMG 배포본은 그 인증서를 신뢰하지 않는 머신으로 가므로 ad-hoc 을 유지한다. 다른 identity 를 쓰려면 `TASTY_CODESIGN_IDENTITY` 로 지정한다.
+- **macOS 개발 중 권한 프롬프트가 매번 다시 뜬다면** — ad-hoc 서명은 designated requirement 가 cdhash 뿐이라 재빌드마다 macOS 가 다른 앱으로 보고 TCC 승인을 버린다. `./scripts/macos-codesign-identity.sh --create` 로 self-signed 인증서(`Tasty Dev`)를 한 번 발급해두면, 이후 `./scripts/install-macos.sh` 가 키체인에서 그것을 자동으로 집어 서명하므로 재빌드해도 승인이 유지된다. DR 이 cdhash 대신 `identifier "io.github.tasty-terminal.tasty" and certificate leaf` 가 되기 때문이다. 자동 선택은 로컬 설치 빌드(`NO_DMG=1`)에서만 동작한다 — DMG 배포본은 그 인증서를 신뢰하지 않는 머신으로 가므로 ad-hoc 을 유지한다. 다른 identity 를 쓰려면 `TASTY_CODESIGN_IDENTITY` 로 지정한다.
 - **macOS Full Disk Access는 서명 identity와 묶여 있다.** 권한을 부여해도 ad-hoc 서명 빌드는 재빌드할 때마다 권한이 초기화된다. designated requirement가 cdhash뿐이라 macOS가 매번 다른 앱으로 보기 때문이다. 직접 빌드해 쓰면서 이 권한을 유지하려면 위의 `Tasty Dev` 인증서 발급이 먼저다. 권한을 줬는데 다시 초기화됐다는 문제는 대부분 이것이 원인이라, 앱의 권한 안내 문구도 이 조건을 함께 알린다([macOS 권한](../features/macos-permissions/index.md)).
 - **Linux** `.deb`/`.rpm` 은 `cargo-deb` / `cargo-generate-rpm`, `.AppImage` 는 `linuxdeploy`(ELF 의존 라이브러리를 번들 + rpath `$ORIGIN`. glibc 등 linuxdeploy가 제외하는 시스템 라이브러리는 번들하지 않아 실행하는 시스템의 glibc 2.39 이상이 필요하다). 패키지 메타데이터는 `Cargo.toml` 의 `[package.metadata.deb]` / `[package.metadata.generate-rpm]`. rpm 의 자동 Requires 는 `scripts/build-linux.sh` 가 `cargo generate-rpm --auto-req find-requires` 로 정한다. 빌드 머신의 `/usr/lib/rpm/find-requires`(rpm 의 rpmdeps)가 payload ELF 의 직접 의존만 soname capability(`libgtk-3.so.0()(64bit)` 같은 형식)와 심볼 버전 요구로 낸다. soname capability 는 배포판마다 패키지 이름이 달라도 맞는다. 인자를 빼면 cargo-generate-rpm 은 find-requires 가 없는 머신에서 ldd 로 전이 의존까지 넣는 방식으로 바뀌어, 빌드 머신 배포판의 라이브러리 버전(ICU 등)에 묶인다. 이 방식에는 대체 경로가 없으므로 find-requires 가 없는 머신에서는 빌드가 멈춘다.
 - **Windows** MSI 는 `cargo-wix` + `wix/main.wxs`. **UpgradeCode GUID 는 절대 변경 금지** — 바뀌면 새 제품으로 인식되어 구버전과 공존.
@@ -454,7 +454,7 @@ just dist-setup-linux              # 또는 수동 (아래)
 
 ## macOS 키 입력 도우미
 
-`scripts/macos-input-helper/`는 OS IME를 거치는 키 입력을 자동으로 보내는 개발용 앱(`TastyInputHelper.app`, 번들 ID `com.zilhak.tasty.input-helper`)이다. 셸에서 실행한 CGEvent 도구의 권한은 그 셸을 띄운 터미널 앱으로 판정된다([macOS 키 주입 권한](../ai-verification/macos-key-injection.md)). 이 앱을 `open`으로 띄우면 도우미가 책임 프로세스가 되므로, 터미널 앱이 아니라 도우미 하나에만 손쉬운 사용을 허용하면 된다. 배포 패키지와 CI에는 들어가지 않는다.
+`scripts/macos-input-helper/`는 OS IME를 거치는 키 입력을 자동으로 보내는 개발용 앱(`TastyInputHelper.app`, 번들 ID `io.github.tasty-terminal.tasty.input-helper`)이다. 셸에서 실행한 CGEvent 도구의 권한은 그 셸을 띄운 터미널 앱으로 판정된다([macOS 키 주입 권한](../ai-verification/macos-key-injection.md)). 이 앱을 `open`으로 띄우면 도우미가 책임 프로세스가 되므로, 터미널 앱이 아니라 도우미 하나에만 손쉬운 사용을 허용하면 된다. 배포 패키지와 CI에는 들어가지 않는다.
 
 ### 설치와 허용
 
@@ -462,13 +462,13 @@ just dist-setup-linux              # 또는 수동 (아래)
 ./scripts/macos-input-helper/build-install.sh
 ```
 
-- `swiftc`로 빌드하고 `TASTY_CODESIGN_IDENTITY`(기본 `Tasty Dev`)로 서명한 뒤 `~/Applications/TastyInputHelper.app`에 설치한다. 설치 경로는 `TASTY_INPUT_HELPER_APP`으로 바꿀 수 있다. 설치는 기존 경로를 지우고 다시 만든다. 그래서 경로가 `.app`으로 끝나지 않거나, 심볼릭 링크이거나, 이미 있는 것이 번들 ID `com.zilhak.tasty.input-helper`의 앱이 아니면 지우지 않고 빌드 전에 실패한다.
+- `swiftc`로 빌드하고 `TASTY_CODESIGN_IDENTITY`(기본 `Tasty Dev`)로 서명한 뒤 `~/Applications/TastyInputHelper.app`에 설치한다. 설치 경로는 `TASTY_INPUT_HELPER_APP`으로 바꿀 수 있다. 설치는 기존 경로를 지우고 다시 만든다. 그래서 경로가 `.app`으로 끝나지 않거나, 심볼릭 링크이거나, 이미 있는 것이 번들 ID `io.github.tasty-terminal.tasty.input-helper`의 앱이 아니면 지우지 않고 빌드 전에 실패한다.
 - identity가 키체인에 없으면 ad-hoc으로 서명하지 않고 실패한다. 이때는 `./scripts/macos-codesign-identity.sh`로 조회하고, 없으면 `--create`로 발급한다.
 - 서명 뒤 Identifier, linker 서명이나 ad-hoc 서명이 아닌지, `codesign --verify --deep --strict` 통과 여부를 확인한다.
 - 허용 대상: 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 `~/Applications/TastyInputHelper.app` 하나만 허용한다.
 - 목록에 도우미를 올리려면 `open -W -n -a ~/Applications/TastyInputHelper.app --args request-access [--result <결과 JSON 경로>]`로 시스템 요청 창을 띄운다. 도우미는 `AXIsProcessTrustedWithOptions`(`kAXTrustedCheckOptionPrompt=true`)와 `CGRequestPostEventAccess()`를 부르고, 두 반환값과 호출 뒤 조회 값을 결과 파일에 적는다. 키는 보내지 않는다. 이미 허용돼 있으면 0, 아니면 3으로 끝난다. 사용자는 창에서 시스템 설정을 열어 스위치를 켠다.
-- 요청 창은 앱마다 한 번만 뜬다. 다시 띄우려면 `tccutil reset Accessibility com.zilhak.tasty.input-helper`로 도우미 항목만 초기화한 뒤 `request-access`를 다시 실행한다. 이 명령은 그 번들 ID의 허용도 지운다.
-- 재빌드 뒤에도 허용이 유지되려면 번들 ID, 서명한 leaf 인증서, 설치 경로가 모두 같아야 한다. 인증서를 지우고 `--create`로 다시 만들면 leaf가 바뀐다. `Tasty Dev`로 서명하면 지정 요구(`codesign -d -r-`)가 `identifier "com.zilhak.tasty.input-helper" and certificate leaf = H"<인증서 해시>"`이다. 같은 소스로 다시 빌드하면 CDHash도 같다. Info.plist 버전 문자열이나 소스를 바꿔 다시 빌드하면 CDHash는 바뀌고, 지정 요구와 `Authority=Tasty Dev`는 같다. 허용한 뒤 소스를 바꿔 다시 설치해도 다시 허용하지 않은 상태에서 권한 조회 값이 true였다. 소스를 바꿔 다시 설치한 뒤 다시 허용하지 않은 상태에서 키 게시(문자·수식키·Cmd 단축키)와 왼쪽 버튼 `click`도 격리 인스턴스에서 동작했다(측정함). 그 밖의 마우스 명령은 위 범위에서 미측정이다.
+- 요청 창은 앱마다 한 번만 뜬다. 다시 띄우려면 `tccutil reset Accessibility io.github.tasty-terminal.tasty.input-helper`로 도우미 항목만 초기화한 뒤 `request-access`를 다시 실행한다. 이 명령은 그 번들 ID의 허용도 지운다.
+- 재빌드 뒤에도 허용이 유지되려면 번들 ID, 서명한 leaf 인증서, 설치 경로가 모두 같아야 한다. 인증서를 지우고 `--create`로 다시 만들면 leaf가 바뀐다. `Tasty Dev`로 서명하면 지정 요구(`codesign -d -r-`)가 `identifier "io.github.tasty-terminal.tasty.input-helper" and certificate leaf = H"<인증서 해시>"`이다. 같은 소스로 다시 빌드하면 CDHash도 같다. Info.plist 버전 문자열이나 소스를 바꿔 다시 빌드하면 CDHash는 바뀌고, 지정 요구와 `Authority=Tasty Dev`는 같다. 허용한 뒤 소스를 바꿔 다시 설치해도 다시 허용하지 않은 상태에서 권한 조회 값이 true였다. 소스를 바꿔 다시 설치한 뒤 다시 허용하지 않은 상태에서 키 게시(문자·수식키·Cmd 단축키)와 왼쪽 버튼 `click`도 격리 인스턴스에서 동작했다(측정함). 그 밖의 마우스 명령은 위 범위에서 미측정이다.
 
 ### 호출
 
