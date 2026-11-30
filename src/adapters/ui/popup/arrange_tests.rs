@@ -228,6 +228,68 @@ fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
     );
 }
 
+/// Given 테두리로 크기를 바꾸는 팝업(작업 DAG 팝업이 아닌 시험용 정의)의 왼쪽 띠 바로 옆 버튼, When 버튼이 덮지 않은
+/// 띠 자리(버튼에서 egui 근접 판정 거리 안)를 눌러 끌면, Then 버튼은 눌리지 않고 왼쪽 변이 포인터를 따라온다.
+/// 띠는 `Edges` 크기 조절 팝업 전부에 켜진다. 띠가 없으면 근접 판정으로 버튼이 이 누름을 가져간다.
+#[test]
+fn a_bare_band_beside_a_button_resizes_any_edges_popup() {
+    let mut mgr = manager();
+    let iid = open_at(&mut mgr, EDGES, egui::pos2(100.0, 100.0));
+    let ctx = egui::Context::default();
+    let mut clicks = 0;
+    let mut run = |mgr: &mut PopupManager, events: Vec<egui::Event>| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1920.0, 1080.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        drop(ctx.run(raw, |ctx| {
+            mgr.draw(
+                ctx,
+                &mut |_, ui| {
+                    let at = egui::Rect::from_min_size(
+                        ui.max_rect().min + egui::vec2(9.0, 0.0),
+                        egui::vec2(40.0, 30.0),
+                    );
+                    if ui.put(at, egui::Button::new("b")).clicked() {
+                        clicks += 1;
+                    }
+                },
+                None,
+                &[],
+            );
+        }));
+    };
+    run(&mut mgr, Vec::new());
+    run(&mut mgr, Vec::new());
+    let before = mgr.instance(iid).unwrap().popup_rect();
+    let content = mgr.instance(iid).unwrap().content_rect();
+    let at = egui::pos2(before.min.x + 5.0, content.min.y + 15.0);
+    let to = at - egui::vec2(30.0, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run(&mut mgr, vec![egui::Event::PointerMoved(at)]);
+    run(&mut mgr, vec![button(at, true)]);
+    assert!(
+        mgr.instance(iid).unwrap().resizing.is_some(),
+        "띠 누름으로 크기 조절이 시작된다"
+    );
+    run(&mut mgr, vec![egui::Event::PointerMoved(to)]);
+    run(&mut mgr, vec![button(to, false)]);
+    run(&mut mgr, Vec::new());
+    assert_eq!(clicks, 0, "옆 버튼은 눌리지 않는다");
+    let after = mgr.instance(iid).unwrap().popup_rect();
+    assert_eq!(after.min.x, to.x, "왼쪽 변이 포인터를 따라온다");
+    assert_eq!(after.max, before.max, "오른쪽 아래는 그대로다");
+}
+
 /// Given 안내 열 자리, When 안내 세 장을 차례로 열면, Then 연 순서대로 위에서부터 간격을 두고 쌓고 폭은
 /// 열의 폭이다. 차지한 사각형의 합을 돌려준다.
 #[test]
