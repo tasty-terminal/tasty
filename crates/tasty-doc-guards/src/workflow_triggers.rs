@@ -266,7 +266,7 @@ fn narrows(inv: &str) -> bool {
         .any(|w| NARROWING.contains(&w.split_once('=').map_or(w, |(flag, _)| flag)))
 }
 
-/// run: 명령만 읽는다. 스텝 이름에 적힌 명령은 포함하지 않는다.
+/// 스텝의 run 키만 읽는다. 워크플로 판독과 같은 키 깊이를 사용한다.
 /// 접힘 스칼라(>)와 일반 스칼라는 행을 합치고, 리터럴 스칼라(|)는 백슬래시 연속행만 합친다.
 pub fn run_commands(body: &str) -> Vec<String> {
     let indent_of = |l: &str| l.len() - l.trim_start().len();
@@ -277,6 +277,10 @@ pub fn run_commands(body: &str) -> Vec<String> {
         let line = lines[i];
         let bare = line.trim_start();
         let base = indent_of(line) + if bare.starts_with("- ") { 2 } else { 0 };
+        if base != 8 {
+            i += 1;
+            continue;
+        }
         let bare = bare.strip_prefix("- ").unwrap_or(bare);
         let Some(rest) = bare.strip_prefix("run:") else {
             i += 1;
@@ -328,6 +332,15 @@ pub fn run_commands(body: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// 한 셸 줄의 Cargo 시험 호출을 나눈다. 다음 Cargo 호출과 셸 연결 연산자에서 인자가 끝난다.
+pub fn cargo_test_command_tails(command: &str) -> impl Iterator<Item = &str> {
+    command.split("cargo ").skip(1).filter_map(|invocation| {
+        let tail = invocation.strip_prefix("test")?;
+        (tail.is_empty() || tail.starts_with(char::is_whitespace))
+            .then_some(tail.split([';', '&', '|']).next().unwrap_or(tail))
+    })
 }
 
 /// 잡 하나 — 헤더에 적힌 이름과, 그 헤더부터 다음 헤더 직전까지의 본문.
@@ -449,10 +462,10 @@ pub fn filter_free_coverage(
             continue;
         }
         for body in bodies {
-            for command in run_commands(&body) {
-                let Some((_, inv)) = command.split_once("cargo test") else {
-                    continue;
-                };
+            for inv in run_commands(&body)
+                .iter()
+                .flat_map(|command| cargo_test_command_tails(command))
+            {
                 let words = inv.split_whitespace().take_while(|w| *w != "--");
                 let workspace = words.clone().any(|w| w == "--workspace");
                 let targets = cargo_option_values(inv, &["--test"]);
@@ -1084,5 +1097,35 @@ mod shared_reader_tests {
         let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
         assert!(coverage.covers("specimen_smoke", "tasty-gallery"));
         assert!(!coverage.covers("mono_metrics", "tasty-gallery"));
+    }
+
+    #[test]
+    fn one_run_line_can_restore_an_excluded_package() {
+        let dir = crate::temp_scratch::Scratch::new("workflow-commands");
+        let file = dir.path().join("ci.yml");
+        std::fs::write(
+            file,
+            "on:\n  push:\njobs:\n  ci:\n    steps:\n      - run: cargo test --workspace --exclude tasty-gallery && cargo test -p tasty-gallery\n",
+        )
+        .expect("write workflow");
+        let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
+        assert!(!coverage.whole_workspace);
+        assert!(coverage.covers("unit", "tasty"));
+        assert!(coverage.covers("specimen_smoke", "tasty-gallery"));
+    }
+
+    #[test]
+    fn a_named_test_does_not_narrow_the_next_workspace_call() {
+        let dir = crate::temp_scratch::Scratch::new("workflow-narrowed-then-whole");
+        let file = dir.path().join("ci.yml");
+        std::fs::write(
+            file,
+            "on:\n  push:\njobs:\n  ci:\n    steps:\n      - run: cargo test -p tasty-gallery --test mono_metrics; cargo test --workspace\n",
+        )
+        .expect("write workflow");
+        let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
+        assert!(coverage.whole_workspace);
+        assert!(coverage.named.contains("mono_metrics"));
+        assert!(coverage.covers("unit", "tasty"));
     }
 }

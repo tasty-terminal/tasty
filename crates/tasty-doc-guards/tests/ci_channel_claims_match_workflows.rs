@@ -27,7 +27,11 @@ use std::path::{Path, PathBuf};
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
 use tasty_doc_guards::temp_scratch::Scratch;
 use tasty_doc_guards::workflow_triggers::{
-    automatic_job_bodies, cargo_option_values, excludes_package, run_commands,
+    automatic_job_bodies, cargo_option_values, cargo_test_command_tails, excludes_package,
+    push_trigger, run_commands,
+};
+use tasty_doc_guards::workflow_yaml::{
+    StepConditions, boolean, parse, runs_on_labels, scalar, step_conditions,
 };
 
 fn repo_root() -> PathBuf {
@@ -312,7 +316,8 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn cargo_test_tails(body: &str) -> Vec<String> {
     run_commands(body)
         .iter()
-        .filter_map(|cmd| cmd.split_once("cargo test").map(|(_, t)| t.to_string()))
+        .flat_map(|cmd| cargo_test_command_tails(cmd))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -2396,6 +2401,20 @@ fn a_literal_scalar_keeps_the_shell_continuation_rule() {
 }
 
 #[test]
+fn two_tests_on_one_run_line_keep_their_own_options() {
+    let body = "  j:\n    steps:\n      - run: cargo test --workspace --exclude tasty-gallery && cargo test -p tasty-gallery --doc\n";
+    let tails = cargo_test_tails(body);
+    assert_eq!(tails.len(), 2, "{tails:?}");
+    assert_eq!(
+        cargo_option_values(&tails[0], &["--exclude"]),
+        ["tasty-gallery"]
+    );
+    assert!(cargo_option_values(&tails[0], &["-p"]).is_empty());
+    assert_eq!(cargo_option_values(&tails[1], &["-p"]), ["tasty-gallery"]);
+    assert!(cargo_option_values(&tails[1], &["--exclude"]).is_empty());
+}
+
+#[test]
 fn a_required_feature_keeps_a_target_off_the_headless_channel() {
     let root_probe = fake_repo(
         "reqfeat",
@@ -3234,16 +3253,54 @@ const GALLERY_CHECKS: &[&str] = &[
     "cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast",
 ];
 
-fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
-    use tasty_doc_guards::workflow_triggers::{automatic_job_names, job_steps};
+const GALLERY_WORKFLOW: &str = "crossplatform-check.yml";
+const PREPARE_SUCCESS: &str = "${{ !cancelled() && steps.prepare.outcome == 'success' }}";
 
-    let jobs = automatic_job_names(file, yaml).expect("잡을 읽는다");
-    let steps = job_steps(file, yaml).expect("스텝을 읽는다");
-    let commands: Vec<String> = steps
-        .iter()
-        .filter(|step| jobs.contains(&step.job) && step.has_if && !step.continue_on_error)
-        .flat_map(|step| run_commands(&step.body))
-        .collect();
+fn gallery_workflow() -> String {
+    let path = repo_root().join(".github/workflows").join(GALLERY_WORKFLOW);
+    std::fs::read_to_string(path).expect("워크플로를 읽는다")
+}
+
+fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
+    if !push_trigger(yaml).is_some_and(|trigger| trigger.present && !trigger.tags_only) {
+        return GALLERY_CHECKS.to_vec();
+    }
+    let (jobs, errors) = parse(file, yaml);
+    assert!(errors.is_empty(), "워크플로 판독 실패: {errors:?}");
+    let mut commands = Vec::new();
+    for job in jobs {
+        if !runs_on_labels(file, &job).is_ok_and(|labels| {
+            labels
+                .iter()
+                .any(|label| label.eq_ignore_ascii_case("Linux"))
+        }) || !matches!(scalar(file, &job.fields, "if"), Ok(None))
+            || !matches!(
+                boolean(file, &job.fields, "continue-on-error"),
+                Ok(None | Some(false))
+            )
+        {
+            continue;
+        }
+        let after_prepare = job.steps.iter().skip_while(|step| {
+            !(scalar(file, &step.fields, "id").is_ok_and(|id| id.as_deref() == Some("prepare"))
+                && scalar(file, &step.fields, "run").is_ok_and(|run| run.is_some())
+                && step_conditions(file, step).is_ok_and(|cond| cond == StepConditions::default()))
+        });
+        for step in after_prepare.skip(1) {
+            let cond = step_conditions(file, step).expect("스텝 조건을 읽는다");
+            if cond.if_expr.is_some_and(|expr| {
+                expr.split_whitespace()
+                    .eq(PREPARE_SUCCESS.split_whitespace())
+            }) && cond.continue_on_error != Some(true)
+                && matches!(scalar(file, &step.fields, "uses"), Ok(None))
+                && scalar(file, &step.fields, "shell")
+                    .is_ok_and(|shell| shell.as_deref() == Some("bash"))
+                && let Ok(Some(run)) = scalar(file, &step.fields, "run")
+            {
+                commands.push(run);
+            }
+        }
+    }
     GALLERY_CHECKS
         .iter()
         .copied()
@@ -3257,19 +3314,14 @@ fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
 
 #[test]
 fn linux_gallery_keeps_its_package_checks_blocking() {
-    const FILE: &str = "crossplatform-check.yml";
-    let path = repo_root().join(".github/workflows").join(FILE);
-    let yaml = std::fs::read_to_string(path).expect("워크플로를 읽는다");
-    let missing = missing_gallery_checks(FILE, &yaml);
+    let missing = missing_gallery_checks(GALLERY_WORKFLOW, &gallery_workflow());
     assert!(missing.is_empty(), "Linux 갤러리 검사 누락: {missing:?}");
 }
 
 #[test]
 fn a_gallery_step_removed_narrowed_or_made_nonblocking_is_rejected() {
-    const FILE: &str = "crossplatform-check.yml";
-    let path = repo_root().join(".github/workflows").join(FILE);
-    let yaml = std::fs::read_to_string(path).expect("워크플로를 읽는다");
-    let test = "cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast";
+    let yaml = gallery_workflow();
+    let test = GALLERY_CHECKS[3];
     for replacement in [
         "run: echo gallery step omitted",
         "run: cargo test -p tasty-gallery --lib --no-default-features --locked --no-fail-fast",
@@ -3278,8 +3330,41 @@ fn a_gallery_step_removed_narrowed_or_made_nonblocking_is_rejected() {
         let command = format!("run: {test}");
         assert_eq!(yaml.matches(&command).count(), 1);
         let fixture = yaml.replace(&command, replacement);
-        assert_eq!(missing_gallery_checks(FILE, &fixture), [test]);
+        assert_eq!(missing_gallery_checks(GALLERY_WORKFLOW, &fixture), [test]);
     }
+}
+
+#[test]
+fn a_gallery_step_requires_the_prepare_success_condition() {
+    let yaml = gallery_workflow();
+    let step = yaml
+        .split_once("- name: cargo test (linux, gallery)")
+        .unwrap()
+        .1;
+    for condition in [
+        "${{ false }}",
+        "${{ !cancelled() }}",
+        "${{ !cancelled() && steps.prepare.outcome == 'failure' }}",
+    ] {
+        let fixture = yaml.replace(step, &step.replacen(PREPARE_SUCCESS, condition, 1));
+        assert_ne!(fixture, yaml);
+        assert_eq!(
+            missing_gallery_checks(GALLERY_WORKFLOW, &fixture),
+            [GALLERY_CHECKS[3]]
+        );
+    }
+}
+
+#[test]
+fn a_gallery_action_input_is_not_a_run_step() {
+    let yaml = gallery_workflow();
+    let test = GALLERY_CHECKS[3];
+    let fixture = yaml.replace(
+        &format!("run: {test}"),
+        &format!("uses: actions/checkout@v4\n        with:\n          run: {test}"),
+    );
+    assert_ne!(fixture, yaml);
+    assert_eq!(missing_gallery_checks(GALLERY_WORKFLOW, &fixture), [test]);
 }
 
 /// 앞선 스텝이 있는 검증 스텝 중 if·continue-on-error가 없는 항목 수의 변화를 확인한다.

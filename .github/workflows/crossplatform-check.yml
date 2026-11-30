@@ -234,19 +234,23 @@ jobs:
       # 갤러리는 wgpu를 직접 쓴다. 패키지를 지목해 본체 GUI가 켜는 의존 feature 없이도 검사한다.
       - name: cargo check (linux, gallery)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: bash
         run: cargo check -p tasty-gallery --no-default-features --locked
 
       - name: cargo clippy (linux, gallery)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: bash
         run: cargo clippy -p tasty-gallery --all-targets --no-default-features --locked -- -D warnings
 
       - name: cargo clippy (linux, gallery, release)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: bash
         run: cargo clippy -p tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings
 
       # 타깃 옵션 없이 lib·bin·통합 시험과 doctest를 함께 실행한다.
       - name: cargo test (linux, gallery)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: bash
         run: cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast
 
       # Linux의 GUI 개발 빌드를 컴파일하고 단위 테스트를 실행한다.
