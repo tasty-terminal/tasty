@@ -145,7 +145,7 @@ egui = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87
 
 ### 점검 / 전환 트리거
 
-- 전환 조건: 상류 egui 에 패스 안에서 modal 하한을 바꾸거나 닫힌 modal 레이어의 하한을 그 패스에 풀어 주는 공개 API(또는 동작)가 들어오면, `release_closed_focus` 의 호출을 그 API 로 바꾼다. 무엇을 걷는지는 epaint 패치가 어디 있느냐에 따른다.
+- 전환 조건: 상류 egui 에 그 패스가 읽는 modal 하한을 패스 첫머리에 바꾸는 공개 API(또는 동작)가 들어오면 바꾼다. 그 API 는 지금 포크 API 가 하는 일을 모두 해야 한다. 새로 연 덮개의 막이로 하한을 올리고, 덮개가 닫히거나 접히거나 범위가 숨으면 남은 덮개의 막이로 바꾸거나 비우고, 무대 화면에서는 비운다. 닫힌 modal 의 하한만 풀어 주는 API 로는 모자란다. 바꿀 자리는 `release_closed_focus` 안의 `sync_top_modal_layer` 호출 하나이고, 그 함수가 함께 하는 포커스 해제와 후보 기록은 그대로 둔다. 무엇을 걷는지는 epaint 패치가 어디 있느냐에 따른다.
   - modal 만 상류에 오면 `[patch.crates-io]` 의 egui 항목만 걷는다. epaint 는 계속 포크에서 받으므로 포크 URL patch 절의 공통 crate 정렬은 남긴다. 채택할 상류 egui 와 남길 포크 epaint 가 한 호환 버전 그래프로 풀려야 한다.
   - epaint 패치만 상류에 오고 modal 핀이 남으면 `[patch.crates-io]` 의 epaint 항목을 걷고, 포크 URL patch 절에 epaint 를 레지스트리 판으로 돌리는 줄을 넣는다(emath·ecolor·epaint_default_fonts 줄은 그대로). 포크 egui 가 workspace 경로로 요구하는 epaint `0.31.1` 과 호환되는 레지스트리 판이어야 하므로, 패치가 더 새 minor 에서 처음 상류에 오면 핀을 걷는 것만으로는 그 판을 고를 수 없다.
   - 둘 다 상류에 오면 두 항목과 포크 URL patch 절을 지운다.
