@@ -12,7 +12,7 @@ permissions:
 jobs:
   create-release:
     if: github.event_name == 'push'
-    runs-on: [self-hosted, Linux]
+    runs-on: [self-hosted, Linux, X64]
     # 실측 최대 0.2분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 10
     outputs:
@@ -223,7 +223,7 @@ jobs:
   publish-release:
     needs: [create-release, build-macos, build-windows, build-windows-arm64, build-linux-x64, build-linux-arm64]
     if: github.event_name == 'push'
-    runs-on: [self-hosted, Linux]
+    runs-on: [self-hosted, Linux, X64]
     # 실측 최대 0.2분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 10
     steps:

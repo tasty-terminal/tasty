@@ -585,19 +585,19 @@ fn a_prepare_step_without_the_script_call_is_caught() {
 fn a_quoted_or_listed_hosted_label_is_caught() {
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux]\n",
+        "    runs-on: [self-hosted, Linux, X64]\n",
         "    runs-on: 'ubuntu-latest'\n",
     );
     assert_caught(&all, "GitHub 호스팅 러너 잡이 정리를 끈다");
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux]\n",
+        "    runs-on: [self-hosted, Linux, X64]\n",
         "    runs-on:\n      - self-hosted\n      - \"ubuntu-24.04\"\n",
     );
     assert_caught(&all, "GitHub 호스팅 러너 잡이 정리를 끈다");
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux]\n",
+        "    runs-on: [self-hosted, Linux, X64]\n",
         "    runs-on: ${{ matrix.os }}\n",
     );
     assert_caught(&all, "runs-on 라벨이 식이나 매핑이다");
@@ -661,7 +661,7 @@ fn brackets_or_operators_inside_literals_are_rejected() {
 fn unsupported_scalars_fail_instead_of_being_skipped() {
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux]\n",
+        "    runs-on: [self-hosted, Linux, X64]\n",
         "    runs-on: 'ubuntu-latest' # hosted\n",
     );
     assert_caught(&all, "test.yml:20 지원하지 않는 표기");
