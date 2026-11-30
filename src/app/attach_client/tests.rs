@@ -99,6 +99,13 @@ pub(crate) fn test_session_with_frames(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let control = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (_peer, _) = listener.accept().unwrap();
+    // handshake 없는 프레임 연결이다. 시험 세션은 이 링크로 아무것도 읽지 않는다.
+    let (_, _, control) = tasty_ipc::client::StreamConnection::from_framed(
+        tasty_ipc::remote_link::RawChannel::from_tcp(control).unwrap(),
+        &tasty_ipc::remote_link::ChannelConfig::default(),
+    )
+    .unwrap()
+    .into_parts();
     let session = AttachClientSession {
         transport: ClientTransport {
             workers: tasty_remote::transport::ConnectionWorkers::new(control, Vec::new()),

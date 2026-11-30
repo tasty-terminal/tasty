@@ -27,7 +27,8 @@ struct Session {
 enum ResultValue {
     Listed {
         port: u16,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        // 라이브러리 터널 손잡이가 커서 상자에 담는다(다른 갈래는 작다).
+        tunnel: Option<Box<tasty_ssh::SshTunnel>>,
         rows: Vec<RemoteWorkspace>,
     },
     Created(u32),
@@ -121,7 +122,11 @@ impl Remote {
                 },
                 &token,
             )
-            .map(|(tunnel, port, rows)| ResultValue::Listed { port, tunnel, rows })
+            .map(|(tunnel, port, rows)| ResultValue::Listed {
+                port,
+                tunnel: tunnel.map(Box::new),
+                rows,
+            })
             .map_err(browser_error_text);
             crate::outbound::send_attempt_result(
                 &tx,
@@ -256,7 +261,7 @@ impl Remote {
             let update = match outcome.result {
                 Ok(ResultValue::Listed { port, tunnel, rows }) => {
                     session.port = Some(port);
-                    session.tunnel = tunnel;
+                    session.tunnel = tunnel.map(|tunnel| *tunnel);
                     BrowserUpdate::Listed(rows)
                 }
                 Ok(ResultValue::Created(id)) => BrowserUpdate::Created(id),
@@ -316,7 +321,7 @@ impl Remote {
     }
     fn discard_browser_outcome(&mut self, outcome: Outcome) {
         if let Ok(ResultValue::Listed { tunnel, .. }) = outcome.result {
-            self.retire_tunnel(tunnel);
+            self.retire_tunnel(tunnel.map(|tunnel| *tunnel));
         }
     }
     pub(crate) fn shutdown_browsers(&mut self) {

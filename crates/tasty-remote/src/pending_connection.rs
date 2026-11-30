@@ -27,14 +27,20 @@ pub struct ConnectionTarget {
     pub row: Option<u32>,
     /// 저장된 원격 행의 연결 대상.
     pub binding: Option<tasty_model::RemoteBinding>,
+    /// 터널 없이 직접 건 포트의 연결 레코드 파일. 없으면 같은 사용자의 알려진 홈에서 찾는다.
+    pub record: Option<std::path::PathBuf>,
 }
 
-/// 첫 attach 연결의 실패를 연결 오류 문구로 바꾼다. 터널 너머 원격 포트에 리스너가 없다고 판정하면
-/// 그 안내([`tasty_ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을 뒤에 붙인다.
+/// 첫 attach 연결의 실패를 연결 오류 문구로 바꾼다. 상대 Tasty와 판이 맞지 않으면
+/// [`super::transport::incompatible_message`]로 사유를 남긴다. 터널 너머 원격 포트에 리스너가 없다고
+/// 판정하면 그 안내([`tasty_ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을 뒤에 붙인다.
 fn connect_failure_message(
     verdict: Option<&tasty_ssh::ListenerVerdict>,
     error: anyhow::Error,
 ) -> String {
+    if tasty_ipc::remote_link::is_incompatible(&error) {
+        return super::transport::incompatible_message(&error);
+    }
     let Some(verdict) = verdict else {
         return error.to_string();
     };
@@ -63,6 +69,7 @@ impl Remote {
             workspace,
             row,
             binding,
+            record,
         } = target;
         if self.pending_connections.len() >= 8 {
             self.retire_tunnel(tunnel);
@@ -102,16 +109,20 @@ impl Remote {
                 .take();
             // 터널은 연결 안으로 넘어가므로 실패를 분류할 판정 핸들을 먼저 받아 둔다.
             let verdict = tunnel.as_ref().map(tasty_ssh::SshTunnel::listener_verdict);
-            let result = PreparedConnection::connect(
-                worker_token,
-                port,
-                workspace,
-                tunnel,
-                worker_wake,
-                decode,
-                heartbeat_timeout,
-            )
-            .map_err(|error| connect_failure_message(verdict.as_ref(), error));
+            let result =
+                super::transport::AttachEndpoint::resolve(port, tunnel.as_ref(), record.as_deref())
+                    .and_then(|endpoint| {
+                        PreparedConnection::connect(
+                            worker_token,
+                            endpoint,
+                            workspace,
+                            tunnel,
+                            worker_wake,
+                            decode,
+                            heartbeat_timeout,
+                        )
+                    })
+                    .map_err(|error| connect_failure_message(verdict.as_ref(), error));
             // Deliver cancelled success too: collect_connections tracks the exact I/O retirement
             // receipt before dropping its prepared owner. Shutdown keeps draining this bounded queue.
             if let Err(error) = tx.send(ConnectionOutcome { ticket, result }) {

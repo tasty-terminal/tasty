@@ -10,26 +10,12 @@ use crate::out::outln;
 /// channel, send `count` data frames, and confirm each is echoed back by the
 /// host's main loop. Returns an error on connect/handshake failure or mismatch.
 pub fn run_stream_echo(payload: &str, count: u32, port_file: Option<&str>) -> anyhow::Result<()> {
-    use std::net::TcpStream;
+    use tasty_ipc::remote_link::{AttachTarget, PROTO};
+    use tasty_ipc::stream::StreamTag;
 
-    use tasty_ipc::stream::{STREAM_PROTO, StreamTag};
-
-    use tasty_ipc::client::StreamConnection;
-
-    let port = crate::port_file::read_port(port_file)?;
-    let sock = TcpStream::connect(format!("127.0.0.1:{}", port)).map_err(|e| {
-        anyhow::anyhow!(
-            "{}",
-            tasty_i18n::t_fmt2(
-                "cli.request.connect_failed",
-                &port.to_string(),
-                &e.to_string()
-            )
-        )
-    })?;
-
-    let (mut conn, client_id) = StreamConnection::open(sock, STREAM_PROTO)?;
-    outln!("stream opened (client_id={client_id}, proto={STREAM_PROTO})")?;
+    let point = attach::local_point(port_file)?;
+    let (mut conn, client_id) = crate::local::attach::open_link(&point, AttachTarget::None)?;
+    outln!("stream opened (client_id={client_id}, proto={PROTO})")?;
 
     for i in 0..count {
         let msg = format!("{payload}#{i}");

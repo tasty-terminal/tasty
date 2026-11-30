@@ -139,7 +139,7 @@ fn complete_envelope_and_reason_are_bounded() {
     assert!(reply.frame().is_err());
     // Escape expansion is included by the same frame helper used by both directions.
     assert!(frame(&"\"".repeat(MAX_FRAME_LEN as usize / 2)).is_err());
-    assert_eq!(crate::stream::STREAM_PROTO, 1);
+    assert_eq!(crate::remote_link::PROTO, 2);
 }
 
 #[test]

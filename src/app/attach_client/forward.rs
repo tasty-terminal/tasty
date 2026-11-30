@@ -413,7 +413,7 @@ impl App {
             workspace,
             surface,
             sender: session.transport.frame_tx.clone(),
-            port: session.state.bulk_port,
+            bulk: session.transport.workers.bulk_opener(),
             remote_workspace: session.state.remote_workspace,
         })
     }
@@ -471,7 +471,8 @@ pub(crate) struct RemoteTarget {
     pub(crate) workspace: u32,
     pub(crate) surface: Option<(u32, u32, tasty_terminal::ResourceGeneration)>,
     pub(crate) sender: SharedFrameSender,
-    pub(crate) port: u16,
+    /// 이 연결의 attach 링크 아래에 bulk 채널을 여는 손잡이. 연결이 끝나면 열지 않는다.
+    pub(crate) bulk: tasty_ipc::client::BulkOpener,
     pub(crate) remote_workspace: u32,
 }
 

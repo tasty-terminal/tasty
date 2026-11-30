@@ -215,10 +215,11 @@ mod tests {
                     workspace,
                     row: None,
                     binding: None,
+                    record: None,
                 },
                 None,
                 wake.clone(),
-                tasty_ipc::stream::HEARTBEAT_TIMEOUT,
+                tasty_ipc::stream::DEFAULT_LINK_READ_TIMEOUT,
             );
             (run, queued)
         };

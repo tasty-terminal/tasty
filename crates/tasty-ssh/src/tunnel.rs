@@ -15,27 +15,35 @@ pub struct SshTunnel {
     pub local_port: u16,
     /// 포워드 대상 원격 포트.
     pub remote_port: u16,
+    /// 터널 너머 인스턴스의 연결 토큰(발견한 레코드의 것). handshake 메시지 1에만 싣는다.
+    token: tasty_net_identity::ConnectionToken,
 }
 
 impl SshTunnel {
-    /// `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote_port> <dest>`를 띄우고, ssh가 포워드를 연다고
-    /// 알린 뒤 로컬 끝점이 연결을 받을 때까지 기다린다.
+    /// 발견한 레코드의 포트로 `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<port> <dest>`를 띄우고, ssh가
+    /// 포워드를 연다고 알린 뒤 로컬 끝점이 연결을 받을 때까지 기다린다. 레코드의 토큰을 든다.
     pub fn establish(
         ssh: &Path,
         target: &SshTarget,
-        remote_port: u16,
+        record: &tasty_net_identity::ConnectionRecord,
         verify: bool,
     ) -> Result<Self> {
         let inner = tasty_net_ssh::SshTunnel::establish(
             &crate::launcher(ssh, verify),
             target,
-            remote_port,
+            record.port,
         )?;
         Ok(Self {
             local_port: inner.local_port(),
             remote_port: inner.remote_port(),
+            token: record.token.clone(),
             inner,
         })
+    }
+
+    /// 터널 너머 인스턴스의 연결 토큰.
+    pub fn token(&self) -> &tasty_net_identity::ConnectionToken {
+        &self.token
     }
 
     /// 이 터널을 지금 끝내고 자식을 회수한다. 호스트는 회수 작업자에서 부른다. Drop도 같은 일을 동기로 한다.

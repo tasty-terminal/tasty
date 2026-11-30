@@ -1,7 +1,7 @@
 //! 같은 연결 대상의 다른 행이 강제로 끊긴 뒤 도착한 시도 결과를 실제 `App` 으로 잰다.
 //! 새 프로세스에서 혼자 돈다(`test_rig`).
 
-use super::reconnect_window_tests::ready_peer;
+use super::attach_peer::{PeerSide, ready_peer, serve_in_home};
 use super::test_rig::{ROW, app_with_saved_row, binding, event_loop};
 use crate::app::App;
 use crate::app::attach_client::pending::PendingMirrorInstall;
@@ -115,12 +115,13 @@ fn an_endpoint_result_after_the_target_was_force_detached_starts_no_connection()
 fn poll_an_install_prepared_before_the_mark(explicit: bool) -> App {
     let event_loop = event_loop();
     let mut app = reconnecting_app(&event_loop);
-    let (port, peer) = ready_peer();
+    let (address, peer) = ready_peer();
     let target = app
         .mirror_install_target(None, Some(ROW), Some(0), false)
         .unwrap()
         .explicit_connect(explicit);
-    app.queue_mirror_connection(target, port, 3, None).unwrap();
+    app.queue_direct_mirror_connection(target, address.port, 3, Some(address.record))
+        .unwrap();
     app.remote.active.insert(ROW);
     let (ticket, _) = app.state.mirror_attempts.connection_snapshot()[0].clone();
     let until = Instant::now() + Duration::from_secs(10);
@@ -185,9 +186,18 @@ fn registered_attempt(app: &App) -> PendingMirrorInstall {
 /// 진입점이 띄운 endpoint worker 의 결과를 받아, 같은 시도 토큰으로 준비된 상대 포트를 가리키는 결과로
 /// 바꿔 결과 소비(`drain_auto_attach_results` → `apply_auto_attach_outcome`)에 넣는다. 시험 장치에는
 /// 프로필이 없어 worker 는 실패를 보고하고, 실패 처리는 행을 끊긴 행으로 만들 수 있어 버림과 구분되지
-/// 않는다. 그래서 결과만 바꾸고 소비 경로는 실제 함수를 그대로 지난다.
-fn deliver_a_ready_endpoint(app: &mut App) -> std::sync::mpsc::Receiver<std::net::TcpStream> {
-    let (port, peer) = ready_peer();
+/// 않는다. 그래서 결과만 바꾸고 소비 경로는 실제 함수를 그대로 지난다. endpoint 결과는 포트만 싣으므로
+/// 상대의 레코드는 `TASTY_HOME` 의 레코드 자리에 두고, 연결 worker 가 그 홈에서 찾게 한다. 돌려준 가드를
+/// 연결이 준비될 때까지 쥔다.
+fn deliver_a_ready_endpoint(
+    app: &mut App,
+) -> (
+    crate::test_support::TastyHomeGuard,
+    std::sync::mpsc::Receiver<PeerSide>,
+) {
+    let home = crate::test_support::TastyHomeGuard::new();
+    let (address, peer) = serve_in_home(&home, Default::default(), |_| {});
+    let port = address.port;
     let mut outcome = app
         .remote
         .rx
@@ -197,7 +207,7 @@ fn deliver_a_ready_endpoint(app: &mut App) -> std::sync::mpsc::Receiver<std::net
     outcome.result = Ok((None, port));
     app.remote.tx.send(outcome).unwrap();
     app.drain_auto_attach_results();
-    peer
+    (home, peer)
 }
 
 /// 결과 소비가 큐에 넣은 행 `ROW` 의 연결이 준비되기를 기다려 설치 검사(`poll_pending_mirror_installs`)
@@ -205,7 +215,7 @@ fn deliver_a_ready_endpoint(app: &mut App) -> std::sync::mpsc::Receiver<std::net
 /// 않는다. 큐에 든 연결의 출처는 돌려준다.
 fn assert_kept_through_the_install_check(
     app: &mut App,
-    peer: std::sync::mpsc::Receiver<std::net::TcpStream>,
+    peer: std::sync::mpsc::Receiver<PeerSide>,
 ) -> bool {
     let (ticket, target) = app
         .state
@@ -333,7 +343,7 @@ fn a_reconnect_started_by_reopening_the_row_is_automatic_and_dropped() {
     assert!(app.remote.active.contains(&ROW), "the reconnect started");
     assert!(!registered_attempt(&app).explicit);
     force_detach_the_other_row(&mut app);
-    let _peer = deliver_a_ready_endpoint(&mut app);
+    let (_home_env, _peer) = deliver_a_ready_endpoint(&mut app);
     assert_stopped(&app);
 }
 
@@ -351,7 +361,7 @@ fn a_reconnect_started_by_an_explicit_connect_is_kept() {
     app.connect_saved_row(ROW, true);
     assert!(registered_attempt(&app).explicit);
     force_detach_the_other_row(&mut app);
-    let peer = deliver_a_ready_endpoint(&mut app);
+    let (_home_env, peer) = deliver_a_ready_endpoint(&mut app);
     assert!(assert_kept_through_the_install_check(&mut app, peer));
 }
 
@@ -382,8 +392,9 @@ fn the_scheduler_keeps_an_explicit_reconnect_after_the_target_was_force_detached
     );
     assert!(registered_attempt(&app).explicit);
 
-    let (port, peer) = ready_peer();
-    app.queue_mirror_connection(target, port, 3, None).unwrap();
+    let (address, peer) = ready_peer();
+    app.queue_direct_mirror_connection(target, address.port, 3, Some(address.record))
+        .unwrap();
     let (ticket, _) = app.state.mirror_attempts.connection_snapshot()[0].clone();
     let until = Instant::now() + Duration::from_secs(10);
     let mut first = true;
@@ -430,7 +441,7 @@ fn an_explicit_connect_joining_an_automatic_reconnect_keeps_it() {
         app.remote.active.contains(&ROW),
         "the attempt is not abandoned"
     );
-    let peer = deliver_a_ready_endpoint(&mut app);
+    let (_home_env, peer) = deliver_a_ready_endpoint(&mut app);
     assert!(assert_kept_through_the_install_check(&mut app, peer));
 }
 
@@ -469,7 +480,7 @@ fn a_remote_connect_joining_an_automatic_reconnect_keeps_it() {
         app.remote.active.contains(&ROW),
         "the attempt is not abandoned"
     );
-    let peer = deliver_a_ready_endpoint(&mut app);
+    let (_home_env, peer) = deliver_a_ready_endpoint(&mut app);
     assert!(assert_kept_through_the_install_check(&mut app, peer));
 }
 
@@ -517,12 +528,13 @@ pub(super) fn push_other_row_session_unflagged(app: &mut App, phase: SessionStat
 }
 
 /// 재연결 중인 행 A 의 자동 연결을 준비해 설치만 남긴다.
-pub(super) fn prepare_an_automatic_reconnect(app: &mut App) -> std::net::TcpStream {
-    let (port, peer) = ready_peer();
+pub(super) fn prepare_an_automatic_reconnect(app: &mut App) -> PeerSide {
+    let (address, peer) = ready_peer();
     let target = app
         .mirror_install_target(None, Some(ROW), Some(0), false)
         .unwrap();
-    app.queue_mirror_connection(target, port, 3, None).unwrap();
+    app.queue_direct_mirror_connection(target, address.port, 3, Some(address.record))
+        .unwrap();
     app.remote.active.insert(ROW);
     let (ticket, _) = app.state.mirror_attempts.connection_snapshot()[0].clone();
     let until = Instant::now() + Duration::from_secs(10);

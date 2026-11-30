@@ -198,7 +198,7 @@ fn a_halt_keeps_a_ready_forward_from_being_sent() {
             workspace: 1,
             surface: None,
             sender,
-            port: 1,
+            bulk: Default::default(),
             remote_workspace: 1,
         },
         local_anchor: 1,

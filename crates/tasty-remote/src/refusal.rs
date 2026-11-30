@@ -47,6 +47,8 @@ pub enum RowNoticeKind {
     /// 원격 workspace가 그쪽에서도 mirror다.
     #[serde(rename = "mirror_workspace")]
     MirrorChain,
+    /// 프로필이 가리키는 Tasty가 이 Tasty와 호환되지 않는다.
+    Incompatible,
 }
 
 /// 원격 행 하나의 연결하지 못한 이유 안내.
@@ -200,6 +202,7 @@ mod tests {
             RowNoticeKind::RemoteWorkspaceMissing,
             RowNoticeKind::Occupied,
             RowNoticeKind::MirrorChain,
+            RowNoticeKind::Incompatible,
         ]
         .iter()
         .map(|kind| serde_json::to_value(kind).unwrap())
@@ -212,7 +215,8 @@ mod tests {
                 "unresolved",
                 "remote_workspace_missing",
                 "occupied",
-                "mirror_workspace"
+                "mirror_workspace",
+                "incompatible"
             ])
             .as_array()
             .unwrap()

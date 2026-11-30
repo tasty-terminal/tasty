@@ -2266,6 +2266,7 @@ unexpected_first_frame = "预期收到附加 Control 帧，实际收到 {}"
 rejected = "附加被拒绝：{}"
 workspace_rejected = "工作区附加被拒绝：{}"
 unexpected_control_event = "意外的附加控制事件：{}"
+incompatible = "远程 Tasty 与当前 Tasty 不兼容，因此未附加"
 
 [command_index.cap.soft]
 title = "命令历史记录较多"
@@ -3048,6 +3049,9 @@ help = "请求本地 GUI 作为客户端，将远程工作区重建为镜像，�
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "供 `--into-gui` 使用的远程 tasty 服务器回环端口（GUI 连接的端口）"
+
+[cli.help._root.remote.attach.arg.record]
+help = "供 `--target-port` 使用的远程 tasty 服务器连接记录文件。省略时，在当前用户的已知 Tasty 主目录中查找记录"
 
 [cli.help._root.remote.attach.arg.new_workspace]
 help = "与 `--into-gui` 一起使用时，在远程创建工作区并镜像。响应包含新远程工作区的 ID。与 `--workspace` 和 `--target-port` 互斥"
@@ -7514,6 +7518,7 @@ workspace_missing = "远程 Tasty 上的工作区 {} 已不存在。"
 occupied = "其他客户端已占用工作区 {}。无法从此处接管。"
 endpoint = "无法为配置档 {} 准备本地隧道端点。"
 self = "配置档 {} 指向当前 Tasty，因此未连接。"
+incompatible = "配置档 {} 指向的 Tasty 与当前 Tasty 不兼容，因此未连接。"
 
 [child_graph]
 reconnect = "重新连接"

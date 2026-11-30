@@ -10,16 +10,43 @@
 //! | writer: 큐 거절·쓰기 실패·Detach 쓰기 | 쓰기 실패는 `Lost`, 큐 거절은 sender가 `Lost`, Detach는 올리지 않음 | reader를 기다린 뒤 reader, 상한이면 writer가 `Lost`로(`drain_reader_then_settle`) |
 //! | writer: sender 전부 사라짐·panic | `Lost` | writer가 바로(`WriterExit`) |
 //! | heartbeat | 사유가 오르면 멈춘다 | 확정하지 않음 |
-use super::client_session::{FrameSender, MirrorEvent, MirrorOutbox, OutFrame};
+use super::client_session::{FrameSender, MirrorEvent, MirrorOutbox};
 use super::transport_end::{EndReason, TransportEnd};
 use serde_json::Value;
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tasty_ipc::client::StreamConnection;
-use tasty_ipc::stream::{self, STREAM_PROTO, StreamControl, StreamTag};
+use tasty_ipc::client::{LinkHold, StreamConnection, StreamWriter};
+use tasty_ipc::connection_record::ConnectionToken;
+use tasty_ipc::remote_link::{self, AttachTarget, ChannelReader};
+use tasty_ipc::stream::{self, StreamControl, StreamTag};
+
+/// 붙을 곳: 127.0.0.1의 포트(SSH 터널 로컬 포트나 직접 포트)와 그 너머 인스턴스의 연결 토큰.
+#[derive(Clone)]
+pub struct AttachEndpoint {
+    pub port: u16,
+    pub token: ConnectionToken,
+}
+
+impl AttachEndpoint {
+    /// 터널이 있으면 터널이 든 토큰, 없으면(직접 포트) 같은 사용자의 알려진 홈에서 그 포트의 레코드
+    /// 토큰, `record_path`가 있으면 그 레코드 파일의 토큰.
+    pub fn resolve(
+        port: u16,
+        tunnel: Option<&tasty_ssh::SshTunnel>,
+        record_path: Option<&std::path::Path>,
+    ) -> anyhow::Result<Self> {
+        let token = match tunnel {
+            Some(tunnel) => tunnel.token().clone(),
+            None => remote_link::direct_port_token(port, record_path)?,
+        };
+        Ok(Self { port, token })
+    }
+}
+
+/// workspace attach 링크를 handshake v2로 연다. 시도가 취소되면 라이브러리가 그 채널을 닫는다.
 pub fn attach_handshake(
-    port: u16,
+    endpoint: &AttachEndpoint,
     workspace: u32,
     log_prefix: &str,
     cancel: &super::outbound::AttemptToken,
@@ -28,23 +55,20 @@ pub fn attach_handshake(
     if !cancel.is_active() {
         anyhow::bail!(super::outbound::ATTEMPT_RETIRED);
     }
-    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    let sock = TcpStream::connect_timeout(&address, std::time::Duration::from_millis(250))?;
-    #[cfg(any(test, feature = "test-support"))]
-    super::attempt_seam::at(super::attempt_seam::Stage::AfterConnect, &sock);
-    // 이 연결과 그 복제는 이 뒤에 뜨는 자식 프로세스가 물려받지 않게 한다(Windows).
-    tasty_utils::socket_inherit::disable_inherit(&sock)?;
-    cancel.register_socket(&sock)?;
-    arm_socket_timeouts(&sock, heartbeat_timeout, Some(cancel), |what, e| {
-        tracing::warn!("{log_prefix}: failed to set {what}: {e}");
-    })?;
-    let (mut conn, client_id) = StreamConnection::open_attach_workspace_with_timeout(
-        sock,
-        STREAM_PROTO,
-        workspace,
-        heartbeat_timeout,
+    let config = remote_link::dial_config(remote_link::device_key()?, heartbeat_timeout);
+    let (mut conn, client_id) = StreamConnection::open(
+        &remote_link::loopback_endpoint(
+            endpoint.port,
+            endpoint.token.clone(),
+            remote_link::LOCAL_CONNECT_TIMEOUT,
+        ),
+        &config,
+        AttachTarget::Workspace(workspace),
+        cancel.link_cancel(),
     )
     .map_err(|error| super::outbound::retired_or(Some(cancel), error))?;
+    // 라이브러리는 handshake가 끝나면 취소 등록을 푼다. 이 시도가 끝날 때까지 취소가 링크를 닫게 한다.
+    cancel.register_closer(conn.closer())?;
     let first = conn.recv()?;
     if first.tag != StreamTag::Control {
         anyhow::bail!("expected attach Control frame, got {:?}", first.tag);
@@ -71,7 +95,7 @@ pub fn attach_handshake(
         };
         conn.send(StreamTag::Control, &serde_json::to_vec(&declare)?)?;
     }
-    let write_half = conn.try_clone_writer()?;
+    let write_half = conn.writer();
     Ok(AttachHandshake {
         resize_acks: descriptor_has_capability(&ctrl, stream::RESIZE_ACK_CAPABILITY),
         input_acks: descriptor_has_capability(&ctrl, stream::INPUT_ACK_CAPABILITY),
@@ -101,7 +125,7 @@ pub fn attach_handshake(
 pub struct AttachHandshake {
     pub conn: StreamConnection,
     pub client_id: u32,
-    pub write_half: TcpStream,
+    pub write_half: StreamWriter,
     pub name: String,
     pub surfaces: Vec<Value>,
     pub tree: Value,
@@ -188,6 +212,15 @@ pub const ATTACH_REJECTED: &str = "workspace attach rejected: ";
 /// 서버가 다시 mirror할 수 없는 대상(mirror workspace나 그 surface)이라 거절한 사유.
 pub const REJECTED_MIRROR_WORKSPACE: &str = "mirror_workspace";
 
+/// 상대 Tasty와 판이 맞지 않아 연결하지 않은 사유. 다시 시도해도 같다.
+pub const REJECTED_INCOMPATIBLE: &str = "incompatible";
+
+/// 판이 맞지 않는 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_INCOMPATIBLE`]을
+/// 읽는다.
+pub fn incompatible_message(error: &anyhow::Error) -> String {
+    format!("{ATTACH_REJECTED}{REJECTED_INCOMPATIBLE} ({error})")
+}
+
 /// 연결 오류 문자열에서 서버의 거절 사유를 읽는다. 서버 거절이 아니면 `None`이다.
 pub fn attach_rejection_reason(error: &str) -> Option<&str> {
     let (_, rest) = error.split_once(ATTACH_REJECTED)?;
@@ -263,15 +296,14 @@ pub struct WriterSeams {
 /// 상한에 닿으면 쓰기 스레드가 `raise(Lost)` → settle → `shutdown(Both)` → wake 순서로 끝낸다.
 /// 확정에 이긴 쪽만 깨운다.
 pub fn spawn_attach_write_thread(
-    write_half: TcpStream,
+    write_half: StreamWriter,
     frame_rx: std::sync::mpsc::Receiver<super::connection::QueuedFrame>,
     link: AttachWriterEnd,
     wake: Arc<dyn Fn() + Send + Sync>,
     log_suffix: &'static str,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        // panic guard가 쓰기 핸들 자체를 쥔다. 복제 핸들은 만들 수 없을 때(descriptor 고갈) guard가 소켓을
-        // 닫지 못하므로 쓰지 않는다. 스레드는 guard를 거쳐 같은 핸들로 쓴다.
+        // panic guard가 writer를 쥔다. 스레드는 guard를 거쳐 같은 writer로 쓴다.
         let mut exit = WriterExit {
             socket: write_half,
             end: link.transport_end.clone(),
@@ -310,7 +342,7 @@ pub fn spawn_attach_write_thread(
                 // 쓰기 뒤에는 서버가 바로 닫을 수 있어 reader가 먼저 EOF를 본다.
                 link.detach_sent.store(true, Ordering::SeqCst);
             }
-            if let Err(e) = stream::write_frame(write_half, item.tag, &item.payload) {
+            if let Err(e) = write_half.send(item.tag, &item.payload) {
                 match write_failure_notice(end, &e, log_suffix) {
                     (true, message) => tracing::warn!("{message}"),
                     (false, message) => tracing::debug!("{message}"),
@@ -351,17 +383,15 @@ fn write_failure_notice(
     }
 }
 
-/// 쓰기 스레드가 확정한다. 확정에 이겼을 때만 깨운다. 소켓은 어느 쪽이든 닫는다.
+/// 쓰기 스레드가 확정한다. 확정에 이겼을 때만 깨운다. 링크는 어느 쪽이든 닫는다.
 fn settle_by_writer(
-    write_half: &TcpStream,
+    write_half: &StreamWriter,
     end: &TransportEnd,
     wake: &Arc<dyn Fn() + Send + Sync>,
 ) {
     end.raise(EndReason::Lost);
     let won = end.settle();
-    if let Err(error) = tasty_utils::socket_wake::shutdown_both_and_wake(write_half) {
-        tracing::debug!("remote socket already closed: {error}");
-    }
+    write_half.close_both();
     if won {
         (wake)();
     }
@@ -379,15 +409,15 @@ fn settle_by_writer(
 /// 기다림에 들어간 때부터 잰다. reader가 panic해도 [`ReaderExit`]가 끝 표지를 세우므로 상한까지
 /// 기다리지 않는다.
 fn drain_reader_then_settle(
-    write_half: &TcpStream,
+    write_half: &StreamWriter,
     link: &AttachWriterEnd,
     wake: &Arc<dyn Fn() + Send + Sync>,
     log_suffix: &str,
 ) {
     let finished = &link.reader_finished;
     if !finished.load(Ordering::Acquire) {
-        if let Err(error) = write_half.shutdown(std::net::Shutdown::Write) {
-            tracing::debug!("remote socket already closed before the reader drained: {error}");
+        if let Err(error) = write_half.shutdown_write() {
+            tracing::debug!("remote link already closed before the reader drained: {error}");
         }
         #[cfg(test)]
         if let Some(signal) = &link.seams.on_wait_enter
@@ -408,9 +438,7 @@ fn drain_reader_then_settle(
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
-    if let Err(error) = write_half.shutdown(std::net::Shutdown::Both) {
-        tracing::debug!("remote socket already closed: {error}");
-    }
+    write_half.close_both();
 }
 
 #[cfg(not(test))]
@@ -429,7 +457,7 @@ fn cap_released(link: &AttachWriterEnd) -> bool {
 /// 쓰기 스레드가 panic으로 끝나면(W5) 바로 확정하고 소켓을 닫는다. 통지 보존은 포기한다.
 /// 깨움은 [`ReaderExit`]와 같은 이유로 `catch_unwind`로 감싸고 payload를 잊는다.
 struct WriterExit {
-    socket: TcpStream,
+    socket: StreamWriter,
     end: Arc<TransportEnd>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -441,9 +469,7 @@ impl Drop for WriterExit {
         }
         self.end.raise(EndReason::Lost);
         let won = self.end.settle();
-        if let Err(error) = tasty_utils::socket_wake::shutdown_both_and_wake(&self.socket) {
-            tracing::debug!("remote socket already closed: {error}");
-        }
+        self.socket.close_both();
         if won {
             wake_while_unwinding(&self.wake, "attach writer");
         }
@@ -625,7 +651,7 @@ impl AttachReaderEnd {
 }
 
 pub fn spawn_attach_reader_thread(
-    mut conn: StreamConnection,
+    mut conn: ChannelReader,
     output: MirrorOutbox,
     frame_tx: FrameSender,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -656,7 +682,7 @@ pub fn spawn_attach_reader_thread(
                 }
                 probe.recv_entries.fetch_add(1, Ordering::SeqCst);
             }
-            match conn.recv() {
+            match conn.read_frame().map_err(anyhow::Error::new) {
                 Ok(frame) => {
                     #[cfg(test)]
                     end.pass_gate();
@@ -722,7 +748,8 @@ pub fn spawn_attach_reader_thread(
                     #[cfg(test)]
                     if let Some(probe) = &end.probe {
                         let code = e
-                            .downcast_ref::<std::io::Error>()
+                            .chain()
+                            .find_map(|cause| cause.downcast_ref::<std::io::Error>())
                             .and_then(std::io::Error::raw_os_error);
                         if probe.end_os_error.set(code).is_err() {
                             tracing::debug!("reader end error stamp already set");
@@ -734,30 +761,6 @@ pub fn spawn_attach_reader_thread(
             }
         }
         // 확정·끝 표지·깨움은 `_exit`가 한다.
-    })
-}
-
-/// 송신이 실패하면 `ConnectionSender::fail`이 사유를 올리고 깨운다. 확정은 쓰기 스레드나 reader가 한다.
-pub fn spawn_attach_heartbeat_thread(
-    raw_frame_tx: FrameSender,
-    end: Arc<TransportEnd>,
-) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
-        loop {
-            std::thread::park_timeout(stream::HEARTBEAT_INTERVAL);
-            if end.is_ending() {
-                break;
-            }
-            if raw_frame_tx
-                .send(OutFrame {
-                    tag: StreamTag::Ping,
-                    payload: Vec::new(),
-                })
-                .is_err()
-            {
-                break;
-            }
-        }
     })
 }
 
@@ -786,7 +789,8 @@ impl RetirementReceipt {
 }
 pub struct ConnectionWorkers {
     receipt: RetirementReceipt,
-    control: Option<TcpStream>,
+    /// 링크 소유권. 회수 스레드에서 닫고 놓는다(놓으면 라이브러리가 heartbeat를 join한다).
+    control: Option<LinkHold>,
     handles: Vec<std::thread::JoinHandle<()>>,
     tunnel: Option<tasty_ssh::SshTunnel>,
     /// 시험 전용: [`Self::close_socket`]이 소켓을 닫은 스레드. 반납 호출이 자기 스레드에서 닫았는지 본다.
@@ -833,7 +837,7 @@ fn wait_while_reaper_close_held(held: &AtomicBool) {
 }
 
 impl ConnectionWorkers {
-    pub fn new(control: TcpStream, handles: Vec<std::thread::JoinHandle<()>>) -> Self {
+    pub fn new(control: LinkHold, handles: Vec<std::thread::JoinHandle<()>>) -> Self {
         Self {
             receipt: RetirementReceipt(Arc::new(std::sync::atomic::AtomicU8::new(0))),
             control: Some(control),
@@ -844,6 +848,14 @@ impl ConnectionWorkers {
             #[cfg(test)]
             reaper_close_held: Arc::default(),
         }
+    }
+
+    /// 이 연결의 attach 링크 아래에 bulk 채널을 여는 손잡이. 링크를 놓았으면 열지 못한다.
+    pub fn bulk_opener(&self) -> tasty_ipc::client::BulkOpener {
+        self.control
+            .as_ref()
+            .map(LinkHold::bulk_opener)
+            .unwrap_or_default()
     }
     /// 시험 전용: 회수 스레드가 소켓을 닫기 전에 hold 가 풀리기를 기다리게 한다.
     #[cfg(test)]
@@ -867,7 +879,7 @@ impl ConnectionWorkers {
     /// 작업 스레드 정리는 drop 이 맡는다.
     pub fn close_socket(&self) {
         if let Some(control) = &self.control {
-            let shut = tasty_utils::socket_wake::shutdown_both_and_wake(control);
+            control.close_both();
             #[cfg(test)]
             if self
                 .closed_at_once
@@ -875,9 +887,6 @@ impl ConnectionWorkers {
                 .is_err()
             {
                 tracing::debug!("remote socket close stamp already set");
-            }
-            if let Err(error) = shut {
-                tracing::debug!("remote socket already closed: {error}");
             }
         }
     }
@@ -903,9 +912,7 @@ impl Drop for ConnectionWorkers {
             #[cfg(test)]
             wait_while_reaper_close_held(&held);
             // 버린 전송의 reader 가 아직 recv 에 막혀 있을 수 있어, Windows 에서도 그 읽기를 끝내는 닫기를 쓴다.
-            if let Err(error) = tasty_utils::socket_wake::shutdown_both_and_wake(&control) {
-                tracing::debug!("retired remote socket already closed: {error}");
-            }
+            control.close_both();
             // 끝난 worker부터 join해 그 panic 로그를 먼저 남긴다. panic한 reader가 `failed`로 남는 것은
             // 순서가 아니라 [`ReaderExit`] 덕이다. 끝 표지가 서야 reader를 기다리던 writer가 끝나 모든 join이 돌아온다.
             let (done, rest): (Vec<_>, Vec<_>) = handles
@@ -918,6 +925,8 @@ impl Drop for ConnectionWorkers {
                     tracing::error!("remote I/O worker panicked during retirement");
                 }
             }
+            // 링크는 worker가 다 끝난 뒤 이 스레드에서 놓는다(UI 스레드에서 놓지 않는다).
+            drop(control);
             failed |= reap_tunnel(tunnel);
             let end = if failed { RETIRE_FAILED } else { RETIRED };
             let waited = if waited_out { RETIRE_WAITED_OUT } else { 0 };
@@ -980,7 +989,7 @@ pub struct PreparedConnection {
 impl PreparedConnection {
     pub fn connect(
         cancel: super::outbound::AttemptToken,
-        port: u16,
+        endpoint: AttachEndpoint,
         workspace: u32,
         tunnel: Option<tasty_ssh::SshTunnel>,
         wake: Arc<dyn Fn() + Send + Sync>,
@@ -1007,13 +1016,14 @@ impl PreparedConnection {
             path_syntax,
             html,
         } = attach_handshake(
-            port,
+            &endpoint,
             workspace,
             "remote pending connection",
             &cancel,
             heartbeat_timeout,
         )?;
-        let control = tasty_utils::socket_inherit::try_clone_uninherited(&write_half)?;
+        let port = endpoint.port;
+        let (reader_half, _writer, control) = conn.into_parts();
         let (frame_tx, frame_rx) = super::connection::channel();
         frame_tx.enable_input_receipts(input_acks);
         frame_tx.set_win32_console_input(win32_console_input);
@@ -1045,7 +1055,7 @@ impl PreparedConnection {
             "",
         );
         let reader = spawn_attach_reader_thread(
-            conn,
+            reader_half,
             output.clone(),
             frame_tx.clone(),
             wake,
@@ -1062,8 +1072,7 @@ impl PreparedConnection {
                 probe: Some(reader_probe.clone()),
             },
         );
-        let heartbeat = spawn_attach_heartbeat_thread(frame_tx.clone(), end.clone());
-        let workers = ConnectionWorkers::new(control, vec![writer, reader, heartbeat]);
+        let workers = ConnectionWorkers::new(control, vec![writer, reader]);
         Ok(Self {
             port,
             remote_workspace: workspace,
@@ -1125,8 +1134,4 @@ pub(crate) fn retire_tunnel(tunnel: tasty_ssh::SshTunnel) -> RetirementReceipt {
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]
-mod tests;
-
-#[cfg(all(test, windows))]
-#[path = "transport_inherit_tests.rs"]
-mod inherit_tests;
+pub(crate) mod tests;

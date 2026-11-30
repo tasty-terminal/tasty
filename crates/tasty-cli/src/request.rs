@@ -53,6 +53,7 @@ fn remote_command_to_method_params(command: &RemoteCommands) -> (&'static str, s
         RemoteCommands::Attach {
             workspace,
             target_port,
+            record,
             into_gui,
             ..
         } => {
@@ -60,13 +61,15 @@ fn remote_command_to_method_params(command: &RemoteCommands) -> (&'static str, s
                 *into_gui,
                 "non-into_gui remote attach is dispatched before request mapping"
             );
-            (
-                "attach.into_gui",
-                serde_json::json!({
-                    "port": target_port,
-                    "workspace": workspace,
-                }),
-            )
+            let mut params = serde_json::json!({
+                "port": target_port,
+                "workspace": workspace,
+            });
+            // 생략하면 키를 싣지 않는다. 호스트는 알려진 홈에서 레코드를 찾는다.
+            if let Some(record) = record.as_deref() {
+                params["record"] = record_file_or_exit(record).into();
+            }
+            ("attach.into_gui", params)
         }
         RemoteCommands::Check { .. } => {
             debug_assert!(false, "remote check is dispatched before request mapping");
@@ -174,6 +177,15 @@ fn normalize_cwd_or_exit(raw: Option<&str>) -> Option<String> {
             std::process::exit(1);
         }
     }
+}
+
+/// `--record`를 호출자 폴더 기준 절대 경로로 바꾸고 파일인지 확인한다. 호스트(GUI)의 폴더는 호출자와
+/// 다르므로 상대 경로를 그대로 보내지 않는다. 실패하면 원인을 내고 exit 1로 끝낸다.
+fn record_file_or_exit(raw: &str) -> String {
+    super::cwd_resolve::normalize_file_arg(raw).unwrap_or_else(|e| {
+        crate::out::errln!("{e}");
+        std::process::exit(1);
+    })
 }
 
 /// 상대 `--file`의 기준으로 호출자 폴더를 돌려준다. 호출자 폴더는 CLI만 안다. 대상이 mirror이면

@@ -6,6 +6,7 @@
 //! [`arm_timeouts_with`] 시험이 잰다. 로그를 단언하는 시험은 tracing 콜사이트 관심 캐시 때문에 혼자 돈다
 //! (`docs/dev-guide/unit-test-isolation.md` "tracing 콜사이트 관심 캐시").
 
+#[cfg(target_os = "macos")]
 use crate::attempt_seam::{self, Stage};
 use crate::outbound::{ATTEMPT_RETIRED, AttemptToken, Remote, retired_or};
 use crate::transport::arm_timeouts_with;
@@ -142,6 +143,7 @@ fn a_timeout_failure_on_a_retired_attempt_returns_the_cancel_without_a_warning()
     }
 }
 
+#[cfg(target_os = "macos")]
 /// 연결을 받고 아무것도 보내지 않는 상대. 연결 함수가 소켓 닫기로 끝나므로 상대는 응답하지 않아도 된다.
 fn silent_peer() -> (u16, std::thread::JoinHandle<()>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -158,85 +160,65 @@ fn silent_peer() -> (u16, std::thread::JoinHandle<()>) {
 }
 
 fn handshake(token: &AttemptToken, port: u16) -> anyhow::Result<()> {
-    crate::transport::attach_handshake(port, 3, "retired test", token, Duration::from_secs(5))
+    // 상대는 응답하지 않으므로 토큰은 아무 값이어도 된다.
+    let endpoint = crate::transport::AttachEndpoint {
+        port,
+        token: tasty_ipc::connection_record::ConnectionToken::issue().unwrap(),
+    };
+    let _key = crate::transport::tests::test_device_key();
+    crate::transport::attach_handshake(&endpoint, 3, "retired test", token, Duration::from_secs(5))
         .map(|_| ())
 }
 
-/// B-2: 기한 설정 뒤 open 직전에 취소되면 open 실패가 취소 오류가 된다.
+/// B-2: 연결을 열기 전에 취소된 시도는 열지 않고 취소 오류로 끝난다. 상대는 연결을 받지 않는다.
 #[test]
 fn an_attempt_cancelled_before_the_open_ends_the_handshake_as_retired() {
     let mut remote = Remote::new();
     let token = remote.begin_attempt(None, None).unwrap();
-    let (port, peer) = silent_peer();
-    let cancel = token.clone();
-    attempt_seam::arm(Stage::BeforeOpen, move |_| cancel.cancel());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    remote.cancel_attempt(&token);
     let error = handshake(&token, port).expect_err("the cancel ends the handshake");
-    assert!(attempt_seam::reached(Stage::BeforeOpen));
     assert_eq!(error.to_string(), ATTEMPT_RETIRED);
-    peer.join().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert!(
+        listener.accept().is_err(),
+        "the retired attempt did not connect"
+    );
 }
 
-/// B-1: 등록 직후 취소되면 결과는 취소 오류다. macOS 에서는 사전 기한 설정이 실패해 open 전에, 경고 없이
-/// 돌아온다. 다른 OS 는 기한 설정이 성공해 open 에서 같은 오류로 돌아온다.
+/// B-1: 연결이 열려 handshake 응답을 기다리는 중에 취소되면 결과는 취소 오류다. 상대는 첫 줄을 읽은 뒤
+/// 응답하지 않고 시도를 취소한다. 취소가 그 채널을 닫아 handshake 가 handshake 기한 전에 끝난다.
 #[test]
-fn an_attempt_cancelled_after_registering_ends_the_handshake_as_retired() {
+fn an_attempt_cancelled_while_the_handshake_waits_ends_it_as_retired() {
     let mut remote = Remote::new();
     let token = remote.begin_attempt(None, None).unwrap();
-    let (port, peer) = silent_peer();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
     let cancel = token.clone();
-    attempt_seam::arm(Stage::AfterRegister, move |_| cancel.cancel());
+    let peer = std::thread::spawn(move || {
+        use std::io::BufRead;
+        let (socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&socket)
+            .read_line(&mut line)
+            .unwrap();
+        cancel.cancel();
+        let mut rest = Vec::new();
+        // 취소가 연결을 닫아 EOF 를 본다.
+        std::io::Read::read_to_end(&mut &socket, &mut rest).map(|_| ())
+    });
+    let started = std::time::Instant::now();
     let error = handshake(&token, port).expect_err("the cancel ends the handshake");
     assert_eq!(error.to_string(), ATTEMPT_RETIRED);
-    peer.join().unwrap();
-}
-
-/// macOS B-1: 같은 기한 설정 실패를 활성 시도(상대 없이 소켓만 닫음)와 취소된 시도로 지난다. 활성 시도는
-/// 경고를 남기고 open 까지 가며, 취소된 시도는 open 전에 경고 없이 돌아온다.
-#[cfg(target_os = "macos")]
-#[test]
-fn on_macos_a_cancelled_handshake_stops_at_the_timeout_without_a_warning() {
-    if tasty_test_support::rerun_alone(
-        module_path!(),
-        "on_macos_a_cancelled_handshake_stops_at_the_timeout_without_a_warning",
-    ) {
-        return;
-    }
-    let mut remote = Remote::new();
-    let active = remote.begin_attempt(None, None).unwrap();
-    let (port, peer) = silent_peer();
-    attempt_seam::arm(Stage::AfterRegister, |socket| {
-        socket.shutdown(std::net::Shutdown::Both).unwrap();
-    });
-    let mut result = Ok(());
-    let logs = capture_logs(|| result = handshake(&active, port));
-    let error = result.expect_err("the closed socket ends the handshake");
-    assert_ne!(error.to_string(), ATTEMPT_RETIRED);
     assert!(
-        attempt_seam::reached(Stage::BeforeOpen),
-        "the active attempt went on"
+        started.elapsed() < Duration::from_secs(5),
+        "the handshake ran to its own deadline instead of the cancel"
     );
-    assert!(
-        warn_lines(&logs)
-            .iter()
-            .any(|line| line.contains("failed to set read timeout")),
-        "the active attempt warned:\n{logs}"
-    );
-    peer.join().unwrap();
-
-    let retired = remote.begin_attempt(None, None).unwrap();
-    let (port, peer) = silent_peer();
-    let cancel = retired.clone();
-    attempt_seam::arm(Stage::AfterRegister, move |_| cancel.cancel());
-    let mut result = Ok(());
-    let logs = capture_logs(|| result = handshake(&retired, port));
-    let error = result.expect_err("the cancel ends the handshake");
-    assert_eq!(error.to_string(), ATTEMPT_RETIRED);
-    assert!(
-        !attempt_seam::reached(Stage::BeforeOpen),
-        "it returned at the timeout"
-    );
-    assert!(warn_lines(&logs).is_empty(), "no warning:\n{logs}");
-    peer.join().unwrap();
+    peer.join().unwrap().expect("the peer sees the end");
 }
 
 /// macOS browse B-1: 등록 직후 취소되면 읽기 기한 설정 실패가 경고 없이 취소 오류가 된다. 활성 시도는 그

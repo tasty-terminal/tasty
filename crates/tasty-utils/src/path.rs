@@ -39,6 +39,21 @@ pub fn tasty_home() -> Option<PathBuf> {
     BaseDirs::new().map(|dirs| dirs.home_dir().join(dirname))
 }
 
+/// 같은 사용자의 알려진 데이터 루트: 지금 루트([`tasty_home`])와 release·debug 기본 루트. 겹치는
+/// 것은 한 번만 든다. 직접 포트 attach가 그 포트의 연결 레코드를 찾을 때 쓴다.
+pub fn known_homes() -> Vec<PathBuf> {
+    let mut homes: Vec<PathBuf> = tasty_home().into_iter().collect();
+    if let Some(dirs) = BaseDirs::new() {
+        for name in [".tasty", ".tasty-debug"] {
+            let home = dirs.home_dir().join(name);
+            if !homes.contains(&home) {
+                homes.push(home);
+            }
+        }
+    }
+    homes
+}
+
 /// 테스트용 홈 경로 스택. 현재 스레드에서는 환경변수보다 우선하며 전역 env를 바꾸지 않는다.
 /// 자식 스레드에는 상속되지 않아 그 스레드는 실제 홈이나 TASTY_HOME을 읽을 수 있다.
 /// 격리 검증은 docs/dev-guide/unit-test-isolation.md를 따른다.

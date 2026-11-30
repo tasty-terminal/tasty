@@ -125,11 +125,6 @@ const OTHER_LOCKS: &[(&str, &str, &str)] = &[
         "프로세스 cwd를 보호한다. 같은 크레이트의 set_current_dir 재진입 검사와 cwd 읽기 검사에서 별도로 확인한다.",
     ),
     (
-        "tests/attach_common/mod.rs",
-        "WRITE_LOCK",
-        "attach 스트림의 heartbeat와 본문 프레임 쓰기가 섞이지 않도록 직렬화한다.",
-    ),
-    (
         "tests/e2e_tests.rs",
         "WINDOW_EXCLUSIVE",
         "GUI 창을 사용하는 시나리오를 읽기·쓰기 락으로 구분한다. 프로세스 전역 변수의 보호와는 다르다.",

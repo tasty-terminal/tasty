@@ -119,7 +119,11 @@ struct AttemptState {
     ssh: std::sync::Mutex<Vec<tasty_ssh::SshCancel>>,
     active: std::sync::atomic::AtomicBool,
     sockets: std::sync::Mutex<Vec<std::net::TcpStream>>,
-    /// 시험 전용: 이 시도가 취소로 닫은 등록 소켓의 수. 닫는 함수 안에서 양쪽 닫기가 성공했을 때만 더한다.
+    /// handshake v2 채널의 취소. 라이브러리가 연 채널을 등록하고, 취소가 그 채널을 닫는다.
+    link: tasty_ipc::remote_link::AttemptCancel,
+    /// 이 시도가 연 채널(bulk 등)의 닫개. 취소가 그 채널을 양방향으로 닫는다.
+    closers: std::sync::Mutex<Vec<tasty_ipc::remote_link::LinkCloser>>,
+    /// 시험 전용: 이 시도가 취소로 닫은 등록 소켓과 채널 닫개의 수. 소켓은 양쪽 닫기가 성공했을 때만 더한다.
     #[cfg(any(test, feature = "test-support"))]
     closed_sockets: std::sync::atomic::AtomicUsize,
 }
@@ -181,6 +185,7 @@ impl AttemptToken {
         self.0
             .active
             .store(false, std::sync::atomic::Ordering::Release);
+        self.0.link.cancel();
         {
             let mut ssh = tasty_utils::poison::recover_mutex(
                 self.0.ssh.lock(),
@@ -201,6 +206,43 @@ impl AttemptToken {
                 self.0.shutdown_cancelled_socket(&socket);
             }
         }
+        let mut closers = tasty_utils::poison::recover_mutex(
+            self.0.closers.lock(),
+            "remote attempt channel cancellation controls",
+            &ATTEMPT_SOCKETS_POISON_REPORTED,
+        );
+        for closer in closers.drain(..) {
+            closer.force_close(tasty_ipc::remote_link::EndReason::Forced);
+            // 시험이 읽는 취소 닫기 계수는 등록 소켓과 채널 닫개를 함께 센다.
+            #[cfg(any(test, feature = "test-support"))]
+            self.0
+                .closed_sockets
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    /// 이미 연 채널의 닫개를 등록한다. 시도가 이미 끝났으면 바로 닫고 오류를 낸다.
+    pub fn register_closer(
+        &self,
+        closer: tasty_ipc::remote_link::LinkCloser,
+    ) -> std::io::Result<()> {
+        let mut closers = self
+            .0
+            .closers
+            .lock()
+            .map_err(|_| std::io::Error::other("connection cancellation state poisoned"))?;
+        if !self.is_active() {
+            closer.force_close(tasty_ipc::remote_link::EndReason::Forced);
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                ATTEMPT_RETIRED,
+            ));
+        }
+        closers.push(closer);
+        Ok(())
+    }
+    /// handshake v2 채널을 여는 라이브러리 호출에 넘기는 취소. 이 시도를 취소하면 함께 취소된다.
+    pub fn link_cancel(&self) -> &tasty_ipc::remote_link::AttemptCancel {
+        &self.0.link
     }
     pub fn register_ssh(&self, cancel: tasty_ssh::SshCancel) -> Result<(), String> {
         let mut handles = self
@@ -225,6 +267,13 @@ impl AttemptToken {
             &ATTEMPT_SOCKETS_POISON_REPORTED,
         );
         sockets.clear();
+        drop(sockets);
+        tasty_utils::poison::recover_mutex(
+            self.0.closers.lock(),
+            "remote attempt channel cancellation controls",
+            &ATTEMPT_SOCKETS_POISON_REPORTED,
+        )
+        .clear();
     }
     /// Register the exact connecting socket before the first blocking handshake read/write.
     pub fn register_socket(&self, socket: &std::net::TcpStream) -> std::io::Result<()> {
@@ -414,6 +463,8 @@ impl Remote {
             ssh: std::sync::Mutex::new(Vec::new()),
             active: std::sync::atomic::AtomicBool::new(true),
             sockets: std::sync::Mutex::new(Vec::new()),
+            link: Default::default(),
+            closers: std::sync::Mutex::new(Vec::new()),
             #[cfg(any(test, feature = "test-support"))]
             closed_sockets: Default::default(),
         }));

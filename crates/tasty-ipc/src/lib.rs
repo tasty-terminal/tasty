@@ -26,6 +26,7 @@ pub mod output_cursor;
 pub mod port_file;
 pub mod progress;
 pub mod protocol;
+pub mod remote_link;
 pub mod server;
 pub mod session;
 pub mod stream;

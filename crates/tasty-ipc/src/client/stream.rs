@@ -1,214 +1,223 @@
-//! stream.open으로 JSON-RPC 소켓을 길이 기반 바이너리 프레임 연결로 전환한다.
+//! handshake v2 attach 링크 위의 프레임 연결(거는 쪽).
+//!
+//! 링크는 [`crate::remote_link::dial_link`]가 연다. 이 타입은 순서 채널의 reader·writer와 링크를
+//! 함께 쥔다. 링크를 버리면 라이브러리가 채널을 양방향으로 닫으므로, 연결을 쓰는 동안 링크가
+//! 살아 있어야 한다. Ping 송신과 읽기 시간 제한은 라이브러리 채널이 맡는다.
 
-use std::io::{BufReader, Write};
-use std::net::TcpStream;
-use std::time::Duration;
+use std::io;
+use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::{Result, bail};
 
-use crate::protocol::JsonRpcRequest;
-use crate::stream::{self, StreamAck, StreamFrame, StreamTag};
+use crate::remote_link::{
+    self, AttachTarget, AttemptCancel, ChannelConfig, ChannelReader, ChannelWriter, DialConfig,
+    EndReason, Endpoint, Link, LinkCloser, LinkError, RawChannel,
+};
+use crate::stream::{StreamFrame, StreamTag};
 
-/// A streaming-channel connection to a running tasty instance.
+/// attach 링크의 순서 채널 연결.
 pub struct StreamConnection {
-    writer: TcpStream,
-    reader: BufReader<TcpStream>,
+    reader: ChannelReader,
+    writer: StreamWriter,
+    /// handshake로 연 링크. [`StreamConnection::from_framed`]로 만든 연결(시험·도구)은 없다.
+    link: Option<Arc<Mutex<Link>>>,
+    closer: LinkCloser,
 }
 
 impl StreamConnection {
-    /// Upgrade a connected TCP socket into a streaming channel.
-    ///
-    /// Sends the `stream.open` handshake line, then blocks for the server's
-    /// `Control` ack frame. Returns the connection and the server-assigned
-    /// client id.
-    pub fn open(stream: TcpStream, proto: u32) -> Result<(Self, u32)> {
-        Self::open_with(stream, proto, None, None, None, stream::HEARTBEAT_TIMEOUT)
-    }
-
-    /// surface를 attach한다. handshake ack 다음의 attached/attach_error Control을 별도로 읽어야 한다.
-    pub fn open_attach(stream: TcpStream, proto: u32, target: u32) -> Result<(Self, u32)> {
-        Self::open_with(
-            stream,
-            proto,
-            Some(target),
-            None,
-            None,
-            stream::HEARTBEAT_TIMEOUT,
-        )
-    }
-
-    /// workspace 전체를 attach한다. Data payload는 surface ID로 시작하는 mux 형식이다.
-    pub fn open_attach_workspace(
-        stream: TcpStream,
-        proto: u32,
-        workspace: u32,
+    /// `endpoint`에 `target` attach 링크를 열고 ACK의 연결 번호를 돌려준다. surface·workspace
+    /// attach면 ACK 다음의 attached/attach_error Control을 따로 읽어야 한다.
+    pub fn open(
+        endpoint: &Endpoint,
+        config: &DialConfig,
+        target: AttachTarget,
+        cancel: &AttemptCancel,
     ) -> Result<(Self, u32)> {
-        Self::open_attach_workspace_with_timeout(
-            stream,
-            proto,
-            workspace,
-            stream::HEARTBEAT_TIMEOUT,
-        )
+        let link = remote_link::dial_link(endpoint, config, target, cancel)?;
+        Self::from_link(link)
     }
 
-    /// [`Self::open_attach_workspace`]와 같고 무응답 제한으로 `timeout`을 쓴다. handshake ack 대기부터 적용된다.
-    pub fn open_attach_workspace_with_timeout(
-        stream: TcpStream,
-        proto: u32,
-        workspace: u32,
-        timeout: Duration,
-    ) -> Result<(Self, u32)> {
-        Self::open_with(stream, proto, None, Some(workspace), None, timeout)
-    }
-
-    /// workspace holder와 별개의 bulk 연결을 연다. Data는 PTY 입력 대신 파일 청크다.
-    /// 대상 workspace에 활성 holder가 있어야 서버가 전송을 허용한다.
-    /// 대화형 attach가 파일 전송을 기다리지 않도록 같은 SSH 터널에서 별도 소켓을 쓴다.
-    pub fn open_bulk(stream: TcpStream, proto: u32, workspace: u32) -> Result<(Self, u32)> {
-        Self::open_bulk_with_timeout(stream, proto, workspace, stream::HEARTBEAT_TIMEOUT)
-    }
-
-    /// [`Self::open_bulk`]와 같고 무응답 제한으로 `timeout`을 쓴다. handshake ack 대기부터 적용된다.
-    pub fn open_bulk_with_timeout(
-        stream: TcpStream,
-        proto: u32,
-        workspace: u32,
-        timeout: Duration,
-    ) -> Result<(Self, u32)> {
-        Self::open_with(stream, proto, None, None, Some(workspace), timeout)
-    }
-
-    fn open_with(
-        stream: TcpStream,
-        proto: u32,
-        target: Option<u32>,
-        target_workspace: Option<u32>,
-        bulk_workspace: Option<u32>,
-        timeout: Duration,
-    ) -> Result<(Self, u32)> {
-        // 받은 소켓을 이 뒤에 뜨는 자식 프로세스가 물려받지 않게 가장 먼저 끈다(Windows). 복제는 아래에서 끈다.
-        tasty_utils::socket_inherit::disable_inherit(&stream)?;
-        // 조용한 네트워크 단절 감지용 read timeout. writer/reader 는 이 소켓의 clone이라
-        // 옵션이 공유되므로 여기서 한 번만 걸면 이후 모든 `recv()`(핸드셰이크 ack 대기
-        // 포함)에 적용된다.
-        stream.set_read_timeout(Some(timeout))?;
-        // 작은 프레임의 분할 전송이 delayed ACK를 기다리지 않도록 Nagle을 끈다.
-        if let Err(e) = stream.set_nodelay(true) {
-            tracing::warn!("attach stream: TCP_NODELAY 설정 실패(지연 증가 가능): {e}");
-        }
-        let writer = tasty_utils::socket_inherit::try_clone_uninherited(&stream)?;
-        let mut reader = BufReader::new(stream);
-        let mut writer = writer;
-
-        let mut params = serde_json::json!({ "proto": proto });
-        if let Some(t) = target {
-            params["target"] = serde_json::json!(t);
-        }
-        if let Some(w) = target_workspace {
-            params["target_workspace"] = serde_json::json!(w);
-        }
-        if let Some(w) = bulk_workspace {
-            params["bulk_workspace"] = serde_json::json!(w);
-        }
-        let req = JsonRpcRequest {
-            caller_agent_id: None,
-            response_timeout_ms: None,
-            idempotency_key: None,
-            jsonrpc: "2.0".to_string(),
-            method: stream::STREAM_OPEN_METHOD.to_string(),
-            params,
-            id: Some(serde_json::json!(1)),
-            session_token: None,
+    /// 열린 링크에서 순서 채널을 꺼낸다.
+    pub fn from_link(mut link: Link) -> Result<(Self, u32)> {
+        let Some((reader, writer)) = link.take_ordered() else {
+            bail!("the attach link has no ordered channel");
         };
-        writeln!(writer, "{}", serde_json::to_string(&req)?)?;
-        writer.flush()?;
-
-        let ack_frame = stream::read_frame(&mut reader)?;
-        if ack_frame.tag != StreamTag::Control {
-            bail!("expected Control ack frame, got {:?}", ack_frame.tag);
-        }
-        let ack: StreamAck = serde_json::from_slice(&ack_frame.payload)?;
-        if !ack.ok {
-            bail!(
-                "stream.open rejected: {}",
-                ack.error.unwrap_or_else(|| "unknown error".to_string())
-            );
-        }
-
-        Ok((Self { writer, reader }, ack.client_id.unwrap_or(0)))
+        let client_id = link.client_id().unwrap_or(0);
+        let closer = link.closer();
+        Ok((
+            Self {
+                reader,
+                writer: StreamWriter::new(writer, closer.clone()),
+                link: Some(Arc::new(Mutex::new(link))),
+                closer,
+            },
+            client_id,
+        ))
     }
 
-    /// Clone the writer half of the socket so input can be sent from one thread
-    /// while another blocks reading frames (mirror-dump / raw bridge).
-    pub fn try_clone_writer(&self) -> Result<TcpStream> {
-        Ok(tasty_utils::socket_inherit::try_clone_uninherited(
-            &self.writer,
-        )?)
+    /// handshake 없이 채널을 프레임 연결로 감싼다. 상대를 스스로 확인한 채널(시험·도구)에만 쓴다.
+    /// bulk 채널은 열 수 없다.
+    pub fn from_framed(channel: RawChannel, config: &ChannelConfig) -> Result<Self> {
+        let framed = channel.framed(config)?;
+        Ok(Self {
+            reader: framed.reader,
+            writer: StreamWriter::new(framed.writer, framed.closer.clone()),
+            link: None,
+            closer: framed.closer,
+        })
     }
 
-    /// Write one frame to the server.
+    /// 다른 스레드에서 쓸 수 있는 writer 사본. 같은 채널에 쓴다.
+    pub fn writer(&self) -> StreamWriter {
+        self.writer.clone()
+    }
+
+    /// 이 링크 아래에 bulk 채널을 여는 손잡이. 링크를 살려 두지 않는다.
+    pub fn bulk_opener(&self) -> BulkOpener {
+        BulkOpener(self.link.as_ref().map(Arc::downgrade).unwrap_or_default())
+    }
+
+    /// 링크의 닫개. 막힌 읽기를 깨우거나 링크를 강제로 끝낼 때 쓴다.
+    pub fn closer(&self) -> LinkCloser {
+        self.closer.clone()
+    }
+
+    /// 링크 소유권. 연결을 reader와 writer로 나눠 여러 스레드에 줄 때, 이것을 쥔 쪽이 끝까지
+    /// 들고 있다가 버린다. 버리면 링크가 양방향으로 닫힌다.
+    pub fn into_parts(self) -> (ChannelReader, StreamWriter, LinkHold) {
+        (
+            self.reader,
+            self.writer,
+            LinkHold {
+                link: self.link,
+                closer: self.closer,
+            },
+        )
+    }
+
+    /// 프레임 하나를 쓴다.
     pub fn send(&mut self, tag: StreamTag, payload: &[u8]) -> Result<()> {
-        stream::write_frame(&mut self.writer, tag, payload)?;
+        self.writer.send(tag, payload)?;
         Ok(())
     }
 
-    /// Block for the next frame from the server.
+    /// 다음 프레임(Ping 제외)을 기다린다.
     pub fn recv(&mut self) -> Result<StreamFrame> {
-        Ok(stream::read_frame(&mut self.reader)?)
+        Ok(self.reader.read_frame()?)
     }
 
-    /// Signal a graceful close to the server.
+    /// 서버에 정상 종료를 알린다.
     pub fn detach(&mut self) -> Result<()> {
-        stream::write_frame(&mut self.writer, StreamTag::Detach, &[])?;
-        Ok(())
+        self.send(StreamTag::Detach, &[])
     }
 }
 
-#[cfg(all(test, windows))]
-mod tests {
-    use super::StreamConnection;
-    use crate::stream::{self, StreamTag};
-    use std::io::{BufRead, BufReader};
-    use std::net::{TcpListener, TcpStream};
-    use tasty_utils::socket_inherit::{is_inheritable, make_inheritable};
+/// [`StreamConnection::into_parts`]의 링크 소유권. 버리면 링크가 닫힌다.
+pub struct LinkHold {
+    link: Option<Arc<Mutex<Link>>>,
+    closer: LinkCloser,
+}
 
-    /// 연결의 reader·writer와 꺼낸 writer 복제는 상속 플래그가 꺼져 있다. 넘기는 소켓의 상속을
-    /// 일부러 켜서, open이 끄는 호출이 빠지면 std가 돌려준 값과 상관없이 실패하게 한다.
-    #[test]
-    fn stream_connection_sockets_are_not_inheritable() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().expect("accept");
-            let mut request = String::new();
-            BufReader::new(socket.try_clone().expect("clone"))
-                .read_line(&mut request)
-                .expect("request");
-            let ack = serde_json::json!({"ok": true, "proto": 1, "client_id": 7});
-            stream::write_frame(
-                &mut socket,
-                StreamTag::Control,
-                &serde_json::to_vec(&ack).expect("ack"),
-            )
-            .expect("write ack");
-            socket
-        });
-        let socket = TcpStream::connect(("127.0.0.1", port)).expect("connect");
-        make_inheritable(&socket).expect("make inheritable");
-        let (conn, _) = StreamConnection::open(socket, 1).expect("open");
-        let _server_socket = server.join().expect("server");
-        let writer_clone = conn.try_clone_writer().expect("writer clone");
-        let flags: Vec<(&str, bool)> = [
-            ("reader", conn.reader.get_ref()),
-            ("writer", &conn.writer),
-            ("writer clone", &writer_clone),
-        ]
-        .into_iter()
-        .map(|(name, socket)| (name, is_inheritable(socket).expect(name)))
-        .collect();
-        assert!(
-            flags.iter().all(|(_, inheritable)| !inheritable),
-            "inheritable handles remain: {flags:?}"
-        );
+impl LinkHold {
+    pub fn closer(&self) -> LinkCloser {
+        self.closer.clone()
+    }
+
+    pub fn bulk_opener(&self) -> BulkOpener {
+        BulkOpener(self.link.as_ref().map(Arc::downgrade).unwrap_or_default())
+    }
+
+    /// 링크의 모든 채널을 양방향으로 닫고 막힌 읽기를 깨운다.
+    pub fn close_both(&self) {
+        self.closer.force_close(EndReason::Forced);
+    }
+}
+
+/// 한 채널의 writer를 여러 스레드가 나눠 쓴다. 쓰기 쪽 닫기(`shutdown_write`)도 여기서 한다.
+#[derive(Clone)]
+pub struct StreamWriter {
+    inner: Arc<Mutex<ChannelWriter>>,
+    closer: LinkCloser,
+}
+
+impl StreamWriter {
+    pub fn new(writer: ChannelWriter, closer: LinkCloser) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(writer)),
+            closer,
+        }
+    }
+
+    /// 프레임 하나를 쓰고 flush한다.
+    pub fn send(&self, tag: StreamTag, payload: &[u8]) -> io::Result<()> {
+        self.lock().write_frame(tag, payload)
+    }
+
+    /// 지금까지 쓴 프레임 뒤에 보내는 방향을 닫는다. 상대는 남은 프레임을 다 읽은 뒤 EOF를 본다.
+    pub fn shutdown_write(&self) -> io::Result<()> {
+        self.lock().half_close()
+    }
+
+    /// 링크의 모든 채널을 양방향으로 닫고 막힌 읽기를 깨운다.
+    pub fn close_both(&self) {
+        self.closer.force_close(EndReason::Forced);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ChannelWriter> {
+        // 쓰기 도중 panic한 스레드가 있어도 채널 상태는 라이브러리가 지킨다.
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// 부모 attach 링크 아래에 bulk 채널을 연다. 부모가 끝났으면 열지 않는다. 기본값은 부모가 없다.
+#[derive(Clone, Default)]
+pub struct BulkOpener(Weak<Mutex<Link>>);
+
+impl BulkOpener {
+    /// `workspace`로 가는 bulk 채널. 부모 링크가 이미 끝났으면 오류다.
+    pub fn open(&self, workspace: u32) -> Result<BulkConnection> {
+        let Some(link) = self.0.upgrade() else {
+            bail!("the parent attach link has ended");
+        };
+        let ext = remote_link::bulk_ext(workspace);
+        // 링크는 Sync가 아니라 잠가서 연다. bulk 열기는 드물고 순서 채널은 잠그지 않는다.
+        let channel = link
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .open_bulk(Some(&ext))
+            .map_err(LinkError::from)?;
+        Ok(BulkConnection {
+            reader: channel.reader,
+            writer: channel.writer,
+            closer: channel.closer,
+        })
+    }
+}
+
+/// 부모 링크 아래의 bulk 채널. 부모가 끝나면 함께 닫힌다.
+pub struct BulkConnection {
+    reader: ChannelReader,
+    writer: ChannelWriter,
+    closer: LinkCloser,
+}
+
+impl BulkConnection {
+    pub fn send(&mut self, tag: StreamTag, payload: &[u8]) -> Result<()> {
+        self.writer.write_frame(tag, payload)?;
+        Ok(())
+    }
+
+    pub fn recv(&mut self) -> Result<StreamFrame> {
+        Ok(self.reader.read_frame()?)
+    }
+
+    pub fn detach(&mut self) -> Result<()> {
+        self.send(StreamTag::Detach, &[])
+    }
+
+    pub fn closer(&self) -> LinkCloser {
+        self.closer.clone()
     }
 }

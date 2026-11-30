@@ -176,6 +176,25 @@ pub(crate) fn into_gui_target(
     Ok((port, workspace))
 }
 
+/// `attach.into_gui`의 선택 인자 `record`: 대상 포트의 연결 레코드 파일. 생략하면 연결할 때 같은
+/// 사용자의 알려진 Tasty 홈에서 그 포트의 레코드를 찾는다.
+#[cfg(feature = "gui")]
+pub(crate) fn into_gui_record(
+    id: &serde_json::Value,
+    params: &serde_json::Value,
+) -> Result<Option<std::path::PathBuf>, JsonRpcResponse> {
+    match params.get("record") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(path)) if !path.is_empty() => {
+            Ok(Some(std::path::PathBuf::from(path)))
+        }
+        Some(_) => Err(JsonRpcResponse::invalid_params(
+            id.clone(),
+            "'record' must be a non-empty path string",
+        )),
+    }
+}
+
 /// `attach.into_gui`의 접수 응답.
 #[cfg(feature = "gui")]
 pub(crate) fn into_gui_queued(id: serde_json::Value, port: u16, workspace: u32) -> JsonRpcResponse {

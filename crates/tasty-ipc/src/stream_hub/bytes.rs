@@ -200,6 +200,11 @@ impl SinkReceiver {
     ) -> Result<HeldFrame, mpsc::RecvTimeoutError> {
         self.rx.recv_timeout(timeout).map(|frame| self.took(frame))
     }
+
+    /// [`Self::recv_held_timeout`]의 제한 없는 판. 유휴 Ping을 채널이 보내는 writer가 쓴다.
+    pub fn recv_held(&self) -> Result<HeldFrame, mpsc::RecvError> {
+        self.rx.recv().map(|frame| self.took(frame))
+    }
 }
 
 #[cfg(test)]

@@ -104,9 +104,9 @@ pub fn resolve_endpoint(
     // 검증용 TASTY_SSH_VERIFY가 있으면 accept-new, 없으면 기본 host-key 정책을 사용한다.
     let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
     let debug = cfg!(debug_assertions);
-    let remote_port =
-        ssh::discover_remote_port(&ssh, target, remote_tasty, mode, verify, debug, port_file)?;
-    let tunnel = SshTunnel::establish(&ssh, target, remote_port, verify)?;
+    let record =
+        ssh::discover_remote_record(&ssh, target, remote_tasty, mode, verify, debug, port_file)?;
+    let tunnel = SshTunnel::establish(&ssh, target, &record, verify)?;
     let local_port = tunnel.local_port;
     Ok((Some(tunnel), local_port))
 }

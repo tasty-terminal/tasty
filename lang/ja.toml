@@ -2250,6 +2250,7 @@ unexpected_first_frame = "attach Control フレームを期待しましたが {}
 rejected = "attach が拒否されました: {}"
 workspace_rejected = "workspace attach が拒否されました: {}"
 unexpected_control_event = "予期しない attach control イベントです: {}"
+incompatible = "リモートの Tasty は実行中の Tasty と互換性がないため、attach しませんでした"
 
 [command_index.cap.soft]
 title = "コマンド履歴が大量です"
@@ -2984,6 +2985,9 @@ help = "ローカルGUIにクライアントとしてリモートワークスペ
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "`--into-gui` 用のリモートtastyサーバーのループバックポート（GUIの接続先）"
+
+[cli.help._root.remote.attach.arg.record]
+help = "`--target-port` 用のリモートtastyサーバーの接続レコードファイル。省略時は、現在のユーザーの既知の Tasty のホームディレクトリからレコードを検索します"
 
 [cli.help._root.remote.attach.arg.new_workspace]
 help = "`--into-gui` と併用すると、リモートにワークスペースを作成してミラーします。応答に新しいリモートワークスペースIDが含まれます。`--workspace`・`--target-port` とは併用できません"
@@ -7218,6 +7222,7 @@ workspace_missing = "リモートの Tasty にワークスペース {} はもう
 occupied = "別のクライアントがワークスペース {} に接続中です。ここから接続を引き継ぐことはできません。"
 endpoint = "プロファイル {} のローカルトンネルエンドポイントを準備できませんでした。"
 self = "プロファイル {} は実行中の Tasty 自身を指しているため、接続しませんでした。"
+incompatible = "プロファイル {} が指す Tasty はこの Tasty と互換性がないため、接続しませんでした。"
 
 [child_graph]
 reconnect = "再接続する"

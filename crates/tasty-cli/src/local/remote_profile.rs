@@ -515,7 +515,8 @@ fn detect_attach(profiles: &RemoteProfiles, p: &RemoteProfile) -> Result<()> {
     let mode = crate::ssh::PortMode::parse(&port_mode)?;
     let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
     let debug = cfg!(debug_assertions);
-    match crate::ssh::discover_remote_port(
+    // 레코드의 포트만 보인다. 토큰은 출력하지 않는다.
+    match crate::ssh::discover_remote_record(
         &ssh,
         &target,
         &remote_tasty,
@@ -524,13 +525,13 @@ fn detect_attach(profiles: &RemoteProfiles, p: &RemoteProfile) -> Result<()> {
         debug,
         port_file.as_deref(),
     ) {
-        Ok(port) => {
+        Ok(record) => {
             outln!(
                 "{}",
                 t_fmt2(
                     "cli.remote_profile.attach_detect_ok",
                     &p.name,
-                    &port.to_string()
+                    &record.port.to_string()
                 )
             )?;
             Ok(())

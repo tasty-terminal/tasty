@@ -2,9 +2,9 @@
 //! `recv`에 막힌 reader 도 그 닫기로 끝나야 한다(Windows 는 닫기만으로 막힌 읽기가 돌아오지 않는다).
 
 use super::*;
-use std::io::{BufRead, BufReader};
+use crate::transport::tests::{TestPeer, serve_attach};
 use std::time::{Duration, Instant};
-use tasty_ipc::stream::{self, StreamTag};
+use tasty_ipc::stream::StreamTag;
 use tasty_utils::test_wait::holds_by;
 
 /// 픽스처 연결의 읽기 기한이자 writer 의 reader 대기 상한. 아래 관측 기한(영수증 10초, 취소 뒤
@@ -17,35 +17,19 @@ fn prepared_with_peer() -> (
     crate::outbound::Remote,
     crate::outbound::AttemptToken,
     crate::transport::PreparedConnection,
-    std::net::TcpStream,
+    TestPeer,
 ) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let peer = std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(socket.try_clone().unwrap())
-            .read_line(&mut request)
-            .unwrap();
-        for control in [
-            serde_json::json!({"ok": true, "proto": 1, "client_id": 7}),
-            serde_json::json!({"event": "attached_workspace", "name": "remote", "tree": null, "surfaces": []}),
-        ] {
-            stream::write_frame(
-                &mut socket,
-                StreamTag::Control,
-                &serde_json::to_vec(&control).unwrap(),
-            )
-            .unwrap();
-        }
-        socket
+    // 상대 링크의 읽기 기한도 픽스처 기한이라, 상대의 읽기마다 거는 기한은 [`PEER_END_LIMIT`]와 같다.
+    let (endpoint, peer) = serve_attach(FIXTURE_READ_TIMEOUT, |peer| {
+        peer.control(&serde_json::json!({"event": "attached_workspace", "name": "remote", "tree": null, "surfaces": []}));
+        peer
     });
     // 시도는 `Remote` 가 살아 있는 동안만 유효하다.
     let mut remote = crate::outbound::Remote::new();
     let token = remote.begin_attempt(None, None).unwrap();
     let prepared = crate::transport::PreparedConnection::connect(
         token.clone(),
-        port,
+        endpoint,
         3,
         None,
         Arc::new(|| {}),
@@ -123,9 +107,10 @@ fn decided(probe: &crate::transport::ReaderProbe) -> (Woken, Option<Option<i32>>
     (woken(probe), probe.end_os_error())
 }
 
-/// 상대의 소켓 읽기 호출마다 거는 기한이다(관측 전체의 상한이 아니다). `read_frame` 은 헤더와 본문을 따로
-/// 읽고, 정상 프레임이 오면 루프가 다시 읽는다. 닫히지 않은 소켓에서 멈추지 않기 위한 것이고 '바로'를 재지
-/// 않는다. Windows 는 디스크 부하에서 OS 동작 전체가 늦어지므로 픽스처 읽기 기한과 같은 값을 둔다.
+/// 상대의 소켓 읽기 호출마다 거는 기한이다(관측 전체의 상한이 아니다). 상대 링크의 읽기 기한으로 건다.
+/// `read_frame` 은 헤더와 본문을 따로 읽고, 정상 프레임이 오면 루프가 다시 읽는다(Ping 은 채널이
+/// 건너뛴다). 닫히지 않은 소켓에서 멈추지 않기 위한 것이고 '바로'를 재지 않는다. Windows 는 디스크 부하에서
+/// OS 동작 전체가 늦어지므로 픽스처 읽기 기한과 같은 값을 둔다.
 const PEER_END_LIMIT: Duration = FIXTURE_READ_TIMEOUT;
 
 /// 상대가 Detach 프레임 없이 연결의 끝을 받는다. 이 단언은 'Detach 없이 끝났다'만 판정한다. 끝은 같은
@@ -134,21 +119,18 @@ const PEER_END_LIMIT: Duration = FIXTURE_READ_TIMEOUT;
 /// 닫기보다 먼저인지는 호출자가 정한다(전송을 버리기 전에 부르거나 회수 닫기를 막아 둔 채 부른다).
 /// 끝으로 치는 것은 `UnexpectedEof`(프레임 경계의 EOF 와 중간에 잘린 프레임의 EOF 모두)와 연결 끊김
 /// (`ConnectionReset`·`ConnectionAborted`)뿐이다. `InvalidData`(잘못된 태그·초과 길이) 등 그 밖의 오류는 실패다.
-fn assert_closed_without_detach(
-    peer: &mut std::net::TcpStream,
-    probe: &crate::transport::ReaderProbe,
-) {
+fn assert_closed_without_detach(peer: &mut TestPeer, probe: &crate::transport::ReaderProbe) {
     use std::io::ErrorKind;
-    peer.set_read_timeout(Some(PEER_END_LIMIT)).unwrap();
+    assert_eq!(peer.reader.read_timeout(), PEER_END_LIMIT);
     loop {
-        match stream::read_frame(peer) {
+        match peer.reader.read_frame() {
             Ok(frame) => assert_ne!(
                 frame.tag,
                 StreamTag::Detach,
                 "peer failure: closed with a Detach (reader finished {})",
                 probe.finished()
             ),
-            Err(error) => match error.kind() {
+            Err(error) => match error.io_kind() {
                 ErrorKind::UnexpectedEof
                 | ErrorKind::ConnectionReset
                 | ErrorKind::ConnectionAborted => break,

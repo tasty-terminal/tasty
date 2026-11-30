@@ -293,6 +293,28 @@ impl App {
         workspace: u32,
         tunnel: Option<tasty_ssh::SshTunnel>,
     ) -> anyhow::Result<()> {
+        self.queue_mirror_connection_with(target, port, workspace, tunnel, None)
+    }
+
+    /// 터널 없이 직접 건 포트. `record`가 없으면 연결할 때 알려진 홈에서 그 포트의 레코드를 찾는다.
+    pub(crate) fn queue_direct_mirror_connection(
+        &mut self,
+        target: PendingMirrorInstall,
+        port: u16,
+        workspace: u32,
+        record: Option<std::path::PathBuf>,
+    ) -> anyhow::Result<()> {
+        self.queue_mirror_connection_with(target, port, workspace, None, record)
+    }
+
+    fn queue_mirror_connection_with(
+        &mut self,
+        target: PendingMirrorInstall,
+        port: u16,
+        workspace: u32,
+        tunnel: Option<tasty_ssh::SshTunnel>,
+        record: Option<std::path::PathBuf>,
+    ) -> anyhow::Result<()> {
         if !self.mirror_install_target_is_current(&target) {
             self.remote.retire_tunnel(tunnel);
             target.cancel_run(TARGET_DISCARDED);
@@ -307,6 +329,7 @@ impl App {
                 workspace,
                 row: None,
                 binding: None,
+                record,
             },
             tunnel,
             self.attach_client_wake.waker(),

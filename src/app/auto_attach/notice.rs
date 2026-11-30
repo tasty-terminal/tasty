@@ -25,6 +25,8 @@ impl std::error::Error for ProfileNotFound {}
 pub(super) fn resolve_failure_kind(error: &anyhow::Error) -> RowNoticeKind {
     if error.downcast_ref::<ProfileNotFound>().is_some() {
         RowNoticeKind::ProfileMissing
+    } else if tasty_ipc::remote_link::is_incompatible(error) {
+        RowNoticeKind::Incompatible
     } else {
         RowNoticeKind::Unresolved
     }
@@ -43,6 +45,7 @@ pub(crate) fn connect_failure_kind(error: &str) -> Option<RowNoticeKind> {
         "already_attached" => Some(RowNoticeKind::Occupied),
         "workspace_not_found" => Some(RowNoticeKind::RemoteWorkspaceMissing),
         tasty_remote::transport::REJECTED_MIRROR_WORKSPACE => Some(RowNoticeKind::MirrorChain),
+        tasty_remote::transport::REJECTED_INCOMPATIBLE => Some(RowNoticeKind::Incompatible),
         _ => None,
     }
 }
@@ -103,6 +106,12 @@ mod tests {
         );
         let tunnel = anyhow::anyhow!("ssh: connect to host build-eu port 22: timed out");
         assert_eq!(resolve_failure_kind(&tunnel), RowNoticeKind::Unresolved);
+        let port_only = anyhow::Error::new(tasty_ipc::remote_link::LinkError::port_only())
+            .context("remote record lookup");
+        assert_eq!(
+            resolve_failure_kind(&port_only),
+            RowNoticeKind::Incompatible
+        );
     }
 
     #[test]
@@ -124,6 +133,11 @@ mod tests {
         assert_eq!(
             connect_failure_kind(&rejected("mirror_workspace")),
             Some(RowNoticeKind::MirrorChain)
+        );
+        let too_old = anyhow::Error::new(tasty_ipc::remote_link::LinkError::port_only());
+        assert_eq!(
+            connect_failure_kind(&tasty_remote::transport::incompatible_message(&too_old)),
+            Some(RowNoticeKind::Incompatible)
         );
         assert_eq!(connect_failure_kind("connection refused"), None);
     }

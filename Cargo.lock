@@ -4997,6 +4997,7 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -6198,6 +6199,7 @@ dependencies = [
  "tasty-memory",
  "tasty-net-frame",
  "tasty-net-identity",
+ "tasty-net-transport",
  "tasty-plugin-manifest",
  "tasty-plugin-protocol",
  "tasty-telemetry",
@@ -6284,6 +6286,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasty-net-p2p"
+version = "0.1.0"
+source = "git+https://github.com/zilhak/tasty-network.git?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+dependencies = [
+ "getrandom 0.4.2",
+ "quinn",
+ "rustls",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tasty-net-identity",
+ "tasty-net-rendezvous",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "tasty-net-rendezvous"
+version = "0.1.0"
+source = "git+https://github.com/zilhak/tasty-network.git?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+dependencies = [
+ "ed25519-dalek 3.0.0",
+ "getrandom 0.4.2",
+ "libc",
+ "quinn",
+ "quinn-proto",
+ "rustls",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tasty-net-identity",
+ "tokio",
+ "toml 1.0.7+spec-1.1.0",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "tasty-net-ssh"
 version = "0.1.0"
 source = "git+https://github.com/zilhak/tasty-network.git?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
@@ -6302,6 +6342,21 @@ dependencies = [
  "base64 0.23.1",
  "hmac",
  "sha1",
+]
+
+[[package]]
+name = "tasty-net-transport"
+version = "0.1.0"
+source = "git+https://github.com/zilhak/tasty-network.git?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
+dependencies = [
+ "getrandom 0.4.2",
+ "serde_json",
+ "sha2 0.11.2",
+ "tasty-net-frame",
+ "tasty-net-identity",
+ "tasty-net-p2p",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6515,6 +6570,7 @@ dependencies = [
  "tasty-i18n",
  "tasty-net-identity",
  "tasty-net-ssh",
+ "tasty-net-transport",
  "tasty-reaper",
  "tasty-remote-profiles",
  "tasty-utils",
@@ -6684,7 +6740,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.2",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.52.0",
@@ -6935,6 +6991,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
@@ -7108,6 +7165,7 @@ version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
 dependencies = [
+ "log",
  "pin-project-lite",
  "tracing-attributes",
  "tracing-core",

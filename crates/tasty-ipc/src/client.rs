@@ -126,7 +126,7 @@ pub fn parse_capabilities(info: &serde_json::Value) -> BTreeMap<String, u32> {
 
 pub mod stream;
 
-pub use stream::StreamConnection;
+pub use stream::{BulkConnection, BulkOpener, LinkHold, StreamConnection, StreamWriter};
 
 /// A reusable IPC connection that keeps a single BufReader across multiple requests.
 pub struct IpcConnection {

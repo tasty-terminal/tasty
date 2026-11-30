@@ -407,6 +407,8 @@ tasty-host-plugin = { path = "crates/tasty-host-plugin", features = ["test-suppo
 tasty-memory = { path = "crates/tasty-memory", features = ["test-support"] }
 # 설치 전에 버려진 연결의 시도 취소가 등록 소켓을 닫았는지 App 시험이 읽는다.
 tasty-remote = { path = "crates/tasty-remote", features = ["test-support"] }
+# 시험 빌드의 기기 키를 임시 폴더에 둔다(실제 데이터 루트에 키를 만들지 않는다).
+tasty-ipc = { path = "crates/tasty-ipc", features = ["test-support"] }
 # 시험이 러너 스레드가 실제로 끝났는지 회수 없이 조회하는 함수를 활성화한다.
 tasty-task-runtime = { path = "crates/tasty-task-runtime", features = ["test-support"] }
 tasty-doc-guards = { path = "crates/tasty-doc-guards" }

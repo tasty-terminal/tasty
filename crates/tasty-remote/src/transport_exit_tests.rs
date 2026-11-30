@@ -5,6 +5,7 @@
 //! `ReaderGate`)로 만들고 벽시계 경과에 기대지 않는다.
 
 use super::*;
+use crate::client_session::OutFrame;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -204,7 +205,13 @@ fn every_reader_exit_settles_before_it_wakes() {
         (Exit::Deadline, EndReason::Lost),
         (Exit::Panic, EndReason::Lost),
     ] {
-        let (write_half, conn, mut peer) = opened_attach_pair();
+        // 읽기 기한 출구는 짧은 기한으로 연다. 다른 출구는 기한이 닿지 않게 길게 둔다.
+        let read_timeout = if matches!(exit, Exit::Deadline) {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_secs(60)
+        };
+        let (_write_half, conn, mut peer, _probe) = opened_attach_pair_with(read_timeout);
         let end = Arc::new(TransportEnd::new());
         let finished = Arc::new(AtomicBool::new(false));
         let (wake, wakes) = recording_wake(&end);
@@ -223,7 +230,7 @@ fn every_reader_exit_settles_before_it_wakes() {
             // 알 수 없는 tag 의 헤더. 수신이 오류로 끝난다.
             Exit::ReadError => std::io::Write::write_all(&mut peer, &[0xff, 0, 0, 0, 0]),
             // 상대가 아무것도 보내지 않아 짧게 건 읽기 기한이 지난다.
-            Exit::Deadline => write_half.set_read_timeout(Some(Duration::from_millis(50))),
+            Exit::Deadline => Ok(()),
             Exit::Panic => stream::write_frame(&mut peer, StreamTag::Control, b"{}"),
         }
         .unwrap();
@@ -368,15 +375,16 @@ fn every_writer_exit_settles_and_wakes_once_while_the_reader_is_held() {
         WriterExit::SendersGone,
         WriterExit::Panic,
     ] {
-        let (write_half, conn, mut peer) = opened_attach_pair();
+        let (write_half, conn, mut peer, probe) = opened_attach_pair_with(Duration::from_secs(60));
         let end = Arc::new(TransportEnd::new());
         let finished = Arc::new(AtomicBool::new(false));
-        let (wake, wakes) = probing_wake(&end, Some(write_half.try_clone().unwrap()));
+        let (wake, wakes) = probing_wake(&end, Some(probe));
         let (sender, rx) = crate::connection::channel();
         sender.bind_failure(end.clone(), wake.clone());
         let (gate, arrived, release) = reader_gate();
-        // 깨우지 않는 Ping으로 reader를 붙잡는다. Data는 놓아준 뒤 일반 데이터 깨움을 낸다.
-        stream::write_frame(&mut peer, StreamTag::Ping, b"").unwrap();
+        // 깨우지 않는 Control로 reader를 붙잡는다(해석기가 None을 돌려 깨움이 없다). Ping은 채널이
+        // 건너뛰어 reader에 닿지 않는다.
+        stream::write_frame(&mut peer, StreamTag::Control, b"{}").unwrap();
         // reader는 다른 채널의 sender를 쥔다. 쓰기 채널의 sender는 시험이 쥔 하나뿐이다(W4).
         let (reader_sender, _reader_rx) = crate::connection::channel();
         let reader = spawn_attach_reader_thread(

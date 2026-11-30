@@ -76,8 +76,8 @@ impl App {
                     .map(|request| (session.id, request)),
             );
         }
-        for (engine, (port, workspace, run)) in requests {
-            self.try_dispatch_one_gui_attach_ipc(engine, port, workspace, run);
+        for (engine, (port, workspace, run, record)) in requests {
+            self.try_dispatch_one_gui_attach_ipc(engine, port, workspace, run, record);
         }
     }
 
@@ -87,6 +87,7 @@ impl App {
         port: u16,
         workspace: u32,
         run: u64,
+        record: Option<std::path::PathBuf>,
     ) {
         let own_port = self.services.own_ipc_port();
         let failure = match dispatch_attach(own_port, port, workspace, AttachSource::Ipc, || {
@@ -94,7 +95,7 @@ impl App {
                 .mirror_install_target(Some(engine), None, None, false)?
                 .with_run(Some(run));
             target.manual = Some(format!("port {port} workspace {workspace}"));
-            self.queue_mirror_connection(target, port, workspace, None)
+            self.queue_direct_mirror_connection(target, port, workspace, record)
         }) {
             Outcome::Connected(Ok(())) => return,
             Outcome::Connected(Err(e)) => {

@@ -45,6 +45,19 @@ mod gui {
 
     const CONNECT_WAIT: Duration = Duration::from_secs(30);
 
+    /// 서버의 연결 레코드를 클라이언트 사용자의 알려진 데이터 루트(`~/.tasty-debug`)에 게시한다.
+    /// loopback 직결은 같은 사용자의 다른 Tasty가 그 자리에 둔 레코드에서 토큰을 얻는데, 시험의 두
+    /// 인스턴스는 홈이 따로라 서버의 레코드가 그 자리에 없다.
+    fn publish_for_the_client_user(
+        server: &TastyInstance,
+        client: &TastyInstance,
+    ) -> tasty_ipc::connection_record::RecordPublication {
+        use tasty_ipc::connection_record::{read_record, record_path_for};
+        let record = read_record(&server.connection_record_path()).expect("the server record");
+        let path = record_path_for(&client.user_home().join(".tasty-debug").join("tasty.port"));
+        record.publish(&path).expect("publish for the client user")
+    }
+
     fn loopback(server: &TastyInstance) -> String {
         format!("127.0.0.1:{}", server.port())
     }
@@ -107,6 +120,7 @@ mod gui {
     fn a_token_without_permissions_makes_mirrors_and_leaves_focus_alone() {
         let server = TastyInstance::spawn();
         let client = common::shared();
+        let _record = publish_for_the_client_user(&server, client);
         let token = issue_token(client, "no-permissions");
         let remote = server.create_workspace("token-mirror");
         let before = user_position(client);

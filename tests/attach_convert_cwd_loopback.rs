@@ -8,7 +8,6 @@
 mod attach_common;
 mod common;
 
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,7 +16,7 @@ use common::TastyInstance;
 use serde_json::{Value, json};
 
 fn convert_and_read_explorer_root(
-    stream: &mut TcpStream,
+    stream: &mut attach_common::AttachStream,
     surface_id: u64,
     cwd: Option<&Path>,
 ) -> String {

@@ -8,7 +8,6 @@ use super::force_detach_result_tests::{
 use super::test_rig::{ROW, app_with_saved_row, binding, event_loop};
 use crate::app::App;
 use crate::app::attach_client::round_intake::FORCE_DETACHED_BEFORE_INSTALL;
-use std::io::Read;
 use std::time::{Duration, Instant};
 use tasty_remote::client_session::SessionState;
 use tasty_remote::pending_connection::ConnectionTicket;
@@ -26,62 +25,26 @@ macro_rules! alone {
 
 const FORCE_NOTICE: &[u8] = br#"{"event":"force_detached","reason":"force_detach_workspace"}"#;
 
-/// handshake 를 마친 뒤 서버의 강제 끊김 통지를 보내는 상대. 소켓은 돌려준다.
-pub(super) fn forced_peer() -> (u16, std::sync::mpsc::Receiver<std::net::TcpStream>) {
-    forced_peer_after(PeerGates::default())
-}
+pub(super) use super::attach_peer::PeerGates;
+use super::attach_peer::{PeerAddress, PeerSide};
 
-/// 상대가 응답을 미루는 자리. 신호를 받을 때까지 그 자리에서 기다린다. 신호 없이 보내는 쪽이 버려지면
-/// 상대는 그 자리에서 조용히 끝난다.
-#[derive(Default)]
-pub(super) struct PeerGates {
-    /// 요청을 읽은 뒤 handshake 응답 전.
-    pub(super) handshake: Option<std::sync::mpsc::Receiver<()>>,
-    /// handshake 응답 뒤 강제 끊김 통지 전.
-    pub(super) notice: Option<std::sync::mpsc::Receiver<()>>,
-}
-
-/// `forced_peer` 와 같되 `gates` 의 자리마다 신호를 받을 때까지 미룬다.
+/// handshake 를 마친 뒤 서버의 강제 끊김 통지를 보내는 상대. 받는 쪽은 돌려준다. `gates` 의 자리마다
+/// 신호를 받을 때까지 미룬다. 신호 대신 보내는 쪽을 버리면 시험이 이 연결을 거둔 것이라 상대는 응답하지
+/// 않고 끝낸다.
 pub(super) fn forced_peer_after(
     gates: PeerGates,
-) -> (u16, std::sync::mpsc::Receiver<std::net::TcpStream>) {
-    use std::io::{BufRead, BufReader};
-    use tasty_ipc::stream::{self, StreamTag};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(socket.try_clone().unwrap())
-            .read_line(&mut request)
-            .unwrap();
-        // 신호 대신 보내는 쪽을 버리면 시험이 이 연결을 거둔 것이다. 응답하지 않고 끝낸다.
-        if let Some(gate) = gates.handshake
-            && gate.recv().is_err()
-        {
-            return;
-        }
-        for control in [
-            serde_json::json!({"ok": true, "proto": 1, "client_id": 7}),
-            serde_json::json!({"event": "attached_workspace", "name": "remote", "tree": null, "surfaces": []}),
-        ] {
-            stream::write_frame(
-                &mut socket,
-                StreamTag::Control,
-                &serde_json::to_vec(&control).unwrap(),
-            )
-            .unwrap();
-        }
-        if let Some(gate) = gates.notice
-            && gate.recv().is_err()
-        {
-            return;
-        }
-        stream::write_frame(&mut socket, StreamTag::Control, FORCE_NOTICE).unwrap();
-        tx.send(socket).unwrap();
-    });
-    (port, rx)
+) -> (PeerAddress, std::sync::mpsc::Receiver<PeerSide>) {
+    super::attach_peer::serve(gates, |peer| peer.control(FORCE_NOTICE))
+}
+
+/// 막지 않는 `forced_peer_after` 와 같되 레코드를 `home` 의 레코드 자리에 둔다. 레코드 경로 없이 포트로만 거는 재동기화
+/// 연결이 찾는다.
+pub(super) fn forced_peer_in_home(
+    home: &crate::test_support::TastyHomeGuard,
+) -> (PeerAddress, std::sync::mpsc::Receiver<PeerSide>) {
+    super::attach_peer::serve_in_home(home, PeerGates::default(), |peer| {
+        peer.control(FORCE_NOTICE)
+    })
 }
 
 pub(super) fn marked(app: &App) -> bool {
@@ -118,7 +81,7 @@ pub(super) fn run_json(run: u64) -> serde_json::Value {
 /// 행 `ROW_B` 의 재연결 시도를 강제로 끊기는 상대로 큐에 넣는다. run 과 합류 run 도 단다.
 pub(super) fn queue_a_forced_reconnect_of_the_other_row(
     app: &mut App,
-) -> (std::sync::mpsc::Receiver<std::net::TcpStream>, u64, u64) {
+) -> (std::sync::mpsc::Receiver<PeerSide>, u64, u64) {
     queue_a_gated_forced_reconnect_of_the_other_row(app, PeerGates::default())
 }
 
@@ -126,7 +89,7 @@ pub(super) fn queue_a_forced_reconnect_of_the_other_row(
 pub(super) fn queue_a_gated_forced_reconnect_of_the_other_row(
     app: &mut App,
     gates: PeerGates,
-) -> (std::sync::mpsc::Receiver<std::net::TcpStream>, u64, u64) {
+) -> (std::sync::mpsc::Receiver<PeerSide>, u64, u64) {
     push_other_row_session_unflagged(app, SessionState::Reconnecting);
     app.ensure_row_token(ROW_B);
     let index = app
@@ -142,8 +105,9 @@ pub(super) fn queue_a_gated_forced_reconnect_of_the_other_row(
         .unwrap();
     target.run = Some(crate::request_runs::RunGuard::new(run, "dropped"));
     app.row_waits.join_run(ROW_B, Some(joined));
-    let (port, peer) = forced_peer_after(gates);
-    app.queue_mirror_connection(target, port, 3, None).unwrap();
+    let (address, peer) = forced_peer_after(gates);
+    app.queue_direct_mirror_connection(target, address.port, 3, Some(address.record))
+        .unwrap();
     app.remote.active.insert(ROW_B);
     (peer, run, joined)
 }
@@ -356,29 +320,14 @@ pub(super) fn rotate_row_token(app: &mut App, row: u32) {
     }
 }
 
-/// 서버 쪽 소켓이 EOF 를 받는지. 회수 스레드도 대기 뒤에 소켓을 닫으므로 이 EOF 는 즉시 닫기의 증거가
-/// 아니다. 즉시 닫기는 [`assert_cancel_closed_the_socket`] 이 본다. 여기 기한은 닫히지 않은 소켓에서 멈추지
+/// 상대 쪽 링크가 끝나는지. 회수 스레드도 대기 뒤에 링크를 닫으므로 이 끝은 즉시 닫기의 증거가
+/// 아니다. 즉시 닫기는 [`assert_cancel_closed_the_socket`] 이 본다. 여기 기한은 닫히지 않은 링크에서 멈추지
 /// 않기 위한 것이다.
-fn assert_closed_at_once(socket: &mut std::net::TcpStream) {
-    socket
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut buf = [0u8; 4096];
-    loop {
-        match socket.read(&mut buf) {
-            Ok(0) => break,
-            Ok(_) => continue,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                panic!("the socket stayed open: {error}")
-            }
-            Err(_) => break,
-        }
-    }
+fn assert_closed_at_once(peer: PeerSide) {
+    assert!(
+        peer.closed_within(Duration::from_secs(5)),
+        "the link stayed open"
+    );
 }
 
 /// 설치 전에 버려진 연결은 시도 취소(`AttemptToken::cancel`)가 등록 소켓 양쪽을 그 자리에서 닫는다. 계수는
@@ -429,7 +378,7 @@ fn a_connection_dropped_after_the_observation_writes_no_mark_and_closes_at_once(
     alone!("a_connection_dropped_after_the_observation_writes_no_mark_and_closes_at_once");
     let event_loop = event_loop();
     let mut app = reconnecting_app(&event_loop);
-    let mut socket = prepare_an_automatic_reconnect(&mut app);
+    let socket = prepare_an_automatic_reconnect(&mut app);
     app.remote.user_disconnected.insert(ROW);
     let (intake, receipt, token) = settle_a_after_the_observation(&mut app);
     let closed_before = token.closed_socket_count();
@@ -440,7 +389,7 @@ fn a_connection_dropped_after_the_observation_writes_no_mark_and_closes_at_once(
     assert!(ticket_of(&app, ROW).is_none(), "dropped");
     assert!(!marked(&app));
     assert_retired(&receipt);
-    assert_closed_at_once(&mut socket);
+    assert_closed_at_once(socket);
     app.apply_attach_client_output();
     assert!(!marked(&app), "nor next round");
 }
@@ -453,7 +402,7 @@ fn a_connection_discarded_as_stale_after_the_observation_writes_no_mark() {
     alone!("a_connection_discarded_as_stale_after_the_observation_writes_no_mark");
     let event_loop = event_loop();
     let mut app = reconnecting_app(&event_loop);
-    let mut socket = prepare_an_automatic_reconnect(&mut app);
+    let socket = prepare_an_automatic_reconnect(&mut app);
     let (intake, receipt, token) = settle_a_after_the_observation(&mut app);
     rotate_row_token(&mut app, ROW);
     let closed_before = token.closed_socket_count();
@@ -464,7 +413,7 @@ fn a_connection_discarded_as_stale_after_the_observation_writes_no_mark() {
     assert!(ticket_of(&app, ROW).is_none(), "discarded");
     assert!(!marked(&app));
     assert_retired(&receipt);
-    assert_closed_at_once(&mut socket);
+    assert_closed_at_once(socket);
     app.apply_attach_client_output();
     assert!(!marked(&app), "nor next round");
 }
@@ -696,8 +645,9 @@ fn a_force_detach_after_the_resync_detach_stops_the_row() {
 fn a_resync_connection_forced_before_install_stops_the_row() {
     alone!("a_resync_connection_forced_before_install_stops_the_row");
     let event_loop = event_loop();
-    let (port, _peer) = forced_peer();
-    let mut app = resyncing_app(&event_loop, EndReason::Lost, port);
+    let home = crate::test_support::TastyHomeGuard::new();
+    let (address, _peer) = forced_peer_in_home(&home);
+    let mut app = resyncing_app(&event_loop, EndReason::Lost, address.port);
     app.apply_attach_client_output();
     let (_, target) = app
         .state

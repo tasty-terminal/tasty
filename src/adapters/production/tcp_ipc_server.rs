@@ -17,12 +17,13 @@ use tasty_telemetry::ConnectionStats;
 use crate::ipc::port_file;
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::server::{IpcCommand, IpcWaker};
-use crate::ipc::stream::{self, StreamAck, StreamFrame, StreamTag};
+use crate::ipc::stream::{self, StreamTag};
 use crate::ports::ipc_server::IpcServerPort;
 use tasty_ipc::admission::{
     CommandAdmission, INJECTED_DEPTH_LIMIT, Origin, QUEUED_BYTES_LIMIT, QueueLimits,
 };
 use tasty_ipc::connection_record::{self, InstanceIdentity, PublishedRecord};
+use tasty_ipc::remote_link::{self, Accepted, AttachTarget, AttemptCancel, RawChannel};
 use tasty_ipc::stream_hub::{StreamClientId, StreamContext, StreamInbound};
 
 mod accept_clock;
@@ -42,6 +43,7 @@ mod inherit_tests;
 #[cfg(all(test, windows))]
 const SEAM_LISTENER: &str = "ipc-server.listener";
 mod response_wait;
+mod stream_accept;
 mod stream_writer;
 
 use tasty_ipc::protocol::MAX_REQUEST_LINE_BYTES;
@@ -184,13 +186,11 @@ impl Drop for ConnectionSlot {
     }
 }
 
-/// 스트리밍 핸드셰이크 params 에서 추출한 attach 대상(surface/workspace 중 하나).
-struct StreamHandshake {
-    /// client 가 선언한 스트림 프로토콜 버전. `STREAM_PROTO` 와 다르면 attach 를
-    /// **dispatch 하지 않는다** — 상세는 `validate_stream_proto`.
-    proto: u32,
-    attach_target: Option<u32>,
-    attach_workspace: Option<u32>,
+/// 연결 스레드가 stream.open 연결에 쓰는 것: StreamHub 문맥과 원격 attach 수락 설정.
+struct StreamSide {
+    ctx: StreamContext,
+    /// 원격 attach 신원이 없으면(기기 키를 쓸 수 없음) 없다. 그때 stream.open 연결은 닫는다.
+    remote: Option<stream_accept::RemoteAccept>,
 }
 
 /// 스트림 읽기 루프가 끝난 원인을 남길 때 필요한 연결 정보.
@@ -206,8 +206,11 @@ struct StreamReadEnd {
 
 impl StreamReadEnd {
     /// 경고로 남길지와 문구. 서버가 끝내기 시작한 연결의 오류는 정상 종료의 뒷정리다.
-    fn read_error_report(&self, error: &std::io::Error) -> (bool, String) {
-        let cause = stream::ReadFailure::of_io(error);
+    fn read_error_report(
+        &self,
+        cause: stream::ReadFailure,
+        error: &dyn std::fmt::Display,
+    ) -> (bool, String) {
         let message = format!(
             "stream client {} from {:?}: 읽기 루프가 끝났다. 원인 {} ({cause:?}): {error}",
             self.client_id,
@@ -217,8 +220,8 @@ impl StreamReadEnd {
         (!self.server_ending.load(Ordering::Acquire), message)
     }
 
-    fn log_read_error(&self, error: &std::io::Error) {
-        match self.read_error_report(error) {
+    fn log_read_error(&self, error: &remote_link::ReadError) {
+        match self.read_error_report(error.failure(), error) {
             (true, message) => tracing::warn!("{message}"),
             (false, message) => tracing::debug!("{message} (서버가 끝낸 연결)"),
         }
@@ -267,13 +270,23 @@ impl TcpIpcServer {
         let custom_port_file = port_file_override.map(std::path::PathBuf::from);
 
         listener.set_nonblocking(true)?;
+        let home = tasty_utils::path::tasty_home();
+        let identity = remote_identity(home.as_deref());
+        let remote = identity.as_ref().map(|(identity, key)| {
+            stream_accept::RemoteAccept::new(
+                key.clone(),
+                identity.token().clone(),
+                stream_ctx.hub.clone(),
+            )
+        });
         let Addresses {
             port: publication,
             record,
         } = Self::clear_notify_then_publish_port(
-            Self::notify_dir_to_clear(tasty_utils::path::tasty_home(), custom_port_file.as_deref()),
+            Self::notify_dir_to_clear(home, custom_port_file.as_deref()),
             port,
             custom_port_file.as_deref(),
+            identity.map(|(identity, _)| identity),
         )?;
 
         // 채널 자체는 무제한이다. 앞단에서 바이트·개수 제한을 검사해 대기 대신 거절한다.
@@ -321,12 +334,16 @@ impl TcpIpcServer {
                             };
                             let waker = waker.clone();
                             let stream_ctx = stream_ctx.clone();
+                            let remote = remote.clone();
                             thread::spawn(move || {
                                 Self::handle_connection(
                                     stream,
                                     queue,
                                     waker,
-                                    stream_ctx,
+                                    StreamSide {
+                                        ctx: stream_ctx,
+                                        remote,
+                                    },
                                     slot,
                                     first_line_idle,
                                 );
@@ -378,9 +395,11 @@ impl TcpIpcServer {
         notify_dir: Option<std::path::PathBuf>,
         port: u16,
         custom_port_file: Option<&std::path::Path>,
+        identity: Option<InstanceIdentity>,
     ) -> Result<Addresses> {
         Self::clear_notify_then_publish(notify_dir, || {
-            let record = publish_record(port, custom_port_file);
+            let record =
+                identity.and_then(|identity| publish_record(identity, port, custom_port_file));
             match port_file::publish_port_file_to(port, custom_port_file) {
                 Ok(publication) => Ok(Addresses {
                     port: publication,
@@ -459,7 +478,7 @@ impl TcpIpcServer {
         stream: std::net::TcpStream,
         queue: CommandQueue,
         waker: Option<IpcWaker>,
-        stream_ctx: StreamContext,
+        side: StreamSide,
         _slot: ConnectionSlot,
         first_line_idle: Duration,
     ) {
@@ -507,8 +526,8 @@ impl TcpIpcServer {
         // Streaming upgrade: first line is `{"method":"stream.open",...}`. The
         // connection leaves the request-response model and becomes a framed
         // bidirectional pipe.
-        if req.method == stream::STREAM_OPEN_METHOD {
-            Self::handle_stream_connection(reader, writer, req, stream_ctx, peer);
+        if req.method == remote_link::STREAM_OPEN_METHOD {
+            Self::handle_stream_connection(reader, writer, &line, side, peer);
             return;
         }
 
@@ -689,117 +708,127 @@ impl TcpIpcServer {
         }
     }
 
-    /// 스트림 writer는 push를 보내고 현재 스레드는 수신 프레임을 메인 루프로 넘긴다.
-    /// SSH와 loopback 접근을 신뢰하며 핸드셰이크 session_token은 검사하지 않는다(docs/design/systems/memory.md).
+    /// `stream.open` 첫 줄로 시작한 연결. handshake v2를 받아들인 뒤 attach 링크는 스트림 연결로,
+    /// bulk 채널은 파일 청크 연결로 돌린다. 연결 신원(토큰·서명·자기 자신)은 라이브러리가 검사한다.
+    /// 원격 attach 신원이 없으면(기기 키를 쓸 수 없음) 아무것도 보내지 않고 닫는다.
     fn handle_stream_connection(
-        mut reader: BufReader<std::net::TcpStream>,
+        reader: BufReader<std::net::TcpStream>,
         writer: std::net::TcpStream,
-        req: JsonRpcRequest,
-        ctx: StreamContext,
+        line: &str,
+        side: StreamSide,
         peer: Option<std::net::SocketAddr>,
     ) {
-        let read_timeout = ctx.heartbeat_timeout.get();
-        Self::arm_stream_read_timeout(&reader, read_timeout);
-
-        let client_id = ctx.hub.alloc_id();
-        let sink_rx = ctx.hub.register(client_id);
-        tracing::debug!("stream client {} upgraded from {:?}", client_id, peer);
-
-        let handshake = Self::parse_stream_handshake(&ctx, client_id, req);
-        if !Self::validate_stream_proto(&ctx, client_id, &handshake, peer) {
-            // No async writer or attach exists yet. Flush this final ACK while its
-            // original registration is live; unregister must not authorize old queues.
-            Self::write_stream_rejection(writer, sink_rx);
-            Self::finish_stream_connection(&ctx, client_id, None, peer);
+        let StreamSide { ctx, remote } = side;
+        let Some(remote) = remote else {
+            tracing::warn!("stream client from {peer:?} closed: remote attach is off");
             return;
+        };
+        let buffered = Self::bytes_after_first_line(reader);
+        let channel = match RawChannel::from_tcp(writer) {
+            Ok(channel) => channel,
+            Err(error) => {
+                tracing::warn!(%error, "stream client from {peer:?} closed: the channel could not be set up");
+                return;
+            }
+        };
+        let read_timeout = ctx.heartbeat_timeout.get();
+        let config = remote.config_for(read_timeout);
+        // 라이브러리의 첫 줄은 줄바꿈을 뺀 바이트다(`read_first_line`과 같은 모양).
+        let accepted = remote_link::accept_handshake(
+            channel,
+            line.trim_end_matches(['\n', '\r']).as_bytes(),
+            buffered,
+            &config,
+            &AttemptCancel::new(),
+        );
+        match accepted {
+            Ok(Accepted::Link(link)) => Self::run_stream_link(*link, &ctx, read_timeout, peer),
+            Ok(Accepted::Bulk(bulk)) => Self::run_bulk_channel(bulk, &ctx, read_timeout, peer),
+            Ok(Accepted::Request(_)) => {
+                tracing::warn!(
+                    "stream client from {peer:?}: an unexpected request channel was closed"
+                );
+            }
+            Err(error) => {
+                tracing::info!(%error, "stream client from {peer:?}: handshake refused or failed");
+            }
         }
+    }
+
+    /// 첫 줄을 읽은 reader가 이미 소켓에서 읽어 둔 나머지 바이트. handshake 다음 메시지의 앞부분이라
+    /// 버리지 않고 채널 앞에 붙인다. reader(소켓 복제본)는 여기서 놓는다.
+    fn bytes_after_first_line(reader: BufReader<std::net::TcpStream>) -> Vec<u8> {
+        reader.buffer().to_vec()
+    }
+
+    /// 받아들인 attach 링크. StreamHub에 등록한 뒤 점유를 메인 루프에 요청하고, 링크가 끝날 때까지
+    /// 수신 프레임을 넘긴다. 연결 번호는 handshake ACK에 실린 번호다.
+    fn run_stream_link(
+        mut link: remote_link::Link,
+        ctx: &StreamContext,
+        read_timeout: Duration,
+        peer: Option<std::net::SocketAddr>,
+    ) {
+        let (Some(client_id), Some((mut reader, writer))) = (link.client_id(), link.take_ordered())
+        else {
+            tracing::warn!("stream client from {peer:?}: the accepted link has no ordered channel");
+            return;
+        };
+        let target = AttachTarget::parse(link.ext()).unwrap_or(AttachTarget::None);
+        let sink_rx = ctx.hub.register(client_id);
+        tracing::debug!("stream client {client_id} attached from {peer:?}");
         let server_ending = Arc::new(AtomicBool::new(false));
-        Self::arm_stream_write_timeout(&writer, read_timeout);
         let write_handle =
             Self::spawn_stream_write_thread(writer, sink_rx, client_id, server_ending.clone());
-        Self::push_stream_ack(&ctx, client_id);
-        Self::dispatch_stream_attach(&ctx, client_id, &handshake);
+        Self::dispatch_stream_attach(ctx, client_id, target);
         let end = StreamReadEnd {
             client_id,
             peer,
             read_timeout,
             server_ending,
         };
-        Self::run_stream_read_loop(&ctx, &end, &mut reader);
-        Self::finish_stream_connection(&ctx, client_id, Some(write_handle), peer);
+        Self::run_stream_read_loop(ctx, &end, &mut reader);
+        drop(reader);
+        Self::finish_stream_connection(ctx, client_id, Some(write_handle), peer);
+        // 링크는 쓰기·읽기가 다 끝난 뒤에 놓는다. 먼저 놓으면 남은 프레임을 쓰기 전에 닫힌다.
+        drop(link);
     }
 
-    /// FIN/RST 없는 단절을 읽기 timeout으로 감지한다. 유휴 연결도 주기 Ping으로 유지한다.
-    fn arm_stream_read_timeout(reader: &BufReader<std::net::TcpStream>, timeout: Duration) {
-        if let Err(e) = reader.get_ref().set_read_timeout(Some(timeout)) {
-            tracing::warn!("stream client: failed to set read timeout: {e}");
-        }
-    }
-
-    /// 프로토콜이 다르면 ok:false ack를 보내고 attach 전에 거절한다.
-    /// 사용할 수 없는 클라이언트가 점유를 먼저 잡아 정상 접속을 막지 않게 하기 위해서다(docs/dev-guide/attach-behavior.md).
-    fn validate_stream_proto(
+    /// 받아들인 bulk 채널. 부모 attach와 같은 workspace의 파일 청크를 받는다. 저장 허가는 전송
+    /// 시작·commit 때 그 workspace의 holder인지로 다시 본다.
+    fn run_bulk_channel(
+        bulk: remote_link::BulkChannel,
         ctx: &StreamContext,
-        client_id: StreamClientId,
-        handshake: &StreamHandshake,
+        read_timeout: Duration,
         peer: Option<std::net::SocketAddr>,
-    ) -> bool {
-        if handshake.proto == stream::STREAM_PROTO {
-            return true;
-        }
-        tracing::warn!(
-            "stream client {client_id} from {peer:?}: proto {} != server {} — attach 를 dispatch 하지 않고 거절합니다(점유 미획득).",
-            handshake.proto,
-            stream::STREAM_PROTO,
-        );
-        let ack = StreamAck {
-            ok: false,
-            client_id: Some(client_id),
-            proto: stream::STREAM_PROTO,
-            error: Some(format!(
-                "unsupported stream proto {} (server speaks {})",
-                handshake.proto,
-                stream::STREAM_PROTO
-            )),
-        };
-        let ack_bytes = serde_json::to_vec(&ack).unwrap_or_default();
-        let _ = ctx // best-effort 거절 ack — client 가 이미 끊겼으면 무해(연결은 바로 정리된다).
-            .hub
-            .push(client_id, StreamFrame::new(StreamTag::Control, ack_bytes));
-        false
-    }
-
-    /// Only the rejecting connection thread writes here, before any async writer exists.
-    /// The held frame retains its byte lease and must still belong to the live registration.
-    fn write_stream_rejection(
-        mut writer: std::net::TcpStream,
-        sink_rx: tasty_ipc::stream_hub::SinkReceiver,
     ) {
-        if let Err(error) = writer.set_write_timeout(Some(RESPONSE_WRITE_TIMEOUT)) {
-            tracing::warn!(%error, "failed to bound stream rejection write");
+        let Some(workspace) = remote_link::parse_bulk_ext(bulk.ext()) else {
+            tracing::warn!("bulk client from {peer:?}: the accepted channel names no workspace");
             return;
-        }
-        if let Ok(frame) = sink_rx.recv_held_timeout(Duration::ZERO)
-            && frame.tag == StreamTag::Control
-            && frame.is_current()
-            && let Err(error) = stream::write_frame(&mut writer, frame.tag, &frame.payload)
-        {
-            tracing::debug!(%error, "stream rejection peer disconnected before ACK");
-        }
-    }
-
-    /// Successful handshake ack uses the single asynchronous socket writer.
-    fn push_stream_ack(ctx: &StreamContext, client_id: StreamClientId) {
-        let ack = StreamAck {
-            ok: true,
-            client_id: Some(client_id),
-            proto: stream::STREAM_PROTO,
-            error: None,
         };
-        let ack_bytes = serde_json::to_vec(&ack).unwrap_or_default();
-        let _ = ctx // best-effort ack push — PushResult(Result 아님) 무시: client 끊겼으면 무해.
-            .hub
-            .push(client_id, StreamFrame::new(StreamTag::Control, ack_bytes));
+        let remote_link::BulkChannel {
+            mut reader,
+            writer,
+            closer,
+            ..
+        } = bulk;
+        let client_id = ctx.hub.alloc_id();
+        let sink_rx = ctx.hub.register(client_id);
+        ctx.hub.register_bulk(client_id, workspace);
+        tracing::debug!("bulk client {client_id} for workspace {workspace} from {peer:?}");
+        let server_ending = Arc::new(AtomicBool::new(false));
+        let write_handle =
+            Self::spawn_stream_write_thread(writer, sink_rx, client_id, server_ending.clone());
+        let end = StreamReadEnd {
+            client_id,
+            peer,
+            read_timeout,
+            server_ending,
+        };
+        Self::run_stream_read_loop(ctx, &end, &mut reader);
+        drop(reader);
+        Self::finish_stream_connection(ctx, client_id, Some(write_handle), peer);
+        drop(closer);
     }
 
     /// sink 등록을 해제하고 writer 종료를 기다린 뒤 메인 루프에 연결 종료를 알린다.
@@ -824,68 +853,38 @@ impl TcpIpcServer {
         tracing::debug!("stream client {} disconnected from {:?}", client_id, peer);
     }
 
-    /// surface/workspace attach 대상 또는 bulk 전용 연결을 구분한다.
-    /// bulk는 점유하지 않고 파일 청크를 나르며 첫 프레임 전에 hub에 종류를 등록한다.
-    fn parse_stream_handshake(
-        ctx: &StreamContext,
-        client_id: StreamClientId,
-        req: JsonRpcRequest,
-    ) -> StreamHandshake {
-        let open_params = serde_json::from_value::<stream::StreamOpenParams>(req.params).ok();
-        let attach_target = open_params.as_ref().and_then(|p| p.target);
-        let attach_workspace = open_params.as_ref().and_then(|p| p.target_workspace);
-        let bulk_workspace = open_params.as_ref().and_then(|p| p.bulk_workspace);
-        if let Some(ws) = bulk_workspace {
-            ctx.hub.register_bulk(client_id, ws);
-        }
-        StreamHandshake {
-            proto: open_params.as_ref().map(|p| p.proto).unwrap_or_default(),
-            attach_target,
-            attach_workspace,
-        }
-    }
-
     /// 점유·스냅샷·출력 tap은 엔진을 소유한 메인 루프에 맡긴다. 결과는 별도 Control로 보낸다.
-    /// surface와 workspace가 모두 지정되면 workspace가 우선이다.
     fn dispatch_stream_attach(
         ctx: &StreamContext,
         client_id: StreamClientId,
-        handshake: &StreamHandshake,
+        target: AttachTarget,
     ) {
-        if let Some(target_workspace_id) = handshake.attach_workspace {
-            if ctx
-                .inbound_tx
-                .send(StreamInbound::AttachWorkspaceRequest {
-                    client_id,
-                    target_workspace_id,
-                })
-                .is_ok()
-            {
-                (ctx.waker)();
-            }
-        } else if let Some(target_surface_id) = handshake.attach_target
-            && ctx
-                .inbound_tx
-                .send(StreamInbound::AttachRequest {
-                    client_id,
-                    target_surface_id,
-                })
-                .is_ok()
-        {
+        let inbound = match target {
+            AttachTarget::Workspace(target_workspace_id) => StreamInbound::AttachWorkspaceRequest {
+                client_id,
+                target_workspace_id,
+            },
+            AttachTarget::Surface(target_surface_id) => StreamInbound::AttachRequest {
+                client_id,
+                target_surface_id,
+            },
+            AttachTarget::None => return,
+        };
+        if ctx.inbound_tx.send(inbound).is_ok() {
             (ctx.waker)();
         }
     }
 
-    /// 수신 프레임을 메인 루프로 넘겨 입력·크기 변경 등을 처리한다.
+    /// 수신 프레임을 메인 루프로 넘겨 입력·크기 변경 등을 처리한다. Ping은 채널이 걸러 낸다.
     /// 읽기 오류로 끝나면 원인을 분류해 남긴다. client의 Detach와 메인 루프 소멸은 정상 종료다.
     fn run_stream_read_loop(
         ctx: &StreamContext,
         end: &StreamReadEnd,
-        reader: &mut BufReader<std::net::TcpStream>,
+        reader: &mut remote_link::ChannelReader,
     ) {
         let client_id = end.client_id;
         loop {
-            match stream::read_frame(reader) {
+            match reader.read_frame() {
                 Ok(frame) if frame.tag == StreamTag::Detach => {
                     tracing::debug!("stream client {client_id}: client가 Detach로 연결을 끝냈다");
                     break;
@@ -1766,7 +1765,9 @@ mod admission_tests {
         };
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
-            TcpIpcServer::handle_connection(server_side, queue, None, ctx, slot, first_line_idle);
+            // 이 시험은 stream.open을 보내지 않는다. 원격 attach 수락 설정은 필요 없다.
+            let side = StreamSide { ctx, remote: None };
+            TcpIpcServer::handle_connection(server_side, queue, None, side, slot, first_line_idle);
             // 받는 쪽이 이미 실패해 사라졌을 수 있다 — 그때 시험은 다른 실패문으로 끝난다.
             let _ = done_tx.send(());
         });
@@ -2065,8 +2066,13 @@ mod notify_cleanup_tests {
             "데이터 루트 밖의 포트 파일인데 청소 대상이 나왔다"
         );
 
-        TcpIpcServer::clear_notify_then_publish_port(target, 4244, Some(&port_file))
-            .expect("port file write");
+        TcpIpcServer::clear_notify_then_publish_port(
+            target,
+            4244,
+            Some(&port_file),
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("port file write");
         assert!(port_file.exists(), "포트 파일은 그래도 써야 한다");
         assert!(
             live.exists(),
@@ -2120,8 +2126,13 @@ mod notify_cleanup_tests {
         }
         let port_file = tmp.path().join("tasty.port");
 
-        TcpIpcServer::clear_notify_then_publish_port(Some(notify.clone()), 4242, Some(&port_file))
-            .expect("port file write");
+        TcpIpcServer::clear_notify_then_publish_port(
+            Some(notify.clone()),
+            4242,
+            Some(&port_file),
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("port file write");
 
         assert!(port_file.exists(), "포트 파일이 쓰여야 한다");
         assert!(
@@ -2163,8 +2174,13 @@ mod notify_cleanup_tests {
         let path = tmp.path().join("tasty.port");
         std::fs::create_dir(&path).unwrap();
         assert!(
-            TcpIpcServer::clear_notify_then_publish_port(Some(notify.clone()), 4242, Some(&path))
-                .is_err()
+            TcpIpcServer::clear_notify_then_publish_port(
+                Some(notify.clone()),
+                4242,
+                Some(&path),
+                InstanceIdentity::issue().ok()
+            )
+            .is_err()
         );
         assert!(!notify.exists());
         assert!(path.is_dir());
@@ -2177,8 +2193,13 @@ mod notify_cleanup_tests {
         let tmp = tempfile::tempdir().unwrap();
         let port_file = tmp.path().join("tasty.port");
 
-        TcpIpcServer::clear_notify_then_publish_port(None, 4243, Some(&port_file))
-            .expect("port file write");
+        TcpIpcServer::clear_notify_then_publish_port(
+            None,
+            4243,
+            Some(&port_file),
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("port file write");
 
         assert!(port_file.exists());
     }
@@ -2193,6 +2214,7 @@ struct Addresses {
 /// 포트 파일 경로 옆에 이 인스턴스의 연결 레코드를 게시한다. 실패는 경고로 남기고 없음으로 돌려준다.
 /// 오류 글에는 토큰이 없다(`IdentityError`는 비밀 원문을 담지 않는다).
 fn publish_record(
+    identity: InstanceIdentity,
     port: u16,
     custom_port_file: Option<&std::path::Path>,
 ) -> Option<PublishedRecord> {
@@ -2204,13 +2226,6 @@ fn publish_record(
         return None;
     };
     let path = connection_record::record_path_for(&port_path);
-    let identity = match InstanceIdentity::issue() {
-        Ok(identity) => identity,
-        Err(error) => {
-            tracing::warn!(%error, "connection record not published: no token");
-            return None;
-        }
-    };
     match PublishedRecord::publish(identity, port, &path) {
         Ok(record) => {
             tracing::info!(path = %path.display(), "published connection record");
@@ -2218,6 +2233,32 @@ fn publish_record(
         }
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "connection record not published");
+            None
+        }
+    }
+}
+
+/// 원격 attach 신원: 레코드 토큰과 기기 키. 둘 중 하나라도 없으면 원격 attach를 받지 않고 레코드도
+/// 게시하지 않는다. 로컬 IPC는 그대로 뜬다(로컬 기능을 원격 신원 오류에 묶지 않는다). 기기 키는
+/// 데이터 루트(`home`)에 있다.
+fn remote_identity(
+    home: Option<&std::path::Path>,
+) -> Option<(InstanceIdentity, remote_link::DeviceKey)> {
+    let Some(home) = home else {
+        tracing::warn!("remote attach is off: the data root is unknown");
+        return None;
+    };
+    let key = match remote_link::device_key_in(home) {
+        Ok(key) => key,
+        Err(error) => {
+            tracing::warn!(%error, "remote attach is off and no connection record is published");
+            return None;
+        }
+    };
+    match InstanceIdentity::issue() {
+        Ok(identity) => Some((identity, key)),
+        Err(error) => {
+            tracing::warn!(%error, "remote attach is off: no connection token");
             None
         }
     }
@@ -2259,177 +2300,7 @@ impl Drop for TcpIpcServer {
 }
 
 #[cfg(test)]
-mod handshake_tests {
-    use std::sync::Arc;
-    use std::sync::mpsc;
-
-    use super::*;
-    use tasty_ipc::stream_hub::StreamHub;
-
-    fn ctx() -> (StreamContext, mpsc::Receiver<StreamInbound>) {
-        let (inbound_tx, inbound_rx) = mpsc::channel();
-        let ctx = StreamContext {
-            hub: StreamHub::new(),
-            inbound_tx,
-            waker: Arc::new(|| {}),
-            heartbeat_timeout: Default::default(),
-        };
-        (ctx, inbound_rx)
-    }
-
-    /// 연결 스레드가 서버 쪽 소켓을 소유한다. 시험은 client 쪽에서 연결이 끊기는지로 읽기 기한을 본다.
-    /// 소켓 사본으로 기한을 읽는 방법은 쓰지 않는다. Windows 에서는 사본이 원래 핸들에 건 기한을
-    /// 돌려주지 않는다(CI 에서 None 을 받았다).
-    fn accept_stream(listener: &std::net::TcpListener, ctx: &StreamContext) -> std::net::TcpStream {
-        let client =
-            std::net::TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
-        let (server, peer) = listener.accept().expect("accept");
-        let reader = BufReader::new(server.try_clone().expect("clone"));
-        let req = serde_json::from_value(serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "stream.open",
-            "params": {"proto": stream::STREAM_PROTO},
-            "id": 1,
-        }))
-        .expect("request");
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            TcpIpcServer::handle_stream_connection(reader, server, req, ctx, Some(peer));
-        });
-        client
-    }
-
-    /// ack 는 읽기 기한을 건 뒤에 나가므로, ack 를 받았으면 그 연결의 기한은 정해졌다.
-    fn read_ack(client: &mut std::net::TcpStream) {
-        client
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .expect("client timeout");
-        let frame = stream::read_frame(client).expect("ack");
-        assert_eq!(frame.tag, StreamTag::Control);
-    }
-
-    /// 서버가 `within` 안에 연결을 닫는지 본다. 그 사이에 오는 Ping 등 프레임은 건너뛴다.
-    fn closed_within(client: &mut std::net::TcpStream, within: Duration) -> bool {
-        let deadline = std::time::Instant::now() + within;
-        // holds_by 로 바꾸지 않는다. 읽기가 남은 시간만큼 막혀 기한까지 기다리므로, 기한 뒤에 다시
-        // 읽으면 `within` 보다 늦게 닫힌 연결을 통과시킨다.
-        loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            if left.is_zero() {
-                return false;
-            }
-            client.set_read_timeout(Some(left)).expect("client timeout");
-            match stream::read_frame(client) {
-                Ok(_) => {}
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    return false;
-                }
-                Err(_) => return true,
-            }
-        }
-    }
-
-    // client 는 handshake 뒤 아무것도 보내지 않는다. 서버는 그 연결에 건 읽기 기한이 지나면 연결을 닫는다.
-    // 기본값(30초)이 아니라 설정값(1초)이 걸려야 먼저 연 연결이 10초 안에 닫힌다.
-    #[test]
-    fn a_settings_change_reaches_only_connections_opened_after_it() {
-        let (ctx, _rx) = ctx();
-        ctx.heartbeat_timeout.set(Duration::from_secs(1));
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-
-        let mut first = accept_stream(&listener, &ctx);
-        read_ack(&mut first);
-
-        ctx.heartbeat_timeout.set(Duration::from_secs(60));
-        let mut second = accept_stream(&listener, &ctx);
-        read_ack(&mut second);
-
-        assert!(
-            closed_within(&mut first, Duration::from_secs(10)),
-            "먼저 연 연결이 열 때의 설정(1초)으로 끊기지 않았다 — 이미 열린 연결의 제한은 설정 변경으로 바뀌지 않는다"
-        );
-        // 두 연결은 거의 같은 때 열렸다. 뒤 연결도 1초를 받았다면 앞 연결이 닫힌 뒤 2초 안에 닫힌다.
-        assert!(
-            !closed_within(&mut second, Duration::from_secs(2)),
-            "설정 변경 뒤에 연 연결이 바뀐 설정(60초)을 받지 않았다"
-        );
-    }
-
-    #[test]
-    fn matching_proto_passes_without_pushing_a_rejection() {
-        let (ctx, _rx) = ctx();
-        let client_id = ctx.hub.alloc_id();
-        let sink = ctx.hub.register(client_id);
-        let hs = StreamHandshake {
-            proto: stream::STREAM_PROTO,
-            attach_target: None,
-            attach_workspace: Some(7),
-        };
-
-        assert!(TcpIpcServer::validate_stream_proto(
-            &ctx, client_id, &hs, None
-        ));
-        assert!(
-            sink.try_recv().is_err(),
-            "정상 proto 에는 거절 ack 가 나가면 안 된다"
-        );
-    }
-
-    #[test]
-    fn mismatched_proto_is_rejected_with_an_error_ack() {
-        let (ctx, _rx) = ctx();
-        let client_id = ctx.hub.alloc_id();
-        let sink = ctx.hub.register(client_id);
-        let hs = StreamHandshake {
-            proto: stream::STREAM_PROTO + 41,
-            attach_target: None,
-            attach_workspace: Some(7),
-        };
-
-        assert!(!TcpIpcServer::validate_stream_proto(
-            &ctx, client_id, &hs, None
-        ));
-
-        let frame = sink.try_recv().expect("거절 ack 가 sink 에 실려야 한다");
-        assert_eq!(frame.tag, StreamTag::Control);
-        let ack: StreamAck = serde_json::from_slice(&frame.payload).expect("ack 역직렬화");
-        assert!(!ack.ok, "거절은 ok:false 로 표현된다: {ack:?}");
-        assert_eq!(
-            ack.proto,
-            stream::STREAM_PROTO,
-            "client 가 서버 버전을 알 수 있어야 한다"
-        );
-        let err = ack.error.expect("거절 사유가 실려야 한다");
-        assert!(
-            err.contains(&(stream::STREAM_PROTO + 41).to_string()),
-            "사유에 client 가 보낸 값이 있어야 한다: {err}"
-        );
-    }
-
-    #[test]
-    fn missing_proto_field_defaults_to_zero_and_is_rejected() {
-        let params = serde_json::json!({ "target_workspace": 7 });
-        let parsed: stream::StreamOpenParams = serde_json::from_value(params).expect("parse");
-        assert_eq!(parsed.proto, 0, "생략된 proto 는 0 이다");
-
-        let (ctx, _rx) = ctx();
-        let client_id = ctx.hub.alloc_id();
-        let _sink = ctx.hub.register(client_id);
-        let hs = StreamHandshake {
-            proto: parsed.proto,
-            attach_target: None,
-            attach_workspace: parsed.target_workspace,
-        };
-        assert!(!TcpIpcServer::validate_stream_proto(
-            &ctx, client_id, &hs, None
-        ));
-    }
-}
+mod handshake_tests;
 
 #[cfg(test)]
 mod read_end_tests {
@@ -2446,8 +2317,9 @@ mod read_end_tests {
 
     #[test]
     fn a_read_timeout_is_warned_with_the_client_peer_and_armed_seconds() {
+        let timeout = std::io::Error::from(std::io::ErrorKind::WouldBlock);
         let (warn, message) =
-            end(false).read_error_report(&std::io::Error::from(std::io::ErrorKind::WouldBlock));
+            end(false).read_error_report(stream::ReadFailure::of_io(&timeout), &timeout);
         assert!(warn);
         for part in [
             "stream client 42",
@@ -2462,9 +2334,10 @@ mod read_end_tests {
     #[test]
     fn an_eof_after_the_server_sent_detach_is_not_a_warning() {
         let eof = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
-        let (warn, message) = end(true).read_error_report(&eof);
+        let cause = stream::ReadFailure::of_io(&eof);
+        let (warn, message) = end(true).read_error_report(cause, &eof);
         assert!(!warn);
         assert!(message.contains("PeerClosed"), "{message}");
-        assert!(end(false).read_error_report(&eof).0);
+        assert!(end(false).read_error_report(cause, &eof).0);
     }
 }

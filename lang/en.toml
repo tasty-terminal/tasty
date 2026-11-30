@@ -2317,6 +2317,7 @@ unexpected_first_frame = "expected attach Control frame, got {}"
 rejected = "attach rejected: {}"
 workspace_rejected = "workspace attach rejected: {}"
 unexpected_control_event = "unexpected attach control event: {}"
+incompatible = "the remote Tasty is incompatible with this Tasty, so it was not attached"
 
 [command_index.cap.soft]
 title = "Command history is large"
@@ -3058,6 +3059,9 @@ help = "Ask the local GUI to become the client and rebuild the remote workspace 
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "Loopback port of the remote tasty server for `--into-gui` (the port the GUI connects to)"
+
+[cli.help._root.remote.attach.arg.record]
+help = "Connection record file of the remote tasty server for `--target-port`. If omitted, the record is looked up in the current user's known Tasty home directories"
 
 [cli.help._root.remote.attach.arg.new_workspace]
 help = "With `--into-gui`, create a workspace on the remote and mirror it. The reply carries the new remote workspace id. Mutually exclusive with `--workspace` and `--target-port`"
@@ -7307,6 +7311,7 @@ workspace_missing = "Workspace {} no longer exists on the remote Tasty."
 occupied = "Another client holds workspace {}. It cannot be taken over from here."
 endpoint = "Could not prepare the local tunnel endpoint for profile {}."
 self = "Profile {} points at this Tasty, so it was not connected."
+incompatible = "Profile {} points at a Tasty incompatible with this one, so it was not connected."
 
 [child_graph]
 reconnect = "Reconnect"

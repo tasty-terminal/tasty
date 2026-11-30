@@ -51,13 +51,14 @@ fn retiring_an_old_publication_keeps_the_newer_record() {
     assert_eq!(read.instance_id, newer.instance_id());
 }
 
+/// 발급마다 토큰은 새로 만들고, 인스턴스 ID는 이 프로세스의 것(`system.info`와 같은 값)이다.
 #[test]
-fn two_issued_identities_differ() {
+fn each_issue_gets_a_new_token_under_the_process_instance_id() {
     let a = InstanceIdentity::issue().unwrap();
     let b = InstanceIdentity::issue().unwrap();
     assert_ne!(a.token(), b.token());
-    assert_ne!(a.instance_id(), b.instance_id());
-    assert_eq!(a.instance_id().len(), 32);
+    assert_eq!(a.instance_id(), crate::instance::instance_id());
+    assert_eq!(a.instance_id(), b.instance_id());
 }
 
 /// 숫자 포트만 있는 파일은 레코드가 아니다.

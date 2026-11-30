@@ -1,7 +1,7 @@
 //! 원격 attach 연결 설정. 무응답 끊김 시간과 저장된 원격 행의 재연결 시간이다.
 //!
-//! 기본값은 `tasty_ipc::stream::HEARTBEAT_TIMEOUT` 과 같아야 하고 하한은 heartbeat 주기의 2배 이상이어야
-//! 한다. 이 크레이트는 IPC 크레이트에 의존하지 않으므로 값을 따로 두고, 루트 패키지의 시험이 두 쪽을 대조한다.
+//! 기본값은 `tasty_ipc::stream::DEFAULT_LINK_READ_TIMEOUT` 과 같아야 하고 하한에서도 링크의 Ping이 읽기
+//! 제한 안에 여러 번 가야 한다. 이 크레이트는 IPC 크레이트에 의존하지 않으므로 값을 따로 두고, 루트 패키지의 시험이 두 쪽을 대조한다.
 
 use serde::{Deserialize, Serialize};
 

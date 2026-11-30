@@ -8,8 +8,6 @@
 mod attach_common;
 mod common;
 
-use std::net::TcpStream;
-
 use tasty_doc_guards::git_env;
 
 use attach_common::{
@@ -17,7 +15,7 @@ use attach_common::{
 };
 use serde_json::{Value, json};
 
-fn wait_for_git_query_result(stream: &mut TcpStream, request_id: u64) -> Value {
+fn wait_for_git_query_result(stream: &mut attach_common::AttachStream, request_id: u64) -> Value {
     loop {
         let (tag, payload) = read_frame(stream);
         if tag != TAG_CONTROL {

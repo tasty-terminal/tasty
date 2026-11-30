@@ -211,7 +211,7 @@ mod tests {
             .frame()
             .is_err()
         );
-        assert_eq!(crate::stream::STREAM_PROTO, 1);
+        assert_eq!(crate::remote_link::PROTO, 2);
     }
 }
 

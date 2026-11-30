@@ -94,13 +94,11 @@ impl App {
             let total = png_bytes.len() as u64;
             self.begin_transfer_progress_row(surface_id, transfer_id, &file_name, total);
             let remote_target = self.capture_remote_target(mirror_ws_id, Some(surface_id));
-            let heartbeat_timeout = self.services.attach_heartbeat.get();
             let target = remote_target.as_ref().map(|target| {
                 (
                     crate::app::attach_client::BulkEndpoint {
-                        port: target.port,
+                        opener: target.bulk.clone(),
                         remote_ws: target.remote_workspace,
-                        heartbeat_timeout,
                     },
                     target.sender.epoch(),
                 )

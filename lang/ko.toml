@@ -2250,6 +2250,7 @@ unexpected_first_frame = "attach Control 프레임 대신 {} 프레임을 받았
 rejected = "attach가 거부되었습니다: {}"
 workspace_rejected = "워크스페이스 attach가 거부되었습니다: {}"
 unexpected_control_event = "예상하지 못한 attach control 이벤트입니다: {}"
+incompatible = "원격 Tasty가 현재 Tasty와 호환되지 않아 attach하지 않았습니다"
 
 [command_index.cap.soft]
 title = "명령 이력이 많습니다"
@@ -2984,6 +2985,9 @@ help = "로컬 GUI가 클라이언트가 되어 원격 워크스페이스를 미
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "`--into-gui`용 원격 tasty 서버의 루프백 포트(GUI가 연결할 포트)"
+
+[cli.help._root.remote.attach.arg.record]
+help = "`--target-port`용 원격 tasty 서버의 연결 레코드 파일. 생략하면 현재 사용자의 알려진 Tasty 홈 디렉토리에서 레코드를 찾습니다"
 
 [cli.help._root.remote.attach.arg.new_workspace]
 help = "`--into-gui`와 함께 쓰면 원격에 워크스페이스를 만들어 미러합니다. 응답에 새 원격 워크스페이스 ID가 담깁니다. `--workspace`·`--target-port`와 함께 쓸 수 없습니다"
@@ -7218,6 +7222,7 @@ workspace_missing = "원격 Tasty에 {} 워크스페이스가 더 이상 존재�
 occupied = "다른 클라이언트가 {} 워크스페이스에 연결되어 있습니다. 여기서는 연결을 가져올 수 없습니다."
 endpoint = "{} 프로필의 로컬 터널 엔드포인트를 준비하지 못했습니다."
 self = "{} 프로필은 지금 실행 중인 Tasty를 가리키므로 연결하지 않았습니다."
+incompatible = "{} 프로필이 가리키는 Tasty가 이 Tasty와 호환되지 않아 연결하지 않았습니다."
 
 [child_graph]
 reconnect = "재연결"

@@ -127,6 +127,53 @@ mod tests {
         }
     }
 
+    /// 상대 `--record`는 호출자 폴더 기준 절대 경로로 보낸다. GUI의 폴더는 호출자와 다르다. 생략하면
+    /// 키를 싣지 않는 것이 위 시험의 대조다.
+    #[test]
+    fn a_relative_record_is_sent_as_an_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("port.record-v2"), "{}").unwrap();
+        let expected = crate::cwd_resolve::normalize_file_arg(
+            dir.path().join("port.record-v2").to_str().unwrap(),
+        )
+        .unwrap();
+        let _cwd = crate::cwd_test::CwdGuard::enter(dir.path());
+        let (method, params) = sent(&[
+            "tasty",
+            "remote",
+            "attach",
+            "--into-gui",
+            "--workspace",
+            "2",
+            "--target-port",
+            "45123",
+            "--record",
+            "port.record-v2",
+        ]);
+        assert_eq!(method, "attach.into_gui");
+        assert_eq!(
+            params,
+            json!({ "port": 45123, "workspace": 2, "record": expected })
+        );
+        assert!(std::path::Path::new(&expected).is_absolute());
+    }
+
+    /// 레코드는 `--target-port`의 상대를 확인하는 값이라 포트 없이 받지 않는다.
+    #[test]
+    fn a_record_needs_a_target_port() {
+        let parsed = Cli::try_parse_from([
+            "tasty",
+            "remote",
+            "attach",
+            "--into-gui",
+            "--workspace",
+            "2",
+            "--record",
+            "port.record-v2",
+        ]);
+        assert!(parsed.is_err());
+    }
+
     #[test]
     fn neither_a_target_nor_a_port_stays_on_attach_into_gui() {
         let (method, _) = sent(&[

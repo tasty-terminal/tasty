@@ -3,6 +3,121 @@ use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
 use super::*;
+use crate::client_session::OutFrame;
+use tasty_ipc::remote_link::{
+    AcceptConfig, Accepted, AttachRequest, BulkRequest, ChannelConfig, ChannelWriter, DomainAccept,
+    DomainPolicy, DomainReject, HeartbeatPolicy, Link, RawChannel,
+};
+
+/// 시험 끝이 보내는 Ping 간격. 읽기 기한의 6분의 1과 이 값 중 짧은 쪽으로 보내므로, 기한이 긴 픽스처는
+/// 시험 동안 Ping 을 보내지 않는다.
+const QUIET_HEARTBEAT: Duration = Duration::from_secs(600);
+
+/// 소켓을 handshake 없이 프레임 채널로 감싼다(읽기 기한 `read_timeout`). 상대는 날 소켓으로 프레임을
+/// 읽고 쓴다. 링크가 없으므로 bulk 는 열 수 없다.
+pub(crate) fn framed(
+    socket: TcpStream,
+    read_timeout: Duration,
+) -> (ChannelReader, StreamWriter, LinkHold) {
+    let config = ChannelConfig {
+        read_timeout,
+        write_timeout: read_timeout,
+        heartbeat: HeartbeatPolicy::WhenIdle,
+        heartbeat_interval: QUIET_HEARTBEAT,
+        drain_cap: Duration::from_secs(2),
+    };
+    StreamConnection::from_framed(RawChannel::from_tcp(socket).unwrap(), &config)
+        .unwrap()
+        .into_parts()
+}
+
+/// 이 프로세스의 기기 키. 처음 부르는 시험이 실제 데이터 루트에 키를 만들지 않도록 이 스레드의 홈을
+/// 임시 폴더로 둔 채 부른다(키는 프로세스 안에서 처음 값을 그대로 쓴다).
+pub(crate) fn test_device_key() -> tasty_ipc::remote_link::DeviceKey {
+    let _home = tasty_test_support::IsolatedHome::new();
+    tasty_ipc::remote_link::device_key().expect("device key")
+}
+
+/// 받는 쪽 시험 끝이 받아들이는 attach. 연결 번호는 7이다.
+struct AttachAll;
+
+impl DomainPolicy for AttachAll {
+    fn accept_attach(&self, request: &AttachRequest<'_>) -> Result<DomainAccept, DomainReject> {
+        AttachTarget::parse(request.ext())?;
+        Ok(DomainAccept {
+            client_id: Some(7),
+            ..DomainAccept::default()
+        })
+    }
+
+    fn accept_bulk(&self, _request: &BulkRequest<'_>) -> Result<DomainAccept, DomainReject> {
+        Err(DomainReject::new(remote_link::BULK_OUTSIDE_PARENT))
+    }
+}
+
+/// handshake v2 를 받은 시험 끝. 링크를 쥐고 있어 버리면 연결이 닫힌다.
+pub(crate) struct TestPeer {
+    pub(crate) reader: ChannelReader,
+    pub(crate) writer: ChannelWriter,
+    _link: Box<Link>,
+}
+
+impl TestPeer {
+    /// Control 프레임 하나를 쓴다.
+    pub(crate) fn control(&self, value: &serde_json::Value) {
+        self.writer
+            .write_frame(StreamTag::Control, &serde_json::to_vec(value).unwrap())
+            .unwrap();
+    }
+}
+
+/// 연결 하나를 받아 handshake v2 를 받는 시험 끝을 띄운다. 같은 프로세스라 인스턴스 ID 를 이 프로세스와
+/// 다르게 둔다(같으면 자기 자신 attach 로 거절된다). 링크의 읽기·쓰기 기한은 `read_timeout` 이다.
+/// `serve` 는 받은 끝으로 할 일을 하고 그 값을 돌려준다.
+pub(crate) fn serve_attach<T: Send + 'static>(
+    read_timeout: Duration,
+    serve: impl FnOnce(TestPeer) -> T + Send + 'static,
+) -> (AttachEndpoint, std::thread::JoinHandle<T>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let token = tasty_ipc::connection_record::ConnectionToken::issue().unwrap();
+    let config = AcceptConfig::new(
+        test_device_key(),
+        "fake-remote-tasty",
+        Some(token.clone()),
+        Arc::new(AttachAll),
+    )
+    .unwrap()
+    .with_timeouts(remote_link::link_timeouts(read_timeout));
+    let handle = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        let mut channel = RawChannel::from_tcp(socket).unwrap();
+        let line = remote_link::read_first_line(
+            &mut channel,
+            remote_link::MAX_HANDSHAKE_LINE,
+            std::time::Instant::now() + Duration::from_secs(10),
+        )
+        .unwrap();
+        let accepted = remote_link::accept_handshake(
+            channel,
+            &line,
+            Vec::new(),
+            &config,
+            &remote_link::AttemptCancel::new(),
+        )
+        .unwrap();
+        let Accepted::Link(mut link) = accepted else {
+            panic!("the test peer accepts only attach links");
+        };
+        let (reader, writer) = link.take_ordered().unwrap();
+        serve(TestPeer {
+            reader,
+            writer,
+            _link: link,
+        })
+    });
+    (AttachEndpoint { port, token }, handle)
+}
 
 #[test]
 fn closing_a_dead_connection_lets_the_peer_see_the_end_at_once() {
@@ -10,7 +125,9 @@ fn closing_a_dead_connection_lets_the_peer_see_the_end_at_once() {
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (mut peer, _) = listener.accept().unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let workers = ConnectionWorkers::new(ours, Vec::new());
+    // reader·writer 를 살려 두어, 반을 버려서가 아니라 닫기가 끝을 보이게 한다.
+    let (_reader, _writer, control) = framed(ours, Duration::from_secs(60));
+    let workers = ConnectionWorkers::new(control, Vec::new());
 
     workers.close_socket();
     let mut buf = [0u8; 1];
@@ -24,25 +141,10 @@ fn closing_a_dead_connection_lets_the_peer_see_the_end_at_once() {
 
 #[test]
 fn reader_receipt_finishes_while_delta_is_restored_ahead_of_data() {
-    use std::io::{BufRead, BufReader};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let handshake = std::thread::spawn(move || {
-        let (mut peer, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(peer.try_clone().unwrap())
-            .read_line(&mut request)
-            .unwrap();
-        stream::write_frame(
-            &mut peer,
-            StreamTag::Control,
-            &serde_json::to_vec(&serde_json::json!({"ok":true,"proto":1,"client_id":7})).unwrap(),
-        )
-        .unwrap();
-        peer
-    });
-    let (conn, _) = StreamConnection::open(ours, 1).unwrap();
-    let mut peer = handshake.join().unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    let (conn, _writer, _control) = framed(ours, Duration::from_secs(60));
     let (sender, _queue) = super::super::connection::channel();
     sender.enable_input_receipts(true);
     sender.user_input_dispatched(std::time::Instant::now());
@@ -65,7 +167,7 @@ fn reader_receipt_finishes_while_delta_is_restored_ahead_of_data() {
         },
         AttachReaderEnd {
             remote_workspace: 1,
-            heartbeat_timeout: stream::HEARTBEAT_TIMEOUT,
+            heartbeat_timeout: stream::DEFAULT_LINK_READ_TIMEOUT,
             detach_sent: Arc::new(AtomicBool::new(false)),
             transport_end: Arc::new(TransportEnd::new()),
             finished: Arc::new(AtomicBool::new(false)),
@@ -97,7 +199,6 @@ fn reader_receipt_finishes_while_delta_is_restored_ahead_of_data() {
 
 #[test]
 fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer() {
-    use std::io::{BufRead, BufReader};
     use tasty_ipc::html_transfer::{
         CAPABILITY, HtmlRequest, RESOURCE_CAPABILITY, VIEWER_CAPABILITY,
     };
@@ -117,44 +218,25 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
         let entry = capabilities
             .as_ref()
             .is_some_and(|v| v.contains(&VIEWER_CAPABILITY));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let peer = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            let mut reader = BufReader::new(socket.try_clone().unwrap());
-            let mut request = String::new();
-            reader.read_line(&mut request).unwrap();
-            stream::write_frame(
-                &mut socket,
-                StreamTag::Control,
-                &serde_json::to_vec(&serde_json::json!({"ok":true,"proto":1,"client_id":7}))
-                    .unwrap(),
-            )
-            .unwrap();
+        // 선언이 없는 상대의 마지막 읽기는 이쪽이 연결을 버린 EOF 로 끝난다.
+        let (endpoint, peer) = serve_attach(Duration::from_secs(30), move |mut peer| {
             let mut descriptor = serde_json::json!({"event":"attached_workspace","name":"remote","tree":null,"surfaces":[{"remote_id":1,"role":"placeholder","kind":"html"}]});
             if let Some(capabilities) = capabilities {
                 descriptor[stream::DESCRIPTOR_CAPABILITIES] = serde_json::json!(capabilities);
             }
-            stream::write_frame(
-                &mut socket,
-                StreamTag::Control,
-                &serde_json::to_vec(&descriptor).unwrap(),
-            )
-            .unwrap();
-            let loss = stream::read_frame(&mut reader).unwrap();
+            peer.control(&descriptor);
+            let reader = &mut peer.reader;
+            let loss = reader.read_frame().unwrap();
             assert!(matches!(
                 serde_json::from_slice::<StreamControl>(&loss.payload).unwrap(),
                 StreamControl::ClientLossNotify {}
             ));
-            let effects = stream::read_frame(&mut reader).unwrap();
+            let effects = reader.read_frame().unwrap();
             assert!(matches!(
                 serde_json::from_slice::<StreamControl>(&effects.payload).unwrap(),
                 StreamControl::ClientTerminalEffects {}
             ));
-            let next = stream::read_frame(&mut reader);
+            let next = reader.read_frame();
             if enabled {
                 let HtmlRequest::HtmlCapabilities { capabilities } =
                     serde_json::from_slice(&next.unwrap().payload).unwrap()
@@ -173,11 +255,11 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
         let mut remote = super::super::outbound::Remote::new();
         let token = remote.begin_attempt(None, None).unwrap();
         let handshake = attach_handshake(
-            port,
+            &endpoint,
             1,
             "HTML compatibility test",
             &token,
-            stream::HEARTBEAT_TIMEOUT,
+            stream::DEFAULT_LINK_READ_TIMEOUT,
         )
         .unwrap();
         assert_eq!(handshake.html.server_transfer, enabled);
@@ -189,80 +271,40 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
     }
 }
 
-/// `StreamConnection`의 handshake가 소켓 timeout을 다시 걸므로, 연결을 연 뒤의 값을 확인한다.
+/// 설정한 무응답 제한이 handshake 뒤 attach 링크의 읽기 기한으로 걸린다.
 #[test]
-fn the_heartbeat_timeout_is_still_on_the_socket_after_the_handshake() {
-    use std::io::{BufRead, BufReader, Write};
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let peer = std::thread::spawn(move || {
-        let (sock, _) = listener.accept().unwrap();
-        let mut writer = sock.try_clone().unwrap();
-        let mut request = String::new();
-        BufReader::new(sock).read_line(&mut request).unwrap();
-        stream::write_frame(
-            &mut writer,
-            StreamTag::Control,
-            &serde_json::to_vec(&serde_json::json!({"ok":true,"proto":1,"client_id":7})).unwrap(),
-        )
-        .unwrap();
-        stream::write_frame(
-            &mut writer,
-            StreamTag::Control,
-            &serde_json::to_vec(&serde_json::json!({"event":"attached_workspace"})).unwrap(),
-        )
-        .unwrap();
-        writer.flush().unwrap();
-        writer
+fn the_heartbeat_timeout_is_the_link_read_timeout_after_the_handshake() {
+    let (endpoint, peer) = serve_attach(Duration::from_secs(30), |peer| {
+        peer.control(&serde_json::json!({"event":"attached_workspace"}));
+        peer
     });
     let mut remote = super::super::outbound::Remote::new();
     let token = remote.begin_attempt(None, None).unwrap();
     let configured = Duration::from_secs(17);
     let handshake =
-        attach_handshake(port, 1, "heartbeat setting test", &token, configured).unwrap();
-    assert_eq!(
-        handshake.write_half.read_timeout().unwrap(),
-        Some(configured)
-    );
-    assert_eq!(
-        handshake.write_half.write_timeout().unwrap(),
-        Some(configured)
-    );
-    drop(handshake);
+        attach_handshake(&endpoint, 1, "heartbeat setting test", &token, configured).unwrap();
+    let (reader, _writer, _control) = handshake.conn.into_parts();
+    assert_eq!(reader.read_timeout(), configured);
     remote.cancel_attempt(&token);
     drop(peer.join().unwrap());
 }
 
-/// 서버 역할의 loopback peer를 띄워 handshake ack까지 보낸 연결을 돌려준다.
-fn acked_stream(timeout: Duration) -> (StreamConnection, TcpStream) {
-    use std::io::{BufRead, BufReader};
+/// 서버 역할의 loopback peer 와 프레임 채널로 감싼 이쪽 연결. 읽기 기한은 `timeout` 이다.
+fn acked_stream(timeout: Duration) -> (ChannelReader, StreamWriter, LinkHold, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let handshake = std::thread::spawn(move || {
-        let (mut peer, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(peer.try_clone().unwrap())
-            .read_line(&mut request)
-            .unwrap();
-        stream::write_frame(
-            &mut peer,
-            StreamTag::Control,
-            &serde_json::to_vec(&serde_json::json!({"ok":true,"proto":1,"client_id":7})).unwrap(),
-        )
-        .unwrap();
-        peer
-    });
-    let (conn, _) =
-        StreamConnection::open_attach_workspace_with_timeout(ours, 1, 1, timeout).unwrap();
-    (conn, handshake.join().unwrap())
+    let (peer, _) = listener.accept().unwrap();
+    let (reader, writer, control) = framed(ours, timeout);
+    (reader, writer, control, peer)
 }
 
 #[test]
 fn a_silent_peer_past_the_read_timeout_reads_as_a_heartbeat_timeout() {
-    let (mut conn, _peer) = acked_stream(Duration::from_millis(200));
-    let error = conn
-        .recv()
-        .expect_err("the silent peer trips the read timeout");
+    let (mut conn, _writer, _control, _peer) = acked_stream(Duration::from_millis(200));
+    let error = anyhow::Error::new(
+        conn.read_frame()
+            .expect_err("the silent peer trips the read timeout"),
+    );
     assert_eq!(
         stream::ReadFailure::of_error(error.as_ref()),
         stream::ReadFailure::HeartbeatTimeout,
@@ -272,9 +314,12 @@ fn a_silent_peer_past_the_read_timeout_reads_as_a_heartbeat_timeout() {
 
 #[test]
 fn a_peer_that_closes_the_socket_reads_as_a_peer_close() {
-    let (mut conn, peer) = acked_stream(Duration::from_secs(5));
+    let (mut conn, _writer, _control, peer) = acked_stream(Duration::from_secs(5));
     drop(peer);
-    let error = conn.recv().expect_err("the closed peer ends the stream");
+    let error = anyhow::Error::new(
+        conn.read_frame()
+            .expect_err("the closed peer ends the stream"),
+    );
     assert_eq!(
         stream::ReadFailure::of_error(error.as_ref()),
         stream::ReadFailure::PeerClosed,
@@ -298,7 +343,7 @@ fn reader_end() -> AttachReaderEnd {
 fn reader_link(end: &Arc<TransportEnd>, finished: &Arc<AtomicBool>) -> AttachReaderEnd {
     AttachReaderEnd {
         remote_workspace: 1,
-        heartbeat_timeout: stream::HEARTBEAT_TIMEOUT,
+        heartbeat_timeout: stream::DEFAULT_LINK_READ_TIMEOUT,
         detach_sent: Arc::new(AtomicBool::new(false)),
         transport_end: end.clone(),
         finished: finished.clone(),
@@ -384,6 +429,7 @@ fn the_writer_marks_our_detach_before_writing_it() {
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (_peer, _) = listener.accept().unwrap();
     ours.shutdown(std::net::Shutdown::Write).unwrap();
+    let (_reader, ours, _control) = framed(ours, Duration::from_secs(60));
     let (sender, rx) = super::super::connection::channel();
     sender
         .send(OutFrame {
@@ -482,28 +528,23 @@ fn a_write_failure_waits_for_the_reader_to_see_a_force_detach_notice() {
     assert_eq!(end.settled(), Some(EndReason::Forced));
 }
 
-/// 핸드셰이크까지 마친 연결 한 쌍. 이쪽 쓰기용 사본, reader용 연결, 상대 소켓을 돌려준다.
-fn opened_attach_pair() -> (TcpStream, StreamConnection, TcpStream) {
-    use std::io::{BufRead, BufReader};
+/// 프레임 채널로 감싼 연결 한 쌍. 이쪽 writer, reader, 상대 소켓을 돌려준다. 링크 닫개는 writer 가 쥔다.
+fn opened_attach_pair() -> (StreamWriter, ChannelReader, TcpStream) {
+    let (write_half, conn, peer, _probe) = opened_attach_pair_with(Duration::from_secs(60));
+    (write_half, conn, peer)
+}
+
+/// [`opened_attach_pair`]에 읽기 기한을 정하고, 이쪽 소켓의 복제(닫힘 탐침용)도 돌려준다. 복제는 같은
+/// 소켓이라 양쪽 닫기를 그대로 보인다.
+fn opened_attach_pair_with(
+    read_timeout: Duration,
+) -> (StreamWriter, ChannelReader, TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let handshake = std::thread::spawn(move || {
-        let (mut peer, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(peer.try_clone().unwrap())
-            .read_line(&mut request)
-            .unwrap();
-        stream::write_frame(
-            &mut peer,
-            StreamTag::Control,
-            &serde_json::to_vec(&serde_json::json!({"ok":true,"proto":1,"client_id":7})).unwrap(),
-        )
-        .unwrap();
-        peer
-    });
-    let write_half = ours.try_clone().unwrap();
-    let (conn, _) = StreamConnection::open(ours, 1).unwrap();
-    (write_half, conn, handshake.join().unwrap())
+    let (peer, _) = listener.accept().unwrap();
+    let probe = ours.try_clone().unwrap();
+    let (conn, write_half, _control) = framed(ours, read_timeout);
+    (write_half, conn, peer, probe)
 }
 
 /// 송신을 반드시 실패시키는 너무 큰 프레임을 넣은 송신 채널.

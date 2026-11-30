@@ -4,6 +4,9 @@
 //! 재연결 시간 동안 예약 시각마다 다시 시도한 뒤 형상을 남긴 끊긴 행이 된다.
 //! docs/dev-guide/attach-behavior.md#gui-자동-재연결-스코프 참조.
 
+// handshake v2 로 attach 를 받는 가짜 원격 Tasty(시험 전용).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod attach_peer;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
 #[cfg(all(test, target_os = "linux"))]
 mod explicit_after_stop_tests;
@@ -822,9 +825,12 @@ impl App {
     }
 
     /// 재연결 실패는 지수 백오프로 다시 시도한다. 다른 곳에서 사용 중이거나 원격 workspace가 없거나
-    /// mirror 체인이면 다시 시도해도 같은 거절이므로 바로 끊긴 행으로 두고 이유를 남긴다.
+    /// mirror 체인이거나 상대 Tasty와 호환되지 않으면 다시 시도해도 같은 거절이므로 바로 끊긴 행으로
+    /// 두고 이유를 남긴다.
     pub(super) fn on_reconnect_attempt_failed(&mut self, row: u32, err: &anyhow::Error) {
-        let permanent = connect_failure_kind(&err.to_string());
+        let permanent = connect_failure_kind(&err.to_string()).or_else(|| {
+            tasty_ipc::remote_link::is_incompatible(err).then_some(RowNoticeKind::Incompatible)
+        });
         if let Some(kind) = permanent {
             if let Some(binding) = self.saved_row_binding(row) {
                 self.remote.refusals.note(row, kind, &binding);
@@ -899,7 +905,7 @@ fn resolve_endpoint(profile: &str) -> anyhow::Result<(Option<SshTunnel>, u16)> {
     // 넘기지 않고 사용자 ssh 설정을 따른다.
     let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
     let debug = cfg!(debug_assertions);
-    let remote_port = ssh::discover_remote_port(
+    let record = ssh::discover_remote_record(
         &ssh,
         &ssh_target,
         &remote_tasty,
@@ -908,7 +914,7 @@ fn resolve_endpoint(profile: &str) -> anyhow::Result<(Option<SshTunnel>, u16)> {
         debug,
         port_file.as_deref(),
     )?;
-    let tunnel = SshTunnel::establish(&ssh, &ssh_target, remote_port, verify)?;
+    let tunnel = SshTunnel::establish(&ssh, &ssh_target, &record, verify)?;
     let local_port = tunnel.local_port;
     Ok((Some(tunnel), local_port))
 }

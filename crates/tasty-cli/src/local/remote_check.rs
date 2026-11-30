@@ -30,11 +30,12 @@ pub fn run_remote_check(
     let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
     let debug = cfg!(debug_assertions);
 
-    let remote_port =
-        ssh::discover_remote_port(&ssh, &target, remote_tasty, mode, verify, debug, port_file)
+    let record =
+        ssh::discover_remote_record(&ssh, &target, remote_tasty, mode, verify, debug, port_file)
             .with_context(|| t_args("cli.remote_check.not_found", &[dest.as_str(), port_mode]))?;
+    let remote_port = record.port;
 
-    let tunnel = SshTunnel::establish(&ssh, &target, remote_port, verify).with_context(|| {
+    let tunnel = SshTunnel::establish(&ssh, &target, &record, verify).with_context(|| {
         t_args(
             "cli.remote_check.tunnel_failed",
             &[&remote_port.to_string(), dest.as_str()],

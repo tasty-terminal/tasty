@@ -7,13 +7,13 @@ const WAIT: Duration = Duration::from_secs(5);
 const PUT: &str =
     r#"{"jsonrpc":"2.0","id":7,"method":"memory.put","params":{"key":"k","value":"v"}}"#;
 
-/// 첫 줄로 보내면 workspace 1 의 attach 요청이 되는 스트림 업그레이드 줄. 서버가 지원하는 프로토콜 버전을 싣는다.
+/// 스트림 업그레이드 첫 줄 모양(handshake v2 메시지 1, 토큰 없음). HTTP 본문으로 보내 실행되지 않는지 본다.
 fn open_line() -> String {
     serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "stream.open",
-        "params": { "proto": stream::STREAM_PROTO, "target_workspace": 1 },
+        "params": { "proto": remote_link::PROTO, "purpose": "attach", "target_workspace": 1 },
     })
     .to_string()
 }
@@ -31,10 +31,30 @@ fn serve() -> Served1 {
     serve_after_arrival(&[], false)
 }
 
+/// 원격 attach 신원(임시 기기 키와 `token`)을 가진 서버로 [`serve`]한다.
+fn serve_remote(
+    token: &tasty_ipc::connection_record::ConnectionToken,
+) -> (Served1, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("key dir");
+    let key = remote_link::device_key_in(dir.path()).expect("key");
+    (serve_with(&[], false, Some((key, token.clone()))), dir)
+}
+
 /// `sent` 를 먼저 보내고 그 바이트가 모두 서버 소켓에 도착한 뒤에 `handle_connection` 을 돌린다.
 /// `close_write` 면 보낸 뒤 클라이언트의 쓰기 쪽을 닫는다. 읽기 쪽은 열어 두므로 서버가 쓰는 응답은
 /// 연결 재설정을 부르지 않는다.
 fn serve_after_arrival(sent: &[u8], close_write: bool) -> Served1 {
+    serve_with(sent, close_write, None)
+}
+
+fn serve_with(
+    sent: &[u8],
+    close_write: bool,
+    remote: Option<(
+        remote_link::DeviceKey,
+        tasty_ipc::connection_record::ConnectionToken,
+    )>,
+) -> Served1 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let mut client =
         std::net::TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
@@ -71,9 +91,18 @@ fn serve_after_arrival(sent: &[u8], close_write: bool) -> Served1 {
         waker: Arc::new(|| {}),
         heartbeat_timeout: Default::default(),
     };
+    let remote =
+        remote.map(|(key, token)| stream_accept::RemoteAccept::new(key, token, ctx.hub.clone()));
     let (done_tx, done) = mpsc::channel();
     std::thread::spawn(move || {
-        TcpIpcServer::handle_connection(server_side, queue, None, ctx, slot, WAIT);
+        TcpIpcServer::handle_connection(
+            server_side,
+            queue,
+            None,
+            StreamSide { ctx, remote },
+            slot,
+            WAIT,
+        );
         if done_tx.send(()).is_err() {
             // 받는 쪽 시험이 이미 끝났다. 그 시험은 자기 실패문으로 끝났으므로 알릴 곳이 없다.
         }
@@ -258,12 +287,30 @@ fn the_same_body_line_sent_as_the_first_line_runs() {
     assert_eq!(resp.result, Some(serde_json::json!("ok")));
 }
 
+/// 첫 줄이 stream.open이면 handshake v2로 간다. 레코드 토큰으로 건 attach가 점유 요청까지 간다.
 #[test]
-fn the_same_stream_line_sent_as_the_first_line_attaches() {
-    let mut s = serve();
-    s.client
-        .write_all(format!("{}\n", open_line()).as_bytes())
-        .expect("send");
+fn a_stream_open_first_line_attaches_through_handshake_v2() {
+    let token = tasty_ipc::connection_record::ConnectionToken::issue().expect("token");
+    let (s, _key_dir) = serve_remote(&token);
+    let client_dir = tempfile::tempdir().expect("key dir");
+    let config = remote_link::DialConfig::new(
+        remote_link::device_key_in(client_dir.path()).expect("key"),
+        "another-instance",
+    )
+    .expect("id");
+    let port = s.client.peer_addr().expect("peer").port();
+    let channel = RawChannel::from_tcp(s.client.try_clone().expect("clone")).expect("channel");
+    let link = remote_link::dial_handshake(
+        remote_link::Connection {
+            channel,
+            endpoint: remote_link::loopback_endpoint(port, token, WAIT),
+        },
+        &config,
+        remote_link::Holder::Dialer,
+        AttachTarget::Workspace(1).ext().as_deref(),
+        &AttemptCancel::new(),
+    )
+    .expect("handshake");
     match s.inbound_rx.recv_timeout(WAIT) {
         Ok(StreamInbound::AttachWorkspaceRequest {
             target_workspace_id,
@@ -272,9 +319,7 @@ fn the_same_stream_line_sent_as_the_first_line_attaches() {
         Ok(_) => panic!("the first stream event was not the workspace attach request"),
         Err(e) => panic!("no attach request reached the stream channel: {e}"),
     }
-    s.client
-        .shutdown(std::net::Shutdown::Both)
-        .expect("close the stream");
+    drop(link);
 }
 
 #[test]

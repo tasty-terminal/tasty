@@ -54,11 +54,11 @@ impl std::fmt::Debug for InstanceIdentity {
 }
 
 impl InstanceIdentity {
-    /// 새 토큰(OS 난수 32바이트)과 새 인스턴스 ID(난수 16바이트의 소문자 hex)를 만든다.
+    /// 새 토큰(OS 난수 32바이트)을 만든다. 인스턴스 ID는 이 프로세스의 것(`system.info`·handshake와
+    /// 같은 값, [`crate::instance::instance_id`])이다.
     pub fn issue() -> Result<Self, tasty_net_identity::RandomError> {
         let token = ConnectionToken::issue()?;
-        let bytes: [u8; 16] = rand::random();
-        let instance_id = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let instance_id = crate::instance::instance_id().to_string();
         Ok(Self { token, instance_id })
     }
 

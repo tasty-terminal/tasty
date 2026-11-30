@@ -114,11 +114,6 @@ const LITERAL_TOKEN_ALLOWLIST: &[&str] = &[
 /// 사라지면(=고쳐지면) 항목을 지우라고 fail 한다. 새 위반을 여기 넣어 덮지 않는다.
 const PENDING_FIX_LITERALS: &[(&str, &str, &str)] = &[
     (
-        "crates/tasty-ipc/src/client/stream.rs",
-        "unknown error",
-        "stream.open 거절 사유 폴백 — bail! 로 CLI stderr 에 노출",
-    ),
-    (
         "src/adapters/ipc/handler/telemetry/session.rs",
         "(시작 없음)",
         "IPC 응답 텍스트에 한국어 하드코딩 — t() 또는 언어 중립 토큰",

@@ -17,6 +17,7 @@ pub(crate) fn reason_of(kind: RowNoticeKind) -> RemoteRowReason {
         RowNoticeKind::RemoteWorkspaceMissing => RemoteRowReason::WorkspaceMissing,
         RowNoticeKind::Occupied => RemoteRowReason::Occupied,
         RowNoticeKind::MirrorChain => RemoteRowReason::Chain,
+        RowNoticeKind::Incompatible => RemoteRowReason::Incompatible,
     }
 }
 

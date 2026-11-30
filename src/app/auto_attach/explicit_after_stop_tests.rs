@@ -10,8 +10,8 @@ use super::force_detach_result_tests::{
     ROW_B, prepare_an_automatic_reconnect, push_other_row_session_unflagged, reconnecting_app,
 };
 use super::force_detach_round_tests::{
-    PeerGates, collect_until_forced, forced_peer, forced_peer_after, resyncing_app, run_json,
-    ticket_of,
+    PeerGates, collect_until_forced, forced_peer_after, forced_peer_in_home, resyncing_app,
+    run_json, ticket_of,
 };
 use super::test_rig::{ROW, app_with_saved_row, binding, event_loop};
 use crate::app::App;
@@ -181,7 +181,7 @@ fn held() -> MirrorEvent {
 /// 재연결 중인 행 A 의 자동 연결이 설치 전에 강제 끊김으로 확정됐고(G1) 출력이 남아 멈춤을 미룬 상태.
 fn g1_deferred(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
     let mut app = reconnecting_app(event_loop);
-    // 상대 소켓은 이 회차가 끝날 때까지 연다. 먼저 닫으면 전송이 손실로 끝나 확정 순서가 갈린다.
+    // 상대 링크는 이 회차가 끝날 때까지 연다. 먼저 닫으면 전송이 손실로 끝나 확정 순서가 갈린다.
     let socket = prepare_an_automatic_reconnect(&mut app);
     let ticket = ticket_of(&app, ROW).unwrap();
     let prepared = app.remote.prepared_connection(ticket).unwrap();
@@ -356,7 +356,7 @@ fn the_stop_takes_back_a_waiting_automatic_connection_before_the_explicit_restar
     assert!(!app.remote.active.contains(&ROW));
 
     let (gate, gate_rx) = std::sync::mpsc::channel();
-    let (port, _peer) = forced_peer_after(PeerGates {
+    let (address, _peer) = forced_peer_after(PeerGates {
         handshake: Some(gate_rx),
         notice: None,
     });
@@ -364,7 +364,8 @@ fn the_stop_takes_back_a_waiting_automatic_connection_before_the_explicit_restar
     let target = app
         .mirror_install_target(None, Some(ROW), Some(index), false)
         .unwrap();
-    app.queue_mirror_connection(target, port, 3, None).unwrap();
+    app.queue_direct_mirror_connection(target, address.port, 3, Some(address.record))
+        .unwrap();
     app.remote.active.insert(ROW);
     let automatic = ticket_of(&app, ROW).expect("the automatic connection");
     release_output(&mut app);
@@ -513,7 +514,7 @@ fn a_d4_stop_then_a_remote_connect_ends_its_run_with_the_new_connection() {
 /// 멈춤이 미뤄졌다. 행의 진행 표지는 남는다.
 fn d4_deferred(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
     let mut app = reconnecting_app(event_loop);
-    // 상대 소켓은 이 회차가 끝날 때까지 연다. 먼저 닫으면 전송이 손실로 끝나 확정 순서가 갈린다.
+    // 상대 링크는 이 회차가 끝날 때까지 연다. 먼저 닫으면 전송이 손실로 끝나 확정 순서가 갈린다.
     let socket = prepare_an_automatic_reconnect(&mut app);
     app.remote.user_disconnected.insert(ROW);
     hold_output(&mut app, held());
@@ -752,8 +753,9 @@ fn an_explicit_connect_after_the_window_ran_out_survives_the_stop() {
 fn an_explicit_connect_after_a_forced_resync_connection_starts_after_the_stop() {
     alone!("an_explicit_connect_after_a_forced_resync_connection_starts_after_the_stop");
     let event_loop = event_loop();
-    let (port, _peer) = forced_peer();
-    let mut app = resyncing_app(&event_loop, EndReason::Lost, port);
+    let home = crate::test_support::TastyHomeGuard::new();
+    let (address, _peer) = forced_peer_in_home(&home);
+    let mut app = resyncing_app(&event_loop, EndReason::Lost, address.port);
     app.apply_attach_client_output();
     let (_, target) = app
         .state

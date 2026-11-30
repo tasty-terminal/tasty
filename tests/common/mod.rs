@@ -101,6 +101,9 @@ pub struct TestWorkspace {
     pub surface_id: u64,
 }
 
+/// 공용 인스턴스의 포트 파일 이름. 격리 홈(`tasty-test-home-<pid>-<n>`) 바로 아래에 있다.
+pub const TEST_PORT_FILE: &str = "tasty-test.port";
+
 pub struct TastyInstance {
     process: Child,
     port: u16,
@@ -230,11 +233,12 @@ impl TastyInstance {
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
-        let port_file = std::env::temp_dir().join(format!("tasty-test-{}.port", unique));
-
         // 사용자의 셸 설정과 Tasty 상태를 읽지 않도록 홈을 격리한다.
         let isolated_home = std::env::temp_dir().join(format!("tasty-test-home-{}", unique));
         std::fs::create_dir_all(&isolated_home).expect("failed to create isolated home");
+        // 서버는 포트 파일 옆에 연결 레코드를 게시하고, 레코드 폴더를 0700으로 좁힌다. 공용 temp 폴더는
+        // 좁힐 수 없어 게시가 실패하므로 이 실행만의 홈 안에 둔다. 데이터 루트(`.tasty`) 밖이다.
+        let port_file = isolated_home.join(TEST_PORT_FILE);
         // ZDOTDIR이 가리키는 격리 홈에 빈 셸 설정을 둔다.
         std::fs::write(isolated_home.join(".zshrc"), "").ok();
         std::fs::write(isolated_home.join(".bashrc"), "").ok();
@@ -526,6 +530,18 @@ impl TastyInstance {
     #[allow(dead_code)] // 일부 test binary 만 사용
     pub fn os_open_log(&self) -> PathBuf {
         self.isolated_home.join(spawn_diag::OS_OPEN_LOG_FILE)
+    }
+
+    /// 이 인스턴스가 포트 파일 옆에 게시한 연결 레코드의 경로.
+    #[allow(dead_code)] // 일부 test binary 만 사용
+    pub fn connection_record_path(&self) -> PathBuf {
+        tasty_ipc::connection_record::record_path_for(&self.port_file)
+    }
+
+    /// 이 인스턴스의 사용자 홈(`HOME`). 알려진 데이터 루트(`~/.tasty`·`~/.tasty-debug`)가 이 아래에 있다.
+    #[allow(dead_code)] // 일부 test binary 만 사용
+    pub fn user_home(&self) -> &std::path::Path {
+        &self.isolated_home
     }
 
     /// raw attach 연결 등에 쓰는 loopback IPC 포트.

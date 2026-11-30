@@ -111,6 +111,7 @@ fn classify(command: &Commands) -> Result<Option<Box<dyn ClientCommand + '_>>> {
                     no_reconnect,
                     into_gui: false,
                     target_port: _,
+                    record: _,
                     new_workspace: _,
                     name: _,
                     cwd: _,

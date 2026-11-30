@@ -14,7 +14,7 @@
 //! |------|--------|
 //! | [`SshTarget`] · [`PortMode`] · [`Backoff`] (tasty-net-ssh 다시 내보냄) | 본체 · CLI |
 //! | [`SshTunnel`] · [`SshCancel`] ([`SshCancelScope`] 는 그 반환형) | 본체 · CLI |
-//! | [`resolve_ssh_path`] · [`resolve_attach_target`] · [`discover_remote_port`] · [`launcher`] | 본체 · CLI |
+//! | [`resolve_ssh_path`] · [`resolve_attach_target`] · [`discover_remote_record`] · [`launcher`] | 본체 · CLI |
 //! | [`target_from_remote_profile`] · [`target_from_attach_inline`] | 본체 · CLI |
 //! | [`detect_and_persist`] · [`tunnel_drop_totals`] | 본체 |
 //! | [`SSH_CONNECT_TIMEOUT`] · [`PORT_DISCOVERY_STEP_TIMEOUT`] · [`PORT_DISCOVERY_TOTAL_TIMEOUT`] | 소비자가 진행 표시·문구를 같은 값에 맞추도록 노출(`docs/dev-guide/attach-behavior.md#ssh-터널-원격-client-공통`) |
@@ -382,9 +382,11 @@ fn falls_back_to_port(kind: PortDiscoveryFailureKind) -> bool {
     )
 }
 
-/// 원격 Tasty의 IPC 포트를 발견한다. 발견 순서·시간 예산·취소·실패 분류는 tasty-net-ssh가 정한다
-/// (Auto는 subcommand → Unix 파일 → Windows 파일, 명시 `port_file`이 있으면 그 경로만). 블로킹한다.
-pub fn discover_remote_port(
+/// 원격 Tasty의 연결 레코드를 발견한다. 발견 순서·시간 예산·취소·실패 분류는 tasty-net-ssh가 정한다
+/// (Auto는 subcommand → Unix 파일 → Windows 파일, 명시 `port_file`이 있으면 그 경로만). 숫자 포트만
+/// 게시하는 판(handshake v1)은 `ConnectError::PeerTooOld{PortOnlyDiscovery}`로 끝난다(다시 걸지 않는다).
+/// 블로킹한다.
+pub fn discover_remote_record(
     ssh: &Path,
     target: &SshTarget,
     remote_tasty: &str,
@@ -392,9 +394,15 @@ pub fn discover_remote_port(
     verify: bool,
     debug: bool,
     port_file: Option<&str>,
-) -> Result<u16> {
-    discover_remote_endpoint(ssh, target, remote_tasty, mode, verify, debug, port_file)
-        .map(|endpoint| endpoint.port())
+) -> Result<tasty_net_identity::ConnectionRecord> {
+    match discover_remote_endpoint(ssh, target, remote_tasty, mode, verify, debug, port_file)? {
+        RemoteEndpoint::Record(record) => Ok(record),
+        RemoteEndpoint::PortOnly(_) => Err(anyhow::Error::new(
+            tasty_net_transport::ConnectError::PeerTooOld {
+                evidence: tasty_net_transport::TooOldEvidence::PortOnlyDiscovery,
+            },
+        )),
+    }
 }
 
 /// 원격 Tasty의 연결 레코드를 먼저 찾고, 레코드를 게시하지 않는 판이면 숫자 포트를 찾는다.
@@ -863,6 +871,51 @@ mod tests {
             files.discover(PortMode::Auto, None).expect("port"),
             RemoteEndpoint::PortOnly(45125)
         );
+    }
+
+    /// 숫자 포트만 내는 판은 레코드 발견에서 비호환(`PeerTooOld`)으로 끝난다. 레코드를 내는 판은
+    /// 같은 함수로 레코드를 받는다(양성 대조).
+    #[cfg(unix)]
+    #[test]
+    fn a_record_lookup_refuses_a_remote_that_publishes_only_a_port() {
+        let old = FakeRemote::new(
+            "old-record",
+            [Reply(2, ""), Reply(0, "45124"), NONE, NONE, NONE],
+        );
+        let error = discover_remote_record(
+            &old.ssh,
+            &SshTarget::parse("fake-host"),
+            "tasty",
+            PortMode::Subcommand,
+            false,
+            false,
+            None,
+        )
+        .expect_err("a port-only remote");
+        assert!(
+            matches!(
+                error.downcast_ref::<tasty_net_transport::ConnectError>(),
+                Some(tasty_net_transport::ConnectError::PeerTooOld {
+                    evidence: tasty_net_transport::TooOldEvidence::PortOnlyDiscovery
+                })
+            ),
+            "{error:#}"
+        );
+        let new = FakeRemote::new(
+            "new-record",
+            [Reply(0, RECORD_LINE), NONE, NONE, NONE, NONE],
+        );
+        let record = discover_remote_record(
+            &new.ssh,
+            &SshTarget::parse("fake-host"),
+            "tasty",
+            PortMode::Subcommand,
+            false,
+            false,
+            None,
+        )
+        .expect("record");
+        assert_eq!(record.port, 45200);
     }
 
     /// 원격이 끝난 인스턴스라고 답하면 레코드 단계에서 끝나고 숫자 발견으로 넘어가지 않는다.

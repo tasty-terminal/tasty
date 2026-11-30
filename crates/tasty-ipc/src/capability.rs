@@ -49,12 +49,12 @@ pub const CAPABILITIES: &[Capability] = &[
         name: "ipc.idempotency-key",
         version: crate::method_meta::KEY_KEPT_IN_STRUCTURE_JOURNAL,
     },
-    // 스트림 handshake가 실제로 비교하는 상수를 사용한다.
+    // 스트림 handshake가 말하는 판(tasty-net-transport `PROTO`)을 싣는다.
     Capability {
         name: "ipc.stream",
-        version: crate::stream::STREAM_PROTO,
+        version: crate::remote_link::PROTO,
     },
-    // STREAM_PROTO는 동등 비교하므로 올리면 기존 peer가 끊긴다. 추가 기능은 별도 이름을 쓴다.
+    // handshake 판은 같은 판끼리만 붙으므로 추가 기능은 판을 올리지 않고 별도 이름을 쓴다.
     Capability {
         name: "ipc.stream.loss-notify",
         version: 1,
@@ -155,7 +155,7 @@ mod tests {
             .iter()
             .find(|c| c.name == "ipc.stream")
             .expect("stream capability 가 사라졌다");
-        assert_eq!(declared.version, crate::stream::STREAM_PROTO);
+        assert_eq!(declared.version, crate::remote_link::PROTO);
     }
 
     #[test]
