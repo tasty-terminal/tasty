@@ -20,7 +20,6 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 | SemVer 가드 | `cargo test --locked --no-default-features --no-fail-fast --test api_baseline_0_7 --test changelog_unreleased --test cli_naming_count_drift` | `test.yml` 의 `semver-guards` (self-hosted Linux, x64·ARM64 공유 — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [실측] |
 | macOS 컴파일 + 단위테스트 | `cargo check --workspace --locked` · `cargo test --workspace --lib --bins --locked --no-fail-fast` | `crossplatform-check-macos.yml` 의 `check-macos` (self-hosted macOS) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | Windows lint(gui·headless·release) + 단위테스트 **+ 지목 통합** | `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings`(스텝 `cargo clippy (headless)` — Windows에서만 컴파일되는 headless 코드의 lint, [실측]) · `cargo clippy --workspace --all-targets --release --locked -- -D warnings`(스텝 `cargo clippy (release)` — debug_assertions가 꺼진 Windows gui 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [배선]) · `cargo test --workspace --lib --bins --locked --no-fail-fast` · `cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast` | `crossplatform-check.yml` (self-hosted Windows) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| Windows ARM64 컴파일 | `cargo check --workspace --all-targets --target aarch64-pc-windows-msvc --locked` (x64 호스트의 전용 러너에서 교차 컴파일, 테스트·링크 없음, C 의존성은 MSVC ARM64 빌드 도구 필요 — [release](release.md#windows-arm64)) | `crossplatform-check.yml` 의 `check-windows-arm64` (같은 Windows 호스트의 전용 러너 `win-arm64`) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | headless 컴파일 · **전체 스위트** · lint(debug·release) **+ Linux gui lint·단위테스트** | `cargo check --workspace --no-default-features --locked` · `cargo test --workspace --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --all-targets --locked -- -D warnings`(스텝 `cargo clippy (linux, gui)` — 기본 feature, Linux에서만 컴파일되는 gui 코드의 lint) · `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) · `xvfb-run … cargo test --workspace --lib --bins --locked --no-fail-fast`(스텝 `cargo test (linux, gui, unit)` — 기본 feature, Xvfb 안에서 실행, 아래 [gui 단위 단계의 Xvfb](#gui-단위-단계의-xvfb)) · **관측(비차단)** `xvfb-run … cargo test --workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact`(스텝 `cargo test (linux, gui, e2e — 관측용)`, `continue-on-error: true` — 헤드리스 조합에서 컴파일하지 않는 이 시험을 돌리되 실패해도 잡을 차단하지 않는다) | `crossplatform-check.yml` 의 `check-headless` (self-hosted Linux, x64·ARM64 공유) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | **not-debug(release) 컴파일 · gui** | `cargo check --workspace --release --locked` | `crossplatform-check.yml` 의 `check-release` (self-hosted Linux X64 고정 — 매 run이 x86_64 gui release 컴파일을 검사하게 한다) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | Android 터미널 코어 컴파일 | `cargo check -p tasty-terminal -p tasty-terminal-link --target aarch64-linux-android --locked` (Linux 러너(x64 또는 ARM64)에서 교차 컴파일, NDK 없음, 링크·실행 없음, 두 크레이트만) | `crossplatform-check.yml` 의 `check-android` (self-hosted Linux, x64·ARM64 공유) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
@@ -65,7 +64,7 @@ cargo build -p tasty-doc-guards --bin mask-source
 
 [실측]의 과거 근거는 2026-09-06 확인한 Test, Format, Complexity, Script Gates,
 Plugin Version, Doc Guards와 공급망 검사다. 크로스플랫폼 네 잡은 같은 날 실행
-`34062607769`에서 모두 success였다. 나중에 더한 `check-windows-arm64`·`check-android` 잡은 2026-11-19~2026-11-22
+`34062607769`에서 모두 success였다. 나중에 더한 `check-windows-arm64`(2026-11-30 제거)·`check-android` 잡은 2026-11-19~2026-11-22
 develop push 30회(44436328087~44977329827)에서 모두 success였다. check-windows의 `cargo clippy (headless)`와
 check-headless의 `cargo clippy (headless, release)` 스텝은 44975153363·44977329827에서 success였다.
 이 기록은 현재 커밋의 통과를 뜻하지 않는다.
@@ -256,11 +255,21 @@ Linux self-hosted 러너는 x86_64 러너(`tasty-server-x64`, 라벨 `self-hoste
 | `[self-hosted, Linux, X64]` | crossplatform-check `check-release` | 호스트 타깃을 검사하므로 공유 라벨이면 ARM64 러너가 받은 run은 aarch64만 본다. 매 run이 x86_64 gui release 컴파일을 검사하도록 고정한다 |
 | `[self-hosted, Linux, X64]` | test `test-linux-x64` | 잡 이름과 의도가 x86_64 Linux 전체 시험이다 |
 | `[self-hosted, Linux, X64]` | build-check·release `build-linux-x64` | x86_64 패키지를 만든다 |
-| `ubuntu-24.04-arm`(GitHub 호스트 러너) | build-check·release `build-linux-arm64` | aarch64 패키지를 만든다. 빌드 도구는 잡마다 `scripts/ci-install-linux-build-tools.sh`로 설치한다([호스트 러너의 도구](release.md#호스트-러너의-도구)) |
+| `ubuntu-24.04-arm`(GitHub 호스트 러너) | release `build-linux-arm64` | aarch64 패키지를 만든다. 빌드 도구는 잡마다 `scripts/ci-install-linux-build-tools.sh`로 설치한다([호스트 러너의 도구](release.md#호스트-러너의-도구)) |
 
 - 공유 라벨 잡의 결과가 러너에 따라 달라질 수 있는 지점은 의존 크레이트의 아키텍처별 코드, 위 행의 아키텍처별 입력(검사 도구, 공식 플러그인 산출물·픽스처), 러너 환경이다. gui 단위 단계가 Xvfb 아래에서 고르는 그래픽 경로도 두 머신에서 같은지 확인하지 않았다.
 - 두 러너는 파일시스템을 공유하지 않고 워크플로는 `actions/cache`를 쓰지 않으므로, 아키텍처가 다른 산출물이 섞이지 않는다.
 - 한 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다. `build-linux-arm64`는 호스트 러너에서 돌므로 self-hosted 러너의 잡이 끝나기를 기다리지 않는다.
+
+#### ARM64 잡은 릴리스에서만
+
+Linux ARM64·Windows ARM64의 빌드·검사 잡은 `release.yml`에만 둔다(2026-11-30 사용자 결정). push·PR 워크플로와 수동 점검
+워크플로(`build-check.yml` 등)에는 ARM64 잡을 두지 않고, x64 러너에서 ARM64 타깃을 지정하는 교차 검사(`--target aarch64-*`)도
+두지 않는다. 그래서 ARM64에서만 깨지는 컴파일·패키징 회귀는 태그 release 실행(또는 release의 수동 실행)에서 처음 드러난다.
+
+- 예외: 모바일 타깃 검사(`check-android`의 `--target aarch64-linux-android`)와 macOS arm64 플랫폼 검사(`check-macos`,
+  build-check·release의 `build-macos`)는 평상시 CI에 남긴다.
+- release의 ARM64 잡: `build-linux-arm64`(GitHub 호스트 러너 `ubuntu-24.04-arm`), `build-windows-arm64`(전용 러너 `win-arm64`).
 
 #### 러너 비용
 
@@ -310,7 +319,7 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
     42784461025 가운데 최대 29.9분)을 대리로 쓴다. 이 대리값에는 release의 자산 업로드와 측정 뒤 바뀐 패키징
     비용이 들어 있지 않다. 현재 배치에서 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
   - release build-windows-arm64는 현재 배치(전용 러너 `win-arm64`)의 태그 실행이 없어 같은 스크립트를 같은
-    러너에서 실행하는 build-check build-windows-arm64의 실측을 쓴다. 전용 러너로 옮기기 전 x64 러너에서 잰
+    러너에서 실행하던 build-check build-windows-arm64(2026-11-30 제거)의 실측을 쓴다. 전용 러너로 옮기기 전 x64 러너에서 잰
     자기 실측(3회, 최대 25.8분)은 다른 배치의 값이라 쓰지 않는다. 이 대리값에는 release의 자산 업로드와
     측정 뒤 바뀐 패키징 비용이 들어 있지 않다. 현재 배치에서 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
   - test-linux-x64는 수동 실행 전용이고 수동 실행 기록이 없다. 이 행은 같은 명령을 실행하는 잡이라는 대리 조건의
@@ -326,19 +335,16 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
   25/20초), 그 값으로 계산한 상한도 지금 값과 같다.
 
 - macOS dist 빌드 잡(`build-macos`)은 다른 작업과 공유하지 않는 macOS 전용 러너에서 돈다. 전용 러너에서는 아직 이 잡의 GH 실행이 0회라 실측과 배수를 정하지 않았고, 이전 공유 러너에서 정한 180분을 그대로 둔다. 전용 러너에서 첫 GH 실행 뒤 같은 규칙(실측 최대 × 배수)으로 다시 정한다. 참고값으로 같은 러너의 화면 세션에서 `build-macos-dmg.sh`를 직접 실행하면 17분 23초, check-macos 잡(cold)은 14.9분이 걸렸다. 두 값은 규칙의 실측·대리로 쓰지 않는다.
-- build-check·release의 Linux ARM64 패키징 잡(`build-linux-arm64`)은 GitHub 호스트 러너 `ubuntu-24.04-arm`으로 옮겼다. 그 러너에서 아직 GH 실행이 0회라 실측과 배수를 정하지 않았고, 상한은 호스트 러너 잡의 실행 상한인 360분으로 둔다. 이전 self-hosted ARM64 러너의 실측(build-check 18.4분, release 15.2분)은 다른 러너의 값이라 쓰지 않는다. 첫 실행 뒤 같은 규칙으로 다시 정한다.
+- release의 Linux ARM64 패키징 잡(`build-linux-arm64`)은 GitHub 호스트 러너 `ubuntu-24.04-arm`으로 옮겼다. 그 러너에서 아직 GH 실행이 0회라 실측과 배수를 정하지 않았고, 상한은 호스트 러너 잡의 실행 상한인 360분으로 둔다. 이전 self-hosted ARM64 러너의 실측(build-check 18.4분, release 15.2분)은 다른 러너의 값이라 쓰지 않는다. 첫 실행 뒤 같은 규칙으로 다시 정한다.
 
 | 워크플로 | 잡 | 성공 | 실패 | 실측 최대(분) | 배수 | timeout-minutes |
 |---|---|---|---|---|---|---|
 | build-check.yml | build-macos | 0 | 0 | 미측정(전용 러너에서 GH 잡 실행 0회) | 미측정(전용 러너에서 GH 잡 실행 0회) | 180 |
 | build-check.yml | build-windows | 2 | 0 | 29.9 | 5 | 150 |
-| build-check.yml | build-windows-arm64 | 2 | 0 | 36.3 | 5 | 185 |
 | build-check.yml | build-linux-x64 | 2 | 0 | 17.6 | 5 | 90 |
-| build-check.yml | build-linux-arm64 | 0 | 0 | 미측정(호스트 러너에서 GH 잡 실행 0회) | 미측정(호스트 러너에서 GH 잡 실행 0회) | 360 |
 | complexity-check.yml | check-file-size | 24 | 0 | 0.3 | 3 | 10 |
 | crossplatform-check-macos.yml | check-macos | 6 | 86 | 12.4 | 3 | 40 |
 | crossplatform-check.yml | check-windows | 28 | 2 | 26.9 | 3 | 85 |
-| crossplatform-check.yml | check-windows-arm64 | 30 | 0 | 20.1 | 3 | 65 |
 | crossplatform-check.yml | check-headless | 29 | 1 | 36.9 (x64) / 35.0 (arm64) | 3 | 115 |
 | crossplatform-check.yml | check-release | 30 | 0 | 2.9 (x64) | 3 | 10 |
 | crossplatform-check.yml | check-android | 30 | 0 | 1.7 (arm64) / 1.2 (x64) | 3 | 10 |

@@ -57,10 +57,12 @@ const WORKFLOW_FLOOR: Floor = Floor {
     why_this_gap: "워크플로 통폐합을 허용하는 하한이다. 보존 잡과 판정 스텝 수는 아래 하한이 따로 본다.",
 };
 
-/// `clean: false` checkout 수의 하한. 2026-11-24 ed95092f6d에서 7개 워크플로 12잡이었다.
-const CACHED_CHECKOUT_FLOOR: usize = 12;
-/// Windows Git Bash로 준비 스크립트를 부르는 prepare 수의 하한. 같은 커밋에서 crossplatform-check의 두 Windows 잡이었다.
-const WINDOWS_PREPARE_FLOOR: usize = 2;
+/// `clean: false` checkout 수의 하한. 2026-11-24 ed95092f6d에서 7개 워크플로 12잡이었고, 2026-11-30 crossplatform-check의
+/// check-windows-arm64를 빼 11잡이다.
+const CACHED_CHECKOUT_FLOOR: usize = 11;
+/// Windows Git Bash로 준비 스크립트를 부르는 prepare 수의 하한. 같은 커밋에서 crossplatform-check의 두 Windows 잡이었고,
+/// 2026-11-30 check-windows-arm64를 빼 check-windows 하나다.
+const WINDOWS_PREPARE_FLOOR: usize = 1;
 /// 앞 실패 뒤에도 도는 판정 스텝 수의 하한. 같은 커밋에서 crossplatform-check 10(관측용 gui e2e는
 /// continue-on-error라 빠진다), script-gates 5, supply-chain-check 1이었다.
 const AFTER_FAILURE_STEP_FLOOR: usize = 16;
@@ -364,9 +366,9 @@ fn check(workflows: &[(String, String)]) -> Report {
                 }
             }
         }
-        if file == "build-check.yml" && explicit_clean_true != 5 {
+        if file == "build-check.yml" && explicit_clean_true != 3 {
             r.problems.push(format!(
-                "build-check.yml의 clean: true checkout이 {explicit_clean_true}개다(기대 5)"
+                "build-check.yml의 clean: true checkout이 {explicit_clean_true}개다(기대 3)"
             ));
         }
         if file == "script-gates.yml" {

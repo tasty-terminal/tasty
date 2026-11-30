@@ -2,6 +2,7 @@ name: Build Check
 
 # 패키지 빌드를 검사하고 산출물은 삭제한다.
 # self-hosted 러너의 부하를 제한하기 위해 수동으로만 실행한다.
+# ARM64(Linux·Windows) 패키지는 여기서 빌드하지 않고 release.yml에서만 빌드한다. 기준: docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만
 
 on:
   workflow_dispatch:
@@ -75,27 +76,6 @@ jobs:
         shell: pwsh
         run: Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
 
-  # ARM64 산출물은 x64 Windows 호스트의 전용 러너(라벨 win-arm64)에서 교차 빌드하고
-  # PE 머신 타입으로 아키텍처를 확인한다.
-  build-windows-arm64:
-    runs-on: [win-arm64]
-    # 실측 최대 36.3분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 185
-    steps:
-      # 패키지는 처음부터 빌드한다. 이전 실행의 target을 지우도록 정리를 끄지 않는다. 기준: docs/dev-guide/ci-gates.md#러너의-빌드-캐시
-      - uses: actions/checkout@v4
-        with:
-          clean: true
-
-      - name: Build ZIP, MSI and headless ZIP (arm64)
-        shell: pwsh
-        run: ./scripts/build-windows.ps1 -Arch arm64
-
-      - name: Clean up dist
-        if: always()
-        shell: pwsh
-        run: Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
-
   build-linux-x64:
     runs-on: [self-hosted, Linux, X64]
     # 실측 최대 17.6분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
@@ -110,32 +90,6 @@ jobs:
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Build tar.gz + deb + rpm + AppImage + headless tar.gz
-        run: bash scripts/build-linux.sh
-
-      - name: Clean up dist
-        if: always()
-        run: rm -rf dist
-
-  build-linux-arm64:
-    # GitHub 호스트 러너. 빌드 도구를 러너 홈에 두지 않으므로 잡마다 설치한다.
-    runs-on: ubuntu-24.04-arm
-    # 호스트 러너에서 실행 0회라 미측정. 호스트 러너 잡의 실행 상한으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 360
-    steps:
-      # 패키지는 처음부터 빌드한다. 이전 실행의 target을 지우도록 정리를 끄지 않는다. 기준: docs/dev-guide/ci-gates.md#러너의-빌드-캐시
-      - uses: actions/checkout@v4
-        with:
-          clean: true
-
-      - name: Setup PATH
-        run: |
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Install build tools
-        run: bash scripts/ci-install-linux-build-tools.sh
 
       - name: Build tar.gz + deb + rpm + AppImage + headless tar.gz
         run: bash scripts/build-linux.sh

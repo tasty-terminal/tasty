@@ -1,6 +1,6 @@
 name: Cross-platform Check
 
-# Windows·Linux 컴파일과 테스트를 실행한다. Windows ARM64는 컴파일만, Android는 터미널 코어 컴파일만 검사한다. macOS 잡은 crossplatform-check-macos.yml에 있다.
+# Windows·Linux 컴파일과 테스트를 실행한다. Android는 터미널 코어 컴파일만 검사한다. macOS 잡은 crossplatform-check-macos.yml에 있다. ARM64(Linux·Windows) 검사는 release.yml의 빌드에서만 한다(docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만).
 on:
   push:
     branches: [develop, release, main]
@@ -150,42 +150,6 @@ jobs:
           } catch {
             "window: FAILED — $($_.Exception.Message)"
           }
-
-  # Windows ARM64 타깃 컴파일을 검사한다. x64 Windows 호스트의 전용 러너(라벨 win-arm64)에서
-  # 교차 컴파일하며 테스트 실행과 링크·패키징은 포함하지 않는다. C 의존성은 MSVC ARM64 빌드 도구로 컴파일한다.
-  check-windows-arm64:
-    runs-on: [win-arm64]
-    # 실측 최대 20.1분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 65
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          clean: false
-
-      # 빌드 캐시(루트 target)를 남기고 나머지 미추적·무시 파일을 지운다. 그날 첫 잡이거나 디스크 여유가 부족하면 target도 지운다.
-      # 기준: docs/dev-guide/ci-gates.md#러너의-빌드-캐시
-      # shell: bash는 잡의 PATH에서 bash를 찾는다. WSL bash가 잡히지 않도록 git 옆의 Git Bash를 직접 부른다.
-      - name: prepare the working tree (build cache)
-        id: prepare
-        shell: pwsh
-        run: |
-          $gitRoot = Split-Path (Split-Path (Get-Command git -ErrorAction Stop).Source -Parent) -Parent
-          $bash = @(
-            (Join-Path $gitRoot 'bin\bash.exe'),
-            (Join-Path (Split-Path $gitRoot -Parent) 'bin\bash.exe'),
-            'C:\Program Files\Git\bin\bash.exe'
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $bash) { throw "Git Bash not found next to $gitRoot" }
-          & $bash scripts/ci-prepare-workspace.sh
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: ensure aarch64-pc-windows-msvc target
-        shell: pwsh
-        run: rustup target add aarch64-pc-windows-msvc
-
-      - name: cargo check (windows arm64)
-        shell: pwsh
-        run: cargo check --workspace --all-targets --target aarch64-pc-windows-msvc --locked
 
   # GUI 기능을 끈 빌드와 테스트를 검사한다. 같은 러너에서 GUI 단위 테스트도 실행한다.
   check-headless:

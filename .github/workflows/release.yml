@@ -121,7 +121,7 @@ jobs:
     needs: create-release
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: [win-arm64]
-    # build-check build-windows-arm64 대리 실측 최대 36.3분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # build-check build-windows-arm64(2026-11-30 제거) 대리 실측 최대 36.3분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@v4
