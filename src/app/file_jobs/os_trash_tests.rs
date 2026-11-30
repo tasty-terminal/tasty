@@ -123,6 +123,29 @@ fn a_folder_link_replaced_by_a_new_link_to_the_same_folder_is_trashed() {
     assert_eq!(std::fs::read_link(&link).expect("the new link"), folder);
 }
 
+/// 시험이 링크 폴더를 거친 경로로 남기라고 표시해도, 작업이 정규화한 경로로 같은 항목을 보내면 대역은 그
+/// 항목을 남긴다. macOS 의 임시 폴더(`/var` → `/private/var`)와 정규화한 복사 목적지가 이 꼴이다.
+#[cfg(unix)]
+#[test]
+fn a_mark_through_a_linked_folder_holds_for_the_canonical_path() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let real = root.path().join("real");
+    std::fs::create_dir(&real).expect("mkdir");
+    let alias = root.path().join("alias");
+    std::os::unix::fs::symlink(&real, &alias).expect("symlink");
+    let (trashed, copy) = (a_file(&real, "a.txt"), a_file(&real, "b.txt"));
+    let shared = Shared::fixed(Choice::KeepBoth);
+    shared.keep_on_trash(&alias.join("a.txt"));
+    shared.keep_on_trash(&alias.join("b.txt"));
+    let report = run_trash(&shared, std::slice::from_ref(&trashed));
+    assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
+    assert_eq!(report.failed[0].reason, Reason::StillThere);
+    let undone = run_undo(&shared, &[copy_of(&copy)]);
+    assert_eq!((undone.done, undone.failed.len()), (0, 1), "{undone:?}");
+    assert_eq!(undone.failed[0].reason, Reason::StillThere);
+    assert!(trashed.exists() && copy.exists());
+}
+
 /// 다시 볼 항목은 그 항목을 읽은 경로(부모를 정규화하고 이름을 붙인 경로)로 휴지통에 보낸다. 휴지통이 받은
 /// 경로와 성공 뒤 다시 읽는 경로가 같다. 되돌리기도 같다.
 #[test]
