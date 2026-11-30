@@ -28,11 +28,28 @@ struct Served1 {
 
 /// `handle_connection` 을 실제 소켓 쌍 위에서 돌린다. 요청 큐와 스트림 수신 측을 함께 돌려준다.
 fn serve() -> Served1 {
+    serve_after_arrival(&[])
+}
+
+/// `sent` 를 먼저 보내고 그 바이트가 모두 서버 소켓에 도착한 뒤에 `handle_connection` 을 돌린다.
+fn serve_after_arrival(sent: &[u8]) -> Served1 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let client =
+    let mut client =
         std::net::TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
     client.set_read_timeout(Some(WAIT)).expect("timeout");
     let (server_side, _) = listener.accept().expect("accept");
+    if !sent.is_empty() {
+        client.write_all(sent).expect("send");
+        server_side.set_nonblocking(true).expect("nonblocking");
+        let mut peeked = vec![0u8; sent.len()];
+        assert!(
+            tasty_utils::test_wait::holds_by(std::time::Instant::now() + WAIT, || matches!(
+                server_side.peek(&mut peeked),
+                Ok(n) if n == sent.len()
+            )),
+            "the sent bytes did not all reach the server socket"
+        );
+    }
     let stats = Arc::new(ConnectionStats::default());
     let slot = ConnectionSlot::try_acquire(&stats, &AtomicBool::new(false)).expect("seat");
     let (cmd_tx, cmd_rx) = mpsc::channel();
@@ -191,6 +208,21 @@ fn text_shaped_like_a_request_line_gets_a_refusal_reply() {
     for first in ["hello world HTTP-ish\n", "say hello HTTP/1.1x\n"] {
         assert_refused_with_one_line(first);
     }
+}
+
+/// 거절한 연결은 상대가 이미 보낸 바이트를 비운 뒤 닫는다. 연결 읽기 버퍼보다 많은 바이트가 수신 큐에
+/// 남아 있어도 거절 응답 뒤 연결 재설정이 아니라 EOF 로 끝나야 한다.
+#[test]
+fn a_refused_first_line_discards_what_followed_before_closing() {
+    let mut sent = b"hello there\n".to_vec();
+    sent.resize(sent.len() + 32 * 1024, b'x');
+    let mut s = serve_after_arrival(&sent);
+    let got = read_until_eof(&mut s.client);
+    let text = String::from_utf8(got).expect("utf-8");
+    let resp: JsonRpcResponse =
+        serde_json::from_str(text.lines().next().expect("one refusal line")).expect("JSON line");
+    assert_eq!(resp.error.expect("error response").code, -32700);
+    assert_ended_with_nothing_run(&s);
 }
 
 #[test]
