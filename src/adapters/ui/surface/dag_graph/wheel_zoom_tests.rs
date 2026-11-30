@@ -153,6 +153,39 @@ fn assert_scaled_about(before: &[Rect], after: &[Rect], anchor: Pos2, k: f32, wh
     }
 }
 
+/// macOS에서 egui-winit이 Cmd를 넣는 꼴. Ctrl은 눌리지 않았다.
+fn mac_cmd() -> Modifiers {
+    Modifiers {
+        mac_cmd: true,
+        command: true,
+        ..Modifiers::default()
+    }
+}
+
+/// Given 자동 맞춤된 그래프, When macOS 꼴 수정자(Cmd, Ctrl 아님)로 휠을 위로 한 노치 돌리면, Then Ctrl+휠과
+/// 같이 그래프가 포인터 기준으로 한 단계 커진다.
+#[test]
+fn a_cmd_wheel_notch_on_macos_zooms_one_step() {
+    crate::i18n::init("en");
+    let ctx = egui::Context::default();
+    let mut view = two_node_view();
+    let (at, start) = settled(&ctx, &mut view);
+    let zoomed = frame(
+        &ctx,
+        &mut view,
+        at,
+        mac_cmd(),
+        vec![wheel(MouseWheelUnit::Line, 1.0, mac_cmd())],
+    );
+    assert_scaled_about(
+        &start,
+        &zoomed,
+        at,
+        1.0 + GRAPH_ZOOM_STEP,
+        "Cmd+휠 위 한 노치",
+    );
+}
+
 /// Given 자동 맞춤된 그래프, When 카드 위에서 Ctrl+휠을 위로 한 노치 돌리면, Then 그래프가 한 단계(10%) 커지고
 /// 포인터 밑 지점은 그 자리에 남는다. 입력 없는 뒤 프레임에서는 더 바뀌지 않는다. 아래로 한 노치는 되돌린다.
 /// 키를 뗀 일반 휠은 크기를 바꾸지 않고 그래프를 옮긴다.

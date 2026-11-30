@@ -1,5 +1,6 @@
 //! 작업 DAG 팝업의 크기 조절. 목록과 상세에서 테두리를 끌면 잡은 변이 놓은 포인터 자리로 오고, 크기는 같은
 //! 인스턴스 안에서 이어지며 다시 열면 기본 크기다. 판정은 `debug.host_popup.list`가 읽는 것과 같은 팝업 사각형이다.
+//! 상세 캔버스 밖(back bar·팝업 밖·캔버스를 가린 상위 팝업)의 Ctrl+휠이 배율을 바꾸지 않는지도 같은 틀로 본다.
 
 use super::{DAG_LIST_POPUP_ID, DagListState, DrillDownView, back_to_list};
 use crate::adapters::ui::popup::{PopupPayload, defs};
@@ -400,6 +401,100 @@ fn an_expanded_popup_grows_to_the_window_edge() {
     assert!(
         state.popups.instance(iid).expect("열림").expanded(),
         "펼친 채다"
+    );
+}
+
+/// `at`에서 Ctrl+휠을 위로 한 노치 돌리고 몇 프레임 그린 뒤 상세 캔버스 배율.
+fn zoom_after_ctrl_wheel(
+    ctx: &egui::Context,
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    at: egui::Pos2,
+) -> f32 {
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..Default::default()
+    };
+    frame(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
+    // 한 노치는 앱이 쓰는 런타임 설정값만큼의 점 단위로 보낸다.
+    let notch = ctx.options(|o| o.line_scroll_speed);
+    frame(
+        ctx,
+        state,
+        engine,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, notch),
+            modifiers: ctrl,
+        }],
+    );
+    for _ in 0..4 {
+        frame(ctx, state, engine, Vec::new());
+    }
+    dag(state).graph.canvas.zoom
+}
+
+/// Given 그래프를 그리는 상세 화면, When back bar 위·팝업 밖·캔버스를 가린 상위 팝업 위에서 Ctrl+휠을 돌리면,
+/// Then 캔버스 배율이 그대로다. 대조로 캔버스 위 Ctrl+휠은 배율을 바꾼다.
+#[test]
+fn ctrl_wheel_off_the_canvas_leaves_the_zoom() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let iid = open(&mut state, PopupScope::Window);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut state, &read, Vec::new());
+    set_payload(&mut state, detail_payload);
+    for _ in 0..3 {
+        frame(&ctx, &mut state, &read, Vec::new());
+    }
+    let rect = popup_rect(&state);
+    let content = state.popups.instance(iid).expect("열림").content_rect();
+    let start = dag(&state).graph.canvas.zoom;
+
+    let bar = content.min + egui::vec2(120.0, 12.0);
+    assert_eq!(
+        zoom_after_ctrl_wheel(&ctx, &mut state, &read, bar),
+        start,
+        "back bar 위 Ctrl+휠이 배율을 바꿨다"
+    );
+    let outside = rect.max + egui::vec2(40.0, 40.0);
+    assert_eq!(
+        zoom_after_ctrl_wheel(&ctx, &mut state, &read, outside),
+        start,
+        "팝업 밖 Ctrl+휠이 배율을 바꿨다"
+    );
+    let canvas = rect.center();
+    let zoomed = zoom_after_ctrl_wheel(&ctx, &mut state, &read, canvas);
+    assert!(
+        zoomed > start,
+        "대조: 캔버스 위 Ctrl+휠은 키운다 {start} → {zoomed}"
+    );
+
+    state.popups.open_request(
+        &crate::intent::OpenRequest::new("notifications", PopupScope::Window)
+            .at(canvas)
+            .focused(),
+        true,
+    );
+    frame(&ctx, &mut state, &read, Vec::new());
+    frame(&ctx, &mut state, &read, Vec::new());
+    let cover = state
+        .popups
+        .visible_rect("notifications")
+        .expect("상위 팝업");
+    let body = egui::Rect::from_min_max(content.min + egui::vec2(0.0, 40.0), content.max);
+    let overlap = cover.intersect(body);
+    assert!(overlap.is_positive(), "준비: 상위 팝업이 캔버스를 가린다");
+    assert_eq!(
+        zoom_after_ctrl_wheel(&ctx, &mut state, &read, overlap.center()),
+        zoomed,
+        "캔버스를 가린 상위 팝업 위 Ctrl+휠이 배율을 바꿨다"
     );
 }
 
