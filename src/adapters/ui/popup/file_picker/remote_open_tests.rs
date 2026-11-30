@@ -289,6 +289,19 @@ fn an_open_picker_badge_follows_its_mirror_location_every_frame() {
     assert!(!has(&texts, "from-the-listing"), "{texts:?}");
 }
 
+/// 응답 대기 시간을 이미 넘긴 조회 시작 시각. Windows의 Instant 기준은 부팅 시각이라 가동 시간보다 긴 값을
+/// 빼면 패닉하므로 checked_sub로 빼고, 뺄 수 없으면 시험이 만든 기준 시각에서 그만큼 기다린 뒤 그 기준을 쓴다.
+fn timed_out_sent_at() -> std::time::Instant {
+    let ago = file_picker::LIST_DIR_SOFT_TIMEOUT + std::time::Duration::from_secs(1);
+    std::time::Instant::now()
+        .checked_sub(ago)
+        .unwrap_or_else(|| {
+            let base = std::time::Instant::now();
+            std::thread::sleep(ago);
+            base
+        })
+}
+
 /// 첫 조회가 끊기거나(오류 응답) 시간을 넘겨도 배지는 남는다.
 #[test]
 fn the_host_badge_stays_when_the_first_listing_fails_or_times_out() {
@@ -300,7 +313,7 @@ fn the_host_badge_stays_when_the_first_listing_fails_or_times_out() {
         if timed_out {
             f.data().load = FpLoadState::Loading {
                 request_id: 1,
-                sent_at: std::time::Instant::now() - std::time::Duration::from_secs(3600),
+                sent_at: timed_out_sent_at(),
             };
         } else {
             f.answer_the_first_listing_with_an_error("connection reset by peer");
