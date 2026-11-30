@@ -1554,6 +1554,7 @@ fn multi_window_owner_routing() {
 /// 창이 둘일 때 라우터는 어느 창에도 없는 `workspace`를 포커스 창으로 보낸다. `terminal.tree`는 그 요청을
 /// -32602로 거절하고, 포커스 창의 registry를 정리하지 않는다. 닫힌 소유 자식의 기록이 저장 파일에 남는지로
 /// 확인하고, 같은 기록이 받아들인 요청 뒤에는 지워지는지로 관측이 유효한지 대조한다.
+/// 자식은 adopt로 등록한다. spawn으로 만든 자식은 탭을 닫을 때 registry에서 바로 빠져 기록이 남지 않는다.
 #[cfg(feature = "gui")]
 #[test]
 fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
@@ -1561,25 +1562,31 @@ fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
     let tasty = common::shared();
     let ws = tasty.create_workspace("e2e-tree-missing-ws");
     tasty.wait_for_shell(ws.surface_id);
+    // 자식이 없는 External 키. 기준이 External이면 라우터는 workspace로 창을 고른다.
     let key = "codex:e2e-tree-missing-ws";
 
-    // 포커스 창의 workspace에 External 키 아래 자식을 하나 띄운 뒤 그 탭을 닫는다.
-    let spawned = tasty.call(
-        "terminal.spawn",
-        json!({ "parent_external": key, "workspace": ws.id.to_string() }),
-    );
-    let kid = spawned["child_surface_id"].as_u64().unwrap_or_else(|| {
-        panic!("terminal.spawn 응답에 child_surface_id가 있어야 한다: {spawned}")
-    });
+    // 포커스 창의 workspace에 탭을 하나 더 열어 첫 surface의 자식으로 adopt한 뒤 그 탭을 닫는다.
     let pane = tasty.first_pane_id_in_workspace(ws.id);
-    let kid_tab = tasty.call("tab.list", json!({ "pane_id": pane }))["tabs"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .find(|t| t["surface_id"].as_u64() == Some(kid))
-        .and_then(|t| t["id"].as_u64())
-        .unwrap_or_else(|| panic!("자식 {kid}의 탭을 pane {pane}에서 찾지 못했다"));
+    let tab_surfaces = |tasty: &common::TastyInstance| -> Vec<(u64, u64)> {
+        tasty.call("tab.list", json!({ "pane_id": pane }))["tabs"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| Some((t["id"].as_u64()?, t["surface_id"].as_u64()?)))
+            .collect()
+    };
+    let before = tab_surfaces(tasty);
+    tasty.call("tab.create", json!({ "pane_id": pane }));
+    let (kid_tab, kid) = tab_surfaces(tasty)
+        .into_iter()
+        .find(|tab| !before.contains(tab))
+        .expect("tab.create 뒤 새 탭의 surface가 있어야 한다");
+    tasty.wait_for_shell(kid);
+    tasty.call(
+        "terminal.adopt",
+        json!({ "surface": ws.surface_id, "target": kid }),
+    );
 
     let registry = tasty.tasty_home().join("child-terminals.json");
     let recorded = || -> bool {
@@ -1589,7 +1596,7 @@ fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
         let Ok(file) = serde_json::from_str::<serde_json::Value>(&text) else {
             return false;
         };
-        file["external_children"][key]
+        file["children"][ws.surface_id.to_string()]
             .as_array()
             .is_some_and(|list| {
                 list.iter()
@@ -1610,6 +1617,17 @@ fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
     let win_id = create_resp["window_id"]
         .as_u64()
         .expect("window.create 성공 응답에 window_id 가 있어야 한다");
+    // 단정이 실패해도 둘째 창이 남아 뒤 시나리오를 깨지 않도록 닫는다. 정상 경로는 아래에서 닫힘까지 본다.
+    struct CloseWindow<'a>(&'a common::TastyInstance, u64);
+    impl Drop for CloseWindow<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                // 이미 실패한 시험의 정리라 닫기 응답으로 판정하지 않는다. 원래 panic을 가리지 않는다.
+                let _ = self.0.call_raw("window.close", json!({ "id": self.1 }));
+            }
+        }
+    }
+    let _close_on_panic = CloseWindow(tasty, win_id);
     #[cfg(target_os = "linux")]
     wait_x11_window_viewable(win_id);
 
