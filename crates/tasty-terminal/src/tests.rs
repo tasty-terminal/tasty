@@ -1781,6 +1781,9 @@ fn snapshot_as_vt_clears_modes_the_server_turned_off_on_resync() {
     mirror.feed_bytes(&server.snapshot_as_vt());
     assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::AllMotion);
     assert!(mirror.sgr_mouse());
+    assert!(mirror.focus_tracking());
+    assert!(mirror.bracketed_paste());
+    assert!(mirror.application_cursor_keys());
     assert!(!mirror.cursor_visible());
 
     server
