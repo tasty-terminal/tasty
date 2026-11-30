@@ -407,8 +407,9 @@ const FILTER_MEMORY_ID: &str = "port_scanner.filter";
 /// (apply-on-confirm draft). Seeded from `visible_states` when the dropdown
 /// opens; committed via `SetVisibleStates` on Apply.
 const STATE_FILTER_DRAFT_ID: &str = "port_scanner.state_filter_draft";
-/// egui popup id for the state-filter dropdown. Used both to open/toggle the
-/// `popup_above_or_below_widget` and for the Escape guard's open check.
+/// egui popup id for the state-filter dropdown. Used to open/toggle the
+/// `popup_below_widget_unfocused` popover, and read by the Escape guard's and
+/// `hover_text`'s open checks.
 const STATE_FILTER_POPUP_ID: &str = "port_scanner.state_filter_popup";
 /// egui popup id for the column-chooser dropdown (`draw_column_chooser`).
 const COLUMN_CHOOSER_POPUP_ID: &str = "port_scanner.columns_chooser";
@@ -4254,7 +4255,7 @@ mod tests {
         assert_eq!(
             probe.tips_shown(),
             [false; 8],
-            "상태 필터가 열린 동안 머리 버튼·PID·별·잘린 글자 tooltip 이 그려진다(순서는 tips_shown)"
+            "상태 필터가 열린 동안 머리 버튼·PID·별·잘린 글자 tooltip 은 그리지 않아야 한다(순서는 tips_shown)"
         );
         assert!(open(&probe), "hover 만으로 상태 필터가 닫히지 않는다");
         probe.frame(vec![key_press(egui::Key::Escape, egui::Modifiers::NONE)]);
@@ -4262,7 +4263,7 @@ mod tests {
         assert_eq!(
             probe.tips_shown(),
             [true; 8],
-            "상태 필터를 닫은 뒤 머리 버튼·PID·별·잘린 글자 tooltip 이 다시 보이지 않는다(순서는 tips_shown)"
+            "상태 필터를 닫은 뒤 머리 버튼·PID·별·잘린 글자 tooltip 이 다시 보여야 한다(순서는 tips_shown)"
         );
     }
 }
