@@ -602,7 +602,7 @@ fn pre_push_delegates_to_the_remote_extension_and_checks_its_results() {
     );
     // 스크립트가 일찍 끝나 경우를 건너뛰지 않았는지 통과 줄 수로 본다.
     let passed = stdout.lines().filter(|l| l.starts_with("ok   ")).count();
-    assert!(passed >= 32, "통과한 경우가 {passed}개뿐이다:\n{stdout}");
+    assert!(passed >= 42, "통과한 경우가 {passed}개뿐이다:\n{stdout}");
 }
 
 /// 역병합·승격 merge 커밋만 허용하는 판정을 일회용 저장소의 실제 `git merge` 로 확인한다.

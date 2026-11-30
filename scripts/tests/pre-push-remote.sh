@@ -92,12 +92,28 @@ for sha in "$@"; do
     [ "$FAKE_MODE" = other-tip ] && mine="$(printf '%s\n' "$mine" | awk -v t="$sha" '{ $4 = t; print }')"
     fail_args="${FAKE_FAIL_ARGS:-}"
     [ "$FAKE_MODE" = fail-second ] && [ "$i" = 2 ] && fail_args='clippy --workspace --all-targets -- -D warnings'
-    if [ -n "$mine" ]; then
-        res="$(cd "$slot" && printf '%s\n' "$mine" | FAKE_CALLS="$FAKE_DIR/remote-calls" FAKE_FAIL_ARGS="$fail_args" PRE_PUSH_REQUEST_ID="$req" bash .githooks/pre-push "$remote" "$url" 2>/dev/null | grep -E "^PRE_PUSH_(ITEM|RESULT) req=$req ")"
-    else
-        res="$(cd "$slot" && FAKE_CALLS="$FAKE_DIR/remote-calls" FAKE_FAIL_ARGS="$fail_args" PRE_PUSH_REQUEST_ID="$req" bash .githooks/pre-push < /dev/null 2>/dev/null | grep -E "^PRE_PUSH_(ITEM|RESULT) req=$req ")"
-    fi
+    # $1 묶음(빈 값이면 전체), $2 cargo 실패 인자. 그 커밋의 훅을 돌려 이번 요청의 결과 줄만 낸다.
+    run_slot() {
+        if [ -n "$mine" ]; then
+            (cd "$slot" && printf '%s\n' "$mine" | FAKE_CALLS="$FAKE_DIR/remote-calls" FAKE_FAIL_ARGS="$2" PRE_PUSH_ITEM_GROUP="$1" PRE_PUSH_REQUEST_ID="$req" bash .githooks/pre-push "$remote" "$url" 2>/dev/null | grep -E "^PRE_PUSH_(ITEM|RESULT) req=$req ")
+        else
+            (cd "$slot" && FAKE_CALLS="$FAKE_DIR/remote-calls" FAKE_FAIL_ARGS="$2" PRE_PUSH_ITEM_GROUP="$1" PRE_PUSH_REQUEST_ID="$req" bash .githooks/pre-push < /dev/null 2>/dev/null | grep -E "^PRE_PUSH_(ITEM|RESULT) req=$req ")
+        fi
+    }
     case "$FAKE_MODE" in
+        split*)
+            nocompile="$(run_slot nocompile '' || true)"
+            compile="$(run_slot compile "$fail_args" || true)"
+            res="$(printf '%s\n%s\n' "$nocompile" "$compile")"
+            ;;
+        *) res="$(run_slot '' "$fail_args" || true)" ;;
+    esac
+    case "$FAKE_MODE" in
+        split-missing) res="$nocompile" ;;
+        split-dup) res="$(printf '%s\n%s\n%s\n' "$nocompile" "$nocompile" "$compile")" ;;
+        split-mixed) res="$(printf '%s\n%s\n' "$(run_slot '' '' || true)" "$nocompile")" ;;
+        split-wrong) res="$(printf '%s\n' "$res" | sed 's/ group=nocompile id=B.18 / group=compile id=B.18 /')" ;;
+        split-tree) res="$(printf '%s\n' "$res" | sed -E "/ group=compile tree=/s/ tree=[0-9a-f]+ / tree=$FAKE_OTHER_TREE /")" ;;
         other-sha) res="$(printf '%s\n' "$res" | sed "s/sha=$sha/sha=$FAKE_OTHER/")" ;;
         drop-item) res="$(printf '%s\n' "$res" | grep -v ' id=B.10 ')" ;;
         swap-items) res="$(printf '%s\n' "$res" | sed -e 's/ id=B.12 / id=TMP /' -e 's/ id=B.13 / id=B.12 /' -e 's/ id=TMP / id=B.13 /')" ;;
@@ -107,7 +123,7 @@ for sha in "$@"; do
         other-tree) res="$(printf '%s\n' "$res" | sed -E "s/ tree=[0-9a-f]+ / tree=$FAKE_OTHER_TREE /")" ;;
         items-field) res="$(printf '%s\n' "$res" | sed -E 's/ items=[0-9]+ / items=1 /')" ;;
         duplicate) res="$(printf '%s\n%s\n' "$res" "$(printf '%s\n' "$res" | grep '^PRE_PUSH_RESULT ')")" ;;
-        extra-sha) res="$(printf '%s\nPRE_PUSH_ITEM req=%s sha=%s id=B.11 rc=0\n' "$res" "$req" "$FAKE_OTHER")" ;;
+        extra-sha) res="$(printf '%s\nPRE_PUSH_ITEM req=%s sha=%s group=all id=B.11 rc=0\n' "$res" "$req" "$FAKE_OTHER")" ;;
         garbage) res="$(printf '%s\nPRE_PUSH_RESULT garbage\n' "$res")" ;;
         no-file) rm -f "$out"; exit 0 ;;
         first-only) [ "$i" = 2 ] && res="" ;;
@@ -226,6 +242,29 @@ git -C "$repo" config tasty.prePushRemote required
 expect 1 "$(run_push ok '')" "tasty.prePushRemote=required인데 확장이 없으면 거절"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "필수 표지에서 검사가 돌았다"
 git -C "$repo" config --unset tasty.prePushRemote
+mv "$fixture/ext.saved" "$ext"
+
+# 8. 묶음: 확장은 nocompile·compile을 따로 돌려도 된다. 둘이 모두 맞을 때만 통과하고, 묶음 선택은 맡긴 실행에서만 받는다.
+expect 0 "$(run_push split '')" "두 묶음 결과가 모두 맞으면 통과"
+[ "$(lines "$fixture/remote-calls")" = 16 ] || bad "두 묶음의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(16이어야 한다)"
+[ "$(lines "$FAKE_CALLS")" = 0 ] || bad "두 묶음 위임에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
+expect 1 "$(run_push split-missing '')" "compile 묶음 결과가 빠지면 거절"
+expect 1 "$(run_push split-dup '')" "같은 묶음 결과가 두 번이면 거절"
+expect 1 "$(run_push split-mixed '')" "전체 결과와 묶음 결과가 섞이면 거절"
+expect 1 "$(run_push split-wrong '')" "다른 묶음의 항목이 들어 있으면 거절"
+expect 1 "$(run_push split-tree '')" "한 묶음만 트리가 다르면 거절"
+expect 1 "$(run_push split 'clippy --workspace --all-targets -- -D warnings')" "compile 묶음 검사가 실패하면 거절"
+mv "$ext" "$fixture/ext.saved"
+rc=0
+: > "$FAKE_CALLS"
+(cd "$repo" && printf '%s\n' "$refs" | PRE_PUSH_ITEM_GROUP=nocompile bash .githooks/pre-push origin unused > "$fixture/out" 2>&1) || rc=$?
+expect 1 "$rc" "맡긴 실행이 아닌데 묶음을 고르면 거절"
+[ "$(lines "$FAKE_CALLS")" = 0 ] || bad "묶음 선택을 거절했는데 검사가 돌았다: $(cat "$FAKE_CALLS")"
+rc=0
+(cd "$repo" && PRE_PUSH_REQUEST_ID=0123456789abcdef0123456789abcdef PRE_PUSH_ITEM_GROUP=fast bash .githooks/pre-push < /dev/null > "$fixture/out" 2>&1) || rc=$?
+expect 1 "$rc" "모르는 묶음 이름은 거절"
+grep -q 'nocompile이나 compile' "$fixture/out" || bad "모르는 묶음 거절 이유가 없다"
+[ "$(lines "$FAKE_CALLS")" = 0 ] || bad "모르는 묶음인데 검사가 돌았다: $(cat "$FAKE_CALLS")"
 mv "$fixture/ext.saved" "$ext"
 
 if [ "$fails" -ne 0 ]; then

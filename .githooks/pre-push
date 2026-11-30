@@ -61,6 +61,23 @@ if [ -n "${PRE_PUSH_REQUEST_ID:-}" ]; then
     REQUEST_ID="$PRE_PUSH_REQUEST_ID"
 fi
 
+# 원격 확장이 컴파일 없는 검사와 컴파일하는 검사를 다른 자리에서 돌릴 때 고르는 묶음(nocompile·compile).
+# 맡긴 실행에서만 받는다. 맡긴 쪽 훅은 두 묶음의 결과를 모두 받아야 통과시키므로 검사를 줄이는 값이 아니다.
+ITEM_GROUP=all
+if [ -n "${PRE_PUSH_ITEM_GROUP:-}" ]; then
+    if [ "$REQUEST_ID" = none ]; then
+        red "PRE_PUSH_ITEM_GROUP은 원격 확장이 맡긴 실행(PRE_PUSH_REQUEST_ID가 있을 때)에서만 받습니다."
+        exit 1
+    fi
+    case "$PRE_PUSH_ITEM_GROUP" in
+        nocompile | compile) ITEM_GROUP="$PRE_PUSH_ITEM_GROUP" ;;
+        *)
+            red "PRE_PUSH_ITEM_GROUP은 nocompile이나 compile이어야 합니다: $PRE_PUSH_ITEM_GROUP"
+            exit 1
+            ;;
+    esac
+fi
+
 # 작업 트리가 커밋과 같은지 본다. 1 같음, 0 다름, unknown 조회 실패.
 # 무시 파일(빌드 캐시 등)은 허용한다. 추적·미추적 변경, 인덱스 플래그, 미병합, sparse checkout은 다름이다.
 worktree_clean() {
@@ -108,10 +125,10 @@ START_CLEAN="$(worktree_clean)"
 print_result_lines() {
     local entry
     for entry in "${ITEM_RESULTS[@]}"; do
-        printf 'PRE_PUSH_ITEM req=%s sha=%s id=%s rc=%s\n' "$REQUEST_ID" "$START_SHA" "${entry% *}" "${entry#* }"
+        printf 'PRE_PUSH_ITEM req=%s sha=%s group=%s id=%s rc=%s\n' "$REQUEST_ID" "$START_SHA" "$ITEM_GROUP" "${entry% *}" "${entry#* }"
     done
-    printf 'PRE_PUSH_RESULT req=%s sha=%s tree=%s hook=%s refs=%s clean=%s after=%s items=%s rc=%s\n' \
-        "$REQUEST_ID" "$START_SHA" "$START_TREE" "$HOOK_BLOB" "$(refs_digest "$PUSH_REFS")" \
+    printf 'PRE_PUSH_RESULT req=%s sha=%s group=%s tree=%s hook=%s refs=%s clean=%s after=%s items=%s rc=%s\n' \
+        "$REQUEST_ID" "$START_SHA" "$ITEM_GROUP" "$START_TREE" "$HOOK_BLOB" "$(refs_digest "$PUSH_REFS")" \
         "$START_CLEAN" "$(worktree_unchanged)" "${#ITEM_RESULTS[@]}" "$FAIL"
 }
 
@@ -266,26 +283,33 @@ root_lib_source_guards() {
 # B.9 뒤에 도는 검사 목록이다. 한 줄이 "ID|진행·요약 제목|함수"이고 이 순서로 실행한다.
 # 제목에는 |를 쓰지 않는다.
 BUILD_ITEMS=(
-    "B.11|판정기 빌드|item_judges"
-    "B.12|파일 SLOC|item_file_size"
-    "B.13|동결 총합 래칫|item_frozen_sum"
-    "B.14|Intent 규율|item_intent"
-    "B.15|근거 없는 allow 래칫|item_allow_reason"
-    "B.16|공용 순회 래칫|item_shared_walk"
-    "B.17|구조 writer 래칫|item_core_writer"
-    "B.18|셸 자산|item_shell_assets"
-    "B.19|cargo fmt --check|fmt_check_all"
-    "B.4|cargo clippy --workspace --all-targets -- -D warnings|item_clippy"
-    "B.8|cargo check --workspace --release --locked|item_release_check"
-    "B.6|cargo check --no-default-features|item_headless_check"
-    "B.7|cargo test -p tasty-doc-guards|doc_guards_with_design_source"
-    "B.10|cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::|root_lib_source_guards"
+    "B.11|판정기 빌드|item_judges|compile"
+    "B.12|파일 SLOC|item_file_size|compile"
+    "B.13|동결 총합 래칫|item_frozen_sum|compile"
+    "B.14|Intent 규율|item_intent|compile"
+    "B.15|근거 없는 allow 래칫|item_allow_reason|compile"
+    "B.16|공용 순회 래칫|item_shared_walk|compile"
+    "B.17|구조 writer 래칫|item_core_writer|compile"
+    "B.18|셸 자산|item_shell_assets|nocompile"
+    "B.19|cargo fmt --check|fmt_check_all|nocompile"
+    "B.4|cargo clippy --workspace --all-targets -- -D warnings|item_clippy|compile"
+    "B.8|cargo check --workspace --release --locked|item_release_check|compile"
+    "B.6|cargo check --no-default-features|item_headless_check|compile"
+    "B.7|cargo test -p tasty-doc-guards|doc_guards_with_design_source|compile"
+    "B.10|cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::|root_lib_source_guards|compile"
 )
+
+# 묶음 $2(all·nocompile·compile)에 드는 행인지 본다. B.12~B.17은 B.11이 빌드한 판정기를 읽으므로 compile이다.
+# B.9(플러그인 버전)는 이 목록 밖이고 컴파일하지 않으므로 nocompile에 든다.
+item_in_group() {
+    [ "$2" = all ] || [ "${1##*|}" = "$2" ]
+}
 
 run_build_items() {
     local item id title fn
     for item in "${BUILD_ITEMS[@]}"; do
-        IFS='|' read -r id title fn <<< "$item"
+        item_in_group "$item" "$ITEM_GROUP" || continue
+        IFS='|' read -r id title fn _ <<< "$item"
         run_check "$id" "$title" "$fn"
     done
 }
@@ -369,11 +393,15 @@ $NORM_REFS
 REFS
 }
 
-# ref 줄이 있는 커밋은 B.9부터, 없는 커밋(직접 실행·삭제만)은 빌드 항목만 기대한다.
+# 커밋 $1의 묶음 $2에서 기대하는 검사 ID. ref 줄이 있는 커밋은 B.9부터(all·nocompile),
+# 없는 커밋(직접 실행·삭제만)은 빌드 항목만 기대한다.
 expected_items_for() {
     local item ids=""
-    [ -z "$(refs_of "$1")" ] || ids="B.9"
+    if [ "$2" != compile ] && [ -n "$(refs_of "$1")" ]; then
+        ids="B.9"
+    fi
     for item in "${BUILD_ITEMS[@]}"; do
+        item_in_group "$item" "$2" || continue
         ids="${ids:+$ids }${item%%|*}"
     done
     printf '%s\n' "$ids"
@@ -384,8 +412,8 @@ HEX_ID='[0-9a-f]{40}([0-9a-f]{24})?'
 # 결과 파일의 모든 줄이 이번 요청의 올바른 줄이고 요청한 커밋에 속하는지 본다.
 verify_result_file_lines() {
     local file="$1" line n=0 sha seen ok
-    local item_re="^PRE_PUSH_ITEM req=$REQUEST_ID sha=($HEX_ID) id=[A-Z]\.[0-9]+ rc=[0-9]+\$"
-    local result_re="^PRE_PUSH_RESULT req=$REQUEST_ID sha=($HEX_ID) tree=$HEX_ID hook=$HEX_ID refs=($HEX_ID|none) clean=(1|0|unknown) after=(1|0|unknown) items=[0-9]+ rc=[0-9]+\$"
+    local item_re="^PRE_PUSH_ITEM req=$REQUEST_ID sha=($HEX_ID) group=(all|nocompile|compile) id=[A-Z]\.[0-9]+ rc=[0-9]+\$"
+    local result_re="^PRE_PUSH_RESULT req=$REQUEST_ID sha=($HEX_ID) group=(all|nocompile|compile) tree=$HEX_ID hook=$HEX_ID refs=($HEX_ID|none) clean=(1|0|unknown) after=(1|0|unknown) items=[0-9]+ rc=[0-9]+\$"
     while IFS= read -r line || [ -n "$line" ]; do
         n=$((n + 1))
         if [[ "$line" =~ $item_re ]] || [[ "$line" =~ $result_re ]]; then
@@ -405,16 +433,28 @@ verify_result_file_lines() {
     done < "$file"
 }
 
-# 한 커밋의 결과를 대조한다. 어긋난 이유를 출력하고 1을 돌려준다.
+# 한 커밋의 결과 묶음을 본다. 결과 줄이 all 하나이거나 nocompile·compile 하나씩이어야 하고, 묶음마다 대조한다.
 verify_remote_result() {
-    local file="$1" sha="$2" lines count want_tree want_ids want_refs got_ids="" bad_rc=0 failed=""
+    local file="$1" sha="$2" groups group
+    groups="$(grep -E "^PRE_PUSH_RESULT req=$REQUEST_ID sha=$sha " "$file" | awk '{ print $4 }' | LC_ALL=C sort | tr '\n' ' ' || true)"
+    case "$groups" in
+        "group=all ") group=all ;;
+        "group=compile group=nocompile ") group="nocompile compile" ;;
+        *)
+            echo "$sha: 결과 줄 묶음이 [${groups% }]이다(all 하나이거나 nocompile·compile 하나씩이어야 한다)."
+            return 1
+            ;;
+    esac
+    for groups in $group; do
+        verify_group_result "$file" "$sha" "$groups" || return 1
+    done
+}
+
+# 한 커밋의 한 묶음 결과를 대조한다. 어긋난 이유를 출력하고 1을 돌려준다.
+verify_group_result() {
+    local file="$1" sha="$2" group="$3" lines want_tree want_ids want_refs got_ids="" bad_rc=0 failed=""
     local field tree="" hook="" refs="" clean="" after="" items="" rc="" tag id item_rc
-    lines="$(grep -E "^PRE_PUSH_RESULT req=$REQUEST_ID sha=$sha " "$file" || true)"
-    count="$(printf '%s' "$lines" | grep -c '^' || true)"
-    if [ "$count" -ne 1 ]; then
-        echo "$sha: 결과 줄이 ${count}개다(1개여야 한다)."
-        return 1
-    fi
+    lines="$(grep -E "^PRE_PUSH_RESULT req=$REQUEST_ID sha=$sha group=$group " "$file" || true)"
     for field in $lines; do
         case "$field" in
             tree=*) tree="${field#tree=}" ;;
@@ -428,23 +468,23 @@ verify_remote_result() {
     done
     want_tree="$(git --no-replace-objects rev-parse --verify -q "$sha^{tree}" 2>/dev/null)" || want_tree=""
     if [ -z "$want_tree" ] || [ "$tree" != "$want_tree" ]; then
-        echo "$sha: 검사한 트리($tree)가 push할 커밋의 트리(${want_tree:-읽지 못함})와 다르다."
+        echo "$sha($group): 검사한 트리($tree)가 push할 커밋의 트리(${want_tree:-읽지 못함})와 다르다."
         return 1
     fi
     if [ "$hook" != "$HOOK_BLOB" ]; then
-        echo "$sha: 원격이 돌린 훅($hook)이 지금 도는 훅($HOOK_BLOB)과 다르다."
+        echo "$sha($group): 원격이 돌린 훅($hook)이 지금 도는 훅($HOOK_BLOB)과 다르다."
         return 1
     fi
     want_refs="$(refs_digest "$(refs_of "$sha")")"
     if [ "$refs" != "$want_refs" ]; then
-        echo "$sha: 원격이 받은 ref 줄의 지문($refs)이 이번 push의 ref 줄 지문($want_refs)과 다르다."
+        echo "$sha($group): 원격이 받은 ref 줄의 지문($refs)이 이번 push의 ref 줄 지문($want_refs)과 다르다."
         return 1
     fi
     if [ "$clean" != 1 ] || [ "$after" != 1 ]; then
-        echo "$sha: 원격 작업 트리가 검사 전후로 커밋과 같지 않았다(clean=$clean after=$after)."
+        echo "$sha($group): 원격 작업 트리가 검사 전후로 커밋과 같지 않았다(clean=$clean after=$after)."
         return 1
     fi
-    while read -r tag _ field id item_rc; do
+    while read -r tag _ _ _ id item_rc; do
         [ "$tag" = PRE_PUSH_ITEM ] || continue
         got_ids="${got_ids:+$got_ids }${id#id=}"
         if [ "$item_rc" != rc=0 ]; then
@@ -452,19 +492,19 @@ verify_remote_result() {
             failed="${failed:+$failed }${id#id=}(${item_rc})"
         fi
     done <<ITEMS
-$(grep -E "^PRE_PUSH_ITEM req=$REQUEST_ID sha=$sha " "$file" || true)
+$(grep -E "^PRE_PUSH_ITEM req=$REQUEST_ID sha=$sha group=$group " "$file" || true)
 ITEMS
     if [ "$bad_rc" -ne 0 ] || [ "$rc" != 0 ]; then
-        echo "$sha: 실패한 검사가 있다(${failed:-항목 줄 모두 rc=0}, 결과 줄 rc=$rc). 위 원격 출력과 로그를 확인해 주세요."
+        echo "$sha($group): 실패한 검사가 있다(${failed:-항목 줄 모두 rc=0}, 결과 줄 rc=$rc). 위 원격 출력과 로그를 확인해 주세요."
         return 1
     fi
-    want_ids="$(expected_items_for "$sha")"
+    want_ids="$(expected_items_for "$sha" "$group")"
     if [ "$got_ids" != "$want_ids" ]; then
-        echo "$sha: 실행한 검사 [$got_ids]가 이 훅의 목록 [$want_ids]과 다르다."
+        echo "$sha($group): 실행한 검사 [$got_ids]가 이 훅의 목록 [$want_ids]과 다르다."
         return 1
     fi
     if [ "$items" != "$(wc -w <<< "$want_ids" | tr -d ' ')" ]; then
-        echo "$sha: 결과 줄의 검사 수($items)가 목록의 검사 수와 다르다."
+        echo "$sha($group): 결과 줄의 검사 수($items)가 목록의 검사 수와 다르다."
         return 1
     fi
 }
@@ -558,7 +598,9 @@ if [ "$ext_rc" -ne 1 ]; then
     exit 1
 fi
 
-if [ "$PUSH_INVOKED_BY_GIT" -eq 1 ]; then
+if [ "$ITEM_GROUP" = compile ]; then
+    printf '생략: 플러그인 버전 — compile 묶음(nocompile 묶음이 확인)\n' >> "$SUMMARY"
+elif [ "$PUSH_INVOKED_BY_GIT" -eq 1 ]; then
     run_check B.9 '플러그인 버전' check_published_plugin_version
     if [ "$FAIL" -ne 0 ]; then
         yellow '커밋 검사에 실패해 빌드 검사는 실행하지 않습니다.'
