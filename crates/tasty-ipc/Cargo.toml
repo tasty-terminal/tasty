@@ -21,6 +21,8 @@ tasty-memory = { path = "../tasty-memory" }
 tasty-telemetry = { path = "../tasty-telemetry" }
 tasty-agent = { path = "../tasty-agent" }
 tasty-attach-protocol = { path = "../tasty-attach-protocol" }
+# tasty-network v0.1.0. tasty-network 크레이트는 모두 같은 rev로 고정한다.
+tasty-net-frame = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
 tempfile = "3"
 
 [dev-dependencies]

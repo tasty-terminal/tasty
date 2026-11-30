@@ -260,7 +260,7 @@ mirror 키 입력은 서버 PTY에 그대로 들어가므로 수식키가 붙은
 
 attach 스트림은 **프레임 하나 = 상호작용 하나**(키 입력 · 리사이즈 요청 · 구조 op · 출력 delta)다. 그래서 프레임 단위 전송 지연이 그대로 체감 지연이 된다 — 본문·헤더를 나눠 쓰거나 Nagle을 켜면 전송 지연이 늘 수 있다.
 
-- **헤더와 payload를 한 버퍼로 보낸다** — `tasty_ipc::stream::write_frame` 이 `[tag][len][payload]` 를 한 버퍼에 합쳐 `write_all` 1 회로 보낸다. 헤더와 payload를 나눠 쓰면 Nagle과 delayed ACK 때문에 전송 지연이 생길 수 있다. write_all 호출 수가 실제 시스템 호출이나 TCP 세그먼트 수를 보장하지는 않는다. `crates/tasty-ipc` 의 유닛 테스트 `stream::tests::write_frame_emits_one_write_call` 이 시험 writer의 호출 횟수를 확인한다.
+- **헤더와 payload를 한 버퍼로 보낸다** — `tasty_ipc::stream::write_frame` 이 `[tag][len][payload]` 를 한 버퍼에 합쳐 `write_all` 1 회로 보낸다. 헤더와 payload를 나눠 쓰면 Nagle과 delayed ACK 때문에 전송 지연이 생길 수 있다. write_all 호출 수가 실제 시스템 호출이나 TCP 세그먼트 수를 보장하지는 않는다. 코덱은 tasty-net-frame 이 정의하고, 그 크레이트의 유닛 테스트 `write_frame_emits_one_write_call` 이 시험 writer의 호출 횟수를 확인한다. tasty 쪽 `crates/tasty-ipc` 의 `stream::tests::the_reexported_codec_keeps_the_wire_bytes` 는 다시 내보낸 코덱의 바이트를 고정한다.
 - **양쪽 소켓 모두 `TCP_NODELAY`** — 서버 `prepare_stream`(`src/adapters/production/tcp_ipc_server.rs`, 일반 JSON-RPC 연결 포함)과 client `StreamConnection::open_with`(`crates/tasty-ipc/src/client/stream.rs`). 위에서 합쳐도 payload 가 MSS 를 넘으면 마지막 조각이 다시 Nagle 에 걸리므로 이중 방어다.
 - 호스트 ↔ plugin 메인 채널도 같은 두 가지를 한다 — 한 줄을 한 번의 write 로(`tasty_plugin_protocol::write_line`), 양 끝 `TCP_NODELAY`. [`plugin-development.md` "전송 지연"](plugin-development.md#전송-지연-nagle-금지).
 
@@ -626,17 +626,17 @@ attach 스트림은 read timeout 이 없는 순수 blocking I/O 라 네트워크
 - **CLI dump 모드(mirror-dump/workspace-mirror-dump)도 client 발 heartbeat 을 보낸다 — 스레드 없이 수집 루프 안에서**: 수집 대기를 `min(창 끝, 다음 Ping)` 으로 끊고 `HEARTBEAT_INTERVAL` 마다 `Ping` 을 쓴다(`DumpHeartbeat`). 그래서 `--dump-after` 가 `HEARTBEAT_TIMEOUT` 보다 길어도 서버가 창 도중에 끊지 않는다. 첫 Ping 은 창을 연 지 한 주기 뒤라 기본 500 ms 창의 송신 프레임은 heartbeat 이 없던 때와 같다. `Ping` 쓰기가 실패하면 `Disconnected` 로 끝난다. writer 를 루프 하나가 쥐므로 raw 브리지(stdin 라우팅과 writer 공유 → 별도 heartbeat 스레드 + `Mutex`)와 형태가 다르다.
 - **양방향이 필요한 이유**: 서버 write thread 의 Ping 은 client 의 read timeout 을(idle mirror 뷰), client 의 Ping 은 서버의 read timeout 을(client 가 오래 아무 입력도 안 보내는 세션) 각각 갱신한다 — 한쪽만 보내면 반대 방향의 read loop 가 오탐 disconnect 된다.
 - **timeout 만료 → 기존 disconnect 경로 재사용**: read timeout 으로 인한 `WouldBlock`/`TimedOut` io 에러는 서버 `run_stream_read_loop` 의 오류 분기·GUI client reader 의 오류 분기(끝의 사유 `Lost` 를 올린다)·CLI 의 채널 기반 끊김 신호(`run_mirror_dump`/`run_workspace_mirror_dump` 의 `mpsc::RecvTimeoutError::Disconnected`, `run_raw_bridge` 의 `RawEvent::ServerRecvErr` — 위 "SSH 터널" 절 참고)를 그대로 타 EOF 와 동일하게 처리된다 — 별도 sweep 스레드나 새 상태 없이, 아래 "mirror 세션 종료"·[`features/remote-attach`](../features/remote-attach/index.md) 의 "자동 해제" 가 조용한 네트워크 단절까지 커버하게 된다.
-- <a id="끊김-원인-로그"></a>**끊김 원인 로그**: 읽기 실패는 `tasty_ipc::stream::ReadFailure` 로 분류한다. client 와 서버가 같은 함수를 쓴다. errno 는 OS마다 달라(같은 read timeout 만료가 macOS 35, Linux 11) `io::ErrorKind` 로 판정한다.
+- <a id="끊김-원인-로그"></a>**끊김 원인 로그**: 읽기 실패는 `tasty_ipc::stream::ReadFailure`(tasty-net-frame 의 타입을 다시 내보낸 것)로 분류한다. client 와 서버가 같은 함수를 쓴다. 로그 문구는 그 타입의 `describe` 가 만드는 영어 문장이다. `anyhow` 로 감싼 오류는 `source()` 사슬의 첫 `io::Error` 로 분류한다. errno 는 OS마다 달라(같은 read timeout 만료가 macOS 35, Linux 11) `io::ErrorKind` 로 판정한다.
 
   | `io::ErrorKind` | 분류 | 로그 문구 |
   |---|---|---|
-  | `WouldBlock`, `TimedOut` | `HeartbeatTimeout` | `하트비트 timeout: 수신 대기 timeout(N초) 안에 프레임을 끝까지 받지 못했다` |
-  | `UnexpectedEof`, `ConnectionReset`, `ConnectionAborted` | `PeerClosed` | `원격이 연결을 닫았다` |
-  | `InvalidData` | `Protocol` | `프로토콜 오류: 프레임 형식이 맞지 않는다` |
-  | 그 밖 | `Other` | `기타 수신 오류` |
+  | `WouldBlock`, `TimedOut` | `HeartbeatTimeout` | `heartbeat timeout: no complete frame arrived within the N s read timeout` |
+  | `UnexpectedEof`, `ConnectionReset`, `ConnectionAborted` | `PeerClosed` | `the peer closed the connection` |
+  | `InvalidData` | `Protocol` | `protocol error: the bytes do not form a valid frame` |
+  | 그 밖 | `Other` | `other receive error` |
 
   - read timeout 만료는 macOS·Linux 에서 `WouldBlock`(EAGAIN), Windows 에서 `TimedOut` 으로 온다. Windows 쪽은 Rust std 문서 기준이며 실 기기에서 측정하지 않았다. 프레임 일부를 받는 도중의 만료도 같은 kind 라 "아무 프레임도 받지 못함"으로 단정하지 않는다.
-  - N 은 상수가 아니라 그 소켓에 실제로 건 값이다. GUI client 는 연결을 시작할 때 넘긴 값, 서버는 연결마다 `StreamContext` 에서 읽은 값을 쓴다.
+  - N 은 상수가 아니라 그 소켓에 실제로 건 값이다. 소수가 없는 가장 큰 단위로 쓴다(`30 s`, `250 ms`). GUI client 는 연결을 시작할 때 넘긴 값, 서버는 연결마다 `StreamContext` 에서 읽은 값을 쓴다.
   - **GUI client**(`spawn_attach_reader_thread`): `attach reader thread: remote workspace <원격 workspace id> 연결 종료를 알린다. 원인 <문구>: <원본 오류>` 를 `warn` 으로 남긴다. 정리나 쓰기 실패로 이쪽이 먼저 끝의 사유를 올린 뒤의 수신 오류는 원격 원인이 아니라 `debug` 로만 남긴다. 손실 뒤 재동기화(`release_for_resync`)처럼 사유를 올리지 않고 Detach 만 보내는 종료도 같다. 쓰기 스레드가 Detach 를 쓰기 **전에** reader 와 공유하는 `detach_sent` 를 세우고(쓰기 뒤에는 서버가 바로 닫을 수 있다), reader 는 뒤따르는 EOF 를 `debug` 로 남기면서 재attach 가 이어지도록 `Lost` 사유는 올린다. 재동기화 사유는 그 직전의 손실 `warn` 과 toast 가 알린다. 쓰기 스레드가 프레임을 쓰지 못하면 `attach write thread: 프레임을 쓰지 못해 연결 종료로 처리한다` 를 `warn` 으로 남긴다. 쓰기 전에 이미 끝의 사유가 올라 있던 연결(로컬 해제가 소켓을 닫은 뒤 정리 경로가 큐에 넣은 Detach 등)의 실패는 예상한 실패라 `debug` 로만 남긴다.
   - **서버 읽기 루프**(`run_stream_read_loop`): `stream client <id> from <peer>: 읽기 루프가 끝났다. 원인 <문구> (<분류>): <원본 오류>` 를 `warn` 으로 남긴다. client 가 보낸 Detach, 메인 루프 소멸, 서버가 연결을 끝내는 프레임(Detach 나 그보다 먼저 가는 `force_detached` Control)을 보내기 시작한 뒤의 오류는 정상 종료라 `debug` 이하다. client 는 그 프레임을 받자마자 닫을 수 있으므로 쓰기 스레드는 그 표지를 프레임을 쓰기 **전에** 세운다. 그 프레임의 쓰기 실패는 따로 `warn` 으로 남는다.
   - **서버 쓰기 스레드**(`spawn_stream_write_thread`): 데이터 프레임이나 Ping 을 쓰지 못하면 `stream client <id>: ... 송신 실패로 쓰기를 멈춘다(수신 timeout과 별개인 송신 오류)` 를 `warn` 으로 남긴다. 읽기 쪽 하트비트 timeout 과 문구로 구분된다.

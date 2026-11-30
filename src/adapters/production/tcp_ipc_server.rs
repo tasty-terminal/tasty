@@ -2367,7 +2367,7 @@ mod read_end_tests {
         for part in [
             "stream client 42",
             "127.0.0.1:5555",
-            "45초",
+            "45 s read timeout",
             "HeartbeatTimeout",
         ] {
             assert!(message.contains(part), "{part} in {message}");

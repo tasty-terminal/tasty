@@ -1,346 +1,145 @@
-//! mesh 바이트를 MeshData 청크로 나누고 재조립한다. mesh 내부 형식은 해석하지 않는다.
-//! 헤더는 big-endian surface_id:u32, frame_id:u64, chunk_index:u32, chunk_count:u32,
-//! total_len:u32, generation:u64, frame_seq:u64, full_textures:u8 순서다.
+//! mesh 바이트를 MeshData 청크로 나누고 재조립하는 코덱은 tasty-net-frame이 정의하고 이 경로로 다시 내보낸다.
+//! 조립기는 한 frame의 청크마다 chunk_index를 뺀 헤더 전체(generation·frame_seq·full_textures 포함)를 대조하고,
+//! 받은 데이터 합이 total_len을 넘는 순간 진행 중인 frame을 버린다.
 
-use std::collections::HashMap;
-
-/// 청크 헤더의 고정 와이어 크기(바이트).
-pub const MESH_CHUNK_HEADER_LEN: usize = 4 + 8 + 4 + 4 + 4 + 8 + 8 + 1;
-
-/// MeshData payload의 청크 헤더와 데이터 합이 MAX_FRAME_LEN을 넘지 않도록 정한 데이터 한도.
-pub const MESH_CHUNK_MAX_PAYLOAD: usize =
-    (crate::stream::MAX_FRAME_LEN as usize) - MESH_CHUNK_HEADER_LEN;
-
-/// mesh 바이트 청크 하나의 메타.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MeshChunkMeta {
-    pub surface_id: u32,
-    /// 이 청크들이 속한 mesh frame 의 단조 id — 서버가 프레임마다 1씩 증가시켜
-    /// 발급한다(`frame_seq`/`generation` 과 별개, 순수 chunk 재조립용 키).
-    pub frame_id: u64,
-    pub chunk_index: u32,
-    pub chunk_count: u32,
-    /// 이 frame_id 에 속한 전체 payload 길이(모든 청크 합산).
-    pub total_len: u32,
-    pub generation: u64,
-    pub frame_seq: u64,
-    pub full_textures: bool,
-}
-
-/// 청크 하나를 [`crate::stream::StreamTag::MeshData`] 프레임 payload 로 인코드.
-pub fn encode_mesh_chunk(meta: &MeshChunkMeta, chunk: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(MESH_CHUNK_HEADER_LEN + chunk.len());
-    out.extend_from_slice(&meta.surface_id.to_be_bytes());
-    out.extend_from_slice(&meta.frame_id.to_be_bytes());
-    out.extend_from_slice(&meta.chunk_index.to_be_bytes());
-    out.extend_from_slice(&meta.chunk_count.to_be_bytes());
-    out.extend_from_slice(&meta.total_len.to_be_bytes());
-    out.extend_from_slice(&meta.generation.to_be_bytes());
-    out.extend_from_slice(&meta.frame_seq.to_be_bytes());
-    out.push(meta.full_textures as u8);
-    out.extend_from_slice(chunk);
-    out
-}
-
-/// [`encode_mesh_chunk`] 의 역연산. 헤더보다 짧으면 `None`(잘린 프레임).
-pub fn decode_mesh_chunk(buf: &[u8]) -> Option<(MeshChunkMeta, &[u8])> {
-    if buf.len() < MESH_CHUNK_HEADER_LEN {
-        return None;
-    }
-    let surface_id = u32::from_be_bytes(buf[0..4].try_into().ok()?);
-    let frame_id = u64::from_be_bytes(buf[4..12].try_into().ok()?);
-    let chunk_index = u32::from_be_bytes(buf[12..16].try_into().ok()?);
-    let chunk_count = u32::from_be_bytes(buf[16..20].try_into().ok()?);
-    let total_len = u32::from_be_bytes(buf[20..24].try_into().ok()?);
-    let generation = u64::from_be_bytes(buf[24..32].try_into().ok()?);
-    let frame_seq = u64::from_be_bytes(buf[32..40].try_into().ok()?);
-    let full_textures = buf[40] != 0;
-    let meta = MeshChunkMeta {
-        surface_id,
-        frame_id,
-        chunk_index,
-        chunk_count,
-        total_len,
-        generation,
-        frame_seq,
-        full_textures,
-    };
-    Some((meta, &buf[MESH_CHUNK_HEADER_LEN..]))
-}
-
-/// mesh 바이트를 헤더까지 인코딩한 청크 payload 목록으로 나눈다.
-/// 입력이 비어 있어도 빈 청크 하나를 반환한다. 호출자는 순서대로 MeshData 프레임에 실어 보낸다.
-pub fn split_mesh_frame(
-    surface_id: u32,
-    frame_id: u64,
-    generation: u64,
-    frame_seq: u64,
-    full_textures: bool,
-    bytes: &[u8],
-) -> Vec<Vec<u8>> {
-    let total_len = bytes.len() as u32;
-    let chunk_count = bytes.len().div_ceil(MESH_CHUNK_MAX_PAYLOAD).max(1) as u32;
-    (0..chunk_count)
-        .map(|i| {
-            let start = i as usize * MESH_CHUNK_MAX_PAYLOAD;
-            let end = (start + MESH_CHUNK_MAX_PAYLOAD).min(bytes.len());
-            let meta = MeshChunkMeta {
-                surface_id,
-                frame_id,
-                chunk_index: i,
-                chunk_count,
-                total_len,
-                generation,
-                frame_seq,
-                full_textures,
-            };
-            encode_mesh_chunk(&meta, &bytes[start..end])
-        })
-        .collect()
-}
-
-/// 재조립 실패 사유.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MeshAssembleError {
-    /// 헤더가 잘렸거나 파싱 불가.
-    Malformed,
-    /// `total_len`이 [`MESH_CHUNK_MAX_PAYLOAD`] * `chunk_count` 로 도달 가능한 최댓값을
-    /// 초과 — 손상되었거나 악의적인 length 메타로 간주해 즉시 거부(과할당 방지).
-    LengthMismatch,
-}
-
-/// 진행 중인(아직 chunk_count 만큼 다 안 모인) frame 재조립 상태.
-struct InFlight {
-    chunk_count: u32,
-    total_len: u32,
-    generation: u64,
-    frame_seq: u64,
-    full_textures: bool,
-    received: HashMap<u32, Vec<u8>>,
-}
-
-/// surface_id와 frame_id로 진행 상태를 구분해 섞여 들어오는 청크를 재조립한다.
-#[derive(Default)]
-pub struct MeshFrameAssembler {
-    inflight: HashMap<(u32, u64), InFlight>,
-}
-
-impl MeshFrameAssembler {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// 청크 하나를 투입. 그 frame_id 의 마지막 청크였으면 조립된 전체 바이트를
-    /// `Ok(Some((meta, bytes)))` 로 반환, 아직 미완이면 `Ok(None)`. 손상/악의적 메타는
-    /// `Err` — 호출자는 이 청크(그리고 필요하면 해당 frame_id 의 진행 상태)를 버려야 한다.
-    pub fn push_chunk(
-        &mut self,
-        buf: &[u8],
-    ) -> Result<Option<(MeshChunkMeta, Vec<u8>)>, MeshAssembleError> {
-        let (meta, payload) = decode_mesh_chunk(buf).ok_or(MeshAssembleError::Malformed)?;
-        if meta.chunk_count == 0 || meta.chunk_index >= meta.chunk_count {
-            return Err(MeshAssembleError::Malformed);
-        }
-        // 청크 수 × 최대 payload로도 total_len을 채울 수 없으면 거절한다.
-        let max_possible = (meta.chunk_count as u64) * (MESH_CHUNK_MAX_PAYLOAD as u64);
-        if meta.total_len as u64 > max_possible {
-            return Err(MeshAssembleError::LengthMismatch);
-        }
-
-        let key = (meta.surface_id, meta.frame_id);
-        let slot = self.inflight.entry(key).or_insert_with(|| InFlight {
-            chunk_count: meta.chunk_count,
-            total_len: meta.total_len,
-            generation: meta.generation,
-            frame_seq: meta.frame_seq,
-            full_textures: meta.full_textures,
-            received: HashMap::new(),
-        });
-        // 동일 frame_id 재사용 시 메타 불일치는 손상으로 취급.
-        if slot.chunk_count != meta.chunk_count || slot.total_len != meta.total_len {
-            self.inflight.remove(&key);
-            return Err(MeshAssembleError::Malformed);
-        }
-        if payload.len() > MESH_CHUNK_MAX_PAYLOAD {
-            self.inflight.remove(&key);
-            return Err(MeshAssembleError::LengthMismatch);
-        }
-        slot.received.insert(meta.chunk_index, payload.to_vec());
-
-        if slot.received.len() as u32 == slot.chunk_count {
-            let slot = self.inflight.remove(&key).expect("just inserted above");
-            let mut assembled = Vec::with_capacity(slot.total_len as usize);
-            for i in 0..slot.chunk_count {
-                let Some(part) = slot.received.get(&i) else {
-                    // 인덱스 구멍(중복 삽입으로 다른 인덱스가 덮여씀) — 손상.
-                    return Err(MeshAssembleError::Malformed);
-                };
-                assembled.extend_from_slice(part);
-            }
-            if assembled.len() as u32 != slot.total_len {
-                return Err(MeshAssembleError::LengthMismatch);
-            }
-            let out_meta = MeshChunkMeta {
-                surface_id: meta.surface_id,
-                frame_id: meta.frame_id,
-                chunk_index: 0,
-                chunk_count: slot.chunk_count,
-                total_len: slot.total_len,
-                generation: slot.generation,
-                frame_seq: slot.frame_seq,
-                full_textures: slot.full_textures,
-            };
-            return Ok(Some((out_meta, assembled)));
-        }
-        Ok(None)
-    }
-
-    /// 특정 surface 의 진행 중이던 재조립 상태를 모두 버린다 — detach/재연결 시
-    /// stale in-flight frame 이 다음 세션에 섞여 들어가지 않도록.
-    pub fn forget_surface(&mut self, surface_id: u32) {
-        self.inflight.retain(|(sid, _), _| *sid != surface_id);
-    }
-}
+pub use tasty_net_frame::{
+    MESH_CHUNK_HEADER_LEN, MESH_CHUNK_MAX_PAYLOAD, MeshAssembleError, MeshChunkMeta,
+    MeshFrameAssembler, decode_mesh_chunk, encode_mesh_chunk, split_mesh_frame,
+};
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::stream::{StreamTag, read_frame, write_frame};
-    use std::io::Cursor;
 
-    #[test]
-    fn chunk_header_roundtrip() {
-        let meta = MeshChunkMeta {
-            surface_id: 7,
-            frame_id: 99,
-            chunk_index: 1,
-            chunk_count: 3,
-            total_len: 12345,
-            generation: 42,
-            frame_seq: 8,
-            full_textures: true,
-        };
-        let encoded = encode_mesh_chunk(&meta, b"hello");
-        let (decoded, payload) = decode_mesh_chunk(&encoded).unwrap();
-        assert_eq!(decoded, meta);
-        assert_eq!(payload, b"hello");
+    fn meta(chunk_index: u32, chunk_count: u32, total_len: u32, generation: u64) -> MeshChunkMeta {
+        MeshChunkMeta {
+            surface_id: 1,
+            frame_id: 1,
+            chunk_index,
+            chunk_count,
+            total_len,
+            generation,
+            frame_seq: 0,
+            full_textures: false,
+        }
     }
 
     #[test]
-    fn decode_rejects_truncated_header() {
-        assert!(decode_mesh_chunk(&[0u8; MESH_CHUNK_HEADER_LEN - 1]).is_none());
-    }
-
-    #[test]
-    fn split_and_reassemble_large_frame() {
-        let bytes: Vec<u8> = (0..(crate::stream::MAX_FRAME_LEN as usize * 2 + 777))
+    fn a_large_frame_survives_the_frame_codec_and_reassembles() {
+        let bytes: Vec<u8> = (0..(MESH_CHUNK_MAX_PAYLOAD * 2 + 777))
             .map(|i| (i % 256) as u8)
             .collect();
-        let chunks = split_mesh_frame(3, 1, 10, 20, false, &bytes);
-        assert!(
-            chunks.len() > 1,
-            "must actually split across multiple chunks"
-        );
-
-        // 실제 프레임으로 왕복해 payload 상한도 함께 확인한다.
+        let chunks = split_mesh_frame(3, 1, 10, 20, true, &bytes);
+        assert_eq!(chunks.len(), 3);
         let mut assembler = MeshFrameAssembler::new();
         let mut result = None;
         for chunk in &chunks {
             let mut buf = Vec::new();
             write_frame(&mut buf, StreamTag::MeshData, chunk).unwrap();
-            let mut cur = Cursor::new(buf);
-            let frame = read_frame(&mut cur).unwrap();
-            assert_eq!(frame.tag, StreamTag::MeshData);
-            if let Some(r) = assembler.push_chunk(&frame.payload).unwrap() {
-                result = Some(r);
+            let frame = read_frame(&mut buf.as_slice()).unwrap();
+            if let Some(done) = assembler.push_chunk(&frame.payload).unwrap() {
+                result = Some(done);
             }
         }
-        let (meta, assembled) = result.expect("all chunks delivered — must assemble");
+        let (meta, assembled) = result.expect("every chunk arrived");
         assert_eq!(assembled, bytes);
-        assert_eq!(meta.surface_id, 3);
-        assert_eq!(meta.frame_id, 1);
-        assert_eq!(meta.generation, 10);
-        assert_eq!(meta.frame_seq, 20);
-        assert!(!meta.full_textures);
+        assert_eq!(
+            (
+                meta.surface_id,
+                meta.generation,
+                meta.frame_seq,
+                meta.full_textures
+            ),
+            (3, 10, 20, true)
+        );
+    }
+
+    /// 앞 청크와 generation이 다른 청크는 손상으로 보고 진행 중인 frame을 버린다.
+    /// 버린 뒤 같은 frame의 남은 청크는 새 frame의 시작으로만 받는다.
+    #[test]
+    fn a_chunk_whose_generation_disagrees_drops_the_frame() {
+        let mut assembler = MeshFrameAssembler::new();
+        assert!(
+            assembler
+                .push_chunk(&encode_mesh_chunk(&meta(0, 2, 4, 1), b"ab"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            assembler.push_chunk(&encode_mesh_chunk(&meta(1, 2, 4, 2), b"cd")),
+            Err(MeshAssembleError::Malformed)
+        );
+        assert!(
+            assembler
+                .push_chunk(&encode_mesh_chunk(&meta(1, 2, 4, 1), b"cd"))
+                .unwrap()
+                .is_none(),
+            "the first chunk was dropped with the frame"
+        );
     }
 
     #[test]
-    fn split_empty_frame_yields_one_chunk() {
-        let chunks = split_mesh_frame(1, 1, 0, 0, true, &[]);
-        assert_eq!(chunks.len(), 1);
+    fn an_out_of_range_index_drops_the_frame_in_progress() {
         let mut assembler = MeshFrameAssembler::new();
-        let (meta, assembled) = assembler
-            .push_chunk(&chunks[0])
-            .unwrap()
-            .expect("single chunk completes immediately");
-        assert!(assembled.is_empty());
-        assert!(meta.full_textures);
+        assert!(
+            assembler
+                .push_chunk(&encode_mesh_chunk(&meta(0, 2, 4, 1), b"ab"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            assembler.push_chunk(&encode_mesh_chunk(&meta(2, 2, 4, 1), b"cd")),
+            Err(MeshAssembleError::Malformed)
+        );
+        assert!(
+            assembler
+                .push_chunk(&encode_mesh_chunk(&meta(1, 2, 4, 1), b"cd"))
+                .unwrap()
+                .is_none()
+        );
     }
 
+    /// 같은 인덱스를 다시 보내 합이 total_len을 넘으면 frame이 끝나기 전에 버린다.
     #[test]
-    fn interleaved_surfaces_do_not_cross_contaminate() {
-        let bytes_a = vec![0xAAu8; MESH_CHUNK_MAX_PAYLOAD + 10];
-        let bytes_b = vec![0xBBu8; MESH_CHUNK_MAX_PAYLOAD + 10];
-        let chunks_a = split_mesh_frame(1, 1, 0, 0, false, &bytes_a);
-        let chunks_b = split_mesh_frame(2, 1, 0, 0, false, &bytes_b);
-        assert_eq!(chunks_a.len(), 2);
-        assert_eq!(chunks_b.len(), 2);
-
+    fn data_over_total_len_drops_the_frame_before_it_completes() {
         let mut assembler = MeshFrameAssembler::new();
-        assert!(assembler.push_chunk(&chunks_a[0]).unwrap().is_none());
-        assert!(assembler.push_chunk(&chunks_b[0]).unwrap().is_none());
-        let (meta_a, assembled_a) = assembler.push_chunk(&chunks_a[1]).unwrap().unwrap();
-        let (meta_b, assembled_b) = assembler.push_chunk(&chunks_b[1]).unwrap().unwrap();
-        assert_eq!(meta_a.surface_id, 1);
-        assert_eq!(assembled_a, bytes_a);
-        assert_eq!(meta_b.surface_id, 2);
-        assert_eq!(assembled_b, bytes_b);
+        assert!(
+            assembler
+                .push_chunk(&encode_mesh_chunk(&meta(0, 3, 4, 1), b"ab"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            assembler
+                .push_chunk(&encode_mesh_chunk(&meta(1, 3, 4, 1), b"c"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            assembler.push_chunk(&encode_mesh_chunk(&meta(1, 3, 4, 1), b"cde")),
+            Err(MeshAssembleError::LengthMismatch)
+        );
     }
 
+    /// 손상된 frame을 버린 뒤에도 다음 frame은 그대로 조립된다. GUI reader는 손상 청크를 버리고
+    /// 뒤이은 완전한 frame으로 화면을 회복한다.
     #[test]
-    fn malicious_total_len_is_rejected() {
-        let meta = MeshChunkMeta {
-            surface_id: 1,
-            frame_id: 1,
-            chunk_index: 0,
-            chunk_count: 1,
-            total_len: u32::MAX,
-            generation: 0,
-            frame_seq: 0,
-            full_textures: false,
-        };
-        let encoded = encode_mesh_chunk(&meta, b"short");
+    fn the_next_frame_assembles_after_a_dropped_one() {
         let mut assembler = MeshFrameAssembler::new();
-        let err = assembler.push_chunk(&encoded).unwrap_err();
-        assert_eq!(err, MeshAssembleError::LengthMismatch);
-    }
-
-    #[test]
-    fn total_len_not_matching_actual_assembled_is_rejected() {
-        let meta = MeshChunkMeta {
-            surface_id: 1,
-            frame_id: 1,
-            chunk_index: 0,
-            chunk_count: 1,
-            total_len: 999, // 실제론 5바이트
-            generation: 0,
-            frame_seq: 0,
-            full_textures: false,
-        };
-        let encoded = encode_mesh_chunk(&meta, b"short");
-        let mut assembler = MeshFrameAssembler::new();
-        let err = assembler.push_chunk(&encoded).unwrap_err();
-        assert_eq!(err, MeshAssembleError::LengthMismatch);
-    }
-
-    #[test]
-    fn forget_surface_drops_inflight_state() {
-        let bytes = vec![0u8; MESH_CHUNK_MAX_PAYLOAD + 1];
-        let chunks = split_mesh_frame(5, 1, 0, 0, false, &bytes);
-        assert_eq!(chunks.len(), 2);
-        let mut assembler = MeshFrameAssembler::new();
-        assert!(assembler.push_chunk(&chunks[0]).unwrap().is_none());
-        assembler.forget_surface(5);
-        assert!(assembler.push_chunk(&chunks[1]).unwrap().is_none());
+        assembler
+            .push_chunk(&encode_mesh_chunk(&meta(0, 2, 4, 1), b"ab"))
+            .unwrap();
+        assembler
+            .push_chunk(&encode_mesh_chunk(&meta(1, 2, 4, 9), b"cd"))
+            .unwrap_err();
+        let next = split_mesh_frame(1, 2, 1, 1, true, b"full");
+        let mut done = None;
+        for chunk in &next {
+            done = assembler.push_chunk(chunk).unwrap();
+        }
+        let (meta, bytes) = done.expect("the next frame completes");
+        assert_eq!(meta.frame_id, 2);
+        assert_eq!(bytes, b"full");
     }
 }

@@ -6061,6 +6061,7 @@ dependencies = [
  "tasty-agent",
  "tasty-attach-protocol",
  "tasty-memory",
+ "tasty-net-frame",
  "tasty-plugin-manifest",
  "tasty-plugin-protocol",
  "tasty-telemetry",
@@ -6126,6 +6127,11 @@ dependencies = [
  "tracing",
  "url",
 ]
+
+[[package]]
+name = "tasty-net-frame"
+version = "0.1.0"
+source = "git+https://github.com/zilhak/tasty-network.git?rev=caed5c0f7be23c93bb7728e952810cb3aa0a80fb#caed5c0f7be23c93bb7728e952810cb3aa0a80fb"
 
 [[package]]
 name = "tasty-output"

@@ -264,7 +264,7 @@ fn a_silent_peer_past_the_read_timeout_reads_as_a_heartbeat_timeout() {
         .recv()
         .expect_err("the silent peer trips the read timeout");
     assert_eq!(
-        stream::ReadFailure::of_error(&error),
+        stream::ReadFailure::of_error(error.as_ref()),
         stream::ReadFailure::HeartbeatTimeout,
         "{error}"
     );
@@ -276,7 +276,7 @@ fn a_peer_that_closes_the_socket_reads_as_a_peer_close() {
     drop(peer);
     let error = conn.recv().expect_err("the closed peer ends the stream");
     assert_eq!(
-        stream::ReadFailure::of_error(&error),
+        stream::ReadFailure::of_error(error.as_ref()),
         stream::ReadFailure::PeerClosed,
         "{error}"
     );
@@ -356,7 +356,7 @@ fn the_first_read_error_warns_with_its_cause_and_raises_the_disconnect() {
     let timeout = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::WouldBlock));
     let (warn, message) = end.outcome(&timeout);
     assert!(warn, "{message}");
-    for part in ["remote workspace 513", "45초"] {
+    for part in ["remote workspace 513", "45 s read timeout"] {
         assert!(message.contains(part), "{part} in {message}");
     }
     assert!(end.transport_end.is_ending());

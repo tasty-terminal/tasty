@@ -582,7 +582,7 @@ impl AttachReaderEnd {
 
     /// `Lost`를 올리고, 경고로 남길지와 문구를 돌려준다. 이 reader가 처음 사유를 올렸을 때만 경고다.
     fn outcome(&self, error: &anyhow::Error) -> (bool, String) {
-        let cause = stream::ReadFailure::of_error(error);
+        let cause = stream::ReadFailure::of_error(error.as_ref());
         let workspace = self.remote_workspace;
         let first = !self.transport_end.is_ending();
         self.transport_end.raise(EndReason::Lost);
