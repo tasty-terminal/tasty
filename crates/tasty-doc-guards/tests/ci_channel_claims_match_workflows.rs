@@ -27,8 +27,7 @@ use std::path::{Path, PathBuf};
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
 use tasty_doc_guards::temp_scratch::Scratch;
 use tasty_doc_guards::workflow_triggers::{
-    automatic_job_bodies, cargo_option_values, cargo_test_command_tails, excludes_package,
-    push_trigger, run_commands,
+    automatic_cargo_test_tails, cargo_option_values, excludes_package, push_trigger,
 };
 use tasty_doc_guards::workflow_yaml::{
     StepConditions, boolean, parse, runs_on_labels, scalar, step_conditions,
@@ -241,35 +240,35 @@ fn workflow_files(workflows: &Path, floor: &Floor) -> Vec<Walked> {
         .collect()
 }
 
-fn automatic_job_bodies_of_dir(workflows: &Path, floor: &Floor) -> Vec<String> {
-    let mut bodies = Vec::new();
-    for w in workflow_files(workflows, floor) {
-        let text = std::fs::read_to_string(&w.path).unwrap_or_default();
-        // jobs: 이전의 push:·pull_request:·schedule: 문자열로 자동 트리거를 판독한다.
-        let head: String = text
-            .lines()
-            .take_while(|l| !l.starts_with("jobs:"))
-            .collect();
-        if !(head.contains("push:") || head.contains("pull_request:") || head.contains("schedule:"))
-        {
-            continue;
-        }
-        // 잡 분할과 수동 전용 분류는 workflow_triggers의 공유 함수를 사용한다.
-        bodies.extend(
-            automatic_job_bodies(&w.rel, &text).unwrap_or_else(|e| panic!("{}", e.join("\n"))),
-        );
-    }
-    bodies
+fn has_automatic_trigger(text: &str) -> bool {
+    text.lines()
+        .take_while(|line| !line.starts_with("jobs:"))
+        .any(|line| ["push:", "pull_request:", "schedule:"].contains(&line.trim()))
 }
 
-/// 한 잡에 제한 없는 workspace 테스트 호출이 있는지 확인한다.
-fn a_job_body_runs_the_full_suite(body: &str) -> bool {
-    cargo_test_tails(body)
+fn automatic_cargo_tails_of_dir(workflows: &Path, floor: &Floor) -> Vec<String> {
+    let mut tails = Vec::new();
+    for w in workflow_files(workflows, floor) {
+        let text = std::fs::read_to_string(&w.path).unwrap_or_default();
+        if has_automatic_trigger(&text) {
+            tails.extend(
+                automatic_cargo_test_tails(&w.rel, &text)
+                    .unwrap_or_else(|e| panic!("{}", e.join("\n"))),
+            );
+        }
+    }
+    tails
+}
+
+#[cfg(test)]
+fn a_job_body_runs_the_full_suite(run: &str) -> bool {
+    let body = format!("  ci:\n    steps:\n      - name: suite\n{run}");
+    cargo_test_tails(&body)
         .iter()
         .any(|tail| a_full_suite_invocation(tail))
 }
 
-/// cargo_test_tails가 추출한 테스트 인자에서 workspace 전체 호출인지 확인한다.
+/// 테스트 인자에서 workspace 전체 호출인지 확인한다.
 fn a_full_suite_invocation(tail: &str) -> bool {
     tail.split_whitespace()
         .take_while(|w| *w != "--")
@@ -312,13 +311,10 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `run:` 안의 `cargo test` 호출들 — 명령 이름 뒤의 인자 꼬리로 돌려준다.
+/// 합성 잡의 스텝도 실제 워크플로와 같은 구조 판독을 거친다.
 fn cargo_test_tails(body: &str) -> Vec<String> {
-    run_commands(body)
-        .iter()
-        .flat_map(|cmd| cargo_test_command_tails(cmd))
-        .map(str::to_owned)
-        .collect()
+    automatic_cargo_test_tails("fixture.yml", &format!("jobs:\n{body}"))
+        .expect("합성 워크플로를 읽는다")
 }
 
 /// feature 조합에 따라 테스트 실행 범위가 다르므로 따로 집계한다.
@@ -339,22 +335,21 @@ impl Combo {
     }
 }
 
+fn invocation(tail: String) -> (Combo, String) {
+    let combo = if tail.contains("--no-default-features") {
+        Combo::Headless
+    } else {
+        Combo::Default
+    };
+    (combo, tail)
+}
+
 /// 자동 잡의 `cargo test` 호출들 — (조합, 인자 꼬리).
 fn automatic_test_invocations(root: &Path) -> Vec<(Combo, String)> {
-    let mut out = Vec::new();
-    // 합성 저장소도 받으므로 고정된 저장소 파일 수를 하한으로 쓰지 않는다.
-    for body in automatic_job_bodies_of_dir(&root.join(".github/workflows"), &CALLER_SUPPLIED_FLOOR)
-    {
-        for tail in cargo_test_tails(&body) {
-            let combo = if tail.contains("--no-default-features") {
-                Combo::Headless
-            } else {
-                Combo::Default
-            };
-            out.push((combo, tail));
-        }
-    }
-    out
+    automatic_cargo_tails_of_dir(&root.join(".github/workflows"), &CALLER_SUPPLIED_FLOOR)
+        .into_iter()
+        .map(invocation)
+        .collect()
 }
 
 /// 모든 패키지를 고른 호출이 없으면 실제로 도는 통합 타깃만 보고한다.
@@ -1579,26 +1574,15 @@ fn the_gui_suite_channel_claim_points_the_same_way_as_the_workflows() {
     const CLAIM_DOC: &str = "docs/dev-guide/ci-gates.md";
     let root = repo_root();
 
-    let bodies = automatic_job_bodies_of_dir(&root.join(".github/workflows"), &WORKFLOW_FLOOR);
+    let calls = automatic_cargo_tails_of_dir(&root.join(".github/workflows"), &WORKFLOW_FLOOR);
     assert!(
-        bodies.len() >= 8,
-        "자동 잡을 {}개만 읽었다. 수집이 누락되면 ignored 실행 플래그의 부재를 잘못 판단할 수 있다.",
-        bodies.len()
+        calls.len() >= 8,
+        "자동 시험 호출을 {}개만 읽었다. 수집이 누락되면 ignored 실행 플래그의 부재를 잘못 판단할 수 있다.",
+        calls.len()
     );
 
-    // 설명 주석에 적힌 플래그를 명령으로 읽지 않도록 # 뒤를 제거한다.
-    let firing: Vec<String> = bodies
-        .iter()
-        .flat_map(|b| run_commands(b))
-        .map(|c| {
-            c.lines()
-                .map(|l| match l.find('#') {
-                    Some(at) => &l[..at],
-                    None => l,
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+    let firing: Vec<String> = calls
+        .into_iter()
         // --include-ignored는 --ignored를 부분문자열로 포함하지 않아 따로 확인한다.
         .filter(|c| c.contains("--ignored") || c.contains("--include-ignored"))
         .filter(|c| can_reach_gui_tests(c))
@@ -1732,28 +1716,13 @@ fn theme_target_workflows(root: &Path, target: &str) -> Vec<String> {
     let mut channels = Vec::new();
     for workflow in workflow_files(&root.join(".github/workflows"), &WORKFLOW_FLOOR) {
         let text = std::fs::read_to_string(&workflow.path).expect("워크플로를 읽지 못했다");
-        let head: String = text
-            .lines()
-            .take_while(|line| !line.starts_with("jobs:"))
-            .collect();
-        if !["push:", "pull_request:", "schedule:"]
-            .iter()
-            .any(|trigger| head.contains(trigger))
-        {
+        if !has_automatic_trigger(&text) {
             continue;
         }
-        let invocations: Vec<_> = automatic_job_bodies(&workflow.rel, &text)
+        let invocations: Vec<_> = automatic_cargo_test_tails(&workflow.rel, &text)
             .unwrap_or_else(|e| panic!("{}", e.join("\n")))
-            .iter()
-            .flat_map(|body| cargo_test_tails(body))
-            .map(|tail| {
-                let combo = if tail.contains("--no-default-features") {
-                    Combo::Headless
-                } else {
-                    Combo::Default
-                };
-                (combo, tail)
-            })
+            .into_iter()
+            .map(invocation)
             .collect();
         if !integration_target_channels(root, target, &invocations, &features).is_empty() {
             channels.push(
@@ -2375,13 +2344,6 @@ fn a_folded_scalar_is_one_command() {
         is_narrowed(&tails[0]),
         "접힌 줄에 놓인 --test 를 못 봤다: {tails:?}"
     );
-    // 블록 지시자는 cargo 앞에 있으므로 인자만 보지 않고 명령 전체도 확인한다.
-    let commands = run_commands(body);
-    assert_eq!(commands.len(), 1, "접힌 블록을 쪼갰다: {commands:?}");
-    assert!(
-        commands[0].trim_start().starts_with("cargo"),
-        "블록 지시자를 명령 내용으로 읽었다: {commands:?}"
-    );
 }
 
 #[test]
@@ -2715,15 +2677,15 @@ fn a_workflow_is_read_under_either_extension() {
     for (name, file) in [("yml", "ci.yml"), ("yaml", "ci.yaml")] {
         let dir_probe = workflow_dir(name, &[(file, AUTOMATIC_FULL)]);
         let dir = dir_probe.path();
-        let bodies = automatic_job_bodies_of_dir(dir, &CALLER_SUPPLIED_FLOOR);
+        let bodies = automatic_cargo_tails_of_dir(dir, &CALLER_SUPPLIED_FLOOR);
         assert_eq!(bodies.len(), 1, "{file} 을 워크플로로 읽지 않았다");
-        assert!(bodies[0].contains("cargo test --workspace"));
+        assert_eq!(bodies[0], "--workspace --locked");
     }
 
     let dir_probe = workflow_dir("other", &[("notes.md", AUTOMATIC_FULL)]);
     let dir = dir_probe.path();
     assert!(
-        automatic_job_bodies_of_dir(dir, &CALLER_SUPPLIED_FLOOR).is_empty(),
+        automatic_cargo_tails_of_dir(dir, &CALLER_SUPPLIED_FLOOR).is_empty(),
         "워크플로가 아닌 파일을 잡 본문으로 읽었다"
     );
 }
@@ -2735,7 +2697,7 @@ fn widening_the_extension_does_not_widen_the_trigger_rule() {
         let dir_probe = workflow_dir(name, &[(file, manual)]);
         let dir = dir_probe.path();
         assert!(
-            automatic_job_bodies_of_dir(dir, &CALLER_SUPPLIED_FLOOR).is_empty(),
+            automatic_cargo_tails_of_dir(dir, &CALLER_SUPPLIED_FLOOR).is_empty(),
             "{file}: 수동 전용 워크플로가 자동 잡으로 들어왔다"
         );
     }

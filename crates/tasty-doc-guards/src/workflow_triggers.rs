@@ -257,7 +257,17 @@ pub fn excludes_package(excluded: &[impl AsRef<str>], package: &str) -> bool {
 }
 
 /// 호출을 특정 타깃/종류로 좁히는 플래그.
-const NARROWING: &[&str] = &["--test", "--lib", "--bins", "--bin", "--doc", "--example"];
+const NARROWING: &[&str] = &[
+    "--test",
+    "--lib",
+    "--bins",
+    "--bin",
+    "--doc",
+    "--example",
+    "--examples",
+    "--bench",
+    "--benches",
+];
 
 /// cargo test 호출이 특정 타깃이나 종류로 제한되는지 확인한다.
 fn narrows(inv: &str) -> bool {
@@ -266,81 +276,139 @@ fn narrows(inv: &str) -> bool {
         .any(|w| NARROWING.contains(&w.split_once('=').map_or(w, |(flag, _)| flag)))
 }
 
-/// 스텝의 run 키만 읽는다. 워크플로 판독과 같은 키 깊이를 사용한다.
-/// 접힘 스칼라(>)와 일반 스칼라는 행을 합치고, 리터럴 스칼라(|)는 백슬래시 연속행만 합친다.
-pub fn run_commands(body: &str) -> Vec<String> {
-    let indent_of = |l: &str| l.len() - l.trim_start().len();
-    let lines: Vec<&str> = body.lines().collect();
-    let mut out: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        let bare = line.trim_start();
-        let base = indent_of(line) + if bare.starts_with("- ") { 2 } else { 0 };
-        if base != 8 {
-            i += 1;
-            continue;
+/// 접힘 스칼라와 일반 스칼라는 행을 합치고, 리터럴 스칼라는 백슬래시 연속행만 합친다.
+fn run_commands(run: &crate::workflow_yaml::Field) -> Vec<String> {
+    let literal = run.inline.starts_with('|');
+    let block = literal || run.inline.starts_with('>');
+    let inline =
+        crate::workflow_yaml::narrow_scalar(&run.inline).unwrap_or_else(|_| run.inline.clone());
+    let lines = (!block)
+        .then_some(inline.as_str())
+        .into_iter()
+        .chain(run.children.iter().map(|(_, line)| line.trim()));
+    let mut commands = Vec::new();
+    let mut current = String::new();
+    for line in lines.filter(|line| !line.starts_with('#')) {
+        if !line.is_empty() {
+            current.push_str(line.trim_end_matches('\\'));
+            current.push(' ');
         }
-        let bare = bare.strip_prefix("- ").unwrap_or(bare);
-        let Some(rest) = bare.strip_prefix("run:") else {
-            i += 1;
-            continue;
-        };
-        let head = rest.trim();
-        // 블록 스칼라 표시가 없으면 같은 줄부터 명령이 시작된다.
-        let literal = head.starts_with('|');
-        let block = literal || head.starts_with('>');
-        let mut collected: Vec<String> = Vec::new();
-        if !block && !head.is_empty() {
-            collected.push(head.to_string());
-        }
-        i += 1;
-        while i < lines.len() {
-            let l = lines[i];
-            if l.trim().is_empty() {
-                collected.push(String::new());
-                i += 1;
-                continue;
-            }
-            if indent_of(l) <= base {
-                break;
-            }
-            collected.push(l.trim().to_string());
-            i += 1;
-        }
-        let mut cur = String::new();
-        for l in &collected {
-            if l.trim_start().starts_with('#') {
-                continue;
-            }
-            if l.is_empty() {
-                if !cur.trim().is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-                cur.clear();
-                continue;
-            }
-            let continues = !literal || l.ends_with('\\');
-            cur.push_str(l.trim_end_matches('\\'));
-            cur.push(' ');
-            if !continues {
-                out.push(std::mem::take(&mut cur));
-            }
-        }
-        if !cur.trim().is_empty() {
-            out.push(cur);
+        if (line.is_empty() || (literal && !line.ends_with('\\'))) && !current.is_empty() {
+            commands.push(std::mem::take(&mut current));
         }
     }
-    out
+    if !current.is_empty() {
+        commands.push(current);
+    }
+    commands
 }
 
-/// 한 셸 줄의 Cargo 시험 호출을 나눈다. 다음 Cargo 호출과 셸 연결 연산자에서 인자가 끝난다.
-pub fn cargo_test_command_tails(command: &str) -> impl Iterator<Item = &str> {
-    command.split("cargo ").skip(1).filter_map(|invocation| {
-        let tail = invocation.strip_prefix("test")?;
-        (tail.is_empty() || tail.starts_with(char::is_whitespace))
-            .then_some(tail.split([';', '&', '|']).next().unwrap_or(tail))
+/// 인용된 인자, 명령 구분자, 주석만 구별한다. 셸 변수와 제어문은 평가하지 않는다.
+fn shell_words(line: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut start = None;
+    let mut quote = None;
+    let mut chars = line.char_indices();
+    while let Some((at, ch)) = chars.next() {
+        match (quote, ch) {
+            (Some(expected), ch) if ch == expected => quote = None,
+            (None | Some('"'), '\\') => {
+                start.get_or_insert(at);
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => {
+                start.get_or_insert(at);
+                quote = Some(ch);
+            }
+            (None, '#') if start.is_none() => break,
+            (None, ch) if ch.is_whitespace() || matches!(ch, ';' | '&' | '|') => {
+                if let Some(from) = start.take() {
+                    words.push(&line[from..at]);
+                }
+                if !ch.is_whitespace() {
+                    words.push(&line[at..at + ch.len_utf8()]);
+                }
+            }
+            (None, _) => {
+                start.get_or_insert(at);
+            }
+        }
+    }
+    if let Some(from) = start {
+        words.push(&line[from..]);
+    }
+    words
+}
+
+fn starts_with_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        let mut chars = name.bytes();
+        chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == b'_')
     })
+}
+
+/// 이 저장소에서 Xvfb 실행에 쓰는 옵션만 소비한다. 첫 피연산자부터 실행 명령이다.
+fn xvfb_command<'a, 'b>(mut words: &'a [&'b str]) -> &'a [&'b str] {
+    loop {
+        words = match words {
+            ["-a" | "--auto-servernum", rest @ ..] => rest,
+            ["-e" | "--error-file" | "-s" | "--server-args", _, rest @ ..] => rest,
+            [flag, rest @ ..]
+                if flag.starts_with("--server-args=") || flag.starts_with("--error-file=") =>
+            {
+                rest
+            }
+            _ => return words,
+        };
+    }
+}
+
+fn direct_cargo_test(words: &[&str]) -> Option<String> {
+    let first = words
+        .iter()
+        .position(|word| !starts_with_assignment(word))
+        .unwrap_or(words.len());
+    let ["cargo", "test", args @ ..] = &words[first..] else {
+        return None;
+    };
+    if args
+        .iter()
+        .map(|word| word.trim_matches(['\'', '"']))
+        .take_while(|word| *word != "--")
+        .any(|word| word == "--no-run")
+    {
+        return None;
+    }
+    Some(args.join(" "))
+}
+
+fn cargo_test_in_command(mut words: &[&str]) -> Option<String> {
+    if let ["env", rest @ ..] = words {
+        words = rest;
+        while let ["-u", _, rest @ ..] = words {
+            words = rest;
+        }
+    }
+    if let ["xvfb-run", rest @ ..] = words {
+        words = xvfb_command(rest);
+    }
+    if let ["sh", "-c", script] = words {
+        let script = script.strip_prefix('\'')?.strip_suffix('\'')?;
+        return direct_cargo_test(&shell_words(script));
+    }
+    direct_cargo_test(words)
+}
+
+/// 한 셸 줄에서 실행 위치의 Cargo 시험과 인자를 읽는다. Xvfb의 단일 sh -c 호출도 읽는다.
+fn cargo_test_command_tails(command: &str) -> Vec<String> {
+    shell_words(command)
+        .split(|word| matches!(*word, ";" | "&" | "|"))
+        .filter_map(cargo_test_in_command)
+        .collect()
 }
 
 /// 잡 하나 — 헤더에 적힌 이름과, 그 헤더부터 다음 헤더 직전까지의 본문.
@@ -412,6 +480,47 @@ pub fn automatic_job_bodies(file: &str, yaml: &str) -> Result<Vec<String>, Vec<S
         .collect())
 }
 
+fn automatic_condition(fields: &[crate::workflow_yaml::Field]) -> bool {
+    let Some(field) = fields.iter().find(|field| field.key == "if") else {
+        return true;
+    };
+    let condition = strip_yaml_comments(&run_commands(field).join(" "));
+    let condition = condition.trim();
+    let scalar = crate::workflow_yaml::narrow_scalar(condition).ok();
+    let condition = scalar.as_deref().unwrap_or(condition);
+    let expr = condition
+        .strip_prefix("${{")
+        .and_then(|inner| inner.strip_suffix("}}"))
+        .unwrap_or(condition);
+    !expr.trim().eq_ignore_ascii_case("false") && !is_manual_only(expr)
+}
+
+/// 자동 잡의 실행 가능한 스텝에서 Cargo 시험 호출의 인자를 읽는다.
+/// 트리거는 호출자가 확인한다. 조건식에서 리터럴 false와 수동 전용 표지를 제외한다.
+pub fn automatic_cargo_test_tails(file: &str, yaml: &str) -> Result<Vec<String>, Vec<String>> {
+    let mut tails = Vec::new();
+    for job in parsed_jobs(file, yaml)? {
+        if !automatic_condition(&job.fields) {
+            continue;
+        }
+        for step in job.steps {
+            if !automatic_condition(&step.fields)
+                || step.fields.iter().any(|field| field.key == "uses")
+            {
+                continue;
+            }
+            if let Some(run) = step.fields.iter().find(|field| field.key == "run") {
+                tails.extend(
+                    run_commands(run)
+                        .iter()
+                        .flat_map(|cmd| cargo_test_command_tails(cmd)),
+                );
+            }
+        }
+    }
+    Ok(tails)
+}
+
 /// 워크플로 디렉터리에서 경로 필터 없는 push 채널의 검사 범위를 읽는다. 판독하지 못한 파일은 Err로 반환한다.
 /// Err 항목은 디렉터리 IO(`<디렉터리>: <오류>`), 파일 IO(`<파일>: 읽지 못했다: <오류>`), `on:` 판독 실패
 /// (`<파일>: on: 을 못 읽었다`), 잡 구조 판독 실패(`<파일>:<행> 지원하지 않는 표기: …`)다. 잡 구조는 채널 선별 전에
@@ -448,7 +557,7 @@ pub fn filter_free_coverage(
         if trigger.is_none() {
             unreadable.push(format!("{name}: on: 을 못 읽었다"));
         }
-        let bodies = match automatic_job_bodies(&name, &text) {
+        let invocations = match automatic_cargo_test_tails(&name, &text) {
             Ok(b) => b,
             Err(errs) => {
                 unreadable.extend(errs);
@@ -461,36 +570,31 @@ pub fn filter_free_coverage(
         if !trigger.present || trigger.path_filtered || trigger.tags_only {
             continue;
         }
-        for body in bodies {
-            for inv in run_commands(&body)
-                .iter()
-                .flat_map(|command| cargo_test_command_tails(command))
-            {
-                let words = inv.split_whitespace().take_while(|w| *w != "--");
-                let workspace = words.clone().any(|w| w == "--workspace");
-                let targets = cargo_option_values(inv, &["--test"]);
-                let excluded = cargo_option_values(inv, &["--exclude"]);
-                if workspace && !excluded.is_empty() {
-                    if !targets.is_empty() || !narrows(inv) {
-                        out.excluded_workspace_calls.push(ExcludedWorkspaceCall {
-                            packages: excluded.into_iter().map(str::to_owned).collect(),
-                            targets: targets.into_iter().map(str::to_owned).collect(),
-                        });
-                    }
-                    continue;
+        for inv in &invocations {
+            let words = inv.split_whitespace().take_while(|w| *w != "--");
+            let workspace = words.clone().any(|w| w == "--workspace");
+            let targets = cargo_option_values(inv, &["--test"]);
+            let excluded = cargo_option_values(inv, &["--exclude"]);
+            if workspace && !excluded.is_empty() {
+                if !targets.is_empty() || !narrows(inv) {
+                    out.excluded_workspace_calls.push(ExcludedWorkspaceCall {
+                        packages: excluded.into_iter().map(str::to_owned).collect(),
+                        targets: targets.into_iter().map(str::to_owned).collect(),
+                    });
                 }
-                out.named.extend(targets.into_iter().map(str::to_owned));
-                if narrows(inv) {
-                    continue;
-                }
-                out.packages.extend(
-                    cargo_option_values(inv, &["-p", "--package"])
-                        .into_iter()
-                        .map(str::to_owned),
-                );
-                if workspace {
-                    out.whole_workspace = true;
-                }
+                continue;
+            }
+            out.named.extend(targets.into_iter().map(str::to_owned));
+            if narrows(inv) {
+                continue;
+            }
+            out.packages.extend(
+                cargo_option_values(inv, &["-p", "--package"])
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+            if workspace {
+                out.whole_workspace = true;
             }
         }
     }
@@ -1127,5 +1231,55 @@ mod shared_reader_tests {
         assert!(coverage.whole_workspace);
         assert!(coverage.named.contains("mono_metrics"));
         assert!(coverage.covers("unit", "tasty"));
+    }
+
+    #[test]
+    fn non_executing_cargo_mentions_leave_coverage_empty() {
+        let dir = crate::temp_scratch::Scratch::new("workflow-non-execution");
+        let file = dir.path().join("ci.yml");
+        let head = "on:\n  push:\njobs:\n  ci:\n    runs-on: ubuntu-latest\n";
+        let steps = "    steps:\n";
+        let command = "cargo test --workspace --exclude tasty-gallery";
+        let fixtures = [
+            format!(
+                "    env:\n      MESSAGE: |\n        run: {command}\n{steps}      - run: echo skipped\n"
+            ),
+            format!("{steps}      - env:\n          run: {command}\n        run: echo skipped\n"),
+            format!("{steps}      - run: echo {command}\n"),
+            format!("{steps}      - run: echo 'x; {command}'\n"),
+            format!("{steps}      - run: echo skipped # {command}\n"),
+            format!("{steps}      - run: echo skipped; # {command}\n"),
+            format!("{steps}      - if: ${{{{ false }}}}\n        run: {command}\n"),
+            format!("    if: false # disabled\n{steps}      - run: {command}\n"),
+            format!("{steps}      - run: {command} --examples\n"),
+            format!("{steps}      - run: {command} --benches\n"),
+            format!("{steps}      - run: {command} --no-run\n"),
+        ];
+        for suffix in fixtures {
+            let yaml = format!("{head}{suffix}");
+            std::fs::write(&file, &yaml).expect("write workflow");
+            let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
+            assert!(coverage.is_empty(), "{yaml}\n{coverage:?}");
+            assert!(!coverage.covers("unit", "tasty"), "{yaml}");
+        }
+    }
+
+    #[test]
+    fn crossplatform_workflow_keeps_its_direct_and_xvfb_cargo_calls() {
+        let file = "crossplatform-check.yml";
+        let yaml = std::fs::read_to_string(crate::repo_root().join(".github/workflows").join(file))
+            .expect("read workflow");
+        let calls = automatic_cargo_test_tails(file, &yaml).expect("parse workflow");
+        assert_eq!(
+            calls,
+            [
+                "--workspace --lib --bins --locked --no-fail-fast",
+                "-p tasty-shm -p tasty-doc-guards --locked --no-fail-fast",
+                "--workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast",
+                "-p tasty-gallery --no-default-features --locked --no-fail-fast",
+                "--workspace --lib --bins --locked --no-fail-fast",
+                "--workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact",
+            ]
+        );
     }
 }

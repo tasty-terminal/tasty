@@ -745,8 +745,8 @@ Linux는 직접 실행한 테스트 PID의 `/proc/<pid>/fd`, macOS는 `lsof -p <
 | macOS + gui | check-macos: 컴파일·유닛 | — |
 | Windows + gui | check-windows: 컴파일·lint(`-D warnings`)·유닛·지목 통합 | check-windows의 release lint 단계(`-D warnings`) |
 | Windows + headless | check-windows의 headless lint 단계(`-D warnings`) | — |
-| Linux + headless | check-headless: 컴파일·lint(`-D warnings`)·전체 스위트(skip 제외) | check-headless의 release lint 단계(`-D warnings`) |
-| Linux + gui | check-headless의 gui lint 단계(`-D warnings`)·gui 유닛 단계(셀 렌더러 GPU 시험 포함)·관측용 E2E | check-release: 컴파일·셀 렌더러 GPU lint(`-D warnings`) |
+| Linux + headless | check-headless: 컴파일·lint(`-D warnings`)·전체 스위트, workspace 선택에서 `tasty-gallery` 제외 | check-headless의 release lint 단계(`-D warnings`, 갤러리 제외) |
+| Linux + gui | check-headless의 gui lint 단계(`-D warnings`)·gui 유닛 단계(셀 렌더러 GPU 시험 포함)·관측용 E2E 및 [갤러리 패키지 검사](#linux-갤러리-검사) | check-release: 컴파일·셀 렌더러 GPU lint(`-D warnings`) 및 check-headless의 갤러리 패키지 lint |
 
 잡 성공만으로 표의 모든 단계를 실행했다고 판단하지 않는다. 단계별 conclusion을 읽는다.
 GUI feature 또는 OS 전용 모듈 안의 테스트는 다른 조합에서 컴파일 대상에서 사라질 수 있다.
@@ -1201,9 +1201,9 @@ cargo check --workspace --all-targets --target x86_64-pc-windows-gnu --locked
   돌리지 않으면 그것을 강제 장치로 서술한 자리를 전부 짚는다. 문서가 인용하는
   `cargo test --workspace` 는 기본 조합의 명령이라, 헤드리스 잡이 전체 스위트를 돌리는
   것과 섞어 보면 이 축이 통째로 잠잠해진다.
-- **명령을 적지 않는 형태** — 자동 잡이 `--test` 로 **이름을 지목한** 통합 테스트 목록을
-  워크플로에서 읽어, 그 밖의 `tests/*.rs` 를 집행 장치로 부르는 서술을 짚는다. 좁히지
-  않은 자동 잡이 하나라도 있으면 이 축은 스스로 잠잠해진다.
+- **명령을 적지 않는 형태** — 자동 잡이 선택한 통합 타깃을 워크플로에서 읽어, 실행되지
+  않는 `tests/*.rs`를 집행 장치로 부르는 서술을 짚는다. 개별 타깃, 패키지 선택과
+  workspace 제외가 범위에 영향을 준다. 선택을 좁히지 않은 workspace 호출이 있으면 이 목록 검사를 생략한다.
 - **반대 방향** — 자동 잡이 lib 유닛 테스트를 돌리는 동안, `src/` 안의 유닛 테스트를 두고
   부재를 적은 서술을 짚는다(사실보다 약하다). 이 전제도 상수가 아니라 워크플로에서 읽는다.
 - **조합** — 통합 테스트를 지목하면서 자동 채널의 부재를 적었는데 그 테스트가 실제로는
