@@ -295,7 +295,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 - 조상을 따라가다 이미 지난 노드로 되돌아가는 부모 간선(순환)은 잘라서 그 자식을 root로 둔다.
 - 그리지 않은 부모 간선은 `diagnostics`에 `{kind, child, parent}`로 싣는다. `kind`는 `cycle`, `parent_closed`, `malformed_parent`다.
 
-응답은 `{base, full_tree, nodes, diagnostics}`이다. `nodes`는 root부터 깊이 우선 전위 순서(형제는 surface id 순)이고 각 항목은 `id`(surface id 또는 키), `kind`(`surface`·`external`·`remote`), `parent`(root면 `null`)를 싣는다. 부모 아래 등록된 자식 노드는 `terminal.children` 항목과 같은 `index`·`role`·`nickname`·`cwd`·`last_report_at`과 원격 자식 필드를 더 싣는다. 판정 필드(`state`·`evidence`·`confidence`)는 요청을 받은 창에 열린 자식만 싣는다. 다른 창의 자식은 그 창이 관측하므로 이 응답에서는 비어 있다.
+응답은 `{base, full_tree, nodes, diagnostics}`이다. `nodes`는 root부터 깊이 우선 전위 순서(형제는 surface id 순)이고 각 항목은 `id`(surface id 또는 키), `kind`(`surface`·`external`·`remote`), `parent`(root면 `null`)를 싣는다. 부모 아래 등록된 자식 노드는 `terminal.children` 항목과 같은 `index`·`role`·`nickname`·`cwd`·`last_report_at`과 원격 자식 필드를 더 싣는다. 판정 필드(`state`·`evidence`·`confidence`)는 요청을 받은 창에 열린 자식만 싣고, 원격 연결 필드(`remote`·`liveness`)는 모든 등록 자식에 싣는다. 다른 창의 자식은 그 창이 관측하므로 판정 필드가 비어 있다. 다만 연결이 끊긴 원격 자식은 창과 관계없이 원격 연결 필드가 판정 필드를 `unknown`·`remote_disconnected`·`unobserved`로 채운다.
 
 기본 출력은 "children 출력"과 같은 열의 부모 ID 표이고 `parents`는 행마다 그 노드의 부모다. root 행의 `parents`는 `-`다. `--format json`은 IPC 응답을 그대로 내며, `diagnostics`는 JSON에서만 본다.
 

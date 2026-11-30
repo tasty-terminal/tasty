@@ -1,6 +1,8 @@
 use super::super::tests::{child, engine_with_extra, ok};
 use super::*;
 use crate::runtime::child_terminal::ParentKey;
+#[cfg(feature = "gui")]
+use std::time::Instant;
 
 fn ids(resp: &Value) -> Vec<Value> {
     resp["nodes"]
@@ -234,5 +236,96 @@ fn a_workspace_this_window_does_not_hold_is_refused() {
         let params = json!({ "parent_external": "codex:t1", "workspace": here });
         let resp = ok(handle_tree(&mut e, json!(1), &params, None));
         assert_eq!(ids(&resp), [json!("codex:t1"), json!(2)], "{here}");
+    }
+}
+
+/// 다른 창에 열린 등록 자식은 이 engine이 관측하지 못하므로 판정 필드를 싣지 않는다. 원격 자식이면 원격 연결
+/// 필드는 창과 관계없이 싣고, 끊긴 원격 자식은 그 필드가 판정 칸을 `unknown`으로 채운다.
+#[test]
+fn a_registered_child_in_another_window_has_no_local_judgment_but_its_remote_fields() {
+    // 전역 attach client를 다른 시험과 나누므로 겹치지 않는 번호를 쓴다.
+    let (connected, gone, local_only) = (71_402, 71_403, 71_404);
+    let mut session = engine_with_extra(&[]);
+    let mut e = session.borrow_mut();
+    for (index, kid) in [connected, gone, local_only].into_iter().enumerate() {
+        e.runtime
+            .child_terminals
+            .register_child(1, child(kid, index as u32));
+    }
+    #[cfg(feature = "gui")]
+    let _remote = RemoteChildren::insert(&[(connected, None), (gone, Some(Instant::now()))]);
+    let mut every = e.live_surface_ids();
+    every.extend([connected, gone, local_only]);
+
+    let resp = ok(handle_tree(
+        &mut e,
+        json!(1),
+        &json!({ "surface": 1 }),
+        Some(&every),
+    ));
+    assert_eq!(
+        ids(&resp),
+        [json!(1), json!(connected), json!(gone), json!(local_only)]
+    );
+    for kid in [connected, local_only] {
+        let item = node(&resp, json!(kid));
+        assert_eq!(item["parent"], json!(1), "{item}");
+        assert!(item.get("index").is_some(), "{item}");
+        for field in ["state", "evidence", "confidence"] {
+            assert!(item.get(field).is_none(), "{field}: {item}");
+        }
+    }
+    assert!(node(&resp, json!(local_only)).get("remote").is_none());
+    #[cfg(feature = "gui")]
+    {
+        let item = node(&resp, json!(connected));
+        assert_eq!(item["remote"], json!(true));
+        assert_eq!(item["liveness"], json!("connected"));
+        let item = node(&resp, json!(gone));
+        assert_eq!(item["remote"], json!(true));
+        assert_eq!(item["liveness"], json!("unknown"));
+        assert_eq!(item["state"], json!("unknown"));
+        assert_eq!(item["evidence"], json!("remote_disconnected"));
+        assert_eq!(item["confidence"], json!("unobserved"));
+    }
+}
+
+/// 전역 attach client에 원격 자식과 연결된 holder 세션을 넣고, 끝나면 뺀다.
+#[cfg(feature = "gui")]
+struct RemoteChildren(Vec<u32>);
+
+#[cfg(feature = "gui")]
+impl RemoteChildren {
+    fn insert(children: &[(u32, Option<Instant>)]) -> Self {
+        use crate::remote::agent_children::client::{Child, client};
+        let mut client = client();
+        for (surface, gone_at) in children {
+            let session = client.sessions.entry(*surface).or_default();
+            session.connected = true;
+            session.origin = Some(1);
+            client.children.insert(
+                *surface,
+                Child {
+                    workspace: *surface,
+                    remote: 1,
+                    plugin: "p".into(),
+                    namespace: "p".into(),
+                    gone_at: *gone_at,
+                    hooks: None,
+                },
+            );
+        }
+        Self(children.iter().map(|(surface, _)| *surface).collect())
+    }
+}
+
+#[cfg(feature = "gui")]
+impl Drop for RemoteChildren {
+    fn drop(&mut self) {
+        let mut client = crate::remote::agent_children::client::client();
+        for surface in &self.0 {
+            client.children.remove(surface);
+            client.sessions.remove(surface);
+        }
     }
 }
