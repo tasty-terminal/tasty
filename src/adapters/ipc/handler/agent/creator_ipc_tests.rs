@@ -123,6 +123,28 @@ fn task_graph_submit_records_the_caller_surface_on_every_task() {
     );
 }
 
+// 기록 쪽은 틀린 값을 무시한다. 생성자는 부가 정보라 그 때문에 작업 생성을 거절하지 않는다.
+// 아래 필터 쪽은 반대로 거절한다(요청자가 고른 조건이라 무시하면 다른 목록을 돌려준다).
+#[test]
+fn task_create_ignores_a_malformed_caller_surface_while_the_dag_list_filter_rejects_it() {
+    let mut core = core();
+    for (dag, bad) in [("word", json!("seven")), ("over", json!(4_294_967_296u64))] {
+        let mut params = json!({"workspace_id": 1, "name": dag,
+            "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+            "metadata": {"dag": dag}});
+        params["caller_surface_id"] = bad;
+        let made = ok(call(&mut core, "agent.task_create", params));
+        assert!(made.get("created_by_surface").is_none(), "{made}");
+    }
+    assert_eq!(
+        dag_creators(&mut core, None),
+        vec![
+            ("d:over".to_string(), json!([])),
+            ("d:word".to_string(), json!([]))
+        ]
+    );
+}
+
 #[test]
 fn dag_list_rejects_a_malformed_creator_filter() {
     let mut core = core();
