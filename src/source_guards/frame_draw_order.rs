@@ -60,11 +60,11 @@ fn the_window_floor_is_registered_once_after_the_plugin_popups() {
         "`{FRAME_FN}` 안에 `{FINISH}` 가 정확히 한 번이어야 한다"
     );
     let finish = body.find(FINISH).expect("pass end");
-    let pass = body.find("self.run_main_pass(").expect("main pass");
+    let (pass, pass_end) = call_span(&body, MAIN_PASS);
     let plugin = body.find(PLUGIN_DRAW).expect("plugin draw");
     assert!(
-        pass < plugin && plugin < finish,
-        "`{FINISH}` 는 `self.run_main_pass(` 콜백 안 `{PLUGIN_DRAW}` 뒤에 있어야 한다"
+        pass < plugin && plugin < finish && finish < pass_end,
+        "`{FINISH}` 는 `{MAIN_PASS}` 콜백 안 `{PLUGIN_DRAW}` 뒤에 있어야 한다"
     );
     const LAYER: &str = "src/adapters/ui/popup/frame.rs";
     let src = std::fs::read_to_string(repo_root().join(LAYER))
@@ -80,6 +80,65 @@ fn the_window_floor_is_registered_once_after_the_plugin_popups() {
         0,
         "host 팝업 층이 창 하한을 등록한다"
     );
+}
+
+const MAIN_PASS: &str = "self.run_main_pass(";
+
+/// `body` 에서 `call` 로 시작하는 호출의 시작 위치와 그 호출을 닫는 괄호 바로 뒤 위치. 괄호 짝으로 센다.
+fn call_span(body: &str, call: &str) -> (usize, usize) {
+    let start = body
+        .find(call)
+        .unwrap_or_else(|| panic!("`{call}` 가 없다"));
+    let mut depth = 0i32;
+    for (i, c) in body[start..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (start, start + i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("`{call}` 를 닫는 괄호가 없다")
+}
+
+/// egui 패스 앞에 그 프레임의 창 덮개 후보 입력을 한 번 준비한다. 메인 창은 `window_covers::prepare(`, 무대는
+/// `window_covers::prepare_stage(` 다. 빠지면 패스 시작이 지난 프레임의 후보 입력(무대 뒤에는 빈 집합)으로 하한을
+/// 다시 정한다.
+#[test]
+fn the_cover_candidates_are_prepared_once_before_the_main_pass() {
+    const STAGE_HOME: &str = "src/gfx/gpu.rs";
+    let src = std::fs::read_to_string(repo_root().join(STAGE_HOME))
+        .unwrap_or_else(|e| panic!("{STAGE_HOME} 을 읽지 못했다: {e}"))
+        .replace("\r\n", "\n");
+    let stage = strip_comments(
+        &fn_body(&src, "fn render_fullscreen_stage").expect("render_fullscreen_stage"),
+    );
+    for (name, body, prepare) in [
+        (FRAME_FN, frame_body(), "window_covers::prepare("),
+        (
+            "fn render_fullscreen_stage",
+            stage,
+            "window_covers::prepare_stage(",
+        ),
+    ] {
+        assert_eq!(
+            body.matches(prepare).count(),
+            1,
+            "`{name}` 안에 `{prepare}` 가 정확히 한 번이어야 한다"
+        );
+        assert_eq!(
+            body.matches(MAIN_PASS).count(),
+            1,
+            "대조: `{name}` 안의 `{MAIN_PASS}` 하나"
+        );
+        let at = body.find(prepare).expect("prepare");
+        let (pass, _) = call_span(&body, MAIN_PASS);
+        assert!(at < pass, "`{name}` 의 `{prepare}` 는 `{MAIN_PASS}` 앞이다");
+    }
 }
 
 #[test]
