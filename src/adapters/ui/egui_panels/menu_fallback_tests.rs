@@ -25,14 +25,8 @@ fn pane_rects(pane: u32) -> Vec<(u32, PhysicalRect)> {
     )]
 }
 
-/// 한 프레임을 그린다. `click` 이 있으면 그 자리에 보조 버튼 누름·뗌을 그 프레임에 넣는다.
-fn frame(
-    ctx: &egui::Context,
-    state: &mut RequestContext,
-    session: &mut EngineSession,
-    pane: u32,
-    click: Option<egui::Pos2>,
-) {
+/// 한 프레임 입력. `click` 이 있으면 그 자리에 보조 버튼 누름·뗌을 그 프레임에 넣는다.
+fn input(click: Option<egui::Pos2>) -> egui::RawInput {
     let events = match click {
         Some(at) => {
             let button = |pressed| Event::PointerButton {
@@ -45,14 +39,24 @@ fn frame(
         }
         None => Vec::new(),
     };
-    let input = egui::RawInput {
+    egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))),
         events,
         ..Default::default()
-    };
+    }
+}
+
+/// 한 프레임을 그린다. `click` 이 있으면 그 자리에 보조 버튼 누름·뗌을 그 프레임에 넣는다.
+fn frame(
+    ctx: &egui::Context,
+    state: &mut RequestContext,
+    session: &mut EngineSession,
+    pane: u32,
+    click: Option<egui::Pos2>,
+) {
     let engine = session.borrow_mut();
     let read = engine.read();
-    drop(ctx.run(input, |ctx| {
+    drop(ctx.run(input(click), |ctx| {
         crate::adapters::ui::draw_egui_panels(ctx, state, &read, &pane_rects(pane), 1.0);
     }));
 }
@@ -146,6 +150,65 @@ fn a_permission_denied_folder_opens_no_menu_where_other_states_open_the_empty_ar
     assert!(
         menu.is_none(),
         "권한 거부 폴더에서 메뉴 요청: {}",
+        kind(&menu)
+    );
+}
+
+/// Given 탐색기 칸 하나, When 앞선 메뉴 생산자 없이 빈 슬롯으로 fallback 만 칸 가운데 우클릭을 처리한다,
+/// Then 뷰가 아직 없거나 읽은 폴더·불러오는 중·읽기 오류면 그 칸 현재 폴더의 빈 영역 메뉴, 권한 거부면 메뉴가 없다.
+/// 그린 프레임에서는 표면 전체 처리가 칸 전체에서 먼저 메뉴를 만들므로, fallback 의 판정은 여기서 따로 본다.
+#[test]
+fn the_fallback_alone_opens_the_empty_area_menu_unless_the_folder_is_permission_denied() {
+    let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
+    let ctx = egui::Context::default();
+    let infos = [super::EguiPanelInfo {
+        pane_id: sid,
+        surface_id: Some(sid),
+        logical_x: 0.0,
+        logical_y: 0.0,
+        logical_w: W,
+        logical_h: H,
+        explorer_cwd: Some(root.clone()),
+        dag_poll: None,
+        webview_inset: [0.0; 3],
+    }];
+    let fallback = |state: &mut RequestContext| {
+        state.dialogs.pending_native_menu = None;
+        drop(ctx.run(input(Some(pos2(W / 2.0, H / 2.0))), |ctx| {
+            super::emit_surface_menu_fallback(state, ctx, &infos);
+        }));
+        state.dialogs.pending_native_menu.take()
+    };
+
+    assert!(
+        state.explorer_views.get(sid).is_none(),
+        "아직 그리지 않았다"
+    );
+    assert_eq!(
+        empty_area_cwd(fallback(&mut state), sid),
+        Some(root.clone()),
+        "뷰가 없는 칸"
+    );
+
+    frame(&ctx, &mut state, &mut session, sid, None);
+    for load in [
+        LoadState::Ok,
+        LoadState::Loading,
+        LoadState::Error("boom".into()),
+    ] {
+        set_state(&mut state, sid, load.clone());
+        assert_eq!(
+            empty_area_cwd(fallback(&mut state), sid),
+            Some(root.clone()),
+            "{load:?}"
+        );
+    }
+
+    set_state(&mut state, sid, LoadState::NoPermission);
+    let menu = fallback(&mut state);
+    assert!(
+        menu.is_none(),
+        "권한 거부 폴더에서 fallback 메뉴 요청: {}",
         kind(&menu)
     );
 }
