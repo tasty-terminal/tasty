@@ -262,12 +262,12 @@ Linux self-hosted 러너는 x86_64 러너(`tasty-server-x64`, 라벨 `self-hoste
 
 #### ARM64 잡은 릴리스에서만
 
-Linux ARM64·Windows ARM64의 빌드·검사 잡은 `release.yml`에만 둔다(2026-11-30 사용자 결정). push·PR 워크플로와 수동 점검
+Linux ARM64·Windows ARM64의 빌드·검사 잡은 `release.yml`에만 둔다. push·PR 워크플로와 수동 점검
 워크플로(`build-check.yml` 등)에는 ARM64 잡을 두지 않고, x64 러너에서 ARM64 타깃을 지정하는 교차 검사(`--target aarch64-*`)도
 두지 않는다. 그래서 ARM64에서만 깨지는 컴파일·패키징 회귀는 태그 release 실행(또는 release의 수동 실행)에서 처음 드러난다.
 
 - 예외: 모바일 타깃 검사(`check-android`의 `--target aarch64-linux-android`)와 macOS arm64 플랫폼 검사(`check-macos`,
-  build-check·release의 `build-macos`)는 평상시 CI에 남긴다.
+  build-check의 `build-macos`)는 평상시 CI에 남긴다.
 - release의 ARM64 잡: `build-linux-arm64`(GitHub 호스트 러너 `ubuntu-24.04-arm`), `build-windows-arm64`(전용 러너 `win-arm64`).
 - 아키텍처를 판정하지 않는 self-hosted Linux 잡도 `X64` 라벨로 고정해, ARM64 러너가 등록돼 있어도 평상시 CI 잡을 받지 않게 한다([Linux 러너 배치](#linux-러너-배치)).
 
@@ -335,7 +335,7 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
   25/20초), 그 값으로 계산한 상한도 지금 값과 같다.
 
 - macOS dist 빌드 잡(`build-macos`)은 다른 작업과 공유하지 않는 macOS 전용 러너에서 돈다. 전용 러너에서는 아직 이 잡의 GH 실행이 0회라 실측과 배수를 정하지 않았고, 이전 공유 러너에서 정한 180분을 그대로 둔다. 전용 러너에서 첫 GH 실행 뒤 같은 규칙(실측 최대 × 배수)으로 다시 정한다. 참고값으로 같은 러너의 화면 세션에서 `build-macos-dmg.sh`를 직접 실행하면 17분 23초, check-macos 잡(cold)은 14.9분이 걸렸다. 두 값은 규칙의 실측·대리로 쓰지 않는다.
-- release의 Linux ARM64 패키징 잡(`build-linux-arm64`)은 GitHub 호스트 러너 `ubuntu-24.04-arm`으로 옮겼다. 그 러너에서 release 실행은 아직 없어, 같은 스크립트·설치 스텝을 같은 러너 라벨에서 실행한 build-check `build-linux-arm64`의 수동 실행 1회(46363813746, 2026-11-30, 33.3분, 설치 스텝 포함)를 대리로 쓴다. 그 잡은 이 실행 뒤 build-check에서 뺐다([ARM64 잡은 릴리스에서만](#arm64-잡은-릴리스에서만)). 대리값에는 release의 자산 업로드가 들어 있지 않다. 이전 self-hosted ARM64 러너의 실측(build-check 18.4분, release 15.2분)은 다른 러너의 값이라 쓰지 않는다. 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
+- release의 Linux ARM64 패키징 잡(`build-linux-arm64`, GitHub 호스트 러너 `ubuntu-24.04-arm`)은 그 러너의 release 실행이 아직 없어, 같은 스크립트·설치 스텝을 같은 러너 라벨에서 실행한 build-check 수동 실행 1회(46363813746, 2026-11-30, 시험 브랜치, 33.3분, 설치 스텝 포함)를 대리로 쓴다. 대리값에는 release의 자산 업로드가 들어 있지 않다. 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
 
 | 워크플로 | 잡 | 성공 | 실패 | 실측 최대(분) | 배수 | timeout-minutes |
 |---|---|---|---|---|---|---|
