@@ -128,24 +128,26 @@ pub fn draw_search_bar(
             && cx
                 .keys
                 .consume_keymap_binding(&engine.settings.keybindings.find);
+        let control_focus = sync_field_focus(ui, query_id, want_focus);
+        // 필드 표지는 이번 패스에 필드가 막대의 키를 갖는지로 그린다. egui 포커스는 그리는 중에 잠깐 빠질 수 있어서다.
+        // 필드에서 누른 Tab은 그리는 중에 포커스를 다음 버튼으로 넘기고 그 버튼이 링을 그리므로 표지를 끈다.
+        let field_keys = want_focus
+            && control_focus.is_none()
+            && !cx
+                .keys
+                .pressed(crate::adapters::ui::popup::keys::BasicKey::Tab);
         let response = tasty_ui_widgets::Input::new()
             .ground(tasty_ui_widgets::Ground::Raised)
             .id(query_id)
             .placeholder(t("search.placeholder"))
             .width(input_width)
             .invalid(!state.search.query.is_empty() && state.search.last_error.is_some())
+            .focus_look(field_keys)
             .show(ui, &theme, &mut state.search.query);
-
-        // 팝업이 포커스 상태인데 필드는 아니라면 포커스를 요청한다.
-        let input_focused = ui.memory(|m| m.has_focus(query_id));
-        if want_focus && !response.has_focus() {
+        // 그리는 중 egui가 놓은 필드 포커스(Enter로 끝낸 입력, 다른 자리 누름, 아직 상호작용하지 않는 첫 패스)는 막대가
+        // 키를 가진 동안 되찾는다.
+        if field_keys && !response.has_focus() && ui.memory(|m| m.focused().is_none()) {
             response.request_focus();
-        } else if !want_focus && input_focused && !response.gained_focus() {
-            // 반대 방향 동기화. 바깥 클릭 프레임에는 want_focus가 그리기 전 스냅샷이라 위에서
-            // 포커스를 되찾는다. 팝업 포커스가 없는데 입력칸만 egui 키 포커스를 가지면 캐럿과 포커스 표시가
-            // 남으므로 다음 프레임에 놓는다. 이번 프레임에 클릭으로 얻은 포커스는 남긴다(팝업 포커스가 다음 프레임에
-            // 따라온다).
-            response.surrender_focus();
         }
 
         // 실제 필드 포커스가 있을 때만 검색 키를 처리한다. Esc 는 읽지 않는다. 중앙 단계가 선언대로 닫고 닫기 훅이
@@ -260,9 +262,46 @@ pub fn draw_search_bar(
             state.search.clear();
             action = PopupAction::Close;
         }
+
+        // Tab으로 간 버튼이 키를 가진 동안 들어온 find도 포커스를 터미널로 되돌린다. 필드와 같이 이번 패스의 링은
+        // 그린 뒤 놓는다.
+        if let Some(id) = control_focus.filter(|id| {
+            find_pressed && matches!(action, PopupAction::None) && ui.memory(|m| m.has_focus(*id))
+        }) {
+            ui.memory_mut(|m| m.surrender_focus(id));
+            action = PopupAction::ReleaseFocus;
+        }
     });
 
     action
+}
+
+/// 필드를 그리기 전에 egui 포커스를 막대의 키 소유(`want_focus`)에 맞춘다. 그린 뒤에 맞추면 키를 받은 패스에는 캐럿과
+/// 키 처리가 늦고 놓은 패스에는 남는다.
+///
+/// 막대가 키를 가진 동안 Tab으로 이 막대의 다른 위젯(버튼)에 간 포커스는 그대로 두고 그 위젯 id를 돌려준다. 그 버튼이
+/// 링을 그리고 필드는 포커스를 되찾지 않는다. 막대가 키를 놓으면 필드와 그 버튼의 포커스를 함께 놓는다. 이번 패스에
+/// 클릭으로 얻는 필드 포커스는 그리는 중에 생기므로 남는다(팝업 포커스가 다음 패스에 따라온다).
+fn sync_field_focus(ui: &egui::Ui, query_id: egui::Id, want_focus: bool) -> Option<egui::Id> {
+    let focused = ui.memory(|m| m.focused());
+    let control = focused.filter(|id| {
+        *id != query_id
+            && ui
+                .ctx()
+                .read_response(*id)
+                .is_some_and(|r| r.layer_id == ui.layer_id())
+    });
+    if want_focus {
+        if control.is_none() && focused != Some(query_id) {
+            ui.memory_mut(|m| m.request_focus(query_id));
+        }
+        control
+    } else {
+        for id in std::iter::once(query_id).chain(control) {
+            ui.memory_mut(|m| m.surrender_focus(id));
+        }
+        None
+    }
 }
 
 /// 키 누름 하나가 검색 띠 노드 키맵(find 바인딩)에 맞는지. 본문 읽기(`PopupKeys::consume_keymap_binding`)의
@@ -307,7 +346,8 @@ fn draw_divider(ui: &mut egui::Ui, theme: &Theme) {
 
 /// IconButton sm 규격의 정사각 슬롯을 할당하고 hover/active 배경 오버레이를
 /// 그린다. `active` 면 토글-on 배경, `enabled=false` 면 상호작용 비활성(배경 없음).
-/// rect 와 response 를 돌려준다.
+/// 키보드 포커스를 가진 활성 버튼은 공용 IconButton과 같은 컨트롤 링을 두른다. 버튼은 클릭으로 egui 포커스를 요청하지
+/// 않으므로 링은 Tab 이동에서만 생긴다. rect 와 response 를 돌려준다.
 fn icon_button_frame(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -328,6 +368,19 @@ fn icon_button_frame(
     } else if enabled && resp.hovered() {
         ui.painter()
             .rect_filled(rect, radius, theme.overlay_hover().to_egui_premultiplied());
+    }
+    if !enabled && resp.has_focus() {
+        // 포커스를 가진 채 꺼진 버튼(매치가 사라진 이전·다음)은 포커스를 놓는다. 다음 패스에 필드가 받는다.
+        resp.surrender_focus();
+    } else if enabled && resp.has_focus() {
+        tasty_ui_widgets::paint_control_ring(
+            ui.painter(),
+            theme,
+            rect,
+            radius,
+            tasty_ui_widgets::control_ring_gap(theme),
+            tasty_ui_widgets::control_ring_color(theme, tasty_ui_widgets::Ground::Raised),
+        );
     }
     (rect, resp)
 }
