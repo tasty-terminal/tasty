@@ -25,25 +25,25 @@ fn pane_rects(pane: u32) -> Vec<(u32, PhysicalRect)> {
     )]
 }
 
-/// 한 프레임을 그린다. `click` 이면 칸 가운데에 보조 버튼 누름·뗌을 그 프레임에 넣는다.
+/// 한 프레임을 그린다. `click` 이 있으면 그 자리에 보조 버튼 누름·뗌을 그 프레임에 넣는다.
 fn frame(
     ctx: &egui::Context,
     state: &mut RequestContext,
     session: &mut EngineSession,
     pane: u32,
-    click: bool,
+    click: Option<egui::Pos2>,
 ) {
-    let at = pos2(W / 2.0, H / 2.0);
-    let button = |pressed| Event::PointerButton {
-        pos: at,
-        button: PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let events = if click {
-        vec![Event::PointerMoved(at), button(true), button(false)]
-    } else {
-        Vec::new()
+    let events = match click {
+        Some(at) => {
+            let button = |pressed| Event::PointerButton {
+                pos: at,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            vec![Event::PointerMoved(at), button(true), button(false)]
+        }
+        None => Vec::new(),
     };
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(W, H))),
@@ -57,16 +57,27 @@ fn frame(
     }));
 }
 
-/// 칸 가운데를 우클릭한 프레임이 세운 메뉴 요청.
+/// `at` 을 우클릭한 프레임이 세운 메뉴 요청.
+fn right_click_at(
+    ctx: &egui::Context,
+    state: &mut RequestContext,
+    session: &mut EngineSession,
+    pane: u32,
+    at: egui::Pos2,
+) -> Option<PendingNativeMenu> {
+    state.dialogs.pending_native_menu = None;
+    frame(ctx, state, session, pane, Some(at));
+    state.dialogs.pending_native_menu.take()
+}
+
+/// 칸 가운데(본문 상태 화면)를 우클릭한 프레임이 세운 메뉴 요청.
 fn right_click(
     ctx: &egui::Context,
     state: &mut RequestContext,
     session: &mut EngineSession,
     pane: u32,
 ) -> Option<PendingNativeMenu> {
-    state.dialogs.pending_native_menu = None;
-    frame(ctx, state, session, pane, true);
-    state.dialogs.pending_native_menu.take()
+    right_click_at(ctx, state, session, pane, pos2(W / 2.0, H / 2.0))
 }
 
 fn set_state(state: &mut RequestContext, sid: u32, load: LoadState) {
@@ -118,7 +129,7 @@ fn empty_area_cwd(menu: Option<PendingNativeMenu>, sid: u32) -> Option<std::path
 fn a_permission_denied_folder_opens_no_menu_where_other_states_open_the_empty_area_menu() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
     let ctx = egui::Context::default();
-    frame(&ctx, &mut state, &mut session, sid, false);
+    frame(&ctx, &mut state, &mut session, sid, None);
 
     for load in [
         LoadState::Ok,
@@ -139,6 +150,42 @@ fn a_permission_denied_folder_opens_no_menu_where_other_states_open_the_empty_ar
     );
 }
 
+/// Given 권한 거부 폴더를 보이고 즐겨찾기 하나가 있는 탐색기, When 사이드바 세로줄을 위에서 아래로 우클릭한다,
+/// Then 트리의 현재 폴더 행은 그 폴더 하나의 메뉴, 즐겨찾기 행은 즐겨찾기 메뉴를 그대로 연다.
+#[test]
+fn tree_rows_and_favorites_keep_their_menus_on_a_permission_denied_folder() {
+    let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
+    let favorite = root.join("fav");
+    session.runtime.explorer_favorites = crate::core::shared_list::Replica::new(
+        std::sync::Arc::new(crate::core::shared_list::SharedList::from(
+            crate::core::explorer_favorites::ExplorerFavorites {
+                items: vec![crate::core::explorer_favorites::ExplorerFavorite {
+                    label: "fav".into(),
+                    path: favorite.clone(),
+                }],
+            },
+        )),
+    );
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut state, &mut session, sid, None);
+    set_state(&mut state, sid, LoadState::NoPermission);
+
+    let (mut tree_row, mut favorite_row) = (false, false);
+    for y in (0..H as u32).step_by(2) {
+        match right_click_at(&ctx, &mut state, &mut session, sid, pos2(20.0, y as f32)) {
+            Some(PendingNativeMenu::Explorer {
+                surface_id, paths, ..
+            }) if surface_id == sid && paths == [root.clone()] => tree_row = true,
+            Some(PendingNativeMenu::ExplorerFavorite {
+                surface_id, path, ..
+            }) if surface_id == sid && path == favorite => favorite_row = true,
+            _ => {}
+        }
+    }
+    assert!(tree_row, "트리의 현재 폴더 행 메뉴가 없다");
+    assert!(favorite_row, "즐겨찾기 행 메뉴가 없다");
+}
+
 /// Given 내부 탭 A 가 권한 거부, B 가 읽은 폴더이고 B 를 보던 탭, When A 로 바꾼 첫 프레임에 우클릭한다,
 /// Then 메뉴 요청이 없다. 판정은 그 프레임에 A 로 맞춘 뷰를 본다.
 #[test]
@@ -154,11 +201,11 @@ fn the_first_frame_on_a_permission_denied_inner_tab_opens_no_menu() {
         0,
     );
     let ctx = egui::Context::default();
-    frame(&ctx, &mut state, &mut session, sid, false);
+    frame(&ctx, &mut state, &mut session, sid, None);
     set_state(&mut state, sid, LoadState::NoPermission);
 
     panel_mut(&mut session, sid).active = 1;
-    frame(&ctx, &mut state, &mut session, sid, false);
+    frame(&ctx, &mut state, &mut session, sid, None);
     set_state(&mut state, sid, LoadState::Ok);
     let menu = right_click(&ctx, &mut state, &mut session, sid);
     assert_eq!(empty_area_cwd(menu, sid), Some(other), "B 는 읽은 폴더");
@@ -179,7 +226,7 @@ fn a_mirror_folder_the_server_refused_opens_no_menu() {
     for refused in [false, true] {
         let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(true);
         let ctx = egui::Context::default();
-        frame(&ctx, &mut state, &mut session, sid, false);
+        frame(&ctx, &mut state, &mut session, sid, None);
         let request_id = state
             .take_pending_intents()
             .into_iter()
@@ -254,7 +301,7 @@ fn a_non_explorer_surface_falls_back_to_the_surface_menu() {
     ]);
     let (mut state, mut session) = crate::state::tests::test_state_from_model(model);
     let ctx = egui::Context::default();
-    frame(&ctx, &mut state, &mut session, id, false);
+    frame(&ctx, &mut state, &mut session, id, None);
     let menu = right_click(&ctx, &mut state, &mut session, id);
     assert!(
         matches!(menu, Some(PendingNativeMenu::Surface { surface_id, .. }) if surface_id == id),
