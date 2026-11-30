@@ -227,8 +227,8 @@ fn keycaps_are_split_trimmed_and_title_cased() {
 #[test]
 fn the_homepage_link_drops_only_the_web_scheme() {
     assert_eq!(
-        homepage_display("https://github.com/zilhak/tasty"),
-        "github.com/zilhak/tasty"
+        homepage_display("https://github.com/tasty-terminal/tasty"),
+        "github.com/tasty-terminal/tasty"
     );
     assert_eq!(homepage_display("http://example.com"), "example.com");
     assert_eq!(homepage_display("HTTPS://Example.com/A"), "Example.com/A");
@@ -267,7 +267,7 @@ fn the_attention_bar_shares_the_installed_bar_height() {
 #[test]
 fn only_http_and_https_homepages_are_links() {
     for url in [
-        "https://github.com/zilhak/tasty",
+        "https://github.com/tasty-terminal/tasty",
         "http://example.com",
         "HTTPS://Example.com",
     ] {
@@ -436,7 +436,7 @@ fn two_meta_lines_with_one_homepage_do_not_share_a_link_id() {
     let view = PluginMetaView {
         authors: "tasty",
         id: "com.tasty.git-viewer",
-        homepage: "https://github.com/zilhak/tasty",
+        homepage: "https://github.com/tasty-terminal/tasty",
         wrap_long: false,
     };
     let ctx = egui::Context::default();
@@ -456,7 +456,7 @@ fn two_meta_lines_with_one_homepage_do_not_share_a_link_id() {
     assert_eq!(
         texts
             .iter()
-            .filter(|t| *t == "github.com/zilhak/tasty")
+            .filter(|t| *t == "github.com/tasty-terminal/tasty")
             .count(),
         2,
         "{texts:?}"

@@ -169,7 +169,7 @@ pub(super) const ENTRIES: &[Entry] = &[
         id: "com.tasty.markdown",
         authors: "tasty",
         description: "Renders Markdown files as a surface.",
-        homepage: "https://github.com/zilhak/tasty",
+        homepage: "https://github.com/tasty-terminal/tasty",
         builtin: true,
         kind: Kind::HealthError,
         dir: "",

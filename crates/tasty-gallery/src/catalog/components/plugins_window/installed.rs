@@ -64,7 +64,7 @@ pub(super) const ROWS: &[Row] = &[
         id: "com.tasty.clipboard-viewer",
         description: "Shows the clipboard history in a popup, grouped by content type.",
         authors: "tasty",
-        homepage: "https://github.com/zilhak/tasty",
+        homepage: "https://github.com/tasty-terminal/tasty",
         surface_kinds: &["clipboard-viewer"],
         // 매니페스트 원문 그대로. 키캡은 `Ctrl` `Shift` `V` 로 다듬어 그린다.
         commands: &[("Open clipboard viewer", "ctrl + shift + v")],
