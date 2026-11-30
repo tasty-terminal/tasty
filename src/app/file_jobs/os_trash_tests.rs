@@ -156,15 +156,18 @@ fn the_trash_gets_the_path_the_check_reads() {
     a_file(root.path(), "a.txt");
     let roundabout = root.path().join("sub").join("..").join("a.txt");
     let copy = a_file(root.path(), "b.txt");
-    let mut asked = vec![roundabout];
+    // 링크는 Unix 에서만 만든다.
     #[cfg(unix)]
-    {
+    let links = {
         let link = root.path().join("dangling");
         std::os::unix::fs::symlink(root.path().join("nowhere"), &link).expect("symlink");
         let mut slashed = link.into_os_string();
         slashed.push("/");
-        asked.push(PathBuf::from(slashed));
-    }
+        vec![PathBuf::from(slashed)]
+    };
+    #[cfg(not(unix))]
+    let links: Vec<PathBuf> = Vec::new();
+    let asked = [vec![roundabout], links].concat();
     let shared = Shared::fixed(Choice::KeepBoth);
     let report = run_trash(&shared, &asked);
     assert_eq!(
@@ -172,9 +175,10 @@ fn the_trash_gets_the_path_the_check_reads() {
         (asked.len(), 0),
         "{report:?}"
     );
-    let mut expected = vec![canonical.join("a.txt")];
-    #[cfg(unix)]
-    expected.push(canonical.join("dangling"));
+    let expected: Vec<_> = asked
+        .iter()
+        .map(|p| canonical.join(p.file_name().expect("a name")))
+        .collect();
     assert_eq!(shared.sent_to_trash(), expected);
 
     let shared = Shared::fixed(Choice::KeepBoth);
