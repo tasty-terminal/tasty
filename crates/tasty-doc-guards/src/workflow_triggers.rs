@@ -282,30 +282,50 @@ fn run_commands(run: &crate::workflow_yaml::Field) -> Vec<String> {
     let block = literal || run.inline.starts_with('>');
     let inline =
         crate::workflow_yaml::narrow_scalar(&run.inline).unwrap_or_else(|_| run.inline.clone());
-    let lines = (!block)
-        .then_some(inline.as_str())
-        .into_iter()
-        .chain(run.children.iter().map(|(_, line)| line.trim()));
+    let indent = run
+        .children
+        .iter()
+        .filter(|(_, line)| !crate::workflow_yaml::is_blank(line))
+        .map(|(_, line)| crate::workflow_yaml::indent_of(line))
+        .min()
+        .unwrap_or_default();
+    let lines = (!block).then_some(inline.as_str()).into_iter().chain(
+        run.children
+            .iter()
+            .map(|(_, line)| &line[indent.min(crate::workflow_yaml::indent_of(line))..]),
+    );
     let mut commands = Vec::new();
     let mut current = String::new();
-    for line in lines.filter(|line| !line.starts_with('#')) {
+    let mut document: Option<HereDocument> = None;
+    for raw in lines {
+        if let Some(data) = &document {
+            if data.ends_at(raw) {
+                document = None;
+            }
+            continue;
+        }
+        let line = raw.trim();
+        if line.starts_with('#') {
+            continue;
+        }
         if !line.is_empty() {
             current.push_str(line.trim_end_matches('\\'));
             current.push(' ');
         }
         if (line.is_empty() || (literal && !line.ends_with('\\'))) && !current.is_empty() {
+            let words = shell_words(&current);
+            let at = here_document_at(&words);
+            document = at
+                .filter(|_| matches!(run.inline.as_str(), "|" | "|-" | "|+"))
+                .and_then(|i| HereDocument::from_words(&words[i..]));
             commands.push(std::mem::take(&mut current));
+            if at.is_some() && document.is_none() {
+                break;
+            }
         }
     }
     if !current.is_empty() {
         commands.push(current);
-    }
-    // 본문이 스크립트 안에 있어도 앞서 끝난 명령과 선언 줄까지는 판독할 수 있다.
-    if let Some(declaration) = commands
-        .iter()
-        .position(|command| here_document_at(&shell_words(command)).is_some())
-    {
-        commands.truncate(declaration + 1);
     }
     commands
 }
@@ -315,7 +335,7 @@ fn shell_words(line: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut start = None;
     let mut quote = None;
-    let mut chars = line.char_indices();
+    let mut chars = line.char_indices().peekable();
     while let Some((at, ch)) = chars.next() {
         match (quote, ch) {
             (Some(expected), ch) if ch == expected => quote = None,
@@ -334,7 +354,11 @@ fn shell_words(line: &str) -> Vec<&str> {
                     words.push(&line[from..at]);
                 }
                 if !ch.is_whitespace() {
-                    words.push(&line[at..at + ch.len_utf8()]);
+                    let mut end = at + ch.len_utf8();
+                    if ch == '<' && chars.next_if(|&(_, c)| c == '<').is_some() {
+                        end += 1 + usize::from(chars.next_if(|&(_, c)| c == '-').is_some());
+                    }
+                    words.push(&line[at..end]);
                 }
             }
             (None, _) => {
@@ -394,7 +418,52 @@ fn direct_cargo_test(words: &[&str]) -> Option<String> {
 }
 
 fn here_document_at(words: &[&str]) -> Option<usize> {
-    words.windows(2).position(|pair| pair == ["<", "<"])
+    words.iter().position(|word| matches!(*word, "<<" | "<<-"))
+}
+
+/// 한 리터럴 스텝의 단일 here-document에서 리터럴 구분자만 읽는다.
+struct HereDocument {
+    delimiter: String,
+    strip_tabs: bool,
+}
+
+impl HereDocument {
+    fn from_words(words: &[&str]) -> Option<Self> {
+        let [operator, raw, rest @ ..] = words else {
+            return None;
+        };
+        if here_document_at(rest).is_some() {
+            return None;
+        }
+        let delimiter = if let Some(quote @ ('\'' | '"')) = raw.chars().next() {
+            let text = raw.strip_prefix(quote)?.strip_suffix(quote)?;
+            if text.contains(quote) || (quote == '"' && text.contains('\\')) {
+                return None;
+            }
+            text
+        } else {
+            if !raw
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            {
+                return None;
+            }
+            raw
+        };
+        Some(Self {
+            delimiter: delimiter.to_owned(),
+            strip_tabs: *operator == "<<-",
+        })
+    }
+
+    fn ends_at(&self, line: &str) -> bool {
+        let line = if self.strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line
+        };
+        self.delimiter == line
+    }
 }
 
 /// here-document를 여는 명령 이후와 `||` 오른쪽을 실행 증거에서 제외한다.
@@ -1391,6 +1460,33 @@ mod shared_reader_tests {
                 coverage.packages.contains("tasty-gallery"),
                 gallery,
                 "{step}"
+            );
+        }
+    }
+
+    #[test]
+    fn literal_run_resumes_after_the_here_document() {
+        let prefix = "cargo test --workspace --exclude tasty-gallery --locked";
+        let hidden = "cargo test --workspace --locked";
+        let restored = "cargo test -p tasty-gallery --locked";
+        let cases = [
+            ("<<'EOF'", "", "EOF", true),
+            ("<<\"END MARK\"", "", "END MARK", true),
+            ("<<-'EOF'", "\t", "\tEOF", true),
+            ("<<-EOF", "\t", " EOF", false),
+        ];
+        for (operator, body_indent, closing, closes) in cases {
+            let yaml = format!(
+                "jobs:\n  ci:\n    steps:\n      - run: |\n          {prefix}\n          cat {operator}\n          {body_indent}{hidden}\n          {closing}\n          {restored}\n"
+            );
+            let mut expected = vec!["--workspace --exclude tasty-gallery --locked"];
+            if closes {
+                expected.push("-p tasty-gallery --locked");
+            }
+            assert_eq!(
+                automatic_cargo_test_tails("fixture.yml", &yaml).expect("parse workflow"),
+                expected,
+                "{operator}, closing {closing:?}"
             );
         }
     }
