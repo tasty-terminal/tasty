@@ -229,16 +229,13 @@ Windows 빌드 스크립트는 태그 없는 `workflow_dispatch`에서도 cleanu
 
 ### 러너 인벤토리
 
-| 항목 | x86_64 | aarch64 |
-|------|--------|---------|
-| 호스트 | x86_64 Linux 머신 | aarch64 Linux 머신 |
-| Runner 이름 | `tasty-server-x64` | `tasty-gx10-arm64` |
-| 라벨 | `self-hosted, Linux, X64` | `self-hosted, Linux, ARM64` |
-| 설치 경로 | 러너 실행 사용자의 `~/actions-runner/` | 〃 |
-| systemd 서비스 | `actions.runner.<owner>-<repo>.<Runner 이름>.service` | 〃 |
-| 자동 시작 | enabled | enabled |
+| 역할 | 러너 | 라벨 |
+|---|---|---|
+| Linux x86_64 릴리스 및 검사 | self-hosted | `self-hosted, Linux, X64, X64-check` |
+| Linux x86_64 검사 전용 | self-hosted | `X64-check` |
+| Linux aarch64 릴리스 패키징 | GitHub 호스트 | `ubuntu-24.04-arm` |
 
-x86_64 배포 패키지를 만드는 `build-linux-x64`와 `check-release`·`test-linux-x64`는 X64 라벨로 x86_64 러너에 고정한다. aarch64 배포 패키지를 만드는 `build-linux-arm64`는 위 표의 aarch64 러너가 아니라 GitHub 호스트 러너 `ubuntu-24.04-arm`에서 돈다. 나머지 self-hosted Linux 잡도 `[self-hosted, Linux, X64]`로 x86_64 러너에 고정한다. 잡별 배치와 이유는 [Linux 러너 배치](ci-gates.md#linux-러너-배치)에 있다. 각 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다.
+`release.yml`의 x86_64 릴리스 잡과 `build-check.yml`의 수동 x86_64 패키징은 `[self-hosted, Linux, X64]`를 요구한다. 두 x86_64 러너의 검사 잡 배치는 [Linux 러너 배치](ci-gates.md#linux-러너-배치)에 있다.
 
 macOS/Windows 러너도 동일 패턴(라벨만 `[self-hosted, macOS]` / `[self-hosted, Windows]`).
 

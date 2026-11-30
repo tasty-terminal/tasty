@@ -17,22 +17,22 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 | 검사 | 명령 | 채널 | 트리거 | 등급 |
 |---|---|---|---|---|
 | 포맷 | `cargo fmt --check` (+ `crates/tasty-plugin-sdk-wasm/` 매니페스트) | `format-check.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 | [실측] |
-| SemVer 가드 | `cargo test --locked --no-default-features --no-fail-fast --test api_baseline_0_7 --test changelog_unreleased --test cli_naming_count_drift` | `test.yml` 의 `semver-guards` (self-hosted Linux X64 — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [실측] |
+| SemVer 가드 | `cargo test --locked --no-default-features --no-fail-fast --test api_baseline_0_7 --test changelog_unreleased --test cli_naming_count_drift` | `test.yml` 의 `semver-guards` (Linux X64-check — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [실측] |
 | macOS 컴파일 + 단위테스트 | `cargo check --workspace --locked` · `cargo test --workspace --lib --bins --locked --no-fail-fast` | `crossplatform-check-macos.yml` 의 `check-macos` (self-hosted macOS) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | Windows lint(gui·headless·release) + 단위테스트 **+ 지목 통합** | `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings`(스텝 `cargo clippy (headless)` — Windows에서만 컴파일되는 headless 코드의 lint, [실측]) · `cargo clippy --workspace --all-targets --release --locked -- -D warnings`(스텝 `cargo clippy (release)` — debug_assertions가 꺼진 Windows gui 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [배선]) · `cargo test --workspace --lib --bins --locked --no-fail-fast` · `cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast` | `crossplatform-check.yml` (self-hosted Windows) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| headless 컴파일 · **전체 스위트** · lint(debug·release) **+ Linux gui lint·단위테스트** | `cargo check --workspace --no-default-features --locked` · `cargo test --workspace --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --all-targets --locked -- -D warnings`(스텝 `cargo clippy (linux, gui)` — 기본 feature, Linux에서만 컴파일되는 gui 코드의 lint) · `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) · `xvfb-run … cargo test --workspace --lib --bins --locked --no-fail-fast`(스텝 `cargo test (linux, gui, unit)` — 기본 feature, Xvfb 안에서 실행, 아래 [gui 단위 단계의 Xvfb](#gui-단위-단계의-xvfb)) · **관측(비차단)** `xvfb-run … cargo test --workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact`(스텝 `cargo test (linux, gui, e2e — 관측용)`, `continue-on-error: true` — 헤드리스 조합에서 컴파일하지 않는 이 시험을 돌리되 실패해도 잡을 차단하지 않는다) | `crossplatform-check.yml` 의 `check-headless` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| **not-debug(release) 컴파일 · gui** | `cargo check --workspace --release --locked` | `crossplatform-check.yml` 의 `check-release` (self-hosted Linux X64 고정 — 매 run이 x86_64 gui release 컴파일을 검사하게 한다) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| Android 터미널 코어 컴파일 | `cargo check -p tasty-terminal -p tasty-terminal-link --target aarch64-linux-android --locked` (x64 Linux 러너에서 교차 컴파일, NDK 없음, 링크·실행 없음, 두 크레이트만) | `crossplatform-check.yml` 의 `check-android` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| headless 컴파일 · **전체 스위트** · lint(debug·release) **+ Linux gui lint·단위테스트** | `cargo check --workspace --no-default-features --locked` · `cargo test --workspace --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --all-targets --locked -- -D warnings`(스텝 `cargo clippy (linux, gui)` — 기본 feature, Linux에서만 컴파일되는 gui 코드의 lint) · `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) · `xvfb-run … cargo test --workspace --lib --bins --locked --no-fail-fast`(스텝 `cargo test (linux, gui, unit)` — 기본 feature, Xvfb 안에서 실행, 아래 [gui 단위 단계의 Xvfb](#gui-단위-단계의-xvfb)) · **관측(비차단)** `xvfb-run … cargo test --workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact`(스텝 `cargo test (linux, gui, e2e — 관측용)`, `continue-on-error: true` — 헤드리스 조합에서 컴파일하지 않는 이 시험을 돌리되 실패해도 잡을 차단하지 않는다) | `crossplatform-check.yml` 의 `check-headless` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| **not-debug(release) 컴파일 · gui** | `cargo check --workspace --release --locked` | `crossplatform-check.yml` 의 `check-release` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| Android 터미널 코어 컴파일 | `cargo check -p tasty-terminal -p tasty-terminal-link --target aarch64-linux-android --locked` (x64 Linux 러너에서 교차 컴파일, NDK 없음, 링크·실행 없음, 두 크레이트만) | `crossplatform-check.yml` 의 `check-android` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | 문서 가드 | `cargo test -p tasty-doc-guards --locked --no-fail-fast` | `doc-guards.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 — **경로 필터 없음**([가드 검증](guard-verification.md)) | [실측] |
-| 파일 SLOC | `bash scripts/check-file-size.sh` | `complexity-check.yml` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| 동결 총합 래칫 | `bash scripts/check-frozen-sum-ratchet.sh` | `complexity-check.yml` (self-hosted Linux X64, 같은 잡) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| Intent 규율 (범위와 한계는 [Intent 규율 검사](#intent-규율-검사)) | `bash scripts/check-intent-discipline.sh` — **`mask-source` 판정기를 먼저 짓는다** | `script-gates.yml` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| 사유 없는 `#[allow]` (**상한 래칫**, 판정기 `mask-source` 선행) | `bash scripts/check-allow-reason.sh` | `script-gates.yml` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| 공용 순회를 안 거치는 직접 `read_dir` (**상한 래칫**, 판정기 `mask-source` 선행) | `bash scripts/check-shared-walk-ratchet.sh` | `script-gates.yml` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| 구조 mutation 지표와 지정 실행 entry (**기준 파일 래칫**, 판정기 `strip-cfg-test`·`mask-source` 선행) | `bash scripts/check-core-writer-ratchet.sh` | `script-gates.yml` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동. 범위와 한계는 [구조 writer 래칫](#구조-writer-래칫) | 등급 미정 |
-| 셸 자산 정적 검사 | `bash scripts/check-shell-assets.sh` | `script-gates.yml` (self-hosted Linux X64) | develop·release·main push(문서 제외) · PR · 수동. install-shellcheck.sh로 도구를 준비한다. 추적 셸 자산을 검사하며 staged 훅은 새 파일도 확인한다. warning 이상은 실패, 도구 부재는 rc 2다. | 등급 미정 |
-| plugin 버전 bump | `bash scripts/check-plugin-version-bump.sh --range <before> <after>` | `plugin-version-check.yml` (self-hosted Linux X64) | develop·release·main push · PR · 수동. 매니페스트 id가 잠금 파일에 있는 공식 플러그인은 대상에서 뺀다. 문서는 제외하되 `src/`·`lang/`·`assets/` 아래 `.md`를 포함한다. path 의존성 변경도 검사하며 패턴 순서가 중요하다. 잡이 strip-cfg-test를 먼저 빌드하고 `cargo fetch --locked`로 모든 target의 의존을 받는다. staged 검사와 push 범위 검사는 구분한다([릴리스](release.md#플러그인-버전-비교)). `include_*!` 매크로와 크레이트 루트 `build.rs`의 `rerun-if-changed`로 읽는 입력이 비교 위치 밖에 있으면 문서 검사의 `plugin_build_inputs_are_judged`가 실패한다. 그 밖의 읽기와 링크 예외의 한계는 [릴리스](release.md#플러그인-버전-비교)에 있다. | [실측] |
-| 공급망 | `cargo deny --workspace check`, `cargo deny --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml check` | `supply-chain-check.yml` | `--workspace`가 없으면 루트 패키지의 의존성만 보고 플러그인 전용 의존성을 놓친다. workspace에서 제외된 `tasty-plugin-sdk-wasm`은 자체 `Cargo.lock`을 쓰므로 `--workspace`에 잡히지 않아 `--manifest-path`로 따로 검사한다. 같은 잡의 두 번째 단계이며 작업 트리 준비가 성공했으면 앞 단계가 실패해도 실행한다([러너의 빌드 캐시](#러너의-빌드-캐시)). 루트 `deny.toml`을 함께 쓰므로 루트 그래프에만 있는 ignore 항목은 이 단계에서 `advisory-not-detected` 경고로 나오며 실패로 보지 않는다. develop·release·main push는 `Cargo.lock`·`deny.toml`, `crates/tasty-plugin-sdk-wasm/`의 `Cargo.toml`·`Cargo.lock`, 이 워크플로 파일 변경 시, 세 브랜치 대상 PR은 경로 필터 없이 실행한다. 매주 월 09:00 UTC와 수동 실행도 지원하며, 두 실행은 GitHub 기본 브랜치인 `develop`에서 돈다. 의존성 변경은 push에서, 새 외부 권고는 주기 실행에서 확인한다. 올릴 수 없는 공지의 예외는 `deny.toml` 주석에 공지별 근거와 재검토 조건을 적고, 라이선스는 전역 `allow` 대신 크레이트별 `exceptions`를 먼저 쓴다. | [실측] |
+| 파일 SLOC | `bash scripts/check-file-size.sh` | `complexity-check.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| 동결 총합 래칫 | `bash scripts/check-frozen-sum-ratchet.sh` | `complexity-check.yml` (Linux X64-check, 같은 잡) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| Intent 규율 (범위와 한계는 [Intent 규율 검사](#intent-규율-검사)) | `bash scripts/check-intent-discipline.sh` — **`mask-source` 판정기를 먼저 짓는다** | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| 사유 없는 `#[allow]` (**상한 래칫**, 판정기 `mask-source` 선행) | `bash scripts/check-allow-reason.sh` | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| 공용 순회를 안 거치는 직접 `read_dir` (**상한 래칫**, 판정기 `mask-source` 선행) | `bash scripts/check-shared-walk-ratchet.sh` | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| 구조 mutation 지표와 지정 실행 entry (**기준 파일 래칫**, 판정기 `strip-cfg-test`·`mask-source` 선행) | `bash scripts/check-core-writer-ratchet.sh` | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동. 범위와 한계는 [구조 writer 래칫](#구조-writer-래칫) | 등급 미정 |
+| 셸 자산 정적 검사 | `bash scripts/check-shell-assets.sh` | `script-gates.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동. install-shellcheck.sh로 도구를 준비한다. 추적 셸 자산을 검사하며 staged 훅은 새 파일도 확인한다. warning 이상은 실패, 도구 부재는 rc 2다. | 등급 미정 |
+| plugin 버전 bump | `bash scripts/check-plugin-version-bump.sh --range <before> <after>` | `plugin-version-check.yml` (Linux X64-check) | develop·release·main push · PR · 수동. 매니페스트 id가 잠금 파일에 있는 공식 플러그인은 대상에서 뺀다. 문서는 제외하되 `src/`·`lang/`·`assets/` 아래 `.md`를 포함한다. path 의존성 변경도 검사하며 패턴 순서가 중요하다. 잡이 strip-cfg-test를 먼저 빌드하고 `cargo fetch --locked`로 모든 target의 의존을 받는다. staged 검사와 push 범위 검사는 구분한다([릴리스](release.md#플러그인-버전-비교)). `include_*!` 매크로와 크레이트 루트 `build.rs`의 `rerun-if-changed`로 읽는 입력이 비교 위치 밖에 있으면 문서 검사의 `plugin_build_inputs_are_judged`가 실패한다. 그 밖의 읽기와 링크 예외의 한계는 [릴리스](release.md#플러그인-버전-비교)에 있다. | [실측] |
+| 공급망 | `cargo deny --workspace check`, `cargo deny --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml check` | `supply-chain-check.yml` (Linux X64-check) | `--workspace`가 없으면 루트 패키지의 의존성만 보고 플러그인 전용 의존성을 놓친다. workspace에서 제외된 `tasty-plugin-sdk-wasm`은 자체 `Cargo.lock`을 쓰므로 `--workspace`에 잡히지 않아 `--manifest-path`로 따로 검사한다. 같은 잡의 두 번째 단계이며 작업 트리 준비가 성공했으면 앞 단계가 실패해도 실행한다([러너의 빌드 캐시](#러너의-빌드-캐시)). 루트 `deny.toml`을 함께 쓰므로 루트 그래프에만 있는 ignore 항목은 이 단계에서 `advisory-not-detected` 경고로 나오며 실패로 보지 않는다. develop·release·main push는 `Cargo.lock`·`deny.toml`, `crates/tasty-plugin-sdk-wasm/`의 `Cargo.toml`·`Cargo.lock`, 이 워크플로 파일 변경 시, 세 브랜치 대상 PR은 경로 필터 없이 실행한다. 매주 월 09:00 UTC와 수동 실행도 지원하며, 두 실행은 GitHub 기본 브랜치인 `develop`에서 돈다. 의존성 변경은 push에서, 새 외부 권고는 주기 실행에서 확인한다. 올릴 수 없는 공지의 예외는 `deny.toml` 주석에 공지별 근거와 재검토 조건을 적고, 라이선스는 전역 `allow` 대신 크레이트별 `exceptions`를 먼저 쓴다. | [실측] |
 
 ### 로컬에서 이 게이트들을 돌리기 전에 — **판정기부터**
 
@@ -247,18 +247,18 @@ gh api "/repos/<owner>/<repo>/actions/runs/<run-id>/attempts/<n>/jobs" \
 
 #### Linux 러너 배치
 
-Linux self-hosted 러너는 x86_64 러너(`tasty-server-x64`, 라벨 `self-hosted, Linux, X64`)와 aarch64 러너(`tasty-gx10-arm64`, 라벨 `self-hosted, Linux, ARM64`) 둘이 등록돼 있다([release 러너](release.md#러너)). GitHub Actions는 `runs-on`의 라벨을 모두 가진 러너에 잡을 준다. self-hosted Linux 잡은 모두 `X64` 라벨을 붙여 x86_64 러너만 받는다. aarch64 패키지를 만드는 `build-linux-arm64`는 self-hosted 러너가 아니라 GitHub 호스트 러너 `ubuntu-24.04-arm`에서 돈다(아래 표).
+GitHub Actions는 `runs-on`의 라벨을 모두 가진 러너에 잡을 준다. x86_64 Linux 러너 두 대가 `X64-check`를 공유한다. 한 대는 검사 전용이며 사용자 지정 라벨 `X64-check` 하나만 등록한다. 이렇게 하면 `self-hosted, Linux`를 쓰는 이전 릴리스 참조도 검사 전용 러너를 선택할 수 없다. 배포를 처리하는 러너는 기존 기본 라벨을 유지한다([릴리스 러너](release.md#러너)).
 
-| 라벨 | 잡 | 이유 |
+| 라벨 | 잡 | 역할 |
 |---|---|---|
-| `[self-hosted, Linux, X64]` | test `semver-guards`, script-gates `script-gates`, complexity-check `check-file-size`, supply-chain-check `cargo-deny`, plugin-version-check `version-bump`, crossplatform-check `check-headless`·`check-android`, release `create-release`·`publish-release` | 아키텍처를 판정하지 않는 잡도 X64로 고정해 평상시 CI가 ARM64 러너에서 돌지 않게 한다([ARM64 잡은 릴리스에서만](#arm64-잡은-릴리스에서만)). `cargo-deny`·`version-bump`는 모든 대상의 의존 그래프를 판정하고, `check-android`는 검사 대상이 `aarch64-linux-android`로 고정이다. `script-gates`·`check-file-size`는 소스와 셸 자산의 텍스트를 판정한다. `create-release`·`publish-release`는 checkout·Git·셸·gh로 릴리스 메타데이터를 처리하고 Rust를 빌드하지 않는다. `check-headless`·`semver-guards`는 타깃을 지정하지 않으므로 x86_64 호스트 타깃으로 빌드·실행한다. 2026-11-30 전에는 이 잡들이 `[self-hosted, Linux]` 공유 라벨이라 두 러너 가운데 비어 있는 쪽이 받았고, 아래 시간 상한 표의 arm64 값은 그때 잰 것이다 |
-| `[self-hosted, Linux, X64]` | crossplatform-check `check-release` | 호스트 타깃을 검사한다. 매 run이 x86_64 gui release 컴파일을 검사하도록 고정한다 |
-| `[self-hosted, Linux, X64]` | test `test-linux-x64` | 잡 이름과 의도가 x86_64 Linux 전체 시험이다 |
-| `[self-hosted, Linux, X64]` | build-check·release `build-linux-x64` | x86_64 패키지를 만든다 |
-| `ubuntu-24.04-arm`(GitHub 호스트 러너) | release `build-linux-arm64` | aarch64 패키지를 만든다. 빌드 도구는 잡마다 `scripts/ci-install-linux-build-tools.sh`로 설치한다([호스트 러너의 도구](release.md#호스트-러너의-도구)) |
+| `[X64-check]` | crossplatform-check `check-headless`·`check-release`·`check-android`, test `semver-guards`·`test-linux-x64` | Linux x86_64 호스트에서 컴파일·시험한다. `check-android`는 모바일 타깃을 교차 검사한다. `check-release`는 release 프로필을 컴파일하며 패키징은 build-check와 release에서 한다. |
+| `[X64-check]` | script-gates `script-gates`, complexity-check `check-file-size`, supply-chain-check `cargo-deny`, plugin-version-check `version-bump` | 소스·셸 자산 및 의존성·버전을 검사한다. |
+| `[self-hosted, Linux, X64]` | release `create-release`·`publish-release`, build-check·release `build-linux-x64` | 릴리스 메타데이터를 처리하거나 x86_64 배포 패키지를 만든다. |
+| `ubuntu-24.04-arm`(GitHub 호스트 러너) | release `build-linux-arm64` | aarch64 패키지를 만든다. 빌드 도구는 잡마다 준비한다([호스트 러너의 도구](release.md#호스트-러너의-도구)). |
 
-- 러너들은 파일시스템을 공유하지 않고 워크플로는 `actions/cache`를 쓰지 않으므로, 아키텍처가 다른 산출물이 섞이지 않는다.
-- 한 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다. `build-linux-arm64`는 호스트 러너에서 돌므로 self-hosted 러너의 잡이 끝나기를 기다리지 않는다.
+- Linux 러너들은 파일시스템과 빌드 캐시를 각각 관리한다.
+- tasty·plugins 러너가 함께 있는 머신은 러너 작업 훅의 잠금으로 동시에 한 잡만 실행한다. GitHub 호스트 러너의 `build-linux-arm64`는 이 잠금을 쓰지 않는다.
+- 아래 시간 상한 표의 self-hosted arm64 값은 해당 잡이 예전에 `[self-hosted, Linux]`로 배정되던 때의 실측이다.
 
 #### ARM64 잡은 릴리스에서만
 
@@ -269,7 +269,7 @@ Linux ARM64·Windows ARM64의 빌드·검사 잡은 `release.yml`에만 둔다. 
 - 예외: 모바일 타깃 검사(`check-android`의 `--target aarch64-linux-android`)와 macOS arm64 플랫폼 검사(`check-macos`,
   build-check의 `build-macos`)는 평상시 CI에 남긴다.
 - release의 ARM64 잡: `build-linux-arm64`(GitHub 호스트 러너 `ubuntu-24.04-arm`), `build-windows-arm64`(전용 러너 `win-arm64`).
-- 아키텍처를 판정하지 않는 self-hosted Linux 잡도 `X64` 라벨로 고정해, ARM64 러너가 등록돼 있어도 평상시 CI 잡을 받지 않게 한다([Linux 러너 배치](#linux-러너-배치)).
+- 평상시 self-hosted Linux 검사는 x86_64 검사 러너가 공유하는 `X64-check` 라벨을 쓴다([Linux 러너 배치](#linux-러너-배치)).
 
 #### 러너 비용
 
@@ -495,7 +495,7 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
   정리를 끈 checkout 바로 뒤의 준비 스텝, 준비 스텝의 꼴, 위 조건, 패키징 워크플로의 정리 유지를 본다.
   정리를 끈 checkout에도 `if`·`continue-on-error`가 없어야 한다. 그 checkout만 건너뛰면 이전 작업 트리의 소스로 뒤 스텝이 돈다.
   준비 스텝은 키가 `name`·`id`·`shell`·`run`뿐이다(`if`·`continue-on-error` 없음). 꼴은 잡의 OS(`runs-on` 라벨)로 고른다.
-  Linux·macOS 잡은 `shell: bash`와 `run: bash scripts/ci-prepare-workspace.sh` 한 줄이다. Windows 잡은 `shell: pwsh`와
+  Linux(`X64-check` 포함)·macOS 잡은 `shell: bash`와 `run: bash scripts/ci-prepare-workspace.sh` 한 줄이다. Windows 잡은 `shell: pwsh`와
   Git Bash를 찾아 부르고 종료 코드를 넘기는 지금 블록이고, 블록 안의 `#` 줄까지 같아야 한다.
   그 밖의 표기는 파일:행과 함께 `지원하지 않는 표기`로 실패한다.
   - 구조: 최상위 줄은 모두 키다. 스텝은 6칸 `- `, 스텝 키는 8칸이다. 최상위·잡 키·스텝 키·checkout의 with 키에서 같은 키를 두 번 쓰지 않는다.

@@ -221,13 +221,15 @@ fn check_cached_checkout(file: &str, job: &Job, k: usize, r: &mut Report) {
 }
 
 /// 잡의 OS가 Windows인가. runs-on 라벨에 `Windows`나 `win-`으로 시작하는 라벨이 있으면 Windows,
-/// `Linux`나 `macOS`가 있으면 아니다. 둘 다 있거나 둘 다 없으면 읽지 못한 것으로 None이다.
+/// `Linux`·`macOS`·`X64-check`가 있으면 아니다. 둘 다 있거나 둘 다 없으면 읽지 못한 것으로 None이다.
 fn job_is_windows(labels: &[String]) -> Option<bool> {
     let lower: Vec<String> = labels.iter().map(|l| l.to_ascii_lowercase()).collect();
     let windows = lower
         .iter()
         .any(|l| l == "windows" || l.starts_with("win-"));
-    let unix = lower.iter().any(|l| l == "linux" || l == "macos");
+    let unix = lower
+        .iter()
+        .any(|l| matches!(l.as_str(), "linux" | "macos" | "x64-check"));
     (windows != unix).then_some(windows)
 }
 
@@ -464,6 +466,28 @@ const SUPPLY_IF: &str =
 const TEST_CACHED_CHECKOUT: &str =
     "      - uses: actions/checkout@v4\n        with:\n          clean: false\n";
 
+/// Linux 검사 전용 라벨도 기본 Linux 라벨과 같은 Bash 준비를 요구한다.
+#[test]
+fn linux_check_labels_require_cache_prepare() {
+    for labels in ["[self-hosted, Linux, X64]", "[X64-check]"] {
+        let workflow = |prepare: &str| {
+            [(
+                "probe.yml".to_string(),
+                format!(
+                    "on:\n  push:\njobs:\n  check:\n    runs-on: {labels}\n    steps:\n{TEST_CACHED_CHECKOUT}{prepare}"
+                ),
+            )]
+        };
+        let r = check(&workflow(LINUX_PREPARE));
+        assert!(r.problems.is_empty(), "{labels}: {:?}", r.problems);
+        assert_eq!(r.cached_checkouts, 1, "{labels}");
+        assert_caught(
+            &workflow(""),
+            "clean: false checkout 다음 스텝이 id prepare가 아니다",
+        );
+    }
+}
+
 /// X1: 패키징 워크플로의 checkout에 따옴표 친 `clean: 'false'`를 넣으면 잡는다.
 #[test]
 fn a_quoted_clean_false_in_a_packaging_checkout_is_caught() {
@@ -585,19 +609,19 @@ fn a_prepare_step_without_the_script_call_is_caught() {
 fn a_quoted_or_listed_hosted_label_is_caught() {
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux, X64]\n",
+        "    runs-on: [X64-check]\n",
         "    runs-on: 'ubuntu-latest'\n",
     );
     assert_caught(&all, "GitHub 호스팅 러너 잡이 정리를 끈다");
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux, X64]\n",
+        "    runs-on: [X64-check]\n",
         "    runs-on:\n      - self-hosted\n      - \"ubuntu-24.04\"\n",
     );
     assert_caught(&all, "GitHub 호스팅 러너 잡이 정리를 끈다");
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux, X64]\n",
+        "    runs-on: [X64-check]\n",
         "    runs-on: ${{ matrix.os }}\n",
     );
     assert_caught(&all, "runs-on 라벨이 식이나 매핑이다");
@@ -661,7 +685,7 @@ fn brackets_or_operators_inside_literals_are_rejected() {
 fn unsupported_scalars_fail_instead_of_being_skipped() {
     let all = mutated(
         "test.yml",
-        "    runs-on: [self-hosted, Linux, X64]\n",
+        "    runs-on: [X64-check]\n",
         "    runs-on: 'ubuntu-latest' # hosted\n",
     );
     assert_caught(&all, "test.yml:20 지원하지 않는 표기");
