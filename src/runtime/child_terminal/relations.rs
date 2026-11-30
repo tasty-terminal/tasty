@@ -10,6 +10,8 @@ use super::{ChildEntry, ChildTerminalRegistry, ParentKey, RegistryData};
 pub(crate) struct Relations {
     parent_of: HashMap<u32, ParentKey>,
     children: HashMap<ParentKey, Vec<ChildEntry>>,
+    /// 부모 키 표에는 있지만 그 부모 목록에 없어 간선으로 싣지 않은 자식 → 부모 키.
+    unmatched: HashMap<u32, ParentKey>,
 }
 
 impl Relations {
@@ -52,9 +54,16 @@ impl Relations {
                 children.insert(parent, kept);
             }
         }
+        // 부모 키 표에만 있는 링크는 버리되 진단할 수 있게 남긴다. 다른 부모 목록에만 있는 항목은
+        // 그 자식이 부모 키 쪽 목록 아래 그려지거나(키가 맞을 때) 이 표에 남으므로 따로 두지 않는다.
+        let unmatched = recorded
+            .into_iter()
+            .filter(|(child, _)| !parent_of.contains_key(child))
+            .collect();
         Self {
             parent_of,
             children,
+            unmatched,
         }
     }
 
@@ -81,6 +90,11 @@ impl Relations {
         self.parent_of.get(&child)
     }
 
+    /// 부모 키 표에만 있어 간선으로 싣지 않은 부모 키.
+    pub(crate) fn unmatched_parent_of(&self, child: u32) -> Option<&ParentKey> {
+        self.unmatched.get(&child)
+    }
+
     pub(crate) fn children_of(&self, parent: &ParentKey) -> &[ChildEntry] {
         self.children.get(parent).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -97,6 +111,20 @@ impl ChildTerminalRegistry {
     /// 이 engine 사본의 관계 전체. 저장 병합으로 받은 다른 창의 관계도 들어 있다.
     pub(crate) fn relations(&self) -> Relations {
         self.read(Relations::of)
+    }
+
+    /// 시험이 부모 키 표는 두고 부모 목록에서만 자식을 빼, 두 표가 어긋난 기록을 만든다.
+    #[cfg(test)]
+    pub(crate) fn drop_list_entry_only(&mut self, parent: &ParentKey, child: u32) {
+        self.edit(|data| {
+            let list = match parent {
+                ParentKey::Surface(surface) => data.children.get_mut(surface),
+                ParentKey::External(key) => data.external_children.get_mut(key),
+            };
+            if let Some(list) = list {
+                list.retain(|entry| entry.child_surface_id != child);
+            }
+        });
     }
 }
 
@@ -153,6 +181,8 @@ mod tests {
             &[entry(5, 0)]
         );
         assert!(relations.children_of(&ParentKey::Surface(2)).is_empty());
+        // 다른 부모 목록에만 있는 항목은 제 부모 아래 그려지므로 어긋난 링크로 남기지 않는다.
+        assert_eq!(relations.unmatched_parent_of(5), None);
     }
 
     /// 기준 노드가 응답에 정확히 한 번 나오고, 꺼짐 모드의 간선이 켬 모드에도 같은 부모로 있다.
@@ -195,7 +225,12 @@ mod tests {
         data.children.insert(1, vec![entry(2, 0)]);
         let relations = Relations::of(&data);
         assert_eq!(relations.parent_of(3), None);
+        assert_eq!(
+            relations.unmatched_parent_of(3),
+            Some(&ParentKey::Surface(2))
+        );
         assert_eq!(relations.parent_of(2), Some(&ParentKey::Surface(1)));
+        assert_eq!(relations.unmatched_parent_of(2), None);
         assert_base_once_and_same_edges(&data, 3);
     }
 

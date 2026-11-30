@@ -13,6 +13,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use super::super::params::optional_parent;
 use super::{liveness_fields, remote_child_fields};
 use crate::runtime::child_graph::{self, ChildGraph, Diagnostic, Node, NodeId};
+use crate::runtime::child_terminal::ParentKey;
 use crate::runtime::engine_access::EngineMut;
 
 /// `open_surfaces` 는 라우터가 붙인 모든 창·parked 세션의 열린 surface 다. 없으면(헤드리스) 이 engine 의
@@ -155,6 +156,13 @@ fn diagnostic_value(diagnostic: &Diagnostic) -> Value {
         }
         Diagnostic::MalformedParent { child, parent } => {
             json!({ "kind": "malformed_parent", "child": child, "parent": parent })
+        }
+        Diagnostic::RegistryMismatch { child, parent } => {
+            let parent = match parent {
+                ParentKey::Surface(surface) => json!(surface),
+                ParentKey::External(key) => json!(key),
+            };
+            json!({ "kind": "registry_mismatch", "child": child, "parent": parent })
         }
     }
 }

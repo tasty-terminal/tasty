@@ -8,6 +8,7 @@
 //! - surface 가 아닌 부모(`codex:<thread>` 등)는 external 노드 하나이며 그 위로 따라가지 않는다.
 //! - 원격 출처 부모(`attach:o<n>`)는 머신 경계 노드다. 경계 너머를 모으는 일은 이 함수가 하지 않는다.
 //! - 조상 경로로 되돌아가는 부모 간선은 잘라 진단으로 남긴다.
+//! - registry 두 표(부모 키 표·자식 목록)가 일치하는 관계만 그린다. 부모 키 표에만 있는 링크는 진단으로 남긴다.
 
 #[cfg(test)]
 mod tests;
@@ -63,6 +64,9 @@ pub(crate) enum Diagnostic {
     ParentClosed { child: u32, parent: u32 },
     /// `attach:` 로 시작하지만 출처 번호가 없는 부모 키. child 가 root 가 된다.
     MalformedParent { child: u32, parent: String },
+    /// registry 의 부모 키 표에는 부모가 있지만 그 부모의 자식 목록에 없다. 두 표가 일치하는 관계만
+    /// 그리므로 child 가 root 가 된다.
+    RegistryMismatch { child: u32, parent: ParentKey },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -139,7 +143,14 @@ impl Walk<'_> {
             return None;
         }
         let child = *child;
-        match NodeId::of_key(self.relations.parent_of(child)?) {
+        let Some(key) = self.relations.parent_of(child) else {
+            if let Some(parent) = self.relations.unmatched_parent_of(child) {
+                let parent = parent.clone();
+                self.note(Diagnostic::RegistryMismatch { child, parent });
+            }
+            return None;
+        };
+        match NodeId::of_key(key) {
             Ok(NodeId::Local(parent)) if !self.live.contains(&parent) => {
                 self.note(Diagnostic::ParentClosed { child, parent });
                 None

@@ -293,7 +293,8 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 - surface가 아닌 부모(`codex:<thread>` 등)는 `kind: "external"` 노드 하나이고 그 위로 따라가지 않는다. 기준이 External 키면 그 키 아래 자식 전체가 나온다.
 - 원격 출처 부모 키(`attach:o<n>`)는 `kind: "remote"` 노드이고 `origin`(출처 번호)을 싣는다. 이 Tasty의 registry만 읽으므로 그 너머(원격 머신의 부모)는 내지 않는다. `attach:`로 시작하지만 출처 번호가 없는 키는 노드로 만들지 않고 그 자식을 root로 둔다.
 - 조상을 따라가다 이미 지난 노드로 되돌아가는 부모 간선(순환)은 잘라서 그 자식을 root로 둔다.
-- 그리지 않은 부모 간선은 `diagnostics`에 `{kind, child, parent}`로 싣는다. `kind`는 `cycle`, `parent_closed`, `malformed_parent`다.
+- registry의 두 표(자식 → 부모 키 표, 부모 → 자식 목록)가 일치하는 관계만 그리고, 어긋난 링크는 `registry_mismatch`로 진단한다. 부모 키 표에는 부모가 있는데 그 부모 목록에 자식이 없으면 그 자식을 root로 둔다. 다른 부모 목록에만 있는 항목은 자식이 제 부모 아래 그려지므로 진단하지 않는다.
+- 그리지 않은 부모 간선은 `diagnostics`에 `{kind, child, parent}`로 싣는다. `kind`는 `cycle`, `parent_closed`, `malformed_parent`, `registry_mismatch`다.
 
 응답은 `{base, full_tree, nodes, diagnostics}`이다. `nodes`는 root부터 깊이 우선 전위 순서(형제는 surface id 순)이고 각 항목은 `id`(surface id 또는 키), `kind`(`surface`·`external`·`remote`), `parent`(root면 `null`)를 싣는다. 부모 아래 등록된 자식 노드는 `terminal.children` 항목과 같은 `index`·`role`·`nickname`·`cwd`·`last_report_at`과 원격 자식 필드를 더 싣는다. 판정 필드(`state`·`evidence`·`confidence`)는 요청을 받은 창에 열린 자식만 싣고, 원격 연결 필드(`remote`·`liveness`)는 모든 등록 자식에 싣는다. 다른 창의 자식은 그 창이 관측하므로 판정 필드가 비어 있다. 다만 연결이 끊긴 원격 자식은 창과 관계없이 원격 연결 필드가 판정 필드를 `unknown`·`remote_disconnected`·`unobserved`로 채운다.
 
@@ -399,6 +400,7 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 - Given root(1) → 2 → 기준(3) → 4 → 5, 1 → 6 → 7 When `terminal.tree{surface=3}` Then 노드는 1~5이고, `full_tree: true`면 1~7이다(`tree_shows_ancestors_and_every_descendant_but_not_uncles`).
 - Given 다른 창에 열린 부모 P 아래 자식 C When C를 기준으로 `terminal.tree` Then P가 C의 부모 노드다. 그 창의 열린 surface 없이 판정하면 C가 root이고 `parent_closed` 진단이 남는다(`a_parent_open_in_another_window_is_an_edge_only_with_every_windows_surfaces`).
 - Given A → B → A 순환 When `terminal.tree` Then 되돌아가는 간선 하나를 잘라 `cycle` 진단으로 남기고 끝난다(`a_cycle_is_cut_at_the_edge_that_returns_to_the_path`).
+- Given 부모 키 표에는 3의 부모 2가 있지만 2의 자식 목록에 3이 없는 registry(2·3 열림) When 3을 기준으로 `terminal.tree` Then 3은 root이고 `diagnostics`에 `registry_mismatch`(child 3, parent 2)가 있다(`a_link_only_in_the_parent_index_is_a_registry_mismatch_diagnostic`).
 - Given 다른 윈도우가 등록한 자식 When 이 윈도우에서 `terminal.set_nickname` Then `-32602`로 거절하고 그 관계는 이 윈도우의 정리 뒤에도 남는다(`set_nickname_refuses_a_child_open_in_another_window`).
 - Given 포커스 창에 External 부모 K의 자식 0 When 어느 창에도 없는 `workspace`와 K로 `terminal.set_nickname` Then `-32602`로 거절하고 nickname은 그대로다(`set_nickname_refuses_a_workspace_this_window_does_not_hold`).
 - Given C 와 무관한 다른 surface 가 hard 점유 중 When `terminal.release{child=C}` Then 그 hard 점유는 영향받지 않음.

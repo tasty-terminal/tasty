@@ -217,6 +217,29 @@ fn a_bad_base_or_flag_is_refused_as_invalid_params() {
     }
 }
 
+/// registry의 부모 키 표에는 3의 부모 2가 있지만 2의 자식 목록에는 3이 없다(2·3 열림). 두 표가 일치하는
+/// 관계만 그리므로 3은 root이고, 버린 링크는 두 모드 모두 registry_mismatch 진단으로 남는다.
+#[test]
+fn a_link_only_in_the_parent_index_is_a_registry_mismatch_diagnostic() {
+    let mut session = engine_with_extra(&[2, 3]);
+    let mut e = session.borrow_mut();
+    e.runtime.child_terminals.register_child(2, child(3, 0));
+    e.runtime
+        .child_terminals
+        .drop_list_entry_only(&ParentKey::Surface(2), 3);
+    for full_tree in [false, true] {
+        let params = json!({ "surface": 3, "full_tree": full_tree });
+        let resp = ok(handle_tree(&mut e, json!(1), &params, None));
+        assert_eq!(ids(&resp), [json!(3)], "{resp}");
+        assert_eq!(node(&resp, json!(3))["parent"], Value::Null);
+        assert_eq!(
+            resp["diagnostics"],
+            json!([{ "kind": "registry_mismatch", "child": 3, "parent": 2 }]),
+            "full_tree={full_tree}"
+        );
+    }
+}
+
 /// 창이 둘일 때 라우터는 어느 창에도 없는 `workspace`를 포커스 창으로 보낸다. 이 engine이 그 포커스 창이다.
 /// 받은 창에 그 workspace가 없으면 그 창의 트리로 답하지 않고 거절한다. 있는 workspace(이름·ID)는 그대로 답한다.
 #[test]
