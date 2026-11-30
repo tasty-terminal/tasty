@@ -64,7 +64,7 @@ fn serve() -> Served1 {
 }
 
 /// HTTP 요청. 본문 줄은 그대로 첫 줄로 보내면 실행될 JSON-RPC 요청이다.
-fn browser_request(body_line: &str) -> Vec<u8> {
+fn http_request(body_line: &str) -> Vec<u8> {
     let body = format!("\n{body_line}\n");
     format!(
         "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
@@ -120,10 +120,10 @@ fn assert_ended_with_nothing_run(s: &Served1) {
 }
 
 #[test]
-fn a_browser_shaped_request_runs_nothing_and_gets_no_reply() {
+fn an_http_request_runs_nothing_and_gets_no_reply() {
     for body in [PUT.to_string(), open_line()] {
         let mut s = serve();
-        s.client.write_all(&browser_request(&body)).expect("send");
+        s.client.write_all(&http_request(&body)).expect("send");
         let got = read_until_closed_unanswered(&mut s.client);
         assert!(
             got.is_empty(),
@@ -138,7 +138,7 @@ fn a_browser_shaped_request_runs_nothing_and_gets_no_reply() {
 fn a_client_that_closes_right_after_sending_an_http_request_runs_nothing() {
     for body in [PUT.to_string(), open_line()] {
         let mut s = serve();
-        s.client.write_all(&browser_request(&body)).expect("send");
+        s.client.write_all(&http_request(&body)).expect("send");
         s.client
             .shutdown(std::net::Shutdown::Both)
             .expect("close right away");
