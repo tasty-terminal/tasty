@@ -81,10 +81,10 @@ tiny_http = { path = "vendor/tiny_http" }
 `Cargo.toml` 의 `[patch.crates-io]` 가 epaint 를 egui 와 같은 포크 커밋에 핀:
 
 ```toml
-epaint = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87e605566370c7653c3f78" }
+epaint = { git = "https://github.com/zilhak/egui.git", rev = "4d78a4857128b960236b1c777b8effd5b0bd4d66" }
 ```
 
-- **왜 패치인가**: 상류 0.31.1 은 글리프가 글꼴 atlas 보다 크면 패닉한다. 파일을 미리 판정해서는 막을 수 없다. 패닉 여부가 글자 크기·배율·앞서 그린 글자에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 글리프를 만드는 지점에서 그 글자만 비우는 패치다. 패치는 포크의 `tasty/epaint-patches-20261130` 브랜치에 있고, 포크 커밋은 패치마다 하나이고 메시지와 주석에 `Tasty patch: not part of upstream` 표지가 있다.
+- **왜 패치인가**: 상류 0.31.1 은 글리프가 글꼴 atlas 보다 크면 패닉한다. 파일을 미리 판정해서는 막을 수 없다. 패닉 여부가 글자 크기·배율·앞서 그린 글자에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 글리프를 만드는 지점에서 그 글자만 비우는 패치다. 패치는 포크의 `tasty/epaint-patches-20261130` 브랜치에 있고(핀한 커밋은 그 위에 egui 커밋 하나를 더한 `tasty/layer-place-below-20261130` 브랜치에 있다), 포크 커밋은 패치마다 하나이고 메시지와 주석에 `Tasty patch: not part of upstream` 표지가 있다.
 - **포크가 담은 epaint 패치** (상류 `1669e52a7c` 의 epaint 크레이트 기준, 바뀐 곳은 그 `src` 아래 `texture_atlas.rs`, `text/font.rs`, `text/fonts.rs`, `text/mod.rs`):
   - 담을 수 없는 글리프 비우기. 상류는 폭이 atlas 보다 크면 `TextureAtlas::allocate` 의 assert 에서, 높이가 넘치면 커서를 이미지 높이의 3분의 1로 되돌린 뒤 `text/font.rs` 의 쓰기나 `take_delta` 의 region 에서 패닉한다. `TextureAtlas::can_always_allocate` 가 폭은 atlas 폭까지, 높이는 atlas 폭 이하의 가장 큰 2의 거듭제곱의 절반까지 허용하고(atlas 폭 2048 이면 2048×1024), `FontImpl::allocate_glyph` 가 `allocate` 전에 이 판정을 부른다. 통과하지 못한 글리프는 `UvRect::default()` 로 비우고 advance 를 1em 이하로 줄인다. 원래 advance 를 두면 수만 pt 가 되어 같은 줄의 나머지가 창 밖으로 밀린다. epaint 의 `log` feature 가 켜진 빌드는 경고 로그도 남긴다. 판정을 상태에 맞추지 않고 크기만 보므로 같은 글자가 앞서 그린 글자에 따라 비거나 그려지지 않는다.
   - atlas 이미지 높이 상한. 상류는 행이 이미지 높이에 정확히 맞으면 이미지를 두 배로 늘리고 넘침 판정 한도도 함께 올라가, 판정을 통과한 크기만으로 이미지 높이가 GPU 텍스처 한도를 넘을 수 있다. `resize_to_min_height` 는 이미지 높이가 폭에 이르면 더 늘리지 않는다. `allocate` 는 필요 높이가 `max(이미지 높이, 폭)` 이하일 때만 이 함수를 부르므로 글리프는 계속 이미지 안에 들어간다.
@@ -95,7 +95,7 @@ epaint = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a
 - **egui 를 올릴 때**: 포크 브랜치에서 이 패치들을 새 판 위로 옮긴다. `Cargo.lock` 의 epaint 판이 포크와 어긋나면 `[patch]` 가 쓰이지 않으므로 위 시험을 같이 돌린다. 포크 rev 를 바꾸면 `epaint_fork` 의 계약 행도 바꾼다.
 - **빌드 입력 대조**: 계약 행에 적은 포크 epaint 크레이트의 `Cargo.toml`·포크 루트 `Cargo.toml` blob 은, workspace 상속을 푼 의존 선언·버전 요구·기본값·optional·feature 집합·타깃 조건과 실제 lib 타깃(epaint 의 `lib.rs`), 빌드 스크립트 없음이 사본의 정규화 매니페스트와 같은 것을 확인한 값이다. 매니페스트가 바뀐 rev 로 옮길 때는 이 대조를 다시 한다.
 - **패치를 걷는 조건**: 상류 epaint 가 폭·높이가 큰 글리프와 atlas 넘침 뒤 되돌림에서 패닉하지 않고, 이미지 높이가 GPU 텍스처 한도를 넘지 않으며, 위 시험의 입력을 패치 없이 통과하고, 라벨 family 를 옮길 곳이 있을 때. 상류로 확인할 때는 패치에만 있는 `can_always_allocate` 를 부르는 시험 2개(`the_limits_are_the_atlas_width_and_half_of_it`, `any_order_of_allowed_sizes_stays_in_bounds`)를 먼저 뺀다. epaint 0.36.1 에는 같은 assert, 커서 되돌림, 높이 증가 조건이 있다(코드 읽기). 걷는 순서와 계약 조건은 아래 egui 절 "점검 / 전환 트리거".
-- **상류와의 차이를 재는 방법**: 포크에서 `git diff 1669e52a7c 68b3f02d85 -- crates/epaint` 로 본다. 위 네 파일만 달라야 한다.
+- **상류와의 차이를 재는 방법**: 포크에서 `git diff 1669e52a7c 4d78a48571 -- crates/epaint` 로 본다. 위 네 파일만 달라야 한다.
 
 ### 남는 한계
 
@@ -128,29 +128,30 @@ vtparse = { path = "vendor/vtparse" }
 - 걷는 조건은 [`vendor/vtparse/PATCHES.md`](../../vendor/vtparse/PATCHES.md) "걷는 조건"을 따른다.
 - RustSec 에 `vtparse` 권고가 붙으면 사본에 수정을 옮기거나 상류 새 버전 위에 패치를 다시 얹는다.
 
-## `egui` — 개인 포크 핀 (패스 사이에 닫힌 modal 하한)
+## `egui` — 개인 포크 핀 (패스 사이에 닫힌 modal 하한, 덮개 레이어 순서)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 개인 포크 `zilhak/egui` 의 `tasty/epaint-patches-20261130` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 개인 포크 `zilhak/egui` 의 `tasty/layer-place-below-20261130` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-egui = { git = "https://github.com/zilhak/egui.git", rev = "68b3f02d85de99ac7a87e605566370c7653c3f78" }
+egui = { git = "https://github.com/zilhak/egui.git", rev = "4d78a4857128b960236b1c777b8effd5b0bd4d66" }
 ```
 
-- **포크가 담은 패치**: 상류 egui 0.31.1(`1669e52a7c`, 포크의 `tasty/0.31.1` 브랜치) 위에 egui 커밋 하나와 epaint 커밋 셋을 얹었다. epaint 커밋은 [위 epaint 절](#epaint-포크-패치)이다. egui 쪽 다른 동작 변화는 없다.
-  - `Memory::sync_top_modal_layer(Option<LayerId>)`. egui 가 한 패스 동안 읽는 modal 하한은 지난 패스 끝에 등록된 값이고, 상류에는 이를 바꾸는 공개 API 가 없다. 그래서 패스 사이(그리기 밖의 명령, `close_orphans`)에 닫힌 창 전체 덮개의 하한이 다음 패스의 첫 Tab 을 막는다. Tasty 는 패스 첫머리 `PopupManager::release_closed_focus`(`src/adapters/ui/popup/focus.rs`)에서 그 하한을 그 패스의 창 덮개 후보(host·plugin, 무대 화면은 없음) 가운데 z 최대 덮개의 하한(덮음 막이, 막이가 그 덮개 본체보다 층 순서 위인 패스에는 본체)으로 다시 정하고, 후보가 비면 하한을 비운다. 그래서 덮개가 닫히거나 접히거나 범위가 숨거나 무대로 바뀌어 후보에서 빠지면 그 패스부터 남은 후보로 하한을 다시 정한다. 빠진 것이 아래 덮개면 하한은 그대로이고, 위 덮개가 빠지면 남은 맨 위 덮개로 바뀌며, 남은 후보가 없으면 비운다(판정은 그 함수 주석). Tasty 가 이 API 를 직접 호출하므로 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
+- **포크가 담은 패치**: 상류 egui 0.31.1(`1669e52a7c`, 포크의 `tasty/0.31.1` 브랜치) 위에 egui 커밋 둘과 epaint 커밋 셋을 얹었다. epaint 커밋은 [위 epaint 절](#epaint-포크-패치)이다. egui 쪽 다른 동작 변화는 없다.
+  - `Memory::sync_top_modal_layer(Option<LayerId>)`. egui 가 한 패스 동안 읽는 modal 하한은 지난 패스 끝에 등록된 값이고, 상류에는 이를 바꾸는 공개 API 가 없다. 그래서 패스 사이(그리기 밖의 명령, `close_orphans`)에 닫힌 창 전체 덮개의 하한이 다음 패스의 첫 Tab 을 막는다. Tasty 는 패스 첫머리 `PopupManager::release_closed_focus`(`src/adapters/ui/popup/focus.rs`)에서 그 하한을 그 패스의 창 덮개 후보(host·plugin, 무대 화면은 없음) 가운데 z 최대 덮개의 덮음 막이로 다시 정하고, 후보가 비면 하한을 비운다. 그래서 덮개가 닫히거나 접히거나 범위가 숨거나 무대로 바뀌어 후보에서 빠지면 그 패스부터 남은 후보로 하한을 다시 정한다. 빠진 것이 아래 덮개면 하한은 그대로이고, 위 덮개가 빠지면 남은 맨 위 덮개로 바뀌며, 남은 후보가 없으면 비운다(판정은 그 함수 주석). Tasty 가 이 API 를 직접 호출하므로 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
+  - `Areas::place_above(layer, below)`. 레이어를 같은 `Order` 의 다른 레이어 바로 위로 옮기고, 그 패스의 층 비교(`compare_order`, modal 하한과 입력 허용 판정)에 바로 적용한다. 상류 egui 는 직전 패스에 보이지 않던 Area 와 눌린 Area 를 패스 끝에 맨 위로 올리고 함께 올린 레이어끼리는 기존 순서를 지키며, 이미 순서에 있는 레이어를 다른 레이어 바로 위로 옮기는 공개 API 가 없다. 그래서 덮개를 펼친 패스나 누른 패스 끝에는 막이가 그 덮개 본체 위에 서고, 그 패스에 처음 그린 창 레이어가 본체와 막이 사이에 낄 수 있다. Tasty 는 `release_closed_focus` 에서 하한을 다시 정하기 전에, 후보마다 본체를 막이 바로 위로, 그다음 host 덮개의 등록 자식을 지금 순서대로 바로 앞에 옮긴 레이어 위로 옮긴다(`place_above_block`). 그래서 하한은 늘 막이이고 덮개 자신은 막이 위, 창 레이어는 막이 아래다. 브랜치 이름의 `place-below` 는 처음 계획한 API(막이를 본체 아래로 옮김)의 이름이고, 그 방향으로는 끼어든 창 레이어가 막이 위에 남아 덮개 쪽 레이어를 올리는 `place_above` 로 바꿨다.
 - **같은 워크스페이스 crate**: 포크의 egui·epaint 는 epaint·emath·ecolor·epaint_default_fonts 를 포크 워크스페이스 경로로 가리킨다. epaint 는 `[patch.crates-io]` 가 같은 포크 rev 로 돌리므로 egui-wgpu·egui-winit 이 쓰는 epaint 와 한 벌이다(같은 출처로 다시 patch 하면 Cargo 가 거절한다). emath·ecolor·epaint_default_fonts 는 `Cargo.toml` 의 `[patch."https://github.com/zilhak/egui.git"]` 가 crates.io 판으로 돌려 한 벌만 남긴다. 그래서 `Cargo.lock` 에는 egui·epaint 가 포크 git 출처로, emath·ecolor·epaint_default_fonts 가 crates.io 출처로 한 항목씩 있다.
 - **적용 범위**: `tasty-official-plugins` 는 자기 workspace 로 빌드하고 이 API 를 쓰지 않으므로 상류 egui 0.31.1 그대로 둔다. 패치는 epaint wire 형식을 바꾸지 않는다([egui 버전 호환](#egui-버전-호환)).
 - **왜 `rev` 핀인가**: winit 항목과 같다. 고정 commit 에 핀해 빌드 입력을 동결하고, 갱신이 필요하면 `rev` 를 의도적으로 바꾼다.
-- **리스크**: 핀한 커밋을 가리키는 `tasty/epaint-patches-20261130` 브랜치를 보존한다(그 전 핀의 `tasty/modal-floor-20261127` 도 그대로 둔다). 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치를 새 버전 위로 옮긴다.
+- **리스크**: 핀한 커밋을 가리키는 `tasty/layer-place-below-20261130` 브랜치를 보존한다(그 전 핀의 `tasty/epaint-patches-20261130`·`tasty/modal-floor-20261127` 도 그대로 둔다). 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치들을 새 버전 위로 옮긴다.
 
 ### 점검 / 전환 트리거
 
-- 전환 조건: 상류 egui 에 그 패스가 읽는 modal 하한을 패스 첫머리에 바꾸는 공개 API(또는 동작)가 들어오면 바꾼다. 그 API 는 지금 포크 API 가 하는 일을 모두 해야 한다. 새로 연 덮개의 막이로 하한을 올리고, 덮개가 닫히거나 접히거나 범위가 숨으면 남은 덮개의 막이로 바꾸거나 비우고, 무대 화면에서는 비운다. 닫힌 modal 의 하한만 풀어 주는 API 로는 모자란다. 바꿀 자리는 `release_closed_focus` 안의 `sync_top_modal_layer` 호출 하나이고, 그 함수가 함께 하는 포커스 해제와 후보 기록은 그대로 둔다. 무엇을 걷는지는 epaint 패치가 어디 있느냐에 따른다.
-  - modal 만 상류에 오면 `[patch.crates-io]` 의 egui 항목만 걷는다. epaint 는 계속 포크에서 받으므로 포크 URL patch 절의 공통 crate 정렬은 남긴다. 채택할 상류 egui 와 남길 포크 epaint 가 한 호환 버전 그래프로 풀려야 한다.
-  - epaint 패치만 상류에 오고 modal 핀이 남으면 `[patch.crates-io]` 의 epaint 항목을 걷고, 포크 URL patch 절에 epaint 를 레지스트리 판으로 돌리는 줄을 넣는다(emath·ecolor·epaint_default_fonts 줄은 그대로). 포크 egui 가 workspace 경로로 요구하는 epaint `0.31.1` 과 호환되는 레지스트리 판이어야 하므로, 패치가 더 새 minor 에서 처음 상류에 오면 핀을 걷는 것만으로는 그 판을 고를 수 없다.
+- 전환 조건: 상류 egui 에 두 포크 API 가 하는 일을 하는 공개 API(또는 동작)가 모두 들어오면 egui 핀을 걷는다. 하나는 그 패스가 읽는 modal 하한을 패스 첫머리에 바꾸는 것이다. 새로 연 덮개의 막이로 하한을 올리고, 덮개가 닫히거나 접히거나 범위가 숨으면 남은 덮개의 막이로 바꾸거나 비우고, 무대 화면에서는 비워야 한다. 닫힌 modal 의 하한만 풀어 주는 API 로는 모자란다. 다른 하나는 이미 순서에 있는 레이어를 다른 레이어 바로 위로 옮기고 그 패스의 입력 판정에 바로 적용하는 것이다. 패스 끝에만 순서를 바꾸는 API 로는 모자란다. 바꿀 자리는 `release_closed_focus` 안의 `sync_top_modal_layer` 호출 하나와 `place_above_block` 안의 `place_above` 호출 하나이고, 그 함수가 함께 하는 포커스 해제와 후보 기록은 그대로 둔다. 무엇을 걷는지는 epaint 패치가 어디 있느냐에 따른다.
+  - egui 쪽 두 API 만 상류에 오면 `[patch.crates-io]` 의 egui 항목만 걷는다. epaint 는 계속 포크에서 받으므로 포크 URL patch 절의 공통 crate 정렬은 남긴다. 채택할 상류 egui 와 남길 포크 epaint 가 한 호환 버전 그래프로 풀려야 한다.
+  - epaint 패치만 상류에 오고 egui 핀이 남으면 `[patch.crates-io]` 의 epaint 항목을 걷고, 포크 URL patch 절에 epaint 를 레지스트리 판으로 돌리는 줄을 넣는다(emath·ecolor·epaint_default_fonts 줄은 그대로). 포크 egui 가 workspace 경로로 요구하는 epaint `0.31.1` 과 호환되는 레지스트리 판이어야 하므로, 패치가 더 새 minor 에서 처음 상류에 오면 핀을 걷는 것만으로는 그 판을 고를 수 없다.
   - 둘 다 상류에 오면 두 항목과 포크 URL patch 절을 지운다.
   - epaint 를 레지스트리 판으로 바꾸는 두 경우는 공식 플러그인 계약 (e)축의 계약 행이 거절한다. 공식 플러그인 잠금을 맞는 릴리스로 바꾸고 (e)축 검사를 새 출처에 맞게 고치는 것도 걷는 조건이다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)).
-- 상류 API 가 없으면 egui 를 올릴 때 이 패치를 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate`·`a_cover_opened_with_the_only_close_floors_its_first_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)와 `src/plugin_bridge/popup_render/cover_floor_tests.rs` 를 돌린다.
+- 상류 API 가 없으면 egui 를 올릴 때 이 패치들을 새 버전으로 옮긴다. 옮긴 뒤 `the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_window`·`the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_moves_in_the_window`(`src/view/settings/ui/file_chooser_popup_tests.rs`)와 `a_cover_opened_with_the_close_floors_the_pass_on_the_top_candidate`·`a_cover_opened_with_the_only_close_floors_its_first_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)와 `src/plugin_bridge/popup_render/cover_floor_tests.rs` 를 돌린다. `a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass`(plugin 시험)와 `a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass`(`src/adapters/ui/popup/cover_floor_tests.rs`)가 `place_above` 를 잰다.
 
 <a id="은퇴-egui_commonmark--egui-버전-lockstep"></a>
 
