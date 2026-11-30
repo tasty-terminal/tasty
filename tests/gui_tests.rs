@@ -1250,16 +1250,27 @@ fn right_click_explorer_never_falls_back_to_surface_menu() {
     }
 }
 
+/// 주 창이 지금까지 present 한 프레임 수. 창 이벤트는 한 스레드에서 차례로 처리되므로 주입이 돌아온 뒤
+/// 이 값이 늘었으면 그 사이 프레임의 egui 패스가 주입한 입력을 받았다.
+#[cfg(unix)]
+fn main_window_presents(inst: &gui_common::GuiTestInstance) -> u64 {
+    let stats = inst.call("system.gpu_stats", json!({}));
+    stats["windows"]
+        .as_array()
+        .and_then(|windows| windows.iter().find(|w| w["main"] == json!(true)))
+        .and_then(|w| w["repaint"]["presents"].as_u64())
+        .unwrap_or_else(|| panic!("main window present count in {stats}"))
+}
+
 /// 권한 거부 화면을 보이는 탐색기 칸의 빈 자리 우클릭은 메뉴를 열지 않는다. 같은 자리를 읽을 수 있는 빈 폴더
 /// 칸에서 우클릭하면 빈 영역 탐색기 메뉴다. 판정은 `ExplorerView::opens_empty_area_menu` 다.
+/// 메뉴 판독은 버튼을 뗀 입력을 받은 프레임이 present 된 뒤에 한다. 읽을 수 있는 칸의 메뉴가 같은 기다림 뒤에
+/// 보이는 것이 그 기다림의 대조다.
 #[cfg(unix)]
 #[test]
 #[ignore]
-// 이유: 시험의 정리용 결과 무시는 제품 코드의 오류 처리 목록과 구분한다.
-#[allow(clippy::let_underscore_must_use)]
 fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
     use std::os::unix::fs::PermissionsExt;
-    let inst = shared();
 
     let base = tempfile::tempdir().expect("create temp folder");
     let locked = base.path().join("locked");
@@ -1267,19 +1278,34 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
     std::fs::create_dir_all(&locked).expect("create locked folder");
     std::fs::create_dir_all(&open).expect("create open folder");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock folder");
-    let cleanup = |sids: &[u64]| {
-        for sid in sids {
-            inst.call("surface.close", json!({ "surface_id": sid }));
+    let restore = || std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+    // 목록 읽기(opendir)와 같은 open(2) 결과로 나눈다. GUI 는 권한 거부를 만들 수 있을 때만 얻는다.
+    match std::fs::File::open(&locked) {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Ok(_) => {
+            // root 는 권한 비트와 관계없이 읽으므로 권한 거부 화면을 만들 수 없다.
+            restore().expect("restore folder permissions");
+            return;
         }
-        // 정리 실패는 판정과 관계없다. 권한을 되돌려야 `base` 가 drop 될 때 폴더를 지울 수 있다.
-        let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
-        settle();
-    };
-    if std::fs::File::open(&locked).is_ok() {
-        // root 는 권한 비트와 관계없이 읽으므로 권한 거부 화면을 만들 수 없다.
-        cleanup(&[]);
-        return;
+        Err(error) => {
+            restore().expect("restore folder permissions");
+            panic!("locked folder probe failed for a reason other than permission: {error}");
+        }
     }
+
+    let inst = shared();
+    inst.focus();
+    let focused = inst
+        .debug_focused_surface()
+        .expect("focused surface before the explorer tabs");
+    let pane = inst
+        .call("surface.list", json!({}))
+        .as_array()
+        .expect("surface list")
+        .iter()
+        .find(|surface| surface["id"].as_u64() == Some(focused))
+        .and_then(|surface| surface["pane_id"].as_u64())
+        .expect("focused surface pane");
 
     let mut sids = Vec::new();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1291,9 +1317,10 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
             (0.02, 0.60, "left sidebar empty area"),
         ];
         for (folder, load, denied) in [(&open, "ok", false), (&locked, "no_permission", true)] {
+            // 포커스된 pane 에 만들어 debug.switch_tab 이 같은 pane 의 탭을 고르게 한다.
             let created = inst.call(
                 "tab.create",
-                json!({ "pane_id": inst.first_pane_id(), "type": "explorer", "path": folder }),
+                json!({ "pane_id": pane, "type": "explorer", "path": folder }),
             );
             let sid = created["surface_id"]
                 .as_u64()
@@ -1332,7 +1359,20 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
                         "{event_type} at {label} on {load} was not injected: {injected}"
                     );
                 }
-                settle();
+                let released_at = main_window_presents(&inst);
+                let mut presents = released_at;
+                let drawn = tasty_utils::test_wait::holds_by_every(
+                    Instant::now() + Duration::from_secs(10),
+                    Duration::from_millis(20),
+                    |_| {
+                        presents = main_window_presents(&inst);
+                        presents > released_at
+                    },
+                );
+                assert!(
+                    drawn,
+                    "no frame was presented after the release at {label} on {load}: {presents}"
+                );
                 let menu = inst.debug_pending_menu();
                 if denied {
                     assert_eq!(
@@ -1350,9 +1390,38 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
             }
         }
     }));
-    cleanup(&sids);
-    if let Err(panic) = outcome {
-        std::panic::resume_unwind(panic);
+
+    // 권한부터 되돌린다. 탭 닫기가 실패해도 `base` 가 drop 될 때 폴더를 지울 수 있다.
+    let mut cleanup_errors = Vec::new();
+    if let Err(error) = restore() {
+        cleanup_errors.push(format!(
+            "restore permissions of {}: {error}",
+            locked.display()
+        ));
+    }
+    for sid in &sids {
+        let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            inst.call("surface.close", json!({ "surface_id": sid }));
+        }));
+        if closed.is_err() {
+            cleanup_errors.push(format!("surface.close {sid} failed"));
+        }
+    }
+    settle();
+    match outcome {
+        Err(panic) if cleanup_errors.is_empty() => std::panic::resume_unwind(panic),
+        Err(panic) => {
+            let first = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            panic!("test failed: {first}; cleanup also failed: {cleanup_errors:?}");
+        }
+        Ok(()) => assert!(
+            cleanup_errors.is_empty(),
+            "cleanup failed: {cleanup_errors:?}"
+        ),
     }
 }
 
