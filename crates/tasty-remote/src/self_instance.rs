@@ -75,11 +75,11 @@ pub fn refuse_this_instance_over<T: TunnelVerdict>(
     port: u16,
     attempt: Option<&AttemptToken>,
 ) -> anyhow::Result<()> {
-    refuse_this_instance(tunnel.is_some(), port, attempt).map_err(|error| {
-        match tunnel.and_then(T::listener_verdict) {
-            Some(verdict) => verdict.explain_failure(error),
-            None => error,
-        }
+    // 판정은 요청 채널을 열기 전에 받는다. 받은 뒤의 채널 연결 실패만 센다.
+    let verdict = tunnel.and_then(T::listener_verdict);
+    refuse_this_instance(tunnel.is_some(), port, attempt).map_err(|error| match &verdict {
+        Some(verdict) => verdict.explain_failure(error),
+        None => error,
     })
 }
 

@@ -3,7 +3,8 @@
 Tasty 자체 코드는 [`LICENSE`](LICENSE) 파일에 명시된 MIT 라이선스를 따릅니다.
 아래 외부 프로젝트의 자산도 함께 배포합니다. 각 자산에는
 OFL 1.1, Ubuntu Font Licence 1.0, MIT(Hack은 Bitstream Vera 라이선스 포함),
-BSD-3-Clause 또는 ISC 라이선스가 적용됩니다.
+BSD-3-Clause 또는 ISC 라이선스가 적용됩니다. 본체가 링크하는 원격 연결 라이브러리에는 OpenSSH에서
+옮긴 코드가 있어 OpenSSH의 고지(BSD-2-Clause, BSD-3-Clause, ISC, SSH-short)도 함께 배포합니다.
 
 | 프로젝트 | 버전 | 라이선스 | 포함 위치 | 라이선스 본문 |
 |---|---|---|---|---|
@@ -16,6 +17,7 @@ BSD-3-Clause 또는 ISC 라이선스가 적용됩니다.
 | egui 기본 폰트: Ubuntu Light | epaint_default_fonts 0.31.1 | Ubuntu Font Licence 1.0 | 본체 바이너리, egui를 링크하는 plugin 바이너리 | [`LICENSES/Ubuntu-Ubuntu-font-1.0.txt`](LICENSES/Ubuntu-Ubuntu-font-1.0.txt) |
 | egui 기본 폰트: emoji-icon-font | epaint_default_fonts 0.31.1 | MIT | 본체 바이너리, egui를 링크하는 plugin 바이너리 | [`LICENSES/emoji-icon-font-MIT.txt`](LICENSES/emoji-icon-font-MIT.txt) |
 | Lucide (Feather 유래 부분 포함) | lucide-static 0.460.0 | ISC, MIT(Feather) | 본체 바이너리, 디자인 갤러리 바이너리 (`tasty-icons` 아이콘, 각자 쓰는 것) | [`LICENSES/Lucide-ISC.txt`](LICENSES/Lucide-ISC.txt), [`LICENSES/Feather-MIT.txt`](LICENSES/Feather-MIT.txt) |
+| OpenSSH 유래 코드 (`tasty-net-ssh-config`) | OpenSSH portable 10.6p2 | BSD-2-Clause, BSD-3-Clause, ISC, SSH-short | 본체 바이너리 (`tasty-network` v0.1.0 `tasty-net-ssh`가 링크) | [`LICENSES/OpenSSH-LICENCE.txt`](LICENSES/OpenSSH-LICENCE.txt) |
 
 `LICENSES/`의 파일은 각 프로젝트의 원문을 수정 없이 복사했습니다. mermaid, highlight.js,
 KaTeX는 번들 버전의 태그에 있는 `LICENSE`를 사용합니다. egui 기본 폰트 네 개의 본문은
@@ -137,6 +139,21 @@ and this permission notice shall be included in all copies or substantial portio
 MIT는 위 저작권 고지와 허가 문구를 "소프트웨어의 모든 사본 또는 상당 부분"에 포함하도록
 요구합니다. 따라서 플러그인 바이너리를 배포할 때 라이선스 본문도 함께 제공합니다.
 
+## 원격 연결 라이브러리의 OpenSSH 유래 코드
+
+본체는 원격 attach의 ssh 위임에 `tasty-network`(https://github.com/zilhak/tasty-network,
+태그 `v0.1.0`, 커밋 `caed5c0f7be23c93bb7728e952810cb3aa0a80fb`)의 `tasty-net-ssh`를 링크합니다.
+`tasty-net-ssh`가 늘 링크하는 `tasty-net-ssh-config`는 OpenSSH portable 10.6p2(태그 `V_10_6_P2`)의
+ssh_config 해석을 옮긴 코드이고, 옮긴 파일은 원본 파일의 고지를 그대로 둡니다.
+
+- 라이선스: `BSD-2-Clause AND BSD-3-Clause AND ISC AND SSH-short`
+- 라이선스 본문: [`LICENSES/OpenSSH-LICENCE.txt`](LICENSES/OpenSSH-LICENCE.txt) — 그 크레이트의
+  `LICENSE-OpenSSH`(기반 커밋의 OpenSSH `LICENCE` 파일)와 바이트 동일
+  (sha256 `5bb5b160726ef5756e4f32fe95b35249c294962419650f48d05134b486d27ccb`).
+
+이 라이선스들은 바이너리 배포에 저작권 고지와 조건 본문을 함께 둘 것을 요구하고, SSH-short는
+파생물을 그렇다고 표시할 것을 요구합니다. 그 표시는 옮긴 소스 파일에 있습니다.
+
 ## 고지 세트
 
 다음 파일을 배포물에 함께 넣습니다. 저장소의 원본을 사용하며 릴리스 때 새로 생성하지
@@ -144,7 +161,7 @@ MIT는 위 저작권 고지와 허가 문구를 "소프트웨어의 모든 사�
 
 - `LICENSE` — Tasty 자체 코드의 MIT 본문
 - `THIRD_PARTY_LICENSES.md` — 본 문서 (무엇이 번들되고 무슨 의무가 따르는지)
-- `LICENSES/` 의 **모든 파일** — 번들 자산의 라이선스 본문. 지금은 위 표의 열 파일입니다.
+- `LICENSES/` 의 **모든 파일** — 번들 자산과 링크한 코드의 라이선스 본문. 지금은 위 표의 열한 파일입니다.
 
 `LICENSES/`는 폴더 안의 모든 파일을 포함합니다. 새 자산의 라이선스 파일을 이 폴더에
 추가하고 위 표도 갱신합니다. 이 폴더에는 라이선스 본문 파일만 둡니다. RPM은 본문을 한 폴더에
@@ -173,5 +190,5 @@ MIT는 위 저작권 고지와 허가 문구를 "소프트웨어의 모든 사�
 `tar.gz`·Windows `.zip`(헤드리스 포함)·`.msi`(관리 설치, 다른 아키텍처는 WiX `dark` 추출)는 꺼낸 파일을, `.AppImage`는 패키징 직전
 AppDir를 저장소 사본과 바이트 비교합니다.
 
-OFL 1.1, Ubuntu Font Licence 1.0, MIT, BSD-3-Clause, ISC의 고지는 산출물 안에도 포함해야 합니다. 릴리스에서 별도로
+OFL 1.1, Ubuntu Font Licence 1.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, SSH-short의 고지는 산출물 안에도 포함해야 합니다. 릴리스에서 별도로
 다운로드할 수 있게 하는 것만으로는 이를 대신하지 못합니다.

@@ -259,14 +259,23 @@ pub fn browse(
 ) -> Result<Vec<RemoteWorkspace>> {
     let (tunnel, port) = resolve_endpoint(target, remote_tasty, port_mode, port_file)?;
     // tunnel 은 이 스코프 끝에서 Drop → 자식 ssh kill(단발 조회이므로 여기서 정리).
-    browse_via_port(port).map_err(|e| explain_tunnel_failure(tunnel.as_ref(), e))
+    let verdict = channel_verdict(tunnel.as_ref());
+    browse_via_port(port).map_err(|e| explain_channel_failure(verdict.as_ref(), e))
 }
 
-/// 터널을 거친 요청의 실패를 원격 리스너 없음으로 분류할 수 있으면 그 맥락을 붙인다. loopback 직결은
-/// 터널이 없어 그대로 돌려준다.
-pub fn explain_tunnel_failure(tunnel: Option<&SshTunnel>, failure: anyhow::Error) -> anyhow::Error {
-    match tunnel {
-        Some(tunnel) => tunnel.explain_failure(failure),
+/// 터널로 다음 채널을 열기 직전에 받는 리스너 없음 판정. loopback 직결은 터널이 없어 `None`이다.
+pub fn channel_verdict(tunnel: Option<&SshTunnel>) -> Option<tasty_ssh::ListenerVerdict> {
+    tunnel.map(SshTunnel::listener_verdict)
+}
+
+/// 터널을 거친 요청의 실패를 원격 리스너 없음으로 분류할 수 있으면 그 맥락을 붙인다. `verdict`는
+/// 그 요청의 채널을 열기 직전에 [`channel_verdict`]로 받은 값이다. loopback 직결은 그대로 돌려준다.
+pub fn explain_channel_failure(
+    verdict: Option<&tasty_ssh::ListenerVerdict>,
+    failure: anyhow::Error,
+) -> anyhow::Error {
+    match verdict {
+        Some(verdict) => verdict.explain_failure(failure),
         None => failure,
     }
 }

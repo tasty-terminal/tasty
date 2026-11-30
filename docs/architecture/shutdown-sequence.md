@@ -206,7 +206,7 @@ stderr 기본 필터가 warn 이라 콘솔 노이즈는 없다. release 검증�
   surface, 후자는 PTY 를 실제로 가진 backend 다 — child terminal / 헤드리스 PTY 는
   layout 밖에도 있고, PTY 없는 surface(webview 등)도 있어 두 값은 일치하지 않는다.
 - **S5b/S5c 는 크레이트 전역 누적기의 전후 델타**다(`tasty_terminal::pty_drop_totals`
-  / `tasty_ssh::tunnel_drop_totals`). destructor 가 개수만큼 반복돼 개별 로그로는
+  / `tasty_ssh::tunnel_drop_totals`, tasty-network `tasty-net-ssh` 의 누적기를 다시 내보낸 것). destructor 가 개수만큼 반복돼 개별 로그로는
   읽기 어렵고, 평시(surface 닫기·attach 해제)의 drop 도 같은 누적기에 쌓이므로
   **절대값이 아니라 델타로만** 의미가 있다.
 - `shutdown_total`과 각 단계의 합을 비교해 별도 계측하지 않은 시간을 찾는다. `shutdown_total_with_drop`은 Drop tail까지 포함한 값이다.

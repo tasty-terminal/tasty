@@ -469,11 +469,12 @@ fn remote_attach_create_worker(
                 return;
             }
         };
+    let verdict = tasty_remote::browse::channel_verdict(tunnel.as_ref());
     let created = match tasty_remote::create::create_via_port(port, name.as_deref(), cwd.as_deref())
     {
         Ok(c) => c,
         Err(e) => {
-            let e = tasty_remote::browse::explain_tunnel_failure(tunnel.as_ref(), e);
+            let e = tasty_remote::browse::explain_channel_failure(verdict.as_ref(), e);
             send_response(
                 response_tx,
                 host_ipc::protocol::JsonRpcResponse::error(

@@ -109,6 +109,9 @@
                         <Component Id='NoticeFeather' Guid='*'>
                             <File Id='NoticeFeatherFile' Name='Feather-MIT.txt' DiskId='1' Source='LICENSES\Feather-MIT.txt' KeyPath='yes'/>
                         </Component>
+                        <Component Id='NoticeOpenSSH' Guid='*'>
+                            <File Id='NoticeOpenSSHFile' Name='OpenSSH-LICENCE.txt' DiskId='1' Source='LICENSES\OpenSSH-LICENCE.txt' KeyPath='yes'/>
+                        </Component>
                     </Directory>
 
                     <Directory Id='Bin' Name='bin'>
@@ -193,6 +196,7 @@
             <ComponentRef Id='NoticeEmojiIcon'/>
             <ComponentRef Id='NoticeLucide'/>
             <ComponentRef Id='NoticeFeather'/>
+            <ComponentRef Id='NoticeOpenSSH'/>
             <ComponentRef Id='binary0'/>
             <ComponentRef Id='ApplicationShortcut'/>
 

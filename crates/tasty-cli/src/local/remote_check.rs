@@ -41,9 +41,11 @@ pub fn run_remote_check(
         )
     })?;
 
+    // 리스너 판정은 채널을 열기 직전에 받는다. 터널 준비 확인의 거절은 섞이지 않는다.
+    let verdict = tunnel.listener_verdict();
     let info = probe_system_info(tunnel.local_port).map_err(|e| {
         // 리스너가 없으면 터널이 연결된 것처럼 읽히는 문장을 쓰지 않는다.
-        let key = if tunnel.remote_listener_absent(&e) {
+        let key = if verdict.remote_listener_absent(&e) {
             "cli.remote_check.listener_absent"
         } else {
             "cli.remote_check.no_ipc_response"

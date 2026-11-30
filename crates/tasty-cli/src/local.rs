@@ -67,7 +67,7 @@ impl ClientCommand for ToolSsh<'_> {
                 )
             );
         }
-        let target = crate::ssh::SshTarget::from_remote_profile(p, &passkeys)?;
+        let target = crate::ssh::target_from_remote_profile(p, &passkeys)?;
         crate::ssh::run_ssh_connect(&target, self.command)
     }
 }
