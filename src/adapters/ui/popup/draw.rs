@@ -1,7 +1,11 @@
 //! 팝업 렌더링과 입력·표시 범위 계산.
 
+mod resize_geom;
 mod restack;
 mod text_focus;
+
+pub(super) use resize_geom::resize_edges_at;
+use resize_geom::{interact_edge_bands, resize_bands, resize_cursor, stop_grabbed_edges};
 
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::input::edit_key::EditBindings;
@@ -116,49 +120,6 @@ pub(super) fn title_icon_button(
         tasty_ui_widgets::paint_popup_title_glyph(ctx, painter, icon, glyph_rect, tint)
     {
         tracing::warn!("popup title button glyph failed to load: {err}");
-    }
-}
-
-/// 포인터가 있는 테두리를 반환한다. 계산은 egui 좌표를 사용한다.
-pub(super) fn resize_edges_at(rect: egui::Rect, pos: egui::Pos2, band: f32) -> Option<ResizeEdges> {
-    let left = pos.x <= rect.min.x + band;
-    let right = pos.x >= rect.max.x - band;
-    let top = pos.y <= rect.min.y + band;
-    let bottom = pos.y >= rect.max.y - band;
-    if left || right || top || bottom {
-        Some(ResizeEdges {
-            left,
-            right,
-            top,
-            bottom,
-        })
-    } else {
-        None
-    }
-}
-
-/// 사각형 안쪽 네 변의 `band` 폭 띠. 모서리는 두 띠가 겹친다.
-fn resize_bands(rect: egui::Rect, band: f32) -> [egui::Rect; 4] {
-    let (min, max) = (rect.min, rect.max);
-    [
-        egui::Rect::from_min_max(min, egui::pos2(max.x, min.y + band)),
-        egui::Rect::from_min_max(egui::pos2(min.x, max.y - band), max),
-        egui::Rect::from_min_max(min, egui::pos2(min.x + band, max.y)),
-        egui::Rect::from_min_max(egui::pos2(max.x - band, min.y), max),
-    ]
-}
-
-/// 잡은 엣지 조합 → 리사이즈 커서. 모서리는 대각선, 단일 엣지는 수평/수직.
-fn resize_cursor(e: ResizeEdges) -> egui::CursorIcon {
-    use egui::CursorIcon as C;
-    match (e.left, e.right, e.top, e.bottom) {
-        (true, _, true, _) => C::ResizeNwSe, // top-left
-        (_, true, _, true) => C::ResizeNwSe, // bottom-right
-        (_, true, true, _) => C::ResizeNeSw, // top-right
-        (true, _, _, true) => C::ResizeNeSw, // bottom-left
-        (true, _, _, _) | (_, true, _, _) => C::ResizeHorizontal,
-        (_, _, true, _) | (_, _, _, true) => C::ResizeVertical,
-        _ => C::Default,
     }
 }
 
@@ -484,18 +445,7 @@ impl PopupManager {
                         crate::theme::theme().spacing_sm.value(),
                     )
                     .size();
-                    if edges.left {
-                        min.x = min.x.max(max.x - most.x);
-                    }
-                    if edges.right {
-                        max.x = max.x.min(min.x + most.x);
-                    }
-                    if edges.top {
-                        min.y = min.y.max(max.y - most.y);
-                    }
-                    if edges.bottom {
-                        max.y = max.y.min(min.y + most.y);
-                    }
+                    stop_grabbed_edges(&mut min, &mut max, edges, most);
                 }
                 let bounds = scope.unwrap_or(screen_rect);
                 let new_rect = egui::Rect::from_min_max(min, max).intersect(bounds);
@@ -912,18 +862,10 @@ impl PopupManager {
                         let layout_size = content_rect.size() + expanded_overflow;
                         ui.set_min_size(layout_size);
                         ui.set_max_size(layout_size);
-                        if let Some(bands) = &edge_bands {
-                            // 띠는 콘텐츠 여백 바깥까지 닿으므로 팝업 사각형으로 자른다.
-                            ui.set_clip_rect(popup_rect);
-                            for (i, band) in bands.iter().enumerate() {
-                                let id = egui::Id::new("popup.resize_edge").with(popup_iid).with(i);
-                                if ui
-                                    .interact(*band, id, egui::Sense::drag())
-                                    .is_pointer_button_down_on()
-                                {
-                                    handle_pressed = Some(popup_iid);
-                                }
-                            }
+                        if let Some(bands) = &edge_bands
+                            && interact_edge_bands(ui, bands, popup_rect, popup_iid)
+                        {
+                            handle_pressed = Some(popup_iid);
                         }
                         // 콘텐츠가 팝업 밖으로 넘치지 않게 자른다.
                         ui.set_clip_rect(content_rect);
