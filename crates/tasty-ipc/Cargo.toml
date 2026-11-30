@@ -21,11 +21,11 @@ tasty-memory = { path = "../tasty-memory" }
 tasty-telemetry = { path = "../tasty-telemetry" }
 tasty-agent = { path = "../tasty-agent" }
 tasty-attach-protocol = { path = "../tasty-attach-protocol" }
-# tasty-network v0.1.0. tasty-network 크레이트는 모두 같은 rev로 고정한다.
-tasty-net-frame = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
-tasty-net-identity = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb" }
+# tasty-network v0.2.0 뒤 develop(p2p 기본 꺼짐). tasty-network 크레이트는 모두 같은 rev로 고정한다.
+tasty-net-frame = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "271c7397b432e6df8b1b104bd8c8dac9b6316f42" }
+tasty-net-identity = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "271c7397b432e6df8b1b104bd8c8dac9b6316f42" }
 # handshake v2·링크·채널. SSH 터널은 tasty-ssh가 맡으므로 SSH transport는 켜지 않는다.
-tasty-net-transport = { git = "https://github.com/zilhak/tasty-network.git", rev = "caed5c0f7be23c93bb7728e952810cb3aa0a80fb", default-features = false }
+tasty-net-transport = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "271c7397b432e6df8b1b104bd8c8dac9b6316f42", default-features = false }
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]

@@ -78,6 +78,7 @@ pub fn target_from_remote_profile(p: &RemoteProfile, passkeys: &Passkeys) -> Res
         ssh_port: v.port(),
         identity_file: passkey_identity(p, passkeys)?,
         extra_options: v.extra_options(),
+        memory_keys: Vec::new(),
     })
 }
 
@@ -94,6 +95,7 @@ pub fn target_from_attach_inline(p: &RemoteProfile, passkeys: &Passkeys) -> Resu
         ssh_port: v.port(),
         identity_file: passkey_identity(p, passkeys)?,
         extra_options: v.extra_options(),
+        memory_keys: Vec::new(),
     })
 }
 
