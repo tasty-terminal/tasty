@@ -91,7 +91,7 @@ PROFILE := env_var_or_default('PROFILE', 'release')
 # TASTY_E2E_BIN을 허용하는 테스트에서만 사용할 수 있다.
 # 사용법: BIN=$(just e2e-headless-bin) && export TASTY_E2E_BIN=$BIN
 
-# e2e용 headless 바이너리를 빌드하고 경로를 출력한다.
+# E2E용 headless 앱과 개발 번들을 준비하고 바이너리 경로를 출력한다.
 e2e-headless-bin:
     @scripts/build-e2e-headless.sh
 

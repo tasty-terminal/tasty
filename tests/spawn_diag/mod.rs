@@ -6,6 +6,8 @@
 // 시험 본문은 제품 코드의 let _ 사유 주석 정책에서 제외된다.
 #![allow(clippy::let_underscore_must_use)]
 
+mod build_inputs;
+
 use std::time::Duration;
 
 /// 제품의 로그 환경변수와 일치하는지 harness_log_env에서 확인한다.
@@ -33,7 +35,7 @@ pub fn init_test_tracing() {
 /// 기본은 테스트와 같은 feature로 빌드한 CARGO_BIN_EXE_tasty다.
 /// TASTY_E2E_BIN으로 미리 빌드한 헤드리스 데몬을 지정할 수 있다. 빌드 조합에 의존하는 시험은 이 값을 적용하지 않는다.
 /// 서로 다른 조합이 같은 tasty 경로를 덮지 않도록 override는 별도 CARGO_TARGET_DIR의 산출물을 사용한다.
-/// 플러그인이 필요한 시험은 작업 공간의 번들 탐색 경로와 --workspace 빌드도 준비해야 한다.
+/// 플러그인이 필요한 시험은 실행 파일 옆에 번들도 준비해야 한다.
 /// 자세한 절차는 docs/dev-guide/e2e-tests.md를 따른다.
 pub fn instance_bin() -> std::ffi::OsString {
     let from_env = std::env::var_os(INSTANCE_BIN_ENV);
@@ -50,15 +52,24 @@ pub fn instance_bin() -> std::ffi::OsString {
         );
     }
     let effective = effective_override(daemon_kind(), from_env);
-    if let Some(v) = effective.as_deref()
-        && !v.is_empty()
-        && let Some(newer) = source_newer_than(std::path::Path::new(v), repo_roots())
-    {
-        panic!(
-            "{INSTANCE_BIN_ENV} 바이너리보다 mtime이 같거나 새로운 Rust 소스를 찾았다.\n  바이너리: {}\n  소스: {}\nmtime만으로 내용 차이를 확정하지는 못한다. 현재 소스로 다시 빌드하거나(scripts/build-e2e-headless.sh) {INSTANCE_BIN_ENV}=로 override를 해제한다. docs/dev-guide/e2e-tests.md",
-            std::path::Path::new(v).display(),
-            newer.display()
-        );
+    if let Some(v) = effective.as_deref() {
+        let bin = std::path::Path::new(v);
+        let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let freshness = build_inputs::check(bin, checkout).and_then(|checked| {
+            if !checked && let Some(newer) = source_newer_than(bin, repo_roots()) {
+                return Err(std::io::Error::other(format!(
+                    "{}: Rust 소스 mtime이 바이너리와 같거나 새롭다",
+                    newer.display()
+                )));
+            }
+            Ok(())
+        });
+        if let Err(error) = freshness {
+            panic!(
+                "{INSTANCE_BIN_ENV} 바이너리의 최신성을 확인하지 못했다.\n  바이너리: {}\n  이유: {error}\n현재 소스로 다시 빌드하거나(scripts/build-e2e-headless.sh) {INSTANCE_BIN_ENV}=로 override를 해제한다. docs/dev-guide/e2e-tests.md",
+                bin.display(),
+            );
+        }
     }
     resolve_instance_bin(effective.as_deref(), env!("CARGO_BIN_EXE_tasty"))
 }
@@ -69,7 +80,7 @@ fn effective_override(
 ) -> Option<std::ffi::OsString> {
     match kind {
         DaemonKind::SameCombo => None,
-        DaemonKind::HeadlessOk => from_env,
+        DaemonKind::HeadlessOk => from_env.filter(|v| !v.is_empty()),
     }
 }
 
@@ -728,6 +739,11 @@ mod tests {
     fn an_empty_override_means_the_default_not_an_empty_path() {
         let picked = resolve_instance_bin(Some(std::ffi::OsStr::new("")), "/built/by/cargo");
         assert_eq!(picked, std::ffi::OsString::from("/built/by/cargo"));
+        assert_eq!(
+            effective_override(DaemonKind::HeadlessOk, Some(std::ffi::OsString::new())),
+            None,
+            "빈 값은 기본 바이너리의 디스플레이와 번들 설정을 사용해야 한다"
+        );
     }
 
     /// 2026-09-04 포트 파일 작성까지 성공한 부팅에서 수집한 GPU 로그다.
@@ -1449,9 +1465,7 @@ fn bundle_link_snapshot() -> Option<&'static std::path::Path> {
 /// 번들의 경로·크기·mtime 서명으로 이름 붙인 스냅숏을 재사용한다.
 fn build_bundle_link_snapshot() -> Result<std::path::PathBuf, String> {
     // override는 프로필이 다를 수 있어 테스트 프로필로 대신 번들을 준비하지 않는다.
-    if effective_override(daemon_kind(), std::env::var_os(INSTANCE_BIN_ENV))
-        .is_some_and(|v| !v.is_empty())
-    {
+    if effective_override(daemon_kind(), std::env::var_os(INSTANCE_BIN_ENV)).is_some() {
         return Err(format!(
             "{INSTANCE_BIN_ENV} override 중이라 자식의 번들을 대신 못 정한다"
         ));

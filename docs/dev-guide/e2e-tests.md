@@ -24,18 +24,27 @@ spawn_diag::staged_bundle_note는 번들 사용 스위트의 실패 메시지에
 GUI 바이너리는 창·GPU 초기화 뒤 IPC를 시작하고, headless 데몬은 창·GPU를 만들지 않는다.
 바이너리 선택은 spawn_diag::instance_bin을 공유한다.
 
-`scripts/build-e2e-headless.sh` 또는 `just e2e-headless-bin`으로 별도의 headless 데몬을
-준비할 수 있다. 스크립트가 빌드에 실패하거나 낡은 결과를 발견하면 경로를 출력하지 않는다.
+`scripts/build-e2e-headless.sh` 또는 `just e2e-headless-bin`으로 `target-e2e-headless`에
+별도의 headless 데몬을 준비할 수 있다. 도우미는 `tasty` 패키지의 `tasty` 앱만
+기본 feature를 끄고 빌드한 뒤, 성공하면 stdout에 실행 파일의 절대경로 한 줄을 출력한다.
+빌드·번들 준비·최신성 검사 중 하나라도 실패하면 비영 종료하고 경로를 출력하지 않는다.
 override를 넘기지 않았을 때의 기본 실행 통과가 headless override 사용을 증명하지는 않는다.
 
 TASTY_E2E_BIN은 스위트 분류에 따라 적용된다. DaemonKind::SameCombo는 자기 feature의
 데몬을 유지하고 HeadlessOk만 override를 받는다. 테스트 쪽 cfg뿐 아니라 데몬의 호출 경로가
 다른 경우도 SameCombo다. attach_structure_sync_loopback이 그 예다.
 HEADLESS_OK_SUITES와 EXPECTED_INSTANCE_TESTS는 양방향으로 대조하며 미분류는 SameCombo다.
+빈 값은 미설정과 같다. 경로를 지정했다면 두 분류 모두 먼저 파일이 있는지 확인한다.
 
-override의 소스 최신성은 하네스와 빌드 스크립트가 모두 검사한다. src/crates의 Rust 소스
-mtime이 바이너리보다 새롭거나 같으면 거부한다. 동률은 빌드 순서를 알 수 없기 때문이다.
-mtime을 읽지 못하는 파일은 두 검사 모두 놓치는 한계가 있다.
+도우미와 하네스는 같은 최신성 검사를 사용한다. 도우미는 Cargo가 앱의 dep-info에 기록한
+입력 목록을 실행 파일 옆에 저장한다. 이 목록에는 앱과 전이 path 의존성의 소스가 들어간다.
+빌드에 참여하지 않는 갤러리 소스만 수정하면 기존 앱을 재사용할 수 있다.
+HeadlessOk의 override에 현재 체크아웃에서 만든 목록이 있으면 실행 파일과 목록이 서로 대응하는지 확인한 뒤,
+입력을 읽을 수 없거나 mtime이 바이너리보다 새롭거나 같으면 거부한다.
+목록이 없거나 다른 체크아웃에서 만든 목록이 붙은 override는 이 체크아웃의 `src/`와
+`crates/`의 Rust 파일 mtime을 비교한다. 이 방식에서 읽지 못한 파일은 검사에서 빠진다.
+동률은 빌드 순서를 판별할 수 없으므로 두 방식 모두 거부한다. mtime은 파일 내용이나
+Cargo 입력 목록 밖의 설정 변경까지 판별하지는 못한다.
 
 ```bash
 BIN=$(scripts/build-e2e-headless.sh) && export TASTY_E2E_BIN=$BIN

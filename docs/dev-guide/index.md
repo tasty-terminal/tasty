@@ -80,7 +80,7 @@ Tasty 개발자를 위한 가이드다. Tasty를 사용하는 에이전트용 �
 
 | 문서 | 내용 |
 |------|------|
-| [e2e-tests](e2e-tests.md) | E2E 인스턴스 공유·환경 격리·timeout·진단·스냅샷 검증 |
+| [e2e-tests](e2e-tests.md) | 헤드리스 E2E 빌드·인스턴스 공유·환경 격리·timeout·진단·스냅샷 검증 |
 | [unit-test-isolation](unit-test-isolation.md) | 홈·환경변수·파일·프로세스·시간 격리, 공용 writer 계측 기준값과 부팅 인계·descriptor 명부, feature별 helper 범위·winit EventLoop의 새 프로세스 격리와 자식 CLI argv 검증·빈 profile admission |
 | [guard-population](guard-population.md) | 검사 대상 수집, 형식별 인용 주석과 Objective-C 줄 주석 판독, 분석 전 후보 필터·실행 내 결과 공유, 빈 결과 검출, 픽스처의 전체 엔트리 열거, 직렬화 락·플랫폼 선언의 정확한 명부와 delegate 반환 변이 |
 | [guard-verification](guard-verification.md) | 실제 검사 경로와 합성 반례·변이 결과 확인 |
