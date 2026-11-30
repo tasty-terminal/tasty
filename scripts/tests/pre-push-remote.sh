@@ -115,6 +115,8 @@ for sha in "$@"; do
         split-dup) res="$(printf '%s\n%s\n%s\n' "$nocompile" "$nocompile" "$compile")" ;;
         split-mixed) res="$(printf '%s\n%s\n' "$(run_slot '' '' || true)" "$nocompile")" ;;
         split-wrong) res="$(printf '%s\n' "$res" | sed 's/ group=nocompile id=B.18 / group=compile id=B.18 /')" ;;
+        split-orphan) res="$(printf '%s\nPRE_PUSH_ITEM req=%s sha=%s group=all id=B.4 rc=0\n' "$res" "$req" "$sha")" ;;
+        orphan-item) res="$(printf '%s\nPRE_PUSH_ITEM req=%s sha=%s group=compile id=B.4 rc=101\n' "$res" "$req" "$sha")" ;;
         split-tree) res="$(printf '%s\n' "$res" | sed -E "/ group=compile tree=/s/ tree=[0-9a-f]+ / tree=$FAKE_OTHER_TREE /")" ;;
         other-sha) res="$(printf '%s\n' "$res" | sed "s/sha=$sha/sha=$FAKE_OTHER/")" ;;
         drop-item) res="$(printf '%s\n' "$res" | grep -v ' id=B.10 ')" ;;
@@ -256,6 +258,8 @@ expect 1 "$(run_push split-dup '')" "같은 묶음 결과가 두 번이면 거�
 expect 1 "$(run_push split-mixed '')" "전체 결과와 묶음 결과가 섞이면 거절"
 expect 1 "$(run_push split-wrong '')" "다른 묶음의 항목이 들어 있으면 거절"
 expect 1 "$(run_push split-tree '')" "한 묶음만 트리가 다르면 거절"
+expect 1 "$(run_push split-orphan '')" "결과 줄이 없는 묶음의 항목 줄이 있으면 거절"
+expect 1 "$(run_push orphan-item '')" "all 결과에 실패한 compile 항목 줄이 붙어 있으면 거절"
 expect 1 "$(run_push split 'clippy --workspace --all-targets -- -D warnings')" "compile 묶음 검사가 실패하면 거절"
 mv "$ext" "$fixture/ext.saved"
 rc=0

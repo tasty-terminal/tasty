@@ -440,9 +440,10 @@ verify_result_file_lines() {
     done < "$file"
 }
 
-# 한 커밋의 결과 묶음을 본다. 결과 줄이 all 하나이거나 nocompile·compile 하나씩이어야 하고, 묶음마다 대조한다.
+# 한 커밋의 결과 묶음을 본다. 결과 줄이 all 하나이거나 nocompile·compile 하나씩이어야 하고,
+# 항목 줄은 모두 결과 줄이 있는 묶음에 속해야 한다(묶음 대조가 보지 않는 줄이 남지 않게). 묶음마다 대조한다.
 verify_remote_result() {
-    local file="$1" sha="$2" groups group
+    local file="$1" sha="$2" groups group item_groups
     groups="$(grep -E "^PRE_PUSH_RESULT req=$REQUEST_ID sha=$sha " "$file" | awk '{ print $4 }' | LC_ALL=C sort | tr '\n' ' ' || true)"
     case "$groups" in
         "group=all ") group=all ;;
@@ -452,6 +453,16 @@ verify_remote_result() {
             return 1
             ;;
     esac
+    item_groups="$(grep -E "^PRE_PUSH_ITEM req=$REQUEST_ID sha=$sha " "$file" | awk '{ print $4 }' | LC_ALL=C sort -u || true)"
+    for groups in $item_groups; do
+        case " $group " in
+            *" ${groups#group=} "*) ;;
+            *)
+                echo "$sha: 결과 줄이 없는 묶음(${groups#group=})의 항목 줄이 있다."
+                return 1
+                ;;
+        esac
+    done
     for groups in $group; do
         verify_group_result "$file" "$sha" "$groups" || return 1
     done
