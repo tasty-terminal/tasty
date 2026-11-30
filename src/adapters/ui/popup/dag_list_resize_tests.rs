@@ -1,4 +1,4 @@
-//! 작업 DAG 팝업의 크기 조절. 목록과 상세에서 테두리를 끌면 팝업 사각형이 포인터를 따라가고, 크기는 같은
+//! 작업 DAG 팝업의 크기 조절. 목록과 상세에서 테두리를 끌면 잡은 변이 놓은 포인터 자리로 오고, 크기는 같은
 //! 인스턴스 안에서 이어지며 다시 열면 기본 크기다. 판정은 `debug.host_popup.list`가 읽는 것과 같은 팝업 사각형이다.
 
 use super::{DAG_LIST_POPUP_ID, DagListState, DrillDownView, back_to_list};
@@ -38,6 +38,8 @@ fn frame(
             1.0,
         ));
     }));
+    // 앱은 프레임 끝에 누름 스냅샷을 지운다(`egui_bridge`). 남기면 다음 누름이 이 누름의 좌표로 판정된다.
+    state.press_snapshot = None;
     draw_ctx.expect("drawn")
 }
 
@@ -190,8 +192,8 @@ fn dragging_the_detail_corner_resizes_the_popup() {
         assert_eq!(after.min, before.min, "안쪽 {inset}px: 왼쪽 위는 그대로다");
         assert_eq!(
             after.max,
-            before.max + egui::vec2(60.0, 40.0),
-            "안쪽 {inset}px 모서리를 끌어 크기가 바뀌어야 한다"
+            corner + egui::vec2(60.0, 40.0),
+            "안쪽 {inset}px 모서리를 끌면 오른쪽·아래 변이 놓은 포인터 자리로 와야 한다"
         );
     }
     assert_eq!(dag(&state).view, DrillDownView::Detail);
@@ -214,15 +216,10 @@ fn the_resized_size_lasts_for_the_instance_and_resets_on_reopen() {
     let default_rect = popup_rect(&state);
     set_payload(&mut state, detail_payload);
     frame(&ctx, &mut state, &read, Vec::new());
-    drag(
-        &ctx,
-        &mut state,
-        &read,
-        default_rect.max - egui::vec2(2.0, 2.0),
-        egui::vec2(80.0, 50.0),
-    );
+    let corner = default_rect.max - egui::vec2(2.0, 2.0);
+    drag(&ctx, &mut state, &read, corner, egui::vec2(80.0, 50.0));
     let grown = popup_rect(&state);
-    assert_eq!(grown.size(), default_rect.size() + egui::vec2(80.0, 50.0));
+    assert_eq!(grown.max, corner + egui::vec2(80.0, 50.0));
 
     for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
         if let PopupPayload::DagList(dag) = &mut p.payload {
@@ -234,16 +231,11 @@ fn the_resized_size_lasts_for_the_instance_and_resets_on_reopen() {
     assert_eq!(dag(&state).view, DrillDownView::List);
     assert_eq!(popup_rect(&state), grown, "목록으로 돌아가도 크기가 같다");
 
-    drag(
-        &ctx,
-        &mut state,
-        &read,
-        grown.max - egui::vec2(2.0, 2.0),
-        egui::vec2(-30.0, -20.0),
-    );
+    let corner = grown.max - egui::vec2(2.0, 2.0);
+    drag(&ctx, &mut state, &read, corner, egui::vec2(-30.0, -20.0));
     assert_eq!(
-        popup_rect(&state).size(),
-        grown.size() - egui::vec2(30.0, 20.0),
+        popup_rect(&state).max,
+        corner + egui::vec2(-30.0, -20.0),
         "목록 모서리를 끌어 줄인다"
     );
 
