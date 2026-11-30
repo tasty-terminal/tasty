@@ -219,9 +219,21 @@ mod tests {
         (session, sid, selection)
     }
 
-    fn kept(before: &[u8], len: usize, after: &[u8], text: &str) {
+    /// 사본 `row`행이 갱신된 글자 `text`인지. 선택을 남긴 갱신도 다른 행을 새 값으로 그려야 한다.
+    fn assert_row(copy: &Terminal, row: usize, text: &str) {
+        assert_eq!(
+            copy.screen_row(row, false),
+            text,
+            "the kept copy must show the refreshed row"
+        );
+    }
+
+    /// 선택한 1행 `len` 칸을 남긴 갱신 뒤 사본 `row`행이 `refreshed`이고 추출 글자가 `text`인지.
+    fn kept(before: &[u8], len: usize, after: &[u8], (row, refreshed): (usize, &str), text: &str) {
         let (session, sid, selection) = select_then_refresh(before, 0, len, after);
-        assert_kept(&session.runtime.readonly_views[&sid], &selection, text);
+        let copy = &session.runtime.readonly_views[&sid];
+        assert_row(copy, row, refreshed);
+        assert_kept(copy, &selection, text);
     }
 
     fn rejected_at(before: &[u8], row: usize, len: usize, after: &[u8]) {
@@ -282,32 +294,64 @@ mod tests {
             b"\x1b[?1049hKEEP_ME\x1b[3;1Htick=0",
             7,
             b"\x1b[3;6H1",
+            (2, "tick=1"),
             "KEEP_ME",
         );
-        kept(b"KEEP_ME\x1b[3;1Htick=0", 7, b"\x1b[3;6H1", "KEEP_ME");
+        kept(
+            b"KEEP_ME\x1b[3;1Htick=0",
+            7,
+            b"\x1b[3;6H1",
+            (2, "tick=1"),
+            "KEEP_ME",
+        );
     }
 
     #[test]
     fn changing_cells_beside_the_selection_on_its_row_keeps_it() {
-        kept(b"KEEP_ME 1", 7, b"\x1b[1;9H2", "KEEP_ME");
-        kept(b"KEEP_ME\r\nabc", 7, b"\x1b[2;1H\x1b[K", "KEEP_ME");
+        kept(b"KEEP_ME 1", 7, b"\x1b[1;9H2", (0, "KEEP_ME 2"), "KEEP_ME");
+        kept(b"KEEP_ME\r\nabc", 7, b"\x1b[2;1H\x1b[K", (1, ""), "KEEP_ME");
     }
 
     #[test]
     fn rewriting_the_same_glyphs_into_the_selected_cells_keeps_the_selection() {
         // 줄 안의 소거 뒤 같은 칸에 같은 글자: 하이라이트와 복사가 가리키는 칸의 글자가 그대로다.
-        kept(b"KEEP_ME", 7, b"\x1b[1;3H\x1b[K\x1b[1;3HEP_ME", "KEEP_ME");
+        kept(
+            b"KEEP_ME\r\nx",
+            7,
+            b"\x1b[1;3H\x1b[K\x1b[1;3HEP_ME\x1b[2;1Hy",
+            (1, "y"),
+            "KEEP_ME",
+        );
     }
 
     #[test]
     fn edits_without_a_screen_effect_keep_the_selection() {
-        kept(b"KEEP_ME\r\nx\r\ny", 7, b"\x1b[3;1H\x1b[J", "KEEP_ME");
-        kept(b"\x1b[?1049hKEEP_ME", 7, b"\x1b[3J", "KEEP_ME");
-        kept(b"\x1b[?47hKEEP_ME", 7, b"\x1b[?47h\x1b[3;1Ht", "KEEP_ME");
+        kept(
+            b"KEEP_ME\r\nx\r\ny",
+            7,
+            b"\x1b[3;1H\x1b[Jw",
+            (2, "w"),
+            "KEEP_ME",
+        );
+        kept(
+            b"\x1b[?1049hKEEP_ME",
+            7,
+            b"\x1b[3J\x1b[3;1Ht",
+            (2, "t"),
+            "KEEP_ME",
+        );
+        kept(
+            b"\x1b[?47hKEEP_ME",
+            7,
+            b"\x1b[?47h\x1b[3;1Ht",
+            (2, "t"),
+            "KEEP_ME",
+        );
         kept(
             b"KEEP_ME",
             7,
             b"\x1b[1;2r\t\x1b7\x1b[2;2H\x1b8\x1b[!p\x1b[3;1Ht",
+            (2, "t"),
             "KEEP_ME",
         );
     }
@@ -478,6 +522,7 @@ mod tests {
         feed_source(&mut e, sid, b"\x1b[3;6H1");
         assert!(e.refresh_readonly_views(Some(&selection)));
         let copy = &e.runtime.readonly_views[&sid];
+        assert_row(copy, 2, "tick=1");
         drag_to_col(copy, &mut selection, 6);
         assert_eq!((selection.anchor.col, selection.cursor.col), (0, 6));
         assert_kept(copy, &selection, "KEEP_ME");
