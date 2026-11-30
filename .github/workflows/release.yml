@@ -185,9 +185,10 @@ jobs:
   build-linux-arm64:
     needs: create-release
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
-    runs-on: [self-hosted, Linux, ARM64]
-    # 실측 최대 15.2분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 50
+    # GitHub 호스트 러너. 빌드 도구를 러너 홈에 두지 않으므로 잡마다 설치한다(build-check의 같은 잡과 같은 스크립트).
+    runs-on: ubuntu-24.04-arm
+    # 호스트 러너에서 실행 0회라 미측정. 호스트 러너 잡의 실행 상한으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
 
@@ -195,6 +196,9 @@ jobs:
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install build tools
+        run: bash scripts/ci-install-linux-build-tools.sh
 
       - name: Build tar.gz + deb + rpm + AppImage + headless tar.gz
         run: bash scripts/build-linux.sh
