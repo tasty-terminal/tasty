@@ -123,36 +123,36 @@ fi
 
 # ─
 # B.11  CI 스크립트 검사가 쓰는 판정기(문자열 마스킹·test 전용 코드 제외) 빌드
-run_check B.11 '판정기 빌드' cargo build --locked -p tasty-doc-guards --bin mask-source --bin strip-cfg-test
+item_judges() { cargo build --locked -p tasty-doc-guards --bin mask-source --bin strip-cfg-test; }
 
 # ─
 # B.12  파일 SLOC 상한 (complexity-check.yml)
-run_check B.12 '파일 SLOC' bash scripts/check-file-size.sh
+item_file_size() { bash scripts/check-file-size.sh; }
 
 # ─
 # B.13  동결 명부 파일의 SLOC 총합 래칫 (complexity-check.yml)
-run_check B.13 '동결 총합 래칫' bash scripts/check-frozen-sum-ratchet.sh
+item_frozen_sum() { bash scripts/check-frozen-sum-ratchet.sh; }
 
 # ─
 # B.14  Intent를 거치지 않는 상태 변경 (script-gates.yml)
-run_check B.14 'Intent 규율' bash scripts/check-intent-discipline.sh
+item_intent() { bash scripts/check-intent-discipline.sh; }
 
 # ─
 # B.15  근거 없는 allow 속성 수 래칫 (script-gates.yml)
-run_check B.15 '근거 없는 allow 래칫' bash scripts/check-allow-reason.sh
+item_allow_reason() { bash scripts/check-allow-reason.sh; }
 
 # ─
 # B.16  공용 순회를 거치지 않는 read_dir 수 래칫 (script-gates.yml)
-run_check B.16 '공용 순회 래칫' bash scripts/check-shared-walk-ratchet.sh
+item_shared_walk() { bash scripts/check-shared-walk-ratchet.sh; }
 
 # ─
 # B.17  Core::apply 밖의 구조 writer 래칫 (script-gates.yml)
-run_check B.17 '구조 writer 래칫' bash scripts/check-core-writer-ratchet.sh
+item_core_writer() { bash scripts/check-core-writer-ratchet.sh; }
 
 # ─
 # B.18  추적 셸 자산 전체의 shellcheck (script-gates.yml)
 # 검사 도구는 받지 않는다. 없으면 스크립트가 설치 안내와 함께 종료 코드 2로 실패한다.
-run_check B.18 '셸 자산' bash scripts/check-shell-assets.sh
+item_shell_assets() { bash scripts/check-shell-assets.sh; }
 
 # ─
 # B.19  작업 트리 전체의 형식 (format-check.yml). pre-commit A.2는 staged Rust 파일이 있을 때만 돈다.
@@ -163,20 +163,19 @@ fmt_check_all() {
     cargo fmt --check --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml || rc=1
     return "$rc"
 }
-run_check B.19 'cargo fmt --check' fmt_check_all
 
 # ─
 # B.4  개발 빌드와 테스트 코드의 컴파일·Clippy 검사: workspace 멤버의 rustc·Clippy lint 경고를 오류로 처리(CI clippy 단계와 같은 기준).
 #      Cargo 자체 메시지(future-incompat 보고, build script의 cargo:warning)는 실패로 바뀌지 않는다.
-run_check B.4 'cargo clippy --workspace --all-targets -- -D warnings' cargo clippy --workspace --all-targets -- -D warnings
+item_clippy() { cargo clippy --workspace --all-targets -- -D warnings; }
 
 # ─
 # B.8  release 설정으로 워크스페이스 컴파일
-run_check B.8 'cargo check --workspace --release --locked' cargo check --workspace --release --locked
+item_release_check() { cargo check --workspace --release --locked; }
 
 # ─
 # B.6  GUI 기능을 제외한 headless 빌드 컴파일
-run_check B.6 'cargo check --no-default-features' cargo check --no-default-features
+item_headless_check() { cargo check --no-default-features; }
 
 # ─
 # B.7  문서와 제품에 링크하지 않는 소스 가드
@@ -188,7 +187,6 @@ doc_guards_with_design_source() {
     fi
     cargo test -p tasty-doc-guards
 }
-run_check B.7 'cargo test -p tasty-doc-guards' doc_guards_with_design_source
 
 # ─
 # B.10  제품 값을 사용하는 루트 lib 가드 실행
@@ -201,6 +199,33 @@ root_lib_source_guards() {
         return 1
     fi
 }
-run_check B.10 'cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::' root_lib_source_guards
 
+# B.9 뒤에 도는 검사 목록이다. 한 줄이 "ID|진행·요약 제목|함수"이고 이 순서로 실행한다.
+# 제목에는 |를 쓰지 않는다.
+BUILD_ITEMS=(
+    "B.11|판정기 빌드|item_judges"
+    "B.12|파일 SLOC|item_file_size"
+    "B.13|동결 총합 래칫|item_frozen_sum"
+    "B.14|Intent 규율|item_intent"
+    "B.15|근거 없는 allow 래칫|item_allow_reason"
+    "B.16|공용 순회 래칫|item_shared_walk"
+    "B.17|구조 writer 래칫|item_core_writer"
+    "B.18|셸 자산|item_shell_assets"
+    "B.19|cargo fmt --check|fmt_check_all"
+    "B.4|cargo clippy --workspace --all-targets -- -D warnings|item_clippy"
+    "B.8|cargo check --workspace --release --locked|item_release_check"
+    "B.6|cargo check --no-default-features|item_headless_check"
+    "B.7|cargo test -p tasty-doc-guards|doc_guards_with_design_source"
+    "B.10|cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::|root_lib_source_guards"
+)
+
+run_build_items() {
+    local item id title fn
+    for item in "${BUILD_ITEMS[@]}"; do
+        IFS='|' read -r id title fn <<< "$item"
+        run_check "$id" "$title" "$fn"
+    done
+}
+
+run_build_items
 finish
