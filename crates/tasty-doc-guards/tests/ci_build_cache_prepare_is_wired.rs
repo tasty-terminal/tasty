@@ -1055,22 +1055,21 @@ fn a_checkout_in_another_case_is_rejected() {
 /// 이전 작업 트리의 소스로 시험이 돈다.
 #[test]
 fn a_cached_checkout_with_a_condition_is_rejected() {
-    for extra in [
-        "        if: always()\n",
-        "        continue-on-error: true\n",
-    ] {
-        let all = mutated(
-            "test.yml",
-            TEST_CACHED_CHECKOUT,
-            &TEST_CACHED_CHECKOUT.replacen(
-                "      - uses: actions/checkout@v4\n",
-                &format!("      - uses: actions/checkout@v4\n{extra}"),
-                1,
-            ),
+    let file = "test.yml";
+    let checkout_head = "      - uses: actions/checkout@v4\n";
+    for (key, value) in [("if", "always()"), ("continue-on-error", "true")] {
+        let checkout = TEST_CACHED_CHECKOUT.replacen(
+            checkout_head,
+            &format!("{checkout_head}        {key}: {value}\n"),
+            1,
         );
+        let all = mutated(file, TEST_CACHED_CHECKOUT, &checkout);
+        let (_, yaml) = all.iter().find(|(name, _)| name == file).expect(file);
+        let (before_checkout, _) = yaml.split_once(&checkout).expect("mutated checkout");
+        let condition_line = before_checkout.lines().count() + 2;
         assert_caught(
             &all,
-            "test.yml:25 지원하지 않는 표기: clean: false checkout",
+            &format!("{file}:{condition_line} {UNSUPPORTED}: clean: false checkout에 {key}가 있다"),
         );
     }
 }
