@@ -23,7 +23,8 @@ const NARROW_WINDOW_W: LogicalPx = LogicalPx(276.0);
 const NARROW_WINDOW_H: LogicalPx = LogicalPx(440.0);
 
 const SHORT_PATH: &str = "~/.tasty/structure/journal.db";
-const LONG_PATH: &str = "/Users/someone/Library/Application Support/dev.zilhak.tasty/profiles/work-laptop-2026/structure/journal.db";
+const LONG_PATH: &str =
+    "/home/me/.local/share/com.example.tasty/profiles/work-laptop-2026/session/layout.journal";
 
 #[derive(Clone, Copy)]
 enum Variant {
