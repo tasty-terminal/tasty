@@ -3950,3 +3950,114 @@ fn a_second_headless_host_on_a_held_home_leaves_it_untouched() {
     drop(first);
     first_stderr.join();
 }
+
+/// 첫 줄이 JSON-RPC 요청이 아닌 연결의 뒤따르는 요청이 실행되지 않는지 실제 인스턴스에서 본다
+/// (docs/architecture/ipc-server.md "연결과 신뢰 범위"). 실행 여부는 memory 값이 생겼는지로 본다.
+mod ipc_first_line {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+
+    const CLOSE_WAIT: Duration = Duration::from_secs(10);
+
+    fn put_line(key: &str, value: &str) -> String {
+        json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "memory.put",
+            "params": { "scope": "global", "key": key, "value": value },
+        })
+        .to_string()
+    }
+
+    /// HTTP 요청. 본문 줄은 그대로 첫 줄로 보내면 실행될 JSON-RPC 요청이다.
+    fn http_request(body_line: &str) -> Vec<u8> {
+        let body = format!("\n{body_line}\n");
+        format!(
+            "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    /// 보낸 뒤 서버가 연결을 닫을 때까지 읽는다. 연결 재설정도 닫힘이다. 받은 바이트를 돌려준다.
+    fn send_and_wait_closed(port: u16, bytes: &[u8]) -> Vec<u8> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        stream.set_read_timeout(Some(CLOSE_WAIT)).expect("timeout");
+        stream.write_all(bytes).expect("send");
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => return got,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return got,
+                Err(e) => panic!(
+                    "the server kept the connection open past {CLOSE_WAIT:?} ({e}); read: {:?}",
+                    String::from_utf8_lossy(&got)
+                ),
+            }
+        }
+    }
+
+    /// 별도 정상 연결로 값을 읽는다. 없는 키는 오류가 아닌 성공 결과 null 이다.
+    fn stored(tasty: &crate::common::TastyInstance, key: &str) -> Value {
+        let resp = tasty.call_raw("memory.get", json!({ "scope": "global", "key": key }));
+        assert!(resp.get("error").is_none(), "memory.get failed: {resp}");
+        resp.get("result").cloned().expect("a result field")
+    }
+
+    #[test]
+    fn a_request_carried_in_an_http_body_does_not_run() {
+        let tasty = crate::common::shared();
+        let pid = std::process::id();
+        let refused = format!("ipc-first-line-refused-{pid}");
+        let garbage = format!("ipc-first-line-garbage-{pid}");
+        let allowed = format!("ipc-first-line-allowed-{pid}");
+
+        let got = send_and_wait_closed(tasty.port(), &http_request(&put_line(&refused, "x")));
+        assert!(
+            got.is_empty(),
+            "an HTTP client was answered: {:?}",
+            String::from_utf8_lossy(&got)
+        );
+        let got = send_and_wait_closed(
+            tasty.port(),
+            format!("not a request\n{}\n", put_line(&garbage, "x")).as_bytes(),
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&got).lines().count(),
+            1,
+            "expected one refusal line: {:?}",
+            String::from_utf8_lossy(&got)
+        );
+
+        // 양성 대조: 같은 요청을 첫 줄로 보내면 저장된다. 같은 큐 뒤에 오므로, 거절된 연결의 요청이
+        // 늦게 실행되는 경우였다면 이 쓰기 전에 이미 실행됐다.
+        let mut stream = TcpStream::connect(("127.0.0.1", tasty.port())).expect("connect");
+        stream
+            .set_read_timeout(Some(crate::common::RESPONSE_WAIT))
+            .expect("timeout");
+        stream
+            .write_all(format!("{}\n", put_line(&allowed, "y")).as_bytes())
+            .expect("send");
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).expect("read");
+        let resp: Value = serde_json::from_str(&line).expect("JSON line");
+        assert_eq!(
+            resp["result"]["ok"],
+            json!(true),
+            "memory.put failed: {resp}"
+        );
+        assert_eq!(stored(tasty, &allowed)["value"], json!("y"));
+
+        assert_eq!(stored(tasty, &refused), Value::Null, "the HTTP body ran");
+        assert_eq!(
+            stored(tasty, &garbage),
+            Value::Null,
+            "a line after a refused first line ran"
+        );
+    }
+}
