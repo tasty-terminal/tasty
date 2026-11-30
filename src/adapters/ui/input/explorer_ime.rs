@@ -149,11 +149,11 @@ fn rename_input_owner(
     else {
         return None;
     };
-    let rename = state
+    let popup = state
         .popups
         .instance(iid)
-        .filter(|p| p.id == crate::adapters::ui::rename_popup::RENAME_POPUP_ID)
-        .and_then(|p| crate::adapters::ui::rename_popup::payload_of(&p.payload))?;
+        .filter(|p| p.id == crate::adapters::ui::rename_popup::RENAME_POPUP_ID)?;
+    let rename = crate::adapters::ui::rename_popup::payload_of(&popup.payload)?;
     if rename.waiting.is_some() {
         return None;
     }
@@ -169,10 +169,9 @@ fn rename_input_owner(
         return None;
     }
     // Reopening or raising the popup changes its sequence; old input cannot own a new dialog.
-    let (popup, _) = state.popups.open_geometry("rename")?;
     Some(InputOwner::Rename {
         surface: *surface_id,
-        popup,
+        popup: popup.z_seq,
     })
 }
 

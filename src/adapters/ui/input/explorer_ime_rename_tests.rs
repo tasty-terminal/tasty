@@ -228,3 +228,164 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
         "other rename targets are outside this fix"
     );
 }
+
+/// Two Explorer Renames on surfaces 101 (A) and 201 (B), B opened last so it is on top and focused.
+/// Each box sits inside its own Surface cover and the covers do not overlap, as a pass would publish
+/// them. A press inside A's box then moves focus to A through the window's press entry; the pass that
+/// raises a pressed popup has not run, so B keeps the highest sequence.
+struct TwoRenames {
+    state: crate::state::MainViewState,
+    session: crate::runtime::engine_session::EngineSession,
+    a: crate::adapters::ui::popup::PopupInstanceId,
+    b: crate::adapters::ui::popup::PopupInstanceId,
+}
+
+fn two_renames_with_a_pressed() -> TwoRenames {
+    use crate::adapters::ui::popup::occlusion::Occluder;
+    use crate::runtime::surface_binding::SurfaceBinding;
+    use crate::state::RenameTarget;
+    let (mut state, session) = crate::state::tests::two_pane_fixture();
+    let read = session.read();
+    let mut open = |sid: u32| {
+        let entry = crate::adapters::ui::rename_popup::RenamePayload::new(
+            RenameTarget::ExplorerEntry {
+                surface_id: sid,
+                path: "owned-fixture.txt".into(),
+                binding: SurfaceBinding::capture(&read, sid).unwrap(),
+            },
+            String::new(),
+        );
+        crate::adapters::ui::rename_popup::open_for_test(
+            &mut state,
+            entry,
+            crate::model::popup_kind::PopupScope::Surface(sid),
+            None,
+        )
+        .expect("rename opens")
+    };
+    let a = open(101);
+    let b = open(201);
+    let z = |state: &crate::state::MainViewState, iid| state.popups.instance(iid).unwrap().z_seq;
+    let (z_a, z_b) = (z(&state, a), z(&state, b));
+    let rect = |x: f32, w: f32| egui::Rect::from_min_size(egui::pos2(x, 20.0), egui::vec2(w, w));
+    state.host_popup_covers = vec![
+        Occluder {
+            rect: rect(0.0, 200.0),
+            z_seq: z_a,
+        },
+        Occluder {
+            rect: rect(300.0, 200.0),
+            z_seq: z_b,
+        },
+    ];
+    state.host_popup_hittest = vec![
+        Occluder {
+            rect: rect(20.0, 100.0),
+            z_seq: z_a,
+        },
+        Occluder {
+            rect: rect(320.0, 100.0),
+            z_seq: z_b,
+        },
+    ];
+    state.take_press_snapshot(&read, egui::pos2(70.0, 70.0), egui::PointerButton::Primary);
+    assert_eq!(
+        state.focus_node(&read),
+        crate::state::focus_node::FocusNode::Popup(
+            crate::adapters::ui::popup::focus::PopupNode::Host(a)
+        ),
+        "the press moves focus to A"
+    );
+    assert_eq!(
+        (z(&state, a), z(&state, b)),
+        (z_a, z_b),
+        "the press raises nothing"
+    );
+    drop(read);
+    TwoRenames {
+        state,
+        session,
+        a,
+        b,
+    }
+}
+
+#[test]
+fn rename_owner_reads_the_sequence_of_the_focused_rename_instance() {
+    let scene = two_renames_with_a_pressed();
+    let read = scene.session.read();
+    let z_a = scene.state.popups.instance(scene.a).unwrap().z_seq;
+    let z_b = scene.state.popups.instance(scene.b).unwrap().z_seq;
+    assert!(z_a < z_b, "B is on top");
+    assert_eq!(
+        scene.state.popups.open_geometry("rename").map(|g| g.0),
+        Some(z_b)
+    );
+    assert_eq!(
+        rename_input_owner(&scene.state, &read),
+        Some(InputOwner::Rename {
+            surface: 101,
+            popup: z_a,
+        }),
+        "rename owner took its sequence from another instance"
+    );
+}
+
+#[test]
+fn closing_another_rename_keeps_the_composition_owner() {
+    let TwoRenames {
+        mut state,
+        session,
+        a,
+        b,
+    } = two_renames_with_a_pressed();
+    let read = session.read();
+    let key = PhysicalKey::Code(KeyCode::Enter);
+    let mut keys = ExplorerImeKeys::default();
+    let feed = |keys: &mut ExplorerImeKeys, state: &crate::state::MainViewState, event: Ime| {
+        keys.ime(&event, Some(101));
+        keys.rename_ime(&event, rename_input_owner(state, &read));
+    };
+    assert!(
+        matches!(
+            rename_input_owner(&state, &read),
+            Some(InputOwner::Rename { surface: 101, .. })
+        ),
+        "A's Rename owns input before composing"
+    );
+    feed(&mut keys, &state, Ime::Preedit("간".into(), Some((3, 3))));
+    let z_a = state.popups.instance(a).unwrap().z_seq;
+    state
+        .popups
+        .close_instance(b, crate::adapters::ui::popup::PopupCloseReason::Command);
+    assert!(
+        state.popups.instance(b).is_none_or(|p| !p.open),
+        "B is closed"
+    );
+    assert_eq!(
+        state.focus_node(&read),
+        crate::state::focus_node::FocusNode::Popup(
+            crate::adapters::ui::popup::focus::PopupNode::Host(a)
+        ),
+        "A keeps focus"
+    );
+    assert_eq!(
+        state.popups.instance(a).unwrap().z_seq,
+        z_a,
+        "A keeps its sequence"
+    );
+    let pressed = raw_key_owner(&mut state, &read);
+    keys.press(key, pressed, Instant::now(), None);
+    for event in [
+        Ime::Preedit(String::new(), None),
+        Ime::Commit("간".into()),
+        Ime::Preedit(String::new(), None),
+    ] {
+        feed(&mut keys, &state, event);
+    }
+    let paired = keys.take(key, Instant::now(), Some(101));
+    assert!(
+        paired.is_some() && paired == rename_input_owner(&state, &read),
+        "rename composition lost its owner when another rename closed"
+    );
+}
