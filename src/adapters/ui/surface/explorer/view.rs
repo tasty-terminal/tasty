@@ -438,6 +438,12 @@ impl ExplorerView {
         self.loaded.as_ref().map(|(dir, _, _)| dir.as_path())
     }
 
+    /// 현재 폴더를 대상으로 빈 영역 메뉴를 열 수 있는가. 권한 거부 폴더에서는 열지 않는다
+    /// (`docs/surfaces/explorer/file-operations.md`). 본문 빈 영역·표면 전체·surface 메뉴 fallback 이 함께 쓴다.
+    pub(crate) fn opens_empty_area_menu(&self) -> bool {
+        !matches!(self.state, LoadState::NoPermission)
+    }
+
     /// 로컬 explorer 가 지금 폴더에 쓸 수 있는가. 아직 확인하지 못했으면 true 다.
     pub(crate) fn can_write_here(&self) -> bool {
         match (&self.writable, self.shown_dir()) {

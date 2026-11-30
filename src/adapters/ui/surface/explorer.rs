@@ -196,8 +196,8 @@ pub fn draw_explorer(
     });
 
     // 탐색기 빈 영역에서도 탐색기 메뉴를 사용한다. 하위 위젯이 처리한 클릭은 건드리지 않는다.
-    // 권한 거부 경로는 붙여넣을 수 없어 제외한다.
-    if action.is_none() && !matches!(view.state, LoadState::NoPermission) {
+    // 빈 영역 메뉴를 열지 않는 폴더는 `ExplorerView::opens_empty_area_menu` 가 정한다.
+    if action.is_none() && view.opens_empty_area_menu() {
         let pos = ui.input(|i| {
             if i.pointer.secondary_clicked() {
                 i.pointer.interact_pos()
@@ -900,8 +900,8 @@ fn content(
         },
     );
 
-    // 빈 영역 우클릭 → cwd 메뉴 (권한 거부 상태는 제외 — 붙여넣기 불가).
-    if !matches!(view.state, LoadState::NoPermission) {
+    // 빈 영역 우클릭 → cwd 메뉴(열 수 있는 폴더만, `ExplorerView::opens_empty_area_menu`).
+    if view.opens_empty_area_menu() {
         handle_background_context(ui, view, body.response.rect, &root, action);
     }
     self::view::ops::footer(ui, theme, view, body.response.rect, action, status_line);
