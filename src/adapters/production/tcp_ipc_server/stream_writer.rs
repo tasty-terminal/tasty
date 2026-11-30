@@ -4,6 +4,7 @@
 //! client에 막힌 쓰기도 쓰기 제한에서 끝나므로 sink를 지우면 writer가 깨어 정리가 끝난다.
 
 use super::*;
+use crate::ipc::stream::StreamTag;
 use tasty_ipc::remote_link::{ChannelWriter, EndReason};
 
 impl TcpIpcServer {

@@ -3,7 +3,10 @@
 //! 간격을 길게 두어 client가 읽는 프레임에 Ping이 섞이지 않는다.
 
 use super::*;
-use tasty_ipc::remote_link::{ChannelConfig, ChannelReader, ChannelWriter, HeartbeatPolicy};
+use crate::ipc::stream::StreamTag;
+use tasty_ipc::remote_link::{
+    ChannelConfig, ChannelReader, ChannelWriter, HeartbeatPolicy, RawChannel,
+};
 use tasty_ipc::{
     stream::StreamFrame,
     stream_hub::{PublicationFence, PushResult, StreamHub},

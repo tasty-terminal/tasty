@@ -5,10 +5,11 @@ use std::sync::mpsc;
 
 use super::*;
 use tasty_ipc::connection_record::ConnectionToken;
+use tasty_ipc::remote_link::{AttachTarget, AttemptCancel};
 use tasty_ipc::remote_link::{
     DialConfig, HandshakeError, LinkTimeouts, RejectReason, loopback_endpoint,
 };
-use tasty_ipc::stream_hub::StreamHub;
+use tasty_ipc::stream_hub::{StreamHub, StreamInbound};
 
 const WAIT: Duration = Duration::from_secs(10);
 
