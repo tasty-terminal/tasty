@@ -46,15 +46,19 @@ pub(crate) fn collapse_placement(
     if input.fit == PopupFit::Shrink {
         return None;
     }
-    let scope = input.scope_rect?;
-    let inset = if input.scope_inset {
+    let bounds = fit_bounds(input.scope_rect?, input.scope_inset, inset_cap);
+    (!fits_bounds(input.needed, bounds))
+        .then(|| place_collapsed_at(bounds, input.needed, label_frame, icon_frame, input.anchor))
+}
+
+/// 접힘 판정 경계. `scope_inset`이면 범위에서 안쪽 여백(상한 `inset_cap`)을 뺀다. 크기 조절도 이 경계 안에 둔다.
+pub(crate) fn fit_bounds(scope: egui::Rect, scope_inset: bool, inset_cap: f32) -> egui::Rect {
+    let inset = if scope_inset {
         tasty_ui_widgets::scope_inset(scope, inset_cap)
     } else {
         0.0
     };
-    let bounds = scope.shrink(inset);
-    (!fits_bounds(input.needed, bounds))
-        .then(|| place_collapsed_at(bounds, input.needed, label_frame, icon_frame, input.anchor))
+    scope.shrink(inset)
 }
 
 /// 접힌 팝업 한 장을 그리는 조건.

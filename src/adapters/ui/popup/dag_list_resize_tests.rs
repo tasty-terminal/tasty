@@ -257,3 +257,61 @@ fn the_resized_size_lasts_for_the_instance_and_resets_on_reopen() {
         "다시 열면 기본 크기다"
     );
 }
+
+/// Given 워크스페이스 범위로 연 팝업, When 왼쪽 위와 오른쪽 아래 모서리를 차례로 범위 밖까지 끌면, Then 팝업은
+/// 범위 안에서 가장 커지고 보기 버튼으로 접히지 않는다.
+#[test]
+fn resizing_to_the_scope_edge_does_not_collapse_the_popup() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let ctx = egui::Context::default();
+    let layout = frame(&ctx, &mut state, &read, Vec::new());
+    let iid = open(
+        &mut state,
+        PopupScope::Workspace(layout.active_workspace_id),
+    );
+    frame(&ctx, &mut state, &read, Vec::new());
+    let before = popup_rect(&state);
+    assert!(
+        !state.popups.instance(iid).expect("열림").collapsed(),
+        "준비: 처음에는 펼친 상자다"
+    );
+
+    // 두 모서리를 범위 밖까지 끌어 범위 전체를 덮으려 한다.
+    drag(
+        &ctx,
+        &mut state,
+        &read,
+        before.min + egui::vec2(2.0, 2.0),
+        -SCREEN,
+    );
+    frame(&ctx, &mut state, &read, Vec::new());
+    let top_left = popup_rect(&state);
+    drag(
+        &ctx,
+        &mut state,
+        &read,
+        top_left.max - egui::vec2(2.0, 2.0),
+        SCREEN,
+    );
+    frame(&ctx, &mut state, &read, Vec::new());
+    frame(&ctx, &mut state, &read, Vec::new());
+
+    let popup = state.popups.instance(iid).expect("열림");
+    assert!(
+        popup.popup_rect().size().x > before.size().x + 500.0,
+        "끌어서 커졌다: {:?} → {:?}",
+        before,
+        popup.popup_rect()
+    );
+    assert!(
+        !popup.collapsed(),
+        "범위 끝까지 키운 팝업이 보기 버튼으로 접혔다: {:?}",
+        popup.popup_rect()
+    );
+}
