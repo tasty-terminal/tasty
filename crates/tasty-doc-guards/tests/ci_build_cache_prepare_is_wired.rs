@@ -15,6 +15,10 @@ use tasty_doc_guards::workflow_yaml::{
 
 const PREPARE_OK: &str = "steps.prepare.outcome == 'success'";
 const JUDGE_OK: &str = "steps.judge.outcome == 'success'";
+const SEMVER_PATH_OK: &str = "steps.setup-path.outcome == 'success'";
+const SEMVER_IPC_COMMAND: &str = "cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift";
+const SEMVER_CHANGELOG_COMMAND: &str =
+    "cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased";
 
 /// Linux·macOS prepare 스텝의 `run` 값. 이 한 줄과 정확히 같아야 한다.
 const PREPARE_RUN_BASH: &str = "bash scripts/ci-prepare-workspace.sh";
@@ -336,6 +340,73 @@ fn check_after_prepare(file: &str, s: &Step, r: &mut Report) {
     }
 }
 
+/// SemVer는 준비 실패와 취소에서는 두 검사를 건너뛰고, IPC 실패만으로는 CHANGELOG를 건너뛰지 않는다.
+fn check_semver_job(file: &str, jobs: &[Job], problems: &mut Vec<String>) {
+    let Some(job) = jobs.iter().find(|job| job.name == "semver-guards") else {
+        problems.push(format!("{file}에 semver-guards 잡이 없다"));
+        return;
+    };
+    let wrong_order = || {
+        format!(
+            "{file}:{} semver-guards — checkout·prepare·PATH·IPC·CHANGELOG 순서가 필요하다",
+            job.line
+        )
+    };
+    let [checkout, prepare, path, ipc, changelog, ..] = job.steps.as_slice() else {
+        problems.push(wrong_order());
+        return;
+    };
+    if !is_checkout(file, checkout, problems)
+        || checkout_clean(file, checkout, problems) != Some(false)
+        || !is_prepare(file, prepare, problems)
+        || scalar(file, &path.fields, "id").ok().flatten().as_deref() != Some("setup-path")
+        || !path.fields.iter().any(|f| f.key == "run")
+    {
+        problems.push(wrong_order());
+        return;
+    }
+    for (step, command) in [
+        (ipc, SEMVER_IPC_COMMAND),
+        (changelog, SEMVER_CHANGELOG_COMMAND),
+    ] {
+        match scalar(file, &step.fields, "run") {
+            Ok(Some(run)) if run == command => {}
+            Ok(_) => problems.push(format!(
+                "{file}:{} semver-guards — 이 단계의 Cargo 패키지·시험 타깃을 확인한다: {command}",
+                step.line
+            )),
+            Err(e) => problems.push(e),
+        }
+    }
+
+    // checkout과 prepare는 공통 배선 검사에서 조건이나 실패 허용을 거절한다.
+    for step in [path, ipc] {
+        if step_conditions(file, step)
+            .is_ok_and(|c| c.if_expr.is_some() || c.continue_on_error == Some(true))
+        {
+            let name = step_name(file, step);
+            problems.push(format!(
+                "{file}:{} semver-guards / {name} — 기본 성공 조건과 실패 전파가 필요하다",
+                step.line
+            ));
+        }
+    }
+    let Ok(conditions) = step_conditions(file, changelog) else {
+        return; // 공통 표기 검사가 오류를 보고한다.
+    };
+    let expr = conditions.if_expr.as_deref().unwrap_or_default();
+    let expected = ["!cancelled()", PREPARE_OK, SEMVER_PATH_OK];
+    let exact = top_level_and_terms(expr).is_ok_and(|terms| {
+        terms.len() == expected.len() && expected.iter().all(|t| terms.iter().any(|term| term == t))
+    });
+    if !exact || conditions.continue_on_error == Some(true) {
+        problems.push(format!(
+            "{file}:{} semver-guards / CHANGELOG — 취소 방지·준비 성공·PATH 성공 조건과 실패 전파가 필요하다: {expr}",
+            changelog.line
+        ));
+    }
+}
+
 /// 모든 워크플로에 규칙을 적용한다.
 fn check(workflows: &[(String, String)]) -> Report {
     let mut r = Report::default();
@@ -375,6 +446,9 @@ fn check(workflows: &[(String, String)]) -> Report {
         }
         if file == "script-gates.yml" {
             check_judge_users(file, &jobs, &mut r.problems);
+        }
+        if file == "test.yml" {
+            check_semver_job(file, &jobs, &mut r.problems);
         }
     }
     r
@@ -465,6 +539,126 @@ const SUPPLY_IF: &str =
     "        if: ${{ (success() || failure()) && steps.prepare.outcome == 'success' }}\n";
 const TEST_CACHED_CHECKOUT: &str =
     "      - uses: actions/checkout@v4\n        with:\n          clean: false\n";
+const SEMVER_CHANGELOG_IF: &str = "        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.setup-path.outcome == 'success' }}\n";
+
+#[test]
+fn semver_display_names_can_change() {
+    let yaml = format!(
+        "on:\n  push:\njobs:\n  semver-guards:\n    runs-on: [self-hosted, Linux, X64]\n    steps:\n\
+         {TEST_CACHED_CHECKOUT}{LINUX_PREPARE}\
+         {path}\
+         {ipc}\
+         {changelog}",
+        path = "      - id: setup-path\n        run: echo PATH\n",
+        ipc = format_args!("      - name: IPC 호환성\n        run: {SEMVER_IPC_COMMAND}\n"),
+        changelog = format_args!(
+            "      - name: 변경 이력\n{SEMVER_CHANGELOG_IF}        run: {SEMVER_CHANGELOG_COMMAND}\n"
+        ),
+    );
+    let r = check(&[("test.yml".to_owned(), yaml)]);
+    assert!(r.problems.is_empty(), "{}", r.problems.join("\n"));
+}
+
+#[test]
+fn semver_run_commands_cannot_trade_execution_conditions() {
+    let ipc_run = format!("        run: {SEMVER_IPC_COMMAND}\n");
+    let changelog_run = format!("        run: {SEMVER_CHANGELOG_COMMAND}\n");
+    let placeholder = "        run: echo swap placeholder\n";
+    let mut all = mutated("test.yml", &ipc_run, placeholder);
+    let (_, text) = all
+        .iter_mut()
+        .find(|(f, _)| f == "test.yml")
+        .expect("test.yml");
+    assert!(text.contains(&changelog_run));
+    *text = text
+        .replacen(&changelog_run, &ipc_run, 1)
+        .replacen(placeholder, &changelog_run, 1);
+    let r = check(&all);
+    for command in [SEMVER_IPC_COMMAND, SEMVER_CHANGELOG_COMMAND] {
+        assert!(
+            r.problems.iter().any(|p| p.ends_with(command)),
+            "교환된 단계에 {command} 위반이 없다:\n{}",
+            r.problems.join("\n")
+        );
+    }
+}
+
+#[test]
+fn semver_run_requires_the_owner_and_all_named_tests() {
+    for (from, to) in [
+        ("-p tasty-ipc ", "-p tasty "),
+        ("-p tasty-doc-guards ", "-p tasty "),
+        (" --test cli_naming_count_drift\n", "\n"),
+        (
+            "--test changelog_unreleased\n",
+            "--test ci_build_cache_prepare_is_wired\n",
+        ),
+    ] {
+        let all = mutated("test.yml", from, to);
+        assert_caught(&all, "이 단계의 Cargo 패키지·시험 타깃을 확인한다");
+    }
+}
+
+#[test]
+fn semver_run_rejects_a_fold_with_a_leading_tab() {
+    let ipc_run = format!("        run: {SEMVER_IPC_COMMAND}\n");
+    let (command, tests) = SEMVER_IPC_COMMAND
+        .split_once(" --test ")
+        .expect("IPC 시험 선택자");
+    let folded_run = format!("        run: >\n          {command}\n          \t--test {tests}\n");
+    let all = mutated("test.yml", &ipc_run, &folded_run);
+    assert_caught(&all, "run 값이 블록 스칼라다");
+}
+
+#[test]
+fn semver_changelog_only_bypasses_ipc_failure() {
+    for (from, to) in [
+        ("!cancelled()", "always()"),
+        ("!cancelled()", "success()"),
+        ("!cancelled() && ", ""),
+        (" && steps.prepare.outcome == 'success'", ""),
+        (" && steps.setup-path.outcome == 'success'", ""),
+        (
+            " && steps.setup-path.outcome",
+            " && success() && steps.setup-path.outcome",
+        ),
+    ] {
+        let all = mutated(
+            "test.yml",
+            SEMVER_CHANGELOG_IF,
+            &SEMVER_CHANGELOG_IF.replace(from, to),
+        );
+        assert_caught(
+            &all,
+            "CHANGELOG — 취소 방지·준비 성공·PATH 성공 조건과 실패 전파",
+        );
+    }
+}
+
+#[test]
+fn semver_path_and_ipc_keep_default_success_and_propagate_failure() {
+    for step in [
+        "        id: setup-path\n".to_owned(),
+        format!("        run: {SEMVER_IPC_COMMAND}\n"),
+    ] {
+        for extra in [
+            "        if: always()\n",
+            "        continue-on-error: true\n",
+        ] {
+            let all = mutated("test.yml", &step, &format!("{step}{extra}"));
+            assert_caught(&all, "기본 성공 조건과 실패 전파가 필요하다");
+        }
+    }
+    let all = mutated(
+        "test.yml",
+        SEMVER_CHANGELOG_IF,
+        &format!("{SEMVER_CHANGELOG_IF}        continue-on-error: true\n"),
+    );
+    assert_caught(
+        &all,
+        "CHANGELOG — 취소 방지·준비 성공·PATH 성공 조건과 실패 전파",
+    );
+}
 
 /// Linux 검사 전용 라벨도 기본 Linux 라벨과 같은 Bash 준비를 요구한다.
 #[test]

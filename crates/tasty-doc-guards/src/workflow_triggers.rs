@@ -432,10 +432,16 @@ mod coverage_tests {
 
     #[test]
     fn a_folded_scalar_narrowing_is_seen() {
-        let c = coverage();
+        let dir = crate::temp_scratch::Scratch::new("folded-coverage");
+        std::fs::write(
+            dir.path().join("fixture.yml"),
+            "on:\n  push:\njobs:\n  auto:\n    steps:\n      - run: >\n          cargo test -p tasty\n          --test fixture_guard\n",
+        )
+        .expect("write folded workflow");
+        let c = filter_free_coverage(dir.path()).expect("read folded workflow");
         assert!(
-            c.named.contains("changelog_unreleased"),
-            "접힌 스칼라 안의 `--test changelog_unreleased` 를 못 읽었다: {:?}",
+            c.named.contains("fixture_guard"),
+            "접힌 스칼라 안의 `--test fixture_guard` 를 못 읽었다: {:?}",
             c.named
         );
         assert!(
@@ -527,6 +533,10 @@ mod coverage_tests {
     #[test]
     fn the_coverage_answers_both_yes_and_no() {
         let c = coverage();
+        assert!(
+            c.named.contains("changelog_unreleased"),
+            "SemVer 잡이 지목한 CHANGELOG 타깃을 못 읽었다: {c:?}"
+        );
         assert!(
             c.covers("no_checkbox_in_docs", "tasty-doc-guards"),
             "`tasty-doc-guards` 가 필터 없는 채널에 안 덮인다: {c:?}"

@@ -17,7 +17,7 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 | 검사 | 명령 | 채널 | 트리거 | 등급 |
 |---|---|---|---|---|
 | 포맷 | `cargo fmt --check` (+ `crates/tasty-plugin-sdk-wasm/` 매니페스트) | `format-check.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 | [실측] |
-| SemVer 가드 | `cargo test --locked --no-default-features --no-fail-fast --test api_baseline_0_7 --test changelog_unreleased --test cli_naming_count_drift` | `test.yml` 의 `semver-guards` (Linux X64-check — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [실측] |
+| SemVer 가드 | `cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift` · `cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased` | `test.yml` 의 `semver-guards` (Linux X64-check — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [배선] |
 | macOS 컴파일 + 단위테스트 | `cargo check --workspace --locked` · `cargo test --workspace --lib --bins --locked --no-fail-fast` | `crossplatform-check-macos.yml` 의 `check-macos` (self-hosted macOS) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | Windows lint(gui·headless·release) + 단위테스트 **+ 지목 통합** | `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings`(스텝 `cargo clippy (headless)` — Windows에서만 컴파일되는 headless 코드의 lint, [실측]) · `cargo clippy --workspace --all-targets --release --locked -- -D warnings`(스텝 `cargo clippy (release)` — debug_assertions가 꺼진 Windows gui 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [배선]) · `cargo test --workspace --lib --bins --locked --no-fail-fast` · `cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast` | `crossplatform-check.yml` (self-hosted Windows) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | headless 컴파일 · **전체 스위트** · lint(debug·release) **+ Linux gui lint·단위테스트** | `cargo check --workspace --no-default-features --locked` · `cargo test --workspace --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --all-targets --locked -- -D warnings`(스텝 `cargo clippy (linux, gui)` — 기본 feature, Linux에서만 컴파일되는 gui 코드의 lint) · `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) · `xvfb-run … cargo test --workspace --lib --bins --locked --no-fail-fast`(스텝 `cargo test (linux, gui, unit)` — 기본 feature, Xvfb 안에서 실행, 아래 [gui 단위 단계의 Xvfb](#gui-단위-단계의-xvfb)) · **관측(비차단)** `xvfb-run … cargo test --workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact`(스텝 `cargo test (linux, gui, e2e — 관측용)`, `continue-on-error: true` — 헤드리스 조합에서 컴파일하지 않는 이 시험을 돌리되 실패해도 잡을 차단하지 않는다) | `crossplatform-check.yml` 의 `check-headless` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
@@ -493,6 +493,7 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
   워크플로를 고치다 생기는 실수(조건 하나 빠뜨림, 준비 스텝 순서·조건 변경, 표기 변경)를 막는 것이 목적이다. 받는 표기를 좁게
   고정하고 그 밖은 실패로 보낸다. 일부러 꾸민 우회 표기를 모두 막는 것은 목적이 아니다.
   정리를 끈 checkout 바로 뒤의 준비 스텝, 준비 스텝의 꼴, 위 조건, 패키징 워크플로의 정리 유지를 본다.
+  SemVer 잡에서는 checkout·준비·PATH 뒤에 두 검사가 순서대로 실행되는지와 CHANGELOG 단계의 실행 조건도 확인한다.
   정리를 끈 checkout에도 `if`·`continue-on-error`가 없어야 한다. 그 checkout만 건너뛰면 이전 작업 트리의 소스로 뒤 스텝이 돈다.
   준비 스텝은 키가 `name`·`id`·`shell`·`run`뿐이다(`if`·`continue-on-error` 없음). 꼴은 잡의 OS(`runs-on` 라벨)로 고른다.
   Linux(`X64-check` 포함)·macOS 잡은 `shell: bash`와 `run: bash scripts/ci-prepare-workspace.sh` 한 줄이다. Windows 잡은 `shell: pwsh`와
@@ -601,8 +602,8 @@ gh run list --workflow=<이름>.yml --limit 20
 `cli_method_table_parity`는 문서와 CLI 코드를 함께 읽는 부분 제외 사례다. 현재는 제품의
 `METHOD_TABLE`·`DEBUG_METHODS`를 사용하므로 단순 파일 이동으로 의존성 없는 문서 가드가
 되지 않는다. 입력이 모두 필터 밖으로 바뀌면 분리하거나 텍스트 판독으로 옮길지 재검토한다.
-`changelog_unreleased`는 별도의 semver 잡이 이름을 지목해 실행하므로 해당 이름과 소유
-패키지를 확인하지 않고 이동하면 그 명령이 실패한다.
+`changelog_unreleased`는 문서 가드 전체 실행에 포함되며 `semver-guards`도
+`-p tasty-doc-guards --test changelog_unreleased`로 실행한다.
 
 필터 없는 실행 경로가 유지되는지는 `filter_free_channel_still_exists.rs`가 별도로 검사한다.
 특정 디렉터리에 있다는 이유로 면제하지 않고, 워크플로에서 타깃·패키지·전체 실행을 읽는다.
@@ -637,7 +638,7 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 | lib 유닛 테스트 (`src/`·`crates/*/src/` 안의 `#[cfg(test)] mod tests`) | **있다** — 두 조합 모두가 유닛 타깃을 포함한다. 기본 조합은 `crossplatform-check`·`crossplatform-check-macos` 의 **세 잡 모두**가 `--lib --bins` 로 돌린다(`check-macos` · `check-windows` · `check-headless` 의 `cargo test (linux, gui, unit)` 스텝), 헤드리스 조합은 `check-headless` 의 전체 스위트가 담는다. 한때 조합 격자에 빈 칸(Linux + gui + debug)이 있었고 지금은 그 gui 스텝이 채운다 — 아래 절 | 있다 | `ui_font_size_tokens_are_integers_at_every_zoom` |
 | 통합 테스트 (`tests/*.rs`) | **헤드리스 조합에만 있다** — `check-headless` 가 전체 스위트를 돌린다(gui feature 로 묶여 이 조합에서 컴파일하지 않는 `multi_window_owner_routing` 은 같은 잡의 관측용 gui/Xvfb 스텝이 돌리지만 `continue-on-error` 라 **차단하지 않는다**). **기본 조합에는 없다** — 그 조합의 세 잡은 `--lib --bins` 이고(예외는 Windows 잡이 지목하는 `-p tasty-shm -p tasty-doc-guards` 뿐이다) `test.yml` 의 전체 스위트는 `workflow_dispatch` 전용 그리고 `check-headless` 는 `paths-ignore: docs/** · **/*.md` 뒤에 있어 **문서만 바뀐 push 에서는 이 칸이 통째로 비는 것**에 유의한다 | **있다** — clippy `--all-targets` 가 타깃으로 잡는다(Windows gui·Windows headless·Windows release·Linux headless·Linux gui·Linux headless release 여섯 clippy 스텝. gui feature로 묶인 통합 타깃은 Windows gui·Windows release·Linux gui 스텝이 컴파일한다. 두 release 스텝(Windows release·Linux headless release)은 `#![cfg(debug_assertions)]` 통합 타깃을 선택하지만 그 본문은 제외된다) | `tests/i18n_key_parity.rs` |
 | 문서 가드 통합 테스트 (`crates/tasty-doc-guards/tests/*.rs`) | **있다 — 두 조합과 무관하게** `doc-guards.yml` 이 `-p tasty-doc-guards` 로 돌리고, **Windows 잡도 같은 지목으로 돌린다**(그쪽은 OS 축을 연다). 이 잡에는 경로 필터가 없어 문서만 바뀐 push에서도 실행한다([가드 검증](guard-verification.md)). `check-headless` 의 전체 스위트에서도 함께 돈다 | 있다 | `crates/tasty-doc-guards/tests/no_checkbox_in_docs.rs` |
-| SemVer 가드 3종 | **있다** — `semver-guards` 가 `--test` 로 이름을 지목한다 (develop·release·main push) | 있다 | `api_baseline_0_7` · `changelog_unreleased` · `cli_naming_count_drift` |
+| SemVer 가드 3종 | **있다** — `semver-guards`가 두 패키지에서 `--test`로 이름을 지목한다 (develop·release·main push · 수동) | 있다 | `tasty-ipc`의 `api_baseline_0_7` · `cli_naming_count_drift`, `tasty-doc-guards`의 `changelog_unreleased` |
 | 포맷 | **있다** — `format-check.yml` (develop·release·main push · PR) + pre-commit | — | `cargo fmt --check` |
 
 구조 저널 관련 시험도 위 표의 줄을 그대로 따른다. `tasty-core`·`tasty-event-store` 크레이트 안의 유닛 시험과

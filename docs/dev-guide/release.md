@@ -66,7 +66,7 @@ git push origin release
 ### 1. 버전 + CHANGELOG
 
 1. `Cargo.toml`(루트) `version` 갱신, `cargo build` 로 `Cargo.lock` 갱신.
-2. `CHANGELOG.md` 의 `## [Unreleased]` 를 새 버전 헤더로 promote 하고, 빈 `[Unreleased]` 를 다시 추가한다 (`tests/changelog_unreleased.rs` 가 빈 절 존재를 강제).
+2. `CHANGELOG.md` 의 `## [Unreleased]` 를 새 버전 헤더로 promote 하고, 빈 `[Unreleased]` 를 다시 추가한다 (`crates/tasty-doc-guards/tests/changelog_unreleased.rs`가 헤더 존재를 확인).
    ```markdown
    ## [Unreleased]
 

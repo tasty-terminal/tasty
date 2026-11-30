@@ -1,7 +1,7 @@
 name: Test
 
 # semver-guards는 develop·release·main push와 수동 실행에서 API 호환성·변경 기록·CLI 명칭을 검사한다.
-# GUI가 필요하지 않으므로 --no-default-features로 실행한다.
+# IPC와 문서 가드 패키지의 시험 타깃을 직접 실행한다.
 # test-linux-x64는 기본 feature의 전체 테스트를 수동으로만 실행한다.
 # GUI 테스트에 필요한 러너 환경을 확인한 뒤 자동 실행 여부를 결정한다.
 # PR 실행은 self-hosted 러너의 다른 작업과 경합하므로 현재 등록하지 않는다.
@@ -33,17 +33,18 @@ jobs:
         run: bash scripts/ci-prepare-workspace.sh
 
       - name: Setup PATH
+        id: setup-path
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # 한 테스트 바이너리가 실패해도 나머지 결과를 수집한다.
-      - name: cargo test (semver guards)
-        run: >
-          cargo test --locked --no-default-features --no-fail-fast
-          --test api_baseline_0_7
-          --test changelog_unreleased
-          --test cli_naming_count_drift
+      - name: cargo test (IPC SemVer guards)
+        run: cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift
+
+      # IPC 검사가 실패해도 CHANGELOG 검사 결과를 수집한다.
+      - name: cargo test (CHANGELOG guard)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.setup-path.outcome == 'success' }}
+        run: cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased
 
   test-linux-x64:
     # push에서는 전체 테스트를 실행하지 않는다.

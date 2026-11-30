@@ -622,7 +622,7 @@ const EXPECTED_TEST_INVOCATIONS: &[(&str, usize)] = &[
     // Windows·Linux GUI 단위 시험, 헤드리스 전체 시험, Linux GUI E2E와 Windows 통합 시험.
     ("crossplatform-check.yml", 5),
     ("doc-guards.yml", 1),
-    ("test.yml", 3),
+    ("test.yml", 4),
 ];
 
 /// 줄 시작의 주석과 name 항목을 제외하고 공백으로 합친다.
