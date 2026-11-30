@@ -103,6 +103,26 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
     }
 }
 
+/// 끝에 `/` 가 붙은 폴더 링크를 휴지통이 가져가고 같은 자리에 같은 폴더를 가리키는 새 링크가 생겼으면
+/// 성공이다. 링크를 따라가 폴더를 읽으면 같은 폴더가 그대로 남은 것으로 보인다.
+#[cfg(unix)]
+#[test]
+fn a_folder_link_replaced_by_a_new_link_to_the_same_folder_is_trashed() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let folder = root.path().join("folder");
+    std::fs::create_dir(&folder).expect("mkdir");
+    let link = root.path().join("to folder");
+    std::os::unix::fs::symlink(&folder, &link).expect("symlink");
+    let mut slashed = link.clone().into_os_string();
+    slashed.push("/");
+    let slashed = PathBuf::from(slashed);
+    let shared = Shared::fixed(Choice::KeepBoth);
+    shared.refill_on_trash(&slashed);
+    let report = run_trash(&shared, std::slice::from_ref(&slashed));
+    assert_eq!((report.done, report.failed.len()), (1, 0), "{report:?}");
+    assert_eq!(std::fs::read_link(&link).expect("the new link"), folder);
+}
+
 /// 다시 볼 항목은 그 항목을 읽은 경로(부모를 정규화하고 이름을 붙인 경로)로 휴지통에 보낸다. 휴지통이 받은
 /// 경로와 성공 뒤 다시 읽는 경로가 같다. 되돌리기도 같다.
 #[test]

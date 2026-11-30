@@ -215,7 +215,8 @@ impl Shared {
     pub(crate) fn keep_on_trash(&self, path: &Path) {
         lock(&self.trash_keeps).push(path.to_path_buf());
     }
-    /// 이 작업의 휴지통 호출이 `path` 를 옆으로 치우고 그 자리에 새 파일을 둔 채 성공을 돌려준다.
+    /// 이 작업의 휴지통 호출이 `path` 를 옆으로 치우고 그 자리에 새 파일(링크였으면 같은 곳을 가리키는 새
+    /// 링크)을 둔 채 성공을 돌려준다.
     #[cfg(test)]
     pub(crate) fn refill_on_trash(&self, path: &Path) {
         lock(&self.trash_refills).push(path.to_path_buf());

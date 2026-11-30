@@ -106,8 +106,8 @@ fn target(path: &Path) -> Result<PathBuf, trash::Error> {
 }
 
 /// 휴지통을 대신해 크레이트가 OS 에 넘길 경로(`target`)의 항목을 지운다. 남기라고 한 항목은 같은 경로
-/// 검사만 하고 지우지 않은 채, 새로 채우라고 한 항목은 옆으로 치우고 그 자리에 새 파일을 둔 채 성공을
-/// 돌려준다.
+/// 검사만 하고 지우지 않은 채, 새로 채우라고 한 항목은 옆으로 치우고 그 자리에 새 파일(링크였으면 같은
+/// 곳을 가리키는 새 링크)을 둔 채 성공을 돌려준다.
 #[cfg(test)]
 fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
     if let Some(description) = super::lock(&shared.trash_refusal).clone() {
@@ -128,17 +128,37 @@ fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
         return within(&temp_limit(), path).map(drop);
     }
     if marked(&super::lock(&shared.trash_refills)) {
-        within(&temp_limit(), path)?;
-        // 치운 항목이 살아 있어야 새 파일이 그 식별자를 다시 받지 않는다. 휴지통으로 옮긴 경우와 같다.
+        let meta = within(&temp_limit(), path)?;
+        // 치운 항목이 살아 있어야 새 항목이 그 식별자를 다시 받지 않는다. 휴지통으로 옮긴 경우와 같다.
         let unknown = |e: std::io::Error| trash::Error::Unknown {
             description: e.to_string(),
         };
         let parent = path.parent().expect("a checked path has a parent");
         let aside = tempfile::tempdir_in(parent).map_err(unknown)?.keep();
-        std::fs::rename(path, aside.join("entry")).map_err(unknown)?;
+        let moved = aside.join("entry");
+        std::fs::rename(path, &moved).map_err(unknown)?;
+        // 링크 자리에는 같은 곳을 가리키는 새 링크를 둔다. 링크를 따라가 읽으면 같은 항목으로 보인다.
+        if meta.is_symlink() {
+            let points_to = std::fs::read_link(&moved).map_err(unknown)?;
+            return relink(&points_to, path).map_err(unknown);
+        }
         return std::fs::write(path, b"new").map_err(unknown);
     }
     remove_within(&temp_limit(), path)
+}
+
+/// 대역이 새로 채울 자리에 같은 곳을 가리키는 링크를 둔다.
+#[cfg(all(test, unix))]
+fn relink(points_to: &Path, path: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(points_to, path)
+}
+
+/// 링크 시험은 Unix 에서만 돈다. 다른 OS 의 대역은 링크를 새로 채우지 않는다.
+#[cfg(all(test, not(unix)))]
+fn relink(_points_to: &Path, _path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other(
+        "the stand-in refills links only on Unix",
+    ))
 }
 
 /// 대역이 지울 수 있는 한계. 시험의 임시 항목이 놓이는 바로 그 자리다.
