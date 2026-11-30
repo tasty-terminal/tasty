@@ -1048,8 +1048,16 @@ impl PopupManager {
         // 올려 지금 순서(그 팝업이 아래)를 지킨다. 함께 올린 레이어끼리는 egui가 기존 순서를 유지한다.
         // 덮는 범위를 막는 레이어를 누른 경우도 같다. 막는 레이어가 팝업 위로 올라가지 않는다.
         let pressed_cover = hovered_box.is_none() && hovered_popup.is_some();
+        // 상자 안이라도 콘텐츠 Area 밖(제목줄·테두리 띠)은 egui가 그 아래 막는 레이어를 누른 영역으로 보고 올린다.
+        // 그대로 두면 막는 레이어가 본문을 덮어 본문이 포인터를 받지 못한다.
+        let pressed_chrome = press.zip(hovered_box).is_some_and(|(p, iid)| {
+            self.instance(iid)
+                .is_some_and(|b| !b.content_rect().contains(p.pos))
+        });
         if press.is_some()
-            && (pressed_cover || hovered_popup.is_some_and(|iid| self.never_focused(iid)))
+            && (pressed_cover
+                || pressed_chrome
+                || hovered_popup.is_some_and(|iid| self.never_focused(iid)))
         {
             for layer in &layers {
                 ctx.move_to_top(*layer);

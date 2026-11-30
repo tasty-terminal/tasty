@@ -315,3 +315,84 @@ fn resizing_to_the_scope_edge_does_not_collapse_the_popup() {
         popup.popup_rect()
     );
 }
+
+/// 캔버스 위에서 일반 휠을 한 번 굴리고 몇 프레임 그린 뒤 그래프가 움직였는지.
+fn wheel_pans_the_graph(
+    ctx: &egui::Context,
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    at: egui::Pos2,
+) -> bool {
+    frame(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
+    let before = dag(state).graph.canvas.offset;
+    frame(
+        ctx,
+        state,
+        engine,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -1.0),
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    for _ in 0..20 {
+        frame(ctx, state, engine, Vec::new());
+    }
+    dag(state).graph.canvas.offset != before
+}
+
+/// Given 덮는 범위로 연 상세 화면, When 제목줄을 누르고 떼거나 테두리를 끌어 크기를 바꾸면, Then 그 뒤에도 본문
+/// 캔버스가 휠을 받아 그래프가 움직인다. 제목줄과 테두리는 콘텐츠 Area 밖이라 egui가 그 아래 막는 레이어를 올린다.
+#[test]
+fn the_body_keeps_the_pointer_after_a_title_press_or_a_resize() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let ctx = egui::Context::default();
+    let layout = frame(&ctx, &mut state, &read, Vec::new());
+    open(
+        &mut state,
+        PopupScope::Workspace(layout.active_workspace_id),
+    );
+    frame(&ctx, &mut state, &read, Vec::new());
+    set_payload(&mut state, detail_payload);
+    frame(&ctx, &mut state, &read, Vec::new());
+    frame(&ctx, &mut state, &read, Vec::new());
+    let rect = popup_rect(&state);
+    let body = rect.center();
+    assert!(
+        wheel_pans_the_graph(&ctx, &mut state, &read, body),
+        "준비: 처음에는 휠이 그래프를 옮긴다"
+    );
+
+    let title = egui::pos2(rect.left() + 40.0, rect.top() + 10.0);
+    frame(
+        &ctx,
+        &mut state,
+        &read,
+        vec![egui::Event::PointerMoved(title)],
+    );
+    frame(&ctx, &mut state, &read, vec![press(title, true)]);
+    frame(&ctx, &mut state, &read, vec![press(title, false)]);
+    assert!(
+        wheel_pans_the_graph(&ctx, &mut state, &read, body),
+        "제목줄을 누른 뒤 본문이 휠을 받지 못한다"
+    );
+
+    drag(
+        &ctx,
+        &mut state,
+        &read,
+        rect.max - egui::vec2(2.0, 2.0),
+        egui::vec2(60.0, 40.0),
+    );
+    assert_ne!(popup_rect(&state), rect, "준비: 크기가 바뀌었다");
+    assert!(
+        wheel_pans_the_graph(&ctx, &mut state, &read, body),
+        "테두리로 크기를 바꾼 뒤 본문이 휠을 받지 못한다"
+    );
+}
