@@ -248,7 +248,7 @@ gh api "/repos/<owner>/<repo>/actions/runs/<run-id>/attempts/<n>/jobs" \
 
 #### Linux 러너 배치
 
-Linux self-hosted 러너는 x86_64 러너(`tasty-server-x64`, 라벨 `self-hosted, Linux, X64`)와 aarch64 러너(`tasty-gx10-arm64`, 라벨 `self-hosted, Linux, ARM64`) 둘이다([release 러너](release.md#러너)). GitHub Actions는 `runs-on`의 라벨을 모두 가진 러너에 잡을 준다. 그래서 `[self-hosted, Linux]` 잡은 비어 있는 쪽 러너가 받고, 한 run의 잡이 어느 러너로 갈지는 정해져 있지 않다.
+Linux self-hosted 러너는 x86_64 러너(`tasty-server-x64`, 라벨 `self-hosted, Linux, X64`)와 aarch64 러너(`tasty-gx10-arm64`, 라벨 `self-hosted, Linux, ARM64`) 둘이다([release 러너](release.md#러너)). GitHub Actions는 `runs-on`의 라벨을 모두 가진 러너에 잡을 준다. 그래서 `[self-hosted, Linux]` 잡은 비어 있는 쪽 러너가 받고, 한 run의 잡이 어느 러너로 갈지는 정해져 있지 않다. aarch64 패키지를 만드는 `build-linux-arm64`는 self-hosted 러너가 아니라 GitHub 호스트 러너 `ubuntu-24.04-arm`에서 돈다(아래 표).
 
 | 라벨 | 잡 | 이유 |
 |---|---|---|
@@ -256,11 +256,11 @@ Linux self-hosted 러너는 x86_64 러너(`tasty-server-x64`, 라벨 `self-hoste
 | `[self-hosted, Linux, X64]` | crossplatform-check `check-release` | 호스트 타깃을 검사하므로 공유 라벨이면 ARM64 러너가 받은 run은 aarch64만 본다. 매 run이 x86_64 gui release 컴파일을 검사하도록 고정한다 |
 | `[self-hosted, Linux, X64]` | test `test-linux-x64` | 잡 이름과 의도가 x86_64 Linux 전체 시험이다 |
 | `[self-hosted, Linux, X64]` | build-check·release `build-linux-x64` | x86_64 패키지를 만든다 |
-| `[self-hosted, Linux, ARM64]` | build-check·release `build-linux-arm64` | aarch64 패키지를 만든다 |
+| `ubuntu-24.04-arm`(GitHub 호스트 러너) | build-check·release `build-linux-arm64` | aarch64 패키지를 만든다. 빌드 도구는 잡마다 `scripts/ci-install-linux-build-tools.sh`로 설치한다([호스트 러너의 도구](release.md#호스트-러너의-도구)) |
 
 - 공유 라벨 잡의 결과가 러너에 따라 달라질 수 있는 지점은 의존 크레이트의 아키텍처별 코드, 위 행의 아키텍처별 입력(검사 도구, 공식 플러그인 산출물·픽스처), 러너 환경이다. gui 단위 단계가 Xvfb 아래에서 고르는 그래픽 경로도 두 머신에서 같은지 확인하지 않았다.
 - 두 러너는 파일시스템을 공유하지 않고 워크플로는 `actions/cache`를 쓰지 않으므로, 아키텍처가 다른 산출물이 섞이지 않는다.
-- 한 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다. 공유 라벨 잡이 ARM64 러너를 쓰는 동안에는 태그 시점의 `build-linux-arm64`가 그 잡이 끝날 때까지 기다린다.
+- 한 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다. `build-linux-arm64`는 호스트 러너에서 돌므로 self-hosted 러너의 잡이 끝나기를 기다리지 않는다.
 
 #### 러너 비용
 

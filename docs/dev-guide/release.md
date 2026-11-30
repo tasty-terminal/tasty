@@ -225,7 +225,7 @@ Windows 빌드 스크립트는 태그 없는 `workflow_dispatch`에서도 cleanu
 
 ## 러너
 
-릴리스 빌드는 GitHub Actions **self-hosted runner** 에서 동작한다. 워크플로는 `.github/workflows/release.yml`, 빌드 스크립트는 `scripts/build-{linux,macos-dmg,windows}.{sh,ps1}`.
+릴리스 빌드는 GitHub Actions **self-hosted runner** 에서 동작한다. Linux aarch64 빌드(`build-linux-arm64`)만 GitHub 호스트 러너 `ubuntu-24.04-arm` 에서 돈다([호스트 러너의 도구](#호스트-러너의-도구)). 워크플로는 `.github/workflows/release.yml`, 빌드 스크립트는 `scripts/build-{linux,macos-dmg,windows}.{sh,ps1}`.
 
 ### 러너 인벤토리
 
@@ -238,7 +238,7 @@ Windows 빌드 스크립트는 태그 없는 `workflow_dispatch`에서도 cleanu
 | systemd 서비스 | `actions.runner.<owner>-<repo>.<Runner 이름>.service` | 〃 |
 | 자동 시작 | enabled | enabled |
 
-아키텍처별 배포 패키지를 만드는 잡(`build-linux-x64`, `build-linux-arm64`)과 `check-release`·`test-linux-x64`는 아키텍처 라벨로 한 러너에 고정한다. 나머지 Linux 잡은 `[self-hosted, Linux]`라 두 러너 가운데 비어 있는 쪽이 받는다. 잡별 배치와 이유는 [Linux 러너 배치](ci-gates.md#linux-러너-배치)에 있다. 각 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다.
+x86_64 배포 패키지를 만드는 `build-linux-x64`와 `check-release`·`test-linux-x64`는 X64 라벨로 x86_64 러너에 고정한다. aarch64 배포 패키지를 만드는 `build-linux-arm64`는 위 표의 aarch64 러너가 아니라 GitHub 호스트 러너 `ubuntu-24.04-arm`에서 돈다. 나머지 Linux 잡은 `[self-hosted, Linux]`라 두 러너 가운데 비어 있는 쪽이 받는다. 잡별 배치와 이유는 [Linux 러너 배치](ci-gates.md#linux-러너-배치)에 있다. 각 머신의 tasty·plugins 러너는 러너 작업 훅의 잠금으로 동시에 한 잡만 돈다.
 
 macOS/Windows 러너도 동일 패턴(라벨만 `[self-hosted, macOS]` / `[self-hosted, Windows]`).
 
@@ -262,7 +262,7 @@ Windows 호스트(x64)에는 러너가 둘 있다.
 각 OS 빌드 스크립트가 시작 시 도구를 검사하고 미설치면 명시적 에러로 안내한다.
 
 ```bash
-# Linux (x64/arm64 공통)
+# Linux self-hosted 러너(x64)
 sudo apt install cmake pkg-config libfreetype6-dev libfontconfig1-dev rpm cpio binutils python3
 cargo install cargo-deb cargo-generate-rpm
 mkdir -p ~/.local/bin
@@ -273,7 +273,7 @@ which cargo-deb cargo-generate-rpm linuxdeploy   # 검증
 ls -l /usr/lib/rpm/find-requires                 # rpm Requires 생성기(rpm 패키지)
 ```
 
-rpm 의 자동 Requires 는 `scripts/build-linux.sh` 가 `cargo generate-rpm --auto-req find-requires` 로 만든다. 이 모드는 대체 경로가 없어서 두 Linux 러너(x64 `tasty-server-x64`, ARM64 `tasty-gx10-arm64`) 모두에 `rpm` 패키지(`/usr/lib/rpm/find-requires`, `rpm2cpio`)와 `cpio`·`binutils`, rpm 폴더 항목 생성에 쓰는 Python 3.11 이상(`tomllib`, Ubuntu 24.04 기본 3.12)이 있어야 한다. 없으면 build-linux.sh 가 본체 빌드 전에 멈춘다. 두 러너는 Ubuntu 24.04 의 rpm 4.18.2 를 쓴다. 빌드 스크립트의 Requires 대조가 따르는 elfdeps 규칙도 이 버전 기준이다([빌드](build.md#linux)).
+rpm 의 자동 Requires 는 `scripts/build-linux.sh` 가 `cargo generate-rpm --auto-req find-requires` 로 만든다. 이 모드는 대체 경로가 없어서 Linux 빌드 잡이 도는 두 곳(x64 러너 `tasty-server-x64`, ARM64 잡의 호스트 러너. 호스트 러너는 [호스트 러너의 도구](#호스트-러너의-도구)의 설치 스크립트가 apt로 설치한다) 모두에 `rpm` 패키지(`/usr/lib/rpm/find-requires`, `rpm2cpio`)와 `cpio`·`binutils`, rpm 폴더 항목 생성에 쓰는 Python 3.11 이상(`tomllib`, Ubuntu 24.04 기본 3.12)이 있어야 한다. 없으면 build-linux.sh 가 본체 빌드 전에 멈춘다. 둘 다 Ubuntu 24.04 의 rpm 4.18.2 를 쓴다. 빌드 스크립트의 Requires 대조가 따르는 elfdeps 규칙도 이 버전 기준이다([빌드](build.md#linux)).
 
 ```powershell
 # Windows
@@ -290,6 +290,15 @@ xcode-select --install; brew install create-dmg
 ```
 
 WiX winget 은 `WIX` env 만 등록(`%WIX%\bin` PATH 추가 안 함) — `build-windows.ps1` 이 자동 prepend. 단 러너 서비스가 새 env 를 못 보면 1회 재시작.
+
+### 호스트 러너의 도구
+
+`build-linux-arm64`(release·build-check)는 GitHub 호스트 러너 `ubuntu-24.04-arm` 에서 돈다. 이 러너는 잡마다 새로 만들어져 위의 1회 설치를 둘 곳이 없으므로, 두 잡이 빌드 전에 같은 `scripts/ci-install-linux-build-tools.sh` 를 실행한다. 스크립트는 apt 개발 패키지와 rpm 검사 도구, `rust-toolchain.toml` 의 툴체인, `cargo-deb`·`cargo-generate-rpm`, `linuxdeploy` 를 설치한다. 설치 목록·버전·SHA-256 은 스크립트 머리의 상수가 정본이다.
+
+- 버전: `cargo-deb`·`cargo-generate-rpm` 과 rustup 은 이전 self-hosted ARM64 러너 홈과 같은 버전이다. `linuxdeploy` 는 그 러너가 쓰던 continuous 빌드를 더 받을 수 없어, 받을 수 있는 태그 고정본을 SHA-256 과 함께 쓴다.
+- AppImage: 호스트 러너의 FUSE 에 기대지 않도록 `APPIMAGE_EXTRACT_AND_RUN=1` 로 linuxdeploy 를 풀어서 실행한다.
+- 서명 키: 러너 홈이 잡마다 새로 만들어지므로 `ensure-sign-key.sh` 가 매 실행 새 dev 키를 만든다. 산출물은 그 키로 서명하고 공개키를 임베드한다([plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유").
+- `build-linux.sh` 에 도구 의존성을 더하면 이 스크립트에도 더한다. 빠지면 호스트 러너 잡만 실패한다.
 
 ### Windows ARM64
 
