@@ -365,7 +365,7 @@ Linux·Windows의 일반 최소화는 창을 유지하므로 macOS의 parked 동
 hard 점유된 서버 surface의 드래그 선택과 복사는 허용한다.
 좌표 변환과 복사 문자열은 EngineRef::visible_terminal이 반환하는 readonly mirror를 사용한다.
 live 터미널을 읽으면 사용자가 보고 선택한 내용과 달라질 수 있다.
-갱신이 원본의 같은 화면을 다시 그리면 mirror의 선택은 남는다. 원본 화면이 바뀌었거나 다시 초기화됐으면(대체 화면 재진입·이탈, 스크롤백 소거), 크기가 바뀌었거나 점유가 바뀌었으면 mirror를 새로 만들어 이전 선택을 버린다. 판정은 `src/remote/readonly.rs`의 `refresh_readonly_views`와 그 시험이 정본이다.
+갱신이 같은 점유의 같은 화면을 다시 그리고 선택한 칸의 글자가 그대로면 mirror의 선택은 남는다. 원본이 화면을 바꾸거나 다시 시작했을 때, 줄을 옮겼을 때(스크롤·삽입·삭제), 크기가 바뀌었을 때, 새로 점유됐을 때(부여 순번 기준), 선택한 칸이 바뀌었을 때는 mirror를 새로 만들어 이전 선택을 버린다. 버린 선택은 그려지지 않고, 복사해도 클립보드를 바꾸지 않는다. 판정은 `src/remote/readonly.rs`의 `refresh_readonly_views`와 그 시험, 원본 쪽 기준은 `crates/tasty-terminal/src/relayout_tests.rs`가 정본이다.
 클릭 트래킹은 None으로 처리해 로컬 선택을 사용한다. 휠은 live scroll_offset이 바뀌는 문제 때문에 차단하고,
 링크 실행은 지연된 화면에서 외부 파일·URL을 여는 부수효과 때문에 차단한다.
 IME·vi 커서·링크·검색 하이라이트는 표시하지 않는다. soft 점유는 이 제한을 받지 않는다.
