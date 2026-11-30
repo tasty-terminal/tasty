@@ -92,8 +92,7 @@ const HOOK_STEPS: &[(&str, &[&str])] = &[
     (
         "pre-commit",
         &[
-            "A.1", "A.2", "A.3", "C.6", "C.8", "C.9", "C.11", "C.12", "L.1", "M.1", "P.1", "T.1",
-            "W.1", "W.2",
+            "A.1", "A.3", "C.6", "C.8", "C.9", "C.11", "C.12", "L.1", "M.1", "W.1", "W.2",
         ],
     ),
     ("pre-merge-commit", &[]),
@@ -224,6 +223,60 @@ fn the_pre_commit_run_list_and_its_definitions_still_agree() {
         declared_here >= defined,
         "pre-commit 검사 함수는 {defined}개인데 ID 명부는 {declared_here}개뿐이다. 검사별 ID와 문서 표를 확인한다."
     );
+}
+
+/// 실제 pre-commit 을 일회용 저장소에서 cargo·bash 대역으로 돌릴 셸 본문. $1 은 픽스처 폴더, $2 는 이 저장소 루트다.
+/// workspace Rust 파일, workspace 밖 크레이트, 플러그인 크레이트, 문서를 staged 한다.
+const PRE_COMMIT_NO_CARGO_FIXTURE: &str = r#"
+set -eu
+while IFS= read -r name; do
+    [ -z "$name" ] || unset "$name"
+done <<< "$(git rev-parse --local-env-vars)"
+repo="$1/repo"
+mkdir -p "$repo/src" "$repo/crates/tasty-plugin-sdk-wasm/src" "$repo/crates/tasty-plugin-alpha/src" "$repo/docs"
+git init -q "$repo"
+printf 'fn a() {}\n' > "$repo/src/lib.rs"
+printf 'fn b() {}\n' > "$repo/crates/tasty-plugin-sdk-wasm/src/lib.rs"
+printf 'fn c() {}\n' > "$repo/crates/tasty-plugin-alpha/src/lib.rs"
+printf '[package]\nname = "tasty-plugin-alpha"\nversion = "0.1.0"\n' > "$repo/crates/tasty-plugin-alpha/Cargo.toml"
+printf '# doc\n' > "$repo/docs/x.md"
+git -C "$repo" add -A
+cat > "$1/stubs.sh" <<'STUBS'
+cargo() { printf 'cargo %s\n' "$*" >> "$HOOK_CALLS"; return 0; }
+bash() { printf 'bash %s\n' "$*" >> "$HOOK_CALLS"; return 0; }
+STUBS
+cd "$repo"
+BASH_ENV="$1/stubs.sh" HOOK_CALLS="$1/calls" command bash "$2/.githooks/pre-commit"
+"#;
+
+/// pre-commit 은 cargo 를 부르지 않는다. 형식·문서 참조·플러그인 버전 검사는 pre-push(B.19·B.7·B.9)가 맡는다.
+#[test]
+fn pre_commit_calls_no_cargo() {
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("pre-commit-no-cargo");
+    let output = hook_bash_command()
+        .args(["-c", PRE_COMMIT_NO_CARGO_FIXTURE, "pre-commit-no-cargo"])
+        .arg(hook_path(scratch.path()))
+        .arg(hook_path(&repo_root()))
+        .output()
+        .expect("run disposable pre-commit fixture");
+    let calls = std::fs::read_to_string(scratch.path().join("calls")).unwrap_or_default();
+    let report = format!(
+        "status={}\nstdout={}\nstderr={}\ncalls:\n{calls}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{report}");
+    // 대역이 호출을 기록하는지 셸 자산 검사(A.3) 호출로 대조한다.
+    assert!(
+        calls.contains("bash scripts/check-shell-assets.sh"),
+        "{report}"
+    );
+    assert!(
+        !calls.lines().any(|l| l.starts_with("cargo ")),
+        "pre-commit 이 cargo 를 불렀다.\n{report}"
+    );
+    assert!(!calls.contains("check-plugin-version-bump"), "{report}");
 }
 
 // Run the real hook with fake Git/Cargo commands so failures do not build or push anything.

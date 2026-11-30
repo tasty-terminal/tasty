@@ -430,7 +430,7 @@ push 범위의 모든 중간 커밋을 다시 빌드하도록 요구하지 않�
 
 | 검사 | 대상 |
 |---|---|
-| pre-commit | staged 트리. P.1의 비교 기준은 `develop`(없으면 `origin/develop`)과의 merge-base |
+| pre-commit | staged 트리(추가된 코드와 셸 자산) |
 | pre-push B.9 | Git이 전달한 원격 tip과 로컬 tip의 차이 |
 | pre-push B.4, B.6~B.8, B.10~B.19 | 훅이 실행되는 작업 트리. 원격 확장이 있으면 push할 커밋을 깨끗이 체크아웃한 트리([원격 확장 위임](git-hooks.md#원격-확장-위임)) |
 | CI | push된 tip. 플러그인 버전 검사는 `before`와 tip의 차이 |
@@ -653,7 +653,7 @@ cargo build -p tasty-doc-guards --bin workflow-channels
 | 통합 테스트 (`tests/*.rs`) | **루트에는 헤드리스 조합만 있다** — `check-headless` 가 갤러리를 제외한 전체 스위트를 돌린다(gui feature 로 묶여 이 조합에서 컴파일하지 않는 `multi_window_owner_routing` 은 `check-linux-gui`의 관측용 gui/Xvfb 스텝이 돌리지만 `continue-on-error` 라 **차단하지 않는다**). **루트 기본 조합에는 없다** — 그 조합의 세 잡은 `--lib --bins` 이고(크레이트의 별도 단계는 Windows의 `-p tasty-shm -p tasty-doc-guards`와 [Linux 갤러리 검사](#linux-갤러리-검사)에 있다) `test.yml` 의 전체 스위트는 `workflow_dispatch` 전용 그리고 `check-headless` 는 `paths-ignore: docs/** · **/*.md` 뒤에 있어 **문서만 바뀐 push 에서는 이 칸이 통째로 비는 것**에 유의한다 | **있다** — clippy `--all-targets` 가 타깃으로 잡는다(Windows gui·Windows headless·Windows release·Linux headless·Linux gui·Linux headless release workspace clippy 스텝. gui feature로 묶인 통합 타깃은 Windows gui·Windows release·Linux gui 스텝이 컴파일한다. Windows release·Linux headless release는 `#![cfg(debug_assertions)]` 통합 타깃을 선택하지만 그 본문은 제외된다) | `tests/i18n_key_parity.rs` |
 | 문서 가드 통합 테스트 (`crates/tasty-doc-guards/tests/*.rs`) | **있다 — 두 조합과 무관하게** `doc-guards.yml` 이 `-p tasty-doc-guards` 로 돌리고, **Windows 잡도 같은 지목으로 돌린다**(그쪽은 OS 축을 연다). 이 잡에는 경로 필터가 없어 문서만 바뀐 push에서도 실행한다([가드 검증](guard-verification.md)). `check-headless` 의 전체 스위트에서도 함께 돈다 | 있다 | `crates/tasty-doc-guards/tests/no_checkbox_in_docs.rs` |
 | SemVer 가드 3종 | **있다** — `semver-guards`가 두 패키지에서 `--test`로 이름을 지목한다 (develop·release·main push · 수동) | 있다 | `tasty-ipc`의 `api_baseline_0_7` · `cli_naming_count_drift`, `tasty-doc-guards`의 `changelog_unreleased` |
-| 포맷 | **있다** — `format-check.yml` (develop·release·main push · PR) + pre-commit | — | `cargo fmt --check` |
+| 포맷 | **있다** — `format-check.yml` (develop·release·main push · PR) + pre-push B.19 | — | `cargo fmt --check` |
 
 구조 저널 관련 시험도 위 표의 줄을 그대로 따른다. `tasty-core`·`tasty-event-store` 크레이트 안의 유닛 시험과
 본 바이너리의 `src/runtime/`·layout importer 유닛 시험은 lib 유닛 줄이라 기본 조합의 세 잡과 헤드리스 전체 스위트에서 돈다.
@@ -1155,19 +1155,16 @@ allow 검사에는 cfg_attr 안의 allow와 한글 `이유:` 표지도 포함한
 
 | 훅 | 검사 | CI 에도 있는가 |
 |---|---|---|
-| pre-commit | `cargo fmt --check` | ✅ `format-check.yml` |
 | pre-commit | mod/use 선언 순서 · `egui::Window` 직접 사용 · `println!`/`dbg!` | ❌ 훅에만 있다 |
-| pre-commit | plugin 산출물이 바뀌었는데 매니페스트 `version` 이 그대로 (P.1) | ✅ `plugin-version-check.yml` — **같은 스크립트를 부른다**. 훅은 index 를 `develop`(없으면 `origin/develop`) 과의 merge-base 와 비교하고(amend·rebase 에 안 흔들리게), CI 는 밀어넣은 범위의 두 끝점을 비교한다. `tasty.pluginBump=deferred` lane 작업 트리의 훅은 검사하지 않는다. `develop`에 반영된 커밋마다의 증가는 병합 단계(`plugin-bump-fixup.sh` 와 그 뒤 커밋별 `--range c^ c` 검사)가 보장하고, B.9·CI 는 범위 끝점 두 개만 비교한다([git-hooks](git-hooks.md#lane-작업-트리의-p1-보류)) |
 | pre-commit | 주석 없는 `let _ =` (C.6) | 부분 — 전수판 `crates/tasty-doc-guards/tests/let_underscore_documented.rs` 는 판정기 사본이 있을 때 사유 주석으로 인정하는 위치가 훅을 포함한다(사본 없이 정규식으로 판정한 파일·줄에서는 여러 줄 문자열 안 `//`를 훅만 사유로 받을 수 있다). 탐지 대상은 서로 다르다 — 훅은 staged diff 의 추가 줄을 테스트 코드까지, 전수판은 저장소 전체의 제품 코드를 본다. 그 전수판을 `doc-guards.yml`(경로 필터 없음) · `check-windows` · `check-headless` 가 자동 실행한다. 자동 잡의 clippy는 `let_underscore_must_use`(warn)로 `Result` 등 must-use 값이나 `#[must_use]` 함수·메서드의 호출 결과를 버리는 `let _ =`를 알릴 수 있다([발동 기준](error-handling.md#의도적-무시)). 주석의 사유는 검사하지 않아 사유를 주석으로만 남기면 lint가 발동할 수 있고, 충족된 문장 단위 `expect`는 그 진단을 억제한다. 자동 잡은 `-D warnings`로 돌므로 lint가 발동하고 유효한 `expect`·`allow`로 억제되지 않은 제품 `let _ =` 문장은 clippy 스텝을 실패시킨다([error-handling](error-handling.md)) |
-| pre-commit | 로컬 티켓 인용(T.1) | ✅ doc-guards.yml과 pre-push B.7도 no_todo_file_citation을 실행한다. 이 검사는 staged diff가 아닌 전체 작업 트리를 읽는다. |
-| pre-push | 플러그인 버전 `--range <원격 tip> <로컬 tip>`(B.9) | ✅ plugin-version-check.yml과 같은 스크립트다. Git이 전달한 두 tip을 사용하며 비교 범위를 알 수 없으면 실패한다. staged 변경을 보는 P.1과 구분한다. |
+| pre-push | 플러그인 버전 `--range <원격 tip> <로컬 tip>`(B.9) | ✅ plugin-version-check.yml과 같은 스크립트다. Git이 전달한 두 tip을 사용하며 비교 범위를 알 수 없으면 실패한다. 커밋 훅에는 플러그인 버전 검사가 없다([커밋 시점에서 push 시점으로 옮긴 검사](git-hooks.md#커밋-시점에서-push-시점으로-옮긴-검사)). |
 | pre-push | `cargo clippy --workspace --all-targets -- -D warnings` | 부분 — 훅은 실행하는 호스트의 기본 feature·기본 타깃으로 잰다. Linux 호스트에서 타깃·Cargo 설정이 같으면 `check-linux-gui` 의 `cargo clippy (linux, gui)` 스텝과 같은 조합이고 차이는 `--locked` 뿐이다. Windows 잡과는 OS·타깃에 따라 컴파일되는 코드가 다르다. 둘 다 `--workspace` 라 feature 를 워크스페이스 전체로 통합하지만, `tracing/log` 같은 갈래를 켜는 의존이 생기면 Windows 잡이 그 갈래를 보는지는 그 타깃의 의존 그래프에 달린다. 지금은 켜는 의존이 없다([크레이트를 지목한 clippy](#크레이트를-지목한-clippy-는-push-와-다른-feature-집합을-잰다)) |
 | pre-push | `cargo check --no-default-features` | 부분 — `check-headless` 의 `cargo check (headless)` 는 `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` 다. 훅(B.6)은 루트에서 `--workspace` 없이 돌고 루트 `Cargo.toml` 에 `default-members` 가 없어 루트 패키지 `tasty` 와 그 의존만 컴파일하며 `--locked` 가 없다. 두 명령 모두 루트의 기본 `gui`를 끈다. CI는 갤러리를 제외한 나머지 workspace 멤버를 함께 선택하고, 훅은 루트의 일반·빌드 의존성만 선택한다. CI는 갤러리 lib·bin을 [별도 단계](#linux-갤러리-검사)에서 컴파일한다 |
-| pre-push | `cargo test -p tasty-doc-guards` | ✅ `doc-guards.yml` — **같은 크레이트를 부른다**. 훅은 push 하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌아 worker 머신엔 이 채널이 없다 |
+| pre-push | `cargo test -p tasty-doc-guards` | ✅ `doc-guards.yml` — **같은 크레이트를 부른다**. 훅은 push 하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌아 worker 머신엔 이 채널이 없다. 로컬 티켓 인용 시험(`no_todo_file_citation`)도 이 크레이트에 있다 |
 | pre-push | `cargo check --workspace --release --locked` | ✅ crossplatform-check.yml의 check-release와 같은 명령이다. debug 검사와 별도로 실행하며 bin 하나로 좁히지 않는다. |
 | pre-push | 파일 SLOC·동결 총합 래칫(B.12·B.13) | ✅ `complexity-check.yml`과 같은 스크립트다. 판정기는 B.11이 먼저 빌드한다. |
 | pre-push | Intent 규율·allow 사유·공용 순회·구조 writer 래칫·셸 자산(B.14~B.18) | ✅ `script-gates.yml`과 같은 스크립트다. 셸 자산은 추적 파일 전체를 보며, CI와 달리 shellcheck를 받지 않아 도구가 없으면 실패한다. |
-| pre-push | 작업 트리 전체 `cargo fmt --check`(B.19, workspace 제외 크레이트 포함) | ✅ `format-check.yml`과 같은 두 명령이다. pre-commit A.2는 staged Rust 파일이 있을 때만 돈다. |
+| pre-push | 작업 트리 전체 `cargo fmt --check`(B.19, workspace 제외 크레이트 포함) | ✅ `format-check.yml`과 같은 두 명령이다. 커밋 훅에는 형식 검사가 없다. |
 | pre-push | `cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::`(B.10) | ✅ `crossplatform-check.yml`·`crossplatform-check-macos.yml`의 `cargo test --workspace --lib --bins`가 이 모듈을 포함한다. 훅은 Linux·Windows·macOS 중 push하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌고 소스 가드만 실행한다. |
 
 pre-push의 기본 feature 개발 빌드·테스트 코드 컴파일 검사는 위 Clippy 명령에 통합한다.

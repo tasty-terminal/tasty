@@ -536,9 +536,9 @@ $(printf '%s\n' "$CHANGED" | sed -n "s|^\($d/.*\)$|\1|p")"
             printf '             (나) 한 번 더 올리고 통합 담당자에게 최종 버전 확인을 요청한다.\n' >&2
             printf '           배포 범위를 확인하는 명령: %s --range <직전 push> HEAD\n' \
                 "scripts/check-plugin-version-bump.sh" >&2
-            printf '           커밋 전에는 staged 내용, push 전에는 원격 이후 범위를\n' >&2
-            printf '             각각 확인한다. 두 검사의 기준 커밋이 다름에 주의해라.\n' >&2
-            printf '             pre-push 훅의 B.9는 원격 tip을 기준으로 다시 검사한다.\n' >&2
+            printf '           이 staged 검사는 직접 실행할 때만 돈다(커밋 훅은 부르지 않는다).\n' >&2
+            printf '             push 때는 pre-push 훅의 B.9가 원격 tip을 기준으로 다시 검사한다.\n' >&2
+            printf '             두 검사의 기준 커밋이 다름에 주의해라.\n' >&2
         fi
         VIOLATIONS=$((VIOLATIONS + 1))
     fi

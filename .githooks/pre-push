@@ -218,7 +218,7 @@ item_core_writer() { bash scripts/check-core-writer-ratchet.sh; }
 item_shell_assets() { bash scripts/check-shell-assets.sh; }
 
 # ─
-# B.19  작업 트리 전체의 형식 (format-check.yml). pre-commit A.2는 staged Rust 파일이 있을 때만 돈다.
+# B.19  작업 트리 전체의 형식 (format-check.yml). 커밋 훅에는 형식 검사가 없다.
 # workspace에서 제외한 tasty-plugin-sdk-wasm도 검사한다. 앞 검사가 실패해도 뒤 검사를 실행한다.
 fmt_check_all() {
     local rc=0

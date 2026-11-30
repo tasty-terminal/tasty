@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 커밋 전 코드 형식, 추가된 코드, 플러그인 버전, 문서 참조를 검사한다.
+# 커밋 전 추가된 코드와 셸 자산을 셸·grep으로 검사한다. cargo를 부르는 검사는 pre-push가 맡는다.
 # 설치: git config core.hooksPath .githooks
 # 검사별 범위와 실행 방법: docs/dev-guide/git-hooks.md
 
@@ -73,24 +73,6 @@ check_mod_use_order() {
         ' "$f")
         if [ -n "$violation" ]; then
             fail "[A.1 mod/use 순서] $f:$violation — mod 선언을 use 선언보다 앞에 배치해 주세요."
-        fi
-    done
-}
-
-# ─
-# A.2  cargo fmt --check
-EXCLUDED_CRATES="crates/tasty-plugin-sdk-wasm"
-
-check_cargo_fmt() {
-    if [ -z "$STAGED_RS" ]; then return; fi
-    if ! cargo fmt --check 2>/dev/null; then
-        fail "[A.2 cargo fmt] 코드 형식이 맞지 않습니다. \`cargo fmt\` 실행 후 다시 git add해 주세요."
-    fi
-    for crate in $EXCLUDED_CRATES; do
-        if grep -q "^$crate/" <<<"$STAGED_RS"; then
-            if ! cargo fmt --check --manifest-path "$crate/Cargo.toml" 2>/dev/null; then
-                fail "[A.2 cargo fmt] $crate/ 코드 형식이 맞지 않습니다. 이 크레이트는 워크스페이스 검사에 포함되지 않습니다. \`cargo fmt --manifest-path $crate/Cargo.toml\` 실행 후 다시 git add해 주세요."
-            fi
         fi
     done
 }
@@ -401,67 +383,6 @@ check_new_file_judges() {
 }
 
 # ─
-# P.1  플러그인 변경에 따른 버전 갱신 확인
-check_plugin_version_bump() {
-    local staged_any base rc
-    staged_any=$(git diff --cached --name-only --diff-filter=ACMRD || true)
-    if [ -z "$staged_any" ]; then return; fi
-
-    # lane 작업 트리는 버전 증가를 병합 단계에 맡길 수 있다. 판정 파일이 없는 트리는 검사를 그대로 한다.
-    # 모드 조건: docs/dev-guide/git-hooks.md#lane-작업-트리의-p1-보류
-    if [ -f scripts/lib/plugin-bump-mode.sh ]; then
-        # shellcheck source=../scripts/lib/plugin-bump-mode.sh
-        . scripts/lib/plugin-bump-mode.sh
-        if [ "$(plugin_bump_mode)" = deferred ]; then
-            yellow "▸ [P.1] 이 작업 트리는 tasty.pluginBump=deferred 다. 플러그인 버전 검사를 건너뛴다."
-            yellow "    버전 증가는 병합 단계에서 scripts/plugin-bump-fixup.sh 가 커밋마다 붙인다."
-            return
-        fi
-    fi
-
-    # 통합 브랜치(develop)와의 공통 조상과 비교한다. 로컬 develop이 없는 clone은 origin/develop을 쓴다.
-    base=""
-    for ref in develop origin/develop; do
-        base=$(git merge-base "$ref" HEAD 2>/dev/null || true)
-        [ -z "$base" ] || break
-    done
-    if [ -z "$base" ]; then
-        yellow "▸ [P.1] develop·origin/develop과의 공통 조상을 찾지 못했다. HEAD와 비교한다."
-        base=HEAD
-    fi
-
-    set +e
-    bash scripts/check-plugin-version-bump.sh --staged --base "$base"
-    rc=$?
-    set -e
-    case "$rc" in
-        0) ;;
-        1) red "▸ [P.1] 플러그인 코드가 변경됐지만 버전이 그대로입니다. 위 목록의 플러그인 버전을 올려 주세요."
-           FAIL=1 ;;
-        *) # 검사 도구 오류도 커밋을 중단한다.
-           red "▸ [P.1] 버전을 검사하지 못했습니다 (종료 코드 $rc). 위에 표시된 원인을 해결해 주세요."
-           FAIL=1 ;;
-    esac
-}
-
-# ─
-# T.1  로컬 전용 문서 참조 확인
-check_todo_citation() {
-    local out rc
-    # 출력과 종료 코드를 따로 저장해 cargo 실패가 로그 출력 결과에 가려지지 않게 한다.
-    set +e
-    out=$(cargo test -q -p tasty-doc-guards --test no_todo_file_citation 2>&1)
-    rc=$?
-    set -e
-    if [ "$rc" -ne 0 ]; then
-        printf '%s\n' "$out" | tail -40 >&2
-        red "▸ [T.1] 다른 개발자가 열 수 없는 로컬 문서 참조가 있습니다. 위 목록의 참조를 수정해 주세요."
-        red "    이 검사는 저장소 전체를 확인하므로 커밋 대상이 아닌 파일에서도 실패할 수 있습니다."
-        FAIL=1
-    fi
-}
-
-# ─
 # L.1  로컬 확장 훅
 # 저장소에 두지 않는 이 컴퓨터 전용 검사를 부르는 확장점이다. 공용 git 디렉터리의
 # hooks/pre-commit.local이 실행 가능한 파일일 때만 실행하고, 없으면 아무것도 하지 않는다.
@@ -493,15 +414,12 @@ check_local_extension() {
 
 CHECKS=(
     check_mod_use_order
-    check_cargo_fmt
     check_shell_assets
     check_let_underscore
     check_color_hardcode
     check_egui_window
     check_println
     check_dbg
-    check_plugin_version_bump
-    check_todo_citation
     check_changelog_reminder
     check_new_file_judges
     check_local_extension
@@ -546,7 +464,7 @@ green "✓ pre-commit 검사 통과 (검사 $RAN/$defined 실행 · 커밋 대�
 STAGED_WIDE=$(git diff --cached --name-only --diff-filter=ACMRD || true)
 wide_extra=$(( $(count "$STAGED_WIDE") - $(count "$STAGED_ALL") ))
 if [ "$wide_extra" -gt 0 ]; then
-    yellow "  ↳ 삭제된 파일 ${wide_extra}개는 위 파일 수에 포함되지 않습니다. P.1 버전 검사에서는 확인합니다."
+    yellow "  ↳ 삭제된 파일 ${wide_extra}개는 위 파일 수에 포함되지 않습니다. 플러그인 버전은 push 때 B.9가 확인합니다."
 fi
 
 untracked=$(git status --porcelain --untracked-files=normal 2>/dev/null | grep -c '^??' || true)

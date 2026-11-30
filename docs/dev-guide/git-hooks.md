@@ -6,51 +6,45 @@ CI에서도 실행하는 검사와 로컬 훅에서만 실행하는 검사는 [c
 
 ## pre-commit
 
-코드 형식과 추가된 코드, 플러그인 버전, 문서 참조를 확인한다. 검사 시간은 변경 범위와 빌드 캐시에 따라 달라진다.
+추가된 코드와 셸 자산을 셸·grep 검사로 확인한다. Cargo를 부르는 검사는 두지 않는다. 코드 형식(`cargo fmt --check`), 로컬 전용 문서 참조(`no_todo_file_citation`), 플러그인 버전은 pre-push의 B.19·B.7·B.9가 맡는다(아래 [커밋 시점에서 push 시점으로 옮긴 검사](#커밋-시점에서-push-시점으로-옮긴-검사)).
 
 | ID | 검사 | 범위와 수정 방법 |
 |----|------|------------------|
 | M.1 | merge 커밋 차단 | 충돌을 해결한 merge 커밋을 [merge 커밋 판정](#merge-커밋-판정)으로 확인한다. 역병합과 승격이 아니면 진행 중인 merge를 취소하고 rebase 후 fast-forward merge한다. |
 | A.1 | `mod`와 `use` 선언 순서 | 커밋 대상 Rust 파일의 선언 영역에서 `mod`를 `use`보다 앞에 둔다. |
-| A.2 | `cargo fmt --check` | Rust 파일이 변경되면 워크스페이스를 검사한다. 제외된 크레이트는 해당 경로가 변경됐을 때 별도로 검사한다. |
 | A.3 | 셸 스크립트 정적 검사 | `scripts/check-shell-assets.sh`에 커밋 대상 파일을 전달한다. `shellcheck`가 없거나 warning 이상의 문제가 있으면 중단한다. |
 | C.6 | `let _ =`의 사유 주석 | 추가된 코드(테스트 코드 포함)에서 값을 무시하는 이유를 같은 줄, 윗줄 또는 `let _ =`가 있는 줄의 다음 줄의 주석으로 설명한다. 윗줄을 찾을 때 빈 줄과 속성 줄(`#[`·`#![`, `#`·`!` 뒤에 공백을 둔 꼴 포함)은 건너뛴다(여러 줄 속성의 안쪽 줄에서는 멈추고, 판정기 사본이 없으면 바로 윗줄만 본다). |
 | C.8 | 색상 검사 이전 안내 | 함수는 호출되지만 별도 검사는 하지 않는다. 실제 검사는 Clippy로 이전됐다. [clippy-policy](clippy-policy.md) 참고. |
 | C.9 | `egui::Window` 직접 사용 | 추가된 코드에서는 PopupManager/PopupDef를 사용한다. 예외는 [popup-implementation](popup-implementation.md)에 있다. |
 | C.11 | `println!`와 `eprintln!` 사용 | 추가된 로그는 `tracing`으로 출력한다. CLI 등 표준 출력이 필요한 파일과 `vendor/` 사본은 제외한다. |
 | C.12 | `dbg!` 사용 | 추가된 코드에서 디버그 매크로를 제거한다. |
-| P.1 | 플러그인 버전 변경 | `scripts/check-plugin-version-bump.sh`로(잠금 파일 id인 공식 플러그인은 대상에서 뺀다, [플러그인 버전 비교](release.md#플러그인-버전-비교)) staged 내용과 통합 브랜치 `develop`의 공통 조상 커밋을 비교한다. 로컬 `develop`이 없으면 `origin/develop`을 쓰고, 둘 다 공통 조상을 찾지 못하면 안내를 출력한 뒤 HEAD를 사용한다. 이때는 이 커밋의 staged 변경만 비교하므로, `develop`에서 갈라진 뒤 앞선 커밋에서 바뀐 플러그인 내용은 보지 않는다. 연결된 작업 트리에 `tasty.pluginBump=deferred`가 worktree 범위로 있으면 검사하지 않고 안내만 출력한다([lane 작업 트리의 P.1 보류](#lane-작업-트리의-p1-보류)). 의존 폐포를 모든 target에 대해 오프라인으로 읽으므로 다른 OS 전용 크레이트를 받아 두어야 한다. `dev-setup.sh`가 `cargo fetch --locked`를 한 번 실행하며, 받지 않았으면 판정 불가로 멈추고 같은 명령을 안내한다. |
-| T.1 | 로컬 전용 문서 참조 | `cargo test -q -p tasty-doc-guards --test no_todo_file_citation`으로 저장소 전체를 검사한다. 커밋 대상이 아닌 파일도 포함된다. |
 | W.1 | CHANGELOG 누락 안내 | 사용자 기능 관련 선언이 바뀌었지만 CHANGELOG가 변경되지 않았으면 안내한다. 커밋은 막지 않는다. |
 | W.2 | 새 파일에 필요한 검사 안내 | 새 파일의 종류에 따라 테스트 명령을 안내한다. 커밋은 막지 않는다. |
 | L.1 | 로컬 확장 훅 | 공용 git 디렉터리(`git rev-parse --git-common-dir`)의 `hooks/pre-commit.local`이 실행 가능하면 실행하고, 0이 아닌 종료 코드면 커밋을 막는다. 실행 가능한 파일이 없으면 아무것도 하지 않는다. 확장은 스테이징을 바꾸면 안 되며, 실행 전후로 인덱스가 달라지면 커밋이 막힌다. 저장소에 두지 않는 컴퓨터별 검사를 붙이는 자리이며 저장소는 그 내용을 정하지 않는다. 모든 연결된 작업 트리가 같은 파일을 쓴다. |
 
 C.6, C.9, C.11, C.12는 staged diff에 추가된 코드만 확인한다. 전체 문서·소스 검사는 `cargo test -p tasty-doc-guards`로 실행한다. 번역 키 정합 검사는 별도이며 [i18n](i18n.md)에 실행 방법이 있다.
 
+### 커밋 시점에서 push 시점으로 옮긴 검사
+
+pre-commit은 Cargo를 부르지 않는다. 예전 pre-commit의 세 검사는 pre-push의 검사가 이어받는다.
+
+| pre-push | 예전 pre-commit 검사 | 달라진 점 |
+|---|---|---|
+| B.19 | `cargo fmt --check`(staged Rust 파일이 있을 때) | 조건 없이 작업 트리 전체와 workspace 밖 크레이트를 검사한다. |
+| B.7 | `no_todo_file_citation` | doc-guards 전체에 이 시험이 들어 있다. |
+| B.9 | staged 내용과 `develop` 공통 조상의 플러그인 버전 비교 | 원격의 기존 tip과 push할 tip을 비교한다. 새 ref는 비교할 원격 버전이 없어 0건이고, 같은 범위의 다른 커밋이 올린 증가가 중간 커밋의 누락을 가린다. |
+
+검사가 push 시점으로 늦어지므로 형식·문서 참조·버전 문제는 커밋할 때 드러나지 않는다. 원격 확장에 맡기면 커밋된 트리만 검사하므로 커밋하지 않은 작업 트리 상태는 대상이 아니다. `develop`에 반영된 커밋마다 플러그인 증가가 들어 있다는 보장은 아래 병합 단계의 fixup과 커밋별 검사가 맡는다. 같은 검사를 커밋 전에 돌리려면 `cargo fmt --check`, `cargo test -p tasty-doc-guards --test no_todo_file_citation`, `bash scripts/check-plugin-version-bump.sh --staged --base <기준>`을 직접 실행한다.
+
 플러그인 버전 검사는 파일 경로로 대상을 미리 제한하지 않는다. 공용 라이브러리나 vendor 의존성 변경도 플러그인에 영향을 줄 수 있기 때문이다. 검사 스크립트가 실제 의존 관계를 확인한다.
 
-### lane 작업 트리의 P.1 보류
+### lane 작업 트리의 플러그인 버전 증가
 
 `develop`에 반영된 커밋마다 플러그인 내용 변경과 그 patch 증가를 같은 커밋에 담는 정책은 그대로다. 여러 lane이 병렬로 작업해 병합 담당이 차례로 합치는 경우에는 증가를 병합 단계가 붙일 수 있다. 여러 lane이 같은 플러그인의 버전 줄을 각자 올리면 rebase 때마다 `Cargo.toml`·`tasty-plugin.toml`·`Cargo.lock`의 같은 줄에서 충돌하기 때문이다.
 
-lane 작업 트리에서 다음과 같이 설정한다. `extensions.worktreeConfig`는 저장소 공용 설정이고, 두 번째 값은 그 작업 트리의 `config.worktree`에만 들어간다.
-
-```sh
-git config extensions.worktreeConfig true
-git config --worktree tasty.pluginBump deferred
-```
-
-P.1은 다음 세 조건이 모두 맞을 때만 검사를 건너뛴다. 하나라도 어긋나면 지금처럼 검사하고, 받아들이지 않은 이유를 출력한다. 판정은 `scripts/lib/plugin-bump-mode.sh`에 있다.
-
-- 값이 `deferred`다.
-- 값이 worktree 범위에 있다. 공유 설정(`.git/config`)이나 사용자 설정에 둔 값은 모든 작업 트리의 검사를 끄게 되므로 따르지 않는다.
-- 연결된 작업 트리다. 주 작업 트리(메인 저장소)는 `config.worktree`에 값이 있어도 검사한다.
-
-이 모드는 환경 변수나 `--no-verify`와 달리 작업 트리에 남는 설정이다. `git -c`나 `GIT_CONFIG_*`로 준 값은 worktree 범위가 아니므로 따르지 않는다. 다른 pre-commit 검사는 그대로 실행하고, pre-push의 B.9도 바뀌지 않는다.
+lane은 플러그인 버전 줄을 건드리지 않고, 병합 담당이 아래 절차로 커밋마다 증가를 붙인다. 커밋 훅은 플러그인 버전을 검사하지 않으므로 lane 작업 트리에 따로 설정할 것은 없다.
 
 B.9는 커밋마다 검사하지 않는다. 원격의 기존 ref와 push할 끝 커밋을 `--range <원격 커밋> <로컬 커밋>`으로 한 번 비교해, push 범위 전체에서 증가가 빠진 플러그인을 막는다. 같은 범위 안의 다른 커밋이 이미 올렸다면 중간 커밋의 누락은 드러나지 않고, 새 ref는 비교할 원격 버전이 없어 건너뛴다. 따라서 `develop`에 반영된 커밋마다 증가가 들어 있다는 보장은 아래 병합 단계의 커밋별 검사가 맡는다.
-
-훅 파일은 `core.hooksPath`가 가리키는 작업 트리에서 읽으므로, 그 작업 트리가 이 판정을 담은 훅으로 갱신된 뒤부터 모드가 동작한다. 판정 파일이 없는 트리를 커밋할 때는 지금처럼 검사한다.
 
 병합 담당은 lane 작업 트리에서 lane 브랜치를 기준 위로 rebase하면서 커밋마다 버전을 붙이고, 그 뒤 `develop`에 반영할 커밋을 하나씩 검사한다.
 
@@ -65,7 +59,7 @@ rebase 중 `Cargo.toml`·`tasty-plugin.toml`·`Cargo.lock`의 플러그인 버�
 
 exec 에는 fixup 스크립트만 넣는다. 커밋별 시험은 exec 밖에서 실행한다. 이유와 방법은 [자체 검증](self-verification.md#커밋별로-검사할-때)에 있다.
 
-lane 작업 트리에 `deferred`가 있어도 된다. amend 때 P.1은 건너뛰지만 fixup이 합친 뒤 같은 범위를 다시 검사하고, 이어지는 커밋별 검사가 반영 범위를 확인한다. 설정이 없는 작업 트리에서 rebase해도 결과는 같다.
+amend 때 도는 pre-commit은 플러그인 버전을 보지 않는다. fixup이 합친 뒤 같은 범위를 다시 검사하고, 이어지는 커밋별 검사가 반영 범위를 확인한다.
 
 `scripts/plugin-bump-fixup.sh`는 HEAD 커밋을 부모와 비교한다. 판정은 `check-plugin-version-bump.sh --range HEAD^ HEAD --violations-out <파일>`을 그대로 쓴다.
 
@@ -84,7 +78,7 @@ lane 작업 트리에 `deferred`가 있어도 된다. amend 때 P.1은 건너뛰
 
 `tests/plugin_bump_fixup.rs`가 amend 훅 실패와 뒤쪽 플러그인의 version 불일치에서 트리가 깨끗하게 남는지, 이어 가기와 그만두기가 실제로 되는지 rebase 중에 확인한다.
 
-lane의 커밋 하나하나가 각자 patch +1을 받는다. 같은 플러그인을 바꾼 커밋이 여럿이면 그 수만큼 올라간다. lane이 이미 올린 커밋은 그대로 둔다. 그러나 lane이 버전 줄을 직접 바꾸면 rebase 충돌이 다시 생기므로, `deferred` 작업 트리에서는 버전 줄을 건드리지 않는다.
+lane의 커밋 하나하나가 각자 patch +1을 받는다. 같은 플러그인을 바꾼 커밋이 여럿이면 그 수만큼 올라간다. lane이 이미 올린 커밋은 그대로 둔다. 그러나 lane이 버전 줄을 직접 바꾸면 rebase 충돌이 다시 생기므로, lane 작업 트리에서는 버전 줄을 건드리지 않는다.
 
 ## pre-push
 
@@ -101,7 +95,7 @@ push 저장소의 경로를 전달하지 않는다. 이는 [Git 훅의 저장소
 
 | ID | 검사 |
 |----|------|
-| B.9 | `scripts/check-plugin-version-bump.sh --range <원격 커밋> <로컬 커밋>`으로 원격에 게시된 플러그인 버전과 비교한다. P.1과 같이 모든 target의 의존을 받아 둔 상태(`cargo fetch --locked`)를 전제로 한다. |
+| B.9 | `scripts/check-plugin-version-bump.sh --range <원격 커밋> <로컬 커밋>`으로 원격에 게시된 플러그인 버전과 비교한다. 의존 폐포를 모든 target에 대해 오프라인으로 읽으므로 모든 target의 의존을 받아 둔 상태(`cargo fetch --locked`)를 전제로 한다. 받지 않았으면 판정 불가로 멈춘다. |
 | B.11 | `cargo build --locked -p tasty-doc-guards --bin mask-source --bin strip-cfg-test`. B.12~B.17이 쓰는 판정기를 먼저 빌드한다. |
 | B.12 | `bash scripts/check-file-size.sh` (파일 SLOC 상한, `complexity-check.yml`과 같은 명령) |
 | B.13 | `bash scripts/check-frozen-sum-ratchet.sh` (동결 명부의 SLOC 총합 래칫, `complexity-check.yml`과 같은 명령) |
@@ -110,7 +104,7 @@ push 저장소의 경로를 전달하지 않는다. 이는 [Git 훅의 저장소
 | B.16 | `bash scripts/check-shared-walk-ratchet.sh` (`script-gates.yml`과 같은 명령) |
 | B.17 | `bash scripts/check-core-writer-ratchet.sh` (`script-gates.yml`과 같은 명령) |
 | B.18 | `bash scripts/check-shell-assets.sh`로 추적 셸 자산 전체를 검사한다. CI와 달리 `install-shellcheck.sh`로 도구를 받지 않으며, 도구가 없으면 종료 코드 2로 실패한다. staged 파일만 보는 A.3와 구분한다. |
-| B.19 | `cargo fmt --check`와 `cargo fmt --check --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml`. 작업 트리 전체를 보며 staged Rust 파일이 있을 때만 도는 A.2와 구분한다. 둘 중 하나만 실패해도 실패한다. |
+| B.19 | `cargo fmt --check`와 `cargo fmt --check --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml`. 작업 트리 전체를 본다. 둘 중 하나만 실패해도 실패한다. |
 | B.4 | `cargo clippy --workspace --all-targets -- -D warnings`로 워크스페이스의 개발 빌드·테스트 코드 컴파일과 lint를 함께 검사한다. workspace 멤버의 rustc·Clippy lint 경고는 하나라도 실패이며 CI clippy 단계와 같은 기준이다. Cargo 자체 메시지(future-incompat 보고, build script의 `cargo:warning`)는 `-D warnings`가 바꾸지 않아 실패가 아니다. 훅을 실행하는 호스트의 기본 feature·기본 타깃으로 잰다. |
 | B.8 | `cargo check --workspace --release --locked` |
 | B.6 | `cargo check --no-default-features` |

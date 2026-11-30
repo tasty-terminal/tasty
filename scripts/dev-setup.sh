@@ -46,14 +46,14 @@ fi
 
 echo
 yellow "[3/3] 모든 target의 Cargo 의존 (cargo fetch --locked)"
-# 플러그인 버전 검사(P.1·B.9)는 cargo tree --target all --offline 으로 다른 OS 전용 의존까지 읽는다.
+# 플러그인 버전 검사(pre-push B.9)는 cargo tree --target all --offline 으로 다른 OS 전용 의존까지 읽는다.
 if ! command -v cargo >/dev/null 2>&1; then
     yellow "  ▸ cargo 가 없다. Rust 를 설치한 뒤 cargo fetch --locked 를 한 번 실행한다."
 elif cargo fetch --locked; then
     green "  준비됨"
 else
     yellow "  ▸ 못 받았다. 네트워크를 확인하고 cargo fetch --locked 를 다시 실행한다."
-    yellow "    그때까지 플러그인 크레이트를 바꾼 커밋의 P.1 이 판정 불가로 멈출 수 있다."
+    yellow "    그때까지 플러그인 크레이트를 바꾼 push 의 B.9 가 판정 불가로 멈출 수 있다."
 fi
 
 echo

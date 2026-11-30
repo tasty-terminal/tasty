@@ -25,7 +25,7 @@ const HELPER: &str = "lib/judge-bin.sh";
 
 const EXCEPTIONS: &[(&str, &str)] = &[(
     "check-plugin-version-bump.sh",
-    "pre-commit은 갓 복제한 저장소처럼 판정기가 없는 환경에서도 실행된다. 이때 원문을 넓게 검사해 test 전용 변경에도 버전 증가를 요구할 수 있지만 제품 변경을 누락하지 않는 쪽을 택한다. 해당 동작은 tests/plugin_version_bump_channel.rs에서 검사한다.",
+    "pre-push B.9는 판정기를 빌드하는 B.11보다 먼저 돌아 갓 복제한 저장소나 새 원격 체크아웃처럼 판정기가 없는 환경에서도 실행된다. 이때 원문을 넓게 검사해 test 전용 변경에도 버전 증가를 요구할 수 있지만 제품 변경을 누락하지 않는 쪽을 택한다. 해당 동작은 tests/plugin_version_bump_channel.rs에서 검사한다.",
 )];
 
 fn root() -> PathBuf {

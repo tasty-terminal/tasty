@@ -29,9 +29,9 @@
 - 주석만 바뀐 경우에도 보수적으로 버전 증가를 요구할 수 있다. 사유를 확인하고 처리한다.
 - Cargo.toml, 매니페스트, Cargo.lock을 함께 갱신해 같은 커밋에 넣는다.
 - 여러 플러그인이 영향을 받으면 각각 적용한다. minor/major는 사용자가 정한다.
-- `tasty.pluginBump=deferred`(worktree 범위)인 lane 작업 트리에서는 lane이 버전 줄을 건드리지 않는다. 병합 단계가 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. 절차는 [Git 훅](git-hooks.md) "lane 작업 트리의 P.1 보류"에 있다.
+- 병렬 lane 작업 트리에서는 lane이 버전 줄을 건드리지 않는다. 병합 단계가 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. 절차는 [Git 훅](git-hooks.md) "lane 작업 트리의 플러그인 버전 증가"에 있다.
 - 서명 파일은 빌드 산출물이며 커밋하지 않는다.
-- 나누어 push할 때는(배포 여부와 관계없이 develop push 포함) 이미 원격에 발행된 버전과 현재 내용을 다시 비교한다. pre-commit 통과가 최종 배포 버전 검사를 대신하지 않는다.
+- 나누어 push할 때는(배포 여부와 관계없이 develop push 포함) 이미 원격에 발행된 버전과 현재 내용을 다시 비교한다. 커밋 시점의 staged 검사를 직접 돌렸더라도 최종 배포 버전 검사를 대신하지 않는다.
 
 내용 비교, 보조 도구 준비, 비교할 원격 커밋을 읽지 못했을 때의 처리는 아래 "플러그인 버전 비교"를 따른다.
 설치된 플러그인을 실행 중인 앱에 반영하는 절차는 [플러그인 개발](plugin-development.md)의 §9.1을 따른다.
@@ -41,7 +41,7 @@
 위 "버전 정책"의 운영 형태:
 
 - **본체** (`Cargo.toml` 루트): `release` 브랜치에서 올린다. `develop`의 버전은 역병합으로 따라간다. 예외로 hotfix의 patch는 `main`에서 올리고, `release`와 `develop`은 역병합으로 따라간다.([브랜치 전략](branching.md#버전)) 사용자가 *빌드를 요청* 했고, 마지막 빌드 이후 새 커밋이 있으며, 사용자가 막지 않았으면 **patch +1**. AI 자체 검증 빌드(`cargo build`/`test`)는 올리지 않는다.
-- **Plugin** (`crates/tasty-plugin-*/Cargo.toml`, 매니페스트 id가 잠금 파일에 있는 공식 플러그인 제외): 위 "버전 정책"의 Plugin 절이 정한 조건이면 **patch +1 을 같은 커밋에** 포함. 여러 plugin 변경 시 각각 독립 적용. 본체 규칙과 독립. `tasty.pluginBump=deferred`인 lane 작업 트리에서는 lane이 버전 줄을 건드리지 않고, 병합 단계가 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. `develop`에 반영된 커밋이 증가를 함께 담는다는 점은 같다([git-hooks](git-hooks.md#lane-작업-트리의-p1-보류)).
+- **Plugin** (`crates/tasty-plugin-*/Cargo.toml`, 매니페스트 id가 잠금 파일에 있는 공식 플러그인 제외): 위 "버전 정책"의 Plugin 절이 정한 조건이면 **patch +1 을 같은 커밋에** 포함. 여러 plugin 변경 시 각각 독립 적용. 본체 규칙과 독립. 병렬 lane 작업 트리에서는 lane이 버전 줄을 건드리지 않고, 병합 단계가 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. `develop`에 반영된 커밋이 증가를 함께 담는다는 점은 같다([git-hooks](git-hooks.md#lane-작업-트리의-플러그인-버전-증가)).
 - **Plugin 매니페스트 lockstep** (`crates/tasty-plugin-*/tasty-plugin.toml`): 위 patch +1 과 함께 매니페스트 `version` 을 **동일 값**으로 맞춰 같은 커밋에 포함(`.sig` 는 `.gitignore` 된 빌드 산출물이라 커밋하지 않는다). Cargo.toml 만 올리면 `plugin.list`·업그레이드 판정이 노출·비교하는 매니페스트 version 이 어긋난다(version drift). `crates/tasty-doc-guards/tests/plugin_manifest_version_parity.rs` 가 정합을 강제한다(채널은 [ci-gates](ci-gates.md)). 자동 잡은 push 된 커밋만 보므로 커밋 전에는 직접 돌린다.
 - **minor / major**: 사용자가 직접 지정. AI 가 임의로 올리지 않는다.
 
@@ -434,7 +434,7 @@ Cargo가 보고하는 저장소 안 path 의존성은 workspace 밖에 있어도
 보조 도구를 수정했다면 파일 SLOC·예외 총합·플러그인 버전 검사를 소비자로 함께 확인한다.
 
 `--staged [--base <rev>]`는 base 커밋(기본 HEAD)과 index 전체를 비교한다.
-base 뒤에 이미 커밋된 플러그인 변경도 판정에 들어간다. pre-commit은 `develop`과의 공통 조상을 base로 넘긴다.
+base 뒤에 이미 커밋된 플러그인 변경도 판정에 들어간다. 커밋 훅은 이 모드를 부르지 않는다. 커밋 전에 직접 확인할 때는 `develop`과의 공통 조상을 base로 넘긴다.
 `--base`의 rev를 찾지 못하면 판정 불가다. 비교 기준이 없어 건너뛰는 경우는 HEAD가 아직 없는 첫 커밋뿐이다.
 종료 코드는 위반 1, 판정 불가 2, 그 밖에는 0이다. 0일 때 마지막 줄로 두 경우를 구별한다.
 `--violations-out <파일>`을 주면 버전을 올려야 하는 플러그인 디렉터리를 그 파일에 한 줄에 하나씩 쓴다. 병합 단계의 `scripts/plugin-bump-fixup.sh`가 이 목록을 읽는다. 매니페스트 version을 읽지 못한 위반은 목록에 넣지 않는다.
@@ -442,7 +442,7 @@ base 뒤에 이미 커밋된 플러그인 변경도 판정에 들어간다. pre-
 대상이 없는 커밋은 정상이라 0으로 끝나지만 아무것도 검사하지 않았으므로 통과로 표기하지 않는다. 훅과 CI는 종료 코드만 읽는다.
 
 여러 작업을 나누어 push하면 이전 작업이 이미 발행한 버전보다 새 버전을 사용해야 한다.
-pre-commit의 비교 기준과 실제 push 직전 원격 끝점은 다를 수 있다.
+staged 검사의 비교 기준과 실제 push 직전 원격 끝점은 다를 수 있다.
 pre-push는 Git이 전달한 원격·로컬 SHA를 비교한다. 원격 객체가 없으면 fetch 후 다시 검사한다.
 새 ref 생성과 삭제처럼 비교할 이전 버전이 없는 경우는 건너뛴 이유와 개수를 따로 보고한다.
 

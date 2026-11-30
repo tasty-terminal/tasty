@@ -505,7 +505,7 @@ fn rev_parse(dir: &Path, rev: &str) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-// staged 모드는 --base와 index를 비교한다. pre-commit이 develop 공통 조상을 넘기므로
+// staged 모드는 --base와 index를 비교한다. 직접 실행할 때 develop 공통 조상을 넘기므로
 // base 뒤에 이미 커밋된 변경도 이 커밋의 판정에 들어와야 한다.
 
 #[test]
@@ -1100,7 +1100,7 @@ fn a_missing_shipping_judge_widens_and_says_so() {
 
 #[test]
 fn without_the_stripper_a_test_only_change_is_told_to_bump_and_that_is_deliberate() {
-    // pre-commit은 제외 도구가 없는 새 저장소에서도 실행된다. 이 경우 원문을 넓게 검사해 test 변경에도 버전 증가를 요구한다.
+    // pre-push B.9는 판정기 빌드(B.11)보다 먼저 돌아 제외 도구가 없는 새 저장소에서도 실행된다. 이 경우 원문을 넓게 검사해 test 변경에도 버전 증가를 요구한다.
     // 도구 부재를 무조건 성공이나 측정 실패로 바꾸지 않는 현재 예외를 확인한다.
     let tmp = seed_repo();
     let d = tmp.path();

@@ -18,7 +18,7 @@
 
 - 작업 브랜치는 `develop`에서 갈라 `develop` 위로 rebase한다. 반영은 `git merge --ff-only <작업-브랜치>`로 한다. 작업 브랜치를 merge 커밋으로 합치지 않는다.
 - 외부 기여 PR의 base는 `develop`이다.
-- 플러그인 patch 증가는 `develop`에 반영하는 커밋에 들어간다. 병렬 작업 트리에서 병합 단계가 붙이는 방법은 [lane 작업 트리의 P.1 보류](git-hooks.md#lane-작업-트리의-p1-보류)에 있다.
+- 플러그인 patch 증가는 `develop`에 반영하는 커밋에 들어간다. 병렬 작업 트리에서 병합 단계가 붙이는 방법은 [lane 작업 트리의 플러그인 버전 증가](git-hooks.md#lane-작업-트리의-플러그인-버전-증가)에 있다.
 
 ## release 승격
 
