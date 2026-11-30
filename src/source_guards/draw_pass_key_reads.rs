@@ -235,3 +235,70 @@ fn the_explorer_and_address_inputs_read_the_pass_key_node() {
         "탐색기 키 판정이 그리기 시점 안내 포커스를 읽는다"
     );
 }
+
+/// surface 본문 키 문은 `draw_egui_panels` 의 surface 루프 안에 하나다. 그 문의 값은 그 surface 의 판정
+/// (`surface_body_takes_keys`)을 몫의 키 노드와 안내 포커스로 부른 값이고, 문의 클로저가 surface 가지 넷(빈 칸·탐색기·
+/// DAG·원격 webview)과 그 본문 영역 등록 넷을 모두 담는다. 등록한 영역은 문 뒤 같은 루프에서 그 surface id 로 적는다
+/// (그리기 전 판정 `focus_body_takes_keys` 가 읽는다). 가지 하나를 문 밖으로 빼거나 문을 가지 하나에만 걸거나 판정
+/// 인자를 바꾸면 실패한다. 동작은 `adapters::ui::popup::route::tests::pass_focus::two_explorer` 가 잰다.
+#[test]
+fn one_surface_body_key_gate_wraps_every_surface_branch() {
+    let src = std::fs::read_to_string(super::repo_root().join("src/adapters/ui/egui_panels.rs"))
+        .expect("egui_panels.rs");
+    let code: String = super::mask_non_code(&src)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let once = |needle: &str| {
+        let found: Vec<_> = code.match_indices(needle).map(|(at, _)| at).collect();
+        assert_eq!(found.len(), 1, "`{needle}` 이 하나가 아니다");
+        found[0]
+    };
+    let loop_at = once("forinfoin&infos{");
+    let loop_open = loop_at + "forinfoin&infos".len();
+    let loop_close = super::matching_delim(&code, loop_open).expect("surface 루프 끝");
+    let judge = once(
+        "letbody_takes_keys=crate::state::focus_node::surface_body_takes_keys(sid,pass_key_node,pass_notice_focus,);",
+    );
+    let gate_head = "crate::adapters::ui::popup::body_keys::with_body_keys(ctx,body_takes_keys,||{";
+    let gate = once(gate_head);
+    assert_eq!(
+        code.matches("with_body_keys(").count(),
+        1,
+        "surface 그리기의 키 문은 하나다"
+    );
+    let open = gate + gate_head.len() - 1;
+    let close = super::matching_delim(&code, open).expect("문 클로저 끝");
+    assert!(
+        loop_open < judge && judge < gate && close < loop_close,
+        "판정과 문이 surface 루프 안에 판정 → 문 순서로 있다"
+    );
+    let inside = &code[open..=close];
+    for branch in [
+        "ifletSome(empty)=surface.empty()",
+        "elseifletSome(ex_panel)=surface.explorer()",
+        "elseifletSome(dag)=surface.dag()",
+        "elseifletSome(remote)=surface.remote_webview()",
+    ] {
+        let at = once(branch);
+        assert!(open < at && at < close, "`{branch}` 가지가 문 밖에 있다");
+    }
+    assert_eq!(
+        inside.matches("&body_area(").count(),
+        4,
+        "가지마다 본문 영역을 등록한다"
+    );
+    assert_eq!(
+        code.matches("&body_area(").count(),
+        4,
+        "본문 영역 등록이 문 밖에 있다"
+    );
+    let record =
+        once("state.surface_body_areas.extend(body_areas.into_iter().map(|area|(area,sid)));");
+    assert!(
+        close < record && record < loop_close,
+        "등록한 영역은 문 뒤 같은 루프에서 적는다"
+    );
+    let clear = once("state.surface_body_areas.clear();");
+    assert!(clear < loop_at, "영역 목록은 루프 앞에서 비운다");
+}
