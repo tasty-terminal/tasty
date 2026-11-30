@@ -28,11 +28,13 @@ struct Served1 {
 
 /// `handle_connection` 을 실제 소켓 쌍 위에서 돌린다. 요청 큐와 스트림 수신 측을 함께 돌려준다.
 fn serve() -> Served1 {
-    serve_after_arrival(&[])
+    serve_after_arrival(&[], false)
 }
 
 /// `sent` 를 먼저 보내고 그 바이트가 모두 서버 소켓에 도착한 뒤에 `handle_connection` 을 돌린다.
-fn serve_after_arrival(sent: &[u8]) -> Served1 {
+/// `close_write` 면 보낸 뒤 클라이언트의 쓰기 쪽을 닫는다. 읽기 쪽은 열어 두므로 서버가 쓰는 응답은
+/// 연결 재설정을 부르지 않는다.
+fn serve_after_arrival(sent: &[u8], close_write: bool) -> Served1 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let mut client =
         std::net::TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
@@ -40,6 +42,11 @@ fn serve_after_arrival(sent: &[u8]) -> Served1 {
     let (server_side, _) = listener.accept().expect("accept");
     if !sent.is_empty() {
         client.write_all(sent).expect("send");
+        if close_write {
+            client
+                .shutdown(std::net::Shutdown::Write)
+                .expect("close the write side");
+        }
         server_side.set_nonblocking(true).expect("nonblocking");
         let mut peeked = vec![0u8; sent.len()];
         assert!(
@@ -153,12 +160,10 @@ fn an_http_request_runs_nothing_and_gets_no_reply() {
 
 #[test]
 fn a_client_that_closes_right_after_sending_an_http_request_runs_nothing() {
+    // 서버는 클라이언트가 요청을 다 보내고 쓰기 쪽을 닫은 뒤에야 연결을 읽기 시작한다. 본문 줄까지
+    // 모두 도착해 있으므로, 첫 줄 판정이 없으면 그 줄이 요청으로 실행된다.
     for body in [PUT.to_string(), open_line()] {
-        let mut s = serve();
-        s.client.write_all(&http_request(&body)).expect("send");
-        s.client
-            .shutdown(std::net::Shutdown::Both)
-            .expect("close right away");
+        let s = serve_after_arrival(&http_request(&body), true);
         assert_ended_with_nothing_run(&s);
     }
 }
@@ -216,7 +221,7 @@ fn text_shaped_like_a_request_line_gets_a_refusal_reply() {
 fn a_refused_first_line_discards_what_followed_before_closing() {
     let mut sent = b"hello there\n".to_vec();
     sent.resize(sent.len() + 32 * 1024, b'x');
-    let mut s = serve_after_arrival(&sent);
+    let mut s = serve_after_arrival(&sent, false);
     let got = read_until_eof(&mut s.client);
     let text = String::from_utf8(got).expect("utf-8");
     let resp: JsonRpcResponse =
