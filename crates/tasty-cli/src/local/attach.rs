@@ -169,11 +169,32 @@ pub(crate) fn run_attach_on_port(
     send: Option<&str>,
     raw: bool,
 ) -> Result<AttachExit> {
+    // 재동기화로 이어지는 raw 세션들이 함께 쓰는 출력. 이 함수를 벗어날 때 한 번 정리된다.
+    let mut out = RawOutput::new(std::io::stdout());
+    attach_with_resync(raw, send, |send, resync_allowed| {
+        attach_surface_once(
+            port,
+            surface,
+            dump_after,
+            send,
+            raw,
+            resync_allowed,
+            &mut out,
+        )
+    })
+}
+
+/// 연결 한 번(`once`)을 손실 통지마다 다시 부른다. send는 첫 연결에만 넘긴다.
+fn attach_with_resync(
+    raw: bool,
+    send: Option<&str>,
+    mut once: impl FnMut(Option<&str>, bool) -> Result<SessionEnd>,
+) -> Result<AttachExit> {
     let mut send = send;
     let mut resyncs = 0u32;
     loop {
         let resync_allowed = raw || resyncs < DUMP_RESYNC_LIMIT;
-        match attach_surface_once(port, surface, dump_after, send, raw, resync_allowed)? {
+        match once(send, resync_allowed)? {
             SessionEnd::Exit(exit) => return Ok(exit),
             SessionEnd::Desynced(frames) => {
                 resyncs += 1;
@@ -195,6 +216,7 @@ fn attach_surface_once(
     send: Option<&str>,
     raw: bool,
     resync_allowed: bool,
+    raw_out: &mut impl Write,
 ) -> Result<SessionEnd> {
     let sock = TcpStream::connect(("127.0.0.1", port)).map_err(|e| {
         anyhow::anyhow!(
@@ -251,7 +273,7 @@ fn attach_surface_once(
     );
 
     if raw {
-        run_raw_bridge(conn, send)
+        run_raw_bridge(conn, send, raw_out)
     } else {
         run_mirror_dump(conn, cols, rows, dump_after, send, resync_allowed)
     }
@@ -843,7 +865,11 @@ fn note_writer_poisoned(during: &str) {
 /// stdin→서버, 서버→stdout을 연결한다. Ctrl+\(0x1c)로 detach한다.
 /// 서버 reader와 공용 stdin 리더의 이벤트를 채널에서 받아 단절 사유를 반환한다.
 /// 세션마다 stdin sender만 교체하며, 전환 중 입력은 유실될 수 있다.
-fn run_raw_bridge(conn: StreamConnection, send: Option<&str>) -> Result<SessionEnd> {
+fn run_raw_bridge(
+    conn: StreamConnection,
+    send: Option<&str>,
+    out: &mut impl Write,
+) -> Result<SessionEnd> {
     // 입력/Detach/heartbeat 송신용 단일 writer(여러 스레드가 공유 — 프레임 인터리브 방지).
     let writer = Arc::new(Mutex::new(conn.try_clone_writer()?));
     if let Some(s) = send {
@@ -919,27 +945,58 @@ fn run_raw_bridge(conn: StreamConnection, send: Option<&str>) -> Result<SessionE
     drop(tx); // 남은 건 stdin 슬롯과 server 스레드가 쥔 clone 뿐 — 원본은 더 필요 없음.
 
     // main: 채널 이벤트를 기다린다(더 이상 stdin syscall 에 직접 블록하지 않음).
-    // `Stdout` 은 쓸 때마다 잠근다 — 이전 코드가 프레임마다 `lock()` 하던 것과 같다.
+    // 실제 출력은 `Stdout` 이고 쓸 때마다 잠근다 — 이전 코드가 프레임마다 `lock()` 하던 것과 같다.
     // `StdoutLock` 을 넘기면 루프가 도는 내내 잠금을 붙들어 다른 스레드가 막힌다.
-    let mut out = std::io::stdout();
-    raw_bridge_session(rx, writer, &mut out)
+    raw_bridge_main_loop(rx, writer, out)
 }
 
-/// 세션이 끝나면 mirror의 SGR을 지운다. 첫 화면이 원본의 현재 펜으로 끝나고 PTY 출력도 펜을 남겨서,
-/// 그대로 두면 사용자 셸이 그 속성으로 이어진다. 재동기화는 새 첫 화면이 곧 이어지므로 건드리지 않는다.
-fn raw_bridge_session(
-    rx: mpsc::Receiver<RawEvent>,
-    writer: Arc<Mutex<TcpStream>>,
-    out: &mut impl Write,
-) -> Result<SessionEnd> {
-    let end = raw_bridge_main_loop(rx, writer, out)?;
-    if matches!(end, SessionEnd::Exit(_))
-        && let Err(error) = out.write_all(b"\x1b[0m").and_then(|()| out.flush())
-        && error.kind() != std::io::ErrorKind::BrokenPipe
-    {
-        tracing::warn!(%error, "SGR could not be reset after the raw bridge ended");
+/// raw attach 가 끝날 때 호출 터미널에 쓰는 바이트. 첫 화면이 원본의 현재 펜과 입력 모드를 싣고
+/// PTY 출력도 그것을 남겨서, 그대로 두면 사용자 셸이 그 속성과 마우스 보고를 이어받는다.
+/// SGR 을 초기화하고 마우스 추적(1000/1002/1003)·SGR 마우스(1006)·포커스 보고(1004)·
+/// bracketed paste(2004)·애플리케이션 커서 키(1)를 끄고 커서를 표시한다. 대체 화면은 호출
+/// 터미널이 지금 그 화면인지 알 수 없어 건드리지 않는다.
+const RAW_END_RESET: &[u8] =
+    b"\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b[?25h";
+
+/// 재동기화로 이어지는 raw 세션들이 호출 터미널에 쓰는 출력이자 정리 경계. 한 번이라도 쓰기를
+/// 시도했으면 경계를 벗어날 때(반환, 패닉 unwind) [`RAW_END_RESET`] 을 한 번 쓴다. 재동기화
+/// 사이에는 쓰지 않는다(새 첫 화면이 곧 이어진다). 신호·abort·강제 종료에는 돌지 않는다.
+struct RawOutput<W: Write> {
+    out: W,
+    dirty: bool,
+}
+
+impl<W: Write> RawOutput<W> {
+    fn new(out: W) -> Self {
+        Self { out, dirty: false }
     }
-    Ok(end)
+}
+
+impl<W: Write> Write for RawOutput<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.dirty = true;
+        self.out.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
+}
+
+impl<W: Write> Drop for RawOutput<W> {
+    fn drop(&mut self) {
+        if !self.dirty {
+            return;
+        }
+        if let Err(error) = self
+            .out
+            .write_all(RAW_END_RESET)
+            .and_then(|()| self.out.flush())
+            && error.kind() != std::io::ErrorKind::BrokenPipe
+        {
+            tracing::warn!(%error, "terminal modes could not be reset after the raw attach ended");
+        }
+    }
 }
 
 /// 실제 stdin·소켓을 읽는 스레드와 분리한 이벤트 처리. 시험은 RawEvent를 직접 보낸다.
@@ -1148,7 +1205,7 @@ mod tests {
 // 이유: 테스트는 let _ = 사유 주석 정책의 대상이 아니며 제품 lint는 유지한다.
 #[allow(clippy::let_underscore_must_use)]
 mod raw_bridge_tests {
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
@@ -1157,8 +1214,8 @@ mod raw_bridge_tests {
     use tasty_ipc::stream::{StreamFrame, StreamTag};
 
     use super::{
-        AttachExit, RawEvent, SessionEnd, StdinEofLatch, StdinSlot, install_sender,
-        raw_bridge_main_loop, raw_bridge_session, route_stdin_chunk, route_stdin_eof,
+        AttachExit, RawEvent, RawOutput, SessionEnd, StdinEofLatch, StdinSlot, attach_with_resync,
+        install_sender, raw_bridge_main_loop, route_stdin_chunk, route_stdin_eof,
     };
 
     /// writer.lock() 이 실제로 잠글 대상이 필요할 뿐 내용은 검사하지 않으므로,
@@ -1198,14 +1255,32 @@ mod raw_bridge_tests {
         }
     }
 
-    /// Whichever way the session ends, the outer terminal does not keep the mirrored pen.
+    /// What the boundary writes when the raw attach ends: SGR reset, the input modes off, the cursor shown.
+    const END_RESET: &[u8] = b"\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b[?25h";
+
+    fn loss_frame() -> RawEvent {
+        let loss =
+            serde_json::to_vec(&tasty_ipc::stream::StreamControl::Loss { frames: 1 }).unwrap();
+        RawEvent::Server(StreamFrame::new(StreamTag::Control, loss))
+    }
+
+    /// Whichever way the session ends, the outer terminal keeps neither the mirrored pen nor
+    /// its input modes, and the reset follows the last output once.
     #[test]
-    fn ending_a_session_resets_sgr_after_the_last_output() {
-        let ends = [
-            RawEvent::Stdin(vec![0x1c]),
-            RawEvent::StdinEof,
-            RawEvent::Server(StreamFrame::new(StreamTag::Detach, Vec::new())),
-            RawEvent::ServerRecvErr,
+    fn ending_a_session_resets_sgr_and_input_modes_after_the_last_output() {
+        let ends: [&[fn() -> RawEvent]; 7] = [
+            &[|| RawEvent::Stdin(vec![0x1c])],
+            &[|| RawEvent::StdinEof],
+            &[|| RawEvent::Server(StreamFrame::new(StreamTag::Detach, Vec::new()))],
+            &[|| {
+                RawEvent::Server(StreamFrame::new(
+                    StreamTag::Control,
+                    br#"{"event":"force_detached"}"#.to_vec(),
+                ))
+            }],
+            &[|| RawEvent::ServerRecvErr],
+            &[loss_frame, || RawEvent::StdinEof],
+            &[loss_frame, || RawEvent::Stdin(vec![0x1c])],
         ];
         for end in ends {
             let (tx, rx) = mpsc::channel();
@@ -1214,39 +1289,170 @@ mod raw_bridge_tests {
                 b"\x1b[41;4mX".to_vec(),
             )))
             .unwrap();
-            tx.send(end).unwrap();
-            let mut out = Vec::new();
-            let result = raw_bridge_session(rx, dummy_writer(), &mut out).unwrap();
-            assert!(matches!(result, SessionEnd::Exit(_)));
-            assert_eq!(out, b"\x1b[41;4mX\x1b[0m");
+            for event in end {
+                tx.send(event()).unwrap();
+            }
+            let mut kept = Vec::new();
+            {
+                let mut out = RawOutput::new(&mut kept);
+                let result = raw_bridge_main_loop(rx, dummy_writer(), &mut out).unwrap();
+                assert!(matches!(result, SessionEnd::Exit(_)));
+            }
+            assert_eq!(kept, [b"\x1b[41;4mX".as_slice(), END_RESET].concat());
         }
     }
 
-    /// A resync redraws through the next snapshot, so it writes nothing of its own.
+    /// A resync redraws through the next snapshot, so the session writes nothing of its own.
     #[test]
     fn a_resync_leaves_the_output_alone() {
         let (tx, rx) = mpsc::channel();
-        let loss =
-            serde_json::to_vec(&tasty_ipc::stream::StreamControl::Loss { frames: 1 }).unwrap();
-        tx.send(RawEvent::Server(StreamFrame::new(StreamTag::Control, loss)))
-            .unwrap();
+        tx.send(RawEvent::Server(StreamFrame::new(
+            StreamTag::Data,
+            b"X".to_vec(),
+        )))
+        .unwrap();
+        tx.send(loss_frame()).unwrap();
         tx.send(RawEvent::ServerRecvErr).unwrap();
-        let mut out = Vec::new();
-        let result = raw_bridge_session(rx, dummy_writer(), &mut out).unwrap();
+        let mut kept = Vec::new();
+        let mut out = RawOutput::new(&mut kept);
+        let result = raw_bridge_main_loop(rx, dummy_writer(), &mut out).unwrap();
         assert!(matches!(result, SessionEnd::Desynced(1)));
-        assert!(out.is_empty());
+        assert_eq!(*out.out, b"X");
+    }
+
+    /// Records what reaches it and fails the first write or the first flush.
+    struct Recorder {
+        fail_write: bool,
+        fail_flush: bool,
+        kept: Vec<u8>,
+        flushes: usize,
+    }
+
+    impl std::io::Write for Recorder {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if std::mem::take(&mut self.fail_write) {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            }
+            self.kept.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.flushes += 1;
+            if std::mem::take(&mut self.fail_flush) {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            }
+            Ok(())
+        }
+    }
+
+    /// An output error ends the session with that error, and the reset is still written and flushed.
+    #[test]
+    fn an_output_error_is_returned_and_the_reset_is_still_written() {
+        for (fail_write, fail_flush, kept, flushes) in [
+            (true, false, END_RESET.to_vec(), 1),
+            (false, true, [b"X".as_slice(), END_RESET].concat(), 2),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            tx.send(RawEvent::Server(StreamFrame::new(
+                StreamTag::Data,
+                b"X".to_vec(),
+            )))
+            .unwrap();
+            let mut recorder = Recorder {
+                fail_write,
+                fail_flush,
+                kept: Vec::new(),
+                flushes: 0,
+            };
+            {
+                let mut out = RawOutput::new(&mut recorder);
+                let error = raw_bridge_main_loop(rx, dummy_writer(), &mut out)
+                    .err()
+                    .expect("the output error is returned");
+                assert_eq!(
+                    error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                    std::io::ErrorKind::PermissionDenied
+                );
+            }
+            assert_eq!(recorder.kept, kept);
+            assert_eq!(recorder.flushes, flushes);
+        }
+    }
+
+    /// The reset is written once when the attach finally ends, after any number of resyncs,
+    /// and never when nothing reached the terminal.
+    #[test]
+    fn the_reset_is_written_once_when_the_attach_ends() {
+        enum Step {
+            Session(Result<SessionEnd, ()>),
+            ConnectFails,
+        }
+        let cases: [(bool, Vec<Step>, usize); 4] = [
+            // Loss, then the re-attach cannot connect.
+            (
+                true,
+                vec![
+                    Step::Session(Ok(SessionEnd::Desynced(1))),
+                    Step::ConnectFails,
+                ],
+                1,
+            ),
+            // Loss, re-attach, then an output error.
+            (
+                true,
+                vec![
+                    Step::Session(Ok(SessionEnd::Desynced(1))),
+                    Step::Session(Err(())),
+                ],
+                1,
+            ),
+            // The first connection fails.
+            (true, vec![Step::ConnectFails], 0),
+            // A dump never writes through the raw output.
+            (false, vec![Step::ConnectFails], 0),
+        ];
+        for (raw, steps, resets) in cases {
+            let mut kept = Vec::new();
+            {
+                let mut out = RawOutput::new(&mut kept);
+                let mut steps = steps.into_iter();
+                let result = attach_with_resync(raw, None, |_, _| match steps.next().unwrap() {
+                    Step::ConnectFails => Err(anyhow::anyhow!("connect failed")),
+                    Step::Session(end) => {
+                        out.write_all(b"snapshot").unwrap();
+                        end.map_err(|()| anyhow::anyhow!("output error"))
+                    }
+                });
+                assert!(result.is_err());
+                assert!(steps.next().is_none());
+            }
+            let count = kept
+                .windows(END_RESET.len())
+                .filter(|w| *w == END_RESET)
+                .count();
+            assert_eq!(count, resets, "raw={raw}");
+            if resets > 0 {
+                assert!(kept.ends_with(END_RESET));
+            }
+        }
     }
 
     #[test]
     fn a_closed_stdout_at_the_end_of_a_session_is_not_an_error() {
         let (tx, rx) = mpsc::channel();
+        tx.send(RawEvent::Server(StreamFrame::new(
+            StreamTag::Data,
+            b"X".to_vec(),
+        )))
+        .unwrap();
         tx.send(RawEvent::StdinEof).unwrap();
-        let mut out = FailedOutput {
+        let mut out = RawOutput::new(FailedOutput {
             kind: std::io::ErrorKind::BrokenPipe,
             fail_flush: false,
-        };
-        let result = raw_bridge_session(rx, dummy_writer(), &mut out).unwrap();
+        });
+        let result = raw_bridge_main_loop(rx, dummy_writer(), &mut out).unwrap();
         assert!(matches!(result, SessionEnd::Exit(AttachExit::Completed)));
+        // Dropping `out` tries the reset on the closed stdout without panicking.
     }
 
     #[test]

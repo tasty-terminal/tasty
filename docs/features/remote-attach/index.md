@@ -195,7 +195,7 @@ client→server 요청 채널은 `ClientResize`(geometry 구동), `ClientAttenti
 ### 모드
 
 - **mirror-dump**(`--dump-after <ms>`): N ms 출력을 수집해 grid 를 재구성하고 텍스트를 stdout 으로 출력 후 종료. GUI 없이 attach 파이프라인을 검증하는 경로.
-- **raw 브리지**(`--raw`): stdin↔stdout passthrough(detach 키 `Ctrl+\`). 세션이 끝나면 SGR을 초기화한다. 대체 화면·커서 숨김 같은 다른 모드는 복원하지 않는다. **surface 단위만** — workspace 모드는 다중 터미널이라 불가.
+- **raw 브리지**(`--raw`): stdin↔stdout passthrough(detach 키 `Ctrl+\`). attach가 끝나면 SGR을 초기화하고 마우스 추적(1000/1002/1003)·SGR 마우스(1006)·포커스 보고(1004)·bracketed paste(2004)·애플리케이션 커서 키(1)를 끄고 커서를 표시한다. 첫 화면이 원본의 입력 모드를 호출 터미널에도 켜기 때문이다. 출력 오류나 재동기화 뒤 다시 붙지 못해 끝나도 한 번 쓰고, 재동기화 사이에는 쓰지 않는다(새 첫 화면이 곧 이어진다). 호출 터미널에 아무것도 쓰지 않은 채 끝나면(첫 연결 실패) 쓰지 않는다. 대체 화면은 바꾸지 않으므로, 원본이 대체 화면일 때 떼면 호출 터미널이 대체 화면에 남을 수 있다. 반환과 패닉 unwind에서는 쓰기를 시도하지만, 신호·abort·강제 종료로 끝나면 쓰지 않는다. **surface 단위만** — workspace 모드는 다중 터미널이라 불가.
 - **단발 입력**(`--send <str>`): attach 직후 1회 입력(escape 디코딩). workspace 모드는 `--send-to <remote_surface_id>` 로 대상 지정.
 
 ### GUI mirror
