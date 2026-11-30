@@ -1,0 +1,232 @@
+//! 첫 줄이 요청이 아닌 연결은 아무것도 실행하지 않고 닫힌다. 일반 요청 큐와 스트림 진입을 따로 본다.
+
+use super::first_request::{FirstLine, classify, is_http_request_line};
+use super::*;
+
+const WAIT: Duration = Duration::from_secs(5);
+const PUT: &str =
+    r#"{"jsonrpc":"2.0","id":7,"method":"memory.put","params":{"key":"k","value":"v"}}"#;
+const OPEN: &str =
+    r#"{"jsonrpc":"2.0","id":1,"method":"stream.open","params":{"proto":0,"target_workspace":1}}"#;
+
+struct Served1 {
+    client: std::net::TcpStream,
+    stats: Arc<ConnectionStats>,
+    done: mpsc::Receiver<()>,
+    cmd_rx: mpsc::Receiver<IpcCommand>,
+    inbound_rx: mpsc::Receiver<StreamInbound>,
+}
+
+/// `handle_connection` 을 실제 소켓 쌍 위에서 돌린다. 요청 큐와 스트림 수신 측을 함께 돌려준다.
+fn serve() -> Served1 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let client =
+        std::net::TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
+    client.set_read_timeout(Some(WAIT)).expect("timeout");
+    let (server_side, _) = listener.accept().expect("accept");
+    let stats = Arc::new(ConnectionStats::default());
+    let slot = ConnectionSlot::try_acquire(&stats, &AtomicBool::new(false)).expect("seat");
+    let (cmd_tx, cmd_rx) = mpsc::channel();
+    let queue = CommandQueue {
+        tx: cmd_tx,
+        admission: CommandAdmission::new(QueueLimits::DEFAULT),
+    };
+    let (inbound_tx, inbound_rx) = mpsc::channel();
+    let ctx = StreamContext {
+        hub: tasty_ipc::stream_hub::StreamHub::new(),
+        inbound_tx,
+        waker: Arc::new(|| {}),
+        heartbeat_timeout: Default::default(),
+    };
+    let (done_tx, done) = mpsc::channel();
+    std::thread::spawn(move || {
+        TcpIpcServer::handle_connection(server_side, queue, None, ctx, slot, WAIT);
+        // 받는 쪽이 이미 실패해 사라졌을 수 있다 — 그때 시험은 다른 실패문으로 끝난다.
+        let _ = done_tx.send(());
+    });
+    Served1 {
+        client,
+        stats,
+        done,
+        cmd_rx,
+        inbound_rx,
+    }
+}
+
+/// HTTP 요청. 본문 줄은 그대로 첫 줄로 보내면 실행될 JSON-RPC 요청이다.
+fn browser_request(body_line: &str) -> Vec<u8> {
+    let body = format!("\n{body_line}\n");
+    format!(
+        "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+/// 상대가 닫을 때까지 읽는다. 연결 재설정도 닫힘으로 본다. 기한 안에 안 닫히면 실패다.
+fn read_until_closed(client: &mut std::net::TcpStream) -> Vec<u8> {
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        match client.read(&mut buf) {
+            Ok(0) => return got,
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return got,
+            Err(e) => panic!(
+                "the connection was not closed within {WAIT:?} ({e}); read so far: {:?}",
+                String::from_utf8_lossy(&got)
+            ),
+        }
+    }
+}
+
+/// 서버 연결 스레드가 끝난 뒤 자리 반환과 두 수신 측이 비었음을 본다.
+fn assert_ended_with_nothing_run(s: &Served1) {
+    s.done
+        .recv_timeout(WAIT)
+        .expect("the connection thread did not end — the connection was kept");
+    assert_eq!(s.stats.snapshot().live, 0, "the seat was not returned");
+    let ran: Vec<_> = s.cmd_rx.try_iter().map(|c| c.request.method).collect();
+    assert!(
+        ran.is_empty(),
+        "a request reached the command queue: {ran:?}"
+    );
+    assert_eq!(
+        s.inbound_rx.try_iter().count(),
+        0,
+        "the connection entered the stream channel"
+    );
+}
+
+#[test]
+fn a_browser_shaped_request_runs_nothing_and_gets_no_reply() {
+    for body in [PUT, OPEN] {
+        let mut s = serve();
+        s.client.write_all(&browser_request(body)).expect("send");
+        let got = read_until_closed(&mut s.client);
+        assert!(
+            got.is_empty(),
+            "an HTTP client was answered: {:?}",
+            String::from_utf8_lossy(&got)
+        );
+        assert_ended_with_nothing_run(&s);
+    }
+}
+
+#[test]
+fn a_lone_http_request_line_is_closed_without_a_reply() {
+    // 더 보낸 바이트가 없으므로 닫힘은 연결 재설정이 아니라 EOF 로 와야 한다.
+    let mut s = serve();
+    s.client.write_all(b"GET / HTTP/1.1\r\n").expect("send");
+    let mut got = Vec::new();
+    let n = s.client.read_to_end(&mut got).expect("a plain EOF");
+    assert_eq!(n, 0, "{:?}", String::from_utf8_lossy(&got));
+    assert_ended_with_nothing_run(&s);
+}
+
+/// 요청이 아닌 첫 줄 뒤의 유효 요청은 실행되지 않고, 오류 한 줄 뒤 연결이 닫힌다.
+fn assert_refused_with_one_line(first: &str) {
+    let mut s = serve();
+    s.client
+        .write_all(format!("{first}{PUT}\n").as_bytes())
+        .expect("send");
+    let got = read_until_closed(&mut s.client);
+    let text = String::from_utf8(got).expect("utf-8");
+    let mut lines = text.lines();
+    let resp: JsonRpcResponse =
+        serde_json::from_str(lines.next().expect("one refusal line")).expect("JSON line");
+    assert_eq!(resp.id, serde_json::Value::Null);
+    let err = resp.error.expect("error response");
+    assert_eq!(err.code, -32700);
+    assert!(
+        err.message.contains("nothing ran") && err.message.contains("closed"),
+        "{}",
+        err.message
+    );
+    assert_eq!(lines.next(), None, "more than the refusal was written");
+    assert_ended_with_nothing_run(&s);
+}
+
+#[test]
+fn a_first_line_that_is_not_a_request_is_refused_and_closed() {
+    assert_refused_with_one_line("hello there\n");
+}
+
+#[test]
+fn an_empty_first_line_is_refused_and_closed() {
+    assert_refused_with_one_line("\n");
+}
+
+#[test]
+fn the_same_body_line_sent_as_the_first_line_runs() {
+    let mut s = serve();
+    s.client
+        .write_all(format!("{PUT}\n").as_bytes())
+        .expect("send");
+    let cmd = s
+        .cmd_rx
+        .recv_timeout(WAIT)
+        .expect("the request reached the queue");
+    assert_eq!(cmd.request.method, "memory.put");
+    tasty_ipc::server::send_response(
+        &cmd.response_tx,
+        JsonRpcResponse::success(serde_json::json!(7), serde_json::json!("ok")),
+    );
+    let mut line = String::new();
+    BufReader::new(s.client.try_clone().expect("clone"))
+        .read_line(&mut line)
+        .expect("read");
+    let resp: JsonRpcResponse = serde_json::from_str(line.trim()).expect("JSON line");
+    assert_eq!(resp.result, Some(serde_json::json!("ok")));
+}
+
+#[test]
+fn http_request_lines_are_told_apart_from_other_lines() {
+    for line in [
+        "GET / HTTP/1.1\r\n",
+        "POST /x?y=1 HTTP/1.0\n",
+        "PRI * HTTP/2.0\r\n",
+        "OPTIONS * HTTP/1.1\r\n",
+        "CONNECT 127.0.0.1:1 HTTP/1.1\r\n",
+        "GET http://127.0.0.1:1/ HTTP/1.1\r\n",
+        "M-SEARCH * HTTP/1.1\r\n",
+        "GET / HTTP/1.1",
+    ] {
+        assert!(
+            is_http_request_line(line),
+            "{line:?} is an HTTP request line"
+        );
+        assert!(
+            matches!(classify(line), FirstLine::HttpRequestLine),
+            "{line:?}"
+        );
+    }
+    for line in [
+        "GET / HTTP/11\r\n",
+        "GET / HTTP/1\r\n",
+        "GET / HTTP/x.1\r\n",
+        "GET  / HTTP/1.1\r\n",
+        " GET / HTTP/1.1\r\n",
+        "GET\t/ HTTP/1.1\r\n",
+        "GET / HTTP/1.1 \r\n",
+        "GET HTTP/1.1\r\n",
+        "G{T / HTTP/1.1\r\n",
+        "hello world HTTP-ish\n",
+        "say hello HTTP/1.1x\n",
+        "\n",
+        "",
+    ] {
+        assert!(
+            !is_http_request_line(line),
+            "{line:?} is not an HTTP request line"
+        );
+        assert!(
+            matches!(classify(line), FirstLine::NotARequest(_)),
+            "{line:?}"
+        );
+    }
+    assert!(matches!(
+        classify(&format!("{PUT}\r\n")),
+        FirstLine::Request(_)
+    ));
+}

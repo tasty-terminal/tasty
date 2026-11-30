@@ -29,6 +29,9 @@ mod closing_drain;
 #[cfg(test)]
 mod closing_drain_tests;
 mod first_line;
+mod first_request;
+#[cfg(test)]
+mod first_request_tests;
 #[cfg(all(test, windows))]
 mod inherit_seam;
 #[cfg(all(test, windows))]
@@ -462,18 +465,43 @@ impl TcpIpcServer {
             LineRead::Eof | LineRead::Failed => return,
         }
 
+        // 첫 줄이 JSON-RPC 요청이 아닌 연결은 뒤따르는 줄을 읽지 않고 닫는다(first_request).
+        let first_request::FirstRequest {
+            request: req,
+            wire_bytes,
+        } = match first_request::classify(&line) {
+            first_request::FirstLine::Request(first) => first,
+            first_request::FirstLine::HttpRequestLine => {
+                Self::refuse_http_first_line(peer);
+                return;
+            }
+            first_request::FirstLine::NotARequest(error) => {
+                Self::refuse_non_request_first_line(&mut writer, peer, &error);
+                return;
+            }
+        };
+
         // Streaming upgrade: first line is `{"method":"stream.open",...}`. The
         // connection leaves the request-response model and becomes a framed
         // bidirectional pipe.
-        if let Ok(req) = serde_json::from_str::<JsonRpcRequest>(line.trim())
-            && req.method == stream::STREAM_OPEN_METHOD
-        {
+        if req.method == stream::STREAM_OPEN_METHOD {
             Self::handle_stream_connection(reader, writer, req, stream_ctx, peer);
             return;
         }
 
         Self::arm_response_write_timeout(&writer);
-        Self::run_request_response_loop(&mut reader, &mut writer, &mut line, &queue, &waker, peer);
+        Self::run_request_response_loop(
+            &mut reader,
+            &mut writer,
+            &mut line,
+            first_request::FirstRequest {
+                request: req,
+                wire_bytes,
+            },
+            &queue,
+            &waker,
+            peer,
+        );
 
         tracing::debug!("IPC client disconnected from {:?}", peer);
     }
@@ -593,15 +621,32 @@ impl TcpIpcServer {
         outcome
     }
 
+    /// 첫 줄에서 읽은 요청을 처리한 뒤 같은 연결의 다음 줄들을 처리한다.
     fn run_request_response_loop(
         reader: &mut BufReader<std::net::TcpStream>,
         writer: &mut std::net::TcpStream,
         line: &mut String,
+        first: first_request::FirstRequest,
         queue: &CommandQueue,
         waker: &Option<IpcWaker>,
         peer: Option<std::net::SocketAddr>,
     ) {
-        let mut served = Self::process_request_line(line, queue, waker, writer, peer);
+        let served =
+            Self::dispatch_and_await(first.request, first.wire_bytes, queue, waker, writer, peer);
+        Self::serve_following_lines(reader, writer, line, served, queue, waker, peer);
+    }
+
+    /// 앞 요청의 처리 결과가 연결 유지면 다음 줄을 읽어 처리한다. 응답을 기다리는 동안 상대가 떠났으면
+    /// 이미 받아 둔 나머지 요청을 응답 없이 큐에 넣는다.
+    fn serve_following_lines(
+        reader: &mut BufReader<std::net::TcpStream>,
+        writer: &mut std::net::TcpStream,
+        line: &mut String,
+        mut served: Served,
+        queue: &CommandQueue,
+        waker: &Option<IpcWaker>,
+        peer: Option<std::net::SocketAddr>,
+    ) {
         while served == Served::Keep {
             line.clear();
             match Self::read_line_capped(reader, line, peer) {
@@ -845,8 +890,8 @@ impl TcpIpcServer {
         }
     }
 
-    /// Handle one request line of a request-response connection. Empty and
-    /// unparseable lines keep the connection; send/recv/write failures close it.
+    /// Handle a request line after the first one of a request-response connection.
+    /// Empty and unparseable lines keep the connection; send/recv/write failures close it.
     fn process_request_line(
         line: &str,
         queue: &CommandQueue,
@@ -959,10 +1004,7 @@ impl TcpIpcServer {
         if let Err(e) = flush_result {
             tracing::debug!("IPC oversize refusal flush failed for {peer:?}: {e}");
         }
-        #[cfg(not(target_os = "linux"))]
-        closing_drain::drain_before_close(writer);
-        #[cfg(target_os = "linux")]
-        closing_drain::half_close_and_discard_arrived(writer);
+        closing_drain::close_after_refusal(writer);
     }
 
     /// 첫 줄 기한 만료를 알리고 연결을 끝낸다. 미완성 줄이므로 id는 null이다.
@@ -1570,7 +1612,7 @@ mod admission_tests {
         waiter.join().expect("waiter");
     }
 
-    // 실제 요청 루프에서 크기 초과 응답을 확인한다. 첫 빈 줄은 dispatch 없이 다음 줄로 넘어가게 한다.
+    // 실제 요청 루프에서 크기 초과 응답을 확인한다. 첫 요청 뒤의 줄 처리에서 시작한다.
     #[test]
     fn an_oversized_line_is_refused_with_a_code_not_a_bare_close() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -1592,11 +1634,12 @@ mod admission_tests {
         let mut writer = server_side;
         let (cmd_tx, _cmd_rx) = mpsc::channel();
         let queue = test_queue(cmd_tx, QueueLimits::DEFAULT);
-        let mut first = String::new();
-        TcpIpcServer::run_request_response_loop(
+        let mut line = String::new();
+        TcpIpcServer::serve_following_lines(
             &mut reader,
             &mut writer,
-            &mut first,
+            &mut line,
+            Served::Keep,
             &queue,
             &None,
             None,
@@ -1810,10 +1853,32 @@ mod admission_tests {
         assert!(err.message.contains("nothing ran"), "{}", err.message);
     }
 
+    /// 하네스 쪽에서 요청 하나를 받아 답하고, 클라이언트가 그 응답 한 줄을 읽는다.
+    fn answer_one(
+        cmd_rx: &mpsc::Receiver<IpcCommand>,
+        reader: &mut BufReader<std::net::TcpStream>,
+        result: serde_json::Value,
+    ) -> JsonRpcResponse {
+        let cmd = cmd_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the request reached the queue");
+        tasty_ipc::server::send_response(
+            &cmd.response_tx,
+            JsonRpcResponse::success(serde_json::json!(1), result),
+        );
+        let mut got = String::new();
+        reader.read_line(&mut got).expect("read");
+        serde_json::from_str(got.trim()).expect("json")
+    }
+
+    // 첫 요청 뒤의 쉼과 해석할 수 없는 줄은 연결을 닫지 않는다. 그 뒤의 요청도 처리된다.
     #[test]
     fn a_pause_after_the_first_line_does_not_close_the_connection() {
-        let (mut client, stats, done, _cmd_rx) = serve_one(Duration::from_millis(100));
-        client.write_all(b"\n").expect("first line");
+        let (mut client, stats, done, cmd_rx) = serve_one(Duration::from_millis(100));
+        let mut reader = BufReader::new(client.try_clone().expect("clone"));
+        client.write_all(WAITING_REQUEST).expect("first line");
+        let first = answer_one(&cmd_rx, &mut reader, serde_json::json!("first"));
+        assert_eq!(first.result, Some(serde_json::json!("first")));
         std::thread::sleep(Duration::from_millis(400));
         assert!(
             done.try_recv().is_err(),
@@ -1823,11 +1888,14 @@ mod admission_tests {
 
         client.write_all(b"{not json\n").expect("second line");
         let mut got = String::new();
-        BufReader::new(client.try_clone().expect("clone"))
-            .read_line(&mut got)
-            .expect("read");
+        reader.read_line(&mut got).expect("read");
         let resp: JsonRpcResponse = serde_json::from_str(got.trim()).expect("json");
         assert_eq!(resp.error.expect("error").code, -32700);
+
+        client.write_all(WAITING_REQUEST).expect("third line");
+        let third = answer_one(&cmd_rx, &mut reader, serde_json::json!("third"));
+        assert_eq!(third.result, Some(serde_json::json!("third")));
+        drop(reader);
         drop(client);
         done.recv_timeout(Duration::from_secs(5))
             .expect("ends on EOF");

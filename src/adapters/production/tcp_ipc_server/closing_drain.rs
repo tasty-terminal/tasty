@@ -7,10 +7,10 @@
 //! 클라이언트가 거절 응답 대신 `ECONNRESET` 을 받았다(닫기 전 단계가 없던 때). 받는 쪽이 응답을
 //! 버리는 경우에도 성립하도록 macOS 는 Windows 와 같은 경로를 쓴다.
 //!
-//! 세 경로가 있다.
-//! - [`drain_before_close`]: 연결 스레드의 -32060 거절(Linux 밖, 즉 Windows 와 macOS). 쓰기 쪽을 먼저 닫고(FIN) 상대가 보내는
+//! 세 경로가 있다. 연결 스레드의 거절은 [`close_after_refusal`]이 OS에 맞는 앞의 두 경로 중 하나를 고른다.
+//! - [`drain_before_close`]: 연결 스레드의 -32060 거절과 첫 줄 -32700 거절(Linux 밖, 즉 Windows 와 macOS). 쓰기 쪽을 먼저 닫고(FIN) 상대가 보내는
 //!   바이트를 짧게 기다리며 읽어 버린다. 시간과 바이트에 상한을 둔다.
-//! - [`half_close_and_discard_arrived`]: 연결 스레드의 -32060 거절(Linux). 쓰기 쪽을 먼저 닫고 이미
+//! - [`half_close_and_discard_arrived`]: 연결 스레드의 -32060 거절과 첫 줄 -32700 거절(Linux). 쓰기 쪽을 먼저 닫고 이미
 //!   도착한 바이트만 기다리지 않고 읽어 버린다. 줄 상한을 넘은 요청의 나머지가 수신 큐에 남은 채
 //!   닫으면, 요청을 다 보낸 Linux 클라이언트도 응답을 읽은 뒤 연결 재설정을 받는다.
 //! - [`discard_arrived_then_close`]: accept 스레드의 -32062 포화 거절(모든 OS). accept 를 막지 않도록
@@ -34,6 +34,14 @@ const DRAIN_MAX_BYTES: usize = crate::ipc::protocol::MAX_REQUEST_LINE_BYTES;
 /// -32062 경로가 비우는 바이트 상한. 과부하 때 accept 스레드에서 읽으므로 요청 줄 상한보다 작게 둔다.
 /// 이보다 큰 요청을 이미 보낸 클라이언트는 거절 대신 연결 재설정을 받을 수 있다.
 const SATURATED_DISCARD_MAX_BYTES: usize = 1024 * 1024;
+
+/// 연결 스레드가 거절 응답을 쓴 뒤 닫기 전에 부른다. OS마다 아래 두 경로 중 하나를 쓴다.
+pub(super) fn close_after_refusal(stream: &mut TcpStream) {
+    #[cfg(not(target_os = "linux"))]
+    drain_before_close(stream);
+    #[cfg(target_os = "linux")]
+    half_close_and_discard_arrived(stream);
+}
 
 #[cfg(not(target_os = "linux"))]
 pub(super) fn drain_before_close(stream: &mut TcpStream) {
