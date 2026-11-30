@@ -317,13 +317,15 @@ fn wheel_pans_the_graph(
 ) -> bool {
     frame(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
     let before = dag(state).graph.canvas.offset;
+    // 한 노치는 앱이 쓰는 런타임 설정값만큼의 점 단위로 보낸다.
+    let notch = ctx.options(|o| o.line_scroll_speed);
     frame(
         ctx,
         state,
         engine,
         vec![egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Line,
-            delta: egui::vec2(0.0, -1.0),
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -notch),
             modifiers: egui::Modifiers::NONE,
         }],
     );
