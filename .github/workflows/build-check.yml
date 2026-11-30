@@ -119,9 +119,10 @@ jobs:
         run: rm -rf dist
 
   build-linux-arm64:
-    runs-on: [self-hosted, Linux, ARM64]
-    # 실측 최대 18.4분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 95
+    # GitHub 호스트 러너. 빌드 도구를 러너 홈에 두지 않으므로 잡마다 설치한다.
+    runs-on: ubuntu-24.04-arm
+    # 호스트 러너에서 실행 0회라 미측정. 호스트 러너 잡의 실행 상한으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 360
     steps:
       # 패키지는 처음부터 빌드한다. 이전 실행의 target을 지우도록 정리를 끄지 않는다. 기준: docs/dev-guide/ci-gates.md#러너의-빌드-캐시
       - uses: actions/checkout@v4
@@ -132,6 +133,9 @@ jobs:
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install build tools
+        run: bash scripts/ci-install-linux-build-tools.sh
 
       - name: Build tar.gz + deb + rpm + AppImage + headless tar.gz
         run: bash scripts/build-linux.sh

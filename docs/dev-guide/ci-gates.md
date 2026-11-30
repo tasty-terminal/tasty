@@ -326,6 +326,7 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
   25/20초), 그 값으로 계산한 상한도 지금 값과 같다.
 
 - macOS dist 빌드 잡(`build-macos`)은 다른 작업과 공유하지 않는 macOS 전용 러너에서 돈다. 전용 러너에서는 아직 이 잡의 GH 실행이 0회라 실측과 배수를 정하지 않았고, 이전 공유 러너에서 정한 180분을 그대로 둔다. 전용 러너에서 첫 GH 실행 뒤 같은 규칙(실측 최대 × 배수)으로 다시 정한다. 참고값으로 같은 러너의 화면 세션에서 `build-macos-dmg.sh`를 직접 실행하면 17분 23초, check-macos 잡(cold)은 14.9분이 걸렸다. 두 값은 규칙의 실측·대리로 쓰지 않는다.
+- build-check의 Linux ARM64 패키징 잡(`build-linux-arm64`)은 GitHub 호스트 러너 `ubuntu-24.04-arm`으로 옮겼다. 그 러너에서 아직 GH 실행이 0회라 실측과 배수를 정하지 않았고, 상한은 호스트 러너 잡의 실행 상한인 360분으로 둔다. 이전 self-hosted ARM64 러너의 실측(18.4분)은 다른 러너의 값이라 쓰지 않는다. 첫 실행 뒤 같은 규칙으로 다시 정한다.
 
 | 워크플로 | 잡 | 성공 | 실패 | 실측 최대(분) | 배수 | timeout-minutes |
 |---|---|---|---|---|---|---|
@@ -333,7 +334,7 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
 | build-check.yml | build-windows | 2 | 0 | 29.9 | 5 | 150 |
 | build-check.yml | build-windows-arm64 | 2 | 0 | 36.3 | 5 | 185 |
 | build-check.yml | build-linux-x64 | 2 | 0 | 17.6 | 5 | 90 |
-| build-check.yml | build-linux-arm64 | 2 | 0 | 18.4 | 5 | 95 |
+| build-check.yml | build-linux-arm64 | 0 | 0 | 미측정(호스트 러너에서 GH 잡 실행 0회) | 미측정(호스트 러너에서 GH 잡 실행 0회) | 360 |
 | complexity-check.yml | check-file-size | 24 | 0 | 0.3 | 3 | 10 |
 | crossplatform-check-macos.yml | check-macos | 6 | 86 | 12.4 | 3 | 40 |
 | crossplatform-check.yml | check-windows | 28 | 2 | 26.9 | 3 | 85 |
