@@ -101,3 +101,43 @@ fn a_reconnect_refused_as_a_chain_disconnects_at_once() {
     assert!(slot.given_up, "the chain refusal ends the reconnect");
     assert_eq!(slot.attempts, 0, "no backoff attempt is counted");
 }
+
+/// Given 저장 행의 연결 대기, When handshake가 상대를 이 인스턴스 자신으로 판정해 실패하면, Then
+/// `remote.refusals`에 그 시도의 SSH 너머 거절이 남는다. 체인 거절은 기록을 남기지 않는 것이 대조다.
+#[test]
+fn a_self_attach_failure_is_recorded_as_a_refusal_over_ssh() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_self_attach_failure_is_recorded_as_a_refusal_over_ssh",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let event_loop = event_loop();
+    let mut app = app_on(&event_loop);
+    let target = target();
+    let itself = anyhow::anyhow!("the peer is this instance");
+    let self_error = tasty_remote::transport::self_attach_message(&itself);
+    let mut attempts = Vec::new();
+    for (ticket, error) in [(1, self_error.as_str()), (2, CHAIN)] {
+        let token = app
+            .remote
+            .begin_attempt(Some(ROW), Some(binding()))
+            .expect("an attempt");
+        attempts.push(token.id());
+        app.remote.hold_connecting(ConnectionTicket(ticket), token);
+        app.fail_pending_mirror(ConnectionTicket(ticket), &target, error.to_string());
+    }
+    let recorded: Vec<_> = app.remote.refusals.recent().cloned().collect();
+    assert_eq!(
+        recorded,
+        vec![tasty_remote::refusal::AttachRefusal {
+            attempt: attempts[0],
+            row_workspace: Some(ROW),
+            remote_workspace: 3,
+            port: tasty_remote::transport::SSH_ENDPOINT_PORT,
+            via_ssh: true,
+            reconnect: false,
+        }]
+    );
+}

@@ -21,7 +21,8 @@ impl std::fmt::Display for ProfileNotFound {
 
 impl std::error::Error for ProfileNotFound {}
 
-/// 엔드포인트 해석 실패 이유. 자기 자신 거절은 이 경로로 오지 않는다.
+/// 엔드포인트 해석 실패 이유. 자기 자신 거절은 이 경로로 오지 않는다(연결 실패의 `self_attach`).
+/// SSH 포트 발견과 터널의 대상 불일치는 `Unresolved`다.
 pub(super) fn resolve_failure_kind(error: &anyhow::Error) -> RowNoticeKind {
     if error.downcast_ref::<ProfileNotFound>().is_some() {
         RowNoticeKind::ProfileMissing
@@ -46,6 +47,8 @@ pub(crate) fn connect_failure_kind(error: &str) -> Option<RowNoticeKind> {
         "workspace_not_found" => Some(RowNoticeKind::RemoteWorkspaceMissing),
         tasty_remote::transport::REJECTED_MIRROR_WORKSPACE => Some(RowNoticeKind::MirrorChain),
         tasty_remote::transport::REJECTED_INCOMPATIBLE => Some(RowNoticeKind::Incompatible),
+        // 연결의 handshake가 상대를 이 인스턴스 자신으로 판정했다(SSH 너머의 자기 자신).
+        tasty_remote::transport::REJECTED_SELF => Some(RowNoticeKind::SelfInstance),
         _ => None,
     }
 }
@@ -138,6 +141,13 @@ mod tests {
         assert_eq!(
             connect_failure_kind(&tasty_remote::transport::incompatible_message(&too_old)),
             Some(RowNoticeKind::Incompatible)
+        );
+        let itself = anyhow::Error::new(tasty_ipc::remote_link::LinkError::from(
+            tasty_ipc::remote_link::HandshakeError::SelfAttach,
+        ));
+        assert_eq!(
+            connect_failure_kind(&tasty_remote::transport::self_attach_message(&itself)),
+            Some(RowNoticeKind::SelfInstance)
         );
         assert_eq!(connect_failure_kind("connection refused"), None);
     }

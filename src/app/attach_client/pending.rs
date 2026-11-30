@@ -286,14 +286,15 @@ impl App {
             })
     }
 
+    /// `endpoint`가 없으면 `port`는 직접 포트이고, 연결할 때 알려진 홈에서 그 포트의 레코드를 찾는다.
     pub(crate) fn queue_mirror_connection(
         &mut self,
         target: PendingMirrorInstall,
         port: u16,
         workspace: u32,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        endpoint: Option<tasty_remote::transport::AttachEndpoint>,
     ) -> anyhow::Result<()> {
-        self.queue_mirror_connection_with(target, port, workspace, tunnel, None)
+        self.queue_mirror_connection_with(target, port, workspace, endpoint, None)
     }
 
     /// 터널 없이 직접 건 포트. `record`가 없으면 연결할 때 알려진 홈에서 그 포트의 레코드를 찾는다.
@@ -312,11 +313,11 @@ impl App {
         target: PendingMirrorInstall,
         port: u16,
         workspace: u32,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        endpoint: Option<tasty_remote::transport::AttachEndpoint>,
         record: Option<std::path::PathBuf>,
     ) -> anyhow::Result<()> {
         if !self.mirror_install_target_is_current(&target) {
-            self.remote.retire_tunnel(tunnel);
+            self.remote.retire_endpoint(endpoint);
             target.cancel_run(TARGET_DISCARDED);
             anyhow::bail!("mirror origin was retired before connection");
         }
@@ -331,7 +332,7 @@ impl App {
                 binding: None,
                 record,
             },
-            tunnel,
+            endpoint,
             self.attach_client_wake.waker(),
             self.services.attach_heartbeat.get(),
         )
@@ -464,9 +465,26 @@ impl App {
         target: &PendingMirrorInstall,
         error: String,
     ) {
+        let attempt = self.remote.connection_attempt(ticket);
         self.state
             .mirror_attempts
             .cancel_connection(ticket, &mut self.remote);
+        // SSH 너머의 자기 자신은 handshake가 판정한다. 거절을 IPC(`remote.refusals`)로 조회할 수 있게 남긴다.
+        if tasty_remote::transport::attach_rejection_reason(&error)
+            == Some(tasty_remote::transport::REJECTED_SELF)
+            && let (Some(attempt), Some(remote_workspace)) = (attempt, target.remote_workspace)
+        {
+            self.remote
+                .refusals
+                .record(tasty_remote::refusal::AttachRefusal {
+                    attempt,
+                    row_workspace: target.row,
+                    remote_workspace,
+                    port: tasty_remote::transport::SSH_ENDPOINT_PORT,
+                    via_ssh: true,
+                    reconnect: target.reconnect.is_some(),
+                });
+        }
         tracing::warn!(engine=?target.engine,"mirror connection could not be installed: {error}");
         // 상태 전이는 서버 거절 머리가 남은 원 오류로 분류한다. 번역한 문장은 run 결과와 토스트에만 쓴다.
         let shown = describe_attach_error(&error, target.remote_workspace);
@@ -545,7 +563,7 @@ pub(super) fn queue_on(
     remote: &mut tasty_remote::outbound::Remote,
     mut target: PendingMirrorInstall,
     connection: ConnectionTarget,
-    tunnel: Option<tasty_ssh::SshTunnel>,
+    endpoint: Option<tasty_remote::transport::AttachEndpoint>,
     wake: Arc<dyn Fn() + Send + Sync>,
     heartbeat_timeout: std::time::Duration,
 ) -> anyhow::Result<()> {
@@ -559,7 +577,7 @@ pub(super) fn queue_on(
                 binding: target.binding.clone(),
                 ..connection
             },
-            tunnel,
+            endpoint,
             wake,
             mirror_event_from_control,
             heartbeat_timeout,

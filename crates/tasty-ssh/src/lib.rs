@@ -28,6 +28,9 @@ mod tunnel;
 pub use listener::{
     ListenerVerdict, RemoteListenerAbsent, connection_closed_error, is_dropped_connection,
 };
+/// 라이브러리 handshake가 리스너 없음으로 판정한 근거(번역 안 된 영어 문구). 사용자 문구는
+/// [`RemoteListenerAbsent`]로 바꿔 쓴다([`listener_absent_port`]).
+pub use tasty_net_ssh::RemoteListenerAbsent as LibraryListenerAbsent;
 pub use tasty_net_ssh::{
     Backoff, PORT_COMMAND_EXITED_INSTANCE_CODE, PORT_DISCOVERY_STEP_TIMEOUT,
     PORT_DISCOVERY_TOTAL_TIMEOUT, PortDiscoveryFailureKind, PortMode, SSH_CONNECT_TIMEOUT,
@@ -402,6 +405,78 @@ pub fn discover_remote_record(
                 evidence: tasty_net_transport::TooOldEvidence::PortOnlyDiscovery,
             },
         )),
+    }
+}
+
+/// attach의 SSH 경로 설정. 프로필에서 푼 연결 대상과 원격 발견의 tasty 관례다.
+#[derive(Clone, Debug)]
+pub struct AttachRoute {
+    pub ssh: std::path::PathBuf,
+    pub target: SshTarget,
+    pub remote_tasty: String,
+    pub mode: PortMode,
+    /// `TASTY_SSH_VERIFY` 검증 환경이면 `StrictHostKeyChecking=accept-new`.
+    pub verify: bool,
+    /// 원격 데이터 폴더를 `.tasty-debug`로 본다.
+    pub debug: bool,
+    /// 프로필의 명시 레코드 경로. 있으면 그 경로만 읽는다.
+    pub port_file: Option<String>,
+}
+
+/// attach handshake 중에 SSH 채널이 닫혀 라이브러리가 원격 포트에 리스너가 없다고 판정했으면 그
+/// 원격 포트. 오류 사슬의 [`tasty_net_transport::HandshakeError`]를 본다.
+pub fn listener_absent_port(error: &anyhow::Error) -> Option<u16> {
+    error.chain().find_map(|cause| {
+        match cause.downcast_ref::<tasty_net_transport::HandshakeError>() {
+            Some(tasty_net_transport::HandshakeError::RemoteListenerAbsent(absent)) => {
+                Some(absent.remote_port)
+            }
+            _ => None,
+        }
+    })
+}
+
+/// SSH로 원격 Tasty의 연결 레코드를 찾고, 포트 발견과 터널의 대상이 같은지 본 뒤 터널을 띄우고 첫
+/// 채널을 연다(라이브러리 `SshTransport::connect_with`). 터널은 돌려준 연결의 끝점과 그 위 채널들이
+/// 쥐며, 마지막 것이 놓이면 라이브러리가 회수한다. 블로킹한다.
+///
+/// 실패는 그대로 라이브러리 `ConnectError`다. 다만 포트 발견 실패는 번역 문구의 [`PortDiscoveryError`]로
+/// 바꾸고, 원격 명령이 돌았는데 레코드가 없으면(명시 경로가 없을 때만) 숫자 포트를 한 번 더 찾아 있으면
+/// `ConnectError::PeerTooOld{PortOnlyDiscovery}`로 끝낸다(레코드를 게시하지 않는 옛 판, 다시 걸지 않는다).
+pub fn connect_attach(
+    route: &AttachRoute,
+    cancel: &tasty_net_transport::AttemptCancel,
+) -> Result<tasty_net_transport::Connection> {
+    use tasty_net_transport::{ConnectError, ConnectOptions, SshTransport, Transport};
+    let transport = SshTransport::new(
+        launcher(&route.ssh, route.verify),
+        record_discovery_config(&route.remote_tasty, route.debug, route.port_file.as_deref()),
+        route.mode,
+    );
+    let error = match transport.connect_with(&route.target, cancel, &ConnectOptions::new()) {
+        Ok(connection) => return Ok(connection),
+        Err(error) => error,
+    };
+    let ConnectError::Discovery(discovery) = error else {
+        return Err(error.into());
+    };
+    if route.port_file.is_some() || !falls_back_to_port(discovery.kind()) {
+        return Err(PortDiscoveryError::from(discovery).into());
+    }
+    tracing::debug!(kind = ?discovery.kind(), "no connection record; looking up the bare port");
+    let _scope = cancel.ssh_cancel().scope();
+    match tasty_net_ssh::discover_remote_port(
+        &launcher(&route.ssh, route.verify),
+        &route.target,
+        route.mode,
+        &discovery_config(&route.remote_tasty, route.debug, None),
+        tasty_net_ssh::decode_port,
+    ) {
+        Ok(_) => Err(ConnectError::PeerTooOld {
+            evidence: tasty_net_transport::TooOldEvidence::PortOnlyDiscovery,
+        }
+        .into()),
+        Err(_) => Err(PortDiscoveryError::from(discovery).into()),
     }
 }
 

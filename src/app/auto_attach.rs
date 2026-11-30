@@ -32,7 +32,7 @@ pub(crate) mod test_rig;
 use std::time::Instant;
 
 use tasty_remote_profiles::{Passkeys, RemoteProfiles};
-use tasty_ssh::{self as ssh, PortMode, SshTunnel};
+use tasty_ssh as ssh;
 
 use crate::app::App;
 use crate::model::RemoteBinding;
@@ -40,7 +40,7 @@ use crate::view::ui::View as _;
 use tasty_remote::client_session::SessionState;
 use tasty_remote::outbound::{AutoAttachOutcome, ReconnectSlot};
 use tasty_remote::refusal::RowNoticeKind;
-use tasty_remote::self_instance::{TunnelVerdict, refuse_this_instance_over};
+use tasty_remote::transport::{AttachEndpoint, AttachWay};
 
 pub(crate) use notice::connect_failure_kind;
 
@@ -682,8 +682,8 @@ impl App {
             &target,
             crate::app::attach_client::saved_row::DropSite::OutsideRound,
         ) {
-            if let Ok((tunnel, _)) = outcome.result {
-                self.remote.retire_tunnel(tunnel);
+            if let Ok(endpoint) = outcome.result {
+                self.remote.retire_endpoint(Some(endpoint));
             }
             return;
         }
@@ -695,25 +695,19 @@ impl App {
             is_reconnect,
         } = outcome;
         match result {
-            Ok((tunnel, port)) => {
+            Ok(endpoint) => {
                 self.handle_auto_attach_connected(
                     target,
                     &accepted,
                     remote_ws,
                     is_reconnect,
-                    tunnel,
-                    port,
+                    endpoint,
                 );
             }
             Err(e) => {
+                // SSH 너머의 자기 자신은 여기로 오지 않는다. 연결의 handshake가 판정해 연결 실패
+                // (`self_attach` 거절 사유)로 온다(`connect_failure_kind`).
                 target.fail_run(format!("the attach endpoint could not be resolved: {e:#}"));
-                if let Some(this) = e.downcast_ref::<tasty_remote::self_instance::ThisInstance>() {
-                    tracing::warn!(
-                        "SSH attach 대상이 이 인스턴스 자신이라 거절했다 (row {row:?}, remote ws {remote_ws}, reconnect={is_reconnect})"
-                    );
-                    self.record_self_refusal(&accepted, remote_ws, is_reconnect, this.port, true);
-                    return;
-                }
                 tracing::warn!(
                     "attach 엔드포인트 해석 실패 (row {row:?}, remote ws {remote_ws}, reconnect={is_reconnect}): {e}"
                 );
@@ -739,14 +733,13 @@ impl App {
         accepted: &tasty_remote::outbound::AttemptRecord,
         remote_ws: u32,
         is_reconnect: bool,
-        tunnel: Option<SshTunnel>,
-        port: u16,
+        endpoint: AttachEndpoint,
     ) {
         let row = accepted.row;
         let run = target.clone();
-        // 자기 포트는 debug·release 모두 연결을 시도하기 전에 거절한다.
-        let Some(attach_result) = self.queue_endpoint_mirror(target, port, remote_ws, tunnel)
-        else {
+        let port = endpoint.port();
+        // 자기 포트는 debug·release 모두 연결을 시도하기 전에 거절한다(직접 포트만 해당한다).
+        let Some(attach_result) = self.queue_endpoint_mirror(target, remote_ws, endpoint) else {
             run.fail_run(format!("attach target port {port} is this instance"));
             self.record_self_refusal(accepted, remote_ws, is_reconnect, port, false);
             return;
@@ -825,11 +818,12 @@ impl App {
     }
 
     /// 재연결 실패는 지수 백오프로 다시 시도한다. 다른 곳에서 사용 중이거나 원격 workspace가 없거나
-    /// mirror 체인이거나 상대 Tasty와 호환되지 않으면 다시 시도해도 같은 거절이므로 바로 끊긴 행으로
-    /// 두고 이유를 남긴다.
+    /// mirror 체인이거나 상대가 이 인스턴스 자신이거나 상대 Tasty와 호환되지 않거나, SSH 포트 발견과
+    /// 터널이 다른 대상에 닿으면(대상 불일치) 다시 시도해도 같은 거절이므로 바로 끊긴 행으로 두고 이유를
+    /// 남긴다.
     pub(super) fn on_reconnect_attempt_failed(&mut self, row: u32, err: &anyhow::Error) {
         let permanent = connect_failure_kind(&err.to_string()).or_else(|| {
-            tasty_ipc::remote_link::is_incompatible(err).then_some(RowNoticeKind::Incompatible)
+            tasty_ipc::remote_link::is_permanent(err).then(|| notice::resolve_failure_kind(err))
         });
         if let Some(kind) = permanent {
             if let Some(binding) = self.saved_row_binding(row) {
@@ -859,34 +853,25 @@ impl App {
     }
 }
 
-/// 워커 스레드에서 프로필과 SSH 터널 또는 loopback 포트를 준비한다.
+/// 워커 스레드에서 프로필의 attach 끝점을 연다. loopback 프로필은 그 포트, 그 밖은 SSH 전송이 연
+/// 연결(레코드 발견·포트 발견과 터널의 대상 일치 확인·터널·첫 채널)이다. 상대가 이 인스턴스 자신인지는
+/// 연결의 handshake가 판정한다. 시도가 취소되면 SSH 작업이 멈추고, 연 끝점은 이 스레드에서 놓는다.
 fn resolve_endpoint_bound(
     profile: &str,
     attempt: &tasty_remote::outbound::AttemptToken,
-) -> anyhow::Result<(Option<SshTunnel>, u16)> {
-    resolve_endpoint_bound_with(attempt, || resolve_endpoint(profile))
-}
-
-/// 해석 함수를 받아 취소 등록·자기 판정을 붙인다. 자기 판정이 원격 포트의 리스너 없음으로 끊기면
-/// 그 판정을 오류에 붙인다. 시험은 SSH 없이 해석 결과를 넣는다.
-fn resolve_endpoint_bound_with<T: TunnelVerdict>(
-    attempt: &tasty_remote::outbound::AttemptToken,
-    resolve: impl FnOnce() -> anyhow::Result<(Option<T>, u16)>,
-) -> anyhow::Result<(Option<T>, u16)> {
-    let cancel = tasty_ssh::SshCancel::new();
-    attempt
-        .register_ssh(cancel.clone())
-        .map_err(anyhow::Error::msg)?;
-    let _scope = cancel.scope();
-    let result = resolve()?;
+) -> anyhow::Result<AttachEndpoint> {
     if !attempt.is_active() {
         anyhow::bail!("remote endpoint attempt cancelled");
     }
-    refuse_this_instance_over(result.0.as_ref(), result.1, Some(attempt))?;
-    Ok(result)
+    let endpoint = resolve_attach_way(profile)?.open(attempt.link_cancel())?;
+    if !attempt.is_active() {
+        anyhow::bail!("remote endpoint attempt cancelled");
+    }
+    Ok(endpoint)
 }
 
-fn resolve_endpoint(profile: &str) -> anyhow::Result<(Option<SshTunnel>, u16)> {
+/// 프로필의 attach 경로. 프로필이 없으면 [`notice::ProfileNotFound`]다.
+fn resolve_attach_way(profile: &str) -> anyhow::Result<AttachWay> {
     let profiles = RemoteProfiles::load();
     let passkeys = Passkeys::load();
     let p = profiles
@@ -894,29 +879,7 @@ fn resolve_endpoint(profile: &str) -> anyhow::Result<(Option<SshTunnel>, u16)> {
         .ok_or_else(|| notice::ProfileNotFound(profile.to_owned()))?;
     let (ssh_target, remote_tasty, port_mode, port_file) =
         ssh::resolve_attach_target(p, &profiles, &passkeys)?;
-
-    if let Some(port) = parse_loopback_port(&ssh_target.destination) {
-        return Ok((None, port));
-    }
-
-    let ssh = ssh::resolve_ssh_path();
-    let mode = PortMode::parse(&port_mode)?;
-    // TASTY_SSH_VERIFY가 설정된 검증 환경에서는 accept-new를 사용한다. 없으면 host key 옵션을
-    // 넘기지 않고 사용자 ssh 설정을 따른다.
-    let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
-    let debug = cfg!(debug_assertions);
-    let record = ssh::discover_remote_record(
-        &ssh,
-        &ssh_target,
-        &remote_tasty,
-        mode,
-        verify,
-        debug,
-        port_file.as_deref(),
-    )?;
-    let tunnel = SshTunnel::establish(&ssh, &ssh_target, &record, verify)?;
-    let local_port = tunnel.local_port;
-    Ok((Some(tunnel), local_port))
+    AttachWay::resolve(ssh_target, &remote_tasty, &port_mode, port_file)
 }
 
 /// 행의 연결 시도·재연결·실패 기록을 모두 지운다. 행이 닫히거나 정리될 때 쓴다.
@@ -940,22 +903,6 @@ pub(crate) fn forget_row_backoff(remote: &mut tasty_remote::outbound::Remote, ro
 
 fn is_reactivation_edge(current: Option<u32>, previous: Option<u32>) -> bool {
     current.is_some() && current != previous
-}
-
-/// `127.0.0.1:PORT` / `localhost:PORT` / `[::1]:PORT` 면 PORT 를 돌려준다(loopback 직결).
-/// 그 외(원격 호스트/alias)는 None → SSH 터널 경로.
-fn parse_loopback_port(dest: &str) -> Option<u16> {
-    let (host, port_str) = if let Some(rest) = dest.strip_prefix("[::1]:") {
-        ("::1", rest)
-    } else {
-        let (h, p) = dest.rsplit_once(':')?;
-        (h, p)
-    };
-    let is_loopback = matches!(host, "127.0.0.1" | "localhost" | "::1");
-    if !is_loopback {
-        return None;
-    }
-    port_str.parse::<u16>().ok()
 }
 
 #[cfg(test)]
@@ -1036,6 +983,7 @@ mod tests {
 
     #[test]
     fn loopback_ports_parsed() {
+        use tasty_remote::browse::parse_loopback_port;
         assert_eq!(parse_loopback_port("127.0.0.1:45123"), Some(45123));
         assert_eq!(parse_loopback_port("localhost:8080"), Some(8080));
         assert_eq!(parse_loopback_port("[::1]:9000"), Some(9000));
@@ -1043,6 +991,7 @@ mod tests {
 
     #[test]
     fn non_loopback_is_none() {
+        use tasty_remote::browse::parse_loopback_port;
         assert_eq!(parse_loopback_port("host"), None);
         assert_eq!(parse_loopback_port("user@host"), None);
         assert_eq!(parse_loopback_port("10.0.0.10:45123"), None);
@@ -1071,24 +1020,6 @@ mod tests {
         assert!(!reconnect_due(Some(&slot), Instant::now()));
     }
 
-    #[test]
-    fn automatic_attach_asks_a_tunnel_peer_and_refuses_this_instance() {
-        let (port, server) = fake_peer::serve_once(
-            serde_json::json!({ "instance_id": tasty_ipc::instance::instance_id() }),
-        );
-        let mut remote = tasty_remote::outbound::Remote::new();
-        let attempt = remote.begin_attempt(None, None).expect("attempt");
-        let error = resolve_endpoint_bound_with(&attempt, || Ok((Some(()), port)))
-            .expect_err("this instance");
-        assert!(server.join().expect("server").contains("\"system.info\""));
-        assert!(
-            error
-                .downcast_ref::<tasty_remote::self_instance::ThisInstance>()
-                .is_some(),
-            "{error}"
-        );
-    }
-
     /// 프로필 파일 해석이 실제로 돌려주는 오류가 거절 안내의 `ProfileMissing` 으로 분류되는지 본다.
     /// 오류를 감싸는 단계가 생기면 안내가 `Unresolved` 로 바뀌어 행 표지와 팝업의 이유가 달라진다.
     #[test]
@@ -1111,49 +1042,6 @@ mod tests {
             "{error}"
         );
         assert!(error.to_string().contains(&name), "{error}");
-    }
-
-    /// 저장 행 연결에서 자기 판정이 원격 포트의 리스너 없음으로 끊기면 그 판정을 오류에 붙인다.
-    #[test]
-    fn a_saved_row_connect_reports_a_missing_remote_listener() {
-        let (port, server) = fake_peer::close_after_request();
-        let mut remote = tasty_remote::outbound::Remote::new();
-        let attempt = remote.begin_attempt(None, None).expect("attempt");
-        let verdict = tasty_ssh::ListenerVerdict::with_observation(4321, true);
-        let error = resolve_endpoint_bound_with(&attempt, || Ok((Some(verdict), port)))
-            .expect_err("dropped");
-        server.join().expect("server");
-        // 맥락으로 붙인 값은 chain()의 원소로는 downcast되지 않고 anyhow::Error에서만 된다.
-        let absent = error.downcast_ref::<tasty_ssh::RemoteListenerAbsent>();
-        assert_eq!(absent.map(|a| a.remote_port), Some(4321), "{error:#}");
-    }
-
-    /// 채널 연결 실패를 보지 못한 끊김은 리스너 없음으로 바꾸지 않고 원래 오류를 남긴다.
-    #[test]
-    fn a_saved_row_connect_keeps_the_original_error_when_a_listener_answered() {
-        let (port, server) = fake_peer::close_after_request();
-        let mut remote = tasty_remote::outbound::Remote::new();
-        let attempt = remote.begin_attempt(None, None).expect("attempt");
-        let verdict = tasty_ssh::ListenerVerdict::with_observation(4321, false);
-        let error = resolve_endpoint_bound_with(&attempt, || Ok((Some(verdict), port)))
-            .expect_err("dropped");
-        server.join().expect("server");
-        assert!(
-            error
-                .downcast_ref::<tasty_ssh::RemoteListenerAbsent>()
-                .is_none(),
-            "{error:#}"
-        );
-    }
-
-    #[test]
-    fn automatic_attach_does_not_ask_a_direct_endpoint() {
-        let mut remote = tasty_remote::outbound::Remote::new();
-        let attempt = remote.begin_attempt(None, None).expect("attempt");
-        // 아무도 듣지 않는 포트라도 터널이 아니면 묻지 않는다.
-        let port = fake_peer::free_port();
-        let resolved = resolve_endpoint_bound_with(&attempt, || Ok((None::<()>, port)));
-        assert_eq!(resolved.expect("direct endpoint").1, port);
     }
 }
 

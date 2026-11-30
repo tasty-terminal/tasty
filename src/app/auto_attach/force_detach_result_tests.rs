@@ -100,7 +100,7 @@ fn an_endpoint_result_after_the_target_was_force_detached_starts_no_connection()
             attempt,
             row: Some(ROW),
             remote_ws: binding().remote_workspace,
-            result: Ok((None, port)),
+            result: Ok(tasty_remote::transport::AttachEndpoint::direct(port, None)),
             is_reconnect: true,
         })
         .unwrap();
@@ -204,7 +204,7 @@ fn deliver_a_ready_endpoint(
         .recv_timeout(Duration::from_secs(10))
         .expect("the endpoint worker reports");
     assert_eq!(outcome.row, Some(ROW));
-    outcome.result = Ok((None, port));
+    outcome.result = Ok(tasty_remote::transport::AttachEndpoint::direct(port, None));
     app.remote.tx.send(outcome).unwrap();
     app.drain_auto_attach_results();
     (home, peer)

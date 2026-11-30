@@ -151,10 +151,24 @@ impl App {
             .mirror_install_target(existing.is_none().then_some(engine), existing, None, true)
             .map_err(|error| error.to_string())?;
         target.user = true;
-        target.profile = profile;
+        target.profile = profile.clone();
+        // 팝업의 조회 터널은 팝업 몫이라 넘기지 않고 놓는다. SSH 대상은 연결 worker가 같은 프로필로
+        // attach 경로(SSH 전송)를 연다. loopback 대상은 그 포트에 바로 붙는다.
         let (port, tunnel) = self.remote.take_browser_connection(id)?;
+        let over_ssh = tunnel.is_some();
+        self.remote.retire_tunnel(tunnel);
         self.state.remote_browsers.remove(&id);
-        self.queue_browser_mirror(target, port, workspace, tunnel)
+        let endpoint = match (over_ssh, profile) {
+            (false, _) => None,
+            (true, Some(profile)) => {
+                Some(tasty_remote::transport::AttachEndpoint::profile(profile))
+            }
+            (true, None) => return Err("remote browser has no profile".into()),
+        };
+        let port = endpoint
+            .as_ref()
+            .map_or(port, tasty_remote::transport::AttachEndpoint::port);
+        self.queue_browser_mirror(target, port, workspace, endpoint)
             .map_err(|error| error.to_string())
     }
 

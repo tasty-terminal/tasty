@@ -3,6 +3,8 @@ use super::client_session::AttachClientSession;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use tasty_ssh::{Backoff, SshTunnel};
+
+use crate::transport::AttachEndpoint;
 /// 실패한 재연결의 다음 시도 시각과 누적 횟수. 첫 시도는 슬롯 없이 즉시 수행한다.
 pub struct ReconnectSlot {
     pub backoff: Backoff,
@@ -20,7 +22,8 @@ pub struct AutoAttachOutcome {
     /// 연결할 저장된 원격 행 ID. 행 없는 수동 요청은 None이며 중복 방지 집합에 넣지 않는다.
     pub row: Option<u32>,
     pub remote_ws: u32,
-    pub result: anyhow::Result<(Option<SshTunnel>, u16)>,
+    /// 붙을 끝점. SSH 경로면 라이브러리가 연 연결(터널과 아직 쓰지 않은 첫 채널)이다.
+    pub result: anyhow::Result<AttachEndpoint>,
     /// 신규 mirror 생성 대신 기존 세션 재연결과 실패 시 백오프 갱신을 수행할지 구별한다.
     pub is_reconnect: bool,
 }
@@ -373,9 +376,15 @@ impl Remote {
             self.track_workers(crate::transport::retire_tunnel(tunnel));
         }
     }
+    /// 쓰지 않는 attach 끝점을 회수 스레드에서 놓는다(SSH 터널 종료를 UI 스레드에서 기다리지 않는다).
+    pub fn retire_endpoint(&mut self, endpoint: Option<AttachEndpoint>) {
+        if let Some(endpoint) = endpoint {
+            self.track_workers(crate::transport::retire_endpoint(endpoint));
+        }
+    }
     pub fn discard_endpoint_outcome(&mut self, outcome: AutoAttachOutcome) {
-        if let Ok((tunnel, _)) = outcome.result {
-            self.retire_tunnel(tunnel);
+        if let Ok(endpoint) = outcome.result {
+            self.retire_endpoint(Some(endpoint));
         }
     }
     pub fn begin_shutdown(&mut self) {
@@ -407,7 +416,7 @@ impl Remote {
         }
         if self.retirements.iter().all(|receipt| receipt.is_done()) {
             // Acquire of every joined receipt follows the worker's final send. Drain once more
-            // after that observation so Joined also releases the final owned SSH tunnel outcome.
+            // after that observation so Joined also releases the final owned SSH endpoint outcome.
             while let Ok(outcome) = self.rx.try_recv() {
                 self.discard_endpoint_outcome(outcome);
             }

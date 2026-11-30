@@ -18,35 +18,217 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tasty_ipc::client::{LinkHold, StreamConnection, StreamWriter};
 use tasty_ipc::connection_record::ConnectionToken;
-use tasty_ipc::remote_link::{self, AttachTarget, ChannelReader};
+use tasty_ipc::remote_link::{self, AttachTarget, ChannelReader, Connection, Endpoint, RawChannel};
 use tasty_ipc::stream::{self, StreamControl, StreamTag};
 
-/// 붙을 곳: 127.0.0.1의 포트(SSH 터널 로컬 포트나 직접 포트)와 그 너머 인스턴스의 연결 토큰.
-#[derive(Clone)]
+/// 붙을 곳: 라이브러리 끝점과, 있으면 아직 쓰지 않은 첫 채널.
+///
+/// - 직접 포트(loopback 프로필·이미 포워딩한 포트): 127.0.0.1의 그 포트와 레코드 토큰. 토큰은 연결
+///   worker가 handshake 직전에 읽는다([`Self::direct`]).
+/// - SSH: `SshTransport::connect_with`가 연 연결([`tasty_ssh::connect_attach`]). 터널은 끝점과 그 위
+///   채널들이 쥐고, 마지막 것이 놓이면 라이브러리가 회수한다. 터널 로컬 포트는 드러나지 않는다.
+///
+/// 버리면 SSH 터널 회수가 터널 종료를 기다릴 수 있으므로 UI 스레드에서는
+/// [`super::outbound::Remote::retire_endpoint`]로 넘긴다.
 pub struct AttachEndpoint {
-    pub port: u16,
-    pub token: ConnectionToken,
+    route: Route,
+    port: u16,
+}
+
+enum Route {
+    /// 아직 토큰을 읽지 않은 직접 포트. `record`가 있으면 그 레코드 파일, 없으면 알려진 홈에서 찾는다.
+    Port { record: Option<std::path::PathBuf> },
+    /// 아직 열지 않은 SSH 경로. 연결 worker가 handshake 직전에 연다([`AttachWay::deferred`]).
+    Ssh(Box<tasty_ssh::AttachRoute>),
+    /// 아직 풀지 않은 저장 프로필. 연결 worker가 프로필을 읽어 경로를 풀고 연다([`AttachEndpoint::profile`]).
+    Profile(String),
+    /// 끝점과, 있으면 아직 쓰지 않은 첫 채널. 채널은 커서 상자에 담는다(다른 갈래는 작다).
+    Ready {
+        endpoint: Endpoint,
+        first: Option<Box<RawChannel>>,
+    },
 }
 
 impl AttachEndpoint {
-    /// 터널이 있으면 터널이 든 토큰, 없으면(직접 포트) 같은 사용자의 알려진 홈에서 그 포트의 레코드
-    /// 토큰, `record_path`가 있으면 그 레코드 파일의 토큰.
-    pub fn resolve(
-        port: u16,
-        tunnel: Option<&tasty_ssh::SshTunnel>,
-        record_path: Option<&std::path::Path>,
-    ) -> anyhow::Result<Self> {
-        let token = match tunnel {
-            Some(tunnel) => tunnel.token().clone(),
-            None => remote_link::direct_port_token(port, record_path)?,
+    /// 직접 포트. `record_path`가 있으면 그 레코드 파일의 토큰, 없으면 같은 사용자의 알려진 홈에서 그
+    /// 포트의 레코드 토큰을 handshake 직전에 읽는다.
+    pub fn direct(port: u16, record_path: Option<&std::path::Path>) -> Self {
+        Self {
+            route: Route::Port {
+                record: record_path.map(std::path::Path::to_path_buf),
+            },
+            port,
+        }
+    }
+
+    /// 토큰을 아는 직접 포트(시험·도구).
+    pub fn with_token(port: u16, token: ConnectionToken) -> Self {
+        Self::reuse(
+            remote_link::loopback_endpoint(port, token, remote_link::LOCAL_CONNECT_TIMEOUT),
+            port,
+        )
+    }
+
+    /// 저장 프로필의 SSH 경로. 연결 worker가 프로필을 읽고 연다(UI 스레드에서 파일을 읽지 않는다).
+    pub fn profile(profile: String) -> Self {
+        Self {
+            route: Route::Profile(profile),
+            port: SSH_ENDPOINT_PORT,
+        }
+    }
+
+    /// SSH 경로가 연 연결. 첫 채널로 handshake를 한다.
+    pub fn over_ssh(connection: Connection) -> Self {
+        Self {
+            route: Route::Ready {
+                endpoint: connection.endpoint,
+                first: Some(Box::new(connection.channel)),
+            },
+            port: SSH_ENDPOINT_PORT,
+        }
+    }
+
+    /// 이미 연결한 끝점에 다시 붙는다(손실 뒤 재동기화). 새 채널을 연다.
+    pub fn reuse(endpoint: Endpoint, port: u16) -> Self {
+        Self {
+            route: Route::Ready {
+                endpoint,
+                first: None,
+            },
+            port,
+        }
+    }
+
+    /// 직접 포트면 그 포트, SSH면 [`SSH_ENDPOINT_PORT`].
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// SSH 경로가 연 끝점인지. 자기 포트 비교는 직접 포트에만 뜻이 있다.
+    pub fn is_ssh(&self) -> bool {
+        self.port == SSH_ENDPOINT_PORT
+    }
+
+    /// 라이브러리 끝점. 아직 열지 않았으면(토큰을 읽기 전의 직접 포트·SSH 경로) 없다.
+    pub fn endpoint(&self) -> Option<&Endpoint> {
+        match &self.route {
+            Route::Ready { endpoint, .. } => Some(endpoint),
+            Route::Port { .. } | Route::Ssh(_) | Route::Profile(_) => None,
+        }
+    }
+
+    /// 열린 끝점(연결이 쥘 것). 아직 열지 않았으면 없다.
+    fn into_endpoint(self) -> Option<Endpoint> {
+        match self.route {
+            Route::Ready { endpoint, .. } => Some(endpoint),
+            Route::Port { .. } | Route::Ssh(_) | Route::Profile(_) => None,
+        }
+    }
+
+    /// handshake할 연결: 남은 첫 채널, 없으면 끝점에서 새로 연다. 직접 포트는 여기서 토큰을 읽고, 아직
+    /// 열지 않은 SSH 경로는 여기서 연다.
+    fn connection(&mut self, cancel: &remote_link::AttemptCancel) -> anyhow::Result<Connection> {
+        if let Route::Profile(profile) = &self.route {
+            let (target, remote_tasty, port_mode, port_file) =
+                crate::browse::resolve_connection_spec(Some(profile), None, "", "")?;
+            *self = AttachWay::resolve(target, &remote_tasty, &port_mode, port_file)?.deferred();
+        }
+        match &self.route {
+            Route::Port { record } => {
+                let token = remote_link::direct_port_token(self.port, record.as_deref())?;
+                self.route = Route::Ready {
+                    endpoint: remote_link::loopback_endpoint(
+                        self.port,
+                        token,
+                        remote_link::LOCAL_CONNECT_TIMEOUT,
+                    ),
+                    first: None,
+                };
+            }
+            Route::Ssh(route) => {
+                let connection = tasty_ssh::connect_attach(route, cancel)?;
+                self.route = Route::Ready {
+                    endpoint: connection.endpoint,
+                    first: Some(Box::new(connection.channel)),
+                };
+            }
+            Route::Ready { .. } | Route::Profile(_) => {}
+        }
+        let Route::Ready { endpoint, first } = &mut self.route else {
+            unreachable!("the direct port became an endpoint above");
         };
-        Ok(Self { port, token })
+        let channel = match first.take() {
+            Some(channel) => *channel,
+            None => endpoint
+                .connect_more(cancel)
+                .map_err(remote_link::LinkError::from)?,
+        };
+        Ok(Connection {
+            channel,
+            endpoint: endpoint.clone(),
+        })
     }
 }
 
+/// 프로필·대상에서 푼 attach 경로. loopback 대상은 그 포트에 바로 붙고, 그 밖은 SSH로 간다.
+pub enum AttachWay {
+    Loopback(u16),
+    Ssh(Box<tasty_ssh::AttachRoute>),
+}
+
+impl AttachWay {
+    /// 푼 연결 대상(`tasty_ssh::resolve_attach_target`·[`crate::browse::resolve_connection_spec`])의 경로.
+    /// `TASTY_SSH_VERIFY` 검증 환경이면 host key accept-new, 없으면 사용자 ssh 설정을 따른다.
+    pub fn resolve(
+        target: tasty_ssh::SshTarget,
+        remote_tasty: &str,
+        port_mode: &str,
+        port_file: Option<String>,
+    ) -> anyhow::Result<Self> {
+        if let Some(port) = crate::browse::parse_loopback_port(&target.destination) {
+            return Ok(Self::Loopback(port));
+        }
+        Ok(Self::Ssh(Box::new(tasty_ssh::AttachRoute {
+            ssh: tasty_ssh::resolve_ssh_path(),
+            target,
+            remote_tasty: remote_tasty.to_owned(),
+            mode: tasty_ssh::PortMode::parse(port_mode)?,
+            verify: std::env::var("TASTY_SSH_VERIFY").is_ok(),
+            debug: cfg!(debug_assertions),
+            port_file,
+        })))
+    }
+
+    /// 지금 연다. loopback은 직접 포트(토큰은 연결 worker가 읽는다), SSH는 레코드 발견·대상 일치 확인·
+    /// 터널·첫 채널까지([`tasty_ssh::connect_attach`]). 블로킹한다.
+    pub fn open(self, cancel: &remote_link::AttemptCancel) -> anyhow::Result<AttachEndpoint> {
+        match self {
+            Self::Loopback(port) => Ok(AttachEndpoint::direct(port, None)),
+            Self::Ssh(route) => Ok(AttachEndpoint::over_ssh(tasty_ssh::connect_attach(
+                &route, cancel,
+            )?)),
+        }
+    }
+
+    /// 연결 worker가 handshake 직전에 여는 끝점. 실패는 연결 실패로 온다.
+    pub fn deferred(self) -> AttachEndpoint {
+        match self {
+            Self::Loopback(port) => AttachEndpoint::direct(port, None),
+            Self::Ssh(route) => AttachEndpoint {
+                route: Route::Ssh(route),
+                port: SSH_ENDPOINT_PORT,
+            },
+        }
+    }
+}
+
+/// SSH 경로 끝점의 포트 자리. 터널 로컬 포트는 라이브러리 안에 있어 드러나지 않고, 0은 어떤 리스너의
+/// 포트도 아니므로 자기 IPC 포트와 같다고 판정되지 않는다.
+pub const SSH_ENDPOINT_PORT: u16 = 0;
+
 /// workspace attach 링크를 handshake v2로 연다. 시도가 취소되면 라이브러리가 그 채널을 닫는다.
 pub fn attach_handshake(
-    endpoint: &AttachEndpoint,
+    endpoint: &mut AttachEndpoint,
     workspace: u32,
     log_prefix: &str,
     cancel: &super::outbound::AttemptToken,
@@ -56,12 +238,11 @@ pub fn attach_handshake(
         anyhow::bail!(super::outbound::ATTEMPT_RETIRED);
     }
     let config = remote_link::dial_config(remote_link::device_key()?, heartbeat_timeout);
-    let (mut conn, client_id) = StreamConnection::open(
-        &remote_link::loopback_endpoint(
-            endpoint.port,
-            endpoint.token.clone(),
-            remote_link::LOCAL_CONNECT_TIMEOUT,
-        ),
+    let connection = endpoint
+        .connection(cancel.link_cancel())
+        .map_err(|error| super::outbound::retired_or(Some(cancel), error))?;
+    let (mut conn, client_id) = StreamConnection::open_on(
+        connection,
         &config,
         AttachTarget::Workspace(workspace),
         cancel.link_cancel(),
@@ -214,6 +395,14 @@ pub const REJECTED_MIRROR_WORKSPACE: &str = "mirror_workspace";
 
 /// 상대 Tasty와 판이 맞지 않아 연결하지 않은 사유. 다시 시도해도 같다.
 pub const REJECTED_INCOMPATIBLE: &str = "incompatible";
+
+/// 상대가 이 인스턴스 자신이라 연결하지 않은 사유(handshake가 판정). 다시 시도해도 같다.
+pub const REJECTED_SELF: &str = "self_attach";
+
+/// 상대가 이 인스턴스 자신인 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_SELF`]를 읽는다.
+pub fn self_attach_message(error: &anyhow::Error) -> String {
+    format!("{ATTACH_REJECTED}{REJECTED_SELF} ({error})")
+}
 
 /// 판이 맞지 않는 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_INCOMPATIBLE`]을
 /// 읽는다.
@@ -792,7 +981,8 @@ pub struct ConnectionWorkers {
     /// 링크 소유권. 회수 스레드에서 닫고 놓는다(놓으면 라이브러리가 heartbeat를 join한다).
     control: Option<LinkHold>,
     handles: Vec<std::thread::JoinHandle<()>>,
-    tunnel: Option<tasty_ssh::SshTunnel>,
+    /// 연결이 건너온 끝점. SSH 끝점이면 터널 회수가 터널 종료를 기다릴 수 있어 링크 뒤에 회수 스레드에서 놓는다.
+    endpoint: Option<Endpoint>,
     /// 시험 전용: [`Self::close_socket`]이 소켓을 닫은 스레드. 반납 호출이 자기 스레드에서 닫았는지 본다.
     #[cfg(test)]
     closed_at_once: Arc<std::sync::OnceLock<std::thread::ThreadId>>,
@@ -842,7 +1032,7 @@ impl ConnectionWorkers {
             receipt: RetirementReceipt(Arc::new(std::sync::atomic::AtomicU8::new(0))),
             control: Some(control),
             handles,
-            tunnel: None,
+            endpoint: None,
             #[cfg(test)]
             closed_at_once: Arc::default(),
             #[cfg(test)]
@@ -871,8 +1061,9 @@ impl ConnectionWorkers {
     pub fn receipt(&self) -> RetirementReceipt {
         self.receipt.clone()
     }
-    pub(crate) fn retire_tunnel(&mut self, tunnel: Option<tasty_ssh::SshTunnel>) {
-        self.tunnel = tunnel;
+    /// 연결을 버릴 때 끝점을 회수 스레드에 넘긴다. 링크를 놓은 뒤 거기서 놓는다.
+    pub(crate) fn retire_endpoint(&mut self, endpoint: Option<Endpoint>) {
+        self.endpoint = endpoint;
     }
     /// 끊겼다고 판단한 연결의 소켓을 바로 닫는다. 응답이 멈췄던 상대가 돌아오면 이 연결의 끝을 곧바로
     /// 읽고 점유를 놓으므로, 같은 상대에 다시 붙는 새 연결이 already_attached 로 거절되지 않는다.
@@ -897,7 +1088,7 @@ impl Drop for ConnectionWorkers {
             return;
         };
         let handles = std::mem::take(&mut self.handles);
-        let tunnel = self.tunnel.take();
+        let endpoint = self.endpoint.take();
         for handle in &handles {
             handle.thread().unpark();
         }
@@ -927,7 +1118,8 @@ impl Drop for ConnectionWorkers {
             }
             // 링크는 worker가 다 끝난 뒤 이 스레드에서 놓는다(UI 스레드에서 놓지 않는다).
             drop(control);
-            failed |= reap_tunnel(tunnel);
+            // 끝점이 마지막 터널 몫이면 여기서 터널이 끝난다(종료를 기다릴 수 있다).
+            drop(endpoint);
             let end = if failed { RETIRE_FAILED } else { RETIRED };
             let waited = if waited_out { RETIRE_WAITED_OUT } else { 0 };
             receipt.0.store(end | waited, Ordering::Release);
@@ -976,6 +1168,7 @@ pub(crate) fn join_attempt_workers(handles: Vec<std::thread::JoinHandle<()>>) ->
 /// A connected socket and its bounded snapshot tail before the application installs a mirror.
 /// There is no App/View or local engine lookup here.
 pub struct PreparedConnection {
+    /// 직접 포트면 그 포트, SSH 경로면 [`SSH_ENDPOINT_PORT`].
     pub port: u16,
     pub remote_workspace: u32,
     pub client_id: u32,
@@ -989,9 +1182,8 @@ pub struct PreparedConnection {
 impl PreparedConnection {
     pub fn connect(
         cancel: super::outbound::AttemptToken,
-        endpoint: AttachEndpoint,
+        mut endpoint: AttachEndpoint,
         workspace: u32,
-        tunnel: Option<tasty_ssh::SshTunnel>,
         wake: Arc<dyn Fn() + Send + Sync>,
         decode: fn(&[u8]) -> Option<MirrorEvent>,
         heartbeat_timeout: std::time::Duration,
@@ -1016,13 +1208,14 @@ impl PreparedConnection {
             path_syntax,
             html,
         } = attach_handshake(
-            &endpoint,
+            &mut endpoint,
             workspace,
             "remote pending connection",
             &cancel,
             heartbeat_timeout,
         )?;
         let port = endpoint.port;
+        let endpoint = endpoint.into_endpoint();
         let (reader_half, _writer, control) = conn.into_parts();
         let (frame_tx, frame_rx) = super::connection::channel();
         frame_tx.enable_input_receipts(input_acks);
@@ -1086,7 +1279,7 @@ impl PreparedConnection {
                 output,
                 end,
                 frame_tx,
-                tunnel,
+                endpoint,
                 explorer_write,
                 workspace_close,
                 agent_children,
@@ -1128,6 +1321,18 @@ pub(crate) fn retire_tunnel(tunnel: tasty_ssh::SshTunnel) -> RetirementReceipt {
             if failed { RETIRE_FAILED } else { RETIRED },
             Ordering::Release,
         );
+    });
+    receipt
+}
+
+/// 쓰지 않고 버리는 attach 끝점을 별도 스레드에서 놓는다. SSH 끝점이 마지막 터널 몫이면 터널 종료를
+/// 기다릴 수 있어 UI 스레드에서 놓지 않는다.
+pub(crate) fn retire_endpoint(endpoint: AttachEndpoint) -> RetirementReceipt {
+    let receipt = RetirementReceipt(Arc::new(std::sync::atomic::AtomicU8::new(0)));
+    let completed = receipt.clone();
+    std::thread::spawn(move || {
+        drop(endpoint);
+        completed.0.store(RETIRED, Ordering::Release);
     });
     receipt
 }

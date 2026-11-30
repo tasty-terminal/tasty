@@ -386,10 +386,47 @@ pub fn is_incompatible(error: &anyhow::Error) -> bool {
     })
 }
 
-/// anyhow 오류가 다시 걸어도 같은 결과인 거절(비호환 포함)인지.
+/// anyhow 오류가 다시 걸어도 같은 결과인 거절(비호환 포함)인지. 연결 단계 오류(`ConnectError`)는
+/// 라이브러리가 다시 걸 수 없다고 한 것(대상 불일치·자기 자신 등)이 그렇다. 취소는 거절이 아니다.
 pub fn is_permanent(error: &anyhow::Error) -> bool {
     is_incompatible(error)
         || link_error(error).is_some_and(|link| link.class() == FailureClass::Permanent)
+        || error.chain().any(|cause| {
+            cause.downcast_ref::<ConnectError>().is_some_and(|connect| {
+                !connect.is_retryable() && !matches!(connect, ConnectError::Cancelled)
+            })
+        })
+}
+
+/// anyhow 오류 사슬에 든 handshake 오류들. [`LinkError`]에 든 것과 맨 것을 함께 본다.
+fn handshake_errors(error: &anyhow::Error) -> impl Iterator<Item = &HandshakeError> {
+    error.chain().filter_map(|cause| {
+        cause
+            .downcast_ref::<LinkError>()
+            .map(LinkError::handshake_error)
+            .or_else(|| cause.downcast_ref::<HandshakeError>())
+    })
+}
+
+/// anyhow 오류가 상대가 이 인스턴스 자신이라서 끝난 것인지. 거는 쪽이 challenge 뒤 스스로 멈춘 것과
+/// 받는 쪽의 `self_attach` 거절을 모두 본다.
+pub fn is_self_attach(error: &anyhow::Error) -> bool {
+    handshake_errors(error).any(|handshake| {
+        matches!(
+            handshake,
+            HandshakeError::SelfAttach
+                | HandshakeError::Connect(ConnectError::SelfAttach)
+                | HandshakeError::Rejected {
+                    reason: RejectReason::SelfAttach,
+                    ..
+                }
+        )
+    }) || error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<ConnectError>(),
+            Some(ConnectError::SelfAttach)
+        )
+    })
 }
 
 /// 끝점에 attach 링크를 연다. 성공하면 순서 채널은 아직 링크 안에 있다(`take_ordered`).
@@ -400,11 +437,25 @@ pub fn dial_link(
     cancel: &AttemptCancel,
 ) -> Result<Link, LinkError> {
     let channel = endpoint.connect_more(cancel)?;
+    dial_link_on(
+        Connection {
+            channel,
+            endpoint: endpoint.clone(),
+        },
+        config,
+        target,
+        cancel,
+    )
+}
+
+/// 이미 연 첫 채널(`SshTransport::connect_with`의 결과 등)로 attach 링크를 연다.
+pub fn dial_link_on(
+    connection: Connection,
+    config: &DialConfig,
+    target: AttachTarget,
+    cancel: &AttemptCancel,
+) -> Result<Link, LinkError> {
     let ext = target.ext();
-    let connection = Connection {
-        channel,
-        endpoint: endpoint.clone(),
-    };
     Ok(dial_handshake(
         connection,
         config,

@@ -37,6 +37,17 @@ impl StreamConnection {
         Self::from_link(link)
     }
 
+    /// 이미 연 첫 채널로 `target` attach 링크를 연다. [`Self::open`]과 같다.
+    pub fn open_on(
+        connection: remote_link::Connection,
+        config: &DialConfig,
+        target: AttachTarget,
+        cancel: &AttemptCancel,
+    ) -> Result<(Self, u32)> {
+        let link = remote_link::dial_link_on(connection, config, target, cancel)?;
+        Self::from_link(link)
+    }
+
     /// 열린 링크에서 순서 채널을 꺼낸다.
     pub fn from_link(mut link: Link) -> Result<(Self, u32)> {
         let Some((reader, writer)) = link.take_ordered() else {

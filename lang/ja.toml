@@ -2240,7 +2240,6 @@ attached_surface = "サーフェス {} に接続しました (client_id={}, {}x{
 attached_workspace = "ワークスペース {} に接続しました (client_id={}, ターミナル {} 個、プレースホルダー {} 個)"
 port_discovery_failed_retry = "リモートポートの検出に失敗しました: {} — 少し待って再試行します"
 tunnel_failed_retry = "SSH トンネルの接続に失敗しました: {} — 少し待って再試行します"
-tunnel_established = "ssh トンネルを確立しました: 127.0.0.1:{} -> {}:{}"
 disconnected_reconnect = "接続が切断されました。少し待ってから再接続を試みます。"
 send_requires_send_to = "ワークスペースモードで --send を使うには --send-to <surface_id> が必要です。今回の --send は無視します。"
 force_detached = "サーバーが強制的に接続を切断しました"

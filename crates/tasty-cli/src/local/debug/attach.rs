@@ -12,10 +12,7 @@ use crate::local::attach::{
 /// 포트 파일 옆 연결 레코드의 포트와 토큰.
 pub(crate) fn local_point(port_file: Option<&str>) -> Result<AttachPoint> {
     let record = crate::port_file::read_record(port_file)?;
-    Ok(AttachPoint {
-        port: record.port,
-        token: record.token,
-    })
+    Ok(AttachPoint::direct(record.port, record.token))
 }
 
 /// `tasty debug attach <surface>` (로컬 loopback) 진입점. force-detach 는 별도(JSON-RPC).

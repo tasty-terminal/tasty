@@ -375,7 +375,9 @@ pub struct ClientTransport {
     /// 확정된 사유를 읽고, I/O 가능 여부는 `is_ending()`으로 본다.
     pub end: Arc<crate::transport_end::TransportEnd>,
     pub frame_tx: SharedFrameSender,
-    pub tunnel: Option<tasty_ssh::SshTunnel>,
+    /// 이 연결이 건너온 끝점. 재동기화가 같은 끝점에 새 채널을 연다([`crate::transport::AttachEndpoint::reuse`]).
+    /// SSH 끝점이면 터널 몫을 쥐므로, 버릴 때 회수 스레드로 넘긴다.
+    pub endpoint: Option<tasty_ipc::remote_link::Endpoint>,
     /// 서버가 원격 explorer 파일 작업을 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub explorer_write: bool,
     /// 서버가 점유한 workspace 전체 닫기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
@@ -415,10 +417,9 @@ pub struct ClientSessionState {
     pub client_id: u32,
     /// bulk 연결이 기존 점유에 연결할 원격 workspace ID.
     pub remote_workspace: u32,
-    /// bulk 연결도 대화형 attach의 로컬 포트와 SSH 터널을 사용한다.
+    /// 이 연결의 직접 포트. SSH 경로는 [`crate::transport::SSH_ENDPOINT_PORT`]다. 재동기화가 같은
+    /// 끝점에 다시 붙을 때 쓴다(bulk 채널은 attach 링크 아래에서 열린다).
     pub bulk_port: u16,
-    /// 세션이 살아 있는 동안 터널을 유지한다. 직접 loopback 연결은 None.
-    #[allow(dead_code)]
     /// 저장된 원격 행이면 그 행 ID(`local_workspace`와 같다). 에이전트 mirror는 None이다.
     pub saved_row: Option<u32>,
     pub op_seq: u64,
@@ -565,7 +566,7 @@ impl Drop for ClientTransport {
         }) {
             tracing::debug!("remote detach queue already closed: {error}");
         }
-        self.workers.retire_tunnel(self.tunnel.take());
+        self.workers.retire_endpoint(self.endpoint.take());
         self.end.raise(crate::transport_end::EndReason::Lost);
         self.end.settle();
         self.frame_tx.retire();

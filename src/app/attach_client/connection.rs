@@ -27,40 +27,43 @@ use tasty_remote::transport::PreparedConnection;
 
 impl App {
     /// Keep the popup's fixed installation target through the existing user attach guard.
+    /// `endpoint`가 없으면 `port`는 직접 포트다. SSH 경로는 포트 자리가
+    /// [`tasty_remote::transport::SSH_ENDPOINT_PORT`]라 자기 포트 검사에 걸리지 않고, 자기 자신은
+    /// 연결의 handshake가 판정한다.
     pub(crate) fn queue_browser_mirror(
         &mut self,
         target: pending::PendingMirrorInstall,
         port: u16,
         workspace: u32,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        endpoint: Option<tasty_remote::transport::AttachEndpoint>,
     ) -> anyhow::Result<()> {
         let own_port = self.services.own_ipc_port();
-        let mut tunnel = tunnel;
+        let mut endpoint = endpoint;
         let outcome = dispatch_attach(own_port, port, workspace, AttachSource::User, || {
-            self.queue_mirror_connection(target, port, workspace, tunnel.take())
+            self.queue_mirror_connection(target, port, workspace, endpoint.take())
         });
-        self.remote.retire_tunnel(tunnel);
+        self.remote.retire_endpoint(endpoint);
         match outcome {
             Outcome::Connected(result) => result,
             Outcome::RejectedSelf => anyhow::bail!("self attach is not supported"),
         }
     }
 
-    /// IPC `remote.attach`와 자동 attach의 연결도 같은 자기 포트 검사를 거친다.
-    /// 자기 포트면 연결을 시작하지 않고 터널을 정리한 뒤 None을 반환한다.
+    /// IPC `remote.attach`와 자동 attach의 연결도 같은 자기 포트 검사를 거친다(직접 포트만 해당한다).
+    /// 자기 포트면 연결을 시작하지 않고 끝점을 회수 스레드로 넘긴 뒤 None을 반환한다.
     pub(crate) fn queue_endpoint_mirror(
         &mut self,
         target: pending::PendingMirrorInstall,
-        port: u16,
         workspace: u32,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        endpoint: tasty_remote::transport::AttachEndpoint,
     ) -> Option<anyhow::Result<()>> {
         let own_port = self.services.own_ipc_port();
-        let mut tunnel = tunnel;
+        let port = endpoint.port();
+        let mut endpoint = Some(endpoint);
         let outcome = dispatch_attach(own_port, port, workspace, AttachSource::Endpoint, || {
-            self.queue_mirror_connection(target, port, workspace, tunnel.take())
+            self.queue_mirror_connection(target, port, workspace, endpoint.take())
         });
-        self.remote.retire_tunnel(tunnel);
+        self.remote.retire_endpoint(endpoint);
         match outcome {
             Outcome::Connected(result) => Some(result),
             Outcome::RejectedSelf => None,
@@ -249,12 +252,12 @@ impl App {
         &mut self,
         sess_idx: usize,
         port: u16,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        endpoint: Option<tasty_remote::transport::AttachEndpoint>,
     ) -> anyhow::Result<()> {
         let target = match self.mirror_install_target(None, None, Some(sess_idx), false) {
             Ok(target) => target,
             Err(error) => {
-                self.remote.retire_tunnel(tunnel);
+                self.remote.retire_endpoint(endpoint);
                 return Err(error);
             }
         };
@@ -265,7 +268,7 @@ impl App {
             .ok_or_else(|| anyhow::anyhow!("reconnect session missing"))?
             .state
             .remote_workspace;
-        self.queue_mirror_connection(target, port, workspace, tunnel)
+        self.queue_mirror_connection(target, port, workspace, endpoint)
     }
 
     pub(super) fn install_reconnected_mirror(
@@ -438,16 +441,21 @@ impl App {
 
     /// 새 attach snapshot으로 손실 뒤 화면을 재동기화한다. 빠진 출력 이력을 복구하는 것은 아니다.
     pub(super) fn resync_session(&mut self, idx: usize) -> bool {
-        let (port, tunnel, frames, local_workspace) = {
+        // 같은 끝점(SSH면 같은 터널)에 새 채널을 연다. 터널이 끝났으면 그 실패로 끊김이 된다.
+        let (port, endpoint, frames, local_workspace) = {
             let sess = &mut self.remote.sessions[idx];
+            let port = sess.state.bulk_port;
             (
-                sess.state.bulk_port,
-                sess.transport.tunnel.take(),
+                port,
+                sess.transport
+                    .endpoint
+                    .take()
+                    .map(|endpoint| tasty_remote::transport::AttachEndpoint::reuse(endpoint, port)),
                 sess.state.resync_pending.unwrap_or(0),
                 sess.state.local_workspace,
             )
         };
-        match self.reconnect_session(idx, port, tunnel) {
+        match self.reconnect_session(idx, port, endpoint) {
             Ok(()) => {
                 tracing::info!(
                     "gui attach: mirror workspace {local_workspace} 재동기화 준비 대기 — 프레임 {frames} 장 손실 뒤 재attach"

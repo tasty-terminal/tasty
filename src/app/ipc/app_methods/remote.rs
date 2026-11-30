@@ -240,7 +240,7 @@ impl App {
         match target {
             RemoteAttachTarget::Existing(remote_ws) => {
                 if let Err(error) = self.remote.spawn_attempt(attempt.clone(), move || {
-                    let result = resolve_existing_endpoint(&attempt, || conn.resolve_endpoint());
+                    let result = open_attach_endpoint(&conn, &attempt);
                     send_attach_outcome(&tx, &proxy, attempt, remote_ws, result);
                 }) {
                     run.into_iter().for_each(crate::request_runs::forget);
@@ -304,6 +304,18 @@ impl RemoteConnParams {
         tasty_remote::browse::parse_loopback_port(&target.destination)
     }
     /// SSH 접속 준비는 블로킹하므로 워커에서 호출한다.
+    /// attach 경로: loopback 직결이면 그 포트, 아니면 SSH 경로.
+    fn attach_way(&self) -> anyhow::Result<tasty_remote::transport::AttachWay> {
+        let (target, rt, pm, pf) = tasty_remote::browse::resolve_connection_spec(
+            self.profile.as_deref(),
+            self.ssh.as_deref(),
+            &self.remote_tasty,
+            &self.remote_port_mode,
+        )?;
+        tasty_remote::transport::AttachWay::resolve(target, &rt, &pm, pf)
+    }
+
+    /// 새 workspace 생성(JSON-RPC)에 쓰는 터널 또는 loopback 포트.
     fn resolve_endpoint(&self) -> anyhow::Result<(Option<tasty_ssh::SshTunnel>, u16)> {
         let (target, rt, pm, pf) = tasty_remote::browse::resolve_connection_spec(
             self.profile.as_deref(),
@@ -360,13 +372,13 @@ impl RemoteAttachTarget {
     }
 }
 
-/// 결과 채널에 터널을 넘기고 메인 루프를 깨운다. mirror 생성은 이후에 수행한다.
+/// 결과 채널에 attach 끝점을 넘기고 메인 루프를 깨운다. mirror 생성은 이후에 수행한다.
 fn send_attach_outcome(
     tx: &std::sync::mpsc::Sender<tasty_remote::outbound::AutoAttachOutcome>,
     proxy: &winit::event_loop::EventLoopProxy<AppEvent>,
     attempt: tasty_remote::outbound::AttemptToken,
     remote_ws: u32,
-    result: anyhow::Result<(Option<tasty_ssh::SshTunnel>, u16)>,
+    result: anyhow::Result<tasty_remote::transport::AttachEndpoint>,
 ) {
     let outcome = tasty_remote::outbound::AutoAttachOutcome {
         attempt,
@@ -387,15 +399,18 @@ fn send_attach_outcome(
     let _ = proxy.send_event(AppEvent::AutoAttachReady); // event loop 종료 시에만 실패 — 무시
 }
 
-/// 기존 workspace attach의 엔드포인트를 해석하고 SSH 너머의 자기 자신을 거절한다.
-/// 해석은 시험에서 SSH 없이 바꿔 끼울 수 있게 받는다.
-fn resolve_existing_endpoint<T: TunnelVerdict>(
+/// attach 끝점을 워커에서 연다. loopback 직결이면 그 포트, 아니면 SSH 전송이 연 연결(레코드 발견·포트
+/// 발견과 터널의 대상 일치 확인·터널·첫 채널)이다. 상대가 이 인스턴스 자신인지는 연결의 handshake가
+/// 판정한다. 시도가 취소되면 SSH 작업이 멈추고, 연 끝점은 이 워커에서 놓는다.
+fn open_attach_endpoint(
+    conn: &RemoteConnParams,
     attempt: &tasty_remote::outbound::AttemptToken,
-    resolve: impl FnOnce() -> anyhow::Result<(Option<T>, u16)>,
-) -> anyhow::Result<(Option<T>, u16)> {
-    let (tunnel, port) = resolve()?;
-    refuse_this_instance_over(tunnel.as_ref(), port, Some(attempt))?;
-    Ok((tunnel, port))
+) -> anyhow::Result<tasty_remote::transport::AttachEndpoint> {
+    let endpoint = conn.attach_way()?.open(attempt.link_cancel())?;
+    if !attempt.is_active() {
+        anyhow::bail!("remote connection attempt cancelled");
+    }
+    Ok(endpoint)
 }
 
 /// 새 workspace를 만들기 전에 엔드포인트를 준비한다. 실패하면 호출자에게 보낼 응답과
@@ -507,7 +522,10 @@ fn remote_attach_create_worker(
             }),
         ),
     );
-    send_attach_outcome(tx, proxy, attempt, created.id, Ok((tunnel, port)));
+    // 생성에 쓴 터널은 여기서 놓는다. attach는 attach 경로(SSH 전송)로 따로 연다.
+    drop(tunnel);
+    let result = open_attach_endpoint(&conn, &attempt);
+    send_attach_outcome(tx, proxy, attempt, created.id, result);
 }
 
 #[cfg(test)]
@@ -529,29 +547,6 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_workspace_attach_asks_a_tunnel_peer() {
-        let (port, server) = fake_peer::serve_once(this_instance());
-        let (_remote, attempt) = attempt();
-        let error =
-            resolve_existing_endpoint(&attempt, || Ok((Some(()), port))).expect_err("refused");
-        assert!(server.join().expect("server").contains("\"system.info\""));
-        assert!(
-            error
-                .downcast_ref::<tasty_remote::self_instance::ThisInstance>()
-                .is_some(),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn an_existing_workspace_attach_does_not_ask_a_direct_endpoint() {
-        let (_remote, attempt) = attempt();
-        let port = fake_peer::free_port();
-        let resolved = resolve_existing_endpoint(&attempt, || Ok((None::<()>, port)));
-        assert_eq!(resolved.expect("direct endpoint").1, port);
-    }
-
-    #[test]
     fn a_new_workspace_is_refused_with_invalid_params_before_creation() {
         let (port, server) = fake_peer::serve_once(this_instance());
         let (_remote, attempt) = attempt();
@@ -570,26 +565,6 @@ mod tests {
             error.message
         );
         assert_eq!(response.id, rpc_id);
-    }
-
-    fn listener_absent_port(error: &anyhow::Error) -> Option<u16> {
-        // 맥락으로 붙인 값은 chain()의 원소로는 downcast되지 않고 anyhow::Error에서만 된다.
-        error
-            .downcast_ref::<tasty_ssh::RemoteListenerAbsent>()
-            .map(|absent| absent.remote_port)
-    }
-
-    /// 기존 workspace attach에서 자기 인스턴스 검사가 원격 포트의 리스너 없음으로 끊기면 그 판정을
-    /// 오류에 붙인다.
-    #[test]
-    fn an_existing_workspace_attach_reports_a_missing_remote_listener() {
-        let (port, server) = fake_peer::close_after_request();
-        let (_remote, attempt) = attempt();
-        let verdict = tasty_ssh::ListenerVerdict::with_observation(4321, true);
-        let error =
-            resolve_existing_endpoint(&attempt, || Ok((Some(verdict), port))).expect_err("dropped");
-        server.join().expect("server");
-        assert_eq!(listener_absent_port(&error), Some(4321), "{error:#}");
     }
 
     /// 새 workspace attach도 생성 전 자기 인스턴스 검사의 끊김을 리스너 없음으로 응답한다.

@@ -116,7 +116,7 @@ pub(crate) fn serve_attach<T: Send + 'static>(
             _link: link,
         })
     });
-    (AttachEndpoint { port, token }, handle)
+    (AttachEndpoint::with_token(port, token), handle)
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
             .as_ref()
             .is_some_and(|v| v.contains(&VIEWER_CAPABILITY));
         // 선언이 없는 상대의 마지막 읽기는 이쪽이 연결을 버린 EOF 로 끝난다.
-        let (endpoint, peer) = serve_attach(Duration::from_secs(30), move |mut peer| {
+        let (mut endpoint, peer) = serve_attach(Duration::from_secs(30), move |mut peer| {
             let mut descriptor = serde_json::json!({"event":"attached_workspace","name":"remote","tree":null,"surfaces":[{"remote_id":1,"role":"placeholder","kind":"html"}]});
             if let Some(capabilities) = capabilities {
                 descriptor[stream::DESCRIPTOR_CAPABILITIES] = serde_json::json!(capabilities);
@@ -255,7 +255,7 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
         let mut remote = super::super::outbound::Remote::new();
         let token = remote.begin_attempt(None, None).unwrap();
         let handshake = attach_handshake(
-            &endpoint,
+            &mut endpoint,
             1,
             "HTML compatibility test",
             &token,
@@ -274,15 +274,21 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
 /// 설정한 무응답 제한이 handshake 뒤 attach 링크의 읽기 기한으로 걸린다.
 #[test]
 fn the_heartbeat_timeout_is_the_link_read_timeout_after_the_handshake() {
-    let (endpoint, peer) = serve_attach(Duration::from_secs(30), |peer| {
+    let (mut endpoint, peer) = serve_attach(Duration::from_secs(30), |peer| {
         peer.control(&serde_json::json!({"event":"attached_workspace"}));
         peer
     });
     let mut remote = super::super::outbound::Remote::new();
     let token = remote.begin_attempt(None, None).unwrap();
     let configured = Duration::from_secs(17);
-    let handshake =
-        attach_handshake(&endpoint, 1, "heartbeat setting test", &token, configured).unwrap();
+    let handshake = attach_handshake(
+        &mut endpoint,
+        1,
+        "heartbeat setting test",
+        &token,
+        configured,
+    )
+    .unwrap();
     let (reader, _writer, _control) = handshake.conn.into_parts();
     assert_eq!(reader.read_timeout(), configured);
     remote.cancel_attempt(&token);
@@ -746,4 +752,187 @@ fn the_reaper_wait_keeps_the_judgement_that_ended_it() {
 #[test]
 fn the_reaper_wait_ends_early_when_the_workers_are_finished() {
     assert!(!wait_for_workers(|| true, Duration::from_secs(10)));
+}
+
+/// 끝점을 감싸 그것을 놓은 스레드를 남기는 시험 끝점. 채널과 증명은 감싼 끝점의 것이다.
+struct DropWatched {
+    inner: tasty_ipc::remote_link::Endpoint,
+    dropped_on: Arc<std::sync::OnceLock<std::thread::ThreadId>>,
+}
+
+impl tasty_ipc::remote_link::EndpointHandle for DropWatched {
+    fn connect_more(
+        &self,
+        cancel: &tasty_ipc::remote_link::AttemptCancel,
+    ) -> Result<RawChannel, tasty_ipc::remote_link::ConnectError> {
+        self.inner.connect_more(cancel)
+    }
+
+    fn auth(&self) -> Option<tasty_ipc::remote_link::DialAuth> {
+        self.inner.auth()
+    }
+}
+
+impl Drop for DropWatched {
+    fn drop(&mut self) {
+        let _first = self.dropped_on.set(std::thread::current().id());
+    }
+}
+
+/// 연결이 건너온 끝점(SSH 경로에서는 터널 몫)은 시도나 세션 준비가 아니라 연결이 쥔다. 연결이 사는 동안
+/// 놓이지 않고, 연결을 버리면 링크를 놓은 뒤 회수 스레드에서 놓인다(버린 스레드에서 놓지 않는다).
+#[test]
+fn the_endpoint_lives_as_long_as_the_connection_and_is_released_off_the_caller_thread() {
+    let (endpoint, peer) = serve_attach(Duration::from_secs(30), |peer| {
+        peer.control(&serde_json::json!({"event": "attached_workspace", "name": "remote", "tree": null, "surfaces": []}));
+        peer
+    });
+    let dropped_on = Arc::new(std::sync::OnceLock::new());
+    let watched = tasty_ipc::remote_link::Endpoint::new(Arc::new(DropWatched {
+        inner: endpoint.endpoint().expect("a known token").clone(),
+        dropped_on: dropped_on.clone(),
+    }));
+    let port = endpoint.port();
+    drop(endpoint);
+    let _key = test_device_key();
+    let mut remote = crate::outbound::Remote::new();
+    let token = remote.begin_attempt(None, None).unwrap();
+    let prepared = PreparedConnection::connect(
+        token.clone(),
+        AttachEndpoint::reuse(watched, port),
+        3,
+        Arc::new(|| {}),
+        |_| None,
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let peer = peer.join().unwrap();
+    assert!(
+        dropped_on.get().is_none(),
+        "the connection holds its endpoint"
+    );
+    assert!(prepared.transport.endpoint.is_some());
+    let receipt = prepared.transport.workers.receipt();
+    drop(prepared);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !receipt.is_done() {
+        assert!(std::time::Instant::now() < deadline, "retirement timed out");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let released_on = dropped_on
+        .get()
+        .copied()
+        .expect("the endpoint was released");
+    assert_ne!(
+        released_on,
+        std::thread::current().id(),
+        "the caller thread released the endpoint"
+    );
+    remote.cancel_attempt(&token);
+    drop(peer);
+}
+
+/// SSH 경로에서 포트 발견과 터널이 다른 대상에 닿으면(`ssh -G`가 다른 사용자를 낸다) 라이브러리가
+/// 토큰을 보내기 전에 `TargetMismatch`로 끝내고, 그 실패는 다시 걸지 않는 영구 실패로 분류된다.
+#[cfg(unix)]
+#[test]
+fn a_target_mismatch_is_a_permanent_failure() {
+    let dir = std::env::temp_dir().join(format!(
+        "tasty-remote-target-mismatch-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let record = dir.join("record");
+    let script = dir.join("ssh.sh");
+    let line = tasty_ipc::connection_record::ConnectionRecord {
+        port: 45123,
+        token: tasty_ipc::connection_record::ConnectionToken::issue().unwrap(),
+        instance_id: "fake-remote-tasty".into(),
+    }
+    .to_line();
+    // 다중 스레드 시험 프로세스에서 실행 파일의 쓰기 서술자가 열려 있지 않도록 자식 셸로 쓴다.
+    let body = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" -G \"*)\n\
+         case \" $* \" in *\" -N \"*) u=tunnel;; *) u=discovery;; esac\n\
+         printf 'hostname h.example\\nport 22\\nuser %s\\n' \"$u\"; exit 0;;\n\
+         esac\ncat '{}'\n",
+        record.display()
+    );
+    for (path, text, mode) in [
+        (&record, line.as_str(), "600"),
+        (&script, body.as_str(), "700"),
+    ] {
+        let status = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "printf '%s' \"$1\" > \"$2\" && chmod \"$3\" \"$2\"",
+                "sh",
+            ])
+            .args([text, &path.display().to_string(), mode])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let route = tasty_ssh::AttachRoute {
+        ssh: script.clone(),
+        target: tasty_ssh::SshTarget::parse("fake-host"),
+        remote_tasty: "tasty".into(),
+        mode: tasty_ssh::PortMode::FileUnix,
+        verify: false,
+        debug: false,
+        port_file: None,
+    };
+    let error = tasty_ssh::connect_attach(&route, &tasty_ipc::remote_link::AttemptCancel::new())
+        .map(drop)
+        .expect_err("the targets differ");
+    for path in [&record, &script] {
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir(&dir).unwrap();
+    assert!(
+        matches!(
+            error.downcast_ref::<tasty_ipc::remote_link::ConnectError>(),
+            Some(tasty_ipc::remote_link::ConnectError::TargetMismatch { .. })
+        ),
+        "{error:#}"
+    );
+    assert!(tasty_ipc::remote_link::is_permanent(&error), "{error:#}");
+    // 대조: 다시 걸 수 있는 연결 실패는 영구가 아니다.
+    let refused = anyhow::Error::from(tasty_ipc::remote_link::ConnectError::Io(
+        std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
+    ));
+    assert!(!tasty_ipc::remote_link::is_permanent(&refused));
+}
+
+/// loopback 대상은 SSH 없이 그 포트의 직접 끝점이 되고(토큰은 연결 worker가 읽는다), 원격 호스트는
+/// SSH 경로가 된다. 저장 프로필 끝점은 연결 worker가 풀 때까지 SSH 포트 자리라 자기 포트 검사에 걸리지
+/// 않는다.
+#[test]
+fn a_loopback_target_is_a_direct_endpoint_and_a_host_is_an_ssh_route() {
+    let way = AttachWay::resolve(
+        tasty_ssh::SshTarget::parse("127.0.0.1:45123"),
+        "tasty",
+        "auto",
+        None,
+    )
+    .unwrap();
+    let endpoint = way
+        .open(&tasty_ipc::remote_link::AttemptCancel::new())
+        .unwrap();
+    assert_eq!(endpoint.port(), 45123);
+    assert!(!endpoint.is_ssh());
+    assert!(endpoint.endpoint().is_none(), "the token is read later");
+    assert!(matches!(
+        AttachWay::resolve(
+            tasty_ssh::SshTarget::parse("build-eu"),
+            "tasty",
+            "auto",
+            None
+        )
+        .unwrap(),
+        AttachWay::Ssh(_)
+    ));
+    let profile = AttachEndpoint::profile("build-eu".into());
+    assert!(profile.is_ssh());
+    assert_eq!(profile.port(), SSH_ENDPOINT_PORT);
 }

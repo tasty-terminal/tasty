@@ -112,7 +112,7 @@ pub(crate) fn test_session_with_frames(
             output: MirrorOutbox::new(tx.epoch()),
             end: Arc::new(tasty_remote::transport_end::TransportEnd::new()),
             frame_tx: tx,
-            tunnel: None,
+            endpoint: None,
             explorer_write: true,
             workspace_close: true,
             agent_children: true,

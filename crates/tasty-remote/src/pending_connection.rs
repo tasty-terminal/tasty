@@ -1,8 +1,8 @@
 //! Resource ownership while a host waits for its fixed engine's durable logical ID reservation.
 use super::outbound::{AttemptToken, Remote};
 use super::transport::PreparedConnection;
-// This slot transfers the tunnel with Option::take; it does not protect protocol frame writes.
-static TUNNEL_POISON_REPORTED: std::sync::atomic::AtomicBool =
+// This slot transfers the endpoint with Option::take; it does not protect protocol frame writes.
+static ENDPOINT_POISON_REPORTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -17,9 +17,9 @@ pub(crate) struct ConnectionOutcome {
     pub result: Result<PreparedConnection, String>,
 }
 /// 연결이 무엇에 붙는지 — 원격 끝점과 그것을 받을 로컬 자리. 어떻게 붙는지를
-/// 정하는 터널·깨우기·디코더와 달리 이 넷은 대상 하나를 함께 가리킨다.
+/// 정하는 끝점·깨우기·디코더와 달리 이 넷은 대상 하나를 함께 가리킨다.
 pub struct ConnectionTarget {
-    /// 원격 끝점의 포트.
+    /// 직접 포트. 끝점을 함께 넘기면(SSH 경로) 그 끝점의 [`super::transport::AttachEndpoint::port`]다.
     pub port: u16,
     /// 이 연결을 받을 로컬 workspace.
     pub workspace: u32,
@@ -32,26 +32,23 @@ pub struct ConnectionTarget {
 }
 
 /// 첫 attach 연결의 실패를 연결 오류 문구로 바꾼다. 상대 Tasty와 판이 맞지 않으면
-/// [`super::transport::incompatible_message`]로 사유를 남긴다. 터널 너머 원격 포트에 리스너가 없다고
-/// 판정하면 그 안내([`tasty_ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을 뒤에 붙인다.
-fn connect_failure_message(
-    verdict: Option<&tasty_ssh::ListenerVerdict>,
-    error: anyhow::Error,
-) -> String {
+/// [`super::transport::incompatible_message`], 상대가 이 인스턴스 자신이면
+/// [`super::transport::self_attach_message`]로 사유를 남긴다. 라이브러리가 SSH 채널이 닫힌 것을 원격
+/// 포트에 리스너가 없다고 판정했으면 그 안내([`tasty_ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을
+/// 뒤에 붙인다.
+fn connect_failure_message(error: anyhow::Error) -> String {
     if tasty_ipc::remote_link::is_incompatible(&error) {
         return super::transport::incompatible_message(&error);
     }
-    let Some(verdict) = verdict else {
-        return error.to_string();
-    };
-    let error = verdict.explain_failure(error);
-    if error
-        .downcast_ref::<tasty_ssh::RemoteListenerAbsent>()
-        .is_some()
-    {
-        format!("{error:#}")
-    } else {
-        error.to_string()
+    if tasty_ipc::remote_link::is_self_attach(&error) {
+        return super::transport::self_attach_message(&error);
+    }
+    match tasty_ssh::listener_absent_port(&error) {
+        Some(remote_port) => format!(
+            "{:#}",
+            error.context(tasty_ssh::RemoteListenerAbsent { remote_port })
+        ),
+        None => error.to_string(),
     }
 }
 
@@ -59,7 +56,7 @@ impl Remote {
     pub fn queue_connection(
         &mut self,
         target: ConnectionTarget,
-        tunnel: Option<tasty_ssh::SshTunnel>,
+        endpoint: Option<super::transport::AttachEndpoint>,
         wake: std::sync::Arc<dyn Fn() + Send + Sync>,
         decode: fn(&[u8]) -> Option<super::client_session::MirrorEvent>,
         heartbeat_timeout: std::time::Duration,
@@ -72,18 +69,18 @@ impl Remote {
             record,
         } = target;
         if self.pending_connections.len() >= 8 {
-            self.retire_tunnel(tunnel);
+            self.retire_endpoint(endpoint);
             return Err("pending remote connection capacity exhausted".into());
         }
         let ticket = ConnectionTicket(self.next_connection);
         let Some(next) = self.next_connection.checked_add(1) else {
-            self.retire_tunnel(tunnel);
+            self.retire_endpoint(endpoint);
             return Err("connection ticket exhausted".into());
         };
         let token = match self.begin_attempt(row, binding) {
             Ok(token) => token,
             Err(error) => {
-                self.retire_tunnel(tunnel);
+                self.retire_endpoint(endpoint);
                 return Err(error.into());
             }
         };
@@ -93,36 +90,33 @@ impl Remote {
         let tx = self.connection_tx.clone();
         let worker_wake = wake.clone();
         let worker_token = token.clone();
-        // Spawn rejection drops its closure on the caller thread; keep the tunnel recoverable.
-        let tunnel = std::sync::Arc::new(std::sync::Mutex::new(tunnel));
-        let worker_tunnel = tunnel.clone();
+        // Spawn rejection drops its closure on the caller thread; keep the endpoint recoverable.
+        let endpoint = std::sync::Arc::new(std::sync::Mutex::new(endpoint));
+        let worker_endpoint = endpoint.clone();
         if let Err(error) = self.spawn_attempt(token.clone(), move || {
-            let tunnel = worker_tunnel
+            let endpoint = worker_endpoint
                 .lock()
                 .unwrap_or_else(|poison| {
                     tasty_utils::poison::recover_poisoned(
                         poison,
-                        "pending remote connection tunnel",
-                        &TUNNEL_POISON_REPORTED,
+                        "pending remote connection endpoint",
+                        &ENDPOINT_POISON_REPORTED,
                     )
                 })
                 .take();
-            // 터널은 연결 안으로 넘어가므로 실패를 분류할 판정 핸들을 먼저 받아 둔다.
-            let verdict = tunnel.as_ref().map(tasty_ssh::SshTunnel::listener_verdict);
-            let result =
-                super::transport::AttachEndpoint::resolve(port, tunnel.as_ref(), record.as_deref())
-                    .and_then(|endpoint| {
-                        PreparedConnection::connect(
-                            worker_token,
-                            endpoint,
-                            workspace,
-                            tunnel,
-                            worker_wake,
-                            decode,
-                            heartbeat_timeout,
-                        )
-                    })
-                    .map_err(|error| connect_failure_message(verdict.as_ref(), error));
+            // 끝점이 없으면 직접 포트다. 그 포트의 레코드 토큰으로 127.0.0.1에 건다.
+            let endpoint = endpoint.unwrap_or_else(|| {
+                super::transport::AttachEndpoint::direct(port, record.as_deref())
+            });
+            let result = PreparedConnection::connect(
+                worker_token,
+                endpoint,
+                workspace,
+                worker_wake,
+                decode,
+                heartbeat_timeout,
+            )
+            .map_err(connect_failure_message);
             // Deliver cancelled success too: collect_connections tracks the exact I/O retirement
             // receipt before dropping its prepared owner. Shutdown keeps draining this bounded queue.
             if let Err(error) = tx.send(ConnectionOutcome { ticket, result }) {
@@ -131,14 +125,14 @@ impl Remote {
             wake();
         }) {
             self.pending_connections.remove(&ticket);
-            self.retire_tunnel(
-                tunnel
+            self.retire_endpoint(
+                endpoint
                     .lock()
                     .unwrap_or_else(|poison| {
                         tasty_utils::poison::recover_poisoned(
                             poison,
-                            "pending remote connection tunnel",
-                            &TUNNEL_POISON_REPORTED,
+                            "pending remote connection endpoint",
+                            &ENDPOINT_POISON_REPORTED,
                         )
                     })
                     .take(),
@@ -207,6 +201,24 @@ impl Remote {
         let active = self.finish_attempt(&token).is_some();
         active.then_some(*prepared)
     }
+    /// 대기 중인 연결의 시도 번호(`remote.attach` 응답의 `attempt`). 없으면 None이다.
+    pub fn connection_attempt(&self, ticket: ConnectionTicket) -> Option<u64> {
+        self.pending_connections
+            .get(&ticket)
+            .map(|pending| match pending {
+                PendingConnection::Connecting(token)
+                | PendingConnection::Ready(token, _)
+                | PendingConnection::Failed(token, _) => token.id(),
+            })
+    }
+
+    /// 시험용: `ticket`을 `token`의 연결 대기로 둔다. 연결 worker 없이 실패 처리를 잰다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_connecting(&mut self, ticket: ConnectionTicket, token: AttemptToken) {
+        self.pending_connections
+            .insert(ticket, PendingConnection::Connecting(token));
+    }
+
     pub fn cancel_connection(&mut self, ticket: ConnectionTicket) {
         if let Some(pending) = self.pending_connections.remove(&ticket) {
             let token = match &pending {
@@ -224,26 +236,44 @@ impl Remote {
 mod tests {
     use super::*;
 
-    /// 원격 포트에 리스너가 없어 첫 연결이 끊기면 그 안내가 연결 오류에 들어간다. 판정 근거가
-    /// 없거나 터널이 없으면 원래 문구 그대로다.
+    /// 라이브러리가 SSH 채널이 닫힌 것을 리스너 없음으로 판정하면 그 안내가 연결 오류에 들어간다. 그 판정이
+    /// 없으면 원래 문구 그대로다.
     #[test]
     fn a_first_connection_dropped_by_a_missing_listener_says_so() {
+        use tasty_ipc::remote_link::{HandshakeError, LinkError};
         tasty_i18n::init("en");
-        let dropped = || tasty_ssh::connection_closed_error("attach handshake closed");
-        let absent = tasty_ssh::ListenerVerdict::with_observation(4321, true);
-        let message = connect_failure_message(Some(&absent), dropped());
+        let absent = anyhow::Error::new(LinkError::from(HandshakeError::RemoteListenerAbsent(
+            tasty_ssh::LibraryListenerAbsent { remote_port: 4321 },
+        )));
+        let message = connect_failure_message(absent);
         let expected = tasty_ssh::RemoteListenerAbsent { remote_port: 4321 }.to_string();
         assert!(message.starts_with(&expected), "{message}");
-        assert!(message.ends_with("attach handshake closed"), "{message}");
 
-        let present = tasty_ssh::ListenerVerdict::with_observation(4321, false);
+        let closed = anyhow::Error::new(LinkError::from(HandshakeError::PeerClosed));
+        let plain = closed.to_string();
+        assert_eq!(connect_failure_message(closed), plain);
+        assert!(!plain.contains(&expected), "{plain}");
+    }
+
+    /// handshake가 상대를 이 인스턴스 자신으로 판정하면 연결 오류가 self_attach 거절 사유를 싣는다.
+    #[test]
+    fn a_self_attach_handshake_names_the_self_reason() {
+        use tasty_ipc::remote_link::{HandshakeError, LinkError};
+        let message = connect_failure_message(anyhow::Error::new(LinkError::from(
+            HandshakeError::SelfAttach,
+        )));
         assert_eq!(
-            connect_failure_message(Some(&present), dropped()),
-            "attach handshake closed"
+            super::super::transport::attach_rejection_reason(&message),
+            Some(super::super::transport::REJECTED_SELF),
+            "{message}"
         );
+        // 대조: 닫힘은 거절 사유가 없다.
+        let closed = connect_failure_message(anyhow::Error::new(LinkError::from(
+            HandshakeError::PeerClosed,
+        )));
         assert_eq!(
-            connect_failure_message(None, dropped()),
-            "attach handshake closed"
+            super::super::transport::attach_rejection_reason(&closed),
+            None
         );
     }
 }

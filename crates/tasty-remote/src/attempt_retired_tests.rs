@@ -161,13 +161,19 @@ fn silent_peer() -> (u16, std::thread::JoinHandle<()>) {
 
 fn handshake(token: &AttemptToken, port: u16) -> anyhow::Result<()> {
     // 상대는 응답하지 않으므로 토큰은 아무 값이어도 된다.
-    let endpoint = crate::transport::AttachEndpoint {
+    let mut endpoint = crate::transport::AttachEndpoint::with_token(
         port,
-        token: tasty_ipc::connection_record::ConnectionToken::issue().unwrap(),
-    };
+        tasty_ipc::connection_record::ConnectionToken::issue().unwrap(),
+    );
     let _key = crate::transport::tests::test_device_key();
-    crate::transport::attach_handshake(&endpoint, 3, "retired test", token, Duration::from_secs(5))
-        .map(|_| ())
+    crate::transport::attach_handshake(
+        &mut endpoint,
+        3,
+        "retired test",
+        token,
+        Duration::from_secs(5),
+    )
+    .map(|_| ())
 }
 
 /// B-2: 연결을 열기 전에 취소된 시도는 열지 않고 취소 오류로 끝난다. 상대는 연결을 받지 않는다.

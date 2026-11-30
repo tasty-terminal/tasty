@@ -23,7 +23,8 @@ pub struct AttachRefusal {
     /// 연결하려던 저장된 원격 행. 수동 `remote.attach`는 `None`이다.
     pub row_workspace: Option<u32>,
     pub remote_workspace: u32,
-    /// 해석한 연결 포트. loopback 직결이면 이 인스턴스의 IPC 포트이고, SSH 터널이면 터널의 로컬 포트다.
+    /// 해석한 연결 포트. loopback 직결이면 이 인스턴스의 IPC 포트다. SSH면 0이다(터널은 라이브러리
+    /// SSH transport 안에 있어 로컬 포트를 알 수 없다).
     pub port: u16,
     /// SSH 터널 너머의 `instance_id`가 이 프로세스와 같아서 거절했으면 true.
     pub via_ssh: bool,

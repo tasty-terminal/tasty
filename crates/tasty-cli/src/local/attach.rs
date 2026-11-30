@@ -11,6 +11,7 @@ mod stdin;
 use stdin::{StdinEofLatch, StdinSlot, route_stdin_chunk, route_stdin_eof};
 use stdin::{install_sender, stdin_router};
 
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -20,26 +21,59 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use tasty_ipc::client::{StreamConnection, StreamWriter};
 use tasty_ipc::connection_record::ConnectionToken;
-use tasty_ipc::remote_link::{self, AttachTarget, AttemptCancel, ConnectError, HandshakeError};
+use tasty_ipc::remote_link::{
+    self, AttachTarget, AttemptCancel, ConnectError, Connection, Endpoint, HandshakeError,
+    LinkError, RawChannel,
+};
 use tasty_ipc::stream::{self, DEFAULT_LINK_READ_TIMEOUT, StreamControl, StreamFrame, StreamTag};
 use tasty_terminal::Terminal;
 
 use crate::out::outln;
-use crate::ssh::{self, Backoff, PortMode, SshTarget, SshTunnel};
+use crate::ssh::{self, AttachRoute, Backoff, PortMode, SshTarget};
 
-/// attach할 로컬 포트와 그 너머 Tasty의 연결 레코드 토큰.
+/// attach할 끝점. 직접 포트(로컬 loopback)는 그 포트와 연결 레코드 토큰, SSH는 라이브러리가 연
+/// 연결(터널과 아직 쓰지 않은 첫 채널)이다. 터널은 끝점과 그 위 채널이 쥐고, 마지막 것이 놓이면 끝난다.
 pub(crate) struct AttachPoint {
-    pub port: u16,
-    pub token: ConnectionToken,
+    endpoint: Endpoint,
+    /// 첫 링크가 쓸 채널. 쓰면 비고, 다음 링크(손실 뒤 재attach)는 끝점에서 새 채널을 연다.
+    first: Cell<Option<RawChannel>>,
+    /// 직접 포트. 연결 실패 문구에 쓴다. SSH 경로는 로컬 포트가 드러나지 않는다.
+    port: Option<u16>,
 }
 
 impl AttachPoint {
-    /// SSH 터널의 로컬 포트와 터널이 받은 레코드 토큰.
-    fn through(tunnel: &SshTunnel) -> Self {
+    /// 127.0.0.1의 `port`와 그 너머 Tasty의 연결 레코드 토큰.
+    pub(crate) fn direct(port: u16, token: ConnectionToken) -> Self {
         Self {
-            port: tunnel.local_port,
-            token: tunnel.token().clone(),
+            endpoint: remote_link::loopback_endpoint(
+                port,
+                token,
+                remote_link::LOCAL_CONNECT_TIMEOUT,
+            ),
+            first: Cell::new(None),
+            port: Some(port),
         }
+    }
+
+    /// SSH 경로가 연 연결([`ssh::connect_attach`]).
+    fn over_ssh(connection: Connection) -> Self {
+        Self {
+            endpoint: connection.endpoint,
+            first: Cell::new(Some(connection.channel)),
+            port: None,
+        }
+    }
+
+    /// 다음 링크가 handshake할 연결: 남은 첫 채널, 없으면 끝점의 새 채널.
+    fn connection(&self, cancel: &AttemptCancel) -> Result<Connection, LinkError> {
+        let channel = match self.first.take() {
+            Some(channel) => channel,
+            None => self.endpoint.connect_more(cancel)?,
+        };
+        Ok(Connection {
+            channel,
+            endpoint: self.endpoint.clone(),
+        })
     }
 }
 
@@ -64,23 +98,84 @@ pub(crate) fn open_link(
     target: AttachTarget,
 ) -> Result<(StreamConnection, u32)> {
     let config = remote_link::dial_config(remote_link::device_key()?, DEFAULT_LINK_READ_TIMEOUT);
-    let endpoint = remote_link::loopback_endpoint(
-        point.port,
-        point.token.clone(),
-        remote_link::LOCAL_CONNECT_TIMEOUT,
-    );
-    StreamConnection::open(&endpoint, &config, target, &AttemptCancel::new()).map_err(|error| {
-        match remote_link::link_error(&error).map(remote_link::LinkError::handshake_error) {
-            Some(HandshakeError::Connect(ConnectError::Io(io))) => anyhow::anyhow!(
-                "{}",
-                tasty_i18n::t_fmt2(
-                    "cli.request.connect_failed",
-                    &point.port.to_string(),
-                    &io.to_string()
-                )
-            ),
-            _ => error,
-        }
+    let cancel = AttemptCancel::new();
+    point
+        .connection(&cancel)
+        .map_err(anyhow::Error::from)
+        .and_then(|connection| StreamConnection::open_on(connection, &config, target, &cancel))
+        .map_err(|error| {
+            match (
+                point.port,
+                remote_link::link_error(&error).map(LinkError::handshake_error),
+            ) {
+                (Some(port), Some(HandshakeError::Connect(ConnectError::Io(io)))) => {
+                    anyhow::anyhow!(
+                        "{}",
+                        tasty_i18n::t_fmt2(
+                            "cli.request.connect_failed",
+                            &port.to_string(),
+                            &io.to_string()
+                        )
+                    )
+                }
+                _ => error,
+            }
+        })
+}
+
+/// SSH attach 실패를 사용자 문구로 돈다. 라이브러리가 채널이 닫힌 것을 원격 포트에 리스너가 없다고
+/// 판정했으면 그 안내([`ssh::RemoteListenerAbsent`])를 앞에 둔다.
+fn explain_ssh_failure(error: anyhow::Error) -> anyhow::Error {
+    match ssh::listener_absent_port(&error) {
+        Some(remote_port) => error.context(ssh::RemoteListenerAbsent { remote_port }),
+        None => error,
+    }
+}
+
+/// SSH로 원격 Tasty에 첫 채널까지 연다. 판이 맞지 않으면 [`exit_incompatible`]로 끝낸다. 다시 걸어도
+/// 같은 실패(포트 발견과 터널의 대상 불일치·자기 자신)와 재연결을 끈 실패는 오류로 돌려준다. 다시 걸
+/// 실패는 안내를 쓰고 백오프 뒤 `None`이다.
+fn connect_ssh_or_wait(
+    route: &AttachRoute,
+    reconnect: bool,
+    backoff: &mut Backoff,
+) -> Result<Option<AttachPoint>> {
+    let error = match ssh::connect_attach(route, &AttemptCancel::new()) {
+        Ok(connection) => return Ok(Some(AttachPoint::over_ssh(connection))),
+        Err(error) => error,
+    };
+    if remote_link::is_incompatible(&error) {
+        exit_incompatible();
+    }
+    if !reconnect || remote_link::is_permanent(&error) || remote_link::is_self_attach(&error) {
+        return Err(error);
+    }
+    let key = if error.downcast_ref::<ssh::PortDiscoveryError>().is_some() {
+        "cli.attach.port_discovery_failed_retry"
+    } else {
+        "cli.attach.tunnel_failed_retry"
+    };
+    crate::out::errln!("{}", tasty_i18n::t_fmt(key, &error.to_string()));
+    backoff.sleep();
+    Ok(None)
+}
+
+/// SSH attach 경로 설정: ssh 실행 파일, 포트 발견 모드, 검증 환경 여부.
+fn attach_route(
+    target: SshTarget,
+    remote_tasty: &str,
+    port_mode: &str,
+    port_file: Option<&str>,
+) -> Result<AttachRoute> {
+    Ok(AttachRoute {
+        ssh: ssh::resolve_ssh_path(),
+        target,
+        remote_tasty: remote_tasty.to_string(),
+        mode: PortMode::parse(port_mode)?,
+        // 자동 검증 한정 host key accept-new. 변수가 없으면 host key 옵션을 넘기지 않고 사용자 ssh 설정을 따른다.
+        verify: std::env::var("TASTY_SSH_VERIFY").is_ok(),
+        debug: cfg!(debug_assertions),
+        port_file: port_file.map(str::to_string),
     })
 }
 
@@ -144,7 +239,7 @@ fn classify_control(payload: &[u8]) -> ControlSignal {
     ControlSignal::Other
 }
 
-/// loopback 또는 SSH 터널의 로컬 포트에 attach한다. Loss면 다시 연결한다.
+/// loopback 포트나 SSH 연결에 attach한다. Loss면 다시 연결한다.
 /// send는 첫 연결에만 적용해 원격 명령이 중복 실행되지 않게 한다.
 pub(crate) fn run_attach_on_port(
     point: &AttachPoint,
@@ -271,7 +366,7 @@ fn attach_surface_once(
     }
 }
 
-/// 원격 포트를 찾아 SSH 터널로 attach한다. 끊기면 터널과 연결을 다시 만들며
+/// 원격 레코드를 찾아 SSH 터널로 attach한다. 끊기면 터널과 연결을 다시 만들며
 /// --no-reconnect로 재연결을 끌 수 있다. 원격 세션은 서버에 남는다.
 #[allow(clippy::too_many_arguments)]
 pub fn run_attach_ssh(
@@ -285,86 +380,29 @@ pub fn run_attach_ssh(
     raw: bool,
     reconnect: bool,
 ) -> Result<()> {
-    let ssh = ssh::resolve_ssh_path();
-    let dest = target.destination.clone();
-    let mode = PortMode::parse(port_mode)?;
-    // 자동 검증 한정 host key accept-new. 변수가 없으면 host key 옵션을 넘기지 않고 사용자 ssh 설정을 따른다.
-    let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
-    let debug = cfg!(debug_assertions);
-
+    let route = attach_route(target, remote_tasty, port_mode, port_file)?;
     let mut backoff = Backoff::new();
     loop {
-        // ① 원격 포트 발견.
-        let record = match ssh::discover_remote_record(
-            &ssh,
-            &target,
-            remote_tasty,
-            mode,
-            verify,
-            debug,
-            port_file,
-        ) {
-            Ok(record) => record,
-            Err(e) if remote_link::is_incompatible(&e) => exit_incompatible(),
-            Err(e) if reconnect => {
-                crate::out::errln!(
-                    "{}",
-                    tasty_i18n::t_fmt("cli.attach.port_discovery_failed_retry", &e.to_string())
-                );
-                backoff.sleep();
-                continue;
-            }
-            Err(e) => return Err(e),
+        // ① 원격 레코드 발견과 터널, 첫 채널(라이브러리 SSH 전송). 터널은 연결이 쥔다(원격 데몬은 생존).
+        let Some(point) = connect_ssh_or_wait(&route, reconnect, &mut backoff)? else {
+            continue;
         };
-
-        // ② ssh -L 터널 (Drop 시 자식 ssh 자동 kill — 원격 데몬은 생존).
-        let tunnel = match SshTunnel::establish(&ssh, &target, &record, verify) {
-            Ok(t) => t,
-            Err(e) if reconnect => {
-                crate::out::errln!(
-                    "{}",
-                    tasty_i18n::t_fmt("cli.attach.tunnel_failed_retry", &e.to_string())
-                );
-                backoff.sleep();
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        crate::out::errln!(
-            "{}",
-            tasty_i18n::t_args(
-                "cli.attach.tunnel_established",
-                &[
-                    &tunnel.local_port.to_string(),
-                    &dest,
-                    &record.port.to_string()
-                ]
-            )
-        );
         backoff.reset();
 
-        // ③ 단계 4 attach (터널 localport 로). 리스너 판정은 채널을 열기 직전에 받는다.
-        let verdict = tunnel.listener_verdict();
-        let attached = run_attach_on_port(
-            &AttachPoint::through(&tunnel),
-            surface,
-            dump_after,
-            send,
-            raw,
-        );
-        let attached = match attached {
+        // ② attach. 끊긴 첫 채널은 라이브러리가 리스너 판정으로 설명한다.
+        let attached = match run_attach_on_port(&point, surface, dump_after, send, raw) {
             Ok(exit) => exit,
             Err(e) if remote_link::is_incompatible(&e) => {
-                drop(tunnel);
+                drop(point);
                 exit_incompatible();
             }
-            Err(e) => return Err(verdict.explain_failure(e)),
+            Err(e) => return Err(explain_ssh_failure(e)),
         };
         match attached {
             AttachExit::Completed => return Ok(()),
             AttachExit::Disconnected if reconnect => {
                 crate::out::errln!("{}", tasty_i18n::t("cli.attach.disconnected_reconnect"));
-                drop(tunnel); // 자식 ssh kill 후 재수립.
+                drop(point); // 터널을 놓고 다시 연다.
                 backoff.sleep();
                 continue;
             }
@@ -506,82 +544,28 @@ pub fn run_attach_workspace_ssh(
     send_to: Option<u32>,
     reconnect: bool,
 ) -> Result<()> {
-    let ssh = ssh::resolve_ssh_path();
-    let dest = target.destination.clone();
-    let mode = PortMode::parse(port_mode)?;
-    let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
-    let debug = cfg!(debug_assertions);
-
+    let route = attach_route(target, remote_tasty, port_mode, port_file)?;
     let mut backoff = Backoff::new();
     loop {
-        let record = match ssh::discover_remote_record(
-            &ssh,
-            &target,
-            remote_tasty,
-            mode,
-            verify,
-            debug,
-            port_file,
-        ) {
-            Ok(record) => record,
-            Err(e) if remote_link::is_incompatible(&e) => exit_incompatible(),
-            Err(e) if reconnect => {
-                crate::out::errln!(
-                    "{}",
-                    tasty_i18n::t_fmt("cli.attach.port_discovery_failed_retry", &e.to_string())
-                );
-                backoff.sleep();
-                continue;
-            }
-            Err(e) => return Err(e),
+        let Some(point) = connect_ssh_or_wait(&route, reconnect, &mut backoff)? else {
+            continue;
         };
-
-        let tunnel = match SshTunnel::establish(&ssh, &target, &record, verify) {
-            Ok(t) => t,
-            Err(e) if reconnect => {
-                crate::out::errln!(
-                    "{}",
-                    tasty_i18n::t_fmt("cli.attach.tunnel_failed_retry", &e.to_string())
-                );
-                backoff.sleep();
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        crate::out::errln!(
-            "{}",
-            tasty_i18n::t_args(
-                "cli.attach.tunnel_established",
-                &[
-                    &tunnel.local_port.to_string(),
-                    &dest,
-                    &record.port.to_string()
-                ]
-            )
-        );
         backoff.reset();
 
-        let verdict = tunnel.listener_verdict();
-        let attached = run_attach_workspace_on_port(
-            &AttachPoint::through(&tunnel),
-            workspace,
-            dump_after,
-            send,
-            send_to,
-        );
-        let attached = match attached {
-            Ok(exit) => exit,
-            Err(e) if remote_link::is_incompatible(&e) => {
-                drop(tunnel);
-                exit_incompatible();
-            }
-            Err(e) => return Err(verdict.explain_failure(e)),
-        };
+        let attached =
+            match run_attach_workspace_on_port(&point, workspace, dump_after, send, send_to) {
+                Ok(exit) => exit,
+                Err(e) if remote_link::is_incompatible(&e) => {
+                    drop(point);
+                    exit_incompatible();
+                }
+                Err(e) => return Err(explain_ssh_failure(e)),
+            };
         match attached {
             AttachExit::Completed => return Ok(()),
             AttachExit::Disconnected if reconnect => {
                 crate::out::errln!("{}", tasty_i18n::t("cli.attach.disconnected_reconnect"));
-                drop(tunnel);
+                drop(point);
                 backoff.sleep();
                 continue;
             }
