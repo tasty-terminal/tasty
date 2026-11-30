@@ -1,5 +1,8 @@
 //! 터미널 선택 좌표·모드·범위와 텍스트 추출. 렌더러와 뷰가 같은 모델을 사용한다.
 
+mod cells;
+
+pub use cells::{SelectedCells, selected_cells};
 use tasty_type_geometry::rect::PhysicalRect;
 
 /// A point in the terminal grid using absolute row coordinates.
@@ -72,6 +75,15 @@ impl TextSelection {
     /// Returns true if anchor and cursor point to the same cell.
     pub fn is_empty(&self) -> bool {
         self.anchor == self.cursor
+    }
+
+    /// 드래그 중 포인터가 `point`로 옮겨졌다. 시작점이 다른 화면(epoch)에 있으면 그 화면이 사라진 것이라
+    /// 시작점도 포인터로 옮긴다. 같은 화면이면 시작점을 둔다.
+    pub fn drag_to(&mut self, point: SelectionPoint) {
+        if self.anchor.epoch != point.epoch {
+            self.anchor = point;
+        }
+        self.cursor = point;
     }
 }
 
@@ -241,7 +253,7 @@ pub fn extract_selected_text_from_view(
 /// Same heuristic as `Terminal::line_was_soft_wrapped`, applied to the
 /// currently-visible screen surface (where termwiz also fails to set the
 /// `last_cell_was_wrapped` bit because `Surface::print_text` skips it).
-fn screen_line_soft_wrapped(line: &termwiz::surface::line::Line, cols: usize) -> bool {
+pub(crate) fn screen_line_soft_wrapped(line: &termwiz::surface::line::Line, cols: usize) -> bool {
     if cols == 0 {
         return false;
     }
@@ -436,5 +448,27 @@ mod tests {
         let head: String = (b'a'..=b'y').map(|b| b as char).collect();
         let expected = format!("{head}\nA\nB\nC\nD");
         assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn a_drag_keeps_its_start_on_the_same_screen_and_restarts_on_a_new_one() {
+        let screen = term(10, 2);
+        let other = term(10, 2);
+        let at = |t: &Terminal, col| SelectionPoint {
+            epoch: t.content_cut().epoch,
+            col,
+            absolute_row: 0,
+        };
+        let mut sel = TextSelection {
+            anchor: at(&screen, 0),
+            cursor: at(&screen, 0),
+            mode: SelectionMode::Normal,
+            surface_id: 1,
+            dragging: true,
+        };
+        sel.drag_to(at(&screen, 4));
+        assert_eq!((sel.anchor, sel.cursor), (at(&screen, 0), at(&screen, 4)));
+        sel.drag_to(at(&other, 6));
+        assert_eq!((sel.anchor, sel.cursor), (at(&other, 6), at(&other, 6)));
     }
 }
