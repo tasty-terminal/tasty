@@ -427,21 +427,17 @@ fn hiding_a_cover_whose_child_layer_holds_focus_returns_tab_to_the_window() {
     assert!(s.on_side(), "first Tab focused {:?}", s.focused());
 }
 
-/// T-PC-19: Given 좁은 surface 에서 덮지 않고 접힌 채 두 패스 그린 host 팝업(펼치면 창을 덮는다), When 펼친 뒤 빈
-/// 패스 없이 Tab 을 치고 다음 패스를 그리면, Then Tab 은 그 팝업의 접기 버튼으로 가고, 다음 패스(처음 보인 막이가
-/// 본체 위에 선 뒤)의 하한은 본체 Area 라 그 포커스가 남는다. 창 입력칸은 포커스를 얻지 않는다.
-#[test]
-fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
+/// 좁은 surface 에서 덮지 않고 접힌 채 두 패스 그린 host 팝업 `G`(펼치면 창을 덮는다)를 연다.
+fn collapsed_host_cover(
+    s: &mut crate::plugin_bridge::popup_render::cover_floor_tests::Scene,
+) -> PopupInstanceId {
     use crate::adapters::ui::popup::{PopupFit, PopupState};
-    use crate::plugin_bridge::popup_render::cover_floor_tests::{Scene, host_area, host_block};
-    const G: crate::adapters::ui::popup::PopupId = "cover_floor_fold_host";
-    let mut s = Scene::new();
     s.surface = Some(egui::Rect::from_min_size(
         egui::pos2(900.0, 0.0),
         egui::vec2(380.0, 300.0),
     ));
     s.state.popups.register(PopupState::new(
-        G,
+        FOLD_HOST,
         "g",
         egui::vec2(200.0, 100.0),
         PopupScope::Window,
@@ -450,7 +446,7 @@ fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
         .state
         .popups
         .open_request(
-            &OpenRequest::new(G, PopupScope::Surface(s.sid)).focused(),
+            &OpenRequest::new(FOLD_HOST, PopupScope::Surface(s.sid)).focused(),
             true,
         )
         .expect("opens");
@@ -467,6 +463,23 @@ fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
         p.collapsed() && !p.look.covers_scope,
         "drawn collapsed, not covering"
     );
+    iid
+}
+
+const FOLD_HOST: crate::adapters::ui::popup::PopupId = "cover_floor_fold_host";
+
+fn host_fold_button(iid: PopupInstanceId) -> egui::Id {
+    egui::Id::new("popup.collapse_button").with(iid.0)
+}
+
+/// T-PC-19: Given 좁은 surface 에서 덮지 않고 접힌 채 두 패스 그린 host 팝업(펼치면 창을 덮는다), When 펼친 뒤 빈
+/// 패스 없이 Tab 을 치고 다음 패스를 그리면, Then Tab 은 그 팝업의 접기 버튼으로 가고, 다음 패스(처음 보인 막이가
+/// 본체 위에 선 뒤) 시작이 본체를 막이 위로 옮겨 하한은 막이이고 그 포커스가 남는다. 창 입력칸은 포커스를 얻지 않는다.
+#[test]
+fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
+    use crate::plugin_bridge::popup_render::cover_floor_tests::{Scene, host_area, host_block};
+    let mut s = Scene::new();
+    let iid = collapsed_host_cover(&mut s);
     s.state.popups.expand(iid);
     assert!(s.feed(tab()), "Tab reaches egui");
     s.pass();
@@ -474,16 +487,12 @@ fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
     let block_over_body = s.ctx.memory(|m| {
         let at = |l: egui::LayerId| m.layer_ids().position(|x| x == l);
         matches!(
-            (at(host_block(G, iid)), at(host_area(G, iid))),
+            (at(host_block(FOLD_HOST, iid)), at(host_area(FOLD_HOST, iid))),
             (Some(b), Some(a)) if b > a
         )
     });
     let next = s.pass();
-    assert_eq!(
-        first,
-        Some(egui::Id::new("popup.collapse_button").with(iid.0)),
-        "first Tab"
-    );
+    assert_eq!(first, Some(host_fold_button(iid)), "first Tab");
     assert!(
         block_over_body,
         "the first expanded pass puts the new block over the body"
@@ -492,7 +501,94 @@ fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
     assert!(!s.on_side(), "a covered window widget took focus");
     assert_eq!(
         next.start_floor,
-        Some(host_area(G, iid)),
+        Some(host_block(FOLD_HOST, iid)),
         "the floor of the pass after the expand"
     );
+}
+
+/// T-PC-19b: Given 덮지 않고 접힌 채 그린 host 팝업이 등록한 자식 Foreground Area 를 층 순서에 두고, 펼친 패스에
+/// 팝업 층보다 먼저 그리는 창 Foreground Area X 를 처음 그렸다(본체·자식 < X < 막이), When 바로
+/// 다음 입력 몫에 Tab 을 치면, Then 그 패스 시작이 본체를 막이 바로 위로, 자식을 본체 위로 옮겨 X 는 막이 아래라
+/// 입력이 막히고 자식은 입력을 받으며, Tab 은 X 가 아닌 접기 버튼으로 간다. 다음 패스도 X 는 막히고 접기 버튼이
+/// 포커스를 지킨다.
+#[test]
+fn a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass() {
+    use crate::plugin_bridge::popup_render::cover_floor_tests::{Scene, host_area, host_block};
+    let x = egui::Id::new("host_cover_floor_window_area");
+    let x_layer = egui::LayerId::new(egui::Order::Foreground, x);
+    let child = egui::Id::new("host_cover_floor_fold_child");
+    let child_layer = egui::LayerId::new(egui::Order::Foreground, child);
+    let child_allowed = std::cell::RefCell::new(Vec::<bool>::new());
+    let mut s = Scene::new();
+    let iid = collapsed_host_cover(&mut s);
+    let mut draw_child = |ctx: &egui::Context, _: &mut RequestContext| {
+        crate::adapters::ui::popup::child_popup_ids::report_child_popup_id(
+            ctx,
+            iid,
+            "host_cover_floor_fold_child",
+            Some(child),
+        );
+        child_allowed
+            .borrow_mut()
+            .push(ctx.memory(|m| m.allows_interaction(child_layer)));
+        egui::Area::new(child)
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(940.0, 40.0))
+            .show(ctx, |ui| {
+                ui.label("child");
+            });
+    };
+    s.pass_with(&mut draw_child);
+    s.pass_with(&mut draw_child);
+    let (body, block) = (host_area(FOLD_HOST, iid), host_block(FOLD_HOST, iid));
+    s.state.popups.expand(iid);
+    s.window_area = Some(x);
+    s.pass_with(&mut draw_child);
+    let order: Vec<Option<usize>> = s.ctx.memory(|m| {
+        let all: Vec<egui::LayerId> = m.layer_ids().collect();
+        [body, child_layer, x_layer, block]
+            .iter()
+            .map(|l| all.iter().position(|x| x == l))
+            .collect()
+    });
+    assert!(
+        matches!(order[..], [Some(a), Some(c), Some(x), Some(b)] if a < x && c < x && x < b),
+        "대조: the expanded pass puts the window area over the body and the child and under the block: {order:?}"
+    );
+    assert!(s.feed(tab()), "Tab reaches egui");
+    child_allowed.borrow_mut().clear();
+    let transition = s.pass_with(&mut draw_child);
+    let transition_focus = s.focused();
+    let next = s.pass_with(&mut draw_child);
+    assert_eq!(
+        *child_allowed.borrow(),
+        vec![true, true],
+        "the child takes input on (transition, next)"
+    );
+    assert_eq!(transition.start_floor, Some(block), "transition floor");
+    assert_eq!(
+        transition.window_area_allowed,
+        Some(false),
+        "the window area is blocked on the transition pass"
+    );
+    assert_eq!(
+        transition_focus,
+        Some(host_fold_button(iid)),
+        "transition Tab"
+    );
+    assert_ne!(
+        transition_focus, transition.window_area_button,
+        "the window area took Tab"
+    );
+    assert_eq!(
+        next.window_area_allowed,
+        Some(false),
+        "the window area is blocked on the next pass"
+    );
+    assert_eq!(
+        s.focused(),
+        Some(host_fold_button(iid)),
+        "the fold button keeps focus"
+    );
+    assert!(!s.on_side(), "a covered window widget took focus");
 }

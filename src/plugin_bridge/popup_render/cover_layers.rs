@@ -22,8 +22,8 @@ fn block_layer(shell: LayerId) -> LayerId {
     )
 }
 
-/// 창을 덮는 plugin 팝업 인스턴스의 창 하한 경계. 막이와 본체(셸)다. 하한은 막이이고 막이가 셸 위인 패스에는 셸이며,
-/// 덮개가 빠질 때 포커스를 놓을 레이어는 셸이다.
+/// 창을 덮는 plugin 팝업 인스턴스의 창 하한 경계. 막이와 본체(셸)다. 하한은 막이이고, 패스 시작이 셸을 막이 바로
+/// 위로 옮긴다. 덮개가 빠질 때 포커스를 놓을 레이어는 셸이다.
 pub(crate) fn window_cover(instance_id: u64, z_seq: u64) -> WindowCover {
     let shell = shell_layer(instance_id);
     WindowCover {
