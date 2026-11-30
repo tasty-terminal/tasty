@@ -175,18 +175,25 @@ fn the_trash_gets_the_path_the_check_reads() {
         (asked.len(), 0),
         "{report:?}"
     );
+    // `PathBuf` 끼리는 끝 `/` 를 무시하고 같다고 보므로 표기 그대로 견준다.
+    let spelled = |paths: Vec<PathBuf>| -> Vec<std::ffi::OsString> {
+        paths.into_iter().map(PathBuf::into_os_string).collect()
+    };
     let expected: Vec<_> = asked
         .iter()
         .map(|p| canonical.join(p.file_name().expect("a name")))
         .collect();
-    assert_eq!(shared.sent_to_trash(), expected);
+    assert_eq!(spelled(shared.sent_to_trash()), spelled(expected));
 
     let shared = Shared::fixed(Choice::KeepBoth);
     let mut roundabout = root.path().join("sub").join("..").into_os_string();
     roundabout.push("/b.txt");
     let undone = run_undo(&shared, &[copy_of(Path::new(&roundabout))]);
     assert_eq!((undone.done, undone.failed.len()), (1, 0), "{undone:?}");
-    assert_eq!(shared.sent_to_trash(), vec![canonical.join("b.txt")]);
+    assert_eq!(
+        spelled(shared.sent_to_trash()),
+        spelled(vec![canonical.join("b.txt")])
+    );
     assert!(!copy.exists());
 }
 
