@@ -1795,6 +1795,42 @@ fn snapshot_as_vt_clears_modes_the_server_turned_off_on_resync() {
 }
 
 #[test]
+fn snapshot_as_vt_leaves_alt_screen_the_server_left_on_resync() {
+    // 원본이 alt-screen 에서 primary 로 돌아온 뒤의 재동기화: mirror 가 alt surface 에 남으면
+    // 이후 출력과 스크롤이 alt 기준이 된다.
+    let mut server = test_terminal(20, 4);
+    server.process_bytes(b"primary\x1b[?1049h\x1b[Halt-only");
+    let mut mirror = Terminal::new_detached(20, 4);
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert!(mirror.is_alternate_screen());
+
+    server.process_bytes(b"\x1b[?1049l");
+    assert!(!server.is_alternate_screen());
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert!(!mirror.is_alternate_screen(), "mirror leaves alt-screen");
+    assert_eq!(
+        server.screen_text(true),
+        mirror.screen_text(true),
+        "primary content"
+    );
+}
+
+#[test]
+fn snapshot_as_vt_keeps_each_mouse_tracking_bit_on_resync() {
+    // 1000·1002 는 독립 비트다. 원본이 1002 만 끄면 1000 이 남아 Click 이 된다.
+    let mut server = test_terminal(20, 4);
+    server.process_bytes(b"\x1b[?1000h\x1b[?1002h");
+    let mut mirror = Terminal::new_detached(20, 4);
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::CellMotion);
+
+    server.process_bytes(b"\x1b[?1002l");
+    assert_eq!(server.mouse_tracking(), MouseTrackingMode::Click);
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::Click);
+}
+
+#[test]
 fn alive_check_throttled_within_window() {
     let (mut t, mut pty) = test_pty_terminal(80, 24);
     // In-the-past init: the first process() must check immediately.
