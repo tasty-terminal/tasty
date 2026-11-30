@@ -90,6 +90,22 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     assert_eq!(removals, 1, "WebView 를 지우는 새 자리가 생겼다");
 }
 
+/// view 가 없는 surface 의 명시적 새로고침 표지는 생성 시도 전에 쓴다. 재시도 상한·준비 대기로 건너뛰는 프레임에도
+/// 먼저 써야, 나중에 만든 view 의 첫 문서를 다음 판정이 같은 본문으로 보고 한 번 더 만들지 않는다. 쓰는 효과는
+/// `explicit_rebuild::tests` 가 본다.
+#[test]
+fn a_surface_without_a_view_spends_its_explicit_reload_before_creation() {
+    let make = body_of(
+        "src/app/webview_sync/construction.rs",
+        "pub(super) fn create_missing_webviews(",
+    );
+    pos(
+        &make,
+        "if!view.webviews.contains_key(&sid){super::explicit_rebuild::discard_rebuild_request(find_remote_surface(view,engine,sid",
+        "view 없는 surface 의 표지 쓰기",
+    );
+}
+
 /// 미룬 회수의 재판정(`key_focus_retry_due`)은 창마다 대기열 소비 여부와 관계없이 본다. 대기열이 이미 비었다는 조기
 /// 반환 뒤에 두면 retire 나 동기화의 선두 소비가 비운 대기열의 의무가 남는다. 참이면 그 창을 dirty 로 해 동기화를
 /// 한 번 예약한다(외부 다시 그리기를 기다리지 않는다).

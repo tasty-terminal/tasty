@@ -11,7 +11,9 @@ pub(super) fn create_missing_webviews(
     // Create new webviews for Html panels that don't have one yet
     for &sid in all_html_ids {
         if !view.webviews.contains_key(&sid) {
-            super::explicit_rebuild::discard_rebuild_request(view, engine, sid);
+            super::explicit_rebuild::discard_rebuild_request(find_remote_surface(
+                view, engine, sid,
+            ));
             // 재시도 상한에 도달한 surface는 다시 만들지 않는다.
             let attempts = view.webview_create_attempts.get(&sid).copied().unwrap_or(0);
             if !should_attempt_webview(attempts) {
