@@ -286,7 +286,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 
 ### 트리 조회
 
-`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. 보이는 노드는 `runtime::child_graph::visible`이 정한다. 지금 이 함수를 부르는 곳은 `terminal.tree`뿐이고, child 그래프 화면은 아직 이 함수를 쓰지 않는다.
+`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. IPC 요청은 둘 중 하나를 반드시 준다. `terminal.children`처럼 기준을 생략하면 유일한 부모로 대신하는 동작은 없고, 두 명령이 같은 것은 CLI의 `TASTY_SURFACE_ID` 기본값뿐이다. 보이는 노드는 `runtime::child_graph::visible`이 정한다. 지금 이 함수를 부르는 곳은 `terminal.tree`뿐이고, child 그래프 화면은 아직 이 함수를 쓰지 않는다.
 
 - `full_tree`가 없거나 `false`면(`null`은 생략과 같다) 기준에서 root까지의 조상과 기준의 모든 깊이 자손을 낸다. 조상의 다른 자식(형제·삼촌)은 내지 않는다. `true`면 기준의 root 아래 전체를 낸다. 다만 root가 원격 출처 노드(`attach:o<n>`)면 형제를 펼치지 않고, 출처 노드와 기준까지의 경로, 기준의 자손만 낸다. 출처 번호는 client 연결마다 하나라 그 아래 형제가 원격 머신의 서로 다른 부모에 속할 수 있기 때문이다.
 - 부모 관계는 모든 창과 parked 세션의 열린 surface로 판정한다. 다른 창에 열린 부모도 간선이다. 어느 창에도 열려 있지 않은 부모 surface는 registry에 키가 남아 있어도 닫힌 것으로 보고, 그 자식을 root로 둔다. 열려 있지 않은 자식은 내지 않는다. 관계는 요청을 받은 창의 사본에 병합된 범위이고, 판정 필드는 그 창에 열린 자식만 싣는다. 다른 창이 새로 등록한 관계는 요청을 받은 창이 자기 registry를 저장할 때 병합되므로 그 전에는 나오지 않을 수 있다.
