@@ -295,7 +295,7 @@ WiX winget 은 `WIX` env 만 등록(`%WIX%\bin` PATH 추가 안 함) — `build-
 
 release 의 `build-linux-arm64` 는 GitHub 호스트 러너 `ubuntu-24.04-arm` 에서 돈다. 이 러너는 잡마다 새로 만들어져 위의 1회 설치를 둘 곳이 없으므로, 빌드 전에 `scripts/ci-install-linux-build-tools.sh` 를 실행한다. 스크립트는 apt 개발 패키지와 rpm 검사 도구, `rust-toolchain.toml` 의 툴체인, `cargo-deb`·`cargo-generate-rpm`, `linuxdeploy` 를 설치한다. 설치 목록·버전·SHA-256 은 스크립트 머리의 상수가 정본이다.
 
-- 버전: `cargo-deb`·`cargo-generate-rpm` 과 rustup 은 이전 self-hosted ARM64 러너 홈과 같은 버전이다. `linuxdeploy` 는 그 러너가 쓰던 continuous 빌드를 더 받을 수 없어, 받을 수 있는 태그 고정본을 SHA-256 과 함께 쓴다.
+- 버전: `cargo-deb`·`cargo-generate-rpm` 은 이전 self-hosted ARM64 러너 홈과 같은 버전이다. rustup 은 러너 이미지에 있으면 그것을 쓰고, 없을 때만 그 러너와 같은 버전을 SHA-256 을 대조해 설치한다. 툴체인은 어느 쪽이든 `rust-toolchain.toml` 의 것이다. `linuxdeploy` 는 그 러너가 쓰던 continuous 빌드를 더 받을 수 없어, 받을 수 있는 태그 고정본을 SHA-256 과 함께 쓴다.
 - AppImage: 호스트 러너의 FUSE 에 기대지 않도록 `APPIMAGE_EXTRACT_AND_RUN=1` 로 linuxdeploy 를 풀어서 실행한다.
 - 서명 키: 러너 홈이 잡마다 새로 만들어지므로 `ensure-sign-key.sh` 가 매 실행 새 dev 키를 만든다. 산출물은 그 키로 서명하고 공개키를 임베드한다([plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유").
 - `build-linux.sh` 에 도구 의존성을 더하면 이 스크립트에도 더한다. 빠지면 호스트 러너 잡만 실패한다.
