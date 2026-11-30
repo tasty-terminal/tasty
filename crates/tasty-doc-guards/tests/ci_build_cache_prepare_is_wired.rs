@@ -921,12 +921,22 @@ fn a_prepare_step_that_can_be_skipped_or_short_circuited_is_caught() {
 /// R1: 진단 스텝(continue-on-error: true)도 if 표기는 검사한다.
 #[test]
 fn a_diagnostic_step_with_a_block_scalar_if_is_rejected() {
+    let file = "crossplatform-check.yml";
+    let block = "        if: >-\n          ${{ !cancelled() }}\n        continue-on-error: true\n";
     let all = mutated(
-        "crossplatform-check.yml",
+        file,
         "        if: ${{ !cancelled() }}\n        continue-on-error: true\n",
-        "        if: >-\n          ${{ !cancelled() }}\n        continue-on-error: true\n",
+        block,
     );
-    assert_caught(&all, "crossplatform-check.yml:136 지원하지 않는 표기");
+    let (_, text) = all.iter().find(|(name, _)| name == file).expect(file);
+    let at = text
+        .find(block)
+        .expect("the diagnostic step has the mutated if");
+    let line = text[..at].matches('\n').count() + 1;
+    assert_caught(
+        &all,
+        &format!("{file}:{line} 지원하지 않는 표기: if 값이 블록 스칼라다"),
+    );
 }
 
 /// R2: 대상 식의 문자열 리터럴 안 대괄호도 받지 않는다.
