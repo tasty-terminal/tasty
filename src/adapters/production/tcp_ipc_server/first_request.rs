@@ -3,7 +3,7 @@
 //! 첫 줄이 요청이 아닌 연결은 IPC 클라이언트가 아니다. 같은 사용자 권한으로 도는 다른 프로토콜의
 //! 클라이언트(브라우저의 웹 페이지 등)도 loopback 포트에 연결할 수 있으므로, 그런 연결의 뒤따르는 줄을
 //! 요청으로 읽지 않고 아무것도 실행하지 않은 채 닫는다(docs/architecture/ipc-server.md "연결과 신뢰 범위").
-//! 첫 줄 뒤의 해석할 수 없는 줄은 지금처럼 오류만 답하고 연결을 유지한다.
+//! 첫 줄 뒤의 해석할 수 없는 줄은 오류만 답하고 연결을 유지한다.
 
 use super::TcpIpcServer;
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
@@ -38,7 +38,7 @@ pub(super) fn classify(line: &str) -> FirstLine {
 
 /// 줄 끝의 LF 또는 CRLF 하나를 뗀 한 줄 전체가 `메서드 SP 대상 SP HTTP/숫자.숫자` 인가.
 /// 메서드는 RFC 9110 token, 대상은 공백 없는 한 덩어리, 버전은 RFC 9112 형식이다. 메서드 목록이나
-/// 대상의 모양은 제한하지 않는다.
+/// 대상의 모양은 제한하지 않는다. 개행 없이 연결이 끝나 줄 끝이 없는 줄도 같은 모양이면 HTTP 요청줄로 본다.
 pub(super) fn is_http_request_line(line: &str) -> bool {
     let body = line
         .strip_suffix('\n')
