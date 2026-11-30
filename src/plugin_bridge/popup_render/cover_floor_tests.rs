@@ -70,6 +70,8 @@ pub(crate) fn host_block(id: crate::adapters::ui::popup::PopupId, iid: PopupInst
 pub(crate) struct Seen {
     /// 위젯을 그리는 때(패스 시작 보정 뒤) egui 가 읽는 창 하한.
     pub(crate) start_floor: Option<LayerId>,
+    /// 위젯을 그리기 전(패스 시작 보정 뒤)의 egui 포커스. 지난 패스의 예약은 이때 이미 적용돼 있다.
+    pub(crate) start_focus: Option<Id>,
     /// 패스 끝 등록 뒤의 다음 패스 하한.
     pub(crate) end_floor: Option<LayerId>,
     /// plugin 셸 접기 버튼 등록 직후·뒤 창 위젯 등록 전의 egui 포커스.
@@ -225,6 +227,7 @@ impl Scene {
             &mut |_| {},
             |ctx, state| {
                 seen.start_floor = ctx.memory(|m| m.top_modal_layer());
+                seen.start_focus = ctx.memory(|m| m.focused());
                 let take = state.surfaces_take_keys();
                 crate::adapters::ui::popup::body_keys::with_body_keys(ctx, take, || {
                     egui::CentralPanel::default().show(ctx, |ui| {
@@ -404,80 +407,163 @@ fn shift_tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
     );
 }
 
-/// T-PC-2b(기록 행): Given 펼친 plugin 셸(접기 버튼은 하한 위)과 plugin 뒤에 그리는 창 위젯(Middle)이 있다, When
-/// Shift+Tab 을 치면, Then (i) 포커스가 없을 때 그 패스 안 즉시 배정과 (ii) 하한 위 접기 버튼이 포커스일 때 다음 패스
-/// 예약(`id_next_frame`)이 뒤 창 위젯이나 덮인 창 입력칸에 가는지 기록한다. 기대는 둘 다 가지 않음이다. egui 는 역방향
-/// 순회에 지난 관심 위젯을 지금 하한으로 다시 보지 않는다.
-#[test]
-fn shift_tab_after_the_first_cover_pass_keeps_the_late_window_widget_unfocused() {
-    for focused in [false, true] {
-        let mut s = Scene::new();
-        s.late = true;
-        s.settle();
-        s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
-        s.state.popups.expand_plugin(P);
-        s.pass();
-        // (ii) 하한 위 위젯이 포커스면 Shift+Tab 은 그 패스에 바로 옮기지 않고 다음 패스로 예약한다.
-        let before = if focused {
-            let fold = focus_fold_button(&mut s);
-            assert!(fold.is_some(), "Tab reached the fold button");
-            assert!(s.pass().late.is_some(), "the late widget is drawn");
-            assert_eq!(
-                s.focused(),
-                fold,
-                "the fold button keeps focus before Shift+Tab"
-            );
-            fold
-        } else {
-            assert_eq!(s.focused(), None, "no focus before Shift+Tab");
-            None
-        };
-        assert!(s.feed(shift_tab()), "Shift+Tab reaches egui");
-        let first = s.pass();
-        let in_pass_end = s.focused();
-        let second = s.pass();
-        let next_pass = s.focused();
-        assert_eq!(
-            first.start_floor,
-            Some(plugin_block(P)),
-            "focused={focused}: start floor"
-        );
-        assert_eq!(
-            second.start_floor,
-            Some(plugin_block(P)),
-            "focused={focused}: next start floor"
-        );
-        assert!(first.late.is_some(), "the late window widget is drawn");
-        if focused {
-            // 예약 분기: 그 패스 동안 포커스는 접기 버튼에 남고, 예약은 다음 패스 시작에 적용된다.
-            assert_eq!(
-                in_pass_end, before,
-                "the focus stays until the reservation applies"
-            );
-            assert_eq!(next_pass, before, "focused=true: the reserved focus");
-        } else {
-            // 즉시 배정 분기: Shift+Tab 은 그 패스 안 하한 위 펼친 셸의 위젯(접기 버튼)으로 가고 그 뒤 패스에도 그대로다.
-            assert!(
-                first.focus_before_late.is_some() && in_pass_end == first.focus_before_late,
-                "focused=false: Shift+Tab went to {in_pass_end:?}, not the expanded shell ({:?})",
-                first.focus_before_late
-            );
-            assert_eq!(
-                next_pass, in_pass_end,
-                "focused=false: the focus moved on the next pass"
-            );
+/// T-PC-2b 한 갈래에서 본 값.
+struct ShiftTabRun {
+    /// Shift+Tab 직전 포커스(예약 갈래의 접기 버튼).
+    before: Option<Id>,
+    /// 매 패스 마지막에 그린 허용 위젯 `X`(예약 갈래만).
+    x: Option<Id>,
+    first: Seen,
+    second: Seen,
+    in_pass_end: Option<Id>,
+    next_pass: Option<Id>,
+}
+
+/// 하한 아래 창 입력칸인지.
+fn is_side(f: Option<Id>) -> bool {
+    matches!(f, Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B))
+}
+
+/// 예약 갈래: Tab 으로 펼친 셸의 접기 버튼에 포커스를 두고 한 패스 더 그린 뒤 그 포커스를 돌려준다.
+fn focus_the_fold_button_under(
+    s: &mut Scene,
+    mut each: impl FnMut(&Context, &mut crate::state::RequestContext),
+    x: &std::cell::Cell<Option<Id>>,
+) -> Option<Id> {
+    let mut fold = None;
+    for _ in 0..6 {
+        assert!(s.feed(tab()), "Tab reaches egui");
+        s.pass_with(&mut each);
+        if s.focused().is_some_and(|f| Some(f) != x.get()) && !s.on_side() {
+            fold = s.focused();
+            break;
         }
-        for (row, f) in [("pass end", in_pass_end), ("next pass", next_pass)] {
-            assert_ne!(
-                f, first.late,
-                "focused={focused} {row}: the late window widget took focus"
-            );
+    }
+    assert_eq!(fold, Some(fold_button(P)), "Tab reached the fold button");
+    assert!(
+        s.pass_with(&mut each).late.is_some(),
+        "the late widget is drawn"
+    );
+    assert_eq!(
+        s.focused(),
+        fold,
+        "the fold button keeps focus before Shift+Tab"
+    );
+    fold
+}
+
+/// T-PC-2b 장면 하나: 펼친 plugin 셸과 뒤 창 위젯(Middle)을 그리고, `reserved` 면 접기 버튼에 포커스를 둔 뒤(다른
+/// 허용 위젯 `X` 를 매 패스 마지막에 그려 직전 관심 대상으로 둔다) Shift+Tab 을 치고 두 패스를 그린다.
+fn shift_tab_run(reserved: bool) -> ShiftTabRun {
+    const X: &str = "plugin_cover_floor_allowed_last";
+    let mut s = Scene::new();
+    s.late = true;
+    let x = std::cell::Cell::new(None);
+    let mut extra = |ctx: &Context, _: &mut crate::state::RequestContext| {
+        if reserved {
+            egui::Area::new(Id::new(X))
+                .order(Order::Tooltip)
+                .fixed_pos(Pos2::new(1200.0, 860.0))
+                .show(ctx, |ui| x.set(Some(ui.button("x").id)));
         }
+    };
+    for _ in 0..3 {
+        s.pass_with(&mut extra);
+    }
+    s.normalize();
+    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.state.popups.expand_plugin(P);
+    s.pass_with(&mut extra);
+    let before = if reserved {
+        focus_the_fold_button_under(&mut s, &mut extra, &x)
+    } else {
+        assert_eq!(s.focused(), None, "no focus before Shift+Tab");
+        None
+    };
+    assert!(s.feed(shift_tab()), "Shift+Tab reaches egui");
+    let first = s.pass_with(&mut extra);
+    let in_pass_end = s.focused();
+    let second = s.pass_with(&mut extra);
+    let next_pass = s.focused();
+    assert_eq!(first.start_floor, Some(plugin_block(P)), "start floor");
+    assert_eq!(
+        second.start_floor,
+        Some(plugin_block(P)),
+        "next start floor"
+    );
+    assert!(first.late.is_some(), "the late window widget is drawn");
+    ShiftTabRun {
+        before,
+        x: x.get(),
+        first,
+        second,
+        in_pass_end,
+        next_pass,
+    }
+}
+
+/// 세 시점(예약 패스 끝, 다음 패스 위젯 전, 다음 패스 뒤) 모두 뒤 창 위젯·덮인 창 입력칸이 포커스가 아니다.
+fn assert_no_covered_focus(run: &ShiftTabRun) {
+    for (row, f) in [
+        ("pass end", run.in_pass_end),
+        ("next pass start", run.second.start_focus),
+        ("next pass", run.next_pass),
+    ] {
+        assert_ne!(
+            f, run.first.late,
+            "{row}: the late window widget took focus"
+        );
         assert!(
-            !s.on_side(),
-            "focused={focused}: Shift+Tab gave a covered window widget focus"
+            !is_side(f),
+            "{row}: Shift+Tab gave a covered window widget focus"
         );
     }
+}
+
+/// T-PC-2b(i)(기록 행): Given 펼친 plugin 셸(접기 버튼은 하한 위)과 plugin 뒤에 그리는 창 위젯(Middle)이 있고 포커스가
+/// 없다, When Shift+Tab 을 치면, Then 그 패스 안 즉시 배정은 하한 위 펼친 셸의 위젯(접기 버튼)으로 가고 다음 패스에도
+/// 그대로다. 뒤 창 위젯·덮인 창 입력칸은 포커스를 얻지 않는다.
+#[test]
+fn shift_tab_after_the_first_cover_pass_keeps_the_late_window_widget_unfocused() {
+    let run = shift_tab_run(false);
+    assert!(
+        run.first.focus_before_late.is_some() && run.in_pass_end == run.first.focus_before_late,
+        "Shift+Tab went to {:?}, not the expanded shell ({:?})",
+        run.in_pass_end,
+        run.first.focus_before_late
+    );
+    assert_eq!(
+        run.second.start_focus, run.in_pass_end,
+        "the focus before the next pass"
+    );
+    assert_eq!(
+        run.next_pass, run.in_pass_end,
+        "the focus moved on the next pass"
+    );
+    assert_no_covered_focus(&run);
+}
+
+/// T-PC-2b(ii)(기록 행): Given 같은 장면에서 하한 위 접기 버튼이 포커스이고 다른 허용 위젯 `X`(Tooltip 층)를 매 패스
+/// 마지막에 그려 직전 관심 대상이다, When Shift+Tab 을 치면, Then egui 는 다음 패스 예약(`id_next_frame`)을 건다. 예약
+/// 패스 끝의 포커스는 접기 버튼이고, 다음 패스는 위젯을 그리기 전에 이미 `X` 로 예약이 적용돼 있다. 뒤 창 위젯·덮인
+/// 창 입력칸은 포커스를 얻지 않는다. egui 는 역방향 순회에 지난 관심 위젯을 지금 하한으로 다시 보지 않는다.
+#[test]
+fn shift_tab_from_the_fold_button_reserves_the_last_allowed_widget() {
+    let run = shift_tab_run(true);
+    assert!(run.x.is_some(), "X is drawn");
+    assert_eq!(
+        run.in_pass_end, run.before,
+        "the focus stays until the reservation applies"
+    );
+    assert_eq!(
+        run.second.start_focus, run.x,
+        "the reserved focus before any widget of the next pass"
+    );
+    assert_eq!(
+        run.next_pass, run.x,
+        "the reserved focus after the next pass"
+    );
+    assert_no_covered_focus(&run);
 }
 
 /// T-PC-3a: Given passive 로 넣은 plugin Window 덮개를 입력 없는 패스로 처음 그렸다, When 바로 다음 몫에 Tab 을
@@ -505,52 +591,84 @@ fn a_tab_queued_before_a_passive_cover_is_drawn_stays_off_the_window_widgets() {
     let receiver = format!("{:?}", s.input.last_decision());
     assert!(receiver.contains("EguiSurface"), "receiver {receiver}");
     let seen = s.pass();
+    let first_focus = s.focused();
     s.drain();
     assert_eq!(
         seen.start_floor,
         Some(plugin_block(P)),
         "first drawn pass floor"
     );
-    assert!(!s.on_side(), "first pass Tab focused {:?}", s.focused());
+    assert!(
+        !matches!(first_focus, Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B)),
+        "first pass Tab focused {first_focus:?}"
+    );
+    assert!(
+        !s.on_side(),
+        "after the first pass Tab focused {:?}",
+        s.focused()
+    );
     s.press(tab());
     assert!(!s.on_side(), "next pass Tab focused {:?}", s.focused());
 }
 
 /// T-PC-3c: Given 사용자가 plugin Window 덮개를 열어 포커스 노드다(아직 그리지 않았다), When 바로 Tab 을 치면, Then
-/// 그 몫(첫 그리기 몫)의 시작 하한은 plugin 막이고 창 입력칸은 포커스를 얻지 않는다. 이미 있는 Foreground 창 위젯은
-/// 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에 막히는지 기록한다.
+/// 그 몫(첫 그리기 몫)의 시작 하한은 plugin 막이고 창 입력칸은 포커스를 얻지 않는다. 이미 있는 Foreground 창 위젯
+/// (포커스 받는 버튼)이 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에 막히는지, 첫 패스와 둘째 패스 뒤의 실제
+/// 포커스와 함께 기록한다.
 #[test]
 fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
     let mut s = Scene::new();
-    s.settle();
     let fg = LayerId::new(Order::Foreground, Id::new("plugin_cover_floor_status"));
-    let mut allowed = Vec::new();
-    // 상태 막대 같은 Foreground 창 위젯 레이어를 순서에 올린다.
-    s.pass_with(|ctx, _| {
+    let allowed = std::cell::RefCell::new(Vec::<bool>::new());
+    let fg_button = std::cell::Cell::new(None);
+    // 상태 막대 같은 Foreground 창 위젯(포커스 받는 버튼) 레이어를 순서에 올린다.
+    let mut status = |ctx: &Context, _: &mut crate::state::RequestContext| {
+        allowed
+            .borrow_mut()
+            .push(ctx.memory(|m| m.allows_interaction(fg)));
         egui::Area::new(fg.id)
             .order(Order::Foreground)
-            .show(ctx, |ui| {
-                ui.label("status");
-            });
-    });
+            .fixed_pos(Pos2::new(8.0, 860.0))
+            .show(ctx, |ui| fg_button.set(Some(ui.button("status").id)));
+    };
+    for _ in 0..3 {
+        s.pass_with(&mut status);
+    }
+    s.normalize();
+    allowed.borrow_mut().clear();
     s.open_plugin_by_user(P, ABOVE_HOST);
     assert!(s.feed(tab()), "Tab reaches egui");
     let receiver = format!("{:?}", s.input.last_decision());
     assert!(receiver.contains("PluginPopup(42)"), "receiver {receiver}");
-    let first = s.pass_with(|ctx, _| allowed.push(ctx.memory(|m| m.allows_interaction(fg))));
-    s.pass_with(|ctx, _| allowed.push(ctx.memory(|m| m.allows_interaction(fg))));
-    // 기록(알려진 한계): 이미 순서에 있는 Foreground 창 위젯은 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에 막힌다.
+    let first = s.pass_with(&mut status);
+    let first_focus = s.focused();
+    s.pass_with(&mut status);
+    let second_focus = s.focused();
+    assert!(fg_button.get().is_some(), "the status button is drawn");
+    // 기록(알려진 한계): 이미 순서에 있는 Foreground 창 위젯은 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에
+    // 막힌다. 이 장면의 첫 패스 Tab 은 그 버튼이 아닌 다른 위젯에 포커스를 주고, 그 포커스는 둘째 패스 뒤에 없다.
     assert_eq!(
-        allowed,
-        [true, false],
-        "foreground window widget allowed per pass"
+        *allowed.borrow(),
+        vec![true, false],
+        "status allowed per pass"
     );
+    assert!(
+        first_focus.is_some() && first_focus != fg_button.get(),
+        "focus after the first pass {first_focus:?} (status button {:?})",
+        fg_button.get()
+    );
+    assert_eq!(second_focus, None, "focus after the second pass");
     assert_eq!(
         first.start_floor,
         Some(plugin_block(P)),
         "first drawn pass floor"
     );
-    assert!(!s.on_side(), "Tab focused {:?}", s.focused());
+    for f in [first_focus, second_focus] {
+        assert!(
+            !matches!(f, Some(f) if f == Id::new(SIDE_A) || f == Id::new(SIDE_B)),
+            "Tab focused a covered window input {f:?}"
+        );
+    }
 }
 
 /// T-PC-6: Given 보이는 surface 의 plugin Surface 덮개만 있다, When Tab 을 치면, Then 막이는 그려지지만 창 하한은
