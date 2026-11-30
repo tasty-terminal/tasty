@@ -391,7 +391,7 @@ pub(crate) enum Reason {
     RemoveCancelled,
     /// 사본 경로가 링크·마운트·하드링크로 원본과 같은 파일을 가리켜 원본을 지우지 않았다.
     SameAsCopy,
-    /// 휴지통 호출은 성공을 돌려줬는데 항목이 그 자리에 그대로 있다(`left_behind`).
+    /// 휴지통 호출은 성공을 돌려줬는데 항목이 그 자리에 그대로 있다(`os_trash::left_behind`).
     StillThere,
 }
 
@@ -1037,9 +1037,9 @@ pub(crate) fn run_trash(shared: &Shared, paths: &[PathBuf]) -> Report {
             break;
         }
         shared.set_current(path);
-        let before = trash_identity(path);
+        let before = os_trash::identity(path);
         match os_trash::send(shared, path) {
-            Ok(()) if left_behind(path, before) => report.failed.push(Failure {
+            Ok(()) if os_trash::left_behind(before) => report.failed.push(Failure {
                 path: path.clone(),
                 reason: Reason::StillThere,
             }),
@@ -1059,28 +1059,6 @@ pub(crate) fn run_trash(shared: &Shared, paths: &[PathBuf]) -> Report {
     report.trash_unavailable =
         report.done == 0 && !report.failed.is_empty() && refused == report.failed.len();
     report
-}
-
-/// 휴지통에 보내기 전 항목(링크면 링크 자신)의 식별자. 남았는지 다시 볼 OS 가 아니거나 읽지 못하면 None.
-fn trash_identity(path: &Path) -> Option<leftover::FileId> {
-    if !(cfg!(target_os = "macos") || cfg!(test)) {
-        return None;
-    }
-    let meta = path.symlink_metadata().ok()?;
-    leftover::FileId::read(path, &meta).ok()
-}
-
-/// 휴지통 호출이 성공을 돌려줬는데 보내기 전의 그 항목이 그 자리에 그대로 있는가. macOS 의 `trash`
-/// 크레이트는 Finder 에 보내는 `osascript` 가 0 으로 끝나면 항목을 다시 보지 않고 성공으로 돌려준다.
-/// 그 자리에 다른 항목이 새로 생겼거나, 앞뒤 어느 쪽이든 식별자를 읽지 못하면 성공을 믿는다. 다른 OS 의
-/// 성공은 그대로 믿고(`trash_identity` 가 None), 시험 빌드는 대역으로 이 판정을 잰다.
-fn left_behind(path: &Path, before: Option<leftover::FileId>) -> bool {
-    let Some(before) = before else {
-        return false;
-    };
-    path.symlink_metadata()
-        .and_then(|meta| leftover::FileId::read(path, &meta))
-        .is_ok_and(|now| now == before)
 }
 
 /// 항목은 읽을 수 있는데 휴지통이 받지 않았는가. 없는 항목·권한 문제는 휴지통 탓이 아니다.
@@ -1109,9 +1087,9 @@ pub(crate) fn run_undo(shared: &Shared, steps: &[UndoStep]) -> Report {
                 let result = match super::named::blocked(step) {
                     Some(reason) => Err(reason),
                     None => {
-                        let before = trash_identity(path);
+                        let before = os_trash::identity(path);
                         match os_trash::send(shared, path) {
-                            Ok(()) if left_behind(path, before) => Err(Reason::StillThere),
+                            Ok(()) if os_trash::left_behind(before) => Err(Reason::StillThere),
                             sent => sent.map_err(|e| Reason::Os(e.to_string())),
                         }
                     }

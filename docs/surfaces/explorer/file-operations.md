@@ -104,7 +104,7 @@ Windows에서 파일 식별 유틸리티·IPC publication과 Explorer 선택·HT
 
 | 규칙 | 현재 동작 | 구현 |
 |---|---|---|
-| 지우기는 휴지통으로 | 휴지통 이동만 있고 영구 삭제 작업은 없다. 휴지통이 항목을 받지 않아도 영구 삭제로 대신하지 않는다. 그 드라이브에 휴지통이 없으면 아무것도 지우지 않고 그 사실을 카드로 알린다. macOS 에서는 휴지통 호출(Finder)이 성공을 돌려줘도 보낸 항목이 그 자리에 그대로 남았으면 보낸 것으로 세지 않고 실패로 알린다. 그 자리에 다른 항목이 새로 생긴 경우는 성공이다. 복사·새 폴더·새 파일 되돌리기도 같고, 그 되돌리기는 다시 실행 목록에 오르지 않는다. 원격 server 는 이 사유를 옛 client 도 읽도록 server 언어 문구의 OS 오류로 보낸다 | `job::run_trash`, `job::left_behind`, `remote::for_older_clients`, `OpKind`(`Copy`·`Move`·`Trash`·`Undo`) |
+| 지우기는 휴지통으로 | 휴지통 이동만 있고 영구 삭제 작업은 없다. 휴지통이 항목을 받지 않아도 영구 삭제로 대신하지 않는다. 그 드라이브에 휴지통이 없으면 아무것도 지우지 않고 그 사실을 카드로 알린다. macOS 에서는 휴지통 호출(Finder)이 성공을 돌려줘도 보낸 항목이 그 자리에 그대로 남았으면 보낸 것으로 세지 않고 실패로 알린다. 그 자리에 다른 항목이 새로 생긴 경우는 성공이다. 복사·새 폴더·새 파일 되돌리기도 같고, 그 되돌리기는 다시 실행 목록에 오르지 않는다. 원격 server 는 이 사유를 옛 client 도 읽도록 server 언어 문구의 OS 오류로 보낸다 | `job::run_trash`, `os_trash::left_behind`, `remote::for_older_clients`, `OpKind`(`Copy`·`Move`·`Trash`·`Undo`) |
 | 이름 충돌의 선택지 | Keep both(기본)·Skip·Replace(파일끼리만)·Cancel the rest 중에서 고르고, "Do this for the other n conflicts" 로 남은 충돌에 같은 답을 쓴다. 폴더는 Replace 하지 않고 다시 묻는다 ([작업 실행](#작업-실행--진행충돌결과)) | `job::Choice`, 충돌 popup `src/adapters/ui/popup/explorer_conflict.rs` |
 | 끌어 놓기의 기본 동작 | 같은 파일시스템이면 이동, 다른 파일시스템이면 복사다. 드래그 반전 modifier 로 뒤집는다. OS 에서 끌어 온 파일은 항상 복사한다. 파일시스템이 같은지는 unix 는 장치 번호, Windows 는 링크·마운트 폴더·UNC 를 따라간 실제 볼륨의 일련번호로 보고, 읽지 못하면 다른 파일시스템(복사)으로 본다. Windows 판정은 실 기기에서 측정하지 않았다 ([드래그 앤 드롭](#드래그-앤-드롭)) | `view/drag.rs` 의 `same_volume` |
 | 취소는 남은 항목만 | 지금 항목을 멈추고 남은 항목을 하지 않는다. 끝난 항목은 되돌리지 않고, 멈춘 항목의 준비 중 사본은 지운다 ([상태별 결과](#상태별-결과)) | `job.rs` 의 `record`·`Outcome::Cancelled` |

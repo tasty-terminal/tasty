@@ -3,7 +3,8 @@
 //! 실제 구현의 계약은 Linux 의 격리한 자식 프로세스 시험만 잰다.
 
 use super::Shared;
-use std::path::Path;
+use super::leftover::FileId;
+use std::path::{Path, PathBuf};
 
 #[cfg(not(test))]
 pub(super) fn send(_shared: &Shared, path: &Path) -> Result<(), trash::Error> {
@@ -24,6 +25,44 @@ pub(super) fn send(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
         shared.cancel();
     }
     result
+}
+
+/// 휴지통에 보내기 전에 읽은 항목. 휴지통이 성공을 돌려준 뒤 같은 경로를 다시 읽어 견준다.
+pub(super) type Before = Option<(PathBuf, FileId)>;
+
+/// 휴지통에 보내기 전 항목(링크면 링크 자신)의 경로와 식별자. 남았는지 다시 볼 OS 가 아니거나 읽지 못하면
+/// None.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn identity(path: &Path) -> Before {
+    let meta = path.symlink_metadata().ok()?;
+    let id = FileId::read(path, &meta).ok()?;
+    Some((path.to_path_buf(), id))
+}
+
+/// 휴지통 호출이 성공을 돌려줬는데 보내기 전의 그 항목이 그 자리에 그대로 있는가. macOS 의 `trash`
+/// 크레이트는 Finder 에 보내는 `osascript` 가 0 으로 끝나면 항목을 다시 보지 않고 성공으로 돌려준다.
+/// 그 자리에 다른 항목이 새로 생겼거나, 앞뒤 어느 쪽이든 식별자를 읽지 못하면 성공을 믿는다. 시험 빌드는
+/// 대역으로 이 판정을 잰다.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn left_behind(before: Before) -> bool {
+    let Some((sent, before)) = before else {
+        return false;
+    };
+    sent.symlink_metadata()
+        .and_then(|meta| FileId::read(&sent, &meta))
+        .is_ok_and(|now| now == before)
+}
+
+/// 다른 OS 는 휴지통의 성공을 그대로 믿는다.
+#[cfg(not(any(target_os = "macos", test)))]
+pub(super) fn identity(_path: &Path) -> Before {
+    None
+}
+
+/// 다른 OS 는 휴지통의 성공을 그대로 믿는다.
+#[cfg(not(any(target_os = "macos", test)))]
+pub(super) fn left_behind(_before: Before) -> bool {
+    false
 }
 
 /// 휴지통을 대신해 항목을 지운다. 남기라고 한 항목은 같은 경로 검사만 하고 지우지 않은 채, 새로 채우라고 한
