@@ -157,6 +157,9 @@ jobs:
   # GUI 기능을 끈 빌드와 전체 시험을 검사한다.
   check-headless:
     runs-on: [X64-check]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     # 분할 뒤 잡별 실측을 모을 때까지 종전 통합 잡의 상한을 쓴다. 기준은 docs/dev-guide/ci-gates.md#잡-시간-상한이다.
     timeout-minutes: 115
     steps:
@@ -242,6 +245,9 @@ jobs:
   # Linux 기본 feature의 lint와 Xvfb 시험을 검사한다.
   check-linux-gui:
     runs-on: [X64-check]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     # 분할 뒤 잡별 실측을 모을 때까지 종전 통합 잡의 상한을 쓴다. 기준은 docs/dev-guide/ci-gates.md#잡-시간-상한이다.
     timeout-minutes: 115
     steps:

@@ -18,6 +18,9 @@ concurrency:
 jobs:
   semver-guards:
     runs-on: [X64-check]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     # 실측 최대 5.6분(x64 러너, arm64 러너 4.8분) × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 20
     steps:
@@ -51,6 +54,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     # 검사 러너에서 x86_64 Linux 전체 시험을 실행한다.
     runs-on: [X64-check]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     # crossplatform-check 분할 전 check-headless의 x64 대리 실측 최대 36.9분 × 5(명령이 다른 예외 대리). 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 185
     steps:
