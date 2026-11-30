@@ -252,6 +252,9 @@ fn a_registered_child_in_another_window_has_no_local_judgment_but_its_remote_fie
             .child_terminals
             .register_child(1, child(kid, index as u32));
     }
+    // 다른 창이 등록해 병합으로 들어온 관계처럼 이 engine이 소유하지 않게 한다. 저장 전이라 슬롯 기록이 없어
+    // 다른 슬롯으로 묶으면 소유 집합이 비고, reconcile은 소유한 surface만 지운다.
+    e.runtime.child_terminals.bind_slot(Some(2));
     #[cfg(feature = "gui")]
     let _remote = RemoteChildren::insert(&[(connected, None), (gone, Some(Instant::now()))]);
     let mut every = e.live_surface_ids();
