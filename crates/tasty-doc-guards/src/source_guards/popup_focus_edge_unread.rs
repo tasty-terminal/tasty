@@ -18,10 +18,18 @@ const TOKENS_FILE: &str = "crates/tasty-design-tokens/src/generated/component.rs
 const ACCESSORS_FILE: &str = "crates/tasty-type-appearance/src/generated_component.rs";
 const WIDTH: &str = "FOCUS_EDGE_WIDTH";
 
-/// Rust의 구분 토큰은 ASCII다. 공백이 아닌 유니코드 문자는 결합 문자를 포함해
-/// 식별자의 일부로 취급해 긴 이름의 접두·접미사를 잡지 않는다.
+/// Rust lexer의 Pattern_White_Space. U+200E와 U+200F도 토큰을 나눈다.
+fn rust_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\t'..='\r' | ' ' | '\u{0085}' | '\u{200E}'..='\u{200F}' | '\u{2028}'..='\u{2029}'
+    )
+}
+
+/// Rust 구분 토큰은 ASCII다. 비ASCII 결합 문자가 뒤따르는 이름을
+/// 금지된 이름의 독립 토큰으로 세지 않는다.
 fn identifier_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && !c.is_whitespace())
+    c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && !rust_whitespace(c))
 }
 
 fn identifier_positions<'a>(masked: &'a str, name: &'a str) -> impl Iterator<Item = usize> + 'a {
@@ -36,8 +44,10 @@ fn identifier_positions<'a>(masked: &'a str, name: &'a str) -> impl Iterator<Ite
 fn members<'a>(masked: &'a str, module: &'a str) -> impl Iterator<Item = (usize, &'a str)> {
     let len = module.len();
     identifier_positions(masked, module).filter_map(move |at| {
-        let tail = masked[at + len..].trim_start().strip_prefix("::")?;
-        Some((at, tail.trim_start()))
+        let tail = masked[at + len..]
+            .trim_start_matches(rust_whitespace)
+            .strip_prefix("::")?;
+        Some((at, tail.trim_start_matches(rust_whitespace)))
     })
 }
 
@@ -57,9 +67,9 @@ fn aliases<'a>(masked: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> 
     let len = name.len();
     identifier_positions(masked, name).filter_map(move |at| {
         let tail = &masked[at + len..];
-        let as_token = tail.trim_start();
+        let as_token = tail.trim_start_matches(rust_whitespace);
         let alias = as_token.strip_prefix("as")?;
-        let ident = alias.trim_start();
+        let ident = alias.trim_start_matches(rust_whitespace);
         if as_token.len() == tail.len() || ident.len() == alias.len() {
             return None;
         }
@@ -98,10 +108,11 @@ fn module_reads(masked: &str, module: &str) -> Vec<usize> {
         at.extend(identifier_positions(&masked[range], WIDTH).map(|at| base + at));
     }
     if members(masked, module).any(|(_, tail)| tail.starts_with('*')) {
-        at.extend(
-            identifier_positions(masked, WIDTH)
-                .filter(|&at| !masked[..at].trim_end().ends_with("::")),
-        );
+        at.extend(identifier_positions(masked, WIDTH).filter(|&at| {
+            !masked[..at]
+                .trim_end_matches(rust_whitespace)
+                .ends_with("::")
+        }));
     }
     at
 }
@@ -208,6 +219,21 @@ fn the_check_catches_every_way_to_reach_the_bar_tokens_and_skips_text_and_the_su
     ];
     for src in skipped {
         assert!(violations(&mask_non_code(src)).is_empty(), "skipped: {src}");
+    }
+    for space in [
+        '\t', '\u{0085}', '\u{200E}', '\u{200F}', '\u{2028}', '\u{2029}',
+    ] {
+        for src in [
+            format!("popup_focus_edge_width{space}();"),
+            format!("let w = {space}popup_focus_edge_width;"),
+            format!("let w = popup::FOCUS_EDGE_WIDTH{space};"),
+            format!("let w = popup{space}::{space}FOCUS_EDGE_WIDTH;"),
+            format!("use x::popup{space}as{space}p;\nlet w = p::FOCUS_EDGE_WIDTH;"),
+        ] {
+            assert!(!violations(&mask_non_code(&src)).is_empty(), "{src:?}");
+        }
+        let src = format!("use x::popup::*;\nlet w = surface::{space}FOCUS_EDGE_WIDTH;");
+        assert!(violations(&mask_non_code(&src)).is_empty(), "{src:?}");
     }
     assert_eq!(
         violations(&mask_non_code(
