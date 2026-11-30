@@ -1250,6 +1250,116 @@ fn right_click_explorer_never_falls_back_to_surface_menu() {
     }
 }
 
+/// 권한 거부 화면을 보이는 탐색기 칸의 빈 자리 우클릭은 메뉴를 열지 않는다. 같은 자리를 읽을 수 있는 빈 폴더
+/// 칸에서 우클릭하면 빈 영역 탐색기 메뉴다. 판정은 `ExplorerView::opens_empty_area_menu` 다.
+#[cfg(unix)]
+#[test]
+#[ignore]
+fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
+    use std::os::unix::fs::PermissionsExt;
+    let inst = shared();
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_nanos();
+    let base =
+        std::env::temp_dir().join(format!("tasty-e2e-denied-{}-{stamp}", std::process::id()));
+    let locked = base.join("locked");
+    let open = base.join("open");
+    std::fs::create_dir_all(&locked).expect("create locked folder");
+    std::fs::create_dir_all(&open).expect("create open folder");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock folder");
+    let cleanup = |sids: &[u64]| {
+        for sid in sids {
+            inst.call("surface.close", json!({ "surface_id": sid }));
+        }
+        // 정리 실패는 판정과 관계없다. 권한을 먼저 되돌려야 폴더를 지울 수 있다.
+        let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::remove_dir_all(&base); // 임시 폴더가 남아도 판정과 관계없다.
+        settle();
+    };
+    if std::fs::read_dir(&locked).is_ok() {
+        // root 는 권한 비트와 관계없이 읽으므로 권한 거부 화면을 만들 수 없다.
+        cleanup(&[]);
+        return;
+    }
+
+    let mut sids = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let spots = [
+            (0.5_f32, 0.5_f32, "content state screen"),
+            (0.5, 0.02, "internal tab bar"),
+            (0.5, 0.07, "toolbar"),
+            (0.5, 0.99, "status line"),
+            (0.02, 0.60, "left sidebar empty area"),
+        ];
+        for (folder, load, denied) in [(&open, "ok", false), (&locked, "no_permission", true)] {
+            let created = inst.call(
+                "tab.create",
+                json!({ "pane_id": inst.first_pane_id(), "type": "explorer", "path": folder }),
+            );
+            let sid = created["surface_id"]
+                .as_u64()
+                .expect("tab.create should return the explorer surface_id");
+            sids.push(sid);
+            let last = created["tab_count"]
+                .as_u64()
+                .expect("tab.create should return tab_count")
+                - 1;
+            inst.call("debug.switch_tab", json!({ "index": last }));
+            // 목록 worker 가 상태를 반영한 뒤에 누른다. 고정 대기만으로는 `loading` 칸을 누를 수 있다.
+            let key = sid.to_string();
+            let mut seen = serde_json::Value::Null;
+            let shown = tasty_utils::test_wait::holds_by_every(
+                Instant::now() + Duration::from_secs(10),
+                Duration::from_millis(100),
+                |_| {
+                    seen = inst.call("ui.state", json!({}))["explorer_load_states"][key.as_str()]
+                        .clone();
+                    seen == json!(load)
+                },
+            );
+            assert!(shown, "explorer {sid} should show {load}, last seen {seen}");
+            for (fx, fy, label) in spots {
+                for event_type in ["move", "press", "release"] {
+                    let injected = inst.call(
+                        "debug.inject_egui_mouse",
+                        json!({
+                            "surface_id": sid, "fx": fx, "fy": fy,
+                            "event_type": event_type, "button": 2,
+                        }),
+                    );
+                    assert_eq!(
+                        injected["injected"],
+                        json!(true),
+                        "{event_type} at {label} on {load} was not injected: {injected}"
+                    );
+                }
+                settle();
+                let menu = inst.debug_pending_menu();
+                if denied {
+                    assert_eq!(
+                        menu,
+                        json!({ "present": false }),
+                        "right-click at {label} on a permission-denied explorer must open no menu"
+                    );
+                } else {
+                    assert_eq!(
+                        (&menu["kind"], menu["surface_id"].as_u64()),
+                        (&json!("Explorer"), Some(sid)),
+                        "right-click at {label} on a readable explorer opens its empty-area menu: {menu}"
+                    );
+                }
+            }
+        }
+    }));
+    cleanup(&sids);
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 /// 공유 앱의 이전 시험이 남긴 선택 탭·cat·마우스 모드를 새 terminal로 분리한다.
 fn mouse_test_terminal(inst: &gui_common::GuiTestInstance) -> u64 {
     inst.focus();
