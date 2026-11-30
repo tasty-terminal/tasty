@@ -426,3 +426,73 @@ fn hiding_a_cover_whose_child_layer_holds_focus_returns_tab_to_the_window() {
     s.press_tab();
     assert!(s.on_side(), "first Tab focused {:?}", s.focused());
 }
+
+/// T-PC-19: Given 좁은 surface 에서 덮지 않고 접힌 채 두 패스 그린 host 팝업(펼치면 창을 덮는다), When 펼친 뒤 빈
+/// 패스 없이 Tab 을 치고 다음 패스를 그리면, Then Tab 은 그 팝업의 접기 버튼으로 가고, 다음 패스(처음 보인 막이가
+/// 본체 위에 선 뒤)의 하한은 본체 Area 라 그 포커스가 남는다. 창 입력칸은 포커스를 얻지 않는다.
+#[test]
+fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
+    use crate::adapters::ui::popup::{PopupFit, PopupState};
+    use crate::plugin_bridge::popup_render::cover_floor_tests::{Scene, host_area, host_block};
+    const G: crate::adapters::ui::popup::PopupId = "cover_floor_fold_host";
+    let mut s = Scene::new();
+    s.surface = Some(egui::Rect::from_min_size(
+        egui::pos2(900.0, 0.0),
+        egui::vec2(380.0, 300.0),
+    ));
+    s.state.popups.register(PopupState::new(
+        G,
+        "g",
+        egui::vec2(200.0, 100.0),
+        PopupScope::Window,
+    ));
+    let iid = s
+        .state
+        .popups
+        .open_request(
+            &OpenRequest::new(G, PopupScope::Surface(s.sid)).focused(),
+            true,
+        )
+        .expect("opens");
+    if let Some(p) = s.state.popups.instance_mut(iid) {
+        p.close_on_outside_click = false;
+        p.arrange.fit = PopupFit::Collapse;
+        p.size_user_overridden = true;
+        p.set_needed_size(egui::vec2(800.0, 800.0));
+    }
+    s.pass();
+    s.pass();
+    let p = s.state.popups.instance(iid).expect("open");
+    assert!(
+        p.collapsed() && !p.look.covers_scope,
+        "drawn collapsed, not covering"
+    );
+    s.state.popups.expand(iid);
+    assert!(s.feed(tab()), "Tab reaches egui");
+    s.pass();
+    let first = s.focused();
+    let block_over_body = s.ctx.memory(|m| {
+        let at = |l: egui::LayerId| m.layer_ids().position(|x| x == l);
+        matches!(
+            (at(host_block(G, iid)), at(host_area(G, iid))),
+            (Some(b), Some(a)) if b > a
+        )
+    });
+    let next = s.pass();
+    assert_eq!(
+        first,
+        Some(egui::Id::new("popup.collapse_button").with(iid.0)),
+        "first Tab"
+    );
+    assert!(
+        block_over_body,
+        "the first expanded pass puts the new block over the body"
+    );
+    assert_eq!(s.focused(), first, "the focus stays on the expanded popup");
+    assert!(!s.on_side(), "a covered window widget took focus");
+    assert_eq!(
+        next.start_floor,
+        Some(host_area(G, iid)),
+        "the floor of the pass after the expand"
+    );
+}

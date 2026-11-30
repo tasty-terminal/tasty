@@ -218,13 +218,16 @@ impl PopupManager {
             })
             .map(|p| WindowCover {
                 block: cover_block_layer(p.id, p.instance),
-                release: super::draw::area_id_of(p.id, p.instance),
+                body: egui::LayerId::new(
+                    egui::Order::Foreground,
+                    super::draw::area_id_of(p.id, p.instance),
+                ),
                 owner: Some(p.instance),
                 z: p.z_seq,
             })
     }
 
-    /// 덮개가 빠질 때 egui 포커스를 놓을 레이어: 본체(`release`)와, host 덮개면 그 인스턴스의 등록 자식 레이어
+    /// 덮개가 빠질 때 egui 포커스를 놓을 레이어: 본체(`body`)와, host 덮개면 그 인스턴스의 등록 자식 레이어
     /// (지난 그리기가 적은 `child_layers`). 닫힘 기록이 담는 레이어와 같은 묶음이다.
     fn cover_layers<'a>(
         &'a self,
@@ -232,14 +235,15 @@ impl PopupManager {
     ) -> impl Iterator<Item = egui::Id> + 'a {
         covers.iter().flat_map(|c| {
             let children = c.owner.and_then(|iid| self.child_layers.get(&iid));
-            std::iter::once(c.release).chain(children.into_iter().flatten().copied())
+            std::iter::once(c.body.id).chain(children.into_iter().flatten().copied())
         })
     }
 
-    /// 창 하한 = host 패스 끝 후보 가운데 맨 위의 덮음 막이(별도 창과 plugin 없는 장면의 시험용).
+    /// 막이가 본체 아래인 패스의 창 하한 = host 패스 끝 후보 가운데 맨 위의 덮음 막이(별도 창과 plugin 없는 장면의
+    /// 시험용).
     #[cfg(test)]
     pub(crate) fn window_cover_floor(&self) -> Option<egui::LayerId> {
-        top_cover(self.host_window_covers(None))
+        top_cover(self.host_window_covers(None)).map(|c| c.block)
     }
 
     /// egui 패스마다 위젯을 그리기 전(`run_input_pass`가 패스 콜백 첫머리에서) 부른다. `covers`는 이번 패스 창 덮개
@@ -248,8 +252,8 @@ impl PopupManager {
     /// - 닫힘 기록(그리기 밖의 명령·`close_orphans` 닫기)의 레이어와, 지난 패스에 창 덮개였는데 이번 후보가 아닌
     ///   덮개(닫힘·접힘·범위 숨김·무대)의 레이어(본체와 등록 자식)에 egui 포커스가 있으면 놓는다. 둘 다 같은 해제
     ///   함수(`release_layer_focus`)다.
-    /// - 이 패스의 창 하한을 이번 후보 가운데 맨 위(z 최대)의 덮음 막이로 둔다(`egui::Memory::sync_top_modal_layer`,
-    ///   포크 패치). 후보가 없으면 비운다. egui 가 읽는 하한은 지난 패스 끝 등록값이라, 패스 사이에 덮개가 빠지거나
+    /// - 이 패스의 창 하한을 이번 후보 가운데 맨 위(z 최대) 덮개의 하한(`cover_floor`, 덮음 막이이고 막이가 본체 위면
+    ///   본체)으로 둔다(`egui::Memory::sync_top_modal_layer`, 포크 패치). 후보가 없으면 비운다. egui 가 읽는 하한은 지난 패스 끝 등록값이라, 패스 사이에 덮개가 빠지거나
     ///   새로 열린 몫도 이번 후보로 정한다. 아직 그리지 않은 막이는 지난 층 순서에 없어 같은 층(Foreground)의 순서 있는
     ///   레이어보다 낮게 비교되므로, 그 첫 패스에는 순서 있는 Foreground 레이어가 막히지 않는다.
     ///
@@ -260,7 +264,7 @@ impl PopupManager {
         release_layer_focus(ctx, |layer| {
             self.covers.drawn.contains(&layer) && !live.contains(&layer)
         });
-        let floor = top_cover(covers.iter().copied());
+        let floor = top_cover(covers.iter().copied()).map(|c| cover_floor(ctx, c));
         ctx.memory_mut(|m| m.sync_top_modal_layer(floor));
         self.covers.pass_start = covers;
     }
@@ -280,7 +284,7 @@ impl PopupManager {
         let start = std::mem::take(&mut self.covers.pass_start);
         let drawn: Vec<WindowCover> = start.into_iter().chain(end.iter().copied()).collect();
         self.covers.drawn = self.cover_layers(&drawn).collect();
-        if let Some(floor) = top_cover(end.iter().copied()) {
+        if let Some(floor) = top_cover(end.iter().copied()).map(|c| cover_floor(ctx, c)) {
             ctx.memory_mut(|m| m.set_modal_layer(floor));
         }
     }
@@ -315,10 +319,11 @@ impl PopupManager {
 /// 창 전체를 덮는 덮개 하나(host 또는 plugin). 창 하한 후보다.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WindowCover {
-    /// 그 덮개의 덮음 막이 레이어. 맨 위 덮개의 막이가 창 하한이다.
+    /// 그 덮개의 덮음 막이 레이어. 맨 위 덮개의 하한은 보통 이 막이다(`cover_floor`).
     pub(crate) block: egui::LayerId,
-    /// 덮개가 빠질 때 egui 포커스를 놓을 본체 레이어 id(host 팝업 Area, plugin 셸).
-    pub(crate) release: egui::Id,
+    /// 덮개의 본체 레이어(host 팝업 Area, plugin 셸). 덮개가 빠질 때 이 레이어의 egui 포커스를 놓고, 하한은 이
+    /// 레이어를 막지 않는다.
+    pub(crate) body: egui::LayerId,
     /// host 덮개의 인스턴스. 빠질 때 그 등록 자식 레이어도 놓는다. plugin 덮개는 없다.
     pub(crate) owner: Option<PopupInstanceId>,
     pub(crate) z: u64,
@@ -334,9 +339,24 @@ pub(crate) struct CoverRecord {
     drawn: Vec<egui::Id>,
 }
 
-/// 후보 가운데 맨 위(z 최대)의 덮음 막이.
-fn top_cover(covers: impl Iterator<Item = WindowCover>) -> Option<egui::LayerId> {
-    covers.max_by_key(|c| c.z).map(|c| c.block)
+/// 후보 가운데 맨 위(z 최대) 덮개.
+fn top_cover(covers: impl Iterator<Item = WindowCover>) -> Option<WindowCover> {
+    covers.max_by_key(|c| c.z)
+}
+
+/// 덮개 `cover`가 세우는 창 하한. 하한은 그 덮개 자신의 본체를 막지 않는다. 보통은 본체 바로 아래의 덮음 막이다.
+/// 지금 층 순서(`Memory::layer_ids`, 패스 시작에는 지난 패스 끝 순서)에 막이와 본체가 모두 있고 본체가 막이보다
+/// 아래면 본체다. egui 는 직전 패스에 보이지 않던 Area 와 눌린 Area 를 그 패스에 맨 위로 올리고, 레이어를 다른
+/// 레이어 바로 아래로 두는 API 가 없다. 그래서 펼친 패스와 누름 패스에는 막이가 본체 위에 설 수 있다. egui 는 층
+/// 순서대로 칠하므로 본체보다 위인 레이어는 화면에서도 덮개 위다. 어느 쪽이 아직 순서에 없으면(처음 그리기) 막이다.
+fn cover_floor(ctx: &egui::Context, cover: WindowCover) -> egui::LayerId {
+    ctx.memory(|m| {
+        let at = |layer: egui::LayerId| m.layer_ids().position(|l| l == layer);
+        match (at(cover.block), at(cover.body)) {
+            (Some(block), Some(body)) if body < block => cover.body,
+            _ => cover.block,
+        }
+    })
 }
 
 /// egui 포커스 위젯이 `owns`가 참인 레이어에 있으면 그 포커스를 놓는다. 닫힘 기록과 후보에서 빠진 덮개가 함께 쓰는

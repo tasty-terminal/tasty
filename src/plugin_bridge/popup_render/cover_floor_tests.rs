@@ -772,3 +772,182 @@ fn refolding_the_expanded_plugin_clears_the_floor() {
         "대조: the folded shell is still drawn"
     );
 }
+
+/// 좁은 surface 에서 덮지 않고 접힌 plugin `P` 를 키 주인으로 두 패스 넘게 그린다(셸이 층 순서에 든다). 보기 버튼에
+/// Tab 으로 egui 포커스를 두고 그 id 를 돌려준다.
+fn collapsed_plugin_with_a_focused_view_button(
+    s: &mut Scene,
+    mut each: impl FnMut(&Context, &mut crate::state::RequestContext),
+) -> Id {
+    s.surface = Some(Rect::from_min_size(
+        Pos2::new(100.0, 100.0),
+        Vec2::new(200.0, 120.0),
+    ));
+    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.state
+        .popups
+        .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
+            P,
+        )));
+    for _ in 0..3 {
+        s.pass_with(&mut each);
+    }
+    assert!(
+        !s.state.popups.plugin_expanded().contains(&P),
+        "drawn collapsed"
+    );
+    assert!(
+        s.ctx
+            .memory(|m| m.layer_ids().any(|l| l == plugin_shell(P))),
+        "the collapsed shell is in the layer order"
+    );
+    for _ in 0..4 {
+        assert!(s.feed(tab()), "Tab reaches egui");
+        s.pass_with(&mut each);
+        if s.focused().is_some() && !s.on_side() {
+            return s.focused().expect("view button");
+        }
+    }
+    panic!("Tab did not reach the view button: {:?}", s.focused());
+}
+
+/// 층 순서에서 `a` 가 `b` 보다 위인지.
+fn ordered_above(ctx: &Context, a: LayerId, b: LayerId) -> bool {
+    ctx.memory(|m| {
+        let at = |l: LayerId| m.layer_ids().position(|x| x == l);
+        matches!((at(a), at(b)), (Some(a), Some(b)) if a > b)
+    })
+}
+
+/// Enter 로 접힌 `P` 를 펼치고, 처음 펼쳐 그린 패스(막이가 처음 보여 셸 위에 선다)까지 그린다.
+fn expand_by_key(s: &mut Scene, mut each: impl FnMut(&Context, &mut crate::state::RequestContext)) {
+    assert!(
+        s.feed(key(Key::Enter, Modifiers::NONE)),
+        "Enter reaches egui"
+    );
+    s.pass_with(&mut each);
+    assert!(
+        s.state.popups.plugin_expanded().contains(&P),
+        "Enter expands"
+    );
+    s.pass_with(&mut each);
+    assert!(
+        ordered_above(&s.ctx, plugin_block(P), plugin_shell(P)),
+        "the first expanded pass puts the new block over the shell"
+    );
+}
+
+fn fold_button(id: u64) -> Id {
+    Id::new("plugin_popup.collapse_button").with(id)
+}
+
+/// T-PC-18: Given 접힌 채 두 패스 넘게 그린 plugin(보기 버튼 포커스)을 키로 펼쳐 창을 덮게 됐고 처음 펼친 패스에
+/// 막이가 셸 위에 섰다, When 바로 다음 입력 몫에 Tab 을 치면, Then 그 패스의 하한은 셸이라 접기 버튼이 포커스를
+/// 얻고 창 입력칸은 얻지 않는다. 다음 패스에는 막이가 셸 아래로 돌아와 하한이 막이고 접기 버튼은 포커스를 지킨다.
+#[test]
+fn the_first_tab_after_expanding_a_drawn_collapsed_plugin_reaches_its_fold_button() {
+    let mut s = Scene::new();
+    collapsed_plugin_with_a_focused_view_button(&mut s, |_, _| {});
+    expand_by_key(&mut s, |_, _| {});
+    let seen = s.press_tab();
+    assert_eq!(s.focused(), Some(fold_button(P)), "first Tab");
+    let next = s.pass();
+    assert_eq!(
+        s.focused(),
+        Some(fold_button(P)),
+        "the fold button keeps focus"
+    );
+    assert!(!s.on_side(), "a covered window widget took focus");
+    assert_eq!(seen.start_floor, Some(plugin_shell(P)), "transition floor");
+    assert_eq!(next.start_floor, Some(plugin_block(P)), "settled floor");
+}
+
+/// T-PC-18b: T-PC-18 장면에서 막이를 되돌릴 패스에 누름이 끼어 막이가 셸 위에 한 패스 더 남는다, When 그 다음 몫에
+/// Tab 을 치면, Then 그 패스 하한도 셸이라 접기 버튼이 포커스를 얻고, 그 뒤 패스에도 지킨다. 창 입력칸은 얻지 않는다.
+#[test]
+fn a_press_on_the_correction_pass_keeps_the_fold_button_reachable() {
+    let mut s = Scene::new();
+    collapsed_plugin_with_a_focused_view_button(&mut s, |_, _| {});
+    expand_by_key(&mut s, |_, _| {});
+    {
+        let core = &s.session.core_state;
+        s.input
+            .press(&mut s.state, core, Pos2::new(SIZE.x / 2.0, SIZE.y / 2.0));
+    }
+    let pressed = s.pass();
+    assert!(
+        ordered_above(&s.ctx, plugin_block(P), plugin_shell(P)),
+        "the press keeps the block over the shell"
+    );
+    let seen = s.press_tab();
+    assert_eq!(s.focused(), Some(fold_button(P)), "first Tab");
+    s.pass();
+    assert_eq!(
+        s.focused(),
+        Some(fold_button(P)),
+        "the fold button keeps focus"
+    );
+    assert!(!s.on_side(), "a covered window widget took focus");
+    assert_eq!(
+        pressed.start_floor,
+        Some(plugin_shell(P)),
+        "press pass floor"
+    );
+    assert_eq!(seen.start_floor, Some(plugin_shell(P)), "Tab pass floor");
+}
+
+/// T-PC-18c(기록 행): Given 접힌 셸이 층 순서에 든 뒤 창 범위 Foreground 위젯 레이어(상태 막대 같은 자리)를 하나 더
+/// 순서에 넣었다(셸 위), When 키로 펼친 뒤 전이 패스(하한이 셸)에 Tab 을 치면, Then 그 위젯 레이어가 셸과 막이 사이에
+/// 끼는지, 입력 허용과 Tab 포커스를 기록한다. 그 다음 패스의 허용도 기록한다.
+#[test]
+fn a_window_foreground_layer_between_the_shell_and_the_block_is_recorded_on_the_transition_pass() {
+    const FG: &str = "plugin_cover_floor_window_foreground";
+    let fg_layer = LayerId::new(Order::Foreground, Id::new(FG));
+    let allowed = std::cell::RefCell::new(Vec::<bool>::new());
+    let fg_button = std::cell::Cell::new(None);
+    let mut s = Scene::new();
+    let mut quiet = |_: &Context, _: &mut crate::state::RequestContext| {};
+    collapsed_plugin_with_a_focused_view_button(&mut s, &mut quiet);
+    let mut fg = |ctx: &Context, _: &mut crate::state::RequestContext| {
+        allowed
+            .borrow_mut()
+            .push(ctx.memory(|m| m.allows_interaction(fg_layer)));
+        egui::Area::new(Id::new(FG))
+            .order(Order::Foreground)
+            .fixed_pos(Pos2::new(8.0, 860.0))
+            .show(ctx, |ui| {
+                fg_button.set(Some(ui.button("fg").id));
+            });
+    };
+    s.pass_with(&mut fg);
+    s.pass_with(&mut fg);
+    assert!(
+        ordered_above(&s.ctx, fg_layer, plugin_shell(P)),
+        "the window foreground layer sits over the shell"
+    );
+    expand_by_key(&mut s, &mut fg);
+    // 기록: 처음 펼친 패스는 막이가 처음 보인 패스라 plugin 레이어를 함께 올린다(`PassLift`). 셸이 창 Foreground
+    // 레이어 위로 가므로 그 레이어는 셸과 막이 사이에 끼지 않는다.
+    assert!(
+        ordered_above(&s.ctx, plugin_shell(P), fg_layer),
+        "the shell went over the window foreground layer"
+    );
+    allowed.borrow_mut().clear();
+    assert!(s.feed(tab()), "Tab reaches egui");
+    let seen = s.pass_with(&mut fg);
+    let transition_focus = s.focused();
+    s.pass_with(&mut fg);
+    assert_eq!(seen.start_floor, Some(plugin_shell(P)), "transition floor");
+    // 기록: 전이 패스와 다음 패스 모두 창 Foreground 레이어는 막히고, Tab 은 접기 버튼으로 간다.
+    assert_eq!(
+        *allowed.borrow(),
+        vec![false, false],
+        "fg allowed on (transition, next)"
+    );
+    assert_eq!(transition_focus, Some(fold_button(P)), "transition Tab");
+    assert_ne!(
+        transition_focus,
+        fg_button.get(),
+        "the window foreground widget took Tab"
+    );
+}
