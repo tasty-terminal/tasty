@@ -948,3 +948,6 @@ mod paste;
 
 #[path = "pass_focus_seal_tests.rs"]
 mod seal;
+
+#[path = "pass_focus_two_explorer_tests.rs"]
+mod two_explorer;
