@@ -108,7 +108,7 @@ Windows에서 파일 식별 유틸리티·IPC publication과 Explorer 선택·HT
 | 이름 충돌의 선택지 | Keep both(기본)·Skip·Replace(파일끼리만)·Cancel the rest 중에서 고르고, "Do this for the other n conflicts" 로 남은 충돌에 같은 답을 쓴다. 폴더는 Replace 하지 않고 다시 묻는다 ([작업 실행](#작업-실행--진행충돌결과)) | `job::Choice`, 충돌 popup `src/adapters/ui/popup/explorer_conflict.rs` |
 | 끌어 놓기의 기본 동작 | 같은 파일시스템이면 이동, 다른 파일시스템이면 복사다. 드래그 반전 modifier 로 뒤집는다. OS 에서 끌어 온 파일은 항상 복사한다. 파일시스템이 같은지는 unix 는 장치 번호, Windows 는 링크·마운트 폴더·UNC 를 따라간 실제 볼륨의 일련번호로 보고, 읽지 못하면 다른 파일시스템(복사)으로 본다. Windows 판정은 실 기기에서 측정하지 않았다 ([드래그 앤 드롭](#드래그-앤-드롭)) | `view/drag.rs` 의 `same_volume` |
 | 취소는 남은 항목만 | 지금 항목을 멈추고 남은 항목을 하지 않는다. 끝난 항목은 되돌리지 않고, 멈춘 항목의 준비 중 사본은 지운다 ([상태별 결과](#상태별-결과)) | `job.rs` 의 `record`·`Outcome::Cancelled` |
-| 다시 시도는 실패·미처리만 | 결과 카드의 Retry 는 실패하거나 건너뛴 항목과, 취소로 하지 않은 항목(멈춘 항목과 그 뒤 항목)만 같은 작업으로 다시 요청한다. 끝난 항목은 다시 하지 않는다. 취소한 작업의 카드도 같다 | `Report::retryable`·`Report::unprocessed`, `view/ops.rs` 의 `card_text` |
+| 다시 시도는 실패·미처리만 | 결과 카드의 Retry 는 실패하거나 건너뛴 항목과, 취소로 하지 않은 항목(멈춘 항목과 그 뒤 항목)만 같은 작업으로 다시 요청한다. 끝난 항목은 다시 하지 않는다. 취소한 작업의 카드도 같다. 원격 server 가 목록을 줄여 보낸 결과만 예외로, Retry 가 client 가 처음 보낸 경로 전부(끝난 항목 포함)와 남은 원본을 다시 요청한다 | `Report::retryable`·`Report::unprocessed`·`Report::resend`, `view/ops.rs` 의 `card_text`, `explorer_files/remote.rs` 의 `done_of` |
 | 볼륨 간 이동의 원본 삭제 실패는 별도 단계 | 사본을 공개한 뒤 원본을 다 지우지 못한 항목은 실패로 따로 보이고, Retry 는 다시 옮기지 않고 남은 원본 삭제만 별도 작업으로 요청한다 ([남은 원본 다시 지우기](#작업-실행--진행충돌결과)). 이동을 취소한 카드도 같다 | `Operation::RemoveLeftovers`, `job::leftover` |
 | 실행 취소는 자기 작업만 | Undo 는 그 작업이 기록한 단계(만든 사본·옮긴 항목·바꾼 이름·만든 새 항목)만 되돌린다. 다른 작업이나 그 뒤 바뀐 항목은 건드리지 않는다 | `UndoStep`, `job::run_undo` |
 | 새 항목은 같은 화면일 때만 선택 | 새 폴더·새 파일은 만들기가 끝났을 때 요청한 칸이 그 폴더를 아직 보고 있을 때만 새 항목을 선택하고 보이게 한다. 붙여넣기·끌어 놓기의 결과는 선택하지 않는다 | `ExplorerView::reveal_created` |
