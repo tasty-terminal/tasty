@@ -1552,66 +1552,18 @@ fn multi_window_owner_routing() {
 }
 
 /// 창이 둘일 때 라우터는 어느 창에도 없는 `workspace`를 포커스 창으로 보낸다. `terminal.tree`는 그 요청을
-/// -32602로 거절하고, 포커스 창의 registry를 정리하지 않는다. 닫힌 소유 자식의 기록이 저장 파일에 남는지로
-/// 확인하고, 같은 기록이 받아들인 요청 뒤에는 지워지는지로 관측이 유효한지 대조한다.
-/// 자식은 adopt로 등록한다. spawn으로 만든 자식은 탭을 닫을 때 registry에서 바로 빠져 기록이 남지 않는다.
+/// 포커스 창의 사본으로 답하지 않고 -32602로 거절한다. 같은 External 키와 맞는 `workspace`는 답한다.
+/// 거절이 받은 창의 registry를 정리하지 않는 것은 handler 시험(`a_refused_tree_request_leaves_the_registry_as_it_was`)이
+/// 본다. 자식 탭을 닫으면 닫기 정리가 그 기록을 바로 지우므로, IPC만으로는 정리 전의 닫힌 자식 기록을 만들 수 없다.
 #[cfg(feature = "gui")]
 #[test]
-fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
+fn a_tree_request_for_a_missing_workspace_is_refused_with_two_windows() {
     let _lane = exclusive_lane();
     let tasty = common::shared();
     let ws = tasty.create_workspace("e2e-tree-missing-ws");
     tasty.wait_for_shell(ws.surface_id);
     // 자식이 없는 External 키. 기준이 External이면 라우터는 workspace로 창을 고른다.
     let key = "codex:e2e-tree-missing-ws";
-
-    // 포커스 창의 workspace에 탭을 하나 더 열어 첫 surface의 자식으로 adopt한 뒤 그 탭을 닫는다.
-    let pane = tasty.first_pane_id_in_workspace(ws.id);
-    let tab_surfaces = |tasty: &common::TastyInstance| -> Vec<(u64, u64)> {
-        tasty.call("tab.list", json!({ "pane_id": pane }))["tabs"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|t| Some((t["id"].as_u64()?, t["surface_id"].as_u64()?)))
-            .collect()
-    };
-    let before = tab_surfaces(tasty);
-    tasty.call("tab.create", json!({ "pane_id": pane }));
-    let (kid_tab, kid) = tab_surfaces(tasty)
-        .into_iter()
-        .find(|tab| !before.contains(tab))
-        .expect("tab.create 뒤 새 탭의 surface가 있어야 한다");
-    tasty.wait_for_shell(kid);
-    tasty.call(
-        "terminal.adopt",
-        json!({ "surface": ws.surface_id, "target": kid }),
-    );
-
-    let registry = tasty.tasty_home().join("child-terminals.json");
-    let recorded = || -> bool {
-        let Ok(text) = std::fs::read_to_string(&registry) else {
-            return false;
-        };
-        let Ok(file) = serde_json::from_str::<serde_json::Value>(&text) else {
-            return false;
-        };
-        file["children"][ws.surface_id.to_string()]
-            .as_array()
-            .is_some_and(|list| {
-                list.iter()
-                    .any(|c| c["child_surface_id"].as_u64() == Some(kid))
-            })
-    };
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    assert!(
-        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(100), |_| {
-            recorded()
-        }),
-        "adopt한 자식 {kid}이 10초 안에 {registry:?}에 저장되지 않았다"
-    );
-    let closed = tasty.call("tab.close", json!({ "tab_id": kid_tab }));
-    assert_eq!(closed["closed"], true, "자식 탭을 닫지 못했다: {closed}");
 
     let create_resp = tasty.call("window.create", json!({}));
     let win_id = create_resp["window_id"]
@@ -1630,37 +1582,36 @@ fn a_tree_request_for_a_missing_workspace_leaves_the_focused_window_registry() {
     let _close_on_panic = CloseWindow(tasty, win_id);
     #[cfg(target_os = "linux")]
     wait_x11_window_viewable(win_id);
+    assert_eq!(
+        tasty
+            .call("window.list", json!({}))
+            .as_array()
+            .map(Vec::len),
+        Some(2),
+        "둘째 창이 열려 있어야 라우터의 포커스 대체 경로를 탄다"
+    );
 
+    let missing = "e2e-no-such-workspace";
     let refused = tasty.call_raw(
         "terminal.tree",
-        json!({ "parent_external": key, "workspace": "e2e-no-such-workspace" }),
+        json!({ "parent_external": key, "workspace": missing }),
     );
     assert_eq!(
         refused["error"]["code"], -32602,
         "없는 workspace를 준 terminal.tree는 -32602여야 한다: {refused}"
     );
-    // 거절 뒤 저장이 일어났다면 그 사이에 파일이 바뀐다. 받아들인 요청의 정리가 보이는 시간만큼 지켜본다.
-    let watch_until = std::time::Instant::now() + Duration::from_secs(3);
-    while std::time::Instant::now() < watch_until {
-        assert!(
-            recorded(),
-            "거절한 terminal.tree가 포커스 창 registry의 닫힌 자식 {kid} 기록을 지웠다"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains(missing)),
+        "거절 문구가 그 workspace를 가리켜야 한다: {refused}"
+    );
 
     let accepted = tasty.call(
         "terminal.tree",
         json!({ "parent_external": key, "workspace": ws.id.to_string() }),
     );
     assert_eq!(accepted["base"], json!(key), "{accepted}");
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    assert!(
-        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(100), |_| {
-            !recorded()
-        }),
-        "받아들인 terminal.tree 뒤에도 닫힌 자식 {kid} 기록이 10초 동안 남았다. 관측 방법을 확인한다"
-    );
 
     let close_resp = tasty.call_raw("window.close", json!({ "id": win_id }));
     assert!(
