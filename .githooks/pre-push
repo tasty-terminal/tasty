@@ -562,8 +562,7 @@ if [ "$PUSH_INVOKED_BY_GIT" -eq 1 ]; then
     run_check B.9 '플러그인 버전' check_published_plugin_version
     if [ "$FAIL" -ne 0 ]; then
         yellow '커밋 검사에 실패해 빌드 검사는 실행하지 않습니다.'
-        run_build_items
-finish
+        finish
         exit 1
     fi
 else

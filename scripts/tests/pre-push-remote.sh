@@ -43,6 +43,7 @@ printf 'test source_guards::fixture ... ok\n'
 if [ "$(basename "$0")" = cargo ] && [ -n "${FAKE_FAIL_ARGS:-}" ] && [ "$*" = "$FAKE_FAIL_ARGS" ]; then
     exit 101
 fi
+[ "$(basename "$0")" != "${FAKE_FAIL_SCRIPT:-}" ] || exit 1
 exit 0
 CHECK
 chmod +x "$fixture/check"
@@ -217,6 +218,10 @@ mv "$ext" "$fixture/ext.saved"
 expect 0 "$(run_push ok '')" "확장이 없으면 로컬 실행"
 [ "$(lines "$FAKE_CALLS")" = 16 ] || bad "로컬 검사 호출 수 $(lines "$FAKE_CALLS")(16이어야 한다)"
 grep -q "^PRE_PUSH_RESULT req=none sha=$head .* items=15 rc=0\$" "$fixture/out" || bad "로컬 결과 줄이 없거나 다르다"
+export FAKE_FAIL_SCRIPT=check-plugin-version-bump.sh
+expect 1 "$(run_push ok '')" "로컬 실행에서 B.9가 실패하면 거절"
+unset FAKE_FAIL_SCRIPT
+[ "$(lines "$FAKE_CALLS")" = 1 ] || bad "B.9 실패 뒤 빌드 항목이 돌았다: $(cat "$FAKE_CALLS")"
 git -C "$repo" config tasty.prePushRemote required
 expect 1 "$(run_push ok '')" "tasty.prePushRemote=required인데 확장이 없으면 거절"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "필수 표지에서 검사가 돌았다"
