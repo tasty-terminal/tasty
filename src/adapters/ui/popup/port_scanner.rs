@@ -3785,6 +3785,148 @@ mod tests {
         assert!(!scanner_open(&state, iid), "둘째 Esc 에 스캐너가 닫힌다");
     }
 
+    /// 지금 포커스 위젯의 이름. 상태 필터 팝오버 안의 위젯은 팝오버 영역 안에서 그 위젯이 덮는 글자다.
+    fn state_filter_focus_name(
+        ctx: &egui::Context,
+        button: egui::Id,
+        after: egui::Id,
+        texts: &[(String, egui::Rect)],
+    ) -> String {
+        let Some(focused) = ctx.memory(|m| m.focused()) else {
+            return "(none)".into();
+        };
+        let popup = egui::Id::new(STATE_FILTER_POPUP_ID);
+        if focused == button {
+            return "Button".into();
+        }
+        if focused == after {
+            return "After".into();
+        }
+        // egui 는 Area 의 누름·포커스를 레이어 id 의 "move" 위젯으로 받는다.
+        if focused == popup || focused == popup.with("move") {
+            return "(filter area)".into();
+        }
+        let area = ctx.memory(|m| m.area_rect(popup));
+        let rect = ctx.viewport(|vp| vp.prev_pass.widgets.get(focused).map(|w| w.rect));
+        if let (Some(area), Some(rect)) = (area, rect) {
+            let labels = [
+                PortState::Listen.label(),
+                PortState::Established.label(),
+                t("port_scanner.state_filter_select_all"),
+                t("port_scanner.state_filter_deselect_all"),
+                t("port_scanner.state_filter_reset"),
+                t("port_scanner.state_filter_apply"),
+            ];
+            for label in labels {
+                if texts.iter().any(|(s, r)| {
+                    s == label && area.contains(r.center()) && rect.contains(r.center())
+                }) {
+                    return label.into();
+                }
+            }
+        }
+        format!("(other {focused:?})")
+    }
+
+    /// 상태 필터 팝오버의 위젯은 버튼 바로 뒤 Tab 순서에 만든 순서대로 든다(상태 체크박스 → Select all → Deselect
+    /// all → Reset → Apply → 버튼의 다음 위젯). 팝오버 영역은 건너뛰고, Shift+Tab 은 정확히 반대다.
+    #[test]
+    fn tab_walks_the_state_filter_right_after_its_button() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let ctx = egui::Context::default();
+        let (state, read) = (&mut state, &read);
+        ready_scanner(state);
+        layer_frame(&ctx, state, read, Vec::new());
+        let texts = layer_frame(&ctx, state, read, Vec::new());
+        let label = texts
+            .iter()
+            .find(|(s, _)| s.starts_with(t("port_scanner.state_filter")))
+            .map(|(_, r)| r.center())
+            .expect("상태 필터 버튼 글자");
+        let button = ctx
+            .viewport(|vp| {
+                vp.prev_pass
+                    .widgets
+                    .layers()
+                    .flat_map(|(_, r)| r.iter())
+                    .filter(|w| w.sense.is_focusable() && w.rect.contains(label))
+                    .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+                    .map(|w| w.id)
+            })
+            .expect("상태 필터 버튼 위젯");
+        let focused = |ctx: &egui::Context| ctx.memory(|m| m.focused());
+        let tab = || key_press(egui::Key::Tab, egui::Modifiers::NONE);
+        let shift_tab = || key_press(egui::Key::Tab, egui::Modifiers::SHIFT);
+        let press = |ctx: &egui::Context, state: &mut MainViewState, event| {
+            layer_frame(ctx, state, read, vec![event]);
+            layer_frame(ctx, state, read, Vec::new())
+        };
+        let placeholder =
+            painted_at(&texts, t("port_scanner.search_placeholder")).expect("검색칸 안내 글자");
+        click_at(&ctx, state, read, placeholder.center());
+        for _ in 0..12 {
+            if focused(&ctx) == Some(button) {
+                break;
+            }
+            press(&ctx, state, tab());
+        }
+        assert_eq!(
+            focused(&ctx),
+            Some(button),
+            "Tab 으로 상태 필터 버튼에 간다"
+        );
+        press(&ctx, state, tab());
+        let after = focused(&ctx).expect("버튼 다음 위젯");
+        assert_ne!(after, button, "닫힌 상태에서 버튼 다음 위젯");
+        press(&ctx, state, shift_tab());
+        assert_eq!(
+            focused(&ctx),
+            Some(button),
+            "Shift+Tab 으로 버튼에 돌아온다"
+        );
+        press(
+            &ctx,
+            state,
+            key_press(egui::Key::Space, egui::Modifiers::NONE),
+        );
+        let texts = layer_frame(&ctx, state, read, Vec::new());
+        assert!(
+            ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID))),
+            "Space 로 상태 필터가 열린다"
+        );
+        assert_eq!(
+            state_filter_focus_name(&ctx, button, after, &texts),
+            "Button"
+        );
+        let expected: Vec<String> = [
+            "Button",
+            PortState::Listen.label(),
+            PortState::Established.label(),
+            t("port_scanner.state_filter_select_all"),
+            t("port_scanner.state_filter_deselect_all"),
+            t("port_scanner.state_filter_reset"),
+            t("port_scanner.state_filter_apply"),
+            "After",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut forward = vec!["Button".to_string()];
+        for _ in 1..expected.len() {
+            let texts = press(&ctx, state, tab());
+            forward.push(state_filter_focus_name(&ctx, button, after, &texts));
+        }
+        assert_eq!(forward, expected, "Tab 순서");
+        let mut backward = vec!["After".to_string()];
+        for _ in 1..expected.len() {
+            let texts = press(&ctx, state, shift_tab());
+            backward.push(state_filter_focus_name(&ctx, button, after, &texts));
+        }
+        let reversed: Vec<String> = expected.iter().rev().cloned().collect();
+        assert_eq!(backward, reversed, "Shift+Tab 순서");
+    }
+
     /// 본문을 `events` 한 프레임으로 그리고 그 프레임의 평탄화한 도형을 돌려준다.
     fn view_frame(
         ctx: &egui::Context,
@@ -4076,6 +4218,47 @@ mod tests {
             probe.tips_shown(),
             [true; 8],
             "선택기를 닫은 뒤 머리 버튼·PID·별·잘린 글자 tooltip 이 다시 보이지 않는다(순서는 tips_shown)"
+        );
+    }
+
+    /// 상태 필터가 열린 동안에도 같은 레이어의 tooltip 은 그리지 않고, 닫으면 같은 hover 에서 다시 그린다.
+    #[test]
+    fn layer_tooltips_stay_hidden_only_while_the_state_filter_is_open() {
+        let theme = test_theme();
+        let mut probe = TooltipProbe::new(&theme);
+        probe.frame(Vec::new());
+        let texts = probe.texts();
+        let at = texts
+            .iter()
+            .find(|(s, _)| s.starts_with(t("port_scanner.state_filter")))
+            .map(|(_, r)| r.center())
+            .expect("상태 필터 버튼 글자");
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        probe.frame(vec![egui::Event::PointerMoved(at)]);
+        probe.frame(vec![press(true)]);
+        probe.frame(vec![press(false)]);
+        let open = |p: &TooltipProbe<'_>| {
+            p.ctx
+                .memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID)))
+        };
+        assert!(open(&probe), "상태 필터 버튼을 눌러 필터가 열린다");
+        assert_eq!(
+            probe.tips_shown(),
+            [false; 8],
+            "상태 필터가 열린 동안 머리 버튼·PID·별·잘린 글자 tooltip 이 그려진다(순서는 tips_shown)"
+        );
+        assert!(open(&probe), "hover 만으로 상태 필터가 닫히지 않는다");
+        probe.frame(vec![key_press(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(!open(&probe), "Esc 로 상태 필터가 닫힌다");
+        assert_eq!(
+            probe.tips_shown(),
+            [true; 8],
+            "상태 필터를 닫은 뒤 머리 버튼·PID·별·잘린 글자 tooltip 이 다시 보이지 않는다(순서는 tips_shown)"
         );
     }
 }
