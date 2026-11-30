@@ -1,3 +1,4 @@
+use super::super::handle_children;
 use super::super::tests::{child, engine_with_extra, ok};
 use super::*;
 use crate::runtime::child_terminal::ParentKey;
@@ -238,6 +239,27 @@ fn a_link_only_in_the_parent_index_is_a_registry_mismatch_diagnostic() {
             "full_tree={full_tree}"
         );
     }
+}
+
+/// 유일한 로컬 부모(1)가 있는 같은 registry에서 기준을 생략하면 children은 그 부모로 대신하지만, tree는
+/// 유일 부모 폴백 없이 -32602로 거절하고 받을 수 있는 두 기준을 알린다.
+#[test]
+fn an_omitted_base_falls_back_for_children_but_not_for_the_tree() {
+    let mut session = engine_with_extra(&[2]);
+    let mut e = session.borrow_mut();
+    e.runtime.child_terminals.register_child(1, child(2, 0));
+    let children = ok(handle_children(&mut e, json!(1), &json!({})));
+    assert_eq!(
+        children["children"][0]["surface_id"],
+        json!(2),
+        "{children}"
+    );
+    let (code, message) = error_code(handle_tree(&mut e, json!(1), &json!({}), None));
+    assert_eq!(code, -32602);
+    assert!(
+        message.contains("'surface'") && message.contains("'parent_external'"),
+        "{message}"
+    );
 }
 
 /// 거절한 요청은 reconcile하지 않는다. 닫힌 소유 자식(99)의 기록이 거절 뒤에도 남고, 받아들인 요청은 지운다.

@@ -25,7 +25,8 @@ fn ambiguous_parent_fallback_requires_surface(
 }
 
 /// External 부모는 어느 창에도 속하지 않으므로 창이 여럿이면 `workspace`로 창을 고르게 한다.
-/// 부모 생략 폴백이 없는 `terminal.children`·`terminal.tree`도 포커스 창으로 새지 않도록 포함한다.
+/// 조회인 `terminal.children`·`terminal.tree`도 External 키로 부르면 포커스 창으로 새지 않도록 포함한다.
+/// 기준을 생략했을 때는 다르다: children은 유일한 로컬 부모로 대신하고, tree는 기준을 반드시 받는다.
 fn external_parent_requires_workspace(
     method: &str,
     main_window_count: usize,
