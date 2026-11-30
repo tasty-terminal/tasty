@@ -1140,3 +1140,283 @@ fn the_bar_border_follows_key_focus_on_every_pass_it_takes_or_loses_keys() {
         "no field focus mark after find hands the keys back{record}"
     );
 }
+
+/// 획 색이 불투명 토큰에 알파만 곱한 색인지. 팝업 Area의 첫 등장 페이드가 premultiplied 바이트에 알파를 곱하므로 같은
+/// 비율로 견준다(선형 공간을 거치는 `to_srgba_unmultiplied`는 낮은 알파에서 색이 틀어진다).
+fn same_ink(color: egui::Color32, token: egui::Color32) -> bool {
+    let a = f32::from(color.a());
+    let near = |c: u8, t: u8| (f32::from(c) - f32::from(t) * a / 255.0).abs() <= 2.0;
+    color.a() > 0
+        && near(color.r(), token.r())
+        && near(color.g(), token.g())
+        && near(color.b(), token.b())
+}
+
+/// 검색 막대 한 패스의 포커스 표지: 셸 바깥선이 포커스 쌍인지, 필드 표지(포커스 테두리와 그 바깥 링), 링을 두른 토글
+/// 라벨(아이콘 버튼이면 "?"), 패스 끝 egui 포커스와 막대 키 소유.
+struct MarkPass {
+    label: &'static str,
+    outline_focused: Option<bool>,
+    field_mark: Option<bool>,
+    button_rings: Vec<&'static str>,
+    focused: Option<egui::Id>,
+    bar_focused: bool,
+}
+
+/// 막대 표지는 같은 패스의 키 소유를 따른다: 필드 표지와 버튼 링은 셸 바깥선이 포커스 쌍인 패스에만 있고, 키를 받은
+/// 패스부터 보이며 놓은 패스에 사라진다. Tab으로 간 버튼은 링을 두르고 필드가 포커스를 되찾지 않는다. 마우스 누름은
+/// 링을 만들지 않는다.
+#[test]
+fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = test_state();
+    let sid = state
+        .focused_surface_id(&session.core_state)
+        .expect("a focused surface");
+    open_or_focus_for(&mut state, Some(sid), "find");
+    crate::intent::popup::apply_pending(&mut state, &mut session);
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let screen = PhysicalRect {
+        x: PhysicalPx(0.0),
+        y: PhysicalPx(0.0),
+        width: PhysicalPx(1280.0),
+        height: PhysicalPx(720.0),
+    };
+    let ws = read
+        .workspace_at(state.active_workspace_index(&read))
+        .expect("workspace");
+    let panes = state.pane_rects(&read, ws, screen, 1.0);
+    let th = crate::theme::theme();
+    let ctx = egui::Context::default();
+    let mut rows: Vec<MarkPass> = Vec::new();
+    let mut pass = |state: &mut MainViewState,
+                    label: &'static str,
+                    events: Vec<egui::Event>,
+                    modifiers: egui::Modifiers| {
+        ctx.begin_pass(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 720.0),
+            )),
+            events,
+            modifiers,
+            ..Default::default()
+        });
+        crate::adapters::ui::draw_popups(&ctx, state, &read, &panes, screen, 1.0);
+        let out = ctx.end_pass();
+        state.close_input_pass(&ctx);
+        let bar = state
+            .popups
+            .instances_of(SEARCH_BAR_POPUP_ID)
+            .find(|p| p.open)
+            .and_then(|p| p.box_rect());
+        let painted = crate::painted_test_support::Painted::from_output(&out);
+        let outline_focused = bar.and_then(|b| {
+            painted
+                .strokes_on(b)
+                .into_iter()
+                .find(|(k, _)| *k == egui::StrokeKind::Outside)
+                .map(|(_, c)| c == th.popup_border_focused().to_egui())
+        });
+        let rects: Vec<&egui::epaint::RectShape> = painted
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) if r.stroke.width > 0.0 => Some(r),
+                _ => None,
+            })
+            .collect();
+        // 필드는 막대 상자 안에서 Inside 획을 가진 유일한 사각형이다.
+        let inside: Vec<&&egui::epaint::RectShape> = rects
+            .iter()
+            .filter(|r| {
+                r.stroke_kind == egui::StrokeKind::Inside
+                    && bar.is_some_and(|b| b.contains_rect(r.rect))
+            })
+            .collect();
+        let field = (inside.len() == 1).then(|| inside[0]);
+        let focus = th.input_border_focus().to_egui();
+        let field_mark = field.map(|f| {
+            same_ink(f.stroke.color, focus)
+                && rects.iter().any(|r| {
+                    r.rect == f.rect
+                        && r.stroke_kind == egui::StrokeKind::Outside
+                        && same_ink(r.stroke.color, focus)
+                })
+        });
+        let ring = th.border_focus().to_egui();
+        let labels: Vec<(&'static str, egui::Rect)> = ["Aa", ".*", "ab"]
+            .into_iter()
+            .filter_map(|l| {
+                painted
+                    .shapes
+                    .iter()
+                    .find_map(|s| match s {
+                        egui::Shape::Text(t) if t.galley.text() == l => {
+                            Some(t.visual_bounding_rect())
+                        }
+                        _ => None,
+                    })
+                    .map(|r| (l, r))
+            })
+            .collect();
+        let button_rings = rects
+            .iter()
+            .filter(|r| {
+                r.stroke_kind == egui::StrokeKind::Outside
+                    && r.stroke.width == th.focus_ring_width.value()
+                    && same_ink(r.stroke.color, ring)
+                    && Some(r.rect) != bar
+                    && field.is_none_or(|f| r.rect != f.rect)
+                    && bar.is_some_and(|b| {
+                        b.expand(th.popup_content_margin().value())
+                            .contains_rect(r.rect)
+                    })
+            })
+            .map(|r| {
+                labels
+                    .iter()
+                    .find(|(_, t)| r.rect.contains_rect(*t))
+                    .map_or("?", |(l, _)| *l)
+            })
+            .collect();
+        rows.push(MarkPass {
+            label,
+            outline_focused,
+            field_mark,
+            button_rings,
+            focused: ctx.memory(|m| m.focused()),
+            bar_focused: state.popups.is_focused(SEARCH_BAR_POPUP_ID),
+        });
+        painted
+    };
+    let none = egui::Modifiers::NONE;
+    let tab = || egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: Some(egui::Key::Tab),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let find = || egui::Event::Key {
+        key: egui::Key::F,
+        physical_key: Some(egui::Key::F),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    };
+    pass(&mut state, "a-cold-first", vec![], none);
+    pass(&mut state, "b-first-visible", vec![], none);
+    for _ in 0..3 {
+        pass(&mut state, "settle", vec![], none);
+    }
+    // 보이는 막대가 키를 놓았다가 다시 받는다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, false);
+    pass(&mut state, "c-released", vec![], none);
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "c-retaken", vec![], none);
+    let painted = pass(&mut state, "c-retaken-next", vec![], none);
+    // 늘 활성인 토글(Aa)을 마우스로 누르고 뗀다.
+    let toggle = painted.text_rect("Aa").center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: toggle,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    pass(
+        &mut state,
+        "e-press",
+        vec![egui::Event::PointerMoved(toggle), press(true)],
+        none,
+    );
+    pass(&mut state, "e-release", vec![press(false)], none);
+    pass(&mut state, "e-after", vec![], none);
+    // Tab은 필드에서 첫 활성 버튼(검색어가 없어 이전·다음이 꺼져 있으니 Aa)으로 간다.
+    pass(&mut state, "d-tab", vec![tab()], none);
+    pass(&mut state, "d-tab-next", vec![], none);
+    pass(&mut state, "d-tab-stable", vec![], none);
+    // 버튼이 키를 가진 채 막대가 키를 놓았다가 다시 받는다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, false);
+    pass(&mut state, "g-released", vec![], none);
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "g-retaken", vec![], none);
+    // 버튼에서 find 로 키를 놓는다.
+    pass(&mut state, "h-tab", vec![tab()], none);
+    bind_to_the_bar(&mut state);
+    pass(&mut state, "h-find", vec![find()], egui::Modifiers::CTRL);
+    pass(&mut state, "h-after-find", vec![], none);
+    // 필드에서 find 로 키를 놓는다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "f-refocus", vec![], none);
+    bind_to_the_bar(&mut state);
+    pass(&mut state, "f-find", vec![find()], egui::Modifiers::CTRL);
+    pass(&mut state, "f-after-find", vec![], none);
+
+    let record: String = rows
+        .iter()
+        .map(|r| {
+            format!(
+                "\n{} outline_focused={:?} field_mark={:?} button_rings={:?} focused={:?} bar_focused={}",
+                r.label, r.outline_focused, r.field_mark, r.button_rings, r.focused, r.bar_focused
+            )
+        })
+        .collect();
+    let row = |label: &str| {
+        rows.iter()
+            .find(|r| r.label == label)
+            .unwrap_or_else(|| panic!("{label} recorded"))
+    };
+    let mut wrong: Vec<String> = Vec::new();
+    for r in rows.iter().filter(|r| r.field_mark.is_some()) {
+        let keys = r.outline_focused == Some(true);
+        if r.field_mark != Some(keys && r.button_rings.is_empty())
+            || (!keys && !r.button_rings.is_empty())
+        {
+            wrong.push(format!("{}: marks differ from the bar outline", r.label));
+        }
+        if r.button_rings.len() > 1 {
+            wrong.push(format!("{}: more than one button ring", r.label));
+        }
+    }
+    let field_id = row("b-first-visible").focused;
+    let expect = |wrong: &mut Vec<String>, label: &str, mark: bool, rings: &[&str]| {
+        let r = row(label);
+        if r.field_mark != Some(mark) || r.button_rings != rings {
+            wrong.push(format!(
+                "{label}: field_mark={:?} button_rings={:?}, want {mark} {rings:?}",
+                r.field_mark, r.button_rings
+            ));
+        }
+    };
+    expect(&mut wrong, "b-first-visible", true, &[]);
+    expect(&mut wrong, "c-released", false, &[]);
+    expect(&mut wrong, "c-retaken", true, &[]);
+    for label in ["e-press", "e-release", "e-after"] {
+        expect(&mut wrong, label, true, &[]);
+        if row(label).focused != field_id {
+            wrong.push(format!("{label}: a mouse press moved the egui focus"));
+        }
+    }
+    for label in ["d-tab", "d-tab-next", "d-tab-stable"] {
+        expect(&mut wrong, label, false, &["Aa"]);
+        if row(label).focused == field_id {
+            wrong.push(format!(
+                "{label}: the field took the focus back from the button"
+            ));
+        }
+    }
+    expect(&mut wrong, "g-released", false, &[]);
+    expect(&mut wrong, "g-retaken", true, &[]);
+    expect(&mut wrong, "h-tab", false, &["Aa"]);
+    expect(&mut wrong, "h-after-find", false, &[]);
+    expect(&mut wrong, "f-refocus", true, &[]);
+    expect(&mut wrong, "f-after-find", false, &[]);
+    for label in ["h-find", "f-find", "h-after-find", "f-after-find"] {
+        if row(label).bar_focused {
+            wrong.push(format!("{label}: find kept the keys in the bar"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}{record}");
+}
