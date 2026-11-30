@@ -637,7 +637,8 @@ pub fn draw_egui_panels(
 
 /// 비터미널의 보조 버튼 release를 처리한다. 별도 클릭 위젯을 덮지 않아 내부 버튼과 링크를 가리지 않는다.
 /// 탐색기가 먼저 만든 메뉴가 있으면 유지한다. 없더라도 탐색기 위에서는 일반 surface 메뉴 대신
-/// 현재 폴더의 빈 영역 메뉴를 연다. 좌표는 egui 논리 좌표이며 한 프레임에 메뉴 하나만 선택한다.
+/// 현재 폴더의 빈 영역 메뉴를 연다. 그 폴더가 빈 영역 메뉴를 열지 않으면(`ExplorerView::opens_empty_area_menu`,
+/// 이번 프레임에 그린 뷰로 판정) 아무 메뉴도 열지 않는다. 좌표는 egui 논리 좌표이며 한 프레임에 메뉴 하나만 선택한다.
 fn emit_surface_menu_fallback(
     state: &mut MainViewState,
     ctx: &egui::Context,
@@ -661,6 +662,14 @@ fn emit_surface_menu_fallback(
             && pos.y >= info.logical_y
             && pos.y <= info.logical_y + info.logical_h;
         if within {
+            if info.explorer_cwd.is_some()
+                && state
+                    .explorer_views
+                    .get(sid)
+                    .is_some_and(|view| !view.opens_empty_area_menu())
+            {
+                return;
+            }
             state.dialogs.pending_native_menu = Some(match &info.explorer_cwd {
                 Some(cwd) => crate::state::PendingNativeMenu::Explorer {
                     surface_id: sid,
@@ -1012,6 +1021,9 @@ pub(crate) fn draw_occupied_overlays(
         );
     }
 }
+
+#[cfg(test)]
+mod menu_fallback_tests;
 
 #[cfg(test)]
 mod explorer_open_tests {
