@@ -92,6 +92,21 @@ fn letter() -> Ev {
     Ev::Key(vec![key_event(egui::Key::Q), Event::Text("q".into())])
 }
 
+/// 펼침·접힘을 일으키는 앞 전이 입력(Enter·Space 누름, 주 버튼 누름·뗌).
+fn is_fold_input(e: &Event) -> bool {
+    matches!(
+        e,
+        Event::Key {
+            key: egui::Key::Enter | egui::Key::Space,
+            pressed: true,
+            ..
+        } | Event::PointerButton {
+            button: egui::PointerButton::Primary,
+            ..
+        }
+    )
+}
+
 /// 관찰하는 팝업 노드.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
@@ -106,6 +121,9 @@ struct EscapeEntry {
     after_passes: usize,
     /// 보류 검사가 이 Esc 를 줄에 세웠는지.
     held: bool,
+    /// 창 입구에 왔을 때(보류 검사 전) 아직 패스가 꺼내지 않은 창 큐에 앞 전이 입력(Enter·Space 누름, 주 버튼
+    /// 누름·뗌)이 있었는지.
+    waited_fold_input: bool,
     /// 보류 검사를 지났을 때 그 직전 egui 큐의 사건 수.
     queued_before: usize,
     /// ① 판정 직전 관찰 노드의 펼침.
@@ -177,6 +195,8 @@ impl Scene {
     /// 창 입구 한 사건: 보류 검사 → 키면 포커스 정규화 → 창 단계(`WindowInput`).
     fn enter(&mut self, ev: Ev) {
         let handed = self.state.popups.has_undrawn_handed_escape();
+        let waited_fold_input =
+            matches!(ev, Ev::Escape) && self.input.queue_mut().iter().any(is_fold_input);
         let held = self.line.hold_front(
             &ev,
             EditKeyOwner::Window,
@@ -189,6 +209,7 @@ impl Scene {
                 self.escapes.push(EscapeEntry {
                     after_passes: self.passes.len(),
                     held: true,
+                    waited_fold_input,
                     ..Default::default()
                 });
             }
@@ -227,6 +248,7 @@ impl Scene {
                 self.escapes.push(EscapeEntry {
                     after_passes: self.passes.len(),
                     held: false,
+                    waited_fold_input,
                     queued_before,
                     expanded,
                     receiver,
@@ -449,8 +471,12 @@ fn assert_escape_after_expand(s: &mut Scene, g: PopupInstanceId, fold: Vec<Ev>) 
         .unwrap_or_else(|| panic!("앞 입력을 가져간 패스가 있다: {rec}"));
     let first = s.escapes.first().cloned().unwrap_or_default();
     assert!(
-        first.held && first.after_passes == 0,
-        "escape judged before the fold pass(첫 Esc 는 앞 입력이 큐에 남은 채(패스 전) 와서 줄에 선다): {rec}"
+        first.after_passes == 0 && first.waited_fold_input,
+        "첫 Esc 는 패스 전에 왔고 그때 창 큐에 앞 전이 입력이 있었다: {rec}"
+    );
+    assert!(
+        first.held,
+        "escape behind a waiting fold input was not held(첫 Esc 앞 창 큐에 앞 전이 입력이 있었는데 보류 검사가 줄에 세우지 않았다): {rec}"
     );
     assert!(
         s.passes[fold_pass].expanded_after,
@@ -606,8 +632,12 @@ fn escape_after_refold(s: &mut Scene, g: PopupInstanceId) -> EscapeEntry {
         .unwrap_or_else(|| panic!("앞 입력을 가져간 패스가 있다: {rec}"));
     let first = s.escapes.first().cloned().unwrap_or_default();
     assert!(
-        first.held && first.after_passes == 0,
-        "첫 Esc 는 줄에 선다: {rec}"
+        first.after_passes == 0 && first.waited_fold_input,
+        "첫 Esc 는 패스 전에 왔고 그때 창 큐에 앞 전이 입력이 있었다: {rec}"
+    );
+    assert!(
+        first.held,
+        "escape behind a waiting fold input was not held(첫 Esc 앞 창 큐에 앞 전이 입력이 있었는데 보류 검사가 줄에 세우지 않았다): {rec}"
     );
     assert!(
         !s.passes[fold_pass].expanded_after,
@@ -771,8 +801,12 @@ fn assert_plugin_escape_after_expand(s: &mut Scene) {
         .unwrap_or_else(|| panic!("앞 입력을 가져간 패스가 있다: {rec}"));
     let first = s.escapes.first().cloned().unwrap_or_default();
     assert!(
-        first.held && first.after_passes == 0,
-        "escape judged before the fold pass(첫 Esc 는 앞 입력이 큐에 남은 채(패스 전) 와서 줄에 선다): {rec}"
+        first.after_passes == 0 && first.waited_fold_input,
+        "첫 Esc 는 패스 전에 왔고 그때 창 큐에 앞 전이 입력이 있었다: {rec}"
+    );
+    assert!(
+        first.held,
+        "escape behind a waiting fold input was not held(첫 Esc 앞 창 큐에 앞 전이 입력이 있었는데 보류 검사가 줄에 세우지 않았다): {rec}"
     );
     assert!(
         s.passes[fold_pass].expanded_after,
