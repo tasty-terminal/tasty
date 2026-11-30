@@ -47,7 +47,7 @@ pub struct ForkRow {
 /// 지금 고른 행. 포크 rev를 바꾸면 이 행을 통째로 바꾼다.
 pub const ACTIVE: ForkRow = ForkRow {
     version: "0.31.1",
-    source: "git+https://github.com/zilhak/egui.git?rev=68b3f02d85de99ac7a87e605566370c7653c3f78#68b3f02d85de99ac7a87e605566370c7653c3f78",
+    source: "git+https://github.com/zilhak/egui.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66",
     vendor_tree: "37251c43b1d13d12fb6d4c81f3589ace67a0ac12",
     vendor_listing: include_str!("epaint_fork/epaint-tree-37251c43.txt"),
     epaint_manifest: "7201888728dfb12b26ccb322bfdcddacb938984f",

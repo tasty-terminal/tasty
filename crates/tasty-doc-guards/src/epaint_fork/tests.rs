@@ -295,7 +295,7 @@ fn lock_with(source: &str) -> String {
 #[test]
 fn the_row_is_chosen_by_the_whole_source() {
     assert_eq!(select_row(&lock_with(ACTIVE.source)).unwrap(), ACTIVE);
-    let other = ACTIVE.source.replacen("68b3f02d", "5f4480c8", 1);
+    let other = ACTIVE.source.replacen("4d78a485", "5f4480c8", 1);
     assert!(
         select_row(&lock_with(&other))
             .unwrap_err()
@@ -312,7 +312,7 @@ fn the_row_is_chosen_by_the_whole_source() {
 
 #[test]
 fn sources_other_than_the_fork_pin_are_refused() {
-    let sha = "68b3f02d85de99ac7a87e605566370c7653c3f78";
+    let sha = "4d78a4857128b960236b1c777b8effd5b0bd4d66";
     for (source, want) in [
         (
             "registry+https://github.com/rust-lang/crates.io-index",
@@ -323,7 +323,7 @@ fn sources_other_than_the_fork_pin_are_refused() {
             "저장소",
         ),
         (&*format!("git+{FORK_URL}#{sha}"), "?rev="),
-        (&*format!("git+{FORK_URL}?rev=68b3f02d#68b3f02d"), "40자리"),
+        (&*format!("git+{FORK_URL}?rev=4d78a485#4d78a485"), "40자리"),
     ] {
         let e = select_row(&lock_with(source)).unwrap_err();
         assert!(e.contains(want), "{source}: {e}");
