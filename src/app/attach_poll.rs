@@ -8,12 +8,13 @@ use crate::view::ui::View as _;
 impl App {
     pub(crate) fn poll_attach_views(&mut self) {
         for (_, main, mut engine) in self.engines_mut().window_pairs() {
-            if engine.refresh_readonly_views() {
+            if engine.refresh_readonly_views(main.text_selection.as_ref()) {
                 main.mark_dirty_from(RepaintSource::AttachMirror);
             }
         }
         for mut engine in self.engines_mut().parked() {
-            let _ = engine.refresh_readonly_views(); // dirty 여부 반환값 무시 — parked 는 repaint 안 함.
+            // 창이 없어 넘길 선택도 없다. dirty 여부 반환값 무시 — parked 는 repaint 안 함.
+            let _ = engine.refresh_readonly_views(None);
         }
 
         self.apply_attach_client_output();

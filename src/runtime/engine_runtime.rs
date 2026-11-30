@@ -67,9 +67,10 @@ pub(crate) struct EngineRuntime {
     /// Local display content while the source PTY is hard-occupied. No remote transport ownership.
     #[cfg(feature = "gui")]
     pub(crate) readonly_views: std::collections::HashMap<u32, tasty_terminal::Terminal>,
-    /// 사본을 만들 때 읽은 원본의 내용 기준점. 같으면 사본을 다시 만들지 않는다.
+    /// 사본에 마지막으로 적용한 원본의 기준. 같으면 사본을 다시 만들지 않는다.
     #[cfg(feature = "gui")]
-    pub(crate) readonly_sources: std::collections::HashMap<u32, tasty_terminal::ContentCut>,
+    pub(crate) readonly_sources:
+        std::collections::HashMap<u32, crate::remote::readonly::ReadonlySource>,
 }
 
 impl EngineRuntime {
