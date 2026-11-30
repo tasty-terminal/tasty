@@ -542,8 +542,8 @@ const MIN_GIT_LISTED_WORKFLOWS: usize = 5;
 const EXPECTED_TEST_INVOCATIONS: &[(&str, usize)] = &[
     // macOS GUI 단위 시험.
     ("crossplatform-check-macos.yml", 1),
-    // Windows·Linux GUI 단위 시험, 헤드리스 전체 시험, Linux GUI E2E와 Windows 통합 시험.
-    ("crossplatform-check.yml", 5),
+    // Windows·Linux GUI 단위 시험, 헤드리스 시험, Linux 갤러리 및 GUI E2E와 Windows 통합 시험.
+    ("crossplatform-check.yml", 6),
     ("doc-guards.yml", 1),
     ("test.yml", 4),
 ];

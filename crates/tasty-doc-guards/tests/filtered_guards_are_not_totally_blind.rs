@@ -218,7 +218,7 @@ fn no_filtered_scan_guard_reads_only_ignored_paths() {
     });
     // 타깃 목록이나 패키지 목록 중 한쪽만 비는 구성도 가능하다.
     assert!(
-        !covered.named.is_empty() || !covered.packages.is_empty() || covered.whole_workspace,
+        !covered.is_empty(),
         "필터 없는 실행 경로를 읽지 못했다. 실제 호출과 파서를 확인한 뒤 이동 여부를 판단한다."
     );
 

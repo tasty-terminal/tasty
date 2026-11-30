@@ -183,7 +183,7 @@ jobs:
           node-version: '22'
 
       - name: cargo check (headless)
-        run: cargo check --workspace --no-default-features --locked
+        run: cargo check --workspace --exclude tasty-gallery --no-default-features --locked
 
       # 번들 플러그인이 필요한 통합 시험(e2e·attach·plugin disable 등)을 위해 공식 플러그인을 받아
       # target/debug/builtin-plugins에 놓는다. 잠금 파일의 릴리스 산출물이다.
@@ -203,7 +203,7 @@ jobs:
         run: |
           TASTY_PAGE_DIR="$(bash scripts/fetch-design-source.sh "$RUNNER_TEMP/tasty-page")"
           export TASTY_PAGE_DIR
-          cargo test --workspace --no-default-features --locked --no-fail-fast
+          cargo test --workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast
 
       # 호스트 시험 픽스처가 잠금 파일의 릴리스 산출물과 바이트로 같은지 본다. 같은 version의 재발행도 잡는다.
       # stage official plugins 단계가 채운 받기 캐시를 SHA-256 확인 뒤 재사용하므로 다시 받지 않는다.
@@ -217,7 +217,7 @@ jobs:
       # -D warnings로 workspace 멤버의 rustc·Clippy lint 경고도 실패로 본다(Cargo 자체 메시지는 제외).
       - name: cargo clippy (headless)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
+        run: cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --locked -- -D warnings
 
       # Linux에서만 컴파일되는 gui 코드는 Windows와 headless Clippy 어디에도 보이지 않는다.
       # 기본 feature로 같은 기준(-D warnings)을 적용한다. 컴파일 검사이며 시험은 실행하지 않는다.
@@ -229,7 +229,25 @@ jobs:
       # target/release를 쓰므로 이 잡의 다른 cargo 스텝(target/debug)의 산출물을 건드리지 않는다. 기준은 -D warnings다.
       - name: cargo clippy (headless, release)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings
+        run: cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings
+
+      # 갤러리는 wgpu를 직접 쓴다. 패키지를 지목해 본체 GUI가 켜는 의존 feature 없이도 검사한다.
+      - name: cargo check (linux, gallery)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo check -p tasty-gallery --no-default-features --locked
+
+      - name: cargo clippy (linux, gallery)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo clippy -p tasty-gallery --all-targets --no-default-features --locked -- -D warnings
+
+      - name: cargo clippy (linux, gallery, release)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo clippy -p tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings
+
+      # 타깃 옵션 없이 lib·bin·통합 시험과 doctest를 함께 실행한다.
+      - name: cargo test (linux, gallery)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast
 
       # Linux의 GUI 개발 빌드를 컴파일하고 단위 테스트를 실행한다.
       # release 검사와는 debug_assertions 조건이 다르며 통합 테스트는 포함하지 않는다.

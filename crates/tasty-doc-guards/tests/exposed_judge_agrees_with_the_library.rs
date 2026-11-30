@@ -139,10 +139,12 @@ fn the_exposed_judge_reports_the_same_coverage_as_the_library() {
         lib.whole_workspace,
         "`--workspace` 판정이 갈렸다"
     );
-    assert!(
-        !lib.named.is_empty() || !lib.packages.is_empty() || lib.whole_workspace,
-        "필터 없는 실행 경로를 수집하지 못했다"
+    assert_eq!(
+        field("workspace_exclusions=") == "yes",
+        lib.has_workspace_exclusions(),
+        "`--workspace --exclude` 판정이 갈렸다"
     );
+    assert!(!lib.is_empty(), "필터 없는 실행 경로를 수집하지 못했다");
 }
 
 /// --check-fresh가 현재 소스로 빌드한 실행 파일을 유효하다고 판정하는지 확인한다.

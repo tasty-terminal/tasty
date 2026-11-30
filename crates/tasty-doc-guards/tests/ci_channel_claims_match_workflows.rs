@@ -26,7 +26,9 @@ use std::path::{Path, PathBuf};
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
 use tasty_doc_guards::temp_scratch::Scratch;
-use tasty_doc_guards::workflow_triggers::automatic_job_bodies;
+use tasty_doc_guards::workflow_triggers::{
+    automatic_job_bodies, cargo_option_values, excludes_package, run_commands,
+};
 
 fn repo_root() -> PathBuf {
     tasty_doc_guards::repo_root()
@@ -117,14 +119,37 @@ const MIN_LIB_TESTS: usize = 100;
 /// 문서 수집이 크게 줄었는지 확인하는 하한.
 const MIN_SCANNED_FILES: usize = 400;
 /// 통합 타깃 인용 수의 하한. 제한 없는 자동 호출이 있으면 검사 전에 반환해 적용되지 않는다.
-/// the_enforcement_arm_is_dormant_only_while_an_unnarrowed_automatic_job_exists에서 반환 조건을 확인한다.
+/// the_self_silencing_axis_names_what_silenced_it에서 반환 조건을 확인한다.
 const MIN_TEST_CITATIONS: usize = 40;
 
 /// 명령이 --lib·--bins·--test로 검사 대상을 제한하는지 확인한다.
 fn is_narrowed(tail: &str) -> bool {
-    logical_command(tail)
+    let command = logical_command(tail);
+    !cargo_option_values(&command, &["--exclude"]).is_empty()
+        || is_narrowed_without_excludes(&command)
+}
+
+fn is_narrowed_without_excludes(command: &str) -> bool {
+    command
         .split_whitespace()
-        .any(|w| w.starts_with("--lib") || w.starts_with("--bins") || w.starts_with("--test"))
+        .take_while(|w| *w != "--")
+        .any(|w| {
+            let flag = w.split_once('=').map_or(w, |(flag, _)| flag);
+            matches!(
+                flag.trim_end_matches('`'),
+                "--lib"
+                    | "--bin"
+                    | "--bins"
+                    | "--test"
+                    | "--tests"
+                    | "--example"
+                    | "--examples"
+                    | "--bench"
+                    | "--benches"
+                    | "--doc"
+                    | "--all-targets"
+            )
+        })
 }
 
 /// 명령 시작부터 줄 끝 백슬래시로 이어진 행만 합친다. 이어지지 않은 다음 스텝은 포함하지 않는다.
@@ -242,7 +267,11 @@ fn a_job_body_runs_the_full_suite(body: &str) -> bool {
 
 /// cargo_test_tails가 추출한 테스트 인자에서 workspace 전체 호출인지 확인한다.
 fn a_full_suite_invocation(tail: &str) -> bool {
-    tail.contains("--workspace") && !is_narrowed(tail)
+    tail.split_whitespace()
+        .take_while(|w| *w != "--")
+        .any(|w| w == "--workspace")
+        && !is_narrowed(tail)
+        && cargo_option_values(tail, &["-p", "--package"]).is_empty()
 }
 
 /// 기본 feature 조합의 전체 호출만 인정한다. 헤드리스 호출로 기본 조합의 주장을 정당화하지 않는다.
@@ -277,67 +306,6 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
-}
-
-/// run: 명령만 읽는다. 스텝 이름에 적힌 명령은 포함하지 않는다.
-/// 접힘 스칼라(>)와 일반 스칼라는 행을 합치고, 리터럴 스칼라(|)는 백슬래시 연속행만 합친다.
-fn run_commands(body: &str) -> Vec<String> {
-    let indent_of = |l: &str| l.len() - l.trim_start().len();
-    let lines: Vec<&str> = body.lines().collect();
-    let mut out: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        let bare = line.trim_start();
-        let bare = bare.strip_prefix("- ").unwrap_or(bare);
-        let Some(rest) = bare.strip_prefix("run:") else {
-            i += 1;
-            continue;
-        };
-        let base = indent_of(line);
-        let head = rest.trim();
-        // 블록 스칼라 표시가 없으면 같은 줄부터 명령이 시작된다.
-        let literal = head.starts_with('|');
-        let block = literal || head.starts_with('>');
-        let mut collected: Vec<String> = Vec::new();
-        if !block && !head.is_empty() {
-            collected.push(head.to_string());
-        }
-        i += 1;
-        while i < lines.len() {
-            let l = lines[i];
-            if l.trim().is_empty() {
-                collected.push(String::new());
-                i += 1;
-                continue;
-            }
-            if indent_of(l) <= base {
-                break;
-            }
-            collected.push(l.trim().to_string());
-            i += 1;
-        }
-        let mut cur = String::new();
-        for l in &collected {
-            if l.is_empty() {
-                if !cur.trim().is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-                cur.clear();
-                continue;
-            }
-            let continues = !literal || l.ends_with('\\');
-            cur.push_str(l.trim_end_matches('\\'));
-            cur.push(' ');
-            if !continues {
-                out.push(std::mem::take(&mut cur));
-            }
-        }
-        if !cur.trim().is_empty() {
-            out.push(cur);
-        }
-    }
-    out
 }
 
 /// `run:` 안의 `cargo test` 호출들 — 명령 이름 뒤의 인자 꼬리로 돌려준다.
@@ -384,33 +352,32 @@ fn automatic_test_invocations(root: &Path) -> Vec<(Combo, String)> {
     out
 }
 
-/// 타깃 플래그뿐 아니라 패키지 선택도 실행 범위 제한으로 본다.
-fn tail_is_narrowed(tail: &str) -> bool {
-    tail.split_whitespace().any(|w| {
-        w.starts_with("--lib")
-            || w.starts_with("--bins")
-            || w == "--test"
-            || w == "-p"
-            || w == "--package"
-    })
-}
-
-fn integration_tests_run_automatically(root: &Path) -> Option<std::collections::BTreeSet<String>> {
-    let mut named = std::collections::BTreeSet::new();
+/// 모든 패키지를 고른 호출이 없으면 실제로 도는 통합 타깃만 보고한다.
+fn integration_tests_run_automatically(
+    root: &Path,
+    files: &[PathBuf],
+) -> Option<std::collections::BTreeSet<String>> {
+    let invocations = automatic_test_invocations(root);
+    if invocations
+        .iter()
+        .any(|(_, tail)| a_full_suite_invocation(tail))
     {
-        for (_combo, tail) in automatic_test_invocations(root) {
-            let words: Vec<&str> = tail.split_whitespace().collect();
-            if !tail_is_narrowed(&tail) {
-                return None;
-            }
-            for pair in words.windows(2) {
-                if pair[0] == "--test" {
-                    named.insert(pair[1].to_string());
-                }
-            }
-        }
+        return None;
     }
-    Some(named)
+
+    let features = test_target_features(root);
+    let candidates: std::collections::BTreeSet<String> = files
+        .iter()
+        .filter_map(|p| integration_test_name(&normalized_rel(p, root)).map(str::to_owned))
+        .collect();
+    Some(
+        candidates
+            .into_iter()
+            .filter(|name| {
+                !integration_target_channels(root, name, &invocations, &features).is_empty()
+            })
+            .collect(),
+    )
 }
 
 /// 명시적 feature 선택은 두 조합만 다루는 모델로 해석할 수 없어 별도로 검출한다.
@@ -676,25 +643,12 @@ fn integration_target_path(root: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-/// 패키지 선택 인자를 읽는다. 한 패키지의 실행을 전체 워크스페이스 실행으로 세면 안 된다.
-fn packages_named(tail: &str) -> Vec<String> {
-    let logical = logical_command(tail);
-    let words: Vec<&str> = logical.split_whitespace().collect();
-    let mut out: Vec<String> = words
-        .windows(2)
-        .filter(|w| w[0] == "-p" || w[0] == "--package")
-        .map(|w| w[1].to_string())
-        .collect();
-    out.extend(
-        words
-            .iter()
-            .filter_map(|w| {
-                w.strip_prefix("--package=")
-                    .or_else(|| w.strip_prefix("-p="))
-            })
-            .map(str::to_string),
-    );
-    out
+/// Cargo 옵션에 나타난 패키지 선택과 제외를 적용한다.
+fn selects_package(tail: &str, owner: Option<&str>) -> bool {
+    let named = cargo_option_values(tail, &["-p", "--package"]);
+    let excluded = cargo_option_values(tail, &["--exclude"]);
+    (named.is_empty() || owner.is_some_and(|name| named.contains(&name)))
+        && (excluded.is_empty() || owner.is_some_and(|name| !excludes_package(&excluded, name)))
 }
 
 /// 매니페스트의 `[package] name`.
@@ -735,10 +689,7 @@ fn integration_target_channels(
     };
     let owner = owning_package(root, &source);
     for (combo, tail) in invocations {
-        // `-p` 로 좁힌 호출은 그 패키지의 타깃만 돌린다.
-        let named_packages = packages_named(tail);
-        if !named_packages.is_empty() && !owner.as_ref().is_some_and(|o| named_packages.contains(o))
-        {
+        if !selects_package(tail, owner.as_deref()) {
             continue;
         }
         if let Some((required, defaults)) = features.get(target) {
@@ -750,18 +701,14 @@ fn integration_target_channels(
                 continue;
             }
         }
-        let words: Vec<&str> = tail.split_whitespace().collect();
-        let named: Vec<&str> = words
-            .windows(2)
-            .filter(|p| p[0] == "--test")
-            .map(|p| p[1])
-            .collect();
-        if named.is_empty() {
-            // `--lib`/`--bins` 로 좁힌 호출은 통합 타깃을 하나도 만들지 않는다.
-            if words.iter().any(|w| *w == "--lib" || *w == "--bins") {
-                continue;
-            }
-        } else if !named.contains(&target) {
+        let named = cargo_option_values(tail, &["--test"]);
+        if !named.contains(&target)
+            && !tail
+                .split_whitespace()
+                .take_while(|w| *w != "--")
+                .any(|w| matches!(w, "--tests" | "--all-targets"))
+            && (!named.is_empty() || is_narrowed_without_excludes(tail))
+        {
             continue;
         }
         let skips = skip_names(tail);
@@ -799,9 +746,7 @@ fn lib_tests_run_automatically(root: &Path) -> bool {
     let main = package_name(&root.join("Cargo.toml"));
     automatic_test_invocations(root).iter().any(|(_, tail)| {
         // `-p <다른 패키지>` 로 좁힌 잡은 본체의 lib 유닛을 안 돌린다.
-        let named_packages = packages_named(tail);
-        if !named_packages.is_empty() && !main.as_ref().is_some_and(|m| named_packages.contains(m))
-        {
+        if !selects_package(tail, main.as_deref()) {
             return false;
         }
         let words: Vec<&str> = tail.split_whitespace().collect();
@@ -1311,13 +1256,13 @@ fn no_file_claims_ci_enforces_an_integration_target_no_automatic_job_runs() {
 #[test]
 fn no_file_claims_ci_enforces_an_integration_test_it_does_not_run() {
     let root = repo_root();
-    let Some(automatic) = integration_tests_run_automatically(&root) else {
+    let mut files = Vec::new();
+    collect_files(&root, &mut files);
+    let Some(automatic) = integration_tests_run_automatically(&root, &files) else {
         // 타깃·패키지 제한 없는 호출이 있으면 이름 열거 검사는 생략한다.
         return;
     };
 
-    let mut files = Vec::new();
-    collect_files(&root, &mut files);
     assert!(
         files.len() >= MIN_SCANNED_FILES,
         "수집한 파일이 {}개로 하한 {MIN_SCANNED_FILES}보다 적다. SKIP_DIRS·TEXT_EXTS 변경과 실제 파일 삭제를 구별한다. 수집 오류를 고치고 실제 대상이 줄었을 때만 하한을 다시 정한다.",
@@ -1349,7 +1294,7 @@ fn no_file_claims_ci_enforces_an_integration_test_it_does_not_run() {
     violations.dedup();
     assert!(
         violations.is_empty(),
-        "자동 호출에 명시된 통합 타깃 {automatic:?} 밖의 테스트를 CI 검사로 소개한 설명이다. 테스트 자체의 설명은 유지하고 실행 주장을 docs/dev-guide/ci-gates.md와 맞춘다:\n  {}{SCOPE_NOTE}{SUBJECT_NOTE}{TIME_NOTE}",
+        "자동으로 실행하는 통합 타깃 {automatic:?} 밖의 테스트를 CI 검사로 소개한 설명이다. 테스트 자체의 설명은 유지하고 실행 주장을 docs/dev-guide/ci-gates.md와 맞춘다:\n  {}{SCOPE_NOTE}{SUBJECT_NOTE}{TIME_NOTE}",
         violations.join("\n  ")
     );
 }
@@ -1687,8 +1632,7 @@ fn can_reach_gui_tests(command: &str) -> bool {
             .map(|w| w[1])
             .collect()
     };
-    let packages = value_of("-p");
-    if !words.contains(&"--workspace") && !packages.is_empty() && !packages.contains(&"tasty") {
+    if !selects_package(command, Some("tasty")) {
         return false;
     }
     let targets = value_of("--test");
@@ -1718,7 +1662,7 @@ fn only_calls_that_can_build_gui_tests_count_for_its_channel() {
 #[test]
 fn the_self_silencing_axis_names_what_silenced_it() {
     let root = repo_root();
-    if integration_tests_run_automatically(&root).is_some() {
+    if integration_tests_run_automatically(&root, &[]).is_some() {
         return;
     }
 
@@ -1729,7 +1673,7 @@ fn the_self_silencing_axis_names_what_silenced_it() {
     );
     let unnarrowed: Vec<&String> = invocations
         .iter()
-        .filter(|(_, tail)| !tail_is_narrowed(tail))
+        .filter(|(_, tail)| a_full_suite_invocation(tail))
         .map(|(_, tail)| tail)
         .collect();
     assert!(
@@ -2357,6 +2301,29 @@ fn a_package_narrowed_job_does_not_reach_another_package() {
 }
 
 #[test]
+fn a_workspace_exclusion_requires_another_call_for_that_packages_targets() {
+    let probe = fake_two_package_repo("pkgexclude");
+    let root = probe.path();
+    let workflow = root.join(".github/workflows/only-sub.yml");
+    let mut files = Vec::new();
+    collect_files(root, &mut files);
+    let excluded = AUTOMATIC_FULL.replace("--workspace", "--workspace --exclude=subpkg");
+    std::fs::write(&workflow, &excluded).expect("합성 워크플로를 쓰지 못했다");
+    let targets =
+        integration_tests_run_automatically(root, &files).expect("제외가 있는 workspace 호출");
+    assert!(targets.contains("root_side"));
+    assert!(!targets.contains("sub_side"));
+
+    let restored =
+        format!("{excluded}      - run: cargo test --package subpkg --locked --no-fail-fast\n");
+    std::fs::write(workflow, restored).expect("합성 워크플로를 쓰지 못했다");
+    let targets =
+        integration_tests_run_automatically(root, &files).expect("두 패키지별 범위를 합친다");
+    assert!(targets.contains("root_side"));
+    assert!(targets.contains("sub_side"));
+}
+
+#[test]
 fn a_package_narrowed_job_is_not_a_lib_channel() {
     let dir_probe = fake_two_package_repo("pkglib");
     let dir = dir_probe.path();
@@ -2798,30 +2765,19 @@ fn each_affirmative_run_marker_is_pinned_by_a_literal() {
 const MAX_SKIPPED_IN_UNNARROWED: usize = 1;
 
 #[test]
-fn the_enforcement_arm_is_dormant_only_while_an_unnarrowed_automatic_job_exists() {
+fn workspace_suite_calls_limit_skipped_names() {
     let root = repo_root();
-    let dormant = integration_tests_run_automatically(&root).is_none();
-
-    let unnarrowed: Vec<(Combo, String)> = automatic_test_invocations(&root)
+    let suite_calls = automatic_test_invocations(&root)
         .into_iter()
-        .filter(|(_, tail)| !tail_is_narrowed(tail))
-        .collect();
-
-    if !dormant {
-        assert!(
-            unnarrowed.is_empty(),
-            "이름 열거 검사를 실행하지만 제한 없는 자동 호출도 있다. 두 판정을 대조한다."
-        );
-        return;
-    }
-
-    assert!(
-        !unnarrowed.is_empty(),
-        "이름 열거 검사를 생략했지만 제한 없는 자동 호출이 없다. integration_tests_run_automatically가 None을 반환한 이유를 확인한다."
-    );
+        .filter(|(_, tail)| {
+            tail.split_whitespace()
+                .take_while(|w| *w != "--")
+                .any(|w| w == "--workspace")
+                && !is_narrowed_without_excludes(tail)
+        });
 
     let mut skipped: Vec<String> = Vec::new();
-    for (_, tail) in &unnarrowed {
+    for (_, tail) in suite_calls {
         let words: Vec<&str> = tail.split_whitespace().collect();
         for pair in words.windows(2) {
             if pair[0] == "--skip" {
@@ -3252,7 +3208,7 @@ const SWALLOWABLE_STEPS: usize = 6;
 /// 세는 스텝 목록은 실패 메시지가 출력한다.
 /// 조건식을 계산하지 않아 앞선 실패 뒤 실행을 보장하지 않는다.
 /// 두 분류를 함께 대조하지만 수만으로 스텝 삭제와 조건 변경을 구별할 수는 없다.
-const PROTECTED_STEPS: usize = 12;
+const PROTECTED_STEPS: usize = 15;
 
 fn workflow_texts() -> Vec<(String, String)> {
     let root = repo_root();
@@ -3269,6 +3225,61 @@ fn workflow_texts() -> Vec<(String, String)> {
             (name, text)
         })
         .collect()
+}
+
+const GALLERY_CHECKS: &[&str] = &[
+    "cargo check -p tasty-gallery --no-default-features --locked",
+    "cargo clippy -p tasty-gallery --all-targets --no-default-features --locked -- -D warnings",
+    "cargo clippy -p tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings",
+    "cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast",
+];
+
+fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
+    use tasty_doc_guards::workflow_triggers::{automatic_job_names, job_steps};
+
+    let jobs = automatic_job_names(file, yaml).expect("잡을 읽는다");
+    let steps = job_steps(file, yaml).expect("스텝을 읽는다");
+    let commands: Vec<String> = steps
+        .iter()
+        .filter(|step| jobs.contains(&step.job) && step.has_if && !step.continue_on_error)
+        .flat_map(|step| run_commands(&step.body))
+        .collect();
+    GALLERY_CHECKS
+        .iter()
+        .copied()
+        .filter(|expected| {
+            !commands
+                .iter()
+                .any(|cmd| cmd.split_whitespace().eq(expected.split_whitespace()))
+        })
+        .collect()
+}
+
+#[test]
+fn linux_gallery_keeps_its_package_checks_blocking() {
+    const FILE: &str = "crossplatform-check.yml";
+    let path = repo_root().join(".github/workflows").join(FILE);
+    let yaml = std::fs::read_to_string(path).expect("워크플로를 읽는다");
+    let missing = missing_gallery_checks(FILE, &yaml);
+    assert!(missing.is_empty(), "Linux 갤러리 검사 누락: {missing:?}");
+}
+
+#[test]
+fn a_gallery_step_removed_narrowed_or_made_nonblocking_is_rejected() {
+    const FILE: &str = "crossplatform-check.yml";
+    let path = repo_root().join(".github/workflows").join(FILE);
+    let yaml = std::fs::read_to_string(path).expect("워크플로를 읽는다");
+    let test = "cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast";
+    for replacement in [
+        "run: echo gallery step omitted",
+        "run: cargo test -p tasty-gallery --lib --no-default-features --locked --no-fail-fast",
+        &format!("continue-on-error: true\n        run: {test}"),
+    ] {
+        let command = format!("run: {test}");
+        assert_eq!(yaml.matches(&command).count(), 1);
+        let fixture = yaml.replace(&command, replacement);
+        assert_eq!(missing_gallery_checks(FILE, &fixture), [test]);
+    }
 }
 
 /// 앞선 스텝이 있는 검증 스텝 중 if·continue-on-error가 없는 항목 수의 변화를 확인한다.

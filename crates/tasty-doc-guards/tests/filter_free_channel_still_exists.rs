@@ -69,7 +69,7 @@ fn a_filter_free_job_runs_this_package_whole() {
 
     // 개별 타깃 선택 없이 패키지 전체만 실행하는 구성도 허용하므로 합친 결과가 비었는지 확인한다.
     assert!(
-        !coverage.named.is_empty() || !coverage.packages.is_empty() || coverage.whole_workspace,
+        !coverage.is_empty(),
         "필터 없는 채널을 하나도 못 읽었다 — 판독이 깨졌거나 채널이 전부 사라졌다"
     );
 

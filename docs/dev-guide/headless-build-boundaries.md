@@ -6,6 +6,13 @@ headless(`--no-default-features`)는 IPC/CLI 와 attach 서버를 실행하는 �
 
 결정과 그 근거는 [헤드리스 IPC 지원 범위](headless-ipc-surface.md).
 
+## Linux CI의 패키지 경계
+
+`tasty-gallery`는 자체적으로 `wgpu`를 의존한다. [Linux 헤드리스 단계](ci-gates.md#linux-갤러리-검사)는
+`--workspace --exclude tasty-gallery --no-default-features`로 앱과 나머지 멤버를 선택한다. 갤러리의
+별도 패키지 선택은 앱이 켜는 `tasty-font/gpu`, `tasty-platform/gui`, `tasty-key-match/egui-input`과
+독립적으로 갤러리를 검사한다. GUI workspace는 이 세 feature를 통합한 검사도 제공한다.
+
 ## 세 갈래
 
 **① GUI 전용 정의 — `cfg(feature = "gui")`**

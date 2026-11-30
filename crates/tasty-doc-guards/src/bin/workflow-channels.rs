@@ -2,7 +2,7 @@
 //!
 //! 파일별 출력은 탭으로 구분한다:
 //! <파일> <push> <path_filtered> <tags_only> <자동잡> <수동전용잡>
-//! 마지막에는 필터 없는 채널의 named=, packages=, whole_workspace=를 출력한다.
+//! 마지막에는 필터 없는 채널의 named=, packages=, whole_workspace=, workspace_exclusions=를 출력한다.
 //! yes/no와 정수·목록을 읽어 위반 여부를 판단하는 것은 호출자의 역할이다.
 //!
 //! 종료코드 0은 결과 출력, 2는 루트 부재·워크플로 없음·파일 읽기 실패·on 선언 판독 실패·잡 구조 판독 실패다.
@@ -117,6 +117,10 @@ fn main() {
                 c.packages.iter().cloned().collect::<Vec<_>>().join(",")
             ));
             out.push_str(&format!("whole_workspace={}\n", yn(c.whole_workspace)));
+            out.push_str(&format!(
+                "workspace_exclusions={}\n",
+                yn(c.has_workspace_exclusions())
+            ));
         }
         Err(bad) => {
             eprintln!("판독하지 못한 워크플로: {}", bad.join(", "));

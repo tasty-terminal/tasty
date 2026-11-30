@@ -215,6 +215,45 @@ pub struct FilterFreeCoverage {
     pub packages: std::collections::BTreeSet<String>,
     /// `--workspace` 를 좁힘 없이 부르는 잡이 있는가 — 있으면 전부 덮인다.
     pub whole_workspace: bool,
+    excluded_workspace_calls: Vec<ExcludedWorkspaceCall>,
+}
+
+#[derive(Debug)]
+struct ExcludedWorkspaceCall {
+    packages: Vec<String>,
+    targets: Vec<String>,
+}
+
+/// 단순한 Cargo 명령의 옵션 값을 읽는다. libtest 인자는 Cargo 옵션으로 세지 않는다.
+pub fn cargo_option_values<'a>(command: &'a str, flags: &[&str]) -> Vec<&'a str> {
+    let mut words = command.split_whitespace().take_while(|w| *w != "--");
+    let mut values = Vec::new();
+    while let Some(word) = words.next() {
+        if flags.contains(&word) {
+            values.extend(words.next());
+        } else if let Some((flag, value)) = word.split_once('=')
+            && flags.contains(&flag)
+        {
+            values.push(value);
+        }
+    }
+    values
+        .into_iter()
+        .map(|value| value.trim_matches(['\'', '"', '`']))
+        .collect()
+}
+
+/// 이 판독기는 리터럴 패키지 이름으로 된 제외를 판정한다. glob·버전 지정 등은
+/// Cargo 해석 없이 어느 패키지가 포함되는지 보장할 수 없어 이 호출을 증거로 쓰지 않는다.
+pub fn excludes_package(excluded: &[impl AsRef<str>], package: &str) -> bool {
+    excluded.iter().any(|spec| {
+        let spec = spec.as_ref();
+        spec == package
+            || spec.is_empty()
+            || !spec
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    })
 }
 
 /// 호출을 특정 타깃/종류로 좁히는 플래그.
@@ -222,20 +261,73 @@ const NARROWING: &[&str] = &["--test", "--lib", "--bins", "--bin", "--doc", "--e
 
 /// cargo test 호출이 특정 타깃이나 종류로 제한되는지 확인한다.
 fn narrows(inv: &str) -> bool {
-    inv.split_whitespace().any(|w| NARROWING.contains(&w))
+    inv.split_whitespace()
+        .take_while(|w| *w != "--")
+        .any(|w| NARROWING.contains(&w.split_once('=').map_or(w, |(flag, _)| flag)))
 }
 
-/// 주석·스텝 이름을 제외하고 명령을 한 줄로 합친다.
-/// 여러 줄 run 블록·접힌 스칼라·역슬래시 줄 이음의 뒤쪽 플래그도 읽기 위해 사용한다.
-fn flatten(yaml: &str) -> String {
-    yaml.replace("\r\n", "\n")
-        .lines()
-        .filter(|l| {
-            let t = l.trim_start();
-            !t.starts_with('#') && !t.starts_with("- name:") && !t.starts_with("name:")
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+/// run: 명령만 읽는다. 스텝 이름에 적힌 명령은 포함하지 않는다.
+/// 접힘 스칼라(>)와 일반 스칼라는 행을 합치고, 리터럴 스칼라(|)는 백슬래시 연속행만 합친다.
+pub fn run_commands(body: &str) -> Vec<String> {
+    let indent_of = |l: &str| l.len() - l.trim_start().len();
+    let lines: Vec<&str> = body.lines().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let bare = line.trim_start();
+        let base = indent_of(line) + if bare.starts_with("- ") { 2 } else { 0 };
+        let bare = bare.strip_prefix("- ").unwrap_or(bare);
+        let Some(rest) = bare.strip_prefix("run:") else {
+            i += 1;
+            continue;
+        };
+        let head = rest.trim();
+        // 블록 스칼라 표시가 없으면 같은 줄부터 명령이 시작된다.
+        let literal = head.starts_with('|');
+        let block = literal || head.starts_with('>');
+        let mut collected: Vec<String> = Vec::new();
+        if !block && !head.is_empty() {
+            collected.push(head.to_string());
+        }
+        i += 1;
+        while i < lines.len() {
+            let l = lines[i];
+            if l.trim().is_empty() {
+                collected.push(String::new());
+                i += 1;
+                continue;
+            }
+            if indent_of(l) <= base {
+                break;
+            }
+            collected.push(l.trim().to_string());
+            i += 1;
+        }
+        let mut cur = String::new();
+        for l in &collected {
+            if l.trim_start().starts_with('#') {
+                continue;
+            }
+            if l.is_empty() {
+                if !cur.trim().is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur.clear();
+                continue;
+            }
+            let continues = !literal || l.ends_with('\\');
+            cur.push_str(l.trim_end_matches('\\'));
+            cur.push(' ');
+            if !continues {
+                out.push(std::mem::take(&mut cur));
+            }
+        }
+        if !cur.trim().is_empty() {
+            out.push(cur);
+        }
+    }
+    out
 }
 
 /// 잡 하나 — 헤더에 적힌 이름과, 그 헤더부터 다음 헤더 직전까지의 본문.
@@ -307,23 +399,6 @@ pub fn automatic_job_bodies(file: &str, yaml: &str) -> Result<Vec<String>, Vec<S
         .collect())
 }
 
-/// 평탄화된 본문에서 `cargo test` 호출을 하나씩 잘라낸다. 각 조각은 다음 `cargo ` 직전
-/// 까지라, 한 스텝에 명령이 여럿이어도 플래그가 섞이지 않는다.
-fn cargo_test_invocations(flat: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(rel) = flat[from..].find("cargo test") {
-        let start = from + rel;
-        let rest = &flat[start + "cargo test".len()..];
-        let end = rest
-            .find("cargo ")
-            .map_or(flat.len(), |n| start + "cargo test".len() + n);
-        out.push(&flat[start..end]);
-        from = start + "cargo test".len();
-    }
-    out
-}
-
 /// 워크플로 디렉터리에서 경로 필터 없는 push 채널의 검사 범위를 읽는다. 판독하지 못한 파일은 Err로 반환한다.
 /// Err 항목은 디렉터리 IO(`<디렉터리>: <오류>`), 파일 IO(`<파일>: 읽지 못했다: <오류>`), `on:` 판독 실패
 /// (`<파일>: on: 을 못 읽었다`), 잡 구조 판독 실패(`<파일>:<행> 지원하지 않는 표기: …`)다. 잡 구조는 채널 선별 전에
@@ -374,23 +449,33 @@ pub fn filter_free_coverage(
             continue;
         }
         for body in bodies {
-            let flat = flatten(&body);
-            for inv in cargo_test_invocations(&flat) {
-                let words: Vec<&str> = inv.split_whitespace().collect();
-                for w in words.windows(2) {
-                    if w[0] == "--test" {
-                        out.named.insert(w[1].to_string());
+            for command in run_commands(&body) {
+                let Some((_, inv)) = command.split_once("cargo test") else {
+                    continue;
+                };
+                let words = inv.split_whitespace().take_while(|w| *w != "--");
+                let workspace = words.clone().any(|w| w == "--workspace");
+                let targets = cargo_option_values(inv, &["--test"]);
+                let excluded = cargo_option_values(inv, &["--exclude"]);
+                if workspace && !excluded.is_empty() {
+                    if !targets.is_empty() || !narrows(inv) {
+                        out.excluded_workspace_calls.push(ExcludedWorkspaceCall {
+                            packages: excluded.into_iter().map(str::to_owned).collect(),
+                            targets: targets.into_iter().map(str::to_owned).collect(),
+                        });
                     }
+                    continue;
                 }
+                out.named.extend(targets.into_iter().map(str::to_owned));
                 if narrows(inv) {
                     continue;
                 }
-                for w in words.windows(2) {
-                    if w[0] == "-p" || w[0] == "--package" {
-                        out.packages.insert(w[1].to_string());
-                    }
-                }
-                if words.contains(&"--workspace") {
+                out.packages.extend(
+                    cargo_option_values(inv, &["-p", "--package"])
+                        .into_iter()
+                        .map(str::to_owned),
+                );
+                if workspace {
                     out.whole_workspace = true;
                 }
             }
@@ -404,10 +489,29 @@ pub fn filter_free_coverage(
 }
 
 impl FilterFreeCoverage {
+    /// 패키지 제외가 있는 workspace 호출을 읽었는가.
+    pub fn has_workspace_exclusions(&self) -> bool {
+        !self.excluded_workspace_calls.is_empty()
+    }
+
+    /// 해석한 검사 범위가 하나라도 있는가.
+    pub fn is_empty(&self) -> bool {
+        !self.whole_workspace
+            && self.named.is_empty()
+            && self.packages.is_empty()
+            && !self.has_workspace_exclusions()
+    }
+
     /// 이 타깃이 필터 없는 채널에 덮이는가. `stem` 은 `--test` 에 쓰는 타깃 이름,
     /// `package` 는 그 타깃이 속한 패키지 이름이다.
     pub fn covers(&self, stem: &str, package: &str) -> bool {
-        self.whole_workspace || self.named.contains(stem) || self.packages.contains(package)
+        self.whole_workspace
+            || self.named.contains(stem)
+            || self.packages.contains(package)
+            || self.excluded_workspace_calls.iter().any(|call| {
+                !excludes_package(&call.packages, package)
+                    && (call.targets.is_empty() || call.targets.iter().any(|target| target == stem))
+            })
     }
 }
 
@@ -425,7 +529,7 @@ mod coverage_tests {
     fn the_reader_is_not_silently_empty() {
         let c = coverage();
         assert!(
-            !c.named.is_empty() || !c.packages.is_empty() || c.whole_workspace,
+            !c.is_empty(),
             "필터 없는 채널을 하나도 못 읽었다 — 판독이 깨졌거나 채널이 전부 사라졌다"
         );
     }
@@ -956,5 +1060,29 @@ mod shared_reader_tests {
                 "`{want}`를 기대했다. 실제: {errs:?}"
             );
         }
+    }
+
+    #[test]
+    fn filter_free_workspace_exclusions_apply_per_call() {
+        let dir = crate::temp_scratch::Scratch::new("workflow-excludes");
+        let file = dir.path().join("ci.yml");
+        let yaml = "on:\n  push:\njobs:\n  ci:\n    steps:\n      - run: cargo test --workspace --exclude tasty-gallery\n";
+        std::fs::write(&file, yaml).expect("write workflow");
+        let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
+        assert!(!coverage.is_empty());
+        assert!(!coverage.whole_workspace);
+        assert!(coverage.covers("unit", "tasty"));
+        assert!(!coverage.covers("specimen_smoke", "tasty-gallery"));
+
+        std::fs::write(
+            file,
+            format!(
+                "{yaml}      - run: cargo test --workspace --exclude=tasty --test specimen_smoke\n"
+            ),
+        )
+        .expect("write workflow");
+        let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
+        assert!(coverage.covers("specimen_smoke", "tasty-gallery"));
+        assert!(!coverage.covers("mono_metrics", "tasty-gallery"));
     }
 }
