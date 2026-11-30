@@ -1572,6 +1572,7 @@ fn a_tree_request_for_a_missing_workspace_is_refused_with_two_windows() {
     // 단정이 실패해도 둘째 창이 남아 뒤 시나리오를 깨지 않도록 닫는다. 정상 경로는 아래에서 닫힘까지 본다.
     struct CloseWindow<'a>(&'a common::TastyInstance, u64);
     impl Drop for CloseWindow<'_> {
+        #[allow(clippy::let_underscore_must_use)]
         fn drop(&mut self) {
             if std::thread::panicking() {
                 // 이미 실패한 시험의 정리라 닫기 응답으로 판정하지 않는다. 원래 panic을 가리지 않는다.
