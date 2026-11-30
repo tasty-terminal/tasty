@@ -23,13 +23,14 @@ surface 우클릭 컨텍스트 메뉴는 surface 종류에 따라 생산 경로�
   egui의 `emit_surface_menu_fallback`(`src/adapters/ui/egui_panels.rs`)이 release 때
   `secondary_clicked()`를 확인해 `PendingNativeMenu::Surface`를 설정한다.
   explorer는 같은 프레임에서 `apply_explorer_action`이 위치별 메뉴를 먼저 선택하며,
-  fallback은 `is_none()`일 때만 메뉴를 추가한다.
+  fallback은 `is_none()`일 때만 메뉴를 추가한다. explorer 위의 fallback은 아래 "fallback" 항목을 따른다.
 - **explorer의 나머지 영역**: 파일 셀, content의 빈 영역, 트리 노드, 즐겨찾기는 각 위치에 맞는
   메뉴를 만든다. `draw_explorer` 마지막에서는 전체 rect를 확인해 툴바·주소창·내부 탭바·상태줄·
   빈 사이드바의 우클릭에도 Empty 메뉴를 제공한다. 파일 브라우저 위에 무관한 Surface 메뉴
   ("터미널 ID 복사")를 표시하지 않기 위해서다.
-  `LoadState::NoPermission`에서는 붙여넣기를 할 수 없으므로 이 전체 rect 처리를 건너뛴다.
-- **fallback 의 explorer-aware 최후 방어선**: catch-all 이 어떤 이유(런타임 이벤트 프레이밍·좌표 미스 등)로 explorer 슬롯을 못 세우고 `emit_surface_menu_fallback` 이 발화하더라도, fallback 은 **explorer surface 위에서는 generic `Surface` 대신 빈영역 `Explorer` 메뉴**(paths 빈 vec + cwd = current_root)를 세운다. 첫 패스에서 각 패널의 explorer 여부와 `current_root` 를 `EguiPanelInfo.explorer_cwd` 로 캡처해 판별한다. 그래서 explorer 위에는 어떤 경로로도 surface-op 메뉴가 노출되지 않고, 사용자는 항상 explorer 메뉴를 받는다. OS 무관 순수 로직(`#[cfg]` 불필요)이며, explorer 위 generic 메뉴는 원래 어느 OS 에서도 뜨면 안 되므로 플랫폼 공통으로 같은 선택 규칙을 적용한다.
+  빈 영역 메뉴를 열지 않는 폴더(권한 거부)에서는 content 빈 영역과 이 전체 rect 처리를 건너뛴다.
+  판정은 `ExplorerView::opens_empty_area_menu`(`src/adapters/ui/surface/explorer/view.rs`) 하나다.
+- **fallback 의 explorer-aware 최후 방어선**: catch-all 이 어떤 이유(런타임 이벤트 프레이밍·좌표 미스 등)로 explorer 슬롯을 못 세우고 `emit_surface_menu_fallback` 이 발화하더라도, fallback 은 **explorer surface 위에서는 generic `Surface` 대신 빈영역 `Explorer` 메뉴**(paths 빈 vec + cwd = current_root)를 세운다. 첫 패스에서 각 패널의 explorer 여부와 `current_root` 를 `EguiPanelInfo.explorer_cwd` 로 캡처해 판별한다. 그 폴더가 빈 영역 메뉴를 열지 않으면(같은 `opens_empty_area_menu`, 이번 프레임에 그린 뷰로 판정) 아무 메뉴도 세우지 않는다. 그래서 explorer 위에는 어떤 경로로도 surface-op 메뉴가 노출되지 않는다. 결과별 시험은 `src/adapters/ui/egui_panels/menu_fallback_tests.rs`와 gui e2e `right_click_on_a_permission_denied_explorer_opens_no_menu`다. OS 무관 순수 로직(`#[cfg]` 불필요)이며, explorer 위 generic 메뉴는 원래 어느 OS 에서도 뜨면 안 되므로 플랫폼 공통으로 같은 선택 규칙을 적용한다.
 
 비-terminal 메뉴를 winit press와 egui release 양쪽에서 만들면 generic 메뉴가
 위치별 메뉴를 먼저 차지할 수 있다. 이를 피하기 위해 egui release 경로 한 곳에서 만든다.

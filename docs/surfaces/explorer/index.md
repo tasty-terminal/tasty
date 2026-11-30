@@ -302,13 +302,13 @@ Grid 셀은 모두 `explorer_grid_thumb_size`(40) 슬롯을 잡아 썸네일 유
 **열기**(id 91, 같은 파일): 들어 있는 폴더에서 보기 행이 켜진 하위 폴더 검색 결과일 때(`ExplorerView::is_search_result`) 그 행 앞에 `button.open` 행을 둔다. 대상이 사라진 링크에는 붙이지 않는다. 순서는 열기 → 들어 있는 폴더에서 보기 → 구분선 → 일반 파일 메뉴(Copy path부터)다. 링크만인 경우(검색 중이 아님)에는 붙이지 않는다. 고르면 더블클릭과 같은 액션을 `apply_explorer_action` 에 넘긴다. 폴더(폴더를 가리키는 링크 포함)는 `Navigate` 라 `ExplorerCommand::Navigate` 를 담은 `EngineAction::Explorer` 가 되고, 파일은 `OpenFile` 이라 더블클릭과 같은 파일 열기(`DomainIntent::DispatchFile`)로 간다.
 
 우클릭 컨텍스트 메뉴는 **2-단계 네이티브 메뉴 패턴**([context-menu](../../dev-guide/context-menu.md))을 따른다: 렌더 중 우클릭을 감지하면 `ExplorerAction::ContextMenu { target, cwd, x, y }` 를 모으고, `apply_explorer_action` 이 이를 `PendingNativeMenu::Explorer`/`ExplorerFavorite` 슬롯에 선점한다.
-비-terminal 컨텍스트 메뉴는 winit 이 만들지 않고 egui 프레임이 단일 생산자다 — explorer 메뉴는 같은 egui 프레임 안에서 `apply_explorer_action`(렌더 루프 종료 직후)이 generic surface fallback(`emit_surface_menu_fallback`)보다 **먼저** 슬롯을 선점하므로, fallback은 `is_none()` 확인 후 건너뛰어 explorer 전용 메뉴를 유지한다.
+비-terminal 컨텍스트 메뉴는 winit 이 만들지 않고 egui 프레임이 단일 생산자다 — explorer 메뉴는 같은 egui 프레임 안에서 `apply_explorer_action`(렌더 루프 종료 직후)이 generic surface fallback(`emit_surface_menu_fallback`)보다 **먼저** 슬롯을 선점하므로, fallback은 `is_none()` 확인 후 건너뛰어 explorer 전용 메뉴를 유지한다. 슬롯이 비었을 때 explorer 위의 fallback 은 빈 영역 메뉴를 세우되, 빈 영역 메뉴를 열지 않는 폴더면 아무 메뉴도 세우지 않는다([context-menu](../../dev-guide/context-menu.md) "fallback").
 이후 `MainView::process_pending_native_menu` 가 `open_native_menu` 로 OS 네이티브 메뉴를 띄우고, 선택 id 를 조작으로 번역하는 처리는 continuation 으로 예약된다(Linux 는 메뉴가 닫힌 뒤 프레임에 실행 — [context-menu](../../dev-guide/context-menu.md) · [내부 팝업 시스템](../../design/systems/popup.md)).
 메뉴를 열 때 대상 경로·현재 폴더와 그 surface 의 세대(`SurfaceBinding`)를 고정한다. 고른 항목을 실행할지 정하는 규칙과 rename 팝업의 확인은 [파일 작업 계약](file-operations.md#경로-출처와-작업-대상-공통-계약)에 있다. 즐겨찾기 행 메뉴도 같은 규칙을 쓰며 그중 이 폴더로 루트 설정만 파일을 바꾸지 않는 항목으로 본다.
 
 대상(target)은 우클릭 위치/선택 상태로 결정한다(design §3.3 target rule): 선택 안의 항목 → 선택 전체, 선택 밖 → 그 항목으로 선택 리셋, 빈 영역 → 현재 폴더(current). variant 4종(빈 영역 / 파일 / 폴더 / 다중). 좌측 사이드바 트리 폴더 우클릭도 **단일 폴더 target 을 직접 구성**해(선택집합 미조작) 동일 메뉴를 띄운다.
 
-**surface의 나머지 영역**: 위 위치별 핸들러가 처리하지 못한 우클릭(툴바/주소창/내부 탭바/상태줄/빈 사이드바 등 chrome 영역)은 `draw_explorer` 끝의 **표면 전체 rect catch-all** 이 `Empty`(현재 폴더) target 으로 처리한다. 하위 위젯이 이미 `action`을 만들었으면 건너뛰므로 파일/폴더/다중 선택 메뉴를 유지한다. 이로써 generic surface fallback("터미널 ID 복사")이 explorer 표면 어디에서도 뜨지 않는다. 예외: 권한 거부 루트(`LoadState::NoPermission`)는 붙여넣기가 무의미하므로 catch-all 을 건너뛴다(content 빈영역 규칙과 동일).
+**surface의 나머지 영역**: 위 위치별 핸들러가 처리하지 못한 우클릭(툴바/주소창/내부 탭바/상태줄/빈 사이드바 등 chrome 영역)은 `draw_explorer` 끝의 **표면 전체 rect catch-all** 이 `Empty`(현재 폴더) target 으로 처리한다. 하위 위젯이 이미 `action`을 만들었으면 건너뛰므로 파일/폴더/다중 선택 메뉴를 유지한다. 이로써 generic surface fallback("터미널 ID 복사")이 explorer 표면 어디에서도 뜨지 않는다. 예외: 권한 거부 루트는 빈 영역 메뉴를 열지 않으므로 catch-all 을 건너뛴다(content 빈영역 규칙과 동일). 세 자리(content 빈 영역·catch-all·fallback)가 같은 판정 `ExplorerView::opens_empty_area_menu` 를 쓴다.
 
 - **새 폴더 / 새 파일** (빈 영역·단일 폴더, 원격 쓰기를 받지 않는 mirror 에서는 꺼진 행과 이유 툴팁) — 위 "새 폴더 · 새 파일".
 - **경로 복사** (`copy_path`, 다중은 개행 결합) → OS 텍스트 클립보드 쓰기 성공 후 `toast.copied_path` 토스트, 실패 시 접근 불가·실패 안내(단축키/Command Palette/우클릭 메뉴 모두 동일).
