@@ -28,6 +28,7 @@ pub(crate) fn window_cover(instance_id: u64, z_seq: u64) -> WindowCover {
     WindowCover {
         block: block_layer(shell),
         release: shell.id,
+        owner: None,
         z: z_seq,
     }
 }

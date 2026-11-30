@@ -390,3 +390,39 @@ fn the_stage_pass_puts_no_window_floor() {
     s.press_tab();
     assert!(s.on_side(), "stage Tab focused {:?}", s.focused());
 }
+
+/// T-PC-17: Given 펼친 host 덮개(DAG 목록)가 등록한 자식 Foreground Area(파일 선택기 경로 메뉴와 같은 등록)의 입력칸이
+/// egui 포커스다, When 패스 사이에 그 범위를 숨겨 덮개가 후보에서 빠지고 자식도 그리지 않으면, Then 첫 Tab 은 창
+/// 입력칸으로 간다.
+#[test]
+fn hiding_a_cover_whose_child_layer_holds_focus_returns_tab_to_the_window() {
+    use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
+    let mut s = Scene::new();
+    let iid = open_expanded_dag(&mut s);
+    let child = egui::Id::new("cover_floor_child_menu");
+    let field = egui::Id::new("cover_floor_child_field");
+    let mut text = String::new();
+    let mut draw_child = |ctx: &egui::Context, _: &mut RequestContext| {
+        crate::adapters::ui::popup::child_popup_ids::report_child_popup_id(
+            ctx,
+            iid,
+            "cover_floor_child",
+            Some(child),
+        );
+        egui::Area::new(child)
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(940.0, 40.0))
+            .show(ctx, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut text).id(field));
+            });
+    };
+    s.pass_with(&mut draw_child);
+    s.ctx.memory_mut(|m| m.request_focus(field));
+    s.pass_with(&mut draw_child);
+    s.pass_with(&mut draw_child);
+    assert_eq!(s.focused(), Some(field), "the child field holds focus");
+    s.surface = None;
+    s.normalize();
+    s.press_tab();
+    assert!(s.on_side(), "first Tab focused {:?}", s.focused());
+}
