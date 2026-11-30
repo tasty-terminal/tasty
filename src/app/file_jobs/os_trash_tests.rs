@@ -216,6 +216,24 @@ fn the_stand_in_fails_like_the_crate_on_a_path_it_cannot_build() {
     assert_eq!(report.done, 0);
 }
 
+/// 정규화하면 루트가 되는 `/..` 는 정규화한 루트로 보내져 휴지통이 `TargetedRoot` 로 받지 않는다.
+/// 아무것도 지우지 않는다.
+#[test]
+fn a_path_that_resolves_to_the_root_is_not_trashed() {
+    let shared = Shared::fixed(Choice::KeepBoth);
+    let report = run_trash(&shared, &[PathBuf::from("/..")]);
+    assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
+    assert_eq!(
+        report.failed[0].reason,
+        Reason::Os(trash::Error::TargetedRoot.to_string())
+    );
+    let sent = shared.sent_to_trash();
+    assert!(
+        sent.len() == 1 && sent[0].parent().is_none(),
+        "the root goes to the trash call: {sent:?}"
+    );
+}
+
 /// 휴지통이 성공을 돌려줬는데 사본이나 새 항목이 남은 되돌리기는 되돌린 것으로 세지 않고 그 사유를 남긴다.
 #[test]
 fn an_undo_whose_copy_the_trash_left_behind_is_a_failure() {

@@ -34,6 +34,9 @@ pub(super) fn send(shared: &Shared, path: &Path, before: &Before) -> Result<(), 
 pub(super) type Before = Option<(PathBuf, FileId)>;
 
 /// 휴지통에 넘길 경로. 다시 볼 항목이 없으면(다른 OS, 경로를 만들지 못함) 받은 경로 그대로다.
+/// `/..` 처럼 정규화하면 루트가 되는 경로는, 크레이트가 받은 경로 그대로면 `/` 로 정규화해 Finder 에
+/// 넘긴다. 재확인하면(macOS·시험 빌드) 정규화한 `/` 를 넘기므로 크레이트가 부모 없는 루트로 보고
+/// `TargetedRoot` 로 끝내며 루트를 휴지통에 보내지 않는다.
 fn sent<'a>(path: &'a Path, before: &'a Before) -> &'a Path {
     before.as_ref().map_or(path, |(read, _)| read.as_path())
 }
@@ -76,7 +79,7 @@ pub(super) fn left_behind(_before: Before) -> bool {
 
 /// `trash` 크레이트(5.4)가 OS 에 넘기는 경로. 상대 경로는 현재 폴더에 붙이고, 부모만 정규화한 뒤 이름을
 /// 다시 붙인다. 그래서 끝에 `/` 가 붙은 링크도 링크 자신을 보낸다. 이름이 없으면(`..` 로 끝나면) 정규화한
-/// 부모다. 만들지 못하면 크레이트와 같은 오류다(`canonicalize_paths`): 빈 경로와 정규화하지 못한 부모는
+/// 부모다(`/..` 는 `/`, [`sent`] 참고). 만들지 못하면 크레이트와 같은 오류다(`canonicalize_paths`): 빈 경로와 정규화하지 못한 부모는
 /// `CanonicalizePath`, 부모가 없으면(`/`) `TargetedRoot`, 현재 폴더를 모르면 `CouldNotAccess`.
 #[cfg(any(target_os = "macos", test))]
 fn target(path: &Path) -> Result<PathBuf, trash::Error> {
