@@ -72,21 +72,32 @@ fn browser_request(body_line: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-/// 상대가 닫을 때까지 읽는다. 연결 재설정도 닫힘으로 본다. 기한 안에 안 닫히면 실패다.
-fn read_until_closed(client: &mut std::net::TcpStream) -> Vec<u8> {
+/// 상대가 닫을 때까지 읽는다. `reset_ends` 면 연결 재설정도 닫힘으로 본다. 기한 안에 안 닫히면 실패다.
+fn read_until_closed(client: &mut std::net::TcpStream, reset_ends: bool) -> Vec<u8> {
     let mut got = Vec::new();
     let mut buf = [0u8; 4096];
     loop {
         match client.read(&mut buf) {
             Ok(0) => return got,
             Ok(n) => got.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return got,
+            Err(e) if reset_ends && e.kind() == std::io::ErrorKind::ConnectionReset => return got,
             Err(e) => panic!(
-                "the connection was not closed within {WAIT:?} ({e}); read so far: {:?}",
+                "the connection did not end with EOF{} within {WAIT:?} ({e}); read so far: {:?}",
+                if reset_ends { " or a reset" } else { "" },
                 String::from_utf8_lossy(&got)
             ),
         }
     }
+}
+
+/// 응답 없이 닫는 연결은 남은 요청 바이트를 비우지 않으므로 EOF 나 연결 재설정으로 끝난다.
+fn read_until_closed_unanswered(client: &mut std::net::TcpStream) -> Vec<u8> {
+    read_until_closed(client, true)
+}
+
+/// 거절 응답을 쓰는 연결은 받은 바이트를 비운 뒤 닫으므로 응답 뒤 EOF 로 끝나야 한다.
+fn read_until_eof(client: &mut std::net::TcpStream) -> Vec<u8> {
+    read_until_closed(client, false)
 }
 
 /// 서버 연결 스레드가 끝난 뒤 자리 반환과 두 수신 측이 비었음을 본다.
@@ -112,12 +123,24 @@ fn a_browser_shaped_request_runs_nothing_and_gets_no_reply() {
     for body in [PUT.to_string(), open_line()] {
         let mut s = serve();
         s.client.write_all(&browser_request(&body)).expect("send");
-        let got = read_until_closed(&mut s.client);
+        let got = read_until_closed_unanswered(&mut s.client);
         assert!(
             got.is_empty(),
             "an HTTP client was answered: {:?}",
             String::from_utf8_lossy(&got)
         );
+        assert_ended_with_nothing_run(&s);
+    }
+}
+
+#[test]
+fn a_client_that_closes_right_after_sending_an_http_request_runs_nothing() {
+    for body in [PUT.to_string(), open_line()] {
+        let mut s = serve();
+        s.client.write_all(&browser_request(&body)).expect("send");
+        s.client
+            .shutdown(std::net::Shutdown::Both)
+            .expect("close right away");
         assert_ended_with_nothing_run(&s);
     }
 }
@@ -139,7 +162,7 @@ fn assert_refused_with_one_line(first: &str) {
     s.client
         .write_all(format!("{first}{PUT}\n").as_bytes())
         .expect("send");
-    let got = read_until_closed(&mut s.client);
+    let got = read_until_eof(&mut s.client);
     let text = String::from_utf8(got).expect("utf-8");
     let mut lines = text.lines();
     let resp: JsonRpcResponse =
