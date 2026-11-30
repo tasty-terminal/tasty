@@ -3223,44 +3223,59 @@ fn gallery_workflow() -> String {
     std::fs::read_to_string(path).expect("워크플로를 읽는다")
 }
 
+fn gallery_runner_labels(labels: &[String]) -> bool {
+    const LEGACY: [&str; 3] = ["self-hosted", "Linux", "X64"];
+    matches!(labels, [label] if label.eq_ignore_ascii_case("X64-check"))
+        || (labels.len() == LEGACY.len()
+            && LEGACY.iter().all(|expected| {
+                labels
+                    .iter()
+                    .any(|label| label.eq_ignore_ascii_case(expected))
+            }))
+}
+
 fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
     if !push_trigger(yaml).is_some_and(|trigger| trigger.present && !trigger.tags_only) {
         return GALLERY_CHECKS.to_vec();
     }
     let (jobs, errors) = parse(file, yaml);
     assert!(errors.is_empty(), "워크플로 판독 실패: {errors:?}");
+    // 분할된 워크플로는 GUI 잡에서 갤러리를 실행한다.
+    let job = jobs
+        .iter()
+        .find(|job| job.name == "check-linux-gui")
+        .or_else(|| jobs.iter().find(|job| job.name == "check-headless"));
+    let Some(job) = job else {
+        return GALLERY_CHECKS.to_vec();
+    };
+    if !runs_on_labels(file, job).is_ok_and(|labels| gallery_runner_labels(&labels))
+        || !matches!(scalar(file, &job.fields, "if"), Ok(None))
+        || !matches!(
+            boolean(file, &job.fields, "continue-on-error"),
+            Ok(None | Some(false))
+        )
+    {
+        return GALLERY_CHECKS.to_vec();
+    }
+
+    let after_prepare = job.steps.iter().skip_while(|step| {
+        !(scalar(file, &step.fields, "id").is_ok_and(|id| id.as_deref() == Some("prepare"))
+            && scalar(file, &step.fields, "run").is_ok_and(|run| run.is_some())
+            && step_conditions(file, step).is_ok_and(|cond| cond == StepConditions::default()))
+    });
     let mut commands = Vec::new();
-    for job in jobs {
-        if !runs_on_labels(file, &job).is_ok_and(|labels| {
-            labels
-                .iter()
-                .any(|label| label.eq_ignore_ascii_case("Linux"))
-        }) || !matches!(scalar(file, &job.fields, "if"), Ok(None))
-            || !matches!(
-                boolean(file, &job.fields, "continue-on-error"),
-                Ok(None | Some(false))
-            )
+    for step in after_prepare.skip(1) {
+        let cond = step_conditions(file, step).expect("스텝 조건을 읽는다");
+        if cond.if_expr.is_some_and(|expr| {
+            expr.split_whitespace()
+                .eq(PREPARE_SUCCESS.split_whitespace())
+        }) && cond.continue_on_error != Some(true)
+            && matches!(scalar(file, &step.fields, "uses"), Ok(None))
+            && scalar(file, &step.fields, "shell")
+                .is_ok_and(|shell| shell.as_deref() == Some("bash"))
+            && let Ok(Some(run)) = scalar(file, &step.fields, "run")
         {
-            continue;
-        }
-        let after_prepare = job.steps.iter().skip_while(|step| {
-            !(scalar(file, &step.fields, "id").is_ok_and(|id| id.as_deref() == Some("prepare"))
-                && scalar(file, &step.fields, "run").is_ok_and(|run| run.is_some())
-                && step_conditions(file, step).is_ok_and(|cond| cond == StepConditions::default()))
-        });
-        for step in after_prepare.skip(1) {
-            let cond = step_conditions(file, step).expect("스텝 조건을 읽는다");
-            if cond.if_expr.is_some_and(|expr| {
-                expr.split_whitespace()
-                    .eq(PREPARE_SUCCESS.split_whitespace())
-            }) && cond.continue_on_error != Some(true)
-                && matches!(scalar(file, &step.fields, "uses"), Ok(None))
-                && scalar(file, &step.fields, "shell")
-                    .is_ok_and(|shell| shell.as_deref() == Some("bash"))
-                && let Ok(Some(run)) = scalar(file, &step.fields, "run")
-            {
-                commands.push(run);
-            }
+            commands.push(run);
         }
     }
     GALLERY_CHECKS
@@ -3278,6 +3293,89 @@ fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
 fn linux_gallery_keeps_its_package_checks_blocking() {
     let missing = missing_gallery_checks(GALLERY_WORKFLOW, &gallery_workflow());
     assert!(missing.is_empty(), "Linux 갤러리 검사 누락: {missing:?}");
+}
+
+fn gallery_job_fixture(job: &str, labels: &str, commands: &[&str]) -> String {
+    use std::fmt::Write;
+
+    let mut yaml = format!(
+        "  {job}:\n    runs-on: {labels}\n    steps:\n      - id: prepare\n        run: bash scripts/ci-prepare-workspace.sh\n"
+    );
+    for command in commands {
+        writeln!(
+            yaml,
+            "      - if: {PREPARE_SUCCESS}\n        shell: bash\n        run: {command}"
+        )
+        .expect("write gallery step");
+    }
+    yaml
+}
+
+const GALLERY_FIXTURE_HEAD: &str = "on:\n  push:\njobs:\n";
+
+#[test]
+fn both_gallery_runner_labels_require_all_four_package_calls() {
+    for (job, labels) in [
+        ("check-headless", "[self-hosted, Linux, X64]"),
+        ("check-headless", "[X64-check]"),
+        ("check-linux-gui", "[self-hosted, Linux, X64]"),
+        ("check-linux-gui", "[X64-check]"),
+    ] {
+        let yaml = format!(
+            "{GALLERY_FIXTURE_HEAD}{}",
+            gallery_job_fixture(job, labels, GALLERY_CHECKS)
+        );
+        assert!(
+            missing_gallery_checks(GALLERY_WORKFLOW, &yaml).is_empty(),
+            "{job}: {labels}"
+        );
+        for removed in GALLERY_CHECKS {
+            let kept: Vec<_> = GALLERY_CHECKS
+                .iter()
+                .copied()
+                .filter(|command| command != removed)
+                .collect();
+            let yaml = format!(
+                "{GALLERY_FIXTURE_HEAD}{}",
+                gallery_job_fixture(job, labels, &kept)
+            );
+            assert_eq!(
+                missing_gallery_checks(GALLERY_WORKFLOW, &yaml),
+                [*removed],
+                "{job}: {labels}"
+            );
+        }
+    }
+}
+
+#[test]
+fn other_jobs_cannot_supply_a_missing_gallery_call() {
+    for (job, labels) in [
+        ("check-windows", "[self-hosted, Windows]"),
+        ("check-windows", "[X64-check]"),
+        ("publish-release", "[self-hosted, Linux]"),
+        ("check-release", "[self-hosted, Linux, X64]"),
+        ("publish-release", "[X64-check]"),
+        ("check-linux-gui", "[self-hosted, Linux]"),
+    ] {
+        let yaml = format!(
+            "{GALLERY_FIXTURE_HEAD}{}",
+            gallery_job_fixture(job, labels, GALLERY_CHECKS)
+        );
+        assert_eq!(
+            missing_gallery_checks(GALLERY_WORKFLOW, &yaml),
+            GALLERY_CHECKS,
+            "{job}: {labels}"
+        );
+    }
+
+    let headless = gallery_job_fixture("check-headless", "[X64-check]", GALLERY_CHECKS);
+    let gui = gallery_job_fixture("check-linux-gui", "[X64-check]", &GALLERY_CHECKS[..3]);
+    let yaml = format!("{GALLERY_FIXTURE_HEAD}{headless}{gui}");
+    assert_eq!(
+        missing_gallery_checks(GALLERY_WORKFLOW, &yaml),
+        [GALLERY_CHECKS[3]]
+    );
 }
 
 #[test]

@@ -300,11 +300,12 @@ fn run_commands(run: &crate::workflow_yaml::Field) -> Vec<String> {
     if !current.is_empty() {
         commands.push(current);
     }
-    if commands
+    // 본문이 스크립트 안에 있어도 앞서 끝난 명령과 선언 줄까지는 판독할 수 있다.
+    if let Some(declaration) = commands
         .iter()
-        .any(|command| contains_here_document(&shell_words(command)))
+        .position(|command| here_document_at(&shell_words(command)).is_some())
     {
-        return Vec::new();
+        commands.truncate(declaration + 1);
     }
     commands
 }
@@ -392,17 +393,25 @@ fn direct_cargo_test(words: &[&str]) -> Option<String> {
     Some(args.join(" "))
 }
 
-fn contains_here_document(words: &[&str]) -> bool {
-    words.windows(2).any(|pair| pair == ["<", "<"])
+fn here_document_at(words: &[&str]) -> Option<usize> {
+    words.windows(2).position(|pair| pair == ["<", "<"])
 }
 
-/// `||`가 있는 목록은 실행 경로를 정적으로 판정하지 않는다.
+/// here-document를 여는 명령 이후와 `||` 오른쪽을 실행 증거에서 제외한다.
 fn shell_commands<'a, 'b>(words: &'a [&'b str]) -> impl Iterator<Item = &'a [&'b str]> {
-    let has_data = contains_here_document(words);
-    words
-        .split(|word| *word == ";")
-        .filter(move |list| !has_data && !list.windows(2).any(|pair| pair == ["|", "|"]))
-        .flat_map(|list| list.split(|word| matches!(*word, "&" | "|")))
+    let end = here_document_at(words).map_or(words.len(), |declaration| {
+        words[..declaration]
+            .iter()
+            .rposition(|word| matches!(*word, ";" | "&" | "|"))
+            .unwrap_or(0)
+    });
+    words[..end].split(|word| *word == ";").flat_map(|list| {
+        let end = list
+            .windows(2)
+            .position(|pair| pair == ["|", "|"])
+            .unwrap_or(list.len());
+        list[..end].split(|word| matches!(*word, "&" | "|"))
+    })
 }
 
 fn collect_cargo_tests(mut words: &[&str], tails: &mut Vec<String>) {
@@ -1333,6 +1342,56 @@ mod shared_reader_tests {
         for (script, expected) in cases {
             let command = format!("xvfb-run -a sh -c '{script}'");
             assert_eq!(cargo_test_command_tails(&command), expected, "{script}");
+        }
+    }
+
+    #[test]
+    fn cargo_calls_before_an_uncertain_suffix_still_count() {
+        let dir = crate::temp_scratch::Scratch::new("workflow-command-prefix");
+        let file = dir.path().join("ci.yml");
+        let head = "on:\n  push:\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n";
+        let case = [
+            (
+                "      - run: cargo test --workspace --locked || exit 1\n",
+                true,
+                false,
+                false,
+            ),
+            (
+                "      - run: cargo test -p tasty-gallery --locked || exit 1\n",
+                false,
+                false,
+                true,
+            ),
+            (
+                "      - run: |\n          cargo test --workspace --locked\n          cat <<'EOF'\n          finished\n          EOF\n",
+                true,
+                false,
+                false,
+            ),
+            (
+                "      - run: |\n          cargo test --workspace --exclude tasty-gallery --locked\n          cat <<'EOF'\n          cargo test -p tasty-gallery\n          EOF\n",
+                false,
+                true,
+                false,
+            ),
+            (
+                "      - run: |\n          cargo test -p tasty-gallery --locked; cat <<'EOF'\n          finished\n          EOF\n",
+                false,
+                false,
+                true,
+            ),
+        ];
+        for (step, whole, excluded, gallery) in case {
+            std::fs::write(&file, format!("{head}{step}")).expect("write workflow");
+            let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
+            assert_eq!(coverage.whole_workspace, whole, "{step}");
+            assert_eq!(coverage.has_workspace_exclusions(), excluded, "{step}");
+            assert_eq!(
+                coverage.packages.contains("tasty-gallery"),
+                gallery,
+                "{step}"
+            );
         }
     }
 }
