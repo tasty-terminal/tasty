@@ -214,3 +214,25 @@ fn a_bad_base_or_flag_is_refused_as_invalid_params() {
         assert!(message.contains(says), "{params}: {message}");
     }
 }
+
+/// 창이 둘일 때 라우터는 어느 창에도 없는 `workspace`를 포커스 창으로 보낸다. 이 engine이 그 포커스 창이다.
+/// 받은 창에 그 workspace가 없으면 그 창의 트리로 답하지 않고 거절한다. 있는 workspace(이름·ID)는 그대로 답한다.
+#[test]
+fn a_workspace_this_window_does_not_hold_is_refused() {
+    let mut session = engine_with_extra(&[2]);
+    let mut e = session.borrow_mut();
+    e.runtime
+        .child_terminals
+        .register_child(ParentKey::External("codex:t1".into()), child(2, 0));
+    for missing in ["no-such-workspace", "999"] {
+        let params = json!({ "parent_external": "codex:t1", "workspace": missing });
+        let (code, message) = error_code(handle_tree(&mut e, json!(1), &params, None));
+        assert_eq!(code, -32602, "{missing}");
+        assert!(message.contains(missing), "{message}");
+    }
+    for here in ["workspace", "1"] {
+        let params = json!({ "parent_external": "codex:t1", "workspace": here });
+        let resp = ok(handle_tree(&mut e, json!(1), &params, None));
+        assert_eq!(ids(&resp), [json!("codex:t1"), json!(2)], "{here}");
+    }
+}

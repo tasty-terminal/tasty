@@ -691,11 +691,29 @@ fn require_named_workspace_here(
     params: &Value,
     id: &Value,
 ) -> Result<(), JsonRpcResponse> {
+    match named_workspace_missing_here(engine, params, id)? {
+        None => Ok(()),
+        Some(target) => Err(JsonRpcResponse::invalid_params(
+            id.clone(),
+            format!(
+                "workspace '{target}' is not open in the window that received this request — \
+                 nothing was changed; check the name with `tasty list workspaces`"
+            ),
+        )),
+    }
+}
+
+/// 숫자 부모 없이 준 `workspace`가 이 창에 없으면 그 값. 숫자 부모가 있거나 `workspace`가 없으면 None.
+fn named_workspace_missing_here(
+    engine: &EngineRef<'_>,
+    params: &Value,
+    id: &Value,
+) -> Result<Option<String>, JsonRpcResponse> {
     if params.get("surface").is_some_and(|v| !v.is_null()) {
-        return Ok(());
+        return Ok(None);
     }
     let target = match params.get("workspace") {
-        None | Some(Value::Null) => return Ok(()),
+        None | Some(Value::Null) => return Ok(None),
         Some(Value::String(target)) => target,
         Some(_) => {
             return Err(JsonRpcResponse::invalid_params(
@@ -711,16 +729,7 @@ fn require_named_workspace_here(
         .workspaces()
         .into_iter()
         .any(|ws| Some(ws.id) == numeric || ws.name == *target);
-    if here {
-        return Ok(());
-    }
-    Err(JsonRpcResponse::invalid_params(
-        id.clone(),
-        format!(
-            "workspace '{target}' is not open in the window that received this request — \
-             nothing was changed; check the name with `tasty list workspaces`"
-        ),
-    ))
+    Ok((!here).then(|| target.clone()))
 }
 
 /// 실행 중인 child의 nickname을 바꾸거나 지운다. 이 인스턴스의 registry만 바꾸며 PTY·점유는 건드리지 않는다.

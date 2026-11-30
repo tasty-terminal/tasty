@@ -24,6 +24,20 @@ pub(crate) fn handle_tree(
     open_surfaces: Option<&HashSet<u32>>,
 ) -> JsonRpcResponse {
     engine.reconcile_child_terminals();
+    // 라우터는 찾지 못한 `workspace`를 포커스 창으로 보낸다. 그 창의 사본으로 답하지 않는다.
+    match super::named_workspace_missing_here(&engine.as_ref(), params, &id) {
+        Ok(None) => {}
+        Ok(Some(target)) => {
+            return JsonRpcResponse::invalid_params(
+                id,
+                format!(
+                    "workspace '{target}' is not open in the window that received this request; \
+                     check the name with `tasty list workspaces`"
+                ),
+            );
+        }
+        Err(error) => return error,
+    }
     let base = match base_of(params, &id) {
         Ok(base) => base,
         Err(error) => return error,
