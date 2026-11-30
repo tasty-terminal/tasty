@@ -1808,11 +1808,50 @@ fn snapshot_as_vt_leaves_alt_screen_the_server_left_on_resync() {
     assert!(!server.is_alternate_screen());
     mirror.feed_bytes(&server.snapshot_as_vt());
     assert!(!mirror.is_alternate_screen(), "mirror leaves alt-screen");
+    assert_eq!(server.cursor_position(), mirror.cursor_position());
     assert_eq!(
         server.screen_text(true),
         mirror.screen_text(true),
         "primary content"
     );
+}
+
+#[test]
+fn snapshot_as_vt_keeps_the_saved_cursor_both_sides_share_on_resync() {
+    // 1049h 뒤 1047l 로 돌아오면 둘 다 primary 이고 같은 1049 저장 커서가 남는다. 재동기화가
+    // mirror 의 저장 커서만 지우면 다음 1049l 에서 원본만 저장 칸으로 돌아가 글자가 갈린다.
+    let live = b"ab\x1b[?1049h\x1b[?1047l";
+    let mut server = test_terminal(20, 4);
+    server.process_bytes(live);
+    let mut mirror = Terminal::new_detached(20, 4);
+    mirror.feed_bytes(live);
+
+    server.process_bytes(b"\r\ncd");
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    for t in [&server, &mirror] {
+        assert!(!t.is_alternate_screen());
+        assert_eq!(
+            t.cursor_position(),
+            (2, 1),
+            "current cursor after the snapshot"
+        );
+    }
+
+    let restore = b"\x1b[?1049l";
+    server.process_bytes(restore);
+    mirror.feed_bytes(restore);
+    for t in [&server, &mirror] {
+        assert_eq!(t.cursor_position(), (2, 0), "saved cursor after 1049l");
+    }
+
+    server.process_bytes(b"Z");
+    mirror.feed_bytes(b"Z");
+    for t in [&server, &mirror] {
+        assert!(
+            t.screen_text(true).starts_with("abZ"),
+            "Z on row 0 column 2"
+        );
+    }
 }
 
 #[test]

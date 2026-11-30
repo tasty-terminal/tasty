@@ -18,9 +18,16 @@ impl TerminalState {
         // 재동기화는 같은 mirror 에 snapshot 을 다시 넣으므로 꺼진 모드도 명시적으로 끈다.
         // 켜진 것만 보내면 끊긴 사이 원본이 끈 마우스 트래킹이 mirror 에 남아 셸에 보고가 찍힌다.
         // alt-screen 이면 alternate surface 로 전환(이후 self.surface() 가 그 surface).
+        // 끌 때는 1047 을 쓴다. 1049 끄기는 저장 커서를 소비하므로, 이미 primary 인 mirror 에
+        // 보내면 원본과 같이 남아 있던 저장 커서를 mirror 에서만 지운다. 1047 이 지키는 것은 화면과
+        // 이미 같은 저장 커서까지다. 원본만 1049l 을 받아 mirror 에만 남은 저장 커서는 지우지 못한다.
+        out.extend_from_slice(if self.is_alternate_screen() {
+            b"\x1b[?1049h"
+        } else {
+            b"\x1b[?1047l"
+        });
         let tracking = self.mouse_tracking;
         for (code, on) in [
-            (1049, self.is_alternate_screen()),
             (1, self.application_cursor_keys()),
             (2004, self.bracketed_paste()),
             (1000, tracking.click),
