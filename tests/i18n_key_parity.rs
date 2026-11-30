@@ -223,6 +223,57 @@ const PENDING_TRANSLATION_KEYS: &[(&str, &str, &str)] = &[
         "zh-Hans",
         "cli.help._root.terminal.set-nickname.arg.clear.help",
     ),
+    ("lang", "ko", "cli.help._root.terminal.tree.about"),
+    ("lang", "ko", "cli.help._root.terminal.tree.long"),
+    (
+        "lang",
+        "ko",
+        "cli.help._root.terminal.tree.arg.surface.help",
+    ),
+    (
+        "lang",
+        "ko",
+        "cli.help._root.terminal.tree.arg.parent_external.help",
+    ),
+    (
+        "lang",
+        "ko",
+        "cli.help._root.terminal.tree.arg.full_tree.help",
+    ),
+    ("lang", "ja", "cli.help._root.terminal.tree.about"),
+    ("lang", "ja", "cli.help._root.terminal.tree.long"),
+    (
+        "lang",
+        "ja",
+        "cli.help._root.terminal.tree.arg.surface.help",
+    ),
+    (
+        "lang",
+        "ja",
+        "cli.help._root.terminal.tree.arg.parent_external.help",
+    ),
+    (
+        "lang",
+        "ja",
+        "cli.help._root.terminal.tree.arg.full_tree.help",
+    ),
+    ("lang", "zh-Hans", "cli.help._root.terminal.tree.about"),
+    ("lang", "zh-Hans", "cli.help._root.terminal.tree.long"),
+    (
+        "lang",
+        "zh-Hans",
+        "cli.help._root.terminal.tree.arg.surface.help",
+    ),
+    (
+        "lang",
+        "zh-Hans",
+        "cli.help._root.terminal.tree.arg.parent_external.help",
+    ),
+    (
+        "lang",
+        "zh-Hans",
+        "cli.help._root.terminal.tree.arg.full_tree.help",
+    ),
 ];
 
 /// 누락이 알려진 키의 임시 예외다. 키가 추가되면 항목도 제거한다. 새 누락은 수정하는 것이 기본이다.

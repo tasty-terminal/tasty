@@ -90,6 +90,20 @@ pub(super) fn terminal_command_to_method_params(
             put_parent(&mut m, *surface, parent_external, workspace);
             ("terminal.children", Value::Object(m))
         }
+        T::Tree {
+            surface,
+            parent_external,
+            workspace,
+            full_tree,
+            format: _,
+        } => {
+            let mut m = Map::new();
+            put_parent(&mut m, *surface, parent_external, workspace);
+            if *full_tree {
+                m.insert("full_tree".into(), Value::from(true));
+            }
+            ("terminal.tree", Value::Object(m))
+        }
         T::Parent { surface } => ("terminal.parent", serde_json::json!({ "surface": surface })),
         T::State { surface } => ("terminal.state", serde_json::json!({ "surface": surface })),
         T::Kill {
@@ -267,6 +281,7 @@ mod tests {
             ("respawn", &["--child", "1"][..]),
             ("broadcast", &["hi"][..]),
             ("set-nickname", &["--child", "1", "--clear"][..]),
+            ("tree", &[][..]),
         ] {
             let mut args = vec![
                 "tasty",
@@ -296,6 +311,27 @@ mod tests {
         }
         let dot = crate::Cli::try_parse_from(["tasty", "terminal", "children", "--format", "dot"]);
         assert!(dot.is_err());
+    }
+
+    #[test]
+    fn tree_sends_the_base_and_the_full_tree_flag_but_not_the_format() {
+        let plain = request(&["tasty", "terminal", "tree", "--surface", "3"]);
+        assert_eq!(plain.method, "terminal.tree");
+        assert_eq!(plain.params, serde_json::json!({ "surface": 3 }));
+        let full = request(&[
+            "tasty",
+            "terminal",
+            "tree",
+            "--surface",
+            "3",
+            "--full-tree",
+            "--format",
+            "json",
+        ]);
+        assert_eq!(
+            full.params,
+            serde_json::json!({ "surface": 3, "full_tree": true })
+        );
     }
 
     #[test]

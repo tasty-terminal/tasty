@@ -68,6 +68,32 @@ pub enum TerminalCommands {
         #[arg(long, default_value = "table", value_parser = ["table", "json"])]
         format: String,
     },
+    /// Show the child tree around a surface: its ancestors and every descendant.
+    ///
+    /// With `--full-tree`, show everything under the root, including siblings. A
+    /// parent that is not a surface, such as a Codex thread, is one row and is not
+    /// followed further. A remote origin parent (`attach:o<n>`) is the edge of this
+    /// Tasty: what lies beyond it on the other machine is not shown. A child whose
+    /// parent surface is closed is shown as a root. The JSON reply also lists the
+    /// parent links that were not drawn and why (`diagnostics`).
+    Tree {
+        /// Base surface ID (defaults to caller's TASTY_SURFACE_ID)
+        #[arg(long)]
+        surface: Option<u32>,
+        /// External parent key as the base instead of a surface
+        #[arg(long, conflicts_with = "surface")]
+        parent_external: Option<String>,
+        /// Workspace (ID or name) holding the children; needed with --parent-external
+        /// when several windows are open
+        #[arg(long, requires = "parent_external")]
+        workspace: Option<String>,
+        /// Show the whole tree under the root, including siblings
+        #[arg(long)]
+        full_tree: bool,
+        /// Format: table | json. Default: table (parent ID table).
+        #[arg(long, default_value = "table", value_parser = ["table", "json"])]
+        format: String,
+    },
     /// Return the parent surface id for a given child surface.
     Parent {
         /// Child surface ID to look up the parent of

@@ -244,6 +244,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
   - `tasty terminal spawn --workspace <ws> --command "<cmd>" [--surface <parent>] [--pane] [--cwd] [--role] [--nickname]` ↔ `terminal.spawn`
   - `tasty terminal tell "<text>" [--surface]` ↔ `terminal.tell`
   - `tasty terminal children [--surface] [--format table|json]` ↔ `terminal.children` — 기본 출력은 [부모 ID 표](../../dev-guide/cli-structure.md#부모-id-표-formatparent_tablers)다. 아래 "children 출력" 참조
+  - `tasty terminal tree [--surface <base>] [--full-tree] [--format table|json]` ↔ `terminal.tree` — 기준 surface의 조상과 모든 깊이 자손을 여러 단계 부모 ID 표로 낸다. 아래 "트리 조회" 참조
   - `tasty terminal parent --surface <child>` ↔ `terminal.parent`
   - `tasty terminal state --surface <child>` ↔ `terminal.state` — 자식 단건 상태(`idle`/`needs_input`/`active`/`stale`/`exited`) 조회. `terminal.children` 의 항목별 `state` 와 **같은 판정 헬퍼**(`EngineRef::child_liveness`)를 쓰므로 목록과 단건의 답이 갈리지 않는다. 이미 registry 에서 정리된(reconcile 로 사라진) surface 도 라이브 트리와 직접 대조해 `"exited"` 로 판별한다 — `ChildTerminalRegistry::state_of` 자체의 미등록 surface `"active"` fallback 계약은 그대로 둔 채, 상위 판정 계층이 그 위에서 죽은 surface 를 걸러낸다
   - `tasty terminal kill [--surface] --child <n>` ↔ `terminal.kill` — child surface 를 먼저 닫고, 실제로 닫혔을 때만 관계를 지우고 `killed_surface_id` 로 답한다. mirror workspace 의 child 처럼 닫기가 원격 실행 큐로 넘어가면 `{"forwarded": true, "surface_id", "child_index"}` 로 답하고 관계와 soft 점유를 남긴다. 원격이 surface 를 닫으면 구조 delta 반영이 soft 점유를 지우고, 관계는 그 뒤 reconcile 이 정리한다. 닫기가 실패하면 그 오류를 돌려주고 관계·soft 점유는 그대로다
@@ -254,9 +255,9 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
   - `tasty terminal release [--surface <parent>] --child <n>` ↔ `terminal.release` — child 관계와 soft 점유만 해제한다. surface(탭) 자체는 닫지 않는다(`terminal.kill`과 달리)
   - `tasty terminal set-nickname [--surface <parent>] --child <n> (--nickname <name> | --clear)` ↔ `terminal.set_nickname` — 실행 중인 child의 nickname만 바꾸거나 지운다. PTY·명령·상태·soft 점유는 그대로다. IPC는 `nickname`(1~256 byte, 제어문자 불가, 빈 문자열 불가) 또는 `clear: true` 중 하나를 받고, 응답은 `{parent, child_index, child_surface_id, nickname}`(지웠으면 `nickname: null`)이다. 저장이 끝난 뒤 답한다. 새 값은 쓰기 성공 결과를 받은 뒤에 조회 값(`terminal.children`)에 들어오고 그다음 응답이 온다. 그 전에는 조회 값에 없으므로 같은 창의 다른 저장에 실리지 않는다. 저장이 접수되지 않았거나 쓰기 실패 결과를 받아 `-32603`으로 답하면 값은 적용되지 않으며, 그 사이 다른 요청(respawn 설치 등)이 명시한 값도 지우지 않는다. 단, writer가 그 쓰기의 결과를 확정하지 못한 `-32603`(메시지 `child registry outcome unknown`. writer가 결과 전에 끝났거나 그 명령의 panic을 잡은 경우)은 값이 파일에 남았을 수 있다. 같은 값을 다시 정하면 그 저장 결과로 확정된다. 같은 자식의 nickname 요청(set_nickname·respawn --nickname·respawn --cwd --nickname)은 모두 명시 대입으로 저장되어 접수 순서대로 쓰이고 마지막에 명시한 값이 조회·파일에 남는다. respawn이 지금 값과 같은 값을 명시해도 앞서 대기 중인 set_nickname 값을 덮는다. respawn의 `--nickname`도 조회 값에는 쓰기가 성공한 뒤에 들어오며, 저장이 실패한 값은 조회 값과 이후 저장에 남지 않는다. 저장은 필드 차이가 비어도 값을 쓰므로 같은 값을 다시 정한 요청도 저장 결과로 답한다. 확인한 자식의 번호가 그 사이 다른 자식에게 넘어갔으면(조회 값이든 저장 시점의 파일이든) 고치지 않고 `-32603`으로 답한다. 자식 surface가 다른 창에 열려 있으면 `-32602`로 거절한다. 숫자 부모 없이 `workspace`를 주었는데 그 workspace가 요청을 받은 창에 없으면(라우터는 찾지 못한 workspace를 포커스 창으로 보낸다) 그 창의 자식을 고치지 않고 `-32602`로 거절한다. Agent 호출자는 `surface.write` 권한이 필요하다. mirror workspace의 원격 자식은 이 인스턴스의 기록만 바뀌고 원격 서버의 기록에는 전하지 않는다
 - **External 부모** — 플러그인은 IPC로 직접 쓰고, CLI는 `--parent-external <key>`로 노출한다(`--surface`와 함께 쓸 수 없다). Claude·Codex 플러그인 명령의 일반 spawn·tell은 부모를 스스로 정하므로 사용자가 키를 입력하지 않는다. 이 옵션은 키를 직접 관리하는 스크립트·에이전트용이다:
-  - CLI: `tasty terminal spawn --workspace <ws> --parent-external <key> --command "<cmd>"`, `tasty terminal children|kill|respawn|broadcast|release|set-nickname --parent-external <key> [--workspace <ws>]`. `--workspace`는 `--parent-external`과 함께만 받으며 다중 창 라우팅에 쓴다. `--parent-external`을 주면 caller의 `TASTY_SURFACE_ID`를 숫자 부모로 채우지 않는다.
+  - CLI: `tasty terminal spawn --workspace <ws> --parent-external <key> --command "<cmd>"`, `tasty terminal children|tree|kill|respawn|broadcast|release|set-nickname --parent-external <key> [--workspace <ws>]`. `--workspace`는 `--parent-external`과 함께만 받으며 다중 창 라우팅에 쓴다. `--parent-external`을 주면 caller의 `TASTY_SURFACE_ID`를 숫자 부모로 채우지 않는다.
   - `terminal.spawn`은 `parent`(별칭 `surface`) 대신 `parent_external`을 받는다. `workspace`는 그대로 필요하다.
-  - `terminal.children`·`release`·`kill`·`respawn`·`broadcast`·`set_nickname`은 `surface` 대신 `parent_external`을 받는다. `tell`은 자식 surface를 직접 지정하므로 바뀌지 않는다.
+  - `terminal.children`·`tree`·`release`·`kill`·`respawn`·`broadcast`·`set_nickname`은 `surface` 대신 `parent_external`을 받는다(`tree`에서는 그 키가 트리의 기준이다). `tell`은 자식 surface를 직접 지정하므로 바뀌지 않는다.
   - 숫자 부모와 `parent_external`을 함께 주면 `-32602`(`pass either '<key>' or 'parent_external', not both`)로 거절한다.
   - `parent_external`이 문자열이 아니거나 비었거나 256 byte를 넘거나 공백·제어문자를 담으면 `-32602`로 거절한다. 생략으로 읽어 부모 생략 폴백으로 넘기지 않는다. mirror workspace 자식을 닫는 `terminal.kill`도 원격으로 넘기기 전에 같은 규칙으로 판정하므로, 잘못된 키는 다른 부모의 자식을 닫지 않고 같은 오류로 끝난다.
   - `terminal.parent`는 `parent_surface_id`와 함께 `parent_external`(없으면 `null`)을 돌려준다.
@@ -282,6 +283,31 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 | `confidence`, `evidence` | 아래 판정 응답 필드. `state`와 함께 읽는다 |
 
 `role`, `remote`, `liveness`, `foreground_process`, `foreground_pid`는 `--format json`으로 본다. `--format json`은 IPC 응답을 그대로 낸다. 모양은 명령마다 다르다([plugin 쌍의 차이](../../dev-guide/paired-agent-handlers.md)). `terminal.children`의 각 항목에는 판정 필드 외에 `parent`(부모 surface id 또는 외부 키)와 `last_report_at`(밀리초, 없으면 `null`)이 있다.
+
+### 트리 조회
+
+`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. 보이는 노드는 child 그래프 화면도 쓰는 한 함수(`runtime::child_graph::visible`)가 정한다.
+
+- `full_tree`가 없거나 `false`면 기준에서 root까지의 조상과 기준의 모든 깊이 자손을 낸다. 조상의 다른 자식(형제·삼촌)은 내지 않는다. `true`면 기준의 root 아래 전체를 낸다.
+- 부모 관계는 모든 창과 parked 세션의 열린 surface로 판정한다. 다른 창에 열린 부모도 간선이다. 어느 창에도 열려 있지 않은 부모 surface는 registry에 키가 남아 있어도 닫힌 것으로 보고, 그 자식을 root로 둔다. 열려 있지 않은 자식은 내지 않는다.
+- surface가 아닌 부모(`codex:<thread>` 등)는 `kind: "external"` 노드 하나이고 그 위로 따라가지 않는다. 기준이 External 키면 그 키 아래 자식 전체가 나온다.
+- 원격 출처 부모 키(`attach:o<n>`)는 `kind: "remote"` 노드이고 `origin`(출처 번호)을 싣는다. 이 Tasty의 registry만 읽으므로 그 너머(원격 머신의 부모)는 내지 않는다. `attach:`로 시작하지만 출처 번호가 없는 키는 노드로 만들지 않고 그 자식을 root로 둔다.
+- 조상을 따라가다 이미 지난 노드로 되돌아가는 부모 간선(순환)은 잘라서 그 자식을 root로 둔다.
+- 그리지 않은 부모 간선은 `diagnostics`에 `{kind, child, parent}`로 싣는다. `kind`는 `cycle`, `parent_closed`, `malformed_parent`다.
+
+응답은 `{base, full_tree, nodes, diagnostics}`이다. `nodes`는 root부터 깊이 우선 전위 순서(형제는 surface id 순)이고 각 항목은 `id`(surface id 또는 키), `kind`(`surface`·`external`·`remote`), `parent`(root면 `null`)를 싣는다. 부모 아래 등록된 자식 노드는 `terminal.children` 항목과 같은 `index`·`role`·`nickname`·`cwd`·`last_report_at`과 원격 자식 필드를 더 싣는다. 판정 필드(`state`·`evidence`·`confidence`)는 요청을 받은 창에 열린 자식만 싣는다. 다른 창의 자식은 그 창이 관측하므로 이 응답에서는 비어 있다.
+
+기본 출력은 "children 출력"과 같은 열의 부모 ID 표이고 `parents`는 행마다 그 노드의 부모다. root 행의 `parents`는 `-`다. `--format json`은 IPC 응답을 그대로 내며, `diagnostics`는 JSON에서만 본다.
+
+```text
+| id | parents | nickname | state | cwd | last_report_at | index | confidence | evidence |
+|---|---|---|---|---|---|---|---|---|
+| 1 | - | - | - | - | - | - | - | - |
+| 2 | 1 | a | idle | /w | 2026-01-05T11:40:00Z | 0 | reported | hook_idle |
+| 3 | 2 | me | active | /w | 2026-01-05T11:41:00Z | 0 | heuristic | recent_output |
+```
+
+기준 surface가 열려 있지 않거나, 기준이 없거나, `full_tree`가 boolean이 아니거나, 기준 키가 출처 번호 없는 `attach:` 키면 `-32602`다. Agent 호출자는 `surface.read` 권한이 필요하다. 창이 둘 이상인 GUI에서 `parent_external`만으로 기준을 주면 `workspace`를 함께 준다.
 
 ### 판정 응답 필드
 
@@ -370,6 +396,9 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 - Given 점유된 child C When `terminal.release` Then `occupancy_of(C)==None` + `terminal.children` 목록에서 사라짐 + surface(탭)는 여전히 열려있음(닫히지 않음).
 - Given 등록되지 않은 child index When `terminal.release` Then 에러 반환.
 - Given 실행 중인 child C When `terminal.set_nickname`으로 nickname을 바꾸거나 `clear: true`로 지운다 Then `terminal.children`의 C 항목 `nickname`이 새 값(또는 `null`)이고 다른 필드는 그대로다(`set_nickname_updates_the_registry_and_children_output`). 없는 index·잘못된 nickname 인자는 `-32602`이고 값이 바뀌지 않는다. 저장이 접수되지 않으면 오류로 답하고 조회 값도 그대로다.
+- Given root(1) → 2 → 기준(3) → 4 → 5, 1 → 6 → 7 When `terminal.tree{surface=3}` Then 노드는 1~5이고, `full_tree: true`면 1~7이다(`tree_shows_ancestors_and_every_descendant_but_not_uncles`).
+- Given 다른 창에 열린 부모 P 아래 자식 C When C를 기준으로 `terminal.tree` Then P가 C의 부모 노드다. 그 창의 열린 surface 없이 판정하면 C가 root이고 `parent_closed` 진단이 남는다(`a_parent_open_in_another_window_is_an_edge_only_with_every_windows_surfaces`).
+- Given A → B → A 순환 When `terminal.tree` Then 되돌아가는 간선 하나를 잘라 `cycle` 진단으로 남기고 끝난다(`a_cycle_is_cut_at_the_edge_that_returns_to_the_path`).
 - Given 다른 윈도우가 등록한 자식 When 이 윈도우에서 `terminal.set_nickname` Then `-32602`로 거절하고 그 관계는 이 윈도우의 정리 뒤에도 남는다(`set_nickname_refuses_a_child_open_in_another_window`).
 - Given 포커스 창에 External 부모 K의 자식 0 When 어느 창에도 없는 `workspace`와 K로 `terminal.set_nickname` Then `-32602`로 거절하고 nickname은 그대로다(`set_nickname_refuses_a_workspace_this_window_does_not_hold`).
 - Given C 와 무관한 다른 surface 가 hard 점유 중 When `terminal.release{child=C}` Then 그 hard 점유는 영향받지 않음.

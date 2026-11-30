@@ -3488,6 +3488,12 @@ help = "자식이 있는 워크스페이스(ID 또는 이름). 윈도우가 여�
 [cli.help._root.terminal.children.arg.format]
 help = "형식: table | json. 기본값: table (부모 ID 표)"
 
+[cli.help._root.terminal.tree.arg.workspace]
+help = "자식이 있는 워크스페이스(ID 또는 이름). 윈도우가 여러 개 열려 있으면 --parent-external과 함께 지정해야 합니다"
+
+[cli.help._root.terminal.tree.arg.format]
+help = "형식: table | json. 기본값: table (부모 ID 표)"
+
 [cli.help._root.terminal.parent]
 about = "지정한 자식 서피스의 부모 서피스 ID 반환"
 

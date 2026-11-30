@@ -42,7 +42,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("system", 3),
     ("tab", 4),
     ("telemetry", 12),
-    ("terminal", 12),
+    ("terminal", 13),
     ("theme", 1),
     ("timer", 1),
     ("ui", 1),

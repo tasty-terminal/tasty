@@ -15,6 +15,9 @@ pub fn format_output(command: &Commands, result: &serde_json::Value) -> Result<(
         Commands::Terminal {
             command: TerminalCommands::Children { format, .. },
         } if format == child_table::TABLE_FORMAT && child_table::write_table(result)? => Ok(()),
+        Commands::Terminal {
+            command: TerminalCommands::Tree { format, .. },
+        } if format == child_table::TABLE_FORMAT && child_table::write_table(result)? => Ok(()),
         _ => {
             outln!("{}", serde_json::to_string_pretty(result).unwrap())
         }

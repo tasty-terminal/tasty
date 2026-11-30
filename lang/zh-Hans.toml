@@ -3632,6 +3632,12 @@ help = "子终端所在的工作区（ID 或名称）；打开多个窗口时，
 [cli.help._root.terminal.children.arg.format]
 help = "格式：table | json。默认值：table（父 ID 表）"
 
+[cli.help._root.terminal.tree.arg.workspace]
+help = "子终端所在的工作区（ID 或名称）；打开多个窗口时，需与 --parent-external 一同指定"
+
+[cli.help._root.terminal.tree.arg.format]
+help = "格式：table | json。默认值：table（父 ID 表）"
+
 [cli.help._root.terminal.parent]
 about = "返回指定子 Surface 的父 Surface ID"
 

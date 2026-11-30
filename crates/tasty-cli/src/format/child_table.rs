@@ -1,6 +1,6 @@
-//! `terminal|claude|codex children` 의 기본 출력. 세 응답 모양(`{"children"}`·bare 배열,
-//! `surface_id`·`child_surface_id`)에서 같은 부모 ID 표를 만든다. 호스트에는 직계 자식 조회만 있어
-//! 표는 한 단계이고 `parents` 는 모든 행에서 같다.
+//! `terminal|claude|codex children`·`terminal tree` 의 기본 출력. 자식 목록의 세 응답 모양
+//! (`{"children"}`·bare 배열, `surface_id`·`child_surface_id`)과 트리 응답(`{"nodes"}`, `id`)에서 같은
+//! 부모 ID 표를 만든다. 자식 목록은 한 단계라 `parents` 가 모든 행에서 같고, 트리는 행마다 다르다.
 
 use anyhow::{Result, anyhow};
 use serde_json::{Map, Value};
@@ -31,11 +31,14 @@ pub(crate) fn wants_table(params: &Value) -> Result<bool> {
     }
 }
 
-/// 자식 목록 응답이면 표를 만든다. 목록이 아니면 None.
+/// 자식 목록·트리 응답이면 표를 만든다. 둘 다 아니면 None.
 fn table_body(result: &Value) -> Option<String> {
     let entries = match result {
         Value::Array(entries) => entries,
-        other => other.get("children")?.as_array()?,
+        other => other
+            .get("children")
+            .or_else(|| other.get("nodes"))?
+            .as_array()?,
     };
     let rows = entries
         .iter()
@@ -50,6 +53,7 @@ fn child_row(child: &Map<String, Value>) -> TableRow {
     TableRow {
         id: scalar("child_surface_id")
             .or_else(|| scalar("surface_id"))
+            .or_else(|| scalar("id"))
             .unwrap_or_default(),
         parents: scalar("parent").into_iter().collect(),
         cells: vec![
@@ -147,6 +151,29 @@ mod tests {
         let lines: Vec<&str> = body.lines().skip(2).collect();
         assert!(lines[0].starts_with("| 9 | codex:t1 |"), "{body}");
         assert!(lines[1].starts_with("| 10 | codex:t1 |"), "{body}");
+    }
+
+    /// 트리의 행마다 부모가 다르고, 표 밖의 external 부모 키도 그대로 적는다.
+    #[test]
+    fn a_tree_response_prints_one_row_per_node_with_its_own_parent() {
+        let body = table_body(&json!({ "base": 3, "nodes": [
+            { "id": "codex:t1", "kind": "external", "parent": null },
+            { "id": 2, "kind": "surface", "parent": "codex:t1", "index": 0, "state": "idle" },
+            { "id": 3, "kind": "surface", "parent": 2, "index": 1, "nickname": "me" },
+            { "id": 10, "kind": "surface", "parent": 3, "index": 0 },
+            { "id": 4, "kind": "surface", "parent": 3, "index": 1 },
+        ], "diagnostics": [] }))
+        .expect("tree");
+        assert_eq!(
+            body,
+            format!(
+                "{HEADER}| codex:t1 | - | - | - | - | - | - | - | - |\n\
+                 | 2 | codex:t1 | - | idle | - | - | 0 | - | - |\n\
+                 | 3 | 2 | me | - | - | - | 1 | - | - |\n\
+                 | 4 | 3 | - | - | - | - | 1 | - | - |\n\
+                 | 10 | 3 | - | - | - | - | 0 | - | - |\n"
+            )
+        );
     }
 
     #[test]
