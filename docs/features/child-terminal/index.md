@@ -286,9 +286,9 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 
 ### 트리 조회
 
-`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. 보이는 노드는 child 그래프 화면도 쓰는 한 함수(`runtime::child_graph::visible`)가 정한다.
+`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. 보이는 노드는 `runtime::child_graph::visible`이 정한다. 지금 이 함수를 부르는 곳은 `terminal.tree`뿐이고, child 그래프 화면은 아직 이 함수를 쓰지 않는다.
 
-- `full_tree`가 없거나 `false`면 기준에서 root까지의 조상과 기준의 모든 깊이 자손을 낸다. 조상의 다른 자식(형제·삼촌)은 내지 않는다. `true`면 기준의 root 아래 전체를 낸다. 다만 root가 원격 출처 노드(`attach:o<n>`)면 형제를 펼치지 않고, 출처 노드와 기준까지의 경로, 기준의 자손만 낸다. 출처 번호는 client 연결마다 하나라 그 아래 형제가 원격 머신의 서로 다른 부모에 속할 수 있기 때문이다.
+- `full_tree`가 없거나 `false`면(`null`은 생략과 같다) 기준에서 root까지의 조상과 기준의 모든 깊이 자손을 낸다. 조상의 다른 자식(형제·삼촌)은 내지 않는다. `true`면 기준의 root 아래 전체를 낸다. 다만 root가 원격 출처 노드(`attach:o<n>`)면 형제를 펼치지 않고, 출처 노드와 기준까지의 경로, 기준의 자손만 낸다. 출처 번호는 client 연결마다 하나라 그 아래 형제가 원격 머신의 서로 다른 부모에 속할 수 있기 때문이다.
 - 부모 관계는 모든 창과 parked 세션의 열린 surface로 판정한다. 다른 창에 열린 부모도 간선이다. 어느 창에도 열려 있지 않은 부모 surface는 registry에 키가 남아 있어도 닫힌 것으로 보고, 그 자식을 root로 둔다. 열려 있지 않은 자식은 내지 않는다.
 - surface가 아닌 부모(`codex:<thread>` 등)는 `kind: "external"` 노드 하나이고 그 위로 따라가지 않는다. 기준이 External 키면 그 키 아래 자식 전체가 나온다.
 - 원격 출처 부모 키(`attach:o<n>`)는 `kind: "remote"` 노드이고 `origin`(출처 번호)을 싣는다. 이 Tasty의 registry만 읽으므로 그 너머(원격 머신의 부모)는 내지 않는다. `attach:`로 시작하지만 출처 번호가 없는 키는 노드로 만들지 않고 그 자식을 root로 둔다.
@@ -307,7 +307,7 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 | 3 | 2 | me | active | /w | 2026-01-05T11:41:00Z | 0 | heuristic | recent_output |
 ```
 
-기준 surface가 열려 있지 않거나, 기준이 없거나, `full_tree`가 boolean이 아니거나, 기준 키가 출처 번호 없는 `attach:` 키면 `-32602`다. Agent 호출자는 `surface.read` 권한이 필요하다. 창이 둘 이상인 GUI에서 `parent_external`만으로 기준을 주면 `workspace`를 함께 준다.
+기준 surface가 열려 있지 않거나, 기준이 없거나, `full_tree`가 boolean도 `null`도 아니거나, 기준 키가 출처 번호 없는 `attach:` 키면 `-32602`다. Agent 호출자는 `surface.read` 권한이 필요하다. 창이 둘 이상인 GUI에서 `parent_external`만으로 기준을 주면 `workspace`를 함께 준다.
 
 ### 판정 응답 필드
 
