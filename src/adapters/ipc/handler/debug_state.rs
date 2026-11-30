@@ -77,10 +77,29 @@ pub(super) fn handle_ui_state(
     });
     #[cfg(not(feature = "gui"))]
     let attach_pending = serde_json::Value::Null;
+    // 그린 탐색기 칸마다 목록 상태. 시험이 권한 거부·읽기 오류 화면이 반영된 뒤에 조작하게 한다.
+    #[cfg(feature = "gui")]
+    let explorer_load_states: serde_json::Map<String, serde_json::Value> = state
+        .explorer_views
+        .cached_surfaces()
+        .filter_map(|sid| {
+            use crate::adapters::ui::surface::explorer::view::LoadState as L;
+            let name = match state.explorer_views.get(sid)?.state {
+                L::Ok => "ok",
+                L::Loading => "loading",
+                L::NoPermission => "no_permission",
+                L::Error(_) => "error",
+            };
+            Some((sid.to_string(), json!(name)))
+        })
+        .collect();
+    #[cfg(not(feature = "gui"))]
+    let explorer_load_states = serde_json::Value::Null;
     JsonRpcResponse::success(
         id,
         json!({
             "attach_pending": attach_pending,
+            "explorer_load_states": explorer_load_states,
             "tutorial": tutorial,
             // 열기 요청과 실제 모달 표시는 다르다. 표시 여부는 modal_open으로 확인한다.
             "settings_open_requested": state.has_settings_open_request(),

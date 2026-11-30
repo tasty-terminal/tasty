@@ -121,6 +121,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | `active_workspace`, `workspace_count` | 활성 워크스페이스 인덱스와 워크스페이스 수 |
 | `pane_count`, `tab_count` | 활성 워크스페이스의 pane 수와 포커스된 pane의 탭 수 |
 | `active_tab` | 포커스된 pane의 활성 탭 인덱스. 탭 수가 그대로여도 전환 여부를 확인할 수 있다 |
+| `explorer_load_states` | 한 번 이상 그린 탐색기 surface ID(문자열 키)마다 지금 내부 탭의 목록 상태 `ok`·`loading`·`no_permission`·`error`. 권한 거부·읽기 오류 화면이 반영된 뒤에 조작하는 시험이 읽는다. 헤드리스 값은 null이다 |
 
 창이 없는 parked 엔진에서도 응답한다. 워크스페이스가 0개이면 `pane_count`, `tab_count`, `active_tab`은 null이며,
 `active_workspace`는 `system.info`와 같이 원래 인덱스를 반환한다.
