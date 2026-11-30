@@ -184,6 +184,14 @@ fn a_first_line_that_is_not_a_request_is_refused_and_closed() {
     assert_refused_with_one_line("hello there\n");
 }
 
+/// 낱말 셋에 HTTP 비슷한 끝을 단 일반 문장은 HTTP 요청줄이 아니므로 응답 없이 닫지 않고 거절을 알린다.
+#[test]
+fn text_shaped_like_a_request_line_gets_a_refusal_reply() {
+    for first in ["hello world HTTP-ish\n", "say hello HTTP/1.1x\n"] {
+        assert_refused_with_one_line(first);
+    }
+}
+
 #[test]
 fn an_empty_first_line_is_refused_and_closed() {
     assert_refused_with_one_line("\n");
