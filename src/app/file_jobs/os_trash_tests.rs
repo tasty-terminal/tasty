@@ -84,6 +84,22 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
         let report = run_trash(&shared, std::slice::from_ref(&link));
         assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
         assert_eq!(report.failed[0].reason, Reason::StillThere);
+
+        // 끝에 `/` 가 붙어도 휴지통 크레이트처럼 링크 자신을 본다. 링크가 가리키는 곳은 보지 않는다.
+        let folder = root.path().join("folder");
+        std::fs::create_dir(&folder).expect("mkdir");
+        let to_folder = root.path().join("to folder");
+        std::os::unix::fs::symlink(&folder, &to_folder).expect("symlink");
+        for link in [&link, &to_folder] {
+            let mut slashed = link.clone().into_os_string();
+            slashed.push("/");
+            let slashed = PathBuf::from(slashed);
+            let shared = Shared::fixed(Choice::KeepBoth);
+            shared.keep_on_trash(&slashed);
+            let report = run_trash(&shared, std::slice::from_ref(&slashed));
+            assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
+            assert_eq!(report.failed[0].reason, Reason::StillThere);
+        }
     }
 }
 

@@ -34,9 +34,10 @@ pub(super) type Before = Option<(PathBuf, FileId)>;
 /// None.
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn identity(path: &Path) -> Before {
-    let meta = path.symlink_metadata().ok()?;
-    let id = FileId::read(path, &meta).ok()?;
-    Some((path.to_path_buf(), id))
+    let sent = target(path)?;
+    let meta = sent.symlink_metadata().ok()?;
+    let id = FileId::read(&sent, &meta).ok()?;
+    Some((sent, id))
 }
 
 /// 휴지통 호출이 성공을 돌려줬는데 보내기 전의 그 항목이 그 자리에 그대로 있는가. macOS 의 `trash`
@@ -65,20 +66,47 @@ pub(super) fn left_behind(_before: Before) -> bool {
     false
 }
 
-/// 휴지통을 대신해 항목을 지운다. 남기라고 한 항목은 같은 경로 검사만 하고 지우지 않은 채, 새로 채우라고 한
-/// 항목은 옆으로 치우고 그 자리에 새 파일을 둔 채 성공을 돌려준다.
+/// `trash` 크레이트(5.4)가 OS 에 넘기는 경로. 상대 경로는 현재 폴더에 붙이고, 부모만 정규화한 뒤 이름을
+/// 다시 붙인다. 그래서 끝에 `/` 가 붙은 링크도 링크 자신을 보낸다. 이름이 없으면(`..` 로 끝나면) 정규화한
+/// 부모다. 크레이트가 이 경로를 만들지 못하면 보내기도 실패하므로 None.
+#[cfg(any(target_os = "macos", test))]
+fn target(path: &Path) -> Option<PathBuf> {
+    if path.as_os_str().is_empty() {
+        return None;
+    }
+    let full = if path.is_relative() {
+        std::env::current_dir().ok()?.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let parent = full.parent()?.canonicalize().ok()?;
+    Some(match full.file_name() {
+        Some(name) => parent.join(name),
+        None => parent,
+    })
+}
+
+/// 휴지통을 대신해 크레이트가 OS 에 넘길 경로(`target`)의 항목을 지운다. 남기라고 한 항목은 같은 경로
+/// 검사만 하고 지우지 않은 채, 새로 채우라고 한 항목은 옆으로 치우고 그 자리에 새 파일을 둔 채 성공을
+/// 돌려준다.
 #[cfg(test)]
 fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
     if let Some(description) = super::lock(&shared.trash_refusal).clone() {
         return Err(trash::Error::Unknown { description });
     }
+    let asked = path;
+    let sent = target(asked).unwrap_or_else(|| asked.to_path_buf());
+    let path = sent.as_path();
     if super::lock(&shared.trash_keeps)
         .iter()
-        .any(|kept| kept == path)
+        .any(|kept| kept == asked)
     {
         return within(&temp_limit(), path).map(drop);
     }
-    if super::lock(&shared.trash_refills).iter().any(|r| r == path) {
+    if super::lock(&shared.trash_refills)
+        .iter()
+        .any(|r| r == asked)
+    {
         within(&temp_limit(), path)?;
         // 치운 항목이 살아 있어야 새 파일이 그 식별자를 다시 받지 않는다. 휴지통으로 옮긴 경우와 같다.
         let unknown = |e: std::io::Error| trash::Error::Unknown {
