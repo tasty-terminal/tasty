@@ -414,7 +414,7 @@ fn the_window_picks_the_stage_pass_by_the_live_stage_and_drops_input_without_its
 }
 
 /// 메인 창 패스의 입력 순서는 제품과 창 입력 하네스가 함께 쓰는 `run_input_pass` 하나다. 몫 열기 → Find 입력칸 알림 →
-/// 입력 꺼내기 → 몫 필터 → (뺐으면) 편집 폐기 알림 → Find 붙여넣기 수령 → 패스 → 몫 닫기 → 그리기 중 전환 봉인 순서를
+/// 입력 꺼내기 → 몫 필터 → (뺐거나 포커스 위젯의 surface 본문이 키를 받지 않으면) 편집 폐기 알림 → Find 붙여넣기 수령 → 패스 → 몫 닫기 → 그리기 중 전환 봉인 순서를
 /// 고정한다. 함수 안의 동작은 pass_focus 시험이 같은 함수로 잰다. 이 가드는 순서와, 제품 주체(`MainPass`)가 각 자리에서
 /// GPU 상태의 같은 대상을 부르는지를 잡는다. 하네스의 주체는 시험이 직접 쓴다.
 ///
@@ -437,11 +437,19 @@ fn the_input_pass_order_is_shared_by_the_product_and_the_harness() {
             "letdropped=state.drop_input_without_its_node(host.egui_ctx(),&mutraw_input.events);",
             "몫 필터",
         ),
-        ("ifdropped{host.input_dropped();}", "편집 폐기 알림"),
         (
-            ".receive_find(focused,state.find_paste_open());",
-            "Find 붙여넣기 수령",
+            "letbody_closed=!state.focus_body_takes_keys(host.egui_ctx());",
+            "포커스 위젯 surface 본문 문",
         ),
+        (
+            "ifdropped||body_closed{host.input_dropped();}",
+            "편집 폐기 알림",
+        ),
+        (
+            "letfind_open=state.find_paste_open(host.egui_ctx());",
+            "Find 붙여넣기 문",
+        ),
+        (".receive_find(focused,find_open);", "Find 붙여넣기 수령"),
         ("adjust(&mutraw_input);", "입력 조정"),
         ("letdrawn=state.fullscreen_stage_id();", "그린 화면"),
         (
@@ -471,7 +479,11 @@ fn the_input_pass_order_is_shared_by_the_product_and_the_harness() {
         ),
         (
             "fn find_paste_open(",
-            "{MainViewState::find_paste_open(self)}",
+            "{MainViewState::find_paste_open(self,ctx)}",
+        ),
+        (
+            "fn focus_body_takes_keys(",
+            "{MainViewState::focus_body_takes_keys(self,ctx)}",
         ),
         (
             "fn fullscreen_stage_id(",

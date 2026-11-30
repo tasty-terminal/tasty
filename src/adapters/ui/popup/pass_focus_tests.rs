@@ -115,10 +115,8 @@ fn pass_with(
                             sid,
                             rect,
                             ex,
-                            crate::state::focus_node::explorer_takes_keys(
-                                Some(sid),
-                                key_node,
-                                notice,
+                            crate::state::focus_node::surface_body_takes_keys(
+                                sid, key_node, notice,
                             ),
                         );
                     }
@@ -138,23 +136,31 @@ fn pass_with(
                         native: &[],
                     };
                     let rect = surface_rect_l();
-                    egui::Area::new(egui::Id::new("pass_focus_address"))
-                        .fixed_pos(rect.min)
-                        .show(ctx, |ui| {
-                            ui.set_width(rect.width());
-                            let band =
-                                egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 40.0));
-                            let theme = tasty_themes::mocha_fallback();
-                            let out = bands.draw(
-                                ui,
-                                &theme,
-                                SURFACE_L,
-                                band,
-                                &src,
-                                key_node == Some(FocusNode::HtmlAddress(SURFACE_L)),
-                            );
-                            navs.extend(out.nav);
-                        });
+                    // `egui_panels` 처럼 surface 본문 문 안에서 띠를 그린다.
+                    let body = crate::state::focus_node::surface_body_takes_keys(
+                        SURFACE_L, key_node, notice,
+                    );
+                    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, body, || {
+                        egui::Area::new(egui::Id::new("pass_focus_address"))
+                            .fixed_pos(rect.min)
+                            .show(ctx, |ui| {
+                                ui.set_width(rect.width());
+                                let band = egui::Rect::from_min_size(
+                                    rect.min,
+                                    egui::vec2(rect.width(), 40.0),
+                                );
+                                let theme = tasty_themes::mocha_fallback();
+                                let out = bands.draw(
+                                    ui,
+                                    &theme,
+                                    SURFACE_L,
+                                    band,
+                                    &src,
+                                    key_node == Some(FocusNode::HtmlAddress(SURFACE_L)),
+                                );
+                                navs.extend(out.nav);
+                            });
+                    });
                 }
             });
             bands.finish_frame();
@@ -189,28 +195,31 @@ fn draw_explorer(
         font_scale_mode: String::new(),
     };
     let chars = HashSet::new();
-    egui::Area::new(egui::Id::new(("pass_focus_explorer", sid)))
-        .fixed_pos(rect.min)
-        .show(ctx, |ui| {
-            ui.set_width(rect.width());
-            ui.set_height(rect.height());
-            let action = crate::explorer_ui::draw_explorer(
-                ui,
-                &ex.panel,
-                &mut ex.view,
-                &font,
-                &sid.to_string(),
-                &[],
-                &HashSet::new(),
-                &[],
-                None,
-                &ExplorerInput {
-                    takes_keys,
-                    shortcut_chars: &chars,
-                },
-            );
-            ex.actions.extend(action.map(|a| format!("{a:?}")));
-        });
+    // `egui_panels` 처럼 surface 본문 문 안에서 그린다.
+    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, takes_keys, || {
+        egui::Area::new(egui::Id::new(("pass_focus_explorer", sid)))
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                ui.set_width(rect.width());
+                ui.set_height(rect.height());
+                let action = crate::explorer_ui::draw_explorer(
+                    ui,
+                    &ex.panel,
+                    &mut ex.view,
+                    &font,
+                    &sid.to_string(),
+                    &[],
+                    &HashSet::new(),
+                    &[],
+                    None,
+                    &ExplorerInput {
+                        takes_keys,
+                        shortcut_chars: &chars,
+                    },
+                );
+                ex.actions.extend(action.map(|a| format!("{a:?}")));
+            });
+    });
 }
 
 fn drain(s: &mut Scene, input: &mut WindowInput, bodies: &mut Bodies<'_>) {

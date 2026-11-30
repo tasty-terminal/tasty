@@ -23,17 +23,21 @@ use crate::adapters::ui::popup::frame_keys::{Incoming, NodeChange};
 use crate::adapters::ui::popup::route::{PressSnapshot, ScopePath, path_of_focus, path_of_scope};
 use crate::core::CoreState;
 
-/// 탐색기 `sid` 본문(타입어헤드)이 지금 그리는 몫의 키를 받는지. 몫의 키 노드(`pass_key_node`)가 그 surface 이고,
-/// 그 몫의 키를 복원 안내 안쪽 포커스가 없을 때 분류했을 때다(`pass_notice_focus`). 값이 없으면 키가 없는 몫이라
-/// 받을 키도 없다. 창의 그리기(`draw_egui_panels`)와 시험 하네스가 같은 판정을 쓴다.
-pub(crate) fn explorer_takes_keys(
-    sid: Option<u32>,
+/// surface `sid` 의 본문(탐색기 타입어헤드·찾기·이름·주소 입력칸, html 주소 띠, 버튼)이 지금 그리는 몫의 키를 받는지.
+/// 몫의 키 노드(`pass_key_node`)가 그 surface 이거나 그 surface 의 주소 띠이고, 그 몫의 키를 복원 안내 안쪽 포커스가
+/// 없을 때 분류했을 때다(`pass_notice_focus`). 값이 없으면 키가 없는 몫이라 받을 키도 없다. egui 포커스 위젯이 어느
+/// surface 에 남아 있든 키는 포커스 노드에서 시작하므로, 노드가 아닌 surface 본문은 그 몫의 키를 읽지 않는다. 창의
+/// 그리기(`draw_egui_panels` 의 surface 본문 문)와 그리기 전 판정(`MainViewState::focus_body_takes_keys`)이 이 판정
+/// 하나를 쓴다.
+pub(crate) fn surface_body_takes_keys(
+    sid: u32,
     pass_key_node: Option<FocusNode>,
     pass_notice_focus: Option<bool>,
 ) -> bool {
-    sid.is_some()
-        && pass_key_node == Some(FocusNode::Surface(sid))
-        && pass_notice_focus != Some(true)
+    matches!(
+        pass_key_node,
+        Some(FocusNode::Surface(Some(node)) | FocusNode::HtmlAddress(node)) if node == sid
+    ) && pass_notice_focus != Some(true)
 }
 
 /// 창의 포커스 노드.
@@ -399,10 +403,49 @@ impl super::MainViewState {
     }
 
     /// 탐색기 Find 입력칸이 받을 정착한 붙여넣기를 이번 패스에 넣을 수 있는지(`HeldPastes::receive_find`): 이번 패스가
-    /// 일반 화면을 그리고 그 surface 본문이 키를 받는다. 무대 패스는 Find 를 그리지 않고, 팝업이 키를 묶은 패스는 본문
-    /// 키 게이트가 붙여넣기를 가린다(`with_body_keys`).
-    pub(crate) fn find_paste_open(&self) -> bool {
-        !self.pass_draws_stage() && self.surfaces_take_keys()
+    /// 일반 화면을 그리고, 창 키 문이 열렸고, egui 포커스 위젯이 든 surface 본문이 그 몫의 키를 받는다
+    /// (`focus_body_takes_keys`). 무대 패스는 Find 를 그리지 않고, 팝업이 키를 묶은 패스와 다른 surface 가 노드인 몫은
+    /// 본문 키 문이 붙여넣기를 가린다(`with_body_keys`).
+    pub(crate) fn find_paste_open(&self, ctx: &egui::Context) -> bool {
+        !self.pass_draws_stage() && self.surfaces_take_keys() && self.focus_body_takes_keys(ctx)
+    }
+
+    /// 그리기 전 자리에서 본 이번 몫의 키 노드. 그리기의 `pass_key_node` 와 같은 우선순위(몫의 노드, 없으면 포커스
+    /// 노드)와 거름(창 키 문, 무대 노드)이다. 그리기 전에는 엔진이 없어 포커스 노드는 프레임 첫머리에 적은 값
+    /// (`refresh_frame_key_focus`)을 읽는다.
+    fn pre_draw_key_node(&self) -> Option<FocusNode> {
+        self.surfaces_take_keys()
+            .then(|| self.segment_focus.or(self.frame_focus_node()))
+            .flatten()
+            .filter(|node| *node != FocusNode::Stage)
+    }
+
+    /// egui 포커스 위젯이 든 surface 본문이 이번 몫의 키를 받는지(`surface_body_takes_keys`). 그 위젯의 레이어가 직전
+    /// 일반 패스가 그린 surface 본문 영역(`surface_body_areas`)이 아니면(팝업, 포커스 없음) 참이다. 그리기 전에 붙여넣기
+    /// 수령과 편집 대상을 정하는 자리가 읽는다. 그리기의 본문 문과 같은 판정이라, 문이 가릴 위젯에는 그리기 전에도
+    /// 아무것도 넣지 않는다.
+    pub(crate) fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool {
+        let Some(focused) = ctx.memory(|m| m.focused()) else {
+            return true;
+        };
+        // 레이어만 읽는다(`text_focus::release_non_owner_text_focus` 와 같은 읽기).
+        let Some(layer) = ctx.viewport(|v| {
+            v.this_pass
+                .widgets
+                .get(focused)
+                .or_else(|| v.prev_pass.widgets.get(focused))
+                .map(|w| w.layer_id)
+        }) else {
+            return true;
+        };
+        let Some(&(_, sid)) = self
+            .surface_body_areas
+            .iter()
+            .find(|(area, _)| *area == layer.id)
+        else {
+            return true;
+        };
+        surface_body_takes_keys(sid, self.pre_draw_key_node(), self.pass_notice_focus())
     }
 
     /// 몫 폐기가 뺀 누름의 짝 뗌을 뺀다. 사건을 순서대로 보며 버튼의 눌림을 따라간다(시작은 egui 의

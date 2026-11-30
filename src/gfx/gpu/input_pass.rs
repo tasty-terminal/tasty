@@ -28,7 +28,9 @@ pub(crate) trait InputPassState {
         events: &mut Vec<egui::Event>,
     ) -> bool;
     /// Find 입력칸이 받을 붙여넣기를 이번 패스에 넣을 수 있는지.
-    fn find_paste_open(&self) -> bool;
+    fn find_paste_open(&self, ctx: &egui::Context) -> bool;
+    /// egui 포커스 위젯이 든 surface 본문이 이번 몫의 키를 받는지. 거짓이면 그 위젯은 이번 패스의 키를 읽지 못한다.
+    fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool;
     /// 이번 패스가 그리는 화면(전체화면 무대).
     fn fullscreen_stage_id(&self) -> Option<StageId>;
     /// 몫을 닫고 다음 몫을 남긴다.
@@ -82,8 +84,12 @@ impl InputPassState for MainViewState {
         MainViewState::drop_input_without_its_node(self, ctx, events)
     }
 
-    fn find_paste_open(&self) -> bool {
-        MainViewState::find_paste_open(self)
+    fn find_paste_open(&self, ctx: &egui::Context) -> bool {
+        MainViewState::find_paste_open(self, ctx)
+    }
+
+    fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool {
+        MainViewState::focus_body_takes_keys(self, ctx)
     }
 
     fn fullscreen_stage_id(&self) -> Option<StageId> {
@@ -129,7 +135,8 @@ pub(crate) trait InputPassHost<S> {
 }
 
 /// 패스 하나는 입력 몫 하나다. 몫을 열고(`InputPassState::begin_key_pass`) 직전 일반 패스가 그린 Find 입력칸을 알린 뒤
-/// 입력을 꺼낸다. 몫 필터(`MainViewState::drop_input_without_its_node`)가 입력을 빼면 편집 보류에 알리고, 그 뒤 Find
+/// 입력을 꺼낸다. 몫 필터(`MainViewState::drop_input_without_its_node`)가 입력을 빼거나 egui 포커스 위젯의 surface
+/// 본문이 그 몫의 키를 받지 않으면(`MainViewState::focus_body_takes_keys`) 편집 보류에 알리고, 그 뒤 Find
 /// 입력칸이 받을 붙여넣기를 넣는다(`HeldPastes::receive_find`). `adjust` 뒤 패스를 돌리고 몫을 닫은 다음
 /// (`MainViewState::close_input_pass`) 그리기 중 전환을 봉인한다(`MainViewState::seal_after_drawing_transition`).
 pub(crate) fn run_input_pass<S: InputPassState>(
@@ -142,13 +149,15 @@ pub(crate) fn run_input_pass<S: InputPassState>(
     host.held_pastes().set_find_fields(state.find_fields());
     let mut raw_input = host.take_input();
     let dropped = state.drop_input_without_its_node(host.egui_ctx(), &mut raw_input.events);
-    if dropped {
+    // 몫 필터가 입력을 뺐거나, egui 포커스 위젯이 이번 몫의 키를 받지 않는 surface 본문에 있으면 이 패스의 편집은
+    // 대상이 사라진 것이다(본문 문이 그 위젯에서 붙여넣기를 가린다).
+    let body_closed = !state.focus_body_takes_keys(host.egui_ctx());
+    if dropped || body_closed {
         host.input_dropped();
     }
     let focused = host.focus_tag();
-    let found = host
-        .held_pastes()
-        .receive_find(focused, state.find_paste_open());
+    let find_open = state.find_paste_open(host.egui_ctx());
+    let found = host.held_pastes().receive_find(focused, find_open);
     raw_input
         .events
         .extend(found.into_iter().map(egui::Event::Paste));

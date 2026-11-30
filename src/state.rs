@@ -299,6 +299,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             find_fields: Vec::new(),
             #[cfg(feature = "gui")]
+            surface_body_areas: Vec::new(),
+            #[cfg(feature = "gui")]
             segments_after_cut: Default::default(),
             #[cfg(feature = "gui")]
             frame_key_owner: None,

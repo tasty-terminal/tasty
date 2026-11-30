@@ -221,6 +221,11 @@ pub struct MainViewState {
     /// (`HeldPastes::receive_find`).
     #[cfg(feature = "gui")]
     pub(crate) find_fields: Vec<u64>,
+    /// 직전 일반 화면 패스가 그린 surface 본문 영역(egui Area id)과 그 surface id. 일반 화면을 그릴 때마다 새로
+    /// 채우고(`draw_egui_panels`) 무대 패스는 바꾸지 않는다. 그리기 전 판정이 egui 포커스 위젯의 surface 를 찾는 데
+    /// 쓴다(`focus_body_takes_keys`).
+    #[cfg(feature = "gui")]
+    pub(crate) surface_body_areas: Vec<(egui::Id, u32)>,
     /// egui 입력을 끊었을 때(`cut_key_frame`) 끊은 뒤 몫마다 그 몫의 첫 누름 스냅샷과 포커스 노드. 앞에서부터 다음
     /// 그리기들의 `press_snapshot`·`segment_focus` 가 된다.
     #[cfg(feature = "gui")]

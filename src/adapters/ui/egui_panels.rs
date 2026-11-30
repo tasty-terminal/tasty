@@ -156,6 +156,8 @@ pub fn draw_egui_panels(
     state.find_fields.clear();
     #[cfg(test)]
     find_fields_seen::note(&state.find_fields);
+    // 이번 일반 패스가 그린 surface 본문 영역으로 새로 채운다.
+    state.surface_body_areas.clear();
     let explorer_now = std::time::Instant::now();
     // egui-winit 이 winit Focused 이벤트로 갱신하는 OS 창 포커스.
     let explorer_window_focused = ctx.input(|i| i.focused);
@@ -245,241 +247,252 @@ pub fn draw_egui_panels(
         };
         let bed_focused =
             crate::state::surface_focus::bed_focused(key_focus, sid, &engine.live.occupancy);
-
-        if let Some(empty) = surface.empty() {
-            draw_panel_frame_no_margin(ctx, &format!("empty_panel_{}", id_suffix), info, |ui| {
-                if let Some(act) = crate::empty_ui::draw_empty(ui, empty, bed_focused) {
-                    pending_empty_action = Some(act);
-                }
-            });
-        } else if let Some(ex_panel) = surface.explorer() {
-            let view = explorer_views.get_or_init(ex_panel, mirror_ws_id);
-            // 다른 프로그램의 변경은 입력을 받는 창의 포커스 탭에 있는 칸만 확인한다.
-            view.poll_external(
-                crate::adapters::ui::surface::explorer::view::poll::checks_outside_changes(
-                    explorer_window_focused,
-                    focused_surface_id.is_some_and(|f| tab.contains_surface(f)),
-                ),
-                explorer_now,
-            );
-            view.set_file_details_check(engine.settings.general.explorer_refresh_file_details);
-            view.ops.drag.flip = tasty_settings::keybindings::parse::Combo::parse_modifiers(
-                &engine.settings.keybindings.explorer_drag_flip_modifier,
-            );
-            view.hidden.shortcut = engine
-                .settings
-                .keybindings
-                .explorer_toggle_hidden
-                .first()
-                .map(|b| {
-                    tasty_settings::KeybindingSettings::format_display(b, &engine.settings.general)
+        // surface 본문 문: 그 surface 를 그리는 동안 키 입력은 몫의 키 노드가 그 surface(본문·주소 띠)일 때만 있다.
+        // egui 포커스 위젯이 노드가 아닌 surface 에 남아 있어도 그 위젯은 키를 읽지 못한다. 본문 영역은 그리기 전
+        // 판정(`focus_body_takes_keys`)이 같은 판정을 하도록 적는다.
+        let body_takes_keys = crate::state::focus_node::surface_body_takes_keys(
+            sid,
+            pass_key_node,
+            pass_notice_focus,
+        );
+        let mut body_areas = Vec::new();
+        let mut body_area = |kind: &str| {
+            let id = format!("{kind}_{id_suffix}");
+            body_areas.push(egui::Id::new(&id));
+            id
+        };
+        crate::adapters::ui::popup::body_keys::with_body_keys(ctx, body_takes_keys, || {
+            if let Some(empty) = surface.empty() {
+                draw_panel_frame_no_margin(ctx, &body_area("empty_panel"), info, |ui| {
+                    if let Some(act) = crate::empty_ui::draw_empty(ui, empty, bed_focused) {
+                        pending_empty_action = Some(act);
+                    }
                 });
-            view.ops.drag.blocked = drag_blocked;
-            view.ops.drag.os = os_hover.clone();
-            view.bed_focused = bed_focused;
-            let act = draw_panel_frame(
-                ctx,
-                &format!("explorer_panel_{}", id_suffix),
-                info,
-                0,
-                Some(explorer_bg),
-                |ui| {
-                    crate::explorer_ui::draw_explorer(
-                        ui,
-                        ex_panel,
-                        view,
-                        &explorer_font,
-                        &id_suffix,
-                        explorer_favorites,
-                        &explorer_cut_pending,
-                        &explorer_recent_dirs,
-                        mirror_ws_id,
-                        &crate::explorer_ui::ExplorerInput {
-                            takes_keys: crate::state::focus_node::explorer_takes_keys(
-                                info.surface_id,
-                                pass_key_node,
-                                pass_notice_focus,
-                            ),
-                            shortcut_chars: &explorer_shortcut_chars,
-                        },
-                    )
-                },
-            );
-            if let Some(id) = view.find_field_id() {
-                state.find_fields.push(id.value());
-                #[cfg(test)]
-                find_fields_seen::note(&state.find_fields);
-            }
-            if let Some(a) = act
-                && pending_explorer_action.is_none()
-            {
-                pending_explorer_action = Some((ex_panel.id, a));
-            }
-            if let Some(preview) = view.preview.take_change() {
-                pending_explorer_previews.push((ex_panel.id, preview));
-            }
-            if let Some(show) = view.hidden.take_change() {
-                pending_explorer_hidden.push((ex_panel.id, show));
-            }
-        } else if let Some(dag) = surface.dag() {
-            let view = dag_views.get_or_init(dag.id);
-            let mut dag_id = dag.dag_id.clone();
-            let mut direction = dag.direction;
-            let mut open_session = None;
-            draw_panel_frame_no_margin(ctx, &format!("dag_panel_{}", id_suffix), info, |ui| {
-                let target = crate::adapters::ui::surface::dag_graph::DagTarget {
-                    dag_id: &mut dag_id,
-                    direction: &mut direction,
-                };
-                open_session = crate::adapters::ui::surface::dag_graph::draw_dag_graph(
-                    ui,
-                    target,
-                    view,
-                    crate::adapters::ui::surface::dag_graph::DagChrome::Surface { bed_focused },
+            } else if let Some(ex_panel) = surface.explorer() {
+                let view = explorer_views.get_or_init(ex_panel, mirror_ws_id);
+                // 다른 프로그램의 변경은 입력을 받는 창의 포커스 탭에 있는 칸만 확인한다.
+                view.poll_external(
+                    crate::adapters::ui::surface::explorer::view::poll::checks_outside_changes(
+                        explorer_window_focused,
+                        focused_surface_id.is_some_and(|f| tab.contains_surface(f)),
+                    ),
+                    explorer_now,
                 );
-            });
-            // 사용자가 상세에서 누른 세션 열기다. 사용자 조작이라 포커스를 옮긴다.
-            if let Some(session) = open_session
-                && !state.reveal_surface(engine, session)
-            {
-                tracing::warn!(session, "DAG open session: surface not found");
-            }
-            if (dag_id.as_ref(), direction) != (dag.dag_id.as_ref(), dag.direction)
-                && let Some(target) =
-                    crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
-            {
-                state.dispatch_intent(
-                    crate::intent::Intent::Engine(
-                        crate::app::engine_action::EngineAction::DagSelection {
-                            target,
-                            dag_id,
-                            direction,
-                        },
-                    )
-                    .from_user_context_menu(),
+                view.set_file_details_check(engine.settings.general.explorer_refresh_file_details);
+                view.ops.drag.flip = tasty_settings::keybindings::parse::Combo::parse_modifiers(
+                    &engine.settings.keybindings.explorer_drag_flip_modifier,
                 );
-            }
-        } else if let Some(remote) = surface.remote_webview() {
-            // webview 내용은 native overlay가 그린다. 여기서는 URL 부재나 overlay 숨김 때 보일 배경을 그린다.
-            if crate::runtime::surface_registry::webview_kind::is_webview_kind(remote.kind()) {
-                let url = remote.url();
-                let chrome_label = remote.label();
-                let tile = crate::webview_chrome_ui::WebviewTile::of(
-                    crate::state::surface_focus::focus_mark(remote.kind(), remote.capabilities()),
-                    bed_focused,
-                );
-                let nav = remote.nav_state();
-                let nav_info = remote.nav_info();
-                let targets =
-                    crate::adapters::ui::surface::webview_notices::WebviewChromeTargets::of(
-                        info.surface_id,
-                        remote.capabilities(),
-                    );
-                let html_sid = targets.band;
-                let cwd = html_sid.and_then(|sid| engine.local_surface_cwd(sid));
-                let mirror = html_sid.is_some_and(|sid| engine.is_mirror_surface(sid));
-                let received = targets.receive.and_then(|sid| engine.html_receive(sid));
-                let html_snapshot = targets.script.and_then(|sid| engine.html_script(sid));
-                let chrome_top = info.surface_id.and_then(|sid| {
-                    crate::adapters::ui::surface_focus_edge::chrome_top(state, sid)
-                });
-                let content_inset = draw_panel_frame(
+                view.hidden.shortcut = engine
+                    .settings
+                    .keybindings
+                    .explorer_toggle_hidden
+                    .first()
+                    .map(|b| {
+                        tasty_settings::KeybindingSettings::format_display(
+                            b,
+                            &engine.settings.general,
+                        )
+                    });
+                view.ops.drag.blocked = drag_blocked;
+                view.ops.drag.os = os_hover.clone();
+                view.bed_focused = bed_focused;
+                let act = draw_panel_frame(
                     ctx,
-                    &format!("webview_chrome_{}", id_suffix),
+                    &body_area("explorer_panel"),
                     info,
                     0,
-                    None,
+                    Some(explorer_bg),
                     |ui| {
-                        let th = theme::theme();
-                        // 띠 kind는 leaf 위 포커스 띠 행을 비우고 그 아래부터 주소 띠·배너·tile을 둔다.
-                        // 띠를 모을 때 물리 leaf에서 정한 경계라 native 페이지의 위 끝(`webview_sync`)과 같다.
-                        let panel = match chrome_top {
-                            Some(top) => ui.max_rect().with_min_y(top),
-                            None => ui.max_rect(),
-                        };
-                        // 시안 순서: 주소 띠 → 크기 배너 → 원격 배너 → 스크립트 배너 → 페이지.
-                        let band = html_sid.map(|sid| {
-                            let source =
-                                crate::adapters::ui::surface::html_address::HtmlAddressSource {
-                                    nav,
-                                    info: &nav_info,
-                                    host_url: url.as_deref(),
-                                    cwd: cwd.as_deref(),
-                                    home: home.as_deref(),
-                                    mirror,
-                                    received: received.as_ref(),
-                                    remote_marker: html_snapshot
-                                        .as_ref()
-                                        .and_then(|s| remote_address_marker(ui.ctx(), s, sid)),
-                                    web_page: html_snapshot.as_ref().is_some_and(|s| s.web),
-                                    native: &native_content,
-                                };
-                            let frame = html_bands.draw(
-                                ui,
-                                &th,
-                                sid,
-                                panel,
-                                &source,
-                                pass_key_node == Some(FocusNode::HtmlAddress(sid)),
-                            );
-                            if let Some(nav) = frame.nav {
-                                html_navs.push((sid, nav));
-                            }
-                            if frame.remote_reshow
-                                && let Some(snapshot) = &html_snapshot
-                            {
-                                html_actions.push(snapshot.request(
-                                    crate::runtime::html_script::HtmlActionKind::RemoteReshow,
-                                ));
-                            }
-                            frame.height
-                        });
-                        let band_h = band.unwrap_or_default();
-                        let below = panel.with_min_y(panel.min.y + band_h.value());
-                        let size = targets.size.and(received.as_ref()).and_then(|snapshot| {
-                            crate::adapters::ui::surface::html_receive::size_banner(
-                                ui,
-                                &th,
-                                snapshot,
-                                below,
-                                &mut receive_actions,
-                            )
-                        });
-                        // 크기 안내는 inset_notices에서만 생기고 그 kind는 안내 묶음도 그린다.
-                        let banners = targets
-                            .notices
-                            .map(|sid| {
-                                crate::adapters::ui::surface::html_script_banner::draw_stack(
+                        crate::explorer_ui::draw_explorer(
+                            ui,
+                            ex_panel,
+                            view,
+                            &explorer_font,
+                            &id_suffix,
+                            explorer_favorites,
+                            &explorer_cut_pending,
+                            &explorer_recent_dirs,
+                            mirror_ws_id,
+                            &crate::explorer_ui::ExplorerInput {
+                                takes_keys: body_takes_keys,
+                                shortcut_chars: &explorer_shortcut_chars,
+                            },
+                        )
+                    },
+                );
+                if let Some(id) = view.find_field_id() {
+                    state.find_fields.push(id.value());
+                    #[cfg(test)]
+                    find_fields_seen::note(&state.find_fields);
+                }
+                if let Some(a) = act
+                    && pending_explorer_action.is_none()
+                {
+                    pending_explorer_action = Some((ex_panel.id, a));
+                }
+                if let Some(preview) = view.preview.take_change() {
+                    pending_explorer_previews.push((ex_panel.id, preview));
+                }
+                if let Some(show) = view.hidden.take_change() {
+                    pending_explorer_hidden.push((ex_panel.id, show));
+                }
+            } else if let Some(dag) = surface.dag() {
+                let view = dag_views.get_or_init(dag.id);
+                let mut dag_id = dag.dag_id.clone();
+                let mut direction = dag.direction;
+                let mut open_session = None;
+                draw_panel_frame_no_margin(ctx, &body_area("dag_panel"), info, |ui| {
+                    let target = crate::adapters::ui::surface::dag_graph::DagTarget {
+                        dag_id: &mut dag_id,
+                        direction: &mut direction,
+                    };
+                    open_session = crate::adapters::ui::surface::dag_graph::draw_dag_graph(
+                        ui,
+                        target,
+                        view,
+                        crate::adapters::ui::surface::dag_graph::DagChrome::Surface { bed_focused },
+                    );
+                });
+                // 사용자가 상세에서 누른 세션 열기다. 사용자 조작이라 포커스를 옮긴다.
+                if let Some(session) = open_session
+                    && !state.reveal_surface(engine, session)
+                {
+                    tracing::warn!(session, "DAG open session: surface not found");
+                }
+                if (dag_id.as_ref(), direction) != (dag.dag_id.as_ref(), dag.direction)
+                    && let Some(target) =
+                        crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                {
+                    state.dispatch_intent(
+                        crate::intent::Intent::Engine(
+                            crate::app::engine_action::EngineAction::DagSelection {
+                                target,
+                                dag_id,
+                                direction,
+                            },
+                        )
+                        .from_user_context_menu(),
+                    );
+                }
+            } else if let Some(remote) = surface.remote_webview() {
+                // webview 내용은 native overlay가 그린다. 여기서는 URL 부재나 overlay 숨김 때 보일 배경을 그린다.
+                if crate::runtime::surface_registry::webview_kind::is_webview_kind(remote.kind()) {
+                    let url = remote.url();
+                    let chrome_label = remote.label();
+                    let tile = crate::webview_chrome_ui::WebviewTile::of(
+                        crate::state::surface_focus::focus_mark(
+                            remote.kind(),
+                            remote.capabilities(),
+                        ),
+                        bed_focused,
+                    );
+                    let nav = remote.nav_state();
+                    let nav_info = remote.nav_info();
+                    let targets =
+                        crate::adapters::ui::surface::webview_notices::WebviewChromeTargets::of(
+                            info.surface_id,
+                            remote.capabilities(),
+                        );
+                    let html_sid = targets.band;
+                    let cwd = html_sid.and_then(|sid| engine.local_surface_cwd(sid));
+                    let mirror = html_sid.is_some_and(|sid| engine.is_mirror_surface(sid));
+                    let received = targets.receive.and_then(|sid| engine.html_receive(sid));
+                    let html_snapshot = targets.script.and_then(|sid| engine.html_script(sid));
+                    let chrome_top = info.surface_id.and_then(|sid| {
+                        crate::adapters::ui::surface_focus_edge::chrome_top(state, sid)
+                    });
+                    let content_inset =
+                        draw_panel_frame(ctx, &body_area("webview_chrome"), info, 0, None, |ui| {
+                            let th = theme::theme();
+                            // 띠 kind는 leaf 위 포커스 띠 행을 비우고 그 아래부터 주소 띠·배너·tile을 둔다.
+                            // 띠를 모을 때 물리 leaf에서 정한 경계라 native 페이지의 위 끝(`webview_sync`)과 같다.
+                            let panel = match chrome_top {
+                                Some(top) => ui.max_rect().with_min_y(top),
+                                None => ui.max_rect(),
+                            };
+                            // 시안 순서: 주소 띠 → 크기 배너 → 원격 배너 → 스크립트 배너 → 페이지.
+                            let band = html_sid.map(|sid| {
+                                let source =
+                                    crate::adapters::ui::surface::html_address::HtmlAddressSource {
+                                        nav,
+                                        info: &nav_info,
+                                        host_url: url.as_deref(),
+                                        cwd: cwd.as_deref(),
+                                        home: home.as_deref(),
+                                        mirror,
+                                        received: received.as_ref(),
+                                        remote_marker: html_snapshot
+                                            .as_ref()
+                                            .and_then(|s| remote_address_marker(ui.ctx(), s, sid)),
+                                        web_page: html_snapshot.as_ref().is_some_and(|s| s.web),
+                                        native: &native_content,
+                                    };
+                                let frame = html_bands.draw(
                                     ui,
                                     &th,
-                                    html_snapshot.as_ref(),
-                                    &mut html_actions,
                                     sid,
+                                    panel,
+                                    &source,
+                                    pass_key_node == Some(FocusNode::HtmlAddress(sid)),
+                                );
+                                if let Some(nav) = frame.nav {
+                                    html_navs.push((sid, nav));
+                                }
+                                if frame.remote_reshow
+                                    && let Some(snapshot) = &html_snapshot
+                                {
+                                    html_actions.push(snapshot.request(
+                                        crate::runtime::html_script::HtmlActionKind::RemoteReshow,
+                                    ));
+                                }
+                                frame.height
+                            });
+                            let band_h = band.unwrap_or_default();
+                            let below = panel.with_min_y(panel.min.y + band_h.value());
+                            let size = targets.size.and(received.as_ref()).and_then(|snapshot| {
+                                crate::adapters::ui::surface::html_receive::size_banner(
+                                    ui,
+                                    &th,
+                                    snapshot,
                                     below,
-                                    size,
+                                    &mut receive_actions,
                                 )
-                            })
-                            .unwrap_or_default();
-                        let page = below.with_min_y(below.min.y + banners.value());
-                        let [left, right, bottom] = info.webview_inset;
-                        let content = egui::Rect::from_min_max(
-                            egui::pos2(page.min.x + left, page.min.y),
-                            egui::pos2(page.max.x - right, page.max.y - bottom),
-                        );
-                        let mut chrome_ui = ui.new_child(egui::UiBuilder::new().max_rect(page));
-                        chrome_ui.set_clip_rect(ui.clip_rect().intersect(page));
-                        if let Some(snapshot) = &received {
-                            crate::adapters::ui::surface::html_receive::page(
-                                &mut chrome_ui,
-                                &th,
-                                snapshot,
-                                content,
+                            });
+                            // 크기 안내는 inset_notices에서만 생기고 그 kind는 안내 묶음도 그린다.
+                            let banners = targets
+                                .notices
+                                .map(|sid| {
+                                    crate::adapters::ui::surface::html_script_banner::draw_stack(
+                                        ui,
+                                        &th,
+                                        html_snapshot.as_ref(),
+                                        &mut html_actions,
+                                        sid,
+                                        below,
+                                        size,
+                                    )
+                                })
+                                .unwrap_or_default();
+                            let page = below.with_min_y(below.min.y + banners.value());
+                            let [left, right, bottom] = info.webview_inset;
+                            let content = egui::Rect::from_min_max(
+                                egui::pos2(page.min.x + left, page.min.y),
+                                egui::pos2(page.max.x - right, page.max.y - bottom),
                             );
-                            // 받은 문서를 띄울 WebView를 만들 수 없는 표시 경로면 받기가 끝난 뒤 안내를 보인다.
-                            let unshowable = snapshot.ready
-                                && !snapshot.receiving
-                                && crate::boot::display_backend::current_notice().is_some();
-                            if let Some(state) =
+                            let mut chrome_ui = ui.new_child(egui::UiBuilder::new().max_rect(page));
+                            chrome_ui.set_clip_rect(ui.clip_rect().intersect(page));
+                            if let Some(snapshot) = &received {
+                                crate::adapters::ui::surface::html_receive::page(
+                                    &mut chrome_ui,
+                                    &th,
+                                    snapshot,
+                                    content,
+                                );
+                                // 받은 문서를 띄울 WebView를 만들 수 없는 표시 경로면 받기가 끝난 뒤 안내를 보인다.
+                                let unshowable = snapshot.ready
+                                    && !snapshot.receiving
+                                    && crate::boot::display_backend::current_notice().is_some();
+                                if let Some(state) =
                                 crate::adapters::ui::surface::html_receive::received_chrome_state(
                                     snapshot, unshowable, nav,
                                 )
@@ -494,25 +507,28 @@ pub fn draw_egui_panels(
                                     None,
                                 );
                             }
-                        } else {
-                            crate::webview_chrome_ui::draw_webview_chrome(
-                                &mut chrome_ui,
-                                tile,
-                                content,
-                                url.as_deref().or(nav_info.url.as_deref()),
-                                chrome_label.as_deref(),
-                                nav,
-                                html_sid.filter(|_| !mirror).and(html_hint.as_deref()),
-                            );
-                        }
-                        html_sid.or(targets.notices).map(|_| band_h + banners)
-                    },
-                );
-                if let (Some(sid), Some(inset)) = (info.surface_id, content_inset) {
-                    html_content_insets.insert(sid, inset);
+                            } else {
+                                crate::webview_chrome_ui::draw_webview_chrome(
+                                    &mut chrome_ui,
+                                    tile,
+                                    content,
+                                    url.as_deref().or(nav_info.url.as_deref()),
+                                    chrome_label.as_deref(),
+                                    nav,
+                                    html_sid.filter(|_| !mirror).and(html_hint.as_deref()),
+                                );
+                            }
+                            html_sid.or(targets.notices).map(|_| band_h + banners)
+                        });
+                    if let (Some(sid), Some(inset)) = (info.surface_id, content_inset) {
+                        html_content_insets.insert(sid, inset);
+                    }
                 }
             }
-        }
+        });
+        state
+            .surface_body_areas
+            .extend(body_areas.into_iter().map(|area| (area, sid)));
     }
 
     html_bands.finish_frame();

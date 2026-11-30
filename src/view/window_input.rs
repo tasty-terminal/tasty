@@ -61,8 +61,13 @@ impl<T: WindowPopups> InputPassState for WindowPass<'_, T> {
         false
     }
 
-    fn find_paste_open(&self) -> bool {
+    fn find_paste_open(&self, _ctx: &egui::Context) -> bool {
         false
+    }
+
+    /// 별도 창은 surface 본문을 그리지 않는다.
+    fn focus_body_takes_keys(&self, _ctx: &egui::Context) -> bool {
+        true
     }
 
     fn fullscreen_stage_id(&self) -> Option<StageId> {

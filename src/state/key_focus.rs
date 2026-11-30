@@ -26,6 +26,9 @@ pub(crate) struct ModalOpenRequests {
 pub(crate) struct KeyFocusFrames {
     /// 지금 그리는 프레임의 값.
     frame: Option<u32>,
+    /// 지금 그리는 프레임 첫머리의 포커스 노드. 엔진이 없는 그리기 전 판정(`MainViewState::focus_body_takes_keys`)이
+    /// 읽는다.
+    node: Option<FocusNode>,
     /// 이 프레임에서 `frame`을 채웠는지. 프레임을 마칠 때 지운다.
     fresh: bool,
     /// 마지막으로 제출에 성공한 프레임의 값.
@@ -62,6 +65,7 @@ impl super::MainViewState {
     /// 이번 프레임의 키 포커스 값을 지금 상태로 채운다. 프레임의 첫 소비자보다 먼저 부른다.
     pub(crate) fn refresh_frame_key_focus(&mut self, core: &CoreState) {
         self.key_focus.frame = self.key_focus_surface(core);
+        self.key_focus.node = Some(self.focus_node(core));
         self.key_focus.fresh = true;
     }
 
@@ -75,6 +79,11 @@ impl super::MainViewState {
     /// 지금 그리는 프레임의 키 포커스 surface.
     pub(crate) fn frame_key_focus(&self) -> Option<u32> {
         self.key_focus.frame
+    }
+
+    /// 지금 그리는 프레임 첫머리의 포커스 노드. 아직 채우지 않았으면 `None` 이다.
+    pub(crate) fn frame_focus_node(&self) -> Option<FocusNode> {
+        self.key_focus.node
     }
 
     /// 그리기를 마친다. `shown`이면 이 프레임을 화면에 냈으므로 그 값을 표시한 값으로 남기고, 키 포커스가 새로 들어간

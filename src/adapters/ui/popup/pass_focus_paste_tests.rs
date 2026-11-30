@@ -1,9 +1,10 @@
 //! 빈 입력 몫 뒤의 붙여넣기와 편집 귀속.
 //!
 //! - 탐색기 Find 입력칸이 egui 포커스를 가진 채 그리기 중 무대 전환이 일어나면, 도착한 `HeldPastes` 항목이 키를 받지
-//!   않는 패스(팝업이 키를 묶은 몫)에서 꺼내져 사라지지 않고 Find 가 키를 받는 일반 패스에서 한 번 들어간다(R2-12r).
-//! - 빈 입력 몫 뒤에 들어간 보류 편집(`EditKeyState` 의 붙여넣기)은 앞 빈 패스가 아니라 그 편집이 든 패스가 판정한다
-//!   (R2-15).
+//!   않는 패스(팝업이 키를 묶은 몫, 노드가 Find 의 surface 가 아닌 몫)에서 꺼내져 사라지지 않고 Find 가 키를 받는 일반
+//!   패스에서 한 번 들어간다.
+//! - 빈 입력 몫 뒤에 들어간 보류 편집(`EditKeyState` 의 붙여넣기)은 앞 빈 패스가 아니라 그 편집이 든 패스가 판정한다.
+//!   그 패스의 노드가 Find 의 surface 가 아니면 편집은 대상이 사라진 것으로 끝난다.
 //!
 //! 장면은 엔진에 실제 explorer surface 를 두고 제품 그리기(`draw_egui_panels`)로 그 Find 를 그린다. 패스는 제품 패스와
 //! 같은 순서 함수로 돈다(`WindowInput::run_pass`). 분할 직후·몫 필터 전에 창처럼 편집 보류에 패스 입력을 알리고 도착한
@@ -25,6 +26,7 @@ use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::model::LogicalPx;
 use crate::model::PhysicalRect;
 use crate::state::RequestContext;
+use crate::state::focus_node::FocusNode;
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey, SmolStr};
 
 /// L 에 탐색기(apple.txt·banana.txt·cherry.txt), R 에 터미널이 있는 장면. L 탐색기의 Find 입력칸이 egui 포커스를 가진다.
@@ -185,6 +187,8 @@ fn engine_scene(
 fn pass(s: &mut FindScene, now: Instant) -> Seen {
     let engine = s.session.borrow_mut();
     let read = engine.read();
+    // 다시 그리기 첫머리처럼 프레임 키 포커스(포커스 노드 포함)를 채운다.
+    s.state.refresh_frame_key_focus(&read);
     let focused = s.ctx.memory(|m| m.focused()).map_or(0, |id| id.value());
     let edit = &mut s.edit;
     let mut seen = None;
@@ -346,7 +350,7 @@ fn has_paste(events: &[Event]) -> bool {
     events.iter().any(|e| matches!(e, Event::Paste(_)))
 }
 
-/// R2-12r 의 제품 순서: 한 redraw 앞에 [알림 팝업 전체화면 버튼 누름(모델 포커스를 팝업으로 승격) → Find 안 대표 터치
+/// 알림 팝업이 키를 묶은 채 무대가 열리는 제품 순서: 한 redraw 앞에 [알림 팝업 전체화면 버튼 누름(모델 포커스를 팝업으로 승격) → Find 안 대표 터치
 /// 시작(egui 포인터와 포커스를 Find 에) → 원시 사건 없는 수식 키 뗌] 이 오고, 그 패스 A 가 그리기 중 무대를 연다. 첫 무대
 /// 패스 전에 무대 종료 키(F8)가 와서 무대를 닫는다. 창 키는 모두 창처럼 egui 게이트를 거친다(L 탐색기는 egui 로 입력을
 /// 받는 surface 라 게이트가 열리고, 그 자리의 키 주인을 묶는다). 그래서 수식 키 뗌은 누름이 포커스를 올린 알림 팝업을 그
@@ -461,31 +465,60 @@ fn run_with_arrival(s: &mut FindScene, arrive: usize) -> Vec<(bool, bool, bool)>
 /// 팝업이 키를 묶지 않은 첫 패스(F8 몫). 그 앞 B1·B2 는 알림 팝업이 키를 묶었다.
 const FIRST_OPEN_PASS: usize = 3;
 
-/// Given 일반 화면의 탐색기 Find 입력칸이 egui 포커스를 가지고 알림 팝업이 passive 로 열려 있을 때(R2-12r), When 위
+/// Given 일반 화면의 탐색기 Find 입력칸이 egui 포커스를 가지고 알림 팝업이 passive 로 열려 있을 때, When 위
 /// 제품 순서의 응답이 A 앞, A·B1 사이, B1·B2 사이, B2·F8 사이, F8·X 사이 어디에 도착해도, Then 붙여넣기는 알림 팝업이
-/// 키를 묶은 B1·B2 패스에서 꺼내져 사라지지 않고, 키를 묶지 않은 패스(F8 몫, 응답이 그 뒤에 왔으면 X)에서 Find 에 한
-/// 번 들어간다. 그 뒤 패스는 다시 넣지 않는다.
+/// 키를 묶은 B1·B2 패스에서 꺼내져 사라지지 않는다. 키를 묶지 않은 패스라도 몫의 노드가 Find 의 surface 가 아니면(F8
+/// 몫은 무대 노드, 그 뒤는 누름이 올린 팝업 노드) 기다린다. When 노드를 L 로 되돌리면, Then 그 첫 몫에서 Find 에 한 번
+/// 들어가고 그 뒤 패스는 다시 넣지 않는다.
 #[test]
 fn a_find_paste_arriving_before_the_passes_whose_keys_a_popup_holds_reaches_the_find_once() {
     for arrive in 0..5 {
         let mut s = find_scene();
         let seen = run_with_arrival(&mut s, arrive);
-        let paste_at = arrive.max(FIRST_OPEN_PASS);
         let expected = (0..6)
-            .map(|i| (i == 0 || i >= FIRST_OPEN_PASS, false, i == paste_at))
+            .map(|i| (i == 0 || i >= FIRST_OPEN_PASS, false, false))
             .collect::<Vec<_>>();
         assert_eq!(
             seen, expected,
             "도착 {arrive}: (키 받음, 무대, 붙여넣기) 패스 순서"
         );
+        assert_ne!(
+            node(&s),
+            FocusNode::Surface(Some(SURFACE_L)),
+            "도착 {arrive}: 무대를 닫은 뒤 노드는 L 이 아니다"
+        );
+        assert!(!s.held.is_empty(), "도착 {arrive}: 붙여넣기는 기다린다");
+        assert_eq!(shown(&s), ["apple.txt", "banana.txt", "cherry.txt"]);
+        focus_l(&mut s);
+        let back = pass(&mut s, Instant::now());
+        assert!(has_paste(&back.events), "도착 {arrive}: L 몫에서 들어간다");
         assert_eq!(
             shown(&s),
             ["banana.txt"],
-            "도착 {arrive}: 결속 없는 패스에서 Find 에 한 번 들어간다"
+            "도착 {arrive}: Find 에 한 번 들어간다"
         );
         assert!(s.held.is_empty());
+        let after = pass(&mut s, Instant::now());
+        assert!(!has_paste(&after.events), "도착 {arrive}: 다시 넣지 않는다");
         assert!(s.input.is_empty());
     }
+}
+
+/// 지금 포커스 노드.
+fn node(s: &FindScene) -> FocusNode {
+    s.state.focus_node(&s.session.read())
+}
+
+/// 팝업 포커스를 비워 포커스 노드를 L 탐색기로 되돌린다(egui 포커스는 그대로 Find 에 남는다).
+fn focus_l(s: &mut FindScene) {
+    s.state.popups.set_focus(None);
+    {
+        let engine = s.session.borrow_mut();
+        let read = engine.read();
+        s.state.focus_surface_by_id(&read, SURFACE_L);
+        s.state.normalize_focus(&read);
+    }
+    assert_eq!(node(s), FocusNode::Surface(Some(SURFACE_L)));
 }
 
 /// 창 키 하나: 창처럼 키 분류와 끊기(`key_focus`)를 거친 뒤 편집 판정을 받는다. `clip` 은 그 키가 붙여넣기면 읽을
@@ -571,14 +604,24 @@ fn release(s: &mut FindScene) -> Option<Release<Ev>> {
     s.edit.take_release(EditKeyOwner::Window)
 }
 
-/// 붙여넣기가 Find 에 한 번 들어가고 원래 키 재생 없이 끝났는지, 뒤에 선 키 K 가 순서대로 돌아왔는지.
-fn assert_pasted_once(s: &mut FindScene, last: &Seen) {
-    assert!(has_paste(&last.events), "붙여넣기는 이 패스에 든다");
-    assert_eq!(shown(s), ["banana.txt"], "Find 에 한 번 들어간다");
-    let done = release(s).expect("붙여넣기를 실행한 패스가 보류를 끝낸다");
+/// 편집이 든 패스가 R 노드 몫이라 Find(L) 본문이 키를 받지 않으므로 대상이 사라진 것으로 끝났는지: 붙여넣기 사건은 그
+/// 패스에 들었지만 Find 에 들지 않고, 원래 키를 재생하지 않으며, 뒤에 선 키 K 가 순서대로 돌아왔다.
+fn assert_target_gone(s: &mut FindScene, last: &Seen) {
+    assert_eq!(
+        node(s),
+        FocusNode::Surface(Some(SURFACE_R)),
+        "편집이 든 몫의 노드는 R 이다"
+    );
+    assert!(has_paste(&last.events), "편집은 이 패스에 든다");
+    assert_eq!(
+        shown(s),
+        ["apple.txt", "banana.txt", "cherry.txt"],
+        "노드가 아닌 L 의 Find 에 들지 않는다"
+    );
+    let done = release(s).expect("편집이 든 패스가 보류를 끝낸다");
     assert!(
         done.replay.is_none(),
-        "실행한 편집은 원래 키를 재생하지 않는다"
+        "대상이 사라진 편집은 원래 키를 재생하지 않는다"
     );
     assert_eq!(
         done.queued_events(),
@@ -612,9 +655,10 @@ fn hold_then_pointer_and_key(s: &mut FindScene) -> usize {
     at
 }
 
-/// Given 두 surface 가 같은 일반 화면에 있고 A(L 탐색기 Find)로 Wayland 붙여넣기를 요청해 보류했을 때(R2-15), When
+/// Given 두 surface 가 같은 일반 화면에 있고 A(L 탐색기 Find)로 Wayland 붙여넣기를 요청해 보류했을 때, When
 /// [R 활성화 좌누름 → A Find 안 대표 터치 → 창 키 K] 뒤 포인터 패스를 그린 다음 응답이 와서 편집이 큐 끝에 들어가면,
-/// Then 남은 빈 R 준비 몫 패스는 편집을 판정하지 않고, 편집이 든 다음 패스가 붙여넣기를 실행해 원래 키 없이 끝낸다.
+/// Then 남은 빈 R 준비 몫 패스는 편집을 판정하지 않고, 편집이 든 다음 패스가 판정한다. 그 패스는 R 노드 몫이라 Find
+/// 본문이 키를 받지 않으므로 편집은 대상이 사라진 것으로 원래 키 없이 끝난다.
 #[test]
 fn a_paste_arriving_after_the_pointer_pass_is_judged_in_the_pass_that_holds_it() {
     let mut s = find_scene();
@@ -630,12 +674,13 @@ fn a_paste_arriving_after_the_pointer_pass_is_judged_in_the_pass_that_holds_it()
     let empty = pass(&mut s, Instant::now());
     assert_empty_pass_leaves_the_edit(&mut s, &empty);
     let last = pass(&mut s, Instant::now());
-    assert_pasted_once(&mut s, &last);
+    assert_target_gone(&mut s, &last);
     assert!(s.input.is_empty());
 }
 
 /// Given 같은 장면에서, When 응답이 포인터 패스 전에 와서 먼저 앞 입력의 패스를 기다리고(`Settle`) 포인터 패스 뒤 재판정이
-/// 편집을 큐 끝에 넣으면, Then 남은 빈 R 준비 몫 패스는 편집을 판정하지 않고 편집이 든 다음 패스가 실행한다.
+/// 편집을 큐 끝에 넣으면, Then 남은 빈 R 준비 몫 패스는 편집을 판정하지 않고 편집이 든 다음 패스가 판정한다(R 노드
+/// 몫이라 대상 사라짐).
 #[test]
 fn a_paste_arriving_before_the_pointer_pass_is_judged_in_the_pass_that_holds_it() {
     let mut s = find_scene();
@@ -648,12 +693,12 @@ fn a_paste_arriving_before_the_pointer_pass_is_judged_in_the_pass_that_holds_it(
     let empty = pass(&mut s, Instant::now());
     assert_empty_pass_leaves_the_edit(&mut s, &empty);
     let last = pass(&mut s, Instant::now());
-    assert_pasted_once(&mut s, &last);
+    assert_target_gone(&mut s, &last);
 }
 
 /// Given 보류한 붙여넣기 뒤에 포인터 입력 없이 엔진 포커스만 R 로 옮기고 창 키 K 가 와서, 원시 사건 없는 같은 자리에
 /// 경계가 둘 남았을 때, When 응답이 바로 편집을 큐에 넣으면, Then 빈 패스 두 개는 편집을 판정하지 않고 셋째 패스가
-/// 실행한다(경계 수를 줄이기 전에 0 을 본다).
+/// 판정한다(경계 수를 줄이기 전에 0 을 본다. R 노드 몫이라 대상 사라짐).
 #[test]
 fn a_paste_behind_two_empty_segments_is_judged_in_the_third_pass() {
     let mut s = find_scene();
@@ -670,14 +715,15 @@ fn a_paste_behind_two_empty_segments_is_judged_in_the_third_pass() {
         assert_empty_pass_leaves_the_edit(&mut s, &empty);
     }
     let last = pass(&mut s, Instant::now());
-    assert_pasted_once(&mut s, &last);
+    assert_target_gone(&mut s, &last);
 }
 
 /// Given 엔진 포커스가 R 로 옮겨 간 뒤 동기 클립보드로 붙여넣기 키가 와서, 키의 노드 차이가 같은 자리에 빈 경계 둘을
-/// 남기고 판정이 곧바로 편집을 큐에 넣었을 때(최초 판정의 `Injected`), When 패스를 그리면, Then 빈 패스는 편집을
-/// 판정하지 않고 편집이 든 패스가 실행한다.
+/// 남기고 판정이 곧바로 편집을 큐에 넣었을 때(최초 판정의 `Injected`, 시험이 편집 주인을 직접 준다), When 패스를
+/// 그리면, Then 빈 패스는 편집을 판정하지 않고 편집이 든 패스가 판정한다. 그 패스는 R 노드 몫이라 egui 포커스가 남은
+/// Find 의 본문이 키를 받지 않으므로 편집은 대상이 사라진 것으로 끝난다.
 #[test]
-fn a_paste_injected_at_key_time_behind_empty_segments_is_judged_in_the_pass_that_holds_it() {
+fn a_paste_injected_at_key_time_behind_empty_segments_ends_with_its_target_gone() {
     let mut s = find_scene();
     assert_eq!(
         window_key(&mut s, ev("k"), ModifiersState::empty(), ClipText::Empty),
@@ -698,9 +744,10 @@ fn a_paste_injected_at_key_time_behind_empty_segments_is_judged_in_the_pass_that
         assert_empty_pass_leaves_the_edit(&mut s, &empty);
     }
     let last = pass(&mut s, Instant::now());
+    assert_eq!(node(&s), FocusNode::Surface(Some(SURFACE_R)));
     assert!(has_paste(&last.events));
-    assert_eq!(shown(&s), ["banana.txt"]);
-    let done = release(&mut s).expect("붙여넣기를 실행한 패스가 보류를 끝낸다");
+    assert_eq!(shown(&s), ["apple.txt", "banana.txt", "cherry.txt"]);
+    let done = release(&mut s).expect("편집이 든 패스가 보류를 끝낸다");
     assert!(done.replay.is_none());
 }
 
@@ -786,7 +833,8 @@ fn window_key_events(s: &mut FindScene, events: Vec<Event>) -> Option<bool> {
 }
 
 /// Given Find 가 egui 포커스를 가지고 그 태그의 붙여넣기가 정착한 뒤, When 팝업이 키를 묶은 패스가 먼저 오고 그다음
-/// 키를 묶지 않은 패스가 오면, Then 붙여넣기는 묶인 패스에서 꺼내지지 않고 다음 열린 패스에서 Find 에 한 번 들어간다.
+/// 팝업이 노드인 채 키를 묶지 않은 패스가 오면, Then 붙여넣기는 두 패스에서 꺼내지지 않는다. When 노드를 L 로 되돌리면,
+/// Then 그 첫 몫에서 Find 에 한 번 들어간다.
 #[test]
 fn a_settled_find_paste_waits_out_a_pass_whose_keys_a_popup_holds() {
     let mut s = find_scene();
@@ -803,7 +851,18 @@ fn a_settled_find_paste_waits_out_a_pass_whose_keys_a_popup_holds() {
     );
     let open = pass(&mut s, arrived);
     assert!(open.take);
-    assert!(has_paste(&open.events));
+    assert!(
+        matches!(node(&s), FocusNode::Popup(_)),
+        "알림 팝업이 노드다"
+    );
+    assert!(!has_paste(&open.events));
+    assert!(
+        !s.held.is_empty(),
+        "팝업이 노드인 패스는 Find 붙여넣기를 꺼내지 않는다"
+    );
+    focus_l(&mut s);
+    let back = pass(&mut s, arrived + std::time::Duration::from_millis(10));
+    assert!(has_paste(&back.events));
     assert_eq!(shown(&s), ["banana.txt"]);
     assert!(s.held.is_empty());
 }

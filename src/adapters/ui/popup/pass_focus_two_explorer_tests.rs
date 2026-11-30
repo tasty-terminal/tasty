@@ -665,3 +665,24 @@ fn a_stage_pass_keeps_a_find_paste_even_with_a_segment_of_its_surface() {
         "A 찾기 칸에 붙여넣기가 들지 않았다"
     );
 }
+
+/// surface 본문 문 판정: 몫의 키 노드가 그 surface 이거나 그 surface 의 주소 띠이면 열리고, 그 몫의 키를 안내 안쪽
+/// 포커스가 있을 때 분류했으면 닫힌다. 다른 surface·팝업·무대 노드와 키 없는 몫(노드 없음)은 닫힌다.
+#[test]
+fn a_surface_body_takes_keys_only_from_its_own_node() {
+    use crate::state::focus_node::surface_body_takes_keys as takes;
+    let a = SURFACE_L;
+    let b = SURFACE_R;
+    for notice in [None, Some(false)] {
+        assert!(takes(a, Some(FocusNode::Surface(Some(a))), notice));
+        assert!(takes(a, Some(FocusNode::HtmlAddress(a)), notice));
+        assert!(!takes(a, Some(FocusNode::Surface(Some(b))), notice));
+        assert!(!takes(a, Some(FocusNode::HtmlAddress(b)), notice));
+        assert!(!takes(a, Some(FocusNode::Surface(None)), notice));
+        assert!(!takes(a, Some(FocusNode::Stage), notice));
+        assert!(!takes(a, Some(FocusNode::Tutorial), notice));
+        assert!(!takes(a, None, notice));
+    }
+    assert!(!takes(a, Some(FocusNode::Surface(Some(a))), Some(true)));
+    assert!(!takes(a, Some(FocusNode::HtmlAddress(a)), Some(true)));
+}
