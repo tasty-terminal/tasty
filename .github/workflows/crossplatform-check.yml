@@ -154,10 +154,10 @@ jobs:
             "window: FAILED — $($_.Exception.Message)"
           }
 
-  # GUI 기능을 끈 빌드와 테스트를 검사한다. 같은 러너에서 GUI 단위 테스트도 실행한다.
+  # GUI 기능을 끈 빌드와 전체 시험을 검사한다.
   check-headless:
     runs-on: [X64-check]
-    # 실측 최대 36.9분(x64 러너, arm64 러너 35.0분) × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 분할 뒤 잡별 실측을 모을 때까지 종전 통합 잡의 상한을 쓴다. 기준은 docs/dev-guide/ci-gates.md#잡-시간-상한이다.
     timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
@@ -187,7 +187,6 @@ jobs:
 
       # 번들 플러그인이 필요한 통합 시험(e2e·attach·plugin disable 등)을 위해 공식 플러그인을 받아
       # target/debug/builtin-plugins에 놓는다. 잠금 파일의 릴리스 산출물이다.
-      # 아래 headless 시험과 gui e2e 단계가 같은 target/debug를 쓰므로 한 번 준비한다.
       # 기준: docs/dev-guide/ci-gates.md#번들-플러그인-준비
       - name: stage official plugins
         run: bash scripts/stage-dev-plugins.sh --profile debug
@@ -219,17 +218,65 @@ jobs:
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --locked -- -D warnings
 
-      # Linux에서만 컴파일되는 gui 코드는 Windows와 headless Clippy 어디에도 보이지 않는다.
-      # 기본 feature로 같은 기준(-D warnings)을 적용한다. 컴파일 검사이며 시험은 실행하지 않는다.
-      - name: cargo clippy (linux, gui)
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
       # debug_assertions가 꺼진 headless 코드의 Clippy다. debug 핸들러만 쓰는 정의의 미사용 진단은 debug 조합 Clippy에 보이지 않고, -D warnings로 실패시키는 것은 이 스텝뿐이다.
       # target/release를 쓰므로 이 잡의 다른 cargo 스텝(target/debug)의 산출물을 건드리지 않는다. 기준은 -D warnings다.
       - name: cargo clippy (headless, release)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings
+
+      # 실패 원인을 조사할 때도 필요하므로 앞 스텝의 실패와 관계없이 진단한다.
+      # 디스크·도구 상태 출력에 실패해도 컴파일·테스트 결과를 바꾸지 않는다.
+      # release Clippy 스텝은 target/release를, 다른 cargo 스텝은 target/debug를 쓰므로 프로필별 크기도 낸다.
+      # 잡 끝 시점의 크기이며 잡 중 최고 사용량은 아니다.
+      - name: disk (diagnostic)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          df -h .
+          du -sh target 2>/dev/null || echo "target 없음"
+          for d in target/debug target/release; do
+            if [ -d "$d" ]; then du -sh "$d" || echo "$d 크기를 읽지 못함"; else echo "$d 없음"; fi
+          done
+          du -sh ~/.cargo 2>/dev/null || true
+
+  # Linux 기본 feature의 lint와 Xvfb 시험을 검사한다.
+  check-linux-gui:
+    runs-on: [X64-check]
+    # 분할 뒤 잡별 실측을 모을 때까지 종전 통합 잡의 상한을 쓴다. 기준은 docs/dev-guide/ci-gates.md#잡-시간-상한이다.
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+
+      # 빌드 캐시(루트 target)를 남기고 나머지 미추적·무시 파일을 지운다. 그날 첫 잡이거나 디스크 여유가 부족하면 target도 지운다.
+      # 기준: docs/dev-guide/ci-gates.md#러너의-빌드-캐시
+      - name: prepare the working tree (build cache)
+        id: prepare
+        shell: bash
+        run: bash scripts/ci-prepare-workspace.sh
+
+      - name: Setup PATH
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # 시험 하나가 node 로 WebView 판정 스크립트를 실행한다(src/host_api/webview/same_document.rs).
+      # 러너 머신에는 node 가 없다. 기준: docs/dev-guide/ci-gates.md#단위-시험의-node
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # GUI 단위·통합 시험용 번들을 이 러너의 target/debug/builtin-plugins에 놓는다.
+      # 기준은 docs/dev-guide/ci-gates.md#번들-플러그인-준비다.
+      - name: stage official plugins
+        run: bash scripts/stage-dev-plugins.sh --profile debug
+
+      # Linux에서만 컴파일되는 gui 코드는 Windows와 headless Clippy 어디에도 보이지 않는다.
+      # 기본 feature로 같은 기준(-D warnings)을 적용한다. 컴파일 검사이며 시험은 실행하지 않는다.
+      - name: cargo clippy (linux, gui)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # 갤러리는 wgpu를 직접 쓴다. 패키지를 지목해 본체 GUI가 켜는 의존 feature 없이도 검사한다.
       - name: cargo check (linux, gallery)
@@ -256,7 +303,6 @@ jobs:
       # Linux의 GUI 개발 빌드를 컴파일하고 단위 테스트를 실행한다.
       # release 검사와는 debug_assertions 조건이 다르며 통합 테스트는 포함하지 않는다.
       # 앞 스텝이 실패해도 이 조합의 결과를 얻기 위해 !cancelled()를 사용한다.
-      # 잡 이름은 외부의 required status check에서 참조할 수 있어 유지한다.
       # gui 조합의 단위 시험 중 winit EventLoop를 X11로 만드는 시험(src/x11_test_loop.rs를 쓰는 시험)은
       # 디스플레이가 없으면 XOpenDisplayFailed로 실패하므로 스텝 전체를 Xvfb 안에서 실행한다.
       # 이 스텝에서 간헐적인 XOpenDisplayFailed가 관측됐고 원인은 아직 확정되지 않았다.
@@ -300,10 +346,7 @@ jobs:
             sh -c 'TASTY_E2E_DISPLAY="$DISPLAY" cargo test --workspace --locked --no-fail-fast \
               --test e2e_tests -- multi_window_owner_routing --exact'
 
-      # 실패 원인을 조사할 때도 필요하므로 앞 스텝의 실패와 관계없이 진단한다.
-      # 디스크·도구 상태 출력에 실패해도 컴파일·테스트 결과를 바꾸지 않는다.
-      # release Clippy 스텝은 target/release를, 다른 cargo 스텝은 target/debug를 쓰므로 프로필별 크기도 낸다.
-      # 잡 끝 시점의 크기이며 잡 중 최고 사용량은 아니다.
+      # 시험 실패 시에도 이 러너의 디스크와 Xvfb 상태를 남긴다.
       - name: disk (diagnostic)
         if: ${{ !cancelled() }}
         continue-on-error: true

@@ -18,6 +18,7 @@ const AUTOMATIC: &[(&str, &str)] = &[
     ("crossplatform-check-macos.yml", "check-macos"),
     ("crossplatform-check.yml", "check-android"),
     ("crossplatform-check.yml", "check-headless"),
+    ("crossplatform-check.yml", "check-linux-gui"),
     ("crossplatform-check.yml", "check-release"),
     ("crossplatform-check.yml", "check-windows"),
     ("doc-guards.yml", "doc-guards"),

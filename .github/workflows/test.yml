@@ -51,7 +51,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     # 검사 러너에서 x86_64 Linux 전체 시험을 실행한다.
     runs-on: [X64-check]
-    # crossplatform-check check-headless의 x64 대리 실측 최대 36.9분 × 5(명령이 다른 예외 대리). 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # crossplatform-check 분할 전 check-headless의 x64 대리 실측 최대 36.9분 × 5(명령이 다른 예외 대리). 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@v4

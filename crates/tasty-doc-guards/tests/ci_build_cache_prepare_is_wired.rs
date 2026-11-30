@@ -62,8 +62,8 @@ const WORKFLOW_FLOOR: Floor = Floor {
 };
 
 /// `clean: false` checkout 수의 하한. 2026-11-24 ed95092f6d에서 7개 워크플로 12잡이었고, 2026-11-30 crossplatform-check의
-/// check-windows-arm64를 빼 11잡이다.
-const CACHED_CHECKOUT_FLOOR: usize = 11;
+/// check-windows-arm64를 빼고 check-linux-gui를 더해 12잡이다.
+const CACHED_CHECKOUT_FLOOR: usize = 12;
 /// Windows Git Bash로 준비 스크립트를 부르는 prepare 수의 하한. 같은 커밋에서 crossplatform-check의 두 Windows 잡이었고,
 /// 2026-11-30 check-windows-arm64를 빼 check-windows 하나다.
 const WINDOWS_PREPARE_FLOOR: usize = 1;
@@ -72,7 +72,7 @@ const WINDOWS_PREPARE_FLOOR: usize = 1;
 const AFTER_FAILURE_STEP_FLOOR: usize = 16;
 
 /// GitHub 호스팅 러너 라벨. 작업 폴더가 잡마다 새로 만들어지므로 캐시 보존 대상이 아니다.
-/// 자체 러너는 `self-hosted` 라벨 없이 고유 라벨만 쓸 수 있어(`[win-arm64]`) 호스팅 라벨이 아닌 것으로 판정한다.
+/// 자체 러너는 `self-hosted` 라벨 없이 고유 라벨만 쓸 수 있다(`[win-arm64]`, `[X64-check]`).
 const HOSTED_LABEL_PREFIXES: [&str; 3] = ["ubuntu-", "windows-", "macos-"];
 
 fn repo_root() -> PathBuf {
@@ -225,7 +225,8 @@ fn check_cached_checkout(file: &str, job: &Job, k: usize, r: &mut Report) {
 }
 
 /// 잡의 OS가 Windows인가. runs-on 라벨에 `Windows`나 `win-`으로 시작하는 라벨이 있으면 Windows,
-/// `Linux`·`macOS`·`X64-check`가 있으면 아니다. 둘 다 있거나 둘 다 없으면 읽지 못한 것으로 None이다.
+/// `Linux`, `macOS` 또는 Linux 검사 전용 `X64-check`가 있으면 아니다.
+/// 양쪽 라벨이 섞였거나 하나도 없으면 읽지 못한 것으로 None이다.
 fn job_is_windows(labels: &[String]) -> Option<bool> {
     let lower: Vec<String> = labels.iter().map(|l| l.to_ascii_lowercase()).collect();
     let windows = lower
@@ -511,6 +512,27 @@ fn the_workflows_keep_the_build_cache_wiring() {
         "앞 실패 뒤에도 도는 판정 스텝이 {}개다(하한 {AFTER_FAILURE_STEP_FLOOR})",
         r.after_failure_steps
     );
+}
+
+/// 기본 라벨이 없는 Linux 검사 러너도 두 잡을 모두 받을 수 있어야 한다.
+#[test]
+fn the_split_linux_jobs_require_only_the_shared_check_label() {
+    let file = "crossplatform-check.yml";
+    let text = std::fs::read_to_string(repo_root().join(".github/workflows").join(file))
+        .expect("crossplatform-check.yml");
+    let (jobs, problems) = parse(file, &text);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    for name in ["check-headless", "check-linux-gui"] {
+        let job = jobs
+            .iter()
+            .find(|job| job.name == name)
+            .unwrap_or_else(|| panic!("{file}에 {name} 잡이 없다"));
+        assert_eq!(
+            runs_on_labels(file, job).unwrap_or_else(|why| panic!("{why}")),
+            ["X64-check"],
+            "{file}의 {name} 잡은 공용 검사 라벨만 요구한다"
+        );
+    }
 }
 
 /// `file`의 원문에서 `from`의 첫 출현을 `to`로 바꾼 워크플로 목록. `from`이 없으면 시험이 낡은 것이다.
@@ -972,7 +994,7 @@ fn a_windows_prepare_block_in_a_linux_job_is_caught() {
         .map(|l| format!("          {l}\n"))
         .collect();
     let all = mutated(
-        "test.yml",
+        "crossplatform-check.yml",
         LINUX_PREPARE,
         &format!(
             "      - name: prepare the working tree (build cache)\n        id: prepare\n        shell: pwsh\n        run: |\n{block}"
