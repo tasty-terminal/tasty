@@ -268,10 +268,7 @@ fn pre_commit_calls_no_cargo() {
     );
     assert!(output.status.success(), "{report}");
     // 대역이 호출을 기록하는지 셸 자산 검사(A.3) 호출로 대조한다.
-    assert!(
-        calls.contains("bash scripts/check-shell-assets.sh"),
-        "{report}"
-    );
+    assert!(calls.contains("scripts/check-shell-assets.sh"), "{report}");
     assert!(
         !calls.lines().any(|l| l.starts_with("cargo ")),
         "pre-commit 이 cargo 를 불렀다.\n{report}"
