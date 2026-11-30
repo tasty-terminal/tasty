@@ -185,7 +185,7 @@ fn port_scanner_band_beside_the_filter_resizes() {
     let ctx = egui::Context::default();
     let texts = open(&ctx, &mut state, &read, PORT_SCANNER_POPUP_ID);
     let rect = rect_of(&state, PORT_SCANNER_POPUP_ID);
-    let filter = text(&texts, &crate::i18n::t("port_scanner.search_placeholder")).center();
+    let filter = text(&texts, crate::i18n::t("port_scanner.search_placeholder")).center();
 
     let left = egui::pos2(rect.min.x + 3.0, filter.y);
     drag(&ctx, &mut state, &read, left, egui::vec2(-30.0, 0.0));
