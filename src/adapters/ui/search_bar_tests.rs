@@ -1152,12 +1152,13 @@ fn same_ink(color: egui::Color32, token: egui::Color32) -> bool {
         && near(color.b(), token.b())
 }
 
-/// 검색 막대 한 패스의 포커스 표지: 셸 바깥선이 포커스 쌍인지, 필드 표지(포커스 테두리와 그 바깥 링), 링을 두른 토글
-/// 라벨(아이콘 버튼이면 "?"), 패스 끝 egui 포커스와 막대 키 소유.
+/// 검색 막대 한 패스의 포커스 표지: 셸 바깥선이 포커스 쌍인지, 필드 포커스 테두리와 그 바깥 링(필드를 찾지 못하면
+/// None), 링을 두른 토글 라벨(아이콘 버튼이면 "?"), 패스 끝 egui 포커스와 막대 키 소유.
 struct MarkPass {
     label: &'static str,
     outline_focused: Option<bool>,
-    field_mark: Option<bool>,
+    field_border: Option<bool>,
+    field_ring: Option<bool>,
     button_rings: Vec<&'static str>,
     focused: Option<egui::Id>,
     bar_focused: bool,
@@ -1237,13 +1238,13 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
             .collect();
         let field = (inside.len() == 1).then(|| inside[0]);
         let focus = th.input_border_focus().to_egui();
-        let field_mark = field.map(|f| {
-            same_ink(f.stroke.color, focus)
-                && rects.iter().any(|r| {
-                    r.rect == f.rect
-                        && r.stroke_kind == egui::StrokeKind::Outside
-                        && same_ink(r.stroke.color, focus)
-                })
+        let field_border = field.map(|f| same_ink(f.stroke.color, focus));
+        let field_ring = field.map(|f| {
+            rects.iter().any(|r| {
+                r.rect == f.rect
+                    && r.stroke_kind == egui::StrokeKind::Outside
+                    && same_ink(r.stroke.color, focus)
+            })
         });
         let ring = th.border_focus().to_egui();
         let labels: Vec<(&'static str, egui::Rect)> = ["Aa", ".*", "ab"]
@@ -1284,7 +1285,8 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
         rows.push(MarkPass {
             label,
             outline_focused,
-            field_mark,
+            field_border,
+            field_ring,
             button_rings,
             focused: ctx.memory(|m| m.focused()),
             bar_focused: state.popups.is_focused(SEARCH_BAR_POPUP_ID),
@@ -1317,21 +1319,40 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
     state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
     pass(&mut state, "c-retaken", vec![], none);
     let painted = pass(&mut state, "c-retaken-next", vec![], none);
-    // 늘 활성인 토글(Aa)을 마우스로 누르고 뗀다.
-    let toggle = painted.text_rect("Aa").center();
-    let press = |pressed| egui::Event::PointerButton {
-        pos: toggle,
+    let press_at = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
         button: egui::PointerButton::Primary,
         pressed,
         modifiers: egui::Modifiers::NONE,
     };
+    // 막대 밖 누름은 막대를 연 채 키를 놓는다(`outside_click: Unfocus`).
+    let outside = egui::pos2(20.0, 700.0);
+    pass(
+        &mut state,
+        "f1-outside-press",
+        vec![egui::Event::PointerMoved(outside), press_at(outside, true)],
+        none,
+    );
+    pass(
+        &mut state,
+        "f1-outside-release",
+        vec![press_at(outside, false)],
+        none,
+    );
+    pass(&mut state, "f1-stable", vec![], none);
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "f1-refocus", vec![], none);
+    pass(&mut state, "f1-refocus-next", vec![], none);
+    // 늘 활성인 토글(Aa)을 마우스로 누르고 뗀다.
+    let toggle = painted.text_rect("Aa").center();
+    let regex = painted.text_rect(".*").center();
     pass(
         &mut state,
         "e-press",
-        vec![egui::Event::PointerMoved(toggle), press(true)],
+        vec![egui::Event::PointerMoved(toggle), press_at(toggle, true)],
         none,
     );
-    pass(&mut state, "e-release", vec![press(false)], none);
+    pass(&mut state, "e-release", vec![press_at(toggle, false)], none);
     pass(&mut state, "e-after", vec![], none);
     // Tab은 필드에서 첫 활성 버튼(검색어가 없어 이전·다음이 꺼져 있으니 Aa)으로 간다.
     pass(&mut state, "d-tab", vec![tab()], none);
@@ -1353,13 +1374,63 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
     bind_to_the_bar(&mut state);
     pass(&mut state, "f-find", vec![find()], egui::Modifiers::CTRL);
     pass(&mut state, "f-after-find", vec![], none);
+    // Tab으로 Aa에 키를 준 뒤 같은 막대의 다른 토글(.*)을 마우스로 누른다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "i-refocus", vec![], none);
+    pass(&mut state, "i-tab", vec![tab()], none);
+    pass(&mut state, "i-tab-next", vec![], none);
+    pass(
+        &mut state,
+        "i-press-other",
+        vec![egui::Event::PointerMoved(regex), press_at(regex, true)],
+        none,
+    );
+    pass(
+        &mut state,
+        "i-release-other",
+        vec![press_at(regex, false)],
+        none,
+    );
+    pass(&mut state, "i-after", vec![], none);
+    // Tab으로 Aa에 키를 준 뒤 Aa 자신을 마우스로 누르고 뗀다.
+    pass(&mut state, "k-tab", vec![tab()], none);
+    pass(
+        &mut state,
+        "k-press-self",
+        vec![egui::Event::PointerMoved(toggle), press_at(toggle, true)],
+        none,
+    );
+    pass(
+        &mut state,
+        "k-release-self",
+        vec![press_at(toggle, false)],
+        none,
+    );
+    pass(&mut state, "k-after", vec![], none);
+    // 필드에서 Tab으로 마지막 버튼(닫기)까지 가고, 거기서 한 번 더 Tab을 누른다.
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, false);
+    pass(&mut state, "j-released", vec![], none);
+    state.popups.set_focused(SEARCH_BAR_POPUP_ID, true);
+    pass(&mut state, "j-retaken", vec![], none);
+    for label in ["j-tab-1", "j-tab-2", "j-tab-3", "j-tab-4"] {
+        pass(&mut state, label, vec![tab()], none);
+    }
+    pass(&mut state, "j-tab-last", vec![tab()], none);
+    pass(&mut state, "j-tab-last-next", vec![], none);
+    pass(&mut state, "j-tab-last-stable", vec![], none);
 
     let record: String = rows
         .iter()
         .map(|r| {
             format!(
-                "\n{} outline_focused={:?} field_mark={:?} button_rings={:?} focused={:?} bar_focused={}",
-                r.label, r.outline_focused, r.field_mark, r.button_rings, r.focused, r.bar_focused
+                "\n{} outline_focused={:?} field_border={:?} field_ring={:?} button_rings={:?} focused={:?} bar_focused={}",
+                r.label,
+                r.outline_focused,
+                r.field_border,
+                r.field_ring,
+                r.button_rings,
+                r.focused,
+                r.bar_focused
             )
         })
         .collect();
@@ -1368,13 +1439,35 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
             .find(|r| r.label == label)
             .unwrap_or_else(|| panic!("{label} recorded"))
     };
+    // 마지막 버튼에서 누른 Tab은 막대 밖으로 나간다. 그 패스와 다음 패스는 아래에서 지금 동작을 따로 적는다.
+    let leaves_the_bar = ["j-tab-last", "j-tab-last-next"];
     let mut wrong: Vec<String> = Vec::new();
-    for r in rows.iter().filter(|r| r.field_mark.is_some()) {
+    // 첫 가시 패스부터 모든 행: 필드를 찾고, 테두리와 링이 각각 바깥선의 키 소유를 따른다.
+    for r in rows
+        .iter()
+        .skip(1)
+        .filter(|r| !leaves_the_bar.contains(&r.label))
+    {
+        let (Some(border), Some(ring)) = (r.field_border, r.field_ring) else {
+            wrong.push(format!("{}: the field box was not found", r.label));
+            continue;
+        };
         let keys = r.outline_focused == Some(true);
-        if r.field_mark != Some(keys && r.button_rings.is_empty())
-            || (!keys && !r.button_rings.is_empty())
-        {
-            wrong.push(format!("{}: marks differ from the bar outline", r.label));
+        let field = keys && r.button_rings.is_empty();
+        if border != field {
+            wrong.push(format!(
+                "{}: field border {border} differs from the bar outline",
+                r.label
+            ));
+        }
+        if ring != field {
+            wrong.push(format!(
+                "{}: field ring {ring} differs from the bar outline",
+                r.label
+            ));
+        }
+        if !keys && !r.button_rings.is_empty() {
+            wrong.push(format!("{}: a button ring without the bar keys", r.label));
         }
         if r.button_rings.len() > 1 {
             wrong.push(format!("{}: more than one button ring", r.label));
@@ -1383,16 +1476,20 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
     let field_id = row("b-first-visible").focused;
     let expect = |wrong: &mut Vec<String>, label: &str, mark: bool, rings: &[&str]| {
         let r = row(label);
-        if r.field_mark != Some(mark) || r.button_rings != rings {
+        if r.field_border != Some(mark) || r.field_ring != Some(mark) || r.button_rings != rings {
             wrong.push(format!(
-                "{label}: field_mark={:?} button_rings={:?}, want {mark} {rings:?}",
-                r.field_mark, r.button_rings
+                "{label}: field_border={:?} field_ring={:?} button_rings={:?}, want {mark} {rings:?}",
+                r.field_border, r.field_ring, r.button_rings
             ));
         }
     };
     expect(&mut wrong, "b-first-visible", true, &[]);
     expect(&mut wrong, "c-released", false, &[]);
     expect(&mut wrong, "c-retaken", true, &[]);
+    for label in ["f1-outside-press", "f1-outside-release", "f1-stable"] {
+        expect(&mut wrong, label, false, &[]);
+    }
+    expect(&mut wrong, "f1-refocus", true, &[]);
     for label in ["e-press", "e-release", "e-after"] {
         expect(&mut wrong, label, true, &[]);
         if row(label).focused != field_id {
@@ -1416,6 +1513,51 @@ fn field_and_button_focus_marks_follow_the_bar_keys_on_the_same_pass() {
     for label in ["h-find", "f-find", "h-after-find", "f-after-find"] {
         if row(label).bar_focused {
             wrong.push(format!("{label}: find kept the keys in the bar"));
+        }
+    }
+    expect(&mut wrong, "i-tab", false, &["Aa"]);
+    // 다른 토글을 누르면 Aa는 그 패스에 포커스를 잃는다. 막대는 키를 지키고 필드가 같은 패스에 받는다.
+    for label in ["i-press-other", "i-release-other", "i-after"] {
+        expect(&mut wrong, label, true, &[]);
+        if row(label).focused != field_id || !row(label).bar_focused {
+            wrong.push(format!(
+                "{label}: the field did not take the keys back from the button"
+            ));
+        }
+    }
+    // 포커스를 가진 버튼 자신을 누르면 egui가 그 버튼의 포커스를 지키므로 링이 남고 필드는 받지 않는다.
+    let toggle_id = row("i-tab").focused;
+    for label in ["k-tab", "k-press-self", "k-release-self", "k-after"] {
+        expect(&mut wrong, label, false, &["Aa"]);
+        if row(label).focused != toggle_id || toggle_id == field_id {
+            wrong.push(format!(
+                "{label}: a press on the focused button moved its focus"
+            ));
+        }
+    }
+    for (label, ring) in [
+        ("j-tab-1", "Aa"),
+        ("j-tab-2", ".*"),
+        ("j-tab-3", "ab"),
+        ("j-tab-4", "?"),
+    ] {
+        expect(&mut wrong, label, false, &[ring]);
+    }
+    // 지금 동작: 마지막 버튼(닫기)의 Tab은 그 패스에 포커스를 막대 밖으로 넘겨 바깥선만 포커스 쌍이고 표지가 없다.
+    // 다음 패스에 필드가 되찾는다.
+    let last = row("j-tab-last");
+    if last.outline_focused != Some(true)
+        || last.field_border != Some(false)
+        || last.field_ring != Some(false)
+        || !last.button_rings.is_empty()
+        || last.focused == field_id
+    {
+        wrong.push("j-tab-last: the Tab from the last button changed".into());
+    }
+    for label in ["j-tab-last-next", "j-tab-last-stable"] {
+        expect(&mut wrong, label, true, &[]);
+        if row(label).focused != field_id {
+            wrong.push(format!("{label}: the field did not take the focus back"));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}{record}");
