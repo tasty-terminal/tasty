@@ -143,6 +143,32 @@ fn the_trash_gets_the_path_the_check_reads() {
     assert!(!copy.exists());
 }
 
+/// 대역은 크레이트가 OS 에 넘길 경로를 만들지 못하면 크레이트와 같은 오류를 돌려준다. 받은 경로로 대신
+/// 지우거나 한계 검사로 시험을 멈추지 않는다.
+#[test]
+fn the_stand_in_fails_like_the_crate_on_a_path_it_cannot_build() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let no_parent = root.path().join("nowhere");
+    let asked = [PathBuf::from("/"), PathBuf::new(), no_parent.join("a.txt")];
+    let report = run_trash(&Shared::fixed(Choice::KeepBoth), &asked);
+    let reasons: Vec<_> = report.failed.iter().map(|f| f.reason.clone()).collect();
+    let os = |e: trash::Error| Reason::Os(e.to_string());
+    assert_eq!(
+        reasons,
+        [
+            os(trash::Error::TargetedRoot),
+            os(trash::Error::CanonicalizePath {
+                original: PathBuf::new()
+            }),
+            os(trash::Error::CanonicalizePath {
+                original: no_parent
+            }),
+        ],
+        "{report:?}"
+    );
+    assert_eq!(report.done, 0);
+}
+
 /// 휴지통이 성공을 돌려줬는데 사본이나 새 항목이 남은 되돌리기는 되돌린 것으로 세지 않고 그 사유를 남긴다.
 #[test]
 fn an_undo_whose_copy_the_trash_left_behind_is_a_failure() {

@@ -42,7 +42,7 @@ fn sent<'a>(path: &'a Path, before: &'a Before) -> &'a Path {
 /// None.
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn identity(path: &Path) -> Before {
-    let sent = target(path)?;
+    let sent = target(path).ok()?;
     let meta = sent.symlink_metadata().ok()?;
     let id = FileId::read(&sent, &meta).ok()?;
     Some((sent, id))
@@ -76,21 +76,32 @@ pub(super) fn left_behind(_before: Before) -> bool {
 
 /// `trash` 크레이트(5.4)가 OS 에 넘기는 경로. 상대 경로는 현재 폴더에 붙이고, 부모만 정규화한 뒤 이름을
 /// 다시 붙인다. 그래서 끝에 `/` 가 붙은 링크도 링크 자신을 보낸다. 이름이 없으면(`..` 로 끝나면) 정규화한
-/// 부모다. 크레이트가 이 경로를 만들지 못하면 보내기도 실패하므로 None.
+/// 부모다. 만들지 못하면 크레이트와 같은 오류다(`canonicalize_paths`): 빈 경로와 정규화하지 못한 부모는
+/// `CanonicalizePath`, 부모가 없으면(`/`) `TargetedRoot`, 현재 폴더를 모르면 `CouldNotAccess`.
 #[cfg(any(target_os = "macos", test))]
-fn target(path: &Path) -> Option<PathBuf> {
+fn target(path: &Path) -> Result<PathBuf, trash::Error> {
     if path.as_os_str().is_empty() {
-        return None;
+        return Err(trash::Error::CanonicalizePath {
+            original: path.to_path_buf(),
+        });
     }
     let full = if path.is_relative() {
-        std::env::current_dir().ok()?.join(path)
+        let here = std::env::current_dir().map_err(|_| trash::Error::CouldNotAccess {
+            target: "[Current working directory]".into(),
+        })?;
+        here.join(path)
     } else {
         path.to_path_buf()
     };
-    let parent = full.parent()?.canonicalize().ok()?;
-    Some(match full.file_name() {
-        Some(name) => parent.join(name),
-        None => parent,
+    let parent = full.parent().ok_or(trash::Error::TargetedRoot)?;
+    let canonical = parent
+        .canonicalize()
+        .map_err(|_| trash::Error::CanonicalizePath {
+            original: parent.to_path_buf(),
+        })?;
+    Ok(match full.file_name() {
+        Some(name) => canonical.join(name),
+        None => canonical,
     })
 }
 
@@ -104,13 +115,14 @@ fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
     }
     super::lock(&shared.trash_sent).push(path.to_path_buf());
     let asked = path;
-    let sent = target(asked).unwrap_or_else(|| asked.to_path_buf());
+    // 크레이트처럼 경로를 만들지 못하면 그 오류로 끝낸다. 받은 경로로 대신 지우지 않는다.
+    let sent = target(asked)?;
     let path = sent.as_path();
     // 시험이 표시한 경로와 받은 경로를 크레이트가 넘길 경로로 견준다. 재확인하면 정규화한 경로를 받는다.
     let marked = |marks: &[PathBuf]| {
         marks
             .iter()
-            .any(|m| m == asked || target(m).as_deref() == Some(path))
+            .any(|m| m == asked || target(m).is_ok_and(|m| m == path))
     };
     if marked(&super::lock(&shared.trash_keeps)) {
         return within(&temp_limit(), path).map(drop);
