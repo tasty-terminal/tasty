@@ -48,11 +48,16 @@ jobs:
       - name: Prepare packaging worktree
         id: package-tree
         shell: pwsh
-        run: git worktree add --detach (Join-Path $env:RUNNER_TEMP 'tasty-windows-package') HEAD
+        run: |
+          $worktree = Join-Path $env:RUNNER_TEMP "tasty-pkg-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $worktree -ErrorAction Stop | Out-Null
+          git worktree add --detach $worktree HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "path=$worktree" >> $env:GITHUB_OUTPUT
 
       - name: PowerShell syntax check
         shell: pwsh
-        working-directory: ${{ runner.temp }}/tasty-windows-package
+        working-directory: ${{ steps.package-tree.outputs.path }}
         run: |
           $errors = $null
           [System.Management.Automation.PSParser]::Tokenize(
@@ -67,7 +72,7 @@ jobs:
 
       - name: PSScriptAnalyzer
         shell: pwsh
-        working-directory: ${{ runner.temp }}/tasty-windows-package
+        working-directory: ${{ steps.package-tree.outputs.path }}
         run: |
           if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
             Install-Module -Name PSScriptAnalyzer -Force -SkipPublisherCheck -Scope CurrentUser
@@ -81,14 +86,16 @@ jobs:
 
       - name: Build ZIP, MSI and headless ZIP (x64)
         shell: pwsh
-        working-directory: ${{ runner.temp }}/tasty-windows-package
+        working-directory: ${{ steps.package-tree.outputs.path }}
         run: ./scripts/build-windows.ps1 -Arch x64
 
       - name: Clean up packaging worktree
         if: ${{ always() && steps.package-tree.outcome == 'success' }}
         continue-on-error: true
         shell: pwsh
-        run: git worktree remove --force (Join-Path $env:RUNNER_TEMP 'tasty-windows-package')
+        env:
+          PACKAGE_WORKTREE: ${{ steps.package-tree.outputs.path }}
+        run: git worktree remove --force -- $env:PACKAGE_WORKTREE
 
   build-linux-x64:
     runs-on: [self-hosted, Linux, X64]
