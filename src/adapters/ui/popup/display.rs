@@ -486,6 +486,23 @@ impl PopupManager {
         }
     }
 
+    /// 크기 조절을 멈출 접힘 판정 경계. 접힘 판정([`Self::fit_display`])이 도는 팝업에만 있다 — 창 범위가 아니고
+    /// 펼치지 않은 접는 팝업. 창 범위 팝업과 펼친 팝업은 접힐 일이 없어 창 끝까지 키운다.
+    pub(super) fn resize_stop_bounds(
+        popup: &PopupState,
+        draw_ctx: Option<&LayoutContext>,
+        inset_cap: f32,
+    ) -> Option<egui::Rect> {
+        if popup.expanded()
+            || popup.scope == PopupScope::Window
+            || popup.arrange.fit != PopupFit::Collapse
+        {
+            return None;
+        }
+        let scope = Self::scope_rect(&popup.scope, draw_ctx)?;
+        Some(fit_bounds(scope, popup.arrange.scope_inset, inset_cap))
+    }
+
     /// 범위에 들어가는지로 Fits·Collapsed를 정한다([`collapse_placement`]). 창 범위 팝업은 접지 않는다.
     fn fit_display(
         popup: &PopupState,

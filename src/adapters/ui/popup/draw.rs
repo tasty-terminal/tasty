@@ -433,21 +433,14 @@ impl PopupManager {
                 if edges.bottom {
                     max.y = max.y.max(min.y + mh);
                 }
-                let scope = Self::scope_rect(&popup.placement_scope(), draw_ctx);
-                // 접는 팝업은 접힘 판정 경계보다 커지지 않게 잡은 변만 멈춘다. 범위 끝까지 끌어도 보기 버튼으로
+                // 접힘 판정이 도는 팝업은 그 경계보다 커지지 않게 잡은 변만 멈춘다. 범위 끝까지 끌어도 보기 버튼으로
                 // 접히지 않고, 잡지 않은 변은 그 자리에 남는다.
-                if let Some(scope) =
-                    scope.filter(|_| popup.arrange.fit == super::PopupFit::Collapse)
-                {
-                    let most = super::display::fit_bounds(
-                        scope,
-                        popup.arrange.scope_inset,
-                        crate::theme::theme().spacing_sm.value(),
-                    )
-                    .size();
-                    stop_grabbed_edges(&mut min, &mut max, edges, most);
+                let inset_cap = crate::theme::theme().spacing_sm.value();
+                if let Some(stop) = Self::resize_stop_bounds(popup, draw_ctx, inset_cap) {
+                    stop_grabbed_edges(&mut min, &mut max, edges, stop.size());
                 }
-                let bounds = scope.unwrap_or(screen_rect);
+                let bounds =
+                    Self::scope_rect(&popup.placement_scope(), draw_ctx).unwrap_or(screen_rect);
                 let new_rect = egui::Rect::from_min_max(min, max).intersect(bounds);
                 popup.pos = new_rect.min;
                 popup.set_needed_size(new_rect.size());

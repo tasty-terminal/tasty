@@ -308,6 +308,101 @@ fn resizing_to_the_scope_edge_does_not_collapse_the_popup() {
     );
 }
 
+/// 왼쪽 위와 오른쪽 아래 모서리를 차례로 화면 밖까지 끈다.
+fn drag_both_corners_off_screen(
+    ctx: &egui::Context,
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+) {
+    let start = popup_rect(state);
+    drag(
+        ctx,
+        state,
+        engine,
+        start.min + egui::vec2(2.0, 2.0),
+        -SCREEN,
+    );
+    frame(ctx, state, engine, Vec::new());
+    let top_left = popup_rect(state);
+    drag(
+        ctx,
+        state,
+        engine,
+        top_left.max - egui::vec2(2.0, 2.0),
+        SCREEN,
+    );
+    frame(ctx, state, engine, Vec::new());
+}
+
+/// Given 창 범위로 연 팝업, When 두 모서리를 화면 밖까지 끌면, Then 창 끝까지 커진다. 창 범위 팝업은 접힘
+/// 판정이 없어 접힘 경계에서 멈추지 않는다.
+#[test]
+fn a_window_scope_popup_grows_to_the_window_edge() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let iid = open(&mut state, PopupScope::Window);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut state, &read, Vec::new());
+    drag_both_corners_off_screen(&ctx, &mut state, &read);
+    assert_eq!(
+        popup_rect(&state),
+        egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN),
+        "창 범위 팝업은 창 끝까지 커진다"
+    );
+    assert!(!state.popups.instance(iid).expect("열림").collapsed());
+}
+
+/// Given 워크스페이스 범위에서 접혔다가 창 위로 펼친 팝업, When 두 모서리를 화면 밖까지 끌면, Then 창 끝까지
+/// 커지고 펼친 채다. 펼친 팝업은 접힘 판정을 건너뛰어 워크스페이스 경계에서 멈추지 않는다.
+#[test]
+fn an_expanded_popup_grows_to_the_window_edge() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let ctx = egui::Context::default();
+    let layout = frame(&ctx, &mut state, &read, Vec::new());
+    let iid = open(
+        &mut state,
+        PopupScope::Workspace(layout.active_workspace_id),
+    );
+    if let Some(p) = state.popups.instance_mut(iid) {
+        p.size_user_overridden = true;
+        p.set_needed_size(SCREEN - egui::vec2(100.0, 10.0));
+    }
+    frame(&ctx, &mut state, &read, Vec::new());
+    assert!(
+        state.popups.instance(iid).expect("열림").collapsed(),
+        "준비: 워크스페이스보다 커서 접힌다"
+    );
+    state.popups.expand(iid);
+    frame(&ctx, &mut state, &read, Vec::new());
+    frame(&ctx, &mut state, &read, Vec::new());
+    assert!(
+        state.popups.instance(iid).expect("열림").expanded(),
+        "준비: 펼쳤다"
+    );
+
+    drag_both_corners_off_screen(&ctx, &mut state, &read);
+    assert_eq!(
+        popup_rect(&state),
+        egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN),
+        "펼친 팝업은 창 끝까지 커진다"
+    );
+    assert!(
+        state.popups.instance(iid).expect("열림").expanded(),
+        "펼친 채다"
+    );
+}
+
 /// 캔버스 위에서 일반 휠을 한 번 굴리고 몇 프레임 그린 뒤 그래프가 움직였는지.
 fn wheel_pans_the_graph(
     ctx: &egui::Context,
