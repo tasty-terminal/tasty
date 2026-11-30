@@ -589,6 +589,7 @@ fn pre_push_delegates_to_the_remote_extension_and_checks_its_results() {
         .arg(hook_path(&repo_root().join(".githooks/pre-push")))
         .arg(hook_path(scratch.path()))
         .env_remove("PRE_PUSH_REQUEST_ID")
+        .env_remove("PRE_PUSH_ITEM_GROUP")
         .output()
         .expect("run disposable remote delegation fixture");
     let stdout = String::from_utf8_lossy(&output.stdout);

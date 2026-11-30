@@ -34,6 +34,8 @@ run_check() {
         while IFS= read -r name; do
             [ -z "$name" ] || unset "$name"
         done <<< "$GIT_LOCAL_ENV_VARS"
+        # 맡긴 실행의 입력은 이 훅 것이다. 검사(그 안에서 훅을 부르는 시험 포함)로 넘기지 않는다.
+        unset PRE_PUSH_REQUEST_ID PRE_PUSH_ITEM_GROUP
         cd "$REPO_ROOT" || exit 1
         "$@"
     ) > "$LOG_DIR/$id.log" 2>&1; then
@@ -551,6 +553,8 @@ run_remote_checks() {
         while IFS= read -r name; do
             [ -z "$name" ] || unset "$name"
         done <<< "$GIT_LOCAL_ENV_VARS"
+        # 맡긴 실행의 입력은 이 훅 것이다. 검사(그 안에서 훅을 부르는 시험 포함)로 넘기지 않는다.
+        unset PRE_PUSH_REQUEST_ID PRE_PUSH_ITEM_GROUP
         cd "$REPO_ROOT" || exit 1
         printf '%s' "$NORM_REFS" | "$REMOTE_EXT" "$results" "$REQUEST_ID" "$PUSH_REMOTE" "$PUSH_URL" "${CHECK_SHAS[@]}"
     ) || rc=$?

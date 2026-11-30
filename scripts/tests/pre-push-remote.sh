@@ -10,7 +10,7 @@ local_vars="$(git rev-parse --local-env-vars)"
 while IFS= read -r name; do
     [ -z "$name" ] || unset "$name"
 done <<< "$local_vars"
-unset PRE_PUSH_REQUEST_ID
+unset PRE_PUSH_REQUEST_ID PRE_PUSH_ITEM_GROUP
 
 fails=0
 bad() {
@@ -39,6 +39,8 @@ cp "$hook" "$repo/.githooks/pre-push"
 cat > "$fixture/check" <<'CHECK'
 #!/usr/bin/env bash
 printf '%s %s\n' "$(basename "$0")" "$*" >> "$FAKE_CALLS"
+# 맡긴 실행의 입력 변수가 검사까지 넘어오면 기록한다(검사 안의 시험이 그 값으로 훅을 부르게 된다).
+[ -z "${PRE_PUSH_REQUEST_ID:-}${PRE_PUSH_ITEM_GROUP:-}" ] || printf 'LEAK %s %s\n' "$(basename "$0")" "${PRE_PUSH_ITEM_GROUP:-}" >> "$FAKE_CALLS"
 printf 'test source_guards::fixture ... ok\n'
 if [ "$(basename "$0")" = cargo ] && [ -n "${FAKE_FAIL_ARGS:-}" ] && [ "$*" = "$FAKE_FAIL_ARGS" ]; then
     exit 101
@@ -248,6 +250,7 @@ mv "$fixture/ext.saved" "$ext"
 expect 0 "$(run_push split '')" "두 묶음 결과가 모두 맞으면 통과"
 [ "$(lines "$fixture/remote-calls")" = 16 ] || bad "두 묶음의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(16이어야 한다)"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "두 묶음 위임에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
+! grep -q '^LEAK ' "$fixture/remote-calls" || bad "맡긴 실행의 입력 변수가 검사로 넘어갔다: $(grep '^LEAK ' "$fixture/remote-calls" | head -3)"
 expect 1 "$(run_push split-missing '')" "compile 묶음 결과가 빠지면 거절"
 expect 1 "$(run_push split-dup '')" "같은 묶음 결과가 두 번이면 거절"
 expect 1 "$(run_push split-mixed '')" "전체 결과와 묶음 결과가 섞이면 거절"
