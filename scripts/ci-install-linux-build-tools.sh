@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # GitHub 호스트 aarch64 Linux 러너(ubuntu-24.04-arm)에 scripts/build-linux.sh가 전제하는 도구를 설치한다.
-# self-hosted Linux 러너는 같은 도구를 러너 홈에 미리 둔다. 버전은 그 러너 홈의 도구와 같게 둔다.
-# linuxdeploy만 예외로, 그 러너의 continuous 빌드는 더 받을 수 없어 받을 수 있는 태그 고정본을 쓴다.
+# self-hosted Linux 러너는 같은 도구를 러너 홈에 미리 둔다. cargo-deb·cargo-generate-rpm은 그 러너 홈과 같은 버전을 쓴다.
+# linuxdeploy는 그 러너의 continuous 빌드를 더 받을 수 없어 받을 수 있는 태그 고정본을 SHA-256과 함께 쓴다.
+# rustup은 이미지에 있으면 그것을 버전 확인 없이 쓰고, 없을 때만 고정 rustup-init(SHA-256 대조)을 설치한다.
+# 툴체인은 어느 쪽이든 rust-toolchain.toml의 것이다. apt 패키지는 버전을 고정하지 않는다(이미지 저장소의 최신).
 # GitHub Actions 잡 안에서만 실행한다(GITHUB_ENV에 값을 남긴다).
 
 set -euo pipefail
