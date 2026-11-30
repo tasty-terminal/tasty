@@ -117,6 +117,15 @@ impl TerminalState {
 
     pub(crate) fn apply_change(&mut self, change: Change) {
         self.mirror_pen(&change);
+        // 줄을 옮기는 스크롤과 화면 전체 소거. 부분 소거(ClearToEndOfScreen·ClearToEndOfLine)는 칸 안의 변경이다.
+        if matches!(
+            change,
+            Change::ScrollRegionUp { .. }
+                | Change::ScrollRegionDown { .. }
+                | Change::ClearScreen(_)
+        ) {
+            self.note_relayout();
+        }
 
         // Text is the one Change termwiz resolves against the whole grid instead
         // of the DECSTBM region, and it can scroll internally (auto-wrap past the

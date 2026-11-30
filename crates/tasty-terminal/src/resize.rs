@@ -47,6 +47,7 @@ impl TerminalState {
         }
 
         self.content_revision = self.content_revision.wrapping_add(1);
+        self.note_relayout();
         let old_cols = self.cols;
         let old_rows = self.rows;
 

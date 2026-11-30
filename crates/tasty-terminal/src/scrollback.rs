@@ -660,6 +660,7 @@ impl TerminalState {
             }
             match brk.kind {
                 BreakKind::SurfaceScroll => {
+                    self.note_relayout();
                     // Capture before termwiz's full-screen scroll, except on the alternate
                     // screen, whose output must not alter primary history or saved tails.
                     if !self.use_alternate {
@@ -668,6 +669,7 @@ impl TerminalState {
                     }
                 }
                 BreakKind::RegionScroll => {
+                    self.note_relayout();
                     let scroll = Change::ScrollRegionUp {
                         first_row: region_top,
                         region_size,

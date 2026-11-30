@@ -84,6 +84,10 @@ impl TerminalState {
                     // primitive 는 커서 행을 `xpos..width` 로 자르므로 걸친 커서
                     // (`xpos == cols`)에서는 커서 행이 빈 구간이 된다 — 아래 행들은
                     // 이 한 줄이 지우고, 커서가 올라앉은 마지막 칸만 따로 찍는다.
+                    if (cx, cy) == (0, 0) {
+                        // 홈에서 지우면 화면 전체 초기화다.
+                        self.note_relayout();
+                    }
                     let mut changes = vec![Change::ClearToEndOfScreen(erase_color)];
                     if cx >= cols {
                         changes.extend(park_on_erased_last_cell(erase_attrs, cy, cols));
@@ -93,7 +97,11 @@ impl TerminalState {
                 }
                 EraseInDisplay::EraseToStartOfDisplay => {
                     let (cx, cy) = self.surface().cursor_position();
-                    let (cols, _rows) = self.surface().dimensions();
+                    let (cols, rows) = self.surface().dimensions();
+                    if cy + 1 >= rows && cx + 1 >= cols {
+                        // 마지막 칸까지 지우면 화면 전체 초기화다.
+                        self.note_relayout();
+                    }
                     let mut changes = Vec::new();
                     for row in 0..cy {
                         changes.push(Change::CursorPosition {
@@ -216,6 +224,7 @@ impl TerminalState {
                 if n == 0 {
                     return vec![];
                 }
+                self.note_relayout();
                 let mut kept = self.read_cells_from_surface(cy, cx, cols);
                 // Drop n columns worth of cells; a wide cell crossing the boundary goes whole.
                 let mut skip_cols = 0;
@@ -310,7 +319,7 @@ impl TerminalState {
     /// the right (ICH semantics). The cursor stays at its original position.
     /// Shared by the ICH edit op and by IRM (insert-mode) printing. Returns an
     /// empty change list when there is no room to shift.
-    pub(crate) fn insert_blank_changes(&self, n: usize) -> Vec<Change> {
+    pub(crate) fn insert_blank_changes(&mut self, n: usize) -> Vec<Change> {
         let (cx, cy) = self.surface().cursor_position();
         let (cols, _rows) = self.surface().dimensions();
         let remaining = cols.saturating_sub(cx);
@@ -318,6 +327,7 @@ impl TerminalState {
         if n == 0 {
             return vec![];
         }
+        self.note_relayout();
         // Existing cells that still fit after the n blank columns; the rest fall off the edge.
         let mut used_cols = n;
         let mut kept = self.read_cells_from_surface(cy, cx, cols);

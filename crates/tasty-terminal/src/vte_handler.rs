@@ -72,7 +72,7 @@ impl TerminalState {
     /// columns first (ICH semantics) so the glyphs are inserted rather than
     /// overwriting. The shift Change is emitted before the Text, keeping the
     /// Print on its normal (non-scrolling) path.
-    fn print_with_insert_mode(&self, width: usize, text: String) -> Vec<Change> {
+    fn print_with_insert_mode(&mut self, width: usize, text: String) -> Vec<Change> {
         if !self.insert_mode {
             return vec![Change::Text(text)];
         }

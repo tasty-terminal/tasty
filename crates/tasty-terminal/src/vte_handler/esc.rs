@@ -68,6 +68,7 @@ impl TerminalState {
                 // testing. Resets pen attributes and homes the cursor. Each row is
                 // written explicitly (cursor positioned per row) so the fill never
                 // relies on auto-wrap.
+                self.note_relayout();
                 let mut changes = vec![Change::AllAttributes(CellAttributes::default())];
                 for row in 0..self.rows {
                     changes.push(Change::CursorPosition {
@@ -85,7 +86,7 @@ impl TerminalState {
             Esc::Code(EscCode::FullReset) => {
                 self.saved_cursor = None;
                 self.alt_saved_cursor = None;
-                self.use_alternate = false;
+                self.set_use_alternate(false);
                 self.alternate_surface = None;
                 // The returned AllAttributes(default) resets `current_pen` via the
                 // normal apply path; reset the inactive-surface mirror too so no

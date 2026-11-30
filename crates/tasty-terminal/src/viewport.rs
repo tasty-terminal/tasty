@@ -127,6 +127,19 @@ impl ViewportInfo {
 }
 
 impl TerminalState {
+    /// 배치 순번을 올린다. 한 처리는 한 지점에서만 부른다.
+    pub(crate) fn note_relayout(&mut self) {
+        self.relayout_seq = self.relayout_seq.wrapping_add(1);
+    }
+
+    /// 대체 화면 사용 여부를 바꾼다. 실제로 바뀔 때만 배치 순번을 올린다.
+    pub(crate) fn set_use_alternate(&mut self, on: bool) {
+        if self.use_alternate != on {
+            self.use_alternate = on;
+            self.note_relayout();
+        }
+    }
+
     pub(crate) fn content_cut(&self) -> ContentCut {
         ContentCut {
             epoch: if self.use_alternate {
@@ -213,6 +226,11 @@ impl crate::TerminalReadView<'_> {
     pub fn cut(&self) -> ContentCut {
         self.viewport.cut
     }
+    /// 배치 순번: 스크롤·글자 삽입과 삭제·화면 전체 초기화·대체 화면 전환·크기 변경마다 오른다.
+    /// 칸 안의 변경과 화면에 효과가 없는 명령에서는 그대로다. 같은 터미널 안에서 같은지만 비교한다.
+    pub fn relayout_seq(&self) -> u64 {
+        self.state.relayout_seq
+    }
     pub fn viewport(&self) -> ViewportInfo {
         self.viewport
     }
@@ -274,6 +292,19 @@ impl crate::TerminalReadView<'_> {
             .into_iter()
             .map(|l| l.into_owned())
             .collect()
+    }
+    /// 화면 행 `rows`를 복제하지 않고 차례로 읽는다. 격자 밖의 행은 건너뛴다.
+    pub fn for_each_screen_line(
+        &self,
+        rows: std::ops::Range<usize>,
+        mut read: impl FnMut(usize, &termwiz::surface::line::Line),
+    ) {
+        let lines = self.state.surface().screen_lines();
+        for row in rows {
+            if let Some(line) = lines.get(row) {
+                read(row, line);
+            }
+        }
     }
     pub fn scrollback_line_owned(
         &self,

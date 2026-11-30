@@ -131,6 +131,9 @@ pub(crate) struct TerminalState {
     /// which clears this; user input still flows to the current one.
     responses_retired: bool,
     content_revision: u64,
+    /// 화면의 글자를 다른 칸으로 옮기거나 화면 전체를 다시 시작한 횟수.
+    /// 칸 안의 변경(출력·덮어쓰기·부분 소거)은 세지 않는다. 증가 지점은 [`TerminalState::note_relayout`]의 호출부다.
+    relayout_seq: u64,
     alternate_epoch: ContentEpoch,
     /// Primary screen buffer.
     pub(crate) primary_surface: Surface,
@@ -428,6 +431,7 @@ impl TerminalState {
             connection: binding::ConnectionLease::new(),
             responses_retired: false,
             content_revision: 0,
+            relayout_seq: 0,
             primary_surface: Surface::new(cols, rows),
             alternate_surface: None,
             use_alternate: false,
@@ -944,6 +948,8 @@ impl TerminalReadView<'_> {
     }
 }
 
+#[cfg(test)]
+mod relayout_tests;
 #[cfg(test)]
 mod tests;
 

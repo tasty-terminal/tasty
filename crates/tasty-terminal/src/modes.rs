@@ -110,7 +110,7 @@ impl TerminalState {
                     if !self.use_alternate {
                         self.swap_pen_for_surface_switch();
                     }
-                    self.use_alternate = true;
+                    self.set_use_alternate(true);
                     self.alternate_epoch = crate::ContentEpoch::fresh();
                     if let Some(alt) = &mut self.alternate_surface {
                         alt.add_change(Change::ClearScreen(ColorAttribute::Default));
@@ -127,7 +127,7 @@ impl TerminalState {
                     if self.use_alternate {
                         self.swap_pen_for_surface_switch();
                     }
-                    self.use_alternate = false;
+                    self.set_use_alternate(false);
                     if let Some((x, y)) = self.alt_saved_cursor.take() {
                         self.apply_or_stage_change(Change::CursorPosition {
                             x: Position::Absolute(x),
@@ -148,12 +148,12 @@ impl TerminalState {
                     if !self.use_alternate {
                         self.swap_pen_for_surface_switch();
                     }
-                    self.use_alternate = true;
+                    self.set_use_alternate(true);
                 } else {
                     if self.use_alternate {
                         self.swap_pen_for_surface_switch();
                     }
-                    self.use_alternate = false;
+                    self.set_use_alternate(false);
                 }
             }
             DecPrivateModeCode::SaveCursor => {
