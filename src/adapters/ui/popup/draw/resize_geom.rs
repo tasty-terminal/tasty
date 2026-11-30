@@ -36,7 +36,8 @@ pub(super) fn resize_bands(rect: egui::Rect, band: f32) -> [egui::Rect; 4] {
 }
 
 /// 테두리 띠를 위젯으로 등록하고, 그중 하나가 누름을 가졌는지 돌려준다. 띠는 콘텐츠 여백 바깥까지 닿으므로
-/// 팝업 사각형으로 자른다.
+/// 팝업 사각형으로 자른다. 클릭만 감지하는 콘텐츠 위젯(버튼)이 포인터 바로 아래에 있으면 egui는 클릭을 그
+/// 위젯에, 드래그를 띠에 함께 준다. 그 누름은 버튼 것이라 띠의 누름으로 세지 않는다.
 pub(super) fn interact_edge_bands(
     ui: &mut egui::Ui,
     bands: &[egui::Rect; 4],
@@ -51,7 +52,8 @@ pub(super) fn interact_edge_bands(
             .interact(*band, id, egui::Sense::drag())
             .is_pointer_button_down_on();
     }
-    pressed
+    let click_taken = ui.ctx().viewport(|vp| vp.hits.click.is_some());
+    pressed && !click_taken
 }
 
 /// 잡은 변만 `most` 크기를 넘지 않게 멈춘다. 잡지 않은 변은 그 자리에 남는다.

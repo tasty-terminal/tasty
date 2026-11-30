@@ -8,6 +8,7 @@ const QUIET: PopupId = "arrange_test_quiet";
 const GRIP: PopupId = "arrange_test_grip";
 const NOTICE: PopupId = "arrange_test_notice";
 const TOP: PopupId = "arrange_test_top";
+const EDGES: PopupId = "arrange_test_edges";
 
 fn decl(edit: impl FnOnce(&mut PopupDecl)) -> PopupDecl {
     let mut d = defs::host_decl(popup_size(egui::vec2(200.0, 100.0)));
@@ -38,6 +39,13 @@ fn manager() -> PopupManager {
             }),
         ),
         (TOP, decl(|d| d.anchor = PopupAnchor::ScopeTop)),
+        (
+            EDGES,
+            decl(|d| {
+                d.resizable = true;
+                d.content_margin = PopupContentMargin::None;
+            }),
+        ),
     ];
     for (id, d) in decls {
         mgr.register(PopupState::declared(
@@ -160,6 +168,64 @@ fn grip_only_resize_ignores_the_other_edges() {
     let after = mgr.instance(iid).unwrap().popup_rect();
     assert_eq!(after.min, before.min);
     assert_eq!(after.max, grip + egui::vec2(40.0, 30.0));
+}
+
+/// Given 테두리로 크기를 바꾸는 팝업의 왼쪽 변 띠에 겹친 버튼, When 띠와 버튼이 겹친 자리를 누르고 떼면,
+/// Then 버튼만 눌리고 팝업 크기와 위치는 그대로다. egui는 클릭을 버튼에, 드래그를 띠에 함께 준다.
+#[test]
+fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
+    let mut mgr = manager();
+    let iid = open_at(&mut mgr, EDGES, egui::pos2(100.0, 100.0));
+    let ctx = egui::Context::default();
+    let mut clicks = 0;
+    let mut run = |mgr: &mut PopupManager, events: Vec<egui::Event>| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1920.0, 1080.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        drop(ctx.run(raw, |ctx| {
+            mgr.draw(
+                ctx,
+                &mut |_, ui| {
+                    let at = egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(40.0, 30.0));
+                    if ui.put(at, egui::Button::new("b")).clicked() {
+                        clicks += 1;
+                    }
+                },
+                None,
+                &[],
+            );
+        }));
+    };
+    run(&mut mgr, Vec::new());
+    run(&mut mgr, Vec::new());
+    let before = mgr.instance(iid).unwrap().popup_rect();
+    let content = mgr.instance(iid).unwrap().content_rect();
+    let at = egui::pos2(before.min.x + 2.0, content.min.y + 15.0);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    run(&mut mgr, vec![egui::Event::PointerMoved(at)]);
+    run(&mut mgr, vec![button(true)]);
+    assert!(
+        mgr.instance(iid).unwrap().resizing.is_none(),
+        "버튼을 누른 누름으로 크기 조절이 시작됐다"
+    );
+    run(&mut mgr, vec![button(false)]);
+    run(&mut mgr, Vec::new());
+    assert_eq!(clicks, 1, "버튼이 한 번 눌린다");
+    assert_eq!(
+        mgr.instance(iid).unwrap().popup_rect(),
+        before,
+        "팝업은 그대로다"
+    );
 }
 
 /// Given 안내 열 자리, When 안내 세 장을 차례로 열면, Then 연 순서대로 위에서부터 간격을 두고 쌓고 폭은
