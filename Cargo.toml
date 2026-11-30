@@ -141,6 +141,7 @@ url = "2"
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net"] }
 flate2 = "=1.1.9"
+tasty-cell-renderer = { path = "crates/tasty-cell-renderer" }
 tasty-font = { path = "crates/tasty-font" }
 tasty-hooks = { path = "crates/tasty-hooks" }
 tasty-lua = { path = "crates/tasty-lua" }
@@ -241,7 +242,6 @@ jsonschema = { version = "0.30", default-features = false }
 clap = { version = "4", features = ["derive"] }
 
 cosmic-text = { version = "0.18", optional = true }
-bytemuck = { version = "1", features = ["derive"], optional = true }
 
 regex = "1"
 
@@ -361,9 +361,8 @@ gui = [
     "dep:tasty-ui-widgets",
     "tasty-icons/egui",
     "tasty-type-appearance/egui-compat",
-    "tasty-font/gpu",
+    "tasty-cell-renderer/gpu",
     "dep:cosmic-text",
-    "dep:bytemuck",
     "dep:webbrowser",
     "dep:arboard",
     "dep:png",

@@ -502,14 +502,14 @@ fn the_terminal_under_a_focused_search_bar_paints_unfocused() {
     assert!(!paint.bed_focused);
     assert!(!paint.show_cursor);
     let theme = tasty_themes::mocha_fallback();
-    let ink = crate::renderer::SearchHighlights::for_theme(
+    let ink = tasty_cell_renderer::SearchHighlights::for_theme(
         &theme,
         paint.bed_focused,
         Default::default(),
         &[],
         0,
     )
-    .active_fg;
+    .active_fg();
     assert_eq!(ink, theme.search_match_active_unfocused_fg().to_gpu_rgba());
 
     state.popups.close(SEARCH_BAR_POPUP_ID);

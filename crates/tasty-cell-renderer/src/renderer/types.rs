@@ -96,8 +96,13 @@ mod tests {
 
     #[test]
     fn first_uniforms_use_the_configured_surface_size() {
-        let u = ViewportSize::of_surface(&surface(2560, 1440)).uniforms([9.0, 18.0]);
-        assert_eq!(u.viewport_size, [2560.0, 1440.0]);
-        assert_eq!(u.cell_size, [9.0, 18.0]);
+        for (config, expected) in [
+            (surface(2560, 1440), [2560.0, 1440.0]),
+            (surface(8192, 1), [8192.0, 1.0]),
+        ] {
+            let uniforms = ViewportSize::of_surface(&config).uniforms([9.0, 18.0]);
+            assert_eq!(uniforms.viewport_size, expected);
+            assert_eq!(uniforms.cell_size, [9.0, 18.0]);
+        }
     }
 }

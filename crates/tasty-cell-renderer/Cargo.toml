@@ -1,0 +1,38 @@
+[package]
+name = "tasty-cell-renderer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Terminal cell colors and GPU rendering for Tasty"
+
+[dependencies]
+tasty-type-appearance = { path = "../tasty-type-appearance" }
+termwiz = "0.22"
+bytemuck = { version = "1", features = ["derive"], optional = true }
+tasty-cell-width = { path = "../tasty-cell-width", optional = true }
+tasty-font = { path = "../tasty-font", optional = true, features = ["gpu"] }
+tasty-selection = { path = "../tasty-selection", optional = true }
+tasty-terminal = { path = "../tasty-terminal", optional = true }
+tasty-terminal-link = { path = "../tasty-terminal-link", optional = true }
+tasty-type-geometry = { path = "../tasty-type-geometry", optional = true }
+tracing = { version = "0.1", optional = true }
+wgpu = { version = "24", optional = true }
+
+[dev-dependencies]
+tasty-themes = { path = "../tasty-themes" }
+
+[features]
+gpu = [
+    "dep:bytemuck",
+    "dep:tasty-cell-width",
+    "dep:tasty-font",
+    "dep:tasty-selection",
+    "dep:tasty-terminal",
+    "dep:tasty-terminal-link",
+    "dep:tasty-type-geometry",
+    "dep:tracing",
+    "dep:wgpu",
+]
+
+[lints]
+workspace = true

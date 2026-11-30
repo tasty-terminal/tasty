@@ -1,5 +1,4 @@
-//! GPU 초기화·렌더링과 터미널 셀 렌더러.
+//! GPU 초기화와 창별 프레임 렌더링.
 
 pub mod gpu;
 pub mod perf;
-pub mod renderer;

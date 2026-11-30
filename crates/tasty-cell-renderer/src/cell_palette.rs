@@ -5,7 +5,7 @@ use termwiz::cell::CellAttributes;
 use termwiz::color::ColorAttribute;
 
 /// 첫 ANSI 색은 테마를 사용하고 나머지 큐브·회색조는 xterm 규격을 따른다.
-pub(crate) fn palette_index_to_rgb(idx: u8, ansi: &[GpuRgb; 16]) -> GpuRgb {
+fn palette_index_to_rgb(idx: u8, ansi: &[GpuRgb; 16]) -> GpuRgb {
     if idx < 16 {
         ansi[idx as usize]
     } else if idx < 232 {
@@ -58,16 +58,12 @@ pub fn compute_cell_colors(
 
 /// 프로그램이 전경색을 고르지 않은 셀인지 답한다. 값이 기본색과 같아도 SGR로 고른 색은 아니다.
 /// 반전 셀의 전경은 기본 바탕이므로 기본 글자가 아니다. bold·dim은 색을 고르지 않는다.
-#[cfg(feature = "gui")]
+#[cfg(feature = "gpu")]
 pub(crate) fn reads_default_ink(attrs: &CellAttributes) -> bool {
     attrs.foreground() == ColorAttribute::Default && !attrs.reverse()
 }
 
-pub(crate) fn color_attr_to_rgba(
-    attr: &ColorAttribute,
-    default: GpuRgba,
-    ansi: &[GpuRgb; 16],
-) -> GpuRgba {
+fn color_attr_to_rgba(attr: &ColorAttribute, default: GpuRgba, ansi: &[GpuRgb; 16]) -> GpuRgba {
     match attr {
         ColorAttribute::Default => default,
         ColorAttribute::PaletteIndex(idx) => {

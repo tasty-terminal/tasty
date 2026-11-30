@@ -1,6 +1,6 @@
 # GPU 렌더링 구조
 
-터미널은 wgpu 커스텀 셰이더 파이프라인으로 그린다 — egui UI 와 별도로, 각 셀의 배경 + 글리프를 GPU 인스턴스 렌더링한다. 핵심 렌더러는 `src/gfx/renderer.rs` 의 `CellRenderer`.
+터미널은 wgpu 커스텀 셰이더 파이프라인으로 그린다 — egui UI 와 별도로, 각 셀의 배경 + 글리프를 GPU 인스턴스 렌더링한다. 핵심 렌더러는 `crates/tasty-cell-renderer/src/renderer.rs`의 `CellRenderer`.
 
 ## 터미널 내용과 사용자 viewport
 
@@ -129,40 +129,13 @@ per-frame accumulator(`bg_instances`, `glyph_instances`, `surface_ranges`)와 dr
 
 > **왜 이 구조인가**: 예전엔 공유 버퍼를 offset 0 부터 덮어써서 *터미널마다 encoder+submit 을 분리* 해야 했다. 지금은 인스턴스를 누적하고 per-instance offset 을 baking 하므로, 버퍼 write 1회 + render pass 1개로 끝난다 — submit 폭증 없이 N 개 surface 를 그린다.
 
-## 렌더러가 보는 것 — 입력은 인자로 오고, 이름은 크레이트다
+## 셀 렌더러와 호스트
 
-셀 렌더러(`src/gfx/renderer.rs` + `src/gfx/renderer/`)는 앱 상태를 조회하지 않는다.
-선택·vi 커서·링크 하이라이트·검색 강조·preedit·ANSI 팔레트는 전부 호출부
-(`src/gfx/gpu/render_pass.rs`)가 만들어 인자로 넘긴다.
+`tasty-cell-renderer`의 `CellRenderer`는 터미널 격자에서 GPU 인스턴스를 만든다. 선택·vi 커서·링크 하이라이트·검색 강조·preedit·ANSI 팔레트는 호스트의 `src/gfx/gpu/render_pass.rs`가 앱 상태에서 조립해 전달한다. 창·surface·device와 이벤트 루프는 호스트의 `GpuState`가 관리한다.
 
-그 입력 타입을 **어느 이름으로 부르는가**도 계약의 일부다. 렌더러는 워크스페이스
-크레이트를 직접 부른다 — 선택은 `tasty_selection`, 링크는 `tasty_terminal_link`,
-폭 표는 `tasty_cell_width`, 글리프 아틀라스는 `tasty_font`, 사각형은 `tasty_model`.
-본체에도 같은 것을 가리키는 재수출이 있지만(`crate::selection` =
-`state::selection`, `crate::terminal_link` = `adapters::ui::terminal_link`) 렌더러는
-그것을 쓰지 않는다. 거치면 타입이 이미 크레이트에 있는데도 **렌더러가 앱 상태와 UI
-어댑터를 보는 모양이 표기에 남기** 때문이다. 근거·대안·재검토 조건은
-[아키텍처 개요](../architecture/index.md).
+렌더러는 선택의 `tasty-selection`, 링크의 `tasty-terminal-link`, 셀 폭의 `tasty-cell-width`, 글리프 atlas의 `tasty-font`, 좌표의 `tasty-type-geometry`를 직접 사용한다. [아키텍처 개요](../architecture/index.md)에 크레이트 계층을 두며 매니페스트의 의존 방향을 가드로 검사한다.
 
-그래서 렌더러가 부르는 본체 경로는 **`crate::cell_palette` 하나**다. 그것은 남겨 둔
-것이다 — 셀 색 해석은 `gui` 게이트 밖에 있어야 하고(헤드리스 `debug.glyph_color`
-핸들러가 같은 함수로 답한다), 함수를 복제하지 않으려면 둘이 같은 자리를 봐야 한다.
-
-이 의존 규칙을 확인하는 자동 검사는 없다. 다음 명령으로 참조를 찾고 코드 문맥을 읽는다.
-
-```bash
-grep -rn 'crate::' src/gfx/renderer.rs src/gfx/renderer/ | grep -v '^[^:]*:[0-9]\+:[[:space:]]*//'
-```
-
-두 번째 필터는 줄 주석을 제외한다. `use crate::`만 검색하면 함수 본문에서 직접 쓰는
-경로를 놓치므로 전체 `crate::`를 찾는다. 블록 주석·문자열은 결과에 남으므로 직접 구분한다.
-반대로 `super::…`나 `use crate as c` 뒤의 `c::…`는 이 검색에 잡히지 않는다.
-검색 결과가 적다는 것만으로 의존 규칙 준수를 확정하지 않는다.
-
-`src/gfx/gpu*` 는 이 규칙의 대상이 아니다 — 그쪽은 `MainViewState`·`CoreState`·
-`PluginManager` 를 받는 호스트 접착층이고, 본체 의존이 거짓이 아니라 사실이다. 다만
-렌더 입력 타입 둘(`tasty_selection::*` · `tasty_terminal_link::LinkHighlight`)은
-호출 양쪽에서 뜻이 하나로 남도록 그쪽 시그니처도 같은 이름을 쓴다.
+본체의 `gui`가 렌더러의 `gpu` feature를 켠다. 렌더러와 헤드리스 `debug.glyph_color`는 같은 `tasty_cell_renderer::compute_cell_colors`를 호출한다. 기본 feature로도 이 색 계산과 단위 테스트를 실행할 수 있다.
 
 ## Surface configure 치수 clamp
 
@@ -356,7 +329,7 @@ GPU 렌더 파이프라인(단일 render pass batching + multi-page atlas — �
 | `changed_cells` | 칸 좌표별 (문자열, 속성, 적용된 색) 서명이 직전 프레임과 다른 칸 수. 커서·선택·검색·링크·조합 중 글자 같은 덮개도 서명에 들어가므로 커서가 옮겨 가면 두 칸이 바뀐다. 격자 크기가 바뀌었거나 처음 그린 surface는 모든 칸을 센다 |
 | `changed_instance_bytes` | surface별로 같은 순번 인스턴스끼리 비교해 바이트가 다른 인스턴스와 늘거나 준 인스턴스의 바이트 합. 업로드를 줄일 수 있는 양의 추정치다. glyph 인스턴스에는 atlas 좌표가 들어 있어 내용이 같아도 eviction 뒤에 달라지므로 바뀐 칸 수와 따로 센다 |
 
-바뀐 칸은 인스턴스가 아니라 서명으로 센다. 칸 하나가 내는 인스턴스 수는 글리프·선·커서 덮개에 따라 달라지기 때문이다. 서명은 `src/gfx/renderer/change_track.rs`가 렌더러와 같은 칠 함수(`paint_cell`)로 격자를 한 번 더 훑어 만든다. 이 계산과 직전 프레임 사본은 바뀐 칸 집계가 켜진(`tasty::gfx::perf` trace) 프레임에서만 한다. 꺼진 프레임은 보관한 사본도 버린다.
+바뀐 칸은 인스턴스가 아니라 서명으로 센다. 칸 하나가 내는 인스턴스 수는 글리프·선·커서 덮개에 따라 달라지기 때문이다. 서명은 `crates/tasty-cell-renderer/src/renderer/change_track.rs`가 렌더러와 같은 칠 함수(`paint_cell`)로 격자를 한 번 더 훑어 만든다. 이 계산과 직전 프레임 사본은 바뀐 칸 집계가 켜진(`tasty::gfx::perf` trace) 프레임에서만 한다. 꺼진 프레임은 보관한 사본도 버린다.
 
 redraw 콜백 안이지만 `render()` 밖인 구간은 `src/app/view_frame.rs`에서 따로 잰다.
 

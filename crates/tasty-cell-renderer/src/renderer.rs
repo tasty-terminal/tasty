@@ -21,9 +21,9 @@ use tasty_type_appearance::color::{GpuRgb, GpuRgba};
 use termwiz::surface::Surface;
 
 use tasty_font::{FontConfig, GlyphAtlas, GlyphKey};
-use tasty_model::{PhysicalPx, PhysicalRect};
 use tasty_selection::{NormalizedSelection, SelectionPoint};
 use tasty_terminal_link::LinkHighlight;
+use tasty_type_geometry::{length::PhysicalPx, rect::PhysicalRect};
 
 use cell_decor::{
     CellLines, CellPlace, LineGeometry, LineLayer, SolidTexel, covered_columns, draws_glyph,
@@ -94,6 +94,13 @@ impl RenderPreedit {
     }
 }
 
+/// 셀 글리프 atlas의 프레임 통계.
+pub struct AtlasStats {
+    pub eviction_count: u64,
+    pub active_pages: u32,
+    pub entry_count_sum: u32,
+}
+
 pub struct CellRenderer {
     bg_pipeline: wgpu::RenderPipeline,
     glyph_pipeline: wgpu::RenderPipeline,
@@ -106,8 +113,8 @@ pub struct CellRenderer {
     glyph_instance_buffer: wgpu::Buffer,
     /// 프레임 데이터가 넘으면 늘리는 GPU 인스턴스 버퍼 용량.
     max_instances: usize,
-    pub font_config: FontConfig,
-    pub atlas: GlyphAtlas,
+    font_config: FontConfig,
+    atlas: GlyphAtlas,
     /// Per-frame accumulator (cleared on `begin_frame`).
     pub(crate) bg_instances: Vec<BgInstance>,
     pub(crate) glyph_instances: Vec<GlyphInstance>,
@@ -812,6 +819,7 @@ impl CellRenderer {
             const HARD_CAP: usize = 16 * 1024 * 1024;
             if new_cap > HARD_CAP {
                 tracing::warn!(
+                    target: "tasty::gfx::renderer",
                     "renderer instance count {} exceeds hard cap {}; clamping",
                     needed,
                     HARD_CAP
@@ -915,6 +923,15 @@ impl CellRenderer {
             .iter()
             .filter(|(_, bg, gl)| !bg.is_empty() || !gl.is_empty())
             .count() as u32
+    }
+
+    /// 글리프 atlas를 변경하지 않고 현재 통계를 반환한다.
+    pub fn atlas_stats(&self) -> AtlasStats {
+        AtlasStats {
+            eviction_count: self.atlas.eviction_count(),
+            active_pages: self.atlas.active_page_count(),
+            entry_count_sum: self.atlas.entry_count_sum(),
+        }
     }
 
     /// Get cell width in pixels.

@@ -5611,7 +5611,6 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "block2 0.6.2",
- "bytemuck",
  "cc",
  "clap",
  "cosmic-text",
@@ -5658,6 +5657,7 @@ dependencies = [
  "sysinfo",
  "tasty-agent",
  "tasty-approval",
+ "tasty-cell-renderer",
  "tasty-cell-width",
  "tasty-cli",
  "tasty-core",
@@ -5773,6 +5773,24 @@ dependencies = [
  "serde_json",
  "tasty-plugin-protocol",
  "tasty-type-appearance",
+]
+
+[[package]]
+name = "tasty-cell-renderer"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "tasty-cell-width",
+ "tasty-font",
+ "tasty-selection",
+ "tasty-terminal",
+ "tasty-terminal-link",
+ "tasty-themes",
+ "tasty-type-appearance",
+ "tasty-type-geometry",
+ "termwiz",
+ "tracing",
+ "wgpu",
 ]
 
 [[package]]

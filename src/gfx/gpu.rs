@@ -34,10 +34,10 @@ use winit::window::Window;
 use crate::AppEvent;
 use crate::gfx::perf::{FrameSample, PerfAggregator};
 use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
-use crate::renderer::{CellRenderer, ViewportSize};
 use crate::settings::AppearanceSettings;
 use crate::stall_watchdog;
 use crate::state::MainViewState;
+use tasty_cell_renderer::{CellRenderer, ViewportSize};
 
 pub struct ImePreeditState {
     pub text: String,
@@ -659,6 +659,7 @@ impl GpuState {
 
         let (_, _, draw_total) = self.renderer.draw_call_count();
         let (bg_instances, glyph_instances) = self.renderer.instance_counts();
+        let atlas = self.renderer.atlas_stats();
         self.presented_instances = (bg_instances, glyph_instances);
         self.perf.push(FrameSample {
             gpu_total_ms: timing.total_ms,
@@ -678,9 +679,9 @@ impl GpuState {
             changes: terminal_cost.changes,
             draw_calls_total: draw_total,
             surfaces: self.renderer.active_surface_count(),
-            atlas_evictions: self.renderer.atlas.eviction_count(),
-            atlas_active_pages: self.renderer.atlas.active_page_count(),
-            atlas_entry_count_sum: self.renderer.atlas.entry_count_sum(),
+            atlas_evictions: atlas.eviction_count,
+            atlas_active_pages: atlas.active_pages,
+            atlas_entry_count_sum: atlas.entry_count_sum,
         });
 
         Ok(())
@@ -844,15 +845,16 @@ impl GpuState {
     /// 자원 개수를 바꾸지 않고 읽어 system.gpu_stats에 제공한다.
     pub(crate) fn resource_stats(&self) -> serde_json::Value {
         let (bg_draws, glyph_draws, total_draws) = self.renderer.draw_call_count();
+        let atlas = self.renderer.atlas_stats();
         serde_json::json!({
             "egui_mesh_targets": self.egui_mesh_targets.len(),
             "egui_mesh_popup_targets": self.egui_mesh_popup_targets.len(),
             "egui_mesh_banner_targets": self.egui_mesh_banner_targets.len(),
             "attach_mesh_targets": self.attach_mesh_targets.len(),
             "atlas": {
-                "eviction_count": self.renderer.atlas.eviction_count(),
-                "active_pages": self.renderer.atlas.active_page_count(),
-                "entry_count_sum": self.renderer.atlas.entry_count_sum(),
+                "eviction_count": atlas.eviction_count,
+                "active_pages": atlas.active_pages,
+                "entry_count_sum": atlas.entry_count_sum,
             },
             "draw_calls": { "bg": bg_draws, "glyph": glyph_draws, "total": total_draws },
             "active_surfaces": self.renderer.active_surface_count(),
@@ -1041,7 +1043,7 @@ impl GpuState {
 
 #[cfg(test)]
 mod tests {
-    use super::{ViewportSize, clamp_surface_dims, initial_surface_config};
+    use super::{clamp_surface_dims, initial_surface_config};
     use winit::dpi::PhysicalSize;
 
     const MAX: u32 = 8192;
@@ -1076,24 +1078,16 @@ mod tests {
         )
     }
 
-    fn first_viewport(config: &wgpu::SurfaceConfiguration) -> [f32; 2] {
-        ViewportSize::of_surface(config)
-            .uniforms([1.0, 1.0])
-            .viewport_size
-    }
-
     #[test]
-    fn first_viewport_is_the_configured_surface_at_scale_two() {
+    fn initial_surface_config_uses_physical_pixels_at_scale_two() {
         // 논리 1280x720 창을 배율 2에서 만들면 surface는 2560x1440이다.
         let config = config_for(2560, 1440);
         assert_eq!((config.width, config.height), (2560, 1440));
-        assert_eq!(first_viewport(&config), [2560.0, 1440.0]);
     }
 
     #[test]
-    fn first_viewport_follows_the_clamped_surface_size() {
+    fn initial_surface_config_clamps_viewport_dimensions() {
         let config = config_for(MAX + 100, 0);
         assert_eq!((config.width, config.height), (MAX, 1));
-        assert_eq!(first_viewport(&config), [MAX as f32, 1.0]);
     }
 }

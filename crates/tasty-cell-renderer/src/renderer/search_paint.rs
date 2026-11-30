@@ -8,20 +8,20 @@ use crate::cell_palette::reads_default_ink;
 /// Search match highlights to pass into the renderer.
 #[derive(Clone, Copy)]
 pub struct SearchHighlights<'a> {
-    pub epoch: tasty_terminal::ContentEpoch,
-    pub matches: &'a [tasty_terminal::search::SearchMatch],
-    pub active_index: usize,
-    pub inactive_bg: GpuRgba,
-    pub active_bg: GpuRgba,
+    pub(super) epoch: tasty_terminal::ContentEpoch,
+    pub(super) matches: &'a [tasty_terminal::search::SearchMatch],
+    pub(super) active_index: usize,
+    pub(super) inactive_bg: GpuRgba,
+    pub(super) active_bg: GpuRgba,
     /// 현재 매치 안 글리프 색. 셀 자신의 글자색(SGR)을 그 칸에서만 덮어쓴다.
-    pub active_fg: GpuRgba,
+    pub(super) active_fg: GpuRgba,
     /// 일반 매치 안 기본 글자 셀의 글자색. ANSI 색 셀과 현재 매치에는 쓰지 않는다.
     /// 반전 화면이면 없어 선택 위 일반 매치도 셀 글자를 유지한다.
-    pub inactive_ink: Option<GpuRgba>,
+    pub(super) inactive_ink: Option<GpuRgba>,
     /// 선택 위 현재 매치의 바탕. 커서 칸은 `active_bg`를 쓴다.
-    pub active_selected_bg: GpuRgba,
+    pub(super) active_selected_bg: GpuRgba,
     /// 선택 위 매치의 글자. 현재 매치 안 커서 칸도 이 글자를 쓴다.
-    pub selected_fg: GpuRgba,
+    pub(super) selected_fg: GpuRgba,
 }
 
 impl<'a> SearchHighlights<'a> {
@@ -59,6 +59,11 @@ pub(super) enum MatchKind {
 }
 
 impl SearchHighlights<'_> {
+    /// 현재 매치의 글자색을 반환한다.
+    pub fn active_fg(&self) -> GpuRgba {
+        self.active_fg
+    }
+
     /// DECSCNM 반전 화면에서는 기본 글자가 바탕 색이고 매치 바탕이 글자 색 위에 깔린다.
     /// 여기에 매치 잉크를 칠하면 글자가 바탕에 묻히므로 셀 글자를 그대로 둔다.
     pub(super) fn on_screen(mut self, reversed: bool) -> Self {

@@ -2,6 +2,7 @@ use super::CellRenderer;
 use super::shaders::{BG_SHADER, GLYPH_SHADER};
 use super::types::{BgInstance, GlyphInstance, Uniforms, ViewportSize};
 use tasty_font::{FontConfig, FontRequest, GlyphAtlas};
+use tasty_type_geometry::length::PhysicalPx;
 
 impl CellRenderer {
     pub fn new(
@@ -292,8 +293,8 @@ impl CellRenderer {
             surface_ranges: Vec::with_capacity(8),
             current_viewport_offset: [0.0, 0.0],
             current_line_geometry: super::cell_decor::LineGeometry::new(
-                tasty_model::PhysicalPx(cell_height),
-                tasty_model::PhysicalPx(baseline),
+                PhysicalPx(cell_height),
+                PhysicalPx(baseline),
                 None,
             ),
             last_frame_bg_draws: std::cell::Cell::new(0),

@@ -292,7 +292,8 @@ jobs:
           command -v xvfb-run || echo "xvfb-run 없음"
 
   # Linux GUI release 설정을 컴파일한다. debug_assertions가 꺼진 코드를 확인한다.
-  # cargo check이므로 테스트 실행, 코드 생성·LTO, 배포 패키지 검사는 포함하지 않는다.
+  # GUI 전체를 check하고 셀 렌더러의 GPU 코드는 release Clippy로 검사한다.
+  # 시험 실행, 코드 생성·LTO, 배포 패키지 검사는 포함하지 않는다.
   check-release:
     # x86_64 호스트에서 gui release 컴파일만 검사한다.
     runs-on: [X64-check]
@@ -317,6 +318,10 @@ jobs:
 
       - name: cargo check (gui, release)
         run: cargo check --workspace --release --locked
+
+      - name: cargo clippy (cell renderer, gui, release)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo clippy -p tasty-cell-renderer --features gpu --all-targets --release --locked -- -D warnings
 
   # Android(aarch64-linux-android) 타깃에서 터미널 코어(tasty-terminal·tasty-terminal-link)가 컴파일되는지 검사한다.
   # 두 크레이트의 Android 컴파일 실패를 검출한다. 현재 의존 그래프는 NDK 없이 검사된다.

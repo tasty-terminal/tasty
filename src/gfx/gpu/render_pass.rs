@@ -1,8 +1,8 @@
 use crate::app::plugin_display::PluginDisplay;
 use crate::model::PhysicalRect;
-use crate::renderer::RenderPreedit;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
+use tasty_cell_renderer::{FrameChanges, RenderPreedit, SearchHighlights};
 
 use super::GpuState;
 
@@ -13,7 +13,7 @@ pub(super) struct TerminalPassCost {
     /// 버퍼 업로드, draw 기록, 제출.
     pub submit_ms: f64,
     /// perf 계측이 꺼진 프레임은 `None`이다.
-    pub changes: Option<crate::gfx::renderer::FrameChanges>,
+    pub changes: Option<FrameChanges>,
 }
 
 impl GpuState {
@@ -158,7 +158,7 @@ impl GpuState {
                     .filter(|_| !is_readonly)
                     .filter(|s| s.surface_id == *surface_id && !s.matches.is_empty())
                     .map(|s| {
-                        crate::renderer::SearchHighlights::for_theme(
+                        SearchHighlights::for_theme(
                             &theme,
                             is_focused,
                             s.epoch,

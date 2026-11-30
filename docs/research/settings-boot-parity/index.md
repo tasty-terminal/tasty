@@ -130,7 +130,8 @@ E2에서는 `surface_themes.terminal.focused_bg`도 같이 사라졌다.
 
 대상: `appearance.default_font`와 `appearance.terminal_font`의 `custom_font_path`, `line_height` 4행.
 
-`src/gfx/renderer/pipeline.rs` 14행의 `FontConfig::with_options(font_size, font_family, "", 1.0)`이 두 값을 고정값으로 생성한다. `src/gfx/gpu.rs` 269행 `last_term_font_sig`는 저장값으로 서명을 계산한다. 그래서 `src/gfx/gpu/egui_bridge.rs` 236행의 비교가 달라진 것이 없다고 보고 재구성을 건너뛴다. 값은 파일에 남지만 렌더러에 들어가지 않는다.
+측정 당시 렌더러 파이프라인 14행의 `FontConfig::with_options(font_size, font_family, "", 1.0)`이 두 값을 고정값으로 생성한다. `src/gfx/gpu.rs` 269행 `last_term_font_sig`는 저장값으로 서명을 계산한다. 그래서 `src/gfx/gpu/egui_bridge.rs` 236행의 비교가 달라진 것이 없다고 보고 재구성을 건너뛴다. 값은 파일에 남지만 렌더러에 들어가지 않는다.
+현재 `CellRenderer::new`의 위치는 `crates/tasty-cell-renderer/src/renderer/pipeline.rs`다.
 
 측정 E1(글꼴 파일 `DejaVuSansMono.ttf`, 행 높이 1.5, 측정 환경의 칸 값). 이 글꼴은 기본 글꼴과 칸 폭이 7로 같아서 아래 값은 행 높이의 소실만 보여 준다. 파일의 소실은 F1과 F2로 구분한다.
 

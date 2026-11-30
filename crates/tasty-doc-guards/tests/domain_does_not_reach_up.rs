@@ -57,7 +57,6 @@ const UPPER: &[(&str, &str)] = &[
     ("window", "`view` 의 별칭"),
     ("gfx", "GPU 렌더링"),
     ("gpu", "`gfx::gpu` 의 별칭"),
-    ("renderer", "`gfx::renderer` 의 별칭"),
     ("boot", "프로세스 기동·조립"),
     ("hub", "IPC 서버 조립"),
     (

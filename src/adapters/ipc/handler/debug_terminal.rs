@@ -186,7 +186,7 @@ pub(super) fn handle_debug_glyph_color(
             }),
         );
     };
-    let (bg, fg) = crate::cell_palette::compute_cell_colors(&attrs, default_bg, default_fg, &ansi);
+    let (bg, fg) = tasty_cell_renderer::compute_cell_colors(&attrs, default_bg, default_fg, &ansi);
     JsonRpcResponse::success(
         id,
         json!({

@@ -8,9 +8,6 @@
 mod adapters;
 mod app;
 pub mod boot;
-// GUI 렌더러와 헤드리스 debug.glyph_color가 같은 색 계산을 사용한다.
-#[cfg(any(feature = "gui", debug_assertions))]
-mod cell_palette;
 mod clipboard;
 // 시각 표시는 GUI 화면과 GUI 실행의 기록에서만 쓴다.
 #[cfg(feature = "gui")]
@@ -107,8 +104,6 @@ pub(crate) use file::dispatch as file_dispatch;
 pub(crate) use file::identify_worker;
 #[cfg(feature = "gui")]
 pub(crate) use gfx::gpu;
-#[cfg(feature = "gui")]
-pub(crate) use gfx::renderer;
 pub(crate) use hook_runtime::global as global_hooks;
 pub(crate) use host_api::hooks;
 #[cfg(feature = "gui")]

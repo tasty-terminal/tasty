@@ -392,7 +392,7 @@ debug 메서드의 메타(`local_only()`)는 `crates/tasty-ipc/src/method_meta.r
     GUI 제한 여부는 핸들러가 실제로 사용하는 타입과 상태로 판단한다. 사용자 조작을
     재현하는지 여부는 debug/release 구분이며, `debug_assertions`가 제한한다.
     예를 들어 `debug.glyph_color`는 `CellAttributes`와 색 타입만 사용하는
-    `src/cell_palette.rs`의 순수 함수를 호출한다. 검증 대상인 렌더러와 같은 함수를
+    `crates/tasty-cell-renderer/src/cell_palette.rs`의 순수 함수를 호출한다. 검증 대상인 렌더러와 같은 함수를
     써야 하므로, 검증용 복사본을 만들지 않는다.
 - 일반 라우터에는 `#[cfg(debug_assertions)] route_debug_handler(...)` 호출만 둔다.
   debug 핸들러와 함께 지울 항목은 해당 경로의 라우터 분기, `DEBUG_METHODS` 행, CLI variant다.

@@ -3,8 +3,8 @@
 //! 구간·잠금 시간은 [`enabled`](info)로, 바뀐 칸 집계는 [`changes_enabled`](trace)로 켠다.
 //! 칸 서명은 화면 잠금 안에서 계산되므로 info만 켜면 구간·잠금 시간을 서명 비용 없이 잰다.
 
-use crate::gfx::renderer::FrameChanges;
 use crate::perf_stats::{Percentiles, SampleWindow};
+use tasty_cell_renderer::FrameChanges;
 use tasty_terminal::lock_timing::LockSiteStats;
 
 pub(crate) fn wheel_received() {

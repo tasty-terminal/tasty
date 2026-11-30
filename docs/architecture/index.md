@@ -1,6 +1,6 @@
 # 아키텍처 개요
 
-Tasty는 본 바이너리(`src/`)와 54 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
+Tasty는 본 바이너리(`src/`)와 55 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
 
 ## 기술 스택
 
@@ -58,7 +58,7 @@ manifest와 source 경계 검사는 실제 feature 통합·플랫폼 빌드·동
 
 `tasty-font`는 GPU device를 요구하는 atlas 모듈만 기본 비활성 `gpu` feature 뒤에 둔다. 폰트 설정, metrics, 패킹·LRU·프레임 시계는 device 없이 사용·테스트할 수 있다. 헤드리스의 폰트 이름 해석은 `FontConfig`를 사용하므로 cosmic-text는 남는다. 폰트 해석 수단이 바뀌면 이 의존도 검토한다. 재수출을 지워서는 의존 그래프가 바뀌지 않으므로 manifest의 feature와 전이 의존을 확인한다.
 
-셀 렌더러는 선택·링크·폭·폰트·모델 타입을 소유한 크레이트를 직접 참조한다. 호스트의 재수출 경로에 기대면 실제 소속과 feature 경계를 알아보기 어렵다. 호스트 접착 코드인 gpu 모듈은 앱 상태 참조를 유지하고, 공용 셀 색 계산은 본체 모듈을 함께 사용할 수 있다. 텍스트 검색은 별칭·상대 경로 의존을 놓칠 수 있어 의존 경계의 완전한 증명으로 사용하지 않는다.
+`tasty-cell-renderer`는 공용 셀 색과 GPU 인스턴스 계산을 소유한다. 기본 조합은 termwiz 셀 속성에서 색을 계산하며 헤드리스 debug IPC가 같은 함수를 호출한다. `gpu` feature는 wgpu와 GPU 글리프 atlas를 활성화한다. 본체의 `GpuState`가 창과 GPU 자원을 관리하고 View·터미널에서 렌더 입력을 조립한다. 렌더러는 선택·링크·폭·폰트·좌표를 소유한 하위 크레이트에 의존하고, 호스트 편집 시 Cargo가 이전 렌더러 산출물을 재사용할 수 있다.
 
 OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존하지 못하게 한다. 본체의 별칭은 기존 호출 경로를 유지할 수 있지만 크레이트 자체는 공용 하위 라이브러리만 사용한다. 창·메뉴·트레이 기능은 gui feature 뒤에, crash report는 그 밖에 둔다. OS 경계는 egui 위젯 계층과 구분한다. 공개 API를 넓힐 때 실제 외부 호출자를 확인하고 테스트용 구현은 private로 둔다. 교차 타깃 check는 링크와 OS callback 실행을 검증하지 않는다.
 
@@ -66,7 +66,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 셀 렌더링에서 반복 호출하는 tasty-cell-width, tasty-terminal-link, tasty-selection은 dev에서도 opt-level 3으로 빌드한다. workspace 멤버는 외부 의존용 별표 설정에 포함되지 않아 개별 등록이 필요하다. 선택 기준은 실행 시간 감소와 수정 후 재컴파일 시간 증가를 각각 비교하는 것이다. 폭 계산·링크 검출의 반복 비용 감소가 작은 추가 컴파일 비용보다 커 채택했다. 새 크레이트를 무조건 같은 수준으로 최적화하지는 않는다. 호출이 캐시되거나 해당 크레이트 수정 빈도가 늘면 번갈아 빌드·실행해 다시 비교한다.
 
-## 워크스페이스 크레이트 (54)
+## 워크스페이스 크레이트 (55)
 
 아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. `architecture_layer_order_holds`가 매니페스트 의존과 순서를 대조한다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
 
@@ -161,7 +161,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 - 비교에서 빼는 값: `SurfaceLayout::Split.node_id`(프로세스 내부 호환 projection 식별자), `Workspace.mirror`(원격 구조는 로컬 비교에서 통째로 제외), `JournalModel.applied`(journal 위치), `JournalModel.remote_rows`(저장된 원격 행은 원격 구조를 가리키는 값이라 로컬 비교에서 제외). 사용자 선택·접힘·탭바 스크롤은 CoreState 원본에 없으므로 이 제외 명부의 필드가 아니다.
 
 ### UI primitive
-`tasty-egui-theme`(Theme를 egui Visuals/Style로 변환) · `tasty-ui-widgets`(본체·갤러리 공용 egui 위젯·배치 함수. [설명](ui-widgets-crate.md)) · `tasty-icons`(line/fill SVG. 본체·갤러리와 plugin 빌드가 공유) · `tasty-key-match`(바인딩과 키 이벤트 대조. 단축키·webview 공용, egui 입력은 egui-input feature, → settings/winit)
+`tasty-egui-theme`(Theme를 egui Visuals/Style로 변환) · `tasty-ui-widgets`(본체·갤러리 공용 egui 위젯·배치 함수. [설명](ui-widgets-crate.md)) · `tasty-icons`(line/fill SVG. 본체·갤러리와 plugin 빌드가 공유) · `tasty-key-match`(바인딩과 키 이벤트 대조. 단축키·webview 공용, egui 입력은 egui-input feature, → settings/winit) · `tasty-cell-renderer`(공용 셀 색, `gpu` feature의 터미널 셀·셰이더·인스턴스 렌더링, [설명](../dev-guide/gpu-rendering.md))
 
 ### OS 경계
 `tasty-platform`(panic·hang 진단, 호스트 로그, 네이티브 메뉴, 트레이, jump list, 전원 재개, 창 크롬, OS 화면 캡처, macOS 권한·Dock·메뉴바, 이벤트 루프 watchdog. App 해석은 호출자가 callback으로 전달. 창·GTK·AppKit·트레이는 gui feature 뒤이며 headless에는 crash 진단이 포함됨, → i18n/settings/utils, 이 문서)
@@ -208,7 +208,7 @@ ports-and-adapters 배치:
 | `hub.rs` | **외부 통신**(`Hub`) — IPC 서버, 포트 파일 |
 | `view/` | **GUI**(gui-gated) — `View` sealed trait 계층 + MainView/SettingsView/QuitView/PluginsView/PresetView. — [multi-window](multi-window.md) |
 | `state/` | View별 navigation·viewport·편집·표시 상태. Headless는 별도 CommandContext를 사용하고 요청 presentation은 RequestScope가 빌린다 |
-| `gfx/` | GPU — `GpuState`, renderer(셀 렌더), screenshot, perf. — [gpu-rendering](../dev-guide/gpu-rendering.md) |
+| `gfx/` | GPU — `GpuState`, 렌더 입력 조립, screenshot, perf. — [gpu-rendering](../dev-guide/gpu-rendering.md) |
 | `adapters/` | 외부 경계 구현 — `ui`(egui 컴포넌트·popup), `ipc`(handler), `production`/`test`(port 구현체), `cli`, `plugin` |
 | `ports/` | **의존성 역전 trait** — ipc_server, clipboard, clock, home, notification_sound (production/test adapter 가 구현 → headless·테스트 교체). 도메인의 일부다 |
 | `intent/` | **Intent 큐** — 호스트 내부 동작 디스패치. — [action-dispatch](../design/flows/action-dispatch.md) |
