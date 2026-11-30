@@ -188,6 +188,25 @@ impl Terminal {
     pub fn with_content<R>(&self, read: impl FnOnce(crate::TerminalReadView<'_>) -> R) -> R {
         self.with_view(&TerminalViewport::LIVE, read)
     }
+
+    /// [`Terminal::feed_bytes`]와 같지만 이미 연 대체 화면의 epoch를 그대로 둔다.
+    /// 호출자가 같은 화면을 다시 그린다고 보장하는 바이트에 쓴다. 그 안의 `?1049h`가
+    /// 열린 대체 화면을 다시 지워도 그 위의 선택을 새 화면으로 보지 않는다.
+    pub fn feed_redraw(&mut self, data: &[u8]) -> bool {
+        let changed = {
+            let mut state = self.lock_state();
+            let kept = state.use_alternate.then_some(state.alternate_epoch);
+            let changed = state.ingest_at(data, std::time::Instant::now());
+            if let Some(epoch) = kept.filter(|_| state.use_alternate) {
+                state.alternate_epoch = epoch;
+            }
+            changed
+        };
+        if changed {
+            self.dirty.store(true, Ordering::Release);
+        }
+        changed
+    }
 }
 
 impl crate::TerminalReadView<'_> {
@@ -527,5 +546,26 @@ mod tests {
             viewport.resolve(replacement.content_cut()).scroll_offset(),
             0
         );
+    }
+
+    #[test]
+    fn a_redraw_keeps_the_open_alternate_epoch_and_a_plain_feed_does_not() {
+        let mut terminal = Terminal::new_detached(8, 3);
+        terminal.feed_bytes(b"\x1b[?1049hA");
+        let opened = terminal.content_cut().epoch;
+        assert!(terminal.feed_redraw(b"\x1b[?1049h\x1b[2J\x1b[HB"));
+        assert_eq!(terminal.content_cut().epoch, opened);
+        assert!(terminal.screen_text(false).contains('B'));
+        terminal.feed_bytes(b"\x1b[?1049h");
+        assert_ne!(terminal.content_cut().epoch, opened);
+    }
+
+    #[test]
+    fn a_redraw_that_leaves_the_alternate_screen_reports_the_primary_epoch() {
+        let mut terminal = Terminal::new_detached(8, 3);
+        let primary = terminal.content_cut().epoch;
+        terminal.feed_bytes(b"\x1b[?1049hA");
+        terminal.feed_redraw(b"\x1b[?1049l");
+        assert_eq!(terminal.content_cut().epoch, primary);
     }
 }
