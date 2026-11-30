@@ -136,8 +136,9 @@ fn text(texts: &[(String, egui::Rect)], want: &str) -> egui::Rect {
         .1
 }
 
-/// Given 포트 스캐너, When 행의 왼쪽 즐겨찾기 버튼·오른쪽 끝 칸(둘 다 클릭만 감지)과 띠가 겹친 자리, 오른쪽
-/// 스크롤바(누르고 끄는 위젯)를 눌러 끌면, Then 팝업 사각형이 그대로다. 띠보다 그 위젯이 누름을 가진다.
+/// Given 40행이라 스크롤되는 포트 스캐너, When 행의 왼쪽 즐겨찾기 버튼·오른쪽 끝 칸(둘 다 클릭만 감지)과 띠가
+/// 겹친 자리, 오른쪽 스크롤바(누르고 끄는 위젯)를 눌러 끌면, Then 팝업 사각형이 그대로고 스크롤바를 아래로 끈
+/// 뒤에는 목록이 스크롤된다. 띠보다 그 위젯이 누름을 가진다.
 #[test]
 fn port_scanner_row_buttons_and_scrollbar_keep_the_press() {
     crate::i18n::init("en");
@@ -159,11 +160,6 @@ fn port_scanner_row_buttons_and_scrollbar_keep_the_press() {
             egui::pos2(rect.max.x - 3.0, row),
             egui::vec2(30.0, 0.0),
         ),
-        (
-            "오른쪽 띠 위 스크롤바",
-            egui::pos2(rect.max.x - 1.0, row),
-            egui::vec2(30.0, 0.0),
-        ),
     ] {
         drag(&ctx, &mut state, &read, at, by);
         assert_eq!(
@@ -172,6 +168,23 @@ fn port_scanner_row_buttons_and_scrollbar_keep_the_press() {
             "{what}를 끌었더니 팝업 크기가 바뀌었다"
         );
     }
+
+    let bar = egui::pos2(rect.max.x - 1.0, row);
+    drag(&ctx, &mut state, &read, bar, egui::vec2(0.0, 60.0));
+    assert_eq!(
+        rect_of(&state, PORT_SCANNER_POPUP_ID),
+        rect,
+        "오른쪽 띠 위 스크롤바를 끌었더니 팝업 크기가 바뀌었다"
+    );
+    let scrolled = frame(&ctx, &mut state, &read, Vec::new());
+    let row_after = scrolled
+        .iter()
+        .find(|(t, _)| t == "3002")
+        .map(|(_, r)| r.center().y);
+    assert!(
+        row_after.is_none_or(|y| y < row),
+        "스크롤바를 아래로 끌었는데 목록이 스크롤되지 않았다: 3002 행 {row} → {row_after:?}"
+    );
 }
 
 /// Given 포트 스캐너, When 검색 입력칸 줄 옆 왼쪽 띠와 위쪽 띠를 끌면, Then 잡은 변이 놓은 포인터 자리로 온다.
