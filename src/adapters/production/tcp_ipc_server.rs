@@ -562,9 +562,11 @@ impl TcpIpcServer {
         true
     }
 
-    /// 일반 RPC 응답에만 쓰기 timeout을 설정한다. 스트림 업그레이드의 전용 writer에는 적용하지 않는다.
-    /// 업그레이드하면 전용 writer가 이 핸들을 그대로 넘겨받으므로 업그레이드 여부를 정한 뒤 설정한다.
-    /// 설정 실패는 기록하고 timeout 없이 계속한다.
+    /// request-response 연결의 응답 쓰기에 timeout을 설정한다. 호출자는 일반 RPC 응답 루프(스트림
+    /// 업그레이드가 아니라고 정한 뒤)와, 업그레이드 판정 전에 응답을 쓰는 거절(-32060 줄 크기, -32066
+    /// 첫 줄 기한, 첫 줄 -32700)이다. 스트림 업그레이드의 전용 writer에는 적용하지 않는다. 업그레이드하면
+    /// 전용 writer가 이 핸들을 그대로 넘겨받으므로 일반 루프는 업그레이드 여부를 정한 뒤 설정하고, 거절은
+    /// 응답 뒤 연결을 닫으므로 넘겨받을 writer가 없다. 설정 실패는 기록하고 timeout 없이 계속한다.
     fn arm_response_write_timeout(writer: &std::net::TcpStream) {
         if let Err(e) = writer.set_write_timeout(Some(RESPONSE_WRITE_TIMEOUT)) {
             tracing::warn!("Failed to set IPC response write timeout: {e}");
