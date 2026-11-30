@@ -3252,7 +3252,7 @@ const SWALLOWABLE_STEPS: usize = 6;
 /// 세는 스텝 목록은 실패 메시지가 출력한다.
 /// 조건식을 계산하지 않아 앞선 실패 뒤 실행을 보장하지 않는다.
 /// 두 분류를 함께 대조하지만 수만으로 스텝 삭제와 조건 변경을 구별할 수는 없다.
-const PROTECTED_STEPS: usize = 11;
+const PROTECTED_STEPS: usize = 12;
 
 fn workflow_texts() -> Vec<(String, String)> {
     let root = repo_root();
