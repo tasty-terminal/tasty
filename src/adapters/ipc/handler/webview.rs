@@ -45,7 +45,7 @@ pub fn handle_set_url(
         .map(str::to_string);
     // 선택 인자. 명시적 새로고침의 요청이면 true다. 지금 실린 본문과 같으면 GUI 동기화가 native WebView를
     // 새로 만든다(docs/reference/api.md).
-    let explicit_reload = match params.get("explicit_reload") {
+    let explicit_reload = match params.get(tasty_ipc::webview_reload::PARAM_EXPLICIT_RELOAD) {
         None | Some(Value::Null) => false,
         Some(value) => match value.as_bool() {
             Some(flag) => flag,
