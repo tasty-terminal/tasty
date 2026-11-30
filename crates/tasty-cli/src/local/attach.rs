@@ -20,7 +20,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use tasty_ipc::client::{StreamConnection, StreamWriter};
-use tasty_ipc::connection_record::ConnectionToken;
 use tasty_ipc::remote_link::{
     self, AttachTarget, AttemptCancel, ConnectError, Connection, Endpoint, HandshakeError,
     LinkError, RawChannel,
@@ -42,8 +41,9 @@ pub(crate) struct AttachPoint {
 }
 
 impl AttachPoint {
-    /// 127.0.0.1의 `port`와 그 너머 Tasty의 연결 레코드 토큰.
-    pub(crate) fn direct(port: u16, token: ConnectionToken) -> Self {
+    /// 127.0.0.1의 `port`와 그 너머 Tasty의 연결 레코드 토큰. 로컬 loopback attach는 debug 빌드에만 있다.
+    #[cfg(debug_assertions)]
+    pub(crate) fn direct(port: u16, token: tasty_ipc::connection_record::ConnectionToken) -> Self {
         Self {
             endpoint: remote_link::loopback_endpoint(
                 port,
@@ -84,7 +84,9 @@ fn exit_incompatible() -> ! {
     std::process::exit(1);
 }
 
-/// 판이 맞지 않는 실패면 [`exit_incompatible`]로 끝낸다. 아니면 오류를 그대로 돌려준다.
+/// 판이 맞지 않는 실패면 [`exit_incompatible`]로 끝낸다. 아니면 오류를 그대로 돌려준다. 쓰는 곳(로컬
+/// loopback attach)이 debug 빌드에만 있다.
+#[cfg(debug_assertions)]
 pub(crate) fn exit_if_incompatible(error: anyhow::Error) -> anyhow::Error {
     if remote_link::is_incompatible(&error) {
         exit_incompatible();
