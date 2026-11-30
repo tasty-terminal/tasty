@@ -280,28 +280,43 @@ pub fn draw_search_bar(
 /// 키 처리가 늦고 놓은 패스에는 남는다.
 ///
 /// 막대가 키를 가진 동안 Tab으로 이 막대의 다른 위젯(버튼)에 간 포커스는 그대로 두고 그 위젯 id를 돌려준다. 그 버튼이
-/// 링을 그리고 필드는 포커스를 되찾지 않는다. 막대가 키를 놓으면 필드와 그 버튼의 포커스를 함께 놓는다. 이번 패스에
-/// 클릭으로 얻는 필드 포커스는 그리는 중에 생기므로 남는다(팝업 포커스가 다음 패스에 따라온다).
+/// 링을 그리고 필드는 포커스를 되찾지 않는다. 다만 이번 패스에 그 버튼 밖을 누르면 egui가 그 버튼을 그릴 때 포커스를
+/// 놓으므로, 필드가 그리기 전에 받는다. 막대가 키를 놓으면 필드와 그 버튼의 포커스를 함께 놓는다. 이번 패스에 클릭으로
+/// 얻는 필드 포커스는 그리는 중에 생기므로 남는다(팝업 포커스가 다음 패스에 따라온다).
 fn sync_field_focus(ui: &egui::Ui, query_id: egui::Id, want_focus: bool) -> Option<egui::Id> {
+    let ctx = ui.ctx();
     let focused = ui.memory(|m| m.focused());
-    let control = focused.filter(|id| {
+    // 레이어만 읽는다. `read_response`는 응답을 다시 만들며 누름 패스에 그 위젯의 포커스를 놓는다.
+    let in_bar = focused.filter(|id| {
         *id != query_id
-            && ui
-                .ctx()
-                .read_response(*id)
-                .is_some_and(|r| r.layer_id == ui.layer_id())
+            && ctx.viewport(|v| {
+                v.this_pass
+                    .widgets
+                    .get(*id)
+                    .or_else(|| v.prev_pass.widgets.get(*id))
+                    .map(|w| w.layer_id)
+            }) == Some(ui.layer_id())
     });
     if want_focus {
+        let control = in_bar.filter(|id| !pressed_elsewhere(ctx, *id));
         if control.is_none() && focused != Some(query_id) {
             ui.memory_mut(|m| m.request_focus(query_id));
         }
         control
     } else {
-        for id in std::iter::once(query_id).chain(control) {
+        for id in std::iter::once(query_id).chain(in_bar) {
             ui.memory_mut(|m| m.surrender_focus(id));
         }
         None
     }
+}
+
+/// 이번 패스에 `id` 위젯이 hover하지 않은 자리에서 포인터를 눌렀는지. egui는 그런 패스에 그 위젯을 그리면서 포커스를
+/// 놓는다(`Context::get_response`). 누름 입력은 egui 판정과 같다. hover는 패스 시작의 `interact_widgets.hovered`만 본다.
+/// 다른 포인터 버튼을 누르고 있는 동안 egui가 hover를 끄는 갈래와 위젯이 꺼진 갈래는 보지 않는다.
+fn pressed_elsewhere(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.input(|i| i.pointer.any_pressed())
+        && !ctx.viewport(|v| v.interact_widgets.hovered.contains(&id))
 }
 
 /// 키 누름 하나가 검색 띠 노드 키맵(find 바인딩)에 맞는지. 본문 읽기(`PopupKeys::consume_keymap_binding`)의
