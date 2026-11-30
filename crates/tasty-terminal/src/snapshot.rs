@@ -26,16 +26,22 @@ impl TerminalState {
         } else {
             b"\x1b[?1047l"
         });
+        // 마우스 비트는 켜는 것을 먼저 보낸다. 끄는 것이 먼저면 실효 트래킹이 None 을 거쳐
+        // mirror 만 캡처 안내를 다시 준비한다.
         let tracking = self.mouse_tracking;
-        for (code, on) in [
-            (1, self.application_cursor_keys()),
-            (2004, self.bracketed_paste()),
+        let mouse = [
             (1000, tracking.click),
             (1002, tracking.cell_motion),
             (1003, tracking.any_event),
-            (1006, self.sgr_mouse()),
-            (1004, self.focus_tracking()),
-        ] {
+        ];
+        let mouse_on = mouse.iter().filter(|(_, on)| *on);
+        let mouse_off = mouse.iter().filter(|(_, on)| !*on);
+        let before = [
+            (1, self.application_cursor_keys()),
+            (2004, self.bracketed_paste()),
+        ];
+        let after = [(1006, self.sgr_mouse()), (1004, self.focus_tracking())];
+        for &(code, on) in before.iter().chain(mouse_on).chain(mouse_off).chain(&after) {
             let suffix = if on { 'h' } else { 'l' };
             out.extend_from_slice(format!("\x1b[?{code}{suffix}").as_bytes());
         }

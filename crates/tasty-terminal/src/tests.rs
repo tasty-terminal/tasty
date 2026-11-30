@@ -1870,6 +1870,25 @@ fn snapshot_as_vt_keeps_each_mouse_tracking_bit_on_resync() {
 }
 
 #[test]
+fn snapshot_as_vt_does_not_rearm_the_capture_hint_between_tracking_bits() {
+    // mirror 에 1000 만 있고 원본이 1003h → 1000l 로 바꿨으면 트래킹은 계속 켜져 있다.
+    // 재동기화가 None 을 거치면 mirror 만 다음 캡처에 안내를 다시 띄운다.
+    let mut server = test_terminal(20, 4);
+    server.process_bytes(b"\x1b[?1000h");
+    let mut mirror = Terminal::new_detached(20, 4);
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert!(
+        mirror.take_mouse_capture_hint(),
+        "first tracking arms the hint"
+    );
+
+    server.process_bytes(b"\x1b[?1003h\x1b[?1000l");
+    mirror.feed_bytes(&server.snapshot_as_vt());
+    assert_eq!(mirror.mouse_tracking(), MouseTrackingMode::AllMotion);
+    assert!(!mirror.take_mouse_capture_hint());
+}
+
+#[test]
 fn alive_check_throttled_within_window() {
     let (mut t, mut pty) = test_pty_terminal(80, 24);
     // In-the-past init: the first process() must check immediately.
