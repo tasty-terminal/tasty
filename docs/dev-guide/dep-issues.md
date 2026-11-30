@@ -25,12 +25,12 @@ cargo tree -i block@0.1.6     # 빈 출력이면 본 항목 삭제
 
 다음 중 하나면 대기 종료 후 우회 적용: Rust release note 에 hard-error 화 버전 공지 / 경고가 deny 승격으로 빌드 실패. 전환 시 ① `[patch.crates-io]` 로 fixed fork 대체(ABI 호환 필수) ② wgpu 를 block2 기반으로 선제 업그레이드.
 
-## `winit` — 개인 포크 핀 (IME · X11 서버 재연결 · X11 커서 진입 · 외부 토큰 활성화 · Windows 커서 복귀)
+## `winit` — 포크 핀 (IME · X11 서버 재연결 · X11 커서 진입 · 외부 토큰 활성화 · Windows 커서 복귀)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 개인 포크 `zilhak/winit-ime-fix` 의 `tasty/cursor-enter-20261128` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 포크 `tasty-terminal/winit-ime-fix` 의 `tasty/cursor-enter-20261128` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-winit = { git = "https://github.com/zilhak/winit-ime-fix.git", rev = "2486bb9071730128bac2b6670db0247eca392892" }
+winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "2486bb9071730128bac2b6670db0247eca392892" }
 ```
 
 - **포크가 담은 패치**: 업스트림 winit 0.30.13 위에 아래 변경을 얹었다.
@@ -81,7 +81,7 @@ tiny_http = { path = "vendor/tiny_http" }
 `Cargo.toml` 의 `[patch.crates-io]` 가 epaint 를 egui 와 같은 포크 커밋에 핀:
 
 ```toml
-epaint = { git = "https://github.com/zilhak/egui.git", rev = "4d78a4857128b960236b1c777b8effd5b0bd4d66" }
+epaint = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "4d78a4857128b960236b1c777b8effd5b0bd4d66" }
 ```
 
 - **왜 패치인가**: 상류 0.31.1 은 글리프가 글꼴 atlas 보다 크면 패닉한다. 파일을 미리 판정해서는 막을 수 없다. 패닉 여부가 글자 크기·배율·앞서 그린 글자에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 글리프를 만드는 지점에서 그 글자만 비우는 패치다. 패치는 포크의 `tasty/epaint-patches-20261130` 브랜치에 있고(핀한 커밋은 그 위에 egui 커밋 하나를 더한 `tasty/layer-place-below-20261130` 브랜치에 있다), 포크 커밋은 패치마다 하나이고 메시지와 주석에 `Tasty patch: not part of upstream` 표지가 있다.
@@ -128,18 +128,18 @@ vtparse = { path = "vendor/vtparse" }
 - 걷는 조건은 [`vendor/vtparse/PATCHES.md`](../../vendor/vtparse/PATCHES.md) "걷는 조건"을 따른다.
 - RustSec 에 `vtparse` 권고가 붙으면 사본에 수정을 옮기거나 상류 새 버전 위에 패치를 다시 얹는다.
 
-## `egui` — 개인 포크 핀 (패스 사이에 닫힌 modal 하한, 덮개 레이어 순서)
+## `egui` — 포크 핀 (패스 사이에 닫힌 modal 하한, 덮개 레이어 순서)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 개인 포크 `zilhak/egui` 의 `tasty/layer-place-below-20261130` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 포크 `tasty-terminal/egui-fix` 의 `tasty/layer-place-below-20261130` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-egui = { git = "https://github.com/zilhak/egui.git", rev = "4d78a4857128b960236b1c777b8effd5b0bd4d66" }
+egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "4d78a4857128b960236b1c777b8effd5b0bd4d66" }
 ```
 
 - **포크가 담은 패치**: 상류 egui 0.31.1(`1669e52a7c`, 포크의 `tasty/0.31.1` 브랜치) 위에 egui 커밋 둘과 epaint 커밋 셋을 얹었다. epaint 커밋은 [위 epaint 절](#epaint-포크-패치)이다. egui 쪽 다른 동작 변화는 없다.
   - `Memory::sync_top_modal_layer(Option<LayerId>)`. egui 가 한 패스 동안 읽는 modal 하한은 지난 패스 끝에 등록된 값이고, 상류에는 이를 바꾸는 공개 API 가 없다. 그래서 패스 사이(그리기 밖의 명령, `close_orphans`)에 닫힌 창 전체 덮개의 하한이 다음 패스의 첫 Tab 을 막는다. Tasty 는 패스 첫머리 `PopupManager::release_closed_focus`(`src/adapters/ui/popup/focus.rs`)에서 그 하한을 그 패스의 창 덮개 후보(host·plugin, 무대 화면은 없음) 가운데 z 최대 덮개의 덮음 막이로 다시 정하고, 후보가 비면 하한을 비운다. 그래서 덮개가 닫히거나 접히거나 범위가 숨거나 무대로 바뀌어 후보에서 빠지면 그 패스부터 남은 후보로 하한을 다시 정한다. 빠진 것이 아래 덮개면 하한은 그대로이고, 위 덮개가 빠지면 남은 맨 위 덮개로 바뀌며, 남은 후보가 없으면 비운다(판정은 그 함수 주석). Tasty 가 이 API 를 직접 호출하므로 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
   - `Areas::place_above(layer, below)`. 레이어를 같은 `Order` 의 다른 레이어 바로 위로 옮기고, 그 패스의 층 비교(`compare_order`, modal 하한과 입력 허용 판정)에 바로 적용한다. 상류 egui 는 직전 패스에 보이지 않던 Area 와 눌린 Area 를 패스 끝에 맨 위로 올리고 함께 올린 레이어끼리는 기존 순서를 지키며, 이미 순서에 있는 레이어를 다른 레이어 바로 위로 옮기는 공개 API 가 없다. 그래서 막이를 처음 그린 패스(열기·펼치기)와 egui 가 막이만 올린 패스(막이만 다시 보이거나 막이만 눌림) 끝에는 막이가 그 덮개 본체 위에 서고, 펼친 패스에 처음 그린 창 레이어가 본체와 막이 사이에 낄 수 있다. 덮개 레이어를 함께 올린 누름 패스는 본체가 막이 위에 남는다. Tasty 는 `release_closed_focus` 에서 하한을 다시 정하기 전에, 후보마다 본체를 막이 바로 위로, 그다음 host 덮개의 등록 자식을 지금 순서대로 바로 앞에 옮긴 레이어 위로 옮긴다(`place_above_block`). 그래서 하한은 늘 막이이고, 덮개 자신은 막이 위, 그 패스에 본체와 막이 사이에 낀 창 레이어는 막이 아래다. 덮개가 이미 열려 있는 동안 처음 뜬 창 Area 는 egui 가 그 패스 끝에 맨 위로 올려 막이 위에 서고, `place_above_block` 은 그 레이어를 내리지 않는다. 이 패치는 포크의 `tasty/layer-place-below-20261130` 브랜치에 있고, API 는 막이를 옮기지 않고 덮개 쪽 레이어(본체와 자식)를 막이 위로 옮기는 `Areas::place_above` 다.
-- **같은 워크스페이스 crate**: 포크의 egui·epaint 는 epaint·emath·ecolor·epaint_default_fonts 를 포크 워크스페이스 경로로 가리킨다. epaint 는 `[patch.crates-io]` 가 같은 포크 rev 로 돌리므로 egui-wgpu·egui-winit 이 쓰는 epaint 와 한 벌이다(같은 출처로 다시 patch 하면 Cargo 가 거절한다). emath·ecolor·epaint_default_fonts 는 `Cargo.toml` 의 `[patch."https://github.com/zilhak/egui.git"]` 가 crates.io 판으로 돌려 한 벌만 남긴다. 그래서 `Cargo.lock` 에는 egui·epaint 가 포크 git 출처로, emath·ecolor·epaint_default_fonts 가 crates.io 출처로 한 항목씩 있다.
+- **같은 워크스페이스 crate**: 포크의 egui·epaint 는 epaint·emath·ecolor·epaint_default_fonts 를 포크 워크스페이스 경로로 가리킨다. epaint 는 `[patch.crates-io]` 가 같은 포크 rev 로 돌리므로 egui-wgpu·egui-winit 이 쓰는 epaint 와 한 벌이다(같은 출처로 다시 patch 하면 Cargo 가 거절한다). emath·ecolor·epaint_default_fonts 는 `Cargo.toml` 의 `[patch."https://github.com/tasty-terminal/egui-fix.git"]` 가 crates.io 판으로 돌려 한 벌만 남긴다. 그래서 `Cargo.lock` 에는 egui·epaint 가 포크 git 출처로, emath·ecolor·epaint_default_fonts 가 crates.io 출처로 한 항목씩 있다.
 - **적용 범위**: `tasty-official-plugins` 는 자기 workspace 로 빌드하고 이 API 를 쓰지 않으므로 상류 egui 0.31.1 그대로 둔다. 패치는 epaint wire 형식을 바꾸지 않는다([egui 버전 호환](#egui-버전-호환)).
 - **왜 `rev` 핀인가**: winit 항목과 같다. 고정 commit 에 핀해 빌드 입력을 동결하고, 갱신이 필요하면 `rev` 를 의도적으로 바꾼다.
 - **리스크**: 핀한 커밋을 가리키는 `tasty/layer-place-below-20261130` 브랜치를 보존한다(그 전 핀의 `tasty/epaint-patches-20261130`·`tasty/modal-floor-20261127` 도 그대로 둔다). 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치들을 새 버전 위로 옮긴다.

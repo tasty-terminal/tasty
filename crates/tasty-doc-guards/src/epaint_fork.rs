@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// 포크 저장소 URL. `Cargo.lock` 출처의 앞부분이다.
-pub const FORK_URL: &str = "https://github.com/zilhak/egui.git";
+pub const FORK_URL: &str = "https://github.com/tasty-terminal/egui-fix.git";
 
 /// 포크 저장소 Git 디렉터리를 직접 주는 환경 변수. 작업 트리 루트도 받는다.
 pub const FORK_GIT_ENV: &str = "TASTY_EPAINT_FORK_GIT";
@@ -47,7 +47,7 @@ pub struct ForkRow {
 /// 지금 고른 행. 포크 rev를 바꾸면 이 행을 통째로 바꾼다.
 pub const ACTIVE: ForkRow = ForkRow {
     version: "0.31.1",
-    source: "git+https://github.com/zilhak/egui.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66",
+    source: "git+https://github.com/tasty-terminal/egui-fix.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66",
     vendor_tree: "37251c43b1d13d12fb6d4c81f3589ace67a0ac12",
     vendor_listing: include_str!("epaint_fork/epaint-tree-37251c43.txt"),
     epaint_manifest: "7201888728dfb12b26ccb322bfdcddacb938984f",

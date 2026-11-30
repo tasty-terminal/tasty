@@ -1137,7 +1137,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/zilhak/winit-ime-fix.git?rev=2486bb9071730128bac2b6670db0247eca392892#2486bb9071730128bac2b6670db0247eca392892"
+source = "git+https://github.com/tasty-terminal/winit-ime-fix.git?rev=2486bb9071730128bac2b6670db0247eca392892#2486bb9071730128bac2b6670db0247eca392892"
 
 [[package]]
 name = "dpi"
@@ -1188,7 +1188,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.31.1"
-source = "git+https://github.com/zilhak/egui.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66"
+source = "git+https://github.com/tasty-terminal/egui-fix.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66"
 dependencies = [
  "ahash",
  "bitflags 2.13.2",
@@ -1347,7 +1347,7 @@ checksum = "c7f84e12ccf0a7ddc17a6c41c93326024c42920d7ee630d04950e6926645c0fe"
 [[package]]
 name = "epaint"
 version = "0.31.1"
-source = "git+https://github.com/zilhak/egui.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66"
+source = "git+https://github.com/tasty-terminal/egui-fix.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66"
 dependencies = [
  "ab_glyph",
  "ahash",
@@ -8389,7 +8389,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/zilhak/winit-ime-fix.git?rev=2486bb9071730128bac2b6670db0247eca392892#2486bb9071730128bac2b6670db0247eca392892"
+source = "git+https://github.com/tasty-terminal/winit-ime-fix.git?rev=2486bb9071730128bac2b6670db0247eca392892#2486bb9071730128bac2b6670db0247eca392892"
 dependencies = [
  "ahash",
  "android-activity",
