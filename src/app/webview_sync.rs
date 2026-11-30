@@ -701,6 +701,24 @@ fn reapply_changed_settings(
     }
 }
 
+/// `keep`이 거절한 surface의 native WebView와 그 surface별 동기화 기록을 함께 지운다.
+fn retain_webview_state(view: &mut MainView, keep: impl Fn(u32) -> bool) {
+    let dropped: Vec<u32> = (view.webviews.keys().copied())
+        .filter(|&sid| !keep(sid))
+        .collect();
+    view.webviews.retain(|&sid, _| keep(sid));
+    for sid in dropped {
+        view.webview_key_bridge.retire_view(sid);
+        view.state.webview_key_give.forget(sid);
+    }
+    view.webview_runtime.retain(|&sid, _| keep(sid));
+    view.webview_applied_settings.retain(|&sid, _| keep(sid));
+    view.webview_bed_focus.retain(|&sid, _| keep(sid));
+    view.webview_loaded_urls.retain(|&sid, _| keep(sid));
+    // 시도 횟수도 같이 지운다 — surface 를 닫았다 열면 예산이 새로 생긴다.
+    view.webview_create_attempts.retain(|&sid, _| keep(sid));
+}
+
 /// Creates webviews for new Html panels, destroys removed ones,
 /// updates bounds and visibility based on active workspace/tab.
 fn sync_webviews(
@@ -939,25 +957,7 @@ fn sync_webviews(
     view.webview_any_visible = any_visible;
 
     // Remove webviews for closed Html surfaces
-    let closed: Vec<u32> = (view.webviews.keys().copied())
-        .filter(|sid| !all_html_ids.contains(sid))
-        .collect();
-    view.webviews.retain(|sid, _| all_html_ids.contains(sid));
-    for sid in closed {
-        view.webview_key_bridge.retire_view(sid);
-        view.state.webview_key_give.forget(sid);
-    }
-    view.webview_runtime
-        .retain(|sid, _| all_html_ids.contains(sid));
-    view.webview_applied_settings
-        .retain(|sid, _| all_html_ids.contains(sid));
-    view.webview_bed_focus
-        .retain(|sid, _| all_html_ids.contains(sid));
-    view.webview_loaded_urls
-        .retain(|sid, _| all_html_ids.contains(sid));
-    // 시도 횟수도 같이 지운다 — surface 를 닫았다 열면 예산이 새로 생긴다.
-    view.webview_create_attempts
-        .retain(|sid, _| all_html_ids.contains(sid));
+    retain_webview_state(view, |sid| all_html_ids.contains(&sid));
 
     reapply_changed_settings(view, engine);
     apply_webview_requests(view, engine);
