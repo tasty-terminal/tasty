@@ -103,6 +103,46 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
     }
 }
 
+/// 다시 볼 항목은 그 항목을 읽은 경로(부모를 정규화하고 이름을 붙인 경로)로 휴지통에 보낸다. 휴지통이 받은
+/// 경로와 성공 뒤 다시 읽는 경로가 같다. 되돌리기도 같다.
+#[test]
+fn the_trash_gets_the_path_the_check_reads() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let canonical = root.path().canonicalize().expect("canonical root");
+    std::fs::create_dir(root.path().join("sub")).expect("mkdir");
+    a_file(root.path(), "a.txt");
+    let roundabout = root.path().join("sub").join("..").join("a.txt");
+    let copy = a_file(root.path(), "b.txt");
+    let mut asked = vec![roundabout];
+    #[cfg(unix)]
+    {
+        let link = root.path().join("dangling");
+        std::os::unix::fs::symlink(root.path().join("nowhere"), &link).expect("symlink");
+        let mut slashed = link.into_os_string();
+        slashed.push("/");
+        asked.push(PathBuf::from(slashed));
+    }
+    let shared = Shared::fixed(Choice::KeepBoth);
+    let report = run_trash(&shared, &asked);
+    assert_eq!(
+        (report.done, report.failed.len()),
+        (asked.len(), 0),
+        "{report:?}"
+    );
+    let mut expected = vec![canonical.join("a.txt")];
+    #[cfg(unix)]
+    expected.push(canonical.join("dangling"));
+    assert_eq!(shared.sent_to_trash(), expected);
+
+    let shared = Shared::fixed(Choice::KeepBoth);
+    let mut roundabout = root.path().join("sub").join("..").into_os_string();
+    roundabout.push("/b.txt");
+    let undone = run_undo(&shared, &[copy_of(Path::new(&roundabout))]);
+    assert_eq!((undone.done, undone.failed.len()), (1, 0), "{undone:?}");
+    assert_eq!(shared.sent_to_trash(), vec![canonical.join("b.txt")]);
+    assert!(!copy.exists());
+}
+
 /// 휴지통이 성공을 돌려줬는데 사본이나 새 항목이 남은 되돌리기는 되돌린 것으로 세지 않고 그 사유를 남긴다.
 #[test]
 fn an_undo_whose_copy_the_trash_left_behind_is_a_failure() {

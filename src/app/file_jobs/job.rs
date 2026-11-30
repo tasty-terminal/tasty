@@ -158,6 +158,9 @@ pub(crate) struct Shared {
     /// 시험의 휴지통 대역이 이 항목들을 옆으로 치운 뒤 같은 자리에 새 파일을 만든다.
     #[cfg(test)]
     trash_refills: Mutex<Vec<PathBuf>>,
+    /// 시험의 휴지통 대역이 받은 경로.
+    #[cfg(test)]
+    trash_sent: Mutex<Vec<PathBuf>>,
 }
 
 impl Shared {
@@ -198,6 +201,8 @@ impl Shared {
             trash_keeps: Mutex::new(Vec::new()),
             #[cfg(test)]
             trash_refills: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            trash_sent: Mutex::new(Vec::new()),
         }
     }
     /// 이 작업의 휴지통 호출을 `reason` 으로 거절한다.
@@ -214,6 +219,11 @@ impl Shared {
     #[cfg(test)]
     pub(crate) fn refill_on_trash(&self, path: &Path) {
         lock(&self.trash_refills).push(path.to_path_buf());
+    }
+    /// 이 작업의 휴지통 대역이 받은 경로.
+    #[cfg(test)]
+    pub(crate) fn sent_to_trash(&self) -> Vec<PathBuf> {
+        lock(&self.trash_sent).clone()
     }
     /// 아직 끝나지 않은 항목을 멈춘다. 답을 기다리던 작업도 깨운다.
     pub(crate) fn cancel(&self) {
@@ -1038,7 +1048,7 @@ pub(crate) fn run_trash(shared: &Shared, paths: &[PathBuf]) -> Report {
         }
         shared.set_current(path);
         let before = os_trash::identity(path);
-        match os_trash::send(shared, path) {
+        match os_trash::send(shared, path, &before) {
             Ok(()) if os_trash::left_behind(before) => report.failed.push(Failure {
                 path: path.clone(),
                 reason: Reason::StillThere,
@@ -1088,7 +1098,7 @@ pub(crate) fn run_undo(shared: &Shared, steps: &[UndoStep]) -> Report {
                     Some(reason) => Err(reason),
                     None => {
                         let before = os_trash::identity(path);
-                        match os_trash::send(shared, path) {
+                        match os_trash::send(shared, path, &before) {
                             Ok(()) if os_trash::left_behind(before) => Err(Reason::StillThere),
                             sent => sent.map_err(|e| Reason::Os(e.to_string())),
                         }
