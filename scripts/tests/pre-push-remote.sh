@@ -268,6 +268,15 @@ rc=0
 expect 1 "$rc" "모르는 묶음 이름은 거절"
 grep -q 'nocompile이나 compile' "$fixture/out" || bad "모르는 묶음 거절 이유가 없다"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "모르는 묶음인데 검사가 돌았다: $(cat "$FAKE_CALLS")"
+# 확장이 없는 머신의 push에 요청 ID와 묶음을 함께 줘도 push는 통과하지 않는다. 결과 줄은 그대로 찍는다.
+for group in nocompile compile; do
+    rc=0
+    : > "$FAKE_CALLS"
+    (cd "$repo" && printf '%s\n' "$refs" | PRE_PUSH_REQUEST_ID=0123456789abcdef0123456789abcdef PRE_PUSH_ITEM_GROUP="$group" bash .githooks/pre-push origin unused > "$fixture/out" 2>&1) || rc=$?
+    expect 1 "$rc" "확장 없는 push에 요청 ID와 $group 묶음을 주면 검사가 통과해도 거절"
+    grep -q "^PRE_PUSH_RESULT req=0123456789abcdef0123456789abcdef sha=$head group=$group .* rc=0\$" "$fixture/out" || bad "$group 묶음 실행의 결과 줄이 없거나 실패로 적혔다"
+    [ "$(lines "$FAKE_CALLS")" -gt 0 ] || bad "$group 묶음 실행에서 검사가 돌지 않았다"
+done
 mv "$fixture/ext.saved" "$ext"
 
 if [ "$fails" -ne 0 ]; then
