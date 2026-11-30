@@ -263,6 +263,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
             plugin(Idempotent, &[SurfaceWrite]).kept_in_structure_journal(),
         ),
         ("tree", plugin(Read, &[SurfaceRead])),
+        // explicit_reload 요청을 다시 보내면 native WebView 가 다시 만들어질 수 있으나 보이는 결과(같은 본문)는 같다.
         ("webview.set_url", plugin(Idempotent, &[SurfaceWrite])),
         // webview 플러그인은 문서를 만들 때 전역 테마를 조회한다. surface별 정보가 아니므로 추가 토큰은 없다.
         ("theme.query", plugin(Read, &[])),

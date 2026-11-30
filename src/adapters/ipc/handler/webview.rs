@@ -43,6 +43,17 @@ pub fn handle_set_url(
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    // 선택 인자. 명시적 새로고침의 요청이면 true다. 지금 실린 본문과 같으면 GUI 동기화가 native WebView를
+    // 새로 만든다(docs/reference/api.md).
+    let explicit_reload = match params.get("explicit_reload") {
+        None | Some(Value::Null) => false,
+        Some(value) => match value.as_bool() {
+            Some(flag) => flag,
+            None => {
+                return JsonRpcResponse::invalid_params(id, "'explicit_reload' must be a boolean");
+            }
+        },
+    };
 
     // 분할 탭의 비포커스 surface도 찾도록 레이아웃 전체를 순회한다.
     for ws in &engine.workspaces() {
@@ -62,7 +73,12 @@ pub fn handle_set_url(
                         .as_any()
                         .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>(
                     ) {
-                        rs.set_webview_url(Some(url), label, is_owner(caller, rs));
+                        rs.set_webview_request(
+                            Some(url),
+                            label,
+                            is_owner(caller, rs),
+                            explicit_reload,
+                        );
                         #[cfg(feature = "gui")]
                         notify_content_changed(engine, rs, sid);
                         return JsonRpcResponse::success(id, serde_json::json!({ "ok": true }));
@@ -388,6 +404,21 @@ mod tests {
             .acquire_workspace(ws_id, &[terminal_sid], &[terminal_sid, md_sid], client)
             .expect("acquire workspace");
 
+        for explicit in [false, true] {
+            let params =
+                json!({ "surface_id": md_sid, "url": "<p>a</p>", "explicit_reload": explicit });
+            let resp = handle_set_url(
+                &engine.as_ref(),
+                &tasty_ipc::caller::CallerContext::local(),
+                json!(1),
+                &params,
+            );
+            assert!(resp.error.is_none());
+            let frame = rx.try_recv().expect("markdown_changed frame");
+            let payload: Value = serde_json::from_slice(&frame.payload).expect("json payload");
+            assert_eq!(payload["event"], "markdown_changed", "explicit={explicit}");
+        }
+
         assert!(set_url(&engine.as_ref(), md_sid).error.is_none());
         let frame = rx.try_recv().expect("markdown_changed frame");
         let payload: Value = serde_json::from_slice(&frame.payload).expect("json payload");
@@ -400,6 +431,48 @@ mod tests {
             rx.try_recv().is_err(),
             "webview surface 가 아니면 신호가 없다"
         );
+    }
+
+    // explicit_reload 는 생략·null·false 면 일반 요청이고 bool 이 아니면 거절한다. label·작성자·통지는 일반 요청과 같다.
+    #[test]
+    fn set_url_reads_explicit_reload_as_an_optional_boolean() {
+        use crate::model::Surface as _;
+        let (state, mut engine_session) = fixture(0, true);
+        let engine = engine_session.borrow_mut();
+        let md_sid = focused_surface_id(&state, &engine.as_ref());
+        let owner = plugin_caller(&remote_surface(&engine.as_ref(), md_sid).plugin_id.clone());
+        let send = |extra: Option<Value>| {
+            let mut params = json!({ "surface_id": md_sid, "url": "<p>a</p>", "label": "/a.md" });
+            if let Some(value) = extra {
+                params["explicit_reload"] = value;
+            }
+            handle_set_url(&engine.as_ref(), &owner, json!(1), &params)
+        };
+        let accepted = |resp: JsonRpcResponse| {
+            assert_eq!(resp.result, Some(json!({ "ok": true })), "{:?}", resp.error);
+            let engine = engine.as_ref();
+            let rs = remote_surface(&engine, md_sid);
+            assert_eq!(rs.webview_url().as_deref(), Some("<p>a</p>"));
+            assert_eq!(rs.webview_label().as_deref(), Some("/a.md"));
+            assert!(rs.webview_page_by_owner());
+            rs.take_explicit_reload_request()
+        };
+        assert_eq!(accepted(send(None)), None);
+        assert_eq!(accepted(send(Some(Value::Null))), None);
+        assert_eq!(accepted(send(Some(json!(false)))), None);
+        assert_eq!(
+            accepted(send(Some(json!(true)))).as_deref(),
+            Some("<p>a</p>")
+        );
+
+        for bad in [json!("true"), json!(1), json!({})] {
+            let resp = send(Some(bad.clone()));
+            assert_eq!(
+                resp.error.map(|e| (e.code, e.message)),
+                Some((-32602, "'explicit_reload' must be a boolean".to_string())),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub(crate) mod bed_focus;
 mod construction;
 #[cfg(test)]
 mod edge_tests;
+mod explicit_rebuild;
 mod navigation;
 mod page_geometry;
 mod pending_work;
@@ -95,7 +96,12 @@ pub(crate) fn synchronize(
             }
         }
     }
-    let bound = view.current_bindings(&engine.as_ref());
+    let rebuild = explicit_rebuild::take_rebuild_targets(view, &engine.as_ref());
+    let mut bound = view.current_bindings(&engine.as_ref());
+    // 다시 만들 view 는 binding 이 맞지 않은 view 와 같이 버린다(대상을 뺀 게시 → Drop → 대기열 정리).
+    for sid in &rebuild {
+        bound.remove(sid);
+    }
     let stale: Vec<_> = (view.webviews.keys().copied())
         .filter(|sid| !bound.contains(sid))
         .collect();
@@ -111,6 +117,13 @@ pub(crate) fn synchronize(
         view.webview_applied_settings.remove(&surface);
         view.webview_create_attempts.remove(&surface);
         proofs.invalidate(&view.state.webview_identity, surface);
+    }
+    // 옛 view 의 숨김 보류 시각·경고를 새 view 가 이어받지 않는다.
+    for sid in rebuild {
+        tracing::info!(
+            "WebView surface {sid}: rebuilding for an explicit reload of the loaded document"
+        );
+        view.webview_reveal_pending.remove(&sid);
     }
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     view.http_preparing.retain(|_, pending| pending.current());

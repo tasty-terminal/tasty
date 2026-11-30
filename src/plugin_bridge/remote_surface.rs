@@ -39,6 +39,9 @@ pub struct RemoteSurface {
     /// 클릭 이후 페이지가 바뀌면 작성자를 잘못 판단할 수 있어 해당 프레임의 기록을 버린다.
     #[cfg(feature = "gui")]
     pub webview_owner_took_over: Arc<AtomicBool>,
+    /// 최신 webview.set_url이 명시적 새로고침(`explicit_reload`)이었는지. URL 슬롯 락 안에서 URL과 함께 바꾼다.
+    #[cfg(feature = "gui")]
+    pub webview_explicit_reload: Arc<AtomicBool>,
     /// 네이티브 WebView의 탐색 상태 사본. 호스트 UI가 로딩·오류를 표시할 때 쓴다.
     #[cfg(any(feature = "gui", test))]
     pub nav_state: Arc<Mutex<NavState>>,
@@ -118,6 +121,8 @@ impl RemoteSurface {
             webview_page_by_owner: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "gui")]
             webview_owner_took_over: Arc::new(AtomicBool::new(false)),
+            #[cfg(feature = "gui")]
+            webview_explicit_reload: Arc::new(AtomicBool::new(false)),
             #[cfg(any(feature = "gui", test))]
             nav_state: Arc::new(Mutex::new(NavState::Idle)),
             #[cfg(feature = "gui")]
@@ -141,9 +146,23 @@ impl RemoteSurface {
         }
     }
 
+    /// 시험이 쓰는 일반 요청(명시적 새로고침 아님).
+    #[cfg(test)]
+    pub fn set_webview_url(&self, url: Option<String>, label: Option<String>, by_owner: bool) {
+        self.set_webview_request(url, label, by_owner, false);
+    }
+
     /// URL·chrome 라벨과 작성자를 갱신한다. by_owner는 호출자가 이 surface의 소유 플러그인인지 나타낸다.
     /// label이 None이면 이전 라벨을 지운다. 라벨은 URL과 함께 바뀌어야 다른 문서의 이름이 남지 않는다.
-    pub fn set_webview_url(&self, url: Option<String>, label: Option<String>, by_owner: bool) {
+    /// explicit_reload는 명시적 새로고침이 보낸 요청인지다. 이전 요청의 출처를 덮으므로 일반 요청이 뒤에
+    /// 오면 앞선 명시적 요청은 효과가 없다.
+    pub fn set_webview_request(
+        &self,
+        url: Option<String>,
+        label: Option<String>,
+        by_owner: bool,
+        explicit_reload: bool,
+    ) {
         if self.capabilities.address_band {
             crate::poison::recover_mutex(
                 self.html_source.lock(),
@@ -161,13 +180,17 @@ impl RemoteSurface {
             ) = label;
         }
         #[cfg(not(feature = "gui"))]
-        let _ = (label, by_owner); // Native chrome/ownership do not exist in headless.
+        let _ = (label, by_owner, explicit_reload); // Native chrome/ownership do not exist in headless.
         let mut slot = crate::poison::recover_mutex(
             self.webview_url.lock(),
             WEBVIEW_URL_WHAT,
             &WEBVIEW_URL_POISON_REPORTED,
         );
         *slot = url;
+        // 동기화가 URL과 출처를 한 스냅샷으로 읽도록 슬롯 락을 쥔 채 바꾼다.
+        #[cfg(feature = "gui")]
+        self.webview_explicit_reload
+            .store(explicit_reload, std::sync::atomic::Ordering::Release);
         // URL 변경과 함께 작성자를 기록하고, 작성자보다 전이 표지를 먼저 저장한다.
         #[cfg(feature = "gui")]
         {
@@ -181,6 +204,28 @@ impl RemoteSurface {
             self.webview_page_by_owner
                 .store(by_owner, std::sync::atomic::Ordering::Release);
         }
+    }
+
+    /// 최신 요청이 명시적 새로고침이면 그 요청 URL을 돌려준다. 출처 표지는 결과와 관계없이 지운다.
+    /// attach mirror와 HTTP 세션 문서는 요청 슬롯이 아니라 원문·세션 주소를 실으므로 None이다.
+    #[cfg(feature = "gui")]
+    pub fn take_explicit_reload_request(&self) -> Option<String> {
+        let slot = crate::poison::recover_mutex(
+            self.webview_url.lock(),
+            WEBVIEW_URL_WHAT,
+            &WEBVIEW_URL_POISON_REPORTED,
+        );
+        let explicit = self
+            .webview_explicit_reload
+            .swap(false, std::sync::atomic::Ordering::AcqRel);
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        let own_source = self.html_mirror.is_some() || self.http_session.is_some();
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        let own_source = self.html_mirror.is_some();
+        if !explicit || own_source {
+            return None;
+        }
+        slot.clone()
     }
 
     /// 외부 작성자에서 소유 플러그인으로 바뀐 표지를 반환하고 지운다.
@@ -470,6 +515,16 @@ mod tests {
         let empty = RemoteSurface::new(2, "markdown", "com.tasty.markdown".into(), "md".into())
             .with_initial_file(&serde_json::json!({ "file": "" }));
         assert_eq!(file(&empty), None);
+    }
+
+    /// 명시적 요청도 일반 요청과 같이 요청 URL을 기록한다(헤드리스의 HTML 전송이 이 값을 읽는다).
+    #[test]
+    fn an_explicit_request_records_the_url_like_a_plain_one() {
+        let s = RemoteSurface::new(1, "markdown", "com.tasty.markdown".into(), "md".into());
+        s.set_webview_request(Some("<p>a</p>".into()), None, true, true);
+        assert_eq!(s.webview_url().as_deref(), Some("<p>a</p>"));
+        s.set_webview_request(None, None, true, true);
+        assert_eq!(s.webview_url(), None);
     }
 
     #[test]

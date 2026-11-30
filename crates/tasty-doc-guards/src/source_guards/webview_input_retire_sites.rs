@@ -24,6 +24,7 @@ fn pos(body: &str, needle: &str, what: &str) -> usize {
 /// (`retire_view`), 유지한 HTTP 세션이 새 문서로 바뀐 자리는 새 binding 을 적기 전에 옛 문서 항목을 지운다
 /// (`retire_page`). 세 자리 모두 그 surface 의 OS 키 포커스 주기 기록을 다시 연다(`KeyFocusGive::forget`). 제품에서
 /// `view.webviews` 를 지우는 자리는 이 두 곳뿐이다(맞지 않은 view 는 `key_release::drop_stale_views` 가 지운다).
+/// 명시적 새로고침으로 다시 만들 view 는 맞지 않은 view 로 보내 같은 자리에서 지운다.
 #[test]
 fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     let rel = "src/app/webview_sync.rs";
@@ -39,6 +40,22 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
         &sync,
         "key_release::drop_stale_views(state,engine.core,bridge,&bound,wvs,&stale);",
         "맞지 않은 view 지움",
+    );
+    // 명시적 새로고침으로 다시 만들 view 도 binding 판정에서 빼 같은 자리에서 버린다(대상을 뺀 게시 → Drop → 정리).
+    let rebuild = pos(
+        &sync,
+        "letrebuild=explicit_rebuild::take_rebuild_targets(view,&engine.as_ref());letmutbound=view.current_bindings(&engine.as_ref());forsidin&rebuild{bound.remove(sid);}",
+        "다시 만들 view",
+    );
+    let stale_at = pos(&sync, "letstale:Vec<_>=", "맞지 않은 view 모음");
+    assert!(
+        rebuild < stale_at,
+        "다시 만들 view 를 뺀 뒤에 맞지 않은 view 를 모은다"
+    );
+    pos(
+        &sync,
+        "view.webview_reveal_pending.remove(&sid);",
+        "다시 만들 view 의 숨김 보류 기록",
     );
     // view 마다 그 Drop(펌프) 뒤에 그 surface 항목을 지운다. 먼저 모두 지우면 앞 view 의 Drop 펌프 동안 남은 view 가
     // 넣은 항목이 같은 surface 의 새 view 로 간다.

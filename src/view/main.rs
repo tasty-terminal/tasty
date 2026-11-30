@@ -149,6 +149,7 @@ pub struct MainView {
         std::collections::HashMap<u32, crate::app::webview_sync::bed_focus::BedFocusRecord>,
     /// surface 별 마지막으로 webview 에 로드한 URL — `surface.webview_url()` 최신값과 달라지면
     /// (예: `webview.set_url` IPC) 기존 webview 인스턴스에 재로드를 트리거한다(파괴·재생성 없음).
+    /// 같은 값을 보낸 명시적 새로고침만 인스턴스를 새로 만든다(`webview_sync::explicit_rebuild`).
     pub(crate) webview_loaded_urls: std::collections::HashMap<u32, String>,
     /// surface별 webview 생성 시도 수. 실패가 창 이벤트를 만들어 스스로 재시도를
     /// 반복할 수 있어 MAX_WEBVIEW_CREATE_ATTEMPTS로 제한한다.
