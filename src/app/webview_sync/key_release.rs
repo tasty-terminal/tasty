@@ -238,6 +238,24 @@ pub(crate) fn drop_stale_views<W>(
     }
 }
 
+/// `keep`이 거절한 surface의 native WebView와 그 surface별 동기화 기록을 함께 지운다.
+pub(super) fn retain_webview_state(view: &mut crate::view::MainView, keep: impl Fn(u32) -> bool) {
+    let dropped: Vec<u32> = (view.webviews.keys().copied())
+        .filter(|&sid| !keep(sid))
+        .collect();
+    view.webviews.retain(|&sid, _| keep(sid));
+    for sid in dropped {
+        view.webview_key_bridge.retire_view(sid);
+        view.state.webview_key_give.forget(sid);
+    }
+    view.webview_runtime.retain(|&sid, _| keep(sid));
+    view.webview_applied_settings.retain(|&sid, _| keep(sid));
+    view.webview_bed_focus.retain(|&sid, _| keep(sid));
+    view.webview_loaded_urls.retain(|&sid, _| keep(sid));
+    // 시도 횟수도 같이 지운다 — surface 를 닫았다 열면 예산이 새로 생긴다.
+    view.webview_create_attempts.retain(|&sid, _| keep(sid));
+}
+
 /// binding 이 맞는 WebView 의 sid 집합(`webview_sync::webview_binding_current`).
 pub(crate) type Bindings = std::collections::HashSet<u32>;
 

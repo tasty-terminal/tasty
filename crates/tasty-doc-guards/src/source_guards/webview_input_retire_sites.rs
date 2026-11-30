@@ -23,7 +23,8 @@ fn pos(body: &str, needle: &str, what: &str) -> usize {
 /// WebView 를 지우는 자리(binding 이 맞지 않은 view, 닫힌 surface 의 view)는 그 surface 의 대기열 항목을 지우고
 /// (`retire_view`), 유지한 HTTP 세션이 새 문서로 바뀐 자리는 새 binding 을 적기 전에 옛 문서 항목을 지운다
 /// (`retire_page`). 세 자리 모두 그 surface 의 OS 키 포커스 주기 기록을 다시 연다(`KeyFocusGive::forget`). 제품에서
-/// `view.webviews` 를 지우는 자리는 이 두 곳뿐이다(맞지 않은 view 는 `key_release::drop_stale_views` 가 지운다).
+/// `view.webviews` 를 지우는 자리는 이 두 곳뿐이다(맞지 않은 view 는 `key_release::drop_stale_views`, 닫힌 surface 의 view 는
+/// `key_release::retain_webview_state` 가 지운다).
 /// 명시적 새로고침으로 다시 만들 view 는 맞지 않은 view 로 보내 같은 자리에서 지운다.
 #[test]
 fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
@@ -59,10 +60,8 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     );
     // view 마다 그 Drop(펌프) 뒤에 그 surface 항목을 지운다. 먼저 모두 지우면 앞 view 의 Drop 펌프 동안 남은 view 가
     // 넣은 항목이 같은 surface 의 새 view 로 간다.
-    let stale = body_of(
-        "src/app/webview_sync/key_release.rs",
-        "pub(crate) fn drop_stale_views<",
-    );
+    let release = "src/app/webview_sync/key_release.rs";
+    let stale = body_of(release, "pub(crate) fn drop_stale_views<");
     pos(
         &stale,
         "for&sidinstale{letview=webviews.remove(&sid);publish_before_gtk_pump(state,core,bridge,bound,||drop(view));bridge.retire_view(sid);state.webview_key_give.forget(sid);}",
@@ -71,18 +70,23 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     let webviews = body_of(rel, "fn sync_webviews(");
     pos(
         &webviews,
-        "retain_webview_state(view,|sid|all_html_ids.contains(&sid));",
+        "key_release::retain_webview_state(view,|sid|all_html_ids.contains(&sid));",
         "닫힌 surface 지움",
     );
-    let retain = body_of(rel, "fn retain_webview_state(");
+    let retain = body_of(release, "pub(super) fn retain_webview_state(");
     pos(
         &retain,
         "view.webviews.retain(|&sid,_|keep(sid));forsidindropped{view.webview_key_bridge.retire_view(sid);view.state.webview_key_give.forget(sid);}",
         "지운 view 의 항목 지움",
     );
-    let src = std::fs::read_to_string(repo_root().join(rel)).expect("webview_sync.rs");
-    let removals =
-        src.matches("view.webviews.remove(").count() + src.matches("view.webviews.retain(").count();
+    let removals: usize = [rel, release]
+        .iter()
+        .map(|file| {
+            let src = std::fs::read_to_string(repo_root().join(file)).expect(file);
+            src.matches("view.webviews.remove(").count()
+                + src.matches("view.webviews.retain(").count()
+        })
+        .sum();
     assert_eq!(removals, 1, "WebView 를 지우는 새 자리가 생겼다");
 }
 
