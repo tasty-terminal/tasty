@@ -13,15 +13,19 @@ pub(crate) struct Relations {
 }
 
 impl Relations {
-    /// 자식 항목은 그 자식의 부모 키 아래에 있는 것만 싣는다. 두 표가 어긋난 항목은 간선이 아니다.
+    /// 부모 키 표와 자식 목록이 서로 가리키는 관계만 간선으로 싣는다. 자식 항목은 그 자식의 부모 키
+    /// 아래에 있는 것만, 부모 키는 그 부모 목록에 실제로 있는 자식만 남기고, 한 목록 안에 같은 자식이
+    /// 여럿이면 처음 것 하나만 남긴다. 그래서 한 자식은 많아야 한 간선이고, 조상 걷기(부모 키)와 자손
+    /// 걷기(목록)가 같은 간선을 본다. 어긋난 기록은 registry 가 정리하지 못한 꼴(`unregister`가 목록에서
+    /// 못 찾은 부모 키 등)이거나 손상된 파일이다.
     fn of(data: &RegistryData) -> Self {
-        let mut parent_of: HashMap<u32, ParentKey> = data
+        let mut recorded: HashMap<u32, ParentKey> = data
             .parent_of
             .iter()
             .map(|(child, parent)| (*child, ParentKey::Surface(*parent)))
             .collect();
         for (child, key) in &data.external_parent_of {
-            parent_of
+            recorded
                 .entry(*child)
                 .or_insert_with(|| ParentKey::External(key.clone()));
         }
@@ -33,13 +37,17 @@ impl Relations {
             .external_children
             .iter()
             .map(|(key, list)| (ParentKey::External(key.clone()), list));
+        let mut parent_of = HashMap::new();
         let mut children = HashMap::new();
         for (parent, list) in surface_lists.chain(external_lists) {
-            let kept: Vec<ChildEntry> = list
-                .iter()
-                .filter(|entry| parent_of.get(&entry.child_surface_id) == Some(&parent))
-                .cloned()
-                .collect();
+            let mut kept: Vec<ChildEntry> = Vec::new();
+            for entry in list {
+                let child = entry.child_surface_id;
+                if recorded.get(&child) == Some(&parent) && !parent_of.contains_key(&child) {
+                    parent_of.insert(child, parent.clone());
+                    kept.push(entry.clone());
+                }
+            }
             if !kept.is_empty() {
                 children.insert(parent, kept);
             }
@@ -145,6 +153,82 @@ mod tests {
             &[entry(5, 0)]
         );
         assert!(relations.children_of(&ParentKey::Surface(2)).is_empty());
+    }
+
+    /// 기준 노드가 응답에 정확히 한 번 나오고, 꺼짐 모드의 간선이 켬 모드에도 같은 부모로 있다.
+    fn assert_base_once_and_same_edges(data: &RegistryData, base: u32) {
+        use crate::runtime::child_graph::{NodeId, visible};
+        let relations = Relations::of(data);
+        let live: std::collections::HashSet<u32> = (1..=9).collect();
+        let off = visible(&relations, &live, NodeId::Local(base), false);
+        let on = visible(&relations, &live, NodeId::Local(base), true);
+        for graph in [&off, &on] {
+            let times = graph
+                .nodes
+                .iter()
+                .filter(|node| node.id == NodeId::Local(base))
+                .count();
+            assert_eq!(times, 1, "{graph:?}");
+            let mut seen = std::collections::HashSet::new();
+            assert!(
+                graph.nodes.iter().all(|node| seen.insert(node.id.clone())),
+                "{graph:?}"
+            );
+        }
+        for node in &off.nodes {
+            let same = on.nodes.iter().find(|other| other.id == node.id);
+            assert_eq!(
+                same.map(|other| &other.parent),
+                Some(&node.parent),
+                "{off:?} / {on:?}"
+            );
+        }
+    }
+
+    /// Given 부모 키 표에만 있고 부모 목록에는 없는 기준 3(`parent_of{3:2, 2:1}`, `children{1:[2]}`), When 두 모드로
+    /// 보면, Then 3은 부모 없는 root 로 한 번 나오고 두 모드의 간선이 같다.
+    #[test]
+    fn a_base_only_in_the_parent_index_is_a_root_once_in_both_modes() {
+        let mut data = RegistryData::default();
+        data.parent_of.insert(3, 2);
+        data.parent_of.insert(2, 1);
+        data.children.insert(1, vec![entry(2, 0)]);
+        let relations = Relations::of(&data);
+        assert_eq!(relations.parent_of(3), None);
+        assert_eq!(relations.parent_of(2), Some(&ParentKey::Surface(1)));
+        assert_base_once_and_same_edges(&data, 3);
+    }
+
+    /// Given 한 부모 목록에 같은 자식이 두 번 있는 기록(기준 자신이 중복, 기준의 자식이 중복 두 꼴), When 두
+    /// 모드로 보면, Then 그 자식은 한 번만 나온다.
+    #[test]
+    fn a_child_listed_twice_under_one_parent_appears_once() {
+        let mut base_twice = RegistryData::default();
+        base_twice.parent_of.insert(3, 1);
+        base_twice
+            .children
+            .insert(1, vec![entry(3, 0), entry(3, 1)]);
+        assert_eq!(
+            Relations::of(&base_twice).children_of(&ParentKey::Surface(1)),
+            &[entry(3, 0)]
+        );
+        assert_base_once_and_same_edges(&base_twice, 3);
+
+        let mut kid_twice = RegistryData::default();
+        kid_twice.parent_of.insert(3, 1);
+        kid_twice.parent_of.insert(4, 3);
+        kid_twice.parent_of.insert(5, 4);
+        kid_twice.children.insert(1, vec![entry(3, 0)]);
+        kid_twice.children.insert(3, vec![entry(4, 0), entry(4, 1)]);
+        kid_twice.children.insert(4, vec![entry(5, 0)]);
+        assert_base_once_and_same_edges(&kid_twice, 3);
+        let graph = crate::runtime::child_graph::visible(
+            &Relations::of(&kid_twice),
+            &(1..=9).collect(),
+            crate::runtime::child_graph::NodeId::Local(3),
+            false,
+        );
+        assert_eq!(graph.nodes.len(), 4, "1·3·4·5 한 번씩: {graph:?}");
     }
 
     /// Given 한 Hub 를 나눈 두 engine 사본, When 한쪽이 등록·저장하고 다른 쪽이 자기 저장으로 파일과 병합하면,
