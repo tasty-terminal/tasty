@@ -1255,18 +1255,15 @@ fn right_click_explorer_never_falls_back_to_surface_menu() {
 #[cfg(unix)]
 #[test]
 #[ignore]
+// 이유: 시험의 정리용 결과 무시는 제품 코드의 오류 처리 목록과 구분한다.
+#[allow(clippy::let_underscore_must_use)]
 fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
     use std::os::unix::fs::PermissionsExt;
     let inst = shared();
 
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock after epoch")
-        .as_nanos();
-    let base =
-        std::env::temp_dir().join(format!("tasty-e2e-denied-{}-{stamp}", std::process::id()));
-    let locked = base.join("locked");
-    let open = base.join("open");
+    let base = tempfile::tempdir().expect("create temp folder");
+    let locked = base.path().join("locked");
+    let open = base.path().join("open");
     std::fs::create_dir_all(&locked).expect("create locked folder");
     std::fs::create_dir_all(&open).expect("create open folder");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock folder");
@@ -1274,12 +1271,11 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
         for sid in sids {
             inst.call("surface.close", json!({ "surface_id": sid }));
         }
-        // 정리 실패는 판정과 관계없다. 권한을 먼저 되돌려야 폴더를 지울 수 있다.
+        // 정리 실패는 판정과 관계없다. 권한을 되돌려야 `base` 가 drop 될 때 폴더를 지울 수 있다.
         let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
-        let _ = std::fs::remove_dir_all(&base); // 임시 폴더가 남아도 판정과 관계없다.
         settle();
     };
-    if std::fs::read_dir(&locked).is_ok() {
+    if std::fs::File::open(&locked).is_ok() {
         // root 는 권한 비트와 관계없이 읽으므로 권한 거부 화면을 만들 수 없다.
         cleanup(&[]);
         return;
