@@ -137,6 +137,17 @@ pub(super) fn resize_edges_at(rect: egui::Rect, pos: egui::Pos2, band: f32) -> O
     }
 }
 
+/// 사각형 안쪽 네 변의 `band` 폭 띠. 모서리는 두 띠가 겹친다.
+fn resize_bands(rect: egui::Rect, band: f32) -> [egui::Rect; 4] {
+    let (min, max) = (rect.min, rect.max);
+    [
+        egui::Rect::from_min_max(min, egui::pos2(max.x, min.y + band)),
+        egui::Rect::from_min_max(egui::pos2(min.x, max.y - band), max),
+        egui::Rect::from_min_max(min, egui::pos2(min.x + band, max.y)),
+        egui::Rect::from_min_max(egui::pos2(max.x - band, min.y), max),
+    ]
+}
+
 /// 잡은 엣지 조합 → 리사이즈 커서. 모서리는 대각선, 단일 엣지는 수평/수직.
 fn resize_cursor(e: ResizeEdges) -> egui::CursorIcon {
     use egui::CursorIcon as C;
@@ -298,7 +309,8 @@ impl PopupManager {
             crate::adapters::ui::fullscreen::StageId,
         )> = None;
         let mut hovered_resize: Option<(PopupInstanceId, ResizeEdges)> = None;
-        let mut grip_pressed: Option<PopupInstanceId> = None;
+        // 매니저가 등록한 크기 조절 위젯(그립·테두리 띠)이 누름을 가진 인스턴스.
+        let mut handle_pressed: Option<PopupInstanceId> = None;
         if let Some(pos) = pointer_pos {
             for &idx in open_indices.iter().rev() {
                 let popup = &self.popups[idx];
@@ -652,6 +664,11 @@ impl PopupManager {
                 }
                 _ => None,
             };
+            // 테두리 띠는 콘텐츠보다 먼저 등록하는 위젯으로 잡는다. 포인터 바로 아래의 콘텐츠 위젯은 그대로
+            // 이기고, 띠 옆의 넓은 위젯(그래프 캔버스 등)이 egui 근접 판정으로 띠의 누름을 가져가지 못한다.
+            let edge_bands = (popup.resizable
+                && popup.arrange.resize_handle == super::PopupResizeHandle::Edges)
+                .then(|| resize_bands(popup_rect, RESIZE_BAND.value()));
 
             // 레이어·Area ID는 인스턴스로 정한다. 순서가 바뀌어도 스크롤·커서 같은 egui 상태가 따라간다.
             let layer_id =
@@ -871,6 +888,19 @@ impl PopupManager {
                         let layout_size = content_rect.size() + expanded_overflow;
                         ui.set_min_size(layout_size);
                         ui.set_max_size(layout_size);
+                        if let Some(bands) = &edge_bands {
+                            // 띠는 콘텐츠 여백 바깥까지 닿으므로 팝업 사각형으로 자른다.
+                            ui.set_clip_rect(popup_rect);
+                            for (i, band) in bands.iter().enumerate() {
+                                let id = egui::Id::new("popup.resize_edge").with(popup_iid).with(i);
+                                if ui
+                                    .interact(*band, id, egui::Sense::drag())
+                                    .is_pointer_button_down_on()
+                                {
+                                    handle_pressed = Some(popup_iid);
+                                }
+                            }
+                        }
                         // 콘텐츠가 팝업 밖으로 넘치지 않게 자른다.
                         ui.set_clip_rect(content_rect);
                         // 이 팝업 안에서 연 드롭다운은 셸이 불투명이면 함께 불투명이다.
@@ -950,19 +980,19 @@ impl PopupManager {
                                 .interact(grip, grip_id, egui::Sense::drag())
                                 .is_pointer_button_down_on()
                             {
-                                grip_pressed = Some(popup_iid);
+                                handle_pressed = Some(popup_iid);
                             }
                         }
                     });
             }
         }
 
-        // 콘텐츠 위젯이 포인터를 사용하지 않았을 때만 리사이즈·이동을 시작한다. 그립은 이 매니저의
-        // 위젯이 누름을 가져가므로 예외다.
+        // 콘텐츠 위젯이 포인터를 사용하지 않았을 때만 리사이즈·이동을 시작한다. 그립과 테두리 띠는 이
+        // 매니저의 위젯이 누름을 가져가므로 예외다.
         // 수동 드래그는 egui 위젯이 아니므로 is_using_pointer를 스스로 설정하지 않는다.
-        let grip_owns_press =
-            grip_pressed.is_some_and(|g| hovered_resize.is_some_and(|(iid, _)| iid == g));
-        if primary_pressed && (!ctx.is_using_pointer() || grip_owns_press) {
+        let handle_owns_press =
+            handle_pressed.is_some_and(|g| hovered_resize.is_some_and(|(iid, _)| iid == g));
+        if primary_pressed && (!ctx.is_using_pointer() || handle_owns_press) {
             if let Some((iid, edges)) = hovered_resize {
                 if let Some(popup) = self.instance_mut(iid) {
                     popup.resizing = Some(edges);

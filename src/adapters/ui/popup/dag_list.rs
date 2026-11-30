@@ -648,6 +648,10 @@ fn draw_detail_graph(
 mod escape_tests;
 
 #[cfg(test)]
+#[path = "dag_list_resize_tests.rs"]
+mod resize_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
