@@ -263,6 +263,7 @@ fn an_omitted_base_falls_back_for_children_but_not_for_the_tree() {
 }
 
 /// 거절한 요청은 reconcile하지 않는다. 닫힌 소유 자식(99)의 기록이 거절 뒤에도 남고, 받아들인 요청은 지운다.
+/// 거절은 넷이다: 없는 workspace, 불리언이 아닌 `full_tree`, 기준 없음, 어느 창에도 열리지 않은 숫자 기준.
 #[test]
 fn a_refused_tree_request_leaves_the_registry_as_it_was() {
     let mut session = engine_with_extra(&[]);
@@ -271,13 +272,21 @@ fn a_refused_tree_request_leaves_the_registry_as_it_was() {
         .child_terminals
         .register_child(ParentKey::External("codex:t1".into()), child(99, 0));
     let recorded = |e: &EngineMut<'_>| e.runtime.child_terminals.relations().parent_of(99).cloned();
-    for params in [
-        json!({ "parent_external": "codex:t1", "workspace": "no-such-workspace" }),
-        json!({ "parent_external": "codex:t1", "full_tree": "yes" }),
-        json!({}),
+    for (params, says) in [
+        (
+            json!({ "parent_external": "codex:t1", "workspace": "no-such-workspace" }),
+            "no-such-workspace",
+        ),
+        (
+            json!({ "parent_external": "codex:t1", "full_tree": "yes" }),
+            "'full_tree'",
+        ),
+        (json!({}), "'parent_external'"),
+        (json!({ "surface": 4242 }), "Surface 4242 not found"),
     ] {
-        let (code, _) = error_code(handle_tree(&mut e, json!(1), &params, None));
+        let (code, message) = error_code(handle_tree(&mut e, json!(1), &params, None));
         assert_eq!(code, -32602, "{params}");
+        assert!(message.contains(says), "{params}: {message}");
         assert_eq!(
             recorded(&e),
             Some(ParentKey::External("codex:t1".into())),

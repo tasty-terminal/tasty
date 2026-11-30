@@ -24,7 +24,7 @@ pub(crate) fn handle_tree(
     params: &Value,
     open_surfaces: Option<&HashSet<u32>>,
 ) -> JsonRpcResponse {
-    // 인자 검사는 reconcile 앞에 둔다. 거절한 요청이 받은 창의 registry를 정리·저장하지 않게 한다.
+    // 인자 검사와 열린 기준 검사는 reconcile 앞에 둔다. 거절한 요청이 받은 창의 registry를 정리·저장하지 않게 한다.
     // 라우터는 찾지 못한 `workspace`를 포커스 창으로 보낸다. 그 창의 사본으로 답하지 않는다.
     match super::named_workspace_missing_here(&engine.as_ref(), params, &id) {
         Ok(None) => {}
@@ -47,7 +47,8 @@ pub(crate) fn handle_tree(
         Ok(value) => value,
         Err(error) => return error,
     };
-    engine.reconcile_child_terminals();
+    // 열린 surface는 workspace 트리(와 라우터가 붙인 모든 창의 목록)에서 나오고 registry를 보지 않으므로
+    // reconcile 앞에서 계산해도 같다.
     let own = engine.live_surface_ids();
     let live = open_surfaces.unwrap_or(&own);
     if let NodeId::Local(surface) = base
@@ -55,6 +56,7 @@ pub(crate) fn handle_tree(
     {
         return JsonRpcResponse::invalid_params(id, format!("Surface {surface} not found"));
     }
+    engine.reconcile_child_terminals();
     let relations = engine.runtime.child_terminals.relations();
     let graph = child_graph::visible(&relations, live, base, full_tree);
     JsonRpcResponse::success(id, response(engine, &own, &graph, full_tree))
