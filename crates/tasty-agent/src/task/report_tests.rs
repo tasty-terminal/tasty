@@ -127,6 +127,7 @@ fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
 fn typed_run(store: &mut TaskStore, name: &str) -> TaskId {
     let c: TaskContract = serde_json::from_value(json!({"contract_version": 2})).unwrap();
     let opts = TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.to_string(),
         command: TaskCommand::Run {

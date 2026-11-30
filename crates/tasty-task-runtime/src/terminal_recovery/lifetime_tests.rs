@@ -153,6 +153,7 @@ fn confirmed_complete_ack_and_purge_do_not_retain_history() {
             .task_create(
                 &f.scope,
                 TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: format!("cycle-{n}"),
                     command: TaskCommand::Custom {

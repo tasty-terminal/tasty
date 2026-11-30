@@ -31,6 +31,7 @@ fn create_single_task_starts_ready() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let t = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "a".to_string(),
             command: run_cmd(),
@@ -50,6 +51,7 @@ fn linear_dag_transitions_downstream() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -61,6 +63,7 @@ fn linear_dag_transitions_downstream() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -72,6 +75,7 @@ fn linear_dag_transitions_downstream() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".to_string(),
             command: run_cmd(),
@@ -102,6 +106,7 @@ fn diamond_dag_parallel_then_join() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -113,6 +118,7 @@ fn diamond_dag_parallel_then_join() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -124,6 +130,7 @@ fn diamond_dag_parallel_then_join() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".to_string(),
             command: run_cmd(),
@@ -135,6 +142,7 @@ fn diamond_dag_parallel_then_join() {
         .unwrap();
     let d = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "D".to_string(),
             command: run_cmd(),
@@ -187,6 +195,7 @@ fn abort_propagates_skip() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -198,6 +207,7 @@ fn abort_propagates_skip() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -228,6 +238,7 @@ fn continue_downstream_keeps_going() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -239,6 +250,7 @@ fn continue_downstream_keeps_going() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -264,6 +276,7 @@ fn cycle_detected() {
     // A -> B (created with dep A) ; 만약 A를 update해서 dep=B 추가하면 cycle.
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -275,6 +288,7 @@ fn cycle_detected() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -286,6 +300,7 @@ fn cycle_detected() {
         .unwrap();
     let err = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "X".to_string(),
             command: run_cmd(),
@@ -313,6 +328,7 @@ fn cancel_pending_task() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -333,6 +349,7 @@ fn retry_resets_state() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -357,6 +374,7 @@ fn retry_with_reset_downstream() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -368,6 +386,7 @@ fn retry_with_reset_downstream() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -397,6 +416,7 @@ fn cascade_skip_sets_finished_at() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -408,6 +428,7 @@ fn cascade_skip_sets_finished_at() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -444,6 +465,7 @@ fn retry_reset_downstream_then_reskip_refreshes_finished_at() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -455,6 +477,7 @@ fn retry_reset_downstream_then_reskip_refreshes_finished_at() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -492,6 +515,7 @@ fn plan_sweep_ages_skipped_task_from_finish_time_not_creation_time() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -503,6 +527,7 @@ fn plan_sweep_ages_skipped_task_from_finish_time_not_creation_time() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -548,6 +573,7 @@ fn succeeded_and_failed_still_set_finished_at_via_set_state() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -565,6 +591,7 @@ fn succeeded_and_failed_still_set_finished_at_via_set_state() {
 
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -594,6 +621,7 @@ fn fallback_triggers_when_main_fails() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a_prime = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A_prime".to_string(),
             command: run_cmd(),
@@ -605,6 +633,7 @@ fn fallback_triggers_when_main_fails() {
         .unwrap();
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -619,6 +648,7 @@ fn fallback_triggers_when_main_fails() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".to_string(),
             command: run_cmd(),
@@ -653,6 +683,7 @@ fn fallback_success_propagates_to_main_downstream() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a_prime = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A_prime".to_string(),
             command: run_cmd(),
@@ -664,6 +695,7 @@ fn fallback_success_propagates_to_main_downstream() {
         .unwrap();
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -678,6 +710,7 @@ fn fallback_success_propagates_to_main_downstream() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".to_string(),
             command: run_cmd(),
@@ -714,6 +747,7 @@ fn fallback_failure_also_skips_main_downstream() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a_prime = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A_prime".to_string(),
             command: run_cmd(),
@@ -725,6 +759,7 @@ fn fallback_failure_also_skips_main_downstream() {
         .unwrap();
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -739,6 +774,7 @@ fn fallback_failure_also_skips_main_downstream() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".to_string(),
             command: run_cmd(),
@@ -786,6 +822,7 @@ fn fallback_task_never_runs_when_main_succeeds() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let fb = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "fallback".to_string(),
             command: run_cmd(),
@@ -798,6 +835,7 @@ fn fallback_task_never_runs_when_main_succeeds() {
     assert_eq!(fb.state, TaskState::Ready);
     let main = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "main".to_string(),
             command: run_cmd(),
@@ -835,6 +873,7 @@ fn fallback_ready_then_run_succeeded_and_downstream_proceeds() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let fb = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "fallback".to_string(),
             command: run_cmd(),
@@ -846,6 +885,7 @@ fn fallback_ready_then_run_succeeded_and_downstream_proceeds() {
         .unwrap();
     let main = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "main".to_string(),
             command: run_cmd(),
@@ -860,6 +900,7 @@ fn fallback_ready_then_run_succeeded_and_downstream_proceeds() {
         .unwrap();
     let downstream = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "downstream".to_string(),
             command: run_cmd(),
@@ -917,6 +958,7 @@ fn fallback_finalized_skipped_when_main_cancelled() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let fb = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "fallback".to_string(),
             command: run_cmd(),
@@ -928,6 +970,7 @@ fn fallback_finalized_skipped_when_main_cancelled() {
         .unwrap();
     let main = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "main".to_string(),
             command: run_cmd(),
@@ -959,6 +1002,7 @@ fn fallback_finalized_skipped_when_main_ends_skipped_via_chained_fallback() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let leaf_fb = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "leaf_fallback".to_string(),
             command: run_cmd(),
@@ -970,6 +1014,7 @@ fn fallback_finalized_skipped_when_main_ends_skipped_via_chained_fallback() {
         .unwrap();
     let main = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "main".to_string(),
             command: run_cmd(),
@@ -984,6 +1029,7 @@ fn fallback_finalized_skipped_when_main_ends_skipped_via_chained_fallback() {
         .unwrap();
     let grandparent = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "grandparent".to_string(),
             command: run_cmd(),
@@ -1025,6 +1071,7 @@ fn list_returns_all_tasks() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -1036,6 +1083,7 @@ fn list_returns_all_tasks() {
         .unwrap();
     store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".to_string(),
             command: run_cmd(),
@@ -1047,6 +1095,7 @@ fn list_returns_all_tasks() {
         .unwrap();
     store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 2,
             name: "C".to_string(),
             command: run_cmd(),
@@ -1068,6 +1117,7 @@ fn fallback_inline_materializes_on_failed_transition() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -1088,6 +1138,7 @@ fn fallback_inline_materializes_on_failed_transition() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".to_string(),
             command: run_cmd(),
@@ -1137,6 +1188,7 @@ fn fallback_inline_idempotent_on_repeated_failed_calls() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".to_string(),
             command: run_cmd(),
@@ -1203,6 +1255,7 @@ fn fallback_validation_rejects_both_task_and_inline() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let helper = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "helper".into(),
             command: run_cmd(),
@@ -1214,6 +1267,7 @@ fn fallback_validation_rejects_both_task_and_inline() {
         .unwrap();
     let err = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "bad".into(),
             command: run_cmd(),
@@ -1244,6 +1298,7 @@ fn fallback_validation_rejects_neither_task_nor_inline() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let err = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "bad".into(),
             command: run_cmd(),
@@ -1268,6 +1323,7 @@ fn create_rejects_unknown_reduce_input() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let err = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "R".into(),
             command: reduce_cmd(vec!["t-does-not-exist".into()]),
@@ -1289,6 +1345,7 @@ fn create_rejects_unknown_fallback_task() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let err = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1313,6 +1370,7 @@ fn fallback_inline_is_not_rejected_as_unknown_target() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let t = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1340,6 +1398,7 @@ fn reduce_waits_for_inputs_to_terminate_before_ready() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A (slow)".into(),
             command: run_cmd(),
@@ -1351,6 +1410,7 @@ fn reduce_waits_for_inputs_to_terminate_before_ready() {
         .unwrap();
     let r = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "R".into(),
             command: reduce_cmd(vec![a.id.clone()]),
@@ -1384,6 +1444,7 @@ fn reduce_becomes_ready_after_failed_input_not_skipped() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1395,6 +1456,7 @@ fn reduce_becomes_ready_after_failed_input_not_skipped() {
         .unwrap();
     let r = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "R".into(),
             command: reduce_cmd(vec![a.id.clone()]),
@@ -1432,6 +1494,7 @@ fn reduce_input_cycle_via_implicit_edge_is_detected() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1443,6 +1506,7 @@ fn reduce_input_cycle_via_implicit_edge_is_detected() {
         .unwrap();
     let r = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "R".into(),
             command: reduce_cmd(vec![a.id.clone()]),
@@ -1467,6 +1531,7 @@ fn legacy_dangling_fallback_target_leaves_downstream_waiting() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1478,6 +1543,7 @@ fn legacy_dangling_fallback_target_leaves_downstream_waiting() {
         .unwrap();
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".into(),
             command: run_cmd(),
@@ -1522,6 +1588,7 @@ fn delete_checked_rejects_when_referenced_by_depends_on() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1533,6 +1600,7 @@ fn delete_checked_rejects_when_referenced_by_depends_on() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".into(),
             command: run_cmd(),
@@ -1565,6 +1633,7 @@ fn delete_checked_rejects_when_referenced_by_fallback_task() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let fb = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "FB".into(),
             command: run_cmd(),
@@ -1576,6 +1645,7 @@ fn delete_checked_rejects_when_referenced_by_fallback_task() {
         .unwrap();
     let main = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "MAIN".into(),
             command: run_cmd(),
@@ -1610,6 +1680,7 @@ fn delete_checked_rejects_when_referenced_by_reduce_inputs() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let input = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "IN".into(),
             command: run_cmd(),
@@ -1621,6 +1692,7 @@ fn delete_checked_rejects_when_referenced_by_reduce_inputs() {
         .unwrap();
     let reducer = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "REDUCE".into(),
             command: reduce_cmd(vec![input.id.clone()]),
@@ -1652,6 +1724,7 @@ fn cascade_delete_removes_referencers_and_workspace_stays_creatable() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1663,6 +1736,7 @@ fn cascade_delete_removes_referencers_and_workspace_stays_creatable() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".into(),
             command: run_cmd(),
@@ -1691,6 +1765,7 @@ fn cascade_delete_removes_referencers_and_workspace_stays_creatable() {
 
     let c = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "C".into(),
             command: run_cmd(),
@@ -1709,6 +1784,7 @@ fn delete_checked_force_bypasses_reference_check_but_not_running() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1720,6 +1796,7 @@ fn delete_checked_force_bypasses_reference_check_but_not_running() {
         .unwrap();
     let b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".into(),
             command: run_cmd(),
@@ -1756,6 +1833,7 @@ fn delete_checked_rejects_running_regardless_of_cascade_or_force() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1794,6 +1872,7 @@ fn delete_checked_allows_waiting_ready_and_terminal_states() {
 
     let ready = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "READY".into(),
             command: run_cmd(),
@@ -1810,6 +1889,7 @@ fn delete_checked_allows_waiting_ready_and_terminal_states() {
 
     let input = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "IN".into(),
             command: run_cmd(),
@@ -1821,6 +1901,7 @@ fn delete_checked_allows_waiting_ready_and_terminal_states() {
         .unwrap();
     let waiting = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "WAIT".into(),
             command: reduce_cmd(vec![input.id.clone()]),
@@ -1837,6 +1918,7 @@ fn delete_checked_allows_waiting_ready_and_terminal_states() {
 
     let term = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "TERM".into(),
             command: run_cmd(),
@@ -1867,6 +1949,7 @@ fn plan_sweep_drains_entangled_waiting_reduce_graph() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let y = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "Y".into(),
             command: run_cmd(),
@@ -1879,6 +1962,7 @@ fn plan_sweep_drains_entangled_waiting_reduce_graph() {
     assert_eq!(y.state, TaskState::Ready);
     let x = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "X".into(),
             command: reduce_cmd(vec![y.id.clone()]),
@@ -1915,6 +1999,7 @@ fn plan_sweep_retains_task_referenced_from_outside_candidate_set() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "A".into(),
             command: run_cmd(),
@@ -1928,6 +2013,7 @@ fn plan_sweep_retains_task_referenced_from_outside_candidate_set() {
     // 집합 밖에서 A 를 참조하는 상황을 만든다.
     let _b = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "B".into(),
             command: run_cmd(),
@@ -1957,6 +2043,7 @@ fn plan_sweep_filters_by_state_name() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let ready = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "READY".into(),
             command: run_cmd(),
@@ -1968,6 +2055,7 @@ fn plan_sweep_filters_by_state_name() {
         .unwrap();
     let term = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "TERM".into(),
             command: run_cmd(),
@@ -2009,6 +2097,7 @@ fn dag_task(id: &str, depends_on: &[&str], created_at: u64) -> Task {
         on_failure: OnFailure::Abort,
         metadata: serde_json::Value::Null,
         reserved_for_fallback: false,
+        created_by_surface: None,
         contract: None,
         typed_result: None,
         graph_id: None,
@@ -2486,6 +2575,7 @@ fn list_reports_error_on_corrupt_task_entry() {
         let mut store = TaskStore::new(&mut mem, "_host", &seq);
         store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "a".to_string(),
                 command: run_cmd(),
@@ -2519,6 +2609,7 @@ fn revision_grows_with_each_write_of_the_record() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let t = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "a".to_string(),
             command: run_cmd(),
@@ -2540,6 +2631,7 @@ fn revision_grows_with_each_write_of_the_record() {
 fn a_restarted_sequence_does_not_reuse_a_stored_task_id() {
     let (_td, mut mem, seq) = fresh_store();
     let opts = |name: &str| TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.to_string(),
         command: run_cmd(),

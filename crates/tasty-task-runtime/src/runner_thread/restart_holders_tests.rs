@@ -40,6 +40,7 @@ fn running_holder(ctx: &RunnerContext, metadata: serde_json::Value) -> String {
         let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
         let t = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "semhold".into(),
                 command: TaskCommand::Run {

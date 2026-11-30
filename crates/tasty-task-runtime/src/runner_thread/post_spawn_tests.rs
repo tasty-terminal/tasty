@@ -52,6 +52,7 @@ fn fixture(faults: Faults) -> Fixture {
         let mut guard = memory.lock().unwrap();
         TaskStore::new(&mut *guard, HOST_OWNER, &ctx.agent_seq)
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "gpu".into(),
                 command: TaskCommand::Run {

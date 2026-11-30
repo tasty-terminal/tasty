@@ -59,6 +59,7 @@ fn v1_run(
     metadata: Value,
 ) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.into(),
         command: TaskCommand::Run {

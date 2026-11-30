@@ -83,6 +83,7 @@ fn each_run_gets_a_new_attempt_and_v1_tasks_get_none() {
 
     let v1 = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "v1".into(),
             command: TaskCommand::WaitBarrier {
@@ -403,6 +404,7 @@ fn a_lost_v1_result_leaves_the_task_unknown_and_its_dependents_waiting() {
     let (_td, mut mem, seq) = fresh();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let opts = |name: &str, depends_on: Vec<TaskId>| TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.into(),
         command: TaskCommand::WaitBarrier {

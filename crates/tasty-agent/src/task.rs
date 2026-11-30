@@ -327,6 +327,10 @@ pub struct Task {
     /// v2 task 가 실행 없이 Skipped 로 끝난 이유.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<SkipReason>,
+    /// 이 task 를 만든 surface. 생성 요청의 `caller_surface_id` 이며 인증된 신원이 아니다.
+    /// 값이 없던 요청과 필드가 생기기 전의 레코드는 `None` 이다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by_surface: Option<u32>,
 }
 
 impl Task {
@@ -448,7 +452,7 @@ pub use agent::{AgentLink, AgentSession};
 pub use attempt::{Completion, CompletionOutcome, CompletionReceipt, TaskAttempt};
 pub use binding::{InputBinding, InputMapping, InputSnapshot};
 pub use contract::{FailureCode, TaskContract, TypedResult};
-pub use dag::{DagStateCounts, DagSummary, group_tasks_into_dags};
+pub use dag::{DagStateCounts, DagSummary, dags_created_by, group_tasks_into_dags};
 pub use graph::*;
 pub use route::{RouteDecision, SkipReason, Transitions};
 pub use store::*;
@@ -488,3 +492,7 @@ mod dag_store_tests;
 #[cfg(test)]
 #[path = "task/agent_tests.rs"]
 mod agent_tests;
+
+#[cfg(test)]
+#[path = "task/creator_tests.rs"]
+mod creator_tests;

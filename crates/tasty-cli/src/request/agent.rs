@@ -433,6 +433,7 @@ fn build_task_create_params(
     if reserved_for_fallback {
         p["reserved_for_fallback"] = serde_json::Value::Bool(true);
     }
+    put_caller_surface(&mut p);
     if !warnings.is_empty() {
         p[super::CLI_WARNINGS_PARAMS_KEY] = serde_json::Value::Array(
             warnings
@@ -442,6 +443,13 @@ fn build_task_create_params(
         );
     }
     ("agent.task_create", p)
+}
+
+/// 작업을 만든 surface 로 기록되도록 호출한 surface(`TASTY_SURFACE_ID`)를 싣는다. 없으면 싣지 않는다.
+fn put_caller_surface(p: &mut serde_json::Value) {
+    if let Some(sid) = super::resolve_surface_id(None) {
+        p["caller_surface_id"] = serde_json::Value::from(sid);
+    }
 }
 
 /// `workspace_id` 필드를 가진 command 종류. 그래프 제출은 다른 종류의 command 에 이 키가
@@ -471,6 +479,7 @@ fn build_task_graph_params(
         }
     }
     let mut p = serde_json::json!({ "workspace_id": workspace_id, "graph": graph_val });
+    put_caller_surface(&mut p);
     if !warnings.is_empty() {
         p[super::CLI_WARNINGS_PARAMS_KEY] = serde_json::Value::Array(
             warnings

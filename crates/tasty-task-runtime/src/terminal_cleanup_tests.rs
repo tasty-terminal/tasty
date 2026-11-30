@@ -174,6 +174,7 @@ fn apply_delayed_continuations(f: &Fixture, stolen: bool, unknown: bool) {
             tx.task_create(
                 &scope,
                 tasty_agent::task::TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "unrelated".into(),
                     command: tasty_agent::TaskCommand::Custom {

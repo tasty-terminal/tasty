@@ -36,6 +36,8 @@ pub struct TaskCreateOpts {
     pub on_failure: OnFailure,
     pub metadata: serde_json::Value,
     pub now_ms: u64,
+    /// 만든 surface. [`Task::created_by_surface`] 로 저장한다.
+    pub created_by_surface: Option<u32>,
 }
 
 impl<'a> TaskStore<'a> {
@@ -214,6 +216,7 @@ impl<'a> TaskStore<'a> {
             on_failure,
             metadata,
             now_ms,
+            created_by_surface,
         } = opts;
         if contract.is_none() && matches!(command, TaskCommand::Agent { .. }) {
             return Err(AgentError::InvalidArgument(
@@ -289,6 +292,7 @@ impl<'a> TaskStore<'a> {
             on_failure,
             metadata,
             reserved_for_fallback: false,
+            created_by_surface,
             contract,
             typed_result: None,
             graph_id: None,

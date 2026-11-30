@@ -48,6 +48,10 @@ pub struct TaskGraphSpec {
     /// 재시작 뒤에도 이어서 실행돼야 하는가. 저장소가 영속이 아닐 때 활성화할지를 정한다.
     #[serde(default)]
     pub durability: GraphDurability,
+    /// 그래프를 제출한 surface. 그래프 JSON 으로는 받지 않고(모르는 키로 거절) 호스트가
+    /// 요청의 `caller_surface_id` 로 채운다. 그래프의 모든 task 에 [`Task::created_by_surface`] 로 남는다.
+    #[serde(skip)]
+    pub created_by_surface: Option<u32>,
 }
 
 /// 그래프가 요구하는 영속성.
@@ -209,6 +213,7 @@ impl TaskStore<'_> {
                 on_failure: t.on_failure,
                 metadata,
                 reserved_for_fallback: false,
+                created_by_surface: spec.created_by_surface,
                 contract: Some(TaskContract {
                     contract_version: spec.contract_version,
                     types: spec.types.clone(),

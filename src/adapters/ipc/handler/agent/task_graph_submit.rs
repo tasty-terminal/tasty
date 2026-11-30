@@ -71,10 +71,12 @@ fn submit(
     let Some(raw) = params.get("graph") else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'graph'");
     };
-    let spec = match TaskGraphSpec::from_json(raw) {
+    let mut spec = match TaskGraphSpec::from_json(raw) {
         Ok(spec) => spec,
         Err(e) => return agent_err_to_response(id, e),
     };
+    // 그래프를 제출한 surface 는 그래프 밖의 요청 파라미터로만 받는다(기록용 부가 정보).
+    spec.created_by_surface = crate::adapters::ipc::handler::caller_surface_id(params);
     let durability = spec.durability;
     let scope = engine.task_scope.clone();
     reply_task(

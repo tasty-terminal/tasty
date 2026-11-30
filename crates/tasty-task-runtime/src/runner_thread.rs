@@ -1236,6 +1236,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1308,6 +1309,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1364,6 +1366,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1435,6 +1438,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1468,6 +1472,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1539,6 +1544,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: ws,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1738,6 +1744,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Run {
@@ -1785,6 +1792,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Custom {
@@ -1847,6 +1855,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Custom {
@@ -1898,6 +1907,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Custom {
@@ -1955,6 +1965,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Custom {
@@ -2006,6 +2017,7 @@ mod tests {
         let (parent, child) = origin.with_store(|mem| {
             let mut store = TaskStore::new(mem, HOST_OWNER, origin.agent_seq.as_ref());
             let opts = |name: &str, depends_on| TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 7,
                 name: name.into(),
                 command: TaskCommand::Custom {
@@ -2064,6 +2076,7 @@ mod tests {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let t = store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: "t".into(),
                     command: TaskCommand::Custom {

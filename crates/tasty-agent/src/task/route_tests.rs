@@ -811,6 +811,7 @@ fn transitions_are_only_accepted_through_a_graph_submission() {
     let e = store
         .create_typed(
             TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "t".into(),
                 command: serde_json::from_value(custom()).unwrap(),

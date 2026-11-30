@@ -1,0 +1,135 @@
+//! `agent.task_create`·`agent.task_graph_submit` 이 요청의 `caller_surface_id` 를 만든 surface 로
+//! 남기고, `agent.dag_list` 가 그 값을 DAG 요약에 싣고 `created_by_surface` 로 고르는지 IPC 로 본다.
+
+use serde_json::{Value, json};
+use tasty_ipc::caller::CallerContext;
+
+use super::super::cli_entry_tests::test_core_builder;
+
+fn core() -> crate::app::services::AppServices {
+    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    test_core_builder()
+        .with_memory(memory)
+        .build()
+        .expect("core")
+}
+
+fn call(
+    core: &mut crate::app::services::AppServices,
+    method: &str,
+    params: Value,
+) -> tasty_ipc::protocol::JsonRpcResponse {
+    let (mut state, mut engine_session) = crate::state::tests::test_state();
+    let mut engine = engine_session.borrow_mut();
+    let req = tasty_ipc::protocol::JsonRpcRequest {
+        caller_agent_id: None,
+        response_timeout_ms: None,
+        idempotency_key: None,
+        session_token: None,
+        jsonrpc: "2.0".into(),
+        id: Some(json!(1)),
+        method: method.into(),
+        params,
+    };
+    super::super::handle_with_caller(core, &mut state, &mut engine, &req, &CallerContext::local())
+}
+
+fn ok(resp: tasty_ipc::protocol::JsonRpcResponse) -> Value {
+    resp.result
+        .unwrap_or_else(|| panic!("expected success: {:?}", resp.error))
+}
+
+fn create(core: &mut crate::app::services::AppServices, dag: &str, caller: Option<u32>) -> Value {
+    let mut params = json!({"workspace_id": 1, "name": dag,
+        "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+        "metadata": {"dag": dag}});
+    if let Some(c) = caller {
+        params["caller_surface_id"] = json!(c);
+    }
+    ok(call(core, "agent.task_create", params))
+}
+
+/// `(DAG id, created_by_surfaces)` 목록.
+fn dag_creators(
+    core: &mut crate::app::services::AppServices,
+    filter: Option<u32>,
+) -> Vec<(String, Value)> {
+    let mut params = json!({"workspace_id": 1});
+    if let Some(f) = filter {
+        params["created_by_surface"] = json!(f);
+    }
+    ok(call(core, "agent.dag_list", params))["dags"]
+        .as_array()
+        .expect("dags")
+        .iter()
+        .map(|d| {
+            (
+                d["id"].as_str().expect("id").to_string(),
+                d["created_by_surfaces"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn task_create_records_the_caller_surface_and_dag_list_reports_it() {
+    let mut core = core();
+    let made = create(&mut core, "mine", Some(7));
+    assert_eq!(made["created_by_surface"], json!(7));
+    let anonymous = create(&mut core, "anon", None);
+    assert!(anonymous.get("created_by_surface").is_none());
+
+    assert_eq!(
+        dag_creators(&mut core, None),
+        vec![
+            ("d:anon".to_string(), json!([])),
+            ("d:mine".to_string(), json!([7]))
+        ]
+    );
+    assert_eq!(
+        dag_creators(&mut core, Some(7)),
+        vec![("d:mine".to_string(), json!([7]))]
+    );
+    assert!(dag_creators(&mut core, Some(8)).is_empty());
+
+    let dag = ok(call(
+        &mut core,
+        "agent.dag_get",
+        json!({"workspace_id": 1, "id": "d:mine"}),
+    ));
+    assert_eq!(dag["dag"]["created_by_surfaces"], json!([7]));
+}
+
+#[test]
+fn task_graph_submit_records_the_caller_surface_on_every_task() {
+    let mut core = core();
+    let graph = json!({"contract_version": 2, "durability": "best_effort", "tasks": [
+        {"id": "g.a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+         "metadata": {"dag": "graph"}},
+        {"id": "g.b", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+         "depends_on": ["g.a"], "metadata": {"dag": "graph"}}]});
+    let submitted = ok(call(
+        &mut core,
+        "agent.task_graph_submit",
+        json!({"workspace_id": 1, "graph": graph, "caller_surface_id": 4}),
+    ));
+    for t in submitted["tasks"].as_array().expect("tasks") {
+        assert_eq!(t["created_by_surface"], json!(4), "{t}");
+    }
+    assert_eq!(
+        dag_creators(&mut core, Some(4)),
+        vec![("d:graph".to_string(), json!([4]))]
+    );
+}
+
+#[test]
+fn dag_list_rejects_a_malformed_creator_filter() {
+    let mut core = core();
+    let resp = call(
+        &mut core,
+        "agent.dag_list",
+        json!({"workspace_id": 1, "created_by_surface": "seven"}),
+    );
+    assert_eq!(resp.error.expect("error").code, -32602);
+}

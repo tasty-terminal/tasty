@@ -616,6 +616,7 @@ mod tests {
 
     fn summary(id: &str, rollup: &'static str, updated_at: u64) -> tasty_agent::DagSummary {
         tasty_agent::DagSummary {
+            created_by_surfaces: Vec::new(),
             id: id.to_string(),
             workspace_id: 1,
             name: id.to_string(),

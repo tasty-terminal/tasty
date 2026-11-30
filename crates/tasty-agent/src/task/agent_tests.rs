@@ -30,6 +30,7 @@ fn agent_cmd(provider: &str) -> TaskCommand {
 
 fn opts(command: TaskCommand) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: "review".into(),
         command,

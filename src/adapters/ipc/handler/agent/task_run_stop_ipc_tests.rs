@@ -121,6 +121,7 @@ fn stop_answers_while_the_runner_waits_for_the_main_thread_and_status_reports_th
         for i in 0..READY_TASKS {
             store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: format!("spawn-{i}"),
                     command: TaskCommand::Custom {
@@ -221,6 +222,7 @@ fn stop_on_a_crashed_runner_answers_stopped() {
         let mut store = TaskStore::new(&mut *guard, HOST_OWNER, &seq);
         store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "spawn".into(),
                 command: TaskCommand::Custom {

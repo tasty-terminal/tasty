@@ -38,6 +38,7 @@ fn task(command: TaskCommand, contract: Value) -> Task {
         on_failure: OnFailure::Abort,
         metadata: Value::Null,
         reserved_for_fallback: false,
+        created_by_surface: None,
         contract: Some(serde_json::from_value::<TaskContract>(contract).expect("contract")),
         typed_result: None,
         graph_id: None,

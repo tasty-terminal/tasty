@@ -705,6 +705,8 @@ DAG 는 영속 레코드가 아니라 `metadata.dag`(explicit, id `d:<값>`) 또
 (응답 `scope: "live_workspaces"`), 삭제된 workspace 에 남은 고아 task 는 열거하지
 않는다(그건 아래 "자동 GC" 의 몫). 도출 규칙과 응답 필드는
 [features/agent-collaboration](../features/agent-collaboration/index.md) 의 Task DAG 항목.
+`task-create`·`task-graph-submit` 은 `TASTY_SURFACE_ID` 를 `caller_surface_id` 로 실어 그 surface 를
+작업을 만든 surface 로 남긴다. 그 값은 `dag-list` 응답의 각 DAG 에 `created_by_surfaces` 로 보인다.
 
 한 workspace 안에서 무관한 그래프를 여럿 돌릴 때 그룹을 명시하려면 생성 시
 `metadata` 로 태깅한다:

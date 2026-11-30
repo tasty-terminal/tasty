@@ -89,6 +89,7 @@ fn two_task_chain_propagates_to_downstream() {
         let mut store = TaskStore::new(&mut mem, "_host", &seq);
         let a = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "a".into(),
                 command: run_cmd(),
@@ -100,6 +101,7 @@ fn two_task_chain_propagates_to_downstream() {
             .unwrap();
         let b = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "b".into(),
                 command: run_cmd(),
@@ -196,6 +198,7 @@ fn fallback_dispatched_between_the_two_creates_still_runs_eagerly() {
         let mut store = TaskStore::new(&mut mem, "_host", &seq);
         let fb = store
             .create_reserved_for_fallback(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "fallback".into(),
                 command: run_cmd(),
@@ -241,6 +244,7 @@ fn fallback_dispatched_between_the_two_creates_still_runs_eagerly() {
         let mut store = TaskStore::new(&mut mem, "_host", &seq);
         let main = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "main".into(),
                 command: run_cmd(),
@@ -302,6 +306,7 @@ fn fallback_reservation_survives_own_dependency_completing_before_main_exists() 
         let mut store = TaskStore::new(&mut mem, "_host", &seq);
         let x = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "x".into(),
                 command: run_cmd(),
@@ -313,6 +318,7 @@ fn fallback_reservation_survives_own_dependency_completing_before_main_exists() 
             .unwrap();
         let fb = store
             .create_reserved_for_fallback(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "fallback".into(),
                 command: run_cmd(),
@@ -368,6 +374,7 @@ fn fallback_reservation_survives_own_dependency_completing_before_main_exists() 
         let mut store = TaskStore::new(&mut mem, "_host", &seq);
         store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "main".into(),
                 command: run_cmd(),
@@ -610,6 +617,7 @@ fn semaphore_gated_dispatch_serializes_two_tasks() {
         let meta2 = serde_json::json!({ "semaphore": { "name": "g" } });
         let t1 = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "t1".into(),
                 command: run_cmd(),
@@ -621,6 +629,7 @@ fn semaphore_gated_dispatch_serializes_two_tasks() {
             .unwrap();
         let t2 = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "t2".into(),
                 command: run_cmd(),
@@ -802,6 +811,7 @@ fn wait_barrier_task_succeeds_after_signals() {
         let mut store = TaskStore::new(&mut *m, "_host", &seq);
         store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "wb".into(),
                 command: TaskCommand::WaitBarrier {
@@ -1007,6 +1017,7 @@ fn lease_gated_dispatch_serializes_two_tasks() {
         let meta2 = serde_json::json!({ "lease": { "resource": "file:/shared" } });
         let t1 = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "t1".into(),
                 command: run_cmd(),
@@ -1018,6 +1029,7 @@ fn lease_gated_dispatch_serializes_two_tasks() {
             .unwrap();
         let t2 = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "t2".into(),
                 command: run_cmd(),

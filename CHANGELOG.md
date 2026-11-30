@@ -30,6 +30,7 @@
 - **탐색기 칸이 권한 거부 화면을 보일 때 빈 자리를 우클릭해도 메뉴가 뜨지 않는다.** 전에는 상태 화면·툴바·상태줄·빈 사이드바를 우클릭하면 현재 폴더의 빈 영역 메뉴(새 폴더·새 파일·붙여넣기 등)가 열렸고, 그 행 대부분은 그 폴더에서 쓸 수 없었다. 사이드바 트리 항목·즐겨찾기·툴바 More 메뉴는 그대로 열린다. 원격(mirror) 탐색기도 같다.
 ### Added
 
+- **작업과 DAG에 그것을 만든 surface가 남는다.** `agent.task_create`·`agent.task_graph_submit`은 요청의 `caller_surface_id`를 작업의 `created_by_surface`에 남기고, `tasty agent task-create`·`task-graph-submit`은 `TASTY_SURFACE_ID`를 그 값으로 싣는다. `agent.dag_list`·`agent.dag_get`의 DAG 요약에는 소속 작업을 만든 surface 목록 `created_by_surfaces`가 실리고, `agent.dag_list`에 `created_by_surface`를 주면 그 surface가 만든 DAG만 나온다. 이 값은 호출자가 밝힌 부가 정보이며 인증된 신원이 아니다. 이 변경 전에 만든 작업에는 값이 없다.
 - **macOS hang 보고서의 `=== Load ===` 절이 값으로 채워진다.** `~/.tasty/crash-reports/hang-*.log`에 부하 평균, 프로세스·메인 스레드 CPU, 메인 스레드 실행 상태, 비자발 문맥 전환, major page fault, 메인 스레드 우선순위·nice·darwinbg 여부가 나오고, 스택 표본을 시작했으면 표본 파일 위치도 나온다. 전에는 창 상태와 워치독 폴링 간격을 뺀 줄이 `unavailable (not supported on this OS)`였다. 앱 실행 뒤 첫 hang 보고서와, 그 뒤 직전 시도부터 600초가 지난 보고서는 `/usr/bin/sample`로 모든 스레드의 스택을 2초 동안 떠서 보고서와 같은 이름의 `hang-<시각>.sample.txt`에 남긴다. 파일은 보고서보다 약 2초 늦게 생길 수 있다. 시도가 실패해도 그 시각부터 600초를 세며, 그 안의 다른 보고서에는 표본이 없다. 표본을 시작하지 못하면 `Stack sample` 줄에 이유가 `unavailable (…)`로 적힌다.
 - **debug 빌드의 `ui.state`가 뷰가 캐시된 탐색기 surface마다 목록 상태를 `explorer_load_states`로 돌려준다.** 값은 surface ID 문자열 키에 그 뷰가 마지막으로 맞춘 내부 탭의 `ok`·`loading`·`no_permission`·`error`이고, 화면에 그려졌음을 뜻하지는 않는다. 헤드리스 debug 빌드는 null이다. 권한 거부·읽기 오류 상태가 뷰에 반영된 뒤에 조작하는 시험이 읽는다.
 ### Changed

@@ -50,6 +50,7 @@ fn fixture_with_prefix(prefix: &str) -> Fixture {
         let mut store = TaskStore::new(mem, HOST_OWNER, scope.agent_seq());
         let task = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "parent".into(),
                 command: TaskCommand::Custom {
@@ -214,6 +215,7 @@ fn restart_recovers_a_lost_response_and_already_terminal_downstream_once() {
     let child = ctx.with_store(|mem| {
         TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "downstream must not execute".into(),
                 command: TaskCommand::Run {

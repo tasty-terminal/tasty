@@ -85,6 +85,7 @@ fn run_task(mem: &Arc<Mutex<dyn MemoryStorage>>, seq: &AtomicU64, pid_file: &Pat
     let mut store = TaskStore::new(&mut *guard, HOST_OWNER, seq);
     let t = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "family".into(),
             command: TaskCommand::Run {
@@ -280,6 +281,7 @@ fn a_reused_pid_is_neither_killed_nor_taken_for_the_run() {
         let mut store = TaskStore::new(&mut *guard, HOST_OWNER, ctx.agent_seq.as_ref());
         let t = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "other".into(),
                 command: TaskCommand::Run {
@@ -882,6 +884,7 @@ fn a_cascade_delete_is_refused_when_a_referencer_is_still_confirming_its_exit() 
         let mut guard = mem.lock().unwrap();
         TaskStore::new(&mut *guard, HOST_OWNER, scope.agent_seq())
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "down".into(),
                 command: TaskCommand::Run {

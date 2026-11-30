@@ -1212,6 +1212,36 @@ mod tests {
             Some(7)
         );
 
+        // 작업을 만드는 두 명령은 호출한 surface 를 만든 surface 로 싣는다. 읽기 명령은 싣지 않는다.
+        let creating = [
+            cmd_from(&[
+                "tasty",
+                "agent",
+                "task-create",
+                "--workspace-id",
+                "1",
+                "--name",
+                "t",
+                "--command",
+                r#"{"kind":"run","command":["true"]}"#,
+            ]),
+            cmd_from(&[
+                "tasty",
+                "agent",
+                "task-graph-submit",
+                "--workspace-id",
+                "1",
+                "--graph",
+                r#"{"contract_version":2,"tasks":[]}"#,
+            ]),
+        ];
+        for c in &creating {
+            let req = command_to_request(c);
+            assert_eq!(req.params["caller_surface_id"], 42, "{}", req.method);
+        }
+        let dag_list = command_to_request(&cmd_from(&["tasty", "agent", "dag-list"]));
+        assert!(dag_list.params.get("caller_surface_id").is_none());
+
         let hooks_no_filter = command_to_request(&cmd_from(&["tasty", "list", "hooks"]));
         assert_eq!(hooks_no_filter.method, "hook.list");
         assert!(
@@ -1233,6 +1263,14 @@ mod tests {
         env.unset();
         let req = command_to_request(&cmd);
         assert!(req.params.get("surface_id").is_some_and(|v| v.is_null()));
+        for c in &creating {
+            let req = command_to_request(c);
+            assert!(
+                req.params.get("caller_surface_id").is_none(),
+                "{}",
+                req.method
+            );
+        }
 
         let children = cmd_from(&["tasty", "terminal", "children"]);
         let req = command_to_request(&children);

@@ -27,6 +27,7 @@ fn custom_tasks(mem: &Arc<Mutex<dyn MemoryStorage>>, seq: &AtomicU64) {
     for i in 0..READY_TASKS {
         store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: format!("spawn-{i}"),
                 command: TaskCommand::Custom {

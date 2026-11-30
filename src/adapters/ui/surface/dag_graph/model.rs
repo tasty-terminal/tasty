@@ -696,6 +696,7 @@ mod tests {
             on_failure: OnFailure::Abort,
             metadata: serde_json::Value::Null,
             reserved_for_fallback: false,
+            created_by_surface: None,
             contract: None,
             typed_result: None,
             graph_id: None,
@@ -710,6 +711,7 @@ mod tests {
 
     fn summary() -> DagSummary {
         DagSummary {
+            created_by_surfaces: Vec::new(),
             id: "d:t".to_string(),
             workspace_id: 1,
             name: "t".to_string(),

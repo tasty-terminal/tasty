@@ -256,6 +256,10 @@ mod terminal_recovery_ipc_tests;
 #[cfg(test)]
 mod task_run_stop_ipc_tests;
 
+#[path = "agent/creator_ipc_tests.rs"]
+#[cfg(test)]
+mod creator_ipc_tests;
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

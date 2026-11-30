@@ -18,6 +18,7 @@ fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
 
 fn opts(name: &str, command: TaskCommand) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.to_string(),
         command,

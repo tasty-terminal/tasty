@@ -101,10 +101,10 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 | 메서드 | 역할과 제한 |
 |---|---|
 | `task_{create,list,get,cancel,retry,graph,reduce,run,delete,purge}` | 작업 생성·조회·실행·정리 |
-| `task_create` | `command.kind=custom`의 인라인 `poll.interval_ms`는 task별 조회 완료 뒤 최소 대기(ms, 기본500). `tasty agent task-create --command`도 같은 JSON을 받는다. 최초·복원 조회와 기한은 [조회 간격과 기한](../dev-guide/agent-runner.md#조회-간격과-기한)을 따른다. |
+| `task_create` | 요청의 `caller_surface_id`(부가 정보, 없거나 틀리면 무시)를 작업의 `created_by_surface` 로 남긴다. `task_graph_submit` 도 같은 값을 그래프의 모든 작업에 남긴다. `command.kind=custom`의 인라인 `poll.interval_ms`는 task별 조회 완료 뒤 최소 대기(ms, 기본500). `tasty agent task-create --command`도 같은 JSON을 받는다. 최초·복원 조회와 기한은 [조회 간격과 기한](../dev-guide/agent-runner.md#조회-간격과-기한)을 따른다. |
 | `task_run` | workspace 러너의 시작·중지·상태 조회. 호스트 재시작 후 자동으로 켜지지 않으므로 플러그인이 자기 workspace의 러너를 다시 시작할 수 있다. |
 | `barrier_*`, `semaphore_*`, `lease_*`, `rate_limit_*` | 작업 간 대기와 자원 사용 조정 |
-| `dag_{list,get}` | 작업을 DAG별로 묶어 조회 |
+| `dag_{list,get}` | 작업을 DAG별로 묶어 조회. DAG 요약의 `created_by_surfaces` 는 소속 작업을 만든 surface 목록이고, `dag_list` 에 `created_by_surface` 를 주면 그 surface 가 만든 DAG 만 낸다 |
 | `dag_report` | DAG 하나의 report(`id`·`workspace_id?`·`task?`·`attempt?`·`include_raw?`). task 마다 레코드에서 만든 자동 항목 `auto` 와 회차별 custom 기록 `attempts[].custom` 을 싣는다. retry 로 닫힌 회차는 그때 굳힌 자동 항목을 `attempts[].auto` 로 싣는다. 실패한 Run 회차도 `exit_code` 와 출력 꼬리(`raw`)를 싣는다. 표준 출력·오류는 `include_raw` 일 때만 싣는다. `attempt` 는 `task` 가 있어야 한다([agent-runner](../dev-guide/agent-runner.md#dag-report)) |
 | `task_graph_{validate,submit}` | v2 task 그래프를 한 번에 검증·제출. 검증 실패(task 1000 개 초과 포함)는 `-32602` 이고 `error.data.location` 에 그래프 안의 위치가 실리며 아무것도 저장하지 않는다. `submit` 은 모두 저장한 뒤 활성화한다. memory 대체 모드에서는 `durability: "best_effort"` 를 밝힌 그래프만 받는다. 활성화 뒤 readiness 반영 실패는 `-32603` 이고 `error.data` 에 `graph_id`·`possibly_active: true` 가 실린다([agent-runner](../dev-guide/agent-runner.md#그래프-제출)). task 의 `transitions` 로 성공한 출력에 따라 후속 task 를 고르며, 고른 경로는 task 의 `route` 에, 고르지 않아 끝난 이유는 `skip` 에 실린다([agent-runner](../dev-guide/agent-runner.md#전이-조건과-경로-선택)) |
 | `task_submit_result` | v2 `agent` task 의 지금 회차에 구조화 결과를 제출한다(`workspace_id`·`id`·`attempt_id`·`token`·`output`. `token` 은 지시에 실린 회차 토큰). 도착할 때 출력 타입으로 검사하고 턴이 끝날 때 결과로 확정하며, 응답 `final: false` 는 task 가 아직 끝나지 않았다는 뜻이다. 거절은 `-32018` 과 `error.data.reason`(`not_running`·`stale_attempt`·`conflict`·`turn_ended`·`not_the_session`·`wrong_token`). 세션 토큰으로 부른 agent 는 자기 세션의 task 에만 낼 수 있다([agent-runner](../dev-guide/agent-runner.md#agent-task)) |

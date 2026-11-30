@@ -247,6 +247,7 @@ fn persisted_handle_resumes_in_runner_without_redispatch_and_cancel_skips_poll()
         let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
         let task = store
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "resume".into(),
                 command: TaskCommand::Custom {

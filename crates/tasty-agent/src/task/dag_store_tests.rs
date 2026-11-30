@@ -29,6 +29,7 @@ fn opts(
     on_failure: OnFailure,
 ) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.to_string(),
         command,

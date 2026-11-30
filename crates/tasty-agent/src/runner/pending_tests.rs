@@ -47,6 +47,7 @@ fn running_task() -> Task {
         on_failure: OnFailure::default(),
         metadata: serde_json::Value::Null,
         reserved_for_fallback: false,
+        created_by_surface: None,
         contract: None,
         typed_result: None,
         graph_id: None,

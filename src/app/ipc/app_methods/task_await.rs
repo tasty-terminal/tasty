@@ -95,6 +95,7 @@ mod tests {
         workspace_id: u32,
     ) -> String {
         let opts = TaskCreateOpts {
+            created_by_surface: None,
             workspace_id,
             name: "t".to_string(),
             command: TaskCommand::Run {

@@ -23,6 +23,7 @@ fn task(id: &str, command: TaskCommand, contract: Option<TaskContract>) -> Task 
         on_failure: OnFailure::Abort,
         metadata: Value::Null,
         reserved_for_fallback: false,
+        created_by_surface: None,
         contract,
         typed_result: None,
         graph_id: None,

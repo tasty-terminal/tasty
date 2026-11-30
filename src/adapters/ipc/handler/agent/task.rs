@@ -72,6 +72,8 @@ pub fn handle_task_create(
     }
 
     let opts = TaskCreateOpts {
+        // 만든 surface 는 기록용 부가 정보다. 없거나 틀린 값이면 기록하지 않고 요청은 받는다.
+        created_by_surface: crate::adapters::ipc::handler::caller_surface_id(params),
         workspace_id,
         name,
         command,
@@ -607,6 +609,15 @@ pub fn handle_dag_list(
         .get("include_tasks")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    // 주면 그 surface 가 만든 task 가 있는 DAG 만 낸다.
+    let created_by = match crate::adapters::ipc::handler::params::optional_u32(
+        params,
+        "created_by_surface",
+        &id,
+    ) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
 
     let scope = engine.task_scope.clone();
     let workspaces = crate::app::task_completion::dag_workspaces(
@@ -622,6 +633,10 @@ pub fn handle_dag_list(
         params,
         move |tx| tx.dag_list(&scope, &workspaces),
         move |_, id, dags: Vec<tasty_agent::DagSummary>| {
+            let dags = match created_by {
+                Some(surface) => tasty_agent::dags_created_by(dags, surface),
+                None => dags,
+            };
             let rendered: Vec<Value> = dags
                 .iter()
                 .map(|d| dag_summary_json(d, include_tasks))
@@ -1217,6 +1232,7 @@ mod graph_edge_tests {
             on_failure: OnFailure::Abort,
             metadata: Value::Null,
             reserved_for_fallback: false,
+            created_by_surface: None,
             contract: None,
             typed_result: None,
             graph_id: None,
@@ -1519,6 +1535,7 @@ mod state_filter_tests {
             on_failure: OnFailure::Abort,
             metadata: Value::Null,
             reserved_for_fallback: false,
+            created_by_surface: None,
             contract: None,
             typed_result: None,
             graph_id: None,
@@ -1623,6 +1640,7 @@ mod purge_state_filter_tests {
         for name in ["a", "b"] {
             store
                 .create(TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: 1,
                     name: name.to_string(),
                     command: TaskCommand::Run {

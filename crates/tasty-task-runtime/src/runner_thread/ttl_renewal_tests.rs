@@ -50,6 +50,7 @@ fn sleeper_with(ctx: &RunnerContext, metadata: serde_json::Value) -> tasty_agent
     ctx.with_store(|mem| {
         TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
             .create(TaskCreateOpts {
+                created_by_surface: None,
                 workspace_id: 1,
                 name: "sleeper".into(),
                 command: TaskCommand::Run {
@@ -361,6 +362,7 @@ fn service(ctx: &RunnerContext) -> (crate::TaskService, crate::TaskScope) {
 
 fn create_opts(metadata: serde_json::Value, on_failure: OnFailure) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: "t".into(),
         command: TaskCommand::Run {

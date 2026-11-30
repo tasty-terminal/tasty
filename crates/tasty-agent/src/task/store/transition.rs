@@ -244,6 +244,8 @@ impl TaskStore<'_> {
             on_failure: spec.on_failure,
             metadata,
             now_ms,
+            // 실패한 task 를 대신하므로 같은 surface 가 만든 것으로 둔다.
+            created_by_surface: main_task.created_by_surface,
         };
         Ok(Some(self.create(opts)?))
     }

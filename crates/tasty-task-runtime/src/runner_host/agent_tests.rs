@@ -131,6 +131,7 @@ fn create_in(
         TaskStore::new(mem, HOST_OWNER, seq.as_ref())
             .create_typed(
                 TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: ws,
                     name: "review".into(),
                     command: TaskCommand::Agent {

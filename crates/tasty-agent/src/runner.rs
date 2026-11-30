@@ -630,6 +630,7 @@ mod tests {
             on_failure: Default::default(),
             metadata: Default::default(),
             reserved_for_fallback: false,
+            created_by_surface: None,
             contract: None,
             typed_result: None,
             graph_id: None,

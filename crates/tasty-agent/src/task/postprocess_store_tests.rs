@@ -596,6 +596,7 @@ fn every_running_typed_task_reports_a_phase() {
 
     let v1 = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "v1".into(),
             command: TaskCommand::WaitBarrier {

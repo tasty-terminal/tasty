@@ -28,7 +28,7 @@ pub use semaphore::{AcquireOutcome, ReleaseOutcome, Semaphore, SemaphoreHolder, 
 pub use task::{
     DagStateCounts, DagSummary, InlineFallbackSpec, OnFailure, PollSpec, PollSpecRef,
     ReducerStrategy, RouteDecision, SkipReason, Task, TaskCommand, TaskGraph, TaskId, TaskResult,
-    TaskState, TaskStore, group_tasks_into_dags,
+    TaskState, TaskStore, dags_created_by, group_tasks_into_dags,
 };
 
 /// 본 크레이트의 공용 에러.

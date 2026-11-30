@@ -47,6 +47,7 @@ fn task(marker: &std::path::Path) -> Task {
         on_failure: OnFailure::Abort,
         metadata: serde_json::json!({"semaphore": {"name": "gpu"}}),
         reserved_for_fallback: false,
+        created_by_surface: None,
         contract: None,
         typed_result: None,
         graph_id: None,

@@ -652,6 +652,7 @@ mod tests {
             .task_create(
                 engine.task_scope,
                 tasty_agent::task::TaskCreateOpts {
+                    created_by_surface: None,
                     workspace_id: ws,
                     name: "push-wait".to_string(),
                     command: TaskCommand::Run {

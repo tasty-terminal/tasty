@@ -319,6 +319,7 @@ fn a_staged_graph_never_becomes_ready_until_its_activation_record_exists() {
     assert_eq!(graph.evaluate_readiness(&"root".to_string()), None);
     let other = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "unrelated".into(),
             command: TaskCommand::Run {
@@ -426,6 +427,7 @@ fn v2_fallbacks_must_be_declared_typed_tasks() {
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let v1 = store
         .create(TaskCreateOpts {
+            created_by_surface: None,
             workspace_id: 1,
             name: "v1".into(),
             command: TaskCommand::Run {
@@ -762,6 +764,7 @@ fn a_wait_barrier_takes_its_name_from_exactly_one_place() {
 
     // v1 task 는 입력이 없으므로 이름이 반드시 있어야 한다.
     let v1 = store.create(TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: "w".into(),
         command: TaskCommand::WaitBarrier { name: None },

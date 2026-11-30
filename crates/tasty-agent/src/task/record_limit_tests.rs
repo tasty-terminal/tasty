@@ -20,6 +20,7 @@ fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
 
 fn custom(params: Value) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: "c".into(),
         command: TaskCommand::Custom {

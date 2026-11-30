@@ -14,6 +14,7 @@ fn contract(v: Value) -> TaskContract {
 
 fn opts(name: &str, command: TaskCommand) -> TaskCreateOpts {
     TaskCreateOpts {
+        created_by_surface: None,
         workspace_id: 1,
         name: name.into(),
         command,

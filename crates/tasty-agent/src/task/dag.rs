@@ -143,6 +143,17 @@ pub struct DagSummary {
     pub has_cycle: bool,
     /// 소속 task id 전부. `(created_at, id)` 오름차순.
     pub task_ids: Vec<TaskId>,
+    /// 소속 task 를 만든 surface([`Task::created_by_surface`])의 합집합. 오름차순·중복 없음.
+    /// 만든 surface 가 기록되지 않은 task 는 넣지 않는다.
+    pub created_by_surfaces: Vec<u32>,
+}
+
+/// `surface_id` 가 만든 task 를 하나라도 가진 DAG 만 남긴다. 받은 순서를 지킨다.
+/// 화면과 `agent.dag_list` 의 `created_by_surface` 조회가 같이 쓴다.
+pub fn dags_created_by(dags: Vec<DagSummary>, surface_id: u32) -> Vec<DagSummary> {
+    dags.into_iter()
+        .filter(|d| d.created_by_surfaces.binary_search(&surface_id).is_ok())
+        .collect()
 }
 
 /// `&[Task]` 를 DAG 그룹으로 쪼갠다. `TaskStore`/memory 에 의존하지 않는 순수 함수.
@@ -514,6 +525,12 @@ fn summarize(
         root_task_ids,
         has_cycle,
         task_ids: sorted.iter().map(|t| t.id.clone()).collect(),
+        created_by_surfaces: sorted
+            .iter()
+            .filter_map(|t| t.created_by_surface)
+            .collect::<BTreeSet<u32>>()
+            .into_iter()
+            .collect(),
     }
 }
 
