@@ -569,6 +569,9 @@ fn route_engine_handler(
         // terminal: child-terminal 관리와 점유 검사 (docs/dev-guide/attach-behavior.md)
         "terminal.tell" => terminal::handle_tell(engine, id, &request.params),
         "terminal.children" => terminal::handle_children(engine, id, &request.params),
+        "terminal.tree" => {
+            terminal::handle_tree(engine, id, &request.params, checked.open_surfaces())
+        }
         "terminal.parent" => terminal::handle_parent(engine, id, &request.params),
         "terminal.state" => terminal::handle_state(engine, id, &request.params),
         "terminal.respawn" => terminal::handle_respawn(engine, id, &request.params),

@@ -3,10 +3,12 @@
 //! 부모·자식 관계와 soft 점유를 함께 관리한다(docs/dev-guide/attach-behavior.md).
 
 mod fixed_input;
+mod tree;
 use crate::runtime::engine_access::{EngineMut, EngineRef};
 use fixed_input::respawn_options;
 pub(crate) use fixed_input::{input_response, prepare_input};
 use serde_json::{Value, json};
+pub(crate) use tree::handle_tree;
 
 use crate::core::state::child_liveness::ChildLiveness;
 use crate::runtime::child_terminal::{ChildEntry, ParentKey};
@@ -884,7 +886,7 @@ mod tests {
     fn engine() -> crate::runtime::engine_session::EngineSession {
         engine_with_extra(&[])
     }
-    fn engine_with_extra(ids: &[u32]) -> crate::runtime::engine_session::EngineSession {
+    pub(super) fn engine_with_extra(ids: &[u32]) -> crate::runtime::engine_session::EngineSession {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
         let mut events = vec![
             E::CategoryCreated {
@@ -921,7 +923,7 @@ mod tests {
         owner
     }
 
-    fn child(sid: u32, index: u32) -> ChildEntry {
+    pub(super) fn child(sid: u32, index: u32) -> ChildEntry {
         ChildEntry {
             child_surface_id: sid,
             index,
@@ -931,7 +933,7 @@ mod tests {
         }
     }
 
-    fn ok(resp: JsonRpcResponse) -> Value {
+    pub(super) fn ok(resp: JsonRpcResponse) -> Value {
         resp.result.expect("expected success result")
     }
 

@@ -18,6 +18,7 @@ mod tests;
 
 pub(crate) mod agent;
 
+pub(crate) mod child_graph;
 pub(crate) mod child_terminal;
 
 pub(crate) mod terminal_store;

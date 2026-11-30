@@ -335,6 +335,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ),
         ("terminal.tell", plugin(Mutate, &[TerminalWrite])),
         ("terminal.children", plugin(Read, &[SurfaceRead])),
+        ("terminal.tree", plugin(Read, &[SurfaceRead])),
         ("terminal.parent", plugin(Read, &[SurfaceRead])),
         ("terminal.state", plugin(Read, &[SurfaceRead])),
         (

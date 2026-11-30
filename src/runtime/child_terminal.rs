@@ -2,6 +2,7 @@
 mod data;
 mod effects;
 mod persistence;
+mod relations;
 #[cfg(test)]
 mod test_support;
 mod transport;
@@ -11,6 +12,7 @@ use data::RegistryData;
 #[cfg(test)]
 use data::read_file;
 pub use data::{ChildEntry, ReconcileSummary, now_epoch_ms};
+pub(crate) use relations::Relations;
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},

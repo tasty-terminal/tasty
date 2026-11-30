@@ -213,6 +213,7 @@ fn terminal_star_is_plugin_callable() {
         "terminal.spawn",
         "terminal.tell",
         "terminal.children",
+        "terminal.tree",
         "terminal.parent",
         "terminal.kill",
         "terminal.respawn",

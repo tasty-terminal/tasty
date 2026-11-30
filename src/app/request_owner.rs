@@ -25,7 +25,7 @@ fn ambiguous_parent_fallback_requires_surface(
 }
 
 /// External 부모는 어느 창에도 속하지 않으므로 창이 여럿이면 `workspace`로 창을 고르게 한다.
-/// 부모 생략 폴백이 없는 `terminal.children`도 포커스 창으로 새지 않도록 포함한다.
+/// 부모 생략 폴백이 없는 `terminal.children`·`terminal.tree`도 포커스 창으로 새지 않도록 포함한다.
 fn external_parent_requires_workspace(
     method: &str,
     main_window_count: usize,
@@ -36,6 +36,7 @@ fn external_parent_requires_workspace(
         && matches!(
             method,
             "terminal.children"
+                | "terminal.tree"
                 | "terminal.kill"
                 | "terminal.release"
                 | "terminal.respawn"
@@ -185,6 +186,7 @@ mod tests {
         let external = serde_json::json!({ "parent_external": "codex:t", "child": 0 });
         for method in [
             "terminal.children",
+            "terminal.tree",
             "terminal.kill",
             "terminal.release",
             "terminal.respawn",
