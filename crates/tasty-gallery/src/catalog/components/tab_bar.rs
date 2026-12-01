@@ -22,10 +22,13 @@ fn strip(ui: &mut egui::Ui, theme: &Theme) {
     let tab_w = theme.tab_width.value(); // 150
     let w = ui.available_width().min(theme.measure_xl.value());
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, bar_h), egui::Sense::hover());
-    let p = ui.painter_at(rect);
+    let strip_painter = ui.painter_at(rect);
+    // 탭과 +는 오른쪽 끝 두 칸(bar_h 씩)을 뺀 영역에만 그린다. 그 두 칸은 비워 둔다.
+    let content = rect.with_max_x((rect.max.x - bar_h * 2.0).max(rect.min.x));
+    let p = ui.painter_at(content);
 
-    p.rect_filled(rect, 0.0, egui::Color32::from(theme.bg_sidebar()));
-    p.hline(
+    strip_painter.rect_filled(rect, 0.0, egui::Color32::from(theme.bg_sidebar()));
+    strip_painter.hline(
         rect.x_range(),
         rect.max.y - theme.border_width.value() * 0.5,
         egui::Stroke::new(
@@ -73,13 +76,16 @@ fn strip(ui: &mut egui::Ui, theme: &Theme) {
 
     let icon = theme.icon_glyph_size_md.value();
     let plus_rect = egui::Rect::from_min_size(egui::pos2(x, rect.min.y), egui::vec2(bar_h, bar_h));
-    paint_icon(
-        ui,
-        PLUS,
-        plus_rect,
-        icon,
-        egui::Color32::from(theme.text_secondary()),
-    );
+    ui.scope(|ui| {
+        ui.set_clip_rect(content.intersect(ui.clip_rect()));
+        paint_icon(
+            ui,
+            PLUS,
+            plus_rect,
+            icon,
+            egui::Color32::from(theme.text_secondary()),
+        );
+    });
 }
 
 fn paint_icon(
