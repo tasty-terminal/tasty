@@ -48,6 +48,14 @@ Windows 유틸리티 시험은 전체 ID 비교·0 ID 거절·native 오류 전�
 교체와 삭제를 검사하며, IPC의 `port_file` 시험은 같은 포트 재공개 후 이전 세대가 새 파일을
 삭제하지 않는지 검사한다. Unix identity 조회는 IPC의 안전한 표준 메타데이터 API를 쓴다.
 
+연결 레코드의 Windows 권한 검사도 같은 경계를 쓴다. `tasty-utils::windows_private_file`이
+재분석 지점을 따르지 않는 열기(`FILE_FLAG_OPEN_REPARSE_POINT`·`FILE_FLAG_BACKUP_SEMANTICS`)와
+연 핸들의 소유자·DACL 조회를 안전한 API로 감싼다. 보안 설명자는 `GetKernelObjectSecurity`가
+8바이트 정렬 버퍼에 쓰고, 소유자·DACL·ACE 포인터는 모두 그 버퍼 안을 가리키므로 버퍼가 살아
+있는 동안만 읽는다. ACE는 형식과 크기를 확인한 뒤에만 허용 항목으로 읽는다. 현재 사용자 SID는
+프로세스 토큰 정보 버퍼에서 사본으로 옮기고 토큰 핸들은 drop에서 닫는다. 조회가 실패하면
+IPC는 레코드를 비공개가 아닌 것으로 거절한다.
+
 ### type-\* layer 의존 규약 (필수)
 
 `tasty-type-*` 는 **primitive/schema 레이어**다.

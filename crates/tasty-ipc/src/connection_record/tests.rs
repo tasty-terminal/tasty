@@ -103,6 +103,10 @@ fn the_token_stays_out_of_debug_and_errors() {
 }
 
 fn write_private(path: &Path, bytes: &[u8]) {
+    // Windows에는 0600이 없어, 라이브러리 게시로 보호된 DACL을 가진 파일을 먼저 만들고 내용만 바꾼다
+    // (덮어쓰기는 DACL을 그대로 둔다).
+    #[cfg(windows)]
+    drop(PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 1, path).unwrap());
     std::fs::write(path, bytes).unwrap();
     #[cfg(unix)]
     {
@@ -159,6 +163,40 @@ mod unix {
         .unwrap();
         assert!(matches!(
             read_record(&path),
+            Err(RecordReadError::Unsafe { .. })
+        ));
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::*;
+
+    /// Given 같은 내용의 레코드, When 라이브러리가 게시한 파일(현재 사용자만 허용하는 보호된 DACL)과
+    /// 폴더의 상속 권한으로 그냥 쓴 파일을 읽으면, Then 게시한 쪽만 읽히고 그냥 쓴 쪽은 Unsafe다.
+    #[test]
+    fn a_record_with_inherited_permissions_is_refused() {
+        let dir = private_dir();
+        let published = record_path_for(&dir.path().join("tasty.port"));
+        let identity = InstanceIdentity::issue().unwrap();
+        let record = PublishedRecord::publish(identity.clone(), 4242, &published).unwrap();
+        assert!(read_record(&published).is_ok());
+
+        let plain = dir.path().join("plain.record-v2");
+        std::fs::write(&plain, identity.record(4242).to_line()).unwrap();
+        assert!(matches!(
+            read_record(&plain),
+            Err(RecordReadError::Unsafe { .. })
+        ));
+        record.retire().unwrap();
+    }
+
+    /// Given 폴더, When 레코드로 읽으면, Then 연 핸들이 일반 파일이 아니어서 Unsafe다.
+    #[test]
+    fn a_directory_is_refused() {
+        let dir = private_dir();
+        assert!(matches!(
+            read_record(dir.path()),
             Err(RecordReadError::Unsafe { .. })
         ));
     }

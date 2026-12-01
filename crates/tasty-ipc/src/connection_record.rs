@@ -121,7 +121,8 @@ pub enum RecordReadError {
     /// 레코드 파일이 없다.
     #[error("connection record not found at {}", .path.display())]
     NotFound { path: PathBuf },
-    /// 링크이거나, 일반 파일이 아니거나, 다른 사용자 소유이거나, 권한이 0600보다 넓다.
+    /// 링크이거나, 일반 파일이 아니거나, 다른 사용자 소유이거나, 권한이 0600보다 넓다(Windows는
+    /// 현재 사용자만 허용하는 보호된 DACL이 아니다).
     #[error("connection record at {} is not a private regular file", .path.display())]
     Unsafe { path: PathBuf },
     /// 열거나 읽지 못했다.
@@ -136,8 +137,9 @@ pub enum RecordReadError {
 }
 
 /// 레코드 파일을 권한 계약대로 열어 읽는다. Unix는 링크를 따르지 않고 열어, 연 핸들로 일반 파일·
-/// 소유자(유효 uid)·권한(그룹·기타 비트 없음)을 본다. Windows는 링크(재분석 지점)와 일반 파일이
-/// 아닌 것만 거절한다. DACL 검사는 tasty-network에 공개 reader가 생기면 그쪽을 쓴다(NEEDS-REPO R5).
+/// 소유자(유효 uid)·권한(그룹·기타 비트 없음)을 본다. Windows는 재분석 지점을 따르지 않고 열어, 연
+/// 핸들로 재분석 지점·일반 파일 아님을 거절하고 소유자(현재 사용자 SID)와 DACL(보호됨, 현재 사용자의
+/// FullControl 항목 하나)을 본다. tasty-network에 공개 reader가 생기면 그쪽을 쓴다(NEEDS-REPO R5).
 pub fn read_record(path: &Path) -> Result<ConnectionRecord, RecordReadError> {
     let text = read_private(path)?;
     match ConnectionRecord::parse(&text) {
@@ -170,7 +172,7 @@ fn read_private(path: &Path) -> Result<String, RecordReadError> {
         }
     })?;
     let meta = file.metadata().map_err(io)?;
-    if !meta.is_file() || !owned_and_private(&meta) {
+    if !meta.is_file() || !owned_and_private(&file, &meta) {
         return Err(unsafe_file());
     }
     let mut bytes = Vec::new();
@@ -204,45 +206,51 @@ fn is_link_refusal(error: &std::io::Error) -> bool {
 }
 
 #[cfg(unix)]
-fn owned_and_private(meta: &std::fs::Metadata) -> bool {
+fn owned_and_private(_file: &std::fs::File, meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     meta.uid() == rustix::process::geteuid().as_raw() && meta.mode() & 0o077 == 0
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn open_private(path: &Path) -> std::io::Result<std::fs::File> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
+    use tasty_utils::windows_private_file as private;
+    let file = private::open_without_following(path)?;
+    let meta = file.metadata()?;
+    if private::is_reparse_point(&meta) || !meta.is_file() {
         return Err(std::io::Error::other(LinkRefused));
     }
-    std::fs::File::open(path)
+    Ok(file)
 }
 
-/// Windows에서 열기 전에 링크·일반 파일 아님을 거절했다는 표지.
-#[cfg(not(unix))]
+/// 연 핸들의 소유자가 현재 사용자이고 다른 주체에 권한이 없는지. 검사 자체가 실패해도 거절한다.
+#[cfg(windows)]
+fn owned_and_private(file: &std::fs::File, _meta: &std::fs::Metadata) -> bool {
+    tasty_utils::windows_private_file::is_owned_and_private(file).unwrap_or_else(|error| {
+        tracing::debug!(%error, "the security of a connection record could not be read");
+        false
+    })
+}
+
+/// Windows에서 연 핸들이 재분석 지점이거나 일반 파일이 아니어서 거절했다는 표지.
+#[cfg(windows)]
 #[derive(Debug)]
 struct LinkRefused;
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 impl std::fmt::Display for LinkRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("not a regular file")
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 impl std::error::Error for LinkRefused {}
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn is_link_refusal(error: &std::io::Error) -> bool {
     error
         .get_ref()
         .is_some_and(|inner| inner.is::<LinkRefused>())
-}
-
-#[cfg(not(unix))]
-fn owned_and_private(_meta: &std::fs::Metadata) -> bool {
-    true
 }
 
 #[cfg(test)]
