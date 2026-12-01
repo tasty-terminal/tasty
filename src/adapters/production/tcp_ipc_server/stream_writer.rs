@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::ipc::stream::StreamTag;
-use tasty_ipc::remote_link::{ChannelWriter, EndReason};
+use tasty_ipc::remote_link::{ChannelWriter, EndReason, Finish};
 
 impl TcpIpcServer {
     /// 서버가 끝내는 연결의 프레임. client는 Detach와 그보다 먼저 오는 `force_detached` Control
@@ -76,8 +76,11 @@ impl TcpIpcServer {
     }
 
     /// writer가 끝나면 이 연결은 더 쓸 수 없으므로 채널을 닫는다.
-    /// 끝내는 프레임을 끝까지 쓴 연결은 쓰기 쪽만 닫는다. client가 통지를 다 읽은 뒤 EOF를 보고,
-    /// 읽기 쪽은 `run_stream_read_loop`가 그 뒤 첫 프레임이나 client의 EOF에서 끝낸다.
+    /// 끝내는 프레임을 끝까지 쓴 연결은 라이브러리 종료 순서(`ChannelWriter::finish`)를 따른다. 쓰기
+    /// 쪽을 먼저 닫아 client가 통지를 다 읽은 뒤 EOF를 보게 하고, 읽기 쪽은 `run_stream_read_loop`가
+    /// 그 뒤 첫 프레임이나 client의 EOF에서 끝낸다. client가 닫지 않고 Ping만 보내면 라이브러리
+    /// reader가 Ping을 걸러 읽기 루프가 깨어나지 못하므로, drain 상한이 지나면 링크를 양방향으로 닫아
+    /// 읽기 스레드와 연결 슬롯을 회수한다.
     /// 그 밖의 연결(sink 해제, 끝내는 프레임을 포함한 송신 실패)은 링크를 양방향으로 닫는다. 막힌
     /// 읽기도 깨워야 client가 EOF를 보고 읽기 루프도 끝난다(Windows의 진행 중 I/O 취소 포함).
     pub(super) fn close_after_writer(
@@ -86,8 +89,10 @@ impl TcpIpcServer {
         wrote_ending: bool,
     ) {
         if wrote_ending {
-            if let Err(e) = w.half_close() {
-                tracing::debug!("stream client {client_id}: 쓰기 쪽 닫기 실패: {e}");
+            if let Finish::DrainCapReached { .. } = w.finish() {
+                tracing::debug!(
+                    "stream client {client_id}: 통지 뒤 drain 상한 안에 읽기가 끝나지 않아 양쪽을 닫았다"
+                );
             }
         } else {
             w.closer().force_close(EndReason::Forced);

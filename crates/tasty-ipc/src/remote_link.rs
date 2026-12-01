@@ -17,9 +17,10 @@ pub use tasty_net_identity::{DeviceKey, IdentityError};
 pub use tasty_net_transport::{
     AcceptConfig, Accepted, AttachRequest, AttemptCancel, BulkChannel, BulkRequest, ChannelReader,
     ChannelWriter, ConnectError, Connection, DialAuth, DialConfig, DomainAccept, DomainPolicy,
-    DomainReject, EndReason, Endpoint, EndpointHandle, HandshakeError, Holder, Link, LinkCloser,
-    LinkTimeouts, PROTO, PeerInfo, RawChannel, ReadError, RejectReason, STREAM_OPEN_METHOD,
-    TooOldEvidence, accept_handshake, dial_handshake, dial_request, domain_code,
+    DomainReject, EndReason, Endpoint, EndpointHandle, Finish, HandshakeError, Holder, Link,
+    LinkCloser, LinkTimeouts, PROTO, PeerInfo, RawChannel, ReadError, RejectReason,
+    STREAM_OPEN_METHOD, TooOldEvidence, accept_handshake, dial_handshake, dial_request,
+    domain_code,
 };
 pub use tasty_net_transport::{
     ChannelConfig, HeartbeatPolicy, LEGACY_PROTOCOL_ERROR, MAX_HANDSHAKE_LINE, read_first_line,

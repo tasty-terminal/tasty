@@ -224,11 +224,81 @@ fn the_read_loop_ends_on_the_first_frame_after_the_server_ended_the_connection()
     assert!(inbound_rx.try_recv().is_err());
 }
 
+/// Given 서버가 끝내는 프레임(force_detached·Detach)을 보낸 연결, When client가 닫지 않고 Ping만 계속
+/// 보내면, Then 라이브러리 reader가 Ping을 걸러도 drain 상한 뒤 링크가 닫혀 읽기 루프와 writer가 끝난다.
+/// 서버 읽기 기한(60초)으로는 끝나지 않는다(Ping이 기한을 새로 연다).
+#[test]
+fn a_client_that_only_pings_after_the_server_ended_still_frees_the_reader() {
+    let (mut client, mut server_reader, server) = sockets();
+    let hub = StreamHub::new();
+    let rx = hub.register(5);
+    for frame in [
+        StreamFrame::new(
+            StreamTag::Control,
+            br#"{"event":"force_detached","reason":"force_detach"}"#.to_vec(),
+        ),
+        StreamFrame::new(StreamTag::Detach, vec![]),
+    ] {
+        assert_eq!(hub.push(5, frame), PushResult::Sent);
+    }
+    let (inbound_tx, inbound_rx) = mpsc::channel();
+    let ctx = StreamContext {
+        hub: hub.clone(),
+        inbound_tx,
+        waker: Arc::new(|| {}),
+        heartbeat_timeout: Default::default(),
+    };
+    let server_ending = Arc::new(AtomicBool::new(false));
+    let end = StreamReadEnd {
+        client_id: 5,
+        peer: None,
+        read_timeout: Duration::from_secs(60),
+        server_ending: server_ending.clone(),
+    };
+    let (read_done_tx, read_done) = mpsc::channel();
+    let reading = std::thread::spawn(move || {
+        TcpIpcServer::run_stream_read_loop(&ctx, &end, &mut server_reader);
+        drop(server_reader);
+        read_done_tx.send(()).unwrap();
+    });
+    let writer = TcpIpcServer::spawn_stream_write_thread(server, rx, 5, server_ending);
+    assert_eq!(
+        stream::read_frame(&mut client).unwrap().tag,
+        StreamTag::Control
+    );
+    assert_eq!(
+        stream::read_frame(&mut client).unwrap().tag,
+        StreamTag::Detach
+    );
+    // client는 닫지 않고 Ping만 보낸다. 링크가 닫히면 쓰기가 실패해 멈춘다.
+    let pinging = std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(10) {
+            if stream::write_frame(&mut client, StreamTag::Ping, &[]).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    // drain 상한(2초) 뒤 닫힌다. 여유를 두되 서버 읽기 기한(60초)보다 훨씬 이르다.
+    read_done
+        .recv_timeout(Duration::from_secs(6))
+        .expect("the read loop ended while the client kept pinging");
+    writer.join().unwrap();
+    reading.join().unwrap();
+    pinging.join().unwrap();
+    assert!(
+        inbound_rx.try_recv().is_err(),
+        "a Ping reached the main loop"
+    );
+}
+
 /// 강제 끊김을 실제 writer와 소켓으로 끝까지 잰다. 읽기 스레드가 채널의 읽기 반쪽을 들고 있고,
 /// 연결 정리(`finish_stream_connection`의 `unregister`)가 writer보다 먼저 와도
 /// 통지를 넣었다고 답한 연결은 그 통지를 소켓에 쓰고, 못 넣은 연결은 곧바로 닫혀야 한다.
 /// `blocked_reader`면 writer를 돌리기 전에 서버 읽기 반쪽에서 읽기를 걸어 둔다([`BlockedRead`]).
-/// 양쪽을 닫는 경로에서만 쓴다. 쓰기 쪽만 닫는 경로는 읽기 쪽을 열어 두므로 그 읽기가 기한까지 남는다.
+/// 곧바로 양쪽을 닫는 경로에서만 쓴다. 쓰기 쪽부터 닫는 경로는 drain 상한(2초)까지 읽기 쪽을 열어 두므로
+/// 깨움 판정(2초 안)에 맞지 않는다.
 /// 돌려주는 값은 응답의 `notified`, client가 받은 태그, client 읽기가 끝난 오류, 걸어 둔 읽기,
 /// 읽기 스레드가 들고 있는 읽기 반쪽(걸어 두지 않았을 때), 그리고 아직 열어 둔 client 소켓이다.
 fn force_detach_over_a_socket(
