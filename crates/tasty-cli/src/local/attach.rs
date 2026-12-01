@@ -134,6 +134,23 @@ fn explain_ssh_failure(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
+/// 터널을 연 뒤 링크 handshake가 실패했을 때 다시 걸지. 재연결이 켜져 있고 라이브러리 분류가 일시
+/// 실패(상대 busy·시간 초과·채널 닫힘 등)일 때만이다. 영구 거절(토큰·서명·자기 자신 등)과 링크가
+/// 아닌 오류는 그대로 돌려준다. GUI 재연결과 같은 라이브러리 분류([`LinkError::is_retryable`])다.
+fn retries_link_failure(reconnect: bool, error: &anyhow::Error) -> bool {
+    reconnect && remote_link::link_error(error).is_some_and(LinkError::is_retryable)
+}
+
+/// 다시 걸 링크 실패를 알리고 터널을 놓은 뒤 백오프만큼 기다린다.
+fn wait_after_link_failure(point: AttachPoint, error: &anyhow::Error, backoff: &mut Backoff) {
+    crate::out::errln!(
+        "{}",
+        tasty_i18n::t_fmt("cli.attach.tunnel_failed_retry", &error.to_string())
+    );
+    drop(point);
+    backoff.sleep();
+}
+
 /// SSH로 원격 Tasty에 첫 채널까지 연다. 판이 맞지 않으면 [`exit_incompatible`]로 끝낸다. 다시 걸어도
 /// 같은 실패(포트 발견과 터널의 대상 불일치·자기 자신)와 재연결을 끈 실패는 오류로 돌려준다. 다시 걸
 /// 실패는 안내를 쓰고 백오프 뒤 `None`이다.
@@ -398,6 +415,10 @@ pub fn run_attach_ssh(
                 drop(point);
                 exit_incompatible();
             }
+            Err(e) if retries_link_failure(reconnect, &e) => {
+                wait_after_link_failure(point, &e, &mut backoff);
+                continue;
+            }
             Err(e) => return Err(explain_ssh_failure(e)),
         };
         match attached {
@@ -560,6 +581,10 @@ pub fn run_attach_workspace_ssh(
                 Err(e) if remote_link::is_incompatible(&e) => {
                     drop(point);
                     exit_incompatible();
+                }
+                Err(e) if retries_link_failure(reconnect, &e) => {
+                    wait_after_link_failure(point, &e, &mut backoff);
+                    continue;
                 }
                 Err(e) => return Err(explain_ssh_failure(e)),
             };
@@ -1107,6 +1132,31 @@ fn decode_escapes(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::decode_escapes;
+
+    /// SSH attach 루프가 링크 handshake 실패를 다시 걸지: 일시 거절(busy)은 재연결이 켜져 있을 때만
+    /// 다시 걸고, 영구 거절(틀린 토큰)과 링크가 아닌 오류는 재연결이 켜져 있어도 끝낸다.
+    #[test]
+    fn only_a_passing_link_refusal_is_tried_again() {
+        use super::retries_link_failure;
+        use tasty_ipc::remote_link::{HandshakeError, LinkError, RejectReason};
+        let refused = |reason| {
+            anyhow::Error::new(LinkError::from(HandshakeError::Rejected {
+                reason,
+                error: String::new(),
+                ext: None,
+            }))
+        };
+        assert!(retries_link_failure(true, &refused(RejectReason::Busy)));
+        assert!(!retries_link_failure(false, &refused(RejectReason::Busy)));
+        assert!(!retries_link_failure(
+            true,
+            &refused(RejectReason::TokenInvalid)
+        ));
+        assert!(!retries_link_failure(
+            true,
+            &anyhow::anyhow!("not a link failure")
+        ));
+    }
 
     #[test]
     fn decode_basic_escapes() {
