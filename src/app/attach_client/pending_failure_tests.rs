@@ -47,6 +47,7 @@ fn target() -> PendingMirrorInstall {
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
         resolve_attempt: None,
+        endpoint_port: None,
     }
 }
 
@@ -104,7 +105,8 @@ fn a_reconnect_refused_as_a_chain_disconnects_at_once() {
 }
 
 /// Given 저장 행의 연결 대기, When handshake가 상대를 이 인스턴스 자신으로 판정해 실패하면, Then
-/// `remote.refusals`에 그 시도의 SSH 너머 거절이 남는다. 체인 거절은 기록을 남기지 않는 것이 대조다.
+/// `remote.refusals`에 그 시도의 SSH 너머 거절이 남는다(큐에 넣은 끝점이 SSH 경로). 체인 거절은 기록을
+/// 남기지 않는 것이 대조다.
 #[test]
 fn a_self_attach_failure_is_recorded_as_a_refusal_over_ssh() {
     if crate::test_support::rerun_alone(
@@ -116,7 +118,10 @@ fn a_self_attach_failure_is_recorded_as_a_refusal_over_ssh() {
     let _home = crate::test_support::IsolatedHome::new();
     let event_loop = event_loop();
     let mut app = app_on(&event_loop);
-    let target = target();
+    let target = PendingMirrorInstall {
+        endpoint_port: Some(tasty_remote::transport::SSH_ENDPOINT_PORT),
+        ..target()
+    };
     let itself = anyhow::anyhow!("the peer is this instance");
     let self_error = tasty_remote::transport::self_attach_message(&itself);
     let mut attempts = Vec::new();

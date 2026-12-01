@@ -1,4 +1,4 @@
-//! SSH 너머 자기 자신 거절이 요청이 받은 시도 번호로 남는지 실제 `App` 으로 잰다. 새 프로세스에서 혼자 돈다.
+//! handshake 의 자기 자신 거절이 요청이 받은 시도 번호와 실제 경로로 남는지 실제 `App` 으로 잰다. 새 프로세스에서 혼자 돈다.
 
 use super::attach_peer::serve_self_in_home;
 use super::force_detach_result_tests::reconnecting_app;
@@ -6,11 +6,12 @@ use super::test_rig::{ROW, binding, event_loop};
 use std::time::{Duration, Instant};
 use tasty_remote::outbound::AutoAttachOutcome;
 use tasty_remote::refusal::AttachRefusal;
-use tasty_remote::transport::{AttachEndpoint, SSH_ENDPOINT_PORT};
+use tasty_remote::transport::AttachEndpoint;
 use tasty_utils::test_wait::holds_by;
 
 /// Given 해석 시도의 결과로 연결 큐가 자기 시도 번호를 따로 발급한 연결, When 상대가 handshake 에서 이
-/// 인스턴스 자신으로 판정되면, Then `remote.refusals` 의 기록은 큐의 번호가 아니라 해석 시도의 번호다.
+/// 인스턴스 자신으로 판정되면, Then `remote.refusals` 의 기록은 큐의 번호가 아니라 해석 시도의 번호이고,
+/// 포트·경로는 큐에 넣은 끝점의 것(직접 포트, SSH 아님)이다.
 /// 시험 장치에는 View 가 없어 첫 연결 대상은 낡은 것이 되므로 재연결 대상으로 잰다.
 #[test]
 fn a_self_refusal_keeps_the_attempt_the_request_was_answered_with() {
@@ -73,8 +74,8 @@ fn a_self_refusal_keeps_the_attempt_the_request_was_answered_with() {
             attempt: answered,
             row_workspace: Some(ROW),
             remote_workspace: binding().remote_workspace,
-            port: SSH_ENDPOINT_PORT,
-            via_ssh: true,
+            port: address.port,
+            via_ssh: false,
             reconnect: true,
         }]
     );

@@ -45,6 +45,10 @@ pub(crate) struct PendingMirrorInstall {
     /// 번호를 따로 발급하므로, 거절 기록은 요청이 받은 이 번호로 남긴다. 해석 없이 바로 큐에 넣은
     /// 연결은 None이고, 그때는 큐의 시도 번호를 쓴다.
     pub resolve_attempt: Option<u64>,
+    /// 연결을 큐에 넣을 때의 끝점 포트([`tasty_remote::transport::AttachEndpoint::port`]). 직접 포트면 건
+    /// 포트, SSH 경로면 [`tasty_remote::transport::SSH_ENDPOINT_PORT`]다. handshake 자기 거절 기록의
+    /// `port`·`via_ssh`를 실제로 간 경로로 남긴다. 큐에 넣기 전에는 None이다.
+    pub endpoint_port: Option<u16>,
 }
 
 impl PendingMirrorInstall {
@@ -183,6 +187,7 @@ impl App {
             explicit: false,
             manual: None,
             resolve_attempt: None,
+            endpoint_port: None,
         })
     }
     pub(crate) fn mirror_install_target_is_current(&self, target: &PendingMirrorInstall) -> bool {
@@ -476,10 +481,12 @@ impl App {
         self.state
             .mirror_attempts
             .cancel_connection(ticket, &mut self.remote);
-        // SSH 너머의 자기 자신은 handshake가 판정한다. 거절을 IPC(`remote.refusals`)로 조회할 수 있게 남긴다.
+        // SSH 너머나 다른 로컬 포트로 닿은 자기 자신은 handshake가 판정한다. 거절을 IPC(`remote.refusals`)로
+        // 조회할 수 있게, 큐에 넣은 끝점의 포트·경로로 남긴다.
         if tasty_remote::transport::attach_rejection_reason(&error)
             == Some(tasty_remote::transport::REJECTED_SELF)
-            && let (Some(attempt), Some(remote_workspace)) = (attempt, target.remote_workspace)
+            && let (Some(attempt), Some(remote_workspace), Some(port)) =
+                (attempt, target.remote_workspace, target.endpoint_port)
         {
             self.remote
                 .refusals
@@ -487,8 +494,8 @@ impl App {
                     attempt,
                     row_workspace: target.row,
                     remote_workspace,
-                    port: tasty_remote::transport::SSH_ENDPOINT_PORT,
-                    via_ssh: true,
+                    port,
+                    via_ssh: port == tasty_remote::transport::SSH_ENDPOINT_PORT,
                     reconnect: target.reconnect.is_some(),
                 });
         }
@@ -575,6 +582,7 @@ pub(super) fn queue_on(
     heartbeat_timeout: std::time::Duration,
 ) -> anyhow::Result<()> {
     target.remote_workspace = Some(connection.workspace);
+    target.endpoint_port = Some(connection.port);
     attempts.supersede_connections(&target, remote);
     attempts.supersede_manual(&target, remote);
     let ticket = remote

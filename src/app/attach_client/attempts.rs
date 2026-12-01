@@ -146,6 +146,7 @@ mod tests {
             remote_workspace: None,
             manual: None,
             resolve_attempt: None,
+            endpoint_port: None,
         }
     }
 
