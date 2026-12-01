@@ -951,6 +951,91 @@ mod tests {
         actions
     }
 
+    /// 줄 가운데의 `x`를 `button`으로 누르고 떼어 나온 동작을 돌려준다.
+    fn press_strip_at(
+        pane: &PaneTabBarView,
+        x: f32,
+        button: egui::PointerButton,
+    ) -> Vec<TabBarAction> {
+        let ctx = egui::Context::default();
+        let theme = test_theme();
+        let kb = crate::settings::KeybindingSettings::default();
+        let panes = vec![pane.clone()];
+        let pos = egui::pos2(x, theme.tab_bar_height.value() / 2.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let frames = [
+            vec![egui::Event::PointerMoved(pos)],
+            vec![egui::Event::PointerMoved(pos)],
+            vec![press(true)],
+            vec![press(false)],
+        ];
+        let mut actions = Vec::new();
+        for events in frames {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            drop(ctx.run(input, |ctx| {
+                let props = PaneTabBarsProps {
+                    theme: &theme,
+                    kb: &kb,
+                    panes: &panes,
+                    scale_factor: 1.0,
+                    tab_width: 160.0,
+                    tab_font_size: 12.0,
+                    active_tab_indicator: crate::settings::ActiveTabIndicator::default(),
+                    drag: None,
+                    switch_overlay_pane: None,
+                    native_content: &[],
+                };
+                actions.extend(draw_pane_tab_bars_view(ctx, &props).actions);
+            }));
+        }
+        actions
+    }
+
+    /// 폭 400인 비포커스 pane 의 오른쪽 끝 두 칸(28씩) 각각의 가운데 x.
+    const EMPTY_SLOT_XS: [f32; 2] = [400.0 - 28.0 - 14.0, 400.0 - 14.0];
+
+    /// 비워 둔 오른쪽 두 칸의 좌클릭은 탭 줄의 다른 빈 곳처럼 탭 전환 없이 그 pane 으로 포커스를 옮긴다.
+    #[test]
+    fn a_left_click_on_an_empty_right_slot_focuses_the_pane() {
+        let pane = mk_pane_w(7, &["server"], 0, false, 400.0);
+        for x in EMPTY_SLOT_XS {
+            let actions = press_strip_at(&pane, x, egui::PointerButton::Primary);
+            assert!(
+                actions.contains(&TabBarAction::FocusPane { pane_id: 7 }),
+                "x={x}: {actions:?}"
+            );
+            assert!(
+                !actions
+                    .iter()
+                    .any(|a| matches!(a, TabBarAction::SwitchTab { .. })),
+                "x={x}: 탭은 바뀌지 않는다 {actions:?}"
+            );
+        }
+    }
+
+    /// 비워 둔 오른쪽 두 칸의 우클릭은 탭 줄의 다른 빈 곳처럼 그 pane 의 메뉴를 연다.
+    #[test]
+    fn a_right_click_on_an_empty_right_slot_opens_the_pane_menu() {
+        let pane = mk_pane_w(7, &["server"], 0, false, 400.0);
+        for x in EMPTY_SLOT_XS {
+            let actions = press_strip_at(&pane, x, egui::PointerButton::Secondary);
+            assert!(
+                actions
+                    .iter()
+                    .any(|a| matches!(a, TabBarAction::OpenPaneContextMenu { pane_id: 7, .. })),
+                "x={x}: {actions:?}"
+            );
+        }
+    }
+
     fn marker_pane(kind: tasty_ui_widgets::HtmlScriptMarkerKind) -> PaneTabBarView {
         let mut pane = mk_pane(1, &["page", "b"], 1, true);
         pane.tab_html_script_marker[0] = Some(TabScriptMarker {

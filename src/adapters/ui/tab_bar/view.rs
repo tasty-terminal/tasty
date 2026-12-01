@@ -148,23 +148,7 @@ pub fn draw_pane_tab_bars_view(
                             egui::vec2(viewport_w, bar_h),
                             super::POINTER_CLICK,
                         );
-                        if viewport_resp.secondary_clicked() && info.draft_pane.is_none() {
-                            output.actions.push(TabBarAction::OpenPaneContextMenu {
-                                pane_id: info.pane_id,
-                                pos: viewport_resp.interact_pointer_pos().unwrap_or_default(),
-                            });
-                            ui.painter().rect_stroke(
-                                clip_rect,
-                                0.0,
-                                egui::Stroke::new(th.focus_ring_width.value(), th.accent_success()),
-                                egui::StrokeKind::Inside,
-                            );
-                        } else if viewport_resp.clicked() {
-                            // 빈 영역 클릭은 탭 전환 없이 pane 포커스만 바꾼다.
-                            output.actions.push(TabBarAction::FocusPane {
-                                pane_id: info.pane_id,
-                            });
-                        }
+                        empty_area_press(ui, th, info, &viewport_resp, clip_rect, &mut output);
 
                         let painter = ui.painter().with_clip_rect(clip_rect);
                         let mut x = clip_start_x - scroll;
@@ -284,8 +268,13 @@ pub fn draw_pane_tab_bars_view(
                             }
                         }
 
-                        // 오른쪽 끝 두 칸은 버튼 없이 비워 둔다. 폭은 `strip_geometry`가 뺀 값과 같다.
-                        ui.allocate_space(egui::vec2(icon_btn_w * 2.0, bar_h));
+                        // 오른쪽 끝 두 칸은 버튼 없이 비워 둔다. 폭은 `strip_geometry`가 뺀 값과 같고, 누름은
+                        // 탭 줄의 다른 빈 곳과 같다.
+                        let (slots, slots_resp) = ui.allocate_exact_size(
+                            egui::vec2(icon_btn_w * 2.0, bar_h),
+                            super::POINTER_CLICK,
+                        );
+                        empty_area_press(ui, th, info, &slots_resp, slots, &mut output);
                     });
                 });
         });
@@ -362,6 +351,34 @@ pub fn draw_pane_tab_bars_view(
     }
 
     output
+}
+
+/// 탭 줄의 빈 곳(탭 없는 viewport, 오른쪽 끝 두 칸) 누름. 좌클릭은 탭 전환 없이 pane 포커스만 바꾸고, 우클릭은 그
+/// pane 의 메뉴를 열며 누른 빈 곳 `ring` 에 링을 그린다. 생성 대기 pane 은 메뉴를 열지 않는다.
+fn empty_area_press(
+    ui: &egui::Ui,
+    th: &tasty_type_appearance::theme::Theme,
+    info: &PaneTabBarView,
+    resp: &egui::Response,
+    ring: egui::Rect,
+    output: &mut PaneTabBarsOutput,
+) {
+    if resp.secondary_clicked() && info.draft_pane.is_none() {
+        output.actions.push(TabBarAction::OpenPaneContextMenu {
+            pane_id: info.pane_id,
+            pos: resp.interact_pointer_pos().unwrap_or_default(),
+        });
+        ui.painter().rect_stroke(
+            ring,
+            0.0,
+            egui::Stroke::new(th.focus_ring_width.value(), th.accent_success()),
+            egui::StrokeKind::Inside,
+        );
+    } else if resp.clicked() {
+        output.actions.push(TabBarAction::FocusPane {
+            pane_id: info.pane_id,
+        });
+    }
 }
 
 /// 이동 대기 대상이 가려진 쪽은 move, 스크롤할 수 있는 쪽은 enabled, 끝에 닿은 쪽은 disabled 잉크다.
