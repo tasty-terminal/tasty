@@ -364,6 +364,41 @@ fn attach_with_resync(
     }
 }
 
+/// 핸드셰이크 ack 다음의 attach 결과 Control 프레임을 읽는다. `attached`면 그 Control과 함께 입력을
+/// 꺼내 이 연결에 넘긴다. 입력은 attach가 성립한 연결의 몫이라, 뒤의 재attach와 재연결에는 비어 있다.
+/// 거절(`attach_error`, 문구 키 `rejected_key`)이나 예상 밖 프레임이면 입력을 그대로 두고 오류다.
+fn take_on_attached<'s>(
+    first: &StreamFrame,
+    attached: &str,
+    rejected_key: &str,
+    send: &mut Option<&'s str>,
+) -> Result<(serde_json::Value, Option<&'s str>)> {
+    if first.tag != StreamTag::Control {
+        bail!(
+            "{}",
+            tasty_i18n::t_fmt(
+                "cli.attach.unexpected_first_frame",
+                &format!("{:?}", first.tag)
+            )
+        );
+    }
+    let ctrl: serde_json::Value = serde_json::from_slice(&first.payload)?;
+    match ctrl.get("event").and_then(|v| v.as_str()) {
+        Some(event) if event == attached => Ok((ctrl, send.take())),
+        Some("attach_error") => {
+            let reason = ctrl
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown");
+            bail!("{}", tasty_i18n::t_fmt(rejected_key, reason));
+        }
+        other => bail!(
+            "{}",
+            tasty_i18n::t_fmt("cli.attach.unexpected_control_event", &format!("{other:?}"))
+        ),
+    }
+}
+
 /// [`run_attach_on_port`] 의 연결 한 번.
 fn attach_surface_once(
     point: &AttachPoint,
@@ -377,33 +412,7 @@ fn attach_surface_once(
     let (mut conn, client_id) = open_link(point, AttachTarget::Surface(surface))?;
 
     // 핸드셰이크 ack 다음의 attach 결과 Control 프레임.
-    let first = conn.recv()?;
-    if first.tag != StreamTag::Control {
-        bail!(
-            "{}",
-            tasty_i18n::t_fmt(
-                "cli.attach.unexpected_first_frame",
-                &format!("{:?}", first.tag)
-            )
-        );
-    }
-    let ctrl: serde_json::Value = serde_json::from_slice(&first.payload)?;
-    match ctrl.get("event").and_then(|v| v.as_str()) {
-        Some("attached") => {}
-        Some("attach_error") => {
-            let reason = ctrl
-                .get("reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            bail!("{}", tasty_i18n::t_fmt("cli.attach.rejected", reason));
-        }
-        other => bail!(
-            "{}",
-            tasty_i18n::t_fmt("cli.attach.unexpected_control_event", &format!("{other:?}"))
-        ),
-    }
-    // attach가 성립했으니 입력은 이 연결의 몫이다. 뒤의 재attach와 재연결에는 넘기지 않는다.
-    let send = send.take();
+    let (ctrl, send) = take_on_attached(&conn.recv()?, "attached", "cli.attach.rejected", send)?;
     let cols = ctrl.get("cols").and_then(|v| v.as_u64()).unwrap_or(80) as usize;
     let rows = ctrl.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as usize;
     declare_loss_notify(&mut conn);
@@ -489,37 +498,12 @@ fn attach_workspace_once(
 ) -> Result<SessionEnd> {
     let (mut conn, client_id) = open_link(point, AttachTarget::Workspace(workspace))?;
 
-    let first = conn.recv()?;
-    if first.tag != StreamTag::Control {
-        bail!(
-            "{}",
-            tasty_i18n::t_fmt(
-                "cli.attach.unexpected_first_frame",
-                &format!("{:?}", first.tag)
-            )
-        );
-    }
-    let ctrl: serde_json::Value = serde_json::from_slice(&first.payload)?;
-    match ctrl.get("event").and_then(|v| v.as_str()) {
-        Some("attached_workspace") => {}
-        Some("attach_error") => {
-            let reason = ctrl
-                .get("reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            bail!(
-                "{}",
-                tasty_i18n::t_fmt("cli.attach.workspace_rejected", reason)
-            );
-        }
-        other => bail!(
-            "{}",
-            tasty_i18n::t_fmt("cli.attach.unexpected_control_event", &format!("{other:?}"))
-        ),
-    }
-
-    // attach가 성립했으니 입력은 이 연결의 몫이다. 뒤의 재attach와 재연결에는 넘기지 않는다.
-    let send = send.take();
+    let (ctrl, send) = take_on_attached(
+        &conn.recv()?,
+        "attached_workspace",
+        "cli.attach.workspace_rejected",
+        send,
+    )?;
 
     // surfaces 디스크립터 → 터미널 mirror + 비-터미널 placeholder. 트리 순서 보존.
     let surfaces = ctrl
@@ -1150,6 +1134,55 @@ mod tests {
             true,
             &anyhow::anyhow!("not a link failure")
         ));
+    }
+
+    /// attach 결과 Control: 거절이면 입력을 남겨 다음 연결이 보내고, attached를 받은 연결만 입력을
+    /// 꺼내므로 그 뒤의 연결(Loss 재attach, SSH 재연결)은 빈 입력을 받는다. surface·workspace 공통이다.
+    #[test]
+    fn only_the_attached_connection_takes_the_input() {
+        use super::take_on_attached;
+        use tasty_ipc::stream::{StreamFrame, StreamTag};
+        let control = |json: serde_json::Value| {
+            StreamFrame::new(StreamTag::Control, serde_json::to_vec(&json).unwrap())
+        };
+        for (attached, rejected) in [
+            ("attached", "cli.attach.rejected"),
+            ("attached_workspace", "cli.attach.workspace_rejected"),
+        ] {
+            let mut send = Some("echo once\\r");
+            let refused =
+                control(serde_json::json!({"event": "attach_error", "reason": "already_attached"}));
+            assert!(take_on_attached(&refused, attached, rejected, &mut send).is_err());
+            assert_eq!(
+                send,
+                Some("echo once\\r"),
+                "{attached}: a refusal keeps the input"
+            );
+            let data = StreamFrame::new(StreamTag::Data, Vec::new());
+            assert!(take_on_attached(&data, attached, rejected, &mut send).is_err());
+            assert_eq!(
+                send,
+                Some("echo once\\r"),
+                "{attached}: a stray frame keeps the input"
+            );
+
+            let ok = control(serde_json::json!({"event": attached, "cols": 80, "rows": 24}));
+            let (ctrl, first) =
+                take_on_attached(&ok, attached, rejected, &mut send).expect("attached");
+            assert_eq!(ctrl["cols"], 80);
+            assert_eq!(
+                first,
+                Some("echo once\\r"),
+                "{attached}: the attached connection sends"
+            );
+            assert_eq!(send, None, "{attached}: the slot is empty after the attach");
+            let (_, again) =
+                take_on_attached(&ok, attached, rejected, &mut send).expect("attached");
+            assert_eq!(
+                again, None,
+                "{attached}: a later connection does not send again"
+            );
+        }
     }
 
     /// SSH 바깥 루프: 첫 연결이 입력을 보낸 뒤 재동기화 handshake가 busy로 거절돼 다시 걸려도 입력은
