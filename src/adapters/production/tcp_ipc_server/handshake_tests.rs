@@ -222,6 +222,51 @@ fn a_proto_1_client_is_refused_as_legacy() {
     assert!(server.inbound.try_recv().is_err());
 }
 
+/// 끝 줄바꿈(`ending`)까지 `total` 바이트인 stream.open 첫 줄을 보내고 받은 ACK의 거절 사유를 돌려준다.
+/// 줄은 토큰 없이 보내므로 길이 상한을 통과하면 `token_missing`으로 거절된다.
+fn refusal_of_a_line(server: &Server, total: usize, ending: &'static str) -> String {
+    let base = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "stream.open",
+        "params": {"proto": 2, "pad": ""},
+    })
+    .to_string();
+    let pad = total - base.len() - ending.len();
+    let line = base.replace(r#""pad":"""#, &format!(r#""pad":"{}""#, "x".repeat(pad))) + ending;
+    assert_eq!(line.len(), total);
+    let (ack, served) = server.dial(move |port, _| {
+        let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        client.write_all(line.as_bytes()).expect("write");
+        client.set_read_timeout(Some(WAIT)).expect("timeout");
+        let frame = stream::read_frame(&mut client).expect("ack");
+        serde_json::from_slice::<serde_json::Value>(&frame.payload).expect("json")
+    });
+    served.join().expect("served");
+    ack["reason"].as_str().expect("a refusal reason").to_owned()
+}
+
+/// handshake 첫 줄 상한은 받은 줄의 실제 길이(끝 LF와 그 앞 CR 포함)로 잰다. 상한과 같은 줄은 길이 검사를
+/// 지나 토큰 검사에서 거절되고, 한 바이트 넘는 줄은 CR이 있든 없든 `malformed`로 거절된다.
+#[test]
+fn the_first_line_limit_counts_the_bytes_received() {
+    let server = server();
+    let max = remote_link::MAX_HANDSHAKE_LINE;
+    for ending in ["\n", "\r\n"] {
+        assert_eq!(
+            refusal_of_a_line(&server, max, ending),
+            "token_missing",
+            "a line of exactly the limit with {ending:?}"
+        );
+        assert_eq!(
+            refusal_of_a_line(&server, max + 1, ending),
+            "malformed",
+            "a line one byte over the limit with {ending:?}"
+        );
+    }
+    assert_eq!(server.ctx.hub.client_count(), 0);
+}
+
 #[test]
 fn request_channels_are_refused_for_now() {
     let server = server();

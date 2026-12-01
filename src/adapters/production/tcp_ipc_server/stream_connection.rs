@@ -39,10 +39,11 @@ impl TcpIpcServer {
         };
         let read_timeout = ctx.heartbeat_timeout.get();
         let config = remote.config_for(read_timeout);
-        // 라이브러리의 첫 줄은 줄바꿈을 뺀 바이트다(`read_first_line`과 같은 모양).
+        // 라이브러리의 첫 줄은 끝의 LF 하나만 뺀 바이트다(`read_first_line`과 같은 모양). CR은 남겨야
+        // 라이브러리가 받은 줄의 실제 길이로 handshake 첫 줄 상한을 잰다.
         let accepted = remote_link::accept_handshake(
             channel,
-            line.trim_end_matches(['\n', '\r']).as_bytes(),
+            line.strip_suffix('\n').unwrap_or(line).as_bytes(),
             buffered,
             &config,
             &AttemptCancel::new(),
