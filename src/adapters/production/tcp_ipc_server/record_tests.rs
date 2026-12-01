@@ -26,10 +26,22 @@ fn start(port_file: &std::path::Path) -> TcpIpcServer {
     .expect("server")
 }
 
+/// 사용자 지정 포트 파일 폴더는 남에게 열려 있으면 레코드를 게시하지 않는다(권한을 바꾸지 않는다).
+/// 임시 폴더의 기본 권한은 umask를 따르므로, 레코드 게시기까지 가게 소유자 전용 폴더를 만든다.
+fn private_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    dir
+}
+
 #[test]
 fn a_started_server_publishes_both_addresses_and_retires_both_on_drop() {
     let _home = crate::test_support::TastyHomeGuard::new();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let port_file = dir.path().join("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
 
@@ -68,11 +80,18 @@ fn a_started_server_publishes_both_addresses_and_retires_both_on_drop() {
 #[test]
 fn a_server_ending_after_a_newer_record_keeps_that_record() {
     let _home = crate::test_support::TastyHomeGuard::new();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let port_file = dir.path().join("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
 
     let server = start(&port_file);
+    // 전제: 앞 서버가 자기 레코드를 게시했다. 그래야 그 서버의 정리가 새 레코드를 건드리는지 본다.
+    assert_eq!(
+        read_record(&record_path)
+            .expect("the first server's record")
+            .port,
+        server.port
+    );
     let newer = InstanceIdentity::issue().unwrap();
     let kept = PublishedRecord::publish(newer.clone(), 4343, &record_path).unwrap();
     drop(server);
@@ -86,10 +105,15 @@ fn a_server_ending_after_a_newer_record_keeps_that_record() {
 #[test]
 fn a_record_that_cannot_be_written_leaves_the_port_published() {
     let _home = crate::test_support::TastyHomeGuard::new();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let port_file = dir.path().join("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
     std::fs::create_dir(&record_path).unwrap();
+    // 전제: 폴더 판정은 게시를 막지 않는다. 레코드 자리를 거절하는 것은 레코드 게시기다.
+    assert_eq!(
+        super::custom_parent_verdict(&record_path),
+        super::CustomParent::Stays
+    );
 
     let server = start(&port_file);
     assert_eq!(

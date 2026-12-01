@@ -236,8 +236,15 @@ impl TastyInstance {
         // 사용자의 셸 설정과 Tasty 상태를 읽지 않도록 홈을 격리한다.
         let isolated_home = std::env::temp_dir().join(format!("tasty-test-home-{}", unique));
         std::fs::create_dir_all(&isolated_home).expect("failed to create isolated home");
-        // 서버는 포트 파일 옆에 연결 레코드를 게시하고, 레코드 폴더를 0700으로 좁힌다. 공용 temp 폴더는
-        // 좁힐 수 없어 게시가 실패하므로 이 실행만의 홈 안에 둔다. 데이터 루트(`.tasty`) 밖이다.
+        // 서버는 포트 파일 옆에 연결 레코드를 게시한다. 사용자 지정 포트 파일의 폴더는 권한을 바꾸지 않고,
+        // 남에게 열려 있으면 레코드 없이 뜬다. 그래서 공용 temp 폴더가 아니라 이 실행만의 홈 안에 두고,
+        // 그 홈을 소유자 전용으로 만든다. 데이터 루트(`.tasty`) 밖이다.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&isolated_home, std::fs::Permissions::from_mode(0o700))
+                .expect("failed to make the isolated home private");
+        }
         let port_file = isolated_home.join(TEST_PORT_FILE);
         // ZDOTDIR이 가리키는 격리 홈에 빈 셸 설정을 둔다.
         std::fs::write(isolated_home.join(".zshrc"), "").ok();

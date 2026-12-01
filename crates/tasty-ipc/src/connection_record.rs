@@ -200,6 +200,34 @@ pub enum RecordReadError {
     Invalid { path: PathBuf },
 }
 
+/// `record`를 라이브러리 게시(`ConnectionRecord::publish`)로 써도 부모 폴더 권한이 그대로인지.
+/// 게시는 기존 부모를 비밀 폴더 계약으로 좁힌다(Unix: 그룹·기타 비트를 지우고 빠진 소유자 비트를
+/// 더한다, tasty-net-identity `secret_file::prepare_dir`). 부모가 현재 사용자 소유의 일반 폴더이고 그룹·
+/// 기타 비트가 없고 소유자 rwx가 모두 있을 때만 바꿀 것이 없어 참이다. 사용자가 고른 포트 파일 경로의
+/// 폴더를 바꾸지 않으려는 호스트가 게시 전에 본다. Windows 게시는 폴더를 바꾸지 않아 늘 참이다.
+pub fn publish_keeps_parent_mode(record: &Path) -> std::io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let parent = record
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let meta = std::fs::symlink_metadata(parent)?;
+        let mode = meta.mode() & 0o7777;
+        Ok(meta.is_dir()
+            && meta.uid() == rustix::process::geteuid().as_raw()
+            && mode & 0o077 == 0
+            && mode & 0o700 == 0o700)
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows 게시는 폴더를 바꾸지 않으므로 경로를 볼 것이 없다.
+        let _ = record;
+        Ok(true)
+    }
+}
+
 /// 레코드 파일을 권한 계약대로 열어 읽는다. Unix는 링크를 따르지 않고 열어, 연 핸들로 일반 파일·
 /// 소유자(유효 uid)·권한(그룹·기타 비트 없음)을 본다. Windows는 재분석 지점을 따르지 않고 열어, 연
 /// 핸들로 재분석 지점·일반 파일 아님을 거절하고 소유자(현재 사용자 SID)와 DACL(보호됨, 현재 사용자의

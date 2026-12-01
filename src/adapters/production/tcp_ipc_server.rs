@@ -417,7 +417,11 @@ impl TcpIpcServer {
                     None => None,
                 };
                 let record = match (identity, &record_path) {
-                    (Some(identity), Some(path)) => publish_record(identity, port, path),
+                    (Some(identity), Some(path))
+                        if custom_port_file.is_none() || custom_parent_stays(path) =>
+                    {
+                        publish_record(identity, port, path)
+                    }
                     _ => None,
                 };
                 Ok((aside, record))
@@ -2023,6 +2027,12 @@ mod notify_cleanup_tests {
     fn no_startup_path_pairs_the_record_with_another_instance_s_port() {
         use tasty_ipc::connection_record::{RecordReadError, read_record};
         let tmp = tempfile::tempdir().unwrap();
+        // 남에게 열린 사용자 지정 폴더에는 레코드를 게시하지 않으므로 소유자 전용으로 둔다.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let path = tmp.path().join("tasty.port");
         let record_path = tasty_ipc::connection_record::record_path_for(&path);
         let paired = || {
@@ -2082,6 +2092,87 @@ mod notify_cleanup_tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
+    /// 사용자가 고른 포트 파일의 폴더가 다른 사용자에게 열려 있거나(0755·0775·0757) 소유자 rwx가
+    /// 모두 있지 않으면(0300) 그 권한을 바꾸지 않고, 레코드 없이 숫자 포트 파일로만 뜨며 경고를 남긴다
+    /// (경고는 판정이 `Open`일 때 나간다). 대조: 0700 폴더에는 레코드를 쓴다.
+    #[cfg(unix)]
+    #[test]
+    fn a_custom_port_file_folder_keeps_its_mode_and_an_open_one_gets_no_record() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        for (mode, recorded) in [
+            (0o755, false),
+            (0o775, false),
+            (0o757, false),
+            (0o300, false),
+            (0o700, true),
+        ] {
+            let dir = tmp.path().join(format!("p{mode:o}"));
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            let path = dir.join("tasty.port");
+            let published = TcpIpcServer::clear_notify_then_publish_port(
+                None,
+                4242,
+                Some(&path),
+                InstanceIdentity::issue().ok(),
+            )
+            .expect("the numeric port is published");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242", "{mode:o}");
+            assert_eq!(
+                std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777,
+                mode,
+                "the folder mode changed"
+            );
+            let record_path = tasty_ipc::connection_record::record_path_for(&path);
+            assert_eq!(published.record.is_some(), recorded, "{mode:o}");
+            assert_eq!(record_path.exists(), recorded, "{mode:o}");
+            let expected = if recorded {
+                CustomParent::Stays
+            } else {
+                CustomParent::Open
+            };
+            assert_eq!(custom_parent_verdict(&record_path), expected, "{mode:o}");
+            if let Some(record) = published.record {
+                record.retire().unwrap();
+            }
+            // 소유자 읽기가 없는 폴더도 임시 폴더 정리가 지울 수 있게 한다.
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+
+    /// 기본(Tasty 관리) 경로는 지금처럼 게시가 부모 폴더를 0700으로 둔다.
+    #[cfg(unix)]
+    #[test]
+    fn the_default_port_file_folder_is_still_made_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = crate::test_support::TastyHomeGuard::new();
+        let root = port_file::port_file_path()
+            .expect("the default port file")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let published = TcpIpcServer::clear_notify_then_publish_port(
+            None,
+            4242,
+            None,
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("published");
+        assert!(
+            published.record.is_some(),
+            "the default path publishes the record"
+        );
+        assert_eq!(
+            std::fs::metadata(&root).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        published.record.unwrap().retire().unwrap();
+        drop(home);
+    }
+
     #[test]
     fn an_unresolved_home_skips_the_cleanup_and_still_publishes_the_port() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2116,6 +2207,45 @@ fn record_path(custom_port_file: Option<&std::path::Path>) -> Option<std::path::
         return None;
     };
     Some(connection_record::record_path_for(&port_path))
+}
+
+/// 사용자가 고른 포트 파일 옆에 레코드를 써도 그 폴더 권한이 그대로인지. 게시가 폴더를 좁혀야 하면
+/// (다른 사용자에게 열려 있거나 소유자 비트가 빠짐) 경고만 남기고 거짓이다. 그때 호스트는 레코드 없이
+/// 숫자 포트 파일로만 뜬다. 기본(Tasty 관리) 경로는 이 검사 없이 게시해 부모를 0700으로 둔다.
+fn custom_parent_stays(record: &std::path::Path) -> bool {
+    match custom_parent_verdict(record) {
+        CustomParent::Stays => true,
+        CustomParent::Open => {
+            tracing::warn!(
+                path = %record.display(),
+                "connection record not published: the folder of the custom port file is open to other users or not fully owned, and its permissions are kept; local IPC uses the numeric port and remote attach through this port file is not available"
+            );
+            false
+        }
+        CustomParent::Unchecked(error) => {
+            tracing::warn!(path = %record.display(), %error, "connection record not published: the folder of the custom port file could not be checked");
+            false
+        }
+    }
+}
+
+/// 사용자 지정 포트 파일 폴더의 판정. `Stays`가 아니면 레코드를 게시하지 않고 경고한다.
+#[derive(Debug, PartialEq, Eq)]
+enum CustomParent {
+    /// 게시해도 폴더 권한이 그대로다.
+    Stays,
+    /// 다른 사용자에게 열려 있거나 현재 사용자 소유의 소유자 rwx 폴더가 아니다.
+    Open,
+    /// 폴더를 볼 수 없었다(오류 글).
+    Unchecked(String),
+}
+
+fn custom_parent_verdict(record: &std::path::Path) -> CustomParent {
+    match connection_record::publish_keeps_parent_mode(record) {
+        Ok(true) => CustomParent::Stays,
+        Ok(false) => CustomParent::Open,
+        Err(error) => CustomParent::Unchecked(error.to_string()),
+    }
 }
 
 /// `path`에 이 인스턴스의 연결 레코드를 게시한다. 실패는 경고로 남기고 없음으로 돌려준다.
