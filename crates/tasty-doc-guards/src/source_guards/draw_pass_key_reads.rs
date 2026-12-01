@@ -23,7 +23,7 @@ const READS: [&str; 5] = [
 ];
 
 /// 지금 값을 읽어도 되는 그리기 자리: 파일, 감싼 함수, 호출이 든 줄(공백 줄임), 이유.
-const ALLOWED: [(&str, &str, &str, &str); 10] = [
+const ALLOWED: [(&str, &str, &str, &str); 9] = [
     (
         "src/adapters/ui/egui_panels.rs",
         "draw_egui_panels",
@@ -53,12 +53,6 @@ const ALLOWED: [(&str, &str, &str, &str); 10] = [
         "draw_rail_category_popup",
         "cwd_source: state.focused_surface_id(engine),",
         "새 workspace 의 cwd 출처(명령 대상)",
-    ),
-    (
-        "src/adapters/ui/tab_bar/apply.rs",
-        "open_search_for_focused_terminal",
-        "let focused = state.focused_surface_id(engine);",
-        "찾기 단추를 누른 시점의 검색 대상",
     ),
     (
         "src/adapters/ui/status_bar.rs",
