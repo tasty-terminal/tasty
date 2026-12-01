@@ -60,7 +60,6 @@ pub fn interrupt_and_reopen(state: &mut MainViewState) {
     );
 }
 
-/// 단계의 단축키 줄에 넣을 글. 단축키가 있으면 그 표시를, 없으면 단계가 고른 미지정 문구를 쓴다.
 fn shortcut_or_unset(step: &catalog::Step, shortcut: Option<String>) -> String {
     shortcut.unwrap_or_else(|| t(step.binding_unset_key()).to_owned())
 }
