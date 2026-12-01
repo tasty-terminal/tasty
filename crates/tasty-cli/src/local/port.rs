@@ -173,6 +173,31 @@ mod record_tests {
         published.retire().unwrap();
     }
 
+    /// Given 숫자 포트 파일과 그 옆 레코드, When 두 포트가 다르면, Then debug 직접 연결이 읽는 레코드는
+    /// 직접 포트 attach와 같은 불일치 오류로 거절되고, 같으면 그 레코드를 준다(양성 대조).
+    #[test]
+    fn a_record_for_another_port_than_the_port_file_is_refused() {
+        tasty_i18n::init("en");
+        let dir = tempfile::tempdir().unwrap();
+        let port_file = dir.path().join("tasty.port");
+        let port_arg = port_file.to_string_lossy().into_owned();
+        let record_path = cr::record_path_for(&port_file);
+        let identity = InstanceIdentity::issue().unwrap();
+        let published = PublishedRecord::publish(identity, 4242, &record_path).unwrap();
+
+        std::fs::write(&port_file, "4243").unwrap();
+        let error = crate::port_file::read_matching_record(Some(&port_arg)).unwrap_err();
+        let expected = tasty_ipc::remote_link::ensure_record_port(&record_path, 4242, 4243)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(error.to_string(), expected);
+
+        std::fs::write(&port_file, "4242").unwrap();
+        let record = crate::port_file::read_matching_record(Some(&port_arg)).unwrap();
+        assert_eq!(record.port, 4242);
+        published.retire().unwrap();
+    }
+
     /// 숫자만 든 레코드 파일은 형식 오류이고 내용을 싣지 않는다.
     #[test]
     fn a_numeric_record_file_is_invalid() {

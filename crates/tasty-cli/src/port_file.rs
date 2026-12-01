@@ -32,6 +32,23 @@ pub fn read_record(
     })
 }
 
+/// 포트 파일의 숫자 포트와 그 옆 연결 레코드를 함께 읽는다. 두 파일의 포트가 다르면 다른 인스턴스를
+/// 가리킬 수 있으므로 직접 포트 attach와 같은 불일치 오류로 거절한다(debug 직접 연결).
+pub fn read_matching_record(
+    port_file: Option<&str>,
+) -> Result<tasty_ipc::connection_record::ConnectionRecord> {
+    let port = read_port(port_file)?;
+    let record = read_record(port_file)?;
+    let path =
+        pf::resolve_port_file_path(port_file).map_err(|e| anyhow::anyhow!("{}", localize(&e)))?;
+    tasty_ipc::remote_link::ensure_record_port(
+        &tasty_ipc::connection_record::record_path_for(&path),
+        record.port,
+        port,
+    )?;
+    Ok(record)
+}
+
 /// 로그에 쓸 번역 전 오류를 반환한다. PortFileError의 Display는 영어 카탈로그와 일치해야 한다.
 pub fn read_port_diagnosed(port_file: Option<&str>) -> std::result::Result<u16, PortFileError> {
     pf::read_port_file_from(port_file)

@@ -9,9 +9,9 @@ use crate::local::attach::{
     AttachPoint, exit_if_incompatible, run_attach_on_port, run_attach_workspace_on_port,
 };
 
-/// 포트 파일 옆 연결 레코드의 포트와 토큰.
+/// 포트 파일 옆 연결 레코드의 포트와 토큰. 숫자 포트 파일과 레코드의 포트가 다르면 거절한다.
 pub(crate) fn local_point(port_file: Option<&str>) -> Result<AttachPoint> {
-    let record = crate::port_file::read_record(port_file)?;
+    let record = crate::port_file::read_matching_record(port_file)?;
     Ok(AttachPoint::direct(record.port, record.token))
 }
 

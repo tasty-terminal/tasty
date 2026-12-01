@@ -236,6 +236,18 @@ pub fn loopback_endpoint(port: u16, token: ConnectionToken, connect_timeout: Dur
     }))
 }
 
+/// `path`의 레코드가 `port`의 것인지 본다. 다르면 포트와 레코드가 다른 인스턴스를 가리키므로 거절한다.
+/// 직접 포트 attach와 debug 직접 연결이 같은 오류를 낸다.
+pub fn ensure_record_port(path: &Path, record_port: u16, port: u16) -> anyhow::Result<()> {
+    if record_port != port {
+        anyhow::bail!(
+            "the connection record at {} is for port {record_port}, not {port}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 /// 직접 포트(이미 포워딩한 포트·loopback 프로필) attach의 토큰. `record_path`가 있으면 그 레코드
 /// 파일을, 없으면 같은 사용자의 알려진 데이터 루트들의 레코드를 권한 계약대로 읽어 포트가 `port`인
 /// 것을 쓴다. 맞는 레코드가 없으면 오류다(토큰 없이 걸지 않는다).
@@ -243,13 +255,7 @@ pub fn direct_port_token(port: u16, record_path: Option<&Path>) -> anyhow::Resul
     use crate::connection_record::{read_record, record_path_for};
     if let Some(path) = record_path {
         let record = read_record(path)?;
-        if record.port != port {
-            anyhow::bail!(
-                "the connection record at {} is for port {}, not {port}",
-                path.display(),
-                record.port
-            );
-        }
+        ensure_record_port(path, record.port, port)?;
         return Ok(record.token);
     }
     tasty_utils::path::known_homes()
