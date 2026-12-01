@@ -28,7 +28,6 @@ fn press_palette_over(
     menu: crate::intent::DispatchedIntent,
     menu_id: &'static str,
 ) -> (bool, bool) {
-    crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::test_state();
     for def in crate::adapters::ui::popup::defs::all_defs() {
         state.popups.register_def(def, 1.0);
