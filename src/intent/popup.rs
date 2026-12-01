@@ -167,6 +167,13 @@ pub(crate) fn gives_user_focus(state: &RequestContext, intent: &DispatchedIntent
     }
 }
 
+/// 사용자가 명령 팔레트를 열 때 닫는 메뉴: Tools 메뉴와 접힌 레일의 카테고리 메뉴.
+#[cfg(feature = "gui")]
+const MENUS_THE_PALETTE_REPLACES: [&str; 2] = [
+    "tools_menu",
+    crate::adapters::ui::popup::rail_category::RAIL_CATEGORY_POPUP_ID,
+];
+
 /// 요청을 연다. 인스턴스 정책이 이 요청에 쓸 인스턴스가 이미 열려 있으면 위치·포커스를 바꾸지 않는다
 /// (사용자가 준 포커스를 빼앗지 않는다). 큐 팝업이면 요청의 항목을 그 인스턴스의 차례 뒤에 잇는다.
 /// 열었으면 새 인스턴스 id다.
@@ -179,6 +186,14 @@ fn open(
     if let Some((instance, _)) = opened_for(state, request) {
         state.popups.append_queued(instance, request);
         return None;
+    }
+    if by_user
+        && request.id == crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID
+    {
+        // 사용자가 여는 팔레트는 창을 덮지 않는 두 메뉴를 대신한다. 메뉴를 먼저 닫고 팔레트가 키를 받는다.
+        for menu in MENUS_THE_PALETTE_REPLACES {
+            state.popups.close(menu);
+        }
     }
     if let Some(on_open) =
         crate::adapters::ui::popup::defs::find(request.id).and_then(|def| def.on_open)
