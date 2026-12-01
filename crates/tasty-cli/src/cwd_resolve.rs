@@ -95,6 +95,9 @@ pub fn normalize_file_arg(raw: &str) -> Result<String> {
 }
 
 /// raw 값을 호출자 cwd 기준 absolute path 로만 바꾼다. 링크를 따라가지 않는다(canonicalize 없음).
+/// Windows 의 드라이브 상대 경로(`C:record.json`)와 루트 상대 경로(`\record.json`)도 그 드라이브의 현재
+/// 폴더로 완전한 절대 경로가 된다(`std::path::absolute`). 단순 결합은 드라이브 접두사가 있으면 호출자
+/// 폴더를 버려 GUI 가 자기 폴더 기준으로 다른 파일을 열게 된다.
 /// 경로 끝이 링크인지·권한이 맞는지는 이 경로를 읽는 쪽(연결 레코드 reader 의 링크 거절)이 판정한다.
 /// 없는 경로와 디렉토리는 [`normalize_file_arg`] 와 같은 문구로 여기서 거절한다. 링크는 그대로 넘긴다.
 pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
@@ -102,13 +105,8 @@ pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
         bail!("{}", tasty_i18n::t("cli.cwd_resolve.path_empty"));
     }
     let p = Path::new(raw);
-    let path: PathBuf = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .with_context(|| tasty_i18n::t("cli.cwd_resolve.current_dir_failed").to_string())?
-            .join(p)
-    };
+    let path: PathBuf = std::path::absolute(p)
+        .with_context(|| tasty_i18n::t("cli.cwd_resolve.current_dir_failed").to_string())?;
     let meta = path
         .symlink_metadata()
         .with_context(|| tasty_i18n::t_fmt("cli.cwd_resolve.file_not_accessible", raw))?;
@@ -156,6 +154,43 @@ mod tests {
         // canonicalize 는 symlink 해석 → 정확 비교 대신 dir 존재 + dir 인지만 확인.
         assert!(Path::new(&out).is_absolute());
         assert!(Path::new(&out).is_dir());
+    }
+
+    /// 드라이브는 있고 루트는 없는 경로도 호출자 폴더를 담은 절대 경로로 넘긴다.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_relative_file_is_sent_with_the_caller_folder() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(tmp.path().join("record.json"), b"{}").unwrap();
+        let drive = match tmp.path().components().next() {
+            Some(std::path::Component::Prefix(prefix)) => {
+                prefix.as_os_str().to_string_lossy().into_owned()
+            }
+            other => panic!("no drive prefix: {other:?}"),
+        };
+        let _cwd = CwdGuard::enter(tmp.path());
+        let out = absolute_file_arg_no_follow(&format!("{drive}record.json")).expect("ok");
+        assert!(Path::new(&out).is_absolute(), "got {out}");
+        assert_eq!(
+            Path::new(&out).parent().map(Path::to_path_buf),
+            Some(std::env::current_dir().unwrap()),
+            "got {out}"
+        );
+    }
+
+    /// 대조: 접두사 없는 상대 이름도 호출자 폴더의 절대 경로다.
+    #[test]
+    fn a_relative_file_is_sent_with_the_caller_folder() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(tmp.path().join("record.json"), b"{}").unwrap();
+        let _cwd = CwdGuard::enter(tmp.path());
+        let out = absolute_file_arg_no_follow("record.json").expect("ok");
+        assert!(Path::new(&out).is_absolute(), "got {out}");
+        assert_eq!(
+            Path::new(&out).parent().map(Path::to_path_buf),
+            Some(std::env::current_dir().unwrap()),
+            "got {out}"
+        );
     }
 
     #[test]
