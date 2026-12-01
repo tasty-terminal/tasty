@@ -9,7 +9,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 use tasty_ui_widgets::{TabScrollArrowInk, TabScrollArrowSide, paint_tab_scroll_arrow};
 
-use crate::catalog::icons::{PLUS, SEARCH, SPLIT};
+use crate::catalog::icons::PLUS;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 pub(crate) use kit_strip::{CellCfg, caption, tab_cell, themed};
@@ -80,26 +80,6 @@ fn strip(ui: &mut egui::Ui, theme: &Theme) {
         icon,
         egui::Color32::from(theme.text_secondary()),
     );
-
-    let search_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.max.x - bar_h, rect.min.y),
-        egui::vec2(bar_h, bar_h),
-    );
-    let split_rect = search_rect.translate(egui::vec2(-bar_h, 0.0));
-    paint_icon(
-        ui,
-        SPLIT,
-        split_rect,
-        icon,
-        egui::Color32::from(theme.text_secondary()),
-    );
-    paint_icon(
-        ui,
-        SEARCH,
-        search_rect,
-        icon,
-        egui::Color32::from(theme.text_secondary()),
-    );
 }
 
 fn paint_icon(
@@ -126,7 +106,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("tab-width", "150"),
             ("strip", "bg-sidebar + bottom border"),
             ("active", "bg-panel + accent top bar"),
-            ("controls", "+ · Split · Search"),
+            ("controls", "+"),
             (
                 "title color order",
                 "needs-input → completion → active → rest (Attention kinds › priority ladder)",
