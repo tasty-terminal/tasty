@@ -27,7 +27,7 @@
 - 검색 바 포커스 + find → 포커스만 터미널로 복귀(검색 바는 유지)
 - explorer 포커스 + find → 터미널 검색 대신 그 explorer 의 Find 바를 열고 입력에 포커스([Explorer 찾기](../../surfaces/explorer/index.md#찾기--하위-폴더-검색))
 
-OS 메뉴의 찾기도 같은 규칙을 따른다.
+명령 팔레트의 찾기도 같은 규칙을 따른다.
 
 **Escape**: 검색 바가 *포커스된 상태일 때만* 닫기 + 하이라이트 clear + 터미널 복귀. 터미널 포커스 상태의 Escape 는 그대로 PTY 로 전달(검색 바 안 닫음). **Enter**/**Shift+Enter**/**↑↓**: 다음/이전 매치(검색 바 포커스 시). 우측 끝 divider 뒤 **close(X) 버튼**을 마우스로 클릭해도 Escape 와 동일하게 닫힌다(하이라이트 clear 포함) — outside-click 으로는 닫히지 않으므로(입력 포커스 유지를 위해 의도적으로 막음) 마우스만 쓰는 사용자를 위한 유일한 클릭 close 수단이다.
 
