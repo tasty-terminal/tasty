@@ -110,6 +110,11 @@ pub const CAPABILITIES: &[Capability] = &[
         name: "ipc.caller-agent-id",
         version: 1,
     },
+    // attach.into_gui 의 연결 레코드 인자. 구 GUI 는 이 인자를 버리고 접수할 수 있다.
+    Capability {
+        name: crate::attach_record::CAPABILITY,
+        version: crate::attach_record::VERSION,
+    },
 ];
 
 /// 서버 선언과 client의 지원 확인에 함께 쓰는 이름.
@@ -181,6 +186,10 @@ mod tests {
             (
                 crate::webview_reload::CAPABILITY,
                 crate::webview_reload::VERSION,
+            ),
+            (
+                crate::attach_record::CAPABILITY,
+                crate::attach_record::VERSION,
             ),
         ] {
             let declared = CAPABILITIES

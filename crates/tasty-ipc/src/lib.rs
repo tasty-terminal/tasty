@@ -6,6 +6,7 @@
 pub mod admission;
 pub mod agent_child;
 pub mod alias;
+pub mod attach_record;
 pub mod caller;
 pub mod capability;
 pub mod client;

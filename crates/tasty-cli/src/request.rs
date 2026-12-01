@@ -67,7 +67,7 @@ fn remote_command_to_method_params(command: &RemoteCommands) -> (&'static str, s
             });
             // 생략하면 키를 싣지 않는다. 호스트는 알려진 홈에서 레코드를 찾는다.
             if let Some(record) = record.as_deref() {
-                params["record"] = record_file_or_exit(record).into();
+                params[tasty_ipc::attach_record::PARAM] = record_file_or_exit(record).into();
             }
             ("attach.into_gui", params)
         }

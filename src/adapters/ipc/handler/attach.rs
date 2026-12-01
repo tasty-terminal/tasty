@@ -183,7 +183,7 @@ pub(crate) fn into_gui_record(
     id: &serde_json::Value,
     params: &serde_json::Value,
 ) -> Result<Option<std::path::PathBuf>, JsonRpcResponse> {
-    match params.get("record") {
+    match params.get(tasty_ipc::attach_record::PARAM) {
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(serde_json::Value::String(path)) if !path.is_empty() => {
             Ok(Some(std::path::PathBuf::from(path)))

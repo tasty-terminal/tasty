@@ -61,6 +61,13 @@ pub(crate) fn required(request: &JsonRpcRequest) -> Vec<(&'static str, u32)> {
     if output_cursor::requested_by(&request.method, &request.params) {
         out.push((output_cursor::CAPABILITY, output_cursor::VERSION));
     }
+    // 구 GUI는 `record`를 버리고 포트로만 접수해, 준 레코드를 쓰지 않고도 queued:true로 답한다.
+    if tasty_ipc::attach_record::requested_by(&request.method, &request.params) {
+        out.push((
+            tasty_ipc::attach_record::CAPABILITY,
+            tasty_ipc::attach_record::VERSION,
+        ));
+    }
     out
 }
 
@@ -307,6 +314,40 @@ mod tests {
         assert_eq!(
             required(&r),
             vec![(output_cursor::CAPABILITY, output_cursor::VERSION)]
+        );
+    }
+
+    /// Given `--record` 를 준 `remote attach --into-gui`, When 요청을 만들면, Then 보내기 전에
+    /// ipc.attach-record 를 묻는다(구 GUI 는 이 인자를 버리고 접수한다). 생략하면 묻지 않는다(대조).
+    #[test]
+    fn a_record_on_attach_into_gui_requires_the_record_contract() {
+        use clap::Parser;
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("port.record-v2");
+        std::fs::write(&record, "{}").unwrap();
+        let mut argv = vec![
+            "tasty".to_string(),
+            "remote".into(),
+            "attach".into(),
+            "--into-gui".into(),
+            "--workspace".into(),
+            "2".into(),
+            "--target-port".into(),
+            "45123".into(),
+        ];
+        let plain = crate::Cli::try_parse_from(&argv).expect("파싱");
+        let plain = crate::request::command_to_request(&plain.command.expect("명령"));
+        assert!(required(&plain).is_empty());
+        argv.extend(["--record".into(), record.to_string_lossy().into_owned()]);
+        let cli = crate::Cli::try_parse_from(&argv).expect("파싱");
+        let r = crate::request::command_to_request(&cli.command.expect("명령"));
+        assert_eq!(r.method, tasty_ipc::attach_record::METHOD);
+        assert_eq!(
+            required(&r),
+            vec![(
+                tasty_ipc::attach_record::CAPABILITY,
+                tasty_ipc::attach_record::VERSION
+            )]
         );
     }
 
