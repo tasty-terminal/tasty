@@ -261,7 +261,7 @@ mirror 키 입력은 서버 PTY에 그대로 들어가므로 수식키가 붙은
 attach 스트림은 **프레임 하나 = 상호작용 하나**(키 입력 · 리사이즈 요청 · 구조 op · 출력 delta)다. 그래서 프레임 단위 전송 지연이 그대로 체감 지연이 된다 — 본문·헤더를 나눠 쓰거나 Nagle을 켜면 전송 지연이 늘 수 있다.
 
 - **헤더와 payload를 한 버퍼로 보낸다** — `tasty_ipc::stream::write_frame` 이 `[tag][len][payload]` 를 한 버퍼에 합쳐 `write_all` 1 회로 보낸다. 헤더와 payload를 나눠 쓰면 Nagle과 delayed ACK 때문에 전송 지연이 생길 수 있다. write_all 호출 수가 실제 시스템 호출이나 TCP 세그먼트 수를 보장하지는 않는다. 코덱은 tasty-net-frame 이 정의하고, 그 크레이트의 유닛 테스트 `write_frame_emits_one_write_call` 이 시험 writer의 호출 횟수를 확인한다. tasty 쪽 `crates/tasty-ipc` 의 `stream::tests::the_reexported_codec_keeps_the_wire_bytes` 는 다시 내보낸 코덱의 바이트를 고정한다.
-- **양쪽 소켓 모두 `TCP_NODELAY`** — 서버 `prepare_stream`(`src/adapters/production/tcp_ipc_server.rs`, 일반 JSON-RPC 연결 포함)과, 양 끝의 채널을 감싸는 tasty-network `RawChannel::from_tcp`·`from_tcp_as`(`crates/tasty-net-transport/src/channel.rs`, 직접 포트 채널과 SSH 터널 채널 모두)가 `set_nodelay(true)` 를 건다. 위에서 합쳐도 payload 가 MSS 를 넘으면 마지막 조각이 다시 Nagle 에 걸리므로 이중 방어다.
+- **양쪽 소켓 모두 `TCP_NODELAY`** — 서버 `prepare_stream`(`src/adapters/production/tcp_ipc_server.rs`, 일반 JSON-RPC 연결 포함)과, 양 끝의 채널을 감싸는 tasty-network `RawChannel::from_tcp`·`from_tcp_as`(`tasty-network/crates/tasty-net-transport/src/channel.rs`, 직접 포트 채널과 SSH 터널 채널 모두)가 `set_nodelay(true)` 를 건다. 위에서 합쳐도 payload 가 MSS 를 넘으면 마지막 조각이 다시 Nagle 에 걸리므로 이중 방어다.
 - 호스트 ↔ plugin 메인 채널도 같은 두 가지를 한다 — 한 줄을 한 번의 write 로(`tasty_plugin_protocol::write_line`), 양 끝 `TCP_NODELAY`. [`plugin-development.md` "전송 지연"](plugin-development.md#전송-지연-nagle-금지).
 
 **SSH 터널은 이 지연을 흡수해 주지 않는다.** 터널 너머든 아니든 tasty 소켓의 양 끝은 항상 loopback이고, 위 지연은 그 loopback 구간에서 발생한다. 그리고 mirror 를 다시 mirror 하는 다단 구성(A → B → C)에서는 홉마다 입력·출력 양방향으로 얹히므로 지연이 홉 수에 비례해 누적된다.
