@@ -478,6 +478,8 @@ impl App {
         let attempt = target
             .resolve_attempt
             .or_else(|| self.remote.connection_attempt(ticket));
+        // 문구로 평탄화하기 전의 라이브러리 분류. 연결 대기를 지우기 전에 읽는다.
+        let permanent = self.remote.connection_failure_is_permanent(ticket);
         self.state
             .mirror_attempts
             .cancel_connection(ticket, &mut self.remote);
@@ -524,7 +526,7 @@ impl App {
         if let Some(row) = target.row {
             self.remote.active.remove(&row);
             if target.reconnect.is_some() {
-                self.on_reconnect_attempt_failed(row, &anyhow::anyhow!(error));
+                self.on_reconnect_failure(row, &anyhow::anyhow!(error), permanent);
             } else if let Some(binding) = &target.binding {
                 self.on_first_connect_failed(row, binding, &anyhow::anyhow!(error));
             }

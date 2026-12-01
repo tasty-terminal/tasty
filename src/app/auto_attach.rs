@@ -830,9 +830,14 @@ impl App {
     /// 터널이 다른 대상에 닿으면(대상 불일치) 다시 시도해도 같은 거절이므로 바로 끊긴 행으로 두고 이유를
     /// 남긴다.
     pub(super) fn on_reconnect_attempt_failed(&mut self, row: u32, err: &anyhow::Error) {
-        let permanent = connect_failure_kind(&err.to_string()).or_else(|| {
-            tasty_ipc::remote_link::is_permanent(err).then(|| notice::resolve_failure_kind(err))
-        });
+        self.on_reconnect_failure(row, err, tasty_ipc::remote_link::is_permanent(err));
+    }
+
+    /// [`Self::on_reconnect_attempt_failed`]와 같되, 영구 거절인지를 부르는 쪽이 준다. 연결 대기의
+    /// 실패는 문구로 평탄화돼 오류 사슬에 라이브러리 분류가 없으므로 평탄화 전에 분류한 값을 넘긴다.
+    pub(super) fn on_reconnect_failure(&mut self, row: u32, err: &anyhow::Error, permanent: bool) {
+        let permanent = connect_failure_kind(&err.to_string())
+            .or_else(|| permanent.then(|| notice::resolve_failure_kind(err)));
         if let Some(kind) = permanent {
             if let Some(binding) = self.saved_row_binding(row) {
                 self.remote.refusals.note(row, kind, &binding);

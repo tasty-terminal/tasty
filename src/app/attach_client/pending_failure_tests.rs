@@ -147,3 +147,68 @@ fn a_self_attach_failure_is_recorded_as_a_refusal_over_ssh() {
         }]
     );
 }
+
+/// Given 재연결 중인 저장 행, When 연결 대기가 handshake 일시 거절(busy)로 실패하면 백오프로 다시 걸고,
+/// 이어서 영구 거절(틀린 토큰)로 실패하면, Then 문구로 평탄화된 뒤에도 라이브러리 분류대로 백오프 없이
+/// 바로 끊긴 행이 된다.
+#[test]
+fn a_reconnect_keeps_the_handshake_retry_class_through_the_queue() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_reconnect_keeps_the_handshake_retry_class_through_the_queue",
+    ) {
+        return;
+    }
+    use tasty_ipc::remote_link::{HandshakeError, LinkError, RejectReason};
+    let _home = crate::test_support::IsolatedHome::new();
+    let event_loop = event_loop();
+    let mut app = app_on(&event_loop);
+    let mut session = test_session(ROW, HashMap::new());
+    session.state.saved_row = Some(ROW);
+    session.state.phase = SessionState::Reconnecting;
+    let epoch = session.transport.frame_tx.epoch();
+    app.remote.sessions.push(session);
+    let target = PendingMirrorInstall {
+        reconnect: Some((ROW, epoch)),
+        ..target()
+    };
+    let refused = |reason| {
+        anyhow::Error::new(LinkError::from(HandshakeError::Rejected {
+            reason,
+            error: String::new(),
+            ext: None,
+        }))
+    };
+    let fail = |app: &mut App, ticket: u64, error: anyhow::Error| {
+        let token = app
+            .remote
+            .begin_attempt(Some(ROW), Some(binding()))
+            .expect("an attempt");
+        let ticket = ConnectionTicket(ticket);
+        app.remote.hold_failed(ticket, token, error);
+        let message = app.remote.connection_error(ticket).expect("a failure");
+        app.fail_pending_mirror(ticket, &target, message);
+    };
+
+    fail(&mut app, 1, refused(RejectReason::Busy));
+    assert_eq!(
+        app.remote.sessions[0].state.phase,
+        SessionState::Reconnecting,
+        "a busy peer is tried again"
+    );
+    let slot = app.remote.reconnect.get(&ROW).expect("a reconnect slot");
+    assert_eq!(
+        slot.attempts, 1,
+        "the busy refusal counts one backoff attempt"
+    );
+    assert!(!slot.given_up);
+
+    fail(&mut app, 2, refused(RejectReason::TokenInvalid));
+    assert_eq!(
+        app.remote.sessions[0].state.phase,
+        SessionState::Disconnected
+    );
+    let slot = app.remote.reconnect.get(&ROW).expect("a reconnect slot");
+    assert!(slot.given_up, "the invalid token ends the reconnect");
+    assert_eq!(slot.attempts, 1, "no backoff attempt is added");
+}

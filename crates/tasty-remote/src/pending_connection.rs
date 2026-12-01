@@ -10,11 +10,26 @@ pub struct ConnectionTicket(pub u64);
 pub(crate) enum PendingConnection {
     Connecting(AttemptToken),
     Ready(AttemptToken, Box<PreparedConnection>),
-    Failed(AttemptToken, String),
+    Failed(AttemptToken, ConnectFailure),
 }
 pub(crate) struct ConnectionOutcome {
     pub ticket: ConnectionTicket,
-    pub result: Result<PreparedConnection, String>,
+    pub result: Result<PreparedConnection, ConnectFailure>,
+}
+/// 연결 실패. 문구와 함께, 문구로 평탄화하기 전의 라이브러리 분류에서 다시 걸어도 같은 실패인지를 남긴다.
+#[derive(Clone, Debug)]
+pub(crate) struct ConnectFailure {
+    message: String,
+    /// [`tasty_ipc::remote_link::is_permanent`]. 재연결이 백오프 없이 끝낼지를 정한다.
+    permanent: bool,
+}
+impl ConnectFailure {
+    fn from_error(error: anyhow::Error) -> Self {
+        Self {
+            permanent: tasty_ipc::remote_link::is_permanent(&error),
+            message: connect_failure_message(error),
+        }
+    }
 }
 /// 연결이 무엇에 붙는지 — 원격 끝점과 그것을 받을 로컬 자리. 어떻게 붙는지를
 /// 정하는 끝점·깨우기·디코더와 달리 이 넷은 대상 하나를 함께 가리킨다.
@@ -117,7 +132,7 @@ impl Remote {
                 decode,
                 heartbeat_timeout,
             )
-            .map_err(connect_failure_message);
+            .map_err(ConnectFailure::from_error);
             // Deliver cancelled success too: collect_connections tracks the exact I/O retirement
             // receipt before dropping its prepared owner. Shutdown keeps draining this bounded queue.
             if let Err(error) = tx.send(ConnectionOutcome { ticket, result }) {
@@ -184,7 +199,7 @@ impl Remote {
     }
     pub fn connection_error(&self, ticket: ConnectionTicket) -> Option<String> {
         match self.pending_connections.get(&ticket) {
-            Some(PendingConnection::Failed(_, error)) => Some(error.clone()),
+            Some(PendingConnection::Failed(_, failure)) => Some(failure.message.clone()),
             Some(PendingConnection::Connecting(token) | PendingConnection::Ready(token, _))
                 if !token.is_active() =>
             {
@@ -193,6 +208,27 @@ impl Remote {
             None => Some("connection attempt no longer exists".into()),
             _ => None,
         }
+    }
+    /// 실패한 연결이 라이브러리 분류로 다시 걸어도 같은 실패(영구 거절)인지. 문구로 평탄화하기 전에
+    /// 분류한 값이다. 실패하지 않았거나 없는 연결은 false다.
+    pub fn connection_failure_is_permanent(&self, ticket: ConnectionTicket) -> bool {
+        matches!(
+            self.pending_connections.get(&ticket),
+            Some(PendingConnection::Failed(_, failure)) if failure.permanent
+        )
+    }
+    /// 시험용: `ticket`을 `token`의 실패한 연결로 둔다. 연결 worker 없이 실패 처리를 잰다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_failed(
+        &mut self,
+        ticket: ConnectionTicket,
+        token: AttemptToken,
+        error: anyhow::Error,
+    ) {
+        self.pending_connections.insert(
+            ticket,
+            PendingConnection::Failed(token, ConnectFailure::from_error(error)),
+        );
     }
     pub fn take_connection(&mut self, ticket: ConnectionTicket) -> Option<PreparedConnection> {
         let PendingConnection::Ready(token, prepared) = self.pending_connections.remove(&ticket)?
