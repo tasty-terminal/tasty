@@ -1,6 +1,6 @@
 //! remote/debug attach의 공용 세션 처리. mirror-dump는 화면을 재구성해 출력하고,
 //! raw bridge는 stdin과 stdout을 연결한다. Ctrl+\로 detach하며 완전한 raw TTY 설정은 하지 않는다.
-//! --send 입력은 Loss 복구를 위한 재attach에서 반복하지 않는다.
+//! --send 입력은 attached를 받은 첫 연결에만 보내고, Loss 복구 재attach와 SSH 재연결에서 반복하지 않는다.
 //! 핸드셰이크 뒤 attached/attached_workspace 또는 attach_error를 받고, Data로 snapshot과 delta를 받는다.
 //! force-detach는 force_detached Control과 Detach로 전달된다.
 //! ClientLossNotify를 선언하고 Loss를 받으면 다시 attach해 snapshot을 받는다.
@@ -141,24 +141,10 @@ fn retries_link_failure(reconnect: bool, error: &anyhow::Error) -> bool {
     reconnect && remote_link::link_error(error).is_some_and(LinkError::is_retryable)
 }
 
-/// 다시 걸 링크 실패를 알리고 터널을 놓은 뒤 백오프만큼 기다린다.
-fn wait_after_link_failure(point: AttachPoint, error: &anyhow::Error, backoff: &mut Backoff) {
-    crate::out::errln!(
-        "{}",
-        tasty_i18n::t_fmt("cli.attach.tunnel_failed_retry", &error.to_string())
-    );
-    drop(point);
-    backoff.sleep();
-}
-
 /// SSH로 원격 Tasty에 첫 채널까지 연다. 판이 맞지 않으면 [`exit_incompatible`]로 끝낸다. 다시 걸어도
 /// 같은 실패(포트 발견과 터널의 대상 불일치·자기 자신)와 재연결을 끈 실패는 오류로 돌려준다. 다시 걸
-/// 실패는 안내를 쓰고 백오프 뒤 `None`이다.
-fn connect_ssh_or_wait(
-    route: &AttachRoute,
-    reconnect: bool,
-    backoff: &mut Backoff,
-) -> Result<Option<AttachPoint>> {
+/// 실패는 안내를 쓰고 `None`이며, 기다리는 일은 [`ssh_attach_loop`]가 한다.
+fn connect_ssh_or_report(route: &AttachRoute, reconnect: bool) -> Result<Option<AttachPoint>> {
     let error = match ssh::connect_attach(route, &AttemptCancel::new()) {
         Ok(connection) => return Ok(Some(AttachPoint::over_ssh(connection))),
         Err(error) => error,
@@ -175,8 +161,63 @@ fn connect_ssh_or_wait(
         "cli.attach.tunnel_failed_retry"
     };
     crate::out::errln!("{}", tasty_i18n::t_fmt(key, &error.to_string()));
-    backoff.sleep();
     Ok(None)
+}
+
+/// SSH attach의 바깥 루프. `connect`가 터널과 첫 채널을 열고 `attach`가 그 위에서 attach한다.
+/// `send`는 루프 전체가 한 번만 쓰며, `attach`가 attached를 받은 뒤 꺼내므로 다시 걸린 회차에는 비어 있다.
+/// 백오프는 attach가 성립해 돌아왔을 때만 처음으로 돌리므로, handshake가 거듭 일시 거절되면 대기가 늘어난다.
+/// `wait`는 대기 시간만큼 멈춘다(시험은 멈추지 않고 기록한다).
+fn ssh_attach_loop<'s, P>(
+    reconnect: bool,
+    send: Option<&'s str>,
+    mut connect: impl FnMut() -> Result<Option<P>>,
+    mut attach: impl FnMut(&P, &mut Option<&'s str>) -> Result<AttachExit>,
+    mut wait: impl FnMut(Duration),
+) -> Result<()> {
+    let mut send = send;
+    let mut backoff = Backoff::new();
+    let mut pause = |backoff: &mut Backoff| {
+        wait(backoff.current());
+        backoff.advance();
+    };
+    loop {
+        // ① 원격 레코드 발견과 터널, 첫 채널(라이브러리 SSH 전송). 터널은 연결이 쥔다(원격 데몬은 생존).
+        let Some(point) = connect()? else {
+            pause(&mut backoff);
+            continue;
+        };
+
+        // ② attach. 끊긴 첫 채널은 라이브러리가 리스너 판정으로 설명한다.
+        let attached = match attach(&point, &mut send) {
+            Ok(exit) => exit,
+            Err(e) if remote_link::is_incompatible(&e) => {
+                drop(point);
+                exit_incompatible();
+            }
+            Err(e) if retries_link_failure(reconnect, &e) => {
+                crate::out::errln!(
+                    "{}",
+                    tasty_i18n::t_fmt("cli.attach.tunnel_failed_retry", &e.to_string())
+                );
+                drop(point);
+                pause(&mut backoff);
+                continue;
+            }
+            Err(e) => return Err(explain_ssh_failure(e)),
+        };
+        backoff.reset();
+        match attached {
+            AttachExit::Completed => return Ok(()),
+            AttachExit::Disconnected if reconnect => {
+                crate::out::errln!("{}", tasty_i18n::t("cli.attach.disconnected_reconnect"));
+                drop(point); // 터널을 놓고 다시 연다.
+                pause(&mut backoff);
+                continue;
+            }
+            AttachExit::Disconnected => return Ok(()),
+        }
+    }
 }
 
 /// SSH attach 경로 설정: ssh 실행 파일, 포트 발견 모드, 검증 환경 여부.
@@ -259,12 +300,13 @@ fn classify_control(payload: &[u8]) -> ControlSignal {
 }
 
 /// loopback 포트나 SSH 연결에 attach한다. Loss면 다시 연결한다.
-/// send는 첫 연결에만 적용해 원격 명령이 중복 실행되지 않게 한다.
+/// send는 attached를 받은 연결이 꺼내 쓰므로 원격 명령이 중복 실행되지 않는다. 호출자가 같은 값을
+/// 다음 연결에 넘기면 비어 있다.
 pub(crate) fn run_attach_on_port(
     point: &AttachPoint,
     surface: u32,
     dump_after: Option<u64>,
-    send: Option<&str>,
+    send: &mut Option<&str>,
     raw: bool,
 ) -> Result<AttachExit> {
     attach_with_raw_output(
@@ -291,8 +333,8 @@ pub(crate) fn run_attach_on_port(
 fn attach_with_raw_output(
     out: impl Write,
     raw: bool,
-    send: Option<&str>,
-    mut once: impl FnMut(Option<&str>, bool, &mut dyn Write) -> Result<SessionEnd>,
+    send: &mut Option<&str>,
+    mut once: impl FnMut(&mut Option<&str>, bool, &mut dyn Write) -> Result<SessionEnd>,
 ) -> Result<AttachExit> {
     let mut out = RawOutput::new(out);
     attach_with_resync(raw, send, |send, resync_allowed| {
@@ -300,13 +342,12 @@ fn attach_with_raw_output(
     })
 }
 
-/// 연결 한 번(`once`)을 손실 통지마다 다시 부른다. send는 첫 연결에만 넘긴다.
+/// 연결 한 번(`once`)을 손실 통지마다 다시 부른다. send는 attached를 받은 연결이 꺼내 쓴다.
 fn attach_with_resync(
     raw: bool,
-    send: Option<&str>,
-    mut once: impl FnMut(Option<&str>, bool) -> Result<SessionEnd>,
+    send: &mut Option<&str>,
+    mut once: impl FnMut(&mut Option<&str>, bool) -> Result<SessionEnd>,
 ) -> Result<AttachExit> {
-    let mut send = send;
     let mut resyncs = 0u32;
     loop {
         let resync_allowed = raw || resyncs < DUMP_RESYNC_LIMIT;
@@ -314,7 +355,6 @@ fn attach_with_resync(
             SessionEnd::Exit(exit) => return Ok(exit),
             SessionEnd::Desynced(frames) => {
                 resyncs += 1;
-                send = None;
                 crate::out::errln!(
                     "{}",
                     tasty_i18n::t_count("cli.attach.resyncing", frames, &[&frames.to_string()])
@@ -329,7 +369,7 @@ fn attach_surface_once(
     point: &AttachPoint,
     surface: u32,
     dump_after: Option<u64>,
-    send: Option<&str>,
+    send: &mut Option<&str>,
     raw: bool,
     resync_allowed: bool,
     raw_out: &mut impl Write,
@@ -362,6 +402,8 @@ fn attach_surface_once(
             tasty_i18n::t_fmt("cli.attach.unexpected_control_event", &format!("{other:?}"))
         ),
     }
+    // attach가 성립했으니 입력은 이 연결의 몫이다. 뒤의 재attach와 재연결에는 넘기지 않는다.
+    let send = send.take();
     let cols = ctrl.get("cols").and_then(|v| v.as_u64()).unwrap_or(80) as usize;
     let rows = ctrl.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as usize;
     declare_loss_notify(&mut conn);
@@ -400,38 +442,13 @@ pub fn run_attach_ssh(
     reconnect: bool,
 ) -> Result<()> {
     let route = attach_route(target, remote_tasty, port_mode, port_file)?;
-    let mut backoff = Backoff::new();
-    loop {
-        // ① 원격 레코드 발견과 터널, 첫 채널(라이브러리 SSH 전송). 터널은 연결이 쥔다(원격 데몬은 생존).
-        let Some(point) = connect_ssh_or_wait(&route, reconnect, &mut backoff)? else {
-            continue;
-        };
-        backoff.reset();
-
-        // ② attach. 끊긴 첫 채널은 라이브러리가 리스너 판정으로 설명한다.
-        let attached = match run_attach_on_port(&point, surface, dump_after, send, raw) {
-            Ok(exit) => exit,
-            Err(e) if remote_link::is_incompatible(&e) => {
-                drop(point);
-                exit_incompatible();
-            }
-            Err(e) if retries_link_failure(reconnect, &e) => {
-                wait_after_link_failure(point, &e, &mut backoff);
-                continue;
-            }
-            Err(e) => return Err(explain_ssh_failure(e)),
-        };
-        match attached {
-            AttachExit::Completed => return Ok(()),
-            AttachExit::Disconnected if reconnect => {
-                crate::out::errln!("{}", tasty_i18n::t("cli.attach.disconnected_reconnect"));
-                drop(point); // 터널을 놓고 다시 연다.
-                backoff.sleep();
-                continue;
-            }
-            AttachExit::Disconnected => return Ok(()),
-        }
-    }
+    ssh_attach_loop(
+        reconnect,
+        send,
+        || connect_ssh_or_report(&route, reconnect),
+        |point, send| run_attach_on_port(point, surface, dump_after, send, raw),
+        std::thread::sleep,
+    )
 }
 
 /// workspace attach(로컬/SSH 공용). 핸드셰이크 → `attached_workspace` 디스크립터
@@ -442,10 +459,9 @@ pub(crate) fn run_attach_workspace_on_port(
     point: &AttachPoint,
     workspace: u32,
     dump_after: Option<u64>,
-    send: Option<&str>,
+    send: &mut Option<&str>,
     send_to: Option<u32>,
 ) -> Result<AttachExit> {
-    let mut send = send;
     let mut resyncs = 0u32;
     loop {
         let resync_allowed = resyncs < DUMP_RESYNC_LIMIT;
@@ -453,7 +469,6 @@ pub(crate) fn run_attach_workspace_on_port(
             SessionEnd::Exit(exit) => return Ok(exit),
             SessionEnd::Desynced(frames) => {
                 resyncs += 1;
-                send = None;
                 crate::out::errln!(
                     "{}",
                     tasty_i18n::t_count("cli.attach.resyncing", frames, &[&frames.to_string()])
@@ -468,7 +483,7 @@ fn attach_workspace_once(
     point: &AttachPoint,
     workspace: u32,
     dump_after: Option<u64>,
-    send: Option<&str>,
+    send: &mut Option<&str>,
     send_to: Option<u32>,
     resync_allowed: bool,
 ) -> Result<SessionEnd> {
@@ -502,6 +517,9 @@ fn attach_workspace_once(
             tasty_i18n::t_fmt("cli.attach.unexpected_control_event", &format!("{other:?}"))
         ),
     }
+
+    // attach가 성립했으니 입력은 이 연결의 몫이다. 뒤의 재attach와 재연결에는 넘기지 않는다.
+    let send = send.take();
 
     // surfaces 디스크립터 → 터미널 mirror + 비-터미널 placeholder. 트리 순서 보존.
     let surfaces = ctrl
@@ -568,37 +586,13 @@ pub fn run_attach_workspace_ssh(
     reconnect: bool,
 ) -> Result<()> {
     let route = attach_route(target, remote_tasty, port_mode, port_file)?;
-    let mut backoff = Backoff::new();
-    loop {
-        let Some(point) = connect_ssh_or_wait(&route, reconnect, &mut backoff)? else {
-            continue;
-        };
-        backoff.reset();
-
-        let attached =
-            match run_attach_workspace_on_port(&point, workspace, dump_after, send, send_to) {
-                Ok(exit) => exit,
-                Err(e) if remote_link::is_incompatible(&e) => {
-                    drop(point);
-                    exit_incompatible();
-                }
-                Err(e) if retries_link_failure(reconnect, &e) => {
-                    wait_after_link_failure(point, &e, &mut backoff);
-                    continue;
-                }
-                Err(e) => return Err(explain_ssh_failure(e)),
-            };
-        match attached {
-            AttachExit::Completed => return Ok(()),
-            AttachExit::Disconnected if reconnect => {
-                crate::out::errln!("{}", tasty_i18n::t("cli.attach.disconnected_reconnect"));
-                drop(point);
-                backoff.sleep();
-                continue;
-            }
-            AttachExit::Disconnected => return Ok(()),
-        }
-    }
+    ssh_attach_loop(
+        reconnect,
+        send,
+        || connect_ssh_or_report(&route, reconnect),
+        |point, send| run_attach_workspace_on_port(point, workspace, dump_after, send, send_to),
+        std::thread::sleep,
+    )
 }
 
 fn send_detach_notice(writer: &StreamWriter) {
@@ -1158,6 +1152,54 @@ mod tests {
         ));
     }
 
+    /// SSH 바깥 루프: 첫 연결이 입력을 보낸 뒤 재동기화 handshake가 busy로 거절돼 다시 걸려도 입력은
+    /// 다시 보내지 않고, busy가 거듭되는 동안 대기는 500ms에서 두 배로 늘며, attach가 성립하면 처음으로 돌아간다.
+    #[test]
+    fn a_retried_ssh_attach_sends_once_and_backs_off_until_attached() {
+        use super::{AttachExit, ssh_attach_loop};
+        use std::time::Duration;
+        use tasty_ipc::remote_link::{HandshakeError, LinkError, RejectReason};
+        let busy = || {
+            anyhow::Error::new(LinkError::from(HandshakeError::Rejected {
+                reason: RejectReason::Busy,
+                error: String::new(),
+                ext: None,
+            }))
+        };
+        let mut sent: Vec<Option<String>> = Vec::new();
+        let mut waits: Vec<Duration> = Vec::new();
+        let mut round = 0u32;
+        ssh_attach_loop(
+            true,
+            Some("echo once\\r"),
+            || Ok(Some(())),
+            |_point, send| {
+                round += 1;
+                match round {
+                    // attached를 받아 입력을 보낸 연결이 Loss로 끝나고 재attach가 busy다.
+                    1 => {
+                        sent.push(send.take().map(str::to_string));
+                        Err(busy())
+                    }
+                    2 | 3 => Err(busy()),
+                    4 => {
+                        sent.push(send.take().map(str::to_string));
+                        Ok(AttachExit::Disconnected)
+                    }
+                    _ => {
+                        sent.push(send.take().map(str::to_string));
+                        Ok(AttachExit::Completed)
+                    }
+                }
+            },
+            |d| waits.push(d),
+        )
+        .expect("the loop ends when the attach completes");
+        assert_eq!(sent, vec![Some("echo once\\r".to_string()), None, None]);
+        let ms = |n| Duration::from_millis(n);
+        assert_eq!(waits, vec![ms(500), ms(1000), ms(2000), ms(500)]);
+    }
+
     #[test]
     fn decode_basic_escapes() {
         assert_eq!(decode_escapes("echo hi\\r"), b"echo hi\r".to_vec());
@@ -1428,13 +1470,14 @@ mod raw_bridge_tests {
         for (raw, steps, ok, resets) in cases {
             let mut kept = Vec::new();
             let mut steps = steps.into_iter();
-            let result = attach_with_raw_output(&mut kept, raw, None, |_, _, out| {
-                match steps.next().unwrap() {
-                    Step::ConnectFails => Err(anyhow::anyhow!("connect failed")),
-                    Step::Session(end) => {
-                        out.write_all(b"snapshot").unwrap();
-                        end.map_err(|()| anyhow::anyhow!("output error"))
-                    }
+            let result = attach_with_raw_output(&mut kept, raw, &mut None, |_, _, out| match steps
+                .next()
+                .unwrap()
+            {
+                Step::ConnectFails => Err(anyhow::anyhow!("connect failed")),
+                Step::Session(end) => {
+                    out.write_all(b"snapshot").unwrap();
+                    end.map_err(|()| anyhow::anyhow!("output error"))
                 }
             });
             assert_eq!(result.is_ok(), ok, "raw={raw}");

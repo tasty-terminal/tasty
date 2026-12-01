@@ -23,8 +23,14 @@ pub fn run_attach(
     raw: bool,
     port_file: Option<&str>,
 ) -> Result<()> {
-    run_attach_on_port(&local_point(port_file)?, surface, dump_after, send, raw)
-        .map_err(exit_if_incompatible)?;
+    run_attach_on_port(
+        &local_point(port_file)?,
+        surface,
+        dump_after,
+        &mut { send },
+        raw,
+    )
+    .map_err(exit_if_incompatible)?;
     Ok(())
 }
 
@@ -40,7 +46,7 @@ pub fn run_attach_workspace(
         &local_point(port_file)?,
         workspace,
         dump_after,
-        send,
+        &mut { send },
         send_to,
     )
     .map_err(exit_if_incompatible)?;
