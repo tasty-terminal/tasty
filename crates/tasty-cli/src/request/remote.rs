@@ -133,11 +133,12 @@ mod tests {
     fn a_relative_record_is_sent_as_an_absolute_path() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("port.record-v2"), "{}").unwrap();
-        let expected = crate::cwd_resolve::normalize_file_arg(
-            dir.path().join("port.record-v2").to_str().unwrap(),
-        )
-        .unwrap();
         let _cwd = crate::cwd_test::CwdGuard::enter(dir.path());
+        let expected = std::env::current_dir()
+            .unwrap()
+            .join("port.record-v2")
+            .to_string_lossy()
+            .into_owned();
         let (method, params) = sent(&[
             "tasty",
             "remote",
@@ -156,6 +157,39 @@ mod tests {
             json!({ "port": 45123, "workspace": 2, "record": expected })
         );
         assert!(std::path::Path::new(&expected).is_absolute());
+    }
+
+    /// Given 연결 레코드를 가리키는 심볼릭 링크, When `--record`로 주면, Then CLI는 링크를 따라가지 않고
+    /// 링크 경로 그대로 보내며, GUI가 그 경로를 읽는 레코드 reader는 링크를 거절한다. 링크 대상 경로는
+    /// 읽힌다(대조: 따라간 경로를 보냈다면 거절을 지났다).
+    #[cfg(unix)]
+    #[test]
+    fn a_record_given_as_a_link_is_sent_unresolved_and_refused_by_the_reader() {
+        use tasty_ipc::connection_record::{InstanceIdentity, PublishedRecord, read_record};
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real").join("tasty.port.record-v2");
+        let published =
+            PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 45123, &real).unwrap();
+        let link = dir.path().join("link.record-v2");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (method, params) = sent(&[
+            "tasty",
+            "remote",
+            "attach",
+            "--into-gui",
+            "--workspace",
+            "2",
+            "--target-port",
+            "45123",
+            "--record",
+            link.to_str().unwrap(),
+        ]);
+        assert_eq!(method, "attach.into_gui");
+        let sent_path = params["record"].as_str().unwrap().to_string();
+        assert_eq!(std::path::Path::new(&sent_path), link.as_path());
+        assert!(read_record(std::path::Path::new(&sent_path)).is_err());
+        assert_eq!(read_record(&real).unwrap().port, 45123);
+        published.retire().unwrap();
     }
 
     /// 레코드는 `--target-port`의 상대를 확인하는 값이라 포트 없이 받지 않는다.

@@ -94,6 +94,36 @@ pub fn normalize_file_arg(raw: &str) -> Result<String> {
     Ok(strip_verbatim(&canon))
 }
 
+/// raw 값을 호출자 cwd 기준 absolute path 로만 바꾼다. 링크를 따라가지 않는다(canonicalize 없음).
+/// 경로 끝이 링크인지·권한이 맞는지는 이 경로를 읽는 쪽(연결 레코드 reader 의 링크 거절)이 판정한다.
+/// 없는 경로와 디렉토리는 [`normalize_file_arg`] 와 같은 문구로 여기서 거절한다. 링크는 그대로 넘긴다.
+pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
+    if raw.is_empty() {
+        bail!("{}", tasty_i18n::t("cli.cwd_resolve.path_empty"));
+    }
+    let p = Path::new(raw);
+    let path: PathBuf = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .with_context(|| tasty_i18n::t("cli.cwd_resolve.current_dir_failed").to_string())?
+            .join(p)
+    };
+    let meta = path
+        .symlink_metadata()
+        .with_context(|| tasty_i18n::t_fmt("cli.cwd_resolve.file_not_accessible", raw))?;
+    if meta.is_dir() {
+        bail!(
+            "{}",
+            tasty_i18n::t_fmt(
+                "cli.cwd_resolve.file_not_regular",
+                &path.display().to_string()
+            )
+        );
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// `scheme://` 로 시작하는 값인지. RFC 3986 scheme(영문자로 시작, 영숫자·`+`·`-`·`.`) 뒤에 `://`가 와야
 /// 한다. Windows 드라이브 경로(`C:\a`)는 `://`가 없어 URL로 보지 않는다.
 fn has_url_scheme(raw: &str) -> bool {

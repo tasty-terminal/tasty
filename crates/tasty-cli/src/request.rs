@@ -179,10 +179,12 @@ fn normalize_cwd_or_exit(raw: Option<&str>) -> Option<String> {
     }
 }
 
-/// `--record`를 호출자 폴더 기준 절대 경로로 바꾸고 파일인지 확인한다. 호스트(GUI)의 폴더는 호출자와
-/// 다르므로 상대 경로를 그대로 보내지 않는다. 실패하면 원인을 내고 exit 1로 끝낸다.
+/// `--record`를 호출자 폴더 기준 절대 경로로 바꾼다. 호스트(GUI)의 폴더는 호출자와 다르므로 상대 경로를
+/// 그대로 보내지 않는다. 마지막 링크를 따라가지 않는다. 링크인 레코드는 GUI의 레코드 reader가 링크
+/// 거절 계약대로 거절한다(따라간 경로를 보내면 그 검사를 지난다). 없는 경로와 폴더는 여기서 원인을
+/// 내고 exit 1로 끝낸다.
 fn record_file_or_exit(raw: &str) -> String {
-    super::cwd_resolve::normalize_file_arg(raw).unwrap_or_else(|e| {
+    super::cwd_resolve::absolute_file_arg_no_follow(raw).unwrap_or_else(|e| {
         crate::out::errln!("{e}");
         std::process::exit(1);
     })
