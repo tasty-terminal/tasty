@@ -117,26 +117,29 @@ impl AttachTarget {
         }
     }
 
-    /// 받은 `ext`를 읽는다. 대상이 둘 이상이면 [`CONFLICTING_TARGETS`], 읽히지 않는 JSON이면
-    /// [`NO_TARGET`]으로 거절한다. `bulk_workspace`는 attach에서 받지 않는다(bulk는 부모 링크로 연다).
+    /// 받은 `ext`를 읽는다. 대상 키가 둘 이상이면 값과 상관없이 [`CONFLICTING_TARGETS`]로, 읽히지 않는
+    /// JSON이나 u32가 아닌 대상 값이면 [`NO_TARGET`]으로 거절한다. 대상은 키가 있는지로 센다. 값이 틀린
+    /// 키를 없는 것으로 치면 다른 쪽 대상의 attach를 받게 되기 때문이다. `bulk_workspace`는 attach에서
+    /// 받지 않는다(bulk는 부모 링크로 연다).
     pub fn parse(ext: Option<&str>) -> Result<Self, DomainReject> {
         let Some(ext) = ext else {
             return Ok(Self::None);
         };
         let value: serde_json::Value =
             serde_json::from_str(ext).map_err(|_| DomainReject::new(NO_TARGET))?;
-        let field = |name: &str| value.get(name).and_then(serde_json::Value::as_u64);
-        let surface = field("target");
-        let workspace = field("target_workspace");
+        let surface = value.get("target");
+        let workspace = value.get("target_workspace");
         let bulk = value.get("bulk_workspace").is_some();
+        let id = |value: &serde_json::Value| {
+            value
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+                .ok_or_else(|| DomainReject::new(NO_TARGET))
+        };
         match (surface, workspace, bulk) {
             (_, _, true) | (Some(_), Some(_), _) => Err(DomainReject::new(CONFLICTING_TARGETS)),
-            (Some(id), None, false) => u32::try_from(id)
-                .map(Self::Surface)
-                .map_err(|_| DomainReject::new(NO_TARGET)),
-            (None, Some(id), false) => u32::try_from(id)
-                .map(Self::Workspace)
-                .map_err(|_| DomainReject::new(NO_TARGET)),
+            (Some(value), None, false) => id(value).map(Self::Surface),
+            (None, Some(value), false) => id(value).map(Self::Workspace),
             (None, None, false) => Ok(Self::None),
         }
     }

@@ -82,6 +82,11 @@ fn two_targets_or_a_bulk_workspace_on_attach_are_refused() {
     for ext in [
         r#"{"target":1,"target_workspace":2}"#,
         r#"{"target_workspace":2,"bulk_workspace":2}"#,
+        // 대상 키는 값의 타입과 상관없이 센다. 한쪽 값이 틀려도 다른 쪽 대상으로 받지 않는다.
+        r#"{"target":"1","target_workspace":2}"#,
+        r#"{"target":1,"target_workspace":null}"#,
+        r#"{"target":-1,"target_workspace":2}"#,
+        r#"{"target":1,"target_workspace":4294967296}"#,
     ] {
         assert_eq!(
             AttachTarget::parse(Some(ext)),
@@ -98,6 +103,18 @@ fn two_targets_or_a_bulk_workspace_on_attach_are_refused() {
         AttachTarget::parse(Some("not json")),
         Err(DomainReject::new(NO_TARGET))
     );
+    // 대상 키가 하나인데 값이 u32가 아니면 대상 없는 연결로 받지 않고 거절한다.
+    for ext in [
+        r#"{"target":"1"}"#,
+        r#"{"target_workspace":null}"#,
+        r#"{"target_workspace":4294967296}"#,
+    ] {
+        assert_eq!(
+            AttachTarget::parse(Some(ext)),
+            Err(DomainReject::new(NO_TARGET)),
+            "{ext}"
+        );
+    }
 }
 
 #[test]
