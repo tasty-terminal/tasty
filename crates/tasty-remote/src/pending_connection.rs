@@ -89,7 +89,8 @@ pub struct ConnectionTarget {
 
 /// 첫 attach 연결의 실패를 연결 오류 문구로 바꾼다. 상대 Tasty와 판이 맞지 않으면
 /// [`super::transport::incompatible_message`], 상대가 이 인스턴스 자신이면
-/// [`super::transport::self_attach_message`]로 사유를 남긴다. 라이브러리가 SSH 채널이 닫힌 것을 원격
+/// [`super::transport::self_attach_message`], 조회한 상대와 다른 인스턴스에 닿았으면
+/// [`super::transport::target_changed_message`]로 사유를 남긴다. 라이브러리가 SSH 채널이 닫힌 것을 원격
 /// 포트에 리스너가 없다고 판정했으면 그 안내([`tasty_ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을
 /// 뒤에 붙인다.
 fn connect_failure_message(error: anyhow::Error) -> String {
@@ -99,6 +100,12 @@ fn connect_failure_message(error: anyhow::Error) -> String {
     }
     if tasty_ipc::remote_link::is_self_attach(&error) {
         return super::transport::self_attach_message(&error);
+    }
+    if error
+        .chain()
+        .any(|cause| cause.is::<super::transport::TargetChanged>())
+    {
+        return super::transport::target_changed_message();
     }
     match tasty_ssh::listener_absent_port(&error) {
         Some(remote_port) => format!(
@@ -376,5 +383,26 @@ mod tests {
             super::super::transport::attach_rejection_reason(&closed),
             None
         );
+    }
+
+    /// handshake 상대가 조회한 인스턴스와 달라 attach를 거절하면(`TargetChanged`), 문맥이 붙어도 연결 오류가
+    /// target_changed 거절 사유를 싣는다. 라이브러리 오류가 아니라 문구로 분류된다.
+    #[test]
+    fn a_changed_target_names_the_target_changed_reason() {
+        use super::super::transport::{
+            REJECTED_TARGET_CHANGED, TargetChanged, attach_rejection_reason,
+        };
+        for error in [
+            anyhow::Error::new(TargetChanged),
+            anyhow::Error::new(TargetChanged).context("attach handshake"),
+        ] {
+            assert_eq!(FailureOrigin::of(&error), FailureOrigin::Message);
+            let message = connect_failure_message(error);
+            assert_eq!(
+                attach_rejection_reason(&message),
+                Some(REJECTED_TARGET_CHANGED),
+                "{message}"
+            );
+        }
     }
 }

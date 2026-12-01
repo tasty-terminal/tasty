@@ -23,6 +23,11 @@ const TOAST_KEY_PREFIXES: &[(&str, &str)] = &[
         "mirror 스크린샷의 원격 결과 토스트 \
          (`src/app/screenshot_capture.rs`, `src/app/attach_client/output.rs`)",
     ),
+    (
+        "remote.row.reason.target_changed",
+        "팝업·`remote.attach` 연결이 조회한 상대와 다른 Tasty에 닿아 거절한 실패 토스트의 상세 \
+         (`src/app/attach_client/pending.rs::describe_attach_error`)",
+    ),
 ];
 
 #[test]

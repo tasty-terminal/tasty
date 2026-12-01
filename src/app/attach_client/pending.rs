@@ -542,7 +542,8 @@ impl App {
 }
 
 /// 사람이 고칠 수 없는 실패는 그 이유 문장으로 바꾼다. 판이 맞지 않는 상대는 행 안내와 같은 비호환
-/// 문장(내부 사유 코드 `incompatible`을 보이지 않는다), 서버의 mirror 체인 거절은 체인 문장이다.
+/// 문장(내부 사유 코드 `incompatible`을 보이지 않는다), 서버의 mirror 체인 거절은 체인 문장, 조회한 상대와
+/// 다른 인스턴스에 닿은 연결은 대상 변경 문장이다.
 /// 라이브러리 실패의 문구에는 상대가 보낸 설명이 들어갈 수 있어 서버 거절 사유로 읽지 않는다
 /// ([`crate::app::auto_attach::FailureOrigin`]). 나머지는 그대로 둔다.
 pub(crate) fn describe_attach_error(
@@ -565,6 +566,9 @@ pub(crate) fn describe_attach_error(
         ),
         Some(tasty_remote::transport::REJECTED_INCOMPATIBLE) => {
             incompatible_text(profile.unwrap_or("?"))
+        }
+        Some(tasty_remote::transport::REJECTED_TARGET_CHANGED) => {
+            crate::i18n::t_fmt("remote.row.reason.target_changed", profile.unwrap_or("?"))
         }
         _ => error.to_string(),
     }

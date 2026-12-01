@@ -48,6 +48,7 @@ pub enum RemoteRowReason {
     Endpoint,
     SelfInstance,
     Incompatible,
+    TargetChanged,
 }
 
 impl RemoteRowReason {
@@ -60,6 +61,7 @@ impl RemoteRowReason {
             Self::Endpoint => "remote.row.reason.endpoint",
             Self::SelfInstance => "remote.row.reason.self",
             Self::Incompatible => "remote.row.reason.incompatible",
+            Self::TargetChanged => "remote.row.reason.target_changed",
         }
     }
 
@@ -67,7 +69,11 @@ impl RemoteRowReason {
     pub fn names_profile(self) -> bool {
         matches!(
             self,
-            Self::ProfileMissing | Self::Endpoint | Self::SelfInstance | Self::Incompatible
+            Self::ProfileMissing
+                | Self::Endpoint
+                | Self::SelfInstance
+                | Self::Incompatible
+                | Self::TargetChanged
         )
     }
 }

@@ -51,6 +51,9 @@ pub enum RowNoticeKind {
     MirrorChain,
     /// 프로필이 가리키는 Tasty가 이 Tasty와 호환되지 않는다.
     Incompatible,
+    /// 목록을 연 뒤 프로필의 연결 대상이 다른 Tasty로 바뀌었다. 팝업이 넘겨받은 저장 행의 연결이 목록을
+    /// 받은 상대와 handshake 상대를 대조해 다르면 남는다(`transport::REJECTED_TARGET_CHANGED`).
+    TargetChanged,
 }
 
 /// 원격 행 하나의 연결하지 못한 이유 안내.

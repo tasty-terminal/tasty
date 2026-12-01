@@ -455,6 +455,15 @@ pub const REJECTED_INCOMPATIBLE: &str = "incompatible";
 /// 상대가 이 인스턴스 자신이라 연결하지 않은 사유(handshake가 판정). 다시 시도해도 같다.
 pub const REJECTED_SELF: &str = "self_attach";
 
+/// 목록 조회·생성 때 본 상대와 attach handshake 상대가 달라 연결하지 않은 사유([`TargetChanged`]).
+/// 같은 프로필로 다시 걸어도 같다.
+pub const REJECTED_TARGET_CHANGED: &str = "target_changed";
+
+/// 대상이 바뀐 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_TARGET_CHANGED`]를 읽는다.
+pub fn target_changed_message() -> String {
+    format!("{ATTACH_REJECTED}{REJECTED_TARGET_CHANGED} ({TargetChanged})")
+}
+
 /// 상대가 이 인스턴스 자신인 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_SELF`]를 읽는다.
 pub fn self_attach_message(error: &anyhow::Error) -> String {
     format!("{ATTACH_REJECTED}{REJECTED_SELF} ({error})")

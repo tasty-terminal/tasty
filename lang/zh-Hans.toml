@@ -7517,6 +7517,7 @@ workspace_missing = "远程 Tasty 上的工作区 {} 已不存在。"
 occupied = "其他客户端已占用工作区 {}。无法从此处接管。"
 endpoint = "无法为配置档 {} 准备本地隧道端点。"
 self = "配置档 {} 指向当前 Tasty，因此未连接。"
+target_changed = "配置档 {} 现在指向的 Tasty 与打开列表时不同，因此未连接。请重新打开列表并再次选择。"
 incompatible = "配置档 {} 指向的 Tasty 与当前 Tasty 不兼容，因此未连接。"
 
 [child_graph]

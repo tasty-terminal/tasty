@@ -42,13 +42,15 @@ pub(super) fn reconnect_keeps_resolve_notice(kind: &RowNoticeKind) -> bool {
     matches!(kind, RowNoticeKind::ProfileMissing)
 }
 
-/// 서버가 연결을 거절한 사유 가운데 다시 시도해도 같은 것. 그 밖의 실패는 `None`이다.
+/// 연결을 거절한 사유 가운데 다시 시도해도 같은 것(서버의 거절과, 이쪽이 handshake 뒤 판정한 대상 변경).
+/// 그 밖의 실패는 `None`이다.
 pub(crate) fn connect_failure_kind(error: &str) -> Option<RowNoticeKind> {
     match tasty_remote::transport::attach_rejection_reason(error)? {
         "already_attached" => Some(RowNoticeKind::Occupied),
         "workspace_not_found" => Some(RowNoticeKind::RemoteWorkspaceMissing),
         tasty_remote::transport::REJECTED_MIRROR_WORKSPACE => Some(RowNoticeKind::MirrorChain),
         tasty_remote::transport::REJECTED_INCOMPATIBLE => Some(RowNoticeKind::Incompatible),
+        tasty_remote::transport::REJECTED_TARGET_CHANGED => Some(RowNoticeKind::TargetChanged),
         // 연결의 handshake가 상대를 이 인스턴스 자신으로 판정했다(SSH 너머의 자기 자신).
         tasty_remote::transport::REJECTED_SELF => Some(RowNoticeKind::SelfInstance),
         _ => None,
@@ -210,6 +212,20 @@ mod tests {
         assert_ne!(
             describe_attach_error(&peer_text, FailureOrigin::Message, Some(3), Some("rv")),
             peer_text
+        );
+        // 조회한 상대와 다른 인스턴스에 닿아 거절한 연결은 프로필 이름을 넣은 대상 변경 문장이다. 팝업이
+        // 넘겨받은 저장 행이면 같은 이유가 행 안내로 남는다.
+        let changed = tasty_remote::transport::target_changed_message();
+        let shown = describe_attach_error(&changed, FailureOrigin::Message, Some(3), Some("rv"));
+        assert_eq!(
+            shown,
+            crate::i18n::t_fmt("remote.row.reason.target_changed", "rv")
+        );
+        assert_ne!(shown, changed);
+        assert!(shown.contains("rv"), "{shown}");
+        assert_eq!(
+            connect_failure_kind(&changed),
+            Some(RowNoticeKind::TargetChanged)
         );
     }
 

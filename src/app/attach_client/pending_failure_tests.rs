@@ -267,3 +267,45 @@ fn a_passing_refusal_is_not_read_from_the_peer_text() {
         "no occupied notice"
     );
 }
+
+/// Given 팝업이 넘겨받은 형상 없는 저장 행의 첫 연결(목록을 받은 상대와 대조한다), When 연결 대기가 handshake
+/// 상대가 목록의 상대와 달라(`TargetChanged`) 실패하면, Then 행 안내 이유는 대상 변경(IPC `data.reason`
+/// 이름 `target_changed`)이고 행은 사용자가 다시 옮길 때까지 다시 시도하지 않는다.
+#[test]
+fn a_taken_over_row_refused_for_a_changed_target_names_the_target_change() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_taken_over_row_refused_for_a_changed_target_names_the_target_change",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let event_loop = event_loop();
+    let mut app = app_on(&event_loop);
+    let target = target();
+    let token = app
+        .remote
+        .begin_attempt(Some(ROW), Some(binding()))
+        .expect("an attempt");
+    let ticket = ConnectionTicket(1);
+    app.remote.hold_failed(
+        ticket,
+        token,
+        anyhow::Error::new(tasty_remote::transport::TargetChanged).context("attach handshake"),
+    );
+    let message = app.remote.connection_error(ticket).expect("a failure");
+    app.fail_pending_mirror(ticket, &target, message);
+    let notice = app
+        .remote
+        .refusals
+        .notice(ROW)
+        .expect("a notice for the row");
+    // 행 팝업 문장은 `adapters::ui::sidebar::remote_row`의 시험이 이 이유로 잰다.
+    assert_eq!(
+        serde_json::to_value(notice.kind).expect("a reason name"),
+        "target_changed",
+        "{:?}",
+        notice.kind
+    );
+    assert!(app.remote.pending_reactivation.contains(&ROW));
+}

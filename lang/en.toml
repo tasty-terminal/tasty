@@ -7310,6 +7310,7 @@ workspace_missing = "Workspace {} no longer exists on the remote Tasty."
 occupied = "Another client holds workspace {}. It cannot be taken over from here."
 endpoint = "Could not prepare the local tunnel endpoint for profile {}."
 self = "Profile {} points at this Tasty, so it was not connected."
+target_changed = "Profile {} now points at a different Tasty than when the list was opened, so it was not connected. Reopen the list and choose again."
 incompatible = "Profile {} points at a Tasty incompatible with this one, so it was not connected."
 
 [child_graph]

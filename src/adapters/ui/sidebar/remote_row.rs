@@ -18,6 +18,7 @@ pub(crate) fn reason_of(kind: RowNoticeKind) -> RemoteRowReason {
         RowNoticeKind::Occupied => RemoteRowReason::Occupied,
         RowNoticeKind::MirrorChain => RemoteRowReason::Chain,
         RowNoticeKind::Incompatible => RemoteRowReason::Incompatible,
+        RowNoticeKind::TargetChanged => RemoteRowReason::TargetChanged,
     }
 }
 
@@ -69,5 +70,23 @@ impl WorkspaceEntryView {
         }
         self.attach_refusal = notices.get(ws.id).map(|notice| row_tip(binding, notice));
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 대상 변경 안내는 행 팝업·툴팁에서 프로필 이름을 넣은 `remote.row.reason.target_changed` 문장이다.
+    #[test]
+    fn a_changed_target_notice_reads_the_target_changed_sentence() {
+        let binding = crate::model::RemoteBinding {
+            profile: "rv".to_string(),
+            remote_workspace: 3,
+        };
+        assert_eq!(
+            reason_text(reason_of(RowNoticeKind::TargetChanged), &binding),
+            crate::i18n::t_fmt("remote.row.reason.target_changed", "rv")
+        );
     }
 }

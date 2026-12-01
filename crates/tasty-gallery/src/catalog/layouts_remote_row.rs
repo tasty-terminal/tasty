@@ -350,6 +350,7 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
             RemoteRowReason::Endpoint,
             RemoteRowReason::SelfInstance,
             RemoteRowReason::Incompatible,
+            RemoteRowReason::TargetChanged,
         ] {
             labelled(ui, theme, &format!("reason: {reason:?}"), |ui| {
                 frame(
