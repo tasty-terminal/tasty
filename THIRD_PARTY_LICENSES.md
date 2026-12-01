@@ -17,7 +17,7 @@ BSD-3-Clause 또는 ISC 라이선스가 적용됩니다. 본체가 링크하는 
 | egui 기본 폰트: Ubuntu Light | epaint_default_fonts 0.31.1 | Ubuntu Font Licence 1.0 | 본체 바이너리, egui를 링크하는 plugin 바이너리 | [`LICENSES/Ubuntu-Ubuntu-font-1.0.txt`](LICENSES/Ubuntu-Ubuntu-font-1.0.txt) |
 | egui 기본 폰트: emoji-icon-font | epaint_default_fonts 0.31.1 | MIT | 본체 바이너리, egui를 링크하는 plugin 바이너리 | [`LICENSES/emoji-icon-font-MIT.txt`](LICENSES/emoji-icon-font-MIT.txt) |
 | Lucide (Feather 유래 부분 포함) | lucide-static 0.460.0 | ISC, MIT(Feather) | 본체 바이너리, 디자인 갤러리 바이너리 (`tasty-icons` 아이콘, 각자 쓰는 것) | [`LICENSES/Lucide-ISC.txt`](LICENSES/Lucide-ISC.txt), [`LICENSES/Feather-MIT.txt`](LICENSES/Feather-MIT.txt) |
-| OpenSSH 유래 코드 (`tasty-net-ssh-config`) | OpenSSH portable 10.6p2 | BSD-2-Clause, BSD-3-Clause, ISC, SSH-short | 본체 바이너리 (`tasty-network` v0.1.0 `tasty-net-ssh`가 링크) | [`LICENSES/OpenSSH-LICENCE.txt`](LICENSES/OpenSSH-LICENCE.txt) |
+| OpenSSH 유래 코드 (`tasty-net-ssh-config`) | OpenSSH portable 10.6p2 | BSD-2-Clause, BSD-3-Clause, ISC, SSH-short | 본체 바이너리 (`tasty-network` 0.2.0 `tasty-net-ssh`가 링크) | [`LICENSES/OpenSSH-LICENCE.txt`](LICENSES/OpenSSH-LICENCE.txt) |
 
 `LICENSES/`의 파일은 각 프로젝트의 원문을 수정 없이 복사했습니다. mermaid, highlight.js,
 KaTeX는 번들 버전의 태그에 있는 `LICENSE`를 사용합니다. egui 기본 폰트 네 개의 본문은
@@ -141,8 +141,8 @@ MIT는 위 저작권 고지와 허가 문구를 "소프트웨어의 모든 사�
 
 ## 원격 연결 라이브러리의 OpenSSH 유래 코드
 
-본체는 원격 attach의 ssh 위임에 `tasty-network`(https://github.com/zilhak/tasty-network,
-태그 `v0.1.0`, 커밋 `caed5c0f7be23c93bb7728e952810cb3aa0a80fb`)의 `tasty-net-ssh`를 링크합니다.
+본체는 원격 attach의 ssh 위임에 `tasty-network`(https://github.com/tasty-terminal/tasty-network,
+크레이트 판 0.2.0, 커밋 `271c7397b432e6df8b1b104bd8c8dac9b6316f42`)의 `tasty-net-ssh`를 링크합니다.
 `tasty-net-ssh`가 늘 링크하는 `tasty-net-ssh-config`는 OpenSSH portable 10.6p2(태그 `V_10_6_P2`)의
 ssh_config 해석을 옮긴 코드이고, 옮긴 파일은 원본 파일의 고지를 그대로 둡니다.
 

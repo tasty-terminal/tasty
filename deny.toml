@@ -86,7 +86,7 @@ allow = [
 crate = "webpki-root-certs"
 allow = ["CDLA-Permissive-2.0"]
 
-# tasty-network v0.1.0의 tasty-net-ssh가 링크하는 OpenSSH ssh_config 해석 이식이다. 옮긴 파일이 원본의
+# tasty-network 0.2.0(커밋 271c7397)의 tasty-net-ssh가 링크하는 OpenSSH ssh_config 해석 이식이다. 옮긴 파일이 원본의
 # 고지를 지켜 SSH-short(Tatu Ylonen의 고지)가 따라온다. 본문은 LICENSES/OpenSSH-LICENCE.txt로 배포물에
 # 넣는다(THIRD_PARTY_LICENSES.md). 전역 allow로 넣지 않아 같은 라이선스의 다른 크레이트가 생기면 다시 판단하게 한다.
 [[licenses.exceptions]]
