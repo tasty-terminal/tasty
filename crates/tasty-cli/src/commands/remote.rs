@@ -73,7 +73,7 @@ pub enum RemoteCommands {
         /// Connection record file of the remote tasty server for
         /// `--target-port`. If omitted, the record is looked up in the current
         /// user's known Tasty home directories
-        #[arg(long, requires = "target_port")]
+        #[arg(long, requires_all = ["target_port", "into_gui"])]
         record: Option<String>,
         /// With `--into-gui`, create a workspace on the remote and mirror it.
         /// The reply carries the new remote workspace id. Mutually exclusive

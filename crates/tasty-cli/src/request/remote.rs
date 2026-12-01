@@ -174,6 +174,37 @@ mod tests {
         assert!(parsed.is_err());
     }
 
+    /// `--record`는 `--into-gui`의 연결만 읽는다. `--into-gui` 없이 `--ssh`·`--target-port`와 주면 일반 SSH
+    /// attach가 레코드를 읽지 않고 연결하므로 파싱 단계에서 거절한다. `--into-gui`를 더한 같은 호출이
+    /// 파싱되는 것이 대조다.
+    #[test]
+    fn a_record_without_into_gui_is_refused() {
+        let args = [
+            "tasty",
+            "remote",
+            "attach",
+            "--ssh",
+            "host",
+            "--workspace",
+            "2",
+            "--target-port",
+            "45123",
+            "--record",
+            "port.record-v2",
+        ];
+        let Err(error) = Cli::try_parse_from(args) else {
+            panic!("--record without --into-gui parsed");
+        };
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+        assert!(error.to_string().contains("--into-gui"), "{error}");
+        let mut with_gui = args.to_vec();
+        with_gui.insert(3, "--into-gui");
+        assert!(Cli::try_parse_from(with_gui).is_ok());
+    }
+
     #[test]
     fn neither_a_target_nor_a_port_stays_on_attach_into_gui() {
         let (method, _) = sent(&[
