@@ -33,31 +33,35 @@ fn a_started_server_publishes_both_addresses_and_retires_both_on_drop() {
     let port_file = dir.path().join("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
 
-    let mut server = start(&port_file);
-    let record = read_record(&record_path).expect("record");
-    assert_eq!(record.port, server.port);
-    assert_eq!(
-        std::fs::read_to_string(&port_file).unwrap().trim(),
-        server.port.to_string(),
-        "숫자 포트 파일은 그대로 숫자다"
+    // 서버의 Drop은 포트 파일 정리에서 참가자 잠금을 한 번만 잡아 본다(`cleanup_if_owned`). 병렬로 도는
+    // 시험이 fork 한 자식이 exec 전까지 잠금 기술자를 물려받으면 그 한 번이 질 수 있다. 그래서 기한 안에서
+    // 서버를 새로 띄우고 버리는 회차를 되풀이해, 어느 한 회차의 Drop이 숫자 파일을 지운 것을 관측한다.
+    // 시험은 숫자 파일을 직접 지우지 않으므로 Drop의 정리 호출이 빠지면 모든 회차가 파일을 남긴다.
+    let mut rounds = 0u32;
+    let mut cleaned = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let observed = tasty_utils::test_wait::holds_by_every(
+        deadline,
+        std::time::Duration::from_millis(20),
+        |last| {
+            if !last {
+                rounds += 1;
+                let server = start(&port_file);
+                let record = read_record(&record_path).expect("record");
+                assert_eq!(record.port, server.port);
+                assert_eq!(
+                    std::fs::read_to_string(&port_file).unwrap().trim(),
+                    server.port.to_string(),
+                    "숫자 포트 파일은 그대로 숫자다"
+                );
+                drop(server);
+                assert!(!record_path.exists(), "종료 뒤 레코드가 남았다");
+                cleaned = !port_file.exists();
+            }
+            cleaned
+        },
     );
-
-    // 포트 파일 정리는 참가자 잠금을 한 번만 잡아 본다(`PortFilePublication::cleanup_if_owned`).
-    // 병렬로 도는 시험이 fork 한 자식이 exec 전까지 잠금 기술자를 물려받으면 그 한 번이 질 수 있어,
-    // port_file 시험(`cleanup_after_release`)처럼 서버가 쥔 게시를 꺼내 기한 안에서 다시 정리한다.
-    // 제품 Drop 은 그대로 한 번만 시도한다.
-    let publication = server
-        .publication
-        .take()
-        .expect("the server owns its port publication");
-    drop(server);
-    assert!(!record_path.exists(), "종료 뒤 레코드가 남았다");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    assert!(
-        tasty_utils::test_wait::holds_by(deadline, || publication.cleanup_if_owned().unwrap()),
-        "잠금이 풀린 뒤에도 포트 파일을 정리하지 못했다"
-    );
-    assert!(!port_file.exists(), "종료 뒤 포트 파일이 남았다");
+    assert!(observed, "서버 종료가 {rounds}회 모두 포트 파일을 남겼다");
 }
 
 /// 같은 경로에 새 인스턴스가 레코드를 다시 쓴 뒤 앞 서버가 끝나도 새 레코드는 남는다.
