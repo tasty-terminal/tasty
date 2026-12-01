@@ -1225,12 +1225,24 @@ fn handle_system_info(
     id: serde_json::Value,
 ) -> JsonRpcResponse {
     let mut info = system_info_fields(engine, window.active_workspace_index(engine));
-    info["capabilities"] = tasty_ipc::capability::capabilities_json();
+    info["capabilities"] = host_capabilities();
     // 프로세스마다 다르다. SSH 너머의 상대가 이 프로세스 자신인지 판정할 때 쓴다.
     info["instance_id"] = tasty_ipc::instance::instance_id().into();
     // 재시도 가능 여부를 판단할 수 있도록 보존 시간·개수·응답 크기도 제공한다.
     info["idempotency"] = idempotency::declaration();
     JsonRpcResponse::success(id, info)
+}
+
+/// 이 빌드가 구현한 capability. 헤드리스는 `attach.into_gui`를 처리하지 않으므로(-32017) 그 인자인
+/// 연결 레코드 기능을 선언하지 않는다. 선언하면 새 CLI의 사전 확인이 통과해 본 요청을 보낸 뒤에야 거절된다.
+fn host_capabilities() -> serde_json::Value {
+    #[cfg_attr(feature = "gui", allow(unused_mut))]
+    let mut caps = tasty_ipc::capability::capabilities_json();
+    #[cfg(not(feature = "gui"))]
+    if let Some(list) = caps.as_array_mut() {
+        list.retain(|c| c["name"] != tasty_ipc::attach_record::CAPABILITY);
+    }
+    caps
 }
 
 /// Version is process-wide; the legacy count/index describe this engine. Include
@@ -1465,6 +1477,34 @@ mod system_info_tests {
         assert!(
             names.contains(&tasty_ipc::client::IDEMPOTENCY_CAPABILITY),
             "client 가 요구하는 이름이 선언에 없다: {names:?}"
+        );
+    }
+
+    /// 연결 레코드 인자는 `attach.into_gui`를 처리하는 GUI 빌드만 선언한다. 헤드리스는 그 메서드를
+    /// -32017로 거절하므로 인자 기능도 선언하지 않는다(대조: 모든 빌드가 선언하는 idempotency 이름).
+    #[test]
+    fn the_record_argument_is_declared_only_where_attach_into_gui_runs() {
+        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let engine = engine_session.borrow_mut();
+        let scope = crate::adapters::ipc::request_scope::RequestScope::capture(
+            &mut state,
+            engine.core,
+            #[cfg(feature = "gui")]
+            None,
+        );
+        let resp = handle_system_info(&scope, &engine.read(), serde_json::json!(1));
+        let result = resp.result.expect("성공 응답이어야 한다");
+        let names: Vec<&str> = result["capabilities"]
+            .as_array()
+            .expect("배열")
+            .iter()
+            .filter_map(|c| c["name"].as_str())
+            .collect();
+        assert!(names.contains(&tasty_ipc::client::IDEMPOTENCY_CAPABILITY));
+        assert_eq!(
+            names.contains(&tasty_ipc::attach_record::CAPABILITY),
+            cfg!(feature = "gui"),
+            "{names:?}"
         );
     }
 
