@@ -261,7 +261,7 @@ mirror 키 입력은 서버 PTY에 그대로 들어가므로 수식키가 붙은
 attach 스트림은 **프레임 하나 = 상호작용 하나**(키 입력 · 리사이즈 요청 · 구조 op · 출력 delta)다. 그래서 프레임 단위 전송 지연이 그대로 체감 지연이 된다 — 본문·헤더를 나눠 쓰거나 Nagle을 켜면 전송 지연이 늘 수 있다.
 
 - **헤더와 payload를 한 버퍼로 보낸다** — `tasty_ipc::stream::write_frame` 이 `[tag][len][payload]` 를 한 버퍼에 합쳐 `write_all` 1 회로 보낸다. 헤더와 payload를 나눠 쓰면 Nagle과 delayed ACK 때문에 전송 지연이 생길 수 있다. write_all 호출 수가 실제 시스템 호출이나 TCP 세그먼트 수를 보장하지는 않는다. 코덱은 tasty-net-frame 이 정의하고, 그 크레이트의 유닛 테스트 `write_frame_emits_one_write_call` 이 시험 writer의 호출 횟수를 확인한다. tasty 쪽 `crates/tasty-ipc` 의 `stream::tests::the_reexported_codec_keeps_the_wire_bytes` 는 다시 내보낸 코덱의 바이트를 고정한다.
-- **양쪽 소켓 모두 `TCP_NODELAY`** — 서버 `prepare_stream`(`src/adapters/production/tcp_ipc_server.rs`, 일반 JSON-RPC 연결 포함)과 client `StreamConnection::open_with`(`crates/tasty-ipc/src/client/stream.rs`). 위에서 합쳐도 payload 가 MSS 를 넘으면 마지막 조각이 다시 Nagle 에 걸리므로 이중 방어다.
+- **양쪽 소켓 모두 `TCP_NODELAY`** — 서버 `prepare_stream`(`src/adapters/production/tcp_ipc_server.rs`, 일반 JSON-RPC 연결 포함)과, 양 끝의 채널을 감싸는 tasty-network `RawChannel::from_tcp`·`from_tcp_as`(`crates/tasty-net-transport/src/channel.rs`, 직접 포트 채널과 SSH 터널 채널 모두)가 `set_nodelay(true)` 를 건다. 위에서 합쳐도 payload 가 MSS 를 넘으면 마지막 조각이 다시 Nagle 에 걸리므로 이중 방어다.
 - 호스트 ↔ plugin 메인 채널도 같은 두 가지를 한다 — 한 줄을 한 번의 write 로(`tasty_plugin_protocol::write_line`), 양 끝 `TCP_NODELAY`. [`plugin-development.md` "전송 지연"](plugin-development.md#전송-지연-nagle-금지).
 
 **SSH 터널은 이 지연을 흡수해 주지 않는다.** 터널 너머든 아니든 tasty 소켓의 양 끝은 항상 loopback이고, 위 지연은 그 loopback 구간에서 발생한다. 그리고 mirror 를 다시 mirror 하는 다단 구성(A → B → C)에서는 홉마다 입력·출력 양방향으로 얹히므로 지연이 홉 수에 비례해 누적된다.
@@ -331,7 +331,7 @@ Loss는 surface나 데이터 종류를 담지 않는다. 한 연결이 여러 �
 snapshot과 output tap을 같은 순간에 확보하는 경로가 attach이므로 재attach를 사용한다.
 Detach를 보낸 뒤 이전 연결의 EOF를 확인하고 새로 연결한다.
 서버는 Disconnected를 inbound에 넣은 뒤 소켓을 닫아 이전 점유 정리가 새 요청보다 먼저 처리되게 한다.
-raw bridge는 서버가 HEARTBEAT_TIMEOUT 안에 닫지 않으면 대기를 끝내고 연결을 다시 시도한다.
+raw bridge는 서버가 DEFAULT_LINK_READ_TIMEOUT 안에 닫지 않으면 대기를 끝내고 연결을 다시 시도한다.
 
 - GUI mirror는 손실을 표시하고 한 세션에서 재attach를 한 번에 하나만 진행한다.
   진행 중 추가 통지는 합산하며, 완료 뒤 다시 손실이 나면 재attach할 수 있다.
@@ -618,13 +618,13 @@ hard 점유의 holder가 원격으로 전달한 구조 명령과, holder가 아�
 
 ## 연결 생존 확인 (read timeout + heartbeat)
 
-attach 스트림은 read timeout 이 없는 순수 blocking I/O 라 네트워크가 FIN/RST 없이 **조용히** 끊기면(케이블 단절·NAT 타임아웃 등) 소켓의 read 가 영원히 대기해 어느 쪽도 끊김을 감지하지 못한다. 아래는 이를 감지하는 연결이다 — 상수는 `crates/tasty-ipc/src/stream.rs` 의 `HEARTBEAT_INTERVAL`(5초)/`HEARTBEAT_TIMEOUT`(30초, interval 의 6배 — 일시적 jitter 나 짧은 경로 정체로 인한 오탐 방지).
+attach 스트림은 read timeout 이 없는 순수 blocking I/O 라 네트워크가 FIN/RST 없이 **조용히** 끊기면(케이블 단절·NAT 타임아웃 등) 소켓의 read 가 영원히 대기해 어느 쪽도 끊김을 감지하지 못한다. 아래는 이를 감지하는 연결이다 — 읽기 제한의 기본값은 `crates/tasty-ipc/src/stream.rs` 의 `DEFAULT_LINK_READ_TIMEOUT`(30초)이고, Ping 간격은 tasty-network 설정 `link.heartbeat_interval`(5초)과 읽기 제한의 6분의 1 중 짧은 값이다(라이브러리 `settings.rs` 의 `effective_heartbeat`). 읽기 제한 하나에 Ping 이 여섯 번 들어가 일시적 jitter 나 짧은 경로 정체로 인한 오탐을 막는다.
 
-- **read timeout**: 서버(`tcp_ipc_server/stream_connection.rs::handle_stream_connection`)·GUI client(`crates/tasty-remote/src/transport.rs`의 `PreparedConnection::connect`)·CLI client(`tasty-ipc/src/client/stream.rs::StreamConnection::open_with`) 3곳 모두 소켓에 무응답 제한을 read timeout 으로 건다. GUI client·bulk·서버는 연결을 시작할 때의 `[remote_attach] heartbeat_timeout_secs` 를 쓰고, 설정을 읽지 않는 CLI 프로세스는 `HEARTBEAT_TIMEOUT` 을 쓴다([설정](#무응답-제한-설정)). **서버는 그것을 attach dispatch 보다 먼저 건다**(handshake 를 받을 때 그 설정(`RemoteAccept::config_for`)에 읽기·쓰기 제한을 함께 넣는다) — 즉 판정은 **연결 단위**이고 점유 유무와 무관하다: 아무 workspace 도 점유하지 않은 단순 upgrade 연결도 제한 시간 동안 침묵하면 닫힌다. 그래서 client 는 점유를 잡았든 안 잡았든 Ping 을 보내야 한다. `try_clone` 된 reader/writer 는 같은 소켓 옵션을 공유하므로 한 번만 걸면 양쪽 다 적용된다. CLI 는 핸드셰이크 ack/`attached(_workspace)` 디스크립터 대기(둘 다 `recv()`)에도 자동으로 적용된다.
-- **`StreamTag::Ping`**: 빈 payload 의 keepalive 프레임(값 `2`, 코덱은 이전부터 예약돼 있었다). 수신측은 아무 처리도 하지 않는다 — `read_frame` 호출이 성공적으로 리턴하는 것 자체가 read timeout 을 리셋하므로, Ping 이든 실제 Data/Control 이든 도착만 하면 liveness 로 인정된다.
-- **송신은 write 쪽이 idle 할 때만**: 서버의 write thread(`handle_stream_connection`)는 기존 `for frame in sink_rx` blocking iterator 대신 `sink_rx.recv_timeout(HEARTBEAT_INTERVAL)` 루프를 쓴다 — sink 에 실제 Data/Control 프레임이 흐르면 그게 곧 liveness 라 Ping 을 보내지 않고, `HEARTBEAT_INTERVAL` 동안 조용하면 빈 Ping 을 대신 흘린다. GUI/CLI(raw 브리지) client 는 각각 별도 heartbeat 스레드가 `HEARTBEAT_INTERVAL` 마다 무조건 Ping 을 보낸다(활성 트래픽 여부를 별도로 추적하지 않음 — 5바이트 프레임 오버헤드가 그 추적 비용보다 훨씬 싸다).
-- **CLI dump 모드(mirror-dump/workspace-mirror-dump)도 client 발 heartbeat 을 보낸다 — 스레드 없이 수집 루프 안에서**: 수집 대기를 `min(창 끝, 다음 Ping)` 으로 끊고 `HEARTBEAT_INTERVAL` 마다 `Ping` 을 쓴다(`DumpHeartbeat`). 그래서 `--dump-after` 가 `HEARTBEAT_TIMEOUT` 보다 길어도 서버가 창 도중에 끊지 않는다. 첫 Ping 은 창을 연 지 한 주기 뒤라 기본 500 ms 창의 송신 프레임은 heartbeat 이 없던 때와 같다. `Ping` 쓰기가 실패하면 `Disconnected` 로 끝난다. writer 를 루프 하나가 쥐므로 raw 브리지(stdin 라우팅과 writer 공유 → 별도 heartbeat 스레드 + `Mutex`)와 형태가 다르다.
-- **양방향이 필요한 이유**: 서버 write thread 의 Ping 은 client 의 read timeout 을(idle mirror 뷰), client 의 Ping 은 서버의 read timeout 을(client 가 오래 아무 입력도 안 보내는 세션) 각각 갱신한다 — 한쪽만 보내면 반대 방향의 read loop 가 오탐 disconnect 된다.
+- **read timeout**: 서버(`tcp_ipc_server/stream_connection.rs::handle_stream_connection` 이 `RemoteAccept::config_for` 로)·GUI client(`crates/tasty-remote/src/transport.rs`의 `PreparedConnection::connect` 가 `remote_link::dial_config` 로)·CLI client(`crates/tasty-ipc/src/client/stream.rs` 의 `StreamConnection::open`·`open_on`, 설정은 `dial_config`) 모두 링크 시간 제한 `remote_link::link_timeouts` 로 무응답 제한을 읽기 제한과 쓰기 제한에 같이 넣고, 라이브러리 채널이 그 값을 소켓에 건다. GUI client·bulk·서버는 연결을 시작할 때의 `[remote_attach] heartbeat_timeout_secs` 를 쓰고, 설정을 읽지 않는 CLI 프로세스는 `DEFAULT_LINK_READ_TIMEOUT` 을 쓴다([설정](#무응답-제한-설정)). **서버는 그것을 attach dispatch 보다 먼저 건다**(handshake 를 받을 때 그 설정(`RemoteAccept::config_for`)에 읽기·쓰기 제한을 함께 넣는다) — 즉 판정은 **연결 단위**이고 점유 유무와 무관하다: 아무 workspace 도 점유하지 않은 단순 upgrade 연결도 제한 시간 동안 침묵하면 닫힌다. 그래서 client 는 점유를 잡았든 안 잡았든 Ping 을 보내야 한다. 라이브러리 채널의 reader·writer·control 은 소켓 핸들 하나를 함께 쓰므로 한 번 건 제한이 양쪽에 적용된다. handshake 응답 대기는 라이브러리 handshake 기한(`link.handshake_timeout`, 10초)이 정하고, 링크가 열린 뒤의 `attached(_workspace)` 디스크립터 대기에는 읽기 제한이 적용된다.
+- **`StreamTag::Ping`**: 빈 payload 의 keepalive 프레임(값 `2`, 코덱은 이전부터 예약돼 있었다). 받는 쪽 라이브러리 채널이 읽어 버려 tasty 의 읽기 루프에는 오지 않는다 — 프레임을 받는 것 자체가 읽기 제한을 새로 시작하므로, Ping 이든 실제 Data/Control 이든 도착만 하면 liveness 로 인정된다.
+- **Ping 은 라이브러리 채널이 쓰기가 쉴 때만 보낸다**: 서버·GUI client·CLI client 의 attach 채널은 모두 tasty-network 채널이고, 그 채널은 마지막으로 프레임을 쓴 뒤 Ping 간격이 지나면 빈 Ping 을 쓴다(라이브러리 `channel.rs` 의 `Outbox`·`heartbeat.rs`). 실제 Data/Control 프레임이 흐르면 그게 곧 liveness 라 Ping 을 보내지 않는다. tasty 쪽에는 Ping 을 쓰는 스레드나 루프가 없다.
+- **CLI dump 모드(mirror-dump/workspace-mirror-dump)**: 수집 루프는 Ping 을 직접 쓰지 않는다. 같은 링크의 라이브러리 채널이 조용한 동안 Ping 을 보내므로 `--dump-after` 가 읽기 제한보다 길어도 서버가 창 도중에 끊지 않는다. raw 브리지도 같다(stdin 라우팅과 writer 를 나눠 써도 프레임이 섞이지 않는다).
+- **양방향이 필요한 이유**: 서버 쪽 채널의 Ping 은 client 의 read timeout 을(idle mirror 뷰), client 의 Ping 은 서버의 read timeout 을(client 가 오래 아무 입력도 안 보내는 세션) 각각 갱신한다 — 한쪽만 보내면 반대 방향의 read loop 가 오탐 disconnect 된다.
 - **timeout 만료 → 기존 disconnect 경로 재사용**: read timeout 으로 인한 `WouldBlock`/`TimedOut` io 에러는 서버 `run_stream_read_loop` 의 오류 분기·GUI client reader 의 오류 분기(끝의 사유 `Lost` 를 올린다)·CLI 의 채널 기반 끊김 신호(`run_mirror_dump`/`run_workspace_mirror_dump` 의 `mpsc::RecvTimeoutError::Disconnected`, `run_raw_bridge` 의 `RawEvent::ServerRecvErr` — 위 "SSH 터널" 절 참고)를 그대로 타 EOF 와 동일하게 처리된다 — 별도 sweep 스레드나 새 상태 없이, 아래 "mirror 세션 종료"·[`features/remote-attach`](../features/remote-attach/index.md) 의 "자동 해제" 가 조용한 네트워크 단절까지 커버하게 된다.
 - <a id="끊김-원인-로그"></a>**끊김 원인 로그**: 읽기 실패는 `tasty_ipc::stream::ReadFailure`(tasty-net-frame 의 타입을 다시 내보낸 것)로 분류한다. client 와 서버가 같은 함수를 쓴다. 로그 문구는 그 타입의 `describe` 가 만드는 영어 문장이다. `anyhow` 로 감싼 오류는 `source()` 사슬의 첫 `io::Error` 로 분류한다. errno 는 OS마다 달라(같은 read timeout 만료가 macOS 35, Linux 11) `io::ErrorKind` 로 판정한다.
 
@@ -641,7 +641,7 @@ attach 스트림은 read timeout 이 없는 순수 blocking I/O 라 네트워크
   - **서버 읽기 루프**(`run_stream_read_loop`): `stream client <id> from <peer>: 읽기 루프가 끝났다. 원인 <문구> (<분류>): <원본 오류>` 를 `warn` 으로 남긴다. client 가 보낸 Detach, 메인 루프 소멸, 서버가 연결을 끝내는 프레임(Detach 나 그보다 먼저 가는 `force_detached` Control)을 보내기 시작한 뒤의 오류는 정상 종료라 `debug` 이하다. client 는 그 프레임을 받자마자 닫을 수 있으므로 쓰기 스레드는 그 표지를 프레임을 쓰기 **전에** 세운다. 그 프레임의 쓰기 실패는 따로 `warn` 으로 남는다.
   - **서버 쓰기 스레드**(`spawn_stream_write_thread`): 데이터 프레임이나 Ping 을 쓰지 못하면 `stream client <id>: ... 송신 실패로 쓰기를 멈춘다(수신 timeout과 별개인 송신 오류)` 를 `warn` 으로 남긴다. 읽기 쪽 하트비트 timeout 과 문구로 구분된다.
   - bulk 채널(`src/app/attach_client/bulk.rs`)은 읽기 실패를 직접 로그하지 않고 업로드 결과의 오류로 돌려준다. 그래서 이 분류를 적용하지 않는다.
-- **GUI heartbeat 스레드 정리**: heartbeat 스레드(`spawn_attach_heartbeat_thread`)는 소켓을 쥐지 않고 프레임 sender 와 연결의 끝(`TransportEnd`)만 받는다. 다음 tick 에 끝의 사유가 올라 있거나(`TransportEnd::is_ending`) Ping 을 큐에 넣지 못하면 스스로 끝난다. 세션이 끝나는 자리(원격발 정리든 사용자 close 든 `cleanup_mirror_workspace` 등)는 `ClientTransport::close_locally` 로 끝을 확정하고 소켓을 닫으므로 이 스레드도 다음 tick 에 끝난다. 스레드 handle 은 writer·reader 와 함께 연결의 worker(`ConnectionWorkers`)가 쥐고 회수 스레드가 join 한다.
+- **GUI 연결 정리**: GUI client 에는 heartbeat 스레드가 없다(Ping 은 라이브러리 채널이 보낸다). 세션이 끝나는 자리(원격발 정리든 사용자 close 든 `cleanup_mirror_workspace` 등)는 `ClientTransport::close_locally` 로 끝을 확정하고 소켓을 닫는다. reader·writer 스레드 handle 은 연결의 worker(`ConnectionWorkers`)가 쥐고 회수 스레드가 join 한다.
 - **버전 skew 리스크(heartbeat 축은 완화 로직 없음, 의도적)**: read timeout이 걸린 이후부터 이 프로토콜을 도입한 버전이 적용된다. 구버전 프로세스(Ping 미전송)와 신버전 프로세스가 같이 떠 있는 상태(예: 호스트 재시작 없이 CLI/플러그인만 재배포)에서는 idle 상태의 mirror 세션이 제한 시간 뒤 오탐 disconnect 될 수 있다 — 이 프로젝트는 단일 사용자 로컬 앱이라 그런 skew 창이 짧고 드물어 허용 가능하다고 판단했다. 다중 버전 동시운영이 필요해지면 capability 협상을 재검토한다. **단 스트림 프로토콜 버전(`proto`) 자체는 핸드셰이크에서 검증된다** — 위 "점유 레지스트리" 의 handshake 항목 참고. 지금은 정확히 같은 판만 통과하는 엄격 매칭이라, 판(`remote_link::PROTO`)을 올리면 구버전 client 는 조용한 실패가 아니라 명시적 거절(`legacy_protocol`·`unsupported_protocol`)을 받는다.
 
 <a id="클라이언트측-비대칭서버는-점유-유지-클라이언트는-사라짐-원인"></a>
@@ -650,13 +650,13 @@ attach 스트림은 read timeout 이 없는 순수 blocking I/O 라 네트워크
 
 ## 무응답 제한 설정
 
-`config.toml` 의 `[remote_attach] heartbeat_timeout_secs` 가 무응답 제한(초)을 정한다. 기본값은 30, 범위는 10~600이다. 하한은 `HEARTBEAT_INTERVAL` 의 2배다. 파일의 값이 범위를 벗어나면 `normalize` 가 30으로 되돌려 저장한다. 송신 주기 5초는 설정과 관계없이 같다.
+`config.toml` 의 `[remote_attach] heartbeat_timeout_secs` 가 무응답 제한(초)을 정한다. 기본값은 30, 범위는 10~600이다. 하한 10초는 기본 Ping 간격(5초)의 2배다. 파일의 값이 범위를 벗어나면 `normalize` 가 30으로 되돌려 저장한다. Ping 간격은 5초와 이 값의 6분의 1 중 짧은 값이라, 30초보다 짧게 두면 Ping 을 5초보다 자주 보낸다.
 
 - **적용 시점**: 새 연결부터다. 값은 `AppServices::attach_heartbeat`(`SharedHeartbeatTimeout`)에 있다. 부팅은 IPC를 열기 전에, 설정 변경은 GUI·headless 의 반영 경로에서 이 값을 바꾼다. 서버는 `StreamContext` 의 같은 핸들을 연결마다 한 번 읽고, GUI client 와 bulk 는 시도를 시작할 때 읽어 재연결도 그 시점의 값을 쓴다. 이미 열린 소켓의 timeout 은 바꾸지 않는다.
-- **handshake**: `StreamConnection::open_with` 가 소켓 read timeout 을 건다. 넘겨받은 값을 쓰므로 handshake ack 대기부터 설정값이 적용된다.
-- **프로세스별 값**: 양쪽 프로세스가 각자 자기 설정을 쓰고 값을 협상하지 않는다. client 가 60초, 서버가 30초면 client→서버 방향의 정체는 서버가 30초에 끊는다. 설정을 읽지 않는 CLI 프로세스의 쪽은 `HEARTBEAT_TIMEOUT`(30초)이다.
-- **쓰기 timeout**: GUI client 와 bulk 는 같은 값을 쓰기 timeout 으로도 건다. 서버 stream writer 에는 쓰기 timeout 이 없다.
-- **별개인 상한**: 연결 직후 첫 줄 기한과 RPC 응답·거절 ack 쓰기 상한은 heartbeat 와 무관한 20초 상수다([IPC 서버](../architecture/ipc-server.md)). raw bridge 가 서버의 점유 해제를 기다리는 기한은 `HEARTBEAT_TIMEOUT` 이다.
+- **handshake**: handshake 메시지 대기는 라이브러리 기한 `link.handshake_timeout`(10초)이 정하고 이 설정과 무관하다. 링크가 열린 뒤부터 설정값이 읽기·쓰기 제한으로 적용된다.
+- **프로세스별 값**: 양쪽 프로세스가 각자 자기 설정을 쓰고 값을 협상하지 않는다. client 가 60초, 서버가 30초면 client→서버 방향의 정체는 서버가 30초에 끊는다. 설정을 읽지 않는 CLI 프로세스의 쪽은 `DEFAULT_LINK_READ_TIMEOUT`(30초)이다.
+- **쓰기 timeout**: 서버·GUI client·CLI client 는 같은 값을 쓰기 제한으로도 건다(`link_timeouts`, 서버는 `RemoteAccept::config_for`).
+- **별개인 상한**: 연결 직후 첫 줄 기한과 RPC 응답·거절 ack 쓰기 상한은 heartbeat 와 무관한 20초 상수다([IPC 서버](../architecture/ipc-server.md)). raw bridge 가 서버의 점유 해제를 기다리는 기한은 `DEFAULT_LINK_READ_TIMEOUT` 이다.
 
 ## SSH keepalive와 attach heartbeat의 차이
 
@@ -664,7 +664,7 @@ SSH 터널은 `ServerAliveInterval=15`와 `ServerAliveCountMax=3`을 사용한�
 이는 로컬 ssh 자식이 원격 sshd의 응답을 확인하는 장치다. ssh가 종료하면 client의
 loopback 연결도 EOF를 받지만, 원격 Tasty의 소켓 생존을 직접 검사하는 것은 아니다.
 
-attach의 `HEARTBEAT_TIMEOUT`은 별개다. SSH가 살아 있어도 Tasty의 데이터가
+attach의 무응답 제한(`heartbeat_timeout_secs`, CLI는 `DEFAULT_LINK_READ_TIMEOUT`)은 별개다. SSH가 살아 있어도 Tasty의 데이터가
 제한 시간 동안 도착하지 않으면 끊김을 처리한다. SSH 없이 loopback에 직접 연결한 경우에도
 적용된다. 두 제한을 더하거나 어느 쪽이 항상 빠르다고 가정하지 않는다.
 
@@ -804,7 +804,7 @@ client 가 mirror 를 걷어내면 원격에 `Detach` 를 보내 원격 점유(h
 
 서버 권한으로 점유 강제 해제(attach 하지 않음). holder client 에 `Control{force_detached}` + `Detach` push → client 가 mirror 정리·종료, 서버는 lock free. 엔진 함수는 `EngineMut::force_detach` / `force_detach_workspace`(`src/runtime/engine_access.rs`)다. `force_detach` 는 대상이 workspace 점유의 멤버면 workspace 점유 전체를 사유 `force_detach_workspace` 로 풀고, 아니면 surface lock 을 푼다. soft 점유는 건드리지 않는다. 둘 다 `ForcedDetach{holder, workspace_id, notified}` 를 돌려준다.
 
-- **통지와 종료 보장**: `RemoteState::notify_detached` 는 Control 과 `Detach` 를 `StreamHub::end_with` 로 넣는다. `end_with` 는 들어가는 만큼 차례로 넣고 등록을 맵에서 뺀다. 들어간 프레임이 등록의 binding 을 붙들어, 그 뒤 연결 정리(`finish_stream_connection` 의 `unregister`)가 먼저 와도 writer 의 `is_current` 검사가 통지를 버리지 않는다. Control 을 큐에 넣었는지를 `notified` 로 돌려준다(연결이 없거나 점유가 없으면 false). 전달 보장은 아니다. 앞선 프레임이나 Control 자체의 쓰기가 실패하거나 기한에 걸리면 writer 루프가 끝나 남은 통지는 쓰이지 않는다. 하나도 넣지 못하면 binding 이 함께 사라져 writer 는 남은 큐를 버린다. writer 는 큐를 다 쓰고 sender 가 사라진 것을 보면 소켓을 닫는다. 연결을 끝내는 프레임(Control `force_detached`·`Detach`)을 끝까지 쓴 연결은 쓰기 쪽만 닫고(`close_after_writer`), 그 밖의 끝(sink 해제, 끝내는 프레임을 포함한 송신 실패)은 양쪽을 닫아 읽기 스레드가 들고 있는 사본도 깨운다(Windows 는 닫은 뒤 진행 중 I/O 취소를 함께 요청한다. 위 "양쪽 닫기와 이미 막힌 reader"). `server_ending` 은 읽기 쪽을 위해 끝내는 프레임을 쓰기 전에 서지만 닫는 방식은 이 표지가 아니라 쓰기 결과로 정한다. 읽기 루프(`run_stream_read_loop`)는 끝내는 프레임 뒤 받는 첫 프레임을 버리고 끝나며 client 의 EOF 에서도 끝난다. 스트림 소켓은 읽기 기한과 같은 쓰기 기한을 건다(`arm_stream_write_timeout`, 실패하면 경고만 남긴다). 기한은 소켓 쓰기 호출마다 걸리고 `write_all` 은 부분 쓰기 뒤 다시 쓰므로 프레임 하나의 상한이 아니다. sink 해제는 진행 중인 쓰기를 깨우지 못하며, 연결 정리의 writer join 은 그 쓰기가 끝나거나 기한에 걸릴 때까지 기다린다. 쓰기를 깨우는 별도 장치는 두지 않는다.
+- **통지와 종료 보장**: `RemoteState::notify_detached` 는 Control 과 `Detach` 를 `StreamHub::end_with` 로 넣는다. `end_with` 는 들어가는 만큼 차례로 넣고 등록을 맵에서 뺀다. 들어간 프레임이 등록의 binding 을 붙들어, 그 뒤 연결 정리(`finish_stream_connection` 의 `unregister`)가 먼저 와도 writer 의 `is_current` 검사가 통지를 버리지 않는다. Control 을 큐에 넣었는지를 `notified` 로 돌려준다(연결이 없거나 점유가 없으면 false). 전달 보장은 아니다. 앞선 프레임이나 Control 자체의 쓰기가 실패하거나 기한에 걸리면 writer 루프가 끝나 남은 통지는 쓰이지 않는다. 하나도 넣지 못하면 binding 이 함께 사라져 writer 는 남은 큐를 버린다. writer 는 큐를 다 쓰고 sender 가 사라진 것을 보면 소켓을 닫는다. 연결을 끝내는 프레임(Control `force_detached`·`Detach`)을 끝까지 쓴 연결은 쓰기 쪽만 닫고(`close_after_writer`), 그 밖의 끝(sink 해제, 끝내는 프레임을 포함한 송신 실패)은 양쪽을 닫아 읽기 스레드가 들고 있는 사본도 깨운다(Windows 는 닫은 뒤 진행 중 I/O 취소를 함께 요청한다. 위 "양쪽 닫기와 이미 막힌 reader"). `server_ending` 은 읽기 쪽을 위해 끝내는 프레임을 쓰기 전에 서지만 닫는 방식은 이 표지가 아니라 쓰기 결과로 정한다. 읽기 루프(`run_stream_read_loop`)는 끝내는 프레임 뒤 받는 첫 프레임을 버리고 끝나며 client 의 EOF 에서도 끝난다. 스트림 링크는 읽기 기한과 같은 쓰기 기한을 쓴다(`RemoteAccept::config_for` 의 `link_timeouts`, 라이브러리 채널이 소켓에 건다). 기한은 소켓 쓰기 호출마다 걸리고 `write_all` 은 부분 쓰기 뒤 다시 쓰므로 프레임 하나의 상한이 아니다. sink 해제는 진행 중인 쓰기를 깨우지 못하며, 연결 정리의 writer join 은 그 쓰기가 끝나거나 기한에 걸릴 때까지 기다린다. 쓰기를 깨우는 별도 장치는 두지 않는다.
 
 - **로컬 사용자 GUI**: 점유 테두리의 강제 끊기 버튼(`EngineAction::DetachSurface` → `release_occupancy` → hard 는 `force_detach`, 없으면 soft 제거)과 사이드바 우클릭 확인 팝업(`EngineAction::DetachWorkspace`). 두 intent 모두 확인 시점의 `granted_seq` 가 같을 때만 푼다 — 그 사이 다시 붙은 다른 점유를 끊지 않는다.
 - **IPC·CLI**: `attach.force_detach {surface_id}` · `attach.force_detach_workspace {workspace_id}`(`src/adapters/ipc/handler/attach.rs`)가 GUI 와 같은 엔진 함수를 부른다. GUI로 되는 일은 IPC로도 된다는 [사용자 통제와 데이터 원칙](../principles/control-and-data.md)을 따른다. 응답은 `{force_detached, surface_id|workspace_id, holder, notified}` 이고 점유가 없으면 `force_detached: false` 다. `attach.force_detach` 가 workspace 를 풀었으면 `workspace_id` 도 싣는다. 메서드 분류는 `attach.release` 와 같다(세션 토큰 에이전트·plugin 도 부른다). 헤드리스도 같은 arm 을 쓴다. CLI 는 `tasty remote detach --workspace|--surface|--all` 이다. `--all` 은 CLI 가 `attach.list` 를 읽어 workspace 점유를 먼저 끊고, 목록을 다시 읽어 남은 surface 점유를 끊는다(`crates/tasty-cli/src/local/remote_detach.rs`). 서버 메서드를 GUI 조작 두 단위로만 두려고 전부 끊기를 별도 메서드로 만들지 않았다. 한 대상의 JSON-RPC 오류는 그 항목에 적고 계속하며, 하나라도 실패하면 전체 결과를 출력한 뒤 종료 코드 1 로 끝난다.
