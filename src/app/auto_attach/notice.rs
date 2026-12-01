@@ -33,7 +33,9 @@ pub(super) fn resolve_failure_kind(error: &anyhow::Error) -> RowNoticeKind {
     }
 }
 
-/// 재연결 중 해석 실패 가운데 행 안내로 남길 것. 프로필이 없어진 것만 다시 시도해도 같다.
+/// 재연결 중 해석 실패 가운데 재연결을 이어 가면서 행 안내로 남길 것(프로필 없음). 다시 시도해도
+/// 같은 실패는 이것 말고도 비호환(숫자 포트만 발견)과 SSH 대상 불일치가 있지만, 그 둘은 영구
+/// 실패라 `on_reconnect_attempt_failed` 가 안내를 남기고 행을 바로 끊긴 행으로 둔다.
 /// 연결 지점 준비 실패는 일시적일 수 있어 남기지 않는다. 남기면 재연결 중인 행에 이유 표지가
 /// 붙고, 시간 창이 끝난 뒤의 팝업도 재연결 포기 대신 연결 실패로 그려진다.
 pub(super) fn reconnect_keeps_resolve_notice(kind: &RowNoticeKind) -> bool {
