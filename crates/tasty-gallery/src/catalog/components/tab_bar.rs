@@ -3,6 +3,8 @@
 mod kit_strip;
 #[cfg(test)]
 mod move_glyph_tests;
+#[cfg(test)]
+mod strip_height_tests;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
@@ -76,16 +78,17 @@ fn strip(ui: &mut egui::Ui, theme: &Theme) {
 
     let icon = theme.icon_glyph_size_md.value();
     let plus_rect = egui::Rect::from_min_size(egui::pos2(x, rect.min.y), egui::vec2(bar_h, bar_h));
-    ui.scope(|ui| {
-        ui.set_clip_rect(content.intersect(ui.clip_rect()));
-        paint_icon(
-            ui,
-            PLUS,
-            plus_rect,
-            icon,
-            egui::Color32::from(theme.text_secondary()),
-        );
-    });
+    // 클립만 잠시 좁혀 + 를 그리고 되돌린다. 자식 Ui 를 만들면 부모에 항목이 하나 더 할당돼 예제 아래 간격이 는다.
+    let clip = ui.clip_rect();
+    ui.set_clip_rect(content.intersect(clip));
+    paint_icon(
+        ui,
+        PLUS,
+        plus_rect,
+        icon,
+        egui::Color32::from(theme.text_secondary()),
+    );
+    ui.set_clip_rect(clip);
 }
 
 fn paint_icon(
