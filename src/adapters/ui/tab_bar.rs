@@ -126,14 +126,6 @@ pub enum TabBarAction {
     AddTab {
         pane_id: u32,
     },
-    /// 탭스트립 우측 Split 아이콘 — 해당 pane 을 분할 (기존 split_pane 경로 재사용).
-    RequestSplit {
-        pane_id: u32,
-    },
-    /// 탭스트립 우측 Search 아이콘 — 해당 pane 활성 surface 검색 (기존 find 경로 재사용).
-    OpenSearch {
-        pane_id: u32,
-    },
     ScrollLeft {
         pane_id: u32,
     },
@@ -192,8 +184,6 @@ impl TabBarAction {
             TabBarAction::SwitchTab { pane_id, .. }
             | TabBarAction::CloseTab { pane_id, .. }
             | TabBarAction::AddTab { pane_id }
-            | TabBarAction::RequestSplit { pane_id }
-            | TabBarAction::OpenSearch { pane_id }
             | TabBarAction::ScrollLeft { pane_id }
             | TabBarAction::ScrollRight { pane_id }
             | TabBarAction::FocusPane { pane_id }
@@ -548,8 +538,6 @@ mod tests {
                 tab_index: 0,
             },
             TabBarAction::AddTab { pane_id: 7 },
-            TabBarAction::RequestSplit { pane_id: 7 },
-            TabBarAction::OpenSearch { pane_id: 7 },
             TabBarAction::ScrollLeft { pane_id: 7 },
             TabBarAction::ScrollRight { pane_id: 7 },
             TabBarAction::FocusPane { pane_id: 7 },
@@ -709,10 +697,12 @@ mod tests {
         let ctx = egui::Context::default();
         for _ in 0..2 {
             let result = run_view_on(&ctx, vec![real.clone(), draft.clone()], None);
-            assert!(result.actions.iter().all(|action| !matches!(
-                action,
-                TabBarAction::AddTab { .. } | TabBarAction::RequestSplit { .. }
-            )));
+            assert!(
+                result
+                    .actions
+                    .iter()
+                    .all(|action| !matches!(action, TabBarAction::AddTab { .. }))
+            );
         }
     }
 
@@ -1134,7 +1124,7 @@ mod tests {
         shapes
     }
 
-    /// 폭 400인 `scrolling_pane`의 두 화살표 칸 중심 x. split·search 두 칸(28씩)을 뺀 344가
+    /// 폭 400인 `scrolling_pane`의 두 화살표 칸 중심 x. 비워 둔 오른쪽 두 칸(28씩)을 뺀 344가
     /// [왼쪽 화살표][viewport][오른쪽 화살표]다.
     fn arrow_centers_x() -> [f32; 2] {
         let bar_h = test_theme().tab_bar_height.value();

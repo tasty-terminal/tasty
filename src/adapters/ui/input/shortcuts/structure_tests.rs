@@ -398,39 +398,6 @@ fn new_workspace_inherits_the_cwd_of_the_surface_chosen_at_input() {
     ));
 }
 
-/// 탭 바 분할 버튼은 포커스 pane 이 아니라 버튼이 있는 pane 을 나누고 그 pane 의 선택 surface cwd 를 쓴다.
-#[test]
-fn tab_bar_split_splits_the_pane_of_the_button() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
-    let (mut state, engine, a, _b) = two_explorer_panes();
-    apply_tab_bar_actions(
-        &mut state,
-        &engine.read(),
-        vec![TabBarAction::RequestSplit { pane_id: 10 }],
-        &[],
-        160.0,
-        1.0,
-    );
-    let split = state
-        .take_pending_intents()
-        .into_iter()
-        .find(|i| matches!(i.body, Intent::SplitPane { .. }))
-        .expect("the split is requested");
-    // 버튼은 입력 때 그 pane 으로 포커스를 옮긴다. 해석 전에 포커스가 다시 옮겨져도 대상은 그대로다.
-    state.select_pane(&engine.core_state, 20);
-    match resolved(&state, &engine, &split).domain() {
-        Some(DomainIntent::SplitPane {
-            target_pane_id,
-            cwd,
-            ..
-        }) => {
-            assert_eq!(target_pane_id, 10);
-            assert_eq!(cwd, Some(a));
-        }
-        other => panic!("expected a pane split, got {other:?}"),
-    }
-}
-
 /// 도구 메뉴의 surface 열기는 대상 surface 가 있는 pane 에 연다.
 #[test]
 fn tools_menu_open_surface_opens_in_the_pane_of_its_surface() {
@@ -502,8 +469,14 @@ fn a_structure_command_whose_target_is_gone_is_dropped() {
 #[test]
 fn a_gone_cwd_source_inherits_nothing() {
     let (state, engine, _, _) = two_explorer_panes();
-    let intent = structure::split_pane_at(20, Some(999), SplitDirection::Vertical)
-        .from_user_shortcut("split_pane_vertical");
+    let intent = Intent::SplitPane {
+        direction: SplitDirection::Vertical,
+        target: StructureTarget {
+            pane: Some(20),
+            cwd_source: Some(999),
+        },
+    }
+    .from_user_shortcut("split_pane_vertical");
     assert!(matches!(
         resolved(&state, &engine, &intent).domain(),
         Some(DomainIntent::SplitPane {

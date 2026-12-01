@@ -1,7 +1,6 @@
 //! Pane strip assembly, scrolling geometry and drag overlay.
 
 use super::{PaneTabBarView, PaneTabBarsOutput, PaneTabBarsProps, TabBarAction};
-use crate::adapters::ui::icons;
 use egui::emath::GuiRounding as _;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{TabScrollArrowInk, TabScrollArrowSide};
@@ -22,7 +21,6 @@ pub fn draw_pane_tab_bars_view(
     let bar_h = th.tab_bar_height.value();
     let plus_w: f32 = 28.0;
     let icon_btn_w: f32 = 28.0;
-    let icon_glyph: f32 = 14.0;
     // 스크롤 화살표 칸은 스트립 높이와 같은 정사각이다. `tab_scroll_arrow_width()`와 같은
     // control-height-tab 토큰이지만, 스트립 높이처럼 zoom을 적용하지 않는 값을 써야 정사각이 유지된다.
     let arrow_w = bar_h;
@@ -286,44 +284,8 @@ pub fn draw_pane_tab_bars_view(
                             }
                         }
 
-                        for (icon, is_split) in [(icons::SPLIT, true), (icons::SEARCH, false)] {
-                            if info.draft_pane.is_some() {
-                                ui.allocate_space(egui::vec2(icon_btn_w, bar_h));
-                                continue;
-                            }
-                            let (r, resp) = ui.allocate_exact_size(
-                                egui::vec2(icon_btn_w, bar_h),
-                                super::POINTER_CLICK,
-                            );
-                            let color = if resp.hovered() {
-                                th.text_primary()
-                            } else {
-                                th.text_secondary()
-                            };
-                            if resp.hovered() {
-                                ui.painter().rect_filled(
-                                    r,
-                                    0.0,
-                                    th.overlay_hover().to_egui_premultiplied(),
-                                );
-                            }
-                            let icon_rect = egui::Rect::from_center_size(
-                                r.center(),
-                                egui::vec2(icon_glyph, icon_glyph),
-                            );
-                            icon.image(icon_glyph, color.into()).paint_at(ui, icon_rect);
-                            if resp.clicked() {
-                                output.actions.push(if is_split {
-                                    TabBarAction::RequestSplit {
-                                        pane_id: info.pane_id,
-                                    }
-                                } else {
-                                    TabBarAction::OpenSearch {
-                                        pane_id: info.pane_id,
-                                    }
-                                });
-                            }
-                        }
+                        // 오른쪽 끝 두 칸은 버튼 없이 비워 둔다. 폭은 `strip_geometry`가 뺀 값과 같다.
+                        ui.allocate_space(egui::vec2(icon_btn_w * 2.0, bar_h));
                     });
                 });
         });

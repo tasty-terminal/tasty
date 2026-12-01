@@ -162,21 +162,6 @@ pub(crate) fn restore_closed(
     }
 }
 
-/// `pane` 을 대상으로 한 분할. pane 을 직접 가리키는 입력(탭 바 분할 버튼)이 쓴다.
-pub(crate) fn split_pane_at(
-    pane: u32,
-    cwd_source: Option<u32>,
-    direction: SplitDirection,
-) -> Intent {
-    Intent::SplitPane {
-        direction,
-        target: StructureTarget {
-            pane: Some(pane),
-            cwd_source,
-        },
-    }
-}
-
 /// 걸어 둔 구조 명령을 생성된 `local` surface 를 대상으로 보낸다. pane 단위 명령은 그 surface 의 pane 이
 /// 대상이고 cwd 원본은 그 surface 다.
 pub(crate) fn run_held(

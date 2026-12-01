@@ -287,28 +287,6 @@ fn a_held_structure_command_of_a_failed_draft_is_dropped() {
     assert!(state.take_pending_intents().is_empty());
 }
 
-/// 다른 초안이 선택돼 있어도 대상을 직접 가리키는 입력(탭 바 분할 버튼)은 거절하지 않는다.
-#[test]
-fn a_command_on_an_explicit_target_is_not_held_by_a_selected_draft() {
-    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
-    let (mut state, engine, anchor, id, _draft) = draft_scene(split_pane_op);
-    let read = engine.read();
-    let pane = read.find_pane_for_surface(anchor).expect("anchor pane");
-    apply_tab_bar_actions(
-        &mut state,
-        &read,
-        vec![TabBarAction::RequestSplit { pane_id: pane }],
-        &[],
-        160.0,
-        1.0,
-    );
-    assert_eq!(state.attach_pending.deferred.waiting_for(id), 0);
-    assert!(state.take_pending_intents().iter().any(|i| matches!(
-        i.body,
-        Intent::SplitPane { target: StructureTarget { pane: Some(p), .. }, .. } if p == pane
-    )));
-}
-
 fn open_surface_item() -> crate::plugin::tool_registry::ToolItem {
     crate::adapters::ui::tools_menu::command_item(
         "com.example.viewer",

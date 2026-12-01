@@ -72,24 +72,6 @@ pub fn apply_tab_bar_actions(
                     .from_user_menu("tab.create"),
                 );
             }
-            TabBarAction::RequestSplit { pane_id } => {
-                // 누른 버튼의 pane 을 나눈다. cwd 원본은 그때 그 pane 에서 선택된 surface 다.
-                let selected = engine
-                    .find_pane_by_id(pane_id)
-                    .and_then(|pane| pane.tabs.get(state.navigation.tab_index(pane)))
-                    .and_then(|tab| state.navigation.surface_id(tab));
-                state.dispatch_intent(
-                    crate::shortcuts::structure::split_pane_at(
-                        pane_id,
-                        selected,
-                        crate::model::SplitDirection::Vertical,
-                    )
-                    .from_user_shortcut("split_pane_vertical"),
-                );
-            }
-            TabBarAction::OpenSearch { pane_id: _ } => {
-                open_search_for_focused_terminal(state, engine);
-            }
             TabBarAction::ScrollLeft { pane_id } => {
                 let offset = state.tab_bar_scroll.entry(pane_id).or_default();
                 *offset = (*offset - LogicalPx(tab_w)).max(LogicalPx(0.0));
@@ -178,21 +160,6 @@ fn show_html_script_banner(
         )
         .from_user_menu("html-script-marker"),
     );
-}
-
-/// 검색 버튼은 터미널에서만 동작한다. 검색창은 terminal 데이터만 읽는다.
-fn open_search_for_focused_terminal(
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-) {
-    if !matches!(
-        state.focused_surface_type(engine),
-        crate::state::FocusedSurfaceType::Terminal
-    ) {
-        return;
-    }
-    let focused = state.focused_surface_id(engine);
-    crate::adapters::ui::search_bar::open_or_focus_for(state, focused, "find");
 }
 
 /// 화면에서 계산한 자동 스크롤 오프셋을 pane에 반영한다.
