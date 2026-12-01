@@ -115,6 +115,70 @@ impl PublishedRecord {
     }
 }
 
+/// 새 인스턴스가 게시하는 동안 경로의 이전 레코드를 같은 폴더의 숨은 이름으로 옮겨 둔 것.
+/// 숫자 포트 파일까지 쓰면 [`RecordAside::discard`]로 지우고, 숫자 포트 파일을 쓰지 못하면
+/// [`RecordAside::restore`]로 되돌린다. 이름만 바꿔 옮기므로 되돌린 파일은 이전 인스턴스의 파일 ID를
+/// 그대로 가져, 그 인스턴스가 끝날 때의 정리가 자기 게시분으로 알아본다.
+#[derive(Debug)]
+pub struct RecordAside {
+    path: PathBuf,
+    aside: Option<PathBuf>,
+}
+
+impl RecordAside {
+    /// `path`의 레코드를 레코드 게시 잠금 아래서 옮겨 둔다. 없거나 일반 파일이 아니면(폴더·링크 등,
+    /// [`read_record`]가 레코드로 읽지 않는 것) 건드리지 않고 옮긴 것 없이 성공한다.
+    pub fn take(path: &Path) -> std::io::Result<Self> {
+        let _lock = tasty_utils::file_replace::lock(path)?;
+        let untouched = Self {
+            path: path.to_path_buf(),
+            aside: None,
+        };
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_file() => {}
+            Ok(_) => return Ok(untouched),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(untouched),
+            Err(error) => return Err(error),
+        }
+        let name = path.file_name().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "record path has no file name",
+            )
+        })?;
+        let mut hidden = std::ffi::OsString::from(".");
+        hidden.push(name);
+        hidden.push(format!(".{}.aside", std::process::id()));
+        let aside = path.with_file_name(hidden);
+        let aside = match std::fs::rename(path, &aside) {
+            Ok(()) => Some(aside),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            path: path.to_path_buf(),
+            aside,
+        })
+    }
+
+    /// 옮겨 둔 레코드를 원래 경로에 되돌린다. 그 자리에 있는 파일은 교체한다.
+    pub fn restore(self) -> std::io::Result<()> {
+        let Some(aside) = self.aside else {
+            return Ok(());
+        };
+        let _lock = tasty_utils::file_replace::lock(&self.path)?;
+        std::fs::rename(aside, &self.path)
+    }
+
+    /// 옮겨 둔 레코드를 지운다.
+    pub fn discard(self) -> std::io::Result<()> {
+        match self.aside {
+            Some(aside) => std::fs::remove_file(aside),
+            None => Ok(()),
+        }
+    }
+}
+
 /// 로컬 레코드 파일 읽기 실패. 파일 내용은 담지 않는다(토큰이 들어 있을 수 있다).
 #[derive(Debug, thiserror::Error)]
 pub enum RecordReadError {

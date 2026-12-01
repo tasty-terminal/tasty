@@ -121,7 +121,7 @@ impl PortFilePublication {
 /// Publish only after a complete atomic replacement; unreadable originals are preserved.
 /// New Unix files are 0600. Existing metadata and live symlinks use the common replacement policy.
 pub fn publish_port_file_to(port: u16, custom_path: Option<&Path>) -> Result<PortFilePublication> {
-    publish_port_file_with(port, custom_path, || ())
+    publish_port_file_with(port, custom_path, || Ok(()))
         .map(|(publication, ())| publication)
         .map_err(|(error, _)| error)
 }
@@ -129,11 +129,13 @@ pub fn publish_port_file_to(port: u16, custom_path: Option<&Path>) -> Result<Por
 /// [`publish_port_file_to`]와 같되, 포트 파일의 게시 잠금을 쥔 채 `before`를 실행한 뒤 숫자를 쓴다.
 /// 호스트는 `before`에서 옆 연결 레코드를 게시한다. 같은 포트 파일 경로를 쓰는 두 인스턴스의 게시가
 /// 이 잠금으로 줄을 서므로 레코드와 숫자 파일이 서로 다른 인스턴스를 가리킨 채 둘 다 성공하지 않는다.
-/// 실패하면 `before`를 실행했을 때 그 결과를 오류와 함께 돌려주어 부르는 쪽이 되돌린다.
+/// `before`가 오류면 숫자를 쓰지 않고 그 오류를 돌려준다. 숫자를 쓰지 못하면 `before`의 결과를 오류와
+/// 함께 돌려주어 부르는 쪽이 되돌린다. 숫자 파일의 실제 대상이 옆 레코드 파일이면 두 게시 잠금이 같은
+/// 파일이라 레코드 게시가 이 잠금을 기다려 멈추므로, `before`를 실행하기 전에 거절한다.
 pub fn publish_port_file_with<T>(
     port: u16,
     custom_path: Option<&Path>,
-    before: impl FnOnce() -> T,
+    before: impl FnOnce() -> Result<T>,
 ) -> std::result::Result<(PortFilePublication, T), (anyhow::Error, Option<T>)> {
     let prepared = prepare_publication(custom_path).map_err(|error| (error, None))?;
     publish_observed(port, prepared, before)
@@ -172,7 +174,7 @@ fn prepare_publication(custom_path: Option<&Path>) -> Result<PreparedPublication
 fn publish_observed<T>(
     port: u16,
     prepared: PreparedPublication,
-    before: impl FnOnce() -> T,
+    before: impl FnOnce() -> Result<T>,
 ) -> std::result::Result<(PortFilePublication, T), (anyhow::Error, Option<T>)> {
     use tasty_utils::file_replace::{self, Fingerprint};
     let PreparedPublication {
@@ -185,14 +187,32 @@ fn publish_observed<T>(
         if file_replace::resolve_link(&path)? != target || Fingerprint::read(&target)? != observed {
             anyhow::bail!("port file changed while preparing publication");
         }
+        let record = crate::connection_record::record_path_for(&path);
+        if lock_name(&target).is_some_and(|name| Some(name) == lock_name(&record)) {
+            anyhow::bail!(
+                "port file {} leads to its own connection record {}",
+                path.display(),
+                record.display()
+            );
+        }
         Ok(lock)
     })();
     let _lock = locked.map_err(|error| (error, None))?;
-    let done = before();
+    let done = before().map_err(|error| (error, None))?;
     match write_locked(port, path, target) {
         Ok(publication) => Ok((publication, done)),
         Err(error) => Err((error, Some(done))),
     }
+}
+
+/// 게시 잠금 파일이 정해지는 이름: 정규화한 부모 폴더와 파일 이름. 숫자 파일은 링크를 따른 대상,
+/// 레코드는 주어진 경로 그대로 이 규칙으로 잠금 파일을 정한다. 부모를 정규화하지 못하면 `None`이다.
+fn lock_name(path: &Path) -> Option<PathBuf> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Some(parent.canonicalize().ok()?.join(path.file_name()?))
 }
 
 /// 게시 잠금을 쥔 채 숫자를 쓰고 정리용 신원을 잡는다.

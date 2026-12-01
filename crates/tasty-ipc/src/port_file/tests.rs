@@ -102,7 +102,13 @@ fn edit_after_observation_does_not_get_overwritten() {
         observed,
     };
     let mut ran = false;
-    assert!(publish_observed(4244, prepared, || ran = true).is_err());
+    assert!(
+        publish_observed(4244, prepared, || {
+            ran = true;
+            Ok(())
+        })
+        .is_err()
+    );
     assert!(!ran, "nothing runs under a publication that was refused");
     assert_eq!(fs::read(path).unwrap(), b"4243");
 }
@@ -221,6 +227,42 @@ fn publication_generation_nonregular_replacement_is_preserved_without_opening_it
     assert!(fs::symlink_metadata(&path).unwrap().file_type().is_fifo());
 }
 
+/// Given 숫자 포트 파일이 옆의 기존 레코드 파일을 가리키는 링크, When 레코드를 게시하며 숫자 포트를
+/// 게시하면, Then 두 게시 잠금이 같은 파일이라 기다리지 않고 레코드 단계 전에 오류로 끝난다.
+#[cfg(unix)]
+#[test]
+fn a_port_file_leading_to_its_own_record_is_refused_before_the_record_lock() {
+    use crate::connection_record::{InstanceIdentity, PublishedRecord, record_path_for};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tasty.port");
+    let record = record_path_for(&path);
+    let previous = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4241, &record)
+        .expect("existing record");
+    std::os::unix::fs::symlink(record.file_name().unwrap(), &path).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let link = path.clone();
+    std::thread::spawn(move || {
+        let ran = std::cell::Cell::new(false);
+        let outcome = publish_port_file_with(4242, Some(&link), || {
+            ran.set(true);
+            PublishedRecord::publish(
+                InstanceIdentity::issue().unwrap(),
+                4242,
+                &record_path_for(&link),
+            )
+            .map_err(anyhow::Error::from)
+        });
+        tx.send((outcome.is_err(), ran.get()))
+            .expect("the test waits for the outcome");
+    });
+    let (refused, ran) = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the publication waited on its own lock");
+    assert!(refused);
+    assert!(!ran, "the record step ran under the colliding lock");
+    previous.retire().unwrap();
+}
+
 /// Given 같은 포트 파일 경로, When `publish_port_file_with`가 `before`(호스트의 레코드 게시)를 실행하는
 /// 동안, Then 그 경로의 게시 잠금은 이미 잡혀 있어 다른 게시자가 끼어들 수 없고, 숫자는 그 뒤에 쓰인다.
 #[test]
@@ -231,7 +273,7 @@ fn the_record_step_runs_under_the_port_publication_lock() {
         let other = tasty_utils::file_replace::try_lock(&path).unwrap();
         let held = other.is_none();
         drop(other);
-        (held, path.exists())
+        Ok((held, path.exists()))
     })
     .map_err(|(error, _)| error)
     .unwrap();

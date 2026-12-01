@@ -22,7 +22,7 @@ use crate::ports::ipc_server::IpcServerPort;
 use tasty_ipc::admission::{
     CommandAdmission, INJECTED_DEPTH_LIMIT, Origin, QUEUED_BYTES_LIMIT, QueueLimits,
 };
-use tasty_ipc::connection_record::{self, InstanceIdentity, PublishedRecord};
+use tasty_ipc::connection_record::{self, InstanceIdentity, PublishedRecord, RecordAside};
 use tasty_ipc::remote_link;
 use tasty_ipc::stream_hub::{StreamClientId, StreamContext};
 
@@ -390,9 +390,12 @@ impl TcpIpcServer {
     /// 홈을 모르거나 포트 파일이 데이터 루트 밖이면 로그 정리는 건너뛴다.
     ///
     /// 레코드와 숫자 포트 파일은 숫자 포트 파일의 게시 잠금 하나 아래서 차례로 쓴다.
-    /// 레코드를 숫자 포트 파일보다 먼저 쓴다. 새 dialer는 레코드를 먼저 보고 없을 때만 숫자를 보므로,
-    /// 숫자만 보이는 틈을 만들지 않는다. 레코드를 쓰지 못하면 경고만 남기고 숫자 포트로 계속 뜬다.
-    /// 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로 이미 쓴 레코드를 지우고 오류를 돌려준다.
+    /// 먼저 그 경로의 이전 레코드를 옆에 옮겨 두고, 레코드를 숫자 포트 파일보다 먼저 쓴다. 새 dialer는
+    /// 레코드를 먼저 보고 없을 때만 숫자를 보므로 숫자만 보이는 틈을 만들지 않는다. 레코드를 쓰지
+    /// 못하거나 신원이 없으면 경고만 남기고 숫자 포트로 계속 뜨며, 이전 레코드는 되돌리지 않아 새 숫자와
+    /// 짝을 이루지 않는다. 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로 이미 쓴 레코드를 지우고 이전
+    /// 레코드를 되돌린 뒤 오류를 돌려준다. 이전 레코드를 옮기지 못하면 숫자를 쓰지 않고 시작이 실패한다.
+    /// 어느 경로로 끝나도 레코드는 없거나 숫자 포트 파일과 같은 인스턴스다.
     fn clear_notify_then_publish_port(
         notify_dir: Option<std::path::PathBuf>,
         port: u16,
@@ -402,17 +405,44 @@ impl TcpIpcServer {
         Self::clear_notify_then_publish(notify_dir, || {
             // 레코드는 숫자 포트 파일의 게시 잠금 안에서 쓴다. 같은 포트 파일 경로를 쓰는 두 인스턴스가
             // 레코드와 숫자를 엇갈려 게시해 두 파일이 다른 인스턴스를 가리키지 않게 한다.
+            let record_path = record_path(custom_port_file);
             match port_file::publish_port_file_with(port, custom_port_file, || {
-                identity.and_then(|identity| publish_record(identity, port, custom_port_file))
+                let aside = match &record_path {
+                    Some(path) => Some(RecordAside::take(path).map_err(|error| {
+                        anyhow::anyhow!(
+                            "the previous connection record at {} could not be set aside: {error}",
+                            path.display()
+                        )
+                    })?),
+                    None => None,
+                };
+                let record = match (identity, &record_path) {
+                    (Some(identity), Some(path)) => publish_record(identity, port, path),
+                    _ => None,
+                };
+                Ok((aside, record))
             }) {
-                Ok((publication, record)) => Ok(Addresses {
-                    port: publication,
-                    record,
-                }),
-                Err((error, record)) => {
-                    retire_record(record.flatten());
+                Ok((publication, (aside, record))) => {
+                    if let Some(aside) = aside
+                        && let Err(error) = aside.discard()
+                    {
+                        tracing::warn!(%error, "the previous connection record was not removed");
+                    }
+                    Ok(Addresses {
+                        port: publication,
+                        record,
+                    })
+                }
+                Err((error, Some((aside, record)))) => {
+                    retire_record(record);
+                    if let Some(aside) = aside
+                        && let Err(error) = aside.restore()
+                    {
+                        tracing::warn!(%error, "the previous connection record was not restored");
+                    }
                     Err(error)
                 }
+                Err((error, None)) => Err(error),
             }
         })
     }
@@ -1986,6 +2016,72 @@ mod notify_cleanup_tests {
         assert!(!tasty_ipc::connection_record::record_path_for(&path).exists());
     }
 
+    /// 같은 포트 파일을 쓰는 앞 호스트가 살아 있을 때 뒤 호스트의 시작이 어느 단계에서 끝나도, 레코드는
+    /// 없거나 숫자 포트 파일과 같은 인스턴스다. 신원 없이 뜬 뒤 호스트는 앞 호스트의 레코드를 남기지
+    /// 않고, 숫자를 쓰지 못한 뒤 호스트는 앞 호스트의 레코드를 되돌려 앞 호스트의 정리가 그것을 지운다.
+    #[test]
+    fn no_startup_path_pairs_the_record_with_another_instance_s_port() {
+        use tasty_ipc::connection_record::{RecordReadError, read_record};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("tasty.port");
+        let record_path = tasty_ipc::connection_record::record_path_for(&path);
+        let paired = || {
+            let numeric = std::fs::read_to_string(&path).unwrap();
+            match read_record(&record_path) {
+                Ok(record) => Some((record.port.to_string() == numeric.trim(), record)),
+                Err(RecordReadError::NotFound { .. }) => None,
+                Err(error) => panic!("unreadable record: {error}"),
+            }
+        };
+        let publish = |port, identity| {
+            TcpIpcServer::clear_notify_then_publish_port(None, port, Some(&path), identity)
+        };
+
+        // 숫자 포트 파일을 쓰지 못한 뒤 호스트: 앞 호스트의 레코드와 숫자가 그대로다.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let first = publish(4242, InstanceIdentity::issue().ok()).expect("first host");
+            let first_id = first
+                .record
+                .as_ref()
+                .expect("first record")
+                .identity()
+                .instance_id()
+                .to_string();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+            assert!(publish(4243, InstanceIdentity::issue().ok()).is_err());
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let (same, record) = paired().expect("the first host's record is back");
+            assert!(same, "record port {} against the numeric file", record.port);
+            assert_eq!(record.instance_id, first_id);
+            assert_eq!(
+                first.record.unwrap().retire().unwrap(),
+                connection_record::RetireOutcome::Removed,
+                "the first host retires the record it published"
+            );
+            assert!(paired().is_none());
+        }
+
+        // 신원 없이 뜬 뒤 호스트: 숫자는 뒤 호스트이고 앞 호스트의 레코드는 남지 않는다.
+        let _first = publish(4244, InstanceIdentity::issue().ok()).expect("first host");
+        assert_eq!(paired().map(|(same, _)| same), Some(true));
+        let second = publish(4245, None).expect("second host without an identity");
+        assert!(second.record.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4245");
+        assert!(
+            paired().is_none(),
+            "the first host's record outlived its port"
+        );
+        // 옮겨 둔 이전 레코드도 남지 않는다.
+        let left: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".aside"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     #[test]
     fn an_unresolved_home_skips_the_cleanup_and_still_publishes_the_port() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2009,13 +2105,9 @@ struct Addresses {
     record: Option<PublishedRecord>,
 }
 
-/// 포트 파일 경로 옆에 이 인스턴스의 연결 레코드를 게시한다. 실패는 경고로 남기고 없음으로 돌려준다.
-/// 오류 글에는 토큰이 없다(`IdentityError`는 비밀 원문을 담지 않는다).
-fn publish_record(
-    identity: InstanceIdentity,
-    port: u16,
-    custom_port_file: Option<&std::path::Path>,
-) -> Option<PublishedRecord> {
+/// 포트 파일 경로 옆의 연결 레코드 경로. 데이터 루트를 모르면 경고를 남기고 없음이다(그때는 숫자
+/// 포트 파일도 쓰지 못한다).
+fn record_path(custom_port_file: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     let Some(port_path) = custom_port_file
         .map(std::path::Path::to_path_buf)
         .or_else(port_file::port_file_path)
@@ -2023,8 +2115,17 @@ fn publish_record(
         tracing::warn!("connection record not published: the data root is unknown");
         return None;
     };
-    let path = connection_record::record_path_for(&port_path);
-    match PublishedRecord::publish(identity, port, &path) {
+    Some(connection_record::record_path_for(&port_path))
+}
+
+/// `path`에 이 인스턴스의 연결 레코드를 게시한다. 실패는 경고로 남기고 없음으로 돌려준다.
+/// 오류 글에는 토큰이 없다(`IdentityError`는 비밀 원문을 담지 않는다).
+fn publish_record(
+    identity: InstanceIdentity,
+    port: u16,
+    path: &std::path::Path,
+) -> Option<PublishedRecord> {
+    match PublishedRecord::publish(identity, port, path) {
         Ok(record) => {
             tracing::info!(path = %path.display(), "published connection record");
             Some(record)
