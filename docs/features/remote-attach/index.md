@@ -430,7 +430,7 @@ IPC 서버는 숫자 포트 파일 옆에 연결 레코드를 함께 게시한�
 - 정리: 서버 Drop이 숫자 포트 파일보다 먼저 `RecordPublication::retire`로 자기 게시분만 지운다. 새 인스턴스가 바꾼 레코드는 그대로 둔다.
 - `tasty port --record`는 레코드를 권한 계약대로 읽어(Unix: 링크를 따르지 않고 열어 일반 파일·현재 사용자 소유·그룹·기타 비트 없음, Windows: 링크·일반 파일 아님만 거절) 한 줄로 출력한다. 그 포트의 인스턴스가 끝났으면 `tasty port`와 같이 종료 코드 3이다. 실패 문구는 포트 파일과 같은 키(`cli.port_file.no_instance`·`cli.port_file.invalid_contents`)다.
 - dialer(`tasty_ssh::discover_remote_endpoint`)는 레코드를 먼저 찾는다: subcommand `tasty port --record`, 관례 파일 `~/<.tasty|.tasty-debug>/tasty.port.record-v2`. 원격 명령이 돌았지만 레코드가 없거나 읽히지 않으면(레코드를 게시하지 않는 옛 판) 같은 모드로 숫자 발견을 한 번 더 한다. 연결 실패·시간 초과·취소·끝난 인스턴스는 다시 보지 않는다. 프로필의 명시 `port_file`은 레코드 경로로 읽고 숫자만 있으면 숫자 포트만 낸 판으로 본다(다른 경로로 넘어가지 않는다).
-- 지금 판의 dialer는 레코드에서 포트만 쓰고 proto 1로 붙는다. 토큰은 레코드 파일과 `tasty port --record`의 stdout에만 있고 로그·오류·진단에는 없다(토큰의 `Debug`·`Display`는 가린 값, 발견 진단은 stdout을 싣지 않음).
+- dialer는 레코드의 포트와 토큰, 이 기기의 키(데이터 폴더의 `device_key`)로 handshake v2(proto 2)를 건다. 토큰은 레코드 파일과 `tasty port --record`의 stdout에만 있고 로그·오류·진단에는 없다(토큰의 `Debug`·`Display`는 가린 값, 발견 진단은 stdout을 싣지 않음).
 
 ### 원격 포트 발견 실패 진단
 

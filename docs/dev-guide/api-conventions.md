@@ -437,8 +437,8 @@ Codex는 대응 훅에서 `codex notify-caller`를 호출한다([Codex](https://
   목록은 `crates/tasty-ipc` 의 `capability::CAPABILITIES` 하나다.
 - **이름을 더하는 것은 기능 추가**다. 패키지 버전 선택은 개발자 재량이다. 구 client 는 모르는 키·모르는 이름을 무시한다.
 - **구현된 기능만 선언한다.** 선언이 "곧 할 것" 을 담으면 그 목록으로 분기한 client 가 깨진다.
-- 기능 버전은 가능하면 **구현 상수에서 가져온다** — `ipc.stream`의 버전은 리터럴이 아니라 서버가
-  handshake 에서 비교하는 `stream::STREAM_PROTO` 다.
+- 기능 버전은 가능하면 **구현 상수에서 가져온다** — `ipc.stream`의 버전은 리터럴이 아니라 attach
+  handshake 의 판 `remote_link::PROTO`(tasty-net-transport 의 `PROTO`, 지금 2)다.
 - 뜻이 바뀌면 배열에서 빼지 말고 그 이름의 `version` 을 올린다.
 - **메서드 인자도 이름이 필요하다.** 봉투 필드와 같은 이유로 — 인자 객체에도 모르는 키 거절이
   없어 구 서버는 새 인자를 조용히 버리고 성공으로 답한다. `surface.read_since_mark` 의 위치 인자가
@@ -451,8 +451,8 @@ Codex는 대응 훅에서 `codex notify-caller`를 호출한다([Codex](https://
   한 줄을 쓴 뒤 종료 코드 1 로 끝난다. `found` 가 `null` 이면 이름이 없는 것이고, 수면 다른 버전으로
   선언된 것이다.
 - ★ **스트림에 기능을 더할 때 `ipc.stream` 버전 대신 별도 capability를 추가한다.**
-  바로 위 줄이 말하듯 그 버전은 `STREAM_PROTO` 이고, 서버는 그것을 handshake 에서 **동등
-  비교**해 다르면 연결을 거절한다(`validate_stream_proto`). 그래서 그 값을 올리면 **구 peer의 attach 연결이 거절된다**. 버전은 프레임의
+  바로 위 줄이 말하듯 그 버전은 handshake 판 `remote_link::PROTO` 이고, 라이브러리 handshake 는 그것을
+  **동등 비교**해 다르면 연결을 거절한다(옛 판 요청은 `legacy_protocol`, 다른 값은 `unsupported_protocol`). 그래서 그 값을 올리면 **구 peer의 attach 연결이 거절된다**. 버전은 프레임의
   *기존* 뜻이 바뀔 때만 움직이고, 더해지는 기능은 `ipc.stream.<기능>` 처럼 이름으로
   선언한다. 그 이름을 본 client 만 그 기능을 쓰고, 못 본 client 는 종전 동작을 받는다.
   본보기와 결정 근거는 [Attach 메커니즘](attach-behavior.md).
