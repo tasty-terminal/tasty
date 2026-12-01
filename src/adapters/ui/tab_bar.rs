@@ -954,14 +954,14 @@ mod tests {
     /// 줄 가운데의 `x`를 `button`으로 누르고 떼어 나온 동작을 돌려준다.
     fn press_strip_at(
         pane: &PaneTabBarView,
-        x: f32,
+        x: tasty_type_geometry::length::LogicalPx,
         button: egui::PointerButton,
     ) -> Vec<TabBarAction> {
         let ctx = egui::Context::default();
         let theme = test_theme();
         let kb = crate::settings::KeybindingSettings::default();
         let panes = vec![pane.clone()];
-        let pos = egui::pos2(x, theme.tab_bar_height.value() / 2.0);
+        let pos = egui::pos2(x.value(), theme.tab_bar_height.value() / 2.0);
         let press = |pressed| egui::Event::PointerButton {
             pos,
             button,
@@ -1000,7 +1000,10 @@ mod tests {
     }
 
     /// 폭 400인 비포커스 pane 의 오른쪽 끝 두 칸(28씩) 각각의 가운데 x.
-    const EMPTY_SLOT_XS: [f32; 2] = [400.0 - 28.0 - 14.0, 400.0 - 14.0];
+    const EMPTY_SLOT_XS: [tasty_type_geometry::length::LogicalPx; 2] = [
+        tasty_type_geometry::length::LogicalPx(400.0 - 28.0 - 14.0),
+        tasty_type_geometry::length::LogicalPx(400.0 - 14.0),
+    ];
 
     /// 비워 둔 오른쪽 두 칸의 좌클릭은 탭 줄의 다른 빈 곳처럼 탭 전환 없이 그 pane 으로 포커스를 옮긴다.
     #[test]
