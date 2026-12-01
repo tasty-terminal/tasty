@@ -37,6 +37,17 @@ pub struct Topic {
     pub steps: &'static [Step],
 }
 
+impl Step {
+    /// 단계의 단축키가 미지정일 때 단축키 자리에 보이는 문구 키. 분할 단계는 단축키 밖의 경로인 명령 팔레트를
+    /// 가리키고, 다른 단계는 메뉴를 가리킨다.
+    pub fn binding_unset_key(&self) -> &'static str {
+        match self.id {
+            "split_pane" => "tutorial.binding_unset_palette",
+            _ => "tutorial.binding_unset",
+        }
+    }
+}
+
 macro_rules! step {
     ($id:literal, $target:ident, $req:ident, $action:expr) => {
         Step {
@@ -108,6 +119,40 @@ static TOPICS: [Topic; 3] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Given 단축키가 미지정인 단계, When 단축키 자리 문구 키를 고르면, Then 분할 단계만 명령 팔레트를 가리키는
+    /// 키를 쓰고 다른 단계는 기존 미지정 키를 쓴다. 두 키 모두 모든 내장 언어 파일에 있다.
+    #[test]
+    fn only_the_split_step_points_an_unset_shortcut_at_the_palette() {
+        let mut split_steps = 0;
+        let mut other_steps = 0;
+        for step in all_topics().iter().flat_map(|topic| topic.steps) {
+            if step.id == "split_pane" {
+                split_steps += 1;
+                assert_eq!(step.binding_unset_key(), "tutorial.binding_unset_palette");
+            } else {
+                other_steps += 1;
+                assert_eq!(
+                    step.binding_unset_key(),
+                    "tutorial.binding_unset",
+                    "{}",
+                    step.id
+                );
+            }
+        }
+        assert_eq!(split_steps, 1, "분할 단계는 하나다");
+        assert!(other_steps > 0, "다른 단계도 있다");
+        for code in tasty_i18n::BUILTIN_CODES {
+            let path =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("lang/{code}.toml"));
+            let doc: toml::Value =
+                toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            for key in ["binding_unset", "binding_unset_palette"] {
+                assert!(doc["tutorial"].get(key).is_some(), "{code} tutorial.{key}");
+            }
+        }
+    }
+
     #[test]
     fn catalog_ids_and_translation_keys_are_valid() {
         let mut ids = std::collections::HashSet::new();

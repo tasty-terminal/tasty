@@ -2387,6 +2387,7 @@ step_commands_done_body = "명령 팔레트에서 기능을 검색하고 설정�
 target_missing = "안내할 영역이 보이지 않습니다. 연습 워크스페이스로 돌아오거나, 목록에서 처음부터 시작하세요."
 binding_label = "현재 단축키"
 binding_unset = "미지정 — 메뉴를 사용하세요"
+binding_unset_palette = "미지정 — 명령 팔레트를 사용하세요"
 action_done = "확인했어요. 다음으로 진행하세요."
 save_error = "진행을 저장하지 못했습니다. 목록을 다시 열어 재시도할 수 있어요."
 setup_error = "연습 공간을 만들지 못했습니다. 다시 시도하세요."

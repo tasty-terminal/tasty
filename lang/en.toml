@@ -2455,6 +2455,7 @@ step_commands_done_body = "Search the palette for features and customize shortcu
 target_missing = "The target is not visible. Return to the practice workspace or restart from the topic list."
 binding_label = "Current shortcut"
 binding_unset = "Unassigned — use the menu"
+binding_unset_palette = "Unassigned — use the command palette"
 action_done = "Done. Choose Next to continue."
 save_error = "Progress could not be saved. Reopen the list to retry."
 setup_error = "Could not create the practice workspace. Try again."

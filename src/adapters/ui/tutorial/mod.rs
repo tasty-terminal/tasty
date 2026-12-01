@@ -137,7 +137,7 @@ pub fn draw_tutorial_overlay(
             .map(|b| {
                 tasty_settings::KeybindingSettings::format_display(b, &engine.settings.general)
             })
-            .unwrap_or_else(|| t("tutorial.binding_unset").to_owned());
+            .unwrap_or_else(|| t(step.binding_unset_key()).to_owned());
         body.push_str(&format!(
             "\n\n{}: {}",
             t("tutorial.binding_label"),

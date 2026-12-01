@@ -2403,6 +2403,7 @@ step_commands_done_body = "在命令面板中搜索功能，在设置中自定�
 target_missing = "目标不可见。请返回练习工作区，或从主题列表重新开始。"
 binding_label = "当前快捷键"
 binding_unset = "未分配——使用菜单"
+binding_unset_palette = "未分配——使用命令面板"
 action_done = "已完成。选择“下一步”继续。"
 save_error = "无法保存进度。请重新打开列表以重试。"
 setup_error = "无法创建练习工作区。请重试。"
