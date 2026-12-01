@@ -108,7 +108,7 @@ tasty가 위에 그릴 수 없는 네이티브 레이어(HTML surface의 WebView
 - 가로는 창 가장자리에서 `tooltip-offset`(4)만큼 안쪽으로 당긴다.
 - 툴팁을 보이는 동안 WebView를 숨기지 않는다. hover마다 페이지가 깜박이기 때문이다. 대기 시간·문안·클릭 동작은 다른 툴팁과 같다.
 
-위젯은 `Tooltip::placement_clear_of_native`이며 피할 영역과 앵커가 든 탭 칸은 호출자가 넘긴다. 칸을 넘기지 않으면 스트립 안 후보는 건너뛴다. 본체는 WebView 동기화가 드러낸 WebView의 영역을 `MainViewState::native_content_rects`에 기록하고 탭 바가 이를 읽는다. 지금 이 규칙을 쓰는 탭 스트립 툴팁은 스크립트 표지(`html_script_marker`)뿐이다. 주소 띠의 원격 콘텐츠 표지(`html_remote_marker`) 툴팁도 같은 위젯으로 WebView 영역을 피하지만 탭 칸을 넘기지 않으므로 스트립 안 후보는 쓰지 않는다. 다른 탭 스트립 요소(닫기·스크롤 화살표·분할 버튼)에는 툴팁이 없다. 갤러리 예제는 Layouts › Tab strips의 `tab-strip-tooltips` spec이다.
+위젯은 `Tooltip::placement_clear_of_native`이며 피할 영역과 앵커가 든 탭 칸은 호출자가 넘긴다. 칸을 넘기지 않으면 스트립 안 후보는 건너뛴다. 본체는 WebView 동기화가 드러낸 WebView의 영역을 `MainViewState::native_content_rects`에 기록하고 탭 바가 이를 읽는다. 지금 이 규칙을 쓰는 탭 스트립 툴팁은 스크립트 표지(`html_script_marker`)뿐이다. 주소 띠의 원격 콘텐츠 표지(`html_remote_marker`) 툴팁도 같은 위젯으로 WebView 영역을 피하지만 탭 칸을 넘기지 않으므로 스트립 안 후보는 쓰지 않는다. 다른 탭 스트립 요소(닫기·스크롤 화살표)에는 툴팁이 없다. 갤러리 예제는 Layouts › Tab strips의 `tab-strip-tooltips` spec이다.
 
 ## 닫기 버튼 / 카운트다운 (우측 상단, 같은 자리)
 

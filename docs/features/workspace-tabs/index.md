@@ -19,7 +19,7 @@
 - **SwitchTab** — 탭 클릭 → 그 pane 의 선택 탭 전환.
 - **CloseTab** — 탭의 close 버튼(활성 탭 또는 hover 시 노출) → 탭 닫기. (마지막 탭은 work-area 규칙상 안 닫힘.)
 - **AddTab** — 우측 `+` → 새 탭. `+` 우클릭은 **OpenNewTabButtonContextMenu**(프리셋으로 탭/페인 생성).
-- **RequestSplit** / **OpenSearch** — 스트립 우측 split·search 아이콘 → 해당 Pane 분할 / 활성 surface 검색.
+- 스트립 오른쪽 끝의 두 칸은 버튼 없이 비워 둔다. 누름도 없다.
 - **ScrollLeft / ScrollRight** — 탭이 넘치면 좌우 스크롤 화살표(가로 스크롤 `scroll_offset`).
 - **FocusPane** — 탭이 없는 빈 영역 primary click → 탭 전환 없이 그 Pane 으로 focus 만 이동.
 - **DragStart / DragUpdate / DragEnd** — 탭 드래그로 순서 변경(`TabDragState`, drop 위치는 `compute_drop_index`). UI 전용 상태(영속 안 함).
@@ -27,7 +27,7 @@
 
 ### 클릭 → Pane focus 이동
 
-**비-focused Pane 의 탭 스트립을 primary click 하면(탭 본체·빈 영역·스크롤 화살표·+/split/search 버튼) 그 Pane 으로 focus 가 이동한다** — 콘텐츠 영역 클릭과 대칭. 탭 전환(`SwitchTab`)과 focus 이동은 독립적이라, 빈 영역 클릭은 focus 만 옮기고 선택 탭은 그대로 둔다. 우클릭 컨텍스트 메뉴 3종(`OpenContextMenu`/`OpenPaneContextMenu`/`OpenNewTabButtonContextMenu`)은 대상 `pane_id`/`tab_index` 를 메뉴 항목에 직접 전달하므로 focus 이동이 없다. 사용자 마우스 클릭에 의한 이동이라 [focus 정책](../../design/policies/focus.md)의 "CLI/IPC 포커스 독립 원칙"과 충돌하지 않는다(그 원칙은 IPC/CLI/에이전트 유래 focus 강제를 막는 것). 구현: `TabBarAction::focus_target_pane` + `apply_tab_bar_actions`(`src/adapters/ui/tab_bar/apply.rs`).
+**비-focused Pane 의 탭 스트립을 primary click 하면(탭 본체·빈 영역·스크롤 화살표·+ 버튼) 그 Pane 으로 focus 가 이동한다** — 콘텐츠 영역 클릭과 대칭. 탭 전환(`SwitchTab`)과 focus 이동은 독립적이라, 빈 영역 클릭은 focus 만 옮기고 선택 탭은 그대로 둔다. 우클릭 컨텍스트 메뉴 3종(`OpenContextMenu`/`OpenPaneContextMenu`/`OpenNewTabButtonContextMenu`)은 대상 `pane_id`/`tab_index` 를 메뉴 항목에 직접 전달하므로 focus 이동이 없다. 사용자 마우스 클릭에 의한 이동이라 [focus 정책](../../design/policies/focus.md)의 "CLI/IPC 포커스 독립 원칙"과 충돌하지 않는다(그 원칙은 IPC/CLI/에이전트 유래 focus 강제를 막는 것). 구현: `TabBarAction::focus_target_pane` + `apply_tab_bar_actions`(`src/adapters/ui/tab_bar/apply.rs`).
 
 ### 탭 표시
 
@@ -42,7 +42,7 @@
 
 ## 인터페이스
 
-- **사용자 트리거**: 탭 클릭(전환), close 버튼, `+`(추가, 우클릭=프리셋 메뉴), split/search 아이콘, 좌우 스크롤 화살표, 드래그(순서 변경), 우클릭(컨텍스트 메뉴). 단축키 경유 동작은 work-area/단축키.
+- **사용자 트리거**: 탭 클릭(전환), close 버튼, `+`(추가, 우클릭=프리셋 메뉴), 좌우 스크롤 화살표, 드래그(순서 변경), 우클릭(컨텍스트 메뉴). 단축키 경유 동작은 work-area/단축키.
 - **AI Agent**: 탭 *도메인* 조작은 [work-area](../work-area/index.md) CLI/IPC (`tasty new tab` / `close tab` / `list tabs`). 탭 *스트립 위젯* 은 GUI 전용.
 
 ## 비-목표 (Out of scope)

@@ -34,7 +34,7 @@ Modal/View 레벨과 별개로, 각 View 내부에서 Pane 간·Surface 간 포�
 
 MainView 의 키 입력은 창의 포커스 노드(무대·팝업·복원 안내·주소 띠·튜토리얼·surface)에서 시작해 engine 쪽으로 오른다. 포커스 노드가 쓰지 않는 키는 그 노드가 붙은 범위와 그 위 level의 단축키로 가고, 덮는 팝업에 덮인 범위의 단축키는 돌지 않는다. 규칙은 [입력 계층의 키 입력 경로](../../architecture/input-layer.md#키-입력-경로)에 있다.
 
-탭바를 기본 버튼으로 클릭하면 해당 pane으로 포커스를 옮긴다. 탭 자체뿐 아니라 빈 영역·스크롤 화살표·추가·분할·검색 버튼도 포함한다. 빈 영역에서는 탭을 바꾸지 않고 pane 포커스만 옮긴다.
+탭바를 기본 버튼으로 클릭하면 해당 pane으로 포커스를 옮긴다. 탭 자체뿐 아니라 빈 영역·스크롤 화살표·추가 버튼도 포함한다. 빈 영역에서는 탭을 바꾸지 않고 pane 포커스만 옮긴다.
 
 HTML 탭의 lock 표지(스크립트 차단 안내를 닫은 뒤 탭 제목 뒤에 남는 자물쇠) 클릭은 예외다. 안내만 다시 띄우고 pane 포커스와 활성 탭을 바꾸지 않는다. 비활성 탭의 lock을 눌러도 그 탭으로 전환하지 않는다.
 
@@ -54,7 +54,7 @@ workspace·pane·탭·surface(생성 대기 초안이면 그 초안)를 정해 �
 처리는 [attach 동작](../../dev-guide/attach-behavior.md), WebView 키의 단계는 [키 매핑](key-mapping.md)에 있다.
 
 구조 요청(intent)도 같다. 분할·새 탭·닫은 항목 되살리기·새 workspace는 입력 때 정한 pane·surface id와 cwd 원본
-surface를 싣고, 요청을 처리할 때 그 id로만 대상을 찾는다. 탭 바 분할 버튼은 버튼이 있는 pane이 대상이다. plugin surface
+surface를 싣고, 요청을 처리할 때 그 id로만 대상을 찾는다. plugin surface
 열기(도구 메뉴·명령 팔레트·명령 단축키)는 입력 때 대상 surface가 있던 pane이 대상이고 cwd 원본도 그 surface다.
 팔레트는 Enter 때 정한 pane·cwd 원본을 App의 처리 큐에 그대로 싣는다. 처리할 때는 대상이 살아 있는지와 생성 대기
 초안이 아직 기다리는지만 본다. 열 pane이 사라졌으면 대상 surface가 살아 있어도 다른 pane으로 바꾸지 않고 실행·알림을
