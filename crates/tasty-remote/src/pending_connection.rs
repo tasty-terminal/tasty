@@ -238,7 +238,8 @@ impl Remote {
         let active = self.finish_attempt(&token).is_some();
         active.then_some(*prepared)
     }
-    /// 대기 중인 연결의 시도 번호(`remote.attach` 응답의 `attempt`). 없으면 None이다.
+    /// 대기 중인 연결에 큐가 발급한 시도 번호. 응답에 준 번호와는 다를 수 있다(해석 시도의 번호는
+    /// mirror 대상의 `resolve_attempt`에 따로 있다). 없으면 None이다.
     pub fn connection_attempt(&self, ticket: ConnectionTicket) -> Option<u64> {
         self.pending_connections
             .get(&ticket)
