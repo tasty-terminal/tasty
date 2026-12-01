@@ -478,7 +478,9 @@ pub fn connect_attach(
             evidence: tasty_net_transport::TooOldEvidence::PortOnlyDiscovery,
         }
         .into()),
-        Err(_) => Err(PortDiscoveryError::from(discovery).into()),
+        // browse(`discover_remote_endpoint`)와 같이 마지막 조회의 실패를 돌려준다. 숫자 조회가 인스턴스
+        // 종료를 확정했으면 첫 레코드 조회의 미실행·파싱 실패보다 구체적이다.
+        Err(port) => Err(PortDiscoveryError::from(port).into()),
     }
 }
 
@@ -1015,6 +1017,44 @@ mod tests {
             Some(PortDiscoveryFailureKind::RemoteInstanceExited)
         );
         assert!(!remote.commands().iter().any(|c| c.ends_with(" port")));
+    }
+
+    /// Given 레코드가 없어 숫자 포트를 다시 찾는 attach, When 숫자 조회가 인스턴스 종료를 확정하면,
+    /// Then attach 도 browse 처럼 그 마지막 실패(인스턴스 종료)를 돌려준다.
+    #[cfg(unix)]
+    #[test]
+    fn an_attach_keeps_the_exit_the_port_lookup_confirmed() {
+        let remote = FakeRemote::new(
+            "attach-exited",
+            [
+                Reply(2, ""),
+                Reply(PORT_COMMAND_EXITED_INSTANCE_CODE, ""),
+                NONE,
+                NONE,
+                NONE,
+            ],
+        );
+        let route = AttachRoute {
+            ssh: remote.ssh.clone(),
+            target: SshTarget::parse("fake-host"),
+            remote_tasty: "tasty".to_string(),
+            mode: PortMode::Subcommand,
+            verify: false,
+            debug: false,
+            port_file: None,
+        };
+        let Err(err) = connect_attach(&route, &tasty_net_transport::AttemptCancel::new()) else {
+            panic!("an exited remote instance connected");
+        };
+        assert_eq!(
+            err.downcast_ref::<PortDiscoveryError>().map(|e| e.kind),
+            Some(PortDiscoveryFailureKind::RemoteInstanceExited),
+            "{err:#}"
+        );
+        assert!(
+            remote.commands().iter().any(|c| c.ends_with(" port")),
+            "the port lookup ran"
+        );
     }
 
     /// SSH 연결 실패는 같은 대상의 숫자 발견으로 다시 시도하지 않는다.
