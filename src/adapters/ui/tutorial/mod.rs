@@ -60,8 +60,12 @@ pub fn interrupt_and_reopen(state: &mut MainViewState) {
     );
 }
 
-fn shortcut_or_unset(step: &catalog::Step, shortcut: Option<String>) -> String {
-    shortcut.unwrap_or_else(|| t(step.binding_unset_key()).to_owned())
+fn shortcut_or_unset(
+    step: &catalog::Step,
+    shortcut: Option<String>,
+    text: impl Fn(&str) -> String,
+) -> String {
+    shortcut.unwrap_or_else(|| text(step.binding_unset_key()))
 }
 
 pub fn draw_tutorial_overlay(
@@ -141,6 +145,7 @@ pub fn draw_tutorial_overlay(
             bindings.first().map(|b| {
                 tasty_settings::KeybindingSettings::format_display(b, &engine.settings.general)
             }),
+            |key| t(key).to_owned(),
         );
         body.push_str(&format!(
             "\n\n{}: {}",
@@ -277,9 +282,14 @@ mod tests {
 
     /// Given 단축키가 지정되지 않은 분할 단계와 다른 단계, When 단축키 줄 글을 만들면, Then 분할 단계는 명령
     /// 팔레트를 쓰라는 문구를, 다른 단계는 기존 미지정 문구를 보인다. 단축키가 있으면 그 표시가 그대로 간다.
+    /// 번역표는 시험이 내장 영어 파일에서 직접 만든다. 전역 번역 저장소와 사용자 덮어쓰기 파일을 읽지 않는다.
     #[test]
     fn an_unset_split_shortcut_points_at_the_command_palette() {
-        crate::i18n::init("en");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("lang/en.toml");
+        let doc: toml::Value = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut table = std::collections::HashMap::new();
+        tasty_i18n::flatten_catalog_toml("", &doc, &mut table);
+        let text = |key: &str| table[key].clone();
         let steps: Vec<&catalog::Step> = catalog::all_topics()
             .iter()
             .flat_map(|topic| topic.steps)
@@ -294,12 +304,15 @@ mod tests {
             .find(|step| step.id != "split_pane")
             .expect("다른 단계");
         assert_eq!(
-            shortcut_or_unset(split, None),
+            shortcut_or_unset(split, None, text),
             "Unassigned — use the command palette"
         );
-        assert_eq!(shortcut_or_unset(other, None), "Unassigned — use the menu");
         assert_eq!(
-            shortcut_or_unset(split, Some("Ctrl+Shift+D".to_owned())),
+            shortcut_or_unset(other, None, text),
+            "Unassigned — use the menu"
+        );
+        assert_eq!(
+            shortcut_or_unset(split, Some("Ctrl+Shift+D".to_owned()), text),
             "Ctrl+Shift+D"
         );
     }
