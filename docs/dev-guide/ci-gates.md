@@ -238,9 +238,10 @@ fast-forward한 push는 같은 변경을 다시 도는 것이므로 develop push
 `design_source_*` 시험이 그 트리와 앱을 비교한다. 경로 필터가 없으므로 SOURCE만 바꾼 push에서도 실행된다.
 CI 통과는 앱이 기록한 커밋과 같다는 뜻이며, 디자인 정본인 tasty-page `develop`이 그 뒤에 바뀌었는지는 확인하지 않는다.
 
-재실행 뒤 성공만 보고 앞선 실패를 지우지 않는다. 실패한 잡만 재실행하면 나머지 잡은 이전
-결과를 사용한다. 시도별 jobs 응답의 `run_attempt`만으로 실제 재실행을 판단하지 말고
-`started_at`을 이전 시도와 비교한다.
+재실행 뒤 성공만 보고 앞선 실패를 지우지 않는다. `Re-run failed jobs`를 선택하면 실패한 잡과
+그 잡에 의존하는 잡을 다시 실행하고, 그 밖의 잡은 이전 시도의 결과를 사용한다.
+시도별 jobs 응답의 `run_attempt`만으로 실제 재실행을 판단하지 말고 `started_at`을 이전 시도와 비교한다.
+[GitHub Actions 재실행 규칙](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
 ```bash
 gh api "/repos/<owner>/<repo>/actions/runs/<run-id>/attempts/<n>/jobs" \
