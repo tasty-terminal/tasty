@@ -12,7 +12,7 @@
   - `fields` 는 타입별 자유 키-값(`FieldValue = Str | List`, TOML 스칼라/배열). typed 접근은 kind 별 view.
   - **2-레이어**(docs/features/remote-profiles/index.md):
     - **`ssh`** = 순수 연결 정보. `host`/`user`/`port`/`extra_options` + `shell`/`detect_failed`(셸 감지 상태). `SshView` 로 접근. **attach 전용 필드(`remote_tasty`/`port_mode`)는 여기 없다.**
-    - **`tasty-attach`** = attach 스펙. 연결은 `ssh_ref = <ssh 프로필 name>`(참조 — 연결할 때 다시 읽어 최신 설정 사용) **또는** 인라인(자기 fields 의 ssh 정보). attach 전용: `remote_tasty`(기본 `tasty`)/`port_mode`(기본 `auto`)/`port_file`(원격 port 파일 명시 경로, 관례보다 최우선). `AttachView` 로 접근. attach 동작이 소비한다(→ [remote-attach](../remote-attach/index.md)).
+    - **`tasty-attach`** = attach 스펙. 연결은 `ssh_ref = <ssh 프로필 name>`(참조 — 연결할 때 다시 읽어 최신 설정 사용) **또는** 인라인(자기 fields 의 ssh 정보). attach 전용: `remote_tasty`(기본 `tasty`)/`port_mode`(기본 `auto`)/`port_file`(원격 연결 레코드 파일의 명시 경로, 관례보다 최우선. 숫자 포트 파일이 아니라 연결 레코드(`tasty port --record` 가 내는 JSON, 관례 이름 `tasty.port.record-v2`)로 읽는다. 숫자 포트 파일 `tasty.port` 를 지정한 기존 프로필은 상대가 새 판이어도 옆의 레코드를 찾지 않고 옛 판(`PeerTooOld`)으로 끝나므로 레코드 파일 경로로 바꿔야 한다). `AttachView` 로 접근. attach 동작이 소비한다(→ [remote-attach](../remote-attach/index.md)).
 - **Passkey** — `~/.tasty/passkeys.toml`(0600). `{ name, kind, path }`. `kind = path`(사용자 소유 파일 참조) | `inline`(입력값을 `~/.tasty/passkeys/<name>` 0600 파일로 저장). **toml 엔 비밀 값이 없다**(경로뿐). 이름은 `[A-Za-z0-9_-]` 만 허용(파일명·traversal 차단).
 
 ## 동작
