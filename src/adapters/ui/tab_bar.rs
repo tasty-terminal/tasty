@@ -1153,7 +1153,7 @@ mod tests {
     }
 
     /// pane 탭 줄은 키보드 정지점이 아니다(정본 vendor/README.md "States via overlays"). 스크롤 화살표·빈 칸·탭·닫기·
-    /// lock 표지·+·오른쪽 아이콘이 모두 그려진 줄에 Tab을 여러 번 넣어도 egui 포커스가 생기지 않는다.
+    /// lock 표지·+가 모두 그려지고 오른쪽 끝 두 칸이 빈 줄에 Tab을 여러 번 넣어도 egui 포커스가 생기지 않는다.
     #[test]
     fn tab_never_stops_on_the_pane_tab_strip() {
         let mut pane = scrolling_pane(40.0);
