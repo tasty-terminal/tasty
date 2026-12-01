@@ -26,6 +26,45 @@ pub(crate) struct BrowserTarget {
     /// 이 창에서 고른 attach 프로필 이름. 연결한 mirror의 호스트 글자가 된다.
     profile: String,
 }
+
+/// 팝업이 고른 원격 workspace에 붙을 끝점. SSH 대상은 같은 프로필의 attach 경로이고, 목록을 받은 상대의
+/// 인스턴스 ID(`instance`)를 달아 그사이 대상이 바뀌면 붙지 않게 한다. loopback 대상은 없음(그 포트에
+/// 바로 붙는다).
+fn popup_attach_endpoint(
+    over_ssh: bool,
+    profile: Option<String>,
+    instance: Option<String>,
+) -> Result<Option<tasty_remote::transport::AttachEndpoint>, String> {
+    match (over_ssh, profile) {
+        (false, _) => Ok(None),
+        (true, Some(profile)) => Ok(Some(
+            tasty_remote::transport::AttachEndpoint::profile(profile).expecting_instance(instance),
+        )),
+        (true, None) => Err("remote browser has no profile".into()),
+    }
+}
+
+/// 팝업에서 넘겨받은 연결(`connection`)로 붙을 포트와 끝점을 정한다. 조회 터널은 `retire`에 넘겨 놓고,
+/// 끝점에는 그 연결이 조회한 상대의 인스턴스 ID를 단다.
+fn popup_attach_of<T>(
+    connection: tasty_remote::browser::BrowserConnection<T>,
+    profile: Option<String>,
+    retire: impl FnOnce(Option<T>),
+) -> Result<(u16, Option<tasty_remote::transport::AttachEndpoint>), String> {
+    let tasty_remote::browser::BrowserConnection {
+        port,
+        tunnel,
+        instance,
+    } = connection;
+    let over_ssh = tunnel.is_some();
+    retire(tunnel);
+    let endpoint = popup_attach_endpoint(over_ssh, profile, instance)?;
+    let port = endpoint
+        .as_ref()
+        .map_or(port, tasty_remote::transport::AttachEndpoint::port);
+    Ok((port, endpoint))
+}
+
 impl App {
     pub(crate) fn remote_browser_request(
         &mut self,
@@ -117,8 +156,8 @@ impl App {
                         .any(|session| session.state.saved_row == Some(row))
                 {
                     // 형상이 남은 행은 그 행의 재연결 경로로 붙인다. 팝업이 연 연결은 쓰지 않는다.
-                    let (_, tunnel) = self.remote.take_browser_connection(id)?;
-                    self.remote.retire_tunnel(tunnel);
+                    let taken = self.remote.take_browser_connection(id)?;
+                    self.remote.retire_tunnel(taken.tunnel);
                     self.state.remote_browsers.remove(&id);
                     self.remote.user_disconnected.remove(&row);
                     self.connect_saved_row(row, true);
@@ -153,21 +192,13 @@ impl App {
         target.user = true;
         target.profile = profile.clone();
         // 팝업의 조회 터널은 팝업 몫이라 넘기지 않고 놓는다. SSH 대상은 연결 worker가 같은 프로필로
-        // attach 경로(SSH 전송)를 연다. loopback 대상은 그 포트에 바로 붙는다.
-        let (port, tunnel) = self.remote.take_browser_connection(id)?;
-        let over_ssh = tunnel.is_some();
-        self.remote.retire_tunnel(tunnel);
+        // attach 경로(SSH 전송)를 연다. loopback 대상은 그 포트에 바로 붙는다. 프로필을 다시 읽는 사이
+        // 대상이 바뀌면 고른 번호가 다른 Tasty를 가리키므로, 목록을 받은 상대의 인스턴스 ID와 대조한다.
+        let connection = self.remote.take_browser_connection(id)?;
         self.state.remote_browsers.remove(&id);
-        let endpoint = match (over_ssh, profile) {
-            (false, _) => None,
-            (true, Some(profile)) => {
-                Some(tasty_remote::transport::AttachEndpoint::profile(profile))
-            }
-            (true, None) => return Err("remote browser has no profile".into()),
-        };
-        let port = endpoint
-            .as_ref()
-            .map_or(port, tasty_remote::transport::AttachEndpoint::port);
+        let remote = &mut self.remote;
+        let (port, endpoint) =
+            popup_attach_of(connection, profile, |tunnel| remote.retire_tunnel(tunnel))?;
         self.queue_browser_mirror(target, port, workspace, endpoint)
             .map_err(|error| error.to_string())
     }
@@ -310,8 +341,61 @@ fn remote_surface_of_profile<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::remote_surface_of_profile;
+    use super::{popup_attach_endpoint, popup_attach_of, remote_surface_of_profile};
     use std::collections::HashMap;
+
+    /// SSH 대상 팝업의 attach 끝점은 목록을 받은 상대의 인스턴스 ID를 단다. 그래야 프로필을 다시 읽는 사이
+    /// 대상이 바뀐 연결이 다른 Tasty에 붙지 않는다. loopback 대상은 끝점 없이 그 포트에 붙는다.
+    #[test]
+    fn a_popup_attach_over_ssh_expects_the_instance_it_listed() {
+        let endpoint =
+            popup_attach_endpoint(true, Some("rv".to_owned()), Some("listed".to_owned()))
+                .expect("a profile")
+                .expect("an SSH endpoint");
+        assert_eq!(endpoint.expected_instance(), Some("listed"));
+        assert!(endpoint.is_ssh());
+        let older = popup_attach_endpoint(true, Some("rv".to_owned()), None)
+            .expect("a profile")
+            .expect("an SSH endpoint");
+        assert_eq!(older.expected_instance(), None);
+        assert!(
+            popup_attach_endpoint(false, Some("rv".to_owned()), Some("listed".to_owned()))
+                .expect("loopback")
+                .is_none()
+        );
+        assert!(popup_attach_endpoint(true, None, Some("listed".to_owned())).is_err());
+    }
+
+    /// 팝업이 넘겨받은 SSH 연결 그대로에서 정한 끝점은 그 연결이 조회한 상대의 인스턴스 ID를 달고, 조회 터널은
+    /// 놓는 쪽으로 넘어간다. 받은 ID를 넘기지 않는 호출자 변경을 잡는다. loopback 연결은 그 포트에 바로 붙는다.
+    #[test]
+    fn the_popup_attach_from_a_taken_connection_expects_its_listed_instance() {
+        let retired = std::cell::Cell::new(None);
+        let (_, endpoint) = popup_attach_of(
+            tasty_remote::browser::BrowserConnection {
+                port: 4100,
+                tunnel: Some(()),
+                instance: Some("listed".to_owned()),
+            },
+            Some("rv".to_owned()),
+            |tunnel| retired.set(Some(tunnel.is_some())),
+        )
+        .expect("a profile");
+        let endpoint = endpoint.expect("an SSH endpoint");
+        assert_eq!(endpoint.expected_instance(), Some("listed"));
+        assert_eq!(retired.get(), Some(true));
+        let (port, endpoint) = popup_attach_of(
+            tasty_remote::browser::BrowserConnection::<()> {
+                port: 4101,
+                tunnel: None,
+                instance: Some("listed".to_owned()),
+            },
+            Some("rv".to_owned()),
+            |_| {},
+        )
+        .expect("loopback");
+        assert_eq!((port, endpoint.is_none()), (4101, true));
+    }
 
     /// 같은 프로필의 세션만 원격 ID 를 준다. 프로필 없는 mirror 와 다른 프로필은 같은 서버로 보지 않는다.
     #[test]

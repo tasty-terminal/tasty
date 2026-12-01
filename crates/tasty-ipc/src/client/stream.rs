@@ -48,6 +48,15 @@ impl StreamConnection {
         Self::from_link(link)
     }
 
+    /// handshake 상대가 밝힌 인스턴스 ID(대조용 원문). handshake 없이 감싼 연결은 없다.
+    pub fn peer_instance_id(&self) -> Option<String> {
+        let link = self.link.as_ref()?;
+        let link = link
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Some(link.peer().instance_id().to_string())
+    }
+
     /// 열린 링크에서 순서 채널을 꺼낸다.
     pub fn from_link(mut link: Link) -> Result<(Self, u32)> {
         let Some((reader, writer)) = link.take_ordered() else {

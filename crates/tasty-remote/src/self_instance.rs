@@ -27,21 +27,26 @@ impl std::error::Error for ThisInstance {}
 
 /// SSH 터널로 연결한 엔드포인트면 상대의 `instance_id`를 확인한다. loopback 직결(터널 없음)은
 /// 포트 비교가 맡으므로 묻지 않는다. 상대가 `instance_id`를 보고하지 않으면(이전 버전) 판정하지
-/// 않고 통과시킨다. `system.info` 요청 자체가 실패하면 그 오류를 돌려준다.
+/// 않고 통과시킨다. `system.info` 요청 자체가 실패하면 그 오류를 돌려준다. 통과하면 상대가 보고한
+/// 인스턴스 ID를 돌려준다(묻지 않았거나 보고하지 않았으면 `None`). 조회한 상대와 뒤에 따로 여는 attach
+/// 연결의 상대가 같은지 대조할 때 쓴다([`crate::transport::AttachEndpoint::expecting_instance`]).
 pub fn refuse_this_instance(
     tunneled: bool,
     port: u16,
     attempt: Option<&AttemptToken>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<String>> {
     if !tunneled {
-        return Ok(());
+        return Ok(None);
     }
     let info =
         crate::browse::probe_method_bound(port, "system.info", serde_json::json!({}), attempt)?;
     if reports_this_instance(&info) {
         return Err(ThisInstance { port }.into());
     }
-    Ok(())
+    Ok(info
+        .get("instance_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned))
 }
 
 /// 엔드포인트의 터널이 주는 리스너 없음 판정 핸들. 터널이 없는 엔드포인트와 시험은 `()`나
@@ -74,7 +79,7 @@ pub fn refuse_this_instance_over<T: TunnelVerdict>(
     tunnel: Option<&T>,
     port: u16,
     attempt: Option<&AttemptToken>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<String>> {
     // 판정은 요청 채널을 열기 전에 받는다. 받은 뒤의 채널 연결 실패만 센다.
     let verdict = tunnel.and_then(T::listener_verdict);
     refuse_this_instance(tunnel.is_some(), port, attempt).map_err(|error| match &verdict {
@@ -138,14 +143,24 @@ mod tests {
         assert!(server.join().expect("server").contains("\"system.info\""));
     }
 
+    /// 다른 인스턴스는 그 ID를 돌려주어 뒤의 attach 연결과 대조하게 하고, ID를 보고하지 않는 옛 판은
+    /// 대조할 값 없이 통과한다.
     #[test]
     fn another_instance_or_an_older_peer_passes() {
-        for result in [
-            serde_json::json!({ "instance_id": "another-instance" }),
-            serde_json::json!({ "version": "0.1.0" }),
+        for (result, reported) in [
+            (
+                serde_json::json!({ "instance_id": "another-instance" }),
+                Some("another-instance"),
+            ),
+            (serde_json::json!({ "version": "0.1.0" }), None),
         ] {
             let (port, server) = serve_once(result);
-            refuse_this_instance(true, port, None).expect("not this instance");
+            assert_eq!(
+                refuse_this_instance(true, port, None)
+                    .expect("not this instance")
+                    .as_deref(),
+                reported
+            );
             server.join().expect("server");
         }
     }

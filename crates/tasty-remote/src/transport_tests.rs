@@ -295,6 +295,89 @@ fn the_heartbeat_timeout_is_the_link_read_timeout_after_the_handshake() {
     drop(peer.join().unwrap());
 }
 
+/// 목록 조회·생성 때 본 상대(`expecting_instance`)와 handshake 상대의 인스턴스 ID가 다르면 attach 결과를
+/// 읽기 전에 `TargetChanged`로 끝내고, 같거나 대조할 값이 없으면 붙는다(시험 상대는 "fake-remote-tasty").
+#[test]
+fn an_attach_to_another_instance_than_the_listed_one_is_refused() {
+    for (expected, attaches) in [
+        (Some("another-remote-tasty"), false),
+        (Some("fake-remote-tasty"), true),
+        (None, true),
+    ] {
+        // peer 는 늘 attach 에 답한다. 확인을 건너뛴 쪽은 오지 않을 프레임을 기다리지 않고 붙어서 단언에
+        // 걸린다. 거절한 쪽은 이미 링크를 놓았을 수 있어 그 쓰기 실패는 따지지 않는다.
+        let (endpoint, peer) = serve_attach(Duration::from_secs(30), move |peer| {
+            let answer = serde_json::to_vec(&serde_json::json!({"event":"attached_workspace"}));
+            let sent = peer
+                .writer
+                .write_frame(StreamTag::Control, &answer.unwrap());
+            if attaches {
+                sent.unwrap();
+            }
+            peer
+        });
+        let mut endpoint = endpoint.expecting_instance(expected.map(str::to_owned));
+        let mut remote = super::super::outbound::Remote::new();
+        let token = remote.begin_attempt(None, None).unwrap();
+        let result = attach_handshake(
+            &mut endpoint,
+            1,
+            "target change test",
+            &token,
+            Duration::from_secs(30),
+        );
+        match result {
+            Ok(_) => assert!(attaches, "{expected:?}: attached to another instance"),
+            Err(error) => {
+                assert!(!attaches, "{expected:?}: {error:#}");
+                assert!(
+                    error.downcast_ref::<TargetChanged>().is_some(),
+                    "{expected:?}: {error:#}"
+                );
+            }
+        }
+        remote.cancel_attempt(&token);
+        drop(peer.join().unwrap());
+    }
+}
+
+/// Given 조회 때 본 인스턴스 ID를 단 저장 프로필 끝점, When 연결 worker가 프로필을 풀면, Then 푼 끝점이
+/// 그 ID를 그대로 지녀 다른 인스턴스인 상대와의 attach가 `TargetChanged`로 거절된다.
+#[test]
+fn a_resolved_profile_keeps_the_instance_seen_when_listing() {
+    let (served, peer) = serve_attach(Duration::from_secs(30), |peer| {
+        let answer = serde_json::to_vec(&serde_json::json!({"event":"attached_workspace"}));
+        // 거절한 쪽은 이미 링크를 놓았을 수 있다.
+        let _sent = peer
+            .writer
+            .write_frame(StreamTag::Control, &answer.unwrap());
+        peer
+    });
+    let mut endpoint = AttachEndpoint::profile("rv".to_owned())
+        .expecting_instance(Some("another-remote-tasty".to_owned()));
+    endpoint
+        .resolve_profile(|profile| {
+            assert_eq!(profile, "rv");
+            Ok(served)
+        })
+        .unwrap();
+    assert_eq!(endpoint.expected_instance(), Some("another-remote-tasty"));
+    let mut remote = super::super::outbound::Remote::new();
+    let token = remote.begin_attempt(None, None).unwrap();
+    let Err(error) = attach_handshake(
+        &mut endpoint,
+        1,
+        "profile target change test",
+        &token,
+        Duration::from_secs(30),
+    ) else {
+        panic!("the resolved profile leads to another instance but attached");
+    };
+    assert!(error.downcast_ref::<TargetChanged>().is_some(), "{error:#}");
+    remote.cancel_attempt(&token);
+    drop(peer.join().unwrap());
+}
+
 /// 서버 역할의 loopback peer 와 프레임 채널로 감싼 이쪽 연결. 읽기 기한은 `timeout` 이다.
 fn acked_stream(timeout: Duration) -> (ChannelReader, StreamWriter, LinkHold, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

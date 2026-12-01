@@ -33,7 +33,25 @@ use tasty_ipc::stream::{self, StreamControl, StreamTag};
 pub struct AttachEndpoint {
     route: Route,
     port: u16,
+    /// 이 끝점에서 만날 원격 인스턴스 ID. 목록 조회·생성에 쓴 터널과 연결이 따로 열리는 경로(팝업,
+    /// `new_workspace`)가 조회 때 본 상대를 적는다. handshake 상대가 다르면 붙이지 않는다([`TargetChanged`]).
+    expect_instance: Option<String>,
 }
+
+/// 목록 조회·생성 뒤 프로필을 다시 읽어 연 연결의 상대가 조회한 인스턴스와 다르다. 고른 workspace 번호가
+/// 다른 Tasty의 다른 workspace를 가리킬 수 있어 붙이지 않는다. 다시 걸어도 같은 프로필이면 같은 결과다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetChanged;
+
+impl std::fmt::Display for TargetChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "the profile now leads to another Tasty instance than the one the workspace was chosen on; not attaching",
+        )
+    }
+}
+
+impl std::error::Error for TargetChanged {}
 
 enum Route {
     /// 아직 토큰을 읽지 않은 직접 포트. `record`가 있으면 그 레코드 파일, 없으면 알려진 홈에서 찾는다.
@@ -58,6 +76,7 @@ impl AttachEndpoint {
                 record: record_path.map(std::path::Path::to_path_buf),
             },
             port,
+            expect_instance: None,
         }
     }
 
@@ -74,7 +93,15 @@ impl AttachEndpoint {
         Self {
             route: Route::Profile(profile),
             port: SSH_ENDPOINT_PORT,
+            expect_instance: None,
         }
+    }
+
+    /// handshake 상대가 `instance`(조회 때 본 원격 인스턴스 ID)여야 붙는다. `None`이면 대조하지 않는다
+    /// (상대가 인스턴스 ID를 보고하지 않은 옛 판이거나 조회가 없던 경로).
+    pub fn expecting_instance(mut self, instance: Option<String>) -> Self {
+        self.expect_instance = instance;
+        self
     }
 
     /// SSH 경로가 연 연결. 첫 채널로 handshake를 한다.
@@ -85,6 +112,7 @@ impl AttachEndpoint {
                 first: Some(Box::new(connection.channel)),
             },
             port: SSH_ENDPOINT_PORT,
+            expect_instance: None,
         }
     }
 
@@ -96,6 +124,7 @@ impl AttachEndpoint {
                 first: None,
             },
             port,
+            expect_instance: None,
         }
     }
 
@@ -125,14 +154,33 @@ impl AttachEndpoint {
         }
     }
 
+    /// 조회 때 본 원격 인스턴스 ID. handshake 상대가 이것이어야 붙는다([`Self::expecting_instance`]).
+    pub fn expected_instance(&self) -> Option<&str> {
+        self.expect_instance.as_deref()
+    }
+
+    /// 아직 풀지 않은 저장 프로필이면 `resolve`가 푼 끝점으로 바꾼다. 조회 때 단 기대 인스턴스 ID는 푼
+    /// 끝점에 그대로 옮긴다. 프로필이 아니면 아무것도 하지 않는다.
+    fn resolve_profile(
+        &mut self,
+        resolve: impl FnOnce(&str) -> anyhow::Result<AttachEndpoint>,
+    ) -> anyhow::Result<()> {
+        if let Route::Profile(profile) = &self.route {
+            let resolved = resolve(profile)?;
+            let expect_instance = self.expect_instance.take();
+            *self = resolved.expecting_instance(expect_instance);
+        }
+        Ok(())
+    }
+
     /// handshake할 연결: 남은 첫 채널, 없으면 끝점에서 새로 연다. 직접 포트는 여기서 토큰을 읽고, 아직
     /// 열지 않은 SSH 경로는 여기서 연다.
     fn connection(&mut self, cancel: &remote_link::AttemptCancel) -> anyhow::Result<Connection> {
-        if let Route::Profile(profile) = &self.route {
+        self.resolve_profile(|profile| {
             let (target, remote_tasty, port_mode, port_file) =
                 crate::browse::resolve_connection_spec(Some(profile), None, "", "")?;
-            *self = AttachWay::resolve(target, &remote_tasty, &port_mode, port_file)?.deferred();
-        }
+            Ok(AttachWay::resolve(target, &remote_tasty, &port_mode, port_file)?.deferred())
+        })?;
         match &self.route {
             Route::Port { record } => {
                 let token = remote_link::direct_port_token(self.port, record.as_deref())?;
@@ -217,6 +265,7 @@ impl AttachWay {
             Self::Ssh(route) => AttachEndpoint {
                 route: Route::Ssh(route),
                 port: SSH_ENDPOINT_PORT,
+                expect_instance: None,
             },
         }
     }
@@ -248,6 +297,13 @@ pub fn attach_handshake(
         cancel.link_cancel(),
     )
     .map_err(|error| super::outbound::retired_or(Some(cancel), error))?;
+    if let Some(expected) = &endpoint.expect_instance
+        && conn.peer_instance_id().as_deref() != Some(expected.as_str())
+    {
+        // 링크를 놓으면 서버가 이 연결의 점유를 푼다.
+        drop(conn);
+        return Err(TargetChanged.into());
+    }
     // 라이브러리는 handshake가 끝나면 취소 등록을 푼다. 이 시도가 끝날 때까지 취소가 링크를 닫게 한다.
     cancel.register_closer(conn.closer())?;
     let first = conn.recv()?;

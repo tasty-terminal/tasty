@@ -73,7 +73,7 @@ impl Default for IntoGuiChecks {
 /// 요청이 실패하면 판정하지 않고 false로 둔다. 연결 실패는 기존처럼 큐 처리 단계에서 드러난다.
 fn reaches_this_instance(port: u16) -> bool {
     match tasty_remote::self_instance::refuse_this_instance(true, port, None) {
-        Ok(()) => false,
+        Ok(_) => false,
         Err(error) => {
             let this = error
                 .downcast_ref::<tasty_remote::self_instance::ThisInstance>()

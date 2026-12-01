@@ -21,6 +21,8 @@ struct Session {
     attempt: Option<AttemptToken>,
     port: Option<u16>,
     tunnel: Option<tasty_ssh::SshTunnel>,
+    /// 목록을 받은 상대의 인스턴스 ID. 연결은 프로필을 다시 읽어 따로 여므로 이것과 대조한다.
+    instance: Option<String>,
     started: Instant,
     creating: bool,
 }
@@ -29,6 +31,7 @@ enum ResultValue {
         port: u16,
         // 라이브러리 터널 손잡이가 커서 상자에 담는다(다른 갈래는 작다).
         tunnel: Option<Box<tasty_ssh::SshTunnel>>,
+        instance: Option<String>,
         rows: Vec<RemoteWorkspace>,
     },
     Created(u32),
@@ -37,6 +40,13 @@ struct Outcome {
     id: BrowserId,
     attempt: AttemptToken,
     result: Result<ResultValue, String>,
+}
+/// 팝업에서 넘겨받은 연결: 조회한 포트와 터널, 조회한 상대의 인스턴스 ID(보고하지 않았거나 묻지 않은
+/// loopback이면 `None`). 터널 형은 시험이 실제 터널 없이 같은 값을 만들 수 있게 바꿀 수 있다.
+pub struct BrowserConnection<T = tasty_ssh::SshTunnel> {
+    pub port: u16,
+    pub tunnel: Option<T>,
+    pub instance: Option<String>,
 }
 pub(crate) struct Browsers {
     sessions: HashMap<BrowserId, Session>,
@@ -53,19 +63,23 @@ impl Default for Browsers {
         }
     }
 }
+/// 목록을 받은 엔드포인트: 터널, 포트, 상대가 보고한 인스턴스 ID, 원격 workspace 목록.
+type ListedEndpoint<T> = (Option<T>, u16, Option<String>, Vec<RemoteWorkspace>);
+
 /// 엔드포인트를 해석하고 원격 workspace 목록을 받는다. 해석은 시험에서 바꿔 끼울 수 있게 받는다.
 fn list_endpoint<T: crate::self_instance::TunnelVerdict>(
     resolve: impl FnOnce() -> anyhow::Result<(Option<T>, u16)>,
     token: &AttemptToken,
-) -> anyhow::Result<(Option<T>, u16, Vec<RemoteWorkspace>)> {
+) -> anyhow::Result<ListedEndpoint<T>> {
     let (tunnel, port) = resolve()?;
     if !token.is_active() {
         anyhow::bail!("remote browser cancelled");
     }
     // 연결과 원격 workspace 생성이 모두 이 엔드포인트를 쓰므로 목록을 받기 전에 판정한다.
-    crate::self_instance::refuse_this_instance_over(tunnel.as_ref(), port, Some(token))?;
+    let instance =
+        crate::self_instance::refuse_this_instance_over(tunnel.as_ref(), port, Some(token))?;
     let rows = crate::browse::browse_via_port_bound(port, Some(token))?;
-    Ok((tunnel, port, rows))
+    Ok((tunnel, port, instance, rows))
 }
 
 /// 팝업에 보일 실패 문구. 자기 자신 거절은 번역한 안내로, 판이 맞지 않는 상대는 행 안내와 같은 비호환
@@ -114,6 +128,7 @@ impl Remote {
                 tunnel: None,
                 started: Instant::now(),
                 creating: false,
+                instance: None,
             },
         );
         let shown_profile = profile.clone();
@@ -127,9 +142,10 @@ impl Remote {
                 },
                 &token,
             )
-            .map(|(tunnel, port, rows)| ResultValue::Listed {
+            .map(|(tunnel, port, instance, rows)| ResultValue::Listed {
                 port,
                 tunnel: tunnel.map(Box::new),
+                instance,
                 rows,
             })
             .map_err(|error| browser_error_text(error, &shown_profile));
@@ -218,10 +234,8 @@ impl Remote {
             self.retire_tunnel(session.tunnel);
         }
     }
-    pub fn take_browser_connection(
-        &mut self,
-        id: BrowserId,
-    ) -> Result<(u16, Option<tasty_ssh::SshTunnel>), String> {
+    /// 팝업이 고른 연결을 넘겨받는다. 조회 터널과 그 상대의 인스턴스 ID를 함께 준다.
+    pub fn take_browser_connection(&mut self, id: BrowserId) -> Result<BrowserConnection, String> {
         let session = self
             .browsers
             .sessions
@@ -236,7 +250,11 @@ impl Remote {
             .sessions
             .remove(&id)
             .ok_or("remote browser disappeared")?;
-        Ok((port, session.tunnel))
+        Ok(BrowserConnection {
+            port,
+            tunnel: session.tunnel,
+            instance: session.instance,
+        })
     }
     pub fn poll_browsers(&mut self) -> Vec<(BrowserId, BrowserUpdate)> {
         self.reap_attempts();
@@ -264,9 +282,15 @@ impl Remote {
             };
             session.attempt = None;
             let update = match outcome.result {
-                Ok(ResultValue::Listed { port, tunnel, rows }) => {
+                Ok(ResultValue::Listed {
+                    port,
+                    tunnel,
+                    instance,
+                    rows,
+                }) => {
                     session.port = Some(port);
                     session.tunnel = tunnel.map(|tunnel| *tunnel);
+                    session.instance = instance;
                     BrowserUpdate::Listed(rows)
                 }
                 Ok(ResultValue::Created(id)) => BrowserUpdate::Created(id),

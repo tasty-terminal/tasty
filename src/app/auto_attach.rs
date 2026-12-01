@@ -1103,6 +1103,28 @@ pub(crate) mod fake_peer {
         (port, handle)
     }
 
+    /// 연결을 차례로 받아 연결마다 요청 한 줄을 읽고 `results`의 다음 결과 한 줄을 돌려준다. 받은 요청 줄을
+    /// 차례로 돌려준다.
+    pub(crate) fn serve_each(
+        results: Vec<serde_json::Value>,
+    ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let handle = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            for result in results {
+                let (stream, _) = listener.accept().expect("accept");
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).expect("read");
+                let reply = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": result });
+                writeln!(&stream, "{reply}").expect("write");
+                lines.push(line);
+            }
+            lines
+        });
+        (port, handle)
+    }
+
     /// 요청 한 줄을 받고 응답 없이 닫는 대역. 원격 포트에 리스너가 없을 때 ssh가 로컬 연결을 닫는
     /// 모양이다.
     pub(crate) fn close_after_request() -> (u16, std::thread::JoinHandle<()>) {
