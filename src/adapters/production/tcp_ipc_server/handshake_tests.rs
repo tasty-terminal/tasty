@@ -372,7 +372,10 @@ fn open_bulk_under(
 
 /// Given 서버에 등록된 workspace 7 attach 링크 둘, When 한 링크 아래 bulk가 다른 연결의 번호를 부모로
 /// 대면 domain(`bulk_outside_parent`)으로 거절되고, Then 자기 부모 번호로 연 bulk만 받아져 StreamHub에
-/// workspace와 부모 번호로 결속된다. 업로드 권한은 이 부모 번호의 점유로만 본다.
+/// workspace와 부모 번호로 결속된다. 수락 경계는 부모가 등록된 attach 연결인지(grant의 부모 번호)뿐이고
+/// 점유(holder)는 보지 않는다. 이 시험은 engine을 돌리지 않아 부모에게 점유가 없지만 bulk는 수락된다.
+/// 점유는 engine 루프의 상태라 연결 스레드에서 볼 수 없으므로 holder 대조는 업로드 시작·청크·commit이
+/// 한다(transfer_spool).
 #[test]
 fn a_bulk_is_accepted_only_under_the_parent_its_grant_names() {
     let server = server();
@@ -383,6 +386,7 @@ fn a_bulk_is_accepted_only_under_the_parent_its_grant_names() {
         .inbound
         .recv_timeout(WAIT)
         .expect("the attach reached the main loop");
+    // 점유 요청은 메인 루프 채널에 닿기만 하고 처리하지 않는다. 수락은 점유가 아니라 등록을 본다.
     // 같은 workspace에 붙은 다른 등록 연결. 그 번호를 대는 bulk는 등록 여부가 아니라 grant 대조로 거절된다.
     let (another, _served) =
         server.dial(|port, token| dial(port, token, AttachTarget::Workspace(7)));
@@ -421,7 +425,7 @@ fn a_bulk_is_accepted_only_under_the_parent_its_grant_names() {
             parent,
         },
     );
-    let _bulk = opened.expect("a bulk under its own parent");
+    let _bulk = opened.expect("a bulk under its registered parent, though it holds no occupancy");
     let bound = tasty_utils::test_wait::holds_by(std::time::Instant::now() + WAIT, || {
         (0..other + 8).any(|id| server.ctx.hub.bulk_binding(id) == Some((7, parent)))
     });
