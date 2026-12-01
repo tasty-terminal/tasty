@@ -60,6 +60,11 @@ pub fn interrupt_and_reopen(state: &mut MainViewState) {
     );
 }
 
+/// 단계의 단축키 줄에 넣을 글. 단축키가 있으면 그 표시를, 없으면 단계가 고른 미지정 문구를 쓴다.
+fn shortcut_or_unset(step: &catalog::Step, shortcut: Option<String>) -> String {
+    shortcut.unwrap_or_else(|| t(step.binding_unset_key()).to_owned())
+}
+
 pub fn draw_tutorial_overlay(
     ctx: &egui::Context,
     state: &mut MainViewState,
@@ -132,12 +137,12 @@ pub fn draw_tutorial_overlay(
             .keybindings
             .get_bindings(action)
             .unwrap_or_default();
-        let shortcut = bindings
-            .first()
-            .map(|b| {
+        let shortcut = shortcut_or_unset(
+            step,
+            bindings.first().map(|b| {
                 tasty_settings::KeybindingSettings::format_display(b, &engine.settings.general)
-            })
-            .unwrap_or_else(|| t(step.binding_unset_key()).to_owned());
+            }),
+        );
         body.push_str(&format!(
             "\n\n{}: {}",
             t("tutorial.binding_label"),
@@ -223,6 +228,7 @@ pub fn draw_tutorial_overlay(
         callout::CalloutClick::None => {}
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +273,35 @@ mod tests {
                 24.0
             ),
             Some(surface)
+        );
+    }
+
+    /// Given 단축키가 지정되지 않은 분할 단계와 다른 단계, When 단축키 줄 글을 만들면, Then 분할 단계는 명령
+    /// 팔레트를 쓰라는 문구를, 다른 단계는 기존 미지정 문구를 보인다. 단축키가 있으면 그 표시가 그대로 간다.
+    #[test]
+    fn an_unset_split_shortcut_points_at_the_command_palette() {
+        crate::i18n::init("en");
+        let steps: Vec<&catalog::Step> = catalog::all_topics()
+            .iter()
+            .flat_map(|topic| topic.steps)
+            .filter(|step| step.action.is_some())
+            .collect();
+        let split = steps
+            .iter()
+            .find(|step| step.id == "split_pane")
+            .expect("분할 단계");
+        let other = steps
+            .iter()
+            .find(|step| step.id != "split_pane")
+            .expect("다른 단계");
+        assert_eq!(
+            shortcut_or_unset(split, None),
+            "Unassigned — use the command palette"
+        );
+        assert_eq!(shortcut_or_unset(other, None), "Unassigned — use the menu");
+        assert_eq!(
+            shortcut_or_unset(split, Some("Ctrl+Shift+D".to_owned())),
+            "Ctrl+Shift+D"
         );
     }
 
