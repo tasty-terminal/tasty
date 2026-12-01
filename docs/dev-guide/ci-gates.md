@@ -255,6 +255,12 @@ gh api "/repos/<owner>/<repo>/actions/runs/<run-id>/attempts/<n>/jobs" \
 
 GitHub Actions는 `runs-on`의 라벨을 모두 가진 러너에 잡을 준다. x86_64 Linux 러너 두 대가 `X64-check`를 공유한다. 한 대는 검사 전용이며 사용자 지정 라벨 `X64-check` 하나만 등록한다. 이렇게 하면 `self-hosted, Linux`를 쓰는 이전 릴리스 참조도 검사 전용 러너를 선택할 수 없다. 배포를 처리하는 러너는 기존 기본 라벨을 유지한다([릴리스 러너](release.md#러너)). 각 검사 잡은 배정된 러너의 로컬 `target`을 사용한다.
 
+`crossplatform-check.yml`은 `check-headless`·`check-linux-gui`·`check-windows`를 처음부터 독립적으로 배정할 수 있다.
+`check-release`와 `check-android`는 headless 잡이 끝나면 각각 배정할 수 있다. headless가 실패해도 두 잡을 실행하며,
+워크플로가 취소되면 실행하지 않는다. 두 Linux 러너 가운데 한 대만 온라인이면 네 Linux 잡을 남은 러너가 처리할 수 있다.
+별도 워크플로의 잡도 같은 러너를 사용하므로 실제 배정 순서와 대기 시간은 달라질 수 있다.
+GitHub Actions에서 headless 잡을 재실행하면 두 보조 잡도 다시 실행한다.
+
 | 라벨 | 잡 | 역할 |
 |---|---|---|
 | `[X64-check]` | crossplatform-check `check-headless`·`check-linux-gui`·`check-release`·`check-android`, test `semver-guards`·`test-linux-x64` | Linux x86_64 호스트에서 컴파일·시험한다. `check-android`는 모바일 타깃을 교차 검사한다. `check-release`는 release 프로필을 컴파일하며 패키징은 build-check와 release에서 한다. |

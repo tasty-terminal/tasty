@@ -3223,6 +3223,46 @@ fn gallery_workflow() -> String {
     std::fs::read_to_string(path).expect("워크플로를 읽는다")
 }
 
+#[test]
+fn linux_auxiliary_checks_wait_for_headless_without_skipping_its_failures() {
+    let (jobs, errors) = parse(GALLERY_WORKFLOW, &gallery_workflow());
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+
+    for (name, needs, condition) in [
+        ("check-headless", None, None),
+        ("check-linux-gui", None, None),
+        ("check-windows", None, None),
+        (
+            "check-release",
+            Some("check-headless"),
+            Some("${{ !cancelled() }}"),
+        ),
+        (
+            "check-android",
+            Some("check-headless"),
+            Some("${{ !cancelled() }}"),
+        ),
+    ] {
+        let job = jobs.iter().find(|job| job.name == name).expect(name);
+        for (key, expected) in [
+            ("needs", needs),
+            ("if", condition),
+            ("continue-on-error", None),
+        ] {
+            let value = scalar(GALLERY_WORKFLOW, &job.fields, key)
+                .unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(value.as_deref(), expected, "{name}의 {key}");
+        }
+        if name != "check-windows" {
+            assert_eq!(
+                runs_on_labels(GALLERY_WORKFLOW, job),
+                Ok(vec!["X64-check".into()]),
+                "{name}의 runs-on"
+            );
+        }
+    }
+}
+
 fn gallery_runner_labels(labels: &[String]) -> bool {
     const LEGACY: [&str; 3] = ["self-hosted", "Linux", "X64"];
     matches!(labels, [label] if label.eq_ignore_ascii_case("X64-check"))

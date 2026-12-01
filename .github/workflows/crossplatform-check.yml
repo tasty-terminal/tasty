@@ -369,6 +369,9 @@ jobs:
   # GUI 전체를 check하고 셀 렌더러의 GPU 코드는 release Clippy로 검사한다.
   # 시험 실행, 코드 생성·LTO, 배포 패키지 검사는 포함하지 않는다.
   check-release:
+    # 두 Linux 주 검사에 먼저 배정 기회를 준다. headless 실패 뒤에도 검사한다.
+    needs: check-headless
+    if: ${{ !cancelled() }}
     # x86_64 호스트에서 gui release 컴파일만 검사한다.
     runs-on: [X64-check]
     # 실측 최대 2.9분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
@@ -401,6 +404,9 @@ jobs:
   # 두 크레이트의 Android 컴파일 실패를 검출한다. 현재 의존 그래프는 NDK 없이 검사된다.
   # 링크·실행과 다른 크레이트의 Android 컴파일은 검사하지 않는다.
   check-android:
+    # release 검사와 함께 headless가 끝난 뒤부터 배정할 수 있다.
+    needs: check-headless
+    if: ${{ !cancelled() }}
     runs-on: [X64-check]
     # 실측 최대 1.7분(arm64 러너, x64 러너 1.2분) × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 10
