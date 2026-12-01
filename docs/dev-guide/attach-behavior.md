@@ -101,7 +101,7 @@ UI 대기 기한과 worker 종료는 별개다. 기한 만료는 취소 요청�
 
 SSH의 `request_cancel`은 취소 flag만 설정한다. 실제 자식 kill/reap는 probe worker가 수행하고, 기존 동기 `cancel` API와 구별한다. worker가 끝나기 전에는 종료 완료로 표시하지 않는다.
 
-이미지 업로드 worker는 Remote의 attempt 예산과 실제 join 관측에 포함된다. bulk socket은 handshake 전에 원 attempt에 등록하며 종료 취소가 그 socket만 닫는다. 업로드 결과를 붙여넣을 때는 원 connection epoch·remote/local mapping·terminal physical generation과 원 View identity를 함께 확인한다.
+이미지 업로드 worker는 Remote의 attempt 예산과 실제 join 관측에 포함된다. bulk 채널은 부모 attach 링크 아래에서 라이브러리 `Link::open_bulk`로 열고, 열린 뒤 그 채널의 닫개를 원 attempt에 등록하므로 종료 취소가 그 채널만 닫는다. 라이브러리 bulk 열기는 취소를 받지 않아(tasty-network 271c7397 `dial_bulk`가 자기 취소를 만든다) 열기 도중의 업로드 취소는 진행 중인 handshake를 깨우지 못하고, 최대 handshake 기한(10초)까지 늦다. 열기가 끝나면 비활성 시도의 등록이 그 채널을 바로 닫는다. network에 취소를 받는 bulk 열기가 나오면 rev를 올려 고친다. 업로드 결과를 붙여넣을 때는 원 connection epoch·remote/local mapping·terminal physical generation과 원 View identity를 함께 확인한다.
 
 OS 화면 캡처는 App의 ScreenshotWorkers가 최대4개 worker를 소유한다. 현재 OS API에 취소 handle이 없으므로 종료 때 신규 요청을 막고 실제 완료한 worker만 join한다. 남은 수는 미완으로 보고하며 원 engine/View가 사라진 결과를 새 창이나 클립보드에 적용하지 않는다.
 
