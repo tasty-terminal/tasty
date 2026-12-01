@@ -33,7 +33,7 @@
 
 서피스·페인 분할의 공용 cascade와 사용자 탭 생성/전환 경로에서 성공 사실을 관찰한다. 실패한 생성, 동일 탭 재선택, 중단한 준비 요청은 다음 단계를 열지 않는다. 팔레트 주제의 완료 조건은 팔레트를 여는 것이며, 임의 명령의 실행 성공을 주장하지 않는다.
 
-단축키 안내는 `KeybindingSettings::get_bindings`와 기존 표시 formatter에서 얻는다. 미지정이면 메뉴 사용을 안내한다.
+단축키 안내는 `KeybindingSettings::get_bindings`와 기존 표시 formatter에서 얻는다. 미지정이면 메뉴 사용을 안내하고(`tutorial.binding_unset`), 탭 줄에 분할 버튼이 없는 페인 분할 단계만 명령 팔레트 사용을 안내한다(`tutorial.binding_unset_palette`, 고르는 곳은 `catalog::Step::binding_unset_key`).
 
 ## 진행 기록
 
