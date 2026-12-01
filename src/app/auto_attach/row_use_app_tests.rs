@@ -291,6 +291,7 @@ fn a_first_connect_to_a_missing_workspace_is_closed_elsewhere_for_the_run() {
         ROW,
         &crate::app::auto_attach::test_rig::binding(),
         &anyhow::anyhow!("workspace attach rejected: workspace_not_found"),
+        crate::app::auto_attach::FailureOrigin::Message,
     );
     let view = app.row_view(ROW, app.row_state_name(ROW));
     assert!(view.closed_elsewhere);

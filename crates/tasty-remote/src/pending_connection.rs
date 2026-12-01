@@ -16,18 +16,59 @@ pub(crate) struct ConnectionOutcome {
     pub ticket: ConnectionTicket,
     pub result: Result<PreparedConnection, ConnectFailure>,
 }
-/// 연결 실패. 문구와 함께, 문구로 평탄화하기 전의 라이브러리 분류에서 다시 걸어도 같은 실패인지를 남긴다.
+/// 연결 실패. 문구와 함께, 문구로 평탄화하기 전의 분류([`FailureOrigin`])를 남긴다.
 #[derive(Clone, Debug)]
 pub(crate) struct ConnectFailure {
     message: String,
-    /// [`tasty_ipc::remote_link::is_permanent`]. 재연결이 백오프 없이 끝낼지를 정한다.
-    permanent: bool,
+    origin: FailureOrigin,
 }
 impl ConnectFailure {
     fn from_error(error: anyhow::Error) -> Self {
         Self {
-            permanent: tasty_ipc::remote_link::is_permanent(&error),
+            origin: FailureOrigin::of(&error),
             message: connect_failure_message(error),
+        }
+    }
+}
+
+/// 연결 실패를 무엇으로 분류하는지. 라이브러리 오류(SSH 연결·발견·handshake)는 라이브러리 분류로 보고
+/// 문구를 읽지 않는다. 그 문구에는 상대가 보낸 거절 설명이 들어갈 수 있어 서버의 workspace 거절 사유처럼
+/// 읽힐 수 있기 때문이다. 그 밖의 실패(링크가 열린 뒤 서버가 Control로 보낸 attach 거절 등)는 문구의
+/// 거절 사유로 분류한다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureOrigin {
+    /// 라이브러리가 분류한 실패. `permanent`는 다시 걸어도 같은 실패인지
+    /// ([`tasty_ipc::remote_link::is_permanent`]), `notice`는 행 안내로 구별하는 영구 실패(비호환·이
+    /// 인스턴스 자신)다.
+    Library {
+        permanent: bool,
+        notice: Option<crate::refusal::RowNoticeKind>,
+    },
+    /// 라이브러리 오류가 아닌 실패. 문구로 분류한다.
+    Message,
+}
+
+impl FailureOrigin {
+    /// 오류 사슬에 라이브러리 오류가 있으면 그 분류, 없으면 [`FailureOrigin::Message`]다.
+    pub fn of(error: &anyhow::Error) -> Self {
+        use crate::refusal::RowNoticeKind;
+        use tasty_ipc::remote_link::{self as link, ConnectError, HandshakeError, LinkError};
+        let library = error.chain().any(|cause| {
+            cause.is::<LinkError>() || cause.is::<HandshakeError>() || cause.is::<ConnectError>()
+        });
+        if !library {
+            return Self::Message;
+        }
+        let notice = if link::is_incompatible(error) {
+            Some(RowNoticeKind::Incompatible)
+        } else if link::is_self_attach(error) {
+            Some(RowNoticeKind::SelfInstance)
+        } else {
+            None
+        };
+        Self::Library {
+            permanent: link::is_permanent(error),
+            notice,
         }
     }
 }
@@ -209,13 +250,13 @@ impl Remote {
             _ => None,
         }
     }
-    /// 실패한 연결이 라이브러리 분류로 다시 걸어도 같은 실패(영구 거절)인지. 문구로 평탄화하기 전에
-    /// 분류한 값이다. 실패하지 않았거나 없는 연결은 false다.
-    pub fn connection_failure_is_permanent(&self, ticket: ConnectionTicket) -> bool {
-        matches!(
-            self.pending_connections.get(&ticket),
-            Some(PendingConnection::Failed(_, failure)) if failure.permanent
-        )
+    /// 실패한 연결을 문구로 평탄화하기 전의 분류. 실패하지 않았거나 없는 연결은
+    /// [`FailureOrigin::Message`]다(설치 단계의 실패 문구로 분류한다).
+    pub fn connection_failure_origin(&self, ticket: ConnectionTicket) -> FailureOrigin {
+        match self.pending_connections.get(&ticket) {
+            Some(PendingConnection::Failed(_, failure)) => failure.origin,
+            _ => FailureOrigin::Message,
+        }
     }
     /// 시험용: `ticket`을 `token`의 실패한 연결로 둔다. 연결 worker 없이 실패 처리를 잰다.
     #[cfg(any(test, feature = "test-support"))]

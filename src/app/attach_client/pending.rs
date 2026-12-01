@@ -478,15 +478,17 @@ impl App {
         let attempt = target
             .resolve_attempt
             .or_else(|| self.remote.connection_attempt(ticket));
-        // 문구로 평탄화하기 전의 라이브러리 분류. 연결 대기를 지우기 전에 읽는다.
-        let permanent = self.remote.connection_failure_is_permanent(ticket);
+        // 문구로 평탄화하기 전의 분류. 연결 대기를 지우기 전에 읽는다.
+        let origin = self.remote.connection_failure_origin(ticket);
         self.state
             .mirror_attempts
             .cancel_connection(ticket, &mut self.remote);
         // SSH 너머나 다른 로컬 포트로 닿은 자기 자신은 handshake가 판정한다. 거절을 IPC(`remote.refusals`)로
         // 조회할 수 있게, 큐에 넣은 끝점의 포트·경로로 남긴다.
-        if tasty_remote::transport::attach_rejection_reason(&error)
-            == Some(tasty_remote::transport::REJECTED_SELF)
+        let itself =
+            crate::app::auto_attach::failure_notice(&anyhow::anyhow!(error.clone()), origin)
+                == Some(tasty_remote::refusal::RowNoticeKind::SelfInstance);
+        if itself
             && let (Some(attempt), Some(remote_workspace), Some(port)) =
                 (attempt, target.remote_workspace, target.endpoint_port)
         {
@@ -503,7 +505,12 @@ impl App {
         }
         tracing::warn!(engine=?target.engine,"mirror connection could not be installed: {error}");
         // 상태 전이는 서버 거절 머리가 남은 원 오류로 분류한다. 번역한 문장은 run 결과와 토스트에만 쓴다.
-        let shown = describe_attach_error(&error, target.remote_workspace);
+        let shown = describe_attach_error(
+            &error,
+            origin,
+            target.remote_workspace,
+            target.profile.as_deref(),
+        );
         target.fail_run(format!("the mirror could not be installed: {shown}"));
         if target.user {
             self.toast_attach_failure(target, &shown);
@@ -526,23 +533,47 @@ impl App {
         if let Some(row) = target.row {
             self.remote.active.remove(&row);
             if target.reconnect.is_some() {
-                self.on_reconnect_failure(row, &anyhow::anyhow!(error), permanent);
+                self.on_reconnect_failure(row, &anyhow::anyhow!(error), origin);
             } else if let Some(binding) = &target.binding {
-                self.on_first_connect_failed(row, binding, &anyhow::anyhow!(error));
+                self.on_first_connect_failed(row, binding, &anyhow::anyhow!(error), origin);
             }
         }
     }
 }
 
-/// 서버 거절 사유 중 사람이 고칠 수 없는 것은 그 이유 문장으로 바꾼다. 나머지는 그대로 둔다.
-pub(crate) fn describe_attach_error(error: &str, remote_workspace: Option<u32>) -> String {
-    match tasty_remote::transport::attach_rejection_reason(error) {
+/// 사람이 고칠 수 없는 실패는 그 이유 문장으로 바꾼다. 판이 맞지 않는 상대는 행 안내와 같은 비호환
+/// 문장(내부 사유 코드 `incompatible`을 보이지 않는다), 서버의 mirror 체인 거절은 체인 문장이다.
+/// 라이브러리 실패의 문구에는 상대가 보낸 설명이 들어갈 수 있어 서버 거절 사유로 읽지 않는다
+/// ([`crate::app::auto_attach::FailureOrigin`]). 나머지는 그대로 둔다.
+pub(crate) fn describe_attach_error(
+    error: &str,
+    origin: crate::app::auto_attach::FailureOrigin,
+    remote_workspace: Option<u32>,
+    profile: Option<&str>,
+) -> String {
+    use crate::app::auto_attach::FailureOrigin;
+    use tasty_remote::refusal::RowNoticeKind;
+    let reason = match origin {
+        FailureOrigin::Library { notice, .. } => (notice == Some(RowNoticeKind::Incompatible))
+            .then_some(tasty_remote::transport::REJECTED_INCOMPATIBLE),
+        FailureOrigin::Message => tasty_remote::transport::attach_rejection_reason(error),
+    };
+    match reason {
         Some(tasty_remote::transport::REJECTED_MIRROR_WORKSPACE) => crate::i18n::t_fmt(
             "remote.row.reason.chain",
             &remote_workspace.map_or_else(|| "?".to_string(), |id| id.to_string()),
         ),
+        Some(tasty_remote::transport::REJECTED_INCOMPATIBLE) => {
+            incompatible_text(profile.unwrap_or("?"))
+        }
         _ => error.to_string(),
     }
+}
+
+/// 판이 맞지 않는 상대의 사용자 안내(행 안내와 같은 문장). 라이브러리 오류 전문과 내부 사유 코드는
+/// 보이지 않는다.
+pub(crate) fn incompatible_text(profile: &str) -> String {
+    crate::i18n::t_fmt("remote.row.reason.incompatible", profile)
 }
 
 impl App {

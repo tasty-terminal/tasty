@@ -189,7 +189,12 @@ impl App {
     fn end_taken_over_row(&mut self, row: u32, error: &str) {
         self.remote.active.remove(&row);
         if let Some(binding) = self.saved_row_binding(row) {
-            self.on_first_connect_failed(row, &binding, &anyhow::anyhow!(error.to_owned()));
+            self.on_first_connect_failed(
+                row,
+                &binding,
+                &anyhow::anyhow!(error.to_owned()),
+                crate::app::auto_attach::FailureOrigin::Message,
+            );
         }
     }
 

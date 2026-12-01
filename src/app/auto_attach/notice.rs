@@ -55,6 +55,20 @@ pub(crate) fn connect_failure_kind(error: &str) -> Option<RowNoticeKind> {
     }
 }
 
+/// 실패의 행 안내 이유. 라이브러리 실패는 그 분류가 든 안내(비호환·이 인스턴스 자신)만, 그 밖의 실패는
+/// 문구의 서버 거절 사유([`connect_failure_kind`])로 정한다. 없으면 `None`이다.
+pub(crate) fn failure_notice(
+    err: &anyhow::Error,
+    origin: tasty_remote::pending_connection::FailureOrigin,
+) -> Option<RowNoticeKind> {
+    match origin {
+        tasty_remote::pending_connection::FailureOrigin::Library { notice, .. } => notice,
+        tasty_remote::pending_connection::FailureOrigin::Message => {
+            connect_failure_kind(&err.to_string())
+        }
+    }
+}
+
 impl App {
     /// 닫혔거나 연결 대상이 바뀐 행의 안내를 지우고, 세대가 바뀐 창에 남은 안내를 넘긴다.
     /// 창과 parked engine의 행을 모두 본다.
@@ -151,6 +165,52 @@ mod tests {
             Some(RowNoticeKind::SelfInstance)
         );
         assert_eq!(connect_failure_kind("connection refused"), None);
+    }
+
+    /// Given 판이 맞지 않는 상대, When run 결과·토스트 문구를 만들면, Then 행 안내와 같은 비호환 문장이고
+    /// 내부 사유 코드와 라이브러리 오류 전문은 들어가지 않는다. 라이브러리 실패의 문구에 든 상대 설명은
+    /// 서버 거절 사유로 읽지 않는다(대조: 같은 문구가 라이브러리 오류가 아니면 체인 문장이 된다).
+    #[test]
+    fn shown_attach_failures_use_the_user_notice_and_ignore_peer_text() {
+        use crate::app::attach_client::pending::{describe_attach_error, incompatible_text};
+        use tasty_remote::pending_connection::FailureOrigin;
+        let notice = incompatible_text("rv");
+        let incompatible = FailureOrigin::Library {
+            permanent: true,
+            notice: Some(RowNoticeKind::Incompatible),
+        };
+        let shown = describe_attach_error(
+            &tasty_remote::transport::incompatible_message(),
+            incompatible,
+            Some(3),
+            Some("rv"),
+        );
+        assert_eq!(shown, notice);
+        assert!(
+            !shown.contains(tasty_remote::transport::ATTACH_REJECTED),
+            "{shown}"
+        );
+        let port_only = anyhow::Error::new(tasty_ipc::remote_link::LinkError::port_only());
+        assert_eq!(
+            super::super::resolve_failure_text(&port_only, Some("rv")),
+            notice
+        );
+        let peer_text = format!(
+            "handshake refused: busy: {}mirror_workspace",
+            tasty_remote::transport::ATTACH_REJECTED
+        );
+        let passing = FailureOrigin::Library {
+            permanent: false,
+            notice: None,
+        };
+        assert_eq!(
+            describe_attach_error(&peer_text, passing, Some(3), Some("rv")),
+            peer_text
+        );
+        assert_ne!(
+            describe_attach_error(&peer_text, FailureOrigin::Message, Some(3), Some("rv")),
+            peer_text
+        );
     }
 
     /// 재연결 중에는 프로필이 없어진 것만 안내로 남기고 연결 지점 준비 실패는 남기지 않는다.

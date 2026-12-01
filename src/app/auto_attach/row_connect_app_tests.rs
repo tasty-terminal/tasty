@@ -186,6 +186,7 @@ fn remote_connect_refuses_at_once_for_the_three_reasons() {
         ROW,
         &crate::app::auto_attach::test_rig::binding(),
         &anyhow::anyhow!("workspace attach rejected: workspace_not_found"),
+        crate::app::auto_attach::FailureOrigin::Message,
     );
     let refused = connect(&mut app, ROW);
     assert_eq!(reason(&refused), "remote_workspace_missing", "{refused}");
@@ -233,6 +234,7 @@ fn remote_connect_joins_an_attempt_in_progress() {
         ROW,
         &crate::app::auto_attach::test_rig::binding(),
         &anyhow::anyhow!("workspace attach rejected: already_attached"),
+        crate::app::auto_attach::FailureOrigin::Message,
     );
     app.advance_row_waits();
     let ended = crate::request_runs::lookup(run, None).unwrap();

@@ -44,7 +44,8 @@ use tasty_remote::outbound::{AutoAttachOutcome, ReconnectSlot};
 use tasty_remote::refusal::RowNoticeKind;
 use tasty_remote::transport::{AttachEndpoint, AttachWay};
 
-pub(crate) use notice::connect_failure_kind;
+pub(crate) use notice::{connect_failure_kind, failure_notice};
+pub(crate) use tasty_remote::pending_connection::FailureOrigin;
 
 fn reconnect_due(slot: Option<&ReconnectSlot>, now: Instant) -> bool {
     match slot {
@@ -709,7 +710,10 @@ impl App {
             Err(e) => {
                 // SSH 너머의 자기 자신은 여기로 오지 않는다. 연결의 handshake가 판정해 연결 실패
                 // (`self_attach` 거절 사유)로 온다(`connect_failure_kind`).
-                target.fail_run(format!("the attach endpoint could not be resolved: {e:#}"));
+                target.fail_run(format!(
+                    "the attach endpoint could not be resolved: {}",
+                    resolve_failure_text(&e, target.profile.as_deref())
+                ));
                 tracing::warn!(
                     "attach 엔드포인트 해석 실패 (row {row:?}, remote ws {remote_ws}, reconnect={is_reconnect}): {e}"
                 );
@@ -722,7 +726,7 @@ impl App {
                         }
                         self.on_reconnect_attempt_failed(row, &e);
                     } else {
-                        self.on_first_connect_failed(row, binding, &e);
+                        self.on_first_connect_failed(row, binding, &e, FailureOrigin::of(&e));
                     }
                 }
             }
@@ -765,7 +769,7 @@ impl App {
                     if is_reconnect {
                         self.on_reconnect_attempt_failed(row, &e);
                     } else {
-                        self.on_first_connect_failed(row, binding, &e);
+                        self.on_first_connect_failed(row, binding, &e, FailureOrigin::of(&e));
                     }
                 }
             }
@@ -817,9 +821,10 @@ impl App {
         row: u32,
         binding: &RemoteBinding,
         err: &anyhow::Error,
+        origin: FailureOrigin,
     ) {
-        let kind = notice::resolve_failure_kind(err);
-        let kind = connect_failure_kind(&err.to_string()).unwrap_or(kind);
+        let kind = notice::failure_notice(err, origin)
+            .unwrap_or_else(|| notice::resolve_failure_kind(err));
         self.remote.refusals.note(row, kind, binding);
         self.remote.active.remove(&row);
         self.remote.pending_reactivation.insert(row);
@@ -830,14 +835,24 @@ impl App {
     /// 터널이 다른 대상에 닿으면(대상 불일치) 다시 시도해도 같은 거절이므로 바로 끊긴 행으로 두고 이유를
     /// 남긴다.
     pub(super) fn on_reconnect_attempt_failed(&mut self, row: u32, err: &anyhow::Error) {
-        self.on_reconnect_failure(row, err, tasty_ipc::remote_link::is_permanent(err));
+        self.on_reconnect_failure(row, err, FailureOrigin::of(err));
     }
 
-    /// [`Self::on_reconnect_attempt_failed`]와 같되, 영구 거절인지를 부르는 쪽이 준다. 연결 대기의
+    /// [`Self::on_reconnect_attempt_failed`]와 같되, 실패의 분류를 부르는 쪽이 준다. 연결 대기의
     /// 실패는 문구로 평탄화돼 오류 사슬에 라이브러리 분류가 없으므로 평탄화 전에 분류한 값을 넘긴다.
-    pub(super) fn on_reconnect_failure(&mut self, row: u32, err: &anyhow::Error, permanent: bool) {
-        let permanent = connect_failure_kind(&err.to_string())
-            .or_else(|| permanent.then(|| notice::resolve_failure_kind(err)));
+    /// 라이브러리 실패는 그 분류만 보고 문구의 거절 사유는 읽지 않는다([`FailureOrigin`]).
+    pub(super) fn on_reconnect_failure(
+        &mut self,
+        row: u32,
+        err: &anyhow::Error,
+        origin: FailureOrigin,
+    ) {
+        let permanent = match origin {
+            FailureOrigin::Library { permanent, notice } => {
+                permanent.then(|| notice.unwrap_or_else(|| notice::resolve_failure_kind(err)))
+            }
+            FailureOrigin::Message => connect_failure_kind(&err.to_string()),
+        };
         if let Some(kind) = permanent {
             if let Some(binding) = self.saved_row_binding(row) {
                 self.remote.refusals.note(row, kind, &binding);
@@ -906,6 +921,16 @@ pub(crate) fn forget_row(remote: &mut tasty_remote::outbound::Remote, row: u32) 
         released.remove(&row);
     }
     remote.refusals.clear_notice(row);
+}
+
+/// 해석 실패를 run 결과에 남길 문구. 판이 맞지 않는 상대는 사용자 안내 문장만 남기고(라이브러리 오류
+/// 전문은 경고 로그에 있다), 그 밖은 원인 사슬 전체다.
+pub(crate) fn resolve_failure_text(error: &anyhow::Error, profile: Option<&str>) -> String {
+    if tasty_ipc::remote_link::is_incompatible(error) {
+        crate::app::attach_client::pending::incompatible_text(profile.unwrap_or("?"))
+    } else {
+        format!("{error:#}")
+    }
 }
 
 /// 연결에 성공한 행의 재연결 기록을 지운다.

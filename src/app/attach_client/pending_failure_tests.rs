@@ -212,3 +212,58 @@ fn a_reconnect_keeps_the_handshake_retry_class_through_the_queue() {
     assert!(slot.given_up, "the invalid token ends the reconnect");
     assert_eq!(slot.attempts, 1, "no backoff attempt is added");
 }
+
+/// Given 재연결 중인 저장 행, When 연결 대기가 handshake 일시 거절(busy)로 실패하고 상대가 보낸 거절
+/// 설명에 서버의 workspace 거절 문구("workspace attach rejected: already_attached")가 들어 있으면, Then
+/// 행은 그 문구가 아니라 라이브러리 분류대로 백오프로 다시 걸고 점유 안내를 남기지 않는다.
+#[test]
+fn a_passing_refusal_is_not_read_from_the_peer_text() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_passing_refusal_is_not_read_from_the_peer_text",
+    ) {
+        return;
+    }
+    use tasty_ipc::remote_link::{HandshakeError, LinkError, RejectReason};
+    let _home = crate::test_support::IsolatedHome::new();
+    let event_loop = event_loop();
+    let mut app = app_on(&event_loop);
+    let mut session = test_session(ROW, HashMap::new());
+    session.state.saved_row = Some(ROW);
+    session.state.phase = SessionState::Reconnecting;
+    let epoch = session.transport.frame_tx.epoch();
+    app.remote.sessions.push(session);
+    let target = PendingMirrorInstall {
+        reconnect: Some((ROW, epoch)),
+        ..target()
+    };
+    let busy = anyhow::Error::new(LinkError::from(HandshakeError::Rejected {
+        reason: RejectReason::Busy,
+        error: "workspace attach rejected: already_attached".to_string(),
+        ext: None,
+    }));
+    let token = app
+        .remote
+        .begin_attempt(Some(ROW), Some(binding()))
+        .expect("an attempt");
+    let ticket = ConnectionTicket(1);
+    app.remote.hold_failed(ticket, token, busy);
+    let message = app.remote.connection_error(ticket).expect("a failure");
+    assert!(
+        message.contains("workspace attach rejected: already_attached"),
+        "the peer text reaches the message: {message}"
+    );
+    app.fail_pending_mirror(ticket, &target, message);
+    assert_eq!(
+        app.remote.sessions[0].state.phase,
+        SessionState::Reconnecting,
+        "a busy peer is tried again"
+    );
+    let slot = app.remote.reconnect.get(&ROW).expect("a reconnect slot");
+    assert_eq!(slot.attempts, 1);
+    assert!(!slot.given_up);
+    assert!(
+        app.remote.refusals.notice(ROW).is_none(),
+        "no occupied notice"
+    );
+}
