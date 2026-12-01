@@ -26,6 +26,7 @@ fn mirror(
         manual: None,
         profile: None,
         remote_workspace: None,
+        resolve_attempt: None,
     }
 }
 

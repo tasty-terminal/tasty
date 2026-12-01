@@ -145,6 +145,7 @@ mod tests {
             profile: None,
             remote_workspace: None,
             manual: None,
+            resolve_attempt: None,
         }
     }
 

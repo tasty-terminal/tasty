@@ -156,6 +156,7 @@ fn a_popup_takeover_keeps_held_requests_and_joined_runs_for_its_result() {
         manual: None,
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
+        resolve_attempt: None,
     };
     app.fail_pending_mirror(
         tasty_remote::pending_connection::ConnectionTicket(1),
@@ -348,6 +349,7 @@ fn queue_first_connect_install(app: &mut App, user: bool) {
         manual: None,
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
+        resolve_attempt: None,
     };
     app.state.mirror_attempts.register_connection(
         tasty_remote::pending_connection::ConnectionTicket(1),

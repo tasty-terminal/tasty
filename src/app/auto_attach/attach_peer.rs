@@ -97,7 +97,7 @@ pub(crate) fn serve(
 ) -> (PeerAddress, Receiver<PeerSide>) {
     let dir = tempfile::tempdir().expect("record dir");
     let record = record_path_for(&dir.path().join("tasty.port"));
-    serve_keeping(&record, Some(dir), gates, then)
+    serve_keeping(&record, Some(dir), INSTANCE, gates, then)
 }
 
 /// [`serve`] 와 같되 레코드를 `record` 에 게시한다. 알려진 홈의 레코드 자리(`<home>/tasty.port`
@@ -107,12 +107,13 @@ pub(crate) fn serve_at(
     gates: PeerGates,
     then: impl FnOnce(&PeerSide) + Send + 'static,
 ) -> (PeerAddress, Receiver<PeerSide>) {
-    serve_keeping(record, None, gates, then)
+    serve_keeping(record, None, INSTANCE, gates, then)
 }
 
 fn serve_keeping(
     record: &Path,
     dir: Option<tempfile::TempDir>,
+    instance: &'static str,
     gates: PeerGates,
     then: impl FnOnce(&PeerSide) + Send + 'static,
 ) -> (PeerAddress, Receiver<PeerSide>) {
@@ -122,11 +123,11 @@ fn serve_keeping(
     let publication = ConnectionRecord {
         port,
         token: token.clone(),
-        instance_id: INSTANCE.into(),
+        instance_id: instance.into(),
     }
     .publish(record)
     .expect("publish the fake peer record");
-    let config = AcceptConfig::new(peer_key(), INSTANCE, Some(token), Arc::new(AttachAll))
+    let config = AcceptConfig::new(peer_key(), instance, Some(token), Arc::new(AttachAll))
         .expect("instance id");
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -206,4 +207,19 @@ pub(crate) fn serve_in_home(
 /// handshake 와 `attached_workspace` 까지 보내고 받는 쪽을 넘기는 상대. 연결이 준비된 상태가 된다.
 pub(crate) fn ready_peer() -> (PeerAddress, Receiver<PeerSide>) {
     serve(PeerGates::default(), |_| {})
+}
+
+/// [`serve_in_home`] 와 같되 상대의 인스턴스 ID 를 이 프로세스의 것으로 둔다. 거는 쪽의 handshake 가
+/// 상대를 이 인스턴스 자신으로 판정해 연결이 자기 자신 거절로 끝난다. 포트는 이 인스턴스의 IPC 포트가
+/// 아니므로 연결 전 자기 포트 검사에는 걸리지 않는다(SSH 너머의 자기 자신과 같은 자리).
+pub(crate) fn serve_self_in_home(
+    home: &crate::test_support::TastyHomeGuard,
+) -> (PeerAddress, Receiver<PeerSide>) {
+    serve_keeping(
+        &record_path_for(&home.path().join("tasty.port")),
+        None,
+        tasty_ipc::instance::instance_id(),
+        PeerGates::default(),
+        |_| {},
+    )
 }

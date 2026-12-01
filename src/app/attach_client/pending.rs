@@ -41,6 +41,10 @@ pub(crate) struct PendingMirrorInstall {
     pub profile: Option<String>,
     /// 붙을 원격 workspace id. 연결을 큐에 넣을 때 정해진다.
     pub remote_workspace: Option<u32>,
+    /// 끝점을 해석한 시도의 번호(`remote.attach` 응답의 `attempt`). 연결을 큐에 넣을 때 큐가 새 시도
+    /// 번호를 따로 발급하므로, 거절 기록은 요청이 받은 이 번호로 남긴다. 해석 없이 바로 큐에 넣은
+    /// 연결은 None이고, 그때는 큐의 시도 번호를 쓴다.
+    pub resolve_attempt: Option<u64>,
 }
 
 impl PendingMirrorInstall {
@@ -178,6 +182,7 @@ impl App {
             user: false,
             explicit: false,
             manual: None,
+            resolve_attempt: None,
         })
     }
     pub(crate) fn mirror_install_target_is_current(&self, target: &PendingMirrorInstall) -> bool {
@@ -465,7 +470,9 @@ impl App {
         target: &PendingMirrorInstall,
         error: String,
     ) {
-        let attempt = self.remote.connection_attempt(ticket);
+        let attempt = target
+            .resolve_attempt
+            .or_else(|| self.remote.connection_attempt(ticket));
         self.state
             .mirror_attempts
             .cancel_connection(ticket, &mut self.remote);

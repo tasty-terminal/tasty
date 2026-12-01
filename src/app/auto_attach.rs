@@ -20,6 +20,8 @@ mod notice;
 #[cfg(all(test, target_os = "linux"))]
 mod resync_discard_tests;
 #[cfg(all(test, target_os = "linux"))]
+mod self_refusal_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod unknown_close_notice_tests;
 // X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
 #[cfg(all(test, target_os = "linux"))]
@@ -736,6 +738,12 @@ impl App {
         endpoint: AttachEndpoint,
     ) {
         let row = accepted.row;
+        // 연결 큐는 새 시도 번호를 발급한다. SSH 너머 자기 거절도 직접 포트의 거절(`record_self_refusal`)처럼
+        // 요청이 받은 해석 시도 번호로 남기도록 그 번호를 대상에 싣는다.
+        let target = crate::app::attach_client::pending::PendingMirrorInstall {
+            resolve_attempt: Some(accepted.token.id()),
+            ..target
+        };
         let run = target.clone();
         let port = endpoint.port();
         // 자기 포트는 debug·release 모두 연결을 시도하기 전에 거절한다(직접 포트만 해당한다).

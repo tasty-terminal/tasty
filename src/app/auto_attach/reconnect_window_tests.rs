@@ -89,6 +89,7 @@ fn first_connect_target(
         manual: None,
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
+        resolve_attempt: None,
     }
 }
 
