@@ -85,8 +85,10 @@ impl TransferOwner {
         client: u32,
         bulk: bool,
     ) -> Option<Self> {
-        let workspace = if bulk {
-            Some(hub.bulk_workspace(client)?)
+        // bulk는 부모 attach 연결이 그 workspace의 holder일 때만 권한이 있다. 다른 연결의 점유는
+        // 근거가 아니다.
+        let bulk = if bulk {
+            Some(hub.bulk_binding(client)?)
         } else {
             None
         };
@@ -97,7 +99,9 @@ impl TransferOwner {
             .into_iter()
             .filter(|(id, grant)| {
                 grant.ready
-                    && workspace.map_or(grant.holder == client, |workspace| *id == workspace)
+                    && bulk.map_or(grant.holder == client, |(workspace, parent)| {
+                        *id == workspace && grant.holder == parent
+                    })
             })
             .map(|(id, grant)| (id, grant.holder, grant.granted_seq))
             .collect::<Vec<_>>();
@@ -137,5 +141,37 @@ impl TransferOwner {
     pub(crate) fn same(&self, other: &Self) -> bool {
         self.registration.ptr_eq(&other.registration)
             && self.grants.iter().any(|grant| other.grants.contains(grant))
+    }
+}
+
+#[cfg(all(test, feature = "gui"))]
+mod bulk_owner_tests {
+    use super::TransferOwner;
+    use tasty_ipc::stream_hub::StreamHub;
+
+    /// Given workspace 1을 점유한 연결 41과 점유 없는 연결 42, When 42를 부모로 결속된 bulk가 workspace
+    /// 1에 전송을 시작하면, Then 다른 연결(41)의 점유는 근거가 되지 않아 소유자가 잡히지 않는다. 41을
+    /// 부모로 결속된 bulk는 잡힌다(양성 대조).
+    #[test]
+    fn a_bulk_upload_rests_only_on_its_parent_holding_the_workspace() {
+        let hub = StreamHub::new();
+        let _holder = hub.register(41);
+        let _other = hub.register(42);
+        let _under_other = hub.register(50);
+        hub.register_bulk(50, 1, 42);
+        let _under_holder = hub.register(51);
+        hub.register_bulk(51, 1, 41);
+        let (_state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        engine
+            .live
+            .occupancy
+            .acquire_workspace(1, &[], &[], 41)
+            .unwrap();
+        assert!(
+            TransferOwner::capture(&engine.as_ref(), &hub, 50, true).is_none(),
+            "another connection's hold authorized the bulk"
+        );
+        assert!(TransferOwner::capture(&engine.as_ref(), &hub, 51, true).is_some());
     }
 }

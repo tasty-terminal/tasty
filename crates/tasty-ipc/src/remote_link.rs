@@ -146,15 +146,46 @@ impl AttachTarget {
     }
 }
 
-/// bulk 채널의 `ext`(`{"bulk_workspace": id}`).
-pub fn bulk_ext(workspace: u32) -> String {
-    serde_json::json!({ "bulk_workspace": workspace }).to_string()
+/// bulk 채널이 가는 곳: workspace와 부모 attach 링크의 연결 번호(부모 ACK의 `client_id`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BulkTarget {
+    pub workspace: u32,
+    pub parent: u32,
 }
 
-/// 받은 bulk `ext`의 workspace.
-pub fn parse_bulk_ext(ext: Option<&str>) -> Option<u32> {
+/// bulk 채널의 `ext`(`{"bulk_workspace": id, "parent_client": id}`). 받는 쪽은 부모 번호를 부모의
+/// grant와 대조한 뒤 업로드 권한의 근거(그 workspace의 holder인지)로 쓴다.
+pub fn bulk_ext(target: BulkTarget) -> String {
+    serde_json::json!({ "bulk_workspace": target.workspace, "parent_client": target.parent })
+        .to_string()
+}
+
+/// 받은 bulk `ext`의 workspace와 부모 연결 번호. 둘 중 하나라도 없으면 None이다.
+pub fn parse_bulk_ext(ext: Option<&str>) -> Option<BulkTarget> {
     let value: serde_json::Value = serde_json::from_str(ext?).ok()?;
-    u32::try_from(value.get("bulk_workspace")?.as_u64()?).ok()
+    let id = |key: &str| u32::try_from(value.get(key)?.as_u64()?).ok();
+    Some(BulkTarget {
+        workspace: id("bulk_workspace")?,
+        parent: id("parent_client")?,
+    })
+}
+
+/// attach 링크의 grant: workspace attach면 그 workspace ID와 이 링크의 연결 번호(각 LE 4바이트),
+/// 아니면 비어 있다. bulk 수락이 [`parse_attach_grant`]로 되읽는다.
+pub fn attach_grant(target: AttachTarget, client: u32) -> Vec<u8> {
+    match target {
+        AttachTarget::Workspace(id) => [id.to_le_bytes(), client.to_le_bytes()].concat(),
+        AttachTarget::Surface(_) | AttachTarget::None => Vec::new(),
+    }
+}
+
+/// [`attach_grant`]가 만든 grant의 workspace와 부모 연결 번호. 다른 형태면 None이다.
+pub fn parse_attach_grant(grant: &[u8]) -> Option<BulkTarget> {
+    let (workspace, parent) = grant.split_first_chunk::<4>()?;
+    Some(BulkTarget {
+        workspace: u32::from_le_bytes(*workspace),
+        parent: u32::from_le_bytes(parent.try_into().ok()?),
+    })
 }
 
 /// 127.0.0.1의 한 포트(SSH 터널 로컬 포트 또는 이미 포워딩한 포트)에 거는 끝점. 그 포트 뒤

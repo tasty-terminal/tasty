@@ -192,13 +192,15 @@ impl BulkOpener {
         let Some(link) = self.0.upgrade() else {
             bail!("the parent attach link has ended");
         };
-        let ext = remote_link::bulk_ext(workspace);
         // 링크는 Sync가 아니라 잠가서 연다. bulk 열기는 드물고 순서 채널은 잠그지 않는다.
-        let channel = link
+        let link = link
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .open_bulk(Some(&ext))
-            .map_err(LinkError::from)?;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(parent) = link.client_id() else {
+            bail!("the parent attach link has no connection number");
+        };
+        let ext = remote_link::bulk_ext(remote_link::BulkTarget { workspace, parent });
+        let channel = link.open_bulk(Some(&ext)).map_err(LinkError::from)?;
         Ok(BulkConnection {
             reader: channel.reader,
             writer: channel.writer,

@@ -354,9 +354,9 @@ pub struct StreamContext {
 pub struct StreamHub {
     sinks: Arc<Mutex<HashMap<StreamClientId, StreamSink>>>,
     next_id: Arc<AtomicU32>,
-    /// bulk 연결과 workspace의 매핑. Data를 파일 청크로 분류하고
-    /// begin/commit 때 해당 workspace에 holder가 있는지 확인하는 데 쓴다.
-    bulk_bindings: Arc<Mutex<HashMap<StreamClientId, u32>>>,
+    /// bulk 연결과 (workspace, 부모 attach 연결 번호)의 매핑. Data를 파일 청크로 분류하고
+    /// begin/commit 때 부모가 그 workspace의 holder인지 확인하는 데 쓴다.
+    bulk_bindings: Arc<Mutex<HashMap<StreamClientId, (u32, StreamClientId)>>>,
     /// 누적 손실. 클론이 공유한다 — 허브는 accept 스레드마다 클론되므로 `Arc` 밖에
     /// 두면 스레드마다 다른 수를 센다.
     loss: Arc<StreamLoss>,
@@ -558,14 +558,20 @@ impl StreamHub {
     /// 결속 workspace 로 기록하며, 이 등록은 [`register`](Self::register)와 read 루프
     /// 시작 사이(같은 accept 스레드)에서 이뤄지므로 이후 pump 되는 모든 프레임에서
     /// [`bulk_workspace`](Self::bulk_workspace)로 조회된다.
-    pub fn register_bulk(&self, id: StreamClientId, workspace_id: u32) {
+    pub fn register_bulk(&self, id: StreamClientId, workspace_id: u32, parent: StreamClientId) {
         tasty_utils::poison::recover_mutex(self.bulk_bindings.lock(), BULK_WHAT, &BULK_POISONED)
-            .insert(id, workspace_id);
+            .insert(id, (workspace_id, parent));
     }
 
     /// 이 연결이 bulk 전용이면 결속 workspace_id, 아니면 `None`. pump_inbound 의
     /// Data 분류(파일 청크 vs PTY 입력)와 begin/commit 인가에서 참조한다.
     pub fn bulk_workspace(&self, id: StreamClientId) -> Option<u32> {
+        self.bulk_binding(id).map(|(workspace, _)| workspace)
+    }
+
+    /// 이 연결이 bulk 전용이면 (결속 workspace_id, 부모 attach 연결 번호). 전송 시작의 인가가
+    /// 부모를 그 workspace의 holder와 대조한다.
+    pub fn bulk_binding(&self, id: StreamClientId) -> Option<(u32, StreamClientId)> {
         tasty_utils::poison::recover_mutex(self.bulk_bindings.lock(), BULK_WHAT, &BULK_POISONED)
             .get(&id)
             .copied()
@@ -2067,8 +2073,9 @@ mod tests {
     fn bulk_binding_register_and_unregister() {
         let hub = StreamHub::new();
         assert_eq!(hub.bulk_workspace(5), None);
-        hub.register_bulk(5, 42);
+        hub.register_bulk(5, 42, 1);
         assert_eq!(hub.bulk_workspace(5), Some(42));
+        assert_eq!(hub.bulk_binding(5), Some((42, 1)));
         assert_eq!(hub.bulk_workspace(6), None);
         hub.unregister(5);
         assert_eq!(hub.bulk_workspace(5), None);
@@ -2077,7 +2084,7 @@ mod tests {
     #[test]
     fn pump_inbound_bulk_connection_data_is_chunk_not_input() {
         let hub = StreamHub::new();
-        hub.register_bulk(7, 3); // client 7 = bulk 연결(ws 3 결속)
+        hub.register_bulk(7, 3, 1); // client 7 = bulk 연결(ws 3 결속)
         let (tx, inbound_rx) = mpsc::channel();
         let payload = crate::stream::encode_bulk_chunk(99, 2, b"filebytes");
         tx.send(StreamInbound::Frame {
@@ -2121,7 +2128,7 @@ mod tests {
     fn pump_inbound_classifies_bulk_begin_and_commit() {
         use crate::stream::StreamControl;
         let hub = StreamHub::new();
-        hub.register_bulk(9, 1);
+        hub.register_bulk(9, 1, 2);
         let (tx, inbound_rx) = mpsc::channel();
         let begin = serde_json::to_vec(&StreamControl::BulkBegin {
             transfer_id: 100,
@@ -2165,7 +2172,7 @@ mod tests {
     fn pump_inbound_preserves_bulk_begin_chunk_commit_order() {
         use crate::stream::{StreamControl, encode_bulk_chunk};
         let hub = StreamHub::new();
-        hub.register_bulk(5, 2);
+        hub.register_bulk(5, 2, 1);
         let (tx, inbound_rx) = mpsc::channel();
         let begin = serde_json::to_vec(&StreamControl::BulkBegin {
             transfer_id: 7,

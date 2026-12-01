@@ -44,37 +44,78 @@ struct TastyDomain {
     hub: StreamHub,
 }
 
-/// attach 링크의 grant: workspace attach면 그 workspace ID(LE 4바이트), 아니면 비어 있다.
-fn workspace_grant(target: AttachTarget) -> Vec<u8> {
-    match target {
-        AttachTarget::Workspace(id) => id.to_le_bytes().to_vec(),
-        AttachTarget::Surface(_) | AttachTarget::None => Vec::new(),
-    }
-}
-
 impl DomainPolicy for TastyDomain {
     fn accept_attach(&self, request: &AttachRequest<'_>) -> Result<DomainAccept, DomainReject> {
         let target = AttachTarget::parse(request.ext())?;
+        let client = self.hub.alloc_id();
         Ok(DomainAccept {
-            client_id: Some(self.hub.alloc_id()),
-            grant: workspace_grant(target),
+            client_id: Some(client),
+            grant: remote_link::attach_grant(target, client),
             ..DomainAccept::default()
         })
     }
 
-    /// bulk는 부모가 workspace attach이고 같은 workspace로 갈 때만 받는다. 저장 허가(그 workspace의
-    /// holder인지)는 전송 시작·commit 때 지금처럼 다시 본다.
+    /// bulk는 부모가 workspace attach이고, ext가 부모의 grant와 같은 workspace·부모 연결 번호를 대며,
+    /// 그 부모가 아직 이 서버에 등록된 attach 연결일 때만 받는다. 점유는 engine 루프의 상태라 이
+    /// 연결 스레드에서 볼 수 없으므로, 부모가 그 workspace의 holder인지는 전송 시작·commit 때
+    /// 부모 번호로 대조한다(`TransferOwner::capture`).
     fn accept_bulk(&self, request: &BulkRequest<'_>) -> Result<DomainAccept, DomainReject> {
-        let workspace = remote_link::parse_bulk_ext(request.ext())
-            .ok_or_else(|| DomainReject::new(remote_link::NO_TARGET))?;
-        if request.grant() != workspace.to_le_bytes() {
-            return Err(DomainReject::new(remote_link::BULK_OUTSIDE_PARENT));
-        }
-        Ok(DomainAccept::default())
+        accept_bulk_under(&self.hub, request.ext(), request.grant())
     }
 
     /// 요청 채널은 다음 단계에서 받는다.
     fn accept_request(&self, _peer: &PeerInfo) -> Result<(), DomainReject> {
         Err(DomainReject::new(remote_link::REQUEST_UNSUPPORTED))
+    }
+}
+
+/// [`TastyDomain::accept_bulk`]의 판정. `ext`가 대는 workspace·부모 번호가 부모의 `grant`와 같고, 그
+/// 부모가 `hub`에 등록된 비-bulk 연결일 때만 받는다. 부모 연결이 끝나면 라이브러리가 bulk 자격을 먼저
+/// 거두므로, 등록이 풀린 부모는 그 사이에 겹친 bulk만 이 검사에 닿는다.
+fn accept_bulk_under(
+    hub: &StreamHub,
+    ext: Option<&str>,
+    grant: &[u8],
+) -> Result<DomainAccept, DomainReject> {
+    let target = remote_link::parse_bulk_ext(ext)
+        .ok_or_else(|| DomainReject::new(remote_link::NO_TARGET))?;
+    let outside = || DomainReject::new(remote_link::BULK_OUTSIDE_PARENT);
+    if remote_link::parse_attach_grant(grant) != Some(target) {
+        return Err(outside());
+    }
+    if hub.client_binding(target.parent).is_none() || hub.bulk_binding(target.parent).is_some() {
+        return Err(outside());
+    }
+    Ok(DomainAccept::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Given 부모의 grant와 같은 workspace·부모 번호를 대는 bulk `ext`, When 그 부모가 hub에 등록되지
+    /// 않았거나(연결이 끝나 등록이 풀림) bulk 연결로 결속돼 있으면, Then `bulk_outside_parent`로 거절되고,
+    /// 등록된 비-bulk 부모일 때만 받는다.
+    #[test]
+    fn a_bulk_under_a_parent_that_is_gone_or_is_a_bulk_is_refused() {
+        let hub = StreamHub::new();
+        let parent = hub.alloc_id();
+        let grant = remote_link::attach_grant(AttachTarget::Workspace(7), parent);
+        let ext = remote_link::bulk_ext(remote_link::BulkTarget {
+            workspace: 7,
+            parent,
+        });
+        let refused = |case: &str| match accept_bulk_under(&hub, Some(&ext), &grant) {
+            Err(reject) => assert_eq!(reject.code(), remote_link::BULK_OUTSIDE_PARENT, "{case}"),
+            Ok(_) => panic!("{case}: accepted"),
+        };
+        refused("a parent whose registration ended");
+        let _sink = hub.register(parent);
+        assert!(
+            accept_bulk_under(&hub, Some(&ext), &grant).is_ok(),
+            "a registered attach parent"
+        );
+        hub.register_bulk(parent, 7, parent + 1);
+        refused("a parent number bound as a bulk");
     }
 }

@@ -119,8 +119,23 @@ fn two_targets_or_a_bulk_workspace_on_attach_are_refused() {
 
 #[test]
 fn the_bulk_ext_carries_its_workspace() {
-    assert_eq!(parse_bulk_ext(Some(&bulk_ext(12))), Some(12));
+    let target = BulkTarget {
+        workspace: 12,
+        parent: 7,
+    };
+    assert_eq!(parse_bulk_ext(Some(&bulk_ext(target))), Some(target));
     assert_eq!(parse_bulk_ext(Some(r#"{"target":12}"#)), None);
+    // 부모 번호가 없는 ext는 bulk 대상이 아니다.
+    assert_eq!(parse_bulk_ext(Some(r#"{"bulk_workspace":12}"#)), None);
+    assert_eq!(
+        parse_attach_grant(&attach_grant(AttachTarget::Workspace(12), 7)),
+        Some(target)
+    );
+    assert_eq!(
+        parse_attach_grant(&attach_grant(AttachTarget::Surface(12), 7)),
+        None
+    );
+    assert_eq!(parse_attach_grant(&12u32.to_le_bytes()), None);
 }
 
 #[test]

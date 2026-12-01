@@ -102,14 +102,16 @@ impl TcpIpcServer {
     }
 
     /// 받아들인 bulk 채널. 부모 attach와 같은 workspace의 파일 청크를 받는다. 저장 허가는 전송
-    /// 시작·commit 때 그 workspace의 holder인지로 다시 본다.
+    /// 시작·commit 때 부모 연결이 그 workspace의 holder인지로 본다.
     fn run_bulk_channel(
         bulk: remote_link::BulkChannel,
         ctx: &StreamContext,
         read_timeout: Duration,
         peer: Option<std::net::SocketAddr>,
     ) {
-        let Some(workspace) = remote_link::parse_bulk_ext(bulk.ext()) else {
+        let Some(remote_link::BulkTarget { workspace, parent }) =
+            remote_link::parse_bulk_ext(bulk.ext())
+        else {
             tracing::warn!("bulk client from {peer:?}: the accepted channel names no workspace");
             return;
         };
@@ -121,8 +123,10 @@ impl TcpIpcServer {
         } = bulk;
         let client_id = ctx.hub.alloc_id();
         let sink_rx = ctx.hub.register(client_id);
-        ctx.hub.register_bulk(client_id, workspace);
-        tracing::debug!("bulk client {client_id} for workspace {workspace} from {peer:?}");
+        ctx.hub.register_bulk(client_id, workspace, parent);
+        tracing::debug!(
+            "bulk client {client_id} for workspace {workspace} under client {parent} from {peer:?}"
+        );
         let server_ending = Arc::new(AtomicBool::new(false));
         let write_handle =
             Self::spawn_stream_write_thread(writer, sink_rx, client_id, server_ending.clone());

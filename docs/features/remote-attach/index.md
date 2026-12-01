@@ -190,7 +190,7 @@ mirror에서 attention을 새로 만들지 않고, 사용자 확인에 따른 �
 
 client→server 요청 채널은 `ClientResize`(geometry 구동), `ClientAttentionClear`(주의 환기 해제 edge), `StructuralOp`(구조 변경 forward), `MeshContext`/`MeshInput`/`MeshFullResendRequest`(mesh mirror), 그리고 원격 스크린샷 캡처 업로드([remote-screenshot-clipboard](../remote-screenshot-clipboard/index.md)) · 원격 디렉토리 조회(native file picker, 이 문서) · git 조회 · markdown 원문 조회다.
 이들은 **점유한 연결 자체가 권한**(docs/dev-guide/attach-behavior.md 하드 점유)이라는 같은 원칙을 쓰되 검증 지점이 두 갈래다 — 앞의 네 종류는 요청에 실린 **anchor 의 holder 인지**를 직접 확인하고(`workspace_holder(ws) == client`), 캡처·디렉토리·git·markdown 원문 조회 네 종류는 그 client 가 점유한 워크스페이스를 가진 engine(`client_holds_workspace`)을 찾아 그 engine 안에서 처리한다 — 인가되는 집합이 그 engine 전체라는 뜻이다(이 문서).
-네이티브 bulk 파일 전송(이 문서)은 이 모델 **밖**이다 — 전용 연결이라 holder 가 아니고, 결속 workspace 를 **소유한** engine 으로 라우팅한 뒤 commit 시점의 finalize 가 인가를 확인한다.
+네이티브 bulk 파일 전송(이 문서)은 전용 채널이라 그 자신은 holder 가 아니고, **부모 attach 연결**의 점유를 근거로 쓴다. bulk 채널의 `ext`는 결속 workspace와 부모의 연결 번호(`{"bulk_workspace": id, "parent_client": id}`)를 대고, 서버는 수락 때 이 둘을 부모 링크의 grant(workspace attach의 workspace와 연결 번호)와 대조하고 부모가 아직 등록된 attach 연결인지 본다. 점유는 engine 루프의 상태라 수락 때는 보지 않고, 전송 시작 때 부모가 그 workspace의 holder인 점유만 잡아 두며 commit 시점의 finalize 가 그 점유가 그대로인지 다시 확인한다. 같은 workspace를 다른 연결이 점유한 것은 근거가 되지 않는다.
 
 ### 모드
 

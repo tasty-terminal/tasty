@@ -352,3 +352,85 @@ fn bytes_that_arrived_with_the_first_line_are_kept() {
         b"NEXT-MESSAGE"
     );
 }
+
+/// 링크 아래 bulk를 `ext`의 부모 번호로 연다. 서버는 그 채널 연결 하나를 받는다.
+fn open_bulk_under(
+    server: &Server,
+    link: remote_link::Link,
+    target: remote_link::BulkTarget,
+) -> (
+    remote_link::Link,
+    Result<remote_link::BulkChannel, HandshakeError>,
+) {
+    let opener = thread::spawn(move || {
+        let opened = link.open_bulk(Some(&remote_link::bulk_ext(target)));
+        (link, opened)
+    });
+    let _served = server.serve_one();
+    opener.join().expect("opener")
+}
+
+/// Given 서버에 등록된 workspace 7 attach 링크 둘, When 한 링크 아래 bulk가 다른 연결의 번호를 부모로
+/// 대면 domain(`bulk_outside_parent`)으로 거절되고, Then 자기 부모 번호로 연 bulk만 받아져 StreamHub에
+/// workspace와 부모 번호로 결속된다. 업로드 권한은 이 부모 번호의 점유로만 본다.
+#[test]
+fn a_bulk_is_accepted_only_under_the_parent_its_grant_names() {
+    let server = server();
+    let (link, _served) = server.dial(|port, token| dial(port, token, AttachTarget::Workspace(7)));
+    let link = link.expect("attach");
+    let parent = link.client_id().expect("client id");
+    server
+        .inbound
+        .recv_timeout(WAIT)
+        .expect("the attach reached the main loop");
+    // 같은 workspace에 붙은 다른 등록 연결. 그 번호를 대는 bulk는 등록 여부가 아니라 grant 대조로 거절된다.
+    let (another, _served) =
+        server.dial(|port, token| dial(port, token, AttachTarget::Workspace(7)));
+    let another = another.expect("another attach");
+    let other = another.client_id().expect("client id");
+    server
+        .inbound
+        .recv_timeout(WAIT)
+        .expect("the second attach reached the main loop");
+
+    let (link, refused) = open_bulk_under(
+        &server,
+        link,
+        remote_link::BulkTarget {
+            workspace: 7,
+            parent: other,
+        },
+    );
+    match refused.expect_err("a bulk naming another parent") {
+        HandshakeError::Rejected {
+            reason: RejectReason::Domain,
+            ext: Some(ext),
+            ..
+        } => assert_eq!(
+            remote_link::domain_code(&ext).as_deref(),
+            Some(remote_link::BULK_OUTSIDE_PARENT)
+        ),
+        other => panic!("not a domain refusal: {other}"),
+    }
+
+    let (_link, opened) = open_bulk_under(
+        &server,
+        link,
+        remote_link::BulkTarget {
+            workspace: 7,
+            parent,
+        },
+    );
+    let _bulk = opened.expect("a bulk under its own parent");
+    let bound = tasty_utils::test_wait::holds_by(std::time::Instant::now() + WAIT, || {
+        (0..other + 8).any(|id| server.ctx.hub.bulk_binding(id) == Some((7, parent)))
+    });
+    assert!(
+        bound,
+        "the accepted bulk was not bound to workspace 7 under its parent"
+    );
+    assert!(
+        (0..other + 8).all(|id| server.ctx.hub.bulk_binding(id) != Some((7, other))),
+        "the refused bulk left a binding"
+    );
+}
