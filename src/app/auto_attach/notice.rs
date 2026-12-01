@@ -139,9 +139,8 @@ mod tests {
             connect_failure_kind(&rejected("mirror_workspace")),
             Some(RowNoticeKind::MirrorChain)
         );
-        let too_old = anyhow::Error::new(tasty_ipc::remote_link::LinkError::port_only());
         assert_eq!(
-            connect_failure_kind(&tasty_remote::transport::incompatible_message(&too_old)),
+            connect_failure_kind(&tasty_remote::transport::incompatible_message()),
             Some(RowNoticeKind::Incompatible)
         );
         let itself = anyhow::Error::new(tasty_ipc::remote_link::LinkError::from(

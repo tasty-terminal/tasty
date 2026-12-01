@@ -405,9 +405,11 @@ pub fn self_attach_message(error: &anyhow::Error) -> String {
 }
 
 /// 판이 맞지 않는 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_INCOMPATIBLE`]을
-/// 읽는다.
-pub fn incompatible_message(error: &anyhow::Error) -> String {
-    format!("{ATTACH_REJECTED}{REJECTED_INCOMPATIBLE} ({error})")
+/// 읽는다. 라이브러리 오류 문구는 붙이지 않는다. 그 문구에는 업데이트 권유가 들어갈 수 있는데, 새
+/// Tasty가 보이는 비호환 안내는 판이 맞지 않는다는 사실뿐이다(run 결과·토스트 상세·CLI 출력이 이
+/// 문구를 그대로 쓴다). 라이브러리 오류는 부르는 쪽이 로그로 남긴다.
+pub fn incompatible_message() -> String {
+    format!("{ATTACH_REJECTED}{REJECTED_INCOMPATIBLE}")
 }
 
 /// 연결 오류 문자열에서 서버의 거절 사유를 읽는다. 서버 거절이 아니면 `None`이다.

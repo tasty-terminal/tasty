@@ -38,7 +38,8 @@ pub struct ConnectionTarget {
 /// 뒤에 붙인다.
 fn connect_failure_message(error: anyhow::Error) -> String {
     if tasty_ipc::remote_link::is_incompatible(&error) {
-        return super::transport::incompatible_message(&error);
+        tracing::warn!("attach peer runs an incompatible version: {error:#}");
+        return super::transport::incompatible_message();
     }
     if tasty_ipc::remote_link::is_self_attach(&error) {
         return super::transport::self_attach_message(&error);
@@ -253,6 +254,28 @@ mod tests {
         let plain = closed.to_string();
         assert_eq!(connect_failure_message(closed), plain);
         assert!(!plain.contains(&expected), "{plain}");
+    }
+
+    /// Given 상대가 옛 판(v1 ACK·숫자 포트만 게시)이라 handshake가 비호환으로 끝난 연결, When 연결 오류
+    /// 문구를 만들면, Then 사유는 incompatible이고 라이브러리 문구(업데이트 권유 포함)는 붙지 않는다.
+    /// 이 문구가 run 결과·토스트 상세·`--into-gui --ssh` 둘째 JSON으로 그대로 나간다.
+    #[test]
+    fn an_incompatible_peer_names_only_the_incompatible_reason() {
+        use tasty_ipc::remote_link::{HandshakeError, LinkError, TooOldEvidence};
+        for evidence in [TooOldEvidence::V1Ack, TooOldEvidence::PortOnlyDiscovery] {
+            let error =
+                anyhow::Error::new(LinkError::from(HandshakeError::PeerTooOld { evidence }));
+            let library = error.to_string();
+            let message = connect_failure_message(error);
+            assert_eq!(
+                super::super::transport::attach_rejection_reason(&message),
+                Some(super::super::transport::REJECTED_INCOMPATIBLE),
+                "{message}"
+            );
+            assert_eq!(message, super::super::transport::incompatible_message());
+            assert!(!message.contains(&library), "{message}");
+            assert!(!message.contains("update"), "{message}");
+        }
     }
 
     /// handshake가 상대를 이 인스턴스 자신으로 판정하면 연결 오류가 self_attach 거절 사유를 싣는다.
