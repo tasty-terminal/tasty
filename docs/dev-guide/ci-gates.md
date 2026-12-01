@@ -862,16 +862,28 @@ cargo clippy --workspace --all-targets \
 
 ### gui 단위 단계의 Xvfb
 
-`check-linux-gui`의 `cargo test (linux, gui, unit)` 단계는 `env -u WAYLAND_DISPLAY xvfb-run -a
+`check-linux-gui`의 `run cargo GUI checks (Linux)` 단계는 `env -u WAYLAND_DISPLAY xvfb-run -a
 -e "$RUNNER_TEMP/xvfb-gui-unit.log" --server-args="-screen 0 1920x1080x24 -noreset"` 안에서
-`cargo test --workspace --lib --bins --locked --no-fail-fast`를 실행한다. gui 조합의 단위 시험 중
+`cargo test --workspace --lib --bins --locked --no-fail-fast`를 실행한다. Cargo가 첫 단위 시험
+실행을 알리면 같은 캐시에서 workspace Clippy를 시작한다. 그 알림 전에 단위 명령이 끝나면
+종료를 확인한 뒤 Clippy를 실행한다. 한 단계가 두 프로세스 그룹을 소유한다. Linux 조정기가
+부모를 잃은 하위 프로세스를 상속받아 회수하며, 다른 그룹이나 세션으로 나온 자식은 직접
+상속받은 것이 확인된 경우에만 pidfd로 종료한다. 상속받은 자식이 스스로 종료하면 검사 중에도
+회수한다.
+뒤의 `cargo clippy (linux, gui)`와 `cargo test (linux, gui, unit)` 단계에 각 명령의
+원본 출력과 종료 상태를 따로 표시한다. 이 두 결과 단계의 Jobs API 시간은 로그를 표시한 구간이다.
+명령 소요는 `run cargo GUI checks (Linux)` 로그에서 `[ci-gui] start=<명령>`부터
+`[ci-gui] end=<명령> rc=<코드>`까지의 `monotonic` 차로 읽는다. `clippy_ready=unit_execution`의
+시각부터 단위 명령 종료까지와 Clippy 구간의 교집합이 시험 실행과 Clippy의 중첩이다.
+`clippy_ready=unit_exit`이면 중첩은 0이다. 조정기는 회수를 마친 뒤 이 시각을 출력한다.
+gui 조합의 단위 시험 중
 `src/x11_test_loop.rs`의 `x11_event_loop()`로 winit `EventLoop`를 X11로 만드는 시험이 디스플레이를 쓴다.
 `app::auto_attach`(`test_rig`를 쓰는 `row_use`·`row_connect`·`reconnect_window` 시험),
 `app::attach_client`의 `pending_failure_tests`, `app::journal::commands`의 `font_notice`,
 `app::shutdown_machine`의 `capture_file_tests`·`settings_export_tests`·`plugin_file_shutdown_tests`다.
 `capture_file_tests`를 뺀 나머지는 같은 시험 바이너리를 자식 프로세스로 다시 실행하고 자식에서만 연결한다.
 디스플레이가 없으면 `XOpenDisplayFailed`로 실패한다. 러너에 `xvfb-run`이
-없으면 단계가 먼저 실패한다. 이 단계는 `continue-on-error`가 없는 차단 단계다.
+없으면 단위 명령이 실패한다. Clippy와 단위 시험은 각각 차단 검사다.
 
 - `-noreset`: 이 단계에서 시험 자식의 `XOpenDisplayFailed`가 간헐적으로 관측됐고 원인은 확정되지 않았다.
   자식 시험이 연결을 열고 닫아 클라이언트 수가 0이 되면 Xvfb는 기본값으로 서버를 리셋한다. 이 리셋을

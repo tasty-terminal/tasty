@@ -3189,7 +3189,8 @@ const SWALLOWABLE_STEPS: usize = 6;
 /// 세는 스텝 목록은 실패 메시지가 출력한다.
 /// 조건식을 계산하지 않아 앞선 실패 뒤 실행을 보장하지 않는다.
 /// 두 분류를 함께 대조하지만 수만으로 스텝 삭제와 조건 변경을 구별할 수는 없다.
-const PROTECTED_STEPS: usize = 15;
+/// Linux GUI의 두 위임 검사는 `linux_gui_checks_keep_both_blocking_results`가 따로 판정한다.
+const PROTECTED_STEPS: usize = 13;
 
 fn workflow_texts() -> Vec<(String, String)> {
     let root = repo_root();
@@ -3333,6 +3334,76 @@ fn missing_gallery_checks(file: &str, yaml: &str) -> Vec<&'static str> {
 fn linux_gallery_keeps_its_package_checks_blocking() {
     let missing = missing_gallery_checks(GALLERY_WORKFLOW, &gallery_workflow());
     assert!(missing.is_empty(), "Linux 갤러리 검사 누락: {missing:?}");
+}
+
+fn linux_gui_results_are_blocking(yaml: &str) -> bool {
+    let (jobs, errors) = parse(GALLERY_WORKFLOW, yaml);
+    assert!(errors.is_empty(), "워크플로 판독 실패: {errors:?}");
+    let Some(job) = jobs.iter().find(|job| job.name == "check-linux-gui") else {
+        return false;
+    };
+    let gated = |step| {
+        step_conditions(GALLERY_WORKFLOW, step).is_ok_and(|cond| {
+            cond.if_expr.as_deref() == Some(PREPARE_SUCCESS) && cond.continue_on_error != Some(true)
+        })
+    };
+    let Some(owner) = job.steps.iter().position(|step| {
+        gated(step)
+            && scalar(GALLERY_WORKFLOW, &step.fields, "id")
+                .is_ok_and(|id| id.as_deref() == Some("gui-checks"))
+            && scalar(GALLERY_WORKFLOW, &step.fields, "run").is_ok_and(|run| {
+                run.as_deref() == Some("exec python3 scripts/ci-linux-gui-checks.py")
+            })
+    }) else {
+        return false;
+    };
+    [
+        ("cargo clippy (linux, gui)", "clippy"),
+        ("cargo test (linux, gui, unit)", "unit"),
+    ]
+    .into_iter()
+    .all(|(label, command)| {
+        let output = format!("CHECK_RC: ${{{{ steps.gui-checks.outputs.{command}_rc }}}}");
+        let log = format!(r#"cat "$RUNNER_TEMP/gui-{command}.log""#);
+        job.steps[owner + 1..].iter().any(|step| {
+            gated(step)
+                && scalar(GALLERY_WORKFLOW, &step.fields, "name")
+                    .is_ok_and(|name| name.as_deref() == Some(label))
+                && step.fields.iter().any(|field| {
+                    field.key == "env"
+                        && field.children.iter().any(|(_, line)| line.trim() == output)
+                })
+                && step.fields.iter().any(|field| {
+                    field.key == "run"
+                        && field.children.iter().any(|(_, line)| line.trim() == log)
+                        && field
+                            .children
+                            .last()
+                            .is_some_and(|(_, line)| line.trim() == r#"test "$CHECK_RC" = 0"#)
+                })
+        })
+    })
+}
+
+#[test]
+fn linux_gui_checks_keep_both_blocking_results() {
+    let yaml = gallery_workflow();
+    assert!(linux_gui_results_are_blocking(&yaml));
+    for (from, to) in [
+        ("id: gui-checks", "id: unused"),
+        ("outputs.clippy_rc", "outputs.unit_rc"),
+        ("outputs.unit_rc", "outputs.clippy_rc"),
+        ("cat \"$RUNNER_TEMP/gui-unit.log\"", "echo unit"),
+        ("test \"$CHECK_RC\" = 0", "true"),
+        (
+            "- name: cargo test (linux, gui, unit)\n        if:",
+            "- name: cargo test (linux, gui, unit)\n        continue-on-error: true\n        if:",
+        ),
+    ] {
+        let changed = yaml.replacen(from, to, 1);
+        assert_ne!(changed, yaml);
+        assert!(!linux_gui_results_are_blocking(&changed), "{from}");
+    }
 }
 
 fn gallery_job_fixture(job: &str, labels: &str, commands: &[&str]) -> String {

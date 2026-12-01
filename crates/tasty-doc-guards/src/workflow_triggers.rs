@@ -657,8 +657,9 @@ pub fn automatic_job_cargo_tests(
         .collect())
 }
 
-/// 자동 잡의 실행 가능한 스텝에서 Cargo 시험 호출의 인자를 읽는다.
+/// 자동 잡의 실행 가능한 스텝에서 직접 호출하는 Cargo 시험의 인자를 읽는다.
 /// 트리거는 호출자가 확인한다. 조건식에서 리터럴 false와 수동 전용 표지를 제외한다.
+/// 스크립트에 위임한 검사는 스크립트 결선을 따로 검증한다.
 pub fn automatic_cargo_test_tails(file: &str, yaml: &str) -> Result<Vec<String>, Vec<String>> {
     Ok(automatic_jobs_with_steps(file, yaml)?
         .flat_map(|job| cargo_test_tails_in_job(&job))
@@ -1413,7 +1414,7 @@ mod shared_reader_tests {
     }
 
     #[test]
-    fn crossplatform_workflow_keeps_its_direct_and_xvfb_cargo_calls() {
+    fn crossplatform_workflow_keeps_its_direct_cargo_calls() {
         let file = "crossplatform-check.yml";
         let yaml = std::fs::read_to_string(crate::repo_root().join(".github/workflows").join(file))
             .expect("read workflow");
@@ -1425,7 +1426,7 @@ mod shared_reader_tests {
                 "-p tasty-shm -p tasty-doc-guards --locked --no-fail-fast",
                 "--workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast",
                 "-p tasty-gallery --no-default-features --locked --no-fail-fast",
-                "--workspace --lib --bins --locked --no-fail-fast",
+                // The delegated GUI unit is tested by linux_gui_keeps_the_delegated_test_and_clippy.
                 "--workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact",
             ]
         );

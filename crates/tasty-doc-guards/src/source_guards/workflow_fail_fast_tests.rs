@@ -2,6 +2,173 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
+const CROSS_CHECK: &str = "crossplatform-check.yml";
+const GUI_COORDINATOR: &str = "scripts/ci-linux-gui-checks.py";
+
+fn gui_coordinator_calls(yaml: &str) -> usize {
+    let (jobs, errors) = crate::workflow_yaml::parse(CROSS_CHECK, yaml);
+    assert!(errors.is_empty(), "{errors:?}");
+    let call = format!("exec python3 {GUI_COORDINATOR}");
+    jobs.iter()
+        .filter(|job| job.name == "check-linux-gui")
+        .flat_map(|job| &job.steps)
+        .filter(|step| {
+            crate::workflow_yaml::scalar(CROSS_CHECK, &step.fields, "run")
+                .is_ok_and(|body| body.as_deref() == Some(call.as_str()))
+        })
+        .count()
+}
+
+#[test]
+fn linux_gui_keeps_the_delegated_test_and_clippy() {
+    let root = repo_root();
+    let yaml = std::fs::read_to_string(root.join(WORKFLOW_DIR).join(CROSS_CHECK)).unwrap();
+    assert_eq!(gui_coordinator_calls(&yaml), 1);
+    assert_eq!(
+        gui_coordinator_calls(&yaml.replace(GUI_COORDINATOR, "other.py")),
+        0
+    );
+    #[cfg(target_os = "linux")]
+    check_delegated_gui_execution(&root);
+}
+
+#[cfg(target_os = "linux")]
+fn check_gui_process_argv(script: &str) -> Result<(), String> {
+    use crate::temp_scratch::Scratch;
+    use std::process::Command;
+
+    let scratch = Scratch::new("linux-gui-argv");
+    let path = scratch.path().join("coordinator.py");
+    std::fs::write(&path, script).unwrap();
+    // Run the coordinator with a stand-in at Popen. Compare the actual argv
+    // there, including the executable and any arguments added before launch.
+    let result = Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            r#"
+from pathlib import Path
+from inspect import signature
+import os
+import runpy
+import subprocess
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
+
+directory = Path(os.environ["RUNNER_TEMP"])
+expected = [
+    [
+        "env", "-u", "WAYLAND_DISPLAY", "xvfb-run", "-a", "-e",
+        str(directory / "xvfb-gui-unit.log"),
+        "--server-args=-screen 0 1920x1080x24 -noreset",
+        "cargo", "test", "--workspace", "--lib", "--bins", "--locked", "--no-fail-fast",
+    ],
+    ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"],
+]
+argv = []
+spawn_signature = signature(subprocess.Popen)
+
+def capture(*args, **kwargs):
+    launch = spawn_signature.bind(*args, **kwargs).arguments
+    command = launch["args"]
+    if launch.get("executable") not in (None, command[0]) or launch.get("shell"):
+        raise SystemExit(f"GUI checks redirected {command!r} to {launch.get('executable')!r}")
+    argv.append(list(command))
+    launch["stdout"].write(b"     Running unittests src/lib.rs (fixture)\n")
+    launch["stdout"].flush()
+    # The stand-ins do not represent real process IDs.
+    return SimpleNamespace(pid=-len(argv), wait=lambda: 0)
+
+exited = SimpleNamespace(si_code=os.CLD_EXITED, si_status=0)
+def waitid_calls():
+    yield None
+    while True:
+        yield exited
+
+with (
+    patch("subprocess.Popen", side_effect=capture),
+    patch("os.waitid", side_effect=waitid_calls()),
+    patch("os.waitpid", side_effect=ChildProcessError),
+    patch("ctypes.CDLL", return_value=SimpleNamespace(prctl=lambda *_: 0)),
+    patch("os.pidfd_open", side_effect=lambda _: os.open(os.devnull, os.O_RDONLY), create=True),
+    patch("signal.pidfd_send_signal", create=True),
+):
+    try:
+        runpy.run_path(sys.argv[1], run_name="__main__")
+    except SystemExit as error:
+        if not isinstance(error.code, int):
+            raise
+        rc = error.code
+    else:
+        rc = None
+if rc != 0 or argv != expected:
+    raise SystemExit(f"GUI checks exited {rc}; got {argv!r}; expected {expected!r}")
+"#,
+        ])
+        .arg(path)
+        .env("RUNNER_TEMP", scratch.path())
+        .env("GITHUB_OUTPUT", scratch.path().join("outputs"))
+        .output()
+        .expect("python3 실행");
+    if result.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&result.stderr).into_owned())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn check_delegated_gui_execution(root: &Path) {
+    let script = std::fs::read_to_string(root.join(GUI_COORDINATOR)).unwrap();
+    check_gui_process_argv(&script).unwrap();
+    assert_eq!(scanned_workflows()[CROSS_CHECK] + 1, 6);
+    for (label, original, replacement) in [
+        (
+            "compile-only",
+            "\"--no-fail-fast\",",
+            "\"--no-fail-fast\", \"--no-run\",",
+        ),
+        ("drop unit argument", "\"--bins\", ", ""),
+        ("drop Clippy argument", "\"--all-targets\", ", ""),
+        (
+            "skip unit",
+            r#"launch(processes, "unit", unit_command, directory)"#,
+            "return 0",
+        ),
+        (
+            "skip Clippy",
+            r#"launch(processes, "clippy", CLIPPY, directory)"#,
+            "pass",
+        ),
+        (
+            "bypass Cargo in the launcher",
+            "command, stdout=log",
+            "[\"true\"], stdout=log",
+        ),
+        (
+            "override the executable",
+            "command, stdout=log",
+            "command, executable=\"true\", stdout=log",
+        ),
+        (
+            "override the executable positionally",
+            "command, stdout=log",
+            "command, -1, \"/bin/true\", stdout=log",
+        ),
+        (
+            "bypass the entry point",
+            "raise SystemExit(main())",
+            "raise SystemExit(0)",
+        ),
+    ] {
+        assert!(script.contains(original), "{label}: {original}");
+        let error =
+            check_gui_process_argv(&script.replacen(original, replacement, 1)).expect_err(label);
+        assert!(error.contains("GUI checks "), "{label}: {error}");
+    }
+}
+
 #[test]
 fn every_workflow_step_that_runs_tests_uses_no_fail_fast() {
     let dir = repo_root().join(WORKFLOW_DIR);

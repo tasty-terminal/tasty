@@ -278,12 +278,6 @@ jobs:
       - name: stage official plugins
         run: bash scripts/stage-dev-plugins.sh --profile debug
 
-      # Linux에서만 컴파일되는 gui 코드는 Windows와 headless Clippy 어디에도 보이지 않는다.
-      # 기본 feature로 같은 기준(-D warnings)을 적용한다. 컴파일 검사이며 시험은 실행하지 않는다.
-      - name: cargo clippy (linux, gui)
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
       # 갤러리는 wgpu를 직접 쓴다. 패키지를 지목해 본체 GUI가 켜는 의존 feature 없이도 검사한다.
       - name: cargo check (linux, gallery)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
@@ -306,22 +300,29 @@ jobs:
         shell: bash
         run: cargo test -p tasty-gallery --no-default-features --locked --no-fail-fast
 
-      # Linux의 GUI 개발 빌드를 컴파일하고 단위 테스트를 실행한다.
-      # release 검사와는 debug_assertions 조건이 다르며 통합 테스트는 포함하지 않는다.
-      # 앞 스텝이 실패해도 이 조합의 결과를 얻기 위해 !cancelled()를 사용한다.
-      # gui 조합의 단위 시험 중 winit EventLoop를 X11로 만드는 시험(src/x11_test_loop.rs를 쓰는 시험)은
-      # 디스플레이가 없으면 XOpenDisplayFailed로 실패하므로 스텝 전체를 Xvfb 안에서 실행한다.
-      # 이 스텝에서 간헐적인 XOpenDisplayFailed가 관측됐고 원인은 아직 확정되지 않았다.
-      # 시험 자식이 연결을 열고 닫아 클라이언트 수가 0이 될 때의 서버 리셋을 후보에서 지우려고 -noreset을 쓰고,
-      # 연결 실패를 서버 쪽에서도 읽을 수 있게 Xvfb 출력을 -e 파일에 남긴다(아래 xvfb 진단 스텝이 출력).
-      # 기준과 확인 절차는 docs/dev-guide/ci-gates.md의 gui 단위 단계 절에 있다.
+      # 한 단계가 두 프로세스 그룹을 소유한다. 첫 단위 시험 실행이 보인 뒤에 Clippy를 시작한다.
+      - name: run cargo GUI checks (Linux)
+        id: gui-checks
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: exec python3 scripts/ci-linux-gui-checks.py
+
+      - name: cargo clippy (linux, gui)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          CHECK_RC: ${{ steps.gui-checks.outputs.clippy_rc }}
+        run: |
+          cat "$RUNNER_TEMP/gui-clippy.log"
+          printf 'Clippy exit status: %s\n' "${CHECK_RC:-unavailable}"
+          test "$CHECK_RC" = 0
+
       - name: cargo test (linux, gui, unit)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          CHECK_RC: ${{ steps.gui-checks.outputs.unit_rc }}
         run: |
-          command -v xvfb-run || { echo "이 러너에 xvfb-run이 없어 gui 단위 시험을 실행할 수 없습니다."; exit 1; }
-          env -u WAYLAND_DISPLAY xvfb-run -a -e "$RUNNER_TEMP/xvfb-gui-unit.log" \
-            --server-args="-screen 0 1920x1080x24 -noreset" \
-            cargo test --workspace --lib --bins --locked --no-fail-fast
+          cat "$RUNNER_TEMP/gui-unit.log"
+          printf 'GUI unit exit status: %s\n' "${CHECK_RC:-unavailable}"
+          test "$CHECK_RC" = 0
 
       # 위 gui 단위 스텝의 Xvfb 출력을 거르지 않고 전부 출력한다(xauth 오류도 이 파일에 들어간다).
       # xvfb-run이 끝나면 서버도 끝나므로 서버 상태 대신 xvfb-run 판과 로그를 남긴다.
