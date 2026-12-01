@@ -389,6 +389,7 @@ impl TcpIpcServer {
     /// 새로 기록된 완료 로그를 부팅 정리가 지울 수 있다.
     /// 홈을 모르거나 포트 파일이 데이터 루트 밖이면 로그 정리는 건너뛴다.
     ///
+    /// 레코드와 숫자 포트 파일은 숫자 포트 파일의 게시 잠금 하나 아래서 차례로 쓴다.
     /// 레코드를 숫자 포트 파일보다 먼저 쓴다. 새 dialer는 레코드를 먼저 보고 없을 때만 숫자를 보므로,
     /// 숫자만 보이는 틈을 만들지 않는다. 레코드를 쓰지 못하면 경고만 남기고 숫자 포트로 계속 뜬다.
     /// 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로 이미 쓴 레코드를 지우고 오류를 돌려준다.
@@ -399,15 +400,17 @@ impl TcpIpcServer {
         identity: Option<InstanceIdentity>,
     ) -> Result<Addresses> {
         Self::clear_notify_then_publish(notify_dir, || {
-            let record =
-                identity.and_then(|identity| publish_record(identity, port, custom_port_file));
-            match port_file::publish_port_file_to(port, custom_port_file) {
-                Ok(publication) => Ok(Addresses {
+            // 레코드는 숫자 포트 파일의 게시 잠금 안에서 쓴다. 같은 포트 파일 경로를 쓰는 두 인스턴스가
+            // 레코드와 숫자를 엇갈려 게시해 두 파일이 다른 인스턴스를 가리키지 않게 한다.
+            match port_file::publish_port_file_with(port, custom_port_file, || {
+                identity.and_then(|identity| publish_record(identity, port, custom_port_file))
+            }) {
+                Ok((publication, record)) => Ok(Addresses {
                     port: publication,
                     record,
                 }),
-                Err(error) => {
-                    retire_record(record);
+                Err((error, record)) => {
+                    retire_record(record.flatten());
                     Err(error)
                 }
             }

@@ -121,6 +121,31 @@ impl PortFilePublication {
 /// Publish only after a complete atomic replacement; unreadable originals are preserved.
 /// New Unix files are 0600. Existing metadata and live symlinks use the common replacement policy.
 pub fn publish_port_file_to(port: u16, custom_path: Option<&Path>) -> Result<PortFilePublication> {
+    publish_port_file_with(port, custom_path, || ())
+        .map(|(publication, ())| publication)
+        .map_err(|(error, _)| error)
+}
+
+/// [`publish_port_file_to`]와 같되, 포트 파일의 게시 잠금을 쥔 채 `before`를 실행한 뒤 숫자를 쓴다.
+/// 호스트는 `before`에서 옆 연결 레코드를 게시한다. 같은 포트 파일 경로를 쓰는 두 인스턴스의 게시가
+/// 이 잠금으로 줄을 서므로 레코드와 숫자 파일이 서로 다른 인스턴스를 가리킨 채 둘 다 성공하지 않는다.
+/// 실패하면 `before`를 실행했을 때 그 결과를 오류와 함께 돌려주어 부르는 쪽이 되돌린다.
+pub fn publish_port_file_with<T>(
+    port: u16,
+    custom_path: Option<&Path>,
+    before: impl FnOnce() -> T,
+) -> std::result::Result<(PortFilePublication, T), (anyhow::Error, Option<T>)> {
+    let prepared = prepare_publication(custom_path).map_err(|error| (error, None))?;
+    publish_observed(port, prepared, before)
+}
+
+struct PreparedPublication {
+    path: PathBuf,
+    target: PathBuf,
+    observed: tasty_utils::file_replace::Fingerprint,
+}
+
+fn prepare_publication(custom_path: Option<&Path>) -> Result<PreparedPublication> {
     use tasty_utils::file_replace::{self, Fingerprint};
     let path = custom_path
         .map(Path::to_path_buf)
@@ -137,20 +162,42 @@ pub fn publish_port_file_to(port: u16, custom_path: Option<&Path>) -> Result<Por
         Ok(_) => {}
     }
     let observed = Fingerprint::read(&target)?;
-    publish_observed(port, path, target, observed)
+    Ok(PreparedPublication {
+        path,
+        target,
+        observed,
+    })
 }
 
-fn publish_observed(
+fn publish_observed<T>(
     port: u16,
-    path: PathBuf,
-    target: PathBuf,
-    observed: tasty_utils::file_replace::Fingerprint,
-) -> Result<PortFilePublication> {
-    use tasty_utils::file_replace::{self, Fingerprint, Options};
-    let _lock = file_replace::lock(&path)?;
-    if file_replace::resolve_link(&path)? != target || Fingerprint::read(&target)? != observed {
-        anyhow::bail!("port file changed while preparing publication");
+    prepared: PreparedPublication,
+    before: impl FnOnce() -> T,
+) -> std::result::Result<(PortFilePublication, T), (anyhow::Error, Option<T>)> {
+    use tasty_utils::file_replace::{self, Fingerprint};
+    let PreparedPublication {
+        path,
+        target,
+        observed,
+    } = prepared;
+    let locked = (|| -> Result<_> {
+        let lock = file_replace::lock(&path)?;
+        if file_replace::resolve_link(&path)? != target || Fingerprint::read(&target)? != observed {
+            anyhow::bail!("port file changed while preparing publication");
+        }
+        Ok(lock)
+    })();
+    let _lock = locked.map_err(|error| (error, None))?;
+    let done = before();
+    match write_locked(port, path, target) {
+        Ok(publication) => Ok((publication, done)),
+        Err(error) => Err((error, Some(done))),
     }
+}
+
+/// 게시 잠금을 쥔 채 숫자를 쓰고 정리용 신원을 잡는다.
+fn write_locked(port: u16, path: PathBuf, target: PathBuf) -> Result<PortFilePublication> {
+    use tasty_utils::file_replace::{self, Options};
     let bytes = port.to_string();
     file_replace::replace_with(
         &path,

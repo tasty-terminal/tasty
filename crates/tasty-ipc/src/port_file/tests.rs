@@ -96,7 +96,14 @@ fn edit_after_observation_does_not_get_overwritten() {
     let target = file_replace::resolve_link(&path).unwrap();
     let observed = Fingerprint::read(&target).unwrap();
     fs::write(&path, b"4243").unwrap();
-    assert!(publish_observed(4244, path.clone(), target, observed).is_err());
+    let prepared = PreparedPublication {
+        path: path.clone(),
+        target,
+        observed,
+    };
+    let mut ran = false;
+    assert!(publish_observed(4244, prepared, || ran = true).is_err());
+    assert!(!ran, "nothing runs under a publication that was refused");
     assert_eq!(fs::read(path).unwrap(), b"4243");
 }
 
@@ -212,4 +219,29 @@ fn publication_generation_nonregular_replacement_is_preserved_without_opening_it
     );
     use std::os::unix::fs::FileTypeExt;
     assert!(fs::symlink_metadata(&path).unwrap().file_type().is_fifo());
+}
+
+/// Given 같은 포트 파일 경로, When `publish_port_file_with`가 `before`(호스트의 레코드 게시)를 실행하는
+/// 동안, Then 그 경로의 게시 잠금은 이미 잡혀 있어 다른 게시자가 끼어들 수 없고, 숫자는 그 뒤에 쓰인다.
+#[test]
+fn the_record_step_runs_under_the_port_publication_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tasty.port");
+    let (publication, held) = publish_port_file_with(4242, Some(&path), || {
+        let other = tasty_utils::file_replace::try_lock(&path).unwrap();
+        let held = other.is_none();
+        drop(other);
+        (held, path.exists())
+    })
+    .map_err(|(error, _)| error)
+    .unwrap();
+    assert_eq!(held, (true, false), "(lock held, port written yet)");
+    assert_eq!(fs::read(&path).unwrap(), b"4242");
+    assert!(cleanup_after_release(&publication));
+    // 대조: 게시가 끝난 뒤에는 잠금이 풀려 있다.
+    assert!(
+        tasty_utils::file_replace::try_lock(&path)
+            .unwrap()
+            .is_some()
+    );
 }
