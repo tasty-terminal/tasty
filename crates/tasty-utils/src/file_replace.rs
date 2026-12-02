@@ -251,7 +251,7 @@ fn open_lock_file(path: &Path) -> io::Result<File> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let target = parent.canonicalize()?.join(
+    let target = crate::path_resolve::canonical(parent)?.join(
         target
             .file_name()
             .ok_or_else(|| io::Error::other("file has no name"))?,
