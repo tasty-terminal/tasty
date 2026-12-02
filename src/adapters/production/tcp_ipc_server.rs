@@ -411,19 +411,27 @@ impl TcpIpcServer {
                 port,
                 custom_port_file,
                 || {
+                    let publish = record_path.as_deref().is_some_and(|path| {
+                        custom_port_file.is_none() || custom_parent_stays(path)
+                    });
                     let aside = match &record_path {
-                        Some(path) => Some(RecordAside::take(path).map_err(|error| {
-                            anyhow::anyhow!(
-                                "the previous connection record at {} could not be set aside: {error}",
-                                path.display()
-                            )
-                        })?),
+                        Some(path) => match RecordAside::take(path) {
+                            Ok(aside) => Some(aside),
+                            // 게시하지 않을 레코드는 옮겨 둘 이전 레코드가 없으면(끊어진 링크 등 레코드로
+                            // 다루지 않는 자리 포함) 그 잠금을 열지 못해도 숫자 포트만으로 뜬다(사용자 지정
+                            // 폴더의 경고 + 숫자 포트).
+                            Err(_) if !publish && no_record_to_set_aside(path) => None,
+                            Err(error) => {
+                                return Err(anyhow::anyhow!(
+                                    "the previous connection record at {} could not be set aside: {error}",
+                                    path.display()
+                                ));
+                            }
+                        },
                         None => None,
                     };
                     let record = match (identity, &record_path) {
-                        (Some(identity), Some(path))
-                            if custom_port_file.is_none() || custom_parent_stays(path) =>
-                        {
+                        (Some(identity), Some(path)) if publish => {
                             publish_record(identity, port, path)
                         }
                         _ => None,
@@ -2137,6 +2145,82 @@ mod notify_cleanup_tests {
         }
     }
 
+    /// Given 남에게 열린(0755) 사용자 지정 폴더에 레코드 게시 잠금 경로가 폴더로 남아 있고 이전 레코드는
+    /// 없을 때, When 시작하면, Then 그 잠금을 열지 못해도 레코드 없이 숫자 포트로 뜬다(경고 + 숫자 포트).
+    /// 대조: 옮겨 둘 이전 레코드가 남아 있으면 잠금 없이 옮기지 못하므로 시작이 실패하고 둘 다 그대로다.
+    #[cfg(unix)]
+    #[test]
+    fn an_open_custom_folder_whose_record_lock_cannot_open_still_publishes_the_port() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("open");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.join("tasty.port");
+        let record = tasty_ipc::connection_record::record_path_for(&path);
+        let mut lock = dir
+            .canonicalize()
+            .unwrap()
+            .join(record.file_name().unwrap())
+            .into_os_string();
+        lock.push(".lock");
+        std::fs::create_dir(&lock).unwrap();
+        let published = TcpIpcServer::clear_notify_then_publish_port(
+            None,
+            4242,
+            Some(&path),
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("the numeric port is published");
+        assert!(published.record.is_none());
+        assert!(!record.exists());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777,
+            0o755
+        );
+
+        std::fs::write(&record, b"previous").unwrap();
+        assert!(
+            TcpIpcServer::clear_notify_then_publish_port(
+                None,
+                4243,
+                Some(&path),
+                InstanceIdentity::issue().ok(),
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&record).unwrap(), b"previous");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+    }
+
+    /// Given 남에게 열린(0755) 사용자 지정 폴더의 레코드 자리가 끊어진 링크일 때, When 시작하면, Then 레코드
+    /// 게시 잠금을 열지 못해도(링크 대상의 폴더가 없다) 레코드로 다루지 않는 자리라 숫자 포트로 뜨고 링크는
+    /// 그대로다(경고 + 숫자 포트).
+    #[cfg(unix)]
+    #[test]
+    fn an_open_custom_folder_whose_record_is_a_broken_link_still_publishes_the_port() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("open");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.join("tasty.port");
+        let record = tasty_ipc::connection_record::record_path_for(&path);
+        let gone = tmp.path().join("gone").join("record");
+        std::os::unix::fs::symlink(&gone, &record).unwrap();
+        let published = TcpIpcServer::clear_notify_then_publish_port(
+            None,
+            4242,
+            Some(&path),
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("the numeric port is published");
+        assert!(published.record.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        assert_eq!(std::fs::read_link(&record).unwrap(), gone);
+    }
+
     /// 기본(Tasty 관리) 경로는 지금처럼 게시가 부모 폴더를 0700으로 둔다.
     #[cfg(unix)]
     #[test]
@@ -2222,6 +2306,15 @@ fn custom_parent_stays(record: &std::path::Path) -> bool {
             tracing::warn!(path = %record.display(), %error, "connection record not published: the folder of the custom port file could not be checked");
             false
         }
+    }
+}
+
+/// `path`에 옮겨 둘 이전 레코드가 없는지. 일반 파일이 아닌 자리(링크·끊어진 링크·폴더)는
+/// `RecordAside::take`와 레코드 읽기가 레코드로 다루지 않으므로 없는 것으로 본다.
+fn no_record_to_set_aside(path: &std::path::Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => !meta.file_type().is_file(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
