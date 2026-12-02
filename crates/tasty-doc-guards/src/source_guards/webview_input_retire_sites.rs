@@ -85,6 +85,12 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
         "webviews.retain(|&sid,_|keep(sid));for&sidin&dropped{bridge.retire_view(sid);give.forget(sid);}",
         "지운 view 의 항목 지움",
     );
+    // 옮긴 헬퍼 안에서도 WebView 를 실제로 지우는 곳은 위 정리를 거치는 retain 하나다.
+    assert_eq!(
+        rejected.matches("webviews.retain(").count() + rejected.matches("webviews.remove(").count(),
+        1,
+        "닫힌 surface 의 view 를 정리 없이 지우는 새 자리가 생겼다"
+    );
     let removals: usize = [rel, release]
         .iter()
         .map(|file| {
