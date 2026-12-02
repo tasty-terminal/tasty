@@ -112,6 +112,17 @@ mod unix {
         );
     }
 
+    /// OS에 그대로 넘기는 경로는 `~`를 펴지 않고 실행 폴더 아래 이름으로 본다. 그 밖은 `resolve_path`와 같다.
+    #[test]
+    fn an_os_path_keeps_its_tilde_as_a_name() {
+        let _s = Scope::new(LaunchDir::Known(d()), Some(PathBuf::from("/home/u")));
+        assert_eq!(resolve_os_path("~"), Ok(d().join("~")));
+        assert_eq!(resolve_os_path("~/x"), Ok(d().join("~/x")));
+        assert_eq!(resolve_os_path("./x"), Ok(d().join("x")));
+        assert_eq!(resolve_os_path("/a/./b"), Ok(PathBuf::from("/a/b")));
+        assert_eq!(resolve_os_path(""), Err(PathResolveError::Empty));
+    }
+
     /// `~` 뒤 구분자가 여럿이어도 홈 기준을 잃지 않는다.
     #[test]
     fn repeated_separators_after_tilde_stay_under_home() {

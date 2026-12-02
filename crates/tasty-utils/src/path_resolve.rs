@@ -4,8 +4,11 @@
 //! 보지 않은 어휘적 절대 경로라, 같은 입력은 언제 어디서 불러도 같은 값(또는 같은 오류)이 된다.
 //! 존재·종류 검사와 [`canonical`]은 그 뒤의 별도 단계다.
 
+mod real;
 #[cfg(any(windows, test))]
 mod windows;
+
+pub use real::{real_location, same_location};
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -154,13 +157,27 @@ impl std::error::Error for PathResolveError {}
 
 /// 파일·폴더 경로를 실행 폴더 기준으로 푼다. 구분자가 없는 이름도 실행 폴더 기준이다.
 pub fn resolve_path(raw: &str) -> Result<PathBuf, PathResolveError> {
-    resolve_in(raw, &launch_dir())
+    resolve_in(raw, &launch_dir(), Tilde::Expand)
+}
+
+/// OS에 문자열 그대로 넘겨 쓰는 경로(호스트의 `--port-file`처럼 `~`를 펴지 않고 여는 값)를 그 사용과 같은
+/// 기준으로 푼다. [`resolve_path`]와 같되 `~`를 펴지 않고 일반 이름으로 본다. 판정하는 곳이 `~`를 펴면 OS가
+/// 여는 파일과 다른 경로를 판정하게 된다.
+pub fn resolve_os_path(raw: &str) -> Result<PathBuf, PathResolveError> {
+    resolve_in(raw, &launch_dir(), Tilde::Keep)
+}
+
+/// `~`·`~/x`를 OS 홈으로 펴는지.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tilde {
+    Expand,
+    Keep,
 }
 
 /// [`resolve_path`]와 같은 규칙에 기준만 호출자가 준다. `base`가 상대면 먼저 실행 폴더 기준으로 푼다.
 pub fn resolve_path_against(raw: &str, base: &Path) -> Result<PathBuf, PathResolveError> {
     let base = base_against_launch_dir(base)?;
-    resolve_in(raw, &LaunchDir::Known(base))
+    resolve_in(raw, &LaunchDir::Known(base), Tilde::Expand)
 }
 
 fn base_against_launch_dir(base: &Path) -> Result<PathBuf, PathResolveError> {
@@ -168,7 +185,7 @@ fn base_against_launch_dir(base: &Path) -> Result<PathBuf, PathResolveError> {
     resolve_path(text)
 }
 
-fn resolve_in(raw: &str, base: &LaunchDir) -> Result<PathBuf, PathResolveError> {
+fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, PathResolveError> {
     if raw.is_empty() {
         return Err(PathResolveError::Empty);
     }
@@ -178,7 +195,7 @@ fn resolve_in(raw: &str, base: &LaunchDir) -> Result<PathBuf, PathResolveError> 
     if is_url(raw) {
         return Err(PathResolveError::NotLocalPath);
     }
-    if let Some(rest) = tilde_rest(raw) {
+    if let Some(rest) = tilde_rest(raw).filter(|_| tilde == Tilde::Expand) {
         // 상대 홈(HOME=relhome)은 고정 기준이 아니므로 홈을 모르는 것과 같이 다룬다.
         let home = os_home()
             .filter(|home| home.is_absolute())
@@ -282,7 +299,7 @@ fn command_in(raw: &str, base: &LaunchDir) -> Result<CommandTarget, PathResolveE
     if is_bare_name(raw) {
         return Ok(CommandTarget::Search(raw.to_owned()));
     }
-    resolve_in(raw, base).map(CommandTarget::Path)
+    resolve_in(raw, base, Tilde::Expand).map(CommandTarget::Path)
 }
 
 /// 구분자가 없는 실행 명령 이름인지. 파일시스템을 보지 않는다.
