@@ -644,7 +644,7 @@ mod webview_input_retire_sites;
 #[cfg(test)]
 mod webview_key_give_site;
 
-/// Linux 엇나간 키의 keycode 표는 창의 누름 장부 안 색인 하나다.
+/// Linux 엇나간 키의 keycode 표는 창의 누름 장부 안 색인 하나다. Windows·macOS 의 host 결과도 장부의 view 색인에 적는다.
 #[cfg(test)]
 mod stray_keys_live_in_the_press_book;
 
