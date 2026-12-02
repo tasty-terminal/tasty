@@ -648,6 +648,10 @@ mod webview_key_give_site;
 #[cfg(test)]
 mod stray_keys_live_in_the_press_book;
 
+/// Linux 누름 장부의 App 호출 자리(창 입구 귀속·펌프 앞 표본·폴링 깨우기·빈 창 닫기)와 순서.
+#[cfg(test)]
+mod press_book_app_sites;
+
 /// 보류 검사는 창 입력 맨 앞 한 자리다.
 #[cfg(test)]
 mod window_input_hold_order;
