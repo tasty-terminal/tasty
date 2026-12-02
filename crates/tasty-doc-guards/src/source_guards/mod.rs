@@ -644,6 +644,10 @@ mod webview_input_retire_sites;
 #[cfg(test)]
 mod webview_key_give_site;
 
+/// Linux 엇나간 키의 keycode 표는 창의 누름 장부 안 색인 하나다.
+#[cfg(test)]
+mod stray_keys_live_in_the_press_book;
+
 /// 보류 검사는 창 입력 맨 앞 한 자리다.
 #[cfg(test)]
 mod window_input_hold_order;
