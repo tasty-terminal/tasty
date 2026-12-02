@@ -232,8 +232,12 @@ pub enum PathResolveError {
     HomeUnavailable,
     /// Windows `\a`·`/a`(MSYS 드라이브 형식 제외).
     RootRelative,
-    /// Windows `C:a`.
-    DriveRelative,
+    /// Windows 드라이브 상대(`C:a`)인데 이 프로세스가 그 드라이브의 고정 폴더를 모른다(표 칸을 읽지
+    /// 못함, 플러그인 프로세스의 다른 드라이브).
+    DriveDirUnavailable {
+        drive: char,
+        why: String,
+    },
 }
 
 impl fmt::Display for PathResolveError {
@@ -250,8 +254,11 @@ impl fmt::Display for PathResolveError {
             Self::RootRelative => {
                 f.write_str("a path rooted without a drive depends on the current drive")
             }
-            Self::DriveRelative => {
-                f.write_str("a drive-relative path depends on that drive's current directory")
+            Self::DriveDirUnavailable { drive, why } => {
+                write!(
+                    f,
+                    "the current directory of drive {drive}: is unknown: {why}"
+                )
             }
         }
     }
@@ -314,17 +321,19 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
     {
         // 유니코드로 표현할 수 없는 실행 폴더(짝 없는 서로게이트)를 손실 변환하면 다른 폴더가 된다.
         // 그 폴더를 기준으로 하는 상대 입력은 실행 폴더가 없을 때와 같이 실패한다. 절대 입력은 영향이 없다.
-        let base = match base {
+        let dir = match base {
             LaunchDir::Known(dir) => dir
                 .to_str()
                 .map(str::to_owned)
                 .ok_or_else(|| "launch directory is not valid Unicode".to_owned()),
             LaunchDir::Unavailable(why) => Err(why.clone()),
         };
-        let base = windows::Base {
-            dir: base.as_deref().map_err(String::as_str),
+        let drive = |letter: char| drive_dir(letter, base, dir.as_deref().map_err(String::as_str));
+        let rules = windows::Base {
+            dir: dir.as_deref().map_err(String::as_str),
+            drive: &drive,
         };
-        windows::resolve(raw, &base).map(PathBuf::from)
+        windows::resolve(raw, &rules).map(PathBuf::from)
     }
     #[cfg(not(windows))]
     {
@@ -336,6 +345,49 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
             LaunchDir::Known(dir) => Ok(lexical(&dir.join(path))),
             LaunchDir::Unavailable(why) => Err(PathResolveError::LaunchDirUnavailable(why.clone())),
         }
+    }
+}
+
+/// 드라이브 상대 입력 `X:…`의 기준 폴더. `base`(실행 폴더 또는 명시 기준)의 드라이브면 `base`, 고정
+/// 실행 폴더의 드라이브면 실행 폴더, 그 밖에는 고정 표의 칸이다. `base`나 실행 폴더가 없으면 현재
+/// 드라이브를 가를 수 없어 `LaunchDirUnavailable`이다. `base_text`는 `base`를 문자열로 바꾼 값이다.
+#[cfg(windows)]
+fn drive_dir(
+    letter: char,
+    base: &LaunchDir,
+    base_text: Result<&str, &str>,
+) -> Result<String, PathResolveError> {
+    let unavailable = |why: &str| PathResolveError::LaunchDirUnavailable(why.to_owned());
+    match base {
+        LaunchDir::Unavailable(why) => return Err(unavailable(why)),
+        LaunchDir::Known(dir) if drive_letter(dir) == Some(letter) => {
+            return base_text.map(str::to_owned).map_err(unavailable);
+        }
+        LaunchDir::Known(_) => {}
+    }
+    match launch_dir() {
+        LaunchDir::Unavailable(why) => Err(unavailable(&why)),
+        LaunchDir::Known(dir) if drive_letter(&dir) == Some(letter) => dir
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| unavailable("launch directory is not valid Unicode")),
+        LaunchDir::Known(_) => drive_dirs()
+            .get(letter)
+            .map_err(|why| PathResolveError::DriveDirUnavailable { drive: letter, why }),
+    }
+}
+
+/// 폴더의 드라이브 문자(대문자). 드라이브 접두(`D:`, `\\?\D:`)가 아니면 `None`.
+#[cfg(windows)]
+fn drive_letter(dir: &Path) -> Option<char> {
+    match dir.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            std::path::Prefix::Disk(letter) | std::path::Prefix::VerbatimDisk(letter) => {
+                Some((letter as char).to_ascii_uppercase())
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 

@@ -3,8 +3,9 @@
 //! - 드라이브+루트(`C:\a`, `C:/a`), UNC(`\\srv\share`), verbatim(`\\?\…`)은 절대 경로다.
 //!   verbatim은 벗긴 형태로 돌려준다.
 //! - MSYS 드라이브 형식 `/c`, `/c/a`는 `C:\`, `C:\a`로 바꾼다.
-//! - 드라이브 없는 루트(`\a`, `/a`)와 드라이브 상대(`C:a`)는 거부한다. 앞은 MSYS 마운트를 다른 파일로
-//!   잘못 풀 수 있고, 뒤는 드라이브별 현재 폴더라는 고정할 수 없는 상태에 기대기 때문이다.
+//! - 드라이브 상대(`C:a`, `C:`)는 호출자가 준 그 드라이브의 고정 폴더 기준이다
+//!   (docs/concepts/path-resolution.md "Windows").
+//! - 드라이브 없는 루트(`\a`, `/ab`)는 거부한다.
 //! - 구분자는 `\`로 통일하고 `.`만 지운다. `..`와 대소문자는 그대로 둔다.
 
 use super::PathResolveError;
@@ -13,6 +14,8 @@ use super::PathResolveError;
 pub(super) struct Base<'a> {
     /// 일반 상대 입력의 기준 폴더. 없으면 원인 문구.
     pub(super) dir: Result<&'a str, &'a str>,
+    /// 드라이브 상대 입력의 기준: 드라이브 문자(대문자)를 받아 그 드라이브의 고정 폴더를 돌려준다.
+    pub(super) drive: &'a dyn Fn(char) -> Result<String, PathResolveError>,
 }
 
 /// `raw`를 `base` 기준 절대 경로 문자열로 푼다.
@@ -25,22 +28,28 @@ pub(super) fn resolve(raw: &str, base: &Base<'_>) -> Result<String, PathResolveE
         return Ok(normalize(&path));
     }
     if has_drive(&path) {
-        return if path[2..].starts_with('\\') {
-            Ok(normalize(&path))
-        } else {
-            Err(PathResolveError::DriveRelative)
-        };
+        let rest = &path[2..];
+        if rest.starts_with('\\') {
+            return Ok(normalize(&path));
+        }
+        let letter = (path.as_bytes()[0] as char).to_ascii_uppercase();
+        return Ok(join(&(base.drive)(letter)?, rest));
     }
     if path.starts_with('\\') {
         return Err(PathResolveError::RootRelative);
     }
     match base.dir {
-        Ok(base) => Ok(normalize(&format!(
-            "{}\\{path}",
-            strip_verbatim(&base.replace('/', "\\"))
-        ))),
+        Ok(dir) => Ok(join(dir, &path)),
         Err(why) => Err(PathResolveError::LaunchDirUnavailable(why.to_owned())),
     }
+}
+
+/// 기준 폴더 `dir` 아래에 `rest`를 붙여 정규화한다.
+fn join(dir: &str, rest: &str) -> String {
+    normalize(&format!(
+        "{}\\{rest}",
+        strip_verbatim(&dir.replace('/', "\\"))
+    ))
 }
 
 /// PATH 항목이 드라이브별 현재 폴더(`C:tools`)나 현재 드라이브(`\tools`)에 기대는지.
@@ -154,12 +163,37 @@ fn normalize(path: &str) -> String {
 mod tests {
     use super::*;
 
-    const BASE: Base<'static> = Base {
-        dir: Ok(r"D:\launch\dir"),
-    };
+    /// 고정 표: `C:`는 `C:\work`, 실행 폴더의 드라이브 `D:`는 실행 폴더, `F:`는 모름, 나머지는 OS가 기록 없는
+    /// 드라이브에 돌려주는 루트(성공 칸).
+    fn drives(letter: char) -> Result<String, PathResolveError> {
+        match letter {
+            'C' => Ok(r"C:\work".into()),
+            'D' => Ok(r"D:\launch\dir".into()),
+            'F' => Err(PathResolveError::DriveDirUnavailable {
+                drive: 'F',
+                why: "unreadable".into(),
+            }),
+            _ => Ok(format!("{letter}:\\")),
+        }
+    }
+
+    fn base() -> Base<'static> {
+        Base {
+            dir: Ok(r"D:\launch\dir"),
+            drive: &drives,
+        }
+    }
 
     fn ok(raw: &str) -> String {
-        resolve(raw, &BASE).unwrap_or_else(|e| panic!("{raw}: {e}"))
+        resolve(raw, &base()).unwrap_or_else(|e| panic!("{raw}: {e}"))
+    }
+
+    /// 실행 폴더가 없을 때의 기준. 호출자는 드라이브 상대도 같은 원인으로 실패시킨다.
+    fn gone() -> Base<'static> {
+        Base {
+            dir: Err("gone"),
+            drive: &|_| Err(PathResolveError::LaunchDirUnavailable("gone".into())),
+        }
     }
 
     #[test]
@@ -181,14 +215,33 @@ mod tests {
     }
 
     #[test]
-    fn rooted_and_drive_relative_inputs_are_rejected() {
-        assert_eq!(resolve(r"\a", &BASE), Err(PathResolveError::RootRelative));
+    fn rooted_inputs_are_rejected() {
+        assert_eq!(resolve(r"\a", &base()), Err(PathResolveError::RootRelative));
         assert_eq!(
-            resolve("/usr/bin/bash", &BASE),
+            resolve("/usr/bin/bash", &base()),
             Err(PathResolveError::RootRelative)
         );
-        assert_eq!(resolve("C:a", &BASE), Err(PathResolveError::DriveRelative));
-        assert_eq!(resolve("C:", &BASE), Err(PathResolveError::DriveRelative));
+    }
+
+    #[test]
+    fn drive_relative_inputs_use_the_fixed_drive_folder() {
+        assert_eq!(ok("C:a"), r"C:\work\a");
+        assert_eq!(ok("c:a"), r"C:\work\a");
+        assert_eq!(ok("C:"), r"C:\work");
+        assert_eq!(ok(r"C:a\.\b\..\c"), r"C:\work\a\b\..\c");
+        assert_eq!(ok("C:a/b"), r"C:\work\a\b");
+        // 기준 폴더의 드라이브는 기준 폴더다.
+        assert_eq!(ok("D:x"), r"D:\launch\dir\x");
+        // OS가 루트를 돌려준 칸은 루트 아래다.
+        assert_eq!(ok("E:a"), r"E:\a");
+        assert_eq!(ok("E:"), r"E:\");
+        assert_eq!(
+            resolve("F:a", &base()),
+            Err(PathResolveError::DriveDirUnavailable {
+                drive: 'F',
+                why: "unreadable".into()
+            })
+        );
     }
 
     #[test]
@@ -234,12 +287,13 @@ mod tests {
     #[test]
     fn a_relative_input_without_a_base_is_an_error() {
         assert_eq!(
-            resolve("a", &Base { dir: Err("gone") }),
+            resolve("a", &gone()),
             Err(PathResolveError::LaunchDirUnavailable("gone".into()))
         );
         assert_eq!(
-            resolve(r"C:\a", &Base { dir: Err("gone") }),
-            Ok(r"C:\a".into())
+            resolve("C:a", &gone()),
+            Err(PathResolveError::LaunchDirUnavailable("gone".into()))
         );
+        assert_eq!(resolve(r"C:\a", &gone()), Ok(r"C:\a".into()));
     }
 }

@@ -437,6 +437,16 @@ fn the_plugin_launch_dir_comes_only_from_an_absolute_env_value() {
 mod windows_platform {
     use super::*;
 
+    /// 이 스레드의 드라이브별 현재 폴더 표를 바꾸고 drop에서 되돌린다.
+    struct Drives;
+
+    impl Drives {
+        fn new(pairs: &[(char, &str)]) -> Self {
+            push_drive_dirs_override(DriveDirs::from_pairs(pairs));
+            Drives
+        }
+    }
+
     /// 이름이 `=`로 시작하는 환경 변수(드라이브별 현재 폴더 `=X:` 등) 전체.
     fn hidden_records() -> Vec<(OsString, OsString)> {
         let mut records: Vec<_> = std::env::vars_os()
@@ -469,12 +479,19 @@ mod windows_platform {
         }
     }
 
+    impl Drop for Drives {
+        fn drop(&mut self) {
+            pop_drive_dirs_override();
+        }
+    }
+
     #[test]
     fn windows_inputs_follow_the_rule_table() {
         let _s = Scope::new(
             LaunchDir::Known(PathBuf::from(r"D:\launch")),
             Some(PathBuf::from(r"C:\Users\u")),
         );
+        let _d = Drives::new(&[('C', r"C:\work")]);
         assert_eq!(resolve_path(r"C:\a"), Ok(PathBuf::from(r"C:\a")));
         assert_eq!(resolve_path(r"C:/a\b"), Ok(PathBuf::from(r"C:\a\b")));
         assert_eq!(
@@ -484,7 +501,7 @@ mod windows_platform {
         assert_eq!(resolve_path(r"\\?\C:\a"), Ok(PathBuf::from(r"C:\a")));
         assert_eq!(resolve_path("/c/a"), Ok(PathBuf::from(r"C:\a")));
         assert_eq!(resolve_path(r"\a"), Err(PathResolveError::RootRelative));
-        assert_eq!(resolve_path("C:a"), Err(PathResolveError::DriveRelative));
+        assert_eq!(resolve_path("C:a"), Ok(PathBuf::from(r"C:\work\a")));
         assert_eq!(
             resolve_path(r"rel\x"),
             Ok(PathBuf::from(r"D:\launch\rel\x"))
@@ -496,7 +513,64 @@ mod windows_platform {
         );
         assert_eq!(
             resolve_command("C:zsh"),
-            Err(PathResolveError::DriveRelative)
+            Ok(CommandTarget::Path(PathBuf::from(r"C:\work\zsh")))
+        );
+    }
+
+    /// 드라이브 상대는 실행 폴더의 드라이브면 실행 폴더, 다른 드라이브면 고정 표 기준이다. 실행 폴더가
+    /// 없으면 현재 드라이브를 가를 수 없어 모두 실패한다.
+    #[test]
+    fn drive_relative_inputs_follow_the_launch_dir_and_the_table() {
+        let _d = Drives::new(&[('C', r"C:\work"), ('D', r"D:\stale")]);
+        {
+            let _s = Scope::known(Path::new(r"D:\launch"));
+            assert_eq!(resolve_path("D:x"), Ok(PathBuf::from(r"D:\launch\x")));
+            assert_eq!(resolve_path("d:x"), Ok(PathBuf::from(r"D:\launch\x")));
+            assert_eq!(resolve_path("C:"), Ok(PathBuf::from(r"C:\work")));
+            assert_eq!(resolve_path("E:a"), Ok(PathBuf::from(r"E:\a")));
+        }
+        {
+            let _s = Scope::new(LaunchDir::Unavailable("gone".into()), None);
+            assert_eq!(
+                resolve_path("C:a"),
+                Err(PathResolveError::LaunchDirUnavailable("gone".into()))
+            );
+        }
+    }
+
+    /// 명시 기준은 자기 드라이브의 현재 폴더를 대신하고, 다른 드라이브는 실행 폴더·고정 표 기준이다.
+    /// 상대 기준은 먼저 실행 폴더 기준으로 풀고, 유니코드가 아닌 기준은 지금처럼 `Invalid`다.
+    #[test]
+    fn explicit_bases_replace_only_their_own_drive() {
+        use std::os::windows::ffi::OsStringExt;
+        let _s = Scope::known(Path::new(r"D:\launch"));
+        let _d = Drives::new(&[('C', r"C:\work")]);
+        let base = Path::new(r"E:\base");
+        assert_eq!(
+            resolve_path_against("E:x", base),
+            Ok(PathBuf::from(r"E:\base\x"))
+        );
+        assert_eq!(
+            resolve_path_against("C:x", base),
+            Ok(PathBuf::from(r"C:\work\x"))
+        );
+        assert_eq!(
+            resolve_path_against("D:x", base),
+            Ok(PathBuf::from(r"D:\launch\x"))
+        );
+        assert_eq!(
+            resolve_command_against("E:zsh", base),
+            Ok(CommandTarget::Path(PathBuf::from(r"E:\base\zsh")))
+        );
+        assert_eq!(
+            resolve_path_against("D:x", Path::new("rel")),
+            Ok(PathBuf::from(r"D:\launch\rel\x"))
+        );
+        let wide: Vec<u16> = r"E:\base".encode_utf16().chain([0xD800]).collect();
+        let odd = PathBuf::from(std::ffi::OsString::from_wide(&wide));
+        assert_eq!(
+            resolve_path_against("E:x", &odd),
+            Err(PathResolveError::Invalid)
         );
     }
 
@@ -539,10 +613,17 @@ mod windows_platform {
         let dir = PathBuf::from(std::ffi::OsString::from_wide(&wide));
         assert!(dir.to_str().is_none());
         let _s = Scope::known(&dir);
+        let _d = Drives::new(&[('Y', r"Y:\work")]);
         assert!(matches!(
             resolve_path(r".\bin\bash.exe"),
             Err(PathResolveError::LaunchDirUnavailable(_))
         ));
+        // 실행 드라이브의 드라이브 상대는 실행 폴더가 필요해 실패하고, 다른 드라이브는 표로 풀린다.
+        assert!(matches!(
+            resolve_path("D:a"),
+            Err(PathResolveError::LaunchDirUnavailable(_))
+        ));
+        assert_eq!(resolve_path("Y:a"), Ok(PathBuf::from(r"Y:\work\a")));
         assert!(matches!(
             resolve_command(r".\bin\bash.exe"),
             Err(PathResolveError::LaunchDirUnavailable(_))
