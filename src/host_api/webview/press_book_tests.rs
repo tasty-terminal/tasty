@@ -239,6 +239,116 @@ fn a_carry_number_resolves_once() {
         WindowKey::Pass
     );
     assert!(book.carries.is_empty());
+    assert_eq!(
+        route(&mut book, C, X, true, true),
+        StrayRoute::Drop,
+        "누름 없는 운반은 그 키의 열린 누름을 닫지 않는다"
+    );
+}
+
+/// 운반 번호는 창마다 따로 세지 않는다: 한 창이 보낸 번호가 다른 창에 도착해도 그 창의 운반으로 귀속하지 않는다.
+#[test]
+fn carry_numbers_are_unique_across_windows() {
+    let mut sender = PressBook::default();
+    let mut receiver = PressBook::default();
+    let sent = sender.gtk_key(B, X, true, false).press;
+    let n = carry(&mut sender, sent);
+    let held = receiver.gtk_key(B, X, true, false).press.unwrap();
+    let own = carry(&mut receiver, Some(held));
+    receiver.drop_press(held);
+    assert_ne!(n, own);
+    assert_eq!(
+        receiver.window_key(X, true, WindowOrigin::Carry(n)),
+        WindowKey::Pass,
+        "다른 창의 번호"
+    );
+    assert_eq!(
+        receiver.window_key(X, true, WindowOrigin::Carry(own)),
+        WindowKey::Swallow
+    );
+}
+
+/// E-6: 긴 사건 열(누름·뗌·버림·운반·미도착 운반·표본·펌프·창 입구 사건·소유 상실을 섞음) 동안 장부 기록은 열린 누름과
+/// 운반이 가리키는 누름뿐이고, 운반 표는 상한 안이며, 누름마다의 운반 참조 수는 운반 표와 맞는다.
+#[test]
+fn the_press_book_stays_bounded_over_a_long_sequence() {
+    let mut book = PressBook::default();
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = |bound: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % bound
+    };
+    let keys = [X, Y, 30, 31, 32];
+    let mut sent = Vec::new();
+    for _ in 0..20_000 {
+        let key = keys[next(keys.len() as u64) as usize];
+        match next(10) {
+            0..=2 => {
+                let surface = if next(2) == 0 { B } else { C };
+                let press = next(3) != 0;
+                let decision = book.gtk_key(surface, key, press, next(2) == 0);
+                if decision.route == StrayRoute::Window {
+                    if let Some(n) = book.reserve_carry(decision.press) {
+                        let ok = next(4) != 0;
+                        book.carry_sent(n, decision.press, ok);
+                        if ok && next(3) != 0 {
+                            sent.push(n);
+                        }
+                    }
+                    if press
+                        && !decision.follows
+                        && next(5) == 0
+                        && let Some(id) = decision.press
+                    {
+                        book.drop_press(id);
+                    }
+                }
+            }
+            3 => {
+                if !sent.is_empty() {
+                    let n = sent.swap_remove(next(sent.len() as u64) as usize);
+                    book.window_key(key, next(2) == 0, WindowOrigin::Carry(n));
+                }
+            }
+            4 => {
+                let origin = match next(3) {
+                    0 => WindowOrigin::Real,
+                    1 => WindowOrigin::Foreign,
+                    _ => WindowOrigin::Unknown,
+                };
+                book.window_key(key, next(2) == 0, origin);
+            }
+            5 => {
+                let map = match next(3) {
+                    0 => None,
+                    1 => Some(KeyMap::default()),
+                    _ => Some(KeyMap::pressed(&[key])),
+                };
+                book.sample(map.as_ref());
+            }
+            6 | 7 => pump(&mut book),
+            8 => {
+                if next(50) == 0 {
+                    book.owner_lost();
+                }
+            }
+            _ => {}
+        }
+        assert!(book.carries.len() <= CARRY_LIMIT);
+        assert!(book.open.len() <= keys.len());
+        for (id, press) in &book.presses {
+            let refs = book.carries.iter().filter(|(_, p)| *p == Some(*id)).count();
+            assert_eq!(press.carries as usize, refs, "운반 참조 수");
+            assert!(press.open || refs > 0, "닫혔고 참조 없는 기록");
+            assert_eq!(
+                press.open,
+                book.open.get(&press.keycode) == Some(id),
+                "색인"
+            );
+        }
+    }
 }
 
 /// 운반이 가리키는 닫힌 누름의 기록은 운반이 도착할 때까지 남고, 도착하면 지운다.
