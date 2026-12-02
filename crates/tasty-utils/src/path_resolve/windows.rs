@@ -9,8 +9,14 @@
 
 use super::PathResolveError;
 
-/// `raw`를 `base`(실행 폴더, 없으면 원인 문구) 기준 절대 경로 문자열로 푼다.
-pub(super) fn resolve(raw: &str, base: Result<&str, &str>) -> Result<String, PathResolveError> {
+/// 입력을 풀 기준. 호출자가 실행 폴더(또는 명시 기준)에서 만든다.
+pub(super) struct Base<'a> {
+    /// 일반 상대 입력의 기준 폴더. 없으면 원인 문구.
+    pub(super) dir: Result<&'a str, &'a str>,
+}
+
+/// `raw`를 `base` 기준 절대 경로 문자열로 푼다.
+pub(super) fn resolve(raw: &str, base: &Base<'_>) -> Result<String, PathResolveError> {
     let path = match msys_drive(raw) {
         Some(converted) => converted,
         None => strip_verbatim(&raw.replace('/', "\\")),
@@ -28,7 +34,7 @@ pub(super) fn resolve(raw: &str, base: Result<&str, &str>) -> Result<String, Pat
     if path.starts_with('\\') {
         return Err(PathResolveError::RootRelative);
     }
-    match base {
+    match base.dir {
         Ok(base) => Ok(normalize(&format!(
             "{}\\{path}",
             strip_verbatim(&base.replace('/', "\\"))
@@ -126,10 +132,12 @@ fn normalize(path: &str) -> String {
 mod tests {
     use super::*;
 
-    const BASE: Result<&str, &str> = Ok(r"D:\launch\dir");
+    const BASE: Base<'static> = Base {
+        dir: Ok(r"D:\launch\dir"),
+    };
 
     fn ok(raw: &str) -> String {
-        resolve(raw, BASE).unwrap_or_else(|e| panic!("{raw}: {e}"))
+        resolve(raw, &BASE).unwrap_or_else(|e| panic!("{raw}: {e}"))
     }
 
     #[test]
@@ -152,13 +160,13 @@ mod tests {
 
     #[test]
     fn rooted_and_drive_relative_inputs_are_rejected() {
-        assert_eq!(resolve(r"\a", BASE), Err(PathResolveError::RootRelative));
+        assert_eq!(resolve(r"\a", &BASE), Err(PathResolveError::RootRelative));
         assert_eq!(
-            resolve("/usr/bin/bash", BASE),
+            resolve("/usr/bin/bash", &BASE),
             Err(PathResolveError::RootRelative)
         );
-        assert_eq!(resolve("C:a", BASE), Err(PathResolveError::DriveRelative));
-        assert_eq!(resolve("C:", BASE), Err(PathResolveError::DriveRelative));
+        assert_eq!(resolve("C:a", &BASE), Err(PathResolveError::DriveRelative));
+        assert_eq!(resolve("C:", &BASE), Err(PathResolveError::DriveRelative));
     }
 
     #[test]
@@ -204,9 +212,12 @@ mod tests {
     #[test]
     fn a_relative_input_without_a_base_is_an_error() {
         assert_eq!(
-            resolve("a", Err("gone")),
+            resolve("a", &Base { dir: Err("gone") }),
             Err(PathResolveError::LaunchDirUnavailable("gone".into()))
         );
-        assert_eq!(resolve(r"C:\a", Err("gone")), Ok(r"C:\a".into()));
+        assert_eq!(
+            resolve(r"C:\a", &Base { dir: Err("gone") }),
+            Ok(r"C:\a".into())
+        );
     }
 }

@@ -217,7 +217,10 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
                 .ok_or_else(|| "launch directory is not valid Unicode".to_owned()),
             LaunchDir::Unavailable(why) => Err(why.clone()),
         };
-        windows::resolve(raw, base.as_deref().map_err(String::as_str)).map(PathBuf::from)
+        let base = windows::Base {
+            dir: base.as_deref().map_err(String::as_str),
+        };
+        windows::resolve(raw, &base).map(PathBuf::from)
     }
     #[cfg(not(windows))]
     {
