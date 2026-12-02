@@ -91,7 +91,7 @@ fn msys_drive(raw: &str) -> Option<String> {
     ))
 }
 
-fn strip_verbatim(path: &str) -> String {
+pub(super) fn strip_verbatim(path: &str) -> String {
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         return format!(r"\\{rest}");
     }
@@ -99,6 +99,28 @@ fn strip_verbatim(path: &str) -> String {
         return rest.to_owned();
     }
     path.to_owned()
+}
+
+/// 드라이브 `X:`의 루트(`X:\`). 현재 폴더 기록이 없는 드라이브의 `X:`가 가리키는 곳이다.
+pub(super) fn drive_root(letter: char) -> String {
+    format!("{letter}:\\")
+}
+
+/// 프로세스 환경의 숨은 변수 `=X:` 값 하나를 `letter` 드라이브의 표 칸 문자열로 바꾼다. 값이 없거나,
+/// 드라이브 문자가 `letter`와 다르거나, 드라이브 절대 경로(`X:\…`, `X:/…`)가 아니면 루트(`X:\`)다.
+/// 드라이브 절대 경로면 verbatim을 벗기고 구분자를 `\`로 통일한 뒤 `.`과 빈 칸만 지운다.
+pub(super) fn drive_dir_from_record(letter: char, record: Option<&str>) -> String {
+    let Some(value) = record else {
+        return drive_root(letter);
+    };
+    let value = strip_verbatim(value).replace('/', "\\");
+    let mut chars = value.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(drive), Some(':'), Some('\\')) if drive.eq_ignore_ascii_case(&letter) => {
+            normalize(&value)
+        }
+        _ => drive_root(letter),
+    }
 }
 
 fn has_drive(path: &str) -> bool {

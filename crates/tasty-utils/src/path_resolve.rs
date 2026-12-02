@@ -27,10 +27,82 @@ pub enum LaunchDir {
 }
 
 /// 시작 때 고정한 기준값. 홈도 같은 시점에 읽어 실행 중 `HOME` 변경에 흔들리지 않는다.
+/// Windows는 드라이브별 현재 폴더 표도 같은 시점에 고정한다.
 #[derive(Debug, Clone)]
 struct Fixed {
     launch: LaunchDir,
     home: Option<PathBuf>,
+    #[cfg(windows)]
+    drives: DriveDirs,
+}
+
+/// Windows 드라이브별 현재 폴더 표. 드라이브 문자 A~Z마다 고정 시점의 환경 변수 `=X:`로 정한 폴더, 또는 그 값을
+/// 모르는 원인 문구다. 실행 폴더의 드라이브는 이 표 대신 실행 폴더를 쓴다.
+/// 시험(`test`·`test-support`)에서만 공개하고 제품 빌드에서는 크레이트 안에 둔다.
+#[cfg(all(any(windows, test), any(test, feature = "test-support")))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveDirs(Vec<Result<String, String>>);
+
+/// 제품 빌드의 [`DriveDirs`]. 모양은 시험용 공개 타입과 같다.
+#[cfg(all(any(windows, test), not(any(test, feature = "test-support"))))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DriveDirs(Vec<Result<String, String>>);
+
+#[cfg(any(windows, test))]
+impl DriveDirs {
+    fn from_fn(cell: impl FnMut(char) -> Result<String, String>) -> Self {
+        Self(('A'..='Z').map(cell).collect())
+    }
+
+    /// 시험용 표. 준 드라이브는 그 폴더, 나머지는 OS가 현재 폴더 기록이 없는 드라이브에 돌려주는 루트(`X:\`)다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_pairs(pairs: &[(char, &str)]) -> Self {
+        Self::from_fn(|letter| {
+            Ok(pairs
+                .iter()
+                .find(|(drive, _)| drive.eq_ignore_ascii_case(&letter))
+                .map_or_else(|| format!("{letter}:\\"), |(_, dir)| (*dir).to_owned()))
+        })
+    }
+
+    /// `letter` 드라이브의 고정 폴더 또는 모르는 원인. 대소문자를 가리지 않는다.
+    fn get(&self, letter: char) -> Result<String, String> {
+        let index = (letter.to_ascii_uppercase() as usize).wrapping_sub('A' as usize);
+        self.0
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| Err(format!("{letter} is not a drive letter")))
+    }
+}
+
+/// `letter` 드라이브의 `=X:` 환경 값 하나를 표 칸으로 바꾼다. 값이 없으면 루트이고, 유니코드로 표현할 수 없는
+/// 값은 모름이다. 모름을 드라이브 루트로 대신하지 않는다.
+#[cfg(any(windows, test))]
+fn drive_cell(letter: char, record: Option<std::ffi::OsString>) -> Result<String, String> {
+    let text = record
+        .map(|value| {
+            value
+                .into_string()
+                .map_err(|_| "drive directory is not valid Unicode".to_owned())
+        })
+        .transpose()?;
+    Ok(windows::drive_dir_from_record(letter, text.as_deref()))
+}
+
+/// 호스트·CLI: 드라이브마다 프로세스 환경의 숨은 변수 `=X:`를 읽기만 한다. OS에 `X:`를 풀게 하면
+/// (`GetFullPathNameW`) 없던 `=X:`가 환경에 생겨 자식에게 넘어가므로 쓰지 않는다.
+#[cfg(windows)]
+fn drive_dirs_from_process() -> DriveDirs {
+    DriveDirs::from_fn(|letter| drive_cell(letter, std::env::var_os(format!("={letter}:"))))
+}
+
+/// 플러그인: 호스트가 드라이브별 현재 폴더를 넘기지 않으므로 모든 칸을 모름으로 둔다. 실행 폴더의 드라이브는
+/// 표 대신 받은 실행 폴더로 푼다.
+#[cfg(any(windows, test))]
+fn drive_dirs_from_env() -> DriveDirs {
+    DriveDirs::from_fn(|_| {
+        Err("host did not provide the current directory of this drive".to_owned())
+    })
 }
 
 static FIXED: OnceLock<Fixed> = OnceLock::new();
@@ -46,6 +118,8 @@ pub fn init_from_env() {
     FIXED.get_or_init(|| Fixed {
         launch: launch_dir_from_env(std::env::var_os(LAUNCH_DIR_ENV).as_deref()),
         home: crate::path::os_home_dir(),
+        #[cfg(windows)]
+        drives: drive_dirs_from_env(),
     });
 }
 
@@ -64,6 +138,8 @@ fn fixed() -> &'static Fixed {
     FIXED.get_or_init(|| Fixed {
         launch: launch_dir_from_cwd(std::env::current_dir()),
         home: crate::path::os_home_dir(),
+        #[cfg(windows)]
+        drives: drive_dirs_from_process(),
     })
 }
 
@@ -94,6 +170,24 @@ pub fn log_launch_dir() {
             "launch dir unavailable: {why}; relative paths will be rejected instead of resolved"
         ),
     }
+    #[cfg(windows)]
+    log_drive_dirs(&drive_dirs());
+}
+
+/// 현재 폴더가 기록된(루트가 아닌) 드라이브는 info 한 줄, 모르는 드라이브는 warn으로 남긴다.
+#[cfg(windows)]
+fn log_drive_dirs(dirs: &DriveDirs) {
+    let mut known = Vec::new();
+    for letter in 'A'..='Z' {
+        match dirs.get(letter) {
+            Ok(dir) if dir != format!("{letter}:\\") => known.push(format!("{letter}:={dir}")),
+            Ok(_) => {}
+            Err(why) => tracing::warn!("drive dir unknown: {letter}: ({why})"),
+        }
+    }
+    if !known.is_empty() {
+        tracing::info!("drive dirs: {}", known.join(", "));
+    }
 }
 
 /// 고정한 실행 폴더. 시험 override → 고정값 → (아직 고정하지 않았으면) 지금 고정한 값.
@@ -103,6 +197,16 @@ pub fn launch_dir() -> LaunchDir {
         return dir;
     }
     fixed().launch.clone()
+}
+
+/// 고정한 드라이브별 현재 폴더 표. 시험 override → 고정값.
+#[cfg(windows)]
+fn drive_dirs() -> DriveDirs {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(dirs) = overrides::drives() {
+        return dirs;
+    }
+    fixed().drives.clone()
 }
 
 /// 고정한 OS 홈. `~` 해석에만 쓴다.
@@ -476,6 +580,28 @@ mod overrides {
             s.borrow_mut().pop();
         });
     }
+
+    #[cfg(windows)]
+    thread_local! {
+        static DRIVES: RefCell<Vec<super::DriveDirs>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[cfg(windows)]
+    pub(super) fn drives() -> Option<super::DriveDirs> {
+        DRIVES.with(|s| s.borrow().last().cloned())
+    }
+
+    #[cfg(windows)]
+    pub(super) fn push_drives(dirs: super::DriveDirs) {
+        DRIVES.with(|s| s.borrow_mut().push(dirs));
+    }
+
+    #[cfg(windows)]
+    pub(super) fn pop_drives() {
+        DRIVES.with(|s| {
+            s.borrow_mut().pop();
+        });
+    }
 }
 
 /// 이 스레드의 실행 폴더를 바꾼다. [`pop_launch_dir_override`]와 역순으로 짝짓는다.
@@ -500,6 +626,18 @@ pub fn push_os_home_override(dir: Option<PathBuf>) {
 #[cfg(any(test, feature = "test-support"))]
 pub fn pop_os_home_override() {
     overrides::pop_home();
+}
+
+/// 이 스레드의 드라이브별 현재 폴더 표를 바꾼다. [`pop_drive_dirs_override`]와 역순으로 짝짓는다.
+#[cfg(all(windows, any(test, feature = "test-support")))]
+pub fn push_drive_dirs_override(dirs: DriveDirs) {
+    overrides::push_drives(dirs);
+}
+
+/// [`push_drive_dirs_override`]로 세운 마지막 override를 되돌린다.
+#[cfg(all(windows, any(test, feature = "test-support")))]
+pub fn pop_drive_dirs_override() {
+    overrides::pop_drives();
 }
 
 #[cfg(test)]

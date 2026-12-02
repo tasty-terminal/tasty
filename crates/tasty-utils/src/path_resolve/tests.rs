@@ -1,4 +1,5 @@
 use super::*;
+use std::ffi::OsString;
 
 /// 이 스레드의 실행 폴더와 홈을 바꾸고 drop에서 되돌린다.
 struct Scope;
@@ -53,6 +54,64 @@ fn bare_name_rule_is_lexical() {
     // `\`와 드라이브 접두는 Windows에서만 구분자다.
     assert_eq!(is_bare_name(r"a\b"), !cfg!(windows));
     assert_eq!(is_bare_name("C:zsh"), !cfg!(windows));
+}
+
+/// 드라이브 표 칸은 `=X:` 값이 그 드라이브의 절대 경로면 그 폴더(verbatim을 벗기고 구분자를 `\`로)이고,
+/// 값이 없으면 루트다.
+#[test]
+fn a_drive_cell_keeps_the_recorded_folder_or_the_root() {
+    let cell = |letter, value: Option<&str>| drive_cell(letter, value.map(OsString::from));
+    assert_eq!(cell('C', Some(r"C:\work")), Ok(r"C:\work".to_owned()));
+    assert_eq!(cell('C', Some(r"c:\work\")), Ok(r"c:\work".to_owned()));
+    assert_eq!(cell('C', Some("C:/work/./a")), Ok(r"C:\work\a".to_owned()));
+    assert_eq!(cell('C', Some(r"\\?\C:\work")), Ok(r"C:\work".to_owned()));
+    assert_eq!(cell('E', Some(r"E:\")), Ok(r"E:\".to_owned()));
+    assert_eq!(cell('E', None), Ok(r"E:\".to_owned()));
+}
+
+/// 드라이브 문자가 다르거나 드라이브 절대 경로가 아닌 `=X:` 값은 그 드라이브의 루트로 둔다.
+#[test]
+fn an_odd_drive_record_is_the_drive_root() {
+    let cell = |letter, value: &str| drive_cell(letter, Some(OsString::from(value)));
+    for value in [
+        r"D:\work",
+        "work",
+        r"\work",
+        "C:",
+        "C:work",
+        r"\\srv\share\a",
+        "",
+    ] {
+        assert_eq!(cell('C', value), Ok(r"C:\".to_owned()), "{value:?}");
+    }
+}
+
+/// 유니코드로 표현할 수 없는 값은 손실 변환하지 않고 모름으로 둔다.
+#[cfg(unix)]
+#[test]
+fn a_drive_cell_without_unicode_is_unknown() {
+    use std::os::unix::ffi::OsStrExt;
+    let value = OsStr::from_bytes(b"C:\\w\xff").to_owned();
+    assert!(drive_cell('C', Some(value)).is_err());
+}
+
+/// 표는 드라이브 문자의 대소문자를 가리지 않고, 시험용 표의 나머지 칸은 루트다.
+#[test]
+fn the_drive_table_ignores_letter_case() {
+    let dirs = DriveDirs::from_pairs(&[('C', r"C:\work")]);
+    assert_eq!(dirs.get('C'), Ok(r"C:\work".to_owned()));
+    assert_eq!(dirs.get('c'), Ok(r"C:\work".to_owned()));
+    assert_eq!(dirs.get('E'), Ok(r"E:\".to_owned()));
+    assert!(dirs.get('1').is_err());
+}
+
+/// 플러그인 프로세스는 호스트의 드라이브별 현재 폴더를 받지 않으므로 모든 칸이 모름이다.
+#[test]
+fn a_plugin_process_knows_no_drive_folder() {
+    let dirs = drive_dirs_from_env();
+    for letter in 'A'..='Z' {
+        assert!(dirs.get(letter).is_err(), "{letter}");
+    }
 }
 
 #[cfg(unix)]
@@ -377,6 +436,38 @@ fn the_plugin_launch_dir_comes_only_from_an_absolute_env_value() {
 #[cfg(windows)]
 mod windows_platform {
     use super::*;
+
+    /// 이름이 `=`로 시작하는 환경 변수(드라이브별 현재 폴더 `=X:` 등) 전체.
+    fn hidden_records() -> Vec<(OsString, OsString)> {
+        let mut records: Vec<_> = std::env::vars_os()
+            .filter(|(name, _)| name.to_string_lossy().starts_with('='))
+            .collect();
+        records.sort();
+        records
+    }
+
+    /// 드라이브 표를 읽어도 프로세스 환경의 `=X:` 변수가 생기거나 바뀌지 않는다.
+    #[test]
+    fn reading_the_drive_table_leaves_the_environment_alone() {
+        let before = hidden_records();
+        // 표 값이 아니라 읽는 동작이 환경을 바꾸는지만 본다.
+        drop(drive_dirs_from_process());
+        assert_eq!(hidden_records(), before);
+    }
+
+    /// 이름으로 읽은 `=X:` 값이 환경 블록 전체에서 읽은 값과 같다. `=`로 시작하는 이름도 이름 조회로 읽힌다.
+    #[test]
+    fn the_hidden_drive_records_are_read_by_name() {
+        let records = hidden_records();
+        for letter in 'A'..='Z' {
+            let name = format!("={letter}:");
+            let listed = records
+                .iter()
+                .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case(&name))
+                .map(|(_, value)| value.clone());
+            assert_eq!(std::env::var_os(&name), listed, "{name}");
+        }
+    }
 
     #[test]
     fn windows_inputs_follow_the_rule_table() {
