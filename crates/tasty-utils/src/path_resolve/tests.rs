@@ -442,7 +442,11 @@ mod windows_platform {
 
     impl Drives {
         fn new(pairs: &[(char, &str)]) -> Self {
-            push_drive_dirs_override(DriveDirs::from_pairs(pairs));
+            Self::set(DriveDirs::from_pairs(pairs))
+        }
+
+        fn set(dirs: DriveDirs) -> Self {
+            push_drive_dirs_override(dirs);
             Drives
         }
     }
@@ -477,6 +481,35 @@ mod windows_platform {
                 .map(|(_, value)| value.clone());
             assert_eq!(std::env::var_os(&name), listed, "{name}");
         }
+    }
+
+    /// `dirs` 아래 폴더마다 bash.exe를 둔다.
+    fn bash_in(root: &Path, dirs: &[&str]) {
+        for sub in dirs {
+            std::fs::create_dir_all(root.join(sub)).expect("mkdir");
+            std::fs::write(root.join(sub).join("bash.exe"), "").expect("write");
+        }
+    }
+
+    /// 경로의 드라이브 문자. 임시 폴더가 드라이브 경로라는 전제를 함께 확인한다.
+    fn drive_of(path: &Path) -> char {
+        let text = path.to_str().expect("unicode tempdir");
+        assert!(text.as_bytes()[1] == b':', "{text}");
+        text.chars().next().expect("drive")
+    }
+
+    /// `letter`가 아닌 드라이브 문자 하나.
+    fn other_drive(letter: char) -> char {
+        if letter.eq_ignore_ascii_case(&'Q') {
+            'R'
+        } else {
+            'Q'
+        }
+    }
+
+    fn search(path: &[PathBuf]) -> Result<PathBuf, LocateError> {
+        let target = resolve_command("bash.exe").expect("classify");
+        locate_command_in(&target, &std::env::join_paths(path).expect("join"))
     }
 
     impl Drop for Drives {
@@ -743,6 +776,122 @@ mod windows_platform {
             locate_command_in_against(&direct, &path, &odd).expect("found"),
             expected
         );
+    }
+
+    /// 다른 드라이브의 드라이브 상대 PATH 항목은 고정 표의 그 칸에서 찾는다. 칸이 모름이면 그 항목만
+    /// 건너뛰고 실행 폴더로 대신하지 않는다.
+    #[test]
+    fn a_path_entry_on_another_drive_follows_its_table_cell() {
+        let root = tempfile::tempdir().expect("tempdir");
+        bash_in(root.path(), &["own", "next", r"launch\own"]);
+        let _s = Scope::known(&root.path().join("launch"));
+        let other = other_drive(drive_of(root.path()));
+        let root_text = root.path().to_str().expect("unicode tempdir");
+        let entry = PathBuf::from(format!("{other}:own"));
+        let next = root.path().join("next");
+        {
+            let _d = Drives::new(&[(other, root_text)]);
+            assert_eq!(
+                search(&[entry.clone(), next.clone()]),
+                Ok(root.path().join("own").join("bash.exe"))
+            );
+        }
+        {
+            let _d = Drives::set(DriveDirs::from_pairs(&[]).with_unknown(other, "unreadable"));
+            assert_eq!(search(&[entry, next.clone()]), Ok(next.join("bash.exe")));
+        }
+    }
+
+    /// 유효한 명시 기준은 상대 PATH 항목의 기준이고 실행 폴더를 쓰지 않는다.
+    #[test]
+    fn locating_against_a_valid_base_uses_that_base() {
+        let root = tempfile::tempdir().expect("tempdir");
+        bash_in(root.path(), &[r"launch\rel", r"base\rel"]);
+        let _s = Scope::known(&root.path().join("launch"));
+        let target = resolve_command("bash.exe").expect("classify");
+        assert_eq!(
+            locate_command_in_against(&target, OsStr::new("rel"), &root.path().join("base")),
+            Ok(root.path().join("base").join("rel").join("bash.exe"))
+        );
+    }
+
+    /// 명시 기준은 PATH의 드라이브 상대(자기 드라이브)와 루트 상대 항목의 기준도 된다. 실행 폴더가 없어도
+    /// 그 항목을 찾고 뒤 항목보다 앞선다.
+    #[test]
+    fn an_explicit_base_anchors_drive_relative_and_rooted_entries() {
+        let root = tempfile::tempdir().expect("tempdir");
+        bash_in(root.path(), &[r"base\own", "rooted", "next"]);
+        let _s = Scope::new(LaunchDir::Unavailable("gone".into()), None);
+        let base = root.path().join("base");
+        let drive = drive_of(&base);
+        let target = resolve_command("bash.exe").expect("classify");
+        let next = root.path().join("next");
+        let drive_relative =
+            std::env::join_paths([PathBuf::from(format!("{drive}:own")), next.clone()])
+                .expect("join");
+        assert_eq!(
+            locate_command_in_against(&target, &drive_relative, &base),
+            Ok(base.join("own").join("bash.exe"))
+        );
+        let rooted = root.path().join("rooted");
+        let rooted = rooted.to_str().expect("unicode tempdir");
+        let rooted =
+            std::env::join_paths([PathBuf::from(&rooted[2..]), next.clone()]).expect("join");
+        assert_eq!(
+            locate_command_in_against(&target, &rooted, &base),
+            Ok(root.path().join("rooted").join("bash.exe"))
+        );
+    }
+
+    /// 유니코드가 아닌 실행 폴더에서도 일반 상대·빈 PATH 항목은 그 폴더에 붙여 찾는다.
+    #[test]
+    fn a_launch_dir_without_unicode_still_searches_plain_and_empty_entries() {
+        use std::os::windows::ffi::OsStringExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        let name: Vec<u16> = "odd".encode_utf16().chain([0xD800]).collect();
+        let odd = root.path().join(std::ffi::OsString::from_wide(&name));
+        bash_in(&odd, &["", "rel"]);
+        let _s = Scope::known(&odd);
+        let empty = root.path().join("empty");
+        std::fs::create_dir_all(&empty).expect("mkdir");
+        assert_eq!(
+            search(&[PathBuf::from("rel"), empty.clone()]),
+            Ok(odd.join("rel").join("bash.exe"))
+        );
+        let target = resolve_command("bash.exe").expect("classify");
+        let path = std::ffi::OsString::from(format!(";{}", empty.display()));
+        assert_eq!(locate_command_in(&target, &path), Ok(odd.join("bash.exe")));
+    }
+
+    /// PATH 항목 `~`는 홈으로 펴지 않고 기준 아래 이름이 `~`인 폴더다.
+    #[test]
+    fn a_tilde_path_entry_is_the_folder_named_tilde() {
+        let root = tempfile::tempdir().expect("tempdir");
+        bash_in(root.path(), &[r"launch\~", "home"]);
+        let _s = Scope::new(
+            LaunchDir::Known(root.path().join("launch")),
+            Some(root.path().join("home")),
+        );
+        assert_eq!(
+            search(&[PathBuf::from("~")]),
+            Ok(root.path().join("launch").join("~").join("bash.exe"))
+        );
+    }
+
+    /// UNC 실행 폴더의 서버·공유 이름이 유니코드가 아니면 루트를 꺼낼 수 없어 루트 상대 입력은 실패한다.
+    #[test]
+    fn a_rooted_input_needs_a_unicode_share_root() {
+        use std::os::windows::ffi::OsStringExt;
+        let wide: Vec<u16> = r"\\srv"
+            .encode_utf16()
+            .chain([0xD800])
+            .chain(r"\share\dir".encode_utf16())
+            .collect();
+        let _s = Scope::known(&PathBuf::from(std::ffi::OsString::from_wide(&wide)));
+        assert!(matches!(
+            resolve_path(r"\a"),
+            Err(PathResolveError::LaunchDirUnavailable(why)) if why.contains("root is not valid Unicode")
+        ));
     }
 
     /// 유니코드로 표현할 수 없는 실행 폴더는 손실 변환하지 않는다. 상대 입력은 실패하고 절대 입력과

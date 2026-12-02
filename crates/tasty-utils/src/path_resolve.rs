@@ -65,6 +65,16 @@ impl DriveDirs {
         })
     }
 
+    /// 시험용: `letter` 칸을 원인 `why`의 모름 칸으로 바꾼다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_unknown(mut self, letter: char, why: &str) -> Self {
+        let index = (letter.to_ascii_uppercase() as usize).wrapping_sub('A' as usize);
+        if let Some(cell) = self.0.get_mut(index) {
+            *cell = Err(why.to_owned());
+        }
+        self
+    }
+
     /// `letter` 드라이브의 고정 폴더 또는 모르는 원인. 대소문자를 가리지 않는다.
     fn get(&self, letter: char) -> Result<String, String> {
         let index = (letter.to_ascii_uppercase() as usize).wrapping_sub('A' as usize);
