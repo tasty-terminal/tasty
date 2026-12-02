@@ -2221,6 +2221,32 @@ mod notify_cleanup_tests {
         assert_eq!(std::fs::read_link(&record).unwrap(), gone);
     }
 
+    /// Given 남에게 열린(0755) 사용자 지정 폴더의 레코드 자리가 자기 자신을 가리키는 링크일 때, When 시작하면,
+    /// Then 같은 위치 판정이 그 고리 때문에 시작을 막지 않고, 레코드로 다루지 않는 자리라 숫자 포트로 뜨며
+    /// 링크는 그대로다(경고 + 숫자 포트).
+    #[cfg(unix)]
+    #[test]
+    fn an_open_custom_folder_whose_record_links_to_itself_still_publishes_the_port() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("open");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = dir.join("tasty.port");
+        let record = tasty_ipc::connection_record::record_path_for(&path);
+        std::os::unix::fs::symlink(&record, &record).unwrap();
+        let published = TcpIpcServer::clear_notify_then_publish_port(
+            None,
+            4242,
+            Some(&path),
+            InstanceIdentity::issue().ok(),
+        )
+        .expect("the numeric port is published");
+        assert!(published.record.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        assert_eq!(std::fs::read_link(&record).unwrap(), record);
+    }
+
     /// 기본(Tasty 관리) 경로는 지금처럼 게시가 부모 폴더를 0700으로 둔다.
     #[cfg(unix)]
     #[test]

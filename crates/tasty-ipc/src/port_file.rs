@@ -203,6 +203,7 @@ fn publish_observed<T>(
         // 두 게시 잠금은 각 경로의 링크를 따른 대상 옆에 정해지므로, 그 대상이 같은 위치(대소문자를 구분하지
         // 않는 볼륨의 대소문자 차이 포함)면 같은 잠금이다. 레코드가 숫자 파일을 가리키는 링크여도 같다.
         // 같은지 판정하지 못하면 레코드 단계가 자기 잠금을 기다릴 수 있으므로 통과시키지 않고 오류로 끝낸다.
+        // 레코드 자리가 잠금이 따라갈 수 없는 링크면 그 잠금은 열리지 않으므로 레코드 단계에 맡긴다.
         let record = crate::connection_record::record_path_for(&path);
         if record_step == RecordStep::Beside && same_publication_location(&target, &record)? {
             anyhow::bail!(
@@ -224,12 +225,16 @@ fn publish_observed<T>(
     }
 }
 
-/// 두 게시 경로가 같은 위치인지. 상대 경로는 OS가 그 문자열을 여는 기준(`path_resolve::resolve_os_path`,
-/// 실행 폴더 기준이고 `~`를 펴지 않음)으로 절대화한 뒤 `path_resolve::same_location`으로 비교한다. 풀거나
-/// 비교하지 못하면 오류다.
+/// 숫자 게시 대상 `a`와 레코드 경로 `b`가 같은 위치인지. 상대 경로는 OS가 그 문자열을 여는 기준
+/// (`path_resolve::resolve_os_path`, 실행 폴더 기준이고 `~`를 펴지 않음)으로 절대화한 뒤
+/// `path_resolve::same_location`으로 비교한다. 풀거나 비교하지 못하면 오류다. 다만 `b`가 고리를 이룬 링크처럼
+/// 잠금이 따라갈 수 없는 자리면 그 잠금은 열리지 않아 기다릴 일이 없으므로 같지 않다고 본다.
 fn same_publication_location(a: &Path, b: &Path) -> Result<bool> {
     use anyhow::Context;
     use tasty_utils::path_resolve;
+    if tasty_utils::file_replace::resolve_link(b).is_err() {
+        return Ok(false);
+    }
     let absolute = |path: &Path| -> Result<PathBuf> {
         if path.is_absolute() {
             return Ok(path.to_path_buf());
