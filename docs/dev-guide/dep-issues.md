@@ -39,7 +39,7 @@ winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "50
   - Linux X11 원격 XIM을 이벤트 기반 프로토콜로 처리하고 응답 기한이 지나면 연결 세대를 폐기한다. 서버 광고 또는 재시도 기한 뒤 다시 연결한다. local Compose와 키의 불확실한 결과, 자원 수명 및 검증 한계는 [X11 IME 서버 복구](x11-ime-recovery.md)에 있다.
   - Windows `WM_MOUSELEAVE` 에서 마지막 커서 위치를 비운다. 업스트림은 이 값을 남겨, 포인터가 창(또는 자식 창인 WebView)을 떠났다가 떠난 화소로 곧바로 돌아오면 같은 좌표의 이동으로 보고 `CursorMoved` 를 내지 않는다. 그러면 다음 누름에서 둘이 따로 어긋난다. Tasty 는 좌표 없는 버튼 사건을 받아 pane 활성화 조건(`src/view/main/mouse.rs` 의 `MainView::try_click_to_activate`)을 채우지 못한다. egui-winit 0.31.1 은 `CursorLeft` 에서 비운 포인터 위치가 다시 채워지지 않아 그 누름으로 egui `PointerButton` 을 만들지 않는다(`State::on_window_event` 의 `CursorLeft` 처리, `State::on_mouse_button_input`).
   - Linux X11 커서 진입(XI2 Enter)이 보고한 좌표를 마지막 커서 위치로 기록한다. 업스트림은 진입 좌표를 `CursorMoved` 로 내면서도 떠나기 전 좌표를 마지막 위치로 남긴다. 그래서 포인터가 창을 떠났다가 들어온 뒤 떠나기 전 마지막 자리로 옮기면 같은 좌표의 이동으로 보고 `CursorMoved` 를 내지 않는다. 그러면 egui 가 다음 누름을 옛 위치로 만든다(명령 팔레트를 연 채 웹 화면을 누르면 팔레트 행이 눌렸다). 시험: `tests/x11_cursor_reentry.rs`.
-  - Linux X11 `KeyEvent` 가 X 키 사건의 출처를 알린다. `KeyEventExtX11::x11_origin` 이 X keycode, `send_event`, `subwindow`, 원격 XIM 서버가 돌려준 사건인지(`im_returned`)를 담은 `X11KeyOrigin` 을 돌려준다. Wayland 는 `None` 이다. 원격 XIM 클라이언트는 서버가 돌려준 키를 큐에 되돌려 넣을 때 그 사본을 별도 목록에 적고, 큐에서 그 사건을 꺼낼 때 다른 처리보다 먼저 대조해 표시한다. 업스트림에는 대응 API 가 없다.
+  - Linux X11 `KeyEvent` 가 X 키 사건의 출처를 알린다. `KeyEventExtX11::x11_origin` 이 X keycode, `send_event`, `subwindow`, 원격 XIM 서버가 돌려준 사건인지(`im_returned`)를 담은 `X11KeyOrigin` 을 돌려준다. Wayland 는 `None` 이다. 원격 XIM 클라이언트는 서버가 돌려준 키를 큐에 되돌려 넣을 때 그 사본을 별도 목록에 적고, 큐에서 그 사건을 꺼낼 때 다른 처리보다 먼저 대조해 표시한다. 원격 XIM 객체가 없을 때는 열린 Xlib 입력기의 서버 binding 이 Local 이 아니면 모든 키를 서버가 돌려준 사건으로 표시한다. 업스트림에는 대응 API 가 없다.
   - Wayland 외부 xdg-activation 토큰으로 이미 있는 창을 활성화하는 `WindowExtWayland::activate_with_token`. 업스트림에는 대응 API 가 없다. Tasty 는 이 API 를 직접 호출한다(`crates/tasty-platform/src/window_activation.rs`). 그래서 `[patch.crates-io]` 를 걷으면 컴파일이 실패한다.
 - **빌드 결합**: X11 프로토콜 처리는 선택 의존성 `xim-parser = 0.2.2`, `xim-ctext = 0.4.1`을 사용한다. 포크의 최소 Rust 버전은 1.82이며 본체의 고정 도구 체인 1.96.0이 이를 충족한다. Wayland·macOS·Windows 입력 구현은 이 프로토콜을 사용하지 않는다.
 - **왜 `rev` 핀인가**: `branch =` 핀은 브랜치가 움직이면(force-push 포함) 빌드 입력이 조용히 바뀌어 재현성이 깨진다. 고정 commit(`rev`)에 핀해 빌드 입력을 동결한다. 포크 갱신이 필요하면 `rev` 를 의도적으로 갱신한다.
@@ -53,6 +53,7 @@ winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "50
   - 이미 있는 창을 외부 xdg-activation 토큰으로 활성화하는 상류 API. 들어오면 `window_activation.rs` 의 Wayland 호출을 그 API 로 바꾼다.
   - Windows 에서 `WM_MOUSELEAVE` 뒤 같은 좌표로 들어오는 이동도 `CursorMoved` 로 알리는 상류 수정.
   - Linux X11 에서 커서 진입 좌표를 마지막 커서 위치로 기록하는 상류 수정.
+  - Linux X11 `KeyEvent` 의 X 키 출처 API(`KeyEventExtX11::x11_origin`: X keycode·`send_event`·`subwindow`·원격 XIM 반환 표시)를 제공하는 상류 수정. 없으면 `src/app/webview_keys.rs` 의 확장 트레이트 호출이 컴파일되지 않는다.
   - `NSApplicationDelegate` 교체 수정의 상류 반영. 또는 Tasty 가 이 수정에 의존하지 않는지 확인한다(Tasty 는 위임자를 바꾸지 않고 winit 위임자 클래스에 메서드를 주입한다, `crates/tasty-platform/src/macos_delegate.rs`).
 - PR #4478 상태와 외부 토큰 활성화 API 의 상류 진행을 주기적으로 확인한다(머지/클로즈/대체 PR 여부).
 - **대비책**(포크 레포 소실 시): 해당 commit 을 조직 레포에 미러링하거나 `vendor/` 로 캐싱. 핀 고정으로 충분할 수 있으므로 레포 소실 징후가 보일 때만 착수(과투자 주의).
