@@ -679,6 +679,42 @@ mod windows_platform {
         assert_eq!(found, root.path().join("own").join("bash.exe"));
     }
 
+    /// 유니코드가 아닌 명시 기준은 기준 없음으로 바뀐다. 상대·드라이브 상대·루트 상대 PATH 항목은 건너뛰고
+    /// 절대 항목과 이미 풀린 `Path` 대상은 그대로 처리한다.
+    #[test]
+    fn locating_against_a_base_without_unicode_keeps_absolute_entries() {
+        use std::os::windows::ffi::OsStringExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        for sub in ["other", "abs"] {
+            std::fs::create_dir_all(root.path().join(sub)).expect("mkdir");
+            std::fs::write(root.path().join(sub).join("bash.exe"), "").expect("write");
+        }
+        let _s = Scope::known(&root.path().join("other"));
+        let wide: Vec<u16> = r"E:\base".encode_utf16().chain([0xD800]).collect();
+        let odd = PathBuf::from(std::ffi::OsString::from_wide(&wide));
+        let other = root.path().join("other");
+        let other = other.to_str().expect("unicode tempdir");
+        let abs = root.path().join("abs");
+        let path = std::env::join_paths([
+            PathBuf::from(&other[..2]),
+            PathBuf::from(&other[2..]),
+            PathBuf::from(""),
+            abs.clone(),
+        ])
+        .expect("join");
+        let expected = abs.join("bash.exe");
+        let target = resolve_command("bash.exe").expect("classify");
+        assert_eq!(
+            locate_command_in_against(&target, &path, &odd).expect("found"),
+            expected
+        );
+        let direct = CommandTarget::Path(expected.clone());
+        assert_eq!(
+            locate_command_in_against(&direct, &path, &odd).expect("found"),
+            expected
+        );
+    }
+
     /// 유니코드로 표현할 수 없는 실행 폴더는 손실 변환하지 않는다. 상대 입력은 실패하고 절대 입력과
     /// 이름은 그대로 해석한다.
     #[test]
