@@ -56,6 +56,65 @@ fn book_retained_http_replace_acts_like_develop() {
     );
 }
 
+/// Windows·macOS 갈래의 장면: Given 사본 상한 2인 view B 가 키 A·C·D 를 차례로 가져가 A 의 사본이 밀려났고, C 의
+/// key-up 은 결과 전에 와 C 의 사본에 붙잡혔고, D 는 아직 쥐고 있다. When 유지한 HTTP 세션이 문서를 바꾼다(다리의 정산
+/// 뒤 지운 번호마다 처리된 결과로 사본을 끝냄), Then 붙잡은 C 의 key-up 은 정확히 한 번 나가고, D 는 처리된 누름이 되어
+/// 반복을 받지 않으며, 사본 없는 A 의 결정은 바뀌지 않는다. 그 뒤 온 늦은 결과는 아무것도 내보내지 않는다.
+#[test]
+fn windows_retained_http_replace_lets_a_held_release_out_once() {
+    use crate::host_api::webview::key_hold::{KeyHold, RepeatRoute};
+    let bridge = bridge();
+    let mut hold = KeyHold::with_limit(2);
+    let take = |hold: &mut KeyHold<&'static str>, key: u64, down: &'static str| {
+        let id = forward(&bridge, B);
+        let press = bridge.native_forwarded(id, B, key);
+        if let Some(evicted) = hold.forwarded(id, press, down) {
+            bridge.copy_evicted(evicted);
+        }
+        (id, press)
+    };
+    let (a, press_a) = take(&mut hold, K, "a down");
+    let (c, _) = take(&mut hold, K + 1, "c down");
+    let (d, press_d) = take(&mut hold, K + 2, "d down");
+    let closed = bridge.native_released(B, K + 1);
+    assert_eq!(
+        hold.release(closed, "c up"),
+        None,
+        "결과 전 key-up 을 붙잡는다"
+    );
+    let a_before = bridge.book().decision(press_a);
+    let mut released = Vec::new();
+    for id in bridge.retire_page(B) {
+        if let Some(settled) = hold.finish(id, false) {
+            assert!(
+                settled.replay.is_empty(),
+                "처리된 결과는 key-down 을 넘기지 않는다"
+            );
+            released.extend(settled.release);
+        }
+    }
+    assert_eq!(released, vec!["c up"], "붙잡은 key-up 은 한 번");
+    assert_eq!(
+        bridge.book().decision(press_a),
+        a_before,
+        "사본 없는 번호의 결정은 그대로"
+    );
+    assert_eq!(bridge.book().decision(press_d), Some(Decision::Acted(B)));
+    assert_eq!(
+        hold.repeat(bridge.native_open(B, K + 2), "d repeat"),
+        RepeatRoute::Drop
+    );
+    for id in [a, c, d] {
+        bridge.forward_settled(id, true);
+        assert_eq!(
+            hold.finish(id, true),
+            None,
+            "늦은 결과는 아무것도 내보내지 않는다"
+        );
+    }
+    assert_eq!(bridge.book().forward_refs(), 0);
+}
+
 /// Linux 갈래: 문서 교체는 그 번호의 참조만 지우고 결정을 바꾸지 않는다. 키 쥘 곳 B 의 다음 down 은 그 누름의 반복으로
 /// 페이지에 가고(host 로 따로 전달), 처리된 누름으로 바뀌지 않는다.
 #[test]

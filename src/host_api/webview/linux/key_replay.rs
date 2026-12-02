@@ -263,6 +263,51 @@ mod tests {
         assert_eq!(copies.take(3), None);
     }
 
+    /// 사본 큐가 돌려준 밀려난 번호를 장부에 알리면(`key_press::connect` 의 연결) 장부가 그 사건을 막는다. Given 키 쥘
+    /// 곳 B 가 페이지로 받은 누름의 첫 down(번호 1)과 반복(번호 2·3)을 host 로 가져갔다. When 첫 down 사본이 밀려나면,
+    /// Then 그 누름을 버려 세 번호 모두 막는다. When 첫 down 의 결과가 온 뒤 반복 사본이 밀려나면, Then 그 반복 하나만
+    /// 막고 누름의 결정은 그대로다. 대조: 밀려나지 않은 번호는 막지 않는다.
+    #[test]
+    fn an_evicted_copy_blocks_its_event_in_the_press_book() {
+        use crate::host_api::webview::keys::{WebViewKeyBridge, WebViewKeySink};
+        use crate::host_api::webview::press_book::Decision;
+        const B: u32 = 11;
+        const X: u16 = 53;
+        for first_evicted in [true, false] {
+            let bridge = WebViewKeyBridge::new();
+            bridge.set_key_holder(Some(B));
+            let down = bridge.stray_decision(B, X, true);
+            let press = down.press.expect("새 누름");
+            let mut copies = ForwardedCopies::new(if first_evicted { 2 } else { 1 });
+            let note = |copies: &mut ForwardedCopies<u64>, id: u64, first: bool| {
+                bridge.forward_bound(id, B, Some(press), first);
+                if let Some(evicted) = copies.push(id, id) {
+                    bridge.copy_evicted(evicted);
+                }
+            };
+            note(&mut copies, 1, true);
+            if !first_evicted {
+                bridge.forward_settled(1, false);
+                assert_eq!(copies.take(1), Some(1));
+            }
+            note(&mut copies, 2, false);
+            note(&mut copies, 3, false);
+            let blocked: Vec<bool> = (1..=3).map(|id| bridge.forward_blocked(id)).collect();
+            let decision = bridge.book().decision(press);
+            if first_evicted {
+                assert_eq!(
+                    blocked,
+                    [true, true, true],
+                    "첫 down 이 밀려나면 그 누름을 버린다"
+                );
+                assert_eq!(decision, Some(Decision::Dropped));
+            } else {
+                assert_eq!(blocked, [false, true, false], "밀려난 반복 하나만 막는다");
+                assert_eq!(decision, Some(Decision::Page(B)));
+            }
+        }
+    }
+
     /// 다시 만든 WebView에는 옛 번호의 사본이 없다. 옛 결과는 새 사본을 꺼내지 않는다.
     #[test]
     fn a_result_for_another_view_leaves_the_copies_alone() {
