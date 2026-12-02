@@ -166,6 +166,11 @@ fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
 pub fn log_launch_dir() {
     match launch_dir() {
         LaunchDir::Known(dir) => tracing::info!("launch dir: {}", dir.display()),
+        #[cfg(windows)]
+        LaunchDir::Unavailable(why) => tracing::warn!(
+            "launch dir unavailable: {why}; relative, drive-relative and rooted paths will be rejected instead of resolved"
+        ),
+        #[cfg(not(windows))]
         LaunchDir::Unavailable(why) => tracing::warn!(
             "launch dir unavailable: {why}; relative paths will be rejected instead of resolved"
         ),
@@ -230,8 +235,6 @@ pub enum PathResolveError {
     LaunchDirUnavailable(String),
     /// `~`인데 OS 홈을 알 수 없다.
     HomeUnavailable,
-    /// Windows `\a`·`/a`(MSYS 드라이브 형식 제외).
-    RootRelative,
     /// Windows 드라이브 상대(`C:a`)인데 이 프로세스가 그 드라이브의 고정 폴더를 모른다(표 칸을 읽지
     /// 못함, 플러그인 프로세스의 다른 드라이브).
     DriveDirUnavailable {
@@ -251,9 +254,6 @@ impl fmt::Display for PathResolveError {
                 "relative path cannot be resolved because the launch directory is unavailable: {why}"
             ),
             Self::HomeUnavailable => f.write_str("home directory is unavailable"),
-            Self::RootRelative => {
-                f.write_str("a path rooted without a drive depends on the current drive")
-            }
             Self::DriveDirUnavailable { drive, why } => {
                 write!(
                     f,
@@ -328,9 +328,14 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
                 .ok_or_else(|| "launch directory is not valid Unicode".to_owned()),
             LaunchDir::Unavailable(why) => Err(why.clone()),
         };
+        let root = match base {
+            LaunchDir::Known(dir) => root_of(dir, base),
+            LaunchDir::Unavailable(why) => Err(why.clone()),
+        };
         let drive = |letter: char| drive_dir(letter, base, dir.as_deref().map_err(String::as_str));
         let rules = windows::Base {
             dir: dir.as_deref().map_err(String::as_str),
+            root: root.as_deref().map_err(String::as_str),
             drive: &drive,
         };
         windows::resolve(raw, &rules).map(PathBuf::from)
@@ -374,6 +379,40 @@ fn drive_dir(
         LaunchDir::Known(_) => drive_dirs()
             .get(letter)
             .map_err(|why| PathResolveError::DriveDirUnavailable { drive: letter, why }),
+    }
+}
+
+/// 루트 상대 입력의 기준 루트. 폴더 첫 성분이 드라이브면 `D:`(대소문자 그대로), UNC면 `\\srv\share`이고
+/// verbatim 접두도 같다. 그 밖의 접두(`\\?\x`, `\\.\x`)나 접두가 없거나 서버·공유 이름이 유니코드가 아니면
+/// 루트를 꺼낼 수 없어 원인 문구다. 폴더의 나머지 이름은 보지 않으므로 유니코드가 아니어도 된다.
+#[cfg(windows)]
+fn root_of(dir: &Path, base: &LaunchDir) -> Result<String, String> {
+    use std::path::Prefix;
+    let what = || {
+        if launch_dir() == *base {
+            "launch directory"
+        } else {
+            "base directory"
+        }
+    };
+    let no_root = || format!("{} has no drive or share root", what());
+    let Some(Component::Prefix(prefix)) = dir.components().next() else {
+        return Err(no_root());
+    };
+    match prefix.kind() {
+        // `Disk`의 문자는 대문자로 바뀌어 오므로 원문 접두(`d:`)를 쓴다.
+        Prefix::Disk(letter) => Ok(prefix
+            .as_os_str()
+            .to_str()
+            .map_or_else(|| format!("{}:", letter as char), str::to_owned)),
+        Prefix::VerbatimDisk(letter) => Ok(format!("{}:", letter as char)),
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+            match (server.to_str(), share.to_str()) {
+                (Some(server), Some(share)) => Ok(format!(r"\\{server}\{share}")),
+                _ => Err(format!("{} root is not valid Unicode", what())),
+            }
+        }
+        _ => Err(no_root()),
     }
 }
 

@@ -5,7 +5,7 @@
 //! - MSYS 드라이브 형식 `/c`, `/c/a`는 `C:\`, `C:\a`로 바꾼다.
 //! - 드라이브 상대(`C:a`, `C:`)는 호출자가 준 그 드라이브의 고정 폴더 기준이다
 //!   (docs/concepts/path-resolution.md "Windows").
-//! - 드라이브 없는 루트(`\a`, `/ab`)는 거부한다.
+//! - 드라이브 없는 루트(`\a`, `/ab`)는 호출자가 준 기준 루트(드라이브 `D:` 또는 `\\srv\share`) 기준이다.
 //! - 구분자는 `\`로 통일하고 `.`만 지운다. `..`와 대소문자는 그대로 둔다.
 
 use super::PathResolveError;
@@ -14,6 +14,8 @@ use super::PathResolveError;
 pub(super) struct Base<'a> {
     /// 일반 상대 입력의 기준 폴더. 없으면 원인 문구.
     pub(super) dir: Result<&'a str, &'a str>,
+    /// 루트 상대 입력의 기준 루트(`D:` 또는 `\\srv\share`). 없으면 원인 문구.
+    pub(super) root: Result<&'a str, &'a str>,
     /// 드라이브 상대 입력의 기준: 드라이브 문자(대문자)를 받아 그 드라이브의 고정 폴더를 돌려준다.
     pub(super) drive: &'a dyn Fn(char) -> Result<String, PathResolveError>,
 }
@@ -35,8 +37,11 @@ pub(super) fn resolve(raw: &str, base: &Base<'_>) -> Result<String, PathResolveE
         let letter = (path.as_bytes()[0] as char).to_ascii_uppercase();
         return Ok(join(&(base.drive)(letter)?, rest));
     }
-    if path.starts_with('\\') {
-        return Err(PathResolveError::RootRelative);
+    if let Some(rest) = path.strip_prefix('\\') {
+        return match base.root {
+            Ok(root) => Ok(join(root, rest)),
+            Err(why) => Err(PathResolveError::LaunchDirUnavailable(why.to_owned())),
+        };
     }
     match base.dir {
         Ok(dir) => Ok(join(dir, &path)),
@@ -180,6 +185,7 @@ mod tests {
     fn base() -> Base<'static> {
         Base {
             dir: Ok(r"D:\launch\dir"),
+            root: Ok("D:"),
             drive: &drives,
         }
     }
@@ -192,6 +198,7 @@ mod tests {
     fn gone() -> Base<'static> {
         Base {
             dir: Err("gone"),
+            root: Err("gone"),
             drive: &|_| Err(PathResolveError::LaunchDirUnavailable("gone".into())),
         }
     }
@@ -212,15 +219,22 @@ mod tests {
         assert_eq!(ok("/c/a"), r"C:\a");
         assert_eq!(ok("/C"), r"C:\");
         assert_eq!(ok("/d/x/y"), r"D:\x\y");
+        assert_eq!(ok("/a"), r"A:\");
     }
 
     #[test]
-    fn rooted_inputs_are_rejected() {
-        assert_eq!(resolve(r"\a", &base()), Err(PathResolveError::RootRelative));
-        assert_eq!(
-            resolve("/usr/bin/bash", &base()),
-            Err(PathResolveError::RootRelative)
-        );
+    fn rooted_inputs_use_the_base_root() {
+        assert_eq!(ok(r"\a"), r"D:\a");
+        assert_eq!(ok(r"\a\b"), r"D:\a\b");
+        assert_eq!(ok("/ab"), r"D:\ab");
+        assert_eq!(ok(r"\a\.\b\..\c"), r"D:\a\b\..\c");
+        assert_eq!(ok(r"\"), r"D:\");
+        let unc = Base {
+            root: Ok(r"\\srv\share"),
+            ..base()
+        };
+        assert_eq!(resolve(r"\a", &unc), Ok(r"\\srv\share\a".into()));
+        assert_eq!(resolve("/", &unc), Ok(r"\\srv\share\".into()));
     }
 
     #[test]
@@ -292,6 +306,10 @@ mod tests {
         );
         assert_eq!(
             resolve("C:a", &gone()),
+            Err(PathResolveError::LaunchDirUnavailable("gone".into()))
+        );
+        assert_eq!(
+            resolve(r"\a", &gone()),
             Err(PathResolveError::LaunchDirUnavailable("gone".into()))
         );
         assert_eq!(resolve(r"C:\a", &gone()), Ok(r"C:\a".into()));

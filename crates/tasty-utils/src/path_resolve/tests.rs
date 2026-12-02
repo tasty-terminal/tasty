@@ -500,7 +500,7 @@ mod windows_platform {
         );
         assert_eq!(resolve_path(r"\\?\C:\a"), Ok(PathBuf::from(r"C:\a")));
         assert_eq!(resolve_path("/c/a"), Ok(PathBuf::from(r"C:\a")));
-        assert_eq!(resolve_path(r"\a"), Err(PathResolveError::RootRelative));
+        assert_eq!(resolve_path(r"\a"), Ok(PathBuf::from(r"D:\a")));
         assert_eq!(resolve_path("C:a"), Ok(PathBuf::from(r"C:\work\a")));
         assert_eq!(
             resolve_path(r"rel\x"),
@@ -536,6 +536,64 @@ mod windows_platform {
                 Err(PathResolveError::LaunchDirUnavailable("gone".into()))
             );
         }
+    }
+
+    /// 루트 상대는 실행 폴더 첫 성분의 드라이브·UNC 접두(verbatim 포함) 아래다. 루트를 꺼낼 수 없는
+    /// 접두나 실행 폴더가 없으면 실패한다.
+    #[test]
+    fn rooted_inputs_follow_the_launch_dir_root() {
+        for (launch, expected) in [
+            (r"D:\launch", r"D:\a\b"),
+            (r"d:\launch", r"d:\a\b"),
+            (r"\\?\D:\launch", r"D:\a\b"),
+            (r"\\srv\share\dir", r"\\srv\share\a\b"),
+            (r"\\?\UNC\srv\share\dir", r"\\srv\share\a\b"),
+        ] {
+            let _s = Scope::known(Path::new(launch));
+            assert_eq!(
+                resolve_path(r"\a\b"),
+                Ok(PathBuf::from(expected)),
+                "{launch}"
+            );
+            // `/a/b`는 한 글자 MSYS 드라이브(`A:\b`)라 루트 상대의 `/` 꼴은 섞인 구분자로 본다.
+            assert_eq!(
+                resolve_path(r"\a/b"),
+                Ok(PathBuf::from(expected)),
+                "{launch}"
+            );
+        }
+        {
+            let _s = Scope::known(Path::new(r"\\.\pipe\x"));
+            assert!(matches!(
+                resolve_path(r"\a"),
+                Err(PathResolveError::LaunchDirUnavailable(_))
+            ));
+        }
+        {
+            let _s = Scope::new(LaunchDir::Unavailable("gone".into()), None);
+            assert_eq!(
+                resolve_path(r"\a"),
+                Err(PathResolveError::LaunchDirUnavailable("gone".into()))
+            );
+        }
+    }
+
+    /// 명시 기준의 루트도 그 기준의 접두다.
+    #[test]
+    fn rooted_inputs_follow_an_explicit_base_root() {
+        let _s = Scope::known(Path::new(r"D:\launch"));
+        assert_eq!(
+            resolve_path_against(r"\a", Path::new(r"E:\base")),
+            Ok(PathBuf::from(r"E:\a"))
+        );
+        assert_eq!(
+            resolve_path_against(r"\a", Path::new(r"\\srv\share\dir")),
+            Ok(PathBuf::from(r"\\srv\share\a"))
+        );
+        assert_eq!(
+            resolve_command_against(r"\bin\bash.exe", Path::new(r"E:\base")),
+            Ok(CommandTarget::Path(PathBuf::from(r"E:\bin\bash.exe")))
+        );
     }
 
     /// 명시 기준은 자기 드라이브의 현재 폴더를 대신하고, 다른 드라이브는 실행 폴더·고정 표 기준이다.
@@ -624,6 +682,8 @@ mod windows_platform {
             Err(PathResolveError::LaunchDirUnavailable(_))
         ));
         assert_eq!(resolve_path("Y:a"), Ok(PathBuf::from(r"Y:\work\a")));
+        // 루트 상대는 실행 폴더의 이름이 아니라 접두만 쓰므로 풀린다.
+        assert_eq!(resolve_path(r"\a"), Ok(PathBuf::from(r"D:\a")));
         assert!(matches!(
             resolve_command(r".\bin\bash.exe"),
             Err(PathResolveError::LaunchDirUnavailable(_))
