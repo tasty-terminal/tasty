@@ -679,6 +679,36 @@ mod windows_platform {
         assert_eq!(found, root.path().join("own").join("bash.exe"));
     }
 
+    /// 드라이브·UNC가 아닌 verbatim 명시 기준(`\\?\Volume{…}\dir`)은 루트를 꺼낼 수 없다. 루트 상대 입력과
+    /// PATH 항목은 실행 폴더의 루트로 대신하지 않고 실패·건너뛴다. 일반 상대는 그 기준 아래다.
+    #[test]
+    fn an_explicit_verbatim_volume_base_has_no_root() {
+        let root = tempfile::tempdir().expect("tempdir");
+        for sub in ["own", "next"] {
+            std::fs::create_dir_all(root.path().join(sub)).expect("mkdir");
+            std::fs::write(root.path().join(sub).join("bash.exe"), "").expect("write");
+        }
+        let _s = Scope::known(root.path());
+        let base = Path::new(r"\\?\Volume{00000000-0000-0000-0000-000000000000}\dir");
+        let no_root = |r: Result<PathBuf, PathResolveError>| matches!(r, Err(PathResolveError::LaunchDirUnavailable(why)) if why.contains("no drive or share root"));
+        assert!(no_root(resolve_path_against(r"\x", base)));
+        assert!(matches!(
+            resolve_command_against(r"\bin\bash.exe", base),
+            Err(PathResolveError::LaunchDirUnavailable(_))
+        ));
+        assert_eq!(resolve_path_against("x", base), Ok(base.join("x")));
+        let own = root.path().join("own");
+        let own = own.to_str().expect("unicode tempdir");
+        assert!(own.as_bytes()[1] == b':', "{own}");
+        let path = std::env::join_paths([PathBuf::from(&own[2..]), root.path().join("next")])
+            .expect("join");
+        let target = resolve_command("bash.exe").expect("classify");
+        assert_eq!(
+            locate_command_in_against(&target, &path, base).expect("found"),
+            root.path().join("next").join("bash.exe")
+        );
+    }
+
     /// 유니코드가 아닌 명시 기준은 기준 없음으로 바뀐다. 상대·드라이브 상대·루트 상대 PATH 항목은 건너뛰고
     /// 절대 항목과 이미 풀린 `Path` 대상은 그대로 처리한다.
     #[test]

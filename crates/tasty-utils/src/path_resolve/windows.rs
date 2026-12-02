@@ -103,11 +103,15 @@ fn msys_drive(raw: &str) -> Option<String> {
     ))
 }
 
+/// verbatim 접두를 벗긴다. 드라이브(`\\?\C:\…`)와 UNC(`\\?\UNC\…`)만 벗긴다. 그 밖의 verbatim
+/// (`\\?\Volume{…}\…`)은 벗기면 일반 상대 이름이 되어 기준 폴더에 붙으므로 그대로 둔다.
 pub(super) fn strip_verbatim(path: &str) -> String {
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         return format!(r"\\{rest}");
     }
-    if let Some(rest) = path.strip_prefix(r"\\?\") {
+    if let Some(rest) = path.strip_prefix(r"\\?\")
+        && has_drive(rest)
+    {
         return rest.to_owned();
     }
     path.to_owned()
@@ -210,6 +214,14 @@ mod tests {
         assert_eq!(ok(r"\\?\C:\a"), r"C:\a");
         assert_eq!(ok(r"\\?\UNC\srv\share"), r"\\srv\share\");
         assert_eq!(ok(r"\\?\UNC\srv\share\a"), r"\\srv\share\a");
+        // 드라이브·UNC가 아닌 verbatim은 벗기지 않는다. 벗기면 기준 폴더 아래 상대 이름이 된다.
+        assert_eq!(ok(r"\\?\Volume{0}\dir\a"), r"\\?\Volume{0}\dir\a");
+        let volume = Base {
+            dir: Ok(r"\\?\Volume{0}\dir"),
+            root: Err("no root"),
+            ..base()
+        };
+        assert_eq!(resolve("a", &volume), Ok(r"\\?\Volume{0}\dir\a".into()));
     }
 
     #[test]
