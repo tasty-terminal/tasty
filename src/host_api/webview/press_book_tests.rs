@@ -329,11 +329,7 @@ fn the_press_book_stays_bounded_over_a_long_sequence() {
                 book.sample(map.as_ref());
             }
             6 | 7 => pump(&mut book),
-            8 => {
-                if next(50) == 0 {
-                    book.owner_lost();
-                }
-            }
+            8 if next(50) == 0 => book.owner_lost(),
             _ => {}
         }
         assert!(book.carries.len() <= CARRY_LIMIT);

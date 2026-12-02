@@ -352,11 +352,11 @@ pub trait WebViewKeySink {
 
     /// 엇나간 키를 창으로 다시 보내려고 운반 번호를 예약한다(`PressBook::reserve_carry`). 그 누름을 버렸거나 번호를 다
     /// 썼으면 None 이고 보내지 않는다.
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     fn reserve_carry(&self, press: Option<super::press_book::PressId>) -> Option<u32>;
 
     /// 예약한 운반 번호의 송신 결과(`PressBook::carry_sent`).
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     fn carry_sent(&self, number: u32, press: Option<super::press_book::PressId>, sent: bool);
 
     /// 엇나간 키를 보내려고 그 surface 의 WebView 에서 X focus 를 부모 창으로 돌렸다.
@@ -877,12 +877,12 @@ impl WebViewKeySink for WebViewKeyBridge {
         self.stray.borrow_mut().drop_press(press);
     }
 
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     fn reserve_carry(&self, press: Option<super::press_book::PressId>) -> Option<u32> {
         self.stray.borrow().reserve_carry(press)
     }
 
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     fn carry_sent(&self, number: u32, press: Option<super::press_book::PressId>, sent: bool) {
         self.stray.borrow_mut().carry_sent(number, press, sent);
     }
