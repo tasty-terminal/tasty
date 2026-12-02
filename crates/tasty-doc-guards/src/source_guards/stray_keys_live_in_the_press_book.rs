@@ -4,6 +4,7 @@
 //! `press_book` 시험이 보고, 이 검사는 표의 자리만 본다. 계약: `docs/design/systems/webview.md`.
 
 use super::{repo_root, strip_comments};
+use crate::source_text::repo_relative;
 
 /// 엇나간 키가 지나는 경로.
 const KEY_PATHS: &[&str] = &[
@@ -33,11 +34,9 @@ fn sources() -> Vec<(String, String)> {
             }
             continue;
         }
-        let rel = path
-            .strip_prefix(&root)
-            .expect("저장소 안")
+        let rel = repo_relative(path.strip_prefix(&root).expect("저장소 안"))
             .to_string_lossy()
-            .replace('\\', "/");
+            .into_owned();
         if !rel.ends_with(".rs") || rel.ends_with("tests.rs") || rel.contains("/tests/") {
             continue;
         }
