@@ -378,6 +378,37 @@ pub(crate) fn physical_release_keycode(
     x11_keycode_of(physical)
 }
 
+/// Linux X11 창 입구(winit 창) 키 사건의 X keycode 와 출처. 포크가 알린 X 사건 출처(`X11KeyOrigin`)를 위에서부터
+/// 처음 맞는 것으로 해석한다.
+///
+/// 1. winit 이 포커스 변화로 합성한 사건(`is_synthetic`)과 X 출처가 없는 사건(X11 밖)은 장부 밖이다(None).
+/// 2. 원격 XIM 서버가 돌려준 사건(`im_returned`)은 `send_event` 가 지워진다. `subwindow` 에 운반 표지(최상위 비트)가
+///    있으면 그 번호의 운반이고(서버가 왕복에서 `subwindow` 를 그대로 돌려준다), 없으면 출처를 모른다.
+/// 3. X 서버가 보낸 사건(`send_event` 거짓)은 실제 사건이다.
+/// 4. 다른 클라이언트가 보낸 사건은 운반 표지가 있으면 그 번호의 운반, 없으면 외부 합성이다.
+///
+/// 표지는 출처 인증이 아니다. 위조 표지는 운반 표에 없는 번호로 끝나거나 그 번호의 운반 하나를 소비할 뿐이다.
+// 이유: 창 입구 도착 분류는 운반 표지를 싣는 커밋에서 배선한다. 그때까지 시험만 쓴다.
+#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(target_os = "linux")]
+pub(crate) fn window_key_origin(
+    is_synthetic: bool,
+    origin: Option<winit::platform::x11::X11KeyOrigin>,
+) -> Option<(u16, crate::webview::press_book::WindowOrigin)> {
+    use crate::webview::press_book::{WindowOrigin, carry_of_tag};
+    let origin = origin.filter(|_| !is_synthetic)?;
+    let keycode = u16::try_from(origin.keycode).ok()?;
+    let carry = carry_of_tag(origin.subwindow);
+    let resolved = if origin.im_returned {
+        carry.map_or(WindowOrigin::Unknown, WindowOrigin::Carry)
+    } else if !origin.send_event {
+        WindowOrigin::Real
+    } else {
+        carry.map_or(WindowOrigin::Foreign, WindowOrigin::Carry)
+    };
+    Some((keycode, resolved))
+}
+
 /// 회차 끝 소비의 누름 한 건(`App::native_press`): 전이와 게시(`press_and_publish`)를 적용하고 그 창을 다시 그릴지
 /// 돌려준다. 선택이 바뀌었으면 참이다. 선택을 바꾸지 않은 포커스 획득이라도 그 surface 가 게시 키 쥘 곳이 아니면서
 /// OS 키 포커스를 쥐었으면(`holds`) 다음 동기화의 회수가 달라지므로 참이다(`key_give::late_focus_needs_sync`). 동기화의
@@ -833,6 +864,49 @@ mod tests {
                 "synthetic={synthetic}"
             );
         }
+    }
+
+    /// 창 입구 키 사건의 출처 해석: 합성·X 출처 없음은 장부 밖, IM 반환은 표지가 있으면 운반이고 없으면 출처 불명,
+    /// 서버 사건은 실제, 다른 클라이언트 사건은 표지가 있으면 운반이고 없으면 외부 합성이다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_key_origin_resolves_in_order() {
+        use crate::webview::press_book::WindowOrigin;
+        use winit::platform::x11::X11KeyOrigin;
+        let origin = |send_event, subwindow, im_returned| X11KeyOrigin {
+            keycode: 38,
+            send_event,
+            subwindow,
+            im_returned,
+        };
+        let cases = [
+            (origin(false, 0, false), WindowOrigin::Real),
+            (origin(false, 0x0040_0002, false), WindowOrigin::Real),
+            (origin(true, 0x8000_0007, false), WindowOrigin::Carry(7)),
+            (origin(true, 0, false), WindowOrigin::Foreign),
+            (origin(true, 0x0040_0002, false), WindowOrigin::Foreign),
+            (origin(false, 0x8000_0009, true), WindowOrigin::Carry(9)),
+            (origin(false, 0, true), WindowOrigin::Unknown),
+            (origin(false, 0x0040_0002, true), WindowOrigin::Unknown),
+        ];
+        for (o, expected) in cases {
+            assert_eq!(
+                super::window_key_origin(false, Some(o)),
+                Some((38, expected)),
+                "{o:?}"
+            );
+            assert_eq!(super::window_key_origin(true, Some(o)), None, "합성 {o:?}");
+        }
+        assert_eq!(super::window_key_origin(false, None), None, "X11 밖");
+        let wide = X11KeyOrigin {
+            keycode: 70_000,
+            ..origin(false, 0, false)
+        };
+        assert_eq!(
+            super::window_key_origin(false, Some(wide)),
+            None,
+            "keycode 범위 밖"
+        );
     }
 
     /// 창 키 경로의 물리 키를 X keycode(evdev + 8)로 바꾼다. 엇나간 키 표의 열쇠와 같다.
