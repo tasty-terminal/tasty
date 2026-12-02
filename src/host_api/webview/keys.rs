@@ -350,6 +350,15 @@ pub trait WebViewKeySink {
     #[cfg(any(target_os = "linux", test))]
     fn note_stray_dropped(&self, press: super::press_book::PressId);
 
+    /// 엇나간 키를 창으로 다시 보내려고 운반 번호를 예약한다(`PressBook::reserve_carry`). 그 누름을 버렸거나 번호를 다
+    /// 썼으면 None 이고 보내지 않는다.
+    #[cfg(any(target_os = "linux", test))]
+    fn reserve_carry(&self, press: Option<super::press_book::PressId>) -> Option<u32>;
+
+    /// 예약한 운반 번호의 송신 결과(`PressBook::carry_sent`).
+    #[cfg(any(target_os = "linux", test))]
+    fn carry_sent(&self, number: u32, press: Option<super::press_book::PressId>, sent: bool);
+
     /// 엇나간 키를 보내려고 그 surface 의 WebView 에서 X focus 를 부모 창으로 돌렸다.
     #[cfg(any(target_os = "linux", test))]
     fn note_focus_returned(&self, surface_id: u32);
@@ -566,16 +575,20 @@ impl WebViewKeyBridge {
         self.key_holder.set(holder);
     }
 
-    /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 장부 정리). 그 키의 열린 누름을 닫는다. 창으로 다시
-    /// 보낸 뗌과 실제 뗌을 아직 가르지 않는다. 돌려준 값은 미룬 OS 키 포커스 주기를 이제 판정할 수 있는지다
-    /// (`hold_ended`). 키를 받은 페이지 창이 뗌을 창으로 보냈으면 누름은 이미 닫혔고 다시 보낸 뗌이 여기 온다(오지
-    /// 않으면 펌프의 `hold_ended` 확인이 끝낸다).
+    /// 창 키 경로에 처음 도착한 키 사건(X `keycode`, 누름이면 `press`, 출처 `origin`)을 누름 장부에 귀속한다
+    /// (`PressBook::window_key`). 실제 뗌은 그 키의 열린 누름을 닫고, 운반 사건은 그 번호의 누름에 귀속하며, 외부
+    /// 합성·출처 불명은 장부를 바꾸지 않는다. 돌려준 값은 그 사건의 효과(버린 누름의 사건이면 삼킴)와, 미룬 OS 키
+    /// 포커스 주기를 이제 판정할 수 있는지(`hold_ended`)다. 키를 받은 페이지 창이 뗌을 창으로 보냈으면 누름은 이미
+    /// 닫혔고 운반한 뗌이 여기 온다(오지 않으면 펌프의 `hold_ended` 확인이 끝낸다).
     #[cfg(any(target_os = "linux", test))]
-    pub fn note_window_key_release(&self, keycode: u16) -> bool {
-        self.stray
-            .borrow_mut()
-            .window_key(keycode, false, super::press_book::WindowOrigin::Real);
-        self.hold_ended()
+    pub fn window_key(
+        &self,
+        keycode: u16,
+        press: bool,
+        origin: super::press_book::WindowOrigin,
+    ) -> (super::press_book::WindowKey, bool) {
+        let effect = self.stray.borrow_mut().window_key(keycode, press, origin);
+        (effect, self.hold_ended())
     }
 
     /// 창으로 다시 보낸 키가 눌려 있어 OS 키 포커스 주기를 미뤘다. 미룸이 끝나면(`hold_ended`) 다시 판정한다.
@@ -862,6 +875,16 @@ impl WebViewKeySink for WebViewKeyBridge {
     #[cfg(any(target_os = "linux", test))]
     fn note_stray_dropped(&self, press: super::press_book::PressId) {
         self.stray.borrow_mut().drop_press(press);
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn reserve_carry(&self, press: Option<super::press_book::PressId>) -> Option<u32> {
+        self.stray.borrow().reserve_carry(press)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn carry_sent(&self, number: u32, press: Option<super::press_book::PressId>, sent: bool) {
+        self.stray.borrow_mut().carry_sent(number, press, sent);
     }
 
     #[cfg(any(target_os = "linux", test))]

@@ -12,6 +12,7 @@ use x11_dl::xlib;
 
 use super::super::StrayDecision;
 use super::super::keys::WebViewKeySink;
+use super::super::press_book::{PressId, carry_tag};
 
 use super::key_give::{ErrorTrap, ServerGrab};
 
@@ -90,13 +91,14 @@ pub(super) trait XKeyOps {
     ) -> bool;
 }
 
-/// 부모 창에 보낼 X 키 사건. `window` 는 부모 XID, `root` 는 부모 창 화면의 root, `subwindow` 는 0 이다. state 에는
-/// core 비트와 group 만 둔다.
+/// 부모 창에 보낼 X 키 사건. `window` 는 부모 XID, `root` 는 부모 창 화면의 root, `subwindow` 는 운반 표지
+/// (`press_book::carry_tag`)다. 창 입구가 그 표지로 운반 번호를 찾는다. state 에는 core 비트와 group 만 둔다.
 pub(super) fn key_event(
     fields: KeyFields,
     display: *mut xlib::Display,
     parent: c_ulong,
     root: c_ulong,
+    tag: c_ulong,
     pointer: Pointer,
 ) -> xlib::XKeyEvent {
     let (x, y, x_root, y_root, same_screen) = match pointer {
@@ -119,7 +121,7 @@ pub(super) fn key_event(
         display,
         window: parent,
         root,
-        subwindow: 0,
+        subwindow: tag,
         time: c_ulong::from(fields.time),
         x,
         y,
@@ -138,20 +140,38 @@ fn focus_within(ops: &impl XKeyOps, focus: c_ulong, parent: c_ulong) -> bool {
     focus > FOCUS_POINTER_ROOT && ops.within(focus, parent)
 }
 
-/// 키 사건 하나를 부모 창으로 보낸다. 먼저 서버를 잡지 않고 창 소유를 보고, 소유했으면 서버 보호 구간 안에서 다시
-/// 확인한 뒤 포커스 반환·포인터 조회·송신을 한다.
+/// 엇나간 키 하나를 창으로 운반한다. 그 누름의 결정을 다시 읽어 버린 누름이면 보내지 않고, 운반 번호를 예약해
+/// (다 썼으면 보내지 못한 것으로 본다) 그 표지를 단 키를 `send` 로 보낸 뒤, 송신 결과를 장부에 적는다. 보내지 못한
+/// 번호는 다시 쓰지 않는다. 표지 없이 보내지 않는다.
+pub(super) fn carry_to_parent(
+    bridge: &dyn WebViewKeySink,
+    press: Option<PressId>,
+    send: impl FnOnce(c_ulong) -> Resend,
+) -> Resend {
+    let Some(number) = bridge.reserve_carry(press) else {
+        tracing::debug!("stray WebView key: no carry number for the resend");
+        return Resend::NOT_SENT;
+    };
+    let resend = send(c_ulong::from(carry_tag(number)));
+    bridge.carry_sent(number, press, resend.sent);
+    resend
+}
+
+/// 키 사건 하나를 부모 창으로 보낸다(`subwindow` 는 운반 표지 `tag`). 먼저 서버를 잡지 않고 창 소유를 보고,
+/// 소유했으면 서버 보호 구간 안에서 다시 확인한 뒤 포커스 반환·포인터 조회·송신을 한다.
 pub(super) fn send_to_parent(
     ops: &impl XKeyOps,
     fields: KeyFields,
     display: *mut xlib::Display,
     parent: c_ulong,
     root: c_ulong,
+    tag: c_ulong,
 ) -> Resend {
     if !focus_within(ops, ops.input_focus(), parent) {
         tracing::debug!("stray WebView key: X focus is outside the Tasty window");
         return Resend::NOT_SENT;
     }
-    ops.protected(|| send_while_protected(ops, fields, display, parent, root))
+    ops.protected(|| send_while_protected(ops, fields, display, parent, root, tag))
 }
 
 fn send_while_protected(
@@ -160,6 +180,7 @@ fn send_while_protected(
     display: *mut xlib::Display,
     parent: c_ulong,
     root: c_ulong,
+    tag: c_ulong,
 ) -> Resend {
     let focus = ops.input_focus();
     if !focus_within(ops, focus, parent) {
@@ -191,7 +212,7 @@ fn send_while_protected(
             returned_from,
         };
     }
-    let mut event = key_event(fields, display, parent, root, pointer);
+    let mut event = key_event(fields, display, parent, root, tag, pointer);
     let mask = if fields.press {
         xlib::KeyPressMask
     } else {
@@ -530,11 +551,15 @@ mod tests {
         }
     }
 
+    /// 시험 운반 표지.
+    const TAG: c_ulong = 0x8000_0003;
+
     fn send(ops: &FakeOps, press: bool) -> Resend {
-        send_to_parent(ops, fields(press), std::ptr::null_mut(), PARENT, ROOT)
+        send_to_parent(ops, fields(press), std::ptr::null_mut(), PARENT, ROOT, TAG)
     }
 
-    /// 사건 구성: core 비트와 group 비트, Meta 같은 GDK 가상 비트는 뺀다. root 는 부모 화면의 root, subwindow 0. 좌표
+    /// 사건 구성: core 비트와 group 비트, Meta 같은 GDK 가상 비트는 뺀다. root 는 부모 화면의 root, subwindow 는 운반
+    /// 표지. 좌표
     /// 세 경우: 같은 화면은 그대로, 다른 화면은 0·0 과 `same_screen` 거짓, 조회 오류는 보내지 않는다.
     #[test]
     fn the_resent_key_event_carries_the_core_state_and_the_group() {
@@ -543,6 +568,7 @@ mod tests {
             std::ptr::null_mut(),
             PARENT,
             ROOT,
+            TAG,
             Pointer::SameScreen {
                 x: 5,
                 y: 6,
@@ -552,7 +578,7 @@ mod tests {
         );
         assert_eq!(ev.type_, xlib::KeyPress);
         assert_eq!(ev.state, 0b101 | (1 << 13));
-        assert_eq!((ev.window, ev.root, ev.subwindow), (PARENT, ROOT, 0));
+        assert_eq!((ev.window, ev.root, ev.subwindow), (PARENT, ROOT, TAG));
         assert_eq!((ev.x, ev.y, ev.x_root, ev.y_root), (5, 6, 50, 60));
         assert_eq!(ev.same_screen, xlib::True);
         assert_eq!((ev.keycode, ev.time), (38, 1234));
@@ -561,6 +587,7 @@ mod tests {
             std::ptr::null_mut(),
             PARENT,
             ROOT,
+            TAG,
             Pointer::OtherScreen,
         );
         assert_eq!(other.type_, xlib::KeyRelease);
@@ -809,5 +836,71 @@ mod tests {
             StrayRoute::Window,
             "뒤 뗌"
         );
+    }
+
+    /// 운반 송신 순서(§2.4): 번호를 예약해 그 표지로 보내고, 보냈으면 운반 표에 적는다. 보내지 못한 번호는 적지 않아
+    /// 창에 와도 누름을 찾지 않는다. 버린 누름과 번호 고갈이면 보내지 않는다.
+    #[test]
+    fn a_carried_key_is_tagged_and_recorded_only_when_sent() {
+        use crate::webview::WebViewKeyBridge;
+        use crate::webview::press_book::{WindowKey, WindowOrigin, carry_of_tag};
+        const B: u32 = 7;
+        let bridge = WebViewKeyBridge::new();
+        let press = bridge.stray_decision(B, 38, true).press;
+        let tags = RefCell::new(Vec::new());
+        let sent = carry_to_parent(&bridge, press, |tag| {
+            tags.borrow_mut().push(tag);
+            SENT_NOT_RETURNED
+        });
+        assert_eq!(sent, SENT_NOT_RETURNED);
+        let unsent = carry_to_parent(&bridge, press, |tag| {
+            tags.borrow_mut().push(tag);
+            Resend::NOT_SENT
+        });
+        assert_eq!(unsent, Resend::NOT_SENT);
+        let numbers: Vec<u32> = tags
+            .into_inner()
+            .into_iter()
+            .map(|tag| carry_of_tag(u32::try_from(tag).unwrap()).expect("운반 표지"))
+            .collect();
+        assert_eq!(numbers.len(), 2);
+        assert_ne!(numbers[0], numbers[1]);
+        bridge.note_stray_dropped(press.unwrap());
+        let effect = |n| bridge.window_key(38, true, WindowOrigin::Carry(n)).0;
+        assert_eq!(effect(numbers[1]), WindowKey::Pass, "보내지 못한 번호");
+        assert_eq!(
+            effect(numbers[0]),
+            WindowKey::Swallow,
+            "보낸 번호는 그 누름"
+        );
+        let called = Cell::new(false);
+        let resend = carry_to_parent(&bridge, press, |_| {
+            called.set(true);
+            SENT_NOT_RETURNED
+        });
+        assert_eq!(resend, Resend::NOT_SENT, "버린 누름");
+        assert!(!called.get());
+    }
+
+    /// 운반 번호를 다 썼으면 보내지 못한 것과 같다: 창으로 보내야 했던 새 누름은 버리고 그 반복·뗌도 버린다.
+    #[test]
+    fn an_exhausted_carry_number_drops_the_new_press() {
+        use crate::webview::press_book::{CARRY_TAG, set_next_carry_number};
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
+        const B: u32 = 7;
+        let bridge = WebViewKeyBridge::new();
+        set_next_carry_number(CARRY_TAG);
+        let press = bridge.stray_decision(B, 38, true);
+        let called = Cell::new(false);
+        let resend = carry_to_parent(&bridge, press.press, |_| {
+            called.set(true);
+            SENT_NOT_RETURNED
+        });
+        set_next_carry_number(0);
+        assert_eq!(resend, Resend::NOT_SENT);
+        assert!(!called.get(), "표지 없이 보내지 않는다");
+        settle(&bridge, press, true, Some(resend), |_| None);
+        assert_eq!(bridge.stray_route(B, 38, true), StrayRoute::Drop);
+        assert_eq!(bridge.stray_route(B, 38, false), StrayRoute::Drop);
     }
 }

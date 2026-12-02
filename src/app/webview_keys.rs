@@ -124,27 +124,41 @@ impl App {
         }
     }
 
-    /// Linux X11: 창 키 경로가 받은 물리 뗌(부모 창이 직접 받은 뗌)을 그 창의 WebView 엇나간 키 표에서 지운다
-    /// (`WebViewKeyBridge::note_window_key_release`, [`physical_release_keycode`]). 그 뗌으로 미룬 OS 키 포커스 주기를
-    /// 판정할 수 있게 되면 그 창을 다시 그린다.
+    /// Linux X11: 창 키 경로에 처음 도착한 키 사건을 그 창의 WebView 누름 장부에 귀속한다([`window_key_arrival`]).
+    /// 버린 누름의 사건이면 참이고 호출자가 그 사건을 소비한다. 그 사건으로 미룬 OS 키 포커스 주기를 판정할 수 있게
+    /// 되면 그 창을 다시 그린다. 보류했다가 다시 부르는 사건(재생)은 처음 도착 때 귀속했으므로 다시 귀속하지 않는다.
     #[cfg(target_os = "linux")]
-    pub(crate) fn note_window_key_release(
+    pub(crate) fn window_key_arrived(
         &mut self,
         id: winit::window::WindowId,
         event: &winit::event::WindowEvent,
-    ) {
-        if let winit::event::WindowEvent::KeyboardInput {
+    ) -> bool {
+        let winit::event::WindowEvent::KeyboardInput {
             event,
             is_synthetic,
             ..
         } = event
-            && let Some(keycode) =
-                physical_release_keycode(event.state, *is_synthetic, event.physical_key)
-            && let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut())
-            && main.webview_key_bridge.note_window_key_release(keycode)
-        {
+        else {
+            return false;
+        };
+        use winit::platform::x11::KeyEventExtX11;
+        let replaying = self.publication_inputs.replaying;
+        let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut()) else {
+            return false;
+        };
+        let Some(arrival) = window_key_arrival(
+            &main.webview_key_bridge,
+            replaying,
+            *is_synthetic,
+            event.state == winit::event::ElementState::Pressed,
+            event.x11_origin(),
+        ) else {
+            return false;
+        };
+        if arrival.hold_ended {
             main.base.mark_dirty();
         }
+        arrival.swallowed
     }
 
     /// 창마다 native 입력(누름 알림·전달 키)을 도착 순서대로 소비한다(`consume_native_inputs`). 누름으로 포커스가
@@ -351,31 +365,37 @@ pub(crate) fn press_and_publish(
     changed
 }
 
-/// winit 물리 키의 X keycode(evdev scancode + 8). 모르는 키는 None 이다. winit 은 코드 없는 키를 evdev
-/// `KEY_UNKNOWN` 으로 돌려주므로 따로 거른다.
+/// 창 입구 키 사건 한 건을 누름 장부에 귀속한 결과.
 #[cfg(target_os = "linux")]
-pub(crate) fn x11_keycode_of(physical: winit::keyboard::PhysicalKey) -> Option<u16> {
-    use winit::keyboard::{NativeKeyCode, PhysicalKey};
-    use winit::platform::scancode::PhysicalKeyExtScancode;
-    if physical == PhysicalKey::Unidentified(NativeKeyCode::Unidentified) {
-        return None;
-    }
-    u16::try_from(physical.to_scancode()? + 8).ok()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WindowKeyArrival {
+    /// 버린 누름의 사건이라 창 키 경로에 보내지 않는다.
+    pub swallowed: bool,
+    /// 미룬 OS 키 포커스 주기를 이제 판정할 수 있다(`WebViewKeyBridge::hold_ended`).
+    pub hold_ended: bool,
 }
 
-/// 엇나간 키 표에서 지울 창 키 뗌의 X keycode. 물리 뗌만이다. 부모 창이 X focus 를 잃을 때 winit 은 눌린 키마다
-/// 합성 뗌을 내는데, 같은 창의 WebView 로 포커스가 옮겨 간 경우에도 그렇다. 그 키는 아직 눌려 있어 반복·뗌이 그
-/// WebView 에 오므로 표의 행선을 지우지 않는다. 창이 OS 키 소유를 잃은 경우는 창 소유 표본(`NotOwned`)이 표를 비운다.
+/// Linux X11: 창 입구에 처음 도착한 키 사건(누름이면 `pressed`, X 출처 `origin`)을 그 창의 누름 장부에 귀속한다
+/// (`WebViewKeyBridge::window_key`, 출처 해석은 [`window_key_origin`]). 보류했다가 다시 부르는 사건(`replaying`)은
+/// 처음 도착 때 귀속했으므로, 포커스 합성과 X 출처 없는 사건은 장부 밖이라 None 이다. keycode 는 포크가 알린 X
+/// keycode 라 winit 물리 키로 되돌리지 못하는 키도 귀속한다.
 #[cfg(target_os = "linux")]
-pub(crate) fn physical_release_keycode(
-    state: winit::event::ElementState,
+pub(crate) fn window_key_arrival(
+    bridge: &crate::webview::WebViewKeyBridge,
+    replaying: bool,
     is_synthetic: bool,
-    physical: winit::keyboard::PhysicalKey,
-) -> Option<u16> {
-    if state != winit::event::ElementState::Released || is_synthetic {
+    pressed: bool,
+    origin: Option<winit::platform::x11::X11KeyOrigin>,
+) -> Option<WindowKeyArrival> {
+    if replaying {
         return None;
     }
-    x11_keycode_of(physical)
+    let (keycode, origin) = window_key_origin(is_synthetic, origin)?;
+    let (effect, hold_ended) = bridge.window_key(keycode, pressed, origin);
+    Some(WindowKeyArrival {
+        swallowed: effect == crate::webview::press_book::WindowKey::Swallow,
+        hold_ended,
+    })
 }
 
 /// Linux X11 창 입구(winit 창) 키 사건의 X keycode 와 출처. 포크가 알린 X 사건 출처(`X11KeyOrigin`)를 위에서부터
@@ -388,8 +408,6 @@ pub(crate) fn physical_release_keycode(
 /// 4. 다른 클라이언트가 보낸 사건은 운반 표지가 있으면 그 번호의 운반, 없으면 외부 합성이다.
 ///
 /// 표지는 출처 인증이 아니다. 위조 표지는 운반 표에 없는 번호로 끝나거나 그 번호의 운반 하나를 소비할 뿐이다.
-// 이유: 창 입구 도착 분류는 운반 표지를 싣는 커밋에서 배선한다. 그때까지 시험만 쓴다.
-#[cfg_attr(not(test), allow(dead_code))]
 #[cfg(target_os = "linux")]
 pub(crate) fn window_key_origin(
     is_synthetic: bool,
@@ -820,50 +838,228 @@ mod state_tests;
 mod tests {
     use super::webview_poll_needed;
 
+    #[cfg(target_os = "linux")]
+    const B: u32 = 1;
+    #[cfg(target_os = "linux")]
+    const L: u32 = 2;
+    #[cfg(target_os = "linux")]
+    const X: u16 = 53;
+
+    /// 포크가 알린 X 사건 출처.
+    #[cfg(target_os = "linux")]
+    fn x11(
+        keycode: u16,
+        send_event: bool,
+        subwindow: u32,
+        im_returned: bool,
+    ) -> winit::platform::x11::X11KeyOrigin {
+        winit::platform::x11::X11KeyOrigin {
+            keycode: u32::from(keycode),
+            send_event,
+            subwindow,
+            im_returned,
+        }
+    }
+
+    /// X 서버가 보낸 실제 사건.
+    #[cfg(target_os = "linux")]
+    fn real(keycode: u16) -> winit::platform::x11::X11KeyOrigin {
+        x11(keycode, false, 0, false)
+    }
+
+    /// 창 입구에 처음 도착한 사건의 귀속에서 삼켰는지.
+    #[cfg(target_os = "linux")]
+    fn swallowed(
+        bridge: &crate::webview::WebViewKeyBridge,
+        pressed: bool,
+        origin: winit::platform::x11::X11KeyOrigin,
+    ) -> bool {
+        super::window_key_arrival(bridge, false, false, pressed, Some(origin))
+            .expect("장부 안 사건")
+            .swallowed
+    }
+
+    /// 그 누름의 운반 하나를 보냈다고 적고 번호를 돌려준다.
+    #[cfg(target_os = "linux")]
+    fn carried(
+        bridge: &crate::webview::WebViewKeyBridge,
+        press: Option<crate::webview::press_book::PressId>,
+    ) -> u32 {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        let n = bridge.reserve_carry(press).expect("운반 번호");
+        bridge.carry_sent(n, press, true);
+        n
+    }
+
     /// [부모 X focus, B 의 x 누름을 창으로 다시 보냄, x 를 누른 채 같은 창의 L 에 포커스, L 에 온 x 반복·뗌]: 부모가
-    /// 포커스를 잃을 때 winit 이 낸 합성 뗌은 표를 지우지 않아 L 에 온 반복·뗌은 창으로 간다. 대조: 물리 뗌이었으면
-    /// 표를 지워 L 의 같은 키 누름은 L 페이지다. 누름은 지우지 않는다.
+    /// 포커스를 잃을 때 winit 이 낸 합성 뗌은 장부 밖이라 누름을 닫지 않아 L 에 온 반복·뗌은 창으로 간다. 대조: 실제
+    /// 뗌이었으면 누름을 닫아 L 의 같은 키 누름은 L 페이지다.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_synthetic_window_release_keeps_the_stray_key_route() {
         use crate::host_api::webview::keys::WebViewKeySink;
         use crate::webview::{StrayRoute, WebViewKeyBridge};
-        use winit::event::ElementState;
-        use winit::keyboard::{KeyCode, PhysicalKey};
-        const B: u32 = 1;
-        const L: u32 = 2;
-        let x = PhysicalKey::Code(KeyCode::KeyX);
-        assert_eq!(
-            super::physical_release_keycode(ElementState::Pressed, false, x),
-            None
-        );
         for synthetic in [true, false] {
             let bridge = WebViewKeyBridge::new();
-            let keycode = super::x11_keycode_of(x).unwrap();
-            assert_eq!(bridge.stray_route(B, keycode, true), StrayRoute::Window);
+            assert_eq!(bridge.stray_route(B, X, true), StrayRoute::Window);
             // L 에 포커스가 가 L 이 키 쥘 곳이 되고 부모는 X focus 를 잃는다(같은 창 안이라 창 소유는 그대로다).
             bridge.set_key_holder(Some(L));
-            if let Some(released) =
-                super::physical_release_keycode(ElementState::Released, synthetic, x)
-            {
-                bridge.note_window_key_release(released);
-            }
-            let (repeat, release) = if synthetic {
-                (StrayRoute::Window, StrayRoute::Window)
+            let arrival =
+                super::window_key_arrival(&bridge, false, synthetic, false, Some(real(X)));
+            assert_eq!(arrival.is_none(), synthetic, "합성 뗌은 장부 밖");
+            let next = if synthetic {
+                StrayRoute::Window
             } else {
-                (StrayRoute::Page, StrayRoute::Page)
+                StrayRoute::Page
             };
             assert_eq!(
-                bridge.stray_route(L, keycode, true),
-                repeat,
+                bridge.stray_route(L, X, true),
+                next,
                 "synthetic={synthetic}"
             );
             assert_eq!(
-                bridge.stray_route(L, keycode, false),
-                release,
+                bridge.stray_route(L, X, false),
+                next,
                 "synthetic={synthetic}"
             );
         }
+    }
+
+    /// D-4: 보내지 못해 버린 누름의 부모 반복(실제 사건, 그 누름의 운반, IM 반환으로 온 그 누름의 운반)은 창 키 경로에
+    /// 보내지 않는다. 실제 뗌도 삼키고 누름을 닫는다. 표지 없는 IM 반환(출처 불명)은 장부를 읽지 않아 창 경로로 가고
+    /// 누름을 닫지 않는다. 닫힌 뒤의 다음 실제 누름은 창 경로다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn parent_repeat_of_a_dropped_press_is_swallowed() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
+        let bridge = WebViewKeyBridge::new();
+        let press = bridge.stray_decision(B, X, true).press;
+        let tagged = carried(&bridge, press);
+        let returned = carried(&bridge, press);
+        bridge.note_stray_dropped(press.unwrap());
+        assert!(swallowed(&bridge, true, real(X)), "실제 반복");
+        assert!(
+            swallowed(&bridge, true, x11(X, true, 0x8000_0000 | tagged, false)),
+            "운반"
+        );
+        assert!(
+            swallowed(&bridge, true, x11(X, false, 0x8000_0000 | returned, true)),
+            "IM 반환 운반"
+        );
+        assert!(
+            !swallowed(&bridge, true, x11(X, false, 0, true)),
+            "출처 불명"
+        );
+        assert_eq!(
+            bridge.stray_route(B, X, true),
+            StrayRoute::Drop,
+            "열려 있다"
+        );
+        assert!(swallowed(&bridge, false, real(X)), "실제 뗌");
+        assert!(!swallowed(&bridge, true, real(X)), "닫힌 뒤");
+    }
+
+    /// 원격 XIM(IME 허용 창): 앞 누름 q₁ 의 운반 뗌이 IM 반환으로 늦게 와도 표지로 q₁ 에 귀속해, 그 사이 연 같은 키의
+    /// 버린 누름 q₂ 를 닫지도 소비하지도 않는다. q₁ 의 기록은 그 운반이 도착하면 지운다. 대조: 같은 뗌이 실제
+    /// 사건이면 q₂ 의 뗌으로 보고 삼키며 q₂ 를 닫는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn parent_carry_tag_never_touches_another_press() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
+        for via_xim in [true, false] {
+            let bridge = WebViewKeyBridge::new();
+            let q1 = bridge.stray_decision(B, X, true).press;
+            carried(&bridge, q1);
+            let up = bridge.stray_decision(B, X, false);
+            assert_eq!((up.route, up.press), (StrayRoute::Window, q1));
+            let n = carried(&bridge, up.press);
+            let q2 = bridge.stray_decision(B, X, true).press;
+            assert_ne!(q2, q1);
+            bridge.note_stray_dropped(q2.unwrap());
+            let origin = if via_xim {
+                x11(X, false, 0x8000_0000 | n, true)
+            } else {
+                real(X)
+            };
+            assert_eq!(
+                swallowed(&bridge, false, origin),
+                !via_xim,
+                "via_xim={via_xim}"
+            );
+            let q2_repeat = if via_xim {
+                StrayRoute::Drop
+            } else {
+                StrayRoute::Window
+            };
+            assert_eq!(
+                bridge.stray_route(B, X, true),
+                q2_repeat,
+                "via_xim={via_xim}"
+            );
+        }
+    }
+
+    /// 다른 클라이언트가 보낸 합성 뗌(표지 없음)은 실제 누름을 닫지 않는다. 대조: 실제 뗌은 닫는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn parent_foreign_synthetic_release_keeps_the_real_press() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
+        for foreign in [true, false] {
+            let bridge = WebViewKeyBridge::new();
+            bridge.stray_decision(B, X, true);
+            bridge.set_key_holder(Some(L));
+            let origin = if foreign {
+                x11(X, true, 0, false)
+            } else {
+                real(X)
+            };
+            assert!(!swallowed(&bridge, false, origin));
+            assert_eq!(bridge.window_key_held(), foreign, "foreign={foreign}");
+            let next = if foreign {
+                StrayRoute::Window
+            } else {
+                StrayRoute::Page
+            };
+            assert_eq!(bridge.stray_route(L, X, true), next, "foreign={foreign}");
+        }
+    }
+
+    /// D-18: 처음 도착 때 귀속한 창 뗌을 보류했다가 다시 부르면(재생) 다시 귀속하지 않는다. 그 사이 연 같은 키의
+    /// 다음 누름을 닫지 않는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_replayed_window_release_does_not_close_a_later_press() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::WebViewKeyBridge;
+        let bridge = WebViewKeyBridge::new();
+        bridge.stray_decision(B, X, true);
+        assert!(!swallowed(&bridge, false, real(X)), "처음 도착");
+        assert!(!bridge.window_key_held());
+        bridge.stray_decision(B, X, true);
+        assert!(bridge.window_key_held(), "다음 누름");
+        assert_eq!(
+            super::window_key_arrival(&bridge, true, false, false, Some(real(X))),
+            None,
+            "재생"
+        );
+        assert!(bridge.window_key_held(), "다음 누름은 열려 있다");
+    }
+
+    /// U-4: winit 물리 키로 되돌리지 못하는 키(코드 없는 키)도 포크가 알린 X keycode 로 귀속한다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_key_without_a_winit_code_resolves_by_its_x_keycode() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::WebViewKeyBridge;
+        const UNKNOWN: u16 = 250;
+        let bridge = WebViewKeyBridge::new();
+        bridge.stray_decision(B, UNKNOWN, true);
+        assert!(bridge.window_key_held());
+        assert!(!swallowed(&bridge, false, real(UNKNOWN)));
+        assert!(!bridge.window_key_held());
     }
 
     /// 창 입구 키 사건의 출처 해석: 합성·X 출처 없음은 장부 밖, IM 반환은 표지가 있으면 운반이고 없으면 출처 불명,
@@ -906,25 +1102,6 @@ mod tests {
             super::window_key_origin(false, Some(wide)),
             None,
             "keycode 범위 밖"
-        );
-    }
-
-    /// 창 키 경로의 물리 키를 X keycode(evdev + 8)로 바꾼다. 엇나간 키 표의 열쇠와 같다.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_window_key_maps_to_its_x_keycode() {
-        use winit::keyboard::{KeyCode, NativeKeyCode, PhysicalKey};
-        assert_eq!(
-            super::x11_keycode_of(PhysicalKey::Code(KeyCode::KeyA)),
-            Some(38)
-        );
-        assert_eq!(
-            super::x11_keycode_of(PhysicalKey::Code(KeyCode::Escape)),
-            Some(9)
-        );
-        assert_eq!(
-            super::x11_keycode_of(PhysicalKey::Unidentified(NativeKeyCode::Unidentified)),
-            None
         );
     }
 

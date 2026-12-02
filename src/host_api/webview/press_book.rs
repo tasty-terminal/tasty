@@ -1,8 +1,6 @@
 //! 창 하나의 누름 장부. 물리 키 한 번의 누름부터 그 뗌까지(누름)마다 ID 를 주고, Linux X11 엇나간 키의 행선 결정,
 //! X 서버 키 상태 표본, 창으로 다시 보낸 키(운반)를 그 ID 로 기록한다. 같은 물리 키의 앞·뒤 누름, 다른 입구에 온
 //! 뗌, 운반이 서로의 기록을 덮지 않는다. 창의 모든 WebView 가 함께 쓴다. 계약: `docs/design/systems/webview.md`.
-// 이유: 창 입구 도착 분류와 운반 표는 운반 표지를 싣는 커밋에서 배선한다. 그때까지 시험만 쓴다.
-#![cfg_attr(not(test), allow(dead_code))]
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};

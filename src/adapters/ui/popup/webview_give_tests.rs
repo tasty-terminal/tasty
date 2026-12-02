@@ -1073,6 +1073,18 @@ fn a_key_reaching_a_page_that_is_not_the_holder_goes_to_the_window() {
     );
 }
 
+/// 창 입구에 온 실제 뗌을 누름 장부에 귀속하고(`WebViewKeyBridge::window_key`), 미룬 OS 키 포커스 주기를 이제 판정할
+/// 수 있는지 돌려준다.
+fn real_window_release(bridge: &crate::webview::WebViewKeyBridge, keycode: u16) -> bool {
+    bridge
+        .window_key(
+            keycode,
+            false,
+            crate::webview::press_book::WindowOrigin::Real,
+        )
+        .1
+}
+
 /// T12(창 경로 뗌): [R 엇나간 누름, 부모 창이 직접 받은 뗌, 키 쥘 곳 L 의 같은 keycode 새 누름]에서 창 키 경로가 다리에
 /// 알린 뗌이 표를 지워 L 누름은 페이지다. 대조: 뗌 알림이 없으면 L 누름을 반복으로 보고 창으로 보낸다.
 #[test]
@@ -1083,7 +1095,7 @@ fn a_window_release_through_the_bridge_clears_the_stray_press() {
         let bridge = bridge();
         assert_eq!(bridge.stray_route(SURFACE_R, X, true), StrayRoute::Window);
         if window_release {
-            bridge.note_window_key_release(X);
+            real_window_release(&bridge, X);
         }
         let expected = if window_release {
             StrayRoute::Page
@@ -1199,12 +1211,12 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
                     StrayRoute::Window
                 );
             }
-            bridge.note_window_key_release(key)
+            real_window_release(&bridge, key)
         };
         assert!(!release(Y), "x 가 아직 눌려 있다 via_page={via_page}");
         assert!(release(X), "via_page={via_page}");
         assert!(
-            !bridge.note_window_key_release(X),
+            !real_window_release(&bridge, X),
             "한 번만 다시 판정하게 한다"
         );
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
@@ -1489,7 +1501,7 @@ fn only_rows_the_key_state_shows_up_end_the_hold() {
             "펌프 끝에 미룸 끝 keys={keys:?}"
         );
         assert!(!bridge.window_key_held());
-        assert!(!bridge.note_window_key_release(X), "한 번");
+        assert!(!real_window_release(&bridge, X), "한 번");
         assert!(!held_give_settled(&bridge, || l.key_map()), "한 번");
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         assert_eq!(l.gives.get(), 2, "keys={keys:?}");
