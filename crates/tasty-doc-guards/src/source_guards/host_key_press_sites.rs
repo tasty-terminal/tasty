@@ -45,16 +45,16 @@ fn every_page_entrance_names_the_press_of_a_forwarded_key() {
         "ifletSome(id)=bridge.forward_key(surface_id,key,physical,mods){letfirst=page.is_some_and(|d|d.opened);bridge.forward_bound(id,surface_id,page.and_then(|d|d.press),first);ifletSome(evicted)=key_replay.note_forwarded(id,ev){bridge.copy_evicted(evicted);}",
         "Linux 가져간 키의 누름과 밀려난 사본",
     );
-    for (rel, key, arg) in [
+    for (rel, key, forwarded) in [
         (
             "src/host_api/webview/windows/key_replay.rs",
             "key_id.book_key()",
-            "key",
+            "{letpress=(self.sink).native_forwarded(id,self.surface_id,key_id.book_key());letevicted=self.hold.borrow_mut().forwarded(id,press,key);ifletSome(evicted)=evicted{tracing::warn!(\"WebViewsurface{}:toomanykeyswaitingforaresult;droppedtheoldest\",self.surface_id);(self.sink).copy_evicted(evicted);}}",
         ),
         (
             "src/host_api/webview/macos/key_replay.rs",
             "u64::from(code)",
-            "held",
+            "{letpress=(self.sink).native_forwarded(id,self.surface_id,u64::from(code));letevicted=self.hold.borrow_mut().forwarded(id,press,held);ifletSome(evicted)=evicted{tracing::warn!(\"webview:toomanykeyswaitingforaresult;droppedtheoldest\");(self.sink).copy_evicted(evicted);}}",
         ),
     ] {
         has(
@@ -62,20 +62,13 @@ fn every_page_entrance_names_the_press_of_a_forwarded_key() {
             &format!("(self.sink).native_decided(self.surface_id,{key},pass);"),
             "그 자리에서 정한 첫 누름",
         );
-        // 새 누름 ID 를 그대로 사본에 넘기고, 사본이 돌려준 밀려난 번호를 그 갈래의 마지막 문장으로 장부에 알린다.
-        let forwarded = body(rel, "pub(super) fn forwarded(");
-        let head = format!(
-            "{{letpress=(self.sink).native_forwarded(id,self.surface_id,{key});letevicted=self.hold.borrow_mut().forwarded(id,press,{arg});ifletSome(evicted)=evicted{{"
+        // 새 누름 ID 를 그대로 사본에 넘기고, 사본이 돌려준 밀려난 번호를 조건 없이 장부에 알린다. 본문 전체를 고정해
+        // 중간에 넣은 조건·반환도 실패한다.
+        assert_eq!(
+            body(rel, "pub(super) fn forwarded("),
+            forwarded,
+            "가져간 첫 누름과 밀려난 사본: {rel}"
         );
-        assert!(
-            forwarded.starts_with(&head),
-            "가져간 첫 누름: `{forwarded}` 가 `{head}` 로 시작하지 않는다"
-        );
-        assert!(
-            forwarded.ends_with("(self.sink).copy_evicted(evicted);}}"),
-            "밀려난 사본: `{forwarded}` 가 장부 알림으로 끝나지 않는다"
-        );
-        has(&forwarded, "copy_evicted(", "밀려난 사본");
         has(
             &body(rel, "pub(super) fn repeat("),
             &format!(
@@ -109,28 +102,43 @@ fn the_bridge_settles_forwards_of_a_retired_view_or_page() {
 }
 
 /// Windows 메시지 훅·Accelerator, macOS keyDown 입구가 가져간 키를 각자 `KeyReplay::forwarded` 로 넘긴다. 한 입구의
-/// 호출이 빠져도 다른 입구가 같은 메서드를 써서 컴파일은 통과하므로 입구마다 고정한다.
+/// 호출이 빠져도 다른 입구가 같은 메서드를 써서 컴파일은 통과하므로 입구마다 고정한다. `forward_key` 호출부터
+/// `forwarded` 호출까지(반복·편집 갈래의 진입 조건 포함)를 통째로 고정해, 가져간 결과에 조건을 붙여도 실패한다. Windows
+/// 두 입구는 판정 블록과 공용 판정 `route_key_down` 본문을, macOS 는 입구 본문 전체를 본다.
 #[test]
 fn every_native_entrance_hands_its_forwarded_key_to_the_replay() {
-    for (rel, signature, needle) in [
-        (
+    has(
+        &body(
             "src/host_api/webview/windows/host_input.rs",
             "pub(crate) fn filter_message(",
-            "KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,copy),",
         ),
-        (
+        "letconsumed=ifkm.repeat{matchreplay.repeat(key_id,copy){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{route_key_down(&*sink,surface_id,key,physical,mods,true,|action|{super::run_editing_command(&target,action,surface_id)}).consumed()}}}else{letroute=route_key_down(&*sink,surface_id,key,physical,mods,false,|action|{super::run_editing_command(&target,action,surface_id)});matchroute{KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,copy),KeyDownRoute::Pass=>replay.decide(key_id,true),KeyDownRoute::Consumed=>replay.decide(key_id,false),}route.consumed()};",
+        "Windows 메시지 훅",
+    );
+    has(
+        &body(
             "src/host_api/webview/windows/key_replay.rs",
             "pub(super) fn accelerator_key_handler(",
-            "KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,cdp),",
         ),
-        (
+        "letrun_edit=|action|super::run_editing_command(&edit_target,action,surface_id);letconsumed=ifrepeat{matchreplay.repeat(key_id,cdp){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{route_key_down(&*sink,surface_id,key,physical,mods,true,run_edit).consumed()}}}else{letroute=route_key_down(&*sink,surface_id,key,physical,mods,false,run_edit);matchroute{KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,cdp),KeyDownRoute::Pass=>replay.decide(key_id,true),KeyDownRoute::Consumed=>replay.decide(key_id,false),}route.consumed()};",
+        "Windows Accelerator",
+    );
+    assert_eq!(
+        body(
+            "src/host_api/webview/keys.rs",
+            "pub(crate) fn route_key_down("
+        ),
+        "{ifrepeat{returnifsink.consumes_repeat(surface_id,&key,&physical,mods){KeyDownRoute::Consumed}else{KeyDownRoute::Pass};}ifsink.blocks_edit_key(surface_id,&key,&physical,mods){returnKeyDownRoute::Consumed;}ifletSome(action)=sink.edit_action(surface_id,&key,&physical,mods){run_edit(action);returnKeyDownRoute::Consumed;}matchsink.forward_key(surface_id,key,physical,mods){Some(id)=>KeyDownRoute::Forwarded(id),None=>KeyDownRoute::Pass,}}",
+        "Windows 공용 판정"
+    );
+    assert_eq!(
+        body(
             "src/host_api/webview/macos/key_replay.rs",
             "pub(super) fn forward_key_to_host(",
-            "Some(id)=>{ivars.replay.forwarded(id,code,held);true}",
         ),
-    ] {
-        has(&body(rel, signature), needle, rel);
-    }
+        "{letivars=self.ivars();ifivars.replay.is_replayed(event){returnfalse;}letmods=nsevent_mods_to_winit(event.modifierFlags());letchars=event.charactersIgnoringModifiers();letSome(key)=chars.and_then(|c|ns_chars_to_winit_key(&c.to_string()))else{returnfalse;};letcode=event.keyCode();letphysical=macos_keycode_to_physical(code);letheld=HeldEvent{event:event.retain(),entry,};ifevent.isARepeat(){returnmatchivars.replay.repeat(code,held){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{ivars.key_bridge.consumes_repeat(ivars.surface_id,&key,&physical,mods)}};}ifivars.key_bridge.blocks_edit_key(ivars.surface_id,&key,&physical,mods){ivars.replay.decide(code,false);returntrue;}ifletSome(action)=ivars.key_bridge.edit_action(ivars.surface_id,&key,&physical,mods){ivars.replay.decide(code,false);run_editing_command(self,action);returntrue;}matchivars.key_bridge.forward_key(ivars.surface_id,key,physical,mods){Some(id)=>{ivars.replay.forwarded(id,code,held);true}None=>{ivars.replay.decide(code,true);false}}}",
+        "macOS keyDown 입구"
+    );
 }
 
 /// host 가 처리하지 않을 키의 버림(`App::discard_forwarded_webview_key`)이 장부 다리와 세 백엔드를 거쳐 사본을 실제로
