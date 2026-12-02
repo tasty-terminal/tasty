@@ -123,3 +123,59 @@ fn a_record_that_cannot_be_written_leaves_the_port_published() {
     assert!(record_path.is_dir(), "레코드 자리의 폴더를 건드렸다");
     drop(server);
 }
+
+/// Given 소유자 전용 폴더의 포트 파일이 쓸 수 없는 폴더의 파일을 가리키는 링크이고 이전 레코드가 있을 때,
+/// When 호스트가 레코드를 게시한 뒤 숫자를 쓰지 못하면, Then 새 레코드를 지우고 이전 레코드를 되돌리는
+/// 일이 숫자 게시 잠금을 쥔 채 일어나며(그 시점에 같은 잠금을 다른 게시자가 잡지 못한다), 이전 레코드는
+/// 그대로 돌아오고 시작은 실패한다.
+#[cfg(unix)]
+#[test]
+fn a_failed_host_start_undoes_its_record_under_the_port_publication_lock() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = private_dir();
+    let readonly = dir.path().join("readonly");
+    std::fs::create_dir(&readonly).unwrap();
+    let real = readonly.join("real.port");
+    std::fs::write(&real, b"4241").unwrap();
+    // 숫자 게시 잠금 파일은 링크를 따른 대상 옆에 있다. 폴더를 막기 전에 만들어 두어 잠금은 열리고
+    // 숫자의 임시 파일만 만들 수 없게 한다.
+    let mut lock = std::fs::canonicalize(&readonly)
+        .unwrap()
+        .join("real.port")
+        .into_os_string();
+    lock.push(".lock");
+    std::fs::write(&lock, b"").unwrap();
+    let path = dir.path().join("tasty.port");
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    let record = connection_record::record_path_for(&path);
+    let previous = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4241, &record)
+        .expect("previous record");
+    let previous_bytes = std::fs::read(&record).unwrap();
+    std::fs::set_permissions(&readonly, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+    let held = std::rc::Rc::new(std::cell::Cell::new(None));
+    let seen = held.clone();
+    let probe_path = path.clone();
+    super::undo_probe::set(move || {
+        let other = tasty_utils::file_replace::try_lock(&probe_path).expect("lock file");
+        seen.set(Some(other.is_none()));
+    });
+    let started = TcpIpcServer::clear_notify_then_publish_port(
+        None,
+        4242,
+        Some(&path),
+        InstanceIdentity::issue().ok(),
+    );
+    super::undo_probe::clear();
+    std::fs::set_permissions(&readonly, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(started.is_err(), "the numeric write could not fail");
+    assert_eq!(
+        held.get(),
+        Some(true),
+        "the record step was undone without the port publication lock"
+    );
+    assert_eq!(std::fs::read(&record).unwrap(), previous_bytes);
+    assert_eq!(std::fs::read(&real).unwrap(), b"4241");
+    previous.retire().unwrap();
+}

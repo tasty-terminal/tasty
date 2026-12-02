@@ -103,10 +103,15 @@ fn edit_after_observation_does_not_get_overwritten() {
     };
     let mut ran = false;
     assert!(
-        publish_observed(4244, prepared, || {
-            ran = true;
-            Ok(())
-        })
+        publish_observed(
+            4244,
+            prepared,
+            || {
+                ran = true;
+                Ok(())
+            },
+            |()| {}
+        )
         .is_err()
     );
     assert!(!ran, "nothing runs under a publication that was refused");
@@ -243,15 +248,20 @@ fn a_port_file_leading_to_its_own_record_is_refused_before_the_record_lock() {
     let link = path.clone();
     std::thread::spawn(move || {
         let ran = std::cell::Cell::new(false);
-        let outcome = publish_port_file_with(4242, Some(&link), || {
-            ran.set(true);
-            PublishedRecord::publish(
-                InstanceIdentity::issue().unwrap(),
-                4242,
-                &record_path_for(&link),
-            )
-            .map_err(anyhow::Error::from)
-        });
+        let outcome = publish_port_file_with(
+            4242,
+            Some(&link),
+            || {
+                ran.set(true);
+                PublishedRecord::publish(
+                    InstanceIdentity::issue().unwrap(),
+                    4242,
+                    &record_path_for(&link),
+                )
+                .map_err(anyhow::Error::from)
+            },
+            |_| {},
+        );
         tx.send((outcome.is_err(), ran.get()))
             .expect("the test waits for the outcome");
     });
@@ -269,13 +279,17 @@ fn a_port_file_leading_to_its_own_record_is_refused_before_the_record_lock() {
 fn the_record_step_runs_under_the_port_publication_lock() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tasty.port");
-    let (publication, held) = publish_port_file_with(4242, Some(&path), || {
-        let other = tasty_utils::file_replace::try_lock(&path).unwrap();
-        let held = other.is_none();
-        drop(other);
-        Ok((held, path.exists()))
-    })
-    .map_err(|(error, _)| error)
+    let (publication, held) = publish_port_file_with(
+        4242,
+        Some(&path),
+        || {
+            let other = tasty_utils::file_replace::try_lock(&path).unwrap();
+            let held = other.is_none();
+            drop(other);
+            Ok((held, path.exists()))
+        },
+        |_| {},
+    )
     .unwrap();
     assert_eq!(held, (true, false), "(lock held, port written yet)");
     assert_eq!(fs::read(&path).unwrap(), b"4242");
@@ -286,4 +300,31 @@ fn the_record_step_runs_under_the_port_publication_lock() {
             .unwrap()
             .is_some()
     );
+}
+
+/// Given 숫자 포트 파일을 바꿀 수 없는 경로(읽기 전용 파일), When `before`(호스트의 레코드 게시) 뒤
+/// 숫자 쓰기가 실패하면, Then `undo`는 그 경로의 게시 잠금을 쥔 채 `before`의 결과를 받아 되돌린다.
+/// 잠금을 놓은 뒤 되돌리면 그사이 게시한 다른 인스턴스의 레코드를 덮을 수 있다.
+#[cfg(unix)]
+#[test]
+fn a_failed_numeric_write_is_undone_under_the_publication_lock() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tasty.port");
+    fs::write(&path, b"4241").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    let undone = std::cell::Cell::new(None);
+    let outcome = publish_port_file_with(
+        4242,
+        Some(&path),
+        || Ok("record"),
+        |done| {
+            let other = tasty_utils::file_replace::try_lock(&path).unwrap();
+            undone.set(Some((done, other.is_none())));
+        },
+    );
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(outcome.is_err(), "the numeric write must fail");
+    assert_eq!(undone.get(), Some(("record", true)), "(undone, lock held)");
+    assert_eq!(fs::read(&path).unwrap(), b"4241");
 }

@@ -390,12 +390,13 @@ impl TcpIpcServer {
     /// 홈을 모르거나 포트 파일이 데이터 루트 밖이면 로그 정리는 건너뛴다.
     ///
     /// 레코드와 숫자 포트 파일은 숫자 포트 파일의 게시 잠금 하나 아래서 차례로 쓴다.
-    /// 먼저 그 경로의 이전 레코드를 옆에 옮겨 두고, 레코드를 숫자 포트 파일보다 먼저 쓴다. 새 dialer는
-    /// 레코드를 먼저 보고 없을 때만 숫자를 보므로 숫자만 보이는 틈을 만들지 않는다. 레코드를 쓰지
-    /// 못하거나 신원이 없으면 경고만 남기고 숫자 포트로 계속 뜨며, 이전 레코드는 되돌리지 않아 새 숫자와
-    /// 짝을 이루지 않는다. 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로 이미 쓴 레코드를 지우고 이전
-    /// 레코드를 되돌린 뒤 오류를 돌려준다. 이전 레코드를 옮기지 못하면 숫자를 쓰지 않고 시작이 실패한다.
-    /// 어느 경로로 끝나도 레코드는 없거나 숫자 포트 파일과 같은 인스턴스다.
+    /// 먼저 그 경로의 이전 레코드를 옆에 옮겨 두고, 레코드를 숫자 포트 파일보다 먼저 쓴다. 그래서 새 숫자는
+    /// 새 레코드보다 먼저 보이지 않는다. 다만 이전 레코드를 옮겨 둔 뒤 새 레코드를 쓰기 전까지는 레코드 없이
+    /// 이전 숫자만 보인다. 레코드를 쓰지 못하거나 신원이 없으면 경고만 남기고 숫자 포트로 계속 뜨며, 이전
+    /// 레코드는 되돌리지 않아 새 숫자와 짝을 이루지 않는다. 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로
+    /// 같은 잠금 안에서 이미 쓴 레코드를 지우고 이전 레코드를 되돌린 뒤 쓰기 오류를 돌려준다. 이 되돌림이
+    /// 실패하면 경고 로그만 남기므로 새 레코드나 숨은 이름의 이전 레코드가 남을 수 있다. 이전 레코드를 옮기지
+    /// 못하면 숫자를 쓰지 않고 시작이 실패한다.
     fn clear_notify_then_publish_port(
         notify_dir: Option<std::path::PathBuf>,
         port: u16,
@@ -406,48 +407,43 @@ impl TcpIpcServer {
             // 레코드는 숫자 포트 파일의 게시 잠금 안에서 쓴다. 같은 포트 파일 경로를 쓰는 두 인스턴스가
             // 레코드와 숫자를 엇갈려 게시해 두 파일이 다른 인스턴스를 가리키지 않게 한다.
             let record_path = record_path(custom_port_file);
-            match port_file::publish_port_file_with(port, custom_port_file, || {
-                let aside = match &record_path {
-                    Some(path) => Some(RecordAside::take(path).map_err(|error| {
-                        anyhow::anyhow!(
-                            "the previous connection record at {} could not be set aside: {error}",
-                            path.display()
-                        )
-                    })?),
-                    None => None,
-                };
-                let record = match (identity, &record_path) {
-                    (Some(identity), Some(path))
-                        if custom_port_file.is_none() || custom_parent_stays(path) =>
-                    {
-                        publish_record(identity, port, path)
-                    }
-                    _ => None,
-                };
-                Ok((aside, record))
-            }) {
-                Ok((publication, (aside, record))) => {
-                    if let Some(aside) = aside
-                        && let Err(error) = aside.discard()
-                    {
-                        tracing::warn!(%error, "the previous connection record was not removed");
-                    }
-                    Ok(Addresses {
-                        port: publication,
-                        record,
-                    })
-                }
-                Err((error, Some((aside, record)))) => {
-                    retire_record(record);
-                    if let Some(aside) = aside
-                        && let Err(error) = aside.restore()
-                    {
-                        tracing::warn!(%error, "the previous connection record was not restored");
-                    }
-                    Err(error)
-                }
-                Err((error, None)) => Err(error),
+            let published = port_file::publish_port_file_with(
+                port,
+                custom_port_file,
+                || {
+                    let aside = match &record_path {
+                        Some(path) => Some(RecordAside::take(path).map_err(|error| {
+                            anyhow::anyhow!(
+                                "the previous connection record at {} could not be set aside: {error}",
+                                path.display()
+                            )
+                        })?),
+                        None => None,
+                    };
+                    let record = match (identity, &record_path) {
+                        (Some(identity), Some(path))
+                            if custom_port_file.is_none() || custom_parent_stays(path) =>
+                        {
+                            publish_record(identity, port, path)
+                        }
+                        _ => None,
+                    };
+                    Ok((aside, record))
+                },
+                // 숫자 게시 잠금을 쥔 채 되돌린다. 잠금을 놓은 뒤라면 그사이 게시한 다른 인스턴스의
+                // 레코드 위에 이전 레코드를 되돌릴 수 있다.
+                |(aside, record)| undo_record_step(aside, record),
+            );
+            let (publication, (aside, record)) = published?;
+            if let Some(aside) = aside
+                && let Err(error) = aside.discard()
+            {
+                tracing::warn!(%error, "the previous connection record was not removed");
             }
+            Ok(Addresses {
+                port: publication,
+                record,
+            })
         })
     }
 
@@ -2290,6 +2286,48 @@ fn remote_identity(
             tracing::warn!(%error, "remote attach is off: no connection token");
             None
         }
+    }
+}
+
+/// 숫자 포트 파일을 쓰지 못한 시작의 레코드 단계를 되돌린다: 새 레코드를 지우고 옮겨 둔 이전 레코드를
+/// 되돌린다. 숫자 게시 잠금을 쥔 채(`publish_port_file_with`의 `undo`) 부른다.
+fn undo_record_step(aside: Option<RecordAside>, record: Option<PublishedRecord>) {
+    #[cfg(test)]
+    undo_probe::observe();
+    retire_record(record);
+    if let Some(aside) = aside
+        && let Err(error) = aside.restore()
+    {
+        tracing::warn!(%error, "the previous connection record was not restored");
+    }
+}
+
+/// 시험이 레코드 되돌림 시점의 상태(숫자 게시 잠금이 잡혀 있는지)를 보는 자리. 이 스레드에만 걸린다.
+#[cfg(test)]
+mod undo_probe {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static PROBE: RefCell<Option<Box<dyn FnMut()>>> = RefCell::new(None);
+    }
+
+    // 거는 시험(record_tests의 읽기 전용 폴더 시험)이 unix 전용이라 거는 쪽도 unix에만 둔다.
+    #[cfg(unix)]
+    pub(crate) fn set(probe: impl FnMut() + 'static) {
+        PROBE.with(|slot| *slot.borrow_mut() = Some(Box::new(probe)));
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn clear() {
+        PROBE.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    pub(super) fn observe() {
+        PROBE.with(|slot| {
+            if let Some(probe) = slot.borrow_mut().as_mut() {
+                probe();
+            }
+        });
     }
 }
 
