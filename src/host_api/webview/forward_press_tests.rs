@@ -1,5 +1,5 @@
 //! host 가 가져간 키와 누름 장부(`PressBook`)의 다리 단위 장면. 결과(`forward_settled`), 유지한 HTTP 세션의 문서
-//! 교체(`retire_page`, T18d), view 철거(`retire_view`, T19)가 그 키의 누름을 일련번호로 찾는다.
+//! 교체(`retire_page`), view 철거(`retire_view`)가 그 키의 누름을 일련번호로 찾는다.
 
 use super::tests::{ch, strings, unknown_physical};
 use crate::host_api::webview::keys::{

@@ -905,7 +905,7 @@ fn a_later_result_ends_the_skipped_forwards_of_its_view() {
     assert_eq!(book.native_open(B, K), Some((open, Decision::Pending(B))));
 }
 
-/// view 철거(T19): 그 view 가 넘긴 번호의 참조를 지우고 그 view 의 열린 누름을 닫는다. 늦은 결과는 아무것도 바꾸지
+/// view 철거: 그 view 가 넘긴 번호의 참조를 지우고 그 view 의 열린 누름을 닫는다. 늦은 결과는 아무것도 바꾸지
 /// 않고, 같은 surface 의 새 view 는 빈 색인에서 시작한다. 다른 view 와 Linux 창 단위 누름은 그대로다.
 #[test]
 fn book_retired_view_drops_its_forwards_and_index() {
@@ -924,7 +924,7 @@ fn book_retired_view_drops_its_forwards_and_index() {
     assert_eq!(book.records(), 2);
 }
 
-/// 사본 상한 퇴출(T20). 첫 down 사본이 밀려나면 그 누름을 버린다: 그 번호와 같은 누름의 다른 번호는 막히고, 다른
+/// 사본 상한 퇴출. 첫 down 사본이 밀려나면 그 누름을 버린다: 그 번호와 같은 누름의 다른 번호는 막히고, 다른
 /// 누름은 그대로다. Linux 반복 사본이 밀려나면 그 사건만 막고 누름은 그대로라 뒤 반복은 지금처럼 페이지로 간다.
 #[test]
 fn a_copy_eviction_drops_its_press_or_only_its_event() {
