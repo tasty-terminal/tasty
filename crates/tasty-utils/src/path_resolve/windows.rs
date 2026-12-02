@@ -225,6 +225,8 @@ mod tests {
         assert_eq!(ok(r"\a"), r"D:\a");
         assert_eq!(ok(r"\a\b"), r"D:\a\b");
         assert_eq!(ok("/ab"), r"D:\ab");
+        // MSYS 경로도 다른 루트 상대와 같이 기준 루트 아래다(Git 설치 위치로 옮기지 않는다).
+        assert_eq!(ok("/usr/bin/bash"), r"D:\usr\bin\bash");
         assert_eq!(ok(r"\a\.\b\..\c"), r"D:\a\b\..\c");
         assert_eq!(ok(r"\"), r"D:\");
         let unc = Base {
@@ -276,6 +278,9 @@ mod tests {
         assert_eq!(entry("/tools"), Some(Ok(r"D:\tools".into())));
         assert_eq!(entry(r"C:\tools"), Some(Ok(r"C:\tools".into())));
         assert_eq!(entry(r"\\srv\share"), Some(Ok(r"\\srv\share\".into())));
+        // 한 글자 첫 성분은 명령 입력과 같이 드라이브다.
+        assert_eq!(entry("/c/tools"), Some(Ok(r"C:\tools".into())));
+        assert_eq!(entry("/a"), Some(Ok(r"A:\".into())));
         assert!(matches!(
             entry("F:tools"),
             Some(Err(PathResolveError::DriveDirUnavailable {
