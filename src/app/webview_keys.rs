@@ -1271,7 +1271,6 @@ mod tests {
         assert_eq!(consumer.finished, [(1, false), (2, false)]);
     }
 
-    /// 자식 WebView가 포커스를 쥐어 winit이 창을 비활성으로 알려도 폴링한다.
     /// 키 쥘 곳이 아닌 B 의 x 누름을 창으로 보내지 못해 버린 다리. 창 누름은 없다.
     #[cfg(target_os = "linux")]
     fn dropped_press() -> crate::webview::WebViewKeyBridge {
@@ -1340,6 +1339,7 @@ mod tests {
         assert!(!timer(&bridge), "펌프 뒤");
     }
 
+    /// 자식 WebView가 포커스를 쥐어 winit이 창을 비활성으로 알려도 폴링한다.
     #[test]
     fn a_webview_holding_the_focus_keeps_the_poll_running() {
         assert!(webview_poll_needed(true, false, false, || true));
