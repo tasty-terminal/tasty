@@ -1124,8 +1124,9 @@ fn losing_window_ownership_clears_the_stray_key_table() {
         } else {
             SURFACE_R
         };
-        assert_eq!(bridge.stray_route(stray, X, true), StrayRoute::Window);
-        bridge.note_stray_dropped(X);
+        let press = bridge.stray_decision(stray, X, true);
+        assert_eq!(press.route, StrayRoute::Window);
+        bridge.note_stray_dropped(press.press.expect("열린 누름"));
         assert_eq!(bridge.stray_route(stray, X, true), StrayRoute::Drop);
         l.sample.set(WindowSample::NotOwned);
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);

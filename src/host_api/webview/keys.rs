@@ -336,7 +336,7 @@ pub trait WebViewKeySink {
 
     /// Linux X11: 그 WebView 가 받은 키 사건(X `keycode`, 누름이면 `press`)의 행선. 키를 받은 surface 가 다음 키가
     /// 볼 키 쥘 곳(대기 알림까지 적용한 값)이 아니거나 OS 모달이 열렸으면 창으로 보낸다. 눌린 키의 반복·뗌은 누름
-    /// 행선을 따른다(`StrayKeys::decide`). 판정은 그 사건이 표의 기존 행을 따랐는지도 담는다.
+    /// 결정을 따른다(`PressBook::gtk_key`). 판정은 그 사건이 열린 누름의 결정을 따랐는지와 그 누름을 담는다.
     #[cfg(any(target_os = "linux", test))]
     fn stray_decision(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayDecision;
 
@@ -346,9 +346,9 @@ pub trait WebViewKeySink {
         self.stray_decision(surface_id, keycode, press).route
     }
 
-    /// 창으로 보내야 했던 새 누름을 보내지 못했다. 그 키의 반복·뗌은 버린다.
+    /// 창으로 보내야 했던 새 누름을 보내지 못했다. 그 누름의 반복·뗌은 버린다.
     #[cfg(any(target_os = "linux", test))]
-    fn note_stray_dropped(&self, keycode: u16);
+    fn note_stray_dropped(&self, press: super::press_book::PressId);
 
     /// 엇나간 키를 보내려고 그 surface 의 WebView 에서 X focus 를 부모 창으로 돌렸다.
     #[cfg(any(target_os = "linux", test))]
@@ -398,9 +398,9 @@ pub struct WebViewKeyBridge {
     /// 획득 알림은 그 호출의 반향이라 대기열에 넣지 않는다.
     #[cfg(any(windows, target_os = "macos", test))]
     give_in_progress: std::cell::Cell<Option<u32>>,
-    /// Linux X11 엇나간 키의 창 단위 물리 키 행선 표(`stray_keys`).
+    /// Linux X11 엇나간 키의 창 단위 누름 장부(`press_book`).
     #[cfg(any(target_os = "linux", test))]
-    stray: RefCell<super::stray_keys::StrayKeys>,
+    stray: RefCell<super::press_book::PressBook>,
     /// 엇나간 키를 창으로 보내려고 X focus 를 부모 창으로 돌린 surface. 다음 프레임 동기화가 회수 기록에 옮긴다
     /// (`take_focus_returned`).
     #[cfg(any(target_os = "linux", test))]
@@ -566,12 +566,15 @@ impl WebViewKeyBridge {
         self.key_holder.set(holder);
     }
 
-    /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 표 정리, `StrayKeys::released_in_window`). 돌려준
-    /// 값은 미룬 OS 키 포커스 주기를 이제 판정할 수 있는지다(`hold_ended`). 키를 받은 페이지 창이 뗌을 창으로
-    /// 보냈으면 표는 이미 지워졌고 다시 보낸 뗌이 여기 온다(오지 않으면 펌프의 `hold_ended` 확인이 끝낸다).
+    /// 창 키 경로가 그 X keycode 의 뗌을 받았다(Linux 엇나간 키 장부 정리). 그 키의 열린 누름을 닫는다. 창으로 다시
+    /// 보낸 뗌과 실제 뗌을 아직 가르지 않는다. 돌려준 값은 미룬 OS 키 포커스 주기를 이제 판정할 수 있는지다
+    /// (`hold_ended`). 키를 받은 페이지 창이 뗌을 창으로 보냈으면 누름은 이미 닫혔고 다시 보낸 뗌이 여기 온다(오지
+    /// 않으면 펌프의 `hold_ended` 확인이 끝낸다).
     #[cfg(any(target_os = "linux", test))]
     pub fn note_window_key_release(&self, keycode: u16) -> bool {
-        self.stray.borrow_mut().released_in_window(keycode);
+        self.stray
+            .borrow_mut()
+            .window_key(keycode, false, super::press_book::WindowOrigin::Real);
         self.hold_ended()
     }
 
@@ -587,52 +590,50 @@ impl WebViewKeyBridge {
         self.give_held.get()
     }
 
-    /// 미룬 주기를 이제 판정할 수 있는지: 미뤘고 창으로 보낸 키가 더 눌려 있지 않다(그 키의 뗌·창 소유 상실로 행이
-    /// 지워졌든, 서버 키 상태가 뗀 것으로 보인 뒤 시작한 GTK 펌프가 끝났든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
+    /// 미룬 주기를 이제 판정할 수 있는지: 미뤘고 창으로 보낸 키가 더 눌려 있지 않다(그 키의 뗌·창 소유 상실로 누름이
+    /// 닫혔든, 서버 키 상태가 뗀 것으로 보인 뒤 시작한 GTK 펌프가 끝났든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
     #[cfg(any(target_os = "linux", test))]
     pub fn hold_ended(&self) -> bool {
         !self.stray.borrow().holds_window_key() && self.give_held.replace(false)
     }
 
-    /// 창으로 보낸 키의 행을 X 서버의 키 상태에 맞춘다(`StrayKeys::forget_released_window_keys`). `None` 은 조회
-    /// 실패이고, 그 행을 뗀 것으로 표시하고, 그 뒤 시작한 GTK 펌프가 끝날 때까지 미룬다.
+    /// 창으로 보낸 열린 누름에 X 서버의 키 상태 표본을 표시한다(`PressBook::sample`). `None` 은 조회 실패이고, 그
+    /// 누름을 모두 표시하고, 그 뒤 시작한 GTK 펌프가 끝날 때까지 미룬다.
     #[cfg(any(target_os = "linux", test))]
     pub fn settle_window_keys(&self, map: Option<crate::webview::KeyMap>) {
-        self.stray
-            .borrow_mut()
-            .forget_released_window_keys(map.as_ref());
+        self.stray.borrow_mut().sample(map.as_ref());
     }
 
-    /// 창으로 다시 보낸 키의 행 가운데 눌린 것으로 세는 행이 있는지(`StrayKeys::holds_window_key`). 물리 눌림을 묻지
-    /// 않고 행의 상태로 센다: 표시하지 않은 창 행, 그리고 뗀 것으로 표시한 뒤 시작한 GTK 펌프가 아직 끝나지 않은 행.
+    /// 창으로 다시 보낸 열린 누름 가운데 눌린 것으로 세는 것이 있는지(`PressBook::holds_window_key`). 물리 눌림을
+    /// 묻지 않고 장부로 센다: 표본 표시가 없는 누름, 그리고 표시한 뒤 시작한 GTK 펌프가 아직 끝나지 않은 누름.
     #[cfg(any(target_os = "linux", test))]
     pub fn window_key_held(&self) -> bool {
         self.stray.borrow().holds_window_key()
     }
 
-    /// 서버가 뗀 것으로 본 창 행이 그 뒤 시작할 GTK 펌프를 기다리는지(`StrayKeys::awaits_gtk_pump`). 그러면 펌프가
+    /// 표본 표시가 있는 창 누름이 그 뒤 시작할 GTK 펌프를 기다리는지(`PressBook::awaits_gtk_pump`). 그러면 펌프가
     /// 시작할 때 GDK 연결을 서버와 맞춘다.
     #[cfg(target_os = "linux")]
     pub fn awaits_gtk_pump(&self) -> bool {
         self.stray.borrow().awaits_gtk_pump()
     }
 
-    /// GTK 펌프(서버와 맞춘 GDK 대기 사건을 모두 처리하는 한 번)를 시작한다(`StrayKeys::begin_gtk_pump`).
+    /// GTK 펌프(서버와 맞춘 GDK 대기 사건을 모두 처리하는 한 번)를 시작한다(`PressBook::begin_gtk_pump`).
     #[cfg(any(target_os = "linux", test))]
     pub fn begin_gtk_pump(&self) {
         self.stray.borrow_mut().begin_gtk_pump();
     }
 
-    /// 시작한 GTK 펌프가 끝났다(`StrayKeys::end_gtk_pump`).
+    /// 시작한 GTK 펌프가 끝났다(`PressBook::end_gtk_pump`).
     #[cfg(any(target_os = "linux", test))]
     pub fn end_gtk_pump(&self) {
         self.stray.borrow_mut().end_gtk_pump();
     }
 
-    /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 엇나간 키 표를 비운다. 미룬 주기는 `hold_ended` 가 끝낸다.
+    /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 열린 누름을 모두 닫는다. 미룬 주기는 `hold_ended` 가 끝낸다.
     #[cfg(any(target_os = "linux", test))]
     pub fn clear_stray_keys(&self) {
-        self.stray.borrow_mut().clear();
+        self.stray.borrow_mut().owner_lost();
     }
 
     /// 엇나간 키를 보내려고 X focus 를 부모 창으로 돌린 surface 들을 꺼낸다.
@@ -832,12 +833,12 @@ impl WebViewKeySink for WebViewKeyBridge {
         let routes_to_page = !self.input_blocked(surface_id);
         self.stray
             .borrow_mut()
-            .decide(surface_id, keycode, press, routes_to_page)
+            .gtk_key(surface_id, keycode, press, routes_to_page)
     }
 
     #[cfg(any(target_os = "linux", test))]
-    fn note_stray_dropped(&self, keycode: u16) {
-        self.stray.borrow_mut().note_dropped(keycode);
+    fn note_stray_dropped(&self, press: super::press_book::PressId) {
+        self.stray.borrow_mut().drop_press(press);
     }
 
     #[cfg(any(target_os = "linux", test))]

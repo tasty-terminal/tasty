@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 
-use super::{KeyMap, StrayRoute};
+use super::{KeyMap, StrayDecision, StrayRoute};
 
 /// 누름 ID. 장부 하나 안에서 단조 증가한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -46,17 +46,6 @@ impl Press {
             (a, b) => a.or(b),
         }
     }
-}
-
-/// GTK 입구가 받은 키 사건 한 건의 판정.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct GtkKey {
-    /// 행선.
-    pub route: StrayRoute,
-    /// 열린 누름의 결정을 따랐는지(반복·뗌). 거짓이면 새로 판정했다.
-    pub follows: bool,
-    /// 이 사건이 속한 누름. 열린 누름이 없던 뗌은 None 이다.
-    pub press: Option<PressId>,
 }
 
 /// 창 입구(winit 창)에 온 키 사건의 출처.
@@ -203,7 +192,7 @@ impl PressBook {
         keycode: u16,
         press: bool,
         routes_to_page: bool,
-    ) -> GtkKey {
+    ) -> StrayDecision {
         let fresh = if routes_to_page {
             StrayRoute::Page
         } else {
@@ -219,7 +208,7 @@ impl PressBook {
         }
         let Some(id) = open else {
             if !press {
-                return GtkKey {
+                return StrayDecision {
                     route: fresh,
                     follows: false,
                     press: None,
@@ -230,7 +219,7 @@ impl PressBook {
                 _ => Decision::Page(surface_id),
             };
             let id = self.open_press(keycode, decision);
-            return GtkKey {
+            return StrayDecision {
                 route: fresh,
                 follows: false,
                 press: Some(id),
@@ -255,7 +244,7 @@ impl PressBook {
         if !press {
             self.close(id);
         }
-        GtkKey {
+        StrayDecision {
             route: follows.unwrap_or(fresh),
             follows: follows.is_some(),
             press: Some(id),

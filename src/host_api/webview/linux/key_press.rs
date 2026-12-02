@@ -99,7 +99,7 @@ pub(super) fn connect(
 
 /// 이 페이지가 받은 키 사건의 행선을 다리에 묻고(`WebViewKeySink::stray_decision`), 창으로 갈 키는 부모 창에 다시
 /// 보낸다. 페이지가 처리할 키면 None 이다. 이미 합성된 GDK 사건은 다시 보내지 않고 페이지 경로에 둔다. 보내지 못한
-/// 새 누름은 버리고 그 반복·뗌도 버리게 한다. 창 행을 따른 누름(반복)을 보내지 못하면 그 사건만 버린다. X focus 를 돌린 창의 surface 는 송신 결과와 따로 적는다(`stray_send::settle`).
+/// 새 누름은 버리고 그 반복·뗌도 버리게 한다. 창 결정을 따른 누름(반복)을 보내지 못하면 그 사건만 버린다. X focus 를 돌린 창의 surface 는 송신 결과와 따로 적는다(`stray_send::settle`).
 fn route_stray(
     bridge: &dyn WebViewKeySink,
     surface_id: u32,
@@ -126,7 +126,7 @@ fn route_stray(
             let resend = ops.map(|ops| {
                 stray_send::send_to_parent(ops, fields, ops.display(), ops.parent, ops.root)
             });
-            stray_send::settle_with_page_windows(bridge, keycode, press, decision.follows, resend);
+            stray_send::settle_with_page_windows(bridge, decision, press, resend);
         }
     }
     Some(gtk::glib::Propagation::Stop)

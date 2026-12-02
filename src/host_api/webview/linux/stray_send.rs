@@ -10,6 +10,7 @@ use std::os::raw::{c_int, c_long, c_uint, c_ulong};
 
 use x11_dl::xlib;
 
+use super::super::StrayDecision;
 use super::super::keys::WebViewKeySink;
 
 use super::key_give::{ErrorTrap, ServerGrab};
@@ -225,14 +226,13 @@ fn page_of_window(window: c_ulong) -> Option<u32> {
 }
 
 /// 다시 보낸 결과를 다리에 적는다. 포커스를 돌린 창의 surface 는 송신 결과와 상관없이 회수 기록에 넣는다. 창으로
-/// 보내야 했던 새 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 반복·뗌은 버리게 한다. 표의
-/// 창 행을 따른 누름(`follows`, 반복)을 보내지 못했으면 그 사건만 버리고 행은 바꾸지 않는다. 이후 사건은 그때 남은
-/// 행과 펌프 규칙을 따른다.
+/// 보내야 했던 새 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 누름의 반복·뗌은 버리게 한다.
+/// 열린 누름의 결정을 따른 누름(`follows`, 반복)을 보내지 못했으면 그 사건만 버리고 결정은 바꾸지 않는다. 이후
+/// 사건은 그때의 결정과 펌프 규칙을 따른다.
 pub(super) fn settle(
     bridge: &dyn WebViewKeySink,
-    keycode: u16,
+    decision: StrayDecision,
     press: bool,
-    follows: bool,
     resend: Option<Resend>,
     page_of: impl Fn(c_ulong) -> Option<u32>,
 ) {
@@ -240,20 +240,23 @@ pub(super) fn settle(
     if let Some(sid) = resend.returned_from.and_then(page_of) {
         bridge.note_focus_returned(sid);
     }
-    if press && !follows && !resend.sent {
-        bridge.note_stray_dropped(keycode);
+    if press
+        && !decision.follows
+        && !resend.sent
+        && let Some(id) = decision.press
+    {
+        bridge.note_stray_dropped(id);
     }
 }
 
 /// [`settle`] 에 이 스레드의 WebView 창 표를 쓴다.
 pub(super) fn settle_with_page_windows(
     bridge: &dyn WebViewKeySink,
-    keycode: u16,
+    decision: StrayDecision,
     press: bool,
-    follows: bool,
     resend: Option<Resend>,
 ) {
-    settle(bridge, keycode, press, follows, resend, page_of_window);
+    settle(bridge, decision, press, resend, page_of_window);
 }
 
 /// WebView 를 만든 X 연결로 보내는 X 연산. 부모 창 화면의 root 는 만들 때 한 번 읽는다.
@@ -709,7 +712,7 @@ mod tests {
             let press = bridge.stray_decision(B, 38, true);
             assert_eq!(press.route, StrayRoute::Window);
             assert!(!press.follows, "새 판정");
-            settle(&bridge, 38, true, press.follows, resend, page_of);
+            settle(&bridge, press, true, resend, page_of);
             assert_eq!(bridge.take_focus_returned(), returned, "{resend:?}");
             let next = if dropped {
                 StrayRoute::Drop
@@ -729,14 +732,7 @@ mod tests {
         const B: u32 = 7;
         let bridge = WebViewKeyBridge::new();
         let first = bridge.stray_decision(B, 38, true);
-        settle(
-            &bridge,
-            38,
-            true,
-            first.follows,
-            Some(SENT_NOT_RETURNED),
-            |_| None,
-        );
+        settle(&bridge, first, true, Some(SENT_NOT_RETURNED), |_| None);
         bridge.settle_window_keys(Some(KeyMap::default()));
         bridge.begin_gtk_pump();
         bridge.end_gtk_pump();
@@ -744,14 +740,7 @@ mod tests {
         let press = bridge.stray_decision(B, 38, true);
         assert_eq!(press.route, StrayRoute::Window, "새 판정의 행선");
         assert!(!press.follows, "펌프가 끝난 행의 누름은 새 판정");
-        settle(
-            &bridge,
-            38,
-            true,
-            press.follows,
-            Some(Resend::NOT_SENT),
-            |_| None,
-        );
+        settle(&bridge, press, true, Some(Resend::NOT_SENT), |_| None);
         assert_eq!(
             bridge.stray_route(B, 38, true),
             StrayRoute::Drop,
@@ -767,42 +756,20 @@ mod tests {
     /// 창 행을 따른 누름(반복)을 보내지 못하면 그 사건만 버린다: 행은 창에 남아 뒤 반복·뗌을 창으로 판정한다.
     #[test]
     fn a_failed_repeat_send_keeps_the_window_row() {
-        use crate::webview::{StrayDecision, StrayRoute, WebViewKeyBridge};
+        use crate::webview::{StrayRoute, WebViewKeyBridge};
         const B: u32 = 7;
         let bridge = WebViewKeyBridge::new();
         let press = bridge.stray_decision(B, 38, true);
-        assert_eq!(
-            press,
-            StrayDecision {
-                route: StrayRoute::Window,
-                follows: false
-            }
-        );
-        settle(
-            &bridge,
-            38,
-            true,
-            press.follows,
-            Some(SENT_NOT_RETURNED),
-            |_| None,
-        );
+        assert_eq!((press.route, press.follows), (StrayRoute::Window, false));
+        assert!(press.press.is_some());
+        settle(&bridge, press, true, Some(SENT_NOT_RETURNED), |_| None);
         let repeat = bridge.stray_decision(B, 38, true);
         assert_eq!(
-            repeat,
-            StrayDecision {
-                route: StrayRoute::Window,
-                follows: true
-            },
+            (repeat.route, repeat.follows, repeat.press),
+            (StrayRoute::Window, true, press.press),
             "반복"
         );
-        settle(
-            &bridge,
-            38,
-            true,
-            repeat.follows,
-            Some(Resend::NOT_SENT),
-            |_| None,
-        );
+        settle(&bridge, repeat, true, Some(Resend::NOT_SENT), |_| None);
         assert!(bridge.window_key_held(), "행이 창에 남는다");
         assert_eq!(
             bridge.stray_route(B, 38, true),
@@ -824,27 +791,13 @@ mod tests {
         const B: u32 = 7;
         let bridge = WebViewKeyBridge::new();
         let press = bridge.stray_decision(B, 38, true);
-        settle(
-            &bridge,
-            38,
-            true,
-            press.follows,
-            Some(SENT_NOT_RETURNED),
-            |_| None,
-        );
+        settle(&bridge, press, true, Some(SENT_NOT_RETURNED), |_| None);
         bridge.settle_window_keys(Some(KeyMap::default()));
         bridge.begin_gtk_pump();
         let repeat = bridge.stray_decision(B, 38, true);
         assert_eq!(repeat.route, StrayRoute::Window, "반복");
         assert!(repeat.follows, "기존 행을 따른다");
-        settle(
-            &bridge,
-            38,
-            true,
-            repeat.follows,
-            Some(Resend::NOT_SENT),
-            |_| None,
-        );
+        settle(&bridge, repeat, true, Some(Resend::NOT_SENT), |_| None);
         assert!(bridge.window_key_held(), "기다리는 행이 남는다");
         bridge.end_gtk_pump();
         assert!(
