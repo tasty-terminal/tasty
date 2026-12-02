@@ -45,6 +45,16 @@ fn every_page_entrance_names_the_press_of_a_forwarded_key() {
         "ifletSome(id)=bridge.forward_key(surface_id,key,physical,mods){letfirst=page.is_some_and(|d|d.opened);bridge.forward_bound(id,surface_id,page.and_then(|d|d.press),first);ifletSome(evicted)=key_replay.note_forwarded(id,ev){bridge.copy_evicted(evicted);}",
         "Linux 가져간 키의 누름과 밀려난 사본",
     );
+    // 사본 큐가 밀어낸 번호를 그대로 돌려준다(시각 0 사건은 사본을 두지 않아 밀어낼 것도 없다). 본문 전체를 고정해
+    // 반환을 끊거나 조건으로 감싸면 실패한다. 이 헬퍼는 gdk 사건을 받아 lib 시험이 부르지 못한다.
+    assert_eq!(
+        body(
+            "src/host_api/webview/linux/key_replay.rs",
+            "pub(super) fn note_forwarded("
+        ),
+        "{ifev.time()==0{returnNone;}letevicted=self.forwarded.borrow_mut().push(id,(**ev).clone());ifevicted.is_some(){tracing::warn!(\"webviewkeyreplayqueueoverflowed;theoldestforwardedkeywillnotbereplayed\");}evicted}",
+        "Linux 사본 큐가 밀어낸 번호"
+    );
     for (rel, key, forwarded) in [
         (
             "src/host_api/webview/windows/key_replay.rs",
