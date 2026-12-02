@@ -321,24 +321,7 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
     {
         // 유니코드로 표현할 수 없는 실행 폴더(짝 없는 서로게이트)를 손실 변환하면 다른 폴더가 된다.
         // 그 폴더를 기준으로 하는 상대 입력은 실행 폴더가 없을 때와 같이 실패한다. 절대 입력은 영향이 없다.
-        let dir = match base {
-            LaunchDir::Known(dir) => dir
-                .to_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "launch directory is not valid Unicode".to_owned()),
-            LaunchDir::Unavailable(why) => Err(why.clone()),
-        };
-        let root = match base {
-            LaunchDir::Known(dir) => root_of(dir, base),
-            LaunchDir::Unavailable(why) => Err(why.clone()),
-        };
-        let drive = |letter: char| drive_dir(letter, base, dir.as_deref().map_err(String::as_str));
-        let rules = windows::Base {
-            dir: dir.as_deref().map_err(String::as_str),
-            root: root.as_deref().map_err(String::as_str),
-            drive: &drive,
-        };
-        windows::resolve(raw, &rules).map(PathBuf::from)
+        with_windows_base(base, |rules| windows::resolve(raw, rules)).map(PathBuf::from)
     }
     #[cfg(not(windows))]
     {
@@ -351,6 +334,28 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
             LaunchDir::Unavailable(why) => Err(PathResolveError::LaunchDirUnavailable(why.clone())),
         }
     }
+}
+
+/// `base`(실행 폴더 또는 명시 기준)에서 Windows 규칙 모듈의 기준을 만들어 `f`에 넘긴다.
+#[cfg(windows)]
+fn with_windows_base<T>(base: &LaunchDir, f: impl FnOnce(&windows::Base<'_>) -> T) -> T {
+    let dir = match base {
+        LaunchDir::Known(dir) => dir
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "launch directory is not valid Unicode".to_owned()),
+        LaunchDir::Unavailable(why) => Err(why.clone()),
+    };
+    let root = match base {
+        LaunchDir::Known(dir) => root_of(dir, base),
+        LaunchDir::Unavailable(why) => Err(why.clone()),
+    };
+    let drive = |letter: char| drive_dir(letter, base, dir.as_deref().map_err(String::as_str));
+    f(&windows::Base {
+        dir: dir.as_deref().map_err(String::as_str),
+        root: root.as_deref().map_err(String::as_str),
+        drive: &drive,
+    })
 }
 
 /// 드라이브 상대 입력 `X:…`의 기준 폴더. `base`(실행 폴더 또는 명시 기준)의 드라이브면 `base`, 고정
@@ -577,18 +582,19 @@ fn locate_in(
 }
 
 /// PATH 항목을 찾을 폴더로 바꾼다. 빈 항목은 POSIX에서 "현재 폴더"이므로 상대 항목과 함께 실행
-/// 폴더 기준으로 고정한다. Windows의 드라이브 상대(`C:tools`)·루트 상대(`\tools`) 항목은 고정할 수
-/// 없는 드라이브 상태에 기대므로 건너뛴다(명령 입력의 거부 규칙과 같다).
+/// 폴더 기준으로 고정한다. Windows의 드라이브 상대(`C:tools`)·루트 상대(`\tools`) 항목은 명령 입력과
+/// 같은 규칙으로 풀고, 풀 수 없으면(기준 없음, 드라이브 폴더 모름) 건너뛴다. 유니코드가 아닌 상대
+/// 항목도 건너뛴다.
 fn path_entry_dir(entry: PathBuf, base: &LaunchDir) -> Option<PathBuf> {
     if entry.is_absolute() {
         return Some(entry);
     }
     #[cfg(windows)]
-    if entry
-        .to_str()
-        .is_none_or(windows::path_entry_depends_on_drive_state)
     {
-        return None;
+        let text = entry.to_str()?;
+        if let Some(resolved) = with_windows_base(base, |rules| windows::path_entry(text, rules)) {
+            return resolved.ok().map(PathBuf::from);
+        }
     }
     match base {
         LaunchDir::Known(dir) => Some(dir.join(entry)),

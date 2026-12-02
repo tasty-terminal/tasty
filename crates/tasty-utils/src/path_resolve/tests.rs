@@ -644,22 +644,39 @@ mod windows_platform {
         );
     }
 
-    /// 드라이브 상대·루트 상대 PATH 항목은 건너뛰고 결과는 언제나 절대 경로다.
-    #[test]
-    fn drive_dependent_path_entries_are_skipped() {
-        let root = tempfile::tempdir().expect("tempdir");
-        std::fs::write(root.path().join("bash.exe"), "").expect("write");
-        let _s = Scope::known(root.path());
+    /// `root` 아래 `own`과 `next` 두 폴더에 bash.exe를 두고 PATH를 `[entry, root\\next]`로 찾는다.
+    fn search_with_entry(root: &Path, entry: &str) -> PathBuf {
+        for sub in ["own", "next"] {
+            std::fs::create_dir_all(root.join(sub)).expect("mkdir");
+            std::fs::write(root.join(sub).join("bash.exe"), "").expect("write");
+        }
         let target = resolve_command("bash.exe").expect("classify");
-        let path = std::env::join_paths([
-            PathBuf::from("C:tools"),
-            PathBuf::from(r"\tools"),
-            root.path().to_path_buf(),
-        ])
-        .expect("join");
-        let found = locate_command_in(&target, &path).expect("found");
+        let path = std::env::join_paths([PathBuf::from(entry), root.join("next")]).expect("join");
+        locate_command_in(&target, &path).expect("found")
+    }
+
+    /// 드라이브 상대 PATH 항목(`C:own`)은 고정한 드라이브 폴더 아래에서 찾고 뒤 항목보다 앞선다.
+    #[test]
+    fn a_drive_relative_path_entry_is_searched() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let _s = Scope::known(root.path());
+        let text = root.path().to_str().expect("unicode tempdir");
+        let found = search_with_entry(root.path(), &format!("{}own", &text[..2]));
         assert!(found.is_absolute());
-        assert_eq!(found, root.path().join("bash.exe"));
+        assert_eq!(found, root.path().join("own").join("bash.exe"));
+    }
+
+    /// 루트 상대 PATH 항목(`\\…\\own`)은 실행 폴더의 루트 아래에서 찾고 뒤 항목보다 앞선다.
+    #[test]
+    fn a_rooted_path_entry_is_searched() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let _s = Scope::known(root.path());
+        let text = root.path().join("own");
+        let text = text.to_str().expect("unicode tempdir");
+        assert!(text.as_bytes()[1] == b':', "{text}");
+        let found = search_with_entry(root.path(), &text[2..]);
+        assert!(found.is_absolute());
+        assert_eq!(found, root.path().join("own").join("bash.exe"));
     }
 
     /// 유니코드로 표현할 수 없는 실행 폴더는 손실 변환하지 않는다. 상대 입력은 실패하고 절대 입력과

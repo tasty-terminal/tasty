@@ -22,31 +22,48 @@ pub(super) struct Base<'a> {
 
 /// `raw`를 `base` 기준 절대 경로 문자열로 푼다.
 pub(super) fn resolve(raw: &str, base: &Base<'_>) -> Result<String, PathResolveError> {
-    let path = match msys_drive(raw) {
-        Some(converted) => converted,
-        None => strip_verbatim(&raw.replace('/', "\\")),
-    };
-    if path.starts_with(r"\\") {
-        return Ok(normalize(&path));
-    }
-    if has_drive(&path) {
-        let rest = &path[2..];
-        if rest.starts_with('\\') {
-            return Ok(normalize(&path));
-        }
-        let letter = (path.as_bytes()[0] as char).to_ascii_uppercase();
-        return Ok(join(&(base.drive)(letter)?, rest));
-    }
-    if let Some(rest) = path.strip_prefix('\\') {
-        return match base.root {
-            Ok(root) => Ok(join(root, rest)),
-            Err(why) => Err(PathResolveError::LaunchDirUnavailable(why.to_owned())),
-        };
+    let path = converted(raw);
+    if let Some(resolved) = anchored(&path, base) {
+        return resolved;
     }
     match base.dir {
         Ok(dir) => Ok(join(dir, &path)),
         Err(why) => Err(PathResolveError::LaunchDirUnavailable(why.to_owned())),
     }
+}
+
+/// PATH 항목 중 드라이브·루트에 붙는 꼴(절대, UNC, 드라이브 상대, 루트 상대, 한 글자 MSYS 드라이브)을
+/// [`resolve`]와 같은 규칙으로 푼다. 일반 상대·빈 항목(`~` 포함)은 `None`이라 호출자가 기준에 붙인다.
+pub(super) fn path_entry(entry: &str, base: &Base<'_>) -> Option<Result<String, PathResolveError>> {
+    anchored(&converted(entry), base)
+}
+
+/// 한 글자 MSYS 드라이브 형식을 바꾸고, 아니면 구분자를 `\`로 통일하고 verbatim을 벗긴다.
+fn converted(raw: &str) -> String {
+    match msys_drive(raw) {
+        Some(converted) => converted,
+        None => strip_verbatim(&raw.replace('/', "\\")),
+    }
+}
+
+/// 드라이브·루트에 붙는 입력을 푼다. 일반 상대 입력이면 `None`.
+fn anchored(path: &str, base: &Base<'_>) -> Option<Result<String, PathResolveError>> {
+    if path.starts_with(r"\\") {
+        return Some(Ok(normalize(path)));
+    }
+    if has_drive(path) {
+        let rest = &path[2..];
+        if rest.starts_with('\\') {
+            return Some(Ok(normalize(path)));
+        }
+        let letter = (path.as_bytes()[0] as char).to_ascii_uppercase();
+        return Some((base.drive)(letter).map(|dir| join(&dir, rest)));
+    }
+    let rest = path.strip_prefix('\\')?;
+    Some(match base.root {
+        Ok(root) => Ok(join(root, rest)),
+        Err(why) => Err(PathResolveError::LaunchDirUnavailable(why.to_owned())),
+    })
 }
 
 /// 기준 폴더 `dir` 아래에 `rest`를 붙여 정규화한다.
@@ -55,19 +72,6 @@ fn join(dir: &str, rest: &str) -> String {
         "{}\\{rest}",
         strip_verbatim(&dir.replace('/', "\\"))
     ))
-}
-
-/// PATH 항목이 드라이브별 현재 폴더(`C:tools`)나 현재 드라이브(`\tools`)에 기대는지.
-/// 이런 항목은 고정 기준으로 풀 수 없어 건너뛴다. 절대·일반 상대 항목은 `false`다.
-pub(super) fn path_entry_depends_on_drive_state(entry: &str) -> bool {
-    let entry = entry.replace('/', "\\");
-    if entry.starts_with(r"\\") {
-        return false;
-    }
-    if has_drive(&entry) {
-        return !entry[2..].starts_with('\\');
-    }
-    entry.starts_with('\\')
 }
 
 /// 한 PATH 폴더에서 차례로 볼 파일 이름. portable-pty 0.9 `search_path`와 같다: 원래 이름 다음
@@ -267,21 +271,31 @@ mod tests {
         assert_eq!(ok(".."), r"D:\launch\dir\..");
     }
 
+    /// PATH의 드라이브 상대·루트 상대 항목은 명령 입력과 같은 규칙으로 풀고, 일반 상대·빈·`~` 항목은
+    /// 호출자가 기준에 붙이도록 남긴다.
     #[test]
-    fn path_entries_that_depend_on_drive_state_are_flagged() {
-        for entry in ["C:tools", "C:", r"\tools", "/tools"] {
-            assert!(path_entry_depends_on_drive_state(entry), "{entry}");
+    fn path_entries_bound_to_a_drive_or_root_resolve_like_inputs() {
+        let entry = |raw: &str| path_entry(raw, &base());
+        assert_eq!(entry("C:tools"), Some(Ok(r"C:\work\tools".into())));
+        assert_eq!(entry("C:"), Some(Ok(r"C:\work".into())));
+        assert_eq!(entry(r"\tools"), Some(Ok(r"D:\tools".into())));
+        assert_eq!(entry("/tools"), Some(Ok(r"D:\tools".into())));
+        assert_eq!(entry(r"C:\tools"), Some(Ok(r"C:\tools".into())));
+        assert_eq!(entry(r"\\srv\share"), Some(Ok(r"\\srv\share\".into())));
+        assert!(matches!(
+            entry("F:tools"),
+            Some(Err(PathResolveError::DriveDirUnavailable {
+                drive: 'F',
+                ..
+            }))
+        ));
+        for plain in ["rel", r"rel\bin", "", "~", r"~\bin"] {
+            assert_eq!(entry(plain), None, "{plain}");
         }
-        for entry in [
-            r"C:\tools",
-            "C:/tools",
-            r"\\srv\share",
-            "rel",
-            r"rel\bin",
-            "",
-        ] {
-            assert!(!path_entry_depends_on_drive_state(entry), "{entry}");
-        }
+        assert_eq!(
+            path_entry(r"\tools", &gone()),
+            Some(Err(PathResolveError::LaunchDirUnavailable("gone".into())))
+        );
     }
 
     #[test]
