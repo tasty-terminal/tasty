@@ -40,6 +40,8 @@ tempfile = "3"
 tasty-doc-guards = { path = "../tasty-doc-guards" }
 # 번들 플러그인 매니페스트(공식 플러그인 픽스처 포함)를 시험에서 읽는다.
 tasty-test-support = { path = "../tasty-test-support" }
+# 경로 유틸의 실행 폴더·홈을 시험 스레드에서 바꾼다.
+tasty-utils = { path = "../tasty-utils", features = ["test-support"] }
 
 [lints]
 workspace = true

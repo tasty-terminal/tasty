@@ -127,15 +127,18 @@ mod tests {
         }
     }
 
-    /// 상대 `--record`는 호출자 폴더 기준 절대 경로로 보낸다. GUI의 폴더는 호출자와 다르다. 생략하면
-    /// 키를 싣지 않는 것이 위 시험의 대조다.
+    /// 상대 `--record`는 경로 유틸의 실행 폴더 기준 절대 경로로 보낸다. GUI의 폴더는 호출자와 다르다.
+    /// 생략하면 키를 싣지 않는 것이 위 시험의 대조다.
     #[test]
     fn a_relative_record_is_sent_as_an_absolute_path() {
+        use tasty_utils::path_resolve::{
+            LaunchDir, pop_launch_dir_override, push_launch_dir_override,
+        };
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("port.record-v2"), "{}").unwrap();
-        let _cwd = crate::cwd_test::CwdGuard::enter(dir.path());
-        let expected = std::env::current_dir()
-            .unwrap()
+        push_launch_dir_override(LaunchDir::Known(dir.path().to_path_buf()));
+        let expected = dir
+            .path()
             .join("port.record-v2")
             .to_string_lossy()
             .into_owned();
@@ -151,6 +154,7 @@ mod tests {
             "--record",
             "port.record-v2",
         ]);
+        pop_launch_dir_override();
         assert_eq!(method, "attach.into_gui");
         assert_eq!(
             params,
