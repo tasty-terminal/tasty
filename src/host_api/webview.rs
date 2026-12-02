@@ -31,6 +31,8 @@ pub(crate) mod overlay_host;
 mod page_mask;
 #[cfg(any(windows, test))]
 mod parent_press;
+#[cfg(any(target_os = "linux", test))]
+pub mod press_book;
 pub(crate) mod press_forecast;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod process_end;

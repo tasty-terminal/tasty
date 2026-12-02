@@ -1,0 +1,427 @@
+//! 창 하나의 누름 장부. 물리 키 한 번의 누름부터 그 뗌까지(누름)마다 ID 를 주고, Linux X11 엇나간 키의 행선 결정,
+//! X 서버 키 상태 표본, 창으로 다시 보낸 키(운반)를 그 ID 로 기록한다. 같은 물리 키의 앞·뒤 누름, 다른 입구에 온
+//! 뗌, 운반이 서로의 기록을 덮지 않는다. 창의 모든 WebView 가 함께 쓴다. 계약: `docs/design/systems/webview.md`.
+// 이유: 창 입구 도착 분류와 운반 표는 운반 표지를 싣는 커밋에서 배선한다. 그때까지 시험만 쓴다.
+#![cfg_attr(not(test), allow(dead_code))]
+
+use std::cell::Cell;
+use std::collections::{HashMap, VecDeque};
+
+use super::{KeyMap, StrayRoute};
+
+/// 누름 ID. 장부 하나 안에서 단조 증가한다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PressId(u64);
+
+/// 누름의 결정.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decision {
+    /// 창으로 다시 보냈다.
+    Window,
+    /// 그 surface 의 페이지가 받았다.
+    Page(u32),
+    /// 창으로 보내야 했지만 보내지 못했다. 그 누름의 남은 사건은 어느 입구에 와도 버린다.
+    Dropped,
+}
+
+/// 누름 하나의 기록.
+#[derive(Debug, Clone)]
+struct Press {
+    keycode: u16,
+    open: bool,
+    decision: Decision,
+    /// X 서버 키 상태가 이 키를 뗀 것으로 보인 첫 표본의 펌프 번호(그때까지 시작한 GTK 펌프 수).
+    sampled: Option<u64>,
+    /// 키 상태 조회가 실패한 첫 표본의 펌프 번호. `Window` 누름에만 붙는다.
+    lookup_failed: Option<u64>,
+    /// 이 누름을 가리키는 운반 표 항목 수.
+    carries: u32,
+}
+
+impl Press {
+    /// 먼저 생긴 표시(성공 표본 또는 조회 실패)의 펌프 번호.
+    fn mark(&self) -> Option<u64> {
+        match (self.sampled, self.lookup_failed) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+}
+
+/// GTK 입구가 받은 키 사건 한 건의 판정.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GtkKey {
+    /// 행선.
+    pub route: StrayRoute,
+    /// 열린 누름의 결정을 따랐는지(반복·뗌). 거짓이면 새로 판정했다.
+    pub follows: bool,
+    /// 이 사건이 속한 누름. 열린 누름이 없던 뗌은 None 이다.
+    pub press: Option<PressId>,
+}
+
+/// 창 입구(winit 창)에 온 키 사건의 출처.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowOrigin {
+    /// X 서버가 보낸 실제 사건.
+    Real,
+    /// Tasty 가 그 번호로 창에 다시 보낸 사건.
+    Carry(u32),
+    /// 다른 클라이언트가 보낸 합성 사건.
+    Foreign,
+    /// 출처를 알 수 없다(XIM 서버가 돌려준 사건).
+    Unknown,
+}
+
+/// 창 입구 사건의 효과.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowKey {
+    /// 창 키 경로가 처리한다.
+    Pass,
+    /// 버린 누름의 사건이라 창 키 경로에 보내지 않는다.
+    Swallow,
+}
+
+/// 운반 번호의 최상위 비트. X 자원 ID 는 위 3비트를 쓰지 않으므로 이 비트가 선 `subwindow` 는 운반 표지다.
+pub(crate) const CARRY_TAG: u32 = 0x8000_0000;
+
+/// 운반 표의 크기 상한. 넘치면 가장 오래된 항목을 회수한다(도착하지 않는 운반: XIM 서버가 삼킨 키, 다른 창에 간
+/// 키).
+pub(crate) const CARRY_LIMIT: usize = 64;
+
+thread_local! {
+    /// 이 GUI 스레드에서 다음에 줄 운반 번호. 창마다 따로 세지 않아 다른 창에 도착한 번호를 그 창 표가 찾지 못한다.
+    static NEXT_CARRY: Cell<u32> = const { Cell::new(0) };
+}
+
+/// 운반 번호의 표지(`subwindow` 값).
+pub(crate) fn carry_tag(number: u32) -> u32 {
+    CARRY_TAG | number
+}
+
+/// `subwindow` 값이 운반 표지면 그 번호.
+pub(crate) fn carry_of_tag(subwindow: u32) -> Option<u32> {
+    (subwindow & CARRY_TAG != 0).then_some(subwindow & !CARRY_TAG)
+}
+
+/// 운반 번호를 예약한다. 31비트를 다 썼으면 None 이고 그 운반은 송신 실패로 본다. 반납한 번호는 다시 쓰지 않는다.
+fn reserve_number() -> Option<u32> {
+    NEXT_CARRY.with(|next| {
+        let n = next.get();
+        (n < CARRY_TAG).then(|| {
+            next.set(n + 1);
+            n
+        })
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn set_next_carry_number(n: u32) {
+    NEXT_CARRY.with(|next| next.set(n));
+}
+
+/// 창 하나의 누름 장부.
+#[derive(Debug, Default)]
+pub(crate) struct PressBook {
+    next_id: u64,
+    presses: HashMap<PressId, Press>,
+    /// 물리 키(X keycode) → 그 키의 열린 실제 누름(최대 하나).
+    open: HashMap<u16, PressId>,
+    /// 보낸 운반: 번호와 그 사건이 속한 누름(없으면 누름 없는 운반). 오래된 것이 앞이다.
+    carries: VecDeque<(u32, Option<PressId>)>,
+    /// 시작한 GTK 펌프 수.
+    pumps_begun: u64,
+    /// 끝난 GTK 펌프 가운데 마지막 것의 번호.
+    pumps_done: u64,
+    /// 진행 중인 GTK 펌프의 번호.
+    pump_in_progress: Option<u64>,
+}
+
+impl PressBook {
+    fn open_press(&mut self, keycode: u16, decision: Decision) -> PressId {
+        self.next_id += 1;
+        let id = PressId(self.next_id);
+        let press = Press {
+            keycode,
+            open: true,
+            decision,
+            sampled: None,
+            lookup_failed: None,
+            carries: 0,
+        };
+        self.presses.insert(id, press);
+        self.open.insert(keycode, id);
+        id
+    }
+
+    /// 누름을 닫는다. 참조가 없으면 기록을 지운다.
+    fn close(&mut self, id: PressId) {
+        let Some(press) = self.presses.get_mut(&id) else {
+            return;
+        };
+        press.open = false;
+        if self.open.get(&press.keycode) == Some(&id) {
+            self.open.remove(&press.keycode);
+        }
+        self.collect(id);
+    }
+
+    /// 닫혔고 참조가 없는 기록을 지운다.
+    fn collect(&mut self, id: PressId) {
+        if self
+            .presses
+            .get(&id)
+            .is_some_and(|p| !p.open && p.carries == 0)
+        {
+            self.presses.remove(&id);
+        }
+    }
+
+    /// 표시 뒤 시작한 펌프가 아직 끝나지 않았는지.
+    fn awaits_pump_after(&self, mark: u64) -> bool {
+        self.pumps_done <= mark
+    }
+
+    /// 열린 누름의 다음 GTK 누름이 새 누름인지: 표시가 있고, 그 뒤 시작한 GTK 펌프가 끝났다. 표시 뒤 펌프를 기다리는
+    /// 동안 온 누름은 반복으로 본다(뗌이 그 펌프에 와 있을 수 있다).
+    fn replaceable(&self, press: &Press) -> bool {
+        let mark = match press.decision {
+            Decision::Window => press.mark(),
+            Decision::Dropped => press.sampled,
+            Decision::Page(_) => None,
+        };
+        mark.is_some_and(|m| !self.awaits_pump_after(m))
+    }
+
+    /// surface 가 받은 GTK 키 사건(X `keycode`, 누름이면 `press`)의 판정. `routes_to_page` 는 그 surface 가 다음 키가
+    /// 볼 키 쥘 곳인지다. 열린 누름의 반복·뗌은 그 누름의 결정을 따른다: 창으로 보낸 누름은 어느 페이지에 와도 창,
+    /// 보내지 못한 누름은 버림, 페이지가 받은 누름은 그 페이지에 오면 그 페이지다. 다른 페이지가 받은 누름의 사건은
+    /// 그 surface 가 새로 판정하고 그 누름의 결정을 옮긴다. GTK 누름에는 반복 표시가 없어 열린 누름의 누름을 반복으로
+    /// 본다. 다만 X 표본이 뗀 것으로 보인 누름은 그 뒤 시작한 GTK 펌프가 끝나면 닫고 새 누름을 연다. 뗌은 누름을 닫는다.
+    pub(crate) fn gtk_key(
+        &mut self,
+        surface_id: u32,
+        keycode: u16,
+        press: bool,
+        routes_to_page: bool,
+    ) -> GtkKey {
+        let fresh = if routes_to_page {
+            StrayRoute::Page
+        } else {
+            StrayRoute::Window
+        };
+        let mut open = self.open.get(&keycode).copied();
+        if press
+            && let Some(id) = open
+            && self.replaceable(&self.presses[&id])
+        {
+            self.close(id);
+            open = None;
+        }
+        let Some(id) = open else {
+            if !press {
+                return GtkKey {
+                    route: fresh,
+                    follows: false,
+                    press: None,
+                };
+            }
+            let decision = match fresh {
+                StrayRoute::Window => Decision::Window,
+                _ => Decision::Page(surface_id),
+            };
+            let id = self.open_press(keycode, decision);
+            return GtkKey {
+                route: fresh,
+                follows: false,
+                press: Some(id),
+            };
+        };
+        let decision = self.presses[&id].decision;
+        let follows = match decision {
+            Decision::Window => Some(StrayRoute::Window),
+            Decision::Dropped => Some(StrayRoute::Drop),
+            Decision::Page(sid) if sid == surface_id => Some(StrayRoute::Page),
+            Decision::Page(_) => None,
+        };
+        if follows.is_none() && press {
+            let moved = match fresh {
+                StrayRoute::Window => Decision::Window,
+                _ => Decision::Page(surface_id),
+            };
+            if let Some(p) = self.presses.get_mut(&id) {
+                p.decision = moved;
+            }
+        }
+        if !press {
+            self.close(id);
+        }
+        GtkKey {
+            route: follows.unwrap_or(fresh),
+            follows: follows.is_some(),
+            press: Some(id),
+        }
+    }
+
+    /// 창으로 보내야 했던 누름의 첫 사건을 보내지 못했다. 그 누름의 남은 사건은 버린다.
+    pub(crate) fn drop_press(&mut self, id: PressId) {
+        if let Some(press) = self.presses.get_mut(&id) {
+            press.decision = Decision::Dropped;
+        }
+    }
+
+    /// 그 누름의 결정.
+    pub(crate) fn decision(&self, id: PressId) -> Option<Decision> {
+        self.presses.get(&id).map(|p| p.decision)
+    }
+
+    /// 창 입구(winit 창)가 받은 키 사건을 그 누름에 귀속하고 효과를 정한다. 실제 누름은 그 키의 열린 누름의 반복이고
+    /// (표본으로 뗀 것이 확인된 누름이면 그 누름을 닫고 기록하지 않는다), 실제 뗌은 그 누름을 닫는다. 운반 사건은 운반
+    /// 표의 번호로 누름을 찾고 색인을 바꾸지 않는다. 표에 없는 번호, 다른 클라이언트의 합성, 출처를 모르는 사건은
+    /// 장부를 바꾸지 않고 창 키 경로로 간다. 버린 누름의 사건은 삼킨다.
+    pub(crate) fn window_key(
+        &mut self,
+        keycode: u16,
+        press: bool,
+        origin: WindowOrigin,
+    ) -> WindowKey {
+        match origin {
+            WindowOrigin::Real => {
+                let Some(id) = self.open.get(&keycode).copied() else {
+                    return WindowKey::Pass;
+                };
+                let decision = self.presses[&id].decision;
+                if press && self.replaceable(&self.presses[&id]) {
+                    self.close(id);
+                    return WindowKey::Pass;
+                }
+                if !press {
+                    self.close(id);
+                }
+                effect(decision)
+            }
+            WindowOrigin::Carry(n) => self.carry_arrived(n).map_or(WindowKey::Pass, effect),
+            WindowOrigin::Foreign | WindowOrigin::Unknown => WindowKey::Pass,
+        }
+    }
+
+    /// 운반 번호 `n` 이 창에 도착했다. 표에 있으면 그 항목을 지우고 도착 순간 그 운반의 누름의 결정을 돌려준다(누름
+    /// 없는 운반은 None). 표에 없으면(회수 뒤, 이미 받은 번호, 다른 창이 보낸 번호, 위조) None 이다. 색인은 바꾸지
+    /// 않는다.
+    fn carry_arrived(&mut self, n: u32) -> Option<Decision> {
+        let at = self.carries.iter().position(|(m, _)| *m == n)?;
+        let (_, press) = self.carries.remove(at)?;
+        let id = press?;
+        let press = self.presses.get_mut(&id)?;
+        press.carries -= 1;
+        let decision = press.decision;
+        self.collect(id);
+        Some(decision)
+    }
+
+    /// 운반 번호를 예약한다. 그 누름이 버림이거나 번호를 다 썼으면 None 이고 보내지 않는다.
+    pub(crate) fn reserve_carry(&self, press: Option<PressId>) -> Option<u32> {
+        if press.is_some_and(|id| self.decision(id) == Some(Decision::Dropped)) {
+            return None;
+        }
+        reserve_number()
+    }
+
+    /// 예약한 운반 번호의 송신 결과. 보냈으면 운반 표에 적고, 상한을 넘으면 가장 오래된 항목을 회수한다. 보내지
+    /// 못했으면 적지 않는다(그 번호는 다시 쓰지 않는다).
+    pub(crate) fn carry_sent(&mut self, n: u32, press: Option<PressId>, sent: bool) {
+        if !sent {
+            return;
+        }
+        if let Some(p) = press.and_then(|id| self.presses.get_mut(&id)) {
+            p.carries += 1;
+        }
+        self.carries.push_back((n, press));
+        while self.carries.len() > CARRY_LIMIT {
+            if let Some((_, Some(id))) = self.carries.pop_front() {
+                if let Some(p) = self.presses.get_mut(&id) {
+                    p.carries -= 1;
+                }
+                self.collect(id);
+            }
+        }
+    }
+
+    /// X 서버의 키 상태(`None` 은 조회 실패)를 열린 `Window` 누름에 표시한다. 눌려 있지 않은 키는 뗀 것으로 표시하고,
+    /// 조회 실패면 모두 표시한다. 먼저 생긴 표시를 둔다. 표시된 누름은 그 뒤 시작한 GTK 펌프가 끝날 때까지 눌린 것으로
+    /// 센다(그 뗌이 페이지 창에 와 있을 수 있다).
+    pub(crate) fn sample(&mut self, map: Option<&KeyMap>) {
+        let begun = self.pumps_begun;
+        for (keycode, id) in &self.open {
+            let Some(press) = self.presses.get_mut(id) else {
+                continue;
+            };
+            if press.decision != Decision::Window || press.mark().is_some() {
+                continue;
+            }
+            match map {
+                Some(map) if !map.is_down(*keycode) => press.sampled = Some(begun),
+                Some(_) => {}
+                None => press.lookup_failed = Some(begun),
+            }
+        }
+    }
+
+    /// 창으로 보낸 열린 누름 가운데 눌린 것으로 세는 것이 있는지: 표시가 없거나, 표시 뒤 시작한 GTK 펌프가 아직 끝나지
+    /// 않았다.
+    pub(crate) fn holds_window_key(&self) -> bool {
+        self.open_presses().any(|p| {
+            p.decision == Decision::Window && p.mark().is_none_or(|m| self.awaits_pump_after(m))
+        })
+    }
+
+    /// 표시 뒤 시작할 GTK 펌프를 기다리는 누름이 있는지. 그러면 펌프 앞에서 GDK 연결을 서버와 맞춘다.
+    pub(crate) fn awaits_gtk_pump(&self) -> bool {
+        self.open_presses().any(|p| {
+            p.decision == Decision::Window && p.mark().is_some_and(|m| self.awaits_pump_after(m))
+        })
+    }
+
+    fn open_presses(&self) -> impl Iterator<Item = &Press> {
+        self.open.values().filter_map(|id| self.presses.get(id))
+    }
+
+    /// GTK 펌프(서버와 맞춘 GDK 대기 사건을 모두 처리하는 한 번)를 시작한다.
+    pub(crate) fn begin_gtk_pump(&mut self) {
+        self.pumps_begun += 1;
+        self.pump_in_progress = Some(self.pumps_begun);
+    }
+
+    /// 시작한 GTK 펌프가 끝났다.
+    pub(crate) fn end_gtk_pump(&mut self) {
+        if let Some(pump) = self.pump_in_progress.take() {
+            self.pumps_done = pump;
+        }
+    }
+
+    /// 창이 OS 키 소유를 잃었다. 눌린 키의 뗌이 오지 않을 수 있어 열린 누름을 모두 닫는다. 운반 참조는 남는다.
+    pub(crate) fn owner_lost(&mut self) {
+        let open: Vec<PressId> = self.open.values().copied().collect();
+        for id in open {
+            self.close(id);
+        }
+    }
+
+    /// 남은 기록 수(열린 누름과 운반 표가 가리키는 닫힌 누름).
+    #[cfg(test)]
+    fn records(&self) -> usize {
+        self.presses.len()
+    }
+}
+
+/// 창 입구 사건의 효과: 버린 누름의 사건은 삼키고 나머지는 창 키 경로다.
+fn effect(decision: Decision) -> WindowKey {
+    if decision == Decision::Dropped {
+        WindowKey::Swallow
+    } else {
+        WindowKey::Pass
+    }
+}
+
+#[cfg(test)]
+#[path = "press_book_tests.rs"]
+mod tests;
