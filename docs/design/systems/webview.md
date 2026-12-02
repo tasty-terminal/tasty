@@ -231,9 +231,10 @@ native 입력 순서: 누름 알림과 host가 가져간 조합은 bridge의 대
 (`webview_sync::webview_binding_current`) 알림은 어떤 전이도 하지 않는다. 전이 뒤 정규화한 키 쥘 곳을 bridge에
 게시한다(`webview_keys::press_and_publish`). view를 지우면 그 surface의 대기열 항목을 지우고
 (`WebViewKeyBridge::retire_view`), 유지한 HTTP 세션이 새 문서로 바뀌면 옛 문서의 항목을 지우고 지운 키는 페이지로 다시
-넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). 두 자리는 누름 장부에서도 그 view가 가져간 번호를 정리하므로, 지운
-view의 키나 바뀐 문서의 키가 남은 반복의 행선을 바꾸지 않는다(`PressBook::view_retired`·`forward_settled`, 장면은
-`forward_press` 시험).
+넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). 두 자리는 누름 장부에서도 그 view가 가져간 번호를 정리한다. 문서가
+바뀌면 Windows·macOS에서 결과를 기다리던 키는 처리된 키로 끝나 뒤 반복을 소비하고, 붙잡은 key-up은 한 번 나간다
+(`WebViewKeyBridge::retire_page`, `windows_retained_http_replace_lets_a_held_release_out_once`). view를 지우면
+Windows·macOS는 그 view의 누름이 함께 닫힌다(`WebViewKeyBridge::retire_view`, `book_retired_view_keeps_the_decision`).
 host가 가져간 조합은 전달 키 처리를 대기열 자리에서 받는다. 그
 WebView의 binding이 맞지 않으면 어느 단계보다 먼저 막고, 그 뒤 게이트(`forwarded_key_gate_open`)를 본다.
 소비하는 곳은 호스트 루프 회차 끝과, Linux에서 이벤트 한 건마다 소비하는 App의 GTK 펌프(`App::pump_gtk_events`)다. 소비
@@ -551,12 +552,10 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
 키 설정·카테고리 사용 여부(`workspace_categories_enabled`)와 PluginCommandRegistry·PluginsConfig의 전역 revision이 바뀔 때만 정책 스냅숏을 다시 만든다.
 modifier가 있으면 winit과 같은 US physical-key 변환을 쓰고 표 밖 키는 논리 키로 돌아간다.
 key-up은 전달하지 않고 host의 modifier 저장값도 바꾸지 않는다.
-macOS·Windows의 자동 반복은 다시 실행하거나 큐에 넣지 않는다. 반복은 그 view에서 그 물리 키의 열린 누름의 결정을 따른다
-(위 "누름 기록"). host 큐로 가져간 누름은 처리 결과를(위 "동작하지 않은 키"), 그 자리에서 정한 누름은 그 판정을 따른다. 입력 차단으로 막았거나 편집
-명령으로 실행한 첫 누름의 반복은 소비하고, 엔진·페이지로 넘긴 첫 누름의 반복은 넘긴다. 그래서 첫 누름 뒤 수식키를 떼도
-반복은 다시 판정하지 않는다. 열린 누름이 없거나 그 사본이 없을 때(이 view가 첫 누름을 보지 못함)만 반복을 그 자리의 수식키로
-판정해, 입력 차단·편집 명령·host가 가져갔을 조합이면 페이지·엔진에 보내지 않는다(`WebViewKeySink::consumes_repeat`).
-엔진에 그대로 두는 키와 가져가지 않는 키의 반복은 엔진·페이지로 간다. Linux/GDK의 key press에는 repeat 표시가 없어
+macOS·Windows의 자동 반복은 다시 실행하거나 큐에 넣지 않는다. 반복은 그 view에서 그 물리 키의 첫 누름 결과를 따르므로
+첫 누름 뒤 수식키를 떼도 다시 판정하지 않는다(위 "누름 기록"). 예외로 그 view에 그 키의 열린 누름이 없거나 결과를
+기다리는 누름의 사본이 없으면 그 자리의 수식키로 판정한다. 정확한 갈래는 `key_hold::KeyHold::repeat`가 정본이다.
+Linux/GDK의 key press에는 repeat 표시가 없어
 정상 press 오판을 피하려고 반복도 일반 press로 처리한다.
 Windows WebView2는 `AcceleratorKeyPressed`를 Ctrl이나 Alt를 누르고 있거나 글자로 바뀌지 않는 키에서만 올린다
 ([ICoreWebView2Controller](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller)).

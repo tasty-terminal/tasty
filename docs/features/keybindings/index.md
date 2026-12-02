@@ -239,10 +239,9 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
 - **key-up 은 어느 백엔드도 올리지 않는다**(press 만). host 는 실려온 modifier 값만
   읽고 자기 `base.modifiers` 를 갱신하지 않으므로 modifier stuck 이 생기지 않는다.
 - **auto-repeat 필터는 플랫폼이 갈린다** — macOS(`isARepeat`)·Windows(`WasKeyDown`)는
-  반복을 다시 실행하지 않고 그 view 에서 그 물리 키를 뗄 때까지 첫 누름 결과를 따른다. 입력 차단·편집 명령으로 소비한 첫 누름의 반복은 소비하고,
-  엔진·페이지로 넘긴 첫 누름의 반복은 넘긴다. 첫 누름을 host 가 가져갔으면 처리 결과를 따른다 — 동작하지 않아 넘겼으면
-  반복도 엔진·페이지로 간다. 그 view 에 그 키의 열린 누름이 없거나 결과를 기다리는 누름의 사본이 없을 때만 반복을 그 자리의
-  수식키로 판정한다(`key_hold::KeyHold::repeat`, [반복 판정](../../design/systems/webview.md)). **Linux/GDK 는 정상 반복을 걸러내지
+  반복을 다시 실행하지 않고 그 view 에서 그 물리 키를 뗄 때까지 첫 누름 결과를 따른다. 그 view 에 그 키의 열린 누름이
+  없거나 결과를 기다리는 누름의 사본이 없을 때만 그 자리의 수식키로 판정한다. 정확한 갈래는 `key_hold::KeyHold::repeat` 가
+  정본이다([반복 판정](../../design/systems/webview.md)). **Linux/GDK 는 정상 반복을 걸러내지
   않는다**(GTK `key-press-event` 에 repeat 플래그가 없고,
   press/release 를 직접 세는 대체 판정은 X 서버의 detectable auto-repeat 설정에 따라 정상
   press 를 삼킬 수 있다). host 단축키는 전부 edge 동작이라 반복 입력을 같은 방식으로 처리하고, winit
