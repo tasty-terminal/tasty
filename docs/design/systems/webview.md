@@ -231,7 +231,10 @@ native 입력 순서: 누름 알림과 host가 가져간 조합은 bridge의 대
 (`webview_sync::webview_binding_current`) 알림은 어떤 전이도 하지 않는다. 전이 뒤 정규화한 키 쥘 곳을 bridge에
 게시한다(`webview_keys::press_and_publish`). view를 지우면 그 surface의 대기열 항목을 지우고
 (`WebViewKeyBridge::retire_view`), 유지한 HTTP 세션이 새 문서로 바뀌면 옛 문서의 항목을 지우고 지운 키는 페이지로 다시
-넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). host가 가져간 조합은 전달 키 처리를 대기열 자리에서 받는다. 그
+넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). 누름 장부에는 두 자리 모두 그 view가 가져간 번호를 정리한다. view를
+지우면 그 번호의 참조를 지우고 Windows·macOS는 그 view의 열린 누름을 닫는다(결정은 그대로). 문서가 바뀌면 지운 번호마다
+처리된 결과를 먼저 적는다(Windows·macOS 결과 대기 누름은 처리된 누름이 되고 Linux 결정은 그대로다. `forward_press` 시험).
+host가 가져간 조합은 전달 키 처리를 대기열 자리에서 받는다. 그
 WebView의 binding이 맞지 않으면 어느 단계보다 먼저 막고, 그 뒤 게이트(`forwarded_key_gate_open`)를 본다.
 소비하는 곳은 호스트 루프 회차 끝과, Linux에서 이벤트 한 건마다 소비하는 App의 GTK 펌프(`App::pump_gtk_events`)다. 소비
 중에 온 입력은 대기열 끝에 쌓이고 같은 소비가 이어서 처리한다(`WebViewKeyBridge::begin_consuming`). 그 밖의 GTK 펌프(halt
@@ -451,9 +454,10 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   축과 `toggle_categories_collapsed`, 위 실행 범위 밖의 plugin 조합이다(`webview_claims`). 모든 OS에 적용된다.
 - 처리 결과를 본다: 가져간 키의 plugin·새로고침·host 처리가 모두 동작하지 않으면(예: 포인터 아래 링크가 없는
   `copy_link`, zoom 대상이 아닌 kind의 확대, 대상 페이지를 잡지 못한 새로고침) Linux는 그 키의 사본을 키를 받은 WebView에
-  다시 넣는다(`linux/key_replay.rs`). 사본과 host 큐 이벤트는 bridge가 가져갈 때 매긴 일련번호로 짝짓는다. 그래서 사본
-  큐가 넘쳐(64개) 버린 사본, 같은 surface에서 다시 만든 WebView처럼 짝이 없는 결과로는 아무 키도 다시 넣지 않는다. 키를 두 번
-  실행하는 것보다 버리는 편을 택한다. 다시 넣은 키는 host 판정을 건너뛰고 WebKit 기본 처리와 페이지 keydown으로 간다. 페이지가
+  다시 넣는다(`linux/key_replay.rs`). 사본과 host 큐 이벤트는 bridge가 가져갈 때 매긴 일련번호로 짝짓는다. 같은 surface에서
+  다시 만든 WebView처럼 짝이 없는 결과로는 아무 키도 다시 넣지 않는다. 사본 큐가 넘쳐(64개) 밀려난 사본은 누름 장부에
+  알린다(`PressBook::copy_evicted`). 그 누름의 첫 down 사본이면 그 누름을 버려 host가 그 키를 처리하지 않고 남은 반복도
+  버린다. 반복 사본이면 그 사건만 처리하지 않는다. 키를 두 번 실행하는 것보다 버리는 편을 택한다. 다시 넣은 키는 host 판정을 건너뛰고 WebKit 기본 처리와 페이지 keydown으로 간다. 페이지가
   처리하지 않아 WebKit이 그 키를 UI로 다시 보낼 때도 판정하지 않는다. WebKit은 원래 X 서버 시각 그대로 다시 보내고 새 누름은
   이미 판정한 누름보다 시각이 늦으므로, 마지막으로 판정한 시각 이하의 누름(같은 시각이면 같은 키)을 이미 판정한 키로 본다.
   반송은 길어야 몇 초 안에 돌아오므로 이 판정에는 나이 상한(5분)이 있다. 마지막 판정 뒤 5분이 지났거나 마지막 판정 시각보다
@@ -467,7 +471,7 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   폴링 사이에 뒤이어 누른 키보다 늦게 페이지에 도착할 수 있다. 입력 게이트(모달·전체화면 무대·설정 열기 요청, 받은 surface가 키 쥘 곳이 아님)로 처리하지 않은 키와
   WebView가 사라진 키는 다시 넣지 않는다.
 - Windows는 가져간 key-down의 원래 이벤트를 같은 일련번호로 붙잡았다가(`windows/key_replay.rs`, 상한 64, 넘치면 가장
-  오래된 것을 버림) 동작하지 않았다는 결과가 오면 다시 넘긴다. 누름·반복·key-up은 VK가 아니라 물리 키(scan code와
+  오래된 누름을 버림. 아래 사본 상한) 동작하지 않았다는 결과가 오면 다시 넘긴다. 누름·반복·key-up은 VK가 아니라 물리 키(scan code와
   extended 비트)로 짝짓는다. 주 Enter와 숫자패드 Enter처럼 VK가 같은 키가 섞이지 않는다. scan code가 없는 합성 입력만
   VK로 구분한다. host 입력 훅이 소비한 키는 그 창 메시지(hwnd·message·
   wParam·lParam)를 `PostMessageW`로 같은 창에 다시 보낸다. 다시 온 메시지는 보낸 목록과 대조해 판정 없이 통과시키므로
@@ -507,7 +511,7 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   키 4개의 반복 64개씩을 한꺼번에 다시 보내는 경우, 여러 WebView의 결과를 한꺼번에 다시 보내는 경우. 이 경로에서 단위 시험이
   확인하는 것은 그 view의 붙잡은 이벤트가 다시 넘길 이벤트로 나오는지(재전송 대상 창은 원래 메시지의 hwnd다)와 표지·기록의 상태 전이뿐이다. 포커스를 잃은 WebView2가 다시
   보낸 키를 페이지에 넣는지, WebView2가 다시 보낸 key-up을 `AcceleratorKeyPressed`로 반송하는지는 측정하지 않았다.
-- macOS는 가져간 `NSEvent`를 같은 일련번호로 붙잡았다가(`macos/key_replay.rs`, 상한 64, 넘치면 가장 오래된 것을 버림)
+- macOS는 가져간 `NSEvent`를 같은 일련번호로 붙잡았다가(`macos/key_replay.rs`, 상한 64, 넘치면 가장 오래된 누름을 버림)
   동작하지 않았다는 결과가 오면 그 WKWebView 하위 클래스의 super 구현에 다시 넘긴다. `performKeyEquivalent:`로 받은
   키는 super `performKeyEquivalent:`에 넘기고, 처리되지 않았으면 super `keyDown:`에 넘긴다. `keyDown:`으로 받은 키는
   super `keyDown:`에 넘긴다. 메뉴와 다른 뷰는 다시 판정하지 않는다. WebKit은 페이지가 처리하지 않은 key-down을 같은
@@ -527,22 +531,30 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   상한이다. 동작하지 않았으면 누름·반복을 순서대로 넘기고,
   동작했으면 버린다. 붙잡은 key-up은 결과와 관계없이 key-down 뒤에 넘긴다. key-up은 세 OS 모두 판정하지 않고 페이지로
   보낸다: Linux는 key-release를 엔진에 그대로 두고(`linux/key_press.rs`), Windows·macOS는 결과 전이면 붙잡았다가, 결과
-  뒤면 바로 넘긴다. 그래서 Tasty 단축키가 동작한 키도 페이지는 key-down 없이 key-up만 받는다. 결과가
-  온 뒤의 반복은 그 물리 키의 첫 누름 결과를 따른다: 넘겼으면 반복도 그대로 엔진·페이지로 가고, 동작했거나 입력 게이트에
-  막혔으면 소비한다. 이 기록은 그 키의 key-up과 같은 키의 새 누름에서만 지운다. 판단 전에 포커스를 옮겨도 그 키는 원래 웹
-  화면에 들어간다: 포커스 변화는 붙잡은 키와 기록을 지우지 않고, 늦게 온 결과는 키를 받은 view에 평소대로 다시 넘긴다.
-  앞 누름의 key-up을 보지 못한 채 같은 키를 새로 누르면 새 누름이 앞 누름을 대체한다. 앞 누름은 뒤 반복·key-up을 받지 않고
-  결과가 와도 기록을 남기지 않으며, 이미 붙잡은 이벤트만 그 결과대로 넘기거나 버린다. 새 누름의 반복·key-up은 새 판정을 따른다.
-  결과 전에 뗀 누름은 기록을 남기지 않는다. WebView를 다시 만들면 붙잡은 키와 기록이 함께 사라져 옛 결과는 아무것도 넘기지 않는다.
+  뒤면 바로 넘긴다. 그래서 Tasty 단축키가 동작한 키도 페이지는 key-down 없이 key-up만 받는다.
+- Windows·macOS의 누름 기록: 반복 표시 없는 key-down마다 창의 누름 장부(`press_book::PressBook`)가 그 view와 물리 키로
+  누름을 열고, 그 view의 key-up이 닫는다. 결정은 그 자리의 판정(넘김 `Page`, 소비 `Acted`)이거나, host가 가져간 누름은 결과를
+  기다리는 `Pending`이고 결과가 오면 `Page`·`Acted`가 된다(`PressBook::forward_settled`). 붙잡은 사본은 누름 ID로 찾는다
+  (`key_hold::KeyHold`). 결과가 온 뒤의 반복은 그 누름의 결정을 따른다: 넘겼으면 반복도 엔진·페이지로 가고, 동작했거나 입력
+  게이트에 막혔으면 소비한다. 결정은 그 누름을 뗄 때까지 따르고 동시에 쥔 키 수에 상한이 없다(`windows_decided_limit_is_not_kept`).
+  판단 전에 포커스를 옮겨도 그 키는 원래 웹 화면에 들어간다: 포커스 변화는 누름과 사본을 바꾸지 않고, 늦게 온 결과는 키를 받은
+  view에 평소대로 다시 넘긴다. 앞 누름의 key-up을 보지 못한 채 같은 키를 새로 누르면 앞 누름을 닫고 새 누름을 연다. 앞 누름은
+  뒤 반복·key-up을 받지 않고 이미 붙잡은 이벤트만 그 결과대로 넘기거나 버린다. 다른 view가 받은 같은 키는 그 view의 누름이다
+  (`a_new_down_on_c_keeps_b_copy_and_order`). WebView를 다시 만들면 붙잡은 키와 그 view의 누름이 함께 사라져 옛 결과는 아무것도
+  넘기지 않는다.
+- 사본 상한: 결과를 기다리는 사본이 상한(64)을 넘으면 가장 오래된 사본을 버리고 누름 장부에 알린다(`PressBook::copy_evicted`).
+  첫 down 사본이면 그 누름을 버린다(`Dropped`). 그 누름의 반복과 key-up은 소비하고, 그 번호를 소비할 때 처리 콜백을 부르지 않고
+  사본만 지운다(`WebViewKeyBridge::forward_blocked`, `discard_forwarded_key`). 결과를 알리면 붙잡은 key-up이 나가므로 막힌 번호는
+  결과로 끝내지 않는다(`an_evicted_forward_never_runs_its_host_action`).
 - 핸들러가 동작 없이 처리했다고 답하는 경우(없는 번호의 탭·workspace 전환)는 처리한 키로 본다.
 
 키 설정·카테고리 사용 여부(`workspace_categories_enabled`)와 PluginCommandRegistry·PluginsConfig의 전역 revision이 바뀔 때만 정책 스냅숏을 다시 만든다.
 modifier가 있으면 winit과 같은 US physical-key 변환을 쓰고 표 밖 키는 논리 키로 돌아간다.
 key-up은 전달하지 않고 host의 modifier 저장값도 바꾸지 않는다.
-macOS·Windows의 자동 반복은 다시 실행하거나 큐에 넣지 않는다. 반복은 그 물리 키의 첫 누름 결과를 따른다. host 큐로
-가져간 누름은 처리 결과를(위 "동작하지 않은 키"), 그 자리에서 정한 누름은 그 판정을 따른다. 입력 차단으로 막았거나 편집
+macOS·Windows의 자동 반복은 다시 실행하거나 큐에 넣지 않는다. 반복은 그 view에서 그 물리 키의 열린 누름의 결정을 따른다
+(위 "누름 기록"). host 큐로 가져간 누름은 처리 결과를(위 "동작하지 않은 키"), 그 자리에서 정한 누름은 그 판정을 따른다. 입력 차단으로 막았거나 편집
 명령으로 실행한 첫 누름의 반복은 소비하고, 엔진·페이지로 넘긴 첫 누름의 반복은 넘긴다. 그래서 첫 누름 뒤 수식키를 떼도
-반복은 다시 판정하지 않는다. 첫 누름의 기록이 없을 때(이 view가 첫 누름을 보지 못함)만 반복을 그 자리의 수식키로
+반복은 다시 판정하지 않는다. 열린 누름이 없거나 그 사본이 없을 때(이 view가 첫 누름을 보지 못함)만 반복을 그 자리의 수식키로
 판정해, 입력 차단·편집 명령·host가 가져갔을 조합이면 페이지·엔진에 보내지 않는다(`WebViewKeySink::consumes_repeat`).
 엔진에 그대로 두는 키와 가져가지 않는 키의 반복은 엔진·페이지로 간다. Linux/GDK의 key press에는 repeat 표시가 없어
 정상 press 오판을 피하려고 반복도 일반 press로 처리한다.
