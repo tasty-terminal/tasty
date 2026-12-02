@@ -30,12 +30,8 @@ impl App {
             );
             #[cfg(target_os = "linux")]
             let poll = {
-                let bridge = &main.webview_key_bridge;
-                let pass = webview_poll_pass(
-                    &mut main.webview_polling,
-                    poll,
-                    bridge.give_is_held() || bridge.stray_wakes(),
-                );
+                let pass =
+                    stray_poll_pass(&mut main.webview_polling, poll, &main.webview_key_bridge);
                 if pass.redraw {
                     main.base.mark_dirty();
                 }
@@ -84,24 +80,21 @@ impl App {
     /// 부른다. halt 펌프(`halted_webview_paint_deadline`)는 입력을 전달하지 않으므로 소비하지 않는 펌프를 쓴다.
     ///
     /// 펌프 앞에서 창마다 표본을 기다리는 엇나간 키 누름에 X 서버의 키 상태를 표시하고
-    /// (`WebViewKeyBridge::sample_before_pump`), 펌프 한 번의 시작과 끝을 창마다 누름 장부에 알린다
+    /// ([`begin_gtk_pump_with_samples`]), 펌프 한 번의 시작과 끝을 창마다 누름 장부에 알린다
     /// (`WebViewKeyBridge::begin_gtk_pump`). 서버 키 상태가 뗀 것으로 본 누름은 그 뒤 시작한 펌프가 끝날 때까지 열린
     /// 것으로 센다(창 누름은 OS 키 포커스 주기를 미룬다). 그 누름이 있으면 펌프 앞에서 GDK 연결을 서버와 맞춰
     /// (`sync_gdk_with_server`) 서버가 이미 처리한 그 키의 뗌을 이 펌프가 받게 한다.
     #[cfg(target_os = "linux")]
     pub(crate) fn pump_gtk_events(&mut self) {
-        let mains = || self.view.views.values().filter_map(|w| w.as_main());
-        for main in mains() {
-            let webviews = &main.webviews;
-            main.webview_key_bridge
-                .sample_before_pump(|| webviews.values().next().and_then(|wv| wv.key_map()));
-        }
-        if mains().any(|main| main.webview_key_bridge.awaits_gtk_pump()) {
-            crate::webview::sync_gdk_with_server();
-        }
-        for main in mains() {
-            main.webview_key_bridge.begin_gtk_pump();
-        }
+        let mains = self.view.views.values().filter_map(|w| w.as_main());
+        begin_gtk_pump_with_samples(
+            mains.map(|main| {
+                let webviews = &main.webviews;
+                let key_map = move || webviews.values().next().and_then(|wv| wv.key_map());
+                (&*main.webview_key_bridge, key_map)
+            }),
+            crate::webview::sync_gdk_with_server,
+        );
         crate::system_tray::pump_gtk_events_each(|| self.consume_webview_focus_requests());
         for main in self.view.views.values().filter_map(|w| w.as_main()) {
             main.webview_key_bridge.end_gtk_pump();
@@ -732,6 +725,45 @@ fn webview_poll_pass(was_polling: &mut bool, polls: bool, wake: bool) -> WebView
     }
 }
 
+/// Linux 에서 한 창의 폴링 패스([`webview_poll_pass`])에 그 창 다리의 깨우기를 넣는다: OS 키 포커스 주기를
+/// 미뤘거나(`WebViewKeyBridge::give_is_held`) 엇나간 키 장부가 표본·펌프를 기다린다(`WebViewKeyBridge::stray_wakes`).
+#[cfg(target_os = "linux")]
+fn stray_poll_pass(
+    was_polling: &mut bool,
+    polls: bool,
+    bridge: &crate::webview::WebViewKeyBridge,
+) -> WebViewPollPass {
+    webview_poll_pass(
+        was_polling,
+        polls,
+        bridge.give_is_held() || bridge.stray_wakes(),
+    )
+}
+
+/// Linux GTK 펌프 앞: 창마다 표본을 기다리는 엇나간 키 누름에 X 서버의 키 상태(`key_map`, 그 창 WebView 의 조회)를
+/// 한 번 표시하고(`WebViewKeyBridge::sample_before_pump`), 표시 뒤 펌프를 기다리는 누름이 있는 창이 하나라도 있으면
+/// GDK 연결을 서버와 맞춘 뒤(`sync_gdk`) 펌프 시작을 창마다 알린다(`WebViewKeyBridge::begin_gtk_pump`). 창 누름이 없고
+/// 버린 누름만 있는 창도 여기서 표본된다.
+#[cfg(target_os = "linux")]
+fn begin_gtk_pump_with_samples<'a, M>(
+    windows: impl IntoIterator<Item = (&'a crate::webview::WebViewKeyBridge, M)>,
+    sync_gdk: impl FnOnce(),
+) where
+    M: FnOnce() -> Option<crate::webview::KeyMap>,
+{
+    let mut bridges = Vec::new();
+    for (bridge, key_map) in windows {
+        bridge.sample_before_pump(key_map);
+        bridges.push(bridge);
+    }
+    if bridges.iter().any(|bridge| bridge.awaits_gtk_pump()) {
+        sync_gdk();
+    }
+    for bridge in bridges {
+        bridge.begin_gtk_pump();
+    }
+}
+
 /// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_gate_open`)가 닫히면 `Gated`, plugin
 /// 단축키(`plugin_shortcut_in_window`)가 처리하면 `Handled` 로 결과가 정해진다. 정해지지 않으면 None 이고 호출자는
 /// 새로고침·내장 단축키 단계로 간다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
@@ -1240,6 +1272,74 @@ mod tests {
     }
 
     /// 자식 WebView가 포커스를 쥐어 winit이 창을 비활성으로 알려도 폴링한다.
+    /// 키 쥘 곳이 아닌 B 의 x 누름을 창으로 보내지 못해 버린 다리. 창 누름은 없다.
+    #[cfg(target_os = "linux")]
+    fn dropped_press() -> crate::webview::WebViewKeyBridge {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        let bridge = crate::webview::WebViewKeyBridge::new();
+        let first = bridge.stray_decision(B, X, true);
+        assert_eq!(first.route, crate::webview::StrayRoute::Window);
+        bridge.note_stray_dropped(first.press.expect("새 누름"));
+        assert!(!bridge.window_key_held(), "창 누름이 없다");
+        bridge
+    }
+
+    /// App GTK 펌프 앞(`begin_gtk_pump_with_samples`): 창 누름 없이 버린 누름만 있는 창도 펌프 한 번에 키 상태를 한 번
+    /// 묻고, 뗀 것으로 보이면 GDK 를 서버와 맞춘 뒤 펌프한다. 그 펌프가 끝나면 부모의 x 반복은 터미널로, B 의 x 누름은
+    /// 새 누름이다. 대조: 키가 아직 눌려 있으면 맞추지 않고 버린 누름이 남는다. 누름이 없는 창은 키 상태를 묻지 않는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_app_pump_samples_a_window_holding_only_a_dropped_press() {
+        use crate::host_api::webview::keys::WebViewKeySink;
+        use crate::webview::KeyMap;
+        use std::cell::Cell;
+        for (map, ended) in [(KeyMap::default(), true), (KeyMap::pressed(&[X]), false)] {
+            let bridge = dropped_press();
+            let idle = crate::webview::WebViewKeyBridge::new();
+            let asked = Cell::new(0);
+            let synced = Cell::new(0);
+            let ask = |map: KeyMap| {
+                let asked = &asked;
+                move || {
+                    asked.set(asked.get() + 1);
+                    Some(map)
+                }
+            };
+            super::begin_gtk_pump_with_samples(
+                [(&bridge, ask(map)), (&idle, ask(KeyMap::default()))],
+                || synced.set(synced.get() + 1),
+            );
+            bridge.end_gtk_pump();
+            assert_eq!(asked.get(), 1, "펌프 한 번에 버린 누름의 창만 묻는다");
+            assert_eq!(synced.get(), usize::from(ended), "GDK 동기화");
+            let parent = swallowed(&bridge, true, real(X));
+            assert_eq!(parent, !ended, "부모의 x 반복");
+            let next = bridge.stray_decision(B, X, true);
+            assert_eq!(next.follows, !ended, "B 의 다음 x 누름");
+        }
+    }
+
+    /// App 폴링 패스(`stray_poll_pass`): 버린 누름이 표본을 기다리거나 표본 뒤 펌프를 기다리는 동안은 폴링 조건이
+    /// 내려가도 타이머를 이어 가고, 그 펌프가 끝나면 놓는다. 대조: 열린 누름이 없으면 바로 놓는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_app_poll_keeps_the_timer_until_a_dropped_press_is_sampled() {
+        let timer = |bridge: &crate::webview::WebViewKeyBridge| {
+            super::stray_poll_pass(&mut false, false, bridge).timer
+        };
+        assert!(
+            !timer(&crate::webview::WebViewKeyBridge::new()),
+            "열린 누름 없음"
+        );
+        let bridge = dropped_press();
+        assert!(timer(&bridge), "표본 전");
+        bridge.sample_before_pump(|| Some(crate::webview::KeyMap::default()));
+        assert!(timer(&bridge), "표본 뒤 펌프 전");
+        bridge.begin_gtk_pump();
+        bridge.end_gtk_pump();
+        assert!(!timer(&bridge), "펌프 뒤");
+    }
+
     #[test]
     fn a_webview_holding_the_focus_keeps_the_poll_running() {
         assert!(webview_poll_needed(true, false, false, || true));
