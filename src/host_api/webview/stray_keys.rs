@@ -26,6 +26,8 @@ pub struct StrayDecision {
     pub follows: bool,
     /// 이 사건이 속한 누름. 열린 누름이 없던 뗌은 None 이다.
     pub press: Option<PressId>,
+    /// 이 누름 사건이 그 누름을 새로 열었다(그 누름의 첫 down).
+    pub opened: bool,
 }
 
 /// X 서버의 키 상태(`XQueryKeymap`). keycode 마다 한 비트이고 눌린 키는 1 이다.

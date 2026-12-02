@@ -204,6 +204,23 @@ impl App {
         }
     }
 
+    /// 사본 상한으로 버린 키를 처리 없이 끝낸다. 창의 누름 장부(`WebViewKeyBridge::forward_discarded`)와 키를 가져간
+    /// WebView 의 사본을 지운다. 다시 넣지도, 붙잡은 key-up 을 넘기지도 않는다.
+    fn discard_forwarded_webview_key(
+        &mut self,
+        id: winit::window::WindowId,
+        surface_id: u32,
+        key_id: u64,
+    ) {
+        let Some(main) = self.view.views.get(&id).and_then(|w| w.as_main()) else {
+            return;
+        };
+        main.webview_key_bridge.forward_discarded(key_id);
+        if let Some(webview) = main.webviews.get(&surface_id) {
+            webview.discard_forwarded_key(key_id);
+        }
+    }
+
     /// 키 도착만으로 모델 포커스를 옮기지 않는다. X11의 자식 창 입력이
     /// 호스트에 없는 focus-follows-mouse 동작을 만들지 않도록 클릭 요청과 구분한다.
     fn dispatch_forwarded_webview_key(
@@ -297,6 +314,12 @@ pub(crate) trait ForwardedKeyConsumer {
         key_id: u64,
         outcome: ForwardedKeyOutcome,
     );
+    /// 그 키를 처리하지 않고 끝낼지(창의 누름 장부, `WebViewKeyBridge::forward_blocked`). 대역은 막지 않는다.
+    fn forward_blocked(&mut self, _id: winit::window::WindowId, _key_id: u64) -> bool {
+        false
+    }
+    /// 막힌 키를 처리 없이 끝낸다: 장부의 참조와 키를 가져간 WebView 의 사본을 지우고 아무것도 내지 않는다.
+    fn discard(&mut self, _id: winit::window::WindowId, _surface_id: u32, _key_id: u64) {}
 }
 
 impl ForwardedKeyConsumer for App {
@@ -320,6 +343,18 @@ impl ForwardedKeyConsumer for App {
         outcome: ForwardedKeyOutcome,
     ) {
         self.finish_forwarded_webview_key(id, surface_id, key_id, outcome);
+    }
+
+    fn forward_blocked(&mut self, id: winit::window::WindowId, key_id: u64) -> bool {
+        self.view
+            .views
+            .get(&id)
+            .and_then(|w| w.as_main())
+            .is_some_and(|main| main.webview_key_bridge.forward_blocked(key_id))
+    }
+
+    fn discard(&mut self, id: winit::window::WindowId, surface_id: u32, key_id: u64) {
+        self.discard_forwarded_webview_key(id, surface_id, key_id);
     }
 }
 
@@ -490,6 +525,11 @@ pub(crate) fn consume_native_inputs(
             NativeInput::Press { surface_id, kind } => consumer.native_press(id, surface_id, kind),
             NativeInput::Forwarded(ev) => {
                 let (key_id, surface_id) = (ev.id, ev.surface_id);
+                // 사본 상한으로 버린 키는 처리하지 않고 사본만 지운다(결과를 알리면 붙잡은 key-up 이 나간다).
+                if consumer.forward_blocked(id, key_id) {
+                    consumer.discard(id, surface_id, key_id);
+                    continue;
+                }
                 let outcome = dispatch_and_apply(consumer, id, ev);
                 consumer.finish(id, surface_id, key_id, outcome);
             }

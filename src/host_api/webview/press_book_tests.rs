@@ -878,7 +878,7 @@ fn book_retired_view_drops_its_forwards_and_index() {
     book.native_forwarded(1, B, K);
     let on_c = book.native_forwarded(2, C, K);
     let shared = book.gtk_key(B, X, true, true).press.expect("누름");
-    book.forward_bound(3, B, Some(shared));
+    book.forward_bound(3, B, Some(shared), true);
     book.view_retired(B);
     assert_eq!(book.forward_refs(), 1);
     assert_eq!(book.native_open(B, K), None);
@@ -887,4 +887,38 @@ fn book_retired_view_drops_its_forwards_and_index() {
     assert_eq!(book.native_open(C, K), Some((on_c, Decision::Pending(C))));
     assert_eq!(book.decision(shared), Some(Decision::Page(B)));
     assert_eq!(book.records(), 2);
+}
+
+/// 사본 상한 퇴출(T20). 첫 down 사본이 밀려나면 그 누름을 버린다: 그 번호와 같은 누름의 다른 번호는 막히고, 다른
+/// 누름은 그대로다. Linux 반복 사본이 밀려나면 그 사건만 막고 누름은 그대로라 뒤 반복은 지금처럼 페이지로 간다.
+#[test]
+fn a_copy_eviction_drops_its_press_or_only_its_event() {
+    let mut book = PressBook::default();
+    let native = book.native_forwarded(1, B, K);
+    book.native_forwarded(2, B, K + 1);
+    book.copy_evicted(1);
+    assert_eq!(book.decision(native), Some(Decision::Dropped));
+    assert!(book.forward_blocked(1));
+    assert!(!book.forward_blocked(2));
+    book.forward_discarded(1);
+    assert_eq!(
+        book.native_released(B, K),
+        Some((native, Decision::Dropped))
+    );
+
+    let down = book.gtk_key(C, X, true, true);
+    assert!(down.opened);
+    let press = down.press.expect("새 누름");
+    book.forward_bound(3, C, Some(press), true);
+    let repeat = book.gtk_key(C, X, true, true);
+    assert!(!repeat.opened && repeat.follows);
+    book.forward_bound(4, C, Some(press), false);
+    book.copy_evicted(4);
+    assert!(book.forward_blocked(4));
+    assert!(!book.forward_blocked(3));
+    assert_eq!(book.decision(press), Some(Decision::Page(C)));
+    assert_eq!(route(&mut book, C, X, true, true), StrayRoute::Page);
+    book.copy_evicted(3);
+    assert_eq!(book.decision(press), Some(Decision::Dropped));
+    assert_eq!(route(&mut book, C, X, true, true), StrayRoute::Drop);
 }

@@ -78,9 +78,13 @@ pub(super) fn connect(
             selection::unclaim(wv, arm_key);
         }
         if let Some(id) = bridge.forward_key(surface_id, key, physical, mods) {
-            // 가져간 사건을 그 누름에 묶는다. 이미 합성된 GDK 사건은 누름 없이 사건 단위로 적는다.
-            bridge.forward_bound(id, surface_id, page.and_then(|d| d.press));
-            key_replay.note_forwarded(id, ev);
+            // 가져간 사건을 그 누름에 묶는다. 새로 연 누름의 down 이면 첫 down 이다. 이미 합성된 GDK 사건은 누름
+            // 없이 사건 단위로 적는다. 사본이 상한에 밀려나면 장부가 그 사건(첫 down 이면 그 누름)을 버린다.
+            let first = page.is_some_and(|d| d.opened);
+            bridge.forward_bound(id, surface_id, page.and_then(|d| d.press), first);
+            if let Some(evicted) = key_replay.note_forwarded(id, ev) {
+                bridge.copy_evicted(evicted);
+            }
             gtk::glib::Propagation::Stop
         } else {
             gtk::glib::Propagation::Proceed

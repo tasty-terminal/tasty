@@ -1088,6 +1088,11 @@ impl PlatformWebView {
         self.webview.finish_forwarded_key(id, replay);
     }
 
+    /// host 가 처리하지 않은 일련번호 `id` 의 사본을 지운다(사본 상한으로 버린 키). 붙잡은 key-up 도 넘기지 않는다.
+    pub fn discard_forwarded_key(&self, id: u64) {
+        self.webview.ivars().replay.discard(id);
+    }
+
     /// 팔레트·host 키 경로의 편집 명령. 엔진이 포커스 frame과 편집 가능 여부를 판단한다.
     pub fn execute_edit(&self, action: super::WebViewEditAction) {
         run_editing_command(&self.webview, action);

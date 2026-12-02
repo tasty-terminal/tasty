@@ -73,8 +73,8 @@ impl<E> KeyHold<E> {
     }
 
     /// host가 일련번호 `id`로 가져간 누름 `press`의 첫 key-down을 붙잡는다. 넘치면 가장 오래된 누름의 사본을 버리고
-    /// 그 번호를 돌려준다. backend 는 그 번호를 누름 장부에 알린다(`PressBook::copy_evicted`). 버린 사본의 결과는 짝이
-    /// 없어 무시되고 그 누름의 결정도 정하지 않는다(두 번 실행하거나 엉뚱한 키를 넘기는 것보다 버리는 편이 안전하다).
+    /// 그 번호를 돌려준다. backend 는 그 번호를 누름 장부에 알리고(`PressBook::copy_evicted`), 장부가 그 누름을 버려
+    /// 남은 반복·key-up 과 host 처리를 막는다.
     pub(crate) fn forwarded(&mut self, id: u64, press: PressId, down: E) -> Option<u64> {
         self.held.push_back(Held {
             id,
@@ -87,6 +87,11 @@ impl<E> KeyHold<E> {
             return self.held.pop_front().map(|h| h.id);
         }
         None
+    }
+
+    /// host 가 처리하지 않을 일련번호 `id` 의 사본을 지운다. 붙잡은 key-up 도 넘기지 않는다.
+    pub(crate) fn discard(&mut self, id: u64) {
+        self.held.retain(|h| h.id != id);
     }
 
     /// 그 누름의 사본. 뗀 뒤에는 뒤 사건을 받지 않는다.
@@ -114,10 +119,13 @@ impl<E> KeyHold<E> {
     }
 
     /// key-up이 왔다. `closed` 는 이 key-up 이 닫은 누름과 결정이다(`PressBook::native_released`). 그 누름이 결과를
-    /// 기다리면 사본에 붙잡고 None이다. 아니면 이벤트를 돌려주고 backend가 그대로 보낸다.
+    /// 기다리면 사본에 붙잡고 None이다. 버린 누름의 key-up 도 None 이고 backend 는 소비한다. 아니면 이벤트를 돌려주고
+    /// backend가 그대로 보낸다.
     pub(crate) fn release(&mut self, closed: Option<(PressId, Decision)>, event: E) -> Option<E> {
-        let Some((press, Decision::Pending(_))) = closed else {
-            return Some(event);
+        let press = match closed {
+            Some((press, Decision::Pending(_))) => press,
+            Some((_, Decision::Dropped)) => return None,
+            _ => return Some(event),
         };
         match self.open_copy(press) {
             Some(held) => {
@@ -398,6 +406,45 @@ mod tests {
         }
         assert_eq!(q.repeat(100, "r"), RepeatRoute::Drop);
         assert_eq!(q.repeat(0, "r"), RepeatRoute::Pass("r"));
+    }
+
+    /// Given 사본 상한 1, 첫 키(7)를 쥔 채 다른 키(8)를 host 가 가져가 첫 사본이 밀려난다, Then 밀려난 번호를 돌려주고
+    /// 장부가 그 누름을 버린다: 첫 키의 반복은 소비하고, key-up 도 페이지로 넘기지 않으며, 늦은 결과는 아무것도 넘기지
+    /// 않고, host 는 그 번호를 처리하지 않는다(`forward_blocked`). 대조: 밀려나지 않은 키 8은 key-up 을 붙잡았다가
+    /// 결과와 함께 넘긴다.
+    #[test]
+    fn evicted_first_down_copy_reports_its_press() {
+        let mut q = View::<&str>::with_limit(1);
+        let first = q.book.native_forwarded(1, V, 7);
+        assert_eq!(q.hold.forwarded(1, first, "d7"), None);
+        let second = q.book.native_forwarded(2, V, 8);
+        assert_eq!(q.hold.forwarded(2, second, "d8"), Some(1));
+        q.book.copy_evicted(1);
+        assert_eq!(q.book.decision(first), Some(Decision::Dropped));
+        assert!(q.book.forward_blocked(1));
+        assert!(!q.book.forward_blocked(2));
+        assert_eq!(q.repeat(7, "r7"), RepeatRoute::Drop);
+        assert_eq!(q.release(7, "u7"), None, "버린 누름의 key-up 은 소비");
+        assert_eq!(q.finish(1, true), None);
+        assert_eq!(q.release(8, "u8"), None);
+        assert_eq!(q.finish(2, true), Some(settled(&["d8"], Some("u8"))));
+    }
+
+    /// 버림은 사본과 붙잡은 key-up 을 지우고 아무것도 넘기지 않는다. 대조: 처리됨 결과(`finish(false)`)는 붙잡은 key-up 을
+    /// 넘긴다.
+    #[test]
+    fn discard_drops_the_held_release() {
+        for discard in [true, false] {
+            let mut q = View::<&str>::default();
+            q.forwarded(1, 7, "down");
+            assert_eq!(q.release(7, "up"), None);
+            if discard {
+                q.hold.discard(1);
+                assert_eq!(q.finish(1, false), None, "버린 뒤 남은 것이 없다");
+            } else {
+                assert_eq!(q.finish(1, false), Some(settled(&[], Some("up"))));
+            }
+        }
     }
 
     /// 붙잡은 누름이 없는 key-up은 그대로 돌려준다.

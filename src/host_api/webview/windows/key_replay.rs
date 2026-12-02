@@ -402,6 +402,11 @@ impl KeyReplay {
         }
     }
 
+    /// host 가 처리하지 않을 일련번호 `id` 의 사본을 지운다. 아무것도 다시 보내지 않는다.
+    pub(super) fn discard(&self, id: u64) {
+        self.hold.borrow_mut().discard(id);
+    }
+
     /// 반복 표시 있는 key-down: 이 view 에서 그 물리 키의 열린 누름의 결정을 따른다.
     pub(super) fn repeat(&self, key_id: KeyId, key: WinKey) -> RepeatRoute<WinKey> {
         let open = (self.sink).native_open(self.surface_id, key_id.book_key());

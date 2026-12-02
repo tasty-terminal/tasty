@@ -170,10 +170,11 @@ fn forwarded_webview_keys_are_consumed_through_the_consumer_loop() {
         "창마다 소비 루프",
     );
     let consume = squeeze(&fn_body(&src, "fn consume_native_inputs(").expect("consume"));
+    // 사본 상한으로 버린 키는 처리 콜백 없이 사본만 지운다(결과 알림은 붙잡은 key-up 을 낸다).
     at(
         &consume,
-        "letoutcome=dispatch_and_apply(consumer,id,ev);consumer.finish(id,surface_id,key_id,outcome);",
-        "전달 키: 처리·적용 뒤 결과 알림",
+        "ifconsumer.forward_blocked(id,key_id){consumer.discard(id,surface_id,key_id);continue;}letoutcome=dispatch_and_apply(consumer,id,ev);consumer.finish(id,surface_id,key_id,outcome);",
+        "전달 키: 막힌 키는 버림, 나머지는 처리·적용 뒤 결과 알림",
     );
     let one = squeeze(&fn_body(&src, "fn dispatch_and_apply(").expect("dispatch_and_apply"));
     assert_eq!(
@@ -194,6 +195,34 @@ fn forwarded_webview_keys_are_consumed_through_the_consumer_loop() {
     assert_eq!(applies, "{self.apply_user_focus_opens(id);}");
     let dispatches = squeeze(&fn_body(consumer, "fn dispatch(").expect("dispatch"));
     assert_eq!(dispatches, "{self.dispatch_forwarded_webview_key(id,ev)}");
+    let blocked = squeeze(&fn_body(consumer, "fn forward_blocked(").expect("forward_blocked"));
+    assert_eq!(
+        blocked,
+        "{self.view.views.get(&id).and_then(|w|w.as_main()).is_some_and(|main|main.webview_key_bridge.forward_blocked(key_id))}"
+    );
+    let discards = squeeze(&fn_body(consumer, "fn discard(").expect("discard"));
+    assert_eq!(
+        discards,
+        "{self.discard_forwarded_webview_key(id,surface_id,key_id);}"
+    );
+    let discard = squeeze(
+        &fn_body(&src, "fn discard_forwarded_webview_key(").expect("discard_forwarded_webview_key"),
+    );
+    let book = at(
+        &discard,
+        "main.webview_key_bridge.forward_discarded(key_id);",
+        "누름 장부 버림",
+    );
+    let copy = at(
+        &discard,
+        "webview.discard_forwarded_key(key_id);",
+        "사본 버림",
+    );
+    assert!(book < copy, "누름 장부 버림이 사본 버림보다 늦다");
+    assert!(
+        !discard.contains("finish_forwarded_key("),
+        "막힌 키에 결과를 알린다"
+    );
     let finishes = squeeze(&fn_body(consumer, "fn finish(").expect("finish"));
     assert_eq!(
         finishes,

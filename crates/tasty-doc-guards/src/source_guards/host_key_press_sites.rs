@@ -33,8 +33,8 @@ fn every_page_entrance_names_the_press_of_a_forwarded_key() {
     );
     has(
         &gtk,
-        "ifletSome(id)=bridge.forward_key(surface_id,key,physical,mods){bridge.forward_bound(id,surface_id,page.and_then(|d|d.press));",
-        "Linux 가져간 키의 누름",
+        "ifletSome(id)=bridge.forward_key(surface_id,key,physical,mods){letfirst=page.is_some_and(|d|d.opened);bridge.forward_bound(id,surface_id,page.and_then(|d|d.press),first);ifletSome(evicted)=key_replay.note_forwarded(id,ev){bridge.copy_evicted(evicted);}",
+        "Linux 가져간 키의 누름과 밀려난 사본",
     );
     for (rel, key) in [
         (

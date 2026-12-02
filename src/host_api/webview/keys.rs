@@ -319,14 +319,19 @@ pub trait WebViewKeySink {
         mods: ModifiersState,
     ) -> bool;
 
-    /// 페이지 입구가 그 누름(`press`)의 사건을 일련번호 `id` 로 host 에 넘겼다(`PressBook::forward_bound`). Linux GTK
-    /// 입구가 [`Self::forward_key`] 뒤에 부른다.
+    /// 페이지 입구가 그 누름(`press`)의 사건을 일련번호 `id` 로 host 에 넘겼다(`PressBook::forward_bound`). `first` 는
+    /// 그 누름의 첫 down 이다. Linux GTK 입구가 [`Self::forward_key`] 뒤에 부른다.
     #[cfg(any(target_os = "linux", test))]
-    fn forward_bound(&self, id: u64, surface_id: u32, press: Option<super::press_book::PressId>);
+    fn forward_bound(
+        &self,
+        id: u64,
+        surface_id: u32,
+        press: Option<super::press_book::PressId>,
+        first: bool,
+    );
 
-    /// Windows·macOS: 페이지 입구가 결과를 기다리던 일련번호 `id` 의 사본을 상한에 밀려 버렸다
-    /// (`PressBook::copy_evicted`).
-    #[cfg(any(windows, target_os = "macos", test))]
+    /// 페이지 입구가 결과를 기다리던 일련번호 `id` 의 사본을 상한에 밀려 버렸다(`PressBook::copy_evicted`). 첫 down
+    /// 사본이면 그 누름을 버리고, host 는 그 번호를 처리하지 않는다.
     fn copy_evicted(&self, id: u64);
 
     /// Windows·macOS: 반복 표시 없는 key-down 을 그 자리에서 정했다(`pass` = 페이지로 넘김). 그 view 에서 그 물리 키의
@@ -599,6 +604,17 @@ impl WebViewKeyBridge {
     /// 결과를 알리기 전에 누름 장부에 적는다(`PressBook::forward_settled`). WebView 가 이미 사라졌어도 부른다.
     pub fn forward_settled(&self, id: u64, pass: bool) {
         self.book.borrow_mut().forward_settled(id, pass);
+    }
+
+    /// 일련번호 `id` 의 키를 처리하지 않고 끝낼지(`PressBook::forward_blocked`): 사본 상한으로 그 사건이나 그 누름을
+    /// 버렸다. 소비자는 처리 콜백을 부르지 않고 [`Self::forward_discarded`] 와 WebView 의 사본 지우기를 부른다.
+    pub fn forward_blocked(&self, id: u64) -> bool {
+        self.book.borrow().forward_blocked(id)
+    }
+
+    /// 막힌 일련번호 `id` 를 처리 없이 끝냈다(`PressBook::forward_discarded`).
+    pub fn forward_discarded(&self, id: u64) {
+        self.book.borrow_mut().forward_discarded(id);
     }
 
     /// 시험용: 누름 장부.
@@ -926,11 +942,16 @@ impl WebViewKeySink for WebViewKeyBridge {
     }
 
     #[cfg(any(target_os = "linux", test))]
-    fn forward_bound(&self, id: u64, surface_id: u32, press: Option<super::press_book::PressId>) {
-        (self.book.borrow_mut()).forward_bound(id, surface_id, press);
+    fn forward_bound(
+        &self,
+        id: u64,
+        surface_id: u32,
+        press: Option<super::press_book::PressId>,
+        first: bool,
+    ) {
+        (self.book.borrow_mut()).forward_bound(id, surface_id, press, first);
     }
 
-    #[cfg(any(windows, target_os = "macos", test))]
     fn copy_evicted(&self, id: u64) {
         self.book.borrow_mut().copy_evicted(id);
     }

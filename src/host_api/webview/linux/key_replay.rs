@@ -39,14 +39,18 @@ impl<T> ForwardedCopies<T> {
         }
     }
 
-    /// 넘치면 가장 오래된 사본을 버린다. 그 사본의 결과는 짝이 없어 무시된다.
-    pub(super) fn push(&mut self, id: u64, copy: T) -> bool {
+    /// 넘치면 가장 오래된 사본을 버리고 그 번호를 돌려준다. 그 사본의 결과는 짝이 없어 무시된다.
+    pub(super) fn push(&mut self, id: u64, copy: T) -> Option<u64> {
         self.copies.push_back((id, copy));
         if self.copies.len() > self.limit {
-            self.copies.pop_front();
-            return false;
+            return self.copies.pop_front().map(|(evicted, _)| evicted);
         }
-        true
+        None
+    }
+
+    /// `id`의 사본만 꺼내 버린다. 다른 사본은 그대로다.
+    pub(super) fn discard(&mut self, id: u64) {
+        self.copies.retain(|(n, _)| *n != id);
     }
 
     /// `id`의 사본을 꺼낸다. host는 한 WebView의 키를 가져간 순서대로 처리하므로 그보다 앞선 사본은 결과가 오지
@@ -201,15 +205,23 @@ impl KeyReplay {
     /// host 큐에 일련번호 `id`로 넣은 키의 사본을 둔다. 시각 0인 키는 사본을 두지 않아 host가 처리하지 못해도
     /// 다시 넣지 않고 소비한다. 다시 넣은 키를 WebKit이 반송하면 시각으로 반송임을 알 수 없어 다시 host로 가져가고,
     /// 같은 키가 되풀이될 수 있다. 되풀이보다 버리는 편을 택한다.
-    pub(super) fn note_forwarded(&self, id: u64, ev: &gdk::EventKey) {
+    /// 사본이 넘쳐 밀려난 사본의 번호를 돌려준다.
+    pub(super) fn note_forwarded(&self, id: u64, ev: &gdk::EventKey) -> Option<u64> {
         if ev.time() == 0 {
-            return;
+            return None;
         }
-        if !self.forwarded.borrow_mut().push(id, (**ev).clone()) {
+        let evicted = self.forwarded.borrow_mut().push(id, (**ev).clone());
+        if evicted.is_some() {
             tracing::warn!(
                 "webview key replay queue overflowed; the oldest forwarded key will not be replayed"
             );
         }
+        evicted
+    }
+
+    /// host 가 처리하지 않을 일련번호 `id` 의 사본을 지운다. 아무것도 다시 넣지 않는다.
+    pub(super) fn discard(&self, id: u64) {
+        self.forwarded.borrow_mut().discard(id);
     }
 
     /// host가 일련번호 `id`의 키를 처리했다. `replay`이면 그 키를 WebView에 다시 넣는다.
@@ -242,9 +254,9 @@ mod tests {
     #[test]
     fn results_pair_with_copies_by_id_even_after_an_overflow() {
         let mut copies = ForwardedCopies::new(2);
-        assert!(copies.push(1, "a"));
-        assert!(copies.push(2, "b"));
-        assert!(!copies.push(3, "c"));
+        assert_eq!(copies.push(1, "a"), None);
+        assert_eq!(copies.push(2, "b"), None);
+        assert_eq!(copies.push(3, "c"), Some(1));
         assert_eq!(copies.take(1), None);
         assert_eq!(copies.take(2), Some("b"));
         assert_eq!(copies.take(3), Some("c"));

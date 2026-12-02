@@ -959,6 +959,11 @@ impl PlatformWebView {
         self.key_replay.finish(id, replay);
     }
 
+    /// host 가 처리하지 않은 일련번호 `id` 의 사본을 지운다(사본 상한으로 버린 키). 붙잡은 key-up 도 넘기지 않는다.
+    pub fn discard_forwarded_key(&self, id: u64) {
+        self.key_replay.discard(id);
+    }
+
     /// 이 WebView 또는 자손이 키보드 포커스를 가졌을 때만 부모로 돌린다.
     pub fn release_keyboard_focus(&self) {
         if !self.focus_is_inside() {

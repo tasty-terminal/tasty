@@ -31,8 +31,8 @@ pub enum Decision {
     /// 않는다.
     #[cfg(any(windows, target_os = "macos", test))]
     Acted(u32),
-    /// 창으로 보내야 했지만 보내지 못했다. 그 누름의 남은 사건은 어느 입구에 와도 버린다.
-    #[cfg(any(target_os = "linux", test))]
+    /// 버렸다: Linux 는 창으로 보내야 했지만 보내지 못했다. 세 OS 모두 결과를 기다리던 첫 down 사본이 상한에 밀려
+    /// 났다. 그 누름의 남은 사건은 어느 입구에 와도 버리고, host 는 그 키를 처리하지 않는다.
     Dropped,
 }
 
@@ -53,6 +53,10 @@ struct Forward {
     surface: u32,
     /// 그 사건이 속한 누름. GTK 외부 합성은 누름 없이 사건 단위로만 적는다.
     press: Option<PressId>,
+    /// 그 누름의 첫 down 이다. 그 사본이 밀려나면 누름을 버린다.
+    first: bool,
+    /// 이 사건만 버렸다(첫 down 이 아닌 사본이 밀려남).
+    blocked: bool,
 }
 
 /// 누름 하나의 기록.
@@ -275,19 +279,30 @@ impl PressBook {
     }
 
     /// 그 누름의 결정.
-    #[cfg(any(target_os = "linux", test))]
     pub(crate) fn decision(&self, id: PressId) -> Option<Decision> {
         self.presses.get(&id).map(|p| p.decision)
     }
 
-    /// 페이지 입구 `surface` 가 그 누름(`press`)의 사건을 일련번호 `id` 로 host 에 넘겼다. 결과가 오거나 그 view 가
-    /// 사라질 때까지 그 누름의 기록을 남긴다. 누름 없는 사건(GTK 외부 합성)은 사건 단위로만 적는다.
-    pub(crate) fn forward_bound(&mut self, id: u64, surface: u32, press: Option<PressId>) {
+    /// 페이지 입구 `surface` 가 그 누름(`press`)의 사건을 일련번호 `id` 로 host 에 넘겼다. `first` 는 그 누름의 첫
+    /// down 이다. 결과가 오거나 그 view 가 사라질 때까지 그 누름의 기록을 남긴다. 누름 없는 사건(GTK 외부 합성)은
+    /// 사건 단위로만 적는다.
+    pub(crate) fn forward_bound(
+        &mut self,
+        id: u64,
+        surface: u32,
+        press: Option<PressId>,
+        first: bool,
+    ) {
         let press = press.filter(|p| self.presses.contains_key(p));
         if let Some(p) = press.and_then(|p| self.presses.get_mut(&p)) {
             p.forwards += 1;
         }
-        let forward = Forward { surface, press };
+        let forward = Forward {
+            surface,
+            press,
+            first,
+            blocked: false,
+        };
         if let Some(old) = self.forwards.insert(id, forward) {
             self.unref(old);
         }
@@ -317,23 +332,49 @@ impl PressBook {
         }
     }
 
-    /// Windows·macOS: 결과를 기다리는 사본이 상한에 밀려났다(그 view 가 일련번호 `id` 의 사본을 버림). 사본이 없으므로
-    /// 그 번호의 결과는 그 누름의 결정을 정하지 않는다. 번호는 누름 없는 참조로 남아 결과 순서만 지킨다.
-    #[cfg(any(windows, target_os = "macos", test))]
+    /// 결과를 기다리는 사본이 상한에 밀려났다(그 view 가 일련번호 `id` 의 사본을 버림). 첫 down 사본이면 그 누름을
+    /// 버린다: 남은 반복·뗌을 버리고 host 는 그 키를 처리하지 않는다. 반복 사본(Linux)이면 그 사건만 버린다.
     pub(crate) fn copy_evicted(&mut self, id: u64) {
-        let Some(press) = self.forwards.get_mut(&id).and_then(|f| f.press.take()) else {
+        let Some(forward) = self.forwards.get_mut(&id) else {
             return;
         };
-        if let Some(p) = self.presses.get_mut(&press) {
-            p.forwards -= 1;
+        match forward.press.filter(|_| forward.first) {
+            Some(press) => {
+                if let Some(p) = self.presses.get_mut(&press) {
+                    p.decision = Decision::Dropped;
+                }
+            }
+            None => forward.blocked = true,
         }
-        self.collect(press);
+    }
+
+    /// 일련번호 `id` 를 처리하지 않고 끝낼지: 그 사건을 버렸거나 그 누름을 버렸다. 소비자는 처리 콜백을 부르지 않고
+    /// 사본만 지운다([`Self::forward_discarded`]).
+    pub(crate) fn forward_blocked(&self, id: u64) -> bool {
+        self.forwards.get(&id).is_some_and(|f| {
+            f.blocked || f.press.and_then(|p| self.decision(p)) == Some(Decision::Dropped)
+        })
+    }
+
+    /// 막힌 일련번호 `id` 를 처리 없이 끝냈다. 결정은 그대로 두고 참조만 지운다.
+    pub(crate) fn forward_discarded(&mut self, id: u64) {
+        self.end_forward(id);
+    }
+
+    /// 일련번호 `id` 의 참조를 지운다. host 는 한 view 의 키를 가져간 순서대로 처리하므로 그 surface 의 더
+    /// 앞 번호는 결과가 오지 않을 번호라 참조를 함께 지운다.
+    fn end_forward(&mut self, id: u64) {
+        let Some(forward) = self.forwards.get(&id).copied() else {
+            return;
+        };
+        self.drop_forwards(forward.surface, |n| n >= id);
+        self.forwards.remove(&id);
+        self.unref(forward);
     }
 
     /// 일련번호 `id` 의 host 결과가 나왔다(`pass` = Tasty 가 처리하지 않아 페이지로 넘김). 결과를 기다리던 누름이면
     /// 그 결과가 결정이 된다(Windows·macOS `Pending` → `Page` 또는 `Acted`). Linux 누름은 GTK 판정이 정한 결정을
-    /// 그대로 두고 반복은 host 로 따로 간다. host 는 한 view 의 키를 가져간 순서대로 처리하므로 그 surface 의 더 앞
-    /// 번호는 결과가 오지 않을 번호라 참조를 함께 지운다.
+    /// 그대로 두고 반복은 host 로 따로 간다. 앞선 번호의 참조도 함께 지운다([`Self::end_forward`]).
     pub(crate) fn forward_settled(
         &mut self,
         id: u64,
@@ -341,13 +382,16 @@ impl PressBook {
         #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(unused_variables))]
         pass: bool,
     ) {
-        let Some(forward) = self.forwards.get(&id).copied() else {
-            return;
-        };
-        self.drop_forwards(forward.surface, |n| n >= id);
-        self.forwards.remove(&id);
         #[cfg(any(windows, target_os = "macos", test))]
-        if let Some(p) = forward.press.and_then(|p| self.presses.get_mut(&p))
+        self.settle_pending(id, pass);
+        self.end_forward(id);
+    }
+
+    /// Windows·macOS: 결과를 기다리던 누름의 결정을 그 결과로 정한다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn settle_pending(&mut self, id: u64, pass: bool) {
+        let press = self.forwards.get(&id).and_then(|f| f.press);
+        if let Some(p) = press.and_then(|p| self.presses.get_mut(&p))
             && let Decision::Pending(surface) = p.decision
         {
             p.decision = if pass {
@@ -356,7 +400,6 @@ impl PressBook {
                 Decision::Acted(surface)
             };
         }
-        self.unref(forward);
     }
 
     /// 그 surface 의 view 가 사라졌다. 그 view 가 넘긴 번호의 참조를 지운다(대기열에서 지운 것, 꺼내 처리 중이라 결과가
@@ -414,7 +457,7 @@ impl PressBook {
     /// host 가 일련번호 `id` 로 가져간 첫 누름. 결과가 올 때까지 `Pending` 이다.
     pub(crate) fn native_forwarded(&mut self, id: u64, surface: u32, key: u64) -> PressId {
         let press = self.native_down(surface, key, Decision::Pending(surface));
-        self.forward_bound(id, surface, Some(press));
+        self.forward_bound(id, surface, Some(press), true);
         press
     }
 
@@ -488,6 +531,7 @@ impl PressBook {
                     route: fresh,
                     follows: false,
                     press: None,
+                    opened: false,
                 };
             }
             let decision = match fresh {
@@ -499,6 +543,7 @@ impl PressBook {
                 route: fresh,
                 follows: false,
                 press: Some(id),
+                opened: true,
             };
         };
         let decision = self.presses[&id].decision;
@@ -530,6 +575,7 @@ impl PressBook {
             route,
             follows: follows.is_some(),
             press: Some(id),
+            opened: false,
         }
     }
 
