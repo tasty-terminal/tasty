@@ -249,7 +249,8 @@ fn page_of_window(window: c_ulong) -> Option<u32> {
 /// 다시 보낸 결과를 다리에 적는다. 포커스를 돌린 창의 surface 는 송신 결과와 상관없이 회수 기록에 넣는다. 창으로
 /// 보내야 했던 새 누름을 보내지 못했으면(`resend` 가 None 이면 보낼 수단이 없음) 그 누름의 반복·뗌은 버리게 한다.
 /// 열린 누름의 결정을 따른 누름(`follows`, 반복)을 보내지 못했으면 그 사건만 버리고 결정은 바꾸지 않는다. 이후
-/// 사건은 그때의 결정과 펌프 규칙을 따른다.
+/// 사건은 그때의 결정과 펌프 규칙을 따른다. 끝으로 그 누름의 송신 결과가 나왔음을 장부에 알린다(뗌을 보냈으면
+/// 기록은 운반 참조로 남고, 못 보냈으면 지운다).
 pub(super) fn settle(
     bridge: &dyn WebViewKeySink,
     decision: StrayDecision,
@@ -267,6 +268,9 @@ pub(super) fn settle(
         && let Some(id) = decision.press
     {
         bridge.note_stray_dropped(id);
+    }
+    if let Some(id) = decision.press {
+        bridge.stray_settled(id);
     }
 }
 
@@ -880,6 +884,40 @@ mod tests {
         });
         assert_eq!(resend, Resend::NOT_SENT, "버린 누름");
         assert!(!called.get());
+    }
+
+    /// GTK 뗌을 창으로 운반하면 그 누름의 down 운반이 이미 도착했어도 기록은 송신 결과까지 남는다. 보냈으면 뗌 운반이
+    /// 도착할 때까지 남고, 보내지 못했으면 `settle` 에서 지운다.
+    #[test]
+    fn a_carried_release_keeps_its_press_until_the_send_settles() {
+        use crate::webview::WebViewKeyBridge;
+        use crate::webview::press_book::{WindowKey, WindowOrigin, carry_of_tag};
+        const B: u32 = 7;
+        let number = |tag: c_ulong| carry_of_tag(u32::try_from(tag).unwrap()).expect("운반 표지");
+        for result in [SENT_NOT_RETURNED, Resend::NOT_SENT] {
+            let bridge = WebViewKeyBridge::new();
+            let tag = Cell::new(0);
+            let down = bridge.stray_decision(B, 38, true);
+            let resend = carry_to_parent(&bridge, down.press, |t| {
+                tag.set(t);
+                SENT_NOT_RETURNED
+            });
+            settle(&bridge, down, true, Some(resend), |_| None);
+            let (effect, _) = bridge.window_key(38, true, WindowOrigin::Carry(number(tag.get())));
+            assert_eq!(effect, WindowKey::Pass);
+            assert_eq!(bridge.stray_records(), 1, "열린 누름");
+            let up = bridge.stray_decision(B, 38, false);
+            let resend = carry_to_parent(&bridge, up.press, |t| {
+                tag.set(t);
+                result
+            });
+            settle(&bridge, up, false, Some(resend), |_| None);
+            if result.sent {
+                assert_eq!(bridge.stray_records(), 1, "뗌 운반이 누름을 가리킨다");
+                bridge.window_key(38, false, WindowOrigin::Carry(number(tag.get())));
+            }
+            assert_eq!(bridge.stray_records(), 0, "{result:?}");
+        }
     }
 
     /// 운반 번호를 다 썼으면 보내지 못한 것과 같다: 창으로 보내야 했던 새 누름은 버리고 그 반복·뗌도 버린다.

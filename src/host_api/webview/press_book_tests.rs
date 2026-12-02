@@ -44,6 +44,8 @@ fn gtk_keys_follow_the_press_decision() {
         (release.route, release.follows, release.press),
         (StrayRoute::Window, true, first.press)
     );
+    assert_eq!(book.records(), 1, "창으로 갈 뗌의 송신 결과를 기다린다");
+    book.send_settled(first.press.unwrap());
     assert_eq!(book.records(), 0, "닫힌 누름의 기록을 지운다");
 
     let page = book.gtk_key(B, X, true, true);
@@ -304,6 +306,9 @@ fn the_press_book_stays_bounded_over_a_long_sequence() {
                     {
                         book.drop_press(id);
                     }
+                    if let Some(id) = decision.press {
+                        book.send_settled(id);
+                    }
                 }
             }
             3 => {
@@ -344,6 +349,41 @@ fn the_press_book_stays_bounded_over_a_long_sequence() {
                 "색인"
             );
         }
+    }
+}
+
+/// 창으로 보낼 GTK 뗌은 그 누름의 다른 운반이 남지 않았어도(down 운반이 이미 도착함) 송신 결과까지 기록을 남긴다.
+/// 보냈으면 그 뗌 운반이 누름을 가리켜, 도착할 때 그 누름의 결정으로 귀속한 뒤 기록을 지운다. 보내지 못했으면 결과가
+/// 나올 때 지운다.
+#[test]
+fn a_carried_gtk_release_keeps_its_press_until_sent() {
+    for sent in [true, false] {
+        let mut book = PressBook::default();
+        let id = book.gtk_key(B, X, true, false).press.unwrap();
+        let down = carry(&mut book, Some(id));
+        assert_eq!(book.carry_arrived(down), Some(Decision::Window));
+        let up = book.gtk_key(B, X, false, false);
+        assert_eq!((up.route, up.press), (StrayRoute::Window, Some(id)));
+        assert_eq!(book.records(), 1, "송신 결과를 기다린다");
+        let n = book.reserve_carry(up.press).expect("번호");
+        book.carry_sent(n, up.press, sent);
+        book.send_settled(id);
+        if sent {
+            assert_eq!(book.records(), 1, "뗌 운반의 참조");
+            assert_eq!(
+                book.carry_arrived(n),
+                Some(Decision::Window),
+                "뗌 운반은 그 누름에 귀속"
+            );
+        } else {
+            assert_eq!(book.carry_arrived(n), None, "적지 않은 번호");
+        }
+        assert_eq!(book.records(), 0, "sent={sent}");
+        assert_eq!(
+            route(&mut book, C, X, true, true),
+            StrayRoute::Page,
+            "다음 누름은 새 누름"
+        );
     }
 }
 

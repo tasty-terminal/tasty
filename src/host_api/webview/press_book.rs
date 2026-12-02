@@ -34,6 +34,8 @@ struct Press {
     lookup_failed: Option<u64>,
     /// 이 누름을 가리키는 운반 표 항목 수.
     carries: u32,
+    /// 창으로 보낼 GTK 뗌의 송신 결과를 기다린다. 결과가 나올 때까지 닫혀도 기록을 지우지 않는다([`PressBook::send_settled`]).
+    sending: bool,
 }
 
 impl Press {
@@ -152,6 +154,7 @@ impl PressBook {
             sampled: None,
             lookup_failed: None,
             carries: 0,
+            sending: false,
         };
         self.presses.insert(id, press);
         self.open.insert(keycode, id);
@@ -170,12 +173,12 @@ impl PressBook {
         self.collect(id);
     }
 
-    /// 닫혔고 참조가 없는 기록을 지운다.
+    /// 닫혔고 참조가 없고 송신 결과를 기다리지 않는 기록을 지운다.
     fn collect(&mut self, id: PressId) {
         if self
             .presses
             .get(&id)
-            .is_some_and(|p| !p.open && p.carries == 0)
+            .is_some_and(|p| !p.open && p.carries == 0 && !p.sending)
         {
             self.presses.remove(&id);
         }
@@ -199,6 +202,7 @@ impl PressBook {
     /// 보내지 못한 누름은 버림, 페이지가 받은 누름은 그 페이지에 오면 그 페이지다. 다른 페이지가 받은 누름의 사건은
     /// 그 surface 가 새로 판정하고 그 누름의 결정을 옮긴다. GTK 누름에는 반복 표시가 없어 열린 누름의 누름을 반복으로
     /// 본다. 다만 X 표본이 뗀 것으로 보인 누름은 그 뒤 시작한 GTK 펌프가 끝나면 닫고 새 누름을 연다. 뗌은 누름을 닫는다.
+    /// 창으로 갈 뗌이면 그 송신 결과가 나올 때까지([`Self::send_settled`]) 기록을 남겨 그 운반이 이 누름을 가리키게 한다.
     pub(crate) fn gtk_key(
         &mut self,
         surface_id: u32,
@@ -254,14 +258,29 @@ impl PressBook {
                 p.decision = moved;
             }
         }
+        let route = follows.unwrap_or(fresh);
         if !press {
+            if route == StrayRoute::Window
+                && let Some(p) = self.presses.get_mut(&id)
+            {
+                p.sending = true;
+            }
             self.close(id);
         }
         StrayDecision {
-            route: follows.unwrap_or(fresh),
+            route,
             follows: follows.is_some(),
             press: Some(id),
         }
+    }
+
+    /// 창으로 보낼 GTK 사건의 송신 결과가 나왔다(보냈으면 [`Self::carry_sent`] 가 먼저 운반 참조를 적었다). 송신을
+    /// 기다리던 닫힌 누름은 참조가 없으면 이제 지운다.
+    pub(crate) fn send_settled(&mut self, id: PressId) {
+        if let Some(p) = self.presses.get_mut(&id) {
+            p.sending = false;
+        }
+        self.collect(id);
     }
 
     /// 창으로 보내야 했던 누름의 첫 사건을 보내지 못했다. 그 누름의 남은 사건은 버린다.
@@ -422,9 +441,9 @@ impl PressBook {
         }
     }
 
-    /// 남은 기록 수(열린 누름과 운반 표가 가리키는 닫힌 누름).
+    /// 남은 기록 수(열린 누름, 운반 표가 가리키거나 송신 결과를 기다리는 닫힌 누름).
     #[cfg(test)]
-    fn records(&self) -> usize {
+    pub(crate) fn records(&self) -> usize {
         self.presses.len()
     }
 }

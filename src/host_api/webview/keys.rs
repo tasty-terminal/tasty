@@ -350,6 +350,11 @@ pub trait WebViewKeySink {
     #[cfg(any(target_os = "linux", test))]
     fn note_stray_dropped(&self, press: super::press_book::PressId);
 
+    /// 창으로 보낼 엇나간 키 사건의 송신 결과가 나왔다(`PressBook::send_settled`). 송신을 기다리던 닫힌 누름의 기록을
+    /// 운반 참조가 없으면 지운다.
+    #[cfg(any(target_os = "linux", test))]
+    fn stray_settled(&self, press: super::press_book::PressId);
+
     /// 엇나간 키를 창으로 다시 보내려고 운반 번호를 예약한다(`PressBook::reserve_carry`). 그 누름을 버렸거나 번호를 다
     /// 썼으면 None 이고 보내지 않는다.
     #[cfg(target_os = "linux")]
@@ -666,6 +671,12 @@ impl WebViewKeyBridge {
         }
     }
 
+    /// 누름 장부에 남은 기록 수(`PressBook::records`).
+    #[cfg(test)]
+    pub(crate) fn stray_records(&self) -> usize {
+        self.stray.borrow().records()
+    }
+
     /// 엇나간 키 장부가 폴링을 이어 가야 하는지(`PressBook::wakes`).
     #[cfg(any(target_os = "linux", test))]
     pub fn stray_wakes(&self) -> bool {
@@ -875,6 +886,11 @@ impl WebViewKeySink for WebViewKeyBridge {
     #[cfg(any(target_os = "linux", test))]
     fn note_stray_dropped(&self, press: super::press_book::PressId) {
         self.stray.borrow_mut().drop_press(press);
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn stray_settled(&self, press: super::press_book::PressId) {
+        self.stray.borrow_mut().send_settled(press);
     }
 
     #[cfg(target_os = "linux")]
