@@ -387,6 +387,47 @@ fn a_carried_gtk_release_keeps_its_press_until_sent() {
     }
 }
 
+/// 버림은 그 누름 ID 에만 적는다. 같은 키의 앞 누름이 뗌 송신을 기다리는 사이 뒤 누름이 열려도, 앞 누름의 버림은 뒤
+/// 누름의 결정을 바꾸지 않는다.
+#[test]
+fn a_drop_marks_only_its_own_press() {
+    let mut book = PressBook::default();
+    let first = book.gtk_key(B, X, true, false).press.unwrap();
+    assert_eq!(book.gtk_key(B, X, false, false).press, Some(first));
+    let second = book.gtk_key(B, X, true, false).press.unwrap();
+    assert_ne!(first, second);
+    book.drop_press(first);
+    book.send_settled(first);
+    assert_eq!(book.decision(second), Some(Decision::Window));
+    assert_eq!(
+        route(&mut book, C, X, true, true),
+        StrayRoute::Window,
+        "뒤 누름의 반복"
+    );
+}
+
+/// 표본 표시는 그 누름 ID 에 남는다. 표시된 앞 누름이 펌프 뒤 새 누름으로 바뀌면 운반 참조로 남은 앞 기록의 표시를 뒤
+/// 누름이 물려받지 않아, 다음 펌프 뒤에도 뒤 누름의 누름은 반복이다.
+#[test]
+fn a_sample_mark_stays_with_its_press() {
+    let mut book = PressBook::default();
+    let first = book.gtk_key(B, X, true, false).press.unwrap();
+    carry(&mut book, Some(first));
+    book.sample(Some(&KeyMap::default()));
+    pump(&mut book);
+    let second = book.gtk_key(B, X, true, false);
+    assert!(!second.follows, "표시 뒤 펌프가 끝나 새 누름");
+    assert_eq!(book.records(), 2, "앞 기록은 운반 참조로 남는다");
+    pump(&mut book);
+    assert!(book.holds_window_key(), "뒤 누름은 표시 없음");
+    let repeat = book.gtk_key(B, X, true, false);
+    assert_eq!(
+        (repeat.follows, repeat.press),
+        (true, second.press),
+        "뒤 누름의 반복"
+    );
+}
+
 /// 운반이 가리키는 닫힌 누름의 기록은 운반이 도착할 때까지 남고, 도착하면 지운다.
 #[test]
 fn a_closed_press_lives_until_its_carries_arrive() {
