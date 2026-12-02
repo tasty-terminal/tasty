@@ -636,6 +636,29 @@ impl WebViewKeyBridge {
         self.stray.borrow_mut().owner_lost();
     }
 
+    /// 창의 마지막 WebView 가 사라졌다. 키 상태를 물을 곳도 폴링도 없어 열린 누름을 모두 닫는다
+    /// (`PressBook::owner_lost`). 그 뒤 창 키 사건은 창 키 경로로 간다.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn webviews_gone(&self) {
+        self.stray.borrow_mut().owner_lost();
+    }
+
+    /// GTK 펌프 앞: 표본을 기다리는 열린 누름이 있으면 X 서버의 키 상태(`key_map`, `None` 은 조회 실패)를 한 번
+    /// 표시한다(`PressBook::sample`). 보내지 못한 누름은 이 표본으로 끝난다.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn sample_before_pump(&self, key_map: impl FnOnce() -> Option<crate::webview::KeyMap>) {
+        if self.stray.borrow().needs_sample() {
+            let map = key_map();
+            self.stray.borrow_mut().sample(map.as_ref());
+        }
+    }
+
+    /// 엇나간 키 장부가 폴링을 이어 가야 하는지(`PressBook::wakes`).
+    #[cfg(any(target_os = "linux", test))]
+    pub fn stray_wakes(&self) -> bool {
+        self.stray.borrow().wakes()
+    }
+
     /// 엇나간 키를 보내려고 X focus 를 부모 창으로 돌린 surface 들을 꺼낸다.
     #[cfg(any(target_os = "linux", test))]
     pub fn take_focus_returned(&self) -> Vec<u32> {

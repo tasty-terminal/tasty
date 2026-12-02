@@ -46,6 +46,24 @@ impl Press {
             (a, b) => a.or(b),
         }
     }
+
+    /// 펌프를 기다리게 하는 표시: 창 누름은 먼저 생긴 표시, 버린 누름은 성공 표본이다. 페이지 누름은 없다.
+    fn pump_mark(&self) -> Option<u64> {
+        match self.decision {
+            Decision::Window => self.mark(),
+            Decision::Dropped => self.sampled,
+            Decision::Page(_) => None,
+        }
+    }
+
+    /// 표본을 기다리는지: 성공 표본이 없는 버린 누름, 표시가 없는 창 누름.
+    fn waits_for_sample(&self) -> bool {
+        match self.decision {
+            Decision::Window => self.mark().is_none(),
+            Decision::Dropped => self.sampled.is_none(),
+            Decision::Page(_) => false,
+        }
+    }
 }
 
 /// 창 입구(winit 창)에 온 키 사건의 출처.
@@ -173,12 +191,9 @@ impl PressBook {
     /// 열린 누름의 다음 GTK 누름이 새 누름인지: 표시가 있고, 그 뒤 시작한 GTK 펌프가 끝났다. 표시 뒤 펌프를 기다리는
     /// 동안 온 누름은 반복으로 본다(뗌이 그 펌프에 와 있을 수 있다).
     fn replaceable(&self, press: &Press) -> bool {
-        let mark = match press.decision {
-            Decision::Window => press.mark(),
-            Decision::Dropped => press.sampled,
-            Decision::Page(_) => None,
-        };
-        mark.is_some_and(|m| !self.awaits_pump_after(m))
+        press
+            .pump_mark()
+            .is_some_and(|m| !self.awaits_pump_after(m))
     }
 
     /// surface 가 받은 GTK 키 사건(X `keycode`, 누름이면 `press`)의 판정. `routes_to_page` 는 그 surface 가 다음 키가
@@ -335,24 +350,37 @@ impl PressBook {
         }
     }
 
-    /// X 서버의 키 상태(`None` 은 조회 실패)를 열린 `Window` 누름에 표시한다. 눌려 있지 않은 키는 뗀 것으로 표시하고,
-    /// 조회 실패면 모두 표시한다. 먼저 생긴 표시를 둔다. 표시된 누름은 그 뒤 시작한 GTK 펌프가 끝날 때까지 눌린 것으로
-    /// 센다(그 뗌이 페이지 창에 와 있을 수 있다).
+    /// X 서버의 키 상태(`None` 은 조회 실패)를 표본을 기다리는 열린 누름(표시 없는 `Window`, 성공 표본 없는
+    /// `Dropped`)에 표시한다. 눌려 있지 않은 키는 뗀 것으로 표시한다. 조회 실패는 `Window` 누름에만 표시한다. 버린
+    /// 누름은 근거 없이 끝내지 않는다. 먼저 생긴 표시를 둔다. 표시된 누름은 그 뒤 시작한 GTK 펌프가 끝날 때까지 열린
+    /// 것으로 센다(그 뗌이 페이지 창에 와 있을 수 있다). 그 뒤 같은 키의 다음 누름은 새 누름이다.
     pub(crate) fn sample(&mut self, map: Option<&KeyMap>) {
         let begun = self.pumps_begun;
         for (keycode, id) in &self.open {
             let Some(press) = self.presses.get_mut(id) else {
                 continue;
             };
-            if press.decision != Decision::Window || press.mark().is_some() {
+            if !press.waits_for_sample() {
                 continue;
             }
             match map {
                 Some(map) if !map.is_down(*keycode) => press.sampled = Some(begun),
                 Some(_) => {}
-                None => press.lookup_failed = Some(begun),
+                None if press.decision == Decision::Window => press.lookup_failed = Some(begun),
+                None => {}
             }
         }
+    }
+
+    /// 표본을 기다리는 열린 누름이 있는지. 그러면 GTK 펌프 앞에서 표본을 한 번 한다.
+    pub(crate) fn needs_sample(&self) -> bool {
+        self.open_presses().any(Press::waits_for_sample)
+    }
+
+    /// 폴링을 이어 가야 하는지: 표본을 기다리는 누름이 있거나, 표시 뒤 시작한 GTK 펌프를 기다리는 창·버린 누름이
+    /// 있다. 폴링이 멈추면 표본도 펌프도 오지 않아 그 누름이 끝나지 않는다.
+    pub(crate) fn wakes(&self) -> bool {
+        self.needs_sample() || self.awaits_gtk_pump()
     }
 
     /// 창으로 보낸 열린 누름 가운데 눌린 것으로 세는 것이 있는지: 표시가 없거나, 표시 뒤 시작한 GTK 펌프가 아직 끝나지
@@ -363,11 +391,11 @@ impl PressBook {
         })
     }
 
-    /// 표시 뒤 시작할 GTK 펌프를 기다리는 누름이 있는지. 그러면 펌프 앞에서 GDK 연결을 서버와 맞춘다.
+    /// 표시 뒤 시작할 GTK 펌프를 기다리는 창·버린 누름이 있는지. 그러면 펌프 앞에서 GDK 연결을 서버와 맞춰 서버가
+    /// 이미 처리한 그 키의 뗌을 그 펌프가 받게 한다.
     pub(crate) fn awaits_gtk_pump(&self) -> bool {
-        self.open_presses().any(|p| {
-            p.decision == Decision::Window && p.mark().is_some_and(|m| self.awaits_pump_after(m))
-        })
+        self.open_presses()
+            .any(|p| p.pump_mark().is_some_and(|m| self.awaits_pump_after(m)))
     }
 
     fn open_presses(&self) -> impl Iterator<Item = &Press> {
@@ -387,7 +415,8 @@ impl PressBook {
         }
     }
 
-    /// 창이 OS 키 소유를 잃었다. 눌린 키의 뗌이 오지 않을 수 있어 열린 누름을 모두 닫는다. 운반 참조는 남는다.
+    /// 창이 OS 키 소유를 잃었거나 창의 마지막 WebView 가 사라졌다. 눌린 키의 뗌이 오지 않을 수 있고, WebView 가
+    /// 없으면 키 상태를 물을 곳도 폴링도 없어 열린 누름을 모두 닫는다. 운반 참조는 남는다.
     pub(crate) fn owner_lost(&mut self) {
         let open: Vec<PressId> = self.open.values().copied().collect();
         for id in open {

@@ -310,8 +310,8 @@ fn carry_numbers_run_out_at_31_bits() {
 }
 
 /// 서버 키 상태 표본은 눌려 있지 않은 창 누름만 표시한다. 표시한 누름은 그 뒤 시작한 GTK 펌프가 끝날 때까지
-/// 눌린 것으로 세고, 그동안의 GTK 누름은 반복이다. 펌프가 끝나면 다음 누름이 새 누름을 연다. 페이지·버린 누름은
-/// 표시하지 않는다.
+/// 눌린 것으로 세고, 그동안의 GTK 누름은 반복이다. 펌프가 끝나면 다음 누름이 새 누름을 연다. 페이지 누름은 표시하지
+/// 않고, 눌려 있는 버린 누름은 그대로다.
 #[test]
 fn a_sample_lets_the_next_press_replace_a_window_press_after_a_pump() {
     const Z: u16 = 30;
@@ -322,7 +322,7 @@ fn a_sample_lets_the_next_press_replace_a_window_press_after_a_pump() {
     book.gtk_key(B, Z, true, true);
     let w = book.gtk_key(B, W, true, false).press.unwrap();
     book.drop_press(w);
-    book.sample(Some(&KeyMap::pressed(&[Y])));
+    book.sample(Some(&KeyMap::pressed(&[Y, W])));
     assert!(book.holds_window_key() && book.awaits_gtk_pump());
     let repeat = book.gtk_key(C, X, true, true);
     assert_eq!(
@@ -421,5 +421,180 @@ fn losing_the_window_closes_every_open_press() {
         book.window_key(X, true, WindowOrigin::Carry(n)),
         WindowKey::Swallow,
         "도착 순간의 결정"
+    );
+}
+
+/// 조회 실패 표본은 창 누름에만 표시한다. 버린 누름은 근거 없이 끝내지 않는다.
+#[test]
+fn book_sample_failure_marks_only_window_presses() {
+    let mut book = PressBook::default();
+    book.gtk_key(B, X, true, false);
+    let y = book.gtk_key(B, Y, true, false).press.unwrap();
+    book.drop_press(y);
+    book.sample(None);
+    assert!(book.needs_sample(), "버린 누름은 성공 표본을 기다린다");
+    pump(&mut book);
+    assert!(!book.holds_window_key());
+    assert_eq!(
+        route(&mut book, C, X, true, true),
+        StrayRoute::Page,
+        "창 누름은 끝났다"
+    );
+    assert_eq!(
+        route(&mut book, C, Y, true, true),
+        StrayRoute::Drop,
+        "버린 누름은 남는다"
+    );
+}
+
+/// 성공 표본이 뗀 것으로 보인 버린 누름은 그 뒤 시작한 GTK 펌프가 끝나면 끝난다: 같은 키의 다음 누름은 새로
+/// 판정한다. 그 펌프 전의 누름은 반복이라 버린다. 눌려 있으면 표시하지 않는다.
+#[test]
+fn book_sample_success_ends_a_dropped_press() {
+    let mut book = PressBook::default();
+    let x = book.gtk_key(B, X, true, false).press.unwrap();
+    book.drop_press(x);
+    book.sample(Some(&KeyMap::pressed(&[X])));
+    pump(&mut book);
+    assert_eq!(
+        route(&mut book, C, X, true, true),
+        StrayRoute::Drop,
+        "눌려 있다"
+    );
+    book.sample(Some(&KeyMap::default()));
+    assert!(!book.needs_sample());
+    assert_eq!(
+        route(&mut book, C, X, true, true),
+        StrayRoute::Drop,
+        "펌프 전 반복"
+    );
+    pump(&mut book);
+    let next = book.gtk_key(C, X, true, true);
+    assert_eq!(
+        (next.route, next.follows),
+        (StrayRoute::Page, false),
+        "새 누름"
+    );
+    assert_ne!(next.press, Some(x));
+}
+
+/// 표본으로 뗀 것이 보인 버린 누름은 표시 뒤 시작한 펌프를 기다린다: 그동안 펌프 앞 GDK 동기화와 폴링이 이어지고,
+/// 표시 전에 시작한 펌프의 끝은 세지 않는다. 미룸(창 누름만)에는 세지 않는다.
+#[test]
+fn book_dropped_press_waits_for_a_synced_pump() {
+    let mut book = PressBook::default();
+    let x = book.gtk_key(B, X, true, false).press.unwrap();
+    book.drop_press(x);
+    book.begin_gtk_pump();
+    book.sample(Some(&KeyMap::default()));
+    assert!(book.awaits_gtk_pump() && book.wakes());
+    assert!(!book.holds_window_key(), "버린 누름은 미루지 않는다");
+    book.end_gtk_pump();
+    assert!(book.awaits_gtk_pump(), "표시 전에 시작한 펌프");
+    pump(&mut book);
+    assert!(!book.awaits_gtk_pump() && !book.wakes());
+}
+
+/// 표시한 창 누름은 표시 뒤 시작한 펌프가 끝나면 열려 있어도 미룸에 세지 않고, 폴링도 깨우지 않는다.
+#[test]
+fn a_marked_window_press_after_its_pump_is_not_held() {
+    let mut book = PressBook::default();
+    book.gtk_key(B, X, true, false);
+    assert!(book.holds_window_key() && book.needs_sample() && book.wakes());
+    book.sample(Some(&KeyMap::default()));
+    assert!(book.holds_window_key() && !book.needs_sample() && book.wakes());
+    pump(&mut book);
+    assert!(!book.holds_window_key() && !book.wakes());
+    assert!(book.open.contains_key(&X), "열려 있다");
+}
+
+/// 다리: 보내지 못한 누름이 성공 표본을 받기 전까지 폴링을 이어 가고, 그 표본의 펌프가 끝나면 멈춘다. 페이지
+/// 누름은 폴링을 깨우지 않는다.
+#[test]
+fn a_dropped_press_keeps_the_poll_timer_until_sampled() {
+    use crate::webview::WebViewKeyBridge;
+    use crate::webview::keys::WebViewKeySink;
+    let bridge = WebViewKeyBridge::new();
+    bridge.set_key_holder(Some(C));
+    assert_eq!(bridge.stray_route(C, Y, true), StrayRoute::Page);
+    assert!(!bridge.stray_wakes(), "페이지 누름");
+    let press = bridge.stray_decision(B, X, true);
+    bridge.note_stray_dropped(press.press.unwrap());
+    assert!(bridge.stray_wakes() && !bridge.window_key_held());
+    bridge.sample_before_pump(|| Some(KeyMap::pressed(&[X])));
+    bridge.begin_gtk_pump();
+    bridge.end_gtk_pump();
+    assert!(bridge.stray_wakes(), "눌려 있다");
+    bridge.sample_before_pump(|| Some(KeyMap::default()));
+    bridge.begin_gtk_pump();
+    bridge.end_gtk_pump();
+    assert!(!bridge.stray_wakes());
+}
+
+/// 다리: 펌프 앞 표본은 표본을 기다리는 누름이 있을 때만 키 상태를 묻는다. 버린 누름 하나만 있어도 묻는다(창 누름이
+/// 없어 주기 판정 경로의 표본이 오지 않는다).
+#[test]
+fn a_dropped_press_alone_is_sampled_at_the_pump() {
+    use crate::webview::WebViewKeyBridge;
+    use crate::webview::keys::WebViewKeySink;
+    let bridge = WebViewKeyBridge::new();
+    let asked = std::cell::Cell::new(0);
+    let ask = || {
+        asked.set(asked.get() + 1);
+        Some(KeyMap::default())
+    };
+    bridge.sample_before_pump(ask);
+    assert_eq!(asked.get(), 0, "열린 누름 없음");
+    let press = bridge.stray_decision(B, X, true);
+    bridge.note_stray_dropped(press.press.unwrap());
+    bridge.sample_before_pump(ask);
+    assert_eq!(asked.get(), 1);
+    bridge.sample_before_pump(ask);
+    assert_eq!(asked.get(), 1, "이미 표시");
+    bridge.begin_gtk_pump();
+    bridge.end_gtk_pump();
+    assert_eq!(
+        bridge.stray_route(C, X, true),
+        StrayRoute::Window,
+        "새 판정"
+    );
+}
+
+/// 다리: 창의 마지막 WebView 가 사라지면 열린 누름을 모두 닫는다. 대기할 것이 남지 않는다.
+#[test]
+fn the_last_webview_gone_closes_the_open_presses() {
+    use crate::webview::WebViewKeyBridge;
+    use crate::webview::keys::WebViewKeySink;
+    let bridge = WebViewKeyBridge::new();
+    bridge.stray_decision(B, X, true);
+    let y = bridge.stray_decision(B, Y, true);
+    bridge.note_stray_dropped(y.press.unwrap());
+    assert!(bridge.window_key_held() && bridge.stray_wakes());
+    bridge.webviews_gone();
+    assert!(!bridge.window_key_held() && !bridge.stray_wakes());
+    assert_eq!(
+        bridge.stray_route(C, Y, true),
+        StrayRoute::Window,
+        "새 판정"
+    );
+}
+
+/// D-1: 보내지 못한 누름은 X 서버가 그 키를 뗀 것으로 보인 표본과 그 뒤 GTK 펌프로 끝난다. 그 키의 다음 실제
+/// 누름을 버리지 않는다. develop 은 뗌·소유 상실 전까지 버렸다.
+#[test]
+fn a_dropped_press_ends_when_the_server_shows_the_key_up() {
+    use crate::webview::WebViewKeyBridge;
+    use crate::webview::keys::WebViewKeySink;
+    let bridge = WebViewKeyBridge::new();
+    let press = bridge.stray_decision(B, X, true);
+    bridge.note_stray_dropped(press.press.unwrap());
+    assert_eq!(bridge.stray_route(B, X, true), StrayRoute::Drop, "반복");
+    bridge.settle_window_keys(Some(KeyMap::default()));
+    bridge.begin_gtk_pump();
+    bridge.end_gtk_pump();
+    assert_eq!(
+        bridge.stray_route(B, X, true),
+        StrayRoute::Window,
+        "다음 누름"
     );
 }

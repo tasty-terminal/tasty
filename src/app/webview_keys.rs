@@ -16,6 +16,9 @@ impl App {
                 continue;
             };
             if main.webviews.is_empty() {
+                // 키 상태를 물을 WebView 도 폴링도 없어 열린 누름이 끝나지 않는다.
+                #[cfg(target_os = "linux")]
+                main.webview_key_bridge.webviews_gone();
                 continue;
             }
             any_webview = true;
@@ -27,10 +30,11 @@ impl App {
             );
             #[cfg(target_os = "linux")]
             let poll = {
+                let bridge = &main.webview_key_bridge;
                 let pass = webview_poll_pass(
                     &mut main.webview_polling,
                     poll,
-                    main.webview_key_bridge.give_is_held(),
+                    bridge.give_is_held() || bridge.stray_wakes(),
                 );
                 if pass.redraw {
                     main.base.mark_dirty();
@@ -79,12 +83,19 @@ impl App {
     /// 키·포커스를 전달하는 호스트 루프 두 자리(`pump_webview_key_events`, `poll_tray_menu_events`)가 이 함수를
     /// 부른다. halt 펌프(`halted_webview_paint_deadline`)는 입력을 전달하지 않으므로 소비하지 않는 펌프를 쓴다.
     ///
-    /// 펌프 한 번의 시작과 끝을 창마다 엇나간 키 표에 알린다(`WebViewKeyBridge::begin_gtk_pump`). 서버 키 상태가 뗀
-    /// 것으로 본 창 행은 그 뒤 시작한 펌프가 끝날 때까지 OS 키 포커스 주기를 미루게 한다. 그 행이 있으면 펌프 앞에서
-    /// GDK 연결을 서버와 맞춰(`sync_gdk_with_server`) 서버가 이미 처리한 그 키의 뗌을 이 펌프가 받게 한다.
+    /// 펌프 앞에서 창마다 표본을 기다리는 엇나간 키 누름에 X 서버의 키 상태를 표시하고
+    /// (`WebViewKeyBridge::sample_before_pump`), 펌프 한 번의 시작과 끝을 창마다 누름 장부에 알린다
+    /// (`WebViewKeyBridge::begin_gtk_pump`). 서버 키 상태가 뗀 것으로 본 누름은 그 뒤 시작한 펌프가 끝날 때까지 열린
+    /// 것으로 센다(창 누름은 OS 키 포커스 주기를 미룬다). 그 누름이 있으면 펌프 앞에서 GDK 연결을 서버와 맞춰
+    /// (`sync_gdk_with_server`) 서버가 이미 처리한 그 키의 뗌을 이 펌프가 받게 한다.
     #[cfg(target_os = "linux")]
     pub(crate) fn pump_gtk_events(&mut self) {
         let mains = || self.view.views.values().filter_map(|w| w.as_main());
+        for main in mains() {
+            let webviews = &main.webviews;
+            main.webview_key_bridge
+                .sample_before_pump(|| webviews.values().next().and_then(|wv| wv.key_map()));
+        }
         if mains().any(|main| main.webview_key_bridge.awaits_gtk_pump()) {
             crate::webview::sync_gdk_with_server();
         }
@@ -654,20 +665,21 @@ struct WebViewPollPass {
     timer: bool,
 }
 
-/// Linux 에서 한 창의 폴링 패스를 정한다. `polls` 는 이번 패스의 폴링 조건(`webview_poll_needed`), `give_held` 는
-/// OS 키 포커스 주기를 미루는지(`WebViewKeyBridge::give_is_held`)다. X11 에서 자식 WebView 가 X focus 를 쥔 동안 부모
+/// Linux 에서 한 창의 폴링 패스를 정한다. `polls` 는 이번 패스의 폴링 조건(`webview_poll_needed`), `wake` 는 OS 키
+/// 포커스 주기를 미루는지(`WebViewKeyBridge::give_is_held`) 또는 엇나간 키 장부가 표본·펌프를 기다리는지
+/// (`WebViewKeyBridge::stray_wakes`)다. X11 에서 자식 WebView 가 X focus 를 쥔 동안 부모
 /// 창은 이미 focus 밖이라, 다른 앱으로 가도 winit 사건이 없다. 그래서 일반 폴링 조건이 내려가는 패스에서 창을 다시
 /// 그린다. 이 다시 그리기는 다음 동기화가 창 소유 표본을 다시 관측하게 할 뿐이다: 그때 X focus 가 다른 창이면
 /// `NotOwned`, 창이 여전히 OS 포커스를 쥐었으면 `Owned`, None·PointerRoot 면 `Unknown` 일 수 있다. 다른 OS 는 창 포커스
-/// 사건이 온다. 미루는 동안은 펌프마다 미룸이 끝났는지 보도록(`held_give_settled`) 타이머만
-/// 이어 가고, 폴링 조건의 끝은 미룸과 상관없이 본다. `was_polling` 에는 이번 폴링 조건을 남긴다.
+/// 사건이 온다. 미루거나 장부가 기다리는 동안은 펌프마다 미룸이 끝났는지(`held_give_settled`), 열린 누름이 표본으로
+/// 끝났는지 보도록 타이머만 이어 가고, 폴링 조건의 끝은 그와 상관없이 본다. `was_polling` 에는 이번 폴링 조건을 남긴다.
 #[cfg(target_os = "linux")]
-fn webview_poll_pass(was_polling: &mut bool, polls: bool, give_held: bool) -> WebViewPollPass {
+fn webview_poll_pass(was_polling: &mut bool, polls: bool, wake: bool) -> WebViewPollPass {
     let redraw = webview_poll_ended(*was_polling, polls);
     *was_polling = polls;
     WebViewPollPass {
         redraw,
-        timer: polls || give_held,
+        timer: polls || wake,
     }
 }
 
