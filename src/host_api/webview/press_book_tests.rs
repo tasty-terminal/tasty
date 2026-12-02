@@ -810,6 +810,41 @@ fn book_native_new_down_supersedes_the_open_press() {
     assert_eq!(book.records(), 0);
 }
 
+/// 닫힌 누름은 결과를 기다려 기록이 남아도 view 색인에서 빠진다: 뗌, 같은 키의 새 down, view 철거 모두. 그래서
+/// 그 view 의 반복과 뗌은 닫힌 누름을 다시 찾지 않는다. 대조: 닫히기 전에는 색인이 그 누름을 가리킨다.
+#[test]
+fn a_closed_native_press_leaves_the_view_index() {
+    for close in ["release", "new down", "retire"] {
+        let mut book = PressBook::default();
+        let press = book.native_forwarded(1, B, K);
+        assert_eq!(book.views.get(&(B, K)), Some(&press));
+        match close {
+            "release" => assert_eq!(book.native_released(B, K).map(|(p, _)| p), Some(press)),
+            "new down" => {
+                book.native_decided(B, K, true);
+            }
+            _ => book.view_retired(B),
+        }
+        assert!(
+            !book.views.values().any(|p| *p == press),
+            "{close}: 닫힌 누름이 색인에 남았다"
+        );
+        if close != "retire" {
+            assert_eq!(
+                book.decision(press),
+                Some(Decision::Pending(B)),
+                "{close}: 결과를 기다리는 기록은 남는다"
+            );
+        }
+        assert_ne!(
+            book.native_open(B, K).map(|(p, _)| p),
+            Some(press),
+            "{close}"
+        );
+        assert_eq!(book.native_released(B, K + 1), None);
+    }
+}
+
 /// host 결과가 결과를 기다리던 누름의 결정이 된다: 넘김은 `Page`, 처리는 `Acted`. 결과 전에 뗀 누름은 닫힌 채 결과를
 /// 받고 지워진다.
 #[test]
