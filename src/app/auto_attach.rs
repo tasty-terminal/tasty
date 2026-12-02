@@ -1103,8 +1103,33 @@ pub(crate) mod fake_peer {
         (port, handle)
     }
 
+    /// 연결 하나를 10초 안에 받는다. 오지 않으면 panic해, 요청을 건너뛴 호출자의 시험이 멈추지 않고 대역
+    /// 스레드의 join 실패로 끝난다. 받은 연결의 읽기에도 같은 상한을 건다.
+    fn accept_within_limit(listener: &std::net::TcpListener) -> std::net::TcpStream {
+        const LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+        listener.set_nonblocking(true).expect("nonblocking");
+        let deadline = std::time::Instant::now() + LIMIT;
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).expect("blocking");
+                    stream.set_read_timeout(Some(LIMIT)).expect("read limit");
+                    return stream;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "no connection within {LIMIT:?}"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(error) => panic!("accept: {error}"),
+            }
+        }
+    }
+
     /// 연결을 차례로 받아 연결마다 요청 한 줄을 읽고 `results`의 다음 결과 한 줄을 돌려준다. 받은 요청 줄을
-    /// 차례로 돌려준다.
+    /// 차례로 돌려준다. 연결마다 10초 안에 오지 않으면 대역 스레드가 panic한다.
     pub(crate) fn serve_each(
         results: Vec<serde_json::Value>,
     ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
@@ -1113,7 +1138,7 @@ pub(crate) mod fake_peer {
         let handle = std::thread::spawn(move || {
             let mut lines = Vec::new();
             for result in results {
-                let (stream, _) = listener.accept().expect("accept");
+                let stream = accept_within_limit(&listener);
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).expect("read");
                 let reply = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": result });
