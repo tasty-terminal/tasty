@@ -922,6 +922,10 @@ mod notice_holder_tests;
 mod stale_press_tests;
 
 #[cfg(test)]
+#[path = "webviews_gone_tests.rs"]
+mod webviews_gone_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use winit::keyboard::{KeyCode, NamedKey, NativeKeyCode};

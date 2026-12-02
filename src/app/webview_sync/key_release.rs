@@ -221,7 +221,9 @@ pub(crate) fn publish_before_gtk_pump<R>(
 /// binding 이 맞지 않은 view(`stale`)를 하나씩 지운다: 지금 상태로 게시하고 그 view 를 버린 뒤 그 surface 의 대기열
 /// 항목을 지운다(`WebViewKeyBridge::retire_view`). view 의 Drop 이 펌프를 돌면(`publish_before_gtk_pump`) 아직 남은
 /// 다음 view 가 그 안에서 누름 알림·전달 키를 넣을 수 있다. 모든 view 의 항목을 먼저 지우고 한꺼번에 버리면 그 항목이
-/// 대기열에 남아, 같은 surface 로 새로 만든 view 가 옛 view 의 항목을 받는다(항목에는 view 신원이 없다).
+/// 대기열에 남아, 같은 surface 로 새로 만든 view 가 옛 view 의 항목을 받는다(항목에는 view 신원이 없다). 창의 마지막
+/// view 를 버리면 누름 장부의 열린 누름을 닫는다(`WebViewKeyBridge::webviews_gone`). 같은 surface 를 곧바로 다시 만드는
+/// 동기화(명시적 다시 읽기)에서도 새 view 가 옛 누름의 결정을 이어받지 않는다.
 pub(crate) fn drop_stale_views<W>(
     state: &mut MainViewState,
     core: &crate::core::CoreState,
@@ -232,28 +234,54 @@ pub(crate) fn drop_stale_views<W>(
 ) {
     for &sid in stale {
         let view = webviews.remove(&sid);
+        #[cfg(any(target_os = "linux", test))]
+        let last = view.is_some() && webviews.is_empty();
         publish_before_gtk_pump(state, core, bridge, bound, || drop(view));
         bridge.retire_view(sid);
         state.webview_key_give.forget(sid);
+        #[cfg(any(target_os = "linux", test))]
+        if last {
+            bridge.webviews_gone();
+        }
     }
 }
 
 /// `keep`이 거절한 surface의 native WebView와 그 surface별 동기화 기록을 함께 지운다.
 pub(super) fn retain_webview_state(view: &mut crate::view::MainView, keep: impl Fn(u32) -> bool) {
-    let dropped: Vec<u32> = (view.webviews.keys().copied())
-        .filter(|&sid| !keep(sid))
-        .collect();
-    view.webviews.retain(|&sid, _| keep(sid));
-    for sid in dropped {
-        view.webview_key_bridge.retire_view(sid);
-        view.state.webview_key_give.forget(sid);
-    }
+    retire_rejected_webviews(
+        &mut view.webviews,
+        &view.webview_key_bridge,
+        &mut view.state.webview_key_give,
+        &keep,
+    );
     view.webview_runtime.retain(|&sid, _| keep(sid));
     view.webview_applied_settings.retain(|&sid, _| keep(sid));
     view.webview_bed_focus.retain(|&sid, _| keep(sid));
     view.webview_loaded_urls.retain(|&sid, _| keep(sid));
     // 시도 횟수도 같이 지운다 — surface 를 닫았다 열면 예산이 새로 생긴다.
     view.webview_create_attempts.retain(|&sid, _| keep(sid));
+}
+
+/// `keep`이 거절한 surface의 native WebView를 지우고 그 surface의 다리 대기열 항목과 키 포커스 주기 기록을 지운다.
+/// 창의 마지막 WebView 가 사라지면 누름 장부의 열린 누름을 닫는다(`WebViewKeyBridge::webviews_gone`).
+pub(crate) fn retire_rejected_webviews<W>(
+    webviews: &mut std::collections::HashMap<u32, W>,
+    bridge: &crate::webview::WebViewKeyBridge,
+    give: &mut crate::state::key_focus_give::KeyFocusGive,
+    keep: &impl Fn(u32) -> bool,
+) {
+    let dropped: Vec<u32> = (webviews.keys().copied())
+        .filter(|&sid| !keep(sid))
+        .collect();
+    webviews.retain(|&sid, _| keep(sid));
+    for &sid in &dropped {
+        bridge.retire_view(sid);
+        give.forget(sid);
+    }
+    #[cfg(any(target_os = "linux", test))]
+    if !dropped.is_empty() && webviews.is_empty() {
+        bridge.webviews_gone();
+    }
 }
 
 /// binding 이 맞는 WebView 의 sid 집합(`webview_sync::webview_binding_current`).
