@@ -437,14 +437,90 @@ mod tests {
                 );
                 assert!(!status.falls_back(), "{value}");
             }
-            for value in ["/bin/zsh", r"C:\nonexistent\Git\bin\bash.exe"] {
-                let status = ShellPathStatus::of(value);
-                assert_eq!(status, ShellPathStatus::Missing, "{value}");
-                assert!(!status.falls_back(), "{value}");
+            // 없는 경로는 머신의 드라이브 루트 상태에 기대지 않게 격리한 임시 폴더 아래에 둔다.
+            let dir = tempfile::tempdir().expect("tempdir");
+            for missing in [
+                dir.path().join("bin").join("zsh"),
+                dir.path().join("Git").join("bin").join("bash.exe"),
+            ] {
+                let status = of(&missing);
+                assert_eq!(status, ShellPathStatus::Missing, "{}", missing.display());
+                assert!(!status.falls_back(), "{}", missing.display());
             }
             assert!(ShellPathStatus::Empty.falls_back());
             assert!(!ShellPathStatus::Missing.falls_back());
             assert!(!ShellPathStatus::NotShell.falls_back());
+        }
+
+        /// 이 스레드의 실행 폴더와 드라이브 표를 바꾸고 drop에서 되돌린다.
+        struct Fixed;
+
+        impl Fixed {
+            fn new(launch: &std::path::Path, drives: &[(char, &str)]) -> Self {
+                use tasty_utils::path_resolve::{
+                    DriveDirs, LaunchDir, push_drive_dirs_override, push_launch_dir_override,
+                };
+                push_launch_dir_override(LaunchDir::Known(launch.to_path_buf()));
+                push_drive_dirs_override(DriveDirs::from_pairs(drives));
+                Fixed
+            }
+        }
+
+        impl Drop for Fixed {
+            fn drop(&mut self) {
+                tasty_utils::path_resolve::pop_drive_dirs_override();
+                tasty_utils::path_resolve::pop_launch_dir_override();
+            }
+        }
+
+        /// 루트 상대·드라이브 상대 값도 경로 유틸이 푼 절대 경로로 판정하고 그 경로를 실행에 넘긴다.
+        /// 폴더는 `NotShell`, 없는 파일은 `Missing`이고 없는 파일도 풀린 경로를 남긴다.
+        #[test]
+        fn rooted_and_drive_relative_values_are_judged_at_the_resolved_file() {
+            use crate::shell_path::ResolvedShell;
+            let dir = tempfile::tempdir().expect("tempdir");
+            let root = dir.path().join("PG");
+            files(
+                &root,
+                &["bin/bash.exe", "cmd/git.exe", "usr/bin/msys-2.0.dll"],
+            );
+            std::fs::create_dir_all(root.join("folder").join("bash.exe")).expect("fixture dir");
+            let bash = root.join("bin").join("bash.exe");
+            let text = bash.to_str().expect("utf-8 tempdir");
+            let (drive, rooted) = text.split_at(2);
+            assert!(drive.ends_with(':'), "{text}");
+            let letter = drive.chars().next().expect("drive letter");
+            let resolved = ResolvedShell::of;
+            {
+                // 실행 폴더가 같은 드라이브: 루트 상대는 그 드라이브 루트, 드라이브 상대는 실행 폴더 기준이다.
+                let _f = Fixed::new(&root, &[]);
+                for raw in [rooted.to_owned(), format!(r"{drive}bin\bash.exe")] {
+                    let shell = resolved(&raw);
+                    assert_eq!(shell.status, ShellPathStatus::Usable, "{raw}");
+                    assert_eq!(shell.path.as_deref(), Some(bash.as_path()), "{raw}");
+                }
+                let folder = resolved(&format!(r"{drive}folder\bash.exe"));
+                assert_eq!(folder.status, ShellPathStatus::NotShell);
+                let missing = resolved(&format!(r"{drive}none\bash.exe"));
+                assert_eq!(missing.status, ShellPathStatus::Missing);
+                assert_eq!(
+                    missing.path.as_deref(),
+                    Some(root.join("none").join("bash.exe").as_path())
+                );
+            }
+            {
+                // 실행 폴더가 다른 드라이브: 드라이브 상대는 고정 표의 그 드라이브 폴더 기준이다.
+                let other = if letter.eq_ignore_ascii_case(&'Q') {
+                    r"R:\launch"
+                } else {
+                    r"Q:\launch"
+                };
+                let root_text = root.to_str().expect("utf-8 tempdir");
+                let _f = Fixed::new(std::path::Path::new(other), &[(letter, root_text)]);
+                let shell = resolved(&format!(r"{drive}bin\bash.exe"));
+                assert_eq!(shell.status, ShellPathStatus::Usable);
+                assert_eq!(shell.path.as_deref(), Some(bash.as_path()));
+            }
         }
     }
 }

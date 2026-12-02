@@ -1009,6 +1009,25 @@ mod tests {
         assert_eq!(settings_with_shell("").runtime_shell(), expected);
     }
 
+    /// 루트 상대 값이 없는 파일을 가리키면 판정은 `Missing`이지만 실행에는 설정 문자열이 아니라 경로 유틸이
+    /// 푼 절대 경로를 넘긴다.
+    #[cfg(windows)]
+    #[test]
+    fn runtime_shell_passes_a_resolved_rooted_value_on_windows() {
+        use tasty_utils::path_resolve::{
+            LaunchDir, pop_launch_dir_override, push_launch_dir_override,
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("none").join("bash.exe");
+        let text = missing.to_str().expect("utf-8 tempdir");
+        let rooted = &text[2..];
+        assert!(rooted.starts_with('\\'), "{text}");
+        push_launch_dir_override(LaunchDir::Known(dir.path().to_path_buf()));
+        let runtime = settings_with_shell(rooted).runtime_shell();
+        pop_launch_dir_override();
+        assert_eq!(std::path::Path::new(&runtime), missing.as_path());
+    }
+
     /// 탐지 결과는 판정을 통과한다. 탐지와 판정이 다른 기준을 쓰지 않는다.
     #[test]
     fn a_detected_shell_passes_the_shell_judgement() {
