@@ -114,24 +114,25 @@ fn the_bridge_settles_forwards_of_a_retired_view_or_page() {
 /// Windows 메시지 훅·Accelerator, macOS keyDown 입구가 가져간 키를 각자 `KeyReplay::forwarded` 로 넘긴다. 한 입구의
 /// 호출이 빠져도 다른 입구가 같은 메서드를 써서 컴파일은 통과하므로 입구마다 고정한다. `forward_key` 호출부터
 /// `forwarded` 호출까지(반복·편집 갈래의 진입 조건 포함)를 통째로 고정해, 가져간 결과에 조건을 붙여도 실패한다. Windows
-/// 두 입구는 판정 블록과 공용 판정 `route_key_down` 본문을, macOS 는 입구 본문 전체를 본다.
+/// 두 입구는 입구 함수 본문 전체와 공용 판정 `route_key_down` 본문을, macOS 는 입구 본문 전체를 본다.
 #[test]
 fn every_native_entrance_hands_its_forwarded_key_to_the_replay() {
-    has(
-        &body(
+    // Windows 두 입구는 함수 본문 전체를 고정한다. 판정 블록 앞의 조기 반환이나 조건 추가도 실패한다.
+    assert_eq!(
+        body(
             "src/host_api/webview/windows/host_input.rs",
             "pub(crate) fn filter_message(",
         ),
-        "letconsumed=ifkm.repeat{matchreplay.repeat(key_id,copy){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{route_key_down(&*sink,surface_id,key,physical,mods,true,|action|{super::run_editing_command(&target,action,surface_id)}).consumed()}}}else{letroute=route_key_down(&*sink,surface_id,key,physical,mods,false,|action|{super::run_editing_command(&target,action,surface_id)});matchroute{KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,copy),KeyDownRoute::Pass=>replay.decide(key_id,true),KeyDownRoute::Consumed=>replay.decide(key_id,false),}route.consumed()};",
-        "Windows 메시지 훅",
+        "{ifmsg.is_null(){returnfalse;}letmsg=unsafe{&*msg.cast::<MSG>()};message_arrived();note_click(msg);note_key_up(msg);iftake_posted(msg){dispatching_posted(msg);returnfalse;}ifhold_key_up(msg){returntrue;}letSome(km)=key_down_message(msg.message,msg.wParam.0,msg.lParam.0)else{returnfalse;};letroute=route_of(msg.hwnd,|r|{(r.surface_id,r.sink.clone(),r.target.clone(),r.click.clone(),r.replay.clone(),)});letSome((surface_id,sink,target,click,replay))=routeelse{returnfalse;};letSome(key)=vk_to_winit_key(km.vk)else{returnfalse;};letmods=current_winit_mods();letkey=ifmatches!(key,winit::keyboard::Key::Character(_))&&!(mods.control_key()||mods.alt_key()||mods.super_key()){layout_character_key(km.vk,km.scan).unwrap_or(key)}else{key};letphysical=win32_scancode_to_physical(km.scan,km.extended);letkey_id=KeyId::new(km.vk,km.scan,km.extended);letcopy=WinKey::Msg(MsgCopy::of(msg));letconsumed=ifkm.repeat{matchreplay.repeat(key_id,copy){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{route_key_down(&*sink,surface_id,key,physical,mods,true,|action|{super::run_editing_command(&target,action,surface_id)}).consumed()}}}else{letroute=route_key_down(&*sink,surface_id,key,physical,mods,false,|action|{super::run_editing_command(&target,action,surface_id)});matchroute{KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,copy),KeyDownRoute::Pass=>replay.decide(key_id,true),KeyDownRoute::Consumed=>replay.decide(key_id,false),}route.consumed()};ifproves_activation(km.vk,mods,consumed){click.key_press(km.vk,Instant::now());}consumed}",
+        "Windows 메시지 훅"
     );
-    has(
-        &body(
+    assert_eq!(
+        body(
             "src/host_api/webview/windows/key_replay.rs",
             "pub(super) fn accelerator_key_handler(",
         ),
-        "letrun_edit=|action|super::run_editing_command(&edit_target,action,surface_id);letconsumed=ifrepeat{matchreplay.repeat(key_id,cdp){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{route_key_down(&*sink,surface_id,key,physical,mods,true,run_edit).consumed()}}}else{letroute=route_key_down(&*sink,surface_id,key,physical,mods,false,run_edit);matchroute{KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,cdp),KeyDownRoute::Pass=>replay.decide(key_id,true),KeyDownRoute::Consumed=>replay.decide(key_id,false),}route.consumed()};",
-        "Windows Accelerator",
+        "{AcceleratorKeyPressedEventHandler::create(Box::new(move|_sender,args|->windows::core::Result<()>{letSome(args)=argselse{returnOk(())};letmutkind=COREWEBVIEW2_KEY_EVENT_KIND::default();unsafe{args.KeyEventKind(&mutkind)}?;letup=kind==COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP||kind==COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_UP;if!up&&kind!=COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN&&kind!=COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN{returnOk(());}letmutstatus=COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();unsafe{args.PhysicalKeyStatus(&mutstatus)}?;letmutvk:u32=0;unsafe{args.VirtualKey(&mutvk)}?;ifreplay.take_echo(vk,up,&status){returnOk(());}letSome(key)=vk_to_winit_key(vk)else{returnOk(());};letextended=status.IsExtendedKey.as_bool();letkey_id=KeyId::new(vk,status.ScanCode,extended);letphysical=win32_scancode_to_physical(status.ScanCode,extended);letmods=current_winit_mods();letrepeat=!up&&status.WasKeyDown.as_bool();letlayout=dom_character_key(vk,status.ScanCode);letcdp=WinKey::Cdp(CdpKey::new(up,vk,&key,layout.as_ref(),&physical,mods,repeat,));ifup{ifreplay.release(key_id,cdp){unsafe{args.SetHandled(true)}?;}returnOk(());}letrun_edit=|action|super::run_editing_command(&edit_target,action,surface_id);letconsumed=ifrepeat{matchreplay.repeat(key_id,cdp){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{route_key_down(&*sink,surface_id,key,physical,mods,true,run_edit).consumed()}}}else{letroute=route_key_down(&*sink,surface_id,key,physical,mods,false,run_edit);matchroute{KeyDownRoute::Forwarded(id)=>replay.forwarded(id,key_id,cdp),KeyDownRoute::Pass=>replay.decide(key_id,true),KeyDownRoute::Consumed=>replay.decide(key_id,false),}route.consumed()};ifconsumed{unsafe{args.SetHandled(true)}?;}Ok(())},))}",
+        "Windows Accelerator"
     );
     assert_eq!(
         body(
