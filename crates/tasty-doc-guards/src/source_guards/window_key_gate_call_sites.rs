@@ -209,20 +209,12 @@ fn forwarded_webview_keys_are_consumed_through_the_consumer_loop() {
     let discard = squeeze(
         &fn_body(&src, "fn discard_forwarded_webview_key(").expect("discard_forwarded_webview_key"),
     );
-    let book = at(
-        &discard,
-        "main.webview_key_bridge.forward_discarded(key_id);",
-        "누름 장부 버림",
-    );
-    let copy = at(
-        &discard,
-        "webview.discard_forwarded_key(key_id);",
-        "사본 버림",
-    );
-    assert!(book < copy, "누름 장부 버림이 사본 버림보다 늦다");
-    assert!(
-        !discard.contains("finish_forwarded_key("),
-        "막힌 키에 결과를 알린다"
+    // 누름 장부 버림 → 그 view 의 사본 버림 순서이고 결과는 알리지 않는다. 본문 전체를 고정해 WebView 조회 갈래에
+    // 조건을 더하거나 호출을 바꾸면 실패한다.
+    assert_eq!(
+        discard,
+        "{letSome(main)=self.view.views.get(&id).and_then(|w|w.as_main())else{return;};main.webview_key_bridge.forward_discarded(key_id);ifletSome(webview)=main.webviews.get(&surface_id){webview.discard_forwarded_key(key_id);}}",
+        "누름 장부 버림 → 사본 버림(결과 알림 없음)"
     );
     let finishes = squeeze(&fn_body(consumer, "fn finish(").expect("finish"));
     assert_eq!(
