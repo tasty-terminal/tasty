@@ -29,7 +29,7 @@
 
 명령 팔레트의 찾기로도 검색 바를 열거나 이미 열린 검색 바에 다시 포커스를 줄 수 있고, explorer 포커스면 단축키처럼 그 explorer 의 Find 바를 연다.
 
-**Escape**: 검색 바가 *포커스된 상태일 때만* 닫기 + 하이라이트 clear + 터미널 복귀. 터미널 포커스 상태의 Escape 는 그대로 PTY 로 전달(검색 바 안 닫음). **Enter**/**Shift+Enter**/**↑↓**: 다음/이전 매치(검색 바 포커스 시). 우측 끝 divider 뒤 **close(X) 버튼**을 마우스로 클릭해도 Escape 와 동일하게 닫힌다(하이라이트 clear 포함) — outside-click 으로는 닫히지 않으므로(입력 포커스 유지를 위해 의도적으로 막음) 마우스만 쓰는 사용자를 위한 유일한 클릭 close 수단이다.
+**Escape**: 검색 바가 *포커스된 상태일 때만* 닫기 + 하이라이트 clear + 터미널 복귀. 터미널 포커스 상태의 Escape 는 그대로 PTY 로 전달(검색 바 안 닫음). **Enter**/**Shift+Enter**/**↑↓**: 다음/이전 매치(검색 바 포커스 시). 우측 끝 divider 뒤 **close(X) 버튼**을 마우스로 클릭해도 Escape 와 동일하게 닫힌다(하이라이트 clear 포함) — 바깥 클릭(터미널 본문 누름 포함)은 검색어와 검색 바를 남긴 채 포커스만 넘기고 닫지 않으므로(선언 `outside_click: Unfocus`) 마우스만 쓰는 사용자를 위한 유일한 클릭 close 수단이다.
 
 ### 검색 옵션 & 표시
 
@@ -39,9 +39,7 @@
 
 검색 바는 일반 headless `PopupDef`(sticky_focus 아님) — 포커스가 터미널이면 떠 있어도 키(Escape 포함)를 가로채지 않고 PTY 로 흘린다. 라우팅 결정자는 창의 포커스 노드(`MainViewState::focus_node`, 팝업 관리자의 포커스 칸)이고 find 단축키가 검색 바와 터미널 사이로 포커스 노드를 옮긴다. 검색 바 포커스 상태의 find 는 winit 단축키 경로(overlay 게이트)에 막히므로, 검색 바 draw fn은 관리자가 그리기 전 키 주인으로 정해 넘긴 키 통로(`PopupCx.keys` 의 `receives()`)로 포커스를 읽는다. 그리기 중 팝업 관리자는 별도 대여되므로, 터미널 복귀는 `PopupAction::ReleaseFocus`를 반환하고 관리자를 복원한 뒤 적용한다. 검색 바 draw fn 안에서 `KeybindingSettings.find` 바인딩을 입력칸보다 먼저 egui 입력에서 소비(`consume_binding_egui`)해 감지한다(하드코딩 없음). 그 키 누름이 만든 글자도 함께 지우므로 `Alt+F` 같은 조합이 검색어에 `f` 를 넣지 않는다. popup 시스템은 [design/systems/popup](../../design/systems/popup.md).
 
-Escape는 winit 단계가 먼저 받는다. 이 단계는 포커스된 검색 바의 팝업 포커스만 놓고 닫지 않는다(`close_on_outside_click: false`, [keybindings](../keybindings/index.md)의 Escape 순서). egui도 그 Escape가 든 프레임을 시작할 때 입력칸 포커스를 푼다. 검색 바 draw fn은 "이 프레임에 Escape가 눌렸고 직전 프레임에 입력칸이 egui 포커스였다"이면 그 Escape를 자기 것으로 보고 검색 상태를 비운 뒤 `PopupAction::Close`를 반환한다. 팝업 포커스가 없는데 입력칸이 egui 포커스를 가진 상태(바깥 클릭 프레임에 그리기 전 스냅샷으로 포커스를 되찾은 경우)는 다음 프레임에 입력칸 포커스를 놓는다. 그래서 터미널을 누르거나 find 단축키로 터미널에 돌아간 뒤의 Escape로는 닫히지 않는다. 같은 프레임에 클릭으로 얻은 입력칸 포커스는 놓지 않는다.
-
-한계: 바깥 클릭 프레임 바로 다음 프레임이 Escape 프레임이면 포커스를 놓을 프레임이 없어 검색 바가 닫힌다.
+Escape는 창의 키 처리가 먼저 받는다. 검색 바가 포커스 노드면 창은 그 Esc를 egui 입력에서 빼고 닫지 않은 채 키 주인인 검색 바의 몫에 넘긴다([keybindings](../keybindings/index.md)의 Escape 순서). 검색 바 draw fn은 Esc를 읽지 않는다. 본문을 그린 뒤 팝업 층 중앙 단계(`popup::escape_step`)가 선언(`escape = Close`)대로 닫고, 닫기 훅(`on_close_search_bar`)이 검색 상태를 비운다. 터미널 본문 누름은 사건 시점에 포커스 노드를 그 surface로 옮긴다(`MainViewState::apply_press_target`). 그래서 누름 프레임에 이미 검색 바는 키 주인이 아니고, 관리자가 그 프레임에 입력칸의 egui 포커스를 놓는다(`popup::draw::text_focus`). 그 뒤의 Escape는 터미널로 가고 검색 바와 검색어는 남는다. find 단축키로 터미널에 돌아간 뒤도 같다. 정본은 `src/adapters/ui/search_bar_tests.rs`의 `escape_closes_the_bar_after_the_winit_stage_released_its_popup_focus`·`escape_closes_the_bar_while_its_popup_keeps_focus`·`escape_after_a_terminal_click_keeps_the_bar_open`·`escape_after_the_find_shortcut_keeps_the_bar_open` 시험이다.
 
 ## 인터페이스
 
