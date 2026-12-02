@@ -139,7 +139,8 @@ pub(super) fn drive_dir_from_record(letter: char, record: Option<&str>) -> Strin
     }
 }
 
-fn has_drive(path: &str) -> bool {
+/// `X:`로 시작하는지(드라이브 접두).
+pub(super) fn has_drive(path: &str) -> bool {
     let bytes = path.as_bytes();
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }

@@ -61,7 +61,7 @@ impl DriveDirs {
             Ok(pairs
                 .iter()
                 .find(|(drive, _)| drive.eq_ignore_ascii_case(&letter))
-                .map_or_else(|| format!("{letter}:\\"), |(_, dir)| (*dir).to_owned()))
+                .map_or_else(|| windows::drive_root(letter), |(_, dir)| (*dir).to_owned()))
         })
     }
 
@@ -185,7 +185,7 @@ fn log_drive_dirs(dirs: &DriveDirs) {
     let mut known = Vec::new();
     for letter in 'A'..='Z' {
         match dirs.get(letter) {
-            Ok(dir) if dir != format!("{letter}:\\") => known.push(format!("{letter}:={dir}")),
+            Ok(dir) if dir != windows::drive_root(letter) => known.push(format!("{letter}:={dir}")),
             Ok(_) => {}
             Err(why) => tracing::warn!("drive dir unknown: {letter}: ({why})"),
         }
@@ -346,11 +346,26 @@ fn with_windows_base<T>(base: &LaunchDir, f: impl FnOnce(&windows::Base<'_>) -> 
             .ok_or_else(|| "launch directory is not valid Unicode".to_owned()),
         LaunchDir::Unavailable(why) => Err(why.clone()),
     };
-    let root = match base {
-        LaunchDir::Known(dir) => root_of(dir, base),
-        LaunchDir::Unavailable(why) => Err(why.clone()),
+    let (base_drive, root) = match base {
+        LaunchDir::Known(dir) => {
+            let (drive, root) = drive_and_root(dir);
+            let what = if launch_dir() == *base {
+                "launch directory"
+            } else {
+                "base directory"
+            };
+            (drive, root.map_err(|why| format!("{what} {why}")))
+        }
+        LaunchDir::Unavailable(why) => (None, Err(why.clone())),
     };
-    let drive = |letter: char| drive_dir(letter, base, dir.as_deref().map_err(String::as_str));
+    let drive = |letter: char| {
+        drive_dir(
+            letter,
+            base,
+            base_drive,
+            dir.as_deref().map_err(String::as_str),
+        )
+    };
     f(&windows::Base {
         dir: dir.as_deref().map_err(String::as_str),
         root: root.as_deref().map_err(String::as_str),
@@ -360,78 +375,75 @@ fn with_windows_base<T>(base: &LaunchDir, f: impl FnOnce(&windows::Base<'_>) -> 
 
 /// 드라이브 상대 입력 `X:…`의 기준 폴더. `base`(실행 폴더 또는 명시 기준)의 드라이브면 `base`, 고정
 /// 실행 폴더의 드라이브면 실행 폴더, 그 밖에는 고정 표의 칸이다. `base`나 실행 폴더가 없으면 현재
-/// 드라이브를 가를 수 없어 `LaunchDirUnavailable`이다. `base_text`는 `base`를 문자열로 바꾼 값이다.
+/// 드라이브를 가를 수 없어 `LaunchDirUnavailable`이다. `base_drive`·`base_text`는 `base`의 드라이브 문자와
+/// 문자열이다.
 #[cfg(windows)]
 fn drive_dir(
     letter: char,
     base: &LaunchDir,
+    base_drive: Option<char>,
     base_text: Result<&str, &str>,
 ) -> Result<String, PathResolveError> {
     let unavailable = |why: &str| PathResolveError::LaunchDirUnavailable(why.to_owned());
-    match base {
-        LaunchDir::Unavailable(why) => return Err(unavailable(why)),
-        LaunchDir::Known(dir) if drive_letter(dir) == Some(letter) => {
-            return base_text.map(str::to_owned).map_err(unavailable);
-        }
-        LaunchDir::Known(_) => {}
+    if let LaunchDir::Unavailable(why) = base {
+        return Err(unavailable(why));
     }
-    match launch_dir() {
+    if base_drive == Some(letter) {
+        return base_text.map(str::to_owned).map_err(unavailable);
+    }
+    let table = || {
+        drive_dirs()
+            .get(letter)
+            .map_err(|why| PathResolveError::DriveDirUnavailable { drive: letter, why })
+    };
+    let launch = launch_dir();
+    // 기준이 실행 폴더면 그 드라이브는 위에서 이미 봤다.
+    if launch == *base {
+        return table();
+    }
+    match launch {
         LaunchDir::Unavailable(why) => Err(unavailable(&why)),
-        LaunchDir::Known(dir) if drive_letter(&dir) == Some(letter) => dir
+        LaunchDir::Known(dir) if drive_and_root(&dir).0 == Some(letter) => dir
             .to_str()
             .map(str::to_owned)
             .ok_or_else(|| unavailable("launch directory is not valid Unicode")),
-        LaunchDir::Known(_) => drive_dirs()
-            .get(letter)
-            .map_err(|why| PathResolveError::DriveDirUnavailable { drive: letter, why }),
+        LaunchDir::Known(_) => table(),
     }
 }
 
-/// 루트 상대 입력의 기준 루트. 폴더 첫 성분이 드라이브면 `D:`(대소문자 그대로), UNC면 `\\srv\share`이고
-/// verbatim 접두도 같다. 그 밖의 접두(`\\?\x`, `\\.\x`)나 접두가 없거나 서버·공유 이름이 유니코드가 아니면
-/// 루트를 꺼낼 수 없어 원인 문구다. 폴더의 나머지 이름은 보지 않으므로 유니코드가 아니어도 된다.
+/// 폴더 첫 성분의 접두를 한 번 읽어 드라이브 문자(대문자)와 루트 상대 입력의 기준 루트를 함께 돌려준다.
+/// 드라이브(`D:`, `\\?\D:`)면 (`D`, `D:`)이고 루트의 대소문자는 원문 그대로다. UNC(verbatim 포함)면 드라이브는
+/// 없고 루트는 `\\srv\share`다. 그 밖의 접두(`\\?\x`, `\\.\x`)나 접두가 없거나 서버·공유 이름이 유니코드가
+/// 아니면 루트를 꺼낼 수 없어 원인 문구다(호출자가 "launch directory"·"base directory"를 앞에 붙인다).
+/// 폴더의 나머지 이름은 보지 않으므로 유니코드가 아니어도 된다.
 #[cfg(windows)]
-fn root_of(dir: &Path, base: &LaunchDir) -> Result<String, String> {
+fn drive_and_root(dir: &Path) -> (Option<char>, Result<String, &'static str>) {
     use std::path::Prefix;
-    let what = || {
-        if launch_dir() == *base {
-            "launch directory"
-        } else {
-            "base directory"
-        }
-    };
-    let no_root = || format!("{} has no drive or share root", what());
+    const NO_ROOT: &str = "has no drive or share root";
     let Some(Component::Prefix(prefix)) = dir.components().next() else {
-        return Err(no_root());
+        return (None, Err(NO_ROOT));
     };
     match prefix.kind() {
-        // `Disk`의 문자는 대문자로 바뀌어 오므로 원문 접두(`d:`)를 쓴다.
-        Prefix::Disk(letter) => Ok(prefix
-            .as_os_str()
-            .to_str()
-            .map_or_else(|| format!("{}:", letter as char), str::to_owned)),
-        Prefix::VerbatimDisk(letter) => Ok(format!("{}:", letter as char)),
-        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+        // `Disk`의 문자는 대문자로 바뀌어 오므로 루트는 원문 접두(`d:`)를 쓴다.
+        Prefix::Disk(letter) => (
+            Some((letter as char).to_ascii_uppercase()),
+            Ok(prefix
+                .as_os_str()
+                .to_str()
+                .map_or_else(|| format!("{}:", letter as char), str::to_owned)),
+        ),
+        Prefix::VerbatimDisk(letter) => (
+            Some((letter as char).to_ascii_uppercase()),
+            Ok(format!("{}:", letter as char)),
+        ),
+        Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => (
+            None,
             match (server.to_str(), share.to_str()) {
                 (Some(server), Some(share)) => Ok(format!(r"\\{server}\{share}")),
-                _ => Err(format!("{} root is not valid Unicode", what())),
-            }
-        }
-        _ => Err(no_root()),
-    }
-}
-
-/// 폴더의 드라이브 문자(대문자). 드라이브 접두(`D:`, `\\?\D:`)가 아니면 `None`.
-#[cfg(windows)]
-fn drive_letter(dir: &Path) -> Option<char> {
-    match dir.components().next() {
-        Some(Component::Prefix(prefix)) => match prefix.kind() {
-            std::path::Prefix::Disk(letter) | std::path::Prefix::VerbatimDisk(letter) => {
-                Some((letter as char).to_ascii_uppercase())
-            }
-            _ => None,
-        },
-        _ => None,
+                _ => Err("root is not valid Unicode"),
+            },
+        ),
+        _ => (None, Err(NO_ROOT)),
     }
 }
 
@@ -512,11 +524,9 @@ pub fn is_bare_name(raw: &str) -> bool {
     if raw.is_empty() || matches!(raw, "~" | "." | "..") || raw.contains('/') {
         return false;
     }
-    if cfg!(windows) {
-        let bytes = raw.as_bytes();
-        let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-        return !raw.contains('\\') && !drive;
-    }
+    #[cfg(windows)]
+    return !raw.contains('\\') && !windows::has_drive(raw);
+    #[cfg(not(windows))]
     true
 }
 
