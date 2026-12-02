@@ -232,7 +232,8 @@ native 입력 순서: 누름 알림과 host가 가져간 조합은 bridge의 대
 게시한다(`webview_keys::press_and_publish`). view를 지우면 그 surface의 대기열 항목을 지우고
 (`WebViewKeyBridge::retire_view`), 유지한 HTTP 세션이 새 문서로 바뀌면 옛 문서의 항목을 지우고 지운 키는 페이지로 다시
 넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). 두 자리는 누름 장부에서도 그 view가 가져간 번호를 정리한다. 문서가
-바뀌면 Windows·macOS에서 결과를 기다리던 키는 처리된 키로 끝나 뒤 반복을 소비하고, 붙잡은 key-up은 한 번 나간다
+바뀌면 Windows·macOS에서 교체로 정리되는 키 가운데 결과 대기 사본이 남아 있던 키만 처리된 키로 끝나 뒤 반복을
+소비하고, 붙잡은 key-up은 한 번 나간다. 사본 상한에 이미 밀려난 번호는 결정이 바뀌지 않는다
 (`WebViewKeyBridge::retire_page`, `windows_retained_http_replace_lets_a_held_release_out_once`). view를 지우면
 Windows·macOS는 그 view의 누름이 함께 닫힌다(`WebViewKeyBridge::retire_view`, `book_retired_view_keeps_the_decision`).
 host가 가져간 조합은 전달 키 처리를 대기열 자리에서 받는다. 그
