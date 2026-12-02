@@ -317,6 +317,19 @@ impl PressBook {
         }
     }
 
+    /// Windows·macOS: 결과를 기다리는 사본이 상한에 밀려났다(그 view 가 일련번호 `id` 의 사본을 버림). 사본이 없으므로
+    /// 그 번호의 결과는 그 누름의 결정을 정하지 않는다. 번호는 누름 없는 참조로 남아 결과 순서만 지킨다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn copy_evicted(&mut self, id: u64) {
+        let Some(press) = self.forwards.get_mut(&id).and_then(|f| f.press.take()) else {
+            return;
+        };
+        if let Some(p) = self.presses.get_mut(&press) {
+            p.forwards -= 1;
+        }
+        self.collect(press);
+    }
+
     /// 일련번호 `id` 의 host 결과가 나왔다(`pass` = Tasty 가 처리하지 않아 페이지로 넘김). 결과를 기다리던 누름이면
     /// 그 결과가 결정이 된다(Windows·macOS `Pending` → `Page` 또는 `Acted`). Linux 누름은 GTK 판정이 정한 결정을
     /// 그대로 두고 반복은 host 로 따로 간다. host 는 한 view 의 키를 가져간 순서대로 처리하므로 그 surface 의 더 앞
@@ -405,8 +418,8 @@ impl PressBook {
         press
     }
 
-    /// view `surface` 에서 그 물리 키의 열린 누름과 그 결정.
-    fn native_open(&self, surface: u32, key: u64) -> Option<(PressId, Decision)> {
+    /// view `surface` 에서 그 물리 키의 열린 누름과 그 결정(반복 표시 있는 down 의 귀속).
+    pub(crate) fn native_open(&self, surface: u32, key: u64) -> Option<(PressId, Decision)> {
         let id = self.views.get(&(surface, key)).copied()?;
         Some((id, self.presses.get(&id)?.decision))
     }

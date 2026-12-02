@@ -70,7 +70,7 @@ pub(super) struct HeldEvent {
 pub(super) struct KeyReplay {
     surface_id: u32,
     sink: Rc<dyn WebViewKeySink>,
-    hold: RefCell<KeyHold<u16, HeldEvent>>,
+    hold: RefCell<KeyHold<HeldEvent>>,
     /// 다시 넘기는 중이다. super 호출 안에서 다시 들어온 키는 판정하지 않는다.
     replaying: Cell<bool>,
     echoes: RefCell<EchoMarks>,
@@ -100,24 +100,27 @@ impl KeyReplay {
     /// 그 자리에서 정한 첫 누름. 반복이 이 결과를 따른다.
     pub(super) fn decide(&self, code: u16, pass: bool) {
         (self.sink).native_decided(self.surface_id, u64::from(code), pass);
-        self.hold.borrow_mut().decide(code, pass);
     }
 
     pub(super) fn forwarded(&self, id: u64, code: u16, held: HeldEvent) {
-        (self.sink).native_forwarded(id, self.surface_id, u64::from(code));
-        if !self.hold.borrow_mut().forwarded(id, code, held) {
+        let press = (self.sink).native_forwarded(id, self.surface_id, u64::from(code));
+        let evicted = self.hold.borrow_mut().forwarded(id, press, held);
+        if let Some(evicted) = evicted {
             tracing::warn!("webview: too many keys waiting for a result; dropped the oldest");
+            (self.sink).copy_evicted(evicted);
         }
     }
 
+    /// 반복 표시 있는 key-down: 이 view 에서 그 물리 키의 열린 누름의 결정을 따른다.
     pub(super) fn repeat(&self, code: u16, held: HeldEvent) -> RepeatRoute<HeldEvent> {
-        self.hold.borrow_mut().repeat(code, held)
+        let open = (self.sink).native_open(self.surface_id, u64::from(code));
+        self.hold.borrow_mut().repeat(open, held)
     }
 
     /// `keyUp:`을 붙잡았으면 true다.
     pub(super) fn release(&self, code: u16, held: HeldEvent) -> bool {
-        (self.sink).native_released(self.surface_id, u64::from(code));
-        self.hold.borrow_mut().release(code, held).is_none()
+        let closed = (self.sink).native_released(self.surface_id, u64::from(code));
+        self.hold.borrow_mut().release(closed, held).is_none()
     }
 
     /// 일련번호 `id`의 결과를 적용한다. 넘길 이벤트를 `send`로 순서대로 super에 보낸다.

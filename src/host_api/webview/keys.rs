@@ -308,8 +308,8 @@ pub trait WebViewKeySink {
     /// 자동 반복 key-down을 페이지·엔진에 보내지 않을지. 첫 누름이 막혔거나(입력 차단), 편집 명령으로
     /// 실행됐거나, host가 가져갔을 조합이면 true다. 반복에서는 아무것도 실행하거나 큐에 넣지 않는다.
     /// false이면 반복을 엔진·페이지에 그대로 둔다. Linux GDK press에는 repeat 표시가 없어 쓰지 않는다.
-    /// Windows·macOS backend는 그 물리 키의 첫 누름을 판정한 기록(그 자리의 판정이나 host 결과)이 있으면 그
-    /// 결과를 먼저 따르고(`key_hold`), 기록이 없을 때만 이 판정을 쓴다.
+    /// Windows·macOS backend는 그 view 에서 그 물리 키의 열린 누름(그 자리의 판정이나 host 결과)이 있으면 그
+    /// 결정을 먼저 따르고(`PressBook::native_open`, `key_hold`), 열린 누름이 없거나 그 사본이 없을 때만 이 판정을 쓴다.
     #[cfg(any(windows, target_os = "macos", test))]
     fn consumes_repeat(
         &self,
@@ -324,6 +324,11 @@ pub trait WebViewKeySink {
     #[cfg(any(target_os = "linux", test))]
     fn forward_bound(&self, id: u64, surface_id: u32, press: Option<super::press_book::PressId>);
 
+    /// Windows·macOS: 페이지 입구가 결과를 기다리던 일련번호 `id` 의 사본을 상한에 밀려 버렸다
+    /// (`PressBook::copy_evicted`).
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn copy_evicted(&self, id: u64);
+
     /// Windows·macOS: 반복 표시 없는 key-down 을 그 자리에서 정했다(`pass` = 페이지로 넘김). 그 view 에서 그 물리 키의
     /// 새 누름이다(`PressBook::native_decided`).
     #[cfg(any(windows, target_os = "macos", test))]
@@ -333,6 +338,15 @@ pub trait WebViewKeySink {
     /// (`PressBook::native_forwarded`).
     #[cfg(any(windows, target_os = "macos", test))]
     fn native_forwarded(&self, id: u64, surface_id: u32, key: u64) -> super::press_book::PressId;
+
+    /// Windows·macOS: 그 view 에서 그 물리 키의 열린 누름과 결정(`PressBook::native_open`). 반복 표시 있는 key-down 은
+    /// 이 누름의 반복이다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_open(
+        &self,
+        surface_id: u32,
+        key: u64,
+    ) -> Option<(super::press_book::PressId, super::press_book::Decision)>;
 
     /// Windows·macOS: 그 view 에서 그 물리 키의 key-up. 열린 누름을 닫고 그 누름과 결정을 돌려준다
     /// (`PressBook::native_released`).
@@ -917,6 +931,11 @@ impl WebViewKeySink for WebViewKeyBridge {
     }
 
     #[cfg(any(windows, target_os = "macos", test))]
+    fn copy_evicted(&self, id: u64) {
+        self.book.borrow_mut().copy_evicted(id);
+    }
+
+    #[cfg(any(windows, target_os = "macos", test))]
     fn native_decided(&self, surface_id: u32, key: u64, pass: bool) -> super::press_book::PressId {
         self.book.borrow_mut().native_decided(surface_id, key, pass)
     }
@@ -924,6 +943,15 @@ impl WebViewKeySink for WebViewKeyBridge {
     #[cfg(any(windows, target_os = "macos", test))]
     fn native_forwarded(&self, id: u64, surface_id: u32, key: u64) -> super::press_book::PressId {
         self.book.borrow_mut().native_forwarded(id, surface_id, key)
+    }
+
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_open(
+        &self,
+        surface_id: u32,
+        key: u64,
+    ) -> Option<(super::press_book::PressId, super::press_book::Decision)> {
+        self.book.borrow().native_open(surface_id, key)
     }
 
     #[cfg(any(windows, target_os = "macos", test))]

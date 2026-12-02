@@ -4,9 +4,12 @@
 //! key-down의 원래 이벤트를 host 큐 이벤트와 같은 일련번호로 두었다가, Tasty 단축키가 동작하지 않았다는 결과가
 //! 오면 그 이벤트를 키를 받은 WebView에 다시 넘긴다(`docs/design/policies/key-mapping.md`의 웹 화면 키 원칙).
 //! 자동 반복은 첫 누름의 결과를 따른다. 결과가 오기 전에 온 반복과 key-up은 첫 누름과 함께 붙잡았다가 결과가
-//! 오면 순서대로 넘기거나(반복은 동작하지 않았을 때만) 버린다. OS별 이벤트 형태는 `E`, 물리 키 식별은 `K`다.
+//! 오면 순서대로 넘기거나(반복은 동작하지 않았을 때만) 버린다. 누름과 그 결정은 창의 누름 장부(`press_book`)가
+//! view마다 물리 키로 짝짓고, 사본은 그 누름 ID로 찾는다. OS별 이벤트 형태는 `E`다.
 
 use std::collections::VecDeque;
+
+use super::press_book::{Decision, PressId};
 
 /// 결과를 기다리는 누름의 상한. host 큐는 매 이벤트 루프에서 비워지므로 정상 입력은 여기에 닿지 않는다.
 pub(crate) const HELD_LIMIT: usize = 64;
@@ -16,18 +19,13 @@ pub(crate) const REPEAT_LIMIT: usize = 64;
 /// 보낸 메시지 목록의 상한이다.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) const HELD_EVENT_LIMIT: usize = HELD_LIMIT * (REPEAT_LIMIT + 2);
-/// 누름 결과를 기억하는 물리 키 수의 상한. 동시에 누른 키 수보다 넉넉하다.
-const DECIDED_LIMIT: usize = 16;
 
-struct Held<K, E> {
+struct Held<E> {
     id: u64,
-    key: K,
-    press: E,
+    press: PressId,
+    down: E,
     repeats: Vec<E>,
     release: Option<E>,
-    /// 같은 물리 키를 새로 눌렀다(앞 key-up을 이 view가 보지 못한 경우). 뒤 반복·key-up을 받지 않고, 결과가 와도
-    /// 기록을 남기지 않는다. 이미 붙잡은 이벤트는 결과에 따라 그대로 넘기거나 버린다.
-    superseded: bool,
 }
 
 /// 결과가 온 누름에서 넘길 이벤트.
@@ -49,106 +47,79 @@ pub(crate) enum RepeatRoute<E> {
     Pass(E),
     /// 첫 누름이 동작했거나 입력 게이트에 막혔다. backend는 반복을 소비한다.
     Drop,
-    /// 이 물리 키의 첫 누름을 판정한 기록이 없다. backend는 기존 판정(`consumes_repeat`)을 쓴다.
+    /// 이 view에 그 물리 키의 열린 누름이 없거나 그 사본이 없다. backend는 기존 판정(`consumes_repeat`)을 쓴다.
     Unknown(E),
 }
 
 /// WebView 하나의 붙잡은 키. GUI 스레드에서만 쓴다. WebView를 다시 만들면 새 상태가 생기므로 옛 결과는
 /// 짝이 없어 아무것도 넘기지 않는다.
-pub(crate) struct KeyHold<K, E> {
-    held: VecDeque<Held<K, E>>,
-    /// 물리 키별 첫 누름의 결과(true = 넘김). 그 자리에서 정한 누름과 host 결과가 온 누름을 모두 기록한다.
-    /// key-up·새 첫 누름에서 지운다. 포커스 변화에서는 지우지 않는다(판단 전에 포커스를 옮겨도 그 키는 원래
-    /// 웹 화면에 들어간다).
-    decided: Vec<(K, bool)>,
+pub(crate) struct KeyHold<E> {
+    held: VecDeque<Held<E>>,
     limit: usize,
 }
 
-impl<K: Copy + PartialEq, E> Default for KeyHold<K, E> {
+impl<E> Default for KeyHold<E> {
     fn default() -> Self {
         Self::with_limit(HELD_LIMIT)
     }
 }
 
-impl<K: Copy + PartialEq, E> KeyHold<K, E> {
+impl<E> KeyHold<E> {
     pub(crate) fn with_limit(limit: usize) -> Self {
         Self {
             held: VecDeque::new(),
-            decided: Vec::new(),
             limit,
         }
     }
 
-    /// 반복이 아닌 key-down을 그 자리에서 정했다(`pass` = 엔진·페이지로 넘김, false = 소비). host 큐로 가져간
-    /// 누름처럼 그 물리 키의 반복이 이 결과를 따른다.
-    pub(crate) fn decide(&mut self, key: K, pass: bool) {
-        self.supersede(key);
-        self.record(key, pass);
-    }
-
-    /// 같은 물리 키의 새 첫 누름이다. 아직 떼지 않은 앞 누름은 뒤 입력을 받지 않고 기록도 남기지 않는다.
-    fn supersede(&mut self, key: K) {
-        for held in self.held.iter_mut().filter(|h| h.key == key) {
-            held.superseded = true;
-        }
-    }
-
-    fn record(&mut self, key: K, pass: bool) {
-        self.decided.retain(|(k, _)| *k != key);
-        self.decided.push((key, pass));
-        if self.decided.len() > DECIDED_LIMIT {
-            self.decided.remove(0);
-        }
-    }
-
-    /// host가 일련번호 `id`로 가져간 첫 누름을 붙잡는다. 넘치면 가장 오래된 누름을 버리고 false다. 버린 누름의
-    /// 결과는 짝이 없어 무시된다(두 번 실행하거나 엉뚱한 키를 넘기는 것보다 버리는 편이 안전하다).
-    pub(crate) fn forwarded(&mut self, id: u64, key: K, press: E) -> bool {
-        self.supersede(key);
-        self.decided.retain(|(k, _)| *k != key);
+    /// host가 일련번호 `id`로 가져간 누름 `press`의 첫 key-down을 붙잡는다. 넘치면 가장 오래된 누름의 사본을 버리고
+    /// 그 번호를 돌려준다. backend 는 그 번호를 누름 장부에 알린다(`PressBook::copy_evicted`). 버린 사본의 결과는 짝이
+    /// 없어 무시되고 그 누름의 결정도 정하지 않는다(두 번 실행하거나 엉뚱한 키를 넘기는 것보다 버리는 편이 안전하다).
+    pub(crate) fn forwarded(&mut self, id: u64, press: PressId, down: E) -> Option<u64> {
         self.held.push_back(Held {
             id,
-            key,
             press,
+            down,
             repeats: Vec::new(),
             release: None,
-            superseded: false,
         });
         if self.held.len() > self.limit {
-            self.held.pop_front();
-            return false;
+            return self.held.pop_front().map(|h| h.id);
         }
-        true
+        None
     }
 
-    /// 아직 떼지 않았고 새 누름으로 대체되지 않은 붙잡은 누름.
-    fn open_held(&mut self, key: K) -> Option<&mut Held<K, E>> {
-        self.held
-            .iter_mut()
-            .rev()
-            .find(|h| h.key == key && h.release.is_none() && !h.superseded)
+    /// 그 누름의 사본. 뗀 뒤에는 뒤 사건을 받지 않는다.
+    fn open_copy(&mut self, press: PressId) -> Option<&mut Held<E>> {
+        (self.held.iter_mut()).find(|h| h.press == press && h.release.is_none())
     }
 
-    /// 자동 반복 key-down의 처리를 정한다.
-    pub(crate) fn repeat(&mut self, key: K, event: E) -> RepeatRoute<E> {
-        if let Some(held) = self.open_held(key) {
-            if held.repeats.len() < REPEAT_LIMIT {
-                held.repeats.push(event);
-            }
-            return RepeatRoute::Held;
-        }
-        match self.decided.iter().find(|(k, _)| *k == key) {
-            Some((_, true)) => RepeatRoute::Pass(event),
-            Some((_, false)) => RepeatRoute::Drop,
+    /// 자동 반복 key-down의 처리를 정한다. `open` 은 이 view 에서 그 물리 키의 열린 누름과 결정이다
+    /// (`PressBook::native_open`). 결과를 기다리는 누름이면 그 사본에 붙잡는다.
+    pub(crate) fn repeat(&mut self, open: Option<(PressId, Decision)>, event: E) -> RepeatRoute<E> {
+        match open {
             None => RepeatRoute::Unknown(event),
+            Some((press, Decision::Pending(_))) => match self.open_copy(press) {
+                Some(held) => {
+                    if held.repeats.len() < REPEAT_LIMIT {
+                        held.repeats.push(event);
+                    }
+                    RepeatRoute::Held
+                }
+                None => RepeatRoute::Unknown(event),
+            },
+            Some((_, Decision::Page(_))) => RepeatRoute::Pass(event),
+            Some(_) => RepeatRoute::Drop,
         }
     }
 
-    /// key-up이 왔다. 그 물리 키의 누름이 결과를 기다리면 붙잡고 None이다. 아니면 이벤트를 돌려주고 backend가
-    /// 그대로 보낸다. 어느 쪽이든 그 물리 키의 누름 결과는 지운다.
-    pub(crate) fn release(&mut self, key: K, event: E) -> Option<E> {
-        self.decided.retain(|(k, _)| *k != key);
-        match self.open_held(key) {
+    /// key-up이 왔다. `closed` 는 이 key-up 이 닫은 누름과 결정이다(`PressBook::native_released`). 그 누름이 결과를
+    /// 기다리면 사본에 붙잡고 None이다. 아니면 이벤트를 돌려주고 backend가 그대로 보낸다.
+    pub(crate) fn release(&mut self, closed: Option<(PressId, Decision)>, event: E) -> Option<E> {
+        let Some((press, Decision::Pending(_))) = closed else {
+            return Some(event);
+        };
+        match self.open_copy(press) {
             Some(held) => {
                 held.release = Some(event);
                 None
@@ -174,11 +145,8 @@ impl<K: Copy + PartialEq, E> KeyHold<K, E> {
                 held.id
             );
         };
-        if held.release.is_none() && !held.superseded {
-            self.record(held.key, pass);
-        }
         let replay = if pass {
-            std::iter::once(held.press).chain(held.repeats).collect()
+            std::iter::once(held.down).chain(held.repeats).collect()
         } else {
             Vec::new()
         };
@@ -192,6 +160,60 @@ impl<K: Copy + PartialEq, E> KeyHold<K, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host_api::webview::press_book::PressBook;
+
+    const V: u32 = 3;
+
+    /// view 하나: 창의 누름 장부가 누름과 결정을 짝짓고, 이 상태가 결과를 기다리는 누름의 사본을 붙잡는다. backend
+    /// (`windows/key_replay.rs`, `macos/key_replay.rs`)와 같은 순서로 부른다.
+    struct View<E> {
+        book: PressBook,
+        hold: KeyHold<E>,
+    }
+
+    impl<E> Default for View<E> {
+        fn default() -> Self {
+            Self::with_limit(HELD_LIMIT)
+        }
+    }
+
+    impl<E> View<E> {
+        fn with_limit(limit: usize) -> Self {
+            Self {
+                book: PressBook::default(),
+                hold: KeyHold::with_limit(limit),
+            }
+        }
+
+        /// 사본이 밀려나지 않았으면 true 다. 밀려난 번호는 장부에 알린다.
+        fn forwarded(&mut self, id: u64, key: u64, down: E) -> bool {
+            let press = self.book.native_forwarded(id, V, key);
+            let evicted = self.hold.forwarded(id, press, down);
+            if let Some(evicted) = evicted {
+                self.book.copy_evicted(evicted);
+            }
+            evicted.is_none()
+        }
+
+        fn decide(&mut self, key: u64, pass: bool) {
+            self.book.native_decided(V, key, pass);
+        }
+
+        fn repeat(&mut self, key: u64, event: E) -> RepeatRoute<E> {
+            let open = self.book.native_open(V, key);
+            self.hold.repeat(open, event)
+        }
+
+        fn release(&mut self, key: u64, event: E) -> Option<E> {
+            let closed = self.book.native_released(V, key);
+            self.hold.release(closed, event)
+        }
+
+        fn finish(&mut self, id: u64, pass: bool) -> Option<Settled<E>> {
+            self.book.forward_settled(id, pass);
+            self.hold.finish(id, pass)
+        }
+    }
 
     fn settled(replay: &[&'static str], release: Option<&'static str>) -> Settled<&'static str> {
         Settled {
@@ -203,7 +225,7 @@ mod tests {
     /// 넘침으로 버린 누름의 결과는 아무것도 넘기지 않고, 남은 누름은 자기 번호의 결과와 짝짓는다.
     #[test]
     fn results_pair_with_forwarded_keys_by_sequence_even_after_overflow() {
-        let mut q = KeyHold::<u32, &str>::with_limit(2);
+        let mut q = View::<&str>::with_limit(2);
         assert!(q.forwarded(1, 10, "a"));
         assert!(q.forwarded(2, 11, "b"));
         assert!(!q.forwarded(3, 12, "c"));
@@ -217,7 +239,7 @@ mod tests {
     /// 결과는 짝이 없다.
     #[test]
     fn earlier_keys_without_a_result_are_dropped_and_stale_results_do_nothing() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(5, 1, "a");
         q.forwarded(6, 2, "b");
         assert_eq!(q.finish(4, true), None);
@@ -229,7 +251,7 @@ mod tests {
     /// 동작했으면 누름·반복은 버리고 key-up만 돌려준다.
     #[test]
     fn repeats_and_release_before_the_result_follow_the_first_press() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "down");
         assert_eq!(q.repeat(7, "r1"), RepeatRoute::Held);
         assert_eq!(q.repeat(7, "r2"), RepeatRoute::Held);
@@ -248,7 +270,7 @@ mod tests {
     /// 결과가 온 뒤의 반복은 첫 누름의 결과를 따른다. key-up·새 누름 뒤에는 기록이 없다.
     #[test]
     fn repeats_after_the_result_follow_it_until_release_or_press() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "down");
         q.forwarded(2, 8, "down8");
         q.finish(1, true);
@@ -266,7 +288,7 @@ mod tests {
     /// 결과 전에 뗀 누름은 결과가 와도 기록을 남기지 않는다. 다음 누름의 반복이 옛 결과를 따르지 않는다.
     #[test]
     fn a_press_released_before_its_result_leaves_no_decision() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "down");
         assert_eq!(q.release(7, "up"), None);
         q.finish(1, true);
@@ -276,7 +298,7 @@ mod tests {
     /// 같은 물리 키를 결과 전에 다시 누르면 반복과 key-up은 마지막 누름에 붙는다.
     #[test]
     fn a_second_press_of_the_same_key_gets_its_own_repeats() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "d1");
         assert_eq!(q.release(7, "u1"), None);
         q.forwarded(2, 7, "d2");
@@ -292,7 +314,7 @@ mod tests {
     fn a_late_result_after_a_focus_move_still_replays_into_the_original_view() {
         // Given 결과를 기다리는 누름과 그 반복, When 포커스가 다른 곳으로 옮겨진 뒤 처리 안 됨 결과가 온다,
         // Then 누름과 반복을 그대로 넘기고 기록을 남겨 뒤 반복도 넘긴다.
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "down");
         assert_eq!(q.repeat(7, "r1"), RepeatRoute::Held);
         assert_eq!(q.finish(1, true), Some(settled(&["down", "r1"], None)));
@@ -310,7 +332,7 @@ mod tests {
     /// 판정을 덮지 않는다.
     #[test]
     fn a_new_press_decided_on_the_spot_is_kept_apart_from_an_old_held_press() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "d1");
         q.decide(7, false);
         assert_eq!(q.repeat(7, "r2"), RepeatRoute::Drop);
@@ -322,7 +344,7 @@ mod tests {
     /// 결과 전에 온다, Then key-up은 새 누름에 붙고, 옛 결과는 기록을 남기지 않아 새 누름의 key-up 뒤 기록이 없다.
     #[test]
     fn an_old_result_leaves_no_decision_after_a_new_press_is_released() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.forwarded(1, 7, "d1");
         q.forwarded(2, 7, "d2");
         assert_eq!(q.release(7, "u2"), None);
@@ -335,7 +357,7 @@ mod tests {
     #[test]
     fn repeats_follow_a_first_press_decided_on_the_spot() {
         // Given 편집 명령으로 실행해 소비한 첫 누름, When 반복이 온다, Then 반복도 소비한다.
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         q.decide(7, false);
         assert_eq!(q.repeat(7, "r"), RepeatRoute::Drop);
         // Given 엔진·페이지로 넘긴 첫 누름, When 반복이 온다, Then 반복도 넘긴다.
@@ -355,7 +377,7 @@ mod tests {
     /// 결과 전 반복은 상한까지만 붙잡고, 넘친 반복은 소비만 한다.
     #[test]
     fn repeats_before_the_result_are_held_up_to_the_limit() {
-        let mut q = KeyHold::<u32, u32>::default();
+        let mut q = View::<u32>::default();
         q.forwarded(1, 7, 0);
         for i in 1..=REPEAT_LIMIT as u32 + 3 {
             assert_eq!(q.repeat(7, i), RepeatRoute::Held);
@@ -365,10 +387,23 @@ mod tests {
         assert_eq!(settled.replay.last(), Some(&(REPEAT_LIMIT as u32)));
     }
 
+    /// 결정이 난 채 열린 누름이 많아도(develop 은 물리 키 16개까지만 기억해 가장 오래된 결정을 잊었다) 각 누름의 반복은
+    /// 그 누름을 뗄 때까지 결정을 따른다. 동시에 17개 넘게 쥔 경우에만 develop 과 다르다.
+    #[test]
+    fn windows_decided_limit_is_not_kept() {
+        let mut q = View::<&str>::default();
+        q.decide(100, false);
+        for key in 0..17 {
+            q.decide(key, true);
+        }
+        assert_eq!(q.repeat(100, "r"), RepeatRoute::Drop);
+        assert_eq!(q.repeat(0, "r"), RepeatRoute::Pass("r"));
+    }
+
     /// 붙잡은 누름이 없는 key-up은 그대로 돌려준다.
     #[test]
     fn a_release_without_a_held_press_passes() {
-        let mut q = KeyHold::<u32, &str>::default();
+        let mut q = View::<&str>::default();
         assert_eq!(q.release(3, "up"), Some("up"));
     }
 }

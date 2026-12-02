@@ -122,3 +122,50 @@ fn linux_repeat_forward_results_end_only_their_event() {
     bridge.forward_settled(synthetic, true);
     assert_eq!(bridge.book().forward_refs(), 0);
 }
+
+/// Windows·macOS: B 가 가져간 키의 반복 표시 down 이 C view 에 오면 C 에는 그 키의 열린 누름이 없어 C 의 기존 판정
+/// (`Unknown`)이다. B 의 누름과 결과는 그대로이고, C 의 key-up 은 B 의 누름을 닫지 않는다.
+#[test]
+fn windows_repeat_on_another_view_stays_unknown() {
+    let bridge = bridge();
+    let id = forward(&bridge, B);
+    let on_b = bridge.native_forwarded(id, B, K);
+    assert_eq!(bridge.native_open(C, K), None);
+    assert_eq!(bridge.native_released(C, K), None);
+    assert_eq!(bridge.native_open(B, K), Some((on_b, Decision::Pending(B))));
+    bridge.forward_settled(id, true);
+    assert_eq!(bridge.native_open(B, K), Some((on_b, Decision::Page(B))));
+}
+
+/// Windows·macOS: Given 사본 상한 1인 view B 가 키 K 를 가져간 뒤 K 를 쥔 채 다른 키를 가져가 K 의 사본이 밀려났다,
+/// When 밀려난 번호의 결과(처리 안 됨·처리됨)나 유지한 HTTP 세션의 문서 교체가 온다, Then 사본 없는 번호는 K 누름의
+/// 결정을 정하지 않는다. 결정은 `Page`·`Acted` 가 되지 않고, K 의 반복은 그 결과를 따라 페이지로 넘어가지 않는다.
+#[test]
+fn a_copy_less_serial_never_decides_its_press() {
+    for settle in ["pass", "acted", "retire"] {
+        let bridge = bridge();
+        let mut hold = crate::host_api::webview::key_hold::KeyHold::with_limit(1);
+        let first = forward(&bridge, B);
+        let press = bridge.native_forwarded(first, B, K);
+        assert_eq!(hold.forwarded(first, press, "k down"), None);
+        let second = forward(&bridge, B);
+        let other = bridge.native_forwarded(second, B, K + 1);
+        assert_eq!(hold.forwarded(second, other, "other down"), Some(first));
+        bridge.copy_evicted(first);
+        match settle {
+            "retire" => assert_eq!(bridge.retire_page(B), vec![first, second]),
+            _ => bridge.forward_settled(first, settle == "pass"),
+        }
+        let decision = bridge.book().decision(press);
+        assert!(
+            !matches!(decision, Some(Decision::Page(_) | Decision::Acted(_))),
+            "{settle}: {decision:?}"
+        );
+        let repeat = hold.repeat(bridge.native_open(B, K), "k repeat");
+        assert_ne!(
+            repeat,
+            crate::host_api::webview::key_hold::RepeatRoute::Pass("k repeat"),
+            "{settle}"
+        );
+    }
+}

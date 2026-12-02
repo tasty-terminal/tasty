@@ -363,7 +363,7 @@ pub(super) struct KeyReplay {
     surface_id: u32,
     target: ICoreWebView2,
     sink: Rc<dyn WebViewKeySink>,
-    hold: RefCell<KeyHold<KeyId, WinKey>>,
+    hold: RefCell<KeyHold<WinKey>>,
     echoes: RefCell<Echoes>,
     /// 키 메시지를 다시 보낸 창. 닫힐 때 그 창의 표지 목록을 지운다.
     posted_windows: RefCell<Vec<isize>>,
@@ -388,27 +388,30 @@ impl KeyReplay {
     /// 그 자리에서 정한 첫 누름. 반복이 이 결과를 따른다.
     pub(super) fn decide(&self, key_id: KeyId, pass: bool) {
         (self.sink).native_decided(self.surface_id, key_id.book_key(), pass);
-        self.hold.borrow_mut().decide(key_id, pass);
     }
 
     pub(super) fn forwarded(&self, id: u64, key_id: KeyId, key: WinKey) {
-        (self.sink).native_forwarded(id, self.surface_id, key_id.book_key());
-        if !self.hold.borrow_mut().forwarded(id, key_id, key) {
+        let press = (self.sink).native_forwarded(id, self.surface_id, key_id.book_key());
+        let evicted = self.hold.borrow_mut().forwarded(id, press, key);
+        if let Some(evicted) = evicted {
             tracing::warn!(
                 "WebView surface {}: too many keys waiting for a result; dropped the oldest",
                 self.surface_id
             );
+            (self.sink).copy_evicted(evicted);
         }
     }
 
+    /// 반복 표시 있는 key-down: 이 view 에서 그 물리 키의 열린 누름의 결정을 따른다.
     pub(super) fn repeat(&self, key_id: KeyId, key: WinKey) -> RepeatRoute<WinKey> {
-        self.hold.borrow_mut().repeat(key_id, key)
+        let open = (self.sink).native_open(self.surface_id, key_id.book_key());
+        self.hold.borrow_mut().repeat(open, key)
     }
 
     /// key-up을 붙잡았으면 true다.
     pub(super) fn release(&self, key_id: KeyId, key: WinKey) -> bool {
-        (self.sink).native_released(self.surface_id, key_id.book_key());
-        self.hold.borrow_mut().release(key_id, key).is_none()
+        let closed = (self.sink).native_released(self.surface_id, key_id.book_key());
+        self.hold.borrow_mut().release(closed, key).is_none()
     }
 
     /// WebView를 닫는다. 이 view가 키를 다시 보낸 창의 표지 목록을 지운다.
@@ -846,14 +849,20 @@ mod tests {
     /// Then 그 key-up은 주 Enter의 누름에 붙고 숫자패드 Enter의 반복은 자기 누름에 붙는다.
     #[test]
     fn keys_sharing_a_virtual_key_are_held_per_physical_key() {
+        use crate::host_api::webview::press_book::PressBook;
         let enter = KeyId::new(0x0D, 0x1C, false);
         let numpad_enter = KeyId::new(0x0D, 0x1C, true);
         assert_ne!(enter, numpad_enter);
-        let mut q = KeyHold::<KeyId, &str>::default();
-        q.forwarded(1, enter, "enter down");
-        q.forwarded(2, numpad_enter, "numpad down");
-        assert_eq!(q.release(enter, "enter up"), None);
-        assert_eq!(q.repeat(numpad_enter, "numpad repeat"), RepeatRoute::Held);
+        let mut book = PressBook::default();
+        let mut q = KeyHold::<&str>::default();
+        let p1 = book.native_forwarded(1, 7, enter.book_key());
+        q.forwarded(1, p1, "enter down");
+        let p2 = book.native_forwarded(2, 7, numpad_enter.book_key());
+        q.forwarded(2, p2, "numpad down");
+        let closed = book.native_released(7, enter.book_key());
+        assert_eq!(q.release(closed, "enter up"), None);
+        let open = book.native_open(7, numpad_enter.book_key());
+        assert_eq!(q.repeat(open, "numpad repeat"), RepeatRoute::Held);
         let first = q.finish(1, true).expect("enter result");
         assert_eq!(first.replay, vec!["enter down"]);
         assert_eq!(first.release, Some("enter up"));
