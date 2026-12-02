@@ -30,7 +30,7 @@ cargo tree -i block@0.1.6     # 빈 출력이면 본 항목 삭제
 `Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 포크 `tasty-terminal/winit-ime-fix` 의 `tasty-keyid-send-tag` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "50efe87d87b4578b7ec2cb667578ee702d7f0ddc" }
+winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "ca620f9909103df30f3089739bf5b684b3787f06" }
 ```
 
 - **포크가 담은 패치**: 업스트림 winit 0.30.13 위에 아래 변경을 얹었다.
