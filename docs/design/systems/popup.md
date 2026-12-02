@@ -65,7 +65,7 @@ Popup 은 View 내부에 존재하는 가상 창이다 — 터미널과 공존�
 
 ## 수명 계약 (open → close → 뒷정리)
 
-`draw_fn`은 인스턴스 문맥 `PopupCx`(선언 id, 인스턴스 id, 포커스, 키 통로, 인스턴스 데이터)를 받는다. 본문은 키를 받는지를 관리자가 넘긴 키 통로(`PopupCx.keys`)의 `receives()`로 읽으며, 그 프레임의 클릭을 반영하기 전 값이다. 그리기 중에는 관리자를 별도로 대여한다. `PopupAction::ReleaseFocus`는 팝업을 닫지 않고 관리자를 복원한 뒤 포커스만 해제한다. 검색 바의 find 단축키가 이 경로로 터미널에 입력을 돌려준다. 스냅샷은 바깥 클릭이 팝업 포커스를 끄기 전 값이라 그 프레임에 입력칸이 포커스를 되찾을 수 있다. 검색 바는 다음 프레임에 스냅샷이 거짓이면 입력칸 포커스를 놓는다([터미널 검색](../../features/terminal-search/index.md#키보드-라우팅-headless-popup-sticky-아님)).
+`draw_fn`은 인스턴스 문맥 `PopupCx`(선언 id, 인스턴스 id, 포커스, 키 통로, 인스턴스 데이터)를 받는다. 본문은 키를 받는지를 관리자가 넘긴 키 통로(`PopupCx.keys`)의 `receives()`로 읽는다. 누름은 사건 시점에 포커스 노드를 옮겨 키 주인 판정보다 먼저 반영되므로 이 값은 그 프레임의 클릭을 반영한 값이다(아래 "Esc 소유권"). 그리기 중에는 관리자를 별도로 대여한다. `PopupAction::ReleaseFocus`는 팝업을 닫지 않고 관리자를 복원한 뒤 포커스만 해제한다. 검색 바의 find 단축키가 이 경로로 터미널에 입력을 돌려준다. 바깥(터미널 본문) 누름 프레임에는 검색 바가 이미 키 주인이 아니어서 관리자가 그 프레임에 입력칸의 egui 포커스를 놓는다(`popup::draw::text_focus`, 시험 `escape_after_a_terminal_click_keeps_the_bar_open`, [터미널 검색](../../features/terminal-search/index.md#키보드-라우팅-headless-popup-sticky-아님)).
 
 닫기 경로마다 닫기 사유(`PopupCloseReason`, plugin 팝업과 같은 enum)가 붙는다.
 
