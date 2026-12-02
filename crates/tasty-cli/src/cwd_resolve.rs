@@ -100,6 +100,7 @@ pub fn normalize_file_arg(raw: &str) -> Result<String> {
 /// 없는 드라이브 상태에 기대므로 계약대로 거절한다.
 /// 경로 끝이 링크인지·권한이 맞는지는 이 경로를 읽는 쪽(연결 레코드 reader 의 링크 거절)이 판정한다.
 /// 없는 경로와 디렉토리는 [`normalize_file_arg`] 와 같은 문구로 여기서 거절한다. 링크는 그대로 넘긴다.
+/// 풀린 경로가 UTF-8이 아니면(실행 폴더나 홈 이름) 같은 문구로 거절한다.
 pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
     if raw.is_empty() {
         bail!("{}", tasty_i18n::t("cli.cwd_resolve.path_empty"));
@@ -125,7 +126,14 @@ pub fn absolute_file_arg_no_follow(raw: &str) -> Result<String> {
             )
         );
     }
-    Ok(path.to_string_lossy().into_owned())
+    // 요청은 문자열로 가므로 UTF-8이 아닌 경로는 바꿔 보내지 않고 거절한다. 바뀐 문자열은 다른 파일을 가리킨다.
+    match path.to_str() {
+        Some(text) => Ok(text.to_owned()),
+        None => bail!(
+            "{}",
+            tasty_i18n::t_fmt("cli.cwd_resolve.file_not_accessible", raw)
+        ),
+    }
 }
 
 /// `scheme://` 로 시작하는 값인지. RFC 3986 scheme(영문자로 시작, 영숫자·`+`·`-`·`.`) 뒤에 `://`가 와야
@@ -228,6 +236,24 @@ mod tests {
         let _launch = LaunchAt::new(tmp.path(), tmp.path());
         let out = absolute_file_arg_no_follow("link.json").expect("ok");
         assert_eq!(Path::new(&out), tmp.path().join("link.json"));
+    }
+
+    /// Given 이름이 UTF-8이 아닌 실행 폴더와 그 안의 레코드, When 상대 이름을 주면, Then 글자를 바꾼 경로를
+    /// 보내지 않고 거절한다. UTF-8이 아닌 이름의 폴더를 만들지 못하는 파일 시스템(macOS APFS)에서는 잴 것이
+    /// 없어 그대로 끝낸다.
+    #[cfg(unix)]
+    #[test]
+    fn a_record_under_a_folder_that_is_not_utf8_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let launch = tmp.path().join(std::ffi::OsStr::from_bytes(b"launch-\xff"));
+        if std::fs::create_dir(&launch).is_err() {
+            return;
+        }
+        std::fs::write(launch.join("record.json"), b"{}").unwrap();
+        let _launch = LaunchAt::new(&launch, tmp.path());
+        assert!(launch.join("record.json").symlink_metadata().is_ok());
+        assert!(absolute_file_arg_no_follow("record.json").is_err());
     }
 
     #[test]
