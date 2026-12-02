@@ -231,9 +231,9 @@ native 입력 순서: 누름 알림과 host가 가져간 조합은 bridge의 대
 (`webview_sync::webview_binding_current`) 알림은 어떤 전이도 하지 않는다. 전이 뒤 정규화한 키 쥘 곳을 bridge에
 게시한다(`webview_keys::press_and_publish`). view를 지우면 그 surface의 대기열 항목을 지우고
 (`WebViewKeyBridge::retire_view`), 유지한 HTTP 세션이 새 문서로 바뀌면 옛 문서의 항목을 지우고 지운 키는 페이지로 다시
-넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). 누름 장부에는 두 자리 모두 그 view가 가져간 번호를 정리한다. view를
-지우면 그 번호의 참조를 지우고 Windows·macOS는 그 view의 열린 누름을 닫는다(결정은 그대로). 문서가 바뀌면 지운 번호마다
-처리된 결과를 먼저 적는다(Windows·macOS 결과 대기 누름은 처리된 누름이 되고 Linux 결정은 그대로다. `forward_press` 시험).
+넣지 않고 끝낸다(`WebViewKeyBridge::retire_page`). 두 자리는 누름 장부에서도 그 view가 가져간 번호를 정리하므로, 지운
+view의 키나 바뀐 문서의 키가 남은 반복의 행선을 바꾸지 않는다(`PressBook::view_retired`·`forward_settled`, 장면은
+`forward_press` 시험).
 host가 가져간 조합은 전달 키 처리를 대기열 자리에서 받는다. 그
 WebView의 binding이 맞지 않으면 어느 단계보다 먼저 막고, 그 뒤 게이트(`forwarded_key_gate_open`)를 본다.
 소비하는 곳은 호스트 루프 회차 끝과, Linux에서 이벤트 한 건마다 소비하는 App의 GTK 펌프(`App::pump_gtk_events`)다. 소비
@@ -455,9 +455,9 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
 - 처리 결과를 본다: 가져간 키의 plugin·새로고침·host 처리가 모두 동작하지 않으면(예: 포인터 아래 링크가 없는
   `copy_link`, zoom 대상이 아닌 kind의 확대, 대상 페이지를 잡지 못한 새로고침) Linux는 그 키의 사본을 키를 받은 WebView에
   다시 넣는다(`linux/key_replay.rs`). 사본과 host 큐 이벤트는 bridge가 가져갈 때 매긴 일련번호로 짝짓는다. 같은 surface에서
-  다시 만든 WebView처럼 짝이 없는 결과로는 아무 키도 다시 넣지 않는다. 사본 큐가 넘쳐(64개) 밀려난 사본은 누름 장부에
-  알린다(`PressBook::copy_evicted`). 그 누름의 첫 down 사본이면 그 누름을 버려 host가 그 키를 처리하지 않고 남은 반복도
-  버린다. 반복 사본이면 그 사건만 처리하지 않는다. 키를 두 번 실행하는 것보다 버리는 편을 택한다. 다시 넣은 키는 host 판정을 건너뛰고 WebKit 기본 처리와 페이지 keydown으로 간다. 페이지가
+  다시 만든 WebView처럼 짝이 없는 결과로는 아무 키도 다시 넣지 않는다. 사본 큐가 넘쳐 밀려난 키는 host가 처리하지도
+  다시 넣지도 않는다. 키를 두 번 실행하는 것보다 버리는 편을 택한다(상한 `FORWARDED_LIMIT`, `PressBook::copy_evicted`,
+  `an_evicted_copy_blocks_its_event_in_the_press_book`). 다시 넣은 키는 host 판정을 건너뛰고 WebKit 기본 처리와 페이지 keydown으로 간다. 페이지가
   처리하지 않아 WebKit이 그 키를 UI로 다시 보낼 때도 판정하지 않는다. WebKit은 원래 X 서버 시각 그대로 다시 보내고 새 누름은
   이미 판정한 누름보다 시각이 늦으므로, 마지막으로 판정한 시각 이하의 누름(같은 시각이면 같은 키)을 이미 판정한 키로 본다.
   반송은 길어야 몇 초 안에 돌아오므로 이 판정에는 나이 상한(5분)이 있다. 마지막 판정 뒤 5분이 지났거나 마지막 판정 시각보다
@@ -529,23 +529,23 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   반복은 붙잡지 않고 소비한다. 그래서 결과가 동작하지 않음이어도 65번째 이후 반복은 페이지로 가지 않는다. 결과는 보통 한
   폴링 안에 오므로 실사용 반복 속도로는 이 상한에 닿지 않는다. 이 상한은 결과가 오지 않을 때 메모리가 늘지 않게 하는 안전
   상한이다. 동작하지 않았으면 누름·반복을 순서대로 넘기고,
-  동작했으면 버린다. 붙잡은 key-up은 결과와 관계없이 key-down 뒤에 넘긴다. key-up은 세 OS 모두 판정하지 않고 페이지로
-  보낸다: Linux는 key-release를 엔진에 그대로 두고(`linux/key_press.rs`), Windows·macOS는 결과 전이면 붙잡았다가, 결과
-  뒤면 바로 넘긴다. 그래서 Tasty 단축키가 동작한 키도 페이지는 key-down 없이 key-up만 받는다.
-- Windows·macOS의 누름 기록: 반복 표시 없는 key-down마다 창의 누름 장부(`press_book::PressBook`)가 그 view와 물리 키로
-  누름을 열고, 그 view의 key-up이 닫는다. 결정은 그 자리의 판정(넘김 `Page`, 소비 `Acted`)이거나, host가 가져간 누름은 결과를
-  기다리는 `Pending`이고 결과가 오면 `Page`·`Acted`가 된다(`PressBook::forward_settled`). 붙잡은 사본은 누름 ID로 찾는다
-  (`key_hold::KeyHold`). 결과가 온 뒤의 반복은 그 누름의 결정을 따른다: 넘겼으면 반복도 엔진·페이지로 가고, 동작했거나 입력
-  게이트에 막혔으면 소비한다. 결정은 그 누름을 뗄 때까지 따르고 동시에 쥔 키 수에 상한이 없다(`windows_decided_limit_is_not_kept`).
+  동작했으면 버린다. 붙잡은 key-up은 결과와 관계없이 key-down 뒤에 넘긴다. key-up은 판정하지 않고 페이지로 보낸다:
+  Linux는 key-release를 엔진에 그대로 두고(`linux/key_press.rs`), Windows·macOS는 결과 전이면 붙잡았다가, 결과 뒤면 바로
+  넘긴다. 그래서 Tasty 단축키가 동작한 키도 페이지는 key-down 없이 key-up만 받는다. 예외는 사본 상한에 밀려 버린 누름의
+  key-up이다(아래 "사본 상한").
+- Windows·macOS의 누름 기록: 자동 반복은 그 view에서 그 물리 키를 뗄 때까지 첫 누름의 결과를 따른다. 넘겼으면 반복도
+  엔진·페이지로 가고, 동작했거나 입력 게이트에 막혔으면 소비한다. 누름과 결정은 창의 누름 장부(`press_book::PressBook`의
+  `native_*`)에, 붙잡은 사본은 `key_hold::KeyHold`에 있다. 열린 누름의 결정을 개수로 밀어내지 않는다
+  (`windows_decided_limit_is_not_kept`).
   판단 전에 포커스를 옮겨도 그 키는 원래 웹 화면에 들어간다: 포커스 변화는 누름과 사본을 바꾸지 않고, 늦게 온 결과는 키를 받은
   view에 평소대로 다시 넘긴다. 앞 누름의 key-up을 보지 못한 채 같은 키를 새로 누르면 앞 누름을 닫고 새 누름을 연다. 앞 누름은
   뒤 반복·key-up을 받지 않고 이미 붙잡은 이벤트만 그 결과대로 넘기거나 버린다. 다른 view가 받은 같은 키는 그 view의 누름이다
   (`a_new_down_on_c_keeps_b_copy_and_order`). WebView를 다시 만들면 붙잡은 키와 그 view의 누름이 함께 사라져 옛 결과는 아무것도
   넘기지 않는다.
-- 사본 상한: 결과를 기다리는 사본이 상한(64)을 넘으면 가장 오래된 사본을 버리고 누름 장부에 알린다(`PressBook::copy_evicted`).
-  첫 down 사본이면 그 누름을 버린다(`Dropped`). 그 누름의 반복과 key-up은 소비하고, 그 번호를 소비할 때 처리 콜백을 부르지 않고
-  사본만 지운다(`WebViewKeyBridge::forward_blocked`, `discard_forwarded_key`). 결과를 알리면 붙잡은 key-up이 나가므로 막힌 번호는
-  결과로 끝내지 않는다(`an_evicted_forward_never_runs_its_host_action`).
+- 사본 상한: 결과를 기다리는 사본이 상한을 넘으면 가장 오래된 키는 host가 처리하지 않고, 그 키의 반복과 key-up도 페이지에
+  가지 않는다. 처리하는 도중에 밀려난 키는 이미 실행한 효과만 남는다. 상한과 조건은 `key_hold::HELD_LIMIT`,
+  `PressBook::copy_evicted`·`forward_blocked`, `webview_keys::consume_native_inputs`가 정본이다
+  (`an_evicted_forward_never_runs_its_host_action`, `a_forward_evicted_during_its_callback_ends_as_discarded`).
 - 핸들러가 동작 없이 처리했다고 답하는 경우(없는 번호의 탭·workspace 전환)는 처리한 키로 본다.
 
 키 설정·카테고리 사용 여부(`workspace_categories_enabled`)와 PluginCommandRegistry·PluginsConfig의 전역 revision이 바뀔 때만 정책 스냅숏을 다시 만든다.
