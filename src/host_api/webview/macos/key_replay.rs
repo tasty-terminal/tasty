@@ -11,6 +11,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
@@ -20,6 +21,7 @@ use objc2_app_kit::NSEvent;
 use super::keyboard::{macos_keycode_to_physical, ns_chars_to_winit_key, nsevent_mods_to_winit};
 use super::{KeyWebView, run_editing_command};
 use crate::host_api::webview::key_hold::{HELD_EVENT_LIMIT, KeyHold, RepeatRoute, Settled};
+use crate::host_api::webview::keys::WebViewKeySink;
 
 /// 다시 넘긴 이벤트가 WebKit 반송으로 돌아올 수 있는 시간.
 const ECHO_LIMIT: Duration = Duration::from_secs(5);
@@ -63,9 +65,11 @@ pub(super) struct HeldEvent {
     pub entry: Entry,
 }
 
-/// WebView 하나의 붙잡은 키와 반송 표지. main thread에서만 쓴다.
-#[derive(Default)]
+/// WebView 하나의 붙잡은 키와 반송 표지. main thread에서만 쓴다. 누름마다의 결정은 창의 누름 장부(`press_book`)에
+/// 적는다.
 pub(super) struct KeyReplay {
+    surface_id: u32,
+    sink: Rc<dyn WebViewKeySink>,
     hold: RefCell<KeyHold<u16, HeldEvent>>,
     /// 다시 넘기는 중이다. super 호출 안에서 다시 들어온 키는 판정하지 않는다.
     replaying: Cell<bool>,
@@ -73,6 +77,16 @@ pub(super) struct KeyReplay {
 }
 
 impl KeyReplay {
+    pub(super) fn new(surface_id: u32, sink: Rc<dyn WebViewKeySink>) -> Self {
+        Self {
+            surface_id,
+            sink,
+            hold: RefCell::default(),
+            replaying: Cell::default(),
+            echoes: RefCell::default(),
+        }
+    }
+
     /// 다시 넘기는 중이거나 다시 넘긴 이벤트의 반송이면 true다. backend는 판정 없이 super에 맡긴다.
     pub(super) fn is_replayed(&self, event: &NSEvent) -> bool {
         if self.replaying.get() {
@@ -85,10 +99,12 @@ impl KeyReplay {
 
     /// 그 자리에서 정한 첫 누름. 반복이 이 결과를 따른다.
     pub(super) fn decide(&self, code: u16, pass: bool) {
+        (self.sink).native_decided(self.surface_id, u64::from(code), pass);
         self.hold.borrow_mut().decide(code, pass);
     }
 
     pub(super) fn forwarded(&self, id: u64, code: u16, held: HeldEvent) {
+        (self.sink).native_forwarded(id, self.surface_id, u64::from(code));
         if !self.hold.borrow_mut().forwarded(id, code, held) {
             tracing::warn!("webview: too many keys waiting for a result; dropped the oldest");
         }
@@ -100,6 +116,7 @@ impl KeyReplay {
 
     /// `keyUp:`을 붙잡았으면 true다.
     pub(super) fn release(&self, code: u16, held: HeldEvent) -> bool {
+        (self.sink).native_released(self.surface_id, u64::from(code));
         self.hold.borrow_mut().release(code, held).is_none()
     }
 

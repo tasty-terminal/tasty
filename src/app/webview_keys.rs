@@ -184,8 +184,9 @@ impl App {
         }
     }
 
-    /// 처리 결과를 키를 가져간 WebView에 알린다. Tasty가 처리하지 못한 키는 그 WebView에 다시 넣어
-    /// 엔진·페이지로 보낸다. 입력 게이트로 막은 키는 다시 넣지 않는다.
+    /// 처리 결과를 창의 누름 장부(`WebViewKeyBridge::forward_settled`, WebView 가 이미 사라졌어도)와 키를 가져간
+    /// WebView에 알린다. Tasty가 처리하지 못한 키는 그 WebView에 다시 넣어 엔진·페이지로 보낸다. 입력 게이트로 막은
+    /// 키는 다시 넣지 않는다.
     fn finish_forwarded_webview_key(
         &mut self,
         id: winit::window::WindowId,
@@ -193,13 +194,12 @@ impl App {
         key_id: u64,
         outcome: ForwardedKeyOutcome,
     ) {
-        if let Some(webview) = self
-            .view
-            .views
-            .get(&id)
-            .and_then(|w| w.as_main())
-            .and_then(|main| main.webviews.get(&surface_id))
-        {
+        let Some(main) = self.view.views.get(&id).and_then(|w| w.as_main()) else {
+            return;
+        };
+        main.webview_key_bridge
+            .forward_settled(key_id, outcome.resends_to_page());
+        if let Some(webview) = main.webviews.get(&surface_id) {
             webview.finish_forwarded_key(key_id, outcome.resends_to_page());
         }
     }

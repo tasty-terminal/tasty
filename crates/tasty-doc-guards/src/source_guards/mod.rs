@@ -652,6 +652,10 @@ mod stray_keys_live_in_the_press_book;
 #[cfg(test)]
 mod press_book_app_sites;
 
+/// host 가 가져간 키의 누름 장부 호출 자리(세 OS 페이지 입구의 누름 묶기, view 철거·문서 교체의 결과 정리).
+#[cfg(test)]
+mod host_key_press_sites;
+
 /// 보류 검사는 창 입력 맨 앞 한 자리다.
 #[cfg(test)]
 mod window_input_hold_order;

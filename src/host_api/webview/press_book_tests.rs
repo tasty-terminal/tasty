@@ -343,11 +343,10 @@ fn the_press_book_stays_bounded_over_a_long_sequence() {
             let refs = book.carries.iter().filter(|(_, p)| *p == Some(*id)).count();
             assert_eq!(press.carries as usize, refs, "운반 참조 수");
             assert!(press.open || refs > 0, "닫혔고 참조 없는 기록");
-            assert_eq!(
-                press.open,
-                book.open.get(&press.keycode) == Some(id),
-                "색인"
-            );
+            let Slot::Shared(keycode) = press.slot else {
+                panic!("Linux 누름은 창 단위 색인");
+            };
+            assert_eq!(press.open, book.open.get(&keycode) == Some(id), "색인");
         }
     }
 }
@@ -784,4 +783,108 @@ fn a_dropped_press_ends_when_the_server_shows_the_key_up() {
         StrayRoute::Window,
         "다음 누름"
     );
+}
+
+/// Windows·macOS 물리 키(장부 색인 값).
+const K: u64 = 0x1_0021;
+
+/// 반복 표시 없는 down 은 그 view 에서 같은 키의 열린 누름을 닫고 새 누름을 연다. 앞 누름은 결과가 올 때까지 기록이
+/// 남고, 그 결과는 새 누름의 결정을 바꾸지 않는다. 대조: 반복 표시 있는 down 은 새 누름을 열지 않고 열린 누름을 본다.
+#[test]
+fn book_native_new_down_supersedes_the_open_press() {
+    let mut book = PressBook::default();
+    let first = book.native_forwarded(1, B, K);
+    assert_eq!(book.native_open(B, K), Some((first, Decision::Pending(B))));
+    let second = book.native_decided(B, K, false);
+    assert_ne!(first, second);
+    assert_eq!(book.native_open(B, K), Some((second, Decision::Acted(B))));
+    assert_eq!(book.records(), 2, "앞 누름은 결과를 기다린다");
+    book.forward_settled(1, true);
+    assert_eq!(book.native_open(B, K), Some((second, Decision::Acted(B))));
+    assert_eq!(book.records(), 1, "결과가 온 닫힌 누름은 지운다");
+    assert_eq!(
+        book.native_released(B, K),
+        Some((second, Decision::Acted(B)))
+    );
+    assert_eq!(book.native_open(B, K), None);
+    assert_eq!(book.records(), 0);
+}
+
+/// host 결과가 결과를 기다리던 누름의 결정이 된다: 넘김은 `Page`, 처리는 `Acted`. 결과 전에 뗀 누름은 닫힌 채 결과를
+/// 받고 지워진다.
+#[test]
+fn book_native_results_become_the_decision() {
+    let mut book = PressBook::default();
+    let passed = book.native_forwarded(1, B, K);
+    let acted = book.native_forwarded(2, B, K + 1);
+    book.forward_settled(1, true);
+    book.forward_settled(2, false);
+    assert_eq!(book.native_open(B, K), Some((passed, Decision::Page(B))));
+    assert_eq!(
+        book.native_open(B, K + 1),
+        Some((acted, Decision::Acted(B)))
+    );
+    let released = book.native_forwarded(3, B, K + 2);
+    assert_eq!(
+        book.native_released(B, K + 2),
+        Some((released, Decision::Pending(B)))
+    );
+    assert_eq!(book.records(), 3, "결과를 기다리는 닫힌 누름");
+    book.forward_settled(3, true);
+    assert_eq!(book.records(), 2);
+    assert_eq!(book.forward_refs(), 0);
+}
+
+/// 색인은 처음 입구 view 마다 따로다. B 가 가져간 키를 C 에서 새로 눌러도 B 의 누름과 결과는 그대로이고, C 에는 C 의
+/// 누름이 열린다. 결과는 각 view 의 순서로 온다: C 의 결과가 먼저 와도 B 의 번호는 건너뛴 번호가 아니다. B 누름의 반복
+/// 표시 down 이 C 에 오면 C 에는 열린 누름이 없다(C 의 기존 판정).
+#[test]
+fn a_new_down_on_c_keeps_b_copy_and_order() {
+    let mut book = PressBook::default();
+    let on_b = book.native_forwarded(1, B, K);
+    assert_eq!(book.native_open(C, K), None, "C 에는 B 의 누름이 없다");
+    let on_c = book.native_forwarded(2, C, K);
+    book.forward_settled(2, false);
+    assert_eq!(book.native_open(B, K), Some((on_b, Decision::Pending(B))));
+    assert_eq!(book.forward_refs(), 1, "B 의 번호는 남는다");
+    book.forward_settled(1, true);
+    assert_eq!(book.native_open(B, K), Some((on_b, Decision::Page(B))));
+    assert_eq!(book.native_open(C, K), Some((on_c, Decision::Acted(C))));
+}
+
+/// 결과 없이 건너뛴 번호: 한 view 의 뒤 번호 결과가 오면 그보다 앞선 그 view 의 번호는 결과가 오지 않을 번호라 참조를
+/// 지운다. 그 누름의 결정은 그대로다(결과를 기다림). 다른 view 의 번호는 그대로다.
+#[test]
+fn a_later_result_ends_the_skipped_forwards_of_its_view() {
+    let mut book = PressBook::default();
+    let skipped = book.native_forwarded(1, B, K);
+    book.native_released(B, K);
+    book.native_forwarded(2, C, K);
+    book.native_forwarded(3, B, K + 1);
+    book.forward_settled(3, true);
+    assert_eq!(book.decision(skipped), None, "닫히고 참조가 없어 지움");
+    assert_eq!(book.forward_refs(), 1, "C 의 번호");
+    let open = book.native_forwarded(4, B, K);
+    book.native_forwarded(5, B, K + 2);
+    book.forward_settled(5, false);
+    assert_eq!(book.native_open(B, K), Some((open, Decision::Pending(B))));
+}
+
+/// view 철거(T19): 그 view 가 넘긴 번호의 참조를 지우고 그 view 의 열린 누름을 닫는다. 늦은 결과는 아무것도 바꾸지
+/// 않고, 같은 surface 의 새 view 는 빈 색인에서 시작한다. 다른 view 와 Linux 창 단위 누름은 그대로다.
+#[test]
+fn book_retired_view_drops_its_forwards_and_index() {
+    let mut book = PressBook::default();
+    book.native_forwarded(1, B, K);
+    let on_c = book.native_forwarded(2, C, K);
+    let shared = book.gtk_key(B, X, true, true).press.expect("누름");
+    book.forward_bound(3, B, Some(shared));
+    book.view_retired(B);
+    assert_eq!(book.forward_refs(), 1);
+    assert_eq!(book.native_open(B, K), None);
+    book.forward_settled(1, true);
+    assert_eq!(book.native_open(B, K), None, "늦은 결과");
+    assert_eq!(book.native_open(C, K), Some((on_c, Decision::Pending(C))));
+    assert_eq!(book.decision(shared), Some(Decision::Page(B)));
+    assert_eq!(book.records(), 2);
 }

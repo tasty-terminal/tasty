@@ -1,10 +1,15 @@
 //! 창 하나의 누름 장부. 물리 키 한 번의 누름부터 그 뗌까지(누름)마다 ID 를 주고, Linux X11 엇나간 키의 행선 결정,
-//! X 서버 키 상태 표본, 창으로 다시 보낸 키(운반)를 그 ID 로 기록한다. 같은 물리 키의 앞·뒤 누름, 다른 입구에 온
-//! 뗌, 운반이 서로의 기록을 덮지 않는다. 창의 모든 WebView 가 함께 쓴다. 계약: `docs/design/systems/webview.md`.
+//! X 서버 키 상태 표본, 창으로 다시 보낸 키(운반), host 가 가져간 키의 일련번호를 그 ID 로 기록한다. 같은 물리 키의
+//! 앞·뒤 누름, 다른 입구에 온 뗌, 운반, host 결과가 서로의 기록을 덮지 않는다. 창의 모든 WebView 가 함께 쓴다.
+//! 계약: `docs/design/systems/webview.md`.
 
+#[cfg(any(target_os = "linux", test))]
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+#[cfg(any(target_os = "linux", test))]
+use std::collections::VecDeque;
+use std::collections::{BTreeMap, HashMap};
 
+#[cfg(any(target_os = "linux", test))]
 use super::{KeyMap, StrayDecision, StrayRoute};
 
 /// 누름 ID. 장부 하나 안에서 단조 증가한다.
@@ -13,31 +18,77 @@ pub struct PressId(u64);
 
 /// 누름의 결정.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Decision {
+pub enum Decision {
     /// 창으로 다시 보냈다.
+    #[cfg(any(target_os = "linux", test))]
     Window,
     /// 그 surface 의 페이지가 받았다.
     Page(u32),
+    /// Windows·macOS: 그 surface 가 host 로 가져가 결과를 기다린다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    Pending(u32),
+    /// Windows·macOS: 그 surface 에서 Tasty 가 처리했다(그 자리의 소비, host 단축키 동작). 그 페이지는 반복을 받지
+    /// 않는다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    Acted(u32),
     /// 창으로 보내야 했지만 보내지 못했다. 그 누름의 남은 사건은 어느 입구에 와도 버린다.
+    #[cfg(any(target_os = "linux", test))]
     Dropped,
+}
+
+/// 누름이 열린 동안 차지하는 색인 칸.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Slot {
+    /// Linux: 창 하나의 X keycode. GTK 와 창 입구가 함께 본다.
+    #[cfg(any(target_os = "linux", test))]
+    Shared(u16),
+    /// Windows·macOS: 처음 입구 view(surface)와 그 view 의 물리 키. view 마다 따로 짝짓는다.
+    #[cfg(any(windows, target_os = "macos", test))]
+    View(u32, u64),
+}
+
+/// host 가 가져간 키 사건 한 건(일련번호)의 참조.
+#[derive(Debug, Clone, Copy)]
+struct Forward {
+    surface: u32,
+    /// 그 사건이 속한 누름. GTK 외부 합성은 누름 없이 사건 단위로만 적는다.
+    press: Option<PressId>,
 }
 
 /// 누름 하나의 기록.
 #[derive(Debug, Clone)]
 struct Press {
-    keycode: u16,
+    slot: Slot,
     open: bool,
     decision: Decision,
+    /// 이 누름을 가리키는 host 전달 번호 수. 결과가 오거나 그 view 가 사라질 때까지 기록을 남긴다.
+    forwards: u32,
     /// X 서버 키 상태가 이 키를 뗀 것으로 보인 첫 표본의 펌프 번호(그때까지 시작한 GTK 펌프 수).
+    #[cfg(any(target_os = "linux", test))]
     sampled: Option<u64>,
     /// 키 상태 조회가 실패한 첫 표본의 펌프 번호. `Window` 누름에만 붙는다.
+    #[cfg(any(target_os = "linux", test))]
     lookup_failed: Option<u64>,
     /// 이 누름을 가리키는 운반 표 항목 수.
+    #[cfg(any(target_os = "linux", test))]
     carries: u32,
     /// 창으로 보낼 GTK 뗌의 송신 결과를 기다린다. 결과가 나올 때까지 닫혀도 기록을 지우지 않는다([`PressBook::send_settled`]).
+    #[cfg(any(target_os = "linux", test))]
     sending: bool,
 }
 
+impl Press {
+    /// 닫힌 뒤에도 기록을 남겨야 하는지: 이 누름을 가리키는 host 전달·운반이 있거나 송신 결과를 기다린다.
+    fn referenced(&self) -> bool {
+        #[cfg(any(target_os = "linux", test))]
+        if self.carries > 0 || self.sending {
+            return true;
+        }
+        self.forwards > 0
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
 impl Press {
     /// 먼저 생긴 표시(성공 표본 또는 조회 실패)의 펌프 번호.
     fn mark(&self) -> Option<u64> {
@@ -52,7 +103,7 @@ impl Press {
         match self.decision {
             Decision::Window => self.mark(),
             Decision::Dropped => self.sampled,
-            Decision::Page(_) => None,
+            _ => None,
         }
     }
 
@@ -61,11 +112,12 @@ impl Press {
         match self.decision {
             Decision::Window => self.mark().is_none(),
             Decision::Dropped => self.sampled.is_none(),
-            Decision::Page(_) => false,
+            _ => false,
         }
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// 창 입구(winit 창)에 온 키 사건의 출처.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowOrigin {
@@ -79,6 +131,7 @@ pub(crate) enum WindowOrigin {
     Unknown,
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// 창 입구 사건의 효과.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowKey {
@@ -88,28 +141,34 @@ pub(crate) enum WindowKey {
     Swallow,
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// 운반 번호의 최상위 비트. X 자원 ID 는 위 3비트를 쓰지 않으므로 이 비트가 선 `subwindow` 는 운반 표지다.
 pub(crate) const CARRY_TAG: u32 = 0x8000_0000;
 
+#[cfg(any(target_os = "linux", test))]
 /// 운반 표의 크기 상한. 넘치면 가장 오래된 항목을 회수한다(도착하지 않는 운반: XIM 서버가 삼킨 키, 다른 창에 간
 /// 키).
 pub(crate) const CARRY_LIMIT: usize = 64;
 
+#[cfg(any(target_os = "linux", test))]
 thread_local! {
     /// 이 GUI 스레드에서 다음에 줄 운반 번호. 창마다 따로 세지 않아 다른 창에 도착한 번호를 그 창 표가 찾지 못한다.
     static NEXT_CARRY: Cell<u32> = const { Cell::new(0) };
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// 운반 번호의 표지(`subwindow` 값).
 pub(crate) fn carry_tag(number: u32) -> u32 {
     CARRY_TAG | number
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// `subwindow` 값이 운반 표지면 그 번호.
 pub(crate) fn carry_of_tag(subwindow: u32) -> Option<u32> {
     (subwindow & CARRY_TAG != 0).then_some(subwindow & !CARRY_TAG)
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// 운반 번호를 예약한다. 31비트를 다 썼으면 None 이고 그 운반은 송신 실패로 본다. 반납한 번호는 다시 쓰지 않는다.
 fn reserve_number() -> Option<u32> {
     NEXT_CARRY.with(|next| {
@@ -131,33 +190,53 @@ pub(crate) fn set_next_carry_number(n: u32) {
 pub(crate) struct PressBook {
     next_id: u64,
     presses: HashMap<PressId, Press>,
-    /// 물리 키(X keycode) → 그 키의 열린 실제 누름(최대 하나).
+    /// Linux: 물리 키(X keycode) → 그 키의 열린 실제 누름(최대 하나).
+    #[cfg(any(target_os = "linux", test))]
     open: HashMap<u16, PressId>,
+    /// Windows·macOS: (처음 입구 surface, 물리 키) → 그 view 에서 그 키의 열린 누름(최대 하나).
+    #[cfg(any(windows, target_os = "macos", test))]
+    views: HashMap<(u32, u64), PressId>,
+    /// host 가 가져간 키 사건의 일련번호 → 그 참조. 결과가 오거나(`forward_settled`) 그 view 가 사라질 때 지운다.
+    forwards: BTreeMap<u64, Forward>,
     /// 보낸 운반: 번호와 그 사건이 속한 누름(없으면 누름 없는 운반). 오래된 것이 앞이다.
+    #[cfg(any(target_os = "linux", test))]
     carries: VecDeque<(u32, Option<PressId>)>,
     /// 시작한 GTK 펌프 수.
+    #[cfg(any(target_os = "linux", test))]
     pumps_begun: u64,
     /// 끝난 GTK 펌프 가운데 마지막 것의 번호.
+    #[cfg(any(target_os = "linux", test))]
     pumps_done: u64,
     /// 진행 중인 GTK 펌프의 번호.
+    #[cfg(any(target_os = "linux", test))]
     pump_in_progress: Option<u64>,
 }
 
 impl PressBook {
-    fn open_press(&mut self, keycode: u16, decision: Decision) -> PressId {
+    fn open_press(&mut self, slot: Slot, decision: Decision) -> PressId {
         self.next_id += 1;
         let id = PressId(self.next_id);
         let press = Press {
-            keycode,
+            slot,
             open: true,
             decision,
+            forwards: 0,
+            #[cfg(any(target_os = "linux", test))]
             sampled: None,
+            #[cfg(any(target_os = "linux", test))]
             lookup_failed: None,
+            #[cfg(any(target_os = "linux", test))]
             carries: 0,
+            #[cfg(any(target_os = "linux", test))]
             sending: false,
         };
         self.presses.insert(id, press);
-        self.open.insert(keycode, id);
+        match slot {
+            #[cfg(any(target_os = "linux", test))]
+            Slot::Shared(keycode) => self.open.insert(keycode, id),
+            #[cfg(any(windows, target_os = "macos", test))]
+            Slot::View(surface, key) => self.views.insert((surface, key), id),
+        };
         id
     }
 
@@ -167,21 +246,188 @@ impl PressBook {
             return;
         };
         press.open = false;
-        if self.open.get(&press.keycode) == Some(&id) {
-            self.open.remove(&press.keycode);
+        match press.slot {
+            #[cfg(any(target_os = "linux", test))]
+            Slot::Shared(keycode) => {
+                if self.open.get(&keycode) == Some(&id) {
+                    self.open.remove(&keycode);
+                }
+            }
+            #[cfg(any(windows, target_os = "macos", test))]
+            Slot::View(surface, key) => {
+                if self.views.get(&(surface, key)) == Some(&id) {
+                    self.views.remove(&(surface, key));
+                }
+            }
         }
         self.collect(id);
     }
 
-    /// 닫혔고 참조가 없고 송신 결과를 기다리지 않는 기록을 지운다.
+    /// 닫혔고 참조가 없는 기록을 지운다.
     fn collect(&mut self, id: PressId) {
         if self
             .presses
             .get(&id)
-            .is_some_and(|p| !p.open && p.carries == 0 && !p.sending)
+            .is_some_and(|p| !p.open && !p.referenced())
         {
             self.presses.remove(&id);
         }
+    }
+
+    /// 그 누름의 결정.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn decision(&self, id: PressId) -> Option<Decision> {
+        self.presses.get(&id).map(|p| p.decision)
+    }
+
+    /// 페이지 입구 `surface` 가 그 누름(`press`)의 사건을 일련번호 `id` 로 host 에 넘겼다. 결과가 오거나 그 view 가
+    /// 사라질 때까지 그 누름의 기록을 남긴다. 누름 없는 사건(GTK 외부 합성)은 사건 단위로만 적는다.
+    pub(crate) fn forward_bound(&mut self, id: u64, surface: u32, press: Option<PressId>) {
+        let press = press.filter(|p| self.presses.contains_key(p));
+        if let Some(p) = press.and_then(|p| self.presses.get_mut(&p)) {
+            p.forwards += 1;
+        }
+        let forward = Forward { surface, press };
+        if let Some(old) = self.forwards.insert(id, forward) {
+            self.unref(old);
+        }
+    }
+
+    /// 참조 하나를 지우고, 그 누름이 닫혔고 다른 참조가 없으면 기록을 지운다.
+    fn unref(&mut self, forward: Forward) {
+        let Some(id) = forward.press else {
+            return;
+        };
+        if let Some(p) = self.presses.get_mut(&id) {
+            p.forwards -= 1;
+        }
+        self.collect(id);
+    }
+
+    /// 그 surface 의 번호 가운데 `keep` 이 거절한 참조를 지운다.
+    fn drop_forwards(&mut self, surface: u32, keep: impl Fn(u64) -> bool) {
+        let gone: Vec<u64> = (self.forwards.iter())
+            .filter(|(n, f)| f.surface == surface && !keep(**n))
+            .map(|(n, _)| *n)
+            .collect();
+        for n in gone {
+            if let Some(f) = self.forwards.remove(&n) {
+                self.unref(f);
+            }
+        }
+    }
+
+    /// 일련번호 `id` 의 host 결과가 나왔다(`pass` = Tasty 가 처리하지 않아 페이지로 넘김). 결과를 기다리던 누름이면
+    /// 그 결과가 결정이 된다(Windows·macOS `Pending` → `Page` 또는 `Acted`). Linux 누름은 GTK 판정이 정한 결정을
+    /// 그대로 두고 반복은 host 로 따로 간다. host 는 한 view 의 키를 가져간 순서대로 처리하므로 그 surface 의 더 앞
+    /// 번호는 결과가 오지 않을 번호라 참조를 함께 지운다.
+    pub(crate) fn forward_settled(
+        &mut self,
+        id: u64,
+        // Linux 누름은 결과로 결정을 바꾸지 않는다.
+        #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(unused_variables))]
+        pass: bool,
+    ) {
+        let Some(forward) = self.forwards.get(&id).copied() else {
+            return;
+        };
+        self.drop_forwards(forward.surface, |n| n >= id);
+        self.forwards.remove(&id);
+        #[cfg(any(windows, target_os = "macos", test))]
+        if let Some(p) = forward.press.and_then(|p| self.presses.get_mut(&p))
+            && let Decision::Pending(surface) = p.decision
+        {
+            p.decision = if pass {
+                Decision::Page(surface)
+            } else {
+                Decision::Acted(surface)
+            };
+        }
+        self.unref(forward);
+    }
+
+    /// 그 surface 의 view 가 사라졌다. 그 view 가 넘긴 번호의 참조를 지운다(대기열에서 지운 것, 꺼내 처리 중이라 결과가
+    /// 아직 오지 않은 것 모두. 늦은 결과는 참조가 없어 아무것도 바꾸지 않는다). Windows·macOS 는 그 view 의 열린
+    /// 누름을 닫는다(결정은 그대로). 같은 surface 의 새 view 는 빈 색인에서 시작한다. Linux 누름은 창 단위라 그대로다.
+    pub(crate) fn view_retired(&mut self, surface: u32) {
+        self.drop_forwards(surface, |_| false);
+        #[cfg(any(windows, target_os = "macos", test))]
+        {
+            let open: Vec<PressId> = (self.views.iter())
+                .filter(|((s, _), _)| *s == surface)
+                .map(|(_, id)| *id)
+                .collect();
+            for id in open {
+                self.close(id);
+            }
+        }
+    }
+
+    /// 남은 host 전달 참조 수.
+    #[cfg(test)]
+    pub(crate) fn forward_refs(&self) -> usize {
+        self.forwards.len()
+    }
+
+    /// 남은 기록 수(열린 누름, 운반 표·host 전달 번호가 가리키거나 송신 결과를 기다리는 닫힌 누름).
+    #[cfg(test)]
+    pub(crate) fn records(&self) -> usize {
+        self.presses.len()
+    }
+}
+
+/// Windows·macOS 페이지 입구. 색인은 처음 입구 view 마다 따로다.
+#[cfg(any(windows, target_os = "macos", test))]
+impl PressBook {
+    /// view `surface` 에서 그 물리 키의 반복 표시 없는 down: 열린 누름이 있으면 닫고(앞 뗌을 이 view 가 보지 못함) 새
+    /// 누름을 연다.
+    fn native_down(&mut self, surface: u32, key: u64, decision: Decision) -> PressId {
+        if let Some(old) = self.views.get(&(surface, key)).copied() {
+            self.close(old);
+        }
+        self.open_press(Slot::View(surface, key), decision)
+    }
+
+    /// 그 자리에서 정한 첫 누름(`pass` = 페이지로 넘김, 거짓 = Tasty 가 소비).
+    pub(crate) fn native_decided(&mut self, surface: u32, key: u64, pass: bool) -> PressId {
+        let decision = if pass {
+            Decision::Page(surface)
+        } else {
+            Decision::Acted(surface)
+        };
+        self.native_down(surface, key, decision)
+    }
+
+    /// host 가 일련번호 `id` 로 가져간 첫 누름. 결과가 올 때까지 `Pending` 이다.
+    pub(crate) fn native_forwarded(&mut self, id: u64, surface: u32, key: u64) -> PressId {
+        let press = self.native_down(surface, key, Decision::Pending(surface));
+        self.forward_bound(id, surface, Some(press));
+        press
+    }
+
+    /// view `surface` 에서 그 물리 키의 열린 누름과 그 결정.
+    fn native_open(&self, surface: u32, key: u64) -> Option<(PressId, Decision)> {
+        let id = self.views.get(&(surface, key)).copied()?;
+        Some((id, self.presses.get(&id)?.decision))
+    }
+
+    /// view `surface` 에서 그 물리 키의 뗌: 열린 누름을 닫고 그 누름과 결정을 돌려준다.
+    pub(crate) fn native_released(
+        &mut self,
+        surface: u32,
+        key: u64,
+    ) -> Option<(PressId, Decision)> {
+        let open = self.native_open(surface, key)?;
+        self.close(open.0);
+        Some(open)
+    }
+}
+
+/// Linux X11 엇나간 키와 창 입구. 색인은 창 하나에 물리 키마다 하나다.
+#[cfg(any(target_os = "linux", test))]
+impl PressBook {
+    fn open_shared(&mut self, keycode: u16, decision: Decision) -> PressId {
+        self.open_press(Slot::Shared(keycode), decision)
     }
 
     /// 표시 뒤 시작한 펌프가 아직 끝나지 않았는지.
@@ -235,7 +481,7 @@ impl PressBook {
                 StrayRoute::Window => Decision::Window,
                 _ => Decision::Page(surface_id),
             };
-            let id = self.open_press(keycode, decision);
+            let id = self.open_shared(keycode, decision);
             return StrayDecision {
                 route: fresh,
                 follows: false,
@@ -247,7 +493,7 @@ impl PressBook {
             Decision::Window => Some(StrayRoute::Window),
             Decision::Dropped => Some(StrayRoute::Drop),
             Decision::Page(sid) if sid == surface_id => Some(StrayRoute::Page),
-            Decision::Page(_) => None,
+            _ => None,
         };
         if follows.is_none() && press {
             let moved = match fresh {
@@ -288,11 +534,6 @@ impl PressBook {
         if let Some(press) = self.presses.get_mut(&id) {
             press.decision = Decision::Dropped;
         }
-    }
-
-    /// 그 누름의 결정.
-    pub(crate) fn decision(&self, id: PressId) -> Option<Decision> {
-        self.presses.get(&id).map(|p| p.decision)
     }
 
     /// 창 입구(winit 창)가 받은 키 사건을 그 누름에 귀속하고 효과를 정한다. 실제 누름은 그 키의 열린 누름의 반복이고
@@ -440,14 +681,9 @@ impl PressBook {
             self.close(id);
         }
     }
-
-    /// 남은 기록 수(열린 누름, 운반 표가 가리키거나 송신 결과를 기다리는 닫힌 누름).
-    #[cfg(test)]
-    pub(crate) fn records(&self) -> usize {
-        self.presses.len()
-    }
 }
 
+#[cfg(any(target_os = "linux", test))]
 /// 창 입구 사건의 효과: 버린 누름의 사건은 삼키고 나머지는 창 키 경로다.
 fn effect(decision: Decision) -> WindowKey {
     if decision == Decision::Dropped {

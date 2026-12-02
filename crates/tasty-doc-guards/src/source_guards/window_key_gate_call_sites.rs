@@ -317,10 +317,21 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
     let finish = squeeze(
         &fn_body(&src, "fn finish_forwarded_webview_key(").expect("finish_forwarded_webview_key"),
     );
-    at(
+    // 결과는 누름 장부에 먼저 적고(WebView 가 사라졌어도) 그 뒤 WebView 에 알린다.
+    let book = at(
+        &finish,
+        "main.webview_key_bridge.forward_settled(key_id,outcome.resends_to_page());",
+        "누름 장부 결과",
+    );
+    let resend = at(
         &finish,
         "webview.finish_forwarded_key(key_id,outcome.resends_to_page());",
         "재전송 판정",
+    );
+    assert!(book < resend, "누름 장부 결과가 WebView 결과보다 늦다");
+    assert!(
+        !finish[..book].contains("main.webviews.get("),
+        "누름 장부 결과가 WebView 조회 안에 있다"
     );
     let steps = squeeze(
         &fn_body(&src, "fn forwarded_gate_and_plugin_steps(")

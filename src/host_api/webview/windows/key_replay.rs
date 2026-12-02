@@ -17,6 +17,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -240,6 +241,11 @@ impl KeyId {
             vk: if scan == 0 { vk } else { 0 },
         }
     }
+
+    /// 누름 장부 색인의 물리 키 값.
+    fn book_key(self) -> u64 {
+        u64::from(self.scan) | u64::from(self.extended) << 32 | u64::from(self.vk) << 40
+    }
 }
 
 /// 붙잡은 원래 이벤트.
@@ -351,10 +357,12 @@ fn post(copy: MsgCopy, surface_id: u32) {
     }
 }
 
-/// WebView 하나의 붙잡은 키와 `AcceleratorKeyPressed` 반송 표지. GUI 스레드에서만 쓴다.
+/// WebView 하나의 붙잡은 키와 `AcceleratorKeyPressed` 반송 표지. GUI 스레드에서만 쓴다. 누름마다의 결정은 창의
+/// 누름 장부(`press_book`)에 적는다.
 pub(super) struct KeyReplay {
     surface_id: u32,
     target: ICoreWebView2,
+    sink: Rc<dyn WebViewKeySink>,
     hold: RefCell<KeyHold<KeyId, WinKey>>,
     echoes: RefCell<Echoes>,
     /// 키 메시지를 다시 보낸 창. 닫힐 때 그 창의 표지 목록을 지운다.
@@ -362,10 +370,15 @@ pub(super) struct KeyReplay {
 }
 
 impl KeyReplay {
-    pub(super) fn new(surface_id: u32, target: ICoreWebView2) -> Self {
+    pub(super) fn new(
+        surface_id: u32,
+        target: ICoreWebView2,
+        sink: Rc<dyn WebViewKeySink>,
+    ) -> Self {
         Self {
             surface_id,
             target,
+            sink,
             hold: RefCell::new(KeyHold::default()),
             echoes: RefCell::new(Echoes::default()),
             posted_windows: RefCell::new(Vec::new()),
@@ -374,10 +387,12 @@ impl KeyReplay {
 
     /// 그 자리에서 정한 첫 누름. 반복이 이 결과를 따른다.
     pub(super) fn decide(&self, key_id: KeyId, pass: bool) {
+        (self.sink).native_decided(self.surface_id, key_id.book_key(), pass);
         self.hold.borrow_mut().decide(key_id, pass);
     }
 
     pub(super) fn forwarded(&self, id: u64, key_id: KeyId, key: WinKey) {
+        (self.sink).native_forwarded(id, self.surface_id, key_id.book_key());
         if !self.hold.borrow_mut().forwarded(id, key_id, key) {
             tracing::warn!(
                 "WebView surface {}: too many keys waiting for a result; dropped the oldest",
@@ -392,6 +407,7 @@ impl KeyReplay {
 
     /// key-up을 붙잡았으면 true다.
     pub(super) fn release(&self, key_id: KeyId, key: WinKey) -> bool {
+        (self.sink).native_released(self.surface_id, key_id.book_key());
         self.hold.borrow_mut().release(key_id, key).is_none()
     }
 
@@ -847,5 +863,23 @@ mod tests {
         // scan code가 없는 합성 입력은 VK로 구분한다.
         assert_ne!(KeyId::new(0x41, 0, false), KeyId::new(0x42, 0, false));
         assert_eq!(KeyId::new(0x41, 0x1E, false), KeyId::new(0x61, 0x1E, false));
+    }
+
+    /// 누름 장부 색인 값은 물리 키를 그대로 가른다: 주 Enter·숫자패드 Enter, scan code 가 없는 합성 입력의 VK.
+    #[test]
+    fn book_keys_keep_physical_keys_apart() {
+        let keys = [
+            KeyId::new(0x0D, 0x1C, false),
+            KeyId::new(0x0D, 0x1C, true),
+            KeyId::new(0x41, 0, false),
+            KeyId::new(0x42, 0, false),
+            KeyId::new(0x41, 0x1E, false),
+        ];
+        let packed: std::collections::HashSet<u64> = keys.iter().map(|k| k.book_key()).collect();
+        assert_eq!(packed.len(), keys.len());
+        assert_eq!(
+            KeyId::new(0x41, 0x1E, false).book_key(),
+            KeyId::new(0x61, 0x1E, false).book_key()
+        );
     }
 }

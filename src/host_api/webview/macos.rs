@@ -587,13 +587,14 @@ impl KeyWebView {
         key_bridge: Rc<dyn WebViewKeySink>,
         click: Rc<ClickGesture>,
     ) -> Retained<Self> {
+        let replay = key_replay::KeyReplay::new(surface_id, key_bridge.clone());
         let this = Self::alloc(mtm).set_ivars(KeyWebViewIvars {
             surface_id,
             key_bridge,
             click,
             clip_holes: RefCell::new(Vec::new()),
             host_pointer: Cell::new(false),
-            replay: key_replay::KeyReplay::default(),
+            replay,
         });
         // SAFETY: WKWebView 의 지정 초기화자를 super 로 호출.
         unsafe { msg_send![super(this), initWithFrame: frame, configuration: config] }

@@ -319,6 +319,30 @@ pub trait WebViewKeySink {
         mods: ModifiersState,
     ) -> bool;
 
+    /// 페이지 입구가 그 누름(`press`)의 사건을 일련번호 `id` 로 host 에 넘겼다(`PressBook::forward_bound`). Linux GTK
+    /// 입구가 [`Self::forward_key`] 뒤에 부른다.
+    #[cfg(any(target_os = "linux", test))]
+    fn forward_bound(&self, id: u64, surface_id: u32, press: Option<super::press_book::PressId>);
+
+    /// Windows·macOS: 반복 표시 없는 key-down 을 그 자리에서 정했다(`pass` = 페이지로 넘김). 그 view 에서 그 물리 키의
+    /// 새 누름이다(`PressBook::native_decided`).
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_decided(&self, surface_id: u32, key: u64, pass: bool) -> super::press_book::PressId;
+
+    /// Windows·macOS: 반복 표시 없는 key-down 을 host 가 일련번호 `id` 로 가져갔다. 결과를 기다리는 새 누름이다
+    /// (`PressBook::native_forwarded`).
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_forwarded(&self, id: u64, surface_id: u32, key: u64) -> super::press_book::PressId;
+
+    /// Windows·macOS: 그 view 에서 그 물리 키의 key-up. 열린 누름을 닫고 그 누름과 결정을 돌려준다
+    /// (`PressBook::native_released`).
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_released(
+        &self,
+        surface_id: u32,
+        key: u64,
+    ) -> Option<(super::press_book::PressId, super::press_book::Decision)>;
+
     /// 그 WebView 의 실제 버튼 누름을 알린다(Linux `button-press-event`, macOS `mouseDown:`, Windows 버튼 메시지).
     /// 실제 모델 선택 변경은 host가 판단한다.
     fn note_press(&self, surface_id: u32);
@@ -412,9 +436,8 @@ pub struct WebViewKeyBridge {
     /// 획득 알림은 그 호출의 반향이라 대기열에 넣지 않는다.
     #[cfg(any(windows, target_os = "macos", test))]
     give_in_progress: std::cell::Cell<Option<u32>>,
-    /// Linux X11 엇나간 키의 창 단위 누름 장부(`press_book`).
-    #[cfg(any(target_os = "linux", test))]
-    stray: RefCell<super::press_book::PressBook>,
+    /// 창 단위 누름 장부(`press_book`): Linux X11 엇나간 키, 세 OS 의 host 가 가져간 키.
+    book: RefCell<super::press_book::PressBook>,
     /// 엇나간 키를 창으로 보내려고 X focus 를 부모 창으로 돌린 surface. 다음 프레임 동기화가 회수 기록에 옮긴다
     /// (`take_focus_returned`).
     #[cfg(any(target_os = "linux", test))]
@@ -504,15 +527,30 @@ impl WebViewKeyBridge {
     /// 그 surface 의 native view 가 사라졌다(지움, 또는 같은 surface 로 다시 만들기 전 지움). 그 view 가 낸 대기열
     /// 항목(누름 알림·전달 키)을 모두 지운다. 그 view 가 붙잡은 원래 키는 view 와 함께 사라지므로, 지운 항목의
     /// 결과는 어느 view 에도 가지 않는다. 같은 surface 의 새 view 는 빈 자리에서 시작한다.
+    /// 누름 장부는 그 view 가 넘긴 번호의 참조(대기열에서 지운 것과 꺼내 처리 중인 것)를 지우고, Windows·macOS 는 그
+    /// view 의 열린 누름을 닫는다(`PressBook::view_retired`, 결정은 그대로).
     pub fn retire_view(&self, surface_id: u32) {
         // 지운 view 의 붙잡은 키는 view 와 함께 사라지므로 끝낼 키 목록이 필요 없다.
-        let _ = self.retire_page(surface_id);
+        let _ = self.drain_surface(surface_id);
+        self.book.borrow_mut().view_retired(surface_id);
     }
 
     /// 그 surface 의 view 가 다른 문서로 바뀌었다(view 는 남는다, 유지한 HTTP 세션의 새 문서). 옛 문서에서 낸 대기열
     /// 항목(누름 알림·전달 키)을 모두 지우고, 지운 전달 키의 ID 를 돌려준다. 호출자는 그 키를 페이지로 다시 넣지 않고
-    /// 끝낸다. 이 호출 뒤에 같은 surface 가 낸 항목은 새 문서의 것이다.
+    /// 끝낸다(`finish_forwarded_key(id, false)`). 누름 장부에는 그 결과를 먼저 적는다(`PressBook::forward_settled`,
+    /// 처리됨): Windows·macOS 는 결과를 기다리던 누름이 처리된 누름이 되어 뒤 반복을 받지 않고, Linux 는 결정이 그대로다.
+    /// 이 호출 뒤에 같은 surface 가 낸 항목은 새 문서의 것이다.
     pub fn retire_page(&self, surface_id: u32) -> Vec<u64> {
+        let retired = self.drain_surface(surface_id);
+        let mut book = self.book.borrow_mut();
+        for &key in &retired {
+            book.forward_settled(key, false);
+        }
+        retired
+    }
+
+    /// 그 surface 가 낸 대기열 항목을 지우고 지운 전달 키의 ID 를 돌려준다.
+    fn drain_surface(&self, surface_id: u32) -> Vec<u64> {
         let mut retired = Vec::new();
         self.inputs.borrow_mut().retain(|input| {
             let (sid, key) = match input {
@@ -541,6 +579,18 @@ impl WebViewKeyBridge {
             presses.push((surface_id, kind));
         }
         presses
+    }
+
+    /// host 가 일련번호 `id` 의 키를 처리했다(`pass` = Tasty 가 처리하지 않아 페이지로 넘김). 그 키를 넘긴 WebView 에
+    /// 결과를 알리기 전에 누름 장부에 적는다(`PressBook::forward_settled`). WebView 가 이미 사라졌어도 부른다.
+    pub fn forward_settled(&self, id: u64, pass: bool) {
+        self.book.borrow_mut().forward_settled(id, pass);
+    }
+
+    /// 시험용: 누름 장부.
+    #[cfg(test)]
+    pub(crate) fn book(&self) -> std::cell::Ref<'_, super::press_book::PressBook> {
+        self.book.borrow()
     }
 
     /// 다음 키 일련번호를 꺼낸다.
@@ -592,7 +642,7 @@ impl WebViewKeyBridge {
         press: bool,
         origin: super::press_book::WindowOrigin,
     ) -> (super::press_book::WindowKey, bool) {
-        let effect = self.stray.borrow_mut().window_key(keycode, press, origin);
+        let effect = self.book.borrow_mut().window_key(keycode, press, origin);
         (effect, self.hold_ended())
     }
 
@@ -612,75 +662,75 @@ impl WebViewKeyBridge {
     /// 닫혔든, 서버 키 상태가 뗀 것으로 보인 뒤 시작한 GTK 펌프가 끝났든). 참이면 미룸을 끝내고, 호출자가 다음 동기화를 예약한다.
     #[cfg(any(target_os = "linux", test))]
     pub fn hold_ended(&self) -> bool {
-        !self.stray.borrow().holds_window_key() && self.give_held.replace(false)
+        !self.book.borrow().holds_window_key() && self.give_held.replace(false)
     }
 
     /// 창으로 보낸 열린 누름에 X 서버의 키 상태 표본을 표시한다(`PressBook::sample`). `None` 은 조회 실패이고, 그
     /// 누름을 모두 표시하고, 그 뒤 시작한 GTK 펌프가 끝날 때까지 미룬다.
     #[cfg(any(target_os = "linux", test))]
     pub fn settle_window_keys(&self, map: Option<crate::webview::KeyMap>) {
-        self.stray.borrow_mut().sample(map.as_ref());
+        self.book.borrow_mut().sample(map.as_ref());
     }
 
     /// 창으로 다시 보낸 열린 누름 가운데 눌린 것으로 세는 것이 있는지(`PressBook::holds_window_key`). 물리 눌림을
     /// 묻지 않고 장부로 센다: 표본 표시가 없는 누름, 그리고 표시한 뒤 시작한 GTK 펌프가 아직 끝나지 않은 누름.
     #[cfg(any(target_os = "linux", test))]
     pub fn window_key_held(&self) -> bool {
-        self.stray.borrow().holds_window_key()
+        self.book.borrow().holds_window_key()
     }
 
     /// 표본 표시가 있는 창 누름이 그 뒤 시작할 GTK 펌프를 기다리는지(`PressBook::awaits_gtk_pump`). 그러면 펌프가
     /// 시작할 때 GDK 연결을 서버와 맞춘다.
     #[cfg(target_os = "linux")]
     pub fn awaits_gtk_pump(&self) -> bool {
-        self.stray.borrow().awaits_gtk_pump()
+        self.book.borrow().awaits_gtk_pump()
     }
 
     /// GTK 펌프(서버와 맞춘 GDK 대기 사건을 모두 처리하는 한 번)를 시작한다(`PressBook::begin_gtk_pump`).
     #[cfg(any(target_os = "linux", test))]
     pub fn begin_gtk_pump(&self) {
-        self.stray.borrow_mut().begin_gtk_pump();
+        self.book.borrow_mut().begin_gtk_pump();
     }
 
     /// 시작한 GTK 펌프가 끝났다(`PressBook::end_gtk_pump`).
     #[cfg(any(target_os = "linux", test))]
     pub fn end_gtk_pump(&self) {
-        self.stray.borrow_mut().end_gtk_pump();
+        self.book.borrow_mut().end_gtk_pump();
     }
 
     /// 창이 OS 키 소유를 잃었다(창 소유 표본 `NotOwned`). 열린 누름을 모두 닫는다. 미룬 주기는 `hold_ended` 가 끝낸다.
     #[cfg(any(target_os = "linux", test))]
     pub fn clear_stray_keys(&self) {
-        self.stray.borrow_mut().owner_lost();
+        self.book.borrow_mut().owner_lost();
     }
 
     /// 창의 마지막 WebView 가 사라졌다. 키 상태를 물을 곳도 폴링도 없어 열린 누름을 모두 닫는다
     /// (`PressBook::owner_lost`). 그 뒤 창 키 사건은 창 키 경로로 간다.
     #[cfg(any(target_os = "linux", test))]
     pub fn webviews_gone(&self) {
-        self.stray.borrow_mut().owner_lost();
+        self.book.borrow_mut().owner_lost();
     }
 
     /// GTK 펌프 앞: 표본을 기다리는 열린 누름이 있으면 X 서버의 키 상태(`key_map`, `None` 은 조회 실패)를 한 번
     /// 표시한다(`PressBook::sample`). 보내지 못한 누름은 이 표본으로 끝난다.
     #[cfg(any(target_os = "linux", test))]
     pub fn sample_before_pump(&self, key_map: impl FnOnce() -> Option<crate::webview::KeyMap>) {
-        if self.stray.borrow().needs_sample() {
+        if self.book.borrow().needs_sample() {
             let map = key_map();
-            self.stray.borrow_mut().sample(map.as_ref());
+            self.book.borrow_mut().sample(map.as_ref());
         }
     }
 
     /// 누름 장부에 남은 기록 수(`PressBook::records`).
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(crate) fn stray_records(&self) -> usize {
-        self.stray.borrow().records()
+        self.book.borrow().records()
     }
 
     /// 엇나간 키 장부가 폴링을 이어 가야 하는지(`PressBook::wakes`).
     #[cfg(any(target_os = "linux", test))]
     pub fn stray_wakes(&self) -> bool {
-        self.stray.borrow().wakes()
+        self.book.borrow().wakes()
     }
 
     /// 엇나간 키를 보내려고 X focus 를 부모 창으로 돌린 surface 들을 꺼낸다.
@@ -861,6 +911,30 @@ impl WebViewKeySink for WebViewKeyBridge {
         self.push_press(surface_id, PressKind::Click);
     }
 
+    #[cfg(any(target_os = "linux", test))]
+    fn forward_bound(&self, id: u64, surface_id: u32, press: Option<super::press_book::PressId>) {
+        (self.book.borrow_mut()).forward_bound(id, surface_id, press);
+    }
+
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_decided(&self, surface_id: u32, key: u64, pass: bool) -> super::press_book::PressId {
+        self.book.borrow_mut().native_decided(surface_id, key, pass)
+    }
+
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_forwarded(&self, id: u64, surface_id: u32, key: u64) -> super::press_book::PressId {
+        self.book.borrow_mut().native_forwarded(id, surface_id, key)
+    }
+
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn native_released(
+        &self,
+        surface_id: u32,
+        key: u64,
+    ) -> Option<(super::press_book::PressId, super::press_book::Decision)> {
+        self.book.borrow_mut().native_released(surface_id, key)
+    }
+
     #[cfg(any(windows, target_os = "macos", test))]
     fn note_focus(&self, surface_id: u32) {
         if self.give_in_progress.get() == Some(surface_id) {
@@ -878,29 +952,29 @@ impl WebViewKeySink for WebViewKeyBridge {
     #[cfg(any(target_os = "linux", test))]
     fn stray_decision(&self, surface_id: u32, keycode: u16, press: bool) -> super::StrayDecision {
         let routes_to_page = !self.input_blocked(surface_id);
-        self.stray
+        self.book
             .borrow_mut()
             .gtk_key(surface_id, keycode, press, routes_to_page)
     }
 
     #[cfg(any(target_os = "linux", test))]
     fn note_stray_dropped(&self, press: super::press_book::PressId) {
-        self.stray.borrow_mut().drop_press(press);
+        self.book.borrow_mut().drop_press(press);
     }
 
     #[cfg(target_os = "linux")]
     fn stray_settled(&self, press: super::press_book::PressId) {
-        self.stray.borrow_mut().send_settled(press);
+        self.book.borrow_mut().send_settled(press);
     }
 
     #[cfg(target_os = "linux")]
     fn reserve_carry(&self, press: Option<super::press_book::PressId>) -> Option<u32> {
-        self.stray.borrow().reserve_carry(press)
+        self.book.borrow().reserve_carry(press)
     }
 
     #[cfg(target_os = "linux")]
     fn carry_sent(&self, number: u32, press: Option<super::press_book::PressId>, sent: bool) {
-        self.stray.borrow_mut().carry_sent(number, press, sent);
+        self.book.borrow_mut().carry_sent(number, press, sent);
     }
 
     #[cfg(any(target_os = "linux", test))]
@@ -908,6 +982,10 @@ impl WebViewKeySink for WebViewKeyBridge {
         self.focus_returned.borrow_mut().push(surface_id);
     }
 }
+
+#[cfg(test)]
+#[path = "forward_press_tests.rs"]
+mod forward_press_tests;
 
 #[cfg(test)]
 #[path = "native_order_tests.rs"]

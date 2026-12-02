@@ -6,8 +6,8 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use webkit2gtk::WebView;
 
-use super::super::StrayRoute;
 use super::super::keys::WebViewKeySink;
+use super::super::{StrayDecision, StrayRoute};
 use super::key_replay::KeyReplay;
 use super::stray_send::{self, KeyFields, X11KeyOps};
 use super::{edit, selection};
@@ -37,10 +37,10 @@ pub(super) fn connect(
         }
         key_replay.note_judged(ev);
         // 키 쥘 곳이 아닌 이 페이지가 받은 키는 수식키·편집·host 판정 전에 창으로 보낸다.
-        if let Some(propagation) = route_stray(&*bridge, surface_id, stray_ops.as_deref(), ev, true)
-        {
-            return propagation;
-        }
+        let page = match route_stray(&*bridge, surface_id, stray_ops.as_deref(), ev, true) {
+            Ok(page) => page,
+            Err(propagation) => return propagation,
+        };
         // 이 press 신호에는 repeat 플래그가 없어 반복 입력도 host로 전달한다.
         if ev.is_modifier() {
             return gtk::glib::Propagation::Proceed;
@@ -78,6 +78,8 @@ pub(super) fn connect(
             selection::unclaim(wv, arm_key);
         }
         if let Some(id) = bridge.forward_key(surface_id, key, physical, mods) {
+            // 가져간 사건을 그 누름에 묶는다. 이미 합성된 GDK 사건은 누름 없이 사건 단위로 적는다.
+            bridge.forward_bound(id, surface_id, page.and_then(|d| d.press));
             key_replay.note_forwarded(id, ev);
             gtk::glib::Propagation::Stop
         } else {
@@ -93,12 +95,14 @@ pub(super) fn connect(
             ev,
             false,
         )
+        .err()
         .unwrap_or(gtk::glib::Propagation::Proceed)
     });
 }
 
 /// 이 페이지가 받은 키 사건의 행선을 다리에 묻고(`WebViewKeySink::stray_decision`), 창으로 갈 키는 운반 표지를 달아
-/// 부모 창에 다시 보낸다(`stray_send::carry_to_parent`). 페이지가 처리할 키면 None 이다. 이미 합성된 GDK 사건은 다시 보내지 않고 페이지 경로에 둔다. 보내지 못한
+/// 부모 창에 다시 보낸다(`stray_send::carry_to_parent`). 페이지가 처리할 키면 `Ok` 와 그 판정이다(이미 합성된 GDK 사건은
+/// 판정 없이 `Ok(None)`, 다시 보내지 않고 페이지 경로에 둔다). 그 밖에는 `Err` 와 GTK 전파 값이다. 보내지 못한
 /// 새 누름은 버리고 그 반복·뗌도 버리게 한다. 창 결정을 따른 누름(반복)을 보내지 못하면 그 사건만 버린다. X focus 를 돌린 창의 surface 는 송신 결과와 따로 적는다(`stray_send::settle`).
 fn route_stray(
     bridge: &dyn WebViewKeySink,
@@ -106,14 +110,14 @@ fn route_stray(
     ops: Option<&X11KeyOps>,
     ev: &gtk::gdk::EventKey,
     press: bool,
-) -> Option<gtk::glib::Propagation> {
+) -> Result<Option<StrayDecision>, gtk::glib::Propagation> {
     if ev.is_send_event() {
-        return None;
+        return Ok(None);
     }
     let keycode = ev.hardware_keycode();
     let decision = bridge.stray_decision(surface_id, keycode, press);
     match decision.route {
-        StrayRoute::Page => return None,
+        StrayRoute::Page => return Ok(Some(decision)),
         StrayRoute::Drop => {}
         StrayRoute::Window => {
             let fields = KeyFields {
@@ -138,5 +142,5 @@ fn route_stray(
             stray_send::settle_with_page_windows(bridge, decision, press, resend);
         }
     }
-    Some(gtk::glib::Propagation::Stop)
+    Err(gtk::glib::Propagation::Stop)
 }

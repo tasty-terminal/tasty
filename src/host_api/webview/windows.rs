@@ -866,7 +866,11 @@ impl PlatformWebView {
                 .add_ProcessFailed(&h_failed, &mut tok_failed)
                 .map_err(|e| transient(format!("add_ProcessFailed failed: {e}")))?;
 
-            let key_replay = Rc::new(key_replay::KeyReplay::new(surface_id, webview.clone()));
+            let key_replay = Rc::new(key_replay::KeyReplay::new(
+                surface_id,
+                webview.clone(),
+                key_bridge.clone(),
+            ));
             let h_key = key_replay::accelerator_key_handler(
                 key_bridge.clone(),
                 webview.clone(),
