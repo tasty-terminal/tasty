@@ -170,11 +170,12 @@ fn forwarded_webview_keys_are_consumed_through_the_consumer_loop() {
         "창마다 소비 루프",
     );
     let consume = squeeze(&fn_body(&src, "fn consume_native_inputs(").expect("consume"));
-    // 사본 상한으로 버린 키는 처리 콜백 없이 사본만 지운다(결과 알림은 붙잡은 key-up 을 낸다).
+    // 사본 상한으로 버린 키는 처리 콜백 없이, 처리하는 동안 밀려난 키는 처리 뒤 결과 대신 사본만 지운다(결과 알림은
+    // 붙잡은 key-up 을 낸다).
     at(
         &consume,
-        "ifconsumer.forward_blocked(id,key_id){consumer.discard(id,surface_id,key_id);continue;}letoutcome=dispatch_and_apply(consumer,id,ev);consumer.finish(id,surface_id,key_id,outcome);",
-        "전달 키: 막힌 키는 버림, 나머지는 처리·적용 뒤 결과 알림",
+        "ifconsumer.forward_blocked(id,key_id){consumer.discard(id,surface_id,key_id);continue;}letoutcome=dispatch_and_apply(consumer,id,ev);ifconsumer.forward_blocked(id,key_id){consumer.discard(id,surface_id,key_id);}else{consumer.finish(id,surface_id,key_id,outcome);}",
+        "전달 키: 막힌 키는 버림, 나머지는 처리·적용 뒤 처리 중 막혔으면 버림, 아니면 결과 알림",
     );
     let one = squeeze(&fn_body(&src, "fn dispatch_and_apply(").expect("dispatch_and_apply"));
     assert_eq!(

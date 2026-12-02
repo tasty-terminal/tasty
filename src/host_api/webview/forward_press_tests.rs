@@ -137,13 +137,34 @@ fn windows_repeat_on_another_view_stays_unknown() {
     assert_eq!(bridge.native_open(B, K), Some((on_b, Decision::Page(B))));
 }
 
-/// host 가 가져간 키를 다리 대기열 순서로 소비하는 대역. 처리 콜백은 수만 세고, 결과·버림은 다리의 장부와 view 의
-/// 붙잡은 사본(`KeyHold`)에 알린다. 소비 루프는 제품 함수(`consume_native_inputs`)다.
+/// host 가 가져간 키를 다리 대기열 순서로 소비하는 대역. 처리 콜백은 번호만 적고, 결과·버림은 다리의 장부와 view 의
+/// 붙잡은 사본(`KeyHold`)에 알린다. 소비 루프는 제품 함수(`consume_native_inputs`)다. `nested` 번호를 처리하는
+/// 콜백 안에서는 view B 가 키 K+1 을 새로 가져간다(사본 상한이 차 있으면 앞 사본이 밀려난다).
 struct Consume<'a> {
     bridge: &'a WebViewKeyBridge,
     hold: &'a mut crate::host_api::webview::key_hold::KeyHold<&'static str>,
     dispatched: Vec<u64>,
+    finished: Vec<u64>,
+    discarded: Vec<u64>,
     released: Vec<&'static str>,
+    nested: Option<u64>,
+}
+
+impl<'a> Consume<'a> {
+    fn new(
+        bridge: &'a WebViewKeyBridge,
+        hold: &'a mut crate::host_api::webview::key_hold::KeyHold<&'static str>,
+    ) -> Self {
+        Self {
+            bridge,
+            hold,
+            dispatched: Vec::new(),
+            finished: Vec::new(),
+            discarded: Vec::new(),
+            released: Vec::new(),
+            nested: None,
+        }
+    }
 }
 
 impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
@@ -153,6 +174,13 @@ impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
         ev: crate::webview::WebViewKeyEvent,
     ) -> crate::app::webview_keys::ForwardedKeyOutcome {
         self.dispatched.push(ev.id);
+        if self.nested == Some(ev.id) {
+            let id = forward(self.bridge, B);
+            let press = self.bridge.native_forwarded(id, B, K + 1);
+            if let Some(evicted) = self.hold.forwarded(id, press, "nested down") {
+                self.bridge.copy_evicted(evicted);
+            }
+        }
         crate::app::webview_keys::ForwardedKeyOutcome::Handled
     }
 
@@ -165,6 +193,7 @@ impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
         key_id: u64,
         outcome: crate::app::webview_keys::ForwardedKeyOutcome,
     ) {
+        self.finished.push(key_id);
         let pass = outcome == crate::app::webview_keys::ForwardedKeyOutcome::NotHandled;
         self.bridge.forward_settled(key_id, pass);
         if let Some(settled) = self.hold.finish(key_id, pass) {
@@ -177,6 +206,7 @@ impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
     }
 
     fn discard(&mut self, _id: winit::window::WindowId, _surface_id: u32, key_id: u64) {
+        self.discarded.push(key_id);
         self.bridge.forward_discarded(key_id);
         self.hold.discard(key_id);
     }
@@ -228,12 +258,7 @@ fn an_evicted_forward_never_runs_its_host_action() {
         }
         let closed = bridge.native_released(B, K);
         let a_up = hold.release(closed, "a up");
-        let mut consume = Consume {
-            bridge: &bridge,
-            hold: &mut hold,
-            dispatched: Vec::new(),
-            released: Vec::new(),
-        };
+        let mut consume = Consume::new(&bridge, &mut hold);
         crate::app::webview_keys::consume_native_inputs(
             &mut consume,
             winit::window::WindowId::from(1),
@@ -283,6 +308,38 @@ fn a_copy_less_serial_never_decides_its_press() {
     }
 }
 
+/// Given 사본 상한 1인 view B 가 키 A 를 가져갔다, When A 를 처리하는 콜백 안에서 B 가 다른 키를 가져가 A 의 사본이
+/// 밀려난다, Then 이미 실행한 A 의 처리는 그대로 두고(콜백 1번) A 는 결과 대신 버림으로 끝나며(결과 통지 0, 버림 1),
+/// 콜백 안에서 온 키는 A 뒤에 처리한다. 대조: 상한 2 에서는 A 도 결과로 끝난다.
+#[test]
+fn a_forward_evicted_during_its_callback_ends_as_discarded() {
+    for evict in [true, false] {
+        let bridge = bridge();
+        let limit = if evict { 1 } else { 2 };
+        let mut hold = crate::host_api::webview::key_hold::KeyHold::with_limit(limit);
+        let a = forward(&bridge, B);
+        let press_a = bridge.native_forwarded(a, B, K);
+        assert_eq!(hold.forwarded(a, press_a, "a down"), None);
+        let mut consume = Consume::new(&bridge, &mut hold);
+        consume.nested = Some(a);
+        crate::app::webview_keys::consume_native_inputs(
+            &mut consume,
+            winit::window::WindowId::from(1),
+        );
+        assert_eq!(consume.dispatched.len(), 2, "콜백은 키마다 한 번");
+        assert_eq!(consume.dispatched[0], a, "A 다음에 콜백 안에서 온 키");
+        let nested = consume.dispatched[1];
+        if evict {
+            assert_eq!(consume.finished, vec![nested], "밀려난 A 의 결과 통지 0");
+            assert_eq!(consume.discarded, vec![a], "A 는 버림 1");
+        } else {
+            assert_eq!(consume.finished, vec![a, nested]);
+            assert!(consume.discarded.is_empty());
+        }
+        assert_eq!(bridge.book().forward_refs(), 0);
+    }
+}
+
 /// Given 결과를 기다리는 사본에 key-up 이 붙잡혀 있는데 장부가 그 번호를 막았다(사건 단위 퇴출), When 대기열을 소비한다,
 /// Then 처리 콜백 없이 버림으로 끝나 붙잡은 key-up 이 나가지 않는다. 대조: 막히지 않은 번호는 처리 뒤 결과로 key-up 을 낸다.
 #[test]
@@ -303,12 +360,7 @@ fn a_blocked_forward_is_discarded_without_its_held_release() {
             bridge.forward_bound(id, B, None, false);
             bridge.copy_evicted(id);
         }
-        let mut consume = Consume {
-            bridge: &bridge,
-            hold: &mut hold,
-            dispatched: Vec::new(),
-            released: Vec::new(),
-        };
+        let mut consume = Consume::new(&bridge, &mut hold);
         crate::app::webview_keys::consume_native_inputs(
             &mut consume,
             winit::window::WindowId::from(1),

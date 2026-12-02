@@ -509,7 +509,7 @@ pub(crate) trait NativeInputConsumer: ForwardedKeyConsumer {
 
 /// 한 창의 native 입력을 도착 순서대로 소비한다. 누름은 전이와 게시를, 전달 키는 그 자리에서 키마다 처리 → 포커스
 /// 열기 적용(winit 키와 같은 조기 적용, 그 키가 포커스를 주는 팝업을 열었으면 다음 키는 그 팝업의 게이트로 판정한다)
-/// → 결과 알림을 받는다.
+/// → 결과 알림을 받는다. 사본 상한에 밀려 막힌 키는 처리하지 않고 버리고, 처리하는 동안 막힌 키는 결과 대신 버린다.
 pub(crate) fn consume_native_inputs(
     consumer: &mut impl NativeInputConsumer,
     id: winit::window::WindowId,
@@ -531,7 +531,12 @@ pub(crate) fn consume_native_inputs(
                     continue;
                 }
                 let outcome = dispatch_and_apply(consumer, id, ev);
-                consumer.finish(id, surface_id, key_id, outcome);
+                // 처리하는 동안 그 키의 사본이 밀려났으면 이미 실행한 효과는 두고 결과 대신 버림으로 끝낸다.
+                if consumer.forward_blocked(id, key_id) {
+                    consumer.discard(id, surface_id, key_id);
+                } else {
+                    consumer.finish(id, surface_id, key_id, outcome);
+                }
             }
         }
     }
