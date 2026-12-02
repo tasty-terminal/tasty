@@ -24,7 +24,7 @@ fn pos(body: &str, needle: &str, what: &str) -> usize {
 /// (`retire_view`), 유지한 HTTP 세션이 새 문서로 바뀐 자리는 새 binding 을 적기 전에 옛 문서 항목을 지운다
 /// (`retire_page`). 세 자리 모두 그 surface 의 OS 키 포커스 주기 기록을 다시 연다(`KeyFocusGive::forget`). 제품에서
 /// `view.webviews` 를 지우는 자리는 이 두 곳뿐이다(맞지 않은 view 는 `key_release::drop_stale_views`, 닫힌 surface 의 view 는
-/// `key_release::retain_webview_state` 가 지운다).
+/// `key_release::retain_webview_state` 가 `key_release::retire_rejected_webviews` 로 지운다).
 /// 명시적 새로고침으로 다시 만들 view 는 맞지 않은 view 로 보내 같은 자리에서 지운다.
 #[test]
 fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
@@ -76,15 +76,27 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
     let retain = body_of(release, "pub(super) fn retain_webview_state(");
     pos(
         &retain,
-        "view.webviews.retain(|&sid,_|keep(sid));forsidindropped{view.webview_key_bridge.retire_view(sid);view.state.webview_key_give.forget(sid);}",
+        "retire_rejected_webviews(&mutview.webviews,&view.webview_key_bridge,&mutview.state.webview_key_give,&keep,);",
+        "닫힌 surface 의 view 지움",
+    );
+    let rejected = body_of(release, "pub(crate) fn retire_rejected_webviews<");
+    pos(
+        &rejected,
+        "webviews.retain(|&sid,_|keep(sid));for&sidin&dropped{bridge.retire_view(sid);give.forget(sid);}",
         "지운 view 의 항목 지움",
     );
     let removals: usize = [rel, release]
         .iter()
         .map(|file| {
-            let src = std::fs::read_to_string(repo_root().join(file)).expect(file);
+            let src: String =
+                strip_comments(&std::fs::read_to_string(repo_root().join(file)).expect(file))
+                    .split_whitespace()
+                    .collect();
             src.matches("view.webviews.remove(").count()
                 + src.matches("view.webviews.retain(").count()
+                + src
+                    .matches("retire_rejected_webviews(&mutview.webviews,")
+                    .count()
         })
         .sum();
     assert_eq!(removals, 1, "WebView 를 지우는 새 자리가 생겼다");

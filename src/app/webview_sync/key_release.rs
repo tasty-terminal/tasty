@@ -232,17 +232,17 @@ pub(crate) fn drop_stale_views<W>(
     webviews: &mut std::collections::HashMap<u32, W>,
     stale: &[u32],
 ) {
+    #[cfg(any(target_os = "linux", test))]
+    let had_views = !webviews.is_empty();
     for &sid in stale {
         let view = webviews.remove(&sid);
-        #[cfg(any(target_os = "linux", test))]
-        let last = view.is_some() && webviews.is_empty();
         publish_before_gtk_pump(state, core, bridge, bound, || drop(view));
         bridge.retire_view(sid);
         state.webview_key_give.forget(sid);
-        #[cfg(any(target_os = "linux", test))]
-        if last {
-            bridge.webviews_gone();
-        }
+    }
+    #[cfg(any(target_os = "linux", test))]
+    if had_views && webviews.is_empty() {
+        bridge.webviews_gone();
     }
 }
 
