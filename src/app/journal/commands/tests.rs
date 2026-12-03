@@ -1,5 +1,6 @@
 mod group_failure;
 mod metadata_pipeline;
+mod object_lifecycle;
 
 use super::*;
 use crate::app::journal::stall_budget::StallBudget;
