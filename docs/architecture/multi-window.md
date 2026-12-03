@@ -60,7 +60,7 @@ App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_r
 - **retiring**: 창과 분리됐지만 저장·확정 retirement·실제 자원 회수가 남은 owner. Discard/Preserve 이후 Releasing 상태에서도 같은 retiring 루트에 남는다.
 - **unreturned**: 회수가 끝난 세션에서 꺼낸, 원 standalone 등록으로 돌아가지 못한 채택 프로세스를 App이 끝날 때까지 드는 루트. engine을 소유하지 않아 workspace 자식이 없고, 회수가 끝난 engine id는 어느 루트도 가리키지 않는다.
 
-한 engine은 창·parked·pending·retiring 루트 중 정확히 하나에 속한다. 전체 owner 순회(`all_sessions`)는 retiring까지 포함하고, engine id 발급 순서라 세션이 루트 사이를 옮겨도 순서가 바뀌지 않는다. 창 전이는 세션을 루트 사이로 옮긴다.
+한 engine은 창·parked·pending·retiring 루트 중 정확히 하나에 속한다. 전체 owner 순회(`all_sessions`)는 retiring까지 포함하고, 세션이 루트 사이를 옮겨도 순서가 바뀌지 않는다. 포커스된 창이 없을 때 플러그인 실패 알림은 창 engine을 먼저 고른다(`window_first_session_mut`). 창 전이는 세션을 루트 사이로 옮긴다.
 
 `EngineSession`은 `CoreState`와 `LiveDomainState`·`EngineRuntime`, engine별 `HookRuntimeState`·`TaskScope`·`ObserverRouter`·`RemoteState`를 직접 소유한다.
 `EngineRuntime`에는 Terminal/Pty 쌍의 단일 TerminalStore, child terminal 관계와 GUI의 readonly Terminal 사본이 있다.

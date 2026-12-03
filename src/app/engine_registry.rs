@@ -364,6 +364,22 @@ impl EngineRegistry {
         sessions.into_iter()
     }
 
+    /// 창 세션을 먼저 고른 첫 세션. 루트 종류 순서(창 → parked → 임시 → retiring)이고, 같은 종류
+    /// 안에서는 발급 순서다. 포커스된 창이 없을 때 플러그인 실패 알림을 받을 engine을 고른다.
+    pub(crate) fn window_first_session_mut(&mut self) -> Option<&mut EngineSession> {
+        let rank = |root: RootId| match root {
+            RootId::Window(_) => 0,
+            RootId::Parked(_) => 1,
+            RootId::Pending(_) => 2,
+            RootId::Retiring(_) | RootId::Unreturned => 3,
+        };
+        let (_, id) = self
+            .roots()
+            .filter_map(|(root, session)| Some((rank(root), session?.id)))
+            .min()?;
+        self.session_mut(id)
+    }
+
     pub(crate) fn journal_binding(
         &self,
         id: EngineId,
@@ -823,23 +839,57 @@ mod tests {
         });
     }
 
-    /// 세션 순회 순서는 engine id 발급 순서이고, 세션이 루트 사이를 옮겨도 바뀌지 않는다.
+    /// 세션이 루트 사이를 옮겨도 남은 세션끼리의 순회 순서는 바뀌지 않는다. 공유·가변 순회 순서는 같다.
     #[test]
-    fn all_sessions_keep_issue_order_across_transitions() {
+    fn all_sessions_order_survives_transitions() {
+        let before = std::cell::RefCell::new(Vec::<EngineId>::new());
         walk_transitions(|reg, step| {
-            let ids: Vec<EngineId> = reg.session_ids().collect();
-            let mut sorted = ids.clone();
-            sorted.sort_unstable();
-            assert_eq!(ids, sorted, "{step}");
+            let now: Vec<EngineId> = reg.session_ids().collect();
+            let kept: Vec<EngineId> = before
+                .borrow()
+                .iter()
+                .copied()
+                .filter(|id| now.contains(id))
+                .collect();
+            let common: Vec<EngineId> =
+                now.iter().copied().filter(|id| kept.contains(id)).collect();
+            assert_eq!(common, kept, "{step}");
+            *before.borrow_mut() = now;
         });
         let mut reg = EngineRegistry::default();
-        let a = open_window(&mut reg, wid(1), test_engine(Some(1)).1);
-        let b = open_window(&mut reg, wid(2), test_engine(Some(2)).1);
+        open_window(&mut reg, wid(1), test_engine(Some(1)).1);
+        open_window(&mut reg, wid(2), test_engine(Some(2)).1);
+        let opened: Vec<EngineId> = reg.session_ids().collect();
         reg.park(wid(1), test_engine(None).0);
         let shared: Vec<EngineId> = reg.session_ids().collect();
         let exclusive: Vec<EngineId> = reg.all_sessions_mut().map(|s| s.id).collect();
-        assert_eq!(shared, [a, b], "보관해도 a가 먼저다");
+        assert_eq!(shared, opened, "보관해도 순서가 같다");
         assert_eq!(exclusive, shared);
+    }
+
+    /// 창 세션이 있으면 먼저 오래된 세션이 parked여도 창 세션을 고른다. 창이 없으면 parked, 임시 순이다.
+    #[test]
+    fn window_first_session_prefers_a_window_over_an_older_parked_session() {
+        let mut reg = EngineRegistry::default();
+        assert!(reg.window_first_session_mut().is_none());
+        let a = open_window(&mut reg, wid(1), test_engine(Some(1)).1);
+        let b = open_window(&mut reg, wid(2), test_engine(Some(2)).1);
+        reg.park(wid(1), test_engine(None).0);
+        let pick = |reg: &mut EngineRegistry| reg.window_first_session_mut().map(|s| s.id);
+        assert_eq!(pick(&mut reg), Some(b), "창 b가 parked a보다 먼저다");
+        reg.park(wid(2), test_engine(None).0);
+        assert_eq!(
+            pick(&mut reg),
+            Some(a),
+            "창이 없으면 parked 중 먼저 발급된 a"
+        );
+        let pending = reg
+            .insert_pending(test_engine(Some(5)).1)
+            .unwrap_or_else(|_| panic!("임시 engine 없음"));
+        assert_eq!(pick(&mut reg), Some(a), "parked가 임시보다 먼저다");
+        assert_eq!(open_window(&mut reg, wid(3), test_engine(None).1), a);
+        assert_eq!(pick(&mut reg), Some(a), "다시 연 창 a");
+        assert_ne!(pick(&mut reg), Some(pending));
     }
 
     #[test]

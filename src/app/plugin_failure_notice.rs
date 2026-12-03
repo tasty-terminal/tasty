@@ -46,7 +46,7 @@ fn deliver(mgr: &mut PluginManager, engine: &mut EngineMut<'_>, ws_id: Option<u3
     count
 }
 
-/// GUI pump 경로. 포커스된 창의 engine, 없으면 첫 engine에 남긴다.
+/// GUI pump 경로. 포커스된 창의 engine, 없으면 창 engine을 먼저 고른 첫 engine에 남긴다.
 #[cfg(feature = "gui")]
 impl crate::app::App {
     pub(crate) fn report_plugin_failures(&mut self) {
@@ -67,7 +67,7 @@ impl crate::app::App {
                 }
             }
             None => {
-                if let Some(session) = self.engines.all_sessions_mut().next() {
+                if let Some(session) = self.engines.window_first_session_mut() {
                     report_plugin_failures(mgr, &mut session.borrow_mut());
                 }
             }
