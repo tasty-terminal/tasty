@@ -1,3 +1,4 @@
+use super::choice::{Choice, choice_select};
 use super::font_rows::{
     PreviewFonts, RowJudge, custom_font_default_line, custom_font_field, family_default_line,
     family_error_line, preview_slot,
@@ -1362,8 +1363,8 @@ fn draw_plugin_toggle(
     }
 }
 
-/// `Select` → 디자인 Select (host `tasty_ui_widgets::select`). options label_key 를
-/// `t()` 로 표시하고 선택 `value`(String) read/write.
+/// `Select` → 디자인 Select. options label_key 를 `t()` 로 표시하고 선택 `value`(String) read/write.
+/// 선택지에 없는 값(플러그인이 선택지를 뺀 뒤 남은 저장값 등)은 `choice_select` 규칙대로 보인다.
 #[allow(clippy::too_many_arguments)] // 이유: 매니페스트 Select 선언의 필드 하나당 인자 하나 — 형제 draw_plugin_* 와 같은 모양
 fn draw_plugin_select(
     ui: &mut egui::Ui,
@@ -1375,39 +1376,29 @@ fn draw_plugin_select(
     options: &[tasty_plugin_manifest::SelectOptionDecl],
     default: &str,
 ) {
-    let cur = match settings.plugin_setting(plugin_id, storage_key) {
+    let mut value = match settings.plugin_setting(plugin_id, storage_key) {
         Some(crate::settings::PluginSettingValue::Text(s)) => s.clone(),
         _ => default.to_string(),
     };
-    let mut idx = options.iter().position(|o| o.value == cur).unwrap_or(0);
-    let labels: Vec<String> = options
+    let choices: Vec<Choice<'_>> = options
         .iter()
-        .map(|o| t(&o.label_key).to_string())
+        .map(|o| Choice {
+            value: &o.value,
+            label: t(&o.label_key),
+        })
         .collect();
-    let label_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
     let th = crate::theme::theme();
     let salt = format!("plugin_select_{plugin_id}_{storage_key}");
     let mut changed = false;
     plugin_setting_row(ui, col, t(label_key), |ui| {
-        changed = tasty_ui_widgets::select(
-            ui,
-            &th,
-            &salt,
-            &mut idx,
-            &label_refs,
-            th.field_width_md.value(),
-            true,
-        );
+        changed = choice_select(ui, &th, &salt, &mut value, &choices, th.field_width_md);
     });
-    if changed && idx < options.len() {
-        let new_val = options[idx].value.clone();
-        if new_val != cur {
-            settings.set_plugin_setting(
-                plugin_id,
-                storage_key,
-                crate::settings::PluginSettingValue::Text(new_val),
-            );
-        }
+    if changed {
+        settings.set_plugin_setting(
+            plugin_id,
+            storage_key,
+            crate::settings::PluginSettingValue::Text(value),
+        );
     }
 }
 
@@ -2744,6 +2735,131 @@ mod display_scale_card_tests {
                 assert_eq!(edges.len(), 1, "{key}: {edges:?}");
                 assert_eq!(edges[0].2, egui::Color32::from(want), "{key}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod plugin_select_tests {
+    use super::*;
+    use crate::settings::PluginSettingValue;
+    use crate::view::settings::ui::select_probe as probe;
+    use tasty_plugin_manifest::{SelectOptionDecl, SettingsCategory};
+
+    const PLUGIN: &str = "probe-plugin";
+    const KEY: &str = "policy";
+    // 번역표에 없는 키라 `t()` 가 키 문자열을 그대로 돌려준다. 그 문자열이 화면의 라벨이다.
+    const INHERIT: &str = "probe.plugin_select.inherit";
+    const NEVER: &str = "probe.plugin_select.never";
+
+    /// 선택지 inherit(0)·never(1), 기본값 inherit 인 Select 한 항목짜리 페이지.
+    fn page() -> SettingsPageContribute {
+        let option = |value: &str, label_key: &str| SelectOptionDecl {
+            value: value.into(),
+            label_key: label_key.into(),
+        };
+        SettingsPageContribute {
+            id: "page".into(),
+            title_key: "probe.plugin_select.title".into(),
+            category: SettingsCategory::Plugin,
+            items: vec![SettingsItemDecl::Select {
+                id: "policy".into(),
+                label_key: "probe.plugin_select.row".into(),
+                storage_key: KEY.into(),
+                options: vec![option("inherit", INHERIT), option("never", NEVER)],
+                default: "inherit".into(),
+            }],
+        }
+    }
+
+    fn draw<'a>(
+        settings: &'a mut Settings,
+        page: &'a SettingsPageContribute,
+    ) -> impl FnMut(&mut egui::Ui) + 'a {
+        let mut fonts = PreviewFonts::default();
+        move |ui| draw_plugin_settings_page(ui, settings, &mut None, &mut fonts, PLUGIN, page)
+    }
+
+    fn stored(settings: &Settings) -> Option<PluginSettingValue> {
+        settings.plugin_setting(PLUGIN, KEY).cloned()
+    }
+
+    fn text(value: &str) -> Option<PluginSettingValue> {
+        Some(PluginSettingValue::Text(value.into()))
+    }
+
+    fn with_stored(value: &str) -> Settings {
+        let mut settings = Settings::default();
+        settings.set_plugin_setting(PLUGIN, KEY, PluginSettingValue::Text(value.into()));
+        settings
+    }
+
+    fn missing_row(value: &str) -> String {
+        format!("{value} {}", t("settings.choice_missing_suffix"))
+    }
+
+    /// 목록 밖 저장값은 자기 이름으로 보이고 그리기만으로 바뀌지 않으며, 0번 선택지를 고르면 고쳐진다.
+    #[test]
+    fn an_unlisted_stored_value_shows_itself_and_option_zero_fixes_it() {
+        let ctx = egui::Context::default();
+        let page = page();
+        let mut settings = with_stored("untrusted");
+        let missing = missing_row("untrusted");
+        let out = probe::frame(&ctx, &mut draw(&mut settings, &page));
+        assert!(probe::trigger_around(&out, &missing).is_some());
+        assert!(probe::trigger_around(&out, INHERIT).is_none());
+        assert_eq!(stored(&settings), text("untrusted"));
+        probe::pick(&ctx, &mut draw(&mut settings, &page), &missing, INHERIT);
+        assert_eq!(stored(&settings), text("inherit"));
+    }
+
+    /// 목록 밖 값의 행을 다시 골라도 저장값은 그대로다.
+    #[test]
+    fn picking_the_unlisted_row_keeps_the_stored_value() {
+        let ctx = egui::Context::default();
+        let page = page();
+        let mut settings = with_stored("untrusted");
+        let missing = missing_row("untrusted");
+        probe::pick(&ctx, &mut draw(&mut settings, &page), &missing, &missing);
+        assert_eq!(stored(&settings), text("untrusted"));
+    }
+
+    /// 저장값이 없으면 기본값의 라벨이 보이고, 그리기만으로 값이 생기지 않는다.
+    #[test]
+    fn without_a_stored_value_the_default_shows_and_nothing_is_written() {
+        let ctx = egui::Context::default();
+        let page = page();
+        let mut settings = Settings::default();
+        let out = probe::frame(&ctx, &mut draw(&mut settings, &page));
+        assert!(probe::trigger_around(&out, INHERIT).is_some());
+        assert_eq!(stored(&settings), None);
+    }
+
+    /// 목록 안 값에서 다른 선택지를 고르면 그 선택지의 value 가 저장된다.
+    #[test]
+    fn picking_another_listed_option_stores_its_value() {
+        let ctx = egui::Context::default();
+        let page = page();
+        let mut settings = with_stored("inherit");
+        probe::pick(&ctx, &mut draw(&mut settings, &page), INHERIT, NEVER);
+        assert_eq!(stored(&settings), text("never"));
+    }
+
+    /// 트리거는 Select 상자(높이 select-height, 폭 field-width-md)다. 목록 밖 값이어도 같다.
+    #[test]
+    fn the_trigger_is_a_medium_select() {
+        let th = crate::theme::theme();
+        let ctx = egui::Context::default();
+        let page = page();
+        for (mut settings, label) in [
+            (with_stored("never"), NEVER.to_string()),
+            (with_stored("untrusted"), missing_row("untrusted")),
+        ] {
+            let out = probe::frame(&ctx, &mut draw(&mut settings, &page));
+            let trigger = probe::trigger_around(&out, &label)
+                .unwrap_or_else(|| panic!("no Select trigger around {label:?}"));
+            assert_eq!(trigger.height(), th.select_height().value());
+            assert_eq!(trigger.width(), th.field_width_md.value());
         }
     }
 }
