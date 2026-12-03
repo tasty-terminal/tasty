@@ -465,12 +465,18 @@ impl EngineRegistry {
     }
 
     /// 요청이 가리킨 engine의 창 루트 또는 parked 루트. 그 밖의 루트면 None이다.
-    /// 지금까지처럼 이때 모든 세션의 자식 터미널 효과를 거둔다.
+    /// 지금까지처럼 이때 모든 세션의 자식 터미널 효과를 세션마다 한 번 거둔다. 대상 세션은 아래에서
+    /// 가변 참조를 꺼낼 때 거두므로 앞 순회에서 뺀다.
     pub(crate) fn resolve_root(&mut self, id: EngineId) -> Option<ResolvedRoot<'_>> {
+        let target = self
+            .root_of(id)
+            .filter(|root| matches!(root, RootId::Window(_) | RootId::Parked(_)));
         for session in self.all_sessions_mut() {
-            session.borrow_mut();
+            if target.is_none() || session.id != id {
+                session.borrow_mut();
+            }
         }
-        match self.root_of(id)? {
+        match target? {
             RootId::Window(wid) => {
                 let root = self.windows.get_mut(&wid)?;
                 Some(ResolvedRoot::Window(wid, root.session.borrow_mut()))

@@ -287,7 +287,7 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
         (
             "src/app/engine_registry.rs",
             "fn resolve_root(",
-            "{forsessioninself.all_sessions_mut(){session.borrow_mut();}matchself.root_of(id)?{RootId::Window(wid)=>{letroot=self.windows.get_mut(&wid)?;Some(ResolvedRoot::Window(wid,root.session.borrow_mut()))}RootId::Parked(_)=>{letroot=self.parked.iter_mut().find(|root|root.session.id==id)?;Some(ResolvedRoot::Parked(&mutroot.state,root.session.borrow_mut(),))}RootId::Pending(_)|RootId::Retiring(_)|RootId::Unreturned=>None,}}",
+            "{lettarget=self.root_of(id).filter(|root|matches!(root,RootId::Window(_)|RootId::Parked(_)));forsessioninself.all_sessions_mut(){iftarget.is_none()||session.id!=id{session.borrow_mut();}}matchtarget?{RootId::Window(wid)=>{letroot=self.windows.get_mut(&wid)?;Some(ResolvedRoot::Window(wid,root.session.borrow_mut()))}RootId::Parked(_)=>{letroot=self.parked.iter_mut().find(|root|root.session.id==id)?;Some(ResolvedRoot::Parked(&mutroot.state,root.session.borrow_mut(),))}RootId::Pending(_)|RootId::Retiring(_)|RootId::Unreturned=>None,}}",
         ),
         (
             "src/app/dispatch/popup_opens.rs",
