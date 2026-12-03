@@ -155,12 +155,14 @@ mod unix {
     fn a_fifo_is_refused_without_waiting() {
         let dir = private_dir();
         let path = dir.path().join("fifo.record-v2");
-        rustix::fs::mkfifoat(
-            rustix::fs::CWD,
-            &path,
-            rustix::fs::Mode::from_raw_mode(0o600),
-        )
-        .unwrap();
+        // rustix의 mkfifoat는 Apple 대상에 없다.
+        let made = std::process::Command::new("mkfifo")
+            .arg("-m")
+            .arg("600")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
         assert!(matches!(
             read_record(&path),
             Err(RecordReadError::Unsafe { .. })
