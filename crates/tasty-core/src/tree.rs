@@ -7,5 +7,6 @@ mod index_tests;
 pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;
+pub mod selection;
 pub(crate) mod state;
 pub mod workspaces;

@@ -16,6 +16,8 @@ pub struct CoreState {
     pub(crate) categories: Vec<tasty_model::WorkspaceCategory>,
     /// 위 트리 칸의 노드 id·부모 색인. 트리 칸을 바꾸는 접근자가 같은 연산 안에서 비운다.
     pub(in crate::tree) index: std::sync::OnceLock<super::index::TreeIndex>,
+    /// workspace 숲의 선택 칸(보이는 workspace와 보정 기준). 구조가 아니라 색인·비교에 들지 않는다.
+    pub(in crate::tree) workspace_selection: tasty_model::SelectionCell,
 }
 
 impl CoreState {
@@ -28,6 +30,7 @@ impl CoreState {
             mirror_projection_tokens: Default::default(),
             categories: vec![tasty_model::WorkspaceCategory::normal()],
             index: std::sync::OnceLock::new(),
+            workspace_selection: tasty_model::SelectionCell::default(),
         }
     }
 }

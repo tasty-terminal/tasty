@@ -8,12 +8,13 @@ impl CoreState {
     /// Existing list indices refer to the combined display order. Journal input uses local only.
     pub fn workspaces(&self) -> WorkspaceRead<'_> {
         if self.mirror_workspaces.is_empty() {
-            return WorkspaceRead::local(&self.local_workspaces);
+            return WorkspaceRead::local(&self.local_workspaces, &self.workspace_selection);
         }
         WorkspaceRead {
             local: &self.local_workspaces,
             mirrors: &self.mirror_workspaces,
             order: &self.workspace_display_order,
+            selection: &self.workspace_selection,
         }
     }
 
@@ -283,15 +284,22 @@ pub struct WorkspaceRead<'a> {
     local: &'a [Workspace],
     mirrors: &'a [Workspace],
     order: &'a [u32],
+    /// 트리 뿌리의 workspace 선택 칸. 선택은 구조가 아니라 순회·순서에 쓰지 않는다.
+    pub(in crate::tree) selection: &'a tasty_model::SelectionCell,
 }
 
 impl<'a> WorkspaceRead<'a> {
-    pub(crate) fn local(local: &'a [Workspace]) -> Self {
+    pub(crate) fn local(local: &'a [Workspace], selection: &'a tasty_model::SelectionCell) -> Self {
         Self {
             local,
             mirrors: &[],
             order: &[],
+            selection,
         }
+    }
+    /// 저장 순서(local → mirror)의 모든 workspace. 화면 반복자가 거르는 겹친 id도 낸다.
+    pub(in crate::tree) fn stored(self) -> impl Iterator<Item = &'a Workspace> {
+        self.local.iter().chain(self.mirrors)
     }
     pub fn len(self) -> usize {
         self.local.len() + self.mirrors.len()
