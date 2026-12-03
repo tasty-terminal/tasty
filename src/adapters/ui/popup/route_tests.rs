@@ -436,6 +436,9 @@ mod repro;
 #[path = "route_pending_tests.rs"]
 mod pending;
 
+#[path = "route_tree_path_tests.rs"]
+mod tree_path;
+
 #[cfg(feature = "gui")]
 #[path = "press_cut_tests.rs"]
 mod press_cut;
