@@ -1217,6 +1217,9 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
     .unwrap();
     assert_eq!(cwd.as_deref(), Some(ws_dir.as_path()));
     let rx = send(&mut journal, request("workspace.create", params, None, 901));
+    // 응답은 이 스레드의 poll_bootstrap 이 worker 의 완료를 처리할 때에만 rx 에 실린다. 진행 없이
+    // 다시 읽으면 직전 읽기와 같은 값이라, 한도 뒤 재읽기를 따로 두지 않고 nap 이 한도를 건다.
+    let mut stall = StallBudget::new(&journal);
     let ws = loop {
         journal.poll_bootstrap(&mut [&mut session], None).unwrap();
         for (ticket, _) in journal.requests_needing_resolution() {
@@ -1225,7 +1228,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
         if let Ok(response) = rx.try_recv() {
             break response;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        stall.nap("workspace creation reply");
     };
     assert!(ws.error.is_none(), "{ws:?}");
     let ws = ws.result.unwrap();
@@ -1238,6 +1241,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
     let public = |journal: &mut JournalApplication,
                   session: &mut EngineSession,
                   rx: &std::sync::mpsc::Receiver<JsonRpcResponse>| {
+        // 위 workspace.create 루프와 같은 이유로 한도 뒤 재읽기를 두지 않는다.
         let mut stall = StallBudget::new(journal);
         loop {
             journal.poll_bootstrap(&mut [&mut *session], None).unwrap();
