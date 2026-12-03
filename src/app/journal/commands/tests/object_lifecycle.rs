@@ -4,7 +4,12 @@
 //! 같은 batch의 포획이 뺐다. 그래서 단계마다 잎 칸의 객체 id 집합은 그 단계의 맵 키(앞 단계 집합에 그
 //! 명령이 만든 id를 더하고 닫은 id를 뺀 것)와 같아야 하고, 트리 밖 보관(engine 고아·미배치 보관)은 로컬
 //! 명령만으로는 비어 있어야 한다.
+//!
+//! 설치가 실패한 뒤에도 같은 기준이다. 이전 맵은 실패 갈래마다 키를 빼지 않았으므로 id 집합은 그대로이고,
+//! 그 id 객체가 든 잎의 id가 객체 id이며, 대표 노드(`node_of_surface`)가 따로 남아 있어야 한다.
 use super::*;
+use crate::runtime::effect_runner::{INSTALL_FAULT, InstallFault, PreparedLeaf};
+use crate::runtime::surface_restorer::JournalPlaceholder;
 use std::collections::BTreeSet;
 
 /// (잎 칸에 객체가 든 id, 트리의 잎 id, 트리 밖 보관의 id).
@@ -45,6 +50,29 @@ fn assert_step(session: &EngineSession, step: &str, expected: &BTreeSet<u32>) {
     }
 }
 
+/// 객체 주소와 대표 노드를 따로 본다. 그 id 객체가 든 잎의 id는 객체 id이고 그 id 조회가 그 객체를 낸다.
+/// 대표 노드는 있다(객체가 든 잎과 같다고 단정하지 않는다).
+fn assert_slot_and_index(session: &EngineSession, step: &str, id: u32) {
+    let object = session
+        .core_state
+        .leaf_object(id)
+        .unwrap_or_else(|| panic!("{step}: a leaf of {id} holds an object"));
+    assert_eq!(object.surface_id(), Some(id), "{step}: object in leaf {id}");
+    let looked_up = session.surface_object(id).expect("lookup");
+    assert!(
+        std::ptr::addr_eq(object, looked_up),
+        "{step}: lookup of {id} is the leaf object"
+    );
+    assert!(
+        session.core_state.node_of_surface(id).is_some(),
+        "{step}: {id} keeps its index node"
+    );
+}
+
+fn placeholder_of(session: &EngineSession, id: u32) -> Option<&JournalPlaceholder> {
+    session.surface_object(id)?.as_any().downcast_ref()
+}
+
 /// 창의 완료 단계처럼 요청을 풀어 응답을 받는다.
 fn run(
     journal: &mut JournalApplication,
@@ -53,6 +81,19 @@ fn run(
     params: serde_json::Value,
     id: u64,
 ) -> serde_json::Value {
+    let response = answer(journal, session, method, params, id);
+    assert!(response.error.is_none(), "{method}: {response:?}");
+    response.result.unwrap_or_default()
+}
+
+/// [`run`]과 같지만 실패 응답도 돌려준다.
+fn answer(
+    journal: &mut JournalApplication,
+    session: &mut EngineSession,
+    method: &str,
+    params: serde_json::Value,
+    id: u64,
+) -> JsonRpcResponse {
     let rx = send(journal, request(method, params, None, id));
     let mut stall = StallBudget::new(journal);
     let response = loop {
@@ -71,8 +112,7 @@ fn run(
         }
         stall.nap(method);
     };
-    assert!(response.error.is_none(), "{method}: {response:?}");
-    response.result.unwrap_or_default()
+    response
 }
 
 fn new_surface(body: &serde_json::Value) -> u32 {
@@ -173,4 +213,158 @@ fn surface_objects_enter_and_leave_the_engine_when_the_map_did() {
     );
     assert!(expected.remove(&first));
     assert_step(&session, "workspace.close", &expected);
+}
+
+/// 실제 저널 펌프의 터미널 교체에서 설치가 실패한다. 미적용(검증 뒤, 주인 바꾸기 전)은 객체를 그대로 두고,
+/// 적용(후보가 주인을 바꾼 뒤)은 그 잎 칸에 복구 차단 자리표시를 넣는다. 두 갈래 모두 id 집합과 색인이
+/// 실패 전과 같고 트리 밖 보관은 비었다(이전 맵도 키를 빼지 않았다).
+#[test]
+fn failed_installation_keeps_leaf_slots_and_index_consistent() {
+    let (mut session, mut journal) = boot();
+    let mut expected = object_sets(&session).0;
+    let body = run(
+        &mut journal,
+        &mut session,
+        "workspace.create",
+        serde_json::json!({"name":"failed-install"}),
+        1201,
+    );
+    let first = new_surface(&body);
+    let body = run(
+        &mut journal,
+        &mut session,
+        "split",
+        serde_json::json!({"target_surface":first,"level":"surface","type":"terminal"}),
+        1202,
+    );
+    let other = new_surface(&body);
+    expected.extend([first, other]);
+    assert_step(&session, "before failures", &expected);
+
+    for (fault, id) in [
+        (InstallFault::BeforeChange, 1203),
+        (InstallFault::AfterSwap, 1204),
+    ] {
+        let step = format!("{fault:?}");
+        INSTALL_FAULT.with(|slot| slot.set(Some(fault)));
+        let response = answer(
+            &mut journal,
+            &mut session,
+            "surface.respawn_terminal",
+            serde_json::json!({"surface_id":first}),
+            id,
+        );
+        assert_eq!(
+            INSTALL_FAULT.with(|slot| slot.get()),
+            None,
+            "{step}: the production installation reached the fault"
+        );
+        let error = response.error.expect("the installation failed");
+        assert!(error.message.contains("injected"), "{step}: {error:?}");
+        assert_step(&session, &step, &expected);
+        for surface in &expected {
+            assert_slot_and_index(&session, &step, *surface);
+        }
+        let blocked = placeholder_of(&session, first).is_some_and(|p| p.recovery_blocked);
+        assert_eq!(
+            blocked,
+            fault == InstallFault::AfterSwap,
+            "{step}: only an applied failure leaves the unavailable placeholder"
+        );
+        assert!(
+            placeholder_of(&session, other).is_none(),
+            "{step}: other untouched"
+        );
+    }
+}
+
+/// 정상 publication에서는 닿지 않는 방어 분기다(투영과 어긋난 `predecessor`·`domain`을 직접 준다).
+/// (i) 넣기 전 검증 오류는 객체를 넣지 않고, (ii) 넣은 뒤 지연 객체 오류는 자리표시를 칸에 남긴다(이전
+/// 맵도 넣은 뒤 같은 오류를 냈다). 두 갈래 모두 id 집합과 색인이 그대로다.
+#[test]
+fn failed_published_leaf_installation_keeps_leaf_slots_and_index_consistent() {
+    let (mut session, mut journal) = boot();
+    let body = run(
+        &mut journal,
+        &mut session,
+        "workspace.create",
+        serde_json::json!({"name":"published-leaf"}),
+        1301,
+    );
+    let target = new_surface(&body);
+    let expected = object_sets(&session).0;
+    assert!(expected.contains(&target));
+    let kind = session
+        .core_state
+        .find_surface_by_id(target)
+        .unwrap()
+        .kind
+        .clone();
+    let absent = expected.last().unwrap() + 1000;
+    let placeholder = |id: u32, kind: &str| JournalPlaceholder {
+        id,
+        kind: kind.to_owned(),
+        data: None,
+        creation_seed: None,
+        activation: None,
+        attempts: 0,
+        failure: None,
+        recovery_blocked: false,
+    };
+    let leaf = |id: u32, logical_kind: &str| PreparedLeaf {
+        logical_kind: logical_kind.to_owned(),
+        surface: Box::new(placeholder(id, &kind)),
+    };
+    let predecessor = tasty_core::JournalModel::default();
+    let domain = tasty_core::DomainBatch {
+        batch_id: 1,
+        events: Vec::new(),
+    };
+    let before = std::ptr::from_ref(session.surface_object(target).unwrap()).cast::<()>();
+
+    for (step, id, logical_kind, message) in [
+        (
+            "no descriptor",
+            absent,
+            kind.as_str(),
+            "no committed descriptor",
+        ),
+        ("kind differs", target, "not-a-kind", "kind differs"),
+    ] {
+        let error = journal
+            .install_published_leaf(
+                &mut session,
+                &predecessor,
+                &domain,
+                leaf(id, logical_kind),
+            )
+            .expect_err(step);
+        assert!(error.contains(message), "{step}: {error}");
+        assert_step(&session, step, &expected);
+        assert!(
+            session.surface_object(absent).is_none(),
+            "{step}: nothing placed"
+        );
+        assert!(
+            std::ptr::addr_eq(session.surface_object(target).unwrap(), before),
+            "{step}: the leaf keeps its object"
+        );
+        for surface in &expected {
+            assert_slot_and_index(&session, step, *surface);
+        }
+    }
+
+    let step = "deferred assembly leaf missing";
+    let error = journal
+        .install_published_leaf(&mut session, &predecessor, &domain, leaf(target, &kind))
+        .expect_err(step);
+    assert!(error.contains(step), "{error}");
+    assert_step(&session, step, &expected);
+    for surface in &expected {
+        assert_slot_and_index(&session, step, *surface);
+    }
+    assert!(
+        placeholder_of(&session, target).is_some(),
+        "the placeholder put before the error stays in the leaf"
+    );
 }

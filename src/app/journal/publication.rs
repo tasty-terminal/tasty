@@ -373,7 +373,8 @@ impl JournalApplication {
         Ok(())
     }
 
-    fn install_published_leaf(
+    /// 저널 시험이 정상 publication에서 닿지 않는 실패 분기를 직접 부르도록 `super`까지 연다.
+    pub(super) fn install_published_leaf(
         &mut self,
         session: &mut EngineSession,
         predecessor: &tasty_core::JournalModel,
