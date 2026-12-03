@@ -183,7 +183,7 @@ impl EngineMut<'_> {
         self.surface_object(id).is_some()
     }
 
-    /// 객체가 든 surface id 전부.
+    /// 잎 칸에 객체가 든 surface id. 미배치 보관은 넣지 않는다([`Self::has_surface_object`]는 넣는다).
     // 이유: 이 시험 도우미는 linux gui 시험(`force_detach_event_tests`)만 부른다.
     #[cfg_attr(not(all(feature = "gui", target_os = "linux")), allow(dead_code))]
     pub(crate) fn surface_object_ids(&self) -> Vec<u32> {
