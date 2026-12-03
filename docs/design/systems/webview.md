@@ -454,8 +454,8 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
 - 정책에서 뺀다: 웹 화면 포커스에서 실행되지 않는 동작의 조합은 처음부터 가져가지 않는다. Explorer 포커스에서만
   실행되는 `explorer_*` 동작과 `copy_path`, 넘어온 키 처리에 없는 `fullscreen_stage_exit`, 카테고리를 끈 동안의 카테고리 전환
   축과 `toggle_categories_collapsed`, 위 실행 범위 밖의 plugin 조합이다(`webview_claims`). 모든 OS에 적용된다.
-- 처리 결과를 본다: 가져간 키의 plugin·새로고침·host 처리가 모두 동작하지 않으면(예: 포인터 아래 링크가 없는
-  `copy_link`, zoom 대상이 아닌 kind의 확대, 대상 페이지를 잡지 못한 새로고침) Linux는 그 키의 사본을 키를 받은 WebView에
+- 처리 결과를 본다: 가져간 키의 plugin·새로고침·host 처리가 모두 동작하지 않으면(예: zoom 대상이 아닌
+  kind의 확대, 대상 페이지를 잡지 못한 새로고침) Linux는 그 키의 사본을 키를 받은 WebView에
   다시 넣는다(`linux/key_replay.rs`). 사본과 host 큐 이벤트는 bridge가 가져갈 때 매긴 일련번호로 짝짓는다. 같은 surface에서
   다시 만든 WebView처럼 짝이 없는 결과로는 아무 키도 다시 넣지 않는다. 사본 큐가 넘쳐 밀려난 키는 host가 처리하지도
   다시 넣지도 않는다. 키를 두 번 실행하는 것보다 버리는 편을 택한다(상한 `FORWARDED_LIMIT`, `PressBook::copy_evicted`,
@@ -498,7 +498,7 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   `AcceleratorKeyPressed`로 반송되지 않았다. 반송을 올리고 그 이벤트에 scan code를 채우는 WebView2 runtime이라면 반송이 표지에
   쓰이지 않아 다시 판정되고, 동작하지 않는 키는 결과마다 다시 합성되는 루프가 될 수 있다. 다른 runtime 판은 측정하지 않았다. debug 빌드는 환경변수 `TASTY_DEBUG_WEBVIEW2_NO_HOST_INPUT`에 값이 있으면 host 입력 경로 없이 view를 만들어 이
   경로를 재현한다. release 빌드에는 이 분기가 없다. WebView2 debug 빌드에서 OS 합성 키 입력(scan code 포함)으로 두 경로
-  모두 확인한 범위: 동작하지 않은 키(포인터 아래 링크가 없는 `copy_link`)의 수식키 없는 키·Ctrl 조합·Alt+Shift 조합이 원래
+  모두 확인한 범위: 동작하지 않은 키(측정 당시 있던, 포인터 아래 링크를 복사하는 단축키에 실행 대상이 없던 경우)의 수식키 없는 키·Ctrl 조합·Alt+Shift 조합이 원래
   key·code·keyCode로 페이지 keydown 1건이 되고(US 배열의 Ctrl+Shift+1은 key "!"), 10회 연타는 10건, 길게 누르기는 첫 누름
   1건과 `repeat` 반복이 된다. 동작한 키(이름 바꾸기 팝업, 탭 전환, 길게 누른 단축키)는 첫 누름·반복 모두 페이지에 가지 않는다.
   다시 넘긴 키 직후 1초 안에 같은 물리 키의 다른 단축키(F9 뒤 Shift+F9)를 누르면 그 단축키가 동작한다. host 입력 경로에서는
@@ -522,7 +522,7 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   64개·key-up)와 같아 한 번에 넘기는 이벤트의 표지가 넘기기 전에 밀려나지 않는다. 이 상한은 5초 창 전체를 덮지는 않는다.
   5초 안에 결과 여러 묶음으로 4,224개를 넘는 이벤트를 다시 넘기면 앞 표지가 만료 전에 밀려, 늦게 온 반송이 새 키로 판정될 수
   있다. 실사용 반복 속도로는 닿지 않는 한계로 둔다. 다시 넘기는 도중 다시 들어온 키도 판정하지 않는다. debug 빌드에서 OS 합성 키(`CGEvent`) 입력으로 확인한 범위:
-  동작하지 않은 키(포인터 아래 링크가 없는 `copy_link`)의 수식키 없는 키·Ctrl 조합·Cmd+Shift 조합이 원래 key·code·수식키로
+  동작하지 않은 키(측정 당시 있던, 포인터 아래 링크를 복사하는 단축키에 실행 대상이 없던 경우)의 수식키 없는 키·Ctrl 조합·Cmd+Shift 조합이 원래 key·code·수식키로
   페이지 keydown 1건과 keyup 1건이 되고, 10회 연타는 10건, 길게 누르기는 첫 누름 1건과 `repeat` 반복 5건이며, Cmd 조합을
   다시 넘겨도 같은 키가 두 번 기록되지 않는다. 동작한 키(이름 바꾸기 팝업, 탭 전환, 활성 카테고리 전환)는 페이지 keydown이
   없다. 키가 어느 입구(`performKeyEquivalent:`·`keyDown:`)로 들어왔는지는
