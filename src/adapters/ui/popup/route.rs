@@ -131,16 +131,30 @@ pub(crate) fn path_of_focus(state: &MainViewState, core: &CoreState) -> ScopePat
             ..ScopePath::WINDOW
         };
     };
-    let workspace = core
-        .find_workspace_index_for_surface(surface)
-        .and_then(|(index, _)| core.workspace_at(index))
-        .map(|ws| ws.id);
+    let path = tree_path(core.node_of_surface(surface), core);
     ScopePath {
-        workspace,
-        pane: core.find_pane_for_surface(surface),
-        tab: core.find_tab_for_surface(surface),
         surface: Some(surface),
+        ..path
     }
+}
+
+/// 트리 노드 `node`의 `path_to_root`를 층별로 담는다. 노드가 트리에 없으면 빈 경로다.
+fn tree_path(node: Option<tasty_core::TreeNodeId>, core: &CoreState) -> ScopePath {
+    use tasty_core::TreeNodeId;
+    let mut path = ScopePath::WINDOW;
+    for step in node
+        .and_then(|node| core.path_to_root(node))
+        .unwrap_or_default()
+    {
+        match step {
+            TreeNodeId::Workspace(occ) => path.workspace = path.workspace.or(Some(occ.id)),
+            TreeNodeId::Pane(occ) => path.pane = path.pane.or(Some(occ.id)),
+            TreeNodeId::Tab(occ) => path.tab = path.tab.or(Some(occ.id)),
+            TreeNodeId::Surface(occ) => path.surface = path.surface.or(Some(occ.id)),
+            TreeNodeId::PaneSplit(_) | TreeNodeId::SurfaceSplit(_) => {}
+        }
+    }
+    path
 }
 
 /// 단축키가 실행되는 명령 대상(`command_target`)의 범위 경로. 생성 대기 초안이 선택돼 있으면 초안의
@@ -152,12 +166,32 @@ pub(crate) fn path_of_command_target(state: &MainViewState, core: &CoreState) ->
             return ScopePath::WINDOW;
         }
         let target = state.command_target(core);
-        ScopePath {
+        let copied = ScopePath {
             workspace: target.workspace,
             pane: target.pane,
             tab: target.tab,
             surface: target.surface_id(),
+        };
+        // 초안 칸은 트리 노드가 아니라 초안을 만들 때 적어 둔 View 좌표라 그대로 낸다.
+        if target.draft.is_some() {
+            return copied;
         }
+        // 대상은 활성 workspace → 포커스 pane → 선택 탭 → 선택 surface 사슬이다. 가장 깊은 칸의 트리 경로가
+        // 그 사슬과 같으면 경로를 쓰고, 도메인 id가 겹쳐 대표 노드가 다른 자리를 가리키면 사슬을 낸다.
+        let deepest = match copied {
+            ScopePath {
+                surface: Some(id), ..
+            } => core.node_of_surface(id),
+            ScopePath { tab: Some(id), .. } => core.node_of_tab(id),
+            ScopePath { pane: Some(id), .. } => core.node_of_pane(id),
+            ScopePath {
+                workspace: Some(id),
+                ..
+            } => core.node_of_workspace(id),
+            _ => None,
+        };
+        let path = tree_path(deepest, core);
+        if path == copied { path } else { copied }
     }
     #[cfg(not(feature = "gui"))]
     path_of_focus(state, core)
@@ -165,11 +199,8 @@ pub(crate) fn path_of_command_target(state: &MainViewState, core: &CoreState) ->
 
 /// 범위 노드 `scope`와 그 조상의 경로. 범위 대상이 엔진에 없으면 아는 단계까지만 담는다.
 pub(crate) fn path_of_scope(core: &CoreState, scope: &PopupScope) -> ScopePath {
-    let ws_of_pane = |pane: u32| {
-        core.find_workspace_index_for_pane(pane)
-            .and_then(|i| core.workspace_at(i))
-            .map(|ws| ws.id)
-    };
+    // workspace 칸은 pane 칸 id의 대표 pane이 든 workspace다.
+    let ws_of_pane = |pane: u32| tree_path(core.node_of_pane(pane), core).workspace;
     match *scope {
         PopupScope::Window => ScopePath::WINDOW,
         PopupScope::Workspace(id) => ScopePath {
@@ -182,7 +213,7 @@ pub(crate) fn path_of_scope(core: &CoreState, scope: &PopupScope) -> ScopePath {
             ..ScopePath::WINDOW
         },
         PopupScope::Tab(tab) => {
-            let pane = core.find_pane_for_tab(tab);
+            let pane = tree_path(core.node_of_tab(tab), core).pane;
             ScopePath {
                 workspace: pane.and_then(ws_of_pane),
                 pane,
@@ -191,11 +222,11 @@ pub(crate) fn path_of_scope(core: &CoreState, scope: &PopupScope) -> ScopePath {
             }
         }
         PopupScope::Surface(surface) => {
-            let pane = core.find_pane_for_surface(surface);
+            let path = tree_path(core.node_of_surface(surface), core);
             ScopePath {
-                workspace: pane.and_then(ws_of_pane),
-                pane,
-                tab: core.find_tab_for_surface(surface),
+                workspace: path.pane.and_then(ws_of_pane),
+                pane: path.pane,
+                tab: path.tab,
                 surface: Some(surface),
             }
         }
