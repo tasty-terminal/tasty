@@ -225,7 +225,7 @@ pub fn draw_stack(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "link menu Copy hint (b2)",
-                "own action copy_link ('Copy link'), unbound by default → no hint until the user binds it; never borrow the copy binding",
+                "no hint; never borrow the copy binding",
             ),
             (
                 "over a native WebView (b2)",
