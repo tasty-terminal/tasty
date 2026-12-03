@@ -380,26 +380,25 @@ pub(crate) mod tests {
     /// Drive the same nonblocking owner poll as the host; no detached waiter owns the child.
     fn wait_for_exit(engine: &mut EngineMut<'_>, pty_id: u32, sent: &str) -> Value {
         let started = Instant::now();
-        loop {
-            let result = ok(handle_wait(engine, json!(1), &json!({"id": pty_id})));
-            if result["exited"] == true {
-                return result;
-            }
-            let elapsed = started.elapsed();
-            if elapsed >= EXIT_WAIT_BUDGET {
-                panic!(
-                    "{}",
-                    exit_wait_failure(
-                        pty_id,
-                        elapsed,
-                        EXIT_WAIT_BUDGET,
-                        engine.runtime.terminals.is_standalone(pty_id),
-                        &observed_pty_state(&engine.as_ref(), pty_id, sent)
-                    )
-                );
-            }
-            std::thread::sleep(Duration::from_millis(5));
+        let mut result = Value::Null;
+        // 종료는 handle_wait 호출로만 관측되므로 기한 뒤의 마지막 읽기에서도 그대로 부른다. 기한 안에
+        // 끝났는데 검사 스레드가 밀려 놓친 종료를 그 읽기가 받는다.
+        if tasty_utils::test_wait::holds_by(started + EXIT_WAIT_BUDGET, || {
+            result = ok(handle_wait(engine, json!(1), &json!({"id": pty_id})));
+            result["exited"] == true
+        }) {
+            return result;
         }
+        panic!(
+            "{}",
+            exit_wait_failure(
+                pty_id,
+                started.elapsed(),
+                EXIT_WAIT_BUDGET,
+                engine.runtime.terminals.is_standalone(pty_id),
+                &observed_pty_state(&engine.as_ref(), pty_id, sent)
+            )
+        );
     }
 
     fn owner_phase_note(phase: PtyPhase) -> &'static str {
