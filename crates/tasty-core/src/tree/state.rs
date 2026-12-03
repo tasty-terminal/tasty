@@ -63,6 +63,8 @@ impl CoreState {
         self.invalidate_index();
         Some(&mut self.mirror_workspaces[at])
     }
+    /// mirror를 트리에서 뺀다. 그 잎의 실행 객체 중 남는 트리에 같은 id 빈 칸 잎이 있는 것은 그 잎으로
+    /// 넘기고, 나머지는 돌려준 값의 칸에 남아 값과 함께 해제된다.
     pub fn remove_mirror_workspace(&mut self, id: u32) -> Option<tasty_model::Workspace> {
         let index = self
             .mirror_workspaces
@@ -72,6 +74,8 @@ impl CoreState {
         self.workspace_display_order
             .retain(|candidate| *candidate != id);
         self.mirror_projection_tokens.remove(&id);
-        Some(self.mirror_workspaces.remove(index))
+        let mut removed = self.mirror_workspaces.remove(index);
+        self.hand_over_objects(&mut removed);
+        Some(removed)
     }
 }

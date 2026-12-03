@@ -146,6 +146,11 @@ fn take_in(node: &mut PaneNode, out: &mut Vec<Box<dyn Surface>>) {
     for_each_leaf_mut_in(node, &mut |leaf| out.extend(leaf.take_object()));
 }
 
+/// 트리 밖 workspace 값의 객체를 모두 꺼낸다(전위 순서).
+pub(in crate::tree) fn take_all_in(workspace: &mut Workspace, out: &mut Vec<Box<dyn Surface>>) {
+    take_in(workspace.pane_layout_mut(), out);
+}
+
 impl CoreState {
     /// 그 id의 잎 주소. 저장 순서다.
     fn leaf_addresses(&self, id: u32) -> &[LeafAddress] {
@@ -226,6 +231,33 @@ impl CoreState {
             panes_leaves(workspace.pane_layout(), &mut leaves);
         }
         leaves.into_iter().filter_map(SurfaceLeaf::object).collect()
+    }
+
+    /// 트리에서 빠진 workspace `old`의 객체를 남은 트리의 같은 id 잎으로 넘긴다. 그 id의 잎이 트리에
+    /// 있고 칸이 비었을 때만 넘긴다. 넘기지 못한 객체는 `old`의 칸에 그대로 남는다. 색인은 부르는 쪽이
+    /// 이미 비웠고 여기서는 비우지 않는다.
+    pub(in crate::tree) fn hand_over_objects(&mut self, old: &mut Workspace) {
+        let mut carried = Vec::new();
+        for_each_leaf_mut_in(old.pane_layout_mut(), &mut |leaf| {
+            let id = leaf.id;
+            if leaf.has_object() && self.has_surface_leaf(id) && !self.has_leaf_object(id) {
+                carried.extend(leaf.take_object().map(|object| (id, object)));
+            }
+        });
+        for (id, object) in carried {
+            if let Err(object) = self.put_leaf_object(id, object) {
+                // 위에서 잎이 있음을 확인했으므로 오지 않는다. 객체를 잃지 않게 옛 잎의 빈 칸에 되돌린다.
+                let mut object = Some(object);
+                for_each_leaf_mut_in(old.pane_layout_mut(), &mut |leaf| {
+                    if leaf.id == id
+                        && !leaf.has_object()
+                        && let Some(object) = object.take()
+                    {
+                        drop(leaf.replace_object(object));
+                    }
+                });
+            }
+        }
     }
 
     /// 잎 칸의 객체를 모두 꺼낸다. 순서는 [`Self::leaf_objects`]와 같다. 색인을 비우지 않는다.

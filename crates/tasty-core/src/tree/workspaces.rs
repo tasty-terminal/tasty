@@ -151,7 +151,12 @@ impl CoreState {
         }
     }
 
-    pub fn replace_mirror_workspace(&mut self, workspace: Workspace) -> Result<(), Workspace> {
+    /// 같은 id의 mirror를 새 값으로 바꾼다. 옛 잎의 실행 객체는 남는 트리의 같은 id 빈 칸 잎(새 값 안
+    /// 또는 다른 workspace)으로 넘기고, 넘기지 못한 객체는 해제하지 않고 돌려준다.
+    pub fn replace_mirror_workspace(
+        &mut self,
+        workspace: Workspace,
+    ) -> Result<Vec<Box<dyn tasty_model::Surface>>, Workspace> {
         assert!(workspace.mirror, "remote projection requires a mirror");
         if let Some(slot) = self
             .mirror_workspaces
@@ -170,8 +175,11 @@ impl CoreState {
                 workspace.description = std::mem::take(&mut slot.description);
                 workspace.category = slot.category;
             }
-            *slot = workspace;
-            Ok(())
+            let mut old = std::mem::replace(slot, workspace);
+            self.hand_over_objects(&mut old);
+            let mut rest = Vec::new();
+            super::objects::take_all_in(&mut old, &mut rest);
+            Ok(rest)
         } else {
             Err(workspace)
         }
