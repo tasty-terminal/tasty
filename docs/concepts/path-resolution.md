@@ -13,7 +13,7 @@
 - 시작 폴더를 읽지 못하면(지워진 폴더에서 실행 등) "없음"으로 고정하고 경고 로그를 한 줄 남긴다. 상대 입력은 매번 같은 오류(`LaunchDirUnavailable`)가 된다. 홈이나 `/` 같은 다른 폴더로 대신하지 않는다. 절대 입력과 `~`는 영향이 없다.
 - 실행 방법에 따라 실행 폴더가 다르다. 터미널에서 실행하면 명령을 친 폴더, Linux GNOME 실행기에서는 실행기의 폴더(관측값 홈), Windows 시작 메뉴 바로 가기는 설치 폴더(`wix/main.wxs`의 `WorkingDirectory`)다.
 - GUI 호스트는 로그 파일을 연 직후 고정한 값을 `launch dir: <경로>`(info) 한 줄로 남긴다. 읽지 못했으면 `launch dir unavailable: <원인>`(warn)이다. release 로그 파일은 warn 이상만 남기므로 info 줄은 debug 빌드 로그 파일과 `TASTY_LOG=info` stderr에서 볼 수 있다.
-- CLI(`tasty <명령>`)도 같은 바이너리의 별도 프로세스라 자기 실행 폴더, 곧 명령을 친 셸의 폴더를 쓴다. CLI는 경로 인자를 자기 실행 폴더 기준으로 절대화해 보내고, 실행 중인 Tasty는 CLI가 보낸 상대 경로를 자기 실행 폴더로 다시 풀지 않는다. mirror 대상의 `--file`은 원격이 풀도록 `file_base`를 함께 보낸다. 지금 이 규칙을 따르지 않는 인자는 `--path`(explorer, 호스트가 상대 값을 버리고 홈을 연다)와 `--url`(html, 상대 값이 `file:///<값>`이 된다)이다.
+- CLI(`tasty <명령>`)도 같은 바이너리의 별도 프로세스라 자기 실행 폴더, 곧 명령을 친 셸의 폴더를 쓴다. CLI는 경로 인자를 자기 실행 폴더 기준으로 절대화해 보내고, 실행 중인 Tasty는 CLI가 보낸 상대 경로를 자기 실행 폴더로 다시 풀지 않는다. 지금 이 규칙을 따르지 않는 인자는 셋이다. `--file`은 상대 원문과 CLI 실행 폴더(`file_base`)를 함께 보내고, 호스트가 대상이 로컬이고 `file_base`가 있을 때만 둘을 `Path::join`으로 잇는다(`crates/tasty-cli/src/request.rs`의 `relative_file_base`, `src/app/journal/commands/create_spec.rs`의 `resolve_relative_file`). Windows에서 이어도 `C:a.md`는 접두가 있어 그대로 남아 호스트 프로세스의 C: 현재 폴더 기준이 되고, `\a.md`는 `file_base`의 접두를 붙인다. mirror 대상이면 `file_base`를 빼고 원문을 원격에 보낸다. `--path`(explorer)는 호스트가 상대 값을 버리고 홈을 연다. `--url`(html)은 상대 값이 `file:///<값>`이 된다.
 - 플러그인 프로세스의 cwd는 설치 폴더다. 플러그인용 `init_from_env`는 `TASTY_LAUNCH_DIR` 환경변수로 실행 폴더를 받고, 변수가 없거나 비었거나 상대 경로면 "없음"으로 고정한다(설치 폴더로 대신하지 않는다). 지금 호스트는 이 변수를 넣지 않고 플러그인 SDK도 `init_from_env`를 부르지 않으므로, 플러그인이 직접 푸는 상대 경로는 아직 설치 폴더 기준이다.
 
 ## 파일·폴더 경로 (`resolve_path`)
