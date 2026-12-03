@@ -2,5 +2,7 @@
 
 pub(crate) mod finders;
 pub(crate) mod index;
+#[cfg(test)]
+mod index_tests;
 pub(crate) mod state;
 pub mod workspaces;
