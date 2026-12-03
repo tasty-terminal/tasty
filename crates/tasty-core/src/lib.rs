@@ -29,17 +29,15 @@ mod creation;
 mod decider;
 mod event;
 mod evolve;
-mod finders;
 mod ids;
 mod model;
 mod operation;
 mod replacement;
 mod retirement;
-mod state;
 mod streams;
 mod transform;
+mod tree;
 mod undo;
-pub mod workspaces;
 
 #[cfg(test)]
 mod tests;
@@ -58,7 +56,6 @@ pub use creation::{
 pub use decider::{Decider, Decision, DecisionContext};
 pub use event::{DomainBatch, DomainEvent, MetadataTarget, RecordedEvent, SplitSpec, SurfaceSpec};
 pub use evolve::{EvolveError, evolve};
-pub use finders::SurfaceDisplayPath;
 pub use ids::{BatchId, IdKind, Revision};
 pub use model::{
     Applied, Category, DataRef, JournalModel, Pane, Placement, Ratio, RemoteRow, SplitTree,
@@ -69,9 +66,11 @@ pub use operation::{
 };
 pub use replacement::Replacement;
 pub use retirement::{CloseTarget, RetiredSurface, RetirementPlan};
-pub use state::CoreState;
 pub use streams::{
     STRUCTURE_STREAM_PREFIX, StreamBatch, StructureModels, evolve_streams, is_structure_stream,
 };
 pub use transform::{canonical, projection};
+pub use tree::finders::SurfaceDisplayPath;
+pub use tree::state::CoreState;
+pub use tree::workspaces;
 pub use undo::{ClosedPanePosition, ClosedSnapshot, UndoCapture, UndoPresentation, UndoRecord};

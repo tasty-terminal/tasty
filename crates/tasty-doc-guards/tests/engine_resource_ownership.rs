@@ -56,7 +56,7 @@ fn has_execution_owner(fields: &str) -> bool {
 #[test]
 fn core_state_does_not_regain_the_moved_resource_families() {
     let source =
-        std::fs::read_to_string(repo_root().join("crates/tasty-core/src/state.rs")).unwrap();
+        std::fs::read_to_string(repo_root().join("crates/tasty-core/src/tree/state.rs")).unwrap();
     assert!(!has_execution_owner(&fields(&source, "CoreState")));
     // Other unnamed service handles and Surface instances remain outside this guard's claim.
 }

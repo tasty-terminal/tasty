@@ -97,7 +97,7 @@ const UPPER: &[(&str, &str)] = &[
 const GUI_GATES_IN_DOMAIN: usize = 0;
 const DOMAIN_ANCHORS: &[&str] = &[
     "crates/tasty-core/src/lib.rs",
-    "crates/tasty-core/src/state.rs",
+    "crates/tasty-core/src/tree/state.rs",
     "crates/tasty-model/src/lib.rs",
     "crates/tasty-model/src/layout/surface_layout.rs",
 ];
