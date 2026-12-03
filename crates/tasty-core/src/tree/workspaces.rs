@@ -40,7 +40,7 @@ impl CoreState {
     }
 
     /// 저장 위치의 workspace를 가변으로 꺼낸다. 색인을 비우는 것은 부르는 쪽이 정한다.
-    fn workspace_in_mut(&mut self, slot: WorkspaceSlot) -> &mut Workspace {
+    pub(in crate::tree) fn workspace_in_mut(&mut self, slot: WorkspaceSlot) -> &mut Workspace {
         match slot {
             WorkspaceSlot::Local(at) => &mut self.local_workspaces[at],
             WorkspaceSlot::Mirror(at) => &mut self.mirror_workspaces[at],

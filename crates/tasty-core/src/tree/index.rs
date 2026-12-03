@@ -3,7 +3,8 @@
 //! 색인은 [`CoreState`]의 트리 칸이 바뀌면 비우고, 다음 읽기에서 트리를 한 번 돌아 다시 짓는다.
 //! 트리 칸은 `tree` 모듈 밖에서 접근자로만 닿고, 가변 접근자가 첫 칸 변경 직전에 색인을 비운다.
 //! 노드 표는 저장된 실제 노드마다 부모와 그 노드가 든 workspace의 저장 위치를, 대표 표는 기존 id
-//! 조회(finders)의 첫 반환을 든다.
+//! 조회(finders)의 첫 반환을 든다. 잎 주소 표는 surface id마다 저장된 모든 잎의 자리를 든다. 잎의
+//! 실행 객체 칸이 찼는지는 들지 않는다(칸은 구조가 아니라서 칸을 바꿔도 색인은 참이다).
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +41,16 @@ pub type TreePath = Vec<TreeNodeId>;
 pub(crate) enum WorkspaceSlot {
     Local(usize),
     Mirror(usize),
+}
+
+/// 저장된 surface 잎 하나의 자리. pane 이진 트리 경로, pane 안 탭 순번, surface 이진 트리 경로로
+/// 그 workspace 안에서 잎까지 내려간다. 경로의 `true`는 분할의 둘째 쪽이다.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LeafAddress {
+    pub(crate) slot: WorkspaceSlot,
+    pub(crate) pane_path: Vec<bool>,
+    pub(crate) tab: usize,
+    pub(crate) surface_path: Vec<bool>,
 }
 
 struct Entry {
@@ -103,6 +114,9 @@ pub(crate) struct TreeIndex {
     pub(crate) surfaces: HashMap<u32, SurfaceRep>,
     /// 화면 반복자에 보이는 workspace 안의 실제 surface 잎 전부.
     pub(crate) live_surfaces: HashSet<u32>,
+    /// surface id → 저장된 모든 잎의 주소. 저장 순서(local → mirror, workspace 안 전위 순서)다.
+    /// 화면 순서·pane 중복 필터를 거치는 대표 표와 달리 화면에 안 나오는 잎도 든다.
+    pub(crate) surface_leaves: HashMap<u32, Vec<LeafAddress>>,
     /// pane id → 가변 순서(저장 객체 전부를 화면 순서 목록의 첫 위치로 안정 정렬)에서
     /// 그 id의 pane을 가진 첫 workspace 저장 위치.
     pub(crate) mut_pane_first: HashMap<u32, WorkspaceSlot>,
@@ -128,6 +142,11 @@ struct Builder {
     nodes: HashMap<TreeNodeId, Entry>,
     /// 지금 돌고 있는 workspace의 저장 위치.
     slot: WorkspaceSlot,
+    /// 지금 내려온 pane 경로·탭 순번·surface 경로.
+    pane_path: Vec<bool>,
+    tab: usize,
+    surface_path: Vec<bool>,
+    leaves: HashMap<u32, Vec<LeafAddress>>,
 }
 
 impl Builder {
@@ -149,11 +168,13 @@ impl Builder {
                 let tabs = pane
                     .tabs
                     .iter()
-                    .map(|tab| {
+                    .enumerate()
+                    .map(|(at, tab)| {
                         let tab_node = TreeNodeId::Tab(next_occ(&mut self.occ.tab, tab.id));
                         self.add(tab_node, Some(pane_node));
                         let mut surfaces = Vec::new();
                         if let Some(layout) = &tab.layout_opt {
+                            self.tab = at;
                             self.surfaces(layout, tab_node, &mut surfaces);
                         }
                         TabNodes {
@@ -177,8 +198,12 @@ impl Builder {
             } => {
                 let split = TreeNodeId::PaneSplit(*node_id);
                 self.add(split, Some(parent));
+                self.pane_path.push(false);
                 self.panes(first, split, out);
+                self.pane_path.pop();
+                self.pane_path.push(true);
                 self.panes(second, split, out);
+                self.pane_path.pop();
             }
         }
     }
@@ -195,6 +220,12 @@ impl Builder {
                     let node = TreeNodeId::Surface(next_occ(&mut self.occ.surface, id));
                     self.add(node, Some(parent));
                     out.push((id, node));
+                    self.leaves.entry(id).or_default().push(LeafAddress {
+                        slot: self.slot,
+                        pane_path: self.pane_path.clone(),
+                        tab: self.tab,
+                        surface_path: self.surface_path.clone(),
+                    });
                 }
             }
             SurfaceLayout::Split {
@@ -205,8 +236,12 @@ impl Builder {
             } => {
                 let split = TreeNodeId::SurfaceSplit(*node_id);
                 self.add(split, Some(parent));
+                self.surface_path.push(false);
                 self.surfaces(first, split, out);
+                self.surface_path.pop();
+                self.surface_path.push(true);
                 self.surfaces(second, split, out);
+                self.surface_path.pop();
             }
         }
     }
@@ -232,6 +267,10 @@ impl TreeIndex {
             occ: Occurrences::default(),
             nodes: HashMap::new(),
             slot: WorkspaceSlot::Local(0),
+            pane_path: Vec::new(),
+            tab: 0,
+            surface_path: Vec::new(),
+            leaves: HashMap::new(),
         };
         let mut first_slot = HashMap::new();
         let mut slot_node = HashMap::new();
@@ -349,6 +388,7 @@ impl TreeIndex {
             tabs,
             surfaces,
             live_surfaces,
+            surface_leaves: builder.leaves,
             mut_pane_first,
         }
     }
