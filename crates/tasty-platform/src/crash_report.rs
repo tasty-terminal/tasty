@@ -744,6 +744,97 @@ mod tests {
         assert!(!text.contains("First panic"), "{text}");
     }
 
+    /// [`FIXED_TIME`] 과 같은 순간(2026-11-09T01:02:03Z)의 unix 초.
+    const FIXED_UNIX_SECONDS: u64 = 1_794_186_123;
+
+    fn at_unix(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
+    }
+
+    /// 파일 이름에 들어가는 시각 글자.
+    fn file_name_stamp(time: SystemTime) -> String {
+        format_timestamp(time)
+    }
+
+    fn file_name_of(path: &Path) -> &str {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .expect("utf-8 file name")
+    }
+
+    #[test]
+    fn the_file_name_stamp_of_a_given_instant_is_utc_seconds_with_dashes() {
+        assert_eq!(
+            file_name_stamp(at_unix(FIXED_UNIX_SECONDS)),
+            "2026-11-09T01-02-03"
+        );
+        // 윤년의 2월 29일 마지막 초와 그다음 초.
+        assert_eq!(
+            file_name_stamp(at_unix(1_709_251_199)),
+            "2024-02-29T23-59-59"
+        );
+        assert_eq!(
+            file_name_stamp(at_unix(1_709_251_200)),
+            "2024-03-01T00-00-00"
+        );
+        assert_eq!(
+            file_name_stamp(SystemTime::UNIX_EPOCH),
+            "1970-01-01T00-00-00"
+        );
+    }
+
+    /// 실제로 만든 파일의 이름 전체다. 같은 시각 · PID · 순번이 다시 나오면 끝에 시도 번호가 붙는다.
+    #[test]
+    fn written_crash_reports_get_these_exact_names() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let panic = summary("a.rs:1", "named");
+        let first = write_fixed(dir.path(), 1, &panic).expect("first report");
+        assert_eq!(
+            file_name_of(&first),
+            "crash-2026-11-09T01-02-03-p4242-0000000001.log"
+        );
+        let second = write_fixed(dir.path(), 1, &panic).expect("second report");
+        assert_eq!(
+            file_name_of(&second),
+            "crash-2026-11-09T01-02-03-p4242-0000000001-1.log"
+        );
+        let third = write_fixed(dir.path(), 1, &panic).expect("third report");
+        assert_eq!(
+            file_name_of(&third),
+            "crash-2026-11-09T01-02-03-p4242-0000000001-2.log"
+        );
+    }
+
+    /// hang 보고서와 그 경로에서 파생하는 스택 표본의 이름이다. 제품 함수가 돌려준 경로를 본다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_hang_report_path_is_named_by_the_time_of_the_call() {
+        let home = tasty_test_support::TastyHomeGuard::new();
+        let before = SystemTime::now();
+        let target = hang_report_target().expect("hang report 자리");
+        let after = SystemTime::now();
+
+        assert_eq!(
+            target.path.parent(),
+            Some(home.path().join("crash-reports").as_path())
+        );
+        let name = file_name_of(&target.path).to_string();
+        let stamp = name
+            .strip_prefix("hang-")
+            .and_then(|rest| rest.strip_suffix(".log"))
+            .unwrap_or_else(|| panic!("{name}"));
+        // 호출이 초 경계를 넘을 수 있으므로 앞뒤에 읽은 두 시각의 글자 사이에 있는지 본다.
+        let (low, high) = (file_name_stamp(before), file_name_stamp(after));
+        assert_eq!(stamp.len(), low.len(), "{name}");
+        assert!(
+            low.as_str() <= stamp && stamp <= high.as_str(),
+            "{low} <= {stamp} <= {high}"
+        );
+
+        let sample = target.path.with_extension("sample.txt");
+        assert_eq!(file_name_of(&sample), format!("hang-{stamp}.sample.txt"));
+    }
+
     #[test]
     fn the_file_rate_admits_a_fatal_chain_and_resets_each_second() {
         let log = PanicLog::new();
