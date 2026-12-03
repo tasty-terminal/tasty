@@ -64,6 +64,21 @@ pub(crate) fn local_system_time(t: SystemTime, pattern: &str) -> Option<String> 
     Some(format_in(at, &local_zone(), pattern))
 }
 
+/// 시스템 시각의 날짜를 `YYYY-MM-DD` 로 쓴다. 표현할 수 없는 시각이면 None이다.
+/// 시간대는 시각을 표현할 수 있을 때만 `zone` 을 불러 얻는다. 시간대가 필요 없는 입력에서
+/// 탐지를 하지 않게 하려는 순서다. 로컬 날짜는 `zone` 에 [`local_zone`] 을 넘긴다.
+pub(crate) fn system_time_date(t: SystemTime, zone: impl FnOnce() -> TimeZone) -> Option<String> {
+    let at = Timestamp::try_from(t).ok()?;
+    Some(date_text(at, &zone()))
+}
+
+/// `at` 이 `tz` 에서 속한 날짜. `format_in(at, tz, "%Y-%m-%d")` 와 같은 글자를 내며,
+/// 날짜만 쓰므로 시간대를 담은 값을 만들지 않는다.
+fn date_text(at: Timestamp, tz: &TimeZone) -> String {
+    let date = tz.to_offset(at).to_datetime(at).date();
+    date.strftime("%Y-%m-%d").to_string()
+}
+
 /// unix 초를 로컬 시각 문자열로 쓴다. 표현할 수 없는 값이면 None이다.
 pub(crate) fn local_unix_seconds(secs: i64, pattern: &str) -> Option<String> {
     let at = Timestamp::from_second(secs).ok()?;
@@ -162,6 +177,85 @@ mod tests {
     fn unrepresentable_inputs_give_none() {
         assert_eq!(local_unix_seconds(i64::MAX, "%Y"), None);
         assert_eq!(local_epoch_millis(i64::MAX, "%Y"), None);
+    }
+
+    #[test]
+    fn the_date_only_text_matches_the_zoned_format() {
+        let new_york = TimeZone::get("America/New_York").expect("tzdb");
+        let zones = [
+            TimeZone::UTC,
+            plus_0930(),
+            TimeZone::fixed(Offset::constant(-5)),
+            fixed_seconds(93_599),
+            fixed_seconds(-93_599),
+            new_york,
+        ];
+        let seconds = [
+            // 2026-11-18T01:02:03Z
+            1_794_963_723,
+            // New York의 일광 절약 시작(2026-03-08T07:00:00Z)과 끝(2026-11-01T06:00:00Z) 앞뒤.
+            1_772_953_199,
+            1_772_953_200,
+            1_772_942_400,
+            1_793_512_799,
+            1_793_512_800,
+            1_793_505_600,
+            // epoch 앞뒤와 Windows FILETIME 0(1601-01-01T00:00:00Z).
+            -1,
+            0,
+            -11_644_473_600,
+        ];
+        let mut samples: Vec<Timestamp> = seconds
+            .iter()
+            .map(|s| Timestamp::from_second(*s).expect("representable"))
+            .collect();
+        samples.extend([Timestamp::MIN, Timestamp::MAX]);
+        for tz in &zones {
+            for at in &samples {
+                assert_eq!(
+                    date_text(*at, tz),
+                    format_in(*at, tz, "%Y-%m-%d"),
+                    "{at} {tz:?}"
+                );
+            }
+        }
+        assert_eq!(date_text(sample(), &plus_0930()), "2026-11-18");
+        assert_eq!(
+            date_text(sample(), &TimeZone::fixed(Offset::constant(-5))),
+            "2026-11-17"
+        );
+    }
+
+    #[test]
+    fn a_system_time_date_asks_for_the_zone_only_when_it_can_be_written() {
+        use std::cell::Cell;
+        use std::time::Duration;
+
+        let asked = Cell::new(0);
+        let zone = || {
+            asked.set(asked.get() + 1);
+            plus_0930()
+        };
+        // 2026-11-17T15:30:00Z
+        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_794_929_400);
+        assert_eq!(system_time_date(t, zone).as_deref(), Some("2026-11-18"));
+        assert_eq!(asked.get(), 1);
+
+        let before_epoch = SystemTime::UNIX_EPOCH - Duration::from_secs(1);
+        assert_eq!(
+            system_time_date(before_epoch, || TimeZone::UTC).as_deref(),
+            Some("1969-12-31")
+        );
+
+        // jiff가 받는 마지막 초(9999-12-30T22:00:00Z) 다음 초부터는 쓸 수 없다.
+        let last = SystemTime::UNIX_EPOCH + Duration::from_secs(253_402_207_200);
+        assert_eq!(
+            system_time_date(last, || TimeZone::UTC).as_deref(),
+            Some("9999-12-30")
+        );
+        let beyond = last + Duration::from_secs(1);
+        assert_eq!(system_time_date(beyond, zone), None);
+        assert_eq!(asked.get(), 1, "쓸 수 없는 시각에는 시간대를 묻지 않는다");
     }
 
     #[test]

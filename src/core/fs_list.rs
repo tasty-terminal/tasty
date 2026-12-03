@@ -220,32 +220,18 @@ fn type_key(e: &DirEntryInfo) -> (u8, FileKind, &str) {
     (link, file_kind(&e.ext), &e.ext)
 }
 
-/// Unix epoch 일수로 UTC 날짜를 표시한다. 값이 없거나 epoch 이전이면 대시를 쓴다.
+/// 수정 시각이 이 컴퓨터의 시간대에서 속한 날짜를 `YYYY-MM-DD` 로 표시한다.
+/// 값이 없거나 표현할 수 없는 시각이면 대시를 쓴다.
 #[cfg(feature = "gui")]
 pub(crate) fn format_modified(m: Option<SystemTime>) -> String {
-    let Some(t) = m else { return "—".to_string() };
-    let dur = match t.duration_since(std::time::UNIX_EPOCH) {
-        Ok(d) => d,
-        Err(_) => return "—".to_string(),
-    };
-    let days = dur.as_secs() / 86_400;
-    let (y, mo, d) = civil_from_days(days as i64);
-    format!("{y:04}-{mo:02}-{d:02}")
+    modified_date_in(m, crate::clock::local_zone)
 }
 
-/// Howard Hinnant의 days-to-civil 알고리즘(proleptic Gregorian).
+/// `zone` 이 돌려주는 시간대의 날짜를 쓴다. 대시를 쓰는 입력에서는 `zone` 을 부르지 않는다.
 #[cfg(feature = "gui")]
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+fn modified_date_in(m: Option<SystemTime>, zone: impl FnOnce() -> jiff::tz::TimeZone) -> String {
+    m.and_then(|t| crate::clock::system_time_date(t, zone))
+        .unwrap_or_else(|| "—".to_string())
 }
 
 /// 1024 단위로 파일 크기를 표시한다. 디렉터리는 대시다.
@@ -294,6 +280,96 @@ mod tests {
         assert_eq!(group_digits(999), "999");
         assert_eq!(group_digits(499_712), "499,712");
         assert_eq!(group_digits(1_204_000), "1,204,000");
+    }
+
+    #[cfg(feature = "gui")]
+    fn at_unix(seconds: u64) -> SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
+    }
+
+    #[cfg(feature = "gui")]
+    fn hours(offset: i8) -> jiff::tz::TimeZone {
+        jiff::tz::TimeZone::fixed(jiff::tz::Offset::constant(offset))
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_modified_date_is_the_date_in_the_given_zone() {
+        // 2026-11-17T15:30:00Z. UTC보다 9시간 앞선 곳에서는 다음 날이다.
+        let evening = Some(at_unix(1_794_929_400));
+        assert_eq!(modified_date_in(evening, || hours(9)), "2026-11-18");
+        assert_eq!(modified_date_in(evening, || hours(0)), "2026-11-17");
+        // 2026-11-18T01:02:03Z. UTC보다 5시간 늦은 곳에서는 전날이다.
+        let night = Some(at_unix(1_794_963_723));
+        assert_eq!(modified_date_in(night, || hours(-5)), "2026-11-17");
+        assert_eq!(modified_date_in(night, || hours(0)), "2026-11-18");
+    }
+
+    /// epoch 이전 수정 시각도 날짜로 쓴다. 견본은 Windows FILETIME 0(1601-01-01T00:00:00Z)이다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_modified_time_before_the_epoch_is_written_as_a_date() {
+        let filetime_zero = std::time::UNIX_EPOCH - std::time::Duration::from_secs(11_644_473_600);
+        assert_eq!(
+            modified_date_in(Some(filetime_zero), || hours(0)),
+            "1601-01-01"
+        );
+        assert_eq!(
+            modified_date_in(Some(filetime_zero), || hours(-5)),
+            "1600-12-31"
+        );
+        let just_before = std::time::UNIX_EPOCH - std::time::Duration::from_secs(1);
+        assert_eq!(
+            modified_date_in(Some(just_before), || hours(0)),
+            "1969-12-31"
+        );
+        assert_eq!(
+            modified_date_in(Some(just_before), || hours(9)),
+            "1970-01-01"
+        );
+    }
+
+    /// 시각 라이브러리가 받는 마지막 초는 9999-12-30T22:00:00Z이고 그 뒤는 대시다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_modified_time_past_the_representable_range_is_a_dash() {
+        let last = 253_402_207_200;
+        assert_eq!(
+            modified_date_in(Some(at_unix(last)), || hours(0)),
+            "9999-12-30"
+        );
+        assert_eq!(
+            modified_date_in(Some(at_unix(last)), || hours(9)),
+            "9999-12-31"
+        );
+        assert_eq!(modified_date_in(Some(at_unix(last + 1)), || hours(0)), "—");
+        // 9999-12-31T00:00:00Z와 10000-01-01T00:00:00Z
+        assert_eq!(
+            modified_date_in(Some(at_unix(253_402_214_400)), || hours(0)),
+            "—"
+        );
+        assert_eq!(
+            modified_date_in(Some(at_unix(253_402_300_800)), || hours(0)),
+            "—"
+        );
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_zone_is_asked_for_only_when_there_is_a_date_to_write() {
+        let asked = std::cell::Cell::new(0);
+        let zone = || {
+            asked.set(asked.get() + 1);
+            hours(9)
+        };
+        assert_eq!(modified_date_in(None, zone), "—");
+        assert_eq!(modified_date_in(Some(at_unix(253_402_207_201)), zone), "—");
+        assert_eq!(asked.get(), 0);
+        assert_eq!(
+            modified_date_in(Some(at_unix(1_794_929_400)), zone),
+            "2026-11-18"
+        );
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]
