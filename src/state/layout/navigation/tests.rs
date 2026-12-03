@@ -2,13 +2,7 @@ use super::*;
 use crate::model::SplitDirection;
 use tasty_core::{DomainEvent as E, Placement, Ratio, SplitSpec, SurfaceSpec};
 
-fn state_fixture(
-    ids: Vec<u32>,
-    extra: Vec<E>,
-) -> (
-    crate::state::RequestContext,
-    crate::runtime::engine_session::EngineSession,
-) {
+fn fixture_events(ids: Vec<u32>, extra: Vec<E>) -> Vec<E> {
     let mut events = vec![E::CategoryCreated {
         id: 0,
         name: "normal".into(),
@@ -25,10 +19,66 @@ fn state_fixture(
         events.push(tab(id * 100, id * 10, 0, id * 1000));
     }
     events.extend(extra);
-    crate::state::tests::test_state_from_model(crate::state::tests::test_model(events))
+    events
 }
+#[cfg(feature = "gui")]
+fn state_fixture(
+    ids: Vec<u32>,
+    extra: Vec<E>,
+) -> (
+    crate::state::RequestContext,
+    crate::runtime::engine_session::EngineSession,
+) {
+    crate::state::tests::test_state_from_model(crate::state::tests::test_model(fixture_events(
+        ids, extra,
+    )))
+}
+#[cfg(feature = "gui")]
 fn fixture(ids: Vec<u32>, extra: Vec<E>) -> crate::runtime::engine_session::EngineSession {
     state_fixture(ids, extra).1
+}
+
+/// One owner's tree: a session built from the fixture events, changed afterwards only by
+/// incremental projection of further events, as the product changes a committed tree.
+struct Tree {
+    session: crate::runtime::engine_session::EngineSession,
+    model: tasty_core::JournalModel,
+}
+
+impl Tree {
+    fn new(ids: Vec<u32>, extra: Vec<E>) -> Self {
+        let model = crate::state::tests::test_model(fixture_events(ids, extra));
+        let session = crate::state::tests::test_state_from_model(model.clone()).1;
+        Self { session, model }
+    }
+
+    fn apply(&mut self, events: Vec<E>) {
+        let revision = self.model.applied.revision.unwrap_or(0);
+        let batch = tasty_core::DomainBatch {
+            batch_id: self.model.applied.batch.unwrap_or(0) + 1,
+            events: events
+                .into_iter()
+                .enumerate()
+                .map(|(index, event)| tasty_core::RecordedEvent {
+                    revision: revision + index as u64 + 1,
+                    event,
+                })
+                .collect(),
+        };
+        let mut retired = Vec::new();
+        tasty_core::projection::apply(
+            &mut self.session.core_state,
+            &self.model,
+            &batch,
+            &mut retired,
+        )
+        .expect("incremental projection");
+        tasty_core::evolve(&mut self.model, &batch).expect("evolve");
+    }
+
+    fn core(&self) -> &crate::core::CoreState {
+        &self.session.core_state
+    }
 }
 fn tab(id: u32, pane: u32, index: usize, surface: u32) -> E {
     E::TabCreated {
@@ -76,19 +126,38 @@ fn split_focus_second(
 
 #[test]
 fn two_owners_keep_independent_live_ids_through_reorder_and_creation() {
-    let before = fixture(vec![1, 2, 3], vec![]);
+    let mut tree_a = Tree::new(vec![1, 2, 3], vec![]);
+    let mut tree_b = Tree::new(vec![1, 2, 3], vec![]);
     let mut a = NavigationState::default();
     let mut b = NavigationState::default();
-    a.reconcile(&before.core_state.workspaces());
-    b.reconcile(&before.core_state.workspaces());
-    b.select_workspace(&before.core_state.workspaces(), 3);
-    let after = fixture(vec![4, 2, 3, 1], vec![]);
-    a.reconcile(&after.core_state.workspaces());
-    b.reconcile(&after.core_state.workspaces());
-    assert_eq!(a.workspace_id(&after.core_state.workspaces()), Some(1));
-    assert_eq!(b.workspace_id(&after.core_state.workspaces()), Some(3));
-    assert_eq!(a.workspace_index(&after.core_state.workspaces()), 3);
-    assert_eq!(b.workspace_index(&after.core_state.workspaces()), 2);
+    a.reconcile(&tree_a.core().workspaces());
+    b.reconcile(&tree_b.core().workspaces());
+    b.select_workspace(&tree_b.core().workspaces(), 3);
+    let reorder = || {
+        vec![
+            E::WorkspaceCreated {
+                id: 4,
+                name: "workspace 4".into(),
+                category: 0,
+                index: 0,
+                pane: 40,
+            },
+            tab(400, 40, 0, 4000),
+            E::WorkspaceMoved {
+                id: 1,
+                category: 0,
+                index: 3,
+            },
+        ]
+    };
+    tree_a.apply(reorder());
+    tree_b.apply(reorder());
+    a.reconcile(&tree_a.core().workspaces());
+    b.reconcile(&tree_b.core().workspaces());
+    assert_eq!(a.workspace_id(&tree_a.core().workspaces()), Some(1));
+    assert_eq!(b.workspace_id(&tree_b.core().workspaces()), Some(3));
+    assert_eq!(a.workspace_index(&tree_a.core().workspaces()), 3);
+    assert_eq!(b.workspace_index(&tree_b.core().workspaces()), 2);
 }
 
 #[test]
@@ -98,57 +167,51 @@ fn deleting_an_earlier_tab_preserves_id_and_deleting_selection_uses_next_slot() 
         tab(102, 10, 2, 1002),
         tab(103, 10, 3, 1003),
     ];
-    let before = fixture(vec![1], extra.clone());
+    let mut tree = Tree::new(vec![1], extra);
     let mut nav = NavigationState::default();
-    nav.select_tab(before.core_state.find_pane_by_id(10).unwrap(), 102);
-    nav.reconcile(&before.core_state.workspaces());
-    let mut changed = extra;
-    changed.push(E::TabClosed { id: 100 });
-    let after = fixture(vec![1], changed.clone());
-    nav.reconcile(&after.core_state.workspaces());
-    let pane = after.core_state.find_pane_by_id(10).unwrap();
+    nav.select_tab(tree.core().find_pane_by_id(10).unwrap(), 102);
+    nav.reconcile(&tree.core().workspaces());
+    tree.apply(vec![E::TabClosed { id: 100 }]);
+    nav.reconcile(&tree.core().workspaces());
+    let pane = tree.core().find_pane_by_id(10).unwrap();
     assert_eq!(nav.tab_id(pane), Some(102));
     assert_eq!(nav.tab_index(pane), 1);
-    changed.push(E::TabClosed { id: 102 });
-    let after = fixture(vec![1], changed);
-    nav.reconcile(&after.core_state.workspaces());
+    tree.apply(vec![E::TabClosed { id: 102 }]);
+    nav.reconcile(&tree.core().workspaces());
     assert_eq!(
-        nav.tab_id(after.core_state.find_pane_by_id(10).unwrap()),
+        nav.tab_id(tree.core().find_pane_by_id(10).unwrap()),
         Some(103)
     );
 }
 
 #[test]
 fn split_does_not_select_new_surface_and_closed_selection_falls_back() {
-    let before = fixture(vec![1], vec![]);
+    let mut tree = Tree::new(vec![1], vec![]);
     let mut nav = NavigationState::default();
-    nav.reconcile(&before.core_state.workspaces());
-    let split_view = fixture(vec![1], vec![split(1000, 1001)]);
-    nav.reconcile(&split_view.core_state.workspaces());
-    let tab = &split_view.core_state.find_pane_by_id(10).unwrap().tabs[0];
+    nav.reconcile(&tree.core().workspaces());
+    tree.apply(vec![split(1000, 1001)]);
+    nav.reconcile(&tree.core().workspaces());
+    let tab = &tree.core().find_pane_by_id(10).unwrap().tabs[0];
     assert_eq!(nav.surface_id(tab), Some(1000));
     assert!(nav.select_surface(tab, 1001));
-    let after = fixture(
-        vec![1],
-        vec![split(1000, 1001), E::SurfaceClosed { id: 1001 }],
-    );
-    nav.reconcile(&after.core_state.workspaces());
+    tree.apply(vec![E::SurfaceClosed { id: 1001 }]);
+    nav.reconcile(&tree.core().workspaces());
     assert_eq!(
-        nav.surface_id(&after.core_state.find_pane_by_id(10).unwrap().tabs[0]),
+        nav.surface_id(&tree.core().find_pane_by_id(10).unwrap().tabs[0]),
         Some(1000)
     );
 }
 
 #[test]
 fn parked_navigation_reconciles_only_disappeared_selections() {
-    let before = fixture(vec![1, 2, 3], vec![]);
+    let mut tree = Tree::new(vec![1, 2, 3], vec![]);
     let mut nav = NavigationState::default();
-    nav.select_workspace(&before.core_state.workspaces(), 2);
-    nav.reconcile(&before.core_state.workspaces());
-    for (ids, selected) in [(vec![2, 3], Some(2)), (vec![3], Some(3)), (vec![], None)] {
-        let after = fixture(ids, vec![]);
-        nav.reconcile(&after.core_state.workspaces());
-        assert_eq!(nav.workspace_id(&after.core_state.workspaces()), selected);
+    nav.select_workspace(&tree.core().workspaces(), 2);
+    nav.reconcile(&tree.core().workspaces());
+    for (closed, selected) in [(1, Some(2)), (2, Some(3)), (3, None)] {
+        tree.apply(vec![E::WorkspaceClosed { id: closed }]);
+        nav.reconcile(&tree.core().workspaces());
+        assert_eq!(nav.workspace_id(&tree.core().workspaces()), selected);
     }
 }
 
@@ -178,16 +241,14 @@ fn all_tab_removal_positions_preserve_the_legacy_neighbour_policy_by_id() {
         (102, 102, 101),
     ] {
         let extra = vec![tab(101, 10, 1, 1001), tab(102, 10, 2, 1002)];
-        let before = fixture(vec![1], extra.clone());
+        let mut tree = Tree::new(vec![1], extra);
         let mut nav = NavigationState::default();
-        nav.select_tab(before.core_state.find_pane_by_id(10).unwrap(), selected);
-        nav.reconcile(&before.core_state.workspaces());
-        let mut changed = extra;
-        changed.push(E::TabClosed { id: removed });
-        let after = fixture(vec![1], changed);
-        nav.reconcile(&after.core_state.workspaces());
+        nav.select_tab(tree.core().find_pane_by_id(10).unwrap(), selected);
+        nav.reconcile(&tree.core().workspaces());
+        tree.apply(vec![E::TabClosed { id: removed }]);
+        nav.reconcile(&tree.core().workspaces());
         assert_eq!(
-            nav.tab_id(after.core_state.find_pane_by_id(10).unwrap()),
+            nav.tab_id(tree.core().find_pane_by_id(10).unwrap()),
             Some(expected)
         );
     }
@@ -195,38 +256,30 @@ fn all_tab_removal_positions_preserve_the_legacy_neighbour_policy_by_id() {
 
 #[test]
 fn moving_a_surface_repairs_the_source_and_replaces_the_selected_destination() {
-    let before = fixture(vec![1, 2], vec![split(1000, 1001), split(2000, 2001)]);
+    let mut tree = Tree::new(vec![1, 2], vec![split(1000, 1001), split(2000, 2001)]);
     let mut nav = NavigationState::default();
-    nav.reconcile(&before.core_state.workspaces());
-    nav.select_surface(
-        &before.core_state.find_pane_by_id(20).unwrap().tabs[0],
-        2001,
-    );
-    let after = fixture(
-        vec![1, 2],
-        vec![
-            split(1000, 1001),
-            split(2000, 2001),
-            E::SurfaceMoved {
-                id: 1000,
-                target: 2001,
-                split: SplitSpec {
-                    direction: SplitDirection::Horizontal,
-                    ratio: Ratio::from_f32(0.5),
-                    placement: Placement::After,
-                },
+    nav.reconcile(&tree.core().workspaces());
+    nav.select_surface(&tree.core().find_pane_by_id(20).unwrap().tabs[0], 2001);
+    tree.apply(vec![
+        E::SurfaceMoved {
+            id: 1000,
+            target: 2001,
+            split: SplitSpec {
+                direction: SplitDirection::Horizontal,
+                ratio: Ratio::from_f32(0.5),
+                placement: Placement::After,
             },
-            E::SurfaceClosed { id: 2001 },
-        ],
-    );
+        },
+        E::SurfaceClosed { id: 2001 },
+    ]);
     nav.remap_surface_selection(2001, 1000);
-    nav.reconcile(&after.core_state.workspaces());
+    nav.reconcile(&tree.core().workspaces());
     assert_eq!(
-        nav.surface_id(&after.core_state.find_pane_by_id(10).unwrap().tabs[0]),
+        nav.surface_id(&tree.core().find_pane_by_id(10).unwrap().tabs[0]),
         Some(1001)
     );
     assert_eq!(
-        nav.surface_id(&after.core_state.find_pane_by_id(20).unwrap().tabs[0]),
+        nav.surface_id(&tree.core().find_pane_by_id(20).unwrap().tabs[0]),
         Some(1000)
     );
 }
@@ -267,7 +320,7 @@ fn tab_navigation_reports_no_change_and_missing_targets_without_mutating_structu
 
 #[test]
 fn legacy_split_hints_follow_node_identity_through_extract_and_resplit() {
-    use crate::model::{StructurePresentation, SurfaceLayout};
+    use crate::model::SurfaceLayout;
     let mut workspaces = [Workspace::new_with_terminal_marker(
         1,
         "workspace".into(),
@@ -403,16 +456,16 @@ fn category_user_intents_preserve_dirty_scheduling_and_agent_isolation() {
 
 #[test]
 fn retired_split_metadata_is_reclaimed_by_the_current_projection() {
-    let before = fixture(vec![1], vec![split(1000, 1001)]);
+    let mut tree = Tree::new(vec![1], vec![split(1000, 1001)]);
     let mut ids = Vec::new();
-    before.core_state.find_pane_by_id(10).unwrap().tabs[0]
+    tree.core().find_pane_by_id(10).unwrap().tabs[0]
         .layout()
         .split_node_ids(&mut ids);
     assert_eq!(ids.len(), 1);
     let mut nav = NavigationState::default();
     nav.split_hints.insert(ids[0], false);
-    let after = fixture(vec![1], vec![]);
-    nav.reconcile(&after.core_state.workspaces());
+    tree.apply(vec![E::SurfaceClosed { id: 1001 }]);
+    nav.reconcile(&tree.core().workspaces());
     assert!(nav.split_hints.is_empty());
 }
 
