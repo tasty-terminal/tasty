@@ -2,7 +2,7 @@ use super::*;
 use crate::app::attach_client::projection::build_mirror_workspace;
 const MARKDOWN_MIRROR_KIND: &str = "markdown";
 use crate::app::attach_client::tests::{
-    MARKDOWN_PLUGIN_ID, created_surfaces, markdown_descriptor, register_markdown_kind,
+    MARKDOWN_PLUGIN_ID, created_surfaces, merge_through_unplaced, reconnect_through_unplaced, markdown_descriptor, register_markdown_kind,
     single_leaf_tree, supply_ids, test_ids,
 };
 use crate::model::{EmptySurface, ExplorerPanel};
@@ -12,6 +12,7 @@ use tasty_remote::client_session::{MirrorStructureIds, SharedFrameSender};
 
 #[test]
 fn merge_survivor_mapping_prefers_server_display_name_and_falls_back_to_kind() {
+    let mut unplaced = Vec::new();
     let ids = test_ids();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -35,7 +36,7 @@ fn merge_survivor_mapping_prefers_server_display_name_and_falls_back_to_kind() {
         }),
     ];
 
-    let mapping = merge_survivor_mapping(&HashMap::new(), &surfaces, &ids, &frame_tx, &mut engine)
+    let mapping = merge_through_unplaced(&mut unplaced, &HashMap::new(), &surfaces, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let mesh = &mapping.mesh;
 
@@ -51,6 +52,7 @@ fn merge_survivor_mapping_prefers_server_display_name_and_falls_back_to_kind() {
 /// mirror mesh는 서버가 실은 `bed_focus`를 보관한다. 값이 없는 옛 서버의 descriptor와 모르는 값은 거짓(띠)이다.
 #[test]
 fn merge_survivor_mapping_keeps_the_server_bed_focus_and_reads_its_absence_as_edge() {
+    let mut unplaced = Vec::new();
     let ids = test_ids();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -75,7 +77,7 @@ fn merge_survivor_mapping_keeps_the_server_bed_focus_and_reads_its_absence_as_ed
         mesh(22, Value::Null),
         mesh(23, Value::String("yes".into())),
     ];
-    let mapping = merge_survivor_mapping(&HashMap::new(), &surfaces, &ids, &frame_tx, &mut engine)
+    let mapping = merge_through_unplaced(&mut unplaced, &HashMap::new(), &surfaces, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let bed = |remote: u32| {
         let local = mapping.remote_to_local[&remote];
@@ -94,6 +96,7 @@ fn merge_survivor_mapping_keeps_the_server_bed_focus_and_reads_its_absence_as_ed
 
 #[test]
 fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -108,7 +111,7 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
         "remote_id": 10, "role": "terminal", "cols": 80, "rows": 24,
     })];
     let mut m1 =
-        merge_survivor_mapping(&HashMap::new(), &surfaces_v1, &ids, &frame_tx, &mut engine)
+        merge_through_unplaced(&mut unplaced, &HashMap::new(), &surfaces_v1, &ids, &frame_tx, &mut engine)
             .expect("fixture construction");
     let map1 = m1.remote_to_local.clone();
     let local_10 = map1[&10];
@@ -157,7 +160,7 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
         "plugin_id": "com.tasty.markdown",
         "display_name": "a.md",
     })];
-    let m2 = merge_survivor_mapping(&map1, &surfaces_v2, &ids, &frame_tx, &mut engine)
+    let m2 = merge_through_unplaced(&mut unplaced, &map1, &surfaces_v2, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let (map2, term2, mesh2, new2) = (
         &m2.remote_to_local,
@@ -198,6 +201,7 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
 /// forwarded terminal.kill이 남긴 soft 점유가 이 경로로 사라져야 한다.
 #[test]
 fn merge_survivor_mapping_forgets_the_occupancy_of_a_remotely_closed_surface() {
+    let mut unplaced = Vec::new();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
@@ -212,7 +216,7 @@ fn merge_survivor_mapping_forgets_the_occupancy_of_a_remotely_closed_surface() {
     let surfaces_v1 = vec![serde_json::json!({
         "remote_id": 10, "role": "terminal", "cols": 80, "rows": 24,
     })];
-    let m1 = merge_survivor_mapping(&HashMap::new(), &surfaces_v1, &ids, &frame_tx, &mut engine)
+    let m1 = merge_through_unplaced(&mut unplaced, &HashMap::new(), &surfaces_v1, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let local_10 = m1.remote_to_local[&10];
     engine
@@ -220,7 +224,7 @@ fn merge_survivor_mapping_forgets_the_occupancy_of_a_remotely_closed_surface() {
         .expect("soft 점유");
     engine.set_mirror_surface_foreground(local_10, Some("claude".to_string()));
 
-    let m2 = merge_survivor_mapping(&m1.remote_to_local, &[], &ids, &frame_tx, &mut engine)
+    let m2 = merge_through_unplaced(&mut unplaced, &m1.remote_to_local, &[], &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     assert!(m2.remote_to_local.is_empty());
     assert!(
@@ -236,6 +240,7 @@ fn merge_survivor_mapping_forgets_the_occupancy_of_a_remotely_closed_surface() {
 
 #[test]
 fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_terminal() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -254,7 +259,7 @@ fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_termin
         "display_name": "a.md",
     })];
     let mut m1 =
-        merge_survivor_mapping(&HashMap::new(), &surfaces_v1, &ids, &frame_tx, &mut engine)
+        merge_through_unplaced(&mut unplaced, &HashMap::new(), &surfaces_v1, &ids, &frame_tx, &mut engine)
             .expect("fixture construction");
     let map1 = m1.remote_to_local.clone();
     let local_20 = map1[&20];
@@ -295,7 +300,7 @@ fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_termin
     let surfaces_v2 = vec![serde_json::json!({
         "remote_id": 20, "role": "terminal", "cols": 80, "rows": 24,
     })];
-    let m2 = merge_survivor_mapping(&map1, &surfaces_v2, &ids, &frame_tx, &mut engine)
+    let m2 = merge_through_unplaced(&mut unplaced, &map1, &surfaces_v2, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let (map2, term2, new2) = (
         &m2.remote_to_local,
@@ -321,6 +326,7 @@ fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_termin
 
 #[test]
 fn merge_survivor_mapping_builds_local_markdown_surface_for_markdown_role() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -331,7 +337,7 @@ fn merge_survivor_mapping_builds_local_markdown_surface_for_markdown_role() {
     let (tx, _frames) = tasty_remote::connection::channel();
     let frame_tx: SharedFrameSender = tx;
 
-    let mut mapping = merge_survivor_mapping(
+    let mut mapping = merge_through_unplaced(&mut unplaced, 
         &HashMap::new(),
         &[markdown_descriptor(30)],
         &ids,
@@ -380,6 +386,7 @@ fn merge_survivor_mapping_builds_local_markdown_surface_for_markdown_role() {
 /// 다른 소유자의 markdown kind는 사용하지 않고 빈 surface로 둔다.
 #[test]
 fn markdown_role_stays_empty_when_another_plugin_owns_the_kind() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -390,7 +397,7 @@ fn markdown_role_stays_empty_when_another_plugin_owns_the_kind() {
     let (tx, _frames) = tasty_remote::connection::channel();
     let frame_tx: SharedFrameSender = tx;
 
-    let mut mapping = merge_survivor_mapping(
+    let mut mapping = merge_through_unplaced(&mut unplaced, 
         &HashMap::new(),
         &[markdown_descriptor(30)],
         &ids,
@@ -433,6 +440,7 @@ fn markdown_role_stays_empty_when_another_plugin_owns_the_kind() {
 
 #[test]
 fn markdown_role_waits_for_the_plugin_kind_and_reifies_as_a_mirror_document() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -457,7 +465,7 @@ fn markdown_role_waits_for_the_plugin_kind_and_reifies_as_a_mirror_document() {
     let (tx, _frames) = tasty_remote::connection::channel();
     let frame_tx: SharedFrameSender = tx;
 
-    let mut mapping = merge_survivor_mapping(
+    let mut mapping = merge_through_unplaced(&mut unplaced, 
         &HashMap::new(),
         &[markdown_descriptor(30)],
         &ids,
@@ -533,6 +541,7 @@ fn terminal_dims(engine: &mut EngineMut<'_>, local: u32) -> (usize, usize) {
 /// descriptor 가 알린 서버 크기로 맞춰야 하고, 크기가 없는 descriptor 는 건드리지 않는다.
 #[test]
 fn reconnect_sizes_a_surviving_terminal_mirror_to_the_server_grid() {
+    let mut unplaced = Vec::new();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
@@ -543,7 +552,7 @@ fn reconnect_sizes_a_surviving_terminal_mirror_to_the_server_grid() {
     let v1 = vec![serde_json::json!({
         "remote_id": 10, "role": "terminal", "cols": 100, "rows": 30,
     })];
-    let m1 = merge_survivor_mapping(&HashMap::new(), &v1, &ids, &frame_tx, &mut engine)
+    let m1 = merge_through_unplaced(&mut unplaced, &HashMap::new(), &v1, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let local = m1.remote_to_local[&10];
     assert_eq!(terminal_dims(&mut engine, local), (100, 30));
@@ -551,7 +560,7 @@ fn reconnect_sizes_a_surviving_terminal_mirror_to_the_server_grid() {
     let v2 = vec![serde_json::json!({
         "remote_id": 10, "role": "terminal", "cols": 120, "rows": 40,
     })];
-    let m2 = merge_survivor_mapping(&m1.remote_to_local, &v2, &ids, &frame_tx, &mut engine)
+    let m2 = merge_through_unplaced(&mut unplaced, &m1.remote_to_local, &v2, &ids, &frame_tx, &mut engine)
         .expect("reconnect merge");
     assert_eq!(m2.remote_to_local[&10], local, "같은 로컬 ID 를 재사용한다");
     assert_eq!(
@@ -580,6 +589,7 @@ fn reconnect_sizes_a_surviving_terminal_mirror_to_the_server_grid() {
 /// 대기와 중복 전송 기록을 비운다. 크기 맞춤이나 상태 초기화 중 하나라도 빠지면 이 시험이 실패한다.
 #[test]
 fn reconnect_install_sizes_survivors_and_clears_the_resize_wait() {
+    let mut unplaced = Vec::new();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
@@ -590,7 +600,7 @@ fn reconnect_install_sizes_survivors_and_clears_the_resize_wait() {
     let v1 = vec![serde_json::json!({
         "remote_id": 10, "role": "terminal", "cols": 100, "rows": 30,
     })];
-    let m1 = merge_survivor_mapping(&HashMap::new(), &v1, &ids, &frame_tx, &mut engine)
+    let m1 = merge_through_unplaced(&mut unplaced, &HashMap::new(), &v1, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let local = m1.remote_to_local[&10];
     let mut remote_to_local = m1.remote_to_local.clone();
@@ -604,7 +614,8 @@ fn reconnect_install_sizes_survivors_and_clears_the_resize_wait() {
     let v2 = vec![serde_json::json!({
         "remote_id": 10, "role": "terminal", "cols": 120, "rows": 40,
     })];
-    install_reconnected_survivors(
+    reconnect_through_unplaced(
+        &mut unplaced,
         &mut remote_to_local,
         &mut sync,
         false,
@@ -632,6 +643,7 @@ fn reconnect_install_sizes_survivors_and_clears_the_resize_wait() {
 /// 같은 연결의 구조 변경(병합만)에서는 살아남은 terminal 의 이름을 유지한다.
 #[test]
 fn reconnect_install_forgets_the_old_foreground_but_a_structural_merge_keeps_it() {
+    let mut unplaced = Vec::new();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
@@ -641,13 +653,13 @@ fn reconnect_install_forgets_the_old_foreground_but_a_structural_merge_keeps_it(
     let terminal = vec![serde_json::json!({
         "remote_id": 10, "role": "terminal", "cols": 80, "rows": 24,
     })];
-    let m1 = merge_survivor_mapping(&HashMap::new(), &terminal, &ids, &frame_tx, &mut engine)
+    let m1 = merge_through_unplaced(&mut unplaced, &HashMap::new(), &terminal, &ids, &frame_tx, &mut engine)
         .expect("fixture construction");
     let local = m1.remote_to_local[&10];
     engine.set_mirror_surface_foreground(local, Some("claude".to_string()));
     let old_generation = engine.foreground_generation(local);
 
-    let m2 = merge_survivor_mapping(&m1.remote_to_local, &terminal, &ids, &frame_tx, &mut engine)
+    let m2 = merge_through_unplaced(&mut unplaced, &m1.remote_to_local, &terminal, &ids, &frame_tx, &mut engine)
         .expect("structural merge");
     assert_eq!(m2.remote_to_local[&10], local);
     assert_eq!(
@@ -658,7 +670,8 @@ fn reconnect_install_forgets_the_old_foreground_but_a_structural_merge_keeps_it(
 
     let mut remote_to_local = m2.remote_to_local.clone();
     let mut sync = tasty_remote::resize_sync::ResizeSync::for_connection(true);
-    install_reconnected_survivors(
+    reconnect_through_unplaced(
+        &mut unplaced,
         &mut remote_to_local,
         &mut sync,
         true,
@@ -689,6 +702,7 @@ fn reconnect_install_forgets_the_old_foreground_but_a_structural_merge_keeps_it(
 }
 
 fn explorer_fixture(
+    unplaced: &mut Vec<Box<dyn crate::model::Surface>>,
     engine: &mut EngineMut<'_>,
 ) -> (
     crate::runtime::id_reservations::ReservedIds,
@@ -702,16 +716,18 @@ fn explorer_fixture(
     let (tx, _rx) = tasty_remote::connection::channel();
     let descriptors =
         vec![serde_json::json!({"remote_id": 10, "role": "explorer", "root": "/remote/a"})];
-    let first = merge_survivor_mapping(&HashMap::new(), &descriptors, &ids, &tx, engine).unwrap();
+    let first =
+        merge_through_unplaced(unplaced, &HashMap::new(), &descriptors, &ids, &tx, engine).unwrap();
     let local = first.remote_to_local[&10];
     (ids, tx, descriptors, first, local)
 }
 
-fn explorer_mut<'a>(engine: &'a mut EngineMut<'_>, local: u32) -> &'a mut ExplorerPanel {
-    engine
-        .runtime
-        .surfaces
-        .get_mut(&local)
+fn explorer_mut<'a>(
+    unplaced: &'a mut [Box<dyn crate::model::Surface>],
+    engine: &'a mut EngineMut<'_>,
+    local: u32,
+) -> &'a mut ExplorerPanel {
+    crate::app::attach_client::mirror_objects::session_object_mut(unplaced, engine, local)
         .unwrap()
         .as_any_mut()
         .downcast_mut::<ExplorerPanel>()
@@ -720,13 +736,14 @@ fn explorer_mut<'a>(engine: &'a mut EngineMut<'_>, local: u32) -> &'a mut Explor
 
 #[test]
 fn explorer_survivor_preserves_all_tabs_and_view_state_after_client_navigation() {
+    let mut unplaced = Vec::new();
     use crate::adapters::ui::surface::explorer::view::{ExplorerViewStore, LoadState};
     use tasty_model::{ExplorerViewMode, SortColumn, SortDir};
     use tasty_type_geometry::length::LogicalPx;
     let (_, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    let (ids, tx, descriptors, first, local) = explorer_fixture(&mut engine);
-    let panel = explorer_mut(&mut engine, local);
+    let (ids, tx, descriptors, first, local) = explorer_fixture(&mut unplaced, &mut engine);
+    let panel = explorer_mut(&mut unplaced, &mut engine, local);
     panel.add_tab();
     panel.add_tab();
     panel.active = 1;
@@ -763,8 +780,8 @@ fn explorer_survivor_preserves_all_tabs_and_view_state_after_client_navigation()
     panel.active = 1;
     views.get_or_init(panel, Some(7));
     // The server descriptor is unchanged, even though the client active path differs.
-    merge_survivor_mapping(&first.remote_to_local, &descriptors, &ids, &tx, &mut engine).unwrap();
-    let panel = explorer_mut(&mut engine, local);
+    merge_through_unplaced(&mut unplaced, &first.remote_to_local, &descriptors, &ids, &tx, &mut engine).unwrap();
+    let panel = explorer_mut(&mut unplaced, &mut engine, local);
     assert_eq!(panel.tabs.len(), 3);
     assert_eq!(panel.active, 1);
     assert_eq!(
@@ -793,17 +810,18 @@ fn explorer_survivor_preserves_all_tabs_and_view_state_after_client_navigation()
         assert_eq!(view.find.as_ref().unwrap().query(), name);
     }
     panel.active = 2;
-    merge_survivor_mapping(&first.remote_to_local, &descriptors, &ids, &tx, &mut engine).unwrap();
-    assert_eq!(explorer_mut(&mut engine, local).active, 2);
+    merge_through_unplaced(&mut unplaced, &first.remote_to_local, &descriptors, &ids, &tx, &mut engine).unwrap();
+    assert_eq!(explorer_mut(&mut unplaced, &mut engine, local).active, 2);
 }
 
 #[test]
 fn explorer_server_root_change_replaces_tabs_and_discards_old_view_receipts() {
+    let mut unplaced = Vec::new();
     use crate::adapters::ui::surface::explorer::view::ExplorerViewStore;
     let (_, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    let (ids, tx, _descriptors, first, local) = explorer_fixture(&mut engine);
-    let panel = explorer_mut(&mut engine, local);
+    let (ids, tx, _descriptors, first, local) = explorer_fixture(&mut unplaced, &mut engine);
+    let panel = explorer_mut(&mut unplaced, &mut engine, local);
     let old_id = panel.active_tab().id();
     panel.add_tab();
     panel
@@ -818,8 +836,8 @@ fn explorer_server_root_change_replaces_tabs_and_discards_old_view_receipts() {
     let changed = vec![
         serde_json::json!({"remote_id": 10, "role": "explorer", "root": "/remote/new-server-root"}),
     ];
-    merge_survivor_mapping(&first.remote_to_local, &changed, &ids, &tx, &mut engine).unwrap();
-    let panel = explorer_mut(&mut engine, local);
+    merge_through_unplaced(&mut unplaced, &first.remote_to_local, &changed, &ids, &tx, &mut engine).unwrap();
+    let panel = explorer_mut(&mut unplaced, &mut engine, local);
     assert_eq!(panel.tabs.len(), 1);
     assert_ne!(panel.active_tab().id(), old_id);
     let view = views.get_or_init(panel, Some(7));
@@ -831,11 +849,12 @@ fn explorer_server_root_change_replaces_tabs_and_discards_old_view_receipts() {
 
 #[test]
 fn explorer_new_connection_epoch_replaces_same_root_tabs_and_old_requests() {
+    let mut unplaced = Vec::new();
     use crate::adapters::ui::surface::explorer::view::ExplorerViewStore;
     let (_, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    let (ids, old_tx, descriptors, mut first, local) = explorer_fixture(&mut engine);
-    let panel = explorer_mut(&mut engine, local);
+    let (ids, old_tx, descriptors, mut first, local) = explorer_fixture(&mut unplaced, &mut engine);
+    let panel = explorer_mut(&mut unplaced, &mut engine, local);
     panel.add_tab();
     let old_id = panel.active_tab().id();
     let mut views = ExplorerViewStore::default();
@@ -846,7 +865,8 @@ fn explorer_new_connection_epoch_replaces_same_root_tabs_and_old_requests() {
     old_tx.retire();
     let (new_tx, _rx) = tasty_remote::connection::channel();
     let mut resize = tasty_remote::resize_sync::ResizeSync::for_connection(false);
-    install_reconnected_survivors(
+    reconnect_through_unplaced(
+        &mut unplaced,
         &mut first.remote_to_local,
         &mut resize,
         false,
@@ -856,7 +876,7 @@ fn explorer_new_connection_epoch_replaces_same_root_tabs_and_old_requests() {
         &mut engine,
     )
     .unwrap();
-    let panel = explorer_mut(&mut engine, local);
+    let panel = explorer_mut(&mut unplaced, &mut engine, local);
     assert_eq!(panel.tabs.len(), 1);
     assert_ne!(panel.active_tab().id(), old_id);
     let view = views.get_or_init(panel, Some(7));
@@ -869,6 +889,7 @@ fn explorer_new_connection_epoch_replaces_same_root_tabs_and_old_requests() {
 /// kind를 알리지 않는 이전 빌드 서버의 descriptor는 그 능력을 선언한 kind 중 이름 순으로 첫 kind로 만든다.
 #[test]
 fn a_content_document_takes_the_declared_kind_of_its_descriptor() {
+    let mut unplaced = Vec::new();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
@@ -897,7 +918,7 @@ fn a_content_document_takes_the_declared_kind_of_its_descriptor() {
     };
     let ids = test_ids();
     let (frame_tx, _frames) = tasty_remote::connection::channel();
-    let mapping = merge_survivor_mapping(
+    let mapping = merge_through_unplaced(&mut unplaced, 
         &HashMap::new(),
         &[
             with_kind(30, Some("notes")),
@@ -930,6 +951,7 @@ fn a_content_document_takes_the_declared_kind_of_its_descriptor() {
 /// 다른 문서 능력(`mirror_viewer`)만 선언했으면 처음부터 등록돼 있을 때처럼 거절한다.
 #[test]
 fn a_deferred_content_document_waits_for_the_content_declaration() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -941,7 +963,7 @@ fn a_deferred_content_document_waits_for_the_content_declaration() {
     let mut descriptor = markdown_descriptor(30);
     descriptor["kind"] = "notes".into();
     let mut mapping =
-        merge_survivor_mapping(&HashMap::new(), &[descriptor], &ids, &frame_tx, &mut engine)
+        merge_through_unplaced(&mut unplaced, &HashMap::new(), &[descriptor], &ids, &frame_tx, &mut engine)
             .expect("fixture construction");
     let local = mapping.remote_to_local[&30];
     let ws = build_mirror_workspace(

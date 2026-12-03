@@ -18,23 +18,23 @@ struct Source {
 pub(crate) struct MirrorExplorers(HashMap<u32, Source>);
 
 impl MirrorExplorers {
-    /// 같은 서버 원본·연결이면 패널 전체를 그대로 둔다. 실제 원본 변경이나 새 연결만 새 탭을 만든다.
+    /// 같은 서버 원본·연결이고 그 id의 객체가 이미 `ExplorerPanel`(`same_kind`)이면 패널 전체를 그대로
+    /// 두고 `None`을 돌려준다. 실제 원본 변경이나 새 연결이면 원본을 기록하고 새 패널을 돌려준다. 부르는
+    /// 쪽이 그 패널로 옛 객체를 바꿔 끼운다.
+    #[must_use]
     pub(crate) fn sync(
         &mut self,
         local: u32,
         remote: u32,
         root: &Path,
         connection: ConnectionEpoch,
-        surfaces: &mut HashMap<u32, Box<dyn Surface>>,
-    ) {
+        same_kind: bool,
+    ) -> Option<Box<dyn Surface>> {
         let same_source = self.0.get(&local).is_some_and(|old| {
             old.remote == remote && old.root == root && old.connection.same(&connection)
         });
-        let same_kind = surfaces
-            .get(&local)
-            .is_some_and(|surface| surface.as_any().is::<ExplorerPanel>());
         if same_source && same_kind {
-            return;
+            return None;
         }
         self.0.insert(
             local,
@@ -44,7 +44,7 @@ impl MirrorExplorers {
                 connection,
             },
         );
-        surfaces.insert(local, Box::new(ExplorerPanel::new(local, root.to_owned())));
+        Some(Box::new(ExplorerPanel::new(local, root.to_owned())))
     }
 
     pub(crate) fn remove(&mut self, local: u32) {

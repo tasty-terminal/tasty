@@ -155,6 +155,7 @@ pub(crate) fn test_session_with_frames(
             workspace_close: Default::default(),
             observed_end: None,
             stop_after_events: None,
+            unplaced_mirror_objects: Vec::new(),
         },
     };
     (session, rx)
@@ -282,3 +283,57 @@ pub(super) fn parked_with_mirror(ws_id: u32, local_surface: u32) -> Vec<ParkedEn
 }
 
 pub(super) const MARKDOWN_PLUGIN_ID: &str = "com.tasty.markdown";
+
+/// 미배치 보관(세션 필드 역할의 `Vec`)으로 `MirrorObjects`를 열어 병합하고, 제품 attach 호출과 같이 그
+/// 시점 매핑으로 마무리한다. 실패하면 매핑이 바뀌지 않았으므로 `old_map`으로 나눈다.
+pub(super) fn merge_through_unplaced(
+    unplaced: &mut Vec<Box<dyn crate::model::Surface>>,
+    old_map: &HashMap<u32, u32>,
+    surfaces: &[Value],
+    ids: &crate::runtime::id_reservations::ReservedIds,
+    frame_tx: &tasty_remote::client_session::SharedFrameSender,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+) -> anyhow::Result<super::survivors::SurvivorMapping> {
+    let mut objects = super::mirror_objects::MirrorObjects::open(unplaced);
+    let mapping = super::survivors::merge_survivor_mapping(
+        old_map,
+        surfaces,
+        ids,
+        frame_tx,
+        &mut objects,
+        engine,
+    );
+    let mapped = mapping
+        .as_ref()
+        .map_or(old_map, |mapping| &mapping.remote_to_local);
+    objects.finish(mapped, unplaced);
+    mapping
+}
+
+/// [`merge_through_unplaced`]의 재연결 설치판. 마무리는 설치가 바꾼 `remote_to_local`로 나눈다.
+// 이유: 제품 재연결 설치의 인수를 그대로 받아 넘기는 시험 도우미다.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn reconnect_through_unplaced(
+    unplaced: &mut Vec<Box<dyn crate::model::Surface>>,
+    remote_to_local: &mut HashMap<u32, u32>,
+    resize_sync: &mut tasty_remote::resize_sync::ResizeSync,
+    resize_acks: bool,
+    surfaces: &[Value],
+    ids: &crate::runtime::id_reservations::ReservedIds,
+    frame_tx: &tasty_remote::client_session::SharedFrameSender,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+) -> anyhow::Result<super::survivors::SurvivorMapping> {
+    let mut objects = super::mirror_objects::MirrorObjects::open(unplaced);
+    let mapping = super::survivors::install_reconnected_survivors(
+        remote_to_local,
+        resize_sync,
+        resize_acks,
+        surfaces,
+        ids,
+        frame_tx,
+        &mut objects,
+        engine,
+    );
+    objects.finish(remote_to_local, unplaced);
+    mapping
+}

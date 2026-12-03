@@ -1,10 +1,9 @@
 use super::*;
 use crate::app::attach_client::projection::build_mirror_workspace;
-use crate::app::attach_client::survivors::merge_survivor_mapping;
 use crate::app::attach_client::tests::{
-    MARKDOWN_PLUGIN_ID, ParkedEngine, created_surfaces, markdown_descriptor, parked_ids,
-    parked_with_mirror, register_markdown_kind, single_leaf_tree, supply_ids, test_ids,
-    test_session,
+    MARKDOWN_PLUGIN_ID, ParkedEngine, created_surfaces, markdown_descriptor,
+    merge_through_unplaced, parked_ids, parked_with_mirror, reconnect_through_unplaced,
+    register_markdown_kind, single_leaf_tree, supply_ids, test_ids, test_session,
 };
 use crate::app::attach_client::wire::mirror_event_from_control;
 use crate::ipc::stream::{StreamControl, StreamTag};
@@ -157,7 +156,7 @@ fn foreground_push_lands_on_the_local_id_and_null_clears_it() {
 /// 새 서버가 첫 값을 보내면 그때부터 이름을 쓴다.
 #[test]
 fn after_a_reconnect_without_foreground_frames_the_name_stays_unknown() {
-    use crate::app::attach_client::survivors::install_reconnected_survivors;
+    let mut unplaced = Vec::new();
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
@@ -167,8 +166,15 @@ fn after_a_reconnect_without_foreground_frames_the_name_stays_unknown() {
     let terminal = vec![serde_json::json!({
         "remote_id": 42, "role": "terminal", "cols": 80, "rows": 24,
     })];
-    let m1 = merge_survivor_mapping(&HashMap::new(), &terminal, &ids, &frame_tx, &mut engine)
-        .expect("fixture construction");
+    let m1 = merge_through_unplaced(
+        &mut unplaced,
+        &HashMap::new(),
+        &terminal,
+        &ids,
+        &frame_tx,
+        &mut engine,
+    )
+    .expect("fixture construction");
     let local = m1.remote_to_local[&42];
     let mut sess = test_session(9_000, m1.remote_to_local.clone());
     let mut plugin_manager: Option<crate::plugin::PluginManager> = None;
@@ -183,7 +189,8 @@ fn after_a_reconnect_without_foreground_frames_the_name_stays_unknown() {
     }
     assert_eq!(engine.mirror_surface_foreground(local), Some("claude"));
 
-    install_reconnected_survivors(
+    reconnect_through_unplaced(
+        &mut unplaced,
         &mut sess.state.remote_to_local,
         &mut sess.state.resize_sync,
         false,
@@ -439,6 +446,7 @@ fn a_loss_on_a_parked_mirror_without_an_anchor_waits_for_a_window_instead_of_clo
 
 #[test]
 fn structural_delta_reuses_markdown_survivor_and_reports_removed_ones() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -449,7 +457,8 @@ fn structural_delta_reuses_markdown_survivor_and_reports_removed_ones() {
     let (tx, _frames) = tasty_remote::connection::channel();
     let frame_tx: SharedFrameSender = tx;
 
-    let mut m1 = merge_survivor_mapping(
+    let mut m1 = merge_through_unplaced(
+        &mut unplaced,
         &HashMap::new(),
         &[markdown_descriptor(30)],
         &ids,
@@ -1074,6 +1083,7 @@ fn parked_mirror_deltas_reclaim_retired_navigation_without_a_redraw() {
 /// grid 는 echo 로만 바뀌어야 하므로, delta 가 다른 크기를 실어도 그대로 둔다.
 #[test]
 fn a_structural_delta_keeps_the_surviving_terminal_mirror_size() {
+    let mut unplaced = Vec::new();
     let mut navigation = crate::state::navigation::NavigationState::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
@@ -1083,7 +1093,8 @@ fn a_structural_delta_keeps_the_surviving_terminal_mirror_size() {
     let (tx, _frames) = tasty_remote::connection::channel();
     let frame_tx: SharedFrameSender = tx;
 
-    let mut m1 = merge_survivor_mapping(
+    let mut m1 = merge_through_unplaced(
+        &mut unplaced,
         &HashMap::new(),
         &[serde_json::json!({ "remote_id": 10, "role": "terminal", "cols": 100, "rows": 30 })],
         &ids,

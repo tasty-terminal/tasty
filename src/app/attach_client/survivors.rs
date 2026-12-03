@@ -4,9 +4,10 @@
 mod tests;
 
 use super::documents::DocumentMirror;
+use super::mirror_objects::MirrorObjects;
 use super::projection::{MirrorMarkdownLeaves, MirrorMeshInfo};
 use super::resources::make_mirror_surface;
-use crate::model::{EmptySurface, TerminalSurface};
+use crate::model::{EmptySurface, ExplorerPanel, TerminalSurface};
 use crate::runtime::engine_access::EngineMut;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -69,6 +70,8 @@ fn apply_reconnect_terminal_sizes(
 /// 재연결 설치의 핵심부. 살아남은 mirror를 새 descriptor에 병합하고, terminal mirror를 서버 크기로
 /// 맞추고, 옛 연결의 크기 요청 상태와 전경 이름을 비운다. 순서가 중요하다. 크기를 맞춘 뒤 상태를 비워야 다음
 /// 리사이즈 스윕이 새 mirror grid와 목표를 비교해 요청을 다시 보내고, 그 응답을 새 연결에서 기다린다.
+// 이유: 재연결 설치는 세션 상태의 여러 칸을 따로 빌려 받는다.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn install_reconnected_survivors(
     remote_to_local: &mut HashMap<u32, u32>,
     resize_sync: &mut tasty_remote::resize_sync::ResizeSync,
@@ -76,9 +79,11 @@ pub(super) fn install_reconnected_survivors(
     surfaces: &[Value],
     ids: &crate::runtime::id_reservations::ReservedIds,
     frame_tx: &SharedFrameSender,
+    objects: &mut MirrorObjects,
     engine: &mut EngineMut<'_>,
 ) -> anyhow::Result<SurvivorMapping> {
-    let mut mapping = merge_survivor_mapping(remote_to_local, surfaces, ids, frame_tx, engine)?;
+    let mut mapping =
+        merge_survivor_mapping(remote_to_local, surfaces, ids, frame_tx, objects, engine)?;
     *remote_to_local = std::mem::take(&mut mapping.remote_to_local);
     apply_reconnect_terminal_sizes(remote_to_local, surfaces, &mut engine.runtime.terminals);
     resize_sync.reset_for_connection(resize_acks);
@@ -108,6 +113,7 @@ pub(super) fn merge_survivor_mapping(
     surfaces: &[Value],
     ids: &crate::runtime::id_reservations::ReservedIds,
     frame_tx: &SharedFrameSender,
+    objects: &mut MirrorObjects,
     engine: &mut EngineMut<'_>,
 ) -> anyhow::Result<SurvivorMapping> {
     let mut new_map: HashMap<u32, u32> = HashMap::new();
@@ -125,12 +131,12 @@ pub(super) fn merge_survivor_mapping(
         let new_kind = mirror_descriptor_kind(s, &engine.runtime.surface_registry);
         let survivor_local = old_map.get(&remote_id).copied();
         let old_kind: Option<&'static str> =
-            survivor_local.and_then(|l| engine.find_surface_by_id(l).map(|s| s.kind()));
+            survivor_local.and_then(|l| objects.get(engine, l).map(|s| s.kind()));
         let local_id = match survivor_local {
             Some(l) => {
                 // ID가 같아도 kind가 바뀌면 옛 자원은 정리한다. markdown destroy는 호출자가 맡는다.
                 if old_kind != Some(new_kind) {
-                    engine.runtime.surfaces.remove(&l);
+                    drop(objects.remove(engine, l));
                     if old_kind == Some("terminal") {
                         engine.runtime.terminals.remove(l);
                         engine.forget_mirror_surface_busy(l);
@@ -202,20 +208,19 @@ pub(super) fn merge_survivor_mapping(
                 html_locals.insert(local_id);
             }
             let reuse = (old_kind == Some(new_kind) && new_kind != "empty").then_some(new_kind);
-            if let Some(kind) = materialize_document(s, local_id, mirror, reuse, engine) {
+            if let Some(kind) = materialize_document(s, local_id, mirror, reuse, objects, engine) {
                 markdown_locals.insert(local_id, kind);
             }
         }
-        // The descriptor tree never owns or clones a kind instance. Keep survivors in
-        // the existing runtime collection, replacing only instances changed by the server.
+        // The descriptor tree never owns or clones a kind instance. Keep survivors where
+        // they are, replacing only instances changed by the server.
         if is_terminal {
-            engine
-                .runtime
-                .surfaces
-                .entry(local_id)
-                .or_insert_with(|| Box::new(TerminalSurface { id: local_id }));
+            objects.keep_or_insert(engine, local_id, || {
+                Box::new(TerminalSurface { id: local_id })
+            });
         } else if let Some(info) = mesh_locals.get(&local_id) {
-            engine.runtime.surfaces.insert(
+            objects.replace(
+                engine,
                 local_id,
                 Box::new(crate::model::AttachMeshSurface::new(
                     local_id,
@@ -226,25 +231,27 @@ pub(super) fn merge_survivor_mapping(
                 )),
             );
         } else if let Some(root) = explorer_locals.get(&local_id) {
-            engine.remote.explorer_sources.sync(
+            let same_kind = objects
+                .get(engine, local_id)
+                .is_some_and(|surface| surface.as_any().is::<ExplorerPanel>());
+            if let Some(panel) = engine.remote.explorer_sources.sync(
                 local_id,
                 remote_id,
                 root,
                 frame_tx.epoch(),
-                &mut engine.runtime.surfaces,
-            );
+                same_kind,
+            ) {
+                objects.replace(engine, local_id, panel);
+            }
         } else if !markdown_locals.contains_key(&local_id) {
-            engine
-                .runtime
-                .surfaces
-                .insert(local_id, Box::new(EmptySurface::new(local_id)));
+            objects.replace(engine, local_id, Box::new(EmptySurface::new(local_id)));
         }
         new_map.insert(remote_id, local_id);
     }
 
     for (&remote_id, &local_id) in old_map.iter() {
         if !new_map.contains_key(&remote_id) {
-            engine.runtime.surfaces.remove(&local_id);
+            drop(objects.remove(engine, local_id));
             engine.runtime.terminals.remove(local_id);
             engine.forget_mirror_surface_busy(local_id);
             engine.forget_mirror_surface_attention(local_id);
@@ -275,6 +282,7 @@ fn materialize_document(
     local: u32,
     mirror: DocumentMirror,
     reuse: Option<&str>,
+    objects: &mut MirrorObjects,
     engine: &mut EngineMut<'_>,
 ) -> Option<String> {
     if let Some(kind) = reuse {
@@ -282,7 +290,7 @@ fn materialize_document(
     }
     let surface = mirror.materialize(descriptor, local, &engine.runtime.surface_registry)?;
     let kind = surface.kind().to_owned();
-    engine.runtime.surfaces.insert(local, surface);
+    objects.replace(engine, local, surface);
     Some(kind)
 }
 

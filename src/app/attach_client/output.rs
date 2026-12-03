@@ -22,6 +22,7 @@ pub(super) mod tests;
 use super::agent_origin;
 use super::connection::find_parked_with_workspace;
 use super::deliver_git_query_result;
+use super::mirror_objects::MirrorObjects;
 use super::navigation::{capture_focused_remote, restore_focus_after_delta, set_focus_to_surface};
 use super::projection::{build_mirror_workspace, lease_mirror_ids, mirror_id_needs};
 use super::resources::{
@@ -736,84 +737,96 @@ fn apply_mirror_structural_delta(
         .find(|w| w.id == sess.state.local_workspace)
         .and_then(|ws| capture_focused_remote(navigation, ws, &sess.state.remote_to_local));
 
-    let mut mapping = merge_survivor_mapping(
-        &sess.state.remote_to_local,
-        surfaces,
-        &ids,
-        &sess.transport.frame_tx,
-        engine,
-    )?;
-    let newly_created_remote_ids = std::mem::take(&mut mapping.newly_created_remote_ids);
-
-    super::html::retain(sess, surfaces);
-    sess.state.remote_to_local = std::mem::take(&mut mapping.remote_to_local);
-    let state = &mut sess.state;
-    keep_terminal_resize_state(&mut state.resize_sync, &state.remote_to_local, &mapping);
-    let removed = state.replace_document_ids(mapping.markdown_ids(), mapping.html.clone());
-
-    if let Some(pos) = engine
-        .workspaces()
-        .into_iter()
-        .position(|w| w.id == sess.state.local_workspace)
-    {
-        let name = engine
-            .workspace_at(pos)
-            .expect("workspace index is valid")
-            .name
-            .clone();
-        let mut ws = build_mirror_workspace(
-            &mut sess.state.structure_ids,
-            navigation,
-            sess.state.local_workspace,
-            &name,
-            tree,
-            &ids,
+    // 매핑을 바꾼 뒤 실패하거나 트리 갱신을 건너뛰어도 마무리가 그 시점 세션 매핑으로 객체를 나눈다.
+    let mut objects = MirrorObjects::open(&mut sess.state.unplaced_mirror_objects);
+    let applied = (|| -> anyhow::Result<_> {
+        let mut mapping = merge_survivor_mapping(
             &sess.state.remote_to_local,
-            &mapping.terminals,
-            &mapping.mesh,
-            &mapping.explorer,
-            &mut mapping.markdown,
+            surfaces,
+            &ids,
+            &sess.transport.frame_tx,
+            &mut objects,
+            engine,
         )?;
-        install_mirror_fallbacks(&ws, &mut engine.runtime.surfaces);
-        ws.mirror = true;
+        let newly_created_remote_ids = std::mem::take(&mut mapping.newly_created_remote_ids);
 
-        // 사용자가 새 surface를 만들었다면 옛 포커스 복원보다 새 surface 선택을 우선한다.
-        let mut focus_handled = false;
-        if matches!(pending_focus, Some(PendingOpFocus::NewResource))
-            && newly_created_remote_ids.len() == 1
-            && let Some(&new_local) = newly_created_remote_ids
-                .first()
-                .and_then(|rid| sess.state.remote_to_local.get(rid))
+        super::html::retain(sess, surfaces);
+        sess.state.remote_to_local = std::mem::take(&mut mapping.remote_to_local);
+        let state = &mut sess.state;
+        keep_terminal_resize_state(&mut state.resize_sync, &state.remote_to_local, &mapping);
+        let removed = state.replace_document_ids(mapping.markdown_ids(), mapping.html.clone());
+
+        if let Some(pos) = engine
+            .workspaces()
+            .into_iter()
+            .position(|w| w.id == sess.state.local_workspace)
         {
-            focus_handled = set_focus_to_surface(navigation, &ws, new_local);
-        }
-        if !focus_handled {
-            let restored = restore_focus_after_delta(
+            let name = engine
+                .workspace_at(pos)
+                .expect("workspace index is valid")
+                .name
+                .clone();
+            let mut ws = build_mirror_workspace(
+                &mut sess.state.structure_ids,
                 navigation,
-                &mut ws,
-                old_focused_remote,
+                sess.state.local_workspace,
+                &name,
+                tree,
+                &ids,
                 &sess.state.remote_to_local,
-            );
-            // 옛 포커스가 사라졌으면 닫기 전에 구한 인접 후보를 시도한다. 후보도 없으면 원격 값을 유지한다.
-            if !restored && let Some(PendingOpFocus::Close { candidates }) = &pending_focus {
-                for &remote_cand in candidates {
-                    if let Some(&local_cand) = sess.state.remote_to_local.get(&remote_cand)
-                        && set_focus_to_surface(navigation, &ws, local_cand)
-                    {
-                        break;
+                &mapping.terminals,
+                &mapping.mesh,
+                &mapping.explorer,
+                &mut mapping.markdown,
+            )?;
+            install_mirror_fallbacks(&ws, &mut objects, engine);
+            ws.mirror = true;
+
+            // 사용자가 새 surface를 만들었다면 옛 포커스 복원보다 새 surface 선택을 우선한다.
+            let mut focus_handled = false;
+            if matches!(pending_focus, Some(PendingOpFocus::NewResource))
+                && newly_created_remote_ids.len() == 1
+                && let Some(&new_local) = newly_created_remote_ids
+                    .first()
+                    .and_then(|rid| sess.state.remote_to_local.get(rid))
+            {
+                focus_handled = set_focus_to_surface(navigation, &ws, new_local);
+            }
+            if !focus_handled {
+                let restored = restore_focus_after_delta(
+                    navigation,
+                    &mut ws,
+                    old_focused_remote,
+                    &sess.state.remote_to_local,
+                );
+                // 옛 포커스가 사라졌으면 닫기 전에 구한 인접 후보를 시도한다. 후보도 없으면 원격 값을 유지한다.
+                if !restored && let Some(PendingOpFocus::Close { candidates }) = &pending_focus {
+                    for &remote_cand in candidates {
+                        if let Some(&local_cand) = sess.state.remote_to_local.get(&remote_cand)
+                            && set_focus_to_surface(navigation, &ws, local_cand)
+                        {
+                            break;
+                        }
                     }
                 }
             }
-        }
 
-        engine
-            .replace_mirror_workspace(ws)
-            .unwrap_or_else(|_| panic!("mirror workspace disappeared"));
-    } else {
-        tracing::warn!(
-            "structural delta: mirror workspace {} (remote {workspace_id}) 를 찾지 못해 갱신을 건너뛴다",
-            sess.state.local_workspace
-        );
-    }
-    Ok(removed)
+            objects.place(&mut ws);
+            let rest = engine
+                .replace_mirror_workspace(ws)
+                .unwrap_or_else(|_| panic!("mirror workspace disappeared"));
+            objects.absorb(rest);
+        } else {
+            tracing::warn!(
+                "structural delta: mirror workspace {} (remote {workspace_id}) 를 찾지 못해 갱신을 건너뛴다",
+                sess.state.local_workspace
+            );
+        }
+        Ok(removed)
+    })();
+    objects.finish(
+        &sess.state.remote_to_local,
+        &mut sess.state.unplaced_mirror_objects,
+    );
+    applied
 }

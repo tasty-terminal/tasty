@@ -30,6 +30,24 @@ impl EngineMut<'_> {
             .get_mut(&id)
             .map(|surface| surface.as_mut())
     }
+
+    /// [`EngineSession::put_surface_object`]와 같다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn put_surface_object(
+        &mut self,
+        id: u32,
+        object: Box<dyn Surface>,
+    ) -> Result<Option<Box<dyn Surface>>, Box<dyn Surface>> {
+        if !self.core.has_surface_leaf(id) {
+            return Err(object);
+        }
+        Ok(self.runtime.surfaces.insert(id, object))
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn take_surface_object(&mut self, id: u32) -> Option<Box<dyn Surface>> {
+        self.runtime.surfaces.remove(&id)
+    }
 }
 
 impl EngineSession {

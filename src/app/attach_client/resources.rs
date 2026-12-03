@@ -1,10 +1,11 @@
 //! Materialize mirror resources and route their plugin notifications.
 
+use super::mirror_objects::MirrorObjects;
 use crate::ipc::stream;
 use crate::ipc::stream::StreamTag;
-use crate::model::{EmptySurface, Surface, Workspace};
+use crate::model::{EmptySurface, Workspace};
+use crate::runtime::engine_access::EngineMut;
 use serde_json::Value;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tasty_remote::client_session::{OutFrame, SharedFrameSender};
 use tasty_terminal::Terminal;
@@ -28,14 +29,14 @@ pub(super) fn make_mirror_surface(
     terminals.insert(local_id, mirror, None);
 }
 
+/// 객체가 없는 잎 id에 자리표시 `EmptySurface`를 둔다. 이미 세 자리 중 어디든 객체가 있으면 둔다.
 pub(super) fn install_mirror_fallbacks(
     workspace: &Workspace,
-    surfaces: &mut HashMap<u32, Box<dyn Surface>>,
+    objects: &mut MirrorObjects,
+    engine: &mut EngineMut<'_>,
 ) {
     for id in workspace.all_surface_ids() {
-        surfaces
-            .entry(id)
-            .or_insert_with(|| Box::new(EmptySurface::new(id)));
+        objects.keep_or_insert(engine, id, || Box::new(EmptySurface::new(id)));
     }
 }
 
@@ -118,9 +119,7 @@ impl crate::runtime::engine_access::EngineMut<'_> {
                 continue;
             }
             let deferred = self
-                .runtime
-                .surfaces
-                .get(id)
+                .surface_object(*id)
                 .and_then(|surface| surface.as_any().downcast_ref::<EmptySurface>())
                 .and_then(|empty| empty.deferred.clone());
             let Some(deferred) = deferred else {
@@ -142,7 +141,8 @@ impl crate::runtime::engine_access::EngineMut<'_> {
                 }
             };
             let kind = surface.kind().to_owned();
-            drop(self.runtime.surfaces.insert(*id, surface));
+            // 잎이 있는 mirror id만 여기 오므로 넣기가 거절되지 않는다.
+            drop(self.put_surface_object(*id, surface));
             if let Some((index, pane)) = self.core.find_workspace_index_for_surface(*id)
                 && let Some(workspace) = self.core.workspace_at(index).map(|workspace| workspace.id)
                 && let Some(workspace) = self.core.mirror_workspace_mut(workspace)
