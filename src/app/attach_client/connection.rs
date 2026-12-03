@@ -138,7 +138,6 @@ impl App {
         let markdown_locals: HashSet<u32>;
         let html_locals: HashSet<u32>;
         let mut structure_ids = MirrorStructureIds::default();
-        let mut unplaced = Vec::new();
         {
             let Some(window) = target.window else {
                 anyhow::bail!("mirror View was retired");
@@ -154,9 +153,9 @@ impl App {
                 true,
             )?;
 
-            // 세션은 아래에서 workspace를 넣은 뒤 생기므로 빈 미배치 보관으로 연다. 실패하면 지역 매핑이
-            // 버려지므로 마무리는 빈 매핑으로 나눈다.
-            let mut objects = MirrorObjects::open(&mut Vec::new());
+            // 세션은 아래에서 workspace를 넣은 뒤 생기므로 빈 매핑으로 연다. 실패하면 지역 매핑이 버려지므로
+            // 마무리는 빈 매핑으로 나눈다.
+            let mut objects = MirrorObjects::open(&engine, &HashMap::new());
             let installed = (|| -> anyhow::Result<_> {
                 let mut mapping = merge_survivor_mapping(
                     &HashMap::new(),
@@ -195,7 +194,7 @@ impl App {
                 ws.mirror = true;
                 if target.row.is_some() {
                     // 행의 이름·카테고리·연결 대상은 replace가 남긴다.
-                    objects.place(&mut ws);
+                    objects.place(&mut engine, &mut ws);
                     match engine.replace_mirror_workspace(ws) {
                         Ok(rest) => objects.absorb(rest),
                         Err(ws) => {
@@ -213,7 +212,7 @@ impl App {
                             remote_workspace: workspace,
                         });
                     }
-                    objects.place(&mut ws);
+                    objects.place(&mut engine, &mut ws);
                     engine.push_mirror_workspace(ws);
                 }
                 Ok((local_ws_id, remote_to_local, markdown_locals, html_locals))
@@ -222,7 +221,7 @@ impl App {
             let mapped = installed
                 .as_ref()
                 .map_or(&failed, |(_, mapping, _, _)| mapping);
-            objects.finish(&mut engine, mapped, &mut unplaced);
+            objects.finish(&mut engine, mapped);
             (local_ws_id, remote_to_local, markdown_locals, html_locals) = installed?;
             main.state.reconcile_presentation(engine.core);
             main.mark_dirty();
@@ -259,7 +258,6 @@ impl App {
                 workspace_close: Default::default(),
                 observed_end: None,
                 stop_after_events: None,
-                unplaced_mirror_objects: unplaced,
             },
         });
         tracing::info!(
@@ -354,7 +352,7 @@ impl App {
                 sess.state.local_workspace,
             );
             // 매핑을 바꾼 뒤 실패해도 마무리가 그 시점 세션 매핑으로 객체를 나눈다.
-            let mut objects = MirrorObjects::open(&mut sess.state.unplaced_mirror_objects);
+            let mut objects = MirrorObjects::open(&engine, &sess.state.remote_to_local);
             let installed = (|| -> anyhow::Result<_> {
                 let mut mapping = install_reconnected_survivors(
                     &mut sess.state.remote_to_local,
@@ -416,18 +414,14 @@ impl App {
                         "gui reconnect: 이전 focus surface 를 재연결 후 트리에서 찾지 못함 — 원격 기본 focus 유지"
                     );
                 }
-                objects.place(&mut ws);
+                objects.place(&mut engine, &mut ws);
                 let rest = engine
                     .replace_mirror_workspace(ws)
                     .unwrap_or_else(|_| panic!("mirror workspace disappeared"));
                 objects.absorb(rest);
                 Ok(removed_documents)
             })();
-            objects.finish(
-                &mut engine,
-                &sess.state.remote_to_local,
-                &mut sess.state.unplaced_mirror_objects,
-            );
+            objects.finish(&mut engine, &sess.state.remote_to_local);
             removed_documents = installed?;
             main.state.reconcile_presentation(engine.core);
             finish_reconnected_view(&mut main.state, local_workspace);

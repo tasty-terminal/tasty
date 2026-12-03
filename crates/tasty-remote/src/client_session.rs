@@ -466,10 +466,6 @@ pub struct ClientSessionState {
     /// 적용과 닫기 판정 뒤로 넘긴다. 멈춤은 정한 전송의 몫이다. 사용자가 연결을 놓거나 새 전송을 설치하면
     /// 끝나고, 처리 단계는 지금 전송의 멈춤만 적용한다. 처리 단계가 멈출 때 지운다.
     pub stop_after_events: Option<DeferredStop>,
-    /// 세션 매핑(`remote_to_local` 값)에 든 id인데 트리에 그 잎이 없는 mirror 실행 객체. 앱의 attach 호출이
-    /// 시작에 꺼내 쓰고, 그 호출의 모든 반환 경로에서 매핑에 남은 id의 객체를 되돌린다. 뒤 호출에서 그 id
-    /// 잎이 생기면 그 칸으로 옮긴다. 연결만 닫을 때는 남고, 세션 값과 함께 해제된다.
-    pub unplaced_mirror_objects: Vec<Box<dyn tasty_model::Surface>>,
 }
 
 /// 관측·설치 단계가 정한 멈춤. 정한 순간의 전송에 묶인다.

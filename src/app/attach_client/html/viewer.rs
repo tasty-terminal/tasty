@@ -1,6 +1,5 @@
 //! Materialize per-binding state and drive metadata/credit/scan effects on the owning connection.
 use super::lock_mirror;
-use crate::app::attach_client::mirror_objects::{session_object, session_object_mut};
 use crate::{plugin_bridge::remote_surface::RemoteSurface, runtime::engine_access::EngineMut};
 use std::sync::{
     Arc,
@@ -180,9 +179,7 @@ pub(in crate::app::attach_client) fn synchronize(
                 .state
                 .remote_to_local
                 .get(&remote)
-                .and_then(|local| {
-                    session_object(&sess.state.unplaced_mirror_objects, engine, *local)
-                })
+                .and_then(|local| engine.surface_object(*local))
                 .and_then(|surface| surface.as_any().downcast_ref::<RemoteSurface>())
         {
             // HTTP presentation belongs to its actual native/model session. The legacy file
@@ -217,9 +214,9 @@ fn bind_mirrors(
     let mut changed = false;
     let mut current = std::collections::HashSet::new();
     for (&remote, &local) in &sess.state.remote_to_local {
-        let Some(surface) =
-            session_object_mut(&mut sess.state.unplaced_mirror_objects, engine, local)
-                .and_then(|surface| surface.as_any_mut().downcast_mut::<RemoteSurface>())
+        let Some(surface) = engine
+            .surface_object_mut(local)
+            .and_then(|surface| surface.as_any_mut().downcast_mut::<RemoteSurface>())
         else {
             continue;
         };

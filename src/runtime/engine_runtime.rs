@@ -63,6 +63,11 @@ pub(crate) struct EngineRuntime {
     /// mirror(`RemoteSurface`, plugin 쪽 surface가 있다)와, 포획이 꺼내지 않은 채 닫힌 잎에 남은 객체가
     /// 온다. 이전 객체 맵에 남던 자리라, engine 철거와 종료 순회가 잎 칸 다음에 읽는다.
     pub(crate) orphan_objects: Vec<Box<dyn crate::model::Surface>>,
+    /// 트리에 잎이 없지만 이 engine의 attach 세션 매핑(`remote_to_local` 값)에 든 id의 mirror 객체. 원격
+    /// 구조 delta가 잎만 빼고 descriptor를 남긴 생존자 등이다. 이전 객체 맵에 남던 자리라 engine 조회
+    /// (`surface_object`)·종료 순회·engine 철거가 잎 칸 다음에 읽는다. 뒤 attach 호출에서 그 id 잎이
+    /// 생기면 잎 칸으로 옮기고, 그 id가 매핑에서 빠지거나 세션을 정리할 때 해제한다.
+    pub(crate) unplaced_mirror_objects: Vec<Box<dyn crate::model::Surface>>,
     /// 실제 Terminal과 scrollback 저장 ID. 레이아웃 트리의 TerminalSurface는 ID만 참조한다.
     pub(crate) terminals: TerminalStore,
     pub(crate) pending_submits: Vec<super::pending_submit::PendingSubmit>,
@@ -139,6 +144,7 @@ impl EngineRuntime {
 
             retiring_objects: Vec::new(),
             orphan_objects: Vec::new(),
+            unplaced_mirror_objects: Vec::new(),
             pending_submits: Vec::new(),
             terminals: TerminalStore::new(counters.pty_counter()),
             pending_scrollback_inject: Default::default(),

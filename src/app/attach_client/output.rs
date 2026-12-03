@@ -738,7 +738,7 @@ fn apply_mirror_structural_delta(
         .and_then(|ws| capture_focused_remote(navigation, ws, &sess.state.remote_to_local));
 
     // 매핑을 바꾼 뒤 실패하거나 트리 갱신을 건너뛰어도 마무리가 그 시점 세션 매핑으로 객체를 나눈다.
-    let mut objects = MirrorObjects::open(&mut sess.state.unplaced_mirror_objects);
+    let mut objects = MirrorObjects::open(engine, &sess.state.remote_to_local);
     let applied = (|| -> anyhow::Result<_> {
         let mut mapping = merge_survivor_mapping(
             &sess.state.remote_to_local,
@@ -811,7 +811,7 @@ fn apply_mirror_structural_delta(
                 }
             }
 
-            objects.place(&mut ws);
+            objects.place(engine, &mut ws);
             let rest = engine
                 .replace_mirror_workspace(ws)
                 .unwrap_or_else(|_| panic!("mirror workspace disappeared"));
@@ -824,10 +824,6 @@ fn apply_mirror_structural_delta(
         }
         Ok(removed)
     })();
-    objects.finish(
-        engine,
-        &sess.state.remote_to_local,
-        &mut sess.state.unplaced_mirror_objects,
-    );
+    objects.finish(engine, &sess.state.remote_to_local);
     applied
 }

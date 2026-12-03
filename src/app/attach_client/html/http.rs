@@ -1,22 +1,20 @@
 //! Register actual App documents with the connection table only after the browser's first Begin.
 use super::*;
-use crate::app::attach_client::mirror_objects::{
-    session_object, session_object_mut, with_session_object_mut,
-};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use crate::{app::http_session::HttpSession, runtime::engine_access::EngineMut};
 use std::sync::Arc;
 use tasty_remote::client_session::AttachClientSession;
 
 pub(in crate::app::attach_client) fn source_changed(
-    sess: &mut AttachClientSession,
+    sess: &AttachClientSession,
     engine: &mut EngineMut<'_>,
     remote: u32,
 ) {
-    let Some(&local) = sess.state.remote_to_local.get(&remote) else {
-        return;
-    };
-    let Some(surface) = session_object_mut(&mut sess.state.unplaced_mirror_objects, engine, local)
+    let Some(surface) = sess
+        .state
+        .remote_to_local
+        .get(&remote)
+        .and_then(|local| engine.surface_object_mut(*local))
         .and_then(|surface| surface.as_any_mut().downcast_mut::<RemoteSurface>())
     else {
         return;
@@ -48,14 +46,9 @@ pub(super) fn synchronize(sess: &mut AttachClientSession, engine: &mut EngineMut
         .mirror_projection_token(sess.state.local_workspace);
     let mut sessions = Vec::new();
     let waker = engine.runtime.waker.clone();
-    let mapped: Vec<(u32, u32)> = sess
-        .state
-        .remote_to_local
-        .iter()
-        .map(|(&remote, &local)| (remote, local))
-        .collect();
-    for (remote, local) in mapped {
-        let Some(kind) = session_object(&sess.state.unplaced_mirror_objects, engine, local)
+    for (&remote, &local) in &sess.state.remote_to_local {
+        let Some(kind) = engine
+            .surface_object(local)
             .and_then(|s| s.as_any().downcast_ref::<RemoteSurface>())
             .map(|surface| surface.kind_static)
         else {
@@ -67,18 +60,20 @@ pub(super) fn synchronize(sess: &mut AttachClientSession, engine: &mut EngineMut
             &engine.runtime.settings,
         );
         let allow_remote_content = settings.allow_remote_content;
-        let refreshed = with_session_object_mut(sess, engine, local, |surface, sess| {
-            let surface = surface.as_any_mut().downcast_mut::<RemoteSurface>()?;
-            refresh(
-                surface,
-                sess,
-                available,
-                allow_remote_content,
-                waker.clone(),
-                projection.clone().unwrap_or_default(),
-            )
-        });
-        if let Some(session) = refreshed.flatten() {
+        let Some(surface) = engine
+            .surface_object_mut(local)
+            .and_then(|s| s.as_any_mut().downcast_mut::<RemoteSurface>())
+        else {
+            continue;
+        };
+        if let Some(session) = refresh(
+            surface,
+            sess,
+            available,
+            allow_remote_content,
+            waker.clone(),
+            projection.clone().unwrap_or_default(),
+        ) {
             sessions.push((remote, session, allow_remote_content));
         }
     }
@@ -242,11 +237,10 @@ pub(in crate::app::attach_client) fn receive(
     }
     if let Some(observation) = observation
         && let Some(local) = sess.state.remote_to_local.get(&remote)
-        && let Some(surface) = session_object(&sess.state.unplaced_mirror_objects, engine, *local)
-            .and_then(|s| {
-                s.as_any()
-                    .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
-            })
+        && let Some(surface) = engine.surface_object(*local).and_then(|s| {
+            s.as_any()
+                .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
+        })
         && let Some(session) = &surface.http_session
     {
         session.observe(observation);

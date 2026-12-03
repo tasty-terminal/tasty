@@ -214,8 +214,8 @@ pub(super) fn merge_survivor_mapping(
                 markdown_locals.insert(local_id, kind);
             }
         }
-        // Survivors keep their instance where it is (a tree leaf slot or the session's
-        // unplaced store); only instances changed by the server are replaced.
+        // Survivors keep their instance where it is (a tree leaf slot or the engine's
+        // unplaced mirror store); only instances changed by the server are replaced.
         if is_terminal {
             objects.keep_or_insert(engine, local_id, || {
                 Box::new(TerminalSurface { id: local_id })

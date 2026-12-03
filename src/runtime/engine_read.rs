@@ -21,6 +21,8 @@ pub(crate) struct EngineRead<'a> {
     pub(crate) live: &'a LiveDomainState,
     pub(crate) settings: &'a crate::settings::Settings,
     pub(crate) terminals: TerminalRead<'a>,
+    /// engine의 미배치 mirror 보관(`EngineRuntime::unplaced_mirror_objects`). 객체 조회가 잎 칸 다음에 본다.
+    unplaced_mirror_objects: &'a [Box<dyn crate::model::Surface>],
     pub(crate) surface_registry: super::kind_catalog::KindCatalog,
     #[cfg(feature = "gui")]
     pub(crate) file_handler: HandlerCatalog<'a>,
@@ -96,6 +98,7 @@ impl<'a> EngineRef<'a> {
             live: self.live,
             settings: &self.runtime.settings,
             terminals: TerminalRead(&self.runtime.terminals),
+            unplaced_mirror_objects: &self.runtime.unplaced_mirror_objects,
             surface_registry: super::kind_catalog::KindCatalog::new(
                 self.runtime.surface_registry.clone(),
             ),
@@ -261,8 +264,10 @@ impl<'a> EngineRead<'a> {
         self.clone()
     }
     pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<SurfaceRead<'a>> {
+        let unplaced = self.unplaced_mirror_objects;
         self.core
             .leaf_object(id)
+            .or_else(|| super::surface_objects::unplaced_object(unplaced, id))
             .map(|surface| SurfaceRead { inner: surface })
     }
     #[cfg(feature = "gui")]

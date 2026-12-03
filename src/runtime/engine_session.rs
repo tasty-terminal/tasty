@@ -55,10 +55,10 @@ pub(crate) struct EngineSession {
 }
 
 impl Drop for EngineSession {
-    /// kind 객체는 잎 칸(`core_state`)에 들지만, 해제 순서는 이전 객체 맵의 자리를 지킨다. 잎 칸의 객체를
-    /// `runtime`의 해제 순서 칸으로 옮겨 `runtime`과 함께 해제한다.
+    /// kind 객체는 잎 칸(`core_state`)에 들지만, 해제 순서는 이전 객체 맵의 자리를 지킨다. 잎 칸과 미배치
+    /// mirror 보관의 객체를 `runtime`의 해제 순서 칸으로 옮겨 `runtime`과 함께 해제한다.
     fn drop(&mut self) {
-        let objects = self.core_state.take_leaf_objects();
+        let objects = self.take_all_surface_objects();
         self.runtime.retiring_objects.extend(objects);
     }
 }
