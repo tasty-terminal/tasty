@@ -437,31 +437,27 @@ mod tests {
     /// 파일에 `n`줄이 생길 때까지 기다리고 정확히 `n`줄인지 단언한다.
     fn wait_lines(path: &Path, n: usize) -> Vec<String> {
         let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let lines: Vec<String> = std::fs::read_to_string(path)
+        let mut lines: Vec<String> = Vec::new();
+        tasty_utils::test_wait::holds_by(deadline, || {
+            lines = std::fs::read_to_string(path)
                 .unwrap_or_default()
                 .lines()
                 .map(str::to_string)
                 .collect();
-            if lines.len() >= n || Instant::now() >= deadline {
-                assert_eq!(lines.len(), n, "{}: {lines:?}", path.display());
-                return lines;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            lines.len() >= n
+        });
+        assert_eq!(lines.len(), n, "{}: {lines:?}", path.display());
+        lines
     }
 
     /// 모든 슬롯이 반납될 때까지 기다린다. 반납은 마지막 보고 뒤에 일어나므로, 이 뒤에는 더 올 보고가 없다.
     fn wait_idle(pool: &Arc<ShellPool>, within: Duration) {
         let deadline = Instant::now() + within;
-        while pool.running() > 0 {
-            assert!(
-                Instant::now() < deadline,
-                "{} slots still held after {within:?}",
-                pool.running()
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        assert!(
+            tasty_utils::test_wait::holds_by(deadline, || pool.running() == 0),
+            "{} slots still held after {within:?}",
+            pool.running()
+        );
     }
 
     /// 슬롯 반납 뒤 채널에 남은 보고를 작업별로 모은다.
@@ -593,12 +589,12 @@ mod tests {
         mpsc::channel()
     }
 
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    fn wait_until(what: &str, done: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting until {what}");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        assert!(
+            tasty_utils::test_wait::holds_by(deadline, done),
+            "timed out waiting until {what}"
+        );
     }
 
     /// 보고마다 그 콜백을 부른 스레드를 `threads`에 남기고 원래 보고로 넘긴다.
