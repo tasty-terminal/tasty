@@ -47,9 +47,9 @@ L2 섹션은 좌측에 목록으로 뜨고 **필터 텍스트로 검색** 가능
 General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal 의 링크 수식키(`link_click_modifier`: ctrl · alt · none)는 공용 Select 로 그린다. 트리거 높이는 `select-height`이고 폭은 닫기 동작이 `field-width-lg`, 링크 수식키가 `field-width-md`다. 고른 옵션은 위 문자열 그대로 저장한다.
 
 - 저장 값이 목록에 없으면(설정 파일 손편집 등) 목록 끝에 `<값> (unknown)` 행을 붙여 선택해 두고 값을 덮어쓰지 않는다. 이 행을 다시 골라도 값은 그대로이며, 목록의 옵션을 고르면 첫 옵션이라도 바로 그 값이 된다.
-- 시작할 때 설정을 읽으면서 목록 밖 값을 기본값으로 정규화하므로 이 행은 정규화를 거치지 않은 값에서만 보인다.
+- `close_behavior`·`link_click_modifier` 는 시작할 때 설정을 읽으면서 목록 밖 값을 기본값으로 정규화하므로, 이 두 설정에서 이 행은 정규화를 거치지 않은 값에서만 보인다.
 - 예외: Terminal › Frame rate 는 모니터보다 높은 저장 값을 `(unknown)` 이 아니라 숫자 순서 자리의 "above monitor" 행으로 보인다([Frame rate](#frame-rate)).
-- 시험: `src/view/settings/ui/tabs/choice.rs`, 탭별 `general.rs`·`terminal.rs` 의 시험이 트리거 상자(높이·폭), 저장 문자열, 목록 밖 값 보존과 첫 옵션 교정을 헤드리스 egui 클릭으로 확인한다.
+- 시험: `src/view/settings/ui/tabs/choice.rs`, 탭별 `general.rs`·`terminal.rs` 의 시험이 트리거 상자(높이·폭), 저장 문자열, 목록 밖 값 보존과 첫 옵션 교정을 헤드리스 egui 클릭으로 확인한다. 플러그인 `select` 항목은 `appearance.rs` 의 `plugin_select_tests` 가 같은 방식으로 확인한다([플러그인 기여 설정](#플러그인-기여-설정-generic-컨트롤)).
 
 ### 숫자 칸
 
@@ -63,7 +63,10 @@ General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal �
 
 ### 플러그인 기여 설정 (generic 컨트롤)
 
-플러그인이 `[[contributes.settings_pages]]` 로 기여한 페이지를 host 가 `draw_plugin_settings_page` 로 렌더한다. manifest item `kind` 별로 generic 컨트롤을 그린다 — `toggle` → Switch, `select` → Select(드롭다운), `number` → text Input(mono, + `suffix_key` 단위), `font_override` → surface 폰트 섹션. `toggle`/`select`/`number` 값은 `plugin_settings.<plugin_id>.<storage_key>` 슬롯(`PluginSettingValue` = Bool/Number/Text)에 저장·영속되며(`font_override` 의 전역 `plugin_font_overrides` 와 별개 네임스페이스), 변경 즉시 write + persist 된다. 첫 소비자는 `com.tasty.html` — Appearance 에 HTML viewer 설정(zoom / color scheme / allow remote content / sandbox scripts)을 이 방식으로 노출한다.
+플러그인이 `[[contributes.settings_pages]]` 로 기여한 페이지를 host 가 `draw_plugin_settings_page` 로 렌더한다. manifest item `kind` 별로 generic 컨트롤을 그린다 — `toggle` → Switch, `select` → Select(드롭다운), `number` → text Input(mono, + `suffix_key` 단위), `font_override` → surface 폰트 섹션. `toggle`/`select`/`number` 값은 `plugin_settings.<plugin_id>.<storage_key>` 슬롯(`PluginSettingValue` = Bool/Number/Text)에 저장·영속된다(`font_override` 의 전역 `plugin_font_overrides` 와 별개 네임스페이스). 이 값도 설정 창의 다른 값처럼 창의 draft 에 쌓였다가 Save 로 적용을 요청하며, 적용된 값은 비동기로 저장한다(Save / Cancel 은 [설정 창](screens/settings.md)). 첫 소비자는 `com.tasty.html` — Appearance 에 HTML viewer 설정(zoom / color scheme / allow remote content / sandbox scripts)을 이 방식으로 노출한다.
+
+- `select` 의 저장 값이 그 항목의 `options` 에 없으면 [고정 선택지 드롭다운](#고정-선택지-드롭다운)의 `<값> (unknown)` 행 규칙으로 보인다.
+- 플러그인 값은 설정을 읽을 때 정규화하지 않는다. 설정 창은 열릴 때 플러그인 페이지 선언을 읽으므로, 이 행은 그 창이 읽은 선언의 `options` 에 없는 저장 값에서 보인다. 예: 플러그인이 선택지 하나를 뺀 선언이 등록된 뒤 연 설정 창에서, 빠진 선택지를 저장해 둔 값. 이미 열려 있던 창은 연 시점의 목록으로 그린다.
 
 > **surface 폰트 override 저장소**: surface-kind 폰트 override 는 전부 `appearance.plugin_font_overrides.<kind>`(generic per-kind, host 는 live 경로에서 특정 kind 이름을 모른다)로 수렴한다. 단 레거시 top-level `[markdown_font]`/`[explorer_font]` 섹션은 **전환기 back-compat 로 유지**한다(`migrate_legacy_font_overrides` 가 load 시 `plugin_font_overrides` 로 일회성 승계 — 읽기 전용, write-back 없음). 이전 버전 사용자의 설정을 옮길 수 있도록 유지하는 호환 경로다.
 
