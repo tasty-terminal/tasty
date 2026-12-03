@@ -395,11 +395,12 @@ impl JournalApplication {
             .surface
             .as_any()
             .is::<crate::runtime::surface_restorer::JournalPlaceholder>();
-        drop(session.runtime.surfaces.insert(id, leaf.surface));
+        // The committed descriptor above proves the leaf exists, so the object always finds it.
+        drop(session.put_surface_object(id, leaf.surface));
         if deferred {
             let mut after = predecessor.clone();
             tasty_core::evolve(&mut after, domain).map_err(|error| error.to_string())?;
-            if let Some(placeholder) = session.runtime.surfaces.get_mut(&id).and_then(|surface| {
+            if let Some(placeholder) = session.surface_object_mut(id).and_then(|surface| {
                 surface
                     .as_any_mut()
                     .downcast_mut::<crate::runtime::surface_restorer::JournalPlaceholder>()
@@ -447,23 +448,21 @@ impl JournalApplication {
             }
         }
         self.capture_batch_obligations(session, domain, stream)?;
-        projection::apply(
-            &mut session.core_state,
-            predecessor,
-            domain,
-            &mut Vec::new(),
-        )?;
+        let mut retired = Vec::new();
+        projection::apply(&mut session.core_state, predecessor, domain, &mut retired)?;
+        // Capture already took every closed leaf's object out of the same batch.
+        debug_assert!(
+            retired.iter().all(|retired| !retired.holds_object()),
+            "a retired leaf still holds its object"
+        );
+        drop(retired);
         for leaf in prepared {
             self.install_published_leaf(session, predecessor, domain, leaf)?;
         }
         for (key, installation) in installations {
             let retiring = session
-                .runtime
-                .surfaces
-                .get(&installation.surface_id())
-                .map(|surface| {
-                    crate::runtime::effect_runner::RetiringKind::capture(surface.as_ref())
-                });
+                .surface_object(installation.surface_id())
+                .map(crate::runtime::effect_runner::RetiringKind::capture);
             self.creations
                 .get_mut(&key)
                 .expect("materialization request")

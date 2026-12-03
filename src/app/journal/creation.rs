@@ -700,9 +700,7 @@ impl Creation {
         let reason = self.restore_failure.take()?;
         let request = self.restore_retry.take()?;
         let placeholder = session
-            .runtime
-            .surfaces
-            .get_mut(&request.surface_id)?
+            .surface_object_mut(request.surface_id)?
             .as_any_mut()
             .downcast_mut::<crate::runtime::surface_restorer::JournalPlaceholder>()?;
         placeholder.attempts = placeholder.attempts.saturating_add(1);

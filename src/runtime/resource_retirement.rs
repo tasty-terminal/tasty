@@ -51,7 +51,7 @@ impl ResourceRetirement {
             {
                 return Err("retirement descriptor differs from the committed old owner".into());
             }
-            if !session.runtime.surfaces.contains_key(&target.id) {
+            if !session.has_surface_object(target.id) {
                 return Err("retirement runtime owner missing".into());
             }
         }
@@ -66,9 +66,7 @@ impl ResourceRetirement {
                     .map(str::to_owned);
                 RemovedOwner {
                     surface: session
-                        .runtime
-                        .surfaces
-                        .remove(&target.id)
+                        .take_surface_object(target.id)
                         .expect("preflight retained the owner"),
                     pair: session.runtime.terminals.remove(target.id),
                     scrollback,
@@ -613,8 +611,7 @@ impl EngineRelease {
             }
             // TaskScope Drop remains non-cancelling. Hooks/observers retain their existing owner
             // lifetime until this exact terminal retirement finishes; no runner stop is synthesized.
-            self.owners
-                .extend(session.runtime.surfaces.drain().map(|(_, surface)| surface));
+            self.owners.extend(session.take_all_surface_objects());
             let ids: Vec<_> = session.runtime.terminals.iter().map(|(id, _)| id).collect();
             for id in ids {
                 session.observer_router.drop_surface(id);

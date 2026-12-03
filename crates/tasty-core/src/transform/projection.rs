@@ -21,6 +21,35 @@ pub enum Retired {
     Surface(SurfaceLeaf),
 }
 
+impl Retired {
+    /// Whether a retired leaf still holds a kind instance. A close captures the instances first,
+    /// so a projection's retired values are expected to hold none.
+    pub fn holds_object(&self) -> bool {
+        let mut held = false;
+        let mut look = |leaf: &SurfaceLeaf| held |= leaf.has_object();
+        match self {
+            Retired::Workspace(workspace) => pane_leaves(workspace.pane_layout(), &mut look),
+            Retired::Pane(pane) => pane
+                .tabs
+                .iter()
+                .for_each(|tab| tab.for_each_leaf(&mut look)),
+            Retired::Tab(tab) => tab.for_each_leaf(&mut look),
+            Retired::Surface(leaf) => look(leaf),
+        }
+        held
+    }
+}
+
+fn pane_leaves(node: &tasty_model::PaneNode, f: &mut dyn FnMut(&SurfaceLeaf)) {
+    match node {
+        tasty_model::PaneNode::Leaf(pane) => pane.tabs.iter().for_each(|tab| tab.for_each_leaf(f)),
+        tasty_model::PaneNode::Split { first, second, .. } => {
+            pane_leaves(first, f);
+            pane_leaves(second, f);
+        }
+    }
+}
+
 type Result<T> = std::result::Result<T, String>;
 
 /// A mismatch halts publication. The caller must not publish any engine in a partially applied batch.

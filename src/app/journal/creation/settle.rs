@@ -244,8 +244,8 @@ fn mark_unavailable(
         failure: Some(reason.to_owned()),
         recovery_blocked: true,
     };
+    // The descriptor above proves the leaf exists.
     session
-        .runtime
-        .surfaces
-        .insert(surface, Box::new(placeholder))
+        .put_surface_object(surface, Box::new(placeholder))
+        .unwrap_or_default()
 }

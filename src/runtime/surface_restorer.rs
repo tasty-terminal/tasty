@@ -258,18 +258,23 @@ pub(crate) fn initialize_instances(
                 operation.id.0
             )
         });
-        session.runtime.surfaces.entry(*id).or_insert_with(|| {
-            Box::new(JournalPlaceholder {
-                attempts: 0,
-                failure,
-                id: *id,
-                kind: surface.kind.clone(),
-                data: surface.data,
-                creation_seed: surface.creation_seed,
-                activation: surface.activation,
-                recovery_blocked: blocked.is_some(),
-            })
+        if session.has_surface_object(*id) {
+            continue;
+        }
+        let placeholder = Box::new(JournalPlaceholder {
+            attempts: 0,
+            failure,
+            id: *id,
+            kind: surface.kind.clone(),
+            data: surface.data,
+            creation_seed: surface.creation_seed,
+            activation: surface.activation,
+            recovery_blocked: blocked.is_some(),
         });
+        // bootstrap의 정본형 일치 검사가 잎 없는 model surface를 막으므로 넣기는 늘 잎을 찾는다.
+        if session.put_surface_object(*id, placeholder).is_err() {
+            tracing::warn!(surface = *id, "restore placeholder has no leaf");
+        }
     }
 }
 

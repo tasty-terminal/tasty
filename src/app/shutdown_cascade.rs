@@ -13,12 +13,11 @@ impl App {
         let mut closed = 0;
         for session in self.engines.all_sessions_mut() {
             let targets: Vec<_> = session
-                .runtime
-                .surfaces
-                .iter()
+                .surface_objects()
+                .into_iter()
                 .map(|(id, surface)| {
                     (
-                        *id,
+                        id,
                         surface.kind().to_owned(),
                         surface
                             .as_any()
