@@ -398,6 +398,43 @@ fn a_relative_record_leading_to_its_own_port_file_is_refused_before_the_record_l
     assert_eq!(fs::read(&path).unwrap(), b"4241");
 }
 
+/// Given 실행 폴더 `<tmp>\launch`, When 숫자 게시 대상을 실행 드라이브의 드라이브 상대 경로나 드라이브 없는
+/// 루트 상대 경로로 주면, Then 같은 위치 판정은 그 값을 경로 유틸의 Windows 규칙으로 푼 자리(실행 폴더 아래,
+/// 실행 드라이브 루트 아래)로 본다. 스레드 override는 유틸이 보는 실행 폴더만 바꾸므로 여기서는 판정만 본다.
+/// 게시가 원문을 OS에 넘겨 여는 자리는 호스트가 실행 중 현재 폴더와 드라이브별 현재 폴더를 바꾸지 않는
+/// 동안 이 판정과 같다.
+#[cfg(windows)]
+#[test]
+fn a_drive_relative_or_rooted_port_file_is_judged_where_the_path_utility_resolves_it() {
+    use tasty_utils::path_resolve::{LaunchDir, pop_launch_dir_override, push_launch_dir_override};
+    struct Launch;
+    impl Drop for Launch {
+        fn drop(&mut self) {
+            pop_launch_dir_override();
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let launch = dir.path().join("launch");
+    fs::create_dir(&launch).unwrap();
+    let text = dir.path().to_str().expect("unicode tempdir");
+    assert!(
+        text.as_bytes()[1] == b':' && text.as_bytes()[2] == b'\\',
+        "the temp folder is not a drive path: {text}"
+    );
+    let (drive, rest) = text.split_at(2);
+    push_launch_dir_override(LaunchDir::Known(launch.clone()));
+    let _launch = Launch;
+    let drive_relative = PathBuf::from(format!("{drive}tasty.port"));
+    let rooted = PathBuf::from(format!(r"{rest}\launch\tasty.port"));
+    assert!(!drive_relative.is_absolute() && !rooted.is_absolute());
+    let same = |a: &Path, b: &Path| same_publication_location(a, b).expect("a judged pair");
+    assert!(same(&drive_relative, &launch.join("tasty.port")));
+    assert!(same(&rooted, &launch.join("tasty.port")));
+    assert!(same(&drive_relative, &rooted));
+    assert!(!same(&drive_relative, &dir.path().join("tasty.port")));
+    assert!(!same(&rooted, &dir.path().join("tasty.port")));
+}
+
 /// Given 같은 포트 파일 경로, When `publish_port_file_with`가 `before`(호스트의 레코드 게시)를 실행하는
 /// 동안, Then 그 경로의 게시 잠금은 이미 잡혀 있어 다른 게시자가 끼어들 수 없고, 숫자는 그 뒤에 쓰인다.
 #[test]
