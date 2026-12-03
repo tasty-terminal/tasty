@@ -657,3 +657,55 @@ fn pane_gap_in_computed_rects_follows_scale() {
         assert_eq!(gap, px(expected_gap), "배율 {sf} 에서 pane 간격");
     }
 }
+
+/// pane 분할 id는 surface 분할과 같은 규칙을 따른다: 새 분할·닫힌 pane 복원은 새 id를 받고,
+/// 닫기·떼기로 형제 서브트리를 올려도 그 안의 분할 노드는 id를 유지한다.
+#[test]
+fn pane_split_ids_follow_surface_split_rule() {
+    let pane = |id| Pane { id, tabs: vec![] };
+    let mut node = PaneNode::Leaf(pane(1));
+    assert!(node.split_node_ids().is_empty());
+
+    assert!(
+        node.split_pane_in_place(1, SplitDirection::Vertical, pane(2))
+            .is_none()
+    );
+    let root = node.split_node_ids();
+    assert_eq!(root.len(), 1);
+    assert!(
+        node.split_pane_in_place(2, SplitDirection::Horizontal, pane(3))
+            .is_none()
+    );
+    let both = node.split_node_ids();
+    assert_eq!(
+        both[0], root[0],
+        "다른 pane을 나눠도 기존 분할 id는 그대로다"
+    );
+    let inner = both[1];
+    assert_ne!(inner, root[0], "새 분할은 새 id를 받는다");
+
+    // pane 1을 닫으면 뿌리 분할이 없어지고 형제 서브트리(분할 2|3)가 id째 올라온다.
+    assert!(node.close_pane(1));
+    assert_eq!(node.split_node_ids(), vec![inner]);
+
+    // 닫힌 pane을 복원하면 새 분할 노드가 생긴다.
+    assert!(
+        node.insert_pane_beside(3, SplitDirection::Vertical, 0.4, pane(4), false)
+            .is_none()
+    );
+    let restored = node.split_node_ids();
+    assert_eq!(restored.len(), 2);
+    assert_eq!(restored[0], inner);
+    assert!(!restored[1..].contains(&inner) && !restored.contains(&root[0]));
+
+    // 떼기도 형제를 올린다: pane 2를 떼면 남은 분할(3|4)의 id가 유지된다.
+    let kept = restored[1];
+    assert_eq!(node.detach_pane(2).map(|p| p.id), Some(2));
+    assert_eq!(node.split_node_ids(), vec![kept]);
+
+    // 비율만 바꾸는 갱신은 id를 바꾸지 않는다.
+    if let PaneNode::Split { ratio, .. } = &mut node {
+        *ratio = 0.7;
+    }
+    assert_eq!(node.split_node_ids(), vec![kept]);
+}
