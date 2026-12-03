@@ -96,8 +96,8 @@ pub fn normalize_file_arg(raw: &str) -> Result<String> {
 
 /// raw 값을 경로 유틸(`path_resolve::resolve_path`, docs/concepts/path-resolution.md)로 이 CLI 의 실행
 /// 폴더 기준 절대 경로로 바꾼다. 결과는 어휘적 경로라 링크를 따라가지 않는다(canonicalize 없음). `~`·`~/x`는
-/// 홈으로 편다. Windows 의 드라이브 상대 경로(`C:record.json`)와 루트 상대 경로(`\record.json`)는 고정할 수
-/// 없는 드라이브 상태에 기대므로 계약대로 거절한다.
+/// 홈으로 편다. Windows 의 드라이브 상대 경로(`C:record.json`)와 루트 상대 경로(`\record.json`)도 같은 유틸
+/// 규칙(문서 "Windows" 절)으로 풀어 그 파일을 가리킨다.
 /// 경로 끝이 링크인지·권한이 맞는지는 이 경로를 읽는 쪽(연결 레코드 reader 의 링크 거절)이 판정한다.
 /// 없는 경로와 디렉토리는 [`normalize_file_arg`] 와 같은 문구로 여기서 거절한다. 링크는 그대로 넘긴다.
 /// 풀린 경로가 UTF-8이 아니면(실행 폴더나 홈 이름) 같은 문구로 거절한다.
@@ -191,21 +191,28 @@ mod tests {
         }
     }
 
-    /// 드라이브 상대·루트 상대 경로는 드라이브별 현재 폴더에 기대므로 경로 유틸 계약대로 거절한다.
+    /// Given 실행 폴더 `<tmp>\launch`와 그 안의 레코드, 그리고 `<tmp>` 바로 아래의 다른 레코드, When 실행
+    /// 드라이브의 드라이브 상대 경로와 드라이브 없는 루트 상대 경로를 주면, Then 앞은 실행 폴더 아래 파일,
+    /// 뒤는 실행 드라이브 루트에서 내려간 파일의 절대 경로다.
     #[cfg(windows)]
     #[test]
-    fn a_drive_relative_or_root_relative_record_is_refused() {
+    fn a_drive_relative_or_rooted_record_resolves_to_the_file_it_names() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::write(tmp.path().join("record.json"), b"{}").unwrap();
-        let drive = match tmp.path().components().next() {
-            Some(std::path::Component::Prefix(prefix)) => {
-                prefix.as_os_str().to_string_lossy().into_owned()
-            }
-            other => panic!("no drive prefix: {other:?}"),
-        };
-        let _launch = LaunchAt::new(tmp.path(), tmp.path());
-        assert!(absolute_file_arg_no_follow(&format!("{drive}record.json")).is_err());
-        assert!(absolute_file_arg_no_follow(r"\record.json").is_err());
+        let launch = tmp.path().join("launch");
+        std::fs::create_dir(&launch).unwrap();
+        std::fs::write(launch.join("record.json"), b"{}").unwrap();
+        std::fs::write(tmp.path().join("rooted.json"), b"{}").unwrap();
+        let text = tmp.path().to_str().expect("unicode tempdir");
+        assert!(
+            text.as_bytes()[1] == b':' && text.as_bytes()[2] == b'\\',
+            "the temp folder is not a drive path: {text}"
+        );
+        let (drive, rooted) = text.split_at(2);
+        let _launch = LaunchAt::new(&launch, tmp.path());
+        let out = absolute_file_arg_no_follow(&format!("{drive}record.json")).expect("ok");
+        assert_eq!(Path::new(&out), launch.join("record.json"));
+        let out = absolute_file_arg_no_follow(&format!(r"{rooted}\rooted.json")).expect("ok");
+        assert_eq!(Path::new(&out), tmp.path().join("rooted.json"));
     }
 
     /// 접두사 없는 상대 이름은 실행 폴더의 절대 경로이고, `~/x`는 홈 아래다.
