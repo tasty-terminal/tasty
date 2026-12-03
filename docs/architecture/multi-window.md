@@ -52,15 +52,15 @@ View (sealed trait, : sealed::Sealed + std::any::Any)
 
 ## engine registry와 parked — PTY 생존
 
-App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_registry.rs`)에 있다. engine(`EngineSession`, `src/runtime/engine_session.rs`)은 루트 하나가 값으로 소유한다. 루트는 창·parked·pending·retiring 넷이고, 세션 없이 회수 끝을 표시하는 `unreturned` 루트가 하나 더 있다. 창을 열거나 닫으면 세션이 다른 루트로 옮겨 간다. engine id → 루트는 `root_of` 색인 한 번으로 찾는다.
+App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_registry.rs`)에 있다. engine(`EngineSession`, `src/runtime/engine_session.rs`)은 루트 하나가 값으로 소유한다. 루트는 창·parked·pending·retiring 넷이고, 세션 없이 채택 프로세스만 드는 `unreturned` 루트가 하나 더 있다. 창을 열거나 닫으면 세션이 다른 루트로 옮겨 간다. engine id → 루트는 `root_of` 색인 한 번으로 찾는다.
 
 - **창**: 창 루트가 engine을 소유한다. 창 ID에서 engine id로 가는 별도 맵은 없다. MainView는 engine을 소유하지 않고 id도 들지 않는다. App이 창 ID로 창 루트의 engine을 찾아 View에 넘긴다(`ViewCtx.engine`, 창 루프의 `window_pairs`, 창 ID 접근의 `window_pair`).
 - **parked**: 창이 없는 engine과 창을 다시 만들 때 쓸 MainViewState. 보관 순서를 유지한다. 모든 윈도우가 닫혀도 PTY 세션을 잃지 않는 근거다. 윈도우가 0개여도 프로세스(트레이)는 살아 있을 수 있다 — [system-tray 정책](../design/policies/system-tray.md).
 - **임시(pending)**: 창에 배정되기 전의 engine 하나. 부팅과 새 창 생성이 이 관계를 거쳐 창에 붙인다.
 - **retiring**: 창과 분리됐지만 저장·확정 retirement·실제 자원 회수가 남은 owner. Discard/Preserve 이후 Releasing 상태에서도 같은 retiring 루트에 남는다.
-- **unreturned**: 자원 회수가 끝나 세션이 사라진 engine id가 가리키는 루트. workspace 자식이 없다.
+- **unreturned**: 회수가 끝난 세션에서 꺼낸, 원 standalone 등록으로 돌아가지 못한 채택 프로세스를 App이 끝날 때까지 드는 루트. engine을 소유하지 않아 workspace 자식이 없고, 회수가 끝난 engine id는 어느 루트도 가리키지 않는다.
 
-한 engine은 창·parked·pending·retiring 루트 중 정확히 하나에 속한다. 전체 owner 순회는 retiring까지 포함해야 한다. 창 전이는 세션을 루트 사이로 옮긴다.
+한 engine은 창·parked·pending·retiring 루트 중 정확히 하나에 속한다. 전체 owner 순회(`all_sessions`)는 retiring까지 포함하고, engine id 발급 순서라 세션이 루트 사이를 옮겨도 순서가 바뀌지 않는다. 창 전이는 세션을 루트 사이로 옮긴다.
 
 `EngineSession`은 `CoreState`와 `LiveDomainState`·`EngineRuntime`, engine별 `HookRuntimeState`·`TaskScope`·`ObserverRouter`·`RemoteState`를 직접 소유한다.
 `EngineRuntime`에는 Terminal/Pty 쌍의 단일 TerminalStore, child terminal 관계와 GUI의 readonly Terminal 사본이 있다.
