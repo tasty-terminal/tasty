@@ -59,6 +59,21 @@ fn split(target: u32, id: u32) -> E {
     }
 }
 
+/// The hint the owner reports for the split `id` while visiting it in `layout`.
+fn split_focus_second(
+    owner: &dyn crate::model::StructurePresentation,
+    layout: &crate::model::SurfaceLayout,
+    id: crate::model::SplitNodeId,
+) -> bool {
+    let mut hint = None;
+    layout.for_each_split(&mut |node| {
+        if node.id() == id {
+            hint = Some(owner.split_focus_second(node));
+        }
+    });
+    hint.expect("split node in layout")
+}
+
 #[test]
 fn two_owners_keep_independent_live_ids_through_reorder_and_creation() {
     let before = fixture(vec![1, 2, 3], vec![]);
@@ -271,7 +286,7 @@ fn legacy_split_hints_follow_node_identity_through_extract_and_resplit() {
         crate::model::SurfaceDescriptor::new(1001, "empty"),
     );
     let root = match tab.layout() {
-        SurfaceLayout::Split { node_id, .. } => *node_id,
+        SurfaceLayout::Split { node_id, .. } => node_id.id(),
         _ => panic!("split"),
     };
     tab.split_surface_by_id_generic(
@@ -294,9 +309,9 @@ fn legacy_split_hints_follow_node_identity_through_extract_and_resplit() {
     assert!(!after.contains(&child));
     let replacement = *after.iter().find(|id| **id != root).unwrap();
     assert_ne!(replacement, child);
-    assert!(!nav.split_focus_second(root));
+    assert!(!split_focus_second(&nav, tab.layout(), root));
     assert!(
-        nav.split_focus_second(replacement),
+        split_focus_second(&nav, tab.layout(), replacement),
         "new split retains the legacy true hint"
     );
     let tree = workspaces[0].pane_layout().first_pane().unwrap().tabs[0]

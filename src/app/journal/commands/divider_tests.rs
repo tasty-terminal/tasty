@@ -19,7 +19,7 @@ fn divider_commit_publishes_once_and_stale_revision_rejects_unchanged_leaf_targe
     let tab_id = tab.id;
     let surfaces = tab.all_surface_ids();
     let node_id = match tab.layout() {
-        crate::model::SurfaceLayout::Split { node_id, .. } => *node_id,
+        crate::model::SurfaceLayout::Split { node_id, .. } => node_id.id(),
         _ => panic!("split"),
     };
     let instance = session.surface_object(surfaces[0]).unwrap() as *const dyn crate::model::Surface
@@ -131,7 +131,7 @@ fn divider_commit_publishes_once_and_stale_revision_rejects_unchanged_leaf_targe
         .layout();
     assert_eq!(layout.split_parts().unwrap().1, 0.65);
     assert!(
-        matches!(layout, crate::model::SurfaceLayout::Split { node_id: current, .. } if *current == node_id)
+        matches!(layout, crate::model::SurfaceLayout::Split { node_id: current, .. } if current.id() == node_id)
     );
     assert_eq!(
         instance,

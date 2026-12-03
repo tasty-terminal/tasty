@@ -13,7 +13,8 @@ pub trait StructurePresentation {
     fn tab_index(&self, pane: &Pane) -> usize;
     fn surface_id(&self, tab: &Tab) -> Option<SurfaceId>;
     fn category_collapsed(&self, category: u32) -> bool;
-    fn split_focus_second(&self, node: crate::SplitNodeId) -> bool;
+    /// `node` is the split being visited; a live owner reads its hint cell, a copy its id.
+    fn split_focus_second(&self, node: &crate::SplitNode) -> bool;
 }
 
 /// Immutable choices captured when a command is admitted. This value travels
@@ -50,15 +51,13 @@ impl StructurePresentationSnapshot {
                         result.selected_tabs.insert(id, tab.id);
                     }
                     for tab in &pane.tabs {
-                        let mut nodes = Vec::new();
                         if let Some(layout) = tab.layout_if_initialized() {
-                            layout.split_node_ids(&mut nodes);
+                            layout.for_each_split(&mut |node| {
+                                result
+                                    .split_hints
+                                    .insert(node.id(), presentation.split_focus_second(node));
+                            });
                         }
-                        result.split_hints.extend(
-                            nodes
-                                .into_iter()
-                                .map(|node| (node, presentation.split_focus_second(node))),
-                        );
                         if let Some(id) = presentation.surface_id(tab) {
                             result.surfaces.insert(tab.id, id);
                         }
@@ -71,8 +70,8 @@ impl StructurePresentationSnapshot {
 }
 
 impl StructurePresentation for StructurePresentationSnapshot {
-    fn split_focus_second(&self, node: crate::SplitNodeId) -> bool {
-        self.split_hints.get(&node).copied().unwrap_or(true)
+    fn split_focus_second(&self, node: &crate::SplitNode) -> bool {
+        self.split_hints.get(&node.id()).copied().unwrap_or(true)
     }
     fn pane_id(&self, workspace: &Workspace) -> Option<u32> {
         self.panes

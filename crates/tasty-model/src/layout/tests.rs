@@ -5,10 +5,7 @@ use crate::*;
 
 #[test]
 fn pane_node_compute_rects_single() {
-    let pane = Pane {
-        id: 1,
-        tabs: vec![],
-    };
+    let pane = Pane::new(1, vec![]);
     let node = PaneNode::Leaf(pane);
     let rect = PhysicalRect {
         x: px(0.0),
@@ -24,14 +21,8 @@ fn pane_node_compute_rects_single() {
 
 #[test]
 fn pane_node_compute_rects_split() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
     let node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -56,14 +47,8 @@ fn pane_node_compute_rects_split() {
 
 #[test]
 fn pane_node_find_pane() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
     let node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -77,18 +62,9 @@ fn pane_node_find_pane() {
 
 #[test]
 fn pane_node_all_pane_ids() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
-    let p3 = Pane {
-        id: 3,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
+    let p3 = Pane::new(3, vec![]);
     let node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -105,18 +81,9 @@ fn pane_node_all_pane_ids() {
 
 #[test]
 fn pane_node_next_prev_pane_id() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
-    let p3 = Pane {
-        id: 3,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
+    let p3 = Pane::new(3, vec![]);
     let node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -137,14 +104,8 @@ fn pane_node_next_prev_pane_id() {
 
 #[test]
 fn pane_node_find_divider_at_vertical() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
     let node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -169,16 +130,10 @@ fn pane_node_find_divider_at_vertical() {
 
 #[test]
 fn pane_node_split_pane_in_place() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
     let mut node = PaneNode::Leaf(p1);
 
-    let new_pane = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let new_pane = Pane::new(2, vec![]);
     let result = node.split_pane_in_place(1, SplitDirection::Vertical, new_pane);
     assert!(result.is_none()); // success
 
@@ -188,16 +143,10 @@ fn pane_node_split_pane_in_place() {
 
 #[test]
 fn pane_node_split_pane_in_place_not_found() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
     let mut node = PaneNode::Leaf(p1);
 
-    let new_pane = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let new_pane = Pane::new(2, vec![]);
     let result = node.split_pane_in_place(99, SplitDirection::Vertical, new_pane);
     assert!(result.is_some()); // not found, pane returned
 
@@ -240,24 +189,15 @@ fn pane_close_tab_last_tab_fails() {
 
 #[test]
 fn pane_node_close_pane_single_leaf_fails() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
     let mut node = PaneNode::Leaf(p1);
     assert!(!node.close_pane(1));
 }
 
 #[test]
 fn pane_node_close_pane_promotes_sibling() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
     let mut node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -272,18 +212,9 @@ fn pane_node_close_pane_promotes_sibling() {
 
 #[test]
 fn pane_node_close_pane_nested() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
-    let p3 = Pane {
-        id: 3,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
+    let p3 = Pane::new(3, vec![]);
     let mut node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -303,14 +234,8 @@ fn pane_node_close_pane_nested() {
 
 #[test]
 fn pane_node_close_pane_not_found() {
-    let p1 = Pane {
-        id: 1,
-        tabs: vec![],
-    };
-    let p2 = Pane {
-        id: 2,
-        tabs: vec![],
-    };
+    let p1 = Pane::new(1, vec![]);
+    let p2 = Pane::new(2, vec![]);
     let mut node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
@@ -322,7 +247,7 @@ fn pane_node_close_pane_not_found() {
 }
 
 fn empty_pane(id: u32) -> Pane {
-    Pane { id, tabs: vec![] }
+    Pane::new(id, vec![])
 }
 
 #[test]
@@ -556,12 +481,7 @@ fn tab_close_surface_in_split() {
     let node2 = test_surface_node(20);
     let layout = SurfaceLayout::Leaf(node1);
     let (split_layout, _) = layout.split_with_surface(10, SplitDirection::Vertical, node2);
-    let mut tab = Tab {
-        id: 1,
-        name: "Test".to_string(),
-        explicit_name: None,
-        layout_opt: Some(split_layout),
-    };
+    let mut tab = Tab::from_parts(1, "Test".to_string(), None, Some(split_layout));
     let closed = tab.close_surface(10);
     assert!(closed);
     assert_eq!(tab.layout().all_surface_ids(), vec![20]);
@@ -634,14 +554,8 @@ fn pane_gap_in_computed_rects_follows_scale() {
     let node = PaneNode::split(
         SplitDirection::Vertical,
         0.5,
-        PaneNode::Leaf(Pane {
-            id: 1,
-            tabs: vec![],
-        }),
-        PaneNode::Leaf(Pane {
-            id: 2,
-            tabs: vec![],
-        }),
+        PaneNode::Leaf(Pane::new(1, vec![])),
+        PaneNode::Leaf(Pane::new(2, vec![])),
     );
     let rect = PhysicalRect {
         x: px(0.0),
@@ -662,7 +576,7 @@ fn pane_gap_in_computed_rects_follows_scale() {
 /// 닫기·떼기로 형제 서브트리를 올려도 그 안의 분할 노드는 id를 유지한다.
 #[test]
 fn pane_split_ids_follow_surface_split_rule() {
-    let pane = |id| Pane { id, tabs: vec![] };
+    let pane = |id| Pane::new(id, vec![]);
     let mut node = PaneNode::Leaf(pane(1));
     assert!(node.split_node_ids().is_empty());
 

@@ -107,4 +107,4 @@ pub use layout::structure_presentation::{
 };
 
 pub use layout::selection::{ChildSelection, HintCell, IdCell, SelectionCell};
-pub use layout::split_node_id::SplitNodeId;
+pub use layout::split_node_id::{SplitNode, SplitNodeId};

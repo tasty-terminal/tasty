@@ -18,9 +18,32 @@ pub struct Tab {
     /// surface의 이진트리. take_layout/put_layout 사이에만 None이다.
     /// 지연 생성은 트리 안 EmptySurface의 Deferred 값으로 표현한다.
     pub layout_opt: Option<SurfaceLayout>,
+    /// 이 탭이 보이는 surface. 구조가 아닌 선택 칸이다([`crate::IdCell`]).
+    surface_selection: crate::IdCell,
 }
 
 impl Tab {
+    /// A tab from its structural parts with an empty surface selection.
+    pub fn from_parts(
+        id: TabId,
+        name: String,
+        explicit_name: Option<String>,
+        layout_opt: Option<SurfaceLayout>,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            explicit_name,
+            layout_opt,
+            surface_selection: crate::IdCell::default(),
+        }
+    }
+
+    /// The selected surface cell. Readers resolve it against this tab's layout.
+    pub fn surface_selection(&self) -> &crate::IdCell {
+        &self.surface_selection
+    }
+
     /// Create a tab with a Surface trait object.
     pub fn new_with_surface(id: TabId, name: String, surface: impl Into<SurfaceLeaf>) -> Self {
         Self::new_named(id, name, None, surface)
@@ -36,12 +59,7 @@ impl Tab {
         explicit_name: Option<String>,
         surface: impl Into<SurfaceLeaf>,
     ) -> Self {
-        Self {
-            id,
-            name,
-            explicit_name,
-            layout_opt: Some(SurfaceLayout::leaf(surface)),
-        }
+        Self::from_parts(id, name, explicit_name, Some(SurfaceLayout::leaf(surface)))
     }
 
     /// Get the display name for this tab (cached, no syscalls).

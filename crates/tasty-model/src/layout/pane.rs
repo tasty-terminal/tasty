@@ -20,9 +20,25 @@ pub enum TabSwitch {
 pub struct Pane {
     pub id: PaneId,
     pub tabs: Vec<Tab>,
+    /// 이 pane이 보이는 탭과 보정 기준. 구조가 아닌 선택 칸이다([`crate::SelectionCell`]).
+    tab_selection: crate::SelectionCell,
 }
 
 impl Pane {
+    /// A pane with an empty tab selection.
+    pub fn new(id: PaneId, tabs: Vec<Tab>) -> Self {
+        Self {
+            id,
+            tabs,
+            tab_selection: crate::SelectionCell::default(),
+        }
+    }
+
+    /// The selected tab cell. Readers resolve it against this pane's tabs.
+    pub fn tab_selection(&self) -> &crate::SelectionCell {
+        &self.tab_selection
+    }
+
     /// Create a Pane with a Surface trait object.
     pub fn new_with_surface(
         id: PaneId,
@@ -31,10 +47,7 @@ impl Pane {
         surface: crate::SurfaceDescriptor,
     ) -> Self {
         let tab = super::tab::Tab::new_with_surface(tab_id, name, surface);
-        Self {
-            id,
-            tabs: vec![tab],
-        }
+        Self::new(id, vec![tab])
     }
 
     /// Create a Pane with a TerminalSurface marker. Caller must have already
@@ -43,10 +56,7 @@ impl Pane {
         let surface: crate::SurfaceDescriptor =
             crate::SurfaceDescriptor::new(surface_id, "terminal");
         let tab = Tab::new_with_surface(tab_id, "Shell".to_string(), surface);
-        Self {
-            id,
-            tabs: vec![tab],
-        }
+        Self::new(id, vec![tab])
     }
 
     /// Add a TerminalSurface-marker tab (active). Caller must have already

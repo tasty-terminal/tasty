@@ -32,15 +32,7 @@ pub(super) fn apply_event(
             target,
             pane: id,
             split,
-        } => insert_pane(
-            engine,
-            *target,
-            Pane {
-                id: *id,
-                tabs: Vec::new(),
-            },
-            split,
-        )?,
+        } => insert_pane(engine, *target, Pane::new(*id, Vec::new()), split)?,
         DomainEvent::PaneMoved { id, target, split } => {
             let moved = detach_pane(engine, *id)?;
             insert_pane(engine, *target, moved, split)?;

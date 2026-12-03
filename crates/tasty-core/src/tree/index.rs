@@ -234,7 +234,7 @@ impl Builder {
                 node_id,
                 ..
             } => {
-                let split = TreeNodeId::SurfaceSplit(*node_id);
+                let split = TreeNodeId::SurfaceSplit(node_id.id());
                 self.add(split, Some(parent));
                 self.surface_path.push(false);
                 self.surfaces(first, split, out);

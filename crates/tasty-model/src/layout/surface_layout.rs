@@ -22,8 +22,8 @@ pub enum SurfaceLayout {
         ratio: f32,
         first: Box<SurfaceLayout>,
         second: Box<SurfaceLayout>,
-        /// Stable only during this runtime; compatibility hints live outside the tree.
-        node_id: crate::SplitNodeId,
+        /// Stable only during this runtime. Carries the split's default-focus hint cell.
+        node_id: crate::SplitNode,
     },
 }
 
@@ -75,6 +75,11 @@ impl SurfaceLayout {
     }
 
     pub fn split_node_ids(&self, out: &mut Vec<crate::SplitNodeId>) {
+        self.for_each_split(&mut |node| out.push(node.id()));
+    }
+
+    /// Visit every surface split node, in pre-order.
+    pub fn for_each_split(&self, f: &mut dyn FnMut(&crate::SplitNode)) {
         if let Self::Split {
             node_id,
             first,
@@ -82,9 +87,9 @@ impl SurfaceLayout {
             ..
         } = self
         {
-            out.push(*node_id);
-            first.split_node_ids(out);
-            second.split_node_ids(out);
+            f(node_id);
+            first.for_each_split(f);
+            second.for_each_split(f);
         }
     }
 
@@ -111,7 +116,7 @@ impl SurfaceLayout {
                     ratio: 0.5,
                     first: Box::new(SurfaceLayout::Leaf(surface)),
                     second: Box::new(SurfaceLayout::Leaf(new_surface)),
-                    node_id: crate::SplitNodeId::allocate(),
+                    node_id: crate::SplitNode::allocate(),
                 },
                 None,
             ),
@@ -283,7 +288,7 @@ impl SurfaceLayout {
         other: SurfaceLayout,
         direction: SplitDirection,
         ratio: f32,
-        node_id: crate::SplitNodeId,
+        node_id: crate::SplitNode,
     ) -> SurfaceLayout {
         SurfaceLayout::Split {
             direction,
@@ -407,7 +412,7 @@ impl SurfaceLayout {
                     SplitDirection::Vertical => "vertical",
                 },
                 "ratio": ratio,
-                "focus_second": presentation.split_focus_second(*node_id),
+                "focus_second": presentation.split_focus_second(node_id),
                 "first": first.to_tree_json_full(presentation),
                 "second": second.to_tree_json_full(presentation),
             }),
@@ -539,7 +544,7 @@ mod tests {
             ratio: 0.5,
             first: Box::new(first),
             second: Box::new(second),
-            node_id: crate::SplitNodeId::allocate(),
+            node_id: crate::SplitNode::allocate(),
         }
     }
 

@@ -111,10 +111,7 @@ impl PaneNode {
                         0.5,
                         original_leaf,
                         // placeholder - replaced immediately below
-                        PaneNode::Leaf(Pane {
-                            id: new_pane_id,
-                            tabs: vec![],
-                        }),
+                        PaneNode::Leaf(Pane::new(new_pane_id, vec![])),
                     ),
                 );
                 if let PaneNode::Split { second, .. } = self {
@@ -147,26 +144,14 @@ impl PaneNode {
                     matches!(second.as_ref(), PaneNode::Leaf(p) if p.id == target_id);
 
                 if first_is_target {
-                    let old = std::mem::replace(
-                        self,
-                        PaneNode::Leaf(Pane {
-                            id: 0,
-                            tabs: vec![],
-                        }),
-                    );
+                    let old = std::mem::replace(self, PaneNode::Leaf(Pane::new(0, vec![])));
                     if let PaneNode::Split { second, .. } = old {
                         *self = *second;
                     }
                     return true;
                 }
                 if second_is_target {
-                    let old = std::mem::replace(
-                        self,
-                        PaneNode::Leaf(Pane {
-                            id: 0,
-                            tabs: vec![],
-                        }),
-                    );
+                    let old = std::mem::replace(self, PaneNode::Leaf(Pane::new(0, vec![])));
                     if let PaneNode::Split { first, .. } = old {
                         *self = *first;
                     }
@@ -191,10 +176,7 @@ impl PaneNode {
                 .detach_pane(target_id)
                 .or_else(|| second.detach_pane(target_id));
         }
-        let placeholder = PaneNode::Leaf(Pane {
-            id: 0,
-            tabs: vec![],
-        });
+        let placeholder = PaneNode::Leaf(Pane::new(0, vec![]));
         let PaneNode::Split { first, second, .. } = std::mem::replace(self, placeholder) else {
             return None;
         };
@@ -288,10 +270,7 @@ impl PaneNode {
     ) -> Option<Pane> {
         let is_target_leaf = matches!(self, PaneNode::Leaf(p) if p.id == target_id);
         if is_target_leaf {
-            let placeholder = PaneNode::Leaf(Pane {
-                id: 0,
-                tabs: vec![],
-            });
+            let placeholder = PaneNode::Leaf(Pane::new(0, vec![]));
             let original = std::mem::replace(self, placeholder);
             let (first, second) = if new_pane_is_first {
                 (PaneNode::Leaf(new_pane), original)
@@ -470,7 +449,7 @@ mod tests {
     use super::*;
 
     fn leaf_pane(id: PaneId) -> PaneNode {
-        PaneNode::Leaf(Pane { id, tabs: vec![] })
+        PaneNode::Leaf(Pane::new(id, vec![]))
     }
 
     #[test]

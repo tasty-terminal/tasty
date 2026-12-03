@@ -270,8 +270,8 @@ impl crate::model::StructurePresentation for ObservedPresentation<'_> {
     fn category_collapsed(&self, id: u32) -> bool {
         self.selection.category_collapsed(id)
     }
-    fn split_focus_second(&self, id: crate::model::SplitNodeId) -> bool {
-        self.selection.split_focus_second(id)
+    fn split_focus_second(&self, node: &crate::model::SplitNode) -> bool {
+        self.selection.split_focus_second(node)
     }
 }
 impl EngineRef<'_> {

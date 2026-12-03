@@ -46,7 +46,7 @@ fn build_layout_preserves_split_and_remaps_ids() {
         } => {
             assert_eq!(direction, SplitDirection::Vertical);
             assert!((ratio - 0.3).abs() < 1e-6);
-            assert!(navigation.split_hints.get(&node_id).copied().unwrap());
+            assert!(navigation.split_hints.get(&node_id.id()).copied().unwrap());
             assert_eq!(first.first_surface_id(), Some(5));
             assert_eq!(second.first_surface_id(), Some(6));
             assert_eq!(first.find_surface(5).unwrap().kind(), "terminal");

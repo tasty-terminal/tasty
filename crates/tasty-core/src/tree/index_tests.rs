@@ -198,7 +198,7 @@ impl RefTree {
                 node_id,
                 ..
             } => {
-                let s = TreeNodeId::SurfaceSplit(*node_id);
+                let s = TreeNodeId::SurfaceSplit(node_id.id());
                 self.push(s, Some(parent));
                 self.surfaces(first, s);
                 self.surfaces(second, s);
@@ -717,7 +717,7 @@ fn finders_match_full_scan_reference_after_random_ops() {
 // ---- 고정 사례: 겹치는 id ----
 
 fn bare_pane(id: u32) -> Pane {
-    Pane { id, tabs: vec![] }
+    Pane::new(id, vec![])
 }
 
 fn pane_with_tab(id: u32, tab: u32, surface: u32) -> Pane {

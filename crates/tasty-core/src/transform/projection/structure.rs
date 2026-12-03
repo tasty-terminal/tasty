@@ -60,14 +60,8 @@ pub(super) fn apply_event(
             index,
             pane,
         } => {
-            let mut workspace = Workspace::new_with_pane(
-                *id,
-                name.clone(),
-                Pane {
-                    id: *pane,
-                    tabs: Vec::new(),
-                },
-            );
+            let mut workspace =
+                Workspace::new_with_pane(*id, name.clone(), Pane::new(*pane, Vec::new()));
             workspace.category = *category;
             let mut order: Vec<_> = engine
                 .local_workspaces()

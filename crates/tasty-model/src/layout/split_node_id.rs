@@ -15,3 +15,33 @@ impl SplitNodeId {
         )
     }
 }
+
+/// A surface split's runtime identity together with its default-focus hint cell. Rebuilding a
+/// split from its parts moves this value, so an existing split keeps its hint; a newly
+/// allocated split starts with an empty hint.
+#[derive(Debug)]
+pub struct SplitNode {
+    id: SplitNodeId,
+    hint: crate::HintCell,
+}
+
+impl SplitNode {
+    pub fn allocate() -> Self {
+        Self::from(SplitNodeId::allocate())
+    }
+    pub fn id(&self) -> SplitNodeId {
+        self.id
+    }
+    pub fn hint(&self) -> &crate::HintCell {
+        &self.hint
+    }
+}
+
+impl From<SplitNodeId> for SplitNode {
+    fn from(id: SplitNodeId) -> Self {
+        Self {
+            id,
+            hint: crate::HintCell::default(),
+        }
+    }
+}

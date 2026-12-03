@@ -121,16 +121,16 @@ fn build_pane_from_json(
             .copied()
             .or_else(|| layout.first_surface_id())
             .unwrap_or(0);
-        let tab = Tab {
-            id: tab_id,
-            name: value
+        let tab = Tab::from_parts(
+            tab_id,
+            value
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or(crate::i18n::t("attach.tab_title_fallback"))
                 .into(),
-            explicit_name: None,
-            layout_opt: Some(layout),
-        };
+            None,
+            Some(layout),
+        );
         if value
             .get("active")
             .and_then(Value::as_bool)
@@ -142,19 +142,19 @@ fn build_pane_from_json(
         tabs.push(tab);
     }
     if tabs.is_empty() {
-        tabs.push(Tab {
-            id: ids.next_tab()?,
-            name: crate::i18n::t("attach.tab_title_fallback").into(),
-            explicit_name: None,
-            layout_opt: Some(SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
+        tabs.push(Tab::from_parts(
+            ids.next_tab()?,
+            crate::i18n::t("attach.tab_title_fallback").into(),
+            None,
+            Some(SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
                 ids.next_surface()?,
                 "empty",
             ))),
-        });
+        ));
     }
     let remote = p.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
     let id = stable_mirror_id(&mut structure_ids.panes, remote, || ids.next_pane())?;
-    let pane = Pane { id, tabs };
+    let pane = Pane::new(id, tabs);
     navigation.initialize_tab(&pane, active);
     Ok(pane)
 }
@@ -374,9 +374,9 @@ fn build_layout(
             let Some(second) = build_layout(navigation, second, sources, markdown)? else {
                 return Ok(None);
             };
-            let node_id = crate::model::SplitNodeId::allocate();
+            let node_id = crate::model::SplitNode::allocate();
             navigation.split_hints.insert(
-                node_id,
+                node_id.id(),
                 node.get("focus_second")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),

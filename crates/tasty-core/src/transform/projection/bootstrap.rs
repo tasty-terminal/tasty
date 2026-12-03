@@ -1,7 +1,7 @@
 //! Logical bootstrap before the first publication ACK. It does not read payloads or create resources.
 use super::*;
 use crate::SplitTree;
-use tasty_model::{PaneNode, SplitNodeId, SurfaceLayout, WorkspaceCategory};
+use tasty_model::{PaneNode, SplitNode, SurfaceLayout, WorkspaceCategory};
 
 pub fn initialize(core: &mut CoreState, model: &JournalModel) -> Result<()> {
     if !core.local_workspaces().is_empty() {
@@ -73,15 +73,15 @@ fn pane_tree(model: &JournalModel, tree: &SplitTree<u32>) -> Result<PaneNode> {
                 .iter()
                 .map(|id| {
                     let source = model.tabs.get(id).ok_or("bootstrap tab missing")?;
-                    Ok(Tab {
-                        id: *id,
-                        name: source.name.clone(),
-                        explicit_name: source.explicit_name.clone(),
-                        layout_opt: Some(surface_tree(model, &source.layout)?),
-                    })
+                    Ok(Tab::from_parts(
+                        *id,
+                        source.name.clone(),
+                        source.explicit_name.clone(),
+                        Some(surface_tree(model, &source.layout)?),
+                    ))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            Ok(PaneNode::Leaf(Pane { id: *id, tabs }))
+            Ok(PaneNode::Leaf(Pane::new(*id, tabs)))
         }
         SplitTree::Split {
             direction,
@@ -113,7 +113,7 @@ fn surface_tree(model: &JournalModel, tree: &SplitTree<u32>) -> Result<SurfaceLa
             first,
             second,
         } => Ok(SurfaceLayout::Split {
-            node_id: SplitNodeId::allocate(),
+            node_id: SplitNode::allocate(),
             direction: *direction,
             ratio: ratio.to_f32(),
             first: Box::new(surface_tree(model, first)?),

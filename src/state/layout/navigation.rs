@@ -351,8 +351,8 @@ fn tab_ids(pane: &Pane) -> Vec<u32> {
 mod tests;
 
 impl crate::model::StructurePresentation for NavigationState {
-    fn split_focus_second(&self, node: crate::model::SplitNodeId) -> bool {
-        self.split_hints.get(&node).copied().unwrap_or(true)
+    fn split_focus_second(&self, node: &crate::model::SplitNode) -> bool {
+        self.split_hints.get(&node.id()).copied().unwrap_or(true)
     }
     fn category_collapsed(&self, category: u32) -> bool {
         self.collapsed_categories.contains(&category)
