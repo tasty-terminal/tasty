@@ -42,10 +42,10 @@ pub fn apply(
     }
     engine.committed_structure_revision = after.applied.revision;
     for (id, surface) in &after.surfaces {
-        if let Some(descriptor) = engine.find_surface_descriptor_mut(*id) {
-            descriptor.activation_generation =
-                surface.activation.map(|activation| activation.generation);
-        }
+        engine.set_surface_activation_generation(
+            *id,
+            surface.activation.map(|activation| activation.generation),
+        );
     }
     Ok(())
 }

@@ -1,0 +1,405 @@
+//! 화면 트리의 노드 id와 부모 색인.
+//!
+//! 색인은 [`CoreState`]의 트리 칸이 바뀌면 비우고, 다음 읽기에서 트리를 한 번 돌아 다시 짓는다.
+//! 트리 칸은 `tree` 모듈 밖에서 접근자로만 닿고, 가변 접근자가 첫 칸 변경 직전에 색인을 비운다.
+//! 부모 표는 저장된 실제 노드마다, 대표 표는 기존 id 조회(finders)의 첫 반환을 든다.
+
+use std::collections::{HashMap, HashSet};
+
+use tasty_model::{PaneNode, SplitNodeId, SurfaceLayout, Workspace};
+
+use crate::CoreState;
+
+/// 같은 층에서 같은 도메인 id를 가진 실제 노드 중 몇 번째인가.
+/// workspace 층은 저장 순서(local → mirror), 그 아래 층은 저장 순서 → workspace 안 전위 순서로 센다.
+/// 도메인 id가 겹치지 않는 노드는 모두 `nth == 0`이다. 런타임 값이며 저장하지 않는다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NodeOcc {
+    pub id: u32,
+    pub nth: u32,
+}
+
+/// 화면 트리 노드 id. 층이 변형으로 갈리므로 층 사이 도메인 id가 같아도 다른 노드다.
+/// 분할 노드는 프로세스 안에서 겹치지 않는 [`SplitNodeId`]를 쓴다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TreeNodeId {
+    Workspace(NodeOcc),
+    PaneSplit(SplitNodeId),
+    Pane(NodeOcc),
+    Tab(NodeOcc),
+    SurfaceSplit(SplitNodeId),
+    Surface(NodeOcc),
+}
+
+/// 시작 노드에서 workspace까지의 노드. 시작 노드가 맨 앞이다.
+pub type TreePath = Vec<TreeNodeId>;
+
+/// `local_workspaces`·`mirror_workspaces` 벡터 안의 자리.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum WorkspaceSlot {
+    Local(usize),
+    Mirror(usize),
+}
+
+struct Entry {
+    parent: Option<TreeNodeId>,
+}
+
+struct TabNodes {
+    id: u32,
+    node: TreeNodeId,
+    /// 탭 안 surface 잎. 전위 순서다.
+    surfaces: Vec<(u32, TreeNodeId)>,
+}
+
+struct PaneNodes {
+    id: u32,
+    node: TreeNodeId,
+    tabs: Vec<TabNodes>,
+}
+
+struct SlotNodes {
+    slot: WorkspaceSlot,
+    id: u32,
+    /// pane 잎. 전위 순서다.
+    panes: Vec<PaneNodes>,
+}
+
+/// surface id의 대표: 화면 순서의 workspace를 돌며 그 workspace에서 id로 닿는 pane의 탭 중
+/// 그 surface를 담은 첫 탭.
+pub(crate) struct SurfaceRep {
+    pub(crate) display: usize,
+    pub(crate) slot: WorkspaceSlot,
+    pub(crate) pane: u32,
+    pub(crate) tab: u32,
+    node: TreeNodeId,
+}
+
+/// pane id의 대표: 화면 순서에서 그 id의 pane을 가진 첫 workspace 안의 첫 pane.
+pub(crate) struct PaneRep {
+    pub(crate) display: usize,
+    pub(crate) slot: WorkspaceSlot,
+    node: TreeNodeId,
+}
+
+/// tab id의 대표: id로 닿는 pane 중 그 탭을 가진 첫 pane의 첫 탭.
+pub(crate) struct TabRep {
+    pub(crate) pane: u32,
+    node: TreeNodeId,
+}
+
+pub(crate) struct TreeIndex {
+    /// 합성 화면 순번 → 저장 위치. 화면 반복자와 같은 순서와 중복을 담는다.
+    pub(crate) display: Vec<WorkspaceSlot>,
+    /// workspace id → 첫 저장 위치(local 먼저, 저장 순서).
+    pub(crate) first_slot: HashMap<u32, WorkspaceSlot>,
+    /// workspace id → 화면 순번(처음 나온 자리).
+    pub(crate) workspace_display: HashMap<u32, usize>,
+    slot_node: HashMap<WorkspaceSlot, TreeNodeId>,
+    parents: HashMap<TreeNodeId, Entry>,
+    pub(crate) panes: HashMap<u32, PaneRep>,
+    pub(crate) tabs: HashMap<u32, TabRep>,
+    pub(crate) surfaces: HashMap<u32, SurfaceRep>,
+    /// 화면 반복자에 보이는 workspace 안의 실제 surface 잎 전부.
+    pub(crate) live_surfaces: HashSet<u32>,
+    /// pane id → 가변 순서(저장 객체 전부를 화면 순서 목록의 첫 위치로 안정 정렬)에서
+    /// 그 id의 pane을 가진 첫 workspace 저장 위치.
+    pub(crate) mut_pane_first: HashMap<u32, WorkspaceSlot>,
+}
+
+#[derive(Default)]
+struct Occurrences {
+    workspace: HashMap<u32, u32>,
+    pane: HashMap<u32, u32>,
+    tab: HashMap<u32, u32>,
+    surface: HashMap<u32, u32>,
+}
+
+fn next_occ(counter: &mut HashMap<u32, u32>, id: u32) -> NodeOcc {
+    let nth = counter.entry(id).or_insert(0);
+    let occ = NodeOcc { id, nth: *nth };
+    *nth += 1;
+    occ
+}
+
+struct Builder {
+    occ: Occurrences,
+    parents: HashMap<TreeNodeId, Entry>,
+}
+
+impl Builder {
+    fn add(&mut self, node: TreeNodeId, parent: Option<TreeNodeId>) {
+        self.parents.insert(node, Entry { parent });
+    }
+
+    fn panes(&mut self, node: &PaneNode, parent: TreeNodeId, out: &mut Vec<PaneNodes>) {
+        match node {
+            PaneNode::Leaf(pane) => {
+                let pane_node = TreeNodeId::Pane(next_occ(&mut self.occ.pane, pane.id));
+                self.add(pane_node, Some(parent));
+                let tabs = pane
+                    .tabs
+                    .iter()
+                    .map(|tab| {
+                        let tab_node = TreeNodeId::Tab(next_occ(&mut self.occ.tab, tab.id));
+                        self.add(tab_node, Some(pane_node));
+                        let mut surfaces = Vec::new();
+                        if let Some(layout) = &tab.layout_opt {
+                            self.surfaces(layout, tab_node, &mut surfaces);
+                        }
+                        TabNodes {
+                            id: tab.id,
+                            node: tab_node,
+                            surfaces,
+                        }
+                    })
+                    .collect();
+                out.push(PaneNodes {
+                    id: pane.id,
+                    node: pane_node,
+                    tabs,
+                });
+            }
+            PaneNode::Split {
+                first,
+                second,
+                node_id,
+                ..
+            } => {
+                let split = TreeNodeId::PaneSplit(*node_id);
+                self.add(split, Some(parent));
+                self.panes(first, split, out);
+                self.panes(second, split, out);
+            }
+        }
+    }
+
+    fn surfaces(
+        &mut self,
+        layout: &SurfaceLayout,
+        parent: TreeNodeId,
+        out: &mut Vec<(u32, TreeNodeId)>,
+    ) {
+        match layout {
+            SurfaceLayout::Leaf(surface) => {
+                if let Some(id) = surface.surface_id() {
+                    let node = TreeNodeId::Surface(next_occ(&mut self.occ.surface, id));
+                    self.add(node, Some(parent));
+                    out.push((id, node));
+                }
+            }
+            SurfaceLayout::Split {
+                first,
+                second,
+                node_id,
+                ..
+            } => {
+                let split = TreeNodeId::SurfaceSplit(*node_id);
+                self.add(split, Some(parent));
+                self.surfaces(first, split, out);
+                self.surfaces(second, split, out);
+            }
+        }
+    }
+}
+
+impl TreeIndex {
+    /// 트리를 한 번 돌아 짓는다. 이 함수는 색인을 읽지 않는다.
+    pub(crate) fn build(core: &CoreState) -> Self {
+        let stored: Vec<(WorkspaceSlot, &Workspace)> = core
+            .local_workspaces
+            .iter()
+            .enumerate()
+            .map(|(at, workspace)| (WorkspaceSlot::Local(at), workspace))
+            .chain(
+                core.mirror_workspaces
+                    .iter()
+                    .enumerate()
+                    .map(|(at, workspace)| (WorkspaceSlot::Mirror(at), workspace)),
+            )
+            .collect();
+
+        let mut builder = Builder {
+            occ: Occurrences::default(),
+            parents: HashMap::new(),
+        };
+        let mut first_slot = HashMap::new();
+        let mut slot_node = HashMap::new();
+        let mut nodes: HashMap<WorkspaceSlot, SlotNodes> = HashMap::new();
+        for (slot, workspace) in &stored {
+            first_slot.entry(workspace.id).or_insert(*slot);
+            let node = TreeNodeId::Workspace(next_occ(&mut builder.occ.workspace, workspace.id));
+            builder.add(node, None);
+            slot_node.insert(*slot, node);
+            let mut panes = Vec::new();
+            builder.panes(workspace.pane_layout(), node, &mut panes);
+            nodes.insert(
+                *slot,
+                SlotNodes {
+                    slot: *slot,
+                    id: workspace.id,
+                    panes,
+                },
+            );
+        }
+
+        // 화면 반복자(`WorkspaceIter`)와 같은 두 단계: 순서 목록의 id마다 첫 객체, 이어서 목록에 없는 객체.
+        // mirror가 없으면 반복자는 local을 저장 순서로 낸다.
+        let display: Vec<WorkspaceSlot> = if core.mirror_workspaces.is_empty() {
+            (0..core.local_workspaces.len())
+                .map(WorkspaceSlot::Local)
+                .collect()
+        } else {
+            let order = &core.workspace_display_order;
+            let listed: HashSet<u32> = order.iter().copied().collect();
+            order
+                .iter()
+                .filter_map(|id| first_slot.get(id).copied())
+                .chain(
+                    stored
+                        .iter()
+                        .filter(|(_, workspace)| !listed.contains(&workspace.id))
+                        .map(|(slot, _)| *slot),
+                )
+                .collect()
+        };
+
+        let mut workspace_display = HashMap::new();
+        let mut panes = HashMap::new();
+        let mut tabs = HashMap::new();
+        let mut surfaces = HashMap::new();
+        let mut live_surfaces = HashSet::new();
+        let mut visited = HashSet::new();
+        for (at, slot) in display.iter().enumerate() {
+            let Some(slot_nodes) = nodes.get(slot) else {
+                continue;
+            };
+            workspace_display.entry(slot_nodes.id).or_insert(at);
+            if !visited.insert(*slot) {
+                continue;
+            }
+            // id로 닿는 pane: 이 workspace에서 그 도메인 id가 처음 나온 pane(`find_pane`이 돌려주는 것).
+            let mut reached = HashSet::new();
+            for pane in &slot_nodes.panes {
+                for tab in &pane.tabs {
+                    live_surfaces.extend(tab.surfaces.iter().map(|(id, _)| *id));
+                }
+                if !reached.insert(pane.id) {
+                    continue;
+                }
+                panes.entry(pane.id).or_insert(PaneRep {
+                    display: at,
+                    slot: slot_nodes.slot,
+                    node: pane.node,
+                });
+                for tab in &pane.tabs {
+                    tabs.entry(tab.id).or_insert(TabRep {
+                        pane: pane.id,
+                        node: tab.node,
+                    });
+                    for (id, node) in &tab.surfaces {
+                        surfaces.entry(*id).or_insert(SurfaceRep {
+                            display: at,
+                            slot: slot_nodes.slot,
+                            pane: pane.id,
+                            tab: tab.id,
+                            node: *node,
+                        });
+                    }
+                }
+            }
+        }
+
+        // 가변 순서: 저장 객체 전부를 화면 순서 목록의 첫 위치로 안정 정렬한다(목록에 없으면 끝).
+        let mut order_position = HashMap::new();
+        for (at, id) in core.workspace_display_order.iter().enumerate() {
+            order_position.entry(*id).or_insert(at);
+        }
+        let mut mut_order: Vec<&(WorkspaceSlot, &Workspace)> = stored.iter().collect();
+        mut_order.sort_by_key(|(_, workspace)| {
+            order_position
+                .get(&workspace.id)
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+        let mut mut_pane_first = HashMap::new();
+        for (slot, _) in mut_order {
+            if let Some(slot_nodes) = nodes.get(slot) {
+                for pane in &slot_nodes.panes {
+                    mut_pane_first.entry(pane.id).or_insert(*slot);
+                }
+            }
+        }
+
+        Self {
+            display,
+            first_slot,
+            workspace_display,
+            slot_node,
+            parents: builder.parents,
+            panes,
+            tabs,
+            surfaces,
+            live_surfaces,
+            mut_pane_first,
+        }
+    }
+
+    fn parent_of(&self, node: TreeNodeId) -> Option<TreeNodeId> {
+        self.parents.get(&node)?.parent
+    }
+
+    fn path_to_root(&self, node: TreeNodeId) -> Option<TreePath> {
+        self.parents.get(&node)?;
+        let mut path = vec![node];
+        let mut current = node;
+        while let Some(parent) = self.parent_of(current) {
+            path.push(parent);
+            current = parent;
+        }
+        Some(path)
+    }
+}
+
+impl CoreState {
+    /// 색인. 비어 있으면 지금 트리로 한 번 짓는다.
+    pub(crate) fn index(&self) -> &TreeIndex {
+        self.index.get_or_init(|| TreeIndex::build(self))
+    }
+
+    /// 트리 칸을 바꾸기 직전에 부른다. 같은 연산 안에서 이 뒤에는 색인을 읽지 않는다.
+    pub(crate) fn invalidate_index(&mut self) {
+        self.index = std::sync::OnceLock::new();
+    }
+
+    /// 실제 노드의 부모. workspace(화면 트리의 맨 위)와 트리에 없는 노드는 None이다.
+    pub fn parent_of(&self, node: TreeNodeId) -> Option<TreeNodeId> {
+        self.index().parent_of(node)
+    }
+
+    /// `node`에서 workspace까지의 경로. 깊이+1 걸음이다. 트리에 없는 노드면 None이다.
+    pub fn path_to_root(&self, node: TreeNodeId) -> Option<TreePath> {
+        self.index().path_to_root(node)
+    }
+
+    /// workspace id의 대표 노드: 그 id의 첫 저장 객체(화면 반복자가 그 id에 내는 객체).
+    pub fn node_of_workspace(&self, id: u32) -> Option<TreeNodeId> {
+        let index = self.index();
+        index.slot_node.get(index.first_slot.get(&id)?).copied()
+    }
+
+    /// pane id의 대표 노드: 지금 `find_pane_by_id`가 돌려주는 pane.
+    pub fn node_of_pane(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().panes.get(&id).map(|rep| rep.node)
+    }
+
+    /// tab id의 대표 노드: 지금 `find_pane_for_tab`이 고르는 pane 안의 그 탭.
+    pub fn node_of_tab(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().tabs.get(&id).map(|rep| rep.node)
+    }
+
+    /// surface id의 대표 노드: 지금 `find_pane_for_surface`·`find_tab_for_surface`가 고르는 탭 안의 그 잎.
+    pub fn node_of_surface(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().surfaces.get(&id).map(|rep| rep.node)
+    }
+}

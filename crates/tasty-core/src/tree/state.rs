@@ -14,6 +14,8 @@ pub struct CoreState {
         std::collections::HashMap<u32, std::sync::Arc<()>>,
     /// 표시 순서의 카테고리. 생성·복원 뒤 기본 normal 항목을 앞에 두도록 정규화한다.
     pub(crate) categories: Vec<tasty_model::WorkspaceCategory>,
+    /// 위 트리 칸의 노드 id·부모 색인. 트리 칸을 바꾸는 접근자가 같은 연산 안에서 비운다.
+    pub(in crate::tree) index: std::sync::OnceLock<super::index::TreeIndex>,
 }
 
 impl CoreState {
@@ -25,6 +27,7 @@ impl CoreState {
             workspace_display_order: Vec::new(),
             mirror_projection_tokens: Default::default(),
             categories: vec![tasty_model::WorkspaceCategory::normal()],
+            index: std::sync::OnceLock::new(),
         }
     }
 }
@@ -38,10 +41,12 @@ impl CoreState {
     }
     /// local workspace 전체를 가변으로 빌린다. projection 쓰기 경로가 id로 대상을 찾을 때 쓴다.
     pub(crate) fn local_workspaces_mut(&mut self) -> &mut [tasty_model::Workspace] {
+        self.invalidate_index();
         &mut self.local_workspaces
     }
     /// mirror workspace 전체를 가변으로 빌린다.
     pub(crate) fn mirror_workspaces_mut(&mut self) -> &mut [tasty_model::Workspace] {
+        self.invalidate_index();
         &mut self.mirror_workspaces
     }
     pub fn committed_structure_revision(&self) -> Option<u64> {
@@ -51,15 +56,19 @@ impl CoreState {
     /// Remote is the only structural writer for mirror collections. A local ID cannot grant
     /// mutable access to the committed local projection through this entry point.
     pub fn mirror_workspace_mut(&mut self, id: u32) -> Option<&mut tasty_model::Workspace> {
-        self.mirror_workspaces
-            .iter_mut()
-            .find(|workspace| workspace.id == id)
+        let at = self
+            .mirror_workspaces
+            .iter()
+            .position(|workspace| workspace.id == id)?;
+        self.invalidate_index();
+        Some(&mut self.mirror_workspaces[at])
     }
     pub fn remove_mirror_workspace(&mut self, id: u32) -> Option<tasty_model::Workspace> {
         let index = self
             .mirror_workspaces
             .iter()
             .position(|workspace| workspace.id == id)?;
+        self.invalidate_index();
         self.workspace_display_order
             .retain(|candidate| *candidate != id);
         self.mirror_projection_tokens.remove(&id);

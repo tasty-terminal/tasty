@@ -1,5 +1,6 @@
 //! Composite reads borrow disjoint local and mirror projections. Neither tree is cloned.
 
+use super::index::WorkspaceSlot;
 use crate::CoreState;
 use tasty_model::Workspace;
 
@@ -16,32 +17,71 @@ impl CoreState {
         }
     }
 
+    /// 합성 화면 순번의 workspace. 색인의 저장 위치로 바로 꺼낸다.
     pub fn workspace_at(&self, index: usize) -> Option<&Workspace> {
-        self.workspaces().get(index)
+        let slot = *self.index().display.get(index)?;
+        Some(self.workspace_in(slot))
     }
 
+    /// 화면 순번 `index`의 id를 가진 첫 저장 객체(local 먼저)를 가변으로 꺼낸다. 색인을 비운다.
     pub(crate) fn workspace_at_mut(&mut self, index: usize) -> Option<&mut Workspace> {
-        let id = self.workspaces().get(index)?.id;
-        self.local_workspaces
-            .iter_mut()
-            .chain(&mut self.mirror_workspaces)
-            .find(|workspace| workspace.id == id)
+        let index_table = self.index();
+        let id = self.workspace_in(*index_table.display.get(index)?).id;
+        let slot = *index_table.first_slot.get(&id)?;
+        self.invalidate_index();
+        Some(self.workspace_in_mut(slot))
     }
 
-    pub(crate) fn workspaces_mut(&mut self) -> Vec<&mut Workspace> {
-        let order = &self.workspace_display_order;
-        let mut workspaces: Vec<_> = self
-            .local_workspaces
-            .iter_mut()
-            .chain(&mut self.mirror_workspaces)
-            .collect();
-        workspaces.sort_by_key(|workspace| {
-            order
-                .iter()
-                .position(|id| *id == workspace.id)
-                .unwrap_or(usize::MAX)
-        });
-        workspaces
+    pub(crate) fn workspace_in(&self, slot: WorkspaceSlot) -> &Workspace {
+        match slot {
+            WorkspaceSlot::Local(at) => &self.local_workspaces[at],
+            WorkspaceSlot::Mirror(at) => &self.mirror_workspaces[at],
+        }
+    }
+
+    /// 저장 위치의 workspace를 가변으로 꺼낸다. 색인을 비우는 것은 부르는 쪽이 정한다.
+    fn workspace_in_mut(&mut self, slot: WorkspaceSlot) -> &mut Workspace {
+        match slot {
+            WorkspaceSlot::Local(at) => &mut self.local_workspaces[at],
+            WorkspaceSlot::Mirror(at) => &mut self.mirror_workspaces[at],
+        }
+    }
+
+    /// surface의 `activation_generation`만 쓴다. id·부모를 바꿀 수 없으므로 색인을 비우지 않는다.
+    /// 쓰는 대상은 surface가 든 pane의 id로 가변 순서에서 처음 찾은 pane 안의 첫 잎이다.
+    pub(crate) fn set_surface_activation_generation(
+        &mut self,
+        id: u32,
+        generation: Option<u64>,
+    ) -> bool {
+        let Some((slot, pane)) = self.surface_descriptor_target(id) else {
+            return false;
+        };
+        let descriptor = self
+            .workspace_in_mut(slot)
+            .pane_layout_mut()
+            .find_pane_mut(pane)
+            .and_then(|pane| {
+                pane.tabs.iter_mut().find_map(|tab| {
+                    tab.layout_opt
+                        .as_mut()
+                        .and_then(|layout| layout.find_leaf_mut(id))
+                })
+            });
+        match descriptor {
+            Some(descriptor) => {
+                descriptor.activation_generation = generation;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// surface `id`가 든 pane의 id와, 가변 순서에서 그 id의 pane을 가진 첫 workspace.
+    fn surface_descriptor_target(&self, id: u32) -> Option<(WorkspaceSlot, u32)> {
+        let index = self.index();
+        let pane = index.surfaces.get(&id)?.pane;
+        Some((*index.mut_pane_first.get(&pane)?, pane))
     }
 
     pub(crate) fn push_local_workspace(&mut self, workspace: Workspace) {
@@ -50,6 +90,7 @@ impl CoreState {
 
     pub fn push_mirror_workspace(&mut self, workspace: Workspace) {
         assert!(workspace.mirror, "remote projection requires a mirror");
+        self.invalidate_index();
         self.refresh_workspace_display_order();
         self.workspace_display_order.push(workspace.id);
         self.mirror_projection_tokens
@@ -60,6 +101,7 @@ impl CoreState {
     /// 저장된 원격 행을 화면 순서의 `index`에 넣는다. 목록보다 큰 값은 끝으로 둔다.
     pub fn insert_mirror_workspace(&mut self, index: usize, workspace: Workspace) {
         assert!(workspace.mirror, "remote projection requires a mirror");
+        self.invalidate_index();
         self.refresh_workspace_display_order();
         let index = index.min(self.workspace_display_order.len());
         self.workspace_display_order.insert(index, workspace.id);
@@ -70,6 +112,7 @@ impl CoreState {
 
     pub(crate) fn insert_local_workspace(&mut self, index: usize, workspace: Workspace) {
         assert!(!workspace.mirror, "local projection cannot own a mirror");
+        self.invalidate_index();
         self.refresh_workspace_display_order();
         let local_index = self.workspace_display_order[..index]
             .iter()
@@ -88,6 +131,7 @@ impl CoreState {
             .workspace_at(index)
             .expect("workspace index is valid")
             .id;
+        self.invalidate_index();
         self.workspace_display_order
             .retain(|candidate| *candidate != id);
         if let Some(index) = self
@@ -114,6 +158,7 @@ impl CoreState {
             .iter_mut()
             .find(|candidate| candidate.id == workspace.id)
         {
+            self.index = std::sync::OnceLock::new();
             self.mirror_projection_tokens
                 .insert(workspace.id, std::sync::Arc::new(()));
             let mut workspace = workspace;
@@ -162,6 +207,7 @@ impl CoreState {
         {
             return false;
         }
+        self.invalidate_index();
         self.workspace_display_order = order;
         true
     }
@@ -178,6 +224,7 @@ impl CoreState {
         {
             return Err("committed workspace order differs from the live local projection".into());
         }
+        self.invalidate_index();
         self.local_workspaces
             .sort_by_key(|workspace| order.iter().position(|id| *id == workspace.id));
         self.reconcile_local_display_order();
@@ -186,6 +233,7 @@ impl CoreState {
 
     pub(crate) fn replace_local_workspaces(&mut self, workspaces: Vec<Workspace>) {
         assert!(workspaces.iter().all(|workspace| !workspace.mirror));
+        self.invalidate_index();
         self.local_workspaces = workspaces;
         self.reconcile_local_display_order();
     }

@@ -71,6 +71,7 @@ pub use streams::{
 };
 pub use transform::{canonical, projection};
 pub use tree::finders::SurfaceDisplayPath;
+pub use tree::index::{NodeOcc, TreeNodeId, TreePath};
 pub use tree::state::CoreState;
 pub use tree::workspaces;
 pub use undo::{ClosedPanePosition, ClosedSnapshot, UndoCapture, UndoPresentation, UndoRecord};

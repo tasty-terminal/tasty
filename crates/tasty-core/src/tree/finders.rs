@@ -1,139 +1,55 @@
-//! 포커스와 무관하게 모든 workspace에서 ID의 소속과 객체를 찾는다.
+//! 포커스와 무관하게 ID의 소속과 객체를 찾는다. 소속은 색인(`tree::index`)의 대표 표로 답하고,
+//! 객체는 그 workspace 하나 안에서만 내려가 찾는다.
 
 use crate::CoreState;
 
 impl CoreState {
     pub fn find_surface_by_id(&self, surface_id: u32) -> Option<&tasty_model::SurfaceDescriptor> {
-        for workspace in &self.workspaces() {
-            for pid in workspace.pane_layout().all_pane_ids() {
-                if let Some(pane) = workspace.pane_layout().find_pane(pid) {
-                    for tab in &pane.tabs {
-                        if !tab.contains_surface(surface_id) {
-                            continue;
-                        }
-                        if let Some(s) = tab.layout().find_surface(surface_id) {
-                            return Some(s);
-                        }
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    pub(crate) fn find_surface_descriptor_mut(
-        &mut self,
-        id: u32,
-    ) -> Option<&mut tasty_model::SurfaceDescriptor> {
-        let pane = self.find_pane_for_surface(id)?;
-        self.find_pane_by_id_mut(pane)?
-            .tabs
-            .iter_mut()
-            .find_map(|tab| {
-                tab.layout_opt
-                    .as_mut()
-                    .and_then(|layout| layout.find_leaf_mut(id))
-            })
+        let rep = self.index().surfaces.get(&surface_id)?;
+        let pane = self
+            .workspace_in(rep.slot)
+            .pane_layout()
+            .find_pane(rep.pane)?;
+        pane.tabs
+            .iter()
+            .filter(|tab| tab.contains_surface(surface_id))
+            .find_map(|tab| tab.layout().find_surface(surface_id))
     }
 
     pub fn live_surface_ids(&self) -> std::collections::HashSet<u32> {
-        let mut ids = std::collections::HashSet::new();
-        for workspace in &self.workspaces() {
-            for sid in workspace.all_surface_ids() {
-                ids.insert(sid);
-            }
-        }
-        ids
+        self.index().live_surfaces.clone()
     }
 
     pub fn find_pane_for_surface(&self, surface_id: u32) -> Option<u32> {
-        for workspace in &self.workspaces() {
-            let pane_ids = workspace.pane_layout().all_pane_ids();
-            for pid in pane_ids {
-                if let Some(pane) = workspace.pane_layout().find_pane(pid) {
-                    for tab in &pane.tabs {
-                        if tab.contains_surface(surface_id) {
-                            return Some(pid);
-                        }
-                    }
-                }
-            }
-        }
-        None
+        self.index().surfaces.get(&surface_id).map(|rep| rep.pane)
     }
 
     pub fn find_tab_for_surface(&self, surface_id: u32) -> Option<u32> {
-        for workspace in &self.workspaces() {
-            for pid in workspace.pane_layout().all_pane_ids() {
-                if let Some(pane) = workspace.pane_layout().find_pane(pid) {
-                    for tab in &pane.tabs {
-                        if tab.contains_surface(surface_id) {
-                            return Some(tab.id);
-                        }
-                    }
-                }
-            }
-        }
-        None
+        self.index().surfaces.get(&surface_id).map(|rep| rep.tab)
     }
 
     pub fn find_workspace_index_for_pane(&self, pane_id: u32) -> Option<usize> {
-        for (i, workspace) in self.workspaces().into_iter().enumerate() {
-            if workspace.pane_layout().find_pane(pane_id).is_some() {
-                return Some(i);
-            }
-        }
-        None
+        self.index().panes.get(&pane_id).map(|rep| rep.display)
     }
 
     pub fn find_pane_by_id(&self, pane_id: u32) -> Option<&tasty_model::Pane> {
-        for workspace in &self.workspaces() {
-            if let Some(pane) = workspace.pane_layout().find_pane(pane_id) {
-                return Some(pane);
-            }
-        }
-        None
+        let rep = self.index().panes.get(&pane_id)?;
+        self.workspace_in(rep.slot).pane_layout().find_pane(pane_id)
     }
 
     pub fn find_pane_for_tab(&self, tab_id: u32) -> Option<u32> {
-        for workspace in &self.workspaces() {
-            for pid in workspace.pane_layout().all_pane_ids() {
-                if let Some(pane) = workspace.pane_layout().find_pane(pid)
-                    && pane.tabs.iter().any(|t| t.id == tab_id)
-                {
-                    return Some(pid);
-                }
-            }
-        }
-        None
-    }
-
-    pub(crate) fn find_pane_by_id_mut(&mut self, pane_id: u32) -> Option<&mut tasty_model::Pane> {
-        for workspace in self.workspaces_mut() {
-            if let Some(pane) = workspace.pane_layout_mut().find_pane_mut(pane_id) {
-                return Some(pane);
-            }
-        }
-        None
+        self.index().tabs.get(&tab_id).map(|rep| rep.pane)
     }
 
     pub fn find_workspace_index_for_surface(&self, surface_id: u32) -> Option<(usize, u32)> {
-        for (i, workspace) in self.workspaces().into_iter().enumerate() {
-            for pid in workspace.pane_layout().all_pane_ids() {
-                if let Some(pane) = workspace.pane_layout().find_pane(pid) {
-                    for tab in &pane.tabs {
-                        if tab.contains_surface(surface_id) {
-                            return Some((i, pid));
-                        }
-                    }
-                }
-            }
-        }
-        None
+        self.index()
+            .surfaces
+            .get(&surface_id)
+            .map(|rep| (rep.display, rep.pane))
     }
 
     pub fn find_workspace_index_for_id(&self, ws_id: u32) -> Option<usize> {
-        self.workspaces().into_iter().position(|w| w.id == ws_id)
+        self.index().workspace_display.get(&ws_id).copied()
     }
 
     /// surface가 mirror workspace에 속하는지 확인한다. ID를 못 찾으면 false다.
@@ -166,27 +82,24 @@ impl CoreState {
         surface_id: u32,
         presentation: &dyn tasty_model::StructurePresentation,
     ) -> Option<SurfaceDisplayPath> {
-        for workspace in &self.workspaces() {
-            for pid in workspace.pane_layout().all_pane_ids() {
-                if let Some(pane) = workspace.pane_layout().find_pane(pid) {
-                    for tab in &pane.tabs {
-                        if tab.contains_surface(surface_id) {
-                            return Some(SurfaceDisplayPath {
-                                workspace_name: workspace.name.clone(),
-                                tab_name: Some(
-                                    tab.display_name(
-                                        presentation
-                                            .surface_id(tab)
-                                            .and_then(|id| presentation.surface_title(id)),
-                                    ),
-                                ),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        None
+        let rep = self.index().surfaces.get(&surface_id)?;
+        let workspace = self.workspace_in(rep.slot);
+        let tab = workspace
+            .pane_layout()
+            .find_pane(rep.pane)?
+            .tabs
+            .iter()
+            .find(|tab| tab.contains_surface(surface_id))?;
+        Some(SurfaceDisplayPath {
+            workspace_name: workspace.name.clone(),
+            tab_name: Some(
+                tab.display_name(
+                    presentation
+                        .surface_id(tab)
+                        .and_then(|id| presentation.surface_title(id)),
+                ),
+            ),
+        })
     }
 }
 
@@ -198,20 +111,14 @@ pub struct SurfaceDisplayPath {
 
 impl crate::CoreState {
     pub fn has_surface(&self, surface_id: u32) -> bool {
-        self.workspaces()
-            .into_iter()
-            .any(|ws| ws.all_surface_ids().contains(&surface_id))
+        self.index().live_surfaces.contains(&surface_id)
     }
 
     pub fn has_workspace(&self, workspace_id: u32) -> bool {
-        self.workspaces()
-            .into_iter()
-            .any(|ws| ws.id == workspace_id)
+        self.index().workspace_display.contains_key(&workspace_id)
     }
 
     pub fn has_pane(&self, pane_id: u32) -> bool {
-        self.workspaces()
-            .into_iter()
-            .any(|ws| ws.pane_layout().all_pane_ids().contains(&pane_id))
+        self.index().panes.contains_key(&pane_id)
     }
 }

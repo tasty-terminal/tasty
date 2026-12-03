@@ -1,5 +1,6 @@
-//! 화면 트리의 주인 CoreState와 그 트리를 읽는 전수 탐색·합성 읽기.
+//! 화면 트리의 주인 CoreState, 그 트리의 노드 id·부모 색인, 색인 위의 찾기와 합성 읽기.
 
 pub(crate) mod finders;
+pub(crate) mod index;
 pub(crate) mod state;
 pub mod workspaces;
