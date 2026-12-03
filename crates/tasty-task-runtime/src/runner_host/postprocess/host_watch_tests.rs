@@ -242,12 +242,79 @@ fn a_grandchild_ends_when_the_host_is_killed() {
     );
 }
 
-/// SIGTERM 을 무시하는 리더는 유예 동안 남았다가 SIGKILL 로 끝난다.
-#[test]
-fn a_leader_ignoring_sigterm_ends_after_the_grace() {
-    if hosted() {
-        return;
+/// 한 번의 읽기가 리더에 대해 말해 주는 것.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sighting {
+    Alive,
+    Ended,
+    /// 리더의 상태를 읽지 못했다. 생존으로도 종료로도 세지 않는다.
+    Unreadable,
+}
+
+/// `/proc/<pid>/stat` 읽기 결과와 시작 시각 둘(처음 적어 둔 것, 지금 읽은 것)로 리더의 상태를 가른다.
+/// 항목이 없는 것은 종료다(`tasty_test_support::process_state` 머리 주석의 순서). 시작 시각이 다르면
+/// 그 PID 는 다른 프로세스가 다시 쓴 것이므로 리더는 끝났다. 그 밖의 읽기 오류와 해석하지 못한 줄은
+/// 어느 쪽 증거도 아니다.
+fn sight(stat: &io::Result<String>, born: u64, born_now: Option<u64>) -> Sighting {
+    let stat = match stat {
+        Ok(stat) => stat,
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH) => {
+            return Sighting::Ended;
+        }
+        Err(_) => return Sighting::Unreadable,
+    };
+    if tasty_test_support::proc_stat_reads_finished(stat) {
+        return Sighting::Ended;
     }
+    if born_now.is_some_and(|now| now != born) {
+        return Sighting::Ended;
+    }
+    let state_read = stat
+        .rsplit_once(')')
+        .is_some_and(|(_, rest)| rest.trim_start().chars().next().is_some());
+    if state_read && born_now == Some(born) {
+        Sighting::Alive
+    } else {
+        Sighting::Unreadable
+    }
+}
+
+fn sight_now(pid: u32, born: u64) -> Sighting {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+    sight(
+        &stat,
+        born,
+        tasty_agent::platform::process_start::start_time(pid),
+    )
+}
+
+/// 유예 판정. 리더가 실제로 끝난 시각은 마지막 생존 관측보다 뒤고 첫 종료 관측보다 앞이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Grace {
+    /// 문턱 전에 종료를 관측했다.
+    Early,
+    /// 문턱 뒤에 생존을 관측했다.
+    Survived,
+    /// 두 관측이 문턱을 사이에 두고 있어 문턱 시점의 상태를 알 수 없다.
+    Undecided,
+}
+
+/// 호스트 종료 뒤 리더가 살아 있어야 하는 시간. 유예(5초, GRACE_SECS)보다 조금 짧다.
+const GRACE_FLOOR: Duration = Duration::from_millis(4500);
+
+fn judge_grace(killed: Instant, last_alive: Option<Instant>, gone_at: Instant) -> Grace {
+    let floor = killed + GRACE_FLOOR;
+    if gone_at < floor {
+        Grace::Early
+    } else if last_alive.is_some_and(|seen| seen >= floor) {
+        Grace::Survived
+    } else {
+        Grace::Undecided
+    }
+}
+
+/// 호스트를 띄워 끝내고 리더의 유예를 한 번 판정한다. 리더나 감시자가 남으면 여기서 실패한다.
+fn ignoring_round() -> Grace {
     let dir = tempfile::tempdir().unwrap();
     let leader_f = dir.path().join("leader");
     let script = format!(
@@ -260,25 +327,161 @@ fn a_leader_ignoring_sigterm_ends_after_the_grace() {
     let leader = read_pid(&leader_f, wait)
         .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
     leftovers.push(leader);
+    let born = tasty_agent::platform::process_start::start_time(leader).unwrap_or_else(|| {
+        panic!(
+            "리더 {leader} 의 시작 시각을 읽지 못했다\nhost output:\n{}",
+            host_output(dir.path())
+        )
+    });
     let watch = read_pid(&dir.path().join("watch"), wait).expect("watch pid");
     leftovers.push(watch);
     let killed = Instant::now();
     kill_host(&mut host);
-    // 유예는 5초(GRACE_SECS)다. 그보다 조금 앞에는 살아 있고, 조금 뒤에는 끝나 있어야 한다.
-    thread::sleep((killed + Duration::from_millis(4500)).saturating_duration_since(Instant::now()));
-    let during_grace = alive(leader);
-    let ended = gone_by(
-        leader,
-        (killed + Duration::from_secs(7)).saturating_duration_since(Instant::now()),
+    // 문턱 시각에 한 번 읽으면 검사 스레드가 밀린 만큼 늦은 상태를 읽는다. 대신 읽을 때마다 시각을
+    // 남겨, 읽기 직전 시각의 생존과 읽은 직후 시각의 종료로 판정한다.
+    let (mut last_alive, mut gone_at, mut unreadable) = (None, None, 0u32);
+    let ended = tasty_utils::test_wait::holds_by_every(
+        killed + Duration::from_secs(7),
+        Duration::from_millis(20),
+        |_| {
+            let before = Instant::now();
+            match sight_now(leader, born) {
+                Sighting::Alive => {
+                    last_alive = Some(before);
+                    false
+                }
+                Sighting::Ended => {
+                    gone_at = Some(Instant::now());
+                    true
+                }
+                Sighting::Unreadable => {
+                    unreadable += 1;
+                    false
+                }
+            }
+        },
     );
     let watch_ended = gone_by(watch, Duration::from_secs(2));
     drop(leftovers);
     assert!(
-        during_grace,
-        "SIGTERM 을 무시한 리더가 호스트 종료 4.5초 안에 끝났다"
+        ended,
+        "리더 {leader} 가 호스트 종료 7초 뒤에도 남았다 (상태를 읽지 못한 관측 {unreadable}회)"
     );
-    assert!(ended, "리더 {leader} 가 호스트 종료 7초 뒤에도 남았다");
     assert!(watch_ended, "감시자 {watch} 가 남았다");
+    judge_grace(
+        killed,
+        last_alive,
+        gone_at.expect("종료를 관측한 시각을 남겼다"),
+    )
+}
+
+/// SIGTERM 을 무시하는 리더는 유예 동안 남았다가 SIGKILL 로 끝난다.
+#[test]
+fn a_leader_ignoring_sigterm_ends_after_the_grace() {
+    if hosted() {
+        return;
+    }
+    // 판정할 수 없는 회차(검사 스레드가 문턱을 건너 밀렸다)만 다시 돈다. 일찍 끝난 회차와 리더나
+    // 감시자가 남은 회차는 그 자리에서 실패한다.
+    for _ in 0..3 {
+        match ignoring_round() {
+            Grace::Survived => return,
+            Grace::Early => panic!("SIGTERM 을 무시한 리더가 호스트 종료 4.5초 안에 끝났다"),
+            Grace::Undecided => {}
+        }
+    }
+    panic!("세 회차 모두 호스트 종료 4.5초 시점의 리더 상태를 관측하지 못했다");
+}
+
+#[test]
+fn a_leader_seen_gone_before_the_floor_ended_early() {
+    let killed = Instant::now();
+    let before = killed + GRACE_FLOOR - Duration::from_millis(1);
+    assert_eq!(judge_grace(killed, None, before), Grace::Early);
+    assert_eq!(
+        judge_grace(killed, Some(killed), before),
+        Grace::Early,
+        "앞선 생존 관측이 있어도 문턱 전 종료는 조기 종료다"
+    );
+}
+
+#[test]
+fn a_leader_seen_alive_at_or_after_the_floor_survived_the_grace() {
+    let killed = Instant::now();
+    let floor = killed + GRACE_FLOOR;
+    let gone = killed + Duration::from_secs(6);
+    assert_eq!(judge_grace(killed, Some(floor), gone), Grace::Survived);
+    assert_eq!(
+        judge_grace(killed, Some(floor + Duration::from_millis(300)), gone),
+        Grace::Survived
+    );
+}
+
+#[test]
+fn sightings_on_both_sides_of_the_floor_decide_nothing() {
+    let killed = Instant::now();
+    let floor = killed + GRACE_FLOOR;
+    let just_before = floor - Duration::from_millis(1);
+    assert_eq!(
+        judge_grace(killed, Some(just_before), floor),
+        Grace::Undecided
+    );
+    assert_eq!(
+        judge_grace(killed, Some(just_before), killed + Duration::from_secs(9)),
+        Grace::Undecided
+    );
+    assert_eq!(
+        judge_grace(killed, None, floor),
+        Grace::Undecided,
+        "생존을 한 번도 보지 못했으면 문턱 뒤의 종료 관측만으로는 판정하지 않는다"
+    );
+}
+
+fn stat_line(state: &str) -> io::Result<String> {
+    Ok(format!(
+        "12 (sh) {state} 1 12 12 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 77 0 0"
+    ))
+}
+
+#[test]
+fn a_finished_state_or_a_missing_entry_reads_as_ended() {
+    for state in ["Z", "X"] {
+        assert_eq!(sight(&stat_line(state), 77, Some(77)), Sighting::Ended);
+    }
+    let missing = Err(io::Error::from(io::ErrorKind::NotFound));
+    assert_eq!(sight(&missing, 77, None), Sighting::Ended);
+    let no_process = Err(io::Error::from_raw_os_error(libc::ESRCH));
+    assert_eq!(sight(&no_process, 77, None), Sighting::Ended);
+}
+
+#[test]
+fn a_pid_with_another_start_time_reads_as_ended() {
+    assert_eq!(sight(&stat_line("S"), 77, Some(78)), Sighting::Ended);
+}
+
+#[test]
+fn a_running_state_with_the_recorded_start_time_reads_as_alive() {
+    for state in ["R", "S", "D"] {
+        assert_eq!(sight(&stat_line(state), 77, Some(77)), Sighting::Alive);
+    }
+}
+
+#[test]
+fn other_read_errors_and_unparsed_lines_are_no_evidence() {
+    let denied = Err(io::Error::from(io::ErrorKind::PermissionDenied));
+    assert_eq!(sight(&denied, 77, Some(77)), Sighting::Unreadable);
+    for line in ["", "Z", "12 (sh)"] {
+        assert_eq!(
+            sight(&Ok(line.to_string()), 77, Some(77)),
+            Sighting::Unreadable,
+            "{line:?}"
+        );
+    }
+    assert_eq!(
+        sight(&stat_line("S"), 77, None),
+        Sighting::Unreadable,
+        "시작 시각을 읽지 못했으면 같은 프로세스인지 알 수 없다"
+    );
 }
 
 /// 문을 기다리는 리더는 호스트가 죽으면 exec 하지 않고 끝난다. 다른 프로세스가 문의 쓰기 끝을
