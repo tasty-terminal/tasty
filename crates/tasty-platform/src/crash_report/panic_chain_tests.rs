@@ -78,6 +78,8 @@ fn panic_chain_child_entry() {
         }
         "process-panic" => {
             reach(&work, &role, "ready");
+            // 이 기한은 판정이 아니라 부모가 사라졌을 때 이 자식이 남지 않게 하는 수명 상한이다.
+            // 루프가 어떻게 끝나든 다음 줄은 같은 패닉이라 기한 뒤에 다시 읽지 않는다.
             let deadline = Instant::now() + CHILD_TIMEOUT;
             while !work.join("go").exists() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(1));
