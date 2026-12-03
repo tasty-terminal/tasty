@@ -69,20 +69,24 @@ async fn probe_fails(fault: Fault, variant: &str, warning: &str) {
     let (mut socket, _) = hello(&endpoint, "remote.example").await;
     closed(&mut socket).await;
     // The connection task logs its error after it has released the socket.
-    let ended = tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            let ended = text(&log)
+    // A timeout around the poll would not read the log again when it expires, so the loop reads once
+    // more itself after the deadline.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let ended = loop {
+        let read = || {
+            text(&log)
                 .lines()
                 .find(|line| line.contains("native mirror connection ended"))
-                .map(str::to_owned);
-            if let Some(line) = ended {
-                return line;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
+                .map(str::to_owned)
+        };
+        if let Some(line) = read() {
+            break line;
         }
-    })
-    .await
-    .expect("the connection error was logged");
+        if tokio::time::Instant::now() >= deadline {
+            break read().expect("the connection error was logged");
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    };
     assert!(ended.contains(&format!("{variant} {{")), "{ended}");
     assert!(ended.contains(&format!("kind: {:?}", kind())), "{ended}");
     assert!(ended.contains(&format!("os_error: Some({RAW})")), "{ended}");
