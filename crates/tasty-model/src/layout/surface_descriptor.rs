@@ -1,4 +1,5 @@
-//! A logical leaf. Kind instances, launch recipes, handles and deferred factories have other owners.
+//! A logical leaf value. The kind instance lives in the slot of the [`crate::SurfaceLeaf`] that
+//! carries this descriptor; launch recipes, handles and deferred factories have other owners.
 use crate::SurfaceId;
 use serde::{Deserialize, Serialize};
 

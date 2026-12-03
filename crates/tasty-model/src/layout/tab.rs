@@ -1,5 +1,6 @@
 use super::surface_layout::SurfaceLayout;
 use crate::SurfaceDescriptor;
+use crate::SurfaceLeaf;
 use crate::{SplitDirection, SurfaceId, TabId};
 
 #[derive(Default)]
@@ -21,7 +22,7 @@ pub struct Tab {
 
 impl Tab {
     /// Create a tab with a Surface trait object.
-    pub fn new_with_surface(id: TabId, name: String, surface: SurfaceDescriptor) -> Self {
+    pub fn new_with_surface(id: TabId, name: String, surface: impl Into<SurfaceLeaf>) -> Self {
         Self::new_named(id, name, None, surface)
     }
 
@@ -33,13 +34,13 @@ impl Tab {
         id: TabId,
         name: String,
         explicit_name: Option<String>,
-        surface: SurfaceDescriptor,
+        surface: impl Into<SurfaceLeaf>,
     ) -> Self {
         Self {
             id,
             name,
             explicit_name,
-            layout_opt: Some(SurfaceLayout::Leaf(surface)),
+            layout_opt: Some(SurfaceLayout::leaf(surface)),
         }
     }
 
@@ -136,6 +137,20 @@ impl Tab {
         }
     }
 
+    /// Visit every leaf with its instance slot.
+    pub fn for_each_leaf(&self, f: &mut dyn FnMut(&SurfaceLeaf)) {
+        if let Some(layout) = self.layout_opt.as_ref() {
+            layout.for_each_leaf(f);
+        }
+    }
+
+    /// Visit every leaf mutably. The tab's layout shape cannot change through it.
+    pub fn for_each_leaf_mut(&mut self, f: &mut dyn FnMut(&mut SurfaceLeaf)) {
+        if let Some(layout) = self.layout_opt.as_mut() {
+            layout.for_each_leaf_mut(f);
+        }
+    }
+
     // ── Surface layout operations ──
 
     /// Close a surface within this tab. Returns true if found and closed.
@@ -152,8 +167,8 @@ impl Tab {
     }
 
     /// Replace the entire layout with a single surface.
-    pub fn put_surface(&mut self, surface: SurfaceDescriptor) {
-        self.put_layout(SurfaceLayout::Leaf(surface));
+    pub fn put_surface(&mut self, surface: impl Into<SurfaceLeaf>) {
+        self.put_layout(SurfaceLayout::leaf(surface));
     }
 
     // ── Split operations ──
@@ -167,7 +182,7 @@ impl Tab {
         direction: SplitDirection,
         new_surface_id: SurfaceId,
     ) -> bool {
-        let new_node = SurfaceDescriptor::new(new_surface_id, "terminal");
+        let new_node = SurfaceLeaf::new(SurfaceDescriptor::new(new_surface_id, "terminal"));
         let old_layout = self.take_layout();
         let (new_layout, remaining) =
             old_layout.split_with_surface(target_surface_id, direction, new_node);
@@ -180,11 +195,11 @@ impl Tab {
         &mut self,
         target_surface_id: SurfaceId,
         direction: SplitDirection,
-        new_surface: SurfaceDescriptor,
+        new_surface: impl Into<SurfaceLeaf>,
     ) -> bool {
         let old_layout = self.take_layout();
         let (new_layout, remaining) =
-            old_layout.split_with_surface(target_surface_id, direction, new_surface);
+            old_layout.split_with_surface(target_surface_id, direction, new_surface.into());
         self.put_layout(new_layout);
         if remaining.is_some() {
             tracing::warn!(

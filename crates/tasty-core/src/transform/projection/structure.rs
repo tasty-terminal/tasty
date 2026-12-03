@@ -140,11 +140,14 @@ pub(super) fn apply_event(
         DomainEvent::SurfaceConverted { id, kind, .. } => {
             let leaf = SurfaceDescriptor::new(*id, kind.clone());
             let target_tab = engine.find_tab_for_surface(*id).ok_or("surface missing")?;
+            // Only the descriptor changes; the leaf keeps its instance slot.
             let slot = tab(engine, target_tab)?
                 .layout_mut()
                 .find_leaf_mut(*id)
                 .ok_or("surface missing")?;
-            retired.push(Retired::Surface(std::mem::replace(slot, leaf)));
+            retired.push(Retired::Surface(SurfaceLeaf::new(std::mem::replace(
+                slot, leaf,
+            ))));
         }
         DomainEvent::PaneSplit { .. }
         | DomainEvent::PaneMoved { .. }

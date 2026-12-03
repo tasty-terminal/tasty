@@ -8,6 +8,7 @@ pub(crate) mod split_node_id;
 pub(crate) mod structure_presentation;
 pub(crate) mod surface_descriptor;
 pub(crate) mod surface_layout;
+pub(crate) mod surface_leaf;
 pub(crate) mod tab;
 pub(crate) mod workspace;
 pub(crate) mod workspace_category;

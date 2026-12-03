@@ -51,7 +51,8 @@ pub(super) fn apply_event(
             surface,
             split,
         } => {
-            let surface = SurfaceDescriptor::new(surface.id, surface.kind.clone());
+            let surface =
+                SurfaceLeaf::new(SurfaceDescriptor::new(surface.id, surface.kind.clone()));
             insert_surface(engine, *target, surface, split)?;
         }
         DomainEvent::SurfaceMoved { id, target, split } => {
@@ -155,7 +156,7 @@ fn insert_pane(engine: &mut CoreState, target: u32, pane: Pane, split: &SplitSpe
     Ok(())
 }
 
-fn detach_surface(engine: &mut CoreState, id: u32) -> Result<SurfaceDescriptor> {
+fn detach_surface(engine: &mut CoreState, id: u32) -> Result<SurfaceLeaf> {
     let tab_id = engine.find_tab_for_surface(id).ok_or("surface missing")?;
     let tab = tab(engine, tab_id)?;
     let (remaining, removed) = tab.take_layout().extract_surface(id);
@@ -166,7 +167,7 @@ fn detach_surface(engine: &mut CoreState, id: u32) -> Result<SurfaceDescriptor> 
 fn insert_surface(
     engine: &mut CoreState,
     target: u32,
-    surface: SurfaceDescriptor,
+    surface: SurfaceLeaf,
     split: &SplitSpec,
 ) -> Result<()> {
     let tab_id = engine

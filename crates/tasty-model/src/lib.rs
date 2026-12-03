@@ -83,6 +83,7 @@ pub use layout::closed_item::{ClosedItem, ClosedItemStore};
 pub use layout::pane::*;
 pub use layout::pane_tree::*;
 pub use layout::surface_layout::{SurfaceLayout, SurfaceRegion};
+pub use layout::surface_leaf::SurfaceLeaf;
 pub use layout::tab::{SurfaceTitle, Tab};
 pub use layout::workspace::*;
 pub use layout::workspace_category::*;

@@ -101,7 +101,7 @@ fn surface_tree(model: &JournalModel, tree: &SplitTree<u32>) -> Result<SurfaceLa
     match tree {
         SplitTree::Leaf(id) => {
             let source = model.surfaces.get(id).ok_or("bootstrap surface missing")?;
-            Ok(SurfaceLayout::Leaf(tasty_model::SurfaceDescriptor {
+            Ok(SurfaceLayout::leaf(tasty_model::SurfaceDescriptor {
                 id: *id,
                 kind: source.kind.clone(),
                 activation_generation: source.activation.map(|activation| activation.generation),

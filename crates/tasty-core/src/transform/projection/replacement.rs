@@ -28,9 +28,10 @@ pub(super) fn apply(
             let target_tab = core
                 .find_tab_for_surface(target)
                 .ok_or("replacement target disappeared")?;
+            // The source leaf moves whole, so its instance slot comes with it.
             let slot = tab(core, target_tab)?
                 .layout_mut()
-                .find_leaf_mut(target)
+                .find_surface_leaf_mut(target)
                 .ok_or("replacement target slot missing")?;
             retired.push(Retired::Surface(std::mem::replace(slot, moved)));
         }

@@ -1,5 +1,6 @@
 use crate::FocusDirection;
 use crate::SurfaceDescriptor;
+use crate::SurfaceLeaf;
 use crate::{
     BinaryTree, DividerInfo, PhysicalPx, PhysicalRect, SURFACE_BORDER_WIDTH, SplitDirection,
     SurfaceId,
@@ -14,7 +15,8 @@ pub struct SurfaceRegion<'a> {
 
 pub enum SurfaceLayout {
     /// A single surface leaf node. Can be any surface type (Terminal, Markdown, Explorer, etc.).
-    Leaf(SurfaceDescriptor),
+    /// The leaf carries its descriptor and the slot for the kind instance.
+    Leaf(SurfaceLeaf),
     Split {
         direction: SplitDirection,
         ratio: f32,
@@ -67,6 +69,11 @@ impl BinaryTree for SurfaceLayout {
 }
 
 impl SurfaceLayout {
+    /// A new leaf with an empty instance slot.
+    pub fn leaf(surface: impl Into<SurfaceLeaf>) -> Self {
+        SurfaceLayout::Leaf(surface.into())
+    }
+
     pub fn split_node_ids(&self, out: &mut Vec<crate::SplitNodeId>) {
         if let Self::Split {
             node_id,
@@ -89,13 +96,14 @@ impl SurfaceLayout {
     }
 
     /// Split a specific surface by taking ownership (infallible structural mutation).
-    /// Accepts any Surface type (Terminal, Markdown, Explorer, Html, etc.).
+    /// Accepts any Surface type (Terminal, Markdown, Explorer, Html, etc.). The new leaf keeps
+    /// its instance slot, so a moved leaf brings its instance along.
     pub fn split_with_surface(
         self,
         target_id: SurfaceId,
         direction: SplitDirection,
-        new_surface: SurfaceDescriptor,
-    ) -> (Self, Option<SurfaceDescriptor>) {
+        new_surface: SurfaceLeaf,
+    ) -> (Self, Option<SurfaceLeaf>) {
         match self {
             SurfaceLayout::Leaf(surface) if Self::leaf_surface_id(&surface) == target_id => (
                 SurfaceLayout::Split {
@@ -198,7 +206,7 @@ impl SurfaceLayout {
     /// removed surface alive** (Box not dropped).
     ///
     /// Mirrors [`close_surface`] structurally but hands back the extracted
-    /// `SurfaceDescriptor` so the caller can re-attach it elsewhere (surface
+    /// leaf, with its instance slot, so the caller can re-attach it elsewhere (surface
     /// *move* / cut path). The surface keeps its `surface_id`, so for a terminal
     /// the `TerminalStore` entry (PTY/scrollback) stays attached automatically —
     /// **this method never touches the store, only the tree.**
@@ -206,7 +214,7 @@ impl SurfaceLayout {
     /// Returns `(self, None)` when `self` is a sole `Leaf` (the tab's only
     /// surface): there is no sibling to promote, so the caller must handle the
     /// tab/pane/workspace-level cascade instead.
-    pub fn extract_surface(self, target_id: SurfaceId) -> (Self, Option<SurfaceDescriptor>) {
+    pub fn extract_surface(self, target_id: SurfaceId) -> (Self, Option<SurfaceLeaf>) {
         match self {
             SurfaceLayout::Leaf(_) => (self, None),
             SurfaceLayout::Split {
@@ -286,7 +294,7 @@ impl SurfaceLayout {
         }
     }
 
-    /// Replace a leaf surface by ID with a new surface. Returns true if found and replaced.
+    /// Replace a leaf's descriptor by ID. The instance slot stays. Returns true if found and replaced.
     pub fn replace_surface(
         &mut self,
         target_id: SurfaceId,
@@ -295,7 +303,7 @@ impl SurfaceLayout {
         match self {
             SurfaceLayout::Leaf(surface) => {
                 if Self::leaf_surface_id(surface) == target_id {
-                    *surface = new_surface;
+                    *surface.descriptor_mut() = new_surface;
                     true
                 } else {
                     false
@@ -326,7 +334,7 @@ impl SurfaceLayout {
         match self {
             SurfaceLayout::Leaf(surface) => {
                 if Self::leaf_surface_id(surface) == id {
-                    Some(surface)
+                    Some(surface.descriptor())
                 } else {
                     None
                 }
@@ -337,8 +345,15 @@ impl SurfaceLayout {
         }
     }
 
-    /// Find a mutable reference to a leaf surface by ID (any type).
+    /// Find a mutable reference to a leaf's descriptor by ID (any type). The instance slot
+    /// cannot be reached through it.
     pub fn find_leaf_mut(&mut self, id: SurfaceId) -> Option<&mut SurfaceDescriptor> {
+        self.find_surface_leaf_mut(id)
+            .map(SurfaceLeaf::descriptor_mut)
+    }
+
+    /// The whole leaf (descriptor and instance slot) by ID.
+    pub fn find_surface_leaf_mut(&mut self, id: SurfaceId) -> Option<&mut SurfaceLeaf> {
         match self {
             SurfaceLayout::Leaf(surface) => {
                 if Self::leaf_surface_id(surface) == id {
@@ -349,9 +364,9 @@ impl SurfaceLayout {
             }
             SurfaceLayout::Split { first, second, .. } => {
                 if first.contains_surface(id) {
-                    first.find_leaf_mut(id)
+                    first.find_surface_leaf_mut(id)
                 } else {
-                    second.find_leaf_mut(id)
+                    second.find_surface_leaf_mut(id)
                 }
             }
         }
@@ -403,11 +418,27 @@ impl SurfaceLayout {
     /// 닫기 경로에서 leaf 들의 `scrollback_persist_id` 를 추출해 디스크 정리하는 용도로
     /// 쓰인다.
     pub fn for_each_surface(&self, f: &mut dyn FnMut(&SurfaceDescriptor)) {
+        self.for_each_leaf(&mut |leaf| f(leaf.descriptor()));
+    }
+
+    /// Visit every leaf with its instance slot, in pre-order.
+    pub fn for_each_leaf(&self, f: &mut dyn FnMut(&SurfaceLeaf)) {
         match self {
             SurfaceLayout::Leaf(surface) => f(surface),
             SurfaceLayout::Split { first, second, .. } => {
-                first.for_each_surface(f);
-                second.for_each_surface(f);
+                first.for_each_leaf(f);
+                second.for_each_leaf(f);
+            }
+        }
+    }
+
+    /// Visit every leaf mutably, in pre-order. The tree shape cannot change through it.
+    pub fn for_each_leaf_mut(&mut self, f: &mut dyn FnMut(&mut SurfaceLeaf)) {
+        match self {
+            SurfaceLayout::Leaf(surface) => f(surface),
+            SurfaceLayout::Split { first, second, .. } => {
+                first.for_each_leaf_mut(f);
+                second.for_each_leaf_mut(f);
             }
         }
     }
@@ -499,7 +530,7 @@ mod tests {
     use super::*;
 
     fn leaf(id: SurfaceId) -> SurfaceLayout {
-        SurfaceLayout::Leaf(SurfaceDescriptor::new(id, "terminal"))
+        SurfaceLayout::leaf(SurfaceDescriptor::new(id, "terminal"))
     }
 
     fn split(first: SurfaceLayout, second: SurfaceLayout) -> SurfaceLayout {

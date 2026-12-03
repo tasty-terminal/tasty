@@ -12,13 +12,13 @@ use crate::{DomainBatch, DomainEvent, JournalModel};
 
 use crate::CoreState;
 use crate::canonical::{Canonical, SkipData, live};
-use tasty_model::{Pane, SurfaceDescriptor, Tab, Workspace};
+use tasty_model::{Pane, SurfaceDescriptor, SurfaceLeaf, Tab, Workspace};
 
 pub enum Retired {
     Workspace(Workspace),
     Pane(Pane),
     Tab(Tab),
-    Surface(SurfaceDescriptor),
+    Surface(SurfaceLeaf),
 }
 
 type Result<T> = std::result::Result<T, String>;

@@ -443,8 +443,8 @@ fn pane_node_visits_split_panes() {
 
 // ---- SurfaceLayout tests ----
 
-fn test_surface_node(id: SurfaceId) -> SurfaceDescriptor {
-    SurfaceDescriptor::new(id, "terminal")
+fn test_surface_node(id: SurfaceId) -> SurfaceLeaf {
+    SurfaceDescriptor::new(id, "terminal").into()
 }
 
 #[test]

@@ -107,7 +107,7 @@ fn build_pane_from_json(
             markdown,
         )? {
             Some(layout) => layout,
-            None => SurfaceLayout::Leaf(crate::model::SurfaceDescriptor::new(
+            None => SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
                 ids.next_surface()?,
                 "empty",
             )),
@@ -146,7 +146,7 @@ fn build_pane_from_json(
             id: ids.next_tab()?,
             name: crate::i18n::t("attach.tab_title_fallback").into(),
             explicit_name: None,
-            layout_opt: Some(SurfaceLayout::Leaf(crate::model::SurfaceDescriptor::new(
+            layout_opt: Some(SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
                 ids.next_surface()?,
                 "empty",
             ))),
@@ -360,7 +360,7 @@ fn build_layout(
             } else {
                 markdown.get(&local).map_or("empty", String::as_str)
             };
-            Some(SurfaceLayout::Leaf(crate::model::SurfaceDescriptor::new(
+            Some(SurfaceLayout::leaf(crate::model::SurfaceDescriptor::new(
                 local, kind,
             )))
         }
