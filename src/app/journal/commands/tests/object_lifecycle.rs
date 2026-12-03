@@ -332,12 +332,7 @@ fn failed_published_leaf_installation_keeps_leaf_slots_and_index_consistent() {
         ("kind differs", target, "not-a-kind", "kind differs"),
     ] {
         let error = journal
-            .install_published_leaf(
-                &mut session,
-                &predecessor,
-                &domain,
-                leaf(id, logical_kind),
-            )
+            .install_published_leaf(&mut session, &predecessor, &domain, leaf(id, logical_kind))
             .expect_err(step);
         assert!(error.contains(message), "{step}: {error}");
         assert_step(&session, step, &expected);
