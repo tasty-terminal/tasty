@@ -157,6 +157,38 @@ fn entry_path(trimmed: &str) -> &str {
         .0
 }
 
+/// 항목 줄에서 첫 인라인 표가 닫힌 자리 뒤의 나머지. 문자열 안의 중괄호는 세지 않는다.
+fn after_first_table(trimmed: &str) -> &str {
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (at, c) in trimmed.char_indices() {
+        match (quote, c) {
+            (Some('"'), _) if escaped => escaped = false,
+            (Some('"'), '\\') => escaped = true,
+            (Some(open), _) if c == open => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '{') => depth += 1,
+            (None, '}') if depth <= 1 => return &trimmed[at + 1..],
+            (None, '}') => depth -= 1,
+            (None, _) => {}
+        }
+    }
+    panic!("`{ARRAY_KEY}` 의 항목이 그 줄에서 안 닫혔다 — 한 항목은 한 줄에 적는다: `{trimmed}`");
+}
+
+/// 항목 줄에 항목이 하나뿐인지 본다. 첫 항목 뒤에는 쉼표와 주석만 올 수 있다.
+/// 둘째 항목은 `entry_path`가 읽지 않아 문서 대조에서 빠지므로 여기서 막는다.
+fn assert_one_entry(trimmed: &str) {
+    let rest = after_first_table(trimmed).trim_start();
+    let rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
+    assert!(
+        rest.is_empty() || rest.starts_with('#'),
+        "`{ARRAY_KEY}` 의 항목은 한 줄에 하나만 적는다 — 첫 항목 뒤에 `{rest}` 가 남았다: `{trimmed}`"
+    );
+}
+
 fn open_section(name: &str, fields: &[Field], out: &mut [Section]) -> usize {
     let at = fields
         .iter()
@@ -188,9 +220,9 @@ fn read_sections(body: &[&str], fields: &[Field]) -> Vec<Section> {
         let at = current.unwrap_or_else(|| {
             panic!("`{MANIFEST}` 의 구획 표지 앞에 항목이 있다 — 어느 분야인지 모른다: `{trimmed}`")
         });
-        out[at]
-            .coords
-            .insert(coord(entry_path(trimmed), fields[at].mode));
+        let path = entry_path(trimmed);
+        assert_one_entry(trimmed);
+        out[at].coords.insert(coord(path, fields[at].mode));
         out[at].entry_lines += 1;
     }
     for (field, section) in fields.iter().zip(&out) {
@@ -741,6 +773,65 @@ mod disallowed_mutations {
                 r#"{ reason = "예: path = \"X::y\" 꼴로 적는다" },"#,
             ],
             &[COLOR],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "한 줄에 하나만 적는다")]
+    fn a_second_entry_on_the_same_line_is_not_silently_dropped() {
+        let toml = text(&[
+            "disallowed-methods = [",
+            "    # 분야: 경로",
+            r#"    { path = "std::env::current_dir" }, { path = "std::env::home_dir" },"#,
+            "]",
+        ]);
+        judge(&toml, &[PATHS], &[PATHS_MD.to_string()]);
+    }
+
+    #[test]
+    #[should_panic(expected = "한 줄에 하나만 적는다")]
+    fn a_second_entry_after_a_reason_that_holds_a_brace_is_refused() {
+        read_sections(
+            &[
+                "# 분야: 경로",
+                r#"{ path = "std::env::current_dir", reason = "} 와 \" 를 담는다" }, { path = "std::env::home_dir" },"#,
+            ],
+            &[PATHS],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "그 줄에서 안 닫혔다")]
+    fn an_entry_that_does_not_close_on_its_line_is_refused() {
+        read_sections(
+            &[
+                "# 분야: 경로",
+                r#"{ path = "std::env::current_dir","#,
+                r#"  reason = "r" },"#,
+            ],
+            &[PATHS],
+        );
+    }
+
+    #[test]
+    fn braces_inside_strings_and_a_trailing_comment_do_not_make_a_second_entry() {
+        let sections = read_sections(
+            &[
+                "# 분야: 경로",
+                r#"{ path = "std::env::current_dir", reason = "예: }, { path = \"X::in_reason\" }" }, # 예: { path = "X::in_comment" }"#,
+                r#"{ path = "std::env::home_dir", reason = 'literal \' } # 쉼표 없는 끝 항목"#,
+                r#"{ path = "std::env::temp_dir", extra = { nested = "}" } },"#,
+            ],
+            &[PATHS],
+        );
+        assert_eq!(sections[0].entry_lines, 3);
+        assert_eq!(
+            sections[0].coords,
+            set(&[
+                "std::env::current_dir",
+                "std::env::home_dir",
+                "std::env::temp_dir"
+            ])
         );
     }
 
