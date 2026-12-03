@@ -25,8 +25,8 @@ result_large_err = "allow"
 # 주석 정책은 let_underscore_documented 테스트로 별도 확인한다.
 # 범위: docs/dev-guide/error-handling.md
 let_underscore_must_use = "warn"
-# 직접 색을 만드는 호출은 금지하고 필요한 예외는 위치별 allow와 이유를 적는다.
-# 기준: docs/design/systems/theme.md
+# clippy.toml의 disallowed-methods 목록에 든 함수는 직접 부르지 않고, 필요한 예외는 위치별 allow와 이유를 적는다.
+# 목록은 분야별 구획으로 나뉜다. 기준: docs/dev-guide/clippy-policy.md
 disallowed_methods = "deny"
 # 공개 unsafe 함수는 호출자가 지켜야 할 조건을 # Safety 절에 적는다.
 missing_safety_doc = "deny"

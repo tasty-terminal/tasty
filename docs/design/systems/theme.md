@@ -168,7 +168,7 @@ let bg = GpuRgba::dangerously_force_from_array([r, g, b, a]);  // ⚠ 명시 + �
 
 ### clippy 강제 — disallowed-methods
 
-`clippy.toml` 의 `disallowed-methods` 가 색 생성 함수의 외부 호출을 차단한다:
+`clippy.toml` 의 `disallowed-methods` 의 색 구획이 색 생성 함수의 외부 호출을 차단한다:
 
 | 차단 함수 | 대체 |
 |-----------|------|
