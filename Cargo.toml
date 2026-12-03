@@ -487,8 +487,6 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.tasty-host-plugin]
 opt-level = 3
-[profile.dev.package.tasty-html-script]
-opt-level = 3
 [profile.dev.package.tasty-ipc]
 opt-level = 3
 [profile.dev.package.tasty-lua]
