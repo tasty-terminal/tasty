@@ -239,6 +239,7 @@ fn forwarded_webview_keys_are_consumed_through_the_consumer_loop() {
 /// | `MainViewState::take_pending_intents` | 공유 |
 /// | `App::process_state_batches` | 본문 고정 |
 /// | `EngineScanMut::resolve` | 본문 고정 |
+/// | `EngineRegistry::resolve_root` | 본문 고정(`resolve`가 고르는 창·parked 루트) |
 /// | `dispatch_state_intents` | 공유 |
 /// | `App::classify_intent` | 공유(`dispatch_state_intents` 안) |
 /// | `App::dispatch_one_intent` | 공유(`dispatch_state_intents` 안) |
@@ -271,7 +272,7 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
         (
             "src/app/engine_registry.rs",
             "fn of_window(",
-            "{self.by_window.get(&wid).copied()}",
+            "{self.windows.get(&wid).map(|root|root.session.id)}",
         ),
         (
             "src/app/dispatch/intents.rs",
@@ -281,7 +282,12 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
         (
             "src/app/window_access.rs",
             "fn resolve(self, id: EngineId)",
-            "{letSplitMut{views,mutby_id,by_window,parked,..}=self.split();letengine=by_id.remove(&id)?;ifletSome((wid,_))=by_window.iter().find(|(_,e)|**e==id){letMainView{state,base,..}=views.get_mut(wid)?.as_main_mut()?;returnSome(DispatchCtx{state,engine,view:Some(base),});}letp=parked.iter_mut().find(|p|p.engine==id)?;Some(DispatchCtx{state:&mutp.state,engine,view:None,})}",
+            "{matchself.engines.resolve_root(id)?{ResolvedRoot::Window(wid,engine)=>{letMainView{state,base,..}=self.views.get_mut(&wid)?.as_main_mut()?;Some(DispatchCtx{state,engine,view:Some(base),})}ResolvedRoot::Parked(state,engine)=>Some(DispatchCtx{state,engine,view:None,}),}}",
+        ),
+        (
+            "src/app/engine_registry.rs",
+            "fn resolve_root(",
+            "{forsessioninself.all_sessions_mut(){session.borrow_mut();}matchself.root_of(id)?{RootId::Window(wid)=>{letroot=self.windows.get_mut(&wid)?;Some(ResolvedRoot::Window(wid,root.session.borrow_mut()))}RootId::Parked(_)=>{letroot=self.parked.iter_mut().find(|root|root.session.id==id)?;Some(ResolvedRoot::Parked(&mutroot.state,root.session.borrow_mut(),))}RootId::Pending(_)|RootId::Retiring(_)|RootId::Unreturned=>None,}}",
         ),
         (
             "src/app/dispatch/popup_opens.rs",

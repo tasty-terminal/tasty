@@ -1,7 +1,7 @@
 //! 모달을 제외한 MainView와 engine의 대상 자원을 찾는다.
 //!
-//! engine은 모두 App의 [`EngineRegistry`]에 있고 창·parked·임시는 관계 상태다.
-//! 어느 관계든 [`EngineId`]로 식별한다. engine만 다루는 순회는
+//! engine 세션은 모두 App의 [`EngineRegistry`] 안 루트(창·parked·임시 등) 하나가 소유한다.
+//! 어느 루트에 있든 [`EngineId`]로 식별한다. engine만 다루는 순회는
 //! [`EngineScan`]·[`EngineScanMut`]을 거친다. 창 View 작업이 함께 필요한 창 루프와
 //! 창 ID로 고른 engine 접근은 `window_pairs`·`window_pair`로 MainView와 engine을 함께 빌린다.
 //! engine 소유 구조가 바뀌면 이 두 타입과 [`engines_mut!`]를 함께 고친다.
@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use winit::window::WindowId;
 
 use crate::app::App;
-use crate::app::engine_registry::{EngineRegistry, ParkedView};
+use crate::app::engine_registry::{EngineRegistry, ResolvedRoot, SplitById};
 use crate::core::layout_persistence::LayoutSlotId;
 use crate::runtime::engine_session::EngineId;
 use crate::state::MainViewState;
@@ -121,13 +121,12 @@ impl<'a> EngineScan<'a> {
     }
 }
 
-/// [`EngineScanMut`]이 한 번에 나눠 빌린 필드. engine 참조는 id별로 한 번만 꺼낸다.
+/// [`EngineScanMut`]이 한 번에 나눠 빌린 필드. engine 참조는 루트별로 한 번만 꺼낸다.
 struct SplitMut<'a> {
     views: &'a mut ViewMap,
-    by_id: HashMap<EngineId, EngineMut<'a>>,
-    by_window: &'a HashMap<WindowId, EngineId>,
-    parked: &'a mut Vec<ParkedView>,
-    pending: Option<EngineId>,
+    windows: HashMap<WindowId, (EngineId, EngineMut<'a>)>,
+    parked: Vec<(EngineId, &'a mut MainViewState, EngineMut<'a>)>,
+    pending: Option<EngineMut<'a>>,
 }
 
 /// 창·parked·임시 engine을 가변으로 순회한다. 순서와 1회 방문 성질은 [`EngineScan`]과 같다.
@@ -151,11 +150,14 @@ impl<'a> EngineScanMut<'a> {
     }
 
     fn split(self) -> SplitMut<'a> {
-        let (by_id, by_window, parked, pending) = self.engines.split_by_id();
+        let SplitById {
+            windows,
+            parked,
+            pending,
+        } = self.engines.split_by_id();
         SplitMut {
             views: self.views,
-            by_id,
-            by_window,
+            windows,
             parked,
             pending,
         }
@@ -166,15 +168,14 @@ impl<'a> EngineScanMut<'a> {
         self,
     ) -> impl Iterator<Item = (WindowId, &'a mut MainView, EngineMut<'a>)> {
         let SplitMut {
-            views,
-            mut by_id,
-            by_window,
-            ..
+            views, mut windows, ..
         } = self.split();
         views.iter_mut().filter_map(move |(wid, w)| {
-            let id = by_window.get(wid)?;
+            if !windows.contains_key(wid) {
+                return None;
+            }
             let main = w.as_main_mut()?;
-            by_id.remove(id).map(|e| (*wid, main, e))
+            windows.remove(wid).map(|(_, e)| (*wid, main, e))
         })
     }
 
@@ -183,15 +184,14 @@ impl<'a> EngineScanMut<'a> {
         self,
     ) -> impl Iterator<Item = (EngineId, &'a mut MainView, EngineMut<'a>)> {
         let SplitMut {
-            views,
-            mut by_id,
-            by_window,
-            ..
+            views, mut windows, ..
         } = self.split();
         views.iter_mut().filter_map(move |(wid, w)| {
-            let id = *by_window.get(wid)?;
+            if !windows.contains_key(wid) {
+                return None;
+            }
             let main = w.as_main_mut()?;
-            by_id.remove(&id).map(|e| (id, main, e))
+            windows.remove(wid).map(|(id, e)| (id, main, e))
         })
     }
 
@@ -205,24 +205,23 @@ impl<'a> EngineScanMut<'a> {
     pub(crate) fn sessions(self) -> impl Iterator<Item = (&'a mut MainViewState, EngineMut<'a>)> {
         let SplitMut {
             views,
-            mut by_id,
-            by_window,
+            mut windows,
             parked,
             ..
         } = self.split();
         let windowed: Vec<(&'a mut MainViewState, EngineMut<'a>)> = views
             .iter_mut()
             .filter_map(|(wid, w)| {
-                let id = by_window.get(wid)?;
+                if !windows.contains_key(wid) {
+                    return None;
+                }
                 let main = w.as_main_mut()?;
-                by_id.remove(id).map(|e| (&mut main.state, e))
+                windows.remove(wid).map(|(_, e)| (&mut main.state, e))
             })
             .collect();
-        windowed.into_iter().chain(
-            parked
-                .iter_mut()
-                .filter_map(move |p| by_id.remove(&p.engine).map(|e| (&mut p.state, e))),
-        )
+        windowed
+            .into_iter()
+            .chain(parked.into_iter().map(|(_, state, e)| (state, e)))
     }
 
     pub(crate) fn parked(self) -> impl Iterator<Item = EngineMut<'a>> {
@@ -269,65 +268,53 @@ impl<'a> EngineScanMut<'a> {
     pub(crate) fn windows_and_pending(self) -> impl Iterator<Item = EngineMut<'a>> {
         let SplitMut {
             views,
-            mut by_id,
-            by_window,
+            mut windows,
             pending,
             ..
         } = self.split();
         let views: &'a ViewMap = views;
         let windowed: Vec<EngineMut<'a>> = views
             .keys()
-            .filter_map(|wid| by_window.get(wid).and_then(|id| by_id.remove(id)))
+            .filter_map(|wid| windows.remove(wid).map(|(_, e)| e))
             .collect();
-        windowed
-            .into_iter()
-            .chain(pending.and_then(move |id| by_id.remove(&id)))
+        windowed.into_iter().chain(pending)
     }
 
     /// 창 → parked 순서. 임시 engine은 제외한다.
     pub(crate) fn windowed_and_parked(self) -> impl Iterator<Item = EngineMut<'a>> {
         let SplitMut {
             views,
-            mut by_id,
-            by_window,
+            mut windows,
             parked,
             ..
         } = self.split();
         let views: &'a ViewMap = views;
         let windowed: Vec<EngineMut<'a>> = views
             .keys()
-            .filter_map(|wid| by_window.get(wid).and_then(|id| by_id.remove(id)))
+            .filter_map(|wid| windows.remove(wid).map(|(_, e)| e))
             .collect();
-        let parked: &'a Vec<ParkedView> = parked;
         windowed
             .into_iter()
-            .chain(parked.iter().filter_map(move |p| by_id.remove(&p.engine)))
+            .chain(parked.into_iter().map(|(_, _, e)| e))
     }
 
     /// 요청이 가리킨 engine과 그 MainViewState. 창이 있으면 그 창의 ViewBase도 준다.
     pub(crate) fn resolve(self, id: EngineId) -> Option<DispatchCtx<'a>> {
-        let SplitMut {
-            views,
-            mut by_id,
-            by_window,
-            parked,
-            ..
-        } = self.split();
-        let engine = by_id.remove(&id)?;
-        if let Some((wid, _)) = by_window.iter().find(|(_, e)| **e == id) {
-            let MainView { state, base, .. } = views.get_mut(wid)?.as_main_mut()?;
-            return Some(DispatchCtx {
+        match self.engines.resolve_root(id)? {
+            ResolvedRoot::Window(wid, engine) => {
+                let MainView { state, base, .. } = self.views.get_mut(&wid)?.as_main_mut()?;
+                Some(DispatchCtx {
+                    state,
+                    engine,
+                    view: Some(base),
+                })
+            }
+            ResolvedRoot::Parked(state, engine) => Some(DispatchCtx {
                 state,
                 engine,
-                view: Some(base),
-            });
+                view: None,
+            }),
         }
-        let p = parked.iter_mut().find(|p| p.engine == id)?;
-        Some(DispatchCtx {
-            state: &mut p.state,
-            engine,
-            view: None,
-        })
     }
 
     /// 마지막 창을 닫거나 백그라운드로 보낼 때 창 관계를 parked로 바꾼다. 뒤에 붙인다.
