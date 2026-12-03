@@ -22,7 +22,6 @@
 //! batch와 [`DomainBatch`] 사이의 변환, 명령 실행기는 root runtime이 맡는다.
 
 mod assembly;
-pub mod canonical;
 mod categories;
 mod codec;
 mod command;
@@ -34,11 +33,11 @@ mod finders;
 mod ids;
 mod model;
 mod operation;
-pub mod projection;
 mod replacement;
 mod retirement;
 mod state;
 mod streams;
+mod transform;
 mod undo;
 pub mod workspaces;
 
@@ -74,4 +73,5 @@ pub use state::CoreState;
 pub use streams::{
     STRUCTURE_STREAM_PREFIX, StreamBatch, StructureModels, evolve_streams, is_structure_stream,
 };
+pub use transform::{canonical, projection};
 pub use undo::{ClosedPanePosition, ClosedSnapshot, UndoCapture, UndoPresentation, UndoRecord};

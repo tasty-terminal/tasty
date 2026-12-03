@@ -119,8 +119,8 @@ BOUNDARY_LIMITS = {
     # Canonical crate's pure batch validation and live projection validation.
     ("crates/tasty-core/src/command.rs", "decide_structure", "evolve"): 1,
     ("crates/tasty-core/src/command/assembly.rs", "decide", "evolve"): 1,
-    ("crates/tasty-core/src/projection.rs", "apply", "evolve"): 1,
-    ("crates/tasty-core/src/projection.rs", "preflight", "evolve"): 1,
+    ("crates/tasty-core/src/transform/projection.rs", "apply", "evolve"): 1,
+    ("crates/tasty-core/src/transform/projection.rs", "preflight", "evolve"): 1,
     ("crates/tasty-core/src/streams.rs", "evolve_streams", "evolve"): 1,
 }
 
