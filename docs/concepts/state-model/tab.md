@@ -6,7 +6,7 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름만 가진다. �
 
 | 축 | 값 | 소유자 | 저장 | 관측·파생 | 변경 주체 |
 |---|---|---|---|---|---|
-| 구조 | 있음·없음, 소속 pane과 순서, 하위 레이아웃 | `CoreState`의 `Tab`(`crates/tasty-model/src/tab.rs`) | journal | 확정 구조 | 생성·이동·닫기·복원 명령 |
+| 구조 | 있음·없음, 소속 pane과 순서, 하위 레이아웃 | `CoreState`의 `Tab`(`crates/tasty-model/src/layout/tab.rs`) | journal | 확정 구조 | 생성·이동·닫기·복원 명령 |
 | 명시 이름 | 없음·있음(`explicit_name`) | `Tab` | journal | — | 이름 변경, `tab.create --name` |
 | 표시 이름 | 문자열 | 계산 | 저장하지 않음 | 파생 | 명시 이름, 선택 surface의 제목 관측값 |
 | pane 안 선택 | 이 탭이 pane의 선택 탭인가 | View의 `NavigationState.selected_tabs`(pane ID별) | 메모리 | View 선택 | 로컬 사용자 |

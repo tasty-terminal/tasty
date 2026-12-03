@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{
+use crate::{
     NORMAL_CATEGORY_ID, Pane, PaneId, PaneNode, RemoteBinding, SurfaceId, TabId,
     WorkspaceCategoryId, WorkspaceId,
 };

@@ -1,4 +1,4 @@
-use super::{DividerInfo, FocusDirection, PhysicalPx, PhysicalRect, SplitDirection};
+use crate::{DividerInfo, FocusDirection, PhysicalPx, PhysicalRect, SplitDirection};
 
 /// Geometry of a borrowed layout with transient ratio overrides. No leaf payload is cloned.
 pub struct TreeGeometry<Id> {

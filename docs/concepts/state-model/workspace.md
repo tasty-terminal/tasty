@@ -1,6 +1,6 @@
 # Workspace 상태 모델
 
-Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 구분과 저장된 원격 행 정보를 가진다(`crates/tasty-model/src/workspace.rs`). 선택은 View가, 연결 상태는 원격 세션이, 점유는 `LiveDomainState`가 가진다. busy·attention 표시는 하위 surface에서 계산한다.
+Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 구분과 저장된 원격 행 정보를 가진다(`crates/tasty-model/src/layout/workspace.rs`). 선택은 View가, 연결 상태는 원격 세션이, 점유는 `LiveDomainState`가 가진다. busy·attention 표시는 하위 surface에서 계산한다.
 
 ## 상태 축
 

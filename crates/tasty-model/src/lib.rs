@@ -74,52 +74,44 @@ pub fn compute_terminal_rect(
 
 mod attach_mesh_surface;
 pub mod banner_kind;
-mod binary_tree;
-pub mod closed_item;
 mod dag_graph_surface;
 mod empty_surface;
 mod explorer_panel;
 pub mod html_script;
+mod layout;
 mod nav_state;
-mod pane;
-mod pane_tree;
 pub mod popup_kind;
 mod remote_binding;
-mod surface_descriptor;
-mod surface_layout;
-pub use surface_descriptor::SurfaceDescriptor;
+pub use layout::surface_descriptor::SurfaceDescriptor;
 mod surface_trait;
-mod tab;
 mod terminal_surface;
 pub mod toast_kind;
-mod workspace;
-mod workspace_category;
 
 pub use attach_mesh_surface::AttachMeshSurface;
-pub use binary_tree::{BinaryTree, TreeGeometry};
-pub use closed_item::{ClosedItem, ClosedItemStore};
 pub use dag_graph_surface::*;
 pub use empty_surface::*;
 pub use explorer_panel::*;
+pub use layout::binary_tree::{BinaryTree, TreeGeometry};
+pub use layout::closed_item;
+pub use layout::closed_item::{ClosedItem, ClosedItemStore};
+pub use layout::pane::*;
+pub use layout::pane_tree::*;
+pub use layout::surface_layout::{SurfaceLayout, SurfaceRegion};
+pub use layout::tab::{SurfaceTitle, Tab};
+pub use layout::workspace::*;
+pub use layout::workspace_category::*;
 pub use nav_state::{
     NavState, WebViewNavInfo, committed_document_url, is_same_document_fragment_move,
 };
-pub use pane::*;
-pub use pane_tree::*;
 pub use remote_binding::RemoteBinding;
 pub use surface_trait::Surface;
-pub use tab::{SurfaceTitle, Tab};
 pub use terminal_surface::*;
-pub use workspace::*;
-pub use workspace_category::*;
 
 #[cfg(test)]
 mod tests;
 
-mod structure_presentation;
-pub use structure_presentation::{
+pub use layout::structure_presentation::{
     RestoredPresentation, StructurePresentation, StructurePresentationSnapshot,
 };
 
-mod split_node_id;
-pub use split_node_id::SplitNodeId;
+pub use layout::split_node_id::SplitNodeId;

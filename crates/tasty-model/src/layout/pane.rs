@@ -1,5 +1,5 @@
 use super::tab::Tab;
-use super::{PaneId, SplitDirection, SurfaceId, TabId};
+use crate::{PaneId, SplitDirection, SurfaceId, TabId};
 
 /// 탭 전환 결과. 변경 없음과 대상 부재를 구분한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl Pane {
         id: PaneId,
         tab_id: TabId,
         name: String,
-        surface: super::SurfaceDescriptor,
+        surface: crate::SurfaceDescriptor,
     ) -> Self {
         let tab = super::tab::Tab::new_with_surface(tab_id, name, surface);
         Self {
@@ -40,8 +40,8 @@ impl Pane {
     /// Create a Pane with a TerminalSurface marker. Caller must have already
     /// `engine.runtime.terminals.insert(surface_id, terminal)` for the spawned Terminal.
     pub fn new_with_terminal_marker(id: PaneId, tab_id: TabId, surface_id: SurfaceId) -> Self {
-        let surface: super::SurfaceDescriptor =
-            super::SurfaceDescriptor::new(surface_id, "terminal");
+        let surface: crate::SurfaceDescriptor =
+            crate::SurfaceDescriptor::new(surface_id, "terminal");
         let tab = Tab::new_with_surface(tab_id, "Shell".to_string(), surface);
         Self {
             id,
@@ -52,8 +52,8 @@ impl Pane {
     /// Add a TerminalSurface-marker tab (active). Caller must have already
     /// inserted the spawned Terminal into the store.
     pub fn add_terminal_marker_tab(&mut self, tab_id: TabId, surface_id: SurfaceId) {
-        let surface: super::SurfaceDescriptor =
-            super::SurfaceDescriptor::new(surface_id, "terminal");
+        let surface: crate::SurfaceDescriptor =
+            crate::SurfaceDescriptor::new(surface_id, "terminal");
         let tab = Tab::new_with_surface(tab_id, "Shell".to_string(), surface);
         self.tabs.push(tab);
     }
@@ -65,8 +65,8 @@ impl Pane {
         surface_id: SurfaceId,
         explicit_name: Option<String>,
     ) {
-        let surface: super::SurfaceDescriptor =
-            super::SurfaceDescriptor::new(surface_id, "terminal");
+        let surface: crate::SurfaceDescriptor =
+            crate::SurfaceDescriptor::new(surface_id, "terminal");
         let tab = Tab::new_named(tab_id, "Shell".to_string(), explicit_name, surface);
         self.tabs.push(tab);
     }
@@ -102,7 +102,7 @@ impl Pane {
         &mut self,
         target_surface_id: SurfaceId,
         direction: SplitDirection,
-        new_surface: super::SurfaceDescriptor,
+        new_surface: crate::SurfaceDescriptor,
     ) -> anyhow::Result<()> {
         for tab in &mut self.tabs {
             if tab.contains_surface(target_surface_id) {
@@ -164,7 +164,7 @@ impl Pane {
         tab_id: TabId,
         name: String,
         explicit_name: Option<String>,
-        surface: super::SurfaceDescriptor,
+        surface: crate::SurfaceDescriptor,
     ) {
         let tab = super::tab::Tab::new_named(tab_id, name, explicit_name, surface);
         self.tabs.push(tab);
@@ -176,7 +176,7 @@ impl Pane {
         tab_id: TabId,
         name: String,
         explicit_name: Option<String>,
-        surface: super::SurfaceDescriptor,
+        surface: crate::SurfaceDescriptor,
     ) {
         let tab = super::tab::Tab::new_named(tab_id, name, explicit_name, surface);
         self.tabs.push(tab);

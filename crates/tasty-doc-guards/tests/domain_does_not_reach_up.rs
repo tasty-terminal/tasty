@@ -99,7 +99,7 @@ const DOMAIN_ANCHORS: &[&str] = &[
     "crates/tasty-core/src/lib.rs",
     "crates/tasty-core/src/state.rs",
     "crates/tasty-model/src/lib.rs",
-    "crates/tasty-model/src/surface_layout.rs",
+    "crates/tasty-model/src/layout/surface_layout.rs",
 ];
 /// 이 crate들은 실행 소유자를 포함하므로 순수 domain의 직접 의존이 될 수 없다.
 const HOST_CRATES: &[&str] = &[

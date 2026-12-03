@@ -1,6 +1,6 @@
 # Pane 상태 모델
 
-Pane은 구조 트리에서 ID와 탭 목록만 가진다(`crates/tasty-model/src/pane.rs`). 포커스, 선택 탭, 탭바 스크롤은 View가 가진다. Pane 자체의 busy·attention·점유 값은 없다. 탭바가 pane마다 그리는 표시는 탭 단위 집계다([tab](tab.md#busy와-attention-집계)).
+Pane은 구조 트리에서 ID와 탭 목록만 가진다(`crates/tasty-model/src/layout/pane.rs`). 포커스, 선택 탭, 탭바 스크롤은 View가 가진다. Pane 자체의 busy·attention·점유 값은 없다. 탭바가 pane마다 그리는 표시는 탭 단위 집계다([tab](tab.md#busy와-attention-집계)).
 
 ## 상태 축
 

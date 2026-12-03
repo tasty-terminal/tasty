@@ -1,5 +1,4 @@
 use super::SurfaceId;
-pub use super::surface_layout::{SurfaceLayout, SurfaceRegion};
 use super::surface_trait::Surface;
 
 /// 트리에서 터미널 ID만 보관하는 marker. PTY·스크롤백은 호스트 TerminalStore가 소유한다.

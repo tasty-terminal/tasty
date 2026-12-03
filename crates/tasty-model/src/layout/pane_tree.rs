@@ -1,4 +1,4 @@
-use super::{
+use crate::{
     BinaryTree, DividerInfo, FocusDirection, Pane, PaneId, PhysicalPx, PhysicalRect,
     SplitDirection, SurfaceId,
 };

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use super::{PaneId, SplitDirection, SurfaceDescriptor, SurfaceId, TabId, WorkspaceId};
+use crate::{PaneId, SplitDirection, SurfaceDescriptor, SurfaceId, TabId, WorkspaceId};
 
 /// Explicit surface ID → snapshot JSON. `None`이면 영속화에서 제외(휘발성 surface).
 /// 호출자가 `SurfaceKindRegistry`를 캡처해 넘긴다 — core는 registry 타입을 알지 않는다.
@@ -159,11 +159,11 @@ impl ClosedSurface {
 impl ClosedSurfaceLayout {
     /// Capture from a live SurfaceLayout. `terminal_lookup` 은 surface_id → 호스트가 캡처한 값.
     pub fn from_layout(
-        layout: &super::SurfaceLayout,
+        layout: &crate::SurfaceLayout,
         terminal_lookup: &TerminalCaptureFn<'_>,
     ) -> Self {
         match layout {
-            super::SurfaceLayout::Leaf(surface) => {
+            crate::SurfaceLayout::Leaf(surface) => {
                 if surface.kind() == "terminal" {
                     ClosedSurfaceLayout::Single(ClosedSurface::from_capture(
                         surface.id,
@@ -179,7 +179,7 @@ impl ClosedSurfaceLayout {
                     })
                 }
             }
-            super::SurfaceLayout::Split {
+            crate::SurfaceLayout::Split {
                 direction,
                 ratio,
                 first,
@@ -256,7 +256,7 @@ impl ClosedTab {
 impl ClosedPane {
     /// Capture from a live Pane. Tabs that are not restorable are skipped.
     pub fn from_pane(
-        pane: &super::Pane,
+        pane: &crate::Pane,
         snapshot: SnapshotFn<'_>,
         terminal_lookup: &TerminalCaptureFn<'_>,
         presentation: &(impl crate::StructurePresentation + ?Sized),
@@ -276,19 +276,19 @@ impl ClosedPane {
 impl ClosedPaneNode {
     /// Capture from a live PaneNode.
     pub fn from_pane_node(
-        node: &super::PaneNode,
+        node: &crate::PaneNode,
         snapshot: SnapshotFn<'_>,
         terminal_lookup: &TerminalCaptureFn<'_>,
         presentation: &(impl crate::StructurePresentation + ?Sized),
     ) -> Self {
         match node {
-            super::PaneNode::Leaf(pane) => ClosedPaneNode::Leaf(ClosedPane::from_pane(
+            crate::PaneNode::Leaf(pane) => ClosedPaneNode::Leaf(ClosedPane::from_pane(
                 pane,
                 snapshot,
                 terminal_lookup,
                 presentation,
             )),
-            super::PaneNode::Split {
+            crate::PaneNode::Split {
                 direction,
                 ratio,
                 first,
@@ -323,7 +323,7 @@ impl ClosedItem {
     /// `PaneNode::close_pane` runs).
     #[allow(clippy::too_many_arguments)] // reason: 1:1 mirror of locate_split_context's tuple
     pub fn from_pane(
-        pane: &super::Pane,
+        pane: &crate::Pane,
         sibling_pane_id: PaneId,
         direction: SplitDirection,
         ratio: f32,
@@ -343,7 +343,7 @@ impl ClosedItem {
 
     /// Capture a workspace snapshot.
     pub fn from_workspace(
-        ws: &super::Workspace,
+        ws: &crate::Workspace,
         snapshot: SnapshotFn<'_>,
         terminal_lookup: &TerminalCaptureFn<'_>,
         presentation: &(impl crate::StructurePresentation + ?Sized),

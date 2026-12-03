@@ -1,6 +1,6 @@
-use super::SurfaceDescriptor;
 use super::surface_layout::SurfaceLayout;
-use super::{SplitDirection, SurfaceId, TabId};
+use crate::SurfaceDescriptor;
+use crate::{SplitDirection, SurfaceId, TabId};
 
 #[derive(Default)]
 pub struct SurfaceTitle {
@@ -147,7 +147,7 @@ impl Tab {
     }
 
     /// All surface regions with Surface trait references.
-    pub fn surface_regions(&self, rect: super::PhysicalRect) -> Vec<super::SurfaceRegion<'_>> {
+    pub fn surface_regions(&self, rect: crate::PhysicalRect) -> Vec<crate::SurfaceRegion<'_>> {
         self.layout().surface_regions(rect)
     }
 
@@ -188,6 +188,7 @@ impl Tab {
         self.put_layout(new_layout);
         if remaining.is_some() {
             tracing::warn!(
+                target: "tasty_model::tab",
                 "split_surface_by_id_generic: target {} not found",
                 target_surface_id
             );

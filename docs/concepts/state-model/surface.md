@@ -20,7 +20,7 @@ busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 
 
 ### 구조 leaf와 kind
 
-트리의 leaf는 `SurfaceDescriptor`(`crates/tasty-model/src/surface_descriptor.rs`)다. ID, kind 문자열, 적용된 활성화 generation만 가진다. 실행 객체와 PTY는 같은 ID로 runtime에 있다([작업 영역](../../features/work-area/index.md#surface)). kind는 생성과 [surface 변환](../../features/convert-surface/index.md)으로만 바뀐다. 점유되거나 복원 대기 중이어도 트리의 kind는 원래 값을 유지한다.
+트리의 leaf는 `SurfaceDescriptor`(`crates/tasty-model/src/layout/surface_descriptor.rs`)다. ID, kind 문자열, 적용된 활성화 generation만 가진다. 실행 객체와 PTY는 같은 ID로 runtime에 있다([작업 영역](../../features/work-area/index.md#surface)). kind는 생성과 [surface 변환](../../features/convert-surface/index.md)으로만 바뀐다. 점유되거나 복원 대기 중이어도 트리의 kind는 원래 값을 유지한다.
 
 kind 이름이 `empty`인 객체는 빈 자리, plugin 대기 자리, 복원 자리 셋이다. 셋의 차이와 IPC 보고 형태는 [empty surface](../../surfaces/empty/index.md#목적지원-범위)에 있다. 복원 자리는 `type:"Pending"`으로 보고되지만 확정된 surface ID를 가진 실제 surface다. 원격 생성 대기 그림과 다르다([원격 생성 대기 그림](index.md#원격-생성-대기-그림)).
 
