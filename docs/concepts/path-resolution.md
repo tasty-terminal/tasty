@@ -10,11 +10,12 @@
 
 - 실행 폴더는 Tasty 프로세스가 시작될 때 OS가 준 현재 작업 폴더다. `boot::run`의 첫 문장(`init_from_process`)에서 한 번 읽어 고정하고, 프로세스가 끝날 때까지 바꾸지 않는다. OS가 준 경로를 바이트 그대로 두고 Tasty가 더 풀지 않는다. macOS·Linux의 `getcwd`는 커널이 준 물리 경로라 심볼릭 링크가 이미 풀려 있다. 그래서 `cd ~/link && tasty`의 실행 폴더는 링크 대상 경로이고, `../x`는 셸의 논리 `$PWD` 기준과 다를 수 있다.
 - `~`가 가리키는 OS 홈도 같은 시점에 한 번 읽어 고정한다. 실행 중 `HOME`이 바뀌어도 결과는 같다. 고정한 홈이 상대 경로(`HOME=relhome`)면 홈을 모르는 것과 같이 다룬다.
-- 시작 폴더를 읽지 못하면(지워진 폴더에서 실행 등) "없음"으로 고정하고 경고 로그를 한 줄 남긴다. 상대 입력은 매번 같은 오류(`LaunchDirUnavailable`)가 된다. 홈이나 `/` 같은 다른 폴더로 대신하지 않는다. 절대 입력과 `~`는 영향이 없다.
+- Windows는 드라이브별 현재 폴더 표도 같은 시점에 한 번 읽어 고정한다. 드라이브 문자 26개마다 프로세스 환경의 숨은 변수 `=X:`를 읽기만 하고, OS에 `X:`를 풀게 하지 않는다. 풀게 하면 없던 `=X:`가 환경에 생겨 자식 프로세스에 넘어가기 때문이다. 변수가 없으면 그 칸은 `X:\`다. 값의 드라이브 문자가 X와 다르거나 드라이브 절대 경로가 아니면(상대 경로 등) 그 칸도 `X:\`다. 값을 유니코드로 표현할 수 없으면 그 칸은 "모름"이고 루트로 대신하지 않는다. 실행 폴더의 드라이브는 표 대신 실행 폴더를 쓴다. 로그 파일을 연 직후 루트가 아닌 칸을 `drive dirs: …`(info), 모름 칸을 `drive dir unknown: X: (<원인>)`(warn)로 남긴다.
+- 시작 폴더를 읽지 못하면(지워진 폴더에서 실행 등) "없음"으로 고정하고 경고 로그를 한 줄 남긴다. 상대 입력(Windows는 드라이브 상대·루트 상대 포함)은 매번 같은 오류(`LaunchDirUnavailable`)가 된다. 어느 드라이브가 현재 드라이브인지도 모르므로 다른 드라이브의 드라이브 상대도 같은 오류다. 홈이나 `/` 같은 다른 폴더로 대신하지 않는다. 절대 입력과 `~`는 영향이 없다.
 - 실행 방법에 따라 실행 폴더가 다르다. 터미널에서 실행하면 명령을 친 폴더, Linux GNOME 실행기에서는 실행기의 폴더(관측값 홈), Windows 시작 메뉴 바로 가기는 설치 폴더(`wix/main.wxs`의 `WorkingDirectory`)다.
 - GUI 호스트는 로그 파일을 연 직후 고정한 값을 `launch dir: <경로>`(info) 한 줄로 남긴다. 읽지 못했으면 `launch dir unavailable: <원인>`(warn)이다. release 로그 파일은 warn 이상만 남기므로 info 줄은 debug 빌드 로그 파일과 `TASTY_LOG=info` stderr에서 볼 수 있다.
 - CLI(`tasty <명령>`)도 같은 바이너리의 별도 프로세스라 자기 실행 폴더, 곧 명령을 친 셸의 폴더를 쓴다. CLI는 경로 인자를 자기 실행 폴더 기준으로 절대화해 보내고, 실행 중인 Tasty는 CLI가 보낸 상대 경로를 자기 실행 폴더로 다시 풀지 않는다. 지금 이 규칙을 따르지 않는 인자는 셋이다. `--file`은 상대 원문과 CLI 실행 폴더(`file_base`)를 함께 보내고, 호스트가 대상이 로컬이고 `file_base`가 있을 때만 둘을 `Path::join`으로 잇는다(`crates/tasty-cli/src/request.rs`의 `relative_file_base`, `src/app/journal/commands/create_spec.rs`의 `resolve_relative_file`). Windows에서 이어도 `C:a.md`는 접두가 있어 그대로 남아 호스트 프로세스의 C: 현재 폴더 기준이 되고, `\a.md`는 `file_base`의 접두를 붙인다. mirror 대상이면 `file_base`를 빼고 원문을 원격에 보낸다. `--path`(explorer)는 호스트가 상대 값을 버리고 홈을 연다. `--url`(html)은 상대 값이 `file:///<값>`이 된다.
-- 플러그인 프로세스의 cwd는 설치 폴더다. 플러그인용 `init_from_env`는 `TASTY_LAUNCH_DIR` 환경변수로 실행 폴더를 받고, 변수가 없거나 비었거나 상대 경로면 "없음"으로 고정한다(설치 폴더로 대신하지 않는다). 지금 호스트는 이 변수를 넣지 않고 플러그인 SDK도 `init_from_env`를 부르지 않으므로, 플러그인이 직접 푸는 상대 경로는 아직 설치 폴더 기준이다.
+- 플러그인 프로세스의 cwd는 설치 폴더다. 플러그인용 `init_from_env`는 `TASTY_LAUNCH_DIR` 환경변수로 실행 폴더를 받고, 변수가 없거나 비었거나 상대 경로면 "없음"으로 고정한다(설치 폴더로 대신하지 않는다). Windows의 드라이브별 현재 폴더는 호스트가 넘기지 않으므로 플러그인에서는 모든 칸이 모름이다. 받은 실행 폴더의 드라이브와 루트 상대는 그 실행 폴더로 풀고, 다른 드라이브의 드라이브 상대는 `DriveDirUnavailable` 오류다. 지금 호스트는 이 변수를 넣지 않고 플러그인 SDK도 `init_from_env`를 부르지 않으므로, 플러그인이 직접 푸는 상대 경로는 아직 설치 폴더 기준이다.
 
 ## 파일·폴더 경로 (`resolve_path`)
 
@@ -32,7 +33,7 @@
 - 결과에서 `.`만 지우고 `..`는 남긴다. `link/../x`를 어휘적으로 접으면 OS가 심볼릭 링크를 따라 푼 결과와 달라지기 때문이다. 판정과 사용이 같은 문자열을 OS에 넘기면 OS가 `..`와 링크를 같은 방식으로 푼다.
 - 심볼릭 링크를 푼 실제 경로가 필요한 곳(보안 경계 검사, 같은 파일 판정)은 결과를 `canonical`에 넘긴다. 없는 경로는 오류다.
 - 표시·중복 제거용으로 `..`까지 접을 때는 `tasty_utils::path::lexically_normalize`를 쓴다.
-- 기준을 명시하는 판(`resolve_path_against`)은 플러그인 설치 폴더 기준 entry, 문서 폴더 기준 링크처럼 일부러 다른 기준을 쓰는 곳을 위한 것이다. 규칙은 같고 기준만 다르다. 기준이 상대 경로면 먼저 실행 폴더 기준으로 푼다.
+- 기준을 명시하는 판(`resolve_path_against`)은 플러그인 설치 폴더 기준 entry, 문서 폴더 기준 링크처럼 일부러 다른 기준을 쓰는 곳을 위한 것이다. 규칙은 같고 기준만 다르다. Windows에서는 기준이 실행 폴더의 모든 역할, 곧 일반 상대의 기준, 루트 상대의 루트, 자기 드라이브의 현재 폴더를 대신한다. 다른 드라이브의 드라이브 상대는 그 드라이브가 실행 폴더의 드라이브면 실행 폴더, 아니면 고정 표를 쓴다. 이때 실행 폴더가 없으면 어느 드라이브가 실행 드라이브인지 모르므로 `LaunchDirUnavailable` 오류다. 기준이 상대 경로면 먼저 실행 폴더 기준으로 푼다.
 
 ### OS에 그대로 넘기는 문자열 (`resolve_os_path`)
 
@@ -53,7 +54,7 @@
 - 구분자가 없으면 이름으로 보고 PATH에서 찾는다(`Search`). 구분자가 있으면 `resolve_path`와 같은 규칙으로 실행 폴더 기준 절대 경로다(`Path`). `/`는 모든 OS의 구분자다. Windows는 `\`와 드라이브 접두(`C:`)도 구분자로 본다. macOS·Linux의 `\`는 파일 이름 문자라 `a\b`는 이름이다.
 - `~`, `~/…`, `.`, `..`는 구분자가 없어도 폴더를 뜻하므로 경로다. `~name`은 이름이다.
 - `locate_command_in`은 `Path`면 그대로, `Search`면 넘겨받은 PATH를 앞에서부터 보고 첫 실행 파일의 절대 경로를 돌려준다. 디렉터리와 실행 권한 없는 파일(macOS·Linux는 `access(X_OK)`)은 건너뛴다. 없으면 `NotFoundInPath`이며 실행 폴더의 같은 이름 파일로 대신하지 않는다.
-- PATH의 상대 항목과 빈 항목은 실행 폴더 기준이다. POSIX `execvp`는 자식의 작업 폴더 기준으로 보지만, 그러면 같은 설정이 터미널마다 다른 파일을 가리키고 터미널이 없는 판정(설정 창, 부팅)과 기준이 갈린다. Windows의 드라이브 상대(`C:tools`)·루트 상대(`\tools`) PATH 항목은 명령 입력과 같은 이유로 건너뛴다. 찾은 결과는 언제나 절대 경로다.
+- PATH의 상대 항목과 빈 항목은 실행 폴더 기준이다. POSIX `execvp`는 자식의 작업 폴더 기준으로 보지만, 그러면 같은 설정이 터미널마다 다른 파일을 가리키고 터미널이 없는 판정(설정 창, 부팅)과 기준이 갈린다. Windows의 드라이브 상대(`C:tools`)·루트 상대(`\tools`) PATH 항목은 명령 입력과 같은 규칙으로 풀어 그 자리에서 찾는다. 기준이 없거나 그 드라이브 폴더가 모름이면 그 항목만 건너뛴다. `~` 항목은 홈으로 펴지 않고 기준 아래 이름 `~`다. 찾은 결과는 언제나 절대 경로다.
 - Windows는 PATH 폴더마다 portable-pty 0.9의 `search_path`와 같은 순서로 본다. 적은 이름 그대로를 먼저 보고, 그다음 `PATHEXT`의 확장자 순서(변수가 없으면 `.EXE`)로 이름의 확장자를 바꿔 본다. 판정이 고른 파일과 spawn이 고를 파일이 같다.
 - 판정하는 곳과 실행하는 곳은 PATH 탐색 결과 하나를 함께 쓴다. 찾은 절대 경로를 실행에 넘기면 portable-pty가 PATH를 다시 찾지 않는다. 터미널 셸은 자식이 받을 PATH를 `tasty_utils::process::shell_child_path` 하나로 만들어 판정과 spawn이 같은 PATH로 찾는다([터미널 셸](../surfaces/terminal/index.md#pty-셸)).
 
@@ -63,7 +64,7 @@
 
 - 대체 셸 탐지(`GeneralSettings::detect_bash`)의 `/etc/passwd` 로그인 셸과 `$SHELL` 후보는 그대로 쓴다. 상대 `$SHELL`이면 프로세스 cwd 기준으로 존재를 판정한다.
 - 셸 설정이 비었고 대체 셸도 찾지 못하면 macOS·Linux의 PTY가 `$SHELL`(없으면 `/bin/sh`)을 그대로 넘긴다(`default_shell`).
-- 설정값을 해석하지 못했고(PATH에 없는 이름, 실행 폴더가 없는 상대 값 등) 대신할 셸도 없으면 설정 문자열을 그대로 넘기고, portable-pty가 자기 규칙으로 다시 찾는다.
+- 설정값을 해석하지 못했고(PATH에 없는 이름, 실행 폴더가 없는 상대 값, Windows에서 실행 폴더가 없거나 그 드라이브의 현재 폴더를 모르는 드라이브 상대·루트 상대 값 등) 판정이 `Missing`이고 대신할 셸도 없으면 설정 문자열을 그대로 넘기고, portable-pty가 자기 규칙으로 다시 찾는다.
 
 ## Windows
 
@@ -74,13 +75,15 @@
 | `C:\a`, `C:/a\b` | 절대 경로. 구분자는 `\`로 통일한다(`C:\a\b`) |
 | `\\srv\share\a` | UNC 절대 경로 |
 | `\\?\C:\a`, `\\?\UNC\srv\share\a` | verbatim 접두를 벗긴 `C:\a`, `\\srv\share\a` |
+| `\\?\Volume{…}\a` 등 드라이브·UNC가 아닌 verbatim | 벗기지 않은 절대 경로. 벗기면 기준 아래 상대 이름이 되기 때문이다 |
 | `/c`, `/c/a`(한 글자 드라이브) | MSYS 형식을 `C:\`, `C:\a`로 바꾼다 |
-| `\a`, `/a`, `/usr/bin/bash` | `RootRelative` 오류. 현재 드라이브에 붙이면 MSYS 마운트를 다른 파일로 잘못 푼다 |
-| `C:a`, `C:` | `DriveRelative` 오류. 드라이브별 현재 폴더는 고정할 수 없는 프로세스 상태다 |
+| `\a`, `/ab`, `/usr/bin/bash`(한 글자 첫 성분 제외) | 루트 상대. 기준 폴더의 루트(드라이브 `D:` 또는 `\\srv\share`) 아래(`D:\a`) |
+| `C:a`, `C:` | 드라이브 상대. C가 기준 폴더의 드라이브면 기준 폴더, 아니면 고정 표의 C 칸 아래(`<C 폴더>\a`). 드라이브 문자의 대소문자는 가리지 않는다 |
 | 그 밖의 상대 경로 | 실행 폴더 기준 |
 
 - 대소문자는 바꾸지 않는다. verbatim 접두를 벗기므로 260자를 넘는 경로는 일부 API에서 실패할 수 있다.
-- 실행 폴더 이름을 유니코드로 표현할 수 없으면(짝 없는 서로게이트) 손실 변환하지 않는다. 상대 입력은 실행 폴더가 없을 때와 같은 `LaunchDirUnavailable` 오류이고, 절대 입력과 이름은 그대로 푼다.
+- 실행 폴더 이름을 유니코드로 표현할 수 없으면(짝 없는 서로게이트) 손실 변환하지 않는다. 일반 상대 입력과 실행 드라이브의 드라이브 상대는 실행 폴더가 없을 때와 같은 `LaunchDirUnavailable` 오류이고, 절대 입력과 이름은 그대로 푼다. 루트 상대는 실행 폴더의 이름이 아니라 접두만 쓰므로 풀리고, 다른 드라이브의 드라이브 상대는 고정 표로 풀린다.
+- 기준의 루트는 경로의 첫 성분(`Component::Prefix`)에서 읽는다. 드라이브·verbatim 드라이브는 `D:`, UNC·verbatim UNC는 `\\srv\share`이고, 그 밖의 접두(`\\.\pipe`, `\\?\Volume{…}` 등, 실행 폴더든 명시 기준이든)나 유니코드가 아닌 서버·공유 이름이면 루트 상대는 `LaunchDirUnavailable` 오류다. 드라이브 폴더가 모름이면 `DriveDirUnavailable` 오류다. 경계 조건은 `windows.rs` 모듈 시험과 `tests.rs`의 `windows_platform` 시험이 정본이다.
 
 ## 완료 조건
 
@@ -92,3 +95,8 @@
 - Given 지워진 폴더에서 시작한 Tasty, When 상대 입력을 풀면, Then 패닉 없이 `LaunchDirUnavailable` 오류이고 절대 입력은 그대로 풀린다.
 - Given `B/out/into` → `B/home` 링크, When `B/out/missing/../into/x`를 `real_location`으로 풀면, Then `B/home/x`다.
 - Given 대소문자를 구분하지 않는 플랫폼, When 아직 없는 `B/Later.port`와 `B/later.PORT`를 `same_location`으로 보면, Then 같다. 대소문자를 구분하는 플랫폼에서는 아니다.
+- Given Windows 실행 폴더 `D:\launch`와 C 칸 `C:\work`로 고정한 표, When `C:a`, `D:a`를 풀면, Then `C:\work\a`, `D:\launch\a`다(`drive_relative_inputs_follow_the_launch_dir_and_the_table`).
+- Given 고정 표의 F 칸이 모름, When `F:a`를 풀면, Then `DriveDirUnavailable` 오류이고 루트로 대신하지 않는다(`drive_relative_inputs_use_the_fixed_drive_folder`).
+- Given Windows 실행 폴더 `D:\launch` 또는 `\\srv\share\launch`, When `\a`를 풀면, Then `D:\a` 또는 `\\srv\share\a`다(`rooted_inputs_follow_the_launch_dir_root`).
+- Given 명시 기준 `E:\base`, When `E:x`, `D:x`, `\x`를 기준과 함께 풀면, Then `E:\base\x`, 실행 폴더 기준의 `D:` 결과, `E:\x`다(`explicit_bases_replace_only_their_own_drive`, `rooted_inputs_follow_an_explicit_base_root`).
+- Given Windows PATH의 첫 항목이 드라이브 상대 또는 루트 상대이고 그 폴더와 다음 항목 폴더에 같은 실행 파일이 있다, When 찾으면, Then 첫 항목의 파일이다(`a_drive_relative_path_entry_is_searched`, `a_rooted_path_entry_is_searched`).

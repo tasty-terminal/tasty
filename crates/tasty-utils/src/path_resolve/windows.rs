@@ -1,12 +1,6 @@
 //! Windows 경로 규칙. 문자열만 다루므로 다른 OS의 시험에서도 같은 결과를 확인할 수 있다.
-//!
-//! - 드라이브+루트(`C:\a`, `C:/a`), UNC(`\\srv\share`), verbatim(`\\?\…`)은 절대 경로다.
-//!   verbatim은 벗긴 형태로 돌려준다.
-//! - MSYS 드라이브 형식 `/c`, `/c/a`는 `C:\`, `C:\a`로 바꾼다.
-//! - 드라이브 상대(`C:a`, `C:`)는 호출자가 준 그 드라이브의 고정 폴더 기준이다
-//!   (docs/concepts/path-resolution.md "Windows").
-//! - 드라이브 없는 루트(`\a`, `/ab`)는 호출자가 준 기준 루트(드라이브 `D:` 또는 `\\srv\share`) 기준이다.
-//! - 구분자는 `\`로 통일하고 `.`만 지운다. `..`와 대소문자는 그대로 둔다.
+//! 규칙은 docs/concepts/path-resolution.md "Windows" 절에 있다. 기준 폴더·루트·드라이브 폴더는
+//! 호출자가 [`Base`]로 준다.
 
 use super::PathResolveError;
 
