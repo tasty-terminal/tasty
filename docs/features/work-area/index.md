@@ -23,15 +23,16 @@ CoreState
         └── Pane         (탭 바 하나를 가진 화면 영역)
             └── Tab       (Vec — 선택 탭은 View 가 pane 마다 기억)
                 └── SurfaceLayout   ← 하위 레이아웃: Surface 들의 이진 분할 트리 (탭 종속)
-                    └── SurfaceDescriptor  (leaf — surface ID 와 kind)
+                    └── SurfaceLeaf  (leaf — SurfaceDescriptor(surface ID 와 kind)와 실행 객체 칸)
 ```
 
-이 트리는 구조만 가진다. 실행 자원과 관측값, 사용자의 선택은 다른 소유자에 있다.
+이 트리는 구조와 leaf 의 실행 객체 칸을 가진다. 그 밖의 실행 자원과 관측값, 사용자의 선택은 다른 소유자에 있다.
 
 | 상태 | 소유자 |
 |---|---|
 | 구조 트리(워크스페이스·pane·탭·분할·leaf) | `CoreState` — journal 이 확정한 projection |
-| surface 실행 객체(`Surface` trait 구현), PTY, kind registry | `EngineSession` 의 runtime(`EngineRuntime`) |
+| surface 실행 객체(`Surface` trait 구현) | `CoreState` 구조 트리 leaf 의 객체 칸 |
+| PTY, kind registry | `EngineSession` 의 runtime(`EngineRuntime`) |
 | 탭 제목 관측값(OSC 제목·cwd 이름), 점유, 알림, busy | `EngineSession.live`(`LiveDomainState`, `src/core/live.rs`) |
 | 선택된 워크스페이스·pane·탭·surface, 분할 노드별 선택 힌트 | View 의 `NavigationState`(`src/state/layout/navigation.rs`) — 창마다 따로 둔다 |
 
@@ -57,7 +58,7 @@ Pane 은 **독립적인 탭 바를 가진 화면 영역**이다. Workspace 안�
 
 ### Tab — 하위 레이아웃 (탭 종속)
 
-Pane 안의 탭 하나. 내부에 Surface 들의 `SurfaceLayout` 이진 트리(`Leaf(SurfaceDescriptor)` | `Split { direction, ratio, first, second, node_id }`)를 가진다. `node_id` 는 실행 중에만 안정적인 분할 노드 식별자이며, 어느 쪽을 선택했는지는 View 가 이 ID 로 기억한다. **탭을 전환하면 이 분할 전체가 함께 전환**된다 — iTerm2 의 "분할이 tab 에 종속" 에 대응.
+Pane 안의 탭 하나. 내부에 Surface 들의 `SurfaceLayout` 이진 트리(`Leaf(SurfaceLeaf)` | `Split { direction, ratio, first, second, node_id }`)를 가진다. `node_id` 는 실행 중에만 안정적인 분할 노드 식별자이며, 어느 쪽을 선택했는지는 View 가 이 ID 로 기억한다. **탭을 전환하면 이 분할 전체가 함께 전환**된다 — iTerm2 의 "분할이 tab 에 종속" 에 대응.
 
 - 필드: `id` · `name`(자동 생성, 예 "Shell") · `explicit_name`(명시 지정 — 최우선) · `layout_opt`(`SurfaceLayout`. 구조 변경 중에만 비어 있다).
 - **표시명 우선순위**: `explicit_name` > OSC 제목 > cwd 이름 > `name`(`Tab::display_name`). OSC 제목과 cwd 이름은 탭이 아니라 surface 마다 `LiveDomainState.surface_titles` 에 관측값으로 저장된다(`refresh_tab_osc_title` · `refresh_tab_display_name`). cwd 변경 시 shell prompt 가 새 OSC title 을 보내면 cwd가 반영. `explicit_name` 은 cwd/OSC 로 덮이지 않음(에이전트 `tab.create --name`).
@@ -70,7 +71,7 @@ Pane 안의 탭 하나. 내부에 Surface 들의 `SurfaceLayout` 이진 트리(`
 
 ### Surface
 
-Tab 의 SurfaceLayout 트리 leaf, 최하위 컨테이너. 트리에는 고유 `surface_id` 와 **타입(kind)** 만 담은 `SurfaceDescriptor` 가 있고, 실행 객체는 runtime 이 같은 ID 로 가진다. 실행 객체가 구현하는 `Surface` trait 의 핵심: `kind()`(불변 식별자) · `type_name()`(표시 라벨) · `surface_id()` · `source_cwd()`(새 surface 생성 시 상속할 시작 cwd — Surface cwd invariant, [`design/policies/cwd` Surface cwd invariant](../../design/policies/cwd.md#surface-cwd-invariant)) · `display_name()`. 닫기/포커스/리스트 동작은 타입과 무관하게 동일하다.
+Tab 의 SurfaceLayout 트리 leaf, 최하위 컨테이너. 트리 leaf 는 고유 `surface_id` 와 **타입(kind)** 만 담은 `SurfaceDescriptor` 와 실행 객체 칸을 가진다. 실행 객체가 구현하는 `Surface` trait 의 핵심: `kind()`(불변 식별자) · `type_name()`(표시 라벨) · `surface_id()` · `source_cwd()`(새 surface 생성 시 상속할 시작 cwd — Surface cwd invariant, [`design/policies/cwd` Surface cwd invariant](../../design/policies/cwd.md#surface-cwd-invariant)) · `display_name()`. 닫기/포커스/리스트 동작은 타입과 무관하게 동일하다.
 
 #### 아직 콘텐츠가 없는 자리
 
@@ -217,9 +218,9 @@ source 별 `source_cwd()` 는 [cwd 정책](../../design/policies/cwd.md). 이 �
 
 ## 구현
 
-- 도메인 모델: `crates/tasty-model/` — `Workspace`(`workspace.rs`) · `Pane`+`PaneNode`(`pane.rs`/`pane_tree.rs`, 상위 레이아웃) · `Tab`(`tab.rs`) · `SurfaceLayout`(`surface_layout.rs`, 하위 레이아웃) · `SurfaceDescriptor` 값(`surface_descriptor.rs`). 실행 `Surface` trait과 구체 surface는 host runtime이 소유한다. markdown/image 는 별도 domain 타입이 아니라 image 는 host `src/runtime/egui_mesh_surface.rs`의 `EguiMeshSurface`(plugin 공용 mesh surface), markdown 은 `src/plugin_bridge/remote_surface.rs` 의 `RemoteSurface`(webview)로 구현된다.
+- 도메인 모델: `crates/tasty-model/` — `Workspace`(`workspace.rs`) · `Pane`+`PaneNode`(`pane.rs`/`pane_tree.rs`, 상위 레이아웃) · `Tab`(`tab.rs`) · `SurfaceLayout`(`surface_layout.rs`, 하위 레이아웃) · `SurfaceDescriptor` 값(`surface_descriptor.rs`)과 leaf 의 실행 객체 칸(`surface_leaf.rs`). 실행 `Surface` trait 은 `crates/tasty-model/`, 구체 surface 의 일부는 host 에 있고, 만든 객체는 leaf 의 칸이 소유한다. markdown/image 는 별도 domain 타입이 아니라 image 는 host `src/runtime/egui_mesh_surface.rs`의 `EguiMeshSurface`(plugin 공용 mesh surface), markdown 은 `src/plugin_bridge/remote_surface.rs` 의 `RemoteSurface`(webview)로 구현된다.
 - 이진 트리 공통: `binary_tree.rs` (`BinaryTree` trait — Pane/Surface 양쪽이 구현).
-- 보유/동작: `crates/tasty-core/src/tree/state.rs`의 `CoreState`는 확정 구조를 제공하고, `src/runtime/engine_session.rs`의 `EngineSession`은 `runtime`·`remote`·`live`를 소유한다. 실행 surface/registry는 `EngineRuntime`, 점유는 `live.occupancy`에 있다. `src/state/layout/`의 `workspace.rs`/`pane.rs`/`tab.rs`는 View 요청을 구성한다.
+- 보유/동작: `crates/tasty-core/src/tree/state.rs`의 `CoreState`는 확정 구조를 제공하고, `src/runtime/engine_session.rs`의 `EngineSession`은 `runtime`·`remote`·`live`를 소유한다. 실행 surface 객체는 `CoreState` 구조 트리 leaf 의 칸, registry 는 `EngineRuntime`, 점유는 `live.occupancy`에 있다. `src/state/layout/`의 `workspace.rs`/`pane.rs`/`tab.rs`는 View 요청을 구성한다.
 - 종류 레지스트리: `src/runtime/surface_registry/` (`register_builtin_kinds`, egui-mesh 등록 `egui_mesh.rs`), RemoteSurface: `src/plugin_bridge/remote_kind.rs`.
 
 ## 화면

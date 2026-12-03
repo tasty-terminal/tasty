@@ -24,7 +24,7 @@ tasty 화면 구조는 객체 계층 하나와, 그 위의 **두 레벨 레이�
 **EngineSession**은 한 engine의 구조 projection(`CoreState`), 휘발성 도메인 상태(`LiveDomainState`), 실행 자원(`EngineRuntime`), task·hook·observer·remote 범위를 소유한다. engine은 창 없이도 살아 있을 수 있다. headless는 App과 EngineSession을 실행하며 로컬 View를 만들지 않는다.
 ## 구조 계층 = CoreState 도메인 (GUI 없이도 구성)
 
-구조 계층은 `CoreState`가 제공하는 Workspace·Pane·Tab·Surface 읽기 트리다. 로컬 구조의 원본은 journal의 `JournalModel`이며 확정 batch를 projection에 적용한다. 실행 surface와 Terminal/Pty는 EngineRuntime에 있고 트리에는 descriptor가 있다. headless도 같은 명령·실행 경계를 사용하고, GUI의 MainView는 EngineRead로 값을 조회한다. 동작은 [작업 영역 문서](../features/work-area/index.md)를 따른다.
+구조 계층은 `CoreState`가 제공하는 Workspace·Pane·Tab·Surface 읽기 트리다. 로컬 구조의 원본은 journal의 `JournalModel`이며 확정 batch를 projection에 적용한다. 트리 leaf는 descriptor와 실행 surface 객체 칸을 들고, Terminal/Pty는 EngineRuntime(`TerminalStore`)에 있다. headless도 같은 명령·실행 경계를 사용하고, GUI의 MainView는 EngineRead로 값을 조회한다. 동작은 [작업 영역 문서](../features/work-area/index.md)를 따른다.
 
 ```
 CoreState   도메인 트리 — headless 에서도 구성·동작

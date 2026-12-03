@@ -14,7 +14,7 @@ workspace 의 task DAG 를 노드/엣지 그래프로 관찰하는 surface 다. 
 
 ## 상태 소유자
 
-- 구조 트리의 leaf 는 다른 kind 와 같은 `SurfaceDescriptor` 다.
+- 구조 트리의 leaf 는 다른 kind 와 같이 `SurfaceDescriptor` 와 실행 객체 칸을 든 `SurfaceLeaf` 다.
 - 관찰 대상(`dag_id`·`workspace_id`)과 방향은 engine 의 surface 실행 객체 `DagGraphSurface` 가 가진다. 화면에서 다른 DAG 를 고르거나 방향을 바꾸면 View 가 `EngineAction::DagSelection` 을 보내고, App 이 요청에 담긴 `SurfaceBinding` 이 아직 그 surface 를 가리킬 때만 적용한 뒤 레이아웃을 dirty 로 표시한다(`src/app/engine_action.rs`).
 - DAG 데이터는 host 의 task store 가 가진다. surface 는 아래 조회 서비스로 읽기만 한다. 노드를 바꾸거나 task 를 실행하는 경로는 없다.
 - 줌·팬·선택·마지막 조회 결과는 창의 View 상태 `MainViewState::dag_graph_views`(surface id 별 `DagGraphView`)에 있고 저장하지 않는다(아래 저장·복원).

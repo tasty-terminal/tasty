@@ -1,4 +1,4 @@
-//! 한 engine이 소유하는 실제 Terminal·PTY 원본 컬렉션.
+//! 한 engine이 소유하는 실제 Terminal·PTY 원본 컬렉션. surface kind 객체는 `CoreState` 트리 잎 칸에 있다.
 //! CoreState의 논리 세션 사실(workspace 트리·설정 등)과 구별해 한곳에 모은다.
 
 use crate::runtime::surface_registry::SurfaceKindRegistry;
@@ -8,7 +8,9 @@ use tasty_terminal::Waker;
 use crate::runtime::child_terminal::ChildTerminalRegistry;
 use crate::runtime::terminal_store::TerminalStore;
 
-/// Kind instances retire before terminal/Pty owners. Shared service references do not cancel tasks.
+/// Kind instances retire before terminal/Pty owners: `EngineSession`'s Drop moves them into
+/// `retiring_objects`, declared before the terminal store. Shared service references do not cancel
+/// tasks.
 pub(crate) struct EngineRuntime {
     #[cfg(feature = "gui")]
     pub(crate) dag_reads: super::dag_query::DagReadQueue,

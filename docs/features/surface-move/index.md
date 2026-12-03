@@ -33,7 +33,7 @@
 
 ### 불변식 / 가드
 
-- **PTY 보존(R1)**: 이동 경로는 source 에 대해 `TerminalStore::remove`/`cleanup_surface` 를 절대 호출하지 않는다. surface_id 가 불변이라 store 가 자동 추종한다. 구조 이동은 `crates/tasty-core/src/replacement.rs`와 runtime collection의 같은 ID를 사용한다. 실제 자원 보존은 별도의 runtime 시험으로 확인한다.
+- **PTY 보존(R1)**: 이동 경로는 source 에 대해 `TerminalStore::remove`/`cleanup_surface` 를 절대 호출하지 않는다. surface_id 가 불변이라 store 가 자동 추종한다. 구조 이동은 `crates/tasty-core/src/replacement.rs`가 leaf 를 통째로 옮겨 객체 칸이 따라가고, PTY 는 `TerminalStore`가 같은 ID 로 추종한다. 실제 자원 보존은 별도의 runtime 시험으로 확인한다.
 - **포커스 독립성**: 모든 조회는 surface_id 기준(focused_* 미사용). 슬롯·이동은 사용자 우클릭 조작이라 포커스 부수효과는 사용자 맥락 안에서만 발생. release 에 포커스 변경 API 없음.
 - **가드**: self-ref(source==target)·source 무효(이미 닫힘)·target 무효 → no-op(대기 슬롯만 비움). 구조 증명상 B 는 A detach 후에도 항상 생존하므로 missing-B 분기는 방어적 로깅(`tracing::error!`)만 둔다.
 

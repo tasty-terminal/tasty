@@ -8,7 +8,7 @@ busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 
 |---|---|---|---|---|---|---|
 | 구조 leaf | 있음·없음. `SurfaceDescriptor`의 `id`·`kind` | 모든 kind | `CoreState` | journal | 확정 구조 | 생성·닫기·변환 명령 |
 | 활성화 단계 | `ActivationPhase`의 7개 값과 generation | 활성화를 거치는 surface | journal의 surface 사실 | journal | 확정 사실 | 생성·복원 effect |
-| 실행 객체 | `Surface` trait 구현체, 복원 자리, 없음 | 모든 kind | `EngineRuntime.surfaces` | 메모리 | — | effect 실행, 활성화 |
+| 실행 객체 | `Surface` trait 구현체, 복원 자리, 없음 | 모든 kind | 구조 leaf의 객체 칸(`SurfaceLeaf`) | 메모리 | — | effect 실행, 활성화 |
 | PTY 연결 | 연결 있음(`ResourceGeneration`)·없음 | terminal | `EngineRuntime.terminals` | 메모리 | 실행 자원 | PTY 생성·교체·종료 |
 | busy | 집합에 있음·없음 | 로컬 terminal, mirror surface | `LiveDomainState.busy_surfaces`, mirror는 원격 상태의 별도 집합 | 메모리 | PTY 관측, 원격 push | 시스템 폴링 |
 | attention | 없음, `Completion`, `NeedsInput` | 모든 kind | `LiveDomainState.attention` | 메모리 | 사건 기록 | 발생원(완료 보고·훅·OSC 133 등), 로컬 확인, IPC 해제 |
@@ -20,7 +20,7 @@ busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 
 
 ### 구조 leaf와 kind
 
-트리의 leaf는 `SurfaceDescriptor`(`crates/tasty-model/src/layout/surface_descriptor.rs`)다. ID, kind 문자열, 적용된 활성화 generation만 가진다. 실행 객체와 PTY는 같은 ID로 runtime에 있다([작업 영역](../../features/work-area/index.md#surface)). kind는 생성과 [surface 변환](../../features/convert-surface/index.md)으로만 바뀐다. 점유되거나 복원 대기 중이어도 트리의 kind는 원래 값을 유지한다.
+트리의 leaf는 `SurfaceLeaf`(`crates/tasty-model/src/layout/surface_leaf.rs`)다. 값 부분인 `SurfaceDescriptor`(`crates/tasty-model/src/layout/surface_descriptor.rs`)는 ID, kind 문자열, 적용된 활성화 generation만 가진다. 실행 객체는 같은 leaf의 객체 칸에 있고, PTY는 같은 ID로 runtime의 `TerminalStore`에 있다([작업 영역](../../features/work-area/index.md#surface)). kind는 생성과 [surface 변환](../../features/convert-surface/index.md)으로만 바뀐다. 점유되거나 복원 대기 중이어도 트리의 kind는 원래 값을 유지한다.
 
 kind 이름이 `empty`인 객체는 빈 자리, plugin 대기 자리, 복원 자리 셋이다. 셋의 차이와 IPC 보고 형태는 [empty surface](../../surfaces/empty/index.md#목적지원-범위)에 있다. 복원 자리는 `type:"Pending"`으로 보고되지만 확정된 surface ID를 가진 실제 surface다. 원격 생성 대기 그림과 다르다([원격 생성 대기 그림](index.md#원격-생성-대기-그림)).
 

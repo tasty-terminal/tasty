@@ -19,8 +19,8 @@ OS 파일 관리자에 의존하지 않고 tasty surface 안에서 디렉토리�
 
 | 상태 | 소유자 | 바꾸는 경로 |
 |---|---|---|
-| 구조 트리의 leaf(`SurfaceDescriptor`, kind `explorer`) | engine 의 구조 트리 | 공통 생성·닫기·이동·변환([작업 영역](../../features/work-area/index.md)) |
-| 내비게이션 모델 `ExplorerPanel`(내부 탭·cwd·current·히스토리·뷰 모드·정렬·미리보기 토글과 폭) | engine 의 surface 실행 객체(`EngineRuntime::surfaces`) | View 가 `EngineAction::Explorer`·`EngineAction::ExplorerCwd`·`EngineAction::ExplorerPreview` 로 요청하고, App 이 요청에 담긴 `SurfaceBinding` 이 아직 그 surface 를 가리킬 때만 적용한 뒤 레이아웃을 dirty 로 표시한다(`EngineAction::Explorer` 는 `src/app/explorer_action.rs`, 나머지는 `src/app/engine_action.rs`) |
+| 구조 트리의 leaf(`SurfaceLeaf` 의 `SurfaceDescriptor`, kind `explorer`) | engine 의 구조 트리 | 공통 생성·닫기·이동·변환([작업 영역](../../features/work-area/index.md)) |
+| 내비게이션 모델 `ExplorerPanel`(내부 탭·cwd·current·히스토리·뷰 모드·정렬·미리보기 토글과 폭) | engine 의 surface 실행 객체(구조 leaf 의 객체 칸) | View 가 `EngineAction::Explorer`·`EngineAction::ExplorerCwd`·`EngineAction::ExplorerPreview` 로 요청하고, App 이 요청에 담긴 `SurfaceBinding` 이 아직 그 surface 를 가리킬 때만 적용한 뒤 레이아웃을 dirty 로 표시한다(`EngineAction::Explorer` 는 `src/app/explorer_action.rs`, 나머지는 `src/app/engine_action.rs`) |
 | 즐겨찾기 목록 | 프로세스 원본 `RuntimeRegistries::explorer_favorites`(`SharedList<ExplorerFavorites>`). engine 의 `EngineRuntime::explorer_favorites` 는 그리기용 사본(`Replica`) | `EngineAction::AddExplorerFavorite`·`RemoveExplorerFavorite` 가 원본을 바꾸고 불변 snapshot 저장을 접수한다(아래 "즐겨찾기") |
 | 목록 캐시·로딩 상태·선택·트리 펼침·주소창 편집·타입어헤드 | 창의 View 상태 `MainViewState::explorer_views`(surface id 별 `ExplorerView`) | View 가 직접 바꾼다. 저장하지 않는다 |
 | 파일 클립보드 | 앱 공용 슬롯 `AppServices::explorer_clipboard`(창마다 `MainViewState::explorer_clipboard` 로 같은 슬롯을 받는다), OS 쪽은 `MainViewState::file_clipboard` | 복사·잘라내기가 채우고 로컬 경로는 OS 파일 클립보드에도 올린다. 붙여넣기는 나중에 복사한 쪽을 쓰고 잘라내기를 소비한다([OS 파일 클립보드](file-operations.md#os-파일-클립보드)). 저장하지 않는다 |

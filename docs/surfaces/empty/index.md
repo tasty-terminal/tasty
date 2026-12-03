@@ -22,8 +22,8 @@
 
 ## 상태 소유자
 
-- 구조 트리의 leaf는 다른 kind와 같이 `SurfaceDescriptor`다([작업 영역](../../features/work-area/index.md#도메인-트리)).
-- 실행 객체(`EmptySurface`·`JournalPlaceholder`)는 엔진 runtime의 surface 저장소(`EngineRuntime.surfaces`)에 있다.
+- 구조 트리의 leaf는 다른 kind와 같이 `SurfaceDescriptor`와 실행 객체 칸을 든 `SurfaceLeaf`다([작업 영역](../../features/work-area/index.md#도메인-트리)).
+- 실행 객체(`EmptySurface`·`JournalPlaceholder`)는 그 leaf의 객체 칸에 있다.
 - `EmptySurface`는 생성 때 받은 시작 cwd(`cwd`)를 보관한다. 다른 kind로 변환할 때 그 cwd를 후보로 쓴다([cwd 정책](../../design/policies/cwd.md#surface-cwd-invariant)).
 - 복원 자리는 목표 kind, 저장된 자료 참조(`data`·`creation_seed`), 직전 activation, 연속 실패 횟수(`attempts`), 마지막 실패 이유(`failure`), 자동 복구 차단 여부(`recovery_blocked`)를 가진다.
 
