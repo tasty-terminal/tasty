@@ -25,6 +25,7 @@ const ROUTERS: &[&str] = &[
     "src/app/journal/commands/forwarding.rs",
     "src/app/journal/commands/replacement.rs",
     "src/app/journal/commands/tests.rs",
+    "src/app/journal/commands/tests/object_lifecycle.rs",
     "src/app/journal/commands/replacement_settle_tests.rs",
     "src/app/journal/commands/preparation_tests.rs",
     "src/app/journal/commands/child_input_tests.rs",
