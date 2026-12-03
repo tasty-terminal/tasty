@@ -888,6 +888,38 @@ mod tests {
         );
     }
 
+    /// `resolve`는 parked 루트에는 View 없이 닿고, 창 루트는 그 창의 MainView가 있을 때만 닿는다.
+    /// 임시·철거 대기 루트와 없는 id에는 닿지 않는다. (MainView를 가진 창 갈래는 창 View가 필요해
+    /// 이 시험 밖이다. 그 갈래는 `window_key_gate_call_sites` 가드가 본문으로 고정한다.)
+    #[test]
+    fn resolve_reaches_only_window_and_parked_roots() {
+        let (mut reg, ids) = parked(&["p0", "p1"]);
+        let windowed = with_pending(&mut reg, engine_with_workspace_name("w"));
+        reg.attach_window(WindowId::from(1u64), windowed);
+        let retiring = with_pending(&mut reg, engine_with_workspace_name("r"));
+        assert!(reg.begin_retiring_pending(retiring));
+        let pending = with_pending(&mut reg, engine_with_workspace_name("tmp"));
+        let gone = crate::runtime::engine_session::EngineId::for_test();
+        let mut views = HashMap::new();
+        let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
+        let ctx = scan.reborrow().resolve(ids[1]).expect("parked 루트");
+        assert!(ctx.view.is_none());
+        assert_eq!(
+            ctx.engine.workspace_at(0).map(|w| w.name.clone()),
+            Some("p1".into())
+        );
+        assert!(
+            scan.reborrow().resolve(windowed).is_none(),
+            "창 View가 없는 창 루트"
+        );
+        assert!(scan.reborrow().resolve(pending).is_none(), "임시 루트");
+        assert!(
+            scan.reborrow().resolve(retiring).is_none(),
+            "철거 대기 루트"
+        );
+        assert!(scan.reborrow().resolve(gone).is_none(), "없는 id");
+    }
+
     #[test]
     fn park_appends_and_unpark_takes_the_oldest() {
         let (mut reg, ids) = parked(&["p0"]);

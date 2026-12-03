@@ -621,6 +621,79 @@ fn a_halt_keeps_a_pending_adoption_candidate_alive() {
     release_engine_keeping(session, pid, generation, true);
 }
 
+/// Releasing an engine that still holds an unreturned adoption leaves the unreturned root with
+/// no workspace child: the released engine drops out of the root index and the enumeration, and
+/// the other engine's workspace paths still end at its window root.
+#[cfg(all(unix, feature = "gui"))]
+#[test]
+fn released_engine_leaves_only_a_childless_unreturned_root() {
+    use crate::app::engine_registry::{EngineRegistry, RootId};
+    let (mut session, mut journal) = boot();
+    terminal_workspace(&mut journal, &mut session);
+    let (pty_id, pid, generation) = standalone_pty(&mut session);
+    journal.hold_while_private = Some(generation);
+    let _rx = adopt(&mut journal, &session, pty_id, 713);
+    let (_operation, _surface) = claim_privately(&mut journal, &mut session, pty_id, generation);
+    journal.halted = Some("halted while the adoption candidate is private".into());
+    assert!(journal.release_halted_resources(&mut session, None));
+    let until = Instant::now() + std::time::Duration::from_secs(10);
+    // The release finishes only through poll_engine_release, which also advances the owner reclaim.
+    while !crate::runtime::resource_retirement::poll_engine_release(&mut session, None) {
+        assert!(Instant::now() < until, "the engine release never finishes");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let mut engines = EngineRegistry::default();
+    let (_, other) = crate::state::tests::test_state();
+    let other = engines
+        .insert_pending(other)
+        .unwrap_or_else(|_| panic!("the registry has no other pending engine"));
+    let window = winit::window::WindowId::from(1u64);
+    engines.attach_window(window, other);
+    let other_paths = |engines: &EngineRegistry| -> Vec<(tasty_core::TreePath, RootId)> {
+        let core = &engines.get(other).expect("windowed engine").core;
+        core.workspaces()
+            .into_iter()
+            .map(|workspace| {
+                let node = core
+                    .node_of_workspace(workspace.id)
+                    .expect("workspace node");
+                engines.path_to_root(other, node).expect("path")
+            })
+            .collect()
+    };
+    let before = other_paths(&engines);
+    assert!(!before.is_empty());
+
+    let id = engines
+        .insert_pending(session)
+        .unwrap_or_else(|_| panic!("the registry has no other pending engine"));
+    assert!(engines.begin_retiring_pending(id));
+    engines.mark_retiring_release(id);
+    drop(engines.finish_retiring(id).expect("released owner"));
+
+    assert_eq!(engines.unreturned_process_ids(), vec![Some(pid)]);
+    let roots: Vec<(RootId, Option<crate::runtime::engine_session::EngineId>)> = engines
+        .roots()
+        .map(|(root, session)| (root, session.map(|session| session.id)))
+        .collect();
+    assert!(
+        roots.contains(&(RootId::Unreturned, None)),
+        "the unreturned root has no workspace child: {roots:?}"
+    );
+    assert!(roots.iter().all(|(_, session)| *session != Some(id)));
+    assert_eq!(engines.root_of(id), None);
+    assert_eq!(other_paths(&engines), before);
+    assert!(
+        before
+            .iter()
+            .all(|(_, root)| *root == RootId::Window(window))
+    );
+
+    // SAFETY: the test owns this child process; SIGKILL only ends it.
+    assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGKILL) }, 0);
+}
+
 /// A rejection before any owner changed discards the candidate. When the registration is taken
 /// the process cannot return, yet the creation ends and the engine release still finishes.
 #[cfg(unix)]

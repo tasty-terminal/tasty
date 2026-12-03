@@ -486,6 +486,18 @@ impl EngineRegistry {
         }
     }
 
+    /// engine 안 화면 트리 노드에서 그 engine을 소유한 루트까지의 경로. core 경로(노드 → workspace)와
+    /// 그 끝 workspace의 부모인 루트다.
+    #[cfg(test)]
+    pub(crate) fn path_to_root(
+        &self,
+        engine: EngineId,
+        node: tasty_core::TreeNodeId,
+    ) -> Option<(tasty_core::TreePath, RootId)> {
+        let path = self.session(engine)?.core_state.path_to_root(node)?;
+        Some((path, self.root_of(engine)?))
+    }
+
     /// 창·parked·임시 관계에 있는 id 목록.
     #[cfg(test)]
     pub(crate) fn relation_ids(&self) -> RelationIds {
@@ -690,6 +702,114 @@ mod tests {
     }
 
     /// 종료 저장은 창 engine과 parked engine을 한 번씩 본다. 두 집합은 겹치지 않고 임시 engine은 없다.
+    /// 루트 열거의 engine 합집합이 모든 세션이고, 한 engine은 한 루트에만 있으며 `root_of`가 열거와 같다.
+    fn assert_every_engine_under_one_root(reg: &EngineRegistry, step: &str) {
+        let mut seen = HashSet::new();
+        for (root, session) in reg.roots() {
+            match session {
+                Some(session) => {
+                    assert!(
+                        seen.insert(session.id),
+                        "{step}: {:?}가 두 루트에 있다",
+                        session.id
+                    );
+                    assert_eq!(reg.root_of(session.id), Some(root), "{step}");
+                }
+                None => assert_eq!(root, RootId::Unreturned, "{step}"),
+            }
+        }
+        let indexed: HashSet<EngineId> = reg.root_of.keys().copied().collect();
+        assert_eq!(seen, indexed, "{step}: root_of와 루트 열거가 다르다");
+        let sessions: HashSet<EngineId> = reg.session_ids().collect();
+        assert_eq!(seen, sessions, "{step}");
+    }
+
+    /// 모든 루트의 모든 workspace·pane·surface 노드의 경로 끝이 그 engine을 소유한 루트다.
+    fn assert_every_workspace_path_ends_at_its_root(reg: &EngineRegistry, step: &str) {
+        let mut checked = 0;
+        for (root, session) in reg.roots() {
+            let Some(session) = session else {
+                continue;
+            };
+            let core = &session.core_state;
+            let mut nodes = Vec::new();
+            for workspace in &core.workspaces() {
+                nodes.extend(core.node_of_workspace(workspace.id));
+                for pane in workspace.pane_layout().all_pane_ids() {
+                    nodes.extend(core.node_of_pane(pane));
+                }
+                for surface in workspace.all_surface_ids() {
+                    nodes.extend(core.node_of_surface(surface));
+                }
+            }
+            assert!(!nodes.is_empty(), "{step}: 시험 engine에 workspace가 없다");
+            for node in nodes {
+                let (path, end) = reg.path_to_root(session.id, node).expect("트리의 노드");
+                assert!(
+                    matches!(path.last(), Some(tasty_core::TreeNodeId::Workspace(_))),
+                    "{step}: {node:?}"
+                );
+                assert_eq!(end, root, "{step}: {node:?}의 경로가 다른 루트에서 끝난다");
+                checked += 1;
+            }
+        }
+        assert!(
+            checked > 0 || reg.roots().all(|(_, s)| s.is_none()),
+            "{step}"
+        );
+    }
+
+    /// 창 생성 → 보관 → 다시 열기 → 배정 전 → 철거 대기 → 철거 완료, 배정 전 실패, 닫은 창 보존을 밟으며
+    /// 매 단계 `check`를 부른다.
+    fn walk_transitions(check: impl Fn(&EngineRegistry, &str)) {
+        let mut reg = EngineRegistry::default();
+        check(&reg, "empty");
+        let a = open_window(&mut reg, wid(1), test_engine(Some(1)).1);
+        let b = open_window(&mut reg, wid(2), test_engine(Some(2)).1);
+        check(&reg, "two windows");
+        reg.park(wid(1), test_engine(None).0);
+        check(&reg, "parked one");
+        reg.park(wid(2), test_engine(None).0);
+        check(&reg, "parked both");
+        assert_eq!(open_window(&mut reg, wid(3), test_engine(None).1), a);
+        check(&reg, "reopened");
+        let pending = reg
+            .insert_pending(test_engine(Some(5)).1)
+            .unwrap_or_else(|_| panic!("임시 engine 없음"));
+        check(&reg, "pending");
+        assert!(reg.begin_retiring_pending(pending));
+        check(&reg, "pending failed");
+        assert_eq!(reg.begin_retiring_window(wid(3)), Some(a));
+        check(&reg, "retiring window");
+        reg.mark_retiring_release(a);
+        check(&reg, "releasing");
+        assert!(reg.finish_retiring(a).is_some());
+        assert!(reg.finish_retiring(pending).is_some());
+        check(&reg, "retired");
+        assert_eq!(open_window(&mut reg, wid(4), test_engine(None).1), b);
+        check(&reg, "reopened parked");
+        assert_eq!(
+            reg.preserve_closed_view(wid(4), Default::default()),
+            Some(b)
+        );
+        check(&reg, "preserved close");
+        assert!(reg.finish_retiring(b).is_some());
+        check(&reg, "preserved close finished");
+    }
+
+    #[test]
+    fn every_engine_sits_under_exactly_one_root_across_transitions() {
+        walk_transitions(assert_every_engine_under_one_root);
+    }
+
+    #[test]
+    fn every_workspace_path_ends_at_its_engine_root() {
+        walk_transitions(|reg, step| {
+            assert_every_engine_under_one_root(reg, step);
+            assert_every_workspace_path_ends_at_its_root(reg, step);
+        });
+    }
+
     #[test]
     fn quit_flush_targets_are_windows_and_parked_without_duplicates() {
         let mut reg = EngineRegistry::default();
