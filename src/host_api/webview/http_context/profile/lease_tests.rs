@@ -736,22 +736,15 @@ fn a_file_in_execution_or_mapped_executable_retains_the_root() {
     // A multi-call build (uutils coreutils, BusyBox) picks its tool by the executable's own file
     // name, so a copy under any other name exits at once and nothing would be executing.
     let tool = dead.path("data/cat");
-    disk::copy("/bin/cat", &tool).unwrap();
+    // A child process writes the copy. A copy this process opened for writing could be inherited by
+    // a process another test forks, and executing it would then fail with ETXTBSY.
+    tasty_test_support::write_executable(&tool, disk::read("/bin/cat").unwrap()).unwrap();
     disk::set_permissions(&tool, disk::Permissions::from_mode(0o700)).unwrap();
-    let mut running = loop {
-        // A process another test forks can hold the copy's write descriptor for a moment.
-        let spawned = Command::new(&tool)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn();
-        match spawned {
-            Ok(child) => break child,
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(e) => panic!("execute in the root: {e}"),
-        }
-    };
+    let mut running = Command::new(&tool)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("execute in the root: {e}"));
     // The echo shows the copy running and waiting for more input, which it keeps doing until the
     // input closes, so it is executing for the whole sweep.
     let mut input = running.stdin.take().unwrap();
