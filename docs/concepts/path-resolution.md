@@ -62,7 +62,7 @@
 
 이 규칙으로 판정과 실행을 맞추는 값은 사용자 셸 설정(`general.shell`)이다. 아래 셸 경로는 아직 이 유틸을 거치지 않는다.
 
-- 대체 셸 탐지(`GeneralSettings::detect_bash`)의 `/etc/passwd` 로그인 셸과 `$SHELL` 후보는 그대로 쓴다. 상대 `$SHELL`이면 프로세스 cwd 기준으로 존재를 판정한다.
+- 대체 셸 탐지(`GeneralSettings::detect_bash`)의 `/etc/passwd` 로그인 셸과 `$SHELL` 후보는 그대로 쓴다. 상대 `$SHELL`이면 프로세스 cwd 기준으로 존재를 판정한다. 파일 이름이 로그인을 막는 표지(`nologin`·`false`)인 후보는 건너뛴다(`pick_detected_shell`).
 - 셸 설정이 비었고 대체 셸도 찾지 못하면 macOS·Linux의 PTY가 `$SHELL`(없으면 `/bin/sh`)을 그대로 넘긴다(`default_shell`).
 - 설정값을 해석하지 못했고(PATH에 없는 이름, 실행 폴더가 없는 상대 값, Windows에서 실행 폴더가 없거나 그 드라이브의 현재 폴더를 모르는 드라이브 상대·루트 상대 값 등) 판정이 `Missing`이고 대신할 셸도 없으면 설정 문자열을 그대로 넘기고, portable-pty가 자기 규칙으로 다시 찾는다.
 

@@ -366,6 +366,7 @@ impl GeneralSettings {
     }
 
     /// Windows는 Git Bash 후보, 다른 OS는 로그인 셸·SHELL·일반 셸 경로 순으로 찾는다.
+    /// 다른 OS에서 로그인을 막는 표지(`nologin`·`false`) 후보는 건너뛴다(`pick_detected_shell`).
     pub fn detect_bash() -> Option<String> {
         #[cfg(windows)]
         {
@@ -389,25 +390,12 @@ impl GeneralSettings {
         }
         #[cfg(not(windows))]
         {
-            // 1. Check /etc/passwd for the user's login shell (most authoritative after chsh)
-            if let Some(login_shell) = Self::login_shell_from_passwd()
-                && std::path::Path::new(&login_shell).exists()
-            {
-                return Some(login_shell);
-            }
-            // 2. Fall back to $SHELL env var
-            if let Ok(shell) = std::env::var("SHELL")
-                && std::path::Path::new(&shell).exists()
-            {
-                return Some(shell);
-            }
-            // 3. Common paths
-            for path in &["/bin/zsh", "/bin/bash", "/bin/sh"] {
-                if std::path::Path::new(path).exists() {
-                    return Some(path.to_string());
-                }
-            }
-            None
+            pick_detected_shell(
+                Self::login_shell_from_passwd(),
+                || std::env::var("SHELL").ok(),
+                &["/bin/zsh", "/bin/bash", "/bin/sh"],
+                |path| std::path::Path::new(path).exists(),
+            )
         }
     }
 
@@ -469,6 +457,39 @@ impl GeneralSettings {
     fn effective_shell_envs_in(&self, dir: Option<&std::path::Path>) -> Vec<(String, String)> {
         shell_envs_in(&self.shell, dir)
     }
+}
+
+/// 로그인을 막는 표지(`nologin`·`false`)는 셸이 아니다. 경로의 파일 이름만 본다.
+#[cfg(not(windows))]
+fn is_login_blocking_marker(path: &str) -> bool {
+    matches!(
+        std::path::Path::new(path)
+            .file_name()
+            .and_then(|name| name.to_str()),
+        Some("nologin" | "false")
+    )
+}
+
+/// 셸 탐지 순서: 로그인 셸 → `$SHELL` → `common` 경로. 표지이거나 `exists`가 거짓인 후보는 건너뛴다.
+/// `$SHELL`은 로그인 셸을 채택하지 못했을 때만 읽는다(`env_shell`).
+#[cfg(not(windows))]
+fn pick_detected_shell(
+    login: Option<String>,
+    env_shell: impl FnOnce() -> Option<String>,
+    common: &[&str],
+    exists: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let usable = |path: &str| !is_login_blocking_marker(path) && exists(path);
+    login
+        .filter(|path| usable(path))
+        .or_else(|| env_shell().filter(|path| usable(path)))
+        .or_else(|| {
+            common
+                .iter()
+                .copied()
+                .find(|path| usable(path))
+                .map(str::to_owned)
+        })
 }
 
 fn shell_envs_in(shell: &str, dir: Option<&std::path::Path>) -> Vec<(String, String)> {
@@ -1040,6 +1061,67 @@ mod tests {
                 std::path::Path::new(&detected)
             );
         }
+    }
+
+    /// 탐지는 로그인 셸 → `$SHELL` → 일반 경로 순으로 고르고, 표지·없는 후보는 건너뛴다.
+    /// 전역 passwd·`$SHELL`·파일 시스템을 읽지 않고 주입한 값만 쓴다.
+    #[cfg(not(windows))]
+    #[test]
+    fn detection_skips_login_blocking_markers_in_order() {
+        let all = |_: &str| true;
+        let common = ["/bin/zsh", "/bin/bash", "/bin/sh"];
+        let pick = |login: Option<&str>, env: Option<&str>, exists: &dyn Fn(&str) -> bool| {
+            super::pick_detected_shell(
+                login.map(str::to_owned),
+                || env.map(str::to_owned),
+                &common,
+                exists,
+            )
+        };
+        // 정상 로그인 셸이 가장 먼저다.
+        assert_eq!(
+            pick(Some("/usr/bin/fish"), Some("/bin/zsh"), &all).as_deref(),
+            Some("/usr/bin/fish")
+        );
+        // 표지 로그인 셸은 건너뛰고, 일반 경로보다 앞서 $SHELL을 쓴다.
+        assert_eq!(
+            pick(Some("/usr/sbin/nologin"), Some("/usr/local/bin/fish"), &all).as_deref(),
+            Some("/usr/local/bin/fish")
+        );
+        // $SHELL도 표지면 일반 경로로 간다.
+        assert_eq!(
+            pick(Some("/bin/false"), Some("/sbin/nologin"), &|p| p
+                != "/bin/zsh")
+            .as_deref(),
+            Some("/bin/bash")
+        );
+        // 없는 후보는 건너뛴다.
+        assert_eq!(
+            pick(Some("/opt/none/bash"), None, &|p| p == "/bin/sh").as_deref(),
+            Some("/bin/sh")
+        );
+        assert_eq!(
+            super::pick_detected_shell(Some("/usr/sbin/nologin".into()), || None, &[], all),
+            None
+        );
+    }
+
+    /// 로그인 셸을 채택하면 `$SHELL`을 읽지 않고, 채택하지 못하면 읽는다.
+    #[cfg(not(windows))]
+    #[test]
+    fn detection_reads_shell_env_only_after_the_login_shell_is_rejected() {
+        let reads = std::cell::Cell::new(0);
+        let env = || {
+            reads.set(reads.get() + 1);
+            Some("/usr/local/bin/fish".to_owned())
+        };
+        let picked = super::pick_detected_shell(Some("/bin/bash".into()), env, &[], |_: &str| true);
+        assert_eq!(picked.as_deref(), Some("/bin/bash"));
+        assert_eq!(reads.get(), 0);
+        let picked =
+            super::pick_detected_shell(Some("/usr/sbin/nologin".into()), env, &[], |_: &str| true);
+        assert_eq!(picked.as_deref(), Some("/usr/local/bin/fish"));
+        assert_eq!(reads.get(), 1);
     }
 
     /// 실행할 수 없는 경로(디렉터리)는 다른 셸로 대신하지 않고 설정값으로 실행해 원인과 함께 실패한다.
