@@ -96,7 +96,7 @@ pub(crate) enum ViewAction {
 pub(crate) struct ViewCtx<'a> {
     /// 현재 모달 View 가 활성 상태인지. true면 비모달 View 는 입력을 차단해야 한다.
     pub(crate) modal_active: bool,
-    /// 이 창에 연결된 engine. App의 engine registry가 창 ID로 찾아 넘긴다. 모달 View는 None이다.
+    /// 이 창에 연결된 engine. App이 engine registry의 창 루트에서 찾아 넘긴다. 모달 View는 None이다.
     pub(crate) engine: Option<crate::runtime::engine_read::EngineRead<'a>>,
 }
 

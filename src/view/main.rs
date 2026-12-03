@@ -677,7 +677,7 @@ impl MainView {
         self.state.window_drawn = !crate::gfx::gpu::edit_keys::frames_stopped(&self.base.winit);
     }
 
-    /// 창의 engine과 함께 창 이벤트를 처리한다. engine은 App registry가 창 ID로 찾아 넘긴다. 단계 순서는
+    /// 창의 engine과 함께 창 이벤트를 처리한다. engine은 App이 registry의 창 루트에서 찾아 넘긴다. 단계 순서는
     /// `crate::view::key_event::run_key_event` 하나가 정하고, 메인 창이 가진 단계는 `key_event_steps`에 있다.
     fn handle_engine_event(
         &mut self,

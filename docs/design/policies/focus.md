@@ -12,7 +12,7 @@ App
         └── Pane / Surface — View 내부 포커스
 ```
 
-각 MainView는 EngineRegistry의 binding으로 EngineSession을 가리킨다. Engine은 프로세스나 OS 창과 같은 뜻이 아니며 View 없이도 살아 있을 수 있다.
+각 MainView의 EngineSession은 EngineRegistry의 창 루트가 소유한다. Engine은 프로세스나 OS 창과 같은 뜻이 아니며 View 없이도 살아 있을 수 있다.
 
 ## Modal 포커스 차단
 

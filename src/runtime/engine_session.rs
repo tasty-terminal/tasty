@@ -23,7 +23,7 @@ impl EngineId {
     }
 }
 
-/// 엔진 수명 원본. 창 연결은 App registry에 있고 실행 자원은 이 객체와 함께 산다.
+/// 엔진 수명 원본. App registry의 루트(창·parked·pending·retiring) 하나가 소유하고 실행 자원은 이 객체와 함께 산다.
 /// observer/hook/task를 Terminal보다 먼저 정리한다. TaskScope drop은 task 취소가 아니다.
 pub(crate) struct EngineSession {
     pub(crate) id: EngineId,

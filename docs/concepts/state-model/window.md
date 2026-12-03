@@ -11,7 +11,7 @@ Window는 winit OS 창이고 View는 Tasty가 그 창에 두는 표현이다(1 V
 | View 공통 | `focused`, `dirty`, `repaint`, `modifiers`, `close_requested`, View incarnation `identity` | `ViewState`(`src/view/state.rs`) | 메모리 | `focused`·`modifiers`는 OS 이벤트 관측 | OS 이벤트, 렌더, 닫기 요청 |
 | 활성 모달 | 없음, 모달 하나 | `ViewRegistry.active_modal` | 메모리 | — | 모달 열기·닫기 |
 | 포커스 View | 없음, MainView 하나 | `ViewRegistry.focused_view_id` | 메모리 | OS 포커스 이벤트에서 파생 | OS 포커스, 창 등록·닫기 |
-| engine 관계 | 창에 묶임, parked, pending, retiring(`Discard`·`Preserve`·`Releasing`) | App의 `EngineRegistry`(`src/app/engine_registry.rs`) | 메모리. 레이아웃 슬롯은 journal에 있다 | — | 창 생성·닫기, 최소화, 회수 완료 |
+| engine 관계 | 창 루트, parked, pending, retiring(`Discard`·`Preserve`·`Releasing`) 루트, 회수 끝(unreturned) | App의 `EngineRegistry`(`src/app/engine_registry.rs`) | 메모리. 레이아웃 슬롯은 journal에 있다 | — | 창 생성·닫기, 최소화, 회수 완료 |
 | 전체화면 무대 | 없음, 무대 하나 | `MainViewState.fullscreen_stage`와 진입 전 OS 창 모드 기록(`MainView.stage_saved_window_mode`) | 메모리 | — | 로컬 사용자 |
 | busy·attention·점유 | N/A | — | — | — | 창에는 집계 표시가 없다. 창이 없는 engine의 busy·attention·원격 세션도 engine에 남는다 |
 

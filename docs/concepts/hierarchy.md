@@ -34,7 +34,7 @@ CoreState   도메인 트리 — headless 에서도 구성·동작
             └── Surface   최하위. 타입(Terminal/Markdown/…)을 가짐.
 ```
 
-GUI에서는 MainView와 EngineSession의 관계를 App의 EngineRegistry가 관리한다. MainView는 구조나 실행 자원을 직접 소유하지 않는다. 선택·viewport·편집 draft는 View에 남으며, EngineRead는 이를 바꾸거나 실행 자원을 제어하는 포트가 아니다. 창이 사라져도 parked 또는 retiring engine은 수명이 끝날 때까지 유지된다([multi-window](../architecture/multi-window.md#engine-registry와-parked--pty-생존)).
+GUI에서는 App의 EngineRegistry에서 MainView의 창 루트가 EngineSession을 소유한다. MainView는 구조나 실행 자원을 직접 소유하지 않는다. 선택·viewport·편집 draft는 View에 남으며, EngineRead는 이를 바꾸거나 실행 자원을 제어하는 포트가 아니다. 창이 사라져도 parked 또는 retiring engine은 수명이 끝날 때까지 유지된다([multi-window](../architecture/multi-window.md#engine-registry와-parked--pty-생존)).
 - **Workspace** — 도메인의 최상위 컨테이너. (GUI 에선) 한 MainView 가 여러 워크스페이스를 갖고 사이드바에서 전환한다.
 - **Pane** — 독립적인 탭 바를 가진 화면 영역. 위치는 **상위 레이아웃**으로 결정되고 탭 전환과 무관하게 고정된다. tmux/iTerm2 에 대응 개념이 없는 tasty 고유 설계.
 - **Tab** — Pane 안의 탭 하나. 내부에 Surface 들의 **하위 레이아웃**을 가진다. 탭 전환 시 하위 레이아웃 전체가 함께 전환된다.
