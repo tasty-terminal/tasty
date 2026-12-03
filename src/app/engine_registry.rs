@@ -335,12 +335,16 @@ impl EngineRegistry {
             .chain(unreturned)
     }
 
-    /// 모든 세션. 루트 순서(창 → parked → 임시 → retiring)다.
+    /// 모든 세션. engine id 발급 순서다. 세션이 루트 사이를 옮겨도 순서는 바뀌지 않는다.
     pub(crate) fn all_sessions(&self) -> impl Iterator<Item = &EngineSession> {
-        self.roots().filter_map(|(_, session)| session)
+        let mut sessions: Vec<&EngineSession> =
+            self.roots().filter_map(|(_, session)| session).collect();
+        sessions.sort_unstable_by_key(|session| session.id);
+        sessions.into_iter()
     }
 
     /// Publication borrows every live, parked and opening owner as one application batch.
+    /// 순서는 [`Self::all_sessions`]와 같다.
     pub(crate) fn all_sessions_mut(&mut self) -> impl Iterator<Item = &mut EngineSession> {
         let Self {
             windows,
@@ -349,12 +353,15 @@ impl EngineRegistry {
             retiring,
             ..
         } = self;
-        windows
+        let mut sessions: Vec<&mut EngineSession> = windows
             .values_mut()
             .map(|root| &mut *root.session)
             .chain(parked.iter_mut().map(|root| &mut *root.session))
             .chain(pending.as_deref_mut())
             .chain(retiring.values_mut().map(|root| &mut *root.session))
+            .collect();
+        sessions.sort_unstable_by_key(|session| session.id);
+        sessions.into_iter()
     }
 
     pub(crate) fn journal_binding(
@@ -814,6 +821,25 @@ mod tests {
             assert_every_engine_under_one_root(reg, step);
             assert_every_workspace_path_ends_at_its_root(reg, step);
         });
+    }
+
+    /// 세션 순회 순서는 engine id 발급 순서이고, 세션이 루트 사이를 옮겨도 바뀌지 않는다.
+    #[test]
+    fn all_sessions_keep_issue_order_across_transitions() {
+        walk_transitions(|reg, step| {
+            let ids: Vec<EngineId> = reg.session_ids().collect();
+            let mut sorted = ids.clone();
+            sorted.sort_unstable();
+            assert_eq!(ids, sorted, "{step}");
+        });
+        let mut reg = EngineRegistry::default();
+        let a = open_window(&mut reg, wid(1), test_engine(Some(1)).1);
+        let b = open_window(&mut reg, wid(2), test_engine(Some(2)).1);
+        reg.park(wid(1), test_engine(None).0);
+        let shared: Vec<EngineId> = reg.session_ids().collect();
+        let exclusive: Vec<EngineId> = reg.all_sessions_mut().map(|s| s.id).collect();
+        assert_eq!(shared, [a, b], "보관해도 a가 먼저다");
+        assert_eq!(exclusive, shared);
     }
 
     #[test]

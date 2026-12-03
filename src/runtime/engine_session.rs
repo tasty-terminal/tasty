@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::core::CoreState;
 
 /// 프로세스 안에서만 쓰는 engine 번호. 창 ID·레이아웃 슬롯·IPC ID와 별개이며 저장하지 않는다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct EngineId(u32);
 
 impl EngineId {
