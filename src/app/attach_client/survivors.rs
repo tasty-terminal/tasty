@@ -1,6 +1,8 @@
 //! Preserve mirror IDs and runtime instances while applying server descriptor kinds.
 
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod tests;
 
 use super::documents::DocumentMirror;
