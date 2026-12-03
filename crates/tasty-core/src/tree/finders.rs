@@ -7,7 +7,7 @@ impl CoreState {
     pub fn find_surface_by_id(&self, surface_id: u32) -> Option<&tasty_model::SurfaceDescriptor> {
         let rep = self.index().surfaces.get(&surface_id)?;
         let pane = self
-            .workspace_in(rep.slot)
+            .workspace_of_node(rep.node)?
             .pane_layout()
             .find_pane(rep.pane)?;
         pane.tabs
@@ -34,7 +34,9 @@ impl CoreState {
 
     pub fn find_pane_by_id(&self, pane_id: u32) -> Option<&tasty_model::Pane> {
         let rep = self.index().panes.get(&pane_id)?;
-        self.workspace_in(rep.slot).pane_layout().find_pane(pane_id)
+        self.workspace_of_node(rep.node)?
+            .pane_layout()
+            .find_pane(pane_id)
     }
 
     pub fn find_pane_for_tab(&self, tab_id: u32) -> Option<u32> {
@@ -83,7 +85,7 @@ impl CoreState {
         presentation: &dyn tasty_model::StructurePresentation,
     ) -> Option<SurfaceDisplayPath> {
         let rep = self.index().surfaces.get(&surface_id)?;
-        let workspace = self.workspace_in(rep.slot);
+        let workspace = self.workspace_of_node(rep.node)?;
         let tab = workspace
             .pane_layout()
             .find_pane(rep.pane)?

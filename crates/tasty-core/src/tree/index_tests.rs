@@ -143,6 +143,8 @@ struct RefTree {
     /// 실제 노드 → 부모. 순회 순서대로 담는다.
     nodes: Vec<(TreeNodeId, Option<TreeNodeId>)>,
     depth: HashMap<TreeNodeId, usize>,
+    /// 실제 노드 → 그 노드가 든 workspace의 저장 위치.
+    slots: HashMap<TreeNodeId, WorkspaceSlot>,
     counts: [HashMap<u32, u32>; 4],
 }
 
@@ -207,10 +209,14 @@ impl RefTree {
 
 fn ref_tree(core: &CoreState) -> RefTree {
     let mut tree = RefTree::default();
-    for (_, workspace) in stored(core) {
+    for (slot, workspace) in stored(core) {
+        let first = tree.nodes.len();
         let w = TreeNodeId::Workspace(tree.occ(0, workspace.id));
         tree.push(w, None);
         tree.panes(workspace.pane_layout(), w);
+        let added: Vec<TreeNodeId> = tree.nodes[first..].iter().map(|(n, _)| *n).collect();
+        tree.slots
+            .extend(added.into_iter().map(|node| (node, slot)));
     }
     tree
 }
@@ -395,11 +401,23 @@ fn assert_tree_ids_and_parents(core: &CoreState, context: &str) {
         structural_node_count(core),
         "{context}: id 없는 노드가 있다"
     );
+    let workspaces: HashMap<WorkspaceSlot, &Workspace> = stored(core).into_iter().collect();
     for (node, parent) in &reference.nodes {
         assert_eq!(
             core.parent_of(*node),
             *parent,
             "{context}: parent_of({node:?})"
+        );
+        let slot = reference.slots[node];
+        assert_eq!(
+            core.index().slot_of(*node),
+            Some(slot),
+            "{context}: slot_of({node:?})"
+        );
+        assert!(
+            core.workspace_of_node(*node)
+                .is_some_and(|found| std::ptr::eq(found, workspaces[&slot])),
+            "{context}: workspace_of_node({node:?})"
         );
         let path = core.path_to_root(*node).expect("트리의 노드");
         assert!(
@@ -838,6 +856,12 @@ fn duplicate_ids_keep_the_full_scan_answers_and_their_own_parents() {
         Some(hidden)
     );
     assert_eq!(core.find_pane_by_id(71).map(|p| p.id), None);
+    // 숨은 객체 아래 노드도 위치 색인으로 자기 workspace 객체에 닿는다.
+    let found = core
+        .workspace_of_node(TreeNodeId::Pane(NodeOcc { id: 71, nth: 0 }))
+        .expect("숨은 객체의 pane");
+    assert!(found.pane_layout().find_pane(71).is_some());
+    assert_eq!(core.index().slot_of(hidden), Some(WorkspaceSlot::Mirror(1)));
 }
 
 #[test]
