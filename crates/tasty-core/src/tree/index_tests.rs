@@ -440,7 +440,7 @@ fn assert_tree_ids_and_parents(core: &CoreState, context: &str) {
 
 // ---- 무작위 구조 ----
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 impl Rng {
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
@@ -448,7 +448,7 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         if n == 0 {
             0
         } else {
@@ -646,7 +646,7 @@ fn random_step(core: &mut CoreState, rng: &mut Rng, ids: &mut Ids, closed: &mut 
     }
 }
 
-fn random_core(seed: u64, steps: usize, mut check: impl FnMut(&mut CoreState, usize)) {
+pub(super) fn random_core(seed: u64, steps: usize, mut check: impl FnMut(&mut CoreState, usize)) {
     let mut core = CoreState::new_base();
     let mut ids = Ids(0);
     let mut rng = Rng(seed);
@@ -658,7 +658,7 @@ fn random_core(seed: u64, steps: usize, mut check: impl FnMut(&mut CoreState, us
     }
 }
 
-const SEEDS: [u64; 4] = [0x9E37_79B9_7F4A_7C15, 7, 0xDEAD_BEEF, 12_345];
+pub(super) const SEEDS: [u64; 4] = [0x9E37_79B9_7F4A_7C15, 7, 0xDEAD_BEEF, 12_345];
 
 #[test]
 fn random_structure_gives_every_node_one_unique_id() {
