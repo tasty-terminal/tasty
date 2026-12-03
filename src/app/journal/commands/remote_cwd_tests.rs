@@ -80,7 +80,7 @@ fn fixture() -> Fixture {
             terminal.set_cached_cwd(root.clone());
             session.runtime.terminals.insert(id, terminal, None);
         } else {
-            session.runtime.surfaces.insert(
+            session.install_surface_object(
                 id,
                 Box::new(crate::model::ExplorerPanel::new(id, root.clone())),
             );
@@ -496,7 +496,7 @@ fn window_engine(
     let cwd = dir.join(format!("t{terminal}"));
     std::fs::create_dir(&root).expect("explorer root");
     std::fs::create_dir(&cwd).expect("terminal cwd");
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         explorer,
         Box::new(crate::model::ExplorerPanel::new(explorer, root)),
     );

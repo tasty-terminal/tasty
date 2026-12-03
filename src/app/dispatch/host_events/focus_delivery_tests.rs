@@ -77,7 +77,7 @@ fn deliver(
 fn subscribers_receive_unfocused_and_focused_around_a_popup() {
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         201,
         Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
             201,

@@ -242,7 +242,7 @@ mod tests {
         ]);
         let (_state, mut session) = crate::state::tests::test_state_from_model(model);
         for id in [ALONE, SPLIT, SPLIT_PEER] {
-            session.runtime.surfaces.insert(id, placeholder(id));
+            session.install_surface_object(id, placeholder(id));
         }
         let engine = session.borrow_mut();
         let response = super::handle_surface_list(&engine.as_ref(), serde_json::json!(1));
@@ -324,9 +324,9 @@ mod tests {
             },
         ]);
         let (_state, mut session) = crate::state::tests::test_state_from_model(model);
-        session.runtime.surfaces.insert(ALONE, plugin_wait(ALONE));
-        session.runtime.surfaces.insert(SPLIT, plugin_wait(SPLIT));
-        session.runtime.surfaces.insert(
+        session.install_surface_object(ALONE, plugin_wait(ALONE));
+        session.install_surface_object(SPLIT, plugin_wait(SPLIT));
+        session.install_surface_object(
             SPLIT_PEER,
             Box::new(crate::model::EmptySurface::new(SPLIT_PEER)),
         );

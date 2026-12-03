@@ -60,7 +60,7 @@ fn two_explorer_panes() -> (
     let a = crate::test_support::abs_path("struct/a");
     let b = crate::test_support::abs_path("struct/b");
     for (id, root) in [(101, &a), (201, &b)] {
-        session.runtime.surfaces.insert(
+        session.install_surface_object(
             id,
             Box::new(crate::model::ExplorerPanel::new(id, root.clone())),
         );
@@ -236,7 +236,7 @@ fn explorer_tabs() -> (MainViewState, EngineSession) {
         crate::state::tests::test_model(explorer_tabs_events()),
     );
     for (id, root) in [(101, "tabs/a"), (102, "tabs/b"), (201, "tabs/c")] {
-        session.runtime.surfaces.insert(
+        session.install_surface_object(
             id,
             Box::new(crate::model::ExplorerPanel::new(
                 id,
@@ -251,7 +251,7 @@ fn explorer_tabs() -> (MainViewState, EngineSession) {
 
 /// 입력 뒤 원본 surface 의 cwd 를 새 루트로 바꾼다.
 fn change_source_cwd(session: &mut EngineSession, source: u32) {
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         source,
         Box::new(crate::model::ExplorerPanel::new(
             source,
@@ -278,7 +278,7 @@ fn close_tab(session: &mut EngineSession, tab: u32) {
     )
     .expect("apply");
     // 실제 닫기는 탭을 모델에서 빼고 그 surface 의 런타임 객체를 거둔다.
-    session.runtime.surfaces.remove(&tab);
+    session.take_surface_object(tab);
     assert!(!session.read().has_surface(tab));
 }
 

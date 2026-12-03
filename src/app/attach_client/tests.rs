@@ -271,7 +271,7 @@ pub(super) fn parked_with_mirror(ws_id: u32, local_surface: u32) -> Vec<ParkedEn
     mirror_ws.mirror = true;
     let mut engine = parked[1].session.borrow_mut();
     engine.push_mirror_workspace(mirror_ws);
-    engine.runtime.surfaces.insert(
+    engine.install_surface_object(
         local_surface,
         Box::new(crate::model::TerminalSurface { id: local_surface }),
     );

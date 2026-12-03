@@ -77,7 +77,7 @@ fn moves_are_rebuilt_in_order_from_the_entries_and_the_shown_value() {
 fn scene() -> (RequestContext, EngineSession) {
     crate::i18n::init("en");
     let (state, mut session) = crate::state::tests::two_pane_fixture();
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         201,
         Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
             201,
@@ -218,7 +218,7 @@ fn a_popup_bound_for_one_key_does_not_unfocus_the_surface() {
 #[test]
 fn plugin_surfaces_are_the_mesh_and_webview_surfaces() {
     let (_state, mut session) = scene();
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         101,
         Box::new(crate::plugin_bridge::remote_surface::RemoteSurface::new(
             101,
@@ -248,7 +248,7 @@ fn a_terminal_turned_into_a_webview_after_it_was_shown_gets_no_unfocused() {
 
     open_focused_popup(&mut state);
     show(&mut state, &mut session);
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         201,
         Box::new(crate::plugin_bridge::remote_surface::RemoteSurface::new(
             201,
@@ -274,10 +274,7 @@ fn a_plugin_surface_turned_into_a_terminal_after_it_was_shown_still_gets_unfocus
 
     open_focused_popup(&mut state);
     show(&mut state, &mut session);
-    assert!(
-        session.runtime.surfaces.remove(&201).is_some(),
-        "now a terminal"
-    );
+    assert!(session.take_surface_object(201).is_some(), "now a terminal");
     assert_eq!(
         poll(&mut state, &mut session),
         vec![Ev::Unfocused(201, None)],
@@ -292,7 +289,7 @@ fn a_plugin_surface_turned_into_a_terminal_after_it_was_shown_still_gets_unfocus
 fn a_plugin_surface_closed_before_the_poll_gets_no_unfocused() {
     crate::i18n::init("en");
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         101,
         Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
             101,
@@ -324,7 +321,7 @@ fn a_plugin_surface_closed_before_the_poll_gets_no_unfocused() {
         &mut retired,
     )
     .expect("the tab closes");
-    session.runtime.surfaces.remove(&101);
+    session.take_surface_object(101);
     assert!(!session.borrow_mut().core.has_surface(101), "closed");
     assert_eq!(
         poll(&mut state, &mut session),

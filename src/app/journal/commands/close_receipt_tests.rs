@@ -46,7 +46,7 @@ fn entering_the_receipt_wait_applies_the_remote_retirement_before_observation_re
             handles: remote.handles(),
         })
         .unwrap();
-    session.runtime.surfaces.insert(surface, Box::new(remote));
+    session.install_surface_object(surface, Box::new(remote));
     plugins.pump(Instant::now());
     assert_eq!(stub.drain_invokes().len(), 1, "the create was published");
 

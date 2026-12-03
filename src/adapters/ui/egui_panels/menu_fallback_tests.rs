@@ -94,9 +94,7 @@ fn set_state(state: &mut RequestContext, sid: u32, load: LoadState) {
 
 fn panel_mut(session: &mut EngineSession, sid: u32) -> &mut ExplorerPanel {
     session
-        .runtime
-        .surfaces
-        .get_mut(&sid)
+        .surface_object_mut(sid)
         .expect("탐색기 surface")
         .as_any_mut()
         .downcast_mut::<ExplorerPanel>()

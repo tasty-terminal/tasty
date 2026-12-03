@@ -1405,7 +1405,7 @@ fn a_popup_shown_over_the_window_and_its_child_light_nothing() {
     let selected = state
         .focused_surface_id(&session.core_state)
         .expect("a selected surface");
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         selected,
         Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
             selected,
@@ -1859,7 +1859,7 @@ fn a_popup_shown_over_the_window_takes_the_points_of_the_open_popup_below() {
     let selected = state
         .focused_surface_id(&session.core_state)
         .expect("a selected surface");
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         selected,
         Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
             selected,

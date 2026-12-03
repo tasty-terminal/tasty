@@ -193,10 +193,7 @@ fn state_fixture(
     for (&id, surface) in &model.surfaces {
         match surface.kind.as_str() {
             "terminal" => {
-                engine
-                    .runtime
-                    .surfaces
-                    .insert(id, Box::new(crate::model::TerminalSurface { id }));
+                engine.install_surface_object(id, Box::new(crate::model::TerminalSurface { id }));
                 engine.runtime.terminals.insert(
                     id,
                     tasty_terminal::Terminal::new_detached(80, 24),
@@ -204,10 +201,7 @@ fn state_fixture(
                 );
             }
             "empty" => {
-                engine
-                    .runtime
-                    .surfaces
-                    .insert(id, Box::new(crate::model::EmptySurface::new(id)));
+                engine.install_surface_object(id, Box::new(crate::model::EmptySurface::new(id)));
             }
             _ => {} // Kind-specific test values are installed explicitly by their fixture owner.
         }
@@ -302,10 +296,7 @@ pub(crate) fn add_mirror_test_workspace(
         crate::model::Workspace::new_with_terminal_marker(id, "Mirror".into(), id, id, id);
     workspace.mirror = true;
     engine.core.push_mirror_workspace(workspace);
-    engine
-        .runtime
-        .surfaces
-        .insert(id, Box::new(crate::model::TerminalSurface { id }));
+    engine.install_surface_object(id, Box::new(crate::model::TerminalSurface { id }));
     engine
         .runtime
         .terminals
@@ -623,7 +614,7 @@ pub(crate) fn explorer_fixture(
         session.core_state.push_mirror_workspace(workspace);
     }
     let root = crate::test_support::abs_path("remote/proj");
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         id,
         Box::new(crate::model::ExplorerPanel::new(id, root.clone())),
     );
@@ -686,14 +677,14 @@ fn owner_kind_tab_takes_the_owner_cwd_not_the_focused_one() {
         crate::test_support::abs_path("focused/root"),
         crate::test_support::abs_path("owner/root"),
     );
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         focused,
         Box::new(crate::model::ExplorerPanel::new(
             focused,
             focused_root.clone(),
         )),
     );
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         owner,
         Box::new(crate::model::ExplorerPanel::new(owner, owner_root.clone())),
     );

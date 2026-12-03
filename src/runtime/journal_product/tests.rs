@@ -830,10 +830,6 @@ fn committed_installation_preserves_initial_observations_and_defers_command_comp
     let Completion::Publish { batch, before, .. } = receive(&worker) else {
         panic!("completion publication")
     };
-    engine
-        .runtime
-        .surfaces
-        .insert(sid, prepared.into_leaf(&installed).unwrap().surface);
     projection::apply(
         engine.core,
         &before[&binding.stream],
@@ -844,6 +840,7 @@ fn committed_installation_preserves_initial_observations_and_defers_command_comp
         &mut retired,
     )
     .unwrap();
+    engine.install_surface_object(sid, prepared.into_leaf(&installed).unwrap().surface);
     worker.acknowledge(batch.batch_id, Ok(())).unwrap();
     finished(&worker, 5).unwrap();
     submit(&worker, 6, Work::Admit(header("install")));
@@ -1051,10 +1048,7 @@ fn complete_conversion_and_reap(
     let Completion::Publish { batch, before, .. } = receive(worker) else {
         panic!("completion")
     };
-    engine
-        .runtime
-        .surfaces
-        .insert(sid, candidate.into_leaf(&installed).unwrap().surface);
+    engine.install_surface_object(sid, candidate.into_leaf(&installed).unwrap().surface);
     projection::apply(
         engine.core,
         &before[&binding.stream],

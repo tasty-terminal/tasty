@@ -75,9 +75,7 @@ mod tests {
 
     fn panel(session: &mut EngineSession, sid: u32) -> &ExplorerPanel {
         session
-            .runtime
-            .surfaces
-            .get_mut(&sid)
+            .surface_object_mut(sid)
             .and_then(|surface| surface.as_any_mut().downcast_mut::<ExplorerPanel>())
             .expect("explorer panel")
     }

@@ -350,11 +350,8 @@ fn park_the_rows_with_a_delta_waiting_for_ids(
         .park(winit::window::WindowId::from(u64::MAX - 2), state)
         .expect("the rows' window is parked");
     {
-        let (_, parked) = app.engines.parked_session_mut(engine).unwrap();
-        parked
-            .runtime
-            .surfaces
-            .insert(9_003, Box::new(crate::model::TerminalSurface { id: 9_003 }));
+        let (_, mut parked) = app.engines.parked_session_mut(engine).unwrap();
+        parked.install_surface_object(9_003, Box::new(crate::model::TerminalSurface { id: 9_003 }));
         parked.runtime.terminals.insert(
             9_003,
             tasty_terminal::Terminal::new_detached(80, 24),
@@ -421,7 +418,7 @@ fn assert_the_stop_waits_one_round_for_the_ids(
     let before: std::collections::HashSet<u32> = {
         let (_, parked) = app.engines.parked_session_mut(engine).unwrap();
         crate::app::attach_client::tests::supply_ids(&parked);
-        parked.runtime.surfaces.keys().copied().collect()
+        parked.surface_object_ids().into_iter().collect()
     };
     assert!(before.contains(&9_003));
     app.apply_attach_client_output();
@@ -445,7 +442,7 @@ fn assert_the_stop_waits_one_round_for_the_ids(
     {
         let (_, parked) = app.engines.parked_session_mut(engine).unwrap();
         assert!(
-            parked.runtime.surfaces.contains_key(&local),
+            parked.has_surface_object(local),
             "the delta created surface {local} in the parked engine"
         );
     }

@@ -79,7 +79,7 @@ mod tests {
                     },
                 },
             ]));
-        owner.runtime.surfaces.insert(
+        owner.install_surface_object(
             1,
             Box::new(crate::runtime::egui_mesh_surface::EguiMeshSurface::new(
                 1,

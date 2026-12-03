@@ -434,7 +434,7 @@ mod tests {
             st.on_load_finished();
             st.update_banner();
         });
-        session.runtime.surfaces.insert(1, Box::new(remote));
+        session.install_surface_object(1, Box::new(remote));
         (state, session, 1)
     }
 
@@ -443,9 +443,7 @@ mod tests {
         sid: u32,
     ) -> bool {
         session
-            .runtime
-            .surfaces
-            .get(&sid)
+            .surface_object(sid)
             .and_then(|s| {
                 s.as_any()
                     .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()

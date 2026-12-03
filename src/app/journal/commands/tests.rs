@@ -1175,7 +1175,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
         dir
     };
     let explorer = |session: &EngineSession, sid: u32| {
-        let surface = session.runtime.surfaces.get(&sid).expect("surface exists");
+        let surface = session.surface_object(sid).expect("surface exists");
         let ex = surface
             .as_any()
             .downcast_ref::<crate::model::ExplorerPanel>()

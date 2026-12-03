@@ -462,7 +462,7 @@ mod action_tests {
             .focused_surface_id(&session.read())
             .expect("focused surface");
         let plugin = "com.example.viewer";
-        session.runtime.surfaces.insert(
+        session.install_surface_object(
             anchor,
             Box::new(crate::plugin_bridge::remote_surface::RemoteSurface::new(
                 anchor,

@@ -61,7 +61,7 @@ impl Host {
             ),
         );
         surface.set_webview_url(Some(url.into()), None, true);
-        session.runtime.surfaces.insert(1, Box::new(surface));
+        session.install_surface_object_in_new_leaf(1, Box::new(surface));
         session
             .live
             .occupancy
@@ -366,9 +366,7 @@ fn queued_positive_response_loses_actual_grant_membership_or_source_before_write
         let session = host.session.as_mut().unwrap();
         if mode == 0 {
             session
-                .runtime
-                .surfaces
-                .get(&1)
+                .surface_object(1)
                 .unwrap()
                 .as_any()
                 .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()

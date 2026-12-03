@@ -356,7 +356,7 @@ mod tests {
                 .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
                 .unwrap();
             remote.cache_snapshot(params.clone());
-            session.runtime.surfaces.insert(id, surface);
+            session.install_surface_object(id, surface);
         }
         let captured = super::capture_selected(&session, None, false).expect("capture");
         let decoded = |id: u32| {

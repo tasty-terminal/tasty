@@ -22,8 +22,8 @@ fn divider_commit_publishes_once_and_stale_revision_rejects_unchanged_leaf_targe
         crate::model::SurfaceLayout::Split { node_id, .. } => *node_id,
         _ => panic!("split"),
     };
-    let instance = session.runtime.surfaces.get(&surfaces[0]).unwrap().as_ref()
-        as *const dyn crate::model::Surface as *const ();
+    let instance = session.surface_object(surfaces[0]).unwrap() as *const dyn crate::model::Surface
+        as *const ();
     let revision = session.core_state.committed_structure_revision().unwrap();
     journal
         .admit_divider(
@@ -135,8 +135,8 @@ fn divider_commit_publishes_once_and_stale_revision_rejects_unchanged_leaf_targe
     );
     assert_eq!(
         instance,
-        session.runtime.surfaces.get(&surfaces[0]).unwrap().as_ref()
-            as *const dyn crate::model::Surface as *const ()
+        session.surface_object(surfaces[0]).unwrap() as *const dyn crate::model::Surface
+            as *const ()
     );
 }
 

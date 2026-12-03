@@ -176,7 +176,7 @@ mod tests {
             (2..markdown_count + 2).collect()
         };
         for sid in ids {
-            owner.runtime.surfaces.insert(
+            owner.install_surface_object(
                 sid,
                 Box::new(
                     crate::plugin_bridge::remote_surface::RemoteSurface::new(
@@ -242,9 +242,7 @@ mod tests {
         sid: u32,
     ) -> &'a crate::plugin_bridge::remote_surface::RemoteSurface {
         engine
-            .runtime
-            .surfaces
-            .get(&sid)
+            .surface_object(sid)
             .and_then(|s| {
                 s.as_any()
                     .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()

@@ -293,7 +293,7 @@ fn webview_tab(
         },
     ]);
     let (state, mut session) = crate::state::tests::test_state_from_model(model);
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         1,
         Box::new(
             crate::plugin_bridge::remote_surface::RemoteSurface::new(
@@ -822,7 +822,7 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
     }
     let (mut state, mut session) =
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         1,
         Box::new(crate::plugin_bridge::remote_surface::RemoteSurface::new(
             1,

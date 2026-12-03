@@ -377,9 +377,7 @@ fn successor_does_not_cross_source_grant_or_registration_retirement() {
             host.session
                 .as_ref()
                 .unwrap()
-                .runtime
-                .surfaces
-                .get(&1)
+                .surface_object(1)
                 .unwrap()
                 .as_any()
                 .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()

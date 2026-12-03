@@ -292,7 +292,7 @@ struct Attempt {
 }
 
 fn install_source(engine: &mut crate::runtime::engine_access::EngineMut<'_>, sid: u32) {
-    engine.runtime.surfaces.insert(
+    engine.install_surface_object(
         sid,
         Box::new(
             crate::plugin_bridge::remote_surface::RemoteSurface::new(
@@ -335,9 +335,7 @@ impl Attempt {
         sid: u32,
     ) {
         let remote = engine
-            .runtime
-            .surfaces
-            .get(&sid)
+            .surface_object(sid)
             .unwrap()
             .as_any()
             .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
@@ -761,9 +759,7 @@ impl PassivePicker {
     fn prove_as(&mut self, plugin_id: &str) {
         let engine = self.engine_session.borrow_mut();
         let remote = engine
-            .runtime
-            .surfaces
-            .get(&self.sid)
+            .surface_object(self.sid)
             .unwrap()
             .as_any()
             .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()

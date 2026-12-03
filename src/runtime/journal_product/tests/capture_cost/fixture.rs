@@ -181,9 +181,7 @@ pub(super) fn lazy_control(
     saved: &tasty_core::Surface,
 ) {
     let old = session
-        .runtime
-        .surfaces
-        .insert(
+        .put_surface_object(
             sid,
             Box::new(crate::runtime::surface_restorer::JournalPlaceholder {
                 id: sid,
@@ -196,9 +194,11 @@ pub(super) fn lazy_control(
                 recovery_blocked: false,
             }),
         )
-        .unwrap();
+        .ok()
+        .flatten()
+        .expect("the placeholder displaces the surface object");
     assert!(surface_capture::capture(session).unwrap().is_empty());
-    session.runtime.surfaces.insert(sid, old);
+    session.install_surface_object(sid, old);
 }
 pub(super) fn sql(home: &Path) -> rusqlite::Connection {
     rusqlite::Connection::open_with_flags(

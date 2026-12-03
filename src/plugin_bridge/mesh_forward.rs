@@ -217,8 +217,8 @@ mod tests {
             },
         ]);
         let (_, mut engine_session) = crate::state::tests::test_state_from_model(model);
-        let engine = engine_session.borrow_mut();
-        engine.runtime.surfaces.insert(
+        let mut engine = engine_session.borrow_mut();
+        engine.install_surface_object(
             surface_id,
             Box::new(EguiMeshSurface::new(
                 surface_id,

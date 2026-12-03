@@ -281,9 +281,7 @@ fn selected_terminal_restores_capture_while_other_tabs_remain_resource_free() {
         assert!(session.runtime.terminals.get(sid).is_none());
         assert!(
             session
-                .runtime
-                .surfaces
-                .get(&sid)
+                .surface_object(sid)
                 .unwrap()
                 .as_any()
                 .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
@@ -386,9 +384,7 @@ fn large_generic_capture_waits_for_registration_and_reaches_restore_factory_unch
     );
     assert!(
         session
-            .runtime
-            .surfaces
-            .get(&sid)
+            .surface_object(sid)
             .unwrap()
             .as_any()
             .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
@@ -646,7 +642,7 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
         )
         .unwrap();
     let placeholder = |session: &EngineSession| {
-        let surface = session.runtime.surfaces.get(&sid).unwrap();
+        let surface = session.surface_object(sid).unwrap();
         let placeholder = surface
             .as_any()
             .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()

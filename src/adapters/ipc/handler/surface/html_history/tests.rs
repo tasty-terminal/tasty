@@ -100,17 +100,14 @@ fn rejects_a_missing_surface_a_non_html_surface_and_no_target() {
 #[test]
 fn rejects_a_mirror_placeholder_without_forwarding() {
     let (mut state, mut engine_session) = crate::state::tests::test_mirror_state();
-    let engine = engine_session.borrow_mut();
+    let mut engine = engine_session.borrow_mut();
     let sid = *state
         .active_workspace(&engine)
         .all_surface_ids()
         .first()
         .expect("fixture surface");
     assert!(engine.is_mirror_surface(sid));
-    engine
-        .runtime
-        .surfaces
-        .insert(sid, Box::new(crate::model::EmptySurface::new(sid)));
+    engine.install_surface_object(sid, Box::new(crate::model::EmptySurface::new(sid)));
     assert_eq!(
         engine.find_surface_by_id(sid).map(|s| s.kind()),
         Some("empty")
@@ -138,13 +135,13 @@ fn navigation_follows_the_address_band_and_scripts_follow_the_gate() {
     use crate::plugin_bridge::remote_surface::RemoteSurface;
     use crate::runtime::surface_registry::KindCapabilities;
     let (mut state, mut engine_session, _) = state_with_html_tab();
-    let engine = engine_session.borrow_mut();
+    let mut engine = engine_session.borrow_mut();
     let surface = RemoteSurface::new(5, "my-web", "com.example.web".into(), "web".into())
         .with_capabilities(KindCapabilities {
             address_band: true,
             ..KindCapabilities::default()
         });
-    engine.runtime.surfaces.insert(5, Box::new(surface));
+    engine.install_surface_object_in_new_leaf(5, Box::new(surface));
     let params = json!({ "surface_id": 5 });
     assert!(
         handle_html_nav(&engine.as_ref(), json!(1), &params)

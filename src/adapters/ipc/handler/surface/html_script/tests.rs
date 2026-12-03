@@ -46,7 +46,7 @@ pub(in crate::adapters::ipc::handler::surface) fn state_with_html_tab() -> (
     ]);
     let (state, mut owner) = crate::state::tests::test_state_from_model(model);
     for (sid, kind) in [(1, "html"), (2, "markdown")] {
-        owner.runtime.surfaces.insert(
+        owner.install_surface_object(
             sid,
             Box::new(
                 RemoteSurface::new(sid, kind, format!("com.tasty.{kind}"), kind.into())
@@ -74,9 +74,7 @@ pub(in crate::adapters::ipc::handler::surface) fn html_surface<'a>(
     sid: u32,
 ) -> &'a RemoteSurface {
     engine
-        .runtime
-        .surfaces
-        .get(&sid)
+        .surface_object(sid)
         .and_then(|s| s.as_any().downcast_ref::<RemoteSurface>())
         .expect("html remote surface")
 }
@@ -297,14 +295,14 @@ fn an_unchanged_nav_info_does_not_report_a_change() {
 fn the_script_gate_follows_the_declaration_not_the_kind_name() {
     use crate::runtime::surface_registry::KindCapabilities;
     let (_state, mut engine_session, _) = state_with_html_tab();
-    let engine = engine_session.borrow_mut();
+    let mut engine = engine_session.borrow_mut();
     for (sid, script_gate) in [(3, true), (4, false)] {
         let surface = RemoteSurface::new(sid, "my-html", "com.example.web".into(), "web".into())
             .with_capabilities(KindCapabilities {
                 script_gate,
                 ..KindCapabilities::default()
             });
-        engine.runtime.surfaces.insert(sid, Box::new(surface));
+        engine.install_surface_object_in_new_leaf(sid, Box::new(surface));
     }
     assert!(html_script_of(&engine, 3).error.is_none(), "declared");
     assert!(html_script_of(&engine, 4).error.is_some(), "not declared");

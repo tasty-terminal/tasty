@@ -918,11 +918,11 @@ mod mesh_descriptor_display_name_tests {
             Some("/docs/README.md".to_string()),
         ));
         let descriptor = crate::model::SurfaceDescriptor::new(100, kind);
-        engine.runtime.surfaces.insert(100, surface);
         let pane = crate::model::Pane::new_with_surface(1, 1, display_name.to_string(), descriptor);
         let mut ws = crate::model::Workspace::new_with_pane(1, "ws".to_string(), pane);
         ws.mirror = true;
         engine.push_mirror_workspace(ws);
+        engine.install_surface_object(100, surface);
         let idx = engine.workspaces().len() - 1;
         (engine_session, idx)
     }

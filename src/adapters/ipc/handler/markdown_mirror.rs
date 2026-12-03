@@ -88,7 +88,7 @@ mod tests {
             mirror_content,
             ..KindCapabilities::default()
         });
-        engine.runtime.surfaces.insert(id, Box::new(surface));
+        engine.install_surface_object_in_new_leaf(id, Box::new(surface));
     }
 
     #[test]

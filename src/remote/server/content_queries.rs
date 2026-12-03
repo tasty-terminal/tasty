@@ -670,7 +670,7 @@ mod content_request_tests {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
         let mut session =
             crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
-        let engine = session.borrow_mut();
+        let mut engine = session.borrow_mut();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.txt");
         std::fs::write(&file, "body").unwrap();
@@ -693,7 +693,7 @@ mod content_request_tests {
                 .unwrap()
                 .publish()
                 .unwrap();
-            engine.runtime.surfaces.insert(sid, surface);
+            engine.install_surface_object_in_new_leaf(sid, surface);
         }
         let (served, source, truncated) =
             markdown_content_for_request(&engine.as_ref(), 11).expect("declared kind");

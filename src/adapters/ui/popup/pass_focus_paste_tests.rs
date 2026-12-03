@@ -168,7 +168,7 @@ fn engine_scene(
     }
     let (mut state, mut session) =
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         SURFACE_L,
         Box::new(crate::model::ExplorerPanel::new(SURFACE_L, dir.into())),
     );

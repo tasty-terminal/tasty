@@ -68,7 +68,7 @@ fn scene(focus: u32) -> (MainViewState, crate::runtime::engine_session::EngineSe
     }
     let (mut state, mut session) =
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
-    session.runtime.surfaces.insert(
+    session.install_surface_object(
         A,
         Box::new(crate::plugin_bridge::remote_surface::RemoteSurface::new(
             A,

@@ -53,7 +53,7 @@ fn scene(
         },
     ]);
     let (mut state, mut session) = crate::state::tests::test_state_from_model(model);
-    session.runtime.surfaces.insert(SID, surface);
+    session.install_surface_object(SID, surface);
     if let Some(plugin) = declares_bed {
         let decl: tasty_plugin_manifest::SurfaceKindDecl =
             serde_json::from_value(serde_json::json!({

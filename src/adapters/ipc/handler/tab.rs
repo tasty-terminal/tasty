@@ -102,7 +102,7 @@ mod tests {
             },
         ]);
         let (_state, mut session) = crate::state::tests::test_state_from_model(model);
-        session.runtime.surfaces.insert(
+        session.install_surface_object(
             11,
             Box::new(crate::model::EmptySurface::new_deferred_plugin(
                 11,
@@ -112,10 +112,7 @@ mod tests {
                 },
             )),
         );
-        session
-            .runtime
-            .surfaces
-            .insert(12, Box::new(crate::model::EmptySurface::new(12)));
+        session.install_surface_object(12, Box::new(crate::model::EmptySurface::new(12)));
         let engine = session.borrow_mut();
         let presentation = crate::state::navigation::NavigationState::default();
         let response = super::handle_tab_list(

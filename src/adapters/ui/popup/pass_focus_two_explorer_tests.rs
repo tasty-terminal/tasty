@@ -122,7 +122,7 @@ fn engine_scene(
     let (mut state, mut session) =
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
     for (sid, dir) in [(SURFACE_L, a), (SURFACE_R, b)] {
-        session.runtime.surfaces.insert(
+        session.install_surface_object(
             sid,
             Box::new(crate::model::ExplorerPanel::new(sid, dir.into())),
         );

@@ -144,7 +144,7 @@ fn activate(
 }
 
 fn is_placeholder(session: &EngineSession, surface: u32) -> bool {
-    session.runtime.surfaces.get(&surface).is_some_and(|owner| {
+    session.surface_object(surface).is_some_and(|owner| {
         owner
             .as_any()
             .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
