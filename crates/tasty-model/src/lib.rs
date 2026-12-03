@@ -106,4 +106,5 @@ pub use layout::structure_presentation::{
     RestoredPresentation, StructurePresentation, StructurePresentationSnapshot,
 };
 
+pub use layout::selection::{ChildSelection, HintCell, IdCell, SelectionCell};
 pub use layout::split_node_id::SplitNodeId;

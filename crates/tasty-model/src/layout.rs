@@ -4,6 +4,7 @@ pub(crate) mod binary_tree;
 pub mod closed_item;
 pub(crate) mod pane;
 pub(crate) mod pane_tree;
+pub(crate) mod selection;
 pub(crate) mod split_node_id;
 pub(crate) mod structure_presentation;
 pub(crate) mod surface_descriptor;
