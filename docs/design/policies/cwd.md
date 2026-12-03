@@ -12,7 +12,7 @@ surface의 현재 폴더(cwd)는 종류 전환, 새 탭·분할의 폴더 상속
 | **Markdown** | 열린 파일의 부모 디렉터리 | *불변*. 생성·복원 때 파일에서 얻는다 | `RemoteSurface::source_cwd()`. 매니페스트의 `derive_cwd` 필드(`file`)를 생성 인자와 복원 자료에서 읽는다 |
 | **Image** | 열린 파일의 부모 디렉터리 | *불변* | `source_cwd()` = 절대 경로 `file`의 `parent()` |
 | **Empty** | 생성할 때 전달받은 cwd | 불변 | `source_cwd()` = `self.cwd` |
-| **Explorer**(host 내장) | 생성 시 프로젝트 루트 | *불변* — 안에서 폴더를 옮겨도 안 바뀐다 | `source_cwd()` = 고정 cwd (`crates/tasty-model/src/explorer_panel.rs`) |
+| **Explorer**(host 내장) | 생성 시 프로젝트 루트 | *불변* — 안에서 폴더를 옮겨도 안 바뀐다 | `source_cwd()` = 고정 cwd (`crates/tasty-model/src/surface/explorer_panel.rs`) |
 | **HTML** | 요청한 파일 source의 부모. HTTP(S)·inline은 상속 cwd를 보관하고 저장 자료에 함께 담아 복원한다 | 생성·복원·`html.open` source 갱신 | `RemoteSurface::source_cwd()` ([전송 source 계약](../../dev-guide/html-transfer.md)) |
 | **기타 RemoteSurface** | 각 plugin의 정의 | 각 plugin | `surface.set_cwd` 권장, 미구현 시 None(기존 호환 유지) |
 
@@ -57,7 +57,7 @@ Surface의 `cwd`는 생성·변환 경로 전체에서 전달해야 한다. 빠�
 
 #### 1. `Surface::source_cwd()` 명시 의무 (default 없음)
 
-`source_cwd()` 는 **default 본문이 없다**(`crates/tasty-model/src/surface_trait.rs`) — 모든 `impl Surface` 가 의미를 명시해야 한다(compile-time 강제).
+`source_cwd()` 는 **default 본문이 없다**(`crates/tasty-model/src/surface/surface_trait.rs`) — 모든 `impl Surface` 가 의미를 명시해야 한다(compile-time 강제).
 
 | impl | source_cwd |
 |------|-----------|
@@ -183,7 +183,7 @@ Explorer 는 plugin 이 아니라 본체 builtin surface 다(`register_explorer`
 | `SurfaceCwd` / `RemoteCwd` newtype | 원격 출처 cwd 를 로컬 `PathBuf` 자리에 넣는 순간을 코드에 드러낸다. 회귀 테스트 `src/state/tests.rs` 의 `mirror_explorer_cwd_is_remote_and_not_inherited_locally` |
 | explorer root 회귀 테스트 | `builtins.rs` 의 `explorer_create_*` / `explorer_restore_normalizes_relative_snapshot_root` · `explorer_panel.rs` 의 `default_root_is_always_absolute` / `resolve_root_*` — 상대 root 가 생성·복원 경계를 통과하면 실패 |
 
-검출: `rg 'ConvertSurfaceTarget::Kind \{ cwd: None'` · `rg 'PathBuf::from\("\."\)' src/core/surface_registry crates/tasty-model/src/explorer_panel.rs` · 새 impl 의 source_cwd 누락은 컴파일 실패.
+검출: `rg 'ConvertSurfaceTarget::Kind \{ cwd: None'` · `rg 'PathBuf::from\("\."\)' src/core/surface_registry crates/tasty-model/src/surface/explorer_panel.rs` · 새 impl 의 source_cwd 누락은 컴파일 실패.
 
 ## 관련
 

@@ -45,7 +45,7 @@ View에서 캡처하는 `runtime::surface_binding`과 HTML 요청 계약은 `gui
 
 ```rust
 pub struct FooPanel { pub id: u32, pub file_path: String, last_mtime: Option<SystemTime> }
-impl Surface for FooPanel {        // crates/tasty-model/src/surface_trait.rs
+impl Surface for FooPanel {        // crates/tasty-model/src/surface/surface_trait.rs
     fn kind(&self) -> &'static str { "foo" }
     /* ... */
 }

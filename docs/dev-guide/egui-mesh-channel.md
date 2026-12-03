@@ -581,7 +581,7 @@ plugin 이 그린 mesh 를 자기 화면에 렌더하고, 자기 입력을 원�
   (`need_full_textures`)이 로컬 IPC 대신 `StreamControl::MeshFullResendRequest` 네트워크
   프레임으로 나간다는 점만 다르다.
 - **surface stand-in**: 로컬 `EguiMeshSurface`(`src/runtime/egui_mesh_surface.rs`)의
-  attach 대응은 `AttachMeshSurface`(`crates/tasty-model/src/attach_mesh_surface.rs`) —
+  attach 대응은 `AttachMeshSurface`(`crates/tasty-model/src/surface/attach_mesh_surface.rs`) —
   plugin 콘텐츠(예: image 파일 경로)를 소유하지 않는 순수 표시용 stand-in이라 `file` 필드가
   없다(원격이 이미 콘텐츠를 소유·bootstrap 한 상태이므로 client 가 재전달할 게 없다).
 - **입력 forward 축의 대응 모듈**: `src/view/main/egui_mesh.rs`(로컬) ↔

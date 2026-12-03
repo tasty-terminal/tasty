@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use super::SurfaceId;
 use super::surface_trait::Surface;
+use crate::SurfaceId;
 
 /// attach로 받은 mesh를 표시할 surface. 렌더링은 호스트가 처리한다.
 pub struct AttachMeshSurface {

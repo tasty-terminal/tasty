@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use super::SurfaceId;
 use super::surface_trait::Surface;
 use super::terminal_surface::DeferredPlugin;
+use crate::SurfaceId;
 
 /// 비활성 빈 surface 또는 plugin kind 등록 뒤 복원을 기다리는 placeholder.
 pub struct EmptySurface {

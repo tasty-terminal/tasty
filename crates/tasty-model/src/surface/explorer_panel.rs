@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use tasty_type_geometry::length::LogicalPx;
 
-use super::SurfaceId;
 use super::surface_trait::Surface;
+use crate::SurfaceId;
 
 /// 파일 목록 표시 방식.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

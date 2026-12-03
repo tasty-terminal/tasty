@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::path::PathBuf;
 
-use super::{PhysicalRect, SurfaceId};
+use crate::{PhysicalRect, SurfaceId};
 
 /// Surface 공통 동작. 부팅 워커에서 메인 스레드로 모델을 옮기므로 구현체는 Send여야 한다.
 /// kind, Any 접근자, cwd 등 필수 메서드는 각 구현체가 의미를 정한다.

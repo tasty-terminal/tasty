@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use super::SurfaceId;
 use super::surface_trait::Surface;
+use crate::SurfaceId;
 
 /// 레이어가 뻗어나가는 방향. 캔버스 크롬의 방향 토글이 바꾼다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

@@ -72,25 +72,14 @@ pub fn compute_terminal_rect(
     }
 }
 
-mod attach_mesh_surface;
 pub mod banner_kind;
-mod dag_graph_surface;
-mod empty_surface;
-mod explorer_panel;
 pub mod html_script;
 mod layout;
-mod nav_state;
 pub mod popup_kind;
-mod remote_binding;
 pub use layout::surface_descriptor::SurfaceDescriptor;
-mod surface_trait;
-mod terminal_surface;
+mod surface;
 pub mod toast_kind;
 
-pub use attach_mesh_surface::AttachMeshSurface;
-pub use dag_graph_surface::*;
-pub use empty_surface::*;
-pub use explorer_panel::*;
 pub use layout::binary_tree::{BinaryTree, TreeGeometry};
 pub use layout::closed_item;
 pub use layout::closed_item::{ClosedItem, ClosedItemStore};
@@ -100,12 +89,16 @@ pub use layout::surface_layout::{SurfaceLayout, SurfaceRegion};
 pub use layout::tab::{SurfaceTitle, Tab};
 pub use layout::workspace::*;
 pub use layout::workspace_category::*;
-pub use nav_state::{
+pub use surface::attach_mesh_surface::AttachMeshSurface;
+pub use surface::dag_graph_surface::*;
+pub use surface::empty_surface::*;
+pub use surface::explorer_panel::*;
+pub use surface::nav_state::{
     NavState, WebViewNavInfo, committed_document_url, is_same_document_fragment_move,
 };
-pub use remote_binding::RemoteBinding;
-pub use surface_trait::Surface;
-pub use terminal_surface::*;
+pub use surface::remote_binding::RemoteBinding;
+pub use surface::surface_trait::Surface;
+pub use surface::terminal_surface::*;
 
 #[cfg(test)]
 mod tests;
