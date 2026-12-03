@@ -581,7 +581,7 @@ impl MainView {
         mods: ModifiersState,
         edit_judged: bool,
     ) -> bool {
-        // 앞 네 단계(편집·복사·링크 복사·탐색기 목록 키)는 포커스 surface의 Surface level 후보다.
+        // 앞 세 단계(편집·복사·탐색기 목록 키)는 포커스 surface의 Surface level 후보다.
         let path = focus_path_levels(&self.state, engine);
         let surface = allows(path, KeyLevel::Surface);
         if surface && !edit_judged && self.handle_webview_edit_shortcut(engine, key, mods) {
@@ -589,13 +589,6 @@ impl MainView {
         }
 
         if surface && !edit_judged && self.handle_copy_shortcut(engine, key, mods) {
-            return true;
-        }
-
-        if surface
-            && matches_any_binding(&engine.settings.keybindings.copy_link, key, mods)
-            && self.run_copy_link(engine)
-        {
             return true;
         }
 
@@ -609,7 +602,7 @@ impl MainView {
     }
 
     /// native WebView 가 받은 키를 그 surface 의 `target` 으로 처리한다. 편집 바인딩은 받은 WebView 에
-    /// 실행하고, 모델 포커스 surface 의 내용을 읽는 단계(복사·링크 복사·탐색기 목록 키·붙여넣기)는 거치지 않는다.
+    /// 실행하고, 모델 포커스 surface 의 내용을 읽는 단계(복사·탐색기 목록 키·붙여넣기)는 거치지 않는다.
     pub(crate) fn handle_received_shortcut(
         &mut self,
         engine: &EngineRead<'_>,

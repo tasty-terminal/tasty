@@ -141,7 +141,6 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("find", L(Surface)),
     ("copy", L(Surface)),
     ("copy_path", L(Surface)),
-    ("copy_link", L(Surface)),
     ("cut", L(Surface)),
     ("select_all", L(Surface)),
     ("refresh", L(Surface)),

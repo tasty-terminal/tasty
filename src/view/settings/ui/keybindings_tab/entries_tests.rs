@@ -310,7 +310,7 @@ fn the_add_slot_is_border_only_with_a_plus_icon() {
 #[test]
 fn a_row_without_bindings_is_one_none_slot_without_add() {
     let th = crate::theme::theme();
-    let shapes = frame_shapes_with(|s| s.keybindings.copy_link.clear(), None);
+    let shapes = frame_shapes_with(|s| s.keybindings.copy_path.clear(), None);
     let slots = slot_shapes(&shapes);
     let mut rects: Vec<egui::Rect> = slots.iter().map(|r| r.rect).collect();
     rects.sort_by(|a, b| {

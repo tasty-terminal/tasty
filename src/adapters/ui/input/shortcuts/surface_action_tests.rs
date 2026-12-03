@@ -847,7 +847,7 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
         run_received_key(&mut state, &read, &kb, &f2, ModifiersState::empty(), 1),
         Received::Pass
     );
-    // 전역 갈래는 모델 포커스 surface 의 내용을 읽는 단계(복사·링크 복사·탐색기 목록 키·붙여넣기)를 거치지
+    // 전역 갈래는 모델 포커스 surface 의 내용을 읽는 단계(복사·탐색기 목록 키·붙여넣기)를 거치지
     // 않고, 키를 받은 surface 의 대상으로 창 제어·내장 단축키·스크립트·숫자 전환·zoom 만 처리한다.
     const VIEW: &str = include_str!("surface_view_actions.rs");
     // 받은 surface 가 출발 노드라 경로는 모든 level 이다. 줄바꿈 위치는 rustfmt 가 정하므로 공백을 빼고 본다.
@@ -874,7 +874,6 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
     for focus_read in [
         "handle_explorer_shortcut",
         "handle_copy_shortcut",
-        "run_copy_link",
         "handle_webview_edit_shortcut",
         ".command_target(",
     ] {

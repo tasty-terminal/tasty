@@ -149,9 +149,6 @@ pub struct KeybindingSettings {
     pub copy: Vec<String>,
     /// Copy selected file paths as text (Explorer only).
     pub copy_path: Vec<String>,
-    /// Copy the terminal link under the mouse pointer. Unbound by default;
-    /// the link menu's Copy toast shows this binding as its hint once bound.
-    pub copy_link: Vec<String>,
     /// Cut selected Explorer files, or the selection of the focused WebView page or HTML address input.
     pub cut: Vec<String>,
     /// Select all Explorer files, or the focused WebView input or document, or the HTML address input.

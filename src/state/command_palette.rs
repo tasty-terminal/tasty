@@ -23,12 +23,7 @@ pub enum PaletteCommand {
 }
 
 // 팔레트 자체 열기와, 팔레트와 동시에 사용할 수 없는 무대 종료 명령은 제외한다.
-// copy_link의 대상은 마우스 포인터 아래 링크라서 팔레트가 열린 동안에는 대상이 없다.
-const PALETTE_EXCLUDED: &[&str] = &[
-    "toggle_command_palette",
-    "fullscreen_stage_exit",
-    "copy_link",
-];
+const PALETTE_EXCLUDED: &[&str] = &["toggle_command_palette", "fullscreen_stage_exit"];
 
 // 탐색기 목록 키 가운데 선택 항목에 하는 동작만 팔레트에 둔다. 이동 키는 팔레트에서 쓸 일이 없다.
 const PALETTE_EXPLORER_ITEM: &[&str] = &["explorer_rename", "explorer_trash"];

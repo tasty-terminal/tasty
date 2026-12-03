@@ -54,33 +54,6 @@ impl MainView {
         })
     }
 
-    /// copy_link 단축키: 마우스 포인터 아래 링크를 복사한다. 링크 클릭 수식키는 요구하지 않는다.
-    /// 메뉴·팝업·배너가 포인터를 덮고 있거나 링크가 없으면 false를 반환해 키를 다음 경로로 넘긴다.
-    /// 키보드에서 실행했으므로 toast에 단축키 hint를 붙이지 않는다.
-    pub(crate) fn run_copy_link(&mut self, engine: &EngineRead<'_>) -> bool {
-        if self.mouse_overlay_open() || self.pointer_on_popup() || self.state.banner_hovered {
-            return false;
-        }
-        let Some(hovered) = self.compute_hovered_link(engine) else {
-            return false;
-        };
-        let Some((_, _, text)) = hovered_link_text(engine, &hovered) else {
-            return false;
-        };
-        if text.is_empty() {
-            return false;
-        }
-        self.copy_text(
-            &text,
-            false,
-            "toast.copied",
-            Vec::new(),
-            crate::adapters::ui::ToastScope::Surface(hovered.surface_id),
-        );
-        self.mark_dirty();
-        true
-    }
-
     /// 링크 메뉴에 사용한 press와 release를 모두 로컬에서 소비한다.
     /// 한쪽만 앱에 보내면 짝이 없는 버튼 이벤트가 된다.
     pub(super) fn queue_terminal_link_menu(
@@ -129,7 +102,7 @@ impl MainView {
                         &link.text,
                         false,
                         "toast.copied",
-                        crate::adapters::ui::toast::binding_hint(engine.settings, "copy_link"),
+                        Vec::new(),
                         crate::adapters::ui::ToastScope::Surface(link.surface_id),
                     );
                 }
