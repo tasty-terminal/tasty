@@ -276,45 +276,7 @@ fn all_ids(core: &CoreState) -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>) {
 /// finders 13개·`workspace_at`·`workspace_at_mut`의 답이 참조와 같은지.
 fn assert_finders_match_reference(core: &mut CoreState, context: &str) {
     let (workspaces, panes, tabs, surfaces) = all_ids(core);
-    for &sid in &surfaces {
-        assert_eq!(
-            core.find_surface_by_id(sid).map(|s| s as *const _),
-            ref_find_surface_by_id(core, sid).map(|s| s as *const _),
-            "{context}: find_surface_by_id({sid})"
-        );
-        assert_eq!(
-            core.find_workspace_index_for_surface(sid),
-            ref_find_workspace_index_for_surface(core, sid),
-            "{context}: find_workspace_index_for_surface({sid})"
-        );
-        assert_eq!(
-            core.find_pane_for_surface(sid),
-            ref_find_workspace_index_for_surface(core, sid).map(|(_, pane)| pane),
-            "{context}: find_pane_for_surface({sid})"
-        );
-        assert_eq!(
-            core.find_tab_for_surface(sid),
-            ref_find_tab_for_surface(core, sid),
-            "{context}: find_tab_for_surface({sid})"
-        );
-        assert_eq!(
-            core.has_surface(sid),
-            ref_live_surface_ids(core).contains(&sid),
-            "{context}: has_surface({sid})"
-        );
-        let presentation = tasty_model::StructurePresentationSnapshot::default();
-        assert_eq!(
-            core.surface_display_path(sid, &presentation)
-                .map(|path| path.workspace_name),
-            ref_workspace_display_name(core, sid).map(|(name, _)| name),
-            "{context}: surface_display_path({sid})"
-        );
-    }
-    assert_eq!(
-        core.live_surface_ids(),
-        ref_live_surface_ids(core),
-        "{context}: live_surface_ids"
-    );
+    assert_surface_finders_match_reference(core, &surfaces, context);
     for &pid in &panes {
         assert_eq!(
             core.find_workspace_index_for_pane(pid),
@@ -373,6 +335,49 @@ fn assert_finders_match_reference(core: &mut CoreState, context: &str) {
         });
         assert_eq!(picked, expected, "{context}: workspace_at_mut({i})");
     }
+}
+
+/// finders 13개 중 surface id로 찾는 것과 `live_surface_ids`.
+fn assert_surface_finders_match_reference(core: &CoreState, surfaces: &[u32], context: &str) {
+    for &sid in surfaces {
+        assert_eq!(
+            core.find_surface_by_id(sid).map(|s| s as *const _),
+            ref_find_surface_by_id(core, sid).map(|s| s as *const _),
+            "{context}: find_surface_by_id({sid})"
+        );
+        assert_eq!(
+            core.find_workspace_index_for_surface(sid),
+            ref_find_workspace_index_for_surface(core, sid),
+            "{context}: find_workspace_index_for_surface({sid})"
+        );
+        assert_eq!(
+            core.find_pane_for_surface(sid),
+            ref_find_workspace_index_for_surface(core, sid).map(|(_, pane)| pane),
+            "{context}: find_pane_for_surface({sid})"
+        );
+        assert_eq!(
+            core.find_tab_for_surface(sid),
+            ref_find_tab_for_surface(core, sid),
+            "{context}: find_tab_for_surface({sid})"
+        );
+        assert_eq!(
+            core.has_surface(sid),
+            ref_live_surface_ids(core).contains(&sid),
+            "{context}: has_surface({sid})"
+        );
+        let presentation = tasty_model::StructurePresentationSnapshot::default();
+        assert_eq!(
+            core.surface_display_path(sid, &presentation)
+                .map(|path| path.workspace_name),
+            ref_workspace_display_name(core, sid).map(|(name, _)| name),
+            "{context}: surface_display_path({sid})"
+        );
+    }
+    assert_eq!(
+        core.live_surface_ids(),
+        ref_live_surface_ids(core),
+        "{context}: live_surface_ids"
+    );
 }
 
 /// 모든 실제 노드의 부모가 참조와 같고, 경로가 깊이+1 걸음 안에 workspace에서 끝나며 노드를 두 번 지나지 않는다.
@@ -1075,9 +1080,12 @@ fn plain_split() -> CoreState {
     core
 }
 
+/// 장면 이름과 그 장면을 짓는 함수.
+type Scene = (&'static str, fn() -> CoreState);
+
 #[test]
 fn activation_generation_writes_the_same_descriptor_as_before() {
-    let builders: [(&str, fn() -> CoreState); 4] = [
+    let builders: [Scene; 4] = [
         ("plain", plain_split),
         ("pane id across workspaces", pane_id_across_workspaces),
         (
