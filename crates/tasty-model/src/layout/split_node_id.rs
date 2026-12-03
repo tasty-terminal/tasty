@@ -1,4 +1,4 @@
-//! Process-local identity for a split node's compatibility metadata. This is
+//! Process-local runtime identity of a pane or surface split node. This is
 //! neither a surface ID nor a journal/replay identity and is never sent on wire.
 
 use std::sync::atomic::{AtomicU64, Ordering};

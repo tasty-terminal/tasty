@@ -29,6 +29,10 @@ pub const DIGEST_EXCLUDED: &[(&str, &str)] = &[
         "process-local compatibility projection identity",
     ),
     (
+        "PaneNode::Split.node_id",
+        "process-local compatibility projection identity",
+    ),
+    (
         "Workspace.mirror",
         "mirror workspaces are remote structure, not local",
     ),
