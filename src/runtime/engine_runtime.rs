@@ -54,8 +54,13 @@ pub(crate) struct EngineRuntime {
     /// memory.db 요청 핸들. 제품은 호스트의 memory writer로 보내고 시험 구성은 바로 실행한다.
     pub(crate) memory_access: tasty_memory::writer::MemoryAccess,
 
-    /// Sole owner of materialized/deferred kind instances. CoreState leaves contain descriptors only.
-    pub(crate) surfaces: std::collections::HashMap<u32, Box<dyn crate::model::Surface>>,
+    /// engine 해제 중에만 쓰는 칸. `EngineSession`의 Drop이 잎 칸의 kind 객체를 여기로 옮겨, 객체가
+    /// 이 자리(이전 객체 맵의 자리)의 순서로 해제되게 한다. kind 객체의 소유자는 `CoreState` 잎 칸이다.
+    pub(crate) retiring_objects: Vec<Box<dyn crate::model::Surface>>,
+    /// 트리에 잎이 없지만 engine 철거까지 살려 둘 kind 객체. 매핑 밖이라 attach 호출이 해제할 live 문서
+    /// mirror(`RemoteSurface`, plugin 쪽 surface가 있다)와, 포획이 꺼내지 않은 채 닫힌 잎에 남은 객체가
+    /// 온다. 이전 객체 맵에 남던 자리라, engine 철거와 종료 순회가 잎 칸 다음에 읽는다.
+    pub(crate) orphan_objects: Vec<Box<dyn crate::model::Surface>>,
     /// 실제 Terminal과 scrollback 저장 ID. 레이아웃 트리의 TerminalSurface는 ID만 참조한다.
     pub(crate) terminals: TerminalStore,
     pub(crate) pending_submits: Vec<super::pending_submit::PendingSubmit>,
@@ -130,7 +135,8 @@ impl EngineRuntime {
             port_favorites: crate::core::shared_list::Replica::new(registries.port_favorites),
             memory_access,
 
-            surfaces: Default::default(),
+            retiring_objects: Vec::new(),
+            orphan_objects: Vec::new(),
             pending_submits: Vec::new(),
             terminals: TerminalStore::new(counters.pty_counter()),
             pending_scrollback_inject: Default::default(),

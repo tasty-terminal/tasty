@@ -4,7 +4,8 @@ const MARKDOWN_MIRROR_KIND: &str = "markdown";
 use crate::app::attach_client::mirror_objects::session_object;
 use crate::app::attach_client::tests::{
     MARKDOWN_PLUGIN_ID, created_surfaces, markdown_descriptor, merge_through_unplaced,
-    reconnect_through_unplaced, register_markdown_kind, single_leaf_tree, supply_ids, test_ids,
+    place_through_unplaced, reconnect_through_unplaced, register_markdown_kind, single_leaf_tree,
+    supply_ids, test_ids,
 };
 use crate::model::{EmptySurface, ExplorerPanel};
 use serde_json::Value;
@@ -172,6 +173,7 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
     )
     .expect("fixture construction");
     ws.mirror = true;
+    place_through_unplaced(&mut unplaced, &mut ws, &m1.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
 
     let surfaces_v2 = vec![serde_json::json!({
@@ -341,6 +343,7 @@ fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_termin
     )
     .expect("fixture construction");
     ws.mirror = true;
+    place_through_unplaced(&mut unplaced, &mut ws, &m1.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
     // terminal이 아니었던 surface의 이전 cwd도 지워야 한다.
     engine.set_mirror_surface_cwd(local_20, Some("/srv/remote/docs".to_string()));
@@ -534,7 +537,7 @@ fn markdown_role_waits_for_the_plugin_kind_and_reifies_as_a_mirror_document() {
         HashSet::from([local]),
         "placeholder 도 이 세션의 markdown leaf 로 센다 — destroy·끊김 통지 대상"
     );
-    let ws = build_mirror_workspace(
+    let mut ws = build_mirror_workspace(
         &mut structure_ids,
         &mut navigation,
         999,
@@ -553,6 +556,12 @@ fn markdown_role_waits_for_the_plugin_kind_and_reifies_as_a_mirror_document() {
             .and_then(|surface| surface.as_any().downcast_ref::<EmptySurface>())
             .is_some_and(|empty| empty.deferred.is_some()),
         "kind 가 없으면 kind 대기 placeholder"
+    );
+    place_through_unplaced(
+        &mut unplaced,
+        &mut ws,
+        &mapping.remote_to_local,
+        &mut engine,
     );
     engine.push_mirror_workspace(ws);
 
@@ -1084,7 +1093,7 @@ fn a_deferred_content_document_waits_for_the_content_declaration() {
     )
     .expect("fixture construction");
     let local = mapping.remote_to_local[&30];
-    let ws = build_mirror_workspace(
+    let mut ws = build_mirror_workspace(
         &mut structure_ids,
         &mut navigation,
         999,
@@ -1098,6 +1107,12 @@ fn a_deferred_content_document_waits_for_the_content_declaration() {
         &mut mapping.markdown,
     )
     .expect("fixture construction");
+    place_through_unplaced(
+        &mut unplaced,
+        &mut ws,
+        &mapping.remote_to_local,
+        &mut engine,
+    );
     engine.push_mirror_workspace(ws);
     let deferred = |engine: &EngineMut<'_>| {
         session_object(&unplaced, engine, local)

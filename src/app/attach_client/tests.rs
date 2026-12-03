@@ -306,7 +306,7 @@ pub(super) fn merge_through_unplaced(
     let mapped = mapping
         .as_ref()
         .map_or(old_map, |mapping| &mapping.remote_to_local);
-    objects.finish(mapped, unplaced);
+    objects.finish(engine, mapped, unplaced);
     mapping
 }
 
@@ -334,6 +334,19 @@ pub(super) fn reconnect_through_unplaced(
         &mut objects,
         engine,
     );
-    objects.finish(remote_to_local, unplaced);
+    objects.finish(engine, remote_to_local, unplaced);
     mapping
+}
+
+/// 제품 attach 호출이 workspace를 트리에 넣기 직전에 하듯, 미배치 보관의 객체를 그 workspace의 같은 id 빈
+/// 칸으로 옮기고 남은 것을 그 매핑으로 나눈다.
+pub(super) fn place_through_unplaced(
+    unplaced: &mut Vec<Box<dyn crate::model::Surface>>,
+    workspace: &mut Workspace,
+    remote_to_local: &HashMap<u32, u32>,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+) {
+    let mut objects = super::mirror_objects::MirrorObjects::open(unplaced);
+    objects.place(workspace);
+    objects.finish(engine, remote_to_local, unplaced);
 }

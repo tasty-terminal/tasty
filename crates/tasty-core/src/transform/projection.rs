@@ -22,30 +22,35 @@ pub enum Retired {
 }
 
 impl Retired {
-    /// Whether a retired leaf still holds a kind instance. A close captures the instances first,
-    /// so a projection's retired values are expected to hold none.
-    pub fn holds_object(&self) -> bool {
-        let mut held = false;
-        let mut look = |leaf: &SurfaceLeaf| held |= leaf.has_object();
+    /// Moves out the kind instances a retired value still holds. A close usually captures the
+    /// instances first; a close path whose capture leaves one behind hands it to the caller here.
+    pub fn take_objects(&mut self) -> Vec<Box<dyn tasty_model::Surface>> {
+        let mut out = Vec::new();
+        let mut take = |leaf: &mut SurfaceLeaf| out.extend(leaf.take_object());
         match self {
-            Retired::Workspace(workspace) => pane_leaves(workspace.pane_layout(), &mut look),
+            Retired::Workspace(workspace) => {
+                pane_leaves_mut(workspace.pane_layout_mut(), &mut take)
+            }
             Retired::Pane(pane) => pane
                 .tabs
-                .iter()
-                .for_each(|tab| tab.for_each_leaf(&mut look)),
-            Retired::Tab(tab) => tab.for_each_leaf(&mut look),
-            Retired::Surface(leaf) => look(leaf),
+                .iter_mut()
+                .for_each(|tab| tab.for_each_leaf_mut(&mut take)),
+            Retired::Tab(tab) => tab.for_each_leaf_mut(&mut take),
+            Retired::Surface(leaf) => take(leaf),
         }
-        held
+        out
     }
 }
 
-fn pane_leaves(node: &tasty_model::PaneNode, f: &mut dyn FnMut(&SurfaceLeaf)) {
+fn pane_leaves_mut(node: &mut tasty_model::PaneNode, f: &mut dyn FnMut(&mut SurfaceLeaf)) {
     match node {
-        tasty_model::PaneNode::Leaf(pane) => pane.tabs.iter().for_each(|tab| tab.for_each_leaf(f)),
+        tasty_model::PaneNode::Leaf(pane) => pane
+            .tabs
+            .iter_mut()
+            .for_each(|tab| tab.for_each_leaf_mut(f)),
         tasty_model::PaneNode::Split { first, second, .. } => {
-            pane_leaves(first, f);
-            pane_leaves(second, f);
+            pane_leaves_mut(first, f);
+            pane_leaves_mut(second, f);
         }
     }
 }

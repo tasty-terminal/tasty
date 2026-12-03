@@ -10,13 +10,13 @@
 //!
 //! mirror workspace를 트리에 넣기 직전 [`MirrorObjects::place`]가 준비 칸과 미배치 보관의 객체를 그
 //! workspace의 같은 id 빈 칸으로 옮긴다. 호출의 모든 반환 경로에서 [`MirrorObjects::finish`]가 남은
-//! 객체를 그 시점 세션 매핑으로 나눠 매핑 id는 미배치 보관에 되돌리고 나머지는 해제한다.
-//!
-//! 트리 칸은 지금 engine 객체 저장소이고, 새 객체를 넣는 [`MirrorObjects::put`]은 잎 유무와 관계없이
-//! 그 저장소에 바로 넣는다. 그래서 지금은 준비 칸이 늘 비어 있다.
+//! 객체를 그 시점 세션 매핑으로 나눠 매핑 id는 미배치 보관에 되돌리고 나머지는 해제한다. 해제할 객체
+//! 중 live 문서 mirror(`RemoteSurface`)는 plugin 쪽 surface가 있으므로 engine 고아 객체 보관으로 넘겨
+//! engine 철거가 철거 확인까지 맡게 한다.
 
 use std::collections::{HashMap, HashSet};
 
+use crate::plugin_bridge::remote_surface::RemoteSurface;
 use crate::runtime::engine_access::EngineMut;
 use tasty_model::{PaneNode, Surface, SurfaceLeaf, Workspace};
 
@@ -83,7 +83,7 @@ impl MirrorObjects {
         while let Some(index) = position(&self.unplaced, id) {
             removed = Some(self.unplaced.remove(index));
         }
-        engine.runtime.surfaces.remove(&id).or(removed)
+        engine.take_surface_object(id).or(removed)
     }
 
     /// 옛 객체를 세 자리에서 빼 해제하고 새 객체를 넣는다.
@@ -109,9 +109,13 @@ impl MirrorObjects {
         }
     }
 
-    /// 세 자리에 그 id 객체가 없다는 전제로 새 객체를 둔다.
+    /// 세 자리에 그 id 객체가 없다는 전제로 새 객체를 둔다. 트리에 그 id 잎이 있으면 트리 칸, 없으면
+    /// 준비 칸이다.
     fn put(&mut self, engine: &mut EngineMut<'_>, id: u32, object: Box<dyn Surface>) {
-        drop(engine.runtime.surfaces.insert(id, object));
+        match engine.put_surface_object(id, object) {
+            Ok(displaced) => drop(displaced),
+            Err(object) => self.prepared.push(object),
+        }
     }
 
     /// `replace_mirror_workspace`가 돌려준, 새 트리에 잎이 없는 객체를 받는다. 마무리가 나눈다.
@@ -150,12 +154,19 @@ impl MirrorObjects {
     }
 
     /// 남은 객체를 나눈다. `remote_to_local` 값에 든 id는 `unplaced`(세션 미배치 보관)에 되돌리고, 나머지는
-    /// 해제한다.
-    pub(super) fn finish(self, remote_to_local: &HashMap<u32, u32>, unplaced: &mut Objects) {
+    /// 해제한다. 해제할 객체 중 `RemoteSurface`는 engine 고아 객체 보관으로 넘긴다.
+    pub(super) fn finish(
+        self,
+        engine: &mut EngineMut<'_>,
+        remote_to_local: &HashMap<u32, u32>,
+        unplaced: &mut Objects,
+    ) {
         let mapped: HashSet<u32> = remote_to_local.values().copied().collect();
         for object in self.prepared.into_iter().chain(self.unplaced) {
             if object.surface_id().is_some_and(|id| mapped.contains(&id)) {
                 unplaced.push(object);
+            } else if object.as_any().is::<RemoteSurface>() {
+                engine.runtime.orphan_objects.push(object);
             }
         }
     }

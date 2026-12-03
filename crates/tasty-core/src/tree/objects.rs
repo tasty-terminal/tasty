@@ -233,6 +233,18 @@ impl CoreState {
         leaves.into_iter().filter_map(SurfaceLeaf::object).collect()
     }
 
+    /// [`Self::leaf_objects`]와 같은 순서의 (잎 id, 객체).
+    pub fn leaf_objects_by_id(&self) -> Vec<(u32, &dyn Surface)> {
+        let mut leaves = Vec::new();
+        for workspace in self.local_workspaces.iter().chain(&self.mirror_workspaces) {
+            panes_leaves(workspace.pane_layout(), &mut leaves);
+        }
+        leaves
+            .into_iter()
+            .filter_map(|leaf| Some((leaf.id, leaf.object()?)))
+            .collect()
+    }
+
     /// 트리에서 빠진 workspace `old`의 객체를 남은 트리의 같은 id 잎으로 넘긴다. 그 id의 잎이 트리에
     /// 있고 칸이 비었을 때만 넘긴다. 넘기지 못한 객체는 `old`의 칸에 그대로 남는다. 색인은 부르는 쪽이
     /// 이미 비웠고 여기서는 비우지 않는다.

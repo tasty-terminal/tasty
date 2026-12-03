@@ -612,6 +612,8 @@ impl EngineRelease {
             // TaskScope Drop remains non-cancelling. Hooks/observers retain their existing owner
             // lifetime until this exact terminal retirement finishes; no runner stop is synthesized.
             self.owners.extend(session.take_all_surface_objects());
+            self.owners
+                .extend(std::mem::take(&mut session.runtime.orphan_objects));
             let ids: Vec<_> = session.runtime.terminals.iter().map(|(id, _)| id).collect();
             for id in ids {
                 session.observer_router.drop_surface(id);

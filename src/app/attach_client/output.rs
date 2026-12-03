@@ -825,6 +825,7 @@ fn apply_mirror_structural_delta(
         Ok(removed)
     })();
     objects.finish(
+        engine,
         &sess.state.remote_to_local,
         &mut sess.state.unplaced_mirror_objects,
     );

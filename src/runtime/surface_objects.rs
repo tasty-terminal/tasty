@@ -1,36 +1,28 @@
 //! engine의 surface 실행 객체 입구.
 //!
-//! 객체의 조회·넣기·꺼내기는 이 입구를 거친다. 넣기는 그 id의 잎이 트리에 있을 때만 받고, 없으면
-//! 객체를 돌려준다. 입구 밖에서 객체 저장소를 직접 만지지 않는다.
+//! 객체는 그 id의 surface 잎 칸에 든다(`tasty_core::CoreState`의 잎 칸 접근자). 조회·넣기·꺼내기는 이
+//! 입구를 거친다. 넣기는 그 id의 잎이 트리에 있을 때만 받고, 없으면 객체를 돌려준다. 칸 연산은 트리 색인을
+//! 비우지 않는다.
 use super::engine_access::{EngineMut, EngineRef};
 use super::engine_session::EngineSession;
 use crate::model::Surface;
 
 impl<'a> EngineRef<'a> {
     pub(crate) fn surface_object(&self, id: u32) -> Option<&'a dyn Surface> {
-        self.runtime
-            .surfaces
-            .get(&id)
-            .map(|surface| surface.as_ref())
+        self.core.leaf_object(id)
     }
 }
 
 impl EngineMut<'_> {
     pub(crate) fn surface_object(&self, id: u32) -> Option<&dyn Surface> {
-        self.runtime
-            .surfaces
-            .get(&id)
-            .map(|surface| surface.as_ref())
+        self.core.leaf_object(id)
     }
 
     #[cfg(any(feature = "gui", test))]
     // 이유: headless 시험 빌드에는 이 입구를 부르는 gui 코드가 없다.
     #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub(crate) fn surface_object_mut(&mut self, id: u32) -> Option<&mut (dyn Surface + 'static)> {
-        self.runtime
-            .surfaces
-            .get_mut(&id)
-            .map(|surface| surface.as_mut())
+        self.core.leaf_object_mut(id)
     }
 
     /// [`EngineSession::put_surface_object`]와 같다.
@@ -40,75 +32,55 @@ impl EngineMut<'_> {
         id: u32,
         object: Box<dyn Surface>,
     ) -> Result<Option<Box<dyn Surface>>, Box<dyn Surface>> {
-        if !self.core.has_surface_leaf(id) {
-            return Err(object);
-        }
-        Ok(self.runtime.surfaces.insert(id, object))
+        self.core.put_leaf_object(id, object)
     }
 
     #[cfg(any(feature = "gui", test))]
     // 이유: headless 시험 빌드에는 이 입구를 부르는 gui 코드가 없다.
     #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub(crate) fn take_surface_object(&mut self, id: u32) -> Option<Box<dyn Surface>> {
-        self.runtime.surfaces.remove(&id)
+        self.core.take_leaf_object(id)
     }
 }
 
 impl EngineSession {
     pub(crate) fn surface_object(&self, id: u32) -> Option<&dyn Surface> {
-        self.runtime
-            .surfaces
-            .get(&id)
-            .map(|surface| surface.as_ref())
+        self.core_state.leaf_object(id)
     }
 
     pub(crate) fn surface_object_mut(&mut self, id: u32) -> Option<&mut (dyn Surface + 'static)> {
-        self.runtime
-            .surfaces
-            .get_mut(&id)
-            .map(|surface| surface.as_mut())
+        self.core_state.leaf_object_mut(id)
     }
 
     pub(crate) fn has_surface_object(&self, id: u32) -> bool {
-        self.runtime.surfaces.contains_key(&id)
+        self.core_state.has_leaf_object(id)
     }
 
-    /// 객체를 그 id의 잎 자리에 넣고 바꿔 끼운 옛 객체를 돌려준다. 그 id의 잎이 트리에 없으면 넣지 않고
+    /// 객체를 그 id의 잎 칸에 넣고 바꿔 끼운 옛 객체를 돌려준다. 그 id의 잎이 트리에 없으면 넣지 않고
     /// `Err`로 돌려준다.
     pub(crate) fn put_surface_object(
         &mut self,
         id: u32,
         object: Box<dyn Surface>,
     ) -> Result<Option<Box<dyn Surface>>, Box<dyn Surface>> {
-        if !self.core_state.has_surface_leaf(id) {
-            return Err(object);
-        }
-        Ok(self.runtime.surfaces.insert(id, object))
+        self.core_state.put_leaf_object(id, object)
     }
 
     pub(crate) fn take_surface_object(&mut self, id: u32) -> Option<Box<dyn Surface>> {
-        self.runtime.surfaces.remove(&id)
+        self.core_state.take_leaf_object(id)
     }
 
-    /// 모든 객체와 그 잎 id. 객체마다 한 번이다.
+    /// 잎 칸의 모든 객체와 그 잎 id. 트리 순서이고 객체마다 한 번이다.
     #[cfg(any(feature = "gui", test))]
     // 이유: headless 시험 빌드에는 이 입구를 부르는 gui 코드가 없다.
     #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub(crate) fn surface_objects(&self) -> Vec<(u32, &dyn Surface)> {
-        self.runtime
-            .surfaces
-            .iter()
-            .map(|(id, surface)| (*id, surface.as_ref()))
-            .collect()
+        self.core_state.leaf_objects_by_id()
     }
 
-    /// 모든 객체를 꺼낸다.
+    /// 잎 칸의 모든 객체를 트리 순서로 꺼낸다.
     pub(crate) fn take_all_surface_objects(&mut self) -> Vec<Box<dyn Surface>> {
-        self.runtime
-            .surfaces
-            .drain()
-            .map(|(_, surface)| surface)
-            .collect()
+        self.core_state.take_leaf_objects()
     }
 }
 
@@ -167,6 +139,10 @@ impl EngineMut<'_> {
     // 이유: 이 시험 도우미는 linux gui 시험(`force_detach_event_tests`)만 부른다.
     #[cfg_attr(not(all(feature = "gui", target_os = "linux")), allow(dead_code))]
     pub(crate) fn surface_object_ids(&self) -> Vec<u32> {
-        self.runtime.surfaces.keys().copied().collect()
+        self.core
+            .leaf_objects_by_id()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
     }
 }

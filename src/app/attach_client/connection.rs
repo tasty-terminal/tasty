@@ -222,7 +222,7 @@ impl App {
             let mapped = installed
                 .as_ref()
                 .map_or(&failed, |(_, mapping, _, _)| mapping);
-            objects.finish(mapped, &mut unplaced);
+            objects.finish(&mut engine, mapped, &mut unplaced);
             (local_ws_id, remote_to_local, markdown_locals, html_locals) = installed?;
             main.state.reconcile_presentation(engine.core);
             main.mark_dirty();
@@ -424,6 +424,7 @@ impl App {
                 Ok(removed_documents)
             })();
             objects.finish(
+                &mut engine,
                 &sess.state.remote_to_local,
                 &mut sess.state.unplaced_mirror_objects,
             );

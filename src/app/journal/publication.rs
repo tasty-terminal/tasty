@@ -450,12 +450,12 @@ impl JournalApplication {
         self.capture_batch_obligations(session, domain, stream)?;
         let mut retired = Vec::new();
         projection::apply(&mut session.core_state, predecessor, domain, &mut retired)?;
-        // Capture already took every closed leaf's object out of the same batch.
-        debug_assert!(
-            retired.iter().all(|retired| !retired.holds_object()),
-            "a retired leaf still holds its object"
-        );
-        drop(retired);
+        // Capture usually takes a closed leaf's object out of the same batch. An object a close path
+        // left in a retired leaf goes to the engine's orphan store, so engine teardown and shutdown
+        // notification still reach it as they did when it stayed in the old object map.
+        for mut value in retired {
+            session.runtime.orphan_objects.extend(value.take_objects());
+        }
         for leaf in prepared {
             self.install_published_leaf(session, predecessor, domain, leaf)?;
         }

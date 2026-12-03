@@ -2,8 +2,9 @@ use super::*;
 use crate::app::attach_client::projection::build_mirror_workspace;
 use crate::app::attach_client::tests::{
     MARKDOWN_PLUGIN_ID, ParkedEngine, created_surfaces, markdown_descriptor,
-    merge_through_unplaced, parked_ids, parked_with_mirror, reconnect_through_unplaced,
-    register_markdown_kind, single_leaf_tree, supply_ids, test_ids, test_session,
+    merge_through_unplaced, parked_ids, parked_with_mirror, place_through_unplaced,
+    reconnect_through_unplaced, register_markdown_kind, single_leaf_tree, supply_ids, test_ids,
+    test_session,
 };
 use crate::app::attach_client::wire::mirror_event_from_control;
 use crate::ipc::stream::{StreamControl, StreamTag};
@@ -483,6 +484,7 @@ fn structural_delta_reuses_markdown_survivor_and_reports_removed_ones() {
     )
     .expect("fixture construction");
     ws.mirror = true;
+    place_through_unplaced(&mut unplaced, &mut ws, &m1.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
     assert_eq!(created_surfaces(&rx).len(), 1);
     let webview_url = engine
@@ -1119,6 +1121,7 @@ fn a_structural_delta_keeps_the_surviving_terminal_mirror_size() {
     )
     .expect("fixture construction");
     ws.mirror = true;
+    place_through_unplaced(&mut unplaced, &mut ws, &m1.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
 
     let mut sess = test_session(ws_id, m1.remote_to_local.clone());

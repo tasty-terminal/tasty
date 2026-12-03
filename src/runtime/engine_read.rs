@@ -43,7 +43,6 @@ pub(crate) struct EngineRead<'a> {
     row_views: &'a HashMap<u32, crate::remote::state::RowView>,
     #[cfg(feature = "gui")]
     mirror_capture_pastes: &'a HashMap<u32, crate::remote::state::MirrorCapturePaste>,
-    surfaces: &'a HashMap<u32, Box<dyn Surface>>,
     mirror_cwd: &'a HashMap<u32, crate::core::state::RemoteCwd>,
     #[cfg(feature = "gui")]
     html_entry_hosts: &'a HashSet<u32>,
@@ -120,7 +119,6 @@ impl<'a> EngineRef<'a> {
             row_views: &self.remote.row_views,
             #[cfg(feature = "gui")]
             mirror_capture_pastes: &self.remote.mirror_capture_pastes,
-            surfaces: &self.runtime.surfaces,
             mirror_cwd: &self.remote.mirror_surface_cwd,
             #[cfg(feature = "gui")]
             html_entry_hosts: &self.remote.html_entry_hosts,
@@ -235,8 +233,8 @@ impl<'a> EngineRead<'a> {
         sid: u32,
     ) -> Option<crate::runtime::html_receive::ReceiveSnapshot> {
         let remote = self
-            .surfaces
-            .get(&sid)?
+            .core
+            .leaf_object(sid)?
             .as_any()
             .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()?;
         let target = crate::runtime::surface_binding::SurfaceBinding::capture(self, sid)?;
@@ -248,8 +246,8 @@ impl<'a> EngineRead<'a> {
         sid: u32,
     ) -> Option<crate::runtime::html_script::HtmlSnapshot> {
         let remote = self
-            .surfaces
-            .get(&sid)?
+            .core
+            .leaf_object(sid)?
             .as_any()
             .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()?;
         if !remote.capabilities.script_gate {
@@ -263,9 +261,9 @@ impl<'a> EngineRead<'a> {
         self.clone()
     }
     pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<SurfaceRead<'a>> {
-        self.surfaces.get(&id).map(|surface| SurfaceRead {
-            inner: surface.as_ref(),
-        })
+        self.core
+            .leaf_object(id)
+            .map(|surface| SurfaceRead { inner: surface })
     }
     #[cfg(feature = "gui")]
     pub(crate) fn find_terminal_by_id(&self, id: u32) -> Option<&'a tasty_terminal::Terminal> {
