@@ -29,6 +29,11 @@ const LONG_TEXT_OPTS: &[&str] = &[
     "Never (승인 프롬프트 없음)",
 ];
 
+/// 회귀 방지 전용 — 디자인 미러 대상 아님. 선택지에 없는 저장값(`untrusted`)의 행이 끝에 붙어
+/// 선택된 모습이다. 본체 설정 창의 고정 선택지 드롭다운이 그리는 모양을 예시 데이터로 옮겼다.
+const UNLISTED_OPTS: &[&str] = &["Follow Codex", "Never ask"];
+const UNLISTED_VALUE: &str = "untrusted";
+
 struct State {
     zoom: f64,
     /// number Input 의 프레임 간 편집 버퍼(본체 egui-memory 버퍼 미러). 초기 "100".
@@ -37,6 +42,7 @@ struct State {
     allow_remote: bool,
     sandbox: bool,
     long_text_idx: usize,
+    unlisted_idx: usize,
 }
 
 thread_local! {
@@ -48,6 +54,7 @@ thread_local! {
         allow_remote: false,
         sandbox: true,
         long_text_idx: 3,
+        unlisted_idx: UNLISTED_OPTS.len(),
     });
 }
 
@@ -68,10 +75,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     "Allow remote content:",
                     "Sandbox scripts:",
                     "Approval policy:",
+                    "Unlisted value:",
                 ]
                 .map(SettingsRow::new);
                 let col = settings_label_column(ui, theme, &labels);
-                let [zoom, scheme, remote, sandbox, approval] = labels;
+                let [zoom, scheme, remote, sandbox, approval, unlisted] = labels;
                 STATE.with(|s| {
                     let st = &mut *s.borrow_mut();
                     // 확정할 때만 25..=500 범위로 제한한다. suffix는 입력 오른쪽에 둔다.
@@ -129,6 +137,24 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                             "plugin_settings_long_text",
                             &mut st.long_text_idx,
                             LONG_TEXT_OPTS,
+                            theme.field_width_md.value(),
+                            true,
+                        );
+                    });
+                    // Unlisted value — 디자인 미러 아님. 이 예시는 모양만 보인다.
+                    row(ui, theme, unlisted, col, |ui| {
+                        let missing = format!(
+                            "{UNLISTED_VALUE} {}",
+                            crate::i18n::t("settings.choice_missing_suffix")
+                        );
+                        let mut opts = UNLISTED_OPTS.to_vec();
+                        opts.push(&missing);
+                        select(
+                            ui,
+                            theme,
+                            "plugin_settings_unlisted",
+                            &mut st.unlisted_idx,
+                            &opts,
                             theme.field_width_md.value(),
                             true,
                         );
