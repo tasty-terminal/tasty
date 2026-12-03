@@ -369,14 +369,23 @@ mod tests {
     fn await_wakes_on_fire() {
         let hub = Arc::new(TaskWakerHub::new());
         let hub_w = hub.clone();
+        let (release, held) = std::sync::mpsc::channel::<()>();
         let handle = thread::spawn(move || {
             hub_w.await_terminal(1, &"t-1".to_string(), Some(5000), || {
+                // 대기자의 수신 제한은 이 조회가 돌아온 뒤에 시작하므로, 조회를 fire 뒤까지 붙들면
+                // 등록이 fire까지 남는다. 송신 끝이 버려져도 같은 값을 돌려줘 스레드가 남지 않는다.
+                let _released = held.recv();
                 Some(snap(TaskState::Running))
             })
         });
-        // 등록할 시간을 주지만 등록 완료를 동기화하는 방식은 아니다.
-        thread::sleep(Duration::from_millis(50));
+        assert!(
+            tasty_utils::test_wait::holds_by(Instant::now() + Duration::from_secs(5), || {
+                hub.waiter_count(1, &"t-1".to_string()) == 1
+            }),
+            "대기자가 등록되지 않았다"
+        );
         hub.fire(1, &"t-1".to_string(), snap(TaskState::Succeeded));
+        release.send(()).expect("조회 콜백이 기다리고 있어야 한다");
         let out = handle.join().unwrap();
         match out {
             AwaitOutcome::Terminal(s) => assert!(matches!(s.state, TaskState::Succeeded)),
@@ -526,8 +535,12 @@ mod poison_tests {
         assert!(hub.waiters.lock().is_err(), "poison 됐어야 한다");
 
         let waiting = Arc::clone(&hub);
+        let (release, held) = std::sync::mpsc::channel::<()>();
         let awaiting = std::thread::spawn(move || {
             waiting.await_terminal(1, &"t1".to_string(), Some(5_000), || {
+                // 대기자의 수신 제한은 이 조회가 돌아온 뒤에 시작하므로, 조회를 fire 뒤까지 붙들면
+                // 등록이 fire까지 남는다. 송신 끝이 버려져도 같은 값을 돌려줘 스레드가 남지 않는다.
+                let _released = held.recv();
                 Some(TerminalSnapshot {
                     state: TaskState::Running,
                     result: None,
@@ -545,14 +558,15 @@ mod poison_tests {
             skip: None,
             revision: None,
         };
-        for _ in 0..200 {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            let registered = !hub.lock_recovering().is_empty();
-            if registered {
-                break;
-            }
-        }
+        assert!(
+            tasty_utils::test_wait::holds_by(
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+                || hub.waiter_count(1, &"t1".to_string()) == 1
+            ),
+            "poison 뒤에 대기자가 등록되지 않았다"
+        );
         hub.fire(1, &"t1".to_string(), snapshot);
+        release.send(()).expect("조회 콜백이 기다리고 있어야 한다");
 
         let outcome = awaiting.join().expect("await thread must not panic");
         assert!(
