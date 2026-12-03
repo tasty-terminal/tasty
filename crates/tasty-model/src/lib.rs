@@ -72,13 +72,11 @@ pub fn compute_terminal_rect(
     }
 }
 
-pub mod banner_kind;
 pub mod html_script;
 mod layout;
-pub mod popup_kind;
 pub use layout::surface_descriptor::SurfaceDescriptor;
 mod surface;
-pub mod toast_kind;
+mod ui_kind;
 
 pub use layout::binary_tree::{BinaryTree, TreeGeometry};
 pub use layout::closed_item;
@@ -99,6 +97,7 @@ pub use surface::nav_state::{
 pub use surface::remote_binding::RemoteBinding;
 pub use surface::surface_trait::Surface;
 pub use surface::terminal_surface::*;
+pub use ui_kind::{banner_kind, popup_kind, toast_kind};
 
 #[cfg(test)]
 mod tests;

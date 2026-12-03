@@ -166,7 +166,7 @@ Toast 위에서 마우스 클릭/드래그해도 토스트는 무시하고 이�
 
 - `ToastKind` — Info / Success / Warning / Error. 정본은
   `crates/tasty-type-appearance/src/toast_kind.rs` 이고 여기는 재수출이다.
-- `ToastScope` — 위 enum. 정본은 `crates/tasty-model/src/toast_kind.rs`.
+- `ToastScope` — 위 enum. 정본은 `crates/tasty-model/src/ui_kind/toast_kind.rs`.
 - `ToastState` — id, message, kind, scope, spawned_at, lifetime.
 - `ToastManager` — `push(message, kind, scope)` / `push_info(...)` / `draw(ctx, &LayoutContext, reduced_motion)`(hover 유지 + 만료 제거 + 렌더). 지난 프레임에 그린 `(id, 사각형)`을 보관해 hover 판정에 쓴다. `MainViewState::toasts` 로 통합, draw 는 popup draw 직후(= 위 레이어)에서.
 - `compute_alpha` — `ToastState` 에서 곡선이 읽는 두 값을 꺼내는 어댑터. `ToastState` 가

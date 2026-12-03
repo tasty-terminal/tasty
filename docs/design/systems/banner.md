@@ -262,7 +262,7 @@ mirror 가 서버의 이름을 아직 받지 못했거나 이름을 보내지 �
 
 ## 구조
 
-배너 관리자는 `src/adapters/ui/banner.rs`에 있다. 셸 그리기(`banner_shell`)와 inset 기하는 본체와 갤러리가 함께 쓰도록 `crates/tasty-ui-widgets/src/banner.rs`에 둔다. GUI가 없어도 쓰는 `BannerId`·`BannerScope`는 `crates/tasty-model/src/banner_kind.rs`에 둔다([model-view-split](../../dev-guide/model-view-split.md)).
+배너 관리자는 `src/adapters/ui/banner.rs`에 있다. 셸 그리기(`banner_shell`)와 inset 기하는 본체와 갤러리가 함께 쓰도록 `crates/tasty-ui-widgets/src/banner.rs`에 둔다. GUI가 없어도 쓰는 `BannerId`·`BannerScope`는 `crates/tasty-model/src/ui_kind/banner_kind.rs`에 둔다([model-view-split](../../dev-guide/model-view-split.md)).
 
 | 타입 | 역할 |
 |---|---|
