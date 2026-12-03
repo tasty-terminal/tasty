@@ -3,14 +3,24 @@
 # 기준: docs/dev-guide/complexity-gate.md#무엇을도구임계값
 cognitive-complexity-threshold = 20
 
-# 테마 색은 themes/*.toml 또는 색상 상수에서 정의한다.
-# 색 변환, 사용자 색상 선택, 브러시·픽셀 입력 등은 파일·함수별 allow와 이유를 적는다.
-# 공용 색 정의·변환의 예외는 tasty-type-appearance와 tasty-themes에 있다.
+# 아래 목록의 함수는 직접 부르지 않는다. 예외가 필요한 곳은 파일·함수별 allow와 이유를 적는다.
+# 목록은 "# 분야: <이름>" 표지 줄로 구획을 나눈다. 항목은 자기 분야 구획에 한 줄씩, path 키를 먼저 적는다.
+# 구획과 분야별 문서 표는 crates/tasty-doc-guards/tests/disallowed_methods_doc_lists_the_same_set.rs가 대조한다.
 disallowed-methods = [
+    # 분야: 색
+    # 테마 색은 themes/*.toml 또는 색상 상수에서 정의한다.
+    # 색 변환, 사용자 색상 선택, 브러시·픽셀 입력 등은 파일·함수별 allow와 이유를 적는다.
+    # 공용 색 정의·변환의 예외는 tasty-type-appearance와 tasty-themes에 있다.
     { path = "tasty_type_appearance::color::HexColor::from_rgb", reason = "테마 파일이나 색상 상수를 사용하세요. 사용자 입력 변환은 allow와 이유를 적으세요." },
     { path = "tasty_type_appearance::color::HexColor::from_rgba", reason = "테마 파일이나 색상 상수를 사용하세요. 사용자 입력 변환은 allow와 이유를 적으세요." },
     { path = "egui::Color32::from_rgb", reason = "theme().X 또는 .with_alpha(N).to_egui()를 사용하세요." },
     { path = "egui::Color32::from_rgba_unmultiplied", reason = "외부 픽셀 변환에 필요하면 allow와 이유를 적으세요." },
     { path = "egui::Color32::from_rgba_premultiplied", reason = "테마 색은 theme().X.to_egui_premultiplied()로 변환하세요." },
     { path = "egui::Color32::from_gray", reason = "테마에 정의된 회색을 사용하세요." },
+
+    # 분야: 경로
+    # 항목은 이 구획에 더한다.
+
+    # 분야: 시간
+    # 항목은 이 구획에 더한다.
 ]
