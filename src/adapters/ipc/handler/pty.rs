@@ -302,7 +302,23 @@ pub(crate) mod tests {
 
     fn engine() -> crate::runtime::engine_session::EngineSession {
         let waker: tasty_terminal::Waker = std::sync::Arc::new(|| {});
-        crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine")
+        let mut session =
+            crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
+        isolate_shell(&mut session);
+        session
+    }
+
+    /// 호스트 로그인 셸에 기대지 않게 시험 셸을 고정한다(docs/dev-guide/unit-test-isolation.md).
+    fn isolate_shell(session: &mut crate::runtime::engine_session::EngineSession) {
+        #[cfg(unix)]
+        {
+            session.runtime.settings.general.shell = "/bin/sh".into();
+        }
+        #[cfg(not(unix))]
+        {
+            // Windows 탐지는 Git Bash 후보만 보고 호스트 로그인 셸에 기대지 않으므로 고정하지 않는다.
+            let _ = session;
+        }
     }
 
     // Clock이 포함된 Core를 준비하고 TempDir을 호출자에게 넘겨 시험 동안 유지한다.
@@ -936,6 +952,7 @@ pub(crate) mod tests {
     #[test]
     fn an_idle_timeout_reclaim_warns_and_answers_with_its_reason() {
         let (_state, mut session) = crate::state::tests::test_state();
+        isolate_shell(&mut session);
         let mut e = session.borrow_mut();
         let (mut c, _home) = core();
         let ws = e.workspace_at(0).expect("fixture workspace").id;
@@ -998,6 +1015,7 @@ pub(crate) mod tests {
     #[test]
     fn exited_entry_cleanup_informs_and_answers_with_the_exit_code() {
         let (_state, mut session) = crate::state::tests::test_state();
+        isolate_shell(&mut session);
         let mut e = session.borrow_mut();
         let (mut c, _home) = core();
         let pty_id = spawn_with(&mut c, &mut e, json!({ "command": ["exit", "7"] }));
