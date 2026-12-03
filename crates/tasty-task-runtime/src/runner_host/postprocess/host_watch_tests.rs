@@ -313,8 +313,9 @@ fn judge_grace(killed: Instant, last_alive: Option<Instant>, gone_at: Instant) -
     }
 }
 
-/// 호스트를 띄워 끝내고 리더의 유예를 한 번 판정한다. 리더나 감시자가 남으면 여기서 실패한다.
-fn ignoring_round() -> Grace {
+/// 호스트를 띄워 끝내고 리더의 유예를 한 번 판정한다. 유예를 넘겼으면 참, 판정할 수 없으면 거짓이다.
+/// 리더가 일찍 끝났거나 리더나 감시자가 남으면 여기서 실패한다.
+fn ignoring_round() -> bool {
     let dir = tempfile::tempdir().unwrap();
     let leader_f = dir.path().join("leader");
     let script = format!(
@@ -367,12 +368,18 @@ fn ignoring_round() -> Grace {
         ended,
         "리더 {leader} 가 호스트 종료 7초 뒤에도 남았다 (상태를 읽지 못한 관측 {unreadable}회)"
     );
-    assert!(watch_ended, "감시자 {watch} 가 남았다");
-    judge_grace(
+    let grace = judge_grace(
         killed,
         last_alive,
         gone_at.expect("종료를 관측한 시각을 남겼다"),
-    )
+    );
+    // 일찍 끝난 리더의 감시자는 아직 유예를 기다리는 중이라 아래 단언에도 걸린다. 원인을 먼저 알린다.
+    assert!(
+        grace != Grace::Early,
+        "SIGTERM 을 무시한 리더가 호스트 종료 4.5초 안에 끝났다"
+    );
+    assert!(watch_ended, "감시자 {watch} 가 남았다");
+    grace == Grace::Survived
 }
 
 /// SIGTERM 을 무시하는 리더는 유예 동안 남았다가 SIGKILL 로 끝난다.
@@ -384,10 +391,8 @@ fn a_leader_ignoring_sigterm_ends_after_the_grace() {
     // 판정할 수 없는 회차(검사 스레드가 문턱을 건너 밀렸다)만 다시 돈다. 일찍 끝난 회차와 리더나
     // 감시자가 남은 회차는 그 자리에서 실패한다.
     for _ in 0..3 {
-        match ignoring_round() {
-            Grace::Survived => return,
-            Grace::Early => panic!("SIGTERM 을 무시한 리더가 호스트 종료 4.5초 안에 끝났다"),
-            Grace::Undecided => {}
+        if ignoring_round() {
+            return;
         }
     }
     panic!("세 회차 모두 호스트 종료 4.5초 시점의 리더 상태를 관측하지 못했다");
