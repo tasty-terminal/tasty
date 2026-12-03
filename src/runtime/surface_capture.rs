@@ -113,7 +113,7 @@ pub(crate) fn content_lower_bound(session: &EngineSession) -> u64 {
     let mut total = 0u64;
     for workspace in engine.core.local_workspaces() {
         for id in workspace.all_surface_ids() {
-            if engine.runtime.surfaces.get(&id).is_some_and(|owner| {
+            if engine.surface_object(id).is_some_and(|owner| {
                 owner
                     .as_any()
                     .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
@@ -154,9 +154,7 @@ pub(crate) fn capture_selected(
                 .find_surface_by_id(id)
                 .ok_or("capture descriptor missing")?;
             let owner = engine
-                .runtime
-                .surfaces
-                .get(&id)
+                .surface_object(id)
                 .ok_or("capture instance missing")?;
             if owner
                 .as_any()
@@ -203,9 +201,8 @@ pub(crate) fn capture_selected(
                         format!("cannot capture unregistered kind {}", descriptor.kind)
                     })?;
                 SurfaceData::Generic {
-                    data: (definition.snapshot)(owner.as_ref())
-                        .unwrap_or_else(|| serde_json::json!({})),
-                    cwd: saved_cwd(owner.as_ref()),
+                    data: (definition.snapshot)(owner).unwrap_or_else(|| serde_json::json!({})),
+                    cwd: saved_cwd(owner),
                 }
             };
             let restore_pending = matches!(data, SurfaceData::Terminal { .. });

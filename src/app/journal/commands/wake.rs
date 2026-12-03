@@ -112,9 +112,7 @@ impl JournalApplication {
             return;
         }
         let terminal = session
-            .runtime
-            .surfaces
-            .get(&surface)
+            .surface_object(surface)
             .and_then(|surface| {
                 surface
                     .as_any()

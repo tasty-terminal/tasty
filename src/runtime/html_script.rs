@@ -97,9 +97,7 @@ impl HtmlAction {
             return;
         }
         let Some(remote) = engine
-            .runtime
-            .surfaces
-            .get(&self.surface)
+            .surface_object(self.surface)
             .and_then(|surface| surface.as_any().downcast_ref::<RemoteSurface>())
         else {
             return;

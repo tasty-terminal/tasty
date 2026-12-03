@@ -24,9 +24,7 @@ pub fn handle_content_request(
     // 사용자 대기는 그 원문 mirror surface를 소유한 plugin의 요청에만 건다.
     let owner_request = match caller {
         tasty_ipc::caller::CallerContext::Plugin { plugin_id, .. } => engine
-            .runtime
-            .surfaces
-            .get(&surface_id)
+            .surface_object(surface_id)
             .and_then(|surface| {
                 surface
                     .as_any()

@@ -194,9 +194,7 @@ impl InputEffect {
         };
         if let Some((kind, file, name)) = bootstrap {
             let Some(binding) = engine
-                .runtime
-                .surfaces
-                .get(&target.surface_id())
+                .surface_object(target.surface_id())
                 .and_then(|surface| {
                     surface
                         .as_any()

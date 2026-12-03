@@ -10,9 +10,7 @@ pub(crate) fn apply(engine: &mut EngineMut<'_>, target: &SurfaceBinding, show: b
         return;
     }
     let Some(panel) = engine
-        .runtime
-        .surfaces
-        .get_mut(&target.surface_id())
+        .surface_object_mut(target.surface_id())
         .and_then(|surface| {
             surface
                 .as_any_mut()

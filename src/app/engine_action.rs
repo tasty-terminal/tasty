@@ -362,15 +362,14 @@ impl EngineAction {
             unreachable!("variant-specific action dispatch")
         };
         if target.current(&engine.as_ref())
-            && let Some(panel) = engine
-                .runtime
-                .surfaces
-                .get_mut(&target.surface_id())
-                .and_then(|surface| {
-                    surface
-                        .as_any_mut()
-                        .downcast_mut::<crate::model::ExplorerPanel>()
-                })
+            && let Some(panel) =
+                engine
+                    .surface_object_mut(target.surface_id())
+                    .and_then(|surface| {
+                        surface
+                            .as_any_mut()
+                            .downcast_mut::<crate::model::ExplorerPanel>()
+                    })
             && panel.preview != *preview
         {
             panel.preview = *preview;
@@ -389,9 +388,7 @@ impl EngineAction {
         };
         if target.current(&engine.as_ref())
             && let Some(dag) = engine
-                .runtime
-                .surfaces
-                .get_mut(&target.surface_id())
+                .surface_object_mut(target.surface_id())
                 .and_then(|surface| {
                     surface
                         .as_any_mut()
@@ -412,9 +409,7 @@ impl EngineAction {
             return;
         }
         if let Some(explorer) = engine
-            .runtime
-            .surfaces
-            .get_mut(&target.surface_id())
+            .surface_object_mut(target.surface_id())
             .and_then(|surface| {
                 surface
                     .as_any_mut()

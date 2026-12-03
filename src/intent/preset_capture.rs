@@ -222,9 +222,7 @@ impl Builder<'_, '_> {
         self.index += 1;
         let owner = self
             .engine
-            .runtime
-            .surfaces
-            .get(&id)
+            .surface_object(id)
             .ok_or("preset surface instance missing")?;
         if let Some(lazy) = owner
             .as_any()
@@ -261,8 +259,7 @@ impl Builder<'_, '_> {
         }
         Ok(match self.registry.get(owner.kind()) {
             Some(definition) => PresetSurface {
-                params: (definition.snapshot)(owner.as_ref())
-                    .unwrap_or_else(|| serde_json::json!({})),
+                params: (definition.snapshot)(owner).unwrap_or_else(|| serde_json::json!({})),
                 ..blank(owner.kind())
             },
             None => blank("empty"),

@@ -8,6 +8,7 @@ pub(crate) mod engine_runtime;
 pub(crate) mod engine_session;
 pub(crate) mod journal;
 pub(crate) mod journal_product;
+pub(crate) mod surface_objects;
 pub(crate) mod surface_restorer;
 mod terminal_access;
 mod terminal_activity;

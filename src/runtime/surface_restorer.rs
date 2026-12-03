@@ -53,9 +53,7 @@ pub(crate) fn describe(engine: &crate::runtime::engine_access::EngineRef<'_>) ->
         .flat_map(|workspace| workspace.all_surface_ids())
         .filter_map(|id| {
             let placeholder = engine
-                .runtime
-                .surfaces
-                .get(&id)?
+                .surface_object(id)?
                 .as_any()
                 .downcast_ref::<JournalPlaceholder>()?;
             if placeholder.recovery_blocked {
@@ -280,9 +278,7 @@ pub(crate) fn recovery_blocked_reason(
     surface: u32,
 ) -> Option<&str> {
     let placeholder = session
-        .runtime
-        .surfaces
-        .get(&surface)?
+        .surface_object(surface)?
         .as_any()
         .downcast_ref::<JournalPlaceholder>()?;
     placeholder.recovery_blocked.then_some(

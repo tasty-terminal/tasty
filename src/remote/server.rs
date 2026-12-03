@@ -584,7 +584,7 @@ impl EngineRef<'_> {
         let mut kinds: HashMap<u32, &'static str> = HashMap::new();
         let mut display_names: HashMap<u32, String> = HashMap::new();
         for id in ws.all_surface_ids() {
-            if let Some(surface) = self.runtime.surfaces.get(&id) {
+            if let Some(surface) = self.surface_object(id) {
                 kinds.insert(id, surface.kind());
                 display_names.insert(id, surface.display_name());
             }

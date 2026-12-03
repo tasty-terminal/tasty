@@ -27,7 +27,7 @@ pub(crate) fn forward_mesh_frames_for_engine(
             engine.remote.mesh_mirror.remove(sid);
             continue;
         }
-        let Some(ms) = engine.runtime.surfaces.get(&sid).and_then(|surface| {
+        let Some(ms) = engine.surface_object(sid).and_then(|surface| {
             surface
                 .as_any()
                 .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()

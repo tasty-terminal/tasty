@@ -27,9 +27,7 @@ impl EngineRef<'_> {
                 continue;
             };
             let Some(surface) = self
-                .runtime
-                .surfaces
-                .get(&id)
+                .surface_object(id)
                 .and_then(|s| s.as_any().downcast_ref::<RemoteSurface>())
             else {
                 continue;

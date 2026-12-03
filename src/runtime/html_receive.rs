@@ -119,9 +119,7 @@ impl ReceiveAction {
             return;
         }
         let Some(remote) = engine
-            .runtime
-            .surfaces
-            .get(&self.target.surface_id())
+            .surface_object(self.target.surface_id())
             .and_then(|surface| surface.as_any().downcast_ref::<RemoteSurface>())
         else {
             return;

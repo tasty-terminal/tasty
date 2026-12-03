@@ -9,16 +9,14 @@ use tasty_terminal::TerminalEvent;
 
 impl crate::runtime::engine_access::EngineRef<'_> {
     pub fn is_surface_deferred(&self, surface: u32) -> bool {
-        self.runtime.surfaces.get(&surface).is_some_and(|surface| {
+        self.surface_object(surface).is_some_and(|surface| {
             surface
                 .as_any()
                 .is::<crate::runtime::surface_restorer::JournalPlaceholder>()
         })
     }
     pub(crate) fn find_mesh_surface_info(&self, surface: u32) -> Option<(String, String)> {
-        self.runtime
-            .surfaces
-            .get(&surface)?
+        self.surface_object(surface)?
             .attach_mesh_info()
             .map(|(kind, plugin)| (kind.into(), plugin.into()))
     }

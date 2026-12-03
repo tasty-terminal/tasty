@@ -212,9 +212,7 @@ fn deferred(surface: u32, engine: &crate::runtime::engine_access::EngineRef<'_>)
     !engine.live.occupancy.is_hard_occupied(surface)
         && !engine.runtime.terminals.contains(surface)
         && engine
-            .runtime
-            .surfaces
-            .get(&surface)
+            .surface_object(surface)
             .and_then(|surface| {
                 surface
                     .as_any()

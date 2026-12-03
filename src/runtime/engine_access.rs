@@ -96,18 +96,12 @@ impl Deref for EngineRef<'_> {
 
 impl<'a> EngineRef<'a> {
     pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<&'a dyn crate::model::Surface> {
-        self.runtime
-            .surfaces
-            .get(&id)
-            .map(|surface| surface.as_ref())
+        self.surface_object(id)
     }
 }
 impl EngineMut<'_> {
     pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<&dyn crate::model::Surface> {
-        self.runtime
-            .surfaces
-            .get(&id)
-            .map(|surface| surface.as_ref())
+        self.surface_object(id)
     }
 }
 

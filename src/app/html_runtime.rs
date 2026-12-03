@@ -41,9 +41,7 @@ impl NativeWebviewBinding {
             };
             if !session.is_current() {
                 let frozen = engine
-                    .runtime
-                    .surfaces
-                    .get(&self.surface)
+                    .surface_object(self.surface)
                     .and_then(|surface| surface.as_any().downcast_ref::<RemoteSurface>())
                     .is_some_and(|remote| {
                         remote
@@ -69,9 +67,7 @@ impl NativeWebviewBinding {
     ) -> bool {
         self.target.current(engine)
             && engine
-                .runtime
-                .surfaces
-                .get(&self.surface)
+                .surface_object(self.surface)
                 .and_then(|surface| surface.as_any().downcast_ref::<RemoteSurface>())
                 .is_some_and(|remote| {
                     Arc::downgrade(&remote.webview_url).ptr_eq(&self.source)

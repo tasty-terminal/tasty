@@ -136,9 +136,7 @@ pub(crate) fn begin(
         Target::Surface(surface) => {
             let terminal = engine.runtime.terminals.contains(surface)
                 || engine
-                    .runtime
-                    .surfaces
-                    .get(&surface)
+                    .surface_object(surface)
                     .and_then(|value| {
                         value
                             .as_any()
