@@ -8,3 +8,6 @@ pub(crate) mod nav_state;
 pub(crate) mod remote_binding;
 pub(crate) mod surface_trait;
 pub(crate) mod terminal_surface;
+
+#[cfg(test)]
+mod tests;

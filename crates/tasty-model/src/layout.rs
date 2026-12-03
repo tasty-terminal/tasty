@@ -11,3 +11,6 @@ pub(crate) mod surface_layout;
 pub(crate) mod tab;
 pub(crate) mod workspace;
 pub(crate) mod workspace_category;
+
+#[cfg(test)]
+mod tests;
