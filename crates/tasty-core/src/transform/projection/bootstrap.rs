@@ -4,7 +4,7 @@ use crate::SplitTree;
 use tasty_model::{PaneNode, SplitNodeId, SurfaceLayout, WorkspaceCategory};
 
 pub fn initialize(core: &mut CoreState, model: &JournalModel) -> Result<()> {
-    if !core.local_workspaces.is_empty() {
+    if !core.local_workspaces().is_empty() {
         return Err("bootstrap cannot replace an already published local tree".into());
     }
     let workspaces = model

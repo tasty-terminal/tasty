@@ -47,7 +47,7 @@ pub(super) fn apply_event(
         DomainEvent::CategoryClosed { id } => {
             engine.categories.retain(|category| category.id != *id);
             // Mirror category is a local display annotation and cannot retain a deleted category.
-            for mirror in &mut engine.mirror_workspaces {
+            for mirror in engine.mirror_workspaces_mut() {
                 if mirror.category == *id {
                     mirror.category = 0;
                 }
@@ -70,7 +70,7 @@ pub(super) fn apply_event(
             );
             workspace.category = *category;
             let mut order: Vec<_> = engine
-                .local_workspaces
+                .local_workspaces()
                 .iter()
                 .map(|workspace| workspace.id)
                 .collect();
@@ -96,7 +96,7 @@ pub(super) fn apply_event(
         } => {
             workspace(engine, *id)?.category = *category;
             let mut order: Vec<_> = engine
-                .local_workspaces
+                .local_workspaces()
                 .iter()
                 .map(|workspace| workspace.id)
                 .filter(|old| old != id)

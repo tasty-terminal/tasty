@@ -61,7 +61,7 @@ fn preflight(engine: &CoreState, before: &JournalModel, batch: &DomainBatch) -> 
 
 fn workspace(engine: &mut CoreState, id: u32) -> Result<&mut Workspace> {
     engine
-        .local_workspaces
+        .local_workspaces_mut()
         .iter_mut()
         .find(|workspace| workspace.id == id)
         .ok_or_else(|| format!("local workspace {id} is missing"))
@@ -69,7 +69,7 @@ fn workspace(engine: &mut CoreState, id: u32) -> Result<&mut Workspace> {
 
 fn pane(engine: &mut CoreState, id: u32) -> Result<&mut Pane> {
     engine
-        .local_workspaces
+        .local_workspaces_mut()
         .iter_mut()
         .find_map(|workspace| workspace.pane_layout_mut().find_pane_mut(id))
         .ok_or_else(|| format!("local pane {id} is missing"))
@@ -77,7 +77,7 @@ fn pane(engine: &mut CoreState, id: u32) -> Result<&mut Pane> {
 
 fn tab(engine: &mut CoreState, id: u32) -> Result<&mut Tab> {
     engine
-        .local_workspaces
+        .local_workspaces_mut()
         .iter_mut()
         .find_map(|workspace| layout::find_tab_mut(workspace.pane_layout_mut(), id))
         .ok_or_else(|| format!("local tab {id} is missing"))

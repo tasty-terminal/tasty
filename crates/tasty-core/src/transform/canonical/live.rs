@@ -19,7 +19,7 @@ pub fn core_canonical(engine: &CoreState) -> Canonical {
         })
         .collect();
     let workspaces = engine
-        .local_workspaces
+        .local_workspaces()
         .iter()
         .map(|ws| {
             let mut leaves = Vec::new();

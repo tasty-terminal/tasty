@@ -4,12 +4,14 @@ use tasty_model::Workspace;
 pub struct CoreState {
     /// Revision of this committed live projection, never a command-decision source.
     pub(crate) committed_structure_revision: Option<u64>,
-    pub(crate) local_workspaces: Vec<Workspace>,
-    pub(crate) mirror_workspaces: Vec<Workspace>,
+    // 트리 칸 넷은 `tree` 모듈 밖에 열지 않는다. 밖에서는 `tree`의 접근자로만 닿는다.
+    pub(in crate::tree) local_workspaces: Vec<Workspace>,
+    pub(in crate::tree) mirror_workspaces: Vec<Workspace>,
     /// Composite display projection; local relative order comes from the committed model.
-    pub(crate) workspace_display_order: Vec<u32>,
+    pub(in crate::tree) workspace_display_order: Vec<u32>,
     /// Lifetime token for volatile annotations; replaced by every remote structural projection.
-    pub(crate) mirror_projection_tokens: std::collections::HashMap<u32, std::sync::Arc<()>>,
+    pub(in crate::tree) mirror_projection_tokens:
+        std::collections::HashMap<u32, std::sync::Arc<()>>,
     /// 표시 순서의 카테고리. 생성·복원 뒤 기본 normal 항목을 앞에 두도록 정규화한다.
     pub(crate) categories: Vec<tasty_model::WorkspaceCategory>,
 }
@@ -33,6 +35,14 @@ impl CoreState {
     }
     pub fn mirror_workspaces(&self) -> &[tasty_model::Workspace] {
         &self.mirror_workspaces
+    }
+    /// local workspace 전체를 가변으로 빌린다. projection 쓰기 경로가 id로 대상을 찾을 때 쓴다.
+    pub(crate) fn local_workspaces_mut(&mut self) -> &mut [tasty_model::Workspace] {
+        &mut self.local_workspaces
+    }
+    /// mirror workspace 전체를 가변으로 빌린다.
+    pub(crate) fn mirror_workspaces_mut(&mut self) -> &mut [tasty_model::Workspace] {
+        &mut self.mirror_workspaces
     }
     pub fn committed_structure_revision(&self) -> Option<u64> {
         self.committed_structure_revision

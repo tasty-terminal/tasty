@@ -122,7 +122,7 @@ pub(super) fn apply_event(
 
 fn detach_pane(engine: &mut CoreState, id: u32) -> Result<Pane> {
     let workspace_id = engine
-        .local_workspaces
+        .local_workspaces()
         .iter()
         .find(|workspace| workspace.pane_layout().find_pane(id).is_some())
         .ok_or("pane missing")?
@@ -134,7 +134,7 @@ fn detach_pane(engine: &mut CoreState, id: u32) -> Result<Pane> {
 
 fn insert_pane(engine: &mut CoreState, target: u32, pane: Pane, split: &SplitSpec) -> Result<()> {
     let workspace_id = engine
-        .local_workspaces
+        .local_workspaces()
         .iter()
         .find(|workspace| workspace.pane_layout().find_pane(target).is_some())
         .ok_or("pane target missing")?
