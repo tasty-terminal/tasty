@@ -403,9 +403,12 @@ mod tests {
         assert_eq!(tally.submit_rejected.load(Ordering::Relaxed), 0);
         assert_eq!(tally.store_failed.load(Ordering::Relaxed), 0);
         writer.begin_shutdown();
-        while writer.poll_shutdown() != 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        // poll_shutdown 은 끝난 worker 를 거둘 뿐이라 기한 뒤에 한 번 더 불러도 된다.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        assert!(
+            tasty_utils::test_wait::holds_by(deadline, || writer.poll_shutdown() == 0),
+            "writer 가 10초 안에 끝나지 않았다"
+        );
     }
 
     /// 보존 삭제는 확정된 키만 세고 다음 묶음에 실린다. 채널이 끊긴 뒤 남은 삭제도 실행한다.

@@ -200,9 +200,12 @@ impl WriterEngine {
 
     fn shutdown(mut self) {
         self.writer.begin_shutdown();
-        while self.writer.poll_shutdown() != 0 {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        // poll_shutdown 은 끝난 worker 를 거둘 뿐이라 기한 뒤에 한 번 더 불러도 된다.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        assert!(
+            tasty_utils::test_wait::holds_by(deadline, || self.writer.poll_shutdown() == 0),
+            "writer 가 10초 안에 끝나지 않았다"
+        );
     }
 }
 
