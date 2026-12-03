@@ -113,6 +113,7 @@ fn pane_tree(node: &PaneNode) -> CanonTree {
             ratio,
             first,
             second,
+            ..
         } => CanonTree::Split {
             direction: direction_name(*direction),
             ratio: ratio.to_bits(),

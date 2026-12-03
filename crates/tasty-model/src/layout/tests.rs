@@ -32,12 +32,12 @@ fn pane_node_compute_rects_split() {
         id: 2,
         tabs: vec![],
     };
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Leaf(p2)),
-    };
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::Leaf(p2),
+    );
     let rect = PhysicalRect {
         x: px(0.0),
         y: px(0.0),
@@ -64,12 +64,12 @@ fn pane_node_find_pane() {
         id: 2,
         tabs: vec![],
     };
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Leaf(p2)),
-    };
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::Leaf(p2),
+    );
     assert!(node.find_pane(1).is_some());
     assert!(node.find_pane(2).is_some());
     assert!(node.find_pane(99).is_none());
@@ -89,17 +89,17 @@ fn pane_node_all_pane_ids() {
         id: 3,
         tabs: vec![],
     };
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Split {
-            direction: SplitDirection::Horizontal,
-            ratio: 0.5,
-            first: Box::new(PaneNode::Leaf(p2)),
-            second: Box::new(PaneNode::Leaf(p3)),
-        }),
-    };
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::split(
+            SplitDirection::Horizontal,
+            0.5,
+            PaneNode::Leaf(p2),
+            PaneNode::Leaf(p3),
+        ),
+    );
     assert_eq!(node.all_pane_ids(), vec![1, 2, 3]);
 }
 
@@ -117,17 +117,17 @@ fn pane_node_next_prev_pane_id() {
         id: 3,
         tabs: vec![],
     };
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Split {
-            direction: SplitDirection::Horizontal,
-            ratio: 0.5,
-            first: Box::new(PaneNode::Leaf(p2)),
-            second: Box::new(PaneNode::Leaf(p3)),
-        }),
-    };
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::split(
+            SplitDirection::Horizontal,
+            0.5,
+            PaneNode::Leaf(p2),
+            PaneNode::Leaf(p3),
+        ),
+    );
     assert_eq!(node.next_pane_id(1), 2);
     assert_eq!(node.next_pane_id(2), 3);
     assert_eq!(node.next_pane_id(3), 1); // wraps
@@ -145,12 +145,12 @@ fn pane_node_find_divider_at_vertical() {
         id: 2,
         tabs: vec![],
     };
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Leaf(p2)),
-    };
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::Leaf(p2),
+    );
     let rect = PhysicalRect {
         x: px(0.0),
         y: px(0.0),
@@ -258,12 +258,12 @@ fn pane_node_close_pane_promotes_sibling() {
         id: 2,
         tabs: vec![],
     };
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Leaf(p2)),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::Leaf(p2),
+    );
 
     // Close pane 1 -- pane 2 should be promoted
     assert!(node.close_pane(1));
@@ -284,17 +284,17 @@ fn pane_node_close_pane_nested() {
         id: 3,
         tabs: vec![],
     };
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Split {
-            direction: SplitDirection::Horizontal,
-            ratio: 0.5,
-            first: Box::new(PaneNode::Leaf(p2)),
-            second: Box::new(PaneNode::Leaf(p3)),
-        }),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::split(
+            SplitDirection::Horizontal,
+            0.5,
+            PaneNode::Leaf(p2),
+            PaneNode::Leaf(p3),
+        ),
+    );
 
     // Close pane 2 -- should promote pane 3 in the nested split
     assert!(node.close_pane(2));
@@ -311,12 +311,12 @@ fn pane_node_close_pane_not_found() {
         id: 2,
         tabs: vec![],
     };
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Leaf(p2)),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::Leaf(p2),
+    );
     assert!(!node.close_pane(99));
     assert_eq!(node.all_pane_ids(), vec![1, 2]);
 }
@@ -327,12 +327,12 @@ fn empty_pane(id: u32) -> Pane {
 
 #[test]
 fn detach_leaf_returns_pane_and_promotes_sibling() {
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(empty_pane(1))),
-        second: Box::new(PaneNode::Leaf(empty_pane(2))),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(empty_pane(1)),
+        PaneNode::Leaf(empty_pane(2)),
+    );
     let detached = node.detach_pane(1).expect("pane 1 detached");
     assert_eq!(detached.id, 1);
     assert!(matches!(&node, PaneNode::Leaf(p) if p.id == 2));
@@ -340,17 +340,17 @@ fn detach_leaf_returns_pane_and_promotes_sibling() {
 
 #[test]
 fn detach_nested_leaf_keeps_outer_split() {
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.3,
-        first: Box::new(PaneNode::Leaf(empty_pane(1))),
-        second: Box::new(PaneNode::Split {
-            direction: SplitDirection::Horizontal,
-            ratio: 0.5,
-            first: Box::new(PaneNode::Leaf(empty_pane(2))),
-            second: Box::new(PaneNode::Leaf(empty_pane(3))),
-        }),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.3,
+        PaneNode::Leaf(empty_pane(1)),
+        PaneNode::split(
+            SplitDirection::Horizontal,
+            0.5,
+            PaneNode::Leaf(empty_pane(2)),
+            PaneNode::Leaf(empty_pane(3)),
+        ),
+    );
     assert_eq!(node.detach_pane(3).map(|p| p.id), Some(3));
     assert_eq!(node.all_pane_ids(), vec![1, 2]);
     assert!(matches!(node, PaneNode::Split { ratio, .. } if ratio == 0.3));
@@ -365,24 +365,24 @@ fn detach_root_leaf_is_refused() {
 
 #[test]
 fn detach_missing_pane_leaves_tree_unchanged() {
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(empty_pane(1))),
-        second: Box::new(PaneNode::Leaf(empty_pane(2))),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(empty_pane(1)),
+        PaneNode::Leaf(empty_pane(2)),
+    );
     assert!(node.detach_pane(99).is_none());
     assert_eq!(node.all_pane_ids(), vec![1, 2]);
 }
 
 #[test]
 fn replace_leaf_keeps_split_ratio() {
-    let mut node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.3,
-        first: Box::new(PaneNode::Leaf(empty_pane(1))),
-        second: Box::new(PaneNode::Leaf(empty_pane(2))),
-    };
+    let mut node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.3,
+        PaneNode::Leaf(empty_pane(1)),
+        PaneNode::Leaf(empty_pane(2)),
+    );
     let Ok(replaced) = node.replace_pane(2, empty_pane(9)) else {
         panic!("pane 2 must be replaced");
     };
@@ -426,12 +426,12 @@ fn pane_node_visits_single_pane() {
 fn pane_node_visits_split_panes() {
     let p1 = Pane::new_with_terminal_marker(1, 1, 101);
     let p2 = Pane::new_with_terminal_marker(2, 2, 102);
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(p1)),
-        second: Box::new(PaneNode::Leaf(p2)),
-    };
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(p1),
+        PaneNode::Leaf(p2),
+    );
     let mut ids = Vec::new();
     for pid in node.all_pane_ids() {
         if let Some(p) = node.find_pane(pid) {
@@ -631,18 +631,18 @@ fn border_constants_diverge_only_at_scale_two() {
 /// 상수 선언뿐 아니라 실제 레이아웃이 계산한 간격도 확인한다.
 #[test]
 fn pane_gap_in_computed_rects_follows_scale() {
-    let node = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(Pane {
+    let node = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(Pane {
             id: 1,
             tabs: vec![],
-        })),
-        second: Box::new(PaneNode::Leaf(Pane {
+        }),
+        PaneNode::Leaf(Pane {
             id: 2,
             tabs: vec![],
-        })),
-    };
+        }),
+    );
     let rect = PhysicalRect {
         x: px(0.0),
         y: px(0.0),

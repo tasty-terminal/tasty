@@ -1,6 +1,6 @@
 use crate::{
     BinaryTree, DividerInfo, FocusDirection, Pane, PaneId, PhysicalPx, PhysicalRect,
-    SplitDirection, SurfaceId,
+    SplitDirection, SplitNodeId, SurfaceId,
 };
 
 /// Binary tree of Panes - physical screen splits.
@@ -12,6 +12,9 @@ pub enum PaneNode {
         ratio: f32,
         first: Box<PaneNode>,
         second: Box<PaneNode>,
+        /// 이 분할 노드의 런타임 id. 새 분할은 새 id를 받고 노드 이동·재결합은 id를 유지한다.
+        /// 저장·wire·preset에 싣지 않는다.
+        node_id: SplitNodeId,
     },
 }
 
@@ -30,6 +33,7 @@ impl BinaryTree for PaneNode {
                 ratio,
                 first,
                 second,
+                ..
             } => Some((*direction, *ratio, first, second)),
         }
     }
@@ -42,6 +46,7 @@ impl BinaryTree for PaneNode {
                 ratio,
                 first,
                 second,
+                ..
             } => Some((*direction, ratio, &mut **first, &mut **second)),
         }
     }
@@ -55,6 +60,35 @@ impl BinaryTree for PaneNode {
 }
 
 impl PaneNode {
+    /// 새 분할 노드. 새 [`SplitNodeId`]를 받는다(분할 id를 주는 유일한 자리).
+    pub fn split(direction: SplitDirection, ratio: f32, first: PaneNode, second: PaneNode) -> Self {
+        PaneNode::Split {
+            direction,
+            ratio,
+            first: Box::new(first),
+            second: Box::new(second),
+            node_id: SplitNodeId::allocate(),
+        }
+    }
+
+    /// 이 트리의 분할 노드 id. 전위 순서다.
+    pub fn split_node_ids(&self) -> Vec<SplitNodeId> {
+        match self {
+            PaneNode::Leaf(_) => Vec::new(),
+            PaneNode::Split {
+                first,
+                second,
+                node_id,
+                ..
+            } => {
+                let mut ids = vec![*node_id];
+                ids.extend(first.split_node_ids());
+                ids.extend(second.split_node_ids());
+                ids
+            }
+        }
+    }
+
     /// Split the target pane in-place. The new `Pane` must be pre-created by the caller
     /// (so PTY creation happens before any structural mutation).
     ///
@@ -72,16 +106,16 @@ impl PaneNode {
                 let original_leaf = std::mem::replace(self, PaneNode::Leaf(new_pane));
                 let new_leaf = std::mem::replace(
                     self,
-                    PaneNode::Split {
+                    PaneNode::split(
                         direction,
-                        ratio: 0.5,
-                        first: Box::new(original_leaf),
+                        0.5,
+                        original_leaf,
                         // placeholder - replaced immediately below
-                        second: Box::new(PaneNode::Leaf(Pane {
+                        PaneNode::Leaf(Pane {
                             id: new_pane_id,
                             tabs: vec![],
-                        })),
-                    },
+                        }),
+                    ),
                 );
                 if let PaneNode::Split { second, .. } = self {
                     **second = new_leaf;
@@ -213,6 +247,7 @@ impl PaneNode {
                 ratio,
                 first,
                 second,
+                ..
             } => {
                 let first_is_target =
                     matches!(first.as_ref(), PaneNode::Leaf(p) if p.id == target_id);
@@ -263,12 +298,7 @@ impl PaneNode {
             } else {
                 (original, PaneNode::Leaf(new_pane))
             };
-            *self = PaneNode::Split {
-                direction,
-                ratio,
-                first: Box::new(first),
-                second: Box::new(second),
-            };
+            *self = PaneNode::split(direction, ratio, first, second);
             return None;
         }
         match self {
@@ -358,6 +388,7 @@ impl PaneNode {
                 ratio,
                 first,
                 second,
+                ..
             } => serde_json::json!({
                 "type": "Split",
                 "direction": match direction {
@@ -444,12 +475,7 @@ mod tests {
 
     #[test]
     fn to_tree_json_full_serializes_split_direction_and_ratio() {
-        let node = PaneNode::Split {
-            direction: SplitDirection::Vertical,
-            ratio: 0.3,
-            first: Box::new(leaf_pane(7)),
-            second: Box::new(leaf_pane(8)),
-        };
+        let node = PaneNode::split(SplitDirection::Vertical, 0.3, leaf_pane(7), leaf_pane(8));
         let json = node.to_tree_json_full(&crate::StructurePresentationSnapshot::default());
         assert_eq!(json["type"], "Split");
         assert_eq!(json["direction"], "vertical");

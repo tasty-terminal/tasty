@@ -225,12 +225,12 @@ fn build_pane_node(
             else {
                 return Ok(None);
             };
-            Some(PaneNode::Split {
-                direction: wire_direction(node),
-                ratio: node.get("ratio").and_then(Value::as_f64).unwrap_or(0.5) as f32,
-                first: Box::new(first),
-                second: Box::new(second),
-            })
+            Some(PaneNode::split(
+                wire_direction(node),
+                node.get("ratio").and_then(Value::as_f64).unwrap_or(0.5) as f32,
+                first,
+                second,
+            ))
         }
         _ => None,
     })
@@ -302,12 +302,9 @@ pub(super) fn build_mirror_workspace(
             );
             layout = Some(match layout {
                 None => PaneNode::Leaf(pane),
-                Some(first) => PaneNode::Split {
-                    direction: SplitDirection::Horizontal,
-                    ratio: 0.5,
-                    first: Box::new(first),
-                    second: Box::new(PaneNode::Leaf(pane)),
-                },
+                Some(first) => {
+                    PaneNode::split(SplitDirection::Horizontal, 0.5, first, PaneNode::Leaf(pane))
+                }
             });
         }
     }

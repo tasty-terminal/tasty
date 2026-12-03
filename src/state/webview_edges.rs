@@ -317,23 +317,13 @@ mod tests {
                 id * 100,
             )))
         };
-        let stacked = PaneNode::Split {
-            direction: SplitDirection::Horizontal,
-            ratio: 0.5,
-            first: leaf(1),
-            second: Box::new(PaneNode::Split {
-                direction: SplitDirection::Horizontal,
-                ratio: 0.5,
-                first: leaf(2),
-                second: leaf(3),
-            }),
-        };
-        let side_by_side = PaneNode::Split {
-            direction: SplitDirection::Vertical,
-            ratio: 0.37,
-            first: leaf(4),
-            second: leaf(5),
-        };
+        let stacked = PaneNode::split(
+            SplitDirection::Horizontal,
+            0.5,
+            *leaf(1),
+            PaneNode::split(SplitDirection::Horizontal, 0.5, *leaf(2), *leaf(3)),
+        );
+        let side_by_side = PaneNode::split(SplitDirection::Vertical, 0.37, *leaf(4), *leaf(5));
         for scale in [1.0_f32, 2.0] {
             let rect = rect(180.0 * scale, 30.0 * scale, 550.0 * scale, 437.0 * scale);
             let threshold = crate::state::mouse::divider_hit_threshold_physical(scale);

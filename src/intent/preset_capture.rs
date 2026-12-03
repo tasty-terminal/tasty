@@ -170,6 +170,7 @@ impl Builder<'_, '_> {
                 ratio,
                 first,
                 second,
+                ..
             } => PresetPaneNode::Split {
                 direction: split(*direction),
                 ratio: *ratio,

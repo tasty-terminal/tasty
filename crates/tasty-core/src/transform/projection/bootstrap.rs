@@ -88,12 +88,12 @@ fn pane_tree(model: &JournalModel, tree: &SplitTree<u32>) -> Result<PaneNode> {
             ratio,
             first,
             second,
-        } => Ok(PaneNode::Split {
-            direction: *direction,
-            ratio: ratio.to_f32(),
-            first: Box::new(pane_tree(model, first)?),
-            second: Box::new(pane_tree(model, second)?),
-        }),
+        } => Ok(PaneNode::split(
+            *direction,
+            ratio.to_f32(),
+            pane_tree(model, first)?,
+            pane_tree(model, second)?,
+        )),
     }
 }
 

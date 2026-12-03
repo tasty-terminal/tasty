@@ -3,16 +3,12 @@ use crate::model::{Pane, PaneNode, PhysicalPx, Workspace};
 
 fn split_workspace(id: u32, mirror: bool) -> Workspace {
     let mut workspace = Workspace::new_with_terminal_marker(id, "split".into(), 10, 100, 1000);
-    *workspace.pane_layout_mut() = PaneNode::Split {
-        direction: SplitDirection::Vertical,
-        ratio: 0.5,
-        first: Box::new(PaneNode::Leaf(Pane::new_with_terminal_marker(
-            10, 100, 1000,
-        ))),
-        second: Box::new(PaneNode::Leaf(Pane::new_with_terminal_marker(
-            20, 200, 2000,
-        ))),
-    };
+    *workspace.pane_layout_mut() = PaneNode::split(
+        SplitDirection::Vertical,
+        0.5,
+        PaneNode::Leaf(Pane::new_with_terminal_marker(10, 100, 1000)),
+        PaneNode::Leaf(Pane::new_with_terminal_marker(20, 200, 2000)),
+    );
     workspace.mirror = mirror;
     workspace
 }

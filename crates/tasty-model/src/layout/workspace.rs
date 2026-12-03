@@ -220,12 +220,12 @@ mod tests {
 
     #[test]
     fn to_attach_tree_json_includes_pane_layout_with_direction_and_ratio() {
-        let pane_layout = PaneNode::Split {
-            direction: SplitDirection::Vertical,
-            ratio: 0.3,
-            first: Box::new(PaneNode::Leaf(leaf_pane(1, 1, 1))),
-            second: Box::new(PaneNode::Leaf(leaf_pane(2, 2, 2))),
-        };
+        let pane_layout = PaneNode::split(
+            SplitDirection::Vertical,
+            0.3,
+            PaneNode::Leaf(leaf_pane(1, 1, 1)),
+            PaneNode::Leaf(leaf_pane(2, 2, 2)),
+        );
         let ws = Workspace::from_restored(9, "test".to_string(), String::new(), pane_layout);
         let json = ws.to_attach_tree_json(&crate::StructurePresentationSnapshot::default());
         assert_eq!(json["pane_layout"]["type"], "Split");
@@ -237,17 +237,17 @@ mod tests {
 
     /// pane을 세 개 만들어 비포커스 pane 제거 뒤에도 원래 포커스가 유지되는지 구분한다.
     fn three_pane_ws() -> Workspace {
-        let pane_layout = PaneNode::Split {
-            direction: SplitDirection::Vertical,
-            ratio: 0.5,
-            first: Box::new(PaneNode::Leaf(leaf_pane(1, 1, 1))),
-            second: Box::new(PaneNode::Split {
-                direction: SplitDirection::Horizontal,
-                ratio: 0.5,
-                first: Box::new(PaneNode::Leaf(leaf_pane(2, 2, 2))),
-                second: Box::new(PaneNode::Leaf(leaf_pane(3, 3, 3))),
-            }),
-        };
+        let pane_layout = PaneNode::split(
+            SplitDirection::Vertical,
+            0.5,
+            PaneNode::Leaf(leaf_pane(1, 1, 1)),
+            PaneNode::split(
+                SplitDirection::Horizontal,
+                0.5,
+                PaneNode::Leaf(leaf_pane(2, 2, 2)),
+                PaneNode::Leaf(leaf_pane(3, 3, 3)),
+            ),
+        );
         Workspace::from_restored(9, "test".to_string(), String::new(), pane_layout)
     }
 
