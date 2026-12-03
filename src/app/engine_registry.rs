@@ -887,9 +887,11 @@ mod tests {
             .insert_pending(test_engine(Some(5)).1)
             .unwrap_or_else(|_| panic!("임시 engine 없음"));
         assert_eq!(pick(&mut reg), Some(a), "parked가 임시보다 먼저다");
+        assert!(reg.begin_retiring_pending(pending));
+        assert_eq!(pick(&mut reg), Some(a), "parked가 철거 대기보다 먼저다");
+        assert!(reg.finish_retiring(pending).is_some());
         assert_eq!(open_window(&mut reg, wid(3), test_engine(None).1), a);
         assert_eq!(pick(&mut reg), Some(a), "다시 연 창 a");
-        assert_ne!(pick(&mut reg), Some(pending));
     }
 
     #[test]
