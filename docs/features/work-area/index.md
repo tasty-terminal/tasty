@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자(GUI 직접) · AI Agent(IPC/CLI 로 ID 지정 조작) · 원격 접속 사용자(surface/workspace 점유)
 - **설계**: 없음
-- **코드**: `crates/tasty-model/` (`workspace.rs`/`pane.rs`/`tab.rs`/`surface_layout.rs`/`pane_tree.rs`), `crates/tasty-core/src/tree/state.rs` (`CoreState`), `src/runtime/engine_session.rs` (`EngineSession`), `src/state/navigation.rs` (View 선택 `NavigationState`), `src/state/` (`workspace.rs`/`pane.rs`/`tab.rs` 요청 구성)
+- **코드**: `crates/tasty-model/` (`workspace.rs`/`pane.rs`/`tab.rs`/`surface_layout.rs`/`pane_tree.rs`), `crates/tasty-core/src/tree/state.rs` (`CoreState`), `src/runtime/engine_session.rs` (`EngineSession`), `src/state/layout/navigation.rs` (View 선택 `NavigationState`), `src/state/layout/` (`workspace.rs`/`pane.rs`/`tab.rs` 요청 구성)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -33,7 +33,7 @@ CoreState
 | 구조 트리(워크스페이스·pane·탭·분할·leaf) | `CoreState` — journal 이 확정한 projection |
 | surface 실행 객체(`Surface` trait 구현), PTY, kind registry | `EngineSession` 의 runtime(`EngineRuntime`) |
 | 탭 제목 관측값(OSC 제목·cwd 이름), 점유, 알림, busy | `EngineSession.live`(`LiveDomainState`, `src/core/live.rs`) |
-| 선택된 워크스페이스·pane·탭·surface, 분할 노드별 선택 힌트 | View 의 `NavigationState`(`src/state/navigation.rs`) — 창마다 따로 둔다 |
+| 선택된 워크스페이스·pane·탭·surface, 분할 노드별 선택 힌트 | View 의 `NavigationState`(`src/state/layout/navigation.rs`) — 창마다 따로 둔다 |
 
 선택이 View 에 있는 이유와 ID 지정 원칙은 [포커스 정책 (운영 상세)](../../design/policies/focus.md)에 있다.
 
@@ -219,7 +219,7 @@ source 별 `source_cwd()` 는 [cwd 정책](../../design/policies/cwd.md). 이 �
 
 - 도메인 모델: `crates/tasty-model/` — `Workspace`(`workspace.rs`) · `Pane`+`PaneNode`(`pane.rs`/`pane_tree.rs`, 상위 레이아웃) · `Tab`(`tab.rs`) · `SurfaceLayout`(`surface_layout.rs`, 하위 레이아웃) · `SurfaceDescriptor` 값(`surface_descriptor.rs`). 실행 `Surface` trait과 구체 surface는 host runtime이 소유한다. markdown/image 는 별도 domain 타입이 아니라 image 는 host `src/runtime/egui_mesh_surface.rs`의 `EguiMeshSurface`(plugin 공용 mesh surface), markdown 은 `src/plugin_bridge/remote_surface.rs` 의 `RemoteSurface`(webview)로 구현된다.
 - 이진 트리 공통: `binary_tree.rs` (`BinaryTree` trait — Pane/Surface 양쪽이 구현).
-- 보유/동작: `crates/tasty-core/src/tree/state.rs`의 `CoreState`는 확정 구조를 제공하고, `src/runtime/engine_session.rs`의 `EngineSession`은 `runtime`·`remote`·`live`를 소유한다. 실행 surface/registry는 `EngineRuntime`, 점유는 `live.occupancy`에 있다. `src/state/`의 `workspace.rs`/`pane.rs`/`tab.rs`는 View 요청을 구성한다.
+- 보유/동작: `crates/tasty-core/src/tree/state.rs`의 `CoreState`는 확정 구조를 제공하고, `src/runtime/engine_session.rs`의 `EngineSession`은 `runtime`·`remote`·`live`를 소유한다. 실행 surface/registry는 `EngineRuntime`, 점유는 `live.occupancy`에 있다. `src/state/layout/`의 `workspace.rs`/`pane.rs`/`tab.rs`는 View 요청을 구성한다.
 - 종류 레지스트리: `src/runtime/surface_registry/` (`register_builtin_kinds`, egui-mesh 등록 `egui_mesh.rs`), RemoteSurface: `src/plugin_bridge/remote_kind.rs`.
 
 ## 화면

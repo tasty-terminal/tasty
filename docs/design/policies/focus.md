@@ -399,7 +399,7 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 - 창 생성의 origin 분기: `WindowRequestOrigin`(`src/app/event.rs`) → `focus_after_register` · `origin_window_attributes`(`src/app/window_lifecycle.rs`) — 등록 뒤 focused 창과 생성 속성(`with_active` · `with_visible`)이 여기서 파생된다. 에이전트 창을 사용자 창 뒤에 보이는 OS 호출은 `crates/tasty-platform/src/window_stacking.rs`.
 - 다시 실행 요청: 두 번째 프로세스는 `src/boot/single_instance/second.rs`, 실행 중 쪽 판단은 `plan_activation`(`src/app/external_activation.rs`), OS 활성화 요청은 `crates/tasty-platform/src/window_activation.rs`.
 - 탭 생성의 선택 분기: `DomainIntent::CreateTab`의 `activate`를 Core 결과에 연결하고 App adapter가 사용자 continuation으로 처리한다. 값을 정하는 진입점은 App journal 명령 admission의 호출자 · `src/app/creation_intent.rs` · `open_surface_tab`(`src/file/dispatch.rs`).
-- 워크스페이스 close의 origin: View producer는 `src/state/workspace.rs`, 실제 원 reply/origin 분류와 retirement 계획은 `src/app/journal/commands/close.rs`다.
+- 워크스페이스 close의 origin: View producer는 `src/state/layout/workspace.rs`, 실제 원 reply/origin 분류와 retirement 계획은 `src/app/journal/commands/close.rs`다.
 - 워크스페이스 제거 후 뒷정리: 확정 닫기의 `workspace.closed` 전달은 App의 완료 후처리이며 workspace 범위 memory 정리는 `ResourceRetirement`의 metadata 정리(`src/runtime/resource_retirement.rs`).
 
 외부 소켓의 전 창 합산·namespace·App 조기 응답도 일반 handler와 같은 진입 검사와 허용된 요청의 사용량 집계를 한 번 거친다. 검사 완료 요청을 하위 라우터에 전달하므로 라우팅 층 수만큼 예산이 소비되지 않는다. [호스트 호출 계약](../../dev-guide/plugin-permissions.md).

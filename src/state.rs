@@ -1,4 +1,3 @@
-mod accessors;
 #[cfg(feature = "gui")]
 pub(crate) mod attach_pending;
 #[cfg(feature = "gui")]
@@ -45,17 +44,12 @@ pub(crate) mod key_focus;
 pub(crate) mod key_focus_exits;
 #[cfg(feature = "gui")]
 pub(crate) mod key_focus_give;
-#[cfg(any(feature = "gui", test))]
 mod layout;
-#[cfg(feature = "gui")]
-pub(crate) mod layout_preview;
 #[cfg(all(test, feature = "gui"))]
 mod layout_sweep_tests;
 #[cfg(feature = "gui")]
 pub(crate) mod mesh_frames;
 pub mod mouse;
-pub(crate) mod navigation;
-pub(crate) mod pane;
 #[cfg(all(test, feature = "gui"))]
 mod popup_close_tests;
 #[cfg(feature = "gui")]
@@ -70,14 +64,12 @@ pub(crate) mod preset_catalog;
 mod shell_integration_hint;
 #[cfg(any(feature = "gui", test))]
 pub(crate) mod surface_focus;
-mod tab;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(feature = "gui")]
 pub(crate) mod webview_edges;
 #[cfg(feature = "gui")]
 pub(crate) mod webview_overlay;
-mod workspace;
 
 // 팔레트 매칭은 헤드리스 시험에서도 검사한다.
 #[cfg(any(feature = "gui", test))]
@@ -106,8 +98,11 @@ pub(crate) use dialogs::{
 };
 #[cfg(feature = "gui")]
 pub use events::FocusedSurfaceType;
+#[cfg(feature = "gui")]
+pub(crate) use layout::layout_preview;
+pub(crate) use layout::navigation;
 #[cfg(any(feature = "gui", debug_assertions))]
-pub use workspace::WorkspaceCloseOrigin;
+pub use layout::workspace::WorkspaceCloseOrigin;
 
 #[cfg(feature = "gui")]
 use crate::core::CoreState;

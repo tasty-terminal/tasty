@@ -66,7 +66,7 @@ impl LayoutPreviews {
         scale: f32,
     ) -> Option<DividerInfo> {
         let (x, y) = position;
-        let threshold = super::mouse::divider_hit_threshold_physical(scale);
+        let threshold = crate::state::mouse::divider_hit_threshold_physical(scale);
         if !self.has(core, target) {
             return tree.find_divider_at(x, y, rect, threshold, scale);
         }
@@ -258,7 +258,7 @@ pub(crate) fn surface_regions<'a>(
     }
 }
 
-impl super::MainViewState {
+impl crate::state::MainViewState {
     pub(crate) fn pane_rects(
         &self,
         core: &CoreState,
@@ -305,7 +305,10 @@ impl super::MainViewState {
             .selected(core, &self.navigation)
             .is_some_and(|entry| {
                 entry.visible
-                    && matches!(entry.creation, Some(super::attach_pending::Creation::Tab))
+                    && matches!(
+                        entry.creation,
+                        Some(crate::state::attach_pending::Creation::Tab)
+                    )
                     && core.find_pane_for_tab(tab.id) == Some(entry.pane)
             })
     }

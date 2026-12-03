@@ -1,9 +1,9 @@
 #[cfg(any(feature = "gui", test))]
 use crate::core::CoreState;
 
-use super::RequestContext;
 #[cfg(any(feature = "gui", test))]
 use crate::runtime::engine_read::EngineRead;
+use crate::state::RequestContext;
 
 /// 닫기 요청 출처. 복원 사본 저장, surface.closed의 reason, 계측 구분값을 정한다.
 #[cfg(any(feature = "gui", debug_assertions))]
@@ -51,7 +51,11 @@ impl RequestContext {
             }
             .from_system(),
         );
-        tracing::debug!(context, "queued default workspace for an empty engine");
+        tracing::debug!(
+            target: "tasty::state::workspace",
+            context,
+            "queued default workspace for an empty engine"
+        );
         true
     }
 

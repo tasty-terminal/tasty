@@ -6,9 +6,9 @@ use serde_json::Value;
 #[cfg(any(feature = "gui", debug_assertions))]
 use tasty_model::TabSwitch;
 
-use super::RequestContext;
 #[cfg(any(feature = "gui", debug_assertions))]
 use crate::core::CoreState;
+use crate::state::RequestContext;
 
 impl RequestContext {
     /// 메뉴 소유 surface 의 pane 에 `kind` 탭을 연다. 대상 pane 과 cwd 원본(소유 surface)은 지금 정하고,
@@ -79,7 +79,7 @@ impl RequestContext {
     pub(crate) fn step_visible_tab_in(
         &mut self,
         engine: &CoreState,
-        target: &super::command_target::CommandTarget,
+        target: &crate::state::command_target::CommandTarget,
         forward: bool,
     ) {
         let Some(pane) = target.find_pane(engine) else {
@@ -96,14 +96,21 @@ impl RequestContext {
         let selected = match target.draft {
             Some(draft) => {
                 let Some(index) = drafts.iter().position(|id| *id == draft) else {
-                    tracing::info!("tab step ignored: the target draft {} is gone", draft.0);
+                    tracing::info!(
+                        target: "tasty::state::tab",
+                        "tab step ignored: the target draft {} is gone",
+                        draft.0
+                    );
                     return;
                 };
                 real + index
             }
             None => {
                 let Some((_, index, _)) = target.find_tab(engine) else {
-                    tracing::info!("tab step ignored: the target tab is gone");
+                    tracing::info!(
+                        target: "tasty::state::tab",
+                        "tab step ignored: the target tab is gone"
+                    );
                     return;
                 };
                 index
@@ -122,12 +129,15 @@ impl RequestContext {
         &self,
         engine: &CoreState,
         pane: u32,
-    ) -> Vec<super::attach_pending::PendingId> {
+    ) -> Vec<crate::state::attach_pending::PendingId> {
         self.attach_pending
             .visible(engine, self.active_workspace(engine).id)
             .filter(|entry| {
                 entry.pane == pane
-                    && matches!(entry.creation, Some(super::attach_pending::Creation::Tab))
+                    && matches!(
+                        entry.creation,
+                        Some(crate::state::attach_pending::Creation::Tab)
+                    )
             })
             .map(|entry| entry.id)
             .collect()
@@ -250,7 +260,7 @@ impl RequestContext {
     pub(crate) fn close_tab_in(
         &mut self,
         engine: &EngineRead<'_>,
-        target: &super::command_target::CommandTarget,
+        target: &crate::state::command_target::CommandTarget,
     ) -> bool {
         let (Some(ws), Some((pane, index, tab))) =
             (target.find_workspace(engine), target.find_tab(engine))
@@ -279,10 +289,11 @@ impl RequestContext {
     pub(crate) fn tab_rename_in(
         &self,
         engine: &EngineRead<'_>,
-        target: &super::command_target::CommandTarget,
-    ) -> Option<(super::RenameTarget, String)> {
+        target: &crate::state::command_target::CommandTarget,
+    ) -> Option<(crate::state::RenameTarget, String)> {
         if let Some(draft) = target.draft {
             tracing::info!(
+                target: "tasty::state::tab",
                 "rename_tab ignored: pending attach draft {} is selected",
                 draft.0
             );
@@ -291,7 +302,7 @@ impl RequestContext {
         let (_, _, tab) = target.find_tab(engine)?;
         let current_name = engine.tab_display_name(tab, self.navigation.surface_id(tab));
         Some((
-            super::RenameTarget::TabName { tab_id: tab.id },
+            crate::state::RenameTarget::TabName { tab_id: tab.id },
             current_name,
         ))
     }

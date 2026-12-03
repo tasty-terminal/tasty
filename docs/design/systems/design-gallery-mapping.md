@@ -126,7 +126,7 @@ tab="attach"` / `RemoteFormFrame` variant `attach-ref`·`attach-inline`)를 전�
 해당 대상을 반환한다. 다른 보조키가 추가되면 일치하지 않으며 우선순위로 대상을 고르지 않는다. full 은
 카테고리 헤더 **우측**에 키캡(chevron은 접기 상태를 표시하므로 유지, status dot 없음), rail 은 `---` 경계
 **중앙**에 키캡. 번호는 reserved normal("Workspaces")=1, 1–9 then 0(10th), 11th+ 없음. 전환 시 접힘이면 자동
-확장(슬롯 파일 영속) + 그 카테고리 last-active 이동(`state/workspace.rs` `switch_to_category`, 다음/이전
+확장(슬롯 파일 영속) + 그 카테고리 last-active 이동(`state/layout/workspace.rs` `switch_to_category`, 다음/이전
 카테고리 자체 전환은 `step_category_from` 이 이 함수를 재사용). folders 토글 게이트.
 discoverability 는 modifier-hint 패널의 `HintRole::CategorySwitch`(폴더 글리프, folders on).
 

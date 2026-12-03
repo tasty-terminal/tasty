@@ -3,7 +3,7 @@ use crate::core::CoreState;
 #[cfg(any(feature = "gui", test))]
 use crate::runtime::engine_read::EngineRead;
 
-use super::RequestContext;
+use crate::state::RequestContext;
 
 impl RequestContext {
     /// 닫을 대상 중 hard 점유된 surface가 있으면 true를 반환해 요청을 거절한다.
@@ -160,7 +160,7 @@ impl RequestContext {
     pub(crate) fn close_pane_in(
         &mut self,
         engine: &EngineRead<'_>,
-        target: &super::command_target::CommandTarget,
+        target: &crate::state::command_target::CommandTarget,
     ) -> bool {
         let Some(ws) = target.find_workspace(engine) else {
             return false;
@@ -212,7 +212,7 @@ impl RequestContext {
     pub(crate) fn close_surface_in(
         &mut self,
         engine: &EngineRead<'_>,
-        target: &super::command_target::CommandTarget,
+        target: &crate::state::command_target::CommandTarget,
     ) -> bool {
         let Some(ws) = target.find_workspace(engine) else {
             return false;

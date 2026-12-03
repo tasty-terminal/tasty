@@ -5,8 +5,8 @@ use crate::runtime::engine_read::EngineRead;
 #[cfg(feature = "gui")]
 use tasty_terminal::Terminal;
 
-use super::RequestContext;
 use crate::core::CoreState;
+use crate::state::RequestContext;
 
 impl RequestContext {
     pub(crate) fn active_workspace_index(&self, engine: &CoreState) -> usize {
@@ -163,7 +163,10 @@ impl RequestContext {
         self.attach_pending
             .selected(engine, &self.navigation)
             .is_some_and(|entry| {
-                !matches!(entry.creation, Some(super::attach_pending::Creation::Tab))
+                !matches!(
+                    entry.creation,
+                    Some(crate::state::attach_pending::Creation::Tab)
+                )
             })
     }
 
@@ -187,8 +190,8 @@ impl RequestContext {
     pub(crate) fn command_surface_target(
         &self,
         engine: &CoreState,
-    ) -> Option<super::attach_pending::deferred::CommandSurfaceTarget> {
-        use super::attach_pending::deferred::CommandSurfaceTarget;
+    ) -> Option<crate::state::attach_pending::deferred::CommandSurfaceTarget> {
+        use crate::state::attach_pending::deferred::CommandSurfaceTarget;
         if let Some(entry) = self.attach_pending.selected(engine, &self.navigation) {
             return (entry.creation.is_some() && entry.visible)
                 .then_some(CommandSurfaceTarget::Pending(entry.id));

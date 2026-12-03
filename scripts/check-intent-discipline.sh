@@ -18,10 +18,10 @@ SCAN_DIRS=(src)
 EXEMPT_ALL=(
     "src/intent/popup.rs"
     "src/intent/preset.rs"
-    "src/state/pane.rs"
-    "src/state/tab.rs"
+    "src/state/layout/pane.rs"
+    "src/state/layout/tab.rs"
     "src/state/tests.rs"
-    "src/state/workspace.rs"
+    "src/state/layout/workspace.rs"
     "src/adapters/ipc/handler/surface.rs"
     "src/adapters/ipc/handler/image.rs"
     "src/adapters/ipc/handler/tab.rs"

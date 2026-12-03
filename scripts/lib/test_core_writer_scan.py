@@ -13,7 +13,7 @@ import core_writer_scan as scan
 
 
 class NavigationWriterBoundary(unittest.TestCase):
-    def measure(self, source, path="src/state/navigation.rs"):
+    def measure(self, source, path="src/state/layout/navigation.rs"):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for item in scan.APPLY_PATH_FILES + scan.EXCLUDED_PREFIXES + sorted({key[0] for key in scan.BOUNDARY_LIMITS}):
