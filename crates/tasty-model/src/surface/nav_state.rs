@@ -45,7 +45,7 @@ pub fn committed_document_url(
 
 /// `target`이 지금 문서 안의 `#fragment` 이동인지. 엔진은 이 이동을 새 로드 없이 처리한다.
 pub fn is_same_document_fragment_move(current: Option<&str>, target: &str) -> bool {
-    use crate::html_script::strip_fragment;
+    use tasty_html_script::strip_fragment;
     target.contains('#') && current.is_some_and(|cur| strip_fragment(cur) == strip_fragment(target))
 }
 

@@ -4,9 +4,7 @@ use crate::core::origin::IntentOrigin;
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use crate::runtime::engine_access::EngineMut;
 use std::sync::{Arc, Mutex, Weak};
-use tasty_model::html_script::{
-    BannerPhase, DocumentRecord, HtmlScriptState, RemoteMarker, ScriptMarker,
-};
+use tasty_html_script::{BannerPhase, DocumentRecord, HtmlScriptState, RemoteMarker, ScriptMarker};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum HtmlActionKind {
@@ -152,7 +150,7 @@ fn allow_remote(state: &mut HtmlScriptState, surface: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tasty_model::html_script::{Fingerprint, ScriptDetection, ScriptScan};
+    use tasty_html_script::{Fingerprint, ScriptDetection, ScriptScan};
 
     fn commit(state: &mut HtmlScriptState, url: &str, byte: u8) {
         state.on_load_started();

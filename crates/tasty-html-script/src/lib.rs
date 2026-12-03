@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! html surface 문서의 스크립트 감지 결과와 문서 단위 허용 상태.
 //!
 //! 규칙은 docs/surfaces/html/index.md을 따른다. 로컬 문서의 허용은 main frame 문서의 URL(fragment 제외)과

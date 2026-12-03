@@ -6,8 +6,8 @@
 //! `http(s)` 페이지는 `url`로만 확인하고, `fingerprint`를 주면 다른 문서로 보고 거절한다.
 
 use serde_json::{Value, json};
+use tasty_html_script::{AllowError, HtmlScriptState};
 use tasty_ipc::protocol::JsonRpcResponse;
-use tasty_model::html_script::{AllowError, HtmlScriptState};
 
 use super::html_script::{find_html, script_gate};
 

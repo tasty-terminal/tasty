@@ -50,7 +50,7 @@ pub struct RemoteSurface {
     pub webview_nav: Arc<Mutex<tasty_model::WebViewNavInfo>>,
     /// html 문서의 스크립트 감지와 문서 단위 허용(docs/surfaces/html/index.md). native backend의 navigation 콜백과 공유한다.
     #[cfg(feature = "gui")]
-    pub html_script: Arc<Mutex<tasty_model::html_script::HtmlScriptState>>,
+    pub html_script: Arc<Mutex<tasty_html_script::HtmlScriptState>>,
     /// 호스트가 보관하는 cwd. 생성 시 선언된 파일 경로나 상속 cwd로 채우고,
     /// surface.set_cwd로 갱신할 수 있다.
     pub cwd: Arc<Mutex<Option<PathBuf>>>,

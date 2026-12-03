@@ -227,7 +227,7 @@ fn compute_tab_html_script_markers(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     tabs: &[crate::model::Tab],
 ) -> Vec<Option<TabScriptMarker>> {
-    use tasty_model::html_script::ScriptMarker;
+    use tasty_html_script::ScriptMarker;
     use tasty_ui_widgets::HtmlScriptMarkerKind;
     tabs.iter()
         .map(|t| {

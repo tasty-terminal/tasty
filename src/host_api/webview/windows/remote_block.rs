@@ -17,7 +17,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::time::Instant;
 
-use tasty_model::html_script::top_level::{
+use tasty_html_script::top_level::{
     Origin, StartKind, SubframeNavigations, TopLevelAdmission, is_remote_url,
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -143,7 +143,7 @@ pub(super) fn navigation_starting(
 ///   id를 읽지 못한 탐색의 주소는 끝을 대조할 수 없어 서로 덮어쓰지 않고 main commit까지 모두 남긴다
 ///   (차단 쪽으로 닫는다). 완료 때 id를 읽지 못한 탐색도 그 주소를 main commit까지 남긴다.
 /// - `HistoryChanged`: 같은 문서 이동(fragment 이력, `Navigate`의 fragment 주소)은 `NavigationStarting` 없이
-///   기록만 바꾼다. 그 이동을 지목한 [`Designation::Next`](tasty_model::html_script::top_level::Designation)가
+///   기록만 바꾼다. 그 이동을 지목한 [`Designation::Next`](tasty_html_script::top_level::Designation)가
 ///   남아 뒤의 페이지 이동을 열지 않게 지운다. 문서를 바꾸는 탐색은 이 이벤트보다 먼저 시작해 지목을 소비한다.
 pub(super) fn install(
     webview: &ICoreWebView2,

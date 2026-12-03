@@ -159,6 +159,7 @@ tasty-host-plugin = { path = "crates/tasty-host-plugin" }
 tasty-ipc = { path = "crates/tasty-ipc" }
 tasty-cli = { path = "crates/tasty-cli" }
 tasty-model = { path = "crates/tasty-model" }
+tasty-html-script = { path = "crates/tasty-html-script" }
 # 구조 저널 runtime(시험 전용, 제품 미연결)이 도메인 규칙과 저장 계약을 연결한다.
 tasty-core = { path = "crates/tasty-core" }
 tasty-event-store = { path = "crates/tasty-event-store" }
@@ -485,6 +486,8 @@ opt-level = 3
 [profile.dev.package.tasty-hooks]
 opt-level = 3
 [profile.dev.package.tasty-host-plugin]
+opt-level = 3
+[profile.dev.package.tasty-html-script]
 opt-level = 3
 [profile.dev.package.tasty-ipc]
 opt-level = 3

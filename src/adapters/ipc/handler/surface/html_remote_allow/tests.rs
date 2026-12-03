@@ -2,7 +2,7 @@ use super::*;
 use crate::adapters::ipc::handler::surface::html_script::tests::{
     html_surface, state_with_html_tab,
 };
-use tasty_model::html_script::{Fingerprint, ScriptDetection, ScriptScan};
+use tasty_html_script::{Fingerprint, ScriptDetection, ScriptScan};
 
 const URL: &str = "file:///docs/a.html";
 
@@ -131,7 +131,7 @@ fn refusals_name_their_reason_and_change_nothing() {
     rs.with_html_script(|st| {
         st.on_committed(Some(URL));
         st.on_load_finished();
-        st.set_remote_view(tasty_model::html_script::RemoteView::Mirror);
+        st.set_remote_view(tasty_html_script::RemoteView::Mirror);
     });
     assert_eq!(
         reason(&allow(&mut state, &engine, json!({ "surface_id": sid }))),

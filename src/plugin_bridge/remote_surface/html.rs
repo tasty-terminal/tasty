@@ -6,7 +6,7 @@ impl RemoteSurface {
     #[cfg(feature = "gui")]
     pub fn with_html_script<R>(
         &self,
-        f: impl FnOnce(&mut tasty_model::html_script::HtmlScriptState) -> R,
+        f: impl FnOnce(&mut tasty_html_script::HtmlScriptState) -> R,
     ) -> R {
         f(&mut crate::poison::recover_mutex(
             self.html_script.lock(),

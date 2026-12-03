@@ -17,7 +17,7 @@
 //! 끝난 뒤 요청을 놓아 주고 같은 종류로 다시 시작해 자기 스캔을 받게 한다. 그래서 결과를 어느
 //! 탐색이 받았든 그 탐색이 받는 본문은 결과와 같은 지문이다(docs/surfaces/html/index.md).
 
-use tasty_model::html_script::{Fingerprint, ScriptScan};
+use tasty_html_script::{Fingerprint, ScriptScan};
 
 use std::path::PathBuf;
 

@@ -25,7 +25,7 @@ use crate::view::main::redraw::{
     take_hidden_webview_focus_targets, webview_release_candidate_is_live,
 };
 use crate::view::ui::View;
-use tasty_model::html_script::BannerPhase;
+use tasty_html_script::BannerPhase;
 
 mod script_gate;
 use script_gate::attach_script_gate;
@@ -506,7 +506,7 @@ fn plan_agent_history_step(
 
 /// 계획대로 출처 표지를 세운다. 에이전트 이동은 호스트 출처라 다음 문서는 이전 문서의 열람을
 /// 이어받지 않는다. 버리는 이동은 표지를 남기지 않는다.
-fn mark_agent_step(plan: AgentStepPlan, st: &mut tasty_model::html_script::HtmlScriptState) {
+fn mark_agent_step(plan: AgentStepPlan, st: &mut tasty_html_script::HtmlScriptState) {
     if plan == AgentStepPlan::Navigate {
         st.on_host_load_requested();
     }
@@ -1443,8 +1443,8 @@ mod nav_origin_tests {
     }
 
     /// 사용자가 스크립트 없는 문서 A를 보고 있는 surface.
-    fn viewed_state() -> tasty_model::html_script::HtmlScriptState {
-        let mut st = tasty_model::html_script::HtmlScriptState::new(true);
+    fn viewed_state() -> tasty_html_script::HtmlScriptState {
+        let mut st = tasty_html_script::HtmlScriptState::new(true);
         st.on_load_started();
         st.on_main_response(A, None);
         st.on_committed(Some(A));
@@ -1456,8 +1456,8 @@ mod nav_origin_tests {
     }
 
     /// 표지를 세운 뒤 이동이 스크립트가 있는 문서 B를 commit한다.
-    fn commit_scripted(st: &mut tasty_model::html_script::HtmlScriptState) {
-        use tasty_model::html_script::{Fingerprint, ScriptDetection, ScriptScan};
+    fn commit_scripted(st: &mut tasty_html_script::HtmlScriptState) {
+        use tasty_html_script::{Fingerprint, ScriptDetection, ScriptScan};
         const B: &str = "file:///docs/b.html";
         st.on_load_started();
         st.on_main_response(
@@ -1516,7 +1516,7 @@ mod nav_origin_tests {
             mark_agent_step(plan_agent_history_step(step, &start), &mut st);
             assert_eq!(st, before, "{step:?}");
         }
-        let mut st = tasty_model::html_script::HtmlScriptState::new(true);
+        let mut st = tasty_html_script::HtmlScriptState::new(true);
         let before = st.clone();
         mark_agent_step(
             plan_agent_history_step(WebViewHistoryStep::Reload, &shown(None, false, false)),

@@ -1,8 +1,8 @@
 use super::*;
 use crate::html_document::HtmlDocument;
 use base64::Engine;
+use tasty_html_script::ScriptDetection;
 use tasty_ipc::html_transfer::{CHUNK_BYTES, HtmlMetadata, HtmlReply};
-use tasty_model::html_script::ScriptDetection;
 
 fn id() -> TransferId {
     TransferId {

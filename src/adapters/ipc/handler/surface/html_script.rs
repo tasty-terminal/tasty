@@ -9,8 +9,8 @@
 //! 둘 다 읽기만 한다.
 
 use serde_json::{Value, json};
+use tasty_html_script::HtmlScriptState;
 use tasty_ipc::protocol::JsonRpcResponse;
-use tasty_model::html_script::HtmlScriptState;
 
 use super::require_surface_id;
 use crate::model::{NavState, Surface};

@@ -1,5 +1,5 @@
 //! 탐색 요청·이력 이동과 탐색 상태 조회. 신호 처리기는 `PlatformWebView::new`에 있다.
-use tasty_model::html_script::top_level::Designation;
+use tasty_html_script::top_level::Designation;
 use webkit2gtk::WebViewExt;
 
 use super::super::NavState;

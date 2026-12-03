@@ -13,6 +13,7 @@ tasty-ipc = { path = "../tasty-ipc" }
 tasty-remote-profiles = { path = "../tasty-remote-profiles" }
 tasty-ssh = { path = "../tasty-ssh" }
 tasty-model = { path = "../tasty-model" }
+tasty-html-script = { path = "../tasty-html-script" }
 tasty-utils = { path = "../tasty-utils" }
 tracing = "0.1"
 base64 = "0.22"

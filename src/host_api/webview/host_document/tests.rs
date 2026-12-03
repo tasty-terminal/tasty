@@ -337,9 +337,7 @@ fn a_fragment_move_in_a_host_document_is_reported() {
     )
     .unwrap();
     assert_eq!(nav.url, moved);
-    assert!(tasty_model::html_script::top_level::same_target(
-        &moved, &url
-    ));
+    assert!(tasty_html_script::top_level::same_target(&moved, &url));
 }
 
 /// commit한 문서는 그 완료가 대신된 뒤 새 로드가 commit 전에 실패해도 남는다.

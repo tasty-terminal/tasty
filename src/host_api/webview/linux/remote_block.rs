@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use webkit2gtk::{UserContentManager, UserContentManagerExt};
 
-use tasty_model::html_script::top_level::{Designation, Origin, StartKind, TopLevelAdmission};
+use tasty_html_script::top_level::{Designation, Origin, StartKind, TopLevelAdmission};
 
 use super::super::script_gate::ScriptGate;
 use super::content_filter::{ContentFilter, REMOTE_BLOCK_FILTER_ID};

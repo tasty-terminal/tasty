@@ -1,6 +1,6 @@
 //! Install native navigation and response decisions on the owning WebKit thread.
 use super::*;
-use tasty_model::html_script::top_level::{StartKind, is_remote_url};
+use tasty_html_script::top_level::{StartKind, is_remote_url};
 use webkit2gtk::NavigationType;
 
 pub(super) fn install(

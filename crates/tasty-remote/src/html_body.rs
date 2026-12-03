@@ -8,11 +8,11 @@ pub use navigation::{FileNavigation, FileTarget};
 pub use resources::{Fetch as NativeResourceFetch, NativeResources};
 pub use response_wait::{ResourceFailure, ResponseWait};
 use std::{fmt, io, sync::Arc};
-use tasty_ipc::html_transfer::{HtmlSource, TransferId};
-use tasty_model::html_script::{
+use tasty_html_script::{
     ScriptScan,
     scan::{SCAN_LIMIT_BYTES, scan_reader},
 };
+use tasty_ipc::html_transfer::{HtmlSource, TransferId};
 use url::Url;
 
 use crate::html_document::Resource;
@@ -144,7 +144,7 @@ impl ReceivedEntry {
             mime.split(';').next().unwrap_or("").trim(),
             "text/html" | "image/svg+xml"
         ) {
-            scan.detection = tasty_model::html_script::ScriptDetection::None;
+            scan.detection = tasty_html_script::ScriptDetection::None;
         }
         let response = Arc::new(NativeBodyResponse::new(
             id,

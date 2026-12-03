@@ -379,7 +379,7 @@ mod tests {
         u32,
     ) {
         use tasty_core::{DomainEvent as E, SurfaceSpec};
-        use tasty_model::html_script::{Fingerprint, ScriptDetection, ScriptScan};
+        use tasty_html_script::{Fingerprint, ScriptDetection, ScriptScan};
         let model = crate::state::tests::test_model(vec![
             E::CategoryCreated {
                 id: 0,

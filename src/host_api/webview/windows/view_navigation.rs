@@ -8,7 +8,7 @@ use super::PlatformWebView;
 use super::navigation::{
     complete_requests, replay_navigation, set_js, stop_navigation, webview_source,
 };
-use tasty_model::html_script::top_level::Designation;
+use tasty_html_script::top_level::Designation;
 use windows::core::{BOOL, HSTRING};
 
 impl PlatformWebView {

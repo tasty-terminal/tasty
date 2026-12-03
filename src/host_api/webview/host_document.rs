@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use tasty_model::html_script::top_level::{StartKind, same_target};
+use tasty_html_script::top_level::{StartKind, same_target};
 
 /// host 전용 주소의 호스트 접미사. `.invalid`는 이름 해석이 실패하도록 예약된 최상위 이름이다.
 pub(super) const RESERVED_HOST_SUFFIX: &str = ".tasty-host-document.invalid";
@@ -77,7 +77,7 @@ pub(super) fn refuse_load_url(
 /// 뒤에는 지목이 남지 않는다.
 pub(super) fn replace_host_request(
     documents: &mut HostDocuments,
-    top_level: &mut tasty_model::html_script::top_level::TopLevelAdmission,
+    top_level: &mut tasty_html_script::top_level::TopLevelAdmission,
 ) {
     documents.host_reload(false);
     top_level.drop_next();

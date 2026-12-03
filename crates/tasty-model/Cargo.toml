@@ -10,13 +10,12 @@ description = "Tasty workspace / pane / tab / surface domain model."
 tasty-type-geometry = { path = "../tasty-type-geometry" }
 tasty-type-appearance = { path = "../tasty-type-appearance" }
 tasty-utils         = { path = "../tasty-utils" }
+tasty-html-script   = { path = "../tasty-html-script" }
 serde      = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow     = "1"
 directories = "6"
 tracing    = "0.1"
-sha2       = "0.10"
-url        = "2"
 
 [lints]
 workspace = true

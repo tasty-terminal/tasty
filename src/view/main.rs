@@ -167,8 +167,7 @@ pub struct MainView {
     /// 배너 발화 판정이 마지막으로 본 포커스 surface. 첫 프레임 전에는 `None`이다.
     pub(crate) html_script_seen_focus: Option<Option<u32>>,
     /// html surface별 지금 보여야 할 배너 단계. 숨김은 넣지 않는다.
-    pub(crate) html_script_phases:
-        std::collections::HashMap<u32, tasty_model::html_script::BannerPhase>,
+    pub(crate) html_script_phases: std::collections::HashMap<u32, tasty_html_script::BannerPhase>,
     /// 활성 탭에서 빠졌지만 창이 OS 포커스를 갖지 않아 아직 키보드 포커스를 회수하지 않은 surface.
     pub(crate) webview_focus_release_pending: std::collections::HashSet<u32>,
     /// 마지막 동기화에서 실제 표시 중인 native webview가 있는지. Linux 키 조회 타이머에 사용한다.

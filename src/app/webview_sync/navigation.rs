@@ -3,7 +3,7 @@ use super::*;
 
 fn reload_received_entry(
     remote: &RemoteSurface,
-    mark_origin: fn(&mut tasty_model::html_script::HtmlScriptState),
+    mark_origin: fn(&mut tasty_html_script::HtmlScriptState),
 ) {
     perform_received_reload(remote, mark_origin);
 }
@@ -12,7 +12,7 @@ fn reload_with_native(
     remote: &RemoteSurface,
     view: &MainView,
     sid: u32,
-    mark_origin: fn(&mut tasty_model::html_script::HtmlScriptState),
+    mark_origin: fn(&mut tasty_html_script::HtmlScriptState),
 ) {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     if remote.http_session.is_some() {
@@ -42,7 +42,7 @@ fn reload_with_native(
 }
 fn perform_received_reload(
     remote: &RemoteSurface,
-    mark_origin: fn(&mut tasty_model::html_script::HtmlScriptState),
+    mark_origin: fn(&mut tasty_html_script::HtmlScriptState),
 ) {
     if remote
         .lock_html_mirror()
@@ -71,7 +71,7 @@ pub(super) fn apply_user_nav(
                 rs,
                 view,
                 sid,
-                tasty_model::html_script::HtmlScriptState::on_user_load_requested,
+                tasty_html_script::HtmlScriptState::on_user_load_requested,
             );
         }
         return;
@@ -114,7 +114,7 @@ pub(super) fn apply_agent_history_step(
                 rs,
                 view,
                 sid,
-                tasty_model::html_script::HtmlScriptState::on_host_load_requested,
+                tasty_html_script::HtmlScriptState::on_host_load_requested,
             );
         }
         return;
@@ -147,10 +147,10 @@ pub(super) fn apply_agent_history_step(
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
-    use tasty_ipc::html_transfer::TransferId;
-    use tasty_model::html_script::{
+    use tasty_html_script::{
         BannerPhase, Fingerprint, HtmlScriptState, ScriptDetection, ScriptScan,
     };
+    use tasty_ipc::html_transfer::TransferId;
 
     fn remote() -> RemoteSurface {
         let (sender, _frames) = tasty_remote::connection::channel();

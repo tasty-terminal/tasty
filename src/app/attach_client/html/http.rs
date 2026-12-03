@@ -30,7 +30,7 @@ pub(in crate::app::attach_client) fn source_changed(
         mirror.user_reload();
     }
     surface.with_html_script(|state| {
-        *state = tasty_model::html_script::HtmlScriptState::new(state.sandbox());
+        *state = tasty_html_script::HtmlScriptState::new(state.sandbox());
         state.on_host_load_requested();
         state.on_load_started();
     });

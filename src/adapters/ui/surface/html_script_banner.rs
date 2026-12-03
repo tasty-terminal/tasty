@@ -1,13 +1,13 @@
 //! html surface의 원격 콘텐츠·스크립트 차단 배너를 webview chrome 위에 inset으로 그린다
 //! (docs/surfaces/html/index.md). 크기 안내 아래에 원격 → 스크립트 순서로 쌓는다.
 //!
-//! 배너 단계는 `tasty_model::html_script`가 정하고 여기서는 읽기만 한다. 그린 카드 아래
+//! 배너 단계는 `tasty_html_script`가 정하고 여기서는 읽기만 한다. 그린 카드 아래
 //! `banner_inset_gap`까지의 높이를 돌려주면 호출자가 native WebView를 그만큼 내린다.
 //! 재로드가 commit되어 단계가 사라지면 재로드 중 배너를 `banner_fade` 동안 흐리게 지운다.
 //! 로드가 실패하면 배너를 페이드 없이 바로 내린다.
 //! 배너는 키보드 포커스를 가져가지 않고, 클릭은 사용자 조작으로만 상태를 바꾼다.
 
-use tasty_model::html_script::{BannerPhase, RemoteMarker};
+use tasty_html_script::{BannerPhase, RemoteMarker};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{

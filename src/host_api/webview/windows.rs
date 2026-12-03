@@ -51,7 +51,7 @@ use super::scan_resume::{RequestAction, ScanResume, Start, StartKind};
 use super::script_gate::ScriptGate;
 use super::window_region::{PointerGate, WindowRegion};
 use super::{NavState, PendingNavigation, WebViewBounds};
-use tasty_model::html_script::top_level::{SubframeNavigations, TopLevelAdmission};
+use tasty_html_script::top_level::{SubframeNavigations, TopLevelAdmission};
 
 /// host 전용 주소의 view 인스턴스 번호(`PlatformWebView::host_document_view`).
 static NEXT_HOST_DOCUMENT_VIEW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);

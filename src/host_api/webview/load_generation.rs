@@ -192,7 +192,7 @@ pub(super) fn chrome_state_after_end(
 pub(super) fn end_cancelled_navigation(
     nav_state: &std::cell::Cell<NavState>,
     chrome_generation: &std::cell::Cell<Option<u64>>,
-    top_level: &std::cell::RefCell<tasty_model::html_script::top_level::TopLevelAdmission>,
+    top_level: &std::cell::RefCell<tasty_html_script::top_level::TopLevelAdmission>,
     nav: Option<u64>,
     redirected: bool,
     host_sent: bool,
@@ -408,7 +408,7 @@ mod tests {
     }
 
     use std::cell::{Cell, RefCell};
-    use tasty_model::html_script::top_level::{Designation, Origin, StartKind, TopLevelAdmission};
+    use tasty_html_script::top_level::{Designation, Origin, StartKind, TopLevelAdmission};
 
     const NEXT_PAGE: &str = "https://example.com/next";
 
@@ -595,7 +595,7 @@ mod tests {
         use super::super::host_document::{
             HostDocuments, HostLoadHeader, StartDecision, host_document_url, sent_for_current_load,
         };
-        use tasty_model::html_script::top_level::StartKind;
+        use tasty_html_script::top_level::StartKind;
         // 문서 A(로드 1)가 보이는 채 로드 2가 문서 B의 다시 싣기를 보내고 그 시작을 기다린다.
         let mut docs = HostDocuments::default();
         let a = host_document_url(1, 1, 1);
@@ -653,7 +653,7 @@ mod tests {
         use super::super::host_document::{
             HostDocuments, HostLoadHeader, StartDecision, host_document_url,
         };
-        use tasty_model::html_script::top_level::StartKind;
+        use tasty_html_script::top_level::StartKind;
         // 보이는 문서 A(로드 1, 탐색 15). 원격 차단 상태에서 호스트 reload()가 지목을 세우고 Reload를 보낸다.
         for (nav_id, header) in [
             (Some(16), HostLoadHeader::Unreadable),
@@ -720,7 +720,7 @@ mod tests {
             HostDocuments, HostLoadHeader, StartDecision, host_document_url, refuse_load_url,
             replace_host_request,
         };
-        use tasty_model::html_script::top_level::StartKind;
+        use tasty_html_script::top_level::StartKind;
         let reload = |docs: &mut HostDocuments, top: &RefCell<TopLevelAdmission>| {
             replace_host_request(docs, &mut top.borrow_mut());
             top.borrow_mut().designate(Designation::Next);
@@ -780,7 +780,7 @@ mod tests {
         use super::super::host_document::{
             HostDocuments, HostLoadHeader, StartDecision, host_document_url,
         };
-        use tasty_model::html_script::top_level::StartKind;
+        use tasty_html_script::top_level::StartKind;
         let mut docs = HostDocuments::default();
         let a = host_document_url(1, 1, 1);
         docs.sent(1, a.clone(), std::sync::Arc::from("a"));
@@ -832,7 +832,7 @@ mod tests {
         use super::super::host_document::{
             HostDocuments, HostLoadHeader, StartDecision, host_document_url,
         };
-        use tasty_model::html_script::top_level::StartKind;
+        use tasty_html_script::top_level::StartKind;
         let mut docs = HostDocuments::default();
         let a = host_document_url(1, 1, 1);
         docs.sent(1, a.clone(), std::sync::Arc::from("a"));
@@ -894,7 +894,7 @@ mod tests {
         use super::super::host_document::{
             HostDocuments, HostLoadHeader, StartDecision, host_document_url,
         };
-        use tasty_model::html_script::top_level::StartKind;
+        use tasty_html_script::top_level::StartKind;
         let mut docs = HostDocuments::default();
         let a = host_document_url(1, 1, 1);
         docs.sent(1, a.clone(), std::sync::Arc::from("a"));

@@ -1,8 +1,8 @@
 use super::*;
 use crate::webview::script_gate::{Response, ScriptGate};
 use base64::Engine;
+use tasty_html_script::HtmlScriptState;
 use tasty_ipc::html_transfer::{HtmlMetadata, HtmlReply, HtmlSource, TransferId};
-use tasty_model::html_script::HtmlScriptState;
 use tasty_remote::html_document::HtmlDocument;
 pub(super) fn id() -> TransferId {
     TransferId {

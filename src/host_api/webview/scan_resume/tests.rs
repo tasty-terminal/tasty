@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use tasty_model::html_script::HtmlScriptState;
+use tasty_html_script::HtmlScriptState;
 
 use super::*;
 

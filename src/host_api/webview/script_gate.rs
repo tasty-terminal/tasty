@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tasty_model::html_script::scan::{SCAN_LIMIT_BYTES, scan_reader};
-use tasty_model::html_script::{HtmlScriptState, ScanTicket, ScriptScan, strip_fragment};
+use tasty_html_script::scan::{SCAN_LIMIT_BYTES, scan_reader};
+use tasty_html_script::{HtmlScriptState, ScanTicket, ScriptScan, strip_fragment};
 
 use super::entry_response::EntryResponseSource;
 use super::file_stamp::FileStamp;
@@ -172,7 +172,7 @@ impl ScriptGate {
         self.received = Some(source);
         // mirror는 응답 경계가 원격을 늘 막는다. 문서 단위 원격 허용은 효과가 없다.
         self.lock()
-            .set_remote_view(tasty_model::html_script::RemoteView::Mirror);
+            .set_remote_view(tasty_html_script::RemoteView::Mirror);
         self
     }
 
@@ -184,7 +184,7 @@ impl ScriptGate {
         self.http = Some(session);
         // HTTP view의 원격 요청은 endpoint가 정한다. 문서 단위 원격 허용은 효과가 없다.
         self.lock()
-            .set_remote_view(tasty_model::html_script::RemoteView::Http);
+            .set_remote_view(tasty_html_script::RemoteView::Http);
         self
     }
 
@@ -222,7 +222,7 @@ impl ScriptGate {
     /// 지금 시작하는 탐색의 출처인 화면 문서. top-level `http(s)` 탐색을 열지 정하는 근거다.
     // 이유: macOS backend는 아직 이 판정을 쓰지 않는다.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
-    pub fn navigation_origin(&self) -> tasty_model::html_script::top_level::Origin {
+    pub fn navigation_origin(&self) -> tasty_html_script::top_level::Origin {
         if !self.received_current() {
             return Default::default();
         }
@@ -608,10 +608,7 @@ mod tests {
         let path = dir.join("doc.html");
         std::fs::write(&path, "<button onclick=x()>b</button>").expect("write");
         let s = scan_file(&path).expect("scan");
-        assert_eq!(
-            s.detection,
-            tasty_model::html_script::ScriptDetection::Scripts
-        );
+        assert_eq!(s.detection, tasty_html_script::ScriptDetection::Scripts);
         assert!(scan_file(&dir.join("missing.html")).is_err());
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             tracing::warn!("temp dir cleanup failed: {e}");
@@ -766,7 +763,7 @@ mod tests {
         gate.finished();
         wait_scan(&rx);
         gate.lock()
-            .set_remote_view(tasty_model::html_script::RemoteView::Mirror);
+            .set_remote_view(tasty_html_script::RemoteView::Mirror);
         assert!(gate.lock().allow_remote_current().is_err());
         assert!(!gate.document_remote());
         cleanup(&dir);
@@ -966,10 +963,7 @@ mod tests {
         gate.committed(Some(&url));
         wait_scan(&rx);
         let first = gate.lock().current().and_then(|d| d.scan).expect("scan");
-        assert_eq!(
-            first.detection,
-            tasty_model::html_script::ScriptDetection::None
-        );
+        assert_eq!(first.detection, tasty_html_script::ScriptDetection::None);
         body.extend_from_slice(b"<script>more()</script>");
         std::fs::write(dir.join("doc.html"), &body).expect("append");
         gate.load_started();

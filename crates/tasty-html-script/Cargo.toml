@@ -1,0 +1,14 @@
+[package]
+name = "tasty-html-script"
+edition = "2024"
+version = "0.1.0"
+authors = ["zilhak <zilhak1@gmail.com>"]
+license = "MIT"
+description = "Tasty html surface script detection and per-document allow state."
+
+[dependencies]
+sha2 = "0.10"
+url  = "2"
+
+[lints]
+workspace = true

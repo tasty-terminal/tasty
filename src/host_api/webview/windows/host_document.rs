@@ -19,7 +19,7 @@ use super::super::host_document::{
     sent_for_current_load,
 };
 use super::super::load_generation::end_cancelled_navigation;
-use tasty_model::html_script::top_level::{StartKind, TopLevelAdmission};
+use tasty_html_script::top_level::{StartKind, TopLevelAdmission};
 
 /// view 하나의 예약 호스트 응답 준비물. 404 응답은 미리 만들어 요청 때 실패할 호출을 줄인다.
 pub(super) struct Responder {

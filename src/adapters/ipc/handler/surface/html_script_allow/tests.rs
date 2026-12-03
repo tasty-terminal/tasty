@@ -2,7 +2,7 @@ use super::*;
 use crate::adapters::ipc::handler::surface::html_script::tests::{
     html_surface, state_with_html_tab,
 };
-use tasty_model::html_script::{Fingerprint, ScriptDetection, ScriptScan};
+use tasty_html_script::{Fingerprint, ScriptDetection, ScriptScan};
 
 const URL: &str = "file:///docs/a.html";
 

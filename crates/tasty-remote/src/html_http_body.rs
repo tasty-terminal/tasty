@@ -12,8 +12,8 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
+use tasty_html_script::{ScriptScan, scan::SCAN_LIMIT_BYTES};
 use tasty_ipc::html_http::{BodyIdentity, HttpReply, HttpRequest, ResponseHead, ResponseId};
-use tasty_model::html_script::{ScriptScan, scan::SCAN_LIMIT_BYTES};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyError {
@@ -270,7 +270,7 @@ pub fn verify(
         let (bytes, lease) = decompress(kind, &encoded, expected, budget, cancel)?;
         (bytes, Some(lease))
     };
-    let scan = tasty_model::html_script::scan::scan_reader(
+    let scan = tasty_html_script::scan::scan_reader(
         Cancellable {
             bytes: &decoded,
             cancel,

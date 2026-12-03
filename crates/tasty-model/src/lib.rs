@@ -72,7 +72,6 @@ pub fn compute_terminal_rect(
     }
 }
 
-pub mod html_script;
 mod layout;
 pub use layout::surface_descriptor::SurfaceDescriptor;
 mod surface;
