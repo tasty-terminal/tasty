@@ -795,6 +795,8 @@ fn a_local_file_address_enter_before_a_popup_press_opens_the_file() {
     }
     drain(&mut s, &mut input, &mut bodies);
     // 파일 확인은 작업 스레드가 한다. 결과가 올 때까지 빈 패스로 띠를 다시 그린다.
+    // 결과는 패스가 그려야 `bodies` 에 들어오므로, 기한 뒤에 패스 없이 다시 읽어도 직전 읽기와 같다.
+    // 그래서 기한 뒤 재읽기를 두지 않고 이 루프를 그대로 쓴다.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         if let Bodies::Address(navs) = &bodies
