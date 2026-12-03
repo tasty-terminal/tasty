@@ -96,7 +96,7 @@ fn answer(
 ) -> JsonRpcResponse {
     let rx = send(journal, request(method, params, None, id));
     let mut stall = StallBudget::new(journal);
-    let response = loop {
+    loop {
         journal.poll_bootstrap(&mut [&mut *session], None).unwrap();
         for (ticket, request) in journal.requests_needing_resolution() {
             match request.method.as_str() {
@@ -111,8 +111,7 @@ fn answer(
             break response;
         }
         stall.nap(method);
-    };
-    response
+    }
 }
 
 fn new_surface(body: &serde_json::Value) -> u32 {
