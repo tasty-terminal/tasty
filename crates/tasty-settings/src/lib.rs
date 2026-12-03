@@ -374,6 +374,21 @@ mod tests {
         assert!(!saved.contains("shell_mode"), "got: {saved}");
     }
 
+    /// 이 빌드가 모르는 키 바인딩 필드는 읽기를 막지 않고, 다른 바인딩은 그대로 두며,
+    /// 저장 때 남지 않는다.
+    #[test]
+    fn an_unknown_keybinding_field_loads_without_error_and_is_dropped_on_save() {
+        let contents = "[keybindings]\nnot_an_action_in_this_build = [\"ctrl+shift+l\"]\ncopy = [\"ctrl+alt+y\"]\n";
+        let settings = Settings::parse_with_migration(contents).expect("config still parses");
+        assert_eq!(settings.keybindings.copy, vec!["ctrl+alt+y".to_string()]);
+        let saved = toml::to_string_pretty(&settings).unwrap();
+        assert!(
+            !saved.contains("not_an_action_in_this_build"),
+            "got: {saved}"
+        );
+        assert!(saved.contains("ctrl+alt+y"), "got: {saved}");
+    }
+
     #[test]
     fn sidebar_width_follows_ui_scale_only() {
         for (scale, width) in [("small", 150.0), ("medium", 180.0), ("large", 220.0)] {
