@@ -40,19 +40,19 @@ fn fixture(ids: Vec<u32>, extra: Vec<E>) -> crate::runtime::engine_session::Engi
 
 /// One owner's tree: a session built from the fixture events, changed afterwards only by
 /// incremental projection of further events, as the product changes a committed tree.
-struct Tree {
+pub(super) struct Tree {
     session: crate::runtime::engine_session::EngineSession,
     model: tasty_core::JournalModel,
 }
 
 impl Tree {
-    fn new(ids: Vec<u32>, extra: Vec<E>) -> Self {
+    pub(super) fn new(ids: Vec<u32>, extra: Vec<E>) -> Self {
         let model = crate::state::tests::test_model(fixture_events(ids, extra));
         let session = crate::state::tests::test_state_from_model(model.clone()).1;
         Self { session, model }
     }
 
-    fn apply(&mut self, events: Vec<E>) {
+    pub(super) fn apply(&mut self, events: Vec<E>) {
         let revision = self.model.applied.revision.unwrap_or(0);
         let batch = tasty_core::DomainBatch {
             batch_id: self.model.applied.batch.unwrap_or(0) + 1,
@@ -76,12 +76,12 @@ impl Tree {
         tasty_core::evolve(&mut self.model, &batch).expect("evolve");
     }
 
-    fn core(&self) -> &crate::core::CoreState {
+    pub(super) fn core(&self) -> &crate::core::CoreState {
         &self.session.core_state
     }
 }
 /// A tree holding one prepared workspace as a mirror, so a test keeps its own ids and layout.
-fn hold(mut workspace: Workspace) -> crate::core::CoreState {
+pub(super) fn hold(mut workspace: Workspace) -> crate::core::CoreState {
     workspace.mirror = true;
     let mut core = crate::core::CoreState::new_base();
     core.push_mirror_workspace(workspace);
@@ -97,7 +97,7 @@ fn hint(layout: &crate::model::SurfaceLayout, id: SplitNodeId, focus_second: boo
     });
 }
 
-fn tab(id: u32, pane: u32, index: usize, surface: u32) -> E {
+pub(super) fn tab(id: u32, pane: u32, index: usize, surface: u32) -> E {
     E::TabCreated {
         id,
         pane,
@@ -110,7 +110,7 @@ fn tab(id: u32, pane: u32, index: usize, surface: u32) -> E {
         },
     }
 }
-fn split(target: u32, id: u32) -> E {
+pub(super) fn split(target: u32, id: u32) -> E {
     E::SurfaceSplit {
         target,
         surface: SurfaceSpec {
@@ -321,7 +321,7 @@ fn moving_a_surface_repairs_the_source_and_replaces_the_selected_destination() {
 }
 #[test]
 fn snapshot_deleting_multiple_predecessors_uses_the_next_surviving_id() {
-    let mut selection = Selection::default();
+    let mut selection = ChildSelection::default();
     selection.select(3, vec![1, 2, 3, 4, 5]);
     assert_eq!(selection.resolve(&[2, 4, 5]), Some(4));
     assert_eq!(selection.resolve(&[1, 2]), Some(2));

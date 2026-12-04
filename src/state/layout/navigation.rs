@@ -570,6 +570,8 @@ fn tab_ids(pane: &Pane) -> Vec<u32> {
     pane.tabs.iter().map(|tab| tab.id).collect()
 }
 
+#[cfg(all(test, feature = "gui"))]
+mod node_parity_tests;
 #[cfg(test)]
 mod tests;
 
