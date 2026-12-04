@@ -2104,6 +2104,8 @@ mod notify_cleanup_tests {
     fn a_custom_port_file_folder_keeps_its_mode_and_an_open_one_gets_no_record() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
+        // 소유자 읽기가 없는 폴더(0300)도 단언이 실패한 뒤 임시 폴더 정리가 지울 수 있게 한다.
+        let mut restore = tasty_test_support::DirModeRestore::new();
         for (mode, recorded) in [
             (0o755, false),
             (0o775, false),
@@ -2113,6 +2115,7 @@ mod notify_cleanup_tests {
         ] {
             let dir = tmp.path().join(format!("p{mode:o}"));
             std::fs::create_dir(&dir).unwrap();
+            restore.add(&dir);
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
             let path = dir.join("tasty.port");
             let published = TcpIpcServer::clear_notify_then_publish_port(
@@ -2140,8 +2143,6 @@ mod notify_cleanup_tests {
             if let Some(record) = published.record {
                 record.retire().unwrap();
             }
-            // 소유자 읽기가 없는 폴더도 임시 폴더 정리가 지울 수 있게 한다.
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
 

@@ -469,6 +469,7 @@ mod slots {
         for id in ["aaa", "zzz"] {
             touch_bin(&scrollback, id);
         }
+        let _restore = tasty_test_support::DirModeRestore::of([&layouts]);
         std::fs::set_permissions(&layouts, std::fs::Permissions::from_mode(0o000)).unwrap();
         let unreadable = std::fs::read_dir(&layouts).is_err();
 

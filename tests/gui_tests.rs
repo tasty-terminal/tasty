@@ -1277,6 +1277,7 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
     let open = base.path().join("open");
     std::fs::create_dir_all(&locked).expect("create locked folder");
     std::fs::create_dir_all(&open).expect("create open folder");
+    let _restore_on_drop = tasty_test_support::DirModeRestore::of([&locked]);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock folder");
     let restore = || std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
     // 목록 읽기(opendir)와 같은 open(2) 결과로 나눈다. GUI 는 권한 거부를 만들 수 있을 때만 얻는다.

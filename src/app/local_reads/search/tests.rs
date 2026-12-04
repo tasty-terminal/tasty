@@ -85,6 +85,7 @@ fn unreadable_subfolders_are_skipped_and_linked_folders_are_not_entered() {
     std::fs::write(private.join("report"), b"").unwrap();
     std::fs::write(dir.path().join("report.txt"), b"").unwrap();
     std::os::unix::fs::symlink(dir.path(), dir.path().join("loop")).unwrap();
+    let _restore = tasty_test_support::DirModeRestore::of([&private]);
     std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o000)).unwrap();
     // root 는 권한과 관계없이 읽으므로 그때는 건너뛴 폴더가 생기지 않는다.
     let readable_anyway = std::fs::read_dir(&private).is_ok();

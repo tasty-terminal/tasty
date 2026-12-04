@@ -141,9 +141,18 @@ fn modes_read_failures_and_replacement_failures_protect_originals() {
     assert!(store.sync_builtin_themes().is_err());
     assert_eq!(fs::read(&path).unwrap(), b"original");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    /// panic해도 폴더 권한을 되돌려 임시 폴더 정리가 지울 수 있게 한다.
+    struct Restore<'a>(&'a std::path::Path);
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            // 되감기 중에도 돌므로 실패해도 panic하지 않는다.
+            fs::set_permissions(self.0, fs::Permissions::from_mode(0o700)).ok();
+        }
+    }
+    let restore = Restore(d.path());
     fs::set_permissions(d.path(), fs::Permissions::from_mode(0o500)).unwrap();
     let failed = store.sync_builtin_themes();
-    fs::set_permissions(d.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    drop(restore);
     assert!(failed.is_err());
     assert_eq!(fs::read(&path).unwrap(), b"original");
     assert!(

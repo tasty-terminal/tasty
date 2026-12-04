@@ -75,7 +75,13 @@ impl Stuck {
 #[cfg(unix)]
 impl Drop for Stuck {
     fn drop(&mut self) {
-        self.lock(false);
+        use std::os::unix::fs::PermissionsExt;
+        // 되감기 중에도 돌므로 실패해도 panic하지 않는다(원래 panic을 가리지 않게).
+        for ro in [self.payload.join("ro"), self.copy.join("ro")] {
+            if ro.is_dir() {
+                std::fs::set_permissions(ro, std::fs::Permissions::from_mode(0o755)).ok();
+            }
+        }
     }
 }
 

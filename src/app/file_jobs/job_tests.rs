@@ -509,6 +509,11 @@ fn a_partly_removed_source_keeps_the_copy_out_of_undo() {
         std::fs::write(payload.join(name), name).expect("write");
     }
     std::fs::write(payload.join("ro").join("b.txt"), "b").expect("write");
+    // 사본 dst/payload/ro도 복사로 0o555가 되므로 복사 전에 함께 등록한다.
+    let _restore = tasty_test_support::DirModeRestore::of([
+        payload.join("ro"),
+        dst.join("payload").join("ro"),
+    ]);
     let lock = |mode| {
         std::fs::set_permissions(payload.join("ro"), std::fs::Permissions::from_mode(mode))
             .expect("chmod")
@@ -851,6 +856,7 @@ fn a_staging_folder_that_cannot_be_removed_is_reported() {
         })
         .expect("a staging folder while copying");
     let entry = staging.join("entry");
+    let _restore = tasty_test_support::DirModeRestore::of([&entry]);
     // 안의 파일을 지울 수 없게 해 정리를 실패시킨다.
     std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o555)).unwrap();
     pause.shared.cancel();

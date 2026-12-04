@@ -244,6 +244,7 @@ mod tests {
         let open = dir.path().join("open");
         std::fs::create_dir(&locked).unwrap();
         std::fs::create_dir(&open).unwrap();
+        let _restore = tasty_test_support::DirModeRestore::of([&locked]);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
         let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
         state.explorer_views.get_or_init(&panel, None);

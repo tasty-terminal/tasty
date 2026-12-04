@@ -66,6 +66,14 @@ fn copied_folders_keep_their_permissions_even_when_read_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("tree");
     let dst = dir.path().join("dst");
+    let copy = dst.join("tree");
+    // 사본은 복사 도중 생기므로 지금 등록한다. 단언이 실패해도 Drop이 권한을 되돌려 dir이 지워진다.
+    let _restore = tasty_test_support::DirModeRestore::of([
+        src.clone(),
+        src.join("locked"),
+        copy.clone(),
+        copy.join("locked"),
+    ]);
     std::fs::create_dir_all(src.join("shared")).expect("mkdir");
     std::fs::create_dir_all(src.join("locked")).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
@@ -81,15 +89,11 @@ fn copied_folders_keep_their_permissions_even_when_read_only() {
         false,
     );
 
-    let copy = dst.join("tree");
     let modes = [
         mode(&copy),
         mode(&copy.join("shared")),
         mode(&copy.join("locked")),
     ];
-    for path in [&src, &copy, &copy.join("locked")] {
-        chmod(path, 0o755);
-    }
     assert_eq!(report.done, 1, "failed: {:?}", report.failed);
     assert_eq!(modes, [0o555, 0o750, 0o555]);
     assert_eq!(read_text(&copy.join("locked/x.txt")), "x");
@@ -107,6 +111,7 @@ fn a_failed_copy_with_a_read_only_folder_leaves_nothing_behind() {
     let src = dir.path().join("tree");
     let dst = dir.path().join("dst");
     std::fs::create_dir_all(&dst).expect("mkdir");
+    let _restore = tasty_test_support::DirModeRestore::of(LOCKED.map(|name| src.join(name)));
     for name in LOCKED {
         std::fs::create_dir_all(src.join(name)).expect("mkdir");
         std::fs::write(src.join(name).join("x.txt"), "x").expect("write");
@@ -122,10 +127,6 @@ fn a_failed_copy_with_a_read_only_folder_leaves_nothing_behind() {
         false,
     );
 
-    for name in LOCKED {
-        chmod(&src.join(name), 0o755);
-    }
-    chmod(&src.join("unreadable.txt"), 0o644);
     assert_eq!(report.done, 0);
     assert_eq!(report.failed.len(), 1);
     assert!(names(&dst).is_empty(), "left behind: {:?}", names(&dst));

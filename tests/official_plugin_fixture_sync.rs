@@ -559,6 +559,7 @@ fn links_and_unlistable_folders_inside_a_fixture_fail_the_check() {
     }
     let locked = alpha.join("lang/locked");
     fs::create_dir_all(&locked).expect("읽기 막을 폴더");
+    let _restore = tasty_test_support::DirModeRestore::of([&locked]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("권한 막기");
     let (code, text) = root.run(&["--check"]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("권한 되돌리기");

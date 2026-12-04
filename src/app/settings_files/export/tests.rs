@@ -166,6 +166,7 @@ fn actual_atomic_replace_failure_keeps_original_and_records_no_success() {
     let path = root.path().join("bundle.toml");
     std::fs::write(&path, "original").unwrap();
     drop(tasty_utils::file_replace::lock(&path).unwrap());
+    let _restore = tasty_test_support::DirModeRestore::of([root.path()]);
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
     let result = write(&path, "replacement");
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();

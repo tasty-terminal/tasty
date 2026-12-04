@@ -8,6 +8,7 @@ fn export_preserves_original_when_replacement_directory_is_read_only() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("bundle.toml");
     std::fs::write(&path, "original").unwrap();
+    let _restore = tasty_test_support::DirModeRestore::of([root.path()]);
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
     let result = SettingsFileRequest::Export {
         path: path.clone(),

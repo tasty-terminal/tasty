@@ -580,6 +580,7 @@ mod tests {
         std::fs::write(private.join("file"), "secret").unwrap();
         let denied = dir.path().join("denied");
         symlink("private/file", &denied).unwrap();
+        let _restore = tasty_test_support::DirModeRestore::of([&private]);
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o0)).unwrap();
         let error = item_facts(&denied);
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -596,6 +597,7 @@ mod tests {
         let private = dir.path().join("private");
         std::fs::create_dir(&private).unwrap();
         std::fs::write(private.join("hidden"), "not counted").unwrap();
+        let _restore = tasty_test_support::DirModeRestore::of([&private]);
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o0)).unwrap();
         let count = FolderCount::default();
         count_folder(
@@ -844,6 +846,7 @@ mod tests {
         std::fs::create_dir(&locked).expect("mkdir");
         let hidden = locked.join("x");
         std::fs::write(&hidden, "secret").expect("write");
+        let _restore = tasty_test_support::DirModeRestore::of([&locked]);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).expect("chmod");
         let denied = std::fs::symlink_metadata(&hidden).is_err();
         let (facts, count) = read_all(&[file, hidden.clone()]);

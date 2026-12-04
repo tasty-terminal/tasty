@@ -219,6 +219,7 @@ fn a_read_only_journal_falls_back_without_being_called_damaged() {
     for path in &modes {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o444)).unwrap();
     }
+    let _restore_folder = tasty_test_support::DirModeRestore::of([&structure]);
     std::fs::set_permissions(&structure, std::fs::Permissions::from_mode(0o555)).unwrap();
     let restore = || {
         std::fs::set_permissions(&structure, std::fs::Permissions::from_mode(0o755)).unwrap();

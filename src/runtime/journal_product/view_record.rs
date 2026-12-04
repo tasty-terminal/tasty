@@ -517,6 +517,7 @@ mod preserve_tests {
         let directory = damaged_directory(home.path());
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("kept"), b"kept").unwrap();
+        let _restore = tasty_test_support::DirModeRestore::of([&directory]);
         for mode in [0o000, 0o600] {
             std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode)).unwrap();
             if std::fs::read(directory.join("kept")).is_ok() {

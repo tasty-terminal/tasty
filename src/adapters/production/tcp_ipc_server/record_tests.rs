@@ -151,6 +151,7 @@ fn a_failed_host_start_undoes_its_record_under_the_port_publication_lock() {
     let previous = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4241, &record)
         .expect("previous record");
     let previous_bytes = std::fs::read(&record).unwrap();
+    let _restore = tasty_test_support::DirModeRestore::of([&readonly]);
     std::fs::set_permissions(&readonly, std::fs::Permissions::from_mode(0o500)).unwrap();
 
     let held = std::rc::Rc::new(std::cell::Cell::new(None));

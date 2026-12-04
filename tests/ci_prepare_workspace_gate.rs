@@ -352,6 +352,7 @@ fn a_failed_wipe_removes_the_marker_and_fails() {
         return;
     }
     let locked = root.join("target/locked");
+    let _restore = tasty_test_support::DirModeRestore::of([&locked]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).expect("권한");
     let (code, log) = run(root, "0");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("권한 복원");
