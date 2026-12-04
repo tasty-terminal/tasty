@@ -342,7 +342,8 @@ pub enum StreamControl {
         kind: Option<AttentionKindWire>,
     },
     /// 서버→클라이언트: 점유한 대상에 새 알림이 생겼으니 client 설정대로 알림음을 한 번 낸다.
-    /// 출처와 무관하게 서버가 새로 저장한 알림마다 보낸다(GUI 서버는 터미널 유래 알림 포함).
+    /// 서버가 새로 저장한 알림 중 점유 대상 workspace에 속한 알림마다 보낸다(GUI 서버는 터미널 유래
+    /// 알림 포함). 대상 없이 표시 위치로만 놓인 알림에는 보내지 않는다.
     /// 알림을 만든 때 한 번만 보내며 재연결·유실 프레임을 다시 보내지 않는다.
     /// 구 client는 이 variant를 모르므로 역직렬화에 실패해 무시한다.
     NotificationSound {
@@ -400,10 +401,10 @@ pub enum StreamControl {
     /// handshake 판은 같은 판끼리만 붙으므로 이 추가 기능 때문에 판을 올리지 않는다(caps 규칙).
     ClientLossNotify {},
     /// 클라이언트→서버: 이 연결이 받는 터미널 바이트의 사용자 쪽 효과(OSC 52 클립보드 쓰기·읽기)를
-    /// 스스로 처리하고, 점유한 대상의 서버 알림음을 `NotificationSound`로 넘겨받아 자기 설정대로
-    /// 재생하겠다고 선언한다. 선언한 연결이 받는 동안 서버는 그 효과와 소리를 내지 않는다. 선언하지
-    /// 않은 연결(CLI attach, 구 client)의 대상은 서버가 지금처럼 처리한다. 구 서버는 이 variant를
-    /// 무시한다.
+    /// 스스로 처리하고, 점유한 대상 workspace에 속한 서버 알림의 소리를 `NotificationSound`로
+    /// 넘겨받아 자기 설정대로 재생하겠다고 선언한다. 선언한 연결이 받는 동안 서버는 그 효과와 소리를
+    /// 내지 않는다. 선언하지 않은 연결(CLI attach, 구 client)의 대상은 서버가 지금처럼 처리한다. 구
+    /// 서버는 이 variant를 무시한다.
     ClientTerminalEffects {},
 }
 

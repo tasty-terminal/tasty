@@ -235,7 +235,7 @@ attention 의 관리 주체는 **surface 를 소유한 인스턴스**다: produc
 미러 사용자의 행동은 서버의 해제 경로를 발동시킬 수 없어, 이 전달이 없으면 서버 배지에 해제 주체가 아예 없다.
 메커니즘 상세는 [dev-guide/attach-behavior "주의 환기(attention) 전파"](../../dev-guide/attach-behavior.md#주의-환기attention-전파), 기능 문서는 [features/surface-highlight](../surface-highlight/index.md#원격-attach-mirror-로의-전파-serverclient).
 
-**client 가 처리하는 터미널 효과**: GUI client 는 연결 직후 터미널 효과를 맡겠다고 선언한다. 그 뒤 그 연결로 넘어간 출력의 OSC 52 쓰기·읽기는 client 클립보드와 client 설정으로 처리하고 서버 클립보드는 쓰지도 읽지도 않는다. client 가 점유한 대상의 새 알림 소리도 client 에서 난다. CLI attach 는 선언하지 않으므로 서버가 처리한다. 알림 기록·attention·훅은 서버에 남는다. 요약은 [클립보드](../clipboard/index.md#osc-52)와 [알림 소리](../notifications/index.md#알림-소리)에, 정확한 조건은 [dev-guide/attach-behavior "raw 출력 효과의 처리자"](../../dev-guide/attach-behavior.md#raw-출력-효과의-처리자)의 정본 표에 있다.
+**client 가 처리하는 터미널 효과**: GUI client 는 연결 직후 터미널 효과를 맡겠다고 선언한다. 그 뒤 그 연결로 넘어간 출력의 OSC 52 쓰기·읽기는 client 클립보드와 client 설정으로 처리하고 서버 클립보드는 쓰지도 읽지도 않는다. client 가 점유한 대상 workspace 에 속한 새 알림의 소리도 client 에서 난다(표시 위치로만 놓인 알림은 제외). CLI attach 는 선언하지 않으므로 서버가 처리한다. 알림 기록·attention·훅은 서버에 남는다. 요약은 [클립보드](../clipboard/index.md#osc-52)와 [알림 소리](../notifications/index.md#알림-소리)에, 정확한 조건은 [dev-guide/attach-behavior "raw 출력 효과의 처리자"](../../dev-guide/attach-behavior.md#raw-출력-효과의-처리자)의 정본 표에 있다.
 
 **surface 의 현재 폴더(cwd)도 같은 방향의 채널이다** — 원격이 점유 surface 의 cwd 를 같은 1Hz tick 에 `StreamControl::Cwd{surface_id, cwd}` 로 보낸다.
 mirror 터미널은 로컬 셸이 없어 원격 셸이 OSC 7 을 쏠 때만 cwd 를 알 수 있었는데, 원격은 셸 프로세스를 직접 조회할 수 있어 어떤 셸이든 값이 온다.
