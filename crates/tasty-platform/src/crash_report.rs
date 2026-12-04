@@ -43,7 +43,7 @@ fn crash_report_dir() -> Option<PathBuf> {
     tasty_home().map(|dir| dir.join("crash-reports"))
 }
 
-/// 보고서 하나의 시각. UTC이고 초 단위다. 파일 이름과 본문이 같은 순간을 서로 다른 글자로 쓴다.
+/// 보고서 하나의 시각. UTC이고 초 단위다. 파일 이름과 본문이 같은 순간을 서로 다른 글자로 쓰고 둘 다 `Z` 로 끝난다.
 #[derive(Clone, Copy)]
 struct ReportTime {
     year: u64,
@@ -74,18 +74,18 @@ impl ReportTime {
         }
     }
 
-    /// 파일 이름에 쓰는 `YYYY-MM-DDTHH-MM-SS`. 파일 이름에 쓸 수 없는 `:` 이 없다.
+    /// 파일 이름에 쓰는 `YYYY-MM-DDTHH-MM-SSZ`. 파일 이름에 쓸 수 없는 `:` 대신 `-` 를 쓴다.
     fn file_name_text(&self) -> String {
         format!(
-            "{:04}-{:02}-{:02}T{:02}-{:02}-{:02}",
+            "{:04}-{:02}-{:02}T{:02}-{:02}-{:02}Z",
             self.year, self.month, self.day, self.hour, self.minute, self.second
         )
     }
 
-    /// 보고서 본문에 쓰는 `YYYY-MM-DD HH:MM:SS`.
+    /// 보고서 본문에 쓰는 rfc3339 `YYYY-MM-DDTHH:MM:SSZ`.
     fn body_text(&self) -> String {
         format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
             self.year, self.month, self.day, self.hour, self.minute, self.second
         )
     }
@@ -760,7 +760,7 @@ mod tests {
         let text = fs::read_to_string(path).expect("read report");
         for line in [
             "=== Tasty Crash Report ===",
-            "Timestamp: 2026-11-09 01:02:03",
+            "Timestamp: 2026-11-09T01:02:03Z",
             "PID: 4242",
             "Panic sequence: 1",
             "=== Panic ===",
@@ -799,38 +799,46 @@ mod tests {
     }
 
     #[test]
-    fn the_file_name_stamp_of_a_given_instant_is_utc_seconds_with_dashes() {
+    fn the_file_name_stamp_of_a_given_instant_is_utc_seconds_with_dashes_and_z() {
         assert_eq!(
             file_name_stamp(at_unix(FIXED_UNIX_SECONDS)),
-            "2026-11-09T01-02-03"
+            "2026-11-09T01-02-03Z"
         );
         // 윤년의 2월 29일 마지막 초와 그다음 초.
         assert_eq!(
             file_name_stamp(at_unix(1_709_251_199)),
-            "2024-02-29T23-59-59"
+            "2024-02-29T23-59-59Z"
         );
         assert_eq!(
             file_name_stamp(at_unix(1_709_251_200)),
-            "2024-03-01T00-00-00"
+            "2024-03-01T00-00-00Z"
         );
         assert_eq!(
             file_name_stamp(SystemTime::UNIX_EPOCH),
-            "1970-01-01T00-00-00"
+            "1970-01-01T00-00-00Z"
         );
     }
 
-    /// 한 순간에서 나온 파일 이름용 글자와 본문용 글자는 구분자만 다르다.
+    /// 한 순간에서 나온 파일 이름용 글자와 본문용 글자는 시 · 분 · 초 구분자만 다르다.
     #[test]
     fn one_instant_gives_the_file_name_text_and_the_body_text() {
         for (seconds, file_name, body) in [
             (
                 FIXED_UNIX_SECONDS,
-                "2026-11-09T01-02-03",
-                "2026-11-09 01:02:03",
+                "2026-11-09T01-02-03Z",
+                "2026-11-09T01:02:03Z",
             ),
-            (1_709_251_199, "2024-02-29T23-59-59", "2024-02-29 23:59:59"),
-            (1_709_251_200, "2024-03-01T00-00-00", "2024-03-01 00:00:00"),
-            (0, "1970-01-01T00-00-00", "1970-01-01 00:00:00"),
+            (
+                1_709_251_199,
+                "2024-02-29T23-59-59Z",
+                "2024-02-29T23:59:59Z",
+            ),
+            (
+                1_709_251_200,
+                "2024-03-01T00-00-00Z",
+                "2024-03-01T00:00:00Z",
+            ),
+            (0, "1970-01-01T00-00-00Z", "1970-01-01T00:00:00Z"),
         ] {
             let time = ReportTime::from_system_time(at_unix(seconds));
             assert_eq!(time.file_name_text(), file_name, "{seconds}");
@@ -849,17 +857,17 @@ mod tests {
         let first = write_fixed(dir.path(), 1, &panic).expect("first report");
         assert_eq!(
             file_name_of(&first),
-            "crash-2026-11-09T01-02-03-p4242-0000000001.log"
+            "crash-2026-11-09T01-02-03Z-p4242-0000000001.log"
         );
         let second = write_fixed(dir.path(), 1, &panic).expect("second report");
         assert_eq!(
             file_name_of(&second),
-            "crash-2026-11-09T01-02-03-p4242-0000000001-1.log"
+            "crash-2026-11-09T01-02-03Z-p4242-0000000001-1.log"
         );
         let third = write_fixed(dir.path(), 1, &panic).expect("third report");
         assert_eq!(
             file_name_of(&third),
-            "crash-2026-11-09T01-02-03-p4242-0000000001-2.log"
+            "crash-2026-11-09T01-02-03Z-p4242-0000000001-2.log"
         );
     }
 
@@ -899,17 +907,20 @@ mod tests {
     fn a_hang_report_of_a_given_instant_has_this_name_and_timestamp_line() {
         let dir = tempfile::tempdir().expect("temp dir");
         let target = hang_report_target_at(dir.path(), at_unix(FIXED_UNIX_SECONDS));
-        assert_eq!(target.path, dir.path().join("hang-2026-11-09T01-02-03.log"));
+        assert_eq!(
+            target.path,
+            dir.path().join("hang-2026-11-09T01-02-03Z.log")
+        );
         assert_eq!(
             file_name_of(&target.path.with_extension("sample.txt")),
-            "hang-2026-11-09T01-02-03.sample.txt"
+            "hang-2026-11-09T01-02-03Z.sample.txt"
         );
 
         let path = write_hang_report(&target, "redraw", "present", 5000, "").expect("hang report");
         assert_eq!(path, target.path);
         let text = fs::read_to_string(&path).expect("read hang report");
         assert!(
-            text.lines().any(|l| l == "Timestamp: 2026-11-09 01:02:03"),
+            text.lines().any(|l| l == "Timestamp: 2026-11-09T01:02:03Z"),
             "{text}"
         );
     }
@@ -977,14 +988,14 @@ mod tests {
         assert!(path.starts_with(home.path().join("crash-reports")));
         let text = fs::read_to_string(&path).expect("read hang report");
         assert!(text.starts_with("=== Tasty Hang Report ==="));
-        // 본문의 시각 줄은 파일 이름의 시각과 같은 순간이고 날짜의 `-` 가 남는다.
+        // 본문의 시각 줄은 파일 이름의 시각과 같은 순간이고 날짜의 `-` 와 끝의 `Z` 가 남는다.
         let name = file_name_of(&path);
         let (date, time) = name
             .strip_prefix("hang-")
-            .and_then(|rest| rest.strip_suffix(".log"))
+            .and_then(|rest| rest.strip_suffix("Z.log"))
             .and_then(|stamp| stamp.split_once('T'))
             .unwrap_or_else(|| panic!("{name}"));
-        let timestamp_line = format!("Timestamp: {date} {}", time.replace('-', ":"));
+        let timestamp_line = format!("Timestamp: {date}T{}Z", time.replace('-', ":"));
         assert!(text.lines().any(|l| l == timestamp_line), "{text}");
         assert_eq!(date.matches('-').count(), 2, "{name}");
         assert!(
