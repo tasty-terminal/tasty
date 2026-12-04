@@ -294,6 +294,17 @@ pub struct PluginEnableToggled {
     pub plugin_id: String,
 }
 
+/// `plugin.settings_changed` 페이로드. scope=System. owner unicast 라 받는 plugin 자신의 설정만 싣는다.
+/// host 가 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>`가 바뀌었을 때 한 번 보낸다.
+/// 전달은 최선 노력이라 놓칠 수 있으므로 plugin 은 시작할 때 현재 값을 읽는다.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PluginSettingsChanged {
+    /// 새로 생기거나 값이 바뀐 키와 새 값.
+    pub changed: std::collections::BTreeMap<String, serde_json::Value>,
+    /// 지워진 키.
+    pub removed: Vec<String>,
+}
+
 // ── Extension lifecycle ──────────────────────────────────────────────────────
 
 /// `extension.activated` 페이로드. scope=System.
@@ -572,6 +583,26 @@ mod tests {
         payload["level"] = serde_json::json!("error");
         let error: NotificationCreated = serde_json::from_value(payload.clone()).unwrap();
         assert_eq!(serde_json::to_value(error).unwrap(), payload);
+    }
+
+    #[test]
+    fn plugin_settings_changed_carries_changed_values_and_removed_keys() {
+        let p = PluginSettingsChanged {
+            changed: std::collections::BTreeMap::from([(
+                "mode".to_string(),
+                serde_json::json!("fast"),
+            )]),
+            removed: vec!["path".into()],
+        };
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"changed": {"mode": "fast"}, "removed": ["path"]})
+        );
+        assert_eq!(
+            serde_json::from_value::<PluginSettingsChanged>(v).unwrap(),
+            p
+        );
     }
 
     #[test]
