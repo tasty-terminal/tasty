@@ -2,6 +2,10 @@
 //! (`state::key_focus`)를 읽는지 소스에서 확인한다. 자리마다 (파일, 감싼 `fn`, 그 안에 있어야 할 줄들)이다. 줄은
 //! 공백을 지워 비교한다. 줄을 선택 값으로 되돌리거나 지우면 실패한다. mesh의 IME 위치는 입력용이라 선택을 읽는 줄도
 //! 함께 고정한다. 잡지 못하는 것: 같은 이름의 변수에 다른 값을 넣는 자리(그 값을 만드는 줄도 고정해 줄인다).
+//!
+//! 창 포커스 칸(`state::focus_node::WindowFocus`)도 여기서 본다. 칸에 쓰는 곳은 `focus_node` 본문 하나, 프레임 노드는
+//! 칸에서 채우고, 칸을 읽는 곳은 같은 함수에서 `focus_node(`를 부른 뒤뿐이다. 칸을 새로 만드는 곳은 View 상태를 만드는
+//! 한 곳, 창 루트에 핸들을 두는 곳은 `attach_window` 하나다. 잡지 못하는 것: 칸 핸들을 다른 이름으로 옮겨 읽는 것.
 
 use super::{fn_body, repo_root, strip_comments};
 
@@ -153,4 +157,71 @@ fn the_frame_value_is_filled_before_its_first_reader() {
         .find(&squash("self.base.winit.request_redraw();"))
         .expect("request");
     assert!(moved < request);
+}
+
+fn window_focus_sites(needle: &str) -> Vec<(String, Option<String>, String)> {
+    super::selection_cell_writes::product_sites(needle)
+        .into_iter()
+        .map(|site| (site.rel, site.caller, site.before))
+        .collect()
+}
+
+#[test]
+fn the_window_focus_slot_is_written_by_focus_node_and_read_after_it() {
+    let writes = window_focus_sites("window_focus.set(");
+    assert_eq!(
+        writes
+            .iter()
+            .map(|(rel, caller, _)| (rel.as_str(), caller.as_deref()))
+            .collect::<Vec<_>>(),
+        [("src/state/focus_node.rs", Some("focus_node"))],
+        "창 포커스 칸에 쓰는 곳은 `focus_node` 본문 하나다"
+    );
+
+    let fill = body("src/state/key_focus.rs", "fn refresh_frame_key_focus(");
+    let call = fill
+        .find(&squash("self.focus_node(core);"))
+        .expect("refresh_frame_key_focus calls focus_node");
+    let read = fill
+        .find(&squash("let node = self.window_focus.get()"))
+        .expect("the frame node comes from the slot");
+    let node = fill
+        .find(&squash("self.key_focus.node = Some(node);"))
+        .expect("the frame node is the slot value");
+    let frame = fill
+        .find(&squash("self.key_focus.frame = key_focus_of(node,"))
+        .expect("the frame surface comes from the slot value");
+    assert!(call < read && read < node && read < frame);
+
+    let reads = window_focus_sites("window_focus.get(");
+    assert!(!reads.is_empty(), "대조: 칸 읽기 자리가 적어도 하나 있다");
+    let early: Vec<String> = reads
+        .iter()
+        .filter(|(_, _, before)| !before.contains("focus_node("))
+        .map(|(rel, caller, _)| format!("{rel} {caller:?}"))
+        .collect();
+    assert!(
+        early.is_empty(),
+        "칸 읽기가 같은 함수의 `focus_node(` 호출 앞에 있다:\n{}",
+        early.join("\n")
+    );
+
+    let created = window_focus_sites("WindowFocus::new()");
+    assert_eq!(
+        created
+            .iter()
+            .map(|(rel, caller, _)| (rel.as_str(), caller.as_deref()))
+            .collect::<Vec<_>>(),
+        [("src/state.rs", Some("new"))],
+        "창 포커스 칸은 View 상태를 만들 때 한 번 만든다"
+    );
+    let roots = window_focus_sites("WindowRoot { session, focus }");
+    assert_eq!(
+        roots
+            .iter()
+            .map(|(rel, caller, _)| (rel.as_str(), caller.as_deref()))
+            .collect::<Vec<_>>(),
+        [("src/app/engine_registry.rs", Some("attach_window"))],
+        "창 루트에 칸 핸들을 두는 곳은 `attach_window` 하나다"
+    );
 }

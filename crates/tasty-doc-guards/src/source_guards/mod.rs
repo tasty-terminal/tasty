@@ -715,6 +715,9 @@ mod key_focus_reads;
 mod popup_body_key_gate;
 #[cfg(test)]
 mod press_focus_call_sites;
+/// 트리 노드의 선택 칸은 View의 선택 연산과 작업판 저장의 트리 순회만 쓴다.
+#[cfg(test)]
+mod selection_cell_writes;
 #[cfg(test)]
 mod surface_objects_live_in_leaves;
 #[cfg(test)]

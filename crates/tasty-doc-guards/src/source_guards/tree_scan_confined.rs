@@ -6,7 +6,8 @@
 //!
 //! 잡지 못하는 것: 대상이 부르는 다른 함수 속의 반복(본문만 본다). 포커스·활성 workspace를 고르는 선택 해석
 //! (`active_workspace_index`·`focused_surface_id`·`NavigationState::workspace_index` 등)은 id 목록을 돌지만
-//! 부모 찾기가 아니라 대상 밖이다.
+//! 부모 찾기가 아니라 대상 밖이다. 같은 id 노드 찾기와 선택 작업판 불러오기·저장의 트리 순회도 저장 노드 전부를
+//! 도는 일이라, `tree` 모듈 안(`tree/selection.rs`의 `selection_nodes`)에서 돈다.
 
 use super::{fn_body, repo_root, strip_comments};
 
