@@ -199,6 +199,7 @@ surface별 gate로, IPC는 `IpcPacer` 로 같은 문제를 막는다.
 - GUI category reset: 현재 설정에서 켜져 있던 `workspace_categories_enabled`를 끄는 변경은 모든 engine의 `ResetCategories`를 한 journal batch로 admission하고 그 자리에서 끝난다. 위 적용 단계와 결과 전달은 batch commit 뒤 `finish_settings_results`에서 실행된다. reset이 실패하면 오류를 보고하고 설정은 적용하지 않으며, 기다리는 요청은 거절 결과를 받는다.
   완료가 도착했을 때 그 사이에 다른 설정 변경이 세대를 올렸다면 오래된 완료의 설정 사본은 버리고 기다리는 요청에는 밀림 결과를 준다. 이미 commit된 reset 결과는 유지한다. 대기 중 들어온 최신 설정 의도가 이긴다는 이 동작은 `app::journal::commands::tests::stale_settings_reset_completion_cannot_overwrite_a_newer_settings_intent`가 고정한다.
 - headless 적용: `intent::headless::apply_settings`가 task report·anomaly 기준 반영 → engine 메모리 설정 교체 → 저장 접수 순서로 실행하고, 이후 receipt 완료를 거두어 결과를 돌려준다. category reset journal 경로는 없다.
+- plugin 설정 변경 알림: GUI·headless 모두 저장 결과를 거둔 회차에, 파일 쓰기에 성공한 저장을 revision 순서로 마지막으로 알린 plugin 설정과 비교해 바뀐 plugin 에만 `plugin.settings_changed`를 보낸다(`app::settings_change::plugin_changes`). 앞 저장의 결과가 나오기 전에는 뒤 저장을 알리지 않는다. 저장 접수 직후에는 보내지 않으므로 쓰기에 실패한 저장은 알리지 않는다. headless 종료 단계의 결과 회수와 GUI 가 plugin 을 내린 뒤의 저장은 알리지 않는다.
 
 설정 창의 Save는 같은 GUI 적용 경로를 쓰고 응답을 기다리는 요청이 없다. 사용자 출처 변경의 결과는 기존 토스트로 보인다. 검사·admission 실패는 오류 토스트 "설정을 적용하지 못했습니다", 적용됐지만 저장하지 못한 경우는 경고 토스트 "이번 실행에만 적용됐고 저장하지 못해 다시 시작하면 사라집니다"이다. 포커스된 메인 창(없으면 첫 메인 창)에 띄운다. category reset 실패는 위 공통 보고(`report_apply_error`)가 맡는다. 창은 Save 직후 닫힌다.
 
