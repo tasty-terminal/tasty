@@ -465,8 +465,11 @@ pub struct PluginManager {
     pub(super) popup_instances: HashMap<u64, PopupInstance>,
     /// 다음 popup `instance_id`. 1부터 시작해 단조 증가.
     pub(super) next_popup_instance_id: u64,
-    /// 열기 요청이 오류로 끝나 지운 popup 인스턴스. 호스트가 `take_failed_popup_opens` 로 꺼낸다.
-    pub(super) failed_popup_opens: Vec<u64>,
+    /// 열기 요청이 오류로 끝나 지운 popup 인스턴스와 그 옛 노드 키. 호스트가
+    /// `take_failed_popup_opens`·`take_failed_popup_open_records` 로 꺼낸다.
+    pub(super) failed_popup_opens: Vec<FailedPopupOpen>,
+    /// popup 인스턴스의 노드 키와 앱 전역 선언 색인 `(plugin_id, popup_id)` → 인스턴스.
+    pub(super) popup_keys: popup_keys::PopupKeys,
     /// plugin이 실행 중에 `popup.declare`로 등록한 팝업 선언. 키는 (plugin id, popup id).
     /// 같은 id의 매니페스트 선언보다 먼저 쓴다. 프로세스가 끝나면 지운다.
     pub(super) popup_decls: HashMap<(String, String), tasty_plugin_protocol::popup_decl::PopupDecl>,
@@ -606,6 +609,8 @@ mod ipc_dispatch;
 mod lifecycle;
 mod popup;
 mod popup_decls;
+mod popup_keys;
+pub use popup_keys::FailedPopupOpen;
 mod pump;
 mod queries;
 mod reattach;
@@ -644,6 +649,10 @@ mod tests_surface_popup;
 // 실행 중 팝업 선언의 등록·조회·정리 검사.
 #[cfg(test)]
 mod tests_popup_decls;
+
+// popup 인스턴스 노드 키·선언 색인의 할당·조회·정리 검사.
+#[cfg(test)]
+mod tests_popup_keys;
 
 // 원 프로세스 회수 뒤 surface 닫기의 소멸 증거 검사.
 #[cfg(test)]

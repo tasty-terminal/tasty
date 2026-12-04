@@ -97,25 +97,39 @@ impl PluginManager {
             self.popup_instances.remove(&instance_id);
             return None;
         }
+        // 송신이 받아들여진 직후에 키를 붙이고 선언 색인에 올린다. 성공 응답 전에도 같은 선언
+        // 재요청은 이 id 를 돌려받는다.
+        self.popup_keys.assign(instance_id, plugin_id, popup_id);
         Some(instance_id)
     }
 
     /// plugin 이 `popup.open` 에 오류로 답했다. 그 인스턴스는 열리지 않았으므로 호스트 쪽 인스턴스를 지우고
     /// (plugin 에 `popup.closed` 는 보내지 않는다) 호스트가 포커스·결속을 풀 수 있게 기록한다.
+    ///
+    /// 인스턴스 id 는 다시 쓰지 않으므로, 닫힌 뒤 같은 선언을 새로 연 경우의 옛 응답은 지금 인스턴스와
+    /// 맞지 않아 아무것도 지우지 않는다. 선언 색인은 이 자리에서 빠지므로 같은 루프의 재요청은 새
+    /// 인스턴스를 받는다.
     pub(super) fn fail_popup_open(&mut self, plugin_id: &str, instance_id: u64, error: &str) {
         tracing::warn!("plugin '{plugin_id}' popup.open failed (instance {instance_id}): {error}");
-        if self.popup_instances.remove(&instance_id).is_none() {
+        let Some(inst) = self.popup_instances.get(&instance_id) else {
+            return;
+        };
+        if inst.plugin_id != plugin_id {
             return;
         }
-        if let Some(f) = self.popup_mesh_frames.remove(&instance_id) {
-            self.release_plugin_buffer(&f.plugin_id, f.buffer_id);
-        }
-        self.failed_popup_opens.push(instance_id);
+        let Some((_, key)) = self.drop_popup_instance(instance_id) else {
+            return;
+        };
+        self.failed_popup_opens
+            .push(super::FailedPopupOpen { instance_id, key });
     }
 
     /// 열기 요청이 오류로 끝나 지운 popup 인스턴스를 꺼낸다. 호스트는 각 창의 결속에서 지워 포커스 노드를 푼다.
     pub fn take_failed_popup_opens(&mut self) -> Vec<u64> {
         std::mem::take(&mut self.failed_popup_opens)
+            .into_iter()
+            .map(|f| f.instance_id)
+            .collect()
     }
 
     /// 소유 확인을 기다리는 surface 범위 이벤트 팝업을 모두 꺼낸다.
@@ -132,18 +146,6 @@ impl PluginManager {
         }
     }
 
-    /// 같은 플러그인·팝업의 열린 인스턴스가 있으면 기존 id를 반환한다.
-    fn find_open_popup_instance(&self, plugin_id: &str, popup_id: &str) -> Option<u64> {
-        let (existing, _) = self
-            .popup_instances
-            .iter()
-            .find(|(_, inst)| inst.plugin_id == plugin_id && inst.popup_id == popup_id)?;
-        tracing::debug!(
-            "popup.open: '{plugin_id}/{popup_id}' already open (instance {existing}); dedup"
-        );
-        Some(*existing)
-    }
-
     /// popup 인스턴스를 닫는다. plugin에 `popup.closed` fire-and-forget IPC를 보내고
     /// 호스트 측 인스턴스도 제거. 닫는 이유는 [`PopupCloseReason`] 그대로 전달.
     pub fn close_popup_instance(
@@ -151,13 +153,10 @@ impl PluginManager {
         instance_id: u64,
         reason: tasty_plugin_protocol::PopupCloseReason,
     ) {
-        let Some(inst) = self.popup_instances.remove(&instance_id) else {
+        // 키·선언 색인·마지막 프레임과 호스트의 버퍼 매핑도 함께 해제한다.
+        let Some((inst, _)) = self.drop_popup_instance(instance_id) else {
             return;
         };
-        // 마지막 프레임과 호스트의 버퍼 매핑도 함께 해제한다.
-        if let Some(f) = self.popup_mesh_frames.remove(&instance_id) {
-            self.release_plugin_buffer(&f.plugin_id, f.buffer_id);
-        }
         // plugin process가 살아있을 때만 알린다. 종료 중이면 다음 spawn에서 새 인스턴스 id로 시작.
         if self.processes.contains_key(&inst.plugin_id) {
             self.send_surface_request(
@@ -172,10 +171,15 @@ impl PluginManager {
         }
     }
 
-    /// 프로세스 없이 팝업 렌더·입력 전달을 시험하기 위한 인스턴스를 만든다.
+    /// 프로세스 없이 팝업 렌더·입력 전달을 시험하기 위한 인스턴스를 만든다. 실제 열기처럼 노드 키를
+    /// 할당하고 선언 색인에 올린다. 같은 id 가 있으면 그 인스턴스를 먼저 무통지로 지운다.
     /// test-support 기능을 켰을 때만 제공한다.
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn insert_popup_instance_for_test(&mut self, instance_id: u64, instance: PopupInstance) {
+        // 같은 id 로 다시 주입하는 시험은 옛 인스턴스를 알리지 않고 버린다.
+        let _ = self.drop_popup_instance(instance_id);
+        self.popup_keys
+            .assign(instance_id, &instance.plugin_id, &instance.popup_id);
         self.popup_instances.insert(instance_id, instance);
     }
 
@@ -188,6 +192,11 @@ impl PluginManager {
         frame: super::EguiMeshFrame,
     ) {
         self.popup_mesh_frames.insert(instance_id, frame);
+    }
+
+    /// id 로 열린 popup 인스턴스 하나를 찾는다. 화면 트리에서 얻은 id 의 메타 조회에 쓴다.
+    pub fn popup_instance(&self, instance_id: u64) -> Option<&PopupInstance> {
+        self.popup_instances.get(&instance_id)
     }
 
     /// 현재 활성 popup 인스턴스 목록. PopupManager 렌더 / debug IPC가 사용.

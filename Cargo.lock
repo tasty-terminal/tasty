@@ -6140,6 +6140,7 @@ dependencies = [
  "tasty-i18n",
  "tasty-ipc",
  "tasty-memory",
+ "tasty-model",
  "tasty-plugin-manifest",
  "tasty-plugin-protocol",
  "tasty-plugin-sdk",

@@ -18,6 +18,8 @@ tasty-plugin-manifest = { path = "../tasty-plugin-manifest" }
 # 매니페스트 거절 사유를 현재 언어로 보인다(manifest_error).
 tasty-i18n = { path = "../tasty-i18n" }
 tasty-plugin-protocol = { path = "../tasty-plugin-protocol" }
+# plugin 팝업 인스턴스가 받는 노드 키(OwnedNodeKey·NodeKey).
+tasty-model = { path = "../tasty-model" }
 tasty-shm = { path = "../tasty-shm" }
 tasty-utils = { path = "../tasty-utils" }
 tasty-terminal = { path = "../tasty-terminal" }
