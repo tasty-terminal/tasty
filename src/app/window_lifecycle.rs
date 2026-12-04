@@ -504,6 +504,7 @@ impl App {
             );
         }
         state.tutorial.persistence = self.tutorial_progress.client();
+        let focus = state.window_focus.clone();
         let main = window::main::MainView::new(
             gpu,
             state,
@@ -515,7 +516,7 @@ impl App {
         main.webview_key_bridge
             .set_modal_open(self.view.is_modal_active());
         self.view.views.insert(window_id, Box::new(main));
-        self.engines.attach_window(window_id, engine);
+        self.engines.attach_window(window_id, engine, focus);
         self.view.focused_view_id =
             focus_after_register(self.view.focused_view_id, window_id, origin);
         let scripts = self.autofire_scripts();

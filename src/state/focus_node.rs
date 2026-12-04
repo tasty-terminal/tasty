@@ -57,6 +57,34 @@ pub(crate) enum FocusNode {
     Surface(Option<u32>),
 }
 
+/// 창 포커스 칸 하나를 가리키는 핸들. 창 루트(`EngineRegistry`의 창 루트)와 그 창의 `MainViewState`가 같은 칸을
+/// 가리킨다. 칸에 쓰는 곳은 [`MainViewState::focus_node`] 하나이고, 값은 그 호출이 고른 포커스 노드다. 칸을 직접
+/// 읽는 곳은 같은 함수에서 `focus_node()`를 부른 직후뿐이라 오래된 값을 보지 않는다.
+#[derive(Debug, Clone)]
+pub(crate) struct WindowFocus(std::rc::Rc<std::cell::Cell<Option<FocusNode>>>);
+
+impl WindowFocus {
+    /// 새 칸. 제품에서는 `MainViewState`를 만들 때 한 번 만든다.
+    pub(crate) fn new() -> Self {
+        Self(std::rc::Rc::new(std::cell::Cell::new(None)))
+    }
+
+    /// 마지막으로 `focus_node()`가 고른 노드.
+    pub(crate) fn get(&self) -> Option<FocusNode> {
+        self.0.get()
+    }
+
+    /// 두 핸들이 같은 칸을 가리키는지.
+    #[cfg(test)]
+    pub(crate) fn same_slot(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+
+    fn set(&self, node: FocusNode) {
+        self.0.set(Some(node));
+    }
+}
+
 /// 끊은 자리 뒤 그리기 몫 하나의 누름 스냅샷과 포커스 노드.
 #[derive(Debug, Default)]
 pub(crate) struct SegmentAfterCut {
@@ -136,7 +164,7 @@ impl super::MainViewState {
 
     /// 지금 포커스 노드. 팝업 노드는 정규화한 값(`normalize_focus`)이다.
     pub(crate) fn focus_node(&self, core: &CoreState) -> FocusNode {
-        if self.fullscreen_stage_active() {
+        let node = if self.fullscreen_stage_active() {
             FocusNode::Stage
         } else if self.has_settings_open_request() {
             FocusNode::SettingsRequest
@@ -148,7 +176,9 @@ impl super::MainViewState {
             FocusNode::Tutorial
         } else {
             FocusNode::Surface(self.focused_surface_id(core))
-        }
+        };
+        self.window_focus.set(node);
+        node
     }
 
     /// 포커스 위치인 팝업 노드가 지금 키를 받을 수 있으면 그 노드. host 는 열려 있고 범위가 보이며 부모 버튼이

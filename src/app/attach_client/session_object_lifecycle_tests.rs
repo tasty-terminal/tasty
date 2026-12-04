@@ -70,8 +70,11 @@ fn mirror_objects_follow_the_map_through_disconnect_reconnect_and_cleanup() {
     let event_loop = event_loop();
     let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
     if let Some(pending) = app.engines.pending_id() {
-        app.engines
-            .attach_window(WindowId::from(u64::MAX - 1), pending);
+        app.engines.attach_window(
+            WindowId::from(u64::MAX - 1),
+            pending,
+            crate::state::focus_node::WindowFocus::new(),
+        );
     }
 
     let documents = [markdown_descriptor(30), markdown_descriptor(31)];
@@ -116,7 +119,11 @@ fn mirror_objects_follow_the_map_through_disconnect_reconnect_and_cleanup() {
         .engines
         .insert_pending(engine_session)
         .unwrap_or_else(|_| panic!("a pending engine is left"));
-    app.engines.attach_window(WindowId::from(u64::MAX - 2), id);
+    app.engines.attach_window(
+        WindowId::from(u64::MAX - 2),
+        id,
+        crate::state::focus_node::WindowFocus::new(),
+    );
     // 창 View 없이 engine을 다루도록 park한다. 세션 정리는 제품의 parked 경로로 그 workspace를 찾는다.
     let (state, _) = crate::state::tests::test_state();
     let engine_id = app

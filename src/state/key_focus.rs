@@ -64,8 +64,17 @@ impl super::MainViewState {
 
     /// 이번 프레임의 키 포커스 값을 지금 상태로 채운다. 프레임의 첫 소비자보다 먼저 부른다.
     pub(crate) fn refresh_frame_key_focus(&mut self, core: &CoreState) {
-        self.key_focus.frame = self.key_focus_surface(core);
-        self.key_focus.node = Some(self.focus_node(core));
+        self.focus_node(core);
+        let node = self
+            .window_focus
+            .get()
+            .expect("focus_node wrote the window slot");
+        self.key_focus.frame = key_focus_of(
+            node,
+            crate::adapters::ui::restore_notice::has_keyboard_focus(&self.popups),
+            self.focused_surface_id(core),
+        );
+        self.key_focus.node = Some(node);
         self.key_focus.fresh = true;
     }
 

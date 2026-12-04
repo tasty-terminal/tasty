@@ -199,7 +199,7 @@ fn parked_session_keeps_terminal_hook_and_task_identity() {
         .insert_pending(owner)
         .unwrap_or_else(|_| panic!("empty registry"));
     let window = winit::window::WindowId::from(7);
-    registry.attach_window(window, id);
+    registry.attach_window(window, id, crate::state::focus_node::WindowFocus::new());
     assert_eq!(registry.park(window, state), Some(id));
     {
         let engine = registry.get_mut(id).unwrap();

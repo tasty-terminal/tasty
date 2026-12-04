@@ -198,6 +198,8 @@ impl RequestContext {
             preset_store: preset_catalog::PresetCatalog::new(preset_store),
             navigation,
             #[cfg(feature = "gui")]
+            window_focus: focus_node::WindowFocus::new(),
+            #[cfg(feature = "gui")]
             pending_move: None,
             #[cfg(feature = "gui")]
             tab_bar_scroll: Default::default(),

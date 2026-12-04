@@ -18,7 +18,11 @@ fn registry_with_window(
     let id = reg
         .insert_pending(engine)
         .unwrap_or_else(|_| panic!("pending engine already present"));
-    reg.attach_window(WindowId::from(window), id);
+    reg.attach_window(
+        WindowId::from(window),
+        id,
+        crate::state::focus_node::WindowFocus::new(),
+    );
     reg
 }
 
@@ -52,7 +56,11 @@ fn only_the_window_that_owns_the_workspace_is_reported() {
     let id = reg
         .insert_pending(engine_session)
         .unwrap_or_else(|_| panic!("pending engine already present"));
-    reg.attach_window(WindowId::from(WINDOW), id);
+    reg.attach_window(
+        WindowId::from(WINDOW),
+        id,
+        crate::state::focus_node::WindowFocus::new(),
+    );
     assert_eq!(
         window_id_at_emission(&reg, &[OTHER_WINDOW, WINDOW], ws),
         WINDOW

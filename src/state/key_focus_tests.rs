@@ -742,3 +742,88 @@ fn a_settings_request_raised_while_drawing_keeps_the_selected_frame_key_focus() 
     state.refresh_frame_key_focus(&session.borrow_mut().read());
     assert_eq!(state.frame_key_focus(), Some(sid));
 }
+
+/// Given 창 등록(park 뒤 다시 붙인 창 포함)과 surface·host 팝업·검색 바·설정 요청·주소 띠·튜토리얼 상태, When 그
+/// 사이를 옮기며 `focus_node()`와 프레임 키 포커스를 채우면, Then 창 루트와 View가 같은 칸을 가리키고 칸 값은 같은
+/// 시점의 `focus_node()` 값이며 프레임 값은 그 칸 값에서 나온 키 포커스와 같다.
+#[test]
+fn window_focus_slot_holds_what_focus_node_chose() {
+    use crate::state::focus_node::FocusNode;
+    let (state, session) = crate::state::tests::test_state();
+    let mut registry = crate::app::engine_registry::EngineRegistry::default();
+    let id = registry
+        .insert_pending(session)
+        .unwrap_or_else(|_| panic!("no pending engine"));
+    let window = winit::window::WindowId::from(7u64);
+    registry.attach_window(window, id, state.window_focus.clone());
+    assert!(
+        registry
+            .window_focus(window)
+            .expect("window root")
+            .same_slot(&state.window_focus)
+    );
+    registry.park(window, state).expect("parked");
+    let (id, state) = registry.unpark_first().expect("unparked");
+    let again = winit::window::WindowId::from(8u64);
+    registry.attach_window(again, id, state.window_focus.clone());
+    let root = registry.window_focus(again).expect("window root");
+    assert!(root.same_slot(&state.window_focus), "reattached window");
+    assert!(!root.same_slot(&crate::state::focus_node::WindowFocus::new()));
+
+    let (mut state, mut session, sid) = scene();
+    let check = |state: &mut RequestContext, session: &mut EngineSession, step: &str| {
+        let node = state.focus_node(&session.borrow_mut().read());
+        assert_eq!(state.window_focus.get(), Some(node), "{step}: slot");
+        state.refresh_frame_key_focus(&session.borrow_mut().read());
+        assert_eq!(
+            state.frame_focus_node(),
+            state.window_focus.get(),
+            "{step}: frame node"
+        );
+        assert_eq!(
+            state.frame_key_focus(),
+            key_focus(state, session),
+            "{step}: frame surface"
+        );
+        node
+    };
+    assert_eq!(
+        check(&mut state, &mut session, "surface"),
+        FocusNode::Surface(Some(sid))
+    );
+    open_window_popup(&mut state);
+    assert!(matches!(
+        check(&mut state, &mut session, "host popup"),
+        FocusNode::Popup(_)
+    ));
+    state.popups.close("notifications");
+    assert_eq!(
+        check(&mut state, &mut session, "popup closed"),
+        FocusNode::Surface(Some(sid))
+    );
+    open_search_bar(&mut state, &mut session, sid);
+    assert!(matches!(
+        check(&mut state, &mut session, "search bar"),
+        FocusNode::Popup(_)
+    ));
+    let (mut state, mut session, sid) = scene();
+    state.settings_open_requested = true;
+    assert_eq!(
+        check(&mut state, &mut session, "settings request"),
+        FocusNode::SettingsRequest
+    );
+    state.settings_open_requested = false;
+    state.html_address.set_focused_for_test(sid);
+    assert_eq!(
+        check(&mut state, &mut session, "address band"),
+        FocusNode::HtmlAddress(sid)
+    );
+    let (mut state, mut session, _) = scene();
+    state.tutorial.request_start(0);
+    state.tutorial.start_pending();
+    state.tutorial.keyboard_focus = true;
+    assert_eq!(
+        check(&mut state, &mut session, "tutorial"),
+        FocusNode::Tutorial
+    );
+}

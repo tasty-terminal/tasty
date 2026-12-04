@@ -50,8 +50,11 @@ pub(super) fn resyncing_agent_mirror(
 ) -> (App, crate::runtime::engine_session::EngineId) {
     let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
     if let Some(pending) = app.engines.pending_id() {
-        app.engines
-            .attach_window(winit::window::WindowId::from(u64::MAX - 1), pending);
+        app.engines.attach_window(
+            winit::window::WindowId::from(u64::MAX - 1),
+            pending,
+            crate::state::focus_node::WindowFocus::new(),
+        );
     }
     let (state, mut engine) = crate::state::tests::test_state();
     let mut mirror = crate::model::Workspace::new_with_terminal_marker(

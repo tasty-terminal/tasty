@@ -649,7 +649,7 @@ fn released_engine_leaves_only_a_childless_unreturned_root() {
         .insert_pending(other)
         .unwrap_or_else(|_| panic!("the registry has no other pending engine"));
     let window = winit::window::WindowId::from(1u64);
-    engines.attach_window(window, other);
+    engines.attach_window(window, other, crate::state::focus_node::WindowFocus::new());
     let other_paths = |engines: &EngineRegistry| -> Vec<(tasty_core::TreePath, RootId)> {
         let core = &engines.get(other).expect("windowed engine").core;
         core.workspaces()

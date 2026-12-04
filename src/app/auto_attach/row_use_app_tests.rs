@@ -407,8 +407,11 @@ fn park_and_reopen_while_installing(user: bool) {
 
     let (reopened, _) = app.engines.unpark_first().expect("a parked engine");
     assert_eq!(reopened, parked);
-    app.engines
-        .attach_window(winit::window::WindowId::from(u64::MAX - 3), reopened);
+    app.engines.attach_window(
+        winit::window::WindowId::from(u64::MAX - 3),
+        reopened,
+        crate::state::focus_node::WindowFocus::new(),
+    );
     assert_ne!(app.row_state_name(ROW), "connecting");
     // 다시 보이게 된 행을 막는 진행 중 표지가 없어, 보이게 된 프레임에 새 첫 연결로 간다.
     let facts = app.row_facts(ROW);

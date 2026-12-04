@@ -14,9 +14,18 @@ use crate::runtime::engine_access::{EngineMut, EngineRef};
 use crate::runtime::engine_session::{EngineId, EngineSession};
 use crate::state::MainViewState;
 
-/// 창 루트. 창이 자기 engine 세션(workspace 목록)을 소유한다.
+/// 창 루트. 창이 자기 engine 세션(workspace 목록)을 소유하고, 그 창의 포커스 칸을 든다(View와 같은 칸).
 struct WindowRoot {
     session: Box<EngineSession>,
+    // 이유: 창 루트는 칸을 들기만 하고, 읽기는 같은 칸을 가리키는 View 핸들로 한다. 시험은 루트 쪽 핸들을 대조한다.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the window root holds the focus slot; the View reads it through its own handle to the same slot"
+        )
+    )]
+    focus: crate::state::focus_node::WindowFocus,
 }
 
 /// 창이 없어진 engine의 창 없는 루트. 세션과 다시 보여 줄 때 쓸 View 복원 자료를 함께 든다.
@@ -151,7 +160,12 @@ impl EngineRegistry {
     }
 
     /// 임시 또는 parked 루트의 engine을 창 루트로 옮긴다. 둘 어디에도 없는 id면 아무것도 하지 않는다.
-    pub(crate) fn attach_window(&mut self, wid: WindowId, id: EngineId) {
+    pub(crate) fn attach_window(
+        &mut self,
+        wid: WindowId,
+        id: EngineId,
+        focus: crate::state::focus_node::WindowFocus,
+    ) {
         let session = if self.pending_id() == Some(id) {
             self.pending.take()
         } else {
@@ -164,13 +178,13 @@ impl EngineRegistry {
             return;
         };
         self.root_of.insert(id, RootId::Window(wid));
-        let replaced = self.windows.insert(wid, WindowRoot { session });
+        let replaced = self.windows.insert(wid, WindowRoot { session, focus });
         debug_assert!(replaced.is_none(), "창 하나에 engine 둘을 붙였다");
     }
 
     /// 창 루트의 세션을 parked 루트로 옮긴다. View 복원 자료를 parked 뒤에 붙인다.
     pub(crate) fn park(&mut self, wid: WindowId, mut state: MainViewState) -> Option<EngineId> {
-        let WindowRoot { session } = self.windows.remove(&wid)?;
+        let WindowRoot { session, .. } = self.windows.remove(&wid)?;
         end_view_bound_runs(&mut state);
         let id = session.id;
         self.root_of.insert(id, RootId::Parked(id));
@@ -193,7 +207,7 @@ impl EngineRegistry {
 
     /// Keep the sole resource owner while its slot retirement is awaiting durable publication.
     pub(crate) fn begin_retiring_window(&mut self, wid: WindowId) -> Option<EngineId> {
-        let WindowRoot { session } = self.windows.remove(&wid)?;
+        let WindowRoot { session, .. } = self.windows.remove(&wid)?;
         Some(self.retire(session, RetiringView::Discard))
     }
 
@@ -245,7 +259,7 @@ impl EngineRegistry {
         wid: WindowId,
         navigation: crate::state::navigation::NavigationState,
     ) -> Option<EngineId> {
-        let WindowRoot { session } = self.windows.remove(&wid)?;
+        let WindowRoot { session, .. } = self.windows.remove(&wid)?;
         Some(self.retire(
             session,
             RetiringView::Preserve {
@@ -537,6 +551,15 @@ impl EngineRegistry {
         }
     }
 
+    /// 시험용. 창 루트가 든 포커스 칸 핸들.
+    #[cfg(test)]
+    pub(crate) fn window_focus(
+        &self,
+        wid: WindowId,
+    ) -> Option<&crate::state::focus_node::WindowFocus> {
+        self.windows.get(&wid).map(|root| &root.focus)
+    }
+
     /// 시험용. 창을 거쳐 parked로 옮기는 실제 전이를 그대로 밟는다.
     #[cfg(test)]
     pub(crate) fn park_for_test(
@@ -548,7 +571,7 @@ impl EngineRegistry {
         let id = self
             .insert_pending(session)
             .unwrap_or_else(|_| panic!("시험 중 임시 engine이 남아 있다"));
-        self.attach_window(wid, id);
+        self.attach_window(wid, id, state.window_focus.clone());
         self.park(wid, state);
         id
     }
@@ -638,7 +661,7 @@ mod tests {
                 .insert_pending(fresh)
                 .unwrap_or_else(|_| panic!("임시 engine이 남아 있다")),
         };
-        reg.attach_window(w, id);
+        reg.attach_window(w, id, crate::state::focus_node::WindowFocus::new());
         id
     }
 
@@ -715,7 +738,11 @@ mod tests {
         assert!(reg.unpark_first().is_none());
         assert!(reg.insert_pending(test_engine(None).1).is_err());
         assert_relations_partition_sessions(&reg);
-        reg.attach_window(wid(4), pending);
+        reg.attach_window(
+            wid(4),
+            pending,
+            crate::state::focus_node::WindowFocus::new(),
+        );
 
         // Retirement first removes the View relation; the process owner remains until release.
         assert_eq!(reg.begin_retiring_window(wid(3)), Some(a));

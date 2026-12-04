@@ -835,7 +835,11 @@ mod tests {
     fn window_relation_without_a_view_is_not_scanned() {
         let mut reg = EngineRegistry::default();
         let id = with_pending(&mut reg, engine_with_workspace_name("w"));
-        reg.attach_window(WindowId::from(1u64), id);
+        reg.attach_window(
+            WindowId::from(1u64),
+            id,
+            crate::state::focus_node::WindowFocus::new(),
+        );
         let views = HashMap::new();
         let scan = EngineScan::from_fields(&views, &reg);
         assert!(scan.windows().next().is_none());
@@ -895,7 +899,11 @@ mod tests {
     fn resolve_reaches_only_window_and_parked_roots() {
         let (mut reg, ids) = parked(&["p0", "p1"]);
         let windowed = with_pending(&mut reg, engine_with_workspace_name("w"));
-        reg.attach_window(WindowId::from(1u64), windowed);
+        reg.attach_window(
+            WindowId::from(1u64),
+            windowed,
+            crate::state::focus_node::WindowFocus::new(),
+        );
         let retiring = with_pending(&mut reg, engine_with_workspace_name("r"));
         assert!(reg.begin_retiring_pending(retiring));
         let pending = with_pending(&mut reg, engine_with_workspace_name("tmp"));
@@ -927,7 +935,7 @@ mod tests {
         let (state, engine_session) = named_fixture("p1");
         let p1 = with_pending(&mut reg, engine_session);
         let w = WindowId::from(1u64);
-        reg.attach_window(w, p1);
+        reg.attach_window(w, p1, crate::state::focus_node::WindowFocus::new());
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         assert_eq!(scan.reborrow().park(w, state), Some(p1));
         let (first, _) = scan.reborrow().unpark_first().expect("보관한 항목");
@@ -936,11 +944,19 @@ mod tests {
             scan.reborrow().unpark_first().is_none(),
             "임시 engine이 창에 붙기 전에는 다음 항목을 꺼내지 않는다"
         );
-        reg.attach_window(WindowId::from(2u64), first);
+        reg.attach_window(
+            WindowId::from(2u64),
+            first,
+            crate::state::focus_node::WindowFocus::new(),
+        );
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         let (second, _) = scan.reborrow().unpark_first().expect("보관한 항목");
         assert_eq!(second, p1);
-        reg.attach_window(WindowId::from(3u64), second);
+        reg.attach_window(
+            WindowId::from(3u64),
+            second,
+            crate::state::focus_node::WindowFocus::new(),
+        );
         assert!(
             EngineScanMut::from_fields(&mut views, &mut reg)
                 .unpark_first()
@@ -1004,7 +1020,7 @@ mod tests {
         );
 
         let w = WindowId::from(1u64);
-        reg.attach_window(w, p0);
+        reg.attach_window(w, p0, crate::state::focus_node::WindowFocus::new());
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         scan.reborrow().park(w, view_restore);
         let (_, e) = scan

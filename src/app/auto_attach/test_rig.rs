@@ -29,8 +29,11 @@ pub(crate) fn app_with_saved_row(
 ) -> App {
     let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
     if let Some(pending) = app.engines.pending_id() {
-        app.engines
-            .attach_window(WindowId::from(u64::MAX - 1), pending);
+        app.engines.attach_window(
+            WindowId::from(u64::MAX - 1),
+            pending,
+            crate::state::focus_node::WindowFocus::new(),
+        );
     }
     let (_, session) = crate::state::tests::test_state();
     let mut row = crate::model::Workspace::new_with_terminal_marker(
@@ -48,7 +51,11 @@ pub(crate) fn app_with_saved_row(
         .engines
         .insert_pending(session)
         .unwrap_or_else(|_| panic!("a pending engine is left"));
-    app.engines.attach_window(WindowId::from(u64::MAX - 2), id);
+    app.engines.attach_window(
+        WindowId::from(u64::MAX - 2),
+        id,
+        crate::state::focus_node::WindowFocus::new(),
+    );
     if let Some(phase) = phase {
         let mut session = crate::app::attach_client::tests::test_session(ROW, HashMap::new());
         session.state.saved_row = Some(ROW);
