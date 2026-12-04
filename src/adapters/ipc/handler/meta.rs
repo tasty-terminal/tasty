@@ -1,25 +1,45 @@
 use serde_json::json;
 
 use crate::app::services::AppServices;
+use crate::runtime::engine_access::EngineMut;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::require_surface_id;
 
-/// 열린 surface에만 쓴다. 라우터도 대상 surface가 없는 요청을 거절하지만, 이 핸들러가 다른
-/// 경로로 불려도 닫힌 surface에 metadata가 남지 않도록 여기서 한 번 더 확인한다.
-pub fn handle_surface_meta_set(
+/// `surface.meta.{set,get,unset,list}`가 모두 먼저 거치는 검사. 헤드리스 플러그인 호출처럼 라우터가 대상
+/// 소유를 확인하지 않는 경로가 있어, 넘겨받은 engine에 열린 surface가 아니면 라우터와 같은 공용 문구로
+/// 거절한다. 각 핸들러는 이 검사를 통과한 뒤에만 원격 통지를 쌓고 저장소 작업을 낸다.
+fn open_surface(
+    engine: &EngineMut<'_>,
+    id: &serde_json::Value,
+    method: &str,
+    params: &serde_json::Value,
+) -> Result<u32, JsonRpcResponse> {
+    let surface_id = require_surface_id(params, id)?;
+    let target = crate::core::request_target::ResourceId {
+        kind: crate::core::request_target::Kind::Surface,
+        id: u64::from(surface_id),
+    };
+    if !crate::core::request_target::engine_has_resource(&engine.as_ref(), target) {
+        return Err(JsonRpcResponse::invalid_params(
+            id.clone(),
+            crate::core::request_target::unowned_target_message(target, method),
+        ));
+    }
+    Ok(surface_id)
+}
+
+pub(crate) fn handle_surface_meta_set(
     core: &AppServices,
-    engine: &crate::core::CoreState,
+    engine: &EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
-    let surface_id = match require_surface_id(params, &id) {
+    let surface_id = match open_surface(engine, &id, "surface.meta.set", params) {
         Ok(sid) => sid,
         Err(e) => return e,
     };
-    if !engine.has_surface(surface_id) {
-        return JsonRpcResponse::invalid_params(id, format!("Surface {surface_id} not found"));
-    }
+    relayed(engine, surface_id, params, true);
     let key = match params.get("key").and_then(|v| v.as_str()) {
         Some(k) => k.to_owned(),
         None => return JsonRpcResponse::invalid_params(id, "Missing 'key' parameter"),
@@ -52,13 +72,13 @@ fn meta_write_failed(
     JsonRpcResponse::internal_error(id, format!("surface meta {what} failed: memory: {e}"))
 }
 
-pub fn handle_surface_meta_get(
+pub(crate) fn handle_surface_meta_get(
     core: &AppServices,
-    _engine: &crate::core::CoreState,
+    engine: &EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
-    let surface_id = match require_surface_id(params, &id) {
+    let surface_id = match open_surface(engine, &id, "surface.meta.get", params) {
         Ok(sid) => sid,
         Err(e) => return e,
     };
@@ -84,20 +104,17 @@ pub fn handle_surface_meta_get(
     )
 }
 
-/// 원격 출처 자식의 메타 변경을 client 로 옮길 통지로 쌓는다. 처리 자체는 하지 않으므로 항상 None 이다.
+/// 원격 출처 자식의 메타 변경을 client 로 옮길 통지로 쌓는다. 처리 자체는 하지 않는다.
 /// 옮길 키는 자식을 만든 plugin 의 `remote_attach.relay_meta` 선언으로 정해진다.
-pub(crate) fn relayed(
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
-    params: &serde_json::Value,
-    set: bool,
-) -> Option<JsonRpcResponse> {
-    let surface = params
-        .get("surface_id")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())?;
-    let key = params.get("key").and_then(|v| v.as_str())?;
+fn relayed(engine: &EngineMut<'_>, surface: u32, params: &serde_json::Value, set: bool) {
+    let Some(key) = params.get("key").and_then(|v| v.as_str()) else {
+        return;
+    };
     let value = if set {
-        Some(params.get("value").and_then(|v| v.as_str())?.to_owned())
+        match params.get("value").and_then(|v| v.as_str()) {
+            Some(value) => Some(value.to_owned()),
+            None => return,
+        }
     } else {
         None
     };
@@ -109,19 +126,19 @@ pub(crate) fn relayed(
             value,
         },
     );
-    None
 }
 
-pub fn handle_surface_meta_unset(
+pub(crate) fn handle_surface_meta_unset(
     core: &AppServices,
-    _engine: &crate::core::CoreState,
+    engine: &EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
-    let surface_id = match require_surface_id(params, &id) {
+    let surface_id = match open_surface(engine, &id, "surface.meta.unset", params) {
         Ok(sid) => sid,
         Err(e) => return e,
     };
+    relayed(engine, surface_id, params, false);
     let key = match params.get("key").and_then(|v| v.as_str()) {
         Some(k) => k.to_owned(),
         None => return JsonRpcResponse::invalid_params(id, "Missing 'key' parameter"),
@@ -141,13 +158,13 @@ pub fn handle_surface_meta_unset(
     )
 }
 
-pub fn handle_surface_meta_list(
+pub(crate) fn handle_surface_meta_list(
     core: &AppServices,
-    _engine: &crate::core::CoreState,
+    engine: &EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
 ) -> JsonRpcResponse {
-    let surface_id = match require_surface_id(params, &id) {
+    let surface_id = match open_surface(engine, &id, "surface.meta.list", params) {
         Ok(sid) => sid,
         Err(e) => return e,
     };
@@ -174,10 +191,11 @@ mod tests {
 
     use crate::app::services::AppServices;
 
-    fn set(
+    fn call(
         core: &mut AppServices,
         engine: &mut crate::runtime::engine_access::EngineMut<'_>,
         state: &mut crate::state::RequestContext,
+        method: &str,
         surface_id: u32,
     ) -> JsonRpcResponse {
         let req = JsonRpcRequest {
@@ -187,10 +205,23 @@ mod tests {
             session_token: None,
             jsonrpc: "2.0".into(),
             id: Some(json!(1)),
-            method: "surface.meta.set".into(),
+            method: method.into(),
             params: json!({ "surface_id": surface_id, "key": "role", "value": "x" }),
         };
         super::super::handle_with_caller(core, state, engine, &req, &CallerContext::local())
+    }
+
+    fn set(
+        core: &mut AppServices,
+        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        state: &mut crate::state::RequestContext,
+        surface_id: u32,
+    ) -> JsonRpcResponse {
+        call(core, engine, state, "surface.meta.set", surface_id)
+    }
+
+    fn refusal(method: &str, surface_id: u32) -> String {
+        tasty_utils::target::unowned_target_message("surface", u64::from(surface_id), method)
     }
 
     /// 라우터를 거치지 않고 핸들러를 직접 불러도 없는 surface에는 쓰지 않는다.
@@ -214,7 +245,7 @@ mod tests {
         let refused = set(&mut core, &mut engine, &mut state, gone);
         let error = refused.error.expect("없는 surface 에 쓰기가 거절돼야 한다");
         assert_eq!(error.code, -32602, "{}", error.message);
-        assert_eq!(error.message, format!("Surface {gone} not found"));
+        assert_eq!(error.message, refusal("surface.meta.set", gone));
         let left = core.with_memory(|m| m.get(&Scope::Surface(gone), "role"));
         assert!(
             matches!(left, Ok(None)),
@@ -232,5 +263,47 @@ mod tests {
             matches!(stored, Ok(Some(_))),
             "열린 surface 의 값이 저장되지 않았다: {stored:?}"
         );
+    }
+
+    /// 네 메서드 모두 없는 surface를 공용 대상 부재 문구로 거절하고, 열린 surface의 값은 그대로 둔다.
+    #[test]
+    fn every_meta_method_refuses_a_surface_that_is_not_open() {
+        let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+        let mut core = super::super::cli_entry_tests::test_core_builder()
+            .with_memory(std::sync::Arc::new(std::sync::Mutex::new(store)))
+            .build()
+            .expect("core");
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let mut engine = session.borrow_mut();
+        let live: Vec<u32> = engine
+            .workspaces()
+            .into_iter()
+            .flat_map(|ws| ws.all_surface_ids())
+            .collect();
+        let open = *live.first().expect("fixture 에 열린 surface 가 있다");
+        let gone = live.iter().max().copied().unwrap_or(open) + 1;
+        assert!(
+            set(&mut core, &mut engine, &mut state, open)
+                .error
+                .is_none()
+        );
+
+        for method in [
+            "surface.meta.set",
+            "surface.meta.get",
+            "surface.meta.unset",
+            "surface.meta.list",
+        ] {
+            let response = call(&mut core, &mut engine, &mut state, method, gone);
+            let error = response
+                .error
+                .unwrap_or_else(|| panic!("{method}: 없는 surface 요청이 성공했다"));
+            assert_eq!(error.code, -32602, "{method}: {}", error.message);
+            assert_eq!(error.message, refusal(method, gone), "{method}");
+        }
+        let left = core.with_memory(|m| m.get(&Scope::Surface(gone), "role"));
+        assert!(matches!(left, Ok(None)), "{left:?}");
+        let kept = core.with_memory(|m| m.get(&Scope::Surface(open), "role"));
+        assert!(matches!(kept, Ok(Some(_))), "{kept:?}");
     }
 }

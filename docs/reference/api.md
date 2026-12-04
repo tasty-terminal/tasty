@@ -71,7 +71,7 @@ Agent caller 는 메서드별 권한 토큰이 필요하다(`method_meta`). Loca
   - **attach mirror 터미널은 서버 원본을 읽는다.** `screen_text`·`read_since_mark`·`set_mark` 의 대상이 mirror 면 holder 연결로 서버 터미널을 읽어 답하고 `remote: true`·`remote_surface_id` 를 붙인다. stream·cursor·`skipped` 는 서버 값이다. 한 번에 받는 원문이 더 작을 수 있으므로 `next_cursor` 로 이어 읽는다. 서버가 지원하지 않으면 `remote_read_unsupported`, 연결이 없으면 `remote_disconnected`, 10초 안에 답이 없으면 `remote_timeout`, 화면이 한 프레임을 넘으면 `too_large` 로 거절한다. mirror 의 `set_mark` 는 서버의 공유 마크를 바꾸지 않는다([Attach 메커니즘](../dev-guide/attach-behavior.md#mirror-터미널-읽기-ipcstreamterminal-read)).
 - 명령(OSC 133): `surface.{commands,last_command,command_at}`
 - 메타: `surface.meta.{set,get,unset,list}` · `surface.set_cwd`
-  - 지금 열린 surface 에만 쓰고 읽는다. 닫혔거나 없는 `surface_id` 는 다른 surface 대상 요청과 같은 `-32602`(`no live surface <id> (named by 'surface.meta.set')`)로 거절하고 저장소에 항목을 만들지 않는다. surface 를 닫으면 그 surface 의 metadata 도 함께 지운다.
+  - 지금 열린 surface 에만 쓰고 읽는다. 닫혔거나 없는 `surface_id` 는 다른 surface 대상 요청과 같은 `-32602`(`no live surface <id> (named by '<호출한 메서드>')`)로 거절하고 저장소에 항목을 만들지 않는다. surface 를 닫으면 그 surface 의 metadata 도 함께 지운다.
 - 주의 환기(attention): `surface.completion`(발동) · `surface.attention.{get,clear}`(조회·해제). 해제는 `kind` 선택 필터를 받고, 하드 점유 중인 surface 와 mirror surface 는 거절한다(그 상태의 소유자가 다른 인스턴스다) — [surface-highlight](../features/surface-highlight/index.md)
 - 출력 옵저버: `output.observe_{start,stop,list,info}`
 - 동작·파서는 [terminal-output](../features/terminal-output/index.md), 파서 카탈로그 [output-parsers](output-parsers.md). (IME `surface.ime_*` 는 debug 빌드 전용 local-only — release 표면에 없다.)

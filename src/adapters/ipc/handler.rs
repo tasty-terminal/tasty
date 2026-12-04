@@ -652,11 +652,9 @@ fn route_engine_handler(
         "surface.fire_hook" => {
             hooks::handle_surface_fire_hook(core, window, engine, id, &request.params)
         }
-        "surface.meta.set" => meta::relayed(engine, &request.params, true)
-            .unwrap_or_else(|| meta::handle_surface_meta_set(core, engine, id, &request.params)),
+        "surface.meta.set" => meta::handle_surface_meta_set(core, engine, id, &request.params),
         "surface.meta.get" => meta::handle_surface_meta_get(core, engine, id, &request.params),
-        "surface.meta.unset" => meta::relayed(engine, &request.params, false)
-            .unwrap_or_else(|| meta::handle_surface_meta_unset(core, engine, id, &request.params)),
+        "surface.meta.unset" => meta::handle_surface_meta_unset(core, engine, id, &request.params),
         "surface.meta.list" => meta::handle_surface_meta_list(core, engine, id, &request.params),
         "surface.set_cwd" => surface::handle_set_cwd(&engine.as_ref(), id, &request.params),
         "hook.set" => hooks::handle_hook_set(core, engine, id, &request.params),
@@ -1192,11 +1190,18 @@ pub(super) fn require_surface_id(
     params: &serde_json::Value,
     id: &serde_json::Value,
 ) -> Result<u32, JsonRpcResponse> {
-    let raw = params::require_u32(params, "surface_id", id)?;
+    surface_id_param(params).map_err(|msg| JsonRpcResponse::invalid_params(id.clone(), msg))
+}
+
+/// [`require_surface_id`]의 검사를 응답 없이 한다. 라우터가 핸들러와 같은 규칙으로 id를 판정할 때 쓴다.
+pub(crate) fn surface_id_param(params: &serde_json::Value) -> Result<u32, String> {
+    let raw = match crate::core::param_bag::read_u32(params, "surface_id")? {
+        Some(raw) => raw,
+        None => return Err("missing 'surface_id'".to_owned()),
+    };
     if !crate::runtime::terminal_store::is_surface_id_space(raw) {
-        return Err(JsonRpcResponse::invalid_params(
-            id.clone(),
-            format!("'surface_id' {raw} is inside the headless PTY id space"),
+        return Err(format!(
+            "'surface_id' {raw} is inside the headless PTY id space"
         ));
     }
     Ok(raw)

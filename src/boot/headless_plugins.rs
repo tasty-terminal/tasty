@@ -684,6 +684,8 @@ pub(crate) fn dispatch_plugin_call(
 
 #[cfg(test)]
 mod cross_plugin_tests;
+#[cfg(test)]
+mod meta_closed_surface_tests;
 
 #[cfg(test)]
 mod tests {
