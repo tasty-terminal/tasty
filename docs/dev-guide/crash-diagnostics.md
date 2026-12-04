@@ -6,14 +6,14 @@ tasty 가 죽거나 멈췄을 때 무엇이 어디에 기록되는지, 빌드 �
 
 부팅 때 설치된 panic hook 이 panic 을 잡아 **두 곳**에 남긴다 (release·dev·dist 공통, panic 발생 시 기록):
 
-1. **crash report 파일** — `~/.tasty/crash-reports/crash-<YYYY-MM-DDTHH-MM-SS>-p<PID>-<패닉 순번 10자리>.log`. 패닉마다 새 파일을 만들고 이미 있는 파일은 비우거나 덮어쓰지 않는다. PID 재사용이나 시계 역행으로 이름이 겹치면 끝에 `-<번호>`를 붙인 다른 이름을 쓴다.
+1. **crash report 파일** — `~/.tasty/crash-reports/crash-<YYYY-MM-DDTHH-MM-SSZ>-p<PID>-<패닉 순번 10자리>.log`. 패닉마다 새 파일을 만들고 이미 있는 파일은 비우거나 덮어쓰지 않는다. PID 재사용이나 시계 역행으로 이름이 겹치면 끝에 `-<번호>`를 붙인 다른 이름을 쓴다.
 2. **stderr** — `Tasty crashed! Report saved to: <경로>` + `panic: <info>` + 전체 backtrace
 
 ### crash report 내용
 
 ```
 === Tasty Crash Report ===
-Timestamp: 2026:06:17 19:23:07
+Timestamp: 2026-06-17T19:23:07Z
 Version: 0.8.4                      ← 본체(tasty) 버전 — `os::init_crash_report` 가 본체 크레이트의 CARGO_PKG_VERSION 을 `crash_report::init` 에 넘긴다
 OS: macos aarch64                  ← std::env::consts::OS / ARCH
 
@@ -164,13 +164,13 @@ panic 이 아니라 hang 이면 **panic hook 이 발동하지 않으므로 `cras
 
 ### 이벤트 루프 stall — `hang-*.log` (모든 빌드, 자동)
 
-콜백(`resumed` / `window_event` / `redraw` / `user_event` / `about_to_wait` / `device_event` / `new_events`)이 **5 초** 안에 반환하지 않으면 독립 워치독이 `~/.tasty/crash-reports/hang-<YYYY-MM-DDTHH-MM-SS>.log`를 남긴다. 콜백 바깥에서도 아직 메인 루프가 꺼내야 할 IPC 명령이 있고 관측한 진행이 5초 동안 없으면 `outside_callback`으로 보고한다. 이때는 마지막 콜백 진행과 연속 pending 기간 시작 중 더 늦은 시각부터 잰다. 정상 idle에는 pending이 없으므로 시간만으로 보고하지 않는다.
+콜백(`resumed` / `window_event` / `redraw` / `user_event` / `about_to_wait` / `device_event` / `new_events`)이 **5 초** 안에 반환하지 않으면 독립 워치독이 `~/.tasty/crash-reports/hang-<YYYY-MM-DDTHH-MM-SSZ>.log`를 남긴다. 콜백 바깥에서도 아직 메인 루프가 꺼내야 할 IPC 명령이 있고 관측한 진행이 5초 동안 없으면 `outside_callback`으로 보고한다. 이때는 마지막 콜백 진행과 연속 pending 기간 시작 중 더 늦은 시각부터 잰다. 정상 idle에는 pending이 없으므로 시간만으로 보고하지 않는다.
 
 콜백이 모두 짧게 끝나도 한 iteration이 `about_to_wait`에 닿지 못한 채 5초가 지나면 `starved_iteration`으로 보고한다. winit은 사용자 이벤트 큐가 빌 때까지 `about_to_wait`로 넘어가지 않으므로, 이벤트가 처리 속도보다 빨리 쌓이면 콜백 하나의 시간으로는 보이지 않는 정지가 생긴다. 시간은 직전 `about_to_wait`가 끝난 뒤 처음 들어온 콜백부터 잰다. `Stuck for`는 그 시간이고 `Last callback`은 표본 시점의 마지막 콜백이다. 이벤트 원천을 좁히려면 아래의 외부 도구로 붙는다. winit이 `about_to_wait`를 부르지 않는 OS 모달 루프(창 이동·live resize 등)가 5초를 넘으면 이 보고가 나올 수 있다. 실제 OS에서 그 경우를 측정하지 않았다.
 
 ```
 === Tasty Hang Report ===
-Timestamp: 2026:08:30 01:24:09
+Timestamp: 2026-08-30T01:24:09Z
 Version: 0.10.2
 OS: linux aarch64
 
@@ -248,12 +248,32 @@ strace -p <PID> -f -e trace=write,read 2>/tmp/tasty-strace.log
 
 배포본도 함수 이름은 보인다([배포본의 심볼](#배포본의-심볼)). 파일·줄 번호까지 보려면 dev 빌드로 재현한다.
 
+## 로그 시각 규칙
+
+사람이 읽는 진단 기록의 시각(로그 줄 머리, 보고서의 `Timestamp:` 줄, 보고서 파일 이름)은 UTC이고 끝에 `Z`를 붙인다. 날짜와 시각 사이는 `T`다(RFC 3339 꼴). 이 컴퓨터의 시간대나 숫자 오프셋(`+09:00`)을 쓰지 않으므로, 시간대를 읽지 못하거나 실행 중에 바뀌어도 표기가 같다.
+
+| 기록 | 시각 꼴 | 만드는 곳 |
+|------|---------|-----------|
+| host tracing(`debug.log`·`debug-dev.log`·stderr, CLI 서브커맨드의 stderr 포함) | 마이크로초 `2026-11-18T01:02:03.456789Z` | `crash_report.rs` `init_tracing`이 timer를 지정하지 않아 tracing-subscriber 기본 timer(UTC)를 쓴다. CLI 분기 전에 설치되므로 CLI stderr도 같다 |
+| `launch.log`와 그 stderr 사본 | 밀리초 `2026-11-18T01:02:03.456Z` | `src/clock.rs` `utc_now_rfc3339_millis`. 시험은 `src/boot/single_instance/launch_log.rs`의 줄 머리 형식 시험 |
+| `hook-failures.log` | 초 `2026-11-18T01:02:03Z` | `crates/tasty-cli/src/hook_failure.rs` `utc_from_secs`와 그 줄 머리 형식 시험 |
+| crash·hang 보고서 `Timestamp:` 줄 | 초 `2026-11-09T01:02:03Z` | `crash_report.rs` `ReportTime::body_text`와 그 이름·본문 시험 |
+| crash·hang 보고서 파일 이름 | 초, 시·분·초 구분은 `-`: `2026-11-09T01-02-03Z` | `crash_report.rs` `ReportTime::file_name_text` |
+
+- 소수 자리 수는 기록마다 다르다. 그래서 같은 초 안에서 자리 수가 다른 두 기록의 순서는 문자열 비교로 정할 수 없다(`03.456Z`가 `03Z`보다 앞에 온다).
+- 로그 줄과 `Timestamp:` 값은 앞 19자(`YYYY-MM-DDTHH:MM:SS`)를 그대로 맞대어 초 단위로 대조한다. 파일 이름은 `:`를 쓸 수 없어 시·분·초를 `-`로 쓰므로, 이름의 시각 부분을 꺼내 그 구분자를 `:`로 바꾼 뒤 대조한다.
+- 파일 이름순이 시각순인 범위는 같은 종류(`crash-`끼리, `hang-`끼리)의 서로 다른 초 사이다. 같은 초의 crash 이름은 PID·순번·시도 번호로 구별되지만 PID는 자리를 맞추지 않으므로 이름순이 숫자순은 아니다.
+- 규칙은 바뀐 뒤 새로 쓰는 줄과 파일부터 적용된다. `launch.log`는 이어 쓰므로 한동안 옛 줄(이 컴퓨터의 시각과 숫자 오프셋)과 새 줄이 섞이고, `Z`가 없는 옛 이름의 보고서도 그대로 남는다.
+- macOS hang 스택 표본 `hang-<…Z>.sample.txt`는 이름만 이 규칙을 따른다. 본문은 `/usr/bin/sample` 출력이라 대상이 아니다.
+- 화면에 보이는 시각(탐색기 속성·충돌 창·파일 선택기·DAG 그래프)은 대상이 아니고 이 컴퓨터의 시간대로 보인다. unix 정수로 남기는 기록(observer file sink의 `at_ms`, 감사 기록의 `ts_ms`)도 문자열이 아니므로 대상이 아니다.
+
 ## 진단 파일 위치 요약
 
 | 파일 / 경로 | 빌드 | 내용 |
 |-------------|------|------|
 | `~/.tasty/crash-reports/crash-*.log` | 모두 | panic 시 자동, 패닉마다 새 파일(버전·OS·PID·순번·첫 패닉 요약·위치·메시지·backtrace). 프로세스당 초당 4개까지 |
-| `~/.tasty/crash-reports/hang-*.log` | 모두 | 이벤트 루프 stall 시 자동(콜백 안팎·pending·진행 나이·기록된 GPU 구간·부하·CPU·스케줄·창 상태). stall 당 1 개, 복구는 하지 않음 |
+| `~/.tasty/crash-reports/hang-*.log` | 모두(GUI 빌드) | 이벤트 루프 stall 시 자동(콜백 안팎·pending·진행 나이·기록된 GPU 구간·부하·CPU·스케줄·창 상태). stall 당 1 개, 복구는 하지 않음 |
+| `~/.tasty/launch.log` | release / dist GUI | 같은 홈의 Tasty가 이미 실행 중일 때 두 번째 실행이 남기는 넘김 과정(앱 목록·Dock·시작 메뉴로 실행해 stderr를 볼 수 없을 때를 위한 기록). 같은 줄을 stderr에도 `tasty launch: …`로 쓴다. 256 KiB를 넘으면 앞부분을 버린다 |
 | `~/.tasty-debug/debug-dev.log` | dev 만 | 전체 debug tracing(host 프로세스 전용, host 시작 시 truncate) |
 | `~/.tasty/debug.log` | release / dist 만 | warn 이상 tracing(host 프로세스 전용, host 시작 시 truncate) |
 | `~/.tasty/hook-failures.log` | 모두 | agent hook 전달 실패(CLI 프로세스가 tasty 에 닿지 못한 기록). append-only + 256KB 회전. 한 줄은 `<UTC> method=… event=… surface=… code=… reason=…`. **로케일 무관성은 좌표 필드(`method`/`event`/`surface`/`code`)가 지고 `reason` 산문은 그 문구를 만든 쪽의 언어를 따른다**([CLI 크레이트 내부 구조 — 세 갈래 대칭](cli-structure.md)). CLI 가 만드는 두 갈래(미실행·연결 실패)는 영어이고 타입이 그것을 지킨다. 오류 응답을 싣는 셋째 갈래는 답한 쪽이 문구를 만들며 `claude.hook`·`codex.hook` 은 설정 언어로 답한다 |
