@@ -976,7 +976,7 @@ fn a_press_on_a_passive_picker_hidden_by_its_scope_keeps_the_proof_and_the_other
         ));
     // 피커는 출발 surface 범위에 열린다. 그 surface 가 화면에 없으면 draw 가 숨긴다.
     assert_eq!(
-        p.state.popups.get_mut(PICKER).unwrap().scope,
+        *p.state.popups.get_mut(PICKER).unwrap().scope(),
         PopupScope::Surface(p.sid)
     );
     let picker_workspace = p.engine_session.borrow_mut().workspace_at(0).unwrap().id;

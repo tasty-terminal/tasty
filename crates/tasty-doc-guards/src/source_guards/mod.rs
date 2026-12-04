@@ -719,6 +719,9 @@ mod key_focus_reads;
 mod node_key_handover_has_one_door;
 #[cfg(test)]
 mod popup_body_key_gate;
+/// host 팝업 소유 목록은 입구 모듈 하나로만 붙이고·옮기고·떼며, 통째 교체와 별도 소속 칸을 두지 않는다.
+#[cfg(test)]
+mod popup_lists_have_one_door;
 #[cfg(test)]
 mod press_focus_call_sites;
 /// 트리 노드의 선택 칸은 View의 선택 연산과 작업판 저장의 트리 순회만 쓴다.

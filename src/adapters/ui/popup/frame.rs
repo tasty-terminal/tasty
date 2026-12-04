@@ -93,9 +93,8 @@ const INSTANCE_TARGET_CHECKS: [(crate::adapters::ui::popup::PopupId, InstanceTar
 /// 닫힌 팝업은 closed_queue에 들어가 같은 프레임의 on_close 훅이 대상·대기 상태를 비운다.
 fn close_orphans(state: &mut MainViewState, engine: &crate::runtime::engine_read::EngineRead<'_>) {
     let window = state.window_key.get();
-    state.popups.close_scope_orphans(|scope| {
-        super::route::layout_owner_key(window, engine, scope).is_some()
-    });
+    state.popups.refresh_layout(window, engine);
+    state.popups.close_scope_orphans();
     let gone: Vec<crate::adapters::ui::popup::PopupId> = TARGET_CHECKS
         .iter()
         .filter(|(id, alive)| state.popups.is_open(id) && !alive(state, engine))

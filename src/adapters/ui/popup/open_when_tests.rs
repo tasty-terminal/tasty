@@ -17,7 +17,9 @@ fn manager() -> PopupManager {
 }
 
 fn shown_scope(mgr: &PopupManager) -> Option<PopupScope> {
-    mgr.instances_of(DRIVEN_ID).next().map(|p| p.scope.clone())
+    mgr.instances_of(DRIVEN_ID)
+        .next()
+        .map(|p| p.scope().clone())
 }
 
 /// Given 술어가 Workspace(1) 을 돌려줌, Then 포커스 없이 연다. When 같은 값이 다시 오면 Then 그대로다.

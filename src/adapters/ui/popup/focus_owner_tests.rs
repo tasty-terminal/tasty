@@ -23,7 +23,7 @@ fn escape_targets_the_focus_node_not_the_topmost_instance() {
     let mut mgr = manager();
     let below = mgr.open(ID, PopupScope::Surface(1)).unwrap();
     mgr.open(ID, PopupScope::Surface(2)).unwrap();
-    for p in &mut mgr.popups {
+    for p in mgr.popups.iter_mut() {
         p.scope_visible = true;
     }
     mgr.set_instance_focused(below, true);

@@ -80,7 +80,7 @@ fn open_picker(
     instances::open_pickers(state)
         .map(|(iid, _)| iid)
         .find(|iid| {
-            state.popups.instance(*iid).map(|p| &p.scope) == Some(&PopupScope::Surface(sid))
+            state.popups.instance(*iid).map(|p| p.scope()) == Some(&PopupScope::Surface(sid))
         })
         .expect("picker opened")
 }

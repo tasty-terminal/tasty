@@ -185,7 +185,7 @@ fn the_next_size_confirm_opens_in_its_own_surface() {
         .expect("the size confirm is registered");
     assert!(popup.open);
     assert_eq!(
-        popup.scope,
+        *popup.scope(),
         crate::model::popup_kind::PopupScope::Surface(101)
     );
 }

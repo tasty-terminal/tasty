@@ -226,7 +226,7 @@ fn rename_beside_convert() -> (
     let rename = state
         .popups
         .instances_of(crate::adapters::ui::rename_popup::RENAME_POPUP_ID)
-        .map(|p| (p.instance, p.scope.clone()))
+        .map(|p| (p.instance, p.scope().clone()))
         .collect::<Vec<_>>();
     assert_eq!(rename.len(), 1, "이름 바꾸기 하나가 열린다: {rename:?}");
     let (rename, scope) = rename[0].clone();
@@ -906,7 +906,7 @@ fn open_picker_at(
     crate::adapters::ui::popup::file_picker::instances::open_pickers(state)
         .map(|(iid, _)| iid)
         .find(|iid| {
-            state.popups.instance(*iid).map(|p| &p.scope) == Some(&PopupScope::Surface(sid))
+            state.popups.instance(*iid).map(|p| p.scope()) == Some(&PopupScope::Surface(sid))
         })
         .expect("picker opened")
 }

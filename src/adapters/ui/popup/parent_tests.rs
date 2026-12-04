@@ -57,7 +57,10 @@ fn a_child_takes_the_scope_of_its_parent() {
         .open_request(&OpenRequest::new(PARENT_ID, PopupScope::Surface(3)), true)
         .unwrap();
     let child = open_child(&mut mgr, parent, PopupScope::Window);
-    assert_eq!(mgr.instance(child).unwrap().scope, PopupScope::Surface(3));
+    assert_eq!(
+        *mgr.instance(child).unwrap().scope(),
+        PopupScope::Surface(3)
+    );
     assert_eq!(
         mgr.parent_of(mgr.instance(child).unwrap()),
         Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent))
@@ -73,7 +76,7 @@ fn a_child_of_a_closed_parent_keeps_the_requested_scope() {
         .unwrap();
     mgr.close_instance(parent, PopupCloseReason::Command);
     let child = open_child(&mut mgr, parent, PopupScope::Pane(7));
-    assert_eq!(mgr.instance(child).unwrap().scope, PopupScope::Pane(7));
+    assert_eq!(*mgr.instance(child).unwrap().scope(), PopupScope::Pane(7));
 }
 
 /// Given 바깥 클릭에 닫히는 부모와 자식, When 둘 다의 바깥을 누르면, Then 자식만 닫히고 부모는 남는다.
@@ -131,8 +134,7 @@ fn dropping_a_live_slot_delivers_its_payload_and_releases_the_key() {
     let mut mgr = manager();
     let parent = mgr.open(PARENT_ID, PopupScope::Window).unwrap();
     let child = open_child(&mut mgr, parent, PopupScope::Window);
-    let index = mgr.index_of(child).unwrap();
-    let mut slot = mgr.popups.remove(index);
+    let mut slot = mgr.detach(child);
     let key = slot.node_key().unwrap();
     slot.payload = PopupPayload::ExplorerConflict { surface_id: 7 };
     drop(slot);
@@ -148,7 +150,7 @@ fn dropping_a_live_slot_delivers_its_payload_and_releases_the_key() {
     ));
     assert!(!mgr.lifetimes.borrow().instances.contains_key(&key));
 
-    drop(mgr.popups.pop().unwrap());
+    drop(mgr.detach(parent));
     let closed = mgr.take_closed_queue();
     assert_eq!(closed.len(), 1);
     assert_eq!(closed[0].instance, parent);

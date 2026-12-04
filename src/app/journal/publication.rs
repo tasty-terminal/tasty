@@ -450,6 +450,8 @@ impl JournalApplication {
         }
         self.capture_batch_obligations(session, domain, stream)?;
         let mut retired = Vec::new();
+        #[cfg(feature = "gui")]
+        self.popup_layout_changes.insert(session.id);
         projection::apply(&mut session.core_state, predecessor, domain, &mut retired)?;
         // Capture usually takes a closed leaf's object out of the same batch. An object a close path
         // left in a retired leaf goes to the engine's orphan store, so engine teardown and shutdown
@@ -579,6 +581,8 @@ impl JournalApplication {
         {
             let mut after = predecessor.clone();
             tasty_core::evolve(&mut after, &domain).map_err(|error| error.to_string())?;
+            #[cfg(feature = "gui")]
+            self.popup_layout_changes.insert(session.id);
             projection::bootstrap::initialize(&mut session.core_state, &after)?;
             crate::runtime::surface_restorer::initialize_instances(session, &after);
             opening.projected = true;

@@ -7,14 +7,14 @@ pub(crate) use super::draw::COVER_BLOCK;
 /// 팝업 노드 하나. 창의 포커스 위치와 창이 입력 시점에 묶은 키 주인이 이 값이다. host 팝업은 인스턴스,
 /// plugin 팝업은 plugin 매니저의 instance id 다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PopupNode<H = PopupInstanceId> {
-    Host(H),
+pub(crate) enum PopupNode {
+    Host(PopupInstanceId),
     /// plugin 팝업 instance id.
     Plugin(u64),
 }
 
-impl<H> PopupNode<H> {
-    pub(crate) fn host(self) -> Option<H> {
+impl PopupNode {
+    pub(crate) fn host(self) -> Option<PopupInstanceId> {
         match self {
             Self::Host(id) => Some(id),
             Self::Plugin(_) => None,
@@ -173,7 +173,7 @@ impl PopupManager {
 
     /// `scope` 에 열린 `id` 의 passive 인스턴스를 포커스 위치로 한다. 다른 범위의 같은 팝업은 건드리지 않는다.
     pub fn focus_passive_in(&mut self, id: PopupId, scope: &PopupScope) -> bool {
-        self.focus_passive_where(|p| p.id == id && p.scope == *scope)
+        self.focus_passive_where(|p| p.id == id && *p.scope() == *scope)
     }
 
     fn focus_passive_where(&mut self, target: impl Fn(&PopupState) -> bool) -> bool {
@@ -225,7 +225,7 @@ impl PopupManager {
             .filter(|p| p.display != super::display::PopupDisplay::Collapsed(None))
             .filter(|p| matches!(p.placement_scope(), PopupScope::Window))
             .filter(move |p| match visible {
-                Some(layout) => Self::is_scope_visible(&p.scope, Some(layout)),
+                Some(layout) => Self::is_scope_visible(p.scope(), Some(layout)),
                 None => p.scope_visible,
             })
             .map(|p| WindowCover {

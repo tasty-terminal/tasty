@@ -201,7 +201,7 @@ impl super::MainViewState {
         match self.popup_key_owner()? {
             PopupKeyOwner::Host => {
                 let (_, iid, _) = self.popups.focused_dismissal_target()?;
-                self.popups.instance(iid).map(|p| p.scope.clone())
+                self.popups.instance(iid).map(|p| p.scope().clone())
             }
             #[cfg(feature = "gui")]
             PopupKeyOwner::Plugin(id) => self
@@ -297,8 +297,7 @@ mod tests {
             .popups
             .open_centered_focused("host_popup", PopupScope::Window)
             .unwrap();
-        state.popups.instance_mut(host).unwrap().parent =
-            Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(42));
+        state.popups.instance_mut(host).unwrap().plugin_parent = Some(42);
         let decided = state.decide_frame_key_owner(None);
         state.popups.close("host_popup");
         assert!(!state.popups.instance(host).is_some_and(|p| p.open));

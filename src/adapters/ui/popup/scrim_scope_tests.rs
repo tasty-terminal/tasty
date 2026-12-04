@@ -319,7 +319,7 @@ fn a_scope_lower_than_the_popup_collapses_it_inside_the_scope() {
         .find(|p| p.id == "convert_surface")
         .expect("registered");
     assert!(popup.open);
-    assert_eq!(popup.scope, PopupScope::Surface(ids.surface));
+    assert_eq!(*popup.scope(), PopupScope::Surface(ids.surface));
     // 아이콘 프레임도 높이가 들어가지 않아 경계 시작에 붙고, 끝은 범위 사각형에서 잘린다.
     let frame = popup.collapsed_frame().expect("own show button");
     assert_eq!(frame.form, tasty_ui_widgets::CollapsedForm::Icon);

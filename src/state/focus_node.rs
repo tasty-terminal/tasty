@@ -651,7 +651,7 @@ impl super::MainViewState {
     /// 팝업 노드의 논리 범위. plugin 팝업의 범위가 없으면 Window 다.
     fn node_logical_scope(&self, node: PopupNode) -> Option<PopupScope> {
         match node {
-            PopupNode::Host(iid) => self.popups.instance(iid).map(|p| p.scope.clone()),
+            PopupNode::Host(iid) => self.popups.instance(iid).map(|p| p.scope().clone()),
             PopupNode::Plugin(id) => Some(
                 self.plugin_popup_bound_scopes
                     .get(&id)

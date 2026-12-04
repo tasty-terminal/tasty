@@ -15,7 +15,7 @@ pub struct CoreState {
     /// 표시 순서의 카테고리. 생성·복원 뒤 기본 normal 항목을 앞에 두도록 정규화한다.
     pub(crate) categories: Vec<tasty_model::WorkspaceCategory>,
     /// 위 트리 칸의 노드 id·부모 색인. 트리 칸을 바꾸는 접근자가 같은 연산 안에서 비운다.
-    pub(in crate::tree) index: std::sync::OnceLock<super::index::TreeIndex>,
+    pub(in crate::tree) index: std::sync::OnceLock<std::sync::Arc<super::index::TreeIndex>>,
     /// workspace 숲의 선택 칸(보이는 workspace와 보정 기준). 구조가 아니라 색인·비교에 들지 않는다.
     pub(in crate::tree) workspace_selection: tasty_model::SelectionCell,
 }

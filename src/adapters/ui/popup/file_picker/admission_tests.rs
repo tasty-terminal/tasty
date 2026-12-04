@@ -84,7 +84,8 @@ fn rejected_entry_preserves(first: Caller, second: Caller, settled: Option<FileP
     }
     // 두 번째 요청이 여는 범위에 첫 피커를 둔다. 범위와 사용자 입력 초안이 새 호출로 초기화되면 안 된다.
     let scope = scope_of(second);
-    state.popups.get_mut(FILE_PICKER_POPUP_ID).unwrap().scope = scope.clone();
+    let instance = state.popups.get_mut(FILE_PICKER_POPUP_ID).unwrap().instance;
+    state.popups.move_layout_scope(instance, scope.clone());
     let data = crate::adapters::ui::popup::file_picker::instances::current_mut(&mut state).unwrap();
     data.current_dir = "/x".into();
     data.selected = vec!["kept.md".into()];

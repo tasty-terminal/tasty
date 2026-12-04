@@ -4,7 +4,7 @@
 pub type PopupId = &'static str;
 
 /// Popup 의 visibility scope. 어떤 컨텍스트에서 보이고 어디로 clamp 되는지 결정.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PopupScope {
     /// 윈도우 전체에 클램프.
     Window,

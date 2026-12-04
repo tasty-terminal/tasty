@@ -313,9 +313,7 @@ impl PopupManager {
         let children: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|p| {
-                p.open && p.parent == Some(PopupNode::Plugin(plugin_parent)) && p.expanded()
-            })
+            .filter(|p| p.open && p.plugin_parent == Some(plugin_parent) && p.expanded())
             .map(|p| p.instance)
             .collect();
         for iid in children {
@@ -498,12 +496,12 @@ impl PopupManager {
         inset_cap: f32,
     ) -> Option<egui::Rect> {
         if popup.expanded()
-            || popup.scope == PopupScope::Window
+            || *popup.scope() == PopupScope::Window
             || popup.arrange.fit != PopupFit::Collapse
         {
             return None;
         }
-        let scope = Self::scope_rect(&popup.scope, draw_ctx)?;
+        let scope = Self::scope_rect(popup.scope(), draw_ctx)?;
         Some(fit_bounds(scope, popup.arrange.scope_inset, inset_cap))
     }
 
@@ -515,8 +513,8 @@ impl PopupManager {
         frames: (egui::Vec2, egui::Vec2),
     ) -> PopupDisplay {
         let input = FitInput {
-            scope_rect: (popup.scope != PopupScope::Window)
-                .then(|| Self::scope_rect(&popup.scope, draw_ctx))
+            scope_rect: (*popup.scope() != PopupScope::Window)
+                .then(|| Self::scope_rect(popup.scope(), draw_ctx))
                 .flatten(),
             fit: popup.arrange.fit,
             scope_inset: popup.arrange.scope_inset,
@@ -556,9 +554,7 @@ impl PopupManager {
         }
         // 펼친 plugin 부모가 연 묶음이면 그 부모도 여기서 접는다. 같은 프레임의 plugin 렌더와 다음 host 판정이
         // 다시 펼치지 않는다.
-        if let Some(pid) = self
-            .instance(root)
-            .and_then(|p| p.parent.and_then(PopupNode::plugin))
+        if let Some(pid) = self.instance(root).and_then(|p| p.plugin_parent)
             && self.plugin_parents.expanded.remove(&pid)
             && let Some(d) = self.plugin_parents.displays.get_mut(&pid)
         {

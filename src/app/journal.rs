@@ -58,6 +58,9 @@ pub(crate) struct JournalApplication {
     execution_id_requests: HashMap<u64, EngineId>,
     replacements: Vec<(EngineId, tasty_core::Replacement)>,
     changed_engines: std::collections::HashSet<EngineId>,
+    /// Projection can mutate a tree before publication reports a failure.
+    #[cfg(feature = "gui")]
+    pub(super) popup_layout_changes: std::collections::HashSet<EngineId>,
     completion_views: HashMap<EngineId, crate::runtime::journal_product::CompletionView>,
     /// 엔진의 workspace 를 보여 주는 창마다의 터미널 영역. split 의 탐색기 하한 판정에만 쓰며 journal 에
     /// 저장하지 않는다.
@@ -236,6 +239,8 @@ impl JournalApplication {
             save_failures: Default::default(),
             execution_id_requests: Default::default(),
             changed_engines: Default::default(),
+            #[cfg(feature = "gui")]
+            popup_layout_changes: Default::default(),
             replacements: Vec::new(),
             completion_views: Default::default(),
             split_geometries: Default::default(),

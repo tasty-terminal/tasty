@@ -200,7 +200,7 @@ fn opened_for(
     let same_scope = state
         .popups
         .instance(instance)
-        .is_some_and(|p| p.scope == scope);
+        .is_some_and(|p| *p.scope() == scope);
     Some((instance, same_scope))
 }
 
@@ -762,7 +762,7 @@ mod tests {
                     }
                     _ => None,
                 };
-                (p.scope.clone(), target)
+                (p.scope().clone(), target)
             })
             .collect()
     }

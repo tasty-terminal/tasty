@@ -342,17 +342,21 @@ pub(crate) fn sync_plugin_popup_scopes<'a>(
         .collect();
     state.plugin_popup_bound_scopes = bound_popup_scopes(instances.into_iter());
     let bound = &state.plugin_popup_bound_scopes;
-    for popup in state.popups.entries_of_mut(FILE_PICKER_POPUP_ID) {
-        let Some(requester) =
-            crate::adapters::ui::popup::file_picker::instances::picker_of(&popup.payload)
-                .and_then(|data| data.requester.as_ref())
-                .filter(|r| r.owner_popup_instance.is_some())
-        else {
-            continue;
-        };
-        if let Ok(scope) = plugin_picker_scope(bound, requester, |_| true) {
-            popup.scope = scope;
-        }
+    let moves: Vec<_> = state
+        .popups
+        .instances_of(FILE_PICKER_POPUP_ID)
+        .filter_map(|popup| {
+            let requester =
+                crate::adapters::ui::popup::file_picker::instances::picker_of(&popup.payload)?
+                    .requester
+                    .as_ref()
+                    .filter(|r| r.owner_popup_instance.is_some())?;
+            let scope = plugin_picker_scope(bound, requester, |_| true).ok()?;
+            (scope != *popup.scope()).then_some((popup.instance, scope))
+        })
+        .collect();
+    for (id, scope) in moves {
+        state.popups.move_layout_scope(id, scope);
     }
 }
 

@@ -222,7 +222,7 @@ fn focus_passive_picker(
         .popups
         .instance_for(file_picker::FILE_PICKER_POPUP_ID, scope)
         .and_then(|iid| state.popups.instance(iid))
-        .filter(|p| p.scope == *scope);
+        .filter(|p| *p.scope() == *scope);
     let request_id = match open {
         Some(popup) => {
             let request_id = file_picker::instances::picker_of(&popup.payload).and_then(matches)?;

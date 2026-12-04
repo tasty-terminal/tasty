@@ -427,6 +427,15 @@ impl EngineRegistry {
             .map(|root| root.session.borrow_mut())
     }
 
+    #[cfg(feature = "gui")]
+    pub(super) fn refresh_parked_popup_layout(&mut self, id: EngineId) {
+        if let Some(root) = self.parked.iter_mut().find(|root| root.session.id == id) {
+            root.state
+                .popups
+                .refresh_layout(root.state.window_key.get(), &root.session.core_state);
+        }
+    }
+
     pub(crate) fn parked_count(&self) -> usize {
         self.parked.len()
     }

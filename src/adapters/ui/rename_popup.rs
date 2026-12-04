@@ -227,7 +227,7 @@ mod tests {
         let mut found: Vec<(PopupScope, RenameTarget)> = state
             .popups
             .instances_of(RENAME_POPUP_ID)
-            .filter_map(|p| Some((p.scope.clone(), payload_of(&p.payload)?.target.clone())))
+            .filter_map(|p| Some((p.scope().clone(), payload_of(&p.payload)?.target.clone())))
             .collect();
         found.sort_by_key(|(scope, _)| format!("{scope:?}"));
         found

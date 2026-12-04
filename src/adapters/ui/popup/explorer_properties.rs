@@ -68,7 +68,7 @@ pub(crate) fn open(
     let scope = crate::model::popup_kind::PopupScope::Surface(surface_id);
     // 바뀔 항목의 읽기는 요청을 처리하기 전에 바로 멈춘다. 늦게 온 결과가 새 항목 자리에 들어가지 않는다.
     for p in state.popups.instances_of(EXPLORER_PROPERTIES_POPUP_ID) {
-        if p.scope == scope
+        if *p.scope() == scope
             && let crate::adapters::ui::popup::PopupPayload::ExplorerProperties(old) = &p.payload
         {
             old.cancel.store(true, Ordering::Relaxed);
@@ -1234,7 +1234,7 @@ mod tests {
         let mut found: Vec<u32> = state
             .popups
             .instances_of(EXPLORER_PROPERTIES_POPUP_ID)
-            .filter_map(|p| match p.scope {
+            .filter_map(|p| match *p.scope() {
                 crate::model::popup_kind::PopupScope::Surface(id) => Some(id),
                 _ => None,
             })

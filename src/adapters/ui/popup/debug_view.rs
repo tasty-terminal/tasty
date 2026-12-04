@@ -8,7 +8,7 @@ impl PopupManager {
     pub(crate) fn debug_instances(&self, id: PopupId) -> Vec<serde_json::Value> {
         self.instances_of(id)
             .map(|p| {
-                let target = match p.scope {
+                let target = match *p.scope() {
                     PopupScope::Window => None,
                     PopupScope::Workspace(t)
                     | PopupScope::Pane(t)
@@ -18,7 +18,7 @@ impl PopupManager {
                 let r = p.popup_rect();
                 json!({
                     "instance": p.instance.0,
-                    "scope_kind": scope_kind(&p.scope),
+                    "scope_kind": scope_kind(p.scope()),
                     "scope_target": target,
                     "z_seq": p.z_seq,
                     "rect": { "x": r.min.x, "y": r.min.y, "w": r.width(), "h": r.height() },

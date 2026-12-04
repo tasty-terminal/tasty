@@ -145,9 +145,8 @@ fn a_pane_scoped_popup_closes_when_the_pane_closes() {
     );
     close_in_core(&mut session, vec![E::PaneClosed { id: 20 }]);
     let window = state.window_key.get();
-    state.popups.close_scope_orphans(|scope| {
-        super::super::route::layout_owner_key(window, &session.read(), scope).is_some()
-    });
+    state.popups.refresh_layout(window, &session.core_state);
+    state.popups.close_scope_orphans();
     assert!(!state.popups.is_open(APPLY_TAB_POPUP_ID));
 }
 

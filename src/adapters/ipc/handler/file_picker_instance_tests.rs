@@ -64,7 +64,7 @@ fn a_picker_on_another_surface_opens_beside_the_first_and_each_result_goes_to_it
 
     let mut open: Vec<(PopupScope, u64)> = instances::open_pickers(&state)
         .map(|(iid, data)| {
-            let scope = state.popups.instance(iid).unwrap().scope.clone();
+            let scope = state.popups.instance(iid).unwrap().scope().clone();
             (scope, data.requester.as_ref().unwrap().request_id)
         })
         .collect();

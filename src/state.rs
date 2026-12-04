@@ -189,16 +189,20 @@ impl RequestContext {
         engine: &EngineRead<'_>,
         preset_store: std::sync::Arc<std::sync::Mutex<tasty_presets::PresetStore>>,
     ) -> Self {
+        #[cfg(feature = "gui")]
+        let window_key = tasty_model::OwnedNodeKey::allocate();
         let mut navigation = navigation::NavigationState::default();
         navigation.reconcile(&engine.workspaces());
         #[cfg(not(feature = "gui"))]
         drop(preset_store);
+        #[cfg(feature = "gui")]
+        let popup_window = window_key.get();
         Self {
             #[cfg(feature = "gui")]
             preset_store: preset_catalog::PresetCatalog::new(preset_store),
             navigation,
             #[cfg(feature = "gui")]
-            window_key: tasty_model::OwnedNodeKey::allocate(),
+            window_key,
             #[cfg(feature = "gui")]
             window_focus: focus_node::WindowFocus::new(),
             #[cfg(feature = "gui")]
@@ -337,6 +341,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             popups: {
                 let mut pm = crate::adapters::ui::PopupManager::new();
+                pm.refresh_layout(popup_window, engine);
                 let ui_zoom = engine.settings.appearance.ui_scale_factor();
                 for def in crate::adapters::ui::popup::defs::all_defs() {
                     pm.register_def(def, ui_zoom);

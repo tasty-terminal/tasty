@@ -134,8 +134,8 @@ impl PopupManager {
     ) -> Vec<usize> {
         // Hidden scopes retain focus intent, but cannot hold the keyboard gate or
         // continue a pointer gesture started before the scope disappeared.
-        for popup in &mut self.popups {
-            popup.scope_visible = Self::is_scope_visible(&popup.scope, draw_ctx);
+        for popup in self.popups.iter_mut() {
+            popup.scope_visible = Self::is_scope_visible(popup.scope(), draw_ctx);
             if !popup.scope_visible {
                 popup.dragging = false;
                 popup.resizing = None;
@@ -146,7 +146,7 @@ impl PopupManager {
             .popups
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.open && Self::is_scope_visible(&p.scope, draw_ctx))
+            .filter(|(_, p)| p.open && Self::is_scope_visible(p.scope(), draw_ctx))
             .map(|(i, _)| i)
             .collect();
         // 포커스를 받지 않는 팝업은 다른 팝업 아래에 그린다. 그 안의 순서는 z 순서 그대로다.
@@ -369,7 +369,7 @@ impl PopupManager {
             }
         }
 
-        for popup in &mut self.popups {
+        for popup in self.popups.iter_mut() {
             if !popup.dragging {
                 continue;
             }
@@ -394,7 +394,7 @@ impl PopupManager {
         }
 
         // 잡은 테두리만 이동하고 최소 크기·범위 안으로 제한한다. 사용자가 바꾼 크기는 sizer로 덮지 않는다.
-        for popup in &mut self.popups {
+        for popup in self.popups.iter_mut() {
             let Some(edges) = popup.resizing else {
                 continue;
             };
@@ -448,7 +448,7 @@ impl PopupManager {
             }
         }
 
-        for popup in &mut self.popups {
+        for popup in self.popups.iter_mut() {
             if popup.request_center && popup.open {
                 let center_rect =
                     Self::scope_rect(&popup.placement_scope(), draw_ctx).unwrap_or(screen_rect);
@@ -460,7 +460,7 @@ impl PopupManager {
             }
         }
 
-        for popup in &mut self.popups {
+        for popup in self.popups.iter_mut() {
             if popup.request_top && popup.open {
                 let anchor_rect =
                     Self::scope_rect(&popup.placement_scope(), draw_ctx).unwrap_or(screen_rect);
@@ -1058,7 +1058,7 @@ impl PopupManager {
         self.popups
             .iter()
             .filter(|p| {
-                p.open && p.arrange.takes_focus && Self::is_scope_visible(&p.scope, draw_ctx)
+                p.open && p.arrange.takes_focus && Self::is_scope_visible(p.scope(), draw_ctx)
             })
             .max_by_key(|p| p.z_seq)
             .map(|p| (p.id, p.instance, p.z_seq))

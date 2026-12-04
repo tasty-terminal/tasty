@@ -76,7 +76,7 @@ fn picker_scope(state: &mut RequestContext) -> PopupScope {
         .popups
         .get_mut(FILE_PICKER_POPUP_ID)
         .unwrap()
-        .scope
+        .scope()
         .clone()
 }
 

@@ -1791,7 +1791,7 @@ fn failures_in_two_surfaces_wait_in_their_own_popups() {
                     }
                     other => panic!("expected failures, got {other:?}"),
                 };
-                (p.scope.clone(), names)
+                (p.scope().clone(), names)
             })
             .collect()
     };
@@ -1847,8 +1847,8 @@ fn progress_rows_by_surface(state: &crate::state::RequestContext) -> Vec<(u32, V
         .popups
         .instances_of(TRANSFER_PROGRESS_POPUP_ID)
         .map(|p| {
-            let PopupScope::Surface(sid) = p.scope else {
-                panic!("progress popups are surface scoped, got {:?}", p.scope);
+            let PopupScope::Surface(sid) = *p.scope() else {
+                panic!("progress popups are surface scoped, got {:?}", *p.scope());
             };
             let rows = match &p.payload {
                 crate::adapters::ui::popup::PopupPayload::TransferProgress(t) => {
@@ -1914,7 +1914,7 @@ fn uploads_in_two_surfaces_show_two_progress_popups_with_their_own_rows() {
         state
             .popups
             .instances_of(TRANSFER_PROGRESS_POPUP_ID)
-            .filter(|p| p.scope == PopupScope::Surface(sid))
+            .filter(|p| *p.scope() == PopupScope::Surface(sid))
             .flat_map(|p| match &p.payload {
                 crate::adapters::ui::popup::PopupPayload::TransferProgress(t) => {
                     t.rows.iter().map(|r| r.sent).collect()

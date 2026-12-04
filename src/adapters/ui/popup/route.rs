@@ -201,7 +201,7 @@ pub(crate) fn path_of_command_target(state: &MainViewState, core: &CoreState) ->
 /// Resolves the layout owner even when the target tab or workspace is hidden.
 pub(super) fn layout_owner_key(
     window: tasty_model::NodeKey,
-    core: &CoreState,
+    core: &tasty_core::TreeIndex,
     scope: &PopupScope,
 ) -> Option<tasty_model::NodeKey> {
     let node = match *scope {
@@ -212,6 +212,25 @@ pub(super) fn layout_owner_key(
         PopupScope::Surface(id) => core.node_of_surface(id),
     };
     node.map(|node| node.key())
+}
+
+/// `key`가 새 색인에서도 `scope`의 도메인 id를 가진 노드로 남아 있는지. 대표가 바뀌어도(화면 순서 변경 등)
+/// 살아 있는 노드의 목록은 그 노드에 둔다.
+pub(super) fn layout_owner_holds(
+    window: tasty_model::NodeKey,
+    core: &tasty_core::TreeIndex,
+    key: tasty_model::NodeKey,
+    scope: &PopupScope,
+) -> bool {
+    use tasty_core::NodeKind;
+    let (kind, id) = match *scope {
+        PopupScope::Window => return key == window,
+        PopupScope::Workspace(id) => (NodeKind::Workspace, id),
+        PopupScope::Pane(id) => (NodeKind::Pane, id),
+        PopupScope::Tab(id) => (NodeKind::Tab, id),
+        PopupScope::Surface(id) => (NodeKind::Surface, id),
+    };
+    core.domain_of(kind, key) == Some(id)
 }
 
 /// 범위 노드 `scope`와 그 조상의 경로. 범위 대상이 엔진에 없으면 아는 단계까지만 담는다.

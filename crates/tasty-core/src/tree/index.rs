@@ -114,7 +114,8 @@ pub(crate) struct TabRep {
     node: TreeNodeId,
 }
 
-pub(crate) struct TreeIndex {
+/// Immutable node lookup for one version of the layout tree.
+pub struct TreeIndex {
     /// 합성 화면 순번 → 저장 위치. 화면 반복자와 같은 순서와 중복을 담는다.
     pub(crate) display: Vec<WorkspaceSlot>,
     /// workspace id → 첫 저장 위치(local 먼저, 저장 순서).
@@ -412,7 +413,18 @@ impl TreeIndex {
 impl CoreState {
     /// 색인. 비어 있으면 지금 트리로 한 번 짓는다.
     pub(crate) fn index(&self) -> &TreeIndex {
-        self.index.get_or_init(|| TreeIndex::build(self))
+        self.shared_index()
+    }
+
+    fn shared_index(&self) -> &std::sync::Arc<TreeIndex> {
+        self.index
+            .get_or_init(|| std::sync::Arc::new(TreeIndex::build(self)))
+    }
+
+    /// Keep a read-only lookup across a View operation. A structural edit invalidates the
+    /// core's cached index and the next snapshot refers to the updated layout.
+    pub fn tree_snapshot(&self) -> std::sync::Arc<TreeIndex> {
+        self.shared_index().clone()
     }
 
     /// 트리 칸을 바꾸기 직전에 부른다. 같은 연산 안에서 이 뒤에는 색인을 읽지 않는다.
@@ -442,24 +454,46 @@ impl CoreState {
         self.index().nodes.get(&node)?.domain
     }
 
+    pub fn node_of_workspace(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().node_of_workspace(id)
+    }
+
+    pub fn node_of_pane(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().node_of_pane(id)
+    }
+
+    pub fn node_of_tab(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().node_of_tab(id)
+    }
+
+    pub fn node_of_surface(&self, id: u32) -> Option<TreeNodeId> {
+        self.index().node_of_surface(id)
+    }
+}
+
+impl TreeIndex {
     /// workspace id의 대표 노드: 그 id의 첫 저장 객체(화면 반복자가 그 id에 내는 객체).
     pub fn node_of_workspace(&self, id: u32) -> Option<TreeNodeId> {
-        let index = self.index();
-        index.slot_node.get(index.first_slot.get(&id)?).copied()
+        self.slot_node.get(self.first_slot.get(&id)?).copied()
     }
 
     /// pane id의 대표 노드: 지금 `find_pane_by_id`가 돌려주는 pane.
     pub fn node_of_pane(&self, id: u32) -> Option<TreeNodeId> {
-        self.index().panes.get(&id).map(|rep| rep.node)
+        self.panes.get(&id).map(|rep| rep.node)
     }
 
     /// tab id의 대표 노드: 지금 `find_pane_for_tab`이 고르는 pane 안의 그 탭.
     pub fn node_of_tab(&self, id: u32) -> Option<TreeNodeId> {
-        self.index().tabs.get(&id).map(|rep| rep.node)
+        self.tabs.get(&id).map(|rep| rep.node)
     }
 
     /// surface id의 대표 노드: 지금 `find_pane_for_surface`·`find_tab_for_surface`가 고르는 탭 안의 그 잎.
     pub fn node_of_surface(&self, id: u32) -> Option<TreeNodeId> {
-        self.index().surfaces.get(&id).map(|rep| rep.node)
+        self.surfaces.get(&id).map(|rep| rep.node)
+    }
+
+    /// 이 층의 이 키로 저장된 노드의 도메인 id. 대표가 아니어도 저장돼 있으면 낸다. 없으면 None이다.
+    pub fn domain_of(&self, kind: NodeKind, key: NodeKey) -> Option<u32> {
+        self.nodes.get(&TreeNodeId::new(kind, key))?.domain
     }
 }

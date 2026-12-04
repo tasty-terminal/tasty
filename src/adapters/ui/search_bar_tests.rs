@@ -401,7 +401,7 @@ fn find_on_another_surface_moves_the_one_bar_without_its_close_hook() {
     let bars: Vec<(PopupScope, Option<u32>)> = state
         .popups
         .instances_of(SEARCH_BAR_POPUP_ID)
-        .map(|p| (p.scope.clone(), search_target(&p.payload)))
+        .map(|p| (p.scope().clone(), search_target(&p.payload)))
         .collect();
     assert_eq!(bars, vec![(PopupScope::Surface(2), Some(2))]);
     assert!(state.popups.take_closed_ids().is_empty());

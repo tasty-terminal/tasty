@@ -36,6 +36,8 @@ impl RequestContext {
     /// Retire presentation entries with their structure. Unlike the old fields
     /// on domain objects, these maps do not disappear when the objects drop.
     pub(crate) fn reconcile_presentation(&mut self, engine: &CoreState) {
+        #[cfg(feature = "gui")]
+        self.popups.refresh_layout(self.window_key.get(), engine);
         self.navigation.reconcile(&engine.workspaces());
         #[cfg(feature = "gui")]
         self.layout_previews.retain(engine);

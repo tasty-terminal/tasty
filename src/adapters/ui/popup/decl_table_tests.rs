@@ -276,7 +276,7 @@ fn registered_scopes_match_the_declared_scope_kind() {
         mgr.register_def(def, 1.0);
         let state = mgr.get_mut(def.id).expect("registered");
         assert_eq!(
-            super::super::scope_kind(&state.scope),
+            super::super::scope_kind(state.scope()),
             def.decl.scope_kind,
             "{}",
             def.id

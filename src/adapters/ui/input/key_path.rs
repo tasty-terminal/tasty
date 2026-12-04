@@ -64,7 +64,7 @@ pub(crate) struct PopupPlace {
 pub(crate) fn popup_place(state: &MainViewState, node: PopupNode) -> Option<PopupPlace> {
     match node {
         PopupNode::Host(iid) => state.popups.instance(iid).map(|p| PopupPlace {
-            scope: p.scope.clone(),
+            scope: p.scope().clone(),
             covers: p.covers(),
             expanded: p.expanded(),
         }),

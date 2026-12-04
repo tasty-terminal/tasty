@@ -331,7 +331,7 @@ fn keys_reach_the_focused_left_surface_while_a_right_picker_is_open() {
         state
             .popups
             .get_mut(FILE_PICKER_POPUP_ID)
-            .map(|p| p.scope.clone()),
+            .map(|p| p.scope().clone()),
         Some(PopupScope::Surface(SURFACE_R))
     );
 

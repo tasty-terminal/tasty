@@ -20,14 +20,14 @@ Popup 은 View 내부에 존재하는 가상 창이다 — 터미널과 공존�
 - **`PopupDef`** — 정적·데이터 지향 정의. 팝업 사이 동작 차이를 정하는 공통 선언 `decl: PopupDecl`(`tasty-plugin-protocol`의 직렬화 가능한 타입)과 host만 쓰는 함수 값(title_key/title_fn, sizer, drag_region, draw_fn, on_close, fullscreen_stage)을 담는다. 전부 `src/adapters/ui/popup/defs.rs::all_defs()` 에 모은다. 필드 상세 → [popup-implementation](../../dev-guide/popup-implementation.md).
 - **선언 값으로만 갈린다** — scrim·그림자·콘텐츠 여백·셸 색처럼 팝업마다 다른 그리기 값은 `decl`에서 읽는다. 팝업 id를 비교해 정하지 않는다. `popup_attributes_are_declared`가 팝업 공용 코드의 id 명부를 검사한다.
 - **`PopupManager`** — 공통 동작(z-order, 드래그, 리사이즈, 타이틀바, clamp, 포커스) 중앙 관리. `register_def` / `open*` / `close` / `close_instance` / `draw`.
-- **`PopupState`** — 인스턴스 하나의 상태(선언 id, 인스턴스 id `PopupInstanceId`, 부모 인스턴스, 인스턴스 데이터 `payload`, title, pos, size, open, focused, scope, dragging/resizing, size_user_overridden).
+- **`PopupState`** — 인스턴스 하나의 상태(선언 id, 인스턴스 id `PopupInstanceId`, 소속 목록에서 읽는 표시 범위, 인스턴스 데이터 `payload`, title, pos, size, open, focused, dragging/resizing, size_user_overridden).
 - **범용 render 루프** — `src/adapters/ui/popup/frame.rs::draw_popup_layer`(등록된 모든 `PopupDef` 순회 + close 경로별 `on_close` 훅 drain). toast/banner/tutorial 오버레이 체인은 개념이 다르므로(docs/design/systems/popup.md) `src/adapters/ui/overlay.rs` 로 분리돼 있다. 진입점 `src/adapters/ui.rs::draw_popups` 가 둘을 z-order 순서로 호출한다.
 
 등록된 팝업은 `all_defs()` 가 단일 출처다(예: `notifications`, `convert_surface`, `rename`, `search_bar`, `tools_menu` …). 새 팝업 = 테이블 항목 1개 + draw 함수 하나. 단, plugin 이 소유하는 팝업(예: markdown 파일열기·large-file 확인)은 host `PopupDef` 가 아니라 plugin 매니페스트 `[[contributes.popup]]` 또는 실행 중 `popup.declare`(egui-mesh) 로 등록된다.
 
 ## 인스턴스
 
-열린 팝업 하나하나가 인스턴스다. 인스턴스 id(`PopupInstanceId`)는 열 때 받으며 같은 선언으로 연 인스턴스끼리도 다르고, 닫았다 다시 열면 새 값이다. 관리자는 열린 인스턴스를 표시 순서대로 관리한다. 선언의 마지막 인스턴스를 닫으면 그 위치와 크기를 등록 원본에 보관해 다음 열기에 쓴다.
+열린 팝업 하나하나가 인스턴스다. 인스턴스 id(`PopupInstanceId`)는 열 때 받으며 같은 선언으로 연 인스턴스끼리도 다르고, 닫았다 다시 열면 새 값이다. 창·workspace·pane·tab·surface에 직접 열린 팝업은 해당 노드 키의 목록에 들어간다. host 팝업이 연 자식은 부모 팝업의 목록에 들어가며, 부모를 옮기면 자식도 같은 표시 범위를 따른다. 관리자는 그리기와 입력에 쓰는 순서를 인스턴스 id로 유지한다. 선언의 마지막 인스턴스를 닫으면 그 위치와 크기를 등록 원본에 보관해 다음 열기에 쓴다.
 
 같은 선언으로 여러 번 열 때 몇 개를 두는지는 선언의 `instances`가 정한다.
 

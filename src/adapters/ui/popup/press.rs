@@ -146,7 +146,7 @@ impl PopupManager {
             let placement = popup.placement_scope();
             let target = OutsideTarget {
                 placement_scope: &placement,
-                logical_scope: &popup.scope,
+                logical_scope: popup.scope(),
                 z_seq: popup.z_seq,
                 box_rect: popup.box_rect(),
                 cover_rect: popup.cover_rect(draw_ctx, screen_rect),

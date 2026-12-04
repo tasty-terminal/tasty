@@ -35,6 +35,7 @@ pub(crate) mod keys;
 #[cfg(test)]
 #[path = "popup/level_filter_tests.rs"]
 mod level_filter_tests;
+mod lists;
 pub(crate) mod occlusion;
 pub(crate) mod open_when;
 mod payload;
@@ -346,7 +347,7 @@ pub struct PopupState {
     /// 같은 선언으로 인스턴스를 몇 개 여는지.
     instances: PopupInstances,
     /// 이 인스턴스를 연 부모 팝업. 부모가 닫히면 함께 닫힌다.
-    pub(crate) parent: Option<focus::PopupNode<tasty_model::NodeKey>>,
+    pub(crate) plugin_parent: Option<u64>,
     ticket: Option<CloseTicket>,
     /// 인스턴스 데이터. 닫으면 비운다.
     pub payload: PopupPayload,
@@ -367,8 +368,8 @@ pub struct PopupState {
     dragging: bool,
     /// Drag offset from popup top-left to mouse position.
     drag_offset: egui::Vec2,
-    /// Scope determines visibility and boundary clamping.
-    pub scope: PopupScope,
+    /// The root list supplies this projection to every popup in its subtree.
+    layout: std::rc::Rc<lists::LayoutOwner>,
     /// 사용자 조작 없이 포커스 없이 열려 아직 사용자가 누르지 않은 상태.
     /// native WebView를 모두 숨기거나 그 키보드 포커스를 회수하지 않고, 겹치는 WebView만
     /// 키보드 입력이 없을 때 숨긴다. 포커스를 받거나 닫히면 해제한다.
@@ -570,13 +571,21 @@ pub(crate) fn child_overlay_keys(ctx: &egui::Context) -> Vec<(PopupInstanceId, &
 }
 
 impl PopupState {
+    pub(crate) fn layout_key(&self) -> Option<tasty_model::NodeKey> {
+        self.layout.key
+    }
+
+    pub fn scope(&self) -> &PopupScope {
+        &self.layout.scope
+    }
+
     /// 배치 범위. 배치 사각형·scrim·포인터 차단·바깥 누름 판정이 이 범위를 쓴다. 키 경로·자식 상속·보임
     /// 여부는 논리 범위 `scope`를 쓴다.
     pub(crate) fn placement_scope(&self) -> PopupScope {
         if self.expanded() {
             PopupScope::Window
         } else {
-            self.scope.clone()
+            self.scope().clone()
         }
     }
 
@@ -597,7 +606,7 @@ impl PopupState {
             id,
             instance: PopupInstanceId::NONE,
             instances: PopupInstances::Single,
-            parent: None,
+            plugin_parent: None,
             ticket: None,
             payload: PopupPayload::None,
             title: title.into(),
@@ -608,7 +617,7 @@ impl PopupState {
             needed_size: default_size,
             dragging: false,
             drag_offset: egui::Vec2::ZERO,
-            scope,
+            layout: lists::LayoutOwner::detached(scope),
             passive: false,
             child_open: false,
             close_on_outside_click: false,
@@ -728,7 +737,7 @@ impl PopupState {
             id: self.id,
             instance: self.instance,
             instances: self.instances,
-            parent: None,
+            plugin_parent: None,
             ticket: None,
             title: self.title.clone(),
             open: self.open,
@@ -738,7 +747,7 @@ impl PopupState {
             needed_size: self.needed_size,
             dragging: self.dragging,
             drag_offset: self.drag_offset,
-            scope: self.scope.clone(),
+            layout: self.layout.clone(),
             passive: self.passive,
             child_open: false,
             close_on_outside_click: self.close_on_outside_click,
@@ -774,7 +783,7 @@ impl PopupState {
         self.resizing = None;
         self.size_user_overridden = false;
         self.instance = PopupInstanceId::NONE;
-        self.parent = None;
+        self.plugin_parent = None;
         debug_assert!(self.ticket.is_none());
         self.payload = PopupPayload::None;
         self.look = self.declared_look;
@@ -919,7 +928,7 @@ pub struct PopupManager {
     /// 열린 인스턴스가 없는 선언의 다음 열기 상태.
     registered: std::collections::HashMap<PopupId, PopupState>,
     /// z 순서(마지막이 맨 위).
-    popups: Vec<PopupState>,
+    popups: lists::PopupLists,
     /// 상태 술어로 연 팝업과 그때의 범위. 술어 값이 바뀔 때만 열고 닫는다.
     driven: Vec<(PopupId, open_when::DrivenOpen)>,
     /// 안내 열의 자리. 호출자가 프레임마다 정한다.
@@ -951,7 +960,7 @@ impl PopupManager {
         Self {
             lifetimes: Default::default(),
             registered: Default::default(),
-            popups: Vec::new(),
+            popups: Default::default(),
             driven: Vec::new(),
             notice_column: None,
             plugin_parents: Default::default(),
@@ -992,46 +1001,11 @@ impl PopupManager {
     pub fn register(&mut self, popup: PopupState) {
         if self.entries_of(popup.id).next().is_none() {
             if popup.open {
-                self.popups.push(popup);
+                self.attach_open(popup);
             } else {
                 self.registered.insert(popup.id, popup);
             }
         }
-    }
-
-    /// 인스턴스 정책에 따라 열 항목을 골라 맨 앞으로 연다. 선언이 등록되지 않았으면 `None`이다.
-    fn open_slot(&mut self, id: PopupId, scope: PopupScope) -> Option<&mut PopupState> {
-        let mut popup = if let Some(template) = self.registered.remove(id) {
-            template
-        } else if let Some(slot) = self.popups.iter().position(|p| {
-            p.id == id
-                && match p.instances {
-                    PopupInstances::Single => true,
-                    PopupInstances::PerScopeTarget | PopupInstances::Queue => p.scope == scope,
-                    PopupInstances::Multi => false,
-                }
-        }) {
-            self.popups.remove(slot)
-        } else {
-            let mut copy = self.topmost_of(id)?.fresh_copy();
-            copy.reset_closed();
-            copy.request_center = false;
-            copy.request_top = false;
-            copy
-        };
-        if !popup.open {
-            popup.instance = PopupInstanceId::next();
-            popup.ticket = Some(CloseTicket::open(&self.lifetimes, popup.instance));
-            popup.open = true;
-        }
-        popup.scope = scope;
-        popup.z_seq = if popup.arrange.takes_focus {
-            tasty_host_plugin::next_popup_z_seq()
-        } else {
-            0
-        };
-        self.popups.push(popup);
-        self.popups.last_mut()
     }
 
     /// 인스턴스 정책으로 보아 이 요청이 쓸 열린 인스턴스. `Multi`는 늘 새로 열므로 없다.
@@ -1043,7 +1017,7 @@ impl PopupManager {
                 .popups
                 .iter()
                 .rev()
-                .find(|p| p.id == id && p.open && p.scope == *scope),
+                .find(|p| p.id == id && p.open && *p.scope() == *scope),
             PopupInstances::Multi => None,
         };
         found.map(|p| p.instance)
@@ -1056,7 +1030,7 @@ impl PopupManager {
             .parent
             .and_then(focus::PopupNode::host)
             .and_then(|parent| self.instance(parent))
-            .map_or_else(|| request.scope.clone(), |parent| parent.scope.clone())
+            .map_or_else(|| request.scope.clone(), |parent| parent.scope().clone())
     }
 
     /// 이 요청으로 연 인스턴스가 포커스를 받는지. 선언이 등록됐고, 사용자 출처이며, 요청이 포커스를 원하고, 선언이
@@ -1080,15 +1054,20 @@ impl PopupManager {
     ) -> Option<PopupInstanceId> {
         use crate::intent::PopupPlacement;
         let focused = self.request_takes_focus(request, by_user);
-        let parent = match request.parent {
-            Some(focus::PopupNode::Host(id)) => self
-                .instance(id)
-                .and_then(PopupState::node_key)
-                .map(focus::PopupNode::Host),
-            Some(focus::PopupNode::Plugin(id)) => Some(focus::PopupNode::Plugin(id)),
-            None => None,
-        };
-        let p = self.open_slot(request.id, self.request_scope(request))?;
+        let scope = self.request_scope(request);
+        let host = request
+            .parent
+            .and_then(focus::PopupNode::host)
+            .filter(|parent| self.instance(*parent).is_some());
+        if let Some(parent) = host
+            && let Some(index) = self.slot_for_open(request.id, &scope)
+            && self
+                .popups
+                .contains_ancestor(parent, self.popups[index].instance)
+        {
+            return None;
+        }
+        let p = self.open_slot(request.id, scope)?;
         match request.placement {
             PopupPlacement::Keep => {}
             PopupPlacement::ScopeCenter => p.request_center = true,
@@ -1104,12 +1083,13 @@ impl PopupManager {
         if !by_user {
             p.passive = true;
         }
-        p.parent = parent;
+        p.plugin_parent = request.parent.and_then(focus::PopupNode::plugin);
         p.payload = request.payload.take();
         if let Some(covers) = request.covers_scope {
             p.look = p.declared_look.covering(covers);
         }
         let iid = p.instance;
+        self.place(iid, host, &request.scope);
         // 사용자가 연 팝업은 창의 포커스 위치가 된다. passive 로 연 팝업은 포커스 위치를 바꾸지 않는다.
         if focused {
             self.give_focus(iid);
@@ -1199,15 +1179,15 @@ impl PopupManager {
     /// 같은 선언의 다른 항목이 있으면 목록에서 빼고, 없으면 닫힌 원본으로 남긴다.
     /// 이 인스턴스를 부모로 둔 자식도 함께 닫는다.
     fn close_at(&mut self, i: usize, reason: PopupCloseReason, record: bool) {
+        let parent = self.parent_of(&self.popups[i]);
+        let children = self.popups.children_in_order(self.popups[i].instance);
         let p = &mut self.popups[i];
         if !p.open {
             return;
         }
         let closed = p.take_close_record(reason);
-        let parent = Self::resolve_popup_parent(&self.lifetimes.borrow().instances, p.parent);
-        let key = p.node_key();
         drop(p.ticket.take());
-        p.reset_closed();
+        p.open = false;
         let id = closed.id;
         let iid = closed.instance;
         let child_layers = self.child_layers.remove(&iid).unwrap_or_default();
@@ -1215,18 +1195,14 @@ impl PopupManager {
         if record {
             self.lifetimes.borrow_mut().closed.push(closed);
         }
-        let closed_slot = self.popups.remove(i);
-        if !self.popups.iter().any(|popup| popup.id == id) {
-            self.registered.insert(id, closed_slot);
-        }
-        let children: Vec<PopupInstanceId> = self
-            .popups
-            .iter()
-            .filter(|q| q.open && key.is_some_and(|k| q.parent == Some(focus::PopupNode::Host(k))))
-            .map(|q| q.instance)
-            .collect();
+        let keep_template = !self.popups.iter().any(|popup| popup.open && popup.id == id);
         for child in children {
             self.close_instance_with(child, PopupCloseReason::ParentClosed, record);
+        }
+        let mut slot = self.detach(iid);
+        slot.reset_closed();
+        if keep_template {
+            self.registered.insert(id, slot);
         }
         self.focus_after_close(iid, parent);
     }
@@ -1242,22 +1218,22 @@ impl PopupManager {
         }
     }
 
-    fn resolve_popup_parent(
-        instances: &std::collections::HashMap<tasty_model::NodeKey, PopupInstanceId>,
-        parent: Option<focus::PopupNode<tasty_model::NodeKey>>,
-    ) -> Option<focus::PopupNode> {
-        match parent? {
-            focus::PopupNode::Host(key) => instances.get(&key).copied().map(focus::PopupNode::Host),
-            focus::PopupNode::Plugin(id) => Some(focus::PopupNode::Plugin(id)),
+    fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
+        if let Some(key) = self.popups.parent_key(popup.instance) {
+            self.lifetimes
+                .borrow()
+                .instances
+                .get(&key)
+                .copied()
+                .map(focus::PopupNode::Host)
+        } else {
+            popup.plugin_parent.map(focus::PopupNode::Plugin)
         }
     }
 
-    fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
-        Self::resolve_popup_parent(&self.lifetimes.borrow().instances, popup.parent)
-    }
-
     fn index_of(&self, iid: PopupInstanceId) -> Option<usize> {
-        self.popups.iter().position(|p| p.open && p.instance == iid)
+        self.instance(iid)?;
+        self.popups.position(iid)
     }
 
     /// 열린 인스턴스 하나를 사유와 함께 닫는다. 이미 닫혔으면 아무 일도 하지 않는다.
@@ -1281,19 +1257,22 @@ impl PopupManager {
     /// 위치·크기는 유지하고 이동·리사이즈만 끝낸다. 전체화면 무대 등으로 팝업을
     /// 그리지 않는 동안에는 draw가 포인터 해제를 처리하지 못하므로 전환 전에 호출한다.
     pub fn cancel_pointer_interactions(&mut self) {
-        for p in &mut self.popups {
+        for p in self.popups.iter_mut() {
             p.dragging = false;
             p.resizing = None;
         }
     }
 
     /// 범위 대상이 사라진 열린 팝업을 닫는다. ID 범위는 어떤 화면과도 다시 맞지 않아 열린 채 숨기 때문이다.
-    /// 닫힌 팝업은 closed_queue에 들어가 on_close 훅이 이어진다.
-    pub fn close_scope_orphans(&mut self, target_exists: impl Fn(&PopupScope) -> bool) {
+    /// 닫힌 팝업은 closed_queue에 들어가 on_close 훅이 이어진다. 레이아웃 노드에 직접 붙은 팝업만 사유
+    /// `TargetGone`으로 닫고, host 자식은 그리기 순서와 상관없이 부모를 따라 `ParentClosed`로 닫힌다.
+    pub(crate) fn close_scope_orphans(&mut self) {
         let orphans: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|p| p.open && !target_exists(&p.scope))
+            .filter(|p| {
+                p.open && p.layout_key().is_none() && self.popups.parent_key(p.instance).is_none()
+            })
             .map(|p| p.instance)
             .collect();
         for iid in orphans {
@@ -1354,12 +1333,12 @@ impl PopupManager {
 
     /// 열린 인스턴스.
     pub fn instance(&self, iid: PopupInstanceId) -> Option<&PopupState> {
-        self.popups.iter().find(|p| p.open && p.instance == iid)
+        self.popups.get(iid).filter(|p| p.open)
     }
 
     /// 열린 인스턴스.
     pub fn instance_mut(&mut self, iid: PopupInstanceId) -> Option<&mut PopupState> {
-        self.popups.iter_mut().find(|p| p.open && p.instance == iid)
+        self.popups.get_mut(iid).filter(|p| p.open)
     }
 
     /// Check if a popup is open.
@@ -1380,7 +1359,7 @@ impl PopupManager {
     /// 열린 팝업의 범위. 닫혀 있으면 `None`이다. 인스턴스가 여럿이면 맨 위 것이다.
     /// 범위가 지금 보이는지는 따지지 않는다.
     pub fn open_scope(&self, id: PopupId) -> Option<&PopupScope> {
-        self.topmost_of(id).map(|p| &p.scope)
+        self.topmost_of(id).map(|p| p.scope())
     }
 
     /// 열린 popup이 passive인지. 닫혔으면 false다.
@@ -1416,9 +1395,8 @@ impl PopupManager {
             return;
         }
         if let Some(i) = self.index_of(iid) {
-            let mut popup = self.popups.remove(i);
-            popup.z_seq = tasty_host_plugin::next_popup_z_seq();
-            self.popups.push(popup);
+            self.popups[i].z_seq = tasty_host_plugin::next_popup_z_seq();
+            self.popups.raise(i);
         }
     }
 
@@ -1441,11 +1419,10 @@ impl PopupManager {
 
     /// 이 선언의 맨 위 열린 인스턴스. 열린 것이 없으면 닫힌 등록 원본이다.
     pub fn get_mut(&mut self, id: PopupId) -> Option<&mut PopupState> {
-        self.popups
-            .iter_mut()
-            .rev()
-            .find(|p| p.id == id && p.open)
-            .or_else(|| self.registered.get_mut(id))
+        if let Some(iid) = self.topmost_of(id).map(|p| p.instance) {
+            return self.popups.get_mut(iid);
+        }
+        self.registered.get_mut(id)
     }
 
     /// 이 선언의 항목 전부(열린 인스턴스와 닫힌 원본). 매 프레임 제목·크기를 갱신할 때 쓴다.
@@ -1572,21 +1549,12 @@ mod tests {
             .rev()
             .find(|(_, focused)| *focused)
             .map(|(p, _)| focus::PopupNode::Host(p.instance));
-        PopupManager {
-            lifetimes: Default::default(),
-            registered: Default::default(),
-            popups: entries.into_iter().map(|(p, _)| p).collect(),
-            driven: Vec::new(),
-            notice_column: None,
-            plugin_parents: Default::default(),
-            prepared: None,
-            keys: Default::default(),
-            focus,
-            window: Default::default(),
-            closed_this_pass: Vec::new(),
-            covers: Default::default(),
-            child_layers: Default::default(),
+        let mut manager = PopupManager::new();
+        for (popup, _) in entries {
+            manager.attach_open(popup);
         }
+        manager.focus = focus;
+        manager
     }
 
     /// 시험용 인스턴스. `focused`면 `managed`가 이 인스턴스를 포커스 위치로 둔다.
@@ -1781,7 +1749,7 @@ mod tests {
             vec![r, l],
             "the reopened instance comes to the front"
         );
-        assert_eq!(mgr.instance(r).unwrap().scope, PopupScope::Surface(2));
+        assert_eq!(*mgr.instance(r).unwrap().scope(), PopupScope::Surface(2));
     }
 
     /// 한 인스턴스를 닫아도 다른 범위의 인스턴스는 열린 채 위치·범위가 그대로다.
@@ -1795,7 +1763,7 @@ mod tests {
         assert_eq!(open_ids(&mgr), vec![r]);
         let rest = mgr.instance(r).unwrap();
         assert_eq!(rest.pos, egui::pos2(40.0, 60.0));
-        assert_eq!(rest.scope, PopupScope::Surface(2));
+        assert_eq!(*rest.scope(), PopupScope::Surface(2));
         let closed = mgr.take_closed_queue();
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0].instance, l);
@@ -1808,7 +1776,7 @@ mod tests {
         let target = PopupScope::Surface(1);
         let bottom = mgr.open(DUMMY_ID, target.clone()).unwrap();
         let top = mgr.open(DUMMY_ID, PopupScope::Surface(2)).unwrap();
-        mgr.instance_mut(top).unwrap().scope = target.clone();
+        mgr.move_layout_scope(top, target.clone());
 
         assert_eq!(mgr.instance_for(DUMMY_ID, &target), Some(top));
         assert_eq!(mgr.open(DUMMY_ID, target), Some(bottom));
@@ -1823,7 +1791,7 @@ mod tests {
         let b = mgr.open(DUMMY_ID, PopupScope::Surface(2)).unwrap();
         assert_eq!(a, b);
         assert_eq!(open_ids(&mgr), vec![a]);
-        assert_eq!(mgr.instance(a).unwrap().scope, PopupScope::Surface(2));
+        assert_eq!(*mgr.instance(a).unwrap().scope(), PopupScope::Surface(2));
     }
 
     /// 여럿을 선언하면 같은 범위에서 두 번 열어 인스턴스가 둘이 된다.
@@ -1839,7 +1807,7 @@ mod tests {
         assert!(!mgr.is_open(DUMMY_ID));
         // 모두 닫혀도 다음 인스턴스의 원본은 하나 남는다. 이 매니저에는 이 선언 하나만 있다.
         assert!(mgr.get_mut(DUMMY_ID).is_some());
-        assert!(mgr.popups.is_empty());
+        assert_eq!(mgr.popups.len(), 0);
         assert_eq!(
             mgr.entries_of(DUMMY_ID).count(),
             1,
@@ -1861,8 +1829,7 @@ mod tests {
         ));
         let parent = mgr.open(DUMMY_ID, PopupScope::Window).unwrap();
         let child = mgr.open(CHILD, PopupScope::Window).unwrap();
-        let key = mgr.instance(parent).unwrap().node_key().unwrap();
-        mgr.instance_mut(child).unwrap().parent = Some(focus::PopupNode::Host(key));
+        mgr.place(child, Some(parent), &PopupScope::Window);
         mgr.close_instance(parent, PopupCloseReason::OutsideClick);
         assert!(!mgr.is_open(CHILD));
         let closed = mgr.take_closed_queue();

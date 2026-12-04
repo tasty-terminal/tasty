@@ -437,7 +437,11 @@ fn apply_pending_mirror_output(
     let Some(mut host) = host else {
         return false;
     };
-    host.drain_and_apply(sess, plugin_manager)
+    let applied = host.drain_and_apply(sess, plugin_manager);
+    host.state
+        .popups
+        .refresh_layout(host.state.window_key.get(), host.engine);
+    applied
 }
 
 fn apply_mirror_events(

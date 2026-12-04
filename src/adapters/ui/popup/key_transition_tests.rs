@@ -110,7 +110,7 @@ fn k_find_w(s: &mut Scene, input: &mut WindowInput, sid: u32) {
         "w 가 검색창 입력칸에 들어간다 (패스 {passes})"
     );
     assert_eq!(
-        s.state.popups.instance(search).map(|p| p.scope.clone()),
+        s.state.popups.instance(search).map(|p| p.scope().clone()),
         Some(crate::adapters::ui::popup::PopupScope::Surface(sid))
     );
 }

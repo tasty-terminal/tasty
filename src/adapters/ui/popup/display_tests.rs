@@ -151,7 +151,7 @@ fn the_show_button_expands_the_popup_over_the_window() {
     let p = mgr.instance(iid).unwrap();
     assert!(p.expanded() && mgr.is_instance_focused(iid));
     assert_eq!(p.placement_scope(), PopupScope::Window);
-    assert_eq!(p.scope, PopupScope::Surface(R));
+    assert_eq!(*p.scope(), PopupScope::Surface(R));
     let (drawn, result) = frame(&mut mgr, &ctx, 500.0, vec![]);
     assert!(mgr.instance(iid).unwrap().expanded());
     assert_eq!(drawn, [POP]);
