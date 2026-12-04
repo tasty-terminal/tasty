@@ -114,7 +114,7 @@ pub(crate) struct Hub {
     limits: Limits,
     state: Mutex<State>,
     #[cfg(test)]
-    pub(super) fixture_writer: Mutex<Option<crate::app::file_writer::FileWriterParts>>,
+    pub(super) fixture_writer: Mutex<Option<super::test_support::FixtureWriter>>,
     #[cfg(test)]
     pub(super) panic_next: std::sync::atomic::AtomicBool,
 }

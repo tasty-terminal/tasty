@@ -33,7 +33,29 @@ impl Hub {
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }
-        *self.fixture_writer.lock().unwrap() = Some(parts);
+        *self.fixture_writer.lock().unwrap() = Some(FixtureWriter(parts));
+    }
+}
+/// 남은 쓰기를 끝내고 worker를 join하기까지 기다리는 상한. 풀지 않은 [`WriterHold`]가 있으면 여기까지만 기다린다.
+const FIXTURE_JOIN_LIMIT: Duration = Duration::from_secs(5);
+/// `test_attach_writer`가 붙인 writer. drop될 때 접수를 멈추고 남은 쓰기를 끝낸 뒤 worker를 join한다.
+/// writer의 Drop은 join하지 않아, 시험이 끝나 격리 홈을 지운 뒤 남은 쓰기가 그 폴더를 다시 만들었다.
+/// Hub는 홈보다 먼저 drop되므로(엔진 세션은 `runtime` 필드가 홈보다 앞이다) 홈을 지우기 전에 쓰기가 끝난다.
+pub(crate) struct FixtureWriter(file_writer::FileWriterParts);
+impl Drop for FixtureWriter {
+    fn drop(&mut self) {
+        let writer = &mut self.0.writer;
+        let deadline = Instant::now() + FIXTURE_JOIN_LIMIT;
+        // 기한 뒤 읽기(late)는 진행 없이 관측만 해야 하므로 join을 더 시도하지 않는다.
+        let joined =
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(2), |late| {
+                !late && writer.poll_shutdown() == 0
+            });
+        if !joined {
+            tracing::warn!(
+                "child registry fixture writer did not join before its home was removed"
+            );
+        }
     }
 }
 /// `Hub::test_hold_writer`가 writer 큐 앞에 넣은 막힌 명령. `release`하기 전까지 뒤 명령은 실행되지 않는다.
@@ -58,7 +80,7 @@ impl Hub {
         let (entered, ready) = std::sync::mpsc::sync_channel(1);
         let (release, wait) = std::sync::mpsc::sync_channel(1);
         let fixture = self.fixture_writer.lock().unwrap();
-        let parts = fixture.as_ref().expect("test_attach_writer first");
+        let parts = &fixture.as_ref().expect("test_attach_writer first").0;
         let receipt = crate::app::file_writer::command::submit(
             Some(&parts.writer.handle()),
             1,
