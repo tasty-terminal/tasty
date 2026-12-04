@@ -46,10 +46,12 @@ pub(crate) enum DeferredCommand {
         kind: String,
         trigger: crate::intent::RefreshTrigger,
     },
-    /// 줌. `kind` 는 접수 때 초안이 만들 surface 의 kind 이고, 생성된 surface 의 kind 글꼴에 적용한다.
+    /// 줌. `kind` 는 접수 때 초안이 만들 surface 의 kind 이고, 생성된 surface 에 같은 판정으로 적용한다.
+    /// `trigger` 는 플러그인 kind 로 보내는 요청에 그대로 실린다.
     Zoom {
         change: crate::app::engine_action::ZoomChange,
         kind: String,
+        trigger: crate::intent::RefreshTrigger,
     },
     /// 분할·새 탭·닫은 항목 복원. `source` 는 입력한 명령 이름이다.
     Structure {

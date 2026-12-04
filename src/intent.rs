@@ -331,9 +331,18 @@ pub enum UiIntent {
         kind: String,
         trigger: RefreshTrigger,
     },
+    /// 사용자가 플러그인이 등록한 확대 가능 kind 의 surface 에 확대·축소·되돌리기를 요청했다. 설정은 바꾸지 않고
+    /// 그 surface 로 `surface.zoom_requested` 를 낸다. 대상·kind 고정과 처리 시점 확인은 새로고침 요청과 같다.
+    #[cfg(feature = "gui")]
+    RequestSurfaceZoom {
+        target: crate::runtime::surface_binding::SurfaceBinding,
+        kind: String,
+        change: crate::app::engine_action::ZoomChange,
+        trigger: RefreshTrigger,
+    },
 }
 
-/// 새로고침 요청을 만든 사용자 입력 경로. 이벤트 payload 의 `trigger` 로 나간다.
+/// 새로고침·확대 요청을 만든 사용자 입력 경로. 이벤트 payload 의 `trigger` 로 나간다.
 #[cfg(feature = "gui")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshTrigger {

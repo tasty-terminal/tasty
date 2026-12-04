@@ -983,7 +983,8 @@ fn zoom_for_a_draft_applies_to_the_created_surface_kind() {
         &mut state,
         &read,
         ZoomAction::In,
-        &target
+        &target,
+        Shortcut
     ));
     assert!(state.take_pending_intents().is_empty());
     assert_eq!(state.attach_pending.deferred.waiting_for(id), 1);
@@ -1006,7 +1007,8 @@ fn zoom_for_a_terminal_draft_does_not_touch_the_explorer_behind_it() {
         &mut state,
         &read,
         ZoomAction::In,
-        &target
+        &target,
+        Shortcut
     ));
     assert!(state.take_pending_intents().is_empty());
     assert_eq!(state.attach_pending.deferred.waiting_for(id), 1);
@@ -1028,7 +1030,8 @@ fn zoom_for_a_failed_draft_is_dropped() {
         &mut state,
         &read,
         ZoomAction::Out,
-        &target
+        &target,
+        Shortcut
     ));
     let entry = &state.attach_pending.entries[0];
     entry.receipt.bind(0);

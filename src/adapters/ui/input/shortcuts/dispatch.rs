@@ -5,7 +5,7 @@ use crate::adapters::ui::input::key_path::{allows, focus_path_levels, path_keybi
 use crate::runtime::engine_read::EngineRead;
 use winit::keyboard::{Key, ModifiersState};
 
-use crate::intent::UiIntent;
+use crate::intent::{RefreshTrigger, UiIntent};
 use crate::view::main::MainView;
 
 use super::copy_paste::ExplorerAction;
@@ -382,13 +382,31 @@ impl MainView {
                 Self::open_preset_apply_popup(state, engine, PresetApplyScope::Pane, target)
             }
             "zoom_in" => {
-                Self::apply_zoom(state, engine, ZoomAction::In, target);
+                Self::apply_zoom(
+                    state,
+                    engine,
+                    ZoomAction::In,
+                    target,
+                    RefreshTrigger::Palette,
+                );
             }
             "zoom_out" => {
-                Self::apply_zoom(state, engine, ZoomAction::Out, target);
+                Self::apply_zoom(
+                    state,
+                    engine,
+                    ZoomAction::Out,
+                    target,
+                    RefreshTrigger::Palette,
+                );
             }
             "zoom_reset" => {
-                Self::apply_zoom(state, engine, ZoomAction::Reset, target);
+                Self::apply_zoom(
+                    state,
+                    engine,
+                    ZoomAction::Reset,
+                    target,
+                    RefreshTrigger::Palette,
+                );
             }
             "copy" => deferred = Some(DeferredPaletteAction::Copy),
             "cut" => deferred = Some(DeferredPaletteAction::Cut),

@@ -95,6 +95,16 @@ pub fn handle(
                     enqueue_refresh(engine, target, kind, *trigger);
                 }
             }
+            UiIntent::RequestSurfaceZoom {
+                target,
+                kind,
+                change,
+                trigger,
+            } => {
+                if intent.origin.is_user() {
+                    enqueue_zoom(engine, target, kind, *change, *trigger);
+                }
+            }
         }
     }
     #[cfg(not(feature = "gui"))]
@@ -130,6 +140,51 @@ fn enqueue_refresh(
             super::RefreshTrigger::Shortcut => "shortcut",
             super::RefreshTrigger::Palette => "palette",
         },
+    });
+}
+
+/// 새로고침 요청과 같은 확인을 거쳐 플러그인 surface 로 확대 요청을 낸다. WebView kind 면 지금 해석한 요청 배율
+/// (플러그인 값 → 설정 값 → 선언 기본값)을 초기 기준으로 싣는다. 설정은 바꾸지 않는다.
+#[cfg(feature = "gui")]
+fn enqueue_zoom(
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    target: &crate::runtime::surface_binding::SurfaceBinding,
+    kind: &str,
+    change: crate::app::engine_action::ZoomChange,
+    trigger: super::RefreshTrigger,
+) {
+    let current = engine.as_ref();
+    if !crate::core::host_event::refresh_target_current(&current, target, kind) {
+        tracing::debug!(
+            "zoom request for surface {} dropped: the target changed",
+            target.surface_id()
+        );
+        return;
+    }
+    let webview = current
+        .runtime
+        .surface_registry
+        .get_live(kind)
+        .is_some_and(|def| {
+            def.rendering == crate::runtime::surface_registry::RegisteredRendering::Webview
+        });
+    let zoom = webview.then(|| {
+        crate::app::webview_sync::resolve_webview_settings(&current, target.surface_id())
+            .zoom_percent
+    });
+    engine.enqueue_host_event(crate::state::PendingHostEvent::SurfaceZoomRequested {
+        target: target.clone(),
+        kind: kind.to_string(),
+        change: match change {
+            crate::app::engine_action::ZoomChange::In => "in",
+            crate::app::engine_action::ZoomChange::Out => "out",
+            crate::app::engine_action::ZoomChange::Reset => "reset",
+        },
+        trigger: match trigger {
+            super::RefreshTrigger::Shortcut => "shortcut",
+            super::RefreshTrigger::Palette => "palette",
+        },
+        zoom,
     });
 }
 

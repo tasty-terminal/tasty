@@ -3,7 +3,7 @@
 use tasty_plugin_protocol::EventScope;
 use tasty_plugin_protocol::events::payloads::{
     SurfaceCreated, SurfaceCreatedBy, SurfaceFocused, SurfaceRefreshRequested, SurfaceTitleChanged,
-    SurfaceUnfocused,
+    SurfaceUnfocused, SurfaceZoomRequested,
 };
 
 use crate::hooks::lua::AutofireCtx;
@@ -46,6 +46,24 @@ pub(super) fn emit_refresh_requested(
         trigger: trigger.to_string(),
     };
     mgr.emit_host_event("surface.refresh_requested", &payload, EventScope::Surface);
+}
+
+/// `(change, trigger)` 는 `in`·`out`·`reset` 과 `shortcut`·`palette` 다.
+pub(super) fn emit_zoom_requested(
+    mgr: &mut PluginManager,
+    surface_id: u32,
+    kind: String,
+    (change, trigger): (&'static str, &'static str),
+    zoom: Option<f64>,
+) {
+    let payload = SurfaceZoomRequested {
+        surface_id,
+        kind,
+        change: change.to_string(),
+        trigger: trigger.to_string(),
+        zoom,
+    };
+    mgr.emit_host_event("surface.zoom_requested", &payload, EventScope::Surface);
 }
 
 #[allow(clippy::too_many_arguments)] // reason: host event payload 전체 컨텍스트
