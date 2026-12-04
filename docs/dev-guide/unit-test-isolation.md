@@ -203,10 +203,33 @@ assert_eq!(result, Some(tmp.path().join("notes")));
 않는다. 금지 범위와 범위 밖 항목은
 [Tasty 문서 모델 (Documentation Model)](../documentation-model.md) 가 정본이다.
 
-의존이 없는 작은 fixture에서 직접 이름을 짓는 경우에는 PID로 프로세스를 가르고,
-함수 호출 사이에 유지되는 `static` 단조 counter로 같은 프로세스의 재호출을 가른다.
-Codex 셸 실행 시험·유효 폰트 시험·파일 선택기 테스트 helper는 이 두 축을 함께 쓴다. 셸 시험의 production
+`tempfile`을 쓸 수 없는 작은 fixture에서 직접 이름을 짓는 경우에는 PID로 프로세스를 가르고,
+함수 호출 사이에 유지되는 `static` 단조 counter로 같은 프로세스의 재호출을 가른다. 그렇게 지은 경로도
+아래 절처럼 만든 즉시 Drop에서 지우는 값에 묶는다. 셸 시험의 production
 prompt cleanup은 처음 받은 temp root를 재사용해 생성과 회수의 경로 규칙을 유지한다.
+
+### 임시 폴더와 파일은 만든 즉시 소유한다
+
+시험이 끝나거나 단언이 실패해 panic해도 임시 폴더에 아무것도 남지 않아야 한다. 성공 경로 끝에서 손으로
+`remove_dir_all`하는 정리는 panic하면 돌지 않는다.
+
+- **만든 즉시 Drop에 맡긴다.** `tempfile::tempdir()`·`tempfile::Builder::new().prefix(..).tempdir()`가 돌려준
+  `TempDir`을 시험이 끝날 때까지 쥔다. helper가 경로를 돌려줄 때는 `TempDir`도 함께 돌려준다(`(TempDir, PathBuf)`).
+  doc-guards 시험은 `tasty_doc_guards::temp_scratch::Scratch`를 쓴다. 자식 프로세스를 띄우는 하네스는 자식을
+  회수한 뒤 홈이 지워지도록 소유 값을 구조체의 마지막 필드로 두고, drop되지 않는 정적 공유 인스턴스는 atexit
+  정리에서 기록한 PID로 회수를 확인한 뒤에만 지운다(`tests/spawn_diag/owned_root.rs`).
+- **자동 삭제를 끄지 않는다.** `keep()`·`into_path()`·`disable_cleanup(..)`은 이유가 있을 때만 쓰고, 호출 줄이나
+  그 문장 바로 위 주석에 `이유:`로 남기는 까닭과 누가 언제 지우는지를 적는다.
+  `crates/tasty-doc-guards/tests/temp_keep_states_a_reason.rs`가 이유 없는 호출을 보고한다.
+- **권한을 줄인 폴더는 되돌린다.** 쓰기·탐색 권한을 뺀 폴더는 그 안을 지울 수 없어 `TempDir`의 Drop이 남긴다.
+  `tasty_test_support::DirModeRestore`에 그 폴더(시험 도중 생기는 사본이면 만들기 전에)를 등록하고 `TempDir`보다
+  뒤에 선언해 먼저 drop되게 한다.
+- **자식이 만드는 옆 파일도 시험 폴더 안에 둔다.** 띄운 인스턴스는 포트 파일 옆에 연결 레코드·잠금 파일을 만든다.
+  포트 파일은 임시 폴더 바로 아래가 아니라 시험이 소유한 루트 안에 둔다.
+
+확인은 `TMPDIR`을 빈 전용 폴더(유닉스 소켓 경로 한도 때문에 짧은 경로)로 두고 시험을 돌린 뒤 그 폴더 바로
+아래에 남은 항목을 센다. 고정 이름을 여러 시험이 공유하는 항목(예: `tasty-test-device-key`)은 이름마다 하나까지
+남을 수 있다.
 
 
 이미지 worker 시험(`src/app/image_jobs/tests.rs`)의 완료 통지는 `mpsc::Sender<()>`를
