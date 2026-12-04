@@ -212,3 +212,60 @@ fn incremental_apply_and_bootstrap_give_the_same_canonical() {
         .collect();
     assert_eq!(digests, expected, "digests pinned at the base commit");
 }
+
+/// Given seed마다 만든 구조 배치 열, When 배치 사이마다 모든 저장 노드의 선택 칸을 무작위 값으로 바꾸며 증분 적용하면,
+/// Then 바꾼 직후의 정규 표현이 바꾸기 전과 같고, 이어지는 `projection::apply`가 실패하지 않으며, 끝의 digest가
+/// 선택을 건드리지 않은 기점 값과 같다. 칸은 공유 참조로 쓰이므로 색인을 비우는 `&mut` 경로를 거치지 않는다.
+#[test]
+fn selection_writes_do_not_change_the_canonical_or_the_batch_comparison() {
+    for (seed, base) in BASE_DIGESTS {
+        let batches = random_batches(seed, 60);
+        let mut rng = Rng(seed ^ 0x5E1E_C710);
+        let mut core = CoreState::new_base();
+        let mut model = JournalModel::default();
+        projection::bootstrap::initialize(&mut core, &model).expect("empty bootstrap");
+        let mut written = 0usize;
+        for batch in &batches {
+            let before = live::core_canonical(&core);
+            let workspaces = core.workspaces();
+            let nodes = workspaces.selection_nodes();
+            let any = |rng: &mut Rng| (rng.below(3) > 0).then(|| rng.next() as u32);
+            workspaces
+                .workspace_selection()
+                .write_selection(tasty_model::ChildSelection {
+                    selected: any(&mut rng),
+                    previous_order: vec![rng.next() as u32],
+                });
+            for ws in nodes.workspaces {
+                ws.pane_selection().write_selection(any(&mut rng));
+            }
+            for pane in nodes.panes {
+                pane.tab_selection()
+                    .write_selection(tasty_model::ChildSelection {
+                        selected: any(&mut rng),
+                        previous_order: vec![],
+                    });
+            }
+            for tab in nodes.tabs {
+                tab.surface_selection().write_selection(any(&mut rng));
+            }
+            for node in nodes.splits {
+                node.hint()
+                    .write_selection(any(&mut rng).map(|v| v % 2 == 0));
+                written += 1;
+            }
+            assert_eq!(
+                live::core_canonical(&core),
+                before,
+                "seed {seed} batch {}",
+                batch.batch_id
+            );
+            let mut retired = Vec::new();
+            projection::apply(&mut core, &model, batch, &mut retired)
+                .unwrap_or_else(|error| panic!("seed {seed} batch {}: {error}", batch.batch_id));
+            crate::evolve(&mut model, batch).expect("evolve");
+        }
+        assert!(written > 0, "seed {seed}: some split hints were written");
+        assert_eq!(live::core_canonical(&core).digest(), base, "seed {seed}");
+    }
+}
