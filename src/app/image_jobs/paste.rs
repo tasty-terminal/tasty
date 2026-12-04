@@ -91,7 +91,7 @@ pub(crate) fn deliver(
         bytes.extend_from_slice(b"\x1b[201~");
     }
     terminal.send_bytes(&bytes);
-    // 받는 셸은 이 입력 뒤에 파일을 읽는다. 운영체제의 임시 폴더 정리 때까지 남긴다.
+    // 이유: 받는 셸은 이 입력 뒤에 파일을 읽는다. 언제 읽을지 알 수 없어 운영체제의 임시 폴더 정리 때까지 남긴다.
     drop(file.directory.keep());
     PasteDelivery::Delivered
 }

@@ -137,6 +137,8 @@ fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
             description: e.to_string(),
         };
         let parent = path.parent().expect("a checked path has a parent");
+        // 이유: 치운 항목을 담은 폴더는 시험이 끝날 때까지 살아 있어야 한다. 지운 항목의 부모(시험이 소유한
+        // 임시 폴더) 안에 생기므로 그 폴더가 drop될 때 함께 지워진다.
         let aside = tempfile::tempdir_in(parent).map_err(unknown)?.keep();
         let moved = aside.join("entry");
         std::fs::rename(path, &moved).map_err(unknown)?;
