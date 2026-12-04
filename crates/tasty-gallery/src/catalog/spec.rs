@@ -65,23 +65,32 @@ pub fn section(ui: &mut egui::Ui, theme: &Theme, title: &str) {
     ui.add_space(theme.spacing_sm.value());
 }
 
-/// 예제 제목과 사용 상황 설명을 그린다.
+/// 예제 제목과 사용 상황 설명을 그린다. 둘 다 본문 컬럼 폭에서 줄을 바꾼다. 앞선 넓은 예제가 늘린 가용 폭으로
+/// 줄을 바꾸면 좁은 창에서 설명이 창 오른쪽 밖으로 잘린다.
 pub fn spec(ui: &mut egui::Ui, theme: &Theme, title: &str, when: Option<&str>) {
     ui.add_space(theme.spacing_xl.value());
-    ui.label(
-        egui::RichText::new(title)
-            .size(theme.font_size_term_lg.value())
-            .strong()
-            .color(col(theme.text_primary())),
-    );
-    if let Some(w) = when {
-        ui.add_space(theme.spacing_xs.value());
-        ui.label(
-            egui::RichText::new(w)
-                .size(theme.font_size_body.value())
-                .color(col(theme.text_secondary())),
+    body_column(ui, |ui| {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(title)
+                    .size(theme.font_size_term_lg.value())
+                    .strong()
+                    .color(col(theme.text_primary())),
+            )
+            .wrap(),
         );
-    }
+        if let Some(w) = when {
+            ui.add_space(theme.spacing_xs.value());
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(w)
+                        .size(theme.font_size_body.value())
+                        .color(col(theme.text_secondary())),
+                )
+                .wrap(),
+            );
+        }
+    });
     ui.add_space(theme.spacing_md.value());
 }
 

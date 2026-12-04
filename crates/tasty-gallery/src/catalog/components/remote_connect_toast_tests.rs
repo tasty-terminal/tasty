@@ -161,6 +161,62 @@ fn the_when_keeps_the_closed_window_exception() {
     assert!(when.contains("closed or shows another View"), "{when}");
 }
 
+/// 호스트가 그리는 제목과 `when`이 가용 폭이 훨씬 넓어도 저장된 본문 열(좁은 창의 310) 안에서 줄을 바꾼다.
+#[test]
+fn the_host_title_and_when_wrap_inside_a_narrow_body_column() {
+    const BODY: f32 = 310.0;
+    let theme = tasty_themes::mocha_fallback();
+    let sp = spec();
+    let when = sp.when.expect("when");
+    let ctx = egui::Context::default();
+    crate::fonts::install(&ctx);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(4000.0, 4000.0),
+        )),
+        ..Default::default()
+    };
+    let mut left = 0.0;
+    let mut out = egui::FullOutput::default();
+    for _ in 0..2 {
+        out = ctx.run(input.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.data_mut(|d| d.insert_temp(crate::catalog::spec::body_column_width_id(), BODY));
+                left = ui.max_rect().left();
+                crate::catalog::spec::spec(ui, &theme, sp.title, sp.when);
+            });
+        });
+    }
+    let mut texts = Vec::new();
+    let mut stack: Vec<egui::Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
+    while let Some(shape) = stack.pop() {
+        match shape {
+            egui::Shape::Vec(v) => stack.extend(v),
+            egui::Shape::Text(t) => texts.push(t),
+            _ => {}
+        }
+    }
+    let when_galley = texts
+        .iter()
+        .find(|t| t.galley.text() == when)
+        .expect("when 글");
+    assert!(
+        when_galley.galley.rows.len() > 1,
+        "when 이 줄을 바꾸지 않았다"
+    );
+    assert!(texts.iter().any(|t| t.galley.text() == sp.title), "제목");
+    for t in &texts {
+        let right = t.visual_bounding_rect().right();
+        assert!(
+            right <= left + BODY + TOL,
+            "{:?} 의 오른쪽 {right} 이 본문 열 끝 {} 밖",
+            t.galley.text(),
+            left + BODY
+        );
+    }
+}
+
 /// 그린 결과: 펼친 도형(자른 사각형과 함께)과 본문 열 왼쪽 끝.
 struct Drawn {
     shapes: Vec<(egui::Shape, egui::Rect)>,
