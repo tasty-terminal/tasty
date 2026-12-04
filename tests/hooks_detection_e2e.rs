@@ -19,15 +19,13 @@ fn output_match_hook_fires_on_real_pty_output() {
     let sid = tasty.create_workspace("hook-output-match").surface_id;
     tasty.wait_for_shell(sid);
 
-    // PID와 프로세스 내 카운터로 임시 경로를 구별한다.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let marker = std::env::temp_dir().join(format!("tasty-outputmatch-{unique}.txt"));
-    std::fs::remove_file(&marker).ok();
+    // 표지 파일은 시험이 끝나면(단언 실패·panic 포함) 지워지는 폴더에 둔다. 폴더가 지워진 뒤 훅이
+    // 다시 돌아도 없는 폴더에는 파일을 만들지 못한다.
+    let markers = tempfile::Builder::new()
+        .prefix("tasty-outputmatch-")
+        .tempdir()
+        .unwrap();
+    let marker = markers.path().join("marker.txt");
 
     tasty.call(
         "hook.set",
@@ -42,8 +40,6 @@ fn output_match_hook_fires_on_real_pty_output() {
 
     let content = wait_file_content(&marker, Duration::from_secs(15));
     assert_eq!(content, "fired");
-
-    std::fs::remove_file(&marker).ok();
 }
 
 #[test]
@@ -53,14 +49,13 @@ fn idle_timeout_hook_fires_after_no_output() {
     let sid = tasty.create_workspace("hook-idle-timeout").surface_id;
     tasty.wait_for_shell(sid);
 
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let marker = std::env::temp_dir().join(format!("tasty-idletimeout-{unique}.txt"));
-    std::fs::remove_file(&marker).ok();
+    // 표지 파일은 시험이 끝나면(단언 실패·panic 포함) 지워지는 폴더에 둔다. 폴더가 지워진 뒤 훅이
+    // 다시 돌아도 없는 폴더에는 파일을 만들지 못한다.
+    let markers = tempfile::Builder::new()
+        .prefix("tasty-idletimeout-")
+        .tempdir()
+        .unwrap();
+    let marker = markers.path().join("marker.txt");
 
     tasty.call(
         "hook.set",
@@ -73,6 +68,4 @@ fn idle_timeout_hook_fires_after_no_output() {
 
     let content = wait_file_content(&marker, Duration::from_secs(15));
     assert_eq!(content, "idle-fired");
-
-    std::fs::remove_file(&marker).ok();
 }

@@ -402,18 +402,17 @@ struct HookEnvSetup {
     handlers_toml: String,
     hook_marker: std::path::PathBuf,
     dispatch_marker: std::path::PathBuf,
+    /// 두 표지 파일을 담는 폴더. 시험이 끝나면(단언 실패·panic 포함) 지워진다.
+    _markers: tempfile::TempDir,
 }
 
 fn hook_env_setup() -> HookEnvSetup {
-    // PID와 프로세스 내 카운터로 임시 경로를 구별한다.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let hook_marker = std::env::temp_dir().join(format!("tasty-hookenv-{unique}.txt"));
-    let dispatch_marker = std::env::temp_dir().join(format!("tasty-dispenv-{unique}.txt"));
+    let markers = tempfile::Builder::new()
+        .prefix("tasty-hookenv-")
+        .tempdir()
+        .unwrap();
+    let hook_marker = markers.path().join("hookenv.txt");
+    let dispatch_marker = markers.path().join("dispenv.txt");
 
     // cmd가 > 앞 숫자를 파일 디스크립터로 해석하지 않도록 공백을 넣고 출력의 끝 공백은 trim한다.
     let (hook_cmd, dispatch_shell, dispatch_flag, dispatch_line) = if cfg!(windows) {
@@ -468,6 +467,7 @@ args = ["{dispatch_flag}", '{dispatch_line}']
         handlers_toml,
         hook_marker,
         dispatch_marker,
+        _markers: markers,
     }
 }
 
@@ -495,19 +495,16 @@ fn hook_env_flow(inst: &WebhookInstance, setup: &HookEnvSetup) {
     assert_eq!(ack["accepted"].as_bool(), Some(true));
     let content = wait_file_content(dispatch_marker, Duration::from_secs(10));
     assert_eq!(content, "user/envdispatch/dispatch/tasty");
-
-    std::fs::remove_file(hook_marker).ok();
-    std::fs::remove_file(dispatch_marker).ok();
 }
 
-fn unique_home() -> std::path::PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    std::env::temp_dir().join(format!("tasty-wh-family-home-{unique}"))
+/// 아직 없는 홈 경로와 그 상위 임시 폴더. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+fn unique_home() -> (tempfile::TempDir, std::path::PathBuf) {
+    let owned = tempfile::Builder::new()
+        .prefix("tasty-wh-family-home-")
+        .tempdir()
+        .unwrap();
+    let home = owned.path().join("home");
+    (owned, home)
 }
 
 fn register_persistent(inst: &WebhookInstance, persistent: bool) -> String {
@@ -542,7 +539,7 @@ fn list_ids(inst: &WebhookInstance) -> Vec<String> {
 fn webhook_family() {
     // spawn 직전까지 예약을 유지하도록 PortLease 자체를 빌더에 넘긴다.
     let lease = webhook_common::free_port();
-    let home = unique_home();
+    let (_home_owned, home) = unique_home();
     let hook_env = hook_env_setup();
     let combined_handlers = format!(
         "{HOOK_HANDLERS_TOML}
@@ -621,6 +618,4 @@ fn webhook_family() {
             "temporary webhook path must be gone (404)"
         );
     }
-
-    let _ = std::fs::remove_dir_all(&home);
 }

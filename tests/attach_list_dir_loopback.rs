@@ -17,12 +17,11 @@ fn list_dir_request_round_trips_over_attach_channel() {
     let server = common::shared();
     let ws = server.create_workspace("list-dir-round-trip");
 
-    let dir = std::env::temp_dir().join(format!(
-        "tasty_list_dir_loopback_{}_{}",
-        std::process::id(),
-        server.pid()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tempfile::Builder::new()
+        .prefix("tasty_list_dir_loopback_")
+        .tempdir()
+        .unwrap();
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(dir.join("sub_folder")).unwrap();
     std::fs::write(dir.join("hello.txt"), b"hello world").unwrap();
 
@@ -59,8 +58,6 @@ fn list_dir_request_round_trips_over_attach_channel() {
         file["modified_unix"].as_u64().unwrap() > 0,
         "modified_unix should be a positive epoch: {file:?}"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

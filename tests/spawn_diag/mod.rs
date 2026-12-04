@@ -1519,11 +1519,15 @@ fn probe_hard_link_to_temp(cache_root: &std::path::Path) -> Result<(), String> {
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
     let probe = cache_root.join(format!(".probe-{unique}"));
-    let linked = std::env::temp_dir().join(format!("tasty-test-bundle-link-probe-{unique}"));
+    // 링크는 drop될 때 지워지는 임시 폴더 안에 건다(임시 홈과 같은 파일시스템이다).
+    let link_dir = tempfile::Builder::new()
+        .prefix("tasty-test-bundle-link-probe-")
+        .tempdir()
+        .map_err(|e| format!("탐침 폴더를 만들지 못했다: {e}"))?;
+    let linked = link_dir.path().join("probe");
     std::fs::write(&probe, b"probe").map_err(|e| format!("probe 쓰기 실패: {e}"))?;
     let result = std::fs::hard_link(&probe, &linked);
     // 정리 실패는 무시한다. 탐침은 PID와 카운터로 구별한다.
-    let _ = std::fs::remove_file(&linked);
     let _ = std::fs::remove_file(&probe);
     result.map_err(|e| {
         format!(

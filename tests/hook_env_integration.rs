@@ -13,15 +13,13 @@ use webhook_common::{WebhookInstance, free_port};
 
 #[test]
 fn shell_handlers_receive_tasty_hook_env() {
-    // 시계 해상도 대신 PID와 프로세스 내 카운터로 임시 경로를 구별한다.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let hook_marker = std::env::temp_dir().join(format!("tasty-hookenv-{unique}.txt"));
-    let dispatch_marker = std::env::temp_dir().join(format!("tasty-dispenv-{unique}.txt"));
+    // 표지 파일은 시험이 끝나면(단언 실패·panic 포함) 지워지는 폴더에 둔다.
+    let markers = tempfile::Builder::new()
+        .prefix("tasty-hookenv-")
+        .tempdir()
+        .unwrap();
+    let hook_marker = markers.path().join("hookenv.txt");
+    let dispatch_marker = markers.path().join("dispenv.txt");
 
     // cmd는 > 앞 숫자를 파일 디스크립터로 해석할 수 있어 공백을 넣고 결과의 끝 공백은 trim한다.
     let (hook_cmd, dispatch_shell, dispatch_flag, dispatch_line) = if cfg!(windows) {
@@ -97,7 +95,4 @@ args = ["{dispatch_flag}", '{dispatch_line}']
     assert_eq!(ack["accepted"].as_bool(), Some(true));
     let content = wait_file_content(&dispatch_marker, Duration::from_secs(10));
     assert_eq!(content, "user/envdispatch/dispatch/tasty");
-
-    std::fs::remove_file(&hook_marker).ok();
-    std::fs::remove_file(&dispatch_marker).ok();
 }

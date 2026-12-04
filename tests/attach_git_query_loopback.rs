@@ -48,26 +48,26 @@ fn git(dir: &std::path::Path, args: &[&str]) {
     );
 }
 
-fn make_test_repo(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "tasty_git_query_loopback_{tag}_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+/// 시험 저장소와 그 소유 객체. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+fn make_test_repo(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let owned = tempfile::Builder::new()
+        .prefix(&format!("tasty_git_query_loopback_{tag}_"))
+        .tempdir()
+        .unwrap();
+    let dir = owned.path().to_path_buf();
     git(&dir, &["init", "-q", "-b", "main"]);
     std::fs::write(dir.join("README.md"), b"hello\n").unwrap();
     git(&dir, &["add", "README.md"]);
     git(&dir, &["commit", "-q", "-m", "initial commit"]);
     std::fs::write(dir.join("untracked.txt"), b"scratch\n").unwrap();
-    dir
+    (owned, dir)
 }
 
 #[test]
 fn git_query_snapshot_matches_real_repo_over_attach_channel() {
     let server = common::shared();
     let ws = server.create_workspace("git-query-snapshot");
-    let repo = make_test_repo("snapshot");
+    let (_owned, repo) = make_test_repo("snapshot");
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
     write_control_frame(
@@ -109,15 +109,13 @@ fn git_query_snapshot_matches_real_repo_over_attach_channel() {
     );
     assert_eq!(status_entries[0]["status"], "untracked");
     assert_eq!(status_entries[0]["path"], "untracked.txt");
-
-    let _ = std::fs::remove_dir_all(&repo);
 }
 
 #[test]
 fn git_query_snapshot_reflects_new_commit_after_refresh() {
     let server = common::shared();
     let ws = server.create_workspace("git-query-refresh");
-    let repo = make_test_repo("refresh");
+    let (_owned, repo) = make_test_repo("refresh");
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
     write_control_frame(
@@ -158,15 +156,13 @@ fn git_query_snapshot_reflects_new_commit_after_refresh() {
     );
     assert_eq!(log_entries[0]["summary"], "second commit");
     assert_eq!(log_entries[1]["summary"], "initial commit");
-
-    let _ = std::fs::remove_dir_all(&repo);
 }
 
 #[test]
 fn git_query_diff_returns_hunks_for_modified_file() {
     let server = common::shared();
     let ws = server.create_workspace("git-query-diff");
-    let repo = make_test_repo("diff");
+    let (_owned, repo) = make_test_repo("diff");
     std::fs::write(repo.join("README.md"), b"hello\nworld\n").unwrap();
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
@@ -195,8 +191,6 @@ fn git_query_diff_returns_hunks_for_modified_file() {
             .any(|l| l["kind"] == "addition" && l["content"] == "world"),
         "expected an addition line for 'world': {lines:?}"
     );
-
-    let _ = std::fs::remove_dir_all(&repo);
 }
 
 #[test]
@@ -204,11 +198,11 @@ fn git_query_reports_error_for_non_repo_path() {
     let server = common::shared();
     let ws = server.create_workspace("git-query-nonrepo");
 
-    let non_repo = std::env::temp_dir().join(format!(
-        "tasty_git_query_loopback_nonrepo_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&non_repo);
+    let scratch = tempfile::Builder::new()
+        .prefix("tasty_git_query_loopback_nonrepo_")
+        .tempdir()
+        .unwrap();
+    let non_repo = scratch.path().to_path_buf();
     std::fs::create_dir_all(&non_repo).unwrap();
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
@@ -226,8 +220,6 @@ fn git_query_reports_error_for_non_repo_path() {
     let result = wait_for_git_query_result(&mut stream, 30);
     assert_eq!(result["ok"], false, "expected error reply: {result:?}");
     assert!(result["reason"].as_str().is_some_and(|r| !r.is_empty()));
-
-    let _ = std::fs::remove_dir_all(&non_repo);
 }
 
 #[test]

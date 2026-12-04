@@ -68,12 +68,11 @@ fn convert_forwards_client_cwd_to_explorer_root() {
     let server = common::shared();
     let ws = server.create_workspace("convert-client-cwd");
 
-    let dir = std::env::temp_dir().join(format!(
-        "tasty_convert_cwd_wire_{}_{}",
-        std::process::id(),
-        server.pid()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tempfile::Builder::new()
+        .prefix("tasty_convert_cwd_wire_")
+        .tempdir()
+        .unwrap();
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
@@ -84,8 +83,6 @@ fn convert_forwards_client_cwd_to_explorer_root() {
         dir.as_path(),
         "wire 로 온 cwd 가 explorer root 여야 한다 (relative fallback 금지)"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// inherit_cwd는 시작 설정이므로 미리 설정한 전용 인스턴스로 cwd 생략 동작을 확인한다.
@@ -97,12 +94,11 @@ fn convert_without_cwd_resolves_server_side_explorer_root() {
     let ws_id = workspaces.as_array().unwrap()[0]["id"].as_u64().unwrap();
     let surface_id = server.first_surface_id();
 
-    let dir = std::env::temp_dir().join(format!(
-        "tasty_convert_cwd_server_{}_{}",
-        std::process::id(),
-        server.pid()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tempfile::Builder::new()
+        .prefix("tasty_convert_cwd_server_")
+        .tempdir()
+        .unwrap();
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).unwrap();
     let expected = canonical(&dir);
 
@@ -121,6 +117,4 @@ fn convert_without_cwd_resolves_server_side_explorer_root() {
         expected,
         "서버가 대상 터미널의 PTY cwd 를 resolve 해 explorer root 로 써야 한다"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

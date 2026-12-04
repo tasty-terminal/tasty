@@ -324,28 +324,23 @@ fn wait_for_cwd(
     );
 }
 
-fn temp_dir(tag: &str, server_pid: u32) -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "tasty_cwd_push_{tag}_{}_{server_pid}_{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).expect("이전 실행의 잔여 디렉토리 정리");
-    }
-    std::fs::create_dir_all(&dir).unwrap();
+/// 시험 폴더와 그 소유 객체. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+fn temp_dir(tag: &str, server_pid: u32) -> (tempfile::TempDir, std::path::PathBuf) {
+    let owned = tempfile::Builder::new()
+        .prefix(&format!("tasty_cwd_push_{tag}_{server_pid}_"))
+        .tempdir()
+        .unwrap();
     // 서버가 보고한 cwd의 심볼릭 링크 해석과 맞추기 위해 경로를 정규화한다.
-    dir.canonicalize().unwrap()
+    let dir = owned.path().canonicalize().unwrap();
+    (owned, dir)
 }
 
 /// 첫 cwd는 workspace.create로 지정해야 생성 시점의 경로 전달도 검증된다. 나중의 cd로 대체하면 이 검증이 빠진다.
 #[test]
 fn server_pushes_the_occupied_terminal_cwd_and_follows_cd() {
     let server = common::shared();
-    let start_dir = temp_dir("start", server.pid());
-    let moved_dir = temp_dir("moved", server.pid());
+    let (_start_owned, start_dir) = temp_dir("start", server.pid());
+    let (_moved_owned, moved_dir) = temp_dir("moved", server.pid());
 
     let created = server.call(
         "workspace.create",
@@ -376,7 +371,4 @@ fn server_pushes_the_occupied_terminal_cwd_and_follows_cd() {
         &moved_dir.to_string_lossy(),
         Duration::from_secs(10),
     );
-
-    std::fs::remove_dir_all(&start_dir).expect("임시 디렉토리 정리");
-    std::fs::remove_dir_all(&moved_dir).expect("임시 디렉토리 정리");
 }
