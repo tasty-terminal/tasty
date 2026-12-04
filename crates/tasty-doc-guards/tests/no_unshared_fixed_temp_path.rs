@@ -22,7 +22,9 @@ const MIN_REASONED: usize = 4;
 /// 경로 조립의 수신자로 연결하지 못한 temp_dir 호출 수의 상한이다.
 /// 2026-09-06 측정은 4개였다. 읽기 전용 전달과 파일 밖에서의 경로 생성이 섞일 수 있어
 /// 늘면 위반으로 단정하지 않고 검토한다. 줄어든 것은 실패가 아니다. 수신자 추적 범위는 temp_path::path_building_lines에 있다.
-const UNPAIRED_RATCHET: usize = 4;
+/// 2026-12-04에 5개가 됐다. 늘어난 1개는 보조 채널 고아 소켓 회수가 임시 폴더를 나열만 하는 읽기 전용 자리다
+/// (crates/tasty-host-plugin/src/handle_channel/socket_file.rs의 `spawn_orphan_reclaim_once`).
+const UNPAIRED_RATCHET: usize = 5;
 
 /// 프로세스 ID는 있으나 같은 프로세스의 재호출을 구분할 성분·사유가 없는 경로 수다.
 /// 2026-09-08의 2b0176eef에서 38개였다. 프로세스별 한 번만 실행하거나 호출자가 서로 다른

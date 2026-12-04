@@ -248,9 +248,9 @@ const HANDLE_PENDING_WHAT: &str = "plugin aux handle channel pending map";
 pub struct HandleListener {
     endpoint: String,
     pending: Arc<Mutex<HashMap<String, mpsc::Sender<HandleStream>>>>,
-    /// Drop에서 socket file 정리하기 위한 path 보관. Windows에서는 사용하지 않는다.
+    /// bind한 socket file. drop될 때 지운다. Windows에서는 사용하지 않는다.
     #[cfg(unix)]
-    _socket_path: std::path::PathBuf,
+    _socket: socket_file::BoundSocket,
     _accept_thread: std::thread::JoinHandle<()>,
 }
 
@@ -273,8 +273,14 @@ impl HandleListener {
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let socket_path =
-            std::env::temp_dir().join(format!("tasty-handle-{pid}-{:x}-{seq}.sock", nanos as u64));
+        let socket_path = std::env::temp_dir().join(format!(
+            "{}{pid}-{:x}-{seq}{}",
+            socket_file::SOCKET_PREFIX,
+            nanos as u64,
+            socket_file::SOCKET_SUFFIX
+        ));
+        // 죽은 프로세스가 남긴 socket file은 별도 스레드가 치운다. 이 bind는 기다리지 않는다.
+        socket_file::spawn_orphan_reclaim_once();
 
         // stale 파일이 남아 있으면 unlink. 다음 bind를 위한 idempotent 정리.
         // NotFound는 정상 — 그 외 에러는 bind도 실패할 가능성이 높아 알린다.
@@ -289,6 +295,8 @@ impl HandleListener {
 
         let listener = UnixListener::bind(&socket_path)?;
         let endpoint = socket_path.to_string_lossy().into_owned();
+        // bind 직후 소유한다. 아래 수락 스레드 시작이 실패해 반환해도 socket file을 지운다.
+        let socket = socket_file::BoundSocket::new(socket_path);
 
         let pending: Arc<Mutex<HashMap<String, mpsc::Sender<HandleStream>>>> = Arc::default();
         let pending_clone = pending.clone();
@@ -308,7 +316,7 @@ impl HandleListener {
         Ok(Self {
             endpoint,
             pending,
-            _socket_path: socket_path,
+            _socket: socket,
             _accept_thread: accept_thread,
         })
     }
@@ -377,22 +385,6 @@ impl HandleListener {
     pub fn cancel_token(&self, token: &str) {
         if let Ok(mut p) = self.pending.lock() {
             p.remove(token);
-        }
-    }
-}
-
-#[cfg(unix)]
-impl Drop for HandleListener {
-    fn drop(&mut self) {
-        // 임시 socket 파일 정리. listener thread는 process exit과 함께 사라진다.
-        // NotFound는 race(테스트가 직접 정리한 경우 등)에서 정상.
-        if let Err(e) = std::fs::remove_file(&self._socket_path)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::trace!(
-                "handle socket {} drop unlink failed: {e}",
-                self._socket_path.display()
-            );
         }
     }
 }
@@ -837,6 +829,9 @@ mod unix_wire {
 
 #[cfg(windows)]
 mod windows;
+
+#[cfg(unix)]
+mod socket_file;
 
 #[cfg(all(test, unix))]
 #[path = "handle_channel/channel_tests.rs"]
