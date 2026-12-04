@@ -48,7 +48,7 @@ const LONG_PATH: &str =
     "/usr/local/share/fonts/NerdFonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
 const TOAST_LONG: &str = "/usr/local/…/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf";
 
-fn themes(theme: &Theme) -> [(&'static str, Theme); 2] {
+pub(crate) fn themes(theme: &Theme) -> [(&'static str, Theme); 2] {
     let with_zoom =
         |base: Theme| Theme::with_colors_and_zoom(base.to_colors(), base.is_light, theme.ui_zoom);
     [
@@ -784,7 +784,7 @@ fn toast_text(lang: &str, value: &str) -> String {
 }
 
 /// 시안 `MainCorner`: 메인 창 오른쪽 아래 모서리. surface 위 토스트 스택과 상태 바.
-fn main_corner(ui: &mut egui::Ui, th: &Theme, label: &str, cards: &[String]) {
+fn main_corner(ui: &mut egui::Ui, th: &Theme, label: &str, kind: ToastKind, cards: &[String]) {
     wrap_item(ui, |ui| {
         ui.push_id(label, |ui| {
             ui.vertical(|ui| {
@@ -812,14 +812,7 @@ fn main_corner(ui: &mut egui::Ui, th: &Theme, label: &str, cards: &[String]) {
                         ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                             ui.spacing_mut().item_spacing.y = th.spacing_sm.value();
                             for card in cards.iter().rev() {
-                                toast_card::draw_single_card(
-                                    ui,
-                                    th,
-                                    ToastKind::Warning,
-                                    card,
-                                    &[],
-                                    1.0,
-                                );
+                                toast_card::draw_single_card(ui, th, kind, card, &[], 1.0);
                             }
                         });
                     });
@@ -849,24 +842,50 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
     let [(_, mocha), (_, latte)] = themes(theme);
     stage_row(ui, theme, |ui| {
         let path = [toast_text("en", NOTES_TXT)];
-        main_corner(ui, &mocha, "Mocha · once, path", &path);
-        main_corner(ui, &latte, "Latte · once, path", &path);
+        main_corner(ui, &mocha, "Mocha · once, path", ToastKind::Warning, &path);
+        main_corner(ui, &latte, "Latte · once, path", ToastKind::Warning, &path);
         let long = [toast_text("en", TOAST_LONG)];
         let label = "long path, already shortened · no such file reads the same";
-        main_corner(ui, &mocha, &format!("Mocha · {label}"), &long);
-        main_corner(ui, &latte, &format!("Latte · {label}"), &long);
-        main_corner(ui, &mocha, "Mocha · ko", &[toast_text("ko", NOTES_TXT)]);
-        main_corner(ui, &latte, "Latte · ja", &[toast_text("ja", NOTES_TXT)]);
+        main_corner(
+            ui,
+            &mocha,
+            &format!("Mocha · {label}"),
+            ToastKind::Warning,
+            &long,
+        );
+        main_corner(
+            ui,
+            &latte,
+            &format!("Latte · {label}"),
+            ToastKind::Warning,
+            &long,
+        );
+        main_corner(
+            ui,
+            &mocha,
+            "Mocha · ko",
+            ToastKind::Warning,
+            &[toast_text("ko", NOTES_TXT)],
+        );
+        main_corner(
+            ui,
+            &latte,
+            "Latte · ja",
+            ToastKind::Warning,
+            &[toast_text("ja", NOTES_TXT)],
+        );
         main_corner(
             ui,
             &mocha,
             "Mocha · two different values, newest at the bottom",
+            ToastKind::Warning,
             &[toast_text("en", NOTES_TXT), toast_text("en", REMOVED_FILE)],
         );
         main_corner(
             ui,
             &latte,
             "Latte · beside the language pack font notice",
+            ToastKind::Warning,
             &[
                 crate::i18n::t_fmt("i18n.warn.font_unresolved", "Noto Sans KR"),
                 toast_text("en", NOTES_TXT),
