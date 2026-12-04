@@ -135,7 +135,7 @@ impl PopupManager {
             .popups
             .iter()
             .filter(|p| p.open)
-            .filter_map(|p| p.parent.and_then(super::focus::PopupNode::host))
+            .filter_map(|p| self.parent_of(p).and_then(super::focus::PopupNode::host))
             .collect();
         let mut occluders = self.cover_occluders(open_indices, draw_ctx, screen_rect);
         occluders.extend(self.pointer_boxes(ctx, open_indices, draw_ctx, screen_rect));

@@ -59,7 +59,7 @@ fn a_child_takes_the_scope_of_its_parent() {
     let child = open_child(&mut mgr, parent, PopupScope::Window);
     assert_eq!(mgr.instance(child).unwrap().scope, PopupScope::Surface(3));
     assert_eq!(
-        mgr.instance(child).unwrap().parent,
+        mgr.parent_of(mgr.instance(child).unwrap()),
         Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent))
     );
 }
@@ -102,4 +102,26 @@ fn an_outside_click_closes_the_child_but_keeps_its_parent() {
         .map(|c| (c.instance, c.reason))
         .collect();
     assert_eq!(closed, [(parent, PopupCloseReason::OutsideClick)]);
+}
+
+#[test]
+fn popup_node_keys_follow_moves_and_expire_on_close() {
+    let mut mgr = PopupManager::new();
+    mgr.register(PopupState::new(
+        PARENT_ID,
+        "test",
+        egui::vec2(100.0, 80.0),
+        PopupScope::Window,
+    ));
+    assert!(mgr.get_mut(PARENT_ID).unwrap().key.is_none());
+    let id = mgr.open(PARENT_ID, PopupScope::Window).unwrap();
+    let key = mgr.instance(id).unwrap().key.as_ref().unwrap().get();
+    assert_eq!(mgr.open(PARENT_ID, PopupScope::Pane(7)), Some(id));
+    assert_eq!(mgr.instance(id).unwrap().key.as_ref().unwrap().get(), key);
+
+    mgr.close_instance(id, PopupCloseReason::Command);
+    assert!(!mgr.node_instances.contains_key(&key));
+    assert!(mgr.get_mut(PARENT_ID).unwrap().key.is_none());
+    let next = mgr.open(PARENT_ID, PopupScope::Window).unwrap();
+    assert_ne!(mgr.instance(next).unwrap().key.as_ref().unwrap().get(), key);
 }

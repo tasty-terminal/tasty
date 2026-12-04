@@ -7,14 +7,14 @@ pub(crate) use super::draw::COVER_BLOCK;
 /// 팝업 노드 하나. 창의 포커스 위치와 창이 입력 시점에 묶은 키 주인이 이 값이다. host 팝업은 인스턴스,
 /// plugin 팝업은 plugin 매니저의 instance id 다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PopupNode {
-    Host(PopupInstanceId),
+pub(crate) enum PopupNode<H = PopupInstanceId> {
+    Host(H),
     /// plugin 팝업 instance id.
     Plugin(u64),
 }
 
-impl PopupNode {
-    pub(crate) fn host(self) -> Option<PopupInstanceId> {
+impl<H> PopupNode<H> {
+    pub(crate) fn host(self) -> Option<H> {
         match self {
             Self::Host(id) => Some(id),
             Self::Plugin(_) => None,

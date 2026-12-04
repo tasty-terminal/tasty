@@ -432,7 +432,7 @@ impl PopupManager {
         let mut order: Vec<usize> = open_indices.to_vec();
         order.sort_by_key(|&i| self.popups[i].instance);
         for i in order {
-            let parent = match self.popups[i].parent {
+            let parent = match self.parent_of(&self.popups[i]) {
                 Some(PopupNode::Host(p)) => self.instance(p).filter(|p| p.open).map(|p| p.display),
                 Some(PopupNode::Plugin(pid)) => self.plugin_parents.displays.get(&pid).copied(),
                 None => None,
@@ -465,19 +465,21 @@ impl PopupManager {
             {
                 continue;
             }
-            let mut parent = popup.parent;
+            let mut parent = self.parent_of(popup);
             while let Some(node) = parent {
                 match node {
                     PopupNode::Host(id) => {
-                        let Some(ancestor) = self.instance_mut(id) else {
+                        let Some(ancestor) = self.instance(id) else {
                             break;
                         };
                         if ancestor.collapsed_frame().is_some() {
-                            ancestor.passive = false;
+                            if let Some(button) = self.instance_mut(id) {
+                                button.passive = false;
+                            }
                             self.set_focus(Some(node));
                             break;
                         }
-                        parent = ancestor.parent;
+                        parent = self.parent_of(ancestor);
                     }
                     PopupNode::Plugin(_) => {
                         self.set_focus(Some(node));
@@ -544,7 +546,7 @@ impl PopupManager {
         let mut root = iid;
         while let Some(parent) = self
             .instance(root)
-            .and_then(|p| p.parent.and_then(PopupNode::host))
+            .and_then(|p| self.parent_of(p).and_then(PopupNode::host))
             .filter(|&p| self.instance(p).is_some_and(|p| p.open && p.expanded()))
         {
             root = parent;
@@ -574,7 +576,7 @@ impl PopupManager {
                     }
                     at = self
                         .instance(cur)
-                        .and_then(|q| q.parent.and_then(PopupNode::host));
+                        .and_then(|q| self.parent_of(q).and_then(PopupNode::host));
                 }
                 false
             })

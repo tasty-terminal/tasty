@@ -344,7 +344,8 @@ pub struct PopupState {
     /// 같은 선언으로 인스턴스를 몇 개 여는지.
     instances: PopupInstances,
     /// 이 인스턴스를 연 부모 팝업. 부모가 닫히면 함께 닫힌다.
-    pub(crate) parent: Option<focus::PopupNode>,
+    pub(crate) parent: Option<focus::PopupNode<tasty_model::NodeKey>>,
+    key: Option<tasty_model::OwnedNodeKey>,
     /// 인스턴스 데이터. 닫으면 비운다.
     pub payload: PopupPayload,
     /// Title text displayed in the title bar.
@@ -595,6 +596,7 @@ impl PopupState {
             instance: PopupInstanceId::NONE,
             instances: PopupInstances::Single,
             parent: None,
+            key: None,
             payload: PopupPayload::None,
             title: title.into(),
             open: false,
@@ -724,7 +726,8 @@ impl PopupState {
             id: self.id,
             instance: self.instance,
             instances: self.instances,
-            parent: self.parent,
+            parent: None,
+            key: None,
             title: self.title.clone(),
             open: self.open,
             scope_visible: self.scope_visible,
@@ -770,6 +773,7 @@ impl PopupState {
         self.size_user_overridden = false;
         self.instance = PopupInstanceId::NONE;
         self.parent = None;
+        self.key = None;
         self.payload = PopupPayload::None;
         self.look = self.declared_look;
         self.display = display::PopupDisplay::Fits;
@@ -908,6 +912,7 @@ impl PopupState {
 ///
 /// 열린 인스턴스만 z 순서로 보관한다. 선언의 마지막 인스턴스가 닫히면 그 위치와 크기를 다음 열기에 쓴다.
 pub struct PopupManager {
+    node_instances: std::collections::HashMap<tasty_model::NodeKey, PopupInstanceId>,
     /// 열린 인스턴스가 없는 선언의 다음 열기 상태.
     registered: std::collections::HashMap<PopupId, PopupState>,
     /// z 순서(마지막이 맨 위).
@@ -944,6 +949,7 @@ pub struct PopupManager {
 impl PopupManager {
     pub fn new() -> Self {
         Self {
+            node_instances: Default::default(),
             registered: Default::default(),
             popups: Vec::new(),
             closed_queue: Vec::new(),
@@ -1016,6 +1022,9 @@ impl PopupManager {
         };
         if !popup.open {
             popup.instance = PopupInstanceId::next();
+            let key = tasty_model::OwnedNodeKey::allocate();
+            self.node_instances.insert(key.get(), popup.instance);
+            popup.key = Some(key);
             popup.open = true;
         }
         popup.scope = scope;
@@ -1074,6 +1083,14 @@ impl PopupManager {
     ) -> Option<PopupInstanceId> {
         use crate::intent::PopupPlacement;
         let focused = self.request_takes_focus(request, by_user);
+        let parent = match request.parent {
+            Some(focus::PopupNode::Host(id)) => self
+                .instance(id)
+                .and_then(|p| p.key.as_ref())
+                .map(|key| focus::PopupNode::Host(key.get())),
+            Some(focus::PopupNode::Plugin(id)) => Some(focus::PopupNode::Plugin(id)),
+            None => None,
+        };
         let p = self.open_slot(request.id, self.request_scope(request))?;
         match request.placement {
             PopupPlacement::Keep => {}
@@ -1090,7 +1107,7 @@ impl PopupManager {
         if !by_user {
             p.passive = true;
         }
-        p.parent = request.parent;
+        p.parent = parent;
         p.payload = request.payload.take();
         if let Some(covers) = request.covers_scope {
             p.look = p.declared_look.covering(covers);
@@ -1196,7 +1213,11 @@ impl PopupManager {
             scope: p.scope.clone(),
             payload: std::mem::take(&mut p.payload),
         };
-        let parent = p.parent;
+        let parent = Self::resolve_popup_parent(&self.node_instances, p.parent);
+        let key = p.key.take().map(|k| k.get());
+        if let Some(key) = key {
+            self.node_instances.remove(&key);
+        }
         p.reset_closed();
         let id = closed.id;
         let iid = closed.instance;
@@ -1212,7 +1233,7 @@ impl PopupManager {
         let children: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|q| q.open && q.parent == Some(focus::PopupNode::Host(iid)))
+            .filter(|q| q.open && key.is_some_and(|k| q.parent == Some(focus::PopupNode::Host(k))))
             .map(|q| q.instance)
             .collect();
         for child in children {
@@ -1230,6 +1251,20 @@ impl PopupManager {
         if let Some(i) = self.index_of(iid) {
             self.close_at(i, reason, record);
         }
+    }
+
+    fn resolve_popup_parent(
+        instances: &std::collections::HashMap<tasty_model::NodeKey, PopupInstanceId>,
+        parent: Option<focus::PopupNode<tasty_model::NodeKey>>,
+    ) -> Option<focus::PopupNode> {
+        match parent? {
+            focus::PopupNode::Host(key) => instances.get(&key).copied().map(focus::PopupNode::Host),
+            focus::PopupNode::Plugin(id) => Some(focus::PopupNode::Plugin(id)),
+        }
+    }
+
+    fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
+        Self::resolve_popup_parent(&self.node_instances, popup.parent)
     }
 
     fn index_of(&self, iid: PopupInstanceId) -> Option<usize> {
@@ -1547,6 +1582,7 @@ mod tests {
             .find(|(_, focused)| *focused)
             .map(|(p, _)| focus::PopupNode::Host(p.instance));
         PopupManager {
+            node_instances: Default::default(),
             registered: Default::default(),
             popups: entries.into_iter().map(|(p, _)| p).collect(),
             closed_queue: Vec::new(),
@@ -1835,8 +1871,8 @@ mod tests {
         ));
         let parent = mgr.open(DUMMY_ID, PopupScope::Window).unwrap();
         let child = mgr.open(CHILD, PopupScope::Window).unwrap();
-        mgr.instance_mut(child).unwrap().parent =
-            Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
+        let key = mgr.instance(parent).unwrap().key.as_ref().unwrap().get();
+        mgr.instance_mut(child).unwrap().parent = Some(focus::PopupNode::Host(key));
         mgr.close_instance(parent, PopupCloseReason::OutsideClick);
         assert!(!mgr.is_open(CHILD));
         let closed = mgr.take_closed_queue();
