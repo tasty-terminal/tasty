@@ -113,15 +113,44 @@ fn popup_node_keys_follow_moves_and_expire_on_close() {
         egui::vec2(100.0, 80.0),
         PopupScope::Window,
     ));
-    assert!(mgr.get_mut(PARENT_ID).unwrap().key.is_none());
+    assert!(mgr.get_mut(PARENT_ID).unwrap().node_key().is_none());
     let id = mgr.open(PARENT_ID, PopupScope::Window).unwrap();
-    let key = mgr.instance(id).unwrap().key.as_ref().unwrap().get();
+    let key = mgr.instance(id).unwrap().node_key().unwrap();
     assert_eq!(mgr.open(PARENT_ID, PopupScope::Pane(7)), Some(id));
-    assert_eq!(mgr.instance(id).unwrap().key.as_ref().unwrap().get(), key);
+    assert_eq!(mgr.instance(id).unwrap().node_key().unwrap(), key);
 
     mgr.close_instance(id, PopupCloseReason::Command);
-    assert!(!mgr.node_instances.contains_key(&key));
-    assert!(mgr.get_mut(PARENT_ID).unwrap().key.is_none());
+    assert!(!mgr.lifetimes.borrow().instances.contains_key(&key));
+    assert!(mgr.get_mut(PARENT_ID).unwrap().node_key().is_none());
     let next = mgr.open(PARENT_ID, PopupScope::Window).unwrap();
-    assert_ne!(mgr.instance(next).unwrap().key.as_ref().unwrap().get(), key);
+    assert_ne!(mgr.instance(next).unwrap().node_key().unwrap(), key);
+}
+
+#[test]
+fn dropping_a_live_slot_delivers_its_payload_and_releases_the_key() {
+    let mut mgr = manager();
+    let parent = mgr.open(PARENT_ID, PopupScope::Window).unwrap();
+    let child = open_child(&mut mgr, parent, PopupScope::Window);
+    let index = mgr.index_of(child).unwrap();
+    let mut slot = mgr.popups.remove(index);
+    let key = slot.node_key().unwrap();
+    slot.payload = PopupPayload::ExplorerConflict { surface_id: 7 };
+    drop(slot);
+
+    let mut closed = mgr.take_closed_queue();
+    assert_eq!(closed.len(), 1);
+    let child_record = closed.pop().unwrap();
+    assert_eq!(child_record.instance, child);
+    assert_eq!(child_record.reason, PopupCloseReason::ParentClosed);
+    assert!(matches!(
+        child_record.payload,
+        PopupPayload::ExplorerConflict { surface_id: 7 }
+    ));
+    assert!(!mgr.lifetimes.borrow().instances.contains_key(&key));
+
+    drop(mgr.popups.pop().unwrap());
+    let closed = mgr.take_closed_queue();
+    assert_eq!(closed.len(), 1);
+    assert_eq!(closed[0].instance, parent);
+    assert_eq!(closed[0].reason, PopupCloseReason::TargetGone);
 }

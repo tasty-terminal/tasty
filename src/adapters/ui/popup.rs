@@ -2,6 +2,7 @@ pub(crate) mod approval;
 mod arrange;
 pub(crate) mod body_keys;
 mod child_popup_ids;
+mod close_ticket;
 pub(crate) mod command_palette;
 pub(crate) mod confirm_close_remote;
 pub(crate) mod confirm_delete_category;
@@ -67,6 +68,7 @@ pub(crate) use child_popup_ids::{child_popup_open, report_child_popup_id};
 pub use view_local::drawn_by_view;
 
 use crate::state::MainViewState;
+use close_ticket::{CloseTicket, PopupLifetimes};
 use tasty_type_geometry::length::LogicalPx;
 
 // 새 팝업은 popup::defs의 all_defs()에 등록한다.
@@ -345,7 +347,7 @@ pub struct PopupState {
     instances: PopupInstances,
     /// 이 인스턴스를 연 부모 팝업. 부모가 닫히면 함께 닫힌다.
     pub(crate) parent: Option<focus::PopupNode<tasty_model::NodeKey>>,
-    key: Option<tasty_model::OwnedNodeKey>,
+    ticket: Option<CloseTicket>,
     /// 인스턴스 데이터. 닫으면 비운다.
     pub payload: PopupPayload,
     /// Title text displayed in the title bar.
@@ -596,7 +598,7 @@ impl PopupState {
             instance: PopupInstanceId::NONE,
             instances: PopupInstances::Single,
             parent: None,
-            key: None,
+            ticket: None,
             payload: PopupPayload::None,
             title: title.into(),
             open: false,
@@ -727,7 +729,7 @@ impl PopupState {
             instance: self.instance,
             instances: self.instances,
             parent: None,
-            key: None,
+            ticket: None,
             title: self.title.clone(),
             open: self.open,
             scope_visible: self.scope_visible,
@@ -773,7 +775,7 @@ impl PopupState {
         self.size_user_overridden = false;
         self.instance = PopupInstanceId::NONE;
         self.parent = None;
-        self.key = None;
+        debug_assert!(self.ticket.is_none());
         self.payload = PopupPayload::None;
         self.look = self.declared_look;
         self.display = display::PopupDisplay::Fits;
@@ -912,14 +914,12 @@ impl PopupState {
 ///
 /// 열린 인스턴스만 z 순서로 보관한다. 선언의 마지막 인스턴스가 닫히면 그 위치와 크기를 다음 열기에 쓴다.
 pub struct PopupManager {
-    node_instances: std::collections::HashMap<tasty_model::NodeKey, PopupInstanceId>,
+    // Drop the queue before discarding the View and its remaining popups.
+    lifetimes: std::rc::Rc<std::cell::RefCell<PopupLifetimes>>,
     /// 열린 인스턴스가 없는 선언의 다음 열기 상태.
     registered: std::collections::HashMap<PopupId, PopupState>,
     /// z 순서(마지막이 맨 위).
     popups: Vec<PopupState>,
-    /// 실제로 닫힌(그 직전엔 열려 있던) 인스턴스 대기열.
-    /// `on_close` 훅 drain 이 프레임당 1회 `take_closed_queue()` 로 비운다.
-    closed_queue: Vec<ClosedPopup>,
     /// 상태 술어로 연 팝업과 그때의 범위. 술어 값이 바뀔 때만 열고 닫는다.
     driven: Vec<(PopupId, open_when::DrivenOpen)>,
     /// 안내 열의 자리. 호출자가 프레임마다 정한다.
@@ -949,10 +949,9 @@ pub struct PopupManager {
 impl PopupManager {
     pub fn new() -> Self {
         Self {
-            node_instances: Default::default(),
+            lifetimes: Default::default(),
             registered: Default::default(),
             popups: Vec::new(),
-            closed_queue: Vec::new(),
             driven: Vec::new(),
             notice_column: None,
             plugin_parents: Default::default(),
@@ -1022,9 +1021,7 @@ impl PopupManager {
         };
         if !popup.open {
             popup.instance = PopupInstanceId::next();
-            let key = tasty_model::OwnedNodeKey::allocate();
-            self.node_instances.insert(key.get(), popup.instance);
-            popup.key = Some(key);
+            popup.ticket = Some(CloseTicket::open(&self.lifetimes, popup.instance));
             popup.open = true;
         }
         popup.scope = scope;
@@ -1086,8 +1083,8 @@ impl PopupManager {
         let parent = match request.parent {
             Some(focus::PopupNode::Host(id)) => self
                 .instance(id)
-                .and_then(|p| p.key.as_ref())
-                .map(|key| focus::PopupNode::Host(key.get())),
+                .and_then(PopupState::node_key)
+                .map(focus::PopupNode::Host),
             Some(focus::PopupNode::Plugin(id)) => Some(focus::PopupNode::Plugin(id)),
             None => None,
         };
@@ -1206,25 +1203,17 @@ impl PopupManager {
         if !p.open {
             return;
         }
-        let closed = ClosedPopup {
-            id: p.id,
-            instance: p.instance,
-            reason,
-            scope: p.scope.clone(),
-            payload: std::mem::take(&mut p.payload),
-        };
-        let parent = Self::resolve_popup_parent(&self.node_instances, p.parent);
-        let key = p.key.take().map(|k| k.get());
-        if let Some(key) = key {
-            self.node_instances.remove(&key);
-        }
+        let closed = p.take_close_record(reason);
+        let parent = Self::resolve_popup_parent(&self.lifetimes.borrow().instances, p.parent);
+        let key = p.node_key();
+        drop(p.ticket.take());
         p.reset_closed();
         let id = closed.id;
         let iid = closed.instance;
         let child_layers = self.child_layers.remove(&iid).unwrap_or_default();
         self.closed_this_pass.push((id, iid, child_layers));
         if record {
-            self.closed_queue.push(closed);
+            self.lifetimes.borrow_mut().closed.push(closed);
         }
         let closed_slot = self.popups.remove(i);
         if !self.popups.iter().any(|popup| popup.id == id) {
@@ -1264,7 +1253,7 @@ impl PopupManager {
     }
 
     fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
-        Self::resolve_popup_parent(&self.node_instances, popup.parent)
+        Self::resolve_popup_parent(&self.lifetimes.borrow().instances, popup.parent)
     }
 
     fn index_of(&self, iid: PopupInstanceId) -> Option<usize> {
@@ -1314,12 +1303,14 @@ impl PopupManager {
 
     /// 닫힌 인스턴스 목록을 꺼내 비운다. 호출부가 훅을 실행하며 다른 팝업도 닫을 수 있다.
     pub fn take_closed_queue(&mut self) -> Vec<ClosedPopup> {
-        std::mem::take(&mut self.closed_queue)
+        std::mem::take(&mut self.lifetimes.borrow_mut().closed)
     }
 
     /// 닫혔지만 닫기 훅이 아직 처리하지 않은 인스턴스 중 `id`·`scope` 가 같은 것이 있는지.
     pub fn is_closing_in(&self, id: PopupId, scope: &PopupScope) -> bool {
-        self.closed_queue
+        self.lifetimes
+            .borrow()
+            .closed
             .iter()
             .any(|c| c.id == id && c.scope == *scope)
     }
@@ -1582,10 +1573,9 @@ mod tests {
             .find(|(_, focused)| *focused)
             .map(|(p, _)| focus::PopupNode::Host(p.instance));
         PopupManager {
-            node_instances: Default::default(),
+            lifetimes: Default::default(),
             registered: Default::default(),
             popups: entries.into_iter().map(|(p, _)| p).collect(),
-            closed_queue: Vec::new(),
             driven: Vec::new(),
             notice_column: None,
             plugin_parents: Default::default(),
@@ -1871,7 +1861,7 @@ mod tests {
         ));
         let parent = mgr.open(DUMMY_ID, PopupScope::Window).unwrap();
         let child = mgr.open(CHILD, PopupScope::Window).unwrap();
-        let key = mgr.instance(parent).unwrap().key.as_ref().unwrap().get();
+        let key = mgr.instance(parent).unwrap().node_key().unwrap();
         mgr.instance_mut(child).unwrap().parent = Some(focus::PopupNode::Host(key));
         mgr.close_instance(parent, PopupCloseReason::OutsideClick);
         assert!(!mgr.is_open(CHILD));
