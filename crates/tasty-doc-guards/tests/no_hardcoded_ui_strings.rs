@@ -8,6 +8,8 @@
 //! - N/F/E: 네이티브 메뉴, unwrap_or 폴백, 출력 매크로에서 문장·대문자 시작 영단어·CJK를 찾는다.
 //!   소문자 한 단어는 식별자일 수 있어 허용하지만 실제 화면에 표시한다면 번역해야 한다.
 //! - P: PushNotification의 title 리터럴을 찾는다.
+//! - P2: 알림·승인 요청을 만드는 함수와 그 함수가 부르는 같은 파일 함수에서 `format!` 첫 인자의 CJK를 찾는다
+//!   (범위와 못 잡는 것은 `find_notice_format_literals`).
 //! - C: tasty-cli의 clap 도움말 주석과 about/help 속성에서 CJK를 찾는다. 영어 도움말은 허용한다.
 //!
 //! 키 이름·언어 이름·폰트 예시·단위·제품명 등은 허용 토큰으로 둔다.
@@ -426,6 +428,356 @@ fn find_notification_title(lines: &[&str], idx: usize) -> Option<String> {
     None
 }
 
+/// P2 — 알림·승인 요청을 만드는 함수가 문구를 `format!`으로 조립하면 첫 인자 리터럴의 CJK를 찾는다.
+/// 범위는 `PushNotification {` / `ApprovalRequest {` 생성식이 든 함수의 시작부터 그 생성식 끝까지와,
+/// 그 범위가 이름으로 부르는 같은 파일 함수의 본문이다. 구조체 패턴은 생성식이 아니다. 제품 함수 안의
+/// 테스트 영역(`#[cfg(test)]` 문·블록)에 든 호출과 `format!` 은 범위에 넣지 않는다.
+/// 돌려주는 것은 (보고, 범위로 잡힌 함수 수)이고, 판독할 수 없는 match 는 보고 한 줄로 알린다.
+/// 못 잡는 것: 다른 파일에서 만든 문자열, 두 단계 이상 건너 부르는 함수의 문자열, 영어 하드코딩(판정은
+/// CJK만), 클로저·함수 인자 자리의 구조체 패턴(생성식으로 본다).
+fn find_notice_format_literals(contents: &str) -> (Vec<(usize, String)>, usize) {
+    let src = tasty_doc_guards::match_arms::Source::new(contents);
+    let literals = tasty_doc_guards::source_text::mask_comments_aligned(contents);
+    let tests = test_item_spans(&src.code, &literals);
+    let in_test = |pos: usize| tests.iter().any(|r| r.contains(&pos));
+    let fns: Vec<FnSpan> = fn_spans(&src.code)
+        .into_iter()
+        .filter(|f| !in_test(f.open))
+        .collect();
+    let mut out = Vec::new();
+    let mut scopes: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut scoped_fns = BTreeSet::new();
+    for at in notice_constructions(&src, &fns, &in_test, &mut out) {
+        let Some(base) = enclosing(&fns, at) else {
+            continue;
+        };
+        let Some(end) = struct_literal_end(&src.code, at) else {
+            continue;
+        };
+        scoped_fns.insert(base.open);
+        let scope = base.open..end;
+        for callee in called_fns(&src.code, &scope, &fns, &in_test) {
+            scoped_fns.insert(callee.open);
+            scopes.push(callee.open..callee.close);
+        }
+        scopes.push(scope);
+    }
+    let mut starts = BTreeSet::new();
+    for scope in &scopes {
+        for lit in format_first_literals(&src.code, &literals, scope, &in_test) {
+            let text = &contents[lit.clone()];
+            if has_cjk(text) && starts.insert(lit.start) {
+                out.push((src.line_of(lit.start), format!("notice format! {text:?}")));
+            }
+        }
+    }
+    (out, scoped_fns.len())
+}
+
+/// 본문이 있는 fn 하나 — 본문 `{` 와 짝 `}` 의 바이트 위치.
+struct FnSpan {
+    open: usize,
+    close: usize,
+    name: String,
+}
+
+const NOTICE_STRUCTS: &[&str] = &["PushNotification", "ApprovalRequest"];
+
+/// P2 범위로 잡히는 함수 수의 하한. 판독이 죽어 0이 되는 것을 막는다.
+/// 실제로 줄었다면 생성식 자리를 대조해 하한을 고친다.
+const MIN_NOTICE_FNS: usize = 12;
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// `code` 에서 낱말 `word` 가 나오는 자리(앞뒤가 식별자 글자가 아닌 곳).
+fn word_positions(code: &str, word: &str) -> Vec<usize> {
+    let bytes = code.as_bytes();
+    code.match_indices(word)
+        .map(|(at, _)| at)
+        .filter(|&at| {
+            let before = at.checked_sub(1).map(|i| bytes[i]);
+            let after = bytes.get(at + word.len()).copied();
+            !before.is_some_and(is_ident_byte) && !after.is_some_and(is_ident_byte)
+        })
+        .collect()
+}
+
+/// `(`·`[`·`{` 하나와 짝이 되는 닫는 구분자의 위치. 마스킹 사본에서만 부른다.
+fn matching_delim(code: &str, open: usize) -> Option<usize> {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    for (i, &b) in bytes.iter().enumerate().skip(open) {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `from` 뒤에서 괄호·대괄호 밖의 첫 `{` 블록. `;` 가 먼저 오면 `(None, ;위치)`.
+fn item_block_after(code: &str, from: usize) -> (Option<(usize, usize)>, Option<usize>) {
+    let bytes = code.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => return (matching_delim(code, i).map(|end| (i, end)), None),
+            b'(' | b'[' => match matching_delim(code, i) {
+                Some(end) => i = end + 1,
+                None => return (None, None),
+            },
+            b';' => return (None, Some(i)),
+            _ => i += 1,
+        }
+    }
+    (None, None)
+}
+
+fn fn_spans(code: &str) -> Vec<FnSpan> {
+    let mut out = Vec::new();
+    for kw in word_positions(code, "fn") {
+        let rest = &code[kw + 2..];
+        let name: String = rest
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            continue; // `fn(u32) -> u32` 같은 타입 자리.
+        }
+        if let (Some((open, close)), _) = item_block_after(code, kw + 2) {
+            out.push(FnSpan { open, close, name });
+        }
+    }
+    out
+}
+
+/// 위치를 품은 가장 안쪽 fn.
+fn enclosing(fns: &[FnSpan], pos: usize) -> Option<&FnSpan> {
+    fns.iter()
+        .filter(|f| f.open < pos && pos < f.close)
+        .min_by_key(|f| f.close - f.open)
+}
+
+/// 테스트 영역 — `test` 를 함의하는 `#[cfg(..)]` 속성(여러 줄 포함)이나 `#[test]` 가 붙은 항목 전체.
+/// 항목 끝은 속성 뒤 괄호 밖의 첫 `{` 블록 끝, 없이 `;` 가 먼저 오면 그 `;` 다.
+/// 파일 머리의 `#![cfg(test)]` 는 파일 전체다.
+fn test_item_spans(code: &str, literals: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    for (at, _) in code.match_indices("#[").chain(code.match_indices("#![")) {
+        let open = at + code[at..].find('[').unwrap_or(0);
+        let Some(close) = matching_delim(code, open) else {
+            continue;
+        };
+        if !attribute_means_test(&literals[open + 1..close]) {
+            continue;
+        }
+        if code[at..].starts_with("#![") {
+            out.push(0..code.len());
+            continue;
+        }
+        let end = match item_block_after(code, close + 1) {
+            (Some((_, end)), _) => end,
+            (None, Some(semi)) => semi,
+            (None, None) => continue,
+        };
+        out.push(at..end + 1);
+    }
+    out
+}
+
+fn attribute_means_test(attr: &str) -> bool {
+    let attr = attr.trim();
+    if attr == "test" {
+        return true;
+    }
+    attr.strip_prefix("cfg")
+        .map(str::trim_start)
+        .and_then(|rest| rest.strip_prefix('('))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .is_some_and(|pred| cfg_span::implies(pred, "test"))
+}
+
+/// 생성식 후보 — 낱말 뒤 공백 다음이 `{` 이고, 테스트 영역과 패턴 구간 밖인 자리.
+/// 후보를 품은 match 블록을 읽지 못하면 그 자리를 보고 줄로 남긴다(조용히 빠지지 않게).
+fn notice_constructions(
+    src: &tasty_doc_guards::match_arms::Source<'_>,
+    fns: &[FnSpan],
+    in_test: &dyn Fn(usize) -> bool,
+    out: &mut Vec<(usize, String)>,
+) -> Vec<usize> {
+    let code = src.code.as_str();
+    let mut found = Vec::new();
+    for name in NOTICE_STRUCTS {
+        for at in word_positions(code, name) {
+            let after = code[at + name.len()..].trim_start();
+            if !after.starts_with('{') || in_test(at) {
+                continue;
+            }
+            let Some(f) = enclosing(fns, at) else {
+                continue;
+            };
+            match in_pattern(src, f, at) {
+                Ok(true) => {}
+                Ok(false) => found.push(at),
+                Err(e) => out.push((src.line_of(at), format!("{name} 판독 실패: {e}"))),
+            }
+        }
+    }
+    found
+}
+
+/// `at` 이 fn 본문 안의 패턴 구간(match 팔 패턴, `let` 패턴, `matches!` 인자)에 드는가.
+fn in_pattern(
+    src: &tasty_doc_guards::match_arms::Source<'_>,
+    f: &FnSpan,
+    at: usize,
+) -> Result<bool, String> {
+    let code = src.code.as_str();
+    for block in src.match_blocks(f.open..f.close + 1)? {
+        if block.contains(&at)
+            && src
+                .match_arms(block)?
+                .iter()
+                .any(|arm| arm.pattern.contains(&at))
+        {
+            return Ok(true);
+        }
+    }
+    let in_let = word_positions(&code[..f.close], "let")
+        .into_iter()
+        .filter(|&kw| kw > f.open)
+        .any(|kw| (kw..let_pattern_end(code, kw + 3)).contains(&at));
+    let in_matches = code[f.open..f.close]
+        .match_indices("matches!(")
+        .filter_map(|(rel, _)| {
+            let open = f.open + rel + "matches!".len();
+            matching_delim(code, open).map(|close| open..close)
+        })
+        .any(|r| r.contains(&at));
+    Ok(in_let || in_matches)
+}
+
+/// `let` 뒤 괄호 밖의 첫 단독 `=`(또는 `;`)의 위치. `==`·`=>`·`<=`·`>=`·`!=` 는 건너뛴다.
+fn let_pattern_end(code: &str, from: usize) -> usize {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    for (i, &b) in bytes.iter().enumerate().skip(from) {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b';' if depth == 0 => return i,
+            b'=' if depth == 0 => {
+                let prev = bytes.get(i.wrapping_sub(1)).copied();
+                let next = bytes.get(i + 1).copied();
+                let compound = matches!(prev, Some(b'=' | b'<' | b'>' | b'!'));
+                if !compound && !matches!(next, Some(b'=' | b'>')) {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+    }
+    bytes.len()
+}
+
+/// 생성식 `Name {` 의 닫는 `}` 위치.
+fn struct_literal_end(code: &str, at: usize) -> Option<usize> {
+    let open = at + code[at..].find('{')?;
+    matching_delim(code, open)
+}
+
+/// 범위 안에서 `이름(`·`Self::이름(`·`self.이름(` 으로 부르는 같은 파일 fn(같은 이름의 정의 모두).
+/// 테스트 영역 안의 호출은 세지 않는다.
+fn called_fns<'a>(
+    code: &str,
+    scope: &std::ops::Range<usize>,
+    fns: &'a [FnSpan],
+    in_test: &dyn Fn(usize) -> bool,
+) -> Vec<&'a FnSpan> {
+    let names: BTreeSet<&str> = fns.iter().map(|f| f.name.as_str()).collect();
+    let mut called = BTreeSet::new();
+    for name in names {
+        for at in word_positions(&code[..scope.end], name) {
+            if at < scope.start || in_test(at) || !code[at + name.len()..].starts_with('(') {
+                continue;
+            }
+            let before = &code[..at];
+            let qualified_ok = if before.ends_with("::") {
+                before.ends_with("Self::")
+            } else if before.ends_with('.') {
+                before.ends_with("self.")
+            } else {
+                !before.trim_end().ends_with("fn")
+            };
+            if qualified_ok {
+                called.insert(name);
+            }
+        }
+    }
+    fns.iter()
+        .filter(|f| called.contains(f.name.as_str()))
+        .collect()
+}
+
+/// 범위 안, 테스트 영역 밖 `format!(` 의 첫 인자가 문자열 리터럴이면 그 리터럴 내용의 바이트 구간(따옴표 안쪽).
+/// 시작은 주석만 가린 사본에서 공백을 건너뛴 첫 바이트이고, 끝은 같은 사본에서 이스케이프와
+/// raw `#` 개수를 따라 읽은 닫는 따옴표다.
+fn format_first_literals(
+    code: &str,
+    literals: &str,
+    scope: &std::ops::Range<usize>,
+    in_test: &dyn Fn(usize) -> bool,
+) -> Vec<std::ops::Range<usize>> {
+    word_positions(&code[..scope.end], "format")
+        .into_iter()
+        .filter(|&at| at >= scope.start && !in_test(at) && code[at..].starts_with("format!("))
+        .filter_map(|at| {
+            let arg = at + "format!(".len();
+            let start = arg + (literals[arg..].len() - literals[arg..].trim_start().len());
+            string_literal_body(literals, start)
+        })
+        .collect()
+}
+
+/// `start` 에서 시작하는 일반·raw 문자열 리터럴의 내용 구간.
+fn string_literal_body(text: &str, start: usize) -> Option<std::ops::Range<usize>> {
+    let bytes = text.as_bytes();
+    if bytes.get(start) == Some(&b'"') {
+        let mut i = start + 1;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\\' => i += 2,
+                b'"' => return Some(start + 1..i),
+                _ => i += 1,
+            }
+        }
+        return None;
+    }
+    if bytes.get(start) != Some(&b'r') {
+        return None;
+    }
+    let hashes = bytes[start + 1..]
+        .iter()
+        .take_while(|&&b| b == b'#')
+        .count();
+    let open = start + 1 + hashes;
+    if bytes.get(open) != Some(&b'"') {
+        return None;
+    }
+    let closer = format!("\"{}", "#".repeat(hashes));
+    let end = open + 1 + text[open + 1..].find(&closer)?;
+    Some(open + 1..end)
+}
+
 /// 테스트 아이템 본문만 건너뛰어 테스트 모듈 뒤의 제품 코드도 검사한다.
 #[derive(Default)]
 struct TestRegion {
@@ -503,6 +855,11 @@ fn brace_counts(line: &str) -> (i32, i32) {
 
 /// 한 파일의 위반 목록 — (1-base 줄, 설명).
 fn scan_file(contents: &str) -> Vec<(usize, String)> {
+    scan_file_with_scopes(contents).0
+}
+
+/// 위반 목록과 P2 범위로 잡힌 함수 수.
+fn scan_file_with_scopes(contents: &str) -> (Vec<(usize, String)>, usize) {
     let lines: Vec<&str> = contents.lines().collect();
     let mut found = Vec::new();
     let mut tests = TestRegion::default();
@@ -530,8 +887,10 @@ fn scan_file(contents: &str) -> Vec<(usize, String)> {
         }
     }
     found.extend(find_hint_helper_calls(contents, &skipped));
+    let (notice_hits, notice_fns) = find_notice_format_literals(contents);
+    found.extend(notice_hits);
     found.sort();
-    found
+    (found, notice_fns)
 }
 
 /// `hit` 가 PENDING 항목이면 그 (파일, 리터럴) 을 돌려준다.
@@ -554,12 +913,15 @@ fn no_hardcoded_user_facing_strings() {
 
     let mut violations = Vec::new();
     let mut pending_seen: BTreeSet<(&str, &str)> = BTreeSet::new();
+    let mut notice_fns = 0usize;
     for file in &files {
         let Ok(contents) = std::fs::read_to_string(file) else {
             continue;
         };
         let rel = rel_of(file);
-        for (line_no, hit) in scan_file(&contents) {
+        let (hits, scoped) = scan_file_with_scopes(&contents);
+        notice_fns += scoped;
+        for (line_no, hit) in hits {
             if let Some(entry) = pending_entry_of(&rel, &hit) {
                 pending_seen.insert(entry);
                 continue;
@@ -567,6 +929,14 @@ fn no_hardcoded_user_facing_strings() {
             violations.push(format!("  {rel}:{line_no}: {hit}"));
         }
     }
+    eprintln!(
+        "scanned {} files, P2 notice-building functions {notice_fns}",
+        files.len()
+    );
+    assert!(
+        notice_fns >= MIN_NOTICE_FNS,
+        "P2 범위로 잡힌 함수가 {notice_fns}개뿐이다(하한 {MIN_NOTICE_FNS}). 생성식·함수 판독이 죽지 않았는지 확인한다."
+    );
     assert!(
         violations.is_empty(),
         "user-facing string literals must go through t() (docs/dev-guide/i18n.md). Move each to \
@@ -751,4 +1121,143 @@ fn allowlist_path_prefixes_point_at_paths_that_exist() {
         missing.is_empty(),
         "면제가 없는 경로를 가리킨다 — 옮겼으면 항목도 옮기고, 사라졌으면 항목을 지워라: {missing:?}"
     );
+}
+
+/// P2 시험의 보고만 고른다(줄 번호, 리터럴 내용).
+fn notice_hits(src: &str) -> Vec<(usize, String)> {
+    scan_file(src)
+        .into_iter()
+        .filter(|(_, hit)| hit.starts_with("notice format!") || hit.contains("판독 실패"))
+        .collect()
+}
+
+/// 고치기 전 이상 탐지 알림 모양: 여러 줄 `format!` 제목을 축약 필드로 넘긴다.
+#[test]
+fn a_korean_notification_title_built_with_format_is_reported() {
+    let src = "fn fire(out: &mut Out) {\n    let title = format!(\n        \"이상 탐지: {} ({})\",\n        kind,\n        subject\n    );\n    out.push(DomainIntent::PushNotification {\n        title,\n        body,\n    });\n}\n";
+    assert_eq!(
+        notice_hits(src),
+        vec![(3, "notice format! \"이상 탐지: {} ({})\"".to_owned())]
+    );
+    // 고치기 전 cap notify 모양: 한 줄 format!.
+    let one_line = "fn fire_notify() {\n    let title = format!(\"Cap '{}' 임계 도달\", m);\n    out.push(PushNotification { title, body });\n}\n";
+    assert_eq!(notice_hits(one_line).len(), 1);
+    // 이름 붙인 필드에 다른 변수로 넘겨도 같은 함수 안이면 잡는다.
+    let named = "fn f() {\n    let heading = format!(\"알림 {}\", x);\n    out.push(PushNotification { title: heading, body });\n}\n";
+    assert_eq!(notice_hits(named).len(), 1);
+}
+
+/// 승인 요청 본문의 CJK가 `\` 줄 이음 둘째 줄에만 있어도 리터럴 끝까지 읽는다. 보고 줄은 리터럴 시작 줄이다.
+#[test]
+fn a_continued_approval_body_is_read_to_the_closing_quote() {
+    let src = "fn ask() {\n    let body = format!(\n        \"agent={} value={} (cap={}). \\\n         승인하면 해제하세요.\",\n        a, v, c,\n    );\n    let req = ApprovalRequest { title, body: Some(body) };\n}\n";
+    assert_eq!(notice_hits(src).len(), 1, "{:?}", scan_file(src));
+    assert_eq!(notice_hits(src)[0].0, 3);
+    let escaped = "fn ask() {\n    let body = format!(\"say \\\"ok\\\" 그리고 {}\", x);\n    let req = ApprovalRequest { body };\n}\n";
+    assert_eq!(notice_hits(escaped).len(), 1, "이스케이프 뒤 CJK를 놓쳤다");
+    let raw = "fn ask() {\n    let body = format!(r##\"a \"# b 승인 {}\"##, x);\n    let req = ApprovalRequest { body };\n}\n";
+    assert_eq!(notice_hits(raw).len(), 1, "raw 리터럴 안쪽 \"#에서 끊었다");
+}
+
+/// 번역 호출로 만든 제목과 기계 필드만 있는 본문은 보고하지 않는다.
+#[test]
+fn translated_titles_and_machine_fields_are_not_reported() {
+    let src = "fn fire_notify() {\n    let title = t_args(\"telemetry_notice.cap_title\", &[m]);\n    let body = format!(\"agent={} metric={} value={} ≥ threshold={} (window={:?}, cap={})\", a, m, v, t, w, c);\n    out.push(PushNotification { title, body });\n}\n";
+    assert!(notice_hits(src).is_empty(), "{:?}", notice_hits(src));
+}
+
+/// 기준 구조체가 없고 기준 함수가 부르지도 않는 함수, 테스트 영역, 주석은 범위 밖이다.
+#[test]
+fn other_functions_tests_and_comments_are_out_of_scope() {
+    let other = "fn log_line() -> String {\n    format!(\"내부 진단 {}\", x)\n}\nfn fire() {\n    out.push(PushNotification { title, body });\n}\n";
+    assert!(notice_hits(other).is_empty());
+    let in_test = "#[cfg(test)]\nmod tests {\n    fn fire() {\n        let title = format!(\"한글 {}\", x);\n        out.push(PushNotification { title });\n    }\n}\n";
+    assert!(notice_hits(in_test).is_empty());
+    let test_fn = "#[test]\nfn fire() {\n    let title = format!(\"한글 {}\", x);\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(test_fn).is_empty());
+    let commented = "fn fire() {\n    // let title = format!(\"한글 {}\", x);\n    /* format!(\"한글\") */\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(commented).is_empty());
+}
+
+/// 기준 함수가 같은 파일의 문구 함수를 부르면 그 함수 본문도 본다.
+#[test]
+fn a_text_function_called_by_the_notice_builder_is_scanned() {
+    let src = "fn notice_text(a: &A) -> (String, String) {\n    (format!(\"이상 탐지: {}\", a.kind), body(a))\n}\nfn fire(a: &A) {\n    let (title, body) = notice_text(a);\n    out.push(PushNotification { title, body });\n}\n";
+    assert_eq!(
+        notice_hits(src),
+        vec![(2, "notice format! \"이상 탐지: {}\"".to_owned())]
+    );
+    let via_self = "impl X {\n    fn text(&self) -> String {\n        format!(\"한글 {}\", 1)\n    }\n    fn fire(&self) {\n        let title = self.text();\n        out.push(PushNotification { title });\n    }\n}\n";
+    assert_eq!(notice_hits(via_self).len(), 1);
+    // 다른 값의 같은 이름 메서드는 같은 파일 함수 호출이 아니다.
+    let method = "fn text() -> String {\n    format!(\"한글 {}\", 1)\n}\nfn fire(o: &O) {\n    let title = o.text();\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(method).is_empty());
+}
+
+/// 문자열 안 중괄호, 주석 안 생성식·format!, 첫 인자 앞 주석의 따옴표는 판정을 흔들지 않는다.
+#[test]
+fn masked_text_does_not_shift_the_scopes() {
+    let src = "fn other() {\n    let s = \"PushNotification { }\";\n    // PushNotification {\n    let t = format!(\"한글 {{ {}\", 1);\n}\nfn fire() {\n    let title = format!(\n        /* \"영어\" 한글 */ \"ok {}\",\n        x,\n    );\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(src).is_empty(), "{:?}", notice_hits(src));
+    let raw_first = "fn fire() {\n    let title = format!(r#\"한글 \"따옴표\" {}\"#, x);\n    out.push(PushNotification { title });\n}\n";
+    assert_eq!(notice_hits(raw_first).len(), 1);
+}
+
+/// 구조체 패턴(match 팔, 중첩 패턴과 guard, if let)은 생성식이 아니다.
+#[test]
+fn struct_patterns_are_not_constructions() {
+    let arm = "fn apply(i: Intent) {\n    let note = format!(\"한글 {}\", 1);\n    match i {\n        DomainIntent::PushNotification { title, .. } => show(title),\n        _ => {}\n    }\n}\n";
+    assert!(notice_hits(arm).is_empty(), "{:?}", notice_hits(arm));
+    let nested = "fn apply(i: Intent) {\n    let note = format!(\"한글 {}\", 1);\n    match i {\n        Intent::Domain(DomainIntent::PushNotification { source, .. }) if source == \"x\" => {}\n        _ => {}\n    }\n}\n";
+    assert!(notice_hits(nested).is_empty(), "{:?}", notice_hits(nested));
+    let if_let = "fn apply(i: Intent) {\n    let note = format!(\"한글 {}\", 1);\n    if let Intent::Domain(DomainIntent::PushNotification { .. }) = i {\n        go();\n    }\n}\n";
+    assert!(notice_hits(if_let).is_empty(), "{:?}", notice_hits(if_let));
+    let in_matches = "fn apply(i: &Intent) -> bool {\n    let note = format!(\"한글 {}\", 1);\n    matches!(i, DomainIntent::PushNotification { .. })\n}\n";
+    assert!(notice_hits(in_matches).is_empty());
+}
+
+/// `test` 를 함의하는 cfg 술어, 여러 줄 속성, 첫 줄에 `{` 가 없는 항목도 테스트 영역이다.
+#[test]
+fn every_test_gated_item_is_out_of_scope() {
+    let all = "#[cfg(all(test, feature = \"gui\"))]\nmod tests {\n    fn fire() {\n        let title = format!(\"한글 {}\", x);\n        out.push(PushNotification { title });\n    }\n}\n";
+    assert!(notice_hits(all).is_empty());
+    let multi_line_sig = "#[cfg(test)]\nfn fire(\n    a: u8,\n) {\n    let title = format!(\"한글 {}\", a);\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(multi_line_sig).is_empty());
+    let multi_line_attr = "#[cfg(all(\n    test,\n    feature = \"gui\"\n))]\nfn fire() {\n    let title = format!(\"한글 {}\", 1);\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(multi_line_attr).is_empty());
+    // 테스트 영역 뒤의 제품 코드는 다시 검사한다.
+    let after = "#[cfg(test)]\nmod tests;\nfn fire() {\n    let title = format!(\"한글 {}\", 1);\n    out.push(PushNotification { title });\n}\n";
+    assert_eq!(notice_hits(after).len(), 1);
+    // not(test) 는 제품 코드다.
+    let not_test = "#[cfg(not(test))]\nfn fire() {\n    let title = format!(\"한글 {}\", 1);\n    out.push(PushNotification { title });\n}\n";
+    assert_eq!(notice_hits(not_test).len(), 1);
+}
+
+/// 제품 함수 안의 `#[cfg(test)]` 문·블록에 든 `format!` 과 호출은 범위 밖이고, 그 밖의 줄은 그대로 본다.
+#[test]
+fn test_gated_statements_inside_a_product_function_are_out_of_scope() {
+    let stmt = "fn fire() {\n    #[cfg(test)]\n    let probe = format!(\"한글 {}\", 1);\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(stmt).is_empty(), "{:?}", notice_hits(stmt));
+    let block = "fn fire() {\n    #[cfg(test)]\n    {\n        eprintln!(\"{}\", format!(\"한글 {}\", 1));\n    }\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(block).is_empty(), "{:?}", notice_hits(block));
+    let macro_stmt = "fn fire() {\n    #[cfg(test)]\n    panic!(\"{}\", format!(\"한글 {}\", 1));\n    out.push(PushNotification { title });\n}\n";
+    assert!(
+        notice_hits(macro_stmt).is_empty(),
+        "{:?}",
+        notice_hits(macro_stmt)
+    );
+    let call = "fn probe_text() -> String {\n    format!(\"한글 {}\", 1)\n}\nfn fire() {\n    #[cfg(test)]\n    let _probe = probe_text();\n    out.push(PushNotification { title });\n}\n";
+    assert!(notice_hits(call).is_empty(), "{:?}", notice_hits(call));
+    let mixed = "fn fire() {\n    #[cfg(test)]\n    let probe = format!(\"시험 {}\", 1);\n    let title = format!(\"한글 {}\", 2);\n    out.push(PushNotification { title });\n}\n";
+    assert_eq!(
+        notice_hits(mixed),
+        vec![(4, "notice format! \"한글 {}\"".to_owned())]
+    );
+}
+
+/// 한 함수에 생성식이 둘이어도 같은 리터럴은 한 번만 보고한다.
+#[test]
+fn one_literal_is_reported_once() {
+    let src = "fn fire() {\n    let title = format!(\"한글 {}\", 1);\n    out.push(PushNotification { title: title.clone() });\n    out.push(PushNotification { title });\n}\n";
+    assert_eq!(notice_hits(src).len(), 1);
 }
