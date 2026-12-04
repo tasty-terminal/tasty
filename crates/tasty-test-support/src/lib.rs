@@ -4,12 +4,16 @@
 //! 소비자의 dev-dependency로만 사용하며 제품 바이너리에는 포함하지 않는다.
 
 #[cfg(unix)]
+mod dir_mode;
+#[cfg(unix)]
 mod executable;
 mod process_state;
 mod rerun_alone;
 
 use std::sync::{Mutex, MutexGuard};
 
+#[cfg(unix)]
+pub use dir_mode::DirModeRestore;
 #[cfg(unix)]
 pub use executable::write_executable;
 pub use process_state::proc_stat_reads_finished;
