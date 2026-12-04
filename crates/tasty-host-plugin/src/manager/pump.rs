@@ -108,7 +108,7 @@ impl PluginManager {
     /// 처음 등록한 hello 목록을 반환하면 호스트가 surface 종류 등록과 상태 알림을 마친다.
     pub fn pump(&mut self, now: Instant) -> Vec<(String, String)> {
         let stalled = self.reanchor_after_main_loop_stall(now);
-        self.restore_retirement_control_responses();
+        self.restore_retirement_control_responses(now);
         self.settle_connections();
 
         let collected = self.collect_plugin_events();
@@ -116,7 +116,7 @@ impl PluginManager {
 
         self.drain_host_cmds();
 
-        self.drain_plugin_responses();
+        self.drain_plugin_responses(now);
 
         // 만료된 hook은 fail-open으로, namespace 호출은 오류로 회신한다.
         self.sweep_expired_requests(now);
@@ -139,6 +139,8 @@ impl PluginManager {
                 PluginTick::Respawn => self.poll_respawn_retries(now),
             }
         }
+        // 회수 뒤 기동(Retire 틱)이 띄운 프로세스까지 본 뒤 검사를 보내고 기한을 판정한다.
+        self.advance_settings_checks(now);
 
         hello_pairs
     }
@@ -331,7 +333,21 @@ impl PluginManager {
         }
         Ok(())
     }
-    fn restore_retirement_control_responses(&mut self) {
+    /// 관찰을 멈춘 동안 회수 루프가 읽어 보관한 응답 하나를 흉내 낸다.
+    #[cfg(test)]
+    pub(super) fn hold_response_for_test(
+        &mut self,
+        plugin: &str,
+        binding: std::sync::Weak<()>,
+        response: protocol::PluginResponse,
+    ) {
+        self.retirement_control
+            .responses
+            .push_back((plugin.to_string(), binding, response));
+    }
+
+    /// 관찰을 멈춘 동안 보관한 응답을 읽은 프로세스의 binding 과 이번 pump 시각으로 처리한다.
+    fn restore_retirement_control_responses(&mut self, now: Instant) {
         let responses = std::mem::take(&mut self.retirement_control.responses);
         self.retirement_control.bytes = 0;
         for (plugin, binding, response) in responses {
@@ -340,7 +356,7 @@ impl PluginManager {
                 .get(&plugin)
                 .is_some_and(|process| process.reply_binding().ptr_eq(&binding))
             {
-                self.handle_plugin_response(&plugin, response);
+                self.handle_plugin_response_from(&plugin, &binding, response, now);
             }
         }
     }

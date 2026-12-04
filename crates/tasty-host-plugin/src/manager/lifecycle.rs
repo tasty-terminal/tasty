@@ -72,8 +72,12 @@ impl PluginManager {
     }
 
     /// 다음 wakeup 요청 시각. 호스트는 자신의 타이머 시각과 비교해 빠른 쪽을 쓴다.
+    /// 미결 설정 검사가 있으면 그 기한도 합친다(입력 없이도 30초에 취소한다).
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.timers.next_deadline()
+        [self.timers.next_deadline(), self.settings_check_deadline()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// 내부 PluginTick을 표시용 이름으로 바꾼 조회 전용 스냅샷. 호스트의 timer.list에 합친다.
@@ -159,6 +163,7 @@ impl PluginManager {
             retirement_control: Default::default(),
             surfaces: HashMap::new(),
             pending_requests: HashMap::new(),
+            settings_checks: Default::default(),
             plugin_wait: None,
             slow_requests: None,
             channel_ledger: crate::process::channel_bytes::ChannelLedger::process_wide(),

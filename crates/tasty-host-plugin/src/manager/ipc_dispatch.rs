@@ -691,6 +691,9 @@ impl PluginManager {
             .iter()
             .filter_map(|(id, p)| match &p.kind {
                 PendingRequestKind::SurfaceRetire { .. } if p.to == plugin_id => Some(*id),
+                PendingRequestKind::SettingsCheck { plugin_id: pid, .. } if pid == plugin_id => {
+                    Some(*id)
+                }
                 PendingRequestKind::NamespaceInvoke { plugin_id: pid, .. }
                 | PendingRequestKind::PluginToPluginNamespace { plugin_id: pid, .. }
                 | PendingRequestKind::NamespaceInvokeWithPostHook {
@@ -736,6 +739,9 @@ impl PluginManager {
                     completion,
                     process_binding,
                 }) => self.settle_lost_retire_ack(plugin_id, &process_binding, completion, msg),
+                Some(PendingRequestKind::SettingsCheck { batch, .. }) => {
+                    self.cancel_settings_check(batch, id, plugin_id, reason);
+                }
                 Some(PendingRequestKind::NamespaceInvoke {
                     response_tx,
                     original_id,

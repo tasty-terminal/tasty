@@ -244,6 +244,14 @@ pub(super) enum PendingRequestKind {
         post_hook: Option<tasty_plugin_manifest::EventHookDecl>,
         deadline: Instant,
     },
+    /// 저장 전 설정 검사(`<namespace>.settings_check`) 응답 대기. `binding`은 보낸 순간의 프로세스다.
+    /// 기한은 batch 의 절대 기한이라 일반 만료가 아니라 `manager::settings_check`가 판정하고,
+    /// 연결 대기로 미루지 않는다.
+    SettingsCheck {
+        batch: u64,
+        plugin_id: String,
+        binding: std::sync::Weak<()>,
+    },
     /// extension의 post-event hook을 dispatch한 뒤 응답 대기. event는 이미 fan-out 됐으므로
     /// post 응답은 observe로만 의미가 있다 (transform/filter는 ignore).
     ExtensionPostEventHook {
@@ -398,6 +406,8 @@ pub struct PluginManager {
     pub(super) surfaces: HashMap<u32, RemoteSurfaceEntry>,
     /// host → plugin 요청 ID → 종류. 응답 수신 시 후처리 dispatch용.
     pub(super) pending_requests: HashMap<u64, PendingRequest>,
+    /// 진행 중인 저장 전 설정 검사 batch. 결과가 정해지면 티켓으로 보내고 지운다.
+    settings_checks: settings_check::SettingsChecks,
     /// 호스트가 주입한 plugin 왕복 대기 계측. 없으면 기록하지 않아 미측정과 0을 구별한다.
     plugin_wait: Option<Arc<tasty_telemetry::PluginWaitStats>>,
     /// 느린 요청 링(docs/architecture/ipc-server.md#느린-요청-추적). 원 IPC 요청 번호를 든 대기 항목이 끝날 때(응답 · 만료 · 취소)
@@ -603,6 +613,11 @@ mod respawn;
 pub use respawn::{FileSwap, TakenRetry};
 mod response;
 mod retire;
+mod settings_check;
+pub use settings_check::{
+    PluginSettingsMap, SETTINGS_CHECK_TIMEOUT, SettingsCheckOutcome, SettingsCheckReport,
+    SettingsCheckResult, SettingsCheckTarget, SettingsCheckTicket,
+};
 mod start_status;
 pub use start_status::{FailureKind, FailureReport, PluginFailure, StartState, StartStatus};
 #[cfg(any(test, feature = "test-support"))]
@@ -683,6 +698,10 @@ mod tests_connect;
 // 호스트 unicast 이벤트가 plugin 송신 큐에 들어갔는지 호출자가 아는가.
 #[cfg(test)]
 mod tests_host_event_delivery;
+
+// 저장 전 설정 검사의 응답 해석·30초 기한·늦은 응답·다른 인스턴스·기동 대기.
+#[cfg(test)]
+mod tests_settings_check;
 
 #[cfg(test)]
 mod tests {
