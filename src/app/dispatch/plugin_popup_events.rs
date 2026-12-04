@@ -74,13 +74,25 @@ pub(crate) fn close_retired_window<'a>(
     others: impl Iterator<Item = &'a mut MainViewState>,
     mut mgr: Option<&mut crate::plugin::PluginManager>,
 ) {
+    let mut remaining: Vec<&mut MainViewState> = others.collect();
+    let mut reasons = std::collections::HashMap::new();
+    for state in std::iter::once(&*retired).chain(remaining.iter().map(|s| &**s)) {
+        for &(id, reason) in &state.plugin_popup_closes {
+            reasons.entry(id).or_insert(reason);
+        }
+    }
     let closes: Vec<_> = std::mem::take(&mut retired.plugin_window_popups)
         .into_iter()
-        // plugin에 보내는 사유는 릴리스된 plugin이 아는 네 값(OutsideClick·Escape·PluginRequest·
-        // HostShutdown) 안에서 고른다. 모르는 값을 받은 plugin은 popup.closed를 거절해 인스턴스 정리를 놓친다.
-        .map(|id| (id, tasty_plugin_protocol::PopupCloseReason::HostShutdown))
+        .map(|id| {
+            (
+                id,
+                reasons
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(tasty_plugin_protocol::PopupCloseReason::HostShutdown),
+            )
+        })
         .collect();
-    let mut remaining: Vec<&mut MainViewState> = others.collect();
     enqueue_popup_closes(
         std::iter::once(&mut *retired).chain(remaining.iter_mut().map(|s| &mut **s)),
         mgr.as_deref_mut(),

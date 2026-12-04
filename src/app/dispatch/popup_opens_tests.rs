@@ -273,6 +273,35 @@ fn closing_a_window_closes_its_window_popup_and_another_window_can_open_it_again
     assert_eq!(in_b, reopened, "drawn in the remaining window");
 }
 
+#[test]
+fn retiring_a_window_keeps_the_first_close_reason_queued_in_another_view() {
+    let (mut mgr, stub) = manager();
+    let (mut retired, mut session) = crate::state::tests::test_state();
+    let (mut other, _) = crate::state::tests::test_state();
+    open_tool_in(&mut retired, &mut session);
+    open_pending_popups(
+        Some(&mut mgr),
+        std::iter::once((&mut retired, session.borrow_mut())),
+    );
+    let id = mgr.popup_instances().next().expect("popup opened").0;
+    other
+        .plugin_popup_closes
+        .push((id, tasty_plugin_protocol::PopupCloseReason::Escape));
+    crate::app::dispatch::plugin_popup_events::close_retired_window(
+        &mut retired,
+        std::iter::once(&mut other),
+        Some(&mut mgr),
+    );
+    let closes: Vec<_> = stub
+        .drain_requests()
+        .into_iter()
+        .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_POPUP_CLOSED)
+        .collect();
+    assert_eq!(closes.len(), 1);
+    assert_eq!(closes[0].1["instance_id"], id);
+    assert_eq!(closes[0].1["reason"], "escape");
+}
+
 /// 창을 닫으면 그 창 팝업의 자식 파일 피커가 취소되고 plugin에 취소 결과가 간다.
 #[test]
 fn closing_a_window_sends_a_cancelled_result_for_the_child_picker_of_its_popup() {
