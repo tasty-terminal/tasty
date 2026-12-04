@@ -946,6 +946,10 @@ fn run_headless(
         app.services
             .poll_memory_replies(app.plugin_manager.as_mut());
         crate::intent::headless::settle_settings_saves(&mut app.services);
+        crate::app::settings_change::plugin_changes::announce_written_plugin_settings(
+            app.services.settings_saves_mut(),
+            app.plugin_manager.as_mut(),
+        );
         if !app.journal.pauses_observation() && !app.gate_queue.is_empty() {
             // 게이트 결과를 기다리던 요청을 이어 간다. 정지된 journal은 진입 경로가 거절한다.
             let flow = headless_dispatch::advance_request_gates(&mut app, &mut state, &mut session);

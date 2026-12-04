@@ -219,6 +219,11 @@ impl AppServices {
         self.settings_saves.snapshot()
     }
 
+    /// 설정 저장의 확정 기록과 플러그인 설정 변경 알림의 기준(`settings_change::plugin_changes`).
+    pub(crate) fn settings_saves_mut(&mut self) -> &mut crate::app::file_writer::SettingsSaves {
+        &mut self.settings_saves
+    }
+
     /// 끝난 설정 저장을 꺼낸다. 깨우기 확인은 [`Self::poll_file_writer`]가 한다.
     pub(crate) fn take_settled_settings(&mut self) -> Vec<crate::app::file_writer::SettledSave> {
         self.settings_saves.reap()

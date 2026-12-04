@@ -4,6 +4,8 @@
 //! 접수(intent를 넣음)·메모리 적용·파일 저장을 구분하며 계약은 docs/architecture/data-flows.md의
 //! "에이전트·plugin 설정 변경 요청의 완료 의미" 절에 있다.
 
+pub(crate) mod plugin_changes;
+
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 
@@ -205,6 +207,10 @@ impl crate::app::App {
                 });
             }
         }
+        plugin_changes::announce_written_plugin_settings(
+            self.services.settings_saves_mut(),
+            self.plugin_manager.as_mut(),
+        );
     }
 
     pub(super) fn settle_settings_rejected(

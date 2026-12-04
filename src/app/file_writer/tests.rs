@@ -168,4 +168,130 @@ fn boot_receipt_waits_without_blocking_and_new_window_uses_latest_snapshot() {
     }
 }
 
+/// writer 없는 구성의 저장소. 다음 저장 하나를 실패시킬 수 있다.
+#[derive(Default)]
+struct Flaky {
+    fail_next: Mutex<bool>,
+}
+impl SettingsStorage for Flaky {
+    fn load(&self) -> Settings {
+        Settings::default()
+    }
+    fn save(&self, _settings: &Settings) -> anyhow::Result<()> {
+        if std::mem::take(&mut *self.fail_next.lock().unwrap()) {
+            anyhow::bail!("disk full");
+        }
+        Ok(())
+    }
+}
+
+fn with_plugin_value(value: u64, mode: &str) -> Settings {
+    let mut settings = settings(value);
+    settings.set_plugin_setting(
+        "com.example.a",
+        "mode",
+        tasty_settings::PluginSettingValue::Text(mode.into()),
+    );
+    settings
+}
+
+fn revisions(written: &[WrittenSettings]) -> Vec<u64> {
+    written.iter().map(|w| w.revision).collect()
+}
+
+#[test]
+fn only_a_save_that_was_written_is_recorded_without_a_writer() {
+    let storage = Arc::new(Flaky::default());
+    let mut saves = SettingsSaves::new(None, storage.clone());
+    *storage.fail_next.lock().unwrap() = true;
+    saves.submit(with_plugin_value(1, "fast"), None, None);
+    assert!(
+        saves.take_written().is_empty(),
+        "a failed write is not recorded"
+    );
+    saves.submit(with_plugin_value(2, "fast"), None, None);
+    let written = saves.take_written();
+    assert_eq!(revisions(&written), vec![2]);
+    assert_eq!(
+        written[0].plugin_settings["com.example.a"]["mode"],
+        tasty_settings::PluginSettingValue::Text("fast".into())
+    );
+    assert!(saves.take_written().is_empty(), "taken once");
+}
+
+#[test]
+fn a_superseded_save_is_not_recorded_and_the_save_that_replaced_it_is() {
+    let (entered, received) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let storage = Arc::new(Gated {
+        entered,
+        release: Mutex::new(released),
+    });
+    let mut parts = start(
+        storage.clone(),
+        Limits::default(),
+        Arc::new(batch_writer::SystemClock),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let mut saves = SettingsSaves::new(Some(parts.writer.handle()), storage);
+    saves.submit(with_plugin_value(1, "a"), None, None);
+    assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+    // 1 을 쓰는 동안 2 를 3 이 대체한다.
+    saves.submit(with_plugin_value(2, "b"), None, None);
+    saves.submit(with_plugin_value(3, "c"), None, None);
+    release.send(true).unwrap();
+    assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), 3);
+    release.send(true).unwrap();
+    let settled = wait_saves(&mut saves, 3);
+    assert!(settled.iter().all(|s| s.saved.is_ok()));
+    assert_eq!(revisions(&saves.take_written()), vec![1, 3]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    assert!(holds_by(deadline, || parts.writer.poll_shutdown() == 0));
+}
+
+#[test]
+fn a_later_write_waits_until_every_earlier_save_has_its_result() {
+    let (entered, received) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let storage = Arc::new(Gated {
+        entered,
+        release: Mutex::new(released),
+    });
+    let mut parts = start(
+        storage.clone(),
+        Limits::default(),
+        Arc::new(batch_writer::SystemClock),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let mut saves = SettingsSaves::new(Some(parts.writer.handle()), storage);
+    saves.submit(with_plugin_value(1, "a"), None, None);
+    assert_eq!(received.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+    // 1 의 결과가 나기 전에 뒤 revision 의 쓰기 기록이 먼저 생긴 경우.
+    saves.written.push(WrittenSettings {
+        revision: 2,
+        plugin_settings: with_plugin_value(2, "b").plugin_settings,
+    });
+    saves.collect_completed();
+    assert!(saves.take_written().is_empty(), "2 waits for 1");
+    release.send(true).unwrap();
+    wait_saves(&mut saves, 1);
+    assert_eq!(revisions(&saves.take_written()), vec![1, 2]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    assert!(holds_by(deadline, || parts.writer.poll_shutdown() == 0));
+}
+
+#[test]
+fn the_baseline_is_seeded_once_at_the_revision_shown_so_far() {
+    let mut saves = SettingsSaves::new(None, Arc::new(Flaky::default()));
+    saves.submit(settings(1), None, None);
+    let first = with_plugin_value(0, "boot").plugin_settings;
+    saves.seed_plugin_baseline(&first);
+    saves.seed_plugin_baseline(&PluginSettingsAll::new());
+    let baseline = saves.plugin_baseline().expect("seeded");
+    assert_eq!(baseline.revision, 1);
+    assert_eq!(baseline.plugin_settings, first);
+}
+
 mod dirty_age;

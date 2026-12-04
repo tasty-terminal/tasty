@@ -280,6 +280,19 @@ pub(crate) struct SettledSave {
     pub(crate) saved: Result<(), String>,
 }
 
+/// 모든 플러그인의 설정(`plugin_settings`).
+pub(crate) type PluginSettingsAll = std::collections::BTreeMap<
+    String,
+    std::collections::BTreeMap<String, tasty_settings::PluginSettingValue>,
+>;
+
+/// 파일 쓰기에 성공한 설정 저장 하나의 플러그인 설정. 그 revision 의 요청이 적용한 값이다.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WrittenSettings {
+    pub(crate) revision: u64,
+    pub(crate) plugin_settings: PluginSettingsAll,
+}
+
 struct PendingSave {
     revision: u64,
     receipt: RequestReceipt<FileExecutor>,
@@ -311,6 +324,10 @@ pub(crate) struct SettingsSaves {
     retried_at_shutdown: bool,
     clock: Arc<dyn Clock>,
     dirty_since: Option<Instant>,
+    /// 파일 쓰기에 성공한 저장. [`Self::take_written`]이 revision 순서로 꺼낸다.
+    written: Vec<WrittenSettings>,
+    /// 플러그인에 마지막으로 알린 플러그인 설정과 그 revision.
+    plugin_baseline: Option<WrittenSettings>,
 }
 
 impl SettingsSaves {
@@ -337,6 +354,8 @@ impl SettingsSaves {
             retried_at_shutdown: false,
             clock,
             dirty_since: None,
+            written: Vec::new(),
+            plugin_baseline: None,
         }
     }
 
@@ -383,6 +402,7 @@ impl SettingsSaves {
             let saved = self.storage.save(&settings).map_err(|e| format!("{e:#}"));
             if saved.is_ok() {
                 self.confirm(revision);
+                self.record_written(revision, &settings);
             }
             self.settled.push(SettledSave { reply, saved });
             return;
@@ -417,8 +437,10 @@ impl SettingsSaves {
                 continue;
             };
             let pending = self.pending.swap_remove(index);
+            // 대체된 요청의 성공은 뒤 요청이 쓰였다는 뜻이다. 뒤 요청의 Done 이 따로 기록한다.
             if let Completion::Done(Ok(FileOutput::Settings { revision })) = &completion {
                 self.confirm(*revision);
+                self.record_written(*revision, &pending.reply.settings);
             }
             let saved = saved_of(&completion);
             if let Err(error) = &saved {
@@ -427,6 +449,45 @@ impl SettingsSaves {
             self.settled.push(SettledSave {
                 reply: pending.reply,
                 saved,
+            });
+        }
+    }
+
+    fn record_written(&mut self, revision: u64, settings: &Settings) {
+        self.written.push(WrittenSettings {
+            revision,
+            plugin_settings: settings.plugin_settings.clone(),
+        });
+    }
+
+    /// 쓰기에 성공한 저장을 revision 순서로 꺼낸다. 결과가 아직 정해지지 않은 요청이 있으면 그보다
+    /// 작은 revision 만 꺼내고 나머지는 남겨, 앞 저장의 결과가 정해진 뒤 함께 나오게 한다.
+    pub(crate) fn take_written(&mut self) -> Vec<WrittenSettings> {
+        let hold_from = self.pending.iter().map(|p| p.revision).min();
+        let (mut ready, held): (Vec<_>, Vec<_>) = std::mem::take(&mut self.written)
+            .into_iter()
+            .partition(|w| hold_from.is_none_or(|first| w.revision < first));
+        self.written = held;
+        ready.sort_by_key(|w| w.revision);
+        ready
+    }
+
+    /// 플러그인에 마지막으로 알린 기준. 아직 없으면 `None`.
+    pub(crate) fn plugin_baseline(&self) -> Option<&WrittenSettings> {
+        self.plugin_baseline.as_ref()
+    }
+
+    pub(crate) fn set_plugin_baseline(&mut self, baseline: WrittenSettings) {
+        self.plugin_baseline = Some(baseline);
+    }
+
+    /// 기준이 없으면 지금 적용 중인 플러그인 설정을 지금까지 표시한 revision 의 기준으로 둔다.
+    /// 새 설정을 적용하기 직전에 부른다.
+    pub(crate) fn seed_plugin_baseline(&mut self, plugin_settings: &PluginSettingsAll) {
+        if self.plugin_baseline.is_none() {
+            self.plugin_baseline = Some(WrittenSettings {
+                revision: self.visible,
+                plugin_settings: plugin_settings.clone(),
             });
         }
     }

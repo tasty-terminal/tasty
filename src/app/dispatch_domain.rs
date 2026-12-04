@@ -660,6 +660,11 @@ impl App {
             .is_some_and(|s| s.general.restore_surface_content)
             && !new_settings.general.restore_surface_content;
         let prev_keybindings = prev_settings.map(|s| s.keybindings.clone());
+        if let Some(prev) = prev_settings.map(|s| s.plugin_settings.clone()) {
+            self.services
+                .settings_saves_mut()
+                .seed_plugin_baseline(&prev);
+        }
 
         for session in self.engines.all_sessions_mut() {
             session.runtime.settings = new_settings.clone();
