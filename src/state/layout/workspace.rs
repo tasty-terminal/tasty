@@ -105,9 +105,10 @@ impl RequestContext {
             return false;
         };
         self.switch_workspace(engine, index);
-        self.navigation.select_pane(workspace, pane_id);
-        self.navigation.select_tab(pane, tab.id);
-        self.navigation.select_surface(tab, surface_id);
+        let workspaces = engine.workspaces();
+        self.navigation.select_pane(&workspaces, workspace, pane_id);
+        self.navigation.select_tab(&workspaces, pane, tab.id);
+        self.navigation.select_surface(&workspaces, tab, surface_id);
         true
     }
 

@@ -125,11 +125,11 @@ fn run() -> Pinned {
     let navigation = &mut state.navigation;
     navigation.select_workspace(&core.workspaces(), 2);
     let pane = core.find_pane_by_id(20).expect("pane 20");
-    navigation.select_tab(pane, 201);
+    navigation.select_tab(&core.workspaces(), pane, 201);
     let tab = find_tab(core, 201);
-    navigation.select_surface(tab, 2011);
+    navigation.select_surface(&core.workspaces(), tab, 2011);
     let workspace = core.workspaces().iter().find(|ws| ws.id == 2).unwrap();
-    navigation.select_pane(workspace, 21);
+    navigation.select_pane(&core.workspaces(), workspace, 21);
     let first_split = split_ids(core, 201)[0];
     navigation.apply_snapshot(
         &core.workspaces(),

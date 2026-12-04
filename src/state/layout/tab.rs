@@ -186,7 +186,7 @@ impl RequestContext {
         #[cfg(feature = "gui")]
         let before = self.tutorial_tab_snapshot(engine);
         let result = if let Some(pane) = pane {
-            self.navigation.goto_tab(pane, index)
+            self.navigation.goto_tab(&engine.workspaces(), pane, index)
         } else {
             TabSwitch::NoPane
         };

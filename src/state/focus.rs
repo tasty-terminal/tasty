@@ -31,7 +31,7 @@ impl RequestContext {
         } else {
             layout.prev_pane_id(id)
         };
-        self.navigation.select_pane(ws, next);
+        self.navigation.select_pane(&engine.workspaces(), ws, next);
     }
 
     pub fn move_surface_focus_forward(&mut self, engine: &CoreState) {
@@ -78,8 +78,11 @@ impl RequestContext {
         };
         let position = ids.iter().position(|id| Some(*id) == current).unwrap_or(0);
         let step = if backward { ids.len() - 1 } else { 1 };
-        self.navigation
-            .select_surface(tab, ids[(position + step) % ids.len()]);
+        self.navigation.select_surface(
+            &engine.workspaces(),
+            tab,
+            ids[(position + step) % ids.len()],
+        );
     }
 
     pub fn focus_pane_at_position(
@@ -94,7 +97,8 @@ impl RequestContext {
             return false;
         };
         let ws = self.active_workspace(engine);
-        self.navigation.select_pane(ws, pane_id)
+        self.navigation
+            .select_pane(&engine.workspaces(), ws, pane_id)
     }
 
     /// 활성 workspace 에서 좌표 아래 pane(탭 바 포함). 포커스는 바꾸지 않는다.
@@ -139,7 +143,8 @@ impl RequestContext {
         let Some(tab) = pane.tabs.get(self.navigation.tab_index(pane)) else {
             return false;
         };
-        self.navigation.select_surface(tab, id)
+        self.navigation
+            .select_surface(&engine.workspaces(), tab, id)
     }
 
     /// 포커스된 pane 의 보이는 탭에서 좌표 아래 surface. 포커스는 바꾸지 않는다.
@@ -204,8 +209,12 @@ impl RequestContext {
                 continue;
             };
             if tab.contains_surface(surface_id) {
-                let pane_changed = self.navigation.select_pane(ws, pane_id);
-                let surface_changed = self.navigation.select_surface(tab, surface_id);
+                let pane_changed = self
+                    .navigation
+                    .select_pane(&engine.workspaces(), ws, pane_id);
+                let surface_changed =
+                    self.navigation
+                        .select_surface(&engine.workspaces(), tab, surface_id);
                 return pane_changed || surface_changed;
             }
         }

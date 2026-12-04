@@ -402,9 +402,19 @@ impl crate::app::App {
                 .state
                 .navigation
                 .select_workspace(&context.engine.workspaces(), workspace.id);
-            context.state.navigation.select_pane(workspace, pane.id);
-            context.state.navigation.select_tab(pane, tab.id);
-            context.state.navigation.select_surface(tab, surface);
+            let workspaces = context.engine.workspaces();
+            context
+                .state
+                .navigation
+                .select_pane(&workspaces, workspace, pane.id);
+            context
+                .state
+                .navigation
+                .select_tab(&workspaces, pane, tab.id);
+            context
+                .state
+                .navigation
+                .select_surface(&workspaces, tab, surface);
             if let Some(followup) = continuation.after_create {
                 match followup {
                     crate::intent::CreateFollowup::Prompt { kind } => {
@@ -469,7 +479,10 @@ impl crate::app::App {
     fn reconcile_journal_views(&mut self) {
         for (engine, replacement) in std::mem::take(&mut self.journal.replacements) {
             if let Some(context) = self.engines_mut().resolve(engine) {
-                context.state.navigation.apply_replacement(replacement);
+                context
+                    .state
+                    .navigation
+                    .apply_replacement(&context.engine.workspaces(), replacement);
             }
         }
         for id in self.journal.take_changed_engines() {
@@ -491,17 +504,18 @@ fn restore_saved_presentation(
     engine: &crate::runtime::engine_access::EngineRef<'_>,
     saved: tasty_core::UndoPresentation,
 ) {
+    let workspaces = engine.workspaces();
     for (workspace, pane) in saved.focused_panes {
         if let Some(workspace) = engine
             .find_workspace_index_for_id(workspace)
             .and_then(|index| engine.workspace_at(index))
         {
-            state.navigation.select_pane(workspace, pane);
+            state.navigation.select_pane(&workspaces, workspace, pane);
         }
     }
     for (pane, tab) in saved.selected_tabs {
         if let Some(pane) = engine.find_pane_by_id(pane) {
-            state.navigation.select_tab(pane, tab);
+            state.navigation.select_tab(&workspaces, pane, tab);
         }
     }
     for (tab, surface) in saved.selected_surfaces {
@@ -510,7 +524,7 @@ fn restore_saved_presentation(
             .and_then(|pane| engine.find_pane_by_id(pane))
             .and_then(|pane| pane.tabs.iter().find(|candidate| candidate.id == tab))
         {
-            state.navigation.select_surface(tab, surface);
+            state.navigation.select_surface(&workspaces, tab, surface);
         }
     }
 }

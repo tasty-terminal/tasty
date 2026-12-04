@@ -527,7 +527,9 @@ fn a_forwarded_pane_creation_carries_the_cwd_source_chosen_at_input() {
         .domain()
         .expect("resolved");
     let pane = engine.core_state.find_pane_by_id(10).expect("pane 10");
-    state.navigation.goto_tab(pane, 1);
+    state
+        .navigation
+        .goto_tab(&engine.core_state.workspaces(), pane, 1);
     let client = ClientCwd {
         presentation: Some(&state.navigation),
         inherit: true,
@@ -570,7 +572,9 @@ fn a_tab_bar_new_tab_carries_the_cwd_source_of_its_pane() {
         .expect("the tab is requested");
     let tab = resolved(&state, &engine, &tab).domain().expect("resolved");
     let pane = engine.core_state.find_pane_by_id(10).expect("pane 10");
-    state.navigation.goto_tab(pane, 1);
+    state
+        .navigation
+        .goto_tab(&engine.core_state.workspaces(), pane, 1);
     let client = ClientCwd {
         presentation: Some(&state.navigation),
         inherit: true,

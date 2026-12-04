@@ -803,9 +803,11 @@ mod tests {
         const WS: u32 = 9_900_517;
         let (mut state, session) = crate::state::tests::two_pane_fixture();
         let core = &session.core_state;
-        state
-            .navigation
-            .goto_tab(core.find_pane_by_id(10).expect("pane 10"), 1);
+        state.navigation.goto_tab(
+            &core.workspaces(),
+            core.find_pane_by_id(10).expect("pane 10"),
+            1,
+        );
         let queued = |call_id, inherit| {
             (
                 WS,

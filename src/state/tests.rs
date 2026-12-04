@@ -848,9 +848,11 @@ pub(crate) fn two_pane_fixture() -> (
     crate::runtime::engine_session::EngineSession,
 ) {
     let (mut state, session) = test_state_from_model(test_model(two_pane_events()));
-    state
-        .navigation
-        .select_pane(session.core_state.workspace_at(0).unwrap(), 20);
+    state.navigation.select_pane(
+        &session.core_state.workspaces(),
+        session.core_state.workspace_at(0).unwrap(),
+        20,
+    );
     (state, session)
 }
 
@@ -893,19 +895,25 @@ fn focus_pane_action_moves_focus_without_switching_tab() {
     let (pane_a, pane_b) = (10, 20);
 
     // 빈 영역 클릭이 활성 탭을 바꾸지 않는지 확인하도록 탭을 두 개 둔다.
-    state
-        .navigation
-        .select_pane(state.active_workspace(&engine.read()), pane_a);
-    state
-        .navigation
-        .goto_tab(engine.find_pane_by_id(pane_a).unwrap(), 1);
+    state.navigation.select_pane(
+        &engine.workspaces(),
+        state.active_workspace(&engine.read()),
+        pane_a,
+    );
+    state.navigation.goto_tab(
+        &engine.workspaces(),
+        engine.find_pane_by_id(pane_a).unwrap(),
+        1,
+    );
     let active_before = state
         .navigation
         .tab_index(engine.find_pane_by_id(pane_a).unwrap());
     assert_eq!(active_before, 1);
-    state
-        .navigation
-        .select_pane(state.active_workspace(&engine.read()), pane_b);
+    state.navigation.select_pane(
+        &engine.workspaces(),
+        state.active_workspace(&engine.read()),
+        pane_b,
+    );
 
     apply_tab_bar_actions(
         &mut state,

@@ -28,7 +28,8 @@ impl RequestContext {
             .into_iter()
             .find(|ws| ws.pane_layout().find_pane(pane_id).is_some())
         {
-            self.navigation.select_pane(ws, pane_id);
+            self.navigation
+                .select_pane(&engine.workspaces(), ws, pane_id);
         }
     }
 

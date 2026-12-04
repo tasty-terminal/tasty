@@ -204,7 +204,7 @@ fn palette_preset_and_close_pane_keep_the_enter_pane() {
     let (mut state, session) = crate::state::tests::two_pane_fixture();
     let read = session.read();
     let ws = read.workspace_at(0).expect("workspace");
-    state.navigation.select_pane(ws, 10);
+    state.navigation.select_pane(&read.workspaces(), ws, 10);
     let preset = choose_host_command(
         &mut state,
         &read,
@@ -220,7 +220,7 @@ fn palette_preset_and_close_pane_keep_the_enter_pane() {
     assert_eq!((preset.pane, preset.tab), (Some(10), Some(101)));
     assert_eq!(close.pane, Some(10));
     let ws = read.workspace_at(0).expect("workspace");
-    state.navigation.select_pane(ws, 20);
+    state.navigation.select_pane(&read.workspaces(), ws, 20);
     MainView::open_preset_apply_popup(&mut state, &read, PresetApplyScope::Tab, &preset);
     assert_eq!(
         state.dialogs.preset_apply_targets.get(PresetKind::Tab),

@@ -6,7 +6,7 @@ use tasty_remote::client_session::MirrorStructureIds;
 
 #[test]
 fn build_layout_preserves_split_and_remaps_ids() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
 
     let ids = test_ids();
     let mut map = HashMap::new();
@@ -46,7 +46,7 @@ fn build_layout_preserves_split_and_remaps_ids() {
         } => {
             assert_eq!(direction, SplitDirection::Vertical);
             assert!((ratio - 0.3).abs() < 1e-6);
-            assert!(navigation.split_hints.get(&node_id.id()).copied().unwrap());
+            assert!(navigation.split_hint(node_id.id()).unwrap());
             assert_eq!(first.first_surface_id(), Some(5));
             assert_eq!(second.first_surface_id(), Some(6));
             assert_eq!(first.find_surface(5).unwrap().kind(), "terminal");
@@ -58,7 +58,7 @@ fn build_layout_preserves_split_and_remaps_ids() {
 
 #[test]
 fn build_layout_preserves_explorer_descriptor_from_explorer_map() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
 
     let ids = test_ids();
     let map = HashMap::from([(200u32, 9u32)]);
@@ -93,7 +93,7 @@ fn build_layout_preserves_explorer_descriptor_from_explorer_map() {
 
 #[test]
 fn build_mirror_workspace_single_pane_tab() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let mut map = HashMap::new();
@@ -130,7 +130,7 @@ fn build_mirror_workspace_single_pane_tab() {
 
 #[test]
 fn build_mirror_workspace_preserves_survivor_and_inserts_new_leaf() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let survivor_local = 50u32;
@@ -184,7 +184,7 @@ fn build_mirror_workspace_preserves_survivor_and_inserts_new_leaf() {
 
 #[test]
 fn build_mirror_workspace_empty_tree_fallback() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let map = HashMap::new();
@@ -209,7 +209,7 @@ fn build_mirror_workspace_empty_tree_fallback() {
 
 #[test]
 fn build_mirror_workspace_preserves_vertical_pane_split() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let map = HashMap::new(); // 이 테스트는 focused_surface 매핑 불필요(pane 레벨 검증 목적)
@@ -260,7 +260,7 @@ fn build_mirror_workspace_preserves_vertical_pane_split() {
 
 #[test]
 fn build_mirror_workspace_falls_back_to_horizontal_chain_without_pane_layout_field() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let mut map = HashMap::new();

@@ -337,9 +337,11 @@ mod tests {
         use tasty_ipc::stream::InheritCwd;
         let (mut state, session) = crate::state::tests::two_pane_fixture();
         let core = &session.core_state;
-        state
-            .navigation
-            .goto_tab(core.find_pane_by_id(10).expect("pane 10"), 1);
+        state.navigation.goto_tab(
+            &core.workspaces(),
+            core.find_pane_by_id(10).expect("pane 10"),
+            1,
+        );
         let sources = |inherit: bool| {
             let client = ClientCwd {
                 presentation: Some(&state.navigation),
@@ -372,9 +374,11 @@ mod tests {
         use tasty_ipc::stream::InheritCwd;
         let (mut state, session) = crate::state::tests::two_pane_fixture();
         let core = &session.core_state;
-        state
-            .navigation
-            .goto_tab(core.find_pane_by_id(10).expect("pane 10"), 1);
+        state.navigation.goto_tab(
+            &core.workspaces(),
+            core.find_pane_by_id(10).expect("pane 10"),
+            1,
+        );
         let client = ClientCwd {
             presentation: Some(&state.navigation),
             inherit: true,
@@ -403,9 +407,11 @@ mod tests {
         let (mut state, session) = crate::state::tests::two_pane_fixture();
         let core = &session.core_state;
         assert!(!core.has_surface(999));
-        state
-            .navigation
-            .goto_tab(core.find_pane_by_id(10).expect("pane 10"), 1);
+        state.navigation.goto_tab(
+            &core.workspaces(),
+            core.find_pane_by_id(10).expect("pane 10"),
+            1,
+        );
         let client = ClientCwd {
             presentation: Some(&state.navigation),
             inherit: true,

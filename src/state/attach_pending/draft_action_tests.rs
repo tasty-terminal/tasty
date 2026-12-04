@@ -72,11 +72,11 @@ fn a_draft_reselected_from_another_pane_targets_its_own_pane() {
     let (mut state, engine) = crate::state::tests::two_pane_fixture();
     let read = engine.read();
     let ws = read.workspace_at(0).expect("workspace");
-    state.navigation.select_pane(ws, 10);
+    state.navigation.select_pane(&read.workspaces(), ws, 10);
     let _draft = select_pending_draft(&mut state, &read);
     let id = state.attach_pending.entries[0].id;
     let ws = read.workspace_at(0).expect("workspace");
-    state.navigation.select_pane(ws, 20);
+    state.navigation.select_pane(&read.workspaces(), ws, 20);
     state.attach_pending.select(id, &state.navigation);
     assert_eq!(state.focused_pane_id(&read), 20);
     let target = state.command_target(&read);
@@ -142,12 +142,16 @@ pub(crate) fn split_tab_with_a_draft() -> (
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
     let read = session.read();
     let pane = read.find_pane_by_id(1).expect("pane");
-    state.navigation.select_surface(&pane.tabs[0], 11);
+    state
+        .navigation
+        .select_surface(&read.workspaces(), &pane.tabs[0], 11);
     let draft = select_pending_draft(&mut state, &read);
     let target = state.command_target(&read);
     assert_eq!(target.draft_base_surface, Some(11));
     let pane = read.find_pane_by_id(1).expect("pane");
-    state.navigation.select_surface(&pane.tabs[0], 13);
+    state
+        .navigation
+        .select_surface(&read.workspaces(), &pane.tabs[0], 13);
     drop(read);
     (state, session, target, draft)
 }
@@ -184,7 +188,7 @@ fn a_step_for_a_draft_that_is_gone_is_dropped() {
     let (mut state, session) = crate::state::tests::two_pane_fixture();
     let read = session.read();
     let ws = read.workspace_at(0).expect("workspace");
-    state.navigation.select_pane(ws, 10);
+    state.navigation.select_pane(&read.workspaces(), ws, 10);
     let _draft = select_pending_draft(&mut state, &read);
     let target = state.command_target(&read);
     state.attach_pending.entries.clear();

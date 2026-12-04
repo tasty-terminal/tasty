@@ -119,7 +119,9 @@ impl JournalApplication {
     ) {
         for (engine, replacement) in std::mem::take(&mut self.replacements) {
             if engine == session.id {
-                state.navigation.apply_replacement(replacement);
+                state
+                    .navigation
+                    .apply_replacement(&session.core_state.workspaces(), replacement);
             }
         }
         for (engine, event) in std::mem::take(&mut self.commands.completed_host_events) {

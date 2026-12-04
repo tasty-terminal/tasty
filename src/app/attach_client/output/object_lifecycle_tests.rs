@@ -51,6 +51,7 @@ fn address(engine: &EngineMut<'_>, id: u32) -> *const () {
 #[test]
 fn mirror_objects_enter_and_leave_when_the_map_did() {
     let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut scratch = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -69,7 +70,7 @@ fn mirror_objects_enter_and_leave_when_the_map_did() {
     let ws_id = 999;
     let mut ws = build_mirror_workspace(
         &mut structure_ids,
-        &mut navigation,
+        &mut scratch,
         ws_id,
         "mirror",
         &tree_with_leaf(30),
@@ -84,6 +85,7 @@ fn mirror_objects_enter_and_leave_when_the_map_did() {
     ws.mirror = true;
     place_through_unplaced(&mut ws, &first.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
+    navigation.store(&engine.workspaces(), scratch);
     assert_eq!(
         object_sets(&engine, &local),
         (BTreeSet::from([a]), BTreeSet::from([b])),

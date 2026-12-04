@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use tasty_remote::client_session::MirrorStructureIds;
 
 struct Fixture {
-    navigation: crate::state::navigation::NavigationState,
+    navigation: crate::state::navigation::SelectionScratch,
     structure_ids: MirrorStructureIds,
     ids: crate::runtime::id_reservations::ReservedIds,
 }

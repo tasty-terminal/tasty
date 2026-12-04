@@ -158,7 +158,11 @@ fn surface_in_an_inactive_tab_puts_the_glyph_on_that_tab() {
     let mut navigation = crate::state::navigation::NavigationState::default();
     let (pane, _, a) = first_pane(&engine);
     let b = 2;
-    navigation.goto_tab(engine.find_pane_by_id(pane).unwrap(), 1);
+    navigation.goto_tab(
+        &engine.workspaces(),
+        engine.find_pane_by_id(pane).unwrap(),
+        1,
+    );
     pending_move = Some(PendingMove::Surface(a));
     let panes = [(pane, rect(0.0, 0.0, 400.0, 300.0))];
     assert!(same(

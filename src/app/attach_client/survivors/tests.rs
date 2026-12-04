@@ -95,7 +95,7 @@ fn merge_survivor_mapping_keeps_the_server_bed_focus_and_reads_its_absence_as_ed
 
 #[test]
 fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -238,7 +238,7 @@ fn merge_survivor_mapping_forgets_the_occupancy_of_a_remotely_closed_surface() {
 
 #[test]
 fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_terminal() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -324,7 +324,7 @@ fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_termin
 
 #[test]
 fn merge_survivor_mapping_builds_local_markdown_surface_for_markdown_role() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -383,7 +383,7 @@ fn merge_survivor_mapping_builds_local_markdown_surface_for_markdown_role() {
 /// 다른 소유자의 markdown kind는 사용하지 않고 빈 surface로 둔다.
 #[test]
 fn markdown_role_stays_empty_when_another_plugin_owns_the_kind() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -434,7 +434,7 @@ fn markdown_role_stays_empty_when_another_plugin_owns_the_kind() {
 
 #[test]
 fn markdown_role_waits_for_the_plugin_kind_and_reifies_as_a_mirror_document() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -928,7 +928,7 @@ fn a_content_document_takes_the_declared_kind_of_its_descriptor() {
 /// 다른 문서 능력(`mirror_viewer`)만 선언했으면 처음부터 등록돼 있을 때처럼 거절한다.
 #[test]
 fn a_deferred_content_document_waits_for_the_content_declaration() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();

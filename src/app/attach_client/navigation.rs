@@ -42,7 +42,7 @@ pub(super) fn pending_op_focus_for(
 }
 
 pub(super) fn restore_focus_after_delta(
-    navigation: &mut crate::state::navigation::NavigationState,
+    navigation: &mut crate::state::navigation::SelectionScratch,
     ws: &mut Workspace,
     old_focused_remote: Option<u32>,
     remote_to_local: &HashMap<u32, u32>,
@@ -57,7 +57,7 @@ pub(super) fn restore_focus_after_delta(
 }
 
 pub(super) fn set_focus_to_surface(
-    navigation: &mut crate::state::navigation::NavigationState,
+    navigation: &mut crate::state::navigation::SelectionScratch,
     ws: &Workspace,
     local_sid: u32,
 ) -> bool {
@@ -78,7 +78,7 @@ pub(super) fn set_focus_to_surface(
 
 /// Surviving remote surface IDs restore the active branch after a subtree moves.
 pub(super) fn capture_focused_remote(
-    navigation: &crate::state::navigation::NavigationState,
+    navigation: &crate::state::navigation::SelectionScratch,
     ws: &Workspace,
     remote_to_local: &HashMap<u32, u32>,
 ) -> Option<u32> {

@@ -251,7 +251,11 @@ fn the_focused_path_targets_the_focused_surface_at_key_time() {
     let intent = refresh_intents(&mut state).remove(0);
     let other = if focused == 11 { 12 } else { 11 };
     let pane = engine.core.find_pane_by_id(1).expect("pane 1");
-    assert!(state.navigation.select_tab(pane, other));
+    assert!(
+        state
+            .navigation
+            .select_tab(&engine.core.workspaces(), pane, other)
+    );
     assert_eq!(state.focused_surface_id(&engine.read()), Some(other));
     crate::intent::popup::handle(&mut state, &mut engine, &intent);
     let events = refresh_events(&mut engine);

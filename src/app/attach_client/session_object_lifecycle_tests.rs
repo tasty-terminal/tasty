@@ -91,7 +91,7 @@ fn mirror_objects_follow_the_map_through_disconnect_reconnect_and_cleanup() {
         let mut first =
             merge_through_unplaced(&HashMap::new(), &documents, &ids, &frame_tx, &mut engine)
                 .expect("new connection");
-        let mut navigation = crate::state::navigation::NavigationState::default();
+        let mut navigation = crate::state::navigation::SelectionScratch::default();
         let mut ws = build_mirror_workspace(
             &mut MirrorStructureIds::default(),
             &mut navigation,

@@ -494,9 +494,11 @@ fn a_press_on_the_left_field_moves_the_focus_node_and_the_next_letter_goes_there
     state.press_snapshot = Some(snapshot);
     {
         let read = engine.read();
-        state
-            .navigation
-            .select_pane(read.workspace_at(0).unwrap(), super::PANE_L);
+        state.navigation.select_pane(
+            &read.workspaces(),
+            read.workspace_at(0).unwrap(),
+            super::PANE_L,
+        );
     }
     state.normalize_focus(&engine.read());
     assert_eq!(
@@ -719,9 +721,11 @@ fn a_rename_dialog_that_lost_the_focus_node_does_not_hold_the_terminal_keys() {
     state.keep_press_snapshot(snapshot);
     {
         let read = engine.read();
-        state
-            .navigation
-            .select_pane(read.workspace_at(0).unwrap(), super::PANE_L);
+        state.navigation.select_pane(
+            &read.workspaces(),
+            read.workspace_at(0).unwrap(),
+            super::PANE_L,
+        );
     }
     state.normalize_focus(&engine.read());
     assert_eq!(

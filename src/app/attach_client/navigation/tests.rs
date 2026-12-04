@@ -8,7 +8,7 @@ use tasty_remote::client_session::{MirrorStructureIds, PendingOpFocus};
 /// pane B의 두 번째 탭에 있는 surface를 원격 ID로 되찾는다.
 #[test]
 fn capture_focused_remote_finds_remote_id_of_locally_focused_surface() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let mut map = HashMap::new();
@@ -59,7 +59,7 @@ fn capture_focused_remote_finds_remote_id_of_locally_focused_surface() {
 
 #[test]
 fn set_focus_to_surface_updates_pane_tab_surface_or_reports_false() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let mut map = HashMap::new();
@@ -185,7 +185,7 @@ fn pending_op_focus_for_non_target_ops_is_none() {
 /// 원격 포커스와 다른 로컬 포커스를 기억해 구조 재구성 뒤 복원한다.
 #[test]
 fn focus_restore_keeps_client_on_pane_b_after_structural_delta_from_pane_a() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
 
@@ -242,7 +242,7 @@ fn focus_restore_keeps_client_on_pane_b_after_structural_delta_from_pane_a() {
         .iter()
         .position(|t| t.id == tab_id)
         .expect("tab exists");
-    navigation.goto_tab(pane_b, tab_index);
+    navigation.select_tab(pane_b, pane_b.tabs[tab_index].id);
     navigation.select_surface(&pane_b.tabs[tab_index], pane_b_surface3_local);
 
     let old_focused_remote = capture_focused_remote(&navigation, &before_ws, &map);
@@ -327,7 +327,7 @@ fn focus_restore_keeps_client_on_pane_b_after_structural_delta_from_pane_a() {
 
 #[test]
 fn focus_restore_is_noop_when_captured_surface_no_longer_exists() {
-    let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut navigation = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let ids = test_ids();
     let mut map = HashMap::new();

@@ -76,7 +76,7 @@ pub(super) fn lease_mirror_ids(
 #[allow(clippy::too_many_arguments)] // reason: fixed mirror parser inputs
 fn build_pane_from_json(
     structure_ids: &mut MirrorStructureIds,
-    navigation: &mut crate::state::navigation::NavigationState,
+    navigation: &mut crate::state::navigation::SelectionScratch,
     p: &Value,
     ids: &crate::runtime::id_reservations::ReservedIds,
     map: &HashMap<u32, u32>,
@@ -162,7 +162,7 @@ fn build_pane_from_json(
 #[allow(clippy::too_many_arguments)] // reason: fixed recursive mirror parser inputs
 fn build_pane_node(
     structure_ids: &mut MirrorStructureIds,
-    navigation: &mut crate::state::navigation::NavigationState,
+    navigation: &mut crate::state::navigation::SelectionScratch,
     node: &Value,
     ids: &crate::runtime::id_reservations::ReservedIds,
     map: &HashMap<u32, u32>,
@@ -246,7 +246,7 @@ fn wire_direction(node: &Value) -> SplitDirection {
 #[allow(clippy::too_many_arguments)] // reason: mirror projection and reserved identity inputs
 pub(super) fn build_mirror_workspace(
     structure_ids: &mut MirrorStructureIds,
-    navigation: &mut crate::state::navigation::NavigationState,
+    navigation: &mut crate::state::navigation::SelectionScratch,
     ws_id: u32,
     name: &str,
     tree: &Value,
@@ -337,7 +337,7 @@ struct MirrorLayoutSources<'a> {
     explorer: &'a HashMap<u32, std::path::PathBuf>,
 }
 fn build_layout(
-    navigation: &mut crate::state::navigation::NavigationState,
+    navigation: &mut crate::state::navigation::SelectionScratch,
     node: &Value,
     sources: &MirrorLayoutSources<'_>,
     markdown: &mut MirrorMarkdownLeaves,
@@ -375,7 +375,7 @@ fn build_layout(
                 return Ok(None);
             };
             let node_id = crate::model::SplitNode::allocate();
-            navigation.split_hints.insert(
+            navigation.set_split_hint(
                 node_id.id(),
                 node.get("focus_second")
                     .and_then(Value::as_bool)

@@ -38,6 +38,7 @@ use crate::app::window_access::engines_mut;
 use crate::ipc::stream::StreamTag;
 use crate::runtime::engine_access::EngineMut;
 use crate::runtime::engine_session::EngineId;
+use crate::state::navigation::SelectionScratch;
 use crate::view::ui::View as _;
 use apply_event::apply_one_mirror_event;
 use serde_json::Value;
@@ -343,7 +344,10 @@ impl<'a, 'engine> MirrorHost<'a, 'engine> {
             && let Some(index) = self.engine.find_workspace_index_for_id(workspace)
             && let Some(workspace) = self.engine.workspace_at(index)
         {
-            set_focus_to_surface(&mut self.state.navigation, workspace, surface);
+            let workspaces = self.engine.workspaces();
+            let mut scratch = SelectionScratch::load(&workspaces);
+            set_focus_to_surface(&mut scratch, workspace, surface);
+            self.state.navigation.store(&workspaces, scratch);
         }
     }
 
@@ -733,12 +737,13 @@ fn apply_mirror_structural_delta(
         false,
     )?;
 
+    // 짓는 동안의 선택은 지금 트리에서 불러온 작업판에 쓰고, 성공·실패 모두 끝에 트리에 저장한다.
+    let mut scratch = SelectionScratch::load(&engine.workspaces());
     let old_focused_remote: Option<u32> = engine
         .workspaces()
         .into_iter()
         .find(|w| w.id == sess.state.local_workspace)
-        .and_then(|ws| capture_focused_remote(navigation, ws, &sess.state.remote_to_local));
-
+        .and_then(|ws| capture_focused_remote(&scratch, ws, &sess.state.remote_to_local));
     // 매핑을 바꾼 뒤 실패하거나 트리 갱신을 건너뛰어도 마무리가 그 시점 세션 매핑으로 객체를 나눈다.
     let mut objects = MirrorObjects::open(engine, &sess.state.remote_to_local);
     let applied = (|| -> anyhow::Result<_> {
@@ -770,7 +775,7 @@ fn apply_mirror_structural_delta(
                 .clone();
             let mut ws = build_mirror_workspace(
                 &mut sess.state.structure_ids,
-                navigation,
+                &mut scratch,
                 sess.state.local_workspace,
                 &name,
                 tree,
@@ -792,11 +797,11 @@ fn apply_mirror_structural_delta(
                     .first()
                     .and_then(|rid| sess.state.remote_to_local.get(rid))
             {
-                focus_handled = set_focus_to_surface(navigation, &ws, new_local);
+                focus_handled = set_focus_to_surface(&mut scratch, &ws, new_local);
             }
             if !focus_handled {
                 let restored = restore_focus_after_delta(
-                    navigation,
+                    &mut scratch,
                     &mut ws,
                     old_focused_remote,
                     &sess.state.remote_to_local,
@@ -805,7 +810,7 @@ fn apply_mirror_structural_delta(
                 if !restored && let Some(PendingOpFocus::Close { candidates }) = &pending_focus {
                     for &remote_cand in candidates {
                         if let Some(&local_cand) = sess.state.remote_to_local.get(&remote_cand)
-                            && set_focus_to_surface(navigation, &ws, local_cand)
+                            && set_focus_to_surface(&mut scratch, &ws, local_cand)
                         {
                             break;
                         }
@@ -827,5 +832,6 @@ fn apply_mirror_structural_delta(
         Ok(removed)
     })();
     objects.finish(engine, &sess.state.remote_to_local);
+    navigation.store(&engine.workspaces(), scratch);
     applied
 }

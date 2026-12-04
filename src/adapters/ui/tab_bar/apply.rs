@@ -39,15 +39,19 @@ pub fn apply_tab_bar_actions(
             state.attach_pending.deselect();
         }
         if let Some(pane_id) = action.focus_target_pane() {
-            state
-                .navigation
-                .select_pane(state.active_workspace(engine), pane_id);
+            state.navigation.select_pane(
+                &engine.workspaces(),
+                state.active_workspace(engine),
+                pane_id,
+            );
         }
         match action {
             TabBarAction::SwitchTab { pane_id, tab_index } => {
                 let before = state.tutorial_tab_snapshot(engine);
                 if let Some(pane) = engine.find_pane_by_id(pane_id) {
-                    state.navigation.goto_tab(pane, tab_index);
+                    state
+                        .navigation
+                        .goto_tab(&engine.workspaces(), pane, tab_index);
                 }
                 state.observe_tutorial_tab_switch(engine, before);
             }

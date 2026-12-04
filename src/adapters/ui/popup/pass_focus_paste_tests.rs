@@ -172,9 +172,11 @@ fn engine_scene(
         SURFACE_L,
         Box::new(crate::model::ExplorerPanel::new(SURFACE_L, dir.into())),
     );
-    state
-        .navigation
-        .select_pane(session.core_state.workspace_at(0).unwrap(), PANE_L);
+    state.navigation.select_pane(
+        &session.core_state.workspaces(),
+        session.core_state.workspace_at(0).unwrap(),
+        PANE_L,
+    );
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
@@ -565,7 +567,7 @@ fn activate(s: &mut FindScene, pane: u32) {
     let read = engine.read();
     s.state
         .navigation
-        .select_pane(read.workspace_at(0).unwrap(), pane);
+        .select_pane(&read.workspaces(), read.workspace_at(0).unwrap(), pane);
     s.state.normalize_focus(&read);
 }
 

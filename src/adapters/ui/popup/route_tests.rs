@@ -135,9 +135,11 @@ pub(super) fn scene(
     }
     let model = crate::state::tests::test_model(events);
     let (mut state, session) = crate::state::tests::test_state_from_model(model);
-    state
-        .navigation
-        .select_pane(session.core_state.workspace_at(0).unwrap(), focused_pane);
+    state.navigation.select_pane(
+        &session.core_state.workspaces(),
+        session.core_state.workspace_at(0).unwrap(),
+        focused_pane,
+    );
     (state, session)
 }
 

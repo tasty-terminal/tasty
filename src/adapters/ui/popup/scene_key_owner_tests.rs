@@ -310,7 +310,7 @@ fn popups_of_another_scope_keep_their_state_while_a_surface_owns_the_keys() {
         let read = engine.read();
         state
             .navigation
-            .select_pane(read.workspace_at(0).unwrap(), PANE_L);
+            .select_pane(&read.workspaces(), read.workspace_at(0).unwrap(), PANE_L);
     }
     state.normalize_focus(&engine.read());
     assert_eq!(

@@ -439,6 +439,7 @@ fn a_loss_on_a_parked_mirror_without_an_anchor_waits_for_a_window_instead_of_clo
 #[test]
 fn structural_delta_reuses_markdown_survivor_and_reports_removed_ones() {
     let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut scratch = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -460,7 +461,7 @@ fn structural_delta_reuses_markdown_survivor_and_reports_removed_ones() {
     let ws_id = 999;
     let mut ws = build_mirror_workspace(
         &mut structure_ids,
-        &mut navigation,
+        &mut scratch,
         ws_id,
         "mirror",
         &single_leaf_tree(30),
@@ -475,6 +476,7 @@ fn structural_delta_reuses_markdown_survivor_and_reports_removed_ones() {
     ws.mirror = true;
     place_through_unplaced(&mut ws, &m1.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
+    navigation.store(&engine.workspaces(), scratch);
     assert_eq!(created_surfaces(&rx).len(), 1);
     let webview_url = engine
         .find_surface_by_id(local)
@@ -1062,7 +1064,8 @@ fn parked_mirror_deltas_reclaim_retired_navigation_without_a_redraw() {
         assert_eq!(session.state.structure_ids.panes.len(), 1);
         assert_eq!(session.state.structure_ids.remote_tabs.len(), 1);
         assert_eq!(
-            state.navigation.split_hints.len(),
+            crate::state::navigation::SelectionScratch::load(&engine.workspaces())
+                .split_hint_count(),
             1,
             "old split keys must not accumulate while no View redraw occurs"
         );
@@ -1075,6 +1078,7 @@ fn parked_mirror_deltas_reclaim_retired_navigation_without_a_redraw() {
 #[test]
 fn a_structural_delta_keeps_the_surviving_terminal_mirror_size() {
     let mut navigation = crate::state::navigation::NavigationState::default();
+    let mut scratch = crate::state::navigation::SelectionScratch::default();
     let mut structure_ids = MirrorStructureIds::default();
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
@@ -1095,7 +1099,7 @@ fn a_structural_delta_keeps_the_surviving_terminal_mirror_size() {
     let ws_id = 999;
     let mut ws = build_mirror_workspace(
         &mut structure_ids,
-        &mut navigation,
+        &mut scratch,
         ws_id,
         "mirror",
         &single_leaf_tree(10),
@@ -1110,6 +1114,7 @@ fn a_structural_delta_keeps_the_surviving_terminal_mirror_size() {
     ws.mirror = true;
     place_through_unplaced(&mut ws, &m1.remote_to_local, &mut engine);
     engine.push_mirror_workspace(ws);
+    navigation.store(&engine.workspaces(), scratch);
 
     let mut sess = test_session(ws_id, m1.remote_to_local.clone());
     let removed = apply_mirror_structural_delta(

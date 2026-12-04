@@ -82,7 +82,7 @@ fn scene() -> (
 fn show_c(state: &mut MainViewState, core: &crate::core::CoreState) {
     let ws = state.active_workspace(core);
     let pane = ws.pane_layout().find_pane(RIGHT_PANE).expect("오른쪽 pane");
-    assert!(state.navigation.select_tab(pane, C));
+    assert!(state.navigation.select_tab(&core.workspaces(), pane, C));
 }
 
 /// Given 오른쪽 pane 이 B 를 보이고 A 범위 검색 바가 포커스일 때 B 의 누름·포커스 획득 알림이 대기열에 있다, When 앞

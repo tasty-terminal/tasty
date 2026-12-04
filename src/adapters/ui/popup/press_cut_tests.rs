@@ -164,7 +164,7 @@ pub(super) fn activate(scene: &mut Scene, pane: u32) {
     scene
         .state
         .navigation
-        .select_pane(read.workspace_at(0).unwrap(), pane);
+        .select_pane(&read.workspaces(), read.workspace_at(0).unwrap(), pane);
     scene.state.normalize_focus(&read);
 }
 
@@ -519,7 +519,7 @@ fn a_press_on_the_left_terminal_after_a_plugin_popup_key_sends_the_next_letter_t
         let read = engine.read();
         state
             .navigation
-            .select_pane(read.workspace_at(0).unwrap(), PANE_L);
+            .select_pane(&read.workspaces(), read.workspace_at(0).unwrap(), PANE_L);
     }
     state.normalize_focus(&engine.read());
     assert_eq!(
@@ -602,7 +602,7 @@ fn a_press_on_the_left_terminal_after_a_plugin_popup_key_sends_the_next_letter_t
         );
         state
             .navigation
-            .select_pane(read.workspace_at(0).unwrap(), PANE_R);
+            .select_pane(&read.workspaces(), read.workspace_at(0).unwrap(), PANE_R);
         assert_eq!(
             route(&state, &mut target, &read, &Ime::Commit("나".into()), false),
             ImeRoute::Dropped,
@@ -610,7 +610,7 @@ fn a_press_on_the_left_terminal_after_a_plugin_popup_key_sends_the_next_letter_t
         );
         state
             .navigation
-            .select_pane(read.workspace_at(0).unwrap(), PANE_L);
+            .select_pane(&read.workspaces(), read.workspace_at(0).unwrap(), PANE_L);
         state.normalize_focus(&read);
     }
 

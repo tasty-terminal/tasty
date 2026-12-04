@@ -48,12 +48,12 @@ fn apply_to_view(
             .find(|tab| tab.contains_surface(surface))
             .unwrap();
         navigation.select_workspace(&workspaces, workspace.id);
-        navigation.select_pane(workspace, pane.id);
-        navigation.select_tab(pane, tab.id);
-        navigation.select_surface(tab, surface);
+        navigation.select_pane(&workspaces, workspace, pane.id);
+        navigation.select_tab(&workspaces, pane, tab.id);
+        navigation.select_surface(&workspaces, tab, surface);
     }
     for (_, replacement) in std::mem::take(&mut journal.replacements) {
-        navigation.apply_replacement(replacement);
+        navigation.apply_replacement(&session.core_state.workspaces(), replacement);
     }
     if !journal.take_changed_engines().is_empty() {
         navigation.reconcile(&workspaces);
@@ -108,9 +108,9 @@ fn a_remote_creation_leaves_the_server_selection_where_it_was() {
             .find(|candidate| candidate.id == tab)
             .unwrap();
         navigation.select_workspace(&workspaces, workspace);
-        navigation.select_pane(ws, pane.id);
-        navigation.select_tab(pane, tab);
-        navigation.select_surface(tab_ref, server_choice);
+        navigation.select_pane(&workspaces, ws, pane.id);
+        navigation.select_tab(&workspaces, pane, tab);
+        navigation.select_surface(&workspaces, tab_ref, server_choice);
     }
     let before = selection(&session, &navigation);
     assert_eq!(before.3, server_choice);

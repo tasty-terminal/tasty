@@ -18,6 +18,7 @@ use crate::app::window_access::{EngineScanMut, engines_mut};
 use crate::ipc::stream::StreamTag;
 use crate::runtime::engine_access::EngineMut;
 use crate::runtime::engine_session::EngineId;
+use crate::state::navigation::SelectionScratch;
 use crate::view::ui::View as _;
 use std::collections::{HashMap, HashSet};
 use tasty_remote::client_session::{
@@ -156,6 +157,8 @@ impl App {
             // 세션은 아래에서 workspace를 넣은 뒤 생기므로 빈 매핑으로 연다. 실패하면 지역 매핑이 버려지므로
             // 마무리는 빈 매핑으로 나눈다.
             let mut objects = MirrorObjects::open(&engine, &HashMap::new());
+            // 짓는 동안의 선택은 작업판에 쓰고, 성공·실패 모두 마무리 뒤 트리에 저장한다.
+            let mut scratch = SelectionScratch::load(&engine.workspaces());
             let installed = (|| -> anyhow::Result<_> {
                 let mut mapping = merge_survivor_mapping(
                     &HashMap::new(),
@@ -176,7 +179,7 @@ impl App {
                 };
                 let mut ws = build_mirror_workspace(
                     &mut structure_ids,
-                    &mut main.state.navigation,
+                    &mut scratch,
                     local_ws_id,
                     &name,
                     &tree,
@@ -222,6 +225,7 @@ impl App {
                 .as_ref()
                 .map_or(&failed, |(_, mapping, _, _)| mapping);
             objects.finish(&mut engine, mapped);
+            main.state.navigation.store(&engine.workspaces(), scratch);
             (local_ws_id, remote_to_local, markdown_locals, html_locals) = installed?;
             main.state.reconcile_presentation(engine.core);
             main.mark_dirty();
@@ -339,13 +343,13 @@ impl App {
                 false,
             )?;
 
+            // 짓는 동안의 선택은 작업판에 쓰고, 성공·실패 모두 마무리 뒤 트리에 저장한다.
+            let mut scratch = SelectionScratch::load(&engine.workspaces());
             let old_focused_remote: Option<u32> = engine
                 .workspaces()
                 .into_iter()
                 .find(|w| w.id == local_workspace)
-                .and_then(|ws| {
-                    capture_focused_remote(&main.state.navigation, ws, &sess.state.remote_to_local)
-                });
+                .and_then(|ws| capture_focused_remote(&scratch, ws, &sess.state.remote_to_local));
 
             unsent_markdown = engine.remote.discard_connection_requests(
                 &sess.state.remote_to_local,
@@ -391,7 +395,7 @@ impl App {
                 };
                 let mut ws = build_mirror_workspace(
                     &mut sess.state.structure_ids,
-                    &mut main.state.navigation,
+                    &mut scratch,
                     local_workspace,
                     &name,
                     &tree,
@@ -405,7 +409,7 @@ impl App {
                 install_mirror_fallbacks(&ws, &mut objects, &mut engine);
                 ws.mirror = true;
                 if !restore_focus_after_delta(
-                    &mut main.state.navigation,
+                    &mut scratch,
                     &mut ws,
                     old_focused_remote,
                     &sess.state.remote_to_local,
@@ -422,6 +426,7 @@ impl App {
                 Ok(removed_documents)
             })();
             objects.finish(&mut engine, &sess.state.remote_to_local);
+            main.state.navigation.store(&engine.workspaces(), scratch);
             removed_documents = installed?;
             main.state.reconcile_presentation(engine.core);
             finish_reconnected_view(&mut main.state, local_workspace);
