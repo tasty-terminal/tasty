@@ -1,43 +1,23 @@
 //! Private transfer staging bounds memory without imposing a new maximum file size.
 use crate::runtime::engine_access::EngineRef;
 use std::{
-    fs::{File, OpenOptions},
+    fs::File,
     io::{Seek, Write},
-    path::{Path, PathBuf},
+    path::Path,
     sync::Weak,
 };
 use tasty_ipc::stream_hub::StreamHub;
 
+/// Anonymous temp file: it has no name to leave behind, even when the process is killed mid-transfer.
 pub(crate) struct Spool {
-    file: Option<File>,
-    path: PathBuf,
+    file: File,
     len: u64,
 }
 impl Spool {
     pub(crate) fn new() -> Result<Self, String> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "tasty-transfer-{}-{now}-{serial}",
-            std::process::id()
-        ));
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(&path).map_err(|error| error.to_string())?;
-        Ok(Self {
-            file: Some(file),
-            path,
-            len: 0,
-        })
+        // Created without a name or unlinked at once, owner-only on Unix; closing the file frees it.
+        let file = tempfile::tempfile().map_err(|error| error.to_string())?;
+        Ok(Self { file, len: 0 })
     }
     pub(crate) fn len(&self) -> u64 {
         self.len
@@ -48,29 +28,17 @@ impl Spool {
             .checked_add(bytes.len() as u64)
             .ok_or("transfer length overflow")?;
         self.file
-            .as_mut()
-            .ok_or("transfer spool closed")?
             .write_all(bytes)
             .map_err(|error| error.to_string())?;
         self.len = next;
         Ok(())
     }
     pub(crate) fn save_to(mut self, path: &Path) -> Result<(), String> {
-        let source = self.file.as_mut().ok_or("transfer spool closed")?;
+        let source = &mut self.file;
         source.rewind().map_err(|error| error.to_string())?;
         let mut destination = File::create(path).map_err(|error| error.to_string())?;
         std::io::copy(source, &mut destination).map_err(|error| error.to_string())?;
         Ok(())
-    }
-}
-impl Drop for Spool {
-    fn drop(&mut self) {
-        drop(self.file.take());
-        if let Err(error) = std::fs::remove_file(&self.path)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error,"transfer spool cleanup failed");
-        }
     }
 }
 #[derive(Clone)]
