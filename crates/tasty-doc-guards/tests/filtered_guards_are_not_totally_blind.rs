@@ -338,13 +338,8 @@ fn no_filtered_scan_guard_reads_only_ignored_paths() {
 /// 수집 누락은 수를 줄이고 잘못된 분류는 수를 늘릴 수도 있어 두 방향을 각각 검증한다.
 #[test]
 fn the_scanned_floor_sees_both_ways_it_can_die() {
-    let root = std::env::temp_dir().join(format!(
-        "tasty-scannedfloor-{}-{}",
-        std::process::id(),
-        line!()
-    ));
-    // 앞선 실행의 잔여를 치운다 — 없는 것이 정상이라 실패가 정보가 아니다.
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("scannedfloor");
+    let root = scratch.path().to_path_buf();
     std::fs::create_dir_all(root.join("tests")).expect("임시 디렉토리를 못 만들었다");
     assert_eq!(
         integration_targets(&root).len(),
@@ -371,8 +366,4 @@ fn the_scanned_floor_sees_both_ways_it_can_die() {
         !is_pure_source_scan("fn main() {}"),
         "아무것도 안 읽는 소스를 세면 모수의 뜻이 달라진다"
     );
-
-    // 뒷정리 실패는 무시한다 — 임시 디렉토리라 남아도 다음 실행이 먼저 지우고, 여기서
-    // 죽으면 위 단정의 결과가 정리 오류에 가린다.
-    let _ = std::fs::remove_dir_all(&root);
 }

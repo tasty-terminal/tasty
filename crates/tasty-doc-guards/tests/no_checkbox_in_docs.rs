@@ -197,14 +197,8 @@ fn the_prunable_check_reacts_to_a_planted_tree() {
         "이름이 겹치는 다른 디렉토리를 잡는다"
     );
 
-    // 플랫폼의 시계 해상도에 의존하지 않는 이름을 만든다.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let stamp = format!(
-        "tasty-checkbox-guard-probe-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
-    let base = std::env::temp_dir().join(stamp);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("prunable-check");
+    let base = scratch.path().to_path_buf();
     let docs = base.join("docs");
     std::fs::create_dir_all(docs.join("guide").join("target").join("deep")).unwrap();
     std::fs::create_dir_all(docs.join(format!(".{LOCAL_HEAD}"))).unwrap();
@@ -220,8 +214,6 @@ fn the_prunable_check_reacts_to_a_planted_tree() {
     };
     let found = prunable_dirs_under(&docs, &base, &probe_floor)
         .unwrap_or_else(|why| panic!("대조 트리 순회가 하한에 걸렸다: {why}"));
-    // 임시 디렉터리 정리 실패가 검사 결과를 가리지 않게 한다.
-    let _ = std::fs::remove_dir_all(&base);
 
     assert_eq!(
         found,

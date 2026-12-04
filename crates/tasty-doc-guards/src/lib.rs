@@ -388,14 +388,9 @@ mod tests {
         )));
     }
 
-    /// 추가 의존성 없이 시험용 캐시 디렉터리를 만든다.
-    fn temp_dir_named(suffix: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("tasty-cachedir-{}-{suffix}", std::process::id()));
-        // 이전 실행의 임시 경로를 정리한다. 없으면 무시한다.
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("임시 디렉토리 생성");
-        dir
+    /// 추가 의존성 없이 시험용 캐시 디렉터리를 만든다. 반환값이 drop될 때 지워진다.
+    fn temp_dir_named(suffix: &str) -> crate::temp_scratch::Scratch {
+        crate::temp_scratch::Scratch::new(&format!("cachedir-{suffix}"))
     }
 
     #[test]
@@ -445,27 +440,25 @@ mod tests {
 
     #[test]
     fn a_directory_with_the_signature_is_a_build_cache() {
-        let dir = temp_dir_named("hit");
+        let scratch = temp_dir_named("hit");
+        let dir = scratch.path();
         std::fs::write(
             dir.join("CACHEDIR.TAG"),
             "Signature: 8a477f597d28d172789f06886806bc55\n# cargo\n",
         )
         .expect("표식 쓰기");
-        assert!(is_build_cache_dir(&dir));
-        // 임시 파일 정리 오류가 원래 시험 결과를 가리지 않게 한다.
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(is_build_cache_dir(dir));
     }
 
     #[test]
     fn a_file_with_the_same_name_but_wrong_content_is_not_enough() {
-        let dir = temp_dir_named("miss");
+        let scratch = temp_dir_named("miss");
+        let dir = scratch.path();
         std::fs::write(dir.join("CACHEDIR.TAG"), "메모\n").expect("가짜 표식 쓰기");
-        assert!(!is_build_cache_dir(&dir));
+        assert!(!is_build_cache_dir(dir));
 
         std::fs::remove_file(dir.join("CACHEDIR.TAG")).expect("표식 제거");
-        assert!(!is_build_cache_dir(&dir), "표식이 없으면 캐시가 아니다");
-        // 임시 파일 정리 오류가 원래 시험 결과를 가리지 않게 한다.
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!is_build_cache_dir(dir), "표식이 없으면 캐시가 아니다");
     }
 
     /// 다른 CARGO_TARGET_DIR를 쓸 수 있으므로 target 표식이 있을 때만 확인한다.

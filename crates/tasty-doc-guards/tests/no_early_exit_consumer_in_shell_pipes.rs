@@ -489,9 +489,8 @@ jobs:
 
 #[test]
 fn a_build_dir_is_recognised_by_its_tag_not_its_name() {
-    let dir = std::env::temp_dir().join(format!("tasty-shellprune-{}", std::process::id()));
-    // 임시 파일 정리 실패가 실제 검사 결과를 가리지 않게 한다.
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("build-dir-tag");
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).expect("임시 디렉토리");
 
     assert!(
@@ -508,9 +507,6 @@ fn a_build_dir_is_recognised_by_its_tag_not_its_name() {
         tasty_doc_guards::is_build_cache_dir(&dir),
         "표식이 있으면 이름과 무관하게 빌드 캐시다"
     );
-
-    // 임시 파일 정리 실패가 실제 검사 결과를 가리지 않게 한다.
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

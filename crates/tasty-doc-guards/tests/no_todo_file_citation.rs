@@ -980,9 +980,8 @@ fn scan_target_covers_scripts_ci_and_root_docs() {
 /// worktree와 일반 checkout의 .git 형태가 다르므로 합성 파일로 이름 제외를 검사한다.
 #[test]
 fn pruning_is_by_name_not_by_kind() {
-    let dir = std::env::temp_dir().join(format!("tasty-prune-kind-{}", std::process::id()));
-    // 이전 실행의 임시 파일을 정리한다. 없어도 정상이다.
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("todo-prune");
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).expect("임시 디렉토리");
     std::fs::write(dir.join(".git"), "gitdir: elsewhere\n").expect("쓰기");
     std::fs::write(dir.join(".worktree"), "x\n").expect("쓰기");
@@ -992,8 +991,6 @@ fn pruning_is_by_name_not_by_kind() {
     gather(&dir, &dir, &mut files);
     let mut seen: Vec<String> = files.iter().map(|f| rel_of(f, &dir)).collect();
     seen.sort();
-    // 임시 파일 정리 실패가 검사 결과를 가리지 않게 한다.
-    let _ = std::fs::remove_dir_all(&dir);
 
     assert_eq!(
         seen,
@@ -1004,9 +1001,8 @@ fn pruning_is_by_name_not_by_kind() {
 
 #[test]
 fn a_build_dir_under_another_name_is_still_pruned() {
-    let dir = std::env::temp_dir().join(format!("tasty-prune-{}", std::process::id()));
-    // 임시 파일 정리 실패가 검사 결과를 가리지 않게 한다.
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("todo-prune-build");
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).expect("임시 디렉토리");
 
     assert!(
@@ -1023,9 +1019,6 @@ fn a_build_dir_under_another_name_is_still_pruned() {
         is_pruned_dir(&dir, "target-e2e-headless"),
         "표식이 있으면 이름과 무관하게 가지치기한다"
     );
-
-    // 임시 파일 정리 실패가 검사 결과를 가리지 않게 한다.
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

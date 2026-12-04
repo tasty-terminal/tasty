@@ -80,11 +80,9 @@ mod tests {
     /// 패닉 때 수동 삭제는 실행되지 않지만 RAII Drop은 실행되는지 비교한다.
     #[test]
     fn a_panic_still_removes_the_directory() {
-        let leaked = std::env::temp_dir().join(format!(
-            "tasty-selftest-handrolled-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        // 대조용으로 남기는 디렉터리는 바깥 Scratch 안에 둔다. 아래 단언이 실패해도 바깥 Drop이 지운다.
+        let outer = Scratch::new("selftest-outer");
+        let leaked = outer.path().join("handrolled");
         let raii = std::sync::Mutex::new(None::<PathBuf>);
 
         let hand = std::panic::catch_unwind({
@@ -119,8 +117,5 @@ mod tests {
             "RAII 정리는 panic 후에도 임시 디렉터리를 삭제해야 한다: {}",
             raii.display()
         );
-
-        // 대조를 위해 남긴 임시 디렉터리를 정리한다.
-        let _ = std::fs::remove_dir_all(&leaked);
     }
 }

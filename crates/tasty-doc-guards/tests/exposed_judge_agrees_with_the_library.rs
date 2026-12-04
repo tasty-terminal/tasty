@@ -161,14 +161,14 @@ fn the_freshness_probe_answers() {
 /// 행 수 하한과 필터 유무 확인은 독립된 조건이다. 합성 입력에서 각각만 실패하는 경우와 빈 디렉터리 거부를 구별한다.
 #[test]
 fn the_row_floor_sees_a_collapsed_collection() {
-    let root =
-        std::env::temp_dir().join(format!("tasty-rowfloor-{}-{}", std::process::id(), line!()));
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("rowfloor");
+    let root = scratch.path().to_path_buf();
     let dir = root.join(".github/workflows");
 
-    // 앞선 실행의 잔여를 치운다 — 없는 것이 정상이라 실패가 정보가 아니다.
+    // 앞서 심은 행을 치운다. 루트는 scratch가 소유하고 끝에서 지운다.
     let reset = || {
         // 지우고 다시 만든다. 없어서 나는 실패는 정보가 아니다.
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("임시 디렉토리를 못 만들었다");
     };
 
@@ -250,10 +250,6 @@ fn the_row_floor_sees_a_collapsed_collection() {
         filtered > 0 && unfiltered == 0,
         "필터 있는 워크플로만 넣었는데 다른 결과가 나왔다(있음 {filtered}·없음 {unfiltered})"
     );
-
-    // 뒷정리 실패는 무시한다 — 임시 디렉토리라 남아도 다음 실행이 먼저 지우고, 여기서
-    // 죽으면 위 단정의 결과가 정리 오류에 가린다.
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// 잡 구조를 못 읽은 파일이 하나라도 있으면 rc 2, stdout은 비고, stderr에 `on:`과 잡 구조(파일:행)를 함께 적는다.

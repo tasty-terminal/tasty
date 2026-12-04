@@ -415,11 +415,8 @@ fn the_population_checks_separate_a_walked_tree_from_an_empty_one() {
 /// 실제 금지 문자열을 독립된 합성 입력에 넣고 네 분류를 비교한다. 기준 상수에서 입력을 만들면 상수 변경을 놓칠 수 있다.
 #[test]
 fn the_router_reports_a_planted_reference_and_routes_the_rest_away() {
-    // 이유: 이 고유 접두어를 쓰는 테스트는 프로세스당 한 번 실행한다.
-    // PID로 동시 프로세스를 구분하고 재사용된 PID의 이전 경로는 생성 전에 정리한다.
-    let root = std::env::temp_dir().join(format!("tasty-layering-fixture-{}", std::process::id()));
-    // 이전 실행 잔여물 제거 — 없으면 `NotFound` 라 실패가 정상 경로다.
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("router-probe");
+    let root = scratch.path().to_path_buf();
     let src = root.join("src");
     std::fs::create_dir_all(src.join("zone/a/b")).expect("합성 트리를 만들지 못했다");
     std::fs::create_dir_all(src.join("adapters")).expect("합성 트리를 만들지 못했다");
@@ -516,7 +513,4 @@ fn the_router_reports_a_planted_reference_and_routes_the_rest_away() {
         why.contains("test 게이트가 아니라"),
         "거부는 했는데 이유가 게이트가 아니다: {why}"
     );
-
-    // 이유: 검사 후 임시 경로 정리는 판정에 영향을 주지 않는다.
-    let _ = std::fs::remove_dir_all(&root);
 }

@@ -221,20 +221,10 @@ fn running_a_bin_without_looking_is_not_reading_output() {
     );
 }
 
-/// 같은 파일의 여러 임시 경로를 구별하도록 PID와 호출 줄 번호를 함께 쓴다.
-fn probe_root(tag: &str, line: u32) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "tasty-binfloor-{tag}-{}-{line}",
-        std::process::id()
-    ));
-    // 앞선 실행의 잔여를 치운다 — 없는 것이 정상이라 실패가 정보가 아니다.
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
-}
-
-fn with_bins(tag: &str, line: u32, names: &[&str]) -> PathBuf {
-    let root = probe_root(tag, line);
-    let bin = root.join("src/bin");
+/// 합성 트리를 만든다. 반환값이 drop될 때 지워진다.
+fn with_bins(tag: &str, names: &[&str]) -> tasty_doc_guards::temp_scratch::Scratch {
+    let root = tasty_doc_guards::temp_scratch::Scratch::new(&format!("binfloor-{tag}"));
+    let bin = root.path().join("src/bin");
     std::fs::create_dir_all(&bin).expect("임시 디렉토리를 못 만들었다");
     for n in names {
         std::fs::write(bin.join(format!("{n}.rs")), "fn main() {}\n").expect("쓰기 실패");
@@ -244,28 +234,22 @@ fn with_bins(tag: &str, line: u32, names: &[&str]) -> PathBuf {
 
 #[test]
 fn the_bin_floor_sees_a_collapsed_collection() {
-    let empty = with_bins("empty", line!(), &[]);
+    let empty = with_bins("empty", &[]);
     assert_eq!(
-        bin_names(&empty).len(),
+        bin_names(empty.path()).len(),
         0,
         "빈 src/bin에서 바이너리를 수집했다"
     );
 
-    let one = with_bins("one", line!(), &["only"]);
+    let one = with_bins("one", &["only"]);
     assert!(
-        bin_names(&one).len() < MIN_BINS,
+        bin_names(one.path()).len() < MIN_BINS,
         "바이너리 하나만 있는 합성 트리가 하한 미달로 분류되지 않았다"
     );
 
-    let many = with_bins("many", line!(), &["a", "b", "c", "d"]);
+    let many = with_bins("many", &["a", "b", "c", "d"]);
     assert!(
-        bin_names(&many).len() >= MIN_BINS,
+        bin_names(many.path()).len() >= MIN_BINS,
         "충분한 바이너리가 있는 합성 트리도 하한을 넘지 못했다"
     );
-
-    for d in [empty, one, many] {
-        // 뒷정리 실패는 무시한다 — 임시 디렉토리라 남아도 다음 실행이 먼저 지우고,
-        // 여기서 죽으면 위 단정의 결과가 정리 오류에 가린다.
-        let _ = std::fs::remove_dir_all(d);
-    }
 }

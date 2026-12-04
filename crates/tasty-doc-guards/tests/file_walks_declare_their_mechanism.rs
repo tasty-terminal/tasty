@@ -123,13 +123,8 @@ fn the_detector_separates_an_undeclared_mechanism_from_the_declared_one() {
 /// 루트와 크레이트 tests/의 수집을 각각 합성 입력으로 확인한다.
 #[test]
 fn the_target_floor_sees_a_collapsed_collection() {
-    let root = std::env::temp_dir().join(format!(
-        "tasty-targetfloor-{}-{}",
-        std::process::id(),
-        line!()
-    ));
-    // 앞선 실행의 잔여를 치운다 — 없는 것이 정상이라 실패가 정보가 아니다.
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("targetfloor");
+    let root = scratch.path().to_path_buf();
     std::fs::create_dir_all(&root).expect("임시 디렉토리를 못 만들었다");
 
     assert_eq!(
@@ -160,8 +155,4 @@ fn the_target_floor_sees_a_collapsed_collection() {
         2,
         "크레이트 tests/의 Rust 타깃을 수집하지 못했다"
     );
-
-    // 뒷정리 실패는 무시한다 — 임시 디렉토리라 남아도 다음 실행이 먼저 지우고, 여기서
-    // 죽으면 위 단정의 결과가 정리 오류에 가린다.
-    let _ = std::fs::remove_dir_all(&root);
 }

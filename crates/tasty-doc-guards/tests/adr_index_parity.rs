@@ -652,10 +652,8 @@ fn a_preamble_number_without_an_adr_is_caught() {
 /// 작은 합성 디렉터리로 수집 범위와 하한 미달을 확인한다.
 #[test]
 fn the_adr_floor_sees_a_collapsed_collection() {
-    let root =
-        std::env::temp_dir().join(format!("tasty-adrfloor-{}-{}", std::process::id(), line!()));
-    // 앞선 실행의 임시 경로를 정리한다. 없으면 무시한다.
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("adrfloor");
+    let root = scratch.path().to_path_buf();
     let dir = root.join(ADR_DIR);
     std::fs::create_dir_all(&dir).expect("임시 디렉토리를 못 만들었다");
     assert_eq!(
@@ -673,7 +671,4 @@ fn the_adr_floor_sees_a_collapsed_collection() {
         3,
         "번호 아닌 `.md` 를 세거나 디렉터리를 안 읽었다"
     );
-
-    // 뒷정리 실패는 무시한다 — 임시 디렉토리라 다음 실행이 먼저 지운다.
-    let _ = std::fs::remove_dir_all(&root);
 }

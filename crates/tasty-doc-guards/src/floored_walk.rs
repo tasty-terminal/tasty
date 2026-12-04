@@ -375,17 +375,16 @@ pub fn normalized_rel(path: &Path, rel_base: &Path) -> String {
 mod tests {
     use super::*;
 
-    struct Tree(PathBuf);
+    /// 루트 경로와 그 폴더를 소유하는 Scratch. 파일을 쓰기 전에 루트를 소유해 쓰기가 실패해도 지운다.
+    struct Tree {
+        root: PathBuf,
+        _scratch: crate::temp_scratch::Scratch,
+    }
 
     impl Tree {
         fn new(files: &[&str], cache_dirs: &[&str]) -> Self {
-            // 시간 해상도에 의존하지 않고 병렬 픽스처마다 다른 경로를 만든다.
-            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            let base = std::env::temp_dir().join(format!(
-                "tasty-floored-walk-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
+            let scratch = crate::temp_scratch::Scratch::new("floored-walk");
+            let base = scratch.path().to_path_buf();
             for rel in files {
                 let path = base.join(rel);
                 std::fs::create_dir_all(path.parent().expect("파일에 부모가 없다")).unwrap();
@@ -400,14 +399,10 @@ mod tests {
                 )
                 .unwrap();
             }
-            Self(base)
-        }
-    }
-
-    impl Drop for Tree {
-        fn drop(&mut self) {
-            // 임시 파일 정리 실패가 원래 시험 결과를 가리지 않게 한다.
-            let _ = std::fs::remove_dir_all(&self.0);
+            Self {
+                root: base,
+                _scratch: scratch,
+            }
         }
     }
 
@@ -429,7 +424,7 @@ mod tests {
     #[test]
     fn a_walk_that_meets_its_floor_returns_what_it_found() {
         let t = Tree::new(&["a.rs", "sub/b.rs", "sub/deep/c.rs"], &[]);
-        let got = walk_with_floor(&t.0, &t.0, &floor(3, 3), Descend::Everything, &all)
+        let got = walk_with_floor(&t.root, &t.root, &floor(3, 3), Descend::Everything, &all)
             .expect("셋을 모았으면 통과해야 한다");
         assert_eq!(got.len(), 3, "재귀가 죽으면 얕은 자리만 모은다");
     }
@@ -437,7 +432,7 @@ mod tests {
     #[test]
     fn a_dead_walk_returns_why_instead_of_an_empty_list() {
         let t = Tree::new(&["a.rs"], &[]);
-        let why = walk_with_floor(&t.0, &t.0, &floor(3, 10), Descend::Everything, &all)
+        let why = walk_with_floor(&t.root, &t.root, &floor(3, 10), Descend::Everything, &all)
             .expect_err("하한 미달인데 통과했다");
         assert!(
             why.contains("1 개만 모았다") && why.contains("하한 3"),
@@ -452,7 +447,7 @@ mod tests {
     #[test]
     fn the_keep_predicate_actually_filters() {
         let t = Tree::new(&["a.rs", "b.md", "c.md"], &[]);
-        let got = walk_with_floor(&t.0, &t.0, &floor(1, 1), Descend::Everything, &|w| {
+        let got = walk_with_floor(&t.root, &t.root, &floor(1, 1), Descend::Everything, &|w| {
             w.rel.ends_with(".md")
         })
         .expect("둘을 모았으면 통과해야 한다");
@@ -466,16 +461,21 @@ mod tests {
     #[test]
     fn build_caches_are_skipped_only_when_asked() {
         let t = Tree::new(&["keep.rs", "cache/inside.rs"], &["cache"]);
-        let skipped = walk_with_floor(&t.0, &t.0, &floor(1, 1), Descend::SkipBuildCaches, &|w| {
-            w.rel.ends_with(".rs")
-        })
+        let skipped = walk_with_floor(
+            &t.root,
+            &t.root,
+            &floor(1, 1),
+            Descend::SkipBuildCaches,
+            &|w| w.rel.ends_with(".rs"),
+        )
         .expect("바깥 파일 하나는 남는다");
         assert_eq!(skipped.len(), 1, "빌드 캐시 안을 들여다봤다");
 
-        let everything = walk_with_floor(&t.0, &t.0, &floor(1, 1), Descend::Everything, &|w| {
-            w.rel.ends_with(".rs")
-        })
-        .expect("둘 다 모인다");
+        let everything =
+            walk_with_floor(&t.root, &t.root, &floor(1, 1), Descend::Everything, &|w| {
+                w.rel.ends_with(".rs")
+            })
+            .expect("둘 다 모인다");
         assert_eq!(
             everything.len(),
             2,
@@ -486,16 +486,21 @@ mod tests {
     #[test]
     fn dependency_trees_are_skipped_only_when_asked() {
         let t = Tree::new(&["keep.rs", "node_modules/dep/inside.rs"], &[]);
-        let skipped = walk_with_floor(&t.0, &t.0, &floor(1, 1), Descend::SkipBuildCaches, &|w| {
-            w.rel.ends_with(".rs")
-        })
+        let skipped = walk_with_floor(
+            &t.root,
+            &t.root,
+            &floor(1, 1),
+            Descend::SkipBuildCaches,
+            &|w| w.rel.ends_with(".rs"),
+        )
         .expect("바깥 파일 하나는 남는다");
         assert_eq!(skipped.len(), 1, "`node_modules` 안을 들여다봤다");
 
-        let everything = walk_with_floor(&t.0, &t.0, &floor(1, 1), Descend::Everything, &|w| {
-            w.rel.ends_with(".rs")
-        })
-        .expect("둘 다 모인다");
+        let everything =
+            walk_with_floor(&t.root, &t.root, &floor(1, 1), Descend::Everything, &|w| {
+                w.rel.ends_with(".rs")
+            })
+            .expect("둘 다 모인다");
         assert_eq!(
             everything.len(),
             2,
@@ -509,7 +514,7 @@ mod tests {
         let names: Vec<String> = (0..20).rev().map(|i| format!("f{i:02}.rs")).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let t = Tree::new(&refs, &[]);
-        let got = walk_with_floor(&t.0, &t.0, &floor(20, 20), Descend::Everything, &all)
+        let got = walk_with_floor(&t.root, &t.root, &floor(20, 20), Descend::Everything, &all)
             .expect("스무 개를 모았으면 통과해야 한다");
         assert!(
             got.windows(2).all(|p| p[0].rel <= p[1].rel),
@@ -525,11 +530,11 @@ mod tests {
     fn symlinks_are_not_followed_out_of_the_tree() {
         let outside = Tree::new(&["beyond.rs"], &[]);
         let inside = Tree::new(&["here.rs"], &[]);
-        std::os::unix::fs::symlink(&outside.0, inside.0.join("link")).unwrap();
+        std::os::unix::fs::symlink(&outside.root, inside.root.join("link")).unwrap();
 
         let got = walk_with_floor(
-            &inside.0,
-            &inside.0,
+            &inside.root,
+            &inside.root,
             &floor(1, 1),
             Descend::Everything,
             &all,
@@ -543,20 +548,26 @@ mod tests {
         );
 
         let plain = Tree::new(&["here.rs", "sub/beyond.rs"], &[]);
-        let got = walk_with_floor(&plain.0, &plain.0, &floor(1, 1), Descend::Everything, &all)
-            .expect("둘 다 모인다");
+        let got = walk_with_floor(
+            &plain.root,
+            &plain.root,
+            &floor(1, 1),
+            Descend::Everything,
+            &all,
+        )
+        .expect("둘 다 모인다");
         assert_eq!(got.len(), 2, "평범한 하위 디렉토리까지 건너뛴다");
     }
 
     #[test]
     fn the_directory_walk_floors_what_it_visited_not_what_it_kept() {
         let t = Tree::new(&["a/x.rs", "b/y.rs", "c/z.rs"], &[]);
-        let got = walk_dirs_with_floor(&t.0, &t.0, &floor(3, 3), &|_| Pick::Skip)
+        let got = walk_dirs_with_floor(&t.root, &t.root, &floor(3, 3), &|_| Pick::Skip)
             .expect("모은 것이 0 이어도 훑은 것이 하한을 넘으면 통과해야 한다");
         assert!(got.is_empty(), "아무것도 안 골랐는데 모았다");
 
         let thin = Tree::new(&["a/x.rs"], &[]);
-        let why = walk_dirs_with_floor(&thin.0, &thin.0, &floor(3, 3), &|_| Pick::Skip)
+        let why = walk_dirs_with_floor(&thin.root, &thin.root, &floor(3, 3), &|_| Pick::Skip)
             .expect_err("훑은 것이 하한에 못 미치는데 통과했다");
         assert!(
             why.contains("디렉토리를 1 개만 훑었다"),
@@ -567,7 +578,7 @@ mod tests {
     #[test]
     fn take_and_stop_prunes_while_take_keeps_descending() {
         let t = Tree::new(&["hit/deep/x.rs", "plain/y.rs"], &[]);
-        let stop = walk_dirs_with_floor(&t.0, &t.0, &floor(1, 4), &|w| {
+        let stop = walk_dirs_with_floor(&t.root, &t.root, &floor(1, 4), &|w| {
             if w.rel.ends_with("hit") {
                 Pick::TakeAndStop
             } else {
@@ -581,7 +592,7 @@ mod tests {
             "`TakeAndStop` 인데 그 아래로 내려갔다"
         );
 
-        let go = walk_dirs_with_floor(&t.0, &t.0, &floor(1, 4), &|w| {
+        let go = walk_dirs_with_floor(&t.root, &t.root, &floor(1, 4), &|w| {
             if w.rel.contains("hit") {
                 Pick::Take
             } else {
@@ -599,7 +610,7 @@ mod tests {
     #[test]
     fn a_floor_of_zero_is_refused_before_the_walk_runs() {
         let t = Tree::new(&[], &[]);
-        let why = walk_with_floor(&t.0, &t.0, &floor(0, 10), Descend::Everything, &all)
+        let why = walk_with_floor(&t.root, &t.root, &floor(0, 10), Descend::Everything, &all)
             .expect_err("하한 0 을 받아들였다");
         assert!(
             why.contains("하한이 0 이다"),
@@ -610,7 +621,7 @@ mod tests {
     #[test]
     fn a_floor_above_its_own_measurement_is_refused() {
         let t = Tree::new(&["a.rs"], &[]);
-        let why = walk_with_floor(&t.0, &t.0, &floor(11, 10), Descend::Everything, &all)
+        let why = walk_with_floor(&t.root, &t.root, &floor(11, 10), Descend::Everything, &all)
             .expect_err("실측보다 높은 하한을 받아들였다");
         assert!(why.contains("보다 크다"), "다른 이유로 거부했다: {why}");
     }
@@ -623,7 +634,7 @@ mod tests {
             counted_on: CountedOn::SyntheticTree,
             ..floor(1, 10)
         };
-        let why = walk_with_floor(&t.0, &t.0, &bad, Descend::Everything, &all)
+        let why = walk_with_floor(&t.root, &t.root, &bad, Descend::Everything, &all)
             .expect_err("날짜 없는 실측을 받아들였다");
         assert!(why.contains("YYYY-MM-DD"), "다른 이유로 거부했다: {why}");
     }
@@ -635,7 +646,7 @@ mod tests {
             why_this_gap: "적당히",
             ..floor(1, 10)
         };
-        let why = walk_with_floor(&t.0, &t.0, &bad, Descend::Everything, &all)
+        let why = walk_with_floor(&t.root, &t.root, &bad, Descend::Everything, &all)
             .expect_err("사유 없는 간격을 받아들였다");
         assert!(why.contains("너무 짧다"), "다른 이유로 거부했다: {why}");
     }

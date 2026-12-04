@@ -815,9 +815,8 @@ fn a_format_whose_comment_syntax_is_unknown_is_not_judged() {
 /// worktree의 .git 파일을 실제 체크아웃 종류와 무관하게 검증하도록 합성 트리를 사용한다.
 #[test]
 fn pruning_is_by_name_not_by_kind() {
-    let dir = std::env::temp_dir().join(format!("tasty-doc-guards-prune-{}", std::process::id()));
-    // 앞선 실행이 남긴 잔여를 치운다 — 없는 것이 정상이라 실패가 정보가 아니다.
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cited-prune");
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(dir.join("target")).expect("임시 디렉토리를 못 만들었다");
     std::fs::write(dir.join("target").join("buried.md"), "x").expect("쓰기 실패");
     std::fs::write(dir.join(".git"), "gitdir: elsewhere\n").expect("쓰기 실패");
@@ -827,8 +826,6 @@ fn pruning_is_by_name_not_by_kind() {
     gather(&dir, &mut files);
     let mut seen: Vec<String> = files.iter().map(|f| rel_of(f, &dir)).collect();
     seen.sort();
-    // 단정 전에 치운다 — 실패해도 다음 실행이 위에서 다시 치우므로 막을 이유가 없다.
-    let _ = std::fs::remove_dir_all(&dir);
 
     assert_eq!(
         seen,
@@ -839,9 +836,8 @@ fn pruning_is_by_name_not_by_kind() {
 
 #[test]
 fn a_build_dir_under_another_name_is_still_pruned() {
-    let dir = std::env::temp_dir().join(format!("tasty-cited-prune-{}", std::process::id()));
-    // 이유: 이전 실행의 임시 경로가 없어도 된다. 아래에서 필요한 파일을 다시 만든다.
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cited-prune-build");
+    let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).expect("임시 디렉토리를 못 만들었다");
 
     assert!(
@@ -858,9 +854,6 @@ fn a_build_dir_under_another_name_is_still_pruned() {
         is_pruned_dir(&dir, "target-e2e-headless"),
         "표식이 있으면 이름과 무관하게 가지치기한다"
     );
-
-    // 정리 실패는 무시한다 — 위와 같은 이유다.
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 주석을 판독하지 않는 형식을 이유와 함께 기록한다. 같은 형식의 파일 추가마다 예외를 늘리지 않는다.
@@ -1009,13 +1002,8 @@ fn every_allowlist_entry_still_fires() {
 /// 링크 파서와 별개로 문서 수집도 입력에 따라 빈 결과와 실제 문서를 구별하는지 확인한다.
 #[test]
 fn the_link_floor_sees_a_collapsed_collection() {
-    let root = std::env::temp_dir().join(format!(
-        "tasty-linkfloor-{}-{}",
-        std::process::id(),
-        line!()
-    ));
-    // 앞선 실행의 잔여를 치운다 — 없는 것이 정상이라 실패가 정보가 아니다.
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("linkfloor");
+    let root = scratch.path().to_path_buf();
     std::fs::create_dir_all(&root).expect("임시 디렉토리를 못 만들었다");
 
     assert_eq!(docs_of(&root).len(), 0, "빈 디렉터리에서 문서가 수집됐다");
@@ -1025,10 +1013,6 @@ fn the_link_floor_sees_a_collapsed_collection() {
         !docs_of(&root).is_empty(),
         "합성 문서를 수집하지 못해 빈 디렉터리와 구별할 수 없다"
     );
-
-    // 뒷정리 실패는 무시한다 — 임시 디렉토리라 남아도 다음 실행이 먼저 지우고, 여기서
-    // 죽으면 위 단정의 결과가 정리 오류에 가린다.
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

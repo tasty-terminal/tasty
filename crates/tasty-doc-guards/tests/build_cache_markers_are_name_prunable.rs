@@ -138,13 +138,8 @@ fn every_build_cache_marker_sits_under_a_name_that_every_scanner_prunes() {
 
 #[test]
 fn the_scan_separates_a_marker_outside_the_pruned_names_from_one_inside() {
-    let base = std::env::temp_dir().join(format!(
-        "tasty-cachetag-probe-{}-{}",
-        std::process::id(),
-        line!()
-    ));
-    // 이유: 이전 실행의 임시 경로가 없어도 된다. 생성 성공은 아래에서 따로 확인한다.
-    let _ = std::fs::remove_dir_all(&base);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cachetag-probe");
+    let base = scratch.path().to_path_buf();
 
     let outside = base.join("tools").join("cache");
     let inside = base.join("target").join("nested");
@@ -193,9 +188,6 @@ fn the_scan_separates_a_marker_outside_the_pruned_names_from_one_inside() {
         vec![&"tools/cache".to_string()],
         "공통 제외 경로와 KNOWN_OUTSIDE 항목을 제외하고 tools/cache만 위반이어야 한다"
     );
-
-    // 이유: 정리는 판정 뒤라 여기서 실패해도 이 테스트의 결론이 안 바뀐다.
-    std::fs::remove_dir_all(&base).ok();
 }
 
 /// 경로를 제외하는 이유와 표식 처리 근거를 적었는지 최소 길이로 확인한다. 내용의 타당성은 사람이 검토한다.

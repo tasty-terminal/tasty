@@ -611,14 +611,8 @@ fn the_audit_reports_an_unresolved_anchor_and_skips_only_a_missing_target_file()
 
 #[test]
 fn the_walk_skips_dot_directories_and_takes_only_markdown() {
-    // 이유: 이 고유 접두어를 쓰는 테스트는 프로세스당 한 번만 실행한다.
-    // PID로 동시 프로세스를 구분하고, 재사용된 PID의 이전 임시 경로는 생성 전에 정리한다.
-    let root = std::env::temp_dir().join(format!(
-        "tasty-cited-anchors-fixture-{}",
-        std::process::id()
-    ));
-    // 이전 실행 잔여물 제거 — 없으면 `NotFound` 라 실패가 정상 경로다.
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cited-anchors-fixture");
+    let root = scratch.path().to_path_buf();
     std::fs::create_dir_all(root.join("docs")).expect("합성 트리를 만들지 못했다");
     std::fs::create_dir_all(root.join(".hidden-work")).expect("합성 트리를 만들지 못했다");
     let write = |rel: &str, body: &str| {
@@ -651,7 +645,4 @@ fn the_walk_skips_dot_directories_and_takes_only_markdown() {
         ],
         "순회가 집은 것이 다르다 — 점 디렉토리를 내려갔거나 `.md` 아닌 것을 집었다"
     );
-
-    // 이유: 검사 뒤의 임시 경로 정리는 결과 판정에 영향을 주지 않는다.
-    let _ = std::fs::remove_dir_all(&root);
 }

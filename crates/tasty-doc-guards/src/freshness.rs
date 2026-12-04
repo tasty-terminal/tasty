@@ -70,11 +70,8 @@ mod tests {
 
     #[test]
     fn a_tree_without_the_judge_sources_is_undecidable() {
-        let empty = std::env::temp_dir().join(format!("tasty-fresh-{}", std::process::id()));
-        std::fs::create_dir_all(&empty).expect("임시 디렉토리");
-        assert_eq!(check(&empty, "x.rs", "y"), Freshness::Undecidable);
-        // 뒷정리다 — 여기서 실패해도 판정은 이미 끝났다.
-        let _ = std::fs::remove_dir_all(&empty);
+        let empty = crate::temp_scratch::Scratch::new("fresh");
+        assert_eq!(check(empty.path(), "x.rs", "y"), Freshness::Undecidable);
     }
 
     #[test]

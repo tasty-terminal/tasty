@@ -212,13 +212,8 @@ fn stage_state_is_not_persisted() {
 
 #[test]
 fn the_persistence_scan_reacts_to_a_planted_reference() {
-    // 플랫폼마다 다른 시각 해상도에 의존하지 않도록 임시 경로는 PID와 단조 카운터로 구별한다.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let base = std::env::temp_dir().join(format!(
-        "tasty-stage-persist-probe-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
+    let scratch = tasty_doc_guards::temp_scratch::Scratch::new("persistence-scan");
+    let base = scratch.path().to_path_buf();
     let module_dir = base.join("src/core/layout_persistence");
     std::fs::create_dir_all(&module_dir).expect("픽스처 디렉토리");
 
@@ -273,9 +268,6 @@ fn the_persistence_scan_reacts_to_a_planted_reference() {
         vec!["src/core/layout_persistence/restore.rs".to_string()],
         "합성 입력에 추가한 무대 참조를 검출하지 못했다"
     );
-
-    // 이유: 검사 후 임시 경로 정리 실패는 판정 결과에 영향을 주지 않는다.
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]
