@@ -1178,7 +1178,7 @@ webview surface 의 zoom·JS·원격 콘텐츠·색 구성표는 그 kind 를 �
 3. kind 선언의 `[surface_kinds.webview_defaults]`. 설정 창에 노출하지 않을 기본값을 정할 때 쓴다. markdown 은 `sandbox_scripts = false` 로 JS 를 기본으로 켠다.
 4. 호스트 기본값.
 
-zoom 단축키는 kind 가 `zoomable = true` 이고 webview kind 로 등록돼 있으면 그 설정 소유 plugin 의 `zoom` 을 10 씩 바꾸고, 초기화는 위 순서의 2~4 로 정한 기본값으로 돌린다. html 은 `zoomable` 을 선언하지 않아 단축키 대상이 아니다.
+zoom 단축키·명령 팔레트는 설정 값을 바꾸지 않는다. kind 가 `zoomable = true` 이고 plugin 이 등록한 kind 이면 host 는 그 surface 로 [`surface.zoom_requested`](../../reference/event-catalog.md#surface-scopesurface) 요청만 보내고, 실행 중 배율과 그 값을 언제까지 둘지는 plugin 이 정한다. plugin 은 [`webview.set_zoom`](../../reference/api.md) 으로 자기 WebView surface 의 배율을 정하며, 이 값은 그 surface 객체에만 남고 설정 파일에 쓰지 않는다. 그 값이 있으면 위 순서보다 앞서고, `null` 을 보내면 위 순서로 돌아간다. 설정 창에서 `zoom` 을 저장해도 host 는 plugin 이 든 값을 지우지 않는다. html 은 `zoomable` 을 선언하지 않아 단축키 대상이 아니다.
 
 html 은 이 값을 전역 sandbox 로 받고 문서마다 스크립트를 판정하는 게이트(`attach_script_gate`)를 따로 붙인다. 게이트는 `script_gate` 를 선언한 kind(번들 html)에만 붙으므로 선언하지 않은 커스텀 webview kind 의 `sandbox_scripts` 는 문서 판정 없이 그대로 JS 켜기·끄기로 적용된다.
 

@@ -104,6 +104,7 @@ agent
 | `surface.resized` | 크기 변경(쓰로틀) | `surface_id, width_px, height_px` | Stable |
 | `surface.title_changed` | 표시 이름 변경 | `surface_id, title` | Stable |
 | `surface.refresh_requested` | 사용자가 공통 새로고침 실행 | `surface_id, kind, trigger(shortcut/palette)` | Experimental |
+| `surface.zoom_requested` | 사용자가 plugin kind surface 에서 확대·축소·되돌리기 실행 | `surface_id, kind, change(in/out/reset), trigger(shortcut/palette), zoom`(null일 수 있음) | Experimental |
 
 `created_by`: `{kind:user}` 또는 `{kind:agent, source_plugin}`.
 
@@ -112,6 +113,8 @@ agent
 `surface.unfocused` 는 `surface.focused` 와 같은 화면에 낸 프레임의 키 포커스 값을 따르고, 그 값이 plugin surface(egui-mesh·webview kind로 그리는 surface)에서 다른 값으로 바뀔 때 떠난 surface 에 한 번 발행한다. plugin surface 인지는 그 surface 를 마지막으로 화면에 낸 프레임에서 정하므로, 그 뒤 같은 id 가 다른 kind 로 바뀌어도 판정은 그대로다. 터미널 등 host 내장 surface 와 attach mesh mirror surface 에는 발행하지 않는다(attach client 가 로컬 plugin kind 로 만든 webview mirror 문서는 받는다). 감지할 때 레이아웃에 없는 surface(닫힘 등으로 사라진 surface)에는 어떤 경로로 사라졌든 발행하지 않는다. 사라짐을 알리는 것은 경로마다 다르다. 로컬에서 닫혀 자원 정리가 끝난 surface 는 `surface.closed` 가 알린다. attach client 의 webview mirror 문서가 원격 쪽 구조 변경으로 사라지면 `surface.closed` 를 내지 않고, 그 문서를 그리는 plugin 에 `surface.destroy` 요청을 보낸다(그 plugin 프로세스가 이미 없으면 보내지 않는다). `next_surface_id` 는 키 포커스가 간 surface 이고, 키를 가진 팝업·무대처럼 surface 가 없는 곳으로 가면 `null` 로 실린다. 다른 surface 로 옮겨 가면 같은 감지에서 이 이벤트가 그 surface 의 `surface.focused` 보다 먼저 온다. 팝업에서 돌아올 때는 위의 `surface.focused`(`prev_surface_id` 가 `null`)만 온다. 키 하나·입력 패스 하나를 팝업이 받는 결속은 키 포커스 값을 바꾸지 않아 발행하지 않는다. 감지는 `src/state/key_focus_exits.rs`, 시험은 같은 폴더의 `key_focus_exits_tests.rs`. 구독은 `surface.focused` 와 같이 `event_subscribe` 가 덮는 모든 구독자에게 가므로 수신자는 `surface_id` 가 자기 surface 인지 확인한다.
 
 `surface.refresh_requested` 는 사용자가 [공통 새로고침](../features/keybindings/index.md#공통-새로고침--refresh)을 실행했을 때 키를 누른 시점의 대상 surface 로 한 번 발행한다. 에이전트·IPC 경로는 만들지 않으므로 항상 사용자 요청이다. `kind` 는 키를 누른 시점의 kind 이고 host 는 전달 직전에 같은 세대·kind 인지 확인해 닫기·변환·재생성된 대상에는 보내지 않는다. scope=surface 라도 소유 plugin 에만 가는 것이 아니라 `event_subscribe` 가 덮는 모든 구독자에게 가므로 수신자는 `surface_id`(필요하면 `kind`)가 자기 문서인지 확인한다. 발행은 요청 접수이며 갱신 성공을 뜻하지 않는다.
+
+`surface.zoom_requested` 는 사용자가 `zoomable` 인 plugin kind 의 surface 에서 확대·축소·되돌리기 단축키나 명령 팔레트를 실행했을 때 그 surface 로 한 번 발행한다. host 는 설정 값을 바꾸지 않는다. 발행·전달 직전 확인·구독자 범위는 위 `surface.refresh_requested` 와 같다. 생성 대기 중인 surface 에 건 요청은 생성된 surface 로 간다. `zoom` 은 WebView kind 일 때 host 가 이벤트를 만든 시점에 해석한 요청 배율(%)이고(plugin 이 `webview.set_zoom` 으로 든 값, 없으면 설정 값·선언 기본값), 그 밖의 kind 는 `null` 이다. 화면에 실제로 걸린 배율과 다를 수 있고, plugin 의 다음 `webview.set_zoom` 이 처리되기 전에 낸 이벤트들은 같은 값을 담을 수 있다. 그래서 plugin 은 이 값을 자기 값이 없을 때의 시작점으로만 쓰고, surface 마다 든 값에 도착한 순서대로 `change` 를 누적한다. 전달은 최선 노력이라 송신 큐가 차거나 연결이 끊기면 버려진다. 배율·단계·유지 기간은 plugin 이 정한다. payload 는 `tasty_plugin_protocol::events::payloads::SurfaceZoomRequested`.
 
 ### Tab / Pane / Split (scope=system)
 | 키 | payload |

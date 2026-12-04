@@ -374,7 +374,8 @@ pub struct SurfaceKindDecl {
     /// 키·IME 입력을 호스트 egui로 보낼지 여부. 기본 false이며 플러그인 mesh 입력과 구분한다.
     #[serde(default)]
     pub consumes_egui_input: bool,
-    /// 확대 단축키로 이 화면의 글꼴 크기 설정을 바꿀 수 있는지 여부. 기본 false.
+    /// 확대·축소·되돌리기 단축키의 대상인지 여부. 기본 false. 플러그인 kind 는 설정 값이 바뀌지 않고
+    /// `surface.zoom_requested` 요청을 받는다.
     #[serde(default)]
     pub zoomable: bool,
     /// 기본 false. 폐기 예정. 회신(`edit_outcome`)을 약속한 plugin 의 surface 에는 효과가 없다(편집 키 판정이 먼저 받는다). 약속하지 않은 plugin 의 surface 에만 복사 단축키를 egui Event::Copy로 보낸다.
