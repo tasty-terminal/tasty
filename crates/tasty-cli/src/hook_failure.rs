@@ -249,6 +249,26 @@ mod tests {
         assert!(fields[3].starts_with("surface="));
     }
 
+    /// 줄 머리 시각은 초 단위 UTC rfc3339이고 `Z` 로 끝난다.
+    #[test]
+    fn each_line_starts_with_a_utc_second_time_ending_in_z() {
+        assert_eq!(utc_from_secs(1_794_963_723), "2026-11-18T01:02:03Z");
+        let line = format_line("claude.hook", &serde_json::Value::Null, None, "boom");
+        let stamp = line.split(' ').next().expect("first field");
+        assert_eq!(stamp.len(), 20, "{stamp}");
+        let b = stamp.as_bytes();
+        for (i, c) in [
+            (4, b'-'),
+            (7, b'-'),
+            (10, b'T'),
+            (13, b':'),
+            (16, b':'),
+            (19, b'Z'),
+        ] {
+            assert_eq!(b[i], c, "{stamp}");
+        }
+    }
+
     /// epoch/알려진 날짜로 달력 변환을 고정한다(윤년 포함).
     #[test]
     fn timestamp_calendar_conversion() {
