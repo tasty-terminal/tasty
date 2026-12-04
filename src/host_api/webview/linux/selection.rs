@@ -746,24 +746,20 @@ mod tests {
         ));
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        // 같은 프로세스의 다른 시험과 겹치지 않도록 호출마다 번호를 붙인다.
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "tasty-selection-ext-{name}-{}-{n}",
-            std::process::id()
-        ));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).expect("clear scratch");
-        }
-        dir
+    /// 아직 없는 시험 루트와 그 상위 임시 폴더. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+    fn scratch(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let owned = tempfile::Builder::new()
+            .prefix(&format!("tasty-selection-ext-{name}-"))
+            .tempdir()
+            .expect("scratch");
+        let dir = owned.path().join("root");
+        (owned, dir)
     }
 
     /// 꺼낸 모듈은 사용자 전용 디렉터리에 하나만 있고, 내용이 바뀌면 다른 디렉터리를 쓴다.
     #[test]
     fn the_module_is_extracted_alone_into_a_private_directory() {
-        let root = scratch("extract");
+        let (_owned, root) = scratch("extract");
         let dir = prepare(&root, b"module one").expect("prepare");
         let names: Vec<_> = std::fs::read_dir(&dir)
             .expect("read")
@@ -786,13 +782,12 @@ mod tests {
             b"module one",
             "바뀐 모듈은 내장본으로 되돌린다"
         );
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     /// WebKit이 함께 불러올 다른 항목이 있거나 다른 사용자가 쓸 수 있는 디렉터리는 쓰지 않는다.
     #[test]
     fn a_directory_with_foreign_entries_or_loose_permissions_is_refused() {
-        let root = scratch("refuse");
+        let (_owned, root) = scratch("refuse");
         let dir = prepare(&root, b"module").expect("prepare");
         std::fs::write(dir.join("other.so"), b"x").expect("plant");
         assert!(prepare(&root, b"module").is_err());
@@ -802,6 +797,5 @@ mod tests {
                 .expect("chmod");
             assert!(prepare(&root, b"module").is_err(), "mode {mode:o}");
         }
-        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 }

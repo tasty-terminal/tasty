@@ -601,28 +601,26 @@ mod tests {
 
     #[test]
     fn scan_file_reads_a_file_from_disk() {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("tasty-html-scan-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
+        let owned = tempfile::Builder::new()
+            .prefix("tasty-html-scan-")
+            .tempdir()
+            .expect("dir");
+        let dir = owned.path();
         let path = dir.join("doc.html");
         std::fs::write(&path, "<button onclick=x()>b</button>").expect("write");
         let s = scan_file(&path).expect("scan");
         assert_eq!(s.detection, tasty_html_script::ScriptDetection::Scripts);
         assert!(scan_file(&dir.join("missing.html")).is_err());
-        if let Err(e) = std::fs::remove_dir_all(&dir) {
-            tracing::warn!("temp dir cleanup failed: {e}");
-        }
     }
 
     #[cfg(unix)]
     #[test]
     fn special_files_are_refused_without_blocking() {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("tasty-html-fifo-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        let fifo = dir.join("pipe.html");
+        let owned = tempfile::Builder::new()
+            .prefix("tasty-html-fifo-")
+            .tempdir()
+            .expect("dir");
+        let fifo = owned.path().join("pipe.html");
         let status = std::process::Command::new("mkfifo")
             .arg(&fifo)
             .status()
@@ -633,23 +631,25 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         let err = scan_file(std::path::Path::new("/dev/zero")).expect_err("device");
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
-        if let Err(e) = std::fs::remove_dir_all(&dir) {
-            tracing::warn!("temp dir cleanup failed: {e}");
-        }
     }
 
-    /// 작업 스레드의 스캔 완료를 기다릴 수 있는 gate와 문서 URL.
+    /// 작업 스레드의 스캔 완료를 기다릴 수 있는 gate와 문서 URL. 문서 폴더는 마지막 값이 drop될 때
+    /// (단언 실패·panic 포함) 지워진다.
     fn gate_with_doc(
         tag: &str,
         body: &str,
-    ) -> (ScriptGate, std::sync::mpsc::Receiver<()>, PathBuf, String) {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "tasty-script-gate-{tag}-{}-{n}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("dir");
+    ) -> (
+        ScriptGate,
+        std::sync::mpsc::Receiver<()>,
+        PathBuf,
+        String,
+        tempfile::TempDir,
+    ) {
+        let owned = tempfile::Builder::new()
+            .prefix(&format!("tasty-script-gate-{tag}-"))
+            .tempdir()
+            .expect("dir");
+        let dir = owned.path().to_path_buf();
         let path = dir.join("doc.html");
         std::fs::write(&path, body).expect("write");
         let url = format!("file://{}", path.to_string_lossy().replace('\\', "/"));
@@ -666,7 +666,7 @@ mod tests {
                     tracing::warn!("scan notify receiver gone: {e}");
                 }
             }));
-        (gate, rx, dir, url)
+        (gate, rx, dir, url, owned)
     }
 
     fn wait_scan(rx: &std::sync::mpsc::Receiver<()>) {
@@ -674,15 +674,9 @@ mod tests {
             .expect("the background scan finished");
     }
 
-    fn cleanup(dir: &std::path::Path) {
-        if let Err(e) = std::fs::remove_dir_all(dir) {
-            tracing::warn!("temp dir cleanup failed: {e}");
-        }
-    }
-
     #[test]
     fn the_gate_reads_the_file_off_the_caller_and_allows_the_seen_content() {
-        let (gate, rx, dir, url) = gate_with_doc("allow", "<script>a()</script>");
+        let (gate, rx, dir, url, _owned) = gate_with_doc("allow", "<script>a()</script>");
         assert!(!gate.load_started());
         assert!(
             matches!(gate.main_response(&url), Response::Decided(false)),
@@ -702,14 +696,13 @@ mod tests {
         std::fs::write(dir.join("doc.html"), "<script>b()</script>").expect("rewrite");
         gate.load_started();
         assert_eq!(decide(&gate, &url), Some(false));
-        cleanup(&dir);
     }
 
     /// 문서 단위 원격 허용은 응답 결정 단계에서 정해지고 그 문서에만 남는다. 지문이 바뀌면 풀리고,
     /// mirror로 바뀐 view에서는 효과가 없다.
     #[test]
     fn a_remote_allowance_opens_only_its_document_from_the_decision_on() {
-        let (gate, rx, dir, url) =
+        let (gate, rx, dir, url, _owned) =
             gate_with_doc("remote", r#"<img src="https://e.example/a.png">"#);
         gate.load_started();
         gate.main_response(&url);
@@ -750,12 +743,11 @@ mod tests {
         decide(&gate, &url);
         gate.committed(Some(&url));
         assert!(!gate.document_remote());
-        cleanup(&dir);
     }
 
     #[test]
     fn a_mirror_view_never_opens_remote_content_per_document() {
-        let (gate, rx, dir, url) =
+        let (gate, rx, _dir, url, _owned) =
             gate_with_doc("remote-mirror", r#"<img src="https://e.example/a.png">"#);
         gate.load_started();
         gate.main_response(&url);
@@ -766,7 +758,6 @@ mod tests {
             .set_remote_view(tasty_html_script::RemoteView::Mirror);
         assert!(gate.lock().allow_remote_current().is_err());
         assert!(!gate.document_remote());
-        cleanup(&dir);
     }
 
     /// 칸이 찰 때까지 기다려 결과를 꺼낸다. 결과는 한 번만 꺼낼 수 있다.
@@ -796,7 +787,7 @@ mod tests {
     /// 다시 시작한 탐색은 파일을 다시 읽지 않고 그 결과로 결정한다.
     #[test]
     fn a_read_slot_carries_the_scan_to_the_resumed_navigation() {
-        let (gate, rx, dir, url) = gate_with_doc("slot", "<script>a()</script>");
+        let (gate, rx, _dir, url, _owned) = gate_with_doc("slot", "<script>a()</script>");
         gate.load_started();
         gate.main_response(&url);
         gate.committed(Some(&url));
@@ -829,12 +820,11 @@ mod tests {
         assert!(gate.lock().scan_pending());
         dropped.abandon();
         assert!(!gate.lock().scan_pending());
-        cleanup(&dir);
     }
 
     #[test]
     fn a_deferred_response_is_decided_by_its_own_scan() {
-        let (gate, rx, dir, url) = gate_with_doc("defer", "<script>a()</script>");
+        let (gate, rx, _dir, url, _owned) = gate_with_doc("defer", "<script>a()</script>");
         gate.load_started();
         assert!(matches!(gate.main_response(&url), Response::Decided(false)));
         gate.committed(Some(&url));
@@ -869,7 +859,6 @@ mod tests {
         assert!(read.is_some(), "읽기 자체는 끝났다");
         gate.load_started();
         assert_eq!(late.apply(read), None, "적용 직전 표 확인에서 거절");
-        cleanup(&dir);
     }
 
     /// macOS 순서: 호스트가 B를 요청했는데 같은 종류의 페이지 탐색 A의 결정이 먼저 와 보류된다.
@@ -881,7 +870,7 @@ mod tests {
     #[test]
     fn a_late_failure_of_a_cancelled_decision_does_not_cancel_the_next_one() {
         use super::super::load_generation::{CancelledDecisions, is_current_load};
-        let (gate, rx, dir, url) = gate_with_doc("macfail", "<script>a()</script>");
+        let (gate, rx, _dir, url, _owned) = gate_with_doc("macfail", "<script>a()</script>");
         gate.load_started();
         gate.main_response(&url);
         gate.committed(Some(&url));
@@ -948,7 +937,6 @@ mod tests {
         gate.failed();
         gate.finished();
         assert_eq!(b.apply(read), None);
-        cleanup(&dir);
     }
 
     /// 감지는 상한까지, 지문은 파일 전체다. 상한 뒤에만 스크립트가 있는 큰 파일에서 두 값이 갈린다.
@@ -956,7 +944,7 @@ mod tests {
     fn a_large_file_is_fingerprinted_in_full_off_the_caller() {
         let mut body = vec![b' '; SCAN_LIMIT_BYTES + 1024];
         body.extend_from_slice(b"<script>tail()</script>");
-        let (gate, rx, dir, url) = gate_with_doc("large", "");
+        let (gate, rx, dir, url, _owned) = gate_with_doc("large", "");
         std::fs::write(dir.join("doc.html"), &body).expect("write large");
         gate.load_started();
         assert!(matches!(gate.main_response(&url), Response::Decided(false)));
@@ -975,6 +963,5 @@ mod tests {
             first.fingerprint, second.fingerprint,
             "상한 뒤 변경도 지문에 들어간다"
         );
-        cleanup(&dir);
     }
 }

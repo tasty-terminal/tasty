@@ -127,16 +127,19 @@ mod tests {
         }
     }
 
-    fn tmp_pack(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("tasty-locale-font-{}-{tag}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// 팩 폴더와 그 소유 객체. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+    fn tmp_pack(tag: &str) -> (tempfile::TempDir, PathBuf) {
+        let owned = tempfile::Builder::new()
+            .prefix(&format!("tasty-locale-font-{tag}-"))
+            .tempdir()
+            .unwrap();
+        let dir = owned.path().to_path_buf();
+        (owned, dir)
     }
 
     #[test]
     fn valid_bundled_font_file_resolves() {
-        let dir = tmp_pack("valid");
+        let (_owned, dir) = tmp_pack("valid");
         let fonts_dir = dir.join("fonts");
         std::fs::create_dir_all(&fonts_dir).unwrap();
         std::fs::write(fonts_dir.join("x.ttf"), crate::font::D2CODING_REGULAR_TTF).unwrap();
@@ -148,17 +151,15 @@ mod tests {
             }
             other => panic!("expected Resolved, got {:?}", ResolutionDbg(&other)),
         }
-        let _ = std::fs::remove_dir_all(&dir); // 시험 뒤 임시 디렉터리 삭제 실패는 무시한다.
     }
 
     #[test]
     fn builtin_declaration_resolves_to_none() {
-        let dir = tmp_pack("builtin");
+        let (_owned, dir) = tmp_pack("builtin");
         assert!(matches!(
             resolve(&pack(&dir, FontDecl::Builtin)),
             FontResolution::None
         ));
-        let _ = std::fs::remove_dir_all(&dir); // 시험 뒤 임시 디렉터리 삭제 실패는 무시한다.
     }
 
     #[test]
@@ -171,28 +172,26 @@ mod tests {
 
     #[test]
     fn missing_file_fails_not_panics() {
-        let dir = tmp_pack("missing");
+        let (_owned, dir) = tmp_pack("missing");
         assert!(matches!(
             resolve(&pack(&dir, FontDecl::File("fonts/nope.ttf".to_string()))),
             FontResolution::Failed { .. }
         ));
-        let _ = std::fs::remove_dir_all(&dir); // 시험 뒤 임시 디렉터리 삭제 실패는 무시한다.
     }
 
     #[test]
     fn garbage_bytes_fail_not_panics() {
-        let dir = tmp_pack("garbage");
+        let (_owned, dir) = tmp_pack("garbage");
         std::fs::write(dir.join("bad.ttf"), b"definitely not a font").unwrap();
         assert!(matches!(
             resolve(&pack(&dir, FontDecl::File("bad.ttf".to_string()))),
             FontResolution::Failed { .. }
         ));
-        let _ = std::fs::remove_dir_all(&dir); // 시험 뒤 임시 디렉터리 삭제 실패는 무시한다.
     }
 
     #[test]
     fn a_path_that_escapes_the_pack_is_refused() {
-        let dir = tmp_pack("escape");
+        let (_owned, dir) = tmp_pack("escape");
         assert!(matches!(
             resolve(&pack(
                 &dir,
@@ -204,7 +203,6 @@ mod tests {
             resolve(&pack(&dir, FontDecl::File("/etc/evil.ttf".to_string()))),
             FontResolution::Failed { .. }
         ));
-        let _ = std::fs::remove_dir_all(&dir); // 시험 뒤 임시 디렉터리 삭제 실패는 무시한다.
     }
 
     #[test]

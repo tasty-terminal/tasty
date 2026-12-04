@@ -200,6 +200,20 @@ fn request(target: SurfaceBinding, bracketed: bool) -> PasteRequest {
     }
 }
 
+/// 전달되면 제품이 남기는 붙여넣기 폴더를 시험 끝에서(단언 실패·panic 포함) 지운다. 전달하지 않을
+/// 것을 기대한 시험에서도 기대가 깨져 남으면 지운다.
+struct RemoveDirOnDrop(std::path::PathBuf);
+
+impl Drop for RemoveDirOnDrop {
+    fn drop(&mut self) {
+        if self.0.exists()
+            && let Err(error) = std::fs::remove_dir_all(&self.0)
+        {
+            tracing::warn!(%error, "paste test folder cleanup failed");
+        }
+    }
+}
+
 /// 원 터미널이 그대로면 경로를 입력하고 파일을 남긴다. View 가 닫혀도 입력 여부는 바뀌지 않는다.
 #[test]
 fn a_saved_path_reaches_only_the_original_terminal_generation() {
@@ -210,6 +224,7 @@ fn a_saved_path_reaches_only_the_original_terminal_generation() {
 
     let saved = paste::save("paste-3.png", b"png").expect("saved");
     let path = saved.path().to_path_buf();
+    let _cleanup = RemoveDirOnDrop(path.parent().expect("own dir").to_path_buf());
     let delivery = paste::deliver(&mut engine.borrow_mut(), &request(target, true), saved);
     assert_eq!(delivery, PasteDelivery::Delivered);
     let mut expected = b"\x1b[200~".to_vec();
@@ -217,7 +232,6 @@ fn a_saved_path_reaches_only_the_original_terminal_generation() {
     expected.extend_from_slice(b"\x1b[201~");
     assert_eq!(input.try_recv().expect("path written"), expected);
     assert!(path.exists(), "the shell reads the delivered file later");
-    std::fs::remove_dir_all(path.parent().expect("own dir")).expect("test cleanup");
 }
 
 /// 같은 번호의 새 터미널에는 입력하지 않고 파일을 회수한다.
@@ -231,6 +245,7 @@ fn a_replaced_terminal_does_not_receive_the_path() {
 
     let saved = paste::save("paste-4.png", b"png").expect("saved");
     let dir = saved.path().parent().expect("own dir").to_path_buf();
+    let _cleanup = RemoveDirOnDrop(dir.clone());
     let delivery = paste::deliver(&mut engine.borrow_mut(), &request(target, false), saved);
     assert_eq!(delivery, PasteDelivery::TargetRetired);
     assert!(replacement.try_recv().is_err());
@@ -253,6 +268,7 @@ fn a_hard_occupied_terminal_does_not_receive_the_path() {
 
     let saved = paste::save("paste-5.png", b"png").expect("saved");
     let dir = saved.path().parent().expect("own dir").to_path_buf();
+    let _cleanup = RemoveDirOnDrop(dir.clone());
     let delivery = paste::deliver(&mut engine.borrow_mut(), &request(target, false), saved);
     assert_eq!(delivery, PasteDelivery::HardOccupied);
     assert!(input.try_recv().is_err());

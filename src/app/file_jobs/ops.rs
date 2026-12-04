@@ -207,7 +207,11 @@ mod tests {
 
     #[test]
     fn unique_dest_appends_copy_suffix() {
-        let dir = std::env::temp_dir().join(format!("tasty_ops_uniq_{}", std::process::id()));
+        let scratch = tempfile::Builder::new()
+            .prefix("tasty_ops_uniq_")
+            .tempdir()
+            .expect("temp dir");
+        let dir = scratch.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.txt");
         std::fs::write(&a, b"x").unwrap();
@@ -217,24 +221,28 @@ mod tests {
         let d2 = unique_dest(&dir, "a.txt");
         assert_eq!(d2, dir.join("a (copy 2).txt"));
         assert_eq!(unique_dest(&dir, "z.txt"), dir.join("z.txt"));
-        // 시험 정리다. 임시 폴더가 남아도 결과에는 영향이 없다.
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn transfer_rejects_paste_into_self() {
-        let dir = std::env::temp_dir().join(format!("tasty_ops_self_{}", std::process::id()));
+        let scratch = tempfile::Builder::new()
+            .prefix("tasty_ops_self_")
+            .tempdir()
+            .expect("temp dir");
+        let dir = scratch.path().to_path_buf();
         let sub = dir.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
         assert!(transfer(&dir, &sub, true).is_err());
         assert!(transfer(&dir, &dir, false).is_err());
-        // 시험 정리다. 임시 폴더가 남아도 결과에는 영향이 없다.
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn copy_then_delete() {
-        let dir = std::env::temp_dir().join(format!("tasty_ops_copy_{}", std::process::id()));
+        let scratch = tempfile::Builder::new()
+            .prefix("tasty_ops_copy_")
+            .tempdir()
+            .expect("temp dir");
+        let dir = scratch.path().to_path_buf();
         let dst = dir.join("dst");
         std::fs::create_dir_all(&dst).unwrap();
         let f = dir.join("f.txt");
@@ -244,8 +252,6 @@ mod tests {
         assert!(f.exists()); // 복사라 원본 유지.
         remove_path(&out).unwrap();
         assert!(!out.exists());
-        // 시험 정리다. 임시 폴더가 남아도 결과에는 영향이 없다.
-        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn rename_collision_and_path_escape_preserve_both_files() {

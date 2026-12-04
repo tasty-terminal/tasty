@@ -168,12 +168,15 @@ mod tests {
 
     use super::*;
 
-    fn temp_script(tag: &str, content: &str) -> (PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!("tasty-autofire-{}-{tag}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("s.lua");
+    /// 스크립트 경로와 해시, 그 파일을 담는 폴더. 폴더는 drop될 때(단언 실패·panic 포함) 지워진다.
+    fn temp_script(tag: &str, content: &str) -> (PathBuf, String, tempfile::TempDir) {
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("tasty-autofire-{tag}-"))
+            .tempdir()
+            .unwrap();
+        let path = dir.path().join("s.lua");
         std::fs::write(&path, content).unwrap();
-        (path, tasty_settings::hash_bytes(content.as_bytes()))
+        (path, tasty_settings::hash_bytes(content.as_bytes()), dir)
     }
 
     fn registry_with(path: PathBuf, sha256: String, event: &str) -> ScriptRegistry {
@@ -227,7 +230,7 @@ mod tests {
     #[test]
     fn dispatch_runs_matching_script_then_reentry_suppresses() {
         let engine = tasty_lua::LuaEngine::new().expect("init");
-        let (path, hash) = temp_script("run", "local x = 1");
+        let (path, hash, _dir) = temp_script("run", "local x = 1");
         let reg = registry_with(path, hash, "window.create.post");
         let mut guard = AutofireGuard::new();
         let mut runs = LuaRuns::default();
@@ -272,7 +275,7 @@ mod tests {
     #[test]
     fn a_failing_autofire_reports_a_warning_and_the_next_trigger_still_runs() {
         let engine = tasty_lua::LuaEngine::new().expect("init");
-        let (path, hash) = temp_script("boom", "error('boom')");
+        let (path, hash, _dir) = temp_script("boom", "error('boom')");
         let reg = registry_with(path, hash, "workspace.create.post");
         let mut guard = AutofireGuard::new();
         let mut runs = LuaRuns::default();
@@ -311,7 +314,7 @@ mod tests {
     fn a_rejected_autofire_keeps_the_reentry_guard_balanced() {
         let engine = tasty_lua::LuaEngine::with_deadline(std::time::Duration::from_millis(300))
             .expect("init");
-        let (path, hash) = temp_script("rejected", "local x = 1");
+        let (path, hash, _dir) = temp_script("rejected", "local x = 1");
         let reg = registry_with(path, hash, "workspace.create.post");
         let mut guard = AutofireGuard::new();
         let mut runs = LuaRuns::default();
@@ -403,7 +406,7 @@ mod tests {
     #[test]
     fn dispatch_blocks_on_tofu_mismatch() {
         let engine = tasty_lua::LuaEngine::new().expect("init");
-        let (path, _real) = temp_script("tofu", "local x = 1");
+        let (path, _real, _dir) = temp_script("tofu", "local x = 1");
         let stale = tasty_settings::hash_bytes(b"original content");
         let reg = registry_with(path, stale.clone(), "window.create.post");
         let mut guard = AutofireGuard::new();
@@ -436,7 +439,7 @@ mod tests {
     #[test]
     fn a_missing_script_file_reports_a_read_warning() {
         let engine = tasty_lua::LuaEngine::new().expect("init");
-        let (path, hash) = temp_script("gone", "local x = 1");
+        let (path, hash, _dir) = temp_script("gone", "local x = 1");
         std::fs::remove_file(&path).unwrap();
         let reg = registry_with(path, hash, "tab.create.post");
         let mut guard = AutofireGuard::new();
@@ -456,7 +459,7 @@ mod tests {
 
     #[test]
     fn a_missing_engine_reports_instead_of_skipping_silently() {
-        let (path, hash) = temp_script("noengine", "local x = 1");
+        let (path, hash, _dir) = temp_script("noengine", "local x = 1");
         let reg = registry_with(path, hash, "tab.create.post");
         let mut guard = AutofireGuard::new();
         let mut runs = LuaRuns::default();
@@ -468,7 +471,7 @@ mod tests {
     #[test]
     fn dispatch_ignores_unbound_event() {
         let engine = tasty_lua::LuaEngine::new().expect("init");
-        let (path, hash) = temp_script("unbound", "local x = 1");
+        let (path, hash, _dir) = temp_script("unbound", "local x = 1");
         let reg = registry_with(path, hash, "window.create.post");
         let mut guard = AutofireGuard::new();
         let mut runs = LuaRuns::default();

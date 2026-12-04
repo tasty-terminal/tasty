@@ -482,14 +482,11 @@ mod tests {
 
     #[test]
     fn local_start_dir_is_used_when_it_is_a_directory() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "tasty_fp_start_{}_{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let scratch = tempfile::Builder::new()
+            .prefix("tasty_fp_start_")
+            .tempdir()
+            .expect("temp dir");
+        let dir = scratch.path().to_path_buf();
         let (mut state, mut engine_session) = make_test_state();
         let mut engine = engine_session.borrow_mut();
         let sid = origin(&state, &engine);
@@ -505,7 +502,6 @@ mod tests {
             .expect("popup open");
         assert!(data.mirror_ws_id.is_none());
         assert_eq!(data.current_dir, dir.to_string_lossy());
-        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
     }
 
     #[test]

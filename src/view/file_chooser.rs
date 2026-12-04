@@ -616,17 +616,17 @@ mod tests {
 
     const C: &str = "test_consumer";
 
-    fn tempdir() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "tasty-settings-file-chooser-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+    /// 시험 폴더와 그 소유 객체. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+    fn tempdir() -> (tempfile::TempDir, PathBuf) {
+        let owned = tempfile::Builder::new()
+            .prefix("tasty-settings-file-chooser-")
+            .tempdir()
+            .expect("mkdir");
+        let dir = owned.path().to_path_buf();
         std::fs::create_dir_all(dir.join("sub")).expect("mkdir");
         std::fs::write(dir.join("a.lua"), "x").expect("write");
         std::fs::write(dir.join("b.txt"), "x").expect("write");
-        dir
+        (owned, dir)
     }
 
     fn settle(session: &mut ChooserSession) {
@@ -647,7 +647,7 @@ mod tests {
 
     #[test]
     fn open_mode_confirms_existing_file_and_hands_path_to_consumer() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = LocalFileChooser::default();
         ch.begin_at(C, FileChooserMode::Open, Vec::new(), dir.clone());
         assert!(session(&mut ch).load == FpViewState::Loaded);
@@ -663,13 +663,12 @@ mod tests {
             Some(FileChooserOutcome::confirmed(dir.join("a.lua")))
         );
         assert_eq!(ch.take_outcome(C), None, "결과는 한 번만 가져간다");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 필터에서 제외된 파일이나 디렉터리를 파일로 확정하지 않는다.
     #[test]
     fn directories_and_filtered_out_files_are_not_confirmable() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = LocalFileChooser::default();
         ch.begin_at(C, FileChooserMode::Open, vec!["lua".into()], dir.clone());
         let s = session(&mut ch);
@@ -678,7 +677,6 @@ mod tests {
             s.apply(FilePickerAction::ConfirmEntry("b.txt".into())),
             None
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 디자인 제스처 표 전 갈래 — 저장/열기 두 모드 × 파일/폴더 두 종류.
@@ -691,7 +689,7 @@ mod tests {
     /// 그리고 **확정**: 열기 모드에서 폴더를 고른 채 확정하면 들어간다(키보드로 내려가는 길).
     #[test]
     fn the_gesture_table_holds_in_both_modes() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
 
         // ── 열기 모드 ────────────────────────────────────────────────
         let mut ch = LocalFileChooser::default();
@@ -755,13 +753,11 @@ mod tests {
             s.save_name, "b.txt",
             "저장 모드의 파일 더블클릭은 이름 칸을 채워야 한다"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn navigation_moves_into_and_back_up() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = LocalFileChooser::default();
         ch.begin_at(C, FileChooserMode::Open, Vec::new(), dir.clone());
         let s = session(&mut ch);
@@ -775,12 +771,11 @@ mod tests {
         let root_idx = 0;
         s.apply(FilePickerAction::NavigateTo(root_idx));
         assert_eq!(s.current_dir.parent(), None, "첫 경로 항목은 루트다");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn unreadable_directory_is_an_error_state_not_a_hang() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = LocalFileChooser::default();
         ch.begin_at(
             C,
@@ -790,12 +785,11 @@ mod tests {
         );
         assert!(matches!(session(&mut ch).load, FpViewState::ErrorPerm(_)));
         assert_eq!(session(&mut ch).confirm_save(), None);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn save_mode_joins_typed_name_and_rejects_path_like_names() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = LocalFileChooser::default();
         ch.begin_at(
             C,
@@ -831,7 +825,6 @@ mod tests {
         s.apply(FilePickerAction::Select("sub".into()));
         assert_eq!(s.save_name, "b.txt");
         assert_eq!(s.selected, vec!["sub".to_string()]);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     fn save_session(dir: &Path) -> LocalFileChooser {
@@ -851,7 +844,7 @@ mod tests {
     /// 이름을 돌려주고, 고른 행은 풀린다.
     #[test]
     fn save_mode_has_one_target_the_name_field() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = save_session(&dir);
         let s = session(&mut ch);
 
@@ -877,37 +870,34 @@ mod tests {
             s.apply(FilePickerAction::Confirm),
             Some(FileChooserOutcome::confirmed(dir.join("a2.lua")))
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 고른 이름과 같은 값으로의 편집(예: 같은 글자를 지웠다 다시 씀)은 선택을 유지한다.
     #[test]
     fn save_mode_keeps_selection_while_the_name_still_matches() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = save_session(&dir);
         let s = session(&mut ch);
         s.apply(FilePickerAction::Select("a.lua".into()));
         s.apply(FilePickerAction::EditName("a.lua".into()));
         assert_eq!(s.selected, vec!["a.lua".to_string()]);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 직접 입력한 이름이 나열된 파일과 같아도 덮어쓰기 상태다(판정은 나열된 폴더 조회).
     #[test]
     fn typed_existing_name_is_an_overwrite() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = save_session(&dir);
         let s = session(&mut ch);
         s.apply(FilePickerAction::EditName("b.txt".into()));
         assert!(s.overwrites());
         assert!(s.selected.is_empty());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 저장 모드에서 파일 행 더블클릭은 확정하지 않는다 — 덮어쓰기 경고를 건너뛰는 길이다.
     #[test]
     fn save_mode_double_click_fills_the_name_instead_of_confirming() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = save_session(&dir);
         let s = session(&mut ch);
         assert_eq!(
@@ -916,16 +906,14 @@ mod tests {
         );
         assert_eq!(s.save_name, "a.lua");
         assert!(s.overwrites());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn external_close_leaves_a_cancel_outcome() {
-        let dir = tempdir();
+        let (_owned, dir) = tempdir();
         let mut ch = LocalFileChooser::default();
         ch.begin_at(C, FileChooserMode::Open, Vec::new(), dir.clone());
         ch.cancel();
         assert_eq!(ch.take_outcome(C), Some(FileChooserOutcome::Cancelled));
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

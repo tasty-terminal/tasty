@@ -444,8 +444,11 @@ mod tests {
 
     #[test]
     fn read_dir_entries_lists_files_and_dirs() {
-        let tmp = std::env::temp_dir().join(format!("tasty_fs_list_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
+        let scratch = tempfile::Builder::new()
+            .prefix("tasty_fs_list_test_")
+            .tempdir()
+            .expect("temp dir");
+        let tmp = scratch.path().to_path_buf();
         std::fs::create_dir_all(tmp.join("sub")).unwrap();
         std::fs::write(tmp.join("a.txt"), b"hello").unwrap();
         let mut entries = read_dir_entries(&tmp).unwrap();
@@ -457,7 +460,6 @@ mod tests {
         assert_eq!(entries[1].name, "a.txt");
         assert_eq!(entries[1].size, 5);
         assert_eq!(entries[1].ext, "txt");
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[cfg(unix)]
