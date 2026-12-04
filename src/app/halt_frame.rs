@@ -50,8 +50,23 @@ impl App {
                 self.engine_release_poll_deadline(),
                 self.runner_stop_poll_deadline(),
             ),
-            paint,
+            min_deadline(paint, self.plugin_settings_check_deadline()),
         )
+    }
+
+    /// 미결 저장 전 설정 검사의 가장 이른 기한. 관찰 중지·halt 중에도 깨움에 합친다.
+    pub(crate) fn plugin_settings_check_deadline(&self) -> Option<std::time::Instant> {
+        self.plugin_manager
+            .as_ref()
+            .and_then(|m| m.settings_check_deadline())
+    }
+
+    /// 저널이 관찰을 멈췄거나 halt 라 플러그인 pump 가 돌지 않는 동안에도 저장 전 설정 검사를
+    /// 30초 기한에 끝낸다. 검사 말고는 아무것도 진행하지 않는다.
+    pub(crate) fn expire_plugin_settings_checks(&mut self, now: std::time::Instant) {
+        if let Some(manager) = self.plugin_manager.as_mut() {
+            manager.expire_settings_checks(now);
+        }
     }
 
     /// halt 중에도 보이는 native 페이지의 그림이 반영되도록 일반 webview 폴링과 같은 간격으로 GTK
@@ -177,5 +192,78 @@ impl App {
         if repaint {
             main.base.winit.request_redraw();
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod settings_check_tests {
+    //! 플러그인 pump 가 돌지 않는 halt·관찰 중지 중에도 저장 전 설정 검사가 깨움 기한에 들고 기한에 끝나는가.
+    //! `App`을 만드는 데 X11 디스플레이가 필요하고 winit `EventLoop`는 프로세스에 하나뿐이라 새 프로세스에서 혼자 돈다.
+
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    const OWNER: &str = "com.test.halt-settings-check";
+
+    const MANIFEST: &str = r#"manifest_version = 1
+id = "com.test.halt-settings-check"
+name = "Check"
+version = "0.1.0"
+api_version = "1"
+[entry]
+type = "process"
+command = "must-not-start"
+[[contributes.ipc_namespace]]
+prefix = "haltcheck"
+[contributes.settings_check]
+namespace = "haltcheck"
+"#;
+
+    #[test]
+    fn a_pending_settings_check_wakes_a_halted_app_and_ends_at_its_deadline() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_pending_settings_check_wakes_a_halted_app_and_ends_at_its_deadline",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let event_loop = crate::x11_test_loop::x11_event_loop::<crate::AppEvent>();
+        let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
+        let mut manager = crate::plugin::PluginManager::with_registries(
+            Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            Arc::new(crate::file::format::FileFormatRegistry::new()),
+            Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+        );
+        manager.install_packages_for_test(vec![tasty_plugin_manifest::PluginPackage {
+            dir: std::path::PathBuf::from("/nonexistent/haltcheck"),
+            manifest: toml::from_str(MANIFEST).expect("manifest"),
+        }]);
+        let _owner = manager.attach_caller_stub_for_test(OWNER);
+        let t0 = Instant::now();
+        let ticket = manager.begin_settings_check(
+            vec![tasty_host_plugin::manager::SettingsCheckTarget {
+                plugin_id: OWNER.to_string(),
+                values: Default::default(),
+                current: Default::default(),
+                source: tasty_plugin_protocol::settings_check::SettingsCheckSource::Stored,
+            }],
+            "en",
+            t0,
+        );
+        app.plugin_manager = Some(manager);
+        let deadline = t0 + tasty_host_plugin::manager::SETTINGS_CHECK_TIMEOUT;
+
+        assert!(
+            app.halted_wake_deadline().is_some_and(|d| d <= deadline),
+            "halt 중 깨움에 검사 기한이 없다"
+        );
+        app.expire_plugin_settings_checks(deadline);
+        let report = ticket.try_recv().expect("기한에 결과가 나온다");
+        assert_eq!(
+            report.results[0].outcome,
+            tasty_host_plugin::manager::SettingsCheckOutcome::TimedOut
+        );
+        assert!(app.plugin_settings_check_deadline().is_none());
     }
 }
