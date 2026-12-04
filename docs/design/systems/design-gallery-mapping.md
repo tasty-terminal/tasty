@@ -292,6 +292,7 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/overlays-popups/opaque-over-page.jsx` "D — file picker with the path-bar dropdown hanging over the page" | `webview-opaque-file-picker` | 카드와 `…` 메뉴는 `filepicker` 예제와 같은 함수다. 메뉴 항목은 갤러리 경로 데이터가 숨긴 조상(3개)이라 시안(6개)과 달리 카드 아래로 늘어지지 않는다. 두 상자의 점선은 따로 그린다 |
 | `gallery/overlays-tutorial/index.jsx` "Step 1 / 4 — 워크스페이스" | `tutorial-composite` | `widgets/tutorial.rs` |
 | `gallery/overlays-windows/index.jsx` "Two-pane remote-workspace picker — 4 states" | `remote-workspace-attach` · `remote-workspace-attach-states` | 아래 remote_attach 절(디자인 한 Spec ↔ 갤러리 둘) |
+| `gallery/overlays-windows/remote-connect-toast.jsx` "Connect failed toast" | `remote-connect-failed-toast` (`components/remote_connect_toast.rs`) | View 셋을 갤러리 View 틀 셋으로 옮긴다(이름은 식별자, 화면에는 라벨). 카드는 본체와 같은 공용 단일 카드 함수이고, 글은 본체 `App::toast_attach_failure`와 같은 조립이다. 모서리 틀은 `font-rejected-toast`의 `main_corner`이고, 좁은 열에서 모서리와 카드가 줄어드는 것은 시안 `MainCorner`의 `maxWidth: 100%`를 옮긴 것이다(카드 상한은 본체 스택과 같은 `toast_card_width_cap`). Meta `once`는 시안보다 같은 글이 합쳐지는 조건을 더 적는다 |
 | `gallery/overlays-windows/index.jsx` "“+ New workspace” row — the escape from a dead-end remote" | `remote-workspace-attach-new-row` | 아래 remote_attach 절 `RaNewWsRow` 행 |
 | `gallery/overlays-windows/index.jsx` "Gestures & folder targets — the six open branches" | `filepicker-gesture-table` | [파일 피커](#파일-피커-overlays) |
 | `gallery/overlays-windows/index.jsx` "Settings · General › Remote transfer — 5th L2 subtab" | `settings-remote-transfer` | [Remote transfer](#settings--general--remote-transfer) |
