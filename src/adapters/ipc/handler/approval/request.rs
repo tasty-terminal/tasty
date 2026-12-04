@@ -82,7 +82,7 @@ pub fn handle_request(
 
     // workspace_id, surface 소속, 활성 workspace 순으로 선택한다.
     // 대상이 없는 요청의 활성 workspace 기본값은 호환을 위해 유지한다(docs/design/policies/focus.md).
-    let workspace_id =
+    let targeted_workspace =
         match crate::adapters::ipc::handler::params::optional_u32(params, "workspace_id", &id) {
             Ok(v) => v,
             Err(e) => return e,
@@ -96,12 +96,19 @@ pub fn handle_request(
                         .expect("workspace index is valid")
                         .id
                 })
-        })
-        .or_else(|| {
-            engine
-                .workspace_at(window.active_workspace_index(engine))
-                .map(|ws| ws.id)
         });
+    let workspace_id = targeted_workspace.or_else(|| {
+        engine
+            .workspace_at(window.active_workspace_index(engine))
+            .map(|ws| ws.id)
+    });
+    // 활성 workspace 기본값으로 놓인 승인의 알림은 그 workspace에 속하지 않는다.
+    #[cfg(feature = "gui")]
+    let belonging = if targeted_workspace.is_some() {
+        crate::app::command::NotificationBelonging::Workspace
+    } else {
+        crate::app::command::NotificationBelonging::Placed
+    };
 
     let metadata = params.get("metadata").cloned().unwrap_or(Value::Null);
     // 권한 상승 요청은 host 만 만든다. 같은 kind 를 흉내 낸 요청은 사용자를 속일 수 있으므로 받지 않는다.
@@ -134,7 +141,7 @@ pub fn handle_request(
         Ok(transition) => {
             let record = &transition.change.record;
             #[cfg(feature = "gui")]
-            window.enqueue_approval_popup(engine, record);
+            window.enqueue_approval_popup(engine, record, belonging);
             let body = json!({
                 "id": record.request.id,
                 "record": record_to_json(record),

@@ -39,6 +39,20 @@ fn labels(state: &crate::state::RequestContext) -> Vec<String> {
     state.pending_intents.iter().map(label).collect()
 }
 
+/// 큐에 든 알림 intent의 소속.
+fn belongings(
+    state: &crate::state::RequestContext,
+) -> Vec<crate::app::command::NotificationBelonging> {
+    state
+        .pending_intents
+        .iter()
+        .filter_map(|intent| match &intent.body {
+            Intent::Domain(DomainIntent::PushNotification { belonging, .. }) => Some(*belonging),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn handler_intents_append_after_the_queue_in_request_order() {
     let _home = crate::test_support::TastyHomeGuard::new();
@@ -78,6 +92,10 @@ fn handler_intents_append_after_the_queue_in_request_order() {
             "SetTerminalMark"
         ],
         "요청이 낸 intent 는 기존 큐 뒤에 요청 순서대로 쌓여야 한다"
+    );
+    assert_eq!(
+        belongings(&state),
+        [crate::app::command::NotificationBelonging::Workspace]
     );
 }
 
@@ -292,6 +310,12 @@ fn a_notify_cap_precedes_the_approval_popup_fired_by_a_telemetry_record() {
     #[cfg(not(feature = "gui"))]
     let expected = ["PushNotification:telemetry.cap"].as_slice();
     assert_eq!(detailed_labels(&state, "tokens"), expected);
+    // cap 임계 알림과 승인 알림 모두 활성 workspace에 놓일 뿐이다.
+    let placed = crate::app::command::NotificationBelonging::Placed;
+    #[cfg(feature = "gui")]
+    assert_eq!(belongings(&state), [placed, placed]);
+    #[cfg(not(feature = "gui"))]
+    assert_eq!(belongings(&state), [placed]);
 }
 
 // 이벤트마다 상한이 하나이므로 저장소 순서와 무관하게 배치 순서를 따라야 한다.

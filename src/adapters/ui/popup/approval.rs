@@ -508,6 +508,7 @@ pub fn enqueue_approval(
     state: &mut MainViewState,
     engine: &crate::core::CoreState,
     record: &ApprovalRecord,
+    belonging: crate::app::command::NotificationBelonging,
 ) {
     if !state.approval_inbox.push(record.clone()) {
         return;
@@ -537,6 +538,7 @@ pub fn enqueue_approval(
             source: "host".to_string(),
             merge: crate::app::command::NotificationMerge::Coalesce,
             terminal_event: false,
+            belonging,
         }
         .from_agent_ipc(),
     );

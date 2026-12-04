@@ -1268,7 +1268,12 @@ fn escape_only_unfocuses_an_unfocus_popup() {
     };
     {
         let read = session.read();
-        crate::adapters::ui::popup::approval::enqueue_approval(&mut state, &read, &record);
+        crate::adapters::ui::popup::approval::enqueue_approval(
+            &mut state,
+            &read,
+            &record,
+            crate::app::command::NotificationBelonging::Workspace,
+        );
     }
     crate::intent::popup::apply_pending(&mut state, &mut session);
     let iid = state

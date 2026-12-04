@@ -322,3 +322,39 @@ fn agents_still_answer_ordinary_approvals() {
     );
     assert!(response.error.is_none(), "{response:?}");
 }
+
+/// 권한 상승 요청의 승인 알림은 요청 문맥에 대상이 없어 활성 workspace에 놓일 뿐이다. GUI 빌드만
+/// 승인 알림을 만든다.
+#[cfg(feature = "gui")]
+#[test]
+fn an_elevation_notice_is_only_placed_on_the_active_workspace() {
+    let _home = crate::test_support::TastyHomeGuard::new();
+    let mut core = core();
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    let mut scope = crate::ipc::request_scope::RequestScope::capture(&mut state, engine.core, None);
+    let response = crate::adapters::ipc::handler::session::handle_request_permission(
+        &mut core,
+        &mut scope,
+        &mut engine,
+        &agent(OTHER),
+        json!(1),
+        &json!({"permission": PERMISSION}),
+    );
+    assert!(response.error.is_none(), "{response:?}");
+    scope.finish().apply(&mut state, engine.core);
+    let belongings: Vec<_> = state
+        .pending_intents
+        .iter()
+        .filter_map(|intent| match &intent.body {
+            crate::intent::Intent::Domain(
+                crate::app::command::DomainIntent::PushNotification { belonging, .. },
+            ) => Some(*belonging),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        belongings,
+        [crate::app::command::NotificationBelonging::Placed]
+    );
+}

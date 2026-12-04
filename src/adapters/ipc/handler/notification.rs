@@ -74,6 +74,8 @@ pub fn handle_notification_create(
         Ok(v) => v,
         Err(e) => return e,
     };
+    // 대상을 주지 않아 하나뿐인 workspace에 놓인 알림만 그 workspace에 속하지 않는다.
+    let mut belonging = crate::app::command::NotificationBelonging::Workspace;
     let ws_id = match ws_param {
         Some(v) => v,
         None => {
@@ -98,6 +100,7 @@ pub fn handle_notification_create(
                     "notification.create called without 'workspace_id' or 'surface_id'; \
                      auto-routing to the only workspace."
                 );
+                belonging = crate::app::command::NotificationBelonging::Placed;
                 engine.workspace_at(0).expect("workspace index is valid").id
             } else {
                 return JsonRpcResponse::invalid_params(
@@ -130,6 +133,7 @@ pub fn handle_notification_create(
             source: "host".to_string(),
             merge: crate::app::command::NotificationMerge::Coalesce,
             terminal_event: false,
+            belonging,
         }
         .from_agent_ipc(),
     );
@@ -181,6 +185,40 @@ mod tests {
             assert!(
                 matches!(&out.into_vec()[0].body, crate::intent::Intent::Domain(crate::app::command::DomainIntent::PushNotification { level, ws_id, .. }) if *level==expected && *ws_id==ws)
             );
+        }
+    }
+
+    /// Given workspace가 하나뿐인 엔진, When 대상(workspace·surface)을 주거나 주지 않고 알림을 만든다,
+    /// Then 대상을 준 알림만 그 workspace에 속하고 대상 없는 알림은 하나뿐인 workspace에 놓일 뿐이다.
+    #[test]
+    fn only_a_targeted_notification_belongs_to_the_workspace() {
+        use crate::app::command::NotificationBelonging::{Placed, Workspace};
+        let (_, mut session) = crate::state::tests::test_state();
+        let mut engine = session.borrow_mut();
+        assert_eq!(engine.workspaces().len(), 1);
+        let ws = engine.workspace_at(0).unwrap().id;
+        let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
+        for (params, expected) in [
+            (json!({"workspace_id":ws}), Workspace),
+            (json!({"surface_id":sid}), Workspace),
+            (json!({"workspace_id":ws,"surface_id":sid}), Workspace),
+            (json!({}), Placed),
+        ] {
+            let mut out = crate::ipc::window_port::IntentOutbox::default();
+            let res = handle_notification_create(&mut out, &mut engine, json!(1), &params);
+            assert!(res.error.is_none(), "{params}: {:?}", res.error);
+            let belonging = match &out.into_vec()[0].body {
+                crate::intent::Intent::Domain(
+                    crate::app::command::DomainIntent::PushNotification {
+                        ws_id, belonging, ..
+                    },
+                ) => {
+                    assert_eq!(*ws_id, ws);
+                    *belonging
+                }
+                other => panic!("unexpected intent {other:?}"),
+            };
+            assert_eq!(belonging, expected, "{params}");
         }
     }
 

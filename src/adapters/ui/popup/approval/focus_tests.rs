@@ -6,6 +6,9 @@ use crate::intent::{Intent, UiIntent};
 use crate::model::{PhysicalPx, PhysicalRect};
 use tasty_approval::{ApprovalChoice, ApprovalId, ApprovalRequest, ApprovalState, Requester};
 
+const OWNED: crate::app::command::NotificationBelonging =
+    crate::app::command::NotificationBelonging::Workspace;
+
 fn record(id: &str) -> ApprovalRecord {
     ApprovalRecord {
         request: ApprovalRequest {
@@ -109,7 +112,7 @@ fn queued_approval_opens_without_taking_keyboard_focus() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let core = crate::core::CoreState::new_base();
-    enqueue_approval(&mut state, &core, &record("req-1"));
+    enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
 
     assert!(state.popups.is_open(APPROVAL_POPUP_ID));
@@ -141,7 +144,7 @@ fn digit_on_an_unfocused_popup_does_not_answer() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let core = crate::core::CoreState::new_base();
-    enqueue_approval(&mut state, &core, &record("req-1"));
+    enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
     let ctx = egui::Context::default();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
@@ -163,7 +166,7 @@ fn clicking_the_popup_gives_focus_and_then_digit_answers() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let core = crate::core::CoreState::new_base();
-    enqueue_approval(&mut state, &core, &record("req-1"));
+    enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
     let ctx = egui::Context::default();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
@@ -197,8 +200,8 @@ fn next_request_reopens_without_inheriting_the_users_focus() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let core = crate::core::CoreState::new_base();
-    enqueue_approval(&mut state, &core, &record("req-1"));
-    enqueue_approval(&mut state, &core, &record("req-2"));
+    enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
+    enqueue_approval(&mut state, &core, &record("req-2"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
     // 사용자가 첫 요청에 답하려고 팝업에 포커스를 준 상태.
     state.popups.set_focused(APPROVAL_POPUP_ID, true);
@@ -223,7 +226,7 @@ fn a_second_approval_keeps_the_shown_one_and_its_comment() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let core = crate::core::CoreState::new_base();
-    enqueue_approval(&mut state, &core, &record("req-1"));
+    enqueue_approval(&mut state, &core, &record("req-1"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
     let iid = state
         .popups
@@ -238,7 +241,7 @@ fn a_second_approval_keeps_the_shown_one_and_its_comment() {
         shown.comment = "draft".to_string();
     }
 
-    enqueue_approval(&mut state, &core, &record("req-2"));
+    enqueue_approval(&mut state, &core, &record("req-2"), OWNED);
     drain_popup_intents(&mut state, &mut engine);
 
     assert_eq!(state.popups.instances_of(APPROVAL_POPUP_ID).count(), 1);

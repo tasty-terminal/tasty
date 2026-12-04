@@ -18,11 +18,11 @@ impl App {
                     crate::adapters::ui::ToastKind::Warning,
                 );
             }
-            let (engine_id, ws_id, surface_id) = self
-                .surface_notice_target(notice.surface_id)
-                .map_or((fallback.0, fallback.1, 0), |(e, w)| {
-                    (e, w, notice.surface_id)
-                });
+            let (engine_id, ws_id, surface_id, belonging) = notice_placement(
+                self.surface_notice_target(notice.surface_id),
+                fallback,
+                notice.surface_id,
+            );
             let intent = crate::app::command::DomainIntent::PushNotification {
                 level: notice.level,
                 ws_id,
@@ -32,6 +32,7 @@ impl App {
                 source: notice.source.to_string(),
                 merge: crate::app::command::NotificationMerge::Separate,
                 terminal_event: false,
+                belonging,
             }
             .from_system();
             if let Err(e) = self.dispatch_domain_intent(DispatchSource::Engine(engine_id), intent) {
@@ -65,5 +66,48 @@ impl App {
         let index = main.state.active_workspace_index(engine.core);
         let ws_id = engine.core.workspace_at(index)?.id;
         Some((self.engines.of_window(wid)?, ws_id))
+    }
+}
+
+/// 지정 surface가 살아 있으면 그 workspace에 속한 알림이고, 아니면 대체 workspace에 surface 0으로
+/// 놓일 뿐이다.
+fn notice_placement(
+    surface_target: Option<(EngineId, u32)>,
+    fallback: (EngineId, u32),
+    surface_id: u32,
+) -> (
+    EngineId,
+    u32,
+    u32,
+    crate::app::command::NotificationBelonging,
+) {
+    use crate::app::command::NotificationBelonging;
+    match surface_target {
+        Some((engine, ws_id)) => (engine, ws_id, surface_id, NotificationBelonging::Workspace),
+        None => (fallback.0, fallback.1, 0, NotificationBelonging::Placed),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::command::NotificationBelonging;
+
+    /// Given 시스템 사건, When 지정 surface가 살아 있다/사라졌다(또는 지정이 없다), Then 그
+    /// workspace에 속하거나 대체 workspace에 surface 0으로 놓인다.
+    #[test]
+    fn a_system_notice_belongs_only_to_the_workspace_of_its_live_surface() {
+        let (placed_on, owner) = (EngineId::for_test(), EngineId::for_test());
+        let fallback = (placed_on, 10);
+        assert_eq!(
+            notice_placement(Some((owner, 20)), fallback, 7),
+            (owner, 20, 7, NotificationBelonging::Workspace)
+        );
+        for surface_id in [7, 0] {
+            assert_eq!(
+                notice_placement(None, fallback, surface_id),
+                (placed_on, 10, 0, NotificationBelonging::Placed)
+            );
+        }
     }
 }

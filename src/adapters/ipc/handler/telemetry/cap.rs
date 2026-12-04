@@ -468,8 +468,13 @@ pub(super) fn fire_require_approval(
             let change = transition.change;
             // 먼저 발생한 알림보다 승인 팝업이 앞서지 않도록 outbox를 먼저 창 큐로 옮긴다.
             window.enqueue_intents(std::mem::take(out));
+            // cap은 agent 단위라 활성 workspace는 표시 위치일 뿐이다.
             #[cfg(feature = "gui")]
-            window.enqueue_approval_popup(engine, &change.record);
+            window.enqueue_approval_popup(
+                engine,
+                &change.record,
+                crate::app::command::NotificationBelonging::Placed,
+            );
             tracing::info!(
                 "cap require_approval: issued approval id={} for cap={}",
                 change.record.request.id.as_str(),
@@ -509,6 +514,8 @@ pub(super) fn fire_notify(
             source: "telemetry.cap".to_string(),
             merge: crate::app::command::NotificationMerge::Coalesce,
             terminal_event: false,
+            // 활성 workspace는 표시 위치일 뿐이다.
+            belonging: crate::app::command::NotificationBelonging::Placed,
         }
         .from_system(),
     );

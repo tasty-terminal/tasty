@@ -243,7 +243,7 @@ fn the_anomaly_notification_intent_carries_the_translated_text() {
             rss_samples: crate::i18n::t("telemetry_notice.anomaly_rss_samples"),
         },
     );
-    let notices: Vec<(String, String, String)> = out
+    let notices: Vec<_> = out
         .into_vec()
         .into_iter()
         .filter_map(|intent| match intent.body {
@@ -251,13 +251,20 @@ fn the_anomaly_notification_intent_carries_the_translated_text() {
                 title,
                 body,
                 source,
+                belonging,
                 ..
-            }) => Some((title, body, source)),
+            }) => Some((title, body, source, belonging)),
             _ => None,
         })
         .collect();
+    // 활성 workspace에 놓일 뿐이라 원격 점유 client에 소리를 넘기지 않는다.
     assert_eq!(
         notices,
-        [(expected.0, expected.1, "telemetry.anomaly".to_string())]
+        [(
+            expected.0,
+            expected.1,
+            "telemetry.anomaly".to_string(),
+            crate::app::command::NotificationBelonging::Placed
+        )]
     );
 }

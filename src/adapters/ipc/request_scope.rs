@@ -8,7 +8,7 @@ pub(crate) struct RequestScope<'a> {
     recent: &'a crate::recent_files::RecentFiles,
     intents: Vec<crate::intent::DispatchedIntent>,
     #[cfg(feature = "gui")]
-    approvals: Vec<tasty_approval::ApprovalRecord>,
+    approvals: Vec<QueuedApproval>,
     #[cfg(feature = "gui")]
     webview_history: Vec<(u32, crate::webview::WebViewHistoryStep)>,
     #[cfg(feature = "gui")]
@@ -56,10 +56,16 @@ impl<'a> RequestScope<'a> {
         }
     }
 }
+/// 승인 팝업에 넣을 레코드와 그 승인 알림의 소속.
+#[cfg(feature = "gui")]
+type QueuedApproval = (
+    tasty_approval::ApprovalRecord,
+    crate::app::command::NotificationBelonging,
+);
 pub(crate) struct RequestOutputs {
     intents: Vec<crate::intent::DispatchedIntent>,
     #[cfg(feature = "gui")]
-    approvals: Vec<tasty_approval::ApprovalRecord>,
+    approvals: Vec<QueuedApproval>,
     #[cfg(feature = "gui")]
     webview_history: Vec<(u32, crate::webview::WebViewHistoryStep)>,
 }
@@ -70,8 +76,10 @@ impl RequestOutputs {
         let _ = engine;
         state.pending_intents.extend(self.intents);
         #[cfg(feature = "gui")]
-        for record in self.approvals {
-            crate::adapters::ui::popup::approval::enqueue_approval(state, engine, &record);
+        for (record, belonging) in self.approvals {
+            crate::adapters::ui::popup::approval::enqueue_approval(
+                state, engine, &record, belonging,
+            );
         }
         #[cfg(feature = "gui")]
         state.webview_agent_nav.extend(self.webview_history);
@@ -118,8 +126,9 @@ impl IpcWindow for RequestScope<'_> {
         &mut self,
         _engine: &CoreState,
         record: &tasty_approval::ApprovalRecord,
+        belonging: crate::app::command::NotificationBelonging,
     ) {
-        self.approvals.push(record.clone());
+        self.approvals.push((record.clone(), belonging));
     }
     #[cfg(feature = "gui")]
     fn enqueue_webview_history(&mut self, surface: u32, step: crate::webview::WebViewHistoryStep) {

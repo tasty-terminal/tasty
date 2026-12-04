@@ -49,6 +49,8 @@ impl App {
                 level: notice.level,
                 merge: crate::app::command::NotificationMerge::Separate,
                 terminal_event: false,
+                // 호스트 사건과 이미 닫힌 터미널의 경고다. 첫 workspace는 표시 위치일 뿐이다.
+                belonging: crate::app::command::NotificationBelonging::Placed,
             });
         }
     }

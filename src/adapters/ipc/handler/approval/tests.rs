@@ -108,7 +108,15 @@ fn the_elevation_envelope_carries_what_the_agent_needs_to_recover() {
     );
 }
 
-fn requested_workspace(params: Value, active: usize) -> (Option<u64>, Vec<u32>) {
+/// 승인 레코드의 workspace, 엔진의 workspace ID들, 승인 알림의 소속(GUI 빌드만 알림이 생긴다).
+fn requested_workspace(
+    params: Value,
+    active: usize,
+) -> (
+    Option<u64>,
+    Vec<u32>,
+    Option<crate::app::command::NotificationBelonging>,
+) {
     let _home = crate::test_support::TastyHomeGuard::new();
     let mut core = crate::adapters::ipc::handler::cli_entry_tests::test_core();
     use tasty_core::{DomainEvent as E, SurfaceSpec};
@@ -168,33 +176,77 @@ fn requested_workspace(params: Value, active: usize) -> (Option<u64>, Vec<u32>) 
     );
     assert!(res.error.is_none(), "성공해야 한다: {:?}", res.error);
     let result = res.result.expect("result");
-    (result["record"]["request"]["workspace_id"].as_u64(), ids)
+    scope.finish().apply(&mut state, engine.core);
+    let belongings: Vec<_> = state
+        .pending_intents
+        .iter()
+        .filter_map(|intent| match &intent.body {
+            crate::intent::Intent::Domain(
+                crate::app::command::DomainIntent::PushNotification { belonging, .. },
+            ) => Some(*belonging),
+            _ => None,
+        })
+        .collect();
+    assert!(belongings.len() <= 1, "{belongings:?}");
+    #[cfg(not(feature = "gui"))]
+    assert!(
+        belongings.is_empty(),
+        "headless 빌드는 승인 알림을 만들지 않는다"
+    );
+    (
+        result["record"]["request"]["workspace_id"].as_u64(),
+        ids,
+        belongings.first().copied(),
+    )
+}
+
+/// GUI 빌드에서 승인 알림이 기대한 소속으로 만들어졌는지 본다. headless 빌드는 알림이 없다.
+fn assert_belonging(
+    actual: Option<crate::app::command::NotificationBelonging>,
+    expected: crate::app::command::NotificationBelonging,
+) {
+    let expected = cfg!(feature = "gui").then_some(expected);
+    assert_eq!(actual, expected);
 }
 
 /// surface가 지정되면 사용자의 활성 workspace 대신 그 surface 소속을 사용한다(docs/design/policies/focus.md).
 #[test]
 fn a_named_surface_decides_the_workspace_whatever_the_user_is_viewing() {
     for active in [0, 1] {
-        let (ws, ids) = requested_workspace(json!({ "surface_id": "ws1" }), active);
+        let (ws, ids, belonging) = requested_workspace(json!({ "surface_id": "ws1" }), active);
         assert_eq!(
             ws,
             Some(u64::from(ids[1])),
             "활성 {active} 에서 surface 의 워크스페이스가 아닌 곳에 귀속됐다"
+        );
+        assert_belonging(
+            belonging,
+            crate::app::command::NotificationBelonging::Workspace,
         );
     }
 }
 
 #[test]
 fn an_explicit_workspace_wins_over_the_surface() {
-    let (ws, ids) = requested_workspace(json!({ "surface_id": "ws1", "workspace_id": 999 }), 1);
+    let (ws, ids, belonging) =
+        requested_workspace(json!({ "surface_id": "ws1", "workspace_id": 999 }), 1);
     assert_eq!(ws, Some(999), "명시 workspace_id 를 무시했다 (ids {ids:?})");
+    assert_belonging(
+        belonging,
+        crate::app::command::NotificationBelonging::Workspace,
+    );
 }
 
 /// 대상이 없는 요청의 활성 workspace 기본값은 호환을 위해 유지한다.
 #[test]
 fn without_a_target_the_active_workspace_is_kept_for_compatibility() {
     for active in [0, 1] {
-        let (ws, ids) = requested_workspace(json!({}), active);
+        let (ws, ids, belonging) = requested_workspace(json!({}), active);
         assert_eq!(ws, Some(u64::from(ids[active])));
+        // 활성 workspace 기본값으로 놓인 승인의 알림은 그 workspace에 속하지 않는다.
+        assert_belonging(
+            belonging,
+            crate::app::command::NotificationBelonging::Placed,
+        );
     }
 }

@@ -26,12 +26,14 @@ pub(crate) trait IpcWindow {
     /// 이 창이 기억하는 최근 파일(최신순).
     fn recent_files(&self, kind: &str) -> Vec<String>;
 
-    /// 발행된 capability 승인 요청을 이 창의 승인 팝업 큐에 넣는다.
+    /// 발행된 capability 승인 요청을 이 창의 승인 팝업 큐에 넣는다. `belonging`은 승인 알림이
+    /// 레코드의 workspace에 속하는지다(활성 workspace 기본값이면 `Placed`).
     #[cfg(feature = "gui")]
     fn enqueue_approval_popup(
         &mut self,
         engine: &CoreState,
         record: &tasty_approval::ApprovalRecord,
+        belonging: crate::app::command::NotificationBelonging,
     );
 
     /// 호출 플러그인이 소유한 열린 팝업이 사용자의 확정 입력을 받았는지 확인한다.

@@ -40,6 +40,17 @@ pub(crate) enum RestoreScope {
     Local,
 }
 
+/// 알림이 놓인 workspace에 속하는지. 원격 attach client에 소리를 넘길지는 이 값으로 정한다.
+/// 생성 자리마다 직접 고르도록 기본값을 두지 않는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotificationBelonging {
+    /// 그 workspace(또는 그 안의 surface)에서 일어났거나 호출자가 그 대상을 지정했다.
+    Workspace,
+    /// 대상이 없거나 사라져 표시 위치로만 그 workspace에 놓였다(활성·첫·하나뿐인 workspace).
+    /// 원격 attach client에 소리를 넘기지 않는다.
+    Placed,
+}
+
 /// 알림을 저장소에 넣을 때 앞 항목과 합칠지 정한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotificationMerge {
@@ -81,6 +92,7 @@ pub(crate) struct NotificationPush {
     /// 터미널 바이트에서 생긴 알림(OSC 알림·Bell·명령 기록 한도). attach mirror에서는 같은 알림을
     /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
     pub terminal_event: bool,
+    pub belonging: NotificationBelonging,
 }
 
 #[derive(Debug, Clone)]
@@ -336,6 +348,7 @@ pub(crate) enum DomainIntent {
         /// 터미널 바이트에서 생긴 알림(OSC 알림·Bell·명령 기록 한도). attach mirror에서는 같은 알림을
         /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
         terminal_event: bool,
+        belonging: NotificationBelonging,
     },
     #[cfg(feature = "gui")]
     MarkNotificationRead {
@@ -436,6 +449,7 @@ pub(crate) enum CoreEvent {
         /// 터미널 바이트에서 생긴 알림(OSC 알림·Bell·명령 기록 한도). attach mirror에서는 같은 알림을
         /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
         terminal_event: bool,
+        belonging: NotificationBelonging,
     },
     #[cfg(feature = "gui")]
     NotificationReadRequested {

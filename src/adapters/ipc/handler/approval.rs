@@ -213,8 +213,13 @@ pub(crate) fn publish_capability_elevation(
         .map(|ws| ws.id);
     let record =
         publish_capability_elevation_at(core, workspace_id, agent_id, method, permission, reason)?;
+    // 요청자 문맥에 대상이 없어 활성 workspace에 놓일 뿐이다.
     #[cfg(feature = "gui")]
-    window.enqueue_approval_popup(engine, &record);
+    window.enqueue_approval_popup(
+        engine,
+        &record,
+        crate::app::command::NotificationBelonging::Placed,
+    );
     Some(record)
 }
 

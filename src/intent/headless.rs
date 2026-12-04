@@ -253,9 +253,10 @@ fn handle_core_event(core: &mut AppServices, engine: &mut EngineMut<'_>, event: 
             source: _,
             merge,
             terminal_event: _,
+            belonging,
         } => {
             if push_notification(engine, ws_id, surface_id, title, body, level, merge) {
-                engine.hand_notification_sound_to_attach_client(ws_id, surface_id);
+                engine.hand_notification_sound_to_attach_client(ws_id, surface_id, belonging);
             }
         }
         CoreEvent::TerminalMarkSet { surface_id } => {
@@ -335,7 +336,8 @@ pub(crate) fn queue_system_notices(state: &mut RequestContext, engine: &EngineMu
             .flatten()
             .and_then(|(index, _)| engine.workspace_at(index))
             .map(|ws| ws.id);
-        let (ws_id, surface_id) = owner.map_or((active, 0), |ws| (ws, notice.surface_id));
+        let (ws_id, surface_id, belonging) =
+            system_notice_placement(owner, active, notice.surface_id);
         state.dispatch_intent(
             crate::app::command::DomainIntent::PushNotification {
                 level: notice.level,
@@ -346,9 +348,25 @@ pub(crate) fn queue_system_notices(state: &mut RequestContext, engine: &EngineMu
                 source: notice.source.to_string(),
                 merge: crate::app::command::NotificationMerge::Separate,
                 terminal_event: false,
+                belonging,
             }
             .from_system(),
         );
+    }
+}
+
+/// 지정 surface를 찾았으면 그 workspace에 속한 알림이고, 아니면 활성 workspace에 surface 0으로
+/// 놓일 뿐이다.
+#[cfg(not(feature = "gui"))]
+fn system_notice_placement(
+    owner: Option<u32>,
+    active: u32,
+    surface_id: u32,
+) -> (u32, u32, crate::app::command::NotificationBelonging) {
+    use crate::app::command::NotificationBelonging;
+    match owner {
+        Some(ws) => (ws, surface_id, NotificationBelonging::Workspace),
+        None => (active, 0, NotificationBelonging::Placed),
     }
 }
 
@@ -571,6 +589,7 @@ mod tests {
                     source: "test".into(),
                     merge,
                     terminal_event: false,
+                    belonging: crate::app::command::NotificationBelonging::Workspace,
                 }
                 .from_system(),
             );
@@ -606,6 +625,97 @@ mod tests {
         push(&mut state, "osc 2", info, NotificationMerge::Coalesce);
         drain_pending_intents(&mut core, &mut state, &mut engine);
         assert_eq!(engine.live.notifications.unread_count(), 4);
+    }
+
+    /// Given 시스템 사건, When 지정 surface를 엔진에서 찾았다/못 찾았다, Then 그 workspace에 속하거나
+    /// 활성 workspace에 surface 0으로 놓인다.
+    #[cfg(not(feature = "gui"))]
+    #[test]
+    fn a_headless_system_notice_belongs_only_to_the_workspace_of_its_found_surface() {
+        use crate::app::command::NotificationBelonging::{Placed, Workspace};
+        assert_eq!(system_notice_placement(Some(20), 10, 7), (20, 7, Workspace));
+        for surface_id in [7, 0] {
+            assert_eq!(
+                system_notice_placement(None, 10, surface_id),
+                (10, 0, Placed)
+            );
+        }
+    }
+
+    /// Given workspace를 점유하고 효과를 선언한 client, When headless drain이 알림을 저장한다, Then
+    /// 놓였을 뿐인 알림은 저장만 되고 소리 프레임이 없으며 속한 알림은 프레임 하나다. 놓인 알림이
+    /// 먼저 만든 항목에 속한 알림이 합쳐지면 항목 하나에 프레임이 없다.
+    #[test]
+    fn headless_hands_only_sounds_of_notifications_that_belong_to_the_workspace() {
+        use crate::app::command::NotificationBelonging::{self, Placed, Workspace};
+        use crate::app::command::{DomainIntent, NotificationMerge};
+        let (mut core, mut state, mut engine_session, _sid) = fixture();
+        let mut engine = engine_session.borrow_mut();
+        let ws_id = engine.workspace_at(0).expect("workspace").id;
+        let hub = tasty_ipc::stream_hub::StreamHub::new();
+        let client = hub.alloc_id();
+        let rx = hub.register(client);
+        engine.remote.set_notifier(hub.clone());
+        engine
+            .live
+            .occupancy
+            .acquire_workspace(ws_id, &[], &[], client)
+            .expect("workspace lock");
+        hub.enable_terminal_effects(client);
+        let sounds = || {
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .filter(|frame| {
+                    String::from_utf8_lossy(&frame.payload).contains("notification_sound")
+                })
+                .count()
+        };
+        let push = |state: &mut RequestContext,
+                    level,
+                    merge: NotificationMerge,
+                    belonging: NotificationBelonging| {
+            state.dispatch_intent(
+                DomainIntent::PushNotification {
+                    level,
+                    ws_id,
+                    surface_id: 0,
+                    title: "t".into(),
+                    body: "b".into(),
+                    source: "test".into(),
+                    merge,
+                    terminal_event: false,
+                    belonging,
+                }
+                .from_system(),
+            );
+        };
+        let unread = |engine: &EngineMut<'_>| engine.live.notifications.unread_count();
+        let (info, warning, error) = (
+            crate::notification::NotificationLevel::Info,
+            crate::notification::NotificationLevel::Warning,
+            crate::notification::NotificationLevel::Error,
+        );
+
+        push(&mut state, info, NotificationMerge::Coalesce, Placed);
+        drain_pending_intents(&mut core, &mut state, &mut engine);
+        assert_eq!((unread(&engine), sounds()), (1, 0), "놓였을 뿐인 알림");
+
+        push(&mut state, warning, NotificationMerge::Coalesce, Workspace);
+        drain_pending_intents(&mut core, &mut state, &mut engine);
+        assert_eq!((unread(&engine), sounds()), (2, 1), "속한 알림");
+
+        // 같은 레벨의 속한 알림은 먼저 놓인 항목(info)에 합쳐져 소리를 만들지 않는다.
+        let items = engine.live.notifications.all().count();
+        push(&mut state, info, NotificationMerge::Coalesce, Workspace);
+        drain_pending_intents(&mut core, &mut state, &mut engine);
+        assert_eq!(engine.live.notifications.all().count(), items);
+        assert_eq!(sounds(), 0, "놓인 항목에 합쳐진 알림");
+
+        // 따로 쌓인 놓인 항목(대상 없는 시스템 사건 모양)에도 뒤의 속한 알림이 합쳐진다.
+        push(&mut state, error, NotificationMerge::Separate, Placed);
+        push(&mut state, error, NotificationMerge::Coalesce, Workspace);
+        drain_pending_intents(&mut core, &mut state, &mut engine);
+        assert_eq!(engine.live.notifications.all().count(), items + 1);
+        assert_eq!(sounds(), 0, "따로 쌓인 놓인 항목에 합쳐진 알림");
     }
 
     // 반복해서 큐에 넣도록 once가 아닌 훅을 등록한다.

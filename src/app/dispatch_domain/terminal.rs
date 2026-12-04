@@ -38,6 +38,7 @@ impl App {
                     source: "host".to_string(),
                     merge: crate::app::command::NotificationMerge::Coalesce,
                     terminal_event: true,
+                    belonging: crate::app::command::NotificationBelonging::Workspace,
                 }
                 .from_system(),
             );
@@ -86,6 +87,7 @@ impl App {
                     source: "host".to_string(),
                     merge: crate::app::command::NotificationMerge::Coalesce,
                     terminal_event: true,
+                    belonging: crate::app::command::NotificationBelonging::Workspace,
                 }
                 .from_system(),
             );

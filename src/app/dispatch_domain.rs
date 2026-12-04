@@ -292,6 +292,7 @@ impl App {
                 source,
                 merge,
                 terminal_event,
+                belonging,
             } => {
                 self.cascade_notification_pushed(crate::app::command::NotificationPush {
                     level,
@@ -302,6 +303,7 @@ impl App {
                     source,
                     merge,
                     terminal_event,
+                    belonging,
                 });
             }
             CoreEvent::NotificationReadRequested { id } => {
@@ -754,6 +756,7 @@ impl App {
             source,
             merge,
             terminal_event,
+            belonging,
         } = push;
         // mirror가 같은 바이트로 만든 터미널 유래 알림은 서버가 원본을 만들고 소리를 넘겨준다.
         let server_sounds = terminal_event && self.mirror_receives_notification_sounds(ws_id);
@@ -778,7 +781,8 @@ impl App {
         if let Some(nid) = created_id {
             engine.raise_attention(surface_id, AttentionKind::Completion);
             // attach client 몫의 소리는 client가 낸다. 저장·attention·훅은 서버에 그대로 남는다.
-            let client_plays = engine.hand_notification_sound_to_attach_client(ws_id, surface_id);
+            let client_plays =
+                engine.hand_notification_sound_to_attach_client(ws_id, surface_id, belonging);
             // OS 벨과의 중복을 피하려는 TerminalBellRing 표지는 사운드에서 제외한다.
             if !client_plays
                 && !server_sounds
