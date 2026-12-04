@@ -37,16 +37,21 @@ fi
 HEAD_SHA="$(git rev-parse HEAD)"
 
 
+# 임시 루트와 그 아래 비교용 worktree를 따로 기록해, worktree를 정리한 뒤 루트까지 지운다.
+WORK_ROOT=""
 WORK=""
 cleanup() {
     if [ -n "$WORK" ] && [ -d "$WORK" ]; then
         git worktree remove --force "$WORK" >/dev/null 2>&1 || true
-        rm -rf "$WORK"
+    fi
+    if [ -n "$WORK_ROOT" ] && [ -d "$WORK_ROOT" ]; then
+        rm -rf -- "${WORK_ROOT:?}"
     fi
 }
 trap cleanup EXIT
 
-WORK="$(mktemp -d)/base"
+WORK_ROOT="$(mktemp -d)"
+WORK="$WORK_ROOT/base"
 if ! wt_out=$(git worktree add --detach "$WORK" "$BASE_SHA" 2>&1); then
     echo "[delta] 비교용 worktree를 만들지 못했다: git worktree add --detach $WORK $BASE_SHA" >&2
     printf '%s\n' "$wt_out" >&2
