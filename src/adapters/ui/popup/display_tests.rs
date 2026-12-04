@@ -298,7 +298,7 @@ fn a_child_of_an_expanded_parent_expands_and_folds_with_it() {
     let child = mgr
         .open_request(
             &OpenRequest {
-                parent: Some(parent),
+                parent: Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent)),
                 ..OpenRequest::new(CHILD, PopupScope::Surface(R)).focused()
             },
             true,
@@ -330,7 +330,7 @@ fn a_child_too_big_for_a_fitting_parent_folds_alone() {
     let child = mgr
         .open_request(
             &OpenRequest {
-                parent: Some(parent),
+                parent: Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent)),
                 ..OpenRequest::new(CHILD, PopupScope::Surface(R)).focused()
             },
             true,

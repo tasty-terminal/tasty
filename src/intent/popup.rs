@@ -747,7 +747,7 @@ mod tests {
         let mut request = OpenRequest::new("child_popup", scope).with_payload(
             crate::adapters::ui::popup::PopupPayload::ExplorerConflict { surface_id },
         );
-        request.parent = Some(parent);
+        request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
         request
     }
 

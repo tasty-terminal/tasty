@@ -41,7 +41,7 @@ fn parent_and_child(state: &mut RequestContext) -> (PopupInstanceId, PopupInstan
     let mut request = OpenRequest::new(CHILD, PopupScope::Window)
         .at(egui::pos2(520.0, 520.0))
         .focused();
-    request.parent = Some(parent);
+    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
     let child = state
         .popups
         .open_request(&request, true)

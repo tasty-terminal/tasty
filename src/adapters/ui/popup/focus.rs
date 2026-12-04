@@ -13,6 +13,22 @@ pub(crate) enum PopupNode {
     Plugin(u64),
 }
 
+impl PopupNode {
+    pub(crate) fn host(self) -> Option<PopupInstanceId> {
+        match self {
+            Self::Host(id) => Some(id),
+            Self::Plugin(_) => None,
+        }
+    }
+
+    pub(crate) fn plugin(self) -> Option<u64> {
+        match self {
+            Self::Plugin(id) => Some(id),
+            Self::Host(_) => None,
+        }
+    }
+}
+
 impl PopupManager {
     /// 이 창의 포커스 위치가 팝업이면 그 노드. 유효한지(열림·보임·경로)는 보지 않는다. 창의 키 경로는 입력마다
     /// 정규화한 값(`MainViewState::normalize_focus`)을 쓴다.
@@ -139,18 +155,14 @@ impl PopupManager {
     }
 
     /// 닫힌 인스턴스가 포커스 위치였으면 열린 부모(host 부모, 아니면 plugin 부모)로, 부모가 없으면 비운다.
-    pub(super) fn focus_after_close(
-        &mut self,
-        closed: PopupInstanceId,
-        (parent, plugin_parent): (Option<PopupInstanceId>, Option<u64>),
-    ) {
+    pub(super) fn focus_after_close(&mut self, closed: PopupInstanceId, parent: Option<PopupNode>) {
         if self.focus != Some(PopupNode::Host(closed)) {
             return;
         }
-        self.focus = match parent.filter(|p| self.instance(*p).is_some_and(|p| p.open)) {
-            Some(parent) => Some(PopupNode::Host(parent)),
-            None => plugin_parent.map(PopupNode::Plugin),
-        };
+        self.focus = parent.filter(|node| match node {
+            PopupNode::Host(id) => self.instance(*id).is_some(),
+            PopupNode::Plugin(_) => true,
+        });
     }
 
     /// 호스트가 확인한 사용자 입력으로 passive popup을 포커스 위치로 하고 맨 앞으로 올린다. 열린 passive popup이

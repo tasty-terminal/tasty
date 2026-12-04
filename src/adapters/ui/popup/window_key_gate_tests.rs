@@ -1444,7 +1444,7 @@ fn a_popup_shown_over_the_window_and_its_child_light_nothing() {
     assert_eq!((edges, beds), (0, 0), "G: no edge or bed lit");
 
     let mut request = OpenRequest::new(CHILD, PopupScope::Surface(2)).focused();
-    request.parent = Some(g);
+    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(g));
     let child = state.popups.open_request(&request, true).expect("child");
     focus_bars(&ctx, &mut state);
     assert!(state.popups.instance(g).unwrap().expanded());
@@ -1966,7 +1966,7 @@ fn the_child_over_the_window_takes_both_points(
 ) {
     let th = crate::theme::theme();
     let mut request = OpenRequest::new(child_id, PopupScope::Surface(2)).focused();
-    request.parent = Some(g);
+    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(g));
     let child = state.popups.open_request(&request, true).expect("child");
     drawn_pass(ctx, state, Vec::new());
     let child_z = state.popups.instance(child).unwrap().z_seq;
@@ -2016,7 +2016,7 @@ fn the_child_without_the_keys_keeps_its_own_border(
         PopupScope::Window,
     ));
     let mut request = OpenRequest::new(GRANDCHILD, PopupScope::Surface(2)).focused();
-    request.parent = Some(child);
+    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(child));
     let grandchild = state
         .popups
         .open_request(&request, true)

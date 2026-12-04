@@ -25,7 +25,7 @@ fn open_child(
     scope: PopupScope,
 ) -> PopupInstanceId {
     let mut request = OpenRequest::new(CHILD_ID, scope).at(egui::pos2(520.0, 520.0));
-    request.parent = Some(parent);
+    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
     mgr.open_request(&request, true).expect("child opens")
 }
 
@@ -58,7 +58,10 @@ fn a_child_takes_the_scope_of_its_parent() {
         .unwrap();
     let child = open_child(&mut mgr, parent, PopupScope::Window);
     assert_eq!(mgr.instance(child).unwrap().scope, PopupScope::Surface(3));
-    assert_eq!(mgr.instance(child).unwrap().parent, Some(parent));
+    assert_eq!(
+        mgr.instance(child).unwrap().parent,
+        Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent))
+    );
 }
 
 /// 부모가 이미 닫혔으면 요청 범위를 그대로 쓴다.

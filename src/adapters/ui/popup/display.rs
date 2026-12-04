@@ -9,6 +9,7 @@ use tasty_ui_widgets::{
     CollapsedPlacement, collapsed_frame_sizes, fits_bounds, place_collapsed_at,
 };
 
+use super::focus::PopupNode;
 use super::{PopupFit, PopupInstanceId, PopupManager, PopupScope, PopupState};
 use crate::adapters::ui::LayoutContext;
 
@@ -312,7 +313,9 @@ impl PopupManager {
         let children: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|p| p.open && p.plugin_parent == Some(plugin_parent) && p.expanded())
+            .filter(|p| {
+                p.open && p.parent == Some(PopupNode::Plugin(plugin_parent)) && p.expanded()
+            })
             .map(|p| p.instance)
             .collect();
         for iid in children {
@@ -429,10 +432,10 @@ impl PopupManager {
         let mut order: Vec<usize> = open_indices.to_vec();
         order.sort_by_key(|&i| self.popups[i].instance);
         for i in order {
-            let parent = match (self.popups[i].parent, self.popups[i].plugin_parent) {
-                (Some(p), _) => self.instance(p).filter(|p| p.open).map(|p| p.display),
-                (None, Some(pid)) => self.plugin_parents.displays.get(&pid).copied(),
-                (None, None) => None,
+            let parent = match self.popups[i].parent {
+                Some(PopupNode::Host(p)) => self.instance(p).filter(|p| p.open).map(|p| p.display),
+                Some(PopupNode::Plugin(pid)) => self.plugin_parents.displays.get(&pid).copied(),
+                None => None,
             };
             let popup = &mut self.popups[i];
             popup.display = match (parent, popup.display) {
@@ -462,26 +465,25 @@ impl PopupManager {
             {
                 continue;
             }
-            let mut at = popup.parent;
-            let mut plugin_parent = popup.plugin_parent;
-            let mut button = None;
-            while let Some(cur) = at.and_then(|p| self.instance(p)).filter(|p| p.open) {
-                if cur.collapsed_frame().is_some() {
-                    button = Some(cur.instance);
-                    break;
-                }
-                plugin_parent = plugin_parent.or(cur.plugin_parent);
-                at = cur.parent;
-            }
-            match (button, plugin_parent) {
-                (Some(button), _) => {
-                    if let Some(b) = self.instance_mut(button) {
-                        b.passive = false;
+            let mut parent = popup.parent;
+            while let Some(node) = parent {
+                match node {
+                    PopupNode::Host(id) => {
+                        let Some(ancestor) = self.instance_mut(id) else {
+                            break;
+                        };
+                        if ancestor.collapsed_frame().is_some() {
+                            ancestor.passive = false;
+                            self.set_focus(Some(node));
+                            break;
+                        }
+                        parent = ancestor.parent;
                     }
-                    self.set_focus(Some(super::focus::PopupNode::Host(button)));
+                    PopupNode::Plugin(_) => {
+                        self.set_focus(Some(node));
+                        break;
+                    }
                 }
-                (None, Some(id)) => self.set_focus(Some(super::focus::PopupNode::Plugin(id))),
-                (None, None) => {}
             }
         }
     }
@@ -542,7 +544,7 @@ impl PopupManager {
         let mut root = iid;
         while let Some(parent) = self
             .instance(root)
-            .and_then(|p| p.parent)
+            .and_then(|p| p.parent.and_then(PopupNode::host))
             .filter(|&p| self.instance(p).is_some_and(|p| p.open && p.expanded()))
         {
             root = parent;
@@ -552,7 +554,9 @@ impl PopupManager {
         }
         // 펼친 plugin 부모가 연 묶음이면 그 부모도 여기서 접는다. 같은 프레임의 plugin 렌더와 다음 host 판정이
         // 다시 펼치지 않는다.
-        if let Some(pid) = self.instance(root).and_then(|p| p.plugin_parent)
+        if let Some(pid) = self
+            .instance(root)
+            .and_then(|p| p.parent.and_then(PopupNode::plugin))
             && self.plugin_parents.expanded.remove(&pid)
             && let Some(d) = self.plugin_parents.displays.get_mut(&pid)
         {
@@ -568,7 +572,9 @@ impl PopupManager {
                     if cur == root {
                         return true;
                     }
-                    at = self.instance(cur).and_then(|q| q.parent);
+                    at = self
+                        .instance(cur)
+                        .and_then(|q| q.parent.and_then(PopupNode::host));
                 }
                 false
             })

@@ -272,7 +272,7 @@ fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
         .focused_surface_id(&scene.session.borrow_mut().read())
         .expect("surface");
     let mut request = OpenRequest::new(CHILD, PopupScope::Surface(sid)).focused();
-    request.parent = Some(picker);
+    request.parent = Some(crate::adapters::ui::popup::focus::PopupNode::Host(picker));
     let child = scene
         .state
         .popups
@@ -291,7 +291,10 @@ fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
         "the picker is shown over the window"
     );
     assert_eq!(p.placement_scope(), PopupScope::Window);
-    assert_eq!(p.plugin_parent, Some(PARENT));
+    assert_eq!(
+        p.parent,
+        Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(PARENT))
+    );
     let frame = p.box_rect().expect("the picker box is drawn");
     let outer: Vec<egui::Color32> = crate::painted_test_support::Painted::from_output(&out)
         .strokes_on(frame)

@@ -344,9 +344,7 @@ pub struct PopupState {
     /// 같은 선언으로 인스턴스를 몇 개 여는지.
     instances: PopupInstances,
     /// 이 인스턴스를 연 부모 팝업. 부모가 닫히면 함께 닫힌다.
-    pub parent: Option<PopupInstanceId>,
-    /// 이 인스턴스를 연 plugin 팝업(instance id). host 부모처럼 그 표시 상태(펼침·접힘)를 따른다.
-    pub plugin_parent: Option<u64>,
+    pub(crate) parent: Option<focus::PopupNode>,
     /// 인스턴스 데이터. 닫으면 비운다.
     pub payload: PopupPayload,
     /// Title text displayed in the title bar.
@@ -597,7 +595,6 @@ impl PopupState {
             instance: PopupInstanceId::NONE,
             instances: PopupInstances::Single,
             parent: None,
-            plugin_parent: None,
             payload: PopupPayload::None,
             title: title.into(),
             open: false,
@@ -728,7 +725,6 @@ impl PopupState {
             instance: self.instance,
             instances: self.instances,
             parent: self.parent,
-            plugin_parent: self.plugin_parent,
             title: self.title.clone(),
             open: self.open,
             scope_visible: self.scope_visible,
@@ -774,7 +770,6 @@ impl PopupState {
         self.size_user_overridden = false;
         self.instance = PopupInstanceId::NONE;
         self.parent = None;
-        self.plugin_parent = None;
         self.payload = PopupPayload::None;
         self.look = self.declared_look;
         self.display = display::PopupDisplay::Fits;
@@ -1053,6 +1048,7 @@ impl PopupManager {
     pub fn request_scope(&self, request: &crate::intent::OpenRequest) -> PopupScope {
         request
             .parent
+            .and_then(focus::PopupNode::host)
             .and_then(|parent| self.instance(parent))
             .map_or_else(|| request.scope.clone(), |parent| parent.scope.clone())
     }
@@ -1095,7 +1091,6 @@ impl PopupManager {
             p.passive = true;
         }
         p.parent = request.parent;
-        p.plugin_parent = request.plugin_parent;
         p.payload = request.payload.take();
         if let Some(covers) = request.covers_scope {
             p.look = p.declared_look.covering(covers);
@@ -1201,7 +1196,7 @@ impl PopupManager {
             scope: p.scope.clone(),
             payload: std::mem::take(&mut p.payload),
         };
-        let parents = (p.parent, p.plugin_parent);
+        let parent = p.parent;
         p.reset_closed();
         let id = closed.id;
         let iid = closed.instance;
@@ -1217,13 +1212,13 @@ impl PopupManager {
         let children: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|q| q.open && q.parent == Some(iid))
+            .filter(|q| q.open && q.parent == Some(focus::PopupNode::Host(iid)))
             .map(|q| q.instance)
             .collect();
         for child in children {
             self.close_instance_with(child, PopupCloseReason::ParentClosed, record);
         }
-        self.focus_after_close(iid, parents);
+        self.focus_after_close(iid, parent);
     }
 
     fn close_instance_with(
@@ -1840,7 +1835,8 @@ mod tests {
         ));
         let parent = mgr.open(DUMMY_ID, PopupScope::Window).unwrap();
         let child = mgr.open(CHILD, PopupScope::Window).unwrap();
-        mgr.instance_mut(child).unwrap().parent = Some(parent);
+        mgr.instance_mut(child).unwrap().parent =
+            Some(crate::adapters::ui::popup::focus::PopupNode::Host(parent));
         mgr.close_instance(parent, PopupCloseReason::OutsideClick);
         assert!(!mgr.is_open(CHILD));
         let closed = mgr.take_closed_queue();
