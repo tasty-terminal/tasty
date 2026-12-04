@@ -1,6 +1,6 @@
 # Surface 상태 모델
 
-busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 상태는 surface ID별로만 저장되고, 상위 계층은 이 값을 모아 계산한다. 다른 계층도 자기 상태를 저장한다. Tab·Pane·Workspace는 구조와 이름 같은 자기 값을, View는 선택을 가지며, workspace 점유는 surface 점유와 별도의 workspace lock으로 저장된다([상태 모델](index.md#계층-사이의-관계)). 이 문서의 축은 kind와 관계없이 적용되는 것과 특정 kind에만 적용되는 것을 구분한다.
+busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 상태는 surface ID별로만 저장되고, 상위 계층은 이 값을 모아 계산한다. 다른 계층도 자기 상태를 저장한다. Tab·Pane·Workspace는 구조와 이름 같은 자기 값과 노드의 선택 칸을 가지며, workspace 점유는 surface 점유와 별도의 workspace lock으로 저장된다([상태 모델](index.md#계층-사이의-관계)). 이 문서의 축은 kind와 관계없이 적용되는 것과 특정 kind에만 적용되는 것을 구분한다.
 
 ## 상태 축
 
@@ -14,7 +14,7 @@ busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 
 | attention | 없음, `Completion`, `NeedsInput` | 모든 kind | `LiveDomainState.attention` | 메모리 | 사건 기록 | 발생원(완료 보고·훅·OSC 133 등), 로컬 확인, IPC 해제 |
 | 점유 | 없음, soft, hard. 두 tier는 따로 저장된다 | 모든 kind. hard surface lock은 terminal | `LiveDomainState.occupancy` | 메모리 | 관계 기록 | child-terminal 처리(soft), attach 연결(hard), 강제 해제(로컬 사용자 GUI, IPC·CLI) |
 | 자식 상태 | `ChildState`의 5개 값과 근거·확신도 | child-terminal로 등록된 surface | 조회 시 계산 | 저장하지 않음. 훅 보고는 자식 목록 파일에 저장 | 파생 | 훅 보고, 출력·전경 관측 |
-| 선택·표시 | 탭에서 선택됨, 화면에 보임 | 모든 kind | View의 `NavigationState` | 메모리 | View 선택 | 로컬 사용자 |
+| 선택·표시 | 탭에서 선택됨, 화면에 보임 | 모든 kind | Tab 노드의 surface 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
 
 "N/A"인 조합은 [가능한 조합](#가능한-조합과-적용되지-않는-조합)에 따로 적는다.
 

@@ -1,11 +1,11 @@
 //! Read-only selection used when projecting a structure into legacy wire data.
-//! The structure owns none of these choices. The caller supplies its View,
-//! restore or command-default context explicitly.
+//! The choices live in the selection cells of the tree nodes, or in a captured copy of them. The
+//! caller supplies its View, restore or command-default context explicitly.
 
 use crate::{Pane, SurfaceId, Tab, Workspace};
 
 pub trait StructurePresentation {
-    /// Observations are supplied by the execution owner, never stored on structural nodes.
+    /// Observations (titles) are supplied by the execution owner; they are not node cells.
     fn surface_title(&self, _surface: SurfaceId) -> Option<&crate::SurfaceTitle> {
         None
     }

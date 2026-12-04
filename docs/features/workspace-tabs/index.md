@@ -8,7 +8,7 @@
 
 ## 목적
 
-각 [Pane](../work-area/index.md#pane--상위-레이아웃-탭-무관) 상단의 탭 바. Pane 의 `tabs` 도메인과 View 가 pane 마다 기억하는 선택 탭을 사용자가 보고 조작하는 GUI 표면이다. **Pane 마다 독립 탭 스트립**을 가진다(상위 레이아웃이 탭과 무관하므로). 도메인 자체(탭 생성/닫기/이동 의미)는 [work-area](../work-area/index.md), 여기선 그 스트립의 *시각 + 입력*.
+각 [Pane](../work-area/index.md#pane--상위-레이아웃-탭-무관) 상단의 탭 바. Pane 의 `tabs` 도메인과 pane 노드의 선택 칸이 기억하는 선택 탭을 사용자가 보고 조작하는 GUI 표면이다. **Pane 마다 독립 탭 스트립**을 가진다(상위 레이아웃이 탭과 무관하므로). 도메인 자체(탭 생성/닫기/이동 의미)는 [work-area](../work-area/index.md), 여기선 그 스트립의 *시각 + 입력*.
 
 ## 내부 동작 (headless-valid)
 

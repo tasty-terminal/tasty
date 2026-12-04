@@ -202,7 +202,7 @@ telemetry.record와 record_batch는 workspace_id를 생략하면 활성 workspac
 
 사용자가 보던 대상 자체가 사라졌을 때만 다른 대상으로 이동한다. 보지 않던 workspace·tab·pane을 닫아도 보고 있는 대상은 유지한다(이 문서).
 
-`MainViewState.navigation`이 workspace ID, workspace별 pane ID, pane별 tab ID, tab별 surface ID를 소유한다. 기존 응답의 index는 현재 구조에서 계산한다.
+세션 트리 노드의 선택 칸이 workspace ID(트리 뿌리), workspace별 pane ID, pane별 tab ID, tab별 surface ID를 든다. 쓰기는 `MainViewState.navigation`의 연산이 한다. 기존 응답의 index는 현재 구조에서 계산한다.
 
 - 살아 있는 선택 ID는 앞쪽 항목 삭제나 재정렬로 바뀌지 않는다.
 - 선택한 workspace/tab이 사라지면 이전 순서의 다음 생존 ID, 없으면 직전 생존 ID를 고른다. 여러 항목이 함께 삭제된 snapshot에도 같은 규칙을 쓴다.
@@ -211,7 +211,7 @@ telemetry.record와 record_batch는 workspace_id를 생략하면 활성 workspac
 - category 복귀 기록은 workspace ID다. 조회할 때 현재 소속을 검사하고 없으면 카테고리의 첫 workspace를 고른다.
 - 삭제된 pane의 탭바 offset, category 표시 자료, split hint는 결과 적용 시 회수한다.
 
-Core의 결과 ID를 App의 공통 구조 adapter가 받아 navigation을 보정한다. Core 모델의 필드를 고쳐 View 선택을 바꾸지 않는다. headless의 같은 ID 해소 알고리즘은 로컬 사용자 포커스가 아니라 명령 기본 문맥을 유지한다.
+Core의 결과 ID를 App의 공통 구조 adapter가 받아 navigation을 보정한다. 저널 구조 모델(`JournalModel`)은 선택을 담지 않고, 노드의 선택 칸은 구조 비교(digest) 밖이다. headless의 같은 ID 해소 알고리즘은 로컬 사용자 포커스가 아니라 명령 기본 문맥을 유지한다.
 
 ## 자기 자신 닫기 보호 (Self-Close Protection)
 

@@ -58,7 +58,8 @@ fn pane_leaves_mut(node: &mut tasty_model::PaneNode, f: &mut dyn FnMut(&mut Surf
 type Result<T> = std::result::Result<T, String>;
 
 /// A mismatch halts publication. The caller must not publish any engine in a partially applied batch.
-/// Both comparisons exclude content payloads, resource status, and View selections.
+/// Both comparisons exclude content payloads, resource status, and the View selection cells of
+/// tree nodes (`canonical::DIGEST_EXCLUDED`).
 pub fn apply(
     engine: &mut CoreState,
     before: &JournalModel,

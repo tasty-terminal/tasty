@@ -31,10 +31,10 @@ Window·Workspace·Pane·Tab·Surface 다섯 계층이 가지는 상태를 축�
 | 구조 journal과 `CoreState` | Workspace·Pane·Tab·Surface 트리, 분할, surface의 kind와 활성화 generation. `CoreState` 트리 leaf는 실행 객체 칸도 든다(메모리) | journal에 저장. `CoreState`는 확정 batch의 읽기 projection | `crates/tasty-core/src/tree/state.rs` |
 | `LiveDomainState` | busy, attention, 점유, 제목 관측값, 알림 | 메모리 | `src/core/live.rs` |
 | `EngineRuntime` | PTY, kind 레지스트리, 자식 터미널 목록 | 메모리. 자식 목록만 파일에 저장 | `src/runtime/engine_runtime.rs` |
-| View의 `NavigationState` | 선택한 workspace·pane·탭·surface, 분할 노드 선택 힌트 | 메모리. View 복원 자료로 보존할 수 있다 | `src/state/layout/navigation.rs` |
+| 트리 노드의 선택 칸과 View의 `NavigationState` | 선택한 workspace·pane·탭·surface, 분할 노드 선택 힌트는 트리 노드의 칸. `NavigationState`는 그 칸을 읽고 쓰는 연산과 선택 세대·category 접힘 | 메모리. View 복원 자료로 보존할 수 있다 | `crates/tasty-model/src/layout/selection.rs`, `src/state/layout/navigation.rs` |
 | App의 `ViewRegistry`·`EngineRegistry` | View 목록, 활성 모달, 포커스 View, View와 engine의 관계 | 메모리 | `src/view/mod.rs`, `src/app/engine_registry.rs` |
 
-headless는 App과 EngineSession을 실행하지만 로컬 View를 만들지 않는다. 그래서 View가 소유하는 축(선택, 포커스, 탭바 스크롤, 창 상태)은 headless에서 N/A다. 명령 기본 문맥이 같은 `NavigationState` 타입을 쓰지만 로컬 사용자의 선택이 아니다([포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)).
+headless는 App과 EngineSession을 실행하지만 로컬 View를 만들지 않는다. 그래서 로컬 사용자의 선택과 View가 소유하는 축(포커스, 탭바 스크롤, 창 상태)은 headless에서 N/A다. 명령 기본 문맥이 같은 `NavigationState` 타입을 쓰지만 로컬 사용자의 선택이 아니다([포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)).
 
 ## 계층 사이의 관계
 

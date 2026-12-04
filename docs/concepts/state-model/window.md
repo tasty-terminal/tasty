@@ -32,7 +32,7 @@ Window는 winit OS 창이고 View는 Tasty가 그 창에 두는 표현이다(1 V
 | OS 포커스 | 창마다 | `ViewState.focused` |
 | 포커스 View | 앱에 하나, MainView만 | `ViewRegistry.focused_view_id` |
 | 활성 모달 | 앱에 하나 | `ViewRegistry.active_modal` |
-| View 안의 선택 | View마다 | `MainViewState`의 `NavigationState`([workspace](workspace.md#선택과-active)) |
+| View 안의 선택 | View마다 | 그 창 세션 트리 노드의 선택 칸, 선택 세대·접힘은 `MainViewState`의 `NavigationState`([workspace](workspace.md#선택과-active)) |
 
 활성 모달이 있으면 모달이 아닌 View는 크기·다시 그리기·배율·modifier·포커스 이벤트만 받고 입력을 버린다. 모달 차단은 앱 수준 게이트이며 OS 창을 비활성화하지 않는다. 정본은 [포커스 정책](../../design/policies/focus.md#modal-포커스-차단)이다. 포커스 View는 MainView가 OS 포커스를 받을 때 바뀐다. 모달은 포커스 View가 되지 않으며, 모달이 열린 동안 MainView가 포커스를 받으면 모달에 포커스를 다시 요청한다.
 

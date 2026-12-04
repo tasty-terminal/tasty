@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자(GUI 직접) · AI Agent(IPC/CLI 로 ID 지정 조작) · 원격 접속 사용자(surface/workspace 점유)
 - **설계**: 없음
-- **코드**: `crates/tasty-model/` (`workspace.rs`/`pane.rs`/`tab.rs`/`surface_layout.rs`/`pane_tree.rs`), `crates/tasty-core/src/tree/state.rs` (`CoreState`), `src/runtime/engine_session.rs` (`EngineSession`), `src/state/layout/navigation.rs` (View 선택 `NavigationState`), `src/state/layout/` (`workspace.rs`/`pane.rs`/`tab.rs` 요청 구성)
+- **코드**: `crates/tasty-model/` (`workspace.rs`/`pane.rs`/`tab.rs`/`surface_layout.rs`/`pane_tree.rs`), `crates/tasty-core/src/tree/state.rs` (`CoreState`), `src/runtime/engine_session.rs` (`EngineSession`), `crates/tasty-model/src/layout/selection.rs` (트리 노드의 선택 칸), `src/state/layout/navigation.rs` (View 선택 연산 `NavigationState`), `src/state/layout/` (`workspace.rs`/`pane.rs`/`tab.rs` 요청 구성)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -21,12 +21,12 @@ CoreState
 └── Workspace          (Vec — 사이드바로 전환)
     └── PaneNode        ← 상위 레이아웃: Pane 들의 이진 분할 트리 (탭 무관)
         └── Pane         (탭 바 하나를 가진 화면 영역)
-            └── Tab       (Vec — 선택 탭은 View 가 pane 마다 기억)
+            └── Tab       (Vec — 선택 탭은 pane 노드의 선택 칸)
                 └── SurfaceLayout   ← 하위 레이아웃: Surface 들의 이진 분할 트리 (탭 종속)
                     └── SurfaceLeaf  (leaf — SurfaceDescriptor(surface ID 와 kind)와 실행 객체 칸)
 ```
 
-이 트리는 구조와 leaf 의 실행 객체 칸을 가진다. 그 밖의 실행 자원과 관측값, 사용자의 선택은 다른 소유자에 있다.
+이 트리는 구조와 leaf 의 실행 객체 칸, 노드의 선택 칸을 가진다. 그 밖의 실행 자원과 관측값은 다른 소유자에 있다.
 
 | 상태 | 소유자 |
 |---|---|
@@ -34,16 +34,16 @@ CoreState
 | surface 실행 객체(`Surface` trait 구현) | `CoreState` 구조 트리 leaf 의 객체 칸 |
 | PTY, kind registry | `EngineSession` 의 runtime(`EngineRuntime`) |
 | 탭 제목 관측값(OSC 제목·cwd 이름), 점유, 알림, busy | `EngineSession.live`(`LiveDomainState`, `src/core/live.rs`) |
-| 선택된 워크스페이스·pane·탭·surface, 분할 노드별 선택 힌트 | View 의 `NavigationState`(`src/state/layout/navigation.rs`) — 창마다 따로 둔다 |
+| 선택된 워크스페이스·pane·탭·surface, 분할 노드별 선택 힌트 | 세션 트리 노드의 선택 칸 — 창마다 세션 트리가 따로라 창마다 따로다. 쓰기는 View 의 `NavigationState`(`src/state/layout/navigation.rs`) 연산만 한다 |
 
-선택이 View 에 있는 이유와 ID 지정 원칙은 [포커스 정책 (운영 상세)](../../design/policies/focus.md)에 있다.
+선택을 구조가 아닌 칸으로 두는 이유와 ID 지정 원칙은 [포커스 정책 (운영 상세)](../../design/policies/focus.md)에 있다.
 
 ### Workspace
 
 MainView 의 최상위 컨테이너. 한 MainView 가 **여러 개**를 갖고 사이드바에서 전환한다.
 
 - 필드: `id` · `name` · `subtitle` · `description` · 상위 레이아웃 `PaneNode` · `mirror`(원격을 attach 한 client mirror 인지 — 사이드바 REMOTE 표시/레일 corner chip 으로 구분) · `remote_row`(저장된 원격 행의 연결 대상, attach 프로필과 원격 workspace id) · `category`(사이드바 카테고리).
-- 포커스된 Pane 은 워크스페이스 필드가 아니라 View 의 `NavigationState` 가 워크스페이스마다 기억한다 — 전환해도 각자의 포커스가 보존된다.
+- 포커스된 Pane 은 워크스페이스의 구조 필드가 아니라 워크스페이스 노드의 선택 칸이 기억한다 — 전환해도 각자의 포커스가 보존된다.
 - 변형: 일반 워크스페이스 / **mirror 워크스페이스**(원격 attach 의 client측). mirror 의 형상은 런타임 전용이고, 원격 연결 팝업에서 붙인 mirror 는 [저장된 원격 행](../remote-attach/index.md#저장된-원격-행과-mirror-내용)으로 남아 재시작 뒤 다시 연결한다, attach 의 점유 모델은 [actors](../../concepts/actors.md#점유-occupation-모델).
 
 ### Pane — 상위 레이아웃 (탭 무관)
@@ -51,14 +51,14 @@ MainView 의 최상위 컨테이너. 한 MainView 가 **여러 개**를 갖고 �
 Pane 은 **독립적인 탭 바를 가진 화면 영역**이다. Workspace 안에서 Pane 들의 배치는 `PaneNode` 이진 트리(`Leaf(Pane)` | `Split { direction, ratio, first, second }`)로 결정되고, **탭 전환과 무관하게 고정**된다 — tmux 의 "분할이 window 에 고정" 에 대응.
 
 - 필드: `id` · `tabs: Vec<Tab>`. 탭 바 가로 스크롤은 도메인 Pane과 별도로 View가 pane ID별 논리 픽셀 값으로 소유한다.
-- 탭 동작: 추가(사용자 생성은 새 탭 선택, 에이전트 생성은 선택 유지) · 닫기(**마지막 탭은 못 닫음** — 구조 명령의 `close_facts`가 거절한다) · 전환 · 이동. Pane은 선택 탭을 저장하지 않는다. 선택 탭은 View의 `NavigationState`가 pane ID별로 가지며 닫기·이동 뒤에도 살아 있는 선택 ID를 유지한다. 상태 축과 전이는 [pane 상태 모델](../../concepts/state-model/pane.md)에 있다.
+- 탭 동작: 추가(사용자 생성은 새 탭 선택, 에이전트 생성은 선택 유지) · 닫기(**마지막 탭은 못 닫음** — 구조 명령의 `close_facts`가 거절한다) · 전환 · 이동. 선택 탭은 Pane 구조가 아니라 pane 노드의 선택 칸에 있고 닫기·이동 뒤에도 살아 있는 선택 ID를 유지한다. 상태 축과 전이는 [pane 상태 모델](../../concepts/state-model/pane.md)에 있다.
 - **활성 탭 추종 스크롤**: 탭이 많아 탭 바에 좌우 화살표가 뜬 상태에서 전환(단축키·클릭 공통)하거나 pane 이 리사이즈돼 활성 탭이 뷰포트 밖으로 밀려나면 View의 pane ID별 `tab_bar_scroll`을 자동 보정해 다시 보이게 한다(`src/adapters/ui/tab_bar.rs` `TabBarAction::AutoScrollToActiveTab`). 활성 인덱스/지오메트리가 실제로 바뀐 시점에만 보정하므로, 사용자가 화살표로 수동 스크롤해 둔 상태(활성 탭 불변)는 덮어쓰지 않는다.
 - **키보드 정지점 아님**: 탭 바의 탭·닫기·스크롤 표지·+·오른쪽 아이콘은 포인터 입력만 받는다. Tab·Shift+Tab 포커스가 들르지 않고 포커스 링도 그리지 않으며, 키 입력은 pane 내용으로 간다(디자인 소스 vendor/README.md "States via overlays", `src/adapters/ui/tab_bar.rs` `POINTER_CLICK`).
 - 분할(상위): `PaneNode::split_pane_in_place` 로 Pane 을 좌우/상하로 쪼갠다. 새 Pane 의 PTY 는 구조 변경 *전에* 미리 생성(트리가 빈 store 상태를 보지 않도록).
 
 ### Tab — 하위 레이아웃 (탭 종속)
 
-Pane 안의 탭 하나. 내부에 Surface 들의 `SurfaceLayout` 이진 트리(`Leaf(SurfaceLeaf)` | `Split { direction, ratio, first, second, node_id }`)를 가진다. `node_id` 는 실행 중에만 안정적인 분할 노드 식별자이며, 어느 쪽을 선택했는지는 View 가 이 ID 로 기억한다. **탭을 전환하면 이 분할 전체가 함께 전환**된다 — iTerm2 의 "분할이 tab 에 종속" 에 대응.
+Pane 안의 탭 하나. 내부에 Surface 들의 `SurfaceLayout` 이진 트리(`Leaf(SurfaceLeaf)` | `Split { direction, ratio, first, second, node_id }`)를 가진다. `node_id` 는 실행 중에만 안정적인 분할 노드 식별자이며, 어느 쪽을 선택했는지는 이 분할 노드의 힌트 칸이 기억한다. **탭을 전환하면 이 분할 전체가 함께 전환**된다 — iTerm2 의 "분할이 tab 에 종속" 에 대응.
 
 - 필드: `id` · `name`(자동 생성, 예 "Shell") · `explicit_name`(명시 지정 — 최우선) · `layout_opt`(`SurfaceLayout`. 구조 변경 중에만 비어 있다).
 - **표시명 우선순위**: `explicit_name` > OSC 제목 > cwd 이름 > `name`(`Tab::display_name`). OSC 제목과 cwd 이름은 탭이 아니라 surface 마다 `LiveDomainState.surface_titles` 에 관측값으로 저장된다(`refresh_tab_osc_title` · `refresh_tab_display_name`). cwd 변경 시 shell prompt 가 새 OSC title 을 보내면 cwd가 반영. `explicit_name` 은 cwd/OSC 로 덮이지 않음(에이전트 `tab.create --name`).

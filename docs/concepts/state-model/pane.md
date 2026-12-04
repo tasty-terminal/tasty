@@ -1,14 +1,14 @@
 # Pane 상태 모델
 
-Pane은 구조 트리에서 ID와 탭 목록만 가진다(`crates/tasty-model/src/layout/pane.rs`). 포커스, 선택 탭, 탭바 스크롤은 View가 가진다. Pane 자체의 busy·attention·점유 값은 없다. 탭바가 pane마다 그리는 표시는 탭 단위 집계다([tab](tab.md#busy와-attention-집계)).
+Pane은 구조 트리에서 ID와 탭 목록만 가진다(`crates/tasty-model/src/layout/pane.rs`). 포커스 pane과 선택 탭은 노드의 선택 칸(Workspace·Pane)에 있고, 탭바 스크롤은 View가 가진다. Pane 자체의 busy·attention·점유 값은 없다. 탭바가 pane마다 그리는 표시는 탭 단위 집계다([tab](tab.md#busy와-attention-집계)).
 
 ## 상태 축
 
 | 축 | 값 | 소유자 | 저장 | 관측·파생 | 변경 주체 |
 |---|---|---|---|---|---|
 | 구조 | 있음·없음, 상위 레이아웃의 위치(분할 방향·비율), 탭 목록 | `CoreState`의 `Pane`과 workspace의 `PaneNode` | journal | 확정 구조 | 분할·닫기·이동·비율 변경 명령 |
-| 포커스 pane | workspace마다 pane ID 하나 | View의 `NavigationState.panes`(workspace ID별) | 메모리 | View 선택 | 로컬 사용자 |
-| 선택 탭 | pane마다 tab ID 하나 | View의 `NavigationState.selected_tabs`(pane ID별) | 메모리 | View 선택 | 로컬 사용자 |
+| 포커스 pane | workspace마다 pane ID 하나 | Workspace 노드의 pane 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
+| 선택 탭 | pane마다 tab ID 하나 | Pane 노드의 tab 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
 | 탭바 스크롤 | 논리 px | View의 `MainViewState.tab_bar_scroll`(pane ID별) | 메모리 | View 표시 | 로컬 사용자, 활성 탭 추종 보정 |
 | busy·attention | N/A | — | — | — | pane 단위 값과 소비처가 없다 |
 | 점유 | N/A | — | — | — | 점유는 surface·workspace 단위다. pane 닫기는 pane 안 모든 surface의 hard 점유를 검사한다 |
@@ -41,7 +41,7 @@ pane을 합치는 구조 명령은 없다. pane을 줄이는 방법은 닫기뿐
 |---|---|---|
 | 두 pane이 각자 선택 탭을 동시에 표시 | 가능 | 선택은 pane마다 있다 |
 | 포커스 pane 둘 | 불가 | `panes`는 workspace당 하나다 |
-| View마다 다른 포커스 pane | 가능 | 선택은 View가 소유한다 |
+| View마다 다른 포커스 pane | 가능 | 선택은 창마다 따로인 세션 트리의 노드 칸에 있다 |
 | 탭이 0개인 pane | 불가 | [tab](tab.md#가능한-조합과-적용되지-않는-조합) |
 | pane이 0개인 workspace | 불가 | 마지막 pane 닫기는 거절되고 surface 닫기는 workspace 닫기로 올라간다 |
 | pane busy·attention·점유 저장 값 | N/A | 소비처가 없다 |

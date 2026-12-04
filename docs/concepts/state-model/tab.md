@@ -1,6 +1,6 @@
 # Tab 상태 모델
 
-Tab은 구조 트리에서 하위 레이아웃 하나와 이름만 가진다. 선택·busy·attention은 Tab에 저장되지 않는다. 선택은 View가, busy·attention은 surface가 가지며 탭바가 그 값을 모아 표시한다([상태 모델](index.md#계층-사이의-관계)).
+Tab은 구조 트리에서 하위 레이아웃 하나와 이름, 그리고 구조가 아닌 surface 선택 칸을 가진다. busy·attention은 Tab에 저장되지 않는다. busy·attention은 surface가 가지며 탭바가 그 값을 모아 표시한다([상태 모델](index.md#계층-사이의-관계)).
 
 ## 상태 축
 
@@ -9,8 +9,8 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름만 가진다. �
 | 구조 | 있음·없음, 소속 pane과 순서, 하위 레이아웃 | `CoreState`의 `Tab`(`crates/tasty-model/src/layout/tab.rs`) | journal | 확정 구조 | 생성·이동·닫기·복원 명령 |
 | 명시 이름 | 없음·있음(`explicit_name`) | `Tab` | journal | — | 이름 변경, `tab.create --name` |
 | 표시 이름 | 문자열 | 계산 | 저장하지 않음 | 파생 | 명시 이름, 선택 surface의 제목 관측값 |
-| pane 안 선택 | 이 탭이 pane의 선택 탭인가 | View의 `NavigationState.selected_tabs`(pane ID별) | 메모리 | View 선택 | 로컬 사용자 |
-| 탭 안 선택 surface | surface ID | View의 `NavigationState.surfaces`(tab ID별) | 메모리 | View 선택 | 로컬 사용자 |
+| pane 안 선택 | 이 탭이 pane의 선택 탭인가 | Pane 노드의 tab 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
+| 탭 안 선택 surface | surface ID | Tab 노드의 surface 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
 | busy 표시 | 점 표시·없음 | 계산 | 저장하지 않음 | 탭의 모든 surface busy의 OR | surface busy 변화 |
 | attention 표시 | 없음, `Completion`, `NeedsInput` | 계산 | 저장하지 않음 | 탭의 모든 surface attention 중 가장 높은 kind | surface attention 변화 |
 | 점유 | N/A | — | — | — | 점유는 surface·workspace 단위다. 탭 닫기는 탭 안 surface의 hard 점유를 검사한다 |
@@ -43,7 +43,7 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름만 가진다. �
 
 ## 전이
 
-구조 변경은 journal 명령으로 확정되고, 선택 보정은 App이 결과 ID로 `NavigationState`를 맞춘다. 보정 규칙(살아 있는 선택 ID 유지, 사라진 선택은 다음·이전 생존 ID)의 정본은 [포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)이다.
+구조 변경은 journal 명령으로 확정되고, 선택 보정은 App이 결과 ID로 `NavigationState` 연산을 불러 노드의 선택 칸을 맞춘다. 보정 규칙(살아 있는 선택 ID 유지, 사라진 선택은 다음·이전 생존 ID)의 정본은 [포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)이다.
 
 | 이전 조건 | 사건·조작 | 이후 | 실패·거절 | 다른 계층 영향 |
 |---|---|---|---|---|

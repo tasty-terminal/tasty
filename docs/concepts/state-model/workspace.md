@@ -1,6 +1,6 @@
 # Workspace 상태 모델
 
-Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 구분과 저장된 원격 행 정보를 가진다(`crates/tasty-model/src/layout/workspace.rs`). 선택은 View가, 연결 상태는 원격 세션이, 점유는 `LiveDomainState`가 가진다. busy·attention 표시는 하위 surface에서 계산한다.
+Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 구분과 저장된 원격 행 정보를 가진다(`crates/tasty-model/src/layout/workspace.rs`). 선택은 세션 트리 노드의 선택 칸이(GUI는 창마다 세션 트리가 따로다), 연결 상태는 원격 세션이, 점유는 `LiveDomainState`가 가진다. busy·attention 표시는 하위 surface에서 계산한다.
 
 ## 상태 축
 
@@ -8,7 +8,7 @@ Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 
 |---|---|---|---|---|---|
 | 구조 | 있음·없음, 이름·부제·설명, 카테고리, 상위 레이아웃 | `CoreState`의 `Workspace` | 로컬 workspace는 journal. mirror 형상은 저장하지 않는다 | 확정 구조 | 생성·닫기·이동 명령, mirror 구조 Delta |
 | 종류 | 로컬, mirror(`mirror`), 저장된 원격 행(`mirror`이고 `remote_row` 있음) | `Workspace` | 저장된 원격 행은 journal의 원격 행 항목 | — | 원격 연결 팝업(저장 행), 에이전트 attach(저장하지 않는 mirror) |
-| 선택 | View마다 workspace 하나 | View의 `NavigationState`의 workspace 선택 | 메모리 | View 선택 | 로컬 사용자 |
+| 선택 | View마다 workspace 하나 | 트리 뿌리(`CoreState`)의 workspace 선택 칸. View의 `NavigationState` 연산이 쓴다 | 메모리 | View 선택 | 로컬 사용자 |
 | 연결 세션 단계 | `Connected`, `Reconnecting`, `Disconnected` | `tasty_remote::client_session::SessionState`(`crates/tasty-remote/src/client_session.rs`) | 메모리 | 연결 관측 | 연결·재연결·끊기 처리 |
 | 원격 행 상태 | 아래 표의 6개 문자열 | 계산(`row_state_name`, `src/app/auto_attach/row_use.rs`) | 메모리(engine마다 `row_states`) | 파생 | 세션 단계, 진행 중 시도, 실패 표지, 소켓 생존 |
 | 점유 | 없음, hard(workspace lock) | `LiveDomainState.occupancy`의 workspace lock(`src/core/attach.rs`) | 메모리 | 관계 기록 | 원격 attach, 연결 종료, 강제 해제(로컬 사용자 GUI, IPC·CLI) |

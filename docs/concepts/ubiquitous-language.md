@@ -37,12 +37,12 @@
 
 - **App** — 프로세스 진입점과 공유 서비스·IPC Hub·실행 조정의 소유자. GUI에서는 ViewRegistry와 EngineRegistry를 관리한다.
 - **AppState** — App의 부팅·종료 단계와 앱 수준 대기 값. ViewRegistry·EngineRegistry·AppServices의 원본을 복제하지 않는다.
-- **ViewState** — View마다 공통인 identity·focus·modifier·repaint·close 상태. MainView의 선택·viewport·popup 등 종류별 상태는 `MainViewState`에 합성한다.
+- **ViewState** — View마다 공통인 identity·focus·modifier·repaint·close 상태. MainView의 선택 연산·viewport·popup 등 종류별 상태는 `MainViewState`에 합성한다(선택 값은 트리 노드의 선택 칸).
 - **구조 journal** — 데이터 홈에서 확정 구조 사건·명령 결과·effect 의무를 보관하는 원본. engine별 stream을 같은 저장소에서 관리하며 terminal 출력이나 사용자 선택 자체를 구조 사건으로 기록하지 않는다.
 - **Engine** — EngineSession이 소유하는 도메인·실행 범위. CoreState projection, LiveDomainState, EngineRuntime과 task·hook·remote 범위를 포함한다. headless도 App과 EngineSession을 실행하되 로컬 View는 없다.
 - **Window** — winit OS 창 자원(`winit::window::Window`). tasty 쪽 `Window` 타입은 **없다** — 이 단어는 OS 창만 가리킨다.
 - **View** — tasty 쪽 윈도우 표현(종류+콘텐츠+행동). winit Window 를 소유. **1 View : 1 Window.** `MainView`/`SettingsView`/… 가 구현체.
-- **CoreState** — 확정된 로컬 구조의 읽기 projection과 별도 mirror 트리. 로컬 writer는 journal projection 적용기다. 실행 인스턴스는 EngineRuntime, 사용자 선택은 View가 소유한다.
+- **CoreState** — 확정된 로컬 구조의 읽기 projection과 별도 mirror 트리. 로컬 writer는 journal projection 적용기다. 실행 인스턴스는 EngineRuntime이 소유한다. 사용자 선택은 노드의 선택 칸에 있고 View의 navigation 연산만 쓴다.
 - **Workspace** — 도메인 최상위 컨테이너. 사이드바에서 전환.
 - **Workspace Category(카테고리/사이드바 폴더)** — 워크스페이스를 묶는 **그룹 계층**(사이드바 섹션). `workspace_categories_enabled` 설정으로 on/off. 예약 카테고리 **`normal`**(id `0`, `categories[0]` 위치 고정, rename/delete 불가)가 항상 존재하고, 미지정 워크스페이스의 기본 소속이다. 카테고리 *CRUD·reorder·소속 변경*은 에이전트 작업(IPC/CLI 양면, release) — *선택(active)·접힘 토글*은 사용자 UI 상태(IPC 노출 안 함). 정본 [`features/workspace-category`](../features/workspace-category/index.md).
 - **Pane** — 독립 탭 바를 가진 영역. **상위 레이아웃**이 위치 결정(탭 무관 고정). tasty 고유.

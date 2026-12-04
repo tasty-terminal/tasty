@@ -5,7 +5,7 @@
 `tasty-model` 이 의존하는 type-\* crate 는 `tasty-type-geometry`(LogicalPx/PhysicalPx)와 `tasty-type-appearance` 다 — 둘 다 GUI 타입을 들이지 않는다.
 
 
-공통 창 상태는 `src/view/state.rs`의 `ViewState`, OS 창과 GPU는 `ViewBase`, MainView 전용 선택·viewport·popup 데이터는 `MainViewState`에 둔다. 비동기 구조 완료가 화면 선택을 바꿀 때는 originating View identity와 NavigationState의 선택 세대를 확인한다. EngineSession의 kind 인스턴스는 구조 트리 leaf의 객체 칸에서 engine 입구(`surface_object` 등)로 빌리며, 구조 트리의 SurfaceDescriptor를 실행 객체로 downcast하지 않는다.
+공통 창 상태는 `src/view/state.rs`의 `ViewState`, OS 창과 GPU는 `ViewBase`, MainView 전용 선택·viewport·popup 데이터는 `MainViewState`에 둔다. 비동기 구조 완료가 화면 선택을 바꿀 때는 originating View identity와 NavigationState의 선택 세대를 확인한다. 선택 값 자체는 그 View가 읽는 세션 트리 노드의 선택 칸에 있다. EngineSession의 kind 인스턴스는 구조 트리 leaf의 객체 칸에서 engine 입구(`surface_object` 등)로 빌리며, 구조 트리의 SurfaceDescriptor를 실행 객체로 downcast하지 않는다.
 
 ## View에 제공하는 조회와 실행 요청
 
@@ -114,7 +114,7 @@ state.foo_views = foo_views;   // 반드시 복원 (이후 state 접근 전에)
 
 ## 구조 선택의 projection
 
-Workspace·Pane·Tab의 구조에는 현재 사용자 선택을 저장하지 않는다. View의 navigation은 workspace·pane·tab·surface ID를 선택하고, 현재 구조와 대조해 삭제된 선택만 보정한다. 인덱스는 UI 입력과 기존 IPC·저장 형식의 경계에서 변환한다. 이전 순서는 삭제 시 이웃을 찾는 보정 자료이며 별도의 선택 원본이 아니다.
+현재 사용자 선택은 구조가 아니라 트리 노드의 선택 칸에 둔다: 트리 뿌리(`CoreState`)가 workspace, Workspace가 pane, Pane이 tab, Tab이 surface, surface 분할 노드가 기본 포커스 힌트를 든다. 칸은 노드 id·부모·색인·정규 비교(digest)에 들지 않고, 쓰는 곳은 View의 navigation 연산과 그 작업판 저장뿐이다. 같은 id의 노드는 한 선택을 함께 든다. View의 navigation은 workspace·pane·tab·surface ID를 선택해 그 칸에 쓰고, 현재 구조와 대조해 삭제된 선택만 보정한다. NavigationState에는 선택 세대와 category 접힘만 남는다. 인덱스는 UI 입력과 기존 IPC·저장 형식의 경계에서 변환한다. 이전 순서는 삭제 시 이웃을 찾는 보정 자료이며 별도의 선택 원본이 아니다.
 
 모델의 `StructurePresentation`은 구조를 기존 조회·attach·복원 DTO로 만드는 읽기 전용 입력이다. 직렬화와 복원 사본 캡처가 이 입력을 명시적으로 받으며, 모델이 View 선택을 변경하지 않는다. `Tab::surface`와 `surface_mut`는 명시 surface ID를 찾고 없는 ID에는 `None`을 반환한다. 구조 자체의 대표 surface가 필요한 호출자는 `first_surface_id`라는 기준을 명시한다.
 
@@ -125,9 +125,9 @@ GUI의 `MainViewState`는 `src/state/main.rs`에, GUI 없는 `CommandContext`는
 
 공통 App adapter의 `RequestContext`는 빌드에 맞는 수신 타입을 재노출하는 이름이다. 두 원본을 공유하거나 동기화하는 wrapper가 아니며 Core 명령은 이 타입을 받지 않는다. 구조 실행과 결과 처리는 App journal admission·committed projection에서 수행한다. 삭제/이동 결과를 받은 뒤 선택 ID와 표시 map을 보정하고, 사용자 생성 continuation만 새 대상을 선택한다.
 
-분할 트리의 `SplitNodeId`는 프로세스 내부에서만 사용하는 node identity다. pane 분할(`PaneNode::Split`)과 surface 분할(`SurfaceLayout::Split`)의 ID는 같은 규칙을 따른다: 노드 이동·재결합은 ID를 유지하고 새 노드는 새 ID를 받는다. 이 ID는 wire나 journal의 영속 식별자가 아니다. split-hint는 surface 분할에만 있다. 기존 `focus_second` wire bool은 navigation의 별도 split-hint map에서 합성하고, split 생성의 hint 기본값은 true, layout/preset/undo 복원은 false이며 remote 입력은 받은 값을 보존한다.
+분할 트리의 `SplitNodeId`는 프로세스 내부에서만 사용하는 node identity다. pane 분할(`PaneNode::Split`)과 surface 분할(`SurfaceLayout::Split`)의 ID는 같은 규칙을 따른다: 노드 이동·재결합은 ID를 유지하고 새 노드는 새 ID를 받는다. 이 ID는 wire나 journal의 영속 식별자가 아니다. split-hint는 surface 분할에만 있다. 기존 `focus_second` wire bool은 surface 분할 노드의 힌트 칸(`SplitNode`가 id와 함께 든다)에서 합성하고, split 생성의 hint 기본값은 true, layout/preset/undo 복원은 false이며 remote 입력은 받은 값을 보존한다.
 
-Mirror는 원격 pane/tab ID에 안정된 로컬 ID를 대응시킨다. snapshot 재구성에서 생존한 로컬 선택을 유지하고, 선택 ID가 사라지면 원격 기본값을 적용한다. 사용자 닫기의 인접 후보가 있으면 그 후보를 우선한다. 삭제된 pane/tab의 대응 ID는 매 재구성 후 회수한다. 연결·재연결·delta 결과에서 View map도 정리하므로 parked 상태에서도 redraw를 기다리지 않고 삭제된 선택·스크롤·hint 자료를 회수한다.
+Mirror는 원격 pane/tab ID에 안정된 로컬 ID를 대응시킨다. 재구성은 지금 트리의 선택 칸을 작업판(`SelectionScratch`)으로 불러와 그 위에서 짓고, 설치한 뒤(실패해도) 작업판을 트리에 저장한다. snapshot 재구성에서 생존한 로컬 선택을 유지하고, 선택 ID가 사라지면 원격 기본값을 적용한다. 사용자 닫기의 인접 후보가 있으면 그 후보를 우선한다. 삭제된 pane/tab의 대응 ID는 매 재구성 후 회수한다. 연결·재연결·delta 결과에서 View map도 정리하므로 parked 상태에서도 redraw를 기다리지 않고 삭제된 선택·스크롤·hint 자료를 회수한다.
 
 사용자 탭 생성 후속 처리는 공통 App 실행 helper가 결과 ID에 적용한다. 호출자가 확인한 로컬 사용자 origin만 이 continuation을 허용하며, 원격 사용자 요청은 서버의 로컬 선택을 바꾸지 않는다. 원격 layout 파서는 immutable source 참조를 한 문맥으로 빌려 쓰고 선택/hint 적용과 리소스 데이터를 복제하지 않는다.
 

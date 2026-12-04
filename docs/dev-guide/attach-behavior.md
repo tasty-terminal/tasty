@@ -19,7 +19,7 @@ attach의 서버·클라이언트 처리와 연결·점유·복구 규칙을 설
 | `connection.rs` | mirror 설치·재연결·정리 |
 | `output.rs` / `output/apply_event.rs` | 수신 순서와 epoch를 보존하며 창/parked engine에 출력 적용 / 종류별 회신 분배 |
 | `projection.rs` | 예약한 논리 ID로 descriptor 트리 구성; Engine 대여 없음 |
-| `navigation.rs` | 살아남은 remote/local ID로 선택 위치 복원; 실행 자원 접근 없음 |
+| `navigation.rs` | 살아남은 remote/local ID로 선택 위치 복원(짓는 동안의 선택 작업판에 씀); 실행 자원 접근 없음 |
 | `survivors.rs` | 서버 descriptor와 기존 자원을 비교해 재사용·교체·회수 |
 | `resources.rs` | 터미널·종류 인스턴스 생성, 입력 binding, 플러그인 통지 |
 | `forward.rs` | 원 target에 묶인 구조·입력·조회 요청 전달 |
