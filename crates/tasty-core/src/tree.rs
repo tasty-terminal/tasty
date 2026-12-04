@@ -4,6 +4,8 @@ pub(crate) mod finders;
 pub(crate) mod index;
 #[cfg(test)]
 mod index_tests;
+#[cfg(test)]
+mod node_key_tests;
 pub(crate) mod objects;
 #[cfg(test)]
 mod objects_tests;

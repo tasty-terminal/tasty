@@ -269,3 +269,115 @@ fn draft_command_targets_keep_their_recorded_coordinates() {
         assert_paths_match(&state, core, "draft selected");
     }
 }
+
+/// 같은 pane id를 local과 mirror가 함께 가진 장면과 그 mirror를 지운 뒤 장면에서 `path_of_*`가 낸 값.
+/// 노드 id가 노드 키로 바뀌어도 키 → 도메인 id 읽기로 만든 경로는 같아야 한다.
+fn shared_pane_id_paths() -> Vec<String> {
+    let mut lines = Vec::new();
+    for focus in [PANE_L, PANE_R] {
+        let (state, mut session) = scene(focus);
+        session.core_state.push_mirror_workspace(mirror(
+            70,
+            crate::model::PaneNode::Leaf(crate::model::Pane::new_with_terminal_marker(
+                PANE_L, 71, 72,
+            )),
+        ));
+        for stage in ["with mirror", "mirror removed"] {
+            if stage == "mirror removed" {
+                session
+                    .core_state
+                    .remove_mirror_workspace(70)
+                    .expect("mirror 70");
+            }
+            let core = &session.core_state;
+            lines.push(format!(
+                "{focus} {stage} focus {:?}",
+                path_of_focus(&state, core)
+            ));
+            lines.push(format!(
+                "{focus} {stage} command {:?}",
+                path_of_command_target(&state, core)
+            ));
+            for scope in scopes(core) {
+                lines.push(format!(
+                    "{focus} {stage} {scope:?} {:?}",
+                    path_of_scope(core, &scope)
+                ));
+            }
+        }
+    }
+    lines
+}
+
+/// 기점 `89714077d0`(노드 id가 도메인 id와 출현 순번이던 때)에서 [`shared_pane_id_paths`]가 낸 값.
+const SHARED_PANE_ID_PATHS_AT_BASE: &[&str] = &[
+    "10 with mirror focus ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "10 with mirror command ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "10 with mirror Window ScopePath { workspace: None, pane: None, tab: None, surface: None }",
+    "10 with mirror Workspace(987654) ScopePath { workspace: Some(987654), pane: None, tab: None, surface: None }",
+    "10 with mirror Pane(987654) ScopePath { workspace: None, pane: Some(987654), tab: None, surface: None }",
+    "10 with mirror Tab(987654) ScopePath { workspace: None, pane: None, tab: Some(987654), surface: None }",
+    "10 with mirror Surface(987654) ScopePath { workspace: None, pane: None, tab: None, surface: Some(987654) }",
+    "10 with mirror Workspace(1) ScopePath { workspace: Some(1), pane: None, tab: None, surface: None }",
+    "10 with mirror Pane(10) ScopePath { workspace: Some(1), pane: Some(10), tab: None, surface: None }",
+    "10 with mirror Tab(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: None }",
+    "10 with mirror Surface(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "10 with mirror Pane(20) ScopePath { workspace: Some(1), pane: Some(20), tab: None, surface: None }",
+    "10 with mirror Tab(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: None }",
+    "10 with mirror Surface(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "10 with mirror Workspace(70) ScopePath { workspace: Some(70), pane: None, tab: None, surface: None }",
+    "10 with mirror Pane(10) ScopePath { workspace: Some(1), pane: Some(10), tab: None, surface: None }",
+    "10 with mirror Tab(71) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(71), surface: None }",
+    "10 with mirror Surface(72) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(71), surface: Some(72) }",
+    "10 mirror removed focus ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "10 mirror removed command ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "10 mirror removed Window ScopePath { workspace: None, pane: None, tab: None, surface: None }",
+    "10 mirror removed Workspace(987654) ScopePath { workspace: Some(987654), pane: None, tab: None, surface: None }",
+    "10 mirror removed Pane(987654) ScopePath { workspace: None, pane: Some(987654), tab: None, surface: None }",
+    "10 mirror removed Tab(987654) ScopePath { workspace: None, pane: None, tab: Some(987654), surface: None }",
+    "10 mirror removed Surface(987654) ScopePath { workspace: None, pane: None, tab: None, surface: Some(987654) }",
+    "10 mirror removed Workspace(1) ScopePath { workspace: Some(1), pane: None, tab: None, surface: None }",
+    "10 mirror removed Pane(10) ScopePath { workspace: Some(1), pane: Some(10), tab: None, surface: None }",
+    "10 mirror removed Tab(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: None }",
+    "10 mirror removed Surface(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "10 mirror removed Pane(20) ScopePath { workspace: Some(1), pane: Some(20), tab: None, surface: None }",
+    "10 mirror removed Tab(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: None }",
+    "10 mirror removed Surface(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "20 with mirror focus ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "20 with mirror command ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "20 with mirror Window ScopePath { workspace: None, pane: None, tab: None, surface: None }",
+    "20 with mirror Workspace(987654) ScopePath { workspace: Some(987654), pane: None, tab: None, surface: None }",
+    "20 with mirror Pane(987654) ScopePath { workspace: None, pane: Some(987654), tab: None, surface: None }",
+    "20 with mirror Tab(987654) ScopePath { workspace: None, pane: None, tab: Some(987654), surface: None }",
+    "20 with mirror Surface(987654) ScopePath { workspace: None, pane: None, tab: None, surface: Some(987654) }",
+    "20 with mirror Workspace(1) ScopePath { workspace: Some(1), pane: None, tab: None, surface: None }",
+    "20 with mirror Pane(10) ScopePath { workspace: Some(1), pane: Some(10), tab: None, surface: None }",
+    "20 with mirror Tab(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: None }",
+    "20 with mirror Surface(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "20 with mirror Pane(20) ScopePath { workspace: Some(1), pane: Some(20), tab: None, surface: None }",
+    "20 with mirror Tab(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: None }",
+    "20 with mirror Surface(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "20 with mirror Workspace(70) ScopePath { workspace: Some(70), pane: None, tab: None, surface: None }",
+    "20 with mirror Pane(10) ScopePath { workspace: Some(1), pane: Some(10), tab: None, surface: None }",
+    "20 with mirror Tab(71) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(71), surface: None }",
+    "20 with mirror Surface(72) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(71), surface: Some(72) }",
+    "20 mirror removed focus ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "20 mirror removed command ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+    "20 mirror removed Window ScopePath { workspace: None, pane: None, tab: None, surface: None }",
+    "20 mirror removed Workspace(987654) ScopePath { workspace: Some(987654), pane: None, tab: None, surface: None }",
+    "20 mirror removed Pane(987654) ScopePath { workspace: None, pane: Some(987654), tab: None, surface: None }",
+    "20 mirror removed Tab(987654) ScopePath { workspace: None, pane: None, tab: Some(987654), surface: None }",
+    "20 mirror removed Surface(987654) ScopePath { workspace: None, pane: None, tab: None, surface: Some(987654) }",
+    "20 mirror removed Workspace(1) ScopePath { workspace: Some(1), pane: None, tab: None, surface: None }",
+    "20 mirror removed Pane(10) ScopePath { workspace: Some(1), pane: Some(10), tab: None, surface: None }",
+    "20 mirror removed Tab(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: None }",
+    "20 mirror removed Surface(101) ScopePath { workspace: Some(1), pane: Some(10), tab: Some(101), surface: Some(101) }",
+    "20 mirror removed Pane(20) ScopePath { workspace: Some(1), pane: Some(20), tab: None, surface: None }",
+    "20 mirror removed Tab(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: None }",
+    "20 mirror removed Surface(201) ScopePath { workspace: Some(1), pane: Some(20), tab: Some(201), surface: Some(201) }",
+];
+
+#[test]
+fn shared_pane_id_paths_match_the_values_at_the_base() {
+    assert_eq!(shared_pane_id_paths(), SHARED_PANE_ID_PATHS_AT_BASE);
+}

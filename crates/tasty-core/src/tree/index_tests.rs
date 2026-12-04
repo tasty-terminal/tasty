@@ -224,9 +224,13 @@ pub(super) fn structural_node_count(core: &CoreState) -> usize {
                             .tabs
                             .iter()
                             .map(|tab| {
+                                // 레이아웃이 없는 탭은 탭 노드만 있다(색인도 잎을 짓지 않는다).
+                                let Some(layout) = &tab.layout_opt else {
+                                    return 0;
+                                };
                                 let mut splits = Vec::new();
-                                tab.layout().split_node_ids(&mut splits);
-                                tab.layout().all_surface_ids().len() + splits.len()
+                                layout.split_node_ids(&mut splits);
+                                layout.all_surface_ids().len() + splits.len()
                             })
                             .sum::<usize>()
                 })
