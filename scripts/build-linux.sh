@@ -27,6 +27,16 @@
 
 set -euo pipefail
 
+# 패키지 검사용 임시 폴더. 만든 즉시 등록하면 압축 해제 실패나 중단에도 종료 trap이 지운다.
+BUILD_TEMP_DIRS=()
+remove_build_temp_dirs() {
+    local d
+    for d in ${BUILD_TEMP_DIRS[@]+"${BUILD_TEMP_DIRS[@]}"}; do
+        rm -rf -- "${d:?}" || true
+    done
+}
+trap remove_build_temp_dirs EXIT
+
 if [[ "$(uname -s)" != "Linux" ]]; then
     echo "Error: This script must be run on Linux." >&2
     exit 1
@@ -352,6 +362,7 @@ grep -q "$PKG_DIR/tasty" <<<"$TAR_LISTING" || {
 verify_notice_listing "$TAR_LISTING" "$PKG_DIR/" "$ARCHIVE_NAME" || exit 1
 verify_bundled_plugin_listing "$TAR_LISTING" "$PKG_DIR/plugins/" "$ARCHIVE_NAME" || exit 1
 VERIFY_TMP=$(mktemp -d)
+BUILD_TEMP_DIRS+=("$VERIFY_TMP")
 tar -xzf "$DIST_DIR/$ARCHIVE_NAME" -C "$VERIFY_TMP"
 "$VERIFY_TMP/$PKG_DIR/tasty" --version >/dev/null || {
     rm -rf "$VERIFY_TMP"
@@ -379,6 +390,7 @@ grep -q "$HEADLESS_PKG_DIR/plugins/" <<<"$HEADLESS_LISTING" || {
 verify_notice_listing "$HEADLESS_LISTING" "$HEADLESS_PKG_DIR/" "$HEADLESS_ARCHIVE_NAME" || exit 1
 verify_bundled_plugin_listing "$HEADLESS_LISTING" "$HEADLESS_PKG_DIR/plugins/" "$HEADLESS_ARCHIVE_NAME" || exit 1
 VERIFY_TMP=$(mktemp -d)
+BUILD_TEMP_DIRS+=("$VERIFY_TMP")
 tar -xzf "$DIST_DIR/$HEADLESS_ARCHIVE_NAME" -C "$VERIFY_TMP"
 "$VERIFY_TMP/$HEADLESS_PKG_DIR/tasty" --version >/dev/null || {
     rm -rf "$VERIFY_TMP"
@@ -413,6 +425,7 @@ if [[ -n "$DEB_FILE" ]]; then
     verify_notice_listing "$DEB_LISTING" "usr/share/doc/tasty/" "$DEB_FILE" || exit 1
     verify_bundled_plugin_listing "$DEB_LISTING" "usr/lib/tasty/plugins/" "$DEB_FILE" || exit 1
     VERIFY_TMP=$(mktemp -d)
+    BUILD_TEMP_DIRS+=("$VERIFY_TMP")
     dpkg-deb -x "$DEB_FILE" "$VERIFY_TMP" || {
         rm -rf "$VERIFY_TMP"
         echo "Error: cannot extract $DEB_FILE" >&2
@@ -440,6 +453,7 @@ if [[ -n "$RPM_FILE" ]]; then
     verify_notice_listing "$RPM_LISTING" "/usr/share/licenses/tasty/" "$RPM_FILE" flat || exit 1
     verify_bundled_plugin_listing "$RPM_LISTING" "/usr/lib/tasty/plugins/" "$RPM_FILE" || exit 1
     VERIFY_TMP=$(mktemp -d)
+    BUILD_TEMP_DIRS+=("$VERIFY_TMP")
     RPM_ABS="$(cd "$(dirname "$RPM_FILE")" && pwd)/$(basename "$RPM_FILE")"
     # cargo-generate-rpm 패키지는 rpm2cpio가 payload를 모두 내보낸 뒤에도 1로 끝난다.
     # 그 종료 코드 대신 cpio 결과와 바이너리가 풀렸는지로 판정한다.

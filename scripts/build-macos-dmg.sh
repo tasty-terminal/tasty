@@ -15,6 +15,22 @@
 
 set -euo pipefail
 
+# 패키지 검사용 임시 폴더와 DMG 마운트 지점. 만든 즉시 등록하면 검사 실패나 중단에도 종료 trap이 지운다.
+# 마운트 지점은 먼저 분리한 뒤 빈 폴더만 지운다(읽기 전용 이미지 안을 지우려 하지 않는다).
+BUILD_TEMP_DIRS=()
+DMG_MOUNT=""
+remove_build_temp_dirs() {
+    local d
+    if [[ -n "$DMG_MOUNT" && -d "$DMG_MOUNT" ]]; then
+        hdiutil detach "$DMG_MOUNT" >/dev/null 2>&1 || true
+        rmdir "$DMG_MOUNT" 2>/dev/null || true
+    fi
+    for d in ${BUILD_TEMP_DIRS[@]+"${BUILD_TEMP_DIRS[@]}"}; do
+        rm -rf -- "${d:?}" || true
+    done
+}
+trap remove_build_temp_dirs EXIT
+
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "Error: This script must be run on macOS." >&2
     exit 1
@@ -329,6 +345,7 @@ verify_notice_listing "$HEADLESS_LISTING" "$HEADLESS_PKG_DIR/" "$HEADLESS_ARCHIV
 verify_bundled_plugin_listing "$HEADLESS_LISTING" "$HEADLESS_PKG_DIR/plugins/" "$HEADLESS_ARCHIVE_NAME" || exit 1
 # 압축 전 검사와 별개로, 받는 사람이 푸는 트리에서 실행·서명·고지 바이트를 다시 확인한다.
 VERIFY_TMP=$(mktemp -d)
+BUILD_TEMP_DIRS+=("$VERIFY_TMP")
 tar -xzf "$DIST_DIR/$HEADLESS_ARCHIVE_NAME" -C "$VERIFY_TMP"
 headless_rc=0
 "$VERIFY_TMP/$HEADLESS_PKG_DIR/tasty" --version >/dev/null || {
