@@ -153,7 +153,8 @@ impl CoreState {
     }
 
     /// 같은 id의 mirror를 새 값으로 바꾼다. 옛 잎의 실행 객체는 남는 트리의 같은 id 빈 칸 잎(새 값 안
-    /// 또는 다른 workspace)으로 넘기고, 넘기지 못한 객체는 해제하지 않고 돌려준다.
+    /// 또는 다른 workspace)으로 넘기고, 넘기지 못한 객체는 해제하지 않고 돌려준다. 노드 키는 옛 값에서
+    /// 새 값으로만 넘긴다(다른 workspace의 키는 손대지 않는다). projection token은 늘 새로 낸다.
     pub fn replace_mirror_workspace(
         &mut self,
         workspace: Workspace,
@@ -176,6 +177,9 @@ impl CoreState {
                 workspace.description = std::mem::take(&mut slot.description);
                 workspace.category = slot.category;
             }
+            // 노드 키 인계: workspace 키는 이 슬롯에 남고, 하위 층은 옛·새 값 안에서 일대일인 노드만 옛 키를
+            // 받는다(`Workspace::take_keys_from`). 맞바꿈이라 옛 값은 남는 키를 들고 트리를 떠난다.
+            workspace.take_keys_from(slot);
             let mut old = std::mem::replace(slot, workspace);
             self.hand_over_objects(&mut old);
             let mut rest = Vec::new();

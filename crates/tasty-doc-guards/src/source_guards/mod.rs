@@ -714,6 +714,9 @@ mod input_destination_call_sites;
 mod journal_and_tree_edits_meet_in_transform;
 #[cfg(test)]
 mod key_focus_reads;
+/// 노드 키를 바꾸는 공개 입구는 mirror 교체 한 곳이고, tasty-model 밖은 분할 키 칸을 이름으로 묶지 않는다.
+#[cfg(test)]
+mod node_key_handover_has_one_door;
 #[cfg(test)]
 mod popup_body_key_gate;
 #[cfg(test)]

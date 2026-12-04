@@ -23,6 +23,11 @@ impl SurfaceLeaf {
         }
     }
 
+    /// Exchanges node keys with `other` (mirror key handover only).
+    pub(crate) fn swap_key(&mut self, other: &mut Self) {
+        self.key.swap(&mut other.key);
+    }
+
     /// This leaf's node key.
     pub fn key(&self) -> crate::NodeKey {
         self.key.get()
