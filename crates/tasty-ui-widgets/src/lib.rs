@@ -425,7 +425,9 @@ pub use toast::{
     CardColors as ToastCardColors, FADE_IN_MS as TOAST_FADE_IN_MS,
     FADE_OUT_MS as TOAST_FADE_OUT_MS, ToastEntryView, ToastScopeView, ToastStackBottom,
     ToastViewProps, accent_color as toast_accent_color, card_colors as toast_card_colors,
-    draw_card as draw_toast_card, draw_single_card as draw_toast_single_card, draw_toast_scopes,
+    card_width_cap as toast_card_width_cap, draw_card as draw_toast_card,
+    draw_single_card as draw_toast_single_card,
+    draw_single_card_capped as draw_toast_single_card_capped, draw_toast_scopes,
     fade_alpha as toast_fade_alpha, layout_card as toast_layout_card,
     stack_anchor as toast_stack_anchor,
 };
