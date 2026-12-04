@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_appearance::toast_kind::ToastKind;
+use tasty_type_geometry::length::LogicalPx;
 
 use crate::chip::{KbdKey, kbd_parts_width, kbd_text_parts_painted};
 use crate::tokens::{
@@ -130,7 +131,8 @@ pub fn draw_toast_scopes(
 
             // 카드마다 내용 폭을 쓰고 상한은 `toast_max_width`다. 공유 스택 폭이 없어 카드가
             // 들고 나도 다른 카드가 다시 흐르지 않는다. 좁은 영역에서는 왼쪽 여백도 넘지 않는다.
-            let max_width = card_width_cap(th, scope_rect.width() - SCOPE_MARGIN * 2.0);
+            let max_width =
+                card_width_cap(th, LogicalPx(scope_rect.width() - SCOPE_MARGIN * 2.0)).value();
             let (galley, size) =
                 layout_card(&ctx, th, entry.message.clone(), &entry.hint, max_width);
             let (toast_w, toast_h) = (size.x, size.y);
@@ -166,11 +168,10 @@ pub fn draw_toast_scopes(
 
 /// 카드 폭 상한. `inner_width`(카드가 놓일 자리의 안쪽 폭)가 `toast_max_width`보다 좁으면 안쪽 폭을
 /// 쓰되 `TOAST_MIN_INNER_WIDTH` 아래로는 줄이지 않는다. 본체 스택과 갤러리 표본이 같이 부른다.
-pub fn card_width_cap(theme: &Theme, inner_width: f32) -> f32 {
+pub fn card_width_cap(theme: &Theme, inner_width: LogicalPx) -> LogicalPx {
     theme
         .toast_max_width
-        .value()
-        .min(inner_width.max(MIN_TOAST_INNER_WIDTH))
+        .min(inner_width.max(LogicalPx(MIN_TOAST_INNER_WIDTH)))
 }
 
 /// 배경·테두리·본문색은 alpha를 적용한 뒤 egui 색으로 변환한다. 강조색은 변환 후 곱한다.
@@ -237,15 +238,7 @@ pub fn draw_single_card(
     hint: &[String],
     alpha: f32,
 ) -> egui::Response {
-    draw_single_card_capped(
-        ui,
-        theme,
-        kind,
-        message,
-        hint,
-        alpha,
-        theme.toast_max_width.value(),
-    )
+    draw_single_card_capped(ui, theme, kind, message, hint, alpha, theme.toast_max_width)
 }
 
 /// [`draw_single_card`]와 같되 카드 폭 상한 `max_width`를 호출자가 정한다.
@@ -256,9 +249,15 @@ pub fn draw_single_card_capped(
     message: &str,
     hint: &[String],
     alpha: f32,
-    max_width: f32,
+    max_width: LogicalPx,
 ) -> egui::Response {
-    let (galley, size) = layout_card(ui.ctx(), theme, message.to_string(), hint, max_width);
+    let (galley, size) = layout_card(
+        ui.ctx(),
+        theme,
+        message.to_string(),
+        hint,
+        max_width.value(),
+    );
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter_at(rect);
     draw_card(
@@ -545,37 +544,40 @@ mod card_width_cap_tests {
     use super::card_width_cap;
     use crate::tokens::TOAST_MIN_INNER_WIDTH;
     use tasty_type_appearance::theme::Theme;
+    use tasty_type_geometry::length::LogicalPx;
 
     #[test]
     fn a_wide_place_caps_at_toast_max_width() {
         let theme = tasty_themes::mocha_fallback();
-        let max = theme.toast_max_width.value();
-        assert_eq!(card_width_cap(&theme, max + 200.0), max);
+        let max = theme.toast_max_width;
+        assert_eq!(card_width_cap(&theme, max + LogicalPx(200.0)), max);
         assert_eq!(card_width_cap(&theme, max), max);
     }
 
     #[test]
     fn a_narrow_place_caps_at_its_inner_width() {
         let theme = tasty_themes::mocha_fallback();
-        let inner = theme.toast_max_width.value() - 40.0;
-        assert!(inner > TOAST_MIN_INNER_WIDTH);
+        let inner = theme.toast_max_width - LogicalPx(40.0);
+        assert!(inner > LogicalPx(TOAST_MIN_INNER_WIDTH));
         assert_eq!(card_width_cap(&theme, inner), inner);
     }
 
     #[test]
     fn a_very_narrow_place_keeps_the_floor() {
         let theme = tasty_themes::mocha_fallback();
-        assert_eq!(card_width_cap(&theme, 10.0), TOAST_MIN_INNER_WIDTH);
-        assert_eq!(card_width_cap(&theme, -5.0), TOAST_MIN_INNER_WIDTH);
+        let floor = LogicalPx(TOAST_MIN_INNER_WIDTH);
+        assert_eq!(card_width_cap(&theme, LogicalPx(10.0)), floor);
+        assert_eq!(card_width_cap(&theme, LogicalPx(-5.0)), floor);
     }
 
     #[test]
     fn the_cap_follows_the_ui_zoom() {
         let base = tasty_themes::mocha_fallback();
         let zoomed = Theme::with_colors_and_zoom(base.to_colors(), base.is_light, 1.5);
-        let max = zoomed.toast_max_width.value();
-        assert_eq!(max, base.toast_max_width.value() * 1.5);
-        assert_eq!(card_width_cap(&zoomed, 10_000.0), max);
-        assert_eq!(card_width_cap(&zoomed, max - 1.0), max - 1.0);
+        let max = zoomed.toast_max_width;
+        assert_eq!(max, base.toast_max_width * 1.5);
+        assert_eq!(card_width_cap(&zoomed, LogicalPx(10_000.0)), max);
+        let below = max - LogicalPx(1.0);
+        assert_eq!(card_width_cap(&zoomed, below), below);
     }
 }

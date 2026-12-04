@@ -833,11 +833,15 @@ fn corner(
             let bottom = th.toast_stack_offset_bottom().value();
             // 시안 400 은 테두리를 포함한 폭(border-box)이다.
             let (inner, cap) = match column {
-                None => (CORNER_W.value() - pad * 2.0, th.toast_max_width.value()),
+                None => (CORNER_W.value() - pad * 2.0, th.toast_max_width),
                 Some(avail) => {
                     let border = th.border_width.value();
                     let inner = (CORNER_W.value().min(avail) - border * 2.0 - pad * 2.0).max(0.0);
-                    (inner, toast_card::card_width_cap(th, inner).min(inner))
+                    let inner_px = LogicalPx(inner);
+                    (
+                        inner,
+                        toast_card::card_width_cap(th, inner_px).min(inner_px),
+                    )
                 }
             };
             let frame = egui::Frame::new()
