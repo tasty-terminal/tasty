@@ -16,6 +16,8 @@ mod http_tests;
 mod list_dir;
 #[cfg(test)]
 mod object_lifecycle_tests;
+#[cfg(test)]
+mod popup_boundary_tests;
 mod remote_entry;
 #[cfg(test)]
 mod remote_entry_tests;
