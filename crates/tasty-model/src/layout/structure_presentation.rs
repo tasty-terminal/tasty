@@ -21,7 +21,7 @@ pub trait StructurePresentation {
 /// with an undo-capture request; it is never a writable navigation owner.
 #[derive(Clone, Debug, Default)]
 pub struct StructurePresentationSnapshot {
-    pub split_hints: std::collections::HashMap<crate::SplitNodeId, bool>,
+    pub split_hints: std::collections::HashMap<crate::NodeKey, bool>,
     pub collapsed_categories: std::collections::HashSet<u32>,
     pub panes: std::collections::HashMap<u32, u32>,
     pub selected_tabs: std::collections::HashMap<u32, u32>,

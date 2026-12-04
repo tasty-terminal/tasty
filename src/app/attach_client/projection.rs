@@ -374,20 +374,20 @@ fn build_layout(
             let Some(second) = build_layout(navigation, second, sources, markdown)? else {
                 return Ok(None);
             };
-            let node_id = crate::model::SplitNode::allocate();
+            let split = crate::model::SplitNode::allocate();
             navigation.set_split_hint(
-                node_id.id(),
+                split.id(),
                 node.get("focus_second")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
             );
-            Some(SurfaceLayout::Split {
-                direction: wire_direction(node),
-                ratio: node.get("ratio").and_then(Value::as_f64).unwrap_or(0.5) as f32,
-                first: Box::new(first),
-                second: Box::new(second),
-                node_id,
-            })
+            Some(SurfaceLayout::split(
+                wire_direction(node),
+                node.get("ratio").and_then(Value::as_f64).unwrap_or(0.5) as f32,
+                first,
+                second,
+                split,
+            ))
         }
         _ => None,
     })

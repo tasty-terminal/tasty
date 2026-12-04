@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use tasty_core::workspaces::WorkspaceRead;
 
-use crate::model::{ChildSelection, Pane, SplitNodeId, SurfaceId, Tab, Workspace, WorkspaceId};
+use crate::model::{ChildSelection, NodeKey, Pane, SurfaceId, Tab, Workspace, WorkspaceId};
 
 /// One owner's navigation: the selection generation and collapsed categories. The choices
 /// themselves live on the nodes of the tree the owner reads.
@@ -257,7 +257,7 @@ pub(crate) struct SelectionScratch {
     panes: HashMap<WorkspaceId, u32>,
     selected_tabs: HashMap<u32, ChildSelection>,
     surfaces: HashMap<u32, SurfaceId>,
-    split_hints: HashMap<SplitNodeId, bool>,
+    split_hints: HashMap<NodeKey, bool>,
     /// A selection operation reported a change; the generation is renewed once on store.
     #[cfg(feature = "gui")]
     changed: bool,
@@ -377,7 +377,7 @@ impl SelectionScratch {
     }
 
     #[cfg(all(test, feature = "gui"))]
-    pub(crate) fn split_hint(&self, node: SplitNodeId) -> Option<bool> {
+    pub(crate) fn split_hint(&self, node: NodeKey) -> Option<bool> {
         self.split_hints.get(&node).copied()
     }
 
@@ -457,7 +457,7 @@ impl SelectionScratch {
     }
     /// The default-focus hint of a split node being built.
     #[cfg(feature = "gui")]
-    pub(crate) fn set_split_hint(&mut self, node: SplitNodeId, focus_second: bool) {
+    pub(crate) fn set_split_hint(&mut self, node: NodeKey, focus_second: bool) {
         self.split_hints.insert(node, focus_second);
     }
 

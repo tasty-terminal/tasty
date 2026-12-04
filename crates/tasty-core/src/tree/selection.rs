@@ -52,14 +52,8 @@ fn panes<'a>(node: &'a PaneNode, nodes: &mut SelectionNodes<'a>) {
 }
 
 fn splits<'a>(layout: &'a SurfaceLayout, nodes: &mut SelectionNodes<'a>) {
-    if let SurfaceLayout::Split {
-        node_id,
-        first,
-        second,
-        ..
-    } = layout
-    {
-        nodes.splits.push(node_id);
+    if let SurfaceLayout::Split { first, second, .. } = layout {
+        nodes.splits.extend(layout.split_node());
         splits(first, nodes);
         splits(second, nodes);
     }

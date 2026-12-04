@@ -2,6 +2,7 @@
 
 pub(crate) mod binary_tree;
 pub mod closed_item;
+pub(crate) mod node_key;
 pub(crate) mod pane;
 pub(crate) mod pane_tree;
 pub(crate) mod selection;

@@ -106,5 +106,6 @@ pub use layout::structure_presentation::{
     RestoredPresentation, StructurePresentation, StructurePresentationSnapshot,
 };
 
+pub use layout::node_key::{NodeKey, OwnedNodeKey};
 pub use layout::selection::{ChildSelection, HintCell, IdCell, SelectionCell};
-pub use layout::split_node_id::{SplitNode, SplitNodeId};
+pub use layout::split_node_id::SplitNode;

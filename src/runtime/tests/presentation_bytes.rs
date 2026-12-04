@@ -84,7 +84,7 @@ fn find_tab(core: &crate::core::CoreState, id: u32) -> &crate::model::Tab {
         .expect("tab")
 }
 
-fn split_ids(core: &crate::core::CoreState, tab: u32) -> Vec<crate::model::SplitNodeId> {
+fn split_ids(core: &crate::core::CoreState, tab: u32) -> Vec<crate::model::NodeKey> {
     let mut ids = Vec::new();
     find_tab(core, tab).layout().split_node_ids(&mut ids);
     ids

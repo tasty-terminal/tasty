@@ -18,7 +18,7 @@ use crate::model::{
 /// 기점 `navigation.rs`의 맵과 연산. 세대와 접힘은 비교 대상이 아니라 뺐다.
 #[derive(Default)]
 struct Reference {
-    split_hints: HashMap<SplitNodeId, bool>,
+    split_hints: HashMap<NodeKey, bool>,
     workspace: ChildSelection,
     panes: HashMap<WorkspaceId, u32>,
     selected_tabs: HashMap<u32, ChildSelection>,
@@ -337,7 +337,7 @@ fn same(step: &str, core: &crate::core::CoreState, nav: &NavigationState, refere
     );
 }
 
-fn split_ids(core: &crate::core::CoreState) -> Vec<SplitNodeId> {
+fn split_ids(core: &crate::core::CoreState) -> Vec<NodeKey> {
     let mut ids = Vec::new();
     for node in core.workspaces().selection_nodes().splits {
         ids.push(node.id());

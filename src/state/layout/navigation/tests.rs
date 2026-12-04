@@ -89,7 +89,7 @@ pub(super) fn hold(mut workspace: Workspace) -> crate::core::CoreState {
 }
 
 /// Set the default-focus hint on the split node `id` of `layout`, as a stored choice would.
-fn hint(layout: &crate::model::SurfaceLayout, id: SplitNodeId, focus_second: bool) {
+fn hint(layout: &crate::model::SurfaceLayout, id: NodeKey, focus_second: bool) {
     layout.for_each_split(&mut |node| {
         if node.id() == id {
             node.hint().write_selection(Some(focus_second));
@@ -130,7 +130,7 @@ pub(super) fn split(target: u32, id: u32) -> E {
 fn split_focus_second(
     owner: &dyn crate::model::StructurePresentation,
     layout: &crate::model::SurfaceLayout,
-    id: crate::model::SplitNodeId,
+    id: crate::model::NodeKey,
 ) -> bool {
     let mut hint = None;
     layout.for_each_split(&mut |node| {
@@ -368,7 +368,6 @@ fn tab_navigation_reports_no_change_and_missing_targets_without_mutating_structu
 
 #[test]
 fn legacy_split_hints_follow_node_identity_through_extract_and_resplit() {
-    use crate::model::SurfaceLayout;
     let mut workspaces = [Workspace::new_with_terminal_marker(
         1,
         "workspace".into(),
@@ -386,10 +385,7 @@ fn legacy_split_hints_follow_node_identity_through_extract_and_resplit() {
         SplitDirection::Horizontal,
         crate::model::SurfaceDescriptor::new(1001, "empty"),
     );
-    let root = match tab.layout() {
-        SurfaceLayout::Split { node_id, .. } => node_id.id(),
-        _ => panic!("split"),
-    };
+    let root = tab.layout().split_node().expect("split").id();
     tab.split_surface_by_id_generic(
         1001,
         SplitDirection::Vertical,

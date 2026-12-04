@@ -36,17 +36,18 @@ fn build_layout_preserves_split_and_remaps_ids() {
     )
     .expect("fixture construction")
     .expect("layout");
+    let split = layout.split_node().expect("split").id();
     match layout {
         SurfaceLayout::Split {
             direction,
             ratio,
-            node_id,
             first,
             second,
+            ..
         } => {
             assert_eq!(direction, SplitDirection::Vertical);
             assert!((ratio - 0.3).abs() < 1e-6);
-            assert!(navigation.split_hint(node_id.id()).unwrap());
+            assert!(navigation.split_hint(split).unwrap());
             assert_eq!(first.first_surface_id(), Some(5));
             assert_eq!(second.first_surface_id(), Some(6));
             assert_eq!(first.find_surface(5).unwrap().kind(), "terminal");

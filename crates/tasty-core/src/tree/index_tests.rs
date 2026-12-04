@@ -173,13 +173,8 @@ impl RefTree {
                     }
                 }
             }
-            PaneNode::Split {
-                first,
-                second,
-                node_id,
-                ..
-            } => {
-                let s = TreeNodeId::PaneSplit(*node_id);
+            PaneNode::Split { first, second, .. } => {
+                let s = TreeNodeId::PaneSplit(node.split_key().expect("split has a key"));
                 self.push(s, Some(parent));
                 self.panes(first, s);
                 self.panes(second, s);
@@ -192,13 +187,9 @@ impl RefTree {
                 let n = TreeNodeId::Surface(self.occ(3, surface.id));
                 self.push(n, Some(parent));
             }
-            SurfaceLayout::Split {
-                first,
-                second,
-                node_id,
-                ..
-            } => {
-                let s = TreeNodeId::SurfaceSplit(node_id.id());
+            SurfaceLayout::Split { first, second, .. } => {
+                let s =
+                    TreeNodeId::SurfaceSplit(layout.split_node().expect("split has a node").id());
                 self.push(s, Some(parent));
                 self.surfaces(first, s);
                 self.surfaces(second, s);

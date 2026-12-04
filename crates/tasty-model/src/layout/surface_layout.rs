@@ -22,7 +22,8 @@ pub enum SurfaceLayout {
         ratio: f32,
         first: Box<SurfaceLayout>,
         second: Box<SurfaceLayout>,
-        /// Stable only during this runtime. Carries the split's default-focus hint cell.
+        /// The split's node key, stable only during this runtime, with its default-focus hint cell.
+        /// Outside tasty-model read it with [`SurfaceLayout::split_node`].
         node_id: crate::SplitNode,
     },
 }
@@ -74,7 +75,33 @@ impl SurfaceLayout {
         SurfaceLayout::Leaf(surface.into())
     }
 
-    pub fn split_node_ids(&self, out: &mut Vec<crate::SplitNodeId>) {
+    /// A split from its parts. Pass a moved [`crate::SplitNode`] to keep a split's key and hint, or
+    /// [`crate::SplitNode::allocate`] for a new split.
+    pub fn split(
+        direction: SplitDirection,
+        ratio: f32,
+        first: SurfaceLayout,
+        second: SurfaceLayout,
+        node: crate::SplitNode,
+    ) -> Self {
+        SurfaceLayout::Split {
+            direction,
+            ratio,
+            first: Box::new(first),
+            second: Box::new(second),
+            node_id: node,
+        }
+    }
+
+    /// The split node of this node, or None for a leaf.
+    pub fn split_node(&self) -> Option<&crate::SplitNode> {
+        match self {
+            SurfaceLayout::Leaf(_) => None,
+            SurfaceLayout::Split { node_id, .. } => Some(node_id),
+        }
+    }
+
+    pub fn split_node_ids(&self, out: &mut Vec<crate::NodeKey>) {
         self.for_each_split(&mut |node| out.push(node.id()));
     }
 

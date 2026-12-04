@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use tasty_model::{PaneNode, SplitNodeId, SurfaceLayout, Workspace};
+use tasty_model::{NodeKey, PaneNode, SurfaceLayout, Workspace};
 
 use crate::CoreState;
 
@@ -22,14 +22,14 @@ pub struct NodeOcc {
 }
 
 /// 화면 트리 노드 id. 층이 변형으로 갈리므로 층 사이 도메인 id가 같아도 다른 노드다.
-/// 분할 노드는 프로세스 안에서 겹치지 않는 [`SplitNodeId`]를 쓴다.
+/// 분할 노드는 프로세스 안에서 겹치지 않는 노드 키([`NodeKey`])를 쓴다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TreeNodeId {
     Workspace(NodeOcc),
-    PaneSplit(SplitNodeId),
+    PaneSplit(NodeKey),
     Pane(NodeOcc),
     Tab(NodeOcc),
-    SurfaceSplit(SplitNodeId),
+    SurfaceSplit(NodeKey),
     Surface(NodeOcc),
 }
 
@@ -190,13 +190,8 @@ impl Builder {
                     tabs,
                 });
             }
-            PaneNode::Split {
-                first,
-                second,
-                node_id,
-                ..
-            } => {
-                let split = TreeNodeId::PaneSplit(*node_id);
+            PaneNode::Split { first, second, .. } => {
+                let split = TreeNodeId::PaneSplit(node.split_key().expect("split has a key"));
                 self.add(split, Some(parent));
                 self.pane_path.push(false);
                 self.panes(first, split, out);
@@ -228,13 +223,9 @@ impl Builder {
                     });
                 }
             }
-            SurfaceLayout::Split {
-                first,
-                second,
-                node_id,
-                ..
-            } => {
-                let split = TreeNodeId::SurfaceSplit(node_id.id());
+            SurfaceLayout::Split { first, second, .. } => {
+                let split =
+                    TreeNodeId::SurfaceSplit(layout.split_node().expect("split has a node").id());
                 self.add(split, Some(parent));
                 self.surface_path.push(false);
                 self.surfaces(first, split, out);

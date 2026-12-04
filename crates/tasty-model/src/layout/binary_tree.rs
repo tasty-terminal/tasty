@@ -9,8 +9,8 @@ pub struct TreeGeometry<Id> {
 /// Common binary-tree surface for `PaneNode` and `SurfaceLayout`.
 ///
 /// Leaf payloads differ per enum (`Pane` vs `Box<dyn Surface>`) and the
-/// `Split` variant carries different side fields (`SplitNodeId` only on
-/// `SurfaceLayout`). This trait abstracts *only the recursive structure*;
+/// `Split` variant carries different side fields (the split's node key, and
+/// the hint cell only on `SurfaceLayout`). This trait abstracts *only the recursive structure*;
 /// leaf-touching mutation and lookup stays in each enum's inherent impl.
 pub trait BinaryTree: Sized {
     type Id: Copy + Eq;
@@ -22,7 +22,7 @@ pub trait BinaryTree: Sized {
     /// `Split` 일 때 (direction, ratio, &first, &second). `Leaf` 면 None.
     fn split_parts(&self) -> Option<(SplitDirection, f32, &Self, &Self)>;
 
-    /// Split의 가변 접근자. ratio와 두 자식만 노출하고 SplitNodeId 같은 부가 상태는 제외한다.
+    /// Split의 가변 접근자. ratio와 두 자식만 노출하고 노드 키 같은 부가 상태는 제외한다.
     fn split_parts_mut(&mut self) -> Option<(SplitDirection, &mut f32, &mut Self, &mut Self)>;
 
     /// `Leaf` 일 때 그 id. `Split` 이면 None.

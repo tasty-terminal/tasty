@@ -112,12 +112,12 @@ fn surface_tree(model: &JournalModel, tree: &SplitTree<u32>) -> Result<SurfaceLa
             ratio,
             first,
             second,
-        } => Ok(SurfaceLayout::Split {
-            node_id: SplitNode::allocate(),
-            direction: *direction,
-            ratio: ratio.to_f32(),
-            first: Box::new(surface_tree(model, first)?),
-            second: Box::new(surface_tree(model, second)?),
-        }),
+        } => Ok(SurfaceLayout::split(
+            *direction,
+            ratio.to_f32(),
+            surface_tree(model, first)?,
+            surface_tree(model, second)?,
+            SplitNode::allocate(),
+        )),
     }
 }

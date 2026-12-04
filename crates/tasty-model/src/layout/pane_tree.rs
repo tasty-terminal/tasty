@@ -1,6 +1,6 @@
 use crate::{
-    BinaryTree, DividerInfo, FocusDirection, Pane, PaneId, PhysicalPx, PhysicalRect,
-    SplitDirection, SplitNodeId, SurfaceId,
+    BinaryTree, DividerInfo, FocusDirection, NodeKey, OwnedNodeKey, Pane, PaneId, PhysicalPx,
+    PhysicalRect, SplitDirection, SurfaceId,
 };
 
 /// Binary tree of Panes - physical screen splits.
@@ -12,9 +12,9 @@ pub enum PaneNode {
         ratio: f32,
         first: Box<PaneNode>,
         second: Box<PaneNode>,
-        /// 이 분할 노드의 런타임 id. 새 분할은 새 id를 받고 노드 이동·재결합은 id를 유지한다.
-        /// 저장·wire·preset에 싣지 않는다.
-        node_id: SplitNodeId,
+        /// 이 분할 노드의 노드 키. 새 분할은 새 키를 받고 노드 이동·재결합은 키를 유지한다.
+        /// 저장·wire·preset에 싣지 않는다. tasty-model 밖에서는 [`PaneNode::split_key`]로 읽는다.
+        node_id: OwnedNodeKey,
     },
 }
 
@@ -60,19 +60,27 @@ impl BinaryTree for PaneNode {
 }
 
 impl PaneNode {
-    /// 새 분할 노드. 새 [`SplitNodeId`]를 받는다(분할 id를 주는 유일한 자리).
+    /// 새 분할 노드. 새 노드 키를 받는다(pane 분할 키를 주는 유일한 자리).
     pub fn split(direction: SplitDirection, ratio: f32, first: PaneNode, second: PaneNode) -> Self {
         PaneNode::Split {
             direction,
             ratio,
             first: Box::new(first),
             second: Box::new(second),
-            node_id: SplitNodeId::allocate(),
+            node_id: OwnedNodeKey::allocate(),
         }
     }
 
-    /// 이 트리의 분할 노드 id. 전위 순서다.
-    pub fn split_node_ids(&self) -> Vec<SplitNodeId> {
+    /// 이 노드가 분할이면 그 노드 키. 잎이면 None이다.
+    pub fn split_key(&self) -> Option<NodeKey> {
+        match self {
+            PaneNode::Leaf(_) => None,
+            PaneNode::Split { node_id, .. } => Some(node_id.get()),
+        }
+    }
+
+    /// 이 트리의 분할 노드 키. 전위 순서다.
+    pub fn split_node_ids(&self) -> Vec<NodeKey> {
         match self {
             PaneNode::Leaf(_) => Vec::new(),
             PaneNode::Split {
@@ -81,7 +89,7 @@ impl PaneNode {
                 node_id,
                 ..
             } => {
-                let mut ids = vec![*node_id];
+                let mut ids = vec![node_id.get()];
                 ids.extend(first.split_node_ids());
                 ids.extend(second.split_node_ids());
                 ids
