@@ -709,6 +709,9 @@ mod floor_arguments_are_not_discarded;
 mod frame_draw_order;
 #[cfg(test)]
 mod input_destination_call_sites;
+/// 저장 모양과 화면 트리를 함께 바꾸는 함수는 변환 모듈 안에만 있다.
+#[cfg(test)]
+mod journal_and_tree_edits_meet_in_transform;
 #[cfg(test)]
 mod key_focus_reads;
 #[cfg(test)]
