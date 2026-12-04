@@ -469,7 +469,7 @@ fn node_selection_reads_match_the_navigation_map_it_replaced() {
                     id: 2001,
                 },
             };
-            nav.apply_replacement(&core.workspaces(), replacement.clone());
+            nav.apply_replacement(&core.workspaces(), replacement);
             reference.apply_replacement(replacement);
         },
     );
