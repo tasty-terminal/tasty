@@ -603,7 +603,7 @@ fn draw_last_screen(ui: &mut egui::Ui, theme: &Theme) {
     note(
         ui,
         theme,
-        "Toasts: a saved remote row shows no connection toasts (mirror_disconnected, mirror_reconnecting, mirror_reconnected, mirror_reconnect_giveup). The row mark and the popup tell it. An agent mirror does not reconnect, so it gets none of the three reconnect toasts; when it drops it only shows mirror_disconnected.",
+        "Toasts: a saved remote row shows no connection toasts (mirror_disconnected, mirror_reconnecting, mirror_reconnected, mirror_reconnect_giveup). The row mark and the popup tell it. An agent mirror does not reconnect, so it gets none of the three reconnect toasts; when it drops it only shows mirror_disconnected. One toast can still name a saved row's failure: mirror_connect_failed, raised when a connection from the Add remote workspace popup (Connect, or Create & connect once created) took over a row that had no screen in this run and then failed (Overlays › Connect failed toast, remote-connect-failed-toast). It never comes for the rows drawn here: for a row that still holds its last screen, Connect in that popup becomes the row's own reconnect and raises no toast. It shows in the window that has the row, which need not be the window where Connect was pressed, and not when that window was closed or shows another View; the row keeps its own notice of the same failure after the card is gone. The row's own attempts (opened, on screen, reconnecting, an agent's request) never raise it.",
     );
     dont(
         ui,
@@ -944,7 +944,7 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
     note(
         ui,
         theme,
-        "A failed connection shows no banner or toast. The connection popup shows the reason, which remains available in the row mark and rail chip tooltips.",
+        "A failed connection shows no banner, and a row's own attempt (opened, on screen, reconnecting, an agent's request) shows no toast. The connection popup shows the reason, which remains available in the row mark and rail chip tooltips. The one toast is for a connection the user started with Connect in the Add remote workspace popup: when it fails, the window where Connect was pressed shows mirror_connect_failed with the reason (Overlays › Connect failed toast), unless that window was closed or shows another View by then. If that attempt had taken over this row, which happens only to a row with no screen in this run, the toast shows in the window that has this row instead, and the row and the toast report the same failure together. They read the same for target changed, incompatible and a mirror of a mirror. For any other error the toast carries the error's own text while the row shows the reason it sorts the error into. After a force-detach before the connection was installed the toast says so in its own words while the row takes its force-detached form. A row that still holds its screen is reconnected as its own attempt instead, with no toast.",
     );
     dont(
         ui,
