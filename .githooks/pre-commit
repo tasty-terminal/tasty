@@ -47,6 +47,17 @@ fi
 FAIL=0
 fail() { red "  ✘ $*"; FAIL=1; }
 
+# 검사가 만든 임시 폴더. 만든 즉시 등록하면 중간 실패·중단에서도 종료 trap이 지운다. 종료 상태는 바꾸지 않는다.
+HOOK_TEMP_DIRS=()
+remove_hook_temp_dirs() {
+    local rc=$? d
+    for d in "${HOOK_TEMP_DIRS[@]}"; do
+        rm -rf -- "${d:?}" || true
+    done
+    return "$rc"
+}
+trap remove_hook_temp_dirs EXIT
+
 # ─
 # A.1  mod/use 선언 순서
 check_mod_use_order() {
@@ -110,11 +121,14 @@ check_let_underscore() {
     fi
     if [ -n "$mask_bin" ]; then
         staged_dir="$(mktemp -d)"
+        HOOK_TEMP_DIRS+=("$staged_dir")
         for f in $STAGED_RS; do
             mkdir -p "$staged_dir/staged/$(dirname "$f")"
             git show ":$f" > "$staged_dir/staged/$f" 2>/dev/null || true
         done
         masked="$(mktemp -d)"
+        # 마스킹에 성공하면 아래에서 masked가 하위 경로로 바뀌므로 만든 루트를 따로 등록한다.
+        HOOK_TEMP_DIRS+=("$masked")
         if "$mask_bin" --keep-comments "$masked" "$staged_dir" staged >/dev/null 2>&1; then
             masked="$masked/staged"
         else
