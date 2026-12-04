@@ -198,6 +198,8 @@ impl RequestContext {
             preset_store: preset_catalog::PresetCatalog::new(preset_store),
             navigation,
             #[cfg(feature = "gui")]
+            window_key: tasty_model::OwnedNodeKey::allocate(),
+            #[cfg(feature = "gui")]
             window_focus: focus_node::WindowFocus::new(),
             #[cfg(feature = "gui")]
             pending_move: None,

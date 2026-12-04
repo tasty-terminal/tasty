@@ -697,12 +697,14 @@ mod tests {
             crate::model::popup_kind::PopupScope::Window,
             data,
         );
+        let window_key = state.window_key.get();
         assert!(reg.park(wid(1), state).is_some());
         let ended = crate::request_runs::lookup(run, None).unwrap();
         assert_eq!(ended["state"], "cancelled");
         assert_eq!(ended["result"], PICKER_VIEW_GONE);
         // 복원한 창에서 picker를 계속 쓸 수 있다.
         let (_, restored) = reg.unpark_first().unwrap();
+        assert_eq!(window_key, restored.window_key.get());
         let (_, picker) = crate::adapters::ui::popup::file_handler_picker::open_pickers(&restored)
             .next()
             .unwrap();

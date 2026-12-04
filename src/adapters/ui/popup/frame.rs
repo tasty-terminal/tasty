@@ -16,22 +16,6 @@ fn drain_on_close_hooks(
     });
 }
 
-/// 창을 뺀 범위의 대상 ID가 아직 엔진에 있는지 확인한다. 창 범위는 대상 소멸로 닫지 않는다.
-/// surface는 비활성 탭에 있어도 살아 있는 것으로 본다. 변환은 같은 surface ID를 유지한다.
-fn scope_target_exists(
-    scope: &crate::adapters::ui::popup::PopupScope,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-) -> bool {
-    use crate::adapters::ui::popup::PopupScope;
-    match scope {
-        PopupScope::Workspace(ws_id) => engine.find_workspace_index_for_id(*ws_id).is_some(),
-        PopupScope::Tab(tab_id) => engine.find_pane_for_tab(*tab_id).is_some(),
-        PopupScope::Surface(sid) => engine.find_workspace_index_for_surface(*sid).is_some(),
-        PopupScope::Pane(pane_id) => engine.has_pane(*pane_id),
-        PopupScope::Window => true,
-    }
-}
-
 /// 여닫기 술어. 팝업을 열 범위와 덮음 값을 돌려주고, 없으면 닫는다.
 type OpenWhen = fn(
     &MainViewState,
@@ -108,9 +92,10 @@ const INSTANCE_TARGET_CHECKS: [(crate::adapters::ui::popup::PopupId, InstanceTar
 /// 범위 대상이나 작용 대상이 사라진 열린 팝업을 닫는다. 매 프레임 그리기 전에 돈다.
 /// 닫힌 팝업은 closed_queue에 들어가 같은 프레임의 on_close 훅이 대상·대기 상태를 비운다.
 fn close_orphans(state: &mut MainViewState, engine: &crate::runtime::engine_read::EngineRead<'_>) {
-    state
-        .popups
-        .close_scope_orphans(|scope| scope_target_exists(scope, engine));
+    let window = state.window_key.get();
+    state.popups.close_scope_orphans(|scope| {
+        super::route::layout_owner_key(window, engine, scope).is_some()
+    });
     let gone: Vec<crate::adapters::ui::popup::PopupId> = TARGET_CHECKS
         .iter()
         .filter(|(id, alive)| state.popups.is_open(id) && !alive(state, engine))

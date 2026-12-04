@@ -198,6 +198,22 @@ pub(crate) fn path_of_command_target(state: &MainViewState, core: &CoreState) ->
     path_of_focus(state, core)
 }
 
+/// Resolves the layout owner even when the target tab or workspace is hidden.
+pub(super) fn layout_owner_key(
+    window: tasty_model::NodeKey,
+    core: &CoreState,
+    scope: &PopupScope,
+) -> Option<tasty_model::NodeKey> {
+    let node = match *scope {
+        PopupScope::Window => return Some(window),
+        PopupScope::Workspace(id) => core.node_of_workspace(id),
+        PopupScope::Pane(id) => core.node_of_pane(id),
+        PopupScope::Tab(id) => core.node_of_tab(id),
+        PopupScope::Surface(id) => core.node_of_surface(id),
+    };
+    node.map(|node| node.key())
+}
+
 /// 범위 노드 `scope`와 그 조상의 경로. 범위 대상이 엔진에 없으면 아는 단계까지만 담는다.
 pub(crate) fn path_of_scope(core: &CoreState, scope: &PopupScope) -> ScopePath {
     // workspace 칸은 pane 칸 id의 대표 pane이 든 workspace다.

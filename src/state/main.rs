@@ -14,6 +14,9 @@ pub struct MainViewState {
     pub(crate) pending_move: Option<PendingMove>,
     pub(crate) terminal_views: terminal_view::TerminalViewports,
     pub(crate) navigation: navigation::NavigationState,
+    /// Window scope identity carried through park and restore with the View.
+    #[cfg(feature = "gui")]
+    pub(crate) window_key: tasty_model::OwnedNodeKey,
     /// 이 View 창의 포커스 칸. 창 루트가 같은 칸을 든다(`focus_node::WindowFocus`).
     #[cfg(feature = "gui")]
     pub(crate) window_focus: focus_node::WindowFocus,
