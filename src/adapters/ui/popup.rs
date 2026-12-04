@@ -911,10 +911,10 @@ impl PopupState {
 
 /// 창 하나의 host 팝업 관리자. 인스턴스의 z 순서, 이동, 범위 안 제한을 맡는다.
 ///
-/// 목록에는 열린 인스턴스와, 선언마다 많아야 하나인 닫힌 등록 원본이 함께 있다. 열린 인스턴스가
-/// 없는 선언은 원본이 남아 다음 인스턴스의 처음 위치·크기가 된다. 같은 선언에 다른 항목이 있을 때
-/// 닫힌 인스턴스는 목록에서 빠진다.
+/// 열린 인스턴스만 z 순서로 보관한다. 선언의 마지막 인스턴스가 닫히면 그 위치와 크기를 다음 열기에 쓴다.
 pub struct PopupManager {
+    /// 열린 인스턴스가 없는 선언의 다음 열기 상태.
+    registered: std::collections::HashMap<PopupId, PopupState>,
     /// z 순서(마지막이 맨 위).
     popups: Vec<PopupState>,
     /// 실제로 닫힌(그 직전엔 열려 있던) 인스턴스 대기열.
@@ -949,6 +949,7 @@ pub struct PopupManager {
 impl PopupManager {
     pub fn new() -> Self {
         Self {
+            registered: Default::default(),
             popups: Vec::new(),
             closed_queue: Vec::new(),
             driven: Vec::new(),
@@ -967,7 +968,7 @@ impl PopupManager {
     /// 정의를 등록하고 제목을 번역한다. 언어 변경 시 draw에서 다시 번역한다.
     /// sizer가 없을 때만 default_size에 ui_zoom을 곱한다. sizer는 배율을 직접 적용한다.
     pub fn register_def(&mut self, def: &PopupDef, ui_zoom: f32) {
-        if self.popups.iter().any(|p| p.id == def.id) {
+        if self.entries_of(def.id).next().is_some() {
             return;
         }
         // 등록 때는 대상 id가 없으므로 Window 범위로 둔다. 다른 범위는 여는 쪽이 대상과 함께 정한다.
@@ -983,74 +984,53 @@ impl PopupManager {
             popup.set_needed_size(popup.needed_size * ui_zoom);
             popup.min_size *= ui_zoom;
         }
-        self.popups.push(popup);
+        self.registered.insert(def.id, popup);
     }
 
     /// 정의 없이 팝업을 등록한다. 시험용 정의만 쓴다. 이미 등록돼 있으면 아무 일도 하지 않는다.
     #[cfg(test)]
     pub fn register(&mut self, popup: PopupState) {
-        if !self.popups.iter().any(|p| p.id == popup.id) {
-            self.popups.push(popup);
-        }
-    }
-
-    /// 열 요청이 쓸 항목을 인스턴스 정책으로 고른다. 없으면 같은 선언의 항목을 본떠 만든다.
-    fn slot_for_open(&mut self, id: PopupId, scope: &PopupScope) -> Option<usize> {
-        let policy = self.popups.iter().find(|p| p.id == id)?.instances;
-        let open_same_scope = || {
-            self.popups
-                .iter()
-                .position(|p| p.id == id && p.open && p.scope == *scope)
-        };
-        let closed = || self.popups.iter().position(|p| p.id == id && !p.open);
-        let found = match policy {
-            PopupInstances::Single => self
-                .popups
-                .iter()
-                .position(|p| p.id == id && p.open)
-                .or_else(closed),
-            PopupInstances::PerScopeTarget | PopupInstances::Queue => {
-                open_same_scope().or_else(closed)
+        if self.entries_of(popup.id).next().is_none() {
+            if popup.open {
+                self.popups.push(popup);
+            } else {
+                self.registered.insert(popup.id, popup);
             }
-            PopupInstances::Multi => closed(),
-        };
-        if found.is_some() {
-            return found;
         }
-        let base = self.popups.iter().rposition(|p| p.id == id)?;
-        let mut fresh = self.popups[base].fresh_copy();
-        fresh.reset_closed();
-        fresh.request_center = false;
-        fresh.request_top = false;
-        self.popups.push(fresh);
-        Some(self.popups.len() - 1)
-    }
-
-    /// 항목을 열고 범위를 정해 맨 앞으로 올린다. 닫혀 있던 항목은 새 인스턴스 id를 받는다.
-    /// 올린 뒤의 위치(맨 끝)를 돌려준다.
-    fn raise_open(&mut self, i: usize, scope: PopupScope) -> usize {
-        let p = &mut self.popups[i];
-        if !p.open {
-            p.open = true;
-            p.instance = PopupInstanceId::next();
-        }
-        p.scope = scope;
-        // 포커스를 받지 않는 팝업은 host·plugin 어느 팝업보다도 아래다. 순번을 쓰는 판정(가림·키 주인)도 같다.
-        p.z_seq = if p.arrange.takes_focus {
-            tasty_host_plugin::next_popup_z_seq()
-        } else {
-            0
-        };
-        let popup = self.popups.remove(i);
-        self.popups.push(popup);
-        self.popups.len() - 1
     }
 
     /// 인스턴스 정책에 따라 열 항목을 골라 맨 앞으로 연다. 선언이 등록되지 않았으면 `None`이다.
     fn open_slot(&mut self, id: PopupId, scope: PopupScope) -> Option<&mut PopupState> {
-        let i = self.slot_for_open(id, &scope)?;
-        let i = self.raise_open(i, scope);
-        Some(&mut self.popups[i])
+        let mut popup = if let Some(template) = self.registered.remove(id) {
+            template
+        } else if let Some(slot) = self.popups.iter().position(|p| {
+            p.id == id
+                && match p.instances {
+                    PopupInstances::Single => true,
+                    PopupInstances::PerScopeTarget | PopupInstances::Queue => p.scope == scope,
+                    PopupInstances::Multi => false,
+                }
+        }) {
+            self.popups.remove(slot)
+        } else {
+            let mut copy = self.topmost_of(id)?.fresh_copy();
+            copy.reset_closed();
+            copy.request_center = false;
+            copy.request_top = false;
+            copy
+        };
+        if !popup.open {
+            popup.instance = PopupInstanceId::next();
+            popup.open = true;
+        }
+        popup.scope = scope;
+        popup.z_seq = if popup.arrange.takes_focus {
+            tasty_host_plugin::next_popup_z_seq()
+        } else {
+            0
+        };
+        self.popups.push(popup);
+        self.popups.last_mut()
     }
 
     /// 인스턴스 정책으로 보아 이 요청이 쓸 열린 인스턴스. `Multi`는 늘 새로 열므로 없다.
@@ -1084,9 +1064,8 @@ impl PopupManager {
         by_user
             && request.focus
             && self
-                .popups
-                .iter()
-                .find(|p| p.id == request.id)
+                .entries_of(request.id)
+                .next()
                 .is_some_and(|p| p.arrange.takes_focus)
     }
 
@@ -1231,13 +1210,9 @@ impl PopupManager {
         if record {
             self.closed_queue.push(closed);
         }
-        let has_other = self
-            .popups
-            .iter()
-            .enumerate()
-            .any(|(j, q)| j != i && q.id == id);
-        if has_other {
-            self.popups.remove(i);
+        let closed_slot = self.popups.remove(i);
+        if !self.popups.iter().any(|popup| popup.id == id) {
+            self.registered.insert(id, closed_slot);
         }
         let children: Vec<PopupInstanceId> = self
             .popups
@@ -1328,9 +1303,7 @@ impl PopupManager {
     /// 선언이 소속 범위를 덮는다고 한 팝업인지. 등록되지 않았으면 false다.
     #[cfg(test)]
     pub fn covers_scope(&self, id: PopupId) -> bool {
-        self.popups
-            .iter()
-            .any(|p| p.id == id && p.look.covers_scope)
+        self.entries_of(id).any(|p| p.look.covers_scope)
     }
 
     /// 다른 범위로 다시 열기 위해 팝업을 닫는다. 내용은 새 요청이 이미 채웠으므로
@@ -1447,22 +1420,27 @@ impl PopupManager {
 
     /// 이 선언의 맨 위 열린 인스턴스. 열린 것이 없으면 닫힌 등록 원본이다.
     pub fn get_mut(&mut self, id: PopupId) -> Option<&mut PopupState> {
-        let i = self
-            .popups
-            .iter()
-            .rposition(|p| p.id == id && p.open)
-            .or_else(|| self.popups.iter().position(|p| p.id == id))?;
-        Some(&mut self.popups[i])
+        self.popups
+            .iter_mut()
+            .rev()
+            .find(|p| p.id == id && p.open)
+            .or_else(|| self.registered.get_mut(id))
     }
 
     /// 이 선언의 항목 전부(열린 인스턴스와 닫힌 원본). 매 프레임 제목·크기를 갱신할 때 쓴다.
     /// 이 선언의 모든 항목(열린 인스턴스와 닫힌 원본). `entries_of_mut`와 순서가 같다.
     pub fn entries_of(&self, id: PopupId) -> impl Iterator<Item = &PopupState> + '_ {
-        self.popups.iter().filter(move |p| p.id == id)
+        self.popups
+            .iter()
+            .filter(move |p| p.id == id)
+            .chain(self.registered.get(id))
     }
 
     pub fn entries_of_mut(&mut self, id: PopupId) -> impl Iterator<Item = &mut PopupState> + '_ {
-        self.popups.iter_mut().filter(move |p| p.id == id)
+        self.popups
+            .iter_mut()
+            .filter(move |p| p.id == id)
+            .chain(self.registered.get_mut(id))
     }
 }
 
@@ -1574,6 +1552,7 @@ mod tests {
             .find(|(_, focused)| *focused)
             .map(|(p, _)| focus::PopupNode::Host(p.instance));
         PopupManager {
+            registered: Default::default(),
             popups: entries.into_iter().map(|(p, _)| p).collect(),
             closed_queue: Vec::new(),
             driven: Vec::new(),
@@ -1802,6 +1781,19 @@ mod tests {
         assert_eq!(closed[0].reason, PopupCloseReason::Escape);
     }
 
+    #[test]
+    fn opening_after_scopes_converge_raises_the_first_slot() {
+        let mut mgr = policy_mgr(PopupInstances::PerScopeTarget);
+        let target = PopupScope::Surface(1);
+        let bottom = mgr.open(DUMMY_ID, target.clone()).unwrap();
+        let top = mgr.open(DUMMY_ID, PopupScope::Surface(2)).unwrap();
+        mgr.instance_mut(top).unwrap().scope = target.clone();
+
+        assert_eq!(mgr.instance_for(DUMMY_ID, &target), Some(top));
+        assert_eq!(mgr.open(DUMMY_ID, target), Some(bottom));
+        assert_eq!(open_ids(&mgr), vec![top, bottom]);
+    }
+
     /// 인스턴스 하나: 다른 범위로 열면 같은 인스턴스가 옮겨진다.
     #[test]
     fn single_moves_the_one_instance() {
@@ -1826,7 +1818,12 @@ mod tests {
         assert!(!mgr.is_open(DUMMY_ID));
         // 모두 닫혀도 다음 인스턴스의 원본은 하나 남는다. 이 매니저에는 이 선언 하나만 있다.
         assert!(mgr.get_mut(DUMMY_ID).is_some());
-        assert_eq!(mgr.popups.len(), 1, "one closed template remains");
+        assert!(mgr.popups.is_empty());
+        assert_eq!(
+            mgr.entries_of(DUMMY_ID).count(),
+            1,
+            "one closed template remains"
+        );
     }
 
     /// 부모 인스턴스를 닫으면 자식도 사유 `ParentClosed`로 닫힌다.

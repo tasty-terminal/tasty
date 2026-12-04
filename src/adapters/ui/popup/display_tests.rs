@@ -353,9 +353,7 @@ fn a_child_too_big_for_a_fitting_parent_folds_alone() {
 #[test]
 fn shrinking_and_window_popups_never_collapse() {
     let mut mgr = manager(true, false);
-    mgr.popups
-        .iter_mut()
-        .for_each(|p| p.arrange.fit = PopupFit::Shrink);
+    mgr.get_mut(POP).expect("registered").arrange.fit = PopupFit::Shrink;
     let iid = open_in_r(&mut mgr);
     let ctx = egui::Context::default();
     frame(&mut mgr, &ctx, 200.0, vec![]);

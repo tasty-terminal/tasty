@@ -156,14 +156,14 @@ const EXPECTED: &[Row] = &[
     row("keybinding_conflict", true, false, false, RAISED),
 ];
 
-/// 표의 모든 행이 가리키는 팝업을 등록한 그대로 모은다. 정의 목록, 설정 창의 충돌 확인 순서다.
+/// 표의 모든 행이 가리키는 팝업을 등록한 그대로 모은다. 설정 창의 충돌 확인 정의도 포함한다.
 fn registered() -> Vec<PopupState> {
     let mut mgr = PopupManager::new();
     for def in super::all_defs() {
         mgr.register_def(def, 1.0);
     }
     mgr.register_def(&crate::view::settings::ui::keybinding_conflict_def(), 1.0);
-    mgr.popups
+    mgr.registered.into_values().collect()
 }
 
 fn declared() -> Vec<(&'static str, PopupLook)> {
