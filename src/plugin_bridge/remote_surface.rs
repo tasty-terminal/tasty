@@ -6,7 +6,7 @@
 mod html;
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[cfg(any(feature = "gui", test))]
@@ -54,6 +54,9 @@ pub struct RemoteSurface {
     /// 호스트가 보관하는 cwd. 생성 시 선언된 파일 경로나 상속 cwd로 채우고,
     /// surface.set_cwd로 갱신할 수 있다.
     pub cwd: Arc<Mutex<Option<PathBuf>>>,
+    /// 소유 플러그인이 webview.set_zoom으로 정한 실행 중 배율(%)의 비트. 없으면 [`NO_PLUGIN_ZOOM`]이다.
+    /// 설정 값보다 앞서고 설정 파일에 쓰지 않으며 이 객체와 함께 없어진다.
+    plugin_zoom: AtomicU64,
     /// 생성 인자의 file. 플러그인 snapshot이 오기 전에도 attach 원문 대상 경로를 알린다.
     pub initial_file: Option<PathBuf>,
     /// Requested HTML source, shared across GUI/headless and never written by native commit callbacks.
@@ -70,6 +73,9 @@ pub struct RemoteSurface {
     ))]
     pub(crate) http_native_store: Arc<crate::app::http_session::NativeStore>,
 }
+
+/// 플러그인 배율이 없음을 뜻하는 비트. NaN 비트라 유한한 배율과 겹치지 않는다.
+const NO_PLUGIN_ZOOM: u64 = u64::MAX;
 
 // 필드별로 poison을 처음 한 번 기록한다. 값 하나를 교체하는 락이므로 기존 값을 복구한다.
 // 정책: docs/dev-guide/error-handling.md.
@@ -130,6 +136,7 @@ impl RemoteSurface {
             #[cfg(feature = "gui")]
             html_script: Arc::default(),
             cwd: Arc::new(Mutex::new(None)),
+            plugin_zoom: AtomicU64::new(NO_PLUGIN_ZOOM),
             initial_file: None,
             html_source: Arc::default(),
             html_mirror: None,
@@ -294,6 +301,21 @@ impl RemoteSurface {
             &WEBVIEW_NAV_POISON_REPORTED,
         )
         .clone()
+    }
+
+    /// 소유 플러그인이 정한 실행 중 배율(%). 정하지 않았거나 놓았으면 `None`이다. 읽는 곳은 GUI 동기화뿐이다.
+    #[cfg(feature = "gui")]
+    pub fn plugin_zoom(&self) -> Option<f64> {
+        let bits = self.plugin_zoom.load(Ordering::Relaxed);
+        (bits != NO_PLUGIN_ZOOM).then(|| f64::from_bits(bits))
+    }
+
+    /// 실행 중 배율을 바꾸고 값이 달라졌는지 돌려준다. 유한한 값만 받는다(호출자가 범위를 자른다).
+    pub fn set_plugin_zoom(&self, zoom: Option<f64>) -> bool {
+        let bits = zoom
+            .filter(|z| z.is_finite())
+            .map_or(NO_PLUGIN_ZOOM, f64::to_bits);
+        self.plugin_zoom.swap(bits, Ordering::Relaxed) != bits
     }
 
     pub fn set_cwd(&self, cwd: Option<PathBuf>) {

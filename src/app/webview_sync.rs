@@ -702,7 +702,7 @@ fn reapply_changed_settings(
 ) {
     let live_sids: Vec<u32> = view.webviews.keys().copied().collect();
     for sid in live_sids {
-        let resolved = resolve_webview_settings(view, engine, sid);
+        let resolved = resolve_webview_settings(engine, sid);
         if view.webview_applied_settings.get(&sid) == Some(&resolved) {
             continue;
         }
@@ -1058,25 +1058,30 @@ fn find_remote_surface<'e>(
         .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
 }
 
-/// webview surface 의 kind.
-fn webview_surface_kind(
-    view: &MainView,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
-    surface_id: u32,
-) -> Option<&'static str> {
-    find_surface_anywhere(view, engine, surface_id).map(|s| s.kind())
-}
-
 /// surface kind를 등록한 plugin의 WebView 설정을 읽는다. 기본값은 그 plugin의 선언을 따른다.
+/// 소유 plugin이 `webview.set_zoom`으로 든 배율이 있으면 배율만 그 값이 설정 값보다 앞선다.
+/// 생성·재동기화와 `surface.zoom_requested`의 `zoom`이 이 함수 하나로 배율을 정한다.
 /// html의 문서 단위 스크립트 허용은 이 값을 전역 sandbox로 받아 backend 게이트가 적용한다(docs/surfaces/html/index.md).
-fn resolve_webview_settings(
-    view: &MainView,
+pub(crate) fn resolve_webview_settings(
     engine: &crate::runtime::engine_access::EngineRef<'_>,
     surface_id: u32,
 ) -> crate::webview::HtmlWebViewSettings {
-    let source = webview_surface_kind(view, engine, surface_id)
+    let surface = engine.find_surface_by_id(surface_id);
+    let source = surface
+        .map(|s| s.kind())
         .and_then(crate::runtime::surface_registry::webview_kind::webview_settings_source);
-    crate::webview::HtmlWebViewSettings::resolve(source.as_ref(), &engine.runtime.settings)
+    let mut settings =
+        crate::webview::HtmlWebViewSettings::resolve(source.as_ref(), &engine.runtime.settings);
+    if let Some(zoom) = surface
+        .and_then(|s| {
+            s.as_any()
+                .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
+        })
+        .and_then(|remote| remote.plugin_zoom())
+    {
+        settings.zoom_percent = zoom;
+    }
+    settings
 }
 
 /// Find the URL for an Html panel by surface ID.

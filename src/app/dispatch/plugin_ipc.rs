@@ -142,6 +142,10 @@ impl App {
             self.handle_ipc_webview_open_external(&call);
             return;
         }
+        if call.method == "webview.set_zoom" {
+            self.handle_ipc_webview_set_zoom(&call);
+            return;
+        }
         // 자기 namespace 요청은 호스트 구현으로 위임할 수 있어 다른 플러그인 요청만 forward한다.
         // 호스트 변환 메서드는 소유 플러그인을 거치지 않고 아래 journal 접수로 간다.
         if let Some(mgr) = self.plugin_manager.as_mut()
@@ -544,9 +548,10 @@ mod tests {
             gate < intercept,
             "원문에서 게이트({gate})가 인터셉트({intercept})보다 뒤에 있다."
         );
+        // 분기는 공유 버퍼 생성과 `webview.set_zoom` 둘이다.
         assert_eq!(
             body.matches("call.method ==").count(),
-            1,
+            2,
             "헤드리스의 메서드명 분기 수가 달라졌다. 각 분기가 게이트 뒤에 있는지 확인한다."
         );
     }

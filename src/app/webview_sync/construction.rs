@@ -22,7 +22,7 @@ pub(super) fn create_missing_webviews(
             // Find the URL for this surface
             let url = find_webview_url(view, engine, sid);
             // 생성 시 적용할 plugin 설정(부재 시 default) 을 미리 해석한다.
-            let settings = resolve_webview_settings(view, engine, sid);
+            let settings = resolve_webview_settings(engine, sid);
             let result = construct(view, engine, sid, active_html, scale_factor);
             match result {
                 Ok(None) => continue,

@@ -607,6 +607,24 @@ pub(crate) fn dispatch_plugin_call(
         }
         return;
     }
+    // GUI와 같은 공용 함수로 기록한다. 그릴 창이 없어 값만 RemoteSurface에 남는다.
+    if call.method == "webview.set_zoom" {
+        let outcome =
+            crate::ipc::handler::webview::parse_set_zoom(&call.params).and_then(|(sid, value)| {
+                crate::ipc::handler::webview::set_plugin_zoom(
+                    &engine.as_ref(),
+                    &call.plugin_id,
+                    sid,
+                    value,
+                )
+                .unwrap_or_else(|| Err(crate::ipc::handler::webview::zoom_target_missing(sid)))
+            });
+        let (result, error, code) = crate::ipc::handler::webview::zoom_call_result(&outcome);
+        if let Some(mgr) = app.plugin_manager.as_mut() {
+            mgr.send_plugin_call_result(&call, result, error, code);
+        }
+        return;
+    }
     // GUI와 같은 규칙으로 다른 플러그인의 namespace 호출을 소유자에게 전달한다.
     if let Some(mgr) = app.plugin_manager.as_mut()
         && mgr.forward_plugin_call_to_other_namespace(

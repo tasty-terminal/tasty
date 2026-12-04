@@ -934,3 +934,15 @@ fn force_detach_methods_are_in_the_release_table() {
         assert!(method_meta(name).is_none(), "{name} must not exist");
     }
 }
+
+/// 실행 중 배율은 소유 plugin 만 정한다. 에이전트·CLI 경로가 없어야 한다.
+#[test]
+fn webview_set_zoom_is_plugin_only() {
+    let m = method_meta("webview.set_zoom").expect("registered");
+    assert!(m.plugin_callable);
+    assert!(
+        m.plugin_only,
+        "외부 dispatch 경로가 없는 plugin 전용 메서드다"
+    );
+    assert_eq!(m.required, &[Permission::SurfaceWrite]);
+}

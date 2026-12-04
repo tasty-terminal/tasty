@@ -744,6 +744,8 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
             "webview.open_external",
             plugin_only(Mutate, &[SurfaceWrite]),
         ),
+        // 자신의 webview surface 실행 중 배율을 정한다. 설정에 쓰지 않는다. 소유권·렌더링은 호출 진입부가 검사한다.
+        ("webview.set_zoom", plugin_only(Idempotent, &[SurfaceWrite])),
         // ── 호스트 자체 메서드 (plugin/window 관리) — local-only ──────
         ("plugin.list", local_only(Read)),
         ("plugin.show", local_only(Read)),
