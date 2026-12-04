@@ -474,6 +474,15 @@ Windows 잡의 정규화 단계는 CRLF 파일을 먼저 지운 뒤 `git checkou
 재현할 때도 인덱스가 CRLF 크기를 기록한 상태를 만들어야 한다. 파일에 CRLF만 넣으면
 stat 차이로 Git이 다시 쓰므로 원래 문제와 다른 조건이 된다.
 
+### 잡 임시 폴더
+
+Linux 시험 잡(`test.yml`의 `semver-guards`·`test-linux-x64`, `crossplatform-check.yml`의 `check-headless`·
+`check-linux-gui`)은 `Setup PATH` 단계에서 `TMPDIR`을 러너의 잡 임시 폴더(`RUNNER_TEMP`)로 정한다. self-hosted
+러너는 머신을 이어 쓰므로, 강제 종료된 시험이나 `xvfb-run`(`mktemp -d -t`로 `TMPDIR`을 따른다)이 남긴 임시 항목이
+공용 `/tmp`에 쌓이지 않고 러너가 잡마다 비우는 폴더에 남게 한다. `runner` 문맥은 잡 수준 `env`에서 쓸 수 없어
+`GITHUB_ENV`로 이후 단계에 넘긴다. 시험은 `TMPDIR` 아래에 유닉스 소켓을 만들므로(경로 한도 108바이트) 러너를 옮기거나
+작업 폴더를 바꾸면 `RUNNER_TEMP` 경로 길이를 확인한다.
+
 ### 러너의 빌드 캐시
 
 self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`을 남겨 다시 쓴다. 해당 잡은

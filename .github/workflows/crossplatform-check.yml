@@ -178,6 +178,8 @@ jobs:
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # 시험·xvfb-run의 임시 파일을 러너가 잡마다 비우는 잡 임시 폴더에 둔다. 기준: docs/dev-guide/ci-gates.md#잡-임시-폴더
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       # 시험 하나가 node 로 WebView 판정 스크립트를 실행한다(src/host_api/webview/same_document.rs).
       # 러너 머신에는 node 가 없다. 기준: docs/dev-guide/ci-gates.md#단위-시험의-node
@@ -266,6 +268,8 @@ jobs:
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # 시험·xvfb-run의 임시 파일을 러너가 잡마다 비우는 잡 임시 폴더에 둔다. 기준: docs/dev-guide/ci-gates.md#잡-임시-폴더
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       # 시험 하나가 node 로 WebView 판정 스크립트를 실행한다(src/host_api/webview/same_document.rs).
       # 러너 머신에는 node 가 없다. 기준: docs/dev-guide/ci-gates.md#단위-시험의-node
