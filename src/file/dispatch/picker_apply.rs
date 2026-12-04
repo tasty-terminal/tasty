@@ -159,39 +159,14 @@ pub(super) mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::app::services::builder::AppServicesBuilder;
 
-    /// 직접 쓰지 않는 port도 AppServices 생성에 필요하므로 검사 대역을 주입한다.
+    /// 직접 쓰지 않는 port도 AppServices 생성에 필요하므로 CLI 시험과 같은 검사 대역을 쓴다.
     pub(in crate::file::dispatch) fn build_test_core()
     -> (AppServices, crate::runtime::engine_session::EngineSession) {
-        use crate::adapters::test::{
-            fake_clock::FakeClock, mock_clipboard::MockClipboard, tmp_home::TmpHome,
-        };
-        use crate::ports::notification_sound::NoopPlayer;
-
         let waker: tasty_terminal::Waker = Arc::new(|| {});
         let engine_session =
             crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
-
-        let preset_store: Arc<Mutex<tasty_presets::PresetStore>> =
-            Arc::new(Mutex::new(tasty_presets::PresetStore::load_default()));
-        let memory: Arc<Mutex<dyn tasty_memory::MemoryStorage>> =
-            Arc::new(Mutex::new(tasty_memory::testing::InMemoryStorage::new()));
-        let themes: Arc<dyn tasty_themes::ThemeStorage> = Arc::new(tasty_themes::ThemeStore::new());
-
-        let core = AppServicesBuilder::new()
-            .with_clock(Arc::new(FakeClock::default()))
-            .with_clipboard(Arc::new(MockClipboard::default()))
-            .with_home(Arc::new(TmpHome::new(
-                tempfile::tempdir().expect("tmp").keep(),
-            )))
-            .with_sound_player(Arc::new(NoopPlayer))
-            .with_memory(memory)
-            .with_themes(themes)
-            .with_preset_store(preset_store)
-            .with_settings_storage(Arc::new(tasty_settings::FileSettingsStorage))
-            .build()
-            .expect("test AppServices");
+        let core = crate::adapters::ipc::handler::cli_entry_tests::test_core();
         (core, engine_session)
     }
 

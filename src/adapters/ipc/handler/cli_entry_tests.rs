@@ -38,9 +38,7 @@ pub(crate) fn test_core_builder() -> crate::app::services::builder::AppServicesB
         .with_clipboard(Arc::new(
             crate::adapters::test::mock_clipboard::MockClipboard::default(),
         ))
-        .with_home(Arc::new(crate::adapters::test::tmp_home::TmpHome::new(
-            tempfile::tempdir().expect("tmp").keep(),
-        )))
+        .with_home(Arc::new(crate::adapters::test::tmp_home::TmpHome::temp()))
         .with_sound_player(Arc::new(crate::ports::notification_sound::NoopPlayer))
         .with_memory(Arc::new(Mutex::new(
             tasty_memory::testing::InMemoryStorage::new(),

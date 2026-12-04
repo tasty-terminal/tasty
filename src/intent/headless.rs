@@ -407,37 +407,11 @@ fn push_notification(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::services::builder::AppServicesBuilder;
     use crate::ipc::caller::CallerContext;
     use crate::ipc::protocol::JsonRpcRequest;
-    use std::sync::{Arc, Mutex};
 
     // 큐 처리 유무에 따른 누적 차이가 드러나도록 요청을 반복한다.
     const N: usize = 128;
-
-    fn test_core() -> AppServices {
-        AppServicesBuilder::new()
-            .with_clock(Arc::new(
-                crate::adapters::test::fake_clock::FakeClock::default(),
-            ))
-            .with_clipboard(Arc::new(
-                crate::adapters::test::mock_clipboard::MockClipboard::default(),
-            ))
-            .with_home(Arc::new(crate::adapters::test::tmp_home::TmpHome::new(
-                tempfile::tempdir().expect("tmp").keep(),
-            )))
-            .with_sound_player(Arc::new(crate::ports::notification_sound::NoopPlayer))
-            .with_memory(Arc::new(Mutex::new(
-                tasty_memory::testing::InMemoryStorage::new(),
-            )))
-            .with_themes(Arc::new(tasty_themes::ThemeStore::new()))
-            .with_preset_store(Arc::new(Mutex::new(
-                tasty_presets::PresetStore::load_default(),
-            )))
-            .with_settings_storage(Arc::new(tasty_settings::FileSettingsStorage))
-            .build()
-            .expect("test AppServices")
-    }
 
     fn fixture() -> (
         AppServices,
@@ -452,7 +426,12 @@ mod tests {
             .all_surface_ids()
             .first()
             .expect("fixture workspace has a surface");
-        (test_core(), state, engine_session, surface_id)
+        (
+            crate::adapters::ipc::handler::cli_entry_tests::test_core(),
+            state,
+            engine_session,
+            surface_id,
+        )
     }
 
     fn request(method: &str, params: serde_json::Value) -> JsonRpcRequest {
