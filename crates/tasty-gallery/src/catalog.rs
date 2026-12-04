@@ -1370,6 +1370,7 @@ pub fn pages() -> Vec<Page> {
                             ),
                             components::remote_attach::draw_states,
                         ),
+                        components::remote_connect_toast::spec(),
                         spec(
                             "remote-workspace-attach-empty-plans",
                             "Empty remote — plan A (center-state + CTA) vs plan B (list path)",

@@ -783,56 +783,102 @@ fn toast_text(lang: &str, value: &str) -> String {
     t_lang(lang, "toast.font_rejected").replacen("{}", value, 1)
 }
 
+/// `main_corner`의 폭 규칙.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CornerFit {
+    /// 모서리 폭 `CORNER_W` 고정, 카드 상한 `toast_max_width`. 줄바꿈 줄(`wrap_item`)에 놓는다.
+    Fixed,
+    /// 시안 `MainCorner`의 `maxWidth: 100%`: 받은 열 폭 안으로 모서리가 줄고, 카드 상한은 공용
+    /// `card_width_cap`을 모서리 안쪽 폭으로 한 번 더 묶은 값이다. 이번 프레임에 받은 폭으로만 그린다.
+    Column(f32),
+}
+
 /// 시안 `MainCorner`: 메인 창 오른쪽 아래 모서리. surface 위 토스트 스택과 상태 바.
-fn main_corner(ui: &mut egui::Ui, th: &Theme, label: &str, kind: ToastKind, cards: &[String]) {
-    wrap_item(ui, |ui| {
-        ui.push_id(label, |ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
-                mono_label(ui, th, label);
-                let pad = th.spacing_md.value();
-                let bottom = th.toast_stack_offset_bottom().value();
-                let frame = egui::Frame::new()
-                    .fill(th.bg_app().to_egui())
-                    .stroke(egui::Stroke::new(
-                        th.border_width.value(),
-                        th.border_frame().to_egui(),
-                    ))
-                    .corner_radius(th.corner_radius.value())
-                    .inner_margin(egui::Margin {
-                        left: pad as i8,
-                        right: pad as i8,
-                        top: pad as i8,
-                        bottom: bottom as i8,
-                    })
-                    .show(ui, |ui| {
-                        let inner = CORNER_W.value() - pad * 2.0;
-                        ui.set_width(inner);
-                        ui.set_min_height(CORNER_MIN_H.value() - pad - bottom);
-                        ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
-                            ui.spacing_mut().item_spacing.y = th.spacing_sm.value();
-                            for card in cards.iter().rev() {
-                                toast_card::draw_single_card(ui, th, kind, card, &[], 1.0);
-                            }
-                        });
+pub(crate) fn main_corner(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    label: &str,
+    kind: ToastKind,
+    fit: CornerFit,
+    cards: &[String],
+) {
+    match fit {
+        CornerFit::Fixed => wrap_item(ui, |ui| corner(ui, th, label, kind, None, cards)),
+        CornerFit::Column(avail) => {
+            ui.allocate_ui_with_layout(
+                egui::vec2(avail, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_max_width(avail);
+                    corner(ui, th, label, kind, Some(avail), cards);
+                },
+            );
+        }
+    }
+}
+
+fn corner(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    label: &str,
+    kind: ToastKind,
+    column: Option<f32>,
+    cards: &[String],
+) {
+    ui.push_id(label, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
+            mono_label(ui, th, label);
+            let pad = th.spacing_md.value();
+            let bottom = th.toast_stack_offset_bottom().value();
+            // 시안 400 은 테두리를 포함한 폭(border-box)이다.
+            let (inner, cap) = match column {
+                None => (CORNER_W.value() - pad * 2.0, th.toast_max_width.value()),
+                Some(avail) => {
+                    let border = th.border_width.value();
+                    let inner = (CORNER_W.value().min(avail) - border * 2.0 - pad * 2.0).max(0.0);
+                    (inner, toast_card::card_width_cap(th, inner).min(inner))
+                }
+            };
+            let frame = egui::Frame::new()
+                .fill(th.bg_app().to_egui())
+                .stroke(egui::Stroke::new(
+                    th.border_width.value(),
+                    th.border_frame().to_egui(),
+                ))
+                .corner_radius(th.corner_radius.value())
+                .inner_margin(egui::Margin {
+                    left: pad as i8,
+                    right: pad as i8,
+                    top: pad as i8,
+                    bottom: bottom as i8,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(inner);
+                    ui.set_min_height(CORNER_MIN_H.value() - pad - bottom);
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
+                        ui.spacing_mut().item_spacing.y = th.spacing_sm.value();
+                        for card in cards.iter().rev() {
+                            toast_card::draw_single_card_capped(ui, th, kind, card, &[], 1.0, cap);
+                        }
                     });
-                // 시안의 바는 테두리 안쪽에 놓인다.
-                let rect = frame.response.rect.shrink(th.border_width.value());
-                let bar = egui::Rect::from_min_max(
-                    egui::pos2(rect.left(), rect.bottom() - th.status_bar_height.value()),
-                    rect.max,
-                );
-                let painter = ui.painter();
-                painter.rect_filled(bar, 0.0, th.bg_panel().to_egui());
-                painter.hline(
-                    bar.x_range(),
-                    bar.top(),
-                    egui::Stroke::new(
-                        th.border_width.value(),
-                        th.separator.to_egui_premultiplied(),
-                    ),
-                );
-            });
+                });
+            // 시안의 바는 테두리 안쪽에 놓인다.
+            let rect = frame.response.rect.shrink(th.border_width.value());
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(rect.left(), rect.bottom() - th.status_bar_height.value()),
+                rect.max,
+            );
+            let painter = ui.painter();
+            painter.rect_filled(bar, 0.0, th.bg_panel().to_egui());
+            painter.hline(
+                bar.x_range(),
+                bar.top(),
+                egui::Stroke::new(
+                    th.border_width.value(),
+                    th.separator.to_egui_premultiplied(),
+                ),
+            );
         });
     });
 }
@@ -842,8 +888,22 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
     let [(_, mocha), (_, latte)] = themes(theme);
     stage_row(ui, theme, |ui| {
         let path = [toast_text("en", NOTES_TXT)];
-        main_corner(ui, &mocha, "Mocha · once, path", ToastKind::Warning, &path);
-        main_corner(ui, &latte, "Latte · once, path", ToastKind::Warning, &path);
+        main_corner(
+            ui,
+            &mocha,
+            "Mocha · once, path",
+            ToastKind::Warning,
+            CornerFit::Fixed,
+            &path,
+        );
+        main_corner(
+            ui,
+            &latte,
+            "Latte · once, path",
+            ToastKind::Warning,
+            CornerFit::Fixed,
+            &path,
+        );
         let long = [toast_text("en", TOAST_LONG)];
         let label = "long path, already shortened · no such file reads the same";
         main_corner(
@@ -851,6 +911,7 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
             &mocha,
             &format!("Mocha · {label}"),
             ToastKind::Warning,
+            CornerFit::Fixed,
             &long,
         );
         main_corner(
@@ -858,6 +919,7 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
             &latte,
             &format!("Latte · {label}"),
             ToastKind::Warning,
+            CornerFit::Fixed,
             &long,
         );
         main_corner(
@@ -865,6 +927,7 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
             &mocha,
             "Mocha · ko",
             ToastKind::Warning,
+            CornerFit::Fixed,
             &[toast_text("ko", NOTES_TXT)],
         );
         main_corner(
@@ -872,6 +935,7 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
             &latte,
             "Latte · ja",
             ToastKind::Warning,
+            CornerFit::Fixed,
             &[toast_text("ja", NOTES_TXT)],
         );
         main_corner(
@@ -879,6 +943,7 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
             &mocha,
             "Mocha · two different values, newest at the bottom",
             ToastKind::Warning,
+            CornerFit::Fixed,
             &[toast_text("en", NOTES_TXT), toast_text("en", REMOVED_FILE)],
         );
         main_corner(
@@ -886,6 +951,7 @@ pub fn draw_toast(ui: &mut egui::Ui, theme: &Theme) {
             &latte,
             "Latte · beside the language pack font notice",
             ToastKind::Warning,
+            CornerFit::Fixed,
             &[
                 crate::i18n::t_fmt("i18n.warn.font_unresolved", "Noto Sans KR"),
                 toast_text("en", NOTES_TXT),

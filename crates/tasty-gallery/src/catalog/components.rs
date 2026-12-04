@@ -84,6 +84,7 @@ pub mod quit_modal;
 pub mod rail_marks;
 pub mod remote;
 pub mod remote_attach;
+pub mod remote_connect_toast;
 pub mod remote_row_menu;
 pub mod rename_popup;
 pub mod restore_notice;
@@ -135,6 +136,8 @@ pub mod window_tab_focus;
 
 #[cfg(test)]
 mod empty_star_tests;
+#[cfg(test)]
+mod remote_connect_toast_tests;
 #[cfg(test)]
 mod sample_inset_tests;
 #[cfg(test)]

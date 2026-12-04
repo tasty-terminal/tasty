@@ -321,3 +321,18 @@ fn explorer_rename_popup_ground_specimen_은_id_충돌_없이_렌더된다() {
         .draw;
     assert_no_id_clash("explorer-rename-popup-ground", |ui| draw(ui, &theme));
 }
+
+/// 연결 실패 토스트 표본은 테마마다 같은 카드 라벨의 모서리를 그린다. 테마 틀이 ID 를 가르지 않으면
+/// 모서리의 `push_id(label)`이 두 열에서 겹친다.
+#[test]
+fn remote_connect_failed_toast_specimen_has_no_duplicate_ids() {
+    let theme = tasty_themes::mocha_fallback();
+    let draw = tasty_gallery::catalog::pages()
+        .into_iter()
+        .flat_map(|page| page.sections)
+        .flat_map(|section| section.specs)
+        .find(|spec| spec.id == "remote-connect-failed-toast")
+        .expect("remote-connect-failed-toast spec")
+        .draw;
+    assert_no_id_clash("remote-connect-failed-toast", |ui| draw(ui, &theme));
+}
