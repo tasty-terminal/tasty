@@ -43,7 +43,7 @@ impl LaunchLog {
     pub(crate) fn line(&self, message: &str) {
         let line = format!(
             "{} pid={} {}\n",
-            crate::clock::local_now("%Y-%m-%dT%H:%M:%S%.3f%:z"),
+            crate::clock::utc_now_rfc3339_millis(),
             std::process::id(),
             message.replace('\n', " ")
         );
@@ -175,20 +175,34 @@ mod tests {
         assert!(text.lines().count() >= 10);
     }
 
-    /// 줄 머리는 밀리초 셋째 자리와 `+09:00` 같은 숫자 오프셋을 가진 로컬 시각이다.
+    /// 줄 머리는 밀리초 셋째 자리까지 쓴 UTC 시각이고 `Z` 로 끝난다. 앞의 단정은 자리 구조를,
+    /// 뒤의 단정은 그 시각이 로컬 벽시계에 `Z` 만 붙인 것이 아니라 실제 UTC 순간임을 본다.
     #[test]
-    fn each_line_starts_with_a_local_millisecond_time_and_numeric_offset() {
+    fn each_line_starts_with_a_utc_millisecond_time_ending_in_z() {
         let home = tempfile::tempdir().unwrap();
+        let floor_ms = |t: jiff::Timestamp| {
+            jiff::Timestamp::from_millisecond(t.as_millisecond()).expect("representable")
+        };
+        let before = floor_ms(jiff::Timestamp::now());
         LaunchLog::with_max_bytes(home.path(), 400).line("stamp");
+        let after = floor_ms(jiff::Timestamp::now());
         let text = std::fs::read_to_string(path(home.path())).unwrap();
         let stamp = text.split(' ').next().unwrap();
-        assert_eq!(stamp.len(), 29, "{stamp}");
+        assert_eq!(stamp.len(), 24, "{stamp}");
         let b = stamp.as_bytes();
-        for (i, c) in [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')] {
+        for (i, c) in [
+            (4, b'-'),
+            (7, b'-'),
+            (10, b'T'),
+            (13, b':'),
+            (16, b':'),
+            (19, b'.'),
+            (23, b'Z'),
+        ] {
             assert_eq!(b[i], c, "{stamp}");
         }
-        assert_eq!((b[19], b[26]), (b'.', b':'), "{stamp}");
-        assert!(matches!(b[23], b'+' | b'-'), "{stamp}");
+        let at: jiff::Timestamp = stamp.parse().expect("rfc3339");
+        assert!(before <= at && at <= after, "{before} <= {at} <= {after}");
     }
 
     #[test]

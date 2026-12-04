@@ -13,11 +13,6 @@ pub(crate) fn local_zone() -> TimeZone {
     TimeZone::system()
 }
 
-/// 지금 로컬 시각을 `pattern` 으로 쓴다.
-pub(crate) fn local_now(pattern: &str) -> String {
-    format_in(Timestamp::now(), &local_zone(), pattern)
-}
-
 /// `at` 을 `tz` 의 시각으로 `pattern` 에 맞춰 쓴다.
 pub(crate) fn format_in(at: Timestamp, tz: &TimeZone, pattern: &str) -> String {
     zoned_text(&at.to_zoned_datetime(tz.clone()), pattern)
@@ -111,6 +106,17 @@ fn utc_rfc3339(at: Timestamp) -> String {
     at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
+/// 지금 UTC 시각의 rfc3339 문자열. 밀리초 세 자리이고 `Z` 로 끝난다(`2026-11-18T01:02:03.456Z`).
+/// 진단 로그의 줄 머리 시각에 쓴다. 규칙은 `docs/dev-guide/crash-diagnostics.md` "로그 시각 규칙".
+pub(crate) fn utc_now_rfc3339_millis() -> String {
+    utc_rfc3339_millis(Timestamp::now())
+}
+
+/// `at` 을 UTC 밀리초 rfc3339로 쓴다. 소수가 0이어도 세 자리를 쓴다(`.000Z`).
+fn utc_rfc3339_millis(at: Timestamp) -> String {
+    format!("{at:.3}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +145,16 @@ mod tests {
         assert_eq!(s.as_bytes()[10], b'T', "{s}");
         let whole = Timestamp::from_second(1_794_963_723).expect("representable");
         assert_eq!(utc_rfc3339(whole), "2026-11-18T01:02:03Z");
+    }
+
+    #[test]
+    fn rfc3339_millis_is_utc_with_three_fraction_digits_and_z() {
+        assert_eq!(utc_rfc3339_millis(sample()), "2026-11-18T01:02:03.456Z");
+        let whole = Timestamp::from_second(1_794_963_723).expect("representable");
+        assert_eq!(utc_rfc3339_millis(whole), "2026-11-18T01:02:03.000Z");
+        let s = utc_now_rfc3339_millis();
+        assert_eq!(s.len(), 24, "{s}");
+        assert!(s.ends_with('Z'), "{s}");
     }
 
     #[test]
