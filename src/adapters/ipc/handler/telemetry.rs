@@ -275,6 +275,8 @@ pub mod anomaly;
 #[cfg(test)]
 mod caller_agent_id_tests;
 pub mod cap;
+#[cfg(test)]
+mod notice_text_tests;
 pub mod query;
 pub mod record;
 pub mod session;

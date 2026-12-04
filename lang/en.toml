@@ -1723,6 +1723,14 @@ state_db_body = "{} Tasty keeps running: terminals and layout restore are not af
 memory_fallback_title = "Agent data is kept only until Tasty exits"
 memory_fallback_body = "memory.db could not be opened ({}). Tasty keeps running with a temporary in-memory store: memory entries, agent tasks, approvals, surface metadata, telemetry and sessions saved from now on are lost when Tasty exits. The file was left as it is."
 
+[telemetry_notice]
+anomaly_title = "Anomaly detection: {0} ({1})"
+anomaly_window = "{0}s window"
+anomaly_rss_samples = "{0} rising samples in a row"
+cap_title = "Cost cap reached for '{0}'"
+cap_approval_title = "Cost cap reached for '{0}' — approval required"
+cap_approval_hint = "After approving, run `tasty telemetry cap reset --id {0}` to clear the cap's triggered state."
+
 [db_error]
 title = "Database initialization error"
 home_missing = "Cannot determine home directory."

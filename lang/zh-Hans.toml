@@ -1682,6 +1682,14 @@ state_db_body = "{} Tasty 继续运行：终端和布局恢复不受影响，但
 memory_fallback_title = "智能体数据仅保留到 Tasty 退出"
 memory_fallback_body = "无法打开 memory.db（{}）。Tasty 使用临时内存存储继续运行：从现在起保存的记忆条目、智能体任务、批准、Surface 元数据、遥测和会话会在 Tasty 退出时丢失。文件已保持原样。"
 
+[telemetry_notice]
+anomaly_title = "异常检测：{0}（{1}）"
+anomaly_window = "{0} 秒统计时段"
+anomaly_rss_samples = "连续 {0} 次采样增长"
+cap_title = "已达到“{0}”费用上限"
+cap_approval_title = "已达到“{0}”费用上限，需要批准"
+cap_approval_hint = "批准后，请运行 `tasty telemetry cap reset --id {0}` 重置上限的触发状态。"
+
 [db_error]
 title = "数据库初始化错误"
 home_missing = "无法确定主目录。"

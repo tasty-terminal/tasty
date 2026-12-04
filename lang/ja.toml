@@ -1675,6 +1675,14 @@ state_db_body = "{} Tasty は動作を続けます。ターミナルとレイア
 memory_fallback_title = "エージェントのデータは Tasty を終了するまでしか保持されません"
 memory_fallback_body = "memory.db を開けませんでした ({})。Tasty は一時的なメモリ上のストアで動作を続けます。これ以降に保存する memory 項目、エージェントのタスク、承認、surface メタデータ、テレメトリ、セッションは Tasty を終了すると失われます。ファイルはそのまま残しています。"
 
+[telemetry_notice]
+anomaly_title = "異常検出: {0} ({1})"
+anomaly_window = "{0} 秒の判定ウィンドウ"
+anomaly_rss_samples = "連続増加サンプル {0} 個"
+cap_title = "'{0}' のコスト上限に到達"
+cap_approval_title = "'{0}' のコスト上限に到達 — 承認が必要"
+cap_approval_hint = "承認後、`tasty telemetry cap reset --id {0}` で上限の発動状態を解除してください。"
+
 [db_error]
 title = "データベース初期化エラー"
 home_missing = "ホームディレクトリを特定できません。"

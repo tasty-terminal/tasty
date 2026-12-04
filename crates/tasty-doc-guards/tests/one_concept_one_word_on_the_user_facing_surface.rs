@@ -72,6 +72,12 @@ const NOT_A_WINDOW: &[NotAWindow] = &[
         count: 2,
         evidence: "설정 props_time_format 의 라벨·caption 이 탐색기 Properties popup 을 가리킨다. host PopupDef id explorer_properties(EXPLORER_PROPERTIES_POPUP_ID)이며 문구는 수령한 디자인의 ko 원문이다.",
     },
+    NotAWindow {
+        path: "lang/ko.toml",
+        phrase: "{0}초 판정 창",
+        count: 1,
+        evidence: "telemetry_notice.anomaly_window는 이상 탐지 알림 본문에서 호출을 센 시간 구간의 길이(초)다. src/adapters/ipc/handler/telemetry/anomaly.rs anomaly_notice_text가 detail.window_ms / 1000으로 채운다. OS Window가 아니다.",
+    },
 ];
 
 fn repo_root() -> PathBuf {

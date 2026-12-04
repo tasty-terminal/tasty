@@ -151,7 +151,9 @@ fn a_rejected_request_leaves_the_queue_untouched() {
 }
 
 // 상한 승인 알림과 핸들러 알림은 source가 같으므로 제목도 구분한다.
-fn detailed_labels(state: &crate::state::RequestContext) -> Vec<String> {
+// 승인 알림 제목은 제품과 같은 키·metric으로 만든 승인 제목으로 끝난다(앞의 심각도 접두는 승인 팝업이 붙인다).
+fn detailed_labels(state: &crate::state::RequestContext, cap_metric: &str) -> Vec<String> {
+    let approval_title = crate::i18n::t_args("telemetry_notice.cap_approval_title", &[cap_metric]);
     state
         .pending_intents
         .iter()
@@ -159,7 +161,7 @@ fn detailed_labels(state: &crate::state::RequestContext) -> Vec<String> {
             Intent::Domain(DomainIntent::PushNotification { source, title, .. })
                 if source == "host" =>
             {
-                if title.contains("승인 필요") {
+                if title.ends_with(&approval_title) {
                     format!("PushNotification:{source}:approval")
                 } else {
                     format!("PushNotification:{source}:{title}")
@@ -255,7 +257,7 @@ fn a_notify_cap_precedes_the_approval_popup_fired_by_the_same_gate() {
     .as_slice();
     #[cfg(not(feature = "gui"))]
     let expected = ["PushNotification:telemetry.cap", "PushNotification:host:t"].as_slice();
-    assert_eq!(detailed_labels(&state), expected);
+    assert_eq!(detailed_labels(&state, "ipc_calls"), expected);
 }
 
 #[test]
@@ -289,7 +291,7 @@ fn a_notify_cap_precedes_the_approval_popup_fired_by_a_telemetry_record() {
     .as_slice();
     #[cfg(not(feature = "gui"))]
     let expected = ["PushNotification:telemetry.cap"].as_slice();
-    assert_eq!(detailed_labels(&state), expected);
+    assert_eq!(detailed_labels(&state, "tokens"), expected);
 }
 
 // 이벤트마다 상한이 하나이므로 저장소 순서와 무관하게 배치 순서를 따라야 한다.
@@ -333,6 +335,7 @@ fn intents_in_one_outbox_arrive_in_the_order_they_were_pushed() {
     assert!(resp.error.is_none(), "{:?}", resp.error);
     super::telemetry_follow_up::run(&mut core, &mut state, &mut engine);
 
+    let cap_title = |metric: &str| crate::i18n::t_args("telemetry_notice.cap_title", &[metric]);
     let titles: Vec<&str> = state
         .pending_intents
         .iter()
@@ -343,7 +346,7 @@ fn intents_in_one_outbox_arrive_in_the_order_they_were_pushed() {
         .collect();
     assert_eq!(
         titles,
-        ["Cap 'm_b' 임계 도달", "Cap 'm_a' 임계 도달"],
+        [cap_title("m_b"), cap_title("m_a")],
         "같은 큐에 넣은 intent는 배치 순서를 유지해야 한다"
     );
 }

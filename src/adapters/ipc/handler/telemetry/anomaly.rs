@@ -27,50 +27,12 @@ pub(in crate::adapters::ipc::handler) fn fire_anomaly_notification(
         return;
     };
     let ws_id = ws.id;
-    let title = format!(
-        "이상 탐지: {} ({})",
-        anomaly.kind.as_token(),
-        anomaly.subject
-    );
-    // CallBurst/SlowLoop는 시간·건수, RssSurge는 샘플 수·RSS로 설명한다.
-    let body = match anomaly.kind {
-        AnomalyKind::CallBurst | AnomalyKind::SlowLoop => {
-            let count = anomaly
-                .detail
-                .get("count")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            let window_ms = anomaly
-                .detail
-                .get("window_ms")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            format!(
-                "agent={} subject={} count={} ({}s 윈도우, anomaly={})",
-                anomaly.agent,
-                anomaly.subject,
-                count,
-                window_ms / 1000,
-                anomaly.id,
-            )
-        }
-        AnomalyKind::RssSurge => {
-            let latest = anomaly
-                .detail
-                .get("latest_rss_bytes")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            let min_samples = anomaly
-                .detail
-                .get("min_samples")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0);
-            format!(
-                "agent={} subject={} latest_rss_bytes={} ({}개 샘플 연속 증가, anomaly={})",
-                anomaly.agent, anomaly.subject, latest, min_samples, anomaly.id,
-            )
-        }
+    let templates = AnomalyNoticeTemplates {
+        title: crate::i18n::t("telemetry_notice.anomaly_title"),
+        window: crate::i18n::t("telemetry_notice.anomaly_window"),
+        rss_samples: crate::i18n::t("telemetry_notice.anomaly_rss_samples"),
     };
+    let (title, body) = anomaly_notice_text(anomaly, &templates);
     let _ = engine; // 옛 직접 add 경로 제거 — cascade 가 라우팅 + add + host event 일괄.
     out.push(
         crate::app::command::DomainIntent::PushNotification {
@@ -85,6 +47,58 @@ pub(in crate::adapters::ipc::handler) fn fire_anomaly_notification(
         }
         .from_system(),
     );
+}
+
+/// 이상 탐지 알림 문구의 번역 틀. 제품 경로는 `telemetry_notice.*` 키로 읽고, 시험은 언어 파일에서 읽은 값을 넣는다.
+pub(in crate::adapters::ipc::handler) struct AnomalyNoticeTemplates<'a> {
+    pub title: &'a str,
+    pub window: &'a str,
+    pub rss_samples: &'a str,
+}
+
+/// 이상 탐지 알림의 제목과 본문을 만든다. 본문의 `key=value` 필드와 괄호는 언어와 관계없이 이 틀에 두고,
+/// 괄호 안 설명만 번역 틀로 채운다(docs/dev-guide/i18n.md "하드코딩 허용 예외").
+/// CallBurst/SlowLoop는 시간·건수, RssSurge는 샘플 수·RSS로 설명한다.
+pub(in crate::adapters::ipc::handler) fn anomaly_notice_text(
+    anomaly: &Anomaly,
+    templates: &AnomalyNoticeTemplates<'_>,
+) -> (String, String) {
+    let detail_u64 = |key: &str| {
+        anomaly
+            .detail
+            .get(key)
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+    };
+    let title = tasty_i18n::fill_args(
+        templates.title,
+        &[anomaly.kind.as_token(), anomaly.subject.as_str()],
+    );
+    let body = match anomaly.kind {
+        AnomalyKind::CallBurst | AnomalyKind::SlowLoop => {
+            let window_secs = (detail_u64("window_ms") / 1000).to_string();
+            format!(
+                "agent={} subject={} count={} ({}, anomaly={})",
+                anomaly.agent,
+                anomaly.subject,
+                detail_u64("count"),
+                tasty_i18n::fill_args(templates.window, &[&window_secs]),
+                anomaly.id,
+            )
+        }
+        AnomalyKind::RssSurge => {
+            let samples = detail_u64("min_samples").to_string();
+            format!(
+                "agent={} subject={} latest_rss_bytes={} ({}, anomaly={})",
+                anomaly.agent,
+                anomaly.subject,
+                detail_u64("latest_rss_bytes"),
+                tasty_i18n::fill_args(templates.rss_samples, &[&samples]),
+                anomaly.id,
+            )
+        }
+    };
+    (title, body)
 }
 
 /// `telemetry.anomaly.list` — 영속된 anomaly 레코드 조회. 필터: `agent`, `kind`,

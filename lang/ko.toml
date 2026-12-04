@@ -1675,6 +1675,14 @@ state_db_body = "{} Tasty는 계속 실행됩니다. 터미널과 레이아웃 �
 memory_fallback_title = "에이전트 데이터가 Tasty를 끌 때까지만 유지됩니다"
 memory_fallback_body = "memory.db를 열지 못했습니다({}). Tasty는 임시 메모리 저장소로 계속 실행됩니다. 지금부터 저장하는 memory 항목, 에이전트 작업, 승인, surface 메타데이터, 텔레메트리, 세션은 Tasty를 끄면 사라집니다. 파일은 그대로 두었습니다."
 
+[telemetry_notice]
+anomaly_title = "이상 탐지: {0} ({1})"
+anomaly_window = "{0}초 판정 창"
+anomaly_rss_samples = "연속 증가 샘플 {0}개"
+cap_title = "'{0}' 비용 상한 도달"
+cap_approval_title = "'{0}' 비용 상한 도달 — 승인 필요"
+cap_approval_hint = "승인 후 `tasty telemetry cap reset --id {0}` 명령으로 상한의 발동 상태를 해제하세요."
+
 [db_error]
 title = "데이터베이스 초기화 오류"
 home_missing = "홈 디렉터리를 찾을 수 없습니다."

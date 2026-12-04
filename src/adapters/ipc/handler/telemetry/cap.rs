@@ -388,6 +388,37 @@ pub(super) fn fire_cap_action(
     }
 }
 
+/// cap 알림·승인 본문의 기계 판독 필드. 언어와 관계없이 같은 글자로 둔다(docs/dev-guide/i18n.md "하드코딩 허용 예외").
+pub(super) fn cap_fields(cap: &CostCap, current: f64) -> String {
+    format!(
+        "agent={} metric={} value={} ≥ threshold={} (window={:?}, cap={})",
+        cap.agent, cap.metric, current, cap.threshold, cap.window, cap.id,
+    )
+}
+
+/// cap notify 알림의 제목과 본문을 만든다. 본문은 [`cap_fields`]만이다.
+pub(super) fn cap_notify_text(
+    cap: &CostCap,
+    current: f64,
+    title_template: &str,
+) -> (String, String) {
+    let title = tasty_i18n::fill_args(title_template, &[cap.metric.as_str()]);
+    (title, cap_fields(cap, current))
+}
+
+/// cap 승인 요청의 제목과 본문을 만든다. 본문은 [`cap_fields`] 뒤에 `. `과 번역된 해제 안내를 같은 줄로 잇는다.
+/// 제품 경로는 `telemetry_notice.*` 키로 읽은 틀을, 시험은 언어 파일에서 읽은 틀을 넘긴다.
+pub(super) fn cap_approval_text(
+    cap: &CostCap,
+    current: f64,
+    title_template: &str,
+    hint_template: &str,
+) -> (String, String) {
+    let title = tasty_i18n::fill_args(title_template, &[cap.metric.as_str()]);
+    let hint = tasty_i18n::fill_args(hint_template, &[cap.id.as_str()]);
+    (title, format!("{}. {hint}", cap_fields(cap, current)))
+}
+
 /// 처음 상한에 도달하면 승인을 요청한다. 승인 후 cap.reset으로 해제해야 호출을 재개한다.
 /// triggered가 있는 동안 재발행하지 않는다. reset 후 다시 상한에 도달하면 새로 요청한다.
 pub(super) fn fire_require_approval(
@@ -401,11 +432,11 @@ pub(super) fn fire_require_approval(
     let ws_id = engine
         .workspace_at(window.active_workspace_index(engine))
         .map(|w| w.id);
-    let title = format!("Cap '{}' — 승인 필요", cap.metric);
-    let body = format!(
-        "agent={} metric={} value={} ≥ threshold={} (window={:?}, cap={}). \
-         승인하면 `tasty telemetry cap reset --id {}` 으로 해제하세요.",
-        cap.agent, cap.metric, current, cap.threshold, cap.window, cap.id, cap.id,
+    let (title, body) = cap_approval_text(
+        cap,
+        current,
+        crate::i18n::t("telemetry_notice.cap_approval_title"),
+        crate::i18n::t("telemetry_notice.cap_approval_hint"),
     );
     let req = tasty_approval::ApprovalRequest {
         id: tasty_approval::ApprovalId::generate(),
@@ -467,11 +498,7 @@ pub(super) fn fire_notify(
         return;
     };
     let ws_id = ws.id;
-    let title = format!("Cap '{}' 임계 도달", cap.metric);
-    let body = format!(
-        "agent={} metric={} value={} ≥ threshold={} (window={:?}, cap={})",
-        cap.agent, cap.metric, current, cap.threshold, cap.window, cap.id,
-    );
+    let (title, body) = cap_notify_text(cap, current, crate::i18n::t("telemetry_notice.cap_title"));
     out.push(
         crate::app::command::DomainIntent::PushNotification {
             level: crate::notification::NotificationLevel::Warning,
