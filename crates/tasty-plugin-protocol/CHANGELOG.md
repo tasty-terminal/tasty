@@ -14,6 +14,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 호스트 이벤트 `surface.zoom_requested`와 payload `events::payloads::SurfaceZoomRequested { surface_id, kind, change, trigger, zoom: Option<f64> }`를 추가했다. 사용자가 플러그인이 등록한 `zoomable` kind의 surface에서 확대·축소·되돌리기 단축키나 명령 팔레트를 실행하면 host는 설정 값을 바꾸지 않고 이 이벤트를 한 번 낸다. 발행·확인 규칙은 `surface.refresh_requested`와 같다. plugin → host 메서드 `webview.set_zoom { surface_id, zoom: number|null }`도 추가했다. surface를 소유한 plugin만 자기 WebView surface의 실행 중 배율을 정하며, 값은 설정 파일에 쓰지 않고 그 surface가 없어지면 함께 없어진다. 응답은 기록한 요청값이다. 새 이벤트 키·새 struct·새 메서드 추가라 기존 wire 형식은 그대로이고 `api_version`은 유지한다. [이벤트 목록](../../docs/reference/event-catalog.md), [API](../../docs/reference/api.md).
+
 ## [0.14.2] - 2026-11-28
 
 ### Added

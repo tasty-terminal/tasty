@@ -84,6 +84,25 @@ pub struct SurfaceRefreshRequested {
     pub trigger: String,
 }
 
+/// `surface.zoom_requested` 페이로드. scope=Surface.
+/// 사용자가 플러그인이 등록한 확대 가능 kind 의 surface 에 확대·축소·되돌리기를 실행했다. host 는 설정 값을 바꾸지
+/// 않고 요청만 보낸다. 구독한 plugin 모두에게 가므로 수신자는 `surface_id` 가 자기 surface 인지 확인한다.
+/// 전달은 최선 노력이라 유실될 수 있다. 배율·단계·유지 기간은 수신 plugin 이 정한다.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SurfaceZoomRequested {
+    pub surface_id: u32,
+    /// 키를 누른 시점의 surface kind. 전달 직전에도 같은 kind 임을 host 가 확인했다.
+    pub kind: String,
+    /// `in`, `out`, `reset` 중 하나.
+    pub change: String,
+    /// 사용자 입력 경로. `shortcut` 또는 `palette`. 에이전트·IPC 는 이 이벤트를 만들지 않는다.
+    pub trigger: String,
+    /// WebView kind 면 이벤트를 만든 시점에 host 가 해석한 요청 배율(%)이다. plugin 이 `webview.set_zoom` 으로
+    /// 든 값이 있으면 그 값, 없으면 설정 값·선언 기본값이다. 화면에 실제로 걸린 배율이 아닐 수 있다.
+    /// plugin 값이 아직 없을 때 쓰는 초기 기준이며, 그 밖의 kind 는 `null` 이다.
+    pub zoom: Option<f64>,
+}
+
 // ── Tab ──────────────────────────────────────────────────────────────────────
 
 /// `tab.created` 페이로드. scope=System.
@@ -591,6 +610,29 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "surface_id": 5, "next_surface_id": 6 }))
                 .unwrap();
         assert_eq!((back.surface_id, back.next_surface_id), (5, Some(6)));
+    }
+
+    /// WebView 가 아닌 kind 의 `zoom` 은 빠지지 않고 `null` 로 실린다.
+    #[test]
+    fn surface_zoom_requested_keeps_a_null_zoom() {
+        let p = SurfaceZoomRequested {
+            surface_id: 4,
+            kind: "doc".into(),
+            change: "in".into(),
+            trigger: "palette".into(),
+            zoom: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&p).unwrap(),
+            serde_json::json!({
+                "surface_id": 4, "kind": "doc", "change": "in", "trigger": "palette", "zoom": null
+            })
+        );
+        let back: SurfaceZoomRequested = serde_json::from_value(serde_json::json!({
+            "surface_id": 4, "kind": "doc", "change": "reset", "trigger": "shortcut", "zoom": 120.0
+        }))
+        .unwrap();
+        assert_eq!(back.zoom, Some(120.0));
     }
 
     #[test]
