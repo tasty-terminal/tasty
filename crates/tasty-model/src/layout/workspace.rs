@@ -39,6 +39,8 @@ pub struct Workspace {
     pub category: WorkspaceCategoryId,
     /// 이 workspace가 보이는 pane. 구조가 아닌 선택 칸이다([`crate::IdCell`]).
     pane_selection: crate::IdCell,
+    /// 이 노드의 노드 키. 값을 만들 때 한 번 받고 값과 함께 옮겨진다. 저장·비교·wire에 싣지 않는다.
+    key: crate::OwnedNodeKey,
 }
 
 impl Workspace {
@@ -62,7 +64,13 @@ impl Workspace {
             remote_row: None,
             category: NORMAL_CATEGORY_ID,
             pane_selection: crate::IdCell::default(),
+            key: crate::OwnedNodeKey::allocate(),
         }
+    }
+
+    /// This workspace's node key.
+    pub fn key(&self) -> crate::NodeKey {
+        self.key.get()
     }
 
     /// The selected pane cell. Readers resolve it against this workspace's panes.
@@ -110,6 +118,7 @@ impl Workspace {
             remote_row: None,
             category: NORMAL_CATEGORY_ID,
             pane_selection: crate::IdCell::default(),
+            key: crate::OwnedNodeKey::allocate(),
         }
     }
 
@@ -130,6 +139,7 @@ impl Workspace {
             remote_row: None,
             category: NORMAL_CATEGORY_ID,
             pane_selection: crate::IdCell::default(),
+            key: crate::OwnedNodeKey::allocate(),
         }
     }
 

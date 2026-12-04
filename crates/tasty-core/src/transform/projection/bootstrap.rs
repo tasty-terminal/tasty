@@ -16,10 +16,9 @@ pub fn initialize(core: &mut CoreState, model: &JournalModel) -> Result<()> {
                 .get(id)
                 .ok_or("bootstrap workspace missing")?;
             let layout = pane_tree(model, &source.layout)?;
-            let mut workspace = Workspace::new_with_pane(*id, source.name.clone(), Pane::default());
-            *workspace.pane_layout_mut() = layout;
+            let mut workspace =
+                Workspace::from_restored(*id, source.name.clone(), source.subtitle.clone(), layout);
             workspace.category = source.category;
-            workspace.subtitle = source.subtitle.clone();
             workspace.description = source.description.clone();
             Ok(workspace)
         })

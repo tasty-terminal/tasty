@@ -16,12 +16,20 @@ pub enum TabSwitch {
 }
 
 /// A screen region with its own independent tab bar.
-#[derive(Default)]
 pub struct Pane {
     pub id: PaneId,
     pub tabs: Vec<Tab>,
     /// 이 pane이 보이는 탭과 보정 기준. 구조가 아닌 선택 칸이다([`crate::SelectionCell`]).
     tab_selection: crate::SelectionCell,
+    /// 이 노드의 노드 키. 값을 만들 때 한 번 받고 값과 함께 옮겨진다. 저장·비교·wire에 싣지 않는다.
+    key: crate::OwnedNodeKey,
+}
+
+/// An empty pane with id 0. It takes a new node key like every other new pane.
+impl Default for Pane {
+    fn default() -> Self {
+        Self::new(0, Vec::new())
+    }
 }
 
 impl Pane {
@@ -31,7 +39,13 @@ impl Pane {
             id,
             tabs,
             tab_selection: crate::SelectionCell::default(),
+            key: crate::OwnedNodeKey::allocate(),
         }
+    }
+
+    /// This pane's node key.
+    pub fn key(&self) -> crate::NodeKey {
+        self.key.get()
     }
 
     /// The selected tab cell. Readers resolve it against this pane's tabs.

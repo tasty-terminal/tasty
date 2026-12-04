@@ -52,6 +52,10 @@ pub const DIGEST_EXCLUDED: &[(&str, &str)] = &[
         "SurfaceLayout::Split.node_id.hint",
         "View selection, not structure",
     ),
+    ("Workspace.key", "process-local node key"),
+    ("Pane.key", "process-local node key"),
+    ("Tab.key", "process-local node key"),
+    ("SurfaceLeaf.key", "process-local node key"),
 ];
 
 /// CoreState와 가져온 journal 모델 사이의 알려진 불일치. 문서의 목록과 같다.

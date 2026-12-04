@@ -393,7 +393,7 @@ const JOURNAL_ONLY: &[&str] = &[
 ];
 
 /// 화면 쪽 노드 타입과 그 칸 이름(허용 목록). 파생값 셋(`committed_structure_revision`·`activation_generation`·
-/// `remote_row`), 원격 행 표시 투영 칸 넷(`Workspace`의 `name`·`subtitle`·`description`·`category`), 선택 칸 다섯이 들어 있다.
+/// `remote_row`), 원격 행 표시 투영 칸 넷(`Workspace`의 `name`·`subtitle`·`description`·`category`), 선택 칸 다섯, 노드 키 칸 넷이 들어 있다.
 const TREE_FIELDS: &[(&str, &str, &[&str])] = &[
     (
         "crates/tasty-core/src/tree/state.rs",
@@ -422,12 +422,13 @@ const TREE_FIELDS: &[(&str, &str, &[&str])] = &[
             "remote_row",
             "category",
             "pane_selection",
+            "key",
         ],
     ),
     (
         "crates/tasty-model/src/layout/pane.rs",
         "pub struct Pane {",
-        &["id", "tabs", "tab_selection"],
+        &["id", "tabs", "tab_selection", "key"],
     ),
     (
         "crates/tasty-model/src/layout/tab.rs",
@@ -438,6 +439,7 @@ const TREE_FIELDS: &[(&str, &str, &[&str])] = &[
             "explicit_name",
             "layout_opt",
             "surface_selection",
+            "key",
         ],
     ),
     (
@@ -453,7 +455,7 @@ const TREE_FIELDS: &[(&str, &str, &[&str])] = &[
     (
         "crates/tasty-model/src/layout/surface_leaf.rs",
         "pub struct SurfaceLeaf {",
-        &["descriptor", "object"],
+        &["descriptor", "object", "key"],
     ),
     (
         "crates/tasty-model/src/layout/surface_descriptor.rs",

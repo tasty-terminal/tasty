@@ -20,6 +20,8 @@ pub struct Tab {
     pub layout_opt: Option<SurfaceLayout>,
     /// 이 탭이 보이는 surface. 구조가 아닌 선택 칸이다([`crate::IdCell`]).
     surface_selection: crate::IdCell,
+    /// 이 노드의 노드 키. 값을 만들 때 한 번 받고 값과 함께 옮겨진다. 저장·비교·wire에 싣지 않는다.
+    key: crate::OwnedNodeKey,
 }
 
 impl Tab {
@@ -36,7 +38,13 @@ impl Tab {
             explicit_name,
             layout_opt,
             surface_selection: crate::IdCell::default(),
+            key: crate::OwnedNodeKey::allocate(),
         }
+    }
+
+    /// This tab's node key.
+    pub fn key(&self) -> crate::NodeKey {
+        self.key.get()
     }
 
     /// The selected surface cell. Readers resolve it against this tab's layout.

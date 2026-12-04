@@ -10,6 +10,8 @@ use crate::{Surface, SurfaceDescriptor};
 pub struct SurfaceLeaf {
     descriptor: SurfaceDescriptor,
     object: Option<Box<dyn Surface>>,
+    /// This leaf's node key. Moving the leaf moves the key; changing the descriptor leaves it alone.
+    key: crate::OwnedNodeKey,
 }
 
 impl SurfaceLeaf {
@@ -17,7 +19,13 @@ impl SurfaceLeaf {
         Self {
             descriptor,
             object: None,
+            key: crate::OwnedNodeKey::allocate(),
         }
+    }
+
+    /// This leaf's node key.
+    pub fn key(&self) -> crate::NodeKey {
+        self.key.get()
     }
 
     pub fn descriptor(&self) -> &SurfaceDescriptor {
