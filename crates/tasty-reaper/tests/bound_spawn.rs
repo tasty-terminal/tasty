@@ -3,7 +3,6 @@
 #![cfg(target_os = "linux")]
 
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// 호스트 역할로 실행할 때 자식 PID를 적을 파일 경로.
@@ -53,15 +52,12 @@ fn a_bound_child_ends_with_its_host() {
         act_as_host(&pid_file);
         return;
     }
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let pid_file = std::env::temp_dir().join(format!(
-        "tasty-reaper-bound-{}-{call}.pid",
-        std::process::id()
-    ));
-    if pid_file.exists() {
-        std::fs::remove_file(&pid_file).expect("clear a stale pid file");
-    }
+    // pid 파일과 호스트 출력은 시험이 끝나면(실패 포함) 함께 지워지는 폴더에 둔다.
+    let dir = tempfile::Builder::new()
+        .prefix("tasty-reaper-bound-")
+        .tempdir()
+        .expect("temp dir");
+    let pid_file = dir.path().join("host.pid");
     // 호스트의 stdout·stderr 는 파일로 모은다. 부모 시험의 출력에 호스트의 줄이 섞이지 않게 한다.
     let host_log = pid_file.with_extension("out");
     let out = std::fs::File::create(&host_log).expect("host log");
@@ -94,7 +90,6 @@ fn a_bound_child_ends_with_its_host() {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    std::fs::remove_file(&pid_file).expect("remove the pid file");
     assert!(
         alive(pid),
         "the bound child outlives the short spawning thread"
@@ -105,7 +100,6 @@ fn a_bound_child_ends_with_its_host() {
         .expect("kill");
     assert!(status.success());
     host.wait().expect("host exit");
-    std::fs::remove_file(&host_log).expect("remove the host log");
     let gone = wait_gone(pid);
     if !gone {
         // 시험이 실패해도 고아를 남기지 않는다.

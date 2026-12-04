@@ -245,14 +245,14 @@ mod tests {
     /// 가진 쪽에서 시험한다.
     type Watched = HashMap<u32, WatchEntry<ContentDigest>>;
 
-    fn probe_path(what: &str) -> std::path::PathBuf {
-        // 시계 해상도에 의존하지 않도록 파일명에 단조 증가 카운터를 넣는다.
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        std::env::temp_dir().join(format!(
-            "tasty-watch-{what}-{}-{:?}.md",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ))
+    /// 탐침 파일 경로와 그 파일을 담는 임시 폴더. 앞 값이 drop될 때(panic 포함) 폴더째 지워진다.
+    fn probe_path(what: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("tasty-watch-{what}-"))
+            .tempdir()
+            .unwrap();
+        let path = dir.path().join("probe.md");
+        (dir, path)
     }
 
     fn set_mtime(path: &std::path::Path, t: std::time::SystemTime) {
@@ -263,13 +263,12 @@ mod tests {
     #[test]
     fn apply_register_sets_and_clears_watch() {
         let mut watched: Watched = HashMap::new();
-        let path = probe_path("reg");
+        let (_probe_dir, path) = probe_path("reg");
         std::fs::write(&path, b"# hi").unwrap();
         apply_register(&mut watched, 1, Some(path.to_string_lossy().into_owned()));
         assert!(watched.contains_key(&1));
         apply_register(&mut watched, 1, None);
         assert!(!watched.contains_key(&1));
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     #[test]
@@ -285,7 +284,7 @@ mod tests {
     /// 안정적이도록 "수정" 대신 "삭제"로 변경을 유발한다.
     #[test]
     fn poll_changed_detects_deletion_once_then_quiesces() {
-        let path = probe_path("del");
+        let (_probe_dir, path) = probe_path("del");
         std::fs::write(&path, b"v1").unwrap();
         let mut watched: Watched = HashMap::new();
         apply_register(&mut watched, 9, Some(path.to_string_lossy().into_owned()));
@@ -306,19 +305,18 @@ mod tests {
     /// 변경이 없는 파일은 반복 검사해도 보고하지 않는다.
     #[test]
     fn poll_changed_is_quiet_when_nothing_changes() {
-        let path = probe_path("quiet");
+        let (_probe_dir, path) = probe_path("quiet");
         std::fs::write(&path, b"v1").unwrap();
         let mut watched: Watched = HashMap::new();
         apply_register(&mut watched, 1, Some(path.to_string_lossy().into_owned()));
         assert!(poll_changed(&mut watched).is_empty(), "1 회차");
         assert!(poll_changed(&mut watched).is_empty(), "2 회차");
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     /// 내용을 바꾼 뒤 mtime을 되돌려도 ContentDigest가 변경을 찾는지 확인한다.
     #[test]
     fn a_rewrite_with_the_same_mtime_is_still_seen() {
-        let path = probe_path("tie");
+        let (_probe_dir, path) = probe_path("tie");
         std::fs::write(&path, b"v1").unwrap();
         let stamp = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
         set_mtime(&path, stamp);
@@ -343,7 +341,6 @@ mod tests {
             poll_changed(&mut watched).is_empty(),
             "같은 내용을 다시 보면 조용해야 한다"
         );
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     // StatGatedDigest: 파일 시각을 직접 설정해 추가 확인 기간의 안팎을 검사한다.
@@ -374,20 +371,19 @@ mod tests {
     /// 변경이 없으면 보고하지 않는다.
     #[test]
     fn stat_gated_is_quiet_when_nothing_changes() {
-        let path = probe_path("sg-quiet");
+        let (_probe_dir, path) = probe_path("sg-quiet");
         std::fs::write(&path, b"v1").unwrap();
         set_mtime(&path, stale_stamp());
         let p = path.to_string_lossy().into_owned();
         let mut probe = StatGatedDigest::baseline(&p);
         assert!(!probe.changed(&p), "1 회차");
         assert!(!probe.changed(&p), "2 회차");
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     /// 내용이 같고 mtime만 바뀌면 다시 읽기를 요청하지 않는다.
     #[test]
     fn a_touch_that_keeps_the_content_is_not_a_change() {
-        let path = probe_path("sg-touch");
+        let (_probe_dir, path) = probe_path("sg-touch");
         std::fs::write(&path, b"same bytes").unwrap();
         set_mtime(&path, stale_stamp());
         let p = path.to_string_lossy().into_owned();
@@ -399,13 +395,12 @@ mod tests {
             !probe.changed(&p),
             "시계가 움직여도 내용이 같으면 리로드하지 않는다"
         );
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     /// 내용이 진짜 바뀌면 잡는다(게이트가 열리는 평범한 경로).
     #[test]
     fn a_real_edit_is_seen() {
-        let path = probe_path("sg-edit");
+        let (_probe_dir, path) = probe_path("sg-edit");
         std::fs::write(&path, b"v1").unwrap();
         set_mtime(&path, stale_stamp());
         let p = path.to_string_lossy().into_owned();
@@ -414,13 +409,12 @@ mod tests {
         std::fs::write(&path, b"v2 which is longer").unwrap();
         assert!(probe.changed(&p), "내용이 바뀌었으면 잡아야 한다");
         assert!(!probe.changed(&p), "같은 내용을 다시 보면 조용해야 한다");
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     /// 추가 확인 기간에는 길이와 mtime이 같은 내용 변경도 찾는지 확인한다.
     #[test]
     fn a_second_write_in_the_same_tick_is_caught_while_the_window_is_open() {
-        let path = probe_path("sg-tick");
+        let (_probe_dir, path) = probe_path("sg-tick");
         std::fs::write(&path, b"aaaa").unwrap();
         // 최근 mtime을 주어 baseline에서 추가 내용 검사를 예약한다.
         let p = path.to_string_lossy().into_owned();
@@ -442,13 +436,12 @@ mod tests {
             probe.changed(&p),
             "길이와 mtime이 같아도 추가 확인 기간에는 내용 변경을 찾아야 한다"
         );
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     /// 추가 확인 기간 밖에서는 길이와 mtime이 같은 내용 변경을 놓치는 한계를 확인한다.
     #[test]
     fn the_same_write_is_missed_once_the_window_has_shut() {
-        let path = probe_path("sg-shut");
+        let (_probe_dir, path) = probe_path("sg-shut");
         std::fs::write(&path, b"aaaa").unwrap();
         set_mtime(&path, stale_stamp()); // 추가 내용 검사 기간 밖.
         let p = path.to_string_lossy().into_owned();
@@ -460,13 +453,12 @@ mod tests {
             !probe.changed(&p),
             "추가 확인 기간 밖에서는 길이와 mtime이 같은 변경을 놓친다"
         );
-        let _ = std::fs::remove_file(&path); // best-effort 정리 — 실패 무시.
     }
 
     /// 삭제도 변경이고, 지속되는 동안은 반복 emit 하지 않는다.
     #[test]
     fn stat_gated_detects_deletion_once_then_quiesces() {
-        let path = probe_path("sg-del");
+        let (_probe_dir, path) = probe_path("sg-del");
         std::fs::write(&path, b"v1").unwrap();
         set_mtime(&path, stale_stamp());
         let p = path.to_string_lossy().into_owned();

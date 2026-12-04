@@ -281,8 +281,12 @@ mod tests {
 
     #[test]
     fn materialize_inline_writes_file_and_rejects_bad_name() {
-        let dir = std::env::temp_dir().join(format!("tasty-pk-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir); // 테스트 정리 — 디렉토리 부재 에러는 정상, 무시.
+        // 시험이 끝나면(실패 포함) owned가 지운다. dir은 아직 없는 하위 경로다.
+        let owned = tempfile::Builder::new()
+            .prefix("tasty-pk-test-")
+            .tempdir()
+            .unwrap();
+        let dir = owned.path().join("pk");
         let path = materialize_inline_in(&dir, "tok", "s3cr3t").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "s3cr3t");
         #[cfg(unix)]
@@ -292,7 +296,6 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
         assert!(materialize_inline_in(&dir, "../escape", "x").is_err());
-        let _ = fs::remove_dir_all(&dir); // 테스트 정리 — 디렉토리 부재 에러는 정상, 무시.
     }
 
     #[cfg(unix)]
@@ -362,8 +365,12 @@ mod tests {
 
     #[test]
     fn remove_managed_deletes_file() {
-        let dir = std::env::temp_dir().join(format!("tasty-pk-rm-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir); // 테스트 정리 — 디렉토리 부재 에러는 정상, 무시.
+        // 시험이 끝나면(실패 포함) owned가 지운다. dir은 아직 없는 하위 경로다.
+        let owned = tempfile::Builder::new()
+            .prefix("tasty-pk-rm-")
+            .tempdir()
+            .unwrap();
+        let dir = owned.path().join("pk");
         let path = materialize_inline_in(&dir, "tok", "x").unwrap();
         let mut pk = Passkeys::default();
         pk.upsert(Passkey {
@@ -375,14 +382,17 @@ mod tests {
         assert!(pk.remove("tok"));
         assert!(!path.exists()); // 관리 파일 삭제됨
         assert!(!pk.remove("tok")); // 이미 없음
-        let _ = fs::remove_dir_all(&dir); // 테스트 정리 — 디렉토리 부재 에러는 정상, 무시.
     }
 
     #[test]
     fn remove_path_kind_keeps_file() {
         // path kind 는 사용자 소유라 파일을 지우지 않는다.
-        let dir = std::env::temp_dir().join(format!("tasty-pk-keep-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir); // 테스트 정리 — 디렉토리 부재 에러는 정상, 무시.
+        // 시험이 끝나면(실패 포함) owned가 지운다. dir은 아직 없는 하위 경로다.
+        let owned = tempfile::Builder::new()
+            .prefix("tasty-pk-keep-")
+            .tempdir()
+            .unwrap();
+        let dir = owned.path().join("pk");
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("user-key");
         fs::write(&file, "owned").unwrap();
@@ -394,6 +404,5 @@ mod tests {
         });
         assert!(pk.remove("ref"));
         assert!(file.exists()); // 참조 해제했을 뿐 파일 보존
-        let _ = fs::remove_dir_all(&dir); // 테스트 정리 — 디렉토리 부재 에러는 정상, 무시.
     }
 }

@@ -1175,17 +1175,14 @@ mod tests {
         assert_eq!(current_language(), "en");
     }
 
-    /// 테스트 전용 임시 디렉토리 (프로세스 id + 단조 카운터로 유일).
-    fn temp_dir(tag: &str) -> PathBuf {
-        // 시각 해상도에 의존하지 않도록 PID와 단조 카운터로 임시 경로를 구분한다.
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "tasty-i18n-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// 테스트 전용 임시 디렉토리. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+    fn temp_dir(tag: &str) -> (tempfile::TempDir, PathBuf) {
+        let owned = tempfile::Builder::new()
+            .prefix(&format!("tasty-i18n-{tag}-"))
+            .tempdir()
+            .unwrap();
+        let dir = owned.path().to_path_buf();
+        (owned, dir)
     }
 
     fn write(path: PathBuf, content: &str) {
@@ -1198,8 +1195,8 @@ mod tests {
     const YY_PACK_NO_FONT: &str = "[meta]\nname = \"Yy\"\n\n[button]\nok = \"YY\"\n";
     const BAD_PACK: &str = "[font\nbuiltin = true\n";
 
-    fn scenario_dir() -> PathBuf {
-        let dir = temp_dir("scenario");
+    fn scenario_dir() -> (tempfile::TempDir, PathBuf) {
+        let (owned, dir) = temp_dir("scenario");
         write(dir.join("xx").join("pack.toml"), XX_PACK);
         write(dir.join("yy").join("pack.toml"), YY_PACK_NO_FONT);
         write(
@@ -1208,12 +1205,12 @@ mod tests {
         );
         write(dir.join("zz.toml"), "[button]\nok = \"ZZ\"\n");
         write(dir.join("bad").join("pack.toml"), BAD_PACK);
-        dir
+        (owned, dir)
     }
 
     #[test]
     fn scan_lists_builtins_overrides_and_valid_packs_only() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let list = scan_languages(Some(&dir));
         let codes: Vec<&str> = list.iter().map(|l| l.code.as_str()).collect();
         let expected: Vec<&str> = BUILTIN_CODES.iter().copied().chain(["xx"]).collect();
@@ -1236,8 +1233,6 @@ mod tests {
         assert_eq!(xx.label(), "Xx Lang");
         assert_eq!(xx.font, Some(FontDecl::Builtin));
         assert_eq!(xx.path.as_deref(), Some(pack_path(&dir, "xx").as_path()));
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1253,7 +1248,7 @@ mod tests {
 
     #[test]
     fn toast_reason_is_a_single_short_line() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let (_, report) = Translations::load_from("bad", Some(&dir));
         let LoadOutcome::PackInvalid { error, .. } = &report.outcome else {
             panic!("expected PackInvalid, got {:?}", report.outcome);
@@ -1263,7 +1258,6 @@ mod tests {
         assert!(!summary.contains('\n'), "{summary}");
         assert!(summary.chars().count() <= 61, "{summary}");
         assert!(summary.starts_with("invalid TOML:"), "{summary}");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1347,7 +1341,7 @@ mod tests {
 
     #[test]
     fn scan_pack_without_meta_name_labels_by_code() {
-        let dir = temp_dir("nometa");
+        let (_owned, dir) = temp_dir("nometa");
         write(
             dir.join("qq").join("pack.toml"),
             "[font]\nfamily = \"Noto Sans\"\n\n[button]\nok = \"Q\"\n",
@@ -1363,12 +1357,11 @@ mod tests {
             list.iter().find(|l| l.code == "ko").unwrap().source,
             LanguageSource::Builtin
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn load_pack_accepts_every_font_shape_and_rejects_the_rest() {
-        let dir = temp_dir("font");
+        let (_owned, dir) = temp_dir("font");
         let cases: &[(&str, Result<FontDecl, PackError>)] = &[
             ("[font]\nbuiltin = true\n", Ok(FontDecl::Builtin)),
             (
@@ -1427,12 +1420,11 @@ mod tests {
             load_pack(&dir.join("bad").join("pack.toml"), "bad"),
             Err(PackError::Parse(_))
         ));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn load_from_pack_overlays_strings_on_english_base() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let (tr, report) = Translations::load_from("xx", Some(&dir));
         assert_eq!(tr.get("button.ok"), "OKAY-XX");
         assert_eq!(tr.get("app.name"), "Tasty");
@@ -1450,13 +1442,12 @@ mod tests {
             }
         );
         assert_eq!(report.user_warning(), None);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 팩과 내장 override 모두 빈 값을 버리되 각각 영어·내장 언어로 돌아가는지 대조한다.
     #[test]
     fn a_blank_value_means_the_same_thing_in_a_pack_and_in_an_override() {
-        let dir = temp_dir("blank-symmetry");
+        let (_owned, dir) = temp_dir("blank-symmetry");
         let body = "[button]\nok = \"OK-EDIT\"\ncancel = \"\"\nsave = \"   \"\n";
         write(
             pack_path(&dir, "bl"),
@@ -1488,7 +1479,6 @@ mod tests {
         assert_eq!(pack_tr.get("button.cancel"), "Cancel");
         assert_eq!(ovr_tr.get("button.cancel"), "취소");
         assert_eq!(ovr_tr.get("button.save"), "저장");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// Unicode White_Space는 제거하고 U+200B/U+2060은 유지한다.
@@ -1507,7 +1497,7 @@ mod tests {
 
     #[test]
     fn blank_pack_values_fall_back_to_english_instead_of_showing_empty() {
-        let dir = temp_dir("blank");
+        let (_owned, dir) = temp_dir("blank");
         write(
             pack_path(&dir, "bl"),
             "[font]\nbuiltin = true\n\n[button]\nok = \"OK-BL\"\ncancel = \"\"\nsave = \"   \"\n",
@@ -1525,12 +1515,11 @@ mod tests {
         assert_eq!(tr.get("button.cancel"), "Cancel");
         assert_eq!(tr.get("button.save"), "Save");
         assert!(!report.fell_back());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn load_from_missing_pack_falls_back_to_english_and_reports() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let (tr, report) = Translations::load_from("zz", Some(&dir));
         assert_eq!(tr.language, "en");
         assert_eq!(tr.get("app.name"), "Tasty");
@@ -1556,14 +1545,13 @@ mod tests {
         let (tr, report) = Translations::load_from("nn", None);
         assert_eq!(tr.language, "en");
         assert!(matches!(report.outcome, LoadOutcome::PackMissing { .. }));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 내장 간체 코드는 `zh-Hans` 하나다. 다른 중국어 표기는 별칭으로 받지 않고 다른 미설치 코드처럼
     /// 영어로 돌아가며 경고를 낸다. 요청한 값은 보고에 그대로 남는다.
     #[test]
     fn chinese_codes_other_than_zh_hans_are_not_aliases() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let (tr, report) = Translations::load_from("zh-Hans", Some(&dir));
         assert_eq!(tr.language, "zh-Hans");
         assert_eq!(report.outcome, LoadOutcome::Builtin);
@@ -1582,12 +1570,11 @@ mod tests {
             );
             assert!(report.user_warning().is_some(), "{code}");
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn load_from_invalid_pack_falls_back_to_english_and_reports_reason() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let (tr, report) = Translations::load_from("yy", Some(&dir));
         assert_eq!(tr.language, "en");
         assert_eq!(tr.get("button.ok"), "OK");
@@ -1609,12 +1596,11 @@ mod tests {
                 ..
             }
         ));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn load_from_builtin_uses_single_file_override_only() {
-        let dir = scenario_dir();
+        let (_owned, dir) = scenario_dir();
         let (tr, report) = Translations::load_from("ko", Some(&dir));
         assert_eq!(tr.language, "ko");
         assert_eq!(tr.get("button.ok"), "확인!");
@@ -1637,7 +1623,6 @@ mod tests {
         let (tr, report) = Translations::load_from("en", Some(&dir));
         assert_eq!(tr.get("button.ok"), "OK");
         assert_eq!(report.outcome, LoadOutcome::Builtin);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1772,7 +1757,7 @@ mod tests {
 
     #[test]
     fn register_namespace_from_lang_dir() {
-        let tmp = temp_dir("ns");
+        let (_owned, tmp) = temp_dir("ns");
         std::fs::write(
             tmp.join("en.toml"),
             "[plugin.x]\ntitle = \"Refresh\"\nbody = \"OnlyEn\"\n",
@@ -1789,14 +1774,12 @@ mod tests {
         tr.register_namespace("com.example.x", &tmp);
         assert_eq!(tr.get("plugin.x.title"), "새로고침");
         assert_eq!(tr.get("plugin.x.body"), "OnlyEn");
-
-        std::fs::remove_dir_all(&tmp).ok();
     }
 
     /// 플러그인의 빈 번역도 영어 기본값을 유지한다.
     #[test]
     fn blank_namespace_values_fall_back_to_the_plugin_english_string() {
-        let tmp = temp_dir("ns-blank");
+        let (_owned, tmp) = temp_dir("ns-blank");
         std::fs::write(
             tmp.join("en.toml"),
             "[plugin.x]\ntitle = \"Refresh\"\nbody = \"Reload the view\"\n",
@@ -1822,14 +1805,12 @@ mod tests {
             "Reload the view",
             "빈 값이 영어를 덮으면 화면에 라벨 없는 자리가 남는다"
         );
-
-        std::fs::remove_dir_all(&tmp).ok();
     }
 
     /// 의도적으로 빈 문자를 나타내는 U+2060은 플러그인 번역에서도 유지한다.
     #[test]
     fn zero_width_namespace_values_survive_the_blank_rule() {
-        let tmp = temp_dir("ns-zw");
+        let (_owned, tmp) = temp_dir("ns-zw");
         std::fs::write(tmp.join("en.toml"), "[plugin.x]\nsuffix = \"EN\"\n").unwrap();
         std::fs::write(tmp.join("ko.toml"), "[plugin.x]\nsuffix = \"\u{2060}\"\n").unwrap();
 
@@ -1842,8 +1823,6 @@ mod tests {
         tr.register_namespace("com.example.x", &tmp);
 
         assert_eq!(tr.get("plugin.x.suffix"), "\u{2060}");
-
-        std::fs::remove_dir_all(&tmp).ok();
     }
 }
 
@@ -1851,16 +1830,14 @@ mod tests {
 mod pack_size_and_discovery_tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        // 시각 해상도에 의존하지 않도록 PID와 단조 카운터로 임시 경로를 구분한다.
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "tasty-i18n-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// 테스트 전용 임시 디렉토리. 앞 값이 drop될 때(단언 실패·panic 포함) 지워진다.
+    fn temp_dir(tag: &str) -> (tempfile::TempDir, PathBuf) {
+        let owned = tempfile::Builder::new()
+            .prefix(&format!("tasty-i18n-{tag}-"))
+            .tempdir()
+            .unwrap();
+        let dir = owned.path().to_path_buf();
+        (owned, dir)
     }
 
     fn write(path: PathBuf, content: &str) {
@@ -1883,7 +1860,7 @@ mod pack_size_and_discovery_tests {
 
     #[test]
     fn a_pack_over_the_limit_is_rejected_before_it_is_parsed() {
-        let dir = temp_dir("toobig");
+        let (_owned, dir) = temp_dir("toobig");
         let path = dir.join("big").join("pack.toml");
         write(path.clone(), &pack_of_size(MAX_PACK_BYTES as usize + 4096));
 
@@ -1898,12 +1875,11 @@ mod pack_size_and_discovery_tests {
             load_pack_head(&path),
             Err(PackError::TooLarge { .. })
         ));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn an_oversized_pack_does_not_appear_in_the_language_list() {
-        let dir = temp_dir("toobig-scan");
+        let (_owned, dir) = temp_dir("toobig-scan");
         write(
             dir.join("big").join("pack.toml"),
             &pack_of_size(MAX_PACK_BYTES as usize + 4096),
@@ -1921,12 +1897,11 @@ mod pack_size_and_discovery_tests {
             !codes.contains(&"big".to_string()),
             "상한 초과 팩이 목록에 올랐다: {codes:?}"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn selecting_an_oversized_pack_falls_back_to_english_without_touching_the_setting() {
-        let dir = temp_dir("toobig-load");
+        let (_owned, dir) = temp_dir("toobig-load");
         write(
             dir.join("big").join("pack.toml"),
             &pack_of_size(MAX_PACK_BYTES as usize + 4096),
@@ -1945,12 +1920,11 @@ mod pack_size_and_discovery_tests {
             }
         ));
         assert!(report.user_warning().is_some());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn a_pack_just_under_the_limit_still_loads() {
-        let dir = temp_dir("justunder");
+        let (_owned, dir) = temp_dir("justunder");
         let path = dir.join("ok").join("pack.toml");
         write(
             path.clone(),
@@ -1960,12 +1934,11 @@ mod pack_size_and_discovery_tests {
         assert_eq!(pack.font, FontDecl::Builtin);
         assert_eq!(pack.display_name.as_deref(), Some("Big"));
         assert!(!pack.strings.is_empty());
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn the_builtin_override_file_is_capped_too() {
-        let dir = temp_dir("override-big");
+        let (_owned, dir) = temp_dir("override-big");
         write(
             dir.join("ko.toml"),
             &pack_of_size(MAX_PACK_BYTES as usize + 4096),
@@ -1981,13 +1954,12 @@ mod pack_size_and_discovery_tests {
         );
         let (tr, _) = Translations::load_from("ko", Some(&dir));
         assert_eq!(tr.language, "ko");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 같은 입력의 발견/로드 판정을 대조한다.
     #[test]
     fn the_discovery_path_accepts_and_rejects_exactly_what_the_load_path_does() {
-        let dir = temp_dir("parity");
+        let (_owned, dir) = temp_dir("parity");
         let cases: &[(&str, &str)] = &[
             (
                 "good",
@@ -2013,13 +1985,12 @@ mod pack_size_and_discovery_tests {
                 assert_eq!(full.display_name, head.display_name);
             }
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 실행 시간 대신 호출 횟수로 발견 과정에서 문자열을 펼치지 않는지 확인한다.
     #[test]
     fn discovery_never_flattens_the_string_table() {
-        let dir = temp_dir("cost");
+        let (_owned, dir) = temp_dir("cost");
         for code in ["aa", "bb", "cc"] {
             write(dir.join(code).join("pack.toml"), &pack_of_size(256 * 1024));
         }
@@ -2044,7 +2015,5 @@ mod pack_size_and_discovery_tests {
         flatten_probe::reset();
         load_pack_head(&dir.join("aa").join("pack.toml")).unwrap();
         assert_eq!(flatten_probe::count(), 0);
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

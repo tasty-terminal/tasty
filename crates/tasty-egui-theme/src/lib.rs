@@ -804,18 +804,14 @@ mod system_cjk_tests {
 #[cfg(test)]
 mod locale_font_tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn validated_bytes_are_appended_without_reordering_existing_fonts() {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let valid_dir = std::env::temp_dir().join(format!(
-            "tasty-locale-font-valid-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&valid_dir).unwrap();
-        let path = valid_dir.join("valid.ttf");
+        let valid_dir = tempfile::Builder::new()
+            .prefix("tasty-locale-font-valid-")
+            .tempdir()
+            .unwrap();
+        let path = valid_dir.path().join("valid.ttf");
         let bytes = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
         std::fs::write(&path, bytes).unwrap();
         let mut fonts = egui::FontDefinitions::default();
@@ -828,7 +824,6 @@ mod locale_font_tests {
             expected.push(LOCALE_FONT_KEY.to_owned());
             assert_eq!(fonts.families[&family], expected);
         }
-        std::fs::remove_dir_all(valid_dir).unwrap();
     }
 
     /// 같은 글꼴 둘을 묶음 파일로 만든다. 표의 위치는 파일 처음부터 세므로 뒤쪽 글꼴은 옮긴다.
@@ -891,14 +886,15 @@ mod locale_font_tests {
 
     #[test]
     fn non_font_bytes_are_a_parse_error_not_a_panic() {
-        let dir = std::env::temp_dir().join(format!("tasty-locale-font-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("garbage.ttf");
+        let dir = tempfile::Builder::new()
+            .prefix("tasty-locale-font-")
+            .tempdir()
+            .unwrap();
+        let path = dir.path().join("garbage.ttf");
         std::fs::write(&path, b"not a font at all").unwrap();
         let mut fonts = egui::FontDefinitions::default();
         let err = install_locale_font_fallback(&mut fonts, &path, 0);
         assert!(matches!(err, Err(LocaleFontError::Parse)));
         assert!(!fonts.font_data.contains_key(LOCALE_FONT_KEY));
-        let _ = std::fs::remove_file(&path);
     }
 }

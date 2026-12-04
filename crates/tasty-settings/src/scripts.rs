@@ -198,12 +198,13 @@ mod tests {
 
     #[test]
     fn hash_file_reads_content() {
-        let dir = std::env::temp_dir().join(format!("tasty-script-hash-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).ok();
-        let path = dir.join("s.lua");
+        let dir = tempfile::Builder::new()
+            .prefix("tasty-script-hash-")
+            .tempdir()
+            .unwrap();
+        let path = dir.path().join("s.lua");
         std::fs::write(&path, b"abc").unwrap();
         assert_eq!(hash_file(&path).unwrap(), hash_bytes(b"abc"));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

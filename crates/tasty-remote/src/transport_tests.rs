@@ -924,7 +924,16 @@ fn a_target_mismatch_is_a_permanent_failure() {
         "tasty-remote-target-mismatch-{}",
         std::process::id()
     ));
+    /// 단언이 실패하거나 panic해도 폴더를 지운다.
+    struct RemoveOnDrop<'a>(&'a std::path::Path);
+    impl Drop for RemoveOnDrop<'_> {
+        fn drop(&mut self) {
+            // 실패가 원래 시험 결과를 가리지 않게 한다.
+            std::fs::remove_dir_all(self.0).ok();
+        }
+    }
     std::fs::create_dir_all(&dir).unwrap();
+    let _remove = RemoveOnDrop(&dir);
     let record = dir.join("record");
     let script = dir.join("ssh.sh");
     let line = tasty_ipc::connection_record::ConnectionRecord {
@@ -968,10 +977,6 @@ fn a_target_mismatch_is_a_permanent_failure() {
     let error = tasty_ssh::connect_attach(&route, &tasty_ipc::remote_link::AttemptCancel::new())
         .map(drop)
         .expect_err("the targets differ");
-    for path in [&record, &script] {
-        std::fs::remove_file(path).unwrap();
-    }
-    std::fs::remove_dir(&dir).unwrap();
     assert!(
         matches!(
             error.downcast_ref::<tasty_ipc::remote_link::ConnectError>(),

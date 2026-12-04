@@ -507,15 +507,23 @@ mod macos_channel_tests {
         let reserved = CHANNEL_DIR_NEXT.fetch_add(1, Ordering::Relaxed);
         let taken = channel_dir_name(reserved);
         let created = std::fs::create_dir(&taken);
+        /// 이 시험이 만든 폴더를 끝에서(`channel()`이 panic해도) 지운다. 이름은 제품 함수가 정해 tempfile을 쓸 수 없다.
+        struct RemoveTaken<'a>(&'a std::path::Path, bool);
+        impl Drop for RemoveTaken<'_> {
+            fn drop(&mut self) {
+                if self.1
+                    && let Err(e) = std::fs::remove_dir(self.0)
+                {
+                    tracing::warn!("remove test dir {}: {e}", self.0.display());
+                }
+            }
+        }
+        let remove_taken = RemoveTaken(&taken, created.is_ok());
         CHANNEL_DIR_FIRST.set(Some(reserved));
         let made = channel();
         let first_used = CHANNEL_DIR_FIRST.take().is_none();
         let left = taken.is_dir();
-        if created.is_ok()
-            && let Err(e) = std::fs::remove_dir(&taken)
-        {
-            tracing::warn!("remove test dir {}: {e}", taken.display());
-        }
+        drop(remove_taken);
         assert!(
             created.is_ok(),
             "could not take {}: {created:?}",

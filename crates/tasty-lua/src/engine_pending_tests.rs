@@ -198,6 +198,15 @@ fn a_finalizer_at_vm_close_cannot_read_the_tree() {
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
+    /// 단언이 실패하거나 panic해도 finalizer가 쓴 파일을 지운다.
+    struct RemoveOnDrop<'a>(&'a std::path::Path);
+    impl Drop for RemoveOnDrop<'_> {
+        fn drop(&mut self) {
+            // 없으면(finalizer가 쓰지 않았으면) 지울 것이 없다. 실패가 원래 결과를 가리지 않게 한다.
+            std::fs::remove_file(self.0).ok();
+        }
+    }
+    let _remove = RemoveOnDrop(&path);
     let engine = LuaEngine::new().expect("init");
     engine
         .eval(&format!(
@@ -212,6 +221,5 @@ fn a_finalizer_at_vm_close_cannot_read_the_tree() {
     wait_settled(&engine);
     drop(engine);
     let written = std::fs::read_to_string(&path).expect("finalizer wrote");
-    std::fs::remove_file(&path).unwrap();
     assert_eq!(written, "false");
 }

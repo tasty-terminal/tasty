@@ -826,6 +826,23 @@ mod tests {
     struct FakeRemote {
         ssh: std::path::PathBuf,
         log: std::path::PathBuf,
+        /// 스크립트와 로그를 담는 폴더. 스크립트를 쓰기 전에 소유해 쓰기가 실패해도 지운다.
+        _dir: OwnedDir,
+    }
+
+    /// Drop에서 폴더를 지운다(panic 되감기 포함).
+    #[cfg(unix)]
+    struct OwnedDir(std::path::PathBuf);
+
+    #[cfg(unix)]
+    impl Drop for OwnedDir {
+        fn drop(&mut self) {
+            if let Err(e) = std::fs::remove_dir_all(&self.0)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("fake remote cleanup failed: {e}");
+            }
+        }
     }
 
     /// 원격 명령 하나의 응답: 종료 코드와 stdout.
@@ -840,10 +857,13 @@ mod tests {
             use std::sync::atomic::AtomicUsize;
             static SEQ: AtomicUsize = AtomicUsize::new(0);
             let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let base = std::env::temp_dir().join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "tasty-ssh-remote-{}-{seq}-{name}",
                 std::process::id()
             ));
+            std::fs::create_dir_all(&root).expect("fake remote folder");
+            let dir = OwnedDir(root);
+            let base = dir.0.join("ssh");
             let log = base.with_extension("log");
             let arm = |pattern: &str, Reply(rc, out): Reply| {
                 format!("  {pattern}) printf '%s' '{out}'; exit {rc};;\n")
@@ -862,7 +882,11 @@ mod tests {
                 log = log.display(),
             );
             crate::write_test_script(&base, &script);
-            Self { ssh: base, log }
+            Self {
+                ssh: base,
+                log,
+                _dir: dir,
+            }
         }
 
         fn discover(&self, mode: PortMode, port_file: Option<&str>) -> Result<RemoteEndpoint> {
@@ -883,19 +907,6 @@ mod tests {
                 .lines()
                 .map(str::to_string)
                 .collect()
-        }
-    }
-
-    #[cfg(unix)]
-    impl Drop for FakeRemote {
-        fn drop(&mut self) {
-            for path in [&self.ssh, &self.log] {
-                if let Err(e) = std::fs::remove_file(path)
-                    && e.kind() != std::io::ErrorKind::NotFound
-                {
-                    tracing::warn!("fake remote cleanup failed: {e}");
-                }
-            }
         }
     }
 
