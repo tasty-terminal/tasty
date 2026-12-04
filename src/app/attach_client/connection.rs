@@ -122,157 +122,163 @@ impl App {
         target: &pending::PendingMirrorInstall,
         prepared: PreparedConnection,
     ) -> anyhow::Result<u32> {
-        let PreparedConnection {
-            port,
-            remote_workspace: workspace,
-            client_id,
-            name,
-            surfaces,
-            tree,
-            resize_acks,
-            transport,
-        } = prepared;
-        let transport = tasty_remote::client_session::InstallGuard::new(transport);
-        let frame_tx = transport.transport().frame_tx.clone();
-        let local_ws_id;
-        let remote_to_local: HashMap<u32, u32>;
-        let markdown_locals: HashSet<u32>;
-        let html_locals: HashSet<u32>;
-        let mut structure_ids = MirrorStructureIds::default();
-        {
-            let Some(window) = target.window else {
-                anyhow::bail!("mirror View was retired");
-            };
-            let Some((main, mut engine)) = engines_mut!(self).window_pair(window) else {
-                anyhow::bail!("no focused window to host mirror workspace");
-            };
-            let ids = lease_mirror_ids(
-                &engine.runtime.ids,
-                &engine.runtime.waker,
-                &tree,
-                surfaces.len(),
-                true,
-            )?;
-
-            // 세션은 아래에서 workspace를 넣은 뒤 생기므로 빈 매핑으로 연다. 실패하면 지역 매핑이 버려지므로
-            // 마무리는 빈 매핑으로 나눈다.
-            let mut objects = MirrorObjects::open(&engine, &HashMap::new());
-            // 짓는 동안의 선택은 작업판에 쓰고, 성공·실패 모두 마무리 뒤 트리에 저장한다.
-            let mut scratch = SelectionScratch::load(&engine.workspaces());
-            let installed = (|| -> anyhow::Result<_> {
-                let mut mapping = merge_survivor_mapping(
-                    &HashMap::new(),
-                    &surfaces,
-                    &ids,
-                    &frame_tx,
-                    &mut objects,
-                    &mut engine,
-                )?;
-                let markdown_locals = mapping.markdown_ids();
-                let html_locals = mapping.html.clone();
-                let remote_to_local = std::mem::take(&mut mapping.remote_to_local);
-
-                // 저장된 원격 행에 처음 붙으면 그 행 자리에 내용을 넣는다. 아니면 새 행을 만든다.
-                let local_ws_id = match target.row {
-                    Some(row) => row,
-                    None => ids.next_workspace()?,
-                };
-                let mut ws = build_mirror_workspace(
-                    &mut structure_ids,
-                    &mut scratch,
-                    local_ws_id,
-                    &name,
-                    &tree,
-                    &ids,
-                    &remote_to_local,
-                    &mapping.terminals,
-                    &mapping.mesh,
-                    &mapping.explorer,
-                    &mut mapping.markdown,
-                )?;
-                if target.row.is_some() && !engine.has_workspace(local_ws_id) {
-                    anyhow::bail!("saved remote row {local_ws_id} is gone");
-                }
-                install_mirror_fallbacks(&ws, &mut objects, &mut engine);
-                ws.mirror = true;
-                if target.row.is_some() {
-                    // 행의 이름·카테고리·연결 대상은 replace가 남긴다.
-                    objects.place(&mut engine, &mut ws);
-                    match engine.replace_mirror_workspace(ws) {
-                        Ok(rest) => objects.absorb(rest),
-                        Err(ws) => {
-                            objects.reclaim(ws);
-                            anyhow::bail!("saved remote row {local_ws_id} is gone");
-                        }
-                    }
-                } else {
-                    // 사용자가 원격 연결 팝업에서 붙인 workspace만 저장된 원격 행이 된다.
-                    if target.user
-                        && let Some(profile) = &target.profile
-                    {
-                        ws.remote_row = Some(crate::model::RemoteBinding {
-                            profile: profile.clone(),
-                            remote_workspace: workspace,
-                        });
-                    }
-                    objects.place(&mut engine, &mut ws);
-                    engine.push_mirror_workspace(ws);
-                }
-                Ok((local_ws_id, remote_to_local, markdown_locals, html_locals))
-            })();
-            let failed = HashMap::new();
-            let mapped = installed
-                .as_ref()
-                .map_or(&failed, |(_, mapping, _, _)| mapping);
-            objects.finish(&mut engine, mapped);
-            main.state.navigation.store(&engine.workspaces(), scratch);
-            (local_ws_id, remote_to_local, markdown_locals, html_locals) = installed?;
-            main.state.reconcile_presentation(engine.core);
-            main.mark_dirty();
-        }
-
-        self.remote.sessions.push(AttachClientSession {
-            transport: transport.into_installed(),
-            state: ClientSessionState {
-                structure_ids,
-                local_workspace: local_ws_id,
-                remote_to_local,
-                phase: SessionState::Connected,
-                client_id,
+        let previous = self.popup_layout_before_mirror(Some(target.engine));
+        let install = || -> anyhow::Result<_> {
+            let PreparedConnection {
+                port,
                 remote_workspace: workspace,
-                bulk_port: port,
-                saved_row: (target.row.is_some() || (target.user && target.profile.is_some()))
-                    .then_some(local_ws_id),
-                op_seq: 0,
-                pending_op_focus: HashMap::new(),
-                agent_requests: Default::default(),
-                next_delta_focus: None,
-                resize_sync: ResizeSync::for_connection(resize_acks),
-                markdown_requests: Default::default(),
-                remote_label: format!("127.0.0.1:{port}"),
-                notification_sounds: 0,
-                profile: target.profile.clone(),
-                pending_list_dir_consumers: HashMap::new(),
-                git_query_requesters: HashMap::new(),
-                capture_uploads: HashMap::new(),
-                markdown_locals,
-                html_locals,
-                resync_pending: None,
-                resync_awaiting_window: false,
-                workspace_close: Default::default(),
-                observed_end: None,
-                stop_after_events: None,
-            },
-        });
-        tracing::info!(
-            "gui attach: mirror workspace {local_ws_id} from 127.0.0.1:{port} (remote ws {workspace})"
-        );
-        self.probe_remote_home(local_ws_id);
-        if target.row.is_none() && target.user && target.profile.is_some() {
-            self.journal
-                .admit_remote_row(target.engine, local_ws_id, false);
-        }
-        Ok(local_ws_id)
+                client_id,
+                name,
+                surfaces,
+                tree,
+                resize_acks,
+                transport,
+            } = prepared;
+            let transport = tasty_remote::client_session::InstallGuard::new(transport);
+            let frame_tx = transport.transport().frame_tx.clone();
+            let local_ws_id;
+            let remote_to_local: HashMap<u32, u32>;
+            let markdown_locals: HashSet<u32>;
+            let html_locals: HashSet<u32>;
+            let mut structure_ids = MirrorStructureIds::default();
+            {
+                let Some(window) = target.window else {
+                    anyhow::bail!("mirror View was retired");
+                };
+                let Some((main, mut engine)) = engines_mut!(self).window_pair(window) else {
+                    anyhow::bail!("no focused window to host mirror workspace");
+                };
+                let ids = lease_mirror_ids(
+                    &engine.runtime.ids,
+                    &engine.runtime.waker,
+                    &tree,
+                    surfaces.len(),
+                    true,
+                )?;
+
+                // 세션은 아래에서 workspace를 넣은 뒤 생기므로 빈 매핑으로 연다. 실패하면 지역 매핑이 버려지므로
+                // 마무리는 빈 매핑으로 나눈다.
+                let mut objects = MirrorObjects::open(&engine, &HashMap::new());
+                // 짓는 동안의 선택은 작업판에 쓰고, 성공·실패 모두 마무리 뒤 트리에 저장한다.
+                let mut scratch = SelectionScratch::load(&engine.workspaces());
+                let installed = (|| -> anyhow::Result<_> {
+                    let mut mapping = merge_survivor_mapping(
+                        &HashMap::new(),
+                        &surfaces,
+                        &ids,
+                        &frame_tx,
+                        &mut objects,
+                        &mut engine,
+                    )?;
+                    let markdown_locals = mapping.markdown_ids();
+                    let html_locals = mapping.html.clone();
+                    let remote_to_local = std::mem::take(&mut mapping.remote_to_local);
+
+                    // 저장된 원격 행에 처음 붙으면 그 행 자리에 내용을 넣는다. 아니면 새 행을 만든다.
+                    let local_ws_id = match target.row {
+                        Some(row) => row,
+                        None => ids.next_workspace()?,
+                    };
+                    let mut ws = build_mirror_workspace(
+                        &mut structure_ids,
+                        &mut scratch,
+                        local_ws_id,
+                        &name,
+                        &tree,
+                        &ids,
+                        &remote_to_local,
+                        &mapping.terminals,
+                        &mapping.mesh,
+                        &mapping.explorer,
+                        &mut mapping.markdown,
+                    )?;
+                    if target.row.is_some() && !engine.has_workspace(local_ws_id) {
+                        anyhow::bail!("saved remote row {local_ws_id} is gone");
+                    }
+                    install_mirror_fallbacks(&ws, &mut objects, &mut engine);
+                    ws.mirror = true;
+                    if target.row.is_some() {
+                        // 행의 이름·카테고리·연결 대상은 replace가 남긴다.
+                        objects.place(&mut engine, &mut ws);
+                        match engine.replace_mirror_workspace(ws) {
+                            Ok(rest) => objects.absorb(rest),
+                            Err(ws) => {
+                                objects.reclaim(ws);
+                                anyhow::bail!("saved remote row {local_ws_id} is gone");
+                            }
+                        }
+                    } else {
+                        // 사용자가 원격 연결 팝업에서 붙인 workspace만 저장된 원격 행이 된다.
+                        if target.user
+                            && let Some(profile) = &target.profile
+                        {
+                            ws.remote_row = Some(crate::model::RemoteBinding {
+                                profile: profile.clone(),
+                                remote_workspace: workspace,
+                            });
+                        }
+                        objects.place(&mut engine, &mut ws);
+                        engine.push_mirror_workspace(ws);
+                    }
+                    Ok((local_ws_id, remote_to_local, markdown_locals, html_locals))
+                })();
+                let failed = HashMap::new();
+                let mapped = installed
+                    .as_ref()
+                    .map_or(&failed, |(_, mapping, _, _)| mapping);
+                objects.finish(&mut engine, mapped);
+                main.state.navigation.store(&engine.workspaces(), scratch);
+                (local_ws_id, remote_to_local, markdown_locals, html_locals) = installed?;
+                main.state.reconcile_presentation(engine.core);
+                main.mark_dirty();
+            }
+
+            self.remote.sessions.push(AttachClientSession {
+                transport: transport.into_installed(),
+                state: ClientSessionState {
+                    structure_ids,
+                    local_workspace: local_ws_id,
+                    remote_to_local,
+                    phase: SessionState::Connected,
+                    client_id,
+                    remote_workspace: workspace,
+                    bulk_port: port,
+                    saved_row: (target.row.is_some() || (target.user && target.profile.is_some()))
+                        .then_some(local_ws_id),
+                    op_seq: 0,
+                    pending_op_focus: HashMap::new(),
+                    agent_requests: Default::default(),
+                    next_delta_focus: None,
+                    resize_sync: ResizeSync::for_connection(resize_acks),
+                    markdown_requests: Default::default(),
+                    remote_label: format!("127.0.0.1:{port}"),
+                    notification_sounds: 0,
+                    profile: target.profile.clone(),
+                    pending_list_dir_consumers: HashMap::new(),
+                    git_query_requesters: HashMap::new(),
+                    capture_uploads: HashMap::new(),
+                    markdown_locals,
+                    html_locals,
+                    resync_pending: None,
+                    resync_awaiting_window: false,
+                    workspace_close: Default::default(),
+                    observed_end: None,
+                    stop_after_events: None,
+                },
+            });
+            tracing::info!(
+                "gui attach: mirror workspace {local_ws_id} from 127.0.0.1:{port} (remote ws {workspace})"
+            );
+            self.probe_remote_home(local_ws_id);
+            if target.row.is_none() && target.user && target.profile.is_some() {
+                self.journal
+                    .admit_remote_row(target.engine, local_ws_id, false);
+            }
+            Ok(local_ws_id)
+        };
+        let result = install();
+        self.finish_mirror_popup_layout(previous);
+        result
     }
 
     /// 기존 mirror의 로컬 ID·scrollback·포커스를 보존하며 새 연결의 구조를 반영한다.
@@ -306,162 +312,170 @@ impl App {
         target: &pending::PendingMirrorInstall,
         prepared: PreparedConnection,
     ) -> anyhow::Result<()> {
-        let PreparedConnection {
-            port,
-            remote_workspace: workspace,
-            client_id,
-            name,
-            surfaces,
-            tree,
-            resize_acks,
-            transport,
-            ..
-        } = prepared;
-        let transport = tasty_remote::client_session::InstallGuard::new(transport);
-        let shared_frame_tx = transport.transport().frame_tx.clone();
-        let local_workspace = target
-            .reconnect
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("reconnect target missing"))?
-            .0;
-        let wid = self.engines.window_of(target.engine).ok_or_else(|| {
-            anyhow::anyhow!("reconnect View is parked; retain the pending resource")
-        })?;
-        let removed_documents;
-        let unsent_markdown;
-        {
-            let sess = &mut self.remote.sessions[sess_idx];
+        let previous = self.popup_layout_before_mirror(Some(target.engine));
+        let install = || -> anyhow::Result<_> {
+            let PreparedConnection {
+                port,
+                remote_workspace: workspace,
+                client_id,
+                name,
+                surfaces,
+                tree,
+                resize_acks,
+                transport,
+                ..
+            } = prepared;
+            let transport = tasty_remote::client_session::InstallGuard::new(transport);
+            let shared_frame_tx = transport.transport().frame_tx.clone();
+            let local_workspace = target
+                .reconnect
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("reconnect target missing"))?
+                .0;
+            let wid = self.engines.window_of(target.engine).ok_or_else(|| {
+                anyhow::anyhow!("reconnect View is parked; retain the pending resource")
+            })?;
+            let removed_documents;
+            let unsent_markdown;
+            {
+                let sess = &mut self.remote.sessions[sess_idx];
 
-            let Some((main, mut engine)) = engines_mut!(self).window_pair(wid) else {
-                anyhow::bail!("window {wid:?} 가 더 이상 MainView 가 아님 — 재연결 취소");
-            };
-            let ids = lease_mirror_ids(
-                &engine.runtime.ids,
-                &engine.runtime.waker,
-                &tree,
-                surfaces.len(),
-                false,
-            )?;
-
-            // 짓는 동안의 선택은 작업판에 쓰고, 성공·실패 모두 마무리 뒤 트리에 저장한다.
-            let mut scratch = SelectionScratch::load(&engine.workspaces());
-            let old_focused_remote: Option<u32> = engine
-                .workspaces()
-                .into_iter()
-                .find(|w| w.id == local_workspace)
-                .and_then(|ws| capture_focused_remote(&scratch, ws, &sess.state.remote_to_local));
-
-            unsent_markdown = engine.remote.discard_connection_requests(
-                &sess.state.remote_to_local,
-                sess.state.local_workspace,
-            );
-            // 매핑을 바꾼 뒤 실패해도 마무리가 그 시점 세션 매핑으로 객체를 나눈다.
-            let mut objects = MirrorObjects::open(&engine, &sess.state.remote_to_local);
-            let installed = (|| -> anyhow::Result<_> {
-                let mut mapping = install_reconnected_survivors(
-                    &mut sess.state.remote_to_local,
-                    &mut sess.state.resize_sync,
-                    resize_acks,
-                    &surfaces,
-                    &ids,
-                    &shared_frame_tx,
-                    &mut objects,
-                    &mut engine,
+                let Some((main, mut engine)) = engines_mut!(self).window_pair(wid) else {
+                    anyhow::bail!("window {wid:?} 가 더 이상 MainView 가 아님 — 재연결 취소");
+                };
+                let ids = lease_mirror_ids(
+                    &engine.runtime.ids,
+                    &engine.runtime.waker,
+                    &tree,
+                    surfaces.len(),
+                    false,
                 )?;
-                // 연결 사이에 빠진 출력을 연속된 스트림으로 읽지 않도록 표지를 바꾼다.
-                for (&remote, &local) in &sess.state.remote_to_local {
-                    if let Some(terminal) = engine.runtime.terminals.get_mut(local) {
-                        bind_mirror_input(terminal, remote, &shared_frame_tx, true);
-                        terminal.renew_output_stream();
-                    }
-                }
-                // 옛 연결의 mesh 캐시와 구독 기록을 비워 full texture를 다시 요청한다.
-                for &local in mapping.mesh.keys() {
-                    engine.remote.attach_mesh_frames.remove(local);
-                    main.attach_mesh_input.remove(&local);
-                }
-                let removed_documents = sess
-                    .state
-                    .replace_document_ids(mapping.markdown_ids(), mapping.html.clone());
 
-                let Some(_) = engine
+                // 짓는 동안의 선택은 작업판에 쓰고, 성공·실패 모두 마무리 뒤 트리에 저장한다.
+                let mut scratch = SelectionScratch::load(&engine.workspaces());
+                let old_focused_remote: Option<u32> = engine
                     .workspaces()
                     .into_iter()
-                    .position(|w| w.id == local_workspace)
-                else {
-                    anyhow::bail!(
-                        "mirror workspace {local_workspace} 를 engine 에서 못 찾음 — 재연결 취소"
-                    );
-                };
-                let mut ws = build_mirror_workspace(
-                    &mut sess.state.structure_ids,
-                    &mut scratch,
-                    local_workspace,
-                    &name,
-                    &tree,
-                    &ids,
-                    &sess.state.remote_to_local,
-                    &mapping.terminals,
-                    &mapping.mesh,
-                    &mapping.explorer,
-                    &mut mapping.markdown,
-                )?;
-                install_mirror_fallbacks(&ws, &mut objects, &mut engine);
-                ws.mirror = true;
-                if !restore_focus_after_delta(
-                    &mut scratch,
-                    &mut ws,
-                    old_focused_remote,
-                    &sess.state.remote_to_local,
-                ) {
-                    tracing::info!(
-                        "gui reconnect: 이전 focus surface 를 재연결 후 트리에서 찾지 못함 — 원격 기본 focus 유지"
-                    );
-                }
-                objects.place(&mut engine, &mut ws);
-                let rest = engine
-                    .replace_mirror_workspace(ws)
-                    .unwrap_or_else(|_| panic!("mirror workspace disappeared"));
-                objects.absorb(rest);
-                Ok(removed_documents)
-            })();
-            objects.finish(&mut engine, &sess.state.remote_to_local);
-            main.state.navigation.store(&engine.workspaces(), scratch);
-            removed_documents = installed?;
-            main.state.reconcile_presentation(engine.core);
-            finish_reconnected_view(&mut main.state, local_workspace);
-            main.mark_dirty();
-        }
-        let (markdown, html) = (removed_documents.markdown, removed_documents.html);
-        super::documents::destroy(&mut self.plugin_manager, markdown.into_iter().chain(html));
+                    .find(|w| w.id == local_workspace)
+                    .and_then(|ws| {
+                        capture_focused_remote(&scratch, ws, &sess.state.remote_to_local)
+                    });
 
-        let sess = &mut self.remote.sessions[sess_idx];
-        // 실패할 수 있는 단계를 모두 지난 소유권 이전 지점이다.
-        adopt_reconnected_transport(sess, transport);
-        sess.state.client_id = client_id;
-        sess.state.bulk_port = port;
-        sess.state.pending_op_focus.clear();
-        sess.state.agent_requests.clear();
-        sess.state.next_delta_focus = None;
-        // 옛 연결의 목록 요청은 다시 응답하지 않는다. 소비자는 자체 timeout으로 실패 처리한다.
-        sess.state.pending_list_dir_consumers.clear();
-        // 옛 연결로 올린 캡처의 회신도 오지 않는다.
-        let abandoned_captures = std::mem::take(&mut sess.state.capture_uploads);
-        sess.state.resync_pending = None;
-        sess.state.resync_awaiting_window = false;
-        sess.state.phase = SessionState::Connected;
-        sess.state.remote_label = format!("127.0.0.1:{port}");
-        super::markdown_deadline::end_replaced_connection_requests(
-            &mut self.plugin_manager,
-            &mut sess.state,
-            unsent_markdown,
-        );
-        tracing::info!(
-            "gui attach: mirror workspace {local_workspace} 재연결 성공 (remote ws {workspace})"
-        );
-        self.abandon_capture_uploads(abandoned_captures);
-        self.probe_remote_home(local_workspace);
-        Ok(())
+                unsent_markdown = engine.remote.discard_connection_requests(
+                    &sess.state.remote_to_local,
+                    sess.state.local_workspace,
+                );
+                // 매핑을 바꾼 뒤 실패해도 마무리가 그 시점 세션 매핑으로 객체를 나눈다.
+                let mut objects = MirrorObjects::open(&engine, &sess.state.remote_to_local);
+                let installed = (|| -> anyhow::Result<_> {
+                    let mut mapping = install_reconnected_survivors(
+                        &mut sess.state.remote_to_local,
+                        &mut sess.state.resize_sync,
+                        resize_acks,
+                        &surfaces,
+                        &ids,
+                        &shared_frame_tx,
+                        &mut objects,
+                        &mut engine,
+                    )?;
+                    // 연결 사이에 빠진 출력을 연속된 스트림으로 읽지 않도록 표지를 바꾼다.
+                    for (&remote, &local) in &sess.state.remote_to_local {
+                        if let Some(terminal) = engine.runtime.terminals.get_mut(local) {
+                            bind_mirror_input(terminal, remote, &shared_frame_tx, true);
+                            terminal.renew_output_stream();
+                        }
+                    }
+                    // 옛 연결의 mesh 캐시와 구독 기록을 비워 full texture를 다시 요청한다.
+                    for &local in mapping.mesh.keys() {
+                        engine.remote.attach_mesh_frames.remove(local);
+                        main.attach_mesh_input.remove(&local);
+                    }
+                    let removed_documents = sess
+                        .state
+                        .replace_document_ids(mapping.markdown_ids(), mapping.html.clone());
+
+                    let Some(_) = engine
+                        .workspaces()
+                        .into_iter()
+                        .position(|w| w.id == local_workspace)
+                    else {
+                        anyhow::bail!(
+                            "mirror workspace {local_workspace} 를 engine 에서 못 찾음 — 재연결 취소"
+                        );
+                    };
+                    let mut ws = build_mirror_workspace(
+                        &mut sess.state.structure_ids,
+                        &mut scratch,
+                        local_workspace,
+                        &name,
+                        &tree,
+                        &ids,
+                        &sess.state.remote_to_local,
+                        &mapping.terminals,
+                        &mapping.mesh,
+                        &mapping.explorer,
+                        &mut mapping.markdown,
+                    )?;
+                    install_mirror_fallbacks(&ws, &mut objects, &mut engine);
+                    ws.mirror = true;
+                    if !restore_focus_after_delta(
+                        &mut scratch,
+                        &mut ws,
+                        old_focused_remote,
+                        &sess.state.remote_to_local,
+                    ) {
+                        tracing::info!(
+                            "gui reconnect: 이전 focus surface 를 재연결 후 트리에서 찾지 못함 — 원격 기본 focus 유지"
+                        );
+                    }
+                    objects.place(&mut engine, &mut ws);
+                    let rest = engine
+                        .replace_mirror_workspace(ws)
+                        .unwrap_or_else(|_| panic!("mirror workspace disappeared"));
+                    objects.absorb(rest);
+                    Ok(removed_documents)
+                })();
+                objects.finish(&mut engine, &sess.state.remote_to_local);
+                main.state.navigation.store(&engine.workspaces(), scratch);
+                removed_documents = installed?;
+                main.state.reconcile_presentation(engine.core);
+                finish_reconnected_view(&mut main.state, local_workspace);
+                main.mark_dirty();
+            }
+            let (markdown, html) = (removed_documents.markdown, removed_documents.html);
+            super::documents::destroy(&mut self.plugin_manager, markdown.into_iter().chain(html));
+
+            let sess = &mut self.remote.sessions[sess_idx];
+            // 실패할 수 있는 단계를 모두 지난 소유권 이전 지점이다.
+            adopt_reconnected_transport(sess, transport);
+            sess.state.client_id = client_id;
+            sess.state.bulk_port = port;
+            sess.state.pending_op_focus.clear();
+            sess.state.agent_requests.clear();
+            sess.state.next_delta_focus = None;
+            // 옛 연결의 목록 요청은 다시 응답하지 않는다. 소비자는 자체 timeout으로 실패 처리한다.
+            sess.state.pending_list_dir_consumers.clear();
+            // 옛 연결로 올린 캡처의 회신도 오지 않는다.
+            let abandoned_captures = std::mem::take(&mut sess.state.capture_uploads);
+            sess.state.resync_pending = None;
+            sess.state.resync_awaiting_window = false;
+            sess.state.phase = SessionState::Connected;
+            sess.state.remote_label = format!("127.0.0.1:{port}");
+            super::markdown_deadline::end_replaced_connection_requests(
+                &mut self.plugin_manager,
+                &mut sess.state,
+                unsent_markdown,
+            );
+            tracing::info!(
+                "gui attach: mirror workspace {local_workspace} 재연결 성공 (remote ws {workspace})"
+            );
+            self.abandon_capture_uploads(abandoned_captures);
+            self.probe_remote_home(local_workspace);
+            Ok(())
+        };
+        let result = install();
+        self.finish_mirror_popup_layout(previous);
+        result
     }
 
     /// 사용자가 연결한 mirror로만 포커스를 옮긴다. IPC·자동 연결은 호출하지 않는다.
@@ -583,6 +597,9 @@ impl App {
         sess: &AttachClientSession,
         from_disconnect: bool,
     ) {
+        let owner = super::output::mirror_engine_host(self, sess.state.local_workspace)
+            .and_then(|host| host.engine_id(self));
+        let previous = self.popup_layout_before_mirror(owner);
         log_mirror_cleanup(sess, from_disconnect);
         let saved_row = self.saved_remote_row_engine(sess.state.local_workspace);
         // 행을 없애면 연결 대상을 더 읽을 수 없으므로 표지를 지울 대상을 먼저 잡는다.
@@ -647,6 +664,7 @@ impl App {
         if let Some(binding) = row_binding {
             self.forget_removed_row_mark(&binding);
         }
+        self.finish_mirror_popup_layout(previous);
     }
 
     /// mirror workspace가 창과 parked engine 어디에도 없으면 세션도 정리한다.

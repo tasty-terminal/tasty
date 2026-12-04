@@ -346,8 +346,6 @@ pub struct PopupState {
     pub instance: PopupInstanceId,
     /// 같은 선언으로 인스턴스를 몇 개 여는지.
     instances: PopupInstances,
-    /// 이 인스턴스를 연 부모 팝업. 부모가 닫히면 함께 닫힌다.
-    pub(crate) plugin_parent: Option<u64>,
     ticket: Option<CloseTicket>,
     /// 인스턴스 데이터. 닫으면 비운다.
     pub payload: PopupPayload,
@@ -606,7 +604,6 @@ impl PopupState {
             id,
             instance: PopupInstanceId::NONE,
             instances: PopupInstances::Single,
-            plugin_parent: None,
             ticket: None,
             payload: PopupPayload::None,
             title: title.into(),
@@ -737,7 +734,6 @@ impl PopupState {
             id: self.id,
             instance: self.instance,
             instances: self.instances,
-            plugin_parent: None,
             ticket: None,
             title: self.title.clone(),
             open: self.open,
@@ -783,7 +779,6 @@ impl PopupState {
         self.resizing = None;
         self.size_user_overridden = false;
         self.instance = PopupInstanceId::NONE;
-        self.plugin_parent = None;
         debug_assert!(self.ticket.is_none());
         self.payload = PopupPayload::None;
         self.look = self.declared_look;
@@ -1028,9 +1023,12 @@ impl PopupManager {
     pub fn request_scope(&self, request: &crate::intent::OpenRequest) -> PopupScope {
         request
             .parent
-            .and_then(focus::PopupNode::host)
-            .and_then(|parent| self.instance(parent))
-            .map_or_else(|| request.scope.clone(), |parent| parent.scope().clone())
+            .and_then(|parent| match parent {
+                focus::PopupNode::Host(id) => self.instance(id).map(PopupState::scope),
+                focus::PopupNode::Plugin(id) => self.plugin_scope(id),
+            })
+            .cloned()
+            .unwrap_or_else(|| request.scope.clone())
     }
 
     /// 이 요청으로 연 인스턴스가 포커스를 받는지. 선언이 등록됐고, 사용자 출처이며, 요청이 포커스를 원하고, 선언이
@@ -1055,11 +1053,11 @@ impl PopupManager {
         use crate::intent::PopupPlacement;
         let focused = self.request_takes_focus(request, by_user);
         let scope = self.request_scope(request);
-        let host = request
-            .parent
-            .and_then(focus::PopupNode::host)
-            .filter(|parent| self.instance(*parent).is_some());
-        if let Some(parent) = host
+        let parent = request.parent.filter(|node| match node {
+            focus::PopupNode::Host(id) => self.instance(*id).is_some(),
+            focus::PopupNode::Plugin(id) => self.plugin_scope(*id).is_some(),
+        });
+        if let Some(parent) = parent
             && let Some(index) = self.slot_for_open(request.id, &scope)
             && self
                 .popups
@@ -1083,13 +1081,12 @@ impl PopupManager {
         if !by_user {
             p.passive = true;
         }
-        p.plugin_parent = request.parent.and_then(focus::PopupNode::plugin);
         p.payload = request.payload.take();
         if let Some(covers) = request.covers_scope {
             p.look = p.declared_look.covering(covers);
         }
         let iid = p.instance;
-        self.place(iid, host, &request.scope);
+        self.place(iid, parent, &request.scope);
         // 사용자가 연 팝업은 창의 포커스 위치가 된다. passive 로 연 팝업은 포커스 위치를 바꾸지 않는다.
         if focused {
             self.give_focus(iid);
@@ -1180,7 +1177,6 @@ impl PopupManager {
     /// 이 인스턴스를 부모로 둔 자식도 함께 닫는다.
     fn close_at(&mut self, i: usize, reason: PopupCloseReason, record: bool) {
         let parent = self.parent_of(&self.popups[i]);
-        let children = self.popups.children_in_order(self.popups[i].instance);
         let p = &mut self.popups[i];
         if !p.open {
             return;
@@ -1196,9 +1192,7 @@ impl PopupManager {
             self.lifetimes.borrow_mut().closed.push(closed);
         }
         let keep_template = !self.popups.iter().any(|popup| popup.open && popup.id == id);
-        for child in children {
-            self.close_instance_with(child, PopupCloseReason::ParentClosed, record);
-        }
+        self.close_children(focus::PopupNode::Host(iid), record);
         let mut slot = self.detach(iid);
         slot.reset_closed();
         if keep_template {
@@ -1218,17 +1212,8 @@ impl PopupManager {
         }
     }
 
-    fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
-        if let Some(key) = self.popups.parent_key(popup.instance) {
-            self.lifetimes
-                .borrow()
-                .instances
-                .get(&key)
-                .copied()
-                .map(focus::PopupNode::Host)
-        } else {
-            popup.plugin_parent.map(focus::PopupNode::Plugin)
-        }
+    pub(crate) fn parent_of(&self, popup: &PopupState) -> Option<focus::PopupNode> {
+        self.popups.parent_node(popup.instance)
     }
 
     fn index_of(&self, iid: PopupInstanceId) -> Option<usize> {
@@ -1270,9 +1255,7 @@ impl PopupManager {
         let orphans: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|p| {
-                p.open && p.layout_key().is_none() && self.popups.parent_key(p.instance).is_none()
-            })
+            .filter(|p| p.open && p.layout_key().is_none() && self.parent_of(p).is_none())
             .map(|p| p.instance)
             .collect();
         for iid in orphans {
@@ -1829,7 +1812,11 @@ mod tests {
         ));
         let parent = mgr.open(DUMMY_ID, PopupScope::Window).unwrap();
         let child = mgr.open(CHILD, PopupScope::Window).unwrap();
-        mgr.place(child, Some(parent), &PopupScope::Window);
+        mgr.place(
+            child,
+            Some(focus::PopupNode::Host(parent)),
+            &PopupScope::Window,
+        );
         mgr.close_instance(parent, PopupCloseReason::OutsideClick);
         assert!(!mgr.is_open(CHILD));
         let closed = mgr.take_closed_queue();

@@ -204,10 +204,7 @@ impl super::MainViewState {
                 self.popups.instance(iid).map(|p| p.scope().clone())
             }
             #[cfg(feature = "gui")]
-            PopupKeyOwner::Plugin(id) => self
-                .plugin_popup_bound_scopes
-                .get(&id)
-                .and_then(|(_, scope)| scope.clone()),
+            PopupKeyOwner::Plugin(id) => self.popups.plugin_scope(id).cloned(),
             #[cfg(not(feature = "gui"))]
             PopupKeyOwner::Plugin(_) => None,
         }
@@ -256,9 +253,7 @@ mod tests {
     fn place_plugin_popup(state: &mut crate::state::MainViewState, id: u64, focus: bool) {
         let z = tasty_host_plugin::next_popup_z_seq();
         state.plugin_popup_key_candidates.push((id, z));
-        state
-            .plugin_popup_bound_scopes
-            .insert(id, ("p".to_string(), Some(PopupScope::Window)));
+        state.popups.mount_plugin_for_test(id, PopupScope::Window);
         if focus {
             state.popups.set_focus(Some(PopupNode::Plugin(id)));
         }
@@ -291,13 +286,17 @@ mod tests {
     /// 자식이면 창의 다음 키부터는 그 plugin 팝업이 받는다.
     #[test]
     fn a_host_popup_closed_while_drawn_keeps_the_keys_for_that_render() {
-        let mut state = state_with_host_popup();
+        let (mut state, mut session) = session_with_host_popup();
         place_plugin_popup(&mut state, 42, false);
-        let host = state
-            .popups
-            .open_centered_focused("host_popup", PopupScope::Window)
-            .unwrap();
-        state.popups.instance_mut(host).unwrap().plugin_parent = Some(42);
+        let scope = PopupScope::Window;
+        let open = crate::intent::UiIntent::OpenPopup(
+            crate::intent::OpenRequest::new("host_popup", scope.clone())
+                .focused()
+                .with_plugin_parent(Some(42)),
+        )
+        .from_user_context_menu();
+        crate::intent::popup::handle(&mut state, &mut session.borrow_mut(), &open);
+        let host = state.popups.instance_for("host_popup", &scope).unwrap();
         let decided = state.decide_frame_key_owner(None);
         state.popups.close("host_popup");
         assert!(!state.popups.instance(host).is_some_and(|p| p.open));

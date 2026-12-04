@@ -80,7 +80,6 @@ impl PluginManager {
                 popup_id: popup_id.to_string(),
                 contribute,
                 z_seq: super::next_popup_z_seq(),
-                scope_surface: None,
             },
         );
         let sent = self.send_owned_surface_request(
@@ -135,15 +134,6 @@ impl PluginManager {
     /// 소유 확인을 기다리는 surface 범위 이벤트 팝업을 모두 꺼낸다.
     pub fn take_pending_surface_popups(&mut self) -> Vec<super::PendingSurfacePopup> {
         std::mem::take(&mut self.pending_surface_popups)
-    }
-
-    /// 팝업에 surface를 연결한다. 기존 인스턴스를 재사용할 때는 처음의 대상을 유지한다.
-    pub fn bind_popup_instance_surface(&mut self, instance_id: u64, surface_id: u32) {
-        if let Some(inst) = self.popup_instances.get_mut(&instance_id)
-            && inst.scope_surface.is_none()
-        {
-            inst.scope_surface = Some(surface_id);
-        }
     }
 
     /// popup 인스턴스를 닫는다. plugin에 `popup.closed` fire-and-forget IPC를 보내고

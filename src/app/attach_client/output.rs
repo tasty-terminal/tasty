@@ -82,11 +82,8 @@ impl App {
             // 막힌 저장 행은 손실 복구로도 다시 붙지 않는다. 이벤트 적용은 복구 안내를 내지 않고, 처리는
             // 재동기화 대신 멈춘다.
             let blocked = saved_row.is_some_and(|row| self.row_blocked(row));
-            let host = mirror_output_host(
-                self.find_main_with_workspace(local_ws),
-                self.engines().parked_with_ids().map(|(id, e)| (id, e.core)),
-                local_ws,
-            );
+            let host = mirror_engine_host(self, local_ws);
+            let previous = self.popup_layout_before_mirror(host.and_then(|h| h.engine_id(self)));
             // delta 뒤의 출력도 갱신된 ID 매핑을 써야 하므로 세션을 복제하지 않고 나눠 빌린다.
             match host {
                 Some(MirrorOutputHost::Window(wid)) => {
@@ -120,6 +117,7 @@ impl App {
                 }
                 None => {}
             }
+            self.finish_mirror_popup_layout(previous);
             // 같은 묶음에 손실 통지와 EOF가 올 수 있어 이벤트 적용 뒤 재attach 여부를 확인한다.
             let sess = &mut self.remote.sessions[idx];
             let events_deferred = sess.transport.output.has_pending();
@@ -266,6 +264,15 @@ fn classify_observed_end(
 pub(super) enum MirrorOutputHost {
     Window(winit::window::WindowId),
     Parked(EngineId),
+}
+
+impl MirrorOutputHost {
+    pub(super) fn engine_id(self, app: &App) -> Option<EngineId> {
+        match self {
+            Self::Window(window) => app.engines.of_window(window),
+            Self::Parked(engine) => Some(engine),
+        }
+    }
 }
 
 /// 창이 있는 engine을 우선하고 없으면 parked engine에서 찾는다. None이면 버퍼를 비우지 않는다.

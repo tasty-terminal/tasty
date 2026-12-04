@@ -18,6 +18,9 @@ const PORT_SCANNER_ID: &str = "port_scanner";
 fn state_with_picker(owner: Option<u64>) -> RequestContext {
     let (mut state, mut _engine_session) = test_state();
     let _engine = _engine_session.borrow_mut();
+    if let Some(id) = owner {
+        state.popups.mount_plugin_for_test(id, PopupScope::Window);
+    }
     let data = FilePickerData {
         save_name: None,
         folder: false,

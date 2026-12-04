@@ -441,7 +441,8 @@ fn intercept_debug_app_layer(
     // popup은 조회만 제공한다. 헤드리스에 닫기 처리가 없어 open을 허용하면 정리할 수 없다.
     if cmd.request.method == "debug.popup.list" {
         super::headless_plugins::ensure_plugin_manager_metadata(app, engine);
-        let resp = crate::ipc::handler::popup::handle_list(app.plugin_manager.as_ref(), rpc_id);
+        let resp =
+            crate::ipc::handler::popup::handle_list(app.plugin_manager.as_ref(), rpc_id, |_| None);
         send_response(&cmd.response_tx, resp);
         return Some(Intercepted::Answered);
     }

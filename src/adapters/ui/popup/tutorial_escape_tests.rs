@@ -378,9 +378,7 @@ fn an_escape_with_a_window_popup_and_the_callout_goes_to_the_popup_first() {
     let (mut state, mut session, _, _) = explorer_scene();
     let z = tasty_host_plugin::next_popup_z_seq();
     state.plugin_popup_key_candidates.push((42, z));
-    state
-        .plugin_popup_bound_scopes
-        .insert(42, ("p".to_string(), Some(PopupScope::Window)));
+    state.popups.mount_plugin_for_test(42, PopupScope::Window);
     state.plugin_popup_key_decls.insert(
         42,
         (

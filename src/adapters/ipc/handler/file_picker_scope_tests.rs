@@ -13,7 +13,7 @@ use tasty_ipc::caller::CallerContext;
 
 const PLUGIN: &str = "com.example.picker";
 
-fn parent(scope: &str, target: Option<u32>) -> PopupInstance {
+fn parent(scope: &str) -> PopupInstance {
     PopupInstance {
         plugin_id: PLUGIN.into(),
         popup_id: "open".into(),
@@ -23,14 +23,14 @@ fn parent(scope: &str, target: Option<u32>) -> PopupInstance {
         }))
         .unwrap(),
         z_seq: 1,
-        scope_surface: target,
     }
 }
 
 /// 그리기 전 단계처럼 열린 plugin 팝업을 기록한 뒤 `file_picker.trigger`를 보낸다.
-/// `make`는 포커스 surface id 로 인스턴스와 요청 인자를 만든다.
+/// `make`는 포커스 surface id 로 인스턴스·결속 대상과 요청 인자를 만든다. 결속 대상은 호스트 진입점처럼
+/// 이 View 트리에 팝업 노드를 붙일 때만 쓴다.
 fn request(
-    make: impl FnOnce(u32) -> (Vec<(u64, PopupInstance)>, serde_json::Value),
+    make: impl FnOnce(u32) -> (Vec<(u64, PopupInstance, Option<u32>)>, serde_json::Value),
 ) -> (
     RequestContext,
     crate::runtime::engine_session::EngineSession,
@@ -43,7 +43,17 @@ fn request(
     }
     let sid = state.focused_surface_id(&engine.read()).expect("surface");
     let (instances, params) = make(sid);
-    sync_plugin_popup_scopes(&mut state, instances.iter().map(|(id, inst)| (*id, inst)));
+    for (id, inst, target) in &instances {
+        if let Some(scope) =
+            crate::plugin_bridge::popup_scope::popup_scope(inst.contribute.scope, *target)
+        {
+            state.popups.mount_plugin_for_test(*id, scope);
+        }
+    }
+    sync_plugin_popup_scopes(
+        &mut state,
+        instances.iter().map(|(id, inst, _)| (*id, inst)),
+    );
     let caller = CallerContext::Plugin {
         plugin_id: PLUGIN.into(),
     };
@@ -63,7 +73,7 @@ fn trigger(
 ) {
     let (state, session, response) = request(|sid| {
         (
-            vec![(7, parent("surface", Some(sid)))],
+            vec![(7, parent("surface"), Some(sid))],
             json!({"owner_popup_instance": owner, "origin_surface_id": sid}),
         )
     });
@@ -100,7 +110,7 @@ fn an_owner_gives_its_declared_and_bound_scope() {
     ] {
         let (mut state, _, response) = request(|_| {
             (
-                vec![(7, parent(decl, target))],
+                vec![(7, parent(decl), target)],
                 json!({"owner_popup_instance": 7}),
             )
         });
@@ -127,7 +137,7 @@ fn an_ownerless_request_opens_in_its_origin_surface() {
 #[test]
 fn a_request_without_a_live_target_is_refused() {
     let other = || {
-        let mut inst = parent("window", None);
+        let mut inst = parent("window");
         inst.plugin_id = "com.example.other".into();
         inst
     };
@@ -136,7 +146,7 @@ fn a_request_without_a_live_target_is_refused() {
             0 => (vec![], json!({})),
             1 => (vec![], json!({"origin_surface_id": 9999})),
             2 => (vec![], json!({"owner_popup_instance": 7})),
-            _ => (vec![(7, other())], json!({"owner_popup_instance": 7})),
+            _ => (vec![(7, other(), None)], json!({"owner_popup_instance": 7})),
         });
         refused(&response, &state);
     }
@@ -150,7 +160,7 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
     let sid = state
         .focused_surface_id(&session.borrow_mut().read())
         .expect("surface");
-    let mut inst = parent("surface", Some(sid));
+    let mut inst = parent("surface");
     inst.contribute.size_hint = Some(tasty_plugin_manifest::PopupSizeHint {
         width: 800,
         height: 600,
@@ -161,6 +171,7 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
         std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
     );
     mgr.insert_popup_instance_for_test(7, inst);
+    crate::plugin_bridge::popup_scope::mount_opened_popup(&mut state, &mut mgr, 7, Some(sid));
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
@@ -244,7 +255,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
     let sid = state
         .focused_surface_id(&session.borrow_mut().read())
         .expect("surface");
-    let mut inst = parent("surface", Some(sid));
+    let mut inst = parent("surface");
     inst.contribute.size_hint = Some(tasty_plugin_manifest::PopupSizeHint {
         width: 800,
         height: 600,
@@ -255,6 +266,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
         std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
     );
     mgr.insert_popup_instance_for_test(7, inst);
+    crate::plugin_bridge::popup_scope::mount_opened_popup(&mut state, &mut mgr, 7, Some(sid));
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
@@ -467,11 +479,11 @@ fn only_the_requesting_owner_moves_the_picker() {
         PopupScope::Surface(sid) => sid,
         other => panic!("owner scope expected, got {other:?}"),
     };
-    let mut foreign = parent("window", None);
+    let mut foreign = parent("window");
     foreign.plugin_id = "com.example.other".into();
     sync_plugin_popup_scopes(&mut state, [(7, &foreign)].into_iter());
     assert_eq!(picker_scope(&mut state), PopupScope::Surface(sid));
-    let unrelated = parent("window", None);
+    let unrelated = parent("window");
     sync_plugin_popup_scopes(&mut state, [(8, &unrelated)].into_iter());
     assert_eq!(picker_scope(&mut state), PopupScope::Surface(sid));
 }
@@ -809,7 +821,8 @@ fn a_trigger_before_the_first_draw_finds_a_just_opened_owner() {
         std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
         std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
     );
-    mgr.insert_popup_instance_for_test(7, parent("surface", Some(sid)));
+    mgr.insert_popup_instance_for_test(7, parent("surface"));
+    crate::plugin_bridge::popup_scope::mount_opened_popup(&mut state, &mut mgr, 7, Some(sid));
     assert!(
         state.plugin_popup_bound_scopes.is_empty(),
         "no frame drawn yet"
@@ -840,7 +853,7 @@ fn a_trigger_before_the_first_draw_finds_a_just_opened_owner() {
 #[test]
 fn other_requests_leave_the_bound_scopes_alone() {
     let (mut state, _session) = test_state();
-    let inst = parent("window", None);
+    let inst = parent("window");
     crate::plugin_bridge::popup_scope::refresh_for_request(
         &mut state,
         "surface.list",
@@ -869,7 +882,8 @@ fn a_window_picker_takes_the_first_escape_before_an_open_notification_list() {
             true,
         )
         .unwrap();
-    let instances = [(7, parent("window", None))];
+    let instances = [(7, parent("window"))];
+    state.popups.mount_plugin_for_test(7, PopupScope::Window);
     sync_plugin_popup_scopes(&mut state, instances.iter().map(|(id, inst)| (*id, inst)));
     let caller = CallerContext::Plugin {
         plugin_id: PLUGIN.into(),
@@ -986,7 +1000,8 @@ fn a_window_save_picker_body_receives_the_letters_over_an_open_notification_list
             true,
         )
         .unwrap();
-    let instances = [(7, parent("window", None))];
+    let instances = [(7, parent("window"))];
+    state.popups.mount_plugin_for_test(7, PopupScope::Window);
     sync_plugin_popup_scopes(&mut state, instances.iter().map(|(id, inst)| (*id, inst)));
     let dir = tempfile::tempdir().unwrap();
     let response = handle_trigger(

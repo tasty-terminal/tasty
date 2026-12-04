@@ -2,7 +2,7 @@
 //! 범위는 작용 대상에서 나온다(docs/design/systems/popup.md "작용 대상 범위 규칙").
 //! 대상이 없는 surface 팝업은 창 범위로 바꾸지 않고 범위가 없는 것으로 본다.
 
-use crate::adapters::ui::popup::{PopupScope, file_picker::FILE_PICKER_POPUP_ID};
+use crate::adapters::ui::popup::PopupScope;
 use crate::state::{FilePickerRequester, RequestContext};
 use tasty_host_plugin::manager::PopupInstance;
 use tasty_plugin_manifest::PopupScopeDecl;
@@ -37,15 +37,10 @@ pub(crate) fn declared_popup_scope(
     }
 }
 
-/// 이 창에 그릴 인스턴스인지. 창 범위 인스턴스는 이 창에 결속한 것만 그린다.
-/// surface 범위 인스턴스는 그 surface 가 이 창 배치에 보이는지로 렌더 경로가 정한다.
+/// 이 View의 레이아웃 또는 팝업 목록에 있는 인스턴스인지.
 #[cfg(feature = "gui")]
-pub(crate) fn drawn_in_window(
-    window_popups: &std::collections::BTreeSet<u64>,
-    instance_id: u64,
-    decl: PopupScopeDecl,
-) -> bool {
-    decl != PopupScopeDecl::Window || window_popups.contains(&instance_id)
+fn drawn_in_window(popups: &crate::adapters::ui::PopupManager, instance_id: u64) -> bool {
+    popups.plugin_scope(instance_id).is_some()
 }
 
 /// egui 패스 전에 본문을 디코드할 plugin 팝업. 직전 프레임에 합성 영역(`composited`)을 받았고 아직 열린
@@ -83,36 +78,21 @@ pub(crate) fn redraw_for_undecoded_bodies(
     }
 }
 
-/// 같은 plugin·팝업의 인스턴스가 이미 열려 있는지. 다시 열면 그 인스턴스를 돌려받으므로
-/// 여는 진입점은 열기 전에 이 값을 읽어, 이미 열린 인스턴스의 창 결속을 바꾸지 않는다.
+/// 송신 큐에 새로 들어간 인스턴스를 한 번 장착한다. 다시 열면 처음 연 View와 범위를 유지한다.
 #[cfg(feature = "gui")]
-pub(crate) fn is_open(
-    mgr: &tasty_host_plugin::PluginManager,
-    plugin_id: &str,
-    popup_id: &str,
-) -> bool {
-    mgr.popup_instances()
-        .any(|(_, inst)| inst.plugin_id == plugin_id && inst.popup_id == popup_id)
-}
-
-/// 방금 연 인스턴스가 창 범위면 `window` 창에 결속한다. 이미 열려 있던 인스턴스(`was_open`)는
-/// 처음 결속한 창을 유지한다. 결속한 창을 버리면 그 인스턴스도 닫히므로(`App::retire_main_window`)
-/// 열려 있는 창 범위 인스턴스는 늘 살아 있는 창이나 보관된(parked) 창 상태에 결속돼 있다.
-#[cfg(feature = "gui")]
-pub(crate) fn bind_window_popup(
-    window: &mut crate::state::MainViewState,
-    mgr: &tasty_host_plugin::PluginManager,
-    instance_id: u64,
-    was_open: bool,
+pub(crate) fn mount_opened_popup(
+    state: &mut crate::state::MainViewState,
+    mgr: &mut tasty_host_plugin::PluginManager,
+    id: u64,
+    target_surface: Option<u32>,
 ) {
-    if was_open {
-        return;
-    }
-    let window_scoped = mgr
-        .popup_instances()
-        .any(|(id, inst)| id == instance_id && inst.contribute.scope == PopupScopeDecl::Window);
-    if window_scoped {
-        window.plugin_window_popups.insert(instance_id);
+    let scope = mgr
+        .popup_instance(id)
+        .and_then(|inst| popup_scope(inst.contribute.scope, target_surface));
+    if let Some(scope) = scope
+        && let Some(key) = mgr.take_popup_node_key(id)
+    {
+        state.popups.mount_plugin(id, key, &scope, None);
     }
 }
 
@@ -157,29 +137,21 @@ pub(crate) fn opened_by_user(opener: PopupOpener<'_>) -> bool {
     }
 }
 
-/// `opener` 가 연 `instance_id` 인스턴스(`decl` 범위)가 이 창(창 범위 결속 `window_popups`)의 포커스 노드가 되는지.
-/// 사용자가 열었고 이 창에 그리는 인스턴스일 때다. 포커스 노드는 이 창에 그리는 팝업만 될 수 있어, 다른 창에 결속한
-/// 창 범위 인스턴스를 이 창에서 다시 요청해도 이 창의 포커스를 바꾸지 않는다. 연 뒤 포커스(`focus_opened_popup`)가
-/// 이 값을 쓴다.
+/// 사용자가 연 인스턴스가 이 View 트리에 있으면 이 창에 포커스를 준다.
 #[cfg(feature = "gui")]
-pub(crate) fn focuses_this_window(
-    window_popups: &std::collections::BTreeSet<u64>,
+fn focuses_this_window(
+    popups: &crate::adapters::ui::PopupManager,
     opener: PopupOpener<'_>,
     instance_id: u64,
-    decl: PopupScopeDecl,
 ) -> bool {
-    opened_by_user(opener) && drawn_in_window(window_popups, instance_id, decl)
+    opened_by_user(opener) && drawn_in_window(popups, instance_id)
 }
 
-/// 대기열의 plugin 팝업 열기 하나를 지금 처리하면 이 창(창 범위 결속 `window_popups`)의 포커스 노드를 바꾸는지. 여는
-/// 처리(`open_one`)와 같은 값으로 정한다. 범위 선언이 없거나(`declared_popup_scope`) 필요한 대상이 없으면
-/// (`lacks_required_target`) 열지 않는다. 같은 팝업의 열린 인스턴스가 있으면 여는 처리가 그 인스턴스를 돌려받고 창
-/// 결속을 바꾸지 않으므로(`is_open`, `bind_window_popup`) 그 인스턴스로 `focuses_this_window` 를 본다. 없으면 새
-/// 인스턴스를 이 창에 결속하므로(`bind_window_popup`) 이 창에 그리는 인스턴스다. plugin 이 열기를 거절하거나 송신이
-/// 실패하는 것은 미리 알 수 없다(그때는 매니저가 인스턴스를 지우고 포커스가 풀린다).
+/// 대기 중인 열기가 이 창의 포커스를 바꾸는지 실행 경로와 같은 조건으로 판정한다.
+/// 열린 선언은 원래 View에 남고, 새 인스턴스는 요청한 View에 붙는다. 송신 실패는 실제 열기에서 처리한다.
 #[cfg(feature = "gui")]
 pub(crate) fn open_would_focus_window(
-    window_popups: &std::collections::BTreeSet<u64>,
+    popups: &crate::adapters::ui::PopupManager,
     mgr: &tasty_host_plugin::PluginManager,
     open: &crate::state::PendingPopupOpen,
 ) -> bool {
@@ -189,13 +161,8 @@ pub(crate) fn open_would_focus_window(
     if lacks_required_target(Some(decl), open.target_surface) {
         return false;
     }
-    match mgr
-        .popup_instances()
-        .find(|(_, inst)| inst.plugin_id == open.plugin_id && inst.popup_id == open.popup_id)
-    {
-        Some((id, inst)) => {
-            focuses_this_window(window_popups, open.opener(), id, inst.contribute.scope)
-        }
+    match mgr.find_open_popup_instance(&open.plugin_id, &open.popup_id) {
+        Some(id) => focuses_this_window(popups, open.opener(), id),
         None => opened_by_user(open.opener()),
     }
 }
@@ -208,22 +175,17 @@ pub(crate) fn focus_opened_popup(
     instance_id: u64,
     opener: PopupOpener<'_>,
 ) {
-    let Some((_, inst)) = mgr.popup_instances().find(|(id, _)| *id == instance_id) else {
+    let Some(inst) = mgr.popup_instance(instance_id) else {
         return;
     };
-    if !focuses_this_window(
-        &window.plugin_window_popups,
-        opener,
-        instance_id,
-        inst.contribute.scope,
-    ) {
+    if !focuses_this_window(&window.popups, opener, instance_id) {
         return;
     }
     window.plugin_popup_bound_scopes.insert(
         instance_id,
         (
             inst.plugin_id.clone(),
-            popup_scope(inst.contribute.scope, inst.scope_surface),
+            window.popups.plugin_scope(instance_id).cloned(),
         ),
     );
     window.plugin_popup_hidden.remove(&instance_id);
@@ -283,16 +245,14 @@ pub(crate) fn plugin_picker_scope(
 
 /// 열린 인스턴스마다 소유 플러그인과 선언·결속 대상으로 정한 범위.
 fn bound_popup_scopes<'a>(
+    popups: &crate::adapters::ui::PopupManager,
     instances: impl Iterator<Item = (u64, &'a PopupInstance)>,
 ) -> BoundPopupScopes {
     instances
         .map(|(id, inst)| {
             (
                 id,
-                (
-                    inst.plugin_id.clone(),
-                    popup_scope(inst.contribute.scope, inst.scope_surface),
-                ),
+                (inst.plugin_id.clone(), popups.plugin_scope(id).cloned()),
             )
         })
         .collect()
@@ -306,31 +266,23 @@ pub(crate) fn refresh_for_request<'a>(
     instances: impl Iterator<Item = (u64, &'a PopupInstance)>,
 ) {
     if method == "file_picker.trigger" {
-        state.plugin_popup_bound_scopes = bound_popup_scopes(instances);
+        state.plugin_popup_bound_scopes = bound_popup_scopes(&state.popups, instances);
     }
 }
 
-/// 그리기 전에 인스턴스의 결속 범위를 기록하고, owner 팝업이 있는 파일 피커가 owner 를 따라가게 한다.
-/// owner 가 없는 피커와 owner 가 사라진 피커는 열 때 정한 범위를 그대로 둔다.
-/// 화면 배치만 바꾸며 입력 초안·선택·요청 ID는 유지한다.
+/// 그리기 전, 이 View 트리에서 그릴 팝업의 입력 선언과 소유 범위를 모은다.
 pub(crate) fn sync_plugin_popup_scopes<'a>(
     state: &mut RequestContext,
     instances: impl Iterator<Item = (u64, &'a PopupInstance)>,
 ) {
     let instances: Vec<(u64, &PopupInstance)> = instances.collect();
     // 키 후보는 이 창에 그리는 인스턴스만이다(다른 창에 결속한 창 범위 인스턴스는 빠진다).
-    let window_popups = &state.plugin_window_popups;
+    let popups = &state.popups;
     state.plugin_popup_frame_entries = Some(
         instances
             .iter()
-            .filter(|(id, inst)| drawn_in_window(window_popups, *id, inst.contribute.scope))
-            .map(|(id, inst)| {
-                (
-                    *id,
-                    inst.z_seq,
-                    popup_scope(inst.contribute.scope, inst.scope_surface),
-                )
-            })
+            .filter(|(id, _)| drawn_in_window(popups, *id))
+            .map(|(id, inst)| (*id, inst.z_seq, popups.plugin_scope(*id).cloned()))
             .collect(),
     );
     state.plugin_popup_key_decls = instances
@@ -340,24 +292,7 @@ pub(crate) fn sync_plugin_popup_scopes<'a>(
             (*id, (decl.keyboard, decl.escape))
         })
         .collect();
-    state.plugin_popup_bound_scopes = bound_popup_scopes(instances.into_iter());
-    let bound = &state.plugin_popup_bound_scopes;
-    let moves: Vec<_> = state
-        .popups
-        .instances_of(FILE_PICKER_POPUP_ID)
-        .filter_map(|popup| {
-            let requester =
-                crate::adapters::ui::popup::file_picker::instances::picker_of(&popup.payload)?
-                    .requester
-                    .as_ref()
-                    .filter(|r| r.owner_popup_instance.is_some())?;
-            let scope = plugin_picker_scope(bound, requester, |_| true).ok()?;
-            (scope != *popup.scope()).then_some((popup.instance, scope))
-        })
-        .collect();
-    for (id, scope) in moves {
-        state.popups.move_layout_scope(id, scope);
-    }
+    state.plugin_popup_bound_scopes = bound_popup_scopes(popups, instances.into_iter());
 }
 
 #[cfg(test)]

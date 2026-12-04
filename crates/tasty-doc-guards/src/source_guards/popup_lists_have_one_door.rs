@@ -1,6 +1,6 @@
-//! host 팝업의 소유 목록은 입구 모듈 하나로만 바뀐다.
+//! host·plugin 팝업의 소유 목록은 입구 모듈 하나로만 바뀐다.
 //!
-//! 레이아웃 노드와 host 팝업은 자기 위에 뜬 팝업 목록(`PopupLists`)을 소유하고, 팝업이 어느 목록에 들어
+//! 레이아웃 노드와 팝업은 자기 위에 뜬 팝업 목록(`PopupLists`)을 소유하고, 팝업이 어느 목록에 들어
 //! 있는지가 곧 소속이다(부모 칸을 따로 두지 않는다). 그 사실이 어긋나지 않도록 아래를 고정한다.
 //!
 //! 1. 팝업 값이 살아나는 자리(닫힘 표지 `CloseTicket::open` 발급)는 입구 모듈 `lists.rs`의 `insert` 한 곳이다.
@@ -11,8 +11,8 @@
 //! 3. 목록·관리자·팝업 값·표지를 통째로 바꾸거나 꺼내지 않는다: `mem::take`·`replace`·`swap`과 `….popups =` 대입은
 //!    저장소 전체, 목록 전체의 가변 대여 `&mut self.popups`는 목록이 보이는 popup 모듈에서 본다. 그리기 패스가
 //!    관리자를 잠시 빼고 되돌리는 `frame.rs` 한 쌍만 예외이고, 시험 코드는 보지 않는다.
-//! 4. 소속을 따로 드는 칸을 더하지 않는다. 팝업 값·관리자·목록 구조체의 칸 이름을 고정한다. U1e까지 남는 plugin
-//!    부모 연결 `PopupState.plugin_parent`는 이행 예외다(U1e에서 지우고 여기서도 뺀다).
+//! 4. 소속을 따로 드는 칸을 더하지 않는다. 팝업 값·관리자·목록의 칸과 자식 목록의 두 노드 타입을 검사한다.
+//!    plugin 선언 색인은 노드 키를 가리키며 실제 소속은 View의 트리가 갖는다.
 //!
 //! 주석·문자열을 가린 원문에서 본다. 한계: 매크로가 만든 이름, 경로 없이 가져온 `replace`(`use std::mem::replace`),
 //! 별칭(`use … as`)과 trait 객체를 거친 간접 호출은 추적하지 않는다. 비공개 함수 호출 자체는 컴파일러가 막고,
@@ -29,11 +29,22 @@ const POPUP_DIR: &str = "src/adapters/ui/popup/";
 const LISTS: &str = "src/adapters/ui/popup/lists.rs";
 const LISTS_TESTS: &str = "src/adapters/ui/popup/lists_tests.rs";
 const TICKET: &str = "src/adapters/ui/popup/close_ticket.rs";
+const PLUGIN_MANAGER: &str = "crates/tasty-host-plugin/src/manager.rs";
+const PLUGIN_KEYS: &str = "crates/tasty-host-plugin/src/manager/popup_keys.rs";
+const VIEW_STATE: &str = "src/state/main.rs";
+const OWNERSHIP_FILES: [&str; 6] = [
+    POPUP,
+    LISTS,
+    TICKET,
+    PLUGIN_MANAGER,
+    PLUGIN_KEYS,
+    VIEW_STATE,
+];
 /// 그리기 패스가 관리자를 잠시 빼고 되돌리는 자리.
 const DRAW_SWAP: &str = "src/adapters/ui/popup/frame.rs";
 
 /// `impl PopupLists`의 목록 변경 함수.
-const LIST_EDITS: [&str; 7] = [
+const LIST_EDITS: [&str; 10] = [
     "insert",
     "bind",
     "refresh",
@@ -41,6 +52,9 @@ const LIST_EDITS: [&str; 7] = [
     "remove_entry",
     "list_mut",
     "update_paths",
+    "relocate",
+    "insert_plugin",
+    "remove_plugin",
 ];
 
 /// 소속을 드는 칸으로 읽히는 이름 조각.
@@ -476,18 +490,36 @@ impl Scan {
         let (rel, masked) = (src.rel.as_str(), src.masked.as_str());
         let pinned: &[(&str, &[&str])] = match rel {
             LISTS => &[
-                ("PopupLists", &["layouts", "addresses", "order", "layout"]),
-                ("Entry", &["popup", "children"]),
+                (
+                    "PopupLists",
+                    &[
+                        "layouts",
+                        "addresses",
+                        "plugins",
+                        "parent_closed_plugins",
+                        "order",
+                        "layout",
+                    ],
+                ),
+                ("Entry", &["content", "children"]),
                 ("Address", &["layout", "path"]),
                 ("LayoutOwner", &["key", "scope"]),
+            ],
+            PLUGIN_MANAGER => &[(
+                "PopupInstance",
+                &["plugin_id", "popup_id", "contribute", "z_seq"],
+            )],
+            PLUGIN_KEYS => &[
+                ("PopupKeys", &["by_instance", "instance_of", "by_decl"]),
+                ("PopupKeyEntry", &["key", "owned"]),
             ],
             TICKET => &[
                 ("PopupLifetimes", &["instances", "closed"]),
                 ("CloseTicket", &["key", "reason", "owner"]),
             ],
-            // plugin_parent: U1e 이행 예외. 여기는 소속으로 읽히는 칸만 고정한다.
+            // 팝업 관리자와 상태에서는 소속으로 읽히는 칸만 고정한다.
             POPUP => &[
-                ("PopupState", &["layout", "plugin_parent", "scope_visible"]),
+                ("PopupState", &["layout", "scope_visible"]),
                 ("PopupManager", &["plugin_parents"]),
             ],
             _ => &[],
@@ -506,9 +538,37 @@ impl Scan {
                 ));
             }
         }
+        if rel == VIEW_STATE {
+            let body = braced_bodies(masked, "MainViewState", true)
+                .pop()
+                .expect("View state");
+            assert!(
+                word_positions(&masked[body], "plugin_window_popups").is_empty(),
+                "a View keeps its plugin popups in its popup tree"
+            );
+        }
         if rel != LISTS {
             return;
         }
+        let content = braced_bodies(masked, "Content", false)
+            .into_iter()
+            .find(|body| {
+                ends_with_word(
+                    before(masked, body.start)
+                        .trim_end_matches("Content")
+                        .trim_end(),
+                    "enum",
+                )
+            })
+            .expect("popup entry content enum");
+        let variants = top_level_args(&masked[content.start + 1..content.end])
+            .into_iter()
+            .map(|v| v.split_whitespace().collect::<String>())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            variants,
+            ["Host(Box<PopupState>)", "Plugin{id:u64,key:OwnedNodeKey}"]
+        );
         let pub_fields = braced_bodies(masked, "PopupLists", true)
             .iter()
             .any(|body| !word_positions(&masked[body.clone()], "pub").is_empty());
@@ -538,7 +598,7 @@ fn host_popup_lists_change_only_through_their_door() {
             raw,
             masked: mask_non_code_aligned(raw),
         };
-        if [POPUP, LISTS, TICKET].contains(&src.rel.as_str()) {
+        if OWNERSHIP_FILES.contains(&src.rel.as_str()) {
             scan.seen.insert(src.rel.clone());
         }
         scan.live_values(&src);
@@ -550,8 +610,8 @@ fn host_popup_lists_change_only_through_their_door() {
     }
     assert_eq!(
         scan.seen.len(),
-        3,
-        "{POPUP}·{LISTS}·{TICKET} 중 수집되지 않은 파일이 있다: {:?}",
+        OWNERSHIP_FILES.len(),
+        "{OWNERSHIP_FILES:?} 중 수집되지 않은 파일이 있다: {:?}",
         scan.seen
     );
     assert_eq!(
@@ -640,6 +700,9 @@ fn list_edit_and_whole_take_detectors() {
         "self.popups .bind(id, None, &s);",
         "mgr.popups.remove(id)",
         "state.popups.refresh(w, core)",
+        "self.popups.insert_plugin(id, key, scope, parent)",
+        "self.popups.remove_plugin(id)",
+        "self.popups.relocate(old, new)",
     ] {
         assert_eq!(hits(list_edit_calls, src), 1, "걸려야 한다: {src}");
     }

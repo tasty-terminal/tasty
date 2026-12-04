@@ -1,6 +1,9 @@
 //! 도구·명령으로 연 창 범위 plugin 팝업이 입력이 일어난 창에만 그려지는지 잰다.
 //! 창 둘은 MainViewState 둘이다. 열기는 도구 메뉴와 같은 `invoke_tool_on`, 그리기는 `draw_plugin_popups`를 거친다.
 
+#[path = "popup_ownership_tests.rs"]
+mod popup_ownership_tests;
+
 use std::sync::Arc;
 
 use egui::{Context, Pos2, Rect, Vec2};
@@ -145,14 +148,11 @@ fn reopening_from_another_window_keeps_the_first_window() {
     );
     let opened: Vec<u64> = mgr.popup_instances().map(|(id, _)| id).collect();
     assert_eq!(opened.len(), 1, "one instance per plugin popup");
-    assert_eq!(
-        a.plugin_window_popups.iter().copied().collect::<Vec<_>>(),
-        opened
-    );
+    assert_eq!(a.popups.plugin_popup_ids().collect::<Vec<_>>(), opened);
     assert!(
-        b.plugin_window_popups.is_empty(),
+        b.popups.plugin_popup_ids().next().is_none(),
         "{:?}",
-        b.plugin_window_popups
+        b.popups.plugin_popup_ids().collect::<Vec<_>>()
     );
 }
 
@@ -268,7 +268,7 @@ fn closing_a_window_closes_its_window_popup_and_another_window_can_open_it_again
     let reopened: Vec<u64> = mgr.popup_instances().map(|(id, _)| id).collect();
     assert_eq!(reopened.len(), 1);
     assert_ne!(reopened, first, "a new instance, not the closing one");
-    assert!(b.plugin_window_popups.contains(&reopened[0]));
+    assert!(b.popups.plugin_scope(reopened[0]).is_some());
     let in_b = drawn(&mut b, &b_session.borrow_mut().read(), &mgr);
     assert_eq!(in_b, reopened, "drawn in the remaining window");
 }
@@ -425,4 +425,186 @@ fn closing_a_window_cancels_the_child_picker_its_popup_opened_in_another_window(
     let text = result.1.to_string();
     assert!(text.contains("\"cancelled\":true"), "{text}");
     assert!(text.contains("\"request_id\":42"), "{text}");
+}
+
+#[cfg(target_os = "linux")]
+#[path = "../window_lifecycle/popup_layout_tests.rs"]
+mod popup_layout_tests;
+
+#[cfg(target_os = "linux")]
+#[test]
+fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_root() {
+    use crate::adapters::ui::popup::{file_picker::FILE_PICKER_POPUP_ID, focus::PopupNode};
+    use crate::ipc::caller::CallerContext;
+    use crate::ipc::handler::{Handled, gate};
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_root",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::app::auto_attach::test_rig::event_loop();
+    let mut app = crate::app::preset_shutdown_tests::make_gui(events.create_proxy());
+    if let Some(pending) = app.engines.pending_id() {
+        app.engines.attach_window(
+            winit::window::WindowId::from(11),
+            pending,
+            crate::state::focus_node::WindowFocus::new(),
+        );
+    }
+    let (first, first_session) = crate::state::tests::test_state();
+    let first = app.engines.park_for_test(first, first_session);
+    let (mut owner, mut owner_session) = crate::state::tests::test_state();
+    let (mut mgr, _stub) = manager();
+    open_tool_in(&mut owner, &mut owner_session);
+    open_pending_popups(
+        Some(&mut mgr),
+        std::iter::once((&mut owner, owner_session.borrow_mut())),
+    );
+    let id = mgr.popup_instances().next().expect("open").0;
+    let second = app.engines.park_for_test(owner, owner_session);
+    app.plugin_manager = Some(mgr);
+    let request = serde_json::from_value(serde_json::json!({
+        "jsonrpc":"2.0","id":1,"method":"file_picker.trigger","params":{"owner_popup_instance":id}
+    }))
+    .unwrap();
+    for caller_id in ["com.example.unrelated", PLUGIN] {
+        let caller = CallerContext::Plugin {
+            plugin_id: caller_id.into(),
+        };
+        let (state, mut engine) = app.engines.parked_session_mut(first).unwrap();
+        let checked = gate::check_request(&mut app.services, state, &mut engine, &request, &caller)
+            .expect("call admitted");
+        let Handled::Now(reply) = app.dispatch_checked(&checked) else {
+            panic!("immediate picker reply")
+        };
+        if caller_id == PLUGIN {
+            assert!(reply.result.is_some(), "{reply:?}");
+        } else {
+            assert_eq!(reply.error.unwrap().code, -32602);
+        }
+        let (other, _) = app.engines.parked_session_mut(first).unwrap();
+        assert!(!other.popups.is_open(FILE_PICKER_POPUP_ID));
+        let (owner, _) = app.engines.parked_session_mut(second).unwrap();
+        let child = owner.popups.instances_of(FILE_PICKER_POPUP_ID).next();
+        assert_eq!(child.is_some(), caller_id == PLUGIN);
+        if let Some(child) = child {
+            assert_eq!(owner.popups.parent_of(child), Some(PopupNode::Plugin(id)));
+        }
+    }
+}
+
+#[test]
+fn closing_a_host_or_plugin_parent_closes_its_mixed_subtree_with_one_wire_close_per_plugin() {
+    use crate::adapters::ui::popup::{
+        PopupCloseReason, PopupPayload, PopupScope, file_picker::FILE_PICKER_POPUP_ID,
+        focus::PopupNode,
+    };
+    use crate::app::dispatch::plugin_popup_events::drain_plugin_popup_events;
+    use crate::intent::OpenRequest;
+    for (close_host, queued_escape) in [(true, false), (true, true), (false, false), (false, true)]
+    {
+        let (mut state, _) = crate::state::tests::test_state();
+        let (mut other, _) = crate::state::tests::test_state();
+        let (mut mgr, stub) = manager();
+        let decl = serde_json::from_value::<tasty_plugin_protocol::PopupDeclSpec>(
+            serde_json::json!({ "scope_kind":"window", "size":{"width":200,"height":100} }),
+        )
+        .unwrap()
+        .to_decl();
+        mgr.declare_popup(PLUGIN, "nested", decl).unwrap();
+        // intent-exempt: the fixture builds a mixed host/plugin branch at the internal mount entry point.
+        let host = state
+            .popups
+            .open_request(&OpenRequest::new("notifications", PopupScope::Window), true)
+            .unwrap();
+        let mut parent = PopupNode::Host(host);
+        let mut plugins = Vec::new();
+        for name in ["viewer", "nested"] {
+            let id = mgr
+                .open_popup_instance(PLUGIN, name, serde_json::Value::Null)
+                .unwrap();
+            state.popups.mount_plugin(
+                id,
+                mgr.take_popup_node_key(id).unwrap(),
+                &PopupScope::Window,
+                Some(parent),
+            );
+            parent = PopupNode::Plugin(id);
+            plugins.push(id);
+        }
+        let picker = OpenRequest::new(FILE_PICKER_POPUP_ID, PopupScope::Window)
+            .with_payload(PopupPayload::FilePicker(Box::new(child_picker(plugins[1]))))
+            .with_plugin_parent(Some(plugins[1]));
+        // intent-exempt: the internal mixed-tree fixture opens a child with its real payload.
+        let picker = state.popups.open_request(&picker, false).unwrap();
+        assert_eq!(
+            state
+                .popups
+                .parent_of(state.popups.instance(picker).unwrap()),
+            Some(parent)
+        );
+        assert!(state.popups.has_open_child(PopupNode::Host(host)));
+        assert!(state.plugin_popup_has_open_child(plugins[0]));
+        assert!(state.plugin_popup_has_open_child(plugins[1]));
+        if queued_escape {
+            other
+                .plugin_popup_closes
+                .push((plugins[1], tasty_plugin_protocol::PopupCloseReason::Escape));
+        }
+        if close_host {
+            // intent-exempt: exercise the explicit parent-close entry point.
+            state.popups.close_instance(host, PopupCloseReason::Command);
+        } else {
+            state.plugin_popup_closes.push((
+                plugins[0],
+                tasty_plugin_protocol::PopupCloseReason::PluginRequest,
+            ));
+        }
+        drain_plugin_popup_events([&mut state, &mut other].into_iter(), Some(&mut mgr));
+        drain_plugin_popup_events([&mut state, &mut other].into_iter(), Some(&mut mgr));
+        assert_eq!(mgr.popup_instances().count(), 0);
+        assert_eq!(state.popups.plugin_popup_ids().count(), 0);
+        assert_eq!(state.popups.instance(host).is_some(), !close_host);
+        let records = state.popups.take_closed_queue();
+        let closed = records
+            .iter()
+            .find(|closed| closed.instance == picker)
+            .unwrap();
+        assert_eq!(closed.reason, PopupCloseReason::ParentClosed);
+        let data =
+            crate::adapters::ui::popup::file_picker::instances::picker_of(&closed.payload).unwrap();
+        assert_eq!(data.result, Some(crate::state::FilePickerResult::Cancelled));
+        let sent: Vec<_> = stub
+            .drain_requests()
+            .into_iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_POPUP_CLOSED)
+            .collect();
+        assert_eq!(sent.len(), 2);
+        for (id, reason) in [
+            (
+                plugins[0],
+                if close_host {
+                    "host_shutdown"
+                } else {
+                    "plugin_request"
+                },
+            ),
+            (
+                plugins[1],
+                if queued_escape {
+                    "escape"
+                } else {
+                    "host_shutdown"
+                },
+            ),
+        ] {
+            assert!(
+                sent.iter()
+                    .any(|(_, msg)| msg["instance_id"] == id && msg["reason"] == reason),
+                "{sent:?}"
+            );
+        }
+    }
 }

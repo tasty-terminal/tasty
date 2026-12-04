@@ -1,4 +1,8 @@
 //! Compare both live indices against a fresh walk of the owning lists.
+#[cfg(feature = "gui")]
+#[path = "ownership_walk.rs"]
+mod ownership_walk;
+
 use super::*;
 use crate::adapters::ui::popup::{PopupCloseReason, PopupManager, focus::PopupNode};
 use crate::intent::OpenRequest;
@@ -8,9 +12,11 @@ fn check_tree(manager: &PopupManager) {
     fn walk(list: &List, address: &mut Address, seen: &mut HashMap<PopupInstanceId, Address>) {
         for (&key, entry) in list {
             address.path.push(key);
-            assert_eq!(entry.popup.node_key(), Some(key));
-            assert!(Rc::ptr_eq(&entry.popup.layout, &address.layout));
-            assert!(seen.insert(entry.popup.instance, address.clone()).is_none());
+            if let Some(host) = entry.host() {
+                assert_eq!(host.node_key(), Some(key));
+                assert!(Rc::ptr_eq(&host.layout, &address.layout));
+                assert!(seen.insert(host.instance, address.clone()).is_none());
+            }
             walk(&entry.children, address, seen);
             address.path.pop();
         }
@@ -279,8 +285,8 @@ fn reordering_rows_keeps_a_live_owner_and_removing_it_moves_to_the_remaining_row
         assert_eq!(mgr.instance(id).unwrap().layout.key, Some(first));
     }
     assert_eq!(
-        mgr.popups.parent_key(inner),
-        mgr.instance(outer).unwrap().node_key()
+        mgr.parent_of(mgr.instance(inner).unwrap()),
+        Some(PopupNode::Host(outer))
     );
     mgr.close_scope_orphans();
     assert!(mgr.take_closed_queue().is_empty());

@@ -32,9 +32,7 @@ fn focus_plugin(state: &mut MainViewState, keyboard: PopupKeyboard) {
     state
         .plugin_popup_key_candidates
         .push((42, tasty_host_plugin::next_popup_z_seq()));
-    state
-        .plugin_popup_bound_scopes
-        .insert(42, ("p".to_string(), Some(PopupScope::Window)));
+    state.popups.mount_plugin_for_test(42, PopupScope::Window);
     state
         .plugin_popup_key_decls
         .insert(42, (keyboard, PopupEscape::Close));

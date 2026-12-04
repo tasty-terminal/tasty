@@ -91,6 +91,11 @@ pub(crate) struct EngineRegistry {
 }
 
 impl EngineRegistry {
+    #[cfg(feature = "gui")]
+    pub(super) fn parked_popup_views_mut(&mut self) -> impl Iterator<Item = &mut MainViewState> {
+        self.parked.iter_mut().map(|root| &mut root.state)
+    }
+
     /// Presentation receives a read capability without borrowing the session mutably.
     pub(crate) fn read(&self, id: EngineId) -> Option<crate::runtime::engine_read::EngineRead<'_>> {
         self.session(id).map(EngineSession::read)
@@ -428,12 +433,9 @@ impl EngineRegistry {
     }
 
     #[cfg(feature = "gui")]
-    pub(super) fn refresh_parked_popup_layout(&mut self, id: EngineId) {
-        if let Some(root) = self.parked.iter_mut().find(|root| root.session.id == id) {
-            root.state
-                .popups
-                .refresh_layout(root.state.window_key.get(), &root.session.core_state);
-        }
+    pub(super) fn parked_view_mut(&mut self, id: EngineId) -> Option<&mut MainViewState> {
+        let root = self.parked.iter_mut().find(|root| root.session.id == id)?;
+        Some(&mut root.state)
     }
 
     pub(crate) fn parked_count(&self) -> usize {

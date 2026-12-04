@@ -156,3 +156,44 @@ fn dropping_a_live_slot_delivers_its_payload_and_releases_the_key() {
     assert_eq!(closed[0].instance, parent);
     assert_eq!(closed[0].reason, PopupCloseReason::TargetGone);
 }
+
+#[test]
+fn reopening_a_host_under_its_plugin_descendant_rejects_the_cycle_before_taking_the_payload() {
+    use super::focus::PopupNode;
+    let mut mgr = manager();
+    let parent = OpenRequest::new(PARENT_ID, PopupScope::Window)
+        .with_payload(PopupPayload::Search { surface_id: 7 });
+    let host = mgr.open_request(&parent, true).unwrap();
+    mgr.mount_plugin(
+        11,
+        tasty_model::OwnedNodeKey::allocate(),
+        &PopupScope::Window,
+        Some(PopupNode::Host(host)),
+    );
+    let other = mgr
+        .open_request(
+            &OpenRequest::new(CHILD_ID, PopupScope::Window).focused(),
+            true,
+        )
+        .unwrap();
+    let z = mgr.instance(host).unwrap().z_seq;
+    let request = OpenRequest::new(PARENT_ID, PopupScope::Window)
+        .focused()
+        .with_plugin_parent(Some(11))
+        .with_payload(PopupPayload::Search { surface_id: 99 });
+    assert!(mgr.open_request(&request, true).is_none());
+    assert!(
+        request
+            .payload
+            .peek(|p| matches!(p, PopupPayload::Search { surface_id: 99 }))
+    );
+    let parent = mgr.instance(host).unwrap();
+    assert!(matches!(
+        parent.payload,
+        PopupPayload::Search { surface_id: 7 }
+    ));
+    assert_eq!(parent.z_seq, z);
+    assert!(mgr.parent_of(parent).is_none());
+    assert!(mgr.has_open_child(PopupNode::Host(host)));
+    assert_eq!(mgr.focus(), Some(PopupNode::Host(other)));
+}

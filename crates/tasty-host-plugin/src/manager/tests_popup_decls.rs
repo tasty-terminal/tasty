@@ -68,7 +68,8 @@ fn a_plugin_without_manifest_popups_declares_and_opens_one() {
     let iid = mgr
         .open_popup_instance(PLUGIN, "confirm", json!({ "surface_id": 7 }))
         .expect("opens");
-    mgr.bind_popup_instance_surface(iid, 7);
+    // 범위 대상은 매니저가 아니라 호스트 View 가 이 키로 붙인 노드가 든다.
+    assert!(mgr.take_popup_node_key(iid).is_some());
     let (_, inst) = mgr
         .popup_instances()
         .find(|(id, _)| *id == iid)
@@ -79,7 +80,6 @@ fn a_plugin_without_manifest_popups_declares_and_opens_one() {
         inst.contribute.scope,
         tasty_plugin_manifest::PopupScopeDecl::Surface
     );
-    assert_eq!(inst.scope_surface, Some(7));
     // 기본 선언의 바깥 클릭은 포커스 해제라 렌더러에서는 닫지 않는다.
     assert!(!inst.contribute.dismiss_on_outside_click);
 }

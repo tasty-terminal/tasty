@@ -47,16 +47,18 @@ fn instance(z_seq: u64) -> tasty_host_plugin::PopupInstance {
             layout: Default::default(),
         },
         z_seq,
-        scope_surface: Some(SURFACE_R),
     }
 }
 
-pub(super) fn manager_with_r_popup(z_seq: u64) -> PluginManager {
+pub(super) fn manager_with_r_popup(state: &mut RequestContext, z_seq: u64) -> PluginManager {
     let mut mgr = PluginManager::with_registries(
         Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
         Arc::new(crate::file::format::FileFormatRegistry::new()),
         Arc::new(crate::file::handler::FileHandlerRegistry::new()),
     );
+    state
+        .popups
+        .mount_plugin_for_test(POPUP, PopupScope::Surface(SURFACE_R));
     mgr.insert_popup_instance_for_test(POPUP, instance(z_seq));
     mgr
 }
@@ -111,7 +113,7 @@ pub(super) fn closes_of_popup(
 fn a_press_on_the_left_surface_does_not_close_a_popup_scoped_to_the_right() {
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
-    let mgr = manager_with_r_popup(tasty_host_plugin::next_popup_z_seq());
+    let mgr = manager_with_r_popup(&mut state, tasty_host_plugin::next_popup_z_seq());
     let ctx = Context::default();
 
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
@@ -146,7 +148,7 @@ fn a_press_on_the_left_surface_does_not_close_a_popup_scoped_to_the_right() {
 fn the_first_press_into_the_right_scope_does_not_close_its_plugin_popup() {
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
-    let mut mgr = manager_with_r_popup(tasty_host_plugin::next_popup_z_seq());
+    let mut mgr = manager_with_r_popup(&mut state, tasty_host_plugin::next_popup_z_seq());
     open_host_popup(&mut state, SURFACE_L, true);
     let ctx = Context::default();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
@@ -298,7 +300,7 @@ fn keys_reach_the_focused_left_surface_while_a_right_picker_is_open() {
     for def in defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
-    let mgr = manager_with_r_popup(tasty_host_plugin::next_popup_z_seq());
+    let mgr = manager_with_r_popup(&mut state, tasty_host_plugin::next_popup_z_seq());
     let ctx = Context::default();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     assert!(state.plugin_popup_open, "R 팝업이 보이는 상태여야 한다");
@@ -446,7 +448,7 @@ fn a_press_on_the_left_field_moves_the_focus_node_and_the_next_letter_goes_there
         state.popups.register_def(def, 1.0);
     }
     // file-open 을 먼저 열고 그 위에 검색창을 연다(검색창이 위라 포커스 노드다).
-    let mgr = manager_with_r_popup(tasty_host_plugin::next_popup_z_seq());
+    let mgr = manager_with_r_popup(&mut state, tasty_host_plugin::next_popup_z_seq());
     let search = state
         .popups
         .open_request(
@@ -558,7 +560,7 @@ fn the_first_press_into_a_scope_with_only_a_plugin_popup_focuses_it() {
     use crate::state::focus_node::FocusNode;
     let (mut state, mut session) = scene(super::PANE_L);
     let engine = session.borrow_mut();
-    let mut mgr = manager_with_r_popup(tasty_host_plugin::next_popup_z_seq());
+    let mut mgr = manager_with_r_popup(&mut state, tasty_host_plugin::next_popup_z_seq());
     let ctx = Context::default();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     let placed = state.plugin_popup_hittest[0].rect;

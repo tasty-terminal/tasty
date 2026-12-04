@@ -489,7 +489,7 @@ fn a_press_on_the_left_terminal_after_a_plugin_popup_key_sends_the_next_letter_t
     use crate::state::input_destination::InputDestination;
     let (mut state, mut session) = scene(PANE_R);
     let engine = session.borrow_mut();
-    let mgr = manager_with_r_popup(tasty_host_plugin::next_popup_z_seq());
+    let mgr = manager_with_r_popup(&mut state, tasty_host_plugin::next_popup_z_seq());
     let ctx = Context::default();
     let pass = |state: &mut RequestContext, input: &mut WindowInput| {
         let events = input.take_pass(state, &ctx);

@@ -74,10 +74,11 @@ impl App {
             .popup_decl(&call.plugin_id, &p.popup_id);
         let target = match_target(&call.plugin_id, &p.popup_id, decl, p.target)?;
         // 창 범위 대상은 요청을 받은 지금 고른 창이다. 인스턴스는 그 창에만 결속한다.
+        // surface 대상은 소유 확인에서 고른 창이다. 같은 id 가 다른 창에 있어도 그 창에만 장착·포커스한다.
         let (surface, window) = match target {
             ShowTarget::Surface(sid) => {
-                self.check_surface_target(&call.plugin_id, &p.popup_id, sid)?;
-                (Some(sid), None)
+                let window = self.check_surface_target(&call.plugin_id, &p.popup_id, sid)?;
+                (Some(sid), window)
             }
             ShowTarget::Window(wid) => {
                 let Some(window) = self
@@ -89,13 +90,13 @@ impl App {
                 else {
                     return Err(not_found(format!("popup.show: window {wid} not found")));
                 };
-                (None, Some(window))
+                (None, window)
             }
             ShowTarget::FocusedWindow => {
                 let Some(window) = self.focused_window().and(self.view.focused_view_id) else {
                     return Err(not_found("popup.show: no window is focused"));
                 };
-                (None, Some(window))
+                (None, window)
             }
         };
         let mgr = self
@@ -108,8 +109,6 @@ impl App {
             PopupScopeDecl::Window
         };
         check_open_scope(mgr, &call.plugin_id, &p.popup_id, scope)?;
-        let was_open =
-            crate::plugin_bridge::popup_scope::is_open(mgr, &call.plugin_id, &p.popup_id);
         let instance_id = mgr
             .open_popup_instance(&call.plugin_id, &p.popup_id, p.context)
             .ok_or_else(|| {
@@ -118,41 +117,24 @@ impl App {
                     call.plugin_id, p.popup_id
                 ))
             })?;
-        if let Some(sid) = surface {
-            mgr.bind_popup_instance_surface(instance_id, sid);
-        }
-        if let Some(main) = window
-            .and_then(|w| self.view.views.get_mut(&w))
-            .and_then(|v| v.as_main_mut())
-            && let Some(mgr) = self.plugin_manager.as_ref()
-        {
-            crate::plugin_bridge::popup_scope::bind_window_popup(
-                &mut main.state,
-                mgr,
-                instance_id,
-                was_open,
-            );
-        }
-        let drawn_in = window.or_else(|| surface.and_then(|sid| self.find_main_with_surface(sid)));
-        if let Some(wid) = drawn_in {
-            self.focus_plugin_opened_popup(wid, &call.plugin_id, None, instance_id);
-        }
+        self.place_plugin_opened_popup(window, &call.plugin_id, instance_id, surface, None);
         Ok(instance_id)
     }
 
-    /// 창에 있는 surface여야 하고, 그 surface의 주인이 요청 plugin이어야 한다.
+    /// 창에 있는 surface여야 하고, 그 surface의 주인이 요청 plugin이어야 한다. 팝업을 장착할 창, 곧 요청 plugin의
+    /// surface가 있는 창을 돌려준다(`surface_popups::authorize`).
     fn check_surface_target(
         &self,
         plugin_id: &str,
         popup_id: &str,
         surface_id: u32,
-    ) -> Result<(), CallError> {
-        if self.find_main_with_surface(surface_id).is_none() {
+    ) -> Result<winit::window::WindowId, CallError> {
+        let sites = super::surface_popups::surface_sites(self.engines().windows(), surface_id);
+        if sites.is_empty() {
             return Err(not_found(format!(
                 "popup.show: surface {surface_id} not found"
             )));
         }
-        let owner = self.plugin_surface_owner_of_any_kind(surface_id);
         let req = PendingSurfacePopup {
             plugin_id: plugin_id.to_string(),
             popup_id: popup_id.to_string(),
@@ -161,7 +143,7 @@ impl App {
             publisher: None,
             surface_id,
         };
-        super::surface_popups::authorize(&req, owner.as_deref())
+        super::surface_popups::authorize(&req, &sites)
             .map_err(|e| invalid(format!("popup.show: {e}")))
     }
 
@@ -222,10 +204,10 @@ fn check_open_scope(
     scope: PopupScopeDecl,
 ) -> Result<(), CallError> {
     let open = mgr
-        .popup_instances()
-        .find(|(_, inst)| inst.plugin_id == plugin_id && inst.popup_id == popup_id);
+        .find_open_popup_instance(plugin_id, popup_id)
+        .and_then(|id| mgr.popup_instance(id));
     match open {
-        Some((_, inst)) if inst.contribute.scope != scope => Err(invalid(format!(
+        Some(inst) if inst.contribute.scope != scope => Err(invalid(format!(
             "popup.show: popup '{plugin_id}/{popup_id}' is open with a different scope; close it first"
         ))),
         _ => Ok(()),

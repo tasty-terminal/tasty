@@ -9,8 +9,7 @@ use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::focus::WindowCover;
 use crate::adapters::ui::popup::{PopupManager, PopupScope};
 use crate::state::RequestContext;
-use tasty_host_plugin::manager::PopupInstance;
-use tasty_plugin_manifest::PopupScopeDecl;
+use tasty_host_plugin::PopupInstance;
 
 /// 이번 프레임 창 덮개 후보의 입력.
 #[derive(Default)]
@@ -27,9 +26,6 @@ pub(crate) struct CoverPass {
 struct PluginSeed {
     id: u64,
     z: u64,
-    decl: PopupScopeDecl,
-    /// 선언과 결속 대상으로 정한 논리 범위. 대상이 없으면 그리지 않는다.
-    logical: Option<PopupScope>,
     covers_scope: bool,
 }
 
@@ -37,17 +33,15 @@ struct PluginSeed {
 pub(crate) fn prepare<'a>(
     state: &mut RequestContext,
     layout: Option<LayoutContext>,
-    instances: impl Iterator<Item = (u64, &'a PopupInstance)>,
+    local_instances: impl Iterator<Item = (u64, &'a PopupInstance)>,
 ) {
     state.cover_pass = CoverPass {
         stage: false,
         layout,
-        plugins: instances
+        plugins: local_instances
             .map(|(id, inst)| PluginSeed {
                 id,
                 z: inst.z_seq,
-                decl: inst.contribute.scope,
-                logical: super::popup_scope::popup_scope(inst.contribute.scope, inst.scope_surface),
                 covers_scope: inst.contribute.layout.covers_scope,
             })
             .collect(),
@@ -72,10 +66,8 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
     let layout = pass.layout.as_ref();
     let expanded = state.popups.plugin_expanded();
     let plugin = pass.plugins.iter().filter_map(|seed| {
-        let logical = seed.logical.as_ref()?;
-        let shown =
-            super::popup_scope::drawn_in_window(&state.plugin_window_popups, seed.id, seed.decl)
-                && PopupManager::is_scope_visible(logical, layout);
+        let logical = state.popups.plugin_scope(seed.id)?;
+        let shown = PopupManager::is_scope_visible(logical, layout);
         let expands = expanded.contains(&seed.id);
         let on_window = expands || *logical == PopupScope::Window;
         (shown && on_window && (seed.covers_scope || expands))

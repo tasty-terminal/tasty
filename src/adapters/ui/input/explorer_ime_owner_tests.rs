@@ -132,9 +132,7 @@ fn plugin_candidate(state: &mut crate::state::MainViewState) {
     state
         .plugin_popup_key_candidates
         .push((42, tasty_host_plugin::next_popup_z_seq()));
-    state
-        .plugin_popup_bound_scopes
-        .insert(42, ("p".to_string(), Some(PopupScope::Window)));
+    state.popups.mount_plugin_for_test(42, PopupScope::Window);
 }
 
 /// C3 항별 표: 정규화한 장면마다 IME explorer surface(`ime_explorer_surface`)가 앞 식(`window_keys_to_overlay`)과 같다.

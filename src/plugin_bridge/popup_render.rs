@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 
-use super::popup_scope::popup_scope;
 use egui::{Context, Event, Id, ImeEvent, Pos2, Rect, Stroke, Vec2};
 use tasty_plugin_manifest::PopupRendering;
 #[cfg(test)]
@@ -93,19 +92,7 @@ fn draw_plugin_popups_with_keys(
         return;
     };
 
-    // 이 창에 결속하지 않은 창 범위 인스턴스는 다른 창의 것이다. 닫힌 인스턴스의 결속은 지운다.
-    let open_ids: HashSet<u64> = mgr.popup_instances().map(|(id, _)| id).collect();
-    state
-        .plugin_window_popups
-        .retain(|id| open_ids.contains(id));
-    let window_popups = &state.plugin_window_popups;
-    let mesh_snaps = mesh_snapshots(mgr.popup_instances().filter(|(id, inst)| {
-        crate::plugin_bridge::popup_scope::drawn_in_window(
-            window_popups,
-            *id,
-            inst.contribute.scope,
-        )
-    }));
+    let mesh_snaps = mesh_snapshots(mgr.local_popups(&state.popups));
 
     let live_mesh: HashSet<u64> = mesh_snaps.iter().map(|s| s.instance_id).collect();
     // 그리지 않는 인스턴스에도 이미 받은 누름의 뗌을 보내도록 살아 있는 인스턴스의 플러그인을 남긴다.
@@ -689,32 +676,29 @@ impl SnapDisplay {
 }
 
 // 숨겨진 범위의 인스턴스도 유지해야 다시 보일 때 전송 상태를 복원할 수 있다.
-fn mesh_snapshots<'a>(
-    instances: impl Iterator<Item = (u64, &'a tasty_host_plugin::PopupInstance)>,
+fn mesh_snapshots<'manager, 'view>(
+    instances: impl Iterator<
+        Item = (
+            u64,
+            &'manager tasty_host_plugin::PopupInstance,
+            &'view PopupScope,
+        ),
+    >,
 ) -> Vec<MeshSnap> {
     let mut mesh_snaps: Vec<MeshSnap> = Vec::new();
-    for (id, inst) in instances {
+    for (id, inst, scope) in instances {
         let size = inst
             .contribute
             .size_hint
             .map(|s| Vec2::new(s.width as f32, s.height as f32))
             .unwrap_or_else(default_popup_size);
-        // 대상 없는 surface 선언 인스턴스는 그릴 범위가 없다. 여는 경로가 이런 인스턴스를 만들지 않는다.
-        let Some(scope) = popup_scope(inst.contribute.scope, inst.scope_surface) else {
-            tracing::debug!(
-                "popup '{}/{}' has no surface target; not drawn",
-                inst.plugin_id,
-                inst.popup_id
-            );
-            continue;
-        };
         match inst.contribute.rendering {
             PopupRendering::EguiMesh => mesh_snaps.push(MeshSnap {
                 instance_id: id,
                 plugin_id: inst.plugin_id.clone(),
                 anchor: inst.contribute.anchor,
                 scope: scope.clone(),
-                logical_scope: scope,
+                logical_scope: scope.clone(),
                 size,
                 dismiss_on_outside_click: inst.contribute.dismiss_on_outside_click,
                 layout: inst.contribute.layout,
@@ -1253,7 +1237,6 @@ mod tests {
 
     pub(super) fn instance(
         scope: PopupScopeDecl,
-        scope_surface: Option<u32>,
         anchor: PopupAnchor,
     ) -> tasty_host_plugin::PopupInstance {
         tasty_host_plugin::PopupInstance {
@@ -1273,16 +1256,16 @@ mod tests {
                 layout: Default::default(),
             },
             z_seq: 1,
-            scope_surface,
         }
     }
 
     fn placed_rect(
         inst: &tasty_host_plugin::PopupInstance,
+        scope: &PopupScope,
         layout: &LayoutContext,
         pointer: Option<Pos2>,
     ) -> Option<Rect> {
-        let snaps = mesh_snapshots(std::iter::once((1, inst)));
+        let snaps = mesh_snapshots(std::iter::once((1, inst, scope)));
         place(snaps, layout, pointer, &[])
             .into_iter()
             .next()
@@ -1291,17 +1274,27 @@ mod tests {
 
     #[test]
     fn a_surface_scoped_popup_centers_on_its_surface() {
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
-        let rect = placed_rect(&inst, &layout_with_surface_7(true), None)
-            .expect("surface 가 보이면 그려져야 한다");
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
+        let rect = placed_rect(
+            &inst,
+            &PopupScope::Surface(7),
+            &layout_with_surface_7(true),
+            None,
+        )
+        .expect("surface 가 보이면 그려져야 한다");
         assert_eq!(rect.center(), SURFACE_7.center());
     }
 
     #[test]
     fn a_surface_scoped_popup_is_not_placed_while_its_surface_is_hidden() {
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         assert_eq!(
-            placed_rect(&inst, &layout_with_surface_7(false), None),
+            placed_rect(
+                &inst,
+                &PopupScope::Surface(7),
+                &layout_with_surface_7(false),
+                None
+            ),
             None
         );
     }
@@ -1309,9 +1302,15 @@ mod tests {
     #[test]
     fn the_scrim_of_a_surface_scoped_plugin_popup_covers_its_surface_once() {
         let layout = layout_with_surface_7(true);
-        let bound = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let bound = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots([(1, &bound), (2, &bound)].into_iter()),
+            mesh_snapshots(
+                [
+                    (1, &bound, &PopupScope::Surface(7)),
+                    (2, &bound, &PopupScope::Surface(7)),
+                ]
+                .into_iter(),
+            ),
             &layout,
             None,
             &[],
@@ -1334,11 +1333,17 @@ mod tests {
     #[test]
     fn a_plugin_popup_declared_not_to_cover_paints_no_scrim() {
         let layout = layout_with_surface_7(true);
-        let covering = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let covering = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let mut plain = covering.clone();
         plain.contribute.layout.covers_scope = false;
         let placed = place(
-            mesh_snapshots([(1, &plain), (2, &covering)].into_iter()),
+            mesh_snapshots(
+                [
+                    (1, &plain, &PopupScope::Surface(7)),
+                    (2, &covering, &PopupScope::Surface(7)),
+                ]
+                .into_iter(),
+            ),
             &layout,
             None,
             &[],
@@ -1359,10 +1364,10 @@ mod tests {
             (PopupEscape::Unfocus, false),
             (PopupEscape::Ignore, false),
         ] {
-            let mut inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+            let mut inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
             inst.contribute.layout.escape = escape;
             let placed = place(
-                mesh_snapshots(std::iter::once((1, &inst))),
+                mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
                 &layout,
                 None,
                 &[],
@@ -1374,9 +1379,9 @@ mod tests {
     #[test]
     fn the_scrim_of_a_window_scoped_plugin_popup_stays_the_whole_screen() {
         let hidden = layout_with_surface_7(false);
-        let inst = instance(PopupScopeDecl::Window, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Window))),
             &hidden,
             None,
             &[],
@@ -1389,17 +1394,76 @@ mod tests {
     /// 대상 없는 surface 선언 인스턴스는 창 범위로 바꿔 그리지 않는다.
     #[test]
     fn an_unbound_surface_popup_is_not_drawn_on_the_window() {
-        let inst = instance(PopupScopeDecl::Surface, None, PopupAnchor::ScreenCenter);
-        assert!(mesh_snapshots(std::iter::once((1, &inst))).is_empty());
-        assert_eq!(placed_rect(&inst, &layout_with_surface_7(true), None), None);
+        let mut mgr = crate::plugin::PluginManager::with_registries(
+            std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
+            std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+        );
+        mgr.insert_popup_instance_for_test(
+            1,
+            instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter),
+        );
+        let popups = PopupManager::new();
+        assert!(mesh_snapshots(PluginDisplay::new(&mgr).local_popups(&popups)).is_empty());
+    }
+
+    #[test]
+    fn same_surface_id_in_another_window_cannot_render_or_take_input_for_the_popup() {
+        let (mut owner, owner_session) = crate::state::tests::two_pane_fixture();
+        let (mut other, other_session) = crate::state::tests::two_pane_fixture();
+        let surface = owner
+            .focused_surface_id(&owner_session.core_state)
+            .expect("surface");
+        assert_eq!(
+            other.focused_surface_id(&other_session.core_state),
+            Some(surface)
+        );
+        let mut manager = crate::plugin::PluginManager::with_registries(
+            std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
+            std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+        );
+        manager.insert_popup_instance_for_test(
+            1,
+            instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter),
+        );
+        owner
+            .popups
+            .mount_plugin_for_test(1, PopupScope::Surface(surface));
+        let layout = layout_with_surface(surface, SCREEN);
+        for (view, engine, owned) in [
+            (&mut owner, owner_session.read(), true),
+            (&mut other, other_session.read(), false),
+        ] {
+            pass_in(
+                &Context::default(),
+                view,
+                &engine,
+                &manager,
+                Vec::new(),
+                Modifiers::NONE,
+                &layout,
+            );
+            assert_eq!(!view.plugin_popup_hittest.is_empty(), owned);
+            assert_eq!(
+                view.plugin_popup_key_candidates
+                    .iter()
+                    .any(|(id, _)| *id == 1),
+                owned
+            );
+            view.popups
+                .set_focus(Some(popup::focus::PopupNode::Plugin(1)));
+            assert_eq!(view.popup_focus().is_some(), owned);
+        }
     }
 
     #[test]
     fn a_surface_scoped_popup_is_clamped_inside_its_surface_inset() {
         let inset = crate::theme::theme().spacing_sm.value();
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::Cursor);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::Cursor);
         let rect = placed_rect(
             &inst,
+            &PopupScope::Surface(7),
             &layout_with_surface_7(true),
             Some(Pos2::new(10.0, 10.0)),
         )
@@ -1420,10 +1484,10 @@ mod tests {
     #[test]
     fn a_surface_narrower_than_the_declared_size_collapses_the_popup_in_it() {
         let narrow = Rect::from_min_size(Pos2::new(1400.0, 0.0), Vec2::new(200.0, 1000.0));
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let layout = layout_with_surface(7, narrow);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout,
             None,
             &[],
@@ -1445,10 +1509,10 @@ mod tests {
     #[test]
     fn a_plugin_popup_declared_to_shrink_does_not_collapse() {
         let narrow = Rect::from_min_size(Pos2::new(1400.0, 0.0), Vec2::new(200.0, 1000.0));
-        let mut inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let mut inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         inst.contribute.layout.fit = tasty_plugin_protocol::popup_decl::PopupFit::Shrink;
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout_with_surface(7, narrow),
             None,
             &[],
@@ -1461,10 +1525,10 @@ mod tests {
     #[test]
     fn a_collapsed_cursor_popup_puts_its_frame_at_the_pointer() {
         let narrow = Rect::from_min_size(Pos2::new(1400.0, 0.0), Vec2::new(200.0, 1000.0));
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::Cursor);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::Cursor);
         let pointer = Pos2::new(1500.0, 200.0);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout_with_surface(7, narrow),
             Some(pointer),
             &[],
@@ -1479,9 +1543,9 @@ mod tests {
     #[test]
     fn a_surface_lower_than_the_declared_size_collapses_the_popup() {
         let low = Rect::from_min_size(Pos2::new(0.0, 900.0), Vec2::new(1600.0, 100.0));
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout_with_surface(7, low),
             None,
             &[],
@@ -1494,9 +1558,9 @@ mod tests {
     fn a_surface_that_fits_only_with_no_inset_still_collapses() {
         let inset = crate::theme::theme().spacing_sm.value();
         let exact = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(400.0 + inset, 600.0));
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout_with_surface(7, exact),
             None,
             &[],
@@ -1509,11 +1573,11 @@ mod tests {
     #[test]
     fn an_expanded_popup_opens_over_the_window_with_a_host_bar() {
         let narrow = Rect::from_min_size(Pos2::new(1400.0, 0.0), Vec2::new(200.0, 1000.0));
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let bar = popup::title_bar_height().value();
         for layout in [layout_with_surface(7, narrow), layout_with_surface_7(true)] {
             let placed = place(
-                mesh_snapshots(std::iter::once((1, &inst))),
+                mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
                 &layout,
                 None,
                 &[1],
@@ -1532,13 +1596,13 @@ mod tests {
     /// 크기를 유지한다(사용자 결정 2026-11-19).
     #[test]
     fn an_expanded_popup_larger_than_the_window_fits_its_frame_to_the_window() {
-        let mut inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let mut inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         inst.contribute.size_hint = Some(tasty_plugin_manifest::PopupSizeHint {
             width: 2000,
             height: 1200,
         });
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout_with_surface_7(true),
             None,
             &[1],
@@ -1556,9 +1620,9 @@ mod tests {
     /// Given 펼친 팝업의 논리 범위가 숨으면, Then 펼친 팝업도 그리지 않는다.
     #[test]
     fn an_expanded_popup_hides_with_its_logical_scope() {
-        let inst = instance(PopupScopeDecl::Surface, Some(7), PopupAnchor::ScreenCenter);
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
             &layout_with_surface_7(false),
             None,
             &[1],
@@ -1569,8 +1633,9 @@ mod tests {
     #[test]
     fn window_scope_keeps_the_screen() {
         let hidden = layout_with_surface_7(false);
-        let inst = instance(PopupScopeDecl::Window, Some(7), PopupAnchor::ScreenCenter);
-        let rect = placed_rect(&inst, &hidden, None).expect("창 범위는 항상 그려진다");
+        let inst = instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter);
+        let rect = placed_rect(&inst, &PopupScope::Window, &hidden, None)
+            .expect("창 범위는 항상 그려진다");
         assert_eq!(rect.center(), SCREEN.center());
     }
 
@@ -2052,13 +2117,13 @@ mod tests {
         Context,
     ) {
         let (mut state, mut session) = crate::state::tests::test_state();
-        state.plugin_window_popups.insert(1);
+        state.popups.mount_plugin_for_test(1, PopupScope::Window);
         let mut mgr = crate::plugin::PluginManager::with_registries(
             std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
             std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
             std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
-        let mut inst = instance(PopupScopeDecl::Window, None, PopupAnchor::ScreenCenter);
+        let mut inst = instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter);
         inst.contribute.layout.escape = tasty_plugin_protocol::popup_decl::PopupEscape::Close;
         mgr.insert_popup_instance_for_test(1, inst);
         let ctx = Context::default();
@@ -2250,19 +2315,18 @@ mod tests {
             std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
         let (mut inst, layout) = if narrow {
+            state
+                .popups
+                .mount_plugin_for_test(1, PopupScope::Surface(sid));
             let rect = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(200.0, 120.0));
             (
-                instance(
-                    PopupScopeDecl::Surface,
-                    Some(sid),
-                    PopupAnchor::ScreenCenter,
-                ),
+                instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter),
                 layout_with_surface(sid, rect),
             )
         } else {
-            state.plugin_window_popups.insert(1);
+            state.popups.mount_plugin_for_test(1, PopupScope::Window);
             (
-                instance(PopupScopeDecl::Window, None, PopupAnchor::ScreenCenter),
+                instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter),
                 layout_with_surface_7(true),
             )
         };
@@ -2761,7 +2825,7 @@ mod tests {
 
     /// 포커스 surface 범위 plugin 팝업 1 을 연 장면(그 surface 가 보이는 레이아웃).
     fn surface_key_wire_scene() -> KeyWireScene {
-        let (state, mut session) = crate::state::tests::test_state();
+        let (mut state, mut session) = crate::state::tests::test_state();
         let sid = state
             .focused_surface_id(&session.borrow_mut().read())
             .expect("surface");
@@ -2770,11 +2834,10 @@ mod tests {
             std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
             std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
-        let inst = instance(
-            PopupScopeDecl::Surface,
-            Some(sid),
-            PopupAnchor::ScreenCenter,
-        );
+        let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
+        state
+            .popups
+            .mount_plugin_for_test(1, PopupScope::Surface(sid));
         mgr.insert_popup_instance_for_test(1, inst);
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 780.0));
         key_wire_scene(state, session, mgr, layout_with_surface(sid, rect))
@@ -2815,8 +2878,10 @@ mod tests {
         /// 창 범위 plugin 팝업 `id` 를 지금 연 팝업들 위(순번 `id`)에 열고 키 사건 없는 패스로 한 번 그린다. 창 범위 plugin
         /// 팝업은 창을 덮으므로 연 뒤로 아래 팝업은 키 주인이 될 수 없다(`RequestContext::normalize_focus`).
         fn open_window_popup(&mut self, id: u64) {
-            self.state.plugin_window_popups.insert(id);
-            let mut inst = instance(PopupScopeDecl::Window, None, PopupAnchor::ScreenCenter);
+            self.state
+                .popups
+                .mount_plugin_for_test(id, PopupScope::Window);
+            let mut inst = instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter);
             inst.z_seq = id;
             self.mgr.insert_popup_instance_for_test(id, inst);
             self.pass(Vec::new());

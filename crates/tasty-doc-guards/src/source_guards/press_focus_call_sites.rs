@@ -764,18 +764,18 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
     );
     at(
         &queued,
-        "crate::plugin_bridge::popup_scope::open_would_focus_window(&self.plugin_window_popups,mgr,open,)",
+        "crate::plugin_bridge::popup_scope::open_would_focus_window(&self.popups,mgr,open,)",
         "plugin 팝업 열기 판정",
     );
     let scope = read("src/plugin_bridge/popup_scope.rs");
     for (name, needle) in [
         (
             "fn focus_opened_popup(",
-            "if!focuses_this_window(&window.plugin_window_popups,opener,instance_id,inst.contribute.scope,){return;}",
+            "if!focuses_this_window(&window.popups,opener,instance_id){return;}",
         ),
         (
             "fn open_would_focus_window(",
-            "Some((id,inst))=>{focuses_this_window(window_popups,open.opener(),id,inst.contribute.scope)}",
+            "Some(id)=>focuses_this_window(popups,open.opener(),id),",
         ),
         (
             "fn open_would_focus_window(",

@@ -25,9 +25,14 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
         width: 2000,
         height: 2000,
     });
+    state
+        .popups
+        .mount_plugin_for_test(FOLDED, super::PopupScope::Surface(super::SURFACE_R));
     mgr.insert_popup_instance_for_test(FOLDED, folded);
-    let mut unplaced = plugin_popup(tasty_host_plugin::next_popup_z_seq(), close);
-    unplaced.scope_surface = Some(999);
+    let unplaced = plugin_popup(tasty_host_plugin::next_popup_z_seq(), close);
+    state
+        .popups
+        .mount_plugin_for_test(UNPLACED, super::PopupScope::Surface(999));
     mgr.insert_popup_instance_for_test(UNPLACED, unplaced);
     let engine = session.borrow_mut();
     let ctx = Context::default();
@@ -35,7 +40,7 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
     for _ in 0..3 {
         let decode = bodies_to_decode(
             &state.plugin_mesh_popup_regions,
-            mgr.popup_instances().map(|(id, _)| id),
+            state.popups.plugin_popup_ids(),
         );
         render_frame_on(&ctx, &mut state, &engine.read(), &mgr, false, &|_| {});
         let composited: Vec<u64> = state
@@ -105,7 +110,7 @@ fn a_popup_that_gets_a_region_without_a_body_asks_for_the_next_frame() {
     for _ in 0..2 {
         let decoded = bodies_to_decode(
             &state.plugin_mesh_popup_regions,
-            mgr.popup_instances().map(|(id, _)| id),
+            state.popups.plugin_popup_ids(),
         );
         render_frame_on(&draw, &mut state, &engine.read(), &mgr, false, &|_| {});
         let (ctx, n) = counting_ctx();

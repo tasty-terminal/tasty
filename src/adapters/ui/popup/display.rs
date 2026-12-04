@@ -313,7 +313,11 @@ impl PopupManager {
         let children: Vec<PopupInstanceId> = self
             .popups
             .iter()
-            .filter(|p| p.open && p.plugin_parent == Some(plugin_parent) && p.expanded())
+            .filter(|p| {
+                p.open
+                    && self.parent_of(p) == Some(PopupNode::Plugin(plugin_parent))
+                    && p.expanded()
+            })
             .map(|p| p.instance)
             .collect();
         for iid in children {
@@ -554,7 +558,10 @@ impl PopupManager {
         }
         // 펼친 plugin 부모가 연 묶음이면 그 부모도 여기서 접는다. 같은 프레임의 plugin 렌더와 다음 host 판정이
         // 다시 펼치지 않는다.
-        if let Some(pid) = self.instance(root).and_then(|p| p.plugin_parent)
+        if let Some(pid) = self
+            .instance(root)
+            .and_then(|p| self.parent_of(p))
+            .and_then(PopupNode::plugin)
             && self.plugin_parents.expanded.remove(&pid)
             && let Some(d) = self.plugin_parents.displays.get_mut(&pid)
         {

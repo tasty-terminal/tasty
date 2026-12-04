@@ -746,14 +746,16 @@ fn plugin_popup(
             layout,
         },
         z_seq: 1,
-        scope_surface: Some(SURFACE_R),
     }
 }
 
 /// 접힌 plugin 팝업 P 하나가 포커스 노드인 장면.
 fn plugin_scene(escape: tasty_plugin_protocol::popup_decl::PopupEscape) -> Scene {
     crate::i18n::init("en");
-    let (state, session) = scene(PANE_R);
+    let (mut state, session) = scene(PANE_R);
+    state
+        .popups
+        .mount_plugin_for_test(P, PopupScope::Surface(SURFACE_R));
     let mut mgr = empty_manager();
     mgr.insert_popup_instance_for_test(P, plugin_popup(escape));
     let mut s = Scene {

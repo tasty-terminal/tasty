@@ -301,18 +301,40 @@ impl JournalApplication {
         sessions: &mut [&mut EngineSession],
         mut plugins: Option<&mut crate::plugin::PluginManager>,
     ) -> Result<(), String> {
+        #[cfg(feature = "gui")]
+        let first_record = self.popup_publications.len();
         for session in sessions.iter_mut() {
-            self.publish_session(
+            #[cfg(feature = "gui")]
+            let previous_layout = session.core_state.tree_snapshot();
+            let result = self.publish_session(
                 session,
                 &batch,
                 &before,
                 engine_binding.as_ref(),
                 plugins.as_deref_mut(),
-            )?;
+            );
+            // Projection and later installation checks can fail after changing this session.
+            #[cfg(feature = "gui")]
+            {
+                let index = session.core_state.tree_snapshot();
+                if !Arc::ptr_eq(&previous_layout, &index) {
+                    self.popup_publications.push(PopupPublication {
+                        engine: session.id,
+                        batch_id: batch.batch_id,
+                        index,
+                        acknowledged: false,
+                    });
+                }
+            }
+            result?;
         }
         self.worker
             .acknowledge(batch.batch_id, Ok(()))
             .map_err(|error| format!("bootstrap publication ACK: {error:?}"))?;
+        #[cfg(feature = "gui")]
+        for record in &mut self.popup_publications[first_record..] {
+            record.acknowledged = true;
+        }
         for ((id, _), creation) in &self.creations {
             if let Some(session) = sessions.iter().find(|session| session.id == *id) {
                 creation.acknowledge_publication(session);
@@ -450,8 +472,6 @@ impl JournalApplication {
         }
         self.capture_batch_obligations(session, domain, stream)?;
         let mut retired = Vec::new();
-        #[cfg(feature = "gui")]
-        self.popup_layout_changes.insert(session.id);
         projection::apply(&mut session.core_state, predecessor, domain, &mut retired)?;
         // Capture usually takes a closed leaf's object out of the same batch. An object a close path
         // left in a retired leaf goes to the engine's orphan store, so engine teardown and shutdown
@@ -581,8 +601,6 @@ impl JournalApplication {
         {
             let mut after = predecessor.clone();
             tasty_core::evolve(&mut after, &domain).map_err(|error| error.to_string())?;
-            #[cfg(feature = "gui")]
-            self.popup_layout_changes.insert(session.id);
             projection::bootstrap::initialize(&mut session.core_state, &after)?;
             crate::runtime::surface_restorer::initialize_instances(session, &after);
             opening.projected = true;
@@ -774,3 +792,7 @@ impl JournalApplication {
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "gui"))]
+#[path = "popup_publication_tests.rs"]
+mod popup_publication_tests;

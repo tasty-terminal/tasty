@@ -185,15 +185,15 @@ fn rename_owner_requires_current_focused_explorer_entry_popup_and_respects_other
         Some(sid)
     );
     state
-        .plugin_popup_bound_scopes
-        .insert(9, ("p".to_string(), None));
+        .popups
+        .mount_plugin_for_test(9, crate::model::popup_kind::PopupScope::Window);
     state
         .popups
         .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
             9,
         )));
     assert_eq!(rename_input_owner(&state, &read), None);
-    state.plugin_popup_bound_scopes.clear();
+    state.popups.detach_plugin(9);
     state.popups.set_focused("rename", true);
     state.plugin_popup_open = false;
     state.popups.register(PopupState::new(

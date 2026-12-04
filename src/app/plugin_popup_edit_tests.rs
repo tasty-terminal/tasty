@@ -23,7 +23,6 @@ fn popup(plugin_id: &str) -> tasty_host_plugin::PopupInstance {
             layout: Default::default(),
         },
         z_seq: 1,
-        scope_surface: None,
     }
 }
 

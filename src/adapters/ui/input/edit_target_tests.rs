@@ -113,9 +113,7 @@ fn open_text_popup(state: &mut RequestContext, read: &EngineRead<'_>) -> PopupIn
 fn place_plugin_popup(state: &mut RequestContext, id: u64, keyboard: PopupKeyboard) {
     let z = tasty_host_plugin::next_popup_z_seq();
     state.plugin_popup_key_candidates.push((id, z));
-    state
-        .plugin_popup_bound_scopes
-        .insert(id, ("p".to_string(), Some(PopupScope::Window)));
+    state.popups.mount_plugin_for_test(id, PopupScope::Window);
     state
         .plugin_popup_key_decls
         .insert(id, (keyboard, PopupEscape::Close));

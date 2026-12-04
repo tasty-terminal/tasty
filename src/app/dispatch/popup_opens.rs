@@ -64,16 +64,16 @@ fn open_one(
         return;
     }
     let opener = open.opener();
-    let was_open = crate::plugin_bridge::popup_scope::is_open(mgr, &open.plugin_id, &open.popup_id);
     let Some(instance_id) = mgr.open_popup_instance(&open.plugin_id, &open.popup_id, open.context)
     else {
         return;
     };
-    crate::plugin_bridge::popup_scope::bind_window_popup(state, mgr, instance_id, was_open);
-    // 대상 surface 를 결속한다. 범위는 선언과 결속 대상으로 렌더 경로가 정한다.
-    if let Some(sid) = open.target_surface {
-        mgr.bind_popup_instance_surface(instance_id, sid);
-    }
+    crate::plugin_bridge::popup_scope::mount_opened_popup(
+        state,
+        mgr,
+        instance_id,
+        open.target_surface,
+    );
     crate::plugin_bridge::popup_scope::focus_opened_popup(state, mgr, instance_id, opener);
 }
 

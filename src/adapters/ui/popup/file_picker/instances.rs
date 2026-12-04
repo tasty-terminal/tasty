@@ -19,6 +19,16 @@ pub(crate) fn picker_of_mut(payload: &mut PopupPayload) -> Option<&mut FilePicke
     }
 }
 
+/// Keep a confirmed result. A pending request is cancelled when its parent closes.
+pub(crate) fn cancel_with_parent(data: &mut FilePickerData) {
+    if data.result.is_none() {
+        data.result = Some(FilePickerResult::Cancelled);
+        if let Some(requester) = data.requester.as_mut() {
+            requester.owner_popup_instance = None;
+        }
+    }
+}
+
 /// 열린 피커들의 인스턴스 id와 데이터.
 pub(crate) fn open_pickers(
     state: &MainViewState,
@@ -151,9 +161,14 @@ pub(crate) fn current_mut(state: &mut MainViewState) -> Option<&mut FilePickerDa
 /// 시험용: `data` 로 피커를 `scope` 에 바로 연다.
 #[cfg(test)]
 pub(crate) fn install_for_test(state: &mut MainViewState, scope: PopupScope, data: FilePickerData) {
+    let parent = data
+        .requester
+        .as_ref()
+        .and_then(|req| req.owner_popup_instance);
     crate::intent::popup::open_for_test(
         state,
         &crate::intent::OpenRequest::new(FILE_PICKER_POPUP_ID, scope)
+            .with_plugin_parent(parent)
             .centered()
             .focused()
             .with_payload(PopupPayload::FilePicker(Box::new(data))),

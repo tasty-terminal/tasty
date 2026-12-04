@@ -7,22 +7,51 @@
 //! the `PopupManager` methods below. The source guard `popup_lists_have_one_door` keeps it so.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use super::close_ticket::PopupLifetimes;
+use super::focus::PopupNode;
 use super::{
     CloseTicket, PopupId, PopupInstanceId, PopupInstances, PopupManager, PopupScope, PopupState,
 };
-use tasty_model::NodeKey;
+use tasty_model::{NodeKey, OwnedNodeKey};
 
 type List = HashMap<NodeKey, Entry>;
 
 struct Entry {
-    popup: PopupState,
+    content: Content,
     children: List,
+}
+
+enum Content {
+    Host(Box<PopupState>),
+    Plugin { id: u64, key: OwnedNodeKey },
+}
+
+impl Entry {
+    fn host(&self) -> Option<&PopupState> {
+        match &self.content {
+            Content::Host(popup) => Some(popup),
+            Content::Plugin { .. } => None,
+        }
+    }
+
+    fn host_mut(&mut self) -> Option<&mut PopupState> {
+        match &mut self.content {
+            Content::Host(popup) => Some(popup),
+            Content::Plugin { .. } => None,
+        }
+    }
+
+    fn node(&self) -> PopupNode {
+        match &self.content {
+            Content::Host(popup) => PopupNode::Host(popup.instance),
+            Content::Plugin { id, .. } => PopupNode::Plugin(*id),
+        }
+    }
 }
 
 /// Shared read-only projection of the layout node for drawing and close records.
@@ -50,6 +79,8 @@ struct Address {
 pub(super) struct PopupLists {
     layouts: HashMap<Rc<LayoutOwner>, List>,
     addresses: HashMap<PopupInstanceId, Address>,
+    plugins: BTreeMap<u64, Address>,
+    parent_closed_plugins: Vec<u64>,
     order: Vec<PopupInstanceId>,
     layout: Option<(NodeKey, Arc<tasty_core::TreeIndex>)>,
 }
@@ -101,8 +132,7 @@ impl PopupLists {
             .map_or_else(|| Rc::new(owner), |(root, _)| Rc::clone(root))
     }
 
-    fn refresh(&mut self, window: NodeKey, core: &tasty_core::CoreState) {
-        let index = core.tree_snapshot();
+    fn refresh(&mut self, window: NodeKey, index: Arc<tasty_core::TreeIndex>) {
         if self
             .layout
             .as_ref()
@@ -117,6 +147,30 @@ impl PopupLists {
             .copied()
             .filter(|id| self.addresses[id].path.len() == 1)
             .collect();
+        let plugins: Vec<_> = self
+            .plugins
+            .iter()
+            .filter(|(_, addr)| addr.path.len() == 1)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in plugins {
+            let old = self.plugins[&id].clone();
+            if old
+                .layout
+                .key
+                .is_some_and(|key| self.layout_holds(key, &old.layout.scope))
+            {
+                continue;
+            }
+            let layout = self.layout_owner(&old.layout.scope);
+            if layout != old.layout {
+                let dest = Address {
+                    layout,
+                    path: old.path.clone(),
+                };
+                self.relocate(&old, &dest);
+            }
+        }
         for id in roots {
             let layout = self.addresses[&id].layout.clone();
             // A live owner keeps its list even when another node now represents the same
@@ -157,7 +211,7 @@ impl PopupLists {
         self.list_mut(&address).insert(
             key,
             Entry {
-                popup,
+                content: Content::Host(Box::new(popup)),
                 children: List::new(),
             },
         );
@@ -166,11 +220,11 @@ impl PopupLists {
         id
     }
 
-    fn bind(&mut self, id: PopupInstanceId, parent: Option<PopupInstanceId>, scope: &PopupScope) {
+    fn bind(&mut self, id: PopupInstanceId, parent: Option<PopupNode>, scope: &PopupScope) {
         let old = &self.addresses[&id];
         let key = *old.path.last().expect("live popup key");
         let dest = if let Some(parent) = parent {
-            let mut address = self.addresses[&parent].clone();
+            let mut address = self.address(parent).expect("live popup parent").clone();
             if address.path.contains(&key) {
                 return;
             }
@@ -184,15 +238,13 @@ impl PopupLists {
         };
         if *old != dest {
             let old = old.clone();
-            let mut entry = self.remove_entry(&old);
-            self.update_paths(id, &mut entry, &dest);
-            self.list_mut(&dest).insert(key, entry);
+            self.relocate(&old, &dest);
         }
-        let popup = &mut self
+        let popup = self
             .list_mut(&dest)
             .get_mut(&key)
-            .expect("bound popup")
-            .popup;
+            .and_then(Entry::host_mut)
+            .expect("bound host popup");
         if let Some(ticket) = &mut popup.ticket {
             ticket.reason = if parent.is_some() {
                 super::PopupCloseReason::ParentClosed
@@ -202,38 +254,128 @@ impl PopupLists {
         }
     }
 
-    fn update_paths(&mut self, id: PopupInstanceId, entry: &mut Entry, dest: &Address) {
-        entry.popup.layout = dest.layout.clone();
-        self.addresses.insert(id, dest.clone());
+    fn relocate(&mut self, old: &Address, dest: &Address) {
+        let mut entry = self.remove_entry(old);
+        self.update_paths(&mut entry, dest);
+        self.list_mut(dest)
+            .insert(*dest.path.last().expect("popup key"), entry);
+    }
+
+    fn update_paths(&mut self, entry: &mut Entry, dest: &Address) {
+        match &mut entry.content {
+            Content::Host(popup) => {
+                popup.layout = dest.layout.clone();
+                self.addresses.insert(popup.instance, dest.clone());
+            }
+            Content::Plugin { id, key } => {
+                debug_assert_eq!(dest.path.last(), Some(&key.get()));
+                self.plugins.insert(*id, dest.clone());
+            }
+        }
         for (&child_key, child) in &mut entry.children {
             let mut path = dest.clone();
             path.path.push(child_key);
-            self.update_paths(child.popup.instance, child, &path);
+            self.update_paths(child, &path);
         }
     }
 
-    pub(super) fn contains_ancestor(&self, id: PopupInstanceId, ancestor: PopupInstanceId) -> bool {
+    fn address(&self, node: PopupNode) -> Option<&Address> {
+        match node {
+            PopupNode::Host(id) => self.addresses.get(&id),
+            PopupNode::Plugin(id) => self.plugins.get(&id),
+        }
+    }
+
+    fn insert_plugin(
+        &mut self,
+        id: u64,
+        key: OwnedNodeKey,
+        scope: &PopupScope,
+        parent: Option<PopupNode>,
+    ) {
+        let node = key.get();
+        let address = match parent {
+            Some(parent) => {
+                let mut address = self.address(parent).expect("live popup parent").clone();
+                address.path.push(node);
+                address
+            }
+            None => Address {
+                layout: self.layout_owner(scope),
+                path: vec![node],
+            },
+        };
+        let previous = self.list_mut(&address).insert(
+            node,
+            Entry {
+                content: Content::Plugin { id, key },
+                children: List::new(),
+            },
+        );
+        debug_assert!(previous.is_none());
+        let previous = self.plugins.insert(id, address);
+        debug_assert!(previous.is_none());
+    }
+
+    fn remove_plugin(&mut self, id: u64) {
+        let Some(address) = self.plugins.remove(&id) else {
+            return;
+        };
+        let entry = self.remove_entry(&address);
+        // A child whose layout vanished keeps its payload until the host orphan pass.
+        // It may also outlive a failed open. Move those children back to the same layout.
+        for (key, mut child) in entry.children {
+            let dest = Address {
+                layout: address.layout.clone(),
+                path: vec![key],
+            };
+            self.update_paths(&mut child, &dest);
+            if let Some(ticket) = child.host_mut().and_then(|p| p.ticket.as_mut()) {
+                ticket.reason = super::PopupCloseReason::TargetGone;
+            }
+            self.list_mut(&dest).insert(key, child);
+        }
+    }
+
+    pub(super) fn parent_node(&self, id: PopupInstanceId) -> Option<PopupNode> {
+        let address = self.addresses.get(&id)?;
+        let mut ancestors = address.path.iter().rev().skip(1);
+        let parent = ancestors.next()?;
+        let mut list = self.layouts.get(&address.layout)?;
+        for ancestor in ancestors.rev() {
+            list = &list.get(ancestor)?.children;
+        }
+        Some(list.get(parent)?.node())
+    }
+
+    pub(super) fn contains_ancestor(&self, node: PopupNode, ancestor: PopupInstanceId) -> bool {
         let key = self.addresses[&ancestor]
             .path
             .last()
             .expect("ancestor popup key");
-        self.addresses[&id].path.contains(key)
+        self.address(node)
+            .is_some_and(|address| address.path.contains(key))
     }
 
-    pub(super) fn parent_key(&self, id: PopupInstanceId) -> Option<NodeKey> {
-        self.addresses.get(&id)?.path.iter().rev().nth(1).copied()
-    }
-
-    pub(super) fn children_in_order(&self, id: PopupInstanceId) -> Vec<PopupInstanceId> {
-        let address = &self.addresses[&id];
+    fn children_in_order(&self, parent: PopupNode) -> Vec<PopupNode> {
+        let Some(address) = self.address(parent) else {
+            return Vec::new();
+        };
         let key = address.path.last().expect("live popup key");
-        if self.list(address)[key].children.is_empty() {
+        let children = &self.list(address)[key].children;
+        if children.is_empty() {
             return Vec::new();
         }
         self.order
             .iter()
             .copied()
-            .filter(|child| self.parent_key(*child) == Some(*key))
+            .map(PopupNode::Host)
+            .chain(self.plugins.keys().copied().map(PopupNode::Plugin))
+            .filter(|&node| {
+                self.address(node)
+                    .and_then(|addr| addr.path.iter().rev().nth(1))
+                    == Some(key)
+            })
             .collect()
     }
 
@@ -243,7 +385,10 @@ impl PopupLists {
         let address = self.addresses.remove(&id).expect("live popup address");
         let entry = self.remove_entry(&address);
         debug_assert!(entry.children.is_empty());
-        entry.popup
+        match entry.content {
+            Content::Host(popup) => *popup,
+            Content::Plugin { .. } => unreachable!("host paint order"),
+        }
     }
 
     pub(super) fn raise(&mut self, index: usize) {
@@ -253,7 +398,7 @@ impl PopupLists {
 
     pub(super) fn get(&self, id: PopupInstanceId) -> Option<&PopupState> {
         let addr = self.addresses.get(&id)?;
-        Some(&self.list(addr)[addr.path.last()?].popup)
+        self.list(addr)[addr.path.last()?].host()
     }
 
     pub(super) fn get_mut(&mut self, id: PopupInstanceId) -> Option<&mut PopupState> {
@@ -262,7 +407,7 @@ impl PopupLists {
         for ancestor in &addr.path[..addr.path.len() - 1] {
             list = &mut list.get_mut(ancestor)?.children;
         }
-        Some(&mut list.get_mut(addr.path.last()?)?.popup)
+        list.get_mut(addr.path.last()?)?.host_mut()
     }
 
     pub(super) fn iter(&self) -> impl DoubleEndedIterator<Item = &PopupState> + ExactSizeIterator {
@@ -279,7 +424,9 @@ impl PopupLists {
             slots: &mut HashMap<PopupInstanceId, &'a mut PopupState>,
         ) {
             for entry in list.values_mut() {
-                slots.insert(entry.popup.instance, &mut entry.popup);
+                if let Content::Host(popup) = &mut entry.content {
+                    slots.insert(popup.instance, popup);
+                }
                 collect(&mut entry.children, slots);
             }
         }
@@ -324,15 +471,97 @@ impl PopupManager {
         window: tasty_model::NodeKey,
         core: &tasty_core::CoreState,
     ) {
-        self.popups.refresh(window, core);
+        self.refresh_layout_snapshot(window, core.tree_snapshot());
+    }
+
+    pub(crate) fn refresh_layout_snapshot(
+        &mut self,
+        window: NodeKey,
+        index: Arc<tasty_core::TreeIndex>,
+    ) {
+        self.popups.refresh(window, index);
+    }
+
+    pub(crate) fn mount_plugin(
+        &mut self,
+        id: u64,
+        key: OwnedNodeKey,
+        scope: &PopupScope,
+        parent: Option<PopupNode>,
+    ) {
+        self.popups.insert_plugin(id, key, scope, parent);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mount_plugin_for_test(&mut self, id: u64, scope: PopupScope) {
+        self.mount_plugin(id, OwnedNodeKey::allocate(), &scope, None);
+    }
+
+    pub(crate) fn has_open_child(&self, node: PopupNode) -> bool {
+        self.popups.address(node).is_some_and(|address| {
+            let key = address.path.last().expect("live popup key");
+            !self.popups.list(address)[key].children.is_empty()
+        })
+    }
+
+    pub(crate) fn plugin_scope(&self, id: u64) -> Option<&PopupScope> {
+        Some(&self.popups.plugins.get(&id)?.layout.scope)
+    }
+
+    pub(crate) fn plugin_node_key(&self, id: u64) -> Option<NodeKey> {
+        self.popups.plugins.get(&id)?.path.last().copied()
+    }
+
+    pub(crate) fn plugin_popup_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.popups.plugins.keys().copied()
+    }
+
+    pub(crate) fn unresolved_plugin_ids(&self) -> Vec<u64> {
+        self.popups
+            .plugins
+            .iter()
+            .filter_map(|(&id, address)| address.layout.key.is_none().then_some(id))
+            .collect()
+    }
+
+    pub(crate) fn detach_plugin(&mut self, id: u64) {
+        self.popups.remove_plugin(id);
+    }
+
+    pub(crate) fn close_plugin_branch(&mut self, id: u64) {
+        self.close_children(PopupNode::Plugin(id), true);
+        self.detach_plugin(id);
+    }
+
+    pub(crate) fn take_parent_closed_plugins(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.popups.parent_closed_plugins)
+    }
+
+    pub(super) fn close_children(&mut self, node: PopupNode, record: bool) {
+        for child in self.popups.children_in_order(node) {
+            match child {
+                PopupNode::Host(id) => {
+                    if matches!(node, PopupNode::Plugin(_))
+                        && let Some(data) = self.instance_mut(id).and_then(|popup| {
+                            super::file_picker::instances::picker_of_mut(&mut popup.payload)
+                        })
+                    {
+                        super::file_picker::instances::cancel_with_parent(data);
+                    }
+                    self.close_instance_with(id, super::PopupCloseReason::ParentClosed, record);
+                }
+                PopupNode::Plugin(id) => {
+                    self.popups.parent_closed_plugins.push(id);
+                    self.close_children(child, record);
+                    self.detach_plugin(id);
+                }
+            }
+        }
     }
 
     pub(crate) fn move_layout_scope(&mut self, id: PopupInstanceId, scope: PopupScope) {
         if self.popups.get(id).is_some() {
-            let parent = self
-                .popups
-                .parent_key(id)
-                .and_then(|key| self.lifetimes.borrow().instances.get(&key).copied());
+            let parent = self.popups.parent_node(id);
             self.popups.bind(id, parent, &scope);
         }
     }
@@ -341,7 +570,7 @@ impl PopupManager {
     pub(super) fn place(
         &mut self,
         id: PopupInstanceId,
-        parent: Option<PopupInstanceId>,
+        parent: Option<PopupNode>,
         scope: &PopupScope,
     ) {
         self.popups.bind(id, parent, scope);

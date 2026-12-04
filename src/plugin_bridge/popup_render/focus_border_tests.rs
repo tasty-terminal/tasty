@@ -55,20 +55,18 @@ impl Scene {
             std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
         let surface_decl = setup.decl == PopupScopeDecl::Surface;
-        let mut inst = instance(
-            setup.decl,
-            surface_decl.then_some(sid),
-            PopupAnchor::ScreenCenter,
-        );
+        let mut inst = instance(setup.decl, PopupAnchor::ScreenCenter);
         inst.contribute.dismiss_on_outside_click = false;
         // 덮는 팝업은 그 범위의 포커스 위치가 되어(`normalize_focus`) 키를 surface로 돌려줄 수 없다. 창 위로 펼치면
         // 선언과 상관없이 덮는다.
         inst.contribute.layout.covers_scope = false;
         inst.z_seq = setup.plugin_z;
-        if !surface_decl {
-            // 창 범위 선언은 이 창에 결속해야 그려진다.
-            state.plugin_window_popups.insert(PLUGIN);
-        }
+        let scope = if surface_decl {
+            PopupScope::Surface(sid)
+        } else {
+            PopupScope::Window
+        };
+        state.popups.mount_plugin_for_test(PLUGIN, scope);
         mgr.insert_popup_instance_for_test(PLUGIN, inst);
         let x = setup.host.then(|| {
             state.popups.register(

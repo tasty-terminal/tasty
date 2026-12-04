@@ -529,10 +529,10 @@ fn a_plugin_popup_open_in_another_window_does_not_apply_early() {
         .mgr
         .open_popup_instance(PLUGIN, "viewer", serde_json::Value::Null)
         .expect("창 A 에 연다");
-    assert!(
-        !s.state.plugin_window_popups.contains(&in_a),
-        "A 의 결속이다"
-    );
+    let (mut a, _a_session) = crate::state::tests::test_state();
+    crate::plugin_bridge::popup_scope::mount_opened_popup(&mut a, &mut s.mgr, in_a, None);
+    assert!(a.popups.plugin_scope(in_a).is_some());
+    assert!(s.state.popups.plugin_scope(in_a).is_none(), "A 의 결속이다");
     queue_plugin_shortcut(&mut s);
     assert_eq!(s.state.pending_popup_opens.len(), 1);
     assert!(
@@ -545,7 +545,7 @@ fn a_plugin_popup_open_in_another_window_does_not_apply_early() {
     );
     let opened: Vec<u64> = s.mgr.popup_instances().map(|(id, _)| id).collect();
     assert_eq!(opened, [in_a], "같은 인스턴스를 돌려받는다");
-    assert!(!s.state.plugin_window_popups.contains(&in_a));
+    assert!(s.state.popups.plugin_scope(in_a).is_none());
     let engine = s.session.borrow_mut();
     assert_eq!(
         s.state.focus_node(&engine.read()),
@@ -596,12 +596,11 @@ fn a_passive_plugin_popup_opened_by_the_plugin_keeps_the_focused_webview() {
     let mut input = WindowInput::default();
     let point = terminal_point_r(&s);
     focus_terminal(&mut s, &mut input, PANE_R, point);
-    let was_open = crate::plugin_bridge::popup_scope::is_open(&s.mgr, PLUGIN, "viewer");
     let iid = s
         .mgr
         .open_popup_instance(PLUGIN, "viewer", serde_json::Value::Null)
         .expect("plugin 이 연다");
-    crate::plugin_bridge::popup_scope::bind_window_popup(&mut s.state, &s.mgr, iid, was_open);
+    crate::plugin_bridge::popup_scope::mount_opened_popup(&mut s.state, &mut s.mgr, iid, None);
     let opener = crate::plugin_bridge::popup_scope::PopupOpener::Plugin {
         plugin_id: PLUGIN,
         event_surface: Some(SURFACE_L),

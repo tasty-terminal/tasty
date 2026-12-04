@@ -119,6 +119,26 @@ fn reopen_with_other_scope(from: &str, to: &str, to_scope: PopupScopeDecl) {
         .1
         .contribute
         .scope;
+    let opened_key = mgr
+        .popup_node_key(iid)
+        .expect("key after the accepted open");
+    // 호스트 진입점처럼 여는 View 트리에 노드를 붙인다. surface 선언이면 그 View 의 포커스 surface 가 대상이다.
+    #[cfg(feature = "gui")]
+    let view = {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let target = (opened_scope == PopupScopeDecl::Surface).then(|| {
+            state
+                .focused_surface_id(&session.borrow_mut().read())
+                .expect("surface")
+        });
+        crate::plugin_bridge::popup_scope::mount_opened_popup(&mut state, &mut mgr, iid, target);
+        let mounted = (
+            state.popups.plugin_scope(iid).cloned().expect("mounted"),
+            state.popups.plugin_node_key(iid),
+        );
+        assert_eq!(mounted.1, Some(opened_key), "the View holds the opened key");
+        ((state, session), mounted)
+    };
     mgr.declare_popup(SCOPE_PLUGIN, "note", decl(to))
         .expect("redeclare");
 
@@ -128,13 +148,30 @@ fn reopen_with_other_scope(from: &str, to: &str, to_scope: PopupScopeDecl) {
     assert!(msg.contains("is open with a different scope"), "{msg}");
     let still: Vec<_> = mgr
         .popup_instances()
-        .map(|(id, i)| (id, i.contribute.scope, i.scope_surface))
+        .map(|(id, i)| (id, i.contribute.scope))
         .collect();
     assert_eq!(
         still,
-        vec![(iid, opened_scope, None)],
+        vec![(iid, opened_scope)],
         "the open instance is left as it was"
     );
+    assert_eq!(mgr.popup_node_key(iid), Some(opened_key));
+    // 거절은 여는 View 의 노드 소속과 범위를 바꾸지 않는다.
+    #[cfg(feature = "gui")]
+    {
+        let ((state, _session), mounted) = view;
+        assert_eq!(
+            (
+                state
+                    .popups
+                    .plugin_scope(iid)
+                    .cloned()
+                    .expect("still mounted"),
+                state.popups.plugin_node_key(iid),
+            ),
+            mounted
+        );
+    }
 
     // 같은 범위로 다시 여는 것은 지금처럼 그 인스턴스를 돌려준다.
     check_open_scope(&mgr, SCOPE_PLUGIN, "note", opened_scope).expect("same scope");

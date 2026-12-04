@@ -41,7 +41,6 @@ impl Scene {
             }))
             .unwrap(),
             z_seq: 1,
-            scope_surface: Some(sid),
         };
         inst.contribute.size_hint = Some(tasty_plugin_manifest::PopupSizeHint {
             width: 800,
@@ -53,6 +52,12 @@ impl Scene {
             std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
         mgr.insert_popup_instance_for_test(PARENT, inst);
+        crate::plugin_bridge::popup_scope::mount_opened_popup(
+            &mut state,
+            &mut mgr,
+            PARENT,
+            Some(sid),
+        );
         for def in defs::all_defs() {
             state.popups.register_def(def, 1.0);
         }
@@ -285,13 +290,16 @@ fn a_picker_shown_over_the_window_without_the_keys_keeps_its_own_border() {
         Some(child),
         "the picker child on top holds the keys"
     );
-    let p = scene.state.popups.get_mut(FILE_PICKER_POPUP_ID).unwrap();
+    let p = scene.state.popups.instance(picker).unwrap();
     assert!(
         p.open && p.expanded(),
         "the picker is shown over the window"
     );
     assert_eq!(p.placement_scope(), PopupScope::Window);
-    assert_eq!(p.plugin_parent, Some(PARENT));
+    assert_eq!(
+        scene.state.popups.parent_of(p),
+        Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(PARENT))
+    );
     let frame = p.box_rect().expect("the picker box is drawn");
     let outer: Vec<egui::Color32> = crate::painted_test_support::Painted::from_output(&out)
         .strokes_on(frame)

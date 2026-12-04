@@ -380,6 +380,9 @@ mod tests {
     fn trigger_records_the_declared_owner_popup_instance() {
         let (mut state, mut engine_session) = make_test_state();
         let mut engine = engine_session.borrow_mut();
+        state
+            .popups
+            .mount_plugin_for_test(42, crate::adapters::ui::popup::PopupScope::Window);
         state.plugin_popup_bound_scopes.insert(
             42,
             (

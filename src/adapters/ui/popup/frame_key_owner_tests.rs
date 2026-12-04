@@ -45,7 +45,6 @@ pub(super) fn plugin_popup(
             layout,
         },
         z_seq,
-        scope_surface: Some(SURFACE_R),
     }
 }
 
@@ -155,6 +154,9 @@ fn open_scene_with(escape: tasty_plugin_protocol::popup_decl::PopupEscape) -> Sc
             Arc::new(crate::file::format::FileFormatRegistry::new()),
             Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
+        state
+            .popups
+            .mount_plugin_for_test(POPUP, PopupScope::Surface(SURFACE_R));
         mgr.insert_popup_instance_for_test(
             POPUP,
             plugin_popup(tasty_host_plugin::next_popup_z_seq(), escape),
@@ -802,6 +804,9 @@ pub(super) fn plugin_only_scene() -> (
         Arc::new(crate::file::format::FileFormatRegistry::new()),
         Arc::new(crate::file::handler::FileHandlerRegistry::new()),
     );
+    state
+        .popups
+        .mount_plugin_for_test(POPUP, PopupScope::Surface(SURFACE_R));
     mgr.insert_popup_instance_for_test(
         POPUP,
         plugin_popup(
@@ -1249,6 +1254,9 @@ fn sent_inputs(
 fn a_held_edit_request_rides_on_its_own_popup_request() {
     use tasty_plugin_protocol::protocol::RawInputEventWire as W;
     let (mut state, mut session, mut mgr) = plugin_only_scene();
+    state
+        .popups
+        .mount_plugin_for_test(OTHER_POPUP, PopupScope::Surface(SURFACE_R));
     mgr.insert_popup_instance_for_test(
         OTHER_POPUP,
         plugin_popup(

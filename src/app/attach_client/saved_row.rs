@@ -256,6 +256,9 @@ impl App {
 
     /// 세션 없이 남은 저장된 원격 행(아직 붙지 않았거나 첫 연결에 실패한 행)을 지운다.
     pub(super) fn remove_unattached_row(&mut self, row: u32) {
+        let owner =
+            super::output::mirror_engine_host(self, row).and_then(|host| host.engine_id(self));
+        let previous = self.popup_layout_before_mirror(owner);
         let engine = self.saved_remote_row_engine(row);
         let row_binding = self.saved_row_binding(row);
         let none = HashMap::new();
@@ -277,6 +280,7 @@ impl App {
         if let Some(binding) = row_binding {
             self.forget_removed_row_mark(&binding);
         }
+        self.finish_mirror_popup_layout(previous);
     }
 
     /// 이 workspace를 저장된 원격 행으로 가진 engine.

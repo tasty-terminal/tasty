@@ -131,18 +131,12 @@ impl PopupManager {
         closed: &mut Vec<(PopupInstanceId, PopupCloseReason)>,
     ) -> Option<PopupInstanceId> {
         let screen_rect = ctx.screen_rect();
-        let parents: Vec<PopupInstanceId> = self
-            .popups
-            .iter()
-            .filter(|p| p.open)
-            .filter_map(|p| self.parent_of(p).and_then(super::focus::PopupNode::host))
-            .collect();
         let mut occluders = self.cover_occluders(open_indices, draw_ctx, screen_rect);
         occluders.extend(self.pointer_boxes(ctx, open_indices, draw_ctx, screen_rect));
         occluders.extend_from_slice(others);
         let mut focus_to: Option<(PopupInstanceId, u64)> = None;
         for &i in open_indices {
-            let popup = &mut self.popups[i];
+            let popup = &self.popups[i];
             let placement = popup.placement_scope();
             let target = OutsideTarget {
                 placement_scope: &placement,
@@ -151,7 +145,7 @@ impl PopupManager {
                 box_rect: popup.box_rect(),
                 cover_rect: popup.cover_rect(draw_ctx, screen_rect),
                 closes_on_outside_click: popup.close_on_outside_click,
-                has_open_child: parents.contains(&popup.instance),
+                has_open_child: self.has_open_child(super::focus::PopupNode::Host(popup.instance)),
             };
             match outside_press(&target, press, &occluders) {
                 OutsidePress::None => {}

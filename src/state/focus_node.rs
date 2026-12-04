@@ -195,7 +195,7 @@ impl super::MainViewState {
     }
 
     fn plugin_node_alive(&self, id: u64) -> bool {
-        self.plugin_popup_bound_scopes.contains_key(&id) && !self.plugin_popup_hidden.contains(&id)
+        self.popups.plugin_scope(id).is_some() && !self.plugin_popup_hidden.contains(&id)
     }
 
     /// 포커스 위치를 지금 상태에 맞춘다. 창이 키·IME 를 받을 때, 누름 뒤, 그리고 팝업 층을 그리기 전에 부른다.
@@ -644,20 +644,15 @@ impl super::MainViewState {
         }
         self.plugin_popup_key_candidates
             .iter()
-            .find(|(_, pz)| *pz == z)
+            .find(|(id, pz)| *pz == z && self.popups.plugin_scope(*id).is_some())
             .map(|(id, _)| PopupNode::Plugin(*id))
     }
 
-    /// 팝업 노드의 논리 범위. plugin 팝업의 범위가 없으면 Window 다.
+    /// 이 창이 소유하는 팝업 노드의 논리 범위.
     fn node_logical_scope(&self, node: PopupNode) -> Option<PopupScope> {
         match node {
             PopupNode::Host(iid) => self.popups.instance(iid).map(|p| p.scope().clone()),
-            PopupNode::Plugin(id) => Some(
-                self.plugin_popup_bound_scopes
-                    .get(&id)
-                    .and_then(|(_, scope)| scope.clone())
-                    .unwrap_or(PopupScope::Window),
-            ),
+            PopupNode::Plugin(id) => self.popups.plugin_scope(id).cloned(),
         }
     }
 
@@ -669,6 +664,7 @@ impl super::MainViewState {
                 .instance(iid)
                 .map(|p| (p.placement_scope(), p.z_seq)),
             PopupNode::Plugin(id) => {
+                let logical = self.popups.plugin_scope(id)?;
                 let z = self
                     .plugin_popup_key_candidates
                     .iter()
@@ -677,7 +673,7 @@ impl super::MainViewState {
                 let placement = if self.popups.plugin_expanded().contains(&id) {
                     PopupScope::Window
                 } else {
-                    self.node_logical_scope(node)?
+                    logical.clone()
                 };
                 Some((placement, z))
             }

@@ -178,12 +178,15 @@ impl GpuState {
         let minimized = cfg!(windows) && window.is_minimized() == Some(true);
         // 이번 프레임 팝업 본문을 egui 패스 전에 디코드해 띠 구멍과 합성이 같은 clip을 쓰게 한다. 대상은 직전
         // 프레임에 합성 영역을 받은 팝업이다(접힌 팝업·배치되지 않은 팝업은 디코드하지 않는다).
-        let bodies = plugin_manager.map_or_else(Vec::new, |mgr| {
-            crate::plugin_bridge::popup_scope::bodies_to_decode(
-                &state.plugin_mesh_popup_regions,
-                mgr.popup_instances().map(|(id, _)| id),
-            )
-        });
+        let frame_popups: Vec<_> = plugin_manager
+            .into_iter()
+            .flat_map(|mgr| mgr.local_popups(&state.popups))
+            .map(|(id, inst, _)| (id, inst))
+            .collect();
+        let bodies = crate::plugin_bridge::popup_scope::bodies_to_decode(
+            &state.plugin_mesh_popup_regions,
+            frame_popups.iter().map(|(id, _)| *id),
+        );
         if let Some(mgr) = plugin_manager {
             self.prepare_mesh_popups(bodies.iter().copied(), mgr);
         }
@@ -199,9 +202,7 @@ impl GpuState {
         crate::plugin_bridge::window_covers::prepare(
             state,
             Some(cover_layout),
-            plugin_manager
-                .into_iter()
-                .flat_map(|mgr| mgr.popup_instances()),
+            frame_popups.iter().copied(),
         );
         let output = self.run_main_pass(
             window,
@@ -263,9 +264,7 @@ impl GpuState {
                 // source_guards::frame_draw_order가 호출 순서를 검사한다.
                 crate::plugin_bridge::popup_scope::sync_plugin_popup_scopes(
                     state,
-                    plugin_manager
-                        .into_iter()
-                        .flat_map(|mgr| mgr.popup_instances()),
+                    frame_popups.iter().copied(),
                 );
                 let popup_layout =
                     ui::draw_popups(ctx, state, engine, pane_rects, terminal_rect, scale_factor);

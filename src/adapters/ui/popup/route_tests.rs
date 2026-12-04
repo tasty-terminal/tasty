@@ -402,8 +402,8 @@ fn the_focus_node_is_the_focused_surface_until_a_popup_takes_it() {
     );
     state.plugin_popup_open = true;
     state
-        .plugin_popup_bound_scopes
-        .insert(9, ("p".to_string(), Some(PopupScope::Surface(SURFACE_R))));
+        .popups
+        .mount_plugin_for_test(9, PopupScope::Surface(SURFACE_R));
     assert_eq!(
         state.focus_node(&engine.read()),
         FocusNode::Surface(Some(SURFACE_L)),
@@ -414,7 +414,7 @@ fn the_focus_node_is_the_focused_surface_until_a_popup_takes_it() {
         state.focus_node(&engine.read()),
         FocusNode::Popup(PopupNode::Plugin(9))
     );
-    state.plugin_popup_bound_scopes.clear();
+    state.popups.detach_plugin(9);
     state.normalize_focus(&engine.read());
     assert_eq!(state.popups.focus(), None);
     assert_eq!(

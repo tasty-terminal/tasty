@@ -44,6 +44,15 @@ struct Opening {
     select_available_slot: bool,
 }
 
+/// Layout visible after a session applied a batch, including a partially applied batch.
+#[cfg(feature = "gui")]
+pub(crate) struct PopupPublication {
+    pub(crate) engine: EngineId,
+    pub(crate) batch_id: u64,
+    pub(crate) index: Arc<tasty_core::TreeIndex>,
+    pub(crate) acknowledged: bool,
+}
+
 pub(crate) struct JournalApplication {
     worker: JournalWorker,
     /// Starts claimed terminal candidates so a slow child start does not block the App.
@@ -58,9 +67,8 @@ pub(crate) struct JournalApplication {
     execution_id_requests: HashMap<u64, EngineId>,
     replacements: Vec<(EngineId, tasty_core::Replacement)>,
     changed_engines: std::collections::HashSet<EngineId>,
-    /// Projection can mutate a tree before publication reports a failure.
     #[cfg(feature = "gui")]
-    pub(super) popup_layout_changes: std::collections::HashSet<EngineId>,
+    popup_publications: Vec<PopupPublication>,
     completion_views: HashMap<EngineId, crate::runtime::journal_product::CompletionView>,
     /// 엔진의 workspace 를 보여 주는 창마다의 터미널 영역. split 의 탐색기 하한 판정에만 쓰며 journal 에
     /// 저장하지 않는다.
@@ -240,7 +248,7 @@ impl JournalApplication {
             execution_id_requests: Default::default(),
             changed_engines: Default::default(),
             #[cfg(feature = "gui")]
-            popup_layout_changes: Default::default(),
+            popup_publications: Vec::new(),
             replacements: Vec::new(),
             completion_views: Default::default(),
             split_geometries: Default::default(),
@@ -372,6 +380,9 @@ impl JournalApplication {
         sessions: &mut [&mut EngineSession],
         plugins: Option<&mut crate::plugin::PluginManager>,
     ) -> Result<(), String> {
+        // Headless entry points in a GUI build also poll this journal and never drain View records.
+        #[cfg(feature = "gui")]
+        self.popup_publications.clear();
         if let Some(reason) = &self.halted {
             return Err(reason.clone());
         }
@@ -404,6 +415,12 @@ impl JournalApplication {
             self.fail_pending_commands(reason);
         }
         result
+    }
+
+    /// Return this poll's snapshots in publication and session order, even on halt.
+    #[cfg(feature = "gui")]
+    pub(crate) fn take_popup_publications(&mut self) -> Vec<PopupPublication> {
+        std::mem::take(&mut self.popup_publications)
     }
 
     /// 쌓인 복원·저장 알림을 꺼낸다.

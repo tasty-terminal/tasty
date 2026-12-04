@@ -7,7 +7,11 @@ use serde_json::json;
 use crate::plugin::PluginManager;
 use tasty_ipc::protocol::JsonRpcResponse;
 
-pub fn handle_list(mgr: Option<&PluginManager>, id: serde_json::Value) -> JsonRpcResponse {
+pub fn handle_list(
+    mgr: Option<&PluginManager>,
+    id: serde_json::Value,
+    surface_of: impl Fn(u64) -> Option<u32>,
+) -> JsonRpcResponse {
     let Some(mgr) = mgr else {
         return JsonRpcResponse::success(id, json!({ "contributes": [], "instances": [] }));
     };
@@ -41,7 +45,7 @@ pub fn handle_list(mgr: Option<&PluginManager>, id: serde_json::Value) -> JsonRp
                     crate::plugin::manifest::PopupScopeDecl::Window => "window",
                     crate::plugin::manifest::PopupScopeDecl::Surface => "surface",
                 },
-                "scope_surface": inst.scope_surface,
+                "scope_surface": surface_of(inst_id),
             })
         })
         .collect();
@@ -98,9 +102,6 @@ pub fn handle_open(
     // 덮는 팝업이면 창의 포커스 정규화가 포커스 노드로 한다.
     match mgr.open_popup_instance(plugin_id, popup_id, context) {
         Some(instance_id) => {
-            if let Some(sid) = surface_id {
-                mgr.bind_popup_instance_surface(instance_id, sid);
-            }
             let user_opened = crate::plugin_bridge::popup_scope::opened_by_user(
                 crate::plugin_bridge::popup_scope::PopupOpener::Agent,
             );

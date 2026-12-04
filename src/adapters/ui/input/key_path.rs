@@ -69,11 +69,7 @@ pub(crate) fn popup_place(state: &MainViewState, node: PopupNode) -> Option<Popu
             expanded: p.expanded(),
         }),
         PopupNode::Plugin(id) => {
-            let scope = state
-                .plugin_popup_bound_scopes
-                .get(&id)
-                .and_then(|(_, scope)| scope.clone())
-                .unwrap_or(PopupScope::Window);
+            let scope = state.popups.plugin_scope(id)?.clone();
             let expanded = state.popups.plugin_expanded().contains(&id);
             let covers = expanded
                 || state

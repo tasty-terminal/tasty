@@ -409,8 +409,6 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             pending_popup_opens: Vec::new(),
             #[cfg(feature = "gui")]
-            plugin_window_popups: Default::default(),
-            #[cfg(feature = "gui")]
             pending_handler_ipc: Vec::new(),
             #[cfg(feature = "gui")]
             file_handler_recent: handler_recent::load(),
@@ -507,7 +505,7 @@ impl RequestContext {
             || mgr.is_some_and(|mgr| {
                 self.pending_popup_opens.iter().any(|open| {
                     crate::plugin_bridge::popup_scope::open_would_focus_window(
-                        &self.plugin_window_popups,
+                        &self.popups,
                         mgr,
                         open,
                     )
@@ -722,12 +720,13 @@ impl RequestContext {
         )
     }
 
-    /// 파일 피커 요청자의 owner_popup_instance로 열린 자식이 있는지 확인한다.
+    /// plugin 팝업의 목록에 열린 자식이 있으면 바깥 클릭으로 부모를 닫지 않는다.
     #[cfg(feature = "gui")]
     pub(crate) fn plugin_popup_has_open_child(&self, instance_id: u64) -> bool {
-        crate::adapters::ui::popup::file_picker::instances::open_pickers(self).any(|(_, d)| {
-            d.requester.as_ref().and_then(|r| r.owner_popup_instance) == Some(instance_id)
-        })
+        self.popups
+            .has_open_child(crate::adapters::ui::popup::focus::PopupNode::Plugin(
+                instance_id,
+            ))
     }
 
     /// 같은 화면 위의 egui 오버레이 때문에 네이티브 WebView를 가려야 하는지 판단한다.

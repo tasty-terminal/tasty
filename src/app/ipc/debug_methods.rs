@@ -107,9 +107,18 @@ impl App {
         if cmd.request.method.starts_with("debug.popup.") {
             let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
             let response = match cmd.request.method.as_str() {
-                "debug.popup.list" => {
-                    host_ipc::handler::popup::handle_list(self.plugin_manager.as_ref(), id)
-                }
+                "debug.popup.list" => host_ipc::handler::popup::handle_list(
+                    self.plugin_manager.as_ref(),
+                    id,
+                    |instance| {
+                        self.engines().sessions().find_map(|(state, _)| {
+                            match state.popups.plugin_scope(instance)? {
+                                crate::adapters::ui::popup::PopupScope::Surface(sid) => Some(*sid),
+                                _ => None,
+                            }
+                        })
+                    },
+                ),
                 "debug.popup.open" => self.debug_popup_open(&cmd.request.params, id),
                 // 공통 닫기 큐를 거쳐 자식 파일 피커도 정리한다.
                 "debug.popup.close" => {
@@ -422,10 +431,6 @@ impl App {
         } else {
             None
         };
-        let was_open = self
-            .plugin_manager
-            .as_ref()
-            .is_some_and(|m| popup_scope::is_open(m, plugin_id, popup_id));
         let response = host_ipc::handler::popup::handle_open(
             self.plugin_manager.as_mut(),
             id,
@@ -437,18 +442,18 @@ impl App {
             .error
             .is_none()
             .then(|| {
-                self.plugin_manager.as_ref().and_then(|m| {
-                    m.popup_instances()
-                        .find(|(_, i)| i.plugin_id == plugin_id && i.popup_id == popup_id)
-                        .map(|(id, _)| id)
-                })
+                self.plugin_manager
+                    .as_ref()?
+                    .find_open_popup_instance(plugin_id, popup_id)
             })
             .flatten();
-        if let (Some(w), Some(instance_id), Some(mgr)) =
-            (window, opened, self.plugin_manager.as_ref())
-            && let Some(main) = self.view.views.get_mut(&w).and_then(|v| v.as_main_mut())
+        if let (Some(w), Some(instance_id), Some(mgr)) = (
+            window.or_else(|| asked.and_then(|sid| self.find_main_with_surface(sid))),
+            opened,
+            self.plugin_manager.as_mut(),
+        ) && let Some(main) = self.view.views.get_mut(&w).and_then(|v| v.as_main_mut())
         {
-            popup_scope::bind_window_popup(&mut main.state, mgr, instance_id, was_open);
+            popup_scope::mount_opened_popup(&mut main.state, mgr, instance_id, asked);
         }
         response
     }

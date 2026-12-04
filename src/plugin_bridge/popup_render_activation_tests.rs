@@ -7,6 +7,7 @@ use egui::{Context, Event, Pos2, Rect, Vec2};
 use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl, PopupSizeHint};
 
 use super::draw_plugin_popups;
+use crate::adapters::ui::popup::PopupScope;
 use crate::plugin::PluginManager;
 use crate::plugin::manifest::PopupAnchor;
 
@@ -42,7 +43,6 @@ fn manager_with_popup() -> PluginManager {
                 layout: Default::default(),
             },
             z_seq: 1,
-            scope_surface: None,
         },
     );
     mgr
@@ -85,7 +85,9 @@ fn press(pos: Pos2) -> Event {
 fn a_press_inside_the_popup_records_it_and_a_hover_does_not() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     // 창 범위 팝업은 이 창에 결속해야 그려진다.
-    state.plugin_window_popups.insert(POPUP);
+    state
+        .popups
+        .mount_plugin_for_test(POPUP, PopupScope::Window);
     let engine = engine_session.borrow_mut();
     let mgr = manager_with_popup();
     let ctx = Context::default();
@@ -127,7 +129,9 @@ fn a_press_inside_the_popup_records_it_and_a_hover_does_not() {
 fn a_closed_popup_loses_its_record() {
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     // 창 범위 팝업은 이 창에 결속해야 그려진다.
-    state.plugin_window_popups.insert(POPUP);
+    state
+        .popups
+        .mount_plugin_for_test(POPUP, PopupScope::Window);
     let engine = engine_session.borrow_mut();
     let mgr = manager_with_popup();
     let ctx = Context::default();

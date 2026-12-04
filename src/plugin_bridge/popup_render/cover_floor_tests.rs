@@ -143,13 +143,12 @@ impl Scene {
     /// plugin 덮개 `id` 를 넣는다. Window 선언은 이 창에 결속한다. 넣기만 하고 포커스 노드는 바꾸지 않는다(passive).
     pub(crate) fn add_plugin(&mut self, id: u64, decl: PopupScopeDecl, covers: bool, z: u64) {
         let surface = (decl == PopupScopeDecl::Surface).then_some(self.sid);
-        let mut inst = instance(decl, surface, PopupAnchor::ScreenCenter);
+        let mut inst = instance(decl, PopupAnchor::ScreenCenter);
         inst.contribute.dismiss_on_outside_click = false;
         inst.contribute.layout.covers_scope = covers;
         inst.z_seq = z;
-        if decl == PopupScopeDecl::Window {
-            self.state.plugin_window_popups.insert(id);
-        }
+        let scope = surface.map_or(PopupScope::Window, PopupScope::Surface);
+        self.state.popups.mount_plugin_for_test(id, scope);
         self.mgr.insert_popup_instance_for_test(id, inst);
     }
 
@@ -167,6 +166,7 @@ impl Scene {
     /// plugin 인스턴스 `id` 가 패스 사이에 매니저에서 사라진다(닫힘·열기 실패와 같은 결과). 제품의 닫기는 App 한
     /// 곳에서만 하므로, 남은 인스턴스로 매니저를 다시 채운다.
     pub(crate) fn close_plugin(&mut self, id: u64) {
+        self.state.popups.detach_plugin(id);
         let rest: Vec<(u64, tasty_host_plugin::PopupInstance)> = self
             .mgr
             .popup_instances()
@@ -348,7 +348,11 @@ fn prepare_pass(
     layout: Option<LayoutContext>,
     mgr: &crate::plugin::PluginManager,
 ) {
-    crate::plugin_bridge::window_covers::prepare(state, layout, mgr.popup_instances());
+    let instances: Vec<_> = PluginDisplay::new(mgr)
+        .local_popups(&state.popups)
+        .map(|(id, inst, _)| (id, inst))
+        .collect();
+    crate::plugin_bridge::window_covers::prepare(state, layout, instances.into_iter());
 }
 
 fn prepare_stage(state: &mut crate::state::RequestContext) {

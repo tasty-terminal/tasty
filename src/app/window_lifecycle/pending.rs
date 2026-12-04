@@ -1,4 +1,7 @@
 //! Additional-window continuation. Engine ownership stays in EngineRegistry until publication.
+#[path = "popup_layout.rs"]
+mod popup_layout;
+
 use super::*;
 use crate::runtime::engine_session::EngineId;
 
@@ -118,25 +121,8 @@ impl App {
             }
         }
         drop(sessions);
-        // Also detach deleted layout keys when projection or acknowledgment failed.
-        // Host close hooks run only at the existing frame boundary.
-        for id in std::mem::take(&mut self.journal.popup_layout_changes) {
-            if let Some(window) = self.engines.window_of(id) {
-                if let Some(main) = self
-                    .view
-                    .views
-                    .get_mut(&window)
-                    .and_then(|view| view.as_main_mut())
-                    && let Some(engine) = self.engines.window_engine(window)
-                {
-                    main.state
-                        .popups
-                        .refresh_layout(main.state.window_key.get(), engine.core);
-                }
-            } else {
-                self.engines.refresh_parked_popup_layout(id);
-            }
-        }
+        let publications = self.journal.take_popup_publications();
+        self.finish_journal_popup_layouts(publications);
         self.deliver_recovery_notices();
         self.collect_restore_notice_acknowledgements();
         let mut sessions: Vec<_> = self.engines.all_sessions_mut().collect();

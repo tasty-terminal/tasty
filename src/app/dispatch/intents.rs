@@ -327,6 +327,37 @@ impl App {
         ipc::handler::telemetry_follow_up::discard(core);
     }
 
+    /// A picker opened from a plugin popup belongs to that popup even if focus moved between calls.
+    fn picker_popup_owner(
+        &self,
+        checked: &ipc::handler::CheckedRequest<'_>,
+    ) -> Option<crate::app::engine_registry::RootId> {
+        use crate::app::engine_registry::RootId;
+        let request = checked.request();
+        if request.method != "file_picker.trigger" {
+            return None;
+        }
+        let ipc::caller::CallerContext::Plugin { plugin_id, .. } = checked.caller() else {
+            return None;
+        };
+        let id = request.params.get("owner_popup_instance")?.as_u64()?;
+        let manager = self.plugin_manager.as_ref()?;
+        let key = manager.popup_node_key(id)?;
+        if manager.popup_instance(id)?.plugin_id != *plugin_id {
+            return None;
+        }
+        self.engines()
+            .window_pairs()
+            .find(|(_, main, _)| main.state.popups.plugin_node_key(id) == Some(key))
+            .map(|(wid, _, _)| RootId::Window(wid))
+            .or_else(|| {
+                self.engines
+                    .parked_sessions()
+                    .find(|(_, state, _)| state.popups.plugin_node_key(id) == Some(key))
+                    .map(|(engine, _, _)| RootId::Parked(engine))
+            })
+    }
+
     /// 대상을 지정했으면 소유 창·parked engine을 찾고 없으면 오류를 반환한다.
     /// 대상이 없을 때만 workspace 이름·포커스 창·첫 parked 상태로 선택한다.
     pub(crate) fn dispatch_checked(
@@ -350,6 +381,12 @@ impl App {
                 return Handled::Now(ipc::protocol::JsonRpcResponse::invalid_params(id, msg));
             }
         };
+        let popup_owner = self.picker_popup_owner(checked);
+        let target_id = match popup_owner {
+            Some(crate::app::engine_registry::RootId::Window(wid)) => Some(wid),
+            Some(crate::app::engine_registry::RootId::Parked(_)) => None,
+            _ => target_id,
+        };
         if let Some(id) = target_id {
             let core = &mut self.services;
             let mgr = self.plugin_manager.as_ref();
@@ -370,8 +407,12 @@ impl App {
                 return response;
             }
         }
-        let owner_in_parked =
-            named.and_then(|rid| engines_mut!(self).parked_session_with_resource(rid));
+        let owner_in_parked = match popup_owner {
+            Some(crate::app::engine_registry::RootId::Parked(engine)) => {
+                engines_mut!(self).parked_session(engine)
+            }
+            _ => named.and_then(|rid| engines_mut!(self).parked_session_with_resource(rid)),
+        };
         if let Some((state, mut engine)) = owner_in_parked {
             #[cfg(feature = "gui")]
             crate::plugin_bridge::popup_scope::refresh_for_request(

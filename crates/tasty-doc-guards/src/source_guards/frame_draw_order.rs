@@ -449,7 +449,17 @@ fn bindings_of(file: &str, name: &str) -> Vec<(usize, String)> {
 /// 명시 바인딩 등)와 다른 인자 표기는 file:line 과 '지원하지 않는 표기'로 실패한다.
 #[test]
 fn the_chosen_bodies_are_what_the_frame_decodes() {
-    const BODIES: &str = "letbodies=plugin_manager.map_or_else(Vec::new,|mgr|{crate::plugin_bridge::popup_scope::bodies_to_decode(&state.plugin_mesh_popup_regions,mgr.popup_instances().map(|(id,_)|id),)});";
+    const BODIES: &str = "letbodies=crate::plugin_bridge::popup_scope::bodies_to_decode(&state.plugin_mesh_popup_regions,frame_popups.iter().map(|(id,_)|*id),);";
+    let instances = bindings_of(HOME, "frame_popups");
+    assert_eq!(
+        instances.len(),
+        1,
+        "{HOME} 에서 이 창의 팝업을 한 번 고른다"
+    );
+    assert_eq!(
+        instances[0].1,
+        "letframe_popups:Vec<_>=plugin_manager.into_iter().flat_map(|mgr|mgr.local_popups(&state.popups)).map(|(id,inst,_)|(id,inst)).collect();"
+    );
     let bindings = bindings_of(HOME, "bodies");
     for (line, stmt) in &bindings {
         assert!(stmt == BODIES, "{HOME}:{line}: 지원하지 않는 표기: {stmt}");
