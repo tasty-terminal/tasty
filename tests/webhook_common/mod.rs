@@ -139,10 +139,11 @@ pub struct WebhookInstance {
     webhook_port: u16,
     port_file: PathBuf,
     home: PathBuf,
-    shell_home: PathBuf,
-    own_home: bool,
     /// 부팅 실패 진단에 쓸 stderr 꼬리와 마지막 수집 시각이다. 시각만으로 정지와 진행을 구별하지는 않는다.
     stderr: StderrCapture,
+    /// 포트 파일 폴더, 셸 홈, 하네스가 만든 `TASTY_HOME`을 담는 시험 루트. 마지막 필드라 Drop 본문이 자식을
+    /// 회수한 뒤 지워진다. 호출자가 넘긴 홈은 루트 밖에 있어 호출자가 정리한다.
+    root: tempfile::TempDir,
 }
 
 impl WebhookInstance {
@@ -225,25 +226,21 @@ impl WebhookInstance {
             env: env_args,
             files,
         } = spec;
-        // PID와 프로세스 내 카운터로 임시 경로를 구별한다.
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let unique = format!(
-            "{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        );
-        let port_file = std::env::temp_dir().join(format!("tasty-wh-test-{unique}.port"));
+        // 경로를 정한 즉시 시험 루트를 소유한다. 아래 준비·spawn·포트 대기 중 panic해도 자식 회수(ChildReaper)
+        // 뒤 지운다.
+        let root = spawn_diag::owned_root(&format!("tasty-wh-test-{}-", std::process::id()));
+        // 서버가 포트 파일 옆에 만드는 레코드·잠금 파일도 루트 안에 남도록 전용 폴더에 둔다. 권한은 예전 경로
+        // (임시 폴더 바로 아래)의 게시 여부를 따른다.
+        // 이유: 만들지 않는 경로다. 예전 위치였다면 서버가 연결 레코드를 게시했을지 판정하는 데만 쓴다.
+        let legacy_port_file = std::env::temp_dir().join("tasty-wh-test.port");
+        let port_file =
+            spawn_diag::private_port_dir(root.path(), &legacy_port_file).join("tasty-wh-test.port");
 
-        let (home, own_home) = match home_arg {
-            Some(h) => (h, false),
-            None => (
-                std::env::temp_dir().join(format!("tasty-wh-home-{unique}")),
-                true,
-            ),
-        };
+        // 데이터 루트는 포트 파일 폴더와 다른 하위 폴더다(서버가 포트 파일 폴더가 데이터 루트면 notify를 지운다).
+        let home = home_arg.unwrap_or_else(|| root.path().join("home"));
         std::fs::create_dir_all(&home).expect("create TASTY_HOME");
 
-        let shell_home = std::env::temp_dir().join(format!("tasty-wh-shellhome-{unique}"));
+        let shell_home = root.path().join("shell");
         std::fs::create_dir_all(&shell_home).expect("create shell HOME");
         std::fs::write(shell_home.join(".zshrc"), "").ok();
         std::fs::write(shell_home.join(".bashrc"), "").ok();
@@ -342,9 +339,8 @@ impl WebhookInstance {
             webhook_port,
             port_file,
             home,
-            shell_home,
-            own_home,
             stderr,
+            root,
         };
 
         let deadline = Instant::now() + SPAWN_SHELL_TIMEOUT;
@@ -581,11 +577,7 @@ impl Drop for WebhookInstance {
         let _ = self.process.wait();
         // stderr join이 EOF를 기다리므로 자식 종료·회수 뒤 호출한다.
         self.stderr.join();
-        let _ = std::fs::remove_file(&self.port_file);
-        let _ = std::fs::remove_dir_all(&self.shell_home);
-        if self.own_home {
-            let _ = std::fs::remove_dir_all(&self.home);
-        }
+        // 포트 파일·셸 홈·하네스가 만든 홈은 이 뒤 root 필드가 drop되며 함께 지운다.
     }
 }
 

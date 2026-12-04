@@ -135,7 +135,7 @@ fn scenario_driver() {
     let instance = common::TastyInstance::finish_startup(
         child.release(),
         port_file,
-        home.path().join("unused-home"),
+        common::spawn_diag::owned_root("tasty-startup-unused-home-"),
         started,
     );
     let first = instance.startup_diagnostics();

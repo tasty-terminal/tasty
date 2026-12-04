@@ -101,7 +101,7 @@ pub struct TestWorkspace {
     pub surface_id: u64,
 }
 
-/// 공용 인스턴스의 포트 파일 이름. 격리 홈(`tasty-test-home-<pid>-<n>`) 바로 아래에 있다.
+/// 공용 인스턴스의 포트 파일 이름. 격리 홈(`tasty-test-home-<pid>-<무작위>`) 바로 아래에 있다.
 pub const TEST_PORT_FILE: &str = "tasty-test.port";
 
 pub struct TastyInstance {
@@ -112,6 +112,9 @@ pub struct TastyInstance {
     /// 부팅 실패를 진단할 stderr 꼬리와 마지막 출력 시각.
     stderr: StderrCapture,
     startup: StartupTimeline,
+    /// `isolated_home`을 소유한다. 마지막 필드라 Drop 본문이 자식을 회수한 뒤 지워진다. 정적 공유 인스턴스는
+    /// drop되지 않으므로 atexit 정리가 회수를 확인한 뒤 직접 지운다.
+    home_owner: tempfile::TempDir,
 }
 
 /// 격리 설정의 셸이다. 사용자 셸 설정에 의존하지 않도록 /bin/sh, Windows는 시험용 Git Bash를 쓴다.
@@ -226,16 +229,11 @@ impl TastyInstance {
         restore_layout: bool,
         extra_env: &[(&str, &str)],
     ) -> Self {
-        // 시계 해상도와 무관하게 같은 프로세스의 반복 호출을 구별하도록 단조 카운터를 쓴다.
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let unique = format!(
-            "{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        );
-        // 사용자의 셸 설정과 Tasty 상태를 읽지 않도록 홈을 격리한다.
-        let isolated_home = std::env::temp_dir().join(format!("tasty-test-home-{}", unique));
-        std::fs::create_dir_all(&isolated_home).expect("failed to create isolated home");
+        // 사용자의 셸 설정과 Tasty 상태를 읽지 않도록 홈을 격리한다. 만든 즉시 소유해 아래 준비·spawn·포트
+        // 대기 중 panic해도 지운다. 이름 접두는 attach_common이 연결 레코드를 찾을 때 쓴다.
+        let home_owner =
+            spawn_diag::owned_root(&format!("tasty-test-home-{}-", std::process::id()));
+        let isolated_home = home_owner.path().to_path_buf();
         // 서버는 포트 파일 옆에 연결 레코드를 게시한다. 사용자 지정 포트 파일의 폴더는 권한을 바꾸지 않고,
         // 남에게 열려 있으면 레코드 없이 뜬다. 그래서 공용 temp 폴더가 아니라 이 실행만의 홈 안에 두고,
         // 그 홈을 소유자 전용으로 만든다. 데이터 루트(`.tasty`) 밖이다.
@@ -279,16 +277,19 @@ impl TastyInstance {
         // 부모가 종료돼 Drop이 실행되지 않는 경우의 자식 정리는 spawn_child가 맡는다. Self 생성 전 panic도 process 소유 객체가 처리한다.
         let started = Instant::now();
         let process = spawn_diag::spawn_child(command).expect("failed to spawn tasty");
-        Self::finish_startup(process, port_file, isolated_home, started)
+        Self::finish_startup(process, port_file, home_owner, started)
     }
 
     /// 소유한 자식으로 정상 시작 절차를 진행한다. 회귀 시험은 모의 자식을 주입한다.
+    /// 홈은 인자로 받은 소유 객체가 지운다. 인자는 지역 변수(`ChildReaper`)보다 늦게 drop되므로 시작이
+    /// 실패해 panic하면 자식을 회수한 뒤에 홈이 지워진다.
     pub(super) fn finish_startup(
         process: Child,
         port_file: PathBuf,
-        isolated_home: PathBuf,
+        home_owner: tempfile::TempDir,
         started: Instant,
     ) -> Self {
+        let isolated_home = home_owner.path().to_path_buf();
         let mut process = spawn_diag::ChildReaper::new(process);
         let startup = StartupTimeline::new(started, process.child().id());
         let _failure = StartupFailure::new(&startup, None);
@@ -308,10 +309,6 @@ impl TastyInstance {
                 }
                 // 자식이 이미 끝났다면 전체 시작 제한 시간까지 기다리지 않는다.
                 if let Ok(Some(status)) = process.child().try_wait() {
-                    // 정리 실패는 아래 조기 종료 진단을 바꾸지 않아 무시한다.
-                    let _ = std::fs::remove_file(&port_file);
-                    // 격리 홈 정리도 같은 이유로 결과를 보지 않는다.
-                    let _ = std::fs::remove_dir_all(&isolated_home);
                     panic!(
                         "{}",
                         spawn_diag::early_exit_message(
@@ -325,10 +322,7 @@ impl TastyInstance {
                 false
             });
         if !written {
-            // Self 생성 전이므로 process 소유 객체가 panic 시 자식을 정리한다.
-            let _ = std::fs::remove_file(&port_file);
-            // 격리 홈 정리 실패도 아래 시간 초과 진단을 바꾸지 않아 무시한다.
-            let _ = std::fs::remove_dir_all(&isolated_home);
+            // Self 생성 전이므로 process 소유 객체가 panic 시 자식을 정리하고, 그 뒤 home_owner가 홈을 지운다.
             // panic 인자에 MutexGuard를 남기면 unwind 중 락이 오염될 수 있어 메서드 안에서 락을 해제한 진단값만 받는다.
             panic!(
                 "{}",
@@ -351,6 +345,7 @@ impl TastyInstance {
             isolated_home,
             stderr,
             startup: startup.clone(),
+            home_owner,
         };
 
         instance.wait_for_shell(instance.first_surface_id());
@@ -582,14 +577,23 @@ impl TastyInstance {
         let _ = BufReader::new(&stream).read_line(&mut line);
     }
 
-    /// 공유 인스턴스의 atexit 정리. 정적 &self만 있어 PID로 종료를 요청하고 자식 wait는 수행하지 않는다.
+    /// 공유 인스턴스의 atexit 정리. 정적 &self만 있어 `Child::wait` 대신 기록한 PID로 회수를 확인하고,
+    /// 회수한 뒤에만 홈을 지운다. 상한 안에 회수하지 못하면 살아 있는 자식이 홈을 다시 만들지 않도록 남긴다.
     fn terminate(&self) {
         self.shutdown();
-        std::thread::sleep(Duration::from_millis(200));
-        force_kill(self.process.id());
-        // atexit에서는 출력 대상도 닫혔을 수 있어 정리 실패를 무시한다.
-        let _ = std::fs::remove_file(&self.port_file);
-        let _ = std::fs::remove_dir_all(&self.isolated_home);
+        #[cfg(unix)]
+        let reaped = spawn_diag::reap_or_kill(self.process.id(), Duration::from_millis(200));
+        #[cfg(not(unix))]
+        let reaped = {
+            std::thread::sleep(Duration::from_millis(200));
+            // taskkill /F /T 는 끝날 때까지 기다린다.
+            force_kill(self.process.id());
+            true
+        };
+        if reaped {
+            // atexit에서는 출력 대상도 닫혔을 수 있어 정리 실패를 무시한다.
+            let _ = std::fs::remove_dir_all(self.home_owner.path());
+        }
     }
 }
 
@@ -602,8 +606,7 @@ impl Drop for TastyInstance {
         let _ = self.process.wait();
         // 자식이 종료돼야 stderr EOF가 오므로 종료 뒤 배출 스레드를 join한다.
         self.stderr.join();
-        let _ = std::fs::remove_file(&self.port_file);
-        let _ = std::fs::remove_dir_all(&self.isolated_home);
+        // 홈(과 그 안의 포트 파일)은 이 뒤 home_owner 필드가 drop되며 지운다.
     }
 }
 
@@ -612,6 +615,8 @@ impl Drop for TastyInstance {
 /// 프로세스 수명은 호출자가 [`spawn_diag::ChildReaper`]로 관리하고, 루트는 이 값이 drop될 때 지운다.
 pub struct SharedHome {
     root: PathBuf,
+    /// `root`를 만든 즉시 소유한다. 준비 도중 panic해도, 이 값이 drop될 때도 지운다.
+    _owner: tempfile::TempDir,
     /// 번들 준비가 정한 환경변수. 준비는 생성 때 한 번만 하고 호스트 명령마다 이 값만 다시 붙인다.
     /// 호스트 명령을 만들 때마다 준비하면 실행 중인 호스트의 `plugins/`를 시험이 다시 채운다.
     bundle_env: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)>,
@@ -619,14 +624,9 @@ pub struct SharedHome {
 
 impl SharedHome {
     pub fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let unique = format!(
-            "{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let root = std::env::temp_dir().join(format!("tasty-test-shared-home-{unique}"));
-        std::fs::create_dir_all(&root).expect("failed to create shared home");
+        let owner =
+            spawn_diag::owned_root(&format!("tasty-test-shared-home-{}-", std::process::id()));
+        let root = owner.path().to_path_buf();
         std::fs::write(root.join(".zshrc"), "").ok();
         std::fs::write(root.join(".bashrc"), "").ok();
         write_isolated_config(&root, false, false);
@@ -636,7 +636,11 @@ impl SharedHome {
             .get_envs()
             .map(|(k, v)| (k.to_owned(), v.map(|v| v.to_owned())))
             .collect();
-        Self { root, bundle_env }
+        Self {
+            root,
+            _owner: owner,
+            bundle_env,
+        }
     }
 
     /// 호스트가 쓰는 데이터 홈(`TASTY_HOME`).
@@ -695,11 +699,5 @@ impl SharedHome {
         }
         let info: Value = serde_json::from_slice(&output.stdout).ok()?;
         info["instance_id"].as_str().map(str::to_string)
-    }
-}
-impl Drop for SharedHome {
-    fn drop(&mut self) {
-        // 이유: 정리 중 삭제 실패를 다시 보고할 곳이 없다. 남은 폴더는 시스템 임시 디렉터리에 있다.
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }

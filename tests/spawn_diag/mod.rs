@@ -7,6 +7,15 @@
 #![allow(clippy::let_underscore_must_use)]
 
 mod build_inputs;
+mod owned_root;
+
+// 공유 모듈을 포함하는 테스트 바이너리마다 쓰는 함수가 달라 재내보낸 이름을 쓰지 않는 바이너리도 있다.
+#[cfg(unix)]
+#[allow(unused_imports)]
+pub use owned_root::reap_or_kill;
+// 위와 같은 이유로 바이너리마다 쓰지 않는 이름이 있다.
+#[allow(unused_imports)]
+pub use owned_root::{owned_root, private_port_dir};
 
 use std::time::Duration;
 

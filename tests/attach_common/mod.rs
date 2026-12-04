@@ -61,7 +61,7 @@ impl AttachStream {
     }
 }
 
-/// 서버가 포트 파일(격리 홈 `tasty-test-home-<pid>-<n>` 아래) 옆에 게시한 연결 레코드. 이 시험
+/// 서버가 포트 파일(격리 홈 `tasty-test-home-<pid>-<무작위>` 아래) 옆에 게시한 연결 레코드. 이 시험
 /// 프로세스가 띄운 서버의 것만 본다(같은 포트를 쓴 지난 실행의 레코드와 섞이지 않게).
 pub fn server_record(port: u16) -> ConnectionRecord {
     let prefix = format!("tasty-test-home-{}-", std::process::id());
