@@ -661,6 +661,54 @@ fn manifest_ipc_method_outside_namespace_rejected() {
     assert!(err.contains("not declared"), "got: {err}");
 }
 
+fn settings_check_manifest(decl: &str) -> String {
+    format!(
+        r#"
+        manifest_version = 1
+        id = "com.example.codex"
+        name = "Codex"
+        version = "0.1.0"
+        api_version = "1"
+
+        [entry]
+        type = "process"
+        command = "x"
+
+        [[contributes.ipc_namespace]]
+        prefix = "codex"
+        {decl}
+    "#
+    )
+}
+
+#[test]
+fn settings_check_must_use_one_of_the_plugins_own_namespaces() {
+    let err = parse(&settings_check_manifest(
+        "[contributes.settings_check]\nnamespace = \"claude\"",
+    ))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err.contains("settings_check namespace 'claude'"),
+        "got: {err}"
+    );
+
+    let own = parse(&settings_check_manifest(
+        "[contributes.settings_check]\nnamespace = \"codex\"",
+    ))
+    .unwrap();
+    assert_eq!(
+        own.contributes
+            .settings_check
+            .as_ref()
+            .map(|d| d.namespace.as_str()),
+        Some("codex")
+    );
+
+    let none = parse(&settings_check_manifest("")).unwrap();
+    assert_eq!(none.contributes.settings_check, None);
+}
+
 #[test]
 fn manifest_cli_ipc_method_no_prefix_rejected() {
     let s = r#"

@@ -305,7 +305,21 @@ impl Manifest {
         self.validate_contributed_handlers()?;
         self.validate_contributed_hook_handlers()?;
         self.validate_contributed_completion_strategies(&seen_prefixes)?;
-        Ok(())
+        self.validate_contributed_settings_check(&seen_prefixes)
+    }
+
+    /// 설정 검사는 자기 namespace 로만 받는다.
+    fn validate_contributed_settings_check(
+        &self,
+        seen_prefixes: &HashSet<String>,
+    ) -> anyhow::Result<()> {
+        match &self.contributes.settings_check {
+            Some(decl) if !seen_prefixes.contains(&decl.namespace) => anyhow::bail!(
+                "settings_check namespace '{}' is not declared in this plugin's ipc_namespace",
+                decl.namespace
+            ),
+            _ => Ok(()),
+        }
     }
 
     fn validate_contributed_ipc_namespaces(&self) -> anyhow::Result<HashSet<String>> {
