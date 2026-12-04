@@ -140,19 +140,20 @@ pub(crate) fn path_of_focus(state: &MainViewState, core: &CoreState) -> ScopePat
 
 /// 트리 노드 `node`의 `path_to_root`를 층별로 담는다. 노드가 트리에 없으면 빈 경로다.
 fn tree_path(node: Option<tasty_core::TreeNodeId>, core: &CoreState) -> ScopePath {
-    use tasty_core::TreeNodeId;
+    use tasty_core::NodeKind;
     let mut path = ScopePath::WINDOW;
     for step in node
         .and_then(|node| core.path_to_root(node))
         .unwrap_or_default()
     {
-        match step {
-            TreeNodeId::Workspace(occ) => path.workspace = path.workspace.or(Some(occ.id)),
-            TreeNodeId::Pane(occ) => path.pane = path.pane.or(Some(occ.id)),
-            TreeNodeId::Tab(occ) => path.tab = path.tab.or(Some(occ.id)),
-            TreeNodeId::Surface(occ) => path.surface = path.surface.or(Some(occ.id)),
-            TreeNodeId::PaneSplit(_) | TreeNodeId::SurfaceSplit(_) => {}
-        }
+        let layer = match step.kind() {
+            NodeKind::Workspace => &mut path.workspace,
+            NodeKind::Pane => &mut path.pane,
+            NodeKind::Tab => &mut path.tab,
+            NodeKind::Surface => &mut path.surface,
+            NodeKind::PaneSplit | NodeKind::SurfaceSplit => continue,
+        };
+        *layer = layer.or(core.domain_id_of(step));
     }
     path
 }

@@ -12,25 +12,38 @@ use tasty_model::{NodeKey, PaneNode, SurfaceLayout, Workspace};
 
 use crate::CoreState;
 
-/// 같은 층에서 같은 도메인 id를 가진 실제 노드 중 몇 번째인가.
-/// workspace 층은 저장 순서(local → mirror), 그 아래 층은 저장 순서 → workspace 안 전위 순서로 센다.
-/// 도메인 id가 겹치지 않는 노드는 모두 `nth == 0`이다. 런타임 값이며 저장하지 않는다.
+/// 화면 트리 노드의 층.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct NodeOcc {
-    pub id: u32,
-    pub nth: u32,
+pub enum NodeKind {
+    Workspace,
+    PaneSplit,
+    Pane,
+    Tab,
+    SurfaceSplit,
+    Surface,
 }
 
-/// 화면 트리 노드 id. 층이 변형으로 갈리므로 층 사이 도메인 id가 같아도 다른 노드다.
-/// 분할 노드는 프로세스 안에서 겹치지 않는 노드 키([`NodeKey`])를 쓴다.
+/// 화면 트리 노드 id: 층과 그 노드가 든 노드 키([`NodeKey`]). 키는 노드 값을 만들 때 한 번 받고 값과 함께
+/// 옮겨지므로, 다른 노드의 도메인 id가 사라지거나 겹쳐도 같은 노드는 같은 id다. 키는 층을 넘어 겹치지 않는다.
+/// 색인이 노드에서 읽어 짓는 값이라 `tree` 모듈 밖에서는 만들 수 없다. 런타임 값이며 저장하지 않는다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TreeNodeId {
-    Workspace(NodeOcc),
-    PaneSplit(NodeKey),
-    Pane(NodeOcc),
-    Tab(NodeOcc),
-    SurfaceSplit(NodeKey),
-    Surface(NodeOcc),
+pub struct TreeNodeId {
+    kind: NodeKind,
+    key: NodeKey,
+}
+
+impl TreeNodeId {
+    pub(super) fn new(kind: NodeKind, key: NodeKey) -> Self {
+        Self { kind, key }
+    }
+
+    pub fn kind(self) -> NodeKind {
+        self.kind
+    }
+
+    pub fn key(self) -> NodeKey {
+        self.key
+    }
 }
 
 /// 시작 노드에서 workspace까지의 노드. 시작 노드가 맨 앞이다.
@@ -57,6 +70,8 @@ struct Entry {
     parent: Option<TreeNodeId>,
     /// 노드가 든 workspace의 저장 위치. workspace 노드는 자기 자리다.
     slot: WorkspaceSlot,
+    /// workspace·pane·tab·surface 노드의 도메인 id. 분할 노드는 None이다.
+    domain: Option<u32>,
 }
 
 struct TabNodes {
@@ -122,23 +137,7 @@ pub(crate) struct TreeIndex {
     pub(crate) mut_pane_first: HashMap<u32, WorkspaceSlot>,
 }
 
-#[derive(Default)]
-struct Occurrences {
-    workspace: HashMap<u32, u32>,
-    pane: HashMap<u32, u32>,
-    tab: HashMap<u32, u32>,
-    surface: HashMap<u32, u32>,
-}
-
-fn next_occ(counter: &mut HashMap<u32, u32>, id: u32) -> NodeOcc {
-    let nth = counter.entry(id).or_insert(0);
-    let occ = NodeOcc { id, nth: *nth };
-    *nth += 1;
-    occ
-}
-
 struct Builder {
-    occ: Occurrences,
     nodes: HashMap<TreeNodeId, Entry>,
     /// 지금 돌고 있는 workspace의 저장 위치.
     slot: WorkspaceSlot,
@@ -150,12 +149,13 @@ struct Builder {
 }
 
 impl Builder {
-    fn add(&mut self, node: TreeNodeId, parent: Option<TreeNodeId>) {
+    fn add(&mut self, node: TreeNodeId, parent: Option<TreeNodeId>, domain: Option<u32>) {
         self.nodes.insert(
             node,
             Entry {
                 parent,
                 slot: self.slot,
+                domain,
             },
         );
     }
@@ -163,15 +163,15 @@ impl Builder {
     fn panes(&mut self, node: &PaneNode, parent: TreeNodeId, out: &mut Vec<PaneNodes>) {
         match node {
             PaneNode::Leaf(pane) => {
-                let pane_node = TreeNodeId::Pane(next_occ(&mut self.occ.pane, pane.id));
-                self.add(pane_node, Some(parent));
+                let pane_node = TreeNodeId::new(NodeKind::Pane, pane.key());
+                self.add(pane_node, Some(parent), Some(pane.id));
                 let tabs = pane
                     .tabs
                     .iter()
                     .enumerate()
                     .map(|(at, tab)| {
-                        let tab_node = TreeNodeId::Tab(next_occ(&mut self.occ.tab, tab.id));
-                        self.add(tab_node, Some(pane_node));
+                        let tab_node = TreeNodeId::new(NodeKind::Tab, tab.key());
+                        self.add(tab_node, Some(pane_node), Some(tab.id));
                         let mut surfaces = Vec::new();
                         if let Some(layout) = &tab.layout_opt {
                             self.tab = at;
@@ -191,8 +191,11 @@ impl Builder {
                 });
             }
             PaneNode::Split { first, second, .. } => {
-                let split = TreeNodeId::PaneSplit(node.split_key().expect("split has a key"));
-                self.add(split, Some(parent));
+                let split = TreeNodeId::new(
+                    NodeKind::PaneSplit,
+                    node.split_key().expect("split has a key"),
+                );
+                self.add(split, Some(parent), None);
                 self.pane_path.push(false);
                 self.panes(first, split, out);
                 self.pane_path.pop();
@@ -212,8 +215,8 @@ impl Builder {
         match layout {
             SurfaceLayout::Leaf(surface) => {
                 if let Some(id) = surface.surface_id() {
-                    let node = TreeNodeId::Surface(next_occ(&mut self.occ.surface, id));
-                    self.add(node, Some(parent));
+                    let node = TreeNodeId::new(NodeKind::Surface, surface.key());
+                    self.add(node, Some(parent), Some(id));
                     out.push((id, node));
                     self.leaves.entry(id).or_default().push(LeafAddress {
                         slot: self.slot,
@@ -224,9 +227,11 @@ impl Builder {
                 }
             }
             SurfaceLayout::Split { first, second, .. } => {
-                let split =
-                    TreeNodeId::SurfaceSplit(layout.split_node().expect("split has a node").id());
-                self.add(split, Some(parent));
+                let split = TreeNodeId::new(
+                    NodeKind::SurfaceSplit,
+                    layout.split_node().expect("split has a node").id(),
+                );
+                self.add(split, Some(parent), None);
                 self.surface_path.push(false);
                 self.surfaces(first, split, out);
                 self.surface_path.pop();
@@ -255,7 +260,6 @@ impl TreeIndex {
             .collect();
 
         let mut builder = Builder {
-            occ: Occurrences::default(),
             nodes: HashMap::new(),
             slot: WorkspaceSlot::Local(0),
             pane_path: Vec::new(),
@@ -269,8 +273,8 @@ impl TreeIndex {
         for (slot, workspace) in &stored {
             first_slot.entry(workspace.id).or_insert(*slot);
             builder.slot = *slot;
-            let node = TreeNodeId::Workspace(next_occ(&mut builder.occ.workspace, workspace.id));
-            builder.add(node, None);
+            let node = TreeNodeId::new(NodeKind::Workspace, workspace.key());
+            builder.add(node, None, Some(workspace.id));
             slot_node.insert(*slot, node);
             let mut panes = Vec::new();
             builder.panes(workspace.pane_layout(), node, &mut panes);
@@ -431,6 +435,11 @@ impl CoreState {
     pub fn workspace_of_node(&self, node: TreeNodeId) -> Option<&Workspace> {
         let slot = self.index().slot_of(node)?;
         Some(self.workspace_in(slot))
+    }
+
+    /// 트리에 있는 workspace·pane·tab·surface 노드의 도메인 id. 분할 노드와 트리에 없는 노드는 None이다.
+    pub fn domain_id_of(&self, node: TreeNodeId) -> Option<u32> {
+        self.index().nodes.get(&node)?.domain
     }
 
     /// workspace id의 대표 노드: 그 id의 첫 저장 객체(화면 반복자가 그 id에 내는 객체).

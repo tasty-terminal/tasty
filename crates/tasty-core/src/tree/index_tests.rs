@@ -9,7 +9,7 @@ use tasty_model::{
     Pane, PaneNode, RemoteBinding, SplitDirection, SurfaceDescriptor, SurfaceLayout, Workspace,
 };
 
-use super::index::{NodeOcc, TreeNodeId, WorkspaceSlot};
+use super::index::{NodeKind, TreeNodeId, WorkspaceSlot};
 use crate::CoreState;
 
 // ---- 참조: 색인을 쓰기 전 finders 본문 사본 ----
@@ -139,43 +139,40 @@ fn stored(core: &CoreState) -> Vec<(WorkspaceSlot, &Workspace)> {
 // ---- 참조: 저장된 실제 노드를 직접 돌아 구한 부모 ----
 
 #[derive(Default)]
-struct RefTree {
+pub(super) struct RefTree {
     /// 실제 노드 → 부모. 순회 순서대로 담는다.
-    nodes: Vec<(TreeNodeId, Option<TreeNodeId>)>,
+    pub(super) nodes: Vec<(TreeNodeId, Option<TreeNodeId>)>,
     depth: HashMap<TreeNodeId, usize>,
     /// 실제 노드 → 그 노드가 든 workspace의 저장 위치.
-    slots: HashMap<TreeNodeId, WorkspaceSlot>,
-    counts: [HashMap<u32, u32>; 4],
+    pub(super) slots: HashMap<TreeNodeId, WorkspaceSlot>,
+    /// 실제 노드 → 그 노드 값에서 읽은 도메인 id. 분할은 None이다.
+    pub(super) domains: HashMap<TreeNodeId, Option<u32>>,
 }
 
 impl RefTree {
-    fn occ(&mut self, layer: usize, id: u32) -> NodeOcc {
-        let nth = self.counts[layer].entry(id).or_insert(0);
-        let occ = NodeOcc { id, nth: *nth };
-        *nth += 1;
-        occ
-    }
-    fn push(&mut self, node: TreeNodeId, parent: Option<TreeNodeId>) {
+    fn push(&mut self, node: TreeNodeId, parent: Option<TreeNodeId>, domain: Option<u32>) {
         let depth = parent.map_or(0, |p| self.depth[&p] + 1);
         self.depth.insert(node, depth);
+        self.domains.insert(node, domain);
         self.nodes.push((node, parent));
     }
     fn panes(&mut self, node: &PaneNode, parent: TreeNodeId) {
         match node {
             PaneNode::Leaf(pane) => {
-                let p = TreeNodeId::Pane(self.occ(1, pane.id));
-                self.push(p, Some(parent));
+                let p = TreeNodeId::new(NodeKind::Pane, pane.key());
+                self.push(p, Some(parent), Some(pane.id));
                 for tab in &pane.tabs {
-                    let t = TreeNodeId::Tab(self.occ(2, tab.id));
-                    self.push(t, Some(p));
+                    let t = TreeNodeId::new(NodeKind::Tab, tab.key());
+                    self.push(t, Some(p), Some(tab.id));
                     if let Some(layout) = &tab.layout_opt {
                         self.surfaces(layout, t);
                     }
                 }
             }
             PaneNode::Split { first, second, .. } => {
-                let s = TreeNodeId::PaneSplit(node.split_key().expect("split has a key"));
-                self.push(s, Some(parent));
+                let key = node.split_key().expect("split has a key");
+                let s = TreeNodeId::new(NodeKind::PaneSplit, key);
+                self.push(s, Some(parent), None);
                 self.panes(first, s);
                 self.panes(second, s);
             }
@@ -184,13 +181,13 @@ impl RefTree {
     fn surfaces(&mut self, layout: &SurfaceLayout, parent: TreeNodeId) {
         match layout {
             SurfaceLayout::Leaf(surface) => {
-                let n = TreeNodeId::Surface(self.occ(3, surface.id));
-                self.push(n, Some(parent));
+                let n = TreeNodeId::new(NodeKind::Surface, surface.key());
+                self.push(n, Some(parent), Some(surface.id));
             }
             SurfaceLayout::Split { first, second, .. } => {
-                let s =
-                    TreeNodeId::SurfaceSplit(layout.split_node().expect("split has a node").id());
-                self.push(s, Some(parent));
+                let key = layout.split_node().expect("split has a node").id();
+                let s = TreeNodeId::new(NodeKind::SurfaceSplit, key);
+                self.push(s, Some(parent), None);
                 self.surfaces(first, s);
                 self.surfaces(second, s);
             }
@@ -198,12 +195,12 @@ impl RefTree {
     }
 }
 
-fn ref_tree(core: &CoreState) -> RefTree {
+pub(super) fn ref_tree(core: &CoreState) -> RefTree {
     let mut tree = RefTree::default();
     for (slot, workspace) in stored(core) {
         let first = tree.nodes.len();
-        let w = TreeNodeId::Workspace(tree.occ(0, workspace.id));
-        tree.push(w, None);
+        let w = TreeNodeId::new(NodeKind::Workspace, workspace.key());
+        tree.push(w, None, Some(workspace.id));
         tree.panes(workspace.pane_layout(), w);
         let added: Vec<TreeNodeId> = tree.nodes[first..].iter().map(|(n, _)| *n).collect();
         tree.slots
@@ -213,7 +210,7 @@ fn ref_tree(core: &CoreState) -> RefTree {
 }
 
 /// 노드 수를 tasty-model API로 따로 센다(id 없는 노드가 없는지 대조).
-fn structural_node_count(core: &CoreState) -> usize {
+pub(super) fn structural_node_count(core: &CoreState) -> usize {
     stored(core)
         .into_iter()
         .map(|(_, workspace)| {
@@ -423,7 +420,7 @@ fn assert_tree_ids_and_parents(core: &CoreState, context: &str) {
         );
         assert_eq!(path.first(), Some(node));
         assert!(
-            matches!(path.last(), Some(TreeNodeId::Workspace(_))),
+            path.last().map(|n| n.kind()) == Some(NodeKind::Workspace),
             "{context}: {node:?} 경로가 workspace에서 끝나지 않는다"
         );
     }
@@ -657,14 +654,14 @@ fn random_structure_gives_every_node_one_unique_id() {
         random_core(seed, 120, |core, step| {
             let context = format!("seed {seed} step {step}");
             assert_tree_ids_and_parents(core, &context);
-            // 생성기 구조는 도메인 id도 겹치지 않는다.
+            // 생성기 구조는 도메인 id도 같은 층 안에서 겹치지 않는다.
+            let mut seen = HashSet::new();
             for (node, _) in ref_tree(core).nodes {
-                if let TreeNodeId::Workspace(occ)
-                | TreeNodeId::Pane(occ)
-                | TreeNodeId::Tab(occ)
-                | TreeNodeId::Surface(occ) = node
-                {
-                    assert_eq!(occ.nth, 0, "{context}: {node:?}");
+                if let Some(id) = core.domain_id_of(node) {
+                    assert!(
+                        seen.insert((node.kind(), id)),
+                        "{context}: {node:?}의 도메인 id {id}가 같은 층에서 겹친다"
+                    );
                 }
             }
         });
@@ -836,20 +833,23 @@ fn duplicate_ids_keep_the_full_scan_answers_and_their_own_parents() {
     let path = core
         .path_to_root(core.node_of_surface(3000).unwrap())
         .unwrap();
-    assert!(path.contains(&TreeNodeId::Tab(NodeOcc { id: 300, nth: 1 })));
-    assert!(path.contains(&TreeNodeId::Pane(NodeOcc { id: 22, nth: 0 })));
+    let second = core.find_pane_by_id(22).unwrap();
+    assert!(path.contains(&TreeNodeId::new(NodeKind::Tab, second.tabs[0].key())));
+    assert!(path.contains(&TreeNodeId::new(NodeKind::Pane, second.key())));
     assert_eq!(core.find_pane_for_surface(3000), Some(22));
     // (d) 숨은 객체 아래 노드도 자기 workspace를 부모로 갖는다.
     let core = duplicate_mirror_workspace();
-    let hidden = TreeNodeId::Workspace(NodeOcc { id: 7, nth: 1 });
-    assert_eq!(
-        core.parent_of(TreeNodeId::Pane(NodeOcc { id: 71, nth: 0 })),
-        Some(hidden)
+    let hidden_workspace = &core.mirror_workspaces[1];
+    let hidden = TreeNodeId::new(NodeKind::Workspace, hidden_workspace.key());
+    let hidden_pane = TreeNodeId::new(
+        NodeKind::Pane,
+        hidden_workspace.pane_layout().find_pane(71).unwrap().key(),
     );
+    assert_eq!(core.parent_of(hidden_pane), Some(hidden));
     assert_eq!(core.find_pane_by_id(71).map(|p| p.id), None);
     // 숨은 객체 아래 노드도 위치 색인으로 자기 workspace 객체에 닿는다.
     let found = core
-        .workspace_of_node(TreeNodeId::Pane(NodeOcc { id: 71, nth: 0 }))
+        .workspace_of_node(hidden_pane)
         .expect("숨은 객체의 pane");
     assert!(found.pane_layout().find_pane(71).is_some());
     assert_eq!(core.index().slot_of(hidden), Some(WorkspaceSlot::Mirror(1)));
@@ -862,10 +862,17 @@ fn remote_rows_give_each_placeholder_pane_its_own_node() {
         .into_iter()
         .map(|id| core.node_of_workspace(id).unwrap())
         .collect();
-    let placeholders = [
-        TreeNodeId::Pane(NodeOcc { id: 0, nth: 0 }),
-        TreeNodeId::Pane(NodeOcc { id: 0, nth: 1 }),
-    ];
+    let placeholders: Vec<TreeNodeId> = core
+        .mirror_workspaces
+        .iter()
+        .map(|row| {
+            TreeNodeId::new(
+                NodeKind::Pane,
+                row.pane_layout().find_pane(0).unwrap().key(),
+            )
+        })
+        .collect();
+    assert_eq!(placeholders.len(), 2);
     let parents: HashSet<_> = placeholders
         .iter()
         .map(|pane| core.parent_of(*pane).unwrap())
@@ -881,7 +888,8 @@ fn remote_rows_give_each_placeholder_pane_its_own_node() {
         .workspace_at(ref_find_workspace_index_for_pane(&core, 0).unwrap())
         .unwrap()
         .id;
-    assert!(matches!(first_row_ws, TreeNodeId::Workspace(occ) if occ.id == expected));
+    assert_eq!(first_row_ws.kind(), NodeKind::Workspace);
+    assert_eq!(core.domain_id_of(first_row_ws), Some(expected));
     assert_finders_match_reference(&mut core, "two remote rows");
 }
 

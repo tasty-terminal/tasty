@@ -802,7 +802,7 @@ mod tests {
             for node in nodes {
                 let (path, end) = reg.path_to_root(session.id, node).expect("트리의 노드");
                 assert!(
-                    matches!(path.last(), Some(tasty_core::TreeNodeId::Workspace(_))),
+                    path.last().map(|node| node.kind()) == Some(tasty_core::NodeKind::Workspace),
                     "{step}: {node:?}"
                 );
                 assert_eq!(end, root, "{step}: {node:?}의 경로가 다른 루트에서 끝난다");
