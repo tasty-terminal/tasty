@@ -309,6 +309,21 @@ self-loop·backoff로 건너뛸 hook은 시작하지 않고 소유자 기동 실
 
 `toggle`/`select`/`number` 값은 `plugin_settings.<plugin_id>.<storage_key>` 슬롯(`PluginSettingValue` = Bool/Text/Number)에 저장·영속된다 — `font_override` 의 전역 슬롯과 충돌하지 않는 plugin-scoped 네임스페이스. 예: [html](../surfaces/html/index.md) 이 HTML viewer 설정(zoom/color scheme/allow remote content/sandbox scripts)을 이 방식으로 노출. webview kind 를 등록한 plugin 이면 이 저장 키들을 host 가 WebView 설정으로 적용한다([WebView 호스트 계약 "설정 출처"](../design/systems/webview.md#설정-출처--kind-를-등록한-plugin)). 설정 값은 설정 창 저장(과 첫 실행 확인)으로만 바뀐다. plugin 이 실행 중에 자기 설정 값을 쓰는 API 는 없고, 실행 중에만 쓸 값(예: zoom 단축키로 바꾼 배율)은 plugin 이 직접 들고 있는다.
 
+#### 저장 전 설정 검사
+
+매니페스트에 `[contributes.settings_check] namespace = "<자기 ipc_namespace prefix>"` 를 선언한 plugin 은 host 가 설정 창 Save 와 첫 실행 확인 때 보내는 `<namespace>.settings_check`(`ipc.invoke`)에 답한다. 선언하지 않은 plugin 에는 보내지 않는다. namespace 는 그 매니페스트의 `ipc_namespace` prefix 중 하나여야 한다.
+
+- 요청 params: `values`(검사할 그 plugin 설정 전체), `current`(검사를 시작할 때 host 가 적용 중이던 그 plugin 설정. 이전 값과 비교하는 판정은 이 값을 기준으로 하고 `settings.get_plugin_setting` 을 따로 읽지 않는다), `changed`(`current` 와 값이 다른 키, 지운 키 포함), `source`, `locale`(응답 문구를 쓸 언어. host 화면이 지금 쓰는 언어다).
+- `source` 가 `candidate` 면 저장 전 후보이고 `ok` 는 "이 값을 저장해도 된다"이다. 이미 있던 문제가 남아도 이번 값을 저장해도 되면 `ok=true` 다. `stored` 면 이미 저장된 값이고 `ok` 는 "이 저장값에 사용자에게 알릴 문제가 없다"이다.
+- 응답 result: `ok`(필수), `reason`(`ok=false` 면 비어 있지 않은 평문), `items: [{key, status, detail?}]`(선택, 표시용. `key` 는 설정 항목의 `storage_key`). 그 밖의 필드는 읽지 않는다. 확인하지 못했으면 `ok=false` 와 그 원인을 돌려준다. 형식이 맞지 않는 응답·오류 응답·메서드 없음은 통과가 아니다. 타입 정본은 `tasty_plugin_protocol::settings_check` 다.
+- 기한: Save(또는 첫 실행 확인) 한 번의 검사는 시작부터 30초 안에 끝난다. 실행 중이 아니던 plugin 의 기동·연결 시간도 여기 든다. 결과는 plugin 마다 통과·거절(이유)·시간 초과(연결됐지만 답 없음)·켜지 않음(띄우지 못했거나 기한까지 연결되지 않음)·실패(형식 오류 등) 중 하나이고, 통과가 아닌 plugin 몫은 저장하지 않는다.
+- 실행 중이 아닌 plugin: 멈춘 plugin 은 띄워서 검사한다. 사용자가 끈 plugin 도 검사하는 동안만 띄우고 검사가 끝나면 다시 내린다(끄기 설정은 바뀌지 않는다). 연속 기동 실패로 자동 비활성된 plugin 은 띄우지 않는다.
+- host 쪽 정본은 `PluginManager::begin_settings_check` 와 그 시험(`crates/tasty-host-plugin/src/manager/tests_settings_check.rs`)이다.
+
+#### 자기 설정 변경 이벤트
+
+설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>` 가 바뀌면 host 는 그 plugin 에만 `plugin.settings_changed { changed, removed }` 를 owner unicast 로 보낸다(구독 선언 불필요, [이벤트 목록](../reference/event-catalog.md)). 쓰기에 성공한 변경마다 최대 한 번이고 저장 순서를 따른다. 쓰기에 실패한 저장, 값이 같은 저장, 다른 plugin 의 변경으로는 오지 않는다. 실행 중이 아니거나 송신 큐가 차면 다시 보내지 않고, 종료가 시작된 뒤 확정된 변경도 보내지 않는다. 그래서 plugin 은 시작할 때 `settings.get_plugin_setting` 으로 현재 값을 읽는다.
+
 ### 이벤트 구독 / 윈도우 / 확장
 
 - **event_subscribe** — `event_subscribe = ["surface.closed"]` + `on_start` 에서 `bus.subscribe(...)`. `on_event` 로 envelope 수신(`reason`: user/ipc/crash). 예: [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)/[codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md).
@@ -600,7 +615,7 @@ remove·swap·실제 쓰기가 있는 upgrade-builtins·명시적 enable은 해�
 disable 응답은 종료 완료가 아니며 회수 중 호출에는 `-32002`가 올 수 있다.
 호스트 종료는 회수 중 자식도 정리하고 다시 띄우지 않는다.
 
-재시작·disable·swap·연결 실패는 `forget_plugin_runtime`으로 subscription·pending·shared buffer·설정 페이지·등록 gate를 정리한다.
+재시작·disable·swap·연결 실패는 `forget_plugin_runtime`으로 subscription·pending(설정 검사 대기 포함)·shared buffer·설정 페이지·등록 gate를 정리한다.
 새 hello가 다시 등록되므로 plugin.loaded 등의 사건은 같은 plugin에 여러 번 올 수 있다.
 회신 대상 없는 surface.create·restore·popup open pending도 보낸 plugin 기준으로 회수한다.
 
