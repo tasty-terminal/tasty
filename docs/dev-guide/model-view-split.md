@@ -127,6 +127,8 @@ GUI의 `MainViewState`는 `src/state/main.rs`에, GUI 없는 `CommandContext`는
 
 화면 트리의 모든 노드(workspace·pane 분할·pane·tab·surface 분할·surface 잎)는 노드 키(`NodeKey`)를 든다. 노드 키는 프로세스 내부에서만 사용하는 node identity이고 wire·journal·저장·canonical 비교에 싣지 않는다. 노드 값을 만들 때 한 번 받고, 노드 이동·재결합은 값을 옮기므로 키를 유지하며, 새 노드는 새 키를 받는다. 화면 트리 노드 id(`TreeNodeId`)는 층과 이 키로 이루어지므로 다른 노드의 도메인 id가 겹치거나 사라져도 같은 노드를 가리킨다. 키로 도메인 id를 읽는 길은 `CoreState::domain_id_of`다. mirror 교체만 키를 옮긴다: workspace 키는 교체된 슬롯에 남고, pane·tab·surface는 옛 값과 새 값 안에서 같은 층의 도메인 id가 하나씩일 때만 옛 키를 받는다(정본 `Workspace::take_keys_from`). 객체 넘김·mirror 제거·추가는 키를 옮기지 않는다. split-hint는 surface 분할에만 있다. 기존 `focus_second` wire bool은 surface 분할 노드의 힌트 칸(`SplitNode`가 키와 함께 든다)에서 합성하고, split 생성의 hint 기본값은 true, layout/preset/undo 복원은 false이며 remote 입력은 받은 값을 보존한다.
 
+메인 창의 View와 열린 host 팝업도 같은 할당기에서 노드 키를 받는다. 창을 보관했다가 복원하면 View와 함께 키가 돌아온다. host 팝업을 다른 범위로 옮겨도 같은 인스턴스는 키를 유지한다. 팝업을 닫으면 그 키의 등록을 해제한다. 디버그 IPC는 계속 `PopupInstanceId`로 인스턴스를 식별한다.
+
 Mirror는 원격 pane/tab ID에 안정된 로컬 ID를 대응시킨다. 재구성은 지금 트리의 선택 칸을 작업판(`SelectionScratch`)으로 불러와 그 위에서 짓고, 설치한 뒤(실패해도) 작업판을 트리에 저장한다. snapshot 재구성에서 생존한 로컬 선택을 유지하고, 선택 ID가 사라지면 원격 기본값을 적용한다. 사용자 닫기의 인접 후보가 있으면 그 후보를 우선한다. 삭제된 pane/tab의 대응 ID는 매 재구성 후 회수한다. 연결·재연결·delta 결과에서 View map도 정리하므로 parked 상태에서도 redraw를 기다리지 않고 삭제된 선택·스크롤·hint 자료를 회수한다.
 
 사용자 탭 생성 후속 처리는 공통 App 실행 helper가 결과 ID에 적용한다. 호출자가 확인한 로컬 사용자 origin만 이 continuation을 허용하며, 원격 사용자 요청은 서버의 로컬 선택을 바꾸지 않는다. 원격 layout 파서는 immutable source 참조를 한 문맥으로 빌려 쓰고 선택/hint 적용과 리소스 데이터를 복제하지 않는다.
