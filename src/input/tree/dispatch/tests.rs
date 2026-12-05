@@ -90,7 +90,7 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
 }
 
 #[test]
-fn default_surface_focus_runs_after_explicit_focus_unless_prevented() {
+fn a_surface_default_cannot_retake_focus_from_the_popup_opened_by_its_handler() {
     let (mut state, session) = crate::state::tests::test_state();
     let engine = session.read();
     let sid = state.focused_surface_id(&engine).unwrap();
@@ -126,7 +126,8 @@ fn default_surface_focus_runs_after_explicit_focus_unless_prevented() {
             },
         );
         assert_eq!(outcome, Outcome::Finished(Flow::Pass));
-        assert_eq!(state.popups.focus(), if prevent { child } else { None });
+        assert!(child.is_some());
+        assert_eq!(state.popups.focus(), child);
     }
 }
 
