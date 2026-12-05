@@ -43,6 +43,16 @@ call("surface.ime_disable")
 5. 좌우 터미널 페인에서 한쪽에 조합을 시작하고 단축키로 반대쪽에 포커스를 옮긴다. 원래 페인에 조합 문자가 한 번만 전달되고, 뒤늦게 도착한 같은 조합의 Commit은 어느 페인에도 추가 입력을 만들지 않아야 한다.
 6. 단축키 처리 뒤 `ime_status.has_preedit` 가 처리 후 `false`.
 
+### Linux X11에서 실제 한글 조합 확인
+
+격리한 X11 디스플레이와 D-Bus 세션에서 `ibus-daemon --xim`을 실행한다. 세션 전용 설정에서 두벌식 엔진의 `initial-input-mode`를 `hangul`로 설정하고 `ibus engine hangul`로 활성화한다. 앱과 시험 프로세스에는 같은 `DISPLAY`, `TASTY_E2E_DISPLAY`, `XMODIFIERS=@im=ibus`를 준다.
+
+```sh
+cargo test --locked -p tasty --test e2e_tests ibus_hangul_composes_text_in_the_focused_terminal -- --ignored --exact
+```
+
+시험은 포커스된 터미널에 X11 키 `r`과 `k`를 보내 조합이 시작됐는지 확인하고, 스페이스로 확정한 뒤 터미널 출력에 ‘가’가 한 번 들어왔는지 검사한다.
+
 ## 제한
 
 - OS IME를 거치는 실제 입력 경로는 이 IPC로 확인할 수 없다. macOS에서는 [macOS 키 입력 도우미](../dev-guide/build.md#macos-키-입력-도우미)로 키코드를 보내 확인한다. 2벌식으로 바꾸고 r, k, 스페이스를 보내 PTY에 `가 `가 들어가면 IME를 거친 것이다. 격리 인스턴스를 띄운 직후의 준비 단계(첫 실행 팝업 닫기, 포커스 왕복)는 그 문서의 [격리 인스턴스에서 측정할 때](../dev-guide/build.md#격리-인스턴스에서-측정할-때)에 있다.
