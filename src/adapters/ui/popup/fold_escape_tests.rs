@@ -920,3 +920,38 @@ fn p2_an_escape_after_enter_reaches_an_expanded_ignore_plugin_popup() {
     let mut s = plugin_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Ignore);
     assert_plugin_escape_after_expand(&mut s);
 }
+
+/// Expanding a nested popup covers the window; its logical parent remains the
+/// restoration owner and does not receive events from under that cover.
+#[test]
+fn expanded_child_keeps_its_owner_out_of_the_key_path_until_folded() {
+    use crate::adapters::ui::popup::{
+        display::PopupDisplay, explorer_conflict::EXPLORER_CONFLICT_POPUP_ID,
+    };
+    use crate::input::tree::{KeyPath, dispatch::at_popup};
+    use crate::intent::OpenRequest;
+    let (mut state, session) = crate::state::tests::test_state();
+    let core = &session.core_state;
+    let parent = PopupNode::Host(
+        state
+            .popups
+            .open_centered_focused("command_palette", PopupScope::Window)
+            .unwrap(),
+    );
+    let request = OpenRequest::new(EXPLORER_CONFLICT_POPUP_ID, PopupScope::Window).focused();
+    let (Some(child @ PopupNode::Host(id)), _) =
+        at_popup(&mut state, parent, |cx| cx.open_own(&request, true)).unwrap()
+    else {
+        panic!("expected new host child")
+    };
+    let path = |state: &crate::state::MainViewState| {
+        KeyPath::capture(state, core, FocusNode::Popup(child))
+            .popup_nodes()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(path(&state), [child, parent]);
+    state.popups.instance_mut(id).unwrap().display = PopupDisplay::Collapsed(None);
+    state.popups.expand(id);
+    assert_eq!(path(&state), [child]);
+    assert_eq!(state.popups.input_branch(child).len(), 2);
+}
