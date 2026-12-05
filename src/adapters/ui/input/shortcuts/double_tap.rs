@@ -42,9 +42,10 @@ impl MainView {
                 }
                 "toggle_notifications" => {
                     self.state.dispatch_intent(
-                        UiIntent::TogglePopup(
-                            crate::adapters::ui::notification::panel_open_request(),
-                        )
+                        UiIntent::TogglePopup(crate::intent::OpenRequest::new(
+                            "notifications",
+                            crate::model::popup_kind::PopupScope::Window,
+                        ))
                         .from_user_shortcut("toggle_notifications_double_tap"),
                     );
                     return true;

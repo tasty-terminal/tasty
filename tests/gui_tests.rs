@@ -170,6 +170,30 @@ fn test_notification_panel_close_escape() {
         s.notification_panel_open
     });
 
+    // The shortcut leaves the terminal focused. Escape belongs to the panel after a click.
+    inst.press_key(Key::Escape);
+    let passive = inst.ui_state();
+    assert!(passive.notification_panel_open && !passive.gate_terms.host_popup_focused);
+    let list = inst.call("debug.host_popup.list", json!({}));
+    let panel = list["popups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|popup| popup["id"] == "notifications")
+        .unwrap();
+    let rect = &panel["rect"];
+    let scale = inst.call("debug.fullscreen.state", json!({}))["monitor"]["scale_factor"]
+        .as_f64()
+        .expect("monitor scale");
+    let x = rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0;
+    let y = rect["y"].as_f64().unwrap() + 12.0;
+    inst.click_at((x * scale).round() as i32, (y * scale).round() as i32);
+    inst.wait_for_ui(
+        "clicked notification panel has focus",
+        Duration::from_secs(3),
+        |s| s.gate_terms.host_popup_focused,
+    );
+
     inst.press_key(Key::Escape);
 
     let state = inst.wait_for_ui(

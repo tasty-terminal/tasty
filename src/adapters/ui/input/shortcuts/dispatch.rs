@@ -138,8 +138,11 @@ impl MainView {
             }
             "toggle_notifications" => {
                 state.dispatch_intent(
-                    UiIntent::TogglePopup(crate::adapters::ui::notification::panel_open_request())
-                        .from_user_shortcut("toggle_notifications"),
+                    UiIntent::TogglePopup(crate::intent::OpenRequest::new(
+                        "notifications",
+                        crate::model::popup_kind::PopupScope::Window,
+                    ))
+                    .from_user_shortcut("toggle_notifications"),
                 );
             }
             "fullscreen_stage_exit" => {

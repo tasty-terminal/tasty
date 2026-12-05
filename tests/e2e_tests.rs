@@ -4343,14 +4343,18 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
         assert!(ready, "page did not show input color {color:#08x}");
         center.unwrap()
     };
-    let panel = |open| {
+    let palette = |open| {
         assert!(
             tasty_utils::test_wait::holds_by_every(
                 std::time::Instant::now() + Duration::from_secs(6),
                 Duration::from_millis(75),
-                |_| app.call("ui.state", json!({}))["notification_panel_open"] == json!(open)
+                |_| app.call("debug.host_popup.list", json!({}))["popups"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["id"] == "command_palette" && p["open"] == json!(open))
             ),
-            "notification panel open={open}"
+            "command palette open={open}"
         );
     };
     let (x, y) = page_color(0x808000);
@@ -4365,10 +4369,10 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     key(&["key", "BackSpace"]);
     page_color(0x808000);
 
-    key(&["key", "ctrl+shift+i"]);
-    panel(true);
+    key(&["key", "ctrl+shift+p"]);
+    palette(true);
     key(&["key", "x", "Escape"]);
-    panel(false);
+    palette(false);
     key(&["key", "p"]);
     // Only the exact one-character value validates. A leaked x or a lost p stays yellow.
     page_color(0x008080);
