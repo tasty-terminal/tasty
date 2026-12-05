@@ -1049,8 +1049,7 @@ impl PopupManager {
         }
     }
 
-    /// 현재 그릴 팝업 중 z가 가장 높은 것을 찾는다. 시험이 z 순서를 본다.
-    #[cfg(test)]
+    /// 현재 그릴 수 있고 포커스를 받는 팝업 중 z가 가장 높은 것을 찾는다.
     pub fn topmost_visible_open(
         &self,
         draw_ctx: Option<&LayoutContext>,

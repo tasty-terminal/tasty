@@ -150,6 +150,23 @@ pub(super) fn host_popup_should_render_on_top(
     }
 }
 
+/// 그릴 수 있는 인스턴스만 셸·본문·WebView 오버레이의 합성 순서를 결정한다.
+fn visible_host_on_top(
+    popups: &ui::popup::PopupManager,
+    plugins: Option<crate::app::plugin_display::PluginDisplay<'_>>,
+    layout: &ui::LayoutContext,
+) -> bool {
+    let host = popups.topmost_visible_open(Some(layout)).map(|(_, _, z)| z);
+    let plugin = plugins.and_then(|display| {
+        display
+            .local_popups(popups)
+            .filter(|(_, _, scope)| ui::popup::PopupManager::is_scope_visible(scope, Some(layout)))
+            .map(|(_, instance, _)| instance.z_seq)
+            .max()
+    });
+    host_popup_should_render_on_top(host, plugin)
+}
+
 impl GpuState {
     #[allow(clippy::too_many_arguments)] // reason: frame context 전체 전달
     pub(super) fn run_egui_frame(
@@ -161,8 +178,7 @@ impl GpuState {
         dividers: &[PhysicalRect],
         terminal_rect: PhysicalRect,
         plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-        host_popup_on_top: bool,
-    ) -> egui::FullOutput {
+    ) -> (egui::FullOutput, bool) {
         self.egui_ctx.options_mut(|o| {
             o.line_scroll_speed = engine.settings.general.wheel_line_scroll;
         });
@@ -199,6 +215,7 @@ impl GpuState {
             terminal_rect,
             scale_factor,
         );
+        let host_popup_on_top = visible_host_on_top(&state.popups, plugin_manager, &cover_layout);
         crate::plugin_bridge::window_covers::prepare(
             state,
             Some(cover_layout),
@@ -348,7 +365,7 @@ impl GpuState {
                 |id| mgr.popup_mesh_frame(id).is_some(),
             );
         }
-        output
+        (output, host_popup_on_top)
     }
 
     /// 메인 창의 egui 패스 하나. 패스 하나는 입력 몫 하나다. 창이 끊은 자리 하나(`InputCuts::split_pass`)로 이번

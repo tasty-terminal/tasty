@@ -163,3 +163,38 @@ fn crossing_z_keeps_the_top_cover_as_the_floor() {
         assert!(!s.on_side(), "Tab {step} moved to a covered window widget");
     }
 }
+
+#[test]
+fn hiding_a_scope_excludes_its_host_and_plugin_popups_from_compositing_order() {
+    use crate::adapters::ui::popup::PopupScope;
+    use crate::app::plugin_display::PluginDisplay;
+    use crate::intent::OpenRequest;
+
+    let on_top = |s: &Scene, layout: &crate::adapters::ui::LayoutContext| {
+        super::visible_host_on_top(&s.state.popups, Some(PluginDisplay::new(&s.mgr)), layout)
+    };
+    let mut s = Scene::new();
+    let mut layout = s.layout();
+    let tab = 23;
+    layout.active_tab_ids.push((7, tab));
+    s.state
+        .popups
+        .open_request(
+            &OpenRequest::new(COMMAND_PALETTE_POPUP_ID, PopupScope::Tab(tab)).focused(),
+            true,
+        )
+        .expect("host command palette on a tab");
+    s.add_plugin(P, PopupScopeDecl::Window, true, 0);
+    assert!(on_top(&s, &layout));
+    layout.active_tab_ids.retain(|(_, id)| *id != tab);
+    assert!(!on_top(&s, &layout));
+    layout.active_tab_ids.push((7, tab));
+    assert!(on_top(&s, &layout));
+
+    s.add_plugin(Q, PopupScopeDecl::Surface, true, ABOVE_HOST);
+    assert!(!on_top(&s, &layout));
+    let shown = std::mem::take(&mut layout.surface_rects);
+    assert!(on_top(&s, &layout));
+    layout.surface_rects = shown;
+    assert!(!on_top(&s, &layout));
+}

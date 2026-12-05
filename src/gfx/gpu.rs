@@ -486,23 +486,12 @@ impl GpuState {
             &mut self.surface_font_state,
         );
 
-        // host·plugin 팝업의 셸 정렬과 GPU 콘텐츠 합성이 같은 결정을 사용하도록 한 번 계산한다.
-        let host_top_z_seq = state.popups.max_open_z_seq();
-        let plugin_top_z_seq = plugin_manager.and_then(|display| {
-            display
-                .local_popups(&state.popups)
-                .map(|(_, inst, _)| inst.z_seq)
-                .max()
-        });
-        let host_popup_on_top =
-            egui_bridge::host_popup_should_render_on_top(host_top_z_seq, plugin_top_z_seq);
-
         stall_watchdog::set_phase(stall_watchdog::Phase::Acquire);
         let t0 = std::time::Instant::now();
         let output = self.acquire_surface()?;
         timing.acquire_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let t0 = std::time::Instant::now();
-        let mut full_output = self.run_egui_frame(
+        let (mut full_output, host_popup_on_top) = self.run_egui_frame(
             state,
             engine,
             window,
@@ -510,7 +499,6 @@ impl GpuState {
             &dividers,
             terminal_rect,
             plugin_manager,
-            host_popup_on_top,
         );
         timing.egui_frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
 

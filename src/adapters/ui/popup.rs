@@ -1395,14 +1395,9 @@ impl PopupManager {
         }
     }
 
-    /// 열린 host 팝업의 가장 큰 z_seq. plugin 팝업과 표시 순서를 비교할 때 쓴다.
-    /// 포커스를 받지 않는 팝업은 다른 팝업 아래에 그리므로 뺀다.
+    #[cfg(test)]
     pub fn max_open_z_seq(&self) -> Option<u64> {
-        self.popups
-            .iter()
-            .filter(|p| p.open && p.arrange.takes_focus)
-            .map(|p| p.z_seq)
-            .max()
+        self.topmost_visible_open(None).map(|(_, _, z)| z)
     }
 
     /// 열린 팝업의 순번과 화면 영역. 없거나 닫혔으면 None이다. 인스턴스가 여럿이면 맨 위 것이다.
