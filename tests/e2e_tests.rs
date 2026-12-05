@@ -4543,3 +4543,71 @@ fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() 
     assert_eq!(current[0]["scope_surface"], original);
     assert_eq!(debug_host_popup(&app, "notifications")["z_seq"], host_rank);
 }
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display and xdotool"]
+fn popup_press_on_a_visible_surface_panel_closes_an_open_window_menu() {
+    let display = x11_harness_display().expect("private display");
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap();
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(args)
+                .env("DISPLAY", &display)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        );
+    };
+    xdo(&["windowfocus", "--sync", &window.to_string()]);
+    app.call(
+        "debug.host_popup.open",
+        json!({"popup_id":"notifications","surface_scope":true}),
+    );
+    open_debug_host_rank(&app, "tools_menu");
+    let panel = debug_host_popup(&app, "notifications");
+    let menu = debug_host_popup(&app, "tools_menu");
+    assert_eq!(panel["open_scope_kind"], "surface");
+    assert_eq!(menu["open_scope_kind"], "window");
+    assert!(panel["z_seq"].as_u64().unwrap() < menu["z_seq"].as_u64().unwrap());
+    let rect = |v: &serde_json::Value| {
+        let [x, y, w, h] = ["x", "y", "w", "h"].map(|k| v["rect"][k].as_f64().unwrap() as f32);
+        egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
+    };
+    let panel_rect = rect(&panel).shrink(10.0);
+    let menu_rect = rect(&menu);
+    let at = [
+        panel_rect.left_top(),
+        panel_rect.left_bottom(),
+        panel_rect.right_bottom(),
+    ]
+    .into_iter()
+    .find(|p| !menu_rect.expand(2.0).contains(*p))
+    .expect("exposed panel");
+    xdo(&[
+        "mousemove",
+        "--window",
+        &window.to_string(),
+        &(at.x.round() as i32).to_string(),
+        &(at.y.round() as i32).to_string(),
+        "click",
+        "1",
+    ]);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_millis(60),
+            |_| debug_host_popup(&app, "tools_menu")["open"] == false
+        ),
+        "the window menu stayed open after the panel handled the click"
+    );
+    assert_eq!(
+        debug_host_popup(&app, "notifications")["instances"][0]["focused"],
+        true
+    );
+}
