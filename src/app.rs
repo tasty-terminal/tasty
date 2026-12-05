@@ -31,6 +31,7 @@ pub(crate) mod dispatch;
 pub(crate) mod dispatch_domain;
 #[cfg(feature = "gui")]
 pub(crate) mod edit_key_replay;
+// 실제 X11 키를 App 입구로 넣는 앱 입력 하네스 시험. winit X11 이벤트 루프가 필요하다.
 #[cfg(feature = "gui")]
 mod egui_repaint;
 #[cfg(feature = "gui")]
@@ -58,6 +59,8 @@ pub(crate) mod image_upload;
 pub(crate) mod ipc;
 pub(crate) mod ipc_round;
 pub(crate) mod journal;
+#[cfg(all(test, target_os = "linux", feature = "gui"))]
+mod key_bubble_tests;
 #[cfg(feature = "gui")]
 pub(crate) mod local_reads;
 #[cfg(all(debug_assertions, feature = "gui"))]
