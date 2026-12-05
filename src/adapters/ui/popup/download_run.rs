@@ -517,14 +517,9 @@ pub fn draw_download_run(
 }
 
 /// 1 MiB 를 넘는 파일의 확인. attention 글리프·제목 → 파일 이름·크기 문장 → Cancel / Download and run.
-pub fn draw_download_run_large(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &EngineRead<'_>,
-    _cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
+pub fn draw_download_run_large(ui: &mut egui::Ui, downloads: &mut DownloadRunState) -> PopupAction {
     let th = theme::theme();
-    let Some(front) = state.dialogs.download_run.large.front() else {
+    let Some(front) = downloads.large.front() else {
         return PopupAction::Close;
     };
     let name = front.name.clone();
@@ -580,7 +575,7 @@ pub fn draw_download_run_large(
                 .clicked();
         });
     });
-    if let Some(front) = state.dialogs.download_run.large.front_mut() {
+    if let Some(front) = downloads.large.front_mut() {
         front.content_height = Some(LogicalPx(drawn.response.rect.height()));
         if run {
             front.confirmed = true;
@@ -597,14 +592,10 @@ pub fn draw_download_run_large(
 /// 받는 다운로드가 없으면 닫는다.
 pub fn draw_download_run_progress(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &EngineRead<'_>,
-    _cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
+    downloads: &mut DownloadRunState,
 ) -> PopupAction {
     let th = theme::theme();
-    let rows: Vec<TransferRow> = state
-        .dialogs
-        .download_run
+    let rows: Vec<TransferRow> = downloads
         .runs
         .iter()
         .filter(|r| r.receiving)
@@ -659,11 +650,7 @@ pub fn draw_download_run_progress(
             client.cancel(*id);
         }
         drop(client);
-        state
-            .dialogs
-            .download_run
-            .runs
-            .retain(|r| !ids.contains(&r.id));
+        downloads.runs.retain(|r| !ids.contains(&r.id));
         return PopupAction::Close;
     }
     PopupAction::None

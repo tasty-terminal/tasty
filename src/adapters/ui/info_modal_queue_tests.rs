@@ -579,7 +579,9 @@ fn a_passive_queue_popup_ignores_enter_and_escape() {
     let popups: [(&'static str, DrawFn, PopupPayload); 2] = [
         (
             INFO_MODAL_ID,
-            super::draw_info_modal,
+            |ui, state, _, cx| {
+                super::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx)
+            },
             info_payload(
                 [Queued {
                     item: modal("a"),
@@ -670,7 +672,9 @@ fn info_closes_on_enter(
         &engine,
         OwnerBody {
             id: INFO_MODAL_ID,
-            draw: super::draw_info_modal,
+            draw: |ui, state, _, cx| {
+                super::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx)
+            },
             payload: &mut payload,
             keyboard: crate::adapters::ui::popup::PopupKeyboard::Keys,
         },

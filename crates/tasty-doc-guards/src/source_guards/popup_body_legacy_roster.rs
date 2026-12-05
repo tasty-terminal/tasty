@@ -179,6 +179,26 @@ const RETIRED: &[(&str, &str)] = &[
         "src/adapters/ui/popup/defs.rs",
         "super::transfer::draw_transfer_progress",
     ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::download_run::draw_download_run_large",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::download_run::draw_download_run_progress",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "crate::adapters::ui::info_modal::draw_info_modal",
+    ),
+];
+
+/// These adapters lend only the named field. Pin the whole closure so passing the view
+/// or consulting additional state at the call site remains a guard violation.
+const FIELD_PROJECTIONS: &[&str] = &[
+    "|ui,state,_,_|super::download_run::draw_download_run_large(ui,&mutstate.dialogs.download_run)",
+    "|ui,state,_,_|super::download_run::draw_download_run_progress(ui,&mutstate.dialogs.download_run)",
+    "|ui,state,_,cx|crate::adapters::ui::info_modal::draw_info_modal(ui,&mutstate.dialogs.permission_settings_requested,cx)",
 ];
 
 /// 세지 않는 본문(마지막 경로 이름).
@@ -320,7 +340,11 @@ pub(super) fn scan(src: &str) -> Found {
         for expr in inits {
             // Only the UI and the popup instance cross this adapter. Any extra
             // argument, expression or named state parameter stays in the legacy audit.
-            if squeeze(&expr)
+            let compact = squeeze(&expr);
+            if FIELD_PROJECTIONS.contains(&compact.as_str()) {
+                continue;
+            }
+            if compact
                 .strip_prefix("|ui,_,_,cx|")
                 .and_then(|call| call.strip_suffix("(ui,cx)"))
                 .is_some_and(|path| {

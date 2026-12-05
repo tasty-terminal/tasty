@@ -283,7 +283,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::info_modal::info_modal_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::info_modal::draw_info_modal,
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::info_modal::draw_info_modal(ui, &mut state.dialogs.permission_settings_requested, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::info_modal::on_close_info_modal),
@@ -628,7 +628,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::download_run::download_run_large_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::download_run::draw_download_run_large,
+                draw_fn: |ui, state, _, _| super::download_run::draw_download_run_large(ui, &mut state.dialogs.download_run),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::download_run::on_close_download_run_large),
@@ -656,7 +656,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::download_run::download_run_progress_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::download_run::draw_download_run_progress,
+                draw_fn: |ui, state, _, _| super::download_run::draw_download_run_progress(ui, &mut state.dialogs.download_run),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::download_run::on_close_download_run_progress),

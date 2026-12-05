@@ -156,8 +156,7 @@ fn remaining_after_front(
 
 pub fn draw_info_modal(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    permission_settings_requested: &mut bool,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let th = theme::theme();
@@ -211,7 +210,7 @@ pub fn draw_info_modal(
     }
 
     if open_permission_settings {
-        state.dialogs.permission_settings_requested = true;
+        *permission_settings_requested = true;
     }
 
     // 닫기 훅이 맨 앞 안내를 꺼내고 다음 안내를 그 출처로 다시 연다.
