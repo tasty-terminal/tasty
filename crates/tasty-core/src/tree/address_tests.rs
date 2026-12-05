@@ -124,6 +124,7 @@ fn addressed_surface_kind_does_not_follow_a_duplicate_domain_id() {
         "Explorer".into(),
         SurfaceDescriptor::new(11, "explorer"),
     );
+    let tab_key = pane.tabs[0].key();
     let key = match pane.tabs[0].layout_if_initialized().unwrap() {
         tasty_model::SurfaceLayout::Leaf(leaf) => leaf.key(),
         _ => unreachable!(),
@@ -135,6 +136,9 @@ fn addressed_surface_kind_does_not_follow_a_duplicate_domain_id() {
 
     let representative = core.node_of_surface(11).unwrap().key();
     let snapshot = core.tree_snapshot();
+    assert_eq!(snapshot.surface_in_tab(tab_key, 11).unwrap().key(), key);
+    assert_eq!(snapshot.surface_in_tab(tab_key, 99), None);
+    assert_eq!(snapshot.surface_in_tab(key, 11), None);
     let explorer = snapshot.address_of(key).unwrap();
     assert_ne!(representative, key);
     assert_eq!(core.surface_at(explorer, key).unwrap().kind(), "explorer");
@@ -145,5 +149,40 @@ fn addressed_surface_kind_does_not_follow_a_duplicate_domain_id() {
             .unwrap()
             .kind(),
         "terminal"
+    );
+}
+
+#[test]
+fn duplicate_surface_ids_in_one_tab_choose_the_first_branch() {
+    use tasty_model::{SplitDirection, SurfaceLayout};
+
+    let mut pane =
+        Pane::new_with_surface(7, 9, "tab".into(), SurfaceDescriptor::new(11, "terminal"));
+    let tab = &mut pane.tabs[0];
+    assert!(tab.split_surface_by_id_generic(
+        11,
+        SplitDirection::Horizontal,
+        SurfaceDescriptor::new(11, "explorer")
+    ));
+    let tab_key = tab.key();
+    let SurfaceLayout::Split { first, second, .. } = tab.layout_if_initialized().unwrap() else {
+        panic!("two leaves")
+    };
+    let key = |tree: &SurfaceLayout| match tree {
+        SurfaceLayout::Leaf(leaf) => leaf.key(),
+        _ => panic!("leaf"),
+    };
+    let (first, second) = (key(first), key(second));
+    assert_ne!(first, second);
+    let mut workspace =
+        Workspace::from_restored(1, "mirror".into(), String::new(), PaneNode::Leaf(pane));
+    workspace.mirror = true;
+    let mut core = CoreState::new_base();
+    core.push_mirror_workspace(workspace);
+    let index = core.tree_snapshot();
+    assert_eq!(index.surface_in_tab(tab_key, 11).unwrap().key(), first);
+    assert!(
+        index.address_of(second).is_some(),
+        "the later duplicate is still part of the snapshot"
     );
 }

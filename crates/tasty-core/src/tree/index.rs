@@ -114,6 +114,7 @@ pub struct TreeIndex {
     /// workspace id → 화면 순번(처음 나온 자리).
     pub(crate) workspace_display: HashMap<u32, usize>,
     slot_node: HashMap<WorkspaceSlot, TreeNodeId>,
+    surfaces_in_tabs: HashMap<(NodeKey, u32), TreeNodeId>,
     /// 실제 노드 → 부모·저장 위치.
     nodes: HashMap<NodeKey, Entry>,
     pub(crate) panes: HashMap<u32, PaneRep>,
@@ -138,6 +139,7 @@ struct Builder {
     tab: usize,
     surface_path: Branch,
     leaves: HashMap<u32, Vec<NodeKey>>,
+    surfaces_in_tabs: HashMap<(NodeKey, u32), TreeNodeId>,
 }
 
 impl Builder {
@@ -184,7 +186,7 @@ impl Builder {
                         self.add(tab_node, Some(pane_node), Some(tab.id));
                         let mut surfaces = Vec::new();
                         if let Some(layout) = &tab.layout_opt {
-                            self.surfaces(layout, tab_node, &mut surfaces);
+                            self.surfaces(layout, tab_node, tab.key(), &mut surfaces);
                         }
                         TabNodes {
                             id: tab.id,
@@ -219,6 +221,7 @@ impl Builder {
         &mut self,
         layout: &SurfaceLayout,
         parent: TreeNodeId,
+        tab: NodeKey,
         out: &mut Vec<(u32, TreeNodeId)>,
     ) {
         match layout {
@@ -226,6 +229,7 @@ impl Builder {
                 if let Some(id) = surface.surface_id() {
                     let node = TreeNodeId::new(NodeKind::Surface, surface.key());
                     self.add(node, Some(parent), Some(id));
+                    self.surfaces_in_tabs.entry((tab, id)).or_insert(node);
                     out.push((id, node));
                     self.leaves.entry(id).or_default().push(node.key());
                 }
@@ -237,10 +241,10 @@ impl Builder {
                 );
                 self.add(split, Some(parent), None);
                 self.surface_path.push(false);
-                self.surfaces(first, split, out);
+                self.surfaces(first, split, tab, out);
                 self.surface_path.pop();
                 self.surface_path.push(true);
-                self.surfaces(second, split, out);
+                self.surfaces(second, split, tab, out);
                 self.surface_path.pop();
             }
         }
@@ -270,6 +274,7 @@ impl TreeIndex {
             tab: 0,
             surface_path: Branch::default(),
             leaves: HashMap::new(),
+            surfaces_in_tabs: HashMap::new(),
         };
         let mut first_slot = HashMap::new();
         let mut slot_node = HashMap::new();
@@ -383,6 +388,7 @@ impl TreeIndex {
             workspace_display,
             slot_node,
             nodes: builder.nodes,
+            surfaces_in_tabs: builder.surfaces_in_tabs,
             panes,
             tabs,
             surfaces,
@@ -394,6 +400,11 @@ impl TreeIndex {
 
     fn entry(&self, id: TreeNodeId) -> Option<&Entry> {
         self.nodes.get(&id.key()).filter(|entry| entry.node == id)
+    }
+
+    /// First leaf with this domain id in the concrete tab, in layout traversal order.
+    pub fn surface_in_tab(&self, tab: NodeKey, surface_id: u32) -> Option<TreeNodeId> {
+        self.surfaces_in_tabs.get(&(tab, surface_id)).copied()
     }
 
     /// Storage position of an actual node, including nodes hidden by duplicate domain IDs.
