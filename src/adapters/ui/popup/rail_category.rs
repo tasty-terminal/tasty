@@ -6,7 +6,7 @@
 
 use crate::adapters::ui::category_actions;
 use crate::adapters::ui::icons;
-use crate::adapters::ui::popup::{self, PopupAction};
+use crate::adapters::ui::popup::{self, PopupChoice};
 use crate::i18n::t;
 use crate::intent::Intent;
 use crate::state::MainViewState;
@@ -21,7 +21,8 @@ const POPUP_WIDTH: LogicalPx = LogicalPx(176.0);
 const HEADER_HEIGHT: LogicalPx = LogicalPx(30.0);
 
 /// 현재 대상 카테고리가 접혀 있는지 등 팝업 렌더에 필요한 스냅샷.
-struct Target {
+pub(super) struct Target {
+    id: crate::model::WorkspaceCategoryId,
     label: String,
     /// 이 카테고리에 속한 워크스페이스 수.
     count: usize,
@@ -41,11 +42,12 @@ fn target_id(
 }
 
 /// 인스턴스의 대상 카테고리를 engine 에서 해석.
-fn resolve_target(
-    state: &MainViewState,
+pub(super) fn resolve_target(
+    payload: &popup::PopupPayload,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
-    cat_id: crate::model::WorkspaceCategoryId,
+    collapsed: &std::collections::HashSet<crate::model::WorkspaceCategoryId>,
 ) -> Option<Target> {
+    let cat_id = target_id(payload)?;
     let cat = engine.categories().iter().find(|c| c.id == cat_id)?;
     let label = if cat.is_normal() {
         t("sidebar.workspaces_heading").to_string()
@@ -53,9 +55,10 @@ fn resolve_target(
         cat.name.clone()
     };
     Some(Target {
+        id: cat_id,
         label,
         count: engine.workspaces_in_category(cat.id).len(),
-        collapsed: state.navigation.collapsed_categories.contains(&cat.id),
+        collapsed: collapsed.contains(&cat.id),
         is_reserved: cat.is_normal(),
     })
 }
@@ -112,17 +115,45 @@ fn first_baseline(g: &egui::Galley) -> f32 {
         .map_or(g.rect.height(), |gl| gl.pos.y)
 }
 
-pub fn draw_rail_category_popup(
+pub(super) enum CategoryChoice {
+    AddWorkspace(u32),
+    ToggleCollapsed(u32),
+    Rename(u32),
+    Delete(u32),
+}
+
+impl CategoryChoice {
+    pub(super) fn apply(
+        self,
+        state: &mut MainViewState,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
+    ) {
+        match self {
+            Self::AddWorkspace(id) => state.dispatch_intent(
+                Intent::NewWorkspace {
+                    kind: None,
+                    params: serde_json::Value::Null,
+                    category: Some(id),
+                    cwd_source: state.focused_surface_id(engine),
+                }
+                .from_user_menu("rail_category/add_workspace"),
+            ),
+            Self::ToggleCollapsed(id) => state.dispatch_intent(
+                crate::intent::UiIntent::ToggleCategoryCollapsed { id }
+                    .from_user_menu("rail_category/toggle_collapsed"),
+            ),
+            Self::Rename(id) => category_actions::open_rename_category_dialog(state, engine, id),
+            Self::Delete(id) => category_actions::open_delete_category_confirm(state, id),
+        }
+    }
+}
+
+pub(super) fn draw_rail_category_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
-    let Some(cat_id) = target_id(cx.payload) else {
-        return PopupAction::Close;
-    };
-    let Some(target) = resolve_target(state, engine, cat_id) else {
-        return PopupAction::Close;
+    target: Option<Target>,
+) -> PopupChoice<CategoryChoice> {
+    let Some(target) = target else {
+        return PopupChoice::Close;
     };
     let th = theme::theme();
     // 시안 RailCategoryPopup 의 행은 간격 없이 붙는다. 간격은 아래에서 add_space 로만 둔다.
@@ -178,16 +209,7 @@ pub fn draw_rail_category_popup(
         t("workspace_category.add_workspace"),
         false,
     ) {
-        state.dispatch_intent(
-            Intent::NewWorkspace {
-                kind: None,
-                params: serde_json::Value::Null,
-                category: Some(cat_id),
-                cwd_source: state.focused_surface_id(engine),
-            }
-            .from_user_menu("rail_category/add_workspace"),
-        );
-        return PopupAction::Close;
+        return PopupChoice::Submit(CategoryChoice::AddWorkspace(target.id));
     }
 
     let (collapse_icon, collapse_label) = if target.collapsed {
@@ -196,11 +218,7 @@ pub fn draw_rail_category_popup(
         (icons::CHEVRON_DOWN, t("workspace_category.collapse"))
     };
     if menu_row(ui, &th, collapse_icon, collapse_label, false) {
-        state.dispatch_intent(
-            crate::intent::UiIntent::ToggleCategoryCollapsed { id: cat_id }
-                .from_user_menu("rail_category/toggle_collapsed"),
-        );
-        return PopupAction::Close;
+        return PopupChoice::Submit(CategoryChoice::ToggleCollapsed(target.id));
     }
 
     if !target.is_reserved {
@@ -222,8 +240,7 @@ pub fn draw_rail_category_popup(
             t("workspace_category.rename_category"),
             false,
         ) {
-            category_actions::open_rename_category_dialog(state, engine, cat_id);
-            return PopupAction::Close;
+            return PopupChoice::Submit(CategoryChoice::Rename(target.id));
         }
         if menu_row(
             ui,
@@ -232,12 +249,11 @@ pub fn draw_rail_category_popup(
             t("workspace_category.delete_category"),
             true,
         ) {
-            category_actions::open_delete_category_confirm(state, cat_id);
-            return PopupAction::Close;
+            return PopupChoice::Submit(CategoryChoice::Delete(target.id));
         }
     }
 
-    PopupAction::None
+    PopupChoice::Stay
 }
 
 /// PopupDef.sizer — 헤더 + 행 수로 height 계산. normal 은 Add/Collapse 2행, 비-normal 은
@@ -249,8 +265,7 @@ pub fn rail_category_sizer(
     payload: &crate::adapters::ui::popup::PopupPayload,
 ) -> egui::Vec2 {
     let th = theme::theme();
-    let reserved = target_id(payload)
-        .and_then(|cat_id| resolve_target(state, engine, cat_id))
+    let reserved = resolve_target(payload, engine, &state.navigation.collapsed_categories)
         .map(|t| t.is_reserved)
         .unwrap_or(true);
     let rows = if reserved { 2u32 } else { 4u32 };

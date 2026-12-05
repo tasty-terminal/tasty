@@ -85,7 +85,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::notification::notifications_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::notification::draw_notification_popup,
+                draw_fn: |ui, state, engine, _| crate::adapters::ui::notification::draw_notification_content(
+                    ui, &crate::adapters::ui::notification::panel_entries(engine), false, |request| request.apply(state, engine),
+                ),
                 // Preserve the expanded row and popup scroll position across reopen.
                 #[cfg(debug_assertions)]
                 debug_payload: None,
@@ -961,7 +963,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::rail_category::rail_category_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::rail_category::draw_rail_category_popup,
+                draw_fn: |ui, state, engine, cx| super::rail_category::draw_rail_category_popup(
+                    ui, super::rail_category::resolve_target(cx.payload, engine, &state.navigation.collapsed_categories),
+                ).finish(|choice| choice.apply(state, engine)),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

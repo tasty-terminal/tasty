@@ -380,11 +380,13 @@ mod tests {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         m: MenuPayload,
-        _focused: bool,
+        focused: bool,
     ) -> PopupAction {
         let payload = crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(m);
-        draw_menu(ui, &payload, |id| engine.foreground_name(id))
-            .finish(|choice| choice.apply(state))
+        crate::adapters::ui::popup::body_keys::with_body_keys(&ui.ctx().clone(), focused, || {
+            draw_menu(ui, &payload, |id| engine.foreground_name(id))
+                .finish(|choice| choice.apply(state))
+        })
     }
 
     /// 테두리까지 포함한 바깥 폭. 셸 폭에 바깥으로 그리는 테두리 두 줄을 더한다.

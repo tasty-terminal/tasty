@@ -40,7 +40,12 @@ pub(crate) fn draw(
     content
         .ctx()
         .memory_mut(|m| m.data.insert_temp(scroll_id_slot(), scroll_id));
-    crate::adapters::ui::notification::draw_notification_content(&mut content, state, engine, true);
+    crate::adapters::ui::notification::draw_notification_content(
+        &mut content,
+        &crate::adapters::ui::notification::panel_entries(engine),
+        true,
+        |request| request.apply(state, engine),
+    );
 
     StageAction::None
 }

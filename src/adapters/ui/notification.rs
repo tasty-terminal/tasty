@@ -111,24 +111,20 @@ pub(crate) fn toggle_from_sidebar(state: &mut MainViewState, rect: egui::Rect) {
     );
 }
 
-pub(crate) fn draw_notification_content_inner(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &EngineRead<'_>,
-) {
-    draw_notification_content(ui, state, engine, false);
+/// 표시할 알림과 그 출처. 팝업과 전체화면이 같은 목록을 사용한다.
+pub(crate) struct PanelEntry<'a> {
+    item: &'a crate::notification::Notification,
+    source: String,
+    closed: bool,
+    time: String,
 }
 
-pub(crate) fn draw_notification_content(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &EngineRead<'_>,
-    wide: bool,
-) {
-    let th = crate::theme::theme();
-    let items: Vec<_> = engine.live.notifications.all().rev().collect();
-    let sources: Vec<_> = items
-        .iter()
+pub(crate) fn panel_entries<'a>(engine: &'a EngineRead<'_>) -> Vec<PanelEntry<'a>> {
+    engine
+        .live
+        .notifications
+        .all()
+        .rev()
         .map(|n| {
             let ws = engine
                 .workspaces()
@@ -144,21 +140,72 @@ pub(crate) fn draw_notification_content(
             } else {
                 format!("{name} › #{}", n.source_surface)
             };
-            (source, closed, elapsed(n.timestamp))
+            PanelEntry {
+                item: n,
+                source,
+                closed,
+                time: elapsed(n.timestamp),
+            }
         })
-        .collect();
-    let rows: Vec<_> = items
+        .collect()
+}
+
+pub(crate) enum PanelRequest {
+    Read(u64),
+    ReadAll(Vec<u64>),
+    Jump {
+        id: u64,
+        surface: u32,
+        workspace: u32,
+    },
+}
+
+impl PanelRequest {
+    pub(crate) fn apply(self, state: &mut MainViewState, engine: &EngineRead<'_>) {
+        match self {
+            Self::Read(id) => mark_read(state, id),
+            Self::ReadAll(ids) => state.dispatch_intent(
+                crate::app::command::DomainIntent::MarkAllNotificationsRead { ids }
+                    .from_user_menu("notification_panel.mark_all_read"),
+            ),
+            Self::Jump {
+                id,
+                surface,
+                workspace,
+            } => {
+                if surface != 0 {
+                    state.reveal_surface(engine, surface);
+                } else if let Some(idx) = engine
+                    .workspaces()
+                    .into_iter()
+                    .position(|ws| ws.id == workspace)
+                {
+                    state.switch_workspace(engine, idx);
+                }
+                mark_read(state, id);
+            }
+        }
+    }
+}
+
+pub(crate) fn draw_notification_content(
+    ui: &mut egui::Ui,
+    entries: &[PanelEntry<'_>],
+    wide: bool,
+    mut submit: impl FnMut(PanelRequest),
+) -> crate::adapters::ui::popup::PopupAction {
+    let th = crate::theme::theme();
+    let rows: Vec<_> = entries
         .iter()
-        .zip(&sources)
-        .map(|(n, (source, closed, time))| NotificationRow {
-            id: n.id,
-            tone: tone(n.level),
-            unread: !n.read,
-            title: &n.title,
-            body: &n.body,
-            source,
-            source_closed: *closed,
-            time,
+        .map(|entry| NotificationRow {
+            id: entry.item.id,
+            tone: tone(entry.item.level),
+            unread: !entry.item.read,
+            title: &entry.item.title,
+            body: &entry.item.body,
+            source: &entry.source,
+            source_closed: entry.closed,
+            time: &entry.time,
         })
         .collect();
     let labels = NotificationLabels {
@@ -181,30 +228,27 @@ pub(crate) fn draw_notification_content(
     ui.data_mut(|d| d.insert_temp(key, panel));
     for action in actions {
         match action {
-            NotificationAction::Read(id) => mark_read(state, id),
-            NotificationAction::ReadAll => state.dispatch_intent(
-                crate::app::command::DomainIntent::MarkAllNotificationsRead {
-                    ids: items.iter().filter(|n| !n.read).map(|n| n.id).collect(),
-                }
-                .from_user_menu("notification_panel.mark_all_read"),
-            ),
+            NotificationAction::Read(id) => submit(PanelRequest::Read(id)),
+            NotificationAction::ReadAll => submit(PanelRequest::ReadAll(
+                entries
+                    .iter()
+                    .filter(|entry| !entry.item.read)
+                    .map(|entry| entry.item.id)
+                    .collect(),
+            )),
             NotificationAction::Jump(id) => {
-                if let Some(n) = items.iter().find(|n| n.id == id) {
-                    if n.source_surface != 0 {
-                        state.reveal_surface(engine, n.source_surface);
-                    } else if let Some(idx) = engine
-                        .workspaces()
-                        .into_iter()
-                        .position(|ws| ws.id == n.source_workspace)
-                    {
-                        state.switch_workspace(engine, idx);
-                    }
-                    mark_read(state, id);
+                if let Some(entry) = entries.iter().find(|entry| entry.item.id == id) {
+                    submit(PanelRequest::Jump {
+                        id,
+                        surface: entry.item.source_surface,
+                        workspace: entry.item.source_workspace,
+                    });
                 }
             }
             NotificationAction::Toggle(_) => {}
         }
     }
+    crate::adapters::ui::popup::PopupAction::None
 }
 
 fn mark_read(state: &mut MainViewState, id: u64) {
@@ -227,13 +271,4 @@ pub fn notifications_popup_sizer(
     _payload: &crate::adapters::ui::popup::PopupPayload,
 ) -> egui::Vec2 {
     notifications_popup_size()
-}
-pub fn draw_notification_popup(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &EngineRead<'_>,
-    _cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> crate::adapters::ui::popup::PopupAction {
-    draw_notification_content_inner(ui, state, engine);
-    crate::adapters::ui::popup::PopupAction::None
 }
