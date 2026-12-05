@@ -145,8 +145,16 @@ impl MainViewState {
             }
         };
         let to = |receiver| {
+            let surface = match node {
+                PressNode::Surface { sid, key } => Some(crate::input::tree::SurfacePort {
+                    id: sid,
+                    key: Some(key),
+                }),
+                _ => None,
+            };
             KeyDecision::Path(Routed {
                 receiver,
+                port: crate::input::tree::InputPort::for_receiver(receiver, surface),
                 levels,
                 escape: false,
             })

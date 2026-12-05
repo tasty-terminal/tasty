@@ -2119,13 +2119,15 @@ mod release_route_tests {
     use crate::state::popup_pointer::PointerLayer;
     use winit::event::ElementState::{Pressed, Released};
 
-    const BELOW: PointerRoute = PointerRoute::Content(Some(11));
+    fn below() -> PointerRoute {
+        PointerRoute::Content(Some((11, tasty_model::OwnedNodeKey::allocate().get())))
+    }
 
     /// Given 아래 터미널에서 누른 뒤, When 덮인 자리(배너·egui·팝업 위)에서 떼면, Then 뗌은 아래로 간다.
     #[test]
     fn a_release_of_a_press_below_goes_below_over_a_popup() {
-        assert!(!button_stays_above(Released, BELOW, PointerLayer::Banner));
-        assert!(!button_stays_above(Released, BELOW, PointerLayer::Chrome));
+        assert!(!button_stays_above(Released, below(), PointerLayer::Banner));
+        assert!(!button_stays_above(Released, below(), PointerLayer::Chrome));
         assert!(!button_stays_above(
             Released,
             PointerRoute::Content(None),
@@ -2135,7 +2137,7 @@ mod release_route_tests {
             rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0)),
             z_seq: 1,
         });
-        assert!(!button_stays_above(Released, BELOW, popup));
+        assert!(!button_stays_above(Released, below(), popup));
         assert!(!button_stays_above(
             Released,
             PointerRoute::Divider,
@@ -2161,8 +2163,8 @@ mod release_route_tests {
             PointerRoute::Above,
             PointerLayer::Banner
         ));
-        assert!(!button_stays_above(Pressed, BELOW, PointerLayer::Content));
-        assert!(button_stays_above(Released, BELOW, PointerLayer::Modal));
+        assert!(!button_stays_above(Pressed, below(), PointerLayer::Content));
+        assert!(button_stays_above(Released, below(), PointerLayer::Modal));
     }
 }
 

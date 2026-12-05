@@ -22,7 +22,7 @@ pub(crate) enum InputPort {
 }
 
 impl InputPort {
-    pub(super) fn for_receiver(receiver: KeyReceiver, visited: Option<SurfacePort>) -> Self {
+    pub(crate) fn for_receiver(receiver: KeyReceiver, visited: Option<SurfacePort>) -> Self {
         let surface = |id| {
             visited
                 .filter(|s| s.id == id)

@@ -19,6 +19,8 @@ pub(crate) struct CompositionTarget {
     surface: Option<u32>,
     // Keep the prior target for an ensuing Commit; the next nonempty Preedit starts anew.
     preedit_ended: bool,
+    flushed: bool,
+    leaf: Option<tasty_model::NodeKey>,
 }
 impl CompositionTarget {
     fn capture(state: &crate::state::MainViewState, engine: &EngineRead<'_>) -> Self {
@@ -27,6 +29,11 @@ impl CompositionTarget {
             pending: state.attach_pending.selection_serial,
             surface: state.focused_surface_id(engine),
             preedit_ended: false,
+            flushed: false,
+            leaf: state
+                .focused_surface_id(engine)
+                .and_then(|sid| engine.node_of_surface(sid))
+                .map(|node| node.key()),
         }
     }
     /// 조합을 시작한 surface. 시험이 조합 대상을 확인한다.
@@ -38,6 +45,7 @@ impl CompositionTarget {
         self.selection.ptr_eq(&current.selection)
             && self.pending == current.pending
             && self.surface == current.surface
+            && self.leaf == current.leaf
     }
 }
 
@@ -76,7 +84,10 @@ pub(crate) fn route(
             *target = Some(current)
         }
         Ime::Commit(_) => {
-            if !target.take().is_none_or(|target| target.matches(&current)) {
+            if !target
+                .take()
+                .is_none_or(|target| !target.flushed && target.matches(&current))
+            {
                 return ImeRoute::Dropped;
             }
         }
@@ -95,6 +106,8 @@ fn composition_cannot_cross_pending_selection_even_back_to_the_same_surface() {
         selection: std::sync::Arc::downgrade(&selection),
         pending: 0,
         surface: Some(7),
+        flushed: false,
+        leaf: None,
         preedit_ended: false,
     };
     let pending = CompositionTarget {
@@ -294,21 +307,17 @@ pub(super) fn flush_preedit(w: &mut MainView, engine: &EngineRead<'_>) {
             return;
         }
     };
-    let current = CompositionTarget::capture(&w.state, engine);
-    if w.ime_request_target
-        .as_ref()
-        .is_some_and(|target| !target.matches(&current))
-    {
-        w.ime_cursor_advance = 0;
-        w.ime_advance_base = (0, 0);
-        w.mark_dirty();
-        return;
-    }
     if let Some(target) = &mut w.ime_request_target {
         target.preedit_ended = true;
+        target.flushed = true;
+        let leaf = engine
+            .node_of_surface(preedit.surface_id)
+            .map(|node| node.key());
+        if target.surface == Some(preedit.surface_id) && leaf.is_some() && target.leaf == leaf {
+            dispatch_send_text(w, &engine.as_ref(), Some(preedit.surface_id), &preedit.text);
+            w.record_typing_intent(engine, preedit.surface_id);
+        }
     }
-    dispatch_send_text(w, &engine.as_ref(), Some(preedit.surface_id), &preedit.text);
-    w.record_typing_intent(engine, preedit.surface_id);
     w.ime_cursor_advance = 0;
     w.ime_advance_base = (0, 0);
     w.mark_dirty();

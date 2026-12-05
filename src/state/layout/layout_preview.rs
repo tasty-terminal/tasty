@@ -389,7 +389,6 @@ impl crate::state::MainViewState {
         rect: PhysicalRect,
         scale: f32,
     ) -> Option<Vec<(u32, tasty_model::NodeKey, PhysicalRect)>> {
-        use crate::model::BinaryTree;
         let target = LayoutTarget::Tab(tab.id);
         let leaves = if self.layout_previews.has(core, target) {
             self.layout_previews

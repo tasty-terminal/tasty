@@ -165,12 +165,7 @@ impl MainView {
 
     /// 이 키 사건이 경로 키면 단계 4 수신자.
     fn path_receiver(&self) -> Option<crate::adapters::ui::input::key_route::KeyReceiver> {
-        match self.key_decision {
-            crate::adapters::ui::input::key_nodes::KeyDecision::Path(routed) => {
-                Some(routed.receiver)
-            }
-            crate::adapters::ui::input::key_nodes::KeyDecision::Current => None,
-        }
+        crate::adapters::ui::input::key_nodes::path_receiver(self.key_decision)
     }
 
     /// 단축키를 찾을 키. 규칙은 [`crate::shortcuts::shortcut_lookup_key`] 가 정한다.

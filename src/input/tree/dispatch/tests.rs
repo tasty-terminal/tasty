@@ -6,12 +6,12 @@ use crate::input::tree::links::test_link;
 use crate::intent::OpenRequest;
 use crate::state::focus_node::FocusNode;
 
-pub(super) fn escape() -> crate::adapters::ui::input::key_route::RouteKey {
-    crate::adapters::ui::input::key_route::RouteKey {
+pub(super) fn escape() -> InputEvent {
+    InputEvent::Key(crate::adapters::ui::input::key_route::RouteKey {
         key: Some(egui::Key::Escape),
         modifiers: egui::Modifiers::NONE,
         super_held: false,
-    }
+    })
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
         LayoutAccess::Read(&engine),
         super::super::links::Registered {
             table: &links,
-            event: InputEvent::Key(escape()),
+            event: escape(),
         },
         |cx| {
             if cx.level() == Some(KeyLevel::Surface) {

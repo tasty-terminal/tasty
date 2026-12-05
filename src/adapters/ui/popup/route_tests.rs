@@ -500,3 +500,8 @@ mod cover_floor;
 #[cfg(feature = "gui")]
 #[path = "pass_ime_source_tests.rs"]
 mod pass_ime_source;
+
+// X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(preset_shutdown_tests 와 같다).
+#[cfg(all(feature = "gui", target_os = "linux"))]
+#[path = "ime_focus_move_tests.rs"]
+mod ime_focus_move;
