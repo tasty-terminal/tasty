@@ -615,13 +615,12 @@ fn two_windows_rank_locally_while_debug_lists_track_opens_and_raises_across_wind
     let name = "notifications";
     let open_host = |state: &mut MainViewState| {
         state.popups.register_def(defs::find(name).unwrap(), 1.0);
-        state
-            .popups
-            .open_request(
-                &crate::intent::OpenRequest::new(name, PopupScope::Window),
-                false,
-            )
-            .unwrap()
+        crate::intent::popup::open_for_test(
+            state,
+            &crate::intent::OpenRequest::new(name, PopupScope::Window),
+            false,
+        );
+        state.popups.instances_of(name).next().unwrap().instance
     };
     let host_stamp = |state: &MainViewState| {
         let stamp = state.popups.debug_instances(name)[0]["z_seq"]
