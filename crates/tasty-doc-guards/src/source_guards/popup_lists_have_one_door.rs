@@ -498,6 +498,7 @@ impl Scan {
                         "plugins",
                         "parent_closed_plugins",
                         "order",
+                        "last_rank",
                         "layout",
                     ],
                 ),

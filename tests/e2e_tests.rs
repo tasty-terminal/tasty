@@ -4219,7 +4219,7 @@ fn ibus_hangul_composes_text_in_the_focused_terminal() {
 }
 
 #[cfg(all(feature = "gui", debug_assertions))]
-fn debug_host_popup(app: &TastyInstance, name: &str) -> Value {
+fn debug_host_popup(app: &TastyInstance, name: &str) -> serde_json::Value {
     let list = app.call("debug.host_popup.list", json!({}));
     list["popups"]
         .as_array()
@@ -4249,8 +4249,8 @@ fn open_debug_host_rank(app: &TastyInstance, name: &str) -> u64 {
 }
 
 #[cfg(all(feature = "gui", debug_assertions))]
-fn open_debug_markdown_picker(app: &TastyInstance, surface: u64) -> Value {
-    let mut response = Value::Null;
+fn open_debug_markdown_picker(app: &TastyInstance, surface: u64) -> serde_json::Value {
+    let mut response = serde_json::Value::Null;
     assert!(
         tasty_utils::test_wait::holds_by_every(
             std::time::Instant::now() + Duration::from_secs(12),

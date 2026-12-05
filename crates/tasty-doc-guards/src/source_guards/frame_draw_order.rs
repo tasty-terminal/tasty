@@ -461,7 +461,7 @@ fn the_chosen_bodies_are_what_the_frame_decodes() {
     );
     assert_eq!(
         instances[0].1,
-        "letframe_popups:Vec<_>=plugin_manager.into_iter().flat_map(|mgr|mgr.local_popups(&state.popups)).map(|(id,inst,_)|(id,inst)).collect();"
+        "letframe_popups:Vec<_>=plugin_manager.into_iter().flat_map(|mgr|mgr.local_popups(&state.popups)).map(|(id,inst,_,_)|(id,inst)).collect();"
     );
     let bindings = bindings_of(HOME, "bodies");
     for (line, stmt) in &bindings {
