@@ -42,7 +42,7 @@ mirror 비율은 서버 구조를 바꾸지 않는 로컬 표시 override다. �
 native WebView 위에 egui 대상 팝업을 합성할 때의 두 번째 pass다. 모드·대상·backend 계약은 [WebView §egui 오버레이와 native WebView](../design/systems/webview.md#egui-오버레이와-native-webview)에 있다.
 
 - **복제 시점**: 직전 동기화의 모드가 숨김이 아니고 그림 위치가 오버레이 창이며 그 창이 있을 때, `run_egui_frame`의 closure 끝(`end_pass` 전)에 대상 레이어의 shape를 복제해 그 모드·그림 위치·페이지(`planned_pages`)의 paint job을 만든다(`state::webview_overlay::prepare_paint_job`, `gpu/overlay_paint.rs`). 그림 위치가 주 표면이면 복제 없이 shape 없는 job만 만든다. `end_pass`가 레이어를 비우기 때문이다. 주 표면에는 원래대로 모두 그리므로 `ui.screenshot` 결과는 바뀌지 않는다.
-- **순서**: 메인 창이 인스턴스 순번으로 정렬한 egui 레이어를 뒤에서 앞으로 그린다. `render_egui_pass_and_mesh_popups`는 셸의 본문 표시를 만날 때 그 플러그인의 mesh를 합성한다. 열린 드롭다운은 셸 위에 그린다.
+- **순서**: 메인 창이 인스턴스 순번으로 정렬한 egui 레이어를 뒤에서 앞으로 그린다. `render_egui_pass_and_mesh_popups`는 셸의 본문 표시를 만날 때 그 플러그인의 mesh를 합성한다. 팝업에 등록된 드롭다운은 소유 셸 바로 위에 놓여 더 높은 팝업에 가려진다.
 - **출력 영역**: shape의 clip과 페이지 사각형을 교차한다. `render_popup_body`는 본문 표시가 전달한 clip을 플러그인의 primitive에도 적용한다.
 - **좌표·크기**: 오버레이 surface는 주 창 클라이언트 영역과 원점·물리 크기가 같아야 한다. egui pass와 mesh pass 모두 오버레이 surface 크기로 그린다. 크기가 주 surface와 다르면 그 프레임을 그리지 않고 오버레이 실패로 기록한다.
 - **준비 기록**: shape가 없어도 투명으로 지운 프레임을 올린다. 보이는 오버레이 창 present가 끝나면 그 모드·그림 위치·페이지·표면 크기를 `OverlayFrame::painted`에 남긴다(`record_present`). 주 표면 job은 렌더가 오버레이 pass 전에 꺼내 주 표면 present 뒤에 같은 방식으로 남긴다. job을 만든 뒤 표면 크기가 바뀌었으면 남기지 않는다. 같은 프레임의 WebView 동기화는 이 기록이 현재 모드·그림 위치·페이지·표면 크기와 같을 때만 대상 팝업 아래 페이지를 드러낸다.
