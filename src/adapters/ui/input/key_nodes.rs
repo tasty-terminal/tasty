@@ -357,7 +357,7 @@ pub(crate) fn focused_surface_takes_egui(state: &MainViewState, engine: &EngineR
 
 /// native WebView 가 넘긴 키를 받은 surface 가 막는지(창 전체 차단은 빼고). 키는 포커스 노드 하나에서 시작하므로 받은
 /// surface 가 창의 키 쥘 곳(`key_focus::webview_key_holder_of`)이 아니면 막는다. 덮인 surface 는 포커스 노드가 될 수
-/// 없으므로 덮음도 이 비교 안에 든다. 호출자는 포커스를 정규화한 뒤 부른다(`webview_keys::forwarded_key_gate_open`).
+/// 없으므로 덮음도 이 비교 안에 든다. 호출자는 포커스를 정규화한 뒤 부른다(`webview_keys::forwarded_key_target`).
 pub(crate) fn received_key_blocked(
     state: &MainViewState,
     core: &crate::core::CoreState,

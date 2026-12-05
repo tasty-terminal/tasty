@@ -213,7 +213,7 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 |---|------|--------|------|
 | 1 | `window_keys_to_overlay` 정의(`src/state.rs`) | 정의에 포함 | 아래 3의 지점이 모두 이 함수를 부른다 |
 | 2 | `src/state/popup_key_owner.rs` `window_holds_terminal_keys`(경로 키가 아닌 사건의 터미널 포워딩 게이트). 호출부는 같은 파일의 `window_key_holds_terminal` 이고, 그 함수를 `handle_keyboard_input`(`src/view/main/keyboard.rs`)이 부른다 | **없음** | 호출부 함수 **앞**의 0단계 게이트(`try_consume_fullscreen_stage_key`)가 무대 사건을 먼저 처리하고, 그 게이트가 넘기는 키는 그 함수가 정본이다. 그 게이트가 사라지면 이 식도 무대 항이 필요해진다 |
-| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_gate_open`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
+| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
 | 4 | `mouse_overlay_open()` 정의 | 정의에 포함 | 마우스 다섯 호출부 전부가 이 하나를 본다 |
 | 5 | `has_egui_overlay_open()` 정의 | 정의에 포함 | WebView 가 무대 위로 뚫고 나오지 못하게 |
 
@@ -385,7 +385,7 @@ egui 에 싣지 않은 누름(터미널·egui-mesh 는 누름만 받는다)의 �
 
 메인 창에서 plugin 명령과 호스트 단축키는 같은 키 경로를 따른다. plugin surface와 surface에 붙은 plugin 팝업에는 소유 plugin의 `Surface` 명령이 있고, `Global` 명령은 앱 전체(Engine) 범위에 있다. 창 전체를 덮는 팝업이 쓰지 않은 조합도 Engine까지 올라간다. 덮인 Surface·Pane·Window 바인딩은 그 조합을 받지 않는다. 같은 노드에서 같은 조합을 선언하면 plugin 명령을 먼저 실행한다. 대상이 없어 실행할 수 없으면 그 노드의 호스트 바인딩, 이어서 부모 후보가 기회를 얻는다. 예를 들어 Surface의 복사가 선택 영역이 없어 거절되고 Window의 사이드바 전환이 성공하면 그 위의 Global 명령은 실행되지 않는다.
 
-native WebView가 넘긴 키는 `forwarded_key_gate_open`이 해당 surface의 키 소유권을 확인한 뒤 처리한다. 페이지 편집은 키를 보낸 surface의 바인딩을 따르고, plugin 명령도 그 surface를 대상으로 한다. [단축키 정책](../design/policies/key-mapping.md#plugin-커맨드-단축키-우선순위)
+native WebView가 넘긴 키는 `forwarded_key_target`이 해당 surface의 키 소유권을 확인하고 workspace·pane·tab을 한 번 정한다. 플러그인이 키를 넘기면 호스트 단축키도 그 대상을 받는다. 페이지 편집은 키를 보낸 surface의 바인딩을 따르고, plugin 명령도 그 surface를 대상으로 한다. [단축키 정책](../design/policies/key-mapping.md#plugin-커맨드-단축키-우선순위)
 
 ## 관련
 

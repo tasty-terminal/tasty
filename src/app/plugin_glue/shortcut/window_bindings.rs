@@ -251,25 +251,19 @@ pub(crate) fn run_forwarded_plugin_binding(
     has_webview: impl Fn(u32) -> bool,
     key: &Key,
     mods: ModifiersState,
-    sid: u32,
+    target: CommandTarget,
 ) -> bool {
     let Some(manager) = manager else { return false };
     let read = engine.read();
-    if crate::adapters::ui::input::key_nodes::received_key_blocked(state, &read, sid)
-        || crate::shortcuts::webview_edit_for_surface_key(Some(sid), has_webview, &read, key, mods)
-            .is_some()
+    let Some(sid) = target.surface_id() else {
+        return false;
+    };
+    if crate::shortcuts::webview_edit_for_surface_key(Some(sid), has_webview, &read, key, mods)
+        .is_some()
     {
         return false;
     }
     let owner = key_dispatch::plugin_surface(&read, sid).map(|(p, s)| (p, Some(s)));
-    let target = state
-        .command_target_for_surface(&read, sid)
-        .unwrap_or(CommandTarget {
-            surface: Some(
-                crate::state::attach_pending::deferred::CommandSurfaceTarget::Surface(sid),
-            ),
-            ..Default::default()
-        });
     let command = BoundCommand::find(
         manager,
         owner.as_ref(),

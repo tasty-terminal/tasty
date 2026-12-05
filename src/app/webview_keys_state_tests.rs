@@ -18,6 +18,7 @@
 //! 내장 단축키 단계가 `EventLoopProxy` 를 받으므로 X11 `EventLoop` 가 필요하고, `EventLoop` 는 프로세스에 하나뿐이라
 //! 시험마다 새 프로세스에서 혼자 돈다.
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use winit::keyboard::{Key, ModifiersState};
@@ -145,7 +146,7 @@ impl ForwardedKeyConsumer for Window {
     ) -> ForwardedKeyOutcome {
         let engine = self.session.borrow_mut();
         let received = self.received;
-        if let Some(outcome) = forwarded_gate_and_plugin_steps(
+        let target = match forwarded_gate_and_plugin_steps(
             &mut self.state,
             &engine,
             false,
@@ -153,8 +154,9 @@ impl ForwardedKeyConsumer for Window {
             |sid| sid == received,
             &ev,
         ) {
-            return outcome;
-        }
+            ControlFlow::Break(outcome) => return outcome,
+            ControlFlow::Continue(target) => target,
+        };
         let read = engine.read();
         if let Some(outcome) = native_refresh_outcome(
             &mut self.state,
@@ -164,10 +166,6 @@ impl ForwardedKeyConsumer for Window {
         ) {
             return outcome;
         }
-        let target = self
-            .state
-            .command_target_for_surface(&read, ev.surface_id)
-            .expect("키를 받은 surface 의 대상");
         let kb = read.settings.keybindings.clone();
         let cells = crate::adapters::ui::input::shortcuts::CellGeometry {
             w: crate::model::PhysicalPx(8.0),

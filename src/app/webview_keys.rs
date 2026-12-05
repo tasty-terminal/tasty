@@ -5,6 +5,9 @@ use crate::app::App;
 use crate::app::window_access::engines_mut;
 use crate::view::ui::View;
 
+use crate::state::command_target::CommandTarget;
+use std::ops::ControlFlow;
+
 impl App {
     /// 보이는 페이지나 수신 중인 native 작업이 활성·비최소화 창에 있으면 Linux 폴링을 예약한다.
     /// Linux는 먼저 GTK 이벤트를 처리하며 macOS·Windows는 별도 폴링 타이머를 쓰지 않는다.
@@ -231,7 +234,7 @@ impl App {
         // winit 경로의 modal_blocks_input·입력 게이트와 같이, modal 창이나 overlay·전체화면 무대가
         // 열린 동안에는 plugin·새로고침·host 단축키 어느 것도 처리하지 않는다.
         let modal_active = self.view.is_modal_active();
-        {
+        let target = {
             // 창이 없으면 어느 단계도 처리할 대상이 없다.
             let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
                 return ForwardedKeyOutcome::Gated;
@@ -247,7 +250,7 @@ impl App {
                 return ForwardedKeyOutcome::Gated;
             }
             let webviews = &main.webviews;
-            if let Some(outcome) = forwarded_gate_and_plugin_steps(
+            match forwarded_gate_and_plugin_steps(
                 &mut main.state,
                 &engine,
                 modal_active,
@@ -255,9 +258,10 @@ impl App {
                 |sid| webviews.contains_key(&sid),
                 &ev,
             ) {
-                return outcome;
+                ControlFlow::Break(outcome) => return outcome,
+                ControlFlow::Continue(target) => target,
             }
-        }
+        };
         let Some((main, mut engine)) = engines_mut!(self).window_pair(id) else {
             return ForwardedKeyOutcome::Gated;
         };
@@ -270,13 +274,6 @@ impl App {
         if let Some(outcome) = dispatch_native_refresh_key(main, &mut engine, &ev) {
             return outcome;
         }
-        // 호스트 단축키는 모델 포커스가 아니라 키를 받은 surface 의 workspace·pane·탭을 대상으로 한다.
-        let Some(target) = main
-            .state
-            .command_target_for_surface(&engine.read(), ev.surface_id)
-        else {
-            return ForwardedKeyOutcome::Gated;
-        };
         let handled = match main.run_received_surface_key(
             &engine.read(),
             &ev.key,
@@ -809,9 +806,9 @@ fn begin_gtk_pump_with_samples<'a, M>(
     }
 }
 
-/// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_gate_open`)가 닫히면 `Gated`, plugin
-/// 단축키(`run_forwarded_plugin_binding`)가 처리하면 `Handled` 로 결과가 정해진다. 정해지지 않으면 None 이고 호출자는
-/// 새로고침·내장 단축키 단계로 간다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
+/// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_target`)가 닫히면 `Gated`, plugin
+/// 단축키(`run_forwarded_plugin_binding`)가 처리하면 `Handled`로 끝난다. 계속하면 수신 surface에 결속한 대상을
+/// 새로고침·내장 단축키 단계로 넘긴다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
 /// 시험이 함께 쓴다.
 fn forwarded_gate_and_plugin_steps(
     state: &mut crate::state::MainViewState,
@@ -820,10 +817,10 @@ fn forwarded_gate_and_plugin_steps(
     plugin_manager: Option<&mut crate::plugin::PluginManager>,
     has_webview: impl Fn(u32) -> bool,
     ev: &crate::webview::WebViewKeyEvent,
-) -> Option<ForwardedKeyOutcome> {
-    if !forwarded_key_gate_open(state, engine, modal_active, ev.surface_id) {
-        return Some(ForwardedKeyOutcome::Gated);
-    }
+) -> ControlFlow<ForwardedKeyOutcome, CommandTarget> {
+    let Some(target) = forwarded_key_target(state, engine, modal_active, ev.surface_id) else {
+        return ControlFlow::Break(ForwardedKeyOutcome::Gated);
+    };
     if crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(
         state,
         engine,
@@ -831,21 +828,21 @@ fn forwarded_gate_and_plugin_steps(
         has_webview,
         &ev.key,
         ev.mods,
-        ev.surface_id,
+        target,
     ) {
-        return Some(ForwardedKeyOutcome::Handled);
+        return ControlFlow::Break(ForwardedKeyOutcome::Handled);
     }
-    None
+    ControlFlow::Continue(target)
 }
 
 /// 한 창에서 native WebView 가 넘긴 키를 처리해도 되는지. 포커스 노드를 정규화한 뒤 창 전체 차단(`modal_active`(modal
 /// 창), 전체화면 무대, 설정 열기 요청)과 받은 surface(`key_nodes::received_key_blocked`)를 본다.
-fn forwarded_key_gate_open(
+pub(super) fn forwarded_key_target(
     state: &mut crate::state::MainViewState,
     engine: &crate::runtime::engine_access::EngineMut<'_>,
     modal_active: bool,
     received: u32,
-) -> bool {
+) -> Option<CommandTarget> {
     state.normalize_focus(engine);
     // 창 전체 차단(modal·전체화면 무대·설정 열기 요청)을 먼저 보고, 그 뒤 받은 surface 를 본다.
     let blocked = state.has_settings_open_request()
@@ -854,7 +851,10 @@ fn forwarded_key_gate_open(
             &engine.read(),
             received,
         );
-    forwarded_key_may_dispatch(modal_active, blocked, state.fullscreen_stage_active())
+    if !forwarded_key_may_dispatch(modal_active, blocked, state.fullscreen_stage_active()) {
+        return None;
+    }
+    state.command_target_for_surface(&engine.read(), received)
 }
 
 /// native WebView 가 넘긴 키를 plugin·새로고침·host 단축키로 처리해도 되는지. winit 경로가 막는

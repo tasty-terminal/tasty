@@ -323,7 +323,7 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
             "binding 검사(P3b)",
         ),
         (
-            "forwarded_gate_and_plugin_steps(&mutmain.state,&engine,modal_active,self.plugin_manager.as_mut(),|sid|webviews.contains_key(&sid),&ev,){returnoutcome;}",
+            "forwarded_gate_and_plugin_steps(&mutmain.state,&engine,modal_active,self.plugin_manager.as_mut(),|sid|webviews.contains_key(&sid),&ev,){ControlFlow::Break(outcome)=>returnoutcome,ControlFlow::Continue(target)=>target,}",
             "게이트·plugin 단축키",
         ),
         (
@@ -366,7 +366,7 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
     );
     let gate = at(
         &steps,
-        "if!forwarded_key_gate_open(state,engine,modal_active,ev.surface_id){returnSome(ForwardedKeyOutcome::Gated);}",
+        "letSome(target)=forwarded_key_target(state,engine,modal_active,ev.surface_id)else{returnControlFlow::Break(ForwardedKeyOutcome::Gated);};",
         "게이트",
     );
     let shortcut = at(
@@ -374,7 +374,13 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
         "crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(state,",
         "plugin 창 단계",
     );
-    at(&steps, "ev.surface_id,)", "plugin 게이트가 받는 surface");
+    at(&steps, "ev.mods,target,)", "plugin 실행에 결속된 대상");
+    at(
+        &steps,
+        "ControlFlow::Continue(target)",
+        "호스트로 넘긴 같은 대상",
+    );
+    assert!(!dispatch.contains("command_target_for_surface("));
     assert!(gate < shortcut, "게이트 → plugin 단축키 순서가 아니다");
     let main = read("src/view/main.rs");
     let window = squeeze(&fn_body(&main, "fn prepare_key_event(").expect("prepare_key_event"));

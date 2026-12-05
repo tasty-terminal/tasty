@@ -665,7 +665,14 @@ fn the_webview_key_entry_binds_the_receiving_surface() {
         .first()
         .map(|b| src.code[b.clone()].to_string())
         .expect("dispatch_forwarded_webview_key");
-    assert!(body.contains(".command_target_for_surface(&engine.read(), ev.surface_id)"));
+    let gate = src
+        .fn_bodies("forwarded_key_target")
+        .into_iter()
+        .next()
+        .expect("forwarded_key_target");
+    assert!(src.code[gate].contains("state.command_target_for_surface(&engine.read(), received)"));
+    assert!(body.contains("ControlFlow::Continue(target) => target"));
+    assert!(!body.contains(".command_target_for_surface("));
     assert!(body.contains("ev.surface_id,\n            &target,\n        )"));
     assert!(
         body.contains("main.handle_received_shortcut(&engine.read(), &ev.key, ev.mods, &target)")

@@ -213,7 +213,7 @@ fn run_plugin_step(
 }
 
 /// `sid` 가 넘긴 키 하나를 App plugin 단축키 단계에 넣는다. 처리했으면 참이다. 입구처럼
-/// 포커스를 먼저 정규화한다(`forwarded_key_gate_open`).
+/// 포커스를 먼저 정규화한다(`forwarded_key_target`).
 fn forwarded_key(
     state: &mut MainViewState,
     session: &mut crate::runtime::engine_session::EngineSession,
@@ -223,8 +223,11 @@ fn forwarded_key(
     sid: u32,
 ) -> bool {
     let engine = session.borrow_mut();
-    state.normalize_focus(&engine.read());
-    run_forwarded_plugin_binding(state, &engine, Some(mgr), |_| false, &logical, mods, sid)
+    let Some(target) = crate::app::webview_keys::forwarded_key_target(state, &engine, false, sid)
+    else {
+        return false;
+    };
+    run_forwarded_plugin_binding(state, &engine, Some(mgr), |_| false, &logical, mods, target)
 }
 
 /// 실행된 명령(열기 요청의 팝업 이름)과 대상 surface 를 꺼낸다.
@@ -603,7 +606,11 @@ fn webview_forwarded_f10(focus: u32, copy: Option<&str>) -> Vec<String> {
     }
     let mut mgr = manager();
     let engine = session.borrow_mut();
-    state.normalize_focus(&engine.read());
+    let Some(target) =
+        crate::app::webview_keys::forwarded_key_target(&mut state, &engine, false, A)
+    else {
+        return names(&mut state);
+    };
     run_forwarded_plugin_binding(
         &mut state,
         &engine,
@@ -611,7 +618,7 @@ fn webview_forwarded_f10(focus: u32, copy: Option<&str>) -> Vec<String> {
         |sid| sid == A,
         &Key::Named(NamedKey::F10),
         ModifiersState::CONTROL,
-        A,
+        target,
     );
     names(&mut state)
 }
