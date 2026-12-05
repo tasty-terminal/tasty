@@ -9,8 +9,12 @@ use tasty_plugin_manifest::PopupScopeDecl;
 
 /// 선언과 결속된 대상으로 범위를 정한다. surface 선언인데 대상이 없으면 None이다.
 /// 플러그인이 다른 surface를 지정하지 못하도록 대상은 호스트 진입점에서만 채운다.
-pub(crate) fn popup_scope(decl: PopupScopeDecl, scope_surface: Option<u32>) -> Option<PopupScope> {
-    match (decl, scope_surface) {
+pub(crate) fn popup_scope(decl: PopupScopeDecl, target_id: Option<u32>) -> Option<PopupScope> {
+    match (decl, target_id) {
+        (PopupScopeDecl::Workspace, id) => id.map(PopupScope::Workspace),
+        (PopupScopeDecl::Pane, id) => id.map(PopupScope::Pane),
+        (PopupScopeDecl::Tab, id) => id.map(PopupScope::Tab),
+
         (PopupScopeDecl::Surface, Some(sid)) => Some(PopupScope::Surface(sid)),
         (PopupScopeDecl::Surface, None) => None,
         (PopupScopeDecl::Window, _) => Some(PopupScope::Window),
@@ -84,11 +88,11 @@ pub(crate) fn mount_opened_popup(
     state: &mut crate::state::MainViewState,
     mgr: &mut tasty_host_plugin::PluginManager,
     id: u64,
-    target_surface: Option<u32>,
+    target_id: Option<u32>,
 ) {
     let scope = mgr
         .popup_instance(id)
-        .and_then(|inst| popup_scope(inst.contribute.scope, target_surface));
+        .and_then(|inst| popup_scope(inst.contribute.scope, target_id));
     if let Some(scope) = scope
         && let Some(key) = mgr.take_popup_node_key(id)
     {

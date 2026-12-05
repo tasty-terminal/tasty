@@ -53,14 +53,14 @@ impl App {
     }
 
     /// plugin 이 스스로 연 팝업(surface 이벤트·`popup.show`)을 `wid` 창에 장착하고 포커스를 정한다
-    /// ([`place_opened_popup`]). `mount_surface`는 surface 범위 결속 대상이고, `event_surface`는 surface 이벤트를 낸
+    /// ([`place_opened_popup`]). `target_id`는 surface 범위 결속 대상이고, `event_surface`는 surface 이벤트를 낸
     /// surface 다(`popup.show` 면 없다).
     pub(super) fn place_plugin_opened_popup(
         &mut self,
         wid: winit::window::WindowId,
         plugin_id: &str,
         instance_id: u64,
-        mount_surface: Option<u32>,
+        target_id: Option<u32>,
         event_surface: Option<u32>,
     ) {
         let (Some(main), Some(engine), Some(mgr)) = (
@@ -80,7 +80,7 @@ impl App {
             OpenedPopup {
                 plugin_id,
                 instance_id,
-                mount_surface,
+                target_id,
                 event_surface,
             },
         );
@@ -154,7 +154,7 @@ pub(crate) fn plugin_surface_owner_in(engine: &EngineRef<'_>, surface_id: u32) -
 pub(crate) struct OpenedPopup<'a> {
     pub(crate) plugin_id: &'a str,
     pub(crate) instance_id: u64,
-    pub(crate) mount_surface: Option<u32>,
+    pub(crate) target_id: Option<u32>,
     pub(crate) event_surface: Option<u32>,
 }
 
@@ -171,8 +171,29 @@ pub(crate) fn place_opened_popup(
         state,
         mgr,
         opened.instance_id,
-        opened.mount_surface,
+        opened.target_id,
     );
+    // A programmatic open can name an unselected layout node before the next frame.
+    // Such a popup becomes eligible for input when its owner is drawn.
+    let workspace = engine.workspace_at(state.active_workspace_index(engine));
+    let visible = match state.popups.plugin_scope(opened.instance_id) {
+        Some(crate::adapters::ui::popup::PopupScope::Workspace(id)) => {
+            workspace.is_some_and(|w| w.id == *id)
+        }
+        Some(crate::adapters::ui::popup::PopupScope::Pane(id)) => {
+            workspace.is_some_and(|w| w.pane_layout().find_pane(*id).is_some())
+        }
+        Some(crate::adapters::ui::popup::PopupScope::Tab(id)) => engine
+            .find_pane_for_tab(*id)
+            .and_then(|pane| workspace?.pane_layout().find_pane(pane))
+            .and_then(|pane| state.drawn_tab(pane).map(|tab| (pane, tab)))
+            .is_some_and(|(pane, tab)| tab.id == *id && state.draws_tab(engine, pane, tab)),
+        _ => true,
+    };
+    if !visible {
+        state.plugin_popup_hidden.insert(opened.instance_id);
+        return;
+    }
     let focused = state.focused_surface_id(engine);
     let owner = focused.and_then(|sid| plugin_surface_owner_in(engine, sid));
     let opener = crate::plugin_bridge::popup_scope::PopupOpener::Plugin {

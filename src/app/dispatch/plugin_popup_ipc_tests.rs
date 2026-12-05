@@ -69,15 +69,22 @@ fn the_target_kind_must_match_the_declaration() {
 }
 
 #[test]
-fn workspace_pane_and_tab_targets_are_not_opened_yet() {
+fn layout_targets_preserve_the_declared_scope_and_node_id() {
     for (kind, target) in [
         ("pane", PopupShowTarget::Pane { id: 1 }),
         ("tab", PopupShowTarget::Tab { id: 1 }),
         ("workspace", PopupShowTarget::Workspace { id: 1 }),
     ] {
-        let (code, msg) = match_target("p", "c", Some(decl(kind)), target).expect_err(kind);
-        assert_eq!(code, POPUP_INVALID_PARAMS);
-        assert!(msg.contains("not supported yet"), "{kind}: {msg}");
+        let expected = match kind {
+            "workspace" => PopupScopeDecl::Workspace,
+            "pane" => PopupScopeDecl::Pane,
+            "tab" => PopupScopeDecl::Tab,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            match_target("p", "c", Some(decl(kind)), target),
+            Ok(ShowTarget::Layout(expected, 1))
+        );
     }
 }
 
@@ -263,6 +270,50 @@ mod app_level {
     }
 
     #[test]
+    fn layout_popups_mount_on_the_requested_node_and_reuse_their_first_instance() {
+        use crate::adapters::ui::popup::PopupScope;
+        use winit::platform::pump_events::EventLoopExtPumpEvents;
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "layout_popups_mount_on_the_requested_node_and_reuse_their_first_instance",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let stub = app
+            .plugin_manager
+            .as_mut()
+            .unwrap()
+            .attach_caller_stub_for_test(PLUGIN);
+        let mut ran = false;
+        #[allow(deprecated)]
+        events.pump_events(Some(std::time::Duration::ZERO), |event, active| {
+            if ran || !matches!(event, winit::event::Event::Resumed) { return; }
+            let window = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+            let engine = app.engines.window_engine(window).unwrap();
+            let state = &app.view.views[&window].as_main().unwrap().state;
+            let workspace = state.active_workspace(&engine).id;
+            let pane = state.focused_pane(&engine).unwrap();
+            let tab = state.drawn_tab(pane).unwrap().id;
+            let targets = [("workspace", workspace, PopupScope::Workspace(workspace)), ("pane", pane.id, PopupScope::Pane(pane.id)), ("tab", tab, PopupScope::Tab(tab))];
+            for (kind, id, scope) in targets {
+                let decl = call(&mut app, &stub, 1, "popup.declare", json!({"popup_id": kind, "decl": {"scope_kind": kind, "size": {"width": 10, "height": 10}}}));
+                assert_eq!(decl["result"], json!({}));
+                let params = json!({"popup_id": kind, "target": {"kind": kind, "id": id}});
+                let result = call(&mut app, &stub, 2, "popup.show", params.clone());
+                let instance = result["result"]["instance_id"].as_u64().expect("popup instance");
+                let reopened = call(&mut app, &stub, 3, "popup.show", params);
+                assert_eq!(reopened["result"]["instance_id"], instance);
+                assert_eq!(app.view.views[&window].as_main().unwrap().state.popups.plugin_scope(instance), Some(&scope));
+            }
+            ran = true;
+        });
+        assert!(ran);
+    }
+
+    #[test]
     fn missing_vanished_and_unfocused_targets_are_refused_with_their_codes() {
         if crate::test_support::rerun_alone(
             module_path!(),
@@ -279,7 +330,13 @@ mod app_level {
             .expect("manager")
             .attach_caller_stub_for_test(PLUGIN);
 
-        for (id, popup, kind) in [(1, "confirm", "surface"), (2, "viewer", "window")] {
+        for (id, popup, kind) in [
+            (1, "confirm", "surface"),
+            (2, "viewer", "window"),
+            (3, "panel", "pane"),
+            (4, "space", "workspace"),
+            (5, "page", "tab"),
+        ] {
             let r = call(
                 &mut app,
                 &stub,
@@ -291,6 +348,21 @@ mod app_level {
         }
 
         let cases = [
+            (
+                json!({ "popup_id": "panel", "target": { "kind": "pane", "id": 999 } }),
+                POPUP_TARGET_NOT_FOUND,
+                "Pane 999 not found",
+            ),
+            (
+                json!({ "popup_id": "space", "target": { "kind": "workspace", "id": 999 } }),
+                POPUP_TARGET_NOT_FOUND,
+                "Workspace 999 not found",
+            ),
+            (
+                json!({ "popup_id": "page", "target": { "kind": "tab", "id": 999 } }),
+                POPUP_TARGET_NOT_FOUND,
+                "Tab 999 not found",
+            ),
             (
                 json!({ "popup_id": "confirm" }),
                 POPUP_INVALID_PARAMS,

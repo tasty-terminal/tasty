@@ -196,7 +196,7 @@ fn forgetting_the_process_drops_its_declarations() {
 }
 
 #[test]
-fn scopes_the_current_renderer_cannot_draw_do_not_open() {
+fn a_layout_popup_requires_an_explicit_target_for_its_first_open() {
     let (mut mgr, _tap) = manager();
     mgr.declare_popup(
         PLUGIN,
@@ -209,6 +209,19 @@ fn scopes_the_current_renderer_cannot_draw_do_not_open() {
             .is_none()
     );
     assert_eq!(mgr.popup_instances().count(), 0);
+    let id = mgr
+        .open_targeted_popup_instance(PLUGIN, "pane-note", json!({}))
+        .unwrap();
+    let instance = mgr.popup_instance(id).unwrap();
+    assert_eq!(
+        instance.contribute.scope,
+        tasty_plugin_manifest::PopupScopeDecl::Pane
+    );
+    assert_eq!(
+        mgr.open_targeted_popup_instance(PLUGIN, "pane-note", json!({})),
+        Some(id)
+    );
+    assert_eq!(mgr.popup_instances().count(), 1);
 }
 
 #[test]

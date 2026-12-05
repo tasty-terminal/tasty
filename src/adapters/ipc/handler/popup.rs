@@ -43,6 +43,9 @@ pub fn handle_list(
                 "z_seq": inst.z_seq,
                 "scope": match inst.contribute.scope {
                     crate::plugin::manifest::PopupScopeDecl::Window => "window",
+                    crate::plugin::manifest::PopupScopeDecl::Workspace => "workspace",
+                    crate::plugin::manifest::PopupScopeDecl::Pane => "pane",
+                    crate::plugin::manifest::PopupScopeDecl::Tab => "tab",
                     crate::plugin::manifest::PopupScopeDecl::Surface => "surface",
                 },
                 "scope_surface": surface_of(inst_id),

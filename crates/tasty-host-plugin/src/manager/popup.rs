@@ -61,6 +61,28 @@ impl PluginManager {
         popup_id: &str,
         context: serde_json::Value,
     ) -> Option<u64> {
+        if self.find_open_popup_instance(plugin_id, popup_id).is_none()
+            && self.popup_decl(plugin_id, popup_id).is_some_and(|decl| {
+                matches!(
+                    decl.scope_kind,
+                    tasty_plugin_protocol::popup_decl::PopupScopeKind::Workspace
+                        | tasty_plugin_protocol::popup_decl::PopupScopeKind::Pane
+                        | tasty_plugin_protocol::popup_decl::PopupScopeKind::Tab
+                )
+            })
+        {
+            return None;
+        }
+        self.open_targeted_popup_instance(plugin_id, popup_id, context)
+    }
+
+    /// Open after the host has validated the explicit popup.show target and its owning window.
+    pub fn open_targeted_popup_instance(
+        &mut self,
+        plugin_id: &str,
+        popup_id: &str,
+        context: serde_json::Value,
+    ) -> Option<u64> {
         if !self.processes.contains_key(plugin_id) {
             tracing::warn!(
                 "popup.open: plugin '{plugin_id}' is not running, dropping popup '{popup_id}'"

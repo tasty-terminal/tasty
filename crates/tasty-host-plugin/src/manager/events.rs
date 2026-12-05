@@ -65,6 +65,9 @@ impl PluginManager {
             }
             match (decl, target) {
                 // 창 범위 팝업도 대상 surface 가 있는 창을 호스트가 찾아 그 창에만 연다.
+                (PopupScopeDecl::Workspace | PopupScopeDecl::Pane | PopupScopeDecl::Tab, _) => {
+                    continue;
+                }
                 (scope, Some(surface_id)) => {
                     self.pending_surface_popups.push(PendingSurfacePopup {
                         plugin_id,

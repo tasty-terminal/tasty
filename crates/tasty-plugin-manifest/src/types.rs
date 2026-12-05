@@ -884,6 +884,13 @@ pub enum PopupScopeDecl {
     Window,
     /// 여는 진입점이 지목한 surface 가 보일 때만 그려지고 그 surface 영역에 clamp 된다.
     Surface,
+    // Layout targets require a runtime popup.show request with an explicit node id.
+    #[serde(skip)]
+    Workspace,
+    #[serde(skip)]
+    Pane,
+    #[serde(skip)]
+    Tab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -97,7 +97,7 @@ impl PluginManager {
             .popup_decls
             .get(&(plugin_id.to_string(), popup_id.to_string()))
         {
-            return instance_contribute(plugin_id, popup_id, decl);
+            return Some(instance_contribute(popup_id, decl));
         }
         let pkg = self.packages.iter().find(|p| p.manifest.id == plugin_id)?;
         let contribute = pkg
@@ -124,25 +124,17 @@ impl PluginManager {
 
 /// 실행 중 선언을 지금 plugin 팝업 렌더러가 읽는 인스턴스 값으로 옮긴다.
 ///
-/// 렌더러는 창·surface 범위와 가운데·포인터 기준만 그린다. 나머지 범위 종류는 열지 않는다.
+/// 범위는 선언이 지정하고 실제 부모는 여는 요청의 대상이 정한다.
 /// `scope_top`·`at_point`·`column`은 범위 가운데에 놓는다. 크기는 정수 논리 픽셀로 반올림한다.
 /// 덮음·좁은 범위·Esc 선언은 그대로 옮긴다(`layout`).
 // TODO(popup): 인스턴스가 PopupHost로 옮겨지면 선언을 그대로 담고 이 변환을 없앤다.
-fn instance_contribute(
-    plugin_id: &str,
-    popup_id: &str,
-    decl: &PopupDecl,
-) -> Option<PopupContribute> {
+fn instance_contribute(popup_id: &str, decl: &PopupDecl) -> PopupContribute {
     let scope = match decl.scope_kind {
         PopupScopeKind::Window => PopupScopeDecl::Window,
         PopupScopeKind::Surface => PopupScopeDecl::Surface,
-        other => {
-            tracing::warn!(
-                "popup.open: '{plugin_id}/{popup_id}' has scope '{other:?}', which plugin popups \
-                 cannot use yet; not opened"
-            );
-            return None;
-        }
+        PopupScopeKind::Workspace => PopupScopeDecl::Workspace,
+        PopupScopeKind::Pane => PopupScopeDecl::Pane,
+        PopupScopeKind::Tab => PopupScopeDecl::Tab,
     };
     let anchor = match decl.anchor {
         PopupAnchor::Cursor => tasty_plugin_manifest::PopupAnchor::Cursor,
@@ -152,7 +144,7 @@ fn instance_contribute(
         | PopupAnchor::Column => tasty_plugin_manifest::PopupAnchor::ScreenCenter,
     };
     let px = |v: f32| v.round().max(1.0) as u32;
-    Some(PopupContribute {
+    PopupContribute {
         id: popup_id.to_string(),
         trigger: PopupTrigger::Ipc,
         size_hint: Some(tasty_plugin_manifest::PopupSizeHint {
@@ -164,5 +156,5 @@ fn instance_contribute(
         dismiss_on_outside_click: decl.outside_click == PopupOutsideClick::Close,
         rendering: PopupRendering::EguiMesh,
         layout: tasty_plugin_manifest::PopupLayout::of(decl),
-    })
+    }
 }

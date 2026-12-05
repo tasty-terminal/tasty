@@ -35,6 +35,7 @@ fn not_found(msg: impl Into<String>) -> CallError {
 enum ShowTarget {
     Window(u64),
     FocusedWindow,
+    Layout(PopupScopeDecl, u32),
     Surface(u32),
 }
 
@@ -75,10 +76,31 @@ impl App {
         let target = match_target(&call.plugin_id, &p.popup_id, decl, p.target)?;
         // 창 범위 대상은 요청을 받은 지금 고른 창이다. 인스턴스는 그 창에만 결속한다.
         // surface 대상은 소유 확인에서 고른 창이다. 같은 id 가 다른 창에 있어도 그 창에만 장착·포커스한다.
-        let (surface, window) = match target {
+        let (scope, target_id, window) = match target {
             ShowTarget::Surface(sid) => {
                 let window = self.check_surface_target(&call.plugin_id, &p.popup_id, sid)?;
-                (Some(sid), window)
+                (PopupScopeDecl::Surface, Some(sid), window)
+            }
+            ShowTarget::Layout(kind, id) => {
+                let mut windows = self.engines().windows().filter_map(|(wid, engine)| {
+                    let node = match kind {
+                        PopupScopeDecl::Workspace => engine.node_of_workspace(id),
+                        PopupScopeDecl::Pane => engine.node_of_pane(id),
+                        PopupScopeDecl::Tab => engine.node_of_tab(id),
+                        _ => None,
+                    }?;
+                    self.view.views.get(&wid)?.as_main()?;
+                    Some((wid, node))
+                });
+                let (window, _) = windows
+                    .next()
+                    .ok_or_else(|| not_found(format!("popup.show: {kind:?} {id} not found")))?;
+                if windows.next().is_some() {
+                    return Err(invalid(format!(
+                        "popup.show: ambiguous {kind:?} target {id}"
+                    )));
+                }
+                (kind, Some(id), window)
             }
             ShowTarget::Window(wid) => {
                 let Some(window) = self
@@ -90,34 +112,29 @@ impl App {
                 else {
                     return Err(not_found(format!("popup.show: window {wid} not found")));
                 };
-                (None, window)
+                (PopupScopeDecl::Window, None, window)
             }
             ShowTarget::FocusedWindow => {
                 let Some(window) = self.focused_window().and(self.view.focused_view_id) else {
                     return Err(not_found("popup.show: no window is focused"));
                 };
-                (None, window)
+                (PopupScopeDecl::Window, None, window)
             }
         };
         let mgr = self
             .plugin_manager
             .as_mut()
             .ok_or_else(|| invalid("popup.show: plugin manager unavailable"))?;
-        let scope = if surface.is_some() {
-            PopupScopeDecl::Surface
-        } else {
-            PopupScopeDecl::Window
-        };
         check_open_scope(mgr, &call.plugin_id, &p.popup_id, scope)?;
         let instance_id = mgr
-            .open_popup_instance(&call.plugin_id, &p.popup_id, p.context)
+            .open_targeted_popup_instance(&call.plugin_id, &p.popup_id, p.context)
             .ok_or_else(|| {
                 invalid(format!(
                     "popup.show: popup '{}/{}' could not be opened",
                     call.plugin_id, p.popup_id
                 ))
             })?;
-        self.place_plugin_opened_popup(window, &call.plugin_id, instance_id, surface, None);
+        self.place_plugin_opened_popup(window, &call.plugin_id, instance_id, target_id, None);
         Ok(instance_id)
     }
 
@@ -164,8 +181,6 @@ impl App {
 
 /// 선언과 대상을 맞춰 본다. 대상 종류는 선언의 범위 종류와 같아야 하고 창 범위로 낮추지 않는다.
 ///
-/// 지금 여는 대상은 창·포커스 창·surface다. workspace·pane·tab 대상은 plugin 팝업이 소유 화면의
-/// 팝업 목록으로 옮겨진 뒤 연다. 창 범위 팝업은 대상 창에만 그려진다.
 fn match_target(
     plugin_id: &str,
     popup_id: &str,
@@ -188,10 +203,9 @@ fn match_target(
         PopupShowTarget::Window { id } => Ok(ShowTarget::Window(id)),
         PopupShowTarget::FocusedWindow => Ok(ShowTarget::FocusedWindow),
         PopupShowTarget::Surface { id } => Ok(ShowTarget::Surface(id)),
-        other => Err(invalid(format!(
-            "popup.show: '{:?}' targets are not supported yet",
-            other.scope_kind()
-        ))),
+        PopupShowTarget::Workspace { id } => Ok(ShowTarget::Layout(PopupScopeDecl::Workspace, id)),
+        PopupShowTarget::Pane { id } => Ok(ShowTarget::Layout(PopupScopeDecl::Pane, id)),
+        PopupShowTarget::Tab { id } => Ok(ShowTarget::Layout(PopupScopeDecl::Tab, id)),
     }
 }
 

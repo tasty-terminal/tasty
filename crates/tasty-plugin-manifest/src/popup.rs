@@ -60,6 +60,9 @@ impl PopupContribute {
             height: LogicalPx(s.height as f32),
         });
         let scope_kind = match self.scope {
+            PopupScopeDecl::Workspace => PopupScopeKind::Workspace,
+            PopupScopeDecl::Pane => PopupScopeKind::Pane,
+            PopupScopeDecl::Tab => PopupScopeKind::Tab,
             PopupScopeDecl::Window => PopupScopeKind::Window,
             PopupScopeDecl::Surface => PopupScopeKind::Surface,
         };

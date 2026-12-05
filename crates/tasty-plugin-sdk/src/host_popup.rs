@@ -28,6 +28,7 @@ impl HostHandle {
 
     /// 선언한 팝업을 `target`에 열고 host가 발급한 instance_id를 돌려준다.
     ///
+    /// 창·workspace·pane·tab·surface 노드를 대상으로 연다. 레이아웃 대상은 창 대상과 같은 권한을 쓴다.
     /// 대상 종류는 선언의 범위 종류와 같아야 한다. 대상이 없거나 사라졌으면 열리지 않고
     /// [`PluginError::HostCall`]의 `code`가 `-32004`다. 형식·선언·종류 오류는 `-32602`다.
     /// 요청 처리 스레드에서 부르면 `popup.open` 콜백은 이 함수가 돌아온 뒤에 온다.

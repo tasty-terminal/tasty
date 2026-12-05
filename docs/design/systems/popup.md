@@ -278,7 +278,7 @@ plugin 은 매니페스트 없이 실행 중에 팝업을 선언하고 연다.
 | `{ "kind": "surface", "id": N }` | 그 surface. 요청 plugin 소유 surface 여야 한다 |
 | `{ "kind": "window", "id": N }` | 그 창. 인스턴스는 그 창에만 그려진다 |
 | `{ "kind": "focused_window" }` | 요청을 받은 시점에 포커스된 창. 그때 한 번 정하고 인스턴스는 그 창에만 그려진다. 포커스된 창이 없으면 열지 않는다 |
-| `workspace`·`pane`·`tab` `{ "id": N }` | 아직 열지 않는다(`-32602`) |
+| `workspace`·`pane`·`tab` `{ "id": N }` | 해당 레이아웃 노드에 연다. 대상이 없으면 `-32004`, 여러 창에 같은 대상이 있어 창을 특정할 수 없으면 `-32602`다. |
 
 - 오류: 형식이 틀렸거나 `target` 이 없음, 선언 없음, 종류 불일치, 다른 plugin 의 surface, 열린 인스턴스와 범위가 다름은 `-32602`. 없는 창·surface, 포커스된 창 없음은 `-32004`. 거절하면 인스턴스를 만들거나 바꾸지 않는다.
 - plugin 팝업 인스턴스는 (plugin, popup) 마다 하나다. 이미 열려 있으면 그 id 로 답하고 `popup.open` 을 다시 보내지 않는다. 열린 인스턴스의 범위(창·surface)가 이번 `target` 의 범위와 다르면 거절한다(`-32602`, 먼저 닫아야 한다). 다른 창을 가리켜도 열린 인스턴스는 처음 결속한 창에 남는다.
@@ -287,7 +287,7 @@ plugin 은 매니페스트 없이 실행 중에 팝업을 선언하고 연다.
 
 | 선언 필드 | 인스턴스에 반영되는 값 |
 |---|---|
-| `scope_kind` | `window`·`surface` 만 연다. `workspace`·`pane`·`tab` 선언은 열지 않는다 |
+| `scope_kind` | `popup.show`는 창·workspace·pane·tab·surface를 받는다. 매니페스트 단축키와 메뉴에서 새 팝업을 여는 범위는 창·surface다 |
 | `size` | 처음 크기. 정수 논리 픽셀로 반올림한다 |
 | `anchor` | `cursor` 는 포인터 자리. `scope_center`·`scope_top`·`at_point`·`column` 은 범위 가운데 |
 | `outside_click` | `close` 만 바깥 클릭으로 닫는다. `unfocus`·`ignore` 는 닫지 않는다. 실행 중 선언의 기본값이 `unfocus` 라서 기본 선언 팝업은 바깥 클릭으로 닫히지 않는다 |

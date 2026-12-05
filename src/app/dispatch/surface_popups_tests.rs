@@ -167,7 +167,7 @@ fn open(
         OpenedPopup {
             plugin_id: PLUGIN,
             instance_id,
-            mount_surface: Some(SID),
+            target_id: Some(SID),
             event_surface,
         },
     );
