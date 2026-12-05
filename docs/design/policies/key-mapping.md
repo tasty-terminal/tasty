@@ -419,22 +419,20 @@ NSMenuItem 은 key equivalent 를 하나만 가진다. 그래서 Window 메뉴�
 
 ## 단축키 level
 
-단축키 필드마다 level(Engine·Window·Workspace·Pane·Tab·Surface)이 있다(`src/adapters/ui/input/key_level.rs`의 `KEYBINDING_LEVELS`). 메인 창 키는 키 경로에 있는 level의 단축키만 후보로 매칭한다(`key_path::focus_path_levels`, `key_path::path_keybindings`). 창 단축키, 더블탭, plugin 명령(명령 범위의 level은 `key_level::command_scope_level`)이 같은 경로 값으로 거른다. 경로와 수신자 규칙은 [입력 계층의 키 입력 경로](../../architecture/input-layer.md#키-입력-경로)에 있다.
+단축키 필드는 `KEYBINDING_LEVELS`에 지정한 범위의 키를 받는다. 메인 창은 키를 누른 시점에 포커스 노드에서 부모 방향으로 경로를 따라가며 덮인 범위를 건너뛴다. [입력 계층의 키 경로](../../architecture/input-layer.md#키-경로와-수신자)
 
 ## Plugin 커맨드 단축키 우선순위
 
-plugin의 `[[contributes.commands]]`(`CommandDecl`)는 호스트 `KeybindingSettings`보다 먼저 매칭한다. `App::try_plugin_shortcut`이 `dispatch_window_event_to_view`보다 먼저 실행되며, plugin 명령을 찾으면 이벤트를 소비해 호스트로 넘기지 않는다. 사용자가 활성화하고 설정한 plugin의 단축키 선택을 우선하는 정책이다.
+메인 창 키는 편집 판정과 IME 처리를 거친 뒤 포커스에서 가까운 노드의 바인딩부터 실행한다. 예를 들어 창의 사이드바 전환과 plugin의 `Global` 명령에 같은 조합을 지정하면 Window가 Engine보다 먼저 받아 사이드바가 전환된다. 같은 노드에서는 plugin 명령이 먼저다. 실행할 대상이 없으면 그 노드의 호스트 단축키와 이어지는 부모 후보에 차례가 돌아간다. 모두 거절하면 해당 키를 받을 입력칸이나 터미널이 받는다.
 
-판정 자리와 순위는 그대로이고, 판정을 열지는 키 경로로 정한다. winit 키는 그 사건의 출발 노드(`MainView::settle_key_event`가 판정 앞에서 정한다)에서, native WebView가 넘긴 키는 받은 surface에서 시작한 경로로 판정하되 받은 surface가 창의 키 쥘 곳일 때만 연다. 조건의 정본은 `App::dispatch_plugin_shortcut_key`, `key_nodes::settle_key`·`key_nodes::received_key_blocked`와 `app::webview_keys`의 `forwarded_key_gate_open`이고, 장면별 기대는 `app/plugin_glue/shortcut_state_tests.rs`가 정본이다.
-
-매칭 대상은 포커스에 따라 다르다. native WebView가 넘긴 키는 모델 포커스가 아니라 그 키를 받은 WebView의 surface를 포커스로 보고, 명령 대상도 그 surface로 정한다. attach 생성 대기 초안이 선택돼 있으면 포커스 surface가 없으므로 초안 뒤의 기존 plugin surface가 아니라 global 명령만 후보다.
-
-| 포커스된 surface | 후보 명령 |
+| 입력 위치 | plugin 명령 후보 |
 |---|---|
-| plugin 소유 `RemoteSurface` | 해당 plugin의 `Global`·`Surface` 명령 |
-| plugin surface가 아님 | 등록된 모든 plugin의 `CommandScope::Global` 명령 |
+| plugin surface | 해당 surface에서 소유 plugin의 `Surface` 명령, Engine에서 해당 plugin의 `Global` 명령 |
+| surface 범위의 plugin 팝업 | 해당 팝업에서 소유 plugin의 `Surface` 명령. 팝업이 붙은 surface가 실행 대상 |
+| 창 범위의 plugin 팝업 | Engine에서 소유 plugin의 `Global` 명령 |
+| 일반 터미널 또는 선택된 생성 초안 | Engine에서 등록된 plugin의 `Global` 명령 |
 
-`Surface` 명령은 소유 plugin의 surface가 포커스됐을 때만 실행한다. 여러 plugin이 같은 Global 키를 등록하면 레지스트리 순회에서 처음 일치한 명령을 사용한다. 내부 저장소는 HashMap이므로 plugin 간 등록 순서나 실행 우선순위를 보장하지 않는다. 이 충돌을 해결하는 전용 UI는 아직 없다.
+여러 plugin이 같은 전역 키를 선언하면 레지스트리에서 처음 일치한 명령을 사용한다. plugin 간 순서는 보장하지 않는다. native WebView가 넘긴 키는 받은 surface가 현재 창의 키 소유권을 가진 경우에 처리하고, 페이지의 편집 키에 우선권을 준다. 명령의 대상은 키를 보낸 surface다.
 
 `CommandDecl.action`이 있으면 호스트가 `ToolAction::Event`·`OpenSurface`·`OpenPopup`을 도구 메뉴와 같은 방식으로 실행한다. 이때 `command.invoke`(`handle_command`)는 보내지 않아 중복 실행을 막는다. `action`이 없으면 기존 `handle_command` IPC를 사용한다.
 
@@ -545,5 +543,5 @@ macOS·Wayland 에서는 항상 `false` 로 들어와 동작이 바뀌지 않으
   (`unmodified_binding_chars`).
 - Plugin 커맨드: `crates/tasty-host-plugin/src/command_registry.rs`(`PluginCommandRegistry`,
   `effective_binding`), `src/plugin_bridge/key_dispatch.rs`(`match_plugin_shortcut`/
-  `match_global_shortcut`/`dispatch_plugin_command`), `src/app/plugin_glue/shortcut.rs`
-  (`App::try_plugin_shortcut`).
+  `match_global_shortcut`/`dispatch_plugin_command`), `src/app/plugin_glue/shortcut/window_bindings.rs`
+  (`WindowPluginBindings::for_path`).

@@ -267,7 +267,7 @@ plugin이 아래일 때 plugin 레이어 일부만 오르는 패스는 다음 �
 |---|------|--------|------|
 | 1 | `window_keys_to_overlay` 정의(`src/state.rs`) | 정의에 포함 | 아래 3의 지점이 모두 이 함수를 부른다 |
 | 2 | `src/state/popup_key_owner.rs` `window_holds_terminal_keys`(경로 키가 아닌 사건의 터미널 포워딩 게이트). 호출부는 같은 파일의 `window_key_holds_terminal` 이고, 그 함수를 `handle_keyboard_input`(`src/view/main/keyboard.rs`)이 부른다 | **없음** | 호출부 함수 **앞**의 0단계 게이트(`try_consume_fullscreen_stage_key`)가 무대 사건을 먼저 처리하고, 그 게이트가 넘기는 키는 그 함수가 정본이다. 그 게이트가 사라지면 이 식도 무대 항이 필요해진다 |
-| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), 경로 키가 아닌 winit 사건의 plugin 명령 게이트(`src/adapters/ui/input/key_nodes.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. plugin 단축키는 `dispatch_window_event_to_view` 이전에 돌아 0단계 게이트를 거치지 않는다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_gate_open`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
+| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_gate_open`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
 | 4 | `mouse_overlay_open()` 정의 | 정의에 포함 | 마우스 다섯 호출부 전부가 이 하나를 본다 |
 | 5 | `has_egui_overlay_open()` 정의 | 정의에 포함 | WebView 가 무대 위로 뚫고 나오지 못하게 |
 
@@ -309,16 +309,9 @@ host chrome·popup·오버레이가 아예 그려지지 않아 같은 tier 안�
 
 ### 키 사건 순서
 
-사건 하나의 출발 노드는 한 번 정한다(`MainView::settle_key_event`: 정규화 → 입력 몫 끊기 → 수신자, 결과는
-`MainView::key_decision`). winit 키는 App 입구(`App::route_window_input`)가 plugin 명령 판정(`try_plugin_shortcut`) 앞에서
-정하고, MainView 입구(`MainView::handle_engine_event`)는 같은 사건에서 다시 정하지 않는다(`MainView::key_settled`). 그 밖의
-사건과 편집 보류 재생은 view 의 단계(`MainKeySteps::settle_key_node`)가 같은 함수로 정한다. egui
-적재(`feed_egui_keyboard`)와 키 처리(`handle_keyboard_input`)는 그 결과를 읽고, App plugin 명령 단계는 같은 자리에서
-한 번 정한 게이트와 경로 level(`key_nodes::settle_key`, `MainView::key_plugin_step`)을 읽는다. 편집 보류 재생
-(`ReplayStep::Original`·`ReplayStep::Input`)은 원래 사건 때 값을 쓰지 않고 재생 시점에 다시 정한다(`src/app/edit_key_replay.rs`). 단계 순서의 정본은
-`run_key_event`(`src/view/key_event.rs`)와 메인 창 단계 구현 `MainKeySteps`(`src/view/main/key_event_steps.rs`)이고
-`source_guards::edit_key_judgment_order`·`press_focus_call_sites`가 고정한다. egui 적재는 `MainViewState::window_feeds_key`,
-터미널로 보낼지는 `MainViewState::window_key_holds_terminal`이 정한다. vi 복사 모드는 그 터미널 노드의 내용이라 키가 그 터미널에서 끝날 때만 받고(`view::main::vi_key_node::vi_key_step`), 대상 터미널이 보이지 않게 되면 포커스와 무관하게 다음 키에서 끝난다.
+창 키가 도착하면 열린 보류 줄을 먼저 확인한다. 메인 창은 포커스를 정규화하고 입력 몫을 끊은 뒤 그 사건의 노드 경로를 고정한다(`MainView::prepare_key_event`). `PreparedKey::resolve`는 출발 노드에서 부모로 올라가며 키를 받는 본문, 실행 가능한 바인딩 후보 순서, 후보들이 거절하면 받을 곳을 기록한다. 편집 키 판정과 Linux 탐색기 IME 처리를 지난 뒤 창이 바인딩을 실행한다. 하나라도 실행되면 키 처리가 끝난다. 모두 거절하면 같은 사건에 기록한 본문 또는 surface로 키를 보낸다. 편집 보류 뒤에 줄 선 키는 재생 시점의 포커스에서 다시 시작한다.
+
+egui 적재는 `MainViewState::window_feeds_key`, 터미널 전달은 `MainViewState::window_key_holds_terminal`이 정한다. vi 복사 모드는 키가 해당 터미널에서 끝날 때 받는다. 키 사건의 공통 단계와 메인 창 구현은 `view::key_event::run_key_event`와 `view::main::key_event_steps`에 있다.
 
 ### 보류 줄
 
@@ -419,10 +412,10 @@ egui 에 싣지 않은 누름(터미널·egui-mesh 는 누름만 받는다)의 �
 게이트(`window_feeds_egui`·`window_holds_terminal_keys`·`window_keys_to_overlay`)를 그대로 지난다. 수식키 없는 Esc 도
 경로 키다. 그 판정은 `RouteKey::bare_escape` 하나이고(논리 키가 없으면 물리 키) 편집 바인딩보다
 먼저 본다. 수신자는 `key_route::route_escape`가 정하고, 그 결과는 단계 11 `MainViewState::apply_escape_key`가 적용한다.
-App plugin 게이트와 WebView 전달 게이트도 같은 경로 결과를 읽는다.
+창의 plugin 단축키도 이 경로의 후보 순서를 따른다.
 
 설정 열기 요청 래치 중(출발 노드 `FocusNode::SettingsRequest`)에는 분류 전에 래치 노드가 모든 누름을 끝낸다
-(`key_nodes::settle_key`, 수신자 `KeyReceiver::SettingsRequest`). 뗌은 지금 경로다. App plugin 게이트는 닫히고,
+(`key_nodes::settle_key`, 수신자 `KeyReceiver::SettingsRequest`). 뗌은 지금 경로다. 바인딩 후보가 없으며,
 단계 6 편집 판정은 그 키를 판정하지 않으며(`key_nodes::settings_latch_receives`), egui 에도 싣지 않는다. 단계 11 은 맨 앞
 `MainViewState::end_key_at_settings_latch`에서 그 누름을 끝내 무대·더블탭·단축키·vi·끝 목적지로 보내지 않고, bare Esc 면
 적용 함수가 래치를 취소한다. 더블탭 감지기는 래치가 끝낸 누름을 세지 않고 비운다(`view::key_event::key_ends_at_latch`). 넘김과 그리기는
@@ -440,20 +433,13 @@ App plugin 게이트와 WebView 전달 게이트도 같은 경로 결과를 읽�
 
 ### 단축키 level
 
-단축키 필드마다 level이 있다(`key_level::KEYBINDING_LEVELS`). 키 경로에 없는 level의 후보는 매칭 전에 비운다
-(`key_path::focus_path_levels`, `key_path::path_keybindings`). 창 단축키, 더블탭, plugin 명령이 같은 값으로
-거른다. 그래서 덮는 팝업이 포커스면 덮인 범위의 단축키가 돌지 않는다.
+호스트 단축키는 `key_level::KEYBINDING_LEVELS`가 지정한 범위에서 실행한다. 같은 키가 여러 범위에 있으면 포커스에서 가까운 범위가 먼저 받는다. 덮인 범위의 단축키는 건너뛴다. 탐색기 초안에서 누른 F2와 Delete는 해당 초안에 걸어 두었다가 탐색기가 생성된 뒤 실행한다.
 
 ### plugin 명령과 WebView 전달 키
 
-plugin 명령 판정은 지금처럼 App 입구에서 view보다 먼저다. 게이트(`PluginKeyGate`)만 키 경로를 쓴다.
+메인 창에서 plugin 명령과 호스트 단축키는 같은 키 경로를 따른다. plugin surface와 surface에 붙은 plugin 팝업에는 소유 plugin의 `Surface` 명령이 있고, `Global` 명령은 Engine 범위에 있다. 같은 노드에서 같은 조합을 선언하면 plugin 명령을 먼저 실행한다. 대상이 없어 실행할 수 없으면 그 노드의 호스트 바인딩, 이어서 부모 후보가 기회를 얻는다. 예를 들어 Surface의 복사가 선택 영역이 없어 거절되고 Window의 사이드바 전환이 성공하면 그 위의 Global 명령은 실행되지 않는다.
 
-winit 키는 포커스 노드에서, native WebView가 넘긴 키는 그 키를 받은 surface에서 시작한 경로로 판정한다. 넘긴 편집 키의
-WebView 편집 우선순위도 받은 surface 로 정한다(`shortcuts::webview_edit_for_surface_key`). 넘긴 키는 창 전체 차단을 먼저
-거치고, 받은 surface 가 창의 키 쥘 곳(`key_focus::webview_key_holder_of`)이 아니면 키 종류와 관계없이 처리하지 않는다. 조건의
-정본은 `key_nodes::settle_key`, `key_nodes::received_key_blocked`, `app::webview_keys`의
-`forwarded_key_gate_open`이고, 장면별 기대는 `app/plugin_glue/shortcut_state_tests.rs`와
-`app/webview_keys_state_tests.rs`가 정본이다.
+native WebView가 넘긴 키는 `forwarded_key_gate_open`이 해당 surface의 키 소유권을 확인한 뒤 처리한다. 페이지 편집은 키를 보낸 surface의 바인딩을 따르고, plugin 명령도 그 surface를 대상으로 한다. [단축키 정책](../design/policies/key-mapping.md#plugin-커맨드-단축키-우선순위)
 
 ## 관련
 
