@@ -1,0 +1,11 @@
+//@ why: 형제 모듈에서도 route의 계산 함수로는 ScopePath를 얻는다. 실패 프로브와 같은 자리의 통과 대조다
+//@ target: src/adapters/ui/popup/press.rs
+//@ package: tasty
+//@ expect: pass
+#[allow(dead_code)]
+fn in_crate_probe_scope_path(
+    core: &crate::core::CoreState,
+    scope: &super::PopupScope,
+) -> super::route::ScopePath {
+    super::route::path_of_scope(core, scope)
+}

@@ -1,0 +1,12 @@
+//@ why: E2-9 (7) 처리기 모듈이 다른 surface id로 노드 포트를 리터럴로 만들면 비공개 필드 때문에 컴파일되지 않는다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail E0451
+#[allow(dead_code)]
+fn in_crate_probe_other_port<'a>(other: u32) -> super::dispatch::NodePorts<'a> {
+    super::dispatch::NodePorts {
+        object: None,
+        surface: Some(other),
+        popup: None,
+    }
+}

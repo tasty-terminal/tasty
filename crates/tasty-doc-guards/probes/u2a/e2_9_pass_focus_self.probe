@@ -1,0 +1,12 @@
+//@ why: E2-9 통과 대조(1)(2)(3). 같은 자리에서 문맥으로 자기 Reach를 얻어 포커스·닫기 효과를 적는 처리기는 컴파일된다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: pass
+#[allow(dead_code)]
+fn in_crate_probe_focus_self(cx: &mut NodeCx<'_>) -> Flow {
+    if let Some(me) = cx.reach_self() {
+        cx.focus(me);
+        cx.close(me, crate::adapters::ui::popup::PopupCloseReason::Command);
+    }
+    Flow::Handled
+}

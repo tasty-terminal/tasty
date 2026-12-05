@@ -1,0 +1,13 @@
+//@ why: 같은 리터럴이 정의 모듈(route) 안에서는 컴파일된다. 실패가 위치에서 온다는 대조다
+//@ target: src/adapters/ui/popup/route.rs
+//@ package: tasty
+//@ expect: pass
+#[allow(dead_code)]
+fn in_crate_probe_scope_literal() -> ScopePath {
+    ScopePath {
+        workspace: None,
+        pane: None,
+        tab: None,
+        surface: None,
+    }
+}

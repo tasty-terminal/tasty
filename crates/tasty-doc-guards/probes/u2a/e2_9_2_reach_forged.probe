@@ -1,0 +1,11 @@
+//@ why: E2-9 (2) 처리기 모듈에서 Reach를 리터럴로 위조하면 비공개 필드(target·brand) 때문에 컴파일되지 않는다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail E0451
+#[allow(dead_code)]
+fn in_crate_probe_forge<'cx>() -> super::dispatch::Reach<'cx> {
+    super::dispatch::Reach {
+        target: todo!(),
+        brand: std::marker::PhantomData,
+    }
+}

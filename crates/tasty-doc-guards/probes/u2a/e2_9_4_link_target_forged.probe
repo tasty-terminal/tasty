@@ -1,0 +1,8 @@
+//@ why: E2-9 (4) 처리기 모듈에서 연결 대상 LinkTarget을 키로 봉인하면 비공개 필드 때문에 컴파일되지 않는다(봉인은 links 모듈만)
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail E0423
+#[allow(dead_code)]
+fn in_crate_probe_link(key: tasty_model::NodeKey) -> super::links::LinkTarget {
+    super::links::LinkTarget(key)
+}

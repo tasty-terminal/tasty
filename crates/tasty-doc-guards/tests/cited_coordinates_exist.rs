@@ -229,7 +229,10 @@ fn comment_prefixes(rel: &str) -> Option<&'static [&'static str]> {
         .rsplit_once('.')
         .map(|(_, e)| e);
     match ext {
-        Some("rs" | "m" | "mjs" | "jsx" | "ts" | "tsx" | "astro" | "swift") => Some(&["//"]),
+        // `probe`는 in-crate-probe가 크레이트 소스에 붙이는 Rust 본문이다.
+        Some("rs" | "probe" | "m" | "mjs" | "jsx" | "ts" | "tsx" | "astro" | "swift") => {
+            Some(&["//"])
+        }
         Some("toml" | "sh" | "bash" | "awk" | "yml" | "yaml" | "py" | "just" | "ps1") => {
             Some(&["#"])
         }

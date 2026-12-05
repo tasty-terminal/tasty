@@ -1,0 +1,8 @@
+//@ why: E2-9 (7) 처리기 모듈이 노드 포트를 스스로 결속하면(디스패처의 비공개 생성자 bind) 컴파일되지 않는다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail E0624
+#[allow(dead_code)]
+fn in_crate_probe_bind<'a>() -> super::dispatch::NodePorts<'a> {
+    super::dispatch::NodePorts::bind(todo!(), None)
+}

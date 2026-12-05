@@ -1,0 +1,8 @@
+//@ why: 형제 모듈에서 비공개 연관 상수 ScopePath::WINDOW를 읽으면 E0624로 실패한다
+//@ target: src/adapters/ui/popup/press.rs
+//@ package: tasty
+//@ expect: fail E0624
+#[allow(dead_code)]
+fn in_crate_probe_scope_window() -> super::route::ScopePath {
+    super::route::ScopePath::WINDOW
+}

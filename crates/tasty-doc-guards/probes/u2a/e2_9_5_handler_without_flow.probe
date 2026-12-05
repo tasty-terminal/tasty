@@ -1,0 +1,14 @@
+//@ why: E2-9 (5) Flow를 돌려주지 않는 surface 처리기는 처리기 함수 타입 SurfaceKeyHandler에 맞지 않아 컴파일되지 않는다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail E0308
+#[allow(dead_code)]
+fn in_crate_probe_no_flow(
+    _: &mut dyn tasty_model::Surface,
+    _: &mut NodeCx<'_>,
+    _: &KeyEvent<'_>,
+    _: bool,
+) {
+}
+#[allow(dead_code)]
+const IN_CRATE_PROBE_HANDLER: SurfaceKeyHandler = in_crate_probe_no_flow;

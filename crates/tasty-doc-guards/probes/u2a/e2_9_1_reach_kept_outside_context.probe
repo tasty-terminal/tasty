@@ -1,0 +1,10 @@
+//@ why: E2-9 (1) 문맥에서 받은 Reach를 정적 수명 칸에 보관해 문맥 밖으로 들고 나가면 컴파일되지 않는다(Reach<'cx>는 불변 수명)
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail msg=lifetime may not live long enough
+#[allow(dead_code)]
+struct InCrateProbeKeep(Option<super::dispatch::Reach<'static>>);
+#[allow(dead_code)]
+fn in_crate_probe_keep(keep: &mut InCrateProbeKeep, cx: &mut NodeCx<'_>) {
+    keep.0 = cx.reach_self();
+}

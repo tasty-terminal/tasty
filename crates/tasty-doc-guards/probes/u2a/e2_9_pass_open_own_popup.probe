@@ -1,0 +1,14 @@
+//@ why: E2-9 통과 대조. 같은 자리에서 자기 팝업을 열고 그 Reach로 포커스를 적는 처리기는 컴파일된다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: pass
+#[allow(dead_code)]
+fn in_crate_probe_open_own(cx: &mut NodeCx<'_>, request: &crate::intent::OpenRequest) -> Flow {
+    if let Some(node) = cx.open_own(request, true)
+        && let Some(child) = cx.reach_own_popup(node)
+    {
+        cx.focus(child);
+        return Flow::Handled;
+    }
+    Flow::Pass
+}

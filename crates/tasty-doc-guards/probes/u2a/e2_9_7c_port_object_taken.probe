@@ -1,0 +1,8 @@
+//@ why: E2-9 (7) 처리기가 문맥의 포트에서 surface 객체 칸을 직접 꺼내면 비공개 필드 때문에 컴파일되지 않는다(객체는 등록 처리기 호출로만 빌려준다)
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: fail E0616
+#[allow(dead_code)]
+fn in_crate_probe_take(cx: &mut NodeCx<'_>) -> bool {
+    cx.ports().object.is_some()
+}

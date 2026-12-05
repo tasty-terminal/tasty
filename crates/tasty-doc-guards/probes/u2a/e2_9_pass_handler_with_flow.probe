@@ -1,0 +1,19 @@
+//@ why: E2-9 통과 대조(5)(7). Flow를 돌려주는 surface 처리기는 SurfaceKeyHandler에 맞고, 포트의 자기 surface id는 읽힌다
+//@ target: src/input/tree/handlers.rs
+//@ package: tasty
+//@ expect: pass
+#[allow(dead_code)]
+fn in_crate_probe_with_flow(
+    _: &mut dyn tasty_model::Surface,
+    cx: &mut NodeCx<'_>,
+    _: &KeyEvent<'_>,
+    _: bool,
+) -> Flow {
+    if cx.ports().surface().is_some() {
+        Flow::Handled
+    } else {
+        Flow::Pass
+    }
+}
+#[allow(dead_code)]
+const IN_CRATE_PROBE_HANDLER: SurfaceKeyHandler = in_crate_probe_with_flow;

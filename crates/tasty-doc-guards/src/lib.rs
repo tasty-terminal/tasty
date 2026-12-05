@@ -84,6 +84,9 @@ pub mod git_env;
 /// 앱이 따르는 디자인 정본(tasty-page) 체크아웃을 찾고 기록한 커밋과 대조한다.
 pub mod design_source;
 
+/// 크레이트 안 실제 모듈 위치에 시험 코드를 붙여 컴파일 실패·통과를 판정한다(`in-crate-probe` 바이너리가 실행).
+pub mod in_crate_probe;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
