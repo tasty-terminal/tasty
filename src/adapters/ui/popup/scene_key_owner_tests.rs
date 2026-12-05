@@ -1199,7 +1199,11 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
         let mut drawn = false;
         let mut body = by_name(
             iid,
-            crate::adapters::ui::popup::confirm_close_remote::draw_confirm_close_remote,
+            crate::adapters::ui::popup::defs::find(
+                crate::adapters::ui::popup::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
+            )
+            .unwrap()
+            .draw_fn,
         );
         let actions = layer_pass(
             &ctx,
@@ -1225,7 +1229,11 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
         &mut input,
         &mut by_name(
             iid,
-            crate::adapters::ui::popup::confirm_close_remote::draw_confirm_close_remote,
+            crate::adapters::ui::popup::defs::find(
+                crate::adapters::ui::popup::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
+            )
+            .unwrap()
+            .draw_fn,
         ),
     );
     assert_eq!(
@@ -1951,7 +1959,9 @@ fn a_down_then_escape_move_the_tutorial_selection_before_closing() {
     let read = engine.read();
     let mut body = by_name(
         topics,
-        crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup,
+        crate::adapters::ui::popup::defs::find(TUTORIAL_TOPICS_POPUP_ID)
+            .unwrap()
+            .draw_fn,
     );
     let actions = layer_pass(&ctx, &mut state, &read, &mut input, &mut body);
     assert!(

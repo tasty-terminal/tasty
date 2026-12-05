@@ -294,7 +294,8 @@ fn draw_directly(receives: bool) -> (Option<String>, bool) {
                 keys,
                 payload: &mut payload,
             };
-            action = draw_approval_popup(ui, &mut state, &engine.read(), &mut cx);
+            let def = crate::adapters::ui::popup::defs::find(APPROVAL_POPUP_ID).unwrap();
+            action = (def.draw_fn)(ui, &mut state, &engine.read(), &mut cx);
         });
     }));
     assert!(digit, "그 프레임에 Num2가 눌렸다");
