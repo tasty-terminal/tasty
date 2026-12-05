@@ -139,7 +139,7 @@ pub(crate) fn path_of_focus(state: &MainViewState, core: &CoreState) -> ScopePat
 }
 
 /// 트리 노드 `node`의 `path_to_root`를 층별로 담는다. 노드가 트리에 없으면 빈 경로다.
-fn tree_path(node: Option<tasty_core::TreeNodeId>, core: &CoreState) -> ScopePath {
+pub(crate) fn tree_path(node: Option<tasty_core::TreeNodeId>, core: &CoreState) -> ScopePath {
     use tasty_core::NodeKind;
     let mut path = ScopePath::WINDOW;
     for step in node

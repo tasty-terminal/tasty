@@ -19,6 +19,7 @@ pub(crate) enum Flow {
 struct Target {
     key: NodeKey,
     popup: Option<PopupNode>,
+    surface: Option<u32>,
 }
 
 /// A handler may retain a target in the effect queue but cannot carry it into another visit.
@@ -95,7 +96,7 @@ impl BlurCx<'_> {
 }
 
 impl Effects {
-    fn apply(self, state: &mut MainViewState) -> bool {
+    fn apply(self, state: &mut MainViewState, core: Option<&CoreState>) -> bool {
         for (target, reason) in self.close {
             let Some(node) = live_popup(&state.popups, target) else {
                 continue;
@@ -105,24 +106,89 @@ impl Effects {
                 PopupNode::Plugin(id) => state.plugin_popup_closes.push((id, reason)),
             }
         }
-        let focus = self
-            .focus
-            .or(self.default_focus.filter(|_| !self.prevent_default));
-        if let Some(target) = focus
-            && let Some(node) = live_popup(&state.popups, target)
-            && state.popups.press_takes_focus(node)
+        let mut changed = false;
+        for target in [
+            self.focus,
+            self.default_focus.filter(|_| !self.prevent_default),
+        ]
+        .into_iter()
+        .flatten()
         {
-            if let Some(old) = state.popups.focus().filter(|old| *old != node) {
-                BlurCx {
-                    old,
-                    popups: &mut state.popups,
+            if let Some(node) = live_popup(&state.popups, target) {
+                if state.popups.press_takes_focus(node) {
+                    if let Some(old) = state.popups.focus().filter(|old| *old != node) {
+                        BlurCx {
+                            old,
+                            popups: &mut state.popups,
+                        }
+                        .clear_focus();
+                    }
+                    changed |= state.popups.focus_on_press(Some(node));
                 }
-                .clear_focus();
+            } else if let (Some(core), Some(surface)) = (core, target.surface) {
+                changed |= focus_displayed_surface(state, core, target.key, surface);
             }
-            return state.popups.focus_on_press(Some(node));
         }
-        false
+        changed
     }
+}
+
+/// A surface may focus itself only while its exact leaf is displayed. Mirror leaves can
+/// share the domain id used by the navigation selection.
+fn focus_displayed_surface(
+    state: &mut MainViewState,
+    core: &CoreState,
+    key: NodeKey,
+    sid: u32,
+) -> bool {
+    let index = core.tree_snapshot();
+    let Some(branch) = index.addressed_path(key) else {
+        return false;
+    };
+    let Some(ws) = core.workspace_at(state.active_workspace_index(core)) else {
+        return false;
+    };
+    if !branch.iter().any(|(node, _)| node.key() == ws.key()) {
+        return false;
+    }
+    let Some((pane_node, _)) = branch
+        .iter()
+        .find(|(node, _)| node.kind() == tasty_core::NodeKind::Pane)
+    else {
+        return false;
+    };
+    let Some(pane) = core
+        .domain_id_of(*pane_node)
+        .and_then(|id| ws.pane_layout().find_pane(id))
+    else {
+        return false;
+    };
+    let Some(tab) = state
+        .drawn_tab(pane)
+        .filter(|tab| state.draws_tab(core, pane, tab))
+    else {
+        return false;
+    };
+    let Some(surface) = index
+        .surface_in_tab(tab.key(), sid)
+        .filter(|node| node.key() == key)
+    else {
+        return false;
+    };
+    if state.layout_node_covered(core, surface) {
+        return false;
+    }
+    let mut changed = state.popups.focus_on_press(None);
+    changed |= state.html_address.has_keyboard_focus() || state.tutorial.keyboard_focus;
+    state.html_address.release_focus();
+    state.tutorial.keyboard_focus = false;
+    changed |= state
+        .navigation
+        .select_pane(&core.workspaces(), ws, pane.id);
+    changed |= state
+        .navigation
+        .select_surface(&core.workspaces(), tab, sid);
+    changed
 }
 
 fn live_popup(popups: &PopupManager, target: Target) -> Option<PopupNode> {
@@ -171,6 +237,7 @@ impl<'cx> NodeCx<'cx> {
             target: Target {
                 key: self.here()?,
                 popup: self.ports.popup(),
+                surface: self.ports.surface(),
             },
             brand: PhantomData,
         })
@@ -184,6 +251,7 @@ impl<'cx> NodeCx<'cx> {
             target: Target {
                 key,
                 popup: Some(node),
+                surface: None,
             },
             brand: PhantomData,
         })
@@ -315,7 +383,7 @@ pub(super) fn dispatch_with_links(
         &mut visit,
     );
     let links = std::mem::take(&mut effects.linked);
-    effects.apply(state);
+    effects.apply(state, Some(layout.core()));
     for link in links {
         if let Some(next) = KeyPath::from_layout(state, layout.core(), link.key()) {
             let mut effects = Effects::default();
@@ -330,7 +398,7 @@ pub(super) fn dispatch_with_links(
                 &mut visit,
             );
             // This event may match another link but never starts a third event.
-            effects.apply(state);
+            effects.apply(state, Some(layout.core()));
         }
     }
     result
@@ -353,7 +421,7 @@ pub(crate) fn at_popup<R>(
         popups: Access::Write(&mut state.popups),
         effects: &mut effects,
     });
-    let changed = effects.apply(state);
+    let changed = effects.apply(state, None);
     Some((result, changed))
 }
 

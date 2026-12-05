@@ -710,7 +710,11 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
         "메인 창의 경로 고정",
     );
     let resolve = at(&app, "plan.resolve(", "하나의 경로로 실제 수신자 선택");
-    let store = at(&app, "main.store_key_event(result);Some(commands)", "선택한 수신자 기록");
+    let store = at(
+        &app,
+        "main.store_key_event(result);Some(commands)",
+        "선택한 수신자 기록",
+    );
     assert!(capture < resolve && resolve < store);
     let to_view =
         squeeze(&fn_body(&src, "fn dispatch_key_to_view(").expect("dispatch_key_to_view"));

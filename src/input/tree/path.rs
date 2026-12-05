@@ -1,5 +1,7 @@
 use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
-use crate::adapters::ui::input::key_path::start_scope_levels;
+use crate::adapters::ui::input::key_path::{
+    levels_from, popup_place, scope_level, start_scope_levels,
+};
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupInputAddress, PopupManager, PopupScope};
 use crate::core::CoreState;
@@ -141,9 +143,31 @@ impl KeyPath {
         positions.push(Position::Window(state.window_key.get()));
         positions.push(Position::Engine);
         // The popup cover rules still omit covered levels during this stage.
-        let allowed = start_scope_levels(state, core, start);
+        let allowed = match start {
+            FocusNode::Popup(node) => popup_place(state, node)
+                .filter(|place| !place.expanded)
+                .map(|place| levels_from(scope_level(&place.scope), !place.covers))
+                .unwrap_or_default(),
+            _ => start_scope_levels(state, core, start),
+        };
+        // A popup bound to a concrete layout ancestor may have the same persisted scope
+        // id as a node on another workspace. Only the actual common ancestors can bind.
+        let command_branch = popup.and_then(|_| {
+            let selected = selected_key(
+                state,
+                core,
+                FocusNode::Surface(state.focused_surface_id(core)),
+            )?;
+            index.addressed_path(selected)
+        });
         let levels = positions
             .iter()
+            .filter(|position| match (position, &command_branch) {
+                (Position::Layout(node, ..), Some(command)) => {
+                    command.iter().any(|(selected, _)| selected == node)
+                }
+                _ => true,
+            })
             .filter_map(Position::level)
             .filter(|level| allowed.contains(level))
             .fold(PathLevels::engine_only(), PathLevels::with);

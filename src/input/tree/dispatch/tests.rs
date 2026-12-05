@@ -8,18 +8,35 @@ use crate::state::focus_node::FocusNode;
 
 #[test]
 fn a_followup_starts_after_settlement_and_does_not_chain_again() {
-    let (mut state, session) = crate::state::tests::test_state();
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let sid = state
+        .focused_surface_id(&session.core_state)
+        .expect("selected surface");
+    let other = sid + 10_000;
+    let mut row = crate::model::Workspace::new_with_terminal_marker(
+        other,
+        "Sibling".into(),
+        other,
+        other,
+        other,
+    );
+    row.mirror = true;
+    session.core_state.push_mirror_workspace(row);
     let engine = session.read();
-    let sid = state.focused_surface_id(&engine).expect("selected surface");
+    let sibling = engine.node_of_surface(other).unwrap().key();
     let key = engine.node_of_surface(sid).unwrap().key();
     state.popups.refresh_layout(state.window_key.get(), &engine);
     for def in crate::adapters::ui::popup::defs::all_defs() {
         state.popups.register_def(def, 1.0);
     }
     let branch = KeyPath::capture(&state, &engine, FocusNode::Surface(Some(sid)));
-    let pick = |_| Some(key);
+    let selected = std::sync::Mutex::new(Vec::new());
+    let pick = |from| {
+        selected.lock().unwrap().push(from);
+        Some(if from == Some(key) { sibling } else { key })
+    };
     let links = [test_link(KeyLevel::Window, &pick)];
-    let mut entries = 0;
+    let mut entries = Vec::new();
     let mut first_child = None;
     let outcome = dispatch_with_links(
         &branch,
@@ -27,30 +44,29 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
         LayoutAccess::Read(&engine),
         &links,
         |cx| {
-            if cx.here() == Some(key) {
-                entries += 1;
-                if let Some(child) = first_child {
-                    assert!(
-                        cx.reach_own_popup(child).is_none(),
-                        "prior close settled before the linked event"
-                    );
-                } else {
-                    let request =
-                        OpenRequest::new(COMMAND_PALETTE_POPUP_ID, PopupScope::Surface(sid))
-                            .focused();
-                    let child = cx.open_own(&request, true).expect("own popup");
-                    let target = cx
-                        .reach_own_popup(child)
-                        .expect("new child is visible immediately");
+            if cx.level() == Some(KeyLevel::Surface) {
+                entries.push(cx.here());
+                let owner_sid = cx.ports().surface().unwrap();
+                let request =
+                    OpenRequest::new(COMMAND_PALETTE_POPUP_ID, PopupScope::Surface(owner_sid))
+                        .focused();
+                let child = cx.open_own(&request, true).expect(
+                    "the previous singleton close settled before the second owner opened it",
+                );
+                if cx.here() == Some(key) {
+                    let target = cx.reach_own_popup(child).unwrap();
                     cx.close(target, PopupCloseReason::Escape);
                     first_child = Some(child);
+                } else {
+                    assert!(cx.reach_own_popup(first_child.unwrap()).is_none());
                 }
             }
             Flow::Pass
         },
     );
     assert_eq!(outcome, Outcome::Finished(Flow::Pass));
-    assert_eq!(entries, 2);
+    assert_eq!(entries, [Some(key), Some(sibling)]);
+    assert_eq!(*selected.lock().unwrap(), [Some(key), Some(sibling)]);
     assert!(
         state
             .popups
@@ -58,6 +74,48 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
             .is_none()
     );
     assert_ne!(state.popups.focus(), first_child);
+    assert_eq!(
+        state.popups.focus(),
+        state
+            .popups
+            .instance_for(COMMAND_PALETTE_POPUP_ID, &PopupScope::Surface(other))
+            .map(PopupNode::Host)
+    );
+}
+
+#[test]
+fn default_surface_focus_runs_after_explicit_focus_unless_prevented() {
+    let (mut state, session) = crate::state::tests::test_state();
+    let engine = session.read();
+    let sid = state.focused_surface_id(&engine).unwrap();
+    let scope = PopupScope::Surface(sid);
+    state.popups.refresh_layout(state.window_key.get(), &engine);
+    for def in crate::adapters::ui::popup::defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let branch = KeyPath::capture(&state, &engine, FocusNode::Surface(Some(sid)));
+    let mut child = None;
+    for prevent in [false, true] {
+        let outcome = dispatch(&branch, &mut state, LayoutAccess::Read(&engine), |cx| {
+            if cx.level() == Some(KeyLevel::Surface) {
+                let own = cx.reach_self().unwrap();
+                let request = OpenRequest::new(
+                    crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID,
+                    scope.clone(),
+                );
+                let node = cx.open_own(&request, true).unwrap();
+                child = Some(node);
+                cx.focus(cx.reach_own_popup(node).unwrap());
+                cx.default_focus(own);
+                if prevent {
+                    cx.prevent_default();
+                }
+            }
+            Flow::Pass
+        });
+        assert_eq!(outcome, Outcome::Finished(Flow::Pass));
+        assert_eq!(state.popups.focus(), if prevent { child } else { None });
+    }
 }
 
 /// Both leaves have the same persisted id; only the selected mirror leaf's

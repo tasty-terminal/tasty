@@ -279,6 +279,15 @@ impl super::MainViewState {
         self.top_cover_over(&path, None).is_some()
     }
 
+    pub(crate) fn layout_node_covered(
+        &self,
+        core: &CoreState,
+        node: tasty_core::TreeNodeId,
+    ) -> bool {
+        let path = crate::adapters::ui::popup::route::tree_path(Some(node), core);
+        self.top_cover_over(&path, None).is_some()
+    }
+
     /// 누름 대상 하나의 포커스 전이. 창 누름(`take_press_snapshot`)과 native 본문 누름(`press_surface_body`)이 함께
     /// 쓴다. 팝업(상자 또는 덮개)이면 그 팝업이 포커스 위치가 되고 passive 가 풀린다(`PopupManager::focus_on_press`).
     /// 본문이면 팝업 포커스를 놓고, native 누름처럼 surface 가 정해졌으면 주소 띠 키 포커스를 놓은 뒤 선택을 그
