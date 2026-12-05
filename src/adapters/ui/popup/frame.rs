@@ -309,7 +309,11 @@ pub(crate) fn draw_popup_layer(
 
     // 팝업 자체 닫기는 Intent를 거치지 않고 즉시 처리한다. 그리기가 닫은 인스턴스는 이미 닫혔다.
     for (iid, reason) in dispatch_closed {
-        state.popups.close_instance(iid, reason); // intent-exempt: popup self-close lifecycle.
+        crate::input::tree::dispatch::close_popup(
+            state,
+            super::focus::PopupNode::Host(iid),
+            reason,
+        );
     }
 
     drain_on_close_hooks(ctx, state, engine);

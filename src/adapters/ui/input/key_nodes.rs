@@ -53,6 +53,7 @@ pub(crate) struct PluginKeyStep {
 /// 출발 노드에서 그 키를 끝내지 않을 때 열고, 지금 경로로 남는 사건이면 지금 게이트(`window_keys_to_overlay`)다.
 /// bare Esc 는 그 경로의 수신자(`route_escape`)가 단축키 단계·받은 surface·버림이면 연다(출발 노드 안 수신자면
 /// 닫힌다). plugin 명령 level 은 매처가 거른다.
+#[cfg(test)]
 pub(crate) fn settle_key(
     state: &MainViewState,
     engine: &EngineRead<'_>,

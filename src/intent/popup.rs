@@ -256,6 +256,16 @@ fn open(
         on_open(state);
     }
     // 에이전트·플러그인·시스템 요청이 사용자의 키 입력을 가로채지 않게 한다.
+    if let Some(parent) = request.parent
+        && let Some((child, _)) = crate::input::tree::dispatch::at_popup(state, parent, |cx| {
+            cx.open_own(request, by_user)
+        })
+    {
+        return child.and_then(|node| match node {
+            crate::adapters::ui::popup::focus::PopupNode::Host(id) => Some(id),
+            _ => None,
+        });
+    }
     state.popups.open_request(request, by_user)
 }
 

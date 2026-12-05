@@ -288,7 +288,9 @@ impl super::MainViewState {
     fn apply_press_target(&mut self, core: &CoreState, target: PressTarget) -> bool {
         let mut changed = false;
         match target {
-            PressTarget::Popup(node) => changed = self.popups.focus_on_press(Some(node)),
+            PressTarget::Popup(node) => {
+                changed = crate::input::tree::dispatch::press_popup(self, node)
+            }
             PressTarget::Body(surface) => {
                 changed = self.popups.focus_on_press(None);
                 if let Some(sid) = surface {

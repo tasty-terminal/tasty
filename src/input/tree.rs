@@ -6,16 +6,12 @@ mod links;
 mod path;
 
 pub(crate) use dispatch::{Flow, NodeCx};
-pub(crate) use handlers::{
-    KeyEvent, SurfaceKeyHandler, egui_surface, route_separate_key, yielding_surface,
-};
+pub(crate) use handlers::{SurfaceKeyHandler, egui_surface, route_separate_key, yielding_surface};
 pub(crate) use path::KeyPath;
 
 use crate::adapters::ui::input::edit_key::EditBindings;
 use crate::adapters::ui::input::key_level::KeyLevel;
-use crate::adapters::ui::input::key_route::{
-    KeyNode, RouteKey, Routed, ScopeContent, ScopeKeyNode,
-};
+use crate::adapters::ui::input::key_route::{KeyNode, RouteKey, Routed};
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
 
@@ -44,6 +40,19 @@ pub(crate) fn route_window_key(
     matching: &[KeyLevel],
 ) -> Routed {
     let mut routing = handlers::Routing::new(facts.first(), path.levels(), key, edits, matching);
+    let surface_handler = path.positions.iter().find_map(|position| {
+        let path::Position::Layout(id, address, _) = position else {
+            return None;
+        };
+        let leaf = engine.surface_at(address, id.key())?;
+        let kind = leaf
+            .object()
+            .map_or_else(|| leaf.descriptor().kind(), |surface| surface.kind());
+        engine
+            .surface_registry
+            .get(kind)
+            .map(|def| (id.key(), def.key_handler))
+    });
     let mut overlay = facts.first().filter(|n| !matches!(n, KeyNode::Scope(_)));
     let mut handle = |cx: &mut NodeCx<'_>| {
         if let Some(node) = overlay.take()
@@ -66,21 +75,9 @@ pub(crate) fn route_window_key(
         else {
             return Flow::Pass;
         };
-        let handler = if let KeyNode::Scope(ScopeKeyNode {
-            content: ScopeContent::Yielding(sid) | ScopeContent::Egui { sid, .. },
-            ..
-        }) = node
-        {
-            // Only the current surface can select a registry entry for this visit.
-            cx.ports()
-                .surface()
-                .filter(|id| id == sid)
-                .and_then(|id| engine.find_surface_by_id(id))
-                .and_then(|surface| engine.surface_registry.get(surface.kind()))
-                .map(|kind| kind.key_handler)
-        } else {
-            None
-        };
+        let handler = surface_handler
+            .filter(|(key, _)| Some(*key) == cx.here())
+            .map(|(_, handler)| handler);
         routing.visit(node, Some(cx), handler)
     };
     let _flow = match window {

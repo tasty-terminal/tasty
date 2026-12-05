@@ -75,8 +75,8 @@ use tasty_type_geometry::length::LogicalPx;
 // 새 팝업은 popup::defs의 all_defs()에 등록한다.
 
 pub use crate::model::popup_kind::{PopupId, PopupScope};
-pub use payload::{PayloadSlot, PopupPayload};
 pub(crate) use lists::PopupInputAddress;
+pub use payload::{PayloadSlot, PopupPayload};
 pub use tasty_plugin_protocol::PopupCloseReason;
 pub use tasty_plugin_protocol::popup_decl::{
     PopupAnchor, PopupChrome, PopupContentMargin, PopupDecl, PopupDragHandle, PopupEscape,

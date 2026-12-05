@@ -524,17 +524,20 @@ impl PopupManager {
         owner: NodeKey,
         parent: Option<PopupNode>,
         scope: PopupScope,
-        id: PopupId,
+        request: &crate::intent::OpenRequest,
+        by_user: bool,
     ) -> Option<PopupInstanceId> {
-        if let Some(existing) = self.instance_for(id, &scope) {
+        if let Some(existing) = self.instance_for(request.id, &scope) {
             return self
                 .input_child(owner, parent, PopupNode::Host(existing))
                 .map(|_| existing);
         }
-        let mut request = crate::intent::OpenRequest::new(id, scope.clone());
+        let mut request = request.clone();
+        request.scope = scope.clone();
+        request.focus = false;
         request.parent = parent;
         // intent-exempt: the input context opens only a child of its re-entered owner.
-        let child = self.open_request(&request, true)?;
+        let child = self.open_request(&request, by_user)?;
         if parent.is_none() {
             let old = self.popups.addresses[&child].clone();
             if old.layout.key != Some(owner) {
