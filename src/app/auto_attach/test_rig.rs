@@ -64,3 +64,35 @@ pub(crate) fn app_with_saved_row(
     }
     app
 }
+
+/// Restore the first parked View into a drawable, hidden native window on the E2E display.
+pub(crate) fn restore_hidden_window(
+    app: &mut App,
+    active: &winit::event_loop::ActiveEventLoop,
+) -> WindowId {
+    let (engine, state) = app.engines.unpark_first().expect("a parked View");
+    let window = std::sync::Arc::new(
+        active
+            .create_window(
+                winit::window::Window::default_attributes()
+                    .with_visible(false)
+                    .with_inner_size(winit::dpi::PhysicalSize::new(128, 128)),
+            )
+            .expect("isolated X11 window"),
+    );
+    let id = window.id();
+    let gpu = app
+        .create_gpu_state(
+            window.clone(),
+            &crate::settings::Settings::default().appearance,
+        )
+        .expect("test GPU");
+    app.register_window(
+        gpu,
+        state,
+        engine,
+        window,
+        crate::app::event::WindowRequestOrigin::Agent,
+    );
+    id
+}

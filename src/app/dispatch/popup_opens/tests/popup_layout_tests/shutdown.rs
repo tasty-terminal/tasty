@@ -1,5 +1,6 @@
 //! Shutdown and a halted journal settle the same parked popup by different contracts.
 use super::*;
+use crate::app::auto_attach::test_rig::restore_hidden_window;
 use crate::app::shutdown_machine::{ShutdownPhase, ShutdownState};
 use std::time::{Duration, Instant};
 
@@ -86,34 +87,6 @@ fn halt_journal(app: &mut App, engine: EngineId) {
             .shutdown_persistence_pending(&mut Some(now), now)
     );
     assert!(app.journal.is_halted() && !app.journal.pauses_observation());
-}
-
-fn restore_hidden_window(app: &mut App, active: &winit::event_loop::ActiveEventLoop) -> WindowId {
-    let (engine, state) = app.engines.unpark_first().expect("a parked View");
-    let window = Arc::new(
-        active
-            .create_window(
-                winit::window::Window::default_attributes()
-                    .with_visible(false)
-                    .with_inner_size(winit::dpi::PhysicalSize::new(128, 128)),
-            )
-            .expect("isolated X11 window"),
-    );
-    let id = window.id();
-    let gpu = app
-        .create_gpu_state(
-            window.clone(),
-            &crate::settings::Settings::default().appearance,
-        )
-        .expect("test GPU");
-    app.register_window(
-        gpu,
-        state,
-        engine,
-        window,
-        crate::app::event::WindowRequestOrigin::Agent,
-    );
-    id
 }
 
 /// Real native windows exercise both branches of request_halted_close. Run this by itself on

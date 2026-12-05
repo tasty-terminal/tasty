@@ -1,7 +1,6 @@
 //! 실제 mirror 구조 delta 가 plugin 팝업의 부모 surface 를 잇거나 지울 때의 경계를 잰다.
 //!
-//! parked 루트는 실제 `App` 출력 회차(`apply_attach_client_output`)로 잰다. 시험 `App` 에는 MainView(GPU)가
-//! 없어 창 루트는 회차 전체를 돌릴 수 없으므로, 같은 적용 함수에 창 host 를 주고 경계가 읽는 미해결 집합을 잰다.
+//! Parked roots and native X11 windows exercise the App boundaries alongside the shared delta application.
 
 use super::*;
 use crate::app::attach_client::projection::mirror_id_needs;
@@ -224,6 +223,9 @@ fn a_windowed_mirror_reports_only_the_popup_its_applied_prefix_removed() {
     assert_eq!(state.popups.unresolved_plugin_ids(), [gone]);
     assert_eq!(state.popups.plugin_node_key(kept), Some(kept_key));
 }
+
+#[cfg(target_os = "linux")]
+mod active;
 
 #[cfg(target_os = "linux")]
 mod parked {

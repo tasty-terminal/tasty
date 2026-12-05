@@ -78,5 +78,4 @@ fn open_one(
 }
 
 #[cfg(test)]
-#[path = "popup_opens_tests.rs"]
 mod tests;

@@ -1,7 +1,6 @@
 //! 도구·명령으로 연 창 범위 plugin 팝업이 입력이 일어난 창에만 그려지는지 잰다.
 //! 창 둘은 MainViewState 둘이다. 열기는 도구 메뉴와 같은 `invoke_tool_on`, 그리기는 `draw_plugin_popups`를 거친다.
 
-#[path = "popup_ownership_tests.rs"]
 mod popup_ownership_tests;
 
 use std::sync::Arc;
@@ -168,17 +167,16 @@ fn reopening_from_another_window_does_not_take_that_windows_focus() {
     for def in crate::adapters::ui::popup::defs::all_defs() {
         b.popups.register_def(def, 1.0);
     }
+    let request = crate::intent::OpenRequest::new(
+        crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID,
+        crate::adapters::ui::popup::PopupScope::Window,
+    )
+    .focused();
+    crate::intent::popup::open_for_test(&mut b, &request, true);
     let palette = b
         .popups
-        .open_request(
-            &crate::intent::OpenRequest::new(
-                crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID,
-                crate::adapters::ui::popup::PopupScope::Window,
-            )
-            .focused(),
-            true,
-        )
-        .unwrap();
+        .instance_for(request.id, &request.scope)
+        .expect("B's command palette is open");
     for state in [&mut a, &mut b] {
         state
             .pending_popup_opens
@@ -428,7 +426,6 @@ fn closing_a_window_cancels_the_child_picker_its_popup_opened_in_another_window(
 }
 
 #[cfg(target_os = "linux")]
-#[path = "../window_lifecycle/popup_layout_tests.rs"]
 mod popup_layout_tests;
 
 #[cfg(target_os = "linux")]
