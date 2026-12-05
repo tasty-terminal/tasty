@@ -34,9 +34,25 @@ fn a_plugin_shortcut_behind_unsettled_input_waits_for_its_pass() {
         "let settled = self.settle_window_key(id, &event);",
         "출발 노드",
     );
-    let plugin = at(&route, "self.try_plugin_shortcut(id, ke)", "plugin 단축키");
+    let view = at(
+        &route,
+        "self.dispatch_key_to_view(id, event, settled);",
+        "창의 바인딩 처리",
+    );
+    let dispatch = body("src/app/edit_key_replay.rs", "fn dispatch_key_to_view(");
+    let prepare = at(
+        &dispatch,
+        "self.window_plugin_bindings(id, press)",
+        "plugin 후보",
+    );
+    let invoke = at(
+        &dispatch,
+        "self.dispatch_window_event_to_view(id, event, bindings);",
+        "바인딩이 있는 창 사건",
+    );
+
     assert!(
-        hold < settle && settle < plugin,
+        hold < settle && settle < view && prepare < invoke,
         "보류 검사가 맨 앞이 아니다"
     );
 }

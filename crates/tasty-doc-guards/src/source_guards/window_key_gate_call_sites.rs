@@ -372,24 +372,18 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
     );
     let shortcut = at(
         &steps,
-        "crate::app::plugin_glue::shortcut::plugin_shortcut_in_window(state,",
+        "crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(state,",
         "plugin 창 단계",
     );
-    at(
-        &steps,
-        "crate::app::plugin_glue::shortcut::PluginKeyGate::Forwarded(ev.surface_id),)",
-        "plugin 게이트가 받는 surface",
-    );
+    at(&steps, "ev.surface_id,)", "plugin 게이트가 받는 surface");
     assert!(gate < shortcut, "게이트 → plugin 단축키 순서가 아니다");
     let plugin = read("src/app/plugin_glue/shortcut.rs");
-    let window = squeeze(
-        &fn_body(&plugin, "fn dispatch_plugin_shortcut_key(")
-            .expect("dispatch_plugin_shortcut_key"),
-    );
+    let window =
+        squeeze(&fn_body(&plugin, "fn window_plugin_bindings(").expect("window_plugin_bindings"));
     at(
         &window,
-        "plugin_shortcut_in_window(&mutmain.state,",
-        "plugin 창 단계",
+        "WindowPluginBindings::capture(&main.state,",
+        "창별 plugin 바인딩 판정",
     );
     let received = squeeze(
         &fn_body(

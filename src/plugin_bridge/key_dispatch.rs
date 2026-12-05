@@ -1,6 +1,6 @@
 //! 플러그인 단축키 검색과 실행 요청.
 //! 포커스된 플러그인 우선 검사와 전역 단축키 검사의 호출 순서는
-//! src/app/plugin_glue/shortcut.rs의 App::try_plugin_shortcut이 정한다.
+//! 창의 사건 시점 바인딩 표가 정한다.
 
 use winit::keyboard::{Key, ModifiersState};
 
@@ -95,7 +95,7 @@ pub fn match_global_shortcut(
 }
 
 /// WebView가 호스트로 전달할 plugin 단축키. 비활성 설정의 플러그인은 제외한다.
-/// 실행 범위는 `App::dispatch_plugin_shortcut_key`와 같다: 키를 받은 surface가 plugin surface면 그 plugin의
+/// 실행 범위는 `run_forwarded_plugin_binding`와 같다: 키를 받은 surface가 plugin surface면 그 plugin의
 /// 모든 명령, 아니면 모든 plugin의 Global 명령이다. 실제 실행할 명령은 호스트가 입력을 처리할 때 다시 선택한다.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WebViewCommandBindings {

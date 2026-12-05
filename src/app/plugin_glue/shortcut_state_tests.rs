@@ -1,16 +1,16 @@
-//! 제품 상태 시험: App plugin 단축키 단계(`plugin_shortcut_in_window`)를 창 상태와 plugin 관리자로 부른다. winit 키는
-//! 창이 출발 노드를 정할 때 함께 정한 값(`PluginKeyGate::Settled`, `key_nodes::settle_key`)으로, native WebView 가 넘긴
+//! 제품 상태 시험: App plugin 단축키 단계(`run_forwarded_plugin_binding`)를 창 상태와 plugin 관리자로 부른다. winit 키는
+//! 창이 출발 노드를 정할 때 함께 정한 값(`WindowPluginBindings::capture`, `key_nodes::settle_key`)으로, native WebView 가 넘긴
 //! 키는 그 입구의 분류와 받은 surface
-//! (`PluginKeyGate::Forwarded`)로 부르고, 실행된 명령은 그 명령의 action(plugin 팝업 열기)이 남긴 열기 요청
+//! (`run_forwarded_plugin_binding`)로 부르고, 실행된 명령은 그 명령의 action(plugin 팝업 열기)이 남긴 열기 요청
 //! (`pending_popup_opens`의 팝업 id·대상 surface)으로 본다.
 //!
-//! 범위 밖: App 의 창 조회·modal 판정(`dispatch_plugin_shortcut_key`), action 이 없는 명령의 plugin 요청, 실제 팝업 열기.
+//! 범위 밖: App 의 창 조회·modal 판정(`window_plugin_bindings`), action 이 없는 명령의 plugin 요청, 실제 팝업 열기.
 
 use std::sync::Arc;
 
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
-use super::{PluginKeyGate, plugin_shortcut_in_window};
+use super::run_forwarded_plugin_binding;
 use crate::adapters::ui::input::key_class::KeyEventValue;
 use crate::adapters::ui::popup::PopupScope;
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
@@ -213,15 +213,7 @@ fn forwarded_key(
 ) -> bool {
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
-    plugin_shortcut_in_window(
-        state,
-        &engine,
-        Some(mgr),
-        |_| false,
-        &logical,
-        mods,
-        PluginKeyGate::Forwarded(sid),
-    )
+    run_forwarded_plugin_binding(state, &engine, Some(mgr), |_| false, &logical, mods, sid)
 }
 
 /// 실행된 명령(열기 요청의 팝업 이름)과 대상 surface 를 꺼낸다.
@@ -598,14 +590,14 @@ fn webview_forwarded_f10(focus: u32, copy: Option<&str>) -> Vec<String> {
     let mut mgr = manager();
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
-    plugin_shortcut_in_window(
+    run_forwarded_plugin_binding(
         &mut state,
         &engine,
         Some(&mut mgr),
         |sid| sid == A,
         &Key::Named(NamedKey::F10),
         ModifiersState::CONTROL,
-        PluginKeyGate::Forwarded(A),
+        A,
     );
     names(&mut state)
 }

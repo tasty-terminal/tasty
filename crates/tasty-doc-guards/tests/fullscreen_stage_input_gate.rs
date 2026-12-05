@@ -282,18 +282,18 @@ fn ime_overlay_gate_knows_the_stage() {
 /// 키는 받은 surface 가 키 쥘 곳일 때만 열리고, 키 쥘 곳은 surface 노드에만 있어 무대 노드에서는 없다.
 #[test]
 fn plugin_shortcut_gate_knows_the_stage() {
-    let src = read("src/app/plugin_glue/shortcut.rs");
-    let expected = "PluginKeyGate::Settled(step) => (step.gate_open, None, step.levels),";
+    let binding = read("src/app/plugin_glue/shortcut/window_bindings.rs");
     assert!(
-        src.contains(expected),
-        "플러그인 단축키 경로에 무대 차단 조건이 없다(`{expected}`). 일반 키보드 처리보다 먼저 실행되므로 여기서 \
-         별도로 막아야 한다."
+        binding.contains("manager.filter(|_| step.gate_open)"),
+        "창이 정한 plugin 게이트가 닫히면 명령을 등록하지 않는다"
     );
     let nodes = read("src/adapters/ui/input/key_nodes.rs");
-    let expected = "        return settled(KeyDecision::Current, !state.window_keys_to_overlay());";
     assert!(
-        nodes.contains(expected),
-        "경로 키가 아닌 키의 plugin 게이트가 무대를 아는 정면 함수를 쓰지 않는다(`{expected}`)"
+        nodes
+            .split_whitespace()
+            .collect::<String>()
+            .contains("KeyDecision::Current,!state.window_keys_to_overlay(),"),
+        "경로 밖의 키도 무대 입력을 보호해야 한다"
     );
     assert!(
         nodes.contains("    crate::state::key_focus::webview_key_holder_of("),

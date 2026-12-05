@@ -810,7 +810,7 @@ fn begin_gtk_pump_with_samples<'a, M>(
 }
 
 /// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_gate_open`)가 닫히면 `Gated`, plugin
-/// 단축키(`plugin_shortcut_in_window`)가 처리하면 `Handled` 로 결과가 정해진다. 정해지지 않으면 None 이고 호출자는
+/// 단축키(`run_forwarded_plugin_binding`)가 처리하면 `Handled` 로 결과가 정해진다. 정해지지 않으면 None 이고 호출자는
 /// 새로고침·내장 단축키 단계로 간다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
 /// 시험이 함께 쓴다.
 fn forwarded_gate_and_plugin_steps(
@@ -824,14 +824,14 @@ fn forwarded_gate_and_plugin_steps(
     if !forwarded_key_gate_open(state, engine, modal_active, ev.surface_id) {
         return Some(ForwardedKeyOutcome::Gated);
     }
-    if crate::app::plugin_glue::shortcut::plugin_shortcut_in_window(
+    if crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(
         state,
         engine,
         plugin_manager,
         has_webview,
         &ev.key,
         ev.mods,
-        crate::app::plugin_glue::shortcut::PluginKeyGate::Forwarded(ev.surface_id),
+        ev.surface_id,
     ) {
         return Some(ForwardedKeyOutcome::Handled);
     }

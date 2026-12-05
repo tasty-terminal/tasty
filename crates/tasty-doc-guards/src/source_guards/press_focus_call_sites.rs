@@ -689,20 +689,12 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
         "letsettled=self.settle_window_key(id,&event);",
         "plugin 단계 앞 출발 노드",
     );
-    let plugin = at(
-        &route,
-        "&&self.try_plugin_shortcut(id,ke){self.apply_user_focus_opens(id);return;}",
-        "plugin 단축키 뒤 즉시 처리",
-    );
     let view = at(
         &route,
         "self.dispatch_key_to_view(id,event,settled);",
         "view 처리",
     );
-    assert!(
-        settle < plugin && plugin < view,
-        "출발 노드 → plugin 단축키 → view 순서가 아니다"
-    );
+    assert!(settle < view, "출발 노드를 정한 뒤에 View에 전달해야 한다");
     at(
         &squeeze(&fn_body(&src, "fn settle_window_key(").expect("settle_window_key")),
         "main.settle_key_event(&engine.read(),event);true",
@@ -720,12 +712,20 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
         "main.key_settled=key_settled;",
         "출발 노드를 정했는지 적기",
     );
+    let plugin = at(
+        &to_view,
+        "self.window_plugin_bindings(id,press)",
+        "정착한 사건의 plugin 명령",
+    );
     let dispatch = at(
         &to_view,
-        "self.dispatch_window_event_to_view(id,event);",
+        "self.dispatch_window_event_to_view(id,event,bindings);",
         "view 넘김",
     );
-    assert!(mark < dispatch, "view 로 넘긴 뒤에 적는다");
+    assert!(
+        mark < plugin && plugin < dispatch,
+        "출발 노드 정착 → plugin 후보 → View 순서를 지켜야 한다"
+    );
     let apply = at(
         &to_view,
         "ifkey{self.apply_user_focus_opens(id);}",
@@ -841,10 +841,10 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
 #[test]
 fn the_app_plugin_step_reads_the_settled_decision() {
     let plugin_step = fn_body(
-        &read("src/app/plugin_glue/shortcut.rs"),
-        "fn plugin_shortcut_in_window(",
+        &read("src/app/plugin_glue/shortcut/window_bindings.rs"),
+        "fn capture(",
     )
-    .expect("plugin_shortcut_in_window");
+    .expect("window plugin binding capture");
     for recompute in [
         "normalize_focus",
         "focus_path_levels",
@@ -858,7 +858,12 @@ fn the_app_plugin_step_reads_the_settled_decision() {
     }
     at(
         &squeeze(&plugin_step),
-        "PluginKeyGate::Settled(step)=>(step.gate_open,None,step.levels),",
-        "창이 정한 게이트·level 읽기",
+        "manager.filter(|_|step.gate_open)",
+        "창이 정한 게이트 읽기",
+    );
+    at(
+        &squeeze(&plugin_step),
+        "step.levels.unwrap_or_else(PathLevels::all)",
+        "정착한 경로의 노드",
     );
 }
