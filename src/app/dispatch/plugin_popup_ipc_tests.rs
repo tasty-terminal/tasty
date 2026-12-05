@@ -206,7 +206,7 @@ mod app_level {
         let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
         // 창 없는 engine 하나를 둔다. engine이 없으면 plugin 호출이 입장 검사에서 거절되고,
         // 창이 없으므로 포커스 창도 없다.
-        let (state, session) = crate::state::tests::test_state();
+        let (state, session) = crate::state::tests::two_pane_fixture();
         app.engines.park_for_test(state, session);
         let mut mgr = crate::plugin::PluginManager::with_registries(
             Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
@@ -290,23 +290,85 @@ mod app_level {
         let mut ran = false;
         #[allow(deprecated)]
         events.pump_events(Some(std::time::Duration::ZERO), |event, active| {
-            if ran || !matches!(event, winit::event::Event::Resumed) { return; }
+            if ran || !matches!(event, winit::event::Event::Resumed) {
+                return;
+            }
             let window = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
-            let engine = app.engines.window_engine(window).unwrap();
-            let state = &app.view.views[&window].as_main().unwrap().state;
-            let workspace = state.active_workspace(&engine).id;
-            let pane = state.focused_pane(&engine).unwrap();
-            let tab = state.drawn_tab(pane).unwrap().id;
-            let targets = [("workspace", workspace, PopupScope::Workspace(workspace)), ("pane", pane.id, PopupScope::Pane(pane.id)), ("tab", tab, PopupScope::Tab(tab))];
-            for (kind, id, scope) in targets {
-                let decl = call(&mut app, &stub, 1, "popup.declare", json!({"popup_id": kind, "decl": {"scope_kind": kind, "size": {"width": 10, "height": 10}}}));
-                assert_eq!(decl["result"], json!({}));
-                let params = json!({"popup_id": kind, "target": {"kind": kind, "id": id}});
-                let result = call(&mut app, &stub, 2, "popup.show", params.clone());
-                let instance = result["result"]["instance_id"].as_u64().expect("popup instance");
-                let reopened = call(&mut app, &stub, 3, "popup.show", params);
+            // Pane 10 has tabs 101 and 102. Explicitly select 101 before opening on 102.
+            {
+                let engine = app.engines.window_engine(window).unwrap();
+                let main = app
+                    .view
+                    .views
+                    .get_mut(&window)
+                    .unwrap()
+                    .as_main_mut()
+                    .unwrap();
+                let pane = engine.find_pane_by_id(10).unwrap();
+                main.state
+                    .navigation
+                    .select_tab(&engine.workspaces(), pane, 101);
+            }
+            for (kind, id, second, scope) in [
+                ("workspace", 1, 1, PopupScope::Workspace(1)),
+                ("pane", 10, 20, PopupScope::Pane(10)),
+                ("tab", 102, 201, PopupScope::Tab(102)),
+            ] {
+                let declare = json!({
+                    "popup_id": kind,
+                    "decl": {"scope_kind": kind, "size": {"width": 10, "height": 10}}
+                });
+                assert_eq!(
+                    call(&mut app, &stub, 1, "popup.declare", declare)["result"],
+                    json!({})
+                );
+                let params = |id| json!({"popup_id": kind, "target": {"kind": kind, "id": id}});
+                let opened = call(&mut app, &stub, 2, "popup.show", params(id));
+                let instance = opened["result"]["instance_id"]
+                    .as_u64()
+                    .expect("popup instance");
+                let reopened = call(&mut app, &stub, 3, "popup.show", params(second));
                 assert_eq!(reopened["result"]["instance_id"], instance);
-                assert_eq!(app.view.views[&window].as_main().unwrap().state.popups.plugin_scope(instance), Some(&scope));
+                let state = &app.view.views[&window].as_main().unwrap().state;
+                assert_eq!(state.popups.plugin_scope(instance), Some(&scope));
+                if kind == "tab" {
+                    assert!(state.plugin_popup_hidden.contains(&instance));
+                    assert_ne!(
+                        state.popups.focus(),
+                        Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
+                            instance
+                        ))
+                    );
+                    let mut events = crate::state::tests::two_pane_events();
+                    events.retain(|e| {
+                        !matches!(e, tasty_core::DomainEvent::TabCreated { id: 102, .. })
+                    });
+                    let (_, remaining) = crate::state::tests::test_state_from_model(
+                        crate::state::tests::test_model(events),
+                    );
+                    let owner = app.engines.of_window(window).unwrap();
+                    for batch_id in 1..=2 {
+                        app.finish_journal_popup_layouts(vec![
+                            crate::app::journal::PopupPublication {
+                                engine: owner,
+                                batch_id,
+                                acknowledged: true,
+                                index: remaining.read().tree_snapshot(),
+                            },
+                        ]);
+                    }
+                    let closed: Vec<_> = stub
+                        .drain_requests()
+                        .into_iter()
+                        .filter(|(m, _)| m == tasty_plugin_protocol::METHOD_POPUP_CLOSED)
+                        .collect();
+                    assert_eq!(closed.len(), 1);
+                    assert_eq!(closed[0].1["instance_id"], instance);
+                    assert_eq!(
+                        closed[0].1["reason"],
+                        json!(tasty_plugin_protocol::PopupCloseReason::HostShutdown)
+                    );
+                }
             }
             ran = true;
         });
