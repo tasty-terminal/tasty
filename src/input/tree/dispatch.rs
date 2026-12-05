@@ -85,13 +85,12 @@ pub(crate) struct Effects {
 
 /// Loss of popup focus can clear the losing node's own focus only.
 pub(crate) struct BlurCx<'a> {
-    old: PopupNode,
-    popups: &'a mut PopupManager,
+    clear: &'a mut dyn FnMut(),
 }
 
 impl BlurCx<'_> {
     pub(crate) fn clear_focus(self) {
-        self.popups.unfocus_node(self.old);
+        (self.clear)();
     }
 }
 
@@ -118,8 +117,7 @@ impl Effects {
                 if state.popups.press_takes_focus(node) {
                     if let Some(old) = state.popups.focus().filter(|old| *old != node) {
                         BlurCx {
-                            old,
-                            popups: &mut state.popups,
+                            clear: &mut || state.popups.unfocus_node(old),
                         }
                         .clear_focus();
                     }
@@ -318,7 +316,7 @@ pub(super) fn walk(
     drafts: &[crate::state::attach_pending::Entry],
     mut access: Access<'_>,
     effects: &mut Effects,
-    table: &[super::links::Link<'_>],
+    links: super::links::Registered<'_>,
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
     for (index, position) in path.positions.iter().enumerate() {
@@ -348,7 +346,7 @@ pub(super) fn walk(
         if visit(&mut cx) == Flow::Handled {
             return Outcome::Finished(Flow::Handled);
         }
-        if let Some(target) = super::links::select(table, path, position, cx.ancestor_keys()) {
+        if let Some(target) = links.select(path, position, cx.ancestor_keys()) {
             effects.linked.push(target);
         }
     }
@@ -359,16 +357,26 @@ pub(crate) fn dispatch(
     path: &KeyPath,
     state: &mut MainViewState,
     layout: LayoutAccess<'_>,
+    key: crate::adapters::ui::input::key_route::RouteKey,
     visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
-    dispatch_with_links(path, state, layout, super::links::LINKS, visit)
+    dispatch_with_links(
+        path,
+        state,
+        layout,
+        super::links::Registered {
+            table: super::links::LINKS,
+            key,
+        },
+        visit,
+    )
 }
 
 pub(super) fn dispatch_with_links(
     path: &KeyPath,
     state: &mut MainViewState,
     mut layout: LayoutAccess<'_>,
-    table: &[super::links::Link<'_>],
+    links: super::links::Registered<'_>,
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
     let mut effects = Effects::default();
@@ -379,12 +387,12 @@ pub(super) fn dispatch_with_links(
         &state.attach_pending.entries,
         Access::Write(&mut state.popups),
         &mut effects,
-        table,
+        links,
         &mut visit,
     );
-    let links = std::mem::take(&mut effects.linked);
+    let followups = std::mem::take(&mut effects.linked);
     effects.apply(state, Some(layout.core()));
-    for link in links {
+    for link in followups {
         if let Some(next) = KeyPath::from_layout(state, layout.core(), link.key()) {
             let mut effects = Effects::default();
             let _flow = walk(
@@ -394,7 +402,7 @@ pub(super) fn dispatch_with_links(
                 &state.attach_pending.entries,
                 Access::Write(&mut state.popups),
                 &mut effects,
-                table,
+                links,
                 &mut visit,
             );
             // This event may match another link but never starts a third event.

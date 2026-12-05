@@ -92,10 +92,13 @@ pub(crate) fn route_window_key(
             &state.attach_pending.entries,
             dispatch::Access::Read(&state.popups),
             &mut dispatch::Effects::default(),
-            links::LINKS,
+            links::Registered {
+                table: links::LINKS,
+                key,
+            },
             &mut handle,
         ),
-        WindowAccess::Event(state) => dispatch::dispatch(path, state, layout, &mut handle),
+        WindowAccess::Event(state) => dispatch::dispatch(path, state, layout, key, &mut handle),
     };
     if outcome == dispatch::Outcome::Gone {
         routing.result.receiver = crate::adapters::ui::input::key_route::KeyReceiver::Drop;

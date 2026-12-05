@@ -1,7 +1,7 @@
-//! Links are chosen at a common ancestor. Only this module can seal the key that
-//! starts a subsequent event. The existing layout declares no such links.
+//! A common ancestor can start a new event only through a registered link.
 use super::path::{KeyPath, Position};
 use crate::adapters::ui::input::key_level::KeyLevel;
+use crate::adapters::ui::input::key_route::RouteKey;
 use tasty_model::NodeKey;
 
 pub(super) struct LinkTarget(NodeKey);
@@ -11,43 +11,82 @@ impl LinkTarget {
     }
 }
 
-pub(super) struct Link<'a> {
-    at: KeyLevel,
-    pick: &'a (dyn Fn(Option<NodeKey>) -> Option<NodeKey> + Sync),
+/// The picker can inspect only descendants of the ancestor where the event arrived.
+pub(super) struct SubtreeView<'a> {
+    path: &'a KeyPath,
+    root: &'a Position,
 }
 
-pub(super) const LINKS: &[Link<'static>] = &[];
+impl SubtreeView<'_> {
+    fn contains(&self, key: NodeKey) -> bool {
+        let Some(branch) = self.path.layout_index.addressed_path(key) else {
+            return false;
+        };
+        match self.root {
+            Position::Window(_) | Position::Engine => true,
+            Position::Layout(root, ..) => branch.iter().any(|(node, _)| node == root),
+            Position::Popup(_) | Position::Draft(..) => false,
+        }
+    }
+}
 
-pub(super) fn select(
-    table: &[Link<'_>],
-    path: &KeyPath,
-    position: &Position,
-    ancestors_above: impl Iterator<Item = NodeKey> + Clone,
-) -> Option<LinkTarget> {
-    let start = path.positions.first()?.key();
-    let level = position.level()?;
-    table
-        .iter()
-        .filter(|link| link.at == level)
-        .find_map(|link| {
-            let target = (link.pick)(start)?;
-            if ancestors_above.clone().any(|key| key == target) {
-                return None;
-            }
-            let ancestors = path.layout_index.addressed_path(target)?;
-            let below = match position {
-                Position::Window(_) | Position::Engine => true,
-                Position::Layout(node, ..) => ancestors.iter().any(|(id, _)| id == node),
-                Position::Popup(_) | Position::Draft(..) => false,
-            };
-            below.then_some(LinkTarget(target))
-        })
+type Picker<'a> = dyn Fn(Option<NodeKey>, &SubtreeView<'_>) -> Option<NodeKey> + Sync + 'a;
+
+pub(super) struct Link<'a> {
+    name: &'static str,
+    why: &'static str,
+    at: KeyLevel,
+    event: fn(RouteKey) -> bool,
+    pick: &'a Picker<'a>,
+}
+
+pub(super) static LINKS: &[Link<'static>] = &[];
+
+#[derive(Clone, Copy)]
+pub(super) struct Registered<'a> {
+    pub(super) table: &'a [Link<'a>],
+    pub(super) key: RouteKey,
+}
+
+impl Registered<'_> {
+    pub(super) fn select(
+        self,
+        path: &KeyPath,
+        position: &Position,
+        ancestors_above: impl Iterator<Item = NodeKey> + Clone,
+    ) -> Option<LinkTarget> {
+        let level = position.level()?;
+        let start = path.positions.first()?.key();
+        let view = SubtreeView {
+            path,
+            root: position,
+        };
+        self.table
+            .iter()
+            .filter(|link| link.at == level && (link.event)(self.key))
+            .find_map(|link| {
+                let target = (link.pick)(start, &view)?;
+                if ancestors_above.clone().any(|key| key == target) || !view.contains(target) {
+                    return None;
+                }
+                tracing::trace!("input link {}: {}", link.name, link.why);
+                Some(LinkTarget(target))
+            })
+    }
 }
 
 #[cfg(test)]
-pub(super) fn test_link<'a>(
-    at: KeyLevel,
-    pick: &'a (dyn Fn(Option<NodeKey>) -> Option<NodeKey> + Sync),
-) -> Link<'a> {
-    Link { at, pick }
+pub(super) fn test_link<'a>(at: KeyLevel, pick: &'a Picker<'a>) -> Link<'a> {
+    Link {
+        name: "follow-test",
+        why: "Exercise settlement and recursion suppression",
+        at,
+        event: RouteKey::bare_escape,
+        pick,
+    }
+}
+
+#[test]
+fn link_table_size_is_pinned() {
+    assert_eq!(LINKS.len(), 0);
 }

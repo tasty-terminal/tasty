@@ -6,6 +6,14 @@ use crate::input::tree::links::test_link;
 use crate::intent::OpenRequest;
 use crate::state::focus_node::FocusNode;
 
+fn escape() -> crate::adapters::ui::input::key_route::RouteKey {
+    crate::adapters::ui::input::key_route::RouteKey {
+        key: Some(egui::Key::Escape),
+        modifiers: egui::Modifiers::NONE,
+        super_held: false,
+    }
+}
+
 #[test]
 fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     let (mut state, mut session) = crate::state::tests::test_state();
@@ -31,7 +39,7 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     }
     let branch = KeyPath::capture(&state, &engine, FocusNode::Surface(Some(sid)));
     let selected = std::sync::Mutex::new(Vec::new());
-    let pick = |from| {
+    let pick = |from, _: &super::super::links::SubtreeView<'_>| {
         selected.lock().unwrap().push(from);
         Some(if from == Some(key) { sibling } else { key })
     };
@@ -42,7 +50,10 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
         &branch,
         &mut state,
         LayoutAccess::Read(&engine),
-        &links,
+        super::super::links::Registered {
+            table: &links,
+            key: escape(),
+        },
         |cx| {
             if cx.level() == Some(KeyLevel::Surface) {
                 entries.push(cx.here());
@@ -96,23 +107,29 @@ fn default_surface_focus_runs_after_explicit_focus_unless_prevented() {
     let branch = KeyPath::capture(&state, &engine, FocusNode::Surface(Some(sid)));
     let mut child = None;
     for prevent in [false, true] {
-        let outcome = dispatch(&branch, &mut state, LayoutAccess::Read(&engine), |cx| {
-            if cx.level() == Some(KeyLevel::Surface) {
-                let own = cx.reach_self().unwrap();
-                let request = OpenRequest::new(
-                    crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID,
-                    scope.clone(),
-                );
-                let node = cx.open_own(&request, true).unwrap();
-                child = Some(node);
-                cx.focus(cx.reach_own_popup(node).unwrap());
-                cx.default_focus(own);
-                if prevent {
-                    cx.prevent_default();
+        let outcome = dispatch(
+            &branch,
+            &mut state,
+            LayoutAccess::Read(&engine),
+            escape(),
+            |cx| {
+                if cx.level() == Some(KeyLevel::Surface) {
+                    let own = cx.reach_self().unwrap();
+                    let request = OpenRequest::new(
+                        crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID,
+                        scope.clone(),
+                    );
+                    let node = cx.open_own(&request, true).unwrap();
+                    child = Some(node);
+                    cx.focus(cx.reach_own_popup(node).unwrap());
+                    cx.default_focus(own);
+                    if prevent {
+                        cx.prevent_default();
+                    }
                 }
-            }
-            Flow::Pass
-        });
+                Flow::Pass
+            },
+        );
         assert_eq!(outcome, Outcome::Finished(Flow::Pass));
         assert_eq!(state.popups.focus(), if prevent { child } else { None });
     }
