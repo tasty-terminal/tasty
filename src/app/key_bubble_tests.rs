@@ -409,3 +409,45 @@ fn a_surface_plugin_command_takes_its_combo_before_a_host_binding_of_the_same_le
     assert!(ran(&mut rig).is_empty());
     assert!(host.press(KeyCode::F9).contains(&split), "{:?}", host.0);
 }
+
+/// 초안 선택 중 F2·Delete 를 실제 입구로 넣고 그 초안에 걸린 명령 수를 센다. 키가 T(초안의 기준 surface)의 끝 목적지에
+/// 가지 않았는지도 본다. 돌려준 값은 (걸린 명령 수, 키마다 지난 surface).
+fn held_on_draft(kind: &str) -> (usize, Vec<Vec<u32>>) {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig(T);
+    let (_draft, id) = rig.with_state(|state, read| {
+        let draft = crate::state::tests::select_pending_draft_of_kind(state, read, kind);
+        match state.command_surface_target(read) {
+            Some(crate::state::attach_pending::deferred::CommandSurfaceTarget::Pending(id)) => {
+                (draft, id)
+            }
+            other => panic!("expected the {kind} draft as the command target, got {other:?}"),
+        }
+    });
+    rig.take_trace();
+    rig.frame();
+    let reached = ["F2", "Delete"]
+        .map(|key| rig.chord(&[key]).surfaces_reached())
+        .to_vec();
+    let held = rig.with_state(|state, _| state.attach_pending.deferred.waiting_for(id));
+    (held, reached)
+}
+
+/// 307 감사 A1 의 실제 입구 장면: 탐색기 새 탭 초안을 고른 채 F2(`explorer_rename`)·Delete(`explorer_trash`)를 한 번씩
+/// 누르면 둘 다 초안에 걸린다(`held_for_draft`). 키는 기준 surface T 로 가지 않는다.
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn explorer_keys_on_an_explorer_draft_are_held_for_the_draft_and_not_typed() {
+    let (held, reached) = held_on_draft("explorer");
+    assert_eq!(reached, [Vec::<u32>::new(), Vec::new()]);
+    assert_eq!(held, 2);
+}
+
+/// 위 장면의 대조: 터미널 초안에는 탐색기 키가 걸리지 않는다. 키는 여기서도 T 로 가지 않는다.
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn explorer_keys_on_a_terminal_draft_are_not_held() {
+    let (held, reached) = held_on_draft("terminal");
+    assert_eq!(reached, [Vec::<u32>::new(), Vec::new()]);
+    assert_eq!(held, 0);
+}
