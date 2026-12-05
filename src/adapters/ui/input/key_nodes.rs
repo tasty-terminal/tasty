@@ -42,6 +42,8 @@ pub(crate) struct SettledKey {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PluginKeyStep {
     pub(crate) gate_open: bool,
+    /// 이 키에 선언된 host 바인딩의 소속. 실행부는 이 후보와 사건 경로의 교집합만 방문한다.
+    pub(crate) host: super::key_level::PathLevels,
     pub(crate) levels: Option<super::key_level::PathLevels>,
 }
 
@@ -81,20 +83,28 @@ pub(crate) fn settle_window_key(
     let start = super::key_path::key_start_node(state, engine);
     let branch = KeyPath::capture(state, engine, start);
     let levels = (start != FocusNode::SettingsRequest).then(|| branch.levels());
-    let settled = |decision, gate_open| SettledKey {
+    let settled = |decision, gate_open, host| SettledKey {
         decision,
-        plugin: PluginKeyStep { gate_open, levels },
+        plugin: PluginKeyStep {
+            gate_open,
+            levels,
+            host,
+        },
     };
     if settings_latch_ends(state, engine, value) {
-        return settled(settings_latch_decision(), false);
+        return settled(settings_latch_decision(), false, Default::default());
     }
     let Some((key, path, lookup)) =
         window_path_key(state, engine, value, replay_edit, egui_surface, &branch)
     else {
-        return settled(KeyDecision::Current, !state.window_keys_to_overlay());
+        return settled(
+            KeyDecision::Current,
+            !state.window_keys_to_overlay(),
+            Default::default(),
+        );
     };
     let edits = EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
-    let decision = route_decision(
+    let (decision, host) = route_decision(
         window, engine, &branch, key, &path, &lookup, value.mods, &edits,
     );
     let gate_open = if key.bare_escape() {
@@ -110,7 +120,7 @@ pub(crate) fn settle_window_key(
     } else {
         !start_node_ends_key(&path, key, &edits)
     };
-    settled(decision, gate_open)
+    settled(decision, gate_open, host)
 }
 
 /// 메인 창 키 사건 하나의 단계 4([`settle_key`]의 수신자). 제품은 [`settle_key`] 하나를 쓰고, 시험이 수신자만 읽는다.
@@ -211,7 +221,7 @@ pub(crate) fn bare_escape_decision(
         &lookup,
         mods,
         &edits,
-    )
+    ).0
 }
 
 /// 경로 키 하나와 그 노드 목록의 수신자.
@@ -224,7 +234,7 @@ fn route_decision(
     lookup: &Key,
     mods: ModifiersState,
     edits: &EditBindings,
-) -> KeyDecision {
+) -> (KeyDecision, super::key_level::PathLevels) {
     let kb = &engine.settings.keybindings;
     let matching = matching_levels(
         kb,
@@ -233,9 +243,12 @@ fn route_decision(
         lookup,
         mods,
     );
+    (
     KeyDecision::Path(route_window_key(
         window, engine, branch, path, key, edits, &matching,
-    ))
+    )),
+        super::key_level::PathLevels::from_levels(matching),
+    )
 }
 
 /// 시험: 창이 지금 상태에서 정한 App plugin 게이트([`settle_key`]).

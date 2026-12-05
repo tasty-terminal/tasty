@@ -1,7 +1,7 @@
 //! 단축키와 명령 팔레트의 액션 실행.
 
 use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
-use crate::adapters::ui::input::key_path::{allows, focus_path_levels, path_keybindings};
+use crate::adapters::ui::input::key_path::{allows, path_keybindings};
 use crate::runtime::engine_read::EngineRead;
 use winit::keyboard::{Key, ModifiersState};
 
@@ -592,31 +592,35 @@ impl MainView {
 
     /// `edit_judged`이면 이 키의 편집(복사·잘라내기·붙여넣기) 판정이 이미 끝나 넘긴 키다. 편집 바인딩은
     /// 다시 고르지 않고 그 밖의 바인딩만 판정한다.
-    pub(crate) fn handle_shortcut_after_edit_judgment(
+    pub(crate) fn run_node_host_binding(
         &mut self,
         engine: &EngineRead<'_>,
         key: &Key,
         mods: ModifiersState,
         edit_judged: bool,
+        target: &CommandTarget,
+        level: KeyLevel,
     ) -> bool {
-        // 앞 세 단계(편집·복사·탐색기 목록 키)는 포커스 surface의 Surface level 후보다.
-        let path = focus_path_levels(&self.state, engine);
-        let surface = allows(path, KeyLevel::Surface);
-        if surface && !edit_judged && self.handle_webview_edit_shortcut(engine, key, mods) {
-            return true;
+        if level == KeyLevel::Surface {
+            if !edit_judged && self.handle_webview_edit_shortcut(engine, key, mods) {
+                return true;
+            }
+            if !edit_judged && self.handle_copy_shortcut(engine, key, mods) {
+                return true;
+            }
+            if self.handle_explorer_shortcut(engine, key, mods, edit_judged) {
+                self.base.state.dirty = true;
+                return true;
+            }
         }
-
-        if surface && !edit_judged && self.handle_copy_shortcut(engine, key, mods) {
-            return true;
-        }
-
-        if surface && self.handle_explorer_shortcut(engine, key, mods, edit_judged) {
-            self.base.state.dirty = true;
-            return true;
-        }
-
-        let target = self.state.command_target(engine);
-        self.run_target_shortcuts(engine, key, mods, &target, !edit_judged, path)
+        self.run_target_shortcuts(
+            engine,
+            key,
+            mods,
+            target,
+            !edit_judged,
+            Some(PathLevels::only(level)),
+        )
     }
 
     /// native WebView 가 받은 키를 그 surface 의 `target` 으로 처리한다. 편집 바인딩은 받은 WebView 에

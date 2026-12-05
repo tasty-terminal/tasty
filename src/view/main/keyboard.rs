@@ -267,12 +267,22 @@ impl MainView {
         edit_judged: bool,
     ) -> bool {
         let shortcut_key = self.shortcut_lookup_key(event);
-        if self.handle_shortcut_after_edit_judgment(
-            engine,
-            &shortcut_key,
-            self.base.state.modifiers,
-            edit_judged,
-        ) {
+        let target = self.state.command_target(engine);
+        let step = self.key_plugin_step;
+        let path = step
+            .levels
+            .unwrap_or_else(crate::adapters::ui::input::key_level::PathLevels::all);
+        if path.toward_root().any(|level| {
+            step.host.contains(level)
+                && self.run_node_host_binding(
+                    engine,
+                    &shortcut_key,
+                    self.base.state.modifiers,
+                    edit_judged,
+                    &target,
+                    level,
+                )
+        }) {
             self.after_shortcut_consumed(engine);
             return true;
         }

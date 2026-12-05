@@ -212,10 +212,29 @@ pub(crate) fn command_scope_level(scope: CommandScope) -> KeyLevel {
 }
 
 /// 키 경로에 있는 노드들의 level 집합. engine은 늘 경로의 끝이라 들어 있다.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PathLevels(u8);
 
 impl PathLevels {
+    pub(crate) const fn empty() -> Self {
+        Self(0)
+    }
+
+    pub(crate) fn only(level: KeyLevel) -> Self {
+        Self(level.bit())
+    }
+
+    pub(crate) fn from_levels(levels: impl IntoIterator<Item = KeyLevel>) -> Self {
+        levels.into_iter().fold(Self::empty(), Self::with)
+    }
+
+    pub(crate) fn toward_root(self) -> impl Iterator<Item = KeyLevel> {
+        KeyLevel::ALL
+            .into_iter()
+            .rev()
+            .filter(move |level| self.contains(*level))
+    }
+
     /// engine만 있는 경로(펼친 팝업·무대).
     pub(crate) fn engine_only() -> Self {
         Self(KeyLevel::Engine.bit())
