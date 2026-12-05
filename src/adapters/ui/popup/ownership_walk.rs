@@ -27,7 +27,7 @@ impl Walk<'_> {
                     );
                     (PopupNode::Host(id), &self.manager.popups.addresses[&id])
                 }
-                Content::Plugin { id, key: owned } => {
+                Content::Plugin { id, key: owned, .. } => {
                     assert_eq!(key, owned.get());
                     assert!(self.plugins.insert(*id, key).is_none());
                     assert_eq!(self.manager.plugin_node_key(*id), Some(key));
