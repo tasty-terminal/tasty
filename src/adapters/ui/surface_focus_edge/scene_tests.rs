@@ -238,8 +238,8 @@ fn painted_at(shapes: &[egui::epaint::ClippedShape], at: egui::Pos2) -> bool {
 }
 
 /// 실제 칠하기 경로(`paint`)를 egui 패스로 돌린다. 배율 1.75·물리 위 끝 117 leaf에서 띠 도형 아래 끝은 host가
-/// 정한 물리 121이다(논리 왕복으로 다시 계산하면 120). host 팝업이 위인 프레임에는 합성되는 본문의 잘림 영역만
-/// 띠에서 빠지고, 같은 팝업 영역이라도 잘림 영역 밖은 칠한다. host 팝업이 아래면 행을 그대로 칠한다.
+/// 정한 물리 121이다(논리 왕복으로 다시 계산하면 120). 합성할 플러그인 본문의 잘림 영역만
+/// 띠에서 빠지고, 같은 팝업 영역이라도 잘림 영역 밖은 칠한다. 본문이 없으면 행을 그대로 칠한다.
 #[test]
 fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
     const PPP: f32 = 1.75;
@@ -342,7 +342,7 @@ fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
     for x in [50.0, 145.0, 195.0] {
         assert!(
             painted_at(&under, egui::pos2(x, row_y)),
-            "host 팝업이 아래면 x={x}도 칠한다"
+            "합성할 본문이 없으면 x={x}도 칠한다"
         );
     }
 

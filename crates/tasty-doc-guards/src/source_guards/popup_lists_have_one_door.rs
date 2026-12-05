@@ -520,7 +520,7 @@ impl Scan {
             // 팝업 관리자와 상태에서는 소속으로 읽히는 칸만 고정한다.
             POPUP => &[
                 ("PopupState", &["layout", "scope_visible"]),
-                ("PopupManager", &["plugin_parents"]),
+                ("PopupManager", &[]),
             ],
             _ => &[],
         };
@@ -567,7 +567,10 @@ impl Scan {
             .collect::<Vec<_>>();
         assert_eq!(
             variants,
-            ["Host(Box<PopupState>)", "Plugin{id:u64,key:OwnedNodeKey}"]
+            [
+                "Host(Box<PopupState>)",
+                "Plugin{id:u64,key:OwnedNodeKey,expanded:bool,}"
+            ]
         );
         let pub_fields = braced_bodies(masked, "PopupLists", true)
             .iter()

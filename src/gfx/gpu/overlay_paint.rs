@@ -126,10 +126,9 @@ impl super::GpuState {
     }
 
     /// 오버레이 창을 투명으로 지우고 오버레이 paint job 과 plugin mesh 팝업을 그린다. 메인 pass 와 같은
-    /// 그룹 순서를 쓰고 mesh 도 `pages` 안만 칠한다. shape 가 없어도 지운 프레임을 올린다(유효한 빈 그림).
+    /// 인스턴스 순서를 따르고 본문도 페이지에 속한 픽셀만 칠한다. shape 가 없어도 지운 프레임을 올린다(유효한 빈 그림).
     /// 창이 없거나 host 를 숨겼고 준비 중도 아니면 `Ok(false)` 라 기록이 남지 않는다. surface 를 잃었고 다시 설정해도 얻지 못하면 창을 버리고 `Err` 를
     /// 돌려준다. 호출자는 그 프레임부터 `Hide` 로 돌아간다.
-    #[allow(clippy::too_many_arguments)] // reason: 오버레이 pass 한 번에 필요한 프레임 입력 그대로
     pub(super) fn render_webview_overlay(
         &mut self,
         shapes: Vec<ClippedShape>,
