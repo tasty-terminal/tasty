@@ -4284,3 +4284,92 @@ fn an_official_surface_popup_keeps_its_place_between_two_host_popups() {
         );
     }
 }
+
+/// Exercise both sides of the GTK key bridge using an editable page and a real host popup.
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display, xdotool and the bundled HTML plugin"]
+fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
+    let display = x11_harness_display().expect("private X11 display");
+    let app = TastyInstance::spawn();
+    let page = app.tasty_home().join("popup-focus.html");
+    std::fs::write(
+        &page,
+        r#"<!doctype html><style>
+        input { position:fixed; inset:0; width:100%; height:100%; background:#808000 }
+        input:valid { background:#008080 }
+        </style><input required pattern="p">"#,
+    )
+    .unwrap();
+    let surface = app.first_surface_id();
+    app.call(
+        "split",
+        json!({
+            "level":"pane", "target_surface":surface.to_string(), "direction":"vertical",
+            "type":"html", "url":format!("file://{}", page.display()),
+        }),
+    );
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap();
+    let key = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .env("DISPLAY", &display)
+                .args(args)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        );
+    };
+    let page_color = |color| {
+        let mut center = None;
+        let ready = tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(12),
+            Duration::from_millis(100),
+            |_| {
+                let Some(c) = x11_capture_webview(&display, window).expect("read native WebView")
+                else {
+                    return false;
+                };
+                let (_, _, w, h) = c.child;
+                if c.child_at(w / 2, h / 2) == color {
+                    center = Some((c.child_root.0 + w / 2, c.child_root.1 + h / 2));
+                }
+                center.is_some()
+            },
+        );
+        assert!(ready, "page did not show input color {color:#08x}");
+        center.unwrap()
+    };
+    let panel = |open| {
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(6),
+                Duration::from_millis(75),
+                |_| app.call("ui.state", json!({}))["notification_panel_open"] == json!(open)
+            ),
+            "notification panel open={open}"
+        );
+    };
+    let (x, y) = page_color(0x808000);
+    key(&["windowfocus", "--sync", &window.to_string()]);
+    x11_pointer(
+        &display,
+        &[Pointer::Move(x, y), Pointer::Press, Pointer::Release],
+    )
+    .unwrap();
+    key(&["key", "p"]);
+    page_color(0x008080);
+    key(&["key", "BackSpace"]);
+    page_color(0x808000);
+
+    key(&["key", "ctrl+shift+i"]);
+    panel(true);
+    key(&["key", "x", "Escape"]);
+    panel(false);
+    key(&["key", "p"]);
+    // Only the exact one-character value validates. A leaked x or a lost p stays yellow.
+    page_color(0x008080);
+}
