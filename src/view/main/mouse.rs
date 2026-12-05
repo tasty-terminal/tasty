@@ -47,27 +47,17 @@ impl MainView {
     }
 
     pub(super) fn compute_hovered_link(&self, engine: &EngineRead<'_>) -> Option<HoveredLink> {
-        let pos = self.cursor_position?;
-        let terminal_rect = self.compute_terminal_rect();
-        let x = pos.x as f32;
-        let y = pos.y as f32;
-        if !terminal_rect.contains(PhysicalPx(x), PhysicalPx(y)) {
-            return None;
-        }
-        // 마우스 아래 surface id를 구하고 그 surface의 terminal을 사용.
-        // focused 기반이 아니라 실제 hover 위치의 surface로 판별해야 여러 pane 중
-        // 어느 곳이든 동작한다.
-        let scale_factor = self.base.gpu.scale_factor();
-        let surface_id =
-            self.state
-                .surface_id_at_position(engine, x, y, terminal_rect, scale_factor)?;
+        let (surface_id, x, y) = self.surface_under_pointer(engine)?;
         if engine.live.occupancy.is_hard_occupied(surface_id) {
             return None;
         }
         let terminal = engine.visible_terminal(surface_id)?;
-        let surface_rect =
-            self.state
-                .surface_rect_by_id(engine, surface_id, terminal_rect, scale_factor)?;
+        let surface_rect = self.state.surface_rect_by_id(
+            engine,
+            surface_id,
+            self.compute_terminal_rect(),
+            self.base.gpu.scale_factor(),
+        )?;
 
         let cwd = engine.terminals.cwd(surface_id);
         let mirror = !engine.terminals.has_pty(surface_id);
@@ -636,21 +626,7 @@ impl MainView {
             }
             ElementState::Released => self.right_link_press.take(),
         };
-        let terminal_rect = self.compute_terminal_rect();
-        let Some(pos) = self.cursor_position else {
-            return;
-        };
-        let (x, y) = (pos.x as f32, pos.y as f32);
-        if !terminal_rect.contains(PhysicalPx(x), PhysicalPx(y)) {
-            return;
-        }
-        let Some(surface_id) = self.state.surface_id_at_position(
-            engine,
-            x,
-            y,
-            terminal_rect,
-            self.base.gpu.scale_factor(),
-        ) else {
+        let Some((surface_id, x, y)) = self.surface_under_pointer(engine) else {
             return;
         };
         let tracking = engine
@@ -717,41 +693,44 @@ impl MainView {
 
     /// 미들클릭 라우팅: 트래킹 ON 에서만 앱에 보고 (트래킹 OFF 는 무동작 유지).
     fn handle_middle_button(&mut self, engine: &EngineRead<'_>, button_state: ElementState) {
-        let terminal_rect = self.compute_terminal_rect();
-        if let Some(pos) = self.cursor_position {
-            let (x, y) = (pos.x as f32, pos.y as f32);
-            if terminal_rect.contains(PhysicalPx(x), PhysicalPx(y))
-                && let Some(surface_id) = self.state.surface_id_at_position(
-                    engine,
-                    x,
-                    y,
-                    terminal_rect,
-                    self.base.gpu.scale_factor(),
-                )
-                && engine
-                    .find_terminal_by_id(surface_id)
-                    .map(|t| {
-                        self.effective_click_tracking(engine, surface_id, t.mouse_tracking())
-                            != tasty_terminal::MouseTrackingMode::None
-                    })
-                    .unwrap_or(false)
-            {
-                self.report_mouse_event(
-                    engine,
-                    surface_id,
-                    x,
-                    y,
-                    1,
-                    false,
-                    button_state == ElementState::Released,
-                );
-                if button_state == ElementState::Pressed {
-                    self.state
-                        .pointer_grabs
-                        .reported(MouseButton::Middle, surface_id);
-                }
-            }
+        let Some((surface_id, x, y)) = self.surface_under_pointer(engine) else {
+            return;
+        };
+        let Some(terminal) = engine.find_terminal_by_id(surface_id) else {
+            return;
+        };
+        if self.effective_click_tracking(engine, surface_id, terminal.mouse_tracking())
+            == tasty_terminal::MouseTrackingMode::None
+        {
+            return;
         }
+        self.report_mouse_event(
+            engine,
+            surface_id,
+            x,
+            y,
+            1,
+            false,
+            button_state == ElementState::Released,
+        );
+        if button_state == ElementState::Pressed {
+            self.state
+                .pointer_grabs
+                .reported(MouseButton::Middle, surface_id);
+        }
+    }
+
+    fn surface_under_pointer(&self, engine: &EngineRead<'_>) -> Option<(u32, f32, f32)> {
+        let pos = self.cursor_position?;
+        let (x, y) = (pos.x as f32, pos.y as f32);
+        let rect = self.compute_terminal_rect();
+        if !rect.contains(PhysicalPx(x), PhysicalPx(y)) {
+            return None;
+        }
+        let sid =
+            self.state
+                .surface_id_at_position(engine, x, y, rect, self.base.gpu.scale_factor())?;
+        Some((sid, x, y))
     }
 
     /// 좌클릭 라우팅: 상태 갱신(left_mouse_down·vi_copy 종료) 후 링크클릭 →
@@ -919,15 +898,23 @@ impl MainView {
             .surface_at(index.address_of(key)?, key)?
             .descriptor()
             .id;
-        let at = self.cursor_position.map(|p| (p.x as f32, p.y as f32));
-        let mesh = at.is_some_and(|(x, y)| {
-            self.egui_mesh_target_at(engine, x, y)
-                .is_some_and(|(s, ..)| s == sid)
-                || self
-                    .attach_mesh_target_at(engine, x, y)
-                    .is_some_and(|(s, _)| s == sid)
-        });
-        (mesh || engine.as_ref().visible_terminal(sid).is_some()).then_some(key)
+        (self.mesh_wheel_target(engine, sid).is_some()
+            || engine.as_ref().visible_terminal(sid).is_some())
+        .then_some(key)
+    }
+
+    fn mesh_wheel_target(&self, engine: &EngineRead<'_>, surface: u32) -> Option<MeshHoverTarget> {
+        let pos = self.cursor_position?;
+        let (x, y) = (pos.x as f32, pos.y as f32);
+        if self
+            .egui_mesh_target_at(engine, x, y)
+            .is_some_and(|(sid, ..)| sid == surface)
+        {
+            return Some(MeshHoverTarget::Local(surface));
+        }
+        self.attach_mesh_target_at(engine, x, y)
+            .filter(|(sid, _)| *sid == surface)
+            .map(|(sid, _)| MeshHoverTarget::Attach(sid))
     }
 
     /// 분할 노드가 받은 좌버튼 누름(`PointerRoute::Divider`). 포커스를 바꾸지 않고 드래그를 시작한다(`true`). 띠 안이면
@@ -1108,31 +1095,46 @@ impl MainView {
         x: f32,
         y: f32,
     ) -> (usize, usize) {
-        let terminal_rect = self.compute_terminal_rect();
-        let cell_w = self.base.gpu.cell_width();
-        let cell_h = self.base.gpu.cell_height();
         let Some(terminal) = engine.visible_terminal(surface_id) else {
             return (1, 1);
         };
+        let view = terminal.with_view(&self.state.terminal_views.get(engine, surface_id), |view| {
+            view.viewport()
+        });
+        self.report_cell_in_view(engine, surface_id, x, y, view)
+    }
+
+    fn report_cell_in_view(
+        &self,
+        engine: &EngineRead<'_>,
+        surface_id: u32,
+        x: f32,
+        y: f32,
+        view: tasty_terminal::ViewportInfo,
+    ) -> (usize, usize) {
         let Some(rect) = self.state.surface_rect_by_id(
             engine,
             surface_id,
-            terminal_rect,
+            self.compute_terminal_rect(),
             self.base.gpu.scale_factor(),
         ) else {
             return (1, 1);
         };
-        terminal.with_view(&self.state.terminal_views.get(engine, surface_id), |view| {
-            let point =
-                crate::selection::pixel_to_grid(x, y, &rect, cell_w, cell_h, view.viewport());
-            let row = point
-                .absolute_row
-                .saturating_sub(view.viewport().top_row)
-                .min(view.rows().saturating_sub(1))
-                + 1;
-            let col = point.col.min(view.cols().saturating_sub(1)) + 1;
-            (col, row)
-        })
+        let point = crate::selection::pixel_to_grid(
+            x,
+            y,
+            &rect,
+            self.base.gpu.cell_width(),
+            self.base.gpu.cell_height(),
+            view,
+        );
+        let row = point
+            .absolute_row
+            .saturating_sub(view.top_row)
+            .min(view.cut.rows.saturating_sub(1))
+            + 1;
+        let col = point.col.min(view.cut.cols.saturating_sub(1)) + 1;
+        (col, row)
     }
 
     /// 캡처 제외 목록에 해당하거나 hard 점유 중이면 클릭 트래킹을 None으로 처리한다.
@@ -1271,58 +1273,29 @@ impl MainView {
             let hit_surface = hit_surface.map(|(sid, _)| sid);
             // egui-mesh surface 휠 forward (A1-S7): 버블이 고른 잎이 egui-mesh surface 면
             // 스크롤 델타를 논리 포인트로 변환해 누적하고 소비한다.
-            if let Some(pos) = self.cursor_position {
-                let (x, y) = (pos.x as f32, pos.y as f32);
-                // 노치 거리는 host egui 옵션이 런타임 단일 출처다 — host 위젯이 스크롤하는
-                // 거리와 plugin 표면이 받는 거리를 같게 유지한다(docs/surfaces/terminal/index.md).
-                let line_scroll =
-                    crate::plugin_bridge::wire_scroll::line_scroll(&self.base.gpu.egui_ctx);
-                if let Some((sid, _plugin_id, _rect)) = self
-                    .egui_mesh_target_at(engine, x, y)
-                    .filter(|(sid, ..)| hit_surface == Some(*sid))
-                {
-                    let (dx, dy) = match delta {
-                        MouseScrollDelta::LineDelta(lx, ly) => {
-                            ((line_scroll * lx).value(), (line_scroll * ly).value())
-                        }
-                        MouseScrollDelta::PixelDelta(p) => {
-                            let ppp = self.base.gpu.scale_factor().max(f32::EPSILON);
-                            (
-                                PhysicalPx(p.x as f32).to_logical(ppp).value(),
-                                PhysicalPx(p.y as f32).to_logical(ppp).value(),
-                            )
-                        }
-                    };
-                    self.egui_mesh_push_scroll(sid, dx, dy);
-                    self.mark_dirty();
-                    return;
+            if let Some(target) = hit_surface.and_then(|sid| self.mesh_wheel_target(engine, sid)) {
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        let line =
+                            crate::plugin_bridge::wire_scroll::line_scroll(&self.base.gpu.egui_ctx);
+                        ((line * x).value(), (line * y).value())
+                    }
+                    MouseScrollDelta::PixelDelta(p) => {
+                        let ppp = self.base.gpu.scale_factor().max(f32::EPSILON);
+                        (
+                            PhysicalPx(p.x as f32).to_logical(ppp).value(),
+                            PhysicalPx(p.y as f32).to_logical(ppp).value(),
+                        )
+                    }
+                };
+                match target {
+                    MeshHoverTarget::Local(sid) => self.egui_mesh_push_scroll(sid, dx, dy),
+                    MeshHoverTarget::Attach(sid) => self.attach_mesh_push_scroll(sid, dx, dy),
                 }
-                // attach mesh mirror surface 휠 forward — 위와 동형이되
-                // 목적지가 원격.
-                if let Some((sid, _rect)) = self
-                    .attach_mesh_target_at(engine, x, y)
-                    .filter(|(sid, _)| hit_surface == Some(*sid))
-                {
-                    let (dx, dy) = match delta {
-                        MouseScrollDelta::LineDelta(lx, ly) => {
-                            ((line_scroll * lx).value(), (line_scroll * ly).value())
-                        }
-                        MouseScrollDelta::PixelDelta(p) => {
-                            let ppp = self.base.gpu.scale_factor().max(f32::EPSILON);
-                            (
-                                PhysicalPx(p.x as f32).to_logical(ppp).value(),
-                                PhysicalPx(p.y as f32).to_logical(ppp).value(),
-                            )
-                        }
-                    };
-                    self.attach_mesh_push_scroll(sid, dx, dy);
-                    self.mark_dirty();
-                    return;
-                }
+                self.mark_dirty();
+                return;
             }
 
-            // 버블이 고른 surface, 창 노드가 받았으면 선택 surface.
-            let terminal_rect = self.compute_terminal_rect();
             let target_id = hit_surface.or_else(|| self.state.focused_surface_id(&*engine));
 
             if let Some(surface_id) = target_id {
@@ -1352,39 +1325,20 @@ impl MainView {
                 let Some((is_alt, tracking, sgr, content)) = info else {
                     return;
                 };
-                let (cols, rows) = (content.cut.cols, content.cut.rows);
 
                 if tracking != tasty_terminal::MouseTrackingMode::None {
                     // 마우스 추적이 켜져 있으면 휠을 마우스 이벤트로 전송한다 (표준
                     // 동작). alt screen 이라고 무조건 arrow 로 바꾸면, 앱(예: Claude
                     // Code)이 그 arrow 를 history 이동으로 해석해 스크롤이 깨진다.
-                    let cell_w = self.base.gpu.cell_width();
-                    let cell_h = self.base.gpu.cell_height();
-                    let (col, row) = self
-                        .cursor_position
-                        .and_then(|pos| {
-                            let (x, y) = (pos.x as f32, pos.y as f32);
-                            let rect = self.state.surface_rect_by_id(
-                                &*engine,
-                                surface_id,
-                                terminal_rect,
-                                self.base.gpu.scale_factor(),
-                            )?;
-                            let point = crate::selection::pixel_to_grid(
-                                x, y, &rect, cell_w, cell_h, content,
-                            );
-                            // viewport 기준 1-based (col, row). alt screen 은 scrollback
-                            // 이 없어 absolute_row 가 곧 viewport row.
-                            let viewport_top = content.top_row;
-                            let row = point
-                                .absolute_row
-                                .saturating_sub(viewport_top)
-                                .min(rows.saturating_sub(1))
-                                + 1;
-                            let col = point.col.min(cols.saturating_sub(1)) + 1;
-                            Some((col, row))
-                        })
-                        .unwrap_or((1, 1));
+                    let (col, row) = self.cursor_position.map_or((1, 1), |pos| {
+                        self.report_cell_in_view(
+                            engine,
+                            surface_id,
+                            pos.x as f32,
+                            pos.y as f32,
+                            content,
+                        )
+                    });
                     // xterm wheel button: 64 = up, 65 = down.
                     let btn = if lines > 0 { 64 } else { 65 };
                     let count = lines.unsigned_abs() as usize;
