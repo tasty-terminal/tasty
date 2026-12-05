@@ -35,13 +35,18 @@ fn fixture() -> (
 }
 
 /// 그린 Retry 버튼이 누를 수 있는지. 버튼이 없으면 None.
-fn drawn_retry_clickable(error: &TransferError, engine: &EngineRead<'_>) -> Option<bool> {
+fn drawn_retry_clickable(error: TransferError, engine: &EngineRead<'_>) -> Option<bool> {
     let ctx = egui::Context::default();
     let th = theme::theme();
+    let payload = queue_of([error]);
+    let button = retry_button_state(
+        &queue_items(&payload)[0],
+        retry_target(&payload, engine).as_ref(),
+    );
     let mut drawn = None;
     let _output = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            drawn = draw_error_footer(ui, &th, retry_button_state(error, engine))
+            drawn = draw_error_footer(ui, &th, button)
                 .retry_response
                 .map(|r| r.sense.senses_click());
         });
@@ -59,9 +64,9 @@ fn a_failure_whose_surface_is_gone_draws_retry_disabled() {
     let gone = failure(PopupScope::Workspace(8), Some(GONE_SURFACE));
     let live = failure(PopupScope::Surface(sid), Some(sid));
     let rejected = failure(PopupScope::Surface(sid), None);
-    assert_eq!(drawn_retry_clickable(&gone, &read), Some(false));
-    assert_eq!(drawn_retry_clickable(&live, &read), Some(true));
-    assert_eq!(drawn_retry_clickable(&rejected, &read), None);
+    assert_eq!(drawn_retry_clickable(gone, &read), Some(false));
+    assert_eq!(drawn_retry_clickable(live, &read), Some(true));
+    assert_eq!(drawn_retry_clickable(rejected, &read), None);
 }
 
 /// 실패 `errors`를 차례로 가진 인스턴스 데이터.
@@ -79,13 +84,25 @@ fn queue_items(
         .items
 }
 
+fn retry(
+    state: &mut crate::state::RequestContext,
+    engine: &EngineRead<'_>,
+    payload: &mut PopupPayload,
+) -> PopupAction {
+    retry_head_error(
+        retry_target(payload, engine),
+        |intent| state.dispatch_intent(intent),
+        payload,
+    )
+}
+
 /// 결속할 surface가 없는 Retry는 항목과 재시도 데이터를 그대로 두고 아무것도 실행하지 않는다.
 #[test]
 fn retry_for_a_gone_surface_keeps_the_failure() {
     let (mut state, mut session, _sid) = fixture();
     let mut payload = queue_of([failure(PopupScope::Workspace(8), Some(GONE_SURFACE))]);
     let engine = session.borrow_mut();
-    let action = retry_head_error(&mut state, &engine.read(), &mut payload);
+    let action = retry(&mut state, &engine.read(), &mut payload);
     assert!(matches!(action, PopupAction::None));
     assert_eq!(queue_items(&payload).len(), 1);
     assert!(queue_items(&payload)[0].retry.is_some());
@@ -98,7 +115,7 @@ fn retry_for_a_live_surface_queues_the_upload() {
     let (mut state, mut session, sid) = fixture();
     let mut payload = queue_of([failure(PopupScope::Surface(sid), Some(sid))]);
     let engine = session.borrow_mut();
-    let action = retry_head_error(&mut state, &engine.read(), &mut payload);
+    let action = retry(&mut state, &engine.read(), &mut payload);
     assert!(matches!(action, PopupAction::Close));
     assert!(queue_items(&payload)[0].retry.is_none());
     let intents = state.take_pending_intents();
@@ -185,6 +202,20 @@ fn the_next_failure_stays_in_the_scope(press: Press) {
     );
 }
 
+pub(crate) fn draw_error_for_test(
+    ui: &mut egui::Ui,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
+) -> PopupAction {
+    draw_transfer_error(
+        ui,
+        retry_target(cx.payload, engine),
+        |intent| state.dispatch_intent(intent),
+        cx,
+    )
+}
+
 /// 본문의 Enter(Dismiss)를 그린 프레임에 누른다.
 fn dismiss(
     state: &mut crate::state::RequestContext,
@@ -215,7 +246,7 @@ fn dismiss(
                 ),
                 payload: &mut *payload,
             };
-            action = draw_transfer_error(ui, state, engine, &mut cx);
+            action = draw_error_for_test(ui, state, engine, &mut cx);
         });
     });
     action
@@ -228,7 +259,7 @@ fn dismiss_shows_the_next_failure_in_the_same_scope() {
 
 #[test]
 fn retry_shows_the_next_failure_in_the_same_scope() {
-    the_next_failure_stays_in_the_scope(retry_head_error);
+    the_next_failure_stays_in_the_scope(retry);
 }
 
 /// 키 주인 실패 안내 본문을 `held` 를 붙인 Enter 한 프레임으로 그리고 닫는지 돌려준다.
@@ -250,7 +281,7 @@ fn error_closes_on_enter(
         &engine,
         OwnerBody {
             id: TRANSFER_ERROR_POPUP_ID,
-            draw: draw_transfer_error,
+            draw: draw_error_for_test,
             payload: &mut payload,
             keyboard: crate::adapters::ui::popup::PopupKeyboard::Keys,
         },

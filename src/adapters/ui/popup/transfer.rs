@@ -9,6 +9,7 @@ use crate::adapters::ui::icons;
 use crate::adapters::ui::popup::{PopupAction, PopupPayload};
 use crate::i18n::t;
 use crate::runtime::engine_read::EngineRead;
+use crate::runtime::surface_binding::SurfaceBinding;
 use crate::state::MainViewState;
 use crate::theme;
 
@@ -380,10 +381,10 @@ pub fn on_close_transfer_error(
 
 /// 실패 팝업 draw_fn. 헤더(warn + "Transfer failed") → prose + reason well → Dismiss
 /// /(전송 중 실패만)Retry. Esc/scrim = Dismiss. 큐가 비면 self-close.
-pub fn draw_transfer_error(
+pub(crate) fn draw_transfer_error(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    target: Option<SurfaceBinding>,
+    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let th = theme::theme();
@@ -392,7 +393,7 @@ pub fn draw_transfer_error(
     };
     let name = head.name.clone();
     let reason = head.reason.clone();
-    let retry_button = retry_button_state(head, engine);
+    let retry_button = retry_button_state(head, target.as_ref());
     let download_run = matches!(head.kind, TransferErrorKind::DownloadRun { .. });
 
     // passive로 열린 실패 안내는 다른 팝업·surface에서 누른 키로 닫히지 않는다(통로가 키 주인에게만 준다).
@@ -447,7 +448,7 @@ pub fn draw_transfer_error(
     }
 
     if retry {
-        return retry_head_error(state, engine, cx.payload);
+        return retry_head_error(target, dispatch, cx.payload);
     }
     // 닫기 훅이 맨 앞 실패를 꺼내고 다음 실패를 그 출처로 다시 연다.
     if dismiss {
@@ -460,11 +461,20 @@ pub fn draw_transfer_error(
 /// 실패 항목의 Retry 버튼. None은 재시도 데이터가 없어 버튼을 그리지 않는다.
 /// Some(false)는 업로드한 surface에 결속할 수 없어 비활성으로 그린다. 재시도는 붙여넣은
 /// 그 surface의 터미널에 경로를 넣는 일이라 다른 surface로 보내지 않는다.
-fn retry_button_state(error: &TransferError, engine: &EngineRead<'_>) -> Option<bool> {
-    error.retry.as_ref().map(|payload| {
-        crate::runtime::surface_binding::SurfaceBinding::capture(engine, payload.surface_id)
-            .is_some()
-    })
+fn retry_button_state(error: &TransferError, target: Option<&SurfaceBinding>) -> Option<bool> {
+    error.retry.as_ref().map(|_| target.is_some())
+}
+
+pub(super) fn retry_target(
+    payload: &PopupPayload,
+    engine: &EngineRead<'_>,
+) -> Option<SurfaceBinding> {
+    let request = TransferErrorQueue::of(payload)?
+        .items
+        .front()?
+        .retry
+        .as_ref()?;
+    SurfaceBinding::capture(engine, request.surface_id)
 }
 
 /// 실패 팝업 아래쪽 버튼에서 눌린 것.
@@ -520,8 +530,8 @@ fn draw_error_footer(
 /// 맨 앞 실패를 저장한 페이로드로 다시 업로드한다. 업로드한 surface에 결속할 수 없으면
 /// 항목을 그대로 두고 경고만 남긴다.
 fn retry_head_error(
-    state: &mut MainViewState,
-    engine: &EngineRead<'_>,
+    target: Option<SurfaceBinding>,
+    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
     payload: &mut PopupPayload,
 ) -> PopupAction {
     let Some(surface_id) = TransferErrorQueue::of(payload)
@@ -531,8 +541,7 @@ fn retry_head_error(
     else {
         return PopupAction::None;
     };
-    let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface_id)
-    else {
+    let Some(target) = target.filter(|binding| binding.surface_id() == surface_id) else {
         tracing::warn!(
             surface_id,
             "upload retry not run: its surface is gone; the failure stays listed"
@@ -543,7 +552,7 @@ fn retry_head_error(
         .and_then(|q| q.items.front_mut())
         .and_then(|err| err.retry.take())
     {
-        state.dispatch_intent(
+        dispatch(
             crate::intent::Intent::Engine(crate::app::engine_action::EngineAction::ImageUpload {
                 target,
                 request: payload,
@@ -812,6 +821,9 @@ fn format_mib(bytes: u64) -> String {
         format!("{v:.1} {}", UNITS[u])
     }
 }
+
+#[cfg(test)]
+pub(crate) use error_tests::draw_error_for_test;
 
 #[cfg(test)]
 #[path = "transfer_error_tests.rs"]

@@ -595,7 +595,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::transfer::transfer_error_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::transfer::draw_transfer_error,
+                draw_fn: |ui, state, engine, cx| super::transfer::draw_transfer_error(
+                    ui, super::transfer::retry_target(cx.payload, engine), |intent| state.dispatch_intent(intent), cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::transfer::on_close_transfer_error),

@@ -173,6 +173,10 @@ const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca7
 const RETIRED: &[(&str, &str)] = &[
     (
         "src/adapters/ui/popup/defs.rs",
+        "super::transfer::draw_transfer_error",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
         "super::dag_list::draw_dag_list_popup",
     ),
     (
@@ -236,6 +240,7 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,engine,cx|super::transfer::draw_transfer_error(ui,super::transfer::retry_target(cx.payload,engine),|intent|state.dispatch_intent(intent),cx,)",
     "|ui,state,engine,cx|super::dag_list::draw_dag_list_popup(ui,state.active_workspace_index(engine),|surface|state.reveal_surface(engine,surface),engine,cx,)",
     "|ui,state,engine,cx|super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(ui,|id|super::confirm_force_detach_workspace::apply_force_detach(state,engine,id),engine,cx,)",
     "|ui,state,engine,cx|super::confirm_close_remote::draw_confirm_close_remote(ui,|pending|super::confirm_close_remote::confirm(state,pending),engine,cx,)",

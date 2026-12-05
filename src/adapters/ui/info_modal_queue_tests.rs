@@ -592,7 +592,7 @@ fn a_passive_queue_popup_ignores_enter_and_escape() {
         ),
         (
             TRANSFER_ERROR_POPUP_ID,
-            crate::adapters::ui::popup::transfer::draw_transfer_error,
+            crate::adapters::ui::popup::transfer::draw_error_for_test,
             PopupPayload::TransferError(crate::adapters::ui::popup::transfer::TransferErrorQueue {
                 items: [Queued {
                     item: failure("f"),

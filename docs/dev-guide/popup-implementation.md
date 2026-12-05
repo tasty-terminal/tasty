@@ -156,6 +156,8 @@ state.dispatch_intent(
 
 "없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 35개(정의 34개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
 
+파일 전송 실패 팝업은 실패 큐의 첫 업로드가 가리키는 surface를 그리기 직전에 확인한다. 본문은 그 대상과 업로드 요청을 보낼 함수만 받는다. 대상이 사라지면 재시도 버튼은 비활성 상태이고, 실패 항목은 큐에 남는다.
+
 ### sizer 는 매 프레임 돈다 (열 때 한 번이 아니다)
 
 `popup::frame::draw_popup_layer` 의 첫 루프가 등록된 모든 def 의 `sizer` 를 **프레임마다**
