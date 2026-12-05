@@ -58,10 +58,8 @@ fn draw_popups(
                 }
             }
         }
-        if press {
-            if let Some((_, layer)) = layers.first() {
-                ctx.move_to_top(*layer);
-            }
+        if press && let Some((_, layer)) = layers.first() {
+            ctx.move_to_top(*layer);
         }
         crate::adapters::ui::popup::order_popup_layers(ctx, &mut layers, std::iter::empty());
     });
