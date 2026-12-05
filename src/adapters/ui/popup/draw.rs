@@ -338,6 +338,15 @@ impl PopupManager {
         // 닫기·포커스·맨 앞으로 올리기를 먼저 처리한다. 이동·리사이즈 시작은
         // 콘텐츠를 그린 뒤 위젯이 포인터를 사용했는지 확인하고 결정한다.
         if let Some(press) = press {
+            // A widget can own the press while a popup attached to an ancestor gets an outside click.
+            let scrim_focus = self.route_outside_press(
+                ctx,
+                press,
+                &open_indices,
+                draw_ctx,
+                plugin_occluders,
+                &mut closed,
+            );
             if let Some(iid) = hovered_close.filter(|_| press.is_primary()) {
                 closed.push((iid, PopupCloseReason::CloseButton));
             } else if let Some(iid) = hovered_collapse.filter(|_| press.is_primary()) {
@@ -353,14 +362,7 @@ impl PopupManager {
                 if !press.focus_decided {
                     self.focus_on_press(Some(super::focus::PopupNode::Host(iid)));
                 }
-            } else if let Some(iid) = self.route_outside_press(
-                ctx,
-                press,
-                &open_indices,
-                draw_ctx,
-                plugin_occluders,
-                &mut closed,
-            ) {
+            } else if let Some(iid) = scrim_focus {
                 bring_front = Some(iid);
                 if !press.focus_decided {
                     self.focus_on_press(Some(super::focus::PopupNode::Host(iid)));

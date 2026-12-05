@@ -129,6 +129,9 @@ impl PopupManager {
         let mut focus_to: Option<(PopupInstanceId, u64)> = None;
         for &i in open_indices {
             let popup = &self.popups[i];
+            if super::child_overlay_hit(ctx, popup.instance, press.pos) {
+                continue;
+            }
             let placement = popup.placement_scope();
             let target = OutsideTarget {
                 placement_scope: &placement,

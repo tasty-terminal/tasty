@@ -144,6 +144,44 @@ fn state(mgr: &PopupManager, iid: PopupInstanceId) -> Option<(bool, egui::Pos2, 
 /// Given R의 덮는·바깥 클릭 닫기 팝업이 포커스를 가졌을 때, When L을 누르면, Then 열림·위치·순번은 그대로이고
 /// 포커스만 잃는다(범위 밖 누름은 그 팝업을 닫지 않고, 포커스 위치는 누른 L 이다).
 #[test]
+fn a_press_inside_a_surface_popup_also_dismisses_an_exposed_window_popup() {
+    let mut mgr = manager(false, true);
+    let surface = open_r(&mut mgr, true);
+    let mut menu = PopupState::new(
+        "window_menu",
+        "menu",
+        egui::vec2(120.0, 80.0),
+        PopupScope::Window,
+    );
+    menu.look = menu.look.covering(false);
+    menu.declared_look = menu.look;
+    menu.close_on_outside_click = true;
+    mgr.register(menu);
+    let window = mgr
+        .open_request(
+            &OpenRequest::new("window_menu", PopupScope::Window)
+                .at(egui::pos2(20.0, 20.0))
+                .focused(),
+            true,
+        )
+        .unwrap();
+    let at = mgr.instance(surface).unwrap().content_rect().center();
+    assert!(!mgr.instance(window).unwrap().popup_rect().contains(at));
+    press(&mut mgr, at, R, egui::PointerButton::Primary);
+    assert!(mgr.instance(surface).is_some());
+    assert_eq!(
+        mgr.focus(),
+        Some(super::super::focus::PopupNode::Host(surface))
+    );
+    let closed: Vec<_> = mgr
+        .take_closed_queue()
+        .into_iter()
+        .map(|p| (p.instance, p.reason))
+        .collect();
+    assert_eq!(closed, [(window, PopupCloseReason::OutsideClick)]);
+}
+
+#[test]
 fn a_press_outside_the_scope_keeps_the_popup_open_and_takes_its_focus() {
     let mut mgr = manager(true, true);
     let iid = open_r(&mut mgr, true);
