@@ -721,16 +721,15 @@ surface 뿐 아니라 **plugin popup 콘텐츠도 egui-mesh 로 자가 렌더**�
 팝업 셸(scrim / bg_panel / border / outside-click / Esc / 단일 인스턴스 가드 / 크기)은
 **host 가 소유**하고, plugin 은 **콘텐츠만 mesh 로** 그린다. 근거: [포커스 정책](../design/policies/focus.md) —
 팝업 open/close/focus 같은 *사용자 조작*은 host 소유다(에이전트/plugin 이 사용자 상태를
-좌우하지 않는다). host 는 `draw_plugin_popups`(`src/plugin_bridge/popup_render.rs`)에서
-셸을 egui 로 그리고, plugin mesh 는 셸 내부 content_rect 에 **host egui pass 후** 합성한다
-(mesh 는 content_rect 로 clip 되어 border/close 를 덮지 않는다).
+좌우하지 않는다). 호스트는 `draw_prepared_plugin_popups`에서 셸을 그리고, 본문을 넣을 자리를 셸 레이어에 표시한다.
+GPU는 그 자리에서 플러그인 mesh를 콘텐츠 영역에 맞춰 잘라 그린 다음 위쪽 레이어를 이어서 그린다.
 
 ### 데이터 흐름 (surface 대비 차이만)
 
 ```
 [host]  popup.set_context { instance_id, width_px, height_px, ppp, raw_input }
           │  surface 와 달리 surface_id 대신 host 발급 instance_id 로 키잉
-          │  raw_input 은 draw_plugin_popups 가 ctx.input 의 egui 이벤트를 content-local
+          │  raw_input 은 draw_prepared_plugin_popups 가 ctx.input 의 egui 이벤트를 content-local
           │  좌표로 변환(콘텐츠 영역 안의 포인터 + 키/텍스트/IME만) — host 가 받은 실제 입력만
           ▼
 [plugin] EguiMeshPopup::paint(&ctx.host, &ctx.params, |ctx| { ... })

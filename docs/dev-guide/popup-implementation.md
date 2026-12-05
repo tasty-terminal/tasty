@@ -282,7 +282,7 @@ if cx.keys.consume(BasicKey::Confirm) { /* apply */ }
 
 ## 콘텐츠 레이어 — `egui::Area` 등록 (스크롤·클립)
 
-팝업 콘텐츠(`draw_fn`)는 `PopupManager::draw`(`popup/draw.rs`)에서 **`egui::Area` 로 등록**되어 렌더된다. Area id = bg/title painter 와 동일한 layer_id(`Id("popup")+popup_id+z_idx`) → 한 레이어로 통합(z-order 자동 정합).
+호스트는 팝업 콘텐츠(`draw_fn`)를 `PopupManager::draw_routed`에서 `egui::Area`로 등록한다. 배경·제목·콘텐츠가 같은 레이어를 쓰며, 레이어 ID는 팝업 종류와 인스턴스 ID로 만든다. 팝업을 앞으로 올려도 이 ID는 유지된다.
 
 - **왜 Area 여야 하나**: egui 의 `Memory::layer_id_at` 은 **등록된 Area 만** 인식한다. 콘텐츠를 bare `Ui::new(layer_id)` 로 그리면 layer_id_at 이 팝업 레이어를 못 찾아 `ScrollArea::ui_contains_pointer()`=false → **휠/드래그 스크롤 입력이 무시**된다(위젯 클릭은 별도 widget hit-test 경로라 정상 → "클릭은 되는데 스크롤만 안 되는" 증상). 그래서 스크롤 가능한 콘텐츠(`ScrollArea`, `egui_extras::Table`)를 담는 팝업은 Area 등록이 필수다.
 - **`movable(false)` + `sense(hover)`**: 드래그/클램핑/outside-click 은 `PopupManager` 가 **수동 좌표 hit-test**로 처리하므로 Area 가 클릭/드래그를 소비하지 않게 한다. egui Area 등록은 egui 내부 스크롤/호버 라우팅 전용이고, 터미널 입력 차단(`pointer_layer`, geometry 기반)과는 독립이다.

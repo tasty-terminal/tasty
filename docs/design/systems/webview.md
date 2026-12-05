@@ -934,7 +934,7 @@ macOS·Windows는 투명 모드를 보고하지 않고 주 표면의 불투명 �
 | 종류 | 기록 위치 | 상자 |
 |---|---|---|
 | `HostPopup` | `PopupManager::draw` | 보이는 non-passive host 팝업. 텍스트 입력 다이얼로그(이름 바꾸기)도 host 팝업이다. 포커스를 받지 않는다고 선언한 팝업(`keyboard: None`)은 제외한다([passive 팝업](popup.md#passive-팝업)) |
-| `PluginPopup` | `draw_plugin_popups` | plugin 팝업 셸. 호스트가 직전 프레임 영역으로 입력을 판정하므로 같은 레이어의 직전·현재 영역을 합친다 |
+| `PluginPopup` | `draw_prepared_plugin_popups` | plugin 팝업 셸. 오버레이는 같은 레이어의 직전·현재 영역을 합치고, 호스트 팝업의 히트 테스트는 이번 프레임 배치를 사용한다 |
 | `Dropdown` | 프레임 끝 `webview_overlay::end_frame` | 열린 egui 팝업 레이어(`popup_below_widget`·`ComboBox` 등)다. 팝오버 래퍼(`with_popover_frame`)가 연 드롭다운은 부모 레이어와 가장자리를 함께 기록한다 |
 
 | 층 | 모드 적용 |
