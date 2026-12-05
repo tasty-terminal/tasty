@@ -569,7 +569,7 @@ impl Scan {
             variants,
             [
                 "Host(Box<PopupState>)",
-                "Plugin{id:u64,key:OwnedNodeKey,expanded:bool,}"
+                "Plugin{id:u64,key:OwnedNodeKey,rank:u64,expanded:bool,}"
             ]
         );
         let pub_fields = braced_bodies(masked, "PopupLists", true)

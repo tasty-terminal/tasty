@@ -20,7 +20,7 @@ impl<'a> PluginDisplay<'a> {
     pub(crate) fn local_popups<'view>(
         self,
         owner: &'view PopupManager,
-    ) -> impl Iterator<Item = (u64, &'a PopupInstance, &'view PopupScope)> + 'view
+    ) -> impl Iterator<Item = (u64, &'a PopupInstance, &'view PopupScope, u64)> + 'view
     where
         'a: 'view,
     {
@@ -29,6 +29,7 @@ impl<'a> PluginDisplay<'a> {
                 id,
                 self.manager.popup_instance(id)?,
                 owner.plugin_scope(id)?,
+                owner.plugin_rank(id)?,
             ))
         })
     }

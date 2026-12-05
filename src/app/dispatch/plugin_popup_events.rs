@@ -158,7 +158,11 @@ pub(crate) fn drain_plugin_popup_events<'a>(
         forget_failed_popup_opens(s, &failed);
         drained_closes.append(&mut s.plugin_popup_closes);
         drained_banner_closes.append(&mut s.plugin_banner_closes);
-        drained_focus_bumps.append(&mut s.plugin_popup_focus_bumps);
+        for id in std::mem::take(&mut s.plugin_popup_focus_bumps) {
+            if s.popups.raise_plugin(id) {
+                drained_focus_bumps.push(id);
+            }
+        }
     }
     // Collect the explicit reasons from all roots before appending forced descendant closes.
     // Closing the host parent may already have removed the plugin node from its owner list.

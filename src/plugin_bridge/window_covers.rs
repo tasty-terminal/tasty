@@ -25,7 +25,6 @@ pub(crate) struct CoverPass {
 /// plugin 인스턴스 하나에서 창 덮개 판정에 쓰는 값.
 struct PluginSeed {
     id: u64,
-    z: u64,
     covers_scope: bool,
 }
 
@@ -41,7 +40,6 @@ pub(crate) fn prepare<'a>(
         plugins: local_instances
             .map(|(id, inst)| PluginSeed {
                 id,
-                z: inst.z_seq,
                 covers_scope: inst.contribute.layout.covers_scope,
             })
             .collect(),
@@ -66,11 +64,12 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
     let layout = pass.layout.as_ref();
     let plugin = pass.plugins.iter().filter_map(|seed| {
         let logical = state.popups.plugin_scope(seed.id)?;
+        let rank = state.popups.plugin_rank(seed.id)?;
         let shown = PopupManager::is_scope_visible(logical, layout);
         let expands = state.popups.plugin_is_expanded(seed.id);
         let on_window = expands || *logical == PopupScope::Window;
         (shown && on_window && (seed.covers_scope || expands))
-            .then(|| super::popup_render::window_cover(seed.id, seed.z))
+            .then(|| super::popup_render::window_cover(seed.id, rank))
     });
     state
         .popups

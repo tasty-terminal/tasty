@@ -88,7 +88,7 @@ pub(super) fn handle_debug_host_popup_list(
         .iter()
         .map(|def| {
             // z_seq는 플러그인 팝업과 공유하므로 두 목록의 겹침 순서를 비교할 수 있다.
-            let geom = state.popups.open_geometry(def.id);
+            let geom = state.popups.debug_geometry(def.id);
             json!({
                 "id": def.id,
                 "title_key": def.title_key,

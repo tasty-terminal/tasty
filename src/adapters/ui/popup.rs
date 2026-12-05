@@ -407,9 +407,11 @@ pub struct PopupState {
     min_size: egui::Vec2,
     /// 리사이즈 진행 중이면 잡은 엣지 조합. `None`이면 리사이즈 중 아님.
     resizing: Option<ResizeEdges>,
-    /// host와 plugin 팝업이 공유하는 전역 순번. 열거나 맨 앞으로 올릴 때 갱신한다.
-    /// host 팝업끼리는 Vec 순서로 비교하고, 서로 다른 매니저 사이는 이 값으로 비교한다.
+    /// 그리기와 입력에 쓰는 소유 창 안의 순번.
     pub(crate) z_seq: u64,
+    /// 두 창 사이의 열기와 전면 이동을 비교하는 debug IPC 값.
+    #[cfg(debug_assertions)]
+    debug_z_seq: u64,
     /// 리사이즈 시작 시점의 팝업 rect (드래그 누적 계산 기준).
     resize_start_rect: egui::Rect,
     /// 사용자가 한 번이라도 리사이즈했으면 true. true 동안 sizer 의 size 덮어쓰기를
@@ -642,6 +644,8 @@ impl PopupState {
             min_size: default_size,
             resizing: None,
             z_seq: 0,
+            #[cfg(debug_assertions)]
+            debug_z_seq: 0,
             resize_start_rect: egui::Rect::ZERO,
             size_user_overridden: false,
             fullscreen_stage: None,
@@ -771,6 +775,8 @@ impl PopupState {
             min_size: self.min_size,
             resizing: self.resizing,
             z_seq: self.z_seq,
+            #[cfg(debug_assertions)]
+            debug_z_seq: self.debug_z_seq,
             resize_start_rect: self.resize_start_rect,
             size_user_overridden: self.size_user_overridden,
             fullscreen_stage: self.fullscreen_stage,
@@ -1395,7 +1401,7 @@ impl PopupManager {
             return;
         }
         if let Some(i) = self.index_of(iid) {
-            self.popups[i].z_seq = tasty_host_plugin::next_popup_z_seq();
+            self.popups.rank_host(iid);
             self.popups.raise(i);
         }
     }
@@ -1406,8 +1412,7 @@ impl PopupManager {
     }
 
     /// 열린 팝업의 순번과 화면 영역. 없거나 닫혔으면 None이다. 인스턴스가 여럿이면 맨 위 것이다.
-    // 호출처가 debug IPC와 시험뿐이라 release 빌드에서는 dead code다.
-    #[cfg(any(debug_assertions, test))]
+    #[cfg(test)]
     pub fn open_geometry(&self, id: PopupId) -> Option<(u64, egui::Rect)> {
         self.topmost_of(id).map(|p| (p.z_seq, p.popup_rect()))
     }

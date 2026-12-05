@@ -347,7 +347,7 @@ fn prepare_pass(
 ) {
     let instances: Vec<_> = PluginDisplay::new(mgr)
         .local_popups(&state.popups)
-        .map(|(id, inst, _)| (id, inst))
+        .map(|(id, inst, _, _)| (id, inst))
         .collect();
     crate::plugin_bridge::window_covers::prepare(state, layout, instances.into_iter());
 }

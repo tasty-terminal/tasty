@@ -31,6 +31,7 @@ enum Content {
     Plugin {
         id: u64,
         key: OwnedNodeKey,
+        rank: u64,
         expanded: bool,
     },
 }
@@ -86,10 +87,34 @@ pub(super) struct PopupLists {
     plugins: BTreeMap<u64, Address>,
     parent_closed_plugins: Vec<u64>,
     order: Vec<PopupInstanceId>,
+    last_rank: u64,
     layout: Option<(NodeKey, Arc<tasty_core::TreeIndex>)>,
 }
 
 impl PopupLists {
+    fn next_rank(&mut self) -> u64 {
+        self.last_rank += 1;
+        self.last_rank
+    }
+
+    pub(super) fn rank_host(&mut self, id: PopupInstanceId) {
+        let rank = if self.get(id).is_some_and(|p| p.arrange.takes_focus) {
+            self.next_rank()
+        } else {
+            0
+        };
+        let popup = self.get_mut(id).expect("live host popup");
+        popup.z_seq = rank;
+        #[cfg(debug_assertions)]
+        {
+            popup.debug_z_seq = if rank == 0 {
+                0
+            } else {
+                tasty_host_plugin::next_popup_z_seq()
+            };
+        }
+    }
+
     fn list(&self, address: &Address) -> &List {
         let mut list = &self.layouts[&address.layout];
         for ancestor in &address.path[..address.path.len() - 1] {
@@ -309,12 +334,14 @@ impl PopupLists {
                 path: vec![node],
             },
         };
+        let rank = self.next_rank();
         let previous = self.list_mut(&address).insert(
             node,
             Entry {
                 content: Content::Plugin {
                     id,
                     key,
+                    rank,
                     expanded: false,
                 },
                 children: List::new(),
@@ -653,6 +680,32 @@ impl PopupManager {
         })
     }
 
+    pub(crate) fn plugin_rank(&self, id: u64) -> Option<u64> {
+        let address = self.popups.plugins.get(&id)?;
+        let entry = &self.popups.list(address)[address.path.last()?];
+        match &entry.content {
+            Content::Plugin { rank, .. } => Some(*rank),
+            Content::Host(_) => None,
+        }
+    }
+
+    pub(crate) fn raise_plugin(&mut self, id: u64) -> bool {
+        let Some(address) = self.popups.plugins.get(&id).cloned() else {
+            return false;
+        };
+        let next = self.popups.next_rank();
+        let entry = self
+            .popups
+            .list_mut(&address)
+            .get_mut(address.path.last().expect("plugin key"))
+            .expect("live plugin");
+        let Content::Plugin { rank, .. } = &mut entry.content else {
+            unreachable!("plugin address points to host")
+        };
+        *rank = next;
+        true
+    }
+
     pub(crate) fn plugin_is_expanded(&self, id: u64) -> bool {
         self.popups.plugins.get(&id).is_some_and(|address| {
             let entry = &self.popups.list(address)[address.path.last().expect("plugin key")];
@@ -800,13 +853,8 @@ impl PopupManager {
             popup.open = true;
             self.popups.insert(popup, &scope, &self.lifetimes)
         };
-        let popup = self.popups.get_mut(iid)?;
-        popup.z_seq = if popup.arrange.takes_focus {
-            tasty_host_plugin::next_popup_z_seq()
-        } else {
-            0
-        };
-        Some(popup)
+        self.popups.rank_host(iid);
+        self.popups.get_mut(iid)
     }
 }
 

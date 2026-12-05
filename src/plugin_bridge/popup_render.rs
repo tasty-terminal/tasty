@@ -645,11 +645,12 @@ fn mesh_snapshots<'manager, 'view>(
             u64,
             &'manager tasty_host_plugin::PopupInstance,
             &'view PopupScope,
+            u64,
         ),
     >,
 ) -> Vec<MeshSnap> {
     let mut mesh_snaps: Vec<MeshSnap> = Vec::new();
-    for (id, inst, scope) in instances {
+    for (id, inst, scope, rank) in instances {
         let size = inst
             .contribute
             .size_hint
@@ -665,7 +666,7 @@ fn mesh_snapshots<'manager, 'view>(
                 size,
                 dismiss_on_outside_click: inst.contribute.dismiss_on_outside_click,
                 layout: inst.contribute.layout,
-                z_seq: inst.z_seq,
+                z_seq: rank,
                 display: SnapDisplay::Fits,
             }),
         }
@@ -1233,7 +1234,7 @@ mod tests {
         layout: &LayoutContext,
         pointer: Option<Pos2>,
     ) -> Option<Rect> {
-        let snaps = mesh_snapshots(std::iter::once((1, inst, scope)));
+        let snaps = mesh_snapshots(std::iter::once((1, inst, scope, 1)));
         place(snaps, layout, pointer, &[])
             .into_iter()
             .next()
@@ -1274,8 +1275,8 @@ mod tests {
         let placed = place(
             mesh_snapshots(
                 [
-                    (1, &bound, &PopupScope::Surface(7)),
-                    (2, &bound, &PopupScope::Surface(7)),
+                    (1, &bound, &PopupScope::Surface(7), 1),
+                    (2, &bound, &PopupScope::Surface(7), 2),
                 ]
                 .into_iter(),
             ),
@@ -1307,8 +1308,8 @@ mod tests {
         let placed = place(
             mesh_snapshots(
                 [
-                    (1, &plain, &PopupScope::Surface(7)),
-                    (2, &covering, &PopupScope::Surface(7)),
+                    (1, &plain, &PopupScope::Surface(7), 1),
+                    (2, &covering, &PopupScope::Surface(7), 2),
                 ]
                 .into_iter(),
             ),
@@ -1335,7 +1336,7 @@ mod tests {
             let mut inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
             inst.contribute.layout.escape = escape;
             let placed = place(
-                mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+                mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
                 &layout,
                 None,
                 &[],
@@ -1349,7 +1350,7 @@ mod tests {
         let hidden = layout_with_surface_7(false);
         let inst = instance(PopupScopeDecl::Window, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Window))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Window, 1))),
             &hidden,
             None,
             &[],
@@ -1455,7 +1456,7 @@ mod tests {
         let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let layout = layout_with_surface(7, narrow);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout,
             None,
             &[],
@@ -1480,7 +1481,7 @@ mod tests {
         let mut inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         inst.contribute.layout.fit = tasty_plugin_protocol::popup_decl::PopupFit::Shrink;
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout_with_surface(7, narrow),
             None,
             &[],
@@ -1496,7 +1497,7 @@ mod tests {
         let inst = instance(PopupScopeDecl::Surface, PopupAnchor::Cursor);
         let pointer = Pos2::new(1500.0, 200.0);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout_with_surface(7, narrow),
             Some(pointer),
             &[],
@@ -1513,7 +1514,7 @@ mod tests {
         let low = Rect::from_min_size(Pos2::new(0.0, 900.0), Vec2::new(1600.0, 100.0));
         let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout_with_surface(7, low),
             None,
             &[],
@@ -1528,7 +1529,7 @@ mod tests {
         let exact = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(400.0 + inset, 600.0));
         let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout_with_surface(7, exact),
             None,
             &[],
@@ -1545,7 +1546,7 @@ mod tests {
         let bar = popup::title_bar_height().value();
         for layout in [layout_with_surface(7, narrow), layout_with_surface_7(true)] {
             let placed = place(
-                mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+                mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
                 &layout,
                 None,
                 &[1],
@@ -1570,7 +1571,7 @@ mod tests {
             height: 1200,
         });
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout_with_surface_7(true),
             None,
             &[1],
@@ -1590,7 +1591,7 @@ mod tests {
     fn an_expanded_popup_hides_with_its_logical_scope() {
         let inst = instance(PopupScopeDecl::Surface, PopupAnchor::ScreenCenter);
         let placed = place(
-            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7)))),
+            mesh_snapshots(std::iter::once((1, &inst, &PopupScope::Surface(7), 1))),
             &layout_with_surface_7(false),
             None,
             &[1],

@@ -111,7 +111,7 @@ impl GpuState {
         let frame_popups: Vec<_> = plugin_manager
             .into_iter()
             .flat_map(|mgr| mgr.local_popups(&state.popups))
-            .map(|(id, inst, _)| (id, inst))
+            .map(|(id, inst, _, _)| (id, inst))
             .collect();
         let bodies = crate::plugin_bridge::popup_scope::bodies_to_decode(
             &state.plugin_mesh_popup_regions,
