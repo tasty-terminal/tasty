@@ -119,12 +119,9 @@ impl Effects {
             }
         }
         let mut changed = false;
-        for target in [
-            self.focus,
-            self.default_focus.filter(|_| !self.prevent_default),
-        ]
-        .into_iter()
-        .flatten()
+        if let Some(target) = self
+            .focus
+            .or(self.default_focus.filter(|_| !self.prevent_default))
         {
             if let Some(node) = live_popup(&state.popups, target) {
                 if state.popups.press_takes_focus(node) {
