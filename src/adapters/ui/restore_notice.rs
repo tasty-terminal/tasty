@@ -194,8 +194,8 @@ pub(crate) fn on_close_notice(
 /// `MainViewState::pass_notice`) 그 Esc 로 닫는다. 그리기 전에 안쪽 포커스가 다른 안내로 옮겨도 그 Esc 는 이 안내 것이다.
 pub(crate) fn draw_notice_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    owns_keys: bool,
+    drawn: &mut Option<egui::Rect>,
     cx: &mut PopupCx<'_>,
 ) -> PopupAction {
     let PopupPayload::RestoreNotice(notice) = &mut *cx.payload else {
@@ -214,7 +214,7 @@ pub(crate) fn draw_notice_popup(
         body: &entry.body,
         continue_label: crate::i18n::t("notice.continue"),
         title_bar_height: super::popup::title_bar_height(),
-        owns_keys: state.pass_notice() == Some(cx.instance),
+        owns_keys,
     };
     // 카드의 그림자와 바깥쪽 테두리는 카드 사각형 밖에 그린다. 관리자가 정한 콘텐츠 자르기를 창 전체로 넓힌다.
     ui.set_clip_rect(ui.ctx().screen_rect());
@@ -226,7 +226,6 @@ pub(crate) fn draw_notice_popup(
     if output.copy_path {
         ui.ctx().copy_text(entry.path.clone());
     }
-    let drawn = &mut state.restore_notices.drawn;
     *drawn = Some(drawn.map_or(output.rect, |rect| rect.union(output.rect)));
     let height = LogicalPx(output.rect.height());
     if notice.height != Some(height) {

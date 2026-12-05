@@ -21,22 +21,20 @@ pub fn tutorial_topics_default_size() -> egui::Vec2 {
 
 pub fn draw_tutorial_topics_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    tutorial: &mut super::TutorialRuntime,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
-    if !state.tutorial.catalog_loaded {
-        crate::adapters::ui::tutorial::open_catalog(state);
+    if !tutorial.catalog_loaded {
+        tutorial.open_catalog();
     }
     let th = theme::theme();
     let mut action = PopupAction::None;
     use crate::adapters::ui::popup::keys::BasicKey;
     if cx.keys.consume(BasicKey::Down) {
-        state.tutorial.popup_selected =
-            (state.tutorial.popup_selected + 1).min(all_topics().len() - 1);
+        tutorial.popup_selected = (tutorial.popup_selected + 1).min(all_topics().len() - 1);
     }
     if cx.keys.consume(BasicKey::Up) {
-        state.tutorial.popup_selected = state.tutorial.popup_selected.saturating_sub(1);
+        tutorial.popup_selected = tutorial.popup_selected.saturating_sub(1);
     }
 
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
@@ -85,10 +83,10 @@ pub fn draw_tutorial_topics_popup(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
                     for (i, topic) in all_topics().iter().enumerate() {
-                        let sel = state.tutorial.popup_selected == i;
-                        let status = if state.tutorial.progress[i].completed {
+                        let sel = tutorial.popup_selected == i;
+                        let status = if tutorial.progress[i].completed {
                             t("tutorial.status_done")
-                        } else if state.tutorial.progress[i].started {
+                        } else if tutorial.progress[i].started {
                             t("tutorial.status_progress")
                         } else {
                             t("tutorial.status_new")
@@ -100,7 +98,7 @@ pub fn draw_tutorial_topics_popup(
                             })
                             .inner
                         {
-                            state.tutorial.popup_selected = i;
+                            tutorial.popup_selected = i;
                         }
                     }
                 });
@@ -123,10 +121,10 @@ pub fn draw_tutorial_topics_popup(
                         .color(th.text_muted().to_egui()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let selected = state.tutorial.popup_selected;
-                    let resume = state.tutorial.progress[selected].resume > 0
-                        || (state.tutorial.progress[selected].started
-                            && !state.tutorial.progress[selected].completed);
+                    let selected = tutorial.popup_selected;
+                    let resume = tutorial.progress[selected].resume > 0
+                        || (tutorial.progress[selected].started
+                            && !tutorial.progress[selected].completed);
                     if resume
                         && Button::new(t("tutorial.btn_restart"))
                             .variant(ButtonVariant::Secondary)
@@ -134,13 +132,13 @@ pub fn draw_tutorial_topics_popup(
                             .show(ui, &th)
                             .clicked()
                     {
-                        state.tutorial.progress[selected].resume = 0;
-                        state.tutorial.request_start(selected);
+                        tutorial.progress[selected].resume = 0;
+                        tutorial.request_start(selected);
                         action = PopupAction::Close;
                     }
                     if Button::new(t(if resume {
                         "tutorial.btn_resume"
-                    } else if state.tutorial.progress[selected].completed {
+                    } else if tutorial.progress[selected].completed {
                         "tutorial.btn_replay"
                     } else {
                         "tutorial.btn_start"
@@ -150,7 +148,7 @@ pub fn draw_tutorial_topics_popup(
                     .show(ui, &th)
                     .clicked()
                     {
-                        state.tutorial.request_start(state.tutorial.popup_selected);
+                        tutorial.request_start(tutorial.popup_selected);
                         action = PopupAction::Close;
                     }
                 });
@@ -158,10 +156,10 @@ pub fn draw_tutorial_topics_popup(
         });
 
     if cx.keys.consume(BasicKey::Confirm) {
-        state.tutorial.request_start(state.tutorial.popup_selected);
+        tutorial.request_start(tutorial.popup_selected);
         action = PopupAction::Close;
     }
-    if state.tutorial.save_error {
+    if tutorial.save_error {
         ui.label(t("tutorial.save_error"));
     }
     action

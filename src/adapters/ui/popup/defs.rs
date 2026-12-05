@@ -885,7 +885,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: Some(crate::adapters::ui::tutorial::open_catalog),
-                draw_fn: crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup,
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(ui, &mut state.tutorial, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::tutorial::topic_popup::on_close),
@@ -989,7 +989,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::restore_notice::notice_size),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::restore_notice::draw_notice_popup,
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::restore_notice::draw_notice_popup(ui, state.pass_notice() == Some(cx.instance), &mut state.restore_notices.drawn, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::restore_notice::on_close_notice),

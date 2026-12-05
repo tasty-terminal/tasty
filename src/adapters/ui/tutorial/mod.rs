@@ -35,11 +35,17 @@ pub fn resolve_marker_rect(
 
 /// The catalog can be opened by menu, shortcut or the existing debug UI path.
 pub fn open_catalog(state: &mut MainViewState) {
-    if let Some(a) = state.tutorial.active {
-        state.tutorial.interrupt();
-        state.tutorial.save_progress(a.topic);
+    state.tutorial.open_catalog();
+}
+
+impl TutorialRuntime {
+    fn open_catalog(&mut self) {
+        if let Some(active) = self.active {
+            self.interrupt();
+            self.save_progress(active.topic);
+        }
+        self.load_progress();
     }
-    state.tutorial.load_progress();
 }
 
 pub fn interrupt_and_reopen(state: &mut MainViewState) {
