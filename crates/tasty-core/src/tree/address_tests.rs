@@ -1,0 +1,115 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use super::index_tests::{SEEDS, random_core, ref_tree};
+use crate::{CoreState, NodeKind};
+use tasty_model::{EmptySurface, Workspace};
+
+#[test]
+fn snapshot_paths_reenter_every_kind_after_structural_edits() {
+    let mut kinds = HashSet::new();
+    for seed in SEEDS {
+        random_core(seed, 64, |core, _| {
+            let reference = ref_tree(core);
+            let snapshot = core.tree_snapshot();
+            let parents: std::collections::HashMap<_, _> =
+                reference.nodes.iter().copied().collect();
+            for (node, _) in &reference.nodes {
+                kinds.insert(node.kind());
+                let route = snapshot.addressed_path(node.key()).unwrap();
+                let expected: Vec<_> =
+                    std::iter::successors(Some(*node), |node| parents[node]).collect();
+                assert_eq!(
+                    route.iter().map(|(node, _)| *node).collect::<Vec<_>>(),
+                    expected
+                );
+                for (id, address) in route {
+                    assert_eq!(snapshot.address_of(id.key()), Some(&address));
+                    assert_eq!(core.node_at(&address, id.key()), Some(id));
+                    let target = core.node_mut(&address, id.key()).unwrap();
+                    assert_eq!(target.id(), id);
+                    assert_eq!(target.domain_id(), reference.domains[&id]);
+                }
+            }
+            assert!(Arc::ptr_eq(&snapshot, &core.tree_snapshot()));
+        });
+    }
+    assert_eq!(kinds.len(), 6);
+}
+
+fn mirror(id: u32) -> Workspace {
+    let mut row = Workspace::new_with_terminal_marker(id, "mirror".into(), 9, 10, 11);
+    row.mirror = true;
+    row
+}
+
+#[test]
+fn an_old_route_cannot_enter_another_row_with_the_same_domain_ids() {
+    let mut core = CoreState::new_base();
+    core.push_mirror_workspace(mirror(1));
+    core.push_mirror_workspace(mirror(1));
+    let first = core.node_of_surface(11).unwrap();
+    let second = ref_tree(&core)
+        .nodes
+        .iter()
+        .map(|(node, _)| *node)
+        .find(|node| node.kind() == NodeKind::Surface && *node != first)
+        .unwrap();
+    let snapshot = core.tree_snapshot();
+    let old_route = snapshot.addressed_path(first.key()).unwrap();
+    let shifted_route = snapshot.addressed_path(second.key()).unwrap();
+    assert!(
+        core.put_leaf_object(11, Box::new(EmptySurface::new(11)))
+            .is_ok()
+    );
+    assert!(
+        core.node_mut(&old_route[0].1, first.key())
+            .unwrap()
+            .surface_object_mut()
+            .is_some()
+    );
+    assert!(
+        core.node_mut(&shifted_route[0].1, second.key())
+            .unwrap()
+            .surface_object_mut()
+            .is_none()
+    );
+
+    // Removal hands the object to the remaining leaf. Both the occupied old slot and the now
+    // out-of-bounds slot must reject the old routes, including every ancestor on each route.
+    core.remove_mirror_workspace(1).unwrap();
+    for (node, address) in old_route.iter().chain(&shifted_route) {
+        assert_eq!(core.node_at(address, node.key()), None);
+        assert!(core.node_mut(address, node.key()).is_none());
+    }
+    let next = core.tree_snapshot();
+    assert_eq!(next.address_of(first.key()), None);
+    let current = next.address_of(second.key()).unwrap();
+    assert!(
+        core.node_mut(current, second.key())
+            .unwrap()
+            .surface_object_mut()
+            .is_some()
+    );
+    assert!(core.node_mut(current, first.key()).is_none());
+}
+
+#[test]
+fn reentry_does_not_rebuild_an_invalidated_index_or_drop_an_unmoved_target() {
+    let mut core = CoreState::new_base();
+    core.push_mirror_workspace(mirror(1));
+    let node = core.node_of_surface(11).unwrap();
+    let snapshot = core.tree_snapshot();
+    let path = snapshot.addressed_path(node.key()).unwrap();
+    core.push_mirror_workspace(mirror(2));
+    assert!(core.index.get().is_none());
+    for (node, address) in &path {
+        assert_eq!(core.node_at(address, node.key()), Some(*node));
+        assert_eq!(core.node_mut(address, node.key()).unwrap().id(), *node);
+    }
+    assert!(
+        core.index.get().is_none(),
+        "routing must not rebuild the index"
+    );
+    assert_eq!(snapshot.addressed_path(node.key()).unwrap(), path);
+}

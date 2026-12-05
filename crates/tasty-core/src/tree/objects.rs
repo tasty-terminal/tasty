@@ -7,100 +7,9 @@
 //! 칸은 트리 모양(id·부모·저장 위치·주소)이 아니므로 이 접근자는 색인을 비우지 않는다. 잎을 만들거나
 //! 없애거나 옮기는 연산은 여기에 없다.
 
-use super::index::LeafAddress;
+use super::address::NodeAddress;
 use crate::CoreState;
 use tasty_model::{PaneNode, Surface, SurfaceLayout, SurfaceLeaf, Workspace};
-
-fn leaf_in<'a>(workspace: &'a Workspace, address: &LeafAddress) -> Option<&'a SurfaceLeaf> {
-    let mut node = workspace.pane_layout();
-    for second in &address.pane_path {
-        node = match node {
-            PaneNode::Split {
-                first,
-                second: right,
-                ..
-            } => {
-                if *second {
-                    right
-                } else {
-                    first
-                }
-            }
-            PaneNode::Leaf(_) => return None,
-        };
-    }
-    let PaneNode::Leaf(pane) = node else {
-        return None;
-    };
-    let mut layout = pane.tabs.get(address.tab)?.layout_if_initialized()?;
-    for second in &address.surface_path {
-        layout = match layout {
-            SurfaceLayout::Split {
-                first,
-                second: right,
-                ..
-            } => {
-                if *second {
-                    right
-                } else {
-                    first
-                }
-            }
-            SurfaceLayout::Leaf(_) => return None,
-        };
-    }
-    match layout {
-        SurfaceLayout::Leaf(leaf) => Some(leaf),
-        SurfaceLayout::Split { .. } => None,
-    }
-}
-
-fn leaf_in_mut<'a>(
-    workspace: &'a mut Workspace,
-    address: &LeafAddress,
-) -> Option<&'a mut SurfaceLeaf> {
-    let mut node = workspace.pane_layout_mut();
-    for second in &address.pane_path {
-        node = match node {
-            PaneNode::Split {
-                first,
-                second: right,
-                ..
-            } => {
-                if *second {
-                    right
-                } else {
-                    first
-                }
-            }
-            PaneNode::Leaf(_) => return None,
-        };
-    }
-    let PaneNode::Leaf(pane) = node else {
-        return None;
-    };
-    let mut layout = pane.tabs.get_mut(address.tab)?.layout_opt.as_mut()?;
-    for second in &address.surface_path {
-        layout = match layout {
-            SurfaceLayout::Split {
-                first,
-                second: right,
-                ..
-            } => {
-                if *second {
-                    right
-                } else {
-                    first
-                }
-            }
-            SurfaceLayout::Leaf(_) => return None,
-        };
-    }
-    match layout {
-        SurfaceLayout::Leaf(leaf) => Some(leaf),
-        SurfaceLayout::Split { .. } => None,
-    }
-}
 
 fn panes_leaves<'a>(node: &'a PaneNode, out: &mut Vec<&'a SurfaceLeaf>) {
     match node {
@@ -153,39 +62,41 @@ pub(in crate::tree) fn take_all_in(workspace: &mut Workspace, out: &mut Vec<Box<
 
 impl CoreState {
     /// 그 id의 잎 주소. 저장 순서다.
-    fn leaf_addresses(&self, id: u32) -> &[LeafAddress] {
-        self.index()
+    fn leaf_addresses(&self, id: u32) -> impl Iterator<Item = &NodeAddress> {
+        let index = self.index();
+        index
             .surface_leaves
             .get(&id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+            .into_iter()
+            .flatten()
+            .filter_map(|key| index.address_of(*key))
     }
 
-    fn leaf_at(&self, address: &LeafAddress) -> Option<&SurfaceLeaf> {
-        leaf_in(self.workspace_in(address.slot), address)
+    fn leaf_at(&self, address: &NodeAddress) -> Option<&SurfaceLeaf> {
+        address.position.leaf(self.workspace_in(address.slot))
     }
 
     /// 칸이 찬 그 id의 잎 주소. 같은 id 잎이 여럿이면 저장 순서로 처음 찬 것이다.
-    fn object_address(&self, id: u32) -> Option<LeafAddress> {
+    fn object_address(&self, id: u32) -> Option<NodeAddress> {
         self.leaf_addresses(id)
-            .iter()
             .find(|address| self.leaf_at(address).is_some_and(SurfaceLeaf::has_object))
             .cloned()
     }
 
-    fn leaf_at_mut(&mut self, address: &LeafAddress) -> Option<&mut SurfaceLeaf> {
-        leaf_in_mut(self.workspace_in_mut(address.slot), address)
+    fn leaf_at_mut(&mut self, address: &NodeAddress) -> Option<&mut SurfaceLeaf> {
+        address
+            .position
+            .leaf_mut(self.workspace_in_mut(address.slot))
     }
 
     /// 트리에 그 id의 잎이 하나라도 있는가. 칸이 찼는지는 보지 않는다.
     pub fn has_surface_leaf(&self, id: u32) -> bool {
-        !self.leaf_addresses(id).is_empty()
+        self.leaf_addresses(id).next().is_some()
     }
 
     /// 그 id의 잎 칸에 든 객체.
     pub fn leaf_object(&self, id: u32) -> Option<&dyn Surface> {
         self.leaf_addresses(id)
-            .iter()
             .find_map(|address| self.leaf_at(address)?.object())
     }
 
@@ -208,7 +119,7 @@ impl CoreState {
     ) -> Result<Option<Box<dyn Surface>>, Box<dyn Surface>> {
         let Some(address) = self
             .object_address(id)
-            .or_else(|| self.leaf_addresses(id).first().cloned())
+            .or_else(|| self.leaf_addresses(id).next().cloned())
         else {
             return Err(object);
         };

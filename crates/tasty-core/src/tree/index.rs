@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use tasty_model::{NodeKey, PaneNode, SurfaceLayout, Workspace};
 
+use super::address::{Branch, NodeAddress, Position};
 use crate::CoreState;
 
 /// 화면 트리 노드의 층.
@@ -56,20 +57,10 @@ pub(crate) enum WorkspaceSlot {
     Mirror(usize),
 }
 
-/// 저장된 surface 잎 하나의 자리. pane 이진 트리 경로, pane 안 탭 순번, surface 이진 트리 경로로
-/// 그 workspace 안에서 잎까지 내려간다. 경로의 `true`는 분할의 둘째 쪽이다.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LeafAddress {
-    pub(crate) slot: WorkspaceSlot,
-    pub(crate) pane_path: Vec<bool>,
-    pub(crate) tab: usize,
-    pub(crate) surface_path: Vec<bool>,
-}
-
 struct Entry {
+    node: TreeNodeId,
     parent: Option<TreeNodeId>,
-    /// 노드가 든 workspace의 저장 위치. workspace 노드는 자기 자리다.
-    slot: WorkspaceSlot,
+    address: NodeAddress,
     /// workspace·pane·tab·surface 노드의 도메인 id. 분할 노드는 None이다.
     domain: Option<u32>,
 }
@@ -124,38 +115,55 @@ pub struct TreeIndex {
     pub(crate) workspace_display: HashMap<u32, usize>,
     slot_node: HashMap<WorkspaceSlot, TreeNodeId>,
     /// 실제 노드 → 부모·저장 위치.
-    nodes: HashMap<TreeNodeId, Entry>,
+    nodes: HashMap<NodeKey, Entry>,
     pub(crate) panes: HashMap<u32, PaneRep>,
     pub(crate) tabs: HashMap<u32, TabRep>,
     pub(crate) surfaces: HashMap<u32, SurfaceRep>,
     /// 화면 반복자에 보이는 workspace 안의 실제 surface 잎 전부.
     pub(crate) live_surfaces: HashSet<u32>,
-    /// surface id → 저장된 모든 잎의 주소. 저장 순서(local → mirror, workspace 안 전위 순서)다.
+    /// surface id → 저장된 모든 잎의 노드 키(주소는 노드 표에서 얻는다). 저장 순서(local → mirror, workspace 안 전위 순서)다.
     /// 화면 순서·pane 중복 필터를 거치는 대표 표와 달리 화면에 안 나오는 잎도 든다.
-    pub(crate) surface_leaves: HashMap<u32, Vec<LeafAddress>>,
+    pub(crate) surface_leaves: HashMap<u32, Vec<NodeKey>>,
     /// pane id → 가변 순서(저장 객체 전부를 화면 순서 목록의 첫 위치로 안정 정렬)에서
     /// 그 id의 pane을 가진 첫 workspace 저장 위치.
     pub(crate) mut_pane_first: HashMap<u32, WorkspaceSlot>,
 }
 
 struct Builder {
-    nodes: HashMap<TreeNodeId, Entry>,
+    nodes: HashMap<NodeKey, Entry>,
     /// 지금 돌고 있는 workspace의 저장 위치.
     slot: WorkspaceSlot,
     /// 지금 내려온 pane 경로·탭 순번·surface 경로.
-    pane_path: Vec<bool>,
+    pane_path: Branch,
     tab: usize,
-    surface_path: Vec<bool>,
-    leaves: HashMap<u32, Vec<LeafAddress>>,
+    surface_path: Branch,
+    leaves: HashMap<u32, Vec<NodeKey>>,
 }
 
 impl Builder {
     fn add(&mut self, node: TreeNodeId, parent: Option<TreeNodeId>, domain: Option<u32>) {
+        let position = match node.kind() {
+            NodeKind::Workspace => Position::Workspace,
+            NodeKind::Pane | NodeKind::PaneSplit => Position::Pane(self.pane_path.clone()),
+            NodeKind::Tab => Position::Tab {
+                pane: self.pane_path.clone(),
+                index: self.tab,
+            },
+            NodeKind::Surface | NodeKind::SurfaceSplit => Position::Surface {
+                pane: self.pane_path.clone(),
+                tab: self.tab,
+                path: self.surface_path.clone(),
+            },
+        };
         self.nodes.insert(
-            node,
+            node.key(),
             Entry {
+                node,
                 parent,
-                slot: self.slot,
+                address: NodeAddress {
+                    slot: self.slot,
+                    position,
+                },
                 domain,
             },
         );
@@ -171,11 +179,11 @@ impl Builder {
                     .iter()
                     .enumerate()
                     .map(|(at, tab)| {
+                        self.tab = at;
                         let tab_node = TreeNodeId::new(NodeKind::Tab, tab.key());
                         self.add(tab_node, Some(pane_node), Some(tab.id));
                         let mut surfaces = Vec::new();
                         if let Some(layout) = &tab.layout_opt {
-                            self.tab = at;
                             self.surfaces(layout, tab_node, &mut surfaces);
                         }
                         TabNodes {
@@ -219,12 +227,7 @@ impl Builder {
                     let node = TreeNodeId::new(NodeKind::Surface, surface.key());
                     self.add(node, Some(parent), Some(id));
                     out.push((id, node));
-                    self.leaves.entry(id).or_default().push(LeafAddress {
-                        slot: self.slot,
-                        pane_path: self.pane_path.clone(),
-                        tab: self.tab,
-                        surface_path: self.surface_path.clone(),
-                    });
+                    self.leaves.entry(id).or_default().push(node.key());
                 }
             }
             SurfaceLayout::Split { first, second, .. } => {
@@ -263,9 +266,9 @@ impl TreeIndex {
         let mut builder = Builder {
             nodes: HashMap::new(),
             slot: WorkspaceSlot::Local(0),
-            pane_path: Vec::new(),
+            pane_path: Branch::default(),
             tab: 0,
-            surface_path: Vec::new(),
+            surface_path: Branch::default(),
             leaves: HashMap::new(),
         };
         let mut first_slot = HashMap::new();
@@ -389,17 +392,37 @@ impl TreeIndex {
         }
     }
 
+    fn entry(&self, id: TreeNodeId) -> Option<&Entry> {
+        self.nodes.get(&id.key()).filter(|entry| entry.node == id)
+    }
+
+    /// Storage position of an actual node, including nodes hidden by duplicate domain IDs.
+    pub fn address_of(&self, key: NodeKey) -> Option<&NodeAddress> {
+        Some(&self.nodes.get(&key)?.address)
+    }
+
+    /// Freeze the endpoint-to-root route with the addresses for this event. Re-enter each step
+    /// with the corresponding key. No path or index lookup is needed while delivering the event.
+    pub fn addressed_path(&self, start: NodeKey) -> Option<Vec<(TreeNodeId, NodeAddress)>> {
+        let first = self.nodes.get(&start)?;
+        Some(
+            std::iter::successors(Some(first), |entry| self.entry(entry.parent?))
+                .map(|entry| (entry.node, entry.address.clone()))
+                .collect(),
+        )
+    }
+
     fn parent_of(&self, node: TreeNodeId) -> Option<TreeNodeId> {
-        self.nodes.get(&node)?.parent
+        self.entry(node)?.parent
     }
 
     /// 실제 노드가 든 workspace의 저장 위치. 트리에 없는 노드면 None이다.
     pub(crate) fn slot_of(&self, node: TreeNodeId) -> Option<WorkspaceSlot> {
-        self.nodes.get(&node).map(|entry| entry.slot)
+        self.entry(node).map(|entry| entry.address.slot)
     }
 
     fn path_to_root(&self, node: TreeNodeId) -> Option<TreePath> {
-        self.nodes.get(&node)?;
+        self.entry(node)?;
         let mut path = vec![node];
         let mut current = node;
         while let Some(parent) = self.parent_of(current) {
@@ -451,7 +474,7 @@ impl CoreState {
 
     /// 트리에 있는 workspace·pane·tab·surface 노드의 도메인 id. 분할 노드와 트리에 없는 노드는 None이다.
     pub fn domain_id_of(&self, node: TreeNodeId) -> Option<u32> {
-        self.index().nodes.get(&node)?.domain
+        self.index().entry(node)?.domain
     }
 
     pub fn node_of_workspace(&self, id: u32) -> Option<TreeNodeId> {
@@ -494,6 +517,6 @@ impl TreeIndex {
 
     /// 이 층의 이 키로 저장된 노드의 도메인 id. 대표가 아니어도 저장돼 있으면 낸다. 없으면 None이다.
     pub fn domain_of(&self, kind: NodeKind, key: NodeKey) -> Option<u32> {
-        self.nodes.get(&TreeNodeId::new(kind, key))?.domain
+        self.entry(TreeNodeId::new(kind, key))?.domain
     }
 }

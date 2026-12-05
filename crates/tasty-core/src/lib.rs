@@ -70,6 +70,7 @@ pub use streams::{
     STRUCTURE_STREAM_PREFIX, StreamBatch, StructureModels, evolve_streams, is_structure_stream,
 };
 pub use transform::{canonical, projection};
+pub use tree::address::{NodeAddress, NodeMut};
 pub use tree::finders::SurfaceDisplayPath;
 pub use tree::index::{NodeKind, TreeIndex, TreeNodeId, TreePath};
 pub use tree::selection::SelectionNodes;

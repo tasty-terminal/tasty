@@ -127,6 +127,8 @@ GUI의 `MainViewState`는 `src/state/main.rs`에, GUI 없는 `CommandContext`는
 
 화면 트리의 모든 노드(workspace·pane 분할·pane·tab·surface 분할·surface 잎)는 노드 키(`NodeKey`)를 든다. 노드 키는 프로세스 내부에서만 사용하는 node identity이고 wire·journal·저장·canonical 비교에 싣지 않는다. 노드 값을 만들 때 한 번 받고, 노드 이동·재결합은 값을 옮기므로 키를 유지하며, 새 노드는 새 키를 받는다. 화면 트리 노드 id(`TreeNodeId`)는 층과 이 키로 이루어지므로 다른 노드의 도메인 id가 겹치거나 사라져도 같은 노드를 가리킨다. 키로 도메인 id를 읽는 길은 `CoreState::domain_id_of`다. mirror 교체만 키를 옮긴다: workspace 키는 교체된 슬롯에 남고, pane·tab·surface는 옛 값과 새 값 안에서 같은 층의 도메인 id가 하나씩일 때만 옛 키를 받는다(정본 `Workspace::take_keys_from`). 객체 넘김·mirror 제거·추가는 키를 옮기지 않는다. split-hint는 surface 분할에만 있다. 기존 `focus_second` wire bool은 surface 분할 노드의 힌트 칸(`SplitNode`가 키와 함께 든다)에서 합성하고, split 생성의 hint 기본값은 true, layout/preset/undo 복원은 false이며 remote 입력은 받은 값을 보존한다.
 
+입력을 전달할 때는 `CoreState::tree_snapshot`에서 시작 노드의 `addressed_path`를 얻는다. 경로는 시작 노드에서 workspace까지 각 노드의 키와 실제 저장 주소를 함께 담는다. 한 걸음마다 `CoreState::node_at` 또는 `node_mut`가 그 주소의 현재 키를 확인한다. 주소 끝이 사라졌거나 다른 키가 차지하면 해당 걸음은 실패한다. 같은 도메인 id가 여러 곳에 있어도 주소는 처음 고른 노드만 가리킨다. 가변 재진입으로는 그 잎이 직접 소유한 실행 객체를 빌릴 수 있고, 경로를 따라가는 동안 색인을 다시 만들지 않는다.
+
 엔진의 트리 색인은 한 버전의 읽기 전용 스냅샷을 제공한다. 메인 View는 이 색인으로 host·plugin 팝업이 들어갈 소속 목록을 찾는다. 저널 투영과 원격 트리 교체·제거 뒤에는 바뀐 루트의 색인을 다시 연결한다. host 팝업은 대상의 로컬 도메인 id가 잠시 사라지면 원래 범위에서 대기하고, 프레임의 고아 판정 전까지 돌아오면 같은 인스턴스로 새 노드에 붙는다. 이때까지 돌아오지 않은 팝업은 기존 고아 판정에서 닫힌다. 창을 park하면 View가 목록과 창 키를 함께 보관한다.
 
 

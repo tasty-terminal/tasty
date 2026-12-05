@@ -53,6 +53,7 @@ const TREE_MUT: &[&str] = &[
 
 /// 잎 객체 칸 접근자. 구조가 아닌 칸이라 직접 트리 쓰기로 세지 않는다(`tree/objects.rs`).
 const LEAF_OBJECT: &[&str] = &[
+    "node_mut",
     "leaf_at_mut",
     "leaf_object_mut",
     "take_leaf_object",
@@ -302,6 +303,26 @@ fn the_tree_write_list_covers_every_mutable_core_method() {
         .map(|name| (*name).to_string())
         .collect();
     assert_eq!(found, listed);
+}
+
+/// The node_mut exemption is for runtime payload access. Its returned handle must not
+/// carry a mutable layout, descriptor, or replaceable leaf slot.
+#[test]
+fn the_checked_node_handle_can_only_borrow_the_leaf_payload() {
+    let src =
+        std::fs::read_to_string(repo_root().join("crates/tasty-core/src/tree/address.rs")).unwrap();
+    let masked = mask_non_code(&src);
+    let at = masked.find("pub struct NodeMut<").unwrap();
+    let (open, close) = block_after(&masked, at).unwrap();
+    assert_eq!(
+        squash(&masked[open + 1..close]),
+        "id:TreeNodeId,domain:Option<u32>,object:Option<&'amut(dynSurface+'static)>,"
+    );
+    let (_, open, _, start) = fn_spans(&masked)
+        .into_iter()
+        .find(|(name, ..)| name == "node_mut")
+        .unwrap();
+    assert!(squash(&masked[start..open]).ends_with("->Option<NodeMut<'_>>"));
 }
 
 /// 합성 입력: 저장 모양 + 직접 트리 쓰기, 저장 모양 + 위임, 시험 항목을 가른다.
