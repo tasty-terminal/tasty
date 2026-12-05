@@ -283,7 +283,7 @@ pub(crate) fn path_of_focus_node(state: &MainViewState, core: &CoreState) -> Sco
 /// 이미 옮겨진 값이다. 한 프레임에 누름이 여럿이면 첫 누름이다.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PressSnapshot {
-    pos: egui::Pos2,
+    pub(crate) pos: egui::Pos2,
     button: egui::PointerButton,
     focus_before: ScopePath,
 }

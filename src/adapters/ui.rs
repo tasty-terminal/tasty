@@ -90,6 +90,7 @@ pub fn draw_fullscreen_stage(
 }
 
 /// 팝업 뒤에 오버레이를 그린다. 같은 프레임의 플러그인 팝업도 소속 범위를 공유하도록 LayoutContext를 반환한다.
+#[cfg(test)]
 pub fn draw_popups(
     ctx: &egui::Context,
     state: &mut crate::state::RequestContext,
@@ -106,6 +107,18 @@ pub fn draw_popups(
         scale_factor,
     );
 
+    draw_popups_in_layout(ctx, state, engine, &draw_ctx, terminal_rect, scale_factor);
+    draw_ctx
+}
+
+pub(crate) fn draw_popups_in_layout(
+    ctx: &egui::Context,
+    state: &mut crate::state::RequestContext,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    draw_ctx: &LayoutContext,
+    terminal_rect: crate::model::PhysicalRect,
+    scale_factor: f32,
+) {
     // 닫힌 다음 프레임에는 무대 그리기가 실행되지 않아 일반 경로에서도 닫기 훅을 처리한다.
     fullscreen::drain_on_close_hooks(ctx, state, engine);
 
@@ -113,15 +126,14 @@ pub fn draw_popups(
     let column = notice_column_now(state, terminal_rect, scale_factor);
     state.popups.set_notice_column(Some(column));
 
-    popup::frame::draw_popup_layer(ctx, state, engine, &draw_ctx);
+    popup::frame::draw_popup_layer(ctx, state, engine, draw_ctx);
     // 열 아래에 잇는 attach 대기 칩은 이번 프레임에 그린 자리(처음 띄우거나 옮긴 검색 막대 포함)로 열을 다시 잰다.
     state.restore_notices.column_top = Some(crate::model::LogicalPx(
         notice_column_now(state, terminal_rect, scale_factor)
             .rect
             .top(),
     ));
-    overlay::draw_overlays(ctx, state, engine, &draw_ctx, terminal_rect, scale_factor);
-    draw_ctx
+    overlay::draw_overlays(ctx, state, engine, draw_ctx, terminal_rect, scale_factor);
 }
 
 /// 지금 창 범위 배너와 범위 위쪽에 붙은 팝업의 자리로 정한 안내 열.

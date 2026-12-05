@@ -37,9 +37,91 @@ fn default_popup_size() -> Vec2 {
     Vec2::new(s.width.value(), s.height.value())
 }
 
-/// 호스트 팝업과 같은 범위·가시성 규칙으로 배치하고 닫기 요청을 모은다.
-/// 보이지 않는 범위는 렌더·입력 대상에서 제외하지만 인스턴스와 전송 상태는 유지한다.
-/// layout에는 같은 프레임에서 호스트 팝업이 사용한 값을 받는다.
+pub(crate) struct PreparedPopups {
+    placed: Vec<(MeshSnap, Rect)>,
+    live_plugins: std::collections::BTreeMap<u64, String>,
+    pointer: Option<Pos2>,
+    scrims: (Vec<Rect>, Vec<bool>),
+}
+
+/// Publish the same boxes and covers to the host before it handles this pass's input.
+pub(crate) fn prepare_plugin_popups(
+    ctx: &Context,
+    state: &mut RequestContext,
+    manager: Option<PluginDisplay<'_>>,
+    layout: Option<&LayoutContext>,
+) -> PreparedPopups {
+    let snaps = manager
+        .map(|m| mesh_snapshots(m.local_popups(&state.popups)))
+        .unwrap_or_default();
+    let live_plugins = snaps
+        .iter()
+        .map(|s| (s.instance_id, s.plugin_id.clone()))
+        .collect();
+    let pointer = crate::adapters::ui::popup::route::RoutedPress::egui_press(ctx)
+        .map(|(pos, _)| state.press_snapshot.map_or(pos, |s| s.pos))
+        .or_else(|| ctx.input(|i| i.pointer.hover_pos()));
+    let placed = place_visible(
+        snaps,
+        layout,
+        ctx.screen_rect(),
+        pointer,
+        state.popups.plugin_expanded(),
+        display::collapsed_frames(ctx),
+    );
+    let scrims = scrim_plan(&placed, layout, ctx.screen_rect());
+    let prepared = PreparedPopups {
+        placed,
+        live_plugins,
+        pointer,
+        scrims,
+    };
+    prepared.publish(state);
+    prepared
+}
+
+impl PreparedPopups {
+    fn publish(&self, state: &mut RequestContext) {
+        state.plugin_popup_hittest.clear();
+        state.plugin_popup_covers.clear();
+        for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
+            state.plugin_popup_hittest.push(Occluder {
+                rect: *rect,
+                z_seq: snap.z_seq,
+            });
+            if snap.covers() {
+                state.plugin_popup_covers.push(Occluder {
+                    rect: *cover,
+                    z_seq: snap.z_seq,
+                });
+            }
+        }
+        state.popups.set_plugin_displays(
+            self.placed
+                .iter()
+                .map(|(s, _)| (s.instance_id, s.display.parent_display())),
+        );
+    }
+
+    fn remove_closed(
+        &mut self,
+        state: &mut RequestContext,
+        layout: Option<&LayoutContext>,
+        screen: Rect,
+    ) {
+        let count = self.placed.len();
+        self.placed
+            .retain(|(s, _)| state.popups.plugin_scope(s.instance_id).is_some());
+        if self.placed.len() != count {
+            self.scrims = scrim_plan(&self.placed, layout, screen);
+            self.publish(state);
+        }
+        self.live_plugins
+            .retain(|id, _| state.popups.plugin_scope(*id).is_some());
+    }
+}
+
+#[cfg(test)]
 pub fn draw_plugin_popups(
     ctx: &Context,
     state: &mut RequestContext,
@@ -47,13 +129,25 @@ pub fn draw_plugin_popups(
     plugin_manager: Option<PluginDisplay<'_>>,
     layout: Option<&LayoutContext>,
 ) {
+    let prepared = prepare_plugin_popups(ctx, state, plugin_manager, layout);
+    draw_prepared_plugin_popups(ctx, state, engine, plugin_manager, layout, prepared);
+}
+
+pub(crate) fn draw_prepared_plugin_popups(
+    ctx: &Context,
+    state: &mut RequestContext,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    plugin_manager: Option<PluginDisplay<'_>>,
+    layout: Option<&LayoutContext>,
+    prepared: PreparedPopups,
+) {
     use crate::adapters::ui::popup::body_keys::{hand_escape, withdraw_escape};
     // 창이 plugin 키 주인 몫으로 egui 입력에서 뺀 원래 Esc 사건. 렌더가 키 주인 팝업에만 키를 보내므로 렌더하는
     // 동안 넣는다. host 키 주인 몫은 host 그리기가 이미 꺼냈다. egui 의 사건 순서·눌린 키 상태는 넣은 사건으로
     // 갱신하고, 선언이 그 Esc 를 내용에 보내지 않으면 렌더가 wire 에서 그 누름만 건너뛴다.
     let handed = state.popups.take_handed_escape();
     let put = hand_escape(ctx, &handed);
-    draw_plugin_popups_with_keys(ctx, state, engine, plugin_manager, layout, &put);
+    draw_plugin_popups_with_keys(ctx, state, engine, plugin_manager, layout, &put, prepared);
     // plugin 렌더는 egui 입력에서 Esc 를 소비하지 않는다(wire 로 보낼 뿐이다).
     withdraw_escape(ctx, &put, false);
 }
@@ -65,6 +159,7 @@ fn draw_plugin_popups_with_keys(
     plugin_manager: Option<PluginDisplay<'_>>,
     layout: Option<&LayoutContext>,
     put: &crate::adapters::ui::popup::body_keys::PutEscape,
+    mut prepared: PreparedPopups,
 ) {
     // plugin Esc 는 창이 사건마다 그 수식키로 판정해 넘긴 Esc 가 있을 때다. egui 입력을 다시 읽지 않는다.
     let escape_pressed = !put.is_empty();
@@ -77,8 +172,6 @@ fn draw_plugin_popups_with_keys(
     state.plugin_mesh_popup_regions.clear();
     state.plugin_popup_layers.clear();
     state.plugin_popup_open = false;
-    state.plugin_popup_hittest.clear();
-    state.plugin_popup_covers.clear();
     state.plugin_drawn_covers.clear();
     state.plugin_popup_key_candidates.clear();
     state.plugin_popup_replies.clear();
@@ -92,56 +185,36 @@ fn draw_plugin_popups_with_keys(
         return;
     };
 
-    let mesh_snaps = mesh_snapshots(mgr.local_popups(&state.popups));
-
-    let live_mesh: HashSet<u64> = mesh_snaps.iter().map(|s| s.instance_id).collect();
-    // 그리지 않는 인스턴스에도 이미 받은 누름의 뗌을 보내도록 살아 있는 인스턴스의 플러그인을 남긴다.
-    let live_plugins: std::collections::BTreeMap<u64, String> = mesh_snaps
-        .iter()
-        .map(|s| (s.instance_id, s.plugin_id.clone()))
-        .collect();
+    prepared.remove_closed(state, layout, ctx.screen_rect());
+    let PreparedPopups {
+        placed,
+        live_plugins,
+        pointer: pointer_pos,
+        scrims: (scrim_rects, scrim_paints),
+    } = prepared;
     state
         .plugin_mesh_popup_forward
-        .retain(|k, _| live_mesh.contains(k));
-    state.plugin_key_bindings.retain(|k| live_mesh.contains(&k));
+        .retain(|k, _| live_plugins.contains_key(k));
+    state
+        .plugin_key_bindings
+        .retain(|k| live_plugins.contains_key(&k));
     // 사용자 활성화 기록은 조회로 소비하지 않고 팝업이 닫힐 때 제거한다.
     // 열린 동안 같은 팝업을 근거로 여러 번 사용자 요청을 보낼 수 있다(docs/features/file-handler/index.md).
     state
         .plugin_popup_user_activated
-        .retain(|k, _| live_mesh.contains(k));
+        .retain(|k, _| live_plugins.contains_key(k));
     // 닫힌 팝업은 다시 열면 범위 판정부터 한다.
     state
         .popups
-        .retain_plugin_expanded(|k| live_mesh.contains(&k));
+        .retain_plugin_expanded(|k| live_plugins.contains_key(&k));
     // 닫힌 팝업에 줄 선 편집 요청은 받을 곳이 없다. 그 보류는 App이 대상 닫힘으로 끝낸다.
     state
         .plugin_popup_edit_requests
-        .retain(|(k, _)| live_mesh.contains(k));
+        .retain(|(k, _)| live_plugins.contains_key(k));
     state
         .plugin_popup_edit_sent
-        .retain(|k, _| live_mesh.contains(k));
+        .retain(|k, _| live_plugins.contains_key(k));
 
-    let screen_rect = ctx.screen_rect();
-    // 누른 프레임에는 상자 안 판정도 누름 스냅샷의 좌표를 쓴다. host 팝업과 같은 점이다.
-    let pointer_pos = press
-        .map(|p| p.pos)
-        .or_else(|| ctx.input(|i| i.pointer.hover_pos()));
-
-    // 다른 팝업에 가린 좌표를 판정하려면 모든 팝업의 배치가 먼저 필요하다.
-    let placed = place_visible(
-        mesh_snaps,
-        layout,
-        screen_rect,
-        pointer_pos,
-        state.popups.plugin_expanded(),
-        display::collapsed_frames(ctx),
-    );
-    // plugin 팝업이 연 host 피커는 다음 host 판정에서 이 표시 상태를 따른다.
-    state.popups.set_plugin_displays(
-        placed
-            .iter()
-            .map(|(s, _)| (s.instance_id, s.display.parent_display())),
-    );
     state.plugin_popup_key_candidates.extend(
         placed
             .iter()
@@ -186,48 +259,15 @@ fn draw_plugin_popups_with_keys(
     let pages = tasty_egui_theme::overlay_edge::opaque_pages(ctx);
     let prev_plugin_rects = std::mem::take(&mut state.webview_overlay.prev_plugin_rects);
 
-    // host/plugin은 같은 z_seq를 사용한다. 호스트 rect는 현재 프레임의 값이며,
-    // 반대로 호스트가 읽는 플러그인 rect는 이전 프레임의 값이다.
-    let mut occluders: Vec<Occluder> = state
+    let occluders: Vec<_> = state
         .host_popup_hittest
         .iter()
-        .map(|h| Occluder {
-            rect: h.rect,
-            z_seq: h.z_seq,
-        })
+        .chain(&state.host_popup_covers)
+        .chain(&state.plugin_popup_hittest)
+        .chain(&state.plugin_popup_covers)
+        .copied()
         .collect();
-    occluders.extend(state.host_popup_covers.iter().copied());
-    occluders.extend(placed.iter().map(|(s, r)| Occluder {
-        rect: *r,
-        z_seq: s.z_seq,
-    }));
-    // 더 큰 z_seq만 가림으로 보므로 자기 rect는 자신을 가리지 않는다.
-    // 입력은 팝업 쌍별로 비교하지만 렌더는 host/plugin 두 그룹을 비교하므로
-    // 여러 팝업의 z가 교차하면 렌더 순서와 입력 순서가 다를 수 있다.
-    // 제한: docs/design/systems/popup.md의 Host ↔ Plugin popup z-order.
-
-    state
-        .plugin_popup_hittest
-        .extend(placed.iter().map(|(s, r)| Occluder {
-            rect: *r,
-            z_seq: s.z_seq,
-        }));
-
     state.plugin_popup_open = true;
-
-    let (scrim_rects, scrim_paints) = scrim_plan(&placed, layout, screen_rect);
-    // 덮는 팝업의 덮는 사각형(배치 범위)도 가림으로 본다.
-    let covers: Vec<Occluder> = placed
-        .iter()
-        .zip(&scrim_rects)
-        .filter(|((s, _), _)| s.covers())
-        .map(|((s, _), r)| Occluder {
-            rect: *r,
-            z_seq: s.z_seq,
-        })
-        .collect();
-    occluders.extend(covers.iter().copied());
-    state.plugin_popup_covers.extend(covers);
 
     // 셸(보기 버튼·접기 버튼)의 키 통로. Enter·Space 만 받고, 이번 프레임 키 주인 팝업에만 키를 준다.
     let edits = crate::adapters::ui::input::edit_key::EditBindings::from_settings(

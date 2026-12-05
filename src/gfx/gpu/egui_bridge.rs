@@ -240,14 +240,34 @@ impl GpuState {
                     state,
                     frame_popups.iter().copied(),
                 );
-                let popup_layout =
-                    ui::draw_popups(ctx, state, engine, pane_rects, terminal_rect, scale_factor);
-                crate::plugin_bridge::popup_render::draw_plugin_popups(
+                let popup_layout = ui::layout_context::build_layout_context(
+                    state,
+                    engine,
+                    pane_rects,
+                    terminal_rect,
+                    scale_factor,
+                );
+                let prepared = crate::plugin_bridge::popup_render::prepare_plugin_popups(
+                    ctx,
+                    state,
+                    plugin_manager,
+                    Some(&popup_layout),
+                );
+                ui::draw_popups_in_layout(
+                    ctx,
+                    state,
+                    engine,
+                    &popup_layout,
+                    terminal_rect,
+                    scale_factor,
+                );
+                crate::plugin_bridge::popup_render::draw_prepared_plugin_popups(
                     ctx,
                     state,
                     engine,
                     plugin_manager,
                     Some(&popup_layout),
+                    prepared,
                 );
                 // host·plugin 팝업을 모두 그린 뒤 창마다 한 번: 닫힌 인스턴스의 egui 포커스를 놓고 창 하한을 등록한다.
                 state

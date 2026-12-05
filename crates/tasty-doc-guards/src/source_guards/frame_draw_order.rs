@@ -7,8 +7,8 @@ use super::{fn_body, repo_root, strip_comments};
 
 const HOME: &str = "src/gfx/gpu/egui_bridge.rs";
 const FRAME_FN: &str = "fn run_egui_frame";
-const HOST_DRAW: &str = "ui::draw_popups(";
-const PLUGIN_DRAW: &str = "popup_render::draw_plugin_popups(";
+const HOST_DRAW: &str = "ui::draw_popups_in_layout(";
+const PLUGIN_DRAW: &str = "popup_render::draw_prepared_plugin_popups(";
 
 fn frame_body() -> String {
     let path = repo_root().join(HOME);
@@ -148,8 +148,11 @@ fn child_scope_is_resolved_before_the_first_host_paint() {
         .find("popup_scope::sync_plugin_popup_scopes(")
         .expect("child scope resolution");
     let host = body.find(HOST_DRAW).expect("host draw");
+    let placement = body
+        .find("popup_render::prepare_plugin_popups(")
+        .expect("plugin placement");
     assert!(
-        inherit < host,
+        inherit < placement && placement < host,
         "child scope must be applied before host paint and hit testing"
     );
 }
