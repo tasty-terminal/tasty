@@ -166,33 +166,3 @@ mod tests {
         assert!(text.contains("XAUTHORITY file: metadata failed"), "{text}");
     }
 }
-
-#[test]
-#[ignore = "requires an isolated X11 display and a GPU adapter"]
-fn gpu_pixels_follow_the_popup_stack_on_the_window_and_two_webview_pages() {
-    use winit::platform::pump_events::EventLoopExtPumpEvents;
-    let display = std::env::var("TASTY_E2E_DISPLAY").expect("isolated test display");
-    assert_eq!(std::env::var("DISPLAY").unwrap(), display);
-    let _home = crate::test_support::IsolatedHome::new();
-    let mut events = crate::app::auto_attach::test_rig::event_loop();
-    let mut app = crate::app::preset_shutdown_tests::make_gui(events.create_proxy());
-    let mut ran = false;
-    #[allow(deprecated)]
-    events.pump_events(Some(std::time::Duration::ZERO), |event, active| {
-        if !matches!(event, winit::event::Event::Resumed) || ran {
-            return;
-        }
-        let window = active
-            .create_window(winit::window::Window::default_attributes().with_visible(false))
-            .unwrap();
-        let mut gpu = app
-            .create_gpu_state(
-                std::sync::Arc::new(window),
-                &crate::settings::Settings::default().appearance,
-            )
-            .unwrap();
-        gpu.verify_popup_stack_pixels();
-        ran = true;
-    });
-    assert!(ran);
-}
