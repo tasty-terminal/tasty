@@ -456,3 +456,5 @@ pub(crate) fn close_popup(state: &mut MainViewState, node: PopupNode, reason: Po
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visit_tests;
