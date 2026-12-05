@@ -605,3 +605,68 @@ fn closing_a_host_or_plugin_parent_closes_its_mixed_subtree_with_one_wire_close_
         }
     }
 }
+
+#[test]
+#[cfg(debug_assertions)]
+fn two_windows_rank_locally_while_debug_lists_track_opens_and_raises_across_windows() {
+    use crate::adapters::ui::popup::{PopupScope, defs};
+    use crate::app::dispatch::plugin_popup_events::drain_plugin_popup_events;
+    use serde_json::json;
+
+    let (mut mgr, _stub) = manager();
+    let (mut first, _first_session) = crate::state::tests::test_state();
+    let (mut second, _second_session) = crate::state::tests::test_state();
+    let name = "notifications";
+    let open_host = |state: &mut MainViewState| {
+        state.popups.register_def(defs::find(name).unwrap(), 1.0);
+        state
+            .popups
+            .open_request(
+                &crate::intent::OpenRequest::new(name, PopupScope::Window),
+                false,
+            )
+            .unwrap()
+    };
+    let host_stamp = |state: &MainViewState| {
+        let stamp = state.popups.debug_instances(name)[0]["z_seq"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(state.popups.debug_geometry(name).unwrap().0, stamp);
+        stamp
+    };
+    let plugin_stamp = |mgr: &PluginManager| {
+        crate::adapters::ipc::handler::popup::handle_list(Some(mgr), json!(1), |_| None)
+            .result
+            .unwrap()["instances"][0]["z_seq"]
+            .as_u64()
+            .unwrap()
+    };
+
+    let left = open_host(&mut first);
+    let first_stamp = host_stamp(&first);
+    let id = mgr
+        .open_targeted_popup_instance(PLUGIN, "viewer", json!({}))
+        .unwrap();
+    crate::plugin_bridge::popup_scope::mount_opened_popup(&mut first, &mut mgr, id, None);
+    let opened = plugin_stamp(&mgr);
+    let right = open_host(&mut second);
+    let other = host_stamp(&second);
+    assert!(first_stamp < opened && opened < other);
+    assert_eq!(first.popups.instance(left).unwrap().z_seq, 1);
+    assert_eq!(second.popups.instance(right).unwrap().z_seq, 1);
+    assert_eq!(first.popups.plugin_scope_and_rank(id).unwrap().1, 2);
+    assert!(second.popups.plugin_scope_and_rank(id).is_none());
+
+    assert!(first.popups.focus_passive(name));
+    let raised_host = host_stamp(&first);
+    assert!(other < raised_host);
+    assert_eq!(host_stamp(&second), other);
+    assert_eq!(first.popups.instance(left).unwrap().z_seq, 3);
+    first.plugin_popup_focus_bumps.push(id);
+    drain_plugin_popup_events([&mut first, &mut second].into_iter(), Some(&mut mgr));
+    assert!(raised_host < plugin_stamp(&mgr));
+    assert_eq!(first.popups.plugin_scope_and_rank(id).unwrap().1, 4);
+    assert!(second.popups.focus_passive(name));
+    assert_eq!(second.popups.instance(right).unwrap().z_seq, 2);
+    assert!(plugin_stamp(&mgr) < host_stamp(&second));
+}

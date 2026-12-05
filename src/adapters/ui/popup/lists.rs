@@ -680,11 +680,11 @@ impl PopupManager {
         })
     }
 
-    pub(crate) fn plugin_rank(&self, id: u64) -> Option<u64> {
+    pub(crate) fn plugin_scope_and_rank(&self, id: u64) -> Option<(&PopupScope, u64)> {
         let address = self.popups.plugins.get(&id)?;
         let entry = &self.popups.list(address)[address.path.last()?];
         match &entry.content {
-            Content::Plugin { rank, .. } => Some(*rank),
+            Content::Plugin { rank, .. } => Some((&address.layout.scope, *rank)),
             Content::Host(_) => None,
         }
     }

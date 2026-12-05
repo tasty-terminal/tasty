@@ -26,12 +26,10 @@ use tasty_ipc::ipc_namespace::IpcNamespaceRegistry;
 use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_plugin_manifest::{HookMode, IpcHookDecl, PluginPackage};
 
-/// host와 plugin 팝업이 함께 사용하는 z-order 순번.
-/// 열기·클릭·포커스 시 발급해 두 종류의 팝업 순서를 비교한다.
+/// 열기·전면 이동을 창 사이에서 비교하는 debug IPC 순번.
 static NEXT_POPUP_Z_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// 다음 z-order 순번을 발급한다. host popup 오픈/포커스와 plugin popup 오픈/클릭 양쪽에서
-/// 호출된다 — 값 자체의 의미는 없고, 오직 다른 값과의 대소 비교(더 큰 쪽이 위)에만 쓰인다.
+/// `debug.popup.list`와 `debug.host_popup.list`가 공유하는 관측값을 발급한다.
 pub fn next_popup_z_seq() -> u64 {
     NEXT_POPUP_Z_SEQ.fetch_add(1, Ordering::Relaxed)
 }
@@ -539,7 +537,7 @@ pub struct PopupInstance {
     pub plugin_id: String,
     pub popup_id: String,
     pub contribute: tasty_plugin_manifest::PopupContribute,
-    /// host↔plugin popup 통합 z-order 순번(`next_popup_z_seq`). open 시 발급되고, 콘텐츠
+    /// debug IPC에서 창 간에 비교하는 순번. open 시 발급되고, 콘텐츠
     /// 영역 클릭 시(host 쪽 `touch_popup_instance_z`) 갱신된다.
     pub z_seq: u64,
 }

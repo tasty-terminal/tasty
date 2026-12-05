@@ -17,10 +17,6 @@ use egui::Modifiers;
 const HOST: crate::adapters::ui::popup::PopupId = "plugin_focus_border_test_host";
 const PLUGIN: u64 = 1;
 const SIZE: Vec2 = Vec2::new(1280.0, 900.0);
-/// host 팝업 위에 놓을 plugin z. host z는 프로세스 전역 증가값(`next_popup_z_seq`)이라 같은 프로세스의 다른 시험
-/// 수와 순서에 따라 커진다. 시험 프로세스가 닿을 수 없는 값을 쓴다.
-const ABOVE_HOST: u64 = 1 << 40;
-
 /// plugin 팝업 1과, 있으면 host 팝업 X가 열린 장면.
 struct Scene {
     state: crate::state::RequestContext,
@@ -39,7 +35,6 @@ struct Setup {
     /// 포커스 surface의 범위 사각형.
     surface: Rect,
     host: bool,
-    plugin_z: u64,
 }
 
 impl Scene {
@@ -60,13 +55,11 @@ impl Scene {
         // 덮는 팝업은 그 범위의 포커스 위치가 되어(`normalize_focus`) 키를 surface로 돌려줄 수 없다. 창 위로 펼치면
         // 선언과 상관없이 덮는다.
         inst.contribute.layout.covers_scope = false;
-        inst.z_seq = setup.plugin_z;
         let scope = if surface_decl {
             PopupScope::Surface(sid)
         } else {
             PopupScope::Window
         };
-        state.popups.mount_plugin_for_test(PLUGIN, scope);
         mgr.insert_popup_instance_for_test(PLUGIN, inst);
         let x = setup.host.then(|| {
             state.popups.register(
@@ -90,6 +83,7 @@ impl Scene {
             p.set_needed_size(Vec2::new(240.0, 160.0));
             iid
         });
+        state.popups.mount_plugin_for_test(PLUGIN, scope);
         let mut scene = Self {
             state,
             session,
@@ -189,7 +183,6 @@ fn surface_setup(surface: Rect) -> Setup {
         decl: PopupScopeDecl::Surface,
         surface,
         host: false,
-        plugin_z: 1,
     }
 }
 
@@ -326,13 +319,14 @@ fn an_expanded_plugin_popup_keeps_its_own_border_while_it_owns_the_keys() {
 fn a_plugin_popup_shown_over_the_window_takes_the_points_of_the_host_popup_below() {
     let mut scene = Scene::new(Setup {
         host: true,
-        plugin_z: ABOVE_HOST,
+
         ..surface_setup(narrow())
     });
     let x = scene.x.expect("X");
     let x_box = scene.x_box();
     let x_z = scene.state.popups.instance(x).unwrap().z_seq;
-    assert!(x_z < ABOVE_HOST, "the plugin popup is above X");
+    let (_, plugin_rank) = scene.state.popups.plugin_scope_and_rank(PLUGIN).unwrap();
+    assert!(x_z < plugin_rank, "the plugin popup is above X");
     let a = Pos2::new(x_box.left() + 4.0, x_box.center().y);
     let b = Pos2::new(SIZE.x - 10.0, SIZE.y - 10.0);
     assert_eq!(
@@ -350,11 +344,11 @@ fn a_plugin_popup_shown_over_the_window_takes_the_points_of_the_host_popup_below
     assert!(!scene.state.plugin_popup_covers.is_empty());
     assert_eq!(
         scene.state.popup_pointer_target(a).map(|o| o.z_seq),
-        Some(ABOVE_HOST)
+        Some(plugin_rank)
     );
     assert_eq!(
         scene.state.popup_pointer_target(b).map(|o| o.z_seq),
-        Some(ABOVE_HOST)
+        Some(plugin_rank)
     );
     drop(scene.click(a));
     drop(scene.click(b));
@@ -401,7 +395,7 @@ fn shown(scene: &mut Scene, out: &egui::FullOutput) -> Shown {
 fn one_place_shows_focus_as_the_keys_move_between_a_host_popup_a_plugin_popup_and_the_surface() {
     let mut scene = Scene::new(Setup {
         host: true,
-        plugin_z: ABOVE_HOST,
+
         ..surface_setup(wide())
     });
     let th = crate::theme::theme();

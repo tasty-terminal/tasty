@@ -18,10 +18,6 @@ pub(crate) const SIDE_A: &str = "plugin_cover_floor_side_a";
 pub(crate) const SIDE_B: &str = "plugin_cover_floor_side_b";
 
 const SIZE: Vec2 = Vec2::new(1280.0, 900.0);
-/// host z(프로세스 전역 증가값) 위·아래에 놓을 plugin z. 시험 프로세스가 닿을 수 없는 값과 0 근처 값을 쓴다.
-pub(crate) const ABOVE_HOST: u64 = 1 << 40;
-pub(crate) const BELOW_HOST: u64 = 1;
-
 pub(crate) fn screen() -> Rect {
     Rect::from_min_size(Pos2::ZERO, SIZE)
 }
@@ -141,20 +137,19 @@ impl Scene {
     }
 
     /// plugin 덮개 `id` 를 넣는다. Window 선언은 이 창에 결속한다. 넣기만 하고 포커스 노드는 바꾸지 않는다(passive).
-    pub(crate) fn add_plugin(&mut self, id: u64, decl: PopupScopeDecl, covers: bool, z: u64) {
+    pub(crate) fn add_plugin(&mut self, id: u64, decl: PopupScopeDecl, covers: bool) {
         let surface = (decl == PopupScopeDecl::Surface).then_some(self.sid);
         let mut inst = instance(decl, PopupAnchor::ScreenCenter);
         inst.contribute.dismiss_on_outside_click = false;
         inst.contribute.layout.covers_scope = covers;
-        inst.z_seq = z;
         let scope = surface.map_or(PopupScope::Window, PopupScope::Surface);
         self.state.popups.mount_plugin_for_test(id, scope);
         self.mgr.insert_popup_instance_for_test(id, inst);
     }
 
     /// 사용자가 이 창에서 연 것처럼 plugin 덮개 `id` 를 넣고 포커스 노드로 한다(`focus_opened_popup`).
-    pub(crate) fn open_plugin_by_user(&mut self, id: u64, z: u64) {
-        self.add_plugin(id, PopupScopeDecl::Window, true, z);
+    pub(crate) fn open_plugin_by_user(&mut self, id: u64) {
+        self.add_plugin(id, PopupScopeDecl::Window, true);
         crate::plugin_bridge::popup_scope::focus_opened_popup(
             &mut self.state,
             &self.mgr,
@@ -399,7 +394,7 @@ fn shift_tab() -> egui::Event {
 #[test]
 fn tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
     let mut s = Scene::new();
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     let hits = side_hits(&mut s, tab, 4);
     assert!(
@@ -417,7 +412,7 @@ fn tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
 fn shift_tab_under_a_plugin_window_cover_stays_off_the_window_widgets() {
     let mut s = Scene::new();
     s.settle();
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     let hits = side_hits(&mut s, shift_tab, 4);
     assert!(
@@ -490,7 +485,7 @@ fn shift_tab_run(reserved: bool) -> ShiftTabRun {
         s.pass_with(&mut extra);
     }
     s.normalize();
-    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Surface, false);
     s.state.popups.expand_plugin(P);
     s.pass_with(&mut extra);
     let before = if reserved {
@@ -591,7 +586,7 @@ fn shift_tab_from_the_fold_button_reserves_the_last_allowed_widget() {
 fn a_passive_plugin_cover_floors_the_next_input_pass() {
     let mut s = Scene::new();
     s.settle();
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.pass();
     let seen = s.press(tab());
     assert_eq!(seen.start_floor, Some(plugin_block(P)));
@@ -604,7 +599,7 @@ fn a_passive_plugin_cover_floors_the_next_input_pass() {
 fn a_tab_queued_before_a_passive_cover_is_drawn_stays_off_the_window_widgets() {
     let mut s = Scene::new();
     s.settle();
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     assert!(s.feed(tab()), "Tab reaches egui");
     // 기록: 그리기 전 Tab 의 수신자는 창(egui surface)이다.
     let receiver = format!("{:?}", s.input.last_decision());
@@ -655,7 +650,7 @@ fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
     }
     s.normalize();
     allowed.borrow_mut().clear();
-    s.open_plugin_by_user(P, ABOVE_HOST);
+    s.open_plugin_by_user(P);
     assert!(s.feed(tab()), "Tab reaches egui");
     let receiver = format!("{:?}", s.input.last_decision());
     assert!(receiver.contains("PluginPopup(42)"), "receiver {receiver}");
@@ -699,7 +694,7 @@ fn a_plugin_surface_cover_puts_no_window_floor() {
         Pos2::new(600.0, 0.0),
         Vec2::new(680.0, 900.0),
     ));
-    s.add_plugin(P, PopupScopeDecl::Surface, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Surface, true);
     s.settle();
     let seen = s.pass();
     assert!(
@@ -720,7 +715,7 @@ fn a_plugin_surface_cover_puts_no_window_floor() {
 #[test]
 fn closing_the_plugin_cover_returns_tab_to_the_window_widgets() {
     let mut s = Scene::new();
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     s.close_plugin(P);
     s.normalize();
@@ -747,7 +742,7 @@ fn focus_fold_button(s: &mut Scene) -> Option<Id> {
 #[test]
 fn closing_an_expanded_plugin_with_a_focused_fold_button_returns_tab_to_the_window() {
     let mut s = Scene::new();
-    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Surface, false);
     s.state.popups.expand_plugin(P);
     s.settle();
     let fold = focus_fold_button(&mut s);
@@ -769,7 +764,7 @@ fn refolding_or_hiding_an_expanded_plugin_cover_returns_tab_to_the_window() {
             Pos2::new(600.0, 0.0),
             Vec2::new(680.0, 900.0),
         ));
-        s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+        s.add_plugin(P, PopupScopeDecl::Surface, false);
         s.state.popups.expand_plugin(P);
         s.settle();
         assert_eq!(
@@ -803,7 +798,7 @@ fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
     let mut s = Scene::new();
     let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
     s.settle();
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     assert_eq!(
         s.pass().end_floor,
@@ -819,8 +814,8 @@ fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
     );
     // (b)
     let mut s = Scene::new();
-    s.add_plugin(Q, PopupScopeDecl::Window, true, ABOVE_HOST);
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST + 1);
+    s.add_plugin(Q, PopupScopeDecl::Window, true);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     assert_eq!(
         s.pass().end_floor,
@@ -836,7 +831,7 @@ fn removing_the_top_cover_floors_the_next_pass_on_the_cover_below() {
     );
     // (e)
     let mut s = Scene::new();
-    s.add_plugin(P, PopupScopeDecl::Window, true, BELOW_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
     s.settle();
@@ -875,7 +870,7 @@ fn a_cover_opened_with_the_plugin_close_floors_its_first_pass() {
                 ui.label("status");
             });
     });
-    s.add_plugin(P, PopupScopeDecl::Window, true, BELOW_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     s.settle();
     s.close_plugin(P);
     let c = s.open_host(REMOTE_TOOL_POPUP_ID);
@@ -900,7 +895,7 @@ fn refolding_the_expanded_plugin_clears_the_floor() {
         Pos2::new(600.0, 0.0),
         Vec2::new(680.0, 900.0),
     ));
-    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Surface, false);
     s.state.popups.expand_plugin(P);
     s.settle();
     assert_eq!(s.pass().end_floor, Some(plugin_block(P)));
@@ -926,7 +921,7 @@ fn collapsed_plugin_with_a_focused_view_button(
         Pos2::new(100.0, 100.0),
         Vec2::new(200.0, 120.0),
     ));
-    s.add_plugin(P, PopupScopeDecl::Surface, false, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Surface, false);
     s.state
         .popups
         .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
@@ -1149,7 +1144,7 @@ fn a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass() 
 #[test]
 fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
     let mut scene = Scene::new();
-    scene.add_plugin(P, PopupScopeDecl::Surface, true, ABOVE_HOST);
+    scene.add_plugin(P, PopupScopeDecl::Surface, true);
     let shown = scene.surface;
     let point = shown.unwrap().center();
     for (visible, close_during_pass) in [(true, false), (false, false), (true, true)] {

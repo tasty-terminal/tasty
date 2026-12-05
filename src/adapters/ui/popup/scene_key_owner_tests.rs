@@ -2152,17 +2152,10 @@ fn owner_input_keeps_focus_beside_a_visible_palette() {
 #[test]
 fn plugin_owner_leaves_the_palette_without_focus() {
     use super::frame_keys::{focus_p, key_and_ime, plugin_only_scene, render_frame_on, sent_input};
-    let (mut state, mut session, mut mgr) = plugin_only_scene();
+    let (mut state, mut session, mgr) = plugin_only_scene();
     let engine = session.borrow_mut();
     let palette = open_palette_unfocused(&mut state);
-    // P 를 팔레트 위로 다시 넣는다. 나중에 연 팔레트는 덮는 팝업이라 정규화가 키 주인을 팔레트로 옮긴다.
-    mgr.insert_popup_instance_for_test(
-        super::frame_keys::POPUP,
-        super::frame_keys::plugin_popup(
-            tasty_host_plugin::next_popup_z_seq(),
-            tasty_plugin_protocol::popup_decl::PopupEscape::Close,
-        ),
-    );
+    assert!(state.popups.raise_plugin(super::frame_keys::POPUP));
     focus_p(&mut state);
     let ctx = Context::default();
     render_frame_on(&ctx, &mut state, &engine.read(), &mgr, true, &|_| {});

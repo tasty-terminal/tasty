@@ -5,7 +5,7 @@ use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID;
 use crate::plugin_bridge::popup_render::cover_floor_tests::{
-    ABOVE_HOST, BELOW_HOST, Scene, Seen, host_area, host_block, plugin_block, plugin_shell,
+    Scene, Seen, host_area, host_block, plugin_block, plugin_shell,
 };
 use crate::state::focus_node::FocusNode;
 use tasty_plugin_manifest::PopupScopeDecl;
@@ -47,7 +47,7 @@ fn a_plugin_window_cover_over_a_host_cover_floors_the_window_on_its_block() {
     let mut s = Scene::new();
     let palette = s.open_host(COMMAND_PALETTE_POPUP_ID);
     settle_ordered(&mut s);
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     let seen = settle_ordered(&mut s);
     {
         let engine = s.session.borrow_mut();
@@ -85,7 +85,7 @@ fn tab_under_a_plugin_cover_over_a_host_button_list_reaches_nothing() {
     let mut s = Scene::new();
     s.open_host(TUTORIAL_TOPICS_POPUP_ID);
     settle_ordered(&mut s);
-    s.add_plugin(P, PopupScopeDecl::Window, true, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     settle_ordered(&mut s);
     for step in 0..4 {
         ordered_tab(&mut s);
@@ -99,7 +99,7 @@ fn tab_under_a_plugin_cover_over_a_host_button_list_reaches_nothing() {
 #[test]
 fn a_host_window_cover_over_a_plugin_cover_floors_the_window_on_the_host_block() {
     let mut s = Scene::new();
-    s.add_plugin(P, PopupScopeDecl::Window, true, BELOW_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, true);
     settle_ordered(&mut s);
     let topics = s.open_host(TUTORIAL_TOPICS_POPUP_ID);
     let seen = settle_ordered(&mut s);
@@ -128,12 +128,12 @@ fn a_host_window_cover_over_a_plugin_cover_floors_the_window_on_the_host_block()
 #[test]
 fn crossing_z_keeps_the_top_cover_as_the_floor() {
     let mut s = Scene::new();
-    s.add_plugin(Q, PopupScopeDecl::Surface, false, BELOW_HOST);
+    s.add_plugin(Q, PopupScopeDecl::Surface, false);
     s.state.popups.expand_plugin(Q);
     settle_ordered(&mut s);
     let topics = s.open_host(TUTORIAL_TOPICS_POPUP_ID);
     settle_ordered(&mut s);
-    s.add_plugin(P, PopupScopeDecl::Window, false, ABOVE_HOST);
+    s.add_plugin(P, PopupScopeDecl::Window, false);
     let seen = settle_ordered(&mut s);
     assert_eq!(
         seen.end_floor,
@@ -162,7 +162,7 @@ fn hiding_a_scope_excludes_its_host_and_plugin_popups_from_compositing_order() {
             true,
         )
         .unwrap();
-    s.add_plugin(Q, PopupScopeDecl::Surface, true, ABOVE_HOST);
+    s.add_plugin(Q, PopupScopeDecl::Surface, true);
     for shown in [true, false, true] {
         s.surface = if shown { rect } else { None };
         ordered_pass(&mut s);

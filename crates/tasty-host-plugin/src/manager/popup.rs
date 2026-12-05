@@ -216,7 +216,7 @@ impl PluginManager {
         self.popup_instances.iter().map(|(k, v)| (*k, v))
     }
 
-    /// 열린 팝업을 클릭하면 z-order 순번을 갱신해 앞으로 가져온다.
+    /// 창이 플러그인 팝업을 앞으로 올린 뒤 조회용 전역 순번을 갱신한다.
     pub fn touch_popup_instance_z(&mut self, instance_id: u64) {
         if let Some(inst) = self.popup_instances.get_mut(&instance_id) {
             inst.z_seq = super::next_popup_z_seq();

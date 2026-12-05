@@ -615,6 +615,7 @@ fn dispatch_like_app(
         mgr.close_banner_instance(id, reason);
     }
     for id in std::mem::take(&mut state.plugin_popup_focus_bumps) {
+        assert!(state.popups.raise_plugin(id));
         mgr.touch_popup_instance_z(id);
     }
     closes

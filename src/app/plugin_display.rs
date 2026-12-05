@@ -25,12 +25,8 @@ impl<'a> PluginDisplay<'a> {
         'a: 'view,
     {
         owner.plugin_popup_ids().filter_map(move |id| {
-            Some((
-                id,
-                self.manager.popup_instance(id)?,
-                owner.plugin_scope(id)?,
-                owner.plugin_rank(id)?,
-            ))
+            let (scope, rank) = owner.plugin_scope_and_rank(id)?;
+            Some((id, self.manager.popup_instance(id)?, scope, rank))
         })
     }
     pub(crate) fn banner_instances(self) -> impl Iterator<Item = (u64, &'a BannerInstance)> {

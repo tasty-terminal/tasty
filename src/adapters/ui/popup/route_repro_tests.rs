@@ -171,6 +171,7 @@ fn the_first_press_into_the_right_scope_does_not_close_its_plugin_popup() {
     assert!(state.plugin_popup_focus_bumps.contains(&POPUP));
     // 메인 루프: 앞으로 가져오기를 처리하고 프레임 끝에 스냅샷을 지운다.
     for id in std::mem::take(&mut state.plugin_popup_focus_bumps) {
+        assert!(state.popups.raise_plugin(id));
         mgr.touch_popup_instance_z(id);
     }
     state.close_input_pass(&ctx);
@@ -588,6 +589,7 @@ fn the_first_press_into_a_scope_with_only_a_plugin_popup_focuses_it() {
         FocusNode::Popup(PopupNode::Plugin(POPUP))
     );
     for id in std::mem::take(&mut state.plugin_popup_focus_bumps) {
+        assert!(state.popups.raise_plugin(id));
         mgr.touch_popup_instance_z(id);
     }
     state.close_input_pass(&ctx);
