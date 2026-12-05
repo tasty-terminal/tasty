@@ -478,3 +478,71 @@ mod app_level {
         assert_eq!(r["error_code"], POPUP_INVALID_PARAMS, "{r}");
     }
 }
+
+#[test]
+fn closing_a_hidden_owner_retires_its_expanded_plugin_descendants_once() {
+    use crate::adapters::ui::popup::{PopupCloseReason, PopupScope, PopupState, focus::PopupNode};
+    use crate::intent::OpenRequest;
+    let mut mgr = scope_manager();
+    let stub = mgr.attach_caller_stub_for_test(SCOPE_PLUGIN);
+    let (mut state, _session) = crate::state::tests::test_state();
+    let hidden = PopupScope::Tab(9000);
+    for name in ["outer", "picker"] {
+        state.popups.register(PopupState::new(
+            name,
+            name,
+            egui::vec2(40.0, 25.0),
+            hidden.clone(),
+        ));
+    }
+    let outer = state.popups.open("outer", hidden.clone()).unwrap();
+    let mut mount = |name, parent, state: &mut crate::state::MainViewState| {
+        mgr.declare_popup(SCOPE_PLUGIN, name, decl("tab")).unwrap();
+        let id = mgr
+            .open_targeted_popup_instance(SCOPE_PLUGIN, name, json!({}))
+            .unwrap();
+        let key = mgr.take_popup_node_key(id).unwrap();
+        state.popups.mount_plugin(id, key, &hidden, Some(parent));
+        state.popups.expand_plugin(id);
+        id
+    };
+    let parent = mount("parent", PopupNode::Host(outer), &mut state);
+    let mut child_request = OpenRequest::new("picker", hidden.clone());
+    child_request.parent = Some(PopupNode::Plugin(parent));
+    let child = state.popups.open_request(&child_request, true).unwrap();
+    let leaf = mount("leaf", PopupNode::Host(child), &mut state);
+    assert!(state.popups.plugin_is_expanded(parent) && state.popups.plugin_is_expanded(leaf));
+    assert!(!crate::adapters::ui::popup::PopupManager::is_scope_visible(
+        &hidden,
+        Some(&crate::adapters::ui::LayoutContext::window_only())
+    ));
+    // intent-exempt: exercise the instance close and callback drain before another draw.
+    state
+        .popups
+        .close_instance(outer, PopupCloseReason::Command);
+    assert!(state.popups.instance(child).is_none());
+    for id in [parent, leaf] {
+        assert!(state.popups.plugin_scope(id).is_none());
+        assert!(!state.popups.plugin_is_expanded(id));
+    }
+    for _ in 0..2 {
+        crate::app::dispatch::plugin_popup_events::drain_plugin_popup_events(
+            std::iter::once(&mut state),
+            Some(&mut mgr),
+        );
+    }
+    let mut closed: Vec<_> = stub
+        .drain_requests()
+        .into_iter()
+        .filter(|(m, _)| m == tasty_plugin_protocol::METHOD_POPUP_CLOSED)
+        .map(|(_, p)| {
+            assert_eq!(p["reason"], json!(PopupCloseReason::HostShutdown));
+            p["instance_id"].as_u64().unwrap()
+        })
+        .collect();
+    closed.sort_unstable();
+    assert_eq!(closed, [parent, leaf]);
+    for id in [parent, leaf] {
+        assert!(mgr.popup_instance(id).is_none());
+    }
+}
