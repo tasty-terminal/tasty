@@ -164,7 +164,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::script_confirm::script_confirm_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::script_confirm::draw_script_confirm_popup,
+                draw_fn: |ui, _, _, cx| super::script_confirm::draw_script_confirm_popup(ui, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::script_confirm::on_close_script_confirm_popup),
@@ -551,7 +551,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::transfer::transfer_progress_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::transfer::draw_transfer_progress,
+                draw_fn: |ui, _, _, cx| super::transfer::draw_transfer_progress(ui, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

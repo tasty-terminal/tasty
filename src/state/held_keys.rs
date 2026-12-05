@@ -17,7 +17,6 @@
 use super::MainViewState;
 use crate::adapters::ui::input::key_nodes::KeyDecision;
 use crate::adapters::ui::input::key_route::{KeyReceiver, Routed};
-use crate::adapters::ui::popup::PopupScope;
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::route::path_of_scope;
 use crate::core::CoreState;

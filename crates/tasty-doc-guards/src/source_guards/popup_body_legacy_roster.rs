@@ -170,7 +170,16 @@ const FROZEN: [(&str, &str); 34] = [
 const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca70afae164ff041";
 
 /// 새 서명으로 옮겨 목록에서 뺀 항목(`FROZEN`의 (파일, 식) 그대로). U3d 끝에서 `FROZEN` 전부가 된다.
-const RETIRED: &[(&str, &str)] = &[];
+const RETIRED: &[(&str, &str)] = &[
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::script_confirm::draw_script_confirm_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::transfer::draw_transfer_progress",
+    ),
+];
 
 /// 세지 않는 본문(마지막 경로 이름).
 const NOT_COUNTED: &[&str] = &["drawn_by_view"];
@@ -309,6 +318,21 @@ pub(super) fn scan(src: &str) -> Found {
             ));
         }
         for expr in inits {
+            // Only the UI and the popup instance cross this adapter. Any extra
+            // argument, expression or named state parameter stays in the legacy audit.
+            if squeeze(&expr)
+                .strip_prefix("|ui,_,_,cx|")
+                .and_then(|call| call.strip_suffix("(ui,cx)"))
+                .is_some_and(|path| {
+                    !path.is_empty()
+                        && path.split("::").all(|part| {
+                            !part.is_empty()
+                                && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        })
+                })
+            {
+                continue;
+            }
             let entry = entry_of(&expr);
             let last = entry.rsplit("::").next().unwrap_or(&entry);
             if !NOT_COUNTED.contains(&last) {
@@ -394,6 +418,21 @@ fn legacy_popup_bodies_only_shrink() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_direct_body_with_no_access_to_window_or_engine_is_local() {
+        assert!(
+            scan("PopupDef { draw_fn: |ui, _, _, cx| super::body(ui, cx), }")
+                .bodies
+                .is_empty()
+        );
+        assert_eq!(
+            scan("PopupDef { draw_fn: |ui, state, _, cx| super::body(ui, state, cx), }")
+                .bodies
+                .len(),
+            1
+        );
+    }
 
     #[test]
     fn a_path_body_is_counted() {

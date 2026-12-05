@@ -303,8 +303,6 @@ pub fn transfer_error_sizer(
 /// determinate bar + done/total·rate) → ghost Cancel. 행이 없으면 self-close.
 pub fn draw_transfer_progress(
     ui: &mut egui::Ui,
-    _state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let th = theme::theme();

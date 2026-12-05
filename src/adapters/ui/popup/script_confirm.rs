@@ -132,8 +132,6 @@ pub fn script_confirm_sizer(
 /// PopupDef::draw_fn entry.
 pub fn draw_script_confirm_popup(
     ui: &mut egui::Ui,
-    _state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let PopupPayload::ScriptConfirm(pending) = cx.payload else {
