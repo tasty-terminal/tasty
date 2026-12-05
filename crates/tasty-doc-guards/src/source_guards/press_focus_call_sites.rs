@@ -706,11 +706,11 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
     let app = squeeze(&fn_body(&src, "fn settle_window_key(").expect("settle_window_key"));
     let capture = at(
         &app,
-        "main.prepare_key_event(&engine.read(),event)",
+        "main.prepare_key_event(&engine.read(),event,self.plugin_manager.as_ref(),&mutcommands,",
         "메인 창의 경로 고정",
     );
     let resolve = at(&app, "plan.resolve(", "하나의 경로로 실제 수신자 선택");
-    let store = at(&app, "main.store_key_event(result);", "선택한 수신자 기록");
+    let store = at(&app, "main.store_key_event(result);Some(commands)", "선택한 수신자 기록");
     assert!(capture < resolve && resolve < store);
     let to_view =
         squeeze(&fn_body(&src, "fn dispatch_key_to_view(").expect("dispatch_key_to_view"));
@@ -721,21 +721,16 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
     );
     let mark = at(
         &to_view,
-        "main.key_settled=key_settled;",
+        "main.key_settled=bindings.is_some();",
         "출발 노드를 정했는지 적기",
-    );
-    let plugin = at(
-        &to_view,
-        "self.window_plugin_bindings(id,press)",
-        "정착한 사건의 plugin 명령",
     );
     let dispatch = at(
         &to_view,
-        "self.dispatch_window_event_to_view(id,event,bindings);",
+        "self.dispatch_window_event_to_view(id,event,bindings.unwrap_or_default());",
         "view 넘김",
     );
     assert!(
-        mark < plugin && plugin < dispatch,
+        mark < dispatch,
         "출발 노드 정착 → plugin 후보 → View 순서를 지켜야 한다"
     );
     let apply = at(
@@ -750,7 +745,7 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
     let replay = squeeze(&fn_body(&src, "fn replay_edit_steps(").expect("replay_edit_steps"));
     assert_eq!(
         replay
-            .matches("self.dispatch_key_to_view(id,event,false);")
+            .matches("self.dispatch_key_to_view(id,event,None);")
             .count(),
         1,
         "편집 보류 재생의 원래 키 갈래가 즉시 처리를 거치지 않는다"

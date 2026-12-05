@@ -138,7 +138,6 @@ fn a_double_tap_during_the_settings_latch_does_nothing() {
         "self.try_consume_fullscreen_stage_key(engine,event)",
         "self.try_consume_double_tap_key(engine)",
         "self.apply_escape_key_event(event)",
-        "self.try_consume_shortcut_key(",
         "self.forward_key_to_terminal(",
     ] {
         let at_then = at(&body, then, "래치 뒤 단계");
@@ -377,13 +376,13 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
     );
     at(&steps, "ev.surface_id,)", "plugin 게이트가 받는 surface");
     assert!(gate < shortcut, "게이트 → plugin 단축키 순서가 아니다");
-    let plugin = read("src/app/plugin_glue/shortcut.rs");
-    let window =
-        squeeze(&fn_body(&plugin, "fn window_plugin_bindings(").expect("window_plugin_bindings"));
+    let main = read("src/view/main.rs");
+    let window = squeeze(&fn_body(&main, "fn prepare_key_event(").expect("prepare_key_event"));
+    at(&window, "PreparedKey::capture(", "창 키의 사건 경로");
     at(
         &window,
-        "WindowPluginBindings::capture(&main.state,",
-        "창별 plugin 바인딩 판정",
+        "WindowPluginBindings::for_path(",
+        "같은 경로의 plugin 바인딩",
     );
     let received = squeeze(
         &fn_body(

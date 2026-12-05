@@ -282,19 +282,22 @@ fn ime_overlay_gate_knows_the_stage() {
 /// 키는 받은 surface 가 키 쥘 곳일 때만 열리고, 키 쥘 곳은 surface 노드에만 있어 무대 노드에서는 없다.
 #[test]
 fn plugin_shortcut_gate_knows_the_stage() {
-    let binding = read("src/app/plugin_glue/shortcut/window_bindings.rs");
-    assert!(
-        binding.contains("manager.filter(|_| step.gate_open)"),
-        "창이 정한 plugin 게이트가 닫히면 명령을 등록하지 않는다"
-    );
     let nodes = read("src/adapters/ui/input/key_nodes.rs");
+    let capture = fn_body(&nodes, "pub(crate) fn capture(");
+    let current = capture
+        .find("decision: KeyDecision::Current")
+        .expect("release or modifier");
+    let bindings = capture
+        .find("plugins(&lookup, &path)")
+        .expect("bindings at this path");
     assert!(
-        nodes
-            .split_whitespace()
-            .collect::<String>()
-            .contains("KeyDecision::Current,!state.window_keys_to_overlay(),"),
-        "경로 밖의 키도 무대 입력을 보호해야 한다"
+        current < bindings,
+        "수식키와 뗌은 바인딩을 등록하기 전에 끝난다"
     );
+    let handler = read("src/input/tree/handlers.rs");
+    assert!(handler.contains(
+        "KeyNode::Stage { .. } => self.overlay(node, PopupKeyboard::Text, KeyReceiver::Stage)"
+    ));
     assert!(
         nodes.contains("    crate::state::key_focus::webview_key_holder_of("),
         "WebView 가 넘긴 키의 게이트가 키 쥘 곳을 읽지 않는다"

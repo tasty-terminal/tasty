@@ -40,17 +40,14 @@ fn a_plugin_shortcut_behind_unsettled_input_waits_for_its_pass() {
         "창의 바인딩 처리",
     );
     let dispatch = body("src/app/edit_key_replay.rs", "fn dispatch_key_to_view(");
-    let prepare = at(
+    at(
         &dispatch,
-        "self.window_plugin_bindings(id, press)",
-        "plugin 후보",
+        "self.dispatch_window_event_to_view(id,event,bindings.unwrap_or_default());",
+        "준비한 바인딩을 받은 창",
     );
-    let invoke = at(
-        &dispatch,
-        "self.dispatch_window_event_to_view(id, event, bindings);",
-        "바인딩이 있는 창 사건",
-    );
-
+    let settle_body = body("src/app/edit_key_replay.rs", "fn settle_window_key(");
+    let prepare = at(&settle_body, "main.prepare_key_event(", "사건 시점 후보");
+    let invoke = at(&settle_body, "plan.resolve(", "노드 방문");
     assert!(
         hold < settle && settle < view && prepare < invoke,
         "보류 검사가 맨 앞이 아니다"

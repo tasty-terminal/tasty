@@ -37,7 +37,7 @@ fn the_escape_consumers_keep_their_order() {
     let escape_key = between(
         &keyboard,
         "fn apply_escape_key_event(",
-        "fn try_consume_shortcut_key(",
+        "fn dispatch_settled_bindings(",
     );
     only_at(
         escape_key,

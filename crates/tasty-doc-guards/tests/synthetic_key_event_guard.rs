@@ -68,7 +68,7 @@ fn synthetic_gate_precedes_every_mode_branch() {
             Some("fn dispatch_window_event_to_view("),
             "View 직접 전달",
         ),
-        ("window_plugin_bindings(", None, "plugin 단축키 직접 판정"),
+        ("prepare_key_event(", None, "plugin 단축키 직접 판정"),
     ] {
         let calls = src.matches(call).count() - definition.map_or(0, |d| src.matches(d).count());
         assert_eq!(
@@ -97,17 +97,17 @@ fn synthetic_gate_precedes_every_mode_branch() {
     let to_view_body = &to_view_body[..to_view_body
         .find("\n    }\n")
         .expect("dispatch_key_to_view body end")];
-    let plugin = only_at(
+    let mark = only_at(
         to_view_body,
-        "self.window_plugin_bindings(id, press)",
-        "plugin 후보 판정",
+        "main.key_settled = bindings.is_some();",
+        "창 키의 준비 여부",
     );
     let dispatch = only_at(
         to_view_body,
-        "self.dispatch_window_event_to_view(id, event, bindings);",
+        "self.dispatch_window_event_to_view(id, event, bindings.unwrap_or_default());",
         "View 전달 함수의 View 이벤트 전달",
     );
-    assert!(plugin < dispatch, "후보를 준비한 뒤 한 창에 전달한다");
+    assert!(mark < dispatch, "후보를 준비한 뒤 한 창에 전달한다");
 
     // 이 파일의 View 직접 전달은 `dispatch_key_to_view` 안의 한 곳뿐이다. `dispatch_key_to_view` 는 정의 하나와
     // 호출 둘(route_window_input 의 View 전달, 편집 보류 재생의 Original 갈래)이다. 재생 갈래가 넘기는 원래 키는
@@ -136,7 +136,7 @@ fn synthetic_gate_precedes_every_mode_branch() {
         .expect("replay_edit_steps body end")];
     assert_eq!(
         replay_body
-            .matches("self.dispatch_key_to_view(id, event, false);")
+            .matches("self.dispatch_key_to_view(id, event, None);")
             .count(),
         1,
         "재생의 Original 갈래가 dispatch_key_to_view 로 넘기지 않는다"
