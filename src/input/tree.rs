@@ -75,14 +75,15 @@ pub(crate) fn route_window_key(
                 return Flow::Handled;
             }
             if let PopupNode::Plugin(id) = popup {
-                return routing.binding(BindingSite::Popup(id));
+                routing.record_binding(BindingSite::Popup(id));
             }
         }
         let Some(level) = cx.level() else {
             return Flow::Pass;
         };
         if level == KeyLevel::Engine {
-            return routing.at_level(level);
+            routing.record_level(level);
+            return Flow::Pass;
         }
         if !path.levels().contains(level) {
             return Flow::Pass;

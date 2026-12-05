@@ -91,20 +91,16 @@ impl<'a> Routing<'a> {
         Flow::Handled
     }
 
-    pub(super) fn at_level(&mut self, level: KeyLevel) -> Flow {
+    pub(super) fn record_level(&mut self, level: KeyLevel) {
         if self.result.levels.contains(level) {
-            self.binding(BindingSite::Level(level))
-        } else {
-            Flow::Pass
+            self.record_binding(BindingSite::Level(level));
         }
     }
 
-    pub(super) fn binding(&mut self, site: BindingSite) -> Flow {
-        if !self.event.matching.matches(site) {
-            return Flow::Pass;
+    pub(super) fn record_binding(&mut self, site: BindingSite) {
+        if self.event.matching.matches(site) {
+            self.sites.push(site);
         }
-        self.sites.push(site);
-        Flow::Pass
     }
 
     /// A command may decline at delivery. The same walk records the remaining reachable
@@ -175,9 +171,7 @@ impl<'a> Routing<'a> {
                         ScopeContent::None => {}
                     }
                 }
-                if self.at_level(scope.level) == Flow::Handled {
-                    return Flow::Handled;
-                }
+                self.record_level(scope.level);
                 if self.result.escape
                     && !self.from_attached
                     && !self.yielding_escape
@@ -250,6 +244,6 @@ pub(crate) fn route_separate_key(
             return route.finish().0;
         }
     }
-    let _flow = route.at_level(KeyLevel::Engine);
+    route.record_level(KeyLevel::Engine);
     route.finish().0
 }
