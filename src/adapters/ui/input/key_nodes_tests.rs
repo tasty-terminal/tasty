@@ -115,6 +115,24 @@ fn open_focused(state: &mut RequestContext, id: &'static str) -> PopupInstanceId
     iid
 }
 
+#[test]
+fn escape_yielded_by_a_child_popup_reaches_the_actual_parent() {
+    use crate::adapters::ui::popup::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID;
+    use crate::input::tree::dispatch::at_popup;
+    let (mut state, session) = scene();
+    let engine = session.read();
+    let parent = PopupNode::Host(open_focused(&mut state, "rename"));
+    let request =
+        crate::intent::OpenRequest::new(EXPLORER_CONFLICT_POPUP_ID, PopupScope::Window).focused();
+    let (child, _) = at_popup(&mut state, parent, |cx| cx.open_own(&request, true)).unwrap();
+    assert_eq!(state.popup_focus(), child);
+    assert!(child.is_some());
+    assert_eq!(
+        routed(decide(&state, &engine, escape(), NONE)).receiver,
+        KeyReceiver::popup(parent)
+    );
+}
+
 fn open_search(state: &mut RequestContext, read: &EngineRead<'_>) -> (PopupInstanceId, u32) {
     let sid = state.focused_surface_id(read).expect("포커스 surface");
     let iid = state

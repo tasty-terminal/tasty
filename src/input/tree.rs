@@ -6,7 +6,9 @@ mod links;
 mod path;
 
 pub(crate) use dispatch::{Flow, NodeCx};
-pub(crate) use handlers::{SurfaceKeyHandler, egui_surface, route_separate_key, yielding_surface};
+pub(crate) use handlers::{KeyEvent, egui_surface, route_separate_key, yielding_surface};
+pub(crate) type SurfaceKeyHandler =
+    fn(&mut dyn tasty_model::Surface, &mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
 pub(crate) use path::KeyPath;
 
 use crate::adapters::ui::input::edit_key::EditBindings;
@@ -52,17 +54,29 @@ pub(crate) fn route_window_key(
     matching: &BindingMatches,
 ) -> (Routed, BindingPlan) {
     let mut routing = handlers::Routing::new(facts.first(), path.levels(), key, edits, matching);
-    let mut overlay = facts.first().filter(|n| !matches!(n, KeyNode::Scope(_)));
+    let mut overlay = facts
+        .first()
+        .filter(|n| !matches!(n, KeyNode::Scope(_) | KeyNode::Popup(_)));
+    let mut popup_facts = facts
+        .iter()
+        .filter(|node| matches!(node, KeyNode::Popup(_)))
+        .peekable();
     let mut handle = |cx: &mut NodeCx<'_>| {
         if let Some(node) = overlay.take()
             && routing.visit(node, Some(cx), None) == Flow::Handled
         {
             return Flow::Handled;
         }
-        if let Some(PopupNode::Plugin(id)) = cx.ports().popup()
-            && routing.binding(BindingSite::Popup(id)) == Flow::Handled
-        {
-            return Flow::Handled;
+        if let Some(popup) = cx.ports().popup() {
+            if let Some(node) =
+                popup_facts.next_if(|n| matches!(n, KeyNode::Popup(p) if p.node == popup))
+                && routing.visit(node, Some(cx), None) == Flow::Handled
+            {
+                return Flow::Handled;
+            }
+            if let PopupNode::Plugin(id) = popup {
+                return routing.binding(BindingSite::Popup(id));
+            }
         }
         let Some(level) = cx.level() else {
             return Flow::Pass;

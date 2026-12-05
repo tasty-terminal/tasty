@@ -1,4 +1,5 @@
 //! Decide only the content and binding attached to the node currently being visited.
+use super::SurfaceKeyHandler;
 use super::dispatch::{Flow, NodeCx};
 use crate::adapters::ui::input::edit_key::EditBindings;
 use crate::adapters::ui::input::key_level::{
@@ -11,13 +12,10 @@ use crate::adapters::ui::input::key_route::{
 use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
 
 pub(crate) struct KeyEvent<'a> {
-    key: RouteKey,
+    pub(crate) key: RouteKey,
     edits: &'a EditBindings,
     matching: &'a BindingMatches,
 }
-
-pub(crate) type SurfaceKeyHandler =
-    fn(&mut dyn tasty_model::Surface, &mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
 
 /// Registered surface handlers receive only the endpoint bound to this visit.
 pub(crate) fn yielding_surface(

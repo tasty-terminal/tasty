@@ -411,10 +411,14 @@ pub(crate) fn window_key_path(
         (FocusNode::Stage, _) => KeyNode::Stage {
             exit: crate::shortcuts::matches_any_binding(&kb.fullscreen_stage_exit, lookup, mods),
         },
-        (FocusNode::Popup(node), _) => match popup_key_node(state, node, key, kb) {
-            Some(popup) => KeyNode::Popup(popup),
-            None => return Vec::new(),
-        },
+        (FocusNode::Popup(_), _) => {
+            let mut popups = branch
+                .popup_nodes()
+                .filter_map(|node| popup_key_node(state, node, key, kb).map(KeyNode::Popup))
+                .collect::<Vec<_>>();
+            popups.append(&mut scopes);
+            return popups;
+        }
         (_, Some(iid)) => KeyNode::Notice(iid),
         (FocusNode::Tutorial, None) => KeyNode::Tutorial,
         (FocusNode::HtmlAddress(sid), None) => KeyNode::HtmlAddress {
