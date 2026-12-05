@@ -233,4 +233,30 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
     };
     assert_eq!(owner(representative), "original");
     assert_eq!(owner(mirror_key), "handled");
+    let press = KeyEventValue {
+        logical: &Key::Named(NamedKey::Tab),
+        physical: PhysicalKey::Code(KeyCode::Tab),
+        mods: ModifiersState::empty(),
+        pressed: true,
+    };
+    let plan = PreparedKey::capture(&state, &session.read(), &press, false, true, |_, _| {
+        Default::default()
+    });
+    let routed = plan.resolve(
+        WindowAccess::Event(&mut state),
+        LayoutAccess::Event(&mut session.core_state),
+    );
+    assert_eq!(
+        state.window_feeds_key(routed.decision, true, true),
+        Some(false)
+    );
+    let port = |key| crate::input::tree::SurfacePort {
+        id: sid,
+        key: Some(key),
+    };
+    assert!(state.segment_accepts_surface(port(mirror_key)));
+    assert!(
+        !state.segment_accepts_surface(port(representative)),
+        "a duplicate domain id is not the receiving egui leaf"
+    );
 }

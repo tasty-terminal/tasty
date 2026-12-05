@@ -232,11 +232,8 @@ where
     B: FnMut(&mut V, &E),
     T: FnMut(&mut V, &E, bool) -> Option<ViewAction>,
 {
-    fn settle_key_node(&mut self, event: &E) {
+    fn dispatch_node_input(&mut self, event: &E) -> Option<Option<EditKey>> {
         self.receiver = (self.node.settle)(self.view, event);
-    }
-
-    fn judge_edit_key(&mut self, _event: &E) -> Option<Option<EditKey>> {
         Some(self.judged)
     }
 

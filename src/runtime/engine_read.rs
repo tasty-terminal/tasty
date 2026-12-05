@@ -263,6 +263,14 @@ impl<'a> EngineRead<'a> {
     pub(crate) fn as_ref(&self) -> Self {
         self.clone()
     }
+    /// A routed editor identified this concrete leaf while walking the event branch.
+    #[cfg(feature = "gui")]
+    pub(crate) fn read_surface_key(&self, key: tasty_model::NodeKey) -> Option<SurfaceRead<'a>> {
+        let index = self.core.tree_snapshot();
+        let address = index.address_of(key)?;
+        let inner = self.core.surface_at(address, key)?.object()?;
+        Some(SurfaceRead { inner })
+    }
     pub(crate) fn find_surface_by_id(&self, id: u32) -> Option<SurfaceRead<'a>> {
         let unplaced = self.unplaced_mirror_objects;
         self.core

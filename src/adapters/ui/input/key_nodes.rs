@@ -184,6 +184,7 @@ pub(crate) fn settings_latch_receives(decision: KeyDecision) -> bool {
 fn settings_latch_decision() -> KeyDecision {
     KeyDecision::Path(Routed {
         receiver: KeyReceiver::SettingsRequest,
+        port: crate::input::tree::InputPort::SettingsLatch,
         levels: super::key_level::PathLevels::engine_only(),
         escape: false,
     })

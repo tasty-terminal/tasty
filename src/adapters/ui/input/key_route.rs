@@ -210,6 +210,7 @@ impl KeyReceiver {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Routed {
     pub(crate) receiver: KeyReceiver,
+    pub(crate) port: crate::input::tree::InputPort,
     /// 경로에 있는 노드의 level. level 필터가 이 집합으로 후보를 고른다.
     pub(crate) levels: PathLevels,
     /// 수식키 없는 Esc 라 Esc 규칙(`route_escape`)으로 정한 수신자다. 그 Esc 는 수신자의 Esc 처리(선언·접기·단축키)로

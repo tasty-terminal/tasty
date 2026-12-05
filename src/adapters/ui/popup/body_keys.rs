@@ -33,7 +33,11 @@ pub(crate) fn with_body_keys<R>(
             std::mem::take(&mut i.keys_down),
         )
     });
+    // A TextEdit can still own egui focus in an inactive surface. Its caret must not replace
+    // the IME output produced by the body that owns this segment.
+    let ime = ctx.output(|output| output.ime);
     let out = body();
+    ctx.output_mut(|output| output.ime = ime);
     ctx.input_mut(|i| {
         restore_key_input(&mut i.events, hidden);
         restore_key_input(&mut i.raw.events, hidden_raw);

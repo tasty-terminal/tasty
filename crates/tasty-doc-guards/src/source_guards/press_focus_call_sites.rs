@@ -73,7 +73,7 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
     let order = squeeze(
         &fn_body(&read("src/view/key_event.rs"), "fn run_key_event<").expect("run_key_event"),
     );
-    let settle = at(&order, "steps.settle_key_node(&event);", "단계 3·5");
+    let settle = at(&order, "steps.dispatch_node_input(&event)", "단계 3·5");
     let intercept = at(
         &order,
         "steps.intercepts_after_edit_judgment(&event)",
@@ -89,7 +89,7 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
     // 단계 3~5 는 사건마다 한 번이다. App 이 plugin 단축키 단계 앞에서 정했으면(`MainView::key_settled`) 창은 그 결과를
     // 읽고, 아니면 같은 함수(`MainView::settle_key_event`)로 정한다. 그 함수는 정규화 → 끊기 → 수신자 순서다.
     at(
-        &step("fn settle_key_node("),
+        &step("fn dispatch_node_input("),
         "if!self.key_settled{self.view.settle_key_event(self.engine,event);}",
         "단계 3~5 한 번",
     );
@@ -412,7 +412,7 @@ fn the_window_picks_the_stage_pass_by_the_live_stage_and_drops_input_without_its
     );
     let run = at(
         &pass,
-        "host.run(raw_input,state,|ctx,state|{state.release_closed_focus(ctx);ui(ctx,state);state.note_pass_ime(ctx);});",
+        "host.run(raw_input,state,|ctx,state|{deliver_navigation(ctx,&mutnavigation);state.release_closed_focus(ctx);ui(ctx,state);state.note_pass_ime(ctx);});",
         "egui 패스",
     );
     assert!(
@@ -446,6 +446,10 @@ fn the_input_pass_order_is_shared_by_the_product_and_the_harness() {
             "몫 필터",
         ),
         (
+            "letscoped_tab=state.scope_tab(host.egui_ctx(),&raw_input.events);",
+            "현재 노드 Tab 이동",
+        ),
+        (
             "letbody_closed=!state.focus_body_takes_keys(host.egui_ctx());",
             "포커스 위젯 surface 본문 문",
         ),
@@ -461,7 +465,7 @@ fn the_input_pass_order_is_shared_by_the_product_and_the_harness() {
         ("adjust(&mutraw_input);", "입력 조정"),
         ("letdrawn=state.fullscreen_stage_id();", "그린 화면"),
         (
-            "letoutput=host.run(raw_input,state,|ctx,state|{state.release_closed_focus(ctx);ui(ctx,state);state.note_pass_ime(ctx);});",
+            "letoutput=host.run(raw_input,state,|ctx,state|{deliver_navigation(ctx,&mutnavigation);state.release_closed_focus(ctx);ui(ctx,state);state.note_pass_ime(ctx);});",
             "패스(위젯 전에 닫힌 레이어 포커스 놓기, 패스마다 IME 출처 적기)",
         ),
         ("state.settle_ime_source();", "최종 IME 출력의 출처"),

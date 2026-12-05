@@ -259,6 +259,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   판정하고, 그 몫의 입력이 빠지거나([팝업 시스템의 몫 입력 정리](../systems/popup.md)) egui 포커스 입력칸이 든 surface 가
   그 몫의 키 노드가 아니면(`MainViewState::focus_body_takes_keys`) 대상이 사라진 것으로 끝낸다. 요청한 뒤 사용자가 포커스
   노드를 다른 surface 로 옮긴 경우다.
+- egui 포커스가 다른 surface의 입력칸에 남아 있으면 Tab·Shift+Tab·방향키는 그 칸의 포커스를 옮기지 않는다. 키를 받은 노드의 본문은 같은 입력 순서를 유지한다. 입력을 받지 않는 본문에 남은 캐럿은 IME 후보 위치를 제공하지 않는다.
 - egui 포커스 입력칸의 태그로 도착한 붙여넣기(`HeldPastes`)는 포커스 입력이 두 패스 동안 없을 때 정착해 그 입력칸에 든다.
   탐색기 Find 입력칸 태그의 정착한 항목은 그 칸이 키를 받는 패스까지 기다린다. 일반 화면 패스가 그린 Find 입력칸 ID 를 적고,
   다음 패스가 일반 화면을 그리고 그 칸의 surface 본문이 키를 받을 때만(그 surface 가 몫의 키 노드, `MainViewState::find_paste_open`)
@@ -545,3 +546,7 @@ macOS·Wayland 에서는 항상 `false` 로 들어와 동작이 바뀌지 않으
   `effective_binding`), `src/plugin_bridge/key_dispatch.rs`(`match_plugin_shortcut`/
   `match_global_shortcut`/`dispatch_plugin_command`), `src/app/plugin_glue/shortcut/window_bindings.rs`
   (`WindowPluginBindings::for_path`).
+
+편집 키를 받을 노드는 키 경로를 방문할 때 정한다. 탐색기와 플러그인 surface는 그 탭에서 방문한 실제 잎에 편집을 보낸다. 팝업의 Esc는 같은 경로에서 받은 인스턴스에 전달한다. host 팝업은 선언에 따라 먼저 포커스를 풀고, 그리기에서 본문과 자식이 Esc를 썼는지 본 뒤 닫거나 다시 접는다.
+
+같은 창에 탐색기가 둘 이상 열려 있어도 Tab과 Shift+Tab은 현재 탐색기에서 직전 패스에 그린 포커스 가능 위젯만 순환한다. 다른 탐색기의 입력란에서 편집 중이었다면 그 탐색기로 돌아왔을 때 같은 입력란에서 이어 쓸 수 있다.

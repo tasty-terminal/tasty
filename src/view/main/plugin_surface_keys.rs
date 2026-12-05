@@ -184,58 +184,37 @@ impl MainView {
         self.state.window_keys_to_overlay()
     }
 
-    /// 단계 6 의 plugin surface 편집 대상. 대상 surface 는 단계 4 수신자로 정한다
-    /// (`edit_target::plugin_surface_edit_target`).
-    fn surface_edit_target_now(&self, engine: &EngineRead<'_>) -> Option<SurfaceEditTarget> {
-        let sid = crate::adapters::ui::input::edit_target::plugin_surface_edit_target(
-            self.key_decision,
-            || crate::adapters::ui::input::key_nodes::edit_key_surface(&self.state, engine),
-        );
-        self.surface_edit_target_with(engine, false, sid)
-    }
-
     /// `sid` 가 이 판정의 대상(회신을 약속한 플러그인의 로컬 surface 또는 mirror)이면 그 대상이다.
     fn surface_edit_target_on(
         &self,
         engine: &EngineRead<'_>,
         sid: Option<u32>,
     ) -> Option<SurfaceEditTarget> {
-        self.surface_edit_target_with(engine, self.host_egui_has_keys(), sid)
+        let id = sid?;
+        let surface = engine.find_surface_by_id(id)?;
+        self.surface_edit_target_with(engine, self.host_egui_has_keys(), id, surface)
     }
 
     fn surface_edit_target_with(
         &self,
         engine: &EngineRead<'_>,
         overlay: bool,
-        sid: Option<u32>,
+        sid: u32,
+        surface: crate::runtime::engine_read::SurfaceRead<'_>,
     ) -> Option<SurfaceEditTarget> {
-        let surface = sid.and_then(|sid| engine.find_surface_by_id(sid).map(|s| (sid, s)));
-        let local = surface.as_ref().and_then(|(sid, surface)| {
-            let sid = *sid;
-            let plugin_id = surface.mesh()?.plugin_id.clone();
+        let local = surface.mesh().map(|mesh| {
+            let plugin_id = &mesh.plugin_id;
             let reports = self
                 .egui_mesh
                 .get(&sid)
                 .is_some_and(|st| st.reports_edit_outcomes);
-            Some((sid, plugin_id, reports, self.egui_paste_kind(engine, sid)))
+            let format_paste = engine
+                .surface_registry
+                .get(surface.kind())
+                .is_some_and(|kind| kind.egui_paste);
+            (sid, plugin_id.as_str(), reports, format_paste)
         });
-        let mirror = surface
-            .as_ref()
-            .is_some_and(|(_, surface)| surface.attach_mesh().is_some());
-        let local = local
-            .as_ref()
-            .map(|(sid, plugin_id, reports, format_paste)| {
-                (*sid, plugin_id.as_str(), *reports, *format_paste)
-            });
-        surface_edit_target(overlay, local, mirror)
-    }
-
-    /// surface 의 kind 가 `egui_paste`를 선언했는지. 판정한 그 surface 의 kind 로 직접 찾는다.
-    fn egui_paste_kind(&self, engine: &EngineRead<'_>, sid: u32) -> bool {
-        engine
-            .find_surface_by_id(sid)
-            .and_then(|surface| engine.surface_registry.get(surface.kind()))
-            .is_some_and(|kind| kind.egui_paste)
+        surface_edit_target(overlay, local, surface.attach_mesh().is_some())
     }
 
     /// 키를 받는 surface 가 이 판정의 대상일 때의 편집 키 판정. 다른 대상이면 `None`이고 다음 판정이 받는다.
@@ -244,6 +223,7 @@ impl MainView {
         &mut self,
         engine: &EngineRead<'_>,
         event: &WindowEvent,
+        port: crate::input::tree::SurfacePort,
     ) -> Option<EguiKey> {
         let WindowEvent::KeyboardInput { event: key, .. } = event else {
             return None;
@@ -251,7 +231,11 @@ impl MainView {
         if self.base.gpu.edit_keys_busy() {
             return None;
         }
-        let target = self.surface_edit_target_now(engine);
+        let surface = match port.key {
+            Some(key) => engine.read_surface_key(key),
+            None => engine.find_surface_by_id(port.id),
+        }?;
+        let target = self.surface_edit_target_with(engine, false, port.id, surface);
         let pressed = key.state == ElementState::Pressed;
         let binding = if target.is_some() && pressed {
             let mods = self.base.state.modifiers;
@@ -484,10 +468,14 @@ mod tests {
         assert_eq!(
             squash(&body),
             squash(
-                "&mut self, engine: &EngineRead<'_>, event: &WindowEvent, ) -> Option<EguiKey> {
+                "&mut self, engine: &EngineRead<'_>, event: &WindowEvent, port: crate::input::tree::SurfacePort, ) -> Option<EguiKey> {
                 let WindowEvent::KeyboardInput { event: key, .. } = event else { return None; };
                 if self.base.gpu.edit_keys_busy() { return None; }
-                let target = self.surface_edit_target_now(engine);
+                let surface = match port.key {
+            Some(key) => engine.read_surface_key(key),
+            None => engine.find_surface_by_id(port.id),
+        }?;
+        let target = self.surface_edit_target_with(engine, false, port.id, surface);
                 let pressed = key.state == ElementState::Pressed;
                 let binding = if target.is_some() && pressed {
                     let mods = self.base.state.modifiers;
@@ -550,18 +538,12 @@ mod tests {
     fn the_gate_and_the_render_feed_this_judgment() {
         let squash = |s: &str| s.split_whitespace().collect::<String>();
         let gate = squash(include_str!("edit_keys.rs"));
-        let popup = gate
-            .find(&squash("self.judge_plugin_popup_edit_key(engine, event)"))
-            .expect("팝업 판정");
-        let surface = gate
-            .find(&squash(
-                "if let Some(judged) = self.judge_plugin_surface_edit_key(engine, event) { return judged; }",
-            ))
-            .expect("surface 판정이 판정 입구에 없다");
-        let host = gate
-            .find(&squash("let entry = edit_key_entry("))
-            .expect("host 판정");
-        assert!(popup < surface && surface < host, "판정 순서가 바뀌었다");
+        assert!(gate.contains(&squash(
+            "self.view.judge_plugin_popup_edit_key(self.engine, self.event, id)"
+        )));
+        assert!(gate.contains(&squash(
+            "self.view.judge_plugin_surface_edit_key(self.engine, self.event, port)"
+        )));
         let render = squash(include_str!("egui_mesh.rs"));
         assert!(
             render.contains(&squash(

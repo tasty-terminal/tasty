@@ -58,6 +58,7 @@ pub(super) struct Routing<'a> {
     pub(super) event: KeyEvent<'a>,
     pub(super) result: Routed,
     end: KeyEnd,
+    surface: Option<super::SurfacePort>,
     from_attached: bool,
     yielding_escape: bool,
     sites: Vec<BindingSite>,
@@ -90,18 +91,25 @@ impl<'a> Routing<'a> {
             },
             result: Routed {
                 receiver,
+                port: super::InputPort::for_receiver(receiver, None),
                 levels,
                 escape: key.bare_escape(),
             },
             end,
+            surface: None,
             from_attached: false,
             yielding_escape: false,
             sites: Vec::new(),
         }
     }
 
-    fn receive(&mut self, receiver: KeyReceiver) -> Flow {
+    pub(super) fn select(&mut self, receiver: KeyReceiver) {
         self.result.receiver = receiver;
+        self.result.port = super::InputPort::for_receiver(receiver, self.surface);
+    }
+
+    fn receive(&mut self, receiver: KeyReceiver) -> Flow {
+        self.select(receiver);
         Flow::Handled
     }
 
@@ -120,9 +128,9 @@ impl<'a> Routing<'a> {
     /// A command may decline at delivery. The same walk records the remaining reachable
     /// candidates and the first content receiver that will accept the unclaimed press.
     pub(super) fn finish(mut self) -> (Routed, BindingPlan) {
-        let fallback = self.result.receiver;
+        let fallback = self.result;
         if !self.sites.is_empty() {
-            self.result.receiver = KeyReceiver::Shortcut { end: self.end };
+            self.select(KeyReceiver::Shortcut { end: self.end });
         }
         (
             self.result,
@@ -139,7 +147,7 @@ impl<'a> Routing<'a> {
             return self.receive(receiver);
         }
         if keyboard == PopupKeyboard::Text && self.event.key.command() {
-            self.result.receiver = receiver;
+            self.select(receiver);
         }
         Flow::Pass
     }
@@ -150,6 +158,10 @@ impl<'a> Routing<'a> {
         cx: Option<&mut NodeCx<'_>>,
         surface_handler: Option<SurfaceKeyHandler>,
     ) -> Flow {
+        if let Some(port) = cx.as_ref().and_then(|cx| cx.ports().surface_input()) {
+            self.surface = Some(port);
+            self.select(self.result.receiver);
+        }
         match node {
             KeyNode::Scope(scope) => {
                 if !self.from_attached {
@@ -170,7 +182,7 @@ impl<'a> Routing<'a> {
                                 return self.receive(KeyReceiver::EguiSurface(sid));
                             }
                             if !self.result.escape {
-                                self.result.receiver = KeyReceiver::EguiSurface(sid);
+                                self.select(KeyReceiver::EguiSurface(sid));
                             }
                         }
                         ScopeContent::Yielding(sid) => {

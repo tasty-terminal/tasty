@@ -12,11 +12,8 @@ pub(crate) trait KeyEventSteps<E> {
         false
     }
 
-    /// 단계 3·5(포커스 정규화, 입력 몫 끊기).
-    fn settle_key_node(&mut self, _event: &E) {}
-
-    /// 단계 6(편집 판정). `None`이면 판정이 사건을 가져갔다. 값은 판정이 넘긴 편집이다.
-    fn judge_edit_key(&mut self, event: &E) -> Option<Option<EditKey>>;
+    /// Settle this event's node and run its editor effect. A consumed edit ends the event here.
+    fn dispatch_node_input(&mut self, event: &E) -> Option<Option<EditKey>>;
 
     /// 단계 7(explorer IME 가로채기). 참이면 사건이 여기서 끝난다.
     fn intercepts_after_edit_judgment(&mut self, _event: &E) -> bool {
@@ -36,8 +33,7 @@ pub(crate) fn run_key_event<E>(steps: &mut impl KeyEventSteps<E>, event: E) -> V
     if steps.ends_before_edit_judgment(&event) {
         return ViewAction::None;
     }
-    steps.settle_key_node(&event);
-    let Some(judged) = steps.judge_edit_key(&event) else {
+    let Some(judged) = steps.dispatch_node_input(&event) else {
         return ViewAction::None;
     };
     if steps.intercepts_after_edit_judgment(&event) {

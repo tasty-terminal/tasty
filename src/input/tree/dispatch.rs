@@ -33,16 +33,18 @@ pub(crate) struct Reach<'cx> {
 /// id supplied by a handler.
 pub(crate) struct NodePorts<'a> {
     object: Option<&'a mut dyn tasty_model::Surface>,
-    surface: Option<u32>,
+    surface: Option<super::SurfacePort>,
     popup: Option<PopupNode>,
 }
 
 impl<'a> NodePorts<'a> {
     fn bind(position: &Position, object: Option<&'a mut dyn tasty_model::Surface>) -> Self {
         let surface = match position {
-            Position::Layout(id, _, domain) if id.kind() == tasty_core::NodeKind::Surface => {
-                *domain
-            }
+            Position::Layout(id, _, domain) if id.kind() == tasty_core::NodeKind::Surface => domain
+                .map(|domain| super::SurfacePort {
+                    id: domain,
+                    key: Some(id.key()),
+                }),
             _ => None,
         };
         Self {
@@ -53,6 +55,9 @@ impl<'a> NodePorts<'a> {
     }
 
     pub(crate) fn surface(&self) -> Option<u32> {
+        self.surface.map(|s| s.id)
+    }
+    pub(super) fn surface_input(&self) -> Option<super::SurfacePort> {
         self.surface
     }
     pub(crate) fn popup(&self) -> Option<PopupNode> {
@@ -254,6 +259,15 @@ impl<'cx> NodeCx<'cx> {
             brand: PhantomData,
         })
     }
+    /// The receiving popup can release only its own focus. Its frame later decides whether
+    /// an unused Escape should close or refold it, after its children and body have run.
+    pub(super) fn receive_escape(&mut self) {
+        if let (Some(PopupNode::Host(id)), Access::Write(popups)) =
+            (self.ports.popup(), &mut self.popups)
+        {
+            popups.receive_host_escape(id);
+        }
+    }
     pub(crate) fn open_own(
         &mut self,
         request: &crate::intent::OpenRequest,
@@ -437,6 +451,10 @@ pub(crate) fn at_popup<R>(
     });
     let changed = effects.apply(state, None);
     Some((result, changed))
+}
+
+pub(crate) fn escape_popup(state: &mut MainViewState, node: PopupNode) -> bool {
+    at_popup(state, node, |cx| cx.receive_escape()).is_some()
 }
 
 pub(crate) fn press_popup(state: &mut MainViewState, node: PopupNode) -> bool {

@@ -92,6 +92,7 @@ pub(crate) struct SegmentAfterCut {
     press: Option<PressSnapshot>,
     /// 그 몫에 처음 든 키 사건 시점의 포커스 노드. 누름만 든 몫은 끊어 닫을 때의 포커스 노드다.
     focus: Option<FocusNode>,
+    surface: Option<tasty_model::NodeKey>,
     /// 그 몫 키들의 사건 시점 복원 안내(`restore_notice::focused_notice`). 키가 없으면 `None` 이다.
     notice: Option<Option<crate::adapters::ui::popup::PopupInstanceId>>,
     /// 그 몫이 열린 화면(무대 ID, 일반 화면이면 `None`).
@@ -354,7 +355,11 @@ impl super::MainViewState {
                 _ => None,
             };
             // 몫의 노드는 포커스 노드와 그 키 시점의 안내 인스턴스다. 안내 값은 키가 든 몫에만 있다.
-            let changed = if node.is_some_and(|node| node != focus) {
+            let assigned = *self.open_surface_port();
+            let different_surface = assigned.is_some_and(|key| {
+                Some(key) != crate::input::tree::selected_key(self, core, focus)
+            });
+            let changed = if different_surface || node.is_some_and(|node| node != focus) {
                 NodeChange::Focus
             } else if incoming.is_key() && self.open_segment_notice().is_some_and(|n| n != notice) {
                 NodeChange::Notice
@@ -385,6 +390,13 @@ impl super::MainViewState {
         match self.segments_after_cut.back_mut() {
             Some(slot) => &mut slot.notice,
             None => &mut self.segment_notice,
+        }
+    }
+
+    pub(super) fn open_surface_port(&mut self) -> &mut Option<tasty_model::NodeKey> {
+        match self.segments_after_cut.back_mut() {
+            Some(slot) => &mut slot.surface,
+            None => &mut self.segment_surface,
         }
     }
 
@@ -454,7 +466,7 @@ impl super::MainViewState {
     /// 그리기 전 자리에서 본 이번 몫의 키 노드. 그리기의 `pass_key_node` 와 같은 우선순위(몫의 노드, 없으면 포커스
     /// 노드)와 거름(창 키 문, 무대 노드)이다. 그리기 전에는 엔진이 없어 포커스 노드는 프레임 첫머리에 적은 값
     /// (`refresh_frame_key_focus`)을 읽는다.
-    fn pre_draw_key_node(&self) -> Option<FocusNode> {
+    pub(super) fn pre_draw_key_node(&self) -> Option<FocusNode> {
         self.surfaces_take_keys()
             .then(|| self.segment_focus.or(self.frame_focus_node()))
             .flatten()
@@ -479,14 +491,15 @@ impl super::MainViewState {
         }) else {
             return true;
         };
-        let Some(&(_, sid)) = self
+        let Some(&(_, port)) = self
             .surface_body_areas
             .iter()
             .find(|(area, _)| *area == layer.id)
         else {
             return true;
         };
-        surface_body_takes_keys(sid, self.pre_draw_key_node(), self.pass_notice_focus())
+        self.segment_accepts_surface(port)
+            && surface_body_takes_keys(port.id, self.pre_draw_key_node(), self.pass_notice_focus())
     }
 
     /// 몫 폐기가 뺀 누름의 짝 뗌을 뺀다. 사건을 순서대로 보며 버튼의 눌림을 따라간다(시작은 egui 의
@@ -643,6 +656,7 @@ impl super::MainViewState {
             });
         self.press_snapshot = next.press;
         self.segment_focus = next.focus;
+        self.segment_surface = next.surface;
         self.segment_notice = next.notice;
         self.segment_screen = next.screen;
         self.segment_before_transition = next.before_transition;

@@ -288,7 +288,13 @@ impl MainView {
                 return true;
             }
         }
-        route.receiver = plan.fallback.unwrap_or(KeyReceiver::Drop);
+        route = plan
+            .fallback
+            .unwrap_or(crate::adapters::ui::input::key_route::Routed {
+                receiver: KeyReceiver::Drop,
+                port: crate::input::tree::InputPort::None,
+                ..route
+            });
         self.key_decision = KeyDecision::Path(route);
         false
     }

@@ -293,7 +293,7 @@ pub(crate) struct BindingPlan {
     pub(crate) target: crate::state::command_target::CommandTarget,
     pub(crate) host: PathLevels,
     pub(crate) sites: Vec<BindingSite>,
-    pub(crate) fallback: Option<super::key_route::KeyReceiver>,
+    pub(crate) fallback: Option<super::key_route::Routed>,
 }
 
 /// 공용 판정: 이 level의 후보를 이 경로에서 판정해도 되는지. 단축키를 실행하는 갈래는 후보 매칭 전에 이

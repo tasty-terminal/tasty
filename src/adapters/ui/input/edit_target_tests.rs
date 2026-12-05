@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::adapters::ui::input::key_class::KeyEventValue;
-use crate::adapters::ui::input::key_nodes::window_key_decision;
+use crate::adapters::ui::input::key_nodes::{path_receiver, window_key_decision};
+use crate::adapters::ui::input::key_route::KeyReceiver;
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupInstanceId, PopupKeyboard, PopupScope};
 use crate::runtime::engine_read::EngineRead;
@@ -122,8 +123,18 @@ fn place_plugin_popup(state: &mut RequestContext, id: u64, keyboard: PopupKeyboa
 }
 
 /// 단계 6 의 host 편집 대상. 지금 경로로 남는 사건의 판정은 오버레이 게이트로 둔다.
+fn surface_port(decision: KeyDecision) -> Option<u32> {
+    match edit_port(decision)? {
+        InputPort::Surface(port) => Some(port.id),
+        _ => None,
+    }
+}
+
 fn host_target(state: &RequestContext, decision: KeyDecision) -> bool {
-    host_edit_target(decision, || false, || state.window_keys_to_overlay())
+    edit_port(decision).map_or_else(
+        || state.window_keys_to_overlay(),
+        |port| matches!(port, InputPort::Widget | InputPort::Popup(_)),
+    )
 }
 
 /// T-12b-8: 덮지 않는 `Keys` 팝업 포커스에서 편집 바인딩(Alt+C)은 그 팝업이 쓰지 않아 경로를 올라가고, host egui
@@ -187,7 +198,7 @@ fn a_bare_escape_bound_to_an_edit_sends_no_plugin_popup_edit() {
     );
     assert_eq!(receiver(decision), KeyReceiver::PluginPopup(42));
     assert_eq!(
-        plugin_popup_edit_target(decision, state.plugin_popup_key_target()),
+        plugin_popup_edit_target(decision, || state.plugin_popup_key_target()),
         None
     );
 }
@@ -202,7 +213,7 @@ fn an_edit_key_on_a_keys_plugin_popup_sends_no_edit_request() {
     let decision = decide(&state, &read, letter("v", KeyCode::KeyV), ALT);
     assert_ne!(receiver(decision), KeyReceiver::PluginPopup(42));
     assert_eq!(
-        plugin_popup_edit_target(decision, state.plugin_popup_key_target()),
+        plugin_popup_edit_target(decision, || state.plugin_popup_key_target()),
         None
     );
 }
@@ -217,7 +228,7 @@ fn an_edit_key_on_a_text_plugin_popup_asks_that_popup() {
     let decision = decide(&state, &read, letter("v", KeyCode::KeyV), ALT);
     assert_eq!(receiver(decision), KeyReceiver::PluginPopup(42));
     assert_eq!(
-        plugin_popup_edit_target(decision, state.plugin_popup_key_target()),
+        plugin_popup_edit_target(decision, || state.plugin_popup_key_target()),
         Some(42)
     );
 }
@@ -290,7 +301,7 @@ fn an_edit_key_rising_from_a_window_keys_popup_ends_with_its_path() {
         ),
         "{decision:?}"
     );
-    assert_eq!(plugin_surface_edit_target(decision, || None), None);
+    assert_eq!(surface_port(decision), None);
     assert_eq!(
         crate::adapters::ui::input::key_nodes::edit_key_surface(&state, &read),
         None
@@ -315,7 +326,7 @@ fn an_edit_key_a_covering_keys_popup_drops_does_not_reach_the_covered_surface() 
     state.normalize_focus(&read);
     let decision = decide(&state, &read, letter("v", KeyCode::KeyV), ALT);
     assert_eq!(receiver(decision), KeyReceiver::Drop, "{decision:?}");
-    assert_eq!(plugin_surface_edit_target(decision, || Some(sid)), None);
+    assert_eq!(surface_port(decision), None);
 }
 
 /// plugin surface 위 `Text` 팝업 포커스의 Ctrl+V 는 그 팝업이 받고, plugin surface 편집은 host egui 가 막는다.
@@ -327,7 +338,7 @@ fn ctrl_v_on_a_text_popup_over_a_plugin_surface_pastes_into_the_popup() {
     let iid = open_text_popup(&mut state, &read);
     let decision = decide(&state, &read, letter("v", KeyCode::KeyV), command());
     assert_eq!(receiver(decision), KeyReceiver::Popup(iid));
-    assert_eq!(plugin_surface_edit_target(decision, || None), None);
+    assert_eq!(surface_port(decision), None);
     assert!(host_target(&state, decision));
 }
 
@@ -338,10 +349,7 @@ fn ctrl_v_on_a_plugin_surface_pastes_into_the_surface() {
     let engine = session.borrow_mut();
     let read = engine.read();
     let decision = decide(&state, &read, letter("v", KeyCode::KeyV), command());
-    assert_eq!(
-        plugin_surface_edit_target(decision, || None),
-        state.focused_surface_id(&read)
-    );
+    assert_eq!(surface_port(decision), state.focused_surface_id(&read));
     assert!(!host_target(&state, decision));
 }
 
@@ -383,7 +391,7 @@ fn an_edit_key_reaches_the_focused_surface() {
         sid
     );
     let decision = decide(&state, &read, letter("v", KeyCode::KeyV), ALT);
-    assert_eq!(plugin_surface_edit_target(decision, || None), sid);
+    assert_eq!(surface_port(decision), sid);
 }
 
 /// Given `Text` 팝업(검색 띠)이 포커스, When 같은 것을 물으면, Then 그 팝업이 편집 키를 쓰므로 닿는 surface 가 없다.

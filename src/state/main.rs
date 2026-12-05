@@ -185,6 +185,9 @@ pub struct MainViewState {
     /// (`pass_focus_node`).
     #[cfg(feature = "gui")]
     pub(crate) segment_focus: Option<crate::state::focus_node::FocusNode>,
+    /// Concrete leaf assigned to egui during this input segment.
+    #[cfg(feature = "gui")]
+    pub(crate) segment_surface: Option<tasty_model::NodeKey>,
     /// 마지막으로 닫은 그리기 몫의 노드. 패스 시작이 비우고, host 팝업 층 그리기가 그 몫을 그리며 확정한 노드
     /// (`pass_focus_node`, 키 없는 몫은 그때의 포커스 노드)를 적는다. 팝업 층을 그리지 않은 패스는 닫을 때 그 몫의
     /// `segment_focus` 다(`close_input_pass`). 패스 출력 입구의 IME 허용(`ime_permission::window_ime_allowed`)이 그
@@ -231,7 +234,10 @@ pub struct MainViewState {
     /// 채우고(`draw_egui_panels`) 무대 패스는 바꾸지 않는다. 그리기 전 판정이 egui 포커스 위젯의 surface 를 찾는 데
     /// 쓴다(`focus_body_takes_keys`).
     #[cfg(feature = "gui")]
-    pub(crate) surface_body_areas: Vec<(egui::Id, u32)>,
+    pub(crate) surface_body_areas: Vec<(egui::Id, crate::input::tree::SurfacePort)>,
+    /// Focus to restore when another surface has temporarily navigated its own widgets.
+    #[cfg(feature = "gui")]
+    pub(crate) parked_surface_focus: std::collections::HashMap<egui::Id, egui::Id>,
     /// egui 입력을 끊었을 때(`cut_key_frame`) 끊은 뒤 몫마다 그 몫의 첫 누름 스냅샷과 포커스 노드. 앞에서부터 다음
     /// 그리기들의 `press_snapshot`·`segment_focus` 가 된다.
     #[cfg(feature = "gui")]

@@ -31,6 +31,9 @@ pub(crate) trait InputPassState {
     fn find_paste_open(&self, ctx: &egui::Context) -> bool;
     /// egui 포커스 위젯이 든 surface 본문이 이번 몫의 키를 받는지. 거짓이면 그 위젯은 이번 패스의 키를 읽지 못한다.
     fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool;
+    fn scope_tab(&mut self, _ctx: &egui::Context, _events: &[egui::Event]) -> bool {
+        false
+    }
     /// 이번 패스가 그리는 화면(전체화면 무대).
     fn fullscreen_stage_id(&self) -> Option<StageId>;
     /// 몫을 닫고 다음 몫을 남긴다.
@@ -88,6 +91,10 @@ impl InputPassState for MainViewState {
         MainViewState::find_paste_open(self, ctx)
     }
 
+    fn scope_tab(&mut self, ctx: &egui::Context, events: &[egui::Event]) -> bool {
+        self.scope_surface_tab(ctx, events)
+    }
+
     fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool {
         MainViewState::focus_body_takes_keys(self, ctx)
     }
@@ -134,6 +141,65 @@ pub(crate) trait InputPassHost<S> {
     fn cuts_and_raw_left(&mut self) -> (&mut InputCuts, usize);
 }
 
+/// egui applies navigation to its focused widget in begin_pass, before per-body input is gated.
+/// When that widget belongs to a different surface, defer navigation until the receiving body
+/// can see it. Raw input and the widget-facing list retain their order and repeat semantics.
+fn take_navigation(
+    events: &mut Vec<egui::Event>,
+    foreign: bool,
+    scoped_tab: bool,
+) -> Vec<(usize, egui::Event)> {
+    use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Escape, Tab};
+    let mut held = Vec::new();
+    let mut index = 0;
+    events.retain(|event| {
+        let navigation = foreign && matches!(
+            event,
+            egui::Event::Key {
+                key: ArrowDown | ArrowLeft | ArrowRight | ArrowUp | Escape | Tab,
+                ..
+            }
+        );
+        let navigation = navigation || (scoped_tab && matches!(event, egui::Event::Key { key: Tab, modifiers, .. } if crate::state::surface_tab::plain_tab(*modifiers)));
+        if navigation {
+            held.push((index, event.clone()));
+        }
+        index += 1;
+        !navigation
+    });
+    held
+}
+
+fn deliver_navigation(ctx: &egui::Context, held: &mut Vec<(usize, egui::Event)>) {
+    if held.is_empty() {
+        return;
+    }
+    ctx.input_mut(|input| {
+        for (at, mut event) in held.drain(..) {
+            if let egui::Event::Key {
+                key,
+                pressed,
+                repeat,
+                ..
+            } = &mut event
+            {
+                if *pressed {
+                    *repeat = !input.keys_down.insert(*key);
+                } else {
+                    input.keys_down.remove(key);
+                }
+            }
+            input
+                .events
+                .insert(at.min(input.events.len()), event.clone());
+            input
+                .raw
+                .events
+                .insert(at.min(input.raw.events.len()), event);
+        }
+    });
+}
+
 /// 패스 하나는 입력 몫 하나다. 몫을 열고(`InputPassState::begin_key_pass`) 직전 일반 패스가 그린 Find 입력칸을 알린 뒤
 /// 입력을 꺼낸다. 몫 필터(`MainViewState::drop_input_without_its_node`)가 입력을 빼거나 egui 포커스 위젯의 surface
 /// 본문이 그 몫의 키를 받지 않으면(`MainViewState::focus_body_takes_keys`) 편집 보류에 알리고, 그 뒤 Find
@@ -151,6 +217,7 @@ pub(crate) fn run_input_pass<S: InputPassState>(
     let dropped = state.drop_input_without_its_node(host.egui_ctx(), &mut raw_input.events);
     // 몫 필터가 입력을 뺐거나, egui 포커스 위젯이 이번 몫의 키를 받지 않는 surface 본문에 있으면 이 패스의 편집은
     // 대상이 사라진 것이다(본문 문이 그 위젯에서 붙여넣기를 가린다).
+    let scoped_tab = state.scope_tab(host.egui_ctx(), &raw_input.events);
     let body_closed = !state.focus_body_takes_keys(host.egui_ctx());
     if dropped || body_closed {
         host.input_dropped();
@@ -162,10 +229,16 @@ pub(crate) fn run_input_pass<S: InputPassState>(
         .events
         .extend(found.into_iter().map(egui::Event::Paste));
     adjust(&mut raw_input);
+    let mut navigation = if body_closed || scoped_tab {
+        take_navigation(&mut raw_input.events, body_closed, scoped_tab)
+    } else {
+        Vec::new()
+    };
     let drawn = state.fullscreen_stage_id();
     // egui 가 패스를 다시 돌려도(최대 두 번) 매 패스 위젯보다 먼저 닫힌 레이어의 포커스를 놓고, 패스마다 IME 출력의
     // 출처를 적는다.
     let output = host.run(raw_input, state, |ctx, state| {
+        deliver_navigation(ctx, &mut navigation);
         state.release_closed_focus(ctx);
         ui(ctx, state);
         state.note_pass_ime(ctx);

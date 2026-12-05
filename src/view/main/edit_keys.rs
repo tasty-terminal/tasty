@@ -6,19 +6,35 @@ use winit::event::WindowEvent;
 
 use super::MainView;
 use crate::adapters::ui::input::edit_key::{EditBindings, EditKey};
+use crate::adapters::ui::input::edit_target::edit_port;
+use crate::adapters::ui::popup::focus::PopupNode;
 use crate::gfx::gpu::edit_keys::{EditKeyOwner, EguiKey};
+use crate::input::tree::{InputPort, NodeEditor, SurfacePort};
 use crate::runtime::engine_read::EngineRead;
 use crate::view::ui::View;
 
 impl MainView {
     /// 편집 키 판정의 결과를 이벤트 경로에 넘긴다. 판정이 키를 가져갔으면 `None`(다시 그리기만
     /// 요청한다), 아니면 이 키가 넘어가는 편집(한 번 판정 표시)이다.
-    pub(super) fn edit_key_gate(
+    pub(super) fn run_node_editor(
         &mut self,
         engine: &EngineRead<'_>,
         event: &WindowEvent,
     ) -> Option<Option<EditKey>> {
-        match self.judge_edit_key(engine, event) {
+        if let Some(edit) = self.edit_replay.take() {
+            return Some(Some(edit));
+        }
+        let port = if matches!(event, WindowEvent::KeyboardInput { .. }) {
+            edit_port(self.key_decision).unwrap_or_else(|| self.current_edit_port(engine))
+        } else {
+            InputPort::None
+        };
+        let mut editor = WindowEditor {
+            view: self,
+            engine,
+            event,
+        };
+        match port.edit(&mut editor) {
             EguiKey::Taken => {
                 self.mark_dirty();
                 None
@@ -28,71 +44,85 @@ impl MainView {
         }
     }
 
-    /// 이벤트 하나의 편집 키 판정. App이 재생하는 키는 이미 판정한 편집으로 넘긴다.
-    fn judge_edit_key(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) -> EguiKey {
-        if let Some(edit) = self.edit_replay.take() {
-            return EguiKey::Pass(edit);
+    fn current_edit_port(&self, engine: &EngineRead<'_>) -> InputPort {
+        if let Some(id) = self.state.plugin_popup_key_target() {
+            return InputPort::Popup(PopupNode::Plugin(id));
         }
-        // 설정 열기 요청 래치 노드가 받은 누름은 편집 판정에 가지 않는다(단계 4 수신자를 같이 읽는다).
-        if matches!(event, WindowEvent::KeyboardInput { .. })
-            && crate::adapters::ui::input::key_nodes::settings_latch_receives(self.key_decision)
-        {
-            return EguiKey::Free;
+        if self.state.window_keys_to_overlay() {
+            return InputPort::Widget;
         }
-        if let Some(judged) = self.judge_plugin_popup_edit_key(engine, event) {
-            return judged;
+        if let Some(id) = crate::shortcuts::focused_explorer_surface_id(&self.state, engine) {
+            return InputPort::EguiSurface(SurfacePort { id, key: None });
         }
-        if let Some(judged) = self.judge_plugin_surface_edit_key(engine, event) {
-            return judged;
-        }
-        let keyboard = matches!(event, WindowEvent::KeyboardInput { .. });
-        let target = keyboard && self.edit_key_target(engine);
-        let explorer = keyboard
-            && !target
-            && crate::shortcuts::focused_explorer_surface_id(&self.state, engine).is_some();
-        let entry = edit_key_entry(
-            target,
-            explorer,
-            self.base.gpu.egui_input_pending(),
-            self.base.gpu.edit_keys_busy(),
-        );
-        let bindings = || Some(EditBindings::from_settings(&engine.settings.keybindings));
-        let window = &self.base.winit;
-        let gpu = &mut self.base.gpu;
-        match entry {
-            EditKeyEntry::Free => EguiKey::Free,
-            EditKeyEntry::Judge => {
-                gpu.set_edit_bindings(if target { bindings() } else { None });
-                gpu.judge_egui_key(window, event, EditKeyOwner::Window)
-            }
-            EditKeyEntry::Unsettled => {
-                gpu.set_edit_bindings(bindings());
-                gpu.judge_unsettled_egui_key(window, event)
-            }
-        }
-    }
-
-    /// 키를 host egui 입력칸이 받는지(`edit_target::host_edit_target`). 지금 경로로 남는 사건(뗌 등)은 오버레이가
-    /// 열렸거나 egui 로 그리는 탐색기 surface 의 입력칸이 포커스일 때다. 탐색기 파일 목록의 편집 키는 기존
-    /// 디스패치가 맡는다.
-    fn edit_key_target(&self, engine: &EngineRead<'_>) -> bool {
-        let typing = || crate::shortcuts::focused_explorer_typing(&self.state, engine);
-        crate::adapters::ui::input::edit_target::host_edit_target(self.key_decision, typing, || {
-            self.state.window_keys_to_overlay()
-                || (self
-                    .state
-                    .focused_surface_type(engine)
-                    .kind_capability(engine, |d| d.consumes_egui_input)
-                    && typing())
-        })
+        crate::adapters::ui::input::key_nodes::edit_key_surface(&self.state, engine)
+            .map_or(InputPort::None, |id| {
+                InputPort::Surface(SurfacePort { id, key: None })
+            })
     }
 
     /// 단계 6·8 의 plugin 팝업 편집 대상(`edit_target::plugin_popup_edit_target`).
     pub(super) fn plugin_popup_edit_target(&self) -> Option<u64> {
-        crate::adapters::ui::input::edit_target::plugin_popup_edit_target(
-            self.key_decision,
-            self.state.plugin_popup_key_target(),
-        )
+        crate::adapters::ui::input::edit_target::plugin_popup_edit_target(self.key_decision, || {
+            self.state.plugin_popup_key_target()
+        })
+    }
+}
+
+struct WindowEditor<'a, 'engine> {
+    view: &'a mut MainView,
+    engine: &'a EngineRead<'engine>,
+    event: &'a WindowEvent,
+}
+
+impl NodeEditor for WindowEditor<'_, '_> {
+    fn popup(&mut self, id: u64) -> Option<EguiKey> {
+        self.view
+            .judge_plugin_popup_edit_key(self.engine, self.event, id)
+    }
+    fn surface(&mut self, port: SurfacePort) -> Option<EguiKey> {
+        self.view
+            .judge_plugin_surface_edit_key(self.engine, self.event, port)
+    }
+    fn explorer(&mut self, port: SurfacePort) -> EguiKey {
+        let explorer = match port.key {
+            Some(key) => self.engine.read_surface_key(key),
+            None => self.engine.find_surface_by_id(port.id),
+        }
+        .is_some_and(|leaf| leaf.explorer().is_some());
+        let typing = explorer
+            && self
+                .view
+                .state
+                .explorer_views
+                .get(port.id)
+                .is_some_and(|view| view.text_input_active());
+        self.host(typing, explorer && !typing)
+    }
+    fn host(&mut self, target: bool, explorer: bool) -> EguiKey {
+        let entry = edit_key_entry(
+            target,
+            explorer,
+            self.view.base.gpu.egui_input_pending(),
+            self.view.base.gpu.edit_keys_busy(),
+        );
+        let bindings = || {
+            Some(EditBindings::from_settings(
+                &self.engine.settings.keybindings,
+            ))
+        };
+        let window = &self.view.base.winit;
+        let gpu = &mut self.view.base.gpu;
+        match entry {
+            EditKeyEntry::Free => EguiKey::Free,
+            EditKeyEntry::Judge => {
+                gpu.set_edit_bindings(if target { bindings() } else { None });
+                gpu.judge_egui_key(window, self.event, EditKeyOwner::Window)
+            }
+            EditKeyEntry::Unsettled => {
+                gpu.set_edit_bindings(bindings());
+                gpu.judge_unsettled_egui_key(window, self.event)
+            }
+        }
     }
 }
 

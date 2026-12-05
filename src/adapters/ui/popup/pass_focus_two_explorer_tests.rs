@@ -47,6 +47,7 @@ struct Seen {
     events: Vec<Event>,
     /// 그 패스가 무대를 그렸는지.
     stage: bool,
+    ime: Option<egui::output::IMEOutput>,
 }
 
 fn pane_rects() -> Vec<(u32, PhysicalRect)> {
@@ -147,7 +148,7 @@ fn pass_at(s: &mut TwoScene, now: Instant) -> Seen {
     s.state.refresh_frame_key_focus(&read);
     let focused = s.ctx.memory(|m| m.focused()).map_or(0, |id| id.value());
     let mut stage = None;
-    let (events, _) = s.input.run_pass(
+    let (events, output) = s.input.run_pass(
         &mut s.state,
         &s.ctx,
         screen(),
@@ -175,6 +176,7 @@ fn pass_at(s: &mut TwoScene, now: Instant) -> Seen {
     Seen {
         events,
         stage: stage.expect("패스가 그렸다"),
+        ime: output.platform_output.ime,
     }
 }
 
@@ -412,6 +414,198 @@ fn a_find_field_takes_chars_again_when_the_focus_node_comes_back() {
     drain(&mut s);
     assert_eq!(focused_id(&s), Some(field));
     assert_eq!(find_query(&s, SURFACE_L).as_deref(), Some("q"));
+}
+
+fn feed(s: &mut TwoScene, event: Event) -> Option<bool> {
+    let engine = s.session.borrow_mut();
+    let read = engine.read();
+    let egui_surface =
+        crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(&s.state, &read);
+    s.input
+        .key_events(&mut s.state, &read, egui_surface, vec![event])
+}
+
+#[test]
+fn the_other_explorers_arrow_binding_preserves_the_find_caret() {
+    let mut s = scene();
+    let field = open_find_on_a(&mut s);
+    move_to_b_keeping(&mut s, field);
+    assert_eq!(
+        feed(
+            &mut s,
+            egui::Event::Key {
+                key: egui::Key::ArrowDown,
+                physical_key: Some(egui::Key::ArrowDown),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }
+        ),
+        None
+    );
+    drain(&mut s);
+    assert_eq!(focused_id(&s), Some(field));
+}
+
+#[test]
+fn preedit_and_commit_on_the_other_explorer_leave_the_find_buffer_untouched() {
+    use egui::ImeEvent;
+    let ime = [
+        ImeEvent::Enabled,
+        ImeEvent::Preedit("ㅎ".into()),
+        ImeEvent::Commit("하".into()),
+    ];
+    let mut s = scene();
+    let field = open_find_on_a(&mut s);
+    move_to_b_keeping(&mut s, field);
+    assert_eq!(selected_text(&s, SURFACE_R), None);
+    for event in ime.clone() {
+        assert_eq!(
+            feed(&mut s, Event::Ime(event)),
+            Some(false),
+            "IME 가 egui 로 실린다"
+        );
+    }
+    drain(&mut s);
+    assert_eq!(
+        find_query(&s, SURFACE_L).as_deref(),
+        Some(""),
+        "A 질의는 빈 채"
+    );
+    assert_eq!(selected_text(&s, SURFACE_R), None, "B 선택도 없다");
+    assert!(!view(&s, SURFACE_R).text_input_active());
+
+    let mut s = scene();
+    open_find_on_a(&mut s);
+    for event in ime {
+        assert_eq!(feed(&mut s, Event::Ime(event)), Some(false));
+    }
+    drain(&mut s);
+    assert_eq!(
+        find_query(&s, SURFACE_L).as_deref(),
+        Some("하"),
+        "대조: 노드 A 는 받는다"
+    );
+}
+
+fn tab(s: &mut TwoScene, shift: bool) {
+    let engine = s.session.borrow_mut();
+    let read = engine.read();
+    for pressed in [true, false] {
+        s.input.key(
+            &mut s.state,
+            &read,
+            true,
+            Event::Key {
+                key: egui::Key::Tab,
+                physical_key: Some(egui::Key::Tab),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers {
+                    shift,
+                    ..Default::default()
+                },
+            },
+        );
+    }
+    drain(s);
+}
+
+#[test]
+fn navigation_in_another_explorer_preserves_the_find_caret() {
+    let mut s = scene();
+    let field = open_find_on_a(&mut s);
+    type_char(&mut s, "a");
+    type_char(&mut s, "b");
+    drain(&mut s);
+    let mut editor = egui::TextEdit::load_state(&s.ctx, field).expect("A find state");
+    editor
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(1),
+        )));
+    egui::TextEdit::store_state(&s.ctx, field, editor);
+    move_to_b_keeping(&mut s, field);
+    let mut order = Vec::new();
+    loop {
+        tab(&mut s, false);
+        let id = focused_id(&s).expect("B Tab reaches a widget");
+        let area = s
+            .ctx
+            .viewport(|v| v.prev_pass.widgets.get(id).unwrap().layer_id.id);
+        assert!(
+            s.state
+                .surface_body_areas
+                .iter()
+                .any(|(id, port)| *id == area && port.id == SURFACE_R),
+            "Tab left B, {id:?}"
+        );
+        if order.first() == Some(&id) {
+            break;
+        }
+        assert!(
+            !order.contains(&id) && order.len() < 100,
+            "B traversal does not cycle"
+        );
+        order.push(id);
+    }
+    assert!(order.len() >= 2, "two distinct B widgets, got {order:?}");
+    for id in order.iter().rev() {
+        tab(&mut s, true);
+        assert_eq!(focused_id(&s), Some(*id), "reverse traversal in B");
+    }
+    type_in_b(&mut s, "y");
+    assert_eq!(find_query(&s, SURFACE_L).as_deref(), Some("ab"));
+    focus_pane_next(&mut s);
+    drain(&mut s);
+    assert_eq!(
+        focused_id(&s),
+        Some(field),
+        "returning to A restores its find field"
+    );
+    type_char(&mut s, "q");
+    drain(&mut s);
+    assert_eq!(find_query(&s, SURFACE_L).as_deref(), Some("aqb"));
+    tab(&mut s, false);
+    assert_ne!(focused_id(&s), Some(field), "A navigates its own widgets");
+}
+
+#[test]
+fn the_first_reverse_tab_after_switching_enters_the_other_explorer() {
+    let mut scene = scene();
+    let field = open_find_on_a(&mut scene);
+    move_to_b_keeping(&mut scene, field);
+    tab(&mut scene, true);
+    let last = focused_id(&scene).expect("B's last widget");
+    let area = scene
+        .ctx
+        .viewport(|v| v.prev_pass.widgets.get(last).unwrap().layer_id.id);
+    assert!(
+        scene
+            .state
+            .surface_body_areas
+            .iter()
+            .any(|(id, port)| *id == area && port.id == SURFACE_R)
+    );
+    tab(&mut scene, false);
+    let first = focused_id(&scene).expect("B's first widget");
+    assert_ne!(first, last);
+    tab(&mut scene, true);
+    assert_eq!(focused_id(&scene), Some(last));
+    focus_pane_next(&mut scene);
+    drain(&mut scene);
+    assert_eq!(focused_id(&scene), Some(field));
+}
+
+#[test]
+fn a_foreign_find_caret_is_not_an_ime_anchor() {
+    let mut s = scene();
+    let field = open_find_on_a(&mut s);
+    assert!(pass(&mut s).ime.is_some());
+    move_to_b_keeping(&mut s, field);
+    assert!(pass(&mut s).ime.is_none(), "B does not own A's find caret");
+    focus_pane_next(&mut s);
+    assert!(pass(&mut s).ime.is_some());
 }
 
 /// A 에 새 파일 이름 칸을 열어 egui 포커스를 두고 그 id 와 초기 이름을 돌려준다.

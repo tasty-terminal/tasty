@@ -55,15 +55,11 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
         modal_blocks_input(self.modal_active, event)
     }
 
-    fn settle_key_node(&mut self, event: &WindowEvent) {
+    fn dispatch_node_input(&mut self, event: &WindowEvent) -> Option<Option<EditKey>> {
         if !self.key_settled {
             self.view.settle_key_event(self.engine, event);
         }
-    }
-
-    // 편집 바인딩 판정은 egui-winit과 단축키 디스패치보다 먼저 한 번 한다.
-    fn judge_edit_key(&mut self, event: &WindowEvent) -> Option<Option<EditKey>> {
-        self.view.edit_key_gate(self.engine, event)
+        self.view.run_node_editor(self.engine, event)
     }
 
     // 단계 7 은 Linux explorer IME 키 하나다. 다른 OS 에는 가로챌 사건이 없다.

@@ -104,28 +104,14 @@ impl KeyPath {
             FocusNode::Stage | FocusNode::SettingsRequest => None,
             _ => notice.map(PopupNode::Host),
         };
-        let mut branch = popup
+        let branch = popup
             .map(|node| state.popups.input_branch(node))
             .unwrap_or_default();
-        // Expansion covers the window. Keep the logical owner for restoring the
-        // popup, but stop input at the expanded popup before its covered ancestors.
-        let expanded = branch.iter().position(|address| match address.node() {
-            PopupNode::Host(id) => state
-                .popups
-                .instance(id)
-                .is_some_and(|popup| popup.expanded()),
-            PopupNode::Plugin(id) => state.popups.plugin_expanded().contains(&id),
-        });
-        if let Some(end) = expanded {
-            branch.truncate(end + 1);
-        }
         let draft = matches!(start, FocusNode::Surface(None))
             .then(|| state.attach_pending.selected(core, &state.navigation))
             .flatten()
             .filter(|_| popup.is_none());
-        let layout = if expanded.is_some() {
-            None
-        } else if let Some(first) = branch.first() {
+        let layout = if let Some(first) = branch.first() {
             // A newly opened popup can still await its first layout publication.
             // Its runtime key remains authoritative as soon as an owner exists.
             first.layout().or_else(|| scope_key(core, first.scope()))
@@ -158,7 +144,6 @@ impl KeyPath {
         positions.push(Position::Engine);
         // The popup cover rules still omit covered levels during this stage.
         let allowed = match start {
-            _ if expanded.is_some() => Vec::new(),
             FocusNode::Popup(node) => popup_place(state, node)
                 .filter(|place| !place.expanded)
                 .map(|place| levels_from(scope_level(&place.scope), !place.covers))
@@ -249,7 +234,11 @@ fn scope_key(core: &CoreState, scope: &PopupScope) -> Option<NodeKey> {
     .map(TreeNodeId::key)
 }
 
-fn selected_key(state: &MainViewState, core: &CoreState, start: FocusNode) -> Option<NodeKey> {
+pub(crate) fn selected_key(
+    state: &MainViewState,
+    core: &CoreState,
+    start: FocusNode,
+) -> Option<NodeKey> {
     let workspace = core.workspace_at(state.active_workspace_index(core))?;
     let pane = match state.focused_pane(core) {
         Some(pane) => pane,

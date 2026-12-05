@@ -92,11 +92,11 @@ impl MainView {
         &mut self,
         engine: &EngineRead<'_>,
         event: &WindowEvent,
+        instance: u64,
     ) -> Option<EguiKey> {
         let WindowEvent::KeyboardInput { event: key, .. } = event else {
             return None;
         };
-        let instance = self.plugin_popup_edit_target()?;
         if self.base.gpu.edit_keys_busy() {
             return None;
         }

@@ -2,6 +2,7 @@
 
 pub(crate) mod dispatch;
 mod handlers;
+mod input_port;
 mod links;
 mod path;
 
@@ -9,7 +10,10 @@ pub(crate) use dispatch::{Flow, NodeCx};
 pub(crate) use handlers::{KeyEvent, egui_surface, route_separate_key, yielding_surface};
 pub(crate) type SurfaceKeyHandler =
     fn(&mut dyn tasty_model::Surface, &mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
-pub(crate) use path::KeyPath;
+#[cfg(feature = "gui")]
+pub(crate) use input_port::NodeEditor;
+pub(crate) use input_port::{InputPort, SurfacePort};
+pub(crate) use path::{KeyPath, selected_key};
 
 use crate::adapters::ui::input::key_level::{BindingPlan, BindingSite, KeyLevel};
 use crate::adapters::ui::input::key_route::{KeyNode, Routed};
@@ -118,7 +122,7 @@ pub(crate) fn route_window_key(
         WindowAccess::Event(state) => dispatch::dispatch(path, state, layout, key, &mut handle),
     };
     if outcome == dispatch::Outcome::Gone {
-        routing.result.receiver = crate::adapters::ui::input::key_route::KeyReceiver::Drop;
+        routing.select(crate::adapters::ui::input::key_route::KeyReceiver::Drop);
         return (routing.result, BindingPlan::default());
     }
     routing.finish()

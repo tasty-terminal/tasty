@@ -2800,6 +2800,48 @@ mod tests {
         );
     }
 
+    /// X7 wire 순서. Given 키 주인 plugin 팝업 1 에 줄 세운 편집 요청. When 같은 패스에 글자 `x` 가 든다. Then 그 패스 wire
+    /// 에서 `x` 가 편집 요청보다 앞선다(요청은 패스 입력 뒤에 붙는다). 대조: 편집 요청만 든 패스 뒤 다음 패스에 `y` 가 들면
+    /// 요청이 앞 요청으로 먼저 나간다. 지금 보류 줄(`PluginEditHolds`)이 뒤 키를 다음 패스로 미루는 것이 이 순서를 만든다.
+    #[test]
+    fn x7_an_edit_request_follows_the_whole_input_of_its_pass_on_the_wire() {
+        use tasty_plugin_protocol::EditRequestWire;
+        use tasty_plugin_protocol::popup_decl::PopupEscape;
+        let request = |edit_id| RawInputEventWire::EditRequest {
+            edit_id,
+            edit: EditRequestWire::Copy,
+        };
+        let is_request = |e: &RawInputEventWire, id| matches!(e, RawInputEventWire::EditRequest { edit_id, .. } if *edit_id == id);
+        let mut scene = plugin_scene(PopupEscape::Ignore, false);
+        scene.state.plugin_popup_edit_requests.push((1, request(7)));
+        scene.pass(vec![Event::Text("x".into())]);
+        let events = the_request(&mut scene);
+        let text = events
+            .iter()
+            .position(|e| *e == RawInputEventWire::Text { text: "x".into() })
+            .expect("글자가 wire 에 있다");
+        let edit = events
+            .iter()
+            .position(|e| is_request(e, 7))
+            .expect("편집 요청이 wire 에 있다");
+        assert!(
+            text < edit,
+            "같은 패스의 글자가 요청보다 앞선다: {events:?}"
+        );
+
+        scene.state.plugin_popup_edit_requests.push((1, request(8)));
+        scene.pass(Vec::new());
+        let first = the_request(&mut scene);
+        assert!(first.iter().any(|e| is_request(e, 8)), "{first:?}");
+        scene.pass(vec![Event::Text("y".into())]);
+        let second = the_request(&mut scene);
+        assert!(
+            second.contains(&RawInputEventWire::Text { text: "y".into() })
+                && !second.iter().any(|e| is_request(e, 8)),
+            "다음 패스 글자는 뒤 요청으로 간다: {second:?}"
+        );
+    }
+
     /// plugin 팝업 여럿을 연 창의 키 wire 장면. 사건은 창을 거치지 않고 egui 입력으로 그린다(제품 그리기
     /// `draw_plugin_popups`).
     struct KeyWireScene {

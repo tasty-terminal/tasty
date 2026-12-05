@@ -120,7 +120,7 @@ pub(crate) fn incoming_of(
 }
 
 /// 별도 창 사건이 단계 6 편집 판정을 받는지. 관리자가 없는 종료 확인 창(`routed` 거짓)은 모든 사건이, Esc 도 편집
-/// 판정 보류(`EditKeyState::judge`)를 거친다. 팝업 관리자를 가진 창은 메인 창 `edit_target::host_edit_target` 과 같이
+/// 판정 보류(`EditKeyState::judge`)를 거친다. 팝업 관리자를 가진 창은 메인 창 노드 편집 포트와 같이
 /// 단계 4 결과(`receiver`)가 egui 수신자(팝업·창 위젯)인 키만 대상이고, 수식키 없는 Esc 누름은 편집 바인딩과 겹쳐도
 /// 수신자의 Esc 처리로 간다(메인 창 `Routed::escape`). 키가 아닌 사건(`receiver` None)은 대상이다.
 pub(crate) fn window_edit_target(

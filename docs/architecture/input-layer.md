@@ -411,7 +411,7 @@ egui 에 싣지 않은 누름(터미널·egui-mesh 는 누름만 받는다)의 �
 가 정본이다. Escape 뗌은 Esc 몫 기록(`note_unfed_escape_release`)이 맡는다. 경로 키가 아닌 사건은 키 경로 이전의
 게이트(`window_feeds_egui`·`window_holds_terminal_keys`·`window_keys_to_overlay`)를 그대로 지난다. 수식키 없는 Esc 도
 경로 키다. 그 판정은 `RouteKey::bare_escape` 하나이고(논리 키가 없으면 물리 키) 편집 바인딩보다
-먼저 본다. 수신자는 `key_route::route_escape`가 정하고, 그 결과는 단계 11 `MainViewState::apply_escape_key`가 적용한다.
+먼저 본다. 수신자는 일반 키와 같은 노드 방문이 정하고, 그 결과는 단계 11 `MainViewState::apply_escape_key`가 적용한다.
 창의 plugin 단축키도 이 경로의 후보 순서를 따른다.
 
 설정 열기 요청 래치 중(출발 노드 `FocusNode::SettingsRequest`)에는 분류 전에 래치 노드가 모든 누름을 끝낸다

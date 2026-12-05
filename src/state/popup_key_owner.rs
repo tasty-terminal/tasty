@@ -116,8 +116,8 @@ impl super::MainViewState {
         use crate::adapters::ui::input::key_nodes::KeyDecision;
         match decision {
             KeyDecision::Current => self.window_feeds_egui(egui_surface, binds),
-            KeyDecision::Path(routed) if routed.receiver.is_egui() => {
-                Some(binds && self.bind_key_receiver(routed.receiver))
+            KeyDecision::Path(routed) if routed.port.feeds_egui() => {
+                Some(binds && self.bind_key_receiver(routed.port))
             }
             KeyDecision::Path(_) => None,
         }
@@ -136,18 +136,25 @@ impl super::MainViewState {
     /// 경로 키의 egui 수신자를 그 몫의 결속에 적는다. 수신자가 팝업이면 그 팝업을 묶고, 그 밖의 수신자(egui
     /// surface·주소 띠·안내·튜토리얼·무대)면 묶지 않는다. 묶었으면 참이다.
     #[cfg(feature = "gui")]
-    fn bind_key_receiver(
-        &mut self,
-        receiver: crate::adapters::ui::input::key_route::KeyReceiver,
-    ) -> bool {
-        use crate::adapters::ui::input::key_route::KeyReceiver;
-        let node = match receiver {
-            KeyReceiver::Popup(iid) => PopupNode::Host(iid),
-            KeyReceiver::PluginPopup(id) => PopupNode::Plugin(id),
-            _ => return false,
-        };
-        self.popups.bind_input_key_owner(node);
-        true
+    fn bind_key_receiver(&mut self, port: crate::input::tree::InputPort) -> bool {
+        use crate::input::tree::InputPort;
+        match port {
+            InputPort::Popup(node) => {
+                self.popups.bind_input_key_owner(node);
+                true
+            }
+            InputPort::EguiSurface(surface) => {
+                *self.open_surface_port() = surface.key;
+                false
+            }
+            _ => false,
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn segment_accepts_surface(&self, surface: crate::input::tree::SurfacePort) -> bool {
+        self.segment_surface
+            .is_none_or(|key| surface.key == Some(key))
     }
 
     /// 창이 키를 터미널(PTY)·단축키로 보내지 않는지(`view::main::keyboard` 의 게이트). 팝업 키 주인이 있거나 창이

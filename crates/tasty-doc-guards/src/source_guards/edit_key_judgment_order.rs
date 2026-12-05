@@ -55,19 +55,18 @@ fn the_main_window_judges_before_egui_winit() {
         "메인 창이 E0 함수로 사건을 넘기지 않는다."
     );
     let order = body("src/view/key_event.rs", "fn run_key_event<");
-    let gate =
-        "let Some(judged) = steps.judge_edit_key(&event) else {\n        return ViewAction::None;";
+    let gate = "let Some(judged) = steps.dispatch_node_input(&event) else {\n        return ViewAction::None;";
     assert!(
         order.contains(gate),
         "E0 함수가 판정이 가져간 이벤트를 바로 돌려보내지 않는다."
     );
     for then in ["steps.intercepts_after_edit_judgment(", "steps.feed_egui("] {
-        assert_before(&order, "steps.judge_edit_key(", then, "E0 함수");
+        assert_before(&order, "steps.dispatch_node_input(", then, "E0 함수");
     }
     const STEPS: &str = "src/view/main/key_event_steps.rs";
-    let judge = body(STEPS, "fn judge_edit_key(");
+    let judge = body(STEPS, "fn dispatch_node_input(");
     assert!(
-        judge.contains("self.view.edit_key_gate(self.engine, event)"),
+        judge.contains("self.view.run_node_editor(self.engine, event)"),
         "메인 창의 단계 6이 편집 판정을 부르지 않는다."
     );
     let intercept = body(STEPS, "fn intercepts_after_edit_judgment(");
@@ -82,8 +81,7 @@ fn the_main_window_judges_before_egui_winit() {
     for (rel, fun) in [
         ("src/view/main.rs", "fn handle_engine_event("),
         (STEPS, "fn ends_before_edit_judgment("),
-        (STEPS, "fn settle_key_node("),
-        (STEPS, "fn judge_edit_key("),
+        (STEPS, "fn dispatch_node_input("),
         (STEPS, "fn intercepts_after_edit_judgment("),
     ] {
         assert!(
@@ -261,18 +259,13 @@ fn window_pass_keys_are_put_in_every_pass() {
 /// 수신자를 plugin·창 판정보다 먼저 읽는다. 단계 6 은 GPU 가 있는 `MainView` 라 시험 대역이 없어 순서를 본다.
 #[test]
 fn an_edit_key_during_the_settings_latch_is_not_judged() {
-    let judge = body("src/view/main/edit_keys.rs", "fn judge_edit_key(");
-    let latch = "settings_latch_receives(self.key_decision)";
-    assert!(
-        judge.contains("return EguiKey::Free;"),
-        "래치 노드가 받은 키를 판정하지 않고 넘기는 갈래가 없다."
+    let ports = body("src/input/tree/input_port.rs", "fn edit(self,");
+    assert!(ports.contains("Self::SettingsLatch => crate::gfx::gpu::edit_keys::EguiKey::Free,"));
+    let judge = body("src/view/main/edit_keys.rs", "fn run_node_editor(");
+    assert_before(
+        &judge,
+        "edit_port(self.key_decision)",
+        "port.edit(&mut editor)",
+        "편집 노드",
     );
-    for then in [
-        "judge_plugin_popup_edit_key(",
-        "judge_plugin_surface_edit_key(",
-        "judge_egui_key(",
-        "judge_unsettled_egui_key(",
-    ] {
-        assert_before(&judge, latch, then, "fn judge_edit_key(");
-    }
 }

@@ -225,12 +225,6 @@ pub fn draw_egui_panels(
             )
         });
     for info in &infos {
-        let id_suffix = info
-            .surface_id
-            .map_or(format!("pane_{}", info.pane_id), |sid| {
-                format!("surface_{}", sid)
-            });
-
         let ws = state.active_workspace(engine);
         let mirror_ws_id = ws.mirror.then_some(ws.id);
         let Some(pane) = ws.pane_layout().find_pane(info.pane_id) else {
@@ -247,14 +241,36 @@ pub fn draw_egui_panels(
         };
         let bed_focused =
             crate::state::surface_focus::bed_focused(key_focus, sid, &engine.live.occupancy);
+        let key = engine
+            .tree_snapshot()
+            .surface_in_tab(tab.key(), sid)
+            .map(|node| node.key());
+        let port = crate::input::tree::SurfacePort { id: sid, key };
+        let id_suffix = info
+            .surface_id
+            .map_or(format!("pane_{}", info.pane_id), |sid| {
+                format!("surface_{}", sid)
+            });
+
+        let id_suffix = match key {
+            Some(actual)
+                if engine
+                    .node_of_surface(sid)
+                    .is_none_or(|rep| rep.key() != actual) =>
+            {
+                format!("{id_suffix}_{actual:?}")
+            }
+            _ => id_suffix,
+        };
         // surface 본문 문: 그 surface 를 그리는 동안 키 입력은 몫의 키 노드가 그 surface(본문·주소 띠)일 때만 있다.
         // egui 포커스 위젯이 노드가 아닌 surface 에 남아 있어도 그 위젯은 키를 읽지 못한다. 본문 영역은 그리기 전
         // 판정(`focus_body_takes_keys`)이 같은 판정을 하도록 적는다.
-        let body_takes_keys = crate::state::focus_node::surface_body_takes_keys(
-            sid,
-            pass_key_node,
-            pass_notice_focus,
-        );
+        let body_takes_keys = state.segment_accepts_surface(port)
+            && crate::state::focus_node::surface_body_takes_keys(
+                sid,
+                pass_key_node,
+                pass_notice_focus,
+            );
         let mut body_areas = Vec::new();
         let mut body_area = |kind: &str| {
             let id = format!("{kind}_{id_suffix}");
@@ -528,7 +544,7 @@ pub fn draw_egui_panels(
         });
         state
             .surface_body_areas
-            .extend(body_areas.into_iter().map(|area| (area, sid)));
+            .extend(body_areas.into_iter().map(|area| (area, port)));
     }
 
     html_bands.finish_frame();

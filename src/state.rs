@@ -64,6 +64,8 @@ pub(crate) mod preset_catalog;
 mod shell_integration_hint;
 #[cfg(any(feature = "gui", test))]
 pub(crate) mod surface_focus;
+#[cfg(feature = "gui")]
+pub(crate) mod surface_tab;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(feature = "gui")]
@@ -282,6 +284,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             segment_focus: None,
             #[cfg(feature = "gui")]
+            segment_surface: None,
+            #[cfg(feature = "gui")]
             closed_segment_focus: None,
             #[cfg(feature = "gui")]
             ime_output_source: None,
@@ -303,6 +307,8 @@ impl RequestContext {
             find_fields: Vec::new(),
             #[cfg(feature = "gui")]
             surface_body_areas: Vec::new(),
+            #[cfg(feature = "gui")]
+            parked_surface_focus: Default::default(),
             #[cfg(feature = "gui")]
             segments_after_cut: Default::default(),
             #[cfg(feature = "gui")]

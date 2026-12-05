@@ -668,7 +668,10 @@ fn explorer_draft_claims_rename_and_trash_only_on_its_pending_surface() {
                 settled.bindings.target.draft,
                 Some(state.attach_pending.entries[0].id)
             );
-            assert_eq!(settled.bindings.fallback, Some(KeyReceiver::Drop));
+            assert_eq!(
+                settled.bindings.fallback.map(|r| (r.receiver, r.port)),
+                Some((KeyReceiver::Drop, crate::input::tree::InputPort::None))
+            );
         }
     }
 }
@@ -774,7 +777,15 @@ fn a_global_command_without_its_required_surface_returns_the_press_to_the_text_p
         step.0.bindings.sites,
         [BindingSite::Level(KeyLevel::Engine)]
     );
-    assert_eq!(step.0.bindings.fallback, Some(KeyReceiver::Popup(iid)));
+    assert_eq!(
+        step.0.bindings.fallback.map(|r| (r.receiver, r.port)),
+        Some((
+            KeyReceiver::Popup(iid),
+            crate::input::tree::InputPort::Popup(
+                crate::adapters::ui::popup::focus::PopupNode::Host(iid)
+            )
+        ))
+    );
     assert!(!run_plugin_step(
         &mut state,
         &mut session,

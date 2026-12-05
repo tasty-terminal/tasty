@@ -387,7 +387,7 @@ impl WindowInput {
         self.debug_super
     }
 
-    /// egui 게이트 앞에서 멈춘 창 키 하나(편집 판정이 붙잡은 키, `MainView::edit_key_gate`). 창처럼 키 분류와
+    /// egui 게이트 앞에서 멈춘 창 키 하나(편집 판정이 붙잡은 키, `MainView::run_node_editor`). 창처럼 키 분류와
     /// 끊기(`key_focus`)만 거친다.
     pub(crate) fn key_without_event(
         &mut self,

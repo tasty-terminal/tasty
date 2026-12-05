@@ -121,6 +121,16 @@ impl PopupManager {
         }
     }
 
+    /// Apply the host popup's own Escape declaration before its body draws this press.
+    pub(crate) fn receive_host_escape(&mut self, iid: PopupInstanceId) {
+        if self
+            .instance_mut(iid)
+            .is_some_and(|popup| popup.receive_escape())
+        {
+            self.unfocus_node(PopupNode::Host(iid));
+        }
+    }
+
     /// 열린 인스턴스 하나를 포커스 위치로 한다(열기·펼침·passive 승격). 포커스 위치는 창에 하나라 다른 팝업은
     /// 저절로 포커스를 잃는다. 포커스를 받지 않는 인스턴스면 포커스 위치를 바꾸지 않는다. 포커스 위치나 passive 가
     /// 바뀌었으면 참이다(그 팝업을 다시 그려야 한다).

@@ -526,6 +526,10 @@ fn a_press_on_the_left_field_moves_the_focus_node_and_the_next_letter_goes_there
                 receiver: crate::adapters::ui::input::key_route::KeyReceiver::EguiSurface(
                     SURFACE_L
                 ),
+                port: crate::input::tree::InputPort::EguiSurface(crate::input::tree::SurfacePort {
+                    id: SURFACE_L,
+                    key: Some(engine.read().node_of_surface(SURFACE_L).unwrap().key())
+                }),
                 levels: crate::adapters::ui::input::key_level::PathLevels::all(),
                 escape: false,
             }

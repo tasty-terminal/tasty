@@ -1,4 +1,4 @@
-//! 창의 Esc 처리(단계 11). 창은 그리기보다 먼저 사건 시점 수신자(단계 4 `route_escape`)의 결과를 적용한다. egui
+//! 창의 Esc 처리(단계 11). 창은 그리기보다 먼저 사건 시점 수신자(단계 4 노드 방문)의 결과를 적용한다. egui
 //! 수신자는 단계 8(`window_feeds_key`)이 그 몫에 묶었으므로 이 Esc 를 실은 그리기의 키 주인은 그 수신자와 같다.
 //!
 //! 창이 처리한 Esc 누름은 언제나 egui 입력에서 뺀다(뗌은 남겨 egui 의 눌린 키 상태를 푼다). egui 는 패스 시작에서 입력에 남은 Esc 로 위젯 키 포커스를 풀므로,
@@ -84,47 +84,28 @@ impl super::MainViewState {
 
     /// Escape 결과. 사건 시점 수신자가 래치 노드면 설정 요청을 취소하고, 사건 시점 수신자가
     /// host 팝업이면 선언 `escape` 대로 포커스를 풀어 넘긴다(펼친 팝업은 풀지 않고 넘긴다). Ignore 팝업은 수신자가 되지
-    /// 않는다(`route_escape` 가 부모 경로로 올린다). plugin 팝업이면 그 렌더가 받도록 넘긴다. tutorial 말풍선(포커스 노드
+    /// 않는다(노드 처리기가 부모 경로로 올린다). plugin 팝업이면 그 렌더가 받도록 넘긴다. tutorial 말풍선(포커스 노드
     /// 또는 Window 에 붙은 노드)이면 튜토리얼을 중단하고 목록을 다시 연다. 그 밖의 수신자는 창이 처리하지 않는다. 닫기는 팝업 층 중앙 단계가 정한다.
     fn escape_outcome(
         &mut self,
         decision: crate::adapters::ui::input::key_nodes::KeyDecision,
     ) -> EscapeOutcome {
         use crate::adapters::ui::input::key_nodes::KeyDecision;
-        use crate::adapters::ui::input::key_route::KeyReceiver;
-        // 래치 노드(단계 4 수신자)가 받은 Esc 는 아직 처리하지 않은 설정 창 열기 요청을 취소한다.
-        if crate::adapters::ui::input::key_nodes::settings_latch_receives(decision) {
-            self.settings_open_requested = false;
-            return EscapeOutcome::Consumed {
-                hand_to_owner: false,
-            };
-        }
+        use crate::input::tree::InputPort;
         let KeyDecision::Path(routed) = decision else {
             return EscapeOutcome::Pass;
         };
-        match routed.receiver {
-            // plugin 팝업 렌더가 Esc 를 받아 선언과 표시 상태로 처리한다(펼쳤으면 다시 접기).
-            KeyReceiver::PluginPopup(_) => EscapeOutcome::Consumed {
-                hand_to_owner: true,
-            },
-            // Close·Unfocus 는 지금 인스턴스 포커스를 풀고 그 Esc 를 넘긴다. 입력 시점의 키 주인(단계 8 이 묶은 이
-            // 인스턴스) 본문이 팝업 층에서 이 Esc 를 받고, 본문이 쓰지 않았으면 Close 는 그 패스 중앙 단계
-            // (`popup::escape_step`)가 닫는다. 펼친 host 팝업과 자식 팝업이 열린 팝업은 포커스를 풀지 않고 넘긴다
-            // (`PopupState::escape_releases_focus`). 펼친 팝업 본문이 쓰지 않았으면 중앙 단계가 다시 접는다(닫지 않는다).
-            // 순서 검증: crates/tasty-doc-guards/tests/escape_dismisses_the_focused_popup.rs.
-            KeyReceiver::Popup(instance) => {
-                if self
-                    .popups
-                    .instance_mut(instance)
-                    .is_none_or(|p| p.receive_escape())
-                {
-                    self.popups.set_instance_focused(instance, false);
-                }
+        match routed.port {
+            InputPort::SettingsLatch => {
+                self.settings_open_requested = false;
                 EscapeOutcome::Consumed {
-                    hand_to_owner: true,
+                    hand_to_owner: false,
                 }
             }
-            KeyReceiver::Tutorial => {
+            InputPort::Popup(node) => EscapeOutcome::Consumed {
+                hand_to_owner: crate::input::tree::dispatch::escape_popup(self, node),
+            },
+            InputPort::Tutorial => {
                 crate::adapters::ui::tutorial::interrupt_and_reopen(self);
                 EscapeOutcome::Consumed {
                     hand_to_owner: false,

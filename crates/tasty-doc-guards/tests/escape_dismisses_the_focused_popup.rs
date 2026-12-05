@@ -51,41 +51,12 @@ fn the_escape_consumers_keep_their_order() {
         "self.escape_outcome(decision)",
         "창 Esc 처리의 판정 호출",
     );
-    // 판정 함수 하나만 있는 파일이다. 함수 시작부터 순서를 비교한다.
-    let start = only_at(&src, "fn escape_outcome(", "창 Esc 판정 함수");
+    let start = only_at(&src, "fn escape_outcome(", "창 Esc 적용");
     let body = &src[start..];
-    let settings = only_at(
-        body,
-        "if crate::adapters::ui::input::key_nodes::settings_latch_receives(decision) {",
-        "Escape 의 설정 열기 요청 래치 수신자 분기",
-    );
-    assert!(
-        !body.contains("notifications"),
-        "창 Esc 판정에 알림 목록 갈래가 있다. 알림은 붙은 팝업으로 단계 4 수신자가 된다."
-    );
-    let receiver = only_at(body, "match routed.receiver {", "사건 시점 수신자 분기");
-    let plugin_owner = only_at(
-        body,
-        "KeyReceiver::PluginPopup(_) => EscapeOutcome::Consumed {",
-        "Escape 의 plugin 팝업 수신자 분기",
-    );
-    let general = only_at(
-        body,
-        "KeyReceiver::Popup(instance) => {",
-        "Escape 의 host 팝업 수신자 분기",
-    );
-    assert!(
-        body[plugin_owner..general]
-            .trim_start_matches(|c: char| c != '{')
-            .split('}')
-            .next()
-            .is_some_and(|branch| branch.contains("hand_to_owner: true")),
-        "plugin 팝업 수신자 분기가 그 Esc 를 렌더에 넘기지 않는다. 펼친 plugin 팝업의 다시 접기와 선언 처리는 렌더가 한다."
-    );
-    assert!(
-        settings < receiver,
-        "수신자 분기가 설정 열기 요청 분기보다 앞에 있다. 래치 노드가 받은 Esc 는 수신자 분기 전에 요청을 취소한다."
-    );
+    only_at(body, "match routed.port {", "이미 정한 수신 포트");
+    only_at(body, "InputPort::SettingsLatch =>", "설정 열기 래치");
+    only_at(body, "escape_popup(self, node)", "수신 팝업 문맥만 실행");
+    assert!(!body.contains("notifications"));
 }
 
 #[test]
@@ -125,21 +96,26 @@ fn escape_follows_the_declaration() {
             "창 Esc 판정이 `{gone}` 를 읽는다. 수신자는 단계 4 가 정하고 닫기는 선언 escape 를 따른다."
         );
     }
-    let host = only_at(
-        gate,
-        "KeyReceiver::Popup(instance) => {",
-        "host 팝업 수신자 분기",
+    let dispatch = read("src/input/tree/dispatch.rs");
+    only_at(
+        &dispatch,
+        "at_popup(state, node, |cx| cx.receive_escape())",
+        "수신 팝업 재진입",
     );
-    let body = &gate[host..];
-    let release = only_at(
-        body,
-        "self.popups.set_instance_focused(instance, false);",
-        "사건 시점 포커스 해제",
+    only_at(
+        &dispatch,
+        "popups.receive_host_escape(id)",
+        "자기 host 선언에 따른 포커스 해제",
     );
-    assert!(
-        body[release..].contains("hand_to_owner: true"),
-        "Close·Unfocus 갈래가 포커스를 푼 뒤 Esc 를 넘기지 않는다"
+    let focus = read("src/adapters/ui/popup/focus.rs");
+    let release = between(&focus, "fn receive_host_escape(", "fn give_focus(");
+    let check = only_at(release, "popup.receive_escape()", "펼침/자식/선언 검사");
+    let blur = only_at(
+        release,
+        "self.unfocus_node(PopupNode::Host(iid))",
+        "선언 적용",
     );
+    assert!(check < blur);
     let route = read("src/input/tree/handlers.rs");
     only_at(
         &route,
