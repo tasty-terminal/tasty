@@ -3114,6 +3114,15 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
         );
         c
     };
+    // Give the application OS focus once. Moving the pointer later must preserve the terminal's keyboard focus.
+    assert!(
+        std::process::Command::new("xdotool")
+            .env("DISPLAY", &display)
+            .args(["windowfocus", "--sync", &window.to_string()])
+            .status()
+            .expect("focus the X11 window")
+            .success()
+    );
     click_into(html, Some(1));
     let c = click_into(sid, None);
     let (cx, _, w, h) = c.child;
@@ -3134,8 +3143,26 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
         "WebView 가운데가 입력 영역 밖이다"
     );
 
-    // 띠 밖 클릭은 페이지로 간다.
     let (rx, ry) = c.child_root;
+    x11_pointer(&display, &[Pointer::Move(rx + w / 2, ry + h / 2)]).expect("hover over WebView");
+    tasty.set_mark(sid);
+    let marker = "hoverkey";
+    assert!(
+        std::process::Command::new("xdotool")
+            .env("DISPLAY", &display)
+            .args(["type", marker])
+            .status()
+            .expect("send real X11 key events")
+            .success()
+    );
+    assert!(
+        tasty
+            .wait_for_output(sid, marker, Duration::from_secs(5))
+            .contains(marker)
+    );
+    assert_eq!(focused(&tasty), json!(sid));
+
+    // 띠 밖 클릭은 페이지로 간다.
     x11_pointer(
         &display,
         &[
