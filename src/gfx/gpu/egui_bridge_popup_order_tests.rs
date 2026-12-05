@@ -12,7 +12,13 @@ fn alternating_host_plugin_host_popups_follow_individual_order_and_keep_their_co
     let high = layer("host high");
     let menu = layer("dropdown");
     let rect = Rect::from_min_size(pos2(50.0, 50.0), vec2(120.0, 100.0));
-    for (middle_z, menu_visible) in [(2, false), (2, false), (4, false), (2, true)] {
+    for (middle_z, menu_visible, child) in [
+        (2, false, false),
+        (2, false, false),
+        (4, false, false),
+        (2, true, false),
+        (2, true, true),
+    ] {
         let _output = ctx.run(Default::default(), |ctx| {
             for id in [high, low, block] {
                 Area::new(id.id)
@@ -33,11 +39,11 @@ fn alternating_host_plugin_host_popups_follow_individual_order_and_keep_their_co
                         ui.allocate_exact_size(rect.size(), egui::Sense::click());
                     });
             }
-            order_popup_layers(
-                ctx,
-                &mut [(1, low), (3, high), (middle_z, block), (middle_z, shell)],
-                menu_visible.then_some(menu).into_iter(),
-            );
+            let mut layers = vec![(1, low), (3, high), (middle_z, block), (middle_z, shell)];
+            if child {
+                layers.push((1, menu));
+            }
+            order_popup_layers(ctx, &mut layers, menu_visible.then_some(menu).into_iter());
         });
         let ids: Vec<_> = ctx.memory(|m| {
             m.layer_ids()
@@ -49,13 +55,15 @@ fn alternating_host_plugin_host_popups_follow_individual_order_and_keep_their_co
         } else {
             vec![low, high, block, shell]
         };
-        if menu_visible {
+        if child {
+            expected.insert(1, menu);
+        } else if menu_visible {
             expected.push(menu);
         }
         assert_eq!(ids, expected);
         assert_eq!(
             ctx.layer_id_at(rect.center()),
-            Some(if menu_visible {
+            Some(if menu_visible && !child {
                 menu
             } else if middle_z < 3 {
                 high

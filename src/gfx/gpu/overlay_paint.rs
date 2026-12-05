@@ -11,31 +11,26 @@
 
 use egui::epaint::ClippedShape;
 
-use crate::state::webview_overlay::{OverlayTarget, TargetKind};
+use crate::state::webview_overlay::OverlayTarget;
 
-/// Follow the settled layer order, with open dropdowns above popup shells.
+/// Clone the main window order, including dropdowns registered by a popup.
 pub(super) fn ordered_layers(
     targets: &[OverlayTarget],
     egui_order: &[egui::LayerId],
 ) -> Vec<egui::LayerId> {
-    let pos = |layer: egui::LayerId| {
-        egui_order
-            .iter()
-            .position(|l| *l == layer)
-            .unwrap_or(usize::MAX)
-    };
-    let mut layers: Vec<(usize, usize, egui::LayerId)> = Vec::new();
-    for t in targets {
-        if !layers.iter().any(|(_, _, l)| *l == t.layer) {
-            layers.push((
-                usize::from(t.kind == TargetKind::Dropdown),
-                pos(t.layer),
-                t.layer,
-            ));
+    let mut layers = Vec::new();
+    for target in targets {
+        if !layers.contains(&target.layer) {
+            layers.push(target.layer);
         }
     }
-    layers.sort_by_key(|(rank, pos, _)| (*rank, *pos));
-    layers.into_iter().map(|(_, _, l)| l).collect()
+    layers.sort_by_key(|layer| {
+        egui_order
+            .iter()
+            .position(|l| l == layer)
+            .unwrap_or(usize::MAX)
+    });
+    layers
 }
 
 /// 대상 레이어의 shape 를 순서대로 복제한다. `end_pass` 가 그래픽 레이어를 비우기 전에 불러야 한다.
@@ -210,6 +205,7 @@ impl super::GpuState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::webview_overlay::TargetKind;
 
     fn er(x: f32, y: f32, w: f32, h: f32) -> egui::Rect {
         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
@@ -231,17 +227,17 @@ mod tests {
     }
 
     #[test]
-    fn layer_order_controls_host_and_plugin_popups_below_dropdowns() {
+    fn overlay_dropdowns_keep_their_position_between_or_above_popups() {
         let host = fg("host");
         let plugin = fg("plugin");
         let drop = fg("drop");
-        let order = [drop, plugin, host];
+        let order = [plugin, drop, host];
         let targets = [
             target(TargetKind::Dropdown, drop),
             target(TargetKind::HostPopup, host),
             target(TargetKind::PluginPopup, plugin),
         ];
-        assert_eq!(ordered_layers(&targets, &order), vec![plugin, host, drop]);
+        assert_eq!(ordered_layers(&targets, &order), vec![plugin, drop, host]);
         assert_eq!(
             ordered_layers(&targets, &[host, plugin, drop]),
             vec![host, plugin, drop]

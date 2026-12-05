@@ -62,7 +62,9 @@ pub(crate) fn order_popup_layers(
     ctx.memory_mut(|memory| {
         let areas = memory.areas_mut();
         let mut previous = None;
-        for layer in layers.iter().map(|(_, id)| *id).chain(dropdowns) {
+        // A registered child already occupies its owner's place in the stack.
+        let independent = dropdowns.filter(|id| !layers.iter().any(|(_, layer)| layer == id));
+        for layer in layers.iter().map(|(_, id)| *id).chain(independent) {
             areas.move_to_top(layer);
             if let Some(below) = previous {
                 areas.place_above(layer, below);
