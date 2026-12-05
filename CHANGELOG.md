@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- 터미널에서 IME 조합 중 단축키로 포커스를 옮기면 조합한 글자가 원래 터미널에 한 번만 입력된다.
+
 - **헤드리스의 플러그인 호출과 GUI에서 `workspace` 문자열을 함께 보낸 요청도 닫혔거나 없는 surface의 `surface.meta.set`·`get`·`unset`·`list`를 다른 경로와 같은 `-32602`(`no live surface <id> (named by '<메서드>')`)로 거절한다.** 전에는 이 두 경로에서 `set`이 `Surface <id> not found`를 냈고, `unset`은 성공했으며, `get`·`list`는 그 surface에 남은 값(없으면 `null`·빈 맵)을 돌려줬다. GUI에서 창이 닫혀 보관된(parked) 세션의 열린 surface는 `workspace`를 함께 보내도 그 surface에서 처리된다(전에는 `set`이 `Surface <id> not found`로 실패했다).
 - **macOS·Linux에서 셸을 자동 탐지할 때(셸 설정이 비었거나 없는 경로일 때) 로그인 셸과 `$SHELL` 가운데 파일 이름이 `nologin`·`false`인 후보를 건너뛰고 그다음 후보를 고른다(탐지 순서: 로그인 셸, `$SHELL`, `/bin/zsh`·`/bin/bash`·`/bin/sh`).** 전에는 로그인 셸이 `/usr/sbin/nologin`인 계정(시스템 계정·CI 계정 등)에서 자동 탐지가 그 값을 새 터미널의 실행 셸로 골라, 새 터미널(탭·분할, headless `pty.spawn`, 저널·프리셋 복원)이 열리자마자 끝났다(관측한 예: `/usr/sbin/nologin`, 종료 코드 1). 셸 설정이 비지 않았고 없는 경로도 아니면 탐지를 거치지 않으므로, 설정 파일의 `general.shell`에 이미 저장된 `nologin`·`false` 경로는 그 파일이 있으면 그대로 실행된다. 이때는 셸 경로를 직접 지정하거나 값을 비워 자동 탐지로 돌린다.
 - **플러그인 설정의 드롭다운이 선택지에 없는 저장 값을 `<값> (unknown)` 행으로 보이고, 첫 선택지를 골라 고칠 수 있다.** 전에는 그런 값이 첫 선택지가 선택된 것처럼 보였고, 첫 선택지를 골라도 저장 값이 바뀌지 않았다.
@@ -44,6 +46,8 @@
 - **crash·hang 보고서 머리의 `Timestamp:` 줄이 날짜의 `-`를 그대로 쓴다.** 전에는 날짜의 `-`까지 `:`로 바뀌어 `2026:11:09 01:02:03`으로 적혔다. 시각은 전과 같이 UTC이고 초 단위이며, 지금 꼴(`2026-11-09T01:02:03Z`)은 아래 Changed의 진단 기록 시각 항목을 따른다.
 - **텔레메트리 이상 탐지 알림, 비용 상한(cap) 도달 알림, cap 승인 요청의 제목과 본문 설명이 UI 언어(en·ko·ja·zh-Hans)를 따른다.** 전에는 UI 언어와 관계없이 한국어(`이상 탐지: …`, `Cap '<metric>' 임계 도달`, `Cap '<metric>' — 승인 필요`)로 나왔다. ko 제목도 바뀐다: `Cap '<metric>' 임계 도달`은 `'<metric>' 비용 상한 도달`, `Cap '<metric>' — 승인 필요`는 `'<metric>' 비용 상한 도달 — 승인 필요`가 된다. 본문의 `agent=`·`subject=`·`count=`·`latest_rss_bytes=`·`metric=`·`value=`·`threshold=`·`window=`·`cap=`·`anomaly=` 필드는 언어와 관계없이 그대로이고, 알림 출처(`telemetry.anomaly`·`telemetry.cap`)도 같다.
 ### Added
+
+- 플러그인은 `popup.show`로 워크스페이스·페인·탭을 지정해 팝업을 열 수 있다. 같은 선언을 다시 열면 처음 연 위치의 인스턴스를 반환한다.
 
 - **plugin 이 자기 설정의 저장 전 검사를 선언할 수 있고, 저장된 자기 설정이 바뀌면 알림을 받는다.** 매니페스트 `[contributes.settings_check] namespace = "<자기 namespace>"`를 선언하면 host 가 `<namespace>.settings_check`로 검사할 값을 보내고 `ok`·`reason`으로 판정을 받는다. 한 번의 검사는 30초 안에 끝나고, 실행 중이 아니던 plugin 은 띄워서 검사하며 사용자가 끈 plugin 은 검사하는 동안만 띄운다. 이 판에는 검사를 부르는 화면이 아직 없다. 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>`가 바뀌면 그 plugin 에만 `plugin.settings_changed`(바뀐 키와 지운 키)가 한 번 간다. [plugin 개발 — 저장 전 설정 검사](docs/dev-guide/plugin-development.md#저장-전-설정-검사).
 - **작업과 DAG에 그것을 만든 surface가 남는다.** `agent.task_create`·`agent.task_graph_submit`은 요청의 `caller_surface_id`를 작업의 `created_by_surface`에 남기고, `tasty agent task-create`·`task-graph-submit`은 `TASTY_SURFACE_ID`를 그 값으로 싣는다. `agent.dag_list`·`agent.dag_get`의 DAG 요약에는 소속 작업을 만든 surface 목록 `created_by_surfaces`가 실리고, `agent.dag_list`에 `created_by_surface`를 주면 그 surface가 만든 DAG만 나온다. 이 값은 호출자가 밝힌 부가 정보이며 인증된 신원이 아니다. 이 변경 전에 만든 작업에는 값이 없다.
