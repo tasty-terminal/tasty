@@ -292,3 +292,69 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
         HeldRoute::Dropped
     );
 }
+
+#[test]
+fn replacing_a_mirror_drops_its_pending_focus_and_repeat_even_when_all_domain_ids_match() {
+    use crate::adapters::ui::input::key_nodes::KeyDecision;
+    use crate::adapters::ui::input::key_route::KeyReceiver;
+    use crate::input::tree::WindowAccess;
+    use crate::state::held_keys::{HeldRoute, KeyPhase};
+
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let core = &mut session.core_state;
+    let sid = state.focused_surface_id(core).unwrap();
+    let ws = sid + 10_000;
+    let mirror = || {
+        let mut row =
+            crate::model::Workspace::new_with_terminal_marker(ws, "Mirror".into(), ws, ws, sid);
+        row.mirror = true;
+        row
+    };
+    core.push_mirror_workspace(mirror());
+    state.set_active_workspace_index(core, 1);
+    state.note_press_node(
+        core,
+        Some((egui::Key::A, KeyPhase::Press)),
+        KeyReceiver::Surface(sid),
+    );
+    let path = KeyPath::capture(&state, core, FocusNode::Surface(Some(sid)));
+    let mut effects = Effects::default();
+    let result = walk(
+        &path,
+        &mut LayoutAccess::Read(core),
+        WindowAccess::Event(&mut state),
+        &mut effects,
+        super::super::links::Registered {
+            table: &[],
+            event: escape(),
+        },
+        |cx| {
+            assert_eq!(cx.level(), Some(KeyLevel::Surface));
+            cx.focus(cx.reach_self().unwrap());
+            Flow::Handled
+        },
+    );
+    assert_eq!(result, Outcome::Finished(Flow::Handled));
+    core.remove_mirror_workspace(ws).unwrap();
+    core.push_mirror_workspace(mirror());
+    state.set_active_workspace_index(core, 1);
+    assert_eq!(state.focused_surface_id(core), Some(sid));
+    state.tutorial.keyboard_focus = true;
+    assert!(!effects.apply(&mut state, Some(core)));
+    assert!(state.tutorial.keyboard_focus);
+    let repeat = Some((egui::Key::A, KeyPhase::Repeat));
+    assert_eq!(
+        state.route_held_key(core, repeat, KeyDecision::Current).1,
+        HeldRoute::Dropped
+    );
+    assert_eq!(
+        dispatch(
+            &path,
+            &mut state,
+            LayoutAccess::Event(core),
+            escape(),
+            |_| { panic!("the replacement must never receive the captured event") }
+        ),
+        Outcome::Gone,
+    );
+}
