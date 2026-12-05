@@ -391,7 +391,7 @@ pub(crate) fn window_key_path(
             KeyNode::Scope(ScopeKeyNode {
                 level,
                 content: ScopeContent::None,
-                attached: attached_popups(state, engine, level),
+                attached: attached_popups(state, branch, level),
             })
         })
         .collect::<Vec<_>>();
@@ -426,20 +426,13 @@ pub(crate) fn window_key_path(
 /// 이 level 범위 노드에 붙은 팝업(host·plugin 을 한 z 순서로, 최상단 먼저): 그 level 범위에 놓인 보이는 비덮음
 /// 인스턴스(`MainViewState::attached_popup_nodes`) 가운데 범위가 명령 대상의 같은 level 노드인 것. 경로의 범위 노드가
 /// 명령 대상의 조상이므로(`key_path::popup_scope_levels`) 같은 대상으로 고른다.
-fn attached_popups(
-    state: &MainViewState,
-    engine: &EngineRead<'_>,
-    level: KeyLevel,
-) -> Vec<AttachedPopup> {
-    use crate::adapters::ui::input::key_path::scope_level;
-    use crate::adapters::ui::popup::route::{path_of_command_target, path_of_scope};
-    let target = path_of_command_target(state, engine);
+fn attached_popups(state: &MainViewState, branch: &KeyPath, level: KeyLevel) -> Vec<AttachedPopup> {
+    let Some((owner, scope)) = branch.owner_at(level) else {
+        return Vec::new();
+    };
     let mut found = state
-        .attached_popup_nodes()
-        .filter(|(_, scope, _, _)| {
-            scope_level(scope) == level && path_of_scope(engine, scope).same_at(&target, level)
-        })
-        .map(|(node, _, z, escape)| (z, node, escape))
+        .attached_popup_nodes(owner, &scope)
+        .map(|(node, z, escape)| (z, node, escape))
         .collect::<Vec<_>>();
     found.sort_by_key(|(z, _, _)| std::cmp::Reverse(*z));
     let mut attached: Vec<AttachedPopup> = found

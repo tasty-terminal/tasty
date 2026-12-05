@@ -706,35 +706,33 @@ impl super::MainViewState {
     /// 지난 프레임 덮는 사각형(`plugin_popup_covers`)이 없는 인스턴스다. 펼친 plugin 팝업은 창에 서므로 덮는다.
     pub(crate) fn attached_popup_nodes(
         &self,
-    ) -> impl Iterator<
-        Item = (
-            PopupNode,
-            PopupScope,
-            u64,
-            crate::adapters::ui::popup::PopupEscape,
-        ),
-    > + '_ {
-        let host = self
-            .popups
-            .attached_nodes()
-            .map(|(iid, scope, z, escape)| (PopupNode::Host(iid), scope, z, escape));
-        let plugin = self
-            .plugin_popup_key_candidates
-            .iter()
-            .filter(|(id, z)| {
-                self.plugin_node_alive(*id)
-                    && !self.popups.plugin_expanded().contains(id)
-                    && !self.plugin_popup_covers.iter().any(|c| c.z_seq == *z)
+        owner: tasty_model::NodeKey,
+        scope: &PopupScope,
+    ) -> impl Iterator<Item = (PopupNode, u64, crate::adapters::ui::popup::PopupEscape)> + '_ {
+        use crate::adapters::ui::popup::PopupEscape;
+        self.popups
+            .input_layout_children(owner, scope)
+            .filter_map(|node| match node {
+                PopupNode::Host(id) => {
+                    let p = self.popups.instance(id)?;
+                    p.accepts_attached_input()
+                        .then(|| (node, p.z_seq, p.escape_decl()))
+                }
+                PopupNode::Plugin(id) => {
+                    let (_, z) = self.node_placement(node)?;
+                    if !self.plugin_node_alive(id)
+                        || self.popups.plugin_expanded().contains(&id)
+                        || self.plugin_popup_covers.iter().any(|c| c.z_seq == z)
+                    {
+                        return None;
+                    }
+                    let escape = self
+                        .plugin_popup_key_decls
+                        .get(&id)
+                        .map_or(PopupEscape::Close, |(_, e)| *e);
+                    Some((node, z, escape))
+                }
             })
-            .filter_map(|&(id, _)| {
-                let (scope, z) = self.node_placement(PopupNode::Plugin(id))?;
-                let escape = self
-                    .plugin_popup_key_decls
-                    .get(&id)
-                    .map_or(crate::adapters::ui::popup::PopupEscape::Close, |(_, e)| *e);
-                Some((PopupNode::Plugin(id), scope, z, escape))
-            });
-        host.chain(plugin)
     }
 }
 

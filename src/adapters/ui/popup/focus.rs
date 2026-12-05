@@ -29,6 +29,15 @@ impl PopupNode {
     }
 }
 
+impl super::PopupState {
+    pub(crate) fn accepts_attached_input(&self) -> bool {
+        self.open
+            && self.scope_visible
+            && !self.covers()
+            && self.display != super::display::PopupDisplay::Collapsed(None)
+    }
+}
+
 impl PopupManager {
     /// 이 창의 포커스 위치가 팝업이면 그 노드. 유효한지(열림·보임·경로)는 보지 않는다. 창의 키 경로는 입력마다
     /// 정규화한 값(`MainViewState::normalize_focus`)을 쓴다.
@@ -310,8 +319,7 @@ impl PopupManager {
     ) -> impl Iterator<Item = (PopupInstanceId, PopupScope, u64, super::PopupEscape)> + '_ {
         self.popups
             .iter()
-            .filter(|p| p.open && p.scope_visible && !p.covers())
-            .filter(|p| p.display != super::display::PopupDisplay::Collapsed(None))
+            .filter(|p| p.accepts_attached_input())
             .map(|p| (p.instance, p.placement_scope(), p.z_seq, p.escape_decl()))
     }
 

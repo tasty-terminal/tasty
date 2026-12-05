@@ -154,6 +154,11 @@ impl KeyPath {
         })
     }
 
+    pub(crate) fn owner_at(&self, level: KeyLevel) -> Option<(NodeKey, PopupScope)> {
+        let position = self.positions.iter().find(|p| p.level() == Some(level))?;
+        Some((position.key()?, position.scope()?))
+    }
+
     pub(crate) fn binding_levels(&self) -> impl Iterator<Item = KeyLevel> + '_ {
         self.positions
             .iter()

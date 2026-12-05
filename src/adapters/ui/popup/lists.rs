@@ -554,6 +554,35 @@ impl PopupManager {
         Some(child)
     }
 
+    /// Only this layout node's direct children are candidates when a key bubbles to it.
+    pub(crate) fn input_layout_children(
+        &self,
+        owner: NodeKey,
+        scope: &PopupScope,
+    ) -> impl Iterator<Item = PopupNode> + '_ {
+        let attached = self.popups.layouts.get(&LayoutOwner {
+            key: Some(owner),
+            scope: scope.clone(),
+        });
+        // A standalone View and newly constructed test or restored Views can receive input
+        // before the layout has been published. Only then is the unresolved scope its source.
+        let waiting = self
+            .popups
+            .layout
+            .is_none()
+            .then(|| {
+                self.popups.layouts.get(&LayoutOwner {
+                    key: None,
+                    scope: scope.clone(),
+                })
+            })
+            .flatten();
+        attached
+            .into_iter()
+            .chain(waiting)
+            .flat_map(|list| list.values().map(Entry::node))
+    }
+
     /// Resolve a direct child without walking another owner or looking it up by declaration.
     pub(crate) fn input_child(
         &self,
