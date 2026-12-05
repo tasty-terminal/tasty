@@ -437,7 +437,7 @@ egui 에 싣지 않은 누름(터미널·egui-mesh 는 누름만 받는다)의 �
 
 ### plugin 명령과 WebView 전달 키
 
-메인 창에서 plugin 명령과 호스트 단축키는 같은 키 경로를 따른다. plugin surface와 surface에 붙은 plugin 팝업에는 소유 plugin의 `Surface` 명령이 있고, `Global` 명령은 Engine 범위에 있다. 같은 노드에서 같은 조합을 선언하면 plugin 명령을 먼저 실행한다. 대상이 없어 실행할 수 없으면 그 노드의 호스트 바인딩, 이어서 부모 후보가 기회를 얻는다. 예를 들어 Surface의 복사가 선택 영역이 없어 거절되고 Window의 사이드바 전환이 성공하면 그 위의 Global 명령은 실행되지 않는다.
+메인 창에서 plugin 명령과 호스트 단축키는 같은 키 경로를 따른다. plugin surface와 surface에 붙은 plugin 팝업에는 소유 plugin의 `Surface` 명령이 있고, `Global` 명령은 앱 전체(Engine) 범위에 있다. 창 전체를 덮는 팝업이 쓰지 않은 조합도 Engine까지 올라간다. 덮인 Surface·Pane·Window 바인딩은 그 조합을 받지 않는다. 같은 노드에서 같은 조합을 선언하면 plugin 명령을 먼저 실행한다. 대상이 없어 실행할 수 없으면 그 노드의 호스트 바인딩, 이어서 부모 후보가 기회를 얻는다. 예를 들어 Surface의 복사가 선택 영역이 없어 거절되고 Window의 사이드바 전환이 성공하면 그 위의 Global 명령은 실행되지 않는다.
 
 native WebView가 넘긴 키는 `forwarded_key_gate_open`이 해당 surface의 키 소유권을 확인한 뒤 처리한다. 페이지 편집은 키를 보낸 surface의 바인딩을 따르고, plugin 명령도 그 surface를 대상으로 한다. [단축키 정책](../design/policies/key-mapping.md#plugin-커맨드-단축키-우선순위)
 
