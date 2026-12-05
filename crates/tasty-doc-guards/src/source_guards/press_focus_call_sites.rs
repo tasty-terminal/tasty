@@ -93,20 +93,28 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
         "if!self.key_settled{self.view.settle_key_event(self.engine,event);}",
         "단계 3~5 한 번",
     );
+    let prepare = squeeze(&fn_body(&src, "fn prepare_key_event(").expect("prepare_key_event"));
     let settle = squeeze(&fn_body(&src, "fn settle_key_event(").expect("settle_key_event"));
-    let normalize = at(
+    let captured = at(
         &settle,
-        "self.normalize_focus_on_key(engine,event);",
+        "self.prepare_key_event(engine,event)",
+        "창의 경로 고정",
+    );
+    let resolved = at(&settle, "plan.resolve(", "창의 고정 경로 실행");
+    assert!(captured < resolved);
+    let normalize = at(
+        &prepare,
+        "self.state.normalize_focus(engine);",
         "키의 정규화",
     );
     let cut_at = at(
-        &settle,
+        &prepare,
         "self.cut_input_segment(engine,event);",
         "입력 끊기",
     );
     let decide = at(
-        &settle,
-        "self.decide_key_receiver(engine,event);",
+        &prepare,
+        "key_nodes::PreparedKey::capture(",
         "끊긴 몫의 수신자",
     );
     assert!(cut_at < decide, "끊기 → 수신자 순서가 아니다");
@@ -695,11 +703,15 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
         "view 처리",
     );
     assert!(settle < view, "출발 노드를 정한 뒤에 View에 전달해야 한다");
-    at(
-        &squeeze(&fn_body(&src, "fn settle_window_key(").expect("settle_window_key")),
-        "main.settle_key_event(&engine.read(),event);true",
-        "메인 창의 단계 3~5",
+    let app = squeeze(&fn_body(&src, "fn settle_window_key(").expect("settle_window_key"));
+    let capture = at(
+        &app,
+        "main.prepare_key_event(&engine.read(),event)",
+        "메인 창의 경로 고정",
     );
+    let resolve = at(&app, "plan.resolve(", "하나의 경로로 실제 수신자 선택");
+    let store = at(&app, "main.store_key_event(result);", "선택한 수신자 기록");
+    assert!(capture < resolve && resolve < store);
     let to_view =
         squeeze(&fn_body(&src, "fn dispatch_key_to_view(").expect("dispatch_key_to_view"));
     let key = at(

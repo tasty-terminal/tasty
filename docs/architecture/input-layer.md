@@ -430,24 +430,13 @@ App plugin 게이트와 WebView 전달 게이트도 같은 경로 결과를 읽�
 
 ### 키 경로와 수신자
 
-출발 노드는 `key_path::key_start_node`가 정한다(창의 포커스 노드가 기본이고, 우선순위는 그 함수가 정본이다).
-경로의 노드(`key_nodes::window_key_path`)와 level(`key_path::focus_path_levels`)은 같은 범위 목록
-(`key_path::start_scope_levels`)으로 만든다. 팝업이 붙은 범위와 덮음·펼침은 `key_path::popup_place`가, 팝업이 포커스일
-때 남는 level은 `key_path::popup_scope_levels`가 정한다.
+메인 창은 `key_path::key_start_node`로 키 입력을 받을 곳을 정한다. `input::tree::KeyPath`가 그 시점의 팝업과 레이아웃 주소를 창까지 기록하고 앱 루트를 끝에 붙인다. 팝업이 범위를 덮거나 펼쳐져 있으면 `key_path::start_scope_levels`의 가림 규칙을 적용한다. 선택된 생성 초안은 자기 입력 위치에서 출발해 초안의 탭으로 올라간다.
 
-수신자는 `key_route::route_key`가 정한다. 출발 노드가 쓰는 키는 그 노드가, 쓰지 않는 키는 경로의 단축키 단계
-(`KeyReceiver::Shortcut`)가 받고, 그 끝은 그 함수가 정한다. 노드마다 쓰는 키는 `key_route::start_takes`에, 입력칸 팝업의
-명령 키 규칙은 `key_route::text_or_up`에 있다. egui 수신자가 팝업이면 그 몫을 그 팝업에 묶고
-(`MainViewState::window_feeds_key`), 끝이 surface 인 경로 키는 그 surface 의 입력 갈래로 보낸다
-(`MainViewState::surface_input_destination`, `MainView::handle_keyboard_input`). PTY 전송은 그중 터미널 갈래
-(`InputDestination::Terminal`)다. 장면별 기대는 `key_route_tests.rs`와
-`key_nodes_tests.rs`가 정본이다.
+`input::tree::dispatch`는 고정한 주소에서 같은 키의 노드가 살아 있을 때만 그 노드의 처리기를 부른다. 처리기가 `Flow::Pass`를 반환하면 부모로 올라가고 `Handled`면 멈춘다. Surface는 등록된 종류의 처리기가 그 잎의 실제 객체를 빌린다. 도메인 ID가 같은 다른 잎이 있어도 키의 수신자는 원래 잎이다. 설정 창처럼 독립 레이아웃을 가진 창은 자기 위젯과 창 범위 바인딩에 같은 수신 규칙을 적용한다.
 
-bare Esc 는 `key_route::route_escape`가 노드마다 내용 → 그 level 단축키 → 그 범위 노드에 붙은 덮지 않는 팝업 순서로
-본다. 붙은 팝업은 `key_nodes::window_key_path`가 명령 대상의 같은 level 범위에 보이는 덮지 않는 host·plugin 인스턴스를 한 z
-순서로 위에 있는 것 먼저 붙인다(`MainViewState::attached_popup_nodes`). 탐색기 Esc 단축키는 탐색기가 그 Esc 를 쓸 때만 후보다
-(`key_nodes::matching_levels`, 판정 함수는 실행부 거절 조건과 같은 `shortcuts::explorer_cancels_address_check`·
-`explorer_takes_clear_selection`). 쓰지 않으면 붙은 팝업이나 위 level 단축키로 간다(`explorer_escape_tests.rs`).
+처리기가 자기 팝업을 열면 같은 입력 안에서 그 자식을 사용할 수 있다. 경로와 조상 주소는 그대로이며 새 팝업은 다음 입력의 출발점이 될 수 있다. 닫기와 포커스 변경은 버블이 끝난 뒤 적용한다. 연결이 새 입력을 만들면 앞 입력의 효과를 적용하고 새 경로를 잡는다. 이 후속 입력에서 일치한 연결은 다시 실행하지 않는다.
+
+일반 키의 내용·바인딩·최종 대상과 수식키 없는 Esc의 대상을 `input::tree::handlers`가 정한다. Esc는 각 노드의 내용, 해당 범위 바인딩, 그 노드의 보이는 비덮음 팝업 순으로 본다. 팝업에서 올라온 Esc는 그 팝업이 붙은 노드의 본문과 형제 팝업을 건너뛴다. 실제 egui 입력 몫과 PTY 전달은 메인 창의 입력 처리 순서를 따른다. [팝업 시스템](../design/systems/popup.md)
 
 ### 단축키 level
 
