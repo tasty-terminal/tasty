@@ -210,7 +210,7 @@ fn the_explorer_and_address_inputs_read_the_pass_key_node() {
     let read = "letpass_key_node=state.pass_key_node(engine);";
     let take = "letmuthtml_bands=std::mem::take(&mutstate.html_address);";
     let notice = "letpass_notice_focus=state.pass_notice_focus();";
-    let input = "letbody_takes_keys=crate::state::focus_node::surface_body_takes_keys(sid,pass_key_node,pass_notice_focus,);";
+    let input = "letbody_takes_keys=state.segment_accepts_surface(port)&&crate::state::focus_node::surface_body_takes_keys(sid,pass_key_node,pass_notice_focus,);";
     let address = "&source,pass_key_node==Some(FocusNode::HtmlAddress(sid)),);";
     for needle in [read, notice, take, input, address] {
         assert_eq!(
@@ -252,7 +252,7 @@ fn one_surface_body_key_gate_wraps_every_surface_branch() {
     let loop_open = loop_at + "forinfoin&infos".len();
     let loop_close = super::matching_delim(&code, loop_open).expect("surface 루프 끝");
     let judge = once(
-        "letbody_takes_keys=crate::state::focus_node::surface_body_takes_keys(sid,pass_key_node,pass_notice_focus,);",
+        "letbody_takes_keys=state.segment_accepts_surface(port)&&crate::state::focus_node::surface_body_takes_keys(sid,pass_key_node,pass_notice_focus,);",
     );
     let gate_head = "crate::adapters::ui::popup::body_keys::with_body_keys(ctx,body_takes_keys,||{";
     let gate = once(gate_head);
@@ -288,7 +288,7 @@ fn one_surface_body_key_gate_wraps_every_surface_branch() {
         "본문 영역 등록이 문 밖에 있다"
     );
     let record =
-        once("state.surface_body_areas.extend(body_areas.into_iter().map(|area|(area,sid)));");
+        once("state.surface_body_areas.extend(body_areas.into_iter().map(|area|(area,port)));");
     assert!(
         close < record && record < loop_close,
         "등록한 영역은 문 뒤 같은 루프에서 적는다"

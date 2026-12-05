@@ -177,8 +177,8 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
     (
         "src/app/dispatch/surface_popups.rs",
         PolicyScope,
-        1,
-        "plugin 이 스스로 연 팝업을 그 창의 포커스 노드로 할지(사용자 출처인지) 판정한다. 팝업을 그릴 창과 surface 는 요청이 지목한 surface 로 이미 정했고 이 값으로 고르지 않는다",
+        2,
+        "요청한 레이아웃 노드가 보이는지와 plugin이 연 팝업에 포커스를 줄지를 판단한다. 팝업을 그릴 창과 surface 는 요청이 지목한 surface 로 이미 정했고 이 값으로 고르지 않는다",
     ),
     (
         "src/app/dispatch/plugin_ipc.rs",

@@ -110,18 +110,28 @@ fn mouse_layers_share_one_stage_aware_gate() {
         "fn mouse_overlay_open(&self) -> bool {\n        self.state.settings_open_requested || self.state.fullscreen_stage_active()",
         "통합 판정 정의",
     );
-    let calls = src.matches("self.mouse_overlay_open()").count();
-    assert_eq!(
-        calls, 5,
-        "`mouse_overlay_open()` 호출이 {calls} 회다 — handle_cursor_moved / \
-         handle_mouse_input(click-to-activate 포함) / handle_mouse_wheel / \
-         try_begin_os_resize / update_hovered_link 다섯 지점 전부가 같은 판정을 봐야 한다."
-    );
-    // click-to-activate는 일반 차단 검사보다 먼저 실행되므로 같은 조건을 인자로 받아야 한다.
-    assert!(
-        src.contains("self.try_click_to_activate(engine, button, button_state, overlay_open)"),
-        "click-to-activate가 공통 오버레이 조건을 받지 않는다. 무대 뒤 서피스로 포커스가 이동할 수 있다."
-    );
+    // Cursor motion, buttons and wheels resolve their layer before hit testing. The
+    // resize path uses the same modal predicate when composing its edge hit.
+    for (entry, gate) in [
+        ("fn update_hovered_link(", "self.pointer_layer(false)"),
+        (
+            "fn handle_cursor_moved(",
+            "self.pointer_layer(egui_consumed)",
+        ),
+        (
+            "fn handle_mouse_input(",
+            "self.pointer_layer(egui_consumed)",
+        ),
+        (
+            "fn handle_mouse_wheel(",
+            "self.pointer_layer(egui_consumed)",
+        ),
+        ("fn pointer_layer(", "self.mouse_overlay_open()"),
+        ("fn try_begin_os_resize(", "self.mouse_overlay_open()"),
+    ] {
+        let body = tasty_doc_guards::match_arms::fn_body(&src, entry).expect(entry);
+        assert!(body.contains(gate), "{entry} must use {gate}");
+    }
     assert!(
         !src.contains("let overlay_open = self.state.settings_open_requested;"),
         "`overlay_open = settings_open_requested` 정의가 되살아났다 — 그 경로는 무대를 모른다."

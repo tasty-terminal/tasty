@@ -1984,7 +1984,7 @@ fn late_new_tab_and_an_intervening_press_baseline() {
             inst.inject_mouse(a, 0.5, 0.5, "release", 0);
             settle();
             assert_eq!(inst.debug_focused_surface(), Some(a));
-            // 생성이 늦게 끝나도록 B 터미널에 출력 부하를 건다(TODO 233000 의 재현 조건).
+            // 생성이 늦게 끝나도록 B 터미널에 출력 부하를 건다.
             inst.call(
                 "surface.send",
                 json!({ "surface_id": b, "text": "seq 1 300000\r" }),

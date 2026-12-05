@@ -123,7 +123,9 @@ fn the_window_button_path_sends_a_recorded_mesh_release_first() {
     let order = [
         recorded,
         find("ifmenu_dismiss_swallow{"),
-        find("self.try_press_divider_first("),
+        find(
+            "PointerRoute::Dividerifbutton_state==ElementState::Pressed=>{ifself.press_divider(engine)",
+        ),
         find("button_stays_above("),
         find("ifself.try_forward_mesh_button(engine,button,button_state){return;}"),
     ];

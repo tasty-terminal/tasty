@@ -15,9 +15,12 @@ const BIN: &str = env!("CARGO_BIN_EXE_in-crate-probe");
 struct Tmp(PathBuf);
 impl Tmp {
     fn new(tag: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("tasty-probebin-{}-{tag}", std::process::id()));
-        // 이전 실행의 임시 경로를 정리한다. 없어도 정상이다.
-        let _ = std::fs::remove_dir_all(&d);
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let ordinal = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!(
+            "tasty-probebin-{}-{tag}-{ordinal}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&d).expect("임시 디렉토리");
         Self(d)
     }

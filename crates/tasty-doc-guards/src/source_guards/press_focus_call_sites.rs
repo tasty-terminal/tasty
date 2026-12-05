@@ -155,15 +155,22 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
     );
     let mouse = read("src/view/main/mouse.rs");
     let handle = squeeze(&fn_body(&mouse, "fn handle_mouse_input(").expect("handle_mouse_input"));
-    at(
+    let capture = at(
         &handle,
-        "ifbutton_state==ElementState::Pressed&&letSome(snapshot)=self.press_snapshot_now(engine,button){self.state.keep_press_snapshot(snapshot);}",
-        "창 누름의 스냅샷",
+        "ElementState::Pressed=>{letsnapshot=self.press_snapshot_now(engine,button);",
+        "누름 전 스냅샷",
     );
+    let deliver = at(&handle, "letdelivered=self.deliver_pointer(", "누름 전파");
+    let keep = at(
+        &handle,
+        "self.state.keep_press_snapshot(snapshot);",
+        "첫 스냅샷 보관",
+    );
+    assert!(capture < deliver && deliver < keep);
     let now = squeeze(&fn_body(&mouse, "fn press_snapshot_now(").expect("press_snapshot_now"));
     at(
         &now,
-        "Some(self.state.take_press_snapshot(engine,pos,button))",
+        "Some(self.state.record_press_snapshot(engine,pos,button))",
         "누름 스냅샷 함수",
     );
 }
@@ -716,7 +723,7 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
     let resolve = at(&app, "plan.resolve(", "하나의 경로로 실제 수신자 선택");
     let store = at(
         &app,
-        "main.store_key_event(result);Some(commands)",
+        "main.store_key_event(engine.core,event,result);Some(commands)",
         "선택한 수신자 기록",
     );
     assert!(capture < resolve && resolve < store);
