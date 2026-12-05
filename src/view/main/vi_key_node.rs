@@ -1,7 +1,7 @@
 //! vi 복사 모드가 키 하나를 받는지. vi 복사 모드는 그 터미널 surface 노드의 내용이라, 키가 그 노드에서 끝날 때만
 //! 받는다. 대상 터미널이 보이지 않게 된 정리는 포커스와 무관하게 다음 키에서 한다(그 키는 소비한다).
 
-use crate::adapters::ui::input::key_route::{KeyEnd, KeyReceiver};
+use crate::adapters::ui::input::key_route::KeyReceiver;
 
 /// 단계 11 vi 자리에서 키 하나의 처리.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,12 +28,7 @@ pub(crate) fn vi_key_step(
         return ViKeyStep::End;
     }
     let on_terminal = match receiver {
-        Some(
-            KeyReceiver::Surface(sid)
-            | KeyReceiver::Shortcut {
-                end: KeyEnd::Surface(sid),
-            },
-        ) => sid == vi_sid,
+        Some(KeyReceiver::Surface(sid)) => sid == vi_sid,
         Some(_) => false,
         None => !overlay_open && focused == Some(vi_sid),
     };

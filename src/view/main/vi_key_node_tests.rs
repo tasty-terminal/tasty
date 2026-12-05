@@ -10,18 +10,10 @@ const OTHER: u32 = 8;
 /// 단계의 끝이 그 surface, 지금 경로 키는 오버레이 없이 그 터미널이 포커스), Then vi 복사 모드가 처리한다.
 #[test]
 fn vi_copy_mode_takes_keys_on_its_terminal() {
-    for receiver in [
-        Some(KeyReceiver::Surface(VI)),
-        Some(KeyReceiver::Shortcut {
-            end: KeyEnd::Surface(VI),
-        }),
-    ] {
-        assert_eq!(
-            vi_key_step(VI, true, receiver, false, Some(VI)),
-            ViKeyStep::Handle,
-            "{receiver:?}"
-        );
-    }
+    assert_eq!(
+        vi_key_step(VI, true, Some(KeyReceiver::Surface(VI)), false, Some(VI)),
+        ViKeyStep::Handle
+    );
     assert_eq!(
         vi_key_step(VI, true, None, false, Some(VI)),
         ViKeyStep::Handle
@@ -36,7 +28,7 @@ fn vi_copy_mode_takes_no_key_while_another_node_has_focus() {
         Some(KeyReceiver::Popup(PopupInstanceId(1))),
         Some(KeyReceiver::Surface(OTHER)),
         Some(KeyReceiver::EguiSurface(OTHER)),
-        Some(KeyReceiver::Shortcut { end: KeyEnd::Drop }),
+        Some(KeyReceiver::Drop),
     ] {
         assert_eq!(
             vi_key_step(VI, true, receiver, false, Some(VI)),

@@ -120,16 +120,12 @@ impl MainView {
             return;
         }
 
-        // 경로 키의 끝 목적지는 단계 4 수신자의 출발 surface(`Surface`, 끝이 surface 인 `Shortcut`)뿐이고 그 surface 의
-        // 갈래로 간다. 지금 경로로 남는 사건은 지금 포커스 surface 의 갈래다.
-        use crate::adapters::ui::input::key_route::{KeyEnd, KeyReceiver};
+        // A declined binding has already restored this press's original receiver.
+        use crate::adapters::ui::input::key_route::KeyReceiver;
         let (destination, typing_surface_id) = match receiver {
-            Some(
-                KeyReceiver::Surface(sid)
-                | KeyReceiver::Shortcut {
-                    end: KeyEnd::Surface(sid),
-                },
-            ) => (self.state.surface_input_destination(engine, sid), Some(sid)),
+            Some(KeyReceiver::Surface(sid)) => {
+                (self.state.surface_input_destination(engine, sid), Some(sid))
+            }
             Some(_) => return,
             None => (
                 self.state.input_destination(engine, overlay_open),
@@ -186,14 +182,6 @@ impl MainView {
             &key,
             self.base.state.modifiers,
         );
-        // 경로 키는 무대가 쓰지 않고 경로에 engine 후보가 있으면(수신자 `Shortcut`) 그 후보로 넘긴다.
-        let decision = match (decision, self.path_receiver()) {
-            (
-                StageKeyDecision::ConsumeForStage,
-                Some(crate::adapters::ui::input::key_route::KeyReceiver::Shortcut { .. }),
-            ) => StageKeyDecision::PassThrough,
-            (decision, _) => decision,
-        };
         match decision {
             StageKeyDecision::PassThrough => false,
             StageKeyDecision::ExitStage => {

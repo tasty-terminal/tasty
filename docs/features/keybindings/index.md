@@ -305,7 +305,7 @@ Escape 는 설정 창 열기 요청을 먼저 취소한다. 그 밖에는 포커
 질문)은 Esc 를 받지 않아 그 Esc 는 아래 범위로 간다. 범위마다 내용 → 그 범위 단축키 → 그 범위에 붙은 덮지 않는 팝업(알림
 패널·메뉴 등, 위에 있는 것 먼저) 순서로 본다. 그래서 터미널이 포커스면 알림 패널이 열려 있어도 Esc 는 터미널로 가고 알림은
 그대로 남는다. 탐색기는 주소 확인을 기다리거나 고른 항목·영역 선택이 있을 때만 Esc 를 쓰고(끄는 중이면 쓰지 않는다), 쓰지
-않으면 그 Esc 는 붙은 팝업이나 위 범위 단축키로 간다. 정본은 `key_route::route_escape`, `key_nodes::matching_levels`,
+않으면 그 Esc 는 붙은 팝업이나 위 범위 단축키로 간다. 정본은 `input::tree::handlers`, `ExplorerKeyUse`,
 `MainViewState::apply_escape_key`,
 팝업 층의 `popup::escape_step`, [popup.md의 Esc 소유권](../../design/systems/popup.md#plugin-popup--host-popup-부모-자식)이다.
 

@@ -32,7 +32,7 @@ fn the_window_key_path_picks_its_branch_through_the_input_destination() {
         "터미널 게이트"
     );
     for arm in [
-        "Some(KeyReceiver::Surface(sid)|KeyReceiver::Shortcut{end:KeyEnd::Surface(sid),},)=>(self.state.surface_input_destination(engine,sid),Some(sid)),",
+        "Some(KeyReceiver::Surface(sid))=>{(self.state.surface_input_destination(engine,sid),Some(sid))}",
         "Some(_)=>return,",
         "None=>(self.state.input_destination(engine,overlay_open),self.state.focused_surface_id(engine),),",
         "matchdestination{",
