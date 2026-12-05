@@ -103,7 +103,7 @@ fn order_drawn_popups(ctx: &egui::Context, state: &MainViewState) {
 }
 
 /// Keep each cover immediately below its shell. Hit testing uses the same instance z.
-fn order_popup_layers(
+pub(super) fn order_popup_layers(
     ctx: &egui::Context,
     layers: &mut [(u64, egui::LayerId)],
     dropdowns: impl Iterator<Item = egui::LayerId>,
