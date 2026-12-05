@@ -48,7 +48,7 @@ impl MainView {
         y: f32,
     ) -> Option<(u32, PhysicalRect)> {
         let regions = self.mesh_regions(engine);
-        let presses = &self.state.mesh_press;
+        let presses = &self.state.pointer_grabs;
         crate::state::mesh_frames::motion_target(&regions, presses, MeshSide::Attach, x, y)
             .map(|r| (r.id, r.rect))
     }
@@ -66,7 +66,7 @@ impl MainView {
             side: MeshSide::Attach,
         };
         let at = self.mesh_local_point(rect, x, y);
-        let event = super::egui_mesh::pointer_moved_event(&mut self.state.mesh_press, press, at);
+        let event = super::egui_mesh::pointer_moved_event(&mut self.state.pointer_grabs, press, at);
         self.attach_mesh_input
             .entry(surface_id)
             .or_default()

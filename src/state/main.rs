@@ -433,9 +433,10 @@ pub struct MainViewState {
     #[cfg(feature = "gui")]
     pub(crate) key_focus_exits: crate::state::key_focus_exits::KeyFocusExits,
 
-    /// 버튼을 누른 mesh leaf. 뗄 때까지 포인터를 그 leaf가 받는다(띠 행이나 leaf 밖에서 떼도).
+    /// 버튼마다 그 누름을 받은 곳(창 테두리·위 층·mesh leaf·아래 내용). 뗌과 누른 채 이동은 포인터 위치와 관계없이
+    /// 이 표가 정한 곳으로 간다(`state::pointer_grabs`).
     #[cfg(feature = "gui")]
-    pub(crate) mesh_press: crate::state::mesh_frames::MeshPresses,
+    pub(crate) pointer_grabs: crate::state::pointer_grabs::PointerGrabs,
 
     /// 키 포커스가 있는 플러그인 팝업의 IME 캐럿(창 물리 좌표).
     /// PopupPaintFrame에서 받은 값을 렌더 때 갱신하며 MainView가 OS 후보창 위치에 사용한다.

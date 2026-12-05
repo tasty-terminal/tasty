@@ -101,15 +101,7 @@ impl LayoutPreviews {
         scale: f32,
     ) -> Option<u64> {
         self.retain(core);
-        let geometry = self.geometry(core, target, tree, rect, scale);
-        let (path, _, ratio) = geometry.dividers.into_iter().find(|(_, divider, _)| {
-            divider.direction == info.direction && divider.split_rect.approx_eq(&info.split_rect)
-        })?;
-        let mut node = tree;
-        for side in &path {
-            let (_, _, first, second) = node.split_parts()?;
-            node = if *side { second } else { first };
-        }
+        let (path, node, ratio) = self.split_of(core, target, tree, info, rect, scale)?;
         let workspace = match target {
             LayoutTarget::Workspace(id) => id,
             LayoutTarget::Tab(id) => {
@@ -142,6 +134,41 @@ impl LayoutPreviews {
             },
         });
         Some(sequence)
+    }
+
+    /// The split subtree that owns this divider. The pointer hit reads its own node key.
+    pub fn divider_split<'t, T: BinaryTree<Id = u32>>(
+        &self,
+        core: &CoreState,
+        target: LayoutTarget,
+        tree: &'t T,
+        info: DividerInfo,
+        rect: PhysicalRect,
+        scale: f32,
+    ) -> Option<&'t T> {
+        let (_, node, _) = self.split_of(core, target, tree, info, rect, scale)?;
+        Some(node)
+    }
+
+    fn split_of<'t, T: BinaryTree<Id = u32>>(
+        &self,
+        core: &CoreState,
+        target: LayoutTarget,
+        tree: &'t T,
+        info: DividerInfo,
+        rect: PhysicalRect,
+        scale: f32,
+    ) -> Option<(Vec<bool>, &'t T, f32)> {
+        let geometry = self.geometry(core, target, tree, rect, scale);
+        let (path, _, ratio) = geometry.dividers.into_iter().find(|(_, divider, _)| {
+            divider.direction == info.direction && divider.split_rect.approx_eq(&info.split_rect)
+        })?;
+        let mut node = tree;
+        for side in &path {
+            let (_, _, first, second) = node.split_parts()?;
+            node = if *side { second } else { first };
+        }
+        Some((path, node, ratio))
     }
 
     pub fn update(&mut self, core: &CoreState, sequence: u64, ratio: f32) -> bool {
@@ -353,6 +380,46 @@ impl crate::state::MainViewState {
         regions
     }
 
+    /// `tab_layout_regions`와 같은 사각형에 각 잎의 실제 노드 키를 싣는다(§2.3 hit). 같은 탭에 같은 id 잎이 둘이어도
+    /// 둘째 사각형은 둘째 잎의 키다. 사각형 순서와 잎 순서가 어긋나면(있어서는 안 된다) `None`이다.
+    pub(crate) fn keyed_tab_regions(
+        &self,
+        core: &CoreState,
+        tab: &crate::model::Tab,
+        rect: PhysicalRect,
+        scale: f32,
+    ) -> Option<Vec<(u32, tasty_model::NodeKey, PhysicalRect)>> {
+        use crate::model::BinaryTree;
+        let target = LayoutTarget::Tab(tab.id);
+        let leaves = if self.layout_previews.has(core, target) {
+            self.layout_previews
+                .geometry(core, target, tab.layout(), rect, scale)
+                .leaves
+        } else {
+            tab.layout().compute_rects(rect, 1.0)
+        };
+        let mut keys = Vec::new();
+        leaf_keys(tab.layout(), &mut keys);
+        if keys.len() != leaves.len() || keys.iter().zip(&leaves).any(|((id, _), (l, _))| id != l) {
+            return None;
+        }
+        let (geometry, _) =
+            self.attach_pending
+                .surface_geometry(core, tab.id, leaves.clone(), scale);
+        Some(
+            keys.into_iter()
+                .zip(leaves)
+                .map(|((id, key), (_, rect))| {
+                    let rect = geometry
+                        .iter()
+                        .find(|(g, _)| *g == id)
+                        .map_or(rect, |(_, r)| *r);
+                    (id, key, rect)
+                })
+                .collect(),
+        )
+    }
+
     pub(crate) fn pane_dividers(
         &self,
         core: &CoreState,
@@ -406,3 +473,19 @@ mod explorer_floor;
 
 #[cfg(test)]
 mod tests;
+
+/// 잎의 (id, 노드 키)를 기하 계산과 같은 순서(첫째 → 둘째)로 모은다.
+fn leaf_keys(layout: &crate::model::SurfaceLayout, out: &mut Vec<(u32, tasty_model::NodeKey)>) {
+    use crate::model::BinaryTree;
+    match layout {
+        crate::model::SurfaceLayout::Leaf(leaf) => {
+            if let Some(id) = layout.leaf_id() {
+                out.push((id, leaf.key()));
+            }
+        }
+        crate::model::SurfaceLayout::Split { first, second, .. } => {
+            leaf_keys(first, out);
+            leaf_keys(second, out);
+        }
+    }
+}

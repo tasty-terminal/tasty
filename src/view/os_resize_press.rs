@@ -1,8 +1,37 @@
-//! OS 창 테두리 리사이즈가 가져간 버튼 사건의 기록. 장식 없는 창(메인·Linux 설정창)이 함께 쓴다.
+//! OS 창 테두리 리사이즈가 가져간 버튼 사건의 기록. 장식 없는 창(메인·Linux 설정창)이 함께 쓴다. 메인 창은 창의 포인터
+//! 잡기 표(`state::pointer_grabs::PointerGrabs`)에, 설정창은 버튼 목록에 적는다.
 
 #[cfg(not(target_os = "macos"))]
 use winit::event::ElementState;
+#[cfg(not(target_os = "macos"))]
 use winit::event::MouseButton;
+
+/// 테두리 리사이즈가 가져간 버튼을 적는 곳.
+#[cfg(not(target_os = "macos"))]
+pub(crate) trait ResizeButtons {
+    /// 그 버튼의 새 누름이다. 그 버튼의 지난 리사이즈 기록을 지운다.
+    fn forget_button(&mut self, button: MouseButton);
+    /// 그 버튼의 누름으로 리사이즈를 시작했다.
+    fn record_resize(&mut self, button: MouseButton);
+    /// 그 버튼의 뗌이다. 리사이즈 기록이면 꺼내고 참이다.
+    fn take_resize(&mut self, button: MouseButton) -> bool;
+}
+
+/// 리사이즈만 적는 버튼 목록(Linux 설정창).
+#[cfg(not(target_os = "macos"))]
+impl ResizeButtons for Vec<MouseButton> {
+    fn forget_button(&mut self, button: MouseButton) {
+        take_button(self, button);
+    }
+
+    fn record_resize(&mut self, button: MouseButton) {
+        self.push(button);
+    }
+
+    fn take_resize(&mut self, button: MouseButton) -> bool {
+        take_button(self, button)
+    }
+}
 
 /// OS 테두리 리사이즈가 가져간 버튼 사건이면 참이다. 누름은 `begin`(테두리 리사이즈를 시작했는지)으로 정하고 그
 /// 버튼을 적는다. 뗌은 적힌 버튼이면 꺼내고 참이다. OS 가 리사이즈 중 뗌을 삼켜 오지 않았으면 같은 버튼의 다음
@@ -10,7 +39,7 @@ use winit::event::MouseButton;
 /// 리사이즈를 시작하지 않고 거짓이지만, 같은 버튼의 기록은 똑같이 지운다.
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn os_resize_owns(
-    owned: &mut Vec<MouseButton>,
+    owned: &mut impl ResizeButtons,
     button_state: ElementState,
     button: MouseButton,
     swallowed: bool,
@@ -18,23 +47,24 @@ pub(crate) fn os_resize_owns(
 ) -> bool {
     match button_state {
         ElementState::Pressed => {
-            take_blocked_button(owned, button);
+            owned.forget_button(button);
             let began = !swallowed && begin();
             if began {
-                owned.push(button);
+                owned.record_resize(button);
             }
             began
         }
-        ElementState::Released => take_blocked_button(owned, button) && !swallowed,
+        ElementState::Released => owned.take_resize(button) && !swallowed,
     }
 }
 
-/// 위에서 가져간 press 의 버튼이면 목록에서 빼고 참이다. 그 release 도 같은 곳이 받는다.
-pub(crate) fn take_blocked_button(blocked: &mut Vec<MouseButton>, button: MouseButton) -> bool {
-    let Some(i) = blocked.iter().position(|b| *b == button) else {
+/// 목록에 있는 버튼이면 빼고 참이다.
+#[cfg(not(target_os = "macos"))]
+fn take_button(list: &mut Vec<MouseButton>, button: MouseButton) -> bool {
+    let Some(i) = list.iter().position(|b| *b == button) else {
         return false;
     };
-    blocked.swap_remove(i);
+    list.swap_remove(i);
     true
 }
 
@@ -48,7 +78,7 @@ mod os_resize_button_tests {
     /// 아래(egui·팝업·surface)로 가지 않는다. When 테두리가 아닌 곳의 누름·뗌이면, Then 아래로 간다.
     #[test]
     fn the_release_of_a_border_press_stays_with_the_resize() {
-        let mut owned = Vec::new();
+        let mut owned = Vec::<MouseButton>::new();
         let left = MouseButton::Left;
         assert!(os_resize_owns(
             &mut owned,
@@ -85,7 +115,7 @@ mod os_resize_button_tests {
     /// 아니다(창 경로와 debug 주입 경로가 같은 함수를 쓴다).
     #[test]
     fn a_menu_dismiss_click_clears_a_lost_resize_release() {
-        let mut owned = Vec::new();
+        let mut owned = Vec::<MouseButton>::new();
         let left = MouseButton::Left;
         assert!(os_resize_owns(
             &mut owned,
@@ -121,7 +151,7 @@ mod os_resize_button_tests {
     /// 지워져 그 누름의 뗌은 아래로 간다.
     #[test]
     fn a_lost_release_does_not_swallow_the_next_one() {
-        let mut owned = Vec::new();
+        let mut owned = Vec::<MouseButton>::new();
         let left = MouseButton::Left;
         assert!(os_resize_owns(
             &mut owned,
@@ -144,24 +174,5 @@ mod os_resize_button_tests {
             false,
             || false
         ));
-    }
-}
-
-/// 위에서 가져간 press 의 버튼 목록이 그 release 를 한 번만 가져가는지 확인한다.
-#[cfg(test)]
-mod blocked_button_tests {
-    use super::take_blocked_button;
-    use winit::event::MouseButton;
-
-    /// Given 위(팝업·egui)가 왼쪽과 오른쪽 press를 가져갔을 때, When 오른쪽을 떼면, Then 그 release만 위가
-    /// 받고 왼쪽은 남는다. When 가져가지 않은 가운데를 떼면, Then 아래로 간다.
-    #[test]
-    fn a_release_follows_the_press_its_button_was_taken_by() {
-        let mut blocked = vec![MouseButton::Left, MouseButton::Right];
-        assert!(take_blocked_button(&mut blocked, MouseButton::Right));
-        assert_eq!(blocked, [MouseButton::Left]);
-        assert!(!take_blocked_button(&mut blocked, MouseButton::Middle));
-        assert!(take_blocked_button(&mut blocked, MouseButton::Left));
-        assert!(blocked.is_empty());
     }
 }

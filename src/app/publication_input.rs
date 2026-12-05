@@ -398,7 +398,7 @@ impl crate::app::App {
         }
         main.left_mouse_down = false;
         main.left_select_bypass = false;
-        main.report_buttons_down.clear();
+        main.state.pointer_grabs.stop_reports();
         main.link_click_consumed = false;
         main.right_link_press = None;
         main.last_mouse_report_cell = None;

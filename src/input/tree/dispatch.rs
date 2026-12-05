@@ -8,6 +8,14 @@ use crate::state::MainViewState;
 use std::marker::PhantomData;
 use tasty_model::NodeKey;
 
+/// The actual event the dispatcher carries. A registered link matches on this value, so a
+/// pointer event can never satisfy a key-only link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InputEvent {
+    Key(crate::adapters::ui::input::key_route::RouteKey),
+    Pointer(super::pointer::PointerEvent),
+}
+
 #[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Flow {
@@ -381,7 +389,7 @@ pub(crate) fn dispatch(
     path: &KeyPath,
     state: &mut MainViewState,
     layout: LayoutAccess<'_>,
-    key: crate::adapters::ui::input::key_route::RouteKey,
+    event: InputEvent,
     visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
     dispatch_with_links(
@@ -390,7 +398,7 @@ pub(crate) fn dispatch(
         layout,
         super::links::Registered {
             table: super::links::LINKS,
-            key,
+            event,
         },
         visit,
     )

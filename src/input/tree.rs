@@ -5,6 +5,7 @@ mod handlers;
 mod input_port;
 mod links;
 mod path;
+pub(crate) mod pointer;
 
 pub(crate) use dispatch::{Flow, NodeCx};
 pub(crate) use handlers::{KeyEvent, egui_surface, route_separate_key, yielding_surface};
@@ -115,11 +116,17 @@ pub(crate) fn route_window_key(
             &mut dispatch::Effects::default(),
             links::Registered {
                 table: links::LINKS,
-                key,
+                event: dispatch::InputEvent::Key(key),
             },
             &mut handle,
         ),
-        WindowAccess::Event(state) => dispatch::dispatch(path, state, layout, key, &mut handle),
+        WindowAccess::Event(state) => dispatch::dispatch(
+            path,
+            state,
+            layout,
+            dispatch::InputEvent::Key(key),
+            &mut handle,
+        ),
     };
     if outcome == dispatch::Outcome::Gone {
         routing.select(crate::adapters::ui::input::key_route::KeyReceiver::Drop);

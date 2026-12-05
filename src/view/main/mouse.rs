@@ -4,12 +4,16 @@ use winit::window::CursorIcon;
 
 use super::{DividerDrag, HoveredLink, MainView, MeshHoverTarget};
 use crate::app::command::{DomainIntent, SendPayload};
+use crate::input::tree::pointer::{
+    self, Delivered, PointerEvent, PointerFacts, PointerHit, PointerRoute,
+};
 use crate::settings::LinkModifier;
+use crate::state::pointer_grabs::Grab;
+use crate::state::popup_pointer::PointerLayer;
 use crate::terminal_link::{self, LinkHighlight};
 use crate::theme;
 #[cfg(not(target_os = "macos"))]
 use crate::view::os_resize_press::os_resize_owns;
-use crate::view::os_resize_press::take_blocked_button;
 use crate::view::ui::View;
 use tasty_type_geometry::length::PhysicalPx;
 
@@ -26,12 +30,9 @@ impl MainView {
         let matches_mods =
             tasty_key_match::link_click_modifiers_held(modifier, self.base.state.modifiers);
 
-        // 수식키 변경 때도 호출되므로 무대 중에는 배경 링크를 조회하지 않는다.
-        let new_link = if !matches_mods
-            || self.mouse_overlay_open()
-            || self.pointer_on_popup()
-            || self.state.banner_hovered
-        {
+        // 수식키 변경 때도 호출되므로 무대 중에는 배경 링크를 조회하지 않는다. 링크는 포인터 대상이 아래 내용일 때만
+        // 찾는다(egui 크롬 소비는 이동 사건이 먼저 거른다).
+        let new_link = if !matches_mods || !self.pointer_layer(false).is_content() {
             None
         } else {
             self.compute_hovered_link(&engine.as_ref())
@@ -159,13 +160,9 @@ impl MainView {
         egui_consumed: bool,
     ) {
         self.cursor_position = Some(position);
-        let overlay_open = self.mouse_overlay_open();
         if cursor_moved_should_short_circuit(
             self.dragging_divider.is_some(),
-            egui_consumed,
-            overlay_open,
-            self.pointer_on_popup(),
-            self.state.banner_hovered,
+            self.pointer_layer(egui_consumed),
         ) {
             // 콘텐츠/오버레이 위에서는 리사이즈 커서를 띄우지 않는다(콘텐츠 우선).
             // early-return 경로에서도 반드시 리셋해야 가장자리→콘텐츠 이동 시 ↔ 커서가
@@ -231,21 +228,18 @@ impl MainView {
         }
 
         // 로컬 선택은 좌버튼만, 앱 보고는 press를 보낸 모든 버튼의 드래그를 처리한다.
-        let dragging_for_report = !self.report_buttons_down.is_empty();
+        let report_motion = self.state.pointer_grabs.report_motion();
+        let dragging_for_report = report_motion.is_some();
         if (self.left_mouse_down || dragging_for_report) && self.dragging_divider.is_none() {
             // press 때 선택한 Shift 우회 상태를 motion과 release까지 유지한다.
             if !self.left_select_bypass {
                 // 트래킹 앱에 셀 이동을 보고한다. 커서가 surface 밖으로 나가도
                 // press 때 정한 대상을 유지하고 좌표를 해당 surface에 맞춰 제한한다.
-                let track = self
-                    .report_buttons_down
-                    .last()
-                    .copied()
-                    .and_then(|(button, sid)| {
-                        engine
-                            .find_terminal_by_id(sid)
-                            .map(|t| (sid, button, t.mouse_tracking()))
-                    });
+                let track = report_motion.and_then(|(button, sid)| {
+                    engine
+                        .find_terminal_by_id(sid)
+                        .map(|t| (sid, button, t.mouse_tracking()))
+                });
                 // 1002와 1003 모두 버튼 드래그를 보고한다. 버튼 없는 1003 이동은 아래에서 처리한다.
                 if let Some((sid, button, mode)) = track
                     && matches!(
@@ -357,18 +351,19 @@ impl MainView {
         menu_dismiss_swallow: bool,
     ) {
         // native 메뉴 바깥 클릭의 소비 여부는 egui 전달 전에 이미 결정됐다.
-        // 물리 버튼을 놓으면 어느 경로로 반환하든 보고 스택에서 먼저 제거한다.
-        // 그렇지 않으면 이후 이동을 계속 드래그로 해석한다.
-        if button_state == ElementState::Released
-            && let Some(code) = report_button_code(button)
-        {
-            pop_report_button(&mut self.report_buttons_down, code);
-        }
-
         // mesh에서 누른 버튼의 뗌은 아래 어느 분기보다 먼저 누른 leaf로 보낸다(분할선 드래그·위 층에서도).
         if self.forward_recorded_mesh_release(engine, button, button_state) {
             return;
         }
+        // 뗌은 누름을 받은 곳으로 간다(잡기 표). 어느 경로로 반환하든 그 버튼의 기록은 여기서 지운다. 그렇지 않으면
+        // 이후 이동을 계속 앱 보고 드래그로 해석한다. 뗌 사건은 그 버튼의 누름 노드에서 시작한다.
+        let (released, release_from) = match button_state {
+            ElementState::Released => {
+                let from = self.state.pointer_grabs.node_of(button);
+                (self.state.pointer_grabs.release(button), from)
+            }
+            ElementState::Pressed => (None, None),
+        };
         if menu_dismiss_swallow {
             if button_state == ElementState::Pressed {
                 self.dismiss_pending_native_menu();
@@ -378,42 +373,82 @@ impl MainView {
             return;
         }
 
-        // 팝업은 이 누름 하나의 버튼·좌표·직전 포커스를 함께 쓴다. 아래 click-to-activate가 포커스를 옮기기 전에
-        // 남긴다. 스냅샷은 한 프레임의 첫 누름만 남기고, 포커스 노드는 누름마다 옮긴다(같은 이벤트 묶음에서 누름
-        // 뒤에 오는 키가 그 누름의 포커스 노드를 따른다).
-        if button_state == ElementState::Pressed
-            && let Some(snapshot) = self.press_snapshot_now(engine, button)
-        {
-            self.state.keep_press_snapshot(snapshot);
-        }
+        // 이 사건의 포인터 대상 층과 hit 노드. 아래 갈래가 모두 이 결과를 읽는다. 누름은 hit 노드에서, 뗌은 누름
+        // 노드(잡기)에서 시작해 버블한다(`input::tree::pointer`). 기록이 없는 뗌은 창 노드에서 시작한다.
+        let layer = self.pointer_layer(egui_consumed);
+        let press_layer = self.press_layer(button, button_state, layer);
+        let delivered = match button_state {
+            ElementState::Pressed => {
+                // 팝업은 이 누름 하나의 버튼·좌표·직전 포커스를 함께 쓴다. 버블이 포커스를 옮기기 전에 기록만 찍고,
+                // 한 프레임의 첫 누름만 남긴다. 포커스 노드는 누름마다 버블 효과가 한 번 옮긴다(같은 이벤트 묶음에서
+                // 누름 뒤에 오는 키가 그 누름의 포커스 노드를 따른다).
+                let snapshot = self.press_snapshot_now(engine, button);
+                let hit = self.pointer_hit_now(engine, layer, true);
+                let delivered = self.deliver_pointer(
+                    engine,
+                    hit,
+                    PointerEvent::Press {
+                        primary: button == MouseButton::Left,
+                        focus: snapshot.is_some(),
+                    },
+                    !press_layer.is_content(),
+                );
+                if let Some(snapshot) = snapshot {
+                    self.state
+                        .settle_window_press(engine, matches!(hit, PointerHit::Popup { .. }));
+                    self.state.keep_press_snapshot(snapshot);
+                }
+                // 누름 하나가 그 버튼의 자리를 잡는다. 위 층·mesh가 받으면 아래에서 바꾼다.
+                let grabs = &mut self.state.pointer_grabs;
+                grabs.press(button, Grab::Content { report: None });
+                grabs.hold_node(button, hit);
+                delivered
+            }
+            ElementState::Released => self.deliver_pointer(
+                engine,
+                release_from.unwrap_or(PointerHit::Window),
+                PointerEvent::Release,
+                released == Some(Grab::Above),
+            ),
+        };
 
-        let overlay_open = self.mouse_overlay_open();
-        // 분할선 hit 띠의 press 는 포커스를 바꾸지 않고 곧바로 드래그를 시작한다. 비활성 surface 쪽
-        // 띠도 첫 press 부터 분할선을 잡아야 하므로 click-to-activate 보다 먼저 본다.
-        if self.try_press_divider_first(engine, button, button_state, egui_consumed, overlay_open) {
-            return;
-        }
-        if self.try_click_to_activate(engine, button, button_state, overlay_open) {
-            return;
+        match delivered.route {
+            // 분할 노드가 받은 누름은 포커스를 바꾸지 않고(기본 동작 막음) 곧바로 드래그를 시작한다. 비활성 surface
+            // 쪽 띠도 첫 누름부터 분할선을 잡는다.
+            PointerRoute::Divider if button_state == ElementState::Pressed => {
+                if self.press_divider(engine) {
+                    return;
+                }
+            }
+            // 선택되지 않은 surface의 첫 좌버튼 누름. 선택은 버블 뒤 효과가 옮겼고, 누름은 소비된다.
+            PointerRoute::Activate(_) => {
+                self.base.state.dirty = true;
+                self.mark_dirty();
+                return;
+            }
+            // 누른 노드가 사라졌다. 뗌은 받는 곳 없이 끝난다(지금 포인터 아래나 창 내용으로 다시 보내지 않는다).
+            PointerRoute::Ended => {
+                self.finish_divider_drag(engine);
+                self.left_mouse_down = false;
+                self.left_select_bypass = false;
+                if egui_consumed {
+                    self.mark_dirty();
+                }
+                return;
+            }
+            _ => {}
         }
 
         // 뗌은 누름이 간 곳으로 간다. 위(팝업·egui·배너)가 가져간 press 의 release 는 같은 곳이 받는다. 그 사이
         // 팝업이 닫혀도 짝 없는 release 가 surface 로 새지 않는다. 아래(surface·분할선)가 받은 press 의 release
         // 는 지금 포인터가 팝업·배너·egui 위여도 아래가 받는다.
-        let captured_release = button_state == ElementState::Released
-            && take_blocked_button(&mut self.blocked_press_buttons, button);
         // 포인터 대상이 팝업 노드(상자, 덮는 범위)면 그 press는 팝업이 받는다. 아래 surface를 활성화하거나
         // 선택·분할선 드래그를 시작하지 않는다.
         // egui 판정은 직전 패스의 포인터 위치를 본다. 이동 직후의 누름은 타이틀바 위여도 소비되지 않아
         // 터미널 클릭(선택·클릭 커서 이동)으로 샌다. 타이틀바 좌버튼 누름은 사건 좌표로 따로 본다.
-        if button_stays_above(
-            button_state,
-            captured_release,
-            overlay_open,
-            self.press_over_above(button, button_state, egui_consumed),
-        ) {
+        if button_stays_above(button_state, delivered.route, layer) {
             if button_state == ElementState::Pressed {
-                self.blocked_press_buttons.push(button);
+                self.state.pointer_grabs.press(button, Grab::Above);
             }
             // 비-좌클릭/Release/egui-크롬(사이드바·탭바) 클릭의 소비. 활성 surface 안
             // pane 포커스 갱신은 위 click-to-activate 단계가 흡수하므로 여기서는
@@ -442,13 +477,15 @@ impl MainView {
         }
     }
 
-    /// 포인터 대상이 팝업 노드인지. 이 창의 포인터 처리(누름·뗌·휠·이동·hover·링크·커서)가 모두 이 판정 하나를
-    /// 앞에 둔다. 참이면 아래 surface·분할선·배너로 내려가지 않는다. 직전 프레임에 배치를 마친 팝업 노드(상자,
-    /// 자식 드롭다운, 범위로 자른 접힌 버튼, 덮는 범위)를 host·plugin 합친 z 순서로 본다
-    /// (`MainViewState::popup_pointer_target`). winit 입력은 그 좌표로 egui 프레임을 돌리기 전에 오기 때문이다.
-    pub(super) fn pointer_on_popup(&self) -> bool {
-        self.pointer_logical()
-            .is_some_and(|pos| self.state.popup_owns_point(pos))
+    /// 지금 포인터의 대상 층(`MainViewState::pointer_layer`). 이 창의 포인터 처리(누름·뗌·휠·이동·링크)가 모두 이
+    /// 판정 하나를 앞에 둔다. App 시점(창 사건, 그 사건의 egui 패스 전)이라 팝업 노드 사각형·배너 hover는 직전 패스
+    /// 값이고, `egui_consumed`는 그 사건을 egui에 넣으며 받은 소비 판정이다. 모달은 지금 창 상태다.
+    pub(super) fn pointer_layer(&self, egui_consumed: bool) -> PointerLayer {
+        self.state.pointer_layer(
+            self.pointer_logical(),
+            self.mouse_overlay_open(),
+            egui_consumed,
+        )
     }
 
     /// 지금 포인터의 논리 좌표.
@@ -462,8 +499,8 @@ impl MainView {
         })
     }
 
-    /// 지금 포인터 좌표와 상태로 찍은 누름 스냅샷. 이 누름이 정하는 포커스 노드로 옮긴다
-    /// (`MainViewState::take_press_snapshot`). egui 가 받지 않는 버튼이나 좌표를 모르면 `None`이다.
+    /// 지금 포인터 좌표와 상태로 찍은 누름 스냅샷(기록만, `MainViewState::record_press_snapshot`). egui 가 받지 않는
+    /// 버튼이나 좌표를 모르면 `None`이고, 그 누름은 포커스를 옮기지 않는다.
     fn press_snapshot_now(
         &mut self,
         engine: &EngineRead<'_>,
@@ -476,7 +513,7 @@ impl MainView {
             _ => return None,
         };
         let pos = self.pointer_logical()?;
-        Some(self.state.take_press_snapshot(engine, pos, button))
+        Some(self.state.record_press_snapshot(engine, pos, button))
     }
 
     /// 창 테두리 누름이면 OS 리사이즈를 시작하고 `true`. 그 누름의 짝인 뗌도 `true`다. 테두리는 팝업 범위 트리
@@ -490,11 +527,11 @@ impl MainView {
         button: MouseButton,
         swallowed: bool,
     ) -> bool {
-        let mut owned = std::mem::take(&mut self.os_resize_buttons);
-        let taken = os_resize_owns(&mut owned, button_state, button, swallowed, || {
+        let mut grabs = std::mem::take(&mut self.state.pointer_grabs);
+        let taken = os_resize_owns(&mut grabs, button_state, button, swallowed, || {
             self.try_begin_os_resize(button, button_state)
         });
-        self.os_resize_buttons = owned;
+        self.state.pointer_grabs = grabs;
         taken
     }
 
@@ -540,45 +577,51 @@ impl MainView {
         false
     }
 
-    /// click-to-activate swallow: 비활성 surface 를 좌클릭(press)하면 첫 클릭을
-    /// "surface 전환" 이 통째로 소비한다(macOS 모델). 전환하면 `true`(클릭 소비).
-    /// modal/popup 은 상위 레이어라 전환보다 먼저 배제(호출부 `overlay_open`).
-    /// docs/architecture/input-layer.md.
-    fn try_click_to_activate(
+    /// 지금 포인터의 hit 노드(`MainViewState::pointer_hit`). `layer`는 이 사건의 대상 층이다.
+    fn pointer_hit_now(
+        &self,
+        engine: &EngineRead<'_>,
+        layer: PointerLayer,
+        dividers: bool,
+    ) -> PointerHit {
+        let at = self.cursor_position.map(|p| (p.x as f32, p.y as f32));
+        self.state.pointer_hit(
+            engine,
+            layer,
+            at,
+            self.compute_terminal_rect(),
+            self.base.gpu.scale_factor(),
+            dividers,
+        )
+    }
+
+    /// 포인터 사건 하나를 `hit`에서 버블한다(`input::tree::pointer::deliver`). `over_window`는 hit 노드 위에 창 층이
+    /// 있는지(뗌이면 위가 가져간 누름인지)다.
+    fn deliver_pointer(
         &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        button: MouseButton,
-        button_state: ElementState,
-        overlay_open: bool,
-    ) -> bool {
-        if button == MouseButton::Left
-            && button_state == ElementState::Pressed
-            && !overlay_open
-            && !self.pointer_on_popup()
-            && let Some(pos) = self.cursor_position
-        {
-            let terminal_rect = self.compute_terminal_rect();
-            let scale_factor = self.base.gpu.scale_factor();
-            let (x, y) = (pos.x as f32, pos.y as f32);
-            if let Some(sid) =
-                self.state
-                    .surface_id_at_position(engine, x, y, terminal_rect, scale_factor)
-                && self.state.focused_surface_id(engine) != Some(sid)
-            {
-                let changed_pane =
-                    self.state
-                        .focus_pane_at_position(engine, x, y, terminal_rect, scale_factor);
-                let changed_surf =
-                    self.state
-                        .focus_surface_at_position(engine, x, y, terminal_rect, scale_factor);
-                if changed_pane || changed_surf {
-                    self.base.state.dirty = true;
-                }
-                self.mark_dirty();
-                return true;
-            }
-        }
-        false
+        engine: &EngineRead<'_>,
+        hit: PointerHit,
+        event: PointerEvent,
+        over_window: bool,
+    ) -> Delivered {
+        self.deliver_pointer_with(engine, hit, event, over_window, None)
+    }
+
+    /// `deliver_pointer`에 휠을 받을 수 있는 surface 잎(`scrolls`)을 더한다.
+    fn deliver_pointer_with(
+        &mut self,
+        engine: &EngineRead<'_>,
+        hit: PointerHit,
+        event: PointerEvent,
+        over_window: bool,
+        scrolls: Option<tasty_model::NodeKey>,
+    ) -> Delivered {
+        let facts = PointerFacts {
+            over_window,
+            selected: pointer::selected_leaf(&self.state, engine),
+            scrolls,
+        };
+        pointer::deliver(&mut self.state, engine, hit, event, facts)
     }
 
     /// 우클릭 라우팅: 트래킹 ON+Shift없음이면 앱 위임(docs/surfaces/terminal/index.md), 아니면 tasty 컨텍스트
@@ -642,7 +685,9 @@ impl MainView {
                 self.report_left_press_capture(engine, surface_id);
                 // Shift+우클릭(docs/surfaces/terminal/index.md)은 이 분기에 들어오지 않으므로 스택에도 안
                 // 오른다 — press 를 안 보낸 드래그의 motion 이 새지 않는다.
-                push_report_button(&mut self.report_buttons_down, 2, surface_id);
+                self.state
+                    .pointer_grabs
+                    .reported(MouseButton::Right, surface_id);
             }
             self.report_mouse_event(
                 engine,
@@ -701,7 +746,9 @@ impl MainView {
                     button_state == ElementState::Released,
                 );
                 if button_state == ElementState::Pressed {
-                    push_report_button(&mut self.report_buttons_down, 1, surface_id);
+                    self.state
+                        .pointer_grabs
+                        .reported(MouseButton::Middle, surface_id);
                 }
             }
         }
@@ -860,26 +907,32 @@ impl MainView {
         }
     }
 
-    /// 좌버튼 press 가 분할선 hit 띠에 떨어지면 포커스를 바꾸지 않고 드래그를 시작한다(`true`).
-    /// egui·오버레이·popup·배너·수식키 안내가 받은 press 는 그쪽이 우선이라 보지 않는다.
-    /// 띠 안이면 수식키 링크 클릭보다도 분할선이 먼저다(일반 press 경로와 같은 우선순위다).
-    fn try_press_divider_first(
-        &mut self,
+    /// 이 surface 잎이 휠을 받는지(소유자의 판정): 포인터 아래 mesh 잎(로컬·attach)이거나 보이는 터미널이면 그 잎
+    /// 키다. 버블의 surface 처리기가 이 값으로 받거나(`Handled`) 넘긴다(`Pass`).
+    fn wheel_taker(
+        &self,
         engine: &EngineRead<'_>,
-        button: MouseButton,
-        button_state: ElementState,
-        egui_consumed: bool,
-        overlay_open: bool,
-    ) -> bool {
-        if button != MouseButton::Left
-            || button_state != ElementState::Pressed
-            || egui_consumed
-            || overlay_open
-            || self.pointer_on_popup()
-            || self.state.banner_hovered
-        {
-            return false;
-        }
+        key: tasty_model::NodeKey,
+    ) -> Option<tasty_model::NodeKey> {
+        let index = engine.tree_snapshot();
+        let sid = engine
+            .surface_at(index.address_of(key)?, key)?
+            .descriptor()
+            .id;
+        let at = self.cursor_position.map(|p| (p.x as f32, p.y as f32));
+        let mesh = at.is_some_and(|(x, y)| {
+            self.egui_mesh_target_at(engine, x, y)
+                .is_some_and(|(s, ..)| s == sid)
+                || self
+                    .attach_mesh_target_at(engine, x, y)
+                    .is_some_and(|(s, _)| s == sid)
+        });
+        (mesh || engine.as_ref().visible_terminal(sid).is_some()).then_some(key)
+    }
+
+    /// 분할 노드가 받은 좌버튼 누름(`PointerRoute::Divider`). 포커스를 바꾸지 않고 드래그를 시작한다(`true`). 띠 안이면
+    /// 수식키 링크 클릭보다도 분할선이 먼저다(일반 press 경로와 같은 우선순위다).
+    fn press_divider(&mut self, engine: &EngineRead<'_>) -> bool {
         let Some(pos) = self.cursor_position else {
             return false;
         };
@@ -952,7 +1005,7 @@ impl MainView {
                     self.report_left_press_capture(engine, sid);
                     self.report_mouse_event(engine, sid, x, y, 0, false, false);
                     // press 를 보고했으니 이후 motion 도 좌버튼으로 보고한다.
-                    push_report_button(&mut self.report_buttons_down, 0, sid);
+                    self.state.pointer_grabs.reported(MouseButton::Left, sid);
                 }
             }
         } else if shift {
@@ -1195,13 +1248,28 @@ impl MainView {
         egui_consumed: bool,
     ) {
         crate::gfx::perf::wheel_received();
-        let overlay_open = self.mouse_overlay_open();
         if egui_consumed {
             self.mark_dirty();
         }
-        if !egui_consumed && !overlay_open && !self.pointer_on_popup() && !self.state.banner_hovered
-        {
-            // egui-mesh surface 휠 forward (A1-S7): 포인터가 egui-mesh surface 위면
+        // 휠은 hit 노드에서 버블한다. 스크롤할 수 있는 첫 노드가 받는다: 팝업·창 층이면 위(egui)가, 휠을 받는
+        // surface 잎(mesh·터미널)이면 그 잎이 받는다. 받지 않는 잎이면 조상으로 올라가고 아무도 받지 않는다. hit이 창
+        // 노드면(surface 밖) 창이 선택 surface로 보낸다. 분할선은 누름만 받으므로 hit 띠를 보지 않는다.
+        let layer = self.pointer_layer(egui_consumed);
+        let hit = self.pointer_hit_now(engine, layer, false);
+        let scrolls = match hit {
+            PointerHit::Surface(key) if layer.is_content() => self.wheel_taker(engine, key),
+            _ => None,
+        };
+        let delivered = self.deliver_pointer_with(
+            engine,
+            hit,
+            PointerEvent::Wheel,
+            !layer.is_content(),
+            scrolls,
+        );
+        if let PointerRoute::Content(hit_surface) = delivered.route {
+            let hit_surface = hit_surface.map(|(sid, _)| sid);
+            // egui-mesh surface 휠 forward (A1-S7): 버블이 고른 잎이 egui-mesh surface 면
             // 스크롤 델타를 논리 포인트로 변환해 누적하고 소비한다.
             if let Some(pos) = self.cursor_position {
                 let (x, y) = (pos.x as f32, pos.y as f32);
@@ -1209,7 +1277,10 @@ impl MainView {
                 // 거리와 plugin 표면이 받는 거리를 같게 유지한다(docs/surfaces/terminal/index.md).
                 let line_scroll =
                     crate::plugin_bridge::wire_scroll::line_scroll(&self.base.gpu.egui_ctx);
-                if let Some((sid, _plugin_id, _rect)) = self.egui_mesh_target_at(engine, x, y) {
+                if let Some((sid, _plugin_id, _rect)) = self
+                    .egui_mesh_target_at(engine, x, y)
+                    .filter(|(sid, ..)| hit_surface == Some(*sid))
+                {
                     let (dx, dy) = match delta {
                         MouseScrollDelta::LineDelta(lx, ly) => {
                             ((line_scroll * lx).value(), (line_scroll * ly).value())
@@ -1228,7 +1299,10 @@ impl MainView {
                 }
                 // attach mesh mirror surface 휠 forward — 위와 동형이되
                 // 목적지가 원격.
-                if let Some((sid, _rect)) = self.attach_mesh_target_at(engine, x, y) {
+                if let Some((sid, _rect)) = self
+                    .attach_mesh_target_at(engine, x, y)
+                    .filter(|(sid, _)| hit_surface == Some(*sid))
+                {
                     let (dx, dy) = match delta {
                         MouseScrollDelta::LineDelta(lx, ly) => {
                             ((line_scroll * lx).value(), (line_scroll * ly).value())
@@ -1247,21 +1321,9 @@ impl MainView {
                 }
             }
 
-            // Find the surface under the cursor, falling back to the focused surface
+            // 버블이 고른 surface, 창 노드가 받았으면 선택 surface.
             let terminal_rect = self.compute_terminal_rect();
-            let target_id = self
-                .cursor_position
-                .and_then(|pos| {
-                    let (x, y) = (pos.x as f32, pos.y as f32);
-                    self.state.surface_id_at_position(
-                        &*engine,
-                        x,
-                        y,
-                        terminal_rect,
-                        self.base.gpu.scale_factor(),
-                    )
-                })
-                .or_else(|| self.state.focused_surface_id(&*engine));
+            let target_id = hit_surface.or_else(|| self.state.focused_surface_id(&*engine));
 
             if let Some(surface_id) = target_id {
                 // hard 점유에서는 휠을 막는다. 표시 중인 mirror 대신 live 터미널에
@@ -1368,30 +1430,6 @@ impl MainView {
                 }
             }
         }
-    }
-}
-
-/// 앱에 press 를 보고한 버튼을 스택 맨 위로 올린다. 이미 있으면 최신 위치로
-/// 옮긴다 — motion cb 는 "가장 최근에 누른 버튼" 을 싣는다(xterm 관례).
-fn push_report_button(stack: &mut Vec<(u8, u32)>, button: u8, surface_id: u32) {
-    stack.retain(|(b, _)| *b != button);
-    stack.push((button, surface_id));
-}
-
-/// 보고 스택에서 버튼을 내린다. 남은 버튼이 있으면 그다음 최근 press 가 motion
-/// 버튼이 된다(여러 버튼을 겹쳐 눌렀다 하나만 뗀 경우).
-fn pop_report_button(stack: &mut Vec<(u8, u32)>, button: u8) {
-    stack.retain(|(b, _)| *b != button);
-}
-
-/// winit 버튼 → 마우스 리포팅 버튼 코드(0=left/1=middle/2=right). 그 외 버튼은
-/// 보고 대상이 아니다.
-fn report_button_code(button: MouseButton) -> Option<u8> {
-    match button {
-        MouseButton::Left => Some(0),
-        MouseButton::Middle => Some(1),
-        MouseButton::Right => Some(2),
-        _ => None,
     }
 }
 
@@ -1506,20 +1544,17 @@ fn resize_should_yield_to_content(
     resize_edge_widget_hovered || overlay_open || banner_hovered || window_size_locked
 }
 
-/// 버튼 이벤트를 아래(surface·분할선)로 보내지 않는지. 뗌은 누름이 간 곳으로 간다: 위가 가져간 누름의
-/// 뗌(`captured_release`)은 위에 남고, 아래가 받은 누름의 뗌은 포인터가 위(`over_above`: egui·팝업·배너)여도
-/// 아래로 간다. 누름은 포인터가 위면 위에 남는다. 타이틀바 좌버튼 누름(`left_press_on_titlebar`)도 위다.
-/// 모달 오버레이는 둘 다 막는다.
+/// 버튼 이벤트를 아래(surface·분할선)로 보내지 않는지. 버블이 고른 곳(`route`)이 위 층이면 위에 남는다. 누름의 hit
+/// 노드 위에 창 층(egui 크롬·배너·타이틀바)이 있으면 창 노드가 받는다. 뗌은 그 버튼의 누름 노드에서 버블하므로
+/// 위가 가져간 누름의 뗌은 위에 남고, 아래가 받은 누름의 뗌은 포인터가 위(egui·팝업·배너)여도 아래로 간다.
+/// 모달 오버레이는 뗌도 막는다(`layer`).
 fn button_stays_above(
     button_state: ElementState,
-    captured_release: bool,
-    overlay_open: bool,
-    over_above: bool,
+    route: PointerRoute,
+    layer: PointerLayer,
 ) -> bool {
-    match button_state {
-        ElementState::Pressed => overlay_open || over_above,
-        ElementState::Released => captured_release || overlay_open,
-    }
+    route == PointerRoute::Above
+        || (button_state == ElementState::Released && matches!(layer, PointerLayer::Modal))
 }
 
 /// 커서 이동을 오버레이나 egui가 처리했으면 mesh 조회를 생략한다.
@@ -1527,14 +1562,8 @@ fn button_stays_above(
 /// host 분할선 드래그 중이면 생략하지 않는다. 분할선 띠의 press 를 egui 위젯도 클릭 후보로
 /// 잡으면(`is_using_pointer`) 이후 이동을 egui 가 소비했다고 알린다. 배율 2 에서 html pane 아래
 /// 분할선을 잡을 때 관측했다. 그 이동을 건너뛰면 드래그한 분할선이 움직이지 않는다.
-fn cursor_moved_should_short_circuit(
-    dragging_divider: bool,
-    egui_consumed: bool,
-    overlay_open: bool,
-    popup_hovered: bool,
-    banner_hovered: bool,
-) -> bool {
-    !dragging_divider && (egui_consumed || overlay_open || popup_hovered || banner_hovered)
+fn cursor_moved_should_short_circuit(dragging_divider: bool, layer: PointerLayer) -> bool {
+    !dragging_divider && !layer.is_content()
 }
 
 /// 메뉴를 닫는 클릭의 press와 release를 모두 소비한다.
@@ -2003,13 +2032,22 @@ mod mesh_hover_tests {
 #[cfg(test)]
 mod cursor_moved_early_return_tests {
     use super::{MeshHoverTarget, cursor_moved_should_short_circuit, mesh_hover_transition};
+    use crate::state::popup_pointer::PointerLayer;
+
+    fn popup() -> PointerLayer {
+        PointerLayer::Popup(crate::adapters::ui::popup::occlusion::Occluder {
+            rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0)),
+            z_seq: 1,
+        })
+    }
 
     #[test]
     fn case_a_egui_consumed_short_circuits() {
         // Case A: mesh surface 에서 host UI chrome(사이드바 등)으로 넘어가는 전환
-        // 이벤트 자체가 egui_consumed=true 다.
+        // 이벤트 자체가 egui 크롬 층이다.
         assert!(cursor_moved_should_short_circuit(
-            false, true, false, false, false
+            false,
+            PointerLayer::Chrome
         ));
     }
 
@@ -2017,32 +2055,34 @@ mod cursor_moved_early_return_tests {
     fn case_b_overlay_open_short_circuits() {
         // Case B: 설정창 등 오버레이가 열려 있는 동안은 좌표와 무관하게 항상 참.
         assert!(cursor_moved_should_short_circuit(
-            false, false, true, false, false
+            false,
+            PointerLayer::Modal
         ));
     }
 
-    /// 단축키 도움말은 팝업 인스턴스라 포인터 대상 판정(`popup_owns_point`)에 들어 있다.
+    /// 단축키 도움말은 팝업 인스턴스라 포인터 대상 판정(`pointer_layer`의 팝업 노드)에 들어 있다.
     #[test]
     fn popup_and_banner_each_short_circuit() {
+        assert!(cursor_moved_should_short_circuit(false, popup()));
         assert!(cursor_moved_should_short_circuit(
-            false, false, false, true, false
-        ));
-        assert!(cursor_moved_should_short_circuit(
-            false, false, false, false, true
+            false,
+            PointerLayer::Banner
         ));
     }
 
     #[test]
     fn a_divider_drag_keeps_moves_even_when_egui_claims_them() {
         assert!(!cursor_moved_should_short_circuit(
-            true, true, false, false, false
+            true,
+            PointerLayer::Chrome
         ));
     }
 
     #[test]
     fn no_flag_set_does_not_short_circuit() {
         assert!(!cursor_moved_should_short_circuit(
-            false, false, false, false, false
+            false,
+            PointerLayer::Content
         ));
     }
 
@@ -2050,7 +2090,8 @@ mod cursor_moved_early_return_tests {
     fn short_circuit_frame_transitions_hovered_mesh_target_to_none_with_pointer_gone() {
         // early-return 전에 hover를 해제하면 이전 대상에 PointerGone을 한 번 보낸다.
         assert!(cursor_moved_should_short_circuit(
-            false, true, false, false, false
+            false,
+            PointerLayer::Chrome
         ));
         let (next, gone) = mesh_hover_transition(
             Some(MeshHoverTarget::Local(7)),
@@ -2069,31 +2110,59 @@ mod cursor_moved_early_return_tests {
     }
 }
 
-/// 뗌은 누름이 간 곳으로 간다.
+/// 뗌은 누름이 간 곳으로 간다. 뗌의 `route`는 누름 노드에서 버블한 결과다(`input::tree::pointer` 시험이 잡기 표와
+/// 버블의 전후 같음을 본다).
 #[cfg(test)]
 mod release_route_tests {
     use super::button_stays_above;
+    use crate::input::tree::pointer::PointerRoute;
+    use crate::state::popup_pointer::PointerLayer;
     use winit::event::ElementState::{Pressed, Released};
 
-    /// Given 아래 터미널에서 누른 뒤, When 덮인 자리(팝업 위)에서 떼면, Then 뗌은 아래로 간다.
+    const BELOW: PointerRoute = PointerRoute::Content(Some(11));
+
+    /// Given 아래 터미널에서 누른 뒤, When 덮인 자리(배너·egui·팝업 위)에서 떼면, Then 뗌은 아래로 간다.
     #[test]
     fn a_release_of_a_press_below_goes_below_over_a_popup() {
-        assert!(!button_stays_above(Released, false, false, true));
+        assert!(!button_stays_above(Released, BELOW, PointerLayer::Banner));
+        assert!(!button_stays_above(Released, BELOW, PointerLayer::Chrome));
+        assert!(!button_stays_above(
+            Released,
+            PointerRoute::Content(None),
+            PointerLayer::Chrome
+        ));
+        let popup = PointerLayer::Popup(crate::adapters::ui::popup::occlusion::Occluder {
+            rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0)),
+            z_seq: 1,
+        });
+        assert!(!button_stays_above(Released, BELOW, popup));
+        assert!(!button_stays_above(
+            Released,
+            PointerRoute::Divider,
+            PointerLayer::Chrome
+        ));
     }
 
     /// Given 팝업이 가져간 누름, When 드러난 자리에서 떼면, Then 뗌은 위에 남는다.
     #[test]
     fn a_release_of_a_press_taken_above_stays_above() {
-        assert!(button_stays_above(Released, true, false, false));
+        assert!(button_stays_above(
+            Released,
+            PointerRoute::Above,
+            PointerLayer::Content
+        ));
     }
 
-    /// 누름은 포인터 대상을 따른다. 모달 오버레이는 누름과 뗌을 모두 막는다.
+    /// 누름은 버블이 고른 곳을 따른다. 모달 오버레이는 뗌도 막는다.
     #[test]
     fn a_press_follows_the_pointer_target() {
-        assert!(button_stays_above(Pressed, false, false, true));
-        assert!(!button_stays_above(Pressed, false, false, false));
-        assert!(button_stays_above(Pressed, false, true, false));
-        assert!(button_stays_above(Released, false, true, false));
+        assert!(button_stays_above(
+            Pressed,
+            PointerRoute::Above,
+            PointerLayer::Banner
+        ));
+        assert!(!button_stays_above(Pressed, BELOW, PointerLayer::Content));
+        assert!(button_stays_above(Released, BELOW, PointerLayer::Modal));
     }
 }
 
@@ -2223,46 +2292,44 @@ mod mouse_capture_banner_tests {
 
 #[cfg(test)]
 mod drag_button_tests {
-    use super::{mouse_report_cb, pop_report_button, push_report_button, report_button_code};
+    use super::mouse_report_cb;
+    use crate::state::pointer_grabs::{PointerGrabs, report_button_code};
     use winit::event::MouseButton;
 
     /// motion 대상은 "가장 최근에 보고된 press" 다 — 버튼 코드와 surface 를 함께 싣는다.
-    fn target(stack: &[(u8, u32)]) -> Option<(u8, u32)> {
-        stack.last().copied()
-    }
-
     #[test]
     fn most_recent_press_owns_the_motion_report() {
-        let mut stack = Vec::new();
-        push_report_button(&mut stack, 0, 7);
-        assert_eq!(target(&stack), Some((0, 7)));
+        let mut grabs = PointerGrabs::default();
+        grabs.reported(MouseButton::Left, 7);
+        assert_eq!(grabs.report_motion(), Some((0, 7)));
         // 좌버튼을 누른 채 우버튼을 추가로 누르면 motion 은 우버튼으로 나간다.
-        push_report_button(&mut stack, 2, 7);
-        assert_eq!(target(&stack), Some((2, 7)));
+        grabs.reported(MouseButton::Right, 7);
+        assert_eq!(grabs.report_motion(), Some((2, 7)));
         // 우버튼만 떼면 아직 눌려 있는 좌버튼이 다시 motion 주인이 된다.
-        pop_report_button(&mut stack, 2);
-        assert_eq!(target(&stack), Some((0, 7)));
-        pop_report_button(&mut stack, 0);
-        assert_eq!(target(&stack), None);
+        grabs.release(MouseButton::Right);
+        assert_eq!(grabs.report_motion(), Some((0, 7)));
+        grabs.release(MouseButton::Left);
+        assert_eq!(grabs.report_motion(), None);
     }
 
     /// 우클릭은 click-to-activate 를 타지 않아 비포커스 surface 에 press 가 갈 수 있다 —
     /// motion 도 그 surface 로 가야 press/motion/release 가 한 앱에서 짝을 이룬다.
     #[test]
     fn motion_follows_the_press_time_surface() {
-        let mut stack = Vec::new();
-        push_report_button(&mut stack, 2, 42);
-        assert_eq!(target(&stack), Some((2, 42)));
+        let mut grabs = PointerGrabs::default();
+        grabs.reported(MouseButton::Right, 42);
+        assert_eq!(grabs.report_motion(), Some((2, 42)));
     }
 
     /// 같은 버튼 재press 는 중복 쌓지 않고 최신 surface 로 갱신된다.
     #[test]
     fn repeated_press_does_not_stack_up() {
-        let mut stack = Vec::new();
-        push_report_button(&mut stack, 1, 3);
-        push_report_button(&mut stack, 1, 5);
-        assert_eq!(stack.len(), 1);
-        assert_eq!(target(&stack), Some((1, 5)));
+        let mut grabs = PointerGrabs::default();
+        grabs.reported(MouseButton::Middle, 3);
+        grabs.reported(MouseButton::Middle, 5);
+        assert_eq!(grabs.report_motion(), Some((1, 5)));
+        grabs.release(MouseButton::Middle);
+        assert_eq!(grabs.report_motion(), None);
     }
 
     #[test]

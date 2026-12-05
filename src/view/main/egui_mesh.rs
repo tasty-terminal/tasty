@@ -81,7 +81,7 @@ impl MainView {
         y: f32,
     ) -> Option<(u32, String, PhysicalRect)> {
         let regions = self.mesh_regions(engine);
-        let presses = &self.state.mesh_press;
+        let presses = &self.state.pointer_grabs;
         let r = crate::state::mesh_frames::motion_target(&regions, presses, MeshSide::Local, x, y)?;
         let ms = engine.find_surface_by_id(r.id)?.mesh()?;
         Some((r.id, ms.plugin_id.clone(), r.rect))
@@ -122,7 +122,7 @@ impl MainView {
         let modifiers = self.mesh_modifiers();
         let window = MeshButtonWindow {
             regions: &regions,
-            presses: &mut self.state.mesh_press,
+            presses: &mut self.state.pointer_grabs,
             local: &mut self.egui_mesh,
             attach: &mut self.attach_mesh_input,
             left_mouse_down: &mut self.left_mouse_down,
@@ -196,7 +196,7 @@ impl MainView {
             side: MeshSide::Local,
         };
         let at = self.mesh_local_point(rect, x, y);
-        let event = pointer_moved_event(&mut self.state.mesh_press, press, at);
+        let event = pointer_moved_event(&mut self.state.pointer_grabs, press, at);
         self.egui_mesh
             .entry(surface_id)
             .or_default()
@@ -541,7 +541,7 @@ pub(super) enum MeshPass {
 /// 창 버튼 사건 하나에 mesh 판정·전달이 쓰는 창 상태. MainView와 시험이 같은 [`route_mesh_button`]을 거친다.
 pub(super) struct MeshButtonWindow<'a> {
     pub(super) regions: &'a [crate::state::mesh_frames::MeshFrameRegion],
-    pub(super) presses: &'a mut crate::state::mesh_frames::MeshPresses,
+    pub(super) presses: &'a mut crate::state::pointer_grabs::PointerGrabs,
     pub(super) local: &'a mut std::collections::HashMap<u32, MeshForwardState>,
     pub(super) attach:
         &'a mut std::collections::HashMap<u32, super::attach_mesh_input::AttachMeshForwardState>,
@@ -613,7 +613,7 @@ pub(super) fn route_mesh_button(
 /// 누른 채인 leaf로 가는 포인터 이동 사건. 보낸 논리 좌표 `at`을 누름 기록에 남겨 창 밖 뗌이 같은 좌표로 간다.
 /// 로컬·attach 이동 전달이 함께 쓴다.
 pub(super) fn pointer_moved_event(
-    presses: &mut crate::state::mesh_frames::MeshPresses,
+    presses: &mut crate::state::pointer_grabs::PointerGrabs,
     press: MeshPress,
     (x, y): (f32, f32),
 ) -> RawInputEventWire {

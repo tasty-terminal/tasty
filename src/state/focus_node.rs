@@ -239,7 +239,7 @@ impl super::MainViewState {
 
     /// 누름 하나의 스냅샷을 남기고 그 누름이 정하는 포커스 위치로 옮긴다. 창의 누름(winit), debug 주입, 그리고
     /// 스냅샷 없이 egui 프레임에 들어온 누름이 모두 이 함수를 부른다. 같은 이벤트 묶음에서 누름 뒤에 오는 키는
-    /// 옮긴 포커스 위치를 따른다. 포인터 대상(`popup_pointer_target`)이 팝업이면 그 팝업, 아니면(surface·창 크롬)
+    /// 옮긴 포커스 위치를 따른다. 포인터 대상 층(`pointer_layer`)이 팝업 노드면 그 팝업, 아니면(surface·배너·창 크롬)
     /// 포커스 위치는 팝업이 아니게 된다.
     pub(crate) fn take_press_snapshot(
         &mut self,
@@ -248,15 +248,39 @@ impl super::MainViewState {
         button: egui::PointerButton,
     ) -> PressSnapshot {
         let snapshot = PressSnapshot::take(self, core, pos, button);
-        let target = match self.popup_pointer_target(pos) {
-            Some(target) => match self.node_of_z(target.z_seq) {
+        let target = match self.pointer_layer(Some(pos), false, false) {
+            super::popup_pointer::PointerLayer::Popup(target) => match self.node_of_z(target.z_seq)
+            {
                 Some(node) => PressTarget::Popup(node),
                 None => PressTarget::Unresolved,
             },
-            None => PressTarget::Body(None),
+            _ => PressTarget::Body(None),
         };
         self.apply_press_target(core, target);
         snapshot
+    }
+
+    /// 창 누름 하나의 기록만 찍는다(누름 직전 포커스·버튼·좌표). 포커스는 그 누름의 버블(`input::tree::pointer`)이
+    /// 효과로 한 번 옮기고, 버블 뒤 `settle_window_press`가 정리한다. 스냅샷 없이 egui 프레임에 들어온 누름과 주입
+    /// 누름은 `take_press_snapshot`을 그대로 쓴다.
+    pub(crate) fn record_press_snapshot(
+        &self,
+        core: &CoreState,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+    ) -> PressSnapshot {
+        PressSnapshot::take(self, core, pos, button)
+    }
+
+    /// 창 누름의 버블 뒤 정리. 팝업 포커스·surface 선택은 버블 효과가 이미 옮겼다. hit이 팝업이 아니면 팝업 포커스를
+    /// 놓는다(`take_press_snapshot`의 본문 누름과 같다). 어느 쪽이든 말풍선 키보드 포커스를 끄고 정규화한다.
+    pub(crate) fn settle_window_press(&mut self, core: &CoreState, popup_hit: bool) -> bool {
+        let target = if popup_hit {
+            PressTarget::Unresolved
+        } else {
+            PressTarget::Body(None)
+        };
+        self.apply_press_target(core, target)
     }
 
     /// native 페이지 본문 누름 하나의 포커스 전이. 창 누름(`take_press_snapshot`)과 같은 전이(`apply_press_target`)를
@@ -663,7 +687,7 @@ impl super::MainViewState {
     }
 
     /// 순번 하나의 팝업 노드. host·plugin 이 같은 전역 순번을 쓴다.
-    fn node_of_z(&self, z: u64) -> Option<PopupNode> {
+    pub(super) fn node_of_z(&self, z: u64) -> Option<PopupNode> {
         if let Some(p) = self.popups.open_with_z(z) {
             return Some(PopupNode::Host(p));
         }

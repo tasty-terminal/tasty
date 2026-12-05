@@ -92,26 +92,7 @@ impl RequestContext {
         terminal_rect: PhysicalRect,
         scale_factor: f32,
     ) -> Option<DividerInfo> {
-        let ws = self.active_workspace(engine);
-        let focused_id = self.navigation.pane_id(ws).unwrap_or(0);
-        let pane_rects = self.pane_rects(engine, ws, terminal_rect, scale_factor);
-
-        let pane_rect = pane_rects.into_iter().find(|(id, _)| *id == focused_id);
-        let pane_rect = match pane_rect {
-            Some((_, r)) => r,
-            None => return None,
-        };
-
-        let pane = ws.pane_layout().find_pane(focused_id)?;
-        let tab_bar_h = self.tab_bar_height;
-        let content_rect = PhysicalRect {
-            x: pane_rect.x,
-            y: pane_rect.y + tab_bar_h,
-            width: pane_rect.width,
-            height: (pane_rect.height - tab_bar_h).max(PhysicalPx(1.0)),
-        };
-
-        let tab = pane.tabs.get(self.navigation.tab_index(pane))?;
+        let (tab, content_rect) = self.focused_tab_content(engine, terminal_rect, scale_factor)?;
         self.layout_previews.find_divider(
             engine,
             super::layout_preview::LayoutTarget::Tab(tab.id),
@@ -120,6 +101,74 @@ impl RequestContext {
             content_rect,
             scale_factor,
         )
+    }
+
+    /// 선택 pane의 보이는 탭과 그 탭의 내용 사각형(탭 바 아래). surface 분할선은 이 사각형 안에 있다.
+    #[cfg(feature = "gui")]
+    fn focused_tab_content<'a>(
+        &self,
+        engine: &'a CoreState,
+        terminal_rect: PhysicalRect,
+        scale_factor: f32,
+    ) -> Option<(&'a crate::model::Tab, PhysicalRect)> {
+        let ws = self.active_workspace(engine);
+        let focused_id = self.navigation.pane_id(ws).unwrap_or(0);
+        let (_, pane_rect) = self
+            .pane_rects(engine, ws, terminal_rect, scale_factor)
+            .into_iter()
+            .find(|(id, _)| *id == focused_id)?;
+        let pane = ws.pane_layout().find_pane(focused_id)?;
+        let tab_bar_h = self.tab_bar_height;
+        let content_rect = PhysicalRect {
+            x: pane_rect.x,
+            y: pane_rect.y + tab_bar_h,
+            width: pane_rect.width,
+            height: (pane_rect.height - tab_bar_h).max(PhysicalPx(1.0)),
+        };
+        let tab = pane.tabs.get(self.navigation.tab_index(pane))?;
+        Some((tab, content_rect))
+    }
+
+    /// 분할선 hit 띠의 분할 노드 키(§2.3 hit의 분할선 몫). pane 분할선을 먼저 본다(`begin_divider_drag_at`과 같은
+    /// 순서). 키는 그 띠를 낸 분할 노드 자신의 것이다(활성 workspace의 pane 트리, 선택 pane이 그리는 탭의 surface
+    /// 트리). 활성 workspace가 없으면 `None`이다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn divider_node_at(
+        &self,
+        engine: &CoreState,
+        x: f32,
+        y: f32,
+        terminal_rect: PhysicalRect,
+        scale_factor: f32,
+    ) -> Option<tasty_model::NodeKey> {
+        use super::layout_preview::LayoutTarget;
+        let ws = engine.workspace_at(self.active_workspace_index(engine))?;
+        if let Some(info) = self.find_pane_divider_at(engine, x, y, terminal_rect, scale_factor) {
+            return self
+                .layout_previews
+                .divider_split(
+                    engine,
+                    LayoutTarget::Workspace(ws.id),
+                    ws.pane_layout(),
+                    info,
+                    terminal_rect,
+                    scale_factor,
+                )?
+                .split_key();
+        }
+        let info = self.find_surface_divider_at(engine, x, y, terminal_rect, scale_factor)?;
+        let (tab, content_rect) = self.focused_tab_content(engine, terminal_rect, scale_factor)?;
+        self.layout_previews
+            .divider_split(
+                engine,
+                LayoutTarget::Tab(tab.id),
+                tab.layout(),
+                info,
+                content_rect,
+                scale_factor,
+            )?
+            .split_node()
+            .map(tasty_model::SplitNode::id)
     }
 
     #[cfg(feature = "gui")]

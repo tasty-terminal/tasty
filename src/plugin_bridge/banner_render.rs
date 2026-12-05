@@ -83,7 +83,7 @@ pub fn draw_plugin_banners(
             ctx,
             content_rect,
             pointer_pos,
-            &|p| state.popup_owns_point(p),
+            &|p| state.pointer_layer(Some(p), false, false).is_popup(),
             &mut route,
         );
 
@@ -148,7 +148,8 @@ pub fn draw_plugin_banners(
             .banner_mesh_frame(slot.instance_id)
             .and_then(|f| f.banner_body_cut.as_ref());
         // 툴팁도 포인터 대상이 배너일 때만 띄운다.
-        let tip_pointer = pointer_pos.filter(|p| !state.popup_owns_point(*p));
+        let tip_pointer =
+            pointer_pos.filter(|p| !state.pointer_layer(Some(*p), false, false).is_popup());
         show_body_cut_tooltip(ctx, slot, cut, tip_pointer);
     }
 }

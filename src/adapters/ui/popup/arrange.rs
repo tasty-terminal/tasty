@@ -113,7 +113,7 @@ impl PopupManager {
     }
 
     /// 포커스를 받지 않는 보이는 팝업이 이 논리 위치를 덮는지. 직전 프레임에 그린 자리로 판정한다.
-    /// 멈춘 창은 이 팝업(복원 안내)에만 포인터를 준다. 평소 포인터 대상은 `MainViewState::popup_owns_point`가 정한다.
+    /// 멈춘 창은 이 팝업(복원 안내)에만 포인터를 준다. 평소 포인터 대상은 `MainViewState::pointer_layer`가 정한다.
     pub fn quiet_popup_covers(&self, pos: egui::Pos2) -> bool {
         self.popups.iter().any(|p| {
             p.open && p.scope_visible && !p.arrange.takes_focus && p.popup_rect().contains(pos)

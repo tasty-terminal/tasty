@@ -296,9 +296,9 @@ click-to-activate press 가드, OS 가장자리 리사이즈 양보, 링크 hove
 
 **1. 마우스 트래킹 앱은 release 보고를 못 받는다.** 트래킹 모드(1002/1003) 앱 위에서 버튼을
 누른 채 무대에 진입하면, 그 앱은 press 만 받고 release 를 영영 못 받는다 — 보고 경로가
-`mouse_overlay_open()` 뒤에 있기 때문이다. **호스트 쪽 상태는 안전하다**: 물리적 release 의
-`pop_report_button` 은 `handle_mouse_input` **맨 앞**(모든 게이트보다 앞)에 있어 무대 중에도
-`report_buttons_down` 이 정상적으로 비고, 무대를 나온 뒤 hover 가 드래그로 오인되지 않는다.
+`mouse_overlay_open()` 뒤에 있기 때문이다. **호스트 쪽 상태는 안전하다**: 물리적 release 는
+`handle_mouse_input` 의 무대·메뉴 게이트보다 앞에서 창의 포인터 잡기 표(`PointerGrabs`)에서 그 버튼의
+기록을 지우므로 무대 중에도 보고 대상이 정상적으로 비고, 무대를 나온 뒤 hover 가 드래그로 오인되지 않는다.
 남는 것은 앱 쪽 인식뿐이다.
 
 무대 고유 문제가 아니다 — settings 모달이 드래그 중에 열려도 같은 일이 생긴다

@@ -193,7 +193,7 @@ fn the_window_pointer_moves_go_through_the_recording_event() {
         let src = read(file);
         let body = squeeze(&fn_body(&src, name).expect(name));
         assert!(
-            body.matches("pointer_moved_event(&mutself.state.mesh_press,press,at)")
+            body.matches("pointer_moved_event(&mutself.state.pointer_grabs,press,at)")
                 .count()
                 == 1
                 && !body.contains("PointerMoved"),

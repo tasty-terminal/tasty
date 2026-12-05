@@ -12,7 +12,8 @@ use super::{
     route_mesh_button,
 };
 use crate::model::{PhysicalPx, PhysicalRect};
-use crate::state::mesh_frames::{MeshFrameRegion, MeshPress, MeshPresses, MeshSide};
+use crate::state::mesh_frames::{MeshFrameRegion, MeshPress, MeshSide};
+use crate::state::pointer_grabs::PointerGrabs;
 use crate::view::main::attach_mesh_input::AttachMeshForwardState;
 
 /// `id` leaf. 세로 `y`부터 높이 50, 너비 100(물리 px).
@@ -32,7 +33,7 @@ pub(super) fn region(id: u32, y: f32, side: MeshSide) -> MeshFrameRegion {
 /// 창이 mesh 전달에 쓰는 상태.
 #[derive(Default)]
 pub(super) struct Window {
-    pub(super) presses: MeshPresses,
+    pub(super) presses: PointerGrabs,
     pub(super) local: HashMap<u32, MeshForwardState>,
     pub(super) attach: HashMap<u32, AttachMeshForwardState>,
     pub(super) left_mouse_down: bool,
@@ -155,7 +156,7 @@ fn a_recorded_release_lands_in_the_pressed_leafs_queue() {
                 "{side:?} dragging={dragging} above={above}"
             );
             assert!(w.events(MeshSide::Local, 3).is_empty());
-            assert_eq!(w.presses, MeshPresses::default(), "record cleared");
+            assert_eq!(w.presses, PointerGrabs::default(), "record cleared");
         }
     }
 }
@@ -252,7 +253,11 @@ fn a_release_without_a_cursor_reaches_the_pressed_leaf_at_its_last_point() {
                 Seen::Gone,
             ]);
             assert_eq!(w.events(side, 1), expected, "{side:?} moved={moved:?}");
-            assert_eq!(w.presses, MeshPresses::default(), "{side:?} record cleared");
+            assert_eq!(
+                w.presses,
+                PointerGrabs::default(),
+                "{side:?} record cleared"
+            );
         }
     }
 }
@@ -272,7 +277,11 @@ fn a_release_of_a_vanished_leaf_is_consumed() {
             "{side:?} the release is taken"
         );
         assert!(w.events(side, 3).is_empty(), "{side:?} B gets no release");
-        assert_eq!(w.presses, MeshPresses::default(), "{side:?} record cleared");
+        assert_eq!(
+            w.presses,
+            PointerGrabs::default(),
+            "{side:?} record cleared"
+        );
         assert!(
             !w.left_mouse_down,
             "{side:?} a mesh left release ends the window press"

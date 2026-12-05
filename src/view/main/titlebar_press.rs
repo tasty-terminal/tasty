@@ -4,24 +4,20 @@
 
 use super::MainView;
 use crate::model::{PhysicalPx, PhysicalRect};
+use crate::state::popup_pointer::PointerLayer;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton};
 
 impl MainView {
-    /// 누름을 위(egui·타이틀바·팝업·배너)에 남길 포인터 대상인지(`button_stays_above` 의 `over_above`).
-    pub(super) fn press_over_above(
+    /// 이 버튼 사건의 대상 층(누름 버블의 창 층 표지 `PointerFacts::over_window`가 읽는다). 사건 층(`layer`)이 아래 내용이어도 직전 패스에 그린
+    /// 타이틀바 위의 좌버튼 누름이면 egui 크롬이다.
+    pub(super) fn press_layer(
         &self,
         button: MouseButton,
         state: ElementState,
-        egui_consumed: bool,
-    ) -> bool {
-        let on_titlebar = self.left_press_on_titlebar(button, state);
-        over_above(
-            egui_consumed,
-            on_titlebar,
-            self.pointer_on_popup(),
-            self.state.banner_hovered,
-        )
+        layer: PointerLayer,
+    ) -> PointerLayer {
+        layer.or_chrome(self.left_press_on_titlebar(button, state))
     }
 
     /// 이 버튼 사건이 직전 패스에 그린 타이틀바 위의 좌버튼 누름인지. 지금 포인터 좌표(물리)로 본다.
@@ -34,16 +30,6 @@ impl MainView {
             || self.base.winit.inner_size(),
         )
     }
-}
-
-/// 위 대상 판정. egui 판정이 직전 패스 위치라 놓치는 타이틀바 누름을 `on_titlebar` 가 더한다.
-fn over_above(
-    egui_consumed: bool,
-    on_titlebar: bool,
-    on_popup: bool,
-    banner_hovered: bool,
-) -> bool {
-    egui_consumed || on_titlebar || on_popup || banner_hovered
 }
 
 /// 배율이 바뀌면 저장된 타이틀바 영역(옛 배율의 물리 좌표)을 버린다. 다음 패스가 새 배율로 다시 적을 때까지는
@@ -88,7 +74,7 @@ fn press_on_titlebar(
 /// 직전 패스에 그린 타이틀바 위 좌버튼 누름을 사건 좌표로 가리는 판정을 확인한다.
 #[cfg(test)]
 mod titlebar_press_tests {
-    use super::{over_above, press_on_titlebar, titlebar_rect_after_rescale};
+    use super::{press_on_titlebar, titlebar_rect_after_rescale};
     use crate::model::{PhysicalPx, PhysicalRect};
     use std::cell::Cell;
     use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -208,11 +194,18 @@ mod titlebar_press_tests {
     /// 클릭으로 내려가 셸에 방향키가 간다.
     #[test]
     fn a_titlebar_press_alone_keeps_the_press_above() {
-        assert!(over_above(false, true, false, false));
-        assert!(!over_above(false, false, false, false));
-        assert!(over_above(true, false, false, false));
-        assert!(over_above(false, false, true, false));
-        assert!(over_above(false, false, false, true));
+        use crate::state::popup_pointer::PointerLayer;
+        assert!(!PointerLayer::Content.or_chrome(true).is_content());
+        assert!(PointerLayer::Content.or_chrome(false).is_content());
+        // 위 층은 타이틀바 판정과 관계없이 그대로다.
+        assert!(matches!(
+            PointerLayer::Banner.or_chrome(true),
+            PointerLayer::Banner
+        ));
+        assert!(matches!(
+            PointerLayer::Modal.or_chrome(false),
+            PointerLayer::Modal
+        ));
     }
 
     /// Given 배율 2 에서 그린 타이틀바(물리 72px), When 배율이 1 로 내려간 뒤 첫 패스 전에 작업 영역 첫 줄(y=40)을

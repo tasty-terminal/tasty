@@ -50,6 +50,8 @@ mod layout_sweep_tests;
 #[cfg(feature = "gui")]
 pub(crate) mod mesh_frames;
 pub mod mouse;
+#[cfg(feature = "gui")]
+pub(crate) mod pointer_grabs;
 #[cfg(all(test, feature = "gui"))]
 mod popup_close_tests;
 #[cfg(feature = "gui")]
@@ -57,7 +59,7 @@ mod popup_key_owner;
 #[cfg(all(test, feature = "gui"))]
 mod popup_ownership_tests;
 #[cfg(feature = "gui")]
-mod popup_pointer;
+pub(crate) mod popup_pointer;
 #[cfg(feature = "gui")]
 pub(crate) mod preset_catalog;
 #[cfg(feature = "gui")]
@@ -465,7 +467,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             key_focus_exits: Default::default(),
             #[cfg(feature = "gui")]
-            mesh_press: Default::default(),
+            pointer_grabs: Default::default(),
             #[cfg(feature = "gui")]
             html_address: Default::default(),
             pending_intents: Vec::new(),

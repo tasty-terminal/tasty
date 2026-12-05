@@ -202,6 +202,20 @@ impl KeyPath {
         })
     }
 
+    /// The window node alone, for a pointer event whose hit is the window (a modal, or no layout node).
+    pub(super) fn window(state: &MainViewState, core: &CoreState) -> Self {
+        let positions = vec![Position::Window(state.window_key.get()), Position::Engine];
+        let levels = positions
+            .iter()
+            .filter_map(Position::level)
+            .fold(PathLevels::engine_only(), PathLevels::with);
+        Self {
+            positions,
+            levels,
+            layout_index: core.tree_snapshot(),
+        }
+    }
+
     pub(crate) fn owner_at(&self, level: KeyLevel) -> Option<(NodeKey, PopupScope)> {
         let position = self.positions.iter().find(|p| p.level() == Some(level))?;
         Some((position.key()?, position.scope()?))

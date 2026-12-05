@@ -6,6 +6,7 @@ use crate::model::PhysicalRect;
 use crate::runtime::engine_read::EngineRead;
 
 use super::MainViewState;
+use super::pointer_grabs::{Grab, PointerGrabs};
 
 /// 프레임을 그리는 쪽. 로컬 plugin이 그리는 surface와 attach로 받은 원격 surface다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,59 +44,6 @@ pub(crate) struct MeshPress {
     pub(crate) side: MeshSide,
 }
 
-/// 버튼마다 누른 mesh leaf. 한 버튼을 누른 채 다른 버튼을 다른 leaf에서 눌러도 각 뗌은 그 버튼을 누른
-/// leaf로 간다. 누른 leaf마다 좌표를 실어 마지막으로 보낸 사건(이동·누름·뗌)의 논리 좌표도 둔다. 포인터가 창
-/// 밖으로 나가 좌표가 없을 때 온 뗌을 그 좌표 그대로 보낸다. 창 원점·배율이 그 사이 바뀌어도 plugin이 받은 좌표와
-/// 같다.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct MeshPresses {
-    held: Vec<(winit::event::MouseButton, MeshPress)>,
-    sent: Vec<(MeshPress, (f32, f32))>,
-}
-
-impl MeshPresses {
-    /// 마지막으로 누른 채인 leaf(로컬·attach 가리지 않는다). 누른 동안의 포인터 이동·휠이 이 leaf로 간다.
-    pub(crate) fn last(&self) -> Option<MeshPress> {
-        self.held.last().map(|(_, p)| *p)
-    }
-
-    /// `button`을 누른 leaf.
-    pub(crate) fn of(&self, button: winit::event::MouseButton) -> Option<MeshPress> {
-        self.held
-            .iter()
-            .find(|(b, _)| *b == button)
-            .map(|(_, p)| *p)
-    }
-
-    /// `button`을 `press` leaf에서 눌렀다.
-    fn record(&mut self, button: winit::event::MouseButton, press: MeshPress) {
-        self.held.push((button, press));
-    }
-
-    /// 누른 채인 `press` leaf에 논리 좌표 `at`을 실은 사건을 보냈다. 누른 leaf가 아니면 아무것도 하지 않는다.
-    pub(crate) fn sent(&mut self, press: MeshPress, at: (f32, f32)) {
-        if !self.held.iter().any(|(_, p)| *p == press) {
-            return;
-        }
-        self.sent.retain(|(p, _)| *p != press);
-        self.sent.push((press, at));
-    }
-
-    /// `press` leaf에 마지막으로 보낸 논리 좌표.
-    fn sent_at(&self, press: MeshPress) -> Option<(f32, f32)> {
-        self.sent
-            .iter()
-            .find(|(p, _)| *p == press)
-            .map(|(_, at)| *at)
-    }
-
-    fn forget(&mut self, button: winit::event::MouseButton) {
-        self.held.retain(|(b, _)| *b != button);
-        let held = &self.held;
-        self.sent.retain(|(p, _)| held.iter().any(|(_, h)| h == p));
-    }
-}
-
 /// 포인터 사건의 `side` 대상. 그 쪽에서 버튼을 누른 채면 누른 leaf다(포인터가 띠 행이나 leaf 밖이어도).
 /// 아니면 포인터 아래 영역이다.
 pub(crate) fn pointer_target(
@@ -130,12 +78,12 @@ pub(crate) fn wire_button(button: winit::event::MouseButton) -> bool {
 /// 로컬과 attach가 같은 판정을 쓴다.
 pub(crate) fn motion_target(
     regions: &[MeshFrameRegion],
-    presses: &MeshPresses,
+    presses: &PointerGrabs,
     side: MeshSide,
     x: f32,
     y: f32,
 ) -> Option<MeshFrameRegion> {
-    match presses.last() {
+    match presses.last_mesh() {
         Some(p) if p.side != side => None,
         last => pointer_target(regions, last, side, x, y),
     }
@@ -146,13 +94,13 @@ pub(crate) fn motion_target(
 /// 지난 기억을 지운다. 로컬과 attach가 같은 판정을 쓴다.
 pub(crate) fn button_target(
     regions: &[MeshFrameRegion],
-    presses: &mut MeshPresses,
+    presses: &mut PointerGrabs,
     side: MeshSide,
     button: winit::event::MouseButton,
     (x, y): (f32, f32),
     pressed: bool,
 ) -> Option<MeshFrameRegion> {
-    let recorded = presses.of(button);
+    let recorded = presses.mesh_of(button);
     if pressed {
         let hit = pointer_target(regions, None, side, x, y);
         if !wire_button(button) {
@@ -163,7 +111,7 @@ pub(crate) fn button_target(
             presses.forget(button);
         }
         if let Some(r) = hit {
-            presses.record(button, MeshPress { id: r.id, side });
+            presses.press(button, Grab::Mesh(MeshPress { id: r.id, side }));
         }
         return hit;
     }
@@ -208,7 +156,7 @@ pub(crate) enum MeshButtonRoute {
 /// `Below` 단계는 좌표가 있을 때 로컬, 그다음 attach 순서로 [`button_target`]을 쓴다.
 pub(crate) fn mesh_button_target(
     regions: &[MeshFrameRegion],
-    presses: &mut MeshPresses,
+    presses: &mut PointerGrabs,
     stage: MeshButtonStage,
     button: winit::event::MouseButton,
     at: Option<(f32, f32)>,
@@ -216,7 +164,7 @@ pub(crate) fn mesh_button_target(
 ) -> MeshButtonRoute {
     match stage {
         MeshButtonStage::Recorded => {
-            let Some(p) = presses.of(button).filter(|_| !pressed) else {
+            let Some(p) = presses.mesh_of(button).filter(|_| !pressed) else {
                 return MeshButtonRoute::Pass;
             };
             let last = presses.sent_at(p);
@@ -328,7 +276,7 @@ mod tests {
             region(1, 10.0, MeshSide::Local),
             region(2, 70.0, MeshSide::Attach),
         ];
-        let mut presses = MeshPresses::default();
+        let mut presses = PointerGrabs::default();
         let down = button_target(
             &regions,
             &mut presses,
@@ -338,7 +286,7 @@ mod tests {
             true,
         );
         assert_eq!(down.map(|r| r.id), Some(1));
-        assert_eq!(presses.last(), Some(pressed(1, MeshSide::Local)));
+        assert_eq!(presses.last_mesh(), Some(pressed(1, MeshSide::Local)));
         assert_eq!(
             motion_target(&regions, &presses, MeshSide::Local, 5.0, 9.0).map(|r| r.id),
             Some(1),
@@ -353,7 +301,7 @@ mod tests {
             false,
         );
         assert_eq!(up.map(|r| r.id), Some(1));
-        assert_eq!(presses, MeshPresses::default());
+        assert_eq!(presses, PointerGrabs::default());
         let later = button_target(
             &regions,
             &mut presses,
@@ -375,7 +323,7 @@ mod tests {
             region(1, 10.0, MeshSide::Local),
             region(2, 70.0, MeshSide::Attach),
         ];
-        let mut presses = MeshPresses::default();
+        let mut presses = PointerGrabs::default();
         let local_down = button_target(
             &regions,
             &mut presses,
@@ -412,7 +360,7 @@ mod tests {
             false,
         );
         assert_eq!(up.map(|r| r.id), Some(2));
-        assert_eq!(presses, MeshPresses::default());
+        assert_eq!(presses, PointerGrabs::default());
     }
 
     /// 한 쪽에서 A를 왼쪽으로 누른 채 B를 오른쪽으로 누르고 B 위에서 왼쪽을 떼면 왼쪽 뗌은 A로, 오른쪽
@@ -421,17 +369,21 @@ mod tests {
     fn each_release_goes_to_the_leaf_its_button_pressed() {
         for side in [MeshSide::Local, MeshSide::Attach] {
             let regions = [region(1, 10.0, side), region(3, 70.0, side)];
-            let mut presses = MeshPresses::default();
+            let mut presses = PointerGrabs::default();
             let a = button_target(&regions, &mut presses, side, Left, (5.0, 20.0), true);
             assert_eq!(a.map(|r| r.id), Some(1), "{side:?}");
             let b = button_target(&regions, &mut presses, side, Right, (5.0, 80.0), true);
             assert_eq!(b.map(|r| r.id), Some(3), "{side:?}");
-            assert_eq!(presses.last(), Some(pressed(3, side)), "{side:?} moves");
+            assert_eq!(
+                presses.last_mesh(),
+                Some(pressed(3, side)),
+                "{side:?} moves"
+            );
             let left_up = button_target(&regions, &mut presses, side, Left, (5.0, 80.0), false);
             assert_eq!(left_up.map(|r| r.id), Some(1), "{side:?} left release");
             let right_up = button_target(&regions, &mut presses, side, Right, (5.0, 20.0), false);
             assert_eq!(right_up.map(|r| r.id), Some(3), "{side:?} right release");
-            assert_eq!(presses, MeshPresses::default(), "{side:?}");
+            assert_eq!(presses, PointerGrabs::default(), "{side:?}");
         }
     }
 
@@ -444,7 +396,7 @@ mod tests {
             (MeshSide::Attach, MeshSide::Local),
         ] {
             let regions = [region(1, 10.0, first), region(3, 70.0, second)];
-            let mut presses = MeshPresses::default();
+            let mut presses = PointerGrabs::default();
             let a = button_target(&regions, &mut presses, first, Left, (5.0, 20.0), true);
             assert_eq!(a.map(|r| r.id), Some(1));
             let b = button_target(&regions, &mut presses, second, Right, (5.0, 80.0), true);
@@ -475,7 +427,7 @@ mod tests {
     /// `Below` 단계로 간다. 분할선 누름은 mesh 판정 없이 드래그를 시작한다(`dragging`).
     fn window_button(
         regions: &[MeshFrameRegion],
-        presses: &mut MeshPresses,
+        presses: &mut PointerGrabs,
         button: winit::event::MouseButton,
         at: (f32, f32),
         (pressed, dragging, above): (bool, bool, bool),
@@ -510,7 +462,7 @@ mod tests {
         for side in [MeshSide::Local, MeshSide::Attach] {
             for (dragging, above) in [(true, false), (false, true), (true, true)] {
                 let regions = [region(1, 10.0, side), region(3, 70.0, MeshSide::Local)];
-                let mut presses = MeshPresses::default();
+                let mut presses = PointerGrabs::default();
                 let flags = (true, false, false);
                 let down = window_button(&regions, &mut presses, Right, (5.0, 20.0), flags);
                 assert_eq!(down.map(|r| r.id), Some(1), "{side:?}");
@@ -521,7 +473,7 @@ mod tests {
                     Some((1, side)),
                     "{side:?} dragging={dragging} above={above}"
                 );
-                assert_eq!(presses, MeshPresses::default(), "{side:?} record cleared");
+                assert_eq!(presses, PointerGrabs::default(), "{side:?} record cleared");
             }
         }
     }
@@ -533,7 +485,7 @@ mod tests {
             region(1, 10.0, MeshSide::Local),
             region(3, 70.0, MeshSide::Attach),
         ];
-        let mut presses = MeshPresses::default();
+        let mut presses = PointerGrabs::default();
         let drag = (true, true, false);
         let local = window_button(&regions, &mut presses, Right, (5.0, 20.0), drag);
         assert!(local.is_none());
@@ -551,8 +503,8 @@ mod tests {
             region(1, 10.0, MeshSide::Local),
             region(3, 70.0, MeshSide::Local),
         ];
-        let mut presses = MeshPresses::default();
-        presses.record(Left, pressed(1, MeshSide::Local));
+        let mut presses = PointerGrabs::default();
+        presses.press(Left, Grab::Mesh(pressed(1, MeshSide::Local)));
         let down = button_target(
             &regions,
             &mut presses,
@@ -562,7 +514,10 @@ mod tests {
             true,
         );
         assert_eq!(down.map(|r| r.id), Some(3));
-        assert_eq!(presses.held, vec![(Left, pressed(3, MeshSide::Local))]);
+        assert_eq!(
+            presses.of(Left),
+            Some(Grab::Mesh(pressed(3, MeshSide::Local)))
+        );
         let miss = button_target(
             &regions,
             &mut presses,
@@ -572,6 +527,6 @@ mod tests {
             true,
         );
         assert!(miss.is_none());
-        assert_eq!(presses, MeshPresses::default());
+        assert_eq!(presses, PointerGrabs::default());
     }
 }

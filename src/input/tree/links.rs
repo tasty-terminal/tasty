@@ -1,7 +1,7 @@
 //! A common ancestor can start a new event only through a registered link.
+use super::dispatch::InputEvent;
 use super::path::{KeyPath, Position};
 use crate::adapters::ui::input::key_level::KeyLevel;
-use crate::adapters::ui::input::key_route::RouteKey;
 use tasty_model::NodeKey;
 
 pub(super) struct LinkTarget(NodeKey);
@@ -36,7 +36,7 @@ pub(super) struct Link<'a> {
     name: &'static str,
     why: &'static str,
     at: KeyLevel,
-    event: fn(RouteKey) -> bool,
+    event: fn(InputEvent) -> bool,
     pick: &'a Picker<'a>,
 }
 
@@ -45,7 +45,7 @@ pub(super) static LINKS: &[Link<'static>] = &[];
 #[derive(Clone, Copy)]
 pub(super) struct Registered<'a> {
     pub(super) table: &'a [Link<'a>],
-    pub(super) key: RouteKey,
+    pub(super) event: InputEvent,
 }
 
 impl Registered<'_> {
@@ -63,7 +63,7 @@ impl Registered<'_> {
         };
         self.table
             .iter()
-            .filter(|link| link.at == level && (link.event)(self.key))
+            .filter(|link| link.at == level && (link.event)(self.event))
             .find_map(|link| {
                 let target = (link.pick)(start, &view)?;
                 if ancestors_above.clone().any(|key| key == target) || !view.contains(target) {
@@ -81,7 +81,7 @@ pub(super) fn test_link<'a>(at: KeyLevel, pick: &'a Picker<'a>) -> Link<'a> {
         name: "follow-test",
         why: "Exercise settlement and recursion suppression",
         at,
-        event: RouteKey::bare_escape,
+        event: |event| matches!(event, InputEvent::Key(key) if key.bare_escape()),
         pick,
     }
 }

@@ -18,7 +18,7 @@ z-order 최상위부터 hit-test 한다. 좌표가 어떤 레이어 영역 안�
 |------|--------|------|------|
 | **0** | **전체화면 무대** | `state.fullscreen_stage_active()` | 활성이면 **1~7 전부를 좌표 판정 없이 무조건 차단**(아래) |
 | 1 | 모달/오버레이 | `overlay_open` | 열려 있으면 터미널 입력 차단 |
-| 2 | Popup | `MainView::pointer_on_popup()` = 직전 프레임에 놓인 팝업 노드 중 그 좌표의 맨 위 대상(`MainViewState::popup_pointer_target`·`popup_owns_point`: host 상자·범위로 자른 접힌 버튼·자식 드롭다운 오버레이, plugin 상자, 덮는 팝업의 덮는 사각형을 host·plugin 합친 z 순서로 본다) | 팝업 노드 위면 소비(터미널 무시). 누름도 이 판정으로 순서 2c·3 보다 먼저 가린다 |
+| 2 | Popup | `MainViewState::pointer_layer` 가 `PointerLayer::Popup` = 직전 프레임에 놓인 팝업 노드 중 그 좌표의 맨 위 대상(`MainViewState::popup_pointer_target`: host 상자·범위로 자른 접힌 버튼·자식 드롭다운 오버레이, plugin 상자, 덮는 팝업의 덮는 사각형을 host·plugin 합친 z 순서로 본다) | 팝업 노드 위면 소비(터미널 무시). 누름도 이 판정으로 순서 2c·3 보다 먼저 가린다 |
 | 2b | 포커스를 받지 않는 팝업(Modifier-hint·복원 안내) | 순서 2 와 같다 | 창 팝업 인스턴스라 Popup 과 같은 판정이다. 드래그/그립 크기 조절/X·안내 버튼 클릭이 하위 surface 포커스로 새지 않는다 |
 | 2c | **Divider press** (좌클릭 press) | `!egui_consumed && !banner_hovered` 이고 `find_*_divider_at` | 포커스를 바꾸지 않고 드래그 시작 — 비활성 surface 쪽 hit 띠도 첫 press 부터(아래 참고) |
 | 3 | **비활성 surface 전환** (좌클릭 press) | `surface_id_at_position != focused` | 첫 클릭은 surface 전환이 소비 — 그 위 배너/egui 위젯과 무관(아래 참고) |
@@ -27,7 +27,7 @@ z-order 최상위부터 hit-test 한다. 좌표가 어떤 레이어 영역 안�
 | 6 | Divider | `find_*_divider_at`(threshold) | 분할 경계 안이면 소비(드래그 시작) |
 | 7 | Terminal/Surface | — | 최하위, 콘텐츠가 처리 |
 
-`handle_cursor_moved` / `handle_mouse_input` / `handle_mouse_wheel` 이 모두 같은 가드(`egui_consumed || overlay_open || pointer_on_popup() || state.banner_hovered`)로 상위 레이어를 먼저 거른 뒤 divider → terminal 로 내려간다. `handle_mouse_input` 은 여기에 타이틀바 좌클릭 press 판정을 더한다. 배너는 **자기 영역의 마우스를 소비**(뒤로 전파 X)하는 focus-less 오버레이라 popup 과 같은 precedence 에서 차단한다(Toast 는 입력을 통과시키므로 이 가드에 없다 — [banner 시스템](../design/systems/banner.md)).
+`handle_cursor_moved` / `handle_mouse_input` / `handle_mouse_wheel` 이 모두 같은 층 판정 하나(`MainViewState::pointer_layer`, `src/state/popup_pointer.rs`)로 상위 레이어를 먼저 거른 뒤 divider → terminal 로 내려간다. 층은 위에서부터 모달(`Modal`) → 팝업 노드(`Popup`) → 배너 카드(`Banner`) → egui 위젯(`Chrome`) → 아래 내용(`Content`) 순서로 처음 만난 것이다. `handle_mouse_input` 은 여기에 타이틀바 좌클릭 press 판정을 더한다(`PointerLayer::or_chrome`). 링크 hover·커서 모양·파일 놓기·plugin 배너도 같은 함수를 읽는다. 창 사건(App 시점)은 직전 패스의 팝업 사각형·배너 hover를, 커서 모양(GPU 시점, egui 패스 뒤)은 이번 패스의 사각형과 egui hover 좌표를 읽는다. 배너는 **자기 영역의 마우스를 소비**(뒤로 전파 X)하는 focus-less 오버레이라 popup 과 같은 precedence 에서 차단한다(Toast 는 입력을 통과시키므로 이 가드에 없다 — [banner 시스템](../design/systems/banner.md)).
 
 **순서 6 은 버튼 없는 hover motion 보고에도 적용된다.** DECSET 1003(AnyEventMouse)을 켠 앱에 커서 이동을 보고하기 전에 press 경로와 **같은 threshold**(`state::mouse::DIVIDER_HIT_THRESHOLD`)로 divider 밴드를 먼저 판정하고, 밴드 안이면 보고하지 않는다 — 밴드는 gap(1~2px)보다 넓어 양쪽 surface rect 안쪽까지 겹치므로, 이 가드가 없으면 "커서는 ↔ 인데 그 아래 TUI 는 hover 를 계속 받는" 불일치가 생긴다. OS 창 리사이즈 가장자리 밴드와 divider 드래그 진행 중에도 같은 이유로 보고하지 않는다. 대상은 focused surface 한정이다([터미널 (Terminal)](../surfaces/terminal/index.md)) — 순서 3(비활성 surface 전환)이 클릭에 대해 세운 "배경 캡쳐 TUI 로 마우스가 새지 않게" 원칙을 hover 에도 적용한 것이며, 다만 hover 는 포커스를 옮기지 않는다. **버튼을 누른 채 시작한 드래그 motion 은 이 가드들의 적용 대상이 아니다** — 대상 surface 가 press 시점에 고정되므로 밴드/이웃 surface 로 나가도 원래 surface 기준으로 계속 보고된다.
 
@@ -51,17 +51,17 @@ egui-mesh surface는 포인터 이동과 버튼 이벤트를 `egui_mesh_target_a
 divider 갱신이 멈추고, release도 plugin이 소비해 드래그가 끝나지 않는다.
 터미널과 explorer surface는 이 mesh 전달 경로를 사용하지 않는다.
 
-**Modifier-hint**(modifier 홀드 시 뜨는 패널)는 키보드 포커스를 받지 않는 창(Window) 범위 팝업 인스턴스다(선언 `keyboard = None`). 그 위 마우스는 다른 팝업처럼 포인터 대상 판정(`popup_owns_point`)에 들어가 통합 가드(소비·휠·커서)를 거친다. 누름은 복원 안내와 같이 순서 2 의 팝업 노드 판정으로 click-to-activate·분할선 press 보다 먼저 가린다. 패널 위 좌클릭은 하위 surface 로 포커스를 옮기지 못하고(banner 와 차이), 드래그 이동·그립 크기 조절·X 클릭이 터미널 포커스·selection·마우스 리포트로 새지 않는다. 패널을 눌러도 키보드 포커스와 다른 팝업의 포커스는 바뀌지 않는다([포커스 정책](../design/policies/focus.md)).
+**Modifier-hint**(modifier 홀드 시 뜨는 패널)는 키보드 포커스를 받지 않는 창(Window) 범위 팝업 인스턴스다(선언 `keyboard = None`). 그 위 마우스는 다른 팝업처럼 포인터 대상 층 판정(`pointer_layer`)에 들어가 통합 가드(소비·휠·커서)를 거친다. 누름은 복원 안내와 같이 순서 2 의 팝업 노드 판정으로 click-to-activate·분할선 press 보다 먼저 가린다. 패널 위 좌클릭은 하위 surface 로 포커스를 옮기지 못하고(banner 와 차이), 드래그 이동·그립 크기 조절·X 클릭이 터미널 포커스·selection·마우스 리포트로 새지 않는다. 패널을 눌러도 키보드 포커스와 다른 팝업의 포커스는 바뀌지 않는다([포커스 정책](../design/policies/focus.md)).
 
 ### 순서 2 — 덮는 팝업은 그 범위의 포인터 입력을 모두 가진다
 
-포인터 대상은 위에서부터 찾고, 덮는 팝업(선언 `covers_scope` 이거나 창 위로 펼친 팝업, [popup 시스템](../design/systems/popup.md#덮는-팝업과-포인터))을 만나면 그 배치 범위 아래로 내려가지 않는다. 그 범위 안에서는 팝업 상자 밖이어도 대상이 그 팝업이다. 그래서 덮인 범위 위의 누름·뗌·휠·hover·마우스 리포팅 이동 보고·커서 모양·링크 hover·분할선 잡기·click-to-activate·배너(host·plugin)는 모두 입력을 받지 않는다. 뗌은 누름이 간 곳을 따른다 — 팝업이 가져간 누름의 뗌은 그 뒤 팝업이 닫혀도 아래로 가지 않는다(`blocked_press_buttons`). 파일 놓기도 같은 판정이라 덮인 범위에만 놓을 수 없다.
+포인터 대상은 위에서부터 찾고, 덮는 팝업(선언 `covers_scope` 이거나 창 위로 펼친 팝업, [popup 시스템](../design/systems/popup.md#덮는-팝업과-포인터))을 만나면 그 배치 범위 아래로 내려가지 않는다. 그 범위 안에서는 팝업 상자 밖이어도 대상이 그 팝업이다. 그래서 덮인 범위 위의 누름·뗌·휠·hover·마우스 리포팅 이동 보고·커서 모양·링크 hover·분할선 잡기·click-to-activate·배너(host·plugin)는 모두 입력을 받지 않는다. 뗌은 누름이 간 곳을 따른다 — 팝업이 가져간 누름의 뗌은 그 뒤 팝업이 닫혀도 아래로 가지 않는다(창의 포인터 잡기 표 `PointerGrabs`가 그 버튼을 `Grab::Above`로 적는다). 파일 놓기도 같은 판정이라 덮인 범위에만 놓을 수 없다.
 
-winit 쪽은 직전 프레임에 그린 사각형으로 판정한다(`popup_owns_point`). egui 쪽은 덮는 팝업마다 덮는 사각형을 채우는 hover 감지 레이어(`popup::press::block_pointer`)를 그 팝업 레이어 바로 아래에 둔다. egui 의 hit test 는 포인터 둘레를 다 덮는 위젯이 있는 레이어 아래를 보지 않으므로 사이드바·탭 바·탐색기·상태바 위젯이 누름·hover·휠을 받지 않는다. 이 레이어는 끌기를 감지하지 않는다. 감지하면 팝업 상자 중 콘텐츠 밖(제목줄·테두리) 누름을 이 레이어가 가져가 덮는 팝업을 옮기거나 크기를 바꿀 수 없다. 두 쪽 모두 열린 다음 프레임부터 막는다.
+winit 쪽은 직전 프레임에 그린 사각형으로 판정한다(`pointer_layer`). egui 쪽은 덮는 팝업마다 덮는 사각형을 채우는 hover 감지 레이어(`popup::press::block_pointer`)를 그 팝업 레이어 바로 아래에 둔다. egui 의 hit test 는 포인터 둘레를 다 덮는 위젯이 있는 레이어 아래를 보지 않으므로 사이드바·탭 바·탐색기·상태바 위젯이 누름·hover·휠을 받지 않는다. 이 레이어는 끌기를 감지하지 않는다. 감지하면 팝업 상자 중 콘텐츠 밖(제목줄·테두리) 누름을 이 레이어가 가져가 덮는 팝업을 옮기거나 크기를 바꿀 수 없다. 두 쪽 모두 열린 다음 프레임부터 막는다.
 
 ### 순서 0 — 전체화면 무대는 좌표를 묻지 않는다
 
-[전체화면 무대](../design/systems/fullscreen-stage.md)가 활성이면 그 위 어떤 레이어도 뒤에 있는 요소의 입력을 받지 못한다. 이 단이 표의 다른 단들과 다른 점은 **hit-test 가 없다**는 것이다 — popup(`popup_owns_point`)·배너(`banner_hovered`)는 "포인터가 그 위인가" 를 묻지만, 무대는 화면 전체를 덮으므로 물을 이유가 없고 뒤 위젯은 그려지지도 않은 상태라 그 좌표로 판정하는 것 자체가 그리지 않은 위젯에 입력을 전달하게 된다. "투과는 기본이 아니다" 원칙의 최상위 사례다.
+[전체화면 무대](../design/systems/fullscreen-stage.md)가 활성이면 그 위 어떤 레이어도 뒤에 있는 요소의 입력을 받지 못한다. 이 단이 표의 다른 단들과 다른 점은 **hit-test 가 없다**는 것이다 — popup(`PointerLayer::Popup`)·배너(`PointerLayer::Banner`)는 "포인터가 그 위인가" 를 묻지만, 무대는 화면 전체를 덮으므로 물을 이유가 없고 뒤 위젯은 그려지지도 않은 상태라 그 좌표로 판정하는 것 자체가 그리지 않은 위젯에 입력을 전달하게 된다. "투과는 기본이 아니다" 원칙의 최상위 사례다.
 
 판정은 `MainView::mouse_overlay_open()`(= `settings_open_requested || fullscreen_stage_active()`) 한 곳으로 모아, 통합 가드·click-to-activate press 가드·휠·커서 이동·OS 가장자리 리사이즈 양보·링크 hover 계산이 전부 같은 값을 보게 했다. 커서 아이콘도 무대 중에는 `winit_cursor_icon_at` 이 조기 반환한다(무대 프레임의 커서는 egui `platform_output` 이 정한다).
 
@@ -83,17 +83,17 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 **포커스되지 않은 surface 영역을 좌클릭하면, 그 위에 배너/egui 위젯이 있든 없든 그 첫 클릭은 "surface 전환" 이 통째로 소비한다** (macOS click-to-activate 모델). 이 단계는 통합 가드(`egui_consumed || … || banner_hovered`) **위**, modal/popup **아래**에 위치한다(`src/view/main/mouse.rs::handle_mouse_input`). 따라서:
 
-- modal(`overlay_open`)·popup(`popup_owns_point`)은 surface 비소속 독립 상위 레이어라 전환보다 **먼저** 배제된다 — 팝업/모달을 클릭해도 뒤 surface 로 포커스가 넘어가지 않는다.
+- modal(`PointerLayer::Modal`)·popup(`PointerLayer::Popup`, 둘을 `blocks_surfaces` 가 본다)은 surface 비소속 독립 상위 레이어라 전환보다 **먼저** 배제된다 — 팝업/모달을 클릭해도 뒤 surface 로 포커스가 넘어가지 않는다.
 - Banner 소비(순서 5)는 *동작*(action 위젯·마우스 리포트 차단)에는 적용되나 *비활성 surface 포커스 전환*에는 적용되지 않는다 — 배너 카드를 클릭해도 소속 surface 로 포커스가 간다. 이로써 마우스-캡쳐 배너 같은 persistent 배너가 떠 있어도 surface 전환이 막히지 않는다.
 - **트레이드오프**: 비활성 surface 첫 클릭은 전환에만 쓰이고 그 자리 selection/cursor/마우스 리포트로 흐르지 않는다(한 번 더 클릭). 배경 캡쳐 TUI 로 마우스가 새는 것을 막는다.
 - 분할선 hit 띠 안의 press 는 이 단계 전에 드래그로 소비된다(순서 2c). 띠 밖만 전환 대상이다.
 - gating 은 `surface_id_at_position(x,y) != focused_surface_id` — 이미 활성인 surface 안 클릭은 전환 단계를 건너뛰어 정상(selection/리포트/divider)으로 흐른다. egui 크롬(사이드바·탭바)은 surface rect 밖이라 `surface_id_at_position == None` → 전환 대상 아님 → `egui_consumed` 로 소비.
 
-**타이틀바 좌클릭 press 는 사건 좌표로 가린다.** `egui_consumed` 는 egui 가 직전 패스에 받은 포인터 위치로 정한다(`wants_pointer_input`). 포인터 이동과 press 가 프레임 사이에 함께 오면 타이틀바 버튼 위 press 도 소비되지 않은 것으로 나와 터미널 클릭(선택, 클릭 커서 이동)이 돈다. egui 는 다음 패스에 같은 press 를 처리하므로 한 press 를 두 곳이 받는다. 그래서 타이틀바를 그릴 때 패널 배치 영역을 그 패스 배율로 물리 좌표에 옮겨 `MainViewState::titlebar_rect` 에 두고, 좌클릭 press 의 물리 사건 좌표가 그 안이며 지금 창 안이면 위에 남긴다(`left_press_on_titlebar`, 위·왼쪽 포함, 아래·오른쪽 제외). 짝 release 는 다른 위 press 와 같이 `blocked_press_buttons` 로 위에 남는다. 전체화면 무대처럼 타이틀바를 그리지 않는 패스는 그 영역을 지운다. 판정은 egui 판정을 다시 계산하지 않는 라우팅 규칙이다. 배율이 바뀌면(`Resized`·`ScaleFactorChanged` 처리에서 `sync_scale_factor` 가 바뀐 배율을 알리면) 옛 배율로 적은 영역을 지운다. 다음 패스가 새 배율로 다시 적을 때까지는 egui 판정만 쓴다. 이 판정보다 앞선 단계(메뉴 닫기, OS 테두리 리사이즈, 분할선 우선 press, click-to-activate)는 그대로 먼저 본다.
+**타이틀바 좌클릭 press 는 사건 좌표로 가린다.** `egui_consumed` 는 egui 가 직전 패스에 받은 포인터 위치로 정한다(`wants_pointer_input`). 포인터 이동과 press 가 프레임 사이에 함께 오면 타이틀바 버튼 위 press 도 소비되지 않은 것으로 나와 터미널 클릭(선택, 클릭 커서 이동)이 돈다. egui 는 다음 패스에 같은 press 를 처리하므로 한 press 를 두 곳이 받는다. 그래서 타이틀바를 그릴 때 패널 배치 영역을 그 패스 배율로 물리 좌표에 옮겨 `MainViewState::titlebar_rect` 에 두고, 좌클릭 press 의 물리 사건 좌표가 그 안이며 지금 창 안이면 위에 남긴다(`left_press_on_titlebar`, 위·왼쪽 포함, 아래·오른쪽 제외). 짝 release 는 다른 위 press 와 같이 포인터 잡기 표(`Grab::Above`)로 위에 남는다. 전체화면 무대처럼 타이틀바를 그리지 않는 패스는 그 영역을 지운다. 판정은 egui 판정을 다시 계산하지 않는 라우팅 규칙이다. 배율이 바뀌면(`Resized`·`ScaleFactorChanged` 처리에서 `sync_scale_factor` 가 바뀐 배율을 알리면) 옛 배율로 적은 영역을 지운다. 다음 패스가 새 배율로 다시 적을 때까지는 egui 판정만 쓴다. 이 판정보다 앞선 단계(메뉴 닫기, OS 테두리 리사이즈, 분할선 우선 press, click-to-activate)는 그대로 먼저 본다.
 
 ### 팝업 사각형 / `banner_hovered` 프레임 간 전달
 
-`PopupManager::draw()`(`src/adapters/ui/popup/draw.rs`, modifier-hint 포함) / `BannerManager::draw()`(`src/adapters/ui/banner.rs`)는 렌더 시점에 호출되고 마우스 이벤트는 이벤트 시점에 처리돼 타이밍이 다르다. 팝업은 배치·clamp 를 마친 사각형(host 는 `PopupDrawResult.hit_rects`·`covers` → `state.host_popup_hittest`·`host_popup_covers`, `src/adapters/ui/popup/frame.rs`; plugin 은 `plugin_popup_hittest`·`plugin_popup_covers`, `src/plugin_bridge/popup_render.rs`)을 프레임 간 상태로 남기고, 마우스 핸들러는 이벤트 좌표로 `popup_owns_point` 를 물어 그 좌표의 맨 위 대상을 찾는다. 직전 위치의 hover 값을 쓰지 않으므로 덮이지 않은 곳으로 옮긴 직후의 누름이 이전 hover 로 막히지 않는다. 배너는 draw 결과(`BannerDrawResult.hovered`)를 `state.banner_hovered`(`src/adapters/ui/overlay.rs` 의 draw 패스에서 기록)에 저장해 참조한다. (상세 모델은 [popup 시스템](../design/systems/popup.md) · [banner 시스템](../design/systems/banner.md).)
+`PopupManager::draw()`(`src/adapters/ui/popup/draw.rs`, modifier-hint 포함) / `BannerManager::draw()`(`src/adapters/ui/banner.rs`)는 렌더 시점에 호출되고 마우스 이벤트는 이벤트 시점에 처리돼 타이밍이 다르다. 팝업은 배치·clamp 를 마친 사각형(host 는 `PopupDrawResult.hit_rects`·`covers` → `state.host_popup_hittest`·`host_popup_covers`, `src/adapters/ui/popup/frame.rs`; plugin 은 `plugin_popup_hittest`·`plugin_popup_covers`, `src/plugin_bridge/popup_render.rs`)을 프레임 간 상태로 남기고, 마우스 핸들러는 이벤트 좌표로 `pointer_layer` 를 물어 그 좌표의 맨 위 대상을 찾는다. 직전 위치의 hover 값을 쓰지 않으므로 덮이지 않은 곳으로 옮긴 직후의 누름이 이전 hover 로 막히지 않는다. 배너는 draw 결과(`BannerDrawResult.hovered`)를 `state.banner_hovered`(`src/adapters/ui/overlay.rs` 의 draw 패스에서 기록)에 저장해 참조한다. (상세 모델은 [popup 시스템](../design/systems/popup.md) · [banner 시스템](../design/systems/banner.md).)
 
 ## 커서 결정
 
@@ -251,7 +251,7 @@ plugin이 아래일 때 plugin 레이어 일부만 오르는 패스는 다음 �
 왜 조합이 다른가:
 
 - **키보드/IME 판정**은 키 이벤트를 egui와 중앙 디스패처(터미널/단축키) 중 어디로 보낼지 정한다. 이 앱은 키를 기본적으로 egui 에 주지 않으므로, "지금 텍스트 입력을 받는 오버레이가 있는가" 라는 넓은 정의가 필요하다.
-- **마우스** 는 `src/view/main.rs` 의 이벤트 분기에서 **항상 무조건** egui 로 먼저 전달되고 `egui_consumed` 로 결과를 받는다 — 라우팅 전제 자체가 없다. 그 결과는 직전 패스의 포인터 위치 기준이라, 타이틀바 좌클릭 press 는 위 '타이틀바 좌클릭 press' 단락의 사건 좌표 판정을 함께 쓴다. Popup 위 클릭은 이미 `egui_consumed`/`popup_owns_point`(위치 기반)로 정확히 처리되므로, 여기 남은 항은 **모달(별도 OS 창) 전용** 보강 게이트일 뿐이다. `has_input_dialog_open()`(rename, popup 시스템으로 구현됨)과 `popups.has_focused()` 는 정책상 Popup 이 비모달이라 위치 밖 클릭까지 막을 이유가 없어 안 들어간다.
+- **마우스** 는 `src/view/main.rs` 의 이벤트 분기에서 **항상 무조건** egui 로 먼저 전달되고 `egui_consumed` 로 결과를 받는다 — 라우팅 전제 자체가 없다. 그 결과는 직전 패스의 포인터 위치 기준이라, 타이틀바 좌클릭 press 는 위 '타이틀바 좌클릭 press' 단락의 사건 좌표 판정을 함께 쓴다. Popup 위 클릭은 이미 `egui_consumed`/`pointer_layer`(위치 기반)로 정확히 처리되므로, 여기 남은 항은 **모달(별도 OS 창) 전용** 보강 게이트일 뿐이다. `has_input_dialog_open()`(rename, popup 시스템으로 구현됨)과 `popups.has_focused()` 는 정책상 Popup 이 비모달이라 위치 밖 클릭까지 막을 이유가 없어 안 들어간다.
 - **WebView** 는 입력이 아니라 **표시** 질문이다. WebView 는 OS 네이티브 자식 뷰라 wgpu 표면 **위**에 있어 "안 그리는 것" 만으로는 사라지지 않는다 — 숨기려면 `set_visible(false)` 가 필요하고 그 게이트가 이 함수다. 그래서 popup 을 `has_focused()` 가 아니라 `has_visible_open()` 으로 넓게 본다. WebView 의 OS 키 포커스 회수와 넘김은 이 값이 아니라 포커스 노드에서 읽는다(`webview_sync::key_release::release_webview_key_focus`, `webview_sync::key_give::give_webview_key_focus`). 페이지를 보인 채 두는 모드에서는 대상이 보이는 동안 WebView 영역의 포인터를 호스트가 받으므로, 페이지 위 클릭도 egui 의 바깥 클릭으로 처리된다.
 
 **plugin egui-mesh popup 의 키보드 계층**: 이 popup 은 host 인스턴스가 아니라 `popups.has_focused()` 로 잡히지 않지만, 키보드 계층에서는 **focused host popup 과 동급**이다 — 창의 포커스 노드이면 키/IME 가 egui 로 들어가고 터미널로는 안 간다. 열려 있기만 한 plugin popup(다른 범위, passive)은 키를 가져가지 않는다. 그 **키와 IME 조합**은 `collect_mesh_popup_input` 이 `ctx.input` 에서 수집해 plugin 프로세스로 forward 하므로, 게이트가 닫혀 있으면 forward 소스가 비어 입력이 통째로 터미널로 전달된다. IME 는 조합 세션 네 단계를 모두 전달한다 — Commit 만 실으면 egui `TextEdit` 이 조합 결과를 조용히 버린다([egui-mesh-channel § 입력 게이트](../dev-guide/egui-mesh-channel.md)). 게이트 지점(winit 이벤트 핸들러)은 `PluginManager` 에 접근할 수 없어 포커스 칸과 렌더 프레임이 남긴 plugin 후보로 정하는 `MainViewState::plugin_popup_owns_keys()` 를 읽는다 — 마우스 쪽 팝업 사각형과 같은 프레임 간 전달 패턴이다(위 "프레임 간 전달" 절). 같은 술어를 IME 라우팅(`view::main::ime`)과 plugin surface 단축키 게이트(`app::plugin_glue::shortcut`)도 공유한다. `set_ime_allowed` 판정은 이 술어가 아니라 창의 포커스 노드에서 만든 IME 대상을 읽는다(`ime_permission::window_ime_allowed`). plugin popup 은 host egui 위젯이 없으므로 그 대상은 선언 `keyboard` 로 정한다. 겹친 popup 중 **누가** 키를 갖는지는 z 순서가 아니라 창의 포커스 노드가 정한다([popup.md § 포커스](../design/systems/popup.md#포커스)).

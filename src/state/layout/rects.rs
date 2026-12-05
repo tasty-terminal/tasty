@@ -192,6 +192,41 @@ impl RequestContext {
         None
     }
 
+    /// 그 물리 좌표의 surface와 그 잎의 실제 노드 키(§2.3 hit의 잎 몫). pane마다 그리는 탭의 사각형은
+    /// `surface_regions`와 같고, 키는 그 사각형을 낸 잎의 것이다(`keyed_tab_regions`). 활성 workspace가 없거나 키를
+    /// 낼 수 없으면 `None`이다. 다른 탭·다른 workspace의 같은 id 잎으로 대신하지 않는다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn surface_node_at(
+        &self,
+        engine: &CoreState,
+        x: f32,
+        y: f32,
+        terminal_rect: PhysicalRect,
+        scale_factor: f32,
+    ) -> Option<(u32, tasty_model::NodeKey)> {
+        let ws = engine.workspace_at(self.active_workspace_index(engine))?;
+        for (pane_id, pane_rect) in self.pane_rects(engine, ws, terminal_rect, scale_factor) {
+            let Some(pane) = ws.pane_layout().find_pane(pane_id) else {
+                continue;
+            };
+            let Some(tab) = self
+                .drawn_tab(pane)
+                .filter(|tab| self.draws_tab(engine, pane, tab))
+            else {
+                continue;
+            };
+            let content_rect = self.tab_content_rect(pane_rect);
+            let regions = self.keyed_tab_regions(engine, tab, content_rect, scale_factor)?;
+            if let Some((sid, key, _)) = regions
+                .into_iter()
+                .find(|(_, _, rect)| rect.contains(PhysicalPx(x), PhysicalPx(y)))
+            {
+                return Some((sid, key));
+            }
+        }
+        None
+    }
+
     /// Find the surface ID at the given physical pixel position.
     #[cfg(feature = "gui")]
     pub fn surface_id_at_position(

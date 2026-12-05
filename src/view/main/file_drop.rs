@@ -185,11 +185,10 @@ impl MainView {
         let terminal_rect = self.compute_terminal_rect();
         let point = drop_point(dropped_at, self.cursor_position);
         let ppp = self.base.gpu.egui_pixels_per_point();
+        // 놓는 자리의 포인터 대상 층(App 시점, 직전 패스 팝업 사각형). 팝업 노드면 놓지 않는다.
         let on_popup = point.is_some_and(|(x, y)| {
-            self.state.popup_owns_point(egui::pos2(
-                x.to_logical(ppp).value(),
-                y.to_logical(ppp).value(),
-            ))
+            let at = egui::pos2(x.to_logical(ppp).value(), y.to_logical(ppp).value());
+            self.state.pointer_layer(Some(at), false, false).is_popup()
         });
         let cursor = point.map(|(x, y)| ((x.value(), y.value()), terminal_rect.contains(x, y)));
         let (x, y) = match route(hovered, cursor, on_popup) {

@@ -708,7 +708,8 @@ impl GpuState {
     }
 
     /// 리사이즈 커서가 아니면 egui·surface·링크 순으로 커서를 판단한다.
-    /// None이면 egui가 정한 커서를 그대로 둔다.
+    /// None이면 egui가 정한 커서를 그대로 둔다. surface 커서는 포인터 대상 층(`MainViewState::pointer_layer`)이 아래
+    /// 내용일 때만 고른다. GPU 시점(이번 egui 패스 뒤)이라 이번 패스의 팝업 사각형과 egui hover 좌표를 읽는다.
     fn resolve_cursor_icon(
         &self,
         state: &MainViewState,
@@ -718,10 +719,10 @@ impl GpuState {
     ) -> Option<egui::CursorIcon> {
         let mut icon = None;
         if state.pending_resize_cursor.is_none()
-            && !self.egui_ctx.is_pointer_over_area()
-            && !state.banner_hovered
             && let Some(pos) = self.egui_ctx.input(|i| i.pointer.hover_pos())
-            && !state.popup_owns_point(pos)
+            && state
+                .pointer_layer(Some(pos), false, self.egui_ctx.is_pointer_over_area())
+                .is_content()
         {
             // egui 가 준 hover 좌표는 논리, `winit_cursor_icon_at` 은 물리를 받는다.
             let px = LogicalPx(pos.x).to_physical(self.scale_factor).value();

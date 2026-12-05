@@ -52,7 +52,7 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
         LayoutAccess::Read(&engine),
         super::super::links::Registered {
             table: &links,
-            key: escape(),
+            event: InputEvent::Key(escape()),
         },
         |cx| {
             if cx.level() == Some(KeyLevel::Surface) {

@@ -200,7 +200,10 @@ pub fn draw_egui_panels(
     let modal_open = state.has_settings_open_request()
         || state.has_input_dialog_open()
         || state.fullscreen_stage_active();
-    let drag_blocked = modal_open || drop_pos.is_some_and(|p| state.popup_owns_point(p));
+    // egui 패스 중이고 팝업 그리기 전이라 팝업 사각형은 직전 패스 값이다.
+    let drag_blocked = state
+        .pointer_layer(drop_pos, modal_open, false)
+        .blocks_surfaces();
     // 키 바인딩 전체를 파싱하는 작업이라, explorer 패널이 하나도 없는 프레임에서는
     // 만들지 않는다(`explorer_cwd`는 `ExplorerPanel`일 때만 채워진다).
     let explorer_shortcut_chars = if infos.iter().any(|i| i.explorer_cwd.is_some()) {
