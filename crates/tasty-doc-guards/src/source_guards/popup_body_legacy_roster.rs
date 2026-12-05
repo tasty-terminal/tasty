@@ -173,6 +173,14 @@ const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca7
 const RETIRED: &[(&str, &str)] = &[
     (
         "src/adapters/ui/popup/defs.rs",
+        "super::file_handler_picker::draw_file_handler_picker",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::confirm_delete_category::draw_confirm_delete_category",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
         "super::script_confirm::draw_script_confirm_popup",
     ),
     (
@@ -193,9 +201,11 @@ const RETIRED: &[(&str, &str)] = &[
     ),
 ];
 
-/// These adapters lend only the named field. Pin the whole closure so passing the view
+/// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
-const FIELD_PROJECTIONS: &[&str] = &[
+const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,_,engine,cx|super::file_handler_picker::draw_file_handler_picker(ui,engine,cx)",
+    "|ui,state,engine,cx|super::confirm_delete_category::draw_confirm_delete_category(ui,|intent|state.dispatch_intent(intent),engine,cx)",
     "|ui,state,_,_|super::download_run::draw_download_run_large(ui,&mutstate.dialogs.download_run)",
     "|ui,state,_,_|super::download_run::draw_download_run_progress(ui,&mutstate.dialogs.download_run)",
     "|ui,state,_,cx|crate::adapters::ui::info_modal::draw_info_modal(ui,&mutstate.dialogs.permission_settings_requested,cx)",
@@ -341,7 +351,7 @@ pub(super) fn scan(src: &str) -> Found {
             // Only the UI and the popup instance cross this adapter. Any extra
             // argument, expression or named state parameter stays in the legacy audit.
             let compact = squeeze(&expr);
-            if FIELD_PROJECTIONS.contains(&compact.as_str()) {
+            if BODY_PROJECTIONS.contains(&compact.as_str()) {
                 continue;
             }
             if compact

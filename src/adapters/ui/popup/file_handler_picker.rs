@@ -1033,7 +1033,6 @@ fn to_entry(s: &crate::state::PickerHandlerSummary, now: i64) -> FileHandlerPick
 /// 실행 상태에서 화면 입력을 만들고 사용자가 고른 동작을 반영한다.
 pub fn draw_file_handler_picker(
     ui: &mut egui::Ui,
-    _state: &mut MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -1827,7 +1826,7 @@ mod tests {
                     payload: &mut payload,
                 };
                 assert!(matches!(
-                    draw_file_handler_picker(ui, &mut state, &read, &mut cx),
+                    draw_file_handler_picker(ui, &read, &mut cx),
                     PopupAction::None
                 ));
             });
@@ -1907,7 +1906,7 @@ mod tests {
                         ),
                         payload: &mut payload,
                     };
-                    *done = match draw_file_handler_picker(ui, &mut state, &read, &mut cx) {
+                    *done = match draw_file_handler_picker(ui, &read, &mut cx) {
                         PopupAction::None => "none",
                         PopupAction::CloseBy(
                             crate::adapters::ui::popup::PopupCloseReason::Escape,

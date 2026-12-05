@@ -86,7 +86,7 @@ pub fn confirm_delete_category_sizer(
 
 pub fn draw_confirm_delete_category(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -155,7 +155,7 @@ pub fn draw_confirm_delete_category(
         return PopupAction::Close;
     }
     if confirm {
-        state.dispatch_intent(
+        dispatch(
             crate::app::command::DomainIntent::DeleteCategory { id: cat_id }
                 .from_user_menu("confirm_delete_category"),
         );

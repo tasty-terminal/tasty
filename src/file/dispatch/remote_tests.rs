@@ -1486,7 +1486,6 @@ fn push_other_mirror(engine_session: &mut crate::runtime::engine_session::Engine
 
 /// picker 를 실제 그리기 함수로 한 프레임 그리고 칠한 글자들을 돌려준다.
 fn painted_picker(
-    state: &mut crate::state::RequestContext,
     engine_session: &mut crate::runtime::engine_session::EngineSession,
     payload: &mut crate::adapters::ui::popup::PopupPayload,
 ) -> Vec<String> {
@@ -1511,7 +1510,7 @@ fn painted_picker(
                 ),
                 payload,
             };
-            let _action = draw_file_handler_picker(ui, state, &read, &mut cx);
+            let _action = draw_file_handler_picker(ui, &read, &mut cx);
         });
     });
     let mut texts = Vec::new();
@@ -1530,12 +1529,12 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
     use crate::remote::state::MirrorLocation;
     crate::i18n::init("en");
     let word = crate::i18n::t("status_bar.remote_reconnecting");
-    let (mut state, mut engine_session, mut payload, ws) =
+    let (_state, mut engine_session, mut payload, ws) =
         open_user_remote_picker(Some(MirrorLocation {
             host: "work-laptop-attach".into(),
             reconnecting: false,
         }));
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == "work-laptop-attach"), "{texts:?}");
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
 
@@ -1550,11 +1549,11 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
     };
     // 열려 있는 동안 재연결이 되면 상태 단어를 그린다.
     set(&mut engine_session, "work-laptop-attach", true);
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == word), "{texts:?}");
     // 호스트 글자가 바뀌면 표지가 따라간다.
     set(&mut engine_session, "build-eu", false);
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == "build-eu"), "{texts:?}");
     assert!(
         !texts.iter().any(|t| t == "work-laptop-attach"),
@@ -1563,13 +1562,13 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
     // 위치 값이 빠지면(사라짐·동기화 전) 마지막으로 본 값을 그린다.
     set(&mut engine_session, "build-eu", true);
-    let _seen = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let _seen = painted_picker(&mut engine_session, &mut payload);
     engine_session
         .borrow_mut()
         .remote
         .mirror_locations
         .remove(&ws);
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == "build-eu"), "{texts:?}");
     assert!(texts.iter().any(|t| t == word), "{texts:?}");
 }
@@ -1601,7 +1600,7 @@ fn the_drawn_remote_mark_reads_its_own_mirror_not_another_or_the_active_one() {
         state.set_active_workspace_index(&engine.read(), last);
         assert_eq!(engine.workspace_at(last).map(|w| w.id), Some(other));
     }
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == host), "{texts:?}");
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
 
@@ -1612,7 +1611,7 @@ fn the_drawn_remote_mark_reads_its_own_mirror_not_another_or_the_active_one() {
             reconnecting: true,
         },
     );
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == word), "{texts:?}");
 }
 
@@ -1624,7 +1623,7 @@ fn a_picker_whose_origin_surface_is_gone_reads_no_mirror_state() {
     crate::i18n::init("en");
     let word = crate::i18n::t("status_bar.remote_reconnecting");
     let host = "work-laptop-attach";
-    let (mut state, mut engine_session, mut payload, _ws) =
+    let (_state, mut engine_session, mut payload, _ws) =
         open_user_remote_picker(Some(MirrorLocation {
             host: host.into(),
             reconnecting: false,
@@ -1646,7 +1645,7 @@ fn a_picker_whose_origin_surface_is_gone_reads_no_mirror_state() {
         crate::file::dispatch::set_picker_origin(picker, &engine.read(), Some(777_777));
         assert_eq!(picker.opened_in, None);
     }
-    let texts = painted_picker(&mut state, &mut engine_session, &mut payload);
+    let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == host), "{texts:?}");
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
 }

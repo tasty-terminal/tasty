@@ -345,7 +345,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::file_handler_picker::picker_sizer),
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: super::file_handler_picker::draw_file_handler_picker,
+                draw_fn: |ui, _, engine, cx| super::file_handler_picker::draw_file_handler_picker(ui, engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::file_handler_picker::on_close_file_handler_picker),
@@ -808,7 +808,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::confirm_delete_category::confirm_delete_category_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::confirm_delete_category::draw_confirm_delete_category,
+                draw_fn: |ui, state, engine, cx| super::confirm_delete_category::draw_confirm_delete_category(ui, |intent| state.dispatch_intent(intent), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
