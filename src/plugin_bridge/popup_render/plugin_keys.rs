@@ -62,13 +62,13 @@ pub(super) fn pass_keys(ctx: &Context) -> Vec<PassKeyEvent> {
 pub(super) fn send_undrawn_releases(
     ctx: &Context,
     state: &mut RequestContext,
-    live: &std::collections::BTreeMap<u64, String>,
+    live: &std::collections::BTreeMap<u64, (String, tasty_model::NodeKey)>,
     collected: &HashSet<u64>,
     keys: &[PassKeyEvent],
     routes: &[Option<u64>],
 ) {
     let modifiers = ctx.input(|i| map_modifiers(&i.modifiers));
-    for (instance, plugin) in live {
+    for (instance, (plugin, _)) in live {
         if collected.contains(instance) {
             continue;
         }

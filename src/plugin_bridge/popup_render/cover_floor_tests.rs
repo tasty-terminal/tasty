@@ -1162,8 +1162,21 @@ fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
             let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
             assert_eq!(state.popup_pointer_target(point).is_some(), visible);
             assert_eq!(!state.plugin_popup_covers.is_empty(), visible);
-            if close_during_pass {
-                state.popups.detach_plugin(P);
+            if visible {
+                let region = state.popup_pointer_target(point).unwrap();
+                let node = crate::adapters::ui::popup::focus::PopupNode::Plugin(P);
+                assert_eq!(
+                    region.live_owner(&state.popups),
+                    Some((node, state.popups.plugin_node_key(P).unwrap()))
+                );
+                if close_during_pass {
+                    state.popups.detach_plugin(P);
+                    state.popups.mount_plugin_for_test(P, PopupScope::Window);
+                    assert!(
+                        region.live_owner(&state.popups).is_none(),
+                        "the same plugin id now names another node"
+                    );
+                }
             }
             draw_prepared_plugin_popups(ctx, state, &engine, manager, Some(&layout), prepared);
             let drawn = visible && !close_during_pass;

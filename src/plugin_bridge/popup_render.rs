@@ -39,7 +39,7 @@ fn default_popup_size() -> Vec2 {
 
 pub(crate) struct PreparedPopups {
     placed: Vec<(MeshSnap, Rect)>,
-    live_plugins: std::collections::BTreeMap<u64, String>,
+    live_plugins: std::collections::BTreeMap<u64, (String, tasty_model::NodeKey)>,
     pointer: Option<Pos2>,
     scrims: (Vec<Rect>, Vec<bool>),
 }
@@ -56,7 +56,15 @@ pub(crate) fn prepare_plugin_popups(
         .unwrap_or_default();
     let live_plugins = snaps
         .iter()
-        .map(|s| (s.instance_id, s.plugin_id.clone()))
+        .filter_map(|s| {
+            Some((
+                s.instance_id,
+                (
+                    s.plugin_id.clone(),
+                    state.popups.plugin_node_key(s.instance_id)?,
+                ),
+            ))
+        })
         .collect();
     let pointer = crate::adapters::ui::popup::route::RoutedPress::egui_press(ctx)
         .map(|(pos, _)| state.press_snapshot.map_or(pos, |s| s.pos))
@@ -85,10 +93,10 @@ impl PreparedPopups {
         state.plugin_popup_hittest.clear();
         state.plugin_popup_covers.clear();
         for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
-            let owner = state
-                .popups
-                .plugin_node_key(snap.instance_id)
-                .map(|key| (popup::focus::PopupNode::Plugin(snap.instance_id), key));
+            let owner = self
+                .live_plugins
+                .get(&snap.instance_id)
+                .map(|(_, key)| (popup::focus::PopupNode::Plugin(snap.instance_id), *key));
             state.plugin_popup_hittest.push(Occluder {
                 owner,
                 rect: *rect,
@@ -115,15 +123,15 @@ impl PreparedPopups {
         layout: Option<&LayoutContext>,
         screen: Rect,
     ) {
+        self.live_plugins
+            .retain(|id, (_, key)| state.popups.plugin_node_key(*id) == Some(*key));
         let count = self.placed.len();
         self.placed
-            .retain(|(s, _)| state.popups.plugin_scope(s.instance_id).is_some());
+            .retain(|(snap, _)| self.live_plugins.contains_key(&snap.instance_id));
         if self.placed.len() != count {
             self.scrims = scrim_plan(&self.placed, layout, screen);
             self.publish(state);
         }
-        self.live_plugins
-            .retain(|id, _| state.popups.plugin_scope(*id).is_some());
     }
 }
 
