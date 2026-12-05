@@ -649,6 +649,11 @@ impl PopupManager {
         Some(&self.popups.plugins.get(&id)?.layout.scope)
     }
 
+    /// host·plugin 팝업 노드의 노드 키. 닫힌 노드는 없다.
+    pub(crate) fn node_key(&self, node: PopupNode) -> Option<NodeKey> {
+        self.popups.address(node)?.path.last().copied()
+    }
+
     pub(crate) fn plugin_node_key(&self, id: u64) -> Option<NodeKey> {
         self.popups.plugins.get(&id)?.path.last().copied()
     }

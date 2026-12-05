@@ -107,8 +107,11 @@ impl MainView {
         let receiver = self.path_receiver();
         let overlay_open = self.state.window_key_holds_terminal(self.key_decision);
 
+        // 누름 노드로 보낸 반복은 단축키를 다시 고르지 않고 그 노드로 간다(`state::held_keys`).
+        let owned = self.held_route == crate::state::held_keys::HeldRoute::Owned;
         // 편집 판정을 마친 키(넘긴 키)는 뒤 단계가 편집 바인딩으로 다시 고르지 않는다.
         if overlay_open
+            && !owned
             && self.try_consume_address_refresh_key(engine, event, edit_judged.is_some())
         {
             return;
@@ -135,6 +138,18 @@ impl MainView {
 
         // markdown/image 등 egui-mesh surface 면 plugin 으로, attach mesh mirror 면 원격 plugin 으로 Key/Text 를
         // 보낸다. html/empty/None 등 입력을 받지 않는 surface 는 no-op 이다.
+        // 끝 목적지 surface 가 받은 누름은 그 surface 가 누름 노드다(`state::held_keys`).
+        if let InputDestination::Terminal(sid)
+        | InputDestination::EguiMesh(sid)
+        | InputDestination::AttachMesh(sid) = destination
+        {
+            let held = egui_key_phase(event);
+            self.state.note_press_node(
+                engine,
+                held,
+                crate::adapters::ui::input::key_route::KeyReceiver::Surface(sid),
+            );
+        }
         match destination {
             InputDestination::Overlay => return,
             InputDestination::Terminal(sid) => self.forward_key_to_terminal(engine, sid, event),
@@ -1317,4 +1332,21 @@ mod tests {
         assert!(!latch_step(&mut d, &ctrl, true, false));
         assert_eq!(d.take(), Some(crate::double_tap::DoubleTapKey::Ctrl));
     }
+}
+
+/// 키 사건의 egui 키와 누름 단계(`MainView::held_key` 와 같은 판정).
+fn egui_key_phase(
+    event: &winit::event::KeyEvent,
+) -> Option<(egui::Key, crate::state::held_keys::KeyPhase)> {
+    crate::adapters::ui::input::key_class::egui_key(&event.logical_key, event.physical_key).map(
+        |k| {
+            (
+                k,
+                crate::state::held_keys::KeyPhase::of(
+                    event.state == ElementState::Pressed,
+                    event.repeat,
+                ),
+            )
+        },
+    )
 }

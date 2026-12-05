@@ -76,6 +76,9 @@ pub struct MainView {
     /// 지금 키 사건의 App plugin 단계 값(게이트·경로 level). 단계 4 와 같은 자리에서 한 번 정한다
     /// (`key_nodes::settle_key`).
     key_bindings: crate::adapters::ui::input::key_level::BindingPlan,
+    /// 지금 키 사건이 반복 누름이면 창의 누름 표가 그 판정을 어떻게 바꿨는지(`state::held_keys`). 단계 4 와 같은
+    /// 자리에서 정하고, 편집 판정·단축키 단계가 읽는다.
+    pub(crate) held_route: crate::state::held_keys::HeldRoute,
     /// 지금 키 사건이 egui 입력에 실은 bare Esc 누름인지(단계 8 적재 결과). 단계 4 에서 지우고 egui 적재가 적으며 단계
     /// 11 Esc 적용(`apply_escape_key_event`)이 읽는다.
     pub(crate) escape_fed: bool,
@@ -261,6 +264,7 @@ impl MainView {
             edit_replay: None,
             key_decision: Default::default(),
             key_bindings: Default::default(),
+            held_route: Default::default(),
             escape_fed: false,
             key_settled: false,
             plugin_edit_ask: None,
@@ -489,6 +493,14 @@ impl MainView {
             .window_feeds_key(self.key_decision, egui_surface, binds);
         // 뗌은 짝 누름의 수신자에게 간다(`state::held_keys`).
         let fed = self.pair_key_release(event, fed);
+        // egui 수신자에 실은 누름은 그 수신자가 누름 노드다(`state::held_keys`).
+        if fed.is_some()
+            && let crate::adapters::ui::input::key_nodes::KeyDecision::Path(routed) =
+                self.key_decision
+        {
+            self.state
+                .note_press_node(engine, Self::held_key(event), routed.receiver);
+        }
         // egui 수신자로 간 bare Esc 는 그 몫을 끝낸다(뒤 경계).
         let bare_escape = matches!(
             event,
@@ -560,7 +572,7 @@ impl MainView {
             crate::input::tree::WindowAccess::Event(&mut self.state),
             crate::input::tree::dispatch::LayoutAccess::Read(engine),
         );
-        self.store_key_event(result);
+        self.store_key_event(engine, event, result);
     }
 
     pub(crate) fn prepare_key_event(
@@ -607,10 +619,35 @@ impl MainView {
 
     pub(crate) fn store_key_event(
         &mut self,
+        engine: &crate::core::CoreState,
+        event: &WindowEvent,
         settled: crate::adapters::ui::input::key_nodes::SettledKey,
     ) {
-        self.key_decision = settled.decision;
+        (self.key_decision, self.held_route) =
+            self.state
+                .route_held_key(engine, Self::held_key(event), settled.decision);
         self.key_bindings = settled.bindings;
+    }
+
+    /// 키 사건의 egui 키와 누름 단계. egui-winit 과 같은 판정(`key_class::egui_key`)이다. 키 사건이 아니거나 egui
+    /// 키가 없으면 없다.
+    pub(super) fn held_key(
+        event: &WindowEvent,
+    ) -> Option<(egui::Key, crate::state::held_keys::KeyPhase)> {
+        let WindowEvent::KeyboardInput { event: key, .. } = event else {
+            return None;
+        };
+        crate::adapters::ui::input::key_class::egui_key(&key.logical_key, key.physical_key).map(
+            |k| {
+                (
+                    k,
+                    crate::state::held_keys::KeyPhase::of(
+                        key.state == winit::event::ElementState::Pressed,
+                        key.repeat,
+                    ),
+                )
+            },
+        )
     }
 
     /// 이 키 사건이 수식키 없는 Esc 누름인지(`key_class::is_bare_escape_press`, 사건 시점 창 수식키).

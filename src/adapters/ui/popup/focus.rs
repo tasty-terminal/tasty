@@ -93,9 +93,13 @@ impl PopupManager {
     /// 대상, 일반 Esc 대상, 본문에 키를 주는 인스턴스가 모두 이 값이다. 새로 연 팝업은 그리기 전에도 보이는 것으로
     /// 친다.
     pub(crate) fn host_key_owner(&self) -> Option<&super::PopupState> {
-        self.focused_host()
-            .filter(|p| p.open && p.scope_visible)
-            .filter(|p| p.display != super::display::PopupDisplay::Collapsed(None))
+        self.focused_host().filter(|p| takes_keys(p))
+    }
+
+    /// 이 인스턴스가 지금 키를 받을 수 있게 그려지는지(열림, 범위 보임, 부모 버튼이 대표하지 않음). 포커스 위치와
+    /// 관계없다. 창의 누름 표가 반복을 누름 노드로 보낼지 정할 때 읽는다(`state::held_keys`).
+    pub(crate) fn instance_takes_keys(&self, iid: PopupInstanceId) -> bool {
+        self.instance(iid).is_some_and(takes_keys)
     }
 
     /// 이 선언의 포커스를 바꾼다. 켤 때는 맨 위 인스턴스가 포커스 위치가 되고, 끌 때는 포커스 위치가 이 선언의
@@ -449,4 +453,9 @@ fn focused_layer(ctx: &egui::Context) -> Option<(egui::Id, egui::Id)> {
 fn cover_block_layer(id: PopupId, instance: PopupInstanceId) -> egui::LayerId {
     let block = super::draw::area_id_of(id, instance).with(super::draw::COVER_BLOCK);
     egui::LayerId::new(egui::Order::Foreground, block)
+}
+
+/// 키를 받을 수 있게 그려지는 host 인스턴스: 열림, 범위 보임, 부모 버튼이 대표하지 않음.
+fn takes_keys(p: &super::PopupState) -> bool {
+    p.open && p.scope_visible && p.display != super::display::PopupDisplay::Collapsed(None)
 }

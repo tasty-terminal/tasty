@@ -24,6 +24,8 @@ pub(crate) struct WindowInput {
     escape_fed: bool,
     /// 마지막 `key_events` 의 단계 4 판정.
     last_decision: crate::adapters::ui::input::key_nodes::KeyDecision,
+    /// 마지막 `key_events` 에서 누름 표가 판정을 바꾼 방식(`state::held_keys`).
+    last_held_route: crate::state::held_keys::HeldRoute,
     /// 마지막 `escape_with` 가 단계 8·11 에 넘긴 단계 4 판정. 그 Esc 를 판정한 호출의 값이다.
     last_escape_decision: crate::adapters::ui::input::key_nodes::KeyDecision,
     /// debug 키 주입이 유지하는 수식 키(`EguiKeySink::hold_modifiers`).
@@ -339,14 +341,36 @@ impl WindowInput {
                 Default::default()
             }
         };
-        self.last_decision = decision;
-        let fed = state.window_feeds_key(decision, egui_surface, true);
-        // 창처럼 뗌은 짝 누름의 수신자에게 보낸다(`MainView::pair_key_release`).
-        let key = match events.first() {
-            Some(egui::Event::Key { key, pressed, .. }) => Some((*key, *pressed)),
+        let held = match events.first() {
+            Some(egui::Event::Key {
+                key,
+                pressed,
+                repeat,
+                ..
+            }) => Some((
+                *key,
+                crate::state::held_keys::KeyPhase::of(*pressed, *repeat),
+            )),
             _ => None,
         };
+        // 창처럼 단계 4 직후 누름 표가 반복을 누름 노드로 보내거나 버린다(`MainView::decide_key_receiver`). 버린
+        // 반복은 단계 6 에서 끝난다(`MainKeySteps::judge_edit_key`).
+        let (decision, route) = state.route_held_key(engine, held, decision);
+        self.last_decision = decision;
+        self.last_held_route = route;
+        if route == crate::state::held_keys::HeldRoute::Dropped {
+            return None;
+        }
+        let fed = state.window_feeds_key(decision, egui_surface, true);
+        // 창처럼 뗌은 짝 누름의 수신자에게 보낸다(`MainView::pair_key_release`).
+        let key =
+            held.map(|(key, phase)| (key, phase != crate::state::held_keys::KeyPhase::Release));
         let fed = state.pair_key_release(key, fed);
+        if fed.is_some()
+            && let crate::adapters::ui::input::key_nodes::KeyDecision::Path(routed) = decision
+        {
+            state.note_press_node(engine, held, routed.receiver);
+        }
         state.mark_escape_segment(
             fed.is_some(),
             events
@@ -380,6 +404,11 @@ impl WindowInput {
     /// 마지막 `key_events` 가 그 키에 내린 단계 4 판정. 창의 뒤 단계(터미널 게이트·단축키·끝 목적지)가 읽는 값이다.
     pub(crate) fn last_decision(&self) -> crate::adapters::ui::input::key_nodes::KeyDecision {
         self.last_decision
+    }
+
+    /// 마지막 `key_events` 에서 누름 표가 판정을 바꾼 방식.
+    pub(crate) fn last_held_route(&self) -> crate::state::held_keys::HeldRoute {
+        self.last_held_route
     }
 
     /// 창이 실물 Win·Super 를 누른 것으로 보는지(debug 주입이 유지하는 값).

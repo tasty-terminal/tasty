@@ -7,6 +7,7 @@ use super::{MainView, modal_blocks_input};
 use crate::adapters::ui::input::edit_key::EditKey;
 use crate::app::plugin_glue::shortcut::WindowPluginBindings;
 use crate::runtime::engine_read::EngineRead;
+use crate::state::held_keys::HeldRoute;
 use crate::view::ViewAction;
 use crate::view::key_event::KeyEventSteps;
 
@@ -59,7 +60,11 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
         if !self.key_settled {
             self.view.settle_key_event(self.engine, event);
         }
-        self.view.run_node_editor(self.engine, event)
+        match self.view.held_route {
+            HeldRoute::Dropped => None,
+            HeldRoute::Owned => Some(None),
+            HeldRoute::Fresh => self.view.run_node_editor(self.engine, event),
+        }
     }
 
     // 단계 7 은 Linux explorer IME 키 하나다. 다른 OS 에는 가로챌 사건이 없다.
@@ -74,6 +79,7 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
 
     fn feed_egui(&mut self, event: &WindowEvent, judged: Option<EditKey>) -> Option<(bool, bool)> {
         if let WindowEvent::KeyboardInput { event: key, .. } = event
+            && self.view.held_route == HeldRoute::Fresh
             && self.view.dispatch_settled_bindings(
                 self.engine,
                 key,

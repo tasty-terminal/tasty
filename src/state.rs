@@ -395,7 +395,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             key_event_dragging: false,
             #[cfg(feature = "gui")]
-            egui_held_keys: Vec::new(),
+            held_presses: Default::default(),
             #[cfg(feature = "gui")]
             explorer_clipboard: Default::default(),
             #[cfg(feature = "gui")]

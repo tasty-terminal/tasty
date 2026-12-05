@@ -167,7 +167,7 @@ impl App {
             crate::input::tree::WindowAccess::Event(&mut main.state),
             crate::input::tree::dispatch::LayoutAccess::Event(engine.core),
         );
-        main.store_key_event(result);
+        main.store_key_event(engine.core, event, result);
         Some(commands)
     }
 

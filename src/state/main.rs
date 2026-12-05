@@ -346,9 +346,9 @@ pub struct MainViewState {
     #[cfg(feature = "gui")]
     pub(crate) key_event_dragging: bool,
 
-    /// 창이 egui 에 실은 누름 가운데 뗌이 오지 않은 키(`state::held_keys`).
+    /// 창의 누름 표: 뗌이 오지 않은 누름과 그 누름을 받은 노드, egui 적재 여부(`state::held_keys`).
     #[cfg(feature = "gui")]
-    pub(crate) egui_held_keys: Vec<egui::Key>,
+    pub(crate) held_presses: super::held_keys::HeldPresses,
 
     /// Explorer의 파일 복사·잘라내기 목록. 앱의 모든 창이 같은 슬롯을 쓰며 로컬 경로는 OS 파일 클립보드에도 올린다. 저장하지 않는다.
     #[cfg(feature = "gui")]

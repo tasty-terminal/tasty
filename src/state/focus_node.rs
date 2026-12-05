@@ -195,7 +195,7 @@ impl super::MainViewState {
         }
     }
 
-    fn plugin_node_alive(&self, id: u64) -> bool {
+    pub(super) fn plugin_node_alive(&self, id: u64) -> bool {
         self.popups.plugin_scope(id).is_some() && !self.plugin_popup_hidden.contains(&id)
     }
 
@@ -706,7 +706,7 @@ impl super::MainViewState {
     }
 
     /// 팝업 노드의 배치 범위와 순번. 펼친 팝업은 창에 선다.
-    fn node_placement(&self, node: PopupNode) -> Option<(PopupScope, u64)> {
+    pub(super) fn node_placement(&self, node: PopupNode) -> Option<(PopupScope, u64)> {
         match node {
             PopupNode::Host(iid) => self
                 .popups
@@ -730,7 +730,7 @@ impl super::MainViewState {
     }
 
     /// `path` 위의 범위를 덮는 보이는 팝업 중 순번이 가장 큰 것. `above` 를 주면 그보다 순번이 큰 것만 본다.
-    fn top_cover_over(&self, path: &ScopePath, above: Option<u64>) -> Option<PopupNode> {
+    pub(super) fn top_cover_over(&self, path: &ScopePath, above: Option<u64>) -> Option<PopupNode> {
         let host = self.popups.covering_nodes().filter_map(|(iid, scope, z)| {
             path.contains(&scope).then_some((PopupNode::Host(iid), z))
         });
