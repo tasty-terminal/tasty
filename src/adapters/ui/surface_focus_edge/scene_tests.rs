@@ -302,7 +302,7 @@ fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
             banner_body_cut: None,
         },
     );
-    let paint = |host_popup_on_top: bool| {
+    let paint = |has_body: bool| {
         let ctx = egui::Context::default();
         ctx.set_pixels_per_point(PPP);
         let input = egui::RawInput {
@@ -316,9 +316,8 @@ fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
             super::paint(
                 ctx,
                 &state,
-                Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                has_body.then(|| crate::app::plugin_display::PluginDisplay::new(&mgr)),
                 &composed,
-                host_popup_on_top,
                 PPP,
             );
         })

@@ -469,6 +469,16 @@ fn draw_plugin_popups_with_keys(
         // 첫 프레임을 받기 전 context를 반복 요청하면 폰트 atlas가 포함된
         // 프레임이 후속 프레임에 대체될 수 있어 초기 요청은 한 번만 보낸다.
         let physical = crate::plugin_bridge::mesh_region_of(mesh_rect, ppp);
+        let has_frame = mgr.popup_mesh_frame(snap.instance_id).is_some();
+        if has_frame {
+            painter.add(egui::Shape::Callback(egui::PaintCallback {
+                rect: mesh_rect,
+                callback: std::sync::Arc::new(PopupMeshPaint {
+                    instance: snap.instance_id,
+                    region: physical,
+                }),
+            }));
+        }
         let w_px = physical.width.value().round().max(1.0) as u32;
         let h_px = physical.height.value().round().max(1.0) as u32;
         let geom = (w_px, h_px, ppp.to_bits());
@@ -483,7 +493,6 @@ fn draw_plugin_popups_with_keys(
                 .plugin_popup_user_activated
                 .insert(snap.instance_id, snap.plugin_id.clone());
         }
-        let has_frame = mgr.popup_mesh_frame(snap.instance_id).is_some();
         let fwd = state
             .plugin_mesh_popup_forward
             .entry(snap.instance_id)
@@ -620,6 +629,12 @@ fn outside_target(
         closes_on_outside_click: snap.dismiss_on_outside_click,
         has_open_child,
     }
+}
+
+/// Marks the point in the shell's paint list where the plugin renderer supplies the body.
+pub(crate) struct PopupMeshPaint {
+    pub(crate) instance: u64,
+    pub(crate) region: crate::model::PhysicalRect,
 }
 
 struct MeshSnap {

@@ -491,7 +491,7 @@ impl GpuState {
         let output = self.acquire_surface()?;
         timing.acquire_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let t0 = std::time::Instant::now();
-        let (mut full_output, host_popup_on_top) = self.run_egui_frame(
+        let mut full_output = self.run_egui_frame(
             state,
             engine,
             window,
@@ -592,27 +592,19 @@ impl GpuState {
         }
 
         let t0 = std::time::Instant::now();
+        self.retain_drawn_mesh_popups(&state.plugin_mesh_popup_regions);
         self.render_egui_pass_and_mesh_popups(
             &view,
             &full_output.textures_delta,
             &paint_jobs,
             &screen_descriptor,
-            state.plugin_mesh_popup_regions.as_slice(),
-            plugin_manager,
-            host_popup_on_top,
-            None,
         );
         timing.egui_pass_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         // 구멍 방식 그림은 주 pass 가 이미 그렸다. 주 표면 present 뒤에 기록한다.
         let main_overlay_job =
             crate::state::webview_overlay::take_main_surface_job(&mut state.webview_overlay);
-        self.paint_webview_overlay(
-            state,
-            full_output.pixels_per_point,
-            plugin_manager,
-            host_popup_on_top,
-        );
+        self.paint_webview_overlay(state, full_output.pixels_per_point);
         self.free_egui_textures(&full_output.textures_delta);
 
         // 배너 셸 위에 콘텐츠를 합성한다. 빈 regions로도 호출해 닫힌 배너의 Renderer를 정리한다.

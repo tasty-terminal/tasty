@@ -97,7 +97,6 @@ pub(crate) fn paint(
     state: &MainViewState,
     plugin_manager: Option<PluginDisplay<'_>>,
     composed: &std::collections::HashMap<u64, ComposedPopup>,
-    host_popup_on_top: bool,
     scale_factor: f32,
 ) {
     if state.surface_focus_edges.is_empty() {
@@ -105,7 +104,7 @@ pub(crate) fn paint(
     }
     let theme = crate::theme::theme();
     let bodies = match plugin_manager {
-        Some(mgr) if host_popup_on_top => composited_bodies(
+        Some(mgr) => composited_bodies(
             &state.plugin_mesh_popup_regions,
             composed,
             |iid| mgr.popup_mesh_frame(iid).is_some(),
@@ -124,19 +123,9 @@ pub(crate) fn paint(
             ring: edge.ring,
             corner_radius: tasty_type_geometry::length::LogicalPx(0.0),
         };
-        for piece in edge_pieces(row, host_popup_on_top, &bodies) {
+        for piece in subtract(row, &bodies) {
             widget.paint_rows(&painter.with_clip_rect(piece), &theme, edge.leaf, edge.rows);
         }
-    }
-}
-
-/// 띠 행에서 칠할 조각. host 팝업이 위일 때만 먼저 합성된 plugin 본문 영역을 뺀다. 아니면 plugin 본문이
-/// egui 뒤에 합성되어 띠를 덮으므로 행을 그대로 칠한다.
-fn edge_pieces(row: egui::Rect, host_popup_on_top: bool, bodies: &[egui::Rect]) -> Vec<egui::Rect> {
-    if host_popup_on_top {
-        subtract(row, bodies)
-    } else {
-        vec![row]
     }
 }
 
@@ -212,7 +201,7 @@ mod scene_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{ComposedPopup, composited_bodies, edge_pieces, subtract};
+    use super::{ComposedPopup, composited_bodies, subtract};
     use crate::model::{PhysicalPx, PhysicalRect};
 
     fn r(x0: f32, y0: f32, x1: f32, y1: f32) -> egui::Rect {
@@ -248,13 +237,13 @@ mod tests {
     /// host 팝업이 plugin 팝업 위면 먼저 합성된 본문 자리를 띠 행에서 비운다. 아래면 본문이 띠 뒤에
     /// 합성되어 덮으므로 행을 그대로 칠한다.
     #[test]
-    fn the_row_opens_only_under_a_host_popup_on_top() {
+    fn the_row_excludes_prepared_popup_bodies() {
         let row = r(0.0, 0.0, 100.0, 2.0);
         let body = [r(40.0, -10.0, 60.0, 50.0)];
-        let under = edge_pieces(row, true, &body);
+        let under = subtract(row, &body);
         assert_eq!(area(&under), 160.0);
         assert!(under.iter().all(|p| p.right() <= 40.0 || p.left() >= 60.0));
-        assert_eq!(edge_pieces(row, false, &body), vec![row]);
+        assert_eq!(subtract(row, &[]), vec![row]);
     }
 
     /// 비우는 자리는 팝업 영역 전체가 아니라 합성된 primitive의 잘림 영역이다. 팝업 영역으로 자르고

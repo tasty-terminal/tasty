@@ -191,7 +191,7 @@ fn the_popup_bodies_are_decoded_before_the_edge_reads_them() {
     );
     // 합성 함수의 시그니처부터 다음 함수 정의 앞까지를 본문으로 읽는다.
     let start = src
-        .find("fn render_egui_mesh_popups(")
+        .find("fn render_popup_body(")
         .expect("egui_mesh_prepare.rs 에 팝업 합성 함수가 있어야 한다");
     let rest = &src[start + 1..];
     let end = rest

@@ -80,7 +80,7 @@ fn frame(
         );
         state.popups = popups;
         persist_released(state, engine, &drawn.released);
-        layers = drawn.layers;
+        layers = drawn.layers.into_iter().map(|(_, layer)| layer).collect();
     }));
     layers
 }
@@ -250,19 +250,23 @@ fn the_hint_stays_below_other_popups() {
     hold_ctrl_long(&mut state);
     frame(&ctx, &mut state, &read, Pointer::Idle);
     let layers = frame(&ctx, &mut state, &read, Pointer::Idle);
-    assert_eq!(layers.len(), 1, "only the notifications layer takes focus");
+    assert_eq!(
+        layers.len(),
+        2,
+        "the hint and notifications have distinct layers"
+    );
     let notifications = state.popups.visible_rect("notifications").expect("open");
     let hint = hint_rect(&state);
     let overlap = hint.intersect(notifications);
     assert!(overlap.is_positive(), "the two popups overlap");
-    assert_eq!(ctx.layer_id_at(overlap.center()), Some(layers[0]));
+    assert_eq!(ctx.layer_id_at(overlap.center()), Some(layers[1]));
 
     let bare = egui::pos2(hint.left() + 4.0, hint.center().y);
     assert!(!notifications.contains(bare));
     frame(&ctx, &mut state, &read, Pointer::Press(bare));
     frame(&ctx, &mut state, &read, Pointer::Release(bare));
     let layers = frame(&ctx, &mut state, &read, Pointer::Idle);
-    assert_eq!(ctx.layer_id_at(overlap.center()), Some(layers[0]));
+    assert_eq!(ctx.layer_id_at(overlap.center()), Some(layers[1]));
     assert!(state.popups.is_focused("notifications"));
 }
 

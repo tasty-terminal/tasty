@@ -217,7 +217,7 @@ impl PopupManager {
         let mut fullscreen_requested: Option<crate::adapters::ui::fullscreen::StageId> = None;
         let mut layers: Vec<egui::LayerId> = Vec::new();
         // 포커스를 받는 팝업의 레이어. 호출자가 plugin 팝업과의 순서를 정할 때 쓴다.
-        let mut focus_layers: Vec<egui::LayerId> = Vec::new();
+        let mut ranked_layers: Vec<(u64, egui::LayerId)> = Vec::new();
         let mut overlay_targets: Vec<crate::state::webview_overlay::OverlayTarget> = Vec::new();
 
         // 누른 프레임에는 상자 안 판정도 누름 스냅샷의 좌표를 쓴다. 바깥 누름과 같은 점이다.
@@ -552,10 +552,10 @@ impl PopupManager {
                         let block =
                             super::press::block_pointer(ctx, layer_id.id.with(COVER_BLOCK), cover);
                         layers.push(block);
-                        focus_layers.push(block);
+                        ranked_layers.push((popup.z_seq, block));
                     }
                     layers.push(layer_id);
-                    focus_layers.push(layer_id);
+                    ranked_layers.push((popup.z_seq, layer_id));
 
                     // 펼친 갈래·plugin 팝업과 같이 범위에 불투명 모드 페이지가 보이면 scrim을 칠하지 않는다.
                     let look = super::display::CollapsedDraw {
@@ -644,14 +644,10 @@ impl PopupManager {
             if let Some(cover) = popup.cover_rect(draw_ctx, screen_rect) {
                 let block = super::press::block_pointer(ctx, layer_id.id.with(COVER_BLOCK), cover);
                 layers.push(block);
-                if popup.arrange.takes_focus {
-                    focus_layers.push(block);
-                }
+                ranked_layers.push((popup.z_seq, block));
             }
             layers.push(layer_id);
-            if popup.arrange.takes_focus {
-                focus_layers.push(layer_id);
-            }
+            ranked_layers.push((popup.z_seq, layer_id));
 
             // 그림자가 이웃 영역까지 어둡게 하지 않도록 팝업 소속 범위로 자른다.
             let painter = ctx.layer_painter(layer_id).with_clip_rect(scope_clip);
@@ -1040,7 +1036,7 @@ impl PopupManager {
             covers,
             #[cfg(test)]
             hovered: hovered_popup.is_some(),
-            layers: focus_layers,
+            layers: ranked_layers,
             fullscreen_requested,
             hit_rects,
             overlay_targets,
@@ -1050,6 +1046,7 @@ impl PopupManager {
     }
 
     /// 현재 그릴 수 있고 포커스를 받는 팝업 중 z가 가장 높은 것을 찾는다.
+    #[cfg(test)]
     pub fn topmost_visible_open(
         &self,
         draw_ctx: Option<&LayoutContext>,

@@ -18,13 +18,7 @@ use crate::state::webview_overlay::{OverlayTarget, TargetKind};
 pub(super) fn ordered_layers(
     targets: &[OverlayTarget],
     egui_order: &[egui::LayerId],
-    host_on_top: bool,
 ) -> Vec<egui::LayerId> {
-    let rank = |kind: TargetKind| match (kind, host_on_top) {
-        (TargetKind::PluginPopup, false) | (TargetKind::HostPopup, true) => 1,
-        (TargetKind::PluginPopup, true) | (TargetKind::HostPopup, false) => 0,
-        (TargetKind::Dropdown, _) => 2,
-    };
     let pos = |layer: egui::LayerId| {
         egui_order
             .iter()
@@ -34,7 +28,11 @@ pub(super) fn ordered_layers(
     let mut layers: Vec<(usize, usize, egui::LayerId)> = Vec::new();
     for t in targets {
         if !layers.iter().any(|(_, _, l)| *l == t.layer) {
-            layers.push((rank(t.kind), pos(t.layer), t.layer));
+            layers.push((
+                usize::from(t.kind == TargetKind::Dropdown),
+                pos(t.layer),
+                t.layer,
+            ));
         }
     }
     layers.sort_by_key(|(rank, pos, _)| (*rank, *pos));
@@ -77,14 +75,13 @@ pub(super) fn restrict_to_pages(
 pub(super) fn overlay_shapes(
     ctx: &egui::Context,
     targets: &[OverlayTarget],
-    host_on_top: bool,
     pages: &[egui::Rect],
 ) -> Vec<ClippedShape> {
     if pages.is_empty() || targets.is_empty() {
         return Vec::new();
     }
     let egui_order: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
-    let layers = ordered_layers(targets, &egui_order, host_on_top);
+    let layers = ordered_layers(targets, &egui_order);
     restrict_to_pages(clone_layers(ctx, &layers), pages)
 }
 
@@ -102,8 +99,6 @@ impl super::GpuState {
         &mut self,
         state: &mut crate::state::MainViewState,
         pixels_per_point: f32,
-        plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-        host_on_top: bool,
     ) {
         let Some(mut job) = state.webview_overlay.paint_job.take() else {
             return;
@@ -111,14 +106,7 @@ impl super::GpuState {
         let shapes = std::mem::take(&mut job.shapes);
         // 숨긴 host 에 그린 그림은 화면에 없으므로 페이지가 아니라 host 를 보일 근거로만 남긴다.
         let shown = self.overlay_shown();
-        match self.render_webview_overlay(
-            shapes,
-            &job.pages,
-            pixels_per_point,
-            state.plugin_mesh_popup_regions.as_slice(),
-            plugin_manager,
-            host_on_top,
-        ) {
+        match self.render_webview_overlay(shapes, pixels_per_point) {
             Ok(true) => {
                 let size = [self.size.width, self.size.height];
                 if shown {
@@ -146,11 +134,7 @@ impl super::GpuState {
     pub(super) fn render_webview_overlay(
         &mut self,
         shapes: Vec<ClippedShape>,
-        pages: &[egui::Rect],
         pixels_per_point: f32,
-        mesh_popup_regions: &[(u64, crate::model::PhysicalRect)],
-        plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-        host_on_top: bool,
     ) -> Result<bool, String> {
         let Some(overlay) = self.overlay_surface.as_ref().filter(|o| o.paintable()) else {
             return Ok(false);
@@ -219,10 +203,6 @@ impl super::GpuState {
             &egui::TexturesDelta::default(),
             &paint_jobs,
             &screen_descriptor,
-            mesh_popup_regions,
-            plugin_manager,
-            host_on_top,
-            Some(pages),
         );
         output.present();
         Ok(true)
@@ -263,12 +243,9 @@ mod tests {
             target(TargetKind::HostPopup, host),
             target(TargetKind::PluginPopup, plugin),
         ];
+        assert_eq!(ordered_layers(&targets, &order), vec![plugin, host, drop]);
         assert_eq!(
-            ordered_layers(&targets, &order, true),
-            vec![plugin, host, drop]
-        );
-        assert_eq!(
-            ordered_layers(&targets, &order, false),
+            ordered_layers(&targets, &[host, plugin, drop]),
             vec![host, plugin, drop]
         );
     }
@@ -325,7 +302,6 @@ mod tests {
             cloned = overlay_shapes(
                 ctx,
                 &[target(TargetKind::HostPopup, popup)],
-                false,
                 &[er(0.0, 0.0, 400.0, 600.0)],
             );
         });

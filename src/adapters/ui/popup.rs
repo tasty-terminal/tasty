@@ -266,7 +266,7 @@ pub struct PopupDrawResult {
     pub hovered: bool,
     /// 그린 팝업 가운데 포커스를 받는 팝업의 레이어. egui_bridge가 plugin 팝업과의 순서를 정할 때 쓴다.
     /// 포커스를 받지 않는 팝업은 관리자가 이 레이어들 아래에 둔다.
-    pub layers: Vec<egui::LayerId>,
+    pub layers: Vec<(u64, egui::LayerId)>,
     /// 전체화면 버튼으로 요청한 무대 ID. 실제 진입은 MainViewState를 가진 호출부에서 처리한다.
     pub fullscreen_requested: Option<crate::adapters::ui::fullscreen::StageId>,
     /// 실제 그린 팝업의 영역과 z_seq. plugin 팝업이 위에 덮인 host 팝업을 판별할 때 쓴다.

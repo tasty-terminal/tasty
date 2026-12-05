@@ -855,35 +855,27 @@ impl GpuState {
     /// 콘텐츠는 content_rect 안으로 자르고 host 셸은 그 영역을 비워 어느 순서든 콘텐츠를 가리지 않는다.
     /// `size_in_pixels` 는 그리는 surface 의 크기다. `page_clip` 이 있으면(WebView 오버레이 pass)
     /// 콘텐츠를 그 페이지 합집합 안으로 더 자른다.
-    pub(super) fn render_egui_mesh_popups(
+    pub(super) fn retain_drawn_mesh_popups(&mut self, regions: &[(u64, PhysicalRect)]) {
+        prune_mesh_targets(&mut self.egui_mesh_popup_targets, regions);
+    }
+
+    pub(super) fn render_popup_body(
         &mut self,
         view: &wgpu::TextureView,
-        regions: &[(u64, PhysicalRect)],
-        plugin_manager: PluginDisplay<'_>,
-        size_in_pixels: [u32; 2],
-        page_clip: Option<&[egui::Rect]>,
+        body: &crate::plugin_bridge::popup_render::PopupMeshPaint,
+        size: [u32; 2],
+        clip: egui::Rect,
     ) {
-        if !prune_mesh_targets(&mut self.egui_mesh_popup_targets, regions) {
-            return;
-        }
-
-        // 본문은 egui 패스 전 [`Self::prepare_mesh_popups`]가 이번 프레임에 한 번 디코드했다. 띠 구멍이 그
-        // 결과를 읽었으므로 여기서 다시 디코드하지 않는다(그 사이 plugin이 새 generation을 써도 이 프레임은 같은 본문).
-        for (iid, rect) in regions {
-            if plugin_manager.popup_mesh_frame(*iid).is_none() {
-                continue;
-            }
-            if let Some(t) = self.egui_mesh_popup_targets.get_mut(iid) {
-                composite_mesh_target(
-                    &self.device,
-                    &self.queue,
-                    t,
-                    view,
-                    *rect,
-                    size_in_pixels,
-                    page_clip,
-                );
-            }
+        if let Some(target) = self.egui_mesh_popup_targets.get_mut(&body.instance) {
+            composite_mesh_target(
+                &self.device,
+                &self.queue,
+                target,
+                view,
+                body.region,
+                size,
+                Some(std::slice::from_ref(&clip)),
+            );
         }
     }
 

@@ -81,90 +81,48 @@ fn enforce_foreground_z_order(
     }
 }
 
-/// host·plugin 팝업의 그룹 순서를 set_sublayer로 지정한다. 단순 그리기 호출 순서에 의존하지 않는다.
-/// 두 종류가 번갈아 겹치는 개별 순서는 지원하지 않고 그룹 전체를 위·아래로 배치한다.
-/// host 그룹은 포커스를 받는 팝업만이다.
-///
-/// 위 묶음 전체를 아래 묶음의 레이어 하나([`top_lower_popup_layer`])에만 자식으로 건다. egui `end_pass`는
-/// sublayer 부모를 HashMap 순서로 처리해 나중에 처리한 부모 뒤에 자식을 붙이므로, 부모가 여럿이면 패스마다
-/// 위 묶음이 다른 아래 레이어 뒤에 붙는다. 덮는 팝업은 덮음 막이와 셸 두 레이어라 이 경우가 된다.
-fn enforce_host_plugin_popup_z_order(
-    ctx: &egui::Context,
-    host_popup_layers: &[egui::LayerId],
-    plugin_popup_layers: &[egui::LayerId],
-    host_popup_on_top: bool,
-) {
-    let (lower, upper) = if host_popup_on_top {
-        (plugin_popup_layers, host_popup_layers)
-    } else {
-        (host_popup_layers, plugin_popup_layers)
-    };
-    if upper.is_empty() {
-        return;
-    }
-    let Some(parent) = top_lower_popup_layer(ctx, lower) else {
-        return;
-    };
-    for child in upper {
-        ctx.set_sublayer(parent, *child);
-    }
-}
-
-/// 아래 묶음에서 이번 패스 끝에 맨 위에 올 레이어. 이번 패스까지 쌓인 순서 벡터(`Memory::layer_ids`)에서
-/// 가장 뒤의 것이다. 이미 순서에 있는 레이어의 이번 패스 올림 예약은 이 벡터에 보이지 않으므로, 아래 묶음 일부만
-/// 올라가는 패스에는 패스 끝 맨 위가 아닐 수 있다. plugin 묶음은 대개 함께 올리지만, 셸 위에 있던 덮음 막이를
-/// 셸 아래로 되돌리는 패스(`cover_layers::PassLift`), 접힌 팝업의 보기 버튼 Area가 처음 보이거나 다시 보인
-/// 패스, 뒤로·앞으로 버튼으로 막이를 누른 패스(egui가 그 막이만 올린다)에는 일부만 오른다.
-/// egui는 순서에 없는 레이어를 순서 있는 레이어를 모두 그린 뒤에 그리므로, 그런 아래 레이어는 위 묶음보다
-/// 위에 남는다. 그래서 순서에 없는 아래 레이어는 여기서 묶음 순서대로 `move_to_top`해 순서에 넣고 그중
-/// 마지막을 부모로 한다. 이번 패스에 올린 레이어는 순서 끝에 붙어 이미 있던 레이어보다 위다.
-fn top_lower_popup_layer(ctx: &egui::Context, lower: &[egui::LayerId]) -> Option<egui::LayerId> {
-    let order: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
-    let missing: Vec<egui::LayerId> = lower
-        .iter()
-        .filter(|l| !order.contains(l))
-        .copied()
-        .collect();
-    if let Some(last) = missing.last() {
-        for layer in &missing {
-            ctx.move_to_top(*layer);
+fn order_drawn_popups(ctx: &egui::Context, state: &MainViewState) {
+    let mut layers = state.popup_layers.clone();
+    for &(instance, z) in &state.plugin_popup_key_candidates {
+        let cover = crate::plugin_bridge::popup_render::window_cover(instance, z);
+        if state.plugin_popup_layers.contains(&cover.block) {
+            layers.push((z, cover.block));
         }
-        return Some(*last);
+        layers.push((z, cover.body));
     }
-    lower
-        .iter()
-        .copied()
-        .max_by_key(|l| order.iter().position(|o| o == l))
+    order_popup_layers(
+        ctx,
+        &mut layers,
+        state
+            .webview_overlay
+            .targets
+            .iter()
+            .filter(|t| t.kind == crate::state::webview_overlay::TargetKind::Dropdown)
+            .map(|t| t.layer),
+    );
 }
 
-/// 양쪽 팝업 그룹의 최대 z_seq를 비교한다. 한쪽이 없으면 false다.
-/// 셸 정렬과 GPU 콘텐츠 합성은 같은 값을 사용한다. 그룹 전체를 정렬하므로
-/// host A < plugin B < host C처럼 종류가 섞인 개별 순서를 모두 재현하지는 못한다.
-pub(super) fn host_popup_should_render_on_top(
-    host_top_z_seq: Option<u64>,
-    plugin_top_z_seq: Option<u64>,
-) -> bool {
-    match (host_top_z_seq, plugin_top_z_seq) {
-        (Some(host), Some(plugin)) => host > plugin,
-        _ => false,
+/// Keep each cover immediately below its shell. Hit testing uses the same instance z.
+fn order_popup_layers(
+    ctx: &egui::Context,
+    layers: &mut [(u64, egui::LayerId)],
+    dropdowns: impl Iterator<Item = egui::LayerId>,
+) {
+    if layers.is_empty() {
+        return;
     }
-}
-
-/// 그릴 수 있는 인스턴스만 셸·본문·WebView 오버레이의 합성 순서를 결정한다.
-fn visible_host_on_top(
-    popups: &ui::popup::PopupManager,
-    plugins: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-    layout: &ui::LayoutContext,
-) -> bool {
-    let host = popups.topmost_visible_open(Some(layout)).map(|(_, _, z)| z);
-    let plugin = plugins.and_then(|display| {
-        display
-            .local_popups(popups)
-            .filter(|(_, _, scope)| ui::popup::PopupManager::is_scope_visible(scope, Some(layout)))
-            .map(|(_, instance, _)| instance.z_seq)
-            .max()
+    layers.sort_by_key(|(z, _)| *z);
+    ctx.memory_mut(|memory| {
+        let areas = memory.areas_mut();
+        let mut previous = None;
+        for layer in layers.iter().map(|(_, id)| *id).chain(dropdowns) {
+            areas.move_to_top(layer);
+            if let Some(below) = previous {
+                areas.place_above(layer, below);
+            }
+            previous = Some(layer);
+        }
     });
-    host_popup_should_render_on_top(host, plugin)
 }
 
 impl GpuState {
@@ -178,7 +136,7 @@ impl GpuState {
         dividers: &[PhysicalRect],
         terminal_rect: PhysicalRect,
         plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-    ) -> (egui::FullOutput, bool) {
+    ) -> egui::FullOutput {
         self.egui_ctx.options_mut(|o| {
             o.line_scroll_speed = engine.settings.general.wheel_line_scroll;
         });
@@ -215,7 +173,6 @@ impl GpuState {
             terminal_rect,
             scale_factor,
         );
-        let host_popup_on_top = visible_host_on_top(&state.popups, plugin_manager, &cover_layout);
         crate::plugin_bridge::window_covers::prepare(
             state,
             Some(cover_layout),
@@ -302,17 +259,10 @@ impl GpuState {
                     state,
                     plugin_manager,
                     &composed_popups,
-                    host_popup_on_top,
                     scale_factor,
                 );
                 enforce_foreground_z_order(ctx, state.banner_layer, pane_rects);
                 // 입력 영역 갱신 순서와 별개로 최종 레이어 순서를 명시한다.
-                enforce_host_plugin_popup_z_order(
-                    ctx,
-                    &state.popup_layers,
-                    &state.plugin_popup_layers,
-                    host_popup_on_top,
-                );
                 crate::plugin_bridge::banner_render::draw_plugin_banners(
                     ctx,
                     state,
@@ -342,13 +292,12 @@ impl GpuState {
                 );
 
                 crate::state::webview_overlay::end_frame(ctx, &mut state.webview_overlay);
+                order_drawn_popups(ctx, state);
                 crate::state::webview_overlay::prepare_paint_job(
                     &mut state.webview_overlay,
                     has_overlay_surface,
                     surface_size,
-                    |targets, pages| {
-                        super::overlay_paint::overlay_shapes(ctx, targets, host_popup_on_top, pages)
-                    },
+                    |targets, pages| super::overlay_paint::overlay_shapes(ctx, targets, pages),
                 );
                 // egui가 프레임마다 커서를 갱신하므로 저장된 창 리사이즈 방향도 여기서 반영한다.
                 if let Some(dir) = state.pending_resize_cursor {
@@ -365,7 +314,7 @@ impl GpuState {
                 |id| mgr.popup_mesh_frame(id).is_some(),
             );
         }
-        (output, host_popup_on_top)
+        output
     }
 
     /// 메인 창의 egui 패스 하나. 패스 하나는 입력 몫 하나다. 창이 끊은 자리 하나(`InputCuts::split_pass`)로 이번
@@ -794,24 +743,6 @@ mod tests {
             term_font_signature(&terminal_font_request(&f, 1.0)),
             term_font_signature(&terminal_font_request(&f, 2.0))
         );
-    }
-
-    /// 나중에 연 host 팝업이 plugin 팝업보다 위에 온다.
-    #[test]
-    fn host_popup_on_top_when_host_z_seq_is_higher() {
-        assert!(host_popup_should_render_on_top(Some(2), Some(1)));
-    }
-
-    #[test]
-    fn plugin_popup_stays_on_top_when_plugin_z_seq_is_higher() {
-        assert!(!host_popup_should_render_on_top(Some(1), Some(2)));
-    }
-
-    #[test]
-    fn no_contention_when_only_one_kind_open() {
-        assert!(!host_popup_should_render_on_top(Some(5), None));
-        assert!(!host_popup_should_render_on_top(None, Some(5)));
-        assert!(!host_popup_should_render_on_top(None, None));
     }
 }
 

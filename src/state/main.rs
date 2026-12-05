@@ -154,7 +154,7 @@ pub struct MainViewState {
     pub(crate) link_remote_tip: Option<crate::adapters::ui::link_remote_tip::LinkRemoteTipState>,
     /// 현재 프레임의 포커스를 받는 호스트 팝업 레이어. plugin 팝업과 그리기 순서를 정할 때 쓴다.
     #[cfg(feature = "gui")]
-    pub(crate) popup_layers: Vec<egui::LayerId>,
+    pub(crate) popup_layers: Vec<(u64, egui::LayerId)>,
     /// 현재 프레임의 플러그인 팝업 셸 레이어. raw layer는 Area 순서에 등록되지 않아
     /// egui_bridge가 host/plugin 간 순서를 set_sublayer로 명시한다.
     #[cfg(feature = "gui")]

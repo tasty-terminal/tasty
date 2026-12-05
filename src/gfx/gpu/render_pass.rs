@@ -1,4 +1,3 @@
-use crate::app::plugin_display::PluginDisplay;
 use crate::model::PhysicalRect;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
@@ -289,43 +288,36 @@ impl GpuState {
         }
     }
 
-    /// 팝업 z_seq 판정에 따라 host UI와 plugin 콘텐츠 합성 순서를 정한다.
-    /// plugin 셸은 content_rect를 비워 어느 순서든 자기 콘텐츠를 가리지 않는다.
-    /// mesh 도 `screen_descriptor` 의 surface 크기로 그리고, `page_clip` 이 있으면 그 페이지 안만 칠한다.
-    #[allow(clippy::too_many_arguments)] // reason: 두 pass 호출에 필요한 인자 그대로 전달
+    /// Render host primitives up to each plugin body, then resume above that body.
     pub(super) fn render_egui_pass_and_mesh_popups(
         &mut self,
         view: &wgpu::TextureView,
         textures_delta: &egui::TexturesDelta,
         paint_jobs: &[egui::ClippedPrimitive],
         screen_descriptor: &egui_wgpu::ScreenDescriptor,
-        mesh_popup_regions: &[(u64, PhysicalRect)],
-        plugin_manager: Option<PluginDisplay<'_>>,
-        host_popup_on_top: bool,
-        page_clip: Option<&[egui::Rect]>,
     ) {
-        let size_in_pixels = screen_descriptor.size_in_pixels;
-        let render_mesh_popups = |this: &mut Self| {
-            if let Some(mgr) = plugin_manager {
-                this.render_egui_mesh_popups(
-                    view,
-                    mesh_popup_regions,
-                    mgr,
-                    size_in_pixels,
-                    page_clip,
-                );
+        let empty = egui::TexturesDelta::default();
+        let mut textures = textures_delta;
+        let mut start = 0;
+        for (i, job) in paint_jobs.iter().enumerate() {
+            let egui::epaint::Primitive::Callback(callback) = &job.primitive else {
+                continue;
+            };
+            let Some(body) = callback
+                .callback
+                .downcast_ref::<crate::plugin_bridge::popup_render::PopupMeshPaint>()
+            else {
+                continue;
+            };
+            if start < i || !textures.set.is_empty() {
+                self.render_egui_pass(view, textures, &paint_jobs[start..i], screen_descriptor);
+                textures = &empty;
             }
-        };
-        let render_egui = |this: &mut Self| {
-            this.render_egui_pass(view, textures_delta, paint_jobs, screen_descriptor);
-        };
-
-        if host_popup_on_top {
-            render_mesh_popups(self);
-            render_egui(self);
-        } else {
-            render_egui(self);
-            render_mesh_popups(self);
+            self.render_popup_body(view, body, screen_descriptor.size_in_pixels, job.clip_rect);
+            start = i + 1;
+        }
+        if start < paint_jobs.len() || !textures.set.is_empty() {
+            self.render_egui_pass(view, textures, &paint_jobs[start..], screen_descriptor);
         }
     }
 }

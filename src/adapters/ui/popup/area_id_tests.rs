@@ -15,7 +15,12 @@ fn frame(ctx: &egui::Context, mgr: &mut PopupManager) -> Vec<egui::LayerId> {
     };
     let mut layers = Vec::new();
     drop(ctx.run(raw, |ctx| {
-        layers = mgr.draw(ctx, &mut |_, _| {}, None, &[]).layers;
+        layers = mgr
+            .draw(ctx, &mut |_, _| {}, None, &[])
+            .layers
+            .into_iter()
+            .map(|(_, layer)| layer)
+            .collect();
     }));
     layers
 }
