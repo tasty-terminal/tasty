@@ -621,7 +621,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::download_run::download_run_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::download_run::draw_download_run,
+                draw_fn: |ui, state, _, _| super::download_run::draw_download_run(ui, &mut state.dialogs.download_run.ask)
+                    .finish(|ask| super::download_run::start_confirmed(state, ask)),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::download_run::on_close_download_run),
@@ -696,7 +697,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::preset_apply::draw_apply_workspace_popup,
+                draw_fn: |ui, state, engine, cx| {
+                    let kind = tasty_presets::PresetKind::Workspace;
+                    super::preset_apply::draw_apply_popup(
+                        ui, &state.preset_store.list(kind), state.dialogs.preset_picker_selection.slot_mut(kind), &mut cx.keys,
+                    ).finish(|name| super::preset_apply::submit_preset(state, engine, kind, name))
+                },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::preset_apply::on_close_apply_workspace_popup),
@@ -719,7 +725,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::preset_apply::draw_apply_tab_popup,
+                draw_fn: |ui, state, engine, cx| {
+                    let kind = tasty_presets::PresetKind::Tab;
+                    super::preset_apply::draw_apply_popup(
+                        ui, &state.preset_store.list(kind), state.dialogs.preset_picker_selection.slot_mut(kind), &mut cx.keys,
+                    ).finish(|name| super::preset_apply::submit_preset(state, engine, kind, name))
+                },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::preset_apply::on_close_apply_tab_popup),
@@ -742,7 +753,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::preset_apply::draw_apply_pane_popup,
+                draw_fn: |ui, state, engine, cx| {
+                    let kind = tasty_presets::PresetKind::Pane;
+                    super::preset_apply::draw_apply_popup(
+                        ui, &state.preset_store.list(kind), state.dialogs.preset_picker_selection.slot_mut(kind), &mut cx.keys,
+                    ).finish(|name| super::preset_apply::submit_preset(state, engine, kind, name))
+                },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::preset_apply::on_close_apply_pane_popup),
@@ -801,7 +817,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::mouse_capture_menu::menu_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::mouse_capture_menu::draw_menu,
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::mouse_capture_menu::draw_menu(ui, cx.payload, |id| engine.foreground_name(id))
+                    .finish(|choice| choice.apply(state)),
                 // 대상·크기는 인스턴스 데이터라 닫으면 함께 사라진다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,

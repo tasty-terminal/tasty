@@ -173,6 +173,26 @@ const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca7
 const RETIRED: &[(&str, &str)] = &[
     (
         "src/adapters/ui/popup/defs.rs",
+        "super::download_run::draw_download_run",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "crate::adapters::ui::mouse_capture_menu::draw_menu",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::preset_apply::draw_apply_workspace_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::preset_apply::draw_apply_tab_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::preset_apply::draw_apply_pane_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
         "super::transfer::draw_transfer_error",
     ),
     (
@@ -240,6 +260,11 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,_,_|super::download_run::draw_download_run(ui,&mutstate.dialogs.download_run.ask).finish(|ask|super::download_run::start_confirmed(state,ask))",
+    "|ui,state,engine,cx|crate::adapters::ui::mouse_capture_menu::draw_menu(ui,cx.payload,|id|engine.foreground_name(id)).finish(|choice|choice.apply(state))",
+    "|ui,state,engine,cx|{letkind=tasty_presets::PresetKind::Workspace;super::preset_apply::draw_apply_popup(ui,&state.preset_store.list(kind),state.dialogs.preset_picker_selection.slot_mut(kind),&mutcx.keys,).finish(|name|super::preset_apply::submit_preset(state,engine,kind,name))}",
+    "|ui,state,engine,cx|{letkind=tasty_presets::PresetKind::Tab;super::preset_apply::draw_apply_popup(ui,&state.preset_store.list(kind),state.dialogs.preset_picker_selection.slot_mut(kind),&mutcx.keys,).finish(|name|super::preset_apply::submit_preset(state,engine,kind,name))}",
+    "|ui,state,engine,cx|{letkind=tasty_presets::PresetKind::Pane;super::preset_apply::draw_apply_popup(ui,&state.preset_store.list(kind),state.dialogs.preset_picker_selection.slot_mut(kind),&mutcx.keys,).finish(|name|super::preset_apply::submit_preset(state,engine,kind,name))}",
     "|ui,state,engine,cx|super::transfer::draw_transfer_error(ui,super::transfer::retry_target(cx.payload,engine),|intent|state.dispatch_intent(intent),cx,)",
     "|ui,state,engine,cx|super::dag_list::draw_dag_list_popup(ui,state.active_workspace_index(engine),|surface|state.reveal_surface(engine,surface),engine,cx,)",
     "|ui,state,engine,cx|super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(ui,|id|super::confirm_force_detach_workspace::apply_force_detach(state,engine,id),engine,cx,)",

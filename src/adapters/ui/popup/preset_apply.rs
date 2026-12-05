@@ -9,7 +9,7 @@ use tasty_ui_widgets::{Button, ButtonVariant};
 /// `Theme` 필드가 없다 — docs/design/systems/theme.md 대로 **이름에 primitive 임을 남긴다**.
 const PRESET_ROW_LABEL_PRIMITIVE_12: LogicalPx = LogicalPx(12.0);
 
-use crate::adapters::ui::popup::PopupAction;
+use crate::adapters::ui::popup::PopupChoice;
 use crate::i18n::t;
 use crate::intent::Intent;
 use crate::state::MainViewState;
@@ -131,8 +131,13 @@ pub(crate) struct PresetPickerSelection {
 }
 
 impl PresetPickerSelection {
+    #[cfg(test)]
     pub(crate) fn get(&self, kind: PresetKind) -> Option<&str> {
-        self.slot(kind).as_deref()
+        match kind {
+            PresetKind::Workspace => self.workspace.as_deref(),
+            PresetKind::Tab => self.tab.as_deref(),
+            PresetKind::Pane => self.pane.as_deref(),
+        }
     }
 
     pub(crate) fn set(&mut self, kind: PresetKind, name: Option<String>) {
@@ -143,26 +148,7 @@ impl PresetPickerSelection {
         self.set(kind, None);
     }
 
-    /// 그 종류 팝업의 선택만 자기 목록에 맞춘다. 없거나 목록에 없으면 첫 항목을 고른다.
-    /// 함께 열린 다른 종류 팝업의 선택은 건드리지 않는다.
-    fn fit_to_list(&mut self, kind: PresetKind, names: &[String]) {
-        if self
-            .get(kind)
-            .is_none_or(|sel| !names.iter().any(|n| n == sel))
-        {
-            self.set(kind, names.first().cloned());
-        }
-    }
-
-    fn slot(&self, kind: PresetKind) -> &Option<String> {
-        match kind {
-            PresetKind::Workspace => &self.workspace,
-            PresetKind::Tab => &self.tab,
-            PresetKind::Pane => &self.pane,
-        }
-    }
-
-    fn slot_mut(&mut self, kind: PresetKind) -> &mut Option<String> {
+    pub(super) fn slot_mut(&mut self, kind: PresetKind) -> &mut Option<String> {
         match kind {
             PresetKind::Workspace => &mut self.workspace,
             PresetKind::Tab => &mut self.tab,
@@ -297,91 +283,69 @@ pub fn on_close_apply_pane_popup(
     state.dialogs.preset_apply_targets.clear(PresetKind::Pane);
 }
 
-pub fn draw_apply_workspace_popup(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
-    draw_apply_popup(ui, state, engine, PresetKind::Workspace, &mut cx.keys)
+fn fit_to_list(selection: &mut Option<String>, names: &[String]) {
+    if selection
+        .as_ref()
+        .is_none_or(|current| !names.contains(current))
+    {
+        *selection = names.first().cloned();
+    }
 }
 
-pub fn draw_apply_tab_popup(
+pub(super) fn draw_apply_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
-    draw_apply_popup(ui, state, engine, PresetKind::Tab, &mut cx.keys)
+    names: &[String],
+    selection: &mut Option<String>,
+    keys: &mut crate::adapters::ui::popup::keys::PopupKeys,
+) -> PopupChoice<String> {
+    fit_to_list(selection, names);
+    let th = theme::theme();
+    let props = ApplyPresetProps {
+        theme: &th,
+        empty_label: t("preset.popup.empty"),
+        apply_button_label: t("preset.popup.apply_button"),
+        cancel_button_label: t("preset.popup.cancel_button"),
+        names,
+        selected: selection.as_deref(),
+    };
+    match draw_apply_preset_view(ui, &props, keys) {
+        ApplyPresetAction::None => PopupChoice::Stay,
+        ApplyPresetAction::Cancel => PopupChoice::Close,
+        ApplyPresetAction::Select(name) => {
+            *selection = Some(name);
+            PopupChoice::Stay
+        }
+        ApplyPresetAction::Apply(name) => PopupChoice::Submit(name),
+    }
 }
 
-pub fn draw_apply_pane_popup(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
-    draw_apply_popup(ui, state, engine, PresetKind::Pane, &mut cx.keys)
-}
-
-fn draw_apply_popup(
-    ui: &mut egui::Ui,
+/// 선택한 프리셋은 팝업을 열 때 지정한 대상에 한 번만 보낸다.
+pub(super) fn submit_preset(
     state: &mut MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     kind: PresetKind,
-    keys: &mut crate::adapters::ui::popup::keys::PopupKeys,
-) -> PopupAction {
-    let th = theme::theme();
-    let names = state.preset_store.list(kind);
-
-    state
-        .dialogs
-        .preset_picker_selection
-        .fit_to_list(kind, &names);
-
-    let empty_label = t("preset.popup.empty");
-    let apply_label = t("preset.popup.apply_button");
-    let cancel_label = t("preset.popup.cancel_button");
-
-    let props = ApplyPresetProps {
-        theme: &th,
-        empty_label,
-        apply_button_label: apply_label,
-        cancel_button_label: cancel_label,
-        names: &names,
-        selected: state.dialogs.preset_picker_selection.get(kind),
+    name: String,
+) {
+    let Ok(target_pane_id) =
+        apply_target_pane(kind, state.dialogs.preset_apply_targets.get(kind), engine)
+    else {
+        tracing::warn!("{kind:?} preset '{name}' not applied: its target is gone");
+        return;
     };
-
-    let action = draw_apply_preset_view(ui, &props, keys);
-
-    match action {
-        ApplyPresetAction::None => PopupAction::None,
-        ApplyPresetAction::Cancel => PopupAction::Close,
-        ApplyPresetAction::Select(name) => {
-            state.dialogs.preset_picker_selection.set(kind, Some(name));
-            PopupAction::None
+    let category = match kind {
+        PresetKind::Workspace => state.dialogs.preset_apply_target_category.take(),
+        PresetKind::Tab | PresetKind::Pane => None,
+    };
+    state.dispatch_intent(
+        Intent::ApplyPreset {
+            kind,
+            name,
+            category,
+            target_pane_id,
         }
-        ApplyPresetAction::Apply(name) => {
-            let category = state.dialogs.preset_apply_target_category.take();
-            let Ok(target_pane_id) =
-                apply_target_pane(kind, state.dialogs.preset_apply_targets.get(kind), engine)
-            else {
-                tracing::warn!("{kind:?} preset '{name}' not applied: its target is gone");
-                return PopupAction::Close;
-            };
-            state.dispatch_intent(
-                Intent::ApplyPreset {
-                    kind,
-                    name: name.clone(),
-                    category,
-                    target_pane_id,
-                }
-                .from_user_menu("preset_apply_popup"),
-            );
-            state.dialogs.preset_picker_selection.clear(kind);
-            PopupAction::Close
-        }
-    }
+        .from_user_menu("preset_apply_popup"),
+    );
+    state.dialogs.preset_picker_selection.clear(kind);
 }
 
 /// 앱 상태 없이 프리셋 목록과 적용·취소 버튼을 그린다. 목록·확정 키는 팝업 키 통로 `keys` 로 읽는다.
@@ -771,18 +735,17 @@ mod tests {
             let (mut state, session, _) = open_on_left_pane(kind);
             let read = session.read();
             assert_eq!(state.focused_pane_id(&read), 20);
-            let target_pane_id =
-                apply_target_pane(kind, state.dialogs.preset_apply_targets.get(kind), &read)
-                    .unwrap();
-            assert_eq!(target_pane_id, Some(10), "{kind:?}");
-
-            let dispatched = Intent::ApplyPreset {
-                kind,
-                name: "p".into(),
-                category: None,
-                target_pane_id,
-            }
-            .from_user_menu("preset_apply_popup");
+            state.dialogs.preset_apply_target_category = Some(17);
+            submit_preset(&mut state, &read, kind, "p".into());
+            let [dispatched]: [crate::intent::DispatchedIntent; 1] = state
+                .take_pending_intents()
+                .try_into()
+                .expect("one preset request");
+            assert!(matches!(
+                &dispatched.body,
+                Intent::ApplyPreset { category: None, .. }
+            ));
+            assert_eq!(state.dialogs.preset_apply_target_category, Some(17));
             drop(read);
             let resolved = crate::app::creation_intent::resolve(
                 &state,
@@ -922,8 +885,8 @@ mod tests {
         let panes = vec!["solo".to_string()];
         selection.set(PresetKind::Tab, Some("beta".into()));
         for _ in 0..2 {
-            selection.fit_to_list(PresetKind::Tab, &tabs);
-            selection.fit_to_list(PresetKind::Pane, &panes);
+            fit_to_list(selection.slot_mut(PresetKind::Tab), &tabs);
+            fit_to_list(selection.slot_mut(PresetKind::Pane), &panes);
         }
         assert_eq!(selection.get(PresetKind::Tab), Some("beta"));
         assert_eq!(selection.get(PresetKind::Pane), Some("solo"));

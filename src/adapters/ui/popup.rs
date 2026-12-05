@@ -228,6 +228,27 @@ pub enum PopupAction {
     ReleaseFocus,
 }
 
+/// 확인을 받는 본문의 결과. 호출자가 수락한 값으로 작업을 한 번 실행하고 팝업을 닫는다.
+#[must_use]
+pub(crate) enum PopupChoice<T> {
+    Stay,
+    Close,
+    Submit(T),
+}
+
+impl<T> PopupChoice<T> {
+    pub(crate) fn finish(self, submit: impl FnOnce(T)) -> PopupAction {
+        match self {
+            Self::Stay => PopupAction::None,
+            Self::Close => PopupAction::Close,
+            Self::Submit(value) => {
+                submit(value);
+                PopupAction::Close
+            }
+        }
+    }
+}
+
 /// 팝업 이동 영역. 콘텐츠 위젯이 포인터를 사용 중이면 이동·리사이즈를 시작하지 않으므로
 /// 검색창이나 버튼을 포함한 헤더 전체를 이동 영역으로 지정할 수 있다.
 #[derive(Clone, Copy)]

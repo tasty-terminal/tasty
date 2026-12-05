@@ -7,7 +7,7 @@
 
 use crate::adapters::ui::banner::BannerScope;
 use crate::adapters::ui::icons;
-use crate::adapters::ui::popup::PopupAction;
+use crate::adapters::ui::popup::PopupChoice;
 use crate::i18n::t;
 use crate::intent::UiIntent;
 use crate::state::MainViewState;
@@ -210,53 +210,68 @@ pub fn open(
     );
 }
 
-/// `PopupDef.draw_fn` — 메뉴 콘텐츠만 그린다(셸은 headless popup 시스템이 그림).
-pub fn draw_menu(
+pub(crate) enum MenuChoice {
+    SuppressHint { surface: u32, app: String },
+    DisableCapture(String),
+}
+
+/// 열린 메뉴의 행에서 고른 설정만 돌려준다.
+pub(crate) fn draw_menu<'a>(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
+    payload: &crate::adapters::ui::popup::PopupPayload,
+    foreground_name: impl FnOnce(u32) -> Option<&'a str>,
+) -> PopupChoice<MenuChoice> {
     let Some(&MenuPayload {
         surface_id,
         unknown,
         ..
-    }) = payload_of(cx.payload)
+    }) = payload_of(payload)
     else {
-        return PopupAction::Close;
+        return PopupChoice::Close;
     };
     let th = theme::theme();
     if unknown {
         // 비활성 행은 클릭을 받지 않는다. 저장·닫기 없이 메뉴를 유지하고 Esc·바깥 클릭으로만 닫는다.
         let _rows = draw_unknown_rows(ui, &th);
-        return PopupAction::None;
+        return PopupChoice::Stay;
     }
-    let app_name = engine.foreground_name(surface_id).unwrap_or("").to_string();
-    let (suppress_resp, disable_resp) = draw_menu_rows(ui, &th, row_labels(&app_name));
+    let app_name = foreground_name(surface_id).unwrap_or("");
+    let (suppress_resp, disable_resp) = draw_menu_rows(ui, &th, row_labels(app_name));
 
     if suppress_resp.clicked() {
-        state.dispatch_intent(
-            crate::intent::Intent::PatchSettings(
-                crate::app::engine_action::SettingsPatch::SuppressMouseHint(app_name.clone()),
-            )
-            .from_user_context_menu(),
-        );
-        state.banners.close_shown_if_id(
-            &BannerScope::Surface(surface_id),
-            crate::adapters::ui::banner::defs::BANNER_MOUSE_CAPTURE,
-        );
-        return PopupAction::Close;
+        PopupChoice::Submit(MenuChoice::SuppressHint {
+            surface: surface_id,
+            app: app_name.to_owned(),
+        })
+    } else if disable_resp.clicked() {
+        PopupChoice::Submit(MenuChoice::DisableCapture(app_name.to_owned()))
+    } else {
+        PopupChoice::Stay
     }
-    if disable_resp.clicked() {
-        state.dispatch_intent(
-            crate::intent::Intent::PatchSettings(
-                crate::app::engine_action::SettingsPatch::DisableMouseCapture(app_name),
-            )
-            .from_user_context_menu(),
-        );
-        return PopupAction::Close;
+}
+
+impl MenuChoice {
+    pub(crate) fn apply(self, state: &mut MainViewState) {
+        use crate::app::engine_action::SettingsPatch;
+        match self {
+            Self::SuppressHint { surface, app } => {
+                state.dispatch_intent(
+                    crate::intent::Intent::PatchSettings(SettingsPatch::SuppressMouseHint(app))
+                        .from_user_context_menu(),
+                );
+                state.banners.close_shown_if_id(
+                    &BannerScope::Surface(surface),
+                    crate::adapters::ui::banner::defs::BANNER_MOUSE_CAPTURE,
+                );
+            }
+            Self::DisableCapture(app) => {
+                state.dispatch_intent(
+                    crate::intent::Intent::PatchSettings(SettingsPatch::DisableMouseCapture(app))
+                        .from_user_context_menu(),
+                );
+            }
+        }
     }
-    PopupAction::None
 }
 
 /// 두 행을 간격 없이 붙여 그린다. 셸 높이(`measured_size`)도 간격 없이 잰다.
@@ -303,6 +318,7 @@ fn draw_menu_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::ui::popup::PopupAction;
 
     /// 메뉴가 어떤 사유로 닫히든 그 surface 메뉴의 데이터가 남지 않는다.
     #[test]
@@ -364,22 +380,11 @@ mod tests {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         m: MenuPayload,
-        focused: bool,
+        _focused: bool,
     ) -> PopupAction {
-        let mut payload = crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(m);
-        let mut cx = crate::adapters::ui::popup::PopupCx {
-            id: "test",
-            instance: crate::adapters::ui::popup::PopupInstanceId::NONE,
-            focused,
-            keys: crate::adapters::ui::popup::keys::PopupKeys::new(
-                ui.ctx(),
-                focused,
-                crate::adapters::ui::popup::PopupKeyboard::Keys,
-                &crate::adapters::ui::input::edit_key::EditBindings::default(),
-            ),
-            payload: &mut payload,
-        };
-        draw_menu(ui, state, engine, &mut cx)
+        let payload = crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(m);
+        draw_menu(ui, &payload, |id| engine.foreground_name(id))
+            .finish(|choice| choice.apply(state))
     }
 
     /// 테두리까지 포함한 바깥 폭. 셸 폭에 바깥으로 그리는 테두리 두 줄을 더한다.

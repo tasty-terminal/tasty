@@ -395,18 +395,16 @@ pub fn on_close_download_run_large(
 }
 
 /// 묻는 대화상자. 제목·원격 경로 → 설명·한 파일 안내(·옛 서버 이유) → Cancel / Download and run.
-pub fn draw_download_run(
+pub(super) fn draw_download_run(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &EngineRead<'_>,
-    _cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
+    pending: &mut Option<DownloadRunAsk>,
+) -> super::PopupChoice<DownloadRunAsk> {
     let th = theme::theme();
-    let Some(ask) = state.dialogs.download_run.ask.as_ref() else {
-        return PopupAction::Close;
+    let Some(ask) = pending.as_mut() else {
+        return super::PopupChoice::Close;
     };
-    let path = ask.path.clone();
-    let host = ask.host.clone();
+    let path = &ask.path;
+    let host = &ask.host;
     let capable = ask.capable;
     let mut cancel = false;
     let mut run = false;
@@ -436,11 +434,11 @@ pub fn draw_download_run(
                     ui,
                     &th,
                     &tasty_ui_widgets::RemoteMark {
-                        host: &host,
+                        host,
                         empty_label,
                         reconnecting: None,
                     },
-                    &path,
+                    path,
                 );
             });
         let rect = head.response.rect;
@@ -491,29 +489,30 @@ pub fn draw_download_run(
                 .clicked();
         });
     });
-    if let Some(ask) = state.dialogs.download_run.ask.as_mut() {
-        ask.content_height = Some(LogicalPx(drawn.response.rect.height()));
-    }
+    ask.content_height = Some(LogicalPx(drawn.response.rect.height()));
     if cancel {
-        return PopupAction::Close;
+        return super::PopupChoice::Close;
     }
-    if run && let Some(ask) = state.dialogs.download_run.ask.take() {
-        let name = downloads::safe_file_name(&ask.path);
-        match downloads::client().start(ask.workspace, ask.path) {
-            Ok(id) => state.dialogs.download_run.runs.push(DownloadRunEntry {
-                id,
-                surface: ask.surface,
-                name,
-                received: 0,
-                total: 0,
-                receiving: false,
-                started: None,
-            }),
-            Err(failure) => report_failure(state, ask.surface, name, &failure),
-        }
-        return PopupAction::Close;
+    if run && let Some(confirmed) = pending.take() {
+        return super::PopupChoice::Submit(confirmed);
     }
-    PopupAction::None
+    super::PopupChoice::Stay
+}
+
+pub(super) fn start_confirmed(state: &mut MainViewState, ask: DownloadRunAsk) {
+    let name = downloads::safe_file_name(&ask.path);
+    match downloads::client().start(ask.workspace, ask.path) {
+        Ok(id) => state.dialogs.download_run.runs.push(DownloadRunEntry {
+            id,
+            surface: ask.surface,
+            name,
+            received: 0,
+            total: 0,
+            receiving: false,
+            started: None,
+        }),
+        Err(failure) => report_failure(state, ask.surface, name, &failure),
+    }
 }
 
 /// 1 MiB 를 넘는 파일의 확인. attention 글리프·제목 → 파일 이름·크기 문장 → Cancel / Download and run.
