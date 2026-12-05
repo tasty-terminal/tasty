@@ -860,7 +860,7 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
     let body = &DISPATCH[DISPATCH
         .find("fn run_target_shortcuts(")
         .expect("global path")..];
-    let body = &body[..body.find("\n    }\n").expect("fn end")];
+    let body = flat(&body[..body.find("\n    }\n").expect("fn end")]);
     for step in [
         "self.handle_window_control_shortcuts(",
         "self.run_keybinding_shortcuts(",
@@ -869,7 +869,7 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
         "Self::handle_zoom_shortcut(",
         "paste && allows(path, KeyLevel::Surface) && self.handle_paste_shortcut(",
     ] {
-        assert!(body.contains(step), "{step}");
+        assert!(body.contains(&flat(step)), "{step}");
     }
     for focus_read in [
         "handle_explorer_shortcut",
