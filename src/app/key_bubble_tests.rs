@@ -213,6 +213,23 @@ fn e2_1_a_surface_command_stops_its_combo_and_an_unbound_combo_reaches_the_globa
     assert!(no_surface(other.press(KeyCode::F9)), "{:?}", other.0);
 }
 
+fn mount_side(rig: &mut Rig) -> u64 {
+    let mgr = rig.app.plugin_manager.as_mut().unwrap();
+    let id = mgr
+        .open_popup_instance(PLUGIN, "side", serde_json::Value::Null)
+        .unwrap();
+    let state = &mut rig
+        .app
+        .view
+        .views
+        .get_mut(&rig.window)
+        .and_then(|view| view.as_main_mut())
+        .unwrap()
+        .state;
+    crate::plugin_bridge::popup_scope::mount_opened_popup(state, mgr, id, Some(S));
+    id
+}
+
 /// E2-2: 포커스가 T 인 동안 T 에서 시작한 키(글자, 창 바인딩)는 다른 가지 surface S 의 끝 목적지와 S 에 붙은 plugin
 /// 팝업에 닿지 않는다(그 팝업이 그려져 wire 를 받는 상태에서 키 0건). 대조: 같은 팝업이 포커스면 같은 글자가 그 팝업에
 /// 가고, 처리한 그 글자는 조상 S·T 의 끝 목적지에 가지 않는다(E2-1 팝업 노드).
@@ -221,22 +238,7 @@ fn e2_1_a_surface_command_stops_its_combo_and_an_unbound_combo_reaches_the_globa
 fn e2_2_keys_from_one_branch_never_reach_the_popup_of_another_branch() {
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig(T);
-    let side = {
-        let mgr = rig.app.plugin_manager.as_mut().unwrap();
-        let id = mgr
-            .open_popup_instance(PLUGIN, "side", serde_json::Value::Null)
-            .unwrap();
-        let state = &mut rig
-            .app
-            .view
-            .views
-            .get_mut(&rig.window)
-            .and_then(|view| view.as_main_mut())
-            .unwrap()
-            .state;
-        crate::plugin_bridge::popup_scope::mount_opened_popup(state, mgr, id, Some(S));
-        id
-    };
+    let side = mount_side(&mut rig);
     assert_eq!(rig.focus(), FocusNode::Surface(Some(T)));
     rig.take_trace();
     rig.frame();
@@ -450,4 +452,58 @@ fn explorer_keys_on_a_terminal_draft_are_not_held() {
     let (held, reached) = held_on_draft("terminal");
     assert_eq!(reached, [Vec::<u32>::new(), Vec::new()]);
     assert_eq!(held, 0);
+}
+
+/// A popup without the edit-outcome capability declines the copy. Resume its original
+/// branch once, including the global plugin command captured before the edit request.
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn declined_popup_copy_runs_its_ancestor_binding_once() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig_with(T, |kb| kb.copy = vec!["ctrl+f10".into()]);
+    rig.chord(&[CTRL, "F11"]);
+    assert!(matches!(
+        rig.focus(),
+        FocusNode::Popup(PopupNode::Plugin(_))
+    ));
+    rig.take_trace();
+    let chord = rig.chord(&[CTRL, "F10"]);
+    assert_eq!(ran(&mut rig), ["glob_only"]);
+    assert!(chord.surfaces_reached().is_empty());
+}
+
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn plugin_popup_receives_native_text_edits_once_without_sending_them_to_a_terminal() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig(S);
+    let side = mount_side(&mut rig);
+    rig.with_state(|state, read| {
+        state.popups.set_focus(Some(PopupNode::Plugin(side)));
+        state.normalize_focus(read);
+    });
+    assert_eq!(rig.focus(), FocusNode::Popup(PopupNode::Plugin(side)));
+    rig.take_trace();
+    rig.frame();
+    rig.popup_keys(side);
+    for (key, name) in [("a", "A"), ("z", "Z"), ("y", "Y")] {
+        let chord = rig.chord(&[CTRL, key]);
+        assert!(chord.surfaces_reached().is_empty(), "{:?}", chord.0);
+        assert!(ran(&mut rig).is_empty());
+        let mut seen = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !seen.contains(&(name.to_owned(), false)) && std::time::Instant::now() < deadline {
+            rig.take_trace();
+            rig.frame();
+            seen.extend(rig.popup_keys(side));
+        }
+        assert_eq!(
+            seen.iter()
+                .filter(|(k, _)| k == name)
+                .map(|(_, pressed)| *pressed)
+                .collect::<Vec<_>>(),
+            [true, false],
+            "{seen:?}"
+        );
+    }
 }

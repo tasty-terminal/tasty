@@ -63,7 +63,18 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
         match self.view.held_route {
             HeldRoute::Dropped => None,
             HeldRoute::Owned => Some(None),
-            HeldRoute::Fresh => self.view.run_node_editor(self.engine, event),
+            HeldRoute::Fresh => {
+                let replay = self.view.edit_replay.is_some();
+                let result = self.view.run_node_editor(self.engine, event);
+                if matches!(event, WindowEvent::KeyboardInput { event: key, .. } if key.state == winit::event::ElementState::Pressed)
+                    && !self
+                        .view
+                        .continue_popup_edit(replay, result.is_none(), self.bindings)
+                {
+                    return None;
+                }
+                result
+            }
         }
     }
 

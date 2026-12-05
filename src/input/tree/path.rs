@@ -225,6 +225,32 @@ impl KeyPath {
         self.positions.iter().filter_map(Position::popup)
     }
 
+    /// 바깥 단축키는 편집을 시도한 팝업부터 이 누름의 경로에 남은 순서로만 실행한다.
+    pub(crate) fn popup_edit_bindings(
+        &self,
+        popup: PopupNode,
+        matching: &crate::adapters::ui::input::key_level::BindingMatches,
+    ) -> Option<crate::adapters::ui::input::key_level::PopupEditBindings> {
+        use crate::adapters::ui::input::key_level::{BindingSite, PopupEditBindings};
+        let start = self
+            .positions
+            .iter()
+            .position(|p| p.popup() == Some(popup))?;
+        let owner = self.positions[start].key()?;
+        let sites = self.positions[start..]
+            .iter()
+            .filter_map(|p| match p.popup() {
+                Some(PopupNode::Plugin(id)) => Some(BindingSite::Popup(id)),
+                _ => p
+                    .level()
+                    .filter(|&level| self.levels.contains(level))
+                    .map(BindingSite::Level),
+            })
+            .filter(|&site| matching.matches(site))
+            .collect();
+        Some(PopupEditBindings { owner, sites })
+    }
+
     pub(crate) fn binding_levels(&self) -> impl Iterator<Item = KeyLevel> + '_ {
         self.positions
             .iter()

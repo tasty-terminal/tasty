@@ -78,6 +78,7 @@ pub struct MainView {
     /// 지금 키 사건의 App plugin 단계 값(게이트·경로 level). 단계 4 와 같은 자리에서 한 번 정한다
     /// (`key_nodes::settle_key`).
     key_bindings: crate::adapters::ui::input::key_level::BindingPlan,
+    held_popup_edit: Option<edit_keys::HeldPopupEdit>,
     /// 지금 키 사건이 반복 누름이면 창의 누름 표가 그 판정을 어떻게 바꿨는지(`state::held_keys`). 단계 4 와 같은
     /// 자리에서 정하고, 편집 판정·단축키 단계가 읽는다.
     pub(crate) held_route: crate::state::held_keys::HeldRoute,
@@ -267,6 +268,7 @@ impl MainView {
             edit_replay: None,
             key_decision: Default::default(),
             key_bindings: Default::default(),
+            held_popup_edit: None,
             held_route: Default::default(),
             escape_fed: false,
             key_settled: false,

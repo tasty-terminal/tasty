@@ -4776,3 +4776,133 @@ fn pointer_grab_ends_when_the_original_tab_is_hidden_or_removed() {
         }
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display and xdotool"]
+fn popup_edit_keys_act_in_the_field_then_return_the_keyboard_to_the_pty() {
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let display = x11_harness_display().expect("private X11 display");
+    let sid = app.first_surface_id();
+    let wait = Duration::from_secs(6);
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .env("DISPLAY", &display)
+                .args(args)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        )
+    };
+    let key = |combo: &str| {
+        xdo(&["key", "--clearmodifiers", combo]);
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    xdo(&["windowfocus", "--sync", &window]);
+    // Capture even Ctrl+Z and Escape literally. A leaked popup key shifts this five-byte read.
+    app.set_mark(sid);
+    app.send_text(
+        sid,
+        "stty raw -echo; printf '%s%s\\n' PTY_ READY; head -c5 | od -An -tx1; stty sane\n",
+    );
+    app.wait_for_output(sid, "PTY_READY", wait);
+    let bindings =
+        json!({"copy":["ctrl+l"], "cut":["ctrl+k"], "paste":["ctrl+j"], "new_window":["ctrl+l"]});
+    let applied = app.call(
+        "debug.settings.apply",
+        json!({"settings":{"keybindings":bindings}}),
+    );
+    assert_eq!(applied["applied"], true);
+    open_debug_host_rank(&app, "command_palette");
+    let panel = debug_host_popup(&app, "command_palette");
+    let rect = &panel["rect"];
+    let x = (rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0).round() as i32;
+    let y = rect["y"].as_f64().unwrap().round() as i32 + 22;
+    xdo(&[
+        "windowfocus",
+        "--sync",
+        &window,
+        "mousemove",
+        "--window",
+        &window,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "1",
+    ]);
+    let mut clipboard = arboard::Clipboard::new().unwrap();
+    let mut expect_clip = |expected: &str| {
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + wait,
+                Duration::from_millis(40),
+                |_| clipboard.get_text().is_ok_and(|text| text == expected)
+            ),
+            "expected {expected:?}, got {:?}, palette {:?}",
+            clipboard.get_text(),
+            debug_host_popup(&app, "command_palette")["instances"]
+        );
+    };
+    let sample = "testpopupedit";
+    app.call("clipboard.set_text", json!({"text":"popupedit"}));
+    xdo(&["type", "--delay", "80", "test"]);
+    key("ctrl+a");
+    key("ctrl+c");
+    expect_clip("test");
+    key("End");
+    app.call("clipboard.set_text", json!({"text":"popupedit"}));
+    key("ctrl+j");
+    key("ctrl+a");
+    key("ctrl+c");
+    expect_clip(sample);
+    app.call("clipboard.set_text", json!({"text":"before binding check"}));
+    key("ctrl+l");
+    expect_clip(sample);
+    assert_eq!(
+        app.call("window.list", json!({})).as_array().unwrap().len(),
+        1
+    );
+
+    // TextEdit checkpoints the selected text after its undo stabilization interval.
+    std::thread::sleep(Duration::from_millis(1100));
+    app.call("clipboard.set_text", json!({"text":"before cut"}));
+    key("ctrl+k");
+    expect_clip(sample);
+    key("ctrl+z");
+    app.call("clipboard.set_text", json!({"text":"before undo check"}));
+    key("ctrl+l");
+    expect_clip(sample);
+    key("ctrl+shift+z");
+    key("End");
+    xdo(&["type", "suffix"]);
+    key("ctrl+a");
+    key("ctrl+l");
+    expect_clip("suffix");
+
+    key("Escape");
+    assert!(tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + wait,
+        Duration::from_millis(50),
+        |_| debug_host_popup(&app, "command_palette")["open"] == false
+    ));
+    for combo in ["ctrl+a", "ctrl+z", "ctrl+y", "Escape", "q"] {
+        key(combo);
+    }
+    app.wait_for_output(sid, "01 1a 19 1b 71", wait);
+
+    // The same binding now reaches the engine because the field has no selected text.
+    open_debug_host_rank(&app, "command_palette");
+    key("End");
+    key("ctrl+l");
+    assert!(tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + wait,
+        Duration::from_millis(50),
+        |_| app.call("window.list", json!({})).as_array().unwrap().len() == 2
+    ));
+}

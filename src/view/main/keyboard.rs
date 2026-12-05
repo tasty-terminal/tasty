@@ -270,7 +270,15 @@ impl MainView {
             return false;
         };
         if !matches!(route.receiver, KeyReceiver::Shortcut { .. }) {
-            return false;
+            let Some(edit) = self
+                .key_bindings
+                .after_popup_edit
+                .take()
+                .filter(|_| edit_judged)
+            else {
+                return false;
+            };
+            self.key_bindings.sites = edit.sites;
         }
         let key = self.shortcut_lookup_key(event);
         let plan = std::mem::take(&mut self.key_bindings);

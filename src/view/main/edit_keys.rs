@@ -44,6 +44,38 @@ impl MainView {
         }
     }
 
+    /// 보류했던 편집이 거절되면 같은 팝업에서 누른 키의 미실행 후보만 이어 간다.
+    pub(super) fn continue_popup_edit(
+        &mut self,
+        replay: bool,
+        taken: bool,
+        bindings: &mut crate::app::plugin_glue::shortcut::WindowPluginBindings,
+    ) -> bool {
+        let owner = self
+            .key_bindings
+            .after_popup_edit
+            .as_ref()
+            .map(|edit| edit.owner);
+        let previous = self.held_popup_edit.take();
+        if replay && let Some(held) = previous {
+            if owner != Some(held.owner) {
+                return false;
+            }
+            self.key_bindings = held.plan;
+            *bindings = held.commands;
+        } else if taken
+            && (self.base.gpu.edit_keys_busy() || self.plugin_edit_ask.is_some())
+            && let Some(owner) = owner
+        {
+            self.held_popup_edit = Some(HeldPopupEdit {
+                owner,
+                plan: std::mem::take(&mut self.key_bindings),
+                commands: std::mem::take(bindings),
+            });
+        }
+        true
+    }
+
     fn current_edit_port(&self, engine: &EngineRead<'_>) -> InputPort {
         if let Some(id) = self.state.plugin_popup_key_target() {
             return InputPort::Popup(PopupNode::Plugin(id));
@@ -66,6 +98,13 @@ impl MainView {
             self.state.plugin_popup_key_target()
         })
     }
+}
+
+/// 플러그인 회신이나 egui 패스를 기다리는 동안 원래 팝업 키와 아직 시도하지 않은 단축키를 보관한다.
+pub(super) struct HeldPopupEdit {
+    owner: tasty_model::NodeKey,
+    plan: crate::adapters::ui::input::key_level::BindingPlan,
+    commands: crate::app::plugin_glue::shortcut::WindowPluginBindings,
 }
 
 struct WindowEditor<'a, 'engine> {

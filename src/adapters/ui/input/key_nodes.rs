@@ -64,6 +64,7 @@ pub(crate) struct KeyHandlers {
     key: RouteKey,
     edits: EditBindings,
     matching: BindingMatches,
+    clipboard_press: bool,
     host: PathLevels,
     target: crate::state::command_target::CommandTarget,
     surface: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
@@ -96,6 +97,7 @@ impl PreparedKey {
         };
         let edits =
             EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
+        let clipboard_press = replay_edit || edits.binding(&lookup, value.mods).is_some();
         let host = PathLevels::from_levels(window_matches(state, engine, &lookup, value.mods));
         let mut matching = plugins(&lookup, &path);
         matching.levels = host.toward_root().fold(matching.levels, PathLevels::with);
@@ -107,6 +109,7 @@ impl PreparedKey {
             key,
             edits,
             matching,
+            clipboard_press,
             host,
             target,
             surface,
@@ -128,6 +131,21 @@ impl PreparedKey {
             &plan.nodes,
             KeyEvent::new(plan.key, &plan.edits, &plan.matching),
         );
+        if plan.clipboard_press
+            && !routed.escape
+            && let crate::input::tree::InputPort::Popup(node) = routed.port
+            && plan.nodes.iter().any(|candidate| {
+                let KeyNode::Popup(popup) = candidate else {
+                    return false;
+                };
+                popup.node == node
+                    && popup.keyboard == PopupKeyboard::Text
+                    && !popup.keymap
+                    && popup.fold != PopupFold::Collapsed
+            })
+        {
+            bindings.after_popup_edit = plan.path.popup_edit_bindings(node, &plan.matching);
+        }
         bindings.host = plan.host;
         bindings.target = plan.target;
         SettledKey {

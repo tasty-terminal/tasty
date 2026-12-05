@@ -729,3 +729,33 @@ fn a_text_only_key_on_the_terminal_reaches_the_pty() {
     assert_eq!(routed(decision).receiver, KeyReceiver::Surface(sid));
     assert_eq!(state.window_feeds_key(decision, false, true), None);
 }
+
+#[test]
+fn declined_edits_keep_uncovered_bindings_and_respect_the_popups_own_keymap() {
+    use crate::adapters::ui::input::key_level::BindingSite;
+    let (mut state, mut session) = scene();
+    let combo = "ctrl+f9";
+    for action in ["copy", "new_tab", "toggle_settings", "find"] {
+        bind(&mut session, action, combo);
+    }
+    let read = session.read();
+    let (logical, code) = f_key(9);
+    let value = KeyEventValue {
+        logical: &logical,
+        physical: PhysicalKey::Code(code),
+        pressed: true,
+        mods: CTRL,
+    };
+    let palette = open_focused(&mut state, "command_palette");
+    let press = settle_key(&state, &read, &value, false, false);
+    assert_eq!(routed(press.decision).receiver, KeyReceiver::Popup(palette));
+    assert_eq!(
+        press.bindings.after_popup_edit.unwrap().sites,
+        [BindingSite::Level(KeyLevel::Engine)]
+    );
+    state.popups.close("command_palette");
+    let (search, _) = open_search(&mut state, &read);
+    let press = settle_key(&state, &read, &value, false, false);
+    assert_eq!(routed(press.decision).receiver, KeyReceiver::Popup(search));
+    assert!(press.bindings.after_popup_edit.is_none());
+}
