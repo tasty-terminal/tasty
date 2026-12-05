@@ -265,6 +265,8 @@ mod tests {
 
     #[test]
     fn replacing_a_hidden_plugin_node_does_not_transfer_its_keyboard_exclusion() {
+        use crate::adapters::ui::popup::occlusion::PopupKeyOwner;
+
         let (mut state, _session) = crate::state::tests::test_state();
         let id = 42;
         place_plugin_popup(&mut state, id, true);
