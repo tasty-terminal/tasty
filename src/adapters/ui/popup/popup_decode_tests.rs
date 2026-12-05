@@ -20,7 +20,7 @@ const UNPLACED: u64 = 11;
 fn only_the_composited_popups_are_decoded_before_the_pass() {
     let (mut state, mut session, mut mgr) = plugin_only_scene();
     let close = tasty_plugin_protocol::popup_decl::PopupEscape::Close;
-    let mut folded = plugin_popup(tasty_host_plugin::next_popup_z_seq(), close);
+    let mut folded = plugin_popup(close);
     folded.contribute.size_hint = Some(PopupSizeHint {
         width: 2000,
         height: 2000,
@@ -29,7 +29,7 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
         .popups
         .mount_plugin_for_test(FOLDED, super::PopupScope::Surface(super::SURFACE_R));
     mgr.insert_popup_instance_for_test(FOLDED, folded);
-    let unplaced = plugin_popup(tasty_host_plugin::next_popup_z_seq(), close);
+    let unplaced = plugin_popup(close);
     state
         .popups
         .mount_plugin_for_test(UNPLACED, super::PopupScope::Surface(999));
@@ -56,10 +56,7 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
         decoded_per_frame.push(decode);
     }
     assert!(
-        state
-            .plugin_popup_key_candidates
-            .iter()
-            .any(|(id, _)| *id == FOLDED),
+        state.plugin_popup_key_candidates.contains(&FOLDED),
         "전제: 접힌 팝업도 배치는 된다(보기 버튼)"
     );
     assert_eq!(

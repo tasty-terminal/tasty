@@ -29,9 +29,7 @@ fn open(state: &mut MainViewState, id: &'static str, focused: bool) -> PopupInst
 
 /// 창 범위 plugin 팝업 42 를 선언 `keyboard` 로 두고 포커스 노드로 한다.
 fn focus_plugin(state: &mut MainViewState, keyboard: PopupKeyboard) {
-    state
-        .plugin_popup_key_candidates
-        .push((42, tasty_host_plugin::next_popup_z_seq()));
+    state.plugin_popup_key_candidates.push(42);
     state.popups.mount_plugin_for_test(42, PopupScope::Window);
     state
         .plugin_popup_key_decls

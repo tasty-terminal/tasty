@@ -703,12 +703,10 @@ impl super::MainViewState {
                 .instance(iid)
                 .map(|p| (p.placement_scope(), p.z_seq)),
             PopupNode::Plugin(id) => {
-                let logical = self.popups.plugin_scope(id)?;
-                let z = self
-                    .plugin_popup_key_candidates
-                    .iter()
-                    .find(|(pid, _)| *pid == id)
-                    .map(|(_, z)| *z)?;
+                if !self.plugin_popup_key_candidates.contains(&id) {
+                    return None;
+                }
+                let (logical, z) = self.popups.plugin_scope_and_rank(id)?;
                 let placement = if self.popups.plugin_is_expanded(id) {
                     PopupScope::Window
                 } else {
@@ -737,8 +735,9 @@ impl super::MainViewState {
         let plugin = self
             .plugin_popup_key_candidates
             .iter()
-            .filter(|(id, _)| self.plugin_has_painted_cover(*id))
-            .filter_map(|&(id, _)| {
+            .copied()
+            .filter(|id| self.plugin_has_painted_cover(*id))
+            .filter_map(|id| {
                 let (scope, z) = self.node_placement(PopupNode::Plugin(id))?;
                 path.contains(&scope).then_some((PopupNode::Plugin(id), z))
             });

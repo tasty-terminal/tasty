@@ -131,11 +131,9 @@ fn draw_plugin_popups_with_keys(
         .plugin_popup_edit_sent
         .retain(|k, _| live_plugins.contains_key(k));
 
-    state.plugin_popup_key_candidates.extend(
-        placed
-            .iter()
-            .map(|(snap, _)| (snap.instance_id, snap.z_seq)),
-    );
+    state
+        .plugin_popup_key_candidates
+        .extend(placed.iter().map(|(snap, _)| snap.instance_id));
     state.plugin_popup_replies.extend(
         placed
             .iter()
@@ -1414,12 +1412,7 @@ mod tests {
                 &layout,
             );
             assert_eq!(!view.plugin_popup_hittest.is_empty(), owned);
-            assert_eq!(
-                view.plugin_popup_key_candidates
-                    .iter()
-                    .any(|(id, _)| *id == 1),
-                owned
-            );
+            assert_eq!(view.plugin_popup_key_candidates.contains(&1), owned);
             view.popups
                 .set_focus(Some(popup::focus::PopupNode::Plugin(1)));
             assert_eq!(view.popup_focus().is_some(), owned);

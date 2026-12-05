@@ -129,9 +129,7 @@ fn open_rename(
 
 /// plugin 팝업 42 를 창 범위 키 후보로 둔다.
 fn plugin_candidate(state: &mut crate::state::MainViewState) {
-    state
-        .plugin_popup_key_candidates
-        .push((42, tasty_host_plugin::next_popup_z_seq()));
+    state.plugin_popup_key_candidates.push(42);
     state.popups.mount_plugin_for_test(42, PopupScope::Window);
 }
 

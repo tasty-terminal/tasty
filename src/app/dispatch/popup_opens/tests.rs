@@ -77,11 +77,7 @@ fn drawn(
             None,
         );
     });
-    state
-        .plugin_popup_key_candidates
-        .iter()
-        .map(|(id, _)| *id)
-        .collect()
+    state.plugin_popup_key_candidates.clone()
 }
 
 #[test]

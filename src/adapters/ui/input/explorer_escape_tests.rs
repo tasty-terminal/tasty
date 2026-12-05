@@ -155,8 +155,8 @@ fn escape_cancels_a_pending_explorer_address_check() {
 #[test]
 fn escape_reaches_an_attached_plugin_popup_above_the_host_one() {
     let mut s = scene();
-    let z = tasty_host_plugin::next_popup_z_seq();
-    s.state.plugin_popup_key_candidates.push((42, z));
+
+    s.state.plugin_popup_key_candidates.push(42);
     s.state.popups.mount_plugin_for_test(42, PopupScope::Window);
     s.state.plugin_popup_key_decls.insert(
         42,

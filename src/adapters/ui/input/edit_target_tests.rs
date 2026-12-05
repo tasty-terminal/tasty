@@ -112,8 +112,7 @@ fn open_text_popup(state: &mut RequestContext, read: &EngineRead<'_>) -> PopupIn
 
 /// 창 범위 plugin 팝업 하나를 포커스로 둔다. `keyboard` 는 그 팝업 선언이다.
 fn place_plugin_popup(state: &mut RequestContext, id: u64, keyboard: PopupKeyboard) {
-    let z = tasty_host_plugin::next_popup_z_seq();
-    state.plugin_popup_key_candidates.push((id, z));
+    state.plugin_popup_key_candidates.push(id);
     state.popups.mount_plugin_for_test(id, PopupScope::Window);
     state
         .plugin_popup_key_decls

@@ -161,18 +161,20 @@ mod tests {
         let id = 42;
         let node = PopupNode::Plugin(id);
         state.popups.mount_plugin_for_test(id, PopupScope::Window);
+        let (_, painted_rank) = state.popups.plugin_scope_and_rank(id).unwrap();
         state.plugin_popup_covers.push(Occluder {
             rect: r(0.0, 160.0),
-            z_seq: 4,
+            z_seq: painted_rank,
             owner: Some((node, state.popups.node_key(node).unwrap())),
         });
         // The candidate was raised since paint. Its last painted cover still belongs to it.
-        state.plugin_popup_key_candidates.push((id, 5));
+        state.plugin_popup_key_candidates.push(id);
+        assert!(state.popups.raise_plugin(id));
+        assert!(state.node_placement(node).unwrap().1 > painted_rank);
         assert!(popup_place(&state, node).unwrap().covers);
 
         state.popups.close_plugin_branch(id);
         state.popups.mount_plugin_for_test(id, PopupScope::Window);
-        state.plugin_popup_key_candidates = vec![(id, 4)];
         assert!(!popup_place(&state, node).unwrap().covers);
     }
 

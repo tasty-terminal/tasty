@@ -285,10 +285,8 @@ pub(crate) fn sync_plugin_popup_scopes<'a>(
     state.plugin_popup_frame_entries = Some(
         instances
             .iter()
-            .filter_map(|(id, _)| {
-                let (scope, rank) = popups.plugin_scope_and_rank(*id)?;
-                Some((*id, rank, Some(scope.clone())))
-            })
+            .map(|(id, _)| *id)
+            .filter(|id| drawn_in_window(popups, *id))
             .collect(),
     );
     state.plugin_popup_key_decls = instances

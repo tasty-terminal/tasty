@@ -249,20 +249,18 @@ pub struct MainViewState {
     #[cfg(feature = "gui")]
     pub(crate) frame_key_owner:
         Option<Option<crate::adapters::ui::popup::occlusion::PopupKeyOwner>>,
-    /// 그리기 전에 만든 이번 프레임 plugin 팝업 instance id·순번·결속 범위(`sync_plugin_popup_scopes`). 키 주인을
+    /// 그리기 전에 만든 이번 프레임 plugin 팝업 instance id(`sync_plugin_popup_scopes`). 키 주인을
     /// 정할 때 이번 프레임 범위가 보이는 것만 plugin 후보로 삼는다. 키 주인을 정하며 꺼내 비운다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_popup_frame_entries:
-        Option<Vec<(u64, u64, Option<crate::adapters::ui::popup::PopupScope>)>>,
-    /// 이전 프레임 플러그인 팝업의 셸 rect와 z_seq. 호스트를 먼저 그리므로 입력 판정에
-    /// 한 프레임 전 값을 사용한다. 콘텐츠의 물리 rect인 plugin_mesh_popup_regions와 다르다.
+    pub(crate) plugin_popup_frame_entries: Option<Vec<u64>>,
+    /// 이번 패스에 배치한 플러그인 팝업의 셸 rect와 창 안의 순번. 콘텐츠의 물리 rect인 plugin_mesh_popup_regions와 다르다.
     #[cfg(feature = "gui")]
     pub(crate) plugin_popup_hittest: Vec<crate::adapters::ui::popup::occlusion::Occluder>,
-    /// 플러그인 팝업의 instance id와 순번. 숨은 범위의 팝업은 들어 있지 않다. 키를 받을 팝업 판정
+    /// 플러그인 팝업의 instance id. 숨은 범위의 팝업은 들어 있지 않다. 키를 받을 팝업 판정
     /// (`popup_key_owner`)의 plugin 후보다. 그리기 전 키 주인을 정할 때 이번 프레임 범위로 다시 만들고, plugin
     /// 렌더가 배치 결과로 다시 채운다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_popup_key_candidates: Vec<(u64, u64)>,
+    pub(crate) plugin_popup_key_candidates: Vec<u64>,
     /// 열려 있지만 이번 프레임 범위가 숨은 플러그인 팝업 instance id. 숨은 팝업은 포커스 위치가 될 수 없다
     /// (`MainViewState::normalize_focus`). 그리기 전 키 주인을 정할 때 다시 만든다.
     #[cfg(feature = "gui")]

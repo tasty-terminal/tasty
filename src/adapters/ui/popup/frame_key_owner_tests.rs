@@ -21,7 +21,6 @@ const PLUGIN: &str = "com.example.keys";
 pub(super) const POPUP: u64 = 9;
 
 pub(super) fn plugin_popup(
-    z_seq: u64,
     escape: tasty_plugin_protocol::popup_decl::PopupEscape,
 ) -> tasty_host_plugin::PopupInstance {
     let layout = tasty_plugin_manifest::PopupLayout {
@@ -44,7 +43,7 @@ pub(super) fn plugin_popup(
             rendering: PopupRendering::EguiMesh,
             layout,
         },
-        z_seq,
+        z_seq: 0,
     }
 }
 
@@ -157,10 +156,7 @@ fn open_scene_with(escape: tasty_plugin_protocol::popup_decl::PopupEscape) -> Sc
         state
             .popups
             .mount_plugin_for_test(POPUP, PopupScope::Surface(SURFACE_R));
-        mgr.insert_popup_instance_for_test(
-            POPUP,
-            plugin_popup(tasty_host_plugin::next_popup_z_seq(), escape),
-        );
+        mgr.insert_popup_instance_for_test(POPUP, plugin_popup(escape));
         let h = open_picker(&mut state, &mut engine, SURFACE_L);
         // 피커의 필요 크기는 반쪽 surface 보다 커서 접힌다. 본문을 그리도록 범위 안에 드는 크기로 고정한다.
         for iid in [h, g] {
@@ -810,10 +806,7 @@ pub(super) fn plugin_only_scene() -> (
         .mount_plugin_for_test(POPUP, PopupScope::Surface(SURFACE_R));
     mgr.insert_popup_instance_for_test(
         POPUP,
-        plugin_popup(
-            tasty_host_plugin::next_popup_z_seq(),
-            tasty_plugin_protocol::popup_decl::PopupEscape::Close,
-        ),
+        plugin_popup(tasty_plugin_protocol::popup_decl::PopupEscape::Close),
     );
     (state, session, mgr)
 }
@@ -1260,10 +1253,7 @@ fn a_held_edit_request_rides_on_its_own_popup_request() {
         .mount_plugin_for_test(OTHER_POPUP, PopupScope::Surface(SURFACE_R));
     mgr.insert_popup_instance_for_test(
         OTHER_POPUP,
-        plugin_popup(
-            tasty_host_plugin::next_popup_z_seq(),
-            tasty_plugin_protocol::popup_decl::PopupEscape::Close,
-        ),
+        plugin_popup(tasty_plugin_protocol::popup_decl::PopupEscape::Close),
     );
     let engine = session.borrow_mut();
     focus_p(&mut state);

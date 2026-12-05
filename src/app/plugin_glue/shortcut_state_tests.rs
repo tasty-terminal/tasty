@@ -684,13 +684,13 @@ fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
     let (mut state, mut session) = scene(B);
     let mut manager = manager();
     let id = 71;
-    let z = tasty_host_plugin::next_popup_z_seq();
+
     manager.insert_popup_instance_for_test(
         id,
         tasty_host_plugin::PopupInstance {
             plugin_id: PLUGIN.into(),
             popup_id: "viewer".into(),
-            z_seq: z,
+            z_seq: 0,
             contribute: PopupContribute {
                 id: "viewer".into(),
                 trigger: PopupTrigger::Ipc,
@@ -703,7 +703,7 @@ fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
             },
         },
     );
-    state.plugin_popup_key_candidates.push((id, z));
+    state.plugin_popup_key_candidates.push(id);
     state
         .popups
         .mount_plugin_for_test(id, PopupScope::Surface(A));
