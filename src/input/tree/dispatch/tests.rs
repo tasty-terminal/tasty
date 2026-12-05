@@ -78,20 +78,13 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     assert_eq!(outcome, Outcome::Finished(Flow::Pass));
     assert_eq!(entries, [Some(key), Some(sibling)]);
     assert_eq!(*selected.lock().unwrap(), [Some(key), Some(sibling)]);
-    assert!(
-        state
-            .popups
-            .instance_for(COMMAND_PALETTE_POPUP_ID, &PopupScope::Surface(sid))
-            .is_none()
-    );
-    assert_ne!(state.popups.focus(), first_child);
-    assert_eq!(
-        state.popups.focus(),
-        state
-            .popups
-            .instance_for(COMMAND_PALETTE_POPUP_ID, &PopupScope::Surface(other))
-            .map(PopupNode::Host)
-    );
+    let focused = state.popups.focus().expect("the followup focused its own child");
+    assert_ne!(Some(focused), first_child);
+    let address = state.popups.input_branch(focused);
+    assert_eq!(address[0].scope(), &PopupScope::Surface(other));
+    assert_eq!(address[0].layout(), Some(sibling));
+    assert!(state.popups.input_child(key, None, focused).is_none());
+
 }
 
 #[test]
