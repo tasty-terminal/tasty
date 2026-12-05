@@ -312,13 +312,23 @@ impl LayoutAccess<'_> {
 pub(super) fn walk(
     path: &KeyPath,
     layout: &mut LayoutAccess<'_>,
-    window: NodeKey,
-    drafts: &[crate::state::attach_pending::Entry],
-    mut access: Access<'_>,
+    window: super::WindowAccess<'_>,
     effects: &mut Effects,
     links: super::links::Registered<'_>,
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
+    let (window, drafts, mut access) = match window {
+        super::WindowAccess::Query(state) => (
+            state.window_key.get(),
+            &state.attach_pending.entries,
+            Access::Read(&state.popups),
+        ),
+        super::WindowAccess::Event(state) => (
+            state.window_key.get(),
+            &state.attach_pending.entries,
+            Access::Write(&mut state.popups),
+        ),
+    };
     for (index, position) in path.positions.iter().enumerate() {
         let mut current = match (&mut *layout, position) {
             (LayoutAccess::Event(core), Position::Layout(id, address, _)) => {
@@ -383,9 +393,7 @@ pub(super) fn dispatch_with_links(
     let result = walk(
         path,
         &mut layout,
-        state.window_key.get(),
-        &state.attach_pending.entries,
-        Access::Write(&mut state.popups),
+        super::WindowAccess::Event(state),
         &mut effects,
         links,
         &mut visit,
@@ -398,9 +406,7 @@ pub(super) fn dispatch_with_links(
             let _flow = walk(
                 &next,
                 &mut layout,
-                state.window_key.get(),
-                &state.attach_pending.entries,
-                Access::Write(&mut state.popups),
+                super::WindowAccess::Event(state),
                 &mut effects,
                 links,
                 &mut visit,

@@ -13,8 +13,22 @@ use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
 
 pub(crate) struct KeyEvent<'a> {
     pub(crate) key: RouteKey,
-    edits: &'a EditBindings,
-    matching: &'a BindingMatches,
+    pub(super) edits: &'a EditBindings,
+    pub(super) matching: &'a BindingMatches,
+}
+
+impl<'a> KeyEvent<'a> {
+    pub(crate) fn new(
+        key: RouteKey,
+        edits: &'a EditBindings,
+        matching: &'a BindingMatches,
+    ) -> Self {
+        Self {
+            key,
+            edits,
+            matching,
+        }
+    }
 }
 
 /// Registered surface handlers receive only the endpoint bound to this visit.

@@ -17,7 +17,7 @@ use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
 use crate::input::tree::dispatch::LayoutAccess;
 use crate::input::tree::{
-    KeyPath, SurfaceKeyHandler, WindowAccess, route_window_key, surface_handler,
+    KeyEvent, KeyPath, SurfaceKeyHandler, WindowAccess, route_window_key, surface_handler,
 };
 use crate::runtime::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
@@ -126,9 +126,7 @@ impl PreparedKey {
             &plan.path,
             plan.surface,
             &plan.nodes,
-            plan.key,
-            &plan.edits,
-            &plan.matching,
+            KeyEvent::new(plan.key, &plan.edits, &plan.matching),
         );
         bindings.host = plan.host;
         bindings.target = plan.target;
@@ -220,8 +218,7 @@ pub(crate) fn bare_escape_decision(
         state,
         engine,
         key,
-        &lookup,
-        mods,
+        ShortcutLookup { key: &lookup, mods },
         egui_surface,
         false,
         &branch,
@@ -235,12 +232,14 @@ pub(crate) fn bare_escape_decision(
             &branch,
             surface_handler(&branch, engine),
             &path,
-            key,
-            &edits,
-            &BindingMatches {
-                levels: PathLevels::from_levels(matching),
-                ..Default::default()
-            },
+            KeyEvent::new(
+                key,
+                &edits,
+                &BindingMatches {
+                    levels: PathLevels::from_levels(matching),
+                    ..Default::default()
+                },
+            ),
         )
         .0,
     )
@@ -305,8 +304,10 @@ pub(crate) fn edit_key_surface(state: &MainViewState, engine: &EngineRead<'_>) -
         state,
         engine,
         key,
-        &lookup,
-        ModifiersState::empty(),
+        ShortcutLookup {
+            key: &lookup,
+            mods: ModifiersState::empty(),
+        },
         egui_surface,
         true,
         &branch,
@@ -318,9 +319,7 @@ pub(crate) fn edit_key_surface(state: &MainViewState, engine: &EngineRead<'_>) -
         &branch,
         surface_handler(&branch, engine),
         &path,
-        key,
-        &edits,
-        &Default::default(),
+        KeyEvent::new(key, &edits, &Default::default()),
     )
     .0
     .receiver
@@ -368,8 +367,10 @@ fn window_path_key(
                 state,
                 engine,
                 key,
-                &lookup,
-                value.mods,
+                ShortcutLookup {
+                    key: &lookup,
+                    mods: value.mods,
+                },
                 egui_surface,
                 replay_edit,
                 branch,
@@ -379,19 +380,24 @@ fn window_path_key(
     }
 }
 
+struct ShortcutLookup<'a> {
+    key: &'a Key,
+    mods: ModifiersState,
+}
+
 /// 포커스 노드에서 engine 앞까지의 노드. 범위 노드는 경로 level과 같은 값(`key_path::start_scope_levels`)으로
 /// 만든다. 덮는 팝업은 덮은 범위의 부모로, 펼친 팝업과 무대는 engine 으로 잇는다.
-pub(crate) fn window_key_path(
+fn window_key_path(
     state: &MainViewState,
     engine: &EngineRead<'_>,
     key: RouteKey,
-    lookup: &Key,
-    mods: ModifiersState,
+    shortcut: ShortcutLookup<'_>,
     egui_surface: bool,
     replay_edit: bool,
     branch: &KeyPath,
 ) -> Vec<KeyNode> {
     use crate::adapters::ui::input::key_path::key_start_node;
+    let ShortcutLookup { key: lookup, mods } = shortcut;
     let kb = &engine.settings.keybindings;
     let notice = crate::adapters::ui::restore_notice::focused_notice(&state.popups);
     let start = key_start_node(state, engine);

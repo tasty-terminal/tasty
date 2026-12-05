@@ -11,9 +11,8 @@ pub(crate) type SurfaceKeyHandler =
     fn(&mut dyn tasty_model::Surface, &mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
 pub(crate) use path::KeyPath;
 
-use crate::adapters::ui::input::edit_key::EditBindings;
-use crate::adapters::ui::input::key_level::{BindingMatches, BindingPlan, BindingSite, KeyLevel};
-use crate::adapters::ui::input::key_route::{KeyNode, RouteKey, Routed};
+use crate::adapters::ui::input::key_level::{BindingPlan, BindingSite, KeyLevel};
+use crate::adapters::ui::input::key_route::{KeyNode, Routed};
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
@@ -49,11 +48,16 @@ pub(crate) fn route_window_key(
     path: &KeyPath,
     surface_handler: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
     facts: &[KeyNode],
-    key: RouteKey,
-    edits: &EditBindings,
-    matching: &BindingMatches,
+    event: KeyEvent<'_>,
 ) -> (Routed, BindingPlan) {
-    let mut routing = handlers::Routing::new(facts.first(), path.levels(), key, edits, matching);
+    let key = event.key;
+    let mut routing = handlers::Routing::new(
+        facts.first(),
+        path.levels(),
+        key,
+        event.edits,
+        event.matching,
+    );
     let mut overlay = facts
         .first()
         .filter(|n| !matches!(n, KeyNode::Scope(_) | KeyNode::Popup(_)));
@@ -103,9 +107,7 @@ pub(crate) fn route_window_key(
         WindowAccess::Query(state) => dispatch::walk(
             path,
             &mut layout,
-            state.window_key.get(),
-            &state.attach_pending.entries,
-            dispatch::Access::Read(&state.popups),
+            WindowAccess::Query(state),
             &mut dispatch::Effects::default(),
             links::Registered {
                 table: links::LINKS,
