@@ -130,7 +130,10 @@ fn draw_with_key(key: egui::Key, focused: [bool; 2]) -> [&'static str; 2] {
                     ),
                     payload: &mut payload,
                 };
-                let action = super::draw_convert_popup(ui, &mut state, &engine, &mut cx);
+                let action =
+                    super::draw_convert_popup(ui, &engine, &mut cx).finish(|(surface, action)| {
+                        super::apply_convert_action(&mut state, &engine, surface, action)
+                    });
                 acted[i] = match action {
                     crate::adapters::ui::PopupAction::None => "none",
                     crate::adapters::ui::PopupAction::CloseBy(PopupCloseReason::Escape) => "escape",
@@ -149,8 +152,8 @@ fn press_with_focus(key: egui::Key, focused: [bool; 2]) -> [bool; 2] {
 
 /// 첫 항목의 글자 단축키.
 fn first_shortcut_key() -> egui::Key {
-    let (state, session) = crate::state::tests::two_pane_fixture();
-    let ch = super::listed_kinds(&state, &session.read(), Some(101))
+    let (_, session) = crate::state::tests::two_pane_fixture();
+    let ch = super::listed_kinds(&session.read(), Some(101))
         .into_iter()
         .find_map(|item| item.shortcut)
         .expect("a convert item with a letter shortcut");
@@ -187,7 +190,6 @@ fn the_convert_body_leaves_escape_to_the_popup_layer() {
 /// 변환 내용 한 장면. 문맥을 이어 써서 클릭처럼 여러 프레임에 걸친 입력을 넣는다. 대상은 왼쪽 surface(101)다.
 struct Content {
     ctx: egui::Context,
-    state: RequestContext,
     session: crate::runtime::engine_session::EngineSession,
     target: ConvertPayload,
     edits: crate::adapters::ui::input::edit_key::EditBindings,
@@ -204,10 +206,9 @@ fn chosen_kind(action: super::ConvertAction) -> String {
 impl Content {
     fn new(selected: Option<usize>) -> Self {
         crate::i18n::init("en");
-        let (state, session) = crate::state::tests::two_pane_fixture();
+        let (_, session) = crate::state::tests::two_pane_fixture();
         Self {
             ctx: egui::Context::default(),
-            state,
             session,
             target: target(101, selected),
             edits: Default::default(),
@@ -216,7 +217,7 @@ impl Content {
 
     /// 나열 항목의 (kind, 라벨, 단축키 글자).
     fn items(&self) -> Vec<(String, String, Option<char>)> {
-        super::listed_kinds(&self.state, &self.session.read(), Some(101))
+        super::listed_kinds(&self.session.read(), Some(101))
             .into_iter()
             .map(|it| (it.kind.to_string(), it.label, it.shortcut))
             .collect()
@@ -241,7 +242,7 @@ impl Content {
     /// 키 주인 `Keys` 통로로 내용을 한 프레임 그린다. 고른 kind 와 칠한 글자를 돌려준다.
     fn frame(&mut self, events: Vec<egui::Event>) -> (Option<String>, Vec<(String, egui::Rect)>) {
         let engine = self.session.read();
-        let (state, target, edits) = (&mut self.state, &mut self.target, &self.edits);
+        let (target, edits) = (&mut self.target, &self.edits);
         let mut chosen = None;
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -259,7 +260,7 @@ impl Content {
                     crate::adapters::ui::popup::PopupKeyboard::Keys,
                     edits,
                 );
-                chosen = super::draw_convert_content(ui, state, &engine, target, &mut keys)
+                chosen = super::draw_convert_content(ui, &engine, target, &mut keys)
                     .map(|super::ConvertResult::Action(a)| chosen_kind(a));
             });
         });

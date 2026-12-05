@@ -50,7 +50,7 @@ const ALLOWED: [(&str, &str, &str, &str); 9] = [
     ),
     (
         "src/adapters/ui/popup/rail_category.rs",
-        "draw_rail_category_popup",
+        "apply",
         "cwd_source: state.focused_surface_id(engine),",
         "새 workspace 의 cwd 출처(명령 대상)",
     ),

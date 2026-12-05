@@ -66,9 +66,9 @@ pub fn rename_popup_title(
         .unwrap_or_else(|| t("rename_dialog.tab_heading").to_string())
 }
 
-pub fn draw_rename_popup(
+pub(crate) fn draw_rename_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    submit: impl FnOnce(&RenameTarget, String) -> Option<crate::state::RenameWaiting>,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -132,19 +132,26 @@ pub fn draw_rename_popup(
         RenamePopupAction::None => PopupAction::None,
         RenamePopupAction::Cancel => PopupAction::Close,
         RenamePopupAction::Confirm(buffer) => {
-            match request_remote_rename(state, engine, &rename.target, &buffer) {
-                Some(Some(waiting)) => {
-                    rename.waiting = Some(waiting);
-                    return PopupAction::None;
-                }
-                // 받지 않은 이유는 그 칸이 알린다.
-                Some(None) => return PopupAction::Close,
-                None => {}
+            if let Some(waiting) = submit(&rename.target, buffer) {
+                rename.waiting = Some(waiting);
+                return PopupAction::None;
             }
-            apply_rename(state, engine, rename.target.clone(), buffer);
             PopupAction::Close
         }
     }
+}
+
+pub(crate) fn submit_rename(
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    target: &RenameTarget,
+    buffer: String,
+) -> Option<crate::state::RenameWaiting> {
+    if let Some(waiting) = request_remote_rename(state, engine, target, &buffer) {
+        return waiting;
+    }
+    apply_rename(state, engine, target.clone(), buffer);
+    None
 }
 
 /// 원격 탐색기 항목의 이름 변경이면 요청을 넣는다. 원격이 아니면 None 이고 호출자가 로컬과 같이
@@ -547,7 +554,7 @@ mod tests {
                         ui.set_width(rename_popup_default_size().x);
                         draw_rename_popup(
                             ui,
-                            state,
+                            |target, buffer| submit_rename(state, &session.read(), target, buffer),
                             &session.read(),
                             &mut crate::adapters::ui::popup::PopupCx {
                                 id: "rename",
@@ -641,7 +648,7 @@ mod tests {
                         ui.push_id(i, |ui| {
                             let action = draw_rename_popup(
                                 ui,
-                                &mut state,
+                                |target, buffer| submit_rename(&mut state, &session.read(), target, buffer),
                                 &session.read(),
                                 &mut crate::adapters::ui::popup::PopupCx {
                                     id: "rename",

@@ -114,7 +114,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::convert::convert_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::convert::draw_convert_popup,
+                draw_fn: |ui, state, engine, cx| super::convert::draw_convert_popup(ui, engine, cx)
+                    .finish(|(surface, action)| super::convert::apply_convert_action(state, engine, surface, action)),
                 // 대상과 선택은 인스턴스 데이터라 닫으면 함께 사라진다.
                 #[cfg(debug_assertions)]
                 debug_payload: Some(super::convert::debug_payload),
@@ -199,7 +200,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::dialog::rename_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::dialog::draw_rename_popup,
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::dialog::draw_rename_popup(
+                    ui, |target, buffer| crate::adapters::ui::dialog::submit_rename(state, engine, target, buffer), engine, cx,
+                ),
                 // 대상·입력·원격 대기는 인스턴스 데이터라 닫으면 함께 사라진다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,

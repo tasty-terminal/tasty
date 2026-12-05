@@ -173,6 +173,14 @@ const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca7
 const RETIRED: &[(&str, &str)] = &[
     (
         "src/adapters/ui/popup/defs.rs",
+        "super::convert::draw_convert_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "crate::adapters::ui::dialog::draw_rename_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
         "crate::adapters::ui::search_bar::draw_search_bar",
     ),
     (
@@ -289,10 +297,12 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,engine,cx|super::convert::draw_convert_popup(ui,engine,cx).finish(|(surface,action)|super::convert::apply_convert_action(state,engine,surface,action))",
+    "|ui,state,engine,cx|crate::adapters::ui::dialog::draw_rename_popup(ui,|target,buffer|crate::adapters::ui::dialog::submit_rename(state,engine,target,buffer),engine,cx,)",
     "|ui,state,engine,cx|crate::adapters::ui::search_bar::draw_search_bar(ui,crate::adapters::ui::search_bar::search_target(cx.payload,state,engine),&mutstate.search,&mutstate.terminal_views,engine,cx,)",
     "|ui,state,_,cx|super::remote_attach::draw_remote_attach_popup(ui,state.webview_identity.clone(),|request|super::remote_attach::enqueue(state,request),&mutcx.keys,)",
     "|ui,state,_,cx|super::remote_tool::draw_remote_tool_popup(ui,state.webview_identity.clone(),cx)",
-    "|ui,state,engine,cx|draw(ui,row_reason(cx.payload,&state.attach_notices),|intent|state.dispatch_intent(intent),engine,cx)",
+    "|ui,state,engine,cx|{draw(ui,row_reason(cx.payload,&state.attach_notices),|intent|state.dispatch_intent(intent),engine,cx,)}",
     "|ui,state,engine,cx|super::file_picker::draw_file_picker(ui,|intent|state.dispatch_intent(intent),engine,cx)",
     "|ui,state,engine,cx|super::command_palette::draw_command_palette_popup(ui,super::command_palette::palette_rows(state,engine,super::command_palette::query_of(cx.payload)),cx,).finish(|cmd|super::command_palette::submit_command(state,engine,cmd))",
     "|ui,state,engine,_|crate::adapters::ui::notification::draw_notification_content(ui,&crate::adapters::ui::notification::panel_entries(engine),false,|request|request.apply(state,engine),)",
