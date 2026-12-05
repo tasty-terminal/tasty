@@ -171,6 +171,9 @@ fn failed_opens_and_reopens_agree_with_the_tree_in_both_window_orders() {
         assert!(mgr.popup_node_key(old).is_none());
         assert!(mgr.popup_node_key(other).is_none());
         let new = mount(&mut views[second], &mut mgr, "surface");
+        assert_ne!(new, old);
+        assert_ne!(new, other);
+        assert_eq!(mount(&mut views[second], &mut mgr, "surface"), new);
         let new_key = mgr.popup_node_key(new).unwrap();
         assert!(prior_keys.insert(old_key));
         assert!(prior_keys.insert(new_key));
@@ -180,9 +183,19 @@ fn failed_opens_and_reopens_agree_with_the_tree_in_both_window_orders() {
         let old_picker = views[first].popups.instance(old_child).unwrap();
         assert_eq!(views[first].popups.parent_of(old_picker), None);
         assert_eq!(old_picker.scope(), &PopupScope::Surface(101));
+        let requests = stub.drain_requests();
+        let opened: Vec<_> = requests
+            .iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_POPUP_OPEN)
+            .map(|(_, params)| params["instance_id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(
+            opened,
+            [old, other, new],
+            "reusing the retry must not open a fourth instance"
+        );
         assert!(
-            !stub
-                .drain_requests()
+            !requests
                 .iter()
                 .any(|(method, _)| method == tasty_plugin_protocol::METHOD_POPUP_CLOSED)
         );

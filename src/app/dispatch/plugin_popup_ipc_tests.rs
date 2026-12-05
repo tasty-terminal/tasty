@@ -309,7 +309,9 @@ mod app_level {
                     .navigation
                     .select_tab(&engine.workspaces(), pane, 101);
             }
+            let mut instances = std::collections::BTreeMap::new();
             for (kind, id, second, scope) in [
+                ("window", u64::from(window), u64::from(window), PopupScope::Window),
                 ("workspace", 1, 1, PopupScope::Workspace(1)),
                 ("pane", 10, 20, PopupScope::Pane(10)),
                 ("tab", 102, 201, PopupScope::Tab(102)),
@@ -327,6 +329,7 @@ mod app_level {
                 let instance = opened["result"]["instance_id"]
                     .as_u64()
                     .expect("popup instance");
+                instances.insert(kind, instance);
                 let reopened = call(&mut app, &stub, 3, "popup.show", params(second));
                 assert_eq!(reopened["result"]["instance_id"], instance);
                 let state = &app.view.views[&window].as_main().unwrap().state;
@@ -339,35 +342,32 @@ mod app_level {
                             instance
                         ))
                     );
-                    let mut events = crate::state::tests::two_pane_events();
-                    events.retain(|e| {
-                        !matches!(e, tasty_core::DomainEvent::TabCreated { id: 102, .. })
-                    });
-                    let (_, remaining) = crate::state::tests::test_state_from_model(
-                        crate::state::tests::test_model(events),
-                    );
-                    let owner = app.engines.of_window(window).unwrap();
-                    for batch_id in 1..=2 {
-                        app.finish_journal_popup_layouts(vec![
-                            crate::app::journal::PopupPublication {
-                                engine: owner,
-                                batch_id,
-                                acknowledged: true,
-                                index: remaining.read().tree_snapshot(),
-                            },
-                        ]);
-                    }
-                    let closed: Vec<_> = stub
-                        .drain_requests()
-                        .into_iter()
-                        .filter(|(m, _)| m == tasty_plugin_protocol::METHOD_POPUP_CLOSED)
-                        .collect();
-                    assert_eq!(closed.len(), 1);
-                    assert_eq!(closed[0].1["instance_id"], instance);
-                    assert_eq!(
-                        closed[0].1["reason"],
-                        json!(tasty_plugin_protocol::PopupCloseReason::HostShutdown)
-                    );
+                }
+            }
+
+            let owner = app.engines.of_window(window).unwrap();
+            let mut history = crate::state::tests::two_pane_events();
+            for (step, (kind, removal)) in [
+                ("tab", tasty_core::DomainEvent::TabClosed { id: 102 }),
+                ("pane", tasty_core::DomainEvent::PaneClosed { id: 10 }),
+                ("workspace", tasty_core::DomainEvent::WorkspaceClosed { id: 1 }),
+            ].into_iter().enumerate() {
+                history.push(removal);
+                let model = crate::state::tests::test_model(history.clone());
+                let (_, remaining) = crate::state::tests::test_state_from_model(model);
+                let index = remaining.read().tree_snapshot();
+                for repeat in 0..2 {
+                    app.finish_journal_popup_layouts(vec![crate::app::journal::PopupPublication {
+                        engine: owner, batch_id: (step * 2 + repeat + 1) as u64, acknowledged: true, index: index.clone(),
+                    }]);
+                }
+                let closed: Vec<_> = stub.drain_requests().into_iter()
+                    .filter_map(|(method, params)| (method == tasty_plugin_protocol::METHOD_POPUP_CLOSED).then_some(params)).collect();
+                assert_eq!(closed, [json!({"instance_id":instances.remove(kind).unwrap(), "reason": tasty_plugin_protocol::PopupCloseReason::HostShutdown})], "{kind}");
+                let mgr = app.plugin_manager.as_ref().unwrap();
+                assert_eq!(mgr.popup_instances().count(), instances.len());
+                for (&name, &id) in &instances {
+                    assert_eq!(mgr.find_open_popup_instance(PLUGIN, name), Some(id));
                 }
             }
             ran = true;

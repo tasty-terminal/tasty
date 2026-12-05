@@ -4249,20 +4249,33 @@ fn open_debug_host_rank(app: &TastyInstance, name: &str) -> u64 {
 }
 
 #[cfg(all(feature = "gui", debug_assertions))]
-fn open_debug_markdown_picker(app: &TastyInstance, surface: u64) -> serde_json::Value {
+fn open_debug_plugin_popup(
+    app: &TastyInstance,
+    plugin: &str,
+    popup: &str,
+    surface: Option<u64>,
+) -> serde_json::Value {
     let mut response = serde_json::Value::Null;
     assert!(
         tasty_utils::test_wait::holds_by_every(
             std::time::Instant::now() + Duration::from_secs(12),
             Duration::from_millis(150),
             |_| {
-                response = app.call_raw("debug.popup.open", json!({"plugin_id":"com.tasty.markdown", "popup_id":"file-open", "surface_id":surface}));
+                response = app.call_raw(
+                    "debug.popup.open",
+                    json!({"plugin_id":plugin, "popup_id":popup, "surface_id":surface}),
+                );
                 response["result"]["instance_id"].is_u64()
             }
         ),
-        "Markdown file-open: {response}"
+        "{plugin}/{popup}: {response}"
     );
     response["result"]["instance_id"].clone()
+}
+
+#[cfg(all(feature = "gui", debug_assertions))]
+fn open_debug_markdown_picker(app: &TastyInstance, surface: u64) -> serde_json::Value {
+    open_debug_plugin_popup(app, "com.tasty.markdown", "file-open", Some(surface))
 }
 
 #[cfg(all(feature = "gui", debug_assertions))]
@@ -4553,7 +4566,7 @@ fn debug_popup_stamps_compare_two_windows_after_a_real_press() {
 
 #[cfg(all(feature = "gui", debug_assertions))]
 #[test]
-#[ignore = "requires a GUI display and the bundled Markdown plugin"]
+#[ignore = "requires a GUI display and the bundled Markdown and Clipboard Viewer plugins"]
 fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() {
     let app = TastyInstance::spawn();
     let original = app.first_surface_id();
@@ -4580,6 +4593,7 @@ fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() 
             .cloned()
             .collect::<Vec<_>>()
     };
+    let viewer = open_debug_plugin_popup(&app, "com.tasty.clipboard-viewer", "viewer", None);
     let mut retired = Vec::new();
     for (surface, method, params) in [
         (in_pane, "pane.close", json!({"pane_id":pane})),
@@ -4607,6 +4621,18 @@ fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() 
             }),
         );
         assert_eq!(refused["error"]["code"], -32602, "{refused}");
+        let popups = app.call("debug.popup.list", json!({}));
+        let windows: Vec<_> = popups["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["plugin_id"] == "com.tasty.clipboard-viewer" && row["popup_id"] == "viewer"
+            })
+            .collect();
+        assert_eq!(windows.len(), 1, "{method}: {popups}");
+        assert_eq!(windows[0]["instance_id"], viewer);
+        assert_eq!(windows[0]["scope"], "window");
         retired.push(id);
     }
     let reopened = open_debug_markdown_picker(&app, original);
