@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use super::index_tests::{SEEDS, random_core, ref_tree};
 use crate::{CoreState, NodeKind};
-use tasty_model::{EmptySurface, Workspace};
+use tasty_model::{EmptySurface, Pane, PaneNode, SurfaceDescriptor, Workspace};
 
 #[test]
 fn snapshot_paths_reenter_every_kind_after_structural_edits() {
@@ -112,4 +112,38 @@ fn reentry_does_not_rebuild_an_invalidated_index_or_drop_an_unmoved_target() {
         "routing must not rebuild the index"
     );
     assert_eq!(snapshot.addressed_path(node.key()).unwrap(), path);
+}
+
+#[test]
+fn addressed_surface_kind_does_not_follow_a_duplicate_domain_id() {
+    let mut core = CoreState::new_base();
+    core.push_mirror_workspace(mirror(1));
+    let pane = Pane::new_with_surface(
+        9,
+        10,
+        "Explorer".into(),
+        SurfaceDescriptor::new(11, "explorer"),
+    );
+    let key = match pane.tabs[0].layout_if_initialized().unwrap() {
+        tasty_model::SurfaceLayout::Leaf(leaf) => leaf.key(),
+        _ => unreachable!(),
+    };
+    let mut other =
+        Workspace::from_restored(2, "mirror".into(), String::new(), PaneNode::Leaf(pane));
+    other.mirror = true;
+    core.push_mirror_workspace(other);
+
+    let representative = core.node_of_surface(11).unwrap().key();
+    let snapshot = core.tree_snapshot();
+    let explorer = snapshot.address_of(key).unwrap();
+    assert_ne!(representative, key);
+    assert_eq!(core.surface_at(explorer, key).unwrap().kind(), "explorer");
+    assert!(core.surface_at(explorer, key).unwrap().object().is_none());
+    assert!(core.surface_at(explorer, representative).is_none());
+    assert_eq!(
+        core.surface_at(snapshot.address_of(representative).unwrap(), representative)
+            .unwrap()
+            .kind(),
+        "terminal"
+    );
 }

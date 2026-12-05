@@ -176,14 +176,25 @@ impl NodeMut<'_> {
 }
 
 impl CoreState {
+    fn workspace_at_address(&self, address: &NodeAddress) -> Option<&Workspace> {
+        match address.slot {
+            WorkspaceSlot::Local(at) => self.local_workspaces.get(at),
+            WorkspaceSlot::Mirror(at) => self.mirror_workspaces.get(at),
+        }
+    }
+
+    /// The addressed surface, including its descriptor when no runtime object is installed.
+    pub fn surface_at(&self, address: &NodeAddress, key: NodeKey) -> Option<&SurfaceLeaf> {
+        let leaf = address.position.leaf(self.workspace_at_address(address)?)?;
+        (leaf.key() == key).then_some(leaf)
+    }
+
     /// Re-enter the live tree without consulting or rebuilding the index. A missing address or a
     /// different key at its endpoint means this step of the original route has disappeared.
     pub fn node_at(&self, address: &NodeAddress, key: NodeKey) -> Option<TreeNodeId> {
-        let workspace = match address.slot {
-            WorkspaceSlot::Local(at) => self.local_workspaces.get(at)?,
-            WorkspaceSlot::Mirror(at) => self.mirror_workspaces.get(at)?,
-        };
-        let (node, _) = address.position.identify(workspace)?;
+        let (node, _) = address
+            .position
+            .identify(self.workspace_at_address(address)?)?;
         (node.key() == key).then_some(node)
     }
 
