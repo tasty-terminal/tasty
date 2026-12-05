@@ -92,6 +92,14 @@ pub(crate) fn summary_data(engine: &EngineRead<'_>) -> SummaryData {
     }
 }
 
+pub(crate) fn panel_open_request() -> crate::intent::OpenRequest {
+    crate::intent::OpenRequest::new(
+        "notifications",
+        crate::model::popup_kind::PopupScope::Window,
+    )
+    .focused()
+}
+
 pub(crate) fn toggle_from_sidebar(state: &mut MainViewState, rect: egui::Rect) {
     let th = crate::theme::theme();
     let pos = egui::pos2(
@@ -99,15 +107,8 @@ pub(crate) fn toggle_from_sidebar(state: &mut MainViewState, rect: egui::Rect) {
         (rect.bottom() - th.notifications_popup_height().value()).max(th.spacing_sm.value()),
     );
     state.dispatch_intent(
-        crate::intent::UiIntent::TogglePopup(
-            crate::intent::OpenRequest::new(
-                "notifications",
-                crate::model::popup_kind::PopupScope::Window,
-            )
-            .at(pos)
-            .focused(),
-        )
-        .from_user_menu("notifications.summary"),
+        crate::intent::UiIntent::TogglePopup(panel_open_request().at(pos))
+            .from_user_menu("notifications.summary"),
     );
 }
 

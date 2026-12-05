@@ -246,11 +246,8 @@ impl MainView {
         }
         if matches_any_binding(&kb.toggle_notifications, key, mods) {
             state.dispatch_intent(
-                UiIntent::TogglePopup(crate::intent::OpenRequest::new(
-                    "notifications",
-                    crate::model::popup_kind::PopupScope::Window,
-                ))
-                .from_user_shortcut("toggle_notifications"),
+                UiIntent::TogglePopup(crate::adapters::ui::notification::panel_open_request())
+                    .from_user_shortcut("toggle_notifications"),
             );
             return true;
         }

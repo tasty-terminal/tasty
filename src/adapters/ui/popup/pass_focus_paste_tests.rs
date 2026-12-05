@@ -320,7 +320,7 @@ fn find_scene() -> FindScene {
     s
 }
 
-/// 알림 팝업을 단축키처럼 포커스 없이(passive) 열고 그 전체화면 버튼 자리를 돌려준다.
+/// 알림 팝업을 포커스 없이(passive) 열고 그 전체화면 버튼 자리를 돌려준다.
 fn open_notifications(s: &mut FindScene) -> (PopupInstanceId, egui::Rect) {
     let iid = s
         .state
