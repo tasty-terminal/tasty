@@ -387,7 +387,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::file_picker::picker_sizer),
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: super::file_picker::draw_file_picker,
+                draw_fn: |ui, state, engine, cx| super::file_picker::draw_file_picker(ui, |intent| state.dispatch_intent(intent), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::file_picker::on_close_file_picker),
@@ -443,7 +443,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::command_palette::command_palette_sizer),
                 drag_region: None,
                 on_open: Some(super::command_palette::on_open_command_palette_popup),
-                draw_fn: super::command_palette::draw_command_palette_popup,
+                draw_fn: |ui, state, engine, cx| super::command_palette::draw_command_palette_popup(
+                    ui, super::command_palette::palette_rows(state, engine, super::command_palette::query_of(cx.payload)), cx,
+                ).finish(|cmd| super::command_palette::submit_command(state, engine, cmd)),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

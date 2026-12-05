@@ -4,7 +4,7 @@ use super::*;
 /// 동작 하나를 반영한다. 확정·닫힘이면 그 팝업 동작을, 아니면 `PopupAction::None` 을 돌려준다.
 pub(super) fn apply_action(
     d: &mut crate::state::FilePickerData,
-    state: &mut MainViewState,
+    dispatch: &mut dyn FnMut(crate::intent::DispatchedIntent),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     action: FilePickerAction,
 ) -> PopupAction {
@@ -35,7 +35,7 @@ pub(super) fn apply_action(
             PopupAction::None
         }
         FilePickerAction::PickRow { name, scroll } => {
-            let out = apply_action(d, state, engine, FilePickerAction::Select(name.clone()));
+            let out = apply_action(d, dispatch, engine, FilePickerAction::Select(name.clone()));
             d.row_focus.place(name, true, Some(scroll));
             out
         }
@@ -66,7 +66,7 @@ pub(super) fn apply_action(
             PopupAction::None
         }
         FilePickerAction::NavigateInto(name) => {
-            navigate(d, state, engine, |dir, is_remote| {
+            navigate(d, dispatch, engine, |dir, is_remote| {
                 join_dir(is_remote, dir, &name)
             });
             PopupAction::None
@@ -75,7 +75,7 @@ pub(super) fn apply_action(
             let is_remote = d.mirror_ws_id.is_some();
             let targets = path_ancestors(is_remote, &d.current_dir);
             if let Some(target) = targets.get(idx).cloned() {
-                navigate(d, state, engine, move |_dir, _is_remote| target.clone());
+                navigate(d, dispatch, engine, move |_dir, _is_remote| target.clone());
             }
             PopupAction::None
         }
@@ -85,12 +85,12 @@ pub(super) fn apply_action(
             let targets = path_ancestors(is_remote, &d.current_dir);
             if targets.len() > 1 {
                 let parent = targets[targets.len() - 2].clone();
-                navigate(d, state, engine, move |_dir, _is_remote| parent.clone());
+                navigate(d, dispatch, engine, move |_dir, _is_remote| parent.clone());
             }
             PopupAction::None
         }
         FilePickerAction::Refresh => {
-            navigate(d, state, engine, |dir, _is_remote| dir.to_string());
+            navigate(d, dispatch, engine, |dir, _is_remote| dir.to_string());
             PopupAction::None
         }
         FilePickerAction::Confirm => {
@@ -128,7 +128,7 @@ pub(super) fn apply_action(
                 _ => None,
             };
             if let Some(name) = folder {
-                navigate(d, state, engine, |dir, is_remote| {
+                navigate(d, dispatch, engine, |dir, is_remote| {
                     join_dir(is_remote, dir, &name)
                 });
                 return PopupAction::None;
@@ -154,7 +154,7 @@ pub(super) fn apply_action(
         }
         FilePickerAction::ConfirmEntry(name) => {
             if d.folder || d.save_name.is_some() {
-                return apply_action(d, state, engine, FilePickerAction::Select(name));
+                return apply_action(d, dispatch, engine, FilePickerAction::Select(name));
             }
             let is_remote = d.mirror_ws_id.is_some();
             let path = join_dir(is_remote, &d.current_dir, &name);

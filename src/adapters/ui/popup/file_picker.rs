@@ -800,9 +800,9 @@ fn refresh_remote(
 }
 
 /// 상태에서 화면 입력을 만들고 사용자 동작을 반영한다.
-pub fn draw_file_picker(
+pub(crate) fn draw_file_picker(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    mut dispatch: impl FnMut(crate::intent::DispatchedIntent),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -975,7 +975,7 @@ pub fn draw_file_picker(
     report_hidden_crumbs_menu(ui, cx.instance, out.hidden_crumbs_menu);
     // 조작은 순서대로 적용한다(이름 편집 뒤 Enter 면 편집한 이름으로 확정을 판정한다). 닫으면 뒤 조작은 버린다.
     for action in out.actions {
-        let result = apply::apply_action(data, state, engine, action);
+        let result = apply::apply_action(data, &mut dispatch, engine, action);
         if !matches!(result, PopupAction::None) {
             return result;
         }
@@ -1092,7 +1092,12 @@ pub(crate) fn open(
         filters: options.filters,
     };
 
-    navigate(&mut data, state, engine, |dir, _is_remote| dir.to_string());
+    navigate(
+        &mut data,
+        &mut |intent| state.dispatch_intent(intent),
+        engine,
+        |dir, _is_remote| dir.to_string(),
+    );
 
     let plugin_parent = data.requester.as_ref().and_then(|r| r.owner_popup_instance);
     let open_popup = crate::intent::UiIntent::OpenPopup(
@@ -1118,7 +1123,7 @@ pub(crate) fn open(
 /// `pending_list_dir_forward` 큐잉 + `Loading` 전이.
 fn navigate(
     d: &mut crate::state::FilePickerData,
-    state: &mut MainViewState,
+    dispatch: &mut dyn FnMut(crate::intent::DispatchedIntent),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     target_of: impl FnOnce(&str, bool) -> String,
 ) {
@@ -1136,7 +1141,7 @@ fn navigate(
             sent_at: Instant::now(),
         };
         if let Some(projection) = engine.mirror_projection_token(mirror_ws_id) {
-            state.dispatch_intent(
+            dispatch(
                 crate::intent::Intent::Engine(
                     crate::app::engine_action::EngineAction::ListDirectory {
                         request: crate::core::PendingListDirForward {

@@ -171,6 +171,15 @@ const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca7
 
 /// 새 서명으로 옮겨 목록에서 뺀 항목(`FROZEN`의 (파일, 식) 그대로). U3d 끝에서 `FROZEN` 전부가 된다.
 const RETIRED: &[(&str, &str)] = &[
+    ("src/adapters/ui/popup/remote_row.rs", "draw"),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::file_picker::draw_file_picker",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::command_palette::draw_command_palette_popup",
+    ),
     (
         "src/adapters/ui/popup/defs.rs",
         "crate::adapters::ui::notification::draw_notification_popup",
@@ -268,6 +277,9 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,engine,cx|draw(ui,row_reason(cx.payload,&state.attach_notices),|intent|state.dispatch_intent(intent),engine,cx)",
+    "|ui,state,engine,cx|super::file_picker::draw_file_picker(ui,|intent|state.dispatch_intent(intent),engine,cx)",
+    "|ui,state,engine,cx|super::command_palette::draw_command_palette_popup(ui,super::command_palette::palette_rows(state,engine,super::command_palette::query_of(cx.payload)),cx,).finish(|cmd|super::command_palette::submit_command(state,engine,cmd))",
     "|ui,state,engine,_|crate::adapters::ui::notification::draw_notification_content(ui,&crate::adapters::ui::notification::panel_entries(engine),false,|request|request.apply(state,engine),)",
     "|ui,state,engine,cx|super::rail_category::draw_rail_category_popup(ui,super::rail_category::resolve_target(cx.payload,engine,&state.navigation.collapsed_categories),).finish(|choice|choice.apply(state,engine))",
     "|ui,state,_,_|super::download_run::draw_download_run(ui,&mutstate.dialogs.download_run.ask).finish(|ask|super::download_run::start_confirmed(state,ask))",

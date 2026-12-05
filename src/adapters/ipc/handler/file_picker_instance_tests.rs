@@ -239,7 +239,10 @@ fn draw_two_pickers_with_key(key: egui::Key, keys: [bool; 2]) -> [&'static str; 
                         payload,
                     };
                     let action = crate::adapters::ui::popup::file_picker::draw_file_picker(
-                        ui, &mut state, &read, &mut cx,
+                        ui,
+                        |intent| state.dispatch_intent(intent),
+                        &read,
+                        &mut cx,
                     );
                     results[i] = match action {
                         crate::adapters::ui::PopupAction::None => "none",

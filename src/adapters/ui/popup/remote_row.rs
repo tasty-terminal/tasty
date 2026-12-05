@@ -235,9 +235,19 @@ fn sizer(state: &MainViewState, _engine: &EngineRead<'_>, payload: &PopupPayload
     egui::vec2(w.value(), h.value())
 }
 
+fn row_reason(
+    payload: &PopupPayload,
+    notices: &crate::adapters::ui::attach_notice::AttachNotices,
+) -> Option<tasty_ui_widgets::RemoteRowReason> {
+    notices
+        .get(payload_of(payload)?.row)
+        .map(|notice| crate::adapters::ui::sidebar::remote_row::reason_of(notice.kind))
+}
+
 fn draw(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    reason: Option<tasty_ui_widgets::RemoteRowReason>,
+    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
     engine: &EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -256,10 +266,6 @@ fn draw(
     let name = ws.name.clone();
     let row_state = engine.remote_row_state(row);
     let view = engine.remote_row_view(row);
-    let reason = state
-        .attach_notices
-        .get(row)
-        .map(|notice| crate::adapters::ui::sidebar::remote_row::reason_of(notice.kind));
     let kind = popup_kind(row_state, view, reason.is_some());
     let copy =
         tasty_ui_widgets::remote_row_popup_copy(kind, over_screen, REMOTE_ROW_USER_BODY_STAY);
@@ -313,7 +319,7 @@ fn draw(
         p.measured_h = Some(LogicalPx(ui.cursor().top() - top));
     }
     if clicked {
-        state.dispatch_intent(
+        dispatch(
             crate::intent::Intent::SavedRow {
                 workspace_id: row,
                 action: crate::intent::SavedRowAction::Connect,
@@ -360,7 +366,15 @@ pub(crate) fn def() -> PopupDef {
         sizer: Some(sizer),
         drag_region: None,
         on_open: None,
-        draw_fn: draw,
+        draw_fn: |ui, state, engine, cx| {
+            draw(
+                ui,
+                row_reason(cx.payload, &state.attach_notices),
+                |intent| state.dispatch_intent(intent),
+                engine,
+                cx,
+            )
+        },
         #[cfg(debug_assertions)]
         debug_payload: None,
         on_close: None,

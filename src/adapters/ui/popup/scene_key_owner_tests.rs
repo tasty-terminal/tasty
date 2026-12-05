@@ -1384,7 +1384,7 @@ fn a_stale_child_rect_does_not_count_as_open() {
         &mut input,
         &mut by_name(
             palette,
-            crate::adapters::ui::popup::command_palette::draw_command_palette_popup,
+            crate::adapters::ui::popup::command_palette::draw_for_test,
         ),
     );
     assert_eq!(

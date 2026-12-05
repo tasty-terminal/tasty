@@ -3,7 +3,7 @@
 //! 표시 함수는 갤러리에서도 앱 상태 없이 사용할 수 있다.
 
 use crate::adapters::ui::icons;
-use crate::adapters::ui::popup::PopupAction;
+use crate::adapters::ui::popup::PopupChoice;
 use crate::i18n::t;
 use crate::state::MainViewState;
 use crate::state::command_palette::{self, PaletteCommand};
@@ -364,7 +364,7 @@ fn items_from_state(
 }
 
 /// 인스턴스의 검색어. 아직 처음 그리기 전이면 빈 검색어다.
-fn query_of(payload: &crate::adapters::ui::popup::PopupPayload) -> &str {
+pub(super) fn query_of(payload: &crate::adapters::ui::popup::PopupPayload) -> &str {
     match payload {
         crate::adapters::ui::popup::PopupPayload::CommandPalette(input) => &input.query,
         _ => "",
@@ -386,7 +386,7 @@ pub fn command_palette_sizer(
 }
 
 /// 지금 검색어에 맞는 팔레트 행과 그 명령. 행마다 지금 실행할 수 있는지(`enabled`)를 공용 판정으로 정한다.
-fn palette_rows(
+pub(super) fn palette_rows(
     state: &MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     query: &str,
@@ -423,20 +423,18 @@ pub fn on_open_command_palette_popup(state: &mut MainViewState) {
 }
 
 /// 앱 상태를 화면 입력으로 바꾸고 반환된 동작을 처리한다.
-pub fn draw_command_palette_popup(
+pub(super) fn draw_command_palette_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    (items, matched_commands): (Vec<CommandItemView>, Vec<PaletteCommand>),
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
+) -> PopupChoice<PaletteCommand> {
     use crate::adapters::ui::popup::PopupPayload;
     if !matches!(cx.payload, PopupPayload::CommandPalette(_)) {
         *cx.payload = PopupPayload::CommandPalette(Default::default());
     }
     let PopupPayload::CommandPalette(input) = cx.payload else {
-        return PopupAction::Close;
+        return PopupChoice::Close;
     };
-    let (items, matched_commands) = palette_rows(state, engine, &input.query);
 
     if items.is_empty() {
         input.selected = 0;
@@ -458,31 +456,43 @@ pub fn draw_command_palette_popup(
     let view_action = draw_command_palette_view(ui, &theme::theme(), &mut props, &mut cx.keys);
 
     match view_action {
-        CommandPaletteAction::None => PopupAction::None,
+        CommandPaletteAction::None => PopupChoice::Stay,
         CommandPaletteAction::QueryChanged => {
             input.selected = 0;
-            PopupAction::None
+            PopupChoice::Stay
         }
         CommandPaletteAction::SelectionChanged(idx) => {
             input.selected = idx;
-            PopupAction::None
+            PopupChoice::Stay
         }
-        CommandPaletteAction::Execute { index } => {
-            if let Some(cmd) = matched_commands.get(index) {
-                // 대상은 Enter 때 정한다. 실행은 팝업을 닫은 뒤라 그 사이 포커스가 바뀔 수 있다.
-                let command_target = state.command_target(engine);
-                if !crate::adapters::ui::tools_menu::defer_palette_command(
-                    state,
-                    engine,
-                    cmd,
-                    &command_target,
-                ) {
-                    state.command_palette.pending_run = Some((cmd.clone(), command_target));
-                }
-            }
-            PopupAction::Close
-        }
+        CommandPaletteAction::Execute { index } => matched_commands
+            .into_iter()
+            .nth(index)
+            .map_or(PopupChoice::Close, PopupChoice::Submit),
     }
+}
+
+/// 실행 예약 전에 사용자가 명령을 고른 시점의 대상을 결속한다.
+pub(super) fn submit_command(
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    cmd: PaletteCommand,
+) {
+    let target = state.command_target(engine);
+    if !crate::adapters::ui::tools_menu::defer_palette_command(state, engine, &cmd, &target) {
+        state.command_palette.pending_run = Some((cmd, target));
+    }
+}
+
+#[cfg(test)]
+pub(super) fn draw_for_test(
+    ui: &mut egui::Ui,
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    cx: &mut super::PopupCx<'_>,
+) -> super::PopupAction {
+    draw_command_palette_popup(ui, palette_rows(state, engine, query_of(cx.payload)), cx)
+        .finish(|cmd| submit_command(state, engine, cmd))
 }
 
 /// 팔레트 명령을 지금 실행할 수 있는지. 플러그인 명령의 동작이 대상 surface 없이 열 수 없는
@@ -1299,7 +1309,7 @@ pub(crate) mod enabled_tests {
         };
         drop(ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                draw_command_palette_popup(
+                draw_for_test(
                     ui,
                     state,
                     read,
