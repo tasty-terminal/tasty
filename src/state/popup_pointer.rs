@@ -152,6 +152,30 @@ mod tests {
         egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(w, 100.0))
     }
 
+    #[test]
+    fn plugin_key_cover_follows_its_painted_node_through_raises_and_id_reuse() {
+        use crate::adapters::ui::input::key_path::popup_place;
+        use crate::adapters::ui::popup::{PopupScope, focus::PopupNode};
+
+        let (mut state, _session) = crate::state::tests::test_state();
+        let id = 42;
+        let node = PopupNode::Plugin(id);
+        state.popups.mount_plugin_for_test(id, PopupScope::Window);
+        state.plugin_popup_covers.push(Occluder {
+            rect: r(0.0, 160.0),
+            z_seq: 4,
+            owner: Some((node, state.popups.node_key(node).unwrap())),
+        });
+        // The candidate was raised since paint. Its last painted cover still belongs to it.
+        state.plugin_popup_key_candidates.push((id, 5));
+        assert!(popup_place(&state, node).unwrap().covers);
+
+        state.popups.close_plugin_branch(id);
+        state.popups.mount_plugin_for_test(id, PopupScope::Window);
+        state.plugin_popup_key_candidates = vec![(id, 4)];
+        assert!(!popup_place(&state, node).unwrap().covers);
+    }
+
     /// 겹친 노드 가운데 z가 가장 큰 것이 대상이다. host·plugin, 상자·덮는 범위를 가리지 않는다. 노드 밖은 아래
     /// 내용이 대상이다.
     #[test]

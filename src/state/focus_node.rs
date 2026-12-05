@@ -719,6 +719,16 @@ impl super::MainViewState {
         }
     }
 
+    /// Only a cover painted by the current instance can block its scope's key path.
+    pub(crate) fn plugin_has_painted_cover(&self, id: u64) -> bool {
+        let node = PopupNode::Plugin(id);
+        self.plugin_popup_covers.iter().any(|cover| {
+            cover
+                .live_owner(&self.popups)
+                .is_some_and(|(owner, _)| owner == node)
+        })
+    }
+
     /// `path` 위의 범위를 덮는 보이는 팝업 중 순번이 가장 큰 것. `above` 를 주면 그보다 순번이 큰 것만 본다.
     pub(super) fn top_cover_over(&self, path: &ScopePath, above: Option<u64>) -> Option<PopupNode> {
         let host = self.popups.covering_nodes().filter_map(|(iid, scope, z)| {
@@ -727,7 +737,7 @@ impl super::MainViewState {
         let plugin = self
             .plugin_popup_key_candidates
             .iter()
-            .filter(|(_, z)| self.plugin_popup_covers.iter().any(|c| c.z_seq == *z))
+            .filter(|(id, _)| self.plugin_has_painted_cover(*id))
             .filter_map(|&(id, _)| {
                 let (scope, z) = self.node_placement(PopupNode::Plugin(id))?;
                 path.contains(&scope).then_some((PopupNode::Plugin(id), z))
@@ -759,7 +769,7 @@ impl super::MainViewState {
                     let (_, z) = self.node_placement(node)?;
                     if !self.plugin_node_alive(id)
                         || self.popups.plugin_is_expanded(id)
-                        || self.plugin_popup_covers.iter().any(|c| c.z_seq == z)
+                        || self.plugin_has_painted_cover(id)
                     {
                         return None;
                     }
