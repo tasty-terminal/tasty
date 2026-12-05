@@ -129,8 +129,8 @@ fn open_rename(
 
 /// plugin 팝업 42 를 창 범위 키 후보로 둔다.
 fn plugin_candidate(state: &mut crate::state::MainViewState) {
-    state.plugin_popup_key_candidates.push(42);
     state.popups.mount_plugin_for_test(42, PopupScope::Window);
+    state.popups.note_plugin_placement(42);
 }
 
 /// C3 항별 표: 정규화한 장면마다 IME explorer surface(`ime_explorer_surface`)가 앞 식(`window_keys_to_overlay`)과 같다.

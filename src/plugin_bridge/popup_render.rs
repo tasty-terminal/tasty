@@ -93,7 +93,7 @@ fn draw_plugin_popups_with_keys(
     state.plugin_popup_layers.clear();
     state.plugin_popup_open = false;
     state.plugin_drawn_covers.clear();
-    state.plugin_popup_key_candidates.clear();
+    state.popups.begin_plugin_placement();
     state.plugin_popup_replies.clear();
     state.plugin_popup_ime_cursor_area = None;
 
@@ -131,9 +131,9 @@ fn draw_plugin_popups_with_keys(
         .plugin_popup_edit_sent
         .retain(|k, _| live_plugins.contains_key(k));
 
-    state
-        .plugin_popup_key_candidates
-        .extend(placed.iter().map(|(snap, _)| snap.instance_id));
+    for (snap, _) in &placed {
+        state.popups.note_plugin_placement(snap.instance_id);
+    }
     state.plugin_popup_replies.extend(
         placed
             .iter()
@@ -174,12 +174,10 @@ fn draw_plugin_popups_with_keys(
     let prev_plugin_rects = std::mem::take(&mut state.webview_overlay.prev_plugin_rects);
 
     let occluders: Vec<_> = state
-        .host_popup_hittest
-        .iter()
-        .chain(&state.host_popup_covers)
-        .chain(&state.plugin_popup_hittest)
-        .chain(&state.plugin_popup_covers)
+        .popup_paint
+        .regions()
         .copied()
+        .chain(press.as_ref().and_then(|p| p.occluder))
         .collect();
     state.plugin_popup_open = true;
 
@@ -205,6 +203,10 @@ fn draw_plugin_popups_with_keys(
         }
     };
     for (idx, (snap, rect)) in placed.iter().enumerate() {
+        let node = popup::focus::PopupNode::Plugin(snap.instance_id);
+        let Some(input) = state.popups.input_node(node, &state.popup_paint) else {
+            continue;
+        };
         let rect = *rect;
         let scope_rect = scrim_rects[idx];
         let ownership = pointer_pos.map(|p| point_ownership(rect, snap.z_seq, &occluders, p));
@@ -269,17 +271,17 @@ fn draw_plugin_popups_with_keys(
             drop(th);
             route_press(
                 state,
-                snap,
+                snap.instance_id,
+                &input,
                 rect,
                 scope_rect,
                 &occluders,
                 press.as_ref(),
-                ownership,
             );
             apply_escape(
                 state,
                 snap.instance_id,
-                escape_action(escape_pressed && has_key_focus, false, snap.layout.escape),
+                escape_action(escape_pressed && has_key_focus, false, input.policy.escape),
             );
             continue;
         }
@@ -387,7 +389,7 @@ fn draw_plugin_popups_with_keys(
         let escape = escape_action(
             escape_pressed && has_key_focus,
             expanded,
-            snap.layout.escape,
+            input.policy.escape,
         );
         let skip: &[(usize, Event)] = if escape.keeps_escape_from_content() {
             put.handed_presses()
@@ -402,9 +404,8 @@ fn draw_plugin_popups_with_keys(
             route.bind_owner(*key);
         }
         if state
-            .host_popup_covers
-            .iter()
-            .chain(&state.plugin_popup_covers)
+            .popup_paint
+            .covers()
             .any(|cover| cover.z_seq > snap.z_seq && cover.rect.contains_rect(content_rect))
         {
             route.cancel_presses();
@@ -528,12 +529,12 @@ fn draw_plugin_popups_with_keys(
 
         route_press(
             state,
-            snap,
+            snap.instance_id,
+            &input,
             rect,
             scope_rect,
             &occluders,
             press.as_ref(),
-            ownership,
         );
         apply_escape(state, snap.instance_id, escape);
     }
@@ -546,49 +547,31 @@ fn draw_plugin_popups_with_keys(
 /// 매니저를 변경하지 않고 메인 루프에 요청한다.
 fn route_press(
     state: &mut RequestContext,
-    snap: &MeshSnap,
+    id: u64,
+    input: &popup::PopupInput,
     box_rect: Rect,
     cover_rect: Rect,
     occluders: &[Occluder],
     press: Option<&crate::adapters::ui::popup::route::RoutedPress>,
-    ownership: Option<PointOwnership>,
 ) {
     let Some(press) = press else {
         return;
     };
-    if ownership == Some(PointOwnership::Mine) {
-        state.plugin_popup_focus_bumps.push(snap.instance_id);
+    if point_ownership(box_rect, input.rank, occluders, press.pos) == PointOwnership::Mine {
+        state.plugin_popup_focus_bumps.push(id);
     }
-    let target = outside_target(
-        snap,
-        box_rect,
-        cover_rect,
-        state.plugin_popup_has_open_child(snap.instance_id),
-    );
-    match press::outside_press(&target, press, occluders) {
+    match input.outside_press(
+        Some(box_rect),
+        Some(cover_rect),
+        state.plugin_popup_has_open_child(id),
+        press,
+        occluders,
+    ) {
         press::OutsidePress::Close => state
             .plugin_popup_closes
-            .push((snap.instance_id, PopupCloseReason::OutsideClick)),
-        press::OutsidePress::Focus => state.plugin_popup_focus_bumps.push(snap.instance_id),
+            .push((id, PopupCloseReason::OutsideClick)),
+        press::OutsidePress::Focus => state.plugin_popup_focus_bumps.push(id),
         press::OutsidePress::None | press::OutsidePress::Unfocus => {}
-    }
-}
-
-/// plugin 팝업 하나를 바깥 누름 판정 입력으로 옮긴다.
-fn outside_target(
-    snap: &MeshSnap,
-    box_rect: Rect,
-    cover_rect: Rect,
-    has_open_child: bool,
-) -> press::OutsideTarget<'_> {
-    press::OutsideTarget {
-        placement_scope: &snap.scope,
-        logical_scope: &snap.logical_scope,
-        z_seq: snap.z_seq,
-        box_rect: Some(box_rect),
-        cover_rect: snap.covers().then_some(cover_rect),
-        closes_on_outside_click: snap.dismiss_on_outside_click,
-        has_open_child,
     }
 }
 
@@ -607,7 +590,7 @@ struct MeshSnap {
     /// 선언·결속으로 정한 논리 범위. 바뀌지 않는다.
     logical_scope: PopupScope,
     size: Vec2,
-    dismiss_on_outside_click: bool,
+    policy: popup::PopupInputPolicy,
     /// 덮음·좁은 범위·Esc 선언.
     layout: tasty_plugin_manifest::PopupLayout,
     z_seq: u64,
@@ -677,7 +660,7 @@ fn mesh_snapshots<'manager, 'view>(
                 scope: scope.clone(),
                 logical_scope: scope.clone(),
                 size,
-                dismiss_on_outside_click: inst.contribute.dismiss_on_outside_click,
+                policy: (&inst.contribute.to_decl()).into(),
                 layout: inst.contribute.layout,
                 z_seq: rank,
                 display: SnapDisplay::Fits,
@@ -967,12 +950,7 @@ fn collect_mesh_popup_input(
                 // TextEdit이 조합 상태를 이어받도록 Commit뿐 아니라 네 종류의 IME 이벤트를 전달한다.
                 Event::Ime(ime) if has_key_focus => {
                     events.push(RawInputEventWire::Ime {
-                        event: match ime {
-                            ImeEvent::Enabled => ImeWire::Enabled,
-                            ImeEvent::Preedit(text) => ImeWire::Preedit { text: text.clone() },
-                            ImeEvent::Commit(text) => ImeWire::Commit { text: text.clone() },
-                            ImeEvent::Disabled => ImeWire::Disabled,
-                        },
+                        event: map_ime(ime),
                     });
                 }
                 // 편집 이벤트는 창의 키 처리가 단축키 설정대로 바꿔 둔 것이다. 여기서는 다시 판정하지 않는다.
@@ -999,6 +977,15 @@ fn collect_mesh_popup_input(
             events,
         }
     })
+}
+
+fn map_ime(ime: &ImeEvent) -> ImeWire {
+    match ime {
+        ImeEvent::Enabled => ImeWire::Enabled,
+        ImeEvent::Preedit(text) => ImeWire::Preedit { text: text.clone() },
+        ImeEvent::Commit(text) => ImeWire::Commit { text: text.clone() },
+        ImeEvent::Disabled => ImeWire::Disabled,
+    }
 }
 
 fn map_modifiers(m: &egui::Modifiers) -> ModifiersWire {
@@ -1434,8 +1421,16 @@ mod tests {
                 Modifiers::NONE,
                 &layout,
             );
-            assert_eq!(!view.plugin_popup_hittest.is_empty(), owned);
-            assert_eq!(view.plugin_popup_key_candidates.contains(&1), owned);
+            assert_eq!(!view.popup_paint.plugin.boxes.is_empty(), owned);
+            assert_eq!(
+                view.popups
+                    .input_node(
+                        crate::adapters::ui::popup::focus::PopupNode::Plugin(1),
+                        &view.popup_paint
+                    )
+                    .is_some_and(|p| p.placed),
+                owned
+            );
             view.popups
                 .set_focus(Some(popup::focus::PopupNode::Plugin(1)));
             assert_eq!(view.popup_focus().is_some(), owned);
@@ -2473,7 +2468,9 @@ mod tests {
         /// 팝업 1 의 배치 사각형 가운데(내용 영역 안).
         fn center(&self) -> Pos2 {
             self.state
-                .plugin_popup_hittest
+                .popup_paint
+                .plugin
+                .boxes
                 .first()
                 .expect("팝업이 배치됐다")
                 .rect

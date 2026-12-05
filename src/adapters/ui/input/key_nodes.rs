@@ -511,25 +511,18 @@ fn popup_key_node(
                 place.covers,
             ))
         }
-        PopupNode::Plugin(id) => {
-            let (keyboard, escape) = state
-                .plugin_popup_key_decls
-                .get(&id)
-                .copied()
-                .unwrap_or((PopupKeyboard::Text, PopupEscape::Close));
-            Some(PopupKeyNode {
-                node,
-                keyboard,
-                escape,
-                fold: if place.expanded {
-                    PopupFold::Expanded
-                } else {
-                    PopupFold::Fits
-                },
-                keymap: false,
-                covers: place.covers,
-            })
-        }
+        PopupNode::Plugin(_) => Some(PopupKeyNode {
+            node,
+            keyboard: place.policy.keyboard,
+            escape: place.policy.escape,
+            fold: if place.expanded {
+                PopupFold::Expanded
+            } else {
+                PopupFold::Fits
+            },
+            keymap: false,
+            covers: place.covers,
+        }),
     }
 }
 

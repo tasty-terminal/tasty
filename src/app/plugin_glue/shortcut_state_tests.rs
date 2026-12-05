@@ -703,13 +703,13 @@ fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
             },
         },
     );
-    state.plugin_popup_key_candidates.push(id);
     state
         .popups
         .mount_plugin_for_test(id, PopupScope::Surface(A));
+    state.popups.note_plugin_placement(id);
     state
-        .plugin_popup_key_decls
-        .insert(id, (PopupKeyboard::Keys, PopupEscape::Close));
+        .popups
+        .set_plugin_keys(id, (PopupKeyboard::Keys, PopupEscape::Close));
     state.popups.set_focus(Some(PopupNode::Plugin(id)));
     let step = settle_winit_key(&mut state, &mut session, &manager, f_key(11), CTRL);
     assert_eq!(step.0.bindings.sites, [BindingSite::Popup(id)]);

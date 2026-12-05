@@ -4303,6 +4303,80 @@ fn an_official_surface_popup_keeps_its_place_between_two_host_popups() {
 /// Exercise both sides of the GTK key bridge using an editable page and a real host popup.
 #[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
 #[test]
+#[ignore = "requires private X11 and the bundled Markdown plugin"]
+fn a_host_cover_takes_the_click_and_escape_above_an_official_plugin_popup() {
+    let display = x11_harness_display().expect("private X11 display");
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let plugin = open_debug_markdown_picker(&app, app.first_surface_id());
+    let plugin_rank = || {
+        app.call("debug.popup.list", json!({}))["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["instance_id"] == plugin)
+            .and_then(|p| p["z_seq"].as_u64())
+    };
+    let original = plugin_rank().expect("mounted plugin");
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .env("DISPLAY", &display)
+                .args(args)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        )
+    };
+    let host = "command_palette";
+    xdo(&["windowfocus", "--sync", &window]);
+    for click in [true, false] {
+        assert!(open_debug_host_rank(&app, host) > original);
+        if click {
+            let rect = &debug_host_popup(&app, host)["rect"];
+            let x = rect["x"].as_f64().unwrap().round() as i32 - 8;
+            let y = rect["y"].as_f64().unwrap().round() as i32 + 24;
+            assert!(x > 0, "palette must leave room for its scrim: {rect}");
+            xdo(&[
+                "mousemove",
+                "--window",
+                &window,
+                &x.to_string(),
+                &y.to_string(),
+                "click",
+                "1",
+            ]);
+        } else {
+            xdo(&["key", "--clearmodifiers", "Escape"]);
+        }
+        assert!(tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(6),
+            Duration::from_millis(50),
+            |_| debug_host_popup(&app, host)["open"] == false
+        ));
+        assert_eq!(
+            plugin_rank(),
+            Some(original),
+            "background popup after click={click}"
+        );
+    }
+    xdo(&["key", "--clearmodifiers", "Escape"]);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(6),
+            Duration::from_millis(50),
+            |_| plugin_rank().is_none()
+        ),
+        "the next Escape belongs to the plugin"
+    );
+}
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
 #[ignore = "requires a private X11 display, xdotool and the bundled HTML plugin"]
 fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     let display = x11_harness_display().expect("private X11 display");

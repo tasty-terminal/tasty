@@ -134,7 +134,7 @@ fn an_enter_before_a_popup_press_in_the_same_batch_advances_the_tutorial() {
         ctx.memory(|m| m.focused().is_some()),
         "다음 단추가 egui 키 포커스를 가진다"
     );
-    let placed = state.plugin_popup_hittest[0].rect;
+    let placed = state.popup_paint.plugin.boxes[0].rect;
 
     for pressed in [true, false] {
         assert!(

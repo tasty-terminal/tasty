@@ -499,6 +499,7 @@ impl Scan {
                         "parent_closed_plugins",
                         "order",
                         "last_rank",
+                        "placement_pass",
                         "layout",
                     ],
                 ),
@@ -574,7 +575,7 @@ impl Scan {
             masked[plugin.start + 1..plugin.end]
                 .split_whitespace()
                 .collect::<String>(),
-            "id:u64,key:OwnedNodeKey,rank:u64,expanded:bool,scope_visible:bool,"
+            "id:u64,key:OwnedNodeKey,rank:u64,expanded:bool,scope_visible:bool,placed_in:Option<u64>,policy:Option<PopupInputPolicy>,"
         );
         let pub_fields = braced_bodies(masked, "PopupLists", true)
             .iter()

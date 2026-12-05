@@ -274,11 +274,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             webview_overlay: Default::default(),
             #[cfg(feature = "gui")]
-            host_popup_hittest: Vec::new(),
-            #[cfg(feature = "gui")]
-            host_popup_covers: Vec::new(),
-            #[cfg(feature = "gui")]
-            plugin_popup_covers: Vec::new(),
+            popup_paint: Default::default(),
             #[cfg(feature = "gui")]
             cover_pass: Default::default(),
             #[cfg(feature = "gui")]
@@ -322,13 +318,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugin_popup_frame_entries: None,
             #[cfg(feature = "gui")]
-            plugin_popup_hittest: Vec::new(),
-            #[cfg(feature = "gui")]
             plugin_popup_bound_scopes: std::collections::HashMap::new(),
-            #[cfg(feature = "gui")]
-            plugin_popup_key_decls: std::collections::HashMap::new(),
-            #[cfg(feature = "gui")]
-            plugin_popup_key_candidates: Vec::new(),
             #[cfg(feature = "gui")]
             focus_seen_surface: None,
             #[cfg(feature = "gui")]

@@ -95,7 +95,7 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 ### 팝업 사각형 / `banner_hovered` 프레임 간 전달
 
-`PopupManager::draw()`(`src/adapters/ui/popup/draw.rs`, modifier-hint 포함) / `BannerManager::draw()`(`src/adapters/ui/banner.rs`)는 렌더 시점에 호출되고 마우스 이벤트는 이벤트 시점에 처리돼 타이밍이 다르다. 팝업은 배치·clamp 를 마친 사각형(host 는 `PopupDrawResult.hit_rects`·`covers` → `state.host_popup_hittest`·`host_popup_covers`, `src/adapters/ui/popup/frame.rs`; plugin 은 `plugin_popup_hittest`·`plugin_popup_covers`, `src/plugin_bridge/popup_render.rs`)을 프레임 간 상태로 남기고, 마우스 핸들러는 이벤트 좌표로 `pointer_layer` 를 물어 그 좌표의 맨 위 대상을 찾는다. 직전 위치의 hover 값을 쓰지 않으므로 덮이지 않은 곳으로 옮긴 직후의 누름이 이전 hover 로 막히지 않는다. 배너는 draw 결과(`BannerDrawResult.hovered`)를 `state.banner_hovered`(`src/adapters/ui/overlay.rs` 의 draw 패스에서 기록)에 저장해 참조한다. (상세 모델은 [popup 시스템](../design/systems/popup.md) · [banner 시스템](../design/systems/banner.md).)
+`PopupManager::draw()`(`src/adapters/ui/popup/draw.rs`, modifier-hint 포함) / `BannerManager::draw()`(`src/adapters/ui/banner.rs`)는 렌더 시점에 호출되고 마우스 이벤트는 이벤트 시점에 처리돼 타이밍이 다르다. 팝업은 배치·clamp 를 마친 사각형(host 는 `PopupDrawResult.hit_rects`·`covers` → `state.popup_paint.host.boxes`·`covers`, `src/adapters/ui/popup/frame.rs`; plugin 은 `state.popup_paint.plugin.boxes`·`covers`, `src/plugin_bridge/popup_render.rs`)을 프레임 간 상태로 남기고, 마우스 핸들러는 이벤트 좌표로 `pointer_layer` 를 물어 그 좌표의 맨 위 대상을 찾는다. 직전 위치의 hover 값을 쓰지 않으므로 덮이지 않은 곳으로 옮긴 직후의 누름이 이전 hover 로 막히지 않는다. 배너는 draw 결과(`BannerDrawResult.hovered`)를 `state.banner_hovered`(`src/adapters/ui/overlay.rs` 의 draw 패스에서 기록)에 저장해 참조한다. (상세 모델은 [popup 시스템](../design/systems/popup.md) · [banner 시스템](../design/systems/banner.md).)
 
 ## 커서 결정
 

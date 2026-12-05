@@ -285,6 +285,7 @@ pub(crate) fn path_of_focus_node(state: &MainViewState, core: &CoreState) -> Sco
 pub(crate) struct PressSnapshot {
     pub(crate) pos: egui::Pos2,
     button: egui::PointerButton,
+    pub(super) occluder: Option<super::occlusion::Occluder>,
     focus_before: ScopePath,
 }
 
@@ -300,6 +301,7 @@ impl PressSnapshot {
             pos,
             button,
             focus_before: path_of_focus_node(state, core),
+            occluder: state.popup_pointer_target(pos),
         }
     }
 }
@@ -307,6 +309,8 @@ impl PressSnapshot {
 /// 한 프레임의 누름 하나. 팝업이 누름에 반응할지는 이 값 하나로 정한다(host·plugin 공통).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RoutedPress {
+    /// The painted region that was uppermost at press time can close before plugin input is read.
+    pub(crate) occluder: Option<super::occlusion::Occluder>,
     /// 누른 좌표(logical px).
     pub(crate) pos: egui::Pos2,
     /// 누른 좌표의 범위 경로.
@@ -343,6 +347,7 @@ impl RoutedPress {
             focus_before: snapshot.focus_before,
             button: snapshot.button,
             focus_decided: true,
+            occluder: snapshot.occluder,
         }
     }
 
@@ -360,6 +365,7 @@ impl RoutedPress {
             focus_before: path,
             button,
             focus_decided: false,
+            occluder: None,
         })
     }
 

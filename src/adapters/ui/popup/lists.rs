@@ -37,9 +37,98 @@ struct PluginPopup {
     rank: u64,
     expanded: bool,
     scope_visible: bool,
+    placed_in: Option<u64>,
+    policy: Option<PopupInputPolicy>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PopupInputPolicy {
+    pub(crate) keyboard: super::PopupKeyboard,
+    pub(crate) escape: super::PopupEscape,
+    pub(crate) close_outside: bool,
+}
+
+impl From<&super::PopupDecl> for PopupInputPolicy {
+    fn from(decl: &super::PopupDecl) -> Self {
+        Self {
+            keyboard: decl.keyboard,
+            escape: decl.escape,
+            close_outside: decl.closes_on_outside_click(),
+        }
+    }
+}
+
+impl Default for PopupInputPolicy {
+    fn default() -> Self {
+        Self {
+            keyboard: super::PopupKeyboard::Text,
+            escape: super::PopupEscape::Close,
+            close_outside: false,
+        }
+    }
+}
+
+pub(crate) struct PopupInput {
+    pub(crate) scope: PopupScope,
+    pub(crate) rank: u64,
+    pub(crate) expanded: bool,
+    pub(crate) covers: bool,
+    pub(crate) placed: bool,
+    pub(crate) takes_focus: bool,
+    pub(crate) policy: PopupInputPolicy,
+}
+
+impl PopupInput {
+    pub(super) fn host(p: &PopupState) -> Self {
+        Self {
+            scope: p.scope().clone(),
+            rank: p.z_seq,
+            expanded: p.expanded(),
+            covers: p.covers(),
+            placed: p.visible_for_input(),
+            takes_focus: p.arrange.takes_focus,
+            policy: PopupInputPolicy {
+                keyboard: p.keyboard(),
+                escape: p.escape_decl(),
+                close_outside: p.close_on_outside_click,
+            },
+        }
+    }
+
+    pub(crate) fn placement_scope(&self) -> PopupScope {
+        if self.expanded {
+            PopupScope::Window
+        } else {
+            self.scope.clone()
+        }
+    }
 }
 
 impl Entry {
+    fn input(
+        &self,
+        scope: &PopupScope,
+        pass: u64,
+        paint: &super::occlusion::PopupPaint,
+    ) -> PopupInput {
+        match &self.content {
+            Content::Host(p) => PopupInput::host(p),
+            Content::Plugin(p) => {
+                let owner = Some((PopupNode::Plugin(p.id), p.key.get()));
+                PopupInput {
+                    scope: scope.clone(),
+                    rank: p.rank,
+                    expanded: p.expanded,
+                    covers: p.expanded
+                        || paint.plugin.covers.iter().any(|cover| cover.owner == owner),
+                    placed: p.scope_visible && p.placed_in == Some(pass),
+                    takes_focus: true,
+                    policy: p.policy.unwrap_or_default(),
+                }
+            }
+        }
+    }
+
     fn host(&self) -> Option<&PopupState> {
         match &self.content {
             Content::Host(popup) => Some(popup),
@@ -105,6 +194,7 @@ pub(super) struct PopupLists {
     parent_closed_plugins: Vec<u64>,
     order: Vec<PopupInstanceId>,
     last_rank: u64,
+    placement_pass: u64,
     layout: Option<(NodeKey, Arc<tasty_core::TreeIndex>)>,
 }
 
@@ -361,6 +451,8 @@ impl PopupLists {
                     rank,
                     expanded: false,
                     scope_visible: true,
+                    placed_in: None,
+                    policy: None,
                 }),
                 children: List::new(),
             },
@@ -711,6 +803,88 @@ impl PopupManager {
             let key = address.path.last().expect("live popup key");
             !self.popups.list(address)[key].children.is_empty()
         })
+    }
+
+    pub(crate) fn input_node(
+        &self,
+        node: PopupNode,
+        paint: &super::occlusion::PopupPaint,
+    ) -> Option<PopupInput> {
+        let address = self.popups.address(node)?;
+        let entry = self.popups.list(address).get(address.path.last()?)?;
+        Some(entry.input(&address.layout.scope, self.popups.placement_pass, paint))
+    }
+
+    /// Walk the layout roots and their popup children. Paint order determines precedence,
+    /// but neither a paint record nor an instance number can create an eligible node.
+    pub(crate) fn top_input_cover(
+        &self,
+        path: &super::route::ScopePath,
+        above: Option<u64>,
+        paint: &super::occlusion::PopupPaint,
+    ) -> Option<PopupNode> {
+        let mut best = None;
+        let mut pending = Vec::new();
+        for (layout, roots) in &self.popups.layouts {
+            pending.push(roots);
+            while let Some(list) = pending.pop() {
+                for entry in list.values() {
+                    let p = entry.input(&layout.scope, self.popups.placement_pass, paint);
+                    if p.placed
+                        && p.takes_focus
+                        && p.covers
+                        && path.contains(&p.placement_scope())
+                        && above.is_none_or(|z| p.rank > z)
+                        && best.is_none_or(|(_, z)| p.rank > z)
+                    {
+                        best = Some((entry.node(), p.rank));
+                    }
+                    if !entry.children.is_empty() {
+                        pending.push(&entry.children);
+                    }
+                }
+            }
+        }
+        best.map(|(node, _)| node)
+    }
+
+    pub(crate) fn begin_plugin_placement(&mut self) {
+        self.popups.placement_pass += 1;
+    }
+
+    pub(crate) fn note_plugin_placement(&mut self, id: u64) {
+        let pass = self.popups.placement_pass;
+        if let Some(p) = self.popups.plugin_mut(id) {
+            p.placed_in = Some(pass);
+        }
+    }
+
+    /// A mounted instance keeps the input declaration it opened with. A restored or
+    /// externally supplied instance can receive its declaration on its first frame.
+    pub(crate) fn init_plugin_policy(&mut self, id: u64, policy: PopupInputPolicy) {
+        if let Some(p) = self.popups.plugin_mut(id) {
+            p.policy.get_or_insert(policy);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_plugin_keys(
+        &mut self,
+        id: u64,
+        keys: (super::PopupKeyboard, super::PopupEscape),
+    ) {
+        let p = self.popups.plugin_mut(id).expect("mounted popup");
+        p.policy = Some(PopupInputPolicy {
+            keyboard: keys.0,
+            escape: keys.1,
+            ..p.policy.unwrap_or_default()
+        });
+    }
+
+    pub(crate) fn plugin_policy(&self, id: u64) -> Option<PopupInputPolicy> {
+        self.popups
+            .plugin(id)
+            .map(|(_, p)| p.policy.unwrap_or_default())
     }
 
     pub(crate) fn plugin_scope_and_rank(&self, id: u64) -> Option<(&PopupScope, u64)> {

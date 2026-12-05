@@ -53,11 +53,14 @@ impl PopupManager {
         open_indices: &[usize],
         draw_ctx: Option<&LayoutContext>,
         screen_rect: egui::Rect,
+        occluders: &[Occluder],
     ) -> Option<(PopupInstanceId, u64)> {
         open_indices.iter().rev().find_map(|&i| {
             let p = &self.popups[i];
             p.cover_rect(draw_ctx, screen_rect)
-                .is_some_and(|r| r.contains(pos))
+                .is_some_and(|r| {
+                    r.contains(pos) && !super::occlusion::occluded_at(occluders, p.z_seq, pos)
+                })
                 .then_some((p.instance, p.z_seq))
         })
     }
@@ -119,30 +122,24 @@ impl PopupManager {
         press: &RoutedPress,
         open_indices: &[usize],
         draw_ctx: Option<&LayoutContext>,
-        others: &[Occluder],
+        occluders: &[Occluder],
         closed: &mut Vec<(PopupInstanceId, PopupCloseReason)>,
     ) -> Option<PopupInstanceId> {
         let screen_rect = ctx.screen_rect();
-        let mut occluders = self.cover_occluders(open_indices, draw_ctx, screen_rect);
-        occluders.extend(self.pointer_boxes(ctx, open_indices, draw_ctx, screen_rect));
-        occluders.extend_from_slice(others);
         let mut focus_to: Option<(PopupInstanceId, u64)> = None;
         for &i in open_indices {
             let popup = &self.popups[i];
             if super::child_overlay_hit(ctx, popup.instance, press.pos) {
                 continue;
             }
-            let placement = popup.placement_scope();
-            let target = OutsideTarget {
-                placement_scope: &placement,
-                logical_scope: popup.scope(),
-                z_seq: popup.z_seq,
-                box_rect: popup.box_rect(),
-                cover_rect: popup.cover_rect(draw_ctx, screen_rect),
-                closes_on_outside_click: popup.close_on_outside_click,
-                has_open_child: self.has_open_child(super::focus::PopupNode::Host(popup.instance)),
-            };
-            match outside_press(&target, press, &occluders) {
+            let input = super::PopupInput::host(popup);
+            match input.outside_press(
+                popup.box_rect(),
+                popup.cover_rect(draw_ctx, screen_rect),
+                self.has_open_child(super::focus::PopupNode::Host(popup.instance)),
+                press,
+                occluders,
+            ) {
                 OutsidePress::None => {}
                 OutsidePress::Close => {
                     closed.push((popup.instance, PopupCloseReason::OutsideClick));
@@ -158,6 +155,31 @@ impl PopupManager {
             }
         }
         focus_to.map(|(iid, _)| iid)
+    }
+}
+
+impl super::PopupInput {
+    pub(crate) fn outside_press(
+        &self,
+        box_rect: Option<egui::Rect>,
+        cover_rect: Option<egui::Rect>,
+        has_open_child: bool,
+        press: &RoutedPress,
+        occluders: &[Occluder],
+    ) -> OutsidePress {
+        if !self.placed {
+            return OutsidePress::None;
+        }
+        let target = OutsideTarget {
+            logical_scope: &self.scope,
+            placement_scope: &self.placement_scope(),
+            z_seq: self.rank,
+            box_rect,
+            cover_rect: cover_rect.filter(|_| self.covers),
+            closes_on_outside_click: self.policy.close_outside,
+            has_open_child,
+        };
+        outside_press(&target, press, occluders)
     }
 }
 
@@ -202,9 +224,7 @@ pub(crate) fn outside_press(
 ) -> OutsidePress {
     if target.box_rect.is_some_and(|r| r.contains(press.pos))
         || !press.path.contains(target.placement_scope)
-        || occluders
-            .iter()
-            .any(|o| o.z_seq > target.z_seq && o.rect.contains(press.pos))
+        || super::occlusion::occluded_at(occluders, target.z_seq, press.pos)
     {
         return OutsidePress::None;
     }

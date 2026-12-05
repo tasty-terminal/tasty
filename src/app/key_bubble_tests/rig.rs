@@ -223,6 +223,7 @@ impl Rig {
     }
 
     pub(super) fn focus_native(&self) {
+        self.native.set_ime_allowed(true);
         assert!(self.x.focus_if_viewable(x11_window(&self.native)));
     }
 
@@ -496,7 +497,6 @@ fn restore_visible_window(app: &mut App, active: &ActiveEventLoop) -> (WindowId,
             )
             .expect("isolated X11 window"),
     );
-    window.set_ime_allowed(true);
     let id = window.id();
     let gpu = app
         .create_gpu_state(

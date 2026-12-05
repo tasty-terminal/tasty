@@ -377,9 +377,9 @@ fn an_escape_with_a_window_popup_and_the_callout_goes_to_the_popup_first() {
 
     let (mut state, mut session, _, _) = explorer_scene();
 
-    state.plugin_popup_key_candidates.push(42);
     state.popups.mount_plugin_for_test(42, PopupScope::Window);
-    state.plugin_popup_key_decls.insert(
+    state.popups.note_plugin_placement(42);
+    state.popups.set_plugin_keys(
         42,
         (
             crate::adapters::ui::popup::PopupKeyboard::Keys,

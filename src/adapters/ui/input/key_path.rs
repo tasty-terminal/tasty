@@ -54,31 +54,11 @@ fn from_level(level: KeyLevel, inclusive: bool) -> PathLevels {
 }
 
 /// 팝업 노드가 놓인 자리: 붙은 범위, 그 범위를 덮는지(plugin 은 펼침도 덮음이다), 펼쳤는지.
-pub(crate) struct PopupPlace {
-    pub(crate) scope: PopupScope,
-    pub(crate) covers: bool,
-    pub(crate) expanded: bool,
-}
-
-/// 팝업 노드의 자리. host 인스턴스가 없으면 `None`.
-pub(crate) fn popup_place(state: &MainViewState, node: PopupNode) -> Option<PopupPlace> {
-    match node {
-        PopupNode::Host(iid) => state.popups.instance(iid).map(|p| PopupPlace {
-            scope: p.scope().clone(),
-            covers: p.covers(),
-            expanded: p.expanded(),
-        }),
-        PopupNode::Plugin(id) => {
-            let scope = state.popups.plugin_scope(id)?.clone();
-            let expanded = state.popups.plugin_is_expanded(id);
-            let covers = expanded || state.plugin_has_painted_cover(id);
-            Some(PopupPlace {
-                scope,
-                covers,
-                expanded,
-            })
-        }
-    }
+pub(crate) fn popup_place(
+    state: &MainViewState,
+    node: PopupNode,
+) -> Option<crate::adapters::ui::popup::PopupInput> {
+    state.popups.input_node(node, &state.popup_paint)
 }
 
 /// 팝업 노드 뒤 범위 노드의 level. 펼친 팝업은 없고(engine으로 잇는다), 덮는 팝업은 덮은 범위의 부모부터, 덮지 않는

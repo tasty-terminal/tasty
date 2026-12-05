@@ -1156,7 +1156,7 @@ fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
         let _out = scene.ctx.run(Default::default(), |ctx| {
             let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
             assert_eq!(state.popup_pointer_target(point).is_some(), visible);
-            assert_eq!(!state.plugin_popup_covers.is_empty(), visible);
+            assert_eq!(!state.popup_paint.plugin.covers.is_empty(), visible);
             if visible {
                 let region = state.popup_pointer_target(point).unwrap();
                 let node = crate::adapters::ui::popup::focus::PopupNode::Plugin(P);
@@ -1177,7 +1177,7 @@ fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
             let drawn = visible && !close_during_pass;
             assert_eq!(state.popup_pointer_target(point).is_some(), drawn);
             assert_eq!(!state.plugin_popup_layers.is_empty(), drawn);
-            assert_eq!(!state.plugin_popup_covers.is_empty(), drawn);
+            assert_eq!(!state.popup_paint.plugin.covers.is_empty(), drawn);
         });
     }
 }

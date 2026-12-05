@@ -373,8 +373,8 @@ fn recording_pass(
             press.as_ref(),
         );
         state.popups = popups;
-        state.host_popup_hittest = result.hit_rects;
-        state.host_popup_covers = result.covers;
+        state.popup_paint.host.boxes = result.hit_rects;
+        state.popup_paint.host.covers = result.covers;
     }));
     s.state.close_input_pass(&s.ctx);
     seen
@@ -392,7 +392,9 @@ fn every_press_after_a_key_cuts_and_the_last_letter_reaches_the_terminal() {
     let cover_iid = cover_iid.unwrap();
     let cover = s
         .state
-        .host_popup_hittest
+        .popup_paint
+        .host
+        .boxes
         .iter()
         .map(|o| o.rect)
         .find(|r| surface_rect_l().contains(r.center()))
@@ -497,7 +499,7 @@ fn a_press_on_the_left_terminal_after_a_plugin_popup_key_sends_the_next_letter_t
         state.close_input_pass(&ctx);
     };
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
-    let placed = state.plugin_popup_hittest[0].rect;
+    let placed = state.popup_paint.plugin.boxes[0].rect;
     let mut input = WindowInput::default();
     input.press(&mut state, &engine.read(), placed.center());
     assert_eq!(

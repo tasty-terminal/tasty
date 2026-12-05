@@ -1205,7 +1205,7 @@ fn frame_escapes_with_hits(
         );
         hits = result.hit_rects;
     }));
-    state.host_popup_hittest = hits;
+    state.popup_paint.host.boxes = hits;
     state.close_input_pass(ctx);
     seen
 }
@@ -1249,7 +1249,9 @@ fn a_new_escape_after_a_press_that_cut_the_frame_is_not_a_repeat() {
     );
     state.popups.set_instance_focused(x, true);
     let y_at = state
-        .host_popup_hittest
+        .popup_paint
+        .host
+        .boxes
         .iter()
         .map(|o| o.rect)
         .find(|r| rect(600.0, 100.0, 600.0, 600.0).contains(r.center()))
@@ -1361,8 +1363,8 @@ fn drawn_pass_with(
     state.close_input_pass(ctx);
     // 창의 포인터 판정은 직전에 그린 상자·덮는 범위를 읽는다(`popup/frame.rs`가 하는 일).
     if let Some(drawn) = drawn {
-        state.host_popup_hittest = drawn.hit_rects;
-        state.host_popup_covers = drawn.covers;
+        state.popup_paint.host.boxes = drawn.hit_rects;
+        state.popup_paint.host.covers = drawn.covers;
     }
     let boxes = state
         .popups

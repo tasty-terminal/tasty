@@ -307,7 +307,14 @@ fn a_child_of_an_expanded_parent_expands_and_folds_with_it() {
     frame(&mut mgr, &ctx, 200.0, vec![]);
     assert!(mgr.instance(child).unwrap().expanded());
     assert!(mgr.refold(child));
-    frame(&mut mgr, &ctx, 200.0, vec![]);
+    let (_, drawn) = frame(&mut mgr, &ctx, 200.0, vec![]);
+    let hidden = crate::adapters::ui::popup::focus::PopupNode::Host(child);
+    assert!(mgr.instance(child).unwrap().box_rect().is_none());
+    assert!(!drawn.covers.iter().chain(&drawn.hit_rects).any(|region| {
+        region
+            .live_owner(&mgr)
+            .is_some_and(|(owner, _)| owner == hidden)
+    }));
     assert!(mgr.instance(parent).unwrap().collapsed());
     assert!(mgr.instance(child).unwrap().collapsed());
     // 그리지 않는 자식은 키를 갖지 않는다. 키 주인은 보이는 부모 보기 버튼이다.

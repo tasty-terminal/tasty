@@ -40,9 +40,9 @@ pub(crate) fn ime_target(
         },
         FocusNode::Popup(PopupNode::Plugin(id)) => ImeTarget::PluginPopup(
             state
-                .plugin_popup_key_decls
-                .get(&id)
-                .map_or(PopupKeyboard::Text, |(keyboard, _)| *keyboard),
+                .popups
+                .plugin_policy(id)
+                .map_or(PopupKeyboard::Text, |p| p.keyboard),
         ),
         FocusNode::Stage
         | FocusNode::SettingsRequest

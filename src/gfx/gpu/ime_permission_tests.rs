@@ -29,11 +29,11 @@ fn open(state: &mut MainViewState, id: &'static str, focused: bool) -> PopupInst
 
 /// 창 범위 plugin 팝업 42 를 선언 `keyboard` 로 두고 포커스 노드로 한다.
 fn focus_plugin(state: &mut MainViewState, keyboard: PopupKeyboard) {
-    state.plugin_popup_key_candidates.push(42);
     state.popups.mount_plugin_for_test(42, PopupScope::Window);
+    state.popups.note_plugin_placement(42);
     state
-        .plugin_popup_key_decls
-        .insert(42, (keyboard, PopupEscape::Close));
+        .popups
+        .set_plugin_keys(42, (keyboard, PopupEscape::Close));
     state.popups.set_focus(Some(PopupNode::Plugin(42)));
 }
 
@@ -76,6 +76,7 @@ fn the_ime_target_follows_the_focus_node_kind() {
         ime_target(&state, host, Some(FocusNode::Surface(None))),
         ImeTarget::HostPopup { drawn: false }
     );
+    state.popups.mount_plugin_for_test(42, PopupScope::Window);
     let plugin = FocusNode::Popup(PopupNode::Plugin(42));
     assert_eq!(
         ime_target(&state, plugin, Some(plugin)),
@@ -83,8 +84,8 @@ fn the_ime_target_follows_the_focus_node_kind() {
         "선언이 없으면 Text"
     );
     state
-        .plugin_popup_key_decls
-        .insert(42, (PopupKeyboard::Keys, PopupEscape::Close));
+        .popups
+        .set_plugin_keys(42, (PopupKeyboard::Keys, PopupEscape::Close));
     assert_eq!(
         ime_target(&state, plugin, Some(plugin)),
         ImeTarget::PluginPopup(PopupKeyboard::Keys)

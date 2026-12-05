@@ -618,7 +618,10 @@ fn a_passive_plugin_popup_opened_by_the_plugin_keeps_the_focused_webview() {
         s.state.plugin_popup_open,
         "렌더가 plugin 팝업 열림을 세웠다"
     );
-    assert!(s.state.plugin_popup_covers.is_empty(), "덮지 않는 팝업이다");
+    assert!(
+        s.state.popup_paint.plugin.covers.is_empty(),
+        "덮지 않는 팝업이다"
+    );
     let r = HoldingWebView::default();
     r.holds.set(true);
     let engine = s.session.borrow_mut();

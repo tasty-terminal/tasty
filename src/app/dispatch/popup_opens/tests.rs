@@ -77,7 +77,19 @@ fn drawn(
             None,
         );
     });
-    state.plugin_popup_key_candidates.clone()
+    state
+        .popups
+        .plugin_popup_ids()
+        .filter(|&id| {
+            state
+                .popups
+                .input_node(
+                    crate::adapters::ui::popup::focus::PopupNode::Plugin(id),
+                    &state.popup_paint,
+                )
+                .is_some_and(|p| p.placed)
+        })
+        .collect()
 }
 
 #[test]

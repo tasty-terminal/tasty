@@ -156,9 +156,9 @@ fn escape_cancels_a_pending_explorer_address_check() {
 fn escape_reaches_an_attached_plugin_popup_above_the_host_one() {
     let mut s = scene();
 
-    s.state.plugin_popup_key_candidates.push(42);
     s.state.popups.mount_plugin_for_test(42, PopupScope::Window);
-    s.state.plugin_popup_key_decls.insert(
+    s.state.popups.note_plugin_placement(42);
+    s.state.popups.set_plugin_keys(
         42,
         (
             crate::adapters::ui::popup::PopupKeyboard::Keys,

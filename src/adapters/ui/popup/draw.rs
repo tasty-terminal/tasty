@@ -153,6 +153,7 @@ impl PopupManager {
         // 포커스를 받지 않는 팝업은 다른 팝업 아래에 그린다. 그 안의 순서는 z 순서 그대로다.
         open_indices.sort_by_key(|&i| self.popups[i].arrange.takes_focus);
         self.judge_display(ctx, &open_indices, draw_ctx);
+        open_indices.retain(|&i| self.popups[i].visible_for_input());
         open_indices
     }
 
@@ -273,15 +274,22 @@ impl PopupManager {
         let mut hovered_resize: Option<(PopupInstanceId, ResizeEdges)> = None;
         // 매니저가 등록한 크기 조절 위젯(그립·테두리 띠)이 누름을 가진 인스턴스.
         let mut handle_pressed: Option<PopupInstanceId> = None;
+        let mut occluders = Vec::new();
+        if pointer_pos.is_some() || press.is_some() {
+            occluders = self.cover_occluders(&open_indices, draw_ctx, screen_rect);
+            occluders.extend(self.pointer_boxes(ctx, &open_indices, draw_ctx, screen_rect));
+            occluders.extend_from_slice(plugin_occluders);
+            occluders.extend(press.and_then(|p| p.occluder));
+        }
         if let Some(pos) = pointer_pos {
             for &idx in open_indices.iter().rev() {
                 let popup = &self.popups[idx];
                 let Some(rect) = popup.box_rect() else {
                     continue;
                 };
-                // 위의 plugin 팝업이 덮으면 건너뛴다. 아래 host 팝업의 다른 영역도 검사해야 하므로 continue한다.
+                // 위의 팝업 상자나 덮개가 가리면 건너뛴다. 아래 host 팝업의 다른 영역도 검사해야 하므로 continue한다.
                 if matches!(
-                    point_ownership(rect, popup.z_seq, plugin_occluders, pos),
+                    point_ownership(rect, popup.z_seq, &occluders, pos),
                     PointOwnership::OccludedByHigher
                 ) {
                     continue;
@@ -331,7 +339,7 @@ impl PopupManager {
             && let Some(pos) = pointer_pos
         {
             hovered_popup = self
-                .cover_at(pos, &open_indices, draw_ctx, screen_rect)
+                .cover_at(pos, &open_indices, draw_ctx, screen_rect, &occluders)
                 .map(|(iid, _)| iid);
         }
 
@@ -344,7 +352,7 @@ impl PopupManager {
                 press,
                 &open_indices,
                 draw_ctx,
-                plugin_occluders,
+                &occluders,
                 &mut closed,
             );
             if let Some(iid) = hovered_close.filter(|_| press.is_primary()) {
@@ -1060,6 +1068,7 @@ impl PopupManager {
         PopupDrawResult {
             #[cfg(test)]
             closed: closed_ids,
+            press_occluder: press.and_then(|p| super::occlusion::top_at(occluders.iter(), p.pos)),
             actions,
             covers,
             #[cfg(test)]

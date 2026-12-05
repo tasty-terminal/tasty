@@ -118,7 +118,9 @@ fn a_press_on_the_left_surface_does_not_close_a_popup_scoped_to_the_right() {
 
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     let placed = state
-        .plugin_popup_hittest
+        .popup_paint
+        .plugin
+        .boxes
         .first()
         .map(|o| o.rect)
         .expect("R 범위 팝업이 놓인다");
@@ -152,7 +154,7 @@ fn the_first_press_into_the_right_scope_does_not_close_its_plugin_popup() {
     open_host_popup(&mut state, SURFACE_L, true);
     let ctx = Context::default();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
-    let placed = state.plugin_popup_hittest[0].rect;
+    let placed = state.popup_paint.plugin.boxes[0].rect;
     let r = super::surface_rect_r();
     let outside = egui::pos2(r.center().x, r.max.y - 4.0);
     assert!(r.contains(outside) && !placed.contains(outside));
@@ -254,8 +256,8 @@ fn host_frame(
     state.close_input_pass(ctx);
     let result: crate::adapters::ui::popup::PopupDrawResult = result.unwrap();
     // 메인 창처럼 다음 누름의 포인터 대상은 이 프레임에 배치한 팝업 노드다(`frame::draw_popup_layer`).
-    state.host_popup_hittest = result.hit_rects.clone();
-    state.host_popup_covers = result.covers.clone();
+    state.popup_paint.host.boxes = result.hit_rects.clone();
+    state.popup_paint.host.covers = result.covers.clone();
     result
 }
 
@@ -568,7 +570,7 @@ fn the_first_press_into_a_scope_with_only_a_plugin_popup_focuses_it() {
     let mut mgr = manager_with_r_popup(&mut state);
     let ctx = Context::default();
     plugin_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
-    let placed = state.plugin_popup_hittest[0].rect;
+    let placed = state.popup_paint.plugin.boxes[0].rect;
     let r = super::surface_rect_r();
     let outside = egui::pos2(r.center().x, r.max.y - 4.0);
     assert!(r.contains(outside) && !placed.contains(outside));

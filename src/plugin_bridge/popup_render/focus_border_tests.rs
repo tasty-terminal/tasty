@@ -290,7 +290,7 @@ fn an_expanded_plugin_popup_keeps_its_own_border_while_it_owns_the_keys() {
         "declared on a surface"
     );
     assert!(
-        !scene.state.plugin_popup_covers.is_empty(),
+        !scene.state.popup_paint.plugin.covers.is_empty(),
         "shown over the window: its cover is registered"
     );
     assert_eq!(key_owner(&scene), Some(PopupKeyOwner::Plugin(PLUGIN)));
@@ -341,7 +341,7 @@ fn a_plugin_popup_shown_over_the_window_takes_the_points_of_the_host_popup_below
         .popups
         .set_focus(Some(PopupNode::Plugin(PLUGIN)));
     drop(scene.settle());
-    assert!(!scene.state.plugin_popup_covers.is_empty());
+    assert!(!scene.state.popup_paint.plugin.covers.is_empty());
     assert_eq!(
         scene.state.popup_pointer_target(a).map(|o| o.z_seq),
         Some(plugin_rank)
@@ -508,7 +508,7 @@ fn a_collapsed_plugin_frame_shows_focus_with_its_inner_line_and_its_ring() {
             drop(scene.pass());
         }
         let out = scene.pass();
-        let [frame] = scene.state.plugin_popup_hittest[..] else {
+        let [frame] = scene.state.popup_paint.plugin.boxes[..] else {
             panic!("{label}: one plugin frame");
         };
         assert!(

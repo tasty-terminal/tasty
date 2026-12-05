@@ -583,10 +583,11 @@ fn window_and_native_entries_reach_the_same_press_result() {
                 .expect("덮개가 열린다");
             assert!(state.popups.is_passive(COVER), "대조: passive 로 열렸다");
             cover = Some(crate::adapters::ui::popup::focus::PopupNode::Host(iid));
-            state.host_popup_covers = vec![crate::adapters::ui::popup::occlusion::Occluder::host(
-                state.popups.instance(iid).unwrap(),
-                egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0)),
-            )];
+            state.popup_paint.host.covers =
+                vec![crate::adapters::ui::popup::occlusion::Occluder::host(
+                    state.popups.instance(iid).unwrap(),
+                    egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0)),
+                )];
         }
         if window_entry {
             state.take_press_snapshot(engine.core, pos, egui::PointerButton::Primary);

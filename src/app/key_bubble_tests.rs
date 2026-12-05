@@ -352,6 +352,22 @@ fn e2_10_a_bare_escape_on_the_palette_is_handed_on_and_not_closed_within_the_eve
     rig.chord(&[CTRL, "Shift_L", "p"]);
     rig.take_trace();
     rig.frame();
+    // The palette and the OS input context may open in separate passes. Observe Escape
+    // after earlier input settles, before allowing another draw to consume the handoff.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let gpu = &rig.app.view.views.get(&rig.window).unwrap().base().gpu;
+        if !gpu.egui_input_pending() && !gpu.edit_keys_busy() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "palette input did not settle"
+        );
+        rig.take_trace();
+        rig.frame();
+    }
+
     assert!(rig.state().popups.is_open(COMMAND_PALETTE_POPUP_ID));
 
     let escape = rig.chord(&["Escape"]);
@@ -360,7 +376,24 @@ fn e2_10_a_bare_escape_on_the_palette_is_handed_on_and_not_closed_within_the_eve
         rig.state().popups.is_open(COMMAND_PALETTE_POPUP_ID),
         "the event alone does not close"
     );
-    assert!(rig.state().popups.has_undrawn_handed_escape());
+    let main = rig
+        .app
+        .view
+        .views
+        .get(&rig.window)
+        .unwrap()
+        .as_main()
+        .unwrap();
+    assert!(
+        main.state.popups.has_undrawn_handed_escape(),
+        "Esc trace {:?}, IME {:?}, modifiers {:?}, pending {}, held {}, focus {:?}",
+        escape.0,
+        rig.ime_events(),
+        main.base.state.modifiers,
+        main.base.gpu.egui_input_pending(),
+        main.base.gpu.edit_keys_busy(),
+        main.state.popups.focus()
+    );
 }
 
 /// 같은 조합의 level 우선순위(1): T 의 surface level host 복사는 선택이 없어 동작하지 않고 넘긴다. 같은 조합의 창 level

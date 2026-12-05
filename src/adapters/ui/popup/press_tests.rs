@@ -102,6 +102,7 @@ fn press(
         focus_before: path_at(&layout, focus_point),
         button,
         focus_decided: false,
+        occluder: None,
     };
     let ctx = egui::Context::default();
     let raw = egui::RawInput {
@@ -308,6 +309,25 @@ fn a_covered_popup_gets_no_outside_press() {
     assert!(state(&mgr, iid).is_some());
 }
 
+#[test]
+fn a_higher_scrim_keeps_a_press_off_the_lower_close_button() {
+    let mut mgr = manager(false, false);
+    let lower = open_r(&mut mgr, true);
+    let top = mgr
+        .open_request(
+            &OpenRequest::new(WIN_POPUP, PopupScope::Window)
+                .at(egui::pos2(30.0, 40.0))
+                .focused(),
+            true,
+        )
+        .unwrap();
+    let pos = mgr.instance(lower).unwrap().close_btn_rect().center();
+    assert!(!mgr.instance(top).unwrap().popup_rect().contains(pos));
+    let result = primary(&mut mgr, pos, R);
+    assert_eq!(result.closed, [WIN_POPUP]);
+    assert!(mgr.instance(lower).is_some());
+}
+
 /// Given R을 덮는 팝업이 있을 때, Then 그 덮는 사각형이 결과에 담겨 포인터 대상 찾기가 쓴다.
 #[test]
 fn the_cover_of_a_covering_popup_is_reported() {
@@ -431,6 +451,7 @@ fn one_outside_press_rule_decides_for_any_popup() {
         focus_before: path_at(&layout, focus),
         button: egui::PointerButton::Primary,
         focus_decided: false,
+        occluder: None,
     };
     let target = |cover: bool, child: bool| OutsideTarget {
         placement_scope: &r_scope,
@@ -541,6 +562,7 @@ fn a_press_on_a_dropdown_outside_its_parent_scope_focuses_the_parent_node() {
         focus_before: path_at(&layout, r_outside()),
         button: egui::PointerButton::Primary,
         focus_decided: false,
+        occluder: None,
     };
     let ctx = egui::Context::default();
     crate::adapters::ui::popup::report_child_overlay_rect(

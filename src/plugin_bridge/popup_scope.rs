@@ -41,12 +41,6 @@ pub(crate) fn declared_popup_scope(
     }
 }
 
-/// 이 View의 레이아웃 또는 팝업 목록에 있는 인스턴스인지.
-#[cfg(feature = "gui")]
-fn drawn_in_window(popups: &crate::adapters::ui::PopupManager, instance_id: u64) -> bool {
-    popups.plugin_scope(instance_id).is_some()
-}
-
 /// egui 패스 전에 본문을 디코드할 plugin 팝업. 직전 프레임에 합성 영역(`composited`)을 받았고 아직 열린
 /// 인스턴스만이다. 접힌 팝업과 배치되지 않은 팝업(대상 탭이 숨은 surface 팝업 등)은 합성 영역을 받지 않으므로
 /// 빠진다. 합성하지 않을 팝업을 디코드하면 같은 프레임 합성이 그 자원을 지우고, delta 프레임이면 전체 재전송을
@@ -97,6 +91,12 @@ pub(crate) fn mount_opened_popup(
         && let Some(key) = mgr.take_popup_node_key(id)
     {
         state.popups.mount_plugin(id, key, &scope, None);
+        if let Some(instance) = mgr.popup_instance(id) {
+            let decl = mgr
+                .popup_decl(&instance.plugin_id, &instance.popup_id)
+                .unwrap_or_else(|| instance.contribute.to_decl());
+            state.popups.init_plugin_policy(id, (&decl).into());
+        }
     }
 }
 
@@ -148,7 +148,7 @@ fn focuses_this_window(
     opener: PopupOpener<'_>,
     instance_id: u64,
 ) -> bool {
-    opened_by_user(opener) && drawn_in_window(popups, instance_id)
+    opened_by_user(opener) && popups.plugin_scope(instance_id).is_some()
 }
 
 /// 대기 중인 열기가 이 창의 포커스를 바꾸는지 실행 경로와 같은 조건으로 판정한다.
@@ -281,22 +281,16 @@ pub(crate) fn sync_plugin_popup_scopes<'a>(
 ) {
     let instances: Vec<(u64, &PopupInstance)> = instances.collect();
     // 키 후보는 이 창에 그리는 인스턴스만이다(다른 창에 결속한 창 범위 인스턴스는 빠진다).
-    let popups = &state.popups;
-    state.plugin_popup_frame_entries = Some(
-        instances
-            .iter()
-            .map(|(id, _)| *id)
-            .filter(|id| drawn_in_window(popups, *id))
-            .collect(),
-    );
-    state.plugin_popup_key_decls = instances
-        .iter()
-        .map(|(id, inst)| {
-            let decl = inst.contribute.to_decl();
-            (*id, (decl.keyboard, decl.escape))
-        })
-        .collect();
-    state.plugin_popup_bound_scopes = bound_popup_scopes(popups, instances.into_iter());
+    let mut entries = Vec::new();
+    for &(id, instance) in &instances {
+        if let Some(key) = state.popups.plugin_node_key(id) {
+            let decl = instance.contribute.to_decl();
+            state.popups.init_plugin_policy(id, (&decl).into());
+            entries.push((id, key));
+        }
+    }
+    state.plugin_popup_frame_entries = Some(entries);
+    state.plugin_popup_bound_scopes = bound_popup_scopes(&state.popups, instances.into_iter());
 }
 
 #[cfg(test)]

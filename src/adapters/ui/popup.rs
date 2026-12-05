@@ -79,7 +79,7 @@ use tasty_type_geometry::length::LogicalPx;
 // 새 팝업은 popup::defs의 all_defs()에 등록한다.
 
 pub use crate::model::popup_kind::{PopupId, PopupScope};
-pub(crate) use lists::PopupInputAddress;
+pub(crate) use lists::{PopupInput, PopupInputAddress, PopupInputPolicy};
 pub use payload::{PayloadSlot, PopupPayload};
 pub use tasty_plugin_protocol::PopupCloseReason;
 pub use tasty_plugin_protocol::popup_decl::{
@@ -261,6 +261,8 @@ pub struct ResizeEdges {
 
 /// Result of PopupManager::draw(), including input layer hit information.
 pub struct PopupDrawResult {
+    /// Highest region at this press, before drawing or dismissal changes the popup lists.
+    pub(crate) press_occluder: Option<occlusion::Occluder>,
     /// 셸이 이 프레임에 닫은 팝업 id. 시험이 읽는다. 창은 사유를 담은 닫기 큐를 읽는다(`draw_view_local`).
     #[cfg(test)]
     pub closed: Vec<PopupId>,

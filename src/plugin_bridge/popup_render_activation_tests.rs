@@ -69,7 +69,7 @@ fn frame(
             None,
         );
     });
-    state.plugin_popup_hittest.first().map(|o| o.rect)
+    state.popup_paint.plugin.boxes.first().map(|o| o.rect)
 }
 
 fn press(pos: Pos2) -> Event {

@@ -61,20 +61,23 @@ pub(crate) fn prepare_plugin_popups(
 
 impl PreparedPopups {
     fn publish(&self, state: &mut RequestContext) {
-        state.plugin_popup_hittest.clear();
-        state.plugin_popup_covers.clear();
+        state.popup_paint.plugin.boxes.clear();
+        state.popup_paint.plugin.covers.clear();
         for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
+            state
+                .popups
+                .init_plugin_policy(snap.instance_id, snap.policy);
             let owner = self
                 .live_plugins
                 .get(&snap.instance_id)
                 .map(|(_, key)| (popup::focus::PopupNode::Plugin(snap.instance_id), *key));
-            state.plugin_popup_hittest.push(Occluder {
+            state.popup_paint.plugin.boxes.push(Occluder {
                 owner,
                 rect: *rect,
                 z_seq: snap.z_seq,
             });
             if snap.covers() {
-                state.plugin_popup_covers.push(Occluder {
+                state.popup_paint.plugin.covers.push(Occluder {
                     owner,
                     rect: *cover,
                     z_seq: snap.z_seq,

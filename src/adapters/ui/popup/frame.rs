@@ -236,12 +236,8 @@ pub(crate) fn draw_popup_layer(
     let mut popups = std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
 
     // content_fn이 state를 가변 대여하므로 plugin 팝업 영역(상자와 덮는 범위)을 미리 복사한다.
-    let plugin_occluders: Vec<crate::adapters::ui::popup::occlusion::Occluder> = state
-        .plugin_popup_hittest
-        .iter()
-        .chain(&state.plugin_popup_covers)
-        .copied()
-        .collect();
+    let plugin_occluders: Vec<crate::adapters::ui::popup::occlusion::Occluder> =
+        state.popup_paint.plugin.regions().copied().collect();
 
     state.restore_notices.drawn = None;
     let mut draw_result = popups.draw_routed(
@@ -258,6 +254,11 @@ pub(crate) fn draw_popup_layer(
         &plugin_occluders,
         press.as_ref(),
     );
+    if let Some(snapshot) = &mut state.press_snapshot
+        && let Some(blocker) = draw_result.press_occluder
+    {
+        snapshot.occluder = Some(blocker);
+    }
     let mut dispatch_closed: Vec<(PopupInstanceId, PopupCloseReason)> = Vec::new();
     let mut dispatch_unfocused: Vec<PopupInstanceId> = Vec::new();
     for (iid, action) in std::mem::take(&mut draw_result.actions) {
@@ -273,10 +274,10 @@ pub(crate) fn draw_popup_layer(
         }
     }
 
-    state.host_popup_covers = draw_result.covers;
+    state.popup_paint.host.covers = draw_result.covers;
     // egui_bridge가 최종 레이어 순서를 정할 때 사용한다.
     state.popup_layers = draw_result.layers;
-    state.host_popup_hittest = draw_result.hit_rects;
+    state.popup_paint.host.boxes = draw_result.hit_rects;
     // 대상 목록은 host 팝업이 먼저 채우고 plugin 팝업·드롭다운이 뒤에 더한다.
     state
         .webview_overlay

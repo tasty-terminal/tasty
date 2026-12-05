@@ -208,7 +208,9 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
             );
         }));
         state
-            .plugin_popup_hittest
+            .popup_paint
+            .plugin
+            .boxes
             .first()
             .expect("owner drawn")
             .rect
@@ -516,7 +518,7 @@ fn assert_hidden_gates(state: &mut RequestContext) {
         !state.has_egui_overlay_open(),
         "hidden child must not hide native WebViews"
     );
-    assert!(state.host_popup_hittest.is_empty());
+    assert!(state.popup_paint.host.boxes.is_empty());
     assert!(state.popup_layers.is_empty());
     assert!(!matches!(
         state.frame_key_owner,
@@ -619,7 +621,7 @@ fn assert_hidden_child_round_trip(user_focused: bool) {
     let inset = crate::theme::theme().spacing_sm.value();
     assert!(!popup.collapsed(), "the picker fits the inherited surface");
     assert!(rect.shrink(inset).contains_rect(popup.popup_rect()));
-    let z = state.host_popup_hittest[0].z_seq;
+    let z = state.popup_paint.host.boxes[0].z_seq;
     layout.surface_rects.clear();
     layout.active_workspace = 1;
     // 숨긴 화면을 한 번 그린 뒤 누른다. 누름의 포인터 대상은 사용자가 본 직전 프레임의 배치다.
@@ -649,7 +651,7 @@ fn assert_hidden_child_round_trip(user_focused: bool) {
     layout.active_workspace = 0;
     draw(&mut state, &layout, vec![]);
     assert_visible_gates(&state, user_focused);
-    assert_eq!(state.host_popup_hittest[0].z_seq, z);
+    assert_eq!(state.popup_paint.host.boxes[0].z_seq, z);
     assert_eq!(
         crate::adapters::ui::popup::file_picker::instances::current(&mut state)
             .unwrap()

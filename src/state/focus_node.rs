@@ -777,87 +777,25 @@ impl super::MainViewState {
 
     /// 팝업 노드의 배치 범위와 순번. 펼친 팝업은 창에 선다.
     pub(super) fn node_placement(&self, node: PopupNode) -> Option<(PopupScope, u64)> {
-        match node {
-            PopupNode::Host(iid) => self
-                .popups
-                .instance(iid)
-                .map(|p| (p.placement_scope(), p.z_seq)),
-            PopupNode::Plugin(id) => {
-                if !self.plugin_popup_key_candidates.contains(&id) {
-                    return None;
-                }
-                let (logical, z) = self.popups.plugin_scope_and_rank(id)?;
-                let placement = if self.popups.plugin_is_expanded(id) {
-                    PopupScope::Window
-                } else {
-                    logical.clone()
-                };
-                Some((placement, z))
-            }
-        }
+        let input = self.popups.input_node(node, &self.popup_paint)?;
+        input.placed.then(|| (input.placement_scope(), input.rank))
     }
 
-    /// Only a cover painted by the current instance can block its scope's key path.
-    pub(crate) fn plugin_has_painted_cover(&self, id: u64) -> bool {
-        let node = PopupNode::Plugin(id);
-        self.plugin_popup_covers.iter().any(|cover| {
-            cover
-                .live_owner(&self.popups)
-                .is_some_and(|(owner, _)| owner == node)
-        })
-    }
-
-    /// `path` 위의 범위를 덮는 보이는 팝업 중 순번이 가장 큰 것. `above` 를 주면 그보다 순번이 큰 것만 본다.
     pub(super) fn top_cover_over(&self, path: &ScopePath, above: Option<u64>) -> Option<PopupNode> {
-        let host = self.popups.covering_nodes().filter_map(|(iid, scope, z)| {
-            path.contains(&scope).then_some((PopupNode::Host(iid), z))
-        });
-        let plugin = self
-            .plugin_popup_key_candidates
-            .iter()
-            .copied()
-            .filter(|id| self.plugin_has_painted_cover(*id))
-            .filter_map(|id| {
-                let (scope, z) = self.node_placement(PopupNode::Plugin(id))?;
-                path.contains(&scope).then_some((PopupNode::Plugin(id), z))
-            });
-        host.chain(plugin)
-            .filter(|(_, z)| above.is_none_or(|a| *z > a))
-            .max_by_key(|(_, z)| *z)
-            .map(|(node, _)| node)
+        self.popups.top_input_cover(path, above, &self.popup_paint)
     }
 
-    /// 범위를 덮지 않는 보이는 팝업(host·plugin)과 그 배치 범위·순번·Esc 선언. 범위 노드에 붙는 팝업의 원천이다
-    /// (`key_nodes::window_key_path`). host 는 `PopupManager::attached_nodes` 이고, plugin 은 살아 있는 키 후보 가운데
-    /// 지난 프레임 덮는 사각형(`plugin_popup_covers`)이 없는 인스턴스다. 펼친 plugin 팝업은 창에 서므로 덮는다.
+    /// Only direct, visible children of this concrete layout node can receive a yielded Escape.
     pub(crate) fn attached_popup_nodes(
         &self,
         owner: tasty_model::NodeKey,
         scope: &PopupScope,
     ) -> impl Iterator<Item = (PopupNode, u64, crate::adapters::ui::popup::PopupEscape)> + '_ {
-        use crate::adapters::ui::popup::PopupEscape;
         self.popups
             .input_layout_children(owner, scope)
-            .filter_map(|node| match node {
-                PopupNode::Host(id) => {
-                    let p = self.popups.instance(id)?;
-                    p.accepts_attached_input()
-                        .then(|| (node, p.z_seq, p.escape_decl()))
-                }
-                PopupNode::Plugin(id) => {
-                    let (_, z) = self.node_placement(node)?;
-                    if !self.plugin_node_alive(id)
-                        || self.popups.plugin_is_expanded(id)
-                        || self.plugin_has_painted_cover(id)
-                    {
-                        return None;
-                    }
-                    let escape = self
-                        .plugin_popup_key_decls
-                        .get(&id)
-                        .map_or(PopupEscape::Close, |(_, e)| *e);
-                    Some((node, z, escape))
-                }
+            .filter_map(|node| {
+                let p = self.popups.input_node(node, &self.popup_paint)?;
+                (p.placed && !p.covers).then_some((node, p.rank, p.policy.escape))
             })
     }
 }

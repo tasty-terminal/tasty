@@ -49,17 +49,19 @@ impl super::MainViewState {
         layout: Option<&crate::adapters::ui::LayoutContext>,
     ) {
         if let Some(entries) = self.plugin_popup_frame_entries.take() {
-            let mut candidates = Vec::with_capacity(entries.len());
-            for id in entries {
+            self.popups.begin_plugin_placement();
+            for (id, key) in entries {
+                if self.popups.plugin_node_key(id) != Some(key) {
+                    continue;
+                }
                 let visible = self.popups.plugin_scope(id).is_some_and(|scope| {
                     crate::adapters::ui::PopupManager::is_scope_visible(scope, layout)
                 });
                 self.popups.set_plugin_scope_visible(id, visible);
                 if visible {
-                    candidates.push(id);
+                    self.popups.note_plugin_placement(id);
                 }
             }
-            self.plugin_popup_key_candidates = candidates;
         }
     }
 
@@ -256,8 +258,8 @@ mod tests {
 
     /// 열린 plugin 팝업 하나를 창에 둔다(결속 범위·키 후보). `focus`면 창의 포커스 노드로 한다.
     fn place_plugin_popup(state: &mut crate::state::MainViewState, id: u64, focus: bool) {
-        state.plugin_popup_key_candidates.push(id);
         state.popups.mount_plugin_for_test(id, PopupScope::Window);
+        state.popups.note_plugin_placement(id);
         if focus {
             state.popups.set_focus(Some(PopupNode::Plugin(id)));
         }

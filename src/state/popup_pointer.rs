@@ -126,14 +126,7 @@ impl super::MainViewState {
 
     /// 논리 좌표 `pos`의 포인터 대상인 맨 위 팝업 노드. 팝업이 아니라 아래 내용이 대상이면 `None`이다.
     pub(crate) fn popup_pointer_target(&self, pos: egui::Pos2) -> Option<Occluder> {
-        self.host_popup_hittest
-            .iter()
-            .chain(&self.plugin_popup_hittest)
-            .chain(&self.host_popup_covers)
-            .chain(&self.plugin_popup_covers)
-            .filter(|o| o.rect.contains(pos))
-            .max_by_key(|o| o.z_seq)
-            .copied()
+        crate::adapters::ui::popup::occlusion::top_at(self.popup_paint.regions(), pos)
     }
 
     /// 논리 좌표 `pos`의 포인터 대상이 팝업 노드인지. 참이면 아래 surface·분할선·배너·탐색기는 그 포인터를
@@ -162,20 +155,33 @@ mod tests {
         let node = PopupNode::Plugin(id);
         state.popups.mount_plugin_for_test(id, PopupScope::Window);
         let (_, painted_rank) = state.popups.plugin_scope_and_rank(id).unwrap();
-        state.plugin_popup_covers.push(Occluder {
+        state.popup_paint.plugin.covers.push(Occluder {
             rect: r(0.0, 160.0),
             z_seq: painted_rank,
             owner: Some((node, state.popups.node_key(node).unwrap())),
         });
         // The candidate was raised since paint. Its last painted cover still belongs to it.
-        state.plugin_popup_key_candidates.push(id);
+        state.popups.note_plugin_placement(id);
         assert!(state.popups.raise_plugin(id));
         assert!(state.node_placement(node).unwrap().1 > painted_rank);
         assert!(popup_place(&state, node).unwrap().covers);
 
+        use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
+        state
+            .popups
+            .set_plugin_keys(id, (PopupKeyboard::Keys, PopupEscape::Ignore));
+        state.plugin_popup_frame_entries = Some(vec![(id, state.popups.node_key(node).unwrap())]);
         state.popups.close_plugin_branch(id);
         state.popups.mount_plugin_for_test(id, PopupScope::Window);
-        assert!(!popup_place(&state, node).unwrap().covers);
+        state.refresh_plugin_key_candidates(None);
+        let replacement = popup_place(&state, node).unwrap();
+        assert_eq!(replacement.policy.escape, PopupEscape::Close);
+        assert!(!replacement.covers);
+        assert!(
+            !replacement.placed,
+            "a replacement must wait for its own placement"
+        );
+        assert!(state.node_placement(node).is_none());
     }
 
     /// 겹친 노드 가운데 z가 가장 큰 것이 대상이다. host·plugin, 상자·덮는 범위를 가리지 않는다. 노드 밖은 아래
@@ -183,17 +189,17 @@ mod tests {
     #[test]
     fn the_highest_node_under_the_pointer_is_the_target() {
         let (mut state, _session) = crate::state::tests::test_state();
-        state.host_popup_hittest = vec![Occluder {
+        state.popup_paint.host.boxes = vec![Occluder {
             owner: None,
             rect: r(0.0, 50.0),
             z_seq: 1,
         }];
-        state.plugin_popup_covers = vec![Occluder {
+        state.popup_paint.plugin.covers = vec![Occluder {
             owner: None,
             rect: r(20.0, 100.0),
             z_seq: 2,
         }];
-        state.host_popup_covers = vec![Occluder {
+        state.popup_paint.host.covers = vec![Occluder {
             owner: None,
             rect: r(40.0, 20.0),
             z_seq: 3,
@@ -278,7 +284,7 @@ mod layer_before_after_tests {
         } else {
             egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(20.0, 20.0))
         };
-        state.host_popup_hittest = vec![Occluder {
+        state.popup_paint.host.boxes = vec![Occluder {
             rect,
             z_seq: 7,
             owner: None,

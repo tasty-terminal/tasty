@@ -56,7 +56,13 @@ fn only_the_composited_popups_are_decoded_before_the_pass() {
         decoded_per_frame.push(decode);
     }
     assert!(
-        state.plugin_popup_key_candidates.contains(&FOLDED),
+        state
+            .popups
+            .input_node(
+                crate::adapters::ui::popup::focus::PopupNode::Plugin(FOLDED),
+                &state.popup_paint
+            )
+            .is_some_and(|p| p.placed),
         "전제: 접힌 팝업도 배치는 된다(보기 버튼)"
     );
     assert_eq!(
