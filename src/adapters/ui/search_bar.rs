@@ -319,6 +319,15 @@ fn pressed_elsewhere(ctx: &egui::Context, id: egui::Id) -> bool {
         && !ctx.viewport(|v| v.interact_widgets.hovered.contains(&id))
 }
 
+pub(crate) fn keymap(
+    key: crate::adapters::ui::input::key_route::RouteKey,
+    kb: Option<&crate::settings::KeybindingSettings>,
+) -> bool {
+    key.key.is_some_and(|egui_key| {
+        kb.is_some_and(|kb| find_keymap_receives(&kb.find, egui_key, key.modifiers, key.super_held))
+    })
+}
+
 /// 키 누름 하나가 검색 띠 노드 키맵(find 바인딩)에 맞는지. 본문 읽기(`PopupKeys::consume_keymap_binding`)의
 /// 매처(`consume_binding_egui`)가 지울 사건을 고르는 판정과 같다. 검색 띠가 포커스 노드인지는 부르는 쪽이 본다.
 pub(crate) fn find_keymap_receives(

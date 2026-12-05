@@ -62,6 +62,7 @@ pub fn all_defs() -> &'static [PopupDef] {
         vec![
             PopupDef {
                 id: "notifications",
+                keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
@@ -92,6 +93,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: "convert_surface",
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -118,6 +120,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::explorer_conflict::EXPLORER_CONFLICT_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -144,6 +147,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::script_confirm::SCRIPT_CONFIRM_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -167,6 +171,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: "rename",
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -197,6 +202,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 탐색기 Properties — 그 탐색기 칸 범위, 머리를 직접 그린다(글리프 · 이름 · 닫기).
             PopupDef {
                 id: super::explorer_properties::EXPLORER_PROPERTIES_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -225,6 +231,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: "search_bar",
+                keymap: Some(crate::adapters::ui::search_bar::keymap),
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
@@ -255,6 +262,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: crate::adapters::ui::info_modal::INFO_MODAL_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -282,6 +290,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::approval::APPROVAL_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
@@ -314,6 +323,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::file_handler_picker::PICKER_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     // scrim 클릭으로는 안 닫힌다 — 닫힘은 Esc 와 Cancel 뿐이다.
                     outside_click: PopupOutsideClick::Unfocus,
@@ -342,6 +352,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::file_picker::FILE_PICKER_POPUP_ID,
+                keymap: Some(super::file_picker::list_keys::keymap),
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -372,6 +383,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::port_scanner::PORT_SCANNER_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -399,6 +411,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::command_palette::COMMAND_PALETTE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: true,
@@ -427,6 +440,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 소속 워크스페이스는 여는 시점의 WithScope에서 지정한다.
             PopupDef {
                 id: super::dag_list::DAG_LIST_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     // 그래프 pan 드래그가 창 밖에서 끝나는 일이 흔하다 — 바깥 클릭으로
                     // 닫으면 보던 그래프가 사라진다.
@@ -456,6 +470,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::remote_tool::REMOTE_TOOL_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -484,6 +499,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::remote_attach::REMOTE_ATTACH_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -514,6 +530,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // (전송 중 실수 dismiss 방지), 모든 행 완료 시 draw_fn 이 self-close.
             PopupDef {
                 id: super::transfer::TRANSFER_PROGRESS_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     instances: PopupInstances::PerScopeTarget,
                     outside_click: PopupOutsideClick::Unfocus,
@@ -543,6 +560,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 전송 중 실패만(draw_fn 이 판정). danger-fill 버튼 금지.
             PopupDef {
                 id: super::transfer::TRANSFER_ERROR_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -570,6 +588,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 다운로드 후 실행 대화상자 — Esc·바깥 클릭은 Cancel 과 같다.
             PopupDef {
                 id: super::download_run::DOWNLOAD_RUN_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -593,6 +612,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 1 MiB 초과 확인 — 답하지 않고 닫으면(Cancel·Esc·바깥 클릭) 그 다운로드를 취소한다.
             PopupDef {
                 id: super::download_run::DOWNLOAD_RUN_LARGE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -617,6 +637,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 다운로드만 받는 동안에는 다시 열지 않는다(`on_close_download_run_progress`). 멈추는 것은 Stop download 하나다.
             PopupDef {
                 id: super::download_run::DOWNLOAD_RUN_PROGRESS_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
                     sticky_focus: false,
@@ -642,6 +663,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::preset_apply::APPLY_WORKSPACE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -664,6 +686,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::preset_apply::APPLY_TAB_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -686,6 +709,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::preset_apply::APPLY_PANE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -708,6 +732,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: "tools_menu",
+                keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
@@ -736,6 +761,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
@@ -766,6 +792,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -788,6 +815,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -815,6 +843,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 저장된 원격 행을 원격에서 닫기 전 확인 — Window 범위, scrim 가운데, 머리를 직접 그린다.
             PopupDef {
                 id: super::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     // 파괴적 확인이라 Esc·Cancel 로만 닫는다. 바깥 클릭은 무시한다.
                     outside_click: PopupOutsideClick::Unfocus,
@@ -839,6 +868,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             super::remote_row::def(),
             PopupDef {
                 id: crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
                     sticky_focus: false,
@@ -862,6 +892,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: super::rail_category::RAIL_CATEGORY_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
@@ -889,6 +920,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             PopupDef {
                 id: crate::adapters::ui::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     covers_scope: false,
                     // 키를 받지 않는다. 열거나 눌러도 포커스·순서가 바뀌지 않고 다른 팝업 아래에 그린다.
@@ -926,6 +958,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 복원 실패·저장 멈춤 안내. 안내마다 인스턴스 하나를 안내 열에 연 순서로 쌓는다.
             PopupDef {
                 id: crate::adapters::ui::restore_notice::RESTORE_NOTICE_POPUP_ID,
+                keymap: None,
                 decl: PopupDecl {
                     // 나타날 때나 눌러도 팝업 포커스를 받지 않고 다른 팝업 아래에 그린다. 안쪽 컨트롤의
                     // 키보드 포커스와 Esc는 콘텐츠가 다룬다.

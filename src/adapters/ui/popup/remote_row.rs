@@ -331,6 +331,7 @@ pub(crate) fn def() -> PopupDef {
     let over_screen = false;
     PopupDef {
         id: REMOTE_ROW_POPUP_ID,
+        keymap: None,
         decl: PopupDecl {
             outside_click: PopupOutsideClick::Unfocus,
             sticky_focus: false,

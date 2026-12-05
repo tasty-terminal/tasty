@@ -232,6 +232,14 @@ pub(super) fn classify(modifiers: egui::Modifiers, key: egui::Key) -> Option<Lis
         .map(|(_, _, op)| *op)
 }
 
+pub(crate) fn keymap(
+    key: crate::adapters::ui::input::key_route::RouteKey,
+    _: Option<&crate::settings::KeybindingSettings>,
+) -> bool {
+    key.key
+        .is_some_and(|egui_key| list_keymap_receives(key.modifiers, egui_key))
+}
+
 /// 키 누름 하나가 피커 노드 키맵에 맞는지. 창 키 경로가 피커 노드에 줄지 정할 때 쓴다. 모드·payload 와 무관하다.
 pub(crate) fn list_keymap_receives(modifiers: egui::Modifiers, key: egui::Key) -> bool {
     classify(modifiers, key).is_some()

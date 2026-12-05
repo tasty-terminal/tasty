@@ -282,9 +282,16 @@ pub struct PopupDrawResult {
     pub released: Vec<(PopupInstanceId, egui::Rect)>,
 }
 
+/// An optional host content binding evaluated on the current popup before its ancestors.
+pub(crate) type PopupKeymap = fn(
+    crate::adapters::ui::input::key_route::RouteKey,
+    Option<&crate::settings::KeybindingSettings>,
+) -> bool;
+
 /// 팝업 정의. 공통 선언 `decl`과 host만 쓰는 함수 값을 담는다.
 pub struct PopupDef {
     pub id: PopupId,
+    pub(crate) keymap: Option<PopupKeymap>,
     /// 팝업 사이 동작 차이를 정하는 공통 선언.
     pub decl: PopupDecl,
     /// i18n 키. `t()`로 런타임 번역하여 popup title로 사용.
@@ -417,6 +424,7 @@ pub struct PopupState {
     /// 선언의 키 소비 집합. 선언 없이 만든 팝업은 `PopupDecl::new`의 기본(`Keys`)이다. 선언으로 만든
     /// 인스턴스와 그 사본에서 `arrange.takes_focus == (keyboard != None)`이다.
     keyboard: PopupKeyboard,
+    pub(crate) keymap: Option<PopupKeymap>,
     /// 좁은 범위의 표시 상태(그대로·접힘·창 위). 매 프레임 `judge_display`가 정한다.
     display: display::PopupDisplay,
 }
@@ -637,6 +645,7 @@ impl PopupState {
             arrange: arrange::Arrange::PLAIN,
             escape: PopupEscape::Close,
             keyboard: PopupKeyboard::Keys,
+            keymap: None,
             display: display::PopupDisplay::Fits,
         }
     }
@@ -765,6 +774,7 @@ impl PopupState {
             arrange: self.arrange,
             escape: self.escape,
             keyboard: self.keyboard,
+            keymap: self.keymap,
             display: self.display,
             payload: PopupPayload::None,
         }
@@ -985,6 +995,7 @@ impl PopupManager {
             PopupScope::Window,
         )
         .with_fullscreen_stage(def.fullscreen_stage);
+        popup.keymap = def.keymap;
         if def.sizer.is_none() {
             popup.set_needed_size(popup.needed_size * ui_zoom);
             popup.min_size *= ui_zoom;

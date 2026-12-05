@@ -5,7 +5,9 @@ use crate::adapters::ui::input::key_level::{KEYBINDING_LEVELS, PathLevels, keybi
 fn every_field_bound() -> KeybindingSettings {
     let mut kb = KeybindingSettings::default();
     for (field, level) in KEYBINDING_LEVELS {
-        if matches!(level, FieldLevel::Level(_)) && *field != "script_bindings" {
+        if !matches!(level, FieldLevel::Numeric(_) | FieldLevel::NotAShortcut)
+            && *field != "script_bindings"
+        {
             assert!(kb.set_field(field, "ctrl+alt+shift+f12"), "`{field}`");
         }
     }
@@ -32,9 +34,10 @@ fn the_path_keybindings_keep_only_fields_on_the_path() {
     let filtered = path_keybindings(&kb, Some(path));
     let mut checked = 0;
     for (field, level) in KEYBINDING_LEVELS {
-        let FieldLevel::Level(l) = level else {
+        let Some(l) = level.level() else { continue };
+        if matches!(level, FieldLevel::Numeric(_)) {
             continue;
-        };
+        }
         assert!(bound(&kb, field), "`{field}` 픽스처에 바인딩이 없다");
         assert_eq!(
             bound(&filtered, field),

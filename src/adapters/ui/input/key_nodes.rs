@@ -254,7 +254,7 @@ fn window_matches(
 ) -> Vec<KeyLevel> {
     matching_levels(
         &engine.settings.keybindings,
-        explorer_key_use(state, engine, lookup, mods),
+        crate::shortcuts::ExplorerKeyUse::capture(state, engine, lookup, mods),
         engine.settings.general.workspace_categories_enabled,
         lookup,
         mods,
@@ -529,7 +529,7 @@ fn host_popup_key_node(
         keyboard: p.keyboard(),
         escape: p.escape_decl(),
         fold,
-        keymap: host_keymap_receives(p, key, kb),
+        keymap: p.keymap.is_some_and(|keymap| keymap(key, kb)),
         covers,
     }
 }
@@ -594,35 +594,6 @@ pub(crate) fn separate_window_attached(
         .collect()
 }
 
-/// host 팝업의 활성 노드 키맵에 이 키가 맞는지. 사건 시점에 정해지는 조건(find 바인딩)만 본다.
-fn host_keymap_receives(
-    p: &crate::adapters::ui::popup::PopupState,
-    key: RouteKey,
-    kb: Option<&KeybindingSettings>,
-) -> bool {
-    let Some(egui_key) = key.key else {
-        return false;
-    };
-    if p.id == crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID {
-        return kb.is_some_and(|kb| {
-            crate::adapters::ui::search_bar::find_keymap_receives(
-                &kb.find,
-                egui_key,
-                key.modifiers,
-                key.super_held,
-            )
-        });
-    }
-    // 파일 피커 목록 키는 세 모드가 같은 표라 payload(메인 피커·별도 창 선택기)를 보지 않는다.
-    if p.id == crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID {
-        return crate::adapters::ui::popup::file_picker::list_keys::list_keymap_receives(
-            key.modifiers,
-            egui_key,
-        );
-    }
-    false
-}
-
 /// 포커스 surface 내용. egui surface(explorer·dag graph)는 입력칸이 활성일 때 그 입력칸이 쓰는 키를 받는다.
 /// 그 밖의 surface 는 조상 바인딩에 양보하고 남은 키를 받는다(터미널 PTY·mesh·WebView).
 fn surface_content(
@@ -644,58 +615,12 @@ fn surface_content(
     ScopeContent::Egui { sid, takes }
 }
 
-/// 사건 시점 탐색기 키 사용: 탐색기가 포커스인지, 이 키로 주소 확인을 버리는지, 선택 해제 바인딩을 쓰는지. 판정은
-/// 실행부가 거절하는 조건과 같은 함수다(`shortcuts::explorer_cancels_address_check`·`explorer_takes_clear_selection`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ExplorerKeyUse {
-    pub(crate) focused: bool,
-    draft_explorer: bool,
-    address_band: bool,
-    pub(crate) cancels_address_check: bool,
-    pub(crate) clears_selection: bool,
-}
-
-fn explorer_key_use(
-    state: &MainViewState,
-    engine: &EngineRead<'_>,
-    key: &Key,
-    mods: ModifiersState,
-) -> ExplorerKeyUse {
-    let target = state.command_target(engine);
-    let draft = target
-        .draft
-        .and_then(|id| state.attach_pending.waiting_entry(engine, id));
-    let draft_explorer = draft.is_some_and(|entry| entry.kind == "explorer");
-    let address_band = draft.is_some_and(|entry| {
-        engine
-            .surface_registry
-            .get(&entry.kind)
-            .is_some_and(|def| def.capabilities.address_band)
-    }) || target.surface_id().is_some_and(|sid| {
-        !engine.is_mirror_surface(sid)
-            && engine
-                .find_surface_by_id(sid)
-                .and_then(|s| s.remote_webview())
-                .is_some_and(|s| s.capabilities().address_band)
-    });
-    let focused = crate::shortcuts::focused_explorer_surface_id(state, engine).is_some();
-    ExplorerKeyUse {
-        focused,
-        draft_explorer,
-        address_band,
-        cancels_address_check: crate::shortcuts::explorer_cancels_address_check(
-            state, engine, key, mods,
-        ),
-        clears_selection: crate::shortcuts::explorer_takes_clear_selection(state, engine),
-    }
-}
-
 /// 이 키에 맞는 host 단축키 후보의 level(경로 필터 전). 메인 창 단축키 단계가 부르지 않는 필드(설정 창 코드
 /// 영역 키, 무대 종료 키는 무대 노드가 본다)와, 탐색기가 포커스가 아닐 때의 탐색기 키는 후보가 아니다. 탐색기가 쓰지
 /// 않는 선택 해제는 후보가 아니고, 주소 확인을 버리는 Esc(바인딩이 아닌 고정 키)는 surface level 후보다.
 pub(crate) fn matching_levels(
     kb: &KeybindingSettings,
-    explorer: ExplorerKeyUse,
+    explorer: crate::shortcuts::ExplorerKeyUse,
     categories: bool,
     key: &Key,
     mods: ModifiersState,
@@ -705,20 +630,11 @@ pub(crate) fn matching_levels(
         out.push(KeyLevel::Surface);
     }
     for (field, level) in KEYBINDING_LEVELS {
-        let FieldLevel::Level(level) = level else {
-            continue;
+        let level = match level {
+            FieldLevel::Level(level) => *level,
+            FieldLevel::Explorer(binding) if explorer.accepts(*binding) => KeyLevel::Surface,
+            _ => continue,
         };
-        if matches!(
-            *field,
-            "code_area_apply" | "code_area_cancel" | "fullscreen_stage_exit"
-        ) || (field.starts_with("explorer_")
-            && !(explorer.focused
-                || explorer.draft_explorer
-                || (*field == "explorer_focus_address" && explorer.address_band)))
-            || (*field == "explorer_clear_selection" && !explorer.clears_selection)
-        {
-            continue;
-        }
         let hit = if *field == "script_bindings" {
             kb.script_bindings
                 .iter()
@@ -727,8 +643,8 @@ pub(crate) fn matching_levels(
             kb.get_bindings(field)
                 .is_some_and(|b| crate::shortcuts::matches_any_binding(b, key, mods))
         };
-        if hit && !out.contains(level) {
-            out.push(*level);
+        if hit && !out.contains(&level) {
+            out.push(level);
         }
     }
     if let Some(axis) = numeric_axis_for(kb, categories, key, mods) {

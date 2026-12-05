@@ -140,7 +140,7 @@ fn escape_follows_the_declaration() {
         body[release..].contains("hand_to_owner: true"),
         "Close·Unfocus 갈래가 포커스를 푼 뒤 Esc 를 넘기지 않는다"
     );
-    let route = read("src/adapters/ui/input/key_route.rs");
+    let route = read("src/input/tree/handlers.rs");
     only_at(
         &route,
         "if p.escape != PopupEscape::Ignore || p.fold == PopupFold::Expanded {",

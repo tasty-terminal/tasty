@@ -39,6 +39,7 @@ pub(crate) const KEYBINDING_CONFLICT_POPUP_ID: PopupId = "keybinding_conflict";
 pub(crate) fn keybinding_conflict_def() -> PopupDef {
     PopupDef {
         id: KEYBINDING_CONFLICT_POPUP_ID,
+        keymap: None,
         decl: PopupDecl {
             outside_click: PopupOutsideClick::Unfocus,
             ..crate::adapters::ui::popup::defs::host_decl(popup_size(egui::vec2(340.0, 120.0)))

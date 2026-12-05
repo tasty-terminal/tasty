@@ -12,6 +12,66 @@ use crate::runtime::engine_read::EngineRead;
 use crate::view::main::MainView;
 use crate::view::ui::View as _;
 
+/// 사건 시점 탐색기 키 사용: 탐색기가 포커스인지, 이 키로 주소 확인을 버리는지, 선택 해제 바인딩을 쓰는지. 판정은
+/// 실행부가 거절하는 조건과 같은 함수다(`shortcuts::explorer_cancels_address_check`·`explorer_takes_clear_selection`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ExplorerKeyUse {
+    focused: bool,
+    draft_explorer: bool,
+    address_band: bool,
+    pub(crate) cancels_address_check: bool,
+    clears_selection: bool,
+}
+
+impl ExplorerKeyUse {
+    pub(crate) fn accepts(
+        &self,
+        binding: crate::adapters::ui::input::key_level::ExplorerBinding,
+    ) -> bool {
+        use crate::adapters::ui::input::key_level::ExplorerBinding;
+        match binding {
+            ExplorerBinding::List => self.focused,
+            ExplorerBinding::Action => self.focused || self.draft_explorer,
+            ExplorerBinding::FocusAddress => {
+                self.focused || self.draft_explorer || self.address_band
+            }
+            ExplorerBinding::ClearSelection => self.focused && self.clears_selection,
+        }
+    }
+    pub(crate) fn capture(
+        state: &crate::state::MainViewState,
+        engine: &EngineRead<'_>,
+        key: &Key,
+        mods: ModifiersState,
+    ) -> ExplorerKeyUse {
+        let target = state.command_target(engine);
+        let draft = target
+            .draft
+            .and_then(|id| state.attach_pending.waiting_entry(engine, id));
+        let draft_explorer = draft.is_some_and(|entry| entry.kind == "explorer");
+        let address_band = draft.is_some_and(|entry| {
+            engine
+                .surface_registry
+                .get(&entry.kind)
+                .is_some_and(|def| def.capabilities.address_band)
+        }) || target.surface_id().is_some_and(|sid| {
+            !engine.is_mirror_surface(sid)
+                && engine
+                    .find_surface_by_id(sid)
+                    .and_then(|s| s.remote_webview())
+                    .is_some_and(|s| s.capabilities().address_band)
+        });
+        let focused = super::focused_explorer_surface_id(state, engine).is_some();
+        ExplorerKeyUse {
+            focused,
+            draft_explorer,
+            address_band,
+            cancels_address_check: explorer_cancels_address_check(state, engine, key, mods),
+            clears_selection: explorer_takes_clear_selection(state, engine),
+        }
+    }
+}
+
 /// 이동 키와 Shift 로 늘리는 키. `EXPLORER_LIST_BINDING_FIELDS` 와 같은 순서다.
 pub(super) fn list_step(
     kb: &crate::settings::KeybindingSettings,

@@ -48,11 +48,21 @@ pub(crate) fn numeric_axis_level(axis: NumericAxis) -> KeyLevel {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExplorerBinding {
+    List,
+    Action,
+    ClearSelection,
+    FocusAddress,
+}
+
 /// 설정 필드 하나의 소속.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FieldLevel {
     /// 일반 매칭(더블탭 필드도 여기서 같은 level을 쓴다).
     Level(KeyLevel),
+    Content(KeyLevel),
+    Explorer(ExplorerBinding),
     /// 숫자 전환 필드(수식키·slot 키·다음·이전 키). level은 축의 level이다.
     Numeric(NumericAxis),
     /// 단축키가 아니다. `explorer_drag_flip_modifier`는 끌기 방향을 뒤집는 수식키 값이다.
@@ -63,14 +73,16 @@ impl FieldLevel {
     /// 이 필드 후보의 level. 단축키가 아니면 `None`.
     pub(crate) fn level(self) -> Option<KeyLevel> {
         match self {
-            FieldLevel::Level(level) => Some(level),
+            FieldLevel::Level(level) | FieldLevel::Content(level) => Some(level),
+            FieldLevel::Explorer(_) => Some(KeyLevel::Surface),
             FieldLevel::Numeric(axis) => Some(numeric_axis_level(axis)),
             FieldLevel::NotAShortcut => None,
         }
     }
 }
 
-use FieldLevel::{Level as L, Numeric as N};
+use ExplorerBinding::{Action, ClearSelection, FocusAddress, List};
+use FieldLevel::{Content, Explorer as E, Level as L, Numeric as N};
 use KeyLevel::{Engine, Pane, Surface, Tab, Window, Workspace};
 
 /// `KeybindingSettings`의 직렬화 최상위 키마다 소속 level. 키 하나가 정확히 한 번 나온다(시험).
@@ -100,27 +112,27 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("workspace_switch_modifier", N(NumericAxis::Workspace)),
     ("category_switch_modifier", N(NumericAxis::Category)),
     ("explorer_drag_flip_modifier", FieldLevel::NotAShortcut),
-    ("fullscreen_stage_exit", L(Window)),
-    ("code_area_apply", L(Surface)),
-    ("code_area_cancel", L(Surface)),
-    ("explorer_cursor_up", L(Surface)),
-    ("explorer_cursor_down", L(Surface)),
-    ("explorer_cursor_left", L(Surface)),
-    ("explorer_cursor_right", L(Surface)),
-    ("explorer_cursor_home", L(Surface)),
-    ("explorer_cursor_end", L(Surface)),
-    ("explorer_cursor_page_up", L(Surface)),
-    ("explorer_cursor_page_down", L(Surface)),
-    ("explorer_extend_up", L(Surface)),
-    ("explorer_extend_down", L(Surface)),
-    ("explorer_extend_left", L(Surface)),
-    ("explorer_extend_right", L(Surface)),
-    ("explorer_extend_home", L(Surface)),
-    ("explorer_extend_end", L(Surface)),
-    ("explorer_extend_page_up", L(Surface)),
-    ("explorer_extend_page_down", L(Surface)),
-    ("explorer_open", L(Surface)),
-    ("explorer_clear_selection", L(Surface)),
+    ("fullscreen_stage_exit", Content(Window)),
+    ("code_area_apply", Content(Surface)),
+    ("code_area_cancel", Content(Surface)),
+    ("explorer_cursor_up", E(List)),
+    ("explorer_cursor_down", E(List)),
+    ("explorer_cursor_left", E(List)),
+    ("explorer_cursor_right", E(List)),
+    ("explorer_cursor_home", E(List)),
+    ("explorer_cursor_end", E(List)),
+    ("explorer_cursor_page_up", E(List)),
+    ("explorer_cursor_page_down", E(List)),
+    ("explorer_extend_up", E(List)),
+    ("explorer_extend_down", E(List)),
+    ("explorer_extend_left", E(List)),
+    ("explorer_extend_right", E(List)),
+    ("explorer_extend_home", E(List)),
+    ("explorer_extend_end", E(List)),
+    ("explorer_extend_page_up", E(List)),
+    ("explorer_extend_page_down", E(List)),
+    ("explorer_open", E(List)),
+    ("explorer_clear_selection", E(ClearSelection)),
     ("toggle_sidebar", L(Window)),
     ("toggle_sidebar_collapse", L(Window)),
     ("toggle_categories_collapsed", L(Window)),
@@ -144,20 +156,20 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("cut", L(Surface)),
     ("select_all", L(Surface)),
     ("refresh", L(Surface)),
-    ("explorer_refresh", L(Surface)),
-    ("explorer_go_up", L(Surface)),
-    ("explorer_back", L(Surface)),
-    ("explorer_forward", L(Surface)),
-    ("explorer_focus_address", L(Surface)),
-    ("explorer_toggle_preview", L(Surface)),
-    ("explorer_toggle_hidden", L(Surface)),
-    ("explorer_properties", L(Surface)),
-    ("explorer_new_folder", L(Surface)),
-    ("explorer_new_file", L(Surface)),
-    ("explorer_rename", L(Surface)),
-    ("explorer_trash", L(Surface)),
-    ("explorer_undo", L(Surface)),
-    ("explorer_redo", L(Surface)),
+    ("explorer_refresh", E(Action)),
+    ("explorer_go_up", E(Action)),
+    ("explorer_back", E(Action)),
+    ("explorer_forward", E(Action)),
+    ("explorer_focus_address", E(FocusAddress)),
+    ("explorer_toggle_preview", E(Action)),
+    ("explorer_toggle_hidden", E(Action)),
+    ("explorer_properties", E(Action)),
+    ("explorer_new_folder", E(Action)),
+    ("explorer_new_file", E(Action)),
+    ("explorer_rename", E(Action)),
+    ("explorer_trash", E(Action)),
+    ("explorer_undo", E(Action)),
+    ("explorer_redo", E(Action)),
     ("paste", L(Surface)),
     ("page_undo", L(Surface)),
     ("page_redo", L(Surface)),
