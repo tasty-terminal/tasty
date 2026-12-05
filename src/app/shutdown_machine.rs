@@ -74,6 +74,29 @@ pub(crate) struct ShutdownState {
     journal_deadline: Option<Instant>,
 }
 
+impl ShutdownState {
+    pub(super) fn saving_layout(exit_code: u8, save_final_view: bool) -> Self {
+        Self {
+            exit_code,
+            save_final_view,
+            phase: ShutdownPhase::SavingLayout,
+            final_view_sequence: None,
+            port_scan_deadline: Some(Instant::now() + PORT_SCAN_RECLAIM_TIMEOUT),
+            profile_detection_deadline: Some(Instant::now() + Duration::from_secs(5)),
+            screenshot_deadline: Some(Instant::now() + Duration::from_secs(5)),
+            explorer_files_deadline: Some(Instant::now() + Duration::from_secs(5)),
+            runner_stop_deadline: Instant::now() + Duration::from_secs(5),
+            observer_drain: Default::default(),
+            observer_started: None,
+            observer_reported: false,
+            memory_drain: Default::default(),
+            state_drain: Default::default(),
+            file_drain: Default::default(),
+            journal_deadline: None,
+        }
+    }
+}
+
 enum StepOutcome {
     Advanced,
     Waiting,
@@ -97,24 +120,7 @@ impl App {
         }
         self.stop_plugin_file_producers();
         shutdown_trace::mark_start();
-        self.state.shutdown = Some(ShutdownState {
-            exit_code,
-            save_final_view,
-            phase: ShutdownPhase::SavingLayout,
-            final_view_sequence: None,
-            port_scan_deadline: Some(Instant::now() + PORT_SCAN_RECLAIM_TIMEOUT),
-            profile_detection_deadline: Some(Instant::now() + Duration::from_secs(5)),
-            screenshot_deadline: Some(Instant::now() + Duration::from_secs(5)),
-            explorer_files_deadline: Some(Instant::now() + Duration::from_secs(5)),
-            runner_stop_deadline: Instant::now() + Duration::from_secs(5),
-            observer_drain: Default::default(),
-            observer_started: None,
-            observer_reported: false,
-            memory_drain: Default::default(),
-            state_drain: Default::default(),
-            file_drain: Default::default(),
-            journal_deadline: None,
-        });
+        self.state.shutdown = Some(ShutdownState::saving_layout(exit_code, save_final_view));
 
         // 게이트 결과를 기다리던 요청은 실행하지 않고 종료 오류로 답한다. IPC 서버가 닫히기 전이다.
         self.gate_queue.reject_all(self.plugin_manager.as_mut());
