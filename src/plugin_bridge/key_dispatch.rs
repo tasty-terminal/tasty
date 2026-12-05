@@ -17,7 +17,16 @@ pub fn focused_plugin_surface(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
 ) -> Option<(String, u32)> {
     // 생성 대기 초안이 선택돼 있으면 포커스 surface 가 없다. 초안 뒤의 기존 탭을 보지 않는다.
-    plugin_surface(engine, state.focused_surface_id(engine)?)
+    let sid = state.focused_surface_id(engine)?;
+    let tab = state.drawn_tab(state.focused_pane(engine)?)?;
+    let index = engine.tree_snapshot();
+    let key = index.surface_in_tab(tab.key(), sid)?.key();
+    let leaf = engine.surface_at(index.address_of(key)?, key)?;
+    let remote = leaf
+        .object()?
+        .as_any()
+        .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()?;
+    Some((remote.plugin_id.clone(), sid))
 }
 
 /// `sid` 가 plugin 소유 surface 면 그 plugin 과 surface.

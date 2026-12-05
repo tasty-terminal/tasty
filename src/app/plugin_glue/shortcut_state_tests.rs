@@ -718,3 +718,68 @@ fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
     ));
     assert_eq!(ran(&mut state), [("surf_only".to_owned(), Some(A))]);
 }
+
+#[test]
+fn a_mirror_leaf_uses_its_registered_plugin_even_when_another_leaf_has_the_same_id() {
+    let (mut state, mut session) = scene(B);
+    let mut mirror =
+        crate::model::Workspace::new_with_terminal_marker(512, "mirror".into(), 512, 512, B);
+    mirror.mirror = true;
+    let tab = &mut mirror.pane_layout_mut().find_pane_mut(512).unwrap().tabs[0];
+    tab.layout_mut()
+        .find_surface_leaf_mut(B)
+        .unwrap()
+        .replace_object(Box::new(
+            crate::plugin_bridge::remote_surface::RemoteSurface::new(
+                B,
+                "demo",
+                PLUGIN.into(),
+                "mirror plugin".into(),
+            ),
+        ));
+    session.core_state.push_mirror_workspace(mirror);
+    let mut manager = manager();
+    assert!(!winit_key(
+        &mut state,
+        &mut session,
+        &mut manager,
+        f_key(11),
+        CTRL
+    ));
+    state.set_active_workspace_index(&session.core_state, 1);
+    assert!(winit_key(
+        &mut state,
+        &mut session,
+        &mut manager,
+        f_key(11),
+        CTRL
+    ));
+    assert_eq!(ran(&mut state), [("surf_only".to_owned(), Some(B))]);
+}
+
+#[test]
+fn a_global_command_without_its_required_surface_returns_the_press_to_the_text_popup() {
+    use crate::adapters::ui::input::key_level::{BindingSite, KeyLevel};
+    use crate::adapters::ui::input::key_route::KeyReceiver;
+    let (mut state, mut session) =
+        crate::state::tests::test_state_from_model(crate::state::tests::test_model(vec![]));
+    let mut manager = manager();
+    state
+        .tool_registry
+        .set_surface_popups([format!("{PLUGIN}/glob_only")].into_iter().collect());
+    open_palette(&mut state, &session, PopupScope::Window);
+    let iid = state.popups.host_key_owner().unwrap().instance;
+    let step = settle_winit_key(&mut state, &mut session, &manager, f_key(10), CTRL);
+    assert_eq!(
+        step.0.bindings.sites,
+        [BindingSite::Level(KeyLevel::Engine)]
+    );
+    assert_eq!(step.0.bindings.fallback, Some(KeyReceiver::Popup(iid)));
+    assert!(!run_plugin_step(
+        &mut state,
+        &mut session,
+        &mut manager,
+        step
+    ));
+    assert!(ran(&mut state).is_empty());
+}

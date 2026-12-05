@@ -97,7 +97,7 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
     let settle = squeeze(&fn_body(&src, "fn settle_key_event(").expect("settle_key_event"));
     let captured = at(
         &settle,
-        "self.prepare_key_event(engine,event)",
+        "self.prepare_key_event(engine,event,None,&mutDefault::default())",
         "창의 경로 고정",
     );
     let resolved = at(&settle, "plan.resolve(", "창의 고정 경로 실행");
