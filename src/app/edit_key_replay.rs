@@ -117,14 +117,6 @@ impl App {
         // 키 사건의 출발 노드(정규화 → 끊기 → 수신자)를 plugin 단축키 단계 앞에서 한 번 정한다. plugin 단계와 창 view
         // 가 같은 사건 시점의 노드를 읽는다.
         let settled = self.settle_window_key(id, &event);
-        // 포커스된 plugin surface의 단축키를 호스트 action보다 먼저 처리한다.
-        // 단축키가 연 plugin 팝업도 창 view 로 간 키처럼 그 자리에서 적용한다.
-        if let WindowEvent::KeyboardInput { event: ke, .. } = &event
-            && self.try_plugin_shortcut(id, ke)
-        {
-            self.apply_user_focus_opens(id);
-            return;
-        }
         self.dispatch_key_to_view(id, event, settled);
     }
 
@@ -176,7 +168,13 @@ impl App {
         if let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut()) {
             main.key_settled = key_settled;
         }
-        self.dispatch_window_event_to_view(id, event);
+        let bindings = match &event {
+            WindowEvent::KeyboardInput { event: press, .. } if key_settled => {
+                self.window_plugin_bindings(id, press)
+            }
+            _ => Default::default(),
+        };
+        self.dispatch_window_event_to_view(id, event, bindings);
         if key {
             self.apply_user_focus_opens(id);
         }

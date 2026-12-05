@@ -5,6 +5,7 @@ use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::MainView;
 use crate::app::command::{DomainIntent, SendPayload};
+use crate::app::plugin_glue::shortcut::WindowPluginBindings;
 use crate::view::key_event::key_ends_at_latch;
 use crate::view::ui::View;
 
@@ -55,6 +56,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         event: &winit::event::KeyEvent,
         edit_judged: Option<crate::adapters::ui::input::edit_key::EditKey>,
+        bindings: &mut WindowPluginBindings,
     ) {
         // 더블탭 검출기 공급(사건 도착 시각)과 설정 열기 요청 래치 끝. 래치 노드가 받은 누름은 여기서 끝난다(bare Esc 는
         // 래치 취소).
@@ -107,7 +109,9 @@ impl MainView {
         let overlay_open = self.state.window_key_holds_terminal(self.key_decision);
 
         // 편집 판정을 마친 키(넘긴 키)는 뒤 단계가 편집 바인딩으로 다시 고르지 않는다.
-        if !overlay_open && self.try_consume_shortcut_key(engine, event, edit_judged.is_some()) {
+        if !overlay_open
+            && self.try_consume_shortcut_key(engine, event, edit_judged.is_some(), bindings)
+        {
             return;
         }
         if overlay_open
@@ -259,32 +263,62 @@ impl MainView {
         consumed
     }
 
-    /// 오버레이가 없을 때 단축키를 처리하고 IME 조합 문자를 정리한다.
+    /// 노드 내용이 양보한 조합에 plugin 명령이 있으면 egui의 텍스트 fallback 앞에서 처리한다.
+    pub(super) fn try_plugin_before_egui_fallback(
+        &mut self,
+        engine: &EngineRead<'_>,
+        bindings: &mut WindowPluginBindings,
+    ) -> bool {
+        if !self
+            .path_receiver()
+            .is_some_and(|receiver| receiver.is_egui())
+        {
+            return false;
+        }
+        let path = self
+            .key_plugin_step
+            .levels
+            .unwrap_or_else(crate::adapters::ui::input::key_level::PathLevels::all);
+        bindings.run_popup(&mut self.state, engine)
+            || path
+                .toward_root()
+                .any(|level| bindings.run_at(level, &mut self.state, engine))
+    }
+
+    /// 시작 노드에서 부모 쪽으로 이 키에 맞은 바인딩을 실행한다. 같은 노드의 plugin 명령이 거절하면 host 후보가 받는다.
     fn try_consume_shortcut_key(
         &mut self,
         engine: &EngineRead<'_>,
         event: &winit::event::KeyEvent,
         edit_judged: bool,
+        bindings: &mut WindowPluginBindings,
     ) -> bool {
-        let shortcut_key = self.shortcut_lookup_key(event);
+        if bindings.run_popup(&mut self.state, engine) {
+            return true;
+        }
+        let key = self.shortcut_lookup_key(event);
         let target = self.state.command_target(engine);
         let step = self.key_plugin_step;
         let path = step
             .levels
             .unwrap_or_else(crate::adapters::ui::input::key_level::PathLevels::all);
-        if path.toward_root().any(|level| {
-            step.host.contains(level)
+        for level in path.toward_root() {
+            if bindings.run_at(level, &mut self.state, engine) {
+                return true;
+            }
+            if step.host.contains(level)
                 && self.run_node_host_binding(
                     engine,
-                    &shortcut_key,
+                    &key,
                     self.base.state.modifiers,
                     edit_judged,
                     &target,
                     level,
                 )
-        }) {
-            self.after_shortcut_consumed(engine);
-            return true;
+            {
+                self.after_shortcut_consumed(engine);
+                return true;
+            }
         }
         false
     }

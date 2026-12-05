@@ -5,6 +5,7 @@ use winit::event::WindowEvent;
 
 use super::{MainView, modal_blocks_input};
 use crate::adapters::ui::input::edit_key::EditKey;
+use crate::app::plugin_glue::shortcut::WindowPluginBindings;
 use crate::runtime::engine_read::EngineRead;
 use crate::view::ViewAction;
 use crate::view::key_event::KeyEventSteps;
@@ -16,6 +17,7 @@ pub(super) struct MainKeySteps<'a, 'e> {
     modal_active: bool,
     /// App 이 이 사건의 출발 노드를 이미 정했는지(`MainView::key_settled`).
     key_settled: bool,
+    bindings: &'a mut WindowPluginBindings,
     menu_dismiss_swallow: bool,
     os_resize_press: bool,
 }
@@ -26,12 +28,14 @@ impl<'a, 'e> MainKeySteps<'a, 'e> {
         engine: &'a EngineRead<'e>,
         modal_active: bool,
         key_settled: bool,
+        bindings: &'a mut WindowPluginBindings,
     ) -> Self {
         Self {
             view,
             engine,
             modal_active,
             key_settled,
+            bindings,
             menu_dismiss_swallow: false,
             os_resize_press: false,
         }
@@ -73,6 +77,13 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
     }
 
     fn feed_egui(&mut self, event: &WindowEvent, judged: Option<EditKey>) -> Option<(bool, bool)> {
+        if matches!(event, WindowEvent::KeyboardInput { .. })
+            && self
+                .view
+                .try_plugin_before_egui_fallback(self.engine, self.bindings)
+        {
+            return None;
+        }
         let is_keyboard_event = matches!(
             event,
             WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)
@@ -113,7 +124,7 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
         self.view.after_egui_feed(
             self.engine,
             event,
-            judged,
+            (judged, self.bindings),
             egui,
             self.menu_dismiss_swallow,
             self.os_resize_press,

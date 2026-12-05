@@ -171,60 +171,39 @@ impl App {
         }
     }
 
-    /// 포커스된 플러그인이 있으면 그 플러그인의 모든 scope를, 없으면 전체 Global 명령을 찾는다.
-    /// 처리했으면 호출자는 일반 창 키 처리를 생략해 같은 키가 두 번 실행되지 않게 한다.
-    pub(crate) fn try_plugin_shortcut(
+    /// 사건 시점에 등록된 명령을 소유 노드에 결속한다. 창 처리기는 이 키에 맞은 명령만 실행할 수 있다.
+    pub(crate) fn window_plugin_bindings(
         &mut self,
         id: winit::window::WindowId,
-        ke: &winit::event::KeyEvent,
-    ) -> bool {
-        use winit::event::ElementState;
-        if ke.state != ElementState::Pressed {
-            return false;
-        }
-        let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut()) else {
-            return false;
-        };
-        let mods = main.base.state.modifiers;
-        let shortcut_key = shortcuts::shortcut_lookup_key(&ke.logical_key, &ke.physical_key, mods);
-        // App 이 이 사건의 출발 노드를 정할 때(`settle_window_key`) 창이 함께 정한 값이다.
-        let step = main.key_plugin_step;
-        self.dispatch_plugin_shortcut_key(id, &shortcut_key, mods, PluginKeyGate::Settled(step))
-    }
-
-    /// winit과 native webview 입력이 같은 차단 조건·우선순위를 사용한다. 창의 판정·실행은
-    /// `plugin_shortcut_in_window` 가 한다.
-    pub(crate) fn dispatch_plugin_shortcut_key(
-        &mut self,
-        id: winit::window::WindowId,
-        shortcut_key: &winit::keyboard::Key,
-        mods: winit::keyboard::ModifiersState,
-        gate: PluginKeyGate,
-    ) -> bool {
-        if self.view.is_modal_active() {
-            return false;
+        event: &winit::event::KeyEvent,
+    ) -> WindowPluginBindings {
+        if event.state != winit::event::ElementState::Pressed {
+            return WindowPluginBindings::default();
         }
         let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
-            return false;
+            return WindowPluginBindings::default();
         };
-        let webviews = &main.webviews;
-        plugin_shortcut_in_window(
-            &mut main.state,
+        let mods = main.base.state.modifiers;
+        let key = shortcuts::shortcut_lookup_key(&event.logical_key, &event.physical_key, mods);
+        WindowPluginBindings::capture(
+            &main.state,
             &engine,
-            self.plugin_manager.as_mut(),
-            |sid| webviews.contains_key(&sid),
-            shortcut_key,
+            self.plugin_manager.as_ref(),
+            |sid| main.webviews.contains_key(&sid),
+            &key,
             mods,
-            gate,
+            main.key_plugin_step,
         )
     }
 }
+
+mod window_bindings;
+pub(crate) use window_bindings::WindowPluginBindings;
 
 /// plugin 명령 게이트가 볼 키 값. winit 키는 창이 그 사건의 출발 노드를 정할 때 단계 4 와 함께 정한 값
 /// (`key_nodes::settle_key`)이고, native WebView 가 넘긴 키는 그 키를 받은 surface 다.
 #[derive(Clone, Copy)]
 pub(crate) enum PluginKeyGate {
-    Settled(crate::adapters::ui::input::key_nodes::PluginKeyStep),
     Forwarded(u32),
 }
 
@@ -245,7 +224,6 @@ pub(crate) fn plugin_shortcut_in_window(
     // (`key_nodes::received_key_blocked`). native WebView 가 넘긴 키는 그 키를 받은 surface 가 입력 시점 대상이고 키
     // 경로는 그 surface 에서 시작한다. winit 키는 지금의 대상이고 경로는 포커스 노드에서 시작한다.
     let (gate_open, received_by, path) = match gate {
-        PluginKeyGate::Settled(step) => (step.gate_open, None, step.levels),
         PluginKeyGate::Forwarded(sid) => (
             !crate::adapters::ui::input::key_nodes::received_key_blocked(
                 state,

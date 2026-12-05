@@ -181,15 +181,24 @@ fn run_plugin_step(
 ) -> bool {
     let engine = session.borrow_mut();
     let lookup = crate::shortcuts::shortcut_lookup_key(&logical, &PhysicalKey::Code(code), mods);
-    plugin_shortcut_in_window(
+    let mut bindings = super::WindowPluginBindings::capture(
         state,
         &engine,
         Some(mgr),
         |_| false,
         &lookup,
         mods,
-        PluginKeyGate::Settled(step),
-    )
+        step,
+    );
+    let read = engine.read();
+    let handled = bindings.run_popup(state, &read)
+        || step
+            .levels
+            .unwrap_or_else(crate::adapters::ui::input::key_level::PathLevels::all)
+            .toward_root()
+            .any(|level| bindings.run_at(level, state, &read));
+    bindings.finish(Some(mgr));
+    handled
 }
 
 /// `sid` 가 넘긴 키 하나를 App plugin 단축키 단계에 넣는다. 처리했으면 참이다. 입구처럼

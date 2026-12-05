@@ -689,8 +689,13 @@ impl MainView {
     ) -> ViewAction {
         self.sync_window_drawn();
         let key_settled = std::mem::take(&mut self.key_settled);
-        let mut steps =
-            key_event_steps::MainKeySteps::new(self, engine, ctx.modal_active, key_settled);
+        let mut steps = key_event_steps::MainKeySteps::new(
+            self,
+            engine,
+            ctx.modal_active,
+            key_settled,
+            &mut ctx.plugin_bindings,
+        );
         crate::view::key_event::run_key_event(&mut steps, event)
     }
 
@@ -699,7 +704,10 @@ impl MainView {
         &mut self,
         engine: &EngineRead<'_>,
         event: WindowEvent,
-        edit_judged: Option<crate::adapters::ui::input::edit_key::EditKey>,
+        (edit_judged, bindings): (
+            Option<crate::adapters::ui::input::edit_key::EditKey>,
+            &mut crate::app::plugin_glue::shortcut::WindowPluginBindings,
+        ),
         (egui_consumed, egui_repaint): (bool, bool),
         menu_dismiss_swallow: bool,
         os_resize_press: bool,
@@ -788,7 +796,7 @@ impl MainView {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                self.handle_keyboard_input(engine, &event, edit_judged);
+                self.handle_keyboard_input(engine, &event, edit_judged, bindings);
             }
             WindowEvent::Ime(ime_event) => {
                 self.handle_ime(engine, ime_event, egui_consumed);

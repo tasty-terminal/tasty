@@ -94,6 +94,8 @@ pub(crate) enum ViewAction {
 
 /// 이벤트 핸들러에 함께 전달되는 맥락.
 pub(crate) struct ViewCtx<'a> {
+    /// 이 창의 이번 키에 맞은 plugin 명령과 그 대상.
+    pub(crate) plugin_bindings: crate::app::plugin_glue::shortcut::WindowPluginBindings,
     /// 현재 모달 View 가 활성 상태인지. true면 비모달 View 는 입력을 차단해야 한다.
     pub(crate) modal_active: bool,
     /// 이 창에 연결된 engine. App이 engine registry의 창 루트에서 찾아 넘긴다. 모달 View는 None이다.

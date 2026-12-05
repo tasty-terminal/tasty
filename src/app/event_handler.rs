@@ -1238,6 +1238,7 @@ impl App {
             let mut ctx = ViewCtx {
                 modal_active: false,
                 engine: None,
+                plugin_bindings: Default::default(),
             };
             modal.handle_event(event, &mut ctx)
         } else {
@@ -1283,7 +1284,12 @@ impl App {
         }
     }
 
-    pub(super) fn dispatch_window_event_to_view(&mut self, id: WindowId, event: WindowEvent) {
+    pub(super) fn dispatch_window_event_to_view(
+        &mut self,
+        id: WindowId,
+        event: WindowEvent,
+        bindings: crate::app::plugin_glue::shortcut::WindowPluginBindings,
+    ) {
         if matches!(event, WindowEvent::RedrawRequested)
             && self
                 .view
@@ -1305,9 +1311,12 @@ impl App {
                 let mut ctx = ViewCtx {
                     modal_active,
                     engine,
+                    plugin_bindings: bindings,
                 };
                 // modeless PresetView의 닫기는 여기서 처리하며 모달은 앞의 전용 경로가 처리한다.
-                w.handle_event(event, &mut ctx)
+                let action = w.handle_event(event, &mut ctx);
+                ctx.plugin_bindings.finish(self.plugin_manager.as_mut());
+                action
             } else {
                 ViewAction::None
             }
