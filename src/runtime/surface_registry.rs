@@ -200,6 +200,8 @@ pub struct SurfaceKindDef {
         )
     )]
     pub consumes_egui_input: bool,
+    #[cfg(feature = "gui")]
+    pub(crate) key_handler: crate::input::tree::SurfaceKeyHandler,
     #[cfg_attr(
         all(not(feature = "gui"), not(test)),
         expect(
@@ -546,6 +548,8 @@ mod tests {
             param_aliases: HashMap::new(),
             default_params: HashMap::new(),
             consumes_egui_input: false,
+            #[cfg(feature = "gui")]
+            key_handler: crate::input::tree::yielding_surface,
             zoomable: false,
             egui_copy: false,
             copy_path: false,

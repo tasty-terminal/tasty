@@ -14,6 +14,7 @@ use super::key_route::{
 };
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
+use crate::input::tree::{KeyPath, WindowAccess, route_window_key};
 use crate::runtime::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
 use crate::state::MainViewState;
@@ -59,7 +60,26 @@ pub(crate) fn settle_key(
     replay_edit: bool,
     egui_surface: bool,
 ) -> SettledKey {
-    let levels = crate::adapters::ui::input::key_path::focus_path_levels(state, engine);
+    settle_window_key(
+        WindowAccess::Query(state),
+        engine,
+        value,
+        replay_edit,
+        egui_surface,
+    )
+}
+
+pub(crate) fn settle_window_key(
+    window: WindowAccess<'_>,
+    engine: &EngineRead<'_>,
+    value: &KeyEventValue<'_>,
+    replay_edit: bool,
+    egui_surface: bool,
+) -> SettledKey {
+    let state = window.state();
+    let start = super::key_path::key_start_node(state, engine);
+    let branch = KeyPath::capture(state, engine, start);
+    let levels = (start != FocusNode::SettingsRequest).then(|| branch.levels());
     let settled = |decision, gate_open| SettledKey {
         decision,
         plugin: PluginKeyStep { gate_open, levels },
@@ -68,12 +88,14 @@ pub(crate) fn settle_key(
         return settled(settings_latch_decision(), false);
     }
     let Some((key, path, lookup)) =
-        window_path_key(state, engine, value, replay_edit, egui_surface)
+        window_path_key(state, engine, value, replay_edit, egui_surface, &branch)
     else {
         return settled(KeyDecision::Current, !state.window_keys_to_overlay());
     };
     let edits = EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
-    let decision = route_decision(state, engine, key, &path, &lookup, value.mods, &edits);
+    let decision = route_decision(
+        window, engine, &branch, key, &path, &lookup, value.mods, &edits,
+    );
     let gate_open = if key.bare_escape() {
         matches!(
             decision,
@@ -163,15 +185,39 @@ pub(crate) fn bare_escape_decision(
     };
     let lookup = Key::Named(winit::keyboard::NamedKey::Escape);
     let mods = ModifiersState::empty();
-    let path = window_key_path(state, engine, key, &lookup, mods, egui_surface, false);
+    let branch = KeyPath::capture(
+        state,
+        engine,
+        super::key_path::key_start_node(state, engine),
+    );
+    let path = window_key_path(
+        state,
+        engine,
+        key,
+        &lookup,
+        mods,
+        egui_surface,
+        false,
+        &branch,
+    );
     let edits = EditBindings::from_settings(&engine.settings.keybindings);
-    route_decision(state, engine, key, &path, &lookup, mods, &edits)
+    route_decision(
+        WindowAccess::Query(state),
+        engine,
+        &branch,
+        key,
+        &path,
+        &lookup,
+        mods,
+        &edits,
+    )
 }
 
 /// 경로 키 하나와 그 노드 목록의 수신자.
 fn route_decision(
-    state: &MainViewState,
+    window: WindowAccess<'_>,
     engine: &EngineRead<'_>,
+    branch: &KeyPath,
     key: RouteKey,
     path: &[KeyNode],
     lookup: &Key,
@@ -181,12 +227,14 @@ fn route_decision(
     let kb = &engine.settings.keybindings;
     let matching = matching_levels(
         kb,
-        explorer_key_use(state, engine, lookup, mods),
+        explorer_key_use(window.state(), engine, lookup, mods),
         engine.settings.general.workspace_categories_enabled,
         lookup,
         mods,
     );
-    KeyDecision::Path(route_key(path, key, edits, &matching))
+    KeyDecision::Path(route_window_key(
+        window, engine, branch, path, key, edits, &matching,
+    ))
 }
 
 /// 시험: 창이 지금 상태에서 정한 App plugin 게이트([`settle_key`]).
@@ -214,6 +262,11 @@ pub(crate) fn edit_key_surface(state: &MainViewState, engine: &EngineRead<'_>) -
     };
     let lookup = Key::Unidentified(winit::keyboard::NativeKey::Unidentified);
     let egui_surface = focused_surface_takes_egui(state, engine);
+    let branch = KeyPath::capture(
+        state,
+        engine,
+        super::key_path::key_start_node(state, engine),
+    );
     let path = window_key_path(
         state,
         engine,
@@ -222,9 +275,20 @@ pub(crate) fn edit_key_surface(state: &MainViewState, engine: &EngineRead<'_>) -
         ModifiersState::empty(),
         egui_surface,
         true,
+        &branch,
     );
     let edits = EditBindings::from_settings(&engine.settings.keybindings).with_judged(true);
-    match route_key(&path, key, &edits, &[]).receiver {
+    match route_window_key(
+        WindowAccess::Query(state),
+        engine,
+        &branch,
+        &path,
+        key,
+        &edits,
+        &[],
+    )
+    .receiver
+    {
         KeyReceiver::Surface(sid) => Some(sid),
         _ => None,
     }
@@ -258,6 +322,7 @@ fn window_path_key(
     value: &KeyEventValue<'_>,
     replay_edit: bool,
     egui_surface: bool,
+    branch: &KeyPath,
 ) -> Option<(RouteKey, Vec<KeyNode>, Key)> {
     let lookup = tasty_key_match::shortcut_lookup_key(value.logical, &value.physical, value.mods);
     match classify_key(value) {
@@ -271,6 +336,7 @@ fn window_path_key(
                 value.mods,
                 egui_surface,
                 replay_edit,
+                branch,
             );
             Some((key, path, lookup))
         }
@@ -287,13 +353,15 @@ pub(crate) fn window_key_path(
     mods: ModifiersState,
     egui_surface: bool,
     replay_edit: bool,
+    branch: &KeyPath,
 ) -> Vec<KeyNode> {
-    use crate::adapters::ui::input::key_path::{key_start_node, start_scope_levels};
+    use crate::adapters::ui::input::key_path::key_start_node;
     let kb = &engine.settings.keybindings;
     let notice = crate::adapters::ui::restore_notice::focused_notice(&state.popups);
     let start = key_start_node(state, engine);
-    let mut scopes = start_scope_levels(state, engine, start)
-        .into_iter()
+    let mut scopes = branch
+        .binding_levels()
+        .filter(|level| *level != KeyLevel::Engine)
         .map(|level| {
             KeyNode::Scope(ScopeKeyNode {
                 level,

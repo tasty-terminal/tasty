@@ -81,6 +81,8 @@ fn register_terminal(registry: &SurfaceKindRegistry) {
         default_params: std::collections::HashMap::new(),
         // terminal 입력·줌·복사는 이 기능 플래그 대신 별도 PTY/GPU 경로를 쓴다.
         consumes_egui_input: false,
+        #[cfg(feature = "gui")]
+        key_handler: crate::input::tree::yielding_surface,
         zoomable: false,
         egui_copy: false,
         copy_path: false,
@@ -182,6 +184,8 @@ fn register_explorer(registry: &SurfaceKindRegistry) {
             ("path".to_string(), "@home".to_string()),
         ]),
         consumes_egui_input: true,
+        #[cfg(feature = "gui")]
+        key_handler: crate::input::tree::egui_surface,
         zoomable: true,
         egui_copy: false,
         copy_path: true,
@@ -322,6 +326,8 @@ fn register_empty(registry: &SurfaceKindRegistry) {
         param_aliases: std::collections::HashMap::new(),
         default_params: std::collections::HashMap::new(),
         consumes_egui_input: false,
+        #[cfg(feature = "gui")]
+        key_handler: crate::input::tree::yielding_surface,
         zoomable: false,
         egui_copy: false,
         copy_path: false,
@@ -397,6 +403,8 @@ fn register_dag_graph(registry: &SurfaceKindRegistry) {
         param_aliases: std::collections::HashMap::from([("dag".to_string(), "dag_id".to_string())]),
         default_params: std::collections::HashMap::new(),
         consumes_egui_input: true,
+        #[cfg(feature = "gui")]
+        key_handler: crate::input::tree::egui_surface,
         // UI 폰트 줌과 그래프 줌은 다르므로 같은 입력으로 둘을 함께 바꾸지 않는다.
         zoomable: false,
         egui_copy: false,

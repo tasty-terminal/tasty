@@ -76,6 +76,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 pub use crate::model::popup_kind::{PopupId, PopupScope};
 pub use payload::{PayloadSlot, PopupPayload};
+pub(crate) use lists::PopupInputAddress;
 pub use tasty_plugin_protocol::PopupCloseReason;
 pub use tasty_plugin_protocol::popup_decl::{
     PopupAnchor, PopupChrome, PopupContentMargin, PopupDecl, PopupDragHandle, PopupEscape,

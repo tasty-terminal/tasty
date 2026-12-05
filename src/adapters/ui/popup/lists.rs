@@ -465,6 +465,115 @@ impl IndexMut<usize> for PopupLists {
     }
 }
 
+/// The position of one popup when an input event entered the tree. Keeping
+/// the address does not keep the popup alive.
+#[derive(Clone)]
+pub(crate) struct PopupInputAddress {
+    address: Address,
+    node: PopupNode,
+}
+
+impl PopupInputAddress {
+    pub(crate) fn key(&self) -> NodeKey {
+        *self.address.path.last().expect("live popup has a key")
+    }
+
+    pub(crate) fn node(&self) -> PopupNode {
+        self.node
+    }
+
+    pub(crate) fn layout(&self) -> Option<NodeKey> {
+        self.address.layout.key
+    }
+
+    pub(crate) fn scope(&self) -> &PopupScope {
+        &self.address.layout.scope
+    }
+}
+
+impl PopupManager {
+    /// Freeze only the branch that contains this actual host or plugin
+    /// instance. Each prefix denotes one popup on the path to the layout.
+    pub(crate) fn input_branch(&self, node: PopupNode) -> Vec<PopupInputAddress> {
+        let Some(address) = self.popups.address(node) else {
+            return Vec::new();
+        };
+        let mut list = &self.popups.layouts[&address.layout];
+        let mut branch = Vec::with_capacity(address.path.len());
+        for (depth, key) in address.path.iter().enumerate() {
+            let entry = &list[key];
+            branch.push(PopupInputAddress {
+                address: Address {
+                    layout: address.layout.clone(),
+                    path: address.path[..=depth].to_vec(),
+                },
+                node: entry.node(),
+            });
+            list = &entry.children;
+        }
+        branch.reverse();
+        branch
+    }
+
+    pub(crate) fn input_address_is_live(&self, address: &PopupInputAddress) -> bool {
+        self.popups.address(address.node) == Some(&address.address)
+    }
+
+    pub(crate) fn open_input_child(
+        &mut self,
+        owner: NodeKey,
+        parent: Option<PopupNode>,
+        scope: PopupScope,
+        id: PopupId,
+    ) -> Option<PopupInstanceId> {
+        if let Some(existing) = self.instance_for(id, &scope) {
+            return self
+                .input_child(owner, parent, PopupNode::Host(existing))
+                .map(|_| existing);
+        }
+        let mut request = crate::intent::OpenRequest::new(id, scope.clone());
+        request.parent = parent;
+        // intent-exempt: the input context opens only a child of its re-entered owner.
+        let child = self.open_request(&request, true)?;
+        if parent.is_none() {
+            let old = self.popups.addresses[&child].clone();
+            if old.layout.key != Some(owner) {
+                let dest = Address {
+                    layout: Rc::new(LayoutOwner {
+                        key: Some(owner),
+                        scope,
+                    }),
+                    path: old.path.clone(),
+                };
+                self.popups.relocate(&old, &dest);
+            }
+        }
+        Some(child)
+    }
+
+    /// Resolve a direct child without walking another owner or looking it up by declaration.
+    pub(crate) fn input_child(
+        &self,
+        owner: NodeKey,
+        parent: Option<PopupNode>,
+        child: PopupNode,
+    ) -> Option<NodeKey> {
+        let address = self.popups.address(child)?;
+        let (&key, ancestors) = address.path.split_last()?;
+        let actual_owner = ancestors.last().copied().or(address.layout.key);
+        if actual_owner != Some(owner) {
+            return None;
+        }
+        if let Some(parent) = parent {
+            let address = self.popups.address(parent)?;
+            if address.path.last() != Some(&owner) {
+                return None;
+            }
+        }
+        Some(key)
+    }
+}
+
 impl PopupManager {
     pub(crate) fn refresh_layout(
         &mut self,

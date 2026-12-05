@@ -1,0 +1,247 @@
+//! Only the dispatcher can bind a handler to a layout, popup, or surface.
+use super::path::{KeyPath, Position};
+use crate::adapters::ui::input::key_level::KeyLevel;
+use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::{PopupCloseReason, PopupId, PopupManager};
+use crate::core::CoreState;
+use crate::state::MainViewState;
+use std::marker::PhantomData;
+use tasty_model::NodeKey;
+
+#[must_use]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Flow {
+    Handled,
+    Pass,
+}
+
+#[derive(Clone, Copy)]
+struct Target {
+    key: NodeKey,
+    popup: Option<PopupNode>,
+}
+
+/// A handler may retain a target in the effect queue but cannot carry it into another visit.
+#[derive(Clone, Copy)]
+pub(crate) struct Reach<'cx> {
+    target: Target,
+    brand: PhantomData<fn(&'cx ()) -> &'cx ()>,
+}
+
+/// The bound input endpoint. It is constructed from the re-entered position, never from an
+/// id supplied by a handler.
+pub(crate) struct NodePorts {
+    surface: Option<u32>,
+    popup: Option<PopupNode>,
+}
+
+impl NodePorts {
+    fn bind(position: &Position) -> Self {
+        let surface = match position {
+            Position::Layout(id, _, domain) if id.kind() == tasty_core::NodeKind::Surface => {
+                *domain
+            }
+            _ => None,
+        };
+        Self {
+            surface,
+            popup: position.popup(),
+        }
+    }
+
+    pub(crate) fn surface(&self) -> Option<u32> {
+        self.surface
+    }
+    pub(crate) fn popup(&self) -> Option<PopupNode> {
+        self.popup
+    }
+}
+
+pub(super) enum Access<'a> {
+    Read(&'a PopupManager),
+    Write(&'a mut PopupManager),
+}
+
+impl Access<'_> {
+    fn get(&self) -> &PopupManager {
+        match self {
+            Self::Read(p) => p,
+            Self::Write(p) => p,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Effects {
+    close: Vec<(Target, PopupCloseReason)>,
+    focus: Option<Target>,
+    default_focus: Option<Target>,
+    prevent_default: bool,
+    linked: Option<super::links::LinkTarget>,
+}
+
+/// Loss of popup focus can clear the losing node's own focus only.
+pub(crate) struct BlurCx<'a> {
+    old: PopupNode,
+    popups: &'a mut PopupManager,
+}
+
+impl BlurCx<'_> {
+    pub(crate) fn clear_focus(self) {
+        self.popups.unfocus_node(self.old);
+    }
+}
+
+impl Effects {
+    fn apply(self, state: &mut MainViewState) {
+        // There are no registered cross-branch bindings yet. Only a link-table entry can
+        // construct this capability when such a binding is introduced.
+        if let Some(link) = self.linked {
+            link.finish();
+        }
+        for (target, reason) in self.close {
+            let Some(node) = live_popup(&state.popups, target) else {
+                continue;
+            };
+            match node {
+                PopupNode::Host(id) => state.popups.close_instance(id, reason),
+                PopupNode::Plugin(id) => state.plugin_popup_closes.push((id, reason)),
+            }
+        }
+        let focus = self
+            .focus
+            .or(self.default_focus.filter(|_| !self.prevent_default));
+        if let Some(target) = focus
+            && let Some(node) = live_popup(&state.popups, target)
+        {
+            if let Some(old) = state.popups.focus().filter(|old| *old != node) {
+                BlurCx {
+                    old,
+                    popups: &mut state.popups,
+                }
+                .clear_focus();
+            }
+            state.popups.set_focus(Some(node));
+        }
+    }
+}
+
+fn live_popup(popups: &PopupManager, target: Target) -> Option<PopupNode> {
+    let node = target.popup?;
+    (popups.input_branch(node).first()?.key() == target.key).then_some(node)
+}
+
+pub(crate) struct NodeCx<'cx> {
+    position: &'cx Position,
+    ports: NodePorts,
+    popups: Access<'cx>,
+    effects: &'cx mut Effects,
+}
+
+impl<'cx> NodeCx<'cx> {
+    pub(crate) fn here(&self) -> Option<NodeKey> {
+        self.position.key()
+    }
+    pub(crate) fn level(&self) -> Option<KeyLevel> {
+        self.position.level()
+    }
+    pub(crate) fn ports(&self) -> &NodePorts {
+        &self.ports
+    }
+
+    pub(crate) fn reach_self(&self) -> Option<Reach<'cx>> {
+        Some(Reach {
+            target: Target {
+                key: self.here()?,
+                popup: self.ports.popup(),
+            },
+            brand: PhantomData,
+        })
+    }
+    pub(crate) fn reach_own_popup(&self, node: PopupNode) -> Option<Reach<'cx>> {
+        let key = self
+            .popups
+            .get()
+            .input_child(self.here()?, self.ports.popup(), node)?;
+        Some(Reach {
+            target: Target {
+                key,
+                popup: Some(node),
+            },
+            brand: PhantomData,
+        })
+    }
+    pub(crate) fn open_own(&mut self, id: PopupId) -> Option<PopupNode> {
+        let key = self.here()?;
+        let scope = self.position.scope()?;
+        let parent = self.ports.popup();
+        let Access::Write(popups) = &mut self.popups else {
+            return None;
+        };
+        popups
+            .open_input_child(key, parent, scope, id)
+            .map(PopupNode::Host)
+    }
+    pub(crate) fn close(&mut self, reach: Reach<'cx>, reason: PopupCloseReason) {
+        self.effects.close.push((reach.target, reason));
+    }
+    pub(crate) fn focus(&mut self, reach: Reach<'cx>) {
+        self.effects.focus = Some(reach.target);
+    }
+    pub(crate) fn default_focus(&mut self, reach: Reach<'cx>) {
+        self.effects.default_focus = Some(reach.target);
+    }
+    pub(crate) fn prevent_default(&mut self) {
+        self.effects.prevent_default = true;
+    }
+}
+
+/// The read-only receiver query and the live input entry share this walk. Nothing consults a
+/// newer index after the path was captured, including when a handler opened its own popup.
+pub(super) fn walk(
+    path: &KeyPath,
+    core: &CoreState,
+    window: NodeKey,
+    mut access: Access<'_>,
+    effects: &mut Effects,
+    mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
+) -> Flow {
+    for position in &path.positions {
+        if !position.is_live(core, access.get(), window) {
+            return Flow::Handled;
+        }
+        let popups = match &mut access {
+            Access::Read(p) => Access::Read(p),
+            Access::Write(p) => Access::Write(p),
+        };
+        let mut cx = NodeCx {
+            position,
+            ports: NodePorts::bind(position),
+            popups,
+            effects,
+        };
+        if visit(&mut cx) == Flow::Handled {
+            return Flow::Handled;
+        }
+    }
+    Flow::Pass
+}
+
+pub(crate) fn dispatch(
+    path: &KeyPath,
+    state: &mut MainViewState,
+    core: &CoreState,
+    visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
+) -> Flow {
+    let mut effects = Effects::default();
+    let flow = walk(
+        path,
+        core,
+        state.window_key.get(),
+        Access::Write(&mut state.popups),
+        &mut effects,
+        visit,
+    );
+    effects.apply(state);
+    flow
+}

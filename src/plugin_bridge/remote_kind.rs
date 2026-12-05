@@ -157,6 +157,12 @@ pub fn register_remote_kind(
         param_aliases: decl.param_aliases.clone(),
         default_params: decl.default_params.clone(),
         consumes_egui_input: decl.consumes_egui_input,
+        #[cfg(feature = "gui")]
+        key_handler: if decl.consumes_egui_input {
+            crate::input::tree::egui_surface
+        } else {
+            crate::input::tree::yielding_surface
+        },
         zoomable: decl.zoomable,
         egui_copy: decl.egui_copy,
         copy_path: decl.copy_path,

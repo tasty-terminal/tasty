@@ -31,7 +31,7 @@ impl RouteKey {
     }
 
     /// 명령 수식키(Ctrl·Alt·Cmd·Super)가 붙은 조합.
-    fn command(self) -> bool {
+    pub(crate) fn command(self) -> bool {
         self.modifiers.ctrl || self.modifiers.alt || self.modifiers.mac_cmd || self.super_held
     }
 
@@ -116,7 +116,7 @@ pub(crate) enum AttachedNode {
 }
 
 impl AttachedNode {
-    fn receiver(self) -> KeyReceiver {
+    pub(crate) fn receiver(self) -> KeyReceiver {
         match self {
             AttachedNode::Popup(node) => KeyReceiver::popup(node),
             AttachedNode::Tutorial => KeyReceiver::Tutorial,
@@ -198,7 +198,7 @@ impl KeyReceiver {
         )
     }
 
-    fn popup(node: PopupNode) -> Self {
+    pub(crate) fn popup(node: PopupNode) -> Self {
         match node {
             PopupNode::Host(iid) => KeyReceiver::Popup(iid),
             PopupNode::Plugin(iid) => KeyReceiver::PluginPopup(iid),
@@ -225,86 +225,12 @@ pub(crate) fn route_key(
     edits: &EditBindings,
     matching: &[KeyLevel],
 ) -> Routed {
-    let levels = path
-        .iter()
-        .fold(PathLevels::engine_only(), |levels, n| match n {
-            KeyNode::Scope(scope) => levels.with(scope.level),
-            _ => levels,
-        });
-    let shortcut = |level: Option<KeyLevel>| {
-        matching
-            .iter()
-            .any(|l| levels.contains(*l) && level.is_none_or(|level| level == *l))
-    };
-    let end = match path.first() {
-        Some(KeyNode::Scope(ScopeKeyNode {
-            content: ScopeContent::Yielding(sid),
-            ..
-        })) => KeyEnd::Surface(*sid),
-        _ => KeyEnd::Drop,
-    };
-    let up = || {
-        if shortcut(None) {
-            KeyReceiver::Shortcut { end }
-        } else {
-            match end {
-                KeyEnd::Surface(sid) => KeyReceiver::Surface(sid),
-                KeyEnd::Drop => KeyReceiver::Drop,
-            }
-        }
-    };
-    let escape = key.bare_escape();
-    let receiver = if escape {
-        route_escape(path, &shortcut, end)
-    } else {
-        match path.first() {
-            None => up(),
-            Some(node) => {
-                let content = start_takes(node, key, edits);
-                match node {
-                    KeyNode::Popup(p) => {
-                        text_or_up(content, p.keyboard, key, KeyReceiver::popup(p.node), &up)
-                    }
-                    KeyNode::Notice(iid) if content => KeyReceiver::Notice(*iid),
-                    KeyNode::Tutorial if content => KeyReceiver::Tutorial,
-                    KeyNode::Notice(_) | KeyNode::Tutorial => up(),
-                    KeyNode::HtmlAddress { sid, .. } => text_or_up(
-                        content,
-                        PopupKeyboard::Text,
-                        key,
-                        KeyReceiver::HtmlAddress(*sid),
-                        &up,
-                    ),
-                    KeyNode::Stage { .. } => {
-                        text_or_up(content, PopupKeyboard::Text, key, KeyReceiver::Stage, &up)
-                    }
-                    KeyNode::Scope(scope) => match scope.content {
-                        ScopeContent::None | ScopeContent::Yielding(_) => up(),
-                        ScopeContent::Window => KeyReceiver::Window,
-                        ScopeContent::Egui { sid, .. } => {
-                            if content && !EGUI_SURFACE_YIELDS_TO_ANCESTOR_BINDINGS {
-                                KeyReceiver::EguiSurface(sid)
-                            } else if shortcut(None) {
-                                KeyReceiver::Shortcut { end }
-                            } else {
-                                KeyReceiver::EguiSurface(sid)
-                            }
-                        }
-                    },
-                }
-            }
-        }
-    };
-    Routed {
-        receiver,
-        levels,
-        escape,
-    }
+    crate::input::tree::route_separate_key(path, key, edits, matching)
 }
 
 /// 출발 노드의 내용·표시 단계·선언(노드 키맵, 소비 집합, 무대 종료 키)이 이 키를 쓰는지. `Text` 명령 키의
 /// 양보 규칙은 보지 않는다.
-fn start_takes(node: &KeyNode, key: RouteKey, edits: &EditBindings) -> bool {
+pub(crate) fn start_takes(node: &KeyNode, key: RouteKey, edits: &EditBindings) -> bool {
     let text = || key.consumed_by(PopupKeyboard::Text, edits);
     match node {
         KeyNode::Popup(p) => {
@@ -356,91 +282,6 @@ pub(crate) fn text_edit_builtin(key: egui::Key, m: egui::Modifiers) -> bool {
         Key::Z | Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End => command,
         Key::ArrowLeft | Key::ArrowRight => command || word,
         _ => false,
-    }
-}
-
-/// 노드 내용이 쓰는 키면 그 노드, `Text` 노드의 소비 집합 밖 명령 키는 경로에 맞는 후보가 있을 때만 위로,
-/// 그 밖의 집합 밖 키는 위로 보낸다.
-fn text_or_up(
-    content: bool,
-    keyboard: PopupKeyboard,
-    key: RouteKey,
-    here: KeyReceiver,
-    up: &dyn Fn() -> KeyReceiver,
-) -> KeyReceiver {
-    if content {
-        return here;
-    }
-    let above = up();
-    if keyboard == PopupKeyboard::Text
-        && key.command()
-        && !matches!(above, KeyReceiver::Shortcut { .. })
-    {
-        here
-    } else {
-        above
-    }
-}
-
-/// bare Esc의 수신자. 출발 노드부터 노드마다 내용 → 그 level 단축키 → 붙은 비덮음 팝업 순서로 본다. 덮지
-/// 않는 팝업에서 올라온 Esc는 붙은 노드의 내용과 형제 팝업을 건너뛴다.
-fn route_escape(
-    path: &[KeyNode],
-    shortcut: &dyn Fn(Option<KeyLevel>) -> bool,
-    end: KeyEnd,
-) -> KeyReceiver {
-    let mut from_attached = false;
-    for node in path {
-        match node {
-            KeyNode::Popup(p) => {
-                if p.escape != PopupEscape::Ignore || p.fold == PopupFold::Expanded {
-                    return KeyReceiver::popup(p.node);
-                }
-                from_attached = !p.covers;
-                continue;
-            }
-            KeyNode::Notice(iid) => return KeyReceiver::Notice(*iid),
-            KeyNode::Tutorial => return KeyReceiver::Tutorial,
-            KeyNode::HtmlAddress { sid, .. } => return KeyReceiver::HtmlAddress(*sid),
-            KeyNode::Stage { .. } => return KeyReceiver::Stage,
-            KeyNode::Scope(scope) => {
-                if !from_attached {
-                    match scope.content {
-                        ScopeContent::None => {}
-                        ScopeContent::Yielding(sid) => {
-                            return if shortcut(None) {
-                                KeyReceiver::Shortcut { end }
-                            } else {
-                                KeyReceiver::Surface(sid)
-                            };
-                        }
-                        ScopeContent::Egui { sid, takes } => {
-                            if takes {
-                                return KeyReceiver::EguiSurface(sid);
-                            }
-                        }
-                        ScopeContent::Window => return KeyReceiver::Window,
-                    }
-                }
-                if shortcut(Some(scope.level)) {
-                    return KeyReceiver::Shortcut { end };
-                }
-                if !from_attached
-                    && let Some(a) = scope
-                        .attached
-                        .iter()
-                        .find(|a| a.escape != PopupEscape::Ignore)
-                {
-                    return a.node.receiver();
-                }
-                from_attached = false;
-            }
-        }
-    }
-    if shortcut(Some(KeyLevel::Engine)) {
-        KeyReceiver::Shortcut { end }
-    } else {
-        KeyReceiver::Drop
     }
 }
 

@@ -31,6 +31,8 @@ mod hook_runtime;
 mod host_api;
 mod hub;
 mod i18n;
+#[cfg(feature = "gui")]
+mod input;
 mod intent;
 mod model;
 #[cfg(test)]

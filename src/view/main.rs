@@ -590,8 +590,13 @@ impl MainView {
         self.state.key_event_dragging = crate::shortcuts::egui_dragging(&self.base.gpu.egui_ctx);
         let settled = match event {
             WindowEvent::KeyboardInput { event: key, .. } => {
-                crate::adapters::ui::input::key_nodes::settle_key(
-                    &self.state,
+                let egui_surface =
+                    crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(
+                        &self.state,
+                        engine,
+                    );
+                crate::adapters::ui::input::key_nodes::settle_window_key(
+                    crate::input::tree::WindowAccess::Event(&mut self.state),
                     engine,
                     &crate::adapters::ui::input::key_class::KeyEventValue {
                         logical: &key.logical_key,
@@ -600,10 +605,7 @@ impl MainView {
                         mods: self.base.state.modifiers,
                     },
                     self.edit_replay.is_some(),
-                    crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(
-                        &self.state,
-                        engine,
-                    ),
+                    egui_surface,
                 )
             }
             _ => Default::default(),
