@@ -258,8 +258,7 @@ fn a_second_approval_keeps_the_shown_one_and_its_comment() {
 /// 승인 본문을 관리자 없이 바로 한 프레임 부른다. 호출마다 자기 상태·payload·Num2 프레임을 쓰고, 그 호출이 낸
 /// 인텐트만 꺼내 첫 응답과 본문 반환값을 돌려준다.
 fn draw_directly(receives: bool) -> (Option<String>, bool) {
-    let (mut state, mut engine_session) = crate::state::tests::test_state();
-    let engine = engine_session.borrow_mut();
+    let (mut state, _session) = crate::state::tests::test_state();
     assert!(state.approval_inbox.push(record("req-1")));
     assert_eq!(
         state.approval_inbox.front().map(|r| r.request.id.clone()),
@@ -294,8 +293,12 @@ fn draw_directly(receives: bool) -> (Option<String>, bool) {
                 keys,
                 payload: &mut payload,
             };
-            let def = crate::adapters::ui::popup::defs::find(APPROVAL_POPUP_ID).unwrap();
-            action = (def.draw_fn)(ui, &mut state, &engine.read(), &mut cx);
+            action = draw_approval_popup(
+                ui,
+                state.approval_inbox.front().cloned(),
+                |intent| state.dispatch_intent(intent),
+                &mut cx,
+            );
         });
     }));
     assert!(digit, "그 프레임에 Num2가 눌렸다");

@@ -21,9 +21,7 @@ fn topics_frame(key: egui::Key, held: Option<Held>) -> (usize, Option<usize>, Po
         &engine,
         OwnerBody {
             id: TUTORIAL_TOPICS_POPUP_ID,
-            draw: crate::adapters::ui::popup::defs::find(TUTORIAL_TOPICS_POPUP_ID)
-                .unwrap()
-                .draw_fn,
+            draw: |ui, state, _, cx| draw_tutorial_topics_popup(ui, &mut state.tutorial, cx),
             payload: &mut payload,
             keyboard: crate::adapters::ui::popup::PopupKeyboard::Keys,
         },

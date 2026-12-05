@@ -1159,6 +1159,12 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
     use crate::adapters::ui::popup::confirm_close_remote::{
         CONFIRM_CLOSE_REMOTE_POPUP_ID, PendingCloseRemote,
     };
+    let draw_confirm: BodyFn = |ui, state, engine, cx| {
+        use crate::adapters::ui::popup::confirm_close_remote::{
+            confirm, draw_confirm_close_remote,
+        };
+        draw_confirm_close_remote(ui, |pending| confirm(state, pending), engine, cx)
+    };
     let (mut state, mut session) = scene(PANE_L);
     registered(&mut state);
     let row = 900_003;
@@ -1197,14 +1203,7 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
     let mut input = WindowInput::default();
     for _ in 0..2 {
         let mut drawn = false;
-        let mut body = by_name(
-            iid,
-            crate::adapters::ui::popup::defs::find(
-                crate::adapters::ui::popup::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
-            )
-            .unwrap()
-            .draw_fn,
-        );
+        let mut body = by_name(iid, draw_confirm);
         let actions = layer_pass(
             &ctx,
             &mut state,
@@ -1227,14 +1226,7 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
         &mut state,
         &read,
         &mut input,
-        &mut by_name(
-            iid,
-            crate::adapters::ui::popup::defs::find(
-                crate::adapters::ui::popup::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID,
-            )
-            .unwrap()
-            .draw_fn,
-        ),
+        &mut by_name(iid, draw_confirm),
     );
     assert_eq!(
         action_of(&actions, iid),
@@ -1957,12 +1949,13 @@ fn a_down_then_escape_move_the_tutorial_selection_before_closing() {
     drop(read);
     about_to_wait(&mut state, &mut engine);
     let read = engine.read();
-    let mut body = by_name(
-        topics,
-        crate::adapters::ui::popup::defs::find(TUTORIAL_TOPICS_POPUP_ID)
-            .unwrap()
-            .draw_fn,
-    );
+    let mut body = by_name(topics, |ui, state, _, cx| {
+        crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(
+            ui,
+            &mut state.tutorial,
+            cx,
+        )
+    });
     let actions = layer_pass(&ctx, &mut state, &read, &mut input, &mut body);
     assert!(
         action_of(&actions, topics).is_empty(),
