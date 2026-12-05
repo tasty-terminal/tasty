@@ -28,19 +28,11 @@ impl WindowAccess<'_> {
     }
 }
 
-/// Snapshots may also be queried for prospective keys (for example, pending edit replay).
-/// Only dispatching an actual event gives registered handlers a writable child list.
-pub(crate) fn route_window_key(
-    window: WindowAccess<'_>,
-    engine: &EngineRead<'_>,
+pub(crate) fn surface_handler(
     path: &KeyPath,
-    facts: &[KeyNode],
-    key: RouteKey,
-    edits: &EditBindings,
-    matching: &[KeyLevel],
-) -> Routed {
-    let mut routing = handlers::Routing::new(facts.first(), path.levels(), key, edits, matching);
-    let surface_handler = path.positions.iter().find_map(|position| {
+    engine: &EngineRead<'_>,
+) -> Option<(tasty_model::NodeKey, SurfaceKeyHandler)> {
+    path.positions.iter().find_map(|position| {
         let path::Position::Layout(id, address, _) = position else {
             return None;
         };
@@ -52,7 +44,22 @@ pub(crate) fn route_window_key(
             .surface_registry
             .get(kind)
             .map(|def| (id.key(), def.key_handler))
-    });
+    })
+}
+
+/// Snapshots may also be queried for prospective keys (for example, pending edit replay).
+/// Only dispatching an actual event gives registered handlers a writable child list.
+pub(crate) fn route_window_key(
+    window: WindowAccess<'_>,
+    mut layout: dispatch::LayoutAccess<'_>,
+    path: &KeyPath,
+    surface_handler: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
+    facts: &[KeyNode],
+    key: RouteKey,
+    edits: &EditBindings,
+    matching: &[KeyLevel],
+) -> Routed {
+    let mut routing = handlers::Routing::new(facts.first(), path.levels(), key, edits, matching);
     let mut overlay = facts.first().filter(|n| !matches!(n, KeyNode::Scope(_)));
     let mut handle = |cx: &mut NodeCx<'_>| {
         if let Some(node) = overlay.take()
@@ -83,14 +90,14 @@ pub(crate) fn route_window_key(
     let outcome = match window {
         WindowAccess::Query(state) => dispatch::walk(
             path,
-            engine,
+            &mut layout,
             state.window_key.get(),
             dispatch::Access::Read(&state.popups),
             &mut dispatch::Effects::default(),
             links::LINKS,
             &mut handle,
         ),
-        WindowAccess::Event(state) => dispatch::dispatch(path, state, engine, &mut handle),
+        WindowAccess::Event(state) => dispatch::dispatch(path, state, layout, &mut handle),
     };
     if outcome == dispatch::Outcome::Gone {
         routing.result.receiver = crate::adapters::ui::input::key_route::KeyReceiver::Drop;

@@ -21,27 +21,34 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     let links = [test_link(KeyLevel::Window, &pick)];
     let mut entries = 0;
     let mut first_child = None;
-    let outcome = dispatch_with_links(&branch, &mut state, &engine, &links, |cx| {
-        if cx.here() == Some(key) {
-            entries += 1;
-            if let Some(child) = first_child {
-                assert!(
-                    cx.reach_own_popup(child).is_none(),
-                    "prior close settled before the linked event"
-                );
-            } else {
-                let request =
-                    OpenRequest::new(COMMAND_PALETTE_POPUP_ID, PopupScope::Surface(sid)).focused();
-                let child = cx.open_own(&request, true).expect("own popup");
-                let target = cx
-                    .reach_own_popup(child)
-                    .expect("new child is visible immediately");
-                cx.close(target, PopupCloseReason::Escape);
-                first_child = Some(child);
+    let outcome = dispatch_with_links(
+        &branch,
+        &mut state,
+        LayoutAccess::Read(&engine),
+        &links,
+        |cx| {
+            if cx.here() == Some(key) {
+                entries += 1;
+                if let Some(child) = first_child {
+                    assert!(
+                        cx.reach_own_popup(child).is_none(),
+                        "prior close settled before the linked event"
+                    );
+                } else {
+                    let request =
+                        OpenRequest::new(COMMAND_PALETTE_POPUP_ID, PopupScope::Surface(sid))
+                            .focused();
+                    let child = cx.open_own(&request, true).expect("own popup");
+                    let target = cx
+                        .reach_own_popup(child)
+                        .expect("new child is visible immediately");
+                    cx.close(target, PopupCloseReason::Escape);
+                    first_child = Some(child);
+                }
             }
-        }
-        Flow::Pass
-    });
+            Flow::Pass
+        },
+    );
     assert_eq!(outcome, Outcome::Finished(Flow::Pass));
     assert_eq!(entries, 2);
     assert!(

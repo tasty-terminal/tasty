@@ -30,13 +30,14 @@ pub(crate) struct Reach<'cx> {
 
 /// The bound input endpoint. It is constructed from the re-entered position, never from an
 /// id supplied by a handler.
-pub(crate) struct NodePorts {
+pub(crate) struct NodePorts<'a> {
+    object: Option<&'a mut dyn tasty_model::Surface>,
     surface: Option<u32>,
     popup: Option<PopupNode>,
 }
 
-impl NodePorts {
-    fn bind(position: &Position) -> Self {
+impl<'a> NodePorts<'a> {
+    fn bind(position: &Position, object: Option<&'a mut dyn tasty_model::Surface>) -> Self {
         let surface = match position {
             Position::Layout(id, _, domain) if id.kind() == tasty_core::NodeKind::Surface => {
                 *domain
@@ -44,6 +45,7 @@ impl NodePorts {
             _ => None,
         };
         Self {
+            object,
             surface,
             popup: position.popup(),
         }
@@ -130,7 +132,7 @@ fn live_popup(popups: &PopupManager, target: Target) -> Option<PopupNode> {
 
 pub(crate) struct NodeCx<'cx> {
     position: &'cx Position,
-    ports: NodePorts,
+    ports: NodePorts<'cx>,
     popups: Access<'cx>,
     effects: &'cx mut Effects,
 }
@@ -142,8 +144,20 @@ impl<'cx> NodeCx<'cx> {
     pub(crate) fn level(&self) -> Option<KeyLevel> {
         self.position.level()
     }
-    pub(crate) fn ports(&self) -> &NodePorts {
+    pub(crate) fn ports(&self) -> &NodePorts<'_> {
         &self.ports
+    }
+
+    pub(super) fn invoke_surface(
+        &mut self,
+        handle: super::SurfaceKeyHandler,
+        event: &super::handlers::KeyEvent<'_>,
+        takes: bool,
+    ) -> Option<Flow> {
+        let object = self.ports.object.take()?;
+        let flow = handle(object, self, event, takes);
+        self.ports.object = Some(object);
+        Some(flow)
     }
 
     pub(crate) fn reach_self(&self) -> Option<Reach<'cx>> {
@@ -210,9 +224,22 @@ pub(crate) enum Outcome {
     Gone,
 }
 
+pub(crate) enum LayoutAccess<'a> {
+    Read(&'a CoreState),
+    Event(&'a mut CoreState),
+}
+
+impl LayoutAccess<'_> {
+    fn core(&self) -> &CoreState {
+        match self {
+            Self::Read(core) => core,
+            Self::Event(core) => core,
+        }
+    }
+}
 pub(super) fn walk(
     path: &KeyPath,
-    core: &CoreState,
+    layout: &mut LayoutAccess<'_>,
     window: NodeKey,
     mut access: Access<'_>,
     effects: &mut Effects,
@@ -220,16 +247,25 @@ pub(super) fn walk(
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
     for position in &path.positions {
-        if !position.is_live(core, access.get(), window) {
-            return Outcome::Gone;
-        }
+        let mut current = match (&mut *layout, position) {
+            (LayoutAccess::Event(core), Position::Layout(id, address, _)) => {
+                let Some(node) = core.node_mut(address, id.key()) else {
+                    return Outcome::Gone;
+                };
+                Some(node)
+            }
+            _ if position.is_live(layout.core(), access.get(), window) => None,
+            _ => return Outcome::Gone,
+        };
+        let object = current.as_mut().and_then(|node| node.surface_object_mut());
+
         let popups = match &mut access {
             Access::Read(p) => Access::Read(p),
             Access::Write(p) => Access::Write(p),
         };
         let mut cx = NodeCx {
             position,
-            ports: NodePorts::bind(position),
+            ports: NodePorts::bind(position, object),
             popups,
             effects,
         };
@@ -246,23 +282,23 @@ pub(super) fn walk(
 pub(crate) fn dispatch(
     path: &KeyPath,
     state: &mut MainViewState,
-    core: &CoreState,
+    layout: LayoutAccess<'_>,
     visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
-    dispatch_with_links(path, state, core, super::links::LINKS, visit)
+    dispatch_with_links(path, state, layout, super::links::LINKS, visit)
 }
 
 pub(super) fn dispatch_with_links(
     path: &KeyPath,
     state: &mut MainViewState,
-    core: &CoreState,
+    mut layout: LayoutAccess<'_>,
     table: &[super::links::Link<'_>],
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
     let mut effects = Effects::default();
     let result = walk(
         path,
-        core,
+        &mut layout,
         state.window_key.get(),
         Access::Write(&mut state.popups),
         &mut effects,
@@ -272,11 +308,11 @@ pub(super) fn dispatch_with_links(
     let links = std::mem::take(&mut effects.linked);
     effects.apply(state);
     for link in links {
-        if let Some(next) = KeyPath::from_layout(state, core, link.key()) {
+        if let Some(next) = KeyPath::from_layout(state, layout.core(), link.key()) {
             let mut effects = Effects::default();
             let _flow = walk(
                 &next,
-                core,
+                &mut layout,
                 state.window_key.get(),
                 Access::Write(&mut state.popups),
                 &mut effects,
@@ -302,7 +338,7 @@ pub(crate) fn at_popup<R>(
     let mut effects = Effects::default();
     let result = visit(&mut NodeCx {
         position: &position,
-        ports: NodePorts::bind(&position),
+        ports: NodePorts::bind(&position, None),
         popups: Access::Write(&mut state.popups),
         effects: &mut effects,
     });

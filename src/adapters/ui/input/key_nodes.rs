@@ -14,7 +14,10 @@ use super::key_route::{
 };
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
-use crate::input::tree::{KeyPath, WindowAccess, route_window_key};
+use crate::input::tree::dispatch::LayoutAccess;
+use crate::input::tree::{
+    KeyPath, SurfaceKeyHandler, WindowAccess, route_window_key, surface_handler,
+};
 use crate::runtime::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
 use crate::state::MainViewState;
@@ -64,75 +67,109 @@ pub(crate) fn settle_key(
     replay_edit: bool,
     egui_surface: bool,
 ) -> SettledKey {
-    settle_window_key(
-        WindowAccess::Query(state),
-        engine,
-        value,
-        replay_edit,
-        egui_surface,
-    )
+    PreparedKey::capture(state, engine, value, replay_edit, egui_surface)
+        .resolve(WindowAccess::Query(state), LayoutAccess::Read(engine))
 }
 
-pub(crate) fn settle_window_key(
-    window: WindowAccess<'_>,
-    engine: &EngineRead<'_>,
-    value: &KeyEventValue<'_>,
-    replay_edit: bool,
-    egui_surface: bool,
-) -> SettledKey {
-    let state = window.state();
-    let start = super::key_path::key_start_node(state, engine);
-    let branch = KeyPath::capture(state, engine, start);
-    let levels = (start != FocusNode::SettingsRequest).then(|| branch.levels());
-    let settled = |decision, gate_open, host, popup_owner| SettledKey {
-        decision,
-        plugin: PluginKeyStep {
-            gate_open,
-            popup_owner,
-            levels,
-            host,
-        },
-    };
-    if settings_latch_ends(state, engine, value) {
-        return settled(settings_latch_decision(), false, Default::default(), None);
+pub(crate) enum PreparedKey {
+    Settled(SettledKey),
+    Branch(KeyHandlers),
+}
+
+pub(crate) struct KeyHandlers {
+    path: KeyPath,
+    nodes: Vec<KeyNode>,
+    key: RouteKey,
+    edits: EditBindings,
+    matching: Vec<KeyLevel>,
+    surface: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
+}
+
+impl PreparedKey {
+    pub(crate) fn capture(
+        state: &MainViewState,
+        engine: &EngineRead<'_>,
+        value: &KeyEventValue<'_>,
+        replay_edit: bool,
+        egui_surface: bool,
+    ) -> Self {
+        let start = super::key_path::key_start_node(state, engine);
+        if settings_latch_ends(state, engine, value) {
+            return Self::Settled(SettledKey {
+                decision: settings_latch_decision(),
+                plugin: PluginKeyStep::default(),
+            });
+        }
+        let path = KeyPath::capture(state, engine, start);
+        let Some((key, nodes, lookup)) =
+            window_path_key(state, engine, value, replay_edit, egui_surface, &path)
+        else {
+            return Self::Settled(SettledKey {
+                decision: KeyDecision::Current,
+                plugin: PluginKeyStep {
+                    gate_open: !state.window_keys_to_overlay(),
+                    levels: (start != FocusNode::SettingsRequest).then(|| path.levels()),
+                    ..Default::default()
+                },
+            });
+        };
+        let edits =
+            EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
+        let matching = window_matches(state, engine, &lookup, value.mods);
+        let surface = surface_handler(&path, engine);
+        Self::Branch(KeyHandlers {
+            path,
+            nodes,
+            key,
+            edits,
+            matching,
+            surface,
+        })
     }
-    let Some((key, path, lookup)) =
-        window_path_key(state, engine, value, replay_edit, egui_surface, &branch)
-    else {
-        return settled(
-            KeyDecision::Current,
-            !state.window_keys_to_overlay(),
-            Default::default(),
-            None,
-        );
-    };
-    let edits = EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
-    let (decision, host) = route_decision(
-        window, engine, &branch, key, &path, &lookup, value.mods, &edits,
-    );
-    let gate_open = if key.bare_escape() {
-        matches!(
-            decision,
-            KeyDecision::Path(Routed {
-                receiver: KeyReceiver::Shortcut { .. }
-                    | KeyReceiver::Surface(_)
-                    | KeyReceiver::Drop,
-                ..
-            })
-        )
-    } else {
-        !start_node_ends_key(&path, key, &edits)
-    };
-    let popup_owner = match path.first() {
-        Some(KeyNode::Popup(PopupKeyNode {
-            node: PopupNode::Plugin(id),
-            ..
-        })) => Some(*id),
-        _ => None,
-    };
-    settled(decision, gate_open, host, popup_owner)
-}
 
+    pub(crate) fn resolve(self, window: WindowAccess<'_>, layout: LayoutAccess<'_>) -> SettledKey {
+        let Self::Branch(plan) = self else {
+            let Self::Settled(settled) = self else {
+                unreachable!()
+            };
+            return settled;
+        };
+        let routed = route_window_key(
+            window,
+            layout,
+            &plan.path,
+            plan.surface,
+            &plan.nodes,
+            plan.key,
+            &plan.edits,
+            &plan.matching,
+        );
+        let gate_open = if plan.key.bare_escape() {
+            matches!(
+                routed.receiver,
+                KeyReceiver::Shortcut { .. } | KeyReceiver::Surface(_) | KeyReceiver::Drop
+            )
+        } else {
+            !start_node_ends_key(&plan.nodes, plan.key, &plan.edits)
+        };
+        let popup_owner = match plan.nodes.first() {
+            Some(KeyNode::Popup(PopupKeyNode {
+                node: PopupNode::Plugin(id),
+                ..
+            })) => Some(*id),
+            _ => None,
+        };
+        SettledKey {
+            decision: KeyDecision::Path(routed),
+            plugin: PluginKeyStep {
+                gate_open,
+                popup_owner,
+                levels: Some(plan.path.levels()),
+                host: super::key_level::PathLevels::from_levels(plan.matching),
+            },
+        }
+    }
+}
 /// 메인 창 키 사건 하나의 단계 4([`settle_key`]의 수신자). 제품은 [`settle_key`] 하나를 쓰고, 시험이 수신자만 읽는다.
 #[cfg(test)]
 pub(crate) fn window_key_decision(
@@ -222,43 +259,31 @@ pub(crate) fn bare_escape_decision(
         &branch,
     );
     let edits = EditBindings::from_settings(&engine.settings.keybindings);
-    route_decision(
+    let matching = window_matches(state, engine, &lookup, mods);
+    KeyDecision::Path(route_window_key(
         WindowAccess::Query(state),
-        engine,
+        LayoutAccess::Read(engine),
         &branch,
-        key,
+        surface_handler(&branch, engine),
         &path,
-        &lookup,
-        mods,
+        key,
         &edits,
-    )
-    .0
+        &matching,
+    ))
 }
 
-/// 경로 키 하나와 그 노드 목록의 수신자.
-fn route_decision(
-    window: WindowAccess<'_>,
+fn window_matches(
+    state: &MainViewState,
     engine: &EngineRead<'_>,
-    branch: &KeyPath,
-    key: RouteKey,
-    path: &[KeyNode],
     lookup: &Key,
     mods: ModifiersState,
-    edits: &EditBindings,
-) -> (KeyDecision, super::key_level::PathLevels) {
-    let kb = &engine.settings.keybindings;
-    let matching = matching_levels(
-        kb,
-        explorer_key_use(window.state(), engine, lookup, mods),
+) -> Vec<KeyLevel> {
+    matching_levels(
+        &engine.settings.keybindings,
+        explorer_key_use(state, engine, lookup, mods),
         engine.settings.general.workspace_categories_enabled,
         lookup,
         mods,
-    );
-    (
-        KeyDecision::Path(route_window_key(
-            window, engine, branch, path, key, edits, &matching,
-        )),
-        super::key_level::PathLevels::from_levels(matching),
     )
 }
 
@@ -305,8 +330,9 @@ pub(crate) fn edit_key_surface(state: &MainViewState, engine: &EngineRead<'_>) -
     let edits = EditBindings::from_settings(&engine.settings.keybindings).with_judged(true);
     match route_window_key(
         WindowAccess::Query(state),
-        engine,
+        LayoutAccess::Read(engine),
         &branch,
+        surface_handler(&branch, engine),
         &path,
         key,
         &edits,

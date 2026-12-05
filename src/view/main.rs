@@ -568,48 +568,46 @@ impl MainView {
     /// 부른다(App 이 정했으면 `key_settled`). 창 view 의 단계는 그 결과(포커스 노드·끊긴 몫·`key_decision`)를 읽고,
     /// App plugin 단계는 같은 자리에서 정한 값(`key_plugin_step`)을 읽는다.
     pub(crate) fn settle_key_event(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) {
-        self.normalize_focus_on_key(engine, event);
-        self.cut_input_segment(engine, event);
-        self.decide_key_receiver(engine, event);
+        let plan = self.prepare_key_event(engine, event);
+        let result = plan.resolve(
+            crate::input::tree::WindowAccess::Event(&mut self.state),
+            crate::input::tree::dispatch::LayoutAccess::Read(engine),
+        );
+        self.store_key_event(result);
     }
 
-    /// 키는 창의 포커스 노드에서 시작한다. 판정마다 같은 값을 읽도록 키 사건을 처음 받을 때 정규화한다.
-    fn normalize_focus_on_key(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) {
+    pub(crate) fn prepare_key_event(
+        &mut self,
+        engine: &EngineRead<'_>,
+        event: &WindowEvent,
+    ) -> crate::adapters::ui::input::key_nodes::PreparedKey {
         if matches!(
             event,
             WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)
         ) {
             self.state.normalize_focus(engine);
         }
-    }
-
-    /// 단계 4: 키 사건의 수신자를 포커스 노드에서 정한다. 경로 키가 아니면(지금 경로로 남는 사건) `Current` 다.
-    /// 재생하는 원래 키는 보류 때 붙은 편집 표시로 편집 바인딩 키를 가른다(표시는 단계 6 이 소비한다).
-    fn decide_key_receiver(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) {
+        self.cut_input_segment(engine, event);
         self.escape_fed = false;
         self.state.key_event_dragging = crate::shortcuts::egui_dragging(&self.base.gpu.egui_ctx);
-        let settled = match event {
-            WindowEvent::KeyboardInput { event: key, .. } => {
-                let egui_surface =
-                    crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(
-                        &self.state,
-                        engine,
-                    );
-                crate::adapters::ui::input::key_nodes::settle_window_key(
-                    crate::input::tree::WindowAccess::Event(&mut self.state),
-                    engine,
-                    &crate::adapters::ui::input::key_class::KeyEventValue {
-                        logical: &key.logical_key,
-                        physical: key.physical_key,
-                        pressed: key.state == winit::event::ElementState::Pressed,
-                        mods: self.base.state.modifiers,
-                    },
-                    self.edit_replay.is_some(),
-                    egui_surface,
-                )
-            }
-            _ => Default::default(),
+        let WindowEvent::KeyboardInput { event: key, .. } = event else {
+            return crate::adapters::ui::input::key_nodes::PreparedKey::Settled(Default::default());
         };
+        let egui =
+            crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(&self.state, engine);
+        crate::adapters::ui::input::key_nodes::PreparedKey::capture(
+            &self.state,
+            engine,
+            &self.key_value(key),
+            self.edit_replay.is_some(),
+            egui,
+        )
+    }
+
+    pub(crate) fn store_key_event(
+        &mut self,
+        settled: crate::adapters::ui::input::key_nodes::SettledKey,
+    ) {
         self.key_decision = settled.decision;
         self.key_plugin_step = settled.plugin;
     }

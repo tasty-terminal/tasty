@@ -14,14 +14,25 @@ pub(crate) struct KeyEvent<'a> {
     matching: &'a [KeyLevel],
 }
 
-pub(crate) type SurfaceKeyHandler = fn(&mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
+pub(crate) type SurfaceKeyHandler =
+    fn(&mut dyn tasty_model::Surface, &mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
 
 /// Registered surface handlers receive only the endpoint bound to this visit.
-pub(crate) fn yielding_surface(_: &mut NodeCx<'_>, _: &KeyEvent<'_>, _: bool) -> Flow {
+pub(crate) fn yielding_surface(
+    _: &mut dyn tasty_model::Surface,
+    _: &mut NodeCx<'_>,
+    _: &KeyEvent<'_>,
+    _: bool,
+) -> Flow {
     Flow::Pass
 }
 
-pub(crate) fn egui_surface(cx: &mut NodeCx<'_>, _: &KeyEvent<'_>, takes: bool) -> Flow {
+pub(crate) fn egui_surface(
+    _: &mut dyn tasty_model::Surface,
+    cx: &mut NodeCx<'_>,
+    _: &KeyEvent<'_>,
+    takes: bool,
+) -> Flow {
     if takes && cx.ports().surface().is_some() && !EGUI_SURFACE_YIELDS_TO_ANCESTOR_BINDINGS {
         Flow::Handled
     } else {
@@ -108,13 +119,16 @@ impl<'a> Routing<'a> {
                     match scope.content {
                         ScopeContent::Window => return self.receive(KeyReceiver::Window),
                         ScopeContent::Egui { sid, takes } => {
-                            let accepted = match cx {
-                                Some(cx) => {
-                                    surface_handler.unwrap_or(egui_surface)(cx, &self.event, takes)
-                                        == Flow::Handled
-                                }
-                                None => takes && !EGUI_SURFACE_YIELDS_TO_ANCESTOR_BINDINGS,
-                            };
+                            let accepted = cx
+                                .and_then(|cx| {
+                                    surface_handler.and_then(|handle| {
+                                        cx.invoke_surface(handle, &self.event, takes)
+                                    })
+                                })
+                                .map_or(
+                                    takes && !EGUI_SURFACE_YIELDS_TO_ANCESTOR_BINDINGS,
+                                    |flow| flow == Flow::Handled,
+                                );
                             if accepted {
                                 return self.receive(KeyReceiver::EguiSurface(sid));
                             }
@@ -124,7 +138,8 @@ impl<'a> Routing<'a> {
                         }
                         ScopeContent::Yielding(sid) => {
                             if let (Some(cx), Some(handler)) = (cx, surface_handler)
-                                && handler(cx, &self.event, false) == Flow::Handled
+                                && cx.invoke_surface(handler, &self.event, false)
+                                    == Some(Flow::Handled)
                             {
                                 return self.receive(KeyReceiver::Surface(sid));
                             }

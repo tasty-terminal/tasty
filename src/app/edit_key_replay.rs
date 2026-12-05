@@ -153,7 +153,12 @@ impl App {
         let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
             return false;
         };
-        main.settle_key_event(&engine.read(), event);
+        let plan = main.prepare_key_event(&engine.read(), event);
+        let result = plan.resolve(
+            crate::input::tree::WindowAccess::Event(&mut main.state),
+            crate::input::tree::dispatch::LayoutAccess::Event(engine.core),
+        );
+        main.store_key_event(result);
         true
     }
 
