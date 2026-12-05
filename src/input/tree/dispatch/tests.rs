@@ -140,7 +140,9 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
         mods: ModifiersState::CONTROL,
         pressed: true,
     };
-    let plan = PreparedKey::capture(&state, &session.read(), &press, false, false);
+    let plan = PreparedKey::capture(&state, &session.read(), &press, false, false, |_, _| {
+        Default::default()
+    });
     let _settled = plan.resolve(
         WindowAccess::Event(&mut state),
         LayoutAccess::Event(&mut session.core_state),
