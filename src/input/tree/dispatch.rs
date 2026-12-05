@@ -114,6 +114,7 @@ impl Effects {
                 continue;
             };
             match node {
+                // intent-exempt: 이 입력 사건에서 닫힌 자식을 뒤따르는 포커스 효과와 연결 사건이 즉시 보아야 한다.
                 PopupNode::Host(id) => state.popups.close_instance(id, reason),
                 PopupNode::Plugin(id) => state.plugin_popup_closes.push((id, reason)),
             }
