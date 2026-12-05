@@ -26,6 +26,9 @@ use tasty_ui_widgets::CollapsedPlacement;
 
 mod cover_layers;
 mod plugin_keys;
+mod prepared;
+
+pub(crate) use prepared::{PreparedPopups, prepare_plugin_popups};
 
 pub(crate) use cover_layers::window_cover;
 
@@ -35,104 +38,6 @@ use plugin_keys::{KeyRoutes, pass_keys, send_undrawn_releases};
 fn default_popup_size() -> Vec2 {
     let s = tasty_plugin_manifest::DEFAULT_POPUP_SIZE;
     Vec2::new(s.width.value(), s.height.value())
-}
-
-pub(crate) struct PreparedPopups {
-    placed: Vec<(MeshSnap, Rect)>,
-    live_plugins: std::collections::BTreeMap<u64, (String, tasty_model::NodeKey)>,
-    pointer: Option<Pos2>,
-    scrims: (Vec<Rect>, Vec<bool>),
-}
-
-/// Publish the same boxes and covers to the host before it handles this pass's input.
-pub(crate) fn prepare_plugin_popups(
-    ctx: &Context,
-    state: &mut RequestContext,
-    manager: Option<PluginDisplay<'_>>,
-    layout: Option<&LayoutContext>,
-) -> PreparedPopups {
-    let snaps = manager
-        .map(|m| mesh_snapshots(m.local_popups(&state.popups)))
-        .unwrap_or_default();
-    let live_plugins = snaps
-        .iter()
-        .filter_map(|s| {
-            Some((
-                s.instance_id,
-                (
-                    s.plugin_id.clone(),
-                    state.popups.plugin_node_key(s.instance_id)?,
-                ),
-            ))
-        })
-        .collect();
-    let pointer = crate::adapters::ui::popup::route::RoutedPress::egui_press(ctx)
-        .map(|(pos, _)| state.press_snapshot.map_or(pos, |s| s.pos))
-        .or_else(|| ctx.input(|i| i.pointer.hover_pos()));
-    let placed = place_visible(
-        snaps,
-        layout,
-        ctx.screen_rect(),
-        pointer,
-        |id| state.popups.plugin_is_expanded(id),
-        display::collapsed_frames(ctx),
-    );
-    let scrims = scrim_plan(&placed, layout, ctx.screen_rect());
-    let prepared = PreparedPopups {
-        placed,
-        live_plugins,
-        pointer,
-        scrims,
-    };
-    prepared.publish(state);
-    prepared
-}
-
-impl PreparedPopups {
-    fn publish(&self, state: &mut RequestContext) {
-        state.plugin_popup_hittest.clear();
-        state.plugin_popup_covers.clear();
-        for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
-            let owner = self
-                .live_plugins
-                .get(&snap.instance_id)
-                .map(|(_, key)| (popup::focus::PopupNode::Plugin(snap.instance_id), *key));
-            state.plugin_popup_hittest.push(Occluder {
-                owner,
-                rect: *rect,
-                z_seq: snap.z_seq,
-            });
-            if snap.covers() {
-                state.plugin_popup_covers.push(Occluder {
-                    owner,
-                    rect: *cover,
-                    z_seq: snap.z_seq,
-                });
-            }
-        }
-        state.popups.set_plugin_displays(
-            self.placed
-                .iter()
-                .map(|(s, _)| (s.instance_id, s.display.parent_display())),
-        );
-    }
-
-    fn remove_closed(
-        &mut self,
-        state: &mut RequestContext,
-        layout: Option<&LayoutContext>,
-        screen: Rect,
-    ) {
-        self.live_plugins
-            .retain(|id, (_, key)| state.popups.plugin_node_key(*id) == Some(*key));
-        let count = self.placed.len();
-        self.placed
-            .retain(|(snap, _)| self.live_plugins.contains_key(&snap.instance_id));
-        if self.placed.len() != count {
-            self.scrims = scrim_plan(&self.placed, layout, screen);
-            self.publish(state);
-        }
-    }
 }
 
 #[cfg(test)]
