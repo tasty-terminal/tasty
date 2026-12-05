@@ -54,11 +54,14 @@ pub struct CallerStub {
 impl CallerStub {
     /// 지금까지 받은 요청을 꺼내 (메서드 이름, params) 로 돌려준다. 회신은 `ipc.result` 다.
     pub fn drain_requests(&self) -> Vec<(String, serde_json::Value)> {
-        let mut out = Vec::new();
-        while let Ok(req) = self.tap.try_recv() {
-            out.push((req.method, req.params));
-        }
-        out
+        std::iter::from_fn(|| self.next_request())
+            .map(|req| (req.method, req.params))
+            .collect()
+    }
+
+    /// 원래 wire 요청 한 건. 포화로 누락된 요청 수까지 검사할 때 쓴다.
+    pub fn next_request(&self) -> Option<tasty_plugin_protocol::PluginRequest> {
+        self.tap.try_recv().ok()
     }
 
     pub fn plugin_id(&self) -> &str {

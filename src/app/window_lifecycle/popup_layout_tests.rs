@@ -238,3 +238,6 @@ fn a_removed_row_defers_its_picker_to_the_orphan_pass_and_cancels_a_surviving_pi
 
 #[path = "popup_shutdown_tests.rs"]
 mod shutdown;
+
+#[path = "popup_queue_tests.rs"]
+mod queue;
