@@ -141,8 +141,6 @@ fn state(mgr: &PopupManager, iid: PopupInstanceId) -> Option<(bool, egui::Pos2, 
         .map(|p| (mgr.is_instance_focused(iid), p.pos, p.z_seq))
 }
 
-/// Given R의 덮는·바깥 클릭 닫기 팝업이 포커스를 가졌을 때, When L을 누르면, Then 열림·위치·순번은 그대로이고
-/// 포커스만 잃는다(범위 밖 누름은 그 팝업을 닫지 않고, 포커스 위치는 누른 L 이다).
 #[test]
 fn a_press_inside_a_surface_popup_also_dismisses_an_exposed_window_popup() {
     let mut mgr = manager(false, true);
@@ -181,6 +179,8 @@ fn a_press_inside_a_surface_popup_also_dismisses_an_exposed_window_popup() {
     assert_eq!(closed, [(window, PopupCloseReason::OutsideClick)]);
 }
 
+/// Given R의 덮는·바깥 클릭 닫기 팝업이 포커스를 가졌을 때, When L을 누르면, Then 열림·위치·순번은 그대로이고
+/// 포커스만 잃는다(범위 밖 누름은 그 팝업을 닫지 않고, 포커스 위치는 누른 L 이다).
 #[test]
 fn a_press_outside_the_scope_keeps_the_popup_open_and_takes_its_focus() {
     let mut mgr = manager(true, true);
