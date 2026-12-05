@@ -4,7 +4,7 @@
 //!
 //! - 대상 레이어(`OverlayFrame::targets`)의 shape 를 `end_pass` 전에 복제한다. 메인 surface 에는 원래대로
 //!   모두 그리므로 화면 캡처 결과는 바뀌지 않는다.
-//! - host·plugin 팝업 그룹 순서는 메인 pass 와 같은 `host_popup_should_render_on_top` 결정을 쓴다.
+//! - 메인 창에서 정한 레이어 순서를 따른다. 플러그인 본문도 셸의 그리기 목록에 포함된다.
 //! - 각 shape 와 plugin mesh 의 clip 을 드러낼 WebView 영역과 교차해 오버레이 창은 페이지 위만 칠한다.
 //!   페이지 밖의 scrim·그림자·mesh 는 메인 surface 에만 있어 두 번 합성되지 않는다.
 //! - present 한 그림의 모드·페이지를 남긴다. WebView 동기화는 그것이 맞을 때만 페이지를 드러낸다.
@@ -13,8 +13,7 @@ use egui::epaint::ClippedShape;
 
 use crate::state::webview_overlay::{OverlayTarget, TargetKind};
 
-/// 대상 레이어를 그릴 순서로 정렬한다. egui 레이어 순서(뒤→앞)를 따르되 host 팝업과 plugin 팝업은
-/// 그룹 단위로 `host_on_top` 에 맞춘다. 드롭다운은 언제나 맨 위다(egui 팝업은 부모보다 앞).
+/// Follow the settled layer order, with open dropdowns above popup shells.
 pub(super) fn ordered_layers(
     targets: &[OverlayTarget],
     egui_order: &[egui::LayerId],
@@ -233,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn the_group_rule_orders_host_and_plugin_popups() {
+    fn layer_order_controls_host_and_plugin_popups_below_dropdowns() {
         let host = fg("host");
         let plugin = fg("plugin");
         let drop = fg("drop");

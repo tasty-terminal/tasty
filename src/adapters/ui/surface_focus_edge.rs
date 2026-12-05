@@ -90,8 +90,7 @@ pub(crate) struct ComposedPopup {
     pub(crate) clips: Vec<egui::Rect>,
 }
 
-/// 띠를 칠한다. plugin 팝업을 그린 뒤 부른다. host 팝업이 plugin 팝업 위일 때는 plugin 본문이 egui보다
-/// 먼저 합성되므로, 이번 프레임에 실제로 합성될 본문이 칠하는 영역을 띠 행에서 뺀다.
+/// 합성할 본문의 실제 clip 영역을 제외한 잎의 포커스 띠를 그린다.
 pub(crate) fn paint(
     ctx: &egui::Context,
     state: &MainViewState,
@@ -234,8 +233,6 @@ mod tests {
         assert_eq!(pieces, vec![r(0.0, 0.0, 100.0, 1.0)]);
     }
 
-    /// host 팝업이 plugin 팝업 위면 먼저 합성된 본문 자리를 띠 행에서 비운다. 아래면 본문이 띠 뒤에
-    /// 합성되어 덮으므로 행을 그대로 칠한다.
     #[test]
     fn the_row_excludes_prepared_popup_bodies() {
         let row = r(0.0, 0.0, 100.0, 2.0);

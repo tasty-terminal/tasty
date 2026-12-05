@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- 호스트와 플러그인 팝업이 번갈아 겹쳐도 보이는 순서대로 클릭할 수 있다. WebView 위에서도 플러그인 본문이 자기 팝업과 같은 높이에 그려진다.
 - 터미널에서 IME 조합 중 단축키로 다른 터미널 페인에 포커스를 옮기면 조합한 글자가 원래 터미널에 한 번만 입력된다.
 
 - **헤드리스의 플러그인 호출과 GUI에서 `workspace` 문자열을 함께 보낸 요청도 닫혔거나 없는 surface의 `surface.meta.set`·`get`·`unset`·`list`를 다른 경로와 같은 `-32602`(`no live surface <id> (named by '<메서드>')`)로 거절한다.** 전에는 이 두 경로에서 `set`이 `Surface <id> not found`를 냈고, `unset`은 성공했으며, `get`·`list`는 그 surface에 남은 값(없으면 `null`·빈 맵)을 돌려줬다. GUI에서 창이 닫혀 보관된(parked) 세션의 열린 surface는 `workspace`를 함께 보내도 그 surface에서 처리된다(전에는 `set`이 `Surface <id> not found`로 실패했다).

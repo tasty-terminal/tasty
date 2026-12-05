@@ -736,8 +736,8 @@ surface 뿐 아니라 **plugin popup 콘텐츠도 egui-mesh 로 자가 렌더**�
 [plugin] EguiMeshPopup::paint(&ctx.host, &ctx.params, |ctx| { ... })
           │  SDK 헬퍼가 surface 와 동일한 코덱/버퍼 로직 공유(EguiMeshCore)
           ▼  PluginEvent::PopupPaintFrame { instance_id, buffer_id, generation }
-[host]  popup_mesh_frames[instance_id] 갱신 → render_egui_mesh_popups 가 instance_id 로
-          lookup → decode → 전용 egui_wgpu::Renderer 로 content_rect 에 합성
+[host]  popup_mesh_frames[instance_id] 갱신 → prepare_mesh_popups 에서 instance_id로 조회·디코드
+          → render_popup_body 가 셸 위치에서 전용 Renderer로 content_rect에 합성
 ```
 
 ### 입력 게이트 — 키·텍스트·IME·편집은 최상단 popup 만 받는다
@@ -797,7 +797,7 @@ plugin `api_version` 이 호스트와 일치할 때만 열린다(`open_popup_ins
 | plugin SDK 헬퍼 | `crates/tasty-plugin-sdk/src/egui_surface.rs` (`EguiMeshPopup`) |
 | host 라우팅 (popup_mesh_frames / set_context 송신) | `crates/tasty-host-plugin/src/manager/{pump,events,buffer,popup}.rs` |
 | host 셸 + 입력 forward + 영역 수집 + IME 커서 영역 캐시 | `src/plugin_bridge/popup_render.rs` |
-| host 합성 (decode + 전용 Renderer) | `src/gfx/gpu/egui_mesh_prepare.rs` (`render_egui_mesh_popups`) |
+| host 합성 (decode + 전용 Renderer) | `src/gfx/gpu/egui_mesh_prepare.rs` (`prepare_mesh_popups`, `render_popup_body`) |
 | 소비자 | [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 git-viewer·clipboard-viewer·markdown |
 
 ### plugin 작성

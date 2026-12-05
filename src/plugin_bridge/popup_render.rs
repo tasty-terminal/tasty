@@ -755,9 +755,7 @@ fn mesh_snapshots<'manager, 'view>(
             }),
         }
     }
-    // HashMap 순회에 의존하지 않도록 콘텐츠 합성 순서를 z_seq로 정렬한다.
-    // 직접 그리는 셸 레이어의 순서는 이 정렬만으로 정해지지 않는다.
-    // gfx/gpu/egui_bridge.rs의 enforce_host_plugin_popup_z_order를 함께 사용한다.
+    // Snapshot iteration order must remain stable for scrim selection.
     mesh_snaps.sort_by_key(|s| s.z_seq);
     mesh_snaps
 }
