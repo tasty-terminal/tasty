@@ -4172,3 +4172,48 @@ mod ipc_first_line {
         );
     }
 }
+
+/// Requires a private X11 display and IBus session with the two-set Hangul engine in Korean mode.
+#[cfg(all(target_os = "linux", feature = "gui"))]
+#[test]
+#[ignore = "needs an isolated X11 display and the real IBus Hangul engine"]
+fn ibus_hangul_composes_text_in_the_focused_terminal() {
+    use std::process::Command;
+    let display = std::env::var("TASTY_E2E_DISPLAY").expect("isolated X11 display");
+    assert_eq!(Some(&display), std::env::var("DISPLAY").ok().as_ref());
+    let bus = Command::new("ibus")
+        .arg("engine")
+        .output()
+        .expect("ibus engine");
+    assert!(bus.status.success());
+    assert_eq!(String::from_utf8_lossy(&bus.stdout).trim(), "hangul");
+    let tasty = TastyInstance::spawn_with_env(&[]);
+    let sid = tasty.first_surface_id();
+    let window = tasty.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .expect("window");
+    let xkey = |args: &[&str]| {
+        assert!(
+            Command::new("xdotool")
+                .args(args)
+                .status()
+                .expect("xdotool")
+                .success()
+        );
+    };
+    xkey(&["windowfocus", "--sync", &window.to_string()]);
+    tasty.set_mark(sid);
+    xkey(&["key", "--delay", "100", "r", "k"]);
+    let composed = tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + Duration::from_secs(5),
+        Duration::from_millis(50),
+        |_| tasty.call("surface.ime_status", json!({}))["has_preedit"] == json!(true),
+    );
+    assert!(
+        composed,
+        "the native IME must start a preedit before committing"
+    );
+    xkey(&["key", "space"]);
+    let output = tasty.wait_for_output(sid, "가", Duration::from_secs(5));
+    assert_eq!(output.matches('가').count(), 1);
+}
