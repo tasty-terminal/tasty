@@ -52,6 +52,7 @@ pub(super) struct KeyTrace {
 #[derive(Debug, Clone, PartialEq)]
 enum Seen {
     Focused(bool),
+    Ime(winit::event::Ime),
     Key(KeyTrace),
 }
 
@@ -204,11 +205,44 @@ impl Rig {
                 .iter()
                 .filter_map(|s| match s {
                     Seen::Key(trace) => Some(trace.clone()),
-                    Seen::Focused(_) => None,
+                    Seen::Focused(_) | Seen::Ime(_) => None,
                 })
                 .skip(before)
                 .collect(),
         )
+    }
+
+    pub(super) fn ime_events(&self) -> Vec<&winit::event::Ime> {
+        self.seen
+            .iter()
+            .filter_map(|entry| match entry {
+                Seen::Ime(event) => Some(event),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub(super) fn focus_native(&self) {
+        assert!(self.x.focus_if_viewable(x11_window(&self.native)));
+    }
+
+    pub(super) fn type_into_ime(&self, key: &str) {
+        self.x.send(key, true);
+        self.x.send(key, false);
+    }
+
+    /// Wait for the physical key transition before changing focus in a test.
+    pub(super) fn key_edge(&mut self, name: &str, pressed: bool) {
+        let before = self.keys_seen();
+        self.x.send(name, pressed);
+        let deadline = Instant::now() + WAIT;
+        while self.keys_seen() == before {
+            assert!(
+                Instant::now() < deadline,
+                "missing {name} pressed={pressed}"
+            );
+            self.pump(false);
+        }
     }
 
     /// 지금까지의 효과를 꺼낸다(창 intent 대기열을 비운다).
@@ -239,6 +273,19 @@ impl Rig {
     /// 이 plugin 팝업 인스턴스가 지금까지 wire 로 받은 키(`popup.set_context` 의 `raw_input` 안 key 사건: 이름과 누름)를
     /// 꺼낸다. 다른 wire 요청도 함께 비운다.
     pub(super) fn popup_keys(&mut self, instance: u64) -> Vec<(String, bool)> {
+        self.popup_events(instance)
+            .into_iter()
+            .filter(|event| event["t"] == "key")
+            .map(|event| {
+                (
+                    event["key"].as_str().unwrap_or_default().to_string(),
+                    event["pressed"].as_bool().unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn popup_events(&mut self, instance: u64) -> Vec<serde_json::Value> {
         self.stub
             .drain_requests()
             .into_iter()
@@ -251,13 +298,6 @@ impl Rig {
                     .as_array()
                     .cloned()
                     .unwrap_or_default()
-            })
-            .filter(|event| event["t"] == "key")
-            .map(|event| {
-                (
-                    event["key"].as_str().unwrap_or_default().to_string(),
-                    event["pressed"].as_bool().unwrap_or_default(),
-                )
             })
             .collect()
     }
@@ -395,6 +435,10 @@ impl ApplicationHandler<crate::AppEvent> for Pump<'_> {
                 }
                 winit::keyboard::PhysicalKey::Unidentified(_) => None,
             },
+            WindowEvent::Ime(ime) => {
+                self.seen.push(Seen::Ime(ime.clone()));
+                None
+            }
             WindowEvent::Focused(focused) => {
                 self.seen.push(Seen::Focused(*focused));
                 None
@@ -452,6 +496,7 @@ fn restore_visible_window(app: &mut App, active: &ActiveEventLoop) -> (WindowId,
             )
             .expect("isolated X11 window"),
     );
+    window.set_ime_allowed(true);
     let id = window.id();
     let gpu = app
         .create_gpu_state(

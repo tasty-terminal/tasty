@@ -507,3 +507,201 @@ fn plugin_popup_receives_native_text_edits_once_without_sending_them_to_a_termin
         );
     }
 }
+
+fn open_search_field(rig: &mut Rig) -> crate::adapters::ui::popup::PopupInstanceId {
+    use crate::adapters::ui::popup::{PopupPayload, PopupScope};
+    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    rig.state()
+        .popups
+        .open_request(
+            &crate::intent::OpenRequest::new(SEARCH_BAR_POPUP_ID, PopupScope::Surface(S))
+                .at_top()
+                .focused()
+                .with_payload(PopupPayload::Search { surface_id: S }),
+            true,
+        )
+        .unwrap()
+}
+
+fn focus_popup(rig: &mut Rig, node: PopupNode) {
+    rig.with_state(|state, read| {
+        state.popups.set_focus(Some(node));
+        state.normalize_focus(read);
+    });
+    assert_eq!(rig.focus(), FocusNode::Popup(node));
+}
+
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn ime_commit_stays_with_the_popup_where_preedit_started() {
+    use crate::adapters::ui::search_bar::SEARCH_BAR_POPUP_ID;
+    use winit::event::{Ime, WindowEvent};
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig(S);
+    let plugin = mount_side(&mut rig);
+    let host = open_search_field(&mut rig);
+    let draw = |rig: &mut Rig| {
+        for _ in 0..5 {
+            assert!(!rig.take_trace().iter().any(|s| s.surface().is_some()));
+            rig.frame();
+        }
+    };
+    let send = |rig: &mut Rig, ime| {
+        rig.app
+            .route_window_input(rig.window, WindowEvent::Ime(ime))
+    };
+    draw(&mut rig);
+    focus_popup(&mut rig, PopupNode::Host(host));
+    draw(&mut rig);
+    send(&mut rig, Ime::Preedit("ㅁ".into(), Some((3, 3))));
+    send(&mut rig, Ime::Commit("말".into()));
+    send(&mut rig, Ime::Preedit("ㅎ".into(), Some((3, 3))));
+    draw(&mut rig);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while rig.state().search.query != "말ㅎ" {
+        draw(&mut rig);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected both syllables, got {:?}",
+            rig.state().search.query
+        );
+    }
+    focus_popup(&mut rig, PopupNode::Plugin(plugin));
+    draw(&mut rig);
+    send(&mut rig, Ime::Preedit("하".into(), Some((3, 3))));
+    draw(&mut rig);
+    assert_eq!(rig.state().search.query, "말하");
+    send(&mut rig, Ime::Preedit(String::new(), None));
+    send(&mut rig, Ime::Commit("한".into()));
+    draw(&mut rig);
+    assert_eq!(rig.state().search.query, "말한");
+    assert_eq!(rig.focus(), FocusNode::Popup(PopupNode::Plugin(plugin)));
+
+    send(&mut rig, Ime::Preedit("ㄱ".into(), Some((3, 3))));
+    draw(&mut rig);
+    focus_popup(&mut rig, PopupNode::Host(host));
+    draw(&mut rig);
+    send(&mut rig, Ime::Commit("글".into()));
+    draw(&mut rig);
+    let commits: Vec<_> = rig
+        .popup_events(plugin)
+        .into_iter()
+        .filter(|e| e["event"]["ime"] == "commit")
+        .map(|e| e["event"]["text"].clone())
+        .collect();
+    assert_eq!(commits, ["글"]);
+    assert_eq!(rig.state().search.query, "말한");
+    assert_eq!(rig.focus(), FocusNode::Popup(PopupNode::Host(host)));
+
+    focus_popup(&mut rig, PopupNode::Plugin(plugin));
+    rig.key_edge("x", true);
+    draw(&mut rig);
+    assert_eq!(rig.popup_keys(plugin), [("X".into(), true)]);
+    focus_popup(&mut rig, PopupNode::Host(host));
+    rig.key_edge("x", false);
+    draw(&mut rig);
+    assert_eq!(rig.popup_keys(plugin), [("X".into(), false)]);
+    assert_eq!(rig.state().search.query, "말한");
+
+    send(&mut rig, Ime::Preedit("ㄴ".into(), Some((3, 3))));
+    draw(&mut rig);
+    rig.state().popups.close(SEARCH_BAR_POPUP_ID);
+    focus_popup(&mut rig, PopupNode::Plugin(plugin));
+    send(&mut rig, Ime::Commit("늦".into()));
+    draw(&mut rig);
+    assert!(
+        !rig.popup_events(plugin)
+            .iter()
+            .any(|event| event["event"]["text"] == "늦")
+    );
+
+    send(&mut rig, Ime::Preedit("ㅂ".into(), Some((3, 3))));
+    send(&mut rig, Ime::Commit("밤".into()));
+    draw(&mut rig);
+    let phases: Vec<_> = rig
+        .popup_events(plugin)
+        .into_iter()
+        .filter(|e| e["t"] == "ime")
+        .map(|e| e["event"]["ime"].clone())
+        .collect();
+    assert_eq!(phases, ["enabled", "preedit", "commit", "disabled"]);
+}
+
+#[test]
+#[ignore = "requires a private X11 display with the IBus Hangul engine"]
+fn ibus_hangul_continues_in_the_plugin_after_focus_moves_to_search() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig(S);
+    let plugin = mount_side(&mut rig);
+    let host = open_search_field(&mut rig);
+    let wait_ime = |rig: &mut Rig, phase: &str, text: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            rig.take_trace();
+            rig.frame();
+            if rig
+                .popup_events(plugin)
+                .iter()
+                .any(|event| event["event"]["ime"] == phase && event["event"]["text"] == text)
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing {phase} {text}, OS IME events {:?}",
+                rig.ime_events()
+            );
+        }
+    };
+    focus_popup(&mut rig, PopupNode::Plugin(plugin));
+    rig.take_trace();
+    rig.frame();
+    rig.focus_native();
+    let ready = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !matches!(rig.ime_events().last(), Some(winit::event::Ime::Enabled)) {
+        rig.take_trace();
+        rig.frame();
+        assert!(
+            std::time::Instant::now() < ready,
+            "IME did not enable: {:?}",
+            rig.ime_events()
+        );
+    }
+    assert_eq!(rig.focus(), FocusNode::Popup(PopupNode::Plugin(plugin)));
+    // XIM enables the window before the asynchronous remote input context is ready.
+    // Retry only after the plugin actually received the preceding key as literal ASCII.
+    let ready = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut observed = Vec::new();
+    rig.type_into_ime("r");
+    loop {
+        rig.take_trace();
+        rig.frame();
+        let events = rig.popup_events(plugin);
+        if events
+            .iter()
+            .any(|e| e["event"]["ime"] == "preedit" && e["event"]["text"] == "ㄱ")
+        {
+            break;
+        }
+        if events.iter().any(|e| e["t"] == "text" && e["text"] == "r") {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            rig.type_into_ime("r");
+        }
+        observed.extend(events);
+        assert!(
+            std::time::Instant::now() < ready,
+            "no native preedit: OS {:?}, wire {:?}",
+            rig.ime_events(),
+            observed
+        );
+    }
+    focus_popup(&mut rig, PopupNode::Host(host));
+    rig.take_trace();
+    rig.frame();
+    rig.type_into_ime("k");
+    wait_ime(&mut rig, "preedit", "가");
+    rig.type_into_ime("space");
+    wait_ime(&mut rig, "commit", "가");
+    assert!(!rig.state().search.query.contains('가'));
+    assert_eq!(rig.focus(), FocusNode::Popup(PopupNode::Host(host)));
+}

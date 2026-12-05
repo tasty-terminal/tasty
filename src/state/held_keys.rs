@@ -160,7 +160,7 @@ impl MainViewState {
         };
         let owned = match node {
             PressNode::Popup { node, key } => self
-                .press_popup_takes_repeat(core, node, key)
+                .popup_accepts_held_input(core, node, key)
                 .then(|| popup_receiver(node)),
             PressNode::Surface { sid, key } => self
                 .press_surface_takes_repeat(core, sid, key)
@@ -217,6 +217,18 @@ impl MainViewState {
         }
     }
 
+    pub(crate) fn popup_release_owner(
+        &self,
+        core: &CoreState,
+        key: egui::Key,
+    ) -> Option<PopupNode> {
+        let held = self.held_presses.0.get(self.held_presses.at(key)?)?;
+        let PressNode::Popup { node, key } = held.node? else {
+            return None;
+        };
+        (held.egui && self.popup_accepts_held_input(core, node, key)).then_some(node)
+    }
+
     fn popup_press_node(&self, node: PopupNode) -> Option<PressNode> {
         self.popups
             .node_key(node)
@@ -224,7 +236,12 @@ impl MainViewState {
     }
 
     /// 팝업 누름 노드가 반복을 받는지: 같은 노드가 열려 있고 보이며 덮이지 않았다.
-    fn press_popup_takes_repeat(&self, core: &CoreState, node: PopupNode, key: NodeKey) -> bool {
+    pub(crate) fn popup_accepts_held_input(
+        &self,
+        core: &CoreState,
+        node: PopupNode,
+        key: NodeKey,
+    ) -> bool {
         if self.popups.node_key(node) != Some(key) || self.fullscreen_stage_active() {
             return false;
         }

@@ -37,12 +37,12 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
     let cut = squeeze(&fn_body(&src, "fn cut_input_segment(").expect("cut_input_segment"));
     at(
         &cut,
-        "WindowEvent::MouseInput{state:winit::event::ElementState::Pressed,..}=>Incoming::Press,WindowEvent::KeyboardInput{event:key,..}ifself.bare_escape_press(key)=>{Incoming::Escape}WindowEvent::KeyboardInput{..}|WindowEvent::Ime(_)=>Incoming::Key,_=>return,",
+        "WindowEvent::MouseInput{state:winit::event::ElementState::Pressed,..}=>Incoming::Press,WindowEvent::KeyboardInput{event:key,..}ifself.bare_escape_press(key)=>{Incoming::Escape}WindowEvent::KeyboardInput{..}|WindowEvent::Ime(_)=>Incoming::Key,_=>returnNone,",
         "끊을 사건",
     );
     at(
         &cut,
-        "letcuts=self.state.cut_key_frame(engine,self.base.gpu.egui_input_events_mut(),incoming);for_in0..cuts{self.base.gpu.cut_egui_input_here();}",
+        "letcuts=match&held{Some((owner,_))=>self.state.cut_key_frame_at(engine,events,incoming,owner.node),None=>self.state.cut_key_frame(engine,events,incoming),};for_in0..cuts{self.base.gpu.cut_egui_input_here();}",
         "입력 끊기",
     );
     let feed = squeeze(&fn_body(&src, "fn feed_egui_keyboard(").expect("feed_egui_keyboard"));
@@ -532,7 +532,7 @@ fn the_input_pass_order_is_shared_by_the_product_and_the_harness() {
         ("fn focus_tag(", "{self.gpu.focus_tag()}"),
         (
             "fn run(",
-            "{self.gpu.egui_ctx.run(raw_input,|ctx|ui(ctx,state))}",
+            "{self.gpu.egui_ctx.run(raw_input,|ctx|{super::ime_field::draw(&mutself.gpu.ime_field,ctx,state,&mutui)})}",
         ),
         (
             "fn cuts_and_raw_left(",

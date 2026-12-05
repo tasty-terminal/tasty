@@ -68,7 +68,8 @@ impl super::MainViewState {
         let node = self
             .window_focus
             .get()
-            .expect("focus_node wrote the window slot");
+            .expect("focus_node wrote the window slot")
+            .node;
         self.key_focus.frame = key_focus_of(
             node,
             crate::adapters::ui::restore_notice::has_keyboard_focus(&self.popups),

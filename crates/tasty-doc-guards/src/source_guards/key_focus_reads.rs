@@ -3,7 +3,7 @@
 //! 공백을 지워 비교한다. 줄을 선택 값으로 되돌리거나 지우면 실패한다. mesh의 IME 위치는 입력용이라 선택을 읽는 줄도
 //! 함께 고정한다. 잡지 못하는 것: 같은 이름의 변수에 다른 값을 넣는 자리(그 값을 만드는 줄도 고정해 줄인다).
 //!
-//! 창 포커스 칸(`state::focus_node::WindowFocus`)도 여기서 본다. 칸에 쓰는 곳은 `focus_node` 본문 하나, 프레임 노드는
+//! 창 포커스 칸(`state::focus_node::WindowFocus`)도 여기서 본다. 칸에 쓰는 곳은 `focus_target` 본문 하나, 프레임 노드는
 //! 칸에서 채우고, 칸을 읽는 곳은 같은 함수에서 `focus_node(`를 부른 뒤뿐이다. 칸을 새로 만드는 곳은 View 상태를 만드는
 //! 한 곳, 창 루트에 핸들을 두는 곳은 `attach_window` 하나다. 잡지 못하는 것: 칸 핸들을 다른 이름으로 옮겨 읽는 것.
 
@@ -167,15 +167,15 @@ fn window_focus_sites(needle: &str) -> Vec<(String, Option<String>, String)> {
 }
 
 #[test]
-fn the_window_focus_slot_is_written_by_focus_node_and_read_after_it() {
+fn the_window_focus_slot_has_one_writer_and_is_refreshed_before_a_frame_read() {
     let writes = window_focus_sites("window_focus.set(");
     assert_eq!(
         writes
             .iter()
             .map(|(rel, caller, _)| (rel.as_str(), caller.as_deref()))
             .collect::<Vec<_>>(),
-        [("src/state/focus_node.rs", Some("focus_node"))],
-        "창 포커스 칸에 쓰는 곳은 `focus_node` 본문 하나다"
+        [("src/state/focus_node.rs", Some("focus_target"))],
+        "창 포커스 칸에 쓰는 곳은 `focus_target` 본문 하나다"
     );
 
     let fill = body("src/state/key_focus.rs", "fn refresh_frame_key_focus(");

@@ -493,7 +493,9 @@ impl super::input_pass::InputPassHost<MainViewState> for MainPass<'_> {
         state: &mut MainViewState,
         mut ui: impl FnMut(&egui::Context, &mut MainViewState),
     ) -> egui::FullOutput {
-        self.gpu.egui_ctx.run(raw_input, |ctx| ui(ctx, state))
+        self.gpu.egui_ctx.run(raw_input, |ctx| {
+            super::ime_field::draw(&mut self.gpu.ime_field, ctx, state, &mut ui)
+        })
     }
 
     fn cuts_and_raw_left(

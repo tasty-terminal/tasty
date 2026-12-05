@@ -210,6 +210,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             window_focus: focus_node::WindowFocus::new(),
             #[cfg(feature = "gui")]
+            composition: None,
+            #[cfg(feature = "gui")]
             pending_move: None,
             #[cfg(feature = "gui")]
             tab_bar_scroll: Default::default(),
@@ -285,6 +287,8 @@ impl RequestContext {
             press_snapshot: None,
             #[cfg(feature = "gui")]
             segment_focus: None,
+            #[cfg(feature = "gui")]
+            segment_ime: None,
             #[cfg(feature = "gui")]
             segment_surface: None,
             #[cfg(feature = "gui")]

@@ -64,8 +64,13 @@ pub(crate) fn window_ime_allowed(
     egui_ime_output: bool,
 ) -> bool {
     state.normalize_focus(core);
-    let node = state.focus_node(core);
-    ime_allowed(ime_target(state, node, drawn), egui_ime_output)
+    let focus = state.focus_target(core);
+    // A pass drawn for the old field cannot disable XIM while that field still owns a
+    // preedit. Toggling permission here destroys the input context before its Commit.
+    state
+        .composition
+        .is_some_and(|c| c.editor_is_live(state, core, focus))
+        || ime_allowed(ime_target(state, focus.node, drawn), egui_ime_output)
 }
 
 #[cfg(test)]

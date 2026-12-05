@@ -168,6 +168,12 @@ pub(crate) fn handle_event(
         egui_consumed,
     ) {
         ImeRoute::Egui => {
+            if matches!(event, Ime::Commit(_) | Ime::Disabled) {
+                w.ime_request_target = None;
+            }
+            if matches!(event, Ime::Disabled) {
+                w.ime_active = false;
+            }
             w.mark_dirty();
             return;
         }

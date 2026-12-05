@@ -773,11 +773,27 @@ fn window_focus_slot_holds_what_focus_node_chose() {
     let (mut state, mut session, sid) = scene();
     let check = |state: &mut RequestContext, session: &mut EngineSession, step: &str| {
         let node = state.focus_node(&session.borrow_mut().read());
-        assert_eq!(state.window_focus.get(), Some(node), "{step}: slot");
+        assert_eq!(
+            state.window_focus.get().map(|f| f.node),
+            Some(node),
+            "{step}: slot"
+        );
+        let key = state.window_focus.get().expect("window focus").key;
+        match node {
+            FocusNode::Popup(popup) => assert_eq!(Some(key), state.popups.node_key(popup)),
+            FocusNode::Surface(Some(sid)) | FocusNode::HtmlAddress(sid) => assert_eq!(
+                Some(sid),
+                session
+                    .read()
+                    .tree_snapshot()
+                    .domain_of(tasty_core::NodeKind::Surface, key)
+            ),
+            _ => assert_eq!(key, state.window_key.get()),
+        }
         state.refresh_frame_key_focus(&session.borrow_mut().read());
         assert_eq!(
             state.frame_focus_node(),
-            state.window_focus.get(),
+            state.window_focus.get().map(|f| f.node),
             "{step}: frame node"
         );
         assert_eq!(

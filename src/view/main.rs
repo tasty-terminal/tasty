@@ -35,6 +35,7 @@ pub(crate) mod vi_copy;
 mod vi_key_node;
 
 pub(crate) mod ime;
+mod ime_owner;
 #[cfg(target_os = "linux")]
 pub(crate) use fullscreen_window::window_size_is_locked;
 
@@ -253,6 +254,7 @@ impl MainView {
     ) -> Self {
         let display = crate::clipboard::error::DisplayBackend::of(&window);
         state.file_clipboard.set_display(display);
+        state.composition = None;
         let base = ViewBase::new(gpu, window);
         state.webview_identity = base.state.identity();
         let clipboard = TerminalClipboard::new(&base.winit, display_owner.clone());
@@ -559,6 +561,7 @@ impl MainView {
 
     /// 모달이 열릴 때 남은 눌림을 그 자리에서 푼다(`MainViewState::release_on_modal_entry`).
     pub(crate) fn release_held_keys_on_modal_entry(&mut self) {
+        self.cancel_field_composition();
         let releases = self.state.release_on_modal_entry();
         if !releases.is_empty() {
             self.base.gpu.egui_input_events_mut().extend(releases);
@@ -593,9 +596,12 @@ impl MainView {
         ) {
             self.state.normalize_focus(engine);
         }
-        self.cut_input_segment(engine, event);
+        let held = self.cut_input_segment(engine, event);
         self.escape_fed = false;
         self.state.key_event_dragging = crate::shortcuts::egui_dragging(&self.base.gpu.egui_ctx);
+        if let Some(settled) = held {
+            return crate::adapters::ui::input::key_nodes::PreparedKey::Settled(settled);
+        }
         let WindowEvent::KeyboardInput { event: key, .. } = event else {
             return crate::adapters::ui::input::key_nodes::PreparedKey::Settled(Default::default());
         };
@@ -682,7 +688,11 @@ impl MainView {
     /// 수 있으면 그 사건부터의 egui 입력을 뒤 그리기 몫으로 넘긴다(`MainViewState::cut_key_frame`). 누름·무대 종료 키
     /// 같은 사건이 바꾼 포커스 노드는 즉시 적용되고, 다음 사건이 그 차이로 끊는다. 누름이 포커스를 옮기기 전(튜토리얼
     /// 말풍선의 키보드 몫을 놓기 전)에 부른다.
-    fn cut_input_segment(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) {
+    fn cut_input_segment(
+        &mut self,
+        engine: &EngineRead<'_>,
+        event: &WindowEvent,
+    ) -> Option<crate::adapters::ui::input::key_nodes::SettledKey> {
         let incoming = match event {
             WindowEvent::MouseInput {
                 state: winit::event::ElementState::Pressed,
@@ -692,14 +702,27 @@ impl MainView {
                 Incoming::Escape
             }
             WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => Incoming::Key,
-            _ => return,
+            _ => return None,
         };
-        let cuts =
-            self.state
-                .cut_key_frame(engine, self.base.gpu.egui_input_events_mut(), incoming);
+        let held = self.held_input_receiver(engine, event);
+        let events = self.base.gpu.egui_input_events_mut();
+        let cuts = match &held {
+            Some((owner, _)) => self
+                .state
+                .cut_key_frame_at(engine, events, incoming, owner.node),
+            None => self.state.cut_key_frame(engine, events, incoming),
+        };
         for _ in 0..cuts {
             self.base.gpu.cut_egui_input_here();
         }
+        if let WindowEvent::Ime(_) = event
+            && let Some((focus, settled)) = &held
+            && matches!(settled.decision, crate::adapters::ui::input::key_nodes::KeyDecision::Path(r) if r.port.feeds_egui() && !matches!(r.receiver, crate::adapters::ui::input::key_route::KeyReceiver::PluginPopup(_)))
+        {
+            let moved = self.state.focus_target(engine) != *focus;
+            self.state.bind_ime_field(*focus, moved);
+        }
+        held.map(|(_, settled)| settled)
     }
 
     /// 이 버튼 사건이 OS 창 테두리 리사이즈의 누름이나 그 짝인 뗌인지(`begin_os_resize_press`). 메뉴를 닫는
@@ -791,6 +814,7 @@ impl MainView {
                 let releases = self.state.release_on_window_focus(focused);
                 self.base.gpu.egui_input_events_mut().extend(releases);
                 if !focused {
+                    self.cancel_field_composition();
                     if self.ime_preedit.is_some() {
                         self.flush_ime_preedit(engine);
                     }
@@ -837,7 +861,11 @@ impl MainView {
                 self.handle_keyboard_input(engine, &event, edit_judged);
             }
             WindowEvent::Ime(ime_event) => {
-                self.handle_ime(engine, ime_event, egui_consumed);
+                let owned = matches!(
+                    self.key_decision,
+                    crate::adapters::ui::input::key_nodes::KeyDecision::Path(_)
+                );
+                self.handle_ime(engine, ime_event, owned || egui_consumed);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.handle_cursor_moved(engine, position, egui_consumed);

@@ -20,6 +20,8 @@ pub struct MainViewState {
     /// 이 View 창의 포커스 칸. 창 루트가 같은 칸을 든다(`focus_node::WindowFocus`).
     #[cfg(feature = "gui")]
     pub(crate) window_focus: focus_node::WindowFocus,
+    #[cfg(feature = "gui")]
+    pub(crate) composition: Option<focus_node::Composition>,
     pub(crate) layout_previews: layout_preview::LayoutPreviews,
     pub(crate) attach_pending: attach_pending::AttachPending,
     pub(crate) attach_waits:
@@ -185,6 +187,9 @@ pub struct MainViewState {
     /// (`pass_focus_node`).
     #[cfg(feature = "gui")]
     pub(crate) segment_focus: Option<crate::state::focus_node::FocusNode>,
+    /// The composing field’s node and whether focus had moved when its input arrived.
+    #[cfg(feature = "gui")]
+    pub(crate) segment_ime: Option<(focus_node::FocusedNode, bool)>,
     /// Concrete leaf assigned to egui during this input segment.
     #[cfg(feature = "gui")]
     pub(crate) segment_surface: Option<tasty_model::NodeKey>,

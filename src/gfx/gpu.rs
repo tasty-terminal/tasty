@@ -7,6 +7,7 @@ mod egui_bridge;
 mod egui_mesh_prepare;
 mod fonts;
 mod frame_timing;
+mod ime_field;
 #[cfg(any(not(windows), test))]
 pub(crate) mod ime_permission;
 pub(crate) mod input_pass;
@@ -120,6 +121,7 @@ pub struct GpuState {
     /// Text an egui widget copied, waiting for the window's owner (`take_egui_copy`).
     pub(super) egui_copy: Option<String>,
     /// Edit keys judged before egui-winit (`edit_keys.rs`).
+    ime_field: Option<ime_field::Field>,
     pub(super) edit_keys: edit_keys::EditKeyState,
     pub(super) egui_renderer: egui_wgpu::Renderer,
     /// native WebView 위 창 단위 오버레이 host 와 그 surface. 그림 위치가 오버레이 창인 모드가 필요할 때
@@ -333,6 +335,7 @@ impl GpuState {
             plugin_reads: plugin_paste_read::PluginPasteReads::default(),
             egui_copy: None,
             edit_keys: edit_keys::EditKeyState::default(),
+            ime_field: None,
             egui_renderer,
             overlay_surface: None,
             scale_factor,

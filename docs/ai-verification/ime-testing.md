@@ -49,9 +49,10 @@ call("surface.ime_disable")
 
 ```sh
 cargo test --locked -p tasty --test e2e_tests ibus_hangul_composes_text_in_the_focused_terminal -- --ignored --exact
+cargo test --locked -p tasty --lib ibus_hangul_continues_in_the_plugin -- --ignored --test-threads=1
 ```
 
-시험은 포커스된 터미널에 X11 키 `r`과 `k`를 보내 조합이 시작됐는지 확인하고, 스페이스로 확정한 뒤 터미널 출력에 ‘가’가 한 번 들어왔는지 검사한다.
+시험은 포커스된 터미널에 X11 키 `r`과 `k`를 보내 조합이 시작됐는지 확인하고, 스페이스로 확정한 뒤 터미널 출력에 ‘가’가 한 번 들어왔는지 검사한다. 팝업 시험은 플러그인이 ‘ㄱ’을 조합하는 동안 검색창으로 포커스를 옮긴다. 이어서 `k`와 스페이스를 누르면 플러그인이 ‘가’의 조합과 확정을 받고 검색창은 포커스를 유지한다.
 
 ## 제한
 

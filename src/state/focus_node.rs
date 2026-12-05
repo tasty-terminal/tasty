@@ -58,10 +58,53 @@ pub(crate) enum FocusNode {
 }
 
 /// 창 포커스 칸 하나를 가리키는 핸들. 창 루트(`EngineRegistry`의 창 루트)와 그 창의 `MainViewState`가 같은 칸을
-/// 가리킨다. 칸에 쓰는 곳은 [`MainViewState::focus_node`] 하나이고, 값은 그 호출이 고른 포커스 노드다. 칸을 직접
+/// 가리킨다. 칸에는 [`MainViewState::focus_target`]이 고른 위치와 현재 인스턴스의 노드 키를 함께 저장한다. 칸을 직접
 /// 읽는 곳은 같은 함수에서 `focus_node()`를 부른 직후뿐이라 오래된 값을 보지 않는다.
 #[derive(Debug, Clone)]
-pub(crate) struct WindowFocus(std::rc::Rc<std::cell::Cell<Option<FocusNode>>>);
+pub(crate) struct WindowFocus(std::rc::Rc<std::cell::Cell<Option<FocusedNode>>>);
+
+/// A focus location paired with its runtime tree identity. Surface aliases and
+/// reopened popups must not inherit input held by the previous incarnation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FocusedNode {
+    pub(crate) node: FocusNode,
+    pub(crate) key: tasty_model::NodeKey,
+}
+
+/// The OS composition stays active until its last text is delivered or its editor disappears.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Composition {
+    pub(crate) focus: FocusedNode,
+    pub(crate) editor: Option<crate::adapters::ui::input::key_route::KeyReceiver>,
+    pub(crate) ended: bool,
+}
+
+impl Composition {
+    pub(crate) fn editor_is_live(
+        self,
+        state: &super::MainViewState,
+        core: &CoreState,
+        current: FocusedNode,
+    ) -> bool {
+        use crate::adapters::ui::input::key_route::KeyReceiver;
+        if matches!(self.editor, None | Some(KeyReceiver::Drop)) {
+            return false;
+        }
+        current == self.focus
+            || match self.focus.node {
+                FocusNode::Popup(node) => {
+                    state.popup_accepts_held_input(core, node, self.focus.key)
+                }
+                FocusNode::Surface(Some(id)) | FocusNode::HtmlAddress(id) => {
+                    !state.fullscreen_stage_active()
+                        && state
+                            .displayed_surface_owner(core, self.focus.key, id)
+                            .is_some()
+                }
+                _ => false,
+            }
+    }
+}
 
 impl WindowFocus {
     /// 새 칸. 제품에서는 `MainViewState`를 만들 때 한 번 만든다.
@@ -70,7 +113,7 @@ impl WindowFocus {
     }
 
     /// 마지막으로 `focus_node()`가 고른 노드.
-    pub(crate) fn get(&self) -> Option<FocusNode> {
+    pub(crate) fn get(&self) -> Option<FocusedNode> {
         self.0.get()
     }
 
@@ -80,7 +123,7 @@ impl WindowFocus {
         std::rc::Rc::ptr_eq(&self.0, &other.0)
     }
 
-    fn set(&self, node: FocusNode) {
+    fn set(&self, node: FocusedNode) {
         self.0.set(Some(node));
     }
 }
@@ -93,6 +136,7 @@ pub(crate) struct SegmentAfterCut {
     /// 그 몫에 처음 든 키 사건 시점의 포커스 노드. 누름만 든 몫은 끊어 닫을 때의 포커스 노드다.
     focus: Option<FocusNode>,
     surface: Option<tasty_model::NodeKey>,
+    ime: Option<(FocusedNode, bool)>,
     /// 그 몫 키들의 사건 시점 복원 안내(`restore_notice::focused_notice`). 키가 없으면 `None` 이다.
     notice: Option<Option<crate::adapters::ui::popup::PopupInstanceId>>,
     /// 그 몫이 열린 화면(무대 ID, 일반 화면이면 `None`).
@@ -165,6 +209,10 @@ impl super::MainViewState {
 
     /// 지금 포커스 노드. 팝업 노드는 정규화한 값(`normalize_focus`)이다.
     pub(crate) fn focus_node(&self, core: &CoreState) -> FocusNode {
+        self.focus_target(core).node
+    }
+
+    pub(crate) fn focus_target(&self, core: &CoreState) -> FocusedNode {
         let node = if self.fullscreen_stage_active() {
             FocusNode::Stage
         } else if self.has_settings_open_request() {
@@ -178,8 +226,22 @@ impl super::MainViewState {
         } else {
             FocusNode::Surface(self.focused_surface_id(core))
         };
-        self.window_focus.set(node);
-        node
+        let key = match node {
+            FocusNode::Popup(popup) => self.popups.node_key(popup),
+            FocusNode::Surface(None) => self
+                .attach_pending
+                .selected(core, &self.navigation)
+                .map(|draft| draft.input_key.get())
+                .or_else(|| crate::input::tree::selected_key(self, core, node)),
+            FocusNode::Surface(Some(_)) | FocusNode::HtmlAddress(_) => {
+                crate::input::tree::selected_key(self, core, node)
+            }
+            _ => None,
+        }
+        .unwrap_or_else(|| self.window_key.get());
+        let focus = FocusedNode { node, key };
+        self.window_focus.set(focus);
+        focus
     }
 
     /// 포커스 위치인 팝업 노드가 지금 키를 받을 수 있으면 그 노드. host 는 열려 있고 범위가 보이며 부모 버튼이
@@ -371,6 +433,16 @@ impl super::MainViewState {
         incoming: Incoming,
     ) -> usize {
         let focus = self.focus_node(core);
+        self.cut_key_frame_at(core, events, incoming, focus)
+    }
+
+    pub(crate) fn cut_key_frame_at(
+        &mut self,
+        core: &CoreState,
+        events: &[egui::Event],
+        incoming: Incoming,
+        focus: FocusNode,
+    ) -> usize {
         let notice = crate::adapters::ui::restore_notice::focused_notice(&self.popups);
         let mut cuts = 0;
         loop {
@@ -415,6 +487,13 @@ impl super::MainViewState {
         match self.segments_after_cut.back_mut() {
             Some(slot) => &mut slot.notice,
             None => &mut self.segment_notice,
+        }
+    }
+
+    pub(crate) fn bind_ime_field(&mut self, focus: FocusedNode, focus_moved: bool) {
+        match self.segments_after_cut.back_mut() {
+            Some(slot) => slot.ime = Some((focus, focus_moved)),
+            None => self.segment_ime = Some((focus, focus_moved)),
         }
     }
 
@@ -682,6 +761,7 @@ impl super::MainViewState {
         self.press_snapshot = next.press;
         self.segment_focus = next.focus;
         self.segment_surface = next.surface;
+        self.segment_ime = next.ime;
         self.segment_notice = next.notice;
         self.segment_screen = next.screen;
         self.segment_before_transition = next.before_transition;
