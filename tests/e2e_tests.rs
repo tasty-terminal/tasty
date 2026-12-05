@@ -4217,3 +4217,70 @@ fn ibus_hangul_composes_text_in_the_focused_terminal() {
     let output = tasty.wait_for_output(sid, "가", Duration::from_secs(5));
     assert_eq!(output.matches('가').count(), 1);
 }
+
+#[cfg(all(feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a GUI display and the bundled Markdown plugin"]
+fn an_official_surface_popup_keeps_its_place_between_two_host_popups() {
+    let app = TastyInstance::spawn_with_env(&[]);
+    let surface = app.first_surface_id();
+    let open_host = |name: &str| {
+        app.call("debug.host_popup.open", json!({"popup_id": name}));
+        let mut rank = None;
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(8),
+                Duration::from_millis(75),
+                |_| {
+                    let list = app.call("debug.host_popup.list", json!({}));
+                    rank = list["popups"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|p| p["id"] == name)
+                        .and_then(|p| p["z_seq"].as_u64());
+                    rank.is_some()
+                }
+            ),
+            "host popup {name} did not open"
+        );
+        rank.unwrap()
+    };
+    let back = open_host("command_palette");
+    let mut response = serde_json::Value::Null;
+    let ready = tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + Duration::from_secs(12),
+        Duration::from_millis(150),
+        |_| {
+            response = app.call_raw("debug.popup.open", json!({"plugin_id":"com.tasty.markdown", "popup_id":"file-open", "surface_id":surface}));
+            response["result"]["instance_id"].is_u64()
+        },
+    );
+    assert!(ready, "Markdown file-open: {response}");
+    let id = response["result"]["instance_id"].clone();
+    let front = open_host("tutorial_topics");
+    let list = app.call("debug.popup.list", json!({}));
+    let plugin = list["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["instance_id"] == id)
+        .unwrap();
+    assert_eq!(plugin["scope_surface"], json!(surface));
+    let middle = plugin["z_seq"].as_u64().unwrap();
+    assert!(
+        back < middle && middle < front,
+        "{back} < {middle} < {front}"
+    );
+    let list = app.call("debug.host_popup.list", json!({}));
+    for (name, rank) in [("command_palette", back), ("tutorial_topics", front)] {
+        assert!(
+            list["popups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"] == name && p["z_seq"] == rank),
+            "{list}"
+        );
+    }
+}
