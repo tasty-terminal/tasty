@@ -77,7 +77,7 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     );
     assert_eq!(outcome, Outcome::Finished(Flow::Pass));
     assert_eq!(entries, [Some(key), Some(sibling)]);
-    assert_eq!(*selected.lock().unwrap(), [Some(key), Some(sibling)]);
+    assert_eq!(*selected.lock().unwrap(), [Some(key)]);
     let focused = state
         .popups
         .focus()
@@ -87,6 +87,33 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     assert_eq!(address[0].scope(), &PopupScope::Surface(other));
     assert_eq!(address[0].layout(), Some(sibling));
     assert!(state.popups.input_child(key, None, focused).is_none());
+}
+
+#[test]
+fn a_link_to_the_origin_does_not_deliver_the_key_twice() {
+    let (mut state, session) = crate::state::tests::test_state();
+    let engine = session.read();
+    let surface = state.focused_surface_id(&engine).unwrap();
+    let path = KeyPath::capture(&state, &engine, FocusNode::Surface(Some(surface)));
+    let links = [test_link(KeyLevel::Window, &|from, _| from)];
+    let mut deliveries = 0;
+    let outcome = dispatch_with_links(
+        &path,
+        &mut state,
+        LayoutAccess::Read(&engine),
+        super::super::links::Registered {
+            table: &links,
+            event: escape(),
+        },
+        |cx| {
+            if cx.ports().surface() == Some(surface) {
+                deliveries += 1;
+            }
+            Flow::Pass
+        },
+    );
+    assert_eq!(outcome, Outcome::Finished(Flow::Pass));
+    assert_eq!(deliveries, 1);
 }
 
 #[test]
@@ -324,10 +351,7 @@ fn replacing_a_mirror_drops_its_pending_focus_and_repeat_even_when_all_domain_id
         &mut LayoutAccess::Read(core),
         WindowAccess::Event(&mut state),
         &mut effects,
-        super::super::links::Registered {
-            table: &[],
-            event: escape(),
-        },
+        None,
         |cx| {
             assert_eq!(cx.level(), Some(KeyLevel::Surface));
             cx.focus(cx.reach_self().unwrap());

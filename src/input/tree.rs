@@ -121,10 +121,7 @@ pub(crate) fn route_window_key(
             &mut layout,
             WindowAccess::Query(state),
             &mut dispatch::Effects::default(),
-            links::Registered {
-                table: links::LINKS,
-                event: dispatch::InputEvent::Key(key),
-            },
+            None,
             &mut handle,
         ),
         WindowAccess::Event(state) => dispatch::dispatch(

@@ -300,7 +300,7 @@ pub(super) fn walk(
     layout: &mut LayoutAccess<'_>,
     window: super::WindowAccess<'_>,
     effects: &mut Effects,
-    links: super::links::Registered<'_>,
+    links: Option<super::links::Registered<'_>>,
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
     let (window, drafts, mut access) = match window {
@@ -342,7 +342,9 @@ pub(super) fn walk(
         if visit(&mut cx) == Flow::Handled {
             return Outcome::Finished(Flow::Handled);
         }
-        if let Some(target) = links.select(path, position, cx.ancestor_keys()) {
+        if let Some(links) = links
+            && let Some(target) = links.select(path, position, cx.ancestor_keys())
+        {
             effects.linked.push(target);
         }
     }
@@ -381,7 +383,7 @@ pub(super) fn dispatch_with_links(
         &mut layout,
         super::WindowAccess::Event(state),
         &mut effects,
-        links,
+        Some(links),
         &mut visit,
     );
     let followups = std::mem::take(&mut effects.linked);
@@ -394,10 +396,9 @@ pub(super) fn dispatch_with_links(
                 &mut layout,
                 super::WindowAccess::Event(state),
                 &mut effects,
-                links,
+                None,
                 &mut visit,
             );
-            // This event may match another link but never starts a third event.
             effects.apply(state, Some(layout.core()));
         }
     }

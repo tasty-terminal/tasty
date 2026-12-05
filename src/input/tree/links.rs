@@ -66,7 +66,10 @@ impl Registered<'_> {
             .filter(|link| link.at == level && (link.event)(self.event))
             .find_map(|link| {
                 let target = (link.pick)(start, &view)?;
-                if ancestors_above.clone().any(|key| key == target) || !view.contains(target) {
+                if Some(target) == start
+                    || ancestors_above.clone().any(|key| key == target)
+                    || !view.contains(target)
+                {
                     return None;
                 }
                 tracing::trace!("input link {}: {}", link.name, link.why);
