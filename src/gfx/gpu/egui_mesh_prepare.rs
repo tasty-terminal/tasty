@@ -1503,5 +1503,4 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "../../x11_test_loop/popup_composite_tests.rs"]
 mod popup_composite_tests;
