@@ -707,6 +707,9 @@ mod draw_pass_key_reads;
 #[cfg(test)]
 mod floor_arguments_are_not_discarded;
 mod frame_draw_order;
+/// 입력 처리기 모듈은 처리기 문맥 밖의 전역·공유 핸들·금지 타입·포트 생성·우회 경로에 닿지 않는다(U2a).
+#[cfg(test)]
+mod handler_context_reach;
 #[cfg(test)]
 mod input_destination_call_sites;
 /// 저장 모양과 화면 트리를 함께 바꾸는 함수는 변환 모듈 안에만 있다.
