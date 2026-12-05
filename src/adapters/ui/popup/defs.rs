@@ -140,7 +140,11 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::explorer_conflict::sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| super::explorer_conflict::draw(ui, &mut state.explorer_views, cx),
+                draw_fn: |ui, state, _, cx| super::explorer_conflict::draw(
+                    ui,
+                    &mut state.explorer_views,
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::explorer_conflict::on_close),
@@ -316,7 +320,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::approval::approval_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| super::approval::draw_approval_popup(ui, state.approval_inbox.front().cloned(), |intent| state.dispatch_intent(intent), cx),
+                draw_fn: |ui, state, _, cx| super::approval::draw_approval_popup(
+                    ui,
+                    state.approval_inbox.front().cloned(),
+                    |intent| state.dispatch_intent(intent),
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::approval::on_close_approval_popup),
@@ -463,7 +472,13 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::dag_list::dag_list_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::dag_list::draw_dag_list_popup(ui, state.active_workspace_index(engine), |surface| state.reveal_surface(engine, surface), engine, cx),
+                draw_fn: |ui, state, engine, cx| super::dag_list::draw_dag_list_popup(
+                    ui,
+                    state.active_workspace_index(engine),
+                    |surface| state.reveal_surface(engine, surface),
+                    engine,
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
@@ -835,7 +850,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 ),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(ui, |id| super::confirm_force_detach_workspace::apply_force_detach(state, engine, id), engine, cx),
+                draw_fn: |ui, state, engine, cx| super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(
+                    ui,
+                    |id| super::confirm_force_detach_workspace::apply_force_detach(state, engine, id),
+                    engine,
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
@@ -860,7 +880,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::confirm_close_remote::confirm_close_remote_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::confirm_close_remote::draw_confirm_close_remote(ui, |pending| super::confirm_close_remote::confirm(state, pending), engine, cx),
+                draw_fn: |ui, state, engine, cx| super::confirm_close_remote::draw_confirm_close_remote(
+                    ui,
+                    |pending| super::confirm_close_remote::confirm(state, pending),
+                    engine,
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
@@ -885,7 +910,11 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: Some(crate::adapters::ui::tutorial::open_catalog),
-                draw_fn: |ui, state, _, cx| crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(ui, &mut state.tutorial, cx),
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(
+                    ui,
+                    &mut state.tutorial,
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::tutorial::topic_popup::on_close),
@@ -950,7 +979,11 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::modifier_hint_overlay::default_size),
                 drag_region: Some(crate::adapters::ui::modifier_hint_overlay::drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, engine, _| crate::adapters::ui::modifier_hint_overlay::draw_hint_popup(ui, &mut state.modifier_hint, engine.settings),
+                draw_fn: |ui, state, engine, _| crate::adapters::ui::modifier_hint_overlay::draw_hint_popup(
+                    ui,
+                    &mut state.modifier_hint,
+                    engine.settings,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
@@ -989,7 +1022,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::restore_notice::notice_size),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| crate::adapters::ui::restore_notice::draw_notice_popup(ui, state.pass_notice() == Some(cx.instance), &mut state.restore_notices.drawn, cx),
+                draw_fn: |ui, state, _, cx| crate::adapters::ui::restore_notice::draw_notice_popup(
+                    ui,
+                    state.pass_notice() == Some(cx.instance),
+                    &mut state.restore_notices.drawn,
+                    cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::restore_notice::on_close_notice),
