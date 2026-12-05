@@ -140,7 +140,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::explorer_conflict::sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::explorer_conflict::draw,
+                draw_fn: |ui, state, _, cx| super::explorer_conflict::draw(ui, &mut state.explorer_views, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::explorer_conflict::on_close),
@@ -950,7 +950,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::modifier_hint_overlay::default_size),
                 drag_region: Some(crate::adapters::ui::modifier_hint_overlay::drag_strip),
                 on_open: None,
-                draw_fn: crate::adapters::ui::modifier_hint_overlay::draw_hint_popup,
+                draw_fn: |ui, state, engine, _| crate::adapters::ui::modifier_hint_overlay::draw_hint_popup(ui, &mut state.modifier_hint, engine.settings),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

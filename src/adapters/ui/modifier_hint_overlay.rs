@@ -215,9 +215,7 @@ use tasty_ui_widgets::{
 use crate::adapters::ui::PopupAction;
 use crate::adapters::ui::icons;
 use crate::adapters::ui::popup::open_when::DrivenOpen;
-use crate::adapters::ui::popup::{
-    PopupCx, PopupId, PopupInstanceId, PopupPayload, PopupScope, PopupState,
-};
+use crate::adapters::ui::popup::{PopupId, PopupInstanceId, PopupPayload, PopupScope, PopupState};
 use crate::state::MainViewState;
 
 /// 단축키 도움말 팝업 선언 id. 창(Window) 범위에 하나만 연다.
@@ -357,14 +355,11 @@ pub(crate) fn default_size(
 /// X를 누르면 이번 홀드 세션 동안 닫는다.
 pub(crate) fn draw_hint_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    _cx: &mut PopupCx<'_>,
+    rt: &mut ModifierHintRuntime,
+    settings: &Settings,
 ) -> PopupAction {
     let theme = crate::theme::theme();
-    let settings = engine.settings;
     let reduced_motion = settings.accessibility.reduced_motion;
-    let rt = &state.modifier_hint;
     let (Ok(alpha), Some(held)) = (shown_alpha(rt, settings, &theme, reduced_motion), rt.held)
     else {
         // 다음 프레임의 sync가 닫는다.
@@ -414,7 +409,7 @@ pub(crate) fn draw_hint_popup(
         ui.ctx().request_repaint();
     }
     if x_clicked {
-        state.modifier_hint.dismissed = true;
+        rt.dismissed = true;
         return PopupAction::Close;
     }
     PopupAction::None

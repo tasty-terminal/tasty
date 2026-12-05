@@ -121,14 +121,13 @@ fn texts(ask: &Ask) -> Texts {
 /// PopupDef::draw_fn entry.
 pub fn draw(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    views: &mut crate::adapters::ui::surface::explorer::view::ExplorerViewStore,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let Some(sid) = asking_surface(cx.payload) else {
         return PopupAction::Close;
     };
-    let Some(view) = state.explorer_views.get_mut(sid) else {
+    let Some(view) = views.get_mut(sid) else {
         return PopupAction::Close;
     };
     let Some(shared) = view.ops.running.as_ref().map(|r| r.shared.clone()) else {

@@ -173,6 +173,14 @@ const FROZEN_SHA256: &str = "5b5840185d4a1c3659cc44022a019068f62fddc2af849f88ca7
 const RETIRED: &[(&str, &str)] = &[
     (
         "src/adapters/ui/popup/defs.rs",
+        "crate::adapters::ui::modifier_hint_overlay::draw_hint_popup",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
+        "super::explorer_conflict::draw",
+    ),
+    (
+        "src/adapters/ui/popup/defs.rs",
         "super::file_handler_picker::draw_file_handler_picker",
     ),
     (
@@ -204,6 +212,8 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,engine,_|crate::adapters::ui::modifier_hint_overlay::draw_hint_popup(ui,&mutstate.modifier_hint,engine.settings)",
+    "|ui,state,_,cx|super::explorer_conflict::draw(ui,&mutstate.explorer_views,cx)",
     "|ui,_,engine,cx|super::file_handler_picker::draw_file_handler_picker(ui,engine,cx)",
     "|ui,state,engine,cx|super::confirm_delete_category::draw_confirm_delete_category(ui,|intent|state.dispatch_intent(intent),engine,cx)",
     "|ui,state,_,_|super::download_run::draw_download_run_large(ui,&mutstate.dialogs.download_run)",

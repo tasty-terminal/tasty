@@ -72,7 +72,7 @@ fn frame(
             ctx,
             &mut |cx, ui| {
                 if cx.id == ID {
-                    draw_hint_popup(ui, state, engine, cx);
+                    draw_hint_popup(ui, &mut state.modifier_hint, engine.settings);
                 }
             },
             None,
