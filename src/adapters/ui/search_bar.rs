@@ -83,22 +83,28 @@ pub(crate) fn open_or_focus_for(
     );
 }
 
-/// Draw the search bar popup content.
-pub fn draw_search_bar(
+/// 검색창에 저장된 대상을 우선하고, 대상 없이 연 검색창만 현재 터미널을 찾는다.
+pub(crate) fn search_target(
+    payload: &crate::adapters::ui::popup::PopupPayload,
+    state: &MainViewState,
+    engine: &EngineRead<'_>,
+) -> u32 {
+    match payload {
+        crate::adapters::ui::popup::PopupPayload::Search { surface_id } => *surface_id,
+        _ => focused_terminal_surface_id(state, engine),
+    }
+}
+
+pub(crate) fn draw_search_bar(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    target: u32,
+    search: &mut crate::search_state::SearchState,
+    viewports: &mut crate::state::terminal_view::TerminalViewports,
     engine: &EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let theme = crate::theme::theme();
-
-    // 팝업의 focused 상태에 텍스트 필드 포커스를 맞춘다.
     let want_focus = cx.keys.receives();
-    // 검색 대상은 인스턴스가 가진 surface다. 대상 없이 연 검색창만 포커스된 터미널을 찾는다.
-    let target = match cx.payload {
-        crate::adapters::ui::popup::PopupPayload::Search { surface_id } => *surface_id,
-        _ => focused_terminal_surface_id(state, engine),
-    };
 
     // Layout stays inside the body. Allow the Input's outside ring into the shell padding.
     ui.set_clip_rect(
@@ -141,9 +147,9 @@ pub fn draw_search_bar(
             .id(query_id)
             .placeholder(t("search.placeholder"))
             .width(input_width)
-            .invalid(!state.search.query.is_empty() && state.search.last_error.is_some())
+            .invalid(!search.query.is_empty() && search.last_error.is_some())
             .focus_look(field_keys)
-            .show(ui, &theme, &mut state.search.query);
+            .show(ui, &theme, &mut search.query);
         // 그리는 중 egui가 놓은 필드 포커스(Enter로 끝낸 입력, 다른 자리 누름, 아직 상호작용하지 않는 첫 패스)는 막대가
         // 키를 가진 동안 되찾는다.
         if field_keys && !response.has_focus() && ui.memory(|m| m.focused().is_none()) {
@@ -159,8 +165,8 @@ pub fn draw_search_bar(
                 action = PopupAction::ReleaseFocus;
             } else {
                 if response.changed() {
-                    state.search.surface_id = target;
-                    run_search(state, &engine.as_ref());
+                    search.surface_id = target;
+                    run_search(search, engine);
                 }
 
                 // 방향은 그 누름 사건의 수식키로 정한다. 한 패스에 한 번만 움직이고 Shift+Enter가 이긴다.
@@ -169,27 +175,27 @@ pub fn draw_search_bar(
                     .keys
                     .consume_key(egui::Modifiers::SHIFT, egui::Key::Enter)
                 {
-                    state.search.prev_match();
-                    scroll_to_current_match(state, engine);
+                    search.prev_match();
+                    scroll_to_current_match(search, viewports, engine);
                 } else if cx.keys.consume(BasicKey::Confirm) {
-                    state.search.next_match();
-                    scroll_to_current_match(state, engine);
+                    search.next_match();
+                    scroll_to_current_match(search, viewports, engine);
                 }
 
                 if cx.keys.consume(BasicKey::Up) {
-                    state.search.prev_match();
-                    scroll_to_current_match(state, engine);
+                    search.prev_match();
+                    scroll_to_current_match(search, viewports, engine);
                 }
                 if cx.keys.consume(BasicKey::Down) {
-                    state.search.next_match();
-                    scroll_to_current_match(state, engine);
+                    search.next_match();
+                    scroll_to_current_match(search, viewports, engine);
                 }
             }
         }
 
         // 검색어가 있는데 결과가 없거나 정규식 오류이면 카운터를 오류색으로 표시한다.
-        let has_query = !state.search.query.is_empty();
-        let (counter_text, counter_color) = if state.search.matches.is_empty() {
+        let has_query = !search.query.is_empty();
+        let (counter_text, counter_color) = if search.matches.is_empty() {
             let color = if has_query {
                 theme.accent_danger_raised()
             } else {
@@ -198,13 +204,13 @@ pub fn draw_search_bar(
             ("0/0".to_string(), color)
         } else {
             let text = t("search.match_count")
-                .replace("{current}", &(state.search.current_index + 1).to_string())
-                .replace("{total}", &state.search.matches.len().to_string());
+                .replace("{current}", &(search.current_index + 1).to_string())
+                .replace("{total}", &search.matches.len().to_string());
             (text, theme.text_muted())
         };
         draw_counter(ui, &counter_text, counter_color.into());
 
-        let nav_enabled = !state.search.matches.is_empty();
+        let nav_enabled = !search.matches.is_empty();
         if nav_button(
             ui,
             &theme,
@@ -212,8 +218,8 @@ pub fn draw_search_bar(
             nav_enabled,
             t("search.prev_match_tooltip"),
         ) {
-            state.search.prev_match();
-            scroll_to_current_match(state, engine);
+            search.prev_match();
+            scroll_to_current_match(search, viewports, engine);
         }
         if nav_button(
             ui,
@@ -222,44 +228,38 @@ pub fn draw_search_bar(
             nav_enabled,
             t("search.next_match_tooltip"),
         ) {
-            state.search.next_match();
-            scroll_to_current_match(state, engine);
+            search.next_match();
+            scroll_to_current_match(search, viewports, engine);
         }
 
         if toggle_button(
             ui,
             &theme,
             "Aa",
-            !state.search.case_insensitive,
+            !search.case_insensitive,
             t("search.case_tooltip"),
         ) {
-            state.search.case_insensitive = !state.search.case_insensitive;
-            run_search(state, &engine.as_ref());
+            search.case_insensitive = !search.case_insensitive;
+            run_search(search, engine);
         }
-        if toggle_button(
-            ui,
-            &theme,
-            ".*",
-            state.search.regex,
-            t("search.regex_tooltip"),
-        ) {
-            state.search.regex = !state.search.regex;
-            run_search(state, &engine.as_ref());
+        if toggle_button(ui, &theme, ".*", search.regex, t("search.regex_tooltip")) {
+            search.regex = !search.regex;
+            run_search(search, engine);
         }
         if toggle_button(
             ui,
             &theme,
             "ab",
-            state.search.whole_word,
+            search.whole_word,
             t("search.whole_word_tooltip"),
         ) {
-            state.search.whole_word = !state.search.whole_word;
-            run_search(state, &engine.as_ref());
+            search.whole_word = !search.whole_word;
+            run_search(search, engine);
         }
 
         draw_divider(ui, &theme);
         if nav_button(ui, &theme, icons::CLOSE, true, t("search.close_tooltip")) {
-            state.search.clear();
+            search.clear();
             action = PopupAction::Close;
         }
 
@@ -465,35 +465,35 @@ fn toggle_button(
 }
 
 /// 검색 상태 필드를 빌려 검색을 실행한다.
-fn run_search(state: &mut MainViewState, engine: &EngineRead<'_>) {
-    let surface_id = state.search.surface_id;
-    let query = state.search.query.clone();
+fn run_search(search: &mut crate::search_state::SearchState, engine: &EngineRead<'_>) {
+    let surface_id = search.surface_id;
+    let query = search.query.clone();
     let options = SearchOptions {
-        case_insensitive: state.search.case_insensitive,
-        regex: state.search.regex,
-        whole_word: state.search.whole_word,
+        case_insensitive: search.case_insensitive,
+        regex: search.regex,
+        whole_word: search.whole_word,
     };
     let result = engine.find_terminal_by_id(surface_id).map(|terminal| {
         terminal.with_content(|view| {
-            state.search.epoch = view.cut().epoch;
+            search.epoch = view.cut().epoch;
             view.search(&query, &options)
         })
     });
     match result {
         Some(Ok(matches)) => {
-            state.search.matches = matches;
-            state.search.last_error = None;
+            search.matches = matches;
+            search.last_error = None;
         }
         Some(Err(SearchError::InvalidRegex(msg))) => {
-            state.search.matches.clear();
-            state.search.last_error = Some(msg);
+            search.matches.clear();
+            search.last_error = Some(msg);
         }
         None => {}
     }
-    if state.search.matches.is_empty() {
-        state.search.current_index = 0;
-    } else if state.search.current_index >= state.search.matches.len() {
-        state.search.current_index = state.search.matches.len() - 1;
+    if search.matches.is_empty() {
+        search.current_index = 0;
+    } else if search.current_index >= search.matches.len() {
+        search.current_index = search.matches.len() - 1;
     }
 }
 
@@ -510,16 +510,16 @@ fn focused_terminal_surface_id(
         .unwrap_or(0)
 }
 
-fn scroll_to_current_match(state: &mut MainViewState, engine: &EngineRead<'_>) {
-    let surface_id = state.search.surface_id;
-    let search = &state.search;
-    state
-        .terminal_views
-        .update(&engine.as_ref(), surface_id, |viewport, cut| {
-            if let Some(offset) = search.scroll_to_current(cut) {
-                viewport.set_scroll_offset(cut, offset);
-            }
-        });
+fn scroll_to_current_match(
+    search: &crate::search_state::SearchState,
+    viewports: &mut crate::state::terminal_view::TerminalViewports,
+    engine: &EngineRead<'_>,
+) {
+    viewports.update(&engine.as_ref(), search.surface_id, |viewport, cut| {
+        if let Some(offset) = search.scroll_to_current(cut) {
+            viewport.set_scroll_offset(cut, offset);
+        }
+    });
 }
 
 #[cfg(test)]

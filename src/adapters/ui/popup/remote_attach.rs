@@ -181,12 +181,17 @@ fn attach_summaries(profiles: &RemoteProfiles) -> Vec<ProfileSummary> {
         .collect()
 }
 
-fn enqueue(state: &mut MainViewState, request: BrowserRequest) {
+pub(super) fn enqueue(state: &mut MainViewState, request: BrowserRequest) {
     state.dispatch_intent(crate::intent::Intent::RemoteBrowser(request).from_user_context_menu());
 }
-fn connect(state: &mut MainViewState, st: &mut UiState, name: String) {
+fn connect(
+    view: &std::sync::Weak<()>,
+    send: &mut dyn FnMut(BrowserRequest),
+    st: &mut UiState,
+    name: String,
+) {
     if let Some(id) = st.request.take() {
-        enqueue(state, BrowserRequest::Cancel { id });
+        send(BrowserRequest::Cancel { id });
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -197,38 +202,35 @@ fn connect(state: &mut MainViewState, st: &mut UiState, name: String) {
     st.ready = false;
     st.created = None;
     st.conn = Conn::Connecting;
-    enqueue(
-        state,
-        BrowserRequest::Browse {
-            id,
-            profile: name,
-            view: state.webview_identity.clone(),
-        },
-    );
+    send(BrowserRequest::Browse {
+        id,
+        profile: name,
+        view: view.clone(),
+    });
 }
-fn start_create(state: &mut MainViewState, st: &mut UiState) {
+fn start_create(send: &mut dyn FnMut(BrowserRequest), st: &mut UiState) {
     if st.creating() || !st.ready {
         return;
     }
     if let Some(id) = st.request {
         st.phase = NewWsPhase::Creating;
-        enqueue(state, BrowserRequest::Create { id });
+        send(BrowserRequest::Create { id });
     }
 }
-fn push_attach(state: &mut MainViewState, st: &mut UiState, workspace: u32) {
+fn push_attach(send: &mut dyn FnMut(BrowserRequest), st: &mut UiState, workspace: u32) {
     if let Some(id) = st.request.take() {
         st.ready = false;
-        enqueue(state, BrowserRequest::Connect { id, workspace });
+        send(BrowserRequest::Connect { id, workspace });
     }
 }
-fn cancel_browse(state: &mut MainViewState, st: &mut UiState) {
+fn cancel_browse(send: &mut dyn FnMut(BrowserRequest), st: &mut UiState) {
     if let Some(id) = st.request.take() {
-        enqueue(state, BrowserRequest::Cancel { id });
+        send(BrowserRequest::Cancel { id });
     }
     *st = UiState::default();
 }
 fn cleanup(ctx: &egui::Context, state: &mut MainViewState) {
-    cancel_browse(state, &mut read_ui(ctx));
+    cancel_browse(&mut |request| enqueue(state, request), &mut read_ui(ctx));
     clear_ui(ctx);
 }
 pub fn on_close_remote_attach_popup(
@@ -273,10 +275,10 @@ pub(crate) fn receive_update(
 }
 
 /// PopupDef.draw_fn 진입점.
-pub fn draw_remote_attach_popup(
+pub(super) fn draw_remote_attach_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    view: std::sync::Weak<()>,
+    mut send: impl FnMut(BrowserRequest),
     keys: &mut super::keys::PopupKeys,
 ) -> PopupAction {
     let th = theme::theme();
@@ -288,7 +290,7 @@ pub fn draw_remote_attach_popup(
 
     let mut close = false;
     if let Some(new_ws) = st.created.take() {
-        push_attach(state, &mut st, new_ws);
+        push_attach(&mut send, &mut st, new_ws);
         close = true;
     }
 
@@ -334,17 +336,17 @@ pub fn draw_remote_attach_popup(
     );
 
     if let Some(name) = draw_left_pane(ui, &th, left_rect, &summaries, st.attach_sel.as_deref()) {
-        connect(state, &mut st, name);
+        connect(&view, &mut send, &mut st, name);
     }
     let (scroll_to_sel, enter) = nav::handle_keys(keys, &mut st);
     do_connect |= enter;
     match draw_right_pane(ui, &th, right_rect, &mut st, scroll_to_sel) {
         RightAction::RetryBrowse => {
             if let Some(name) = st.attach_sel.clone() {
-                connect(state, &mut st, name);
+                connect(&view, &mut send, &mut st, name);
             }
         }
-        RightAction::RetryCreate => start_create(state, &mut st),
+        RightAction::RetryCreate => start_create(&mut send, &mut st),
         RightAction::None => {}
     }
 
@@ -358,7 +360,7 @@ pub fn draw_remote_attach_popup(
         connecting,
         st.create_mode(),
     ) {
-        FooterAction::Cancel if connecting => cancel_browse(state, &mut st),
+        FooterAction::Cancel if connecting => cancel_browse(&mut send, &mut st),
         FooterAction::Cancel => close = true,
         FooterAction::Connect => do_connect = true,
         FooterAction::None => {}
@@ -367,9 +369,9 @@ pub fn draw_remote_attach_popup(
     // 새로 만들기는 생성 완료 뒤 연결하므로 지금 닫지 않는다.
     if do_connect && can_connect {
         match st.ws_sel {
-            Some(WsSel::New) => start_create(state, &mut st),
+            Some(WsSel::New) => start_create(&mut send, &mut st),
             Some(WsSel::Existing(ws)) => {
-                push_attach(state, &mut st, ws);
+                push_attach(&mut send, &mut st, ws);
                 close = true;
             }
             None => {}
@@ -377,7 +379,7 @@ pub fn draw_remote_attach_popup(
     }
 
     if close {
-        cancel_browse(state, &mut st);
+        cancel_browse(&mut send, &mut st);
         clear_ui(&ctx);
         PopupAction::Close
     } else {

@@ -261,7 +261,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::search_bar::search_bar_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::search_bar::draw_search_bar,
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::search_bar::draw_search_bar(
+                    ui, crate::adapters::ui::search_bar::search_target(cx.payload, state, engine),
+                    &mut state.search, &mut state.terminal_views, engine, cx,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(crate::adapters::ui::search_bar::on_close_search_bar),
@@ -509,7 +512,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::remote_tool::draw_remote_tool_popup(ui, state, engine, cx),
+                draw_fn: |ui, state, _, cx| super::remote_tool::draw_remote_tool_popup(ui, state.webview_identity.clone(), cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(|ctx, state, engine, _| {
@@ -536,9 +539,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| {
-                    super::remote_attach::draw_remote_attach_popup(ui, state, engine, &mut cx.keys)
-                },
+                draw_fn: |ui, state, _, cx| super::remote_attach::draw_remote_attach_popup(
+                    ui, state.webview_identity.clone(), |request| super::remote_attach::enqueue(state, request), &mut cx.keys,
+                ),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(|ctx, state, engine, _| {

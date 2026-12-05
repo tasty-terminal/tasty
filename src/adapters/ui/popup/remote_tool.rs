@@ -274,10 +274,9 @@ pub fn on_close_remote_tool_popup(
 }
 
 /// PopupDef.draw_fn 진입점.
-pub fn draw_remote_tool_popup(
+pub(super) fn draw_remote_tool_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    view: std::sync::Weak<()>,
     cx: &mut super::PopupCx<'_>,
 ) -> PopupAction {
     let instance = cx.instance;
@@ -286,7 +285,7 @@ pub fn draw_remote_tool_popup(
     let ctx = ui.ctx().clone();
     let mut st = read_ui(&ctx);
 
-    st.view = state.webview_identity.clone();
+    st.view = view;
 
     let mut profiles = RemoteProfiles::load();
     let passkeys = Passkeys::load();
