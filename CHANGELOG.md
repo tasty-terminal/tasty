@@ -19,7 +19,7 @@
 
 ### Fixed
 
-- 터미널에서 IME 조합 중 단축키로 포커스를 옮기면 조합한 글자가 원래 터미널에 한 번만 입력된다.
+- 터미널에서 IME 조합 중 단축키로 다른 터미널 페인에 포커스를 옮기면 조합한 글자가 원래 터미널에 한 번만 입력된다.
 
 - **헤드리스의 플러그인 호출과 GUI에서 `workspace` 문자열을 함께 보낸 요청도 닫혔거나 없는 surface의 `surface.meta.set`·`get`·`unset`·`list`를 다른 경로와 같은 `-32602`(`no live surface <id> (named by '<메서드>')`)로 거절한다.** 전에는 이 두 경로에서 `set`이 `Surface <id> not found`를 냈고, `unset`은 성공했으며, `get`·`list`는 그 surface에 남은 값(없으면 `null`·빈 맵)을 돌려줬다. GUI에서 창이 닫혀 보관된(parked) 세션의 열린 surface는 `workspace`를 함께 보내도 그 surface에서 처리된다(전에는 `set`이 `Surface <id> not found`로 실패했다).
 - **macOS·Linux에서 셸을 자동 탐지할 때(셸 설정이 비었거나 없는 경로일 때) 로그인 셸과 `$SHELL` 가운데 파일 이름이 `nologin`·`false`인 후보를 건너뛰고 그다음 후보를 고른다(탐지 순서: 로그인 셸, `$SHELL`, `/bin/zsh`·`/bin/bash`·`/bin/sh`).** 전에는 로그인 셸이 `/usr/sbin/nologin`인 계정(시스템 계정·CI 계정 등)에서 자동 탐지가 그 값을 새 터미널의 실행 셸로 골라, 새 터미널(탭·분할, headless `pty.spawn`, 저널·프리셋 복원)이 열리자마자 끝났다(관측한 예: `/usr/sbin/nologin`, 종료 코드 1). 셸 설정이 비지 않았고 없는 경로도 아니면 탐지를 거치지 않으므로, 설정 파일의 `general.shell`에 이미 저장된 `nologin`·`false` 경로는 그 파일이 있으면 그대로 실행된다. 이때는 셸 경로를 직접 지정하거나 값을 비워 자동 탐지로 돌린다.

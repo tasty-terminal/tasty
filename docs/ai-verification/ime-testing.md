@@ -40,7 +40,8 @@ call("surface.ime_disable")
 2. 한글 조합 중 **command palette·notifications(intent 팝업)** → 현재 동작상 **flush**(dispatch 지연으로 체크 시 미포커스). 변경 후에도 같은지 확인한다.
 3. search_bar가 열린 상태에서 바깥을 클릭하고, `ui.state`의 `gate_host_popup_focused=false`와 `keyboard_shortcuts_gated=false`로 비포커스 전제를 확인한다. 조합 중 `find` 재입력 → 조합 문자 **폐기**(clear), PTY 미전송. 팝업 열림 값만으로 실제 프레임·포커스 처리를 확인했다고 보지 않는다.
 4. 조합 중 **Ctrl+letter**(예: 'ㅊ' 조합 중 Ctrl+C) → physical 폴백으로 control char(0x03) 전송, 조합문자 아님.
-5. 위 3케이스에서 `ime_status.has_preedit` 가 처리 후 `false`.
+5. 좌우 터미널 페인에서 한쪽에 조합을 시작하고 단축키로 반대쪽에 포커스를 옮긴다. 원래 페인에 조합 문자가 한 번만 전달되고, 뒤늦게 도착한 같은 조합의 Commit은 어느 페인에도 추가 입력을 만들지 않아야 한다.
+6. 단축키 처리 뒤 `ime_status.has_preedit` 가 처리 후 `false`.
 
 ## 제한
 
