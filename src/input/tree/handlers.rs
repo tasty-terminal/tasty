@@ -208,6 +208,9 @@ impl<'a> Routing<'a> {
                     self.from_attached = !p.covers;
                     Flow::Pass
                 } else {
+                    // A key yielded by an attached popup can reach ancestor bindings.
+                    // The widget underneath the popup does not receive that key.
+                    self.from_attached = !p.covers;
                     self.content(node, p.keyboard, receiver)
                 }
             }
