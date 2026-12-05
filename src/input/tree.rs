@@ -8,7 +8,7 @@ mod path;
 pub(crate) mod pointer;
 
 pub(crate) use dispatch::{Flow, NodeCx};
-pub(crate) use handlers::{KeyEvent, egui_surface, route_separate_key, yielding_surface};
+pub(crate) use handlers::{KeyEvent, egui_surface, yielding_surface};
 pub(crate) type SurfaceKeyHandler =
     fn(&mut dyn tasty_model::Surface, &mut NodeCx<'_>, &KeyEvent<'_>, bool) -> Flow;
 #[cfg(feature = "gui")]
@@ -16,8 +16,11 @@ pub(crate) use input_port::NodeEditor;
 pub(crate) use input_port::{InputPort, SurfacePort};
 pub(crate) use path::{KeyPath, selected_key};
 
-use crate::adapters::ui::input::key_level::{BindingPlan, BindingSite, KeyLevel};
-use crate::adapters::ui::input::key_route::{KeyNode, Routed};
+use crate::adapters::ui::input::edit_key::EditBindings;
+use crate::adapters::ui::input::key_level::{
+    BindingMatches, BindingPlan, BindingSite, KeyLevel, PathLevels,
+};
+use crate::adapters::ui::input::key_route::{KeyNode, KeyReceiver, RouteKey, Routed};
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
@@ -70,7 +73,11 @@ pub(crate) fn route_window_key(
         .iter()
         .filter(|node| matches!(node, KeyNode::Popup(_)))
         .peekable();
+    let mut surface = None;
     let mut handle = |cx: &mut NodeCx<'_>| {
+        if let Some(port) = cx.ports().surface_input() {
+            surface = Some(port);
+        }
         if let Some(node) = overlay.take()
             && routing.visit(node, Some(cx), None) == Flow::Handled
         {
@@ -128,9 +135,57 @@ pub(crate) fn route_window_key(
             &mut handle,
         ),
     };
+    let bind = |receiver| Routed {
+        receiver,
+        port: InputPort::for_receiver(receiver, surface),
+        levels: path.levels(),
+        escape: key.bare_escape(),
+    };
     if outcome == dispatch::Outcome::Gone {
-        routing.select(crate::adapters::ui::input::key_route::KeyReceiver::Drop);
-        return (routing.result, BindingPlan::default());
+        return (bind(KeyReceiver::Drop), BindingPlan::default());
     }
-    routing.finish()
+    let (receiver, fallback, sites) = routing.finish();
+    (
+        bind(receiver),
+        BindingPlan {
+            sites,
+            fallback: Some(bind(fallback)),
+            ..Default::default()
+        },
+    )
+}
+
+/// Settings and preset editor windows have no main layout tree. They feed their own
+/// window widget and bindings to the same handler as a main window.
+pub(crate) fn route_separate_key(
+    path: &[KeyNode],
+    key: RouteKey,
+    edits: &EditBindings,
+    matching: &[KeyLevel],
+) -> Routed {
+    let levels = path
+        .iter()
+        .filter_map(|node| match node {
+            KeyNode::Scope(s) => Some(s.level),
+            _ => None,
+        })
+        .fold(PathLevels::engine_only(), PathLevels::with);
+    let matching = BindingMatches {
+        levels: PathLevels::from_levels(matching.iter().copied()),
+        popups: Vec::new(),
+    };
+    let mut route = handlers::Routing::new(path.first(), levels, key, edits, &matching);
+    if path
+        .iter()
+        .all(|node| route.visit(node, None, None) == Flow::Pass)
+    {
+        route.record_level(KeyLevel::Engine);
+    }
+    let (receiver, _, _) = route.finish();
+    Routed {
+        receiver,
+        port: InputPort::for_receiver(receiver, None),
+        levels,
+        escape: key.bare_escape(),
+    }
 }

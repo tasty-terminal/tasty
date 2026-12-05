@@ -55,6 +55,18 @@ const HANDLER_MODULE: &str = "crate::input::tree::handlers";
 const ALLOWED_CRATE_PATHS: &[(&str, &str)] = &[
     ("crate::input::tree::dispatch::Flow", "처리 결과"),
     (
+        "crate::input::tree::SurfaceKeyHandler",
+        "현재 방문에서 결속한 객체와 NodeCx를 받는 함수 포인터",
+    ),
+    (
+        "crate::adapters::ui::input::key_level::BindingMatches",
+        "이 키와 일치하는 후보의 단계 및 팝업 ID 값",
+    ),
+    (
+        "crate::adapters::ui::input::key_level::BindingSite",
+        "일치한 후보의 단계 또는 팝업 ID 값",
+    ),
+    (
         "crate::input::tree::dispatch::NodeCx",
         "처리기 문맥. 처리기에 드러나는 면은 문맥 타입 검사가 본다",
     ),
