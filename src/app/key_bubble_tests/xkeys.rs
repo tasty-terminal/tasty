@@ -60,26 +60,30 @@ impl XKeys {
                 xlib::RevertToParent,
                 xlib::CurrentTime,
             );
-            (self.xlib.XSync)(self.display, xlib::False);
         }
+        self.sync();
         true
     }
 
     /// 키 이름(`XStringToKeysym` 이름, 예: `a`, `Control_L`, `Escape`, `F9`)의 누름 또는 뗌 하나를 보낸다.
     pub(super) fn send(&self, name: &str, down: bool) {
         let c = CString::new(name).expect("keysym name");
-        // SAFETY: c 는 NUL 로 끝나는 문자열이고 display 는 살아 있다.
-        let code = unsafe {
-            let sym = (self.xlib.XStringToKeysym)(c.as_ptr());
-            assert_ne!(sym, 0, "unknown keysym {name}");
-            (self.xlib.XKeysymToKeycode)(self.display, sym)
-        };
+        // SAFETY: The CString remains alive for the duration of this call.
+        let sym = unsafe { (self.xlib.XStringToKeysym)(c.as_ptr()) };
+        assert_ne!(sym, 0, "unknown keysym {name}");
+        // SAFETY: The key symbol is valid and this object owns the live display.
+        let code = unsafe { (self.xlib.XKeysymToKeycode)(self.display, sym) };
         assert_ne!(code, 0, "keysym {name} has no keycode on the test display");
         // SAFETY: 위에서 얻은 keycode 로 지연 없이 보낸다.
         unsafe {
             (self.xtest.XTestFakeKeyEvent)(self.display, u32::from(code), i32::from(down), 0);
-            (self.xlib.XSync)(self.display, xlib::False);
         }
+        self.sync();
+    }
+
+    fn sync(&self) {
+        // SAFETY: The display is owned by XKeys and is closed only in Drop.
+        unsafe { (self.xlib.XSync)(self.display, xlib::False) };
     }
 }
 
