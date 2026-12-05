@@ -1014,6 +1014,31 @@ impl PopupManager {
             })
             .filter(|(_, ids)| !ids.is_empty())
             .collect();
+        // A popup's registered foreground controls follow its shell even when they are
+        // independent Areas (a picker menu, for example).
+        if !self.child_layers.is_empty() {
+            ctx.memory(|memory| {
+                for (&instance, children) in &self.child_layers {
+                    let Some(popup) = self.instance(instance) else {
+                        continue;
+                    };
+                    let body =
+                        egui::LayerId::new(egui::Order::Foreground, area_id_of(popup.id, instance));
+                    if ranked_layers.contains(&(popup.z_seq, body)) {
+                        ranked_layers.extend(
+                            memory
+                                .layer_ids()
+                                .filter(|layer| {
+                                    layer.order == egui::Order::Foreground
+                                        && children.contains(&layer.id)
+                                        && memory.areas().is_visible(layer)
+                                })
+                                .map(|layer| (popup.z_seq, layer)),
+                        );
+                    }
+                }
+            });
+        }
         for (iid, reason) in closed {
             self.close_instance(iid, reason);
         }

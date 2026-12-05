@@ -267,7 +267,6 @@ impl Scene {
                 let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
                 crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &read, &layout);
                 draw_prepared_plugin_popups(ctx, state, &read, manager, Some(&layout), prepared);
-                crate::adapters::ui::popup::order_drawn_popups(ctx, state);
                 seen.focus_before_late = ctx.memory(|m| m.focused());
                 end_pass(ctx, state);
                 if late {
@@ -279,6 +278,7 @@ impl Scene {
                         });
                 }
                 after(ctx, state);
+                crate::adapters::ui::popup::order_drawn_popups(ctx, state);
             },
         ));
         // 패스 안의 `top_modal_layer` 는 그 패스가 읽는 하한이다. 패스 끝 등록은 egui 패스가 끝난 뒤에 보인다.
@@ -975,8 +975,8 @@ fn expand_by_key(s: &mut Scene, mut each: impl FnMut(&Context, &mut crate::state
     );
     s.pass_with(&mut each);
     assert!(
-        ordered_above(&s.ctx, plugin_block(P), plugin_shell(P)),
-        "the first expanded pass puts the new block over the shell"
+        ordered_above(&s.ctx, plugin_shell(P), plugin_block(P)),
+        "the first expanded pass puts the shell over its block"
     );
 }
 
@@ -1066,12 +1066,11 @@ fn a_window_foreground_layer_between_the_shell_and_the_block_is_recorded_on_the_
     s.pass_with(&mut fg);
     s.pass_with(&mut fg);
     assert!(
-        ordered_above(&s.ctx, fg_layer, plugin_shell(P)),
-        "the window foreground layer sits over the shell"
+        ordered_above(&s.ctx, plugin_shell(P), fg_layer),
+        "the visible popup is above the window foreground widget"
     );
     expand_by_key(&mut s, &mut fg);
-    // 기록: 처음 펼친 패스는 막이가 처음 보인 패스라 plugin 레이어를 함께 올린다(`PassLift`). 셸이 창 Foreground
-    // 레이어 위로 가므로 그 레이어는 셸과 막이 사이에 끼지 않는다.
+    // 펼친 패스에서도 창 위젯은 셸 아래에 남는다.
     assert!(
         ordered_above(&s.ctx, plugin_shell(P), fg_layer),
         "the shell went over the window foreground layer"
@@ -1118,9 +1117,9 @@ fn a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass() 
     s.window_area = Some(x);
     s.pass();
     assert!(
-        ordered_above(&s.ctx, x_layer, plugin_shell(P))
+        ordered_above(&s.ctx, plugin_shell(P), plugin_block(P))
             && ordered_above(&s.ctx, plugin_block(P), x_layer),
-        "대조: the expanded pass puts the window area between the shell and the block"
+        "the expanded pass places both the shell and cover above the window area"
     );
     assert!(s.feed(tab()), "Tab reaches egui");
     let transition = s.pass();

@@ -484,18 +484,18 @@ fn a_tab_right_after_expanding_a_host_cover_keeps_its_focus_on_the_next_pass() {
     assert!(s.feed(tab()), "Tab reaches egui");
     s.pass();
     let first = s.focused();
-    let block_over_body = s.ctx.memory(|m| {
+    let body_over_block = s.ctx.memory(|m| {
         let at = |l: egui::LayerId| m.layer_ids().position(|x| x == l);
         matches!(
             (at(host_block(FOLD_HOST, iid)), at(host_area(FOLD_HOST, iid))),
-            (Some(b), Some(a)) if b > a
+            (Some(b), Some(a)) if a > b
         )
     });
     let next = s.pass();
     assert_eq!(first, Some(host_fold_button(iid)), "first Tab");
     assert!(
-        block_over_body,
-        "the first expanded pass puts the new block over the body"
+        body_over_block,
+        "the first expanded pass keeps the body over its block"
     );
     assert_eq!(s.focused(), first, "the focus stays on the expanded popup");
     assert!(!s.on_side(), "a covered window widget took focus");
@@ -552,8 +552,8 @@ fn a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass
             .collect()
     });
     assert!(
-        matches!(order[..], [Some(a), Some(c), Some(x), Some(b)] if a < x && c < x && x < b),
-        "대조: the expanded pass puts the window area over the body and the child and under the block: {order:?}"
+        matches!(order[..], [Some(a), Some(c), Some(x), Some(b)] if x < b && b < a && a < c),
+        "the expanded pass puts the window area below the cover, body and child: {order:?}"
     );
     assert!(s.feed(tab()), "Tab reaches egui");
     child_allowed.borrow_mut().clear();

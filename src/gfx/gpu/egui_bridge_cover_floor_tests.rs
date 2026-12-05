@@ -3,7 +3,6 @@
 
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::focus::PopupNode;
-use crate::adapters::ui::popup::order_drawn_popups;
 use crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID;
 use crate::plugin_bridge::popup_render::cover_floor_tests::{
     ABOVE_HOST, BELOW_HOST, Scene, Seen, host_area, host_block, plugin_block, plugin_shell,
@@ -15,7 +14,7 @@ const P: u64 = 42;
 const Q: u64 = 43;
 
 fn ordered_pass(s: &mut Scene) -> Seen {
-    s.pass_with(|ctx, state| order_drawn_popups(ctx, state))
+    s.pass()
 }
 
 fn settle_ordered(s: &mut Scene) -> Seen {
