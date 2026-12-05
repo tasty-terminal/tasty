@@ -73,8 +73,7 @@ pub(crate) fn wire_button(button: winit::event::MouseButton) -> bool {
     matches!(button, Left | Right | Middle)
 }
 
-/// 포인터 이동·휠의 `side` 대상. 버튼을 누른 채면 마지막으로 누른 leaf가 받고, 그 leaf가 다른 쪽이면 이쪽은
-/// 받지 않는다(로컬 A를 누른 채 attach B를 누르면 이동·휠은 B로 간다). 누른 버튼이 없으면 포인터 아래 영역이다.
+/// 포인터 이동의 `side` 대상. 가장 최근 누름을 받은 쪽이 이동을 받는다. 버튼이 없으면 포인터 아래 영역이다.
 /// 로컬과 attach가 같은 판정을 쓴다.
 pub(crate) fn motion_target(
     regions: &[MeshFrameRegion],
@@ -83,9 +82,10 @@ pub(crate) fn motion_target(
     x: f32,
     y: f32,
 ) -> Option<MeshFrameRegion> {
-    match presses.last_mesh() {
-        Some(p) if p.side != side => None,
-        last => pointer_target(regions, last, side, x, y),
+    match presses.motion_grab() {
+        Some((_, Grab::Mesh(p))) if p.side == side => pointer_target(regions, Some(p), side, x, y),
+        Some(_) => None,
+        None => pointer_target(regions, None, side, x, y),
     }
 }
 
@@ -168,7 +168,7 @@ pub(crate) fn mesh_button_target(
                 return MeshButtonRoute::Pass;
             };
             let last = presses.sent_at(p);
-            presses.forget(button);
+            presses.release(button);
             let Some(region) = regions.iter().find(|r| r.id == p.id && r.side == p.side) else {
                 // 누른 leaf가 배치에서 빠졌다. 아래 단계가 기록 없는 사건으로 다시 찾으면 포인터 아래 다른 mesh에
                 // 짝 없는 뗌이 간다.
@@ -387,10 +387,41 @@ mod tests {
         }
     }
 
-    /// 로컬 A를 왼쪽으로 누른 채 attach B를 오른쪽으로 누르면, 누른 동안의 포인터 이동·휠은 마지막으로 누른 B가
+    #[test]
+    fn a_terminal_or_cancelled_drag_never_moves_the_mesh_under_the_pointer() {
+        use winit::event::MouseButton::{Left, Middle};
+        let regions = [
+            region(1, 10.0, MeshSide::Local),
+            region(2, 70.0, MeshSide::Attach),
+        ];
+        let mut grabs = PointerGrabs::default();
+        grabs.press(Left, Grab::Mesh(pressed(1, MeshSide::Local)));
+        grabs.reported(Middle, 3);
+        for (side, y) in [(MeshSide::Local, 20.0), (MeshSide::Attach, 80.0)] {
+            assert!(motion_target(&regions, &grabs, side, 5.0, y).is_none());
+        }
+        grabs.release(Middle);
+        assert_eq!(
+            motion_target(&regions, &grabs, MeshSide::Local, 5.0, 80.0)
+                .unwrap()
+                .id,
+            1
+        );
+        grabs.cancel(Left);
+        assert!(motion_target(&regions, &grabs, MeshSide::Attach, 5.0, 80.0).is_none());
+        grabs.release(Left);
+        assert_eq!(
+            motion_target(&regions, &grabs, MeshSide::Attach, 5.0, 80.0)
+                .unwrap()
+                .id,
+            2
+        );
+    }
+
+    /// 로컬 A를 왼쪽으로 누른 채 attach B를 오른쪽으로 누르면, 누른 동안의 포인터 이동은 마지막으로 누른 B가
     /// 받는다. 포인터가 A 위여도 로컬 조회가 먼저 가져가지 않는다. B를 떼면 다시 A가 받는다. 반대 순서도 같다.
     #[test]
-    fn moves_and_wheels_go_to_the_last_pressed_leaf() {
+    fn moves_go_to_the_last_pressed_leaf() {
         for (first, second) in [
             (MeshSide::Local, MeshSide::Attach),
             (MeshSide::Attach, MeshSide::Local),

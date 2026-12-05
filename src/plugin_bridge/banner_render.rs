@@ -213,9 +213,10 @@ fn collect_mesh_banner_input(
     ctx.input(|i| {
         let modifiers = map_modifiers(&i.modifiers);
         let mut events: Vec<RawInputEventWire> = Vec::new();
+        route.begin_pass(i);
         for ev in &i.events {
             match ev {
-                Event::PointerMoved(p) if mine(*p) => {
+                Event::PointerMoved(p) if route.motion(mine(*p)) => {
                     events.push(RawInputEventWire::PointerMoved {
                         x: p.x - origin.x,
                         y: p.y - origin.y,
@@ -259,7 +260,7 @@ fn collect_mesh_banner_input(
                 _ => {}
             }
         }
-        if route.hover(pointer_inside)
+        if route.hover(route.motion(pointer_inside))
             && !events
                 .iter()
                 .any(|e| matches!(e, RawInputEventWire::PointerGone))

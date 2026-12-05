@@ -147,25 +147,72 @@ impl PluginKeyBindings {
 #[cfg(feature = "gui")]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MeshPointerRoute {
+    owner: Option<tasty_model::NodeKey>,
     inside: bool,
-    pressed: Vec<egui::PointerButton>,
+    pressed: Vec<(egui::PointerButton, bool)>,
 }
 
 #[cfg(feature = "gui")]
 impl MeshPointerRoute {
-    /// 누름이 이 콘텐츠에 가는지. 포인터 대상이 이 콘텐츠면(`mine`) 버튼을 기록하고 참이다.
-    pub(crate) fn press(&mut self, button: egui::PointerButton, mine: bool) -> bool {
-        if mine && !self.pressed.contains(&button) {
-            self.pressed.push(button);
+    pub(crate) fn bind_owner(&mut self, owner: tasty_model::NodeKey) {
+        if self.owner != Some(owner) {
+            *self = Self {
+                owner: Some(owner),
+                ..Self::default()
+            };
         }
+    }
+
+    pub(crate) fn cancel_presses(&mut self) {
+        for (_, mine) in &mut self.pressed {
+            *mine = false;
+        }
+    }
+
+    /// 이번 패스 시작 때 이미 눌려 있던 버튼을 복원한다. 드래그 도중 나타난 콘텐츠는
+    /// 그 누름을 받지 않았으므로, 포인터가 위에 있어도 이동을 받지 않는다.
+    pub(crate) fn begin_pass(&mut self, input: &egui::InputState) {
+        use egui::PointerButton::{Middle, Primary, Secondary};
+        for button in [Primary, Secondary, Middle] {
+            let down = input
+                .events
+                .iter()
+                .find_map(|event| match event {
+                    egui::Event::PointerButton {
+                        button: b, pressed, ..
+                    } if *b == button => Some(!pressed),
+                    _ => None,
+                })
+                .unwrap_or_else(|| input.pointer.button_down(button));
+            if !down {
+                self.release(button);
+            } else if !self.pressed.iter().any(|&(b, _)| b == button) {
+                self.pressed.insert(0, (button, false));
+            }
+        }
+    }
+
+    pub(crate) fn motion(&self, inside: bool) -> bool {
+        self.pressed.last().map_or(inside, |&(_, mine)| mine)
+    }
+
+    pub(crate) fn press(&mut self, button: egui::PointerButton, mine: bool) -> bool {
+        if matches!(
+            button,
+            egui::PointerButton::Extra1 | egui::PointerButton::Extra2
+        ) {
+            return false;
+        }
+        self.release(button);
+        self.pressed.push((button, mine));
         mine
     }
 
-    /// 뗌이 이 콘텐츠에 가는지. 이 콘텐츠에서 누른 버튼이면 기록을 지우고 참이다.
     pub(crate) fn release(&mut self, button: egui::PointerButton) -> bool {
-        let before = self.pressed.len();
-        self.pressed.retain(|b| *b != button);
-        self.pressed.len() != before
+        self.pressed
+            .iter()
+            .position(|&(b, _)| b == button)
+            .is_some_and(|index| self.pressed.remove(index).1)
     }
 
     /// 이번 프레임 포인터가 이 콘텐츠의 대상인지 기록한다. 직전에 대상이었는데 아니게 됐으면 참이다(PointerGone

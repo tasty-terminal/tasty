@@ -19,7 +19,7 @@ pub(crate) enum Grab {
     OsResize,
     /// 위 층(egui 크롬·팝업·배너·모달). 뗌도 위에 남는다.
     Above,
-    /// plugin mesh leaf(로컬·attach). 뗌과 누른 채 이동·휠이 그 leaf로 간다.
+    /// plugin mesh leaf(로컬·attach). 뗌과 누른 채 이동이 그 leaf로 간다.
     Mesh(MeshPress),
     /// 아래 내용(surface·분할선). `report`는 누름을 앱에 보고한 터미널 surface다. 누른 채 이동과 뗌을 그 surface에
     /// 보고한다.
@@ -91,7 +91,26 @@ impl PointerGrabs {
         }
     }
 
+    /// 이동을 소유한 마지막 버튼. 플러그인에 전달할 수 없는 추가 버튼은 드래그를 가로채지 않는다.
+    pub(crate) fn motion_grab(&self) -> Option<(MouseButton, Grab)> {
+        self.held.iter().rev().copied().find(|(button, grab)| {
+            // 네이티브 리사이즈는 뗌을 삼킬 수 있다. 창으로 돌아온 이동은 새 hover다.
+            !matches!(grab, Grab::OsResize) && super::mesh_frames::wire_button(*button)
+        })
+    }
+
+    /// 숨은 수신자에 잡힌 누름을 뗌까지 소비한다. 다른 버튼과의 누름 순서를 보존한다.
+    pub(crate) fn cancel(&mut self, button: MouseButton) {
+        if let Some((_, grab)) = self.held.iter_mut().find(|(b, _)| *b == button) {
+            *grab = Grab::Above;
+        }
+        self.sent
+            .retain(|(p, _)| self.held.iter().any(|(_, g)| *g == Grab::Mesh(*p)));
+        self.hold_node(button, PointerHit::Window);
+    }
+
     /// 마지막으로 누른 채인 mesh leaf(로컬·attach 가리지 않는다). 누른 동안의 포인터 이동·휠이 이 leaf로 간다.
+    #[cfg(test)]
     pub(crate) fn last_mesh(&self) -> Option<MeshPress> {
         self.held.iter().rev().find_map(|(_, g)| match g {
             Grab::Mesh(p) => Some(*p),
@@ -128,6 +147,7 @@ impl PointerGrabs {
 
     /// 누른 채 이동을 보고할 대상: 가장 최근에 앱에 보고한 누름의 버튼 코드(0=왼쪽, 1=가운데, 2=오른쪽)와 surface.
     /// motion `cb`는 가장 최근에 누른 버튼을 싣는다(xterm 관례). 그 버튼을 떼면 그다음 최근 보고 누름이 대상이다.
+    #[cfg(test)]
     pub(crate) fn report_motion(&self) -> Option<(u8, u32)> {
         self.held.iter().rev().find_map(|(b, g)| match g {
             Grab::Content { report: Some(sid) } => report_button_code(*b).map(|code| (code, *sid)),
@@ -160,7 +180,7 @@ pub(crate) fn report_button_code(button: MouseButton) -> Option<u8> {
 #[cfg(not(target_os = "macos"))]
 impl crate::view::os_resize_press::ResizeButtons for PointerGrabs {
     fn forget_button(&mut self, button: MouseButton) {
-        self.forget(button);
+        self.release(button);
     }
 
     fn record_resize(&mut self, button: MouseButton) {

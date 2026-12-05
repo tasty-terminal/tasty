@@ -306,13 +306,30 @@ impl MainView {
         y: f32,
         terminal_rect: &PhysicalRect,
     ) -> Option<(SelectionPoint, u32, (usize, usize), usize)> {
-        let surface_id = self.state.focused_surface_id(engine)?;
+        self.selection_context_for_surface(
+            engine,
+            self.state.focused_surface_id(engine)?,
+            x,
+            y,
+            terminal_rect,
+        )
+    }
+
+    pub(super) fn selection_context_for_surface(
+        &self,
+        engine: &EngineRead<'_>,
+        surface_id: u32,
+        x: f32,
+        y: f32,
+        terminal_rect: &PhysicalRect,
+    ) -> Option<(SelectionPoint, u32, (usize, usize), usize)> {
         // hard 점유(readonly)면 mirror, 아니면 live — 실제 렌더되는 것과 동일 대상을
         // 참조해야 좌표 변환이 화면과 일치한다(docs/dev-guide/attach-behavior.md).
         let terminal = engine.visible_terminal(surface_id)?;
         // Use the actual content rect (after tab bar) instead of the raw pane rect
-        let surface_rect = self.state.focused_surface_rect(
+        let surface_rect = self.state.surface_rect_by_id(
             engine,
+            surface_id,
             *terminal_rect,
             self.base.gpu.scale_factor(),
         )?;

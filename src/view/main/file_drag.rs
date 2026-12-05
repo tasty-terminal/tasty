@@ -268,6 +268,7 @@ impl MainView {
                     self.file_drag.pending = Some(request);
                 }
                 self.base.gpu.release_drag_pointer();
+                self.state.pointer_grabs.release(MouseButton::Left);
                 self.left_mouse_down = false;
                 self.base.winit.request_redraw();
             }

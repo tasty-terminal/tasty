@@ -1,3 +1,5 @@
+mod capture;
+
 use crate::runtime::engine_read::EngineRead;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::window::CursorIcon;
@@ -116,7 +118,9 @@ impl MainView {
 
     /// 커서가 창을 벗어나면 상태를 비우고 이전 mesh 대상에 PointerGone을 보낸다.
     pub(super) fn handle_cursor_left(&mut self) {
-        self.cursor_position = None;
+        if let Some(pos) = self.cursor_position.take() {
+            self.last_drag_position = Some(pos);
+        }
         self.base.winit.set_cursor(CursorIcon::Default);
         self.update_mesh_hover(None);
         // 창 밖으로 나갔다 같은 셀로 돌아오면 그건 새 hover 다 — dedup 키를 비워
@@ -150,6 +154,10 @@ impl MainView {
         egui_consumed: bool,
     ) {
         self.cursor_position = Some(position);
+        if let Some((button, grab)) = self.state.pointer_grabs.motion_grab() {
+            self.move_grab(engine, button, grab, position.x as f32, position.y as f32);
+            return;
+        }
         if cursor_moved_should_short_circuit(
             self.dragging_divider.is_some(),
             self.pointer_layer(egui_consumed),
@@ -190,109 +198,16 @@ impl MainView {
         let x = position.x as f32;
         let y = position.y as f32;
 
-        // divider 드래그 중에는 mesh로 전달하지 않아야 아래 드래그 갱신이 실행된다.
-        // 입력 우선순위: docs/architecture/input-layer.md.
-        if self.dragging_divider.is_none()
-            && let Some((sid, _plugin_id, rect)) = self.egui_mesh_target_at(engine, x, y)
-        {
-            self.update_mesh_hover(Some(MeshHoverTarget::Local(sid)));
-            self.egui_mesh_push_pointer_moved(sid, rect, x, y);
-            self.mark_dirty();
+        if self.forward_mesh_move(engine, x, y) {
             return;
         }
-        // attach mesh mirror surface 위 포인터 이동 forward(`docs/dev-guide/egui-mesh-channel.md`
-        // 의 "attach mesh mirror 소비 경로" 참고) — 위와 동형이되 목적지가 원격.
-        if let Some((sid, rect)) = self.attach_mesh_target_at(engine, x, y) {
-            self.update_mesh_hover(Some(MeshHoverTarget::Attach(sid)));
-            self.attach_mesh_push_pointer_moved(sid, rect, x, y);
-            self.mark_dirty();
-            return;
-        }
-        // 어느 mesh surface 위도 아니다 — divider 드래그로 위 두 분기를
-        // 건너뛴 경우 포함. 직전까지 hover 중이던 mesh surface 가 있었다면
-        // `PointerGone` 을 1 회 forward 한다(mesh→mesh, mesh→non-mesh 전환 공통 처리).
         self.update_mesh_hover(None);
 
         if self.update_hovered_link(engine) {
             self.mark_dirty();
         }
 
-        // 로컬 선택은 좌버튼만, 앱 보고는 press를 보낸 모든 버튼의 드래그를 처리한다.
-        let report_motion = self.state.pointer_grabs.report_motion();
-        let dragging_for_report = report_motion.is_some();
-        if (self.left_mouse_down || dragging_for_report) && self.dragging_divider.is_none() {
-            // press 때 선택한 Shift 우회 상태를 motion과 release까지 유지한다.
-            if !self.left_select_bypass {
-                // 트래킹 앱에 셀 이동을 보고한다. 커서가 surface 밖으로 나가도
-                // press 때 정한 대상을 유지하고 좌표를 해당 surface에 맞춰 제한한다.
-                let track = report_motion.and_then(|(button, sid)| {
-                    engine
-                        .find_terminal_by_id(sid)
-                        .map(|t| (sid, button, t.mouse_tracking()))
-                });
-                // 1002와 1003 모두 버튼 드래그를 보고한다. 버튼 없는 1003 이동은 아래에서 처리한다.
-                if let Some((sid, button, mode)) = track
-                    && matches!(
-                        self.effective_click_tracking(engine, sid, mode),
-                        tasty_terminal::MouseTrackingMode::CellMotion
-                            | tasty_terminal::MouseTrackingMode::AllMotion
-                    )
-                {
-                    let (col, row) = self.mouse_cell_for_report(&engine.as_ref(), sid, x, y);
-                    if self.last_mouse_report_cell != Some((sid, col, row)) {
-                        self.report_mouse_event(engine, sid, x, y, button, true, false);
-                    }
-                    return;
-                }
-            }
-            // 우·미들 버튼 드래그로 로컬 선택을 바꾸지 않는다.
-            let is_dragging =
-                self.left_mouse_down && self.text_selection.as_ref().is_some_and(|s| s.dragging);
-            if is_dragging
-                && let Some((point, _)) = self.mouse_to_grid(&engine.as_ref(), x, y, &terminal_rect)
-            {
-                if let Some(sel) = &mut self.text_selection {
-                    sel.drag_to(point);
-                }
-                self.mark_dirty();
-            }
-        } else {
-            // 버튼 없는 DECSET 1003 이동. 위 드래그 보고와 중복하지 않는다.
-            self.report_hover_motion(engine, x, y, &terminal_rect);
-        }
-
-        if let Some(drag) = self.dragging_divider {
-            let cell_w = self.base.gpu.cell_width();
-            let cell_h = self.base.gpu.cell_height();
-            let scale_factor = self.base.gpu.scale_factor();
-            let changed = {
-                let ratio = match drag.info.direction {
-                    crate::model::SplitDirection::Vertical => {
-                        (PhysicalPx(x) - drag.info.split_rect.x).value()
-                            / drag.info.split_rect.width.value()
-                    }
-                    crate::model::SplitDirection::Horizontal => {
-                        (PhysicalPx(y) - drag.info.split_rect.y).value()
-                            / drag.info.split_rect.height.value()
-                    }
-                };
-                let changed = self.state.update_divider_preview(
-                    engine,
-                    drag.sequence,
-                    ratio,
-                    terminal_rect,
-                    scale_factor,
-                );
-                if changed {
-                    self.state
-                        .resize_all(engine, terminal_rect, cell_w, cell_h, scale_factor);
-                }
-                changed
-            };
-            if changed {
-                self.mark_dirty();
-            }
-        }
+        self.report_hover_motion(engine, x, y, &terminal_rect);
         // Cursor icon is determined in the egui render cycle (gfx/gpu.rs)
     }
 
@@ -342,6 +257,10 @@ impl MainView {
     ) {
         // native 메뉴 바깥 클릭의 소비 여부는 egui 전달 전에 이미 결정됐다.
         // mesh에서 누른 버튼의 뗌은 아래 어느 분기보다 먼저 누른 leaf로 보낸다(분할선 드래그·위 층에서도).
+        if button_state == ElementState::Released && self.discard_hidden_grab(engine, button) {
+            self.state.pointer_grabs.release(button);
+            return;
+        }
         if self.forward_recorded_mesh_release(engine, button, button_state) {
             return;
         }
@@ -418,9 +337,7 @@ impl MainView {
             }
             // 누른 노드가 사라졌다. 뗌은 받는 곳 없이 끝난다(지금 포인터 아래나 창 내용으로 다시 보내지 않는다).
             PointerRoute::Ended => {
-                self.finish_divider_drag(engine);
-                self.left_mouse_down = false;
-                self.left_select_bypass = false;
+                self.cancel_button(button);
                 if egui_consumed {
                     self.mark_dirty();
                 }
@@ -444,13 +361,16 @@ impl MainView {
             // pane 포커스 갱신은 위 click-to-activate 단계가 흡수하므로 여기서는
             // Release 정리와 egui 소비 repaint 만 남긴다.
             if button_state == ElementState::Released {
-                self.finish_divider_drag(engine);
-                self.left_mouse_down = false;
-                self.left_select_bypass = false;
+                self.cancel_button(button);
             }
             if egui_consumed {
                 self.mark_dirty();
             }
+            return;
+        }
+
+        if button_state == ElementState::Released {
+            self.release_content(engine, button, released, delivered.route);
             return;
         }
 
@@ -460,9 +380,11 @@ impl MainView {
         }
 
         match button {
-            MouseButton::Right => self.handle_right_button(engine, button_state),
-            MouseButton::Middle => self.handle_middle_button(engine, button_state),
-            MouseButton::Left => self.handle_left_button(engine, button_state),
+            MouseButton::Right => {
+                self.handle_right_button(engine, button_state, self.surface_under_pointer(engine))
+            }
+            MouseButton::Middle => self.handle_middle_press(engine),
+            MouseButton::Left => self.handle_left_button(engine),
             _ => {}
         }
     }
@@ -616,7 +538,12 @@ impl MainView {
 
     /// 우클릭 라우팅: 트래킹 ON+Shift없음이면 앱 위임(docs/surfaces/terminal/index.md), 아니면 tasty 컨텍스트
     /// 메뉴(terminal/비-terminal 별도). 결정은 순수 `right_click_delegates_to_app`.
-    fn handle_right_button(&mut self, engine: &EngineRead<'_>, button_state: ElementState) {
+    fn handle_right_button(
+        &mut self,
+        engine: &EngineRead<'_>,
+        button_state: ElementState,
+        target: Option<(u32, f32, f32)>,
+    ) {
         // 링크 메뉴 스냅샷은 한 클릭 사이클의 것이다 — press 는 이전 값을 버리고, release 는
         // 아래 early return 보다 먼저 회수해 다음 사이클로 새지 않게 한다.
         let released_link = match button_state {
@@ -626,7 +553,7 @@ impl MainView {
             }
             ElementState::Released => self.right_link_press.take(),
         };
-        let Some((surface_id, x, y)) = self.surface_under_pointer(engine) else {
+        let Some((surface_id, x, y)) = target else {
             return;
         };
         let tracking = engine
@@ -654,26 +581,16 @@ impl MainView {
         // 블랙리스트면 None 으로 격하 → 우클릭이 tasty 컨텍스트 메뉴로 빠진다.
         let tracking = self.effective_click_tracking(engine, surface_id, tracking);
         let shift = self.base.state.modifiers.shift_key();
-        if right_click_delegates_to_app(tracking, shift) {
+        if button_state == ElementState::Pressed && right_click_delegates_to_app(tracking, shift) {
             // 트래킹 앱이 마우스를 캡처 중이라 우클릭이 앱으로 간다 — Shift+드래그/
             // Shift+우클릭 우회 안내를 트래킹 세션당 1회(Pressed, 설정 ON, docs/surfaces/terminal/index.md).
-            if button_state == ElementState::Pressed {
-                self.report_left_press_capture(engine, surface_id);
-                // Shift+우클릭(docs/surfaces/terminal/index.md)은 이 분기에 들어오지 않으므로 스택에도 안
-                // 오른다 — press 를 안 보낸 드래그의 motion 이 새지 않는다.
-                self.state
-                    .pointer_grabs
-                    .reported(MouseButton::Right, surface_id);
-            }
-            self.report_mouse_event(
-                engine,
-                surface_id,
-                x,
-                y,
-                2,
-                false,
-                button_state == ElementState::Released,
-            );
+            self.report_left_press_capture(engine, surface_id);
+            // Shift+우클릭(docs/surfaces/terminal/index.md)은 이 분기에 들어오지 않으므로 스택에도 안
+            // 오른다 — press 를 안 보낸 드래그의 motion 이 새지 않는다.
+            self.state
+                .pointer_grabs
+                .reported(MouseButton::Right, surface_id);
+            self.report_mouse_event(engine, surface_id, x, y, 2, false, false);
             return;
         }
         // Linux는 버튼을 놓은 뒤 열어야 GTK popup_at_rect가 메뉴를 표시한다.
@@ -692,7 +609,7 @@ impl MainView {
     }
 
     /// 미들클릭 라우팅: 트래킹 ON 에서만 앱에 보고 (트래킹 OFF 는 무동작 유지).
-    fn handle_middle_button(&mut self, engine: &EngineRead<'_>, button_state: ElementState) {
+    fn handle_middle_press(&mut self, engine: &EngineRead<'_>) {
         let Some((surface_id, x, y)) = self.surface_under_pointer(engine) else {
             return;
         };
@@ -704,20 +621,10 @@ impl MainView {
         {
             return;
         }
-        self.report_mouse_event(
-            engine,
-            surface_id,
-            x,
-            y,
-            1,
-            false,
-            button_state == ElementState::Released,
-        );
-        if button_state == ElementState::Pressed {
-            self.state
-                .pointer_grabs
-                .reported(MouseButton::Middle, surface_id);
-        }
+        self.report_mouse_event(engine, surface_id, x, y, 1, false, false);
+        self.state
+            .pointer_grabs
+            .reported(MouseButton::Middle, surface_id);
     }
 
     fn surface_under_pointer(&self, engine: &EngineRead<'_>) -> Option<(u32, f32, f32)> {
@@ -735,33 +642,24 @@ impl MainView {
 
     /// 좌클릭 라우팅: 상태 갱신(left_mouse_down·vi_copy 종료) 후 링크클릭 →
     /// press(divider/selection) → release 로 위임.
-    fn handle_left_button(&mut self, engine: &EngineRead<'_>, button_state: ElementState) {
-        if button_state == ElementState::Pressed {
-            self.left_mouse_down = true;
-            // 이전 클릭의 링크 실행 여부를 비운다.
-            self.link_click_consumed = false;
-            // mouse drag 시작은 vi copy mode 와 충돌 — 자동 종료. (R7)
-            if self.vi_copy.is_some() {
-                self.vi_copy = None;
-                self.base.state.dirty = true;
-            }
-        } else {
-            self.left_mouse_down = false;
+    fn handle_left_button(&mut self, engine: &EngineRead<'_>) {
+        self.left_mouse_down = true;
+        // 이전 클릭의 링크 실행 여부를 비운다.
+        self.link_click_consumed = false;
+        // mouse drag 시작은 vi copy mode 와 충돌 — 자동 종료. (R7)
+        if self.vi_copy.is_some() {
+            self.vi_copy = None;
+            self.base.state.dirty = true;
         }
-
         let terminal_rect = self.compute_terminal_rect();
         let Some(pos) = self.cursor_position else {
             return;
         };
         let (x, y) = (pos.x as f32, pos.y as f32);
-        if self.try_handle_link_click(engine, x, y, &terminal_rect, button_state) {
+        if self.try_handle_link_click(engine, x, y, &terminal_rect, ElementState::Pressed) {
             return;
         }
-        if button_state == ElementState::Pressed {
-            self.handle_left_press(engine, x, y, &terminal_rect);
-        } else if button_state == ElementState::Released {
-            self.handle_left_release(engine, x, y, &terminal_rect);
-        }
+        self.handle_left_press(engine, x, y, &terminal_rect);
     }
 
     /// 수식키+좌클릭 링크 라우팅. 매치되면 focus 갱신 후 링크 위면 열고(파일/외부 URL),
@@ -906,15 +804,13 @@ impl MainView {
     fn mesh_wheel_target(&self, engine: &EngineRead<'_>, surface: u32) -> Option<MeshHoverTarget> {
         let pos = self.cursor_position?;
         let (x, y) = (pos.x as f32, pos.y as f32);
-        if self
-            .egui_mesh_target_at(engine, x, y)
-            .is_some_and(|(sid, ..)| sid == surface)
-        {
-            return Some(MeshHoverTarget::Local(surface));
-        }
-        self.attach_mesh_target_at(engine, x, y)
-            .filter(|(sid, _)| *sid == surface)
-            .map(|(sid, _)| MeshHoverTarget::Attach(sid))
+        self.mesh_regions(engine)
+            .into_iter()
+            .find(|r| r.id == surface && r.rect.contains(PhysicalPx(x), PhysicalPx(y)))
+            .map(|r| match r.side {
+                crate::state::mesh_frames::MeshSide::Local => MeshHoverTarget::Local(surface),
+                crate::state::mesh_frames::MeshSide::Attach => MeshHoverTarget::Attach(surface),
+            })
     }
 
     /// 분할 노드가 받은 좌버튼 누름(`PointerRoute::Divider`). 포커스를 바꾸지 않고 드래그를 시작한다(`true`). 띠 안이면
@@ -1024,10 +920,7 @@ impl MainView {
         }
     }
 
-    /// 좌클릭 release: divider 드래그 확정(resize) 후, 트래킹 ON 이면 앱 보고,
-    /// 아니면 로컬 선택 확정(빈 클릭은 커서 이동 + 선택 클리어). bypass 는 앱 보고 스킵.
-    /// press 가 링크오픈으로 소비됐으면(`link_click_consumed`) 마찬가지로 앱 보고 스킵
-    /// (press/release 비대칭으로 인한 mouse-tracking 앱의 링크 중복 오픈 방지).
+    /// 좌클릭으로 시작한 분할선 드래그나 로컬 선택을 확정한다.
     fn handle_left_release(
         &mut self,
         engine: &EngineRead<'_>,
@@ -1043,43 +936,23 @@ impl MainView {
                 .resize_all(engine, *terminal_rect, cell_w, cell_h, scale_factor);
             self.base.state.dirty = true;
         }
-        // 트래킹 ON 이면 release 를 앱에 보고, 아니면 로컬 선택 완료. 단, Shift+좌클릭
-        // 우회 시퀀스(left_select_bypass)면 — dragging 여부와 무관하게(멀티클릭 word/line
-        // 은 dragging=false) — 앱 보고를 스킵하고 로컬 선택을 확정한다.
         let bypass = self.left_select_bypass;
-        let link_click_consumed = self.link_click_consumed;
-        let report_surface = if bypass {
-            None
+        let empty = if let Some(sel) = &mut self.text_selection {
+            sel.dragging = false;
+            sel.is_empty()
         } else {
-            self.state.focused_surface_id(engine).filter(|sid| {
-                engine
-                    .find_terminal_by_id(*sid)
-                    .map(|t| {
-                        should_report_release_to_app(
-                            self.effective_click_tracking(engine, *sid, t.mouse_tracking()),
-                            link_click_consumed,
-                        )
-                    })
-                    .unwrap_or(false)
-            })
+            false
         };
-        if let Some(sid) = report_surface {
-            self.report_mouse_event(engine, sid, x, y, 0, false, true);
-        } else {
-            let empty = if let Some(sel) = &mut self.text_selection {
-                sel.dragging = false;
-                sel.is_empty()
-            } else {
-                false
-            };
-            if empty {
-                // bypass 단일(빈) 클릭은 커서 이동 없이 선택만 클리어한다. 일반 단일
-                // 클릭은 클릭 위치로 커서 이동 후 클리어.
-                if !bypass {
-                    self.move_cursor_to_click(engine, x, y, terminal_rect);
-                }
-                self.text_selection = None;
+        if empty {
+            // bypass 단일(빈) 클릭은 커서 이동 없이 선택만 클리어한다. 일반 단일
+            // 클릭은 클릭 위치로 커서 이동 후 클리어.
+            if !bypass
+                && self.text_selection.as_ref().map(|s| s.surface_id)
+                    == self.state.focused_surface_id(engine)
+            {
+                self.move_cursor_to_click(engine, x, y, terminal_rect);
             }
+            self.text_selection = None;
         }
         self.left_select_bypass = false;
         self.link_click_consumed = false;

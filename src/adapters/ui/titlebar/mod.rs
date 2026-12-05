@@ -96,6 +96,9 @@ pub fn draw_titlebar(
                 // 창 이동은 마우스를 누른 상태에서 시작해야 한다. 실패하면 로그를 남긴다.
                 if let Err(e) = window.drag_window() {
                     tracing::warn!("titlebar drag_window failed: {e}");
+                } else {
+                    // OS가 뗌까지 가져갈 수 있다. 창에 돌아온 이동을 드래그로 잡아두지 않는다.
+                    state.pointer_grabs.release(winit::event::MouseButton::Left);
                 }
             }
             TitlebarAction::ToggleMaximize => {

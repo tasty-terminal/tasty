@@ -63,6 +63,8 @@ pub struct MainView {
     pub base: ViewBase,
     pub(crate) state: MainViewState,
     pub(crate) cursor_position: Option<winit::dpi::PhysicalPosition<f64>>,
+    /// 마지막 창 안 좌표. 창 밖에서 도착한 버튼 뗌에 쓴다.
+    last_drag_position: Option<winit::dpi::PhysicalPosition<f64>>,
     pub(crate) dragging_divider: Option<DividerDrag>,
     pub(crate) clipboard: TerminalClipboard,
     /// The terminal paste still being read from a foreign Wayland selection.
@@ -258,6 +260,7 @@ impl MainView {
             base,
             state,
             cursor_position: None,
+            last_drag_position: None,
             dragging_divider: None,
             clipboard,
             pending_terminal_paste: None,

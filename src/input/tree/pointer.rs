@@ -35,6 +35,46 @@ pub(crate) enum PointerHit {
     Window,
 }
 
+impl PointerHit {
+    /// 이동·뗌의 수신자는 이 창에서 여전히 그리는 동일한 노드여야 한다.
+    pub(crate) fn capture_visible(self, state: &MainViewState, core: &CoreState) -> bool {
+        use tasty_core::NodeKind;
+        let key = match self {
+            Self::Window => return true,
+            Self::Popup { node, key } => return state.popups.node_key(node) == Some(key),
+            Self::Surface(key) | Self::Split(key) => key,
+        };
+        let index = core.tree_snapshot();
+        let Some(branch) = index.addressed_path(key) else {
+            return false;
+        };
+        let Some((node, _)) = branch.first() else {
+            return false;
+        };
+        let Some(ws) = core.workspace_at(state.active_workspace_index(core)) else {
+            return false;
+        };
+        if !state.window_drawn
+            || branch.last().is_none_or(|(root, _)| root.key() != ws.key())
+            || state.layout_node_covered(core, *node)
+        {
+            return false;
+        }
+        let Some((tab, _)) = branch.iter().find(|(n, _)| n.kind() == NodeKind::Tab) else {
+            return node.kind() == NodeKind::PaneSplit;
+        };
+        branch
+            .iter()
+            .find(|(n, _)| n.kind() == NodeKind::Pane)
+            .and_then(|(pane, _)| ws.pane_layout().find_pane(core.domain_id_of(*pane)?))
+            .is_some_and(|pane| {
+                state.drawn_tab(pane).is_some_and(|drawn| {
+                    drawn.key() == tab.key() && state.draws_tab(core, pane, drawn)
+                })
+            })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PointerEvent {
     /// `focus` is false for a press that does not move focus (a button egui does not take, or no

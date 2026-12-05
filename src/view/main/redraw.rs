@@ -123,6 +123,7 @@ impl MainView {
 
         self.resync_scale_factor(engine);
         self.sync_window_drawn();
+        self.cancel_hidden_drags(engine);
 
         // 레이아웃 변경에 맞춰 터미널 크기를 갱신한다. 무대 중에는 원본 grid를
         // 보존하고 무대를 나온 뒤 현재 영역에 맞춘다.

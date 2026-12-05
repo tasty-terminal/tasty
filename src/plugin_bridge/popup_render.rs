@@ -397,12 +397,27 @@ fn draw_plugin_popups_with_keys(
         // 아래 팝업에 키가 전달되면 Escape 하나로 여러 팝업이 닫힐 수 있다.
         let forward = state.plugin_mesh_popup_forward.get(&snap.instance_id);
         let mut route = forward.map(|f| f.pointer.clone()).unwrap_or_default();
+        // 덮개가 본문 전체를 가렸거나 같은 인스턴스 번호에 새 노드가 들어오면 예전 드래그를 끝낸다.
+        if let Some((_, key)) = live_plugins.get(&snap.instance_id) {
+            route.bind_owner(*key);
+        }
+        if state
+            .host_popup_covers
+            .iter()
+            .chain(&state.plugin_popup_covers)
+            .any(|cover| cover.z_seq > snap.z_seq && cover.rect.contains_rect(content_rect))
+        {
+            route.cancel_presses();
+        }
         collected.insert(snap.instance_id);
         let mut raw_input = collect_mesh_popup_input(
             ctx,
             content_rect,
             pointer_pos,
-            ownership == Some(PointOwnership::OccludedByHigher),
+            &|pos| {
+                point_ownership(rect, snap.z_seq, &occluders, pos)
+                    == PointOwnership::OccludedByHigher
+            },
             has_key_focus,
             MeshRoutes {
                 pointer: &mut route,
@@ -844,7 +859,7 @@ fn collect_mesh_popup_input(
     ctx: &Context,
     content_rect: Rect,
     pointer_pos: Option<Pos2>,
-    pointer_occluded: bool,
+    pointer_occluded: &dyn Fn(Pos2) -> bool,
     has_key_focus: bool,
     routes: MeshRoutes<'_>,
     skip: &[(usize, Event)],
@@ -854,8 +869,8 @@ fn collect_mesh_popup_input(
         keys,
     } = routes;
     let origin = content_rect.min;
-    let pointer_inside = !pointer_occluded && pointer_pos.is_some_and(|p| content_rect.contains(p));
-    let accepts_pointer = |p: Pos2| !pointer_occluded && content_rect.contains(p);
+    let accepts_pointer = |p: Pos2| content_rect.contains(p) && !pointer_occluded(p);
+    let mut event_pos = pointer_pos;
     // ctx.input 안에서 같은 컨텍스트의 다른 잠금을 잡지 않도록 먼저 읽는다.
     let line = wire_scroll::line_scroll(ctx);
     // 사건마다 그 앞에 온 키 사건 수, 곧 키 사건일 때의 이 패스 키 사건 순번(`KeyRoutes`, `pass_keys`와 같은 순서).
@@ -875,7 +890,15 @@ fn collect_mesh_popup_input(
         let mut events: Vec<RawInputEventWire> = Vec::new();
         // `skip` 은 넘긴 Esc 누름의 순번이다. 사건 값으로 고르지 않는다(같은 값의 다른 누름을 남긴다).
         let mut presses = 0;
+        route.begin_pass(i);
         for (ev, &key_event) in i.events.iter().zip(&key_numbers) {
+            match ev {
+                Event::PointerMoved(p) | Event::PointerButton { pos: p, .. } => {
+                    event_pos = Some(*p)
+                }
+                Event::PointerGone => event_pos = None,
+                _ => {}
+            }
             if crate::adapters::ui::popup::body_keys::is_escape_press(ev) {
                 presses += 1;
                 if let Some((_, put)) = skip.iter().find(|(n, _)| *n == presses - 1) {
@@ -884,7 +907,7 @@ fn collect_mesh_popup_input(
                 }
             }
             match ev {
-                Event::PointerMoved(p) if accepts_pointer(*p) => {
+                Event::PointerMoved(p) if route.motion(accepts_pointer(*p)) => {
                     events.push(RawInputEventWire::PointerMoved {
                         x: p.x - origin.x,
                         y: p.y - origin.y,
@@ -912,7 +935,7 @@ fn collect_mesh_popup_input(
                     }
                 }
                 // wire Scroll은 논리 포인트이므로 Line 입력은 노치 거리로 환산한다.
-                Event::MouseWheel { unit, delta, .. } if pointer_inside => {
+                Event::MouseWheel { unit, delta, .. } if event_pos.is_some_and(accepts_pointer) => {
                     let (dx, dy) = wire_scroll::wheel_delta_to_points(
                         *unit,
                         *delta,
@@ -962,7 +985,7 @@ fn collect_mesh_popup_input(
                 _ => {}
             }
         }
-        if route.hover(pointer_inside)
+        if route.hover(route.motion(event_pos.is_some_and(accepts_pointer)))
             && !events
                 .iter()
                 .any(|e| matches!(e, RawInputEventWire::PointerGone))
@@ -1634,7 +1657,7 @@ mod tests {
                 ctx,
                 content_rect,
                 Some(pointer),
-                false,
+                &|_| false,
                 true,
                 MeshRoutes {
                     pointer: &mut Default::default(),
@@ -1650,6 +1673,89 @@ mod tests {
             RawInputEventWire::Scroll { x, y } => Some((*x, *y)),
             _ => None,
         })
+    }
+
+    #[test]
+    fn overlapping_popup_drag_stays_with_the_press_and_wheel_follows_the_pointer() {
+        use egui::PointerButton::Primary;
+        let ctx = Context::default();
+        let mut receivers = [
+            crate::plugin_bridge::MeshPointerRoute::default(),
+            Default::default(),
+        ];
+        let back = Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0));
+        let front = back.translate(Vec2::new(100.0, 0.0));
+        let origin = Pos2::new(50.0, 20.0);
+        let overlap = Pos2::new(150.0, 20.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::Y,
+            modifiers: Default::default(),
+        };
+        let mut pass = |events| {
+            let mut seen = [Vec::new(), Vec::new()];
+            let _frame = ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    for (idx, (route, rect)) in receivers.iter_mut().zip([back, front]).enumerate()
+                    {
+                        let raw = collect_mesh_popup_input(
+                            ctx,
+                            rect,
+                            None,
+                            &|pos| idx == 0 && front.contains(pos),
+                            false,
+                            MeshRoutes {
+                                pointer: route,
+                                keys: KeyRoutes {
+                                    routes: &[],
+                                    instance: idx as u64,
+                                },
+                            },
+                            &[],
+                        );
+                        seen[idx] = raw
+                            .events
+                            .iter()
+                            .filter_map(|e| match e {
+                                RawInputEventWire::PointerMoved { .. } => Some("move"),
+                                RawInputEventWire::PointerButton { pressed: true, .. } => {
+                                    Some("down")
+                                }
+                                RawInputEventWire::PointerButton { pressed: false, .. } => {
+                                    Some("up")
+                                }
+                                RawInputEventWire::Scroll { .. } => Some("wheel"),
+                                _ => None,
+                            })
+                            .collect();
+                    }
+                },
+            );
+            seen
+        };
+        assert_eq!(pass(vec![button(origin, true)]), [vec!["down"], vec![]]);
+        assert_eq!(
+            pass(vec![
+                Event::PointerMoved(overlap),
+                wheel,
+                button(overlap, false)
+            ]),
+            [vec!["move", "up"], vec!["wheel"]]
+        );
+        assert_eq!(
+            pass(vec![button(overlap, true), button(overlap, false)]),
+            [vec![], vec!["down", "up"]]
+        );
     }
 
     // Page 단위를 환산할 화면 높이.
@@ -1709,7 +1815,7 @@ mod tests {
                         ctx,
                         content_rect,
                         None,
-                        false,
+                        &|_| false,
                         scene.focus == Some(instance),
                         MeshRoutes {
                             pointer: &mut Default::default(),
@@ -1904,7 +2010,7 @@ mod tests {
                 ctx,
                 content_rect,
                 None,
-                false,
+                &|_| false,
                 has_key_focus,
                 MeshRoutes {
                     pointer: &mut Default::default(),

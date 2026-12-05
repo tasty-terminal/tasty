@@ -4611,3 +4611,168 @@ fn popup_press_on_a_visible_surface_panel_closes_an_open_window_menu() {
         true
     );
 }
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display and xdotool"]
+fn pointer_grab_crosses_a_host_popup_and_releases_in_the_original_pty() {
+    let display = x11_harness_display().expect("private display");
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let sid = app.first_surface_id();
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(args)
+                .env("DISPLAY", &display)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        );
+    };
+    xdo(&["windowfocus", "--sync", &window]);
+    enable_drag_reports(&app, sid);
+    let wait = Duration::from_secs(6);
+    let r = app.call("debug.surface_rect", json!({"surface_id":sid}))["rect"].clone();
+    let start = |offset: &str, size: &str| {
+        (r[offset].as_f64().unwrap() + r[size].as_f64().unwrap() * 0.75).round() as i32
+    };
+    let move_to = |x: i32, y: i32| {
+        xdo(&[
+            "mousemove",
+            "--window",
+            &window,
+            &x.to_string(),
+            &y.to_string(),
+        ])
+    };
+    move_to(start("x", "width"), start("y", "height"));
+    xdo(&["mousedown", "2"]);
+    app.wait_for_output(sid, "^[[<1;", wait);
+    open_debug_host_rank(&app, "notifications");
+    let mut rect = serde_json::Value::Null;
+    assert!(tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + wait,
+        Duration::from_millis(50),
+        |_| {
+            rect = debug_host_popup(&app, "notifications")["rect"].clone();
+            rect["w"].as_f64().is_some_and(|w| w > 20.0)
+        }
+    ));
+    let center = |offset: &str, size: &str| {
+        (rect[offset].as_f64().unwrap() + rect[size].as_f64().unwrap() / 2.0).round() as i32
+    };
+    move_to(center("x", "w"), center("y", "h"));
+    app.wait_for_output(sid, "^[[<33;", wait);
+    xdo(&["mouseup", "2"]);
+    let output = app.wait_for_output(sid, "m", wait);
+    assert!(
+        regex::Regex::new(r"\^\[\[<1;\d+;\d+m")
+            .unwrap()
+            .is_match(&output),
+        "missing middle release: {output:?}"
+    );
+    app.call(
+        "debug.host_popup.close",
+        json!({"popup_id":"notifications"}),
+    );
+    assert!(tasty_utils::test_wait::holds_by_every(
+        std::time::Instant::now() + wait,
+        Duration::from_millis(50),
+        |_| debug_host_popup(&app, "notifications")["open"] == false
+    ));
+    // Keep a known root coordinate outside the client even on a small virtual display.
+    xdo(&["windowmove", "--sync", &window, "90", "90"]);
+    move_to(start("x", "width"), start("y", "height"));
+    app.set_mark(sid);
+    xdo(&["mousedown", "2"]);
+    app.wait_for_output(sid, "^[[<1;", wait);
+    xdo(&["mousemove", "5", "5", "mouseup", "2"]);
+    let outside = app.wait_for_output(sid, "m", wait);
+    assert!(
+        regex::Regex::new(r"\^\[\[<1;\d+;\d+m")
+            .unwrap()
+            .is_match(&outside),
+        "missing release outside the window: {outside:?}"
+    );
+}
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+fn enable_drag_reports(app: &TastyInstance, sid: u64) {
+    app.set_mark(sid);
+    app.send_text(
+        sid,
+        "stty -icanon -echo; printf '\\033[?1002h\\033[?1006h%s%s\\n' DRAG_ READY; cat -v\n",
+    );
+    app.wait_for_output(sid, "DRAG_READY", Duration::from_secs(6));
+    app.set_mark(sid);
+}
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private GUI display"]
+fn pointer_grab_ends_when_the_original_tab_is_hidden_or_removed() {
+    let app = TastyInstance::spawn();
+    let pane = app.first_pane_id();
+    let original = app.first_surface_id();
+    let original_tab = app.call("tab.list", json!({"pane_id":pane}))["tabs"][0]["id"].clone();
+    enable_drag_reports(&app, original);
+    let next = app.call("tab.create", json!({"pane_id":pane, "type":"terminal"}))["surface_id"]
+        .as_u64()
+        .unwrap();
+    enable_drag_reports(&app, next);
+    let inject = |sid, event, fx| {
+        let reply = app.call(
+            "debug.inject_window_mouse",
+            json!({"surface_id":sid,"event_type":event,"button":1,"fx":fx,"fy":0.5}),
+        );
+        assert_eq!(reply["injected"], true, "{reply}");
+    };
+    let released = regex::Regex::new(r"\^\[\[<1;\d+;\d+m").unwrap();
+    for remove in [false, true] {
+        app.call("debug.switch_tab", json!({"index":0}));
+        app.set_mark(original);
+        inject(original, "press", 0.25);
+        app.wait_for_output(original, "^[[<1;", Duration::from_secs(5));
+        if remove {
+            assert_eq!(
+                app.call("tab.close", json!({"tab_id":original_tab}))["closed"],
+                true
+            );
+        } else {
+            app.call("debug.switch_tab", json!({"index":1}));
+        }
+        app.set_mark(next);
+        inject(next, "move", 0.75);
+        inject(next, "release", 0.75);
+        // A fresh middle drag on the displayed receiver establishes that its mode and the input path work.
+        inject(next, "press", 0.25);
+        inject(next, "move", 0.50);
+        inject(next, "release", 0.50);
+        let mut out = String::new();
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(5),
+                Duration::from_millis(50),
+                |_| {
+                    out = app.read_since_mark(next);
+                    released.is_match(&out)
+                }
+            ),
+            "{out:?}"
+        );
+        assert_eq!(out.matches("^[[<33;").count(), 1, "{out:?}");
+        assert_eq!(released.find_iter(&out).count(), 1, "{out:?}");
+        if !remove {
+            let old = app.read_since_mark(original);
+            assert!(
+                !old.contains("^[[<33;") && !released.is_match(&old),
+                "{old:?}"
+            );
+        }
+    }
+}

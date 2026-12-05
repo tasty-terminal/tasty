@@ -72,21 +72,6 @@ struct MeshTarget {
 }
 
 impl MainView {
-    /// 합성과 같은 surface 영역으로 포인터 대상을 찾는다. 버튼을 누른 채면 마지막으로 누른 leaf가 로컬일 때만
-    /// 그 leaf다(`mesh_frames::motion_target`).
-    pub(super) fn egui_mesh_target_at(
-        &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        x: f32,
-        y: f32,
-    ) -> Option<(u32, String, PhysicalRect)> {
-        let regions = self.mesh_regions(engine);
-        let presses = &self.state.pointer_grabs;
-        let r = crate::state::mesh_frames::motion_target(&regions, presses, MeshSide::Local, x, y)?;
-        let ms = engine.find_surface_by_id(r.id)?.mesh()?;
-        Some((r.id, ms.plugin_id.clone(), r.rect))
-    }
-
     /// mesh에서 누른 버튼의 뗌을 누른 leaf로 보낸다(로컬·attach). 창의 버튼 처리가 다른 분기보다 먼저 부른다.
     /// 판정과 전달은 [`route_mesh_button`]이 한다. 이 메서드는 조건 없이 그 단계로 넘긴다.
     pub(super) fn forward_recorded_mesh_release(

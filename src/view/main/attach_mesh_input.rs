@@ -40,19 +40,6 @@ impl AttachMeshForwardState {
 }
 
 impl MainView {
-    /// 포인터 위치의 원격 mesh surface와 영역. 버튼을 누른 채면 마지막으로 누른 leaf가 원격일 때만 그 leaf다.
-    pub(super) fn attach_mesh_target_at(
-        &self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        x: f32,
-        y: f32,
-    ) -> Option<(u32, PhysicalRect)> {
-        let regions = self.mesh_regions(engine);
-        let presses = &self.state.pointer_grabs;
-        crate::state::mesh_frames::motion_target(&regions, presses, MeshSide::Attach, x, y)
-            .map(|r| (r.id, r.rect))
-    }
-
     /// 포인터 이동을 attach mesh surface 에 누적.
     pub(super) fn attach_mesh_push_pointer_moved(
         &mut self,

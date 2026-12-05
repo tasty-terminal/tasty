@@ -72,6 +72,9 @@ pub(super) fn send_undrawn_releases(
         if collected.contains(instance) {
             continue;
         }
+        if let Some(forward) = state.plugin_mesh_popup_forward.get_mut(instance) {
+            forward.pointer = Default::default();
+        }
         let events: Vec<RawInputEventWire> = keys
             .iter()
             .zip(routes)
