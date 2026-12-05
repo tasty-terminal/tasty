@@ -163,7 +163,7 @@ impl PopupLook {
 
 /// 열린 팝업 인스턴스의 식별자. 같은 선언으로 연 인스턴스끼리도 다르다.
 ///
-/// host·plugin 팝업 공용 순번(`next_popup_z_seq`)에서 받는다. 닫았다 다시 열면 새 값이다.
+/// 창 사이에서도 고유하다. 닫았다 다시 열면 새 값을 받고, 레이어 순서가 바뀌어도 같은 값이다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PopupInstanceId(pub u64);
 
@@ -172,7 +172,9 @@ impl PopupInstanceId {
     pub const NONE: Self = Self(0);
 
     fn next() -> Self {
-        Self(tasty_host_plugin::next_popup_z_seq())
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed))
     }
 }
 
