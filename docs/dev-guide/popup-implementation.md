@@ -41,13 +41,10 @@ plugin 팝업 제작 절차는 [plugin-development](plugin-development.md) · [e
 ### 1. draw 함수 (`src/adapters/ui/...`)
 
 ```rust
-use crate::state::MainViewState;
 use crate::adapters::ui::popup::{PopupAction, PopupCx};
 
 pub fn draw_my_popup(
-    ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    _ui: &mut egui::Ui,
     cx: &mut PopupCx<'_>,              // 인스턴스 id·포커스·키 통로·인스턴스 데이터
 ) -> PopupAction {
     // Esc 는 관리자가 선언 `escape` 로 처리한다(아래 `escape` 행). 본문은 기본 조작을 키 통로로 읽는다.
@@ -83,7 +80,7 @@ PopupDef {
     sizer: None,                     // 동적 크기면 Some(fn(&MainViewState, &EngineRead, &PopupPayload) -> Vec2)
     drag_region: None,               // drag_handle 이 Region 이면 Some(영역 fn)
     fullscreen_stage: None,          // Some(stage_id) = 타이틀바에 전체화면 버튼 노출 (아래 참고)
-    draw_fn: super::my_popup::draw_my_popup,
+    draw_fn: |ui, _, _, cx| super::my_popup::draw_my_popup(ui, cx),
     on_open: None,                   // 새 인스턴스를 열기 직전에 할 일이 있으면 Some(fn)
     on_close: None,                  // 상태를 가지면 Some(정리 fn) (아래 "닫힘 정리")
 }
@@ -156,7 +153,7 @@ state.dispatch_intent(
 
 "없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 35개(정의 34개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
 
-프리셋 선택과 다운로드 확인처럼 결정을 내리면 닫는 본문은 `PopupChoice<T>`로 선택값을 돌려준다. 등록부에서 `finish`에 전달한 함수는 사용자가 확정했을 때 한 번 실행된다. 카테고리 메뉴는 선택한 카테고리 ID를, 다운로드 확인은 사용자가 확인한 파일 요청을 함께 넘긴다.
+등록 함수는 각 본문에 그릴 데이터와 허용한 동작만 넘긴다. 프리셋 선택과 다운로드 확인처럼 결정을 내리면 닫는 본문은 `PopupChoice<T>`로 선택값을 돌려준다. `Submit`은 선택한 작업을 한 번 실행하고 팝업을 닫는다. 포트 즐겨찾기처럼 같은 화면에서 값을 바꾸는 `Update`는 작업 뒤에도 팝업을 열어 둔다. 카테고리 메뉴는 선택한 카테고리 ID를, 다운로드 확인은 사용자가 확인한 파일 요청을 함께 넘긴다.
 
 파일 전송 실패 팝업은 실패 큐의 첫 업로드가 가리키는 surface를 그리기 직전에 확인한다. 본문은 그 대상과 업로드 요청을 보낼 함수만 받는다. 대상이 사라지면 재시도 버튼은 비활성 상태이고, 실패 항목은 큐에 남는다.
 

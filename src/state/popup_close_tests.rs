@@ -1630,7 +1630,78 @@ fn close_intent_now_clears_cleanup_after_next_frame() {
     assert!(!crate::adapters::ui::rename_popup::data_left(&state));
 }
 
-// 프리셋 팝업 셋이 같은 닫기 훅을 사용해 workspace 팝업으로 공통 상태 정리를 검사한다.
+#[test]
+fn accepting_a_tab_preset_keeps_the_open_workspace_preset_category() {
+    use crate::adapters::ui::popup::preset_apply::{APPLY_TAB_POPUP_ID, open_for_pane};
+    use tasty_presets::{
+        OwnedPreset, PresetChange, PresetKind, PresetStore, PresetSurface, PresetSurfaceLayout,
+        PresetTab, TabPreset,
+    };
+
+    let (mut state, mut session) = test_state();
+    let root = tempfile::tempdir().unwrap();
+    let mut store = PresetStore::load_from(root.path().to_owned());
+    store
+        .apply_change(PresetChange::Saved(OwnedPreset::Tab(TabPreset {
+            name: "terminal tab".into(),
+            tab: PresetTab {
+                explicit_name: None,
+                layout: PresetSurfaceLayout::Leaf {
+                    surface: PresetSurface {
+                        id: Some(1),
+                        kind: "terminal".into(),
+                        cwd: None,
+                        startup_command: None,
+                        params: serde_json::Value::Null,
+                    },
+                },
+            },
+        })))
+        .unwrap();
+    state.preset_store = crate::state::preset_catalog::PresetCatalog::new(std::sync::Arc::new(
+        std::sync::Mutex::new(store),
+    ));
+    state.dialogs.preset_apply_target_category = Some(1);
+    state.popups.open_at_focused(
+        APPLY_WORKSPACE_POPUP_ID,
+        crate::model::popup_kind::PopupScope::Window,
+        FIXED_POS,
+    );
+    assert!(open_for_pane(
+        &mut state,
+        &session.read(),
+        PresetKind::Tab,
+        1,
+        UiIntent::from_user_context_menu
+    ));
+    crate::intent::popup::apply_pending(&mut state, &mut session);
+    let engine = session.read();
+    let ctx = egui::Context::default();
+    let panes = state.pane_rects(&engine, state.active_workspace(&engine), term_rect(), 1.0);
+    let frame = |state: &mut crate::state::RequestContext, raw| {
+        let raw = through_the_window(state, &engine, raw);
+        drop(ctx.run(raw, |ctx| {
+            draw_popups(ctx, state, &engine, &panes, term_rect(), 1.0);
+        }));
+    };
+    frame(&mut state, empty_input());
+    assert_eq!(
+        state.dialogs.preset_picker_selection.get(PresetKind::Tab),
+        Some("terminal tab")
+    );
+    assert!(state.popups.is_focused(APPLY_TAB_POPUP_ID));
+    frame(&mut state, key_input(egui::Key::Enter));
+
+    let requests = state.take_pending_intents();
+    assert!(
+        matches!(requests.as_slice(), [request] if matches!(&request.body,
+        Intent::ApplyPreset { kind: PresetKind::Tab, name, category: None, target_pane_id: Some(1) } if name == "terminal tab")),
+        "{requests:?}"
+    );
+    assert!(!state.popups.is_open(APPLY_TAB_POPUP_ID));
+    assert!(state.popups.is_open(APPLY_WORKSPACE_POPUP_ID));
+    assert_eq!(state.dialogs.preset_apply_target_category, Some(1));
+}
 
 #[test]
 fn preset_apply_x_button_close_clears_selection_and_target_category() {

@@ -535,10 +535,10 @@ fn the_frozen_roster_is_unchanged() {
     );
     let unique: BTreeSet<&(&str, &str)> = FROZEN.iter().collect();
     assert_eq!(unique.len(), FROZEN.len(), "FROZEN에 겹친 항목이 있다");
-    let stray: Vec<&(&str, &str)> = RETIRED.iter().filter(|r| !FROZEN.contains(r)).collect();
-    assert!(
-        stray.is_empty(),
-        "RETIRED에 FROZEN 밖 항목이 있다: {stray:?}"
+    assert_eq!(
+        RETIRED.iter().collect::<BTreeSet<_>>(),
+        unique,
+        "모든 호스트 본문은 등록부가 건네는 데이터와 동작만 받는다"
     );
 }
 
