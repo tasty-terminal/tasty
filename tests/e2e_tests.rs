@@ -4476,3 +4476,70 @@ fn debug_popup_stamps_compare_two_windows_after_a_real_press() {
     focus(first);
     assert_eq!(debug_host_popup(&app, name)["z_seq"], initial);
 }
+
+#[cfg(all(feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a GUI display and the bundled Markdown plugin"]
+fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() {
+    let app = TastyInstance::spawn();
+    let original = app.first_surface_id();
+    let host_rank = open_debug_host_rank(&app, "notifications");
+    let split = app.call(
+        "split",
+        json!({
+            "level": "pane", "direction": "vertical", "target_pane": app.first_pane_id()
+        }),
+    );
+    let pane = split["new_pane_id"].as_u64().unwrap();
+    let in_pane = split["new_surface_id"].as_u64().unwrap();
+    let workspace = app.call("workspace.create", json!({"name":"popup-owner"}))["id"]
+        .as_u64()
+        .unwrap();
+    let in_workspace = app.first_surface_id_in_workspace(workspace);
+
+    let instances = || {
+        app.call("debug.popup.list", json!({}))["instances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["plugin_id"] == "com.tasty.markdown" && p["popup_id"] == "file-open")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let mut retired = Vec::new();
+    for (surface, method, params) in [
+        (in_pane, "pane.close", json!({"pane_id":pane})),
+        (in_workspace, "workspace.close", json!({"id":workspace})),
+    ] {
+        let id = open_debug_markdown_picker(&app, surface);
+        assert!(!retired.contains(&id));
+        assert_eq!(open_debug_markdown_picker(&app, surface), id);
+        let current = instances();
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0]["scope_surface"], surface);
+        app.call(method, params);
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(8),
+                Duration::from_millis(60),
+                |_| instances().is_empty()
+            ),
+            "picker still live after {method}: {id}"
+        );
+        let refused = app.call_raw(
+            "debug.popup.open",
+            json!({
+                "plugin_id":"com.tasty.markdown", "popup_id":"file-open", "surface_id":surface
+            }),
+        );
+        assert_eq!(refused["error"]["code"], -32602, "{refused}");
+        retired.push(id);
+    }
+    let reopened = open_debug_markdown_picker(&app, original);
+    assert!(!retired.contains(&reopened));
+    let current = instances();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["instance_id"], reopened);
+    assert_eq!(current[0]["scope_surface"], original);
+    assert_eq!(debug_host_popup(&app, "notifications")["z_seq"], host_rank);
+}
