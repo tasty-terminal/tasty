@@ -1,9 +1,8 @@
 //! 플러그인 명령 단축키의 설정·조회·키 입력 처리.
 
 use crate::app::App;
-use crate::app::window_access::engines_mut;
 use crate::plugin::registry_state::shortcut_override_display;
-use crate::{plugin, settings_ui, shortcuts};
+use crate::{plugin, settings_ui};
 
 pub(crate) type Draft =
     std::collections::BTreeMap<(String, String), Option<plugin::registry_state::ShortcutOverride>>;
@@ -170,31 +169,6 @@ impl App {
                 .collect(),
         }
     }
-
-    /// 사건 시점에 등록된 명령을 소유 노드에 결속한다. 창 처리기는 이 키에 맞은 명령만 실행할 수 있다.
-    pub(crate) fn window_plugin_bindings(
-        &mut self,
-        id: winit::window::WindowId,
-        event: &winit::event::KeyEvent,
-    ) -> WindowPluginBindings {
-        if event.state != winit::event::ElementState::Pressed {
-            return WindowPluginBindings::default();
-        }
-        let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
-            return WindowPluginBindings::default();
-        };
-        let mods = main.base.state.modifiers;
-        let key = shortcuts::shortcut_lookup_key(&event.logical_key, &event.physical_key, mods);
-        WindowPluginBindings::capture(
-            &main.state,
-            &engine,
-            self.plugin_manager.as_ref(),
-            |sid| main.webviews.contains_key(&sid),
-            &key,
-            mods,
-            main.key_plugin_step,
-        )
-    }
 }
 
 mod window_bindings;
@@ -290,11 +264,11 @@ mod action_tests {
         );
         let engine = session.borrow_mut();
         let expected = Some((plugin.to_string(), anchor));
-        assert_eq!(focused_plugin_surface(&state, &engine.as_ref()), expected);
+        assert_eq!(focused_plugin_surface(&state, &engine.read()), expected);
         let read = engine.read();
         let _draft = crate::state::tests::select_pending_draft(&mut state, &read);
-        assert_eq!(focused_plugin_surface(&state, &engine.as_ref()), None);
-        assert_eq!(plugin_surface(&engine.as_ref(), anchor), expected);
+        assert_eq!(focused_plugin_surface(&state, &engine.read()), None);
+        assert_eq!(plugin_surface(&engine.read(), anchor), expected);
     }
 
     /// 대상 surface 도 초안도 없으면 surface 팝업 명령은 실행하지 않고 키를 다음 처리자에 넘긴다.

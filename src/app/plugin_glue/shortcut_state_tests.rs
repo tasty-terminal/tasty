@@ -139,17 +139,21 @@ fn winit_key(
     key: (Key, KeyCode),
     mods: ModifiersState,
 ) -> bool {
-    let step = settle_winit_key(state, session, key.clone(), mods);
-    run_plugin_step(state, session, mgr, key, mods, step)
+    let step = settle_winit_key(state, session, mgr, key, mods);
+    run_plugin_step(state, session, mgr, step)
 }
 
 /// App 이 winit 키 하나의 출발 노드를 정할 때 창이 함께 정하는 plugin 단계 값(정규화 → 끊기 → `settle_key`).
 fn settle_winit_key(
     state: &mut MainViewState,
     session: &mut crate::runtime::engine_session::EngineSession,
+    manager: &PluginManager,
     (logical, code): (Key, KeyCode),
     mods: ModifiersState,
-) -> crate::adapters::ui::input::key_nodes::PluginKeyStep {
+) -> (
+    crate::adapters::ui::input::key_nodes::SettledKey,
+    super::WindowPluginBindings,
+) {
     let engine = session.borrow_mut();
     state.normalize_focus(&engine.read());
     crate::view::main::input_segment::key_focus(
@@ -166,37 +170,48 @@ fn settle_winit_key(
     let read = engine.read();
     let egui_surface =
         crate::adapters::ui::input::key_nodes::focused_surface_takes_egui(state, &read);
-    crate::adapters::ui::input::key_nodes::settle_key(state, &read, &value, false, egui_surface)
-        .plugin
+    let mut commands = super::WindowPluginBindings::default();
+    let plan = crate::adapters::ui::input::key_nodes::PreparedKey::capture(
+        state,
+        &read,
+        &value,
+        false,
+        egui_surface,
+        |lookup, path| {
+            commands = super::WindowPluginBindings::for_path(
+                state,
+                &read,
+                Some(manager),
+                |_| false,
+                lookup,
+                mods,
+                path,
+            );
+            commands.matches()
+        },
+    );
+    let settled = plan.resolve(
+        crate::input::tree::WindowAccess::Event(state),
+        crate::input::tree::dispatch::LayoutAccess::Event(engine.core),
+    );
+    (settled, commands)
 }
 
-/// App plugin 단계에 winit 키 하나를 그 사건의 plugin 단계 값 `step` 으로 넣는다. 처리했으면 참이다.
 fn run_plugin_step(
     state: &mut MainViewState,
     session: &mut crate::runtime::engine_session::EngineSession,
     mgr: &mut PluginManager,
-    (logical, code): (Key, KeyCode),
-    mods: ModifiersState,
-    step: crate::adapters::ui::input::key_nodes::PluginKeyStep,
+    (settled, mut bindings): (
+        crate::adapters::ui::input::key_nodes::SettledKey,
+        super::WindowPluginBindings,
+    ),
 ) -> bool {
-    let engine = session.borrow_mut();
-    let lookup = crate::shortcuts::shortcut_lookup_key(&logical, &PhysicalKey::Code(code), mods);
-    let mut bindings = super::WindowPluginBindings::capture(
-        state,
-        &engine,
-        Some(mgr),
-        |_| false,
-        &lookup,
-        mods,
-        step,
-    );
-    let read = engine.read();
-    let handled = bindings.run_popup(state, &read)
-        || step
-            .levels
-            .unwrap_or_else(crate::adapters::ui::input::key_level::PathLevels::all)
-            .toward_root()
-            .any(|level| bindings.run_at(level, state, &read));
+    let read = session.read();
+    let handled = settled
+        .bindings
+        .sites
+        .into_iter()
+        .any(|site| bindings.run_site(site, state, &read));
     bindings.finish(Some(mgr));
     handled
 }
@@ -376,11 +391,14 @@ fn a_held_key_replayed_after_a_focus_move_runs_the_plugin_command_of_the_new_nod
     let (mut state, mut session) = scene(B);
     let mut mgr = manager();
     open_search(&mut state, &session, B);
-    let held = settle_winit_key(&mut state, &mut session, letter_a(), NONE);
-    assert!(!held.gate_open, "보류 때 검색 띠 입력칸이 그 글자를 쓴다");
+    let held = settle_winit_key(&mut state, &mut session, &mgr, letter_a(), NONE);
+    assert!(
+        held.0.bindings.sites.is_empty(),
+        "보류 때 검색 띠 입력칸이 그 글자를 쓴다"
+    );
     state.popups.close(SEARCH_BAR_POPUP_ID);
     assert!(
-        !run_plugin_step(&mut state, &mut session, &mut mgr, letter_a(), NONE, held),
+        !run_plugin_step(&mut state, &mut session, &mut mgr, held),
         "보류 때 값을 다시 쓰면 돌지 않는다"
     );
     assert!(names(&mut state).is_empty());

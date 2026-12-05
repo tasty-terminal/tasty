@@ -260,15 +260,6 @@ pub(crate) fn start_takes(node: &KeyNode, key: RouteKey, edits: &EditBindings) -
     }
 }
 
-/// App plugin 판정 게이트: 포커스 노드에서 시작한 경로가 출발 노드에서 이 키를 끝내는지(소비 집합·노드 키맵·
-/// 선언). 출발 노드가 범위 노드(surface)면 끝내지 않는다. plugin 명령은 surface 내용보다 먼저다.
-pub(crate) fn start_node_ends_key(path: &[KeyNode], key: RouteKey, edits: &EditBindings) -> bool {
-    match path.first() {
-        None | Some(KeyNode::Scope(_)) => false,
-        Some(node) => start_takes(node, key, edits),
-    }
-}
-
 /// egui 입력칸이 스스로 읽는 명령 조합(egui 0.31.1 `TextEdit`·`CCursorRange`): 전체 선택, 실행 취소·다시 실행,
 /// 단어·줄 이동(Shift 포함), 단어 지우기, Ctrl+H·K·U·W 지우기. command 는 Linux·Windows Ctrl, macOS Cmd 다.
 pub(crate) fn text_edit_builtin(key: egui::Key, m: egui::Modifiers) -> bool {

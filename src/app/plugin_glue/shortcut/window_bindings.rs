@@ -1,8 +1,9 @@
 //! 한 키에 맞은 명령과 그 사건의 대상. View에는 레지스트리나 다른 플러그인의 송신기를 넘기지 않는다.
 
-use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
-use crate::adapters::ui::input::key_nodes::PluginKeyStep;
+use crate::adapters::ui::input::key_level::{BindingMatches, BindingSite, KeyLevel, PathLevels};
 use crate::adapters::ui::popup::PopupScope;
+use crate::adapters::ui::popup::focus::PopupNode;
+use crate::input::tree::KeyPath;
 use crate::plugin::{PluginManager, manifest::ToolAction};
 use crate::plugin_bridge::key_dispatch;
 use crate::runtime::{engine_access::EngineMut, engine_read::EngineRead};
@@ -12,6 +13,7 @@ use crate::state::{
 use winit::keyboard::{Key, ModifiersState};
 
 struct BoundCommand {
+    target: CommandTarget,
     notice: InvokedNotice,
     action: Option<ToolAction>,
 }
@@ -24,6 +26,7 @@ impl BoundCommand {
         key: &Key,
         mods: ModifiersState,
         levels: PathLevels,
+        target: CommandTarget,
     ) -> Option<Self> {
         let levels = Some(levels);
         let kb = &engine.settings.keybindings;
@@ -45,6 +48,7 @@ impl BoundCommand {
             .action
             .clone();
         Some(Self {
+            target,
             notice: InvokedNotice {
                 plugin_id,
                 command_id,
@@ -62,101 +66,126 @@ enum Delivery {
 
 #[derive(Default)]
 pub(crate) struct WindowPluginBindings {
-    target: CommandTarget,
-    popup: Option<BoundCommand>,
+    popups: Vec<(u64, BoundCommand)>,
     surface: Option<BoundCommand>,
     global: Option<BoundCommand>,
     delivery: Option<Delivery>,
 }
 
 impl WindowPluginBindings {
-    pub(crate) fn capture(
+    pub(crate) fn for_path(
         state: &MainViewState,
-        engine: &EngineMut<'_>,
+        engine: &EngineRead<'_>,
         manager: Option<&PluginManager>,
         has_webview: impl Fn(u32) -> bool,
         key: &Key,
         mods: ModifiersState,
-        step: PluginKeyStep,
+        path: &KeyPath,
     ) -> Self {
-        let Some(manager) = manager.filter(|_| step.gate_open) else {
+        let Some(manager) = manager else {
             return Self::default();
         };
-        let read = engine.read();
-        let popup_owner = step.popup_owner.and_then(|id| {
-            let popup = manager.popup_instance(id)?;
-            let surface = match state.popups.plugin_scope(id) {
-                Some(PopupScope::Surface(sid)) => Some(*sid),
-                _ => None,
-            };
-            Some((popup.plugin_id.clone(), surface))
-        });
-        let popup = popup_owner.is_some();
-        let popup_surface = popup_owner.as_ref().and_then(|(_, sid)| *sid);
-        let owner = popup_owner.or_else(|| {
-            key_dispatch::focused_plugin_surface(state, &engine.as_ref())
-                .map(|(p, sid)| (p, Some(sid)))
-        });
-        if crate::shortcuts::webview_edit_for_surface_key(
-            if popup {
-                None
-            } else {
-                state.focused_surface_id(&read)
-            },
-            has_webview,
-            &read,
-            key,
-            mods,
-        )
-        .is_some()
+        let mut owners = path
+            .popup_nodes()
+            .filter_map(|node| {
+                let PopupNode::Plugin(id) = node else {
+                    return None;
+                };
+                let plugin = manager.popup_instance(id)?.plugin_id.clone();
+                let sid = match state.popups.plugin_scope(id) {
+                    Some(PopupScope::Surface(sid)) => Some(*sid),
+                    _ => None,
+                };
+                Some((id, (plugin, sid)))
+            })
+            .peekable();
+        let closest_popup = owners.peek().map(|(_, owner)| owner.clone());
+        let focused = key_dispatch::focused_plugin_surface(state, engine)
+            .map(|(plugin, sid)| (plugin, Some(sid)));
+        let sid = state.focused_surface_id(engine);
+        if closest_popup.is_none()
+            && crate::shortcuts::webview_edit_for_surface_key(sid, has_webview, engine, key, mods)
+                .is_some()
         {
             return Self::default();
         }
-        let path = step.levels.unwrap_or_else(PathLevels::all);
-        let lookup = |level| {
+        let lookup = |owner, level, target| {
             BoundCommand::find(
                 manager,
-                owner.as_ref(),
-                &read,
+                owner,
+                engine,
                 key,
                 mods,
                 PathLevels::only(level),
+                target,
             )
         };
-        let mut bindings = Self {
-            target: popup_surface
-                .and_then(|sid| state.command_target_for_surface(&read, sid))
-                .unwrap_or_else(|| state.command_target(&read)),
-            ..Self::default()
-        };
-        if popup {
-            if popup_surface.is_some() {
-                bindings.popup = lookup(KeyLevel::Surface);
+        let mut result = Self::default();
+        for (id, owner) in owners {
+            if let Some(target) = owner
+                .1
+                .and_then(|sid| state.command_target_for_surface(engine, sid))
+                && let Some(command) = BoundCommand::find(
+                    manager,
+                    Some(&owner),
+                    engine,
+                    key,
+                    mods,
+                    PathLevels::only(KeyLevel::Surface),
+                    target,
+                )
+            {
+                result.popups.push((id, command));
             }
-        } else if path.contains(KeyLevel::Surface) {
-            bindings.surface = lookup(KeyLevel::Surface);
         }
-        if path.contains(KeyLevel::Engine) {
-            bindings.global = lookup(KeyLevel::Engine);
+        let target = state.command_target(engine);
+        if closest_popup.is_none()
+            && path.levels().contains(KeyLevel::Surface)
+            && let Some(owner) = &focused
+        {
+            result.surface = lookup(Some(owner), KeyLevel::Surface, target);
         }
-        bindings
+        if path.levels().contains(KeyLevel::Engine) {
+            let owner = closest_popup.as_ref().or(focused.as_ref());
+            let global_target = closest_popup
+                .as_ref()
+                .and_then(|(_, sid)| *sid)
+                .and_then(|sid| state.command_target_for_surface(engine, sid))
+                .unwrap_or(target);
+            result.global = lookup(owner, KeyLevel::Engine, global_target);
+        }
+        result
     }
 
-    pub(crate) fn run_popup(&mut self, state: &mut MainViewState, engine: &EngineRead<'_>) -> bool {
-        let command = self.popup.take();
-        self.execute(command, state, engine)
+    pub(crate) fn matches(&self) -> BindingMatches {
+        let mut levels = PathLevels::empty();
+        if self.surface.is_some() {
+            levels = levels.with(KeyLevel::Surface);
+        }
+        if self.global.is_some() {
+            levels = levels.with(KeyLevel::Engine);
+        }
+        BindingMatches {
+            levels,
+            popups: self.popups.iter().map(|(id, _)| *id).collect(),
+        }
     }
 
-    pub(crate) fn run_at(
+    pub(crate) fn run_site(
         &mut self,
-        level: KeyLevel,
+        site: BindingSite,
         state: &mut MainViewState,
         engine: &EngineRead<'_>,
     ) -> bool {
-        let command = match level {
-            KeyLevel::Surface => self.surface.take(),
-            KeyLevel::Engine => self.global.take(),
-            _ => None,
+        let command = match site {
+            BindingSite::Popup(id) => self
+                .popups
+                .iter()
+                .position(|(owner, _)| *owner == id)
+                .map(|i| self.popups.remove(i).1),
+            BindingSite::Level(KeyLevel::Surface) => self.surface.take(),
+            BindingSite::Level(KeyLevel::Engine) => self.global.take(),
+            BindingSite::Level(_) => None,
         };
         self.execute(command, state, engine)
     }
@@ -178,7 +207,7 @@ impl WindowPluginBindings {
                 state,
                 engine,
                 &item,
-                &self.target,
+                &command.target,
                 Some(command.notice),
                 |notice| self.delivery = Some(Delivery::Notify(notice.clone())),
             );
@@ -231,8 +260,7 @@ pub(crate) fn run_forwarded_plugin_binding(
     {
         return false;
     }
-    let owner = key_dispatch::plugin_surface(&engine.as_ref(), sid).map(|(p, s)| (p, Some(s)));
-    let command = BoundCommand::find(manager, owner.as_ref(), &read, key, mods, PathLevels::all());
+    let owner = key_dispatch::plugin_surface(&read, sid).map(|(p, s)| (p, Some(s)));
     let target = state
         .command_target_for_surface(&read, sid)
         .unwrap_or(CommandTarget {
@@ -241,10 +269,16 @@ pub(crate) fn run_forwarded_plugin_binding(
             ),
             ..Default::default()
         });
-    let mut bindings = WindowPluginBindings {
+    let command = BoundCommand::find(
+        manager,
+        owner.as_ref(),
+        &read,
+        key,
+        mods,
+        PathLevels::all(),
         target,
-        ..Default::default()
-    };
+    );
+    let mut bindings = WindowPluginBindings::default();
     let handled = bindings.execute(command, state, &read);
     bindings.finish(Some(manager));
     handled
@@ -259,11 +293,9 @@ pub(super) fn run_shortcut_action(
     action: ToolAction,
     target: &CommandTarget,
 ) -> bool {
-    let mut bindings = WindowPluginBindings {
-        target: *target,
-        ..Default::default()
-    };
+    let mut bindings = WindowPluginBindings::default();
     let command = BoundCommand {
+        target: *target,
         notice: InvokedNotice {
             plugin_id,
             command_id,

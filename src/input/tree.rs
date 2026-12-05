@@ -10,8 +10,9 @@ pub(crate) use handlers::{SurfaceKeyHandler, egui_surface, route_separate_key, y
 pub(crate) use path::KeyPath;
 
 use crate::adapters::ui::input::edit_key::EditBindings;
-use crate::adapters::ui::input::key_level::KeyLevel;
+use crate::adapters::ui::input::key_level::{BindingMatches, BindingPlan, BindingSite, KeyLevel};
 use crate::adapters::ui::input::key_route::{KeyNode, RouteKey, Routed};
+use crate::adapters::ui::popup::focus::PopupNode;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
 
@@ -19,15 +20,6 @@ pub(crate) enum WindowAccess<'a> {
     Query(&'a MainViewState),
     Event(&'a mut MainViewState),
 }
-impl WindowAccess<'_> {
-    pub(crate) fn state(&self) -> &MainViewState {
-        match self {
-            Self::Query(v) => v,
-            Self::Event(v) => v,
-        }
-    }
-}
-
 pub(crate) fn surface_handler(
     path: &KeyPath,
     engine: &EngineRead<'_>,
@@ -57,13 +49,18 @@ pub(crate) fn route_window_key(
     facts: &[KeyNode],
     key: RouteKey,
     edits: &EditBindings,
-    matching: &[KeyLevel],
-) -> Routed {
+    matching: &BindingMatches,
+) -> (Routed, BindingPlan) {
     let mut routing = handlers::Routing::new(facts.first(), path.levels(), key, edits, matching);
     let mut overlay = facts.first().filter(|n| !matches!(n, KeyNode::Scope(_)));
     let mut handle = |cx: &mut NodeCx<'_>| {
         if let Some(node) = overlay.take()
             && routing.visit(node, Some(cx), None) == Flow::Handled
+        {
+            return Flow::Handled;
+        }
+        if let Some(PopupNode::Plugin(id)) = cx.ports().popup()
+            && routing.binding(BindingSite::Popup(id)) == Flow::Handled
         {
             return Flow::Handled;
         }
@@ -102,6 +99,7 @@ pub(crate) fn route_window_key(
     };
     if outcome == dispatch::Outcome::Gone {
         routing.result.receiver = crate::adapters::ui::input::key_route::KeyReceiver::Drop;
+        return (routing.result, BindingPlan::default());
     }
-    routing.result
+    routing.finish()
 }

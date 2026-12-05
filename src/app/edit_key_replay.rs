@@ -10,6 +10,7 @@ use winit::window::WindowId;
 
 use crate::adapters::ui::input::edit_key::{EditBindings, EditKey, LineItem, Release};
 use crate::app::App;
+use crate::app::plugin_glue::shortcut::WindowPluginBindings;
 use crate::app::window_access::engines_mut;
 
 /// 재생 한 단계.
@@ -79,7 +80,7 @@ impl App {
                 // 원래 키는 편집 키 누름이라 더블탭·힌트 홀드 판정이 그 시각을 읽지 않는다.
                 ReplayStep::Original(event, edit) => {
                     self.set_edit_replay(id, Some(edit));
-                    self.dispatch_key_to_view(id, event, false);
+                    self.dispatch_key_to_view(id, event, None);
                     // 창이 키를 받지 않고 돌아갔으면 남은 표시가 다음 키에 붙지 않게 지운다.
                     self.set_edit_replay(id, None);
                 }
@@ -146,40 +147,47 @@ impl App {
     /// winit 키 사건의 출발 노드를 메인 창에서 정한다(`MainView::settle_key_event`). 정했으면 참이고, 창 view 는 같은
     /// 사건에서 다시 정하지 않는다. 키가 아닌 사건은 창 view 가 정하고, 보조 창은 자기 입력 경로를 쓴다. modal 이
     /// 열렸으면 창 view 가 정하기 전 단계(modal 차단)에서 끝내므로 정하지 않는다.
-    fn settle_window_key(&mut self, id: WindowId, event: &WindowEvent) -> bool {
+    fn settle_window_key(
+        &mut self,
+        id: WindowId,
+        event: &WindowEvent,
+    ) -> Option<WindowPluginBindings> {
         if !matches!(event, WindowEvent::KeyboardInput { .. }) || self.view.is_modal_active() {
-            return false;
+            return None;
         }
-        let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
-            return false;
-        };
-        let plan = main.prepare_key_event(&engine.read(), event);
+        let (main, engine) = engines_mut!(self).window_pair(id)?;
+        let mut commands = WindowPluginBindings::default();
+        let plan = main.prepare_key_event(
+            &engine.read(),
+            event,
+            self.plugin_manager.as_ref(),
+            &mut commands,
+        );
         let result = plan.resolve(
             crate::input::tree::WindowAccess::Event(&mut main.state),
             crate::input::tree::dispatch::LayoutAccess::Event(engine.core),
         );
         main.store_key_event(result);
-        true
+        Some(commands)
     }
 
     /// 사건을 창 view 로 넘기고, 키·IME 사건이면 그 사건이 포커스를 주며 연 팝업을 그 자리에서 적용한다. 창 입력과
     /// 편집 보류 재생(원래 키·view 로 가는 줄 선 입력)이 이 길을 함께 쓴다. `key_settled` 는 App 이 그 사건의 출발
     /// 노드를 이미 정했는지다(`settle_window_key`). 넘기기 직전에 메인 창에 적어 그 사건이 읽게 한다.
-    fn dispatch_key_to_view(&mut self, id: WindowId, event: WindowEvent, key_settled: bool) {
+    fn dispatch_key_to_view(
+        &mut self,
+        id: WindowId,
+        event: WindowEvent,
+        bindings: Option<WindowPluginBindings>,
+    ) {
         let key = matches!(
             event,
             WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)
         );
         if let Some(main) = self.view.views.get_mut(&id).and_then(|w| w.as_main_mut()) {
-            main.key_settled = key_settled;
+            main.key_settled = bindings.is_some();
         }
-        let bindings = match &event {
-            WindowEvent::KeyboardInput { event: press, .. } if key_settled => {
-                self.window_plugin_bindings(id, press)
-            }
-            _ => Default::default(),
-        };
-        self.dispatch_window_event_to_view(id, event, bindings);
+        self.dispatch_window_event_to_view(id, event, bindings.unwrap_or_default());
         if key {
             self.apply_user_focus_opens(id);
         }

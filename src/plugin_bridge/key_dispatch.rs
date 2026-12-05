@@ -14,7 +14,7 @@ use crate::shortcuts::matches_any_binding;
 
 pub fn focused_plugin_surface(
     state: &crate::state::RequestContext,
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
 ) -> Option<(String, u32)> {
     // 생성 대기 초안이 선택돼 있으면 포커스 surface 가 없다. 초안 뒤의 기존 탭을 보지 않는다.
     plugin_surface(engine, state.focused_surface_id(engine)?)
@@ -22,14 +22,11 @@ pub fn focused_plugin_surface(
 
 /// `sid` 가 plugin 소유 surface 면 그 plugin 과 surface.
 pub fn plugin_surface(
-    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
     sid: u32,
 ) -> Option<(String, u32)> {
-    let surface = engine.find_surface_by_id(sid)?;
-    let remote = surface
-        .as_any()
-        .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()?;
-    Some((remote.plugin_id.clone(), remote.id))
+    let remote = engine.find_surface_by_id(sid)?.remote_webview()?;
+    Some((remote.plugin_id().to_owned(), sid))
 }
 
 /// 지정한 플러그인의 단축키를 사용자 설정·매니페스트·호스트 설정으로 계산한다.

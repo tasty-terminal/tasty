@@ -7,10 +7,11 @@ use winit::keyboard::{Key, ModifiersState};
 
 use super::edit_key::EditBindings;
 use super::key_class::{KeyClass, KeyEventValue, classify_key};
+use super::key_level::{BindingMatches, BindingPlan, PathLevels};
 use super::key_level::{FieldLevel, KEYBINDING_LEVELS, KeyLevel, NumericAxis, numeric_axis_level};
 use super::key_route::{
     AttachedNode, AttachedPopup, KeyNode, KeyReceiver, PopupFold, PopupKeyNode, RouteKey, Routed,
-    ScopeContent, ScopeKeyNode, route_key, start_node_ends_key, text_edit_builtin,
+    ScopeContent, ScopeKeyNode, route_key, text_edit_builtin,
 };
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
@@ -31,34 +32,13 @@ pub(crate) enum KeyDecision {
     Path(Routed),
 }
 
-/// 키 사건 하나에 한 번 정한 판정. 메인 창이 단계 3~5 에서 정해 보관하고(`MainView::settle_key_event`), 창 view 의
-/// 단계는 `decision` 을, App plugin 단계는 `plugin` 을 읽는다. 편집 보류 뒤 재생하는 사건은 재생 시점에 다시 정한다
-/// (보류 때 값을 쓰지 않는다. 재생은 그 입구 처음부터 지난다).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The receiver and the binding candidates that the event reached before its fallback.
+#[derive(Default)]
 pub(crate) struct SettledKey {
     pub(crate) decision: KeyDecision,
-    pub(crate) plugin: PluginKeyStep,
+    pub(crate) bindings: BindingPlan,
 }
 
-/// App plugin 단계가 읽는 사건 시점 값: 게이트가 열렸는지와 plugin 명령 후보를 거를 경로 level(`None` 이면 거르지
-/// 않는다, `key_path::focus_path_levels`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PluginKeyStep {
-    pub(crate) gate_open: bool,
-    pub(crate) popup_owner: Option<u64>,
-    /// 이 키에 선언된 host 바인딩의 소속. 실행부는 이 후보와 사건 경로의 교집합만 방문한다.
-    pub(crate) host: super::key_level::PathLevels,
-    pub(crate) levels: Option<super::key_level::PathLevels>,
-}
-
-/// 메인 창 키 사건 하나의 단계 4 와 App plugin 게이트. `replay_edit`은 재생하는 원래 키에 보류 때 붙은 편집 표시가
-/// 있는지, `egui_surface`는 포커스 surface 가 egui 로 입력을 받는 host 위젯인지다(egui 적재 게이트와 같은 값,
-/// [`focused_surface_takes_egui`]). 노드 목록은 한 번만 만든다.
-///
-/// plugin 게이트: 설정 열기 요청 래치 중 누름이면 닫힌다(래치 노드가 끝낸다). 경로 키면 포커스 노드에서 시작한 경로가
-/// 출발 노드에서 그 키를 끝내지 않을 때 열고, 지금 경로로 남는 사건이면 지금 게이트(`window_keys_to_overlay`)다.
-/// bare Esc 는 그 경로의 수신자(`route_escape`)가 단축키 단계·받은 surface·버림이면 연다(출발 노드 안 수신자면
-/// 닫힌다). plugin 명령 level 은 매처가 거른다.
 #[cfg(test)]
 pub(crate) fn settle_key(
     state: &MainViewState,
@@ -67,8 +47,10 @@ pub(crate) fn settle_key(
     replay_edit: bool,
     egui_surface: bool,
 ) -> SettledKey {
-    PreparedKey::capture(state, engine, value, replay_edit, egui_surface)
-        .resolve(WindowAccess::Query(state), LayoutAccess::Read(engine))
+    PreparedKey::capture(state, engine, value, replay_edit, egui_surface, |_, _| {
+        Default::default()
+    })
+    .resolve(WindowAccess::Query(state), LayoutAccess::Read(engine))
 }
 
 pub(crate) enum PreparedKey {
@@ -81,7 +63,9 @@ pub(crate) struct KeyHandlers {
     nodes: Vec<KeyNode>,
     key: RouteKey,
     edits: EditBindings,
-    matching: Vec<KeyLevel>,
+    matching: BindingMatches,
+    host: PathLevels,
+    target: crate::state::command_target::CommandTarget,
     surface: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
 }
 
@@ -92,12 +76,13 @@ impl PreparedKey {
         value: &KeyEventValue<'_>,
         replay_edit: bool,
         egui_surface: bool,
+        plugins: impl FnOnce(&Key, &KeyPath) -> BindingMatches,
     ) -> Self {
         let start = super::key_path::key_start_node(state, engine);
         if settings_latch_ends(state, engine, value) {
             return Self::Settled(SettledKey {
                 decision: settings_latch_decision(),
-                plugin: PluginKeyStep::default(),
+                ..Default::default()
             });
         }
         let path = KeyPath::capture(state, engine, start);
@@ -106,16 +91,15 @@ impl PreparedKey {
         else {
             return Self::Settled(SettledKey {
                 decision: KeyDecision::Current,
-                plugin: PluginKeyStep {
-                    gate_open: !state.window_keys_to_overlay(),
-                    levels: (start != FocusNode::SettingsRequest).then(|| path.levels()),
-                    ..Default::default()
-                },
+                ..Default::default()
             });
         };
         let edits =
             EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
-        let matching = window_matches(state, engine, &lookup, value.mods);
+        let host = PathLevels::from_levels(window_matches(state, engine, &lookup, value.mods));
+        let mut matching = plugins(&lookup, &path);
+        matching.levels = host.toward_root().fold(matching.levels, PathLevels::with);
+        let target = state.command_target(engine);
         let surface = surface_handler(&path, engine);
         Self::Branch(KeyHandlers {
             path,
@@ -123,6 +107,8 @@ impl PreparedKey {
             key,
             edits,
             matching,
+            host,
+            target,
             surface,
         })
     }
@@ -134,7 +120,7 @@ impl PreparedKey {
             };
             return settled;
         };
-        let routed = route_window_key(
+        let (routed, mut bindings) = route_window_key(
             window,
             layout,
             &plan.path,
@@ -144,29 +130,11 @@ impl PreparedKey {
             &plan.edits,
             &plan.matching,
         );
-        let gate_open = if plan.key.bare_escape() {
-            matches!(
-                routed.receiver,
-                KeyReceiver::Shortcut { .. } | KeyReceiver::Surface(_) | KeyReceiver::Drop
-            )
-        } else {
-            !start_node_ends_key(&plan.nodes, plan.key, &plan.edits)
-        };
-        let popup_owner = match plan.nodes.first() {
-            Some(KeyNode::Popup(PopupKeyNode {
-                node: PopupNode::Plugin(id),
-                ..
-            })) => Some(*id),
-            _ => None,
-        };
+        bindings.host = plan.host;
+        bindings.target = plan.target;
         SettledKey {
             decision: KeyDecision::Path(routed),
-            plugin: PluginKeyStep {
-                gate_open,
-                popup_owner,
-                levels: Some(plan.path.levels()),
-                host: super::key_level::PathLevels::from_levels(plan.matching),
-            },
+            bindings,
         }
     }
 }
@@ -260,16 +228,22 @@ pub(crate) fn bare_escape_decision(
     );
     let edits = EditBindings::from_settings(&engine.settings.keybindings);
     let matching = window_matches(state, engine, &lookup, mods);
-    KeyDecision::Path(route_window_key(
-        WindowAccess::Query(state),
-        LayoutAccess::Read(engine),
-        &branch,
-        surface_handler(&branch, engine),
-        &path,
-        key,
-        &edits,
-        &matching,
-    ))
+    KeyDecision::Path(
+        route_window_key(
+            WindowAccess::Query(state),
+            LayoutAccess::Read(engine),
+            &branch,
+            surface_handler(&branch, engine),
+            &path,
+            key,
+            &edits,
+            &BindingMatches {
+                levels: PathLevels::from_levels(matching),
+                ..Default::default()
+            },
+        )
+        .0,
+    )
 }
 
 fn window_matches(
@@ -295,9 +269,19 @@ pub(crate) fn plugin_key_gate_open(
     value: &KeyEventValue<'_>,
 ) -> bool {
     let egui_surface = focused_surface_takes_egui(state, engine);
-    settle_key(state, engine, value, false, egui_surface)
-        .plugin
-        .gate_open
+    let plan = PreparedKey::capture(state, engine, value, false, egui_surface, |_, _| {
+        BindingMatches {
+            levels: PathLevels::all(),
+            popups: Vec::new(),
+        }
+    });
+    match plan
+        .resolve(WindowAccess::Query(state), LayoutAccess::Read(engine))
+        .decision
+    {
+        KeyDecision::Current => !state.window_keys_to_overlay(),
+        KeyDecision::Path(routed) => matches!(routed.receiver, KeyReceiver::Shortcut { .. }),
+    }
 }
 
 /// 편집 키 하나가 지금 포커스 노드에서 닿는 경로 끝 surface. plugin surface 편집 보류의 대상이 아직 키를 받는지(App
@@ -336,8 +320,9 @@ pub(crate) fn edit_key_surface(state: &MainViewState, engine: &EngineRead<'_>) -
         &path,
         key,
         &edits,
-        &[],
+        &Default::default(),
     )
+    .0
     .receiver
     {
         KeyReceiver::Surface(sid) => Some(sid),
@@ -660,6 +645,8 @@ fn surface_content(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ExplorerKeyUse {
     pub(crate) focused: bool,
+    draft_explorer: bool,
+    address_band: bool,
     pub(crate) cancels_address_check: bool,
     pub(crate) clears_selection: bool,
 }
@@ -670,11 +657,28 @@ fn explorer_key_use(
     key: &Key,
     mods: ModifiersState,
 ) -> ExplorerKeyUse {
-    if crate::shortcuts::focused_explorer_surface_id(state, engine).is_none() {
-        return ExplorerKeyUse::default();
-    }
+    let target = state.command_target(engine);
+    let draft = target
+        .draft
+        .and_then(|id| state.attach_pending.waiting_entry(engine, id));
+    let draft_explorer = draft.is_some_and(|entry| entry.kind == "explorer");
+    let address_band = draft.is_some_and(|entry| {
+        engine
+            .surface_registry
+            .get(&entry.kind)
+            .is_some_and(|def| def.capabilities.address_band)
+    }) || target.surface_id().is_some_and(|sid| {
+        !engine.is_mirror_surface(sid)
+            && engine
+                .find_surface_by_id(sid)
+                .and_then(|s| s.remote_webview())
+                .is_some_and(|s| s.capabilities().address_band)
+    });
+    let focused = crate::shortcuts::focused_explorer_surface_id(state, engine).is_some();
     ExplorerKeyUse {
-        focused: true,
+        focused,
+        draft_explorer,
+        address_band,
         cancels_address_check: crate::shortcuts::explorer_cancels_address_check(
             state, engine, key, mods,
         ),
@@ -703,7 +707,10 @@ pub(crate) fn matching_levels(
         if matches!(
             *field,
             "code_area_apply" | "code_area_cancel" | "fullscreen_stage_exit"
-        ) || (field.starts_with("explorer_") && !explorer.focused)
+        ) || (field.starts_with("explorer_")
+            && !(explorer.focused
+                || explorer.draft_explorer
+                || (*field == "explorer_focus_address" && explorer.address_band)))
             || (*field == "explorer_clear_selection" && !explorer.clears_selection)
         {
             continue;

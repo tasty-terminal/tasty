@@ -75,7 +75,7 @@ pub struct MainView {
     pub(crate) key_decision: crate::adapters::ui::input::key_nodes::KeyDecision,
     /// 지금 키 사건의 App plugin 단계 값(게이트·경로 level). 단계 4 와 같은 자리에서 한 번 정한다
     /// (`key_nodes::settle_key`).
-    pub(crate) key_plugin_step: crate::adapters::ui::input::key_nodes::PluginKeyStep,
+    key_bindings: crate::adapters::ui::input::key_level::BindingPlan,
     /// 지금 키 사건이 egui 입력에 실은 bare Esc 누름인지(단계 8 적재 결과). 단계 4 에서 지우고 egui 적재가 적으며 단계
     /// 11 Esc 적용(`apply_escape_key_event`)이 읽는다.
     pub(crate) escape_fed: bool,
@@ -269,7 +269,7 @@ impl MainView {
             pending_terminal_paste: None,
             edit_replay: None,
             key_decision: Default::default(),
-            key_plugin_step: Default::default(),
+            key_bindings: Default::default(),
             escape_fed: false,
             key_settled: false,
             plugin_edit_ask: None,
@@ -568,7 +568,7 @@ impl MainView {
     /// 부른다(App 이 정했으면 `key_settled`). 창 view 의 단계는 그 결과(포커스 노드·끊긴 몫·`key_decision`)를 읽고,
     /// App plugin 단계는 같은 자리에서 정한 값(`key_plugin_step`)을 읽는다.
     pub(crate) fn settle_key_event(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) {
-        let plan = self.prepare_key_event(engine, event);
+        let plan = self.prepare_key_event(engine, event, None, &mut Default::default());
         let result = plan.resolve(
             crate::input::tree::WindowAccess::Event(&mut self.state),
             crate::input::tree::dispatch::LayoutAccess::Read(engine),
@@ -580,6 +580,8 @@ impl MainView {
         &mut self,
         engine: &EngineRead<'_>,
         event: &WindowEvent,
+        manager: Option<&crate::plugin::PluginManager>,
+        commands: &mut crate::app::plugin_glue::shortcut::WindowPluginBindings,
     ) -> crate::adapters::ui::input::key_nodes::PreparedKey {
         if matches!(
             event,
@@ -601,6 +603,18 @@ impl MainView {
             &self.key_value(key),
             self.edit_replay.is_some(),
             egui,
+            |lookup, path| {
+                *commands = crate::app::plugin_glue::shortcut::WindowPluginBindings::for_path(
+                    &self.state,
+                    engine,
+                    manager,
+                    |sid| self.webviews.contains_key(&sid),
+                    lookup,
+                    self.base.state.modifiers,
+                    path,
+                );
+                commands.matches()
+            },
         )
     }
 
@@ -609,7 +623,7 @@ impl MainView {
         settled: crate::adapters::ui::input::key_nodes::SettledKey,
     ) {
         self.key_decision = settled.decision;
-        self.key_plugin_step = settled.plugin;
+        self.key_bindings = settled.bindings;
     }
 
     /// 이 키 사건이 수식키 없는 Esc 누름인지(`key_class::is_bare_escape_press`, 사건 시점 창 수식키).
@@ -702,10 +716,7 @@ impl MainView {
         &mut self,
         engine: &EngineRead<'_>,
         event: WindowEvent,
-        (edit_judged, bindings): (
-            Option<crate::adapters::ui::input::edit_key::EditKey>,
-            &mut crate::app::plugin_glue::shortcut::WindowPluginBindings,
-        ),
+        edit_judged: Option<crate::adapters::ui::input::edit_key::EditKey>,
         (egui_consumed, egui_repaint): (bool, bool),
         menu_dismiss_swallow: bool,
         os_resize_press: bool,
@@ -794,7 +805,7 @@ impl MainView {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                self.handle_keyboard_input(engine, &event, edit_judged, bindings);
+                self.handle_keyboard_input(engine, &event, edit_judged);
             }
             WindowEvent::Ime(ime_event) => {
                 self.handle_ime(engine, ime_event, egui_consumed);

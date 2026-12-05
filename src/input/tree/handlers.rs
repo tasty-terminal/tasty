@@ -1,7 +1,9 @@
 //! Decide only the content and binding attached to the node currently being visited.
 use super::dispatch::{Flow, NodeCx};
 use crate::adapters::ui::input::edit_key::EditBindings;
-use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
+use crate::adapters::ui::input::key_level::{
+    BindingMatches, BindingPlan, BindingSite, KeyLevel, PathLevels,
+};
 use crate::adapters::ui::input::key_route::{
     AttachedNode, EGUI_SURFACE_YIELDS_TO_ANCESTOR_BINDINGS, KeyEnd, KeyNode, KeyReceiver,
     PopupFold, RouteKey, Routed, ScopeContent, start_takes,
@@ -11,7 +13,7 @@ use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
 pub(crate) struct KeyEvent<'a> {
     key: RouteKey,
     edits: &'a EditBindings,
-    matching: &'a [KeyLevel],
+    matching: &'a BindingMatches,
 }
 
 pub(crate) type SurfaceKeyHandler =
@@ -46,6 +48,7 @@ pub(super) struct Routing<'a> {
     end: KeyEnd,
     from_attached: bool,
     yielding_escape: bool,
+    sites: Vec<BindingSite>,
 }
 
 impl<'a> Routing<'a> {
@@ -54,7 +57,7 @@ impl<'a> Routing<'a> {
         levels: PathLevels,
         key: RouteKey,
         edits: &'a EditBindings,
-        matching: &'a [KeyLevel],
+        matching: &'a BindingMatches,
     ) -> Self {
         let end = if let Some(KeyNode::Scope(scope)) = first
             && let ScopeContent::Yielding(sid) = scope.content
@@ -81,6 +84,7 @@ impl<'a> Routing<'a> {
             end,
             from_attached: false,
             yielding_escape: false,
+            sites: Vec::new(),
         }
     }
 
@@ -90,11 +94,36 @@ impl<'a> Routing<'a> {
     }
 
     pub(super) fn at_level(&mut self, level: KeyLevel) -> Flow {
-        if self.result.levels.contains(level) && self.event.matching.contains(&level) {
-            self.receive(KeyReceiver::Shortcut { end: self.end })
+        if self.result.levels.contains(level) {
+            self.binding(BindingSite::Level(level))
         } else {
             Flow::Pass
         }
+    }
+
+    pub(super) fn binding(&mut self, site: BindingSite) -> Flow {
+        if !self.event.matching.matches(site) {
+            return Flow::Pass;
+        }
+        self.sites.push(site);
+        Flow::Pass
+    }
+
+    /// A command may decline at delivery. The same walk records the remaining reachable
+    /// candidates and the first content receiver that will accept the unclaimed press.
+    pub(super) fn finish(mut self) -> (Routed, BindingPlan) {
+        let fallback = self.result.receiver;
+        if !self.sites.is_empty() {
+            self.result.receiver = KeyReceiver::Shortcut { end: self.end };
+        }
+        (
+            self.result,
+            BindingPlan {
+                sites: self.sites,
+                fallback: Some(fallback),
+                ..Default::default()
+            },
+        )
     }
 
     fn content(&mut self, node: &KeyNode, keyboard: PopupKeyboard, receiver: KeyReceiver) -> Flow {
@@ -213,12 +242,16 @@ pub(crate) fn route_separate_key(
             _ => None,
         })
         .fold(PathLevels::engine_only(), PathLevels::with);
-    let mut route = Routing::new(path.first(), levels, key, edits, matching);
+    let matching = BindingMatches {
+        levels: PathLevels::from_levels(matching.iter().copied()),
+        popups: Vec::new(),
+    };
+    let mut route = Routing::new(path.first(), levels, key, edits, &matching);
     for node in path {
         if route.visit(node, None, None) == Flow::Handled {
-            return route.result;
+            return route.finish().0;
         }
     }
     let _flow = route.at_level(KeyLevel::Engine);
-    route.result
+    route.finish().0
 }

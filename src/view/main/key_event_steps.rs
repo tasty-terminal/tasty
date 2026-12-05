@@ -77,10 +77,13 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
     }
 
     fn feed_egui(&mut self, event: &WindowEvent, judged: Option<EditKey>) -> Option<(bool, bool)> {
-        if matches!(event, WindowEvent::KeyboardInput { .. })
-            && self
-                .view
-                .try_plugin_before_egui_fallback(self.engine, self.bindings)
+        if let WindowEvent::KeyboardInput { event: key, .. } = event
+            && self.view.dispatch_settled_bindings(
+                self.engine,
+                key,
+                judged.is_some(),
+                self.bindings,
+            )
         {
             return None;
         }
@@ -124,7 +127,7 @@ impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
         self.view.after_egui_feed(
             self.engine,
             event,
-            (judged, self.bindings),
+            judged,
             egui,
             self.menu_dismiss_swallow,
             self.os_resize_press,

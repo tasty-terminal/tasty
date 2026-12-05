@@ -183,6 +183,10 @@ impl KeyPath {
         Some((position.key()?, position.scope()?))
     }
 
+    pub(crate) fn popup_nodes(&self) -> impl Iterator<Item = PopupNode> + '_ {
+        self.positions.iter().filter_map(Position::popup)
+    }
+
     pub(crate) fn binding_levels(&self) -> impl Iterator<Item = KeyLevel> + '_ {
         self.positions
             .iter()

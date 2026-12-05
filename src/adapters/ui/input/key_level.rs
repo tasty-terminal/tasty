@@ -254,6 +254,36 @@ impl PathLevels {
     }
 }
 
+/// A binding can belong to a layout level or to a particular plugin popup on this event's branch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BindingSite {
+    Level(KeyLevel),
+    Popup(u64),
+}
+
+#[derive(Default)]
+pub(crate) struct BindingMatches {
+    pub(crate) levels: PathLevels,
+    pub(crate) popups: Vec<u64>,
+}
+
+impl BindingMatches {
+    pub(crate) fn matches(&self, site: BindingSite) -> bool {
+        match site {
+            BindingSite::Level(level) => self.levels.contains(level),
+            BindingSite::Popup(id) => self.popups.contains(&id),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct BindingPlan {
+    pub(crate) target: crate::state::command_target::CommandTarget,
+    pub(crate) host: PathLevels,
+    pub(crate) sites: Vec<BindingSite>,
+    pub(crate) fallback: Option<super::key_route::KeyReceiver>,
+}
+
 /// 공용 판정: 이 level의 후보를 이 경로에서 판정해도 되는지. 단축키를 실행하는 갈래는 후보 매칭 전에 이
 /// 함수로 고른다.
 pub(crate) fn shortcut_allowed(path: PathLevels, level: KeyLevel) -> bool {
