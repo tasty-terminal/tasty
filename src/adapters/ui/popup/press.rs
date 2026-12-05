@@ -73,10 +73,8 @@ impl PopupManager {
             .iter()
             .filter_map(|&i| {
                 let p = &self.popups[i];
-                p.cover_rect(draw_ctx, screen_rect).map(|rect| Occluder {
-                    rect,
-                    z_seq: p.z_seq,
-                })
+                p.cover_rect(draw_ctx, screen_rect)
+                    .map(|rect| Occluder::host(p, rect))
             })
             .collect()
     }
@@ -101,18 +99,12 @@ impl PopupManager {
                 rect = rect.intersect(clip);
             }
             if rect.is_positive() {
-                boxes.push(Occluder {
-                    rect,
-                    z_seq: p.z_seq,
-                });
+                boxes.push(Occluder::host(p, rect));
             }
             boxes.extend(
                 super::child_overlay_rects(ctx, p.instance)
                     .into_iter()
-                    .map(|rect| Occluder {
-                        rect,
-                        z_seq: p.z_seq,
-                    }),
+                    .map(|rect| Occluder::host(p, rect)),
             );
         }
         boxes

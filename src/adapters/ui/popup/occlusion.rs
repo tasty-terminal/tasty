@@ -21,6 +21,28 @@ pub enum PointOwnership {
 pub struct Occluder {
     pub rect: Rect,
     pub z_seq: u64,
+    pub(crate) owner: Option<(super::focus::PopupNode, tasty_model::NodeKey)>,
+}
+
+impl Occluder {
+    pub(crate) fn host(popup: &super::PopupState, rect: Rect) -> Self {
+        Self {
+            rect,
+            z_seq: popup.z_seq,
+            owner: popup
+                .node_key()
+                .map(|key| (super::focus::PopupNode::Host(popup.instance), key)),
+        }
+    }
+
+    /// A box from the last paint may outlive its popup or its owning view.
+    pub(crate) fn live_owner(
+        self,
+        popups: &super::PopupManager,
+    ) -> Option<(super::focus::PopupNode, tasty_model::NodeKey)> {
+        self.owner
+            .filter(|&(node, key)| popups.node_key(node) == Some(key))
+    }
 }
 
 /// 상위 팝업에 가려졌는지 먼저 확인한 뒤 내 영역 안인지 검사한다.
@@ -70,6 +92,7 @@ mod tests {
                 parent,
                 1,
                 &[Occluder {
+                    owner: None,
                     rect: child,
                     z_seq: 2
                 }],
@@ -89,6 +112,7 @@ mod tests {
                 parent,
                 1,
                 &[Occluder {
+                    owner: None,
                     rect: child,
                     z_seq: 2
                 }],
@@ -107,6 +131,7 @@ mod tests {
                 parent,
                 1,
                 &[Occluder {
+                    owner: None,
                     rect: far,
                     z_seq: 9
                 }],
@@ -125,6 +150,7 @@ mod tests {
                 parent,
                 1,
                 &[Occluder {
+                    owner: None,
                     rect: child,
                     z_seq: 2
                 }],
@@ -143,6 +169,7 @@ mod tests {
                 parent,
                 5,
                 &[Occluder {
+                    owner: None,
                     rect: child,
                     z_seq: 2
                 }],
@@ -162,6 +189,7 @@ mod tests {
                 parent,
                 5,
                 &[Occluder {
+                    owner: None,
                     rect: child,
                     z_seq: 2
                 }],
@@ -180,6 +208,7 @@ mod tests {
                 parent,
                 2,
                 &[Occluder {
+                    owner: None,
                     rect: child,
                     z_seq: 2
                 }],

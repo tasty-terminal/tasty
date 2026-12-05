@@ -1990,6 +1990,7 @@ mod cursor_moved_early_return_tests {
 
     fn popup() -> PointerLayer {
         PointerLayer::Popup(crate::adapters::ui::popup::occlusion::Occluder {
+            owner: None,
             rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0)),
             z_seq: 1,
         })
@@ -2088,6 +2089,7 @@ mod release_route_tests {
             PointerLayer::Chrome
         ));
         let popup = PointerLayer::Popup(crate::adapters::ui::popup::occlusion::Occluder {
+            owner: None,
             rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0)),
             z_seq: 1,
         });

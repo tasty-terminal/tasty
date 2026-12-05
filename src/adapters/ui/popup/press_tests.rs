@@ -440,6 +440,7 @@ fn one_outside_press_rule_decides_for_any_popup() {
         OutsidePress::None
     );
     let higher = [super::Occluder {
+        owner: None,
         rect: r_rect(),
         z_seq: 6,
     }];

@@ -249,11 +249,12 @@ impl super::MainViewState {
     ) -> PressSnapshot {
         let snapshot = PressSnapshot::take(self, core, pos, button);
         let target = match self.pointer_layer(Some(pos), false, false) {
-            super::popup_pointer::PointerLayer::Popup(target) => match self.node_of_z(target.z_seq)
-            {
-                Some(node) => PressTarget::Popup(node),
-                None => PressTarget::Unresolved,
-            },
+            super::popup_pointer::PointerLayer::Popup(target) => {
+                match target.live_owner(&self.popups) {
+                    Some((node, _)) => PressTarget::Popup(node),
+                    None => PressTarget::Unresolved,
+                }
+            }
             _ => PressTarget::Body(None),
         };
         self.apply_press_target(core, target);
@@ -684,17 +685,6 @@ impl super::MainViewState {
         self.segment_notice = next.notice;
         self.segment_screen = next.screen;
         self.segment_before_transition = next.before_transition;
-    }
-
-    /// 순번 하나의 팝업 노드. host·plugin 이 같은 전역 순번을 쓴다.
-    pub(super) fn node_of_z(&self, z: u64) -> Option<PopupNode> {
-        if let Some(p) = self.popups.open_with_z(z) {
-            return Some(PopupNode::Host(p));
-        }
-        self.plugin_popup_key_candidates
-            .iter()
-            .find(|(id, pz)| *pz == z && self.popups.plugin_scope(*id).is_some())
-            .map(|(id, _)| PopupNode::Plugin(*id))
     }
 
     /// 이 창이 소유하는 팝업 노드의 논리 범위.

@@ -265,28 +265,14 @@ fn two_renames_with_a_pressed() -> TwoRenames {
     };
     let a = open(101);
     let b = open(201);
-    let z = |state: &crate::state::MainViewState, iid| state.popups.instance(iid).unwrap().z_seq;
-    let (z_a, z_b) = (z(&state, a), z(&state, b));
     let rect = |x: f32, w: f32| egui::Rect::from_min_size(egui::pos2(x, 20.0), egui::vec2(w, w));
     state.host_popup_covers = vec![
-        Occluder {
-            rect: rect(0.0, 200.0),
-            z_seq: z_a,
-        },
-        Occluder {
-            rect: rect(300.0, 200.0),
-            z_seq: z_b,
-        },
+        Occluder::host(state.popups.instance(a).unwrap(), rect(0.0, 200.0)),
+        Occluder::host(state.popups.instance(b).unwrap(), rect(300.0, 200.0)),
     ];
     state.host_popup_hittest = vec![
-        Occluder {
-            rect: rect(20.0, 100.0),
-            z_seq: z_a,
-        },
-        Occluder {
-            rect: rect(320.0, 100.0),
-            z_seq: z_b,
-        },
+        Occluder::host(state.popups.instance(a).unwrap(), rect(20.0, 100.0)),
+        Occluder::host(state.popups.instance(b).unwrap(), rect(320.0, 100.0)),
     ];
     state.take_press_snapshot(&read, egui::pos2(70.0, 70.0), egui::PointerButton::Primary);
     assert_eq!(

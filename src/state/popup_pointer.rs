@@ -97,12 +97,9 @@ impl super::MainViewState {
     ) -> PointerHit {
         match layer {
             PointerLayer::Modal => PointerHit::Window,
-            PointerLayer::Popup(target) => self
-                .node_of_z(target.z_seq)
-                .and_then(|node| {
-                    let key = self.popups.input_branch(node).first()?.key();
-                    Some(PointerHit::Popup { node, key })
-                })
+            PointerLayer::Popup(target) => target
+                .live_owner(&self.popups)
+                .map(|(node, key)| PointerHit::Popup { node, key })
                 .unwrap_or(PointerHit::Window),
             PointerLayer::Banner | PointerLayer::Chrome | PointerLayer::Content => {
                 let Some((x, y)) = at else {
@@ -161,14 +158,17 @@ mod tests {
     fn the_highest_node_under_the_pointer_is_the_target() {
         let (mut state, _session) = crate::state::tests::test_state();
         state.host_popup_hittest = vec![Occluder {
+            owner: None,
             rect: r(0.0, 50.0),
             z_seq: 1,
         }];
         state.plugin_popup_covers = vec![Occluder {
+            owner: None,
             rect: r(20.0, 100.0),
             z_seq: 2,
         }];
         state.host_popup_covers = vec![Occluder {
+            owner: None,
             rect: r(40.0, 20.0),
             z_seq: 3,
         }];
@@ -252,7 +252,11 @@ mod layer_before_after_tests {
         } else {
             egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(20.0, 20.0))
         };
-        state.host_popup_hittest = vec![Occluder { rect, z_seq: 7 }];
+        state.host_popup_hittest = vec![Occluder {
+            rect,
+            z_seq: 7,
+            owner: None,
+        }];
         state.banner_hovered = banner;
         (state, at)
     }

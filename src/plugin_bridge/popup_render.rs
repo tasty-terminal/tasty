@@ -85,12 +85,18 @@ impl PreparedPopups {
         state.plugin_popup_hittest.clear();
         state.plugin_popup_covers.clear();
         for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
+            let owner = state
+                .popups
+                .plugin_node_key(snap.instance_id)
+                .map(|key| (popup::focus::PopupNode::Plugin(snap.instance_id), key));
             state.plugin_popup_hittest.push(Occluder {
+                owner,
                 rect: *rect,
                 z_seq: snap.z_seq,
             });
             if snap.covers() {
                 state.plugin_popup_covers.push(Occluder {
+                    owner,
                     rect: *cover,
                     z_seq: snap.z_seq,
                 });
