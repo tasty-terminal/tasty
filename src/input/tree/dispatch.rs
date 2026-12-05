@@ -132,6 +132,7 @@ fn live_popup(popups: &PopupManager, target: Target) -> Option<PopupNode> {
 
 pub(crate) struct NodeCx<'cx> {
     position: &'cx Position,
+    ancestors: &'cx [Position],
     ports: NodePorts<'cx>,
     popups: Access<'cx>,
     effects: &'cx mut Effects,
@@ -141,6 +142,11 @@ impl<'cx> NodeCx<'cx> {
     pub(crate) fn here(&self) -> Option<NodeKey> {
         self.position.key()
     }
+    /// Only keys on the remainder of this event path are visible. There is no key-to-node lookup.
+    pub(crate) fn ancestor_keys(&self) -> impl Iterator<Item = NodeKey> + Clone + '_ {
+        self.ancestors.iter().filter_map(Position::key)
+    }
+
     pub(crate) fn level(&self) -> Option<KeyLevel> {
         self.position.level()
     }
@@ -241,12 +247,13 @@ pub(super) fn walk(
     path: &KeyPath,
     layout: &mut LayoutAccess<'_>,
     window: NodeKey,
+    drafts: &[crate::state::attach_pending::Entry],
     mut access: Access<'_>,
     effects: &mut Effects,
     table: &[super::links::Link<'_>],
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
 ) -> Outcome {
-    for position in &path.positions {
+    for (index, position) in path.positions.iter().enumerate() {
         let mut current = match (&mut *layout, position) {
             (LayoutAccess::Event(core), Position::Layout(id, address, _)) => {
                 let Some(node) = core.node_mut(address, id.key()) else {
@@ -254,7 +261,7 @@ pub(super) fn walk(
                 };
                 Some(node)
             }
-            _ if position.is_live(layout.core(), access.get(), window) => None,
+            (accessor, pos) if pos.is_live(accessor.core(), access.get(), window, drafts) => None,
             _ => return Outcome::Gone,
         };
         let object = current.as_mut().and_then(|node| node.surface_object_mut());
@@ -265,6 +272,7 @@ pub(super) fn walk(
         };
         let mut cx = NodeCx {
             position,
+            ancestors: &path.positions[index + 1..],
             ports: NodePorts::bind(position, object),
             popups,
             effects,
@@ -272,7 +280,7 @@ pub(super) fn walk(
         if visit(&mut cx) == Flow::Handled {
             return Outcome::Finished(Flow::Handled);
         }
-        if let Some(target) = super::links::select(table, path, position) {
+        if let Some(target) = super::links::select(table, path, position, cx.ancestor_keys()) {
             effects.linked.push(target);
         }
     }
@@ -300,6 +308,7 @@ pub(super) fn dispatch_with_links(
         path,
         &mut layout,
         state.window_key.get(),
+        &state.attach_pending.entries,
         Access::Write(&mut state.popups),
         &mut effects,
         table,
@@ -314,6 +323,7 @@ pub(super) fn dispatch_with_links(
                 &next,
                 &mut layout,
                 state.window_key.get(),
+                &state.attach_pending.entries,
                 Access::Write(&mut state.popups),
                 &mut effects,
                 table,
@@ -338,6 +348,7 @@ pub(crate) fn at_popup<R>(
     let mut effects = Effects::default();
     let result = visit(&mut NodeCx {
         position: &position,
+        ancestors: &[],
         ports: NodePorts::bind(&position, None),
         popups: Access::Write(&mut state.popups),
         effects: &mut effects,

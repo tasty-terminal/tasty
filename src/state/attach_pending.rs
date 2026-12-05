@@ -19,6 +19,9 @@ pub(crate) enum Creation {
     Pane(SplitDirection),
 }
 pub(crate) struct Entry {
+    /// Stable address for this view-local draft while it owns input.
+    #[cfg(feature = "gui")]
+    pub(crate) input_key: tasty_model::OwnedNodeKey,
     pub id: PendingId,
     pub workspace: u32,
     pub pane: u32,
@@ -126,6 +129,8 @@ impl AttachPending {
             self.selected = Some((id, navigation.generation()));
         }
         self.entries.push(Entry {
+            #[cfg(feature = "gui")]
+            input_key: tasty_model::OwnedNodeKey::allocate(),
             id,
             workspace: workspace.id,
             pane,

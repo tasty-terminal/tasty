@@ -11,6 +11,7 @@ use tasty_model::NodeKey;
 #[derive(Clone)]
 pub(super) enum Position {
     Popup(PopupInputAddress),
+    Draft(crate::state::attach_pending::PendingId, NodeKey),
     Layout(TreeNodeId, NodeAddress, Option<u32>),
     Window(NodeKey),
     Engine,
@@ -20,6 +21,7 @@ impl Position {
     pub(super) fn level(&self) -> Option<KeyLevel> {
         match self {
             Self::Popup(_) => None,
+            Self::Draft(..) => Some(KeyLevel::Surface),
             Self::Layout(id, ..) => match id.kind() {
                 NodeKind::Surface => Some(KeyLevel::Surface),
                 NodeKind::Tab => Some(KeyLevel::Tab),
@@ -35,6 +37,7 @@ impl Position {
     pub(super) fn key(&self) -> Option<NodeKey> {
         match self {
             Self::Popup(address) => Some(address.key()),
+            Self::Draft(_, key) => Some(*key),
             Self::Layout(node, ..) => Some(node.key()),
             Self::Window(key) => Some(*key),
             Self::Engine => None,
@@ -63,9 +66,18 @@ impl Position {
         }
     }
 
-    pub(super) fn is_live(&self, core: &CoreState, popups: &PopupManager, window: NodeKey) -> bool {
+    pub(super) fn is_live(
+        &self,
+        core: &CoreState,
+        popups: &PopupManager,
+        window: NodeKey,
+        drafts: &[crate::state::attach_pending::Entry],
+    ) -> bool {
         match self {
             Self::Popup(address) => popups.input_address_is_live(address),
+            Self::Draft(id, key) => drafts
+                .iter()
+                .any(|draft| draft.id == *id && draft.input_key.get() == *key),
             Self::Layout(id, address, _) => core.node_at(address, id.key()) == Some(*id),
             Self::Window(key) => *key == window,
             Self::Engine => true,
@@ -93,10 +105,22 @@ impl KeyPath {
         let branch = popup
             .map(|node| state.popups.input_branch(node))
             .unwrap_or_default();
+        let draft = matches!(start, FocusNode::Surface(None))
+            .then(|| state.attach_pending.selected(core, &state.navigation))
+            .flatten()
+            .filter(|_| popup.is_none());
         let layout = if let Some(first) = branch.first() {
             // A newly opened popup can still await its first layout publication.
             // Its runtime key remains authoritative as soon as an owner exists.
             first.layout().or_else(|| scope_key(core, first.scope()))
+        } else if let Some(draft) = draft {
+            positions.push(Position::Draft(draft.id, draft.input_key.get()));
+            core.workspaces()
+                .into_iter()
+                .find(|ws| ws.id == draft.workspace)
+                .and_then(|ws| ws.pane_layout().find_pane(draft.pane))
+                .and_then(|p| p.tabs.iter().find(|t| t.id == draft.tab))
+                .map(|t| t.key())
         } else if matches!(start, FocusNode::Surface(_) | FocusNode::HtmlAddress(_))
             && popup.is_none()
         {
@@ -199,13 +223,8 @@ fn selected_key(state: &MainViewState, core: &CoreState, start: FocusNode) -> Op
     let Some(sid) = surface else {
         return Some(tab.key());
     };
-    let mut key = None;
-    if let Some(layout) = tab.layout_opt.as_ref() {
-        layout.for_each_leaf(&mut |leaf| {
-            if key.is_none() && leaf.descriptor().id == sid {
-                key = Some(leaf.key());
-            }
-        });
-    }
-    key.or_else(|| core.node_of_surface(sid).map(TreeNodeId::key))
+    core.tree_snapshot()
+        .surface_in_tab(tab.key(), sid)
+        .or_else(|| core.node_of_surface(sid))
+        .map(TreeNodeId::key)
 }

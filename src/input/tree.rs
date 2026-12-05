@@ -92,6 +92,7 @@ pub(crate) fn route_window_key(
             path,
             &mut layout,
             state.window_key.get(),
+            &state.attach_pending.entries,
             dispatch::Access::Read(&state.popups),
             &mut dispatch::Effects::default(),
             links::LINKS,
