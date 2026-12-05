@@ -82,12 +82,18 @@ fn bubble(
 ) -> (Flow, Vec<Visit>) {
     let path = KeyPath::capture(state, core, start);
     let mut log = Vec::new();
-    let outcome = dispatch(&path, state, core, |cx| {
-        let v = visit(cx);
-        let f = flow(&v);
-        log.push(v);
-        f
-    });
+    let outcome = dispatch(
+        &path,
+        state,
+        LayoutAccess::Read(core),
+        super::tests::escape(),
+        |cx| {
+            let v = visit(cx);
+            let f = flow(&v);
+            log.push(v);
+            f
+        },
+    );
     let Outcome::Finished(result) = outcome else {
         panic!("the captured path is live");
     };
@@ -177,20 +183,26 @@ fn a_popup_opened_during_the_bubble_is_not_reentered_and_takes_focus_after_it() 
     let mut opened = None;
     let mut log = Vec::new();
     let mut focus_during = Vec::new();
-    let flow = dispatch(&path, &mut state, core, |cx| {
-        log.push(visit(cx));
-        if cx.ports().surface() == Some(T) {
-            let request = OpenRequest::new(SEARCH_BAR_POPUP_ID, PopupScope::Surface(T));
-            let node = cx.open_own(&request, false).expect("own popup");
-            let reach = cx.reach_own_popup(node).expect("reach own popup");
-            cx.focus(reach);
-            opened = Some(node);
-        } else if let Some(node) = opened {
-            // 조상은 새 팝업을 자기 것으로 닿지 못한다.
-            focus_during.push(cx.reach_own_popup(node).is_none());
-        }
-        Flow::Pass
-    });
+    let flow = dispatch(
+        &path,
+        &mut state,
+        LayoutAccess::Read(core),
+        super::tests::escape(),
+        |cx| {
+            log.push(visit(cx));
+            if cx.ports().surface() == Some(T) {
+                let request = OpenRequest::new(SEARCH_BAR_POPUP_ID, PopupScope::Surface(T));
+                let node = cx.open_own(&request, false).expect("own popup");
+                let reach = cx.reach_own_popup(node).expect("reach own popup");
+                cx.focus(reach);
+                opened = Some(node);
+            } else if let Some(node) = opened {
+                // 조상은 새 팝업을 자기 것으로 닿지 못한다.
+                focus_during.push(cx.reach_own_popup(node).is_none());
+            }
+            Flow::Pass
+        },
+    );
     assert_eq!(flow, Outcome::Finished(Flow::Pass));
     let node = opened.unwrap();
     assert_eq!(log, all, "the same captured path, once each");
@@ -226,53 +238,75 @@ fn effects_run_close_then_explicit_focus_then_the_allowed_default_focus() {
 
     // 막음 표지는 기본 포커스를 막는다.
     let path = KeyPath::capture(&state, core, start);
-    let flow = dispatch(&path, &mut state, core, |cx| {
-        if let Some(r) = cx.reach_own_popup(search) {
-            cx.default_focus(r);
-            cx.prevent_default();
-        }
-        Flow::Pass
-    });
+    let flow = dispatch(
+        &path,
+        &mut state,
+        LayoutAccess::Read(core),
+        super::tests::escape(),
+        |cx| {
+            if let Some(r) = cx.reach_own_popup(search) {
+                cx.default_focus(r);
+                cx.prevent_default();
+            }
+            Flow::Pass
+        },
+    );
     assert_eq!(flow, Outcome::Finished(Flow::Pass));
     assert_eq!(state.popups.focus(), None);
 
     // 기본 포커스(surface 에서)와 명시 포커스(창에서)가 함께 적히면 명시 포커스가 이긴다.
     let path = KeyPath::capture(&state, core, start);
-    let flow = dispatch(&path, &mut state, core, |cx| {
-        if let Some(r) = cx.reach_own_popup(search) {
-            cx.default_focus(r);
-        }
-        if let Some(r) = cx.reach_own_popup(palette) {
-            cx.focus(r);
-            return Flow::Handled;
-        }
-        Flow::Pass
-    });
+    let flow = dispatch(
+        &path,
+        &mut state,
+        LayoutAccess::Read(core),
+        super::tests::escape(),
+        |cx| {
+            if let Some(r) = cx.reach_own_popup(search) {
+                cx.default_focus(r);
+            }
+            if let Some(r) = cx.reach_own_popup(palette) {
+                cx.focus(r);
+                return Flow::Handled;
+            }
+            Flow::Pass
+        },
+    );
     assert_eq!(flow, Outcome::Finished(Flow::Handled));
     assert_eq!(state.popups.focus(), Some(palette));
 
     // 기본 포커스만 적히면 그 팝업으로 간다.
     let path = KeyPath::capture(&state, core, start);
-    let flow = dispatch(&path, &mut state, core, |cx| {
-        match cx.reach_own_popup(search) {
+    let flow = dispatch(
+        &path,
+        &mut state,
+        LayoutAccess::Read(core),
+        super::tests::escape(),
+        |cx| match cx.reach_own_popup(search) {
             Some(r) => {
                 cx.default_focus(r);
                 Flow::Handled
             }
             None => Flow::Pass,
-        }
-    });
+        },
+    );
     assert_eq!(flow, Outcome::Finished(Flow::Handled));
     assert_eq!(state.popups.focus(), Some(search));
 
     // 같은 사건에서 닫고 포커스를 주면 닫기가 먼저라 포커스는 닫힌 팝업에 가지 않는다.
     let path = KeyPath::capture(&state, core, FocusNode::Popup(palette));
-    let flow = dispatch(&path, &mut state, core, |cx| {
-        let r = cx.reach_self().unwrap();
-        cx.close(r, PopupCloseReason::Escape);
-        cx.focus(r);
-        Flow::Handled
-    });
+    let flow = dispatch(
+        &path,
+        &mut state,
+        LayoutAccess::Read(core),
+        super::tests::escape(),
+        |cx| {
+            let r = cx.reach_self().unwrap();
+            cx.close(r, PopupCloseReason::Escape);
+            cx.focus(r);
+            Flow::Handled
+        },
+    );
     assert_eq!(flow, Outcome::Finished(Flow::Handled));
     assert!(!state.popups.is_open(COMMAND_PALETTE_POPUP_ID));
     assert_ne!(state.popups.focus(), Some(palette));

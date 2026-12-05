@@ -6,7 +6,7 @@ use crate::input::tree::links::test_link;
 use crate::intent::OpenRequest;
 use crate::state::focus_node::FocusNode;
 
-fn escape() -> crate::adapters::ui::input::key_route::RouteKey {
+pub(super) fn escape() -> crate::adapters::ui::input::key_route::RouteKey {
     crate::adapters::ui::input::key_route::RouteKey {
         key: Some(egui::Key::Escape),
         modifiers: egui::Modifiers::NONE,
@@ -78,13 +78,15 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     assert_eq!(outcome, Outcome::Finished(Flow::Pass));
     assert_eq!(entries, [Some(key), Some(sibling)]);
     assert_eq!(*selected.lock().unwrap(), [Some(key), Some(sibling)]);
-    let focused = state.popups.focus().expect("the followup focused its own child");
+    let focused = state
+        .popups
+        .focus()
+        .expect("the followup focused its own child");
     assert_ne!(Some(focused), first_child);
     let address = state.popups.input_branch(focused);
     assert_eq!(address[0].scope(), &PopupScope::Surface(other));
     assert_eq!(address[0].layout(), Some(sibling));
     assert!(state.popups.input_child(key, None, focused).is_none());
-
 }
 
 #[test]
