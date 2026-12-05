@@ -463,7 +463,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::dag_list::dag_list_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::dag_list::draw_dag_list_popup,
+                draw_fn: |ui, state, engine, cx| super::dag_list::draw_dag_list_popup(ui, state.active_workspace_index(engine), |surface| state.reveal_surface(engine, surface), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

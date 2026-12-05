@@ -249,14 +249,13 @@ fn status_matches(selected: &[bool], rollup: DagStatus) -> bool {
 /// popup 본문.
 pub fn draw_dag_list_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    active_workspace_index: usize,
+    reveal_surface: impl FnOnce(u32) -> bool,
     engine: &EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     use crate::adapters::ui::popup::PopupPayload;
-    let active_workspace_id = engine
-        .workspace_at(state.active_workspace_index(engine))
-        .map(|w| w.id);
+    let active_workspace_id = engine.workspace_at(active_workspace_index).map(|w| w.id);
     if !matches!(cx.payload, PopupPayload::DagList(_)) {
         *cx.payload = PopupPayload::DagList(Box::default());
     }
@@ -349,7 +348,7 @@ pub fn draw_dag_list_popup(
 
     // 사용자가 상세에서 누른 세션 열기다. 세션이 보이도록 포커스를 옮기고 popup 을 닫는다.
     if let Some(session) = open_session.get() {
-        if state.reveal_surface(engine, session) {
+        if reveal_surface(session) {
             return PopupAction::Close;
         }
         tracing::warn!(session, "DAG open session: surface not found");
