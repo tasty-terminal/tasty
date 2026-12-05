@@ -602,13 +602,15 @@ impl MainView {
         level: KeyLevel,
     ) -> bool {
         if level == KeyLevel::Surface {
-            if !edit_judged && self.handle_webview_edit_shortcut(engine, key, mods) {
+            if !edit_judged
+                && self.handle_webview_edit_shortcut(engine, key, mods, target.surface_id())
+            {
                 return true;
             }
-            if !edit_judged && self.handle_copy_shortcut(engine, key, mods) {
+            if !edit_judged && self.handle_copy_shortcut(engine, key, mods, target.surface_id()) {
                 return true;
             }
-            if self.handle_explorer_shortcut(engine, key, mods, edit_judged) {
+            if self.handle_explorer_shortcut(engine, key, mods, edit_judged, target) {
                 self.base.state.dirty = true;
                 return true;
             }
@@ -692,7 +694,9 @@ impl MainView {
             return true;
         }
 
-        if paste && allows(path, KeyLevel::Surface) && self.handle_paste_shortcut(engine, key, mods)
+        if paste
+            && allows(path, KeyLevel::Surface)
+            && self.handle_paste_shortcut(engine, key, mods, target.surface_id())
         {
             return true;
         }

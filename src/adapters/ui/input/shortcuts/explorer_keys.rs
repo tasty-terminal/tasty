@@ -135,10 +135,21 @@ pub(crate) fn explorer_cancels_address_check(
     key: &Key,
     mods: ModifiersState,
 ) -> bool {
+    super::focused_explorer_surface_id(state, engine)
+        .is_some_and(|sid| cancels_address_on(state, sid, key, mods))
+}
+
+fn cancels_address_on(
+    state: &crate::state::MainViewState,
+    sid: u32,
+    key: &Key,
+    mods: ModifiersState,
+) -> bool {
     *key == Key::Named(winit::keyboard::NamedKey::Escape)
         && mods.is_empty()
-        && super::focused_explorer_surface_id(state, engine)
-            .and_then(|sid| state.explorer_views.get(sid))
+        && state
+            .explorer_views
+            .get(sid)
             .is_some_and(|v| !v.addr_editing && v.address_waiting().is_some())
 }
 
@@ -149,11 +160,15 @@ pub(crate) fn explorer_takes_clear_selection(
     state: &crate::state::MainViewState,
     engine: &EngineRead<'_>,
 ) -> bool {
+    super::focused_explorer_surface_id(state, engine)
+        .is_some_and(|sid| takes_clear_selection_on(state, sid))
+}
+
+fn takes_clear_selection_on(state: &crate::state::MainViewState, sid: u32) -> bool {
     !state.key_event_dragging
-        && !super::focused_explorer_typing(state, engine)
-        && super::focused_explorer_surface_id(state, engine)
-            .and_then(|sid| state.explorer_views.get(sid))
-            .is_some_and(|v| v.marquee.active() || !v.selected.is_empty())
+        && state.explorer_views.get(sid).is_some_and(|v| {
+            !v.text_input_active() && (v.marquee.active() || !v.selected.is_empty())
+        })
 }
 
 impl MainView {
@@ -161,16 +176,14 @@ impl MainView {
     /// ([`explorer_cancels_address_check`]). 주소창은 현재 폴더로 돌아간다.
     pub(super) fn cancel_explorer_address_check(
         &mut self,
-        engine: &EngineRead<'_>,
+        sid: u32,
         key: &Key,
         mods: ModifiersState,
     ) -> bool {
-        if !explorer_cancels_address_check(&self.state, engine, key, mods) {
+        if !cancels_address_on(&self.state, sid, key, mods) {
             return false;
         }
-        let Some(view) = super::focused_explorer_surface_id(&self.state, engine)
-            .and_then(|sid| self.state.explorer_views.get_mut(sid))
-        else {
+        let Some(view) = self.state.explorer_views.get_mut(sid) else {
             return false;
         };
         view.cancel_address_probe();
@@ -185,20 +198,26 @@ impl MainView {
         engine: &EngineRead<'_>,
         key: &Key,
         mods: ModifiersState,
+        sid: u32,
     ) -> bool {
+        if engine
+            .find_surface_by_id(sid)
+            .and_then(|surface| surface.explorer())
+            .is_none()
+        {
+            return false;
+        }
         let kb = &engine.settings.keybindings;
         if matches_any_binding(&kb.explorer_open, key, mods) {
-            return self.explorer_key_open(engine);
+            return self.explorer_key_open(engine, sid);
         }
         if matches_any_binding(&kb.explorer_clear_selection, key, mods) {
-            return self.explorer_key_clear_selection(engine);
+            return self.explorer_key_clear_selection(sid);
         }
         let Some((step, extend)) = list_step(kb, key, mods) else {
             return false;
         };
-        let Some(sid) = super::focused_explorer_surface_id(&self.state, engine) else {
-            return false;
-        };
+
         if let Some(view) = self.state.explorer_views.get_mut(sid)
             && !view.marquee.active()
         {
@@ -209,10 +228,7 @@ impl MainView {
     }
 
     /// 고른 항목을 연다(규칙은 `open_selected_actions`). 열 항목이 없으면 키를 소비하지 않는다.
-    fn explorer_key_open(&mut self, engine: &EngineRead<'_>) -> bool {
-        let Some(sid) = super::focused_explorer_surface_id(&self.state, engine) else {
-            return false;
-        };
+    fn explorer_key_open(&mut self, engine: &EngineRead<'_>, sid: u32) -> bool {
         let Some(view) = self.state.explorer_views.get(sid) else {
             return false;
         };
@@ -237,13 +253,11 @@ impl MainView {
 
     /// 선택을 모두 푼다. 현재 항목은 그대로 두어 다음 이동 키가 그 자리에서 시작한다. 쓰지 않는 상태
     /// ([`explorer_takes_clear_selection`])면 키를 소비하지 않고, 영역 선택 중에는 소비만 한다.
-    fn explorer_key_clear_selection(&mut self, engine: &EngineRead<'_>) -> bool {
-        if !explorer_takes_clear_selection(&self.state, engine) {
+    fn explorer_key_clear_selection(&mut self, sid: u32) -> bool {
+        if !takes_clear_selection_on(&self.state, sid) {
             return false;
         }
-        let Some(view) = super::focused_explorer_surface_id(&self.state, engine)
-            .and_then(|sid| self.state.explorer_views.get_mut(sid))
-        else {
+        let Some(view) = self.state.explorer_views.get_mut(sid) else {
             return false;
         };
         if view.marquee.active() {

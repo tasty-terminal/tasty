@@ -8,22 +8,6 @@ use crate::webview::WebViewEditAction;
 use winit::keyboard::{Key, ModifiersState};
 
 impl MainView {
-    /// 포커스 surface에 native WebView가 있으면 실행하고 true다. 터미널이나 다른 surface로 넘기지 않는다.
-    pub(crate) fn run_webview_edit(
-        &mut self,
-        engine: &EngineRead<'_>,
-        action: WebViewEditAction,
-    ) -> bool {
-        let Some(sid) = self.state.focused_surface_id(engine) else {
-            return false;
-        };
-        let Some(webview) = self.webviews.get(&sid) else {
-            return false;
-        };
-        webview.execute_edit(action);
-        true
-    }
-
     /// `sid` 가 WebView 면 그 페이지에 편집을 실행한다.
     pub(crate) fn run_webview_edit_on(&self, sid: u32, action: WebViewEditAction) -> bool {
         let Some(webview) = self.webviews.get(&sid) else {
@@ -33,34 +17,16 @@ impl MainView {
         true
     }
 
-    /// host 창이 받은 키가 편집 바인딩이고 포커스 surface가 WebView이면 그 편집이다.
-    /// 우선순위는 페이지 편집 > plugin 명령 > 그 밖의 host 액션이며 native 경로와 같다.
-    pub(crate) fn webview_edit_for_key(
+    pub(super) fn handle_webview_edit_shortcut(
         &self,
         engine: &EngineRead<'_>,
         key: &Key,
         mods: ModifiersState,
-    ) -> Option<WebViewEditAction> {
-        webview_edit_for_surface_key(
-            self.state.focused_surface_id(engine),
-            |sid| self.webviews.contains_key(&sid),
-            engine,
-            key,
-            mods,
-        )
-    }
-
-    /// host 창이 받은 키가 포커스 WebView의 편집 바인딩이면 실행한다.
-    pub(super) fn handle_webview_edit_shortcut(
-        &mut self,
-        engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
+        sid: Option<u32>,
     ) -> bool {
-        let Some(action) = self.webview_edit_for_key(engine, key, mods) else {
-            return false;
-        };
-        self.run_webview_edit(engine, action)
+        let Some(sid) = sid else { return false };
+        edit_binding_for_key(&engine.settings.keybindings, key, mods)
+            .is_some_and(|action| self.run_webview_edit_on(sid, action))
     }
 }
 
@@ -80,7 +46,7 @@ pub(crate) fn webview_edit_order() -> impl Iterator<Item = WebViewEditAction> {
         .chain(AFTER_CLIPBOARD_EDITS)
 }
 
-/// `webview_edit_for_key` 의 판정. 키를 받은 surface `sid`(winit 키는 포커스 surface, native WebView 가 넘긴 키는 그
+/// 키를 받은 surface `sid`(winit 키는 포커스 surface, native WebView 가 넘긴 키는 그
 /// 키를 받은 surface)에 native WebView 가 있고(`has_webview`) 키가 편집 바인딩이면 그 편집이다. 창 view 가 없는
 /// plugin 단축키 단계도 같은 판정을 쓴다.
 pub(crate) fn webview_edit_for_surface_key(

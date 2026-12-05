@@ -26,18 +26,10 @@ impl MainView {
         engine: &EngineRead<'_>,
         key: &Key,
         mods: ModifiersState,
+        sid: Option<u32>,
     ) -> bool {
-        let bindings = engine.settings.keybindings.copy.clone();
-        if !matches_any_binding(&bindings, key, mods) {
-            return false;
-        }
-        self.run_copy(engine)
-    }
-
-    /// 처리하지 못하면 false로 반환해 탐색기 파일 복사 등 다음 경로로 넘긴다. 대상은 키를 누른 때의 포커스다.
-    pub(crate) fn run_copy(&mut self, engine: &EngineRead<'_>) -> bool {
-        let sid = self.state.focused_surface_id(engine);
-        self.run_copy_on(engine, sid)
+        matches_any_binding(&engine.settings.keybindings.copy, key, mods)
+            && self.run_copy_on(engine, sid)
     }
 
     /// `sid` 를 대상으로 복사한다. 처리하지 못하면 false 다. 포커스를 다시 읽지 않는다.
@@ -82,9 +74,9 @@ impl MainView {
         key: &Key,
         mods: ModifiersState,
         edit_judged: bool,
+        target: &crate::state::command_target::CommandTarget,
     ) -> bool {
         let kb = &engine.settings.keybindings;
-        let target = self.state.command_target(engine);
         for (combos, id) in [
             (&kb.select_all, "select_all"),
             (&kb.copy_path, "copy_path"),
@@ -92,22 +84,30 @@ impl MainView {
             (&kb.explorer_trash, "explorer_trash"),
         ] {
             if matches_any_binding(combos, key, mods)
-                && super::surface_actions::held_for_draft(&mut self.state, engine, &target, id)
+                && super::surface_actions::held_for_draft(&mut self.state, engine, target, id)
             {
                 return true;
             }
         }
+        let Some(sid) = target.surface_id() else {
+            return false;
+        };
         if !self
             .state
-            .focused_surface_type(engine)
+            .surface_type_of(engine, sid)
             .kind_capability(engine, |d| d.copy_path)
         {
             return false;
         }
-        if self.cancel_explorer_address_check(engine, key, mods) {
+        if self.cancel_explorer_address_check(sid, key, mods) {
             return true;
         }
-        if super::focused_explorer_typing(&self.state, engine) {
+        if self
+            .state
+            .explorer_views
+            .get(sid)
+            .is_some_and(|v| v.text_input_active())
+        {
             return false;
         }
         // 편집 판정을 마친 키는 파일 복사·잘라내기·붙여넣기로 다시 고르지 않는다.
@@ -127,10 +127,9 @@ impl MainView {
         } else if matches_any_binding(&kb.explorer_trash, key, mods) {
             ExplorerAction::Trash
         } else {
-            return self.handle_explorer_list_key(engine, key, mods);
+            return self.handle_explorer_list_key(engine, key, mods, sid);
         };
-        let sid = self.state.focused_surface_id(engine);
-        self.run_explorer_action_on(engine, action, sid)
+        self.run_explorer_action_on(engine, action, Some(sid))
     }
 
     /// `sid` 의 탐색기에 파일 액션을 실행한다. 팔레트는 키보드 앞단 검사를 거치지 않으므로 여기서도
@@ -212,13 +211,10 @@ impl MainView {
         engine: &EngineRead<'_>,
         key: &Key,
         mods: ModifiersState,
+        sid: Option<u32>,
     ) -> bool {
-        let bindings = engine.settings.keybindings.paste.clone();
-        if !matches_any_binding(&bindings, key, mods) {
-            return false;
-        }
-        let sid = self.state.focused_surface_id(engine);
-        self.run_paste_on(engine, sid)
+        matches_any_binding(&engine.settings.keybindings.paste, key, mods)
+            && self.run_paste_on(engine, sid)
     }
 
     /// `sid` 에 붙여 넣는다. 포커스를 다시 읽지 않는다.

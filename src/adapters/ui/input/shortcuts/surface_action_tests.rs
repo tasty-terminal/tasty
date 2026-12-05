@@ -682,7 +682,7 @@ fn every_input_path_asks_the_draft_first() {
     const COPY_PASTE: &str = include_str!("copy_paste.rs");
     assert!(flat(COPY_PASTE).contains(&flat(
         "(&kb.explorer_trash, \"explorer_trash\"), ] { if matches_any_binding(combos, key, mods) \
-         && super::surface_actions::held_for_draft(&mut self.state, engine, &target, id)"
+         && super::surface_actions::held_for_draft(&mut self.state, engine, target, id)"
     )));
     for id in [
         "convert_surface",
