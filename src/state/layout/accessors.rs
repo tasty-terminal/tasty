@@ -107,6 +107,39 @@ impl RequestContext {
             && !self.attach_tab_preview_hides(engine, tab)
     }
 
+    /// Resolve an input receiver by its original leaf key, including when another
+    /// workspace has the same surface id. Hidden tabs and covered leaves cannot receive it.
+    #[cfg(feature = "gui")]
+    pub(crate) fn displayed_surface_owner<'a>(
+        &self,
+        core: &'a CoreState,
+        key: tasty_model::NodeKey,
+        sid: u32,
+    ) -> Option<(
+        &'a crate::model::Workspace,
+        &'a crate::model::Pane,
+        &'a crate::model::Tab,
+    )> {
+        let index = core.tree_snapshot();
+        let branch = index.addressed_path(key)?;
+        let workspace = core.workspace_at(self.active_workspace_index(core))?;
+        if !branch.iter().any(|(node, _)| node.key() == workspace.key()) {
+            return None;
+        }
+        let (pane_node, _) = branch
+            .iter()
+            .find(|(node, _)| node.kind() == tasty_core::NodeKind::Pane)?;
+        let pane = workspace
+            .pane_layout()
+            .find_pane(core.domain_id_of(*pane_node)?)?;
+        let tab = self
+            .drawn_tab(pane)
+            .filter(|tab| self.draws_tab(core, pane, tab))?;
+        let surface = index.surface_in_tab(tab.key(), sid)?;
+        (surface.key() == key && !self.layout_node_covered(core, surface))
+            .then_some((workspace, pane, tab))
+    }
+
     /// 지금 이 창의 레이아웃이 그 surface를 그리는 탭에 두는가. 활성 workspace에서 [`Self::draws_tab`]인
     /// 탭에 있어야 한다. 창의 최소화·무대 여부는 호출자가 따로 본다.
     #[cfg(feature = "gui")]

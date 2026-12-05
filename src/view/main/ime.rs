@@ -24,16 +24,21 @@ pub(crate) struct CompositionTarget {
 }
 impl CompositionTarget {
     fn capture(state: &crate::state::MainViewState, engine: &EngineRead<'_>) -> Self {
+        let surface = state.focused_surface_id(engine);
+        let leaf = surface.and_then(|sid| {
+            crate::input::tree::selected_key(
+                state,
+                engine,
+                crate::state::focus_node::FocusNode::Surface(Some(sid)),
+            )
+        });
         Self {
             selection: state.navigation.generation(),
             pending: state.attach_pending.selection_serial,
-            surface: state.focused_surface_id(engine),
+            surface,
             preedit_ended: false,
             flushed: false,
-            leaf: state
-                .focused_surface_id(engine)
-                .and_then(|sid| engine.node_of_surface(sid))
-                .map(|node| node.key()),
+            leaf,
         }
     }
     /// 조합을 시작한 surface. 시험이 조합 대상을 확인한다.

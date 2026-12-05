@@ -149,43 +149,9 @@ fn focus_displayed_surface(
     key: NodeKey,
     sid: u32,
 ) -> bool {
-    let index = core.tree_snapshot();
-    let Some(branch) = index.addressed_path(key) else {
+    let Some((ws, pane, tab)) = state.displayed_surface_owner(core, key, sid) else {
         return false;
     };
-    let Some(ws) = core.workspace_at(state.active_workspace_index(core)) else {
-        return false;
-    };
-    if !branch.iter().any(|(node, _)| node.key() == ws.key()) {
-        return false;
-    }
-    let Some((pane_node, _)) = branch
-        .iter()
-        .find(|(node, _)| node.kind() == tasty_core::NodeKind::Pane)
-    else {
-        return false;
-    };
-    let Some(pane) = core
-        .domain_id_of(*pane_node)
-        .and_then(|id| ws.pane_layout().find_pane(id))
-    else {
-        return false;
-    };
-    let Some(tab) = state
-        .drawn_tab(pane)
-        .filter(|tab| state.draws_tab(core, pane, tab))
-    else {
-        return false;
-    };
-    let Some(surface) = index
-        .surface_in_tab(tab.key(), sid)
-        .filter(|node| node.key() == key)
-    else {
-        return false;
-    };
-    if state.layout_node_covered(core, surface) {
-        return false;
-    }
     let mut changed = state.popups.focus_on_press(None);
     changed |= state.html_address.has_keyboard_focus() || state.tutorial.keyboard_focus;
     state.html_address.release_focus();

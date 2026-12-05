@@ -194,10 +194,17 @@ impl MainViewState {
         let node = match receiver {
             KeyReceiver::Popup(iid) => self.popup_press_node(PopupNode::Host(iid)),
             KeyReceiver::PluginPopup(id) => self.popup_press_node(PopupNode::Plugin(id)),
-            KeyReceiver::Surface(sid) => core.node_of_surface(sid).map(|node| PressNode::Surface {
-                sid,
-                key: node.key(),
-            }),
+            KeyReceiver::Surface(sid) => crate::input::tree::selected_key(
+                self,
+                core,
+                super::focus_node::FocusNode::Surface(Some(sid)),
+            )
+            .filter(|key| {
+                core.tree_snapshot()
+                    .domain_of(tasty_core::NodeKind::Surface, *key)
+                    == Some(sid)
+            })
+            .map(|key| PressNode::Surface { sid, key }),
             KeyReceiver::Notice(_)
             | KeyReceiver::Tutorial
             | KeyReceiver::HtmlAddress(_)
@@ -235,12 +242,7 @@ impl MainViewState {
 
     /// surface 누름 노드가 반복을 받는지: 같은 잎이 남아 있고 창이 그 surface 를 그리며 덮이지 않았다.
     fn press_surface_takes_repeat(&self, core: &CoreState, sid: u32, key: NodeKey) -> bool {
-        core.node_of_surface(sid).map(|node| node.key()) == Some(key)
-            && !self.fullscreen_stage_active()
-            && self.draws_surface(core, sid)
-            && self
-                .top_cover_over(&path_of_scope(core, &PopupScope::Surface(sid)), None)
-                .is_none()
+        !self.fullscreen_stage_active() && self.displayed_surface_owner(core, key, sid).is_some()
     }
 
     /// 키 사건 하나의 egui 게이트 결과(`window_feeds_key`)를 짝 누름 기준으로 고친다. `key` 는 그 사건의 egui 키와

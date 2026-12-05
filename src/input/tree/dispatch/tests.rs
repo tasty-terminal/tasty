@@ -255,9 +255,40 @@ fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
         id: sid,
         key: Some(key),
     };
+    use crate::adapters::ui::input::key_nodes::KeyDecision;
+    use crate::adapters::ui::input::key_route::KeyReceiver;
+    use crate::state::held_keys::{HeldRoute, KeyPhase, PressNode};
+
+    state.note_press_node(
+        &session.core_state,
+        Some((egui::Key::A, KeyPhase::Press)),
+        KeyReceiver::Surface(sid),
+    );
+    assert_eq!(
+        state.held_presses.node_of(egui::Key::A),
+        Some(PressNode::Surface {
+            sid,
+            key: mirror_key
+        })
+    );
+    let repeat = Some((egui::Key::A, KeyPhase::Repeat));
+    assert_eq!(
+        state
+            .route_held_key(&session.core_state, repeat, KeyDecision::Current)
+            .1,
+        HeldRoute::Owned
+    );
+
     assert!(state.segment_accepts_surface(port(mirror_key)));
     assert!(
         !state.segment_accepts_surface(port(representative)),
         "a duplicate domain id is not the receiving egui leaf"
+    );
+    state.set_active_workspace_index(&session.core_state, 0);
+    assert_eq!(
+        state
+            .route_held_key(&session.core_state, repeat, KeyDecision::Current)
+            .1,
+        HeldRoute::Dropped
     );
 }
