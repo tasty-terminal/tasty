@@ -408,6 +408,9 @@ TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact
   webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two
 ```
 
+`webview_resumes_page_editing_after_the_keyboard_opened_popup_closes`는 같은 X11 환경에서 실제 키를 보낸다. HTML 입력칸을 클릭해 입력·삭제를 확인한 뒤 Ctrl+Shift+P로 명령 팔레트를 연다. 팔레트에서 글자를 입력하고 Esc로 닫은 뒤 페이지에 다시 입력한다. 페이지의 입력값이 마지막 글자 하나와 정확히 일치해야 입력칸 색이 바뀐다. 격리 디스플레이와 번들 HTML 플러그인, `xdotool`이 필요하다.
+
+
 ## VTE 시뮬레이터 (`tasty-tui-simulator`)
 
 터미널 동작 검증용 도구 — 고수준 명령을 raw VTE escape 시퀀스로 변환해 출력한다(터미널 입장에선 실제 TUI 앱과 같은 바이트 스트림). **인터랙티브 모드**(stdin REPL — 외부에서 `surface.send` 로 명령 단계 전송, 명령마다 `OK` 동기화)와 원샷 시나리오를 제공한다. 명령: cursor/print/sgr/fg·bg/altscreen/scroll-region/erase/raw/esc 등, 종료 제어 `quit`/`exit-code N`/`crash`(SIGABRT)/`panic`. debug 의 `debug.cell_info`/`debug.screen_attrs`([debug-ipc](debug-ipc.md))와 조합하면 셀 속성을 결정적으로 자동 검증할 수 있다.
