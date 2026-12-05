@@ -228,12 +228,14 @@ pub enum PopupAction {
     ReleaseFocus,
 }
 
-/// 확인을 받는 본문의 결과. 호출자가 수락한 값으로 작업을 한 번 실행하고 팝업을 닫는다.
+/// 본문에서 고른 동작과 실행 뒤 팝업을 닫을지를 함께 전달한다.
 #[must_use]
 pub(crate) enum PopupChoice<T> {
     Stay,
     Close,
     Submit(T),
+    /// 선택한 변경을 적용하고 본문을 열린 채 둔다.
+    Update(T),
 }
 
 impl<T> PopupChoice<T> {
@@ -241,6 +243,10 @@ impl<T> PopupChoice<T> {
         match self {
             Self::Stay => PopupAction::None,
             Self::Close => PopupAction::Close,
+            Self::Update(value) => {
+                submit(value);
+                PopupAction::None
+            }
             Self::Submit(value) => {
                 submit(value);
                 PopupAction::Close

@@ -1,11 +1,11 @@
 //! 사이드바 도구 메뉴. 본체 항목과 활성 플러그인의 도구 항목을 표시한다.
 //! 플러그인 이벤트·팝업 요청은 큐에 넣고 surface 열기는 입력 때 정한 pane을 대상으로 한다.
 
-use crate::adapters::ui::popup::{self, PopupAction, PopupPayload};
+use crate::adapters::ui::popup::{self, PopupChoice, PopupPayload};
 use crate::i18n::t;
 use crate::intent::UiIntent;
 use crate::plugin::manifest::ToolAction;
-use crate::plugin::tool_registry::ToolItem;
+use crate::plugin::tool_registry::{ToolItem, ToolRegistry};
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::state::attach_pending::PendingId;
@@ -24,7 +24,8 @@ struct BuiltinTool {
     action: BuiltinAction,
 }
 
-enum BuiltinAction {
+#[derive(Clone, Copy)]
+pub(crate) enum BuiltinAction {
     /// 일반 popup 열기.
     Popup(&'static str),
     /// 별도 winit 윈도우 열기. 현재 사용처는 PresetView 하나.
@@ -40,7 +41,7 @@ enum BuiltinAction {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum WindowKind {
+pub(crate) enum WindowKind {
     Preset,
 }
 
@@ -77,15 +78,63 @@ const BUILTIN_TOOLS: &[BuiltinTool] = &[
     },
 ];
 
-pub fn draw_tools_menu(
+pub(crate) enum ToolChoice {
+    Builtin(BuiltinAction),
+    Plugin(ToolItem),
+}
+
+impl ToolChoice {
+    pub(crate) fn apply(
+        self,
+        state: &mut MainViewState,
+        engine: &EngineRead<'_>,
+        target: &CommandTarget,
+    ) {
+        match self {
+            Self::Plugin(item) => {
+                if let Err(blocked) = run_tool(state, engine, &item, target, None, |_| {}) {
+                    blocked.log_not_run("tool", &item.key);
+                }
+            }
+            Self::Builtin(BuiltinAction::FilePicker) => {
+                crate::adapters::ui::file_open_tool::open(state, engine);
+            }
+            Self::Builtin(BuiltinAction::Window(WindowKind::Preset)) => {
+                state.dialogs.pending_open_preset_window = true
+            }
+            Self::Builtin(BuiltinAction::Popup(id)) => {
+                open_tool_popup(state, id, popup::PopupScope::Window)
+            }
+            Self::Builtin(BuiltinAction::WorkspacePopup(id)) => open_tool_popup(
+                state,
+                id,
+                popup::PopupScope::Workspace(state.active_workspace(engine).id),
+            ),
+        }
+    }
+}
+
+fn open_tool_popup(state: &mut MainViewState, id: &'static str, scope: popup::PopupScope) {
+    state.dispatch_intent(
+        UiIntent::OpenPopup(
+            crate::intent::OpenRequest::new(id, scope)
+                .centered()
+                .focused(),
+        )
+        .from_user_menu("tools_menu"),
+    );
+}
+
+pub(crate) fn draw_tools_menu(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
-) -> PopupAction {
+    registry: &ToolRegistry,
+    target: Option<CommandSurfaceTarget>,
+    payload: &mut PopupPayload,
+) -> PopupChoice<ToolChoice> {
     let th = theme::theme();
-    *cx.payload = PopupPayload::ToolsMenu {
-        inner_width: measure_inner_width(ui.ctx(), state),
+    let items = registry.visible_items();
+    *payload = PopupPayload::ToolsMenu {
+        inner_width: measure_inner_width(ui.ctx(), &items),
     };
     // 디자인처럼 행 사이 간격 없이 쌓는다.
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -104,61 +153,34 @@ pub fn draw_tools_menu(
             }
         }
     }
-    if open_file_picker {
-        crate::adapters::ui::file_open_tool::open(state, engine);
-        return PopupAction::Close;
+    let builtin = open_file_picker
+        .then_some(BuiltinAction::FilePicker)
+        .or_else(|| open_workspace_popup.map(BuiltinAction::WorkspacePopup))
+        .or_else(|| open_popup.map(BuiltinAction::Popup))
+        .or_else(|| open_window.map(BuiltinAction::Window));
+    if let Some(choice) = builtin {
+        return PopupChoice::Submit(ToolChoice::Builtin(choice));
     }
-    if let Some(popup_id) = open_workspace_popup {
-        state.dispatch_intent(
-            UiIntent::OpenPopup(
-                crate::intent::OpenRequest::new(
-                    popup_id,
-                    popup::PopupScope::Workspace(state.active_workspace(engine).id),
-                )
-                .centered()
-                .focused(),
-            )
-            .from_user_menu("tools_menu"),
-        );
-        return PopupAction::Close;
-    }
-    if let Some(popup_id) = open_popup {
-        // 본체 팝업은 가운데 열고 포커스를 준다.
-        state.dispatch_intent(
-            UiIntent::OpenPopup(
-                crate::intent::OpenRequest::new(
-                    popup_id,
-                    crate::model::popup_kind::PopupScope::Window,
-                )
-                .centered()
-                .focused(),
-            )
-            .from_user_menu("tools_menu"),
-        );
-        return PopupAction::Close;
-    }
-    if let Some(kind) = open_window {
-        match kind {
-            WindowKind::Preset => state.dialogs.pending_open_preset_window = true,
-        }
-        return PopupAction::Close;
-    }
-
-    let items = state.tool_registry.visible_items();
     if !items.is_empty() && !BUILTIN_TOOLS.is_empty() {
         menu_separator(ui, &th);
     }
 
-    let (clicked, _) = draw_plugin_rows(ui, &th, state, engine, &items);
+    let (clicked, _) = draw_plugin_rows(ui, &th, registry, target, &items);
+    clicked.map_or(PopupChoice::Stay, |item| {
+        PopupChoice::Submit(ToolChoice::Plugin(item))
+    })
+}
 
-    if let Some(item) = clicked {
-        let target = state.command_target(engine);
-        if let Err(blocked) = run_tool(state, engine, &item, &target, None, |_| {}) {
-            blocked.log_not_run("tool", &item.key);
-        }
-        return PopupAction::Close;
-    }
-    PopupAction::None
+#[cfg(test)]
+pub(crate) fn draw_for_test(
+    ui: &mut egui::Ui,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    cx: &mut popup::PopupCx<'_>,
+) -> popup::PopupAction {
+    let target = state.command_target(engine);
+    draw_tools_menu(ui, &state.tool_registry, target.surface, cx.payload)
+        .finish(|choice| choice.apply(state, engine, &target))
 }
 
 /// 플러그인 항목 행을 그린다. 실행할 수 없는 항목도 그리되 비활성 행으로 그린다.
@@ -166,15 +188,15 @@ pub fn draw_tools_menu(
 fn draw_plugin_rows(
     ui: &mut egui::Ui,
     th: &theme::Theme,
-    state: &MainViewState,
-    engine: &EngineRead<'_>,
+    registry: &ToolRegistry,
+    target: Option<CommandSurfaceTarget>,
     items: &[ToolItem],
 ) -> (Option<ToolItem>, Vec<(String, egui::Response)>) {
     let mut clicked: Option<ToolItem> = None;
     let mut drawn = Vec::with_capacity(items.len());
     for item in items {
         let label = crate::adapters::ui::label_or_raw_key(&item.label_i18n_key);
-        let enabled = !tool_action_blocked(state, engine, &item.action);
+        let enabled = tool_action_block(registry, &item.action, target).is_none();
         let response = row(ui, th, &label, enabled);
         if response.clicked() && enabled {
             clicked = Some(item.clone());
@@ -201,11 +223,9 @@ fn row(ui: &mut egui::Ui, th: &theme::Theme, label: &str, enabled: bool) -> egui
 
 /// 메뉴 셸 안쪽 폭. 내장·플러그인 라벨 중 가장 넓은 것에 맞추고
 /// `tools-menu-min-width`..`tools-menu-max-width`(테두리 포함 폭)로 제한한 뒤 테두리를 뺀다.
-fn measure_inner_width(ctx: &egui::Context, state: &MainViewState) -> LogicalPx {
+fn measure_inner_width(ctx: &egui::Context, items: &[ToolItem]) -> LogicalPx {
     let th = theme::theme();
-    let plugin_labels: Vec<String> = state
-        .tool_registry
-        .visible_items()
+    let plugin_labels: Vec<String> = items
         .iter()
         .map(|i| crate::adapters::ui::label_or_raw_key(&i.label_i18n_key))
         .collect();
@@ -232,7 +252,7 @@ fn min_inner_width() -> LogicalPx {
 /// 열기 전에 현재 라벨로 폭을 잰 인스턴스 데이터. 첫 프레임부터 내용 폭으로 연다.
 pub fn measure_on_open(ctx: &egui::Context, state: &MainViewState) -> PopupPayload {
     PopupPayload::ToolsMenu {
-        inner_width: measure_inner_width(ctx, state),
+        inner_width: measure_inner_width(ctx, &state.tool_registry.visible_items()),
     }
 }
 
@@ -284,16 +304,20 @@ pub(crate) fn tool_action_blocked(
     engine: &EngineRead<'_>,
     action: &ToolAction,
 ) -> bool {
-    tool_action_block(state, action, state.command_surface_target(engine)).is_some()
+    tool_action_block(
+        &state.tool_registry,
+        action,
+        state.command_surface_target(engine),
+    )
+    .is_some()
 }
 
 fn tool_action_block(
-    state: &MainViewState,
+    registry: &ToolRegistry,
     action: &ToolAction,
     target: Option<CommandSurfaceTarget>,
 ) -> Option<ToolBlocked> {
-    (state.tool_registry.needs_surface(action) && target.is_none())
-        .then_some(ToolBlocked::NoSurfaceTarget)
+    (registry.needs_surface(action) && target.is_none()).then_some(ToolBlocked::NoSurfaceTarget)
 }
 
 /// 입력 시점에 정한 `target`으로 도구·명령 동작을 실행한다. 대상이 생성 대기 초안이면 팝업 동작은
@@ -308,7 +332,7 @@ pub(crate) fn run_tool(
     invoked: Option<InvokedNotice>,
     notify: impl FnOnce(&InvokedNotice),
 ) -> Result<ToolRun, ToolBlocked> {
-    if let Some(blocked) = tool_action_block(state, &item.action, target.surface) {
+    if let Some(blocked) = tool_action_block(&state.tool_registry, &item.action, target.surface) {
         return Err(blocked);
     }
     let surface = match target.surface {
@@ -787,10 +811,13 @@ mod block_tests {
             assert!(!tool_action_blocked(state, read, &open(SURFACE_POPUP)));
             assert!(!tool_action_blocked(state, read, &open(WINDOW_POPUP)));
             assert_eq!(
-                tool_action_block(state, &open(SURFACE_POPUP), None),
+                tool_action_block(&state.tool_registry, &open(SURFACE_POPUP), None),
                 Some(ToolBlocked::NoSurfaceTarget)
             );
-            assert_eq!(tool_action_block(state, &open(WINDOW_POPUP), None), None);
+            assert_eq!(
+                tool_action_block(&state.tool_registry, &open(WINDOW_POPUP), None),
+                None
+            );
         });
     }
 
@@ -807,7 +834,14 @@ mod block_tests {
             let mut drawn = Vec::new();
             let _output = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    drawn = draw_plugin_rows(ui, &th, state, read, &[a.clone(), b.clone()]).1;
+                    drawn = draw_plugin_rows(
+                        ui,
+                        &th,
+                        &state.tool_registry,
+                        state.command_surface_target(read),
+                        &[a.clone(), b.clone()],
+                    )
+                    .1;
                 });
             });
             let senses: Vec<(String, bool)> = drawn

@@ -1808,7 +1808,7 @@ fn a_click_and_escape_in_one_batch_run_the_tools_menu_row() {
         &mut state,
         &read,
         &mut input,
-        &mut by_name(tools, crate::adapters::ui::tools_menu::draw_tools_menu),
+        &mut by_name(tools, crate::adapters::ui::tools_menu::draw_for_test),
     );
     assert_eq!(
         action_of(&first, tools),
@@ -1821,7 +1821,7 @@ fn a_click_and_escape_in_one_batch_run_the_tools_menu_row() {
         &mut state,
         &read,
         &mut input,
-        &mut by_name(tools, crate::adapters::ui::tools_menu::draw_tools_menu),
+        &mut by_name(tools, crate::adapters::ui::tools_menu::draw_for_test),
     );
     assert!(
         action_of(&second, tools).is_empty(),
@@ -1854,7 +1854,7 @@ fn a_release_and_escape_in_one_pass_run_the_tools_menu_row() {
         &mut state,
         &read,
         &mut input,
-        &mut by_name(tools, crate::adapters::ui::tools_menu::draw_tools_menu),
+        &mut by_name(tools, crate::adapters::ui::tools_menu::draw_for_test),
     );
     assert_eq!(
         action_of(&actions, tools),

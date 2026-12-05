@@ -232,7 +232,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::explorer_properties::sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::explorer_properties::draw,
+                draw_fn: |ui, state, engine, cx| super::explorer_properties::draw(
+                    ui, super::explorer_properties::property_view(cx.payload, &state.explorer_views), &engine.settings.general.explorer_props_time_format, cx,
+                    |action, props| action.apply(props, state, engine),
+                ),
                 // 항목과 읽기는 인스턴스 데이터라 닫으면 함께 사라지고 세기도 멈춘다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,
@@ -420,7 +423,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: Some(panel_header_drag_strip),
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::port_scanner::draw_port_scanner_popup(ui, state, engine, cx.instance),
+                draw_fn: |ui, state, engine, cx| super::port_scanner::draw_port_scanner_popup(
+                    ui, &mut state.port_scan, &mut state.port_favorites_scan, &state.navigation, engine, cx.instance,
+                ).finish(|intent| state.dispatch_intent(intent)),
                 // 닫힌 경로(사유)에 따라 스캔 상태를 남길지 정한다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,
@@ -796,7 +801,11 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::tools_menu::tools_menu_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: crate::adapters::ui::tools_menu::draw_tools_menu,
+                draw_fn: |ui, state, engine, cx| {
+                    let target = state.command_target(engine);
+                    crate::adapters::ui::tools_menu::draw_tools_menu(ui, &state.tool_registry, target.surface, cx.payload)
+                        .finish(|choice| choice.apply(state, engine, &target))
+                },
                 // pending_open_preset_window는 App이 처리하는 요청이며 팝업이 닫힐 때 지우지 않는다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,

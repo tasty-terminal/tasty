@@ -10,11 +10,13 @@ use std::sync::{Arc, Weak};
 use tasty_type_geometry::length::LogicalPx;
 
 use crate::adapters::ui::icons;
+#[cfg(test)]
 use crate::adapters::ui::popup::PopupAction;
 #[cfg(test)]
 use crate::core::port_favorites::PortFavorites;
 use crate::core::state::SurfaceDisplayPath;
 use crate::i18n::{t, t_count_template};
+#[cfg(test)]
 use crate::state::MainViewState;
 use crate::theme;
 use crate::theme::Theme;
@@ -429,47 +431,37 @@ fn write_filter_state(ctx: &egui::Context, filter: FilterState) {
     });
 }
 
-pub fn draw_port_scanner_popup(
+pub(super) fn draw_port_scanner_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    scan: &mut PortScanState,
+    favorites_scan: &mut PortScanState,
+    navigation: &dyn crate::model::StructurePresentation,
     engine: &EngineRead<'_>,
     instance: super::PopupInstanceId,
-) -> PopupAction {
+) -> super::PopupChoice<crate::intent::DispatchedIntent> {
     let th = theme::theme();
     let ctx = ui.ctx().clone();
 
     let mut filter_state = read_filter_state(&ctx);
     let target_show_all_system = filter_state.show_all_system;
 
-    let need_kick = match &state.port_scan {
+    let need_kick = match &*scan {
         PortScanState::Idle => true,
         PortScanState::Ready { scope, .. } => *scope != scope_from_flag(target_show_all_system),
         _ => false,
     };
     if need_kick {
-        kick_off_scan(
-            &mut state.port_scan,
-            &state.navigation,
-            &engine.as_ref(),
-            &ctx,
-            target_show_all_system,
-        );
+        kick_off_scan(scan, navigation, engine, &ctx, target_show_all_system);
     }
 
     // 즐겨찾기는 메인 범위와 별개로 시스템 전체를 조회한다. 항목이 없으면 조회하지 않는다.
     let has_favorites = !engine.port_favorites.is_empty();
-    if has_favorites && matches!(state.port_favorites_scan, PortScanState::Idle) {
-        kick_off_scan(
-            &mut state.port_favorites_scan,
-            &state.navigation,
-            &engine.as_ref(),
-            &ctx,
-            true,
-        );
+    if has_favorites && matches!(favorites_scan, PortScanState::Idle) {
+        kick_off_scan(favorites_scan, navigation, engine, &ctx, true);
     }
 
     // 푸터 total은 상태 필터 적용 후·검색 전 개수다. 선택은 포트 번호로 유지한다.
-    let (filtered_rows, state_total): (Vec<PortRowView>, usize) = match &state.port_scan {
+    let (filtered_rows, state_total): (Vec<PortRowView>, usize) = match &*scan {
         PortScanState::Ready { rows, .. } => {
             let state_rows: Vec<&PortRowView> = rows
                 .iter()
@@ -495,26 +487,26 @@ pub fn draw_port_scanner_popup(
         _ => (Vec::new(), 0),
     };
 
-    let favorite_system_rows: Option<&[PortRowView]> = match &state.port_favorites_scan {
+    let favorite_system_rows: Option<&[PortRowView]> = match &*favorites_scan {
         PortScanState::Ready { rows, .. } => Some(rows.as_slice()),
         _ => None,
     };
     let favorite_rows = build_favorite_rows(engine.port_favorites, favorite_system_rows);
 
-    let present_states: Vec<PortState> = match &state.port_scan {
+    let present_states: Vec<PortState> = match &*scan {
         PortScanState::Ready { rows, .. } => present_states(rows),
         _ => Vec::new(),
     };
 
     // 검색어가 없고 상태 필터가 모든 행을 가렸으면 포트 없음과 구분해 안내한다.
-    let hidden_by_state = match &state.port_scan {
+    let hidden_by_state = match &*scan {
         PortScanState::Ready { rows, .. } => {
             !rows.is_empty() && filtered_rows.is_empty() && filter_state.query.trim().is_empty()
         }
         _ => false,
     };
 
-    let view_state = match &state.port_scan {
+    let view_state = match &*scan {
         PortScanState::Idle | PortScanState::Loading { .. } => PortScannerViewState::Loading,
         // Scope counts are search-independent: `total` = state-filtered count
         // (state pass, before search — per design), `listening` = scope-wide
@@ -590,27 +582,15 @@ pub fn draw_port_scanner_popup(
     let action = draw_port_scanner_view(ui, &props);
 
     match action {
-        PortScannerAction::None => PopupAction::None,
+        PortScannerAction::None => super::PopupChoice::Stay,
         // 스캔 상태는 닫기 훅이 사유를 보고 정리한다.
-        PortScannerAction::Close => PopupAction::Close,
+        PortScannerAction::Close => super::PopupChoice::Close,
         PortScannerAction::Refresh => {
-            kick_off_scan(
-                &mut state.port_scan,
-                &state.navigation,
-                &engine.as_ref(),
-                &ctx,
-                target_show_all_system,
-            );
+            kick_off_scan(scan, navigation, engine, &ctx, target_show_all_system);
             if has_favorites {
-                kick_off_scan(
-                    &mut state.port_favorites_scan,
-                    &state.navigation,
-                    &engine.as_ref(),
-                    &ctx,
-                    true,
-                );
+                kick_off_scan(favorites_scan, navigation, engine, &ctx, true);
             }
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::Select(port) => {
             filter_state.selected_port = if filter_state.selected_port == Some(port) {
@@ -619,27 +599,27 @@ pub fn draw_port_scanner_popup(
                 Some(port)
             };
             write_filter_state(&ctx, filter_state);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::CopyAddress(addr) => {
             ui.ctx().copy_text(addr);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::SetShowAllSystem(v) => {
             filter_state.show_all_system = v;
             write_filter_state(&ctx, filter_state);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::SetQuery(q) => {
             filter_state.query = q;
             write_filter_state(&ctx, filter_state);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::SetColumnVisible(col, visible) => {
             // 열을 숨겨도 정렬과 선택은 유지한다.
             filter_state.columns.set(col, visible);
             write_filter_state(&ctx, filter_state);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::SetSort(key) => {
             if filter_state.sort_key == key {
@@ -652,17 +632,17 @@ pub fn draw_port_scanner_popup(
                 filter_state.sort_dir = SortDir::Asc;
             }
             write_filter_state(&ctx, filter_state);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::SetVisibleStates(set) => {
             // 필터는 egui 임시 메모리에 보관해 같은 실행 중 다시 열 때 유지한다.
             filter_state.visible_states = set;
             write_filter_state(&ctx, filter_state);
-            PopupAction::None
+            super::PopupChoice::Stay
         }
         PortScannerAction::ToggleFavorite(addr_display, port) => {
             if let Ok(addr) = addr_display.parse::<IpAddr>() {
-                state.dispatch_intent(
+                return super::PopupChoice::Update(
                     crate::intent::Intent::Engine(
                         crate::app::engine_action::EngineAction::TogglePortFavorite {
                             address: addr,
@@ -673,9 +653,27 @@ pub fn draw_port_scanner_popup(
                     .from_user_context_menu(),
                 );
             }
-            PopupAction::None
+            super::PopupChoice::Stay
         }
     }
+}
+
+#[cfg(test)]
+fn draw_for_test(
+    ui: &mut egui::Ui,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    instance: super::PopupInstanceId,
+) -> PopupAction {
+    draw_port_scanner_popup(
+        ui,
+        &mut state.port_scan,
+        &mut state.port_favorites_scan,
+        &state.navigation,
+        engine,
+        instance,
+    )
+    .finish(|intent| state.dispatch_intent(intent))
 }
 
 /// Sort rows in place by the given key + direction. `None` values are always
@@ -2192,7 +2190,7 @@ mod tests {
         let mut action = None;
         drop(ctx.run(raw, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                action = Some(draw_port_scanner_popup(
+                action = Some(draw_for_test(
                     ui,
                     &mut state,
                     &engine.read(),
@@ -2996,7 +2994,7 @@ mod tests {
                 // 정의 본문은 팝업 층에서만 꺼낸다(본문 호출 가드). 이 시험은 스캐너 본문을 이름으로 부른다.
                 &mut |cx, ui| {
                     if cx.instance == iid {
-                        super::draw_port_scanner_popup(ui, &mut state, &read, cx.instance)
+                        super::draw_for_test(ui, &mut state, &read, cx.instance)
                     } else {
                         PopupAction::None
                     }

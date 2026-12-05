@@ -289,31 +289,71 @@ fn time_field(label: &'static str, t: Option<SystemTime>, format: &str) -> Field
     }
 }
 
-pub fn draw(
+pub(super) struct PropertyView {
+    footer: Footer,
+    failure: Option<(Icon, String)>,
+}
+
+pub(super) fn property_view(
+    payload: &super::PopupPayload,
+    views: &crate::adapters::ui::surface::explorer::view::ExplorerViewStore,
+) -> Option<PropertyView> {
+    let super::PopupPayload::ExplorerProperties(props) = payload else {
+        return None;
+    };
+    let view = views.get(props.surface_id)?;
+    let failure = props
+        .facts
+        .as_ref()
+        .and_then(|facts| facts.as_ref().err())
+        .map(|reason| (item_glyph(view, &props.paths[0]), reason.clone()));
+    Some(PropertyView {
+        footer: footer(props, view),
+        failure,
+    })
+}
+
+pub(super) enum PropertyAction {
+    Permissions(PathBuf, crate::app::file_jobs::permissions::PermChange),
+    Open(crate::explorer_ui::ExplorerAction),
+}
+
+impl PropertyAction {
+    pub(super) fn apply(
+        self,
+        props: &mut ExplorerProperties,
+        state: &mut MainViewState,
+        engine: &EngineRead<'_>,
+    ) {
+        match self {
+            Self::Permissions(path, change) => {
+                apply_perm(state, engine, props, props.surface_id, path, change)
+            }
+            Self::Open(action) => {
+                crate::adapters::ui::apply_explorer_action(state, engine, props.surface_id, action)
+            }
+        }
+    }
+}
+
+pub(super) fn draw(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    engine: &EngineRead<'_>,
-    cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
+    view: Option<PropertyView>,
+    format: &str,
+    cx: &mut super::PopupCx<'_>,
+    mut submit: impl FnMut(PropertyAction, &mut ExplorerProperties),
 ) -> PopupAction {
     let th = theme::theme();
-    let crate::adapters::ui::popup::PopupPayload::ExplorerProperties(props) = cx.payload else {
+    let (Some(PropertyView { footer, failure }), super::PopupPayload::ExplorerProperties(props)) =
+        (view, &mut *cx.payload)
+    else {
         return PopupAction::Close;
     };
-    // 탐색기 칸이 닫히면 팝업도 닫는다.
-    let Some(view) = state.explorer_views.get(props.surface_id) else {
-        return PopupAction::Close;
-    };
-    let format = engine.settings.general.explorer_props_time_format.clone();
-    let (mut glyph, name, fields, note) = content(props, &format);
-    let failure = match &props.facts {
-        Some(Err(reason)) => {
-            glyph = item_glyph(state, props.surface_id, &props.paths[0]);
-            Some(reason.clone())
-        }
-        _ => None,
-    };
-    let footer = footer(props, view);
-    let surface_id = props.surface_id;
+    let (mut glyph, name, fields, note) = content(props, format);
+    let failure = failure.map(|(fallback, reason)| {
+        glyph = fallback;
+        reason
+    });
     let mut perm = props.perm.clone();
     let mut retry = false;
     let mut edit = false;
@@ -408,10 +448,10 @@ pub fn draw(
         }
     }
     if let Some((path, change)) = apply {
-        apply_perm(state, engine, props, surface_id, path, change);
+        submit(PropertyAction::Permissions(path, change), props);
     }
     if open && let Footer::Open(action) = footer {
-        crate::adapters::ui::apply_explorer_action(state, engine, surface_id, action);
+        submit(PropertyAction::Open(action), props);
     }
     if close {
         PopupAction::Close
@@ -439,10 +479,12 @@ impl ExplorerProperties {
 }
 
 /// 읽지 못한 항목의 제목 글리프. 탐색기 목록에 있으면 그 종류를, 없으면 지금 폴더인지로 정한다.
-fn item_glyph(state: &MainViewState, surface_id: u32, path: &Path) -> Icon {
-    let view = state.explorer_views.get(surface_id);
-    let is_dir = view.and_then(|v| v.entries.iter().find(|e| e.path == path).map(|e| e.is_dir));
-    let is_dir = is_dir.unwrap_or_else(|| view.and_then(|v| v.shown_dir()) == Some(path));
+fn item_glyph(view: &ExplorerView, path: &Path) -> Icon {
+    let is_dir = view
+        .entries
+        .iter()
+        .find(|entry| entry.path == path)
+        .map_or_else(|| view.shown_dir() == Some(path), |entry| entry.is_dir);
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
