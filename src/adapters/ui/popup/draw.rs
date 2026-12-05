@@ -1,7 +1,7 @@
 //! 팝업 렌더링과 입력·표시 범위 계산.
 
 mod resize_geom;
-mod restack;
+pub(super) mod restack;
 mod text_focus;
 
 pub(super) use resize_geom::resize_edges_at;

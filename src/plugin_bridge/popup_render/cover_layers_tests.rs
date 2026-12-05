@@ -1,6 +1,6 @@
 //! 덮는 plugin 팝업의 덮음 막이와 셸 순서를 패스에 걸쳐 본다.
 
-use super::{PassLift, push_popup_layers};
+use super::push_popup_layers;
 
 fn shell(n: u64) -> egui::LayerId {
     egui::LayerId::new(
@@ -33,11 +33,10 @@ fn draw_popups(
     // 그리기 출력은 이 시험이 보지 않는다. 레이어 순서는 패스 뒤 Memory에서 읽는다.
     let _ = ctx.run(Default::default(), |ctx| {
         layers.clear();
-        let mut lift = PassLift::default();
-        for (shell, shown) in popups {
+        for (z, (shell, shown)) in popups.iter().enumerate() {
             match shown {
                 Shown::Covering => {
-                    push_popup_layers(ctx, &mut layers, &mut lift, *shell, Some(scope()));
+                    push_popup_layers(ctx, &mut layers, z as u64, *shell, Some(scope()));
                     ctx.layer_painter(*shell).rect_filled(
                         egui::Rect::from_min_size(
                             egui::pos2(100.0, 100.0),
@@ -48,7 +47,7 @@ fn draw_popups(
                     );
                 }
                 Shown::Collapsed => {
-                    push_popup_layers(ctx, &mut layers, &mut lift, *shell, None);
+                    push_popup_layers(ctx, &mut layers, z as u64, *shell, None);
                     egui::Area::new(shell.id)
                         .order(egui::Order::Foreground)
                         .fixed_pos(egui::pos2(300.0, 250.0))
@@ -60,11 +59,13 @@ fn draw_popups(
             }
         }
         if press {
-            lift.request();
+            if let Some((_, layer)) = layers.first() {
+                ctx.move_to_top(*layer);
+            }
         }
-        lift.apply(ctx, &layers);
+        crate::adapters::ui::popup::order_popup_layers(ctx, &mut layers, std::iter::empty());
     });
-    layers
+    layers.into_iter().map(|(_, l)| l).collect()
 }
 
 /// 덮는 팝업 `shells`(아래에서 위 순서)만 그리는 패스 하나.
@@ -129,9 +130,9 @@ fn a_covering_popup_lists_its_cover_block_below_its_shell() {
     let mut plain = Vec::new();
     // 그리기 출력은 이 시험이 보지 않는다.
     let _ = ctx.run(Default::default(), |ctx| {
-        push_popup_layers(ctx, &mut plain, &mut PassLift::default(), shell(8), None);
+        push_popup_layers(ctx, &mut plain, 1, shell(8), None);
     });
-    assert_eq!(plain, vec![shell(8)]);
+    assert_eq!(plain, vec![(1, shell(8))]);
 }
 
 /// Given 누름으로 순서에 든 덮는 팝업, When 워크스페이스를 오가 몇 패스 그리지 않았다가 다시 그리면, Then 막이가
@@ -175,10 +176,6 @@ fn a_popup_that_shows_again_stays_below_a_later_popup() {
     );
 }
 
-/// Given 덮지 않고 접혀 셸 id의 보기 버튼 Area로 먼저 순서에 든 팝업 A와 그 위의 덮는 팝업 B, When A를 펼쳐
-/// 덮게 되면(막이가 셸 뒤에 처음 등록된다), Then 펼친 패스 하나만 순서가 틀리고 다음 패스부터 A 막이·A 셸·B 막이·
-/// B 셸 순서가 된다. 펼친 패스에는 egui가 처음 보인 막이 Area를 스스로 올려 되돌릴 수 없다. A 보기 버튼이 있던 자리의
-/// 포인터 레이어도 그 패스만 A 막이고, 다음 패스부터 위 팝업 B의 것이다.
 #[test]
 fn a_collapsed_popup_that_expands_to_cover_puts_its_cover_block_below_its_shell() {
     let ctx = egui::Context::default();
@@ -196,18 +193,13 @@ fn a_collapsed_popup_that_expands_to_cover_puts_its_cover_block_below_its_shell(
             pointer_wrong.push(pass);
         }
     }
-    // 틀린 패스는 펼친 패스(0) 하나다.
-    // 순서와 포인터 레이어를 함께 본다(앞이 틀려도 뒤가 보이게).
-    assert_eq!(
-        (wrong, pointer_wrong),
-        (vec![0], vec![0]),
-        "(order, pointer) passes: only the expand pass may be wrong"
+    assert!(wrong.is_empty(), "layers out of order on passes {wrong:?}");
+    assert!(
+        pointer_wrong.is_empty(),
+        "incorrect pointer owner on passes {pointer_wrong:?}"
     );
 }
 
-/// Given 덮지 않고 접힌 팝업 A(아래)·B(위), When 위 B만 펼쳐 덮게 되면, Then 펼친 패스 하나만 B 막이가 B 셸 위에
-/// 있고 다음 패스부터 A 셸·B 막이·B 셸 순서가 된다. B 범위 안 A 보기 버튼 위의 포인터 레이어는 처음부터 B의 것이다.
-/// 막이를 뺀 plugin 레이어를 모두 올리면 B 막이가 A 셸 아래로 가 A 보기 버튼이 B 범위 안에서 눌린다.
 #[test]
 fn an_upper_popup_that_expands_to_cover_keeps_its_cover_block_over_the_lower_popup() {
     let ctx = egui::Context::default();
@@ -225,20 +217,15 @@ fn an_upper_popup_that_expands_to_cover_keeps_its_cover_block_over_the_lower_pop
             pointer_wrong.push(pass);
         }
     }
-    // 틀린 패스는 펼친 패스(0) 하나이고, 그 패스에도 B 막이는 A 셸 위다.
-    // 순서와 포인터 레이어를 함께 본다(앞이 틀려도 뒤가 보이게).
-    assert_eq!(
-        (wrong, pointer_wrong),
-        (vec![0], Vec::<usize>::new()),
-        "(order, pointer) passes: only the expand pass may be out of order, A's view button must stay under B"
+    assert!(wrong.is_empty(), "layers out of order on passes {wrong:?}");
+    assert!(
+        pointer_wrong.is_empty(),
+        "incorrect pointer owner on passes {pointer_wrong:?}"
     );
 }
 
-/// Given 위 B를 펼친 다음 패스(막이를 되돌릴 패스), When 그 패스에 누름이 들어 plugin 레이어를 모두 올리면, Then 그
-/// 패스는 되돌리지 않고 막이가 B 셸 위에 남으며, 누름이 없는 다음 패스에 되돌린다. 순서가 틀린 패스는 펼친 패스와
-/// 누름 패스 2개다. 모두 올리는 패스에 막이를 빼면 막이가 A 셸 아래로 간다.
 #[test]
-fn a_press_on_the_correction_pass_defers_putting_the_cover_block_back() {
+fn a_press_after_expansion_keeps_the_cover_below_its_shell() {
     let ctx = egui::Context::default();
     let (a, b) = (shell(1), shell(2));
     for _ in 0..2 {
@@ -255,10 +242,9 @@ fn a_press_on_the_correction_pass_defers_putting_the_cover_block_back() {
             pointer_wrong.push(pass);
         }
     }
-    // 순서와 포인터 레이어를 함께 본다(앞이 틀려도 뒤가 보이게).
-    assert_eq!(
-        (wrong, pointer_wrong),
-        (vec![0, 1], Vec::<usize>::new()),
-        "(order, pointer) passes: the fix waits for the first pass without a press, A's view button must stay under B"
+    assert!(wrong.is_empty(), "layers out of order on passes {wrong:?}");
+    assert!(
+        pointer_wrong.is_empty(),
+        "incorrect pointer owner on passes {pointer_wrong:?}"
     );
 }

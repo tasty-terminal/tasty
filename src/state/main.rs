@@ -152,13 +152,13 @@ pub struct MainViewState {
     /// mirror 파일 경로 링크 위의 원격 위치 툴팁. 렌더 직전에 hover 링크에서 맞춘다.
     #[cfg(feature = "gui")]
     pub(crate) link_remote_tip: Option<crate::adapters::ui::link_remote_tip::LinkRemoteTipState>,
-    /// 현재 프레임의 포커스를 받는 호스트 팝업 레이어. plugin 팝업과 그리기 순서를 정할 때 쓴다.
+    /// 현재 프레임에 그리는 호스트 팝업의 순번과 레이어. plugin 팝업과 그리기 순서를 정할 때 쓴다.
     #[cfg(feature = "gui")]
     pub(crate) popup_layers: Vec<(u64, egui::LayerId)>,
     /// 현재 프레임의 플러그인 팝업 셸 레이어. raw layer는 Area 순서에 등록되지 않아
     /// egui_bridge가 host/plugin 간 순서를 set_sublayer로 명시한다.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_popup_layers: Vec<egui::LayerId>,
+    pub(crate) plugin_popup_layers: Vec<(u64, egui::LayerId)>,
     /// native WebView 위에 뜬 egui 대상 팝업의 영역과 모드. docs/design/systems/webview.md.
     #[cfg(feature = "gui")]
     pub(crate) webview_overlay: crate::state::webview_overlay::OverlayFrame,

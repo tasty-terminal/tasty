@@ -1,5 +1,5 @@
 //! The paint list and Area hit test must agree even when registration order differs from z.
-use super::order_popup_layers;
+use crate::adapters::ui::popup::order_popup_layers;
 use egui::{Area, Color32, Context, Id, LayerId, Order, Rect, pos2, vec2};
 
 #[test]

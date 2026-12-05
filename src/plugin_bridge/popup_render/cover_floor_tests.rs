@@ -263,14 +263,11 @@ impl Scene {
                     state,
                     mgr.popup_instances(),
                 );
+                let manager = Some(PluginDisplay::new(mgr));
+                let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
                 crate::adapters::ui::popup::frame::draw_popup_layer(ctx, state, &read, &layout);
-                draw_plugin_popups(
-                    ctx,
-                    state,
-                    &read,
-                    Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
-                    Some(&layout),
-                );
+                draw_prepared_plugin_popups(ctx, state, &read, manager, Some(&layout), prepared);
+                crate::adapters::ui::popup::order_drawn_popups(ctx, state);
                 seen.focus_before_late = ctx.memory(|m| m.focused());
                 end_pass(ctx, state);
                 if late {
@@ -706,7 +703,10 @@ fn a_plugin_surface_cover_puts_no_window_floor() {
     s.settle();
     let seen = s.pass();
     assert!(
-        s.state.plugin_popup_layers.contains(&plugin_block(P)),
+        s.state
+            .plugin_popup_layers
+            .iter()
+            .any(|(_, layer)| *layer == plugin_block(P)),
         "the surface cover block is drawn"
     );
     assert_eq!(seen.end_floor, None, "end floor");
@@ -908,7 +908,10 @@ fn refolding_the_expanded_plugin_clears_the_floor() {
     let seen = s.pass();
     assert_eq!(seen.start_floor, None);
     assert!(
-        s.state.plugin_popup_layers.contains(&plugin_shell(P)),
+        s.state
+            .plugin_popup_layers
+            .iter()
+            .any(|(_, layer)| *layer == plugin_shell(P)),
         "대조: the folded shell is still drawn"
     );
 }
@@ -1149,4 +1152,34 @@ fn a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass() 
         "the fold button keeps focus"
     );
     assert!(!s.on_side(), "a covered window widget took focus");
+}
+
+/// The host sees a newly placed cover immediately. Hiding its scope or closing it
+/// between the two draws also removes both the visible shell and the input barrier.
+#[test]
+fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
+    let mut scene = Scene::new();
+    scene.add_plugin(P, PopupScopeDecl::Surface, true, ABOVE_HOST);
+    let shown = scene.surface;
+    let point = shown.unwrap().center();
+    for (visible, close_during_pass) in [(true, false), (false, false), (true, true)] {
+        scene.surface = if visible { shown } else { None };
+        let layout = scene.layout();
+        let manager = Some(PluginDisplay::new(&scene.mgr));
+        let state = &mut scene.state;
+        let engine = scene.session.read();
+        let _out = scene.ctx.run(Default::default(), |ctx| {
+            let prepared = prepare_plugin_popups(ctx, state, manager, Some(&layout));
+            assert_eq!(state.popup_pointer_target(point).is_some(), visible);
+            assert_eq!(!state.plugin_popup_covers.is_empty(), visible);
+            if close_during_pass {
+                state.popups.detach_plugin(P);
+            }
+            draw_prepared_plugin_popups(ctx, state, &engine, manager, Some(&layout), prepared);
+            let drawn = visible && !close_during_pass;
+            assert_eq!(state.popup_pointer_target(point).is_some(), drawn);
+            assert_eq!(!state.plugin_popup_layers.is_empty(), drawn);
+            assert_eq!(!state.plugin_popup_covers.is_empty(), drawn);
+        });
+    }
 }

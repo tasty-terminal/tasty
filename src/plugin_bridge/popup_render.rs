@@ -131,6 +131,7 @@ pub fn draw_plugin_popups(
 ) {
     let prepared = prepare_plugin_popups(ctx, state, plugin_manager, layout);
     draw_prepared_plugin_popups(ctx, state, engine, plugin_manager, layout, prepared);
+    popup::order_drawn_popups(ctx, state);
 }
 
 pub(crate) fn draw_prepared_plugin_popups(
@@ -290,7 +291,6 @@ fn draw_plugin_popups_with_keys(
             ui_zoom: _engine.settings.appearance.ui_scale_factor(),
         }
     };
-    let mut lift = cover_layers::PassLift::default();
     for (idx, (snap, rect)) in placed.iter().enumerate() {
         let rect = *rect;
         let scope_rect = scrim_rects[idx];
@@ -301,7 +301,7 @@ fn draw_plugin_popups_with_keys(
         let block = cover_layers::push_popup_layers(
             ctx,
             &mut state.plugin_popup_layers,
-            &mut lift,
+            snap.z_seq,
             layer_id,
             snap.covers().then_some(scope_rect),
         );
@@ -611,13 +611,6 @@ fn draw_plugin_popups_with_keys(
     }
 
     send_undrawn_releases(ctx, state, &live_plugins, &collected, &keys, &key_routes);
-
-    // egui는 누른 영역(덮는 범위를 막는 레이어)과 다시 보인 막이를 맨 위로 올린다. 그런 패스에는 모든 레이어를
-    // 함께 올려 막는 레이어가 팝업 아래에 남게 한다. 함께 올린 레이어끼리는 egui가 기존 순서를 유지한다.
-    if press.is_some() {
-        lift.request();
-    }
-    lift.apply(ctx, &state.plugin_popup_layers);
 }
 
 /// 누름을 팝업에 나눈다. 상자 안이면 앞으로 가져오고, 상자 밖이면 host와 같은 범위 규칙(`press::outside_press`)대로

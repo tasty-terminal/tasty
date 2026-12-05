@@ -81,50 +81,6 @@ fn enforce_foreground_z_order(
     }
 }
 
-fn order_drawn_popups(ctx: &egui::Context, state: &MainViewState) {
-    let mut layers = state.popup_layers.clone();
-    for &(instance, z) in &state.plugin_popup_key_candidates {
-        let cover = crate::plugin_bridge::popup_render::window_cover(instance, z);
-        if state.plugin_popup_layers.contains(&cover.block) {
-            layers.push((z, cover.block));
-        }
-        layers.push((z, cover.body));
-    }
-    order_popup_layers(
-        ctx,
-        &mut layers,
-        state
-            .webview_overlay
-            .targets
-            .iter()
-            .filter(|t| t.kind == crate::state::webview_overlay::TargetKind::Dropdown)
-            .map(|t| t.layer),
-    );
-}
-
-/// Keep each cover immediately below its shell. Hit testing uses the same instance z.
-pub(super) fn order_popup_layers(
-    ctx: &egui::Context,
-    layers: &mut [(u64, egui::LayerId)],
-    dropdowns: impl Iterator<Item = egui::LayerId>,
-) {
-    if layers.is_empty() {
-        return;
-    }
-    layers.sort_by_key(|(z, _)| *z);
-    ctx.memory_mut(|memory| {
-        let areas = memory.areas_mut();
-        let mut previous = None;
-        for layer in layers.iter().map(|(_, id)| *id).chain(dropdowns) {
-            areas.move_to_top(layer);
-            if let Some(below) = previous {
-                areas.place_above(layer, below);
-            }
-            previous = Some(layer);
-        }
-    });
-}
-
 impl GpuState {
     #[allow(clippy::too_many_arguments)] // reason: frame context 전체 전달
     pub(super) fn run_egui_frame(
@@ -312,7 +268,7 @@ impl GpuState {
                 );
 
                 crate::state::webview_overlay::end_frame(ctx, &mut state.webview_overlay);
-                order_drawn_popups(ctx, state);
+                ui::popup::order_drawn_popups(ctx, state);
                 crate::state::webview_overlay::prepare_paint_job(
                     &mut state.webview_overlay,
                     has_overlay_surface,

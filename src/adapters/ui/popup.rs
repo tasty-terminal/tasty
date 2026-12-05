@@ -55,6 +55,7 @@ mod scrim_scope_tests;
 pub(crate) mod script_confirm;
 pub(crate) mod transfer;
 mod view_local;
+
 #[cfg(all(test, feature = "gui"))]
 pub(crate) mod window_input_test_support;
 #[cfg(all(test, feature = "gui"))]
@@ -66,6 +67,9 @@ pub use arrange::NoticeColumn;
 #[cfg(test)]
 pub(crate) use child_popup_ids::{child_overlay_entry, child_popup_ids};
 pub(crate) use child_popup_ids::{child_popup_open, report_child_popup_id};
+pub(crate) use draw::restack::order_drawn_popups;
+#[cfg(test)]
+pub(crate) use draw::restack::order_popup_layers;
 pub use view_local::drawn_by_view;
 
 use crate::state::MainViewState;
@@ -264,8 +268,7 @@ pub struct PopupDrawResult {
     /// (`MainViewState::popup_pointer_target`). 시험이 이 프레임의 판정을 확인할 때 읽는다.
     #[cfg(test)]
     pub hovered: bool,
-    /// 그린 팝업 가운데 포커스를 받는 팝업의 레이어. egui_bridge가 plugin 팝업과의 순서를 정할 때 쓴다.
-    /// 포커스를 받지 않는 팝업은 관리자가 이 레이어들 아래에 둔다.
+    /// 그린 인스턴스의 순번과 레이어. 덮음 막이는 같은 순번의 셸 바로 앞에 둔다.
     pub layers: Vec<(u64, egui::LayerId)>,
     /// 전체화면 버튼으로 요청한 무대 ID. 실제 진입은 MainViewState를 가진 호출부에서 처리한다.
     pub fullscreen_requested: Option<crate::adapters::ui::fullscreen::StageId>,

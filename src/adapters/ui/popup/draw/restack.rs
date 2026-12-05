@@ -33,3 +33,41 @@ pub(super) fn restack_layers(ctx: &egui::Context, layers: &[egui::LayerId]) {
     next.extend(now.iter().filter(|l| raised(l)));
     ctx.data_mut(|d| d.insert_temp(key, next));
 }
+
+pub(crate) fn order_drawn_popups(ctx: &egui::Context, state: &crate::state::MainViewState) {
+    let mut layers = state.popup_layers.clone();
+    layers.extend_from_slice(&state.plugin_popup_layers);
+    order_popup_layers(
+        ctx,
+        &mut layers,
+        state
+            .webview_overlay
+            .targets
+            .iter()
+            .filter(|t| t.kind == crate::state::webview_overlay::TargetKind::Dropdown)
+            .map(|t| t.layer),
+    );
+}
+
+/// Keep each cover immediately below its shell. Hit testing uses the same instance z.
+pub(crate) fn order_popup_layers(
+    ctx: &egui::Context,
+    layers: &mut [(u64, egui::LayerId)],
+    dropdowns: impl Iterator<Item = egui::LayerId>,
+) {
+    if layers.is_empty() {
+        return;
+    }
+    layers.sort_by_key(|(z, _)| *z);
+    ctx.memory_mut(|memory| {
+        let areas = memory.areas_mut();
+        let mut previous = None;
+        for layer in layers.iter().map(|(_, id)| *id).chain(dropdowns) {
+            areas.move_to_top(layer);
+            if let Some(below) = previous {
+                areas.place_above(layer, below);
+            }
+            previous = Some(layer);
+        }
+    });
+}

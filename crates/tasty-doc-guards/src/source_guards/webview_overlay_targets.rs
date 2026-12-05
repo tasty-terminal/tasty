@@ -72,8 +72,8 @@ fn overlay_frame_brackets_every_draw() {
         .expect("end_frame 호출이 없다");
     for draw in [
         "titlebar::draw_titlebar(",
-        "ui::draw_popups(",
-        "popup_render::draw_plugin_popups(",
+        "ui::draw_popups_in_layout(",
+        "popup_render::draw_prepared_plugin_popups(",
     ] {
         let at = body
             .find(draw)

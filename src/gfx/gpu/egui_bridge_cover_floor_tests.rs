@@ -1,9 +1,9 @@
 //! host·plugin Window 덮개가 섞인 메인 창의 창 하한. 장면(`popup_render::cover_floor_tests::Scene`)을 제품 패스
 //! 순서로 그리고, 패스 끝에 각 인스턴스의 레이어 순서를 적용한다.
 
-use super::order_drawn_popups;
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::focus::PopupNode;
+use crate::adapters::ui::popup::order_drawn_popups;
 use crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID;
 use crate::plugin_bridge::popup_render::cover_floor_tests::{
     ABOVE_HOST, BELOW_HOST, Scene, Seen, host_area, host_block, plugin_block, plugin_shell,
@@ -169,7 +169,10 @@ fn hiding_a_scope_excludes_its_host_and_plugin_popups_from_compositing_order() {
         ordered_pass(&mut s);
         assert_eq!(!s.state.popup_layers.is_empty(), shown);
         assert_eq!(
-            s.state.plugin_popup_layers.contains(&plugin_shell(Q)),
+            s.state
+                .plugin_popup_layers
+                .iter()
+                .any(|(_, layer)| *layer == plugin_shell(Q)),
             shown
         );
     }

@@ -851,10 +851,7 @@ impl GpuState {
         }
     }
 
-    /// 팝업의 최대 z_seq를 비교한 결과에 따라 host pass 앞이나 뒤에 합성한다.
-    /// 콘텐츠는 content_rect 안으로 자르고 host 셸은 그 영역을 비워 어느 순서든 콘텐츠를 가리지 않는다.
-    /// `size_in_pixels` 는 그리는 surface 의 크기다. `page_clip` 이 있으면(WebView 오버레이 pass)
-    /// 콘텐츠를 그 페이지 합집합 안으로 더 자른다.
+    /// Discard decoded bodies that have no drawing region in this frame.
     pub(super) fn retain_drawn_mesh_popups(&mut self, regions: &[(u64, PhysicalRect)]) {
         prune_mesh_targets(&mut self.egui_mesh_popup_targets, regions);
     }
@@ -1505,5 +1502,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[path = "../../x11_test_loop/popup_composite_tests.rs"]
 mod popup_composite_tests;

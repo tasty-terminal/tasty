@@ -1,6 +1,9 @@
 //! Read back the main and page-clipped GPU images of the same three overlapping popup layers.
+#![cfg(target_os = "linux")]
+
 use super::*;
-use crate::gfx::gpu::{egui_bridge::order_popup_layers, overlay_paint::overlay_shapes};
+use crate::adapters::ui::popup::order_popup_layers;
+use crate::gfx::gpu::overlay_paint::overlay_shapes;
 use crate::plugin_bridge::popup_render::PopupMeshPaint;
 use crate::state::webview_overlay::{OverlayTarget, TargetKind};
 use egui::{Color32, Context, Id, LayerId, Order, Rect, pos2};
