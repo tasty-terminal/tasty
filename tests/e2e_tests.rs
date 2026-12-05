@@ -4219,46 +4219,61 @@ fn ibus_hangul_composes_text_in_the_focused_terminal() {
 }
 
 #[cfg(all(feature = "gui", debug_assertions))]
+fn debug_host_popup(app: &TastyInstance, name: &str) -> Value {
+    let list = app.call("debug.host_popup.list", json!({}));
+    list["popups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == name)
+        .unwrap()
+        .clone()
+}
+
+#[cfg(all(feature = "gui", debug_assertions))]
+fn open_debug_host_rank(app: &TastyInstance, name: &str) -> u64 {
+    app.call("debug.host_popup.open", json!({"popup_id": name}));
+    let mut rank = None;
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(8),
+            Duration::from_millis(75),
+            |_| {
+                rank = debug_host_popup(app, name)["z_seq"].as_u64();
+                rank.is_some()
+            }
+        ),
+        "host popup {name} did not open"
+    );
+    rank.unwrap()
+}
+
+#[cfg(all(feature = "gui", debug_assertions))]
+fn open_debug_markdown_picker(app: &TastyInstance, surface: u64) -> Value {
+    let mut response = Value::Null;
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(12),
+            Duration::from_millis(150),
+            |_| {
+                response = app.call_raw("debug.popup.open", json!({"plugin_id":"com.tasty.markdown", "popup_id":"file-open", "surface_id":surface}));
+                response["result"]["instance_id"].is_u64()
+            }
+        ),
+        "Markdown file-open: {response}"
+    );
+    response["result"]["instance_id"].clone()
+}
+
+#[cfg(all(feature = "gui", debug_assertions))]
 #[test]
 #[ignore = "requires a GUI display and the bundled Markdown plugin"]
 fn an_official_surface_popup_keeps_its_place_between_two_host_popups() {
-    let app = TastyInstance::spawn_with_env(&[]);
+    let app = TastyInstance::spawn();
     let surface = app.first_surface_id();
-    let open_host = |name: &str| {
-        app.call("debug.host_popup.open", json!({"popup_id": name}));
-        let mut rank = None;
-        assert!(
-            tasty_utils::test_wait::holds_by_every(
-                std::time::Instant::now() + Duration::from_secs(8),
-                Duration::from_millis(75),
-                |_| {
-                    let list = app.call("debug.host_popup.list", json!({}));
-                    rank = list["popups"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .find(|p| p["id"] == name)
-                        .and_then(|p| p["z_seq"].as_u64());
-                    rank.is_some()
-                }
-            ),
-            "host popup {name} did not open"
-        );
-        rank.unwrap()
-    };
-    let back = open_host("command_palette");
-    let mut response = serde_json::Value::Null;
-    let ready = tasty_utils::test_wait::holds_by_every(
-        std::time::Instant::now() + Duration::from_secs(12),
-        Duration::from_millis(150),
-        |_| {
-            response = app.call_raw("debug.popup.open", json!({"plugin_id":"com.tasty.markdown", "popup_id":"file-open", "surface_id":surface}));
-            response["result"]["instance_id"].is_u64()
-        },
-    );
-    assert!(ready, "Markdown file-open: {response}");
-    let id = response["result"]["instance_id"].clone();
-    let front = open_host("tutorial_topics");
+    let back = open_debug_host_rank(&app, "command_palette");
+    let id = open_debug_markdown_picker(&app, surface);
+    let front = open_debug_host_rank(&app, "tutorial_topics");
     let list = app.call("debug.popup.list", json!({}));
     let plugin = list["instances"]
         .as_array()
@@ -4376,4 +4391,88 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     key(&["key", "p"]);
     // Only the exact one-character value validates. A leaked x or a lost p stays yellow.
     page_color(0x008080);
+}
+
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display, xdotool and the bundled Markdown plugin"]
+fn debug_popup_stamps_compare_two_windows_after_a_real_press() {
+    let display = x11_harness_display().expect("private display");
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let surface = app.first_surface_id();
+    let first = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap();
+    let name = "notifications";
+    let initial = open_debug_host_rank(&app, name);
+    let second = app.call("window.create", json!({}))["window_id"]
+        .as_u64()
+        .unwrap();
+    wait_x11_window_viewable(second);
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(args)
+                .env("DISPLAY", &display)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        );
+    };
+    let focus = |id: u64| {
+        xdo(&["windowraise", &id.to_string()]);
+        xdo(&["windowfocus", "--sync", &id.to_string()]);
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(5),
+                Duration::from_millis(50),
+                |_| {
+                    app.call("window.list", json!({}))
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|w| w["id"] == id && w["focused"] == true)
+                }
+            ),
+            "focus window {id}"
+        );
+    };
+    focus(second);
+    assert_eq!(debug_host_popup(&app, name)["open"], false);
+    let other = open_debug_host_rank(&app, name);
+    let picker = open_debug_markdown_picker(&app, surface);
+    let list = app.call("debug.popup.list", json!({}));
+    let plugin = list["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["instance_id"] == picker)
+        .unwrap();
+    assert_eq!(plugin["scope_surface"], surface);
+    let middle = plugin["z_seq"].as_u64().unwrap();
+    assert!(initial < other && other < middle);
+
+    let rect = debug_host_popup(&app, name)["rect"].clone();
+    let x = (rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0).round() as i32;
+    let y = rect["y"].as_f64().unwrap().round() as i32 + 12;
+    xdo(&[
+        "mousemove",
+        "--window",
+        &second.to_string(),
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "1",
+    ]);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_millis(60),
+            |_| debug_host_popup(&app, name)["z_seq"].as_u64().unwrap() > middle
+        ),
+        "the click must raise the second window's popup"
+    );
+    focus(first);
+    assert_eq!(debug_host_popup(&app, name)["z_seq"], initial);
 }
