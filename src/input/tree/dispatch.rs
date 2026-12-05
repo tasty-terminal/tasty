@@ -77,7 +77,7 @@ pub(crate) struct Effects {
     focus: Option<Target>,
     default_focus: Option<Target>,
     prevent_default: bool,
-    linked: Option<super::links::LinkTarget>,
+    linked: Vec<super::links::LinkTarget>,
 }
 
 /// Loss of popup focus can clear the losing node's own focus only.
@@ -94,11 +94,6 @@ impl BlurCx<'_> {
 
 impl Effects {
     fn apply(self, state: &mut MainViewState) -> bool {
-        // There are no registered cross-branch bindings yet. Only a link-table entry can
-        // construct this capability when such a binding is introduced.
-        if let Some(link) = self.linked {
-            link.finish();
-        }
         for (target, reason) in self.close {
             let Some(node) = live_popup(&state.popups, target) else {
                 continue;
@@ -208,17 +203,25 @@ impl<'cx> NodeCx<'cx> {
 
 /// The read-only receiver query and the live input entry share this walk. Nothing consults a
 /// newer index after the path was captured, including when a handler opened its own popup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub(crate) enum Outcome {
+    Finished(Flow),
+    Gone,
+}
+
 pub(super) fn walk(
     path: &KeyPath,
     core: &CoreState,
     window: NodeKey,
     mut access: Access<'_>,
     effects: &mut Effects,
+    table: &[super::links::Link<'_>],
     mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
-) -> Flow {
+) -> Outcome {
     for position in &path.positions {
         if !position.is_live(core, access.get(), window) {
-            return Flow::Handled;
+            return Outcome::Gone;
         }
         let popups = match &mut access {
             Access::Read(p) => Access::Read(p),
@@ -231,10 +234,13 @@ pub(super) fn walk(
             effects,
         };
         if visit(&mut cx) == Flow::Handled {
-            return Flow::Handled;
+            return Outcome::Finished(Flow::Handled);
+        }
+        if let Some(target) = super::links::select(table, path, position) {
+            effects.linked.push(target);
         }
     }
-    Flow::Pass
+    Outcome::Finished(Flow::Pass)
 }
 
 pub(crate) fn dispatch(
@@ -242,18 +248,46 @@ pub(crate) fn dispatch(
     state: &mut MainViewState,
     core: &CoreState,
     visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
-) -> Flow {
+) -> Outcome {
+    dispatch_with_links(path, state, core, super::links::LINKS, visit)
+}
+
+pub(super) fn dispatch_with_links(
+    path: &KeyPath,
+    state: &mut MainViewState,
+    core: &CoreState,
+    table: &[super::links::Link<'_>],
+    mut visit: impl for<'cx> FnMut(&mut NodeCx<'cx>) -> Flow,
+) -> Outcome {
     let mut effects = Effects::default();
-    let flow = walk(
+    let result = walk(
         path,
         core,
         state.window_key.get(),
         Access::Write(&mut state.popups),
         &mut effects,
-        visit,
+        table,
+        &mut visit,
     );
+    let links = std::mem::take(&mut effects.linked);
     effects.apply(state);
-    flow
+    for link in links {
+        if let Some(next) = KeyPath::from_layout(state, core, link.key()) {
+            let mut effects = Effects::default();
+            let _flow = walk(
+                &next,
+                core,
+                state.window_key.get(),
+                Access::Write(&mut state.popups),
+                &mut effects,
+                table,
+                &mut visit,
+            );
+            // This event may match another link but never starts a third event.
+            effects.apply(state);
+        }
+    }
+    result
 }
 
 /// Existing input commands that already resolved a popup use the same local context at
@@ -296,3 +330,6 @@ pub(crate) fn close_popup(state: &mut MainViewState, node: PopupNode, reason: Po
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

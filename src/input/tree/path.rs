@@ -77,10 +77,12 @@ impl Position {
 pub(crate) struct KeyPath {
     pub(super) positions: Vec<Position>,
     levels: PathLevels,
+    pub(super) layout_index: std::sync::Arc<tasty_core::TreeIndex>,
 }
 
 impl KeyPath {
     pub(crate) fn capture(state: &MainViewState, core: &CoreState, start: FocusNode) -> Self {
+        let index = core.tree_snapshot();
         let mut positions = Vec::new();
         let notice = crate::adapters::ui::restore_notice::focused_notice(&state.popups);
         let popup = match start {
@@ -104,7 +106,7 @@ impl KeyPath {
         };
         positions.extend(branch.into_iter().map(Position::Popup));
         if let Some(start) = layout
-            && let Some(nodes) = core.tree_snapshot().addressed_path(start)
+            && let Some(nodes) = index.addressed_path(start)
         {
             positions.extend(
                 nodes
@@ -121,7 +123,35 @@ impl KeyPath {
             .filter_map(Position::level)
             .filter(|level| allowed.contains(level))
             .fold(PathLevels::engine_only(), PathLevels::with);
-        Self { positions, levels }
+        Self {
+            positions,
+            levels,
+            layout_index: index,
+        }
+    }
+
+    pub(super) fn from_layout(
+        state: &MainViewState,
+        core: &CoreState,
+        start: NodeKey,
+    ) -> Option<Self> {
+        let layout_index = core.tree_snapshot();
+        let mut positions = layout_index
+            .addressed_path(start)?
+            .into_iter()
+            .map(|(id, address)| Position::Layout(id, address, core.domain_id_of(id)))
+            .collect::<Vec<_>>();
+        positions.push(Position::Window(state.window_key.get()));
+        positions.push(Position::Engine);
+        let levels = positions
+            .iter()
+            .filter_map(Position::level)
+            .fold(PathLevels::engine_only(), PathLevels::with);
+        Some(Self {
+            positions,
+            levels,
+            layout_index,
+        })
     }
 
     pub(crate) fn binding_levels(&self) -> impl Iterator<Item = KeyLevel> + '_ {

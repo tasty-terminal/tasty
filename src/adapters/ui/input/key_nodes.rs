@@ -221,7 +221,8 @@ pub(crate) fn bare_escape_decision(
         &lookup,
         mods,
         &edits,
-    ).0
+    )
+    .0
 }
 
 /// 경로 키 하나와 그 노드 목록의 수신자.
@@ -244,9 +245,9 @@ fn route_decision(
         mods,
     );
     (
-    KeyDecision::Path(route_window_key(
-        window, engine, branch, path, key, edits, &matching,
-    )),
+        KeyDecision::Path(route_window_key(
+            window, engine, branch, path, key, edits, &matching,
+        )),
         super::key_level::PathLevels::from_levels(matching),
     )
 }

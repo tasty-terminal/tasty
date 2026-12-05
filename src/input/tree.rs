@@ -80,16 +80,20 @@ pub(crate) fn route_window_key(
             .map(|(_, handler)| handler);
         routing.visit(node, Some(cx), handler)
     };
-    let _flow = match window {
+    let outcome = match window {
         WindowAccess::Query(state) => dispatch::walk(
             path,
             engine,
             state.window_key.get(),
             dispatch::Access::Read(&state.popups),
             &mut dispatch::Effects::default(),
+            links::LINKS,
             &mut handle,
         ),
         WindowAccess::Event(state) => dispatch::dispatch(path, state, engine, &mut handle),
     };
+    if outcome == dispatch::Outcome::Gone {
+        routing.result.receiver = crate::adapters::ui::input::key_route::KeyReceiver::Drop;
+    }
     routing.result
 }
