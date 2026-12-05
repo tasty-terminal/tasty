@@ -511,6 +511,9 @@ pub(crate) fn default_tab_name_for_kind(
     fallback()
 }
 
+#[cfg(all(test, feature = "gui"))]
+pub(crate) use tests::dummy_def as test_definition;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -534,7 +537,7 @@ mod tests {
         assert!(!reg.is_empty());
     }
 
-    fn dummy_def(kind: &'static str) -> SurfaceKindDef {
+    pub(crate) fn dummy_def(kind: &'static str) -> SurfaceKindDef {
         SurfaceKindDef {
             kind,
             rendering: RegisteredRendering::HostEgui,

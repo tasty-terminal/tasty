@@ -59,3 +59,106 @@ fn a_followup_starts_after_settlement_and_does_not_chain_again() {
     );
     assert_ne!(state.popups.focus(), first_child);
 }
+
+/// Both leaves have the same persisted id; only the selected mirror leaf's
+/// registration and object slot may take a mutable key delivery.
+#[test]
+fn a_registered_surface_receives_its_own_mutable_object_when_ids_collide() {
+    use crate::adapters::ui::input::{key_class::KeyEventValue, key_nodes::PreparedKey};
+    use crate::input::tree::{WindowAccess, handlers::KeyEvent};
+    use crate::plugin_bridge::remote_surface::RemoteSurface;
+    use crate::runtime::surface_registry::test_definition;
+    use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+
+    fn wrong(
+        _: &mut dyn tasty_model::Surface,
+        _: &mut NodeCx<'_>,
+        _: &KeyEvent<'_>,
+        _: bool,
+    ) -> Flow {
+        panic!("the unselected leaf's registration received the key")
+    }
+    fn right(
+        surface: &mut dyn tasty_model::Surface,
+        cx: &mut NodeCx<'_>,
+        _: &KeyEvent<'_>,
+        _: bool,
+    ) -> Flow {
+        let own = surface
+            .as_any_mut()
+            .downcast_mut::<RemoteSurface>()
+            .unwrap();
+        assert_eq!(own.kind_static, "selected");
+        assert_eq!(cx.ports().surface(), Some(own.id));
+        own.plugin_id = "handled".into();
+        Flow::Handled
+    }
+
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let sid = state.focused_surface_id(&session.core_state).unwrap();
+    let mut original = test_definition("representative");
+    original.key_handler = wrong;
+    session.runtime.surface_registry.register(original);
+    let mut selected = test_definition("selected");
+    selected.key_handler = right;
+    session.runtime.surface_registry.register(selected);
+    session.install_surface_object(
+        sid,
+        Box::new(RemoteSurface::new(
+            sid,
+            "representative",
+            "original".into(),
+            "Original".into(),
+        )),
+    );
+    let other = sid + 10_000;
+    let mut row = crate::model::Workspace::new_with_terminal_marker(
+        other,
+        "Mirror".into(),
+        other,
+        other,
+        sid,
+    );
+    row.mirror = true;
+    let tab = &mut row.pane_layout_mut().find_pane_mut(other).unwrap().tabs[0];
+    let leaf = tab.layout_mut().find_surface_leaf_mut(sid).unwrap();
+    leaf.replace_object(Box::new(RemoteSurface::new(
+        sid,
+        "selected",
+        "selected".into(),
+        "Selected".into(),
+    )));
+    let mirror_key = leaf.key();
+    session.core_state.push_mirror_workspace(row);
+    state.set_active_workspace_index(&session.core_state, 1);
+    let representative = session.core_state.node_of_surface(sid).unwrap().key();
+    assert_ne!(representative, mirror_key);
+    let key = Key::Named(NamedKey::F6);
+    let press = KeyEventValue {
+        logical: &key,
+        physical: PhysicalKey::Code(KeyCode::F6),
+        mods: ModifiersState::CONTROL,
+        pressed: true,
+    };
+    let plan = PreparedKey::capture(&state, &session.read(), &press, false, false);
+    let _settled = plan.resolve(
+        WindowAccess::Event(&mut state),
+        LayoutAccess::Event(&mut session.core_state),
+    );
+    let index = session.core_state.tree_snapshot();
+    let owner = |key| {
+        session
+            .core_state
+            .surface_at(index.address_of(key).unwrap(), key)
+            .unwrap()
+            .object()
+            .unwrap()
+            .as_any()
+            .downcast_ref::<RemoteSurface>()
+            .unwrap()
+            .plugin_id
+            .as_str()
+    };
+    assert_eq!(owner(representative), "original");
+    assert_eq!(owner(mirror_key), "handled");
+}
