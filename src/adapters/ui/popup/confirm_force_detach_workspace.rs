@@ -103,7 +103,7 @@ pub(crate) fn target_alive(
 
 pub fn draw_confirm_force_detach_workspace(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    detach: impl FnOnce(crate::model::WorkspaceId),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -167,7 +167,7 @@ pub fn draw_confirm_force_detach_workspace(
         return PopupAction::Close;
     }
     if confirm {
-        apply_force_detach(state, engine, ws_id);
+        detach(ws_id);
         return PopupAction::Close;
     }
     PopupAction::None

@@ -449,11 +449,11 @@ pub(crate) fn submission_handled(state: &mut MainViewState) {
 /// 목록의 맨 앞 요청을 그리고 사용자 응답을 보낸다.
 pub fn draw_approval_popup(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    record: Option<ApprovalRecord>,
+    dispatch: impl FnOnce(crate::intent::DispatchedIntent),
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
-    let Some(record) = state.approval_inbox.front().cloned() else {
+    let Some(record) = record else {
         return PopupAction::Close;
     };
     if ShownApproval::of(cx.payload).is_none() {
@@ -490,7 +490,7 @@ pub fn draw_approval_popup(
             .filter(|c| !c.is_empty())
             .map(str::to_string);
         shown.submitting = true;
-        state.dispatch_intent(
+        dispatch(
             crate::intent::Intent::RespondApproval {
                 request_id: record.request.id.clone(),
                 choice: choice_key,

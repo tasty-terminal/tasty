@@ -141,7 +141,7 @@ pub fn confirm_close_remote_sizer(
 
 pub fn draw_confirm_close_remote(
     ui: &mut egui::Ui,
-    state: &mut MainViewState,
+    confirm: impl FnOnce(&PendingCloseRemote),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -181,7 +181,7 @@ pub fn draw_confirm_close_remote(
     }
     if out.confirm {
         if let Some(pending) = pending_of(cx.payload) {
-            confirm(state, pending);
+            confirm(pending);
         }
         return PopupAction::Close;
     }

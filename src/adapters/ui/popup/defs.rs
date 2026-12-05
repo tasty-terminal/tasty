@@ -316,7 +316,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::approval::approval_popup_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::approval::draw_approval_popup,
+                draw_fn: |ui, state, _, cx| super::approval::draw_approval_popup(ui, state.approval_inbox.front().cloned(), |intent| state.dispatch_intent(intent), cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(super::approval::on_close_approval_popup),
@@ -835,7 +835,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 ),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace,
+                draw_fn: |ui, state, engine, cx| super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(ui, |id| super::confirm_force_detach_workspace::apply_force_detach(state, engine, id), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
@@ -860,7 +860,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::confirm_close_remote::confirm_close_remote_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: super::confirm_close_remote::draw_confirm_close_remote,
+                draw_fn: |ui, state, engine, cx| super::confirm_close_remote::draw_confirm_close_remote(ui, |pending| super::confirm_close_remote::confirm(state, pending), engine, cx),
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,
