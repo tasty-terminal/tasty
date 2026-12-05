@@ -566,7 +566,7 @@ impl MainView {
     /// 새 몫에서 단계 4 수신자를 정한다. winit 키는 App 이 plugin 단축키 단계 앞에서 부르고
     /// (`App::route_window_input`), 그 밖의 사건과 편집 보류 재생은 창의 단계 3~5(`MainKeySteps::settle_key_node`)가
     /// 부른다(App 이 정했으면 `key_settled`). 창 view 의 단계는 그 결과(포커스 노드·끊긴 몫·`key_decision`)를 읽고,
-    /// App plugin 단계는 같은 자리에서 정한 값(`key_plugin_step`)을 읽는다.
+    /// 같은 경로에서 선택한 명령 후보는 편집 판정 뒤에 실행한다.
     pub(crate) fn settle_key_event(&mut self, engine: &EngineRead<'_>, event: &WindowEvent) {
         let plan = self.prepare_key_event(engine, event, None, &mut Default::default());
         let result = plan.resolve(

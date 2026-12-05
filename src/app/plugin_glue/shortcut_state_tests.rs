@@ -1,10 +1,6 @@
-//! 제품 상태 시험: App plugin 단축키 단계(`run_forwarded_plugin_binding`)를 창 상태와 plugin 관리자로 부른다. winit 키는
-//! 창이 출발 노드를 정할 때 함께 정한 값(`WindowPluginBindings::capture`, `key_nodes::settle_key`)으로, native WebView 가 넘긴
-//! 키는 그 입구의 분류와 받은 surface
-//! (`run_forwarded_plugin_binding`)로 부르고, 실행된 명령은 그 명령의 action(plugin 팝업 열기)이 남긴 열기 요청
-//! (`pending_popup_opens`의 팝업 id·대상 surface)으로 본다.
-//!
-//! 범위 밖: App 의 창 조회·modal 판정(`window_plugin_bindings`), action 이 없는 명령의 plugin 요청, 실제 팝업 열기.
+//! Window presses use the production branch capture, node dispatcher, and bound command.
+//! Forwarded WebView presses use the native entry point. The queued popup identifies
+//! which command ran and the surface to which it was bound.
 
 use std::sync::Arc;
 
@@ -634,4 +630,91 @@ fn a_forwarded_edit_key_yields_to_the_receiving_webview() {
 #[test]
 fn a_forwarded_plain_key_from_a_webview_runs_the_plugin_command() {
     assert_eq!(webview_forwarded_f10(A, None), ["glob_only"]);
+}
+
+#[test]
+fn explorer_draft_claims_rename_and_trash_only_on_its_pending_surface() {
+    use crate::adapters::ui::input::key_level::{BindingSite, KeyLevel};
+    use crate::adapters::ui::input::key_route::KeyReceiver;
+    for (kind, eligible) in [("explorer", true), ("terminal", false)] {
+        let (mut state, mut session) = crate::state::tests::test_mirror_state();
+        let manager = manager();
+        let kb = &mut session.borrow_mut().runtime.settings.keybindings;
+        kb.clear_field("rename_tab");
+        assert!(kb.set_field("explorer_rename", "f2"));
+        assert!(kb.set_field("explorer_trash", "delete"));
+        let _waiting =
+            crate::state::tests::select_pending_draft_of_kind(&mut state, &session.read(), kind);
+        for (key, code) in [
+            (NamedKey::F2, KeyCode::F2),
+            (NamedKey::Delete, KeyCode::Delete),
+        ] {
+            let (settled, _) = settle_winit_key(
+                &mut state,
+                &mut session,
+                &manager,
+                (Key::Named(key), code),
+                NONE,
+            );
+            assert_eq!(
+                settled
+                    .bindings
+                    .sites
+                    .contains(&BindingSite::Level(KeyLevel::Surface)),
+                eligible,
+                "{kind} {key:?}"
+            );
+            assert_eq!(
+                settled.bindings.target.draft,
+                Some(state.attach_pending.entries[0].id)
+            );
+            assert_eq!(settled.bindings.fallback, Some(KeyReceiver::Drop));
+        }
+    }
+}
+
+#[test]
+fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
+    use crate::adapters::ui::input::key_level::BindingSite;
+    use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard, focus::PopupNode};
+    use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl, PopupTrigger};
+    let (mut state, mut session) = scene(B);
+    let mut manager = manager();
+    let id = 71;
+    let z = tasty_host_plugin::next_popup_z_seq();
+    manager.insert_popup_instance_for_test(
+        id,
+        tasty_host_plugin::PopupInstance {
+            plugin_id: PLUGIN.into(),
+            popup_id: "viewer".into(),
+            z_seq: z,
+            contribute: PopupContribute {
+                id: "viewer".into(),
+                trigger: PopupTrigger::Ipc,
+                size_hint: None,
+                anchor: crate::plugin::manifest::PopupAnchor::ScreenCenter,
+                scope: PopupScopeDecl::Surface,
+                dismiss_on_outside_click: false,
+                rendering: PopupRendering::EguiMesh,
+                layout: Default::default(),
+            },
+        },
+    );
+    state.plugin_popup_key_candidates.push((id, z));
+    state
+        .popups
+        .mount_plugin_for_test(id, PopupScope::Surface(A));
+    state
+        .plugin_popup_key_decls
+        .insert(id, (PopupKeyboard::Keys, PopupEscape::Close));
+    state.popups.set_focus(Some(PopupNode::Plugin(id)));
+    let step = settle_winit_key(&mut state, &mut session, &manager, f_key(11), CTRL);
+    assert_eq!(step.0.bindings.sites, [BindingSite::Popup(id)]);
+    assert!(run_plugin_step(
+        &mut state,
+        &mut session,
+        &mut manager,
+        step
+    ));
+    assert_eq!(ran(&mut state), [("surf_only".to_owned(), Some(A))]);
 }

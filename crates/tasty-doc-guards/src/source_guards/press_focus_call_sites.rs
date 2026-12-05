@@ -853,7 +853,7 @@ fn a_key_that_opens_a_focused_popup_applies_the_open_before_the_next_event() {
 fn the_app_plugin_step_reads_the_settled_decision() {
     let plugin_step = fn_body(
         &read("src/app/plugin_glue/shortcut/window_bindings.rs"),
-        "fn capture(",
+        "fn for_path(",
     )
     .expect("window plugin binding capture");
     for recompute in [
@@ -869,12 +869,12 @@ fn the_app_plugin_step_reads_the_settled_decision() {
     }
     at(
         &squeeze(&plugin_step),
-        "manager.filter(|_|step.gate_open)",
-        "창이 정한 게이트 읽기",
+        "path.popup_nodes()",
+        "창이 기록한 팝업 소유 노드",
     );
     at(
         &squeeze(&plugin_step),
-        "step.levels.unwrap_or_else(PathLevels::all)",
+        "path.levels().contains(KeyLevel::Surface)",
         "정착한 경로의 노드",
     );
 }

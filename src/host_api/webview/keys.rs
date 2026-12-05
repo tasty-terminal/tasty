@@ -120,7 +120,7 @@ pub struct ShortcutSources {
     /// 매니페스트와 사용자 설정을 합친 plugin Global 명령 조합. plugin surface가 아닌 WebView에서 실행되는 범위다.
     pub plugin: Vec<String>,
     /// plugin별 모든 명령(Global·Surface) 조합. 그 plugin의 surface가 키를 받으면 이 조합만 실행 범위다
-    /// (다른 plugin의 명령은 실행하지 않는다, `dispatch_plugin_shortcut_key`).
+    /// (다른 plugin의 명령은 실행하지 않는다, `run_forwarded_plugin_binding`).
     pub plugin_owned: Vec<(String, Vec<String>)>,
     /// 주소 띠가 있는 html 페이지에서만 host가 가져갈 조합(주소창 포커스).
     pub address: Vec<String>,

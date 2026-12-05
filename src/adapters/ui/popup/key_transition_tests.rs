@@ -281,7 +281,7 @@ fn declare_viewer_spec(
     stub
 }
 
-/// 창이 받은 plugin 팝업 단축키 하나(`App::route_window_input` 의 `try_plugin_shortcut` 갈래). 단축키는 창 view 앞에서
+/// 창이 받은 plugin 팝업 단축키 하나(`App::route_window_input` 의 plugin 바인딩 갈래). 단축키는 창 view 앞에서
 /// 소비되어 끊기 없이 도구를 실행하고(`run_shortcut_action` 이 부르는 `run_tool` 과 같은 열기 대기열), 사용자 입력이
 /// 포커스를 주며 연 팝업 요청이 있으면 그 자리에서 연다.
 fn plugin_shortcut(s: &mut Scene) {

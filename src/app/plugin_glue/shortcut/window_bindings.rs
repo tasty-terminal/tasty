@@ -139,9 +139,10 @@ impl WindowPluginBindings {
             }
         }
         let target = state.command_target(engine);
-        if closest_popup.is_none()
-            && path.levels().contains(KeyLevel::Surface)
+        if path.levels().contains(KeyLevel::Surface)
+            && let Some((_, PopupScope::Surface(sid))) = path.owner_at(KeyLevel::Surface)
             && let Some(owner) = &focused
+            && owner.1 == Some(sid)
         {
             result.surface = lookup(Some(owner), KeyLevel::Surface, target);
         }
