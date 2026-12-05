@@ -196,7 +196,7 @@ impl super::MainViewState {
     }
 
     pub(super) fn plugin_node_alive(&self, id: u64) -> bool {
-        self.popups.plugin_scope(id).is_some() && !self.plugin_popup_hidden.contains(&id)
+        self.popups.plugin_scope_visible(id)
     }
 
     /// 포커스 위치를 지금 상태에 맞춘다. 창이 키·IME 를 받을 때, 누름 뒤, 그리고 팝업 층을 그리기 전에 부른다.

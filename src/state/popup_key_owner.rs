@@ -49,16 +49,14 @@ impl super::MainViewState {
         layout: Option<&crate::adapters::ui::LayoutContext>,
     ) {
         if let Some(entries) = self.plugin_popup_frame_entries.take() {
-            self.plugin_popup_hidden.clear();
             let mut candidates = Vec::with_capacity(entries.len());
             for id in entries {
                 let visible = self.popups.plugin_scope(id).is_some_and(|scope| {
                     crate::adapters::ui::PopupManager::is_scope_visible(scope, layout)
                 });
+                self.popups.set_plugin_scope_visible(id, visible);
                 if visible {
                     candidates.push(id);
-                } else {
-                    self.plugin_popup_hidden.insert(id);
                 }
             }
             self.plugin_popup_key_candidates = candidates;
@@ -263,6 +261,22 @@ mod tests {
         if focus {
             state.popups.set_focus(Some(PopupNode::Plugin(id)));
         }
+    }
+
+    #[test]
+    fn replacing_a_hidden_plugin_node_does_not_transfer_its_keyboard_exclusion() {
+        let (mut state, _session) = crate::state::tests::test_state();
+        let id = 42;
+        place_plugin_popup(&mut state, id, true);
+        let old_key = state.popups.plugin_node_key(id).unwrap();
+        state.popups.set_plugin_scope_visible(id, false);
+        assert_eq!(state.popup_key_owner(), None);
+
+        state.popups.close_plugin_branch(id);
+        state.popups.mount_plugin_for_test(id, PopupScope::Window);
+        state.popups.set_focus(Some(PopupNode::Plugin(id)));
+        assert_ne!(state.popups.plugin_node_key(id), Some(old_key));
+        assert_eq!(state.popup_key_owner(), Some(PopupKeyOwner::Plugin(id)));
     }
 
     /// Given 포커스 노드인 plugin 팝업, When 그 위에 host 팝업을 포커스를 주며 열면, Then 다음 키부터 host 가

@@ -326,8 +326,6 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugin_popup_key_candidates: Vec::new(),
             #[cfg(feature = "gui")]
-            plugin_popup_hidden: Default::default(),
-            #[cfg(feature = "gui")]
             focus_seen_surface: None,
             #[cfg(feature = "gui")]
             plugin_popup_replies: std::collections::HashSet::new(),

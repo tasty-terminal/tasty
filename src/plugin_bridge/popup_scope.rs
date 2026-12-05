@@ -192,7 +192,7 @@ pub(crate) fn focus_opened_popup(
             window.popups.plugin_scope(instance_id).cloned(),
         ),
     );
-    window.plugin_popup_hidden.remove(&instance_id);
+    window.popups.set_plugin_scope_visible(instance_id, true);
     window
         .popups
         .set_focus(Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(

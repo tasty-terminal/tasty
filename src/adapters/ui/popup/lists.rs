@@ -28,33 +28,36 @@ struct Entry {
 
 enum Content {
     Host(Box<PopupState>),
-    Plugin {
-        id: u64,
-        key: OwnedNodeKey,
-        rank: u64,
-        expanded: bool,
-    },
+    Plugin(PluginPopup),
+}
+
+struct PluginPopup {
+    id: u64,
+    key: OwnedNodeKey,
+    rank: u64,
+    expanded: bool,
+    scope_visible: bool,
 }
 
 impl Entry {
     fn host(&self) -> Option<&PopupState> {
         match &self.content {
             Content::Host(popup) => Some(popup),
-            Content::Plugin { .. } => None,
+            Content::Plugin(_) => None,
         }
     }
 
     fn host_mut(&mut self) -> Option<&mut PopupState> {
         match &mut self.content {
             Content::Host(popup) => Some(popup),
-            Content::Plugin { .. } => None,
+            Content::Plugin(_) => None,
         }
     }
 
     fn node(&self) -> PopupNode {
         match &self.content {
             Content::Host(popup) => PopupNode::Host(popup.instance),
-            Content::Plugin { id, .. } => PopupNode::Plugin(*id),
+            Content::Plugin(p) => PopupNode::Plugin(p.id),
         }
     }
 }
@@ -78,6 +81,20 @@ struct Address {
     // also use this list when they operate without a main layout tree.
     layout: Rc<LayoutOwner>,
     path: Vec<NodeKey>,
+}
+
+impl Address {
+    fn entry_mut<'a>(
+        &self,
+        layouts: &'a mut HashMap<Rc<LayoutOwner>, List>,
+    ) -> Option<&'a mut Entry> {
+        let (key, ancestors) = self.path.split_last()?;
+        let mut list = layouts.get_mut(&self.layout)?;
+        for ancestor in ancestors {
+            list = &mut list.get_mut(ancestor)?.children;
+        }
+        list.get_mut(key)
+    }
 }
 
 #[derive(Default)]
@@ -296,9 +313,9 @@ impl PopupLists {
                 popup.layout = dest.layout.clone();
                 self.addresses.insert(popup.instance, dest.clone());
             }
-            Content::Plugin { id, key, .. } => {
-                debug_assert_eq!(dest.path.last(), Some(&key.get()));
-                self.plugins.insert(*id, dest.clone());
+            Content::Plugin(p) => {
+                debug_assert_eq!(dest.path.last(), Some(&p.key.get()));
+                self.plugins.insert(p.id, dest.clone());
             }
         }
         for (&child_key, child) in &mut entry.children {
@@ -338,12 +355,13 @@ impl PopupLists {
         let previous = self.list_mut(&address).insert(
             node,
             Entry {
-                content: Content::Plugin {
+                content: Content::Plugin(PluginPopup {
                     id,
                     key,
                     rank,
                     expanded: false,
-                },
+                    scope_visible: true,
+                }),
                 children: List::new(),
             },
         );
@@ -422,7 +440,7 @@ impl PopupLists {
         debug_assert!(entry.children.is_empty());
         match entry.content {
             Content::Host(popup) => *popup,
-            Content::Plugin { .. } => unreachable!("host paint order"),
+            Content::Plugin(_) => unreachable!("host paint order"),
         }
     }
 
@@ -437,12 +455,27 @@ impl PopupLists {
     }
 
     pub(super) fn get_mut(&mut self, id: PopupInstanceId) -> Option<&mut PopupState> {
-        let addr = self.addresses.get(&id)?;
-        let mut list = self.layouts.get_mut(&addr.layout)?;
-        for ancestor in &addr.path[..addr.path.len() - 1] {
-            list = &mut list.get_mut(ancestor)?.children;
+        self.addresses
+            .get(&id)?
+            .entry_mut(&mut self.layouts)?
+            .host_mut()
+    }
+
+    fn plugin(&self, id: u64) -> Option<(&PopupScope, &PluginPopup)> {
+        let addr = self.plugins.get(&id)?;
+        let entry = self.list(addr).get(addr.path.last()?)?;
+        match &entry.content {
+            Content::Plugin(p) => Some((&addr.layout.scope, p)),
+            Content::Host(_) => None,
         }
-        list.get_mut(addr.path.last()?)?.host_mut()
+    }
+
+    fn plugin_mut(&mut self, id: u64) -> Option<&mut PluginPopup> {
+        let entry = self.plugins.get(&id)?.entry_mut(&mut self.layouts)?;
+        match &mut entry.content {
+            Content::Plugin(p) => Some(p),
+            Content::Host(_) => None,
+        }
     }
 
     pub(super) fn iter(&self) -> impl DoubleEndedIterator<Item = &PopupState> + ExactSizeIterator {
@@ -681,53 +714,36 @@ impl PopupManager {
     }
 
     pub(crate) fn plugin_scope_and_rank(&self, id: u64) -> Option<(&PopupScope, u64)> {
-        let address = self.popups.plugins.get(&id)?;
-        let entry = &self.popups.list(address)[address.path.last()?];
-        match &entry.content {
-            Content::Plugin { rank, .. } => Some((&address.layout.scope, *rank)),
-            Content::Host(_) => None,
-        }
+        self.popups.plugin(id).map(|(scope, p)| (scope, p.rank))
     }
 
     pub(crate) fn raise_plugin(&mut self, id: u64) -> bool {
-        let Some(address) = self.popups.plugins.get(&id).cloned() else {
+        if !self.popups.plugins.contains_key(&id) {
             return false;
-        };
+        }
         let next = self.popups.next_rank();
-        let entry = self
-            .popups
-            .list_mut(&address)
-            .get_mut(address.path.last().expect("plugin key"))
-            .expect("live plugin");
-        let Content::Plugin { rank, .. } = &mut entry.content else {
-            unreachable!("plugin address points to host")
-        };
-        *rank = next;
+        self.popups.plugin_mut(id).expect("live plugin").rank = next;
         true
     }
 
-    pub(crate) fn plugin_is_expanded(&self, id: u64) -> bool {
-        self.popups.plugins.get(&id).is_some_and(|address| {
-            let entry = &self.popups.list(address)[address.path.last().expect("plugin key")];
-            matches!(entry.content, Content::Plugin { expanded: true, .. })
-        })
+    pub(crate) fn plugin_scope_visible(&self, id: u64) -> bool {
+        self.popups.plugin(id).is_some_and(|(_, p)| p.scope_visible)
     }
 
-    /// The presentation follows the node through rebinding and ends when the node is removed.
+    pub(crate) fn set_plugin_scope_visible(&mut self, id: u64, visible: bool) {
+        if let Some(popup) = self.popups.plugin_mut(id) {
+            popup.scope_visible = visible;
+        }
+    }
+
+    pub(crate) fn plugin_is_expanded(&self, id: u64) -> bool {
+        self.popups.plugin(id).is_some_and(|(_, p)| p.expanded)
+    }
+
     pub(super) fn set_plugin_expanded(&mut self, id: u64, value: bool) -> bool {
-        let Some(address) = self.popups.plugins.get(&id).cloned() else {
-            return false;
-        };
-        let key = address.path.last().expect("plugin key");
-        let entry = self
-            .popups
-            .list_mut(&address)
-            .get_mut(key)
-            .expect("live plugin");
-        let Content::Plugin { expanded, .. } = &mut entry.content else {
-            unreachable!("plugin address points to host")
-        };
-        std::mem::replace(expanded, value) != value
+        self.popups
+            .plugin_mut(id)
+            .is_some_and(|p| std::mem::replace(&mut p.expanded, value) != value)
     }
 
     pub(crate) fn plugin_scope(&self, id: u64) -> Option<&PopupScope> {

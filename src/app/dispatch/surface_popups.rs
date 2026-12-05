@@ -191,7 +191,9 @@ pub(crate) fn place_opened_popup(
         _ => true,
     };
     if !visible {
-        state.plugin_popup_hidden.insert(opened.instance_id);
+        state
+            .popups
+            .set_plugin_scope_visible(opened.instance_id, false);
         return;
     }
     let focused = state.focused_surface_id(engine);

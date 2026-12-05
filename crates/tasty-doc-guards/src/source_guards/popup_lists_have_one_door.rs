@@ -566,12 +566,15 @@ impl Scan {
             .into_iter()
             .map(|v| v.split_whitespace().collect::<String>())
             .collect::<Vec<_>>();
+        assert_eq!(variants, ["Host(Box<PopupState>)", "Plugin(PluginPopup)"]);
+        let plugin = braced_bodies(masked, "PluginPopup", true)
+            .pop()
+            .expect("owned plugin state");
         assert_eq!(
-            variants,
-            [
-                "Host(Box<PopupState>)",
-                "Plugin{id:u64,key:OwnedNodeKey,rank:u64,expanded:bool,}"
-            ]
+            masked[plugin.start + 1..plugin.end]
+                .split_whitespace()
+                .collect::<String>(),
+            "id:u64,key:OwnedNodeKey,rank:u64,expanded:bool,scope_visible:bool,"
         );
         let pub_fields = braced_bodies(masked, "PopupLists", true)
             .iter()

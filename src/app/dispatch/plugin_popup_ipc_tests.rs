@@ -332,7 +332,7 @@ mod app_level {
                 let state = &app.view.views[&window].as_main().unwrap().state;
                 assert_eq!(state.popups.plugin_scope(instance), Some(&scope));
                 if kind == "tab" {
-                    assert!(state.plugin_popup_hidden.contains(&instance));
+                    assert!(!state.popups.plugin_scope_visible(instance));
                     assert_ne!(
                         state.popups.focus(),
                         Some(crate::adapters::ui::popup::focus::PopupNode::Plugin(
