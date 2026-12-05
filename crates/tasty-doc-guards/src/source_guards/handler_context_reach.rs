@@ -142,7 +142,7 @@ const ALLOWED_TASTY_CRATES: &[(&str, &str)] = &[
 
 /// 처리기 밖 트리 모듈에 선언된 포트 타입. 디스패처가 포트를 더하거나 지우면 이 목록을 같이 고친다.
 /// 포트는 그 노드의 자원 핸들에만 결속해야 한다(§2.5). 결속 대상이 맞는지는 시험이 보고, 이 목록은 종류를 고정한다.
-const PORT_TYPES: &[&str] = &["NodePorts"];
+const PORT_TYPES: &[&str] = &["InputPort", "NodePorts", "SurfacePort"];
 
 /// (이름, 대상). 식별자 경계로 찾는다.
 const BANNED_WORDS: &[(&str, &str)] = &[
