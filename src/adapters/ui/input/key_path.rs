@@ -70,7 +70,7 @@ pub(crate) fn popup_place(state: &MainViewState, node: PopupNode) -> Option<Popu
         }),
         PopupNode::Plugin(id) => {
             let scope = state.popups.plugin_scope(id)?.clone();
-            let expanded = state.popups.plugin_expanded().contains(&id);
+            let expanded = state.popups.plugin_is_expanded(id);
             let covers = expanded
                 || state
                     .plugin_popup_key_candidates

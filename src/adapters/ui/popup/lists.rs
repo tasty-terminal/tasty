@@ -28,7 +28,11 @@ struct Entry {
 
 enum Content {
     Host(Box<PopupState>),
-    Plugin { id: u64, key: OwnedNodeKey },
+    Plugin {
+        id: u64,
+        key: OwnedNodeKey,
+        expanded: bool,
+    },
 }
 
 impl Entry {
@@ -267,7 +271,7 @@ impl PopupLists {
                 popup.layout = dest.layout.clone();
                 self.addresses.insert(popup.instance, dest.clone());
             }
-            Content::Plugin { id, key } => {
+            Content::Plugin { id, key, .. } => {
                 debug_assert_eq!(dest.path.last(), Some(&key.get()));
                 self.plugins.insert(*id, dest.clone());
             }
@@ -308,7 +312,11 @@ impl PopupLists {
         let previous = self.list_mut(&address).insert(
             node,
             Entry {
-                content: Content::Plugin { id, key },
+                content: Content::Plugin {
+                    id,
+                    key,
+                    expanded: false,
+                },
                 children: List::new(),
             },
         );
@@ -645,6 +653,30 @@ impl PopupManager {
         })
     }
 
+    pub(crate) fn plugin_is_expanded(&self, id: u64) -> bool {
+        self.popups.plugins.get(&id).is_some_and(|address| {
+            let entry = &self.popups.list(address)[address.path.last().expect("plugin key")];
+            matches!(entry.content, Content::Plugin { expanded: true, .. })
+        })
+    }
+
+    /// The presentation follows the node through rebinding and ends when the node is removed.
+    pub(super) fn set_plugin_expanded(&mut self, id: u64, value: bool) -> bool {
+        let Some(address) = self.popups.plugins.get(&id).cloned() else {
+            return false;
+        };
+        let key = address.path.last().expect("plugin key");
+        let entry = self
+            .popups
+            .list_mut(&address)
+            .get_mut(key)
+            .expect("live plugin");
+        let Content::Plugin { expanded, .. } = &mut entry.content else {
+            unreachable!("plugin address points to host")
+        };
+        std::mem::replace(expanded, value) != value
+    }
+
     pub(crate) fn plugin_scope(&self, id: u64) -> Option<&PopupScope> {
         Some(&self.popups.plugins.get(&id)?.layout.scope)
     }
@@ -671,6 +703,7 @@ impl PopupManager {
     }
 
     pub(crate) fn detach_plugin(&mut self, id: u64) {
+        self.plugin_displays.remove(&id);
         self.popups.remove_plugin(id);
     }
 

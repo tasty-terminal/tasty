@@ -935,10 +935,7 @@ fn collapsed_plugin_with_a_focused_view_button(
     for _ in 0..3 {
         s.pass_with(&mut each);
     }
-    assert!(
-        !s.state.popups.plugin_expanded().contains(&P),
-        "drawn collapsed"
-    );
+    assert!(!s.state.popups.plugin_is_expanded(P), "drawn collapsed");
     assert!(
         s.ctx
             .memory(|m| m.layer_ids().any(|l| l == plugin_shell(P))),
@@ -969,10 +966,7 @@ fn expand_by_key(s: &mut Scene, mut each: impl FnMut(&Context, &mut crate::state
         "Enter reaches egui"
     );
     s.pass_with(&mut each);
-    assert!(
-        s.state.popups.plugin_expanded().contains(&P),
-        "Enter expands"
-    );
+    assert!(s.state.popups.plugin_is_expanded(P), "Enter expands");
     s.pass_with(&mut each);
     assert!(
         ordered_above(&s.ctx, plugin_shell(P), plugin_block(P)),
@@ -1110,10 +1104,7 @@ fn a_window_area_first_drawn_on_the_expanded_pass_is_blocked_on_the_next_pass() 
         "Enter reaches egui"
     );
     s.pass();
-    assert!(
-        s.state.popups.plugin_expanded().contains(&P),
-        "Enter expands"
-    );
+    assert!(s.state.popups.plugin_is_expanded(P), "Enter expands");
     s.window_area = Some(x);
     s.pass();
     assert!(

@@ -64,11 +64,10 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
         return Vec::new();
     }
     let layout = pass.layout.as_ref();
-    let expanded = state.popups.plugin_expanded();
     let plugin = pass.plugins.iter().filter_map(|seed| {
         let logical = state.popups.plugin_scope(seed.id)?;
         let shown = PopupManager::is_scope_visible(logical, layout);
-        let expands = expanded.contains(&seed.id);
+        let expands = state.popups.plugin_is_expanded(seed.id);
         let on_window = expands || *logical == PopupScope::Window;
         (shown && on_window && (seed.covers_scope || expands))
             .then(|| super::popup_render::window_cover(seed.id, seed.z))

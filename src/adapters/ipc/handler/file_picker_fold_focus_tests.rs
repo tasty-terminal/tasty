@@ -233,7 +233,7 @@ fn the_picker_collapse_button_hands_the_keys_to_the_parent_view_button() {
         .expect("펼친 피커는 접기 버튼이 있다");
     scene.press(button.center());
     assert!(
-        !scene.state.popups.plugin_expanded().contains(&PARENT),
+        !scene.state.popups.plugin_is_expanded(PARENT),
         "피커 접기 버튼은 plugin 부모도 접는다"
     );
     scene.assert_folded_with_the_button_keyed("피커 접기 버튼");

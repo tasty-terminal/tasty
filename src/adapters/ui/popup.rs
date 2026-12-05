@@ -943,7 +943,7 @@ pub struct PopupManager {
     /// 안내 열의 자리. 호출자가 프레임마다 정한다.
     notice_column: Option<NoticeColumn>,
     /// plugin 팝업의 펼침과 표시 상태(`display.rs`).
-    plugin_parents: display::PluginParents,
+    plugin_displays: std::collections::HashMap<u64, display::PopupDisplay>,
     /// 호출자가 그리기 전에 정한 이번 프레임의 그리기 순서(`prepare_frame_for_draw`). 그리기가 꺼내 쓴다.
     prepared: Option<Vec<usize>>,
     /// 창이 입력 시점에 묶은 키 주인과 이번 프레임 키 주인(`frame_keys.rs`).
@@ -972,7 +972,7 @@ impl PopupManager {
             popups: Default::default(),
             driven: Vec::new(),
             notice_column: None,
-            plugin_parents: Default::default(),
+            plugin_displays: Default::default(),
             prepared: None,
             keys: Default::default(),
             focus: None,

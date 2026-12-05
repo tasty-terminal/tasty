@@ -356,7 +356,7 @@ mod tests {
         let p = state.popups.instance(host).unwrap();
         assert!(p.open, "아래 host 팝업은 열린 채다");
         assert!(
-            state.popups.plugin_expanded().contains(&42),
+            state.popups.plugin_is_expanded(42),
             "plugin 팝업은 그 프레임 렌더가 접는다"
         );
     }

@@ -178,7 +178,7 @@ impl Scene {
     fn expanded(&self) -> bool {
         match self.target {
             Target::Host(g) => self.state.popups.instance(g).is_some_and(|p| p.expanded()),
-            Target::Plugin(id) => self.state.popups.plugin_expanded().contains(&id),
+            Target::Plugin(id) => self.state.popups.plugin_is_expanded(id),
         }
     }
 

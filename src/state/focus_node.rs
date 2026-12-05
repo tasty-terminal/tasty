@@ -719,7 +719,7 @@ impl super::MainViewState {
                     .iter()
                     .find(|(pid, _)| *pid == id)
                     .map(|(_, z)| *z)?;
-                let placement = if self.popups.plugin_expanded().contains(&id) {
+                let placement = if self.popups.plugin_is_expanded(id) {
                     PopupScope::Window
                 } else {
                     logical.clone()
@@ -768,7 +768,7 @@ impl super::MainViewState {
                 PopupNode::Plugin(id) => {
                     let (_, z) = self.node_placement(node)?;
                     if !self.plugin_node_alive(id)
-                        || self.popups.plugin_expanded().contains(&id)
+                        || self.popups.plugin_is_expanded(id)
                         || self.plugin_popup_covers.iter().any(|c| c.z_seq == z)
                     {
                         return None;

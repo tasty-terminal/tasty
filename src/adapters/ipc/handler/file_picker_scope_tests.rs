@@ -362,12 +362,12 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
         )
     );
     assert!(
-        state.popups.plugin_expanded().contains(&7),
+        state.popups.plugin_is_expanded(7),
         "창은 사건 시점에 접지 않는다"
     );
     state.popups.begin_key_pass(false);
     frame(&mut state, &mut session);
-    assert!(!state.popups.plugin_expanded().contains(&7));
+    assert!(!state.popups.plugin_is_expanded(7));
     frame(&mut state, &mut session);
     frame(&mut state, &mut session);
     let (expanded, collapsed) = picker(&mut state);
@@ -459,7 +459,7 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
     };
     press_frame(&mut state, &mut session, button.center());
     assert!(
-        !state.popups.plugin_expanded().contains(&7),
+        !state.popups.plugin_is_expanded(7),
         "the collapse button of the picker folds its plugin parent too"
     );
     frame(&mut state, &mut session);

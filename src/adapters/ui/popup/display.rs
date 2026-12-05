@@ -270,44 +270,24 @@ pub(crate) fn collapse_button(
     out.focused && keys.consume(super::keys::BasicKey::Expand)
 }
 
-/// plugin 팝업의 펼침과 그 팝업이 연 host 팝업(파일 피커)이 따르는 표시 상태. 펼침은 사용자가 보기 버튼으로
-/// 펼친 plugin 팝업이고, 다시 접기는 진입점(Esc·접기 버튼 포인터·Enter·Space, host·plugin 어느 쪽)과 무관하게
-/// `PopupManager::refold`·`refold_plugin`이 여기서 함께 지운다. 표시 상태는 plugin 렌더가 프레임마다 적고 host
-/// 판정은 직전 plugin 렌더의 값을 읽는다.
-#[derive(Debug, Default)]
-pub(crate) struct PluginParents {
-    displays: std::collections::HashMap<u64, PopupDisplay>,
-    expanded: std::collections::HashSet<u64>,
-}
-
 impl PopupManager {
     /// 이번 plugin 렌더가 배치한 plugin 팝업의 표시 상태. 접힘은 버튼 자리 없이 적는다(자식은 그리지 않는다).
     pub(crate) fn set_plugin_displays(
         &mut self,
         displays: impl Iterator<Item = (u64, PopupDisplay)>,
     ) {
-        self.plugin_parents.displays = displays.collect();
-    }
-
-    /// 창 위로 펼친 plugin 팝업.
-    pub(crate) fn plugin_expanded(&self) -> &std::collections::HashSet<u64> {
-        &self.plugin_parents.expanded
+        self.plugin_displays = displays.collect();
     }
 
     /// plugin 팝업을 창 위로 펼친다(보기 버튼).
     pub(crate) fn expand_plugin(&mut self, plugin_popup: u64) {
-        self.plugin_parents.expanded.insert(plugin_popup);
-    }
-
-    /// 닫힌 plugin 팝업의 펼침을 지운다. 다시 열면 범위 판정부터 한다.
-    pub(crate) fn retain_plugin_expanded(&mut self, live: impl Fn(u64) -> bool) {
-        self.plugin_parents.expanded.retain(|&id| live(id));
+        self.set_plugin_expanded(plugin_popup, true);
     }
 
     /// plugin 팝업을 다시 접는다(접기 버튼·Esc). 그 팝업이 연 펼친 host 팝업도 함께 접는다.
     pub(crate) fn refold_plugin(&mut self, plugin_parent: u64) {
-        self.plugin_parents.expanded.remove(&plugin_parent);
-        if let Some(d) = self.plugin_parents.displays.get_mut(&plugin_parent) {
+        self.set_plugin_expanded(plugin_parent, false);
+        if let Some(d) = self.plugin_displays.get_mut(&plugin_parent) {
             *d = PopupDisplay::Fits;
         }
         let children: Vec<PopupInstanceId> = self
@@ -436,7 +416,7 @@ impl PopupManager {
         for i in order {
             let parent = match self.parent_of(&self.popups[i]) {
                 Some(PopupNode::Host(p)) => self.instance(p).filter(|p| p.open).map(|p| p.display),
-                Some(PopupNode::Plugin(pid)) => self.plugin_parents.displays.get(&pid).copied(),
+                Some(PopupNode::Plugin(pid)) => self.plugin_displays.get(&pid).copied(),
                 None => None,
             };
             let popup = &mut self.popups[i];
@@ -562,8 +542,8 @@ impl PopupManager {
             .instance(root)
             .and_then(|p| self.parent_of(p))
             .and_then(PopupNode::plugin)
-            && self.plugin_parents.expanded.remove(&pid)
-            && let Some(d) = self.plugin_parents.displays.get_mut(&pid)
+            && self.set_plugin_expanded(pid, false)
+            && let Some(d) = self.plugin_displays.get_mut(&pid)
         {
             *d = PopupDisplay::Fits;
         }

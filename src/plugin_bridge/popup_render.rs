@@ -66,7 +66,7 @@ pub(crate) fn prepare_plugin_popups(
         layout,
         ctx.screen_rect(),
         pointer,
-        state.popups.plugin_expanded(),
+        |id| state.popups.plugin_is_expanded(id),
         display::collapsed_frames(ctx),
     );
     let scrims = scrim_plan(&placed, layout, ctx.screen_rect());
@@ -204,10 +204,6 @@ fn draw_plugin_popups_with_keys(
     state
         .plugin_popup_user_activated
         .retain(|k, _| live_plugins.contains_key(k));
-    // 닫힌 팝업은 다시 열면 범위 판정부터 한다.
-    state
-        .popups
-        .retain_plugin_expanded(|k| live_plugins.contains_key(&k));
     // 닫힌 팝업에 줄 선 편집 요청은 받을 곳이 없다. 그 보류는 App이 대상 닫힘으로 끝낸다.
     state
         .plugin_popup_edit_requests
@@ -768,7 +764,7 @@ fn place_visible(
     layout: Option<&LayoutContext>,
     screen_rect: Rect,
     pointer_pos: Option<Pos2>,
-    expanded: &HashSet<u64>,
+    is_expanded: impl Fn(u64) -> bool,
     frames: (Vec2, Vec2),
 ) -> Vec<(MeshSnap, Rect)> {
     snaps
@@ -777,7 +773,7 @@ fn place_visible(
             if !PopupManager::is_scope_visible(&snap.logical_scope, layout) {
                 return None;
             }
-            if expanded.contains(&snap.instance_id) {
+            if is_expanded(snap.instance_id) {
                 snap.scope = PopupScope::Window;
                 snap.display = SnapDisplay::Expanded;
                 // 프레임은 창에 맞추고 내용은 필요 크기를 유지한다(host 펼침과 같은 공용 함수).
@@ -1260,7 +1256,14 @@ mod tests {
         expanded: &[u64],
     ) -> Vec<(MeshSnap, Rect)> {
         let expanded: HashSet<u64> = expanded.iter().copied().collect();
-        place_visible(snaps, Some(layout), SCREEN, pointer, &expanded, FRAMES)
+        place_visible(
+            snaps,
+            Some(layout),
+            SCREEN,
+            pointer,
+            |id| expanded.contains(&id),
+            FRAMES,
+        )
     }
 
     fn layout_with_surface_7(visible: bool) -> LayoutContext {
@@ -2555,7 +2558,7 @@ mod tests {
         scene.state.popups.expand_plugin(1);
         scene.pass(Vec::new());
         scene.pass(Vec::new());
-        assert!(scene.state.popups.plugin_expanded().contains(&1), "펼쳤다");
+        assert!(scene.state.popups.plugin_is_expanded(1), "펼쳤다");
         drop(scene.state.take_pending_intents());
         scene
     }
@@ -2566,7 +2569,7 @@ mod tests {
         use tasty_plugin_protocol::popup_decl::PopupEscape;
         let mut scene = expanded_scene(PopupEscape::Ignore);
         assert!(scene.escape_pass(Vec::new(), false, Vec::new()));
-        assert!(!scene.state.popups.plugin_expanded().contains(&1), "접힌다");
+        assert!(!scene.state.popups.plugin_is_expanded(1), "접힌다");
         assert!(scene.focused(), "묶인 주인이 그대로다");
         assert!(!scene.closed());
     }
@@ -2625,10 +2628,7 @@ mod tests {
     /// 접힌 plugin 키 주인의 Esc 한 패스. 접힘 표시를 그렸고 wire 요청이 없는지 먼저 단정한다.
     fn collapsed_escape(escape: tasty_plugin_protocol::popup_decl::PopupEscape) -> PluginScene {
         let mut scene = plugin_scene(escape, true);
-        assert!(
-            !scene.state.popups.plugin_expanded().contains(&1),
-            "펼치지 않았다"
-        );
+        assert!(!scene.state.popups.plugin_is_expanded(1), "펼치지 않았다");
         assert!(scene.escape_pass(Vec::new(), false, Vec::new()));
         assert!(
             scene.sent().is_empty(),
@@ -2786,7 +2786,7 @@ mod tests {
             .map(|(p, _, s)| (p, s))
             .collect();
         assert_eq!(escapes, vec![(false, false), (true, true)], "{events:?}");
-        assert!(!scene.state.popups.plugin_expanded().contains(&1), "접힌다");
+        assert!(!scene.state.popups.plugin_is_expanded(1), "접힌다");
         assert!(!scene.closed(), "닫지 않는다");
     }
 
@@ -2804,9 +2804,9 @@ mod tests {
     #[test]
     fn enter_expands_a_collapsed_plugin_popup() {
         let mut scene = plugin_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Close, true);
-        assert!(!scene.state.popups.plugin_expanded().contains(&1));
+        assert!(!scene.state.popups.plugin_is_expanded(1));
         scene.pass(vec![shell_key(egui::Key::Enter, Modifiers::NONE)]);
-        assert!(scene.state.popups.plugin_expanded().contains(&1), "펼친다");
+        assert!(scene.state.popups.plugin_is_expanded(1), "펼친다");
     }
 
     /// T-5-9: Given 접힌 plugin 키 주인, When Shift+Enter 를 누르면, Then 펼치지 않는다.
@@ -2815,7 +2815,7 @@ mod tests {
         let mut scene = plugin_scene(tasty_plugin_protocol::popup_decl::PopupEscape::Close, true);
         scene.pass(vec![shell_key(egui::Key::Enter, Modifiers::SHIFT)]);
         scene.pass(Vec::new());
-        assert!(!scene.state.popups.plugin_expanded().contains(&1));
+        assert!(!scene.state.popups.plugin_is_expanded(1));
     }
 
     /// T-5-10: Given 접기 버튼이 egui 포커스인 펼친 plugin 키 주인, When Shift+Enter 를 누르면, Then 접히지 않는다.
@@ -2831,10 +2831,7 @@ mod tests {
         );
         scene.pass(vec![shell_key(egui::Key::Enter, Modifiers::SHIFT)]);
         scene.pass(Vec::new());
-        assert!(
-            scene.state.popups.plugin_expanded().contains(&1),
-            "접히지 않는다"
-        );
+        assert!(scene.state.popups.plugin_is_expanded(1), "접히지 않는다");
     }
 
     #[test]
