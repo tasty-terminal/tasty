@@ -108,18 +108,9 @@ fn switch_and_close(app: &common::TastyInstance, _: u64) {
 fn switch_and_close(app: &common::TastyInstance, window: u64) {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
-    };
     let window = HWND(window as usize as _);
-    let mut pid = 0;
-    // SAFETY: the handles are supplied by the test instance and Windows. pid is a writable local.
-    unsafe {
-        GetWindowThreadProcessId(window, Some(&mut pid));
-        assert_eq!(pid, app.pid());
-        let _activated = SetForegroundWindow(window);
-        assert_eq!(GetForegroundWindow(), window);
-    }
+    super::windows_window::activate(window, app.pid());
+    assert_eq!(super::windows_window::foreground(), window);
     let mut input = Enigo::new(&Settings::default()).unwrap();
     input.key(Key::F6, Direction::Click).unwrap();
     input.key(Key::F7, Direction::Click).unwrap();

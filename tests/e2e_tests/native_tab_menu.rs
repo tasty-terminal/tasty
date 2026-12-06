@@ -108,24 +108,16 @@ fn select_rename(app: &TastyInstance, window: u64, x: i32, y: i32, _: f64) {
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GA_ROOT, GUI_POPUPMENUMODE, GUITHREADINFO, GetAncestor, GetForegroundWindow,
-        GetGUIThreadInfo, GetWindowThreadProcessId, SetCursorPos, SetForegroundWindow,
-        WindowFromPoint,
+        GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
     };
     let window = HWND(window as usize as _);
     let mut point = POINT { x, y };
-    let mut pid = 0;
-    // SAFETY: the HWND and client coordinates are from the isolated app. Verify the hit before clicking.
-    let thread = unsafe {
-        let _old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let thread = GetWindowThreadProcessId(window, Some(&mut pid));
-        assert_eq!(pid, app.pid());
-        let _active = SetForegroundWindow(window);
-        assert!(ClientToScreen(window, &mut point).as_bool());
-        assert_eq!(GetAncestor(WindowFromPoint(point), GA_ROOT), window);
-        SetCursorPos(point.x, point.y).unwrap();
-        thread
-    };
+    // SAFETY: the DPI setting affects only this test's calling thread.
+    let _old = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let thread = super::windows_window::activate(window, app.pid());
+    // SAFETY: point is writable and window is the verified test window.
+    assert!(unsafe { ClientToScreen(window, &mut point) }.as_bool());
+    super::windows_window::aim_at(window, point);
     let mut input = Enigo::new(&Settings::default()).unwrap();
     input.button(Button::Right, Direction::Click).unwrap();
     assert!(tasty_utils::test_wait::holds_by_every(
@@ -136,13 +128,12 @@ fn select_rename(app: &TastyInstance, window: u64, x: i32, y: i32, _: f64) {
                 cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
                 ..Default::default()
             };
-            unsafe {
-                GetGUIThreadInfo(thread, &mut info).is_ok()
-                    && info.flags.contains(GUI_POPUPMENUMODE)
-            }
+            // SAFETY: info is a correctly sized writable buffer for the verified GUI thread.
+            let read = unsafe { GetGUIThreadInfo(thread, &mut info) };
+            read.is_ok() && info.flags.contains(GUI_POPUPMENUMODE)
         }
     ));
-    assert_eq!(unsafe { GetForegroundWindow() }, window);
+    assert_eq!(super::windows_window::foreground(), window);
     input.key(Key::DownArrow, Direction::Click).unwrap();
     input.key(Key::Return, Direction::Click).unwrap();
 }
@@ -169,10 +160,7 @@ fn edit_name(app: &TastyInstance, _: u64) {
 fn edit_name(_: &TastyInstance, window: u64) {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     let window = windows::Win32::Foundation::HWND(window as usize as _);
-    assert_eq!(
-        unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() },
-        window
-    );
+    assert_eq!(super::windows_window::foreground(), window);
     let mut input = Enigo::new(&Settings::default()).unwrap();
     input.key(Key::Control, Direction::Press).unwrap();
     input.key(Key::Unicode('a'), Direction::Click).unwrap();

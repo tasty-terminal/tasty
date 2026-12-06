@@ -24,6 +24,9 @@ mod tab_shortcuts;
 #[cfg(all(windows, feature = "gui", debug_assertions))]
 #[path = "e2e_tests/windows_webview_input.rs"]
 mod windows_webview_input;
+#[cfg(all(windows, feature = "gui", debug_assertions))]
+#[path = "e2e_tests/windows_window.rs"]
+mod windows_window;
 
 use common::{TastyInstance, TestWorkspace};
 use serde_json::json;

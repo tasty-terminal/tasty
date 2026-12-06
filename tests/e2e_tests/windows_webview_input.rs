@@ -1,14 +1,12 @@
 //! Physical input to an isolated WebView2 window on the interactive Windows desktop.
 use super::common::TastyInstance;
+use super::windows_window::{activate, aim_at, foreground};
 use enigo::{Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use serde_json::json;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetDC, GetPixel, ReleaseDC};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetForegroundWindow, GetWindowThreadProcessId, SetCursorPos,
-    SetForegroundWindow, WindowFromPoint,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetWindowThreadProcessId};
 
 #[test]
 #[ignore = "requires an interactive Windows desktop and the HTML plugin"]
@@ -106,13 +104,7 @@ fn run_probe(probe: Probe) {
             .as_u64()
             .unwrap() as usize as _,
     );
-    let mut pid = 0;
-    // SAFETY: the IPC window belongs to the test process. ClientToScreen writes a local point.
-    unsafe {
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        assert_eq!(pid, app.pid());
-        let _activated = SetForegroundWindow(hwnd);
-    }
+    activate(hwnd, app.pid());
     let rect = app.call("debug.surface_rect", json!({"surface_id":sid}));
     let center = |offset: &str, size: &str| {
         let r = &rect["rect"];
@@ -122,6 +114,7 @@ fn run_probe(probe: Probe) {
         x: center("x", "width"),
         y: center("y", "height"),
     };
+    // SAFETY: point is writable and hwnd is the verified test window.
     assert!(unsafe { ClientToScreen(hwnd, &mut point) }.as_bool());
     let wait_color = |wanted: &[u32]| {
         let mut last = 0;
@@ -130,22 +123,23 @@ fn run_probe(probe: Probe) {
                 Instant::now() + Duration::from_secs(12),
                 Duration::from_millis(50),
                 |_| {
-                    // SAFETY: GetDC(None) acquires the screen DC; each acquisition is released on this thread.
-                    unsafe {
-                        let foreground = GetForegroundWindow();
-                        if wanted != [0x008080] && foreground != hwnd {
-                            use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
-                            let mut class = [0u16; 128];
-                            let n = GetClassNameW(foreground, &mut class);
-                            panic!(
-                                "lost foreground to {} while waiting for {wanted:x?}",
-                                String::from_utf16_lossy(&class[..n as usize])
-                            );
-                        }
-                        let dc = GetDC(None);
-                        last = GetPixel(dc, point.x + 8, point.y + 8).0;
-                        ReleaseDC(None, dc);
+                    let active = foreground();
+                    if wanted != [0x008080] && active != hwnd {
+                        use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+                        let mut class = [0u16; 128];
+                        // SAFETY: Windows supplied the handle and the slice bounds the write.
+                        let n = unsafe { GetClassNameW(active, &mut class) };
+                        panic!(
+                            "lost foreground to {} while waiting for {wanted:x?}",
+                            String::from_utf16_lossy(&class[..n as usize])
+                        );
                     }
+                    // SAFETY: None requests a screen DC on this thread.
+                    let dc = unsafe { GetDC(None) };
+                    // SAFETY: dc is the screen DC acquired above.
+                    last = unsafe { GetPixel(dc, point.x + 8, point.y + 8) }.0;
+                    // SAFETY: release the same DC and window on the acquiring thread.
+                    unsafe { ReleaseDC(None, dc) };
                     wanted.contains(&last)
                 }
             ),
@@ -160,11 +154,7 @@ fn run_probe(probe: Probe) {
     };
     expect_color(0x008080); // COLORREF uses 0x00bbggrr.
     let mut keys = Enigo::new(&Settings::default()).unwrap();
-    // SAFETY: the point lies inside our foreground WebView; use the screen coordinates sampled by GDI.
-    unsafe {
-        assert_eq!(GetAncestor(WindowFromPoint(point), GA_ROOT), hwnd);
-        SetCursorPos(point.x, point.y).unwrap();
-    }
+    aim_at(hwnd, point);
     keys.button(Button::Left, Direction::Click).unwrap();
     expect_color(0xff0000);
     if matches!(probe, Probe::DeadKey) {
@@ -193,7 +183,7 @@ fn run_probe(probe: Probe) {
         expect_color(0x00ffff);
         let layout = LayoutChange::for_window(hwnd, None);
         // End is a navigation key in both layouts. After switching back, b must append to p.
-        assert_eq!(unsafe { GetForegroundWindow() }, hwnd);
+        assert_eq!(foreground(), hwnd);
         keys.key(Key::End, Direction::Click).unwrap();
         expect_color(0xffff00);
         assert!(
@@ -201,7 +191,7 @@ fn run_probe(probe: Probe) {
             "the original input language must be restored"
         );
         drop(layout);
-        assert_eq!(unsafe { GetForegroundWindow() }, hwnd);
+        assert_eq!(foreground(), hwnd);
         keys.key(Key::Unicode('b'), Direction::Click).unwrap();
         expect_color(0xc0c0c0);
         return;
@@ -226,11 +216,15 @@ impl LayoutChange {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             GetKeyboardLayout, GetKeyboardLayoutList, HKL,
         };
+        // SAFETY: focused_child checked the HWND and the optional PID output is null.
         let thread = unsafe { GetWindowThreadProcessId(focused_child(window), None) };
+        // SAFETY: thread identifies the focused window's GUI thread.
         let original = unsafe { GetKeyboardLayout(thread) };
+        // SAFETY: a null buffer queries the number of layouts without writing memory.
         let count = unsafe { GetKeyboardLayoutList(None) };
         assert!(count > 0, "an installed input language is required");
         let mut layouts = vec![HKL::default(); count as usize];
+        // SAFETY: the mutable slice bounds the number of handles Windows may write.
         let filled = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) };
         let next = layouts[..filled as usize]
             .iter()
@@ -256,7 +250,9 @@ impl LayoutChange {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             GetKeyboardLayout, GetKeyboardLayoutList,
         };
+        // SAFETY: self.thread identifies the input thread of the isolated window.
         let active = || unsafe { GetKeyboardLayout(self.thread) };
+        // SAFETY: a null buffer queries the number of layouts without writing memory.
         let count = unsafe { GetKeyboardLayoutList(None) };
         let Ok(mut keys) = Enigo::new(&Settings::default()) else {
             return false;
@@ -266,7 +262,7 @@ impl LayoutChange {
             if before == layout {
                 return true;
             }
-            if unsafe { GetForegroundWindow() } != self.window {
+            if foreground() != self.window {
                 return false;
             }
             if keys.key(Key::Meta, Direction::Press).is_err() {
@@ -303,10 +299,10 @@ fn focused_child(window: HWND) -> HWND {
         cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
         ..Default::default()
     };
-    unsafe {
-        GetGUIThreadInfo(0, &mut info).unwrap();
-        assert_eq!(GetAncestor(info.hwndFocus, GA_ROOT), window);
-    }
+    // SAFETY: info is a correctly sized writable buffer for the foreground GUI thread.
+    unsafe { GetGUIThreadInfo(0, &mut info) }.unwrap();
+    // SAFETY: the GUI thread info supplied the focused HWND.
+    assert_eq!(unsafe { GetAncestor(info.hwndFocus, GA_ROOT) }, window);
     info.hwndFocus
 }
 
@@ -321,6 +317,7 @@ impl KoreanInput {
         use windows::Win32::UI::Input::Ime::{
             IMC_SETCONVERSIONMODE, IMC_SETOPENSTATUS, IME_CMODE_NATIVE, ImmGetDefaultIMEWnd,
         };
+        // SAFETY: focused_child verified the window belongs to the isolated app.
         let window = unsafe { ImmGetDefaultIMEWnd(focused_child(host)) };
         assert!(!window.is_invalid());
         // WM_IME_CONTROL queries are IMC_GETCONVERSIONMODE (1) and IMC_GETOPENSTATUS (5).
@@ -351,6 +348,7 @@ impl KoreanInput {
             SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_IME_CONTROL,
         };
         let mut result = 0;
+        // SAFETY: the message carries integer IME controls and a writable result for the duration of this call.
         let reply = unsafe {
             SendMessageTimeoutW(
                 window,
