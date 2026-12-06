@@ -124,10 +124,11 @@ impl GraphSource for DagGraphSource {
                 }
                 Err(error) => {
                     tracing::warn!(target: "tasty::dag", "dag poll failed: {error}");
-                    if matches!(error, crate::runtime::dag_query::ReadError::Retired) {
+                    use crate::runtime::dag_query::ReadError;
+                    if matches!(error, ReadError::Retired | ReadError::Remote(_)) {
                         self.data = None;
                     }
-                    self.error = Some(error.to_string());
+                    self.error = Some(read_error_text(&error));
                 }
             }
         }
@@ -143,6 +144,25 @@ impl GraphSource for DagGraphSource {
         self.query = None;
         self.last_poll = None;
     }
+}
+
+pub(crate) fn read_error_text(error: &crate::runtime::dag_query::ReadError) -> String {
+    use crate::runtime::dag_query::ReadError;
+    use tasty_ipc::graph_hop::Gap;
+    let ReadError::Remote(reason) = error else {
+        return error.to_string();
+    };
+    let key = match reason {
+        Gap::Unsupported => "graph.remote_unsupported_hint_no_host",
+        Gap::Disconnected => "child_graph.gap.disconnected_note",
+        Gap::Timeout => "child_graph.gap.timeout_note",
+        Gap::Limit => "child_graph.gap.limit_note",
+        Gap::Pending => "child_graph.gap.pending_note",
+        Gap::Gone => "child_graph.gap.gone_note",
+        Gap::Refused => "child_graph.gap.refused_note",
+        Gap::Stale | Gap::Malformed => "child_graph.gap.unverified_note",
+    };
+    crate::i18n::t(key).to_owned()
 }
 
 /// DAG 그래프 하나 — 데이터 소스와 공통 그래프 뷰 상태의 쌍. surface와 팝업이 같이 쓴다.

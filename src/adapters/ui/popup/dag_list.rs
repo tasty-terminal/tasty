@@ -95,6 +95,7 @@ pub struct DagListState {
     last_list_poll: Option<Instant>,
     list_query: Option<crate::runtime::dag_query::DagQuery>,
     list_workspaces: Vec<u32>,
+    list_error: Option<String>,
 }
 
 impl DagListState {
@@ -151,6 +152,7 @@ impl DagListState {
             self.last_list_poll = None;
             self.rows.clear();
             self.list_workspaces = workspaces;
+            self.list_error = None;
         }
         let result = self
             .list_query
@@ -165,6 +167,7 @@ impl DagListState {
                     .collect::<Vec<_>>()
             }) {
                 Ok(summaries) => {
+                    self.list_error = None;
                     self.rows = summaries
                         .into_iter()
                         .map(|s| {
@@ -194,8 +197,12 @@ impl DagListState {
                     sort_recent_first(&mut self.rows);
                 }
                 Err(e) => {
-                    if matches!(e, crate::runtime::dag_query::ReadError::Retired) {
+                    use crate::runtime::dag_query::ReadError;
+                    if matches!(e, ReadError::Retired | ReadError::Remote(_)) {
                         self.rows.clear();
+                        self.list_error = Some(
+                            crate::adapters::ui::surface::dag_graph::view::read_error_text(&e),
+                        );
                     }
                     // 일시적인 실패에는 마지막으로 읽은 목록을 유지한다.
                     tracing::warn!(target: "tasty::dag", "dag list poll failed: {e}");
@@ -453,6 +460,10 @@ fn draw_list(
     let mut picked = None;
     ui.allocate_ui(egui::vec2(full.width(), list_h), |ui| {
         if visible.is_empty() {
+            if let Some(error) = &dag.list_error {
+                ui.label(error);
+                return;
+            }
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(full.width(), list_h), egui::Sense::hover());
             draw_empty(ui, theme, rect, total, &dag.query);

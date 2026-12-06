@@ -123,6 +123,54 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
         .filter_map(|n| n["parent"].as_str().map(str::to_owned))
         .collect();
     out.retain(|n| n["kind"] != "remote" || n["id"].as_str().is_some_and(|s| parents.contains(s)));
+    cut_cycles(out, &mut gaps);
     output["gaps"] = json!(gaps);
     (output, pending)
+}
+
+/// Each node has at most one parent. A join with an already completed path is harmless.
+fn cut_cycles(rows: &mut [Value], gaps: &mut Vec<Value>) {
+    let positions: HashMap<_, _> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n["id"].clone(), i))
+        .collect();
+    let mut seen = vec![None; rows.len()];
+    for start in 0..rows.len() {
+        let mut at = start;
+        while seen[at].is_none() {
+            seen[at] = Some(start);
+            let Some(&next) = positions.get(&rows[at]["parent"]) else {
+                break;
+            };
+            if seen[next] == Some(start) {
+                gaps.push(json!({"at":rows[at]["id"],"reason":"cycle","upward":true,"target":rows[next]["id"]}));
+                rows[at]["parent"] = Value::Null;
+                break;
+            }
+            at = next;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cycle_is_cut_once_and_a_joined_branch_keeps_its_parent() {
+        let mut nodes = vec![
+            json!({"id":"a/1","parent":"b/1"}),
+            json!({"id":"b/1","parent":"a/1"}),
+            json!({"id":"a/2","parent":"a/1"}),
+        ];
+        let mut gaps = Vec::new();
+        cut_cycles(&mut nodes, &mut gaps);
+        assert_eq!(
+            gaps,
+            vec![json!({"at":"b/1","reason":"cycle","upward":true,"target":"a/1"})]
+        );
+        assert!(nodes[1]["parent"].is_null());
+        assert_eq!(nodes[2]["parent"], "a/1");
+    }
 }

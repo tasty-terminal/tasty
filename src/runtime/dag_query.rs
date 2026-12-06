@@ -17,6 +17,7 @@ pub(crate) type Snapshot = Vec<WorkspaceSnapshot>;
 #[derive(Debug)]
 pub(crate) enum ReadError {
     Retired,
+    Remote(tasty_ipc::graph_hop::Gap),
     Failed(String),
 }
 impl From<String> for ReadError {
@@ -33,6 +34,7 @@ impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Retired => f.write_str("DAG query target retired"),
+            Self::Remote(reason) => write!(f, "remote DAG unavailable: {reason:?}"),
             Self::Failed(error) => f.write_str(error),
         }
     }
@@ -130,6 +132,7 @@ impl DagSource<'_> {
             receiver,
             mirrors,
             collected: None,
+            remote_error: None,
             local_requested: !remote_only,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(6),
             pending,
@@ -145,6 +148,7 @@ pub(crate) struct DagQuery {
     receiver: mpsc::Receiver<ReadResult>,
     mirrors: Vec<u32>,
     collected: Option<Snapshot>,
+    remote_error: Option<tasty_ipc::graph_hop::Gap>,
     local_requested: bool,
     deadline: std::time::Instant,
     pending: Option<PendingRead>,
@@ -184,25 +188,21 @@ impl DagQuery {
             }
         }
         let snapshots = self.collected.as_mut().expect("received local snapshots");
-        let mut failure = None;
+        use tasty_ipc::graph_hop::Gap;
         self.mirrors
             .retain(|ws| match crate::remote::graph_hop::dags::workspace(*ws) {
                 Some(Ok(snap)) => {
                     snapshots.push(snap);
                     false
                 }
-                Some(Err(tasty_ipc::graph_hop::Gap::Pending))
-                    if std::time::Instant::now() < self.deadline =>
-                {
-                    true
-                }
+                Some(Err(Gap::Pending)) if std::time::Instant::now() < self.deadline => true,
                 status => {
-                    failure = Some(format!(
-                        "remote DAG workspace {ws}: {:?}",
-                        status
-                            .and_then(Result::err)
-                            .unwrap_or(tasty_ipc::graph_hop::Gap::Disconnected)
-                    ));
+                    let reason = match status {
+                        Some(Err(Gap::Pending)) => Gap::Timeout,
+                        Some(Err(reason)) => reason,
+                        _ => Gap::Disconnected,
+                    };
+                    self.remote_error.get_or_insert(reason);
                     false
                 }
             });
@@ -213,9 +213,9 @@ impl DagQuery {
         self.lifetime = None;
         if !self.local_requested
             && snapshots.is_empty()
-            && let Some(error) = failure
+            && let Some(error) = self.remote_error
         {
-            return Some(Err(error.into()));
+            return Some(Err(ReadError::Remote(error)));
         }
         Some(Ok(self.collected.take().expect("completed snapshots")))
     }
