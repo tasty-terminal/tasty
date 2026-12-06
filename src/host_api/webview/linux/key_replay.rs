@@ -158,6 +158,7 @@ pub(super) struct KeyReplay {
     judged: RefCell<JudgedKeys>,
     /// 다시 넣는 호출 안이다. 그 안에서 들어온 키는 판정하지 않는다.
     replaying: Cell<bool>,
+    first_page_key_after_focus: Cell<bool>,
 }
 
 impl Default for KeyReplay {
@@ -166,11 +167,31 @@ impl Default for KeyReplay {
             forwarded: RefCell::new(ForwardedCopies::new(FORWARDED_LIMIT)),
             judged: RefCell::default(),
             replaying: Cell::new(false),
+            first_page_key_after_focus: Cell::new(false),
         }
     }
 }
 
 impl KeyReplay {
+    pub(super) fn focus_given(&self) {
+        self.first_page_key_after_focus.set(true);
+    }
+
+    /// GTK3 WebKit은 문서가 처리하지 않은 키를 돌려보낼 때 위젯의 다음 누름을 부모로 넘기도록 표시한다.
+    /// 표시가 남은 채 팝업에서 포커스가 돌아오면 첫 실제 키가 문서에 들어가지 않을 수 있다.
+    /// 첫 누름은 위젯에 먼저 보내고 처리됐으면 여기서 끝낸다. 위젯이 넘겼을 때만 원래 GTK 전파를 계속한다.
+    pub(super) fn pass_page_press(
+        &self,
+        widget: &impl IsA<gtk::Widget>,
+        event: &gdk::EventKey,
+    ) -> gtk::glib::Propagation {
+        if !self.first_page_key_after_focus.replace(false) || event.time() == 0 {
+            return gtk::glib::Propagation::Proceed;
+        }
+        // 같은 사건이 위젯에 들어갈 때는 앞서 남긴 note_judged 표지로 호스트 판정을 건너뛴다.
+        widget.as_ref().event(event).into()
+    }
+
     /// 이미 판정한 키이면 true다. 다시 넣는 호출 안에서와, 페이지가 처리하지 않아 WebKit이 다시 보낸 경우 모두 해당한다.
     pub(super) fn is_judged(&self, ev: &gdk::EventKey) -> bool {
         self.replaying.get()

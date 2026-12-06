@@ -169,6 +169,10 @@ impl super::PlatformWebView {
             GiveOutcome::Given | GiveOutcome::Refused(GiveRefusal::Raced) if failed => {
                 GiveOutcome::Refused(GiveRefusal::Failed)
             }
+            GiveOutcome::Given => {
+                self.key_replay.focus_given();
+                GiveOutcome::Given
+            }
             other => other,
         }
     }

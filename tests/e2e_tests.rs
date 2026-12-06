@@ -4462,7 +4462,7 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
             "{args:?}"
         );
     };
-    let page_color = |color| {
+    let page_color = |color, phase| {
         let mut center = None;
         let ready = tasty_utils::test_wait::holds_by_every(
             std::time::Instant::now() + Duration::from_secs(12),
@@ -4479,7 +4479,7 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
                 center.is_some()
             },
         );
-        assert!(ready, "page did not show input color {color:#08x}");
+        assert!(ready, "{phase}: page did not show input color {color:#08x}");
         center.unwrap()
     };
     let palette = |open| {
@@ -4496,7 +4496,7 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
             "command palette open={open}"
         );
     };
-    let (x, y) = page_color(0x808000);
+    let (x, y) = page_color(0x808000, "initial page");
     key(&["windowfocus", "--sync", &window.to_string()]);
     x11_pointer(
         &display,
@@ -4504,9 +4504,9 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     )
     .unwrap();
     key(&["key", "p"]);
-    page_color(0x008080);
+    page_color(0x008080, "before opening the palette");
     key(&["key", "BackSpace"]);
-    page_color(0x808000);
+    page_color(0x808000, "after clearing the page input");
 
     app.call("clipboard.set_text", json!({"text":"before popup input"}));
     key(&["key", "--delay", "0", "ctrl+shift+p", "x"]);
@@ -4525,7 +4525,7 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     palette(false);
     key(&["key", "p"]);
     // Only the exact one-character value validates. A leaked x or a lost p stays yellow.
-    page_color(0x008080);
+    page_color(0x008080, "first key after closing the palette");
 }
 
 #[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
