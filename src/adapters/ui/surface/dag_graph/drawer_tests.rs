@@ -169,3 +169,42 @@ fn opening_the_awaiting_session_returns_its_surface_id() {
         "세션 열기는 선택을 바꾸지 않는다"
     );
 }
+
+#[test]
+fn the_drawer_owns_pointer_input_and_bare_escape_even_away_from_the_canvas() {
+    crate::i18n::init("en");
+    let ctx = egui::Context::default();
+    let mut view = view_with_waiter_selected();
+    let (_, labels) = frame(&ctx, &mut view, Vec::new());
+    let drawer = center_of(&labels, "waiter");
+    let inside = egui::pos2(
+        raw(Vec::new()).screen_rect.unwrap().right() - 16.0,
+        drawer.y + 80.0,
+    );
+    frame(&ctx, &mut view, vec![Event::PointerMoved(inside)]);
+    let zoom = view.canvas.zoom;
+    let offset = view.canvas.offset;
+    frame(
+        &ctx,
+        &mut view,
+        vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 80.0),
+            modifiers: Modifiers::CTRL,
+        }],
+    );
+    assert_eq!((view.canvas.zoom, view.canvas.offset), (zoom, offset));
+    frame(
+        &ctx,
+        &mut view,
+        vec![Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert!(view.canvas.selected.is_none());
+    assert_eq!((view.canvas.zoom, view.canvas.offset), (zoom, offset));
+}

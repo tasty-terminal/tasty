@@ -30,26 +30,9 @@ impl<A> GraphFrame<A> {
     }
 }
 
-/// 상세 패널의 배치 위치.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum GraphDrawerDock {
-    /// 캔버스 오른쪽 고정폭 패널 — 캔버스와의 경계는 **왼쪽 세로선**.
-    Side,
-    /// 캔버스 아래 시트 — 경계는 **위쪽 가로선**. 팝오버로 띄울 때도 같다.
-    Sheet,
-}
-
-/// 도킹 자리와 캔버스 사이의 경계선. 도킹을 정한 쪽이 그 자리 rect 로 호출한다.
-pub fn paint_drawer_divider(
-    painter: &egui::Painter,
-    theme: &Theme,
-    dock: egui::Rect,
-    side: GraphDrawerDock,
-) {
-    let ends = match side {
-        GraphDrawerDock::Side => [dock.left_top(), dock.left_bottom()],
-        GraphDrawerDock::Sheet => [dock.left_top(), dock.right_top()],
-    };
+/// 상세 패널의 왼쪽 경계선.
+pub fn paint_drawer_divider(painter: &egui::Painter, theme: &Theme, dock: egui::Rect) {
+    let ends = [dock.left_top(), dock.left_bottom()];
     painter.line_segment(
         ends,
         egui::Stroke::new(
@@ -137,7 +120,9 @@ pub fn graph_with_drawer<C, D>(
             panel.disable();
         }
         let result = drawer(&mut panel, &key);
-        paint_drawer_divider(&painter, theme, slot, GraphDrawerDock::Side);
+        if width < rect.width() {
+            paint_drawer_divider(&painter, theme, slot);
+        }
         result
     });
     GraphDrawerSplit {
@@ -327,6 +312,53 @@ mod tests {
         let mut colors = tasty_themes::mocha_fallback_colors();
         colors.apply_partial(&partial);
         Theme::with_colors(colors, is_light.unwrap_or(true))
+    }
+
+    #[test]
+    fn drawer_preserves_viewport_and_clips_input_at_its_edge() {
+        for mut theme in [tasty_themes::mocha_fallback(), latte()] {
+            theme.reduced_motion = true;
+            for width in [360.0, 479.0, 480.0, 560.0, 980.0] {
+                let ctx = egui::Context::default();
+                let size = egui::vec2(width, 280.0);
+                for selection in [None, Some("a"), Some("b"), None] {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    drop(ctx.run(raw, |ctx| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(ctx, |ui| {
+                                let frame = graph_with_drawer(
+                                    ui,
+                                    &theme,
+                                    selection,
+                                    |ui, key| (ui.clip_rect(), key.to_owned()),
+                                    |ui, layout_width| (ui.clip_rect(), layout_width),
+                                );
+                                assert_eq!(frame.viewport, size);
+                                assert_eq!(frame.canvas.1.value(), width);
+                                if let Some(key) = selection {
+                                    let (covered, shown) = frame.drawer.unwrap();
+                                    assert_eq!(shown, key);
+                                    let expected =
+                                        if width < theme.graph_drawer_cover_below().value() {
+                                            width
+                                        } else {
+                                            theme.graph_drawer_width().value()
+                                        };
+                                    assert_eq!(covered.width(), expected);
+                                    assert_eq!(frame.canvas.0.right(), covered.left());
+                                } else {
+                                    assert!(frame.drawer.is_none());
+                                    assert_eq!(frame.canvas.0.width(), width);
+                                }
+                            });
+                    }));
+                }
+            }
+        }
     }
 
     /// 팝업의 그래프는 surface가 아니므로 포커스를 보이지 않는다. 탭 surface만 바탕 쌍을 읽는다.

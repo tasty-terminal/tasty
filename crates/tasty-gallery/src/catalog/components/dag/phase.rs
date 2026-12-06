@@ -4,7 +4,7 @@
 use tasty_type_appearance::color::HexColor;
 use tasty_type_appearance::theme::Theme;
 
-use super::detail::{Dock, draw_docked};
+use super::detail::draw_docked;
 use super::node::{Lod, NodeVis, node_box, sample};
 use super::{Graph, Kind, Node, Runner, Skip, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -300,7 +300,6 @@ pub fn draw_why(ui: &mut egui::Ui, theme: &Theme) {
                     theme,
                     &single(node),
                     &id,
-                    Dock::Side,
                     egui::vec2(theme.dag_detail_width().value(), h),
                 );
             }

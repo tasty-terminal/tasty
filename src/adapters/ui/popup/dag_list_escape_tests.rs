@@ -103,6 +103,25 @@ fn one_escape_on_the_detail_view_returns_to_the_list() {
     );
 }
 
+#[test]
+fn bare_escape_closes_the_drawer_before_returning_to_the_list() {
+    let (mut state, mut session, ctx) = detail_scene();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
+        if let PopupPayload::DagList(dag) = &mut p.payload {
+            dag.graph.canvas.selected = Some("selected".into());
+        }
+    }
+    let mut input = crate::adapters::ui::popup::window_input_test_support::WindowInput::default();
+    assert!(input.escape(&ctx, &mut state, &read, true));
+    window_frame(&ctx, &mut state, &read, &mut input);
+    assert_eq!(view(&state), Some(DrillDownView::Detail));
+    assert!(state.popups.instances_of(DAG_LIST_POPUP_ID).any(
+        |p| matches!(&p.payload, PopupPayload::DagList(dag) if dag.graph.canvas.selected.is_none())
+    ));
+}
+
 /// 상세 화면을 보는 키 주인 DAG 목록 팝업 장면. 한 번 그린 뒤 상세로 바꾼다.
 fn detail_scene() -> (
     crate::state::MainViewState,
@@ -327,7 +346,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         .next()
         .unwrap()
         .popup_rect();
-    // 좁은 팝업에서는 선택 노드의 상세가 아래에 놓인다. 포인터는 back bar 아래 그래프 왼쪽 위에 둔다.
+    // 포인터는 back bar 아래 그래프 왼쪽 위에 둔다.
     let over_graph = egui::pos2(rect.left() + 40.0, rect.top() + 110.0);
     frame(
         &ctx,

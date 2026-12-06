@@ -10,7 +10,7 @@
 | 뷰 상태 | `graph_view/state.rs` | `GraphView`: 배율, 이동, 선택한 노드 식별자, 자동 맞춤 키, 레이아웃 캐시. 시간과 조회 주기는 모른다 |
 | 캔버스 | `graph_view/canvas.rs` | `draw_graph_canvas`: 점 격자, 직교 간선, 화살촉, 카드 자리, 선택 링, 이동·배율·선택 입력, 호버 툴팁 |
 | 조작 도구 | `graph_view/chrome.rs` | 줌 클러스터, 미니맵, LOD 칩. 버튼은 `GraphChromeAction`을 돌려주고 적용은 호출자가 한다 |
-| 틀과 Drawer | `graph_view/frame.rs` | `GraphFrame`(탭 surface 또는 popup), `split_graph_drawer`(넓으면 우측 패널, 좁으면 하단 시트), `drawer_body`와 상세 행 함수 |
+| 틀과 Drawer | `graph_view/frame.rs` | `GraphFrame`(탭 surface 또는 popup), `graph_with_drawer`(폭 288의 오버레이, 480 미만에서 전체 폭), `drawer_body`와 상세 행 함수 |
 | DAG 카드 | `graph_view/dag_card.rs` | `DagStatus`, 상태 색, `paint_dag_card`. 카드 문구는 `DagCardView`로 받는다 |
 
 카드 내용, 간선 잉크, 흐림 판정은 `GraphPainter`가 정한다. 본체 DAG는 `src/adapters/ui/surface/dag_graph/canvas.rs`의 `DagPainter`, 갤러리는 `catalog/components/dag/canvas.rs`의 `SamplePainter`를 쓴다.
@@ -31,4 +31,4 @@
 
 ## 갤러리
 
-갤러리의 `dag-graph-view` 예제가 공통 뷰의 상태를 보여 준다: 빈 그래프, 작은 그래프, 큰 그래프, 선택과 상세, 좁은 폭의 하단 시트, LOD 세 단계. 다른 DAG 예제도 캔버스·카드·미니맵·줌 클러스터·Drawer 틀은 같은 함수를 쓴다. 본체 바이너리에만 있는 DAG 헤더, 러너 배지, 사이클 배너, 상세 내용, 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다.
+갤러리의 `graph-view-one-component-two-graphs`, `graph-drawer-over-the-canvas`, `graph-drawer-narrow-and-popup-minimum` 예제가 공통 뷰의 상태를 보여 준다: 빈 그래프, 작은 그래프, 큰 그래프, 선택과 상세, 좁은 폭의 전체 상세, LOD 세 단계. 다른 DAG 예제도 캔버스·카드·미니맵·줌 클러스터·Drawer 틀은 같은 함수를 쓴다. 본체 바이너리에만 있는 DAG 헤더, 러너 배지, 사이클 배너, 상세 내용, 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다.

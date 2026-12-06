@@ -639,7 +639,6 @@ fn surface_content(
         && !key.super_held
         && state.dag_graph_views.drawer_open(sid)
         && engine
-            .core
             .find_surface_by_id(sid)
             .is_some_and(|surface| surface.dag().is_some());
     ScopeContent::Egui {

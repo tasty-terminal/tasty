@@ -35,7 +35,7 @@ pub struct GraphChromeLabels<'a> {
 const ZOOM_READOUT_WIDTH: LogicalPx = LogicalPx(46.0);
 /// 이 폭보다 좁으면 줌 숫자를 숨긴다. 대응 디자인 토큰은 없다.
 const NARROW_ZOOM_LABEL: LogicalPx = LogicalPx(400.0);
-/// 상세를 우측 패널로 둘 수 있는 최소 폭. 그 아래는 하단 시트다. 대응 디자인 토큰은 없다.
+/// 헤더의 컨트롤을 다음 줄로 넘기는 폭.
 pub const GRAPH_NARROW_HEADER: LogicalPx = LogicalPx(640.0);
 
 /// 줌 클러스터 전체 크기 — 버튼 4 개 + (판독창) + 1px 구분선.
@@ -59,13 +59,18 @@ pub fn zoom_cluster_rect(theme: &Theme, canvas: egui::Rect) -> egui::Rect {
     )
 }
 
+enum ClusterGlyph {
+    Text(&'static str),
+    Icon(tasty_icons::Icon),
+}
+
 /// 클러스터 셀 하나. 눌렸으면 `true`.
 fn cluster_cell(
     ui: &mut egui::Ui,
     theme: &Theme,
     rect: egui::Rect,
     salt: &'static str,
-    icon: tasty_icons::Icon,
+    glyph: ClusterGlyph,
     enabled: bool,
     tooltip: &str,
 ) -> bool {
@@ -87,10 +92,21 @@ fn cluster_cell(
         theme.text_disabled()
     };
     let side = theme.icon_glyph_size_sm.value();
-    icon.image(side, color.to_egui()).paint_at(
-        ui,
-        egui::Rect::from_center_size(rect.center(), egui::vec2(side, side)),
-    );
+    match glyph {
+        ClusterGlyph::Icon(icon) => icon.image(side, color.to_egui()).paint_at(
+            ui,
+            egui::Rect::from_center_size(rect.center(), egui::vec2(side, side)),
+        ),
+        ClusterGlyph::Text(text) => {
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                text,
+                egui::FontId::proportional(theme.font_size_body.value()),
+                color.to_egui(),
+            );
+        }
+    }
     enabled && resp.on_hover_text(tooltip).clicked()
 }
 
@@ -134,7 +150,7 @@ pub fn draw_zoom_cluster(
         theme,
         minus,
         "out",
-        tasty_icons::MINUS,
+        ClusterGlyph::Text("−"),
         view.zoom > ZOOM_MIN,
         labels.zoom_out,
     ) {
@@ -156,7 +172,7 @@ pub fn draw_zoom_cluster(
         theme,
         plus,
         "in",
-        tasty_icons::PLUS,
+        ClusterGlyph::Text("+"),
         view.zoom < ZOOM_MAX,
         labels.zoom_in,
     ) {
@@ -171,13 +187,13 @@ pub fn draw_zoom_cluster(
         theme,
         cell(side),
         "fit",
-        tasty_icons::MOVE,
+        ClusterGlyph::Icon(tasty_icons::MOVE),
         true,
         labels.fit,
     ) {
         action = Some(GraphChromeAction::Fit);
     }
-    let dir_icon = tasty_icons::SWAP;
+    let dir_icon = ClusterGlyph::Icon(tasty_icons::SWAP);
     if cluster_cell(
         ui,
         theme,

@@ -27,8 +27,8 @@ pub use dag_card::{
     paint_dag_card,
 };
 pub use frame::{
-    GraphDrawerDock, GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_mono_row,
-    drawer_row, drawer_section, drawer_text_block, graph_with_drawer, paint_drawer_divider,
+    GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_mono_row, drawer_row,
+    drawer_section, drawer_text_block, graph_with_drawer, paint_drawer_divider,
 };
 pub use model::{
     EdgeLink, GraphData, GraphEdgeData, GraphNodeData, GraphNodeKind, machine_scoped_id,

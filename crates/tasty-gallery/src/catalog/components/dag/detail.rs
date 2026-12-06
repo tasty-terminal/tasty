@@ -11,7 +11,6 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
 
 /// 상세가 붙는 자리 — 본체와 같은 공통 그래프 뷰의 도킹 위치.
-pub use tasty_ui_widgets::GraphDrawerDock as Dock;
 
 fn caption(theme: &Theme) -> f32 {
     theme.font_size_caption.value()
@@ -322,7 +321,6 @@ pub fn draw_docked(
     theme: &Theme,
     graph: &Graph,
     id: &str,
-    dock: Dock,
     size: egui::Vec2,
 ) -> Option<String> {
     // 바탕·여백·스크롤 틀과 경계선은 본체 상세와 같은 공통 Drawer 틀이다. 내용만 표본이 채운다.
@@ -345,7 +343,7 @@ pub fn draw_docked(
     let jump =
         tasty_ui_widgets::drawer_body(&mut child, theme, |ui| draw_body(ui, theme, graph, id))
             .flatten();
-    tasty_ui_widgets::paint_drawer_divider(ui.painter(), theme, rect, dock);
+    tasty_ui_widgets::paint_drawer_divider(ui.painter(), theme, rect);
     jump
 }
 
@@ -362,7 +360,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     theme,
                     &graph,
                     id,
-                    Dock::Side,
                     egui::vec2(theme.dag_detail_width().value(), h),
                 );
             }
@@ -373,7 +370,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("panel", "288 wide · 12 padding"),
-            ("sheet", "220 tall (narrow)"),
+            ("narrow", "full canvas width below 480"),
             ("error tail", "max 160, scrolls, copy button"),
             ("output tail", "max 112, scrolls"),
             ("deps", "22px rows, click to jump"),

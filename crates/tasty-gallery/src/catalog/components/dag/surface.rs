@@ -361,7 +361,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "{done} / {total} done (spaces kept) + the list row skip suffix · font-label caption",
             ),
             ("canvas", "all remaining space"),
-            ("detail", "288 side → 220 sheet"),
+            ("detail", "288 wide · full canvas below 480"),
             ("narrow floor", "320px, nothing clipped"),
             ("DAG switch", "instant swap + auto-fit"),
         ],
@@ -373,7 +373,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "header count",
                 theme.dag_header_count_fg().to_egui(),
             ),
-            TokenChip::without_color("dag-detail-sheet-height", "220 sheet"),
+            TokenChip::without_color("graph-drawer-cover-below", "full width below 480"),
         ],
     );
     spec::note(
@@ -387,7 +387,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "Both variants open with a task already selected so the two docking modes are visible side \
-         by side: 288px side panel on the wide surface, 220px bottom sheet on the 320px one. \
+         by side: 288px overlay on the wide surface, full-width detail on the 320px one. \
          The host opens with no selection and no detail.",
     );
 }

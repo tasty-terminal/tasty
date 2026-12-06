@@ -1496,7 +1496,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 
 | 디자인 jsx 컴포넌트 | tasty 함수 | 갤러리 항목 |
 |---|---|---|
-| `DagCanvas` | 공통 `tasty_ui_widgets::draw_graph_canvas` + `canvas::DagPainter` | `dag/canvas.rs::paint` → 같은 `draw_graph_canvas` + `SamplePainter` (`dag-canvas` spec). 상태별 모습은 `dag-graph-view` spec |
+| `DagCanvas` | 공통 `tasty_ui_widgets::draw_graph_canvas` + `canvas::DagPainter` | `dag/canvas.rs::paint` → 같은 `draw_graph_canvas` + `SamplePainter` (`dag-canvas` spec). 상태별 모습은 `graph-view-one-component-two-graphs` spec |
 | `dagLayout()` | `tasty_dag_layout::layout_dag` | 동 crate 직접 호출 (미러 아님 — 아래) |
 | `elbow()` | 공통 `graph_orthogonalize` + `graph_round_corners` | `dag/edges.rs::specimen` → 같은 함수 |
 | `DagNode` | `node::paint_node` → 공통 `paint_dag_card` | `dag/node.rs::paint_card` → 같은 `paint_dag_card` (`dag-node`/`dag-kinds`/`dag-lod` spec) |
@@ -1512,7 +1512,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | `CycleBanner` | `chrome::draw_cycle_banner` | `dag/chrome.rs::paint_cycle_banner` (`dag-states` spec) |
 | LOD 힌트 칩 | 공통 `graph_paint_lod_chip` (캔버스 안) | 같은 함수 (공통 캔버스 안) |
 | `DagEmpty` | surface `chrome::draw_empty`, 목록 popup `popup/dag_list.rs::draw_empty` → 공용 `tasty_ui_widgets::paint_dag_empty` | `dag/chrome.rs::paint_empty` → 같은 `paint_dag_empty` (`dag-states` spec — surface는 포커스·비포커스 바탕 두 장, 사라진 DAG 한 장, popup·search·filter 변형은 `bg-panel` 위 세 장. 글리프는 모두 `glyph-dim`. 모두 본체 문구 키) |
-| `DagDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `split_graph_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `dag/detail.rs::draw_body` (`dag-detail` spec) |
+| `DagDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `dag/detail.rs::draw_body` (`dag-detail` spec) |
 | `DagSurface` | `render::draw_dag_graph` + `DagChrome::Surface` (헤더는 `chrome::draw_header`) | `dag/surface.rs::paint` (`dag-surface` spec). `focused`를 넘기면 캔버스가 `surface_bed`를 쓰고, 워크스페이스 팝업은 `dag-canvas-bg`를 유지한다 |
 | `DagWindow` 디테일 back bar actions | `chrome::draw_detail_backbar_actions` (줌 클러스터 + 러너 배지) | `dag/window.rs::detail_view` (`dag-window-detail` spec) |
 | `dagRowItems` (DAG 목록 행) | `popup::dag_list::draw_row_trailing` | `dag/rows.rs::trailing` (`dag-rows` spec) |

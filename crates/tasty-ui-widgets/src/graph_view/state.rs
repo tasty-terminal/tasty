@@ -316,3 +316,24 @@ mod tests {
         assert!(v.take_fit("d:b", td, vp + egui::vec2(200.0, 0.0)));
     }
 }
+
+#[cfg(test)]
+mod reveal_tests {
+    use super::*;
+
+    #[test]
+    fn opening_a_drawer_pans_only_the_occluded_distance_once() {
+        let layout = layout_dag(&["node".to_owned()], &[], &LayoutConfig::default());
+        let mut view = GraphView::default();
+        view.selected = Some("node".into());
+        view.zoom = 0.8;
+        view.offset = egui::vec2(400.0, 15.0);
+        let right = view.offset.x + (layout.nodes[0].x.value() + 168.0) * view.zoom;
+        view.reveal(&layout, 168.0, Some(right - 48.0));
+        assert_eq!(view.offset, egui::vec2(352.0, 15.0));
+        view.offset.x += 20.0;
+        view.reveal(&layout, 168.0, Some(right - 48.0));
+        assert_eq!(view.offset.x, 372.0);
+        assert_eq!(view.zoom, 0.8);
+    }
+}
