@@ -152,7 +152,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 74);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 75);
 }
 
 #[test]
@@ -650,8 +650,6 @@ fn quick_switch_fields_not_in_general_bindings() {
             "{id} 는 콤보가 아닌 raw 키이므로 GENERAL_BINDING_FIELDS 에 없어야 함"
         );
     }
-    // count 는 여전히 전체 개수와 같다.
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 74);
 }
 
 /// 네 프리셋의 카테고리 다음·이전 기본값을 확인한다.
