@@ -6,7 +6,7 @@ use tasty_terminal::{ResourceGeneration, WriteAck};
 /// The command and its admission grant follow the original request only. Neither is journaled.
 pub(crate) struct ChildInput {
     pub(crate) body: String,
-    pub(crate) holder: Option<crate::core::attach::WorkspaceInputGrant>,
+    pub(crate) holder: Option<Box<crate::core::attach::WorkspaceInputGrant>>,
 }
 
 pub(crate) const MAX_PENDING: usize = 64;

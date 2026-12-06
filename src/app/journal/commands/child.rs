@@ -187,7 +187,7 @@ pub(super) fn resolve_spawn(
     result.activate = false;
     result.one_shot_input = command.map(|body| crate::runtime::pending_submit::ChildInput {
         body: crate::app::terminal_input::tell_payload(&body),
-        holder,
+        holder: holder.map(Box::new),
     });
     *pending = Some(Spawn {
         request: result,

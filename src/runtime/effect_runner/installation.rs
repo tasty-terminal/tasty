@@ -95,7 +95,7 @@ pub(crate) struct Installed {
     input: Option<PendingSubmit>,
     child_receipt: Option<crate::runtime::child_terminal::Ticket>,
     pending_body: Option<(String, bool)>,
-    input_grant: Option<crate::core::attach::WorkspaceInputGrant>,
+    input_grant: Option<Box<crate::core::attach::WorkspaceInputGrant>>,
 }
 
 impl Installed {
@@ -678,5 +678,69 @@ impl Installation {
             "surface metadata installation",
             None,
         );
+    }
+}
+
+#[cfg(test)]
+mod child_input_tests {
+    use super::*;
+
+    #[test]
+    fn revoking_the_remote_grant_after_the_body_discards_the_enter() {
+        let mut session = crate::state::tests::test_state().1;
+        let mut engine = session.borrow_mut();
+        let ws = engine.workspace_at(0).unwrap();
+        let sid = ws.all_surface_ids()[0];
+        let workspace = ws.id;
+        let (sender, received) = std::sync::mpsc::channel();
+        engine
+            .runtime
+            .terminals
+            .get_mut(sid)
+            .unwrap()
+            .set_input_sink(sender);
+        engine
+            .live
+            .occupancy
+            .acquire_workspace(workspace, &[sid], &[sid], 1)
+            .unwrap();
+        let holder = engine
+            .live
+            .occupancy
+            .child_input_grant(workspace, 1)
+            .unwrap();
+        let mut installed = Installed {
+            lease: EffectLease {
+                operation: tasty_core::OperationId("test".into()),
+                effect_id: "test".into(),
+                stream: "test".into(),
+                runtime_epoch: 1,
+                resource_generation: 1,
+                attempt: 1,
+            },
+            #[cfg(feature = "gui")]
+            previous_resource: None,
+            surface_id: sid,
+            installed_generation: engine.runtime.terminals.generation(sid),
+            retirement: None,
+            remote_retirements: vec![],
+            input: None,
+            child_receipt: None,
+            pending_body: Some(("body".into(), true)),
+            input_grant: Some(Box::new(holder)),
+        };
+        installed.poll_input(&mut engine).unwrap();
+        assert_eq!(received.try_recv().unwrap(), b"body");
+        assert!(installed.input.is_some());
+        engine.live.occupancy.release_all_for_client(1);
+        engine
+            .live
+            .occupancy
+            .acquire_workspace(workspace, &[sid], &[sid], 1)
+            .unwrap();
+        assert!(installed.poll_input(&mut engine).is_err());
+        assert!(!installed.waiting_input());
+        installed.poll_input(&mut engine).unwrap();
+        assert!(received.try_recv().is_err());
     }
 }
