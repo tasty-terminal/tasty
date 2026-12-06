@@ -150,8 +150,8 @@ impl Installed {
                 Some(Ok(_)) => {}
             }
         }
-        let permits = |surface| {
-            self.input_grant.as_ref().map_or_else(
+        let mut permits = |surface| {
+            self.input_grant.as_mut().map_or_else(
                 || !engine.live.occupancy.is_hard_occupied(surface),
                 |grant| grant.allows(&engine.live.occupancy, surface),
             )
