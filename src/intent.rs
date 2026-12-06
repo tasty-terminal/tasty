@@ -102,6 +102,8 @@ pub enum Intent {
     },
     #[cfg(feature = "gui")]
     RemoteBrowser(crate::app::remote_browser::BrowserRequest),
+    #[cfg(feature = "gui")]
+    ReconnectGraphBase(crate::app::attach_client::graph_reconnect::GraphReconnect),
     /// mirror 크기 동기화 실패 배너의 버튼. App이 그 mirror 세션에 적용한다.
     #[cfg(feature = "gui")]
     AttachSizeSync(AttachSizeSyncAction),

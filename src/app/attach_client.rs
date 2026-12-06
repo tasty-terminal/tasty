@@ -10,6 +10,7 @@ mod documents;
 mod forward;
 mod git_query;
 mod graph_hop;
+pub(crate) mod graph_reconnect;
 mod home_probe;
 mod html;
 pub(crate) mod into_gui;

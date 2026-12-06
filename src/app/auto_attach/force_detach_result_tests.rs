@@ -296,6 +296,7 @@ pub(super) fn first_connect_target(app: &App, explicit: bool) -> PendingMirrorIn
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
         resolve_attempt: None,
+        graph_surface: None,
         endpoint_port: None,
     }
 }

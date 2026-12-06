@@ -47,6 +47,7 @@ fn target() -> PendingMirrorInstall {
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
         resolve_attempt: None,
+        graph_surface: None,
         endpoint_port: None,
     }
 }
@@ -119,6 +120,7 @@ fn a_self_attach_failure_is_recorded_as_a_refusal_over_ssh() {
     let event_loop = event_loop();
     let mut app = app_on(&event_loop);
     let target = PendingMirrorInstall {
+        graph_surface: None,
         endpoint_port: Some(tasty_remote::transport::SSH_ENDPOINT_PORT),
         ..target()
     };

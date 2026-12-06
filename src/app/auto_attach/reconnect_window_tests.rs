@@ -90,6 +90,7 @@ fn first_connect_target(
         profile: Some("rv".to_string()),
         remote_workspace: Some(3),
         resolve_attempt: None,
+        graph_surface: None,
         endpoint_port: None,
     }
 }

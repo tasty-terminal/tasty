@@ -49,6 +49,8 @@ pub(crate) struct PendingMirrorInstall {
     /// 포트, SSH 경로면 [`tasty_remote::transport::SSH_ENDPOINT_PORT`]다. handshake 자기 거절 기록의
     /// `port`·`via_ssh`를 실제로 간 경로로 남긴다. 큐에 넣기 전에는 None이다.
     pub endpoint_port: Option<u16>,
+    /// A new mirror for a graph retry must contain this terminal before installation.
+    pub graph_surface: Option<u32>,
 }
 
 impl PendingMirrorInstall {
@@ -187,6 +189,7 @@ impl App {
             explicit: false,
             manual: None,
             resolve_attempt: None,
+            graph_surface: None,
             endpoint_port: None,
         })
     }
@@ -421,6 +424,19 @@ impl App {
                 continue;
             };
             self.state.mirror_attempts.finish_connection(ticket);
+            if let Some(expected) = target.graph_surface
+                && !prepared.surfaces.iter().any(|s| {
+                    s["role"] == "terminal" && s["remote_id"].as_u64() == Some(u64::from(expected))
+                })
+            {
+                prepared.transport.close_locally();
+                target.finish_run(
+                    crate::request_runs::RunState::Failed,
+                    "graph base unavailable",
+                    serde_json::json!({"graph_surface_gone": true}),
+                );
+                continue;
+            }
             let installed = if let Some((workspace, epoch)) = &target.reconnect {
                 let index = self.remote.sessions.iter().position(|session| {
                     session.state.local_workspace == *workspace
@@ -511,7 +527,18 @@ impl App {
             target.remote_workspace,
             target.profile.as_deref(),
         );
-        target.fail_run(format!("the mirror could not be installed: {shown}"));
+        if target.graph_surface.is_some() {
+            let held =
+                crate::app::auto_attach::failure_notice(&anyhow::anyhow!(error.clone()), origin)
+                    == Some(tasty_remote::refusal::RowNoticeKind::Occupied);
+            target.finish_run(
+                crate::request_runs::RunState::Failed,
+                shown.clone(),
+                serde_json::json!({"graph_held":held}),
+            );
+        } else {
+            target.fail_run(format!("the mirror could not be installed: {shown}"));
+        }
         if target.user {
             self.toast_attach_failure(target, &shown);
         }

@@ -217,6 +217,7 @@ fn route_non_domain(
         Intent::CommitDivider(_)
         | Intent::MouseCaptureHint { .. }
         | Intent::RemoteBrowser(_)
+        | Intent::ReconnectGraphBase(_)
         | Intent::AttachSizeSync(_)
         | Intent::DisconnectMirror { .. }
         | Intent::SavedRow { .. }

@@ -54,6 +54,9 @@ impl App {
         source: DispatchSource,
         mut dispatched: DispatchedIntent,
     ) -> anyhow::Result<()> {
+        if let Intent::ReconnectGraphBase(request) = &dispatched.body {
+            return self.reconnect_graph_base(source.engine(), request);
+        }
         if let Intent::RemoteBrowser(request) = &dispatched.body {
             return self
                 .remote_browser_request(source.engine(), request.clone())

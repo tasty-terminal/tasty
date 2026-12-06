@@ -27,6 +27,7 @@ fn mirror(
         profile: None,
         remote_workspace: None,
         resolve_attempt: None,
+        graph_surface: None,
         endpoint_port: None,
     }
 }

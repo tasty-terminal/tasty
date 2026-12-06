@@ -11,7 +11,8 @@ pub(super) struct Reconnect {
     remembered: Option<BaseIdentity>,
     tried: bool,
     restarted: bool,
-    pub request: Option<u32>,
+    run: Option<u64>,
+    pub request: Option<crate::intent::Intent>,
 }
 impl Reconnect {
     pub fn clear(&mut self) {
@@ -47,6 +48,7 @@ impl Reconnect {
             let restarted = old.instance != next.instance;
             self.restarted |= restarted;
             self.tried = false;
+            self.run = None;
             self.remembered = Some(next);
             return (Some(id), restarted);
         }
@@ -90,22 +92,34 @@ impl Reconnect {
                 })
                 .map(|ws| ws.id)
         });
-        let Some(row) = row else {
+        if row.is_none() && old.profile.is_none() {
             ui.label(t("child_graph.reconnect_unavailable"));
             return;
-        };
-        let view = engine.remote_row_view(row);
-        let state = engine.remote_row_state(row);
+        }
+        let result = self
+            .run
+            .and_then(|id| crate::request_runs::lookup(id, None));
+        let pending = result.as_ref().is_some_and(|r| r["done"] == false);
+        let state = row
+            .map(|r| engine.remote_row_state(r))
+            .unwrap_or(tasty_ui_widgets::RemoteRowState::Disconnected);
         if self.tried
+            && !pending
             && !matches!(
                 state,
                 tasty_ui_widgets::RemoteRowState::Connecting
                     | tasty_ui_widgets::RemoteRowState::Reconnecting
             )
         {
-            let why = if view.held {
+            let why = if row.is_some_and(|r| engine.remote_row_view(r).held)
+                || result.as_ref().is_some_and(|r| r["graph_held"] == true)
+            {
                 "held"
-            } else if state == tasty_ui_widgets::RemoteRowState::Connected {
+            } else if state == tasty_ui_widgets::RemoteRowState::Connected
+                || result
+                    .as_ref()
+                    .is_some_and(|r| r["graph_surface_gone"] == true)
+            {
                 "surface_gone"
             } else {
                 "unreachable"
@@ -119,11 +133,12 @@ impl Reconnect {
                 ui.label(t(&format!("child_graph.reconnect_failed.{why}_no_host")));
             }
         }
-        let trying = matches!(
-            state,
-            tasty_ui_widgets::RemoteRowState::Connecting
-                | tasty_ui_widgets::RemoteRowState::Reconnecting
-        );
+        let trying = pending
+            || matches!(
+                state,
+                tasty_ui_widgets::RemoteRowState::Connecting
+                    | tasty_ui_widgets::RemoteRowState::Reconnecting
+            );
         if ui
             .add_enabled(
                 !trying,
@@ -136,7 +151,34 @@ impl Reconnect {
             .clicked()
         {
             self.tried = true;
-            self.request = Some(row);
+            self.request = if let Some(workspace_id) = row {
+                Some(crate::intent::Intent::SavedRow {
+                    workspace_id,
+                    action: crate::intent::SavedRowAction::Connect,
+                })
+            } else {
+                old.profile.as_ref().map(|profile| {
+                    let run = crate::request_runs::begin(
+                        "child_graph.reconnect",
+                        None,
+                        serde_json::Value::Null,
+                    );
+                    self.run = Some(run);
+                    crate::intent::Intent::ReconnectGraphBase(
+                        crate::app::attach_client::graph_reconnect::GraphReconnect {
+                            binding: crate::model::RemoteBinding {
+                                profile: profile.clone(),
+                                remote_workspace: old.workspace,
+                            },
+                            surface: old.surface,
+                            run: crate::request_runs::RunGuard::new(
+                                run,
+                                "the graph retry was cancelled",
+                            ),
+                        },
+                    )
+                })
+            };
         }
     }
 }

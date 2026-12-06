@@ -379,14 +379,8 @@ pub fn draw_egui_panels(
                     opened = view.draw(ui, engine, true, &state.child_graph_catalog);
                 });
                 let next = (view.base, view.full_tree);
-                if let Some(workspace_id) = view.take_reconnect() {
-                    state.dispatch_intent(
-                        crate::intent::Intent::SavedRow {
-                            workspace_id,
-                            action: crate::intent::SavedRowAction::Connect,
-                        }
-                        .from_user_menu("child_graph"),
-                    );
+                if let Some(action) = view.take_reconnect() {
+                    state.dispatch_intent(action.from_user_menu("child_graph"));
                 }
                 if previous != next
                     && let Some(target) =

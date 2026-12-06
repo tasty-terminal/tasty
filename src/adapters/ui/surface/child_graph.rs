@@ -62,7 +62,7 @@ impl ChildView {
             visible_until: None,
         }
     }
-    pub(crate) fn take_reconnect(&mut self) -> Option<u32> {
+    pub(crate) fn take_reconnect(&mut self) -> Option<crate::intent::Intent> {
         self.reconnect.request.take()
     }
     pub fn takes_escape(&self) -> bool {
