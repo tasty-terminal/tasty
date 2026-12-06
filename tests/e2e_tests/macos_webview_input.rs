@@ -14,7 +14,7 @@ fn until(mut condition: impl FnMut() -> bool) {
     ));
 }
 
-struct Input {
+pub(super) struct Input {
     helper: PathBuf,
     dir: tempfile::TempDir,
     pid: u32,
@@ -22,6 +22,26 @@ struct Input {
 }
 
 impl Input {
+    pub(super) fn for_app(app: &TastyInstance) -> Self {
+        let helper = std::env::var_os("TASTY_INPUT_HELPER_APP").expect("TASTY_INPUT_HELPER_APP");
+        let mut input = Input {
+            helper: helper.into(),
+            dir: tempfile::tempdir().unwrap(),
+            pid: app.pid(),
+            original_source: None,
+        };
+        let result = input
+            .send(&format!(
+                "activate {}\nrequire_front {}",
+                app.pid(),
+                app.pid()
+            ))
+            .unwrap();
+        input.original_source = Some(result["source_before"].as_str().unwrap().to_owned());
+        input.send("switch_source com.apple.keylayout.ABC").unwrap();
+        input
+    }
+
     fn send(&self, commands: &str) -> anyhow::Result<Value> {
         let script = self.dir.path().join("keys");
         let reply = self.dir.path().join("reply.json");
@@ -42,7 +62,7 @@ impl Input {
         anyhow::ensure!(result["exit_code"] == 0, "{result}");
         Ok(result)
     }
-    fn keys(&self, commands: &str) {
+    pub(super) fn keys(&self, commands: &str) {
         self.send(&format!(
             "require_front {}\n{commands}\nsleep 200\n",
             self.pid
@@ -109,23 +129,8 @@ fn page_color(app: &TastyInstance, sid: u64, base: &Path) -> String {
 #[test]
 #[ignore = "requires macOS GUI, the HTML plugin and the authorized TastyInputHelper"]
 fn webview_palette_receives_the_next_native_key() {
-    let helper = std::env::var_os("TASTY_INPUT_HELPER_APP").expect("TASTY_INPUT_HELPER_APP");
     let app = TastyInstance::spawn();
-    let mut input = Input {
-        helper: helper.into(),
-        dir: tempfile::tempdir().unwrap(),
-        pid: app.pid(),
-        original_source: None,
-    };
-    let result = input
-        .send(&format!(
-            "activate {}\nrequire_front {}",
-            app.pid(),
-            app.pid()
-        ))
-        .unwrap();
-    input.original_source = Some(result["source_before"].as_str().unwrap().to_owned());
-    input.send("switch_source com.apple.keylayout.ABC").unwrap();
+    let input = Input::for_app(&app);
     let page = app.tasty_home().join("popup.html");
     std::fs::write(
         &page,

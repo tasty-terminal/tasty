@@ -9,6 +9,9 @@ mod macos_webview_input;
 #[cfg(all(feature = "gui", debug_assertions))]
 #[path = "e2e_tests/popup_workspace.rs"]
 mod popup_workspace;
+#[cfg(all(feature = "gui", debug_assertions))]
+#[path = "e2e_tests/tab_shortcuts.rs"]
+mod tab_shortcuts;
 
 use common::{TastyInstance, TestWorkspace};
 use serde_json::json;
