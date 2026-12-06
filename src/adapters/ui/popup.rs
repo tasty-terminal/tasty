@@ -1,6 +1,7 @@
 pub(crate) mod approval;
 mod arrange;
 pub(crate) mod body_keys;
+pub(crate) mod child_graph;
 mod child_popup_ids;
 mod close_ticket;
 pub(crate) mod command_palette;

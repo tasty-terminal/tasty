@@ -355,6 +355,26 @@ pub fn draw_egui_panels(
                 if let Some(show) = view.hidden.take_change() {
                     pending_explorer_hidden.push((ex_panel.id, show));
                 }
+            } else if let Some(panel) = surface.child_graph() {
+                let view = state.child_graph_views.entry(panel.id).or_insert_with(|| {
+                    super::surface::child_graph::ChildView::new(
+                        panel.base,
+                        panel.full_tree.unwrap_or(false),
+                    )
+                });
+                let mut opened = None;
+                draw_panel_frame_no_margin(ctx, &body_area("child_graph_panel"), info, |ui| {
+                    if body_takes_keys
+                        && view.takes_escape()
+                        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                    {
+                        view.back();
+                    }
+                    opened = view.draw(ui, engine, true);
+                });
+                if let Some(sid) = opened {
+                    state.reveal_surface(engine, sid);
+                }
             } else if let Some(dag) = surface.dag() {
                 let view = dag_views.get_or_init(dag.id);
                 let mut dag_id = dag.dag_id.clone();

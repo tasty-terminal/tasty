@@ -88,6 +88,7 @@ pub use layout::tab::{SurfaceTitle, Tab};
 pub use layout::workspace::*;
 pub use layout::workspace_category::*;
 pub use surface::attach_mesh_surface::AttachMeshSurface;
+pub use surface::child_graph_surface::ChildGraphSurface;
 pub use surface::dag_graph_surface::*;
 pub use surface::empty_surface::*;
 pub use surface::explorer_panel::*;

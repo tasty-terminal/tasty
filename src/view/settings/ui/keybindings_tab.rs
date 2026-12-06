@@ -87,6 +87,7 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
     // General
     ("toggle_settings", KeybindingsSubTab::General, None),
     ("toggle_notifications", KeybindingsSubTab::General, None),
+    ("toggle_child_graph", KeybindingsSubTab::General, None),
     ("toggle_dag_list", KeybindingsSubTab::General, None),
     ("open_port_scanner", KeybindingsSubTab::General, None),
     ("open_remote_tool", KeybindingsSubTab::General, None),

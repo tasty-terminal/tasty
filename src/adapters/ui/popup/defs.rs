@@ -463,6 +463,36 @@ pub fn all_defs() -> &'static [PopupDef] {
             },
             // 소속 워크스페이스는 여는 시점의 WithScope에서 지정한다.
             PopupDef {
+                id: super::child_graph::ID,
+                keymap: None,
+                decl: PopupDecl {
+                    // 그래프 pan 드래그가 창 밖에서 끝나는 일이 흔하다 — 바깥 클릭으로
+                    // 닫으면 보던 그래프가 사라진다.
+                    outside_click: PopupOutsideClick::Unfocus,
+                    sticky_focus: false,
+                    chrome: PopupChrome::TitleBar,
+                    drag_handle: PopupDragHandle::TitleBar,
+                    resizable: true,
+                    min_size: Some(popup_size(egui::vec2(360.0, 280.0))),
+                    // 시안 바탕이 bg-panel 이다. surface-raised 위에서는 검색 칸의 input-bg·input-border 가 바탕과 같아진다.
+                    shell: PopupShell::Panel,
+                    // 검색 입력칸이 글자를 편집한다.
+                    keyboard: PopupKeyboard::Text,
+                    // sizer가 배율을 적용한 토큰으로 크기를 계산한다.
+                    ..host_decl(popup_size(egui::vec2(560.0, 460.0)))
+                },
+                title_key: "child_graph.title",
+                fullscreen_stage: None,
+                title_fn: None,
+                sizer: Some(|_,_,_| { let th=crate::theme::theme(); egui::vec2(th.graph_child_popup_width().value(),th.graph_child_popup_height().value()) }),
+                drag_region: None,
+                on_open: None,
+                draw_fn: super::child_graph::draw,
+                #[cfg(debug_assertions)]
+                debug_payload: None,
+                on_close: None,
+            },
+            PopupDef {
                 id: super::dag_list::DAG_LIST_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {

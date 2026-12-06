@@ -36,6 +36,10 @@ impl KeybindingSettings {
             "settings.keybindings.toggle_notifications_label",
         ),
         (
+            "toggle_child_graph",
+            "settings.keybindings.toggle_child_graph_label",
+        ),
+        (
             "toggle_dag_list",
             "settings.keybindings.toggle_dag_list_label",
         ),
@@ -360,6 +364,7 @@ impl KeybindingSettings {
             "split_surface_horizontal" => self.split_surface_horizontal.as_slice(),
             "toggle_settings" => self.toggle_settings.as_slice(),
             "toggle_notifications" => self.toggle_notifications.as_slice(),
+            "toggle_child_graph" => self.toggle_child_graph.as_slice(),
             "toggle_dag_list" => self.toggle_dag_list.as_slice(),
             "open_port_scanner" => self.open_port_scanner.as_slice(),
             "open_remote_tool" => self.open_remote_tool.as_slice(),
@@ -462,6 +467,7 @@ impl KeybindingSettings {
             "split_surface_horizontal" => &mut self.split_surface_horizontal,
             "toggle_settings" => &mut self.toggle_settings,
             "toggle_notifications" => &mut self.toggle_notifications,
+            "toggle_child_graph" => &mut self.toggle_child_graph,
             "toggle_dag_list" => &mut self.toggle_dag_list,
             "open_port_scanner" => &mut self.open_port_scanner,
             "open_remote_tool" => &mut self.open_remote_tool,

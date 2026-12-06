@@ -54,6 +54,8 @@ pub(crate) struct EngineRead<'a> {
     #[cfg(feature = "gui")]
     readonly: &'a HashMap<u32, tasty_terminal::Terminal>,
     #[cfg(feature = "gui")]
+    child_registry: &'a super::child_terminal::ChildTerminalRegistry,
+    #[cfg(feature = "gui")]
     dag_source: super::dag_query::DagSource<'a>,
 }
 #[derive(Clone, Copy)]
@@ -131,12 +133,51 @@ impl<'a> EngineRef<'a> {
             #[cfg(feature = "gui")]
             readonly: &self.runtime.readonly_views,
             #[cfg(feature = "gui")]
+            child_registry: &self.runtime.child_terminals,
+            #[cfg(feature = "gui")]
             dag_source: self.runtime.dag_reads.source(self.journal_binding),
         }
     }
 }
 #[cfg(feature = "gui")]
 impl EngineRead<'_> {
+    pub(crate) fn child_tree(&self, base: u32, full_tree: bool) -> super::child_graph::ChildGraph {
+        super::child_graph::visible(
+            &self.child_registry.relations(),
+            &self.live_surface_ids(),
+            super::child_graph::NodeId::Local(base),
+            full_tree,
+        )
+    }
+
+    pub(crate) fn child_evidence(
+        &self,
+        id: u32,
+    ) -> (
+        crate::core::state::child_liveness::ChildLiveness,
+        Option<u64>,
+    ) {
+        use crate::core::state::child_liveness::{ChildObservation, derive_child_state};
+        let observation = ChildObservation {
+            surface_live: self.find_surface_by_id(id).is_some(),
+            pty_ready: self.terminals.contains(id),
+            busy: self.is_surface_busy(id),
+            foreground_is_shell: self
+                .foreground_name(id)
+                .map(tasty_terminal::foreground_process::is_known_shell_name),
+            output_silence: self
+                .find_terminal_by_id(id)
+                .map(|t| t.silence_since().elapsed()),
+            hook_silence: self
+                .child_registry
+                .hook_silence(id, super::child_terminal::now_epoch_ms()),
+        };
+        (
+            derive_child_state(self.child_registry.state_of(id), &observation),
+            self.child_registry.last_state_report_at(id),
+        )
+    }
+
     /// surface 가 든 mirror workspace 의 로컬 ID. 로컬 surface 거나 찾지 못하면 None.
     pub(crate) fn mirror_workspace_of(&self, surface_id: u32) -> Option<u32> {
         let (idx, _) = self.find_workspace_index_for_surface(surface_id)?;
@@ -409,6 +450,10 @@ impl<'a> SurfaceRead<'a> {
     }
     #[cfg(feature = "gui")]
     pub(crate) fn explorer(&self) -> Option<&'a crate::model::ExplorerPanel> {
+        self.inner.as_any().downcast_ref()
+    }
+    #[cfg(feature = "gui")]
+    pub(crate) fn child_graph(&self) -> Option<&'a crate::model::ChildGraphSurface> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]

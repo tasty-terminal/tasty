@@ -235,6 +235,10 @@ impl MainView {
             );
             return true;
         }
+        if commands.has("toggle_child_graph") {
+            Self::toggle_child_graph_popup(state, t);
+            return true;
+        }
         if commands.has("toggle_dag_list") {
             Self::toggle_dag_list_popup(state, t);
             return true;
@@ -782,6 +786,32 @@ impl MainView {
             Some("explorer".to_string()),
             serde_json::json!({}),
             "open_explorer",
+        );
+    }
+
+    pub(crate) fn toggle_child_graph_popup(
+        state: &mut crate::state::MainViewState,
+        t: &CommandTarget,
+    ) {
+        let Some(sid) = t.surface_id() else {
+            return;
+        };
+        state.dispatch_intent(
+            UiIntent::TogglePopup(
+                crate::intent::OpenRequest::new(
+                    crate::adapters::ui::popup::child_graph::ID,
+                    crate::adapters::ui::popup::PopupScope::Surface(sid),
+                )
+                .with_payload(crate::adapters::ui::popup::PopupPayload::ChildGraph(
+                    Box::new(crate::adapters::ui::surface::child_graph::ChildView::new(
+                        Some(sid),
+                        false,
+                    )),
+                ))
+                .centered()
+                .focused(),
+            )
+            .from_user_shortcut("toggle_child_graph"),
         );
     }
 

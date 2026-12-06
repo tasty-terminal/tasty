@@ -12,11 +12,15 @@ pub enum PopupPayload {
     /// 변환 팝업의 대상 surface와 키보드 선택.
     Convert(super::convert::ConvertPayload),
     /// 검색창이 검색하는 터미널 surface.
-    Search { surface_id: u32 },
+    Search {
+        surface_id: u32,
+    },
     /// 마우스 캡처 배너 더보기 메뉴의 대상과 열 때 잰 크기.
     MouseCaptureMenu(crate::adapters::ui::mouse_capture_menu::MenuPayload),
     /// 파일 작업 충돌 질문을 띄운 탐색기 칸.
-    ExplorerConflict { surface_id: u32 },
+    ExplorerConflict {
+        surface_id: u32,
+    },
     /// 이름 바꾸기의 대상·입력·원격 대기.
     Rename(Box<crate::adapters::ui::rename_popup::RenamePayload>),
     /// 탐색기 Properties가 연 항목과 진행 중인 읽기.
@@ -32,12 +36,15 @@ pub enum PopupPayload {
     /// 원격에서 닫기 전 확인을 기다리는 닫기 요청.
     ConfirmCloseRemote(Box<super::confirm_close_remote::PendingCloseRemote>),
     /// 도구 메뉴 셸 안쪽 폭. 열 때와 그릴 때 가장 넓은 라벨로 잰다.
-    ToolsMenu { inner_width: LogicalPx },
+    ToolsMenu {
+        inner_width: LogicalPx,
+    },
     /// 축소 사이드바 카테고리 팝업의 대상.
     RailCategory(crate::model::WorkspaceCategoryId),
     /// 변경된 Lua 스크립트 실행 확인.
     ScriptConfirm(Box<crate::state::PendingScriptConfirm>),
     /// DAG 목록의 검색·필터·보기 상태.
+    ChildGraph(Box<crate::adapters::ui::surface::child_graph::ChildView>),
     DagList(Box<super::dag_list::DagListState>),
     /// 승인 팝업이 보이는 요청과 그 코멘트.
     Approval(super::approval::ShownApproval),
@@ -152,6 +159,7 @@ impl std::fmt::Debug for PopupPayload {
                 .finish(),
             Self::RailCategory(id) => f.debug_tuple("RailCategory").field(id).finish(),
             Self::ScriptConfirm(p) => f.debug_tuple("ScriptConfirm").field(&p.script_id).finish(),
+            Self::ChildGraph(_) => f.write_str("ChildGraph"),
             Self::DagList(_) => f.write_str("DagList"),
             Self::Approval(a) => f.debug_tuple("Approval").field(a).finish(),
             Self::CommandPalette(p) => f.debug_tuple("CommandPalette").field(p).finish(),

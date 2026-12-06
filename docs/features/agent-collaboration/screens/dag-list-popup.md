@@ -14,7 +14,7 @@ DAG 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로
 ## 트리거
 
 - 도구 메뉴 → `Task DAGs`
-- 단축키 — `KeybindingSettings.toggle_dag_list`(기본 `Ctrl+Shift+G`, mac 프리셋 `Alt+Shift+G`).
+- 단축키 — `KeybindingSettings.toggle_dag_list`(기본 `Alt+Y`).
   설정 → 단축키 → General 에서 바꾼다([../../keybindings/index.md](../../keybindings/index.md)).
 
 여는 경로는 둘 다 `UiIntent::OpenPopup` / `TogglePopup` +

@@ -397,6 +397,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             script_reads: Default::default(),
             #[cfg(feature = "gui")]
+            child_graph_views: Default::default(),
             dag_graph_views: Default::default(),
             #[cfg(feature = "gui")]
             tool_registry: crate::plugin::tool_registry::ToolRegistry::new(),
@@ -797,6 +798,7 @@ impl RequestContext {
     pub(crate) fn release_surface_views(&mut self, surface_id: u32) {
         self.terminal_views.remove(surface_id);
         self.explorer_views.drop_view(surface_id);
+        self.child_graph_views.remove(&surface_id);
         self.dag_graph_views.drop_view(surface_id);
         self.shell_integration_hint_shown.remove(&surface_id);
     }

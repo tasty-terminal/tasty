@@ -378,7 +378,8 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 |------|-------|-----|---------|-------|
 | toggle_settings | ctrl+, | alt+, | ctrl+, | ctrl+, |
 | toggle_notifications | ctrl+shift+i | alt+shift+i | ctrl+shift+i | ctrl+shift+i |
-| toggle_dag_list | ctrl+shift+g | alt+shift+g | ctrl+shift+g | ctrl+shift+g |
+| toggle_dag_list | alt+y | alt+y | alt+y | alt+y |
+| toggle_child_graph | alt+g | alt+g | alt+g | alt+g |
 | toggle_sidebar / _collapse | ctrl+shift+b / ctrl+b | alt+shift+b / alt+b | (ctrl 계열) | (ctrl 계열) |
 | fullscreen_stage_exit | escape | escape | escape | escape |
 | code_area_apply | ctrl+enter, alt+enter | alt+enter | ctrl+enter | ctrl+enter |

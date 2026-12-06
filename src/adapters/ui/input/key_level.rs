@@ -95,6 +95,7 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("split_surface_horizontal", L(Surface)),
     ("toggle_settings", L(Engine)),
     ("toggle_notifications", L(Window)),
+    ("toggle_child_graph", L(Surface)),
     ("toggle_dag_list", L(Workspace)),
     ("open_port_scanner", L(Window)),
     ("open_remote_tool", L(Window)),

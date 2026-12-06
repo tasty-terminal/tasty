@@ -3,6 +3,7 @@
 //! host chrome (webview_chrome) 을 모음. (image / markdown 은 plugin 이
 //! egui-mesh 로 자가 렌더 — host view 없음.)
 
+pub(crate) mod child_graph;
 pub mod dag_graph;
 pub mod empty;
 pub mod explorer;

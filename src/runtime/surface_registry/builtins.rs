@@ -31,11 +31,15 @@ pub fn register_builtin_kinds(registry: &SurfaceKindRegistry) {
     register_empty(registry);
     register_explorer(registry);
     register_dag_graph(registry);
+    register_child_graph(registry);
 }
 
 /// plugin 등록 경로가 host 내장 종류를 덮어쓰지 않도록 확인하는 목록.
 pub fn is_host_builtin_kind(kind: &str) -> bool {
-    matches!(kind, "terminal" | "empty" | "explorer" | "dag_graph")
+    matches!(
+        kind,
+        "terminal" | "empty" | "explorer" | "dag_graph" | "child_graph"
+    )
 }
 
 // Terminal의 PTY 생성·복원은 host가 별도로 처리하므로 이 등록의 create/restore는 오류를 반환한다.
@@ -401,6 +405,51 @@ fn register_dag_graph(registry: &SurfaceKindRegistry) {
             derive_cwd: false,
         }],
         param_aliases: std::collections::HashMap::from([("dag".to_string(), "dag_id".to_string())]),
+        default_params: std::collections::HashMap::new(),
+        consumes_egui_input: true,
+        #[cfg(feature = "gui")]
+        key_handler: crate::input::tree::egui_surface,
+        // UI 폰트 줌과 그래프 줌은 다르므로 같은 입력으로 둘을 함께 바꾸지 않는다.
+        zoomable: false,
+        egui_copy: false,
+        copy_path: false,
+        egui_paste: false,
+        name_from_param: None,
+        tab_name_from_params: None,
+        records_recent: false,
+        convert_requires_input: false,
+        convert_input_popup: None,
+        capabilities: HOST_KIND_CAPABILITIES,
+    });
+}
+
+fn register_child_graph(registry: &SurfaceKindRegistry) {
+    let make = |sid, _cwd: Option<&std::path::Path>, params: &Value| {
+        let surface = crate::model::ChildGraphSurface {
+            id: sid,
+            base: params.get("base").and_then(parse_workspace_id),
+            full_tree: params.get("full_tree").and_then(Value::as_bool),
+        };
+        Ok(crate::runtime::surface_registry::PreparedKind::local(
+            Box::new(surface),
+        ))
+    };
+    registry.register(SurfaceKindDef {
+        kind: "child_graph",
+        rendering: RegisteredRendering::HostEgui,
+        source: KindSource::HostBuiltin,
+        display_name_i18n_key: "child_graph.kind_name",
+        icon: Some("git_tree".into()),
+        create: Arc::new(make),
+        restore: Arc::new(make),
+        snapshot: Arc::new(|s| {
+            let panel = s
+                .as_any()
+                .downcast_ref::<crate::model::ChildGraphSurface>()?;
+            Some(json!({"base": panel.base, "full_tree": panel.full_tree}))
+        }),
+        preset_fields: vec![],
+        param_aliases: Default::default(),
         default_params: std::collections::HashMap::new(),
         consumes_egui_input: true,
         #[cfg(feature = "gui")]

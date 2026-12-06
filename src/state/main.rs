@@ -337,6 +337,8 @@ pub struct MainViewState {
 
     /// DAG 그래프의 조회·레이아웃 캐시와 줌·이동·선택 상태.
     #[cfg(feature = "gui")]
+    pub(crate) child_graph_views:
+        std::collections::HashMap<u32, crate::adapters::ui::surface::child_graph::ChildView>,
     pub(crate) dag_graph_views: crate::adapters::ui::surface::dag_graph::DagGraphViewStore,
 
     /// 활성 플러그인의 도구 메뉴 항목. 매니저의 등록·활성 상태가 바뀔 때 갱신한다.
