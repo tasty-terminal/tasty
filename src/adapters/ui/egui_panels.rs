@@ -136,6 +136,9 @@ pub fn draw_egui_panels(
         state.dag_graph_views = dag_views;
     }
 
+    for view in state.child_graph_views.values_mut() {
+        view.visible_until = None;
+    }
     let mut pending_empty_action: Option<crate::empty_ui::EmptyAction> = None;
     // engine을 빌린 렌더 루프가 끝난 뒤 탐색기 액션을 적용한다.
     let mut pending_explorer_action: Option<(u32, crate::explorer_ui::ExplorerAction)> = None;

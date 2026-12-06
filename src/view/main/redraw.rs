@@ -1272,7 +1272,7 @@ impl MainView {
             }
             match result {
                 Some(23) => this.state.dispatch_intent(
-                    crate::intent::Intent::OpenPopup(
+                    crate::intent::UiIntent::OpenPopup(
                         crate::adapters::ui::popup::child_graph::request(
                             surface_id,
                             engine.settings.child_graph.show_full_tree,

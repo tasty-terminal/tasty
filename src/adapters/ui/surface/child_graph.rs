@@ -36,6 +36,7 @@ pub struct ChildView {
     page: Page,
     dag_rows: Vec<tasty_agent::DagSummary>,
     query: Option<crate::runtime::dag_query::DagQuery>,
+    pub(crate) visible_until: Option<Instant>,
     next_read: Option<Instant>,
 }
 
@@ -50,6 +51,7 @@ impl ChildView {
             dag_rows: Vec::new(),
             query: None,
             next_read: None,
+            visible_until: None,
         }
     }
     pub fn takes_escape(&self) -> bool {
@@ -96,6 +98,7 @@ impl ChildView {
         engine: &EngineRead<'_>,
         can_pick: bool,
     ) -> Option<u32> {
+        self.visible_until = Some(Instant::now() + Duration::from_millis(500));
         let th = crate::theme::theme();
         match &mut self.page {
             Page::Dag {
@@ -211,6 +214,9 @@ impl ChildView {
             self.graph.selected = None;
         }
         let selected = self.graph.selected.clone();
+        if selected.is_none() {
+            self.query = None;
+        }
         if selected.is_some() {
             self.poll_dags(engine);
         }

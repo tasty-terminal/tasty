@@ -2298,6 +2298,24 @@ impl App {
             let Some(main) = w.as_main() else {
                 continue;
             };
+            active.extend(
+                main.state
+                    .child_graph_views
+                    .iter()
+                    .filter_map(|(sid, v)| Some((*sid, v.visible_until?))),
+            );
+            for p in main
+                .state
+                .popups
+                .instances_of(crate::adapters::ui::popup::child_graph::ID)
+            {
+                if p.is_showing_body()
+                    && let crate::adapters::ui::popup::PopupPayload::ChildGraph(v) = &p.payload
+                {
+                    let at = v.visible_until.unwrap_or(now);
+                    popup_next = Some(popup_next.map_or(at, |other| other.min(at)));
+                }
+            }
             active.extend(main.state.dag_graph_views.pending_poll_deadlines(now));
             for popup in main.state.popups.instances_of(DAG_LIST_POPUP_ID) {
                 let at = crate::adapters::ui::popup::dag_list::DagListState::of(&popup.payload)
@@ -2314,10 +2332,14 @@ impl App {
         for w in self.view.views.values_mut() {
             let showing = w.as_main().is_some_and(|m| {
                 m.state
-                    .dag_graph_views
-                    .pending_poll_deadlines(now)
-                    .iter()
-                    .any(|(sid, _)| *sid == surface_id)
+                    .child_graph_views
+                    .get(&surface_id)
+                    .is_some_and(|v| v.visible_until.is_some())
+                    || m.state
+                        .dag_graph_views
+                        .pending_poll_deadlines(now)
+                        .iter()
+                        .any(|(sid, _)| *sid == surface_id)
             });
             if showing {
                 w.mark_dirty();
@@ -2328,9 +2350,13 @@ impl App {
     fn mark_dag_list_popup_windows_dirty(&mut self) {
         use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
         for w in self.view.views.values_mut() {
-            if w.as_main()
-                .is_some_and(|m| m.state.popups.is_open(DAG_LIST_POPUP_ID))
-            {
+            if w.as_main().is_some_and(|m| {
+                m.state.popups.is_open(DAG_LIST_POPUP_ID)
+                    || m.state
+                        .popups
+                        .instances_of(crate::adapters::ui::popup::child_graph::ID)
+                        .any(|p| p.is_showing_body())
+            }) {
                 w.mark_dirty();
             }
         }
