@@ -1457,6 +1457,7 @@ fn descriptor_capabilities() -> Vec<&'static str> {
         tasty_ipc::explorer_op::CAPABILITY,
         tasty_ipc::agent_child::CAPABILITY,
         tasty_ipc::terminal_read::CAPABILITY,
+        tasty_ipc::graph_hop::CAPABILITY,
         tasty_ipc::file_download::CAPABILITY,
         tasty_ipc::html_transfer::CAPABILITY,
         tasty_ipc::html_transfer::VIEWER_CAPABILITY,

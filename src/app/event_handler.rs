@@ -545,6 +545,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_git_query_forwards();
         self.dispatch_pending_markdown_content_forwards();
         self.pump_terminal_reads();
+        self.pump_graph_hops();
         self.pump_file_downloads();
         self.dispatch_pending_mesh_full_resend_forwards();
         self.dispatch_pending_attention_clear_forwards();
@@ -1652,6 +1653,12 @@ impl App {
         for (client_id, msg) in outcome.markdown_content_requests.drain(..) {
             self.apply_markdown_content_request_msg(client_id, msg, hub);
         }
+        for (client_id, msg) in outcome.graph_hops.drain(..) {
+            if let Some(peer) = crate::remote::graph_hop::holder(hub, client_id) {
+                crate::remote::graph_hop::receive(peer, msg);
+            }
+        }
+        self.pump_graph_hops();
         for (client_id, msg) in outcome.terminal_reads.drain(..) {
             use crate::remote::terminal_read as reads;
             if !self.any_engine(|engine| reads::handle(engine, hub, client_id, &msg)) {

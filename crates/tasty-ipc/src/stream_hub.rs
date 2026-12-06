@@ -91,6 +91,7 @@ pub struct PumpOutcome {
     /// 원격 자식 에이전트의 출처 선언·실행 요청·통지 응답. 별도의 event 태그를 가진 Control JSON이다.
     pub agent_children: Vec<(StreamClientId, crate::agent_child::AgentClientMsg)>,
     /// holder 의 원본 터미널 읽기. 별도의 event 태그를 가진 Control JSON이다.
+    pub graph_hops: Vec<(StreamClientId, crate::graph_hop::GraphHopMsg)>,
     pub terminal_reads: Vec<(StreamClientId, crate::terminal_read::TerminalReadMsg)>,
     /// holder 의 원격 파일 하나 가져오기. 별도의 event 태그를 가진 Control JSON이다.
     pub file_downloads: Vec<(StreamClientId, crate::file_download::FileDownloadMsg)>,
@@ -945,6 +946,8 @@ impl StreamHub {
             serde_json::from_slice::<crate::terminal_read::TerminalReadMsg>(payload)
         {
             out.terminal_reads.push((client_id, msg));
+        } else if let Some(msg) = crate::graph_hop::GraphHopMsg::decode(payload) {
+            out.graph_hops.push((client_id, msg));
         } else if let Ok(msg) =
             serde_json::from_slice::<crate::file_download::FileDownloadMsg>(payload)
         {

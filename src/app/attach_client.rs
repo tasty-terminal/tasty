@@ -9,6 +9,7 @@ mod dispatch;
 mod documents;
 mod forward;
 mod git_query;
+mod graph_hop;
 mod home_probe;
 mod html;
 pub(crate) mod into_gui;

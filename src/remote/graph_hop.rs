@@ -1,0 +1,220 @@
+//! Read-only graph queries over negotiated, live attach streams.
+#[cfg(feature = "gui")]
+pub(crate) mod mirrors;
+mod routing;
+mod snapshot;
+pub(crate) use routing::Peer;
+use routing::{Destination, Router, Target, Walk};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{LazyLock, Mutex, MutexGuard},
+    time::Instant,
+};
+use tasty_ipc::graph_hop::{Address, Frontier, Gap, GraphHopMsg, MAX_HOPS, NodeKey, Piece, Query};
+use tasty_ipc::stream_hub::StreamHub;
+
+#[derive(Default)]
+struct State {
+    router: Router,
+    requests: VecDeque<(Peer, u64, u8, Query)>,
+    #[cfg(feature = "gui")]
+    mirrors: mirrors::Mirrors,
+}
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
+fn state() -> MutexGuard<'static, State> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
+    let mut st = state();
+    match msg {
+        GraphHopMsg::GraphHopHello { instance, version } => {
+            if version != tasty_ipc::graph_hop::VERSION
+                || instance.len() != 32
+                || !instance.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return;
+            }
+            if let Some(old) = st.router.peers.get(&peer) {
+                if old != &instance {
+                    return;
+                }
+            }
+            if st.router.peers.len() >= 256 && !st.router.peers.contains_key(&peer) {
+                return;
+            }
+            let first = st.router.peers.insert(peer, instance).is_none();
+            if first && matches!(peer, Peer::Holder(..)) {
+                st.router.outgoing.push_back((peer, hello()));
+            }
+        }
+        GraphHopMsg::GraphHopRequest {
+            request_id,
+            instance,
+            depth,
+            query,
+        } => {
+            if !st.router.peers.contains_key(&peer) {
+                return;
+            }
+            if instance != tasty_ipc::instance::instance_id() {
+                st.router.answer(peer, request_id, Err(Gap::Stale));
+                return;
+            }
+            if depth > MAX_HOPS || st.requests.len() >= 128 {
+                st.router.answer(peer, request_id, Err(Gap::Limit));
+                return;
+            }
+            if let Query::Follow { route } = query {
+                let now = Instant::now();
+                let r = st.router.follow(peer, &route, now).and_then(|target| {
+                    st.router
+                        .send(target, depth, Destination::Relay(peer, request_id), now)
+                });
+                if let Err(e) = r {
+                    st.router.answer(peer, request_id, Err(e));
+                }
+            } else {
+                st.requests.push_back((peer, request_id, depth, query));
+            }
+        }
+        GraphHopMsg::GraphHopResult {
+            request_id,
+            instance,
+            result,
+        } => st
+            .router
+            .finish(peer, request_id, &instance, result, Instant::now()),
+    }
+}
+fn hello() -> GraphHopMsg {
+    GraphHopMsg::GraphHopHello {
+        instance: tasty_ipc::instance::instance_id().to_owned(),
+        version: tasty_ipc::graph_hop::VERSION,
+    }
+}
+pub(crate) fn holder(hub: &StreamHub, id: u32) -> Option<Peer> {
+    Some(Peer::Holder(id, hub.client_identity(id)?.0))
+}
+pub(crate) fn take_requests() -> Vec<(Peer, u64, u8, Query)> {
+    state().requests.drain(..).collect()
+}
+pub(crate) fn take_output(hub: &StreamHub) -> Vec<(Peer, GraphHopMsg)> {
+    let mut st = state();
+    st.router.peers.retain(|p, _| match p {
+        Peer::Holder(id, epoch) => holder(hub, *id) == Some(Peer::Holder(*id, *epoch)),
+        Peer::Mirror(..) => true,
+    });
+    st.router.expire(Instant::now());
+    st.router.outgoing.drain(..).collect()
+}
+pub(crate) fn send_holder(hub: &StreamHub, peer: Peer, msg: GraphHopMsg) {
+    let Peer::Holder(id, epoch) = peer else {
+        return;
+    };
+    let Some((live, binding)) = hub.client_identity(id) else {
+        return;
+    };
+    if live != epoch {
+        return;
+    }
+    let Ok(bytes) = encode(msg) else {
+        return;
+    };
+    let frame = tasty_ipc::stream::StreamFrame::new(tasty_ipc::stream::StreamTag::Control, bytes);
+    if !matches!(
+        hub.push_bound(id, &binding, frame),
+        tasty_ipc::stream_hub::PushResult::Sent
+    ) {
+        tracing::debug!(id, "graph hop holder disconnected");
+    }
+}
+pub(crate) fn encode(msg: GraphHopMsg) -> Result<Vec<u8>, Gap> {
+    match msg.encode() {
+        Ok(b) => Ok(b),
+        Err(e) => match msg {
+            GraphHopMsg::GraphHopResult {
+                request_id,
+                instance,
+                ..
+            } => GraphHopMsg::GraphHopResult {
+                request_id,
+                instance,
+                result: Err(e),
+            }
+            .encode(),
+            _ => Err(e),
+        },
+    }
+}
+pub(crate) fn missing(peer: Peer, id: u64) {
+    state().router.answer(peer, id, Err(Gap::Gone));
+}
+pub(crate) fn answer(
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    peer: Peer,
+    id: u64,
+    query: &Query,
+    hub: &StreamHub,
+) -> bool {
+    let (base, full) = match (peer, query) {
+        (Peer::Holder(client, _), Query::Tree { surface, full_tree }) => {
+            if !engine.live_surface_ids().contains(surface) {
+                return false;
+            }
+            if holder(hub, client) != Some(peer)
+                || engine.live.occupancy.holder(*surface) != Some(client)
+            {
+                state().router.answer(peer, id, Err(Gap::Refused));
+                return true;
+            }
+            (*surface, *full_tree)
+        }
+        #[cfg(feature = "gui")]
+        (Peer::Mirror(ws, _), Query::ParentOfRemote { child, full_tree }) => {
+            let Some(sid) = mirrors::map_child(peer, ws, *child) else {
+                state().router.answer(peer, id, Err(Gap::Stale));
+                return true;
+            };
+            if !engine.live_surface_ids().contains(&sid) {
+                return false;
+            }
+            (sid, *full_tree)
+        }
+        _ => {
+            state().router.answer(peer, id, Err(Gap::Refused));
+            return true;
+        }
+    };
+    let piece = snapshot::piece(engine, base, full, peer, hub);
+    state().router.answer(peer, id, piece);
+    true
+}
+fn local(sid: u32) -> Address {
+    Address {
+        instance: tasty_ipc::instance::instance_id().into(),
+        surface: sid,
+    }
+}
+fn frontier(
+    st: &mut State,
+    owner: Peer,
+    at: Address,
+    target: Result<Target, Gap>,
+    profile: Option<String>,
+) -> Frontier {
+    match target.and_then(|target| st.router.grant(owner, target, Instant::now())) {
+        Ok(route) => Frontier {
+            at,
+            route: Some(route),
+            gap: None,
+            profile,
+        },
+        Err(gap) => Frontier {
+            at,
+            route: None,
+            gap: Some(gap),
+            profile,
+        },
+    }
+}

@@ -117,6 +117,7 @@ pub(crate) fn test_session_with_frames(
             workspace_close: true,
             agent_children: true,
             terminal_read: true,
+            graph_hop: true,
             file_download: true,
             inherit_cwd: true,
             notification_sounds: false,

@@ -204,6 +204,14 @@ pub(super) fn apply_one_mirror_event(
         MirrorEvent::AgentChild(msg) => {
             crate::remote::agent_children::client_receive(sess.state.local_workspace, msg)
         }
+        MirrorEvent::GraphHop(msg) => {
+            if let Some(peer) = crate::remote::graph_hop::mirrors::peer_of(
+                sess.state.local_workspace,
+                &sess.transport.frame_tx.epoch(),
+            ) {
+                crate::remote::graph_hop::receive(peer, msg);
+            }
+        }
         MirrorEvent::TerminalRead {
             request_id,
             outcome,

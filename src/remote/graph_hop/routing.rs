@@ -1,0 +1,281 @@
+//! Continuations are grants bound to the receiving stream registration. A reconnect gets a new peer.
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    time::{Duration, Instant},
+};
+use tasty_ipc::graph_hop::{
+    Address, Alias, Frontier, Gap, GraphHopMsg, MAX_HOPS, MAX_NODES, MAX_QUERIES, Node, NodeKey,
+    Piece, Query,
+};
+pub(super) const WAIT: Duration = Duration::from_secs(5);
+const GRANT_TTL: Duration = Duration::from_secs(30);
+const MAX_PENDING: usize = 128;
+const MAX_GRANTS: usize = 4096;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Peer {
+    Holder(u32, u128),
+    Mirror(u32, u64),
+}
+#[derive(Clone)]
+pub(super) struct Target {
+    pub peer: Peer,
+    pub instance: String,
+    pub query: Query,
+}
+struct Grant {
+    owner: Peer,
+    target: Target,
+    expires: Instant,
+}
+pub(super) struct Call {
+    pub peer: Peer,
+    pub instance: String,
+    pub until: Instant,
+    pub destination: Destination,
+}
+pub(super) enum Destination {
+    Relay(Peer, u64),
+    Root(u64, u8),
+}
+#[derive(Default)]
+pub(super) struct Router {
+    next: u64,
+    grants: HashMap<String, Grant>,
+    pub peers: HashMap<Peer, String>,
+    pub calls: HashMap<u64, Call>,
+    pub outgoing: VecDeque<(Peer, GraphHopMsg)>,
+    pub roots: HashMap<u64, Walk>,
+}
+#[derive(Default)]
+pub(super) struct Walk {
+    pub nodes: HashMap<NodeKey, Node>,
+    pub aliases: Vec<Alias>,
+    pub gaps: Vec<Frontier>,
+    visited: HashSet<(Address, Option<String>)>,
+    queries: usize,
+    pub pending: usize,
+    pub done: bool,
+    pub error: Option<Gap>,
+}
+impl Walk {
+    pub fn new() -> Self {
+        Self {
+            pending: 1,
+            queries: 1,
+            ..Self::default()
+        }
+    }
+}
+impl Router {
+    pub fn id(&mut self) -> u64 {
+        self.next = self
+            .next
+            .checked_add(1)
+            .expect("graph request IDs exhausted");
+        self.next
+    }
+    pub fn grant(&mut self, owner: Peer, target: Target, now: Instant) -> Result<String, Gap> {
+        self.grants.retain(|_, g| g.expires > now);
+        if self.grants.len() >= MAX_GRANTS {
+            return Err(Gap::Limit);
+        }
+        let handle = format!("{:032x}", rand::random::<u128>());
+        self.grants.insert(
+            handle.clone(),
+            Grant {
+                owner,
+                target,
+                expires: now + GRANT_TTL,
+            },
+        );
+        Ok(handle)
+    }
+    pub fn follow(&mut self, owner: Peer, route: &str, now: Instant) -> Result<Target, Gap> {
+        let grant = self.grants.get(route).ok_or(Gap::Stale)?;
+        if grant.owner != owner {
+            return Err(Gap::Refused);
+        }
+        if grant.expires <= now {
+            return Err(Gap::Stale);
+        }
+        let target = grant.target.clone();
+        if self.peers.get(&target.peer) != Some(&target.instance) {
+            return Err(Gap::Disconnected);
+        }
+        Ok(target)
+    }
+    pub fn send(
+        &mut self,
+        target: Target,
+        depth: u8,
+        destination: Destination,
+        now: Instant,
+    ) -> Result<(), Gap> {
+        if depth > MAX_HOPS || self.calls.len() >= MAX_PENDING || self.outgoing.len() >= MAX_PENDING
+        {
+            return Err(Gap::Limit);
+        }
+        if self.peers.get(&target.peer) != Some(&target.instance) {
+            return Err(Gap::Disconnected);
+        }
+        let id = self.id();
+        self.calls.insert(
+            id,
+            Call {
+                peer: target.peer,
+                instance: target.instance.clone(),
+                until: now + WAIT,
+                destination,
+            },
+        );
+        self.outgoing.push_back((
+            target.peer,
+            GraphHopMsg::GraphHopRequest {
+                request_id: id,
+                instance: target.instance,
+                depth,
+                query: target.query,
+            },
+        ));
+        Ok(())
+    }
+    pub fn answer(&mut self, peer: Peer, id: u64, mut result: Result<Piece, Gap>) {
+        let instance = tasty_ipc::instance::instance_id().to_owned();
+        if self.outgoing.len() >= MAX_PENDING * 2 {
+            return;
+        }
+        if result
+            .as_ref()
+            .is_ok_and(|p| p.nodes.len() + p.aliases.len() + p.frontiers.len() > MAX_NODES)
+        {
+            result = Err(Gap::Limit);
+        }
+        self.outgoing.push_back((
+            peer,
+            GraphHopMsg::GraphHopResult {
+                request_id: id,
+                instance,
+                result,
+            },
+        ));
+    }
+    pub fn finish(
+        &mut self,
+        peer: Peer,
+        id: u64,
+        instance: &str,
+        result: Result<Piece, Gap>,
+        now: Instant,
+    ) {
+        if self
+            .calls
+            .get(&id)
+            .is_none_or(|c| c.peer != peer || c.instance != instance)
+        {
+            return;
+        }
+        let call = self.calls.remove(&id).expect("matched call");
+        match call.destination {
+            Destination::Relay(owner, original) => {
+                let result = result.map(|mut p| {
+                    for f in &mut p.frontiers {
+                        if let Some(route) = f.route.take() {
+                            let target = Target {
+                                peer,
+                                instance: instance.into(),
+                                query: Query::Follow { route },
+                            };
+                            match self.grant(owner, target, now) {
+                                Ok(proxy) => f.route = Some(proxy),
+                                Err(gap) => f.gap = Some(gap),
+                            }
+                        }
+                    }
+                    p
+                });
+                self.answer(owner, original, result);
+            }
+            Destination::Root(root, depth) => {
+                let Some(mut walk) = self.roots.remove(&root) else {
+                    return;
+                };
+                walk.pending = walk.pending.saturating_sub(1);
+                if let Err(gap) = &result
+                    && depth == 1
+                {
+                    walk.error = Some(*gap);
+                }
+                if let Ok(mut p) = result {
+                    for n in p.nodes {
+                        if walk.nodes.len() < MAX_NODES {
+                            walk.nodes.entry(n.id.clone()).or_insert(n);
+                        }
+                    }
+                    for a in p.aliases {
+                        if walk.aliases.len() < MAX_NODES && !walk.aliases.contains(&a) {
+                            walk.aliases.push(a);
+                        }
+                    }
+                    for mut f in p.frontiers.drain(..) {
+                        if let Some(route) = f.route.take() {
+                            if !walk.visited.insert((f.at.clone(), f.profile.clone())) {
+                                continue;
+                            }
+                            let target = Target {
+                                peer,
+                                instance: instance.into(),
+                                query: Query::Follow { route },
+                            };
+                            let sent = if walk.queries >= MAX_QUERIES {
+                                Err(Gap::Limit)
+                            } else {
+                                self.send(
+                                    target,
+                                    depth + 1,
+                                    Destination::Root(root, depth + 1),
+                                    now,
+                                )
+                            };
+                            match sent {
+                                Ok(()) => {
+                                    walk.pending += 1;
+                                    walk.queries += 1;
+                                    continue;
+                                }
+                                Err(gap) => f.gap = Some(gap),
+                            }
+                        }
+                        if walk.gaps.len() < MAX_NODES {
+                            walk.gaps.push(f);
+                        }
+                    }
+                }
+                walk.done = walk.pending == 0;
+                self.roots.insert(root, walk);
+            }
+        }
+    }
+    pub fn expire(&mut self, now: Instant) {
+        self.grants.retain(|_, g| g.expires > now);
+        let dead: Vec<_> = self
+            .calls
+            .iter()
+            .filter(|(_, c)| c.until <= now || self.peers.get(&c.peer) != Some(&c.instance))
+            .map(|(id, c)| {
+                (
+                    *id,
+                    c.peer,
+                    c.instance.clone(),
+                    if c.until <= now {
+                        Gap::Timeout
+                    } else {
+                        Gap::Disconnected
+                    },
+                )
+            })
+            .collect();
+        for (id, p, i, g) in dead {
+            self.finish(p, id, &i, Err(g), now);
+        }
+    }
+}

@@ -111,6 +111,7 @@ pub enum MirrorEvent {
     /// 원격 자식 에이전트의 출처 확인·실행 결과·완료 통지. 부모 registry 를 가진 호스트가 처리한다.
     AgentChild(tasty_ipc::agent_child::AgentServerMsg),
     /// holder 가 요청한 원본 터미널 읽기의 결과. 대기 응답을 가진 호스트가 연결 세대를 확인해 적용한다.
+    GraphHop(tasty_ipc::graph_hop::GraphHopMsg),
     TerminalRead {
         request_id: u64,
         outcome: tasty_ipc::terminal_read::ReadOutcome,
@@ -386,6 +387,7 @@ pub struct ClientTransport {
     pub agent_children: bool,
     /// 서버가 holder 의 원본 터미널 읽기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub terminal_read: bool,
+    pub graph_hop: bool,
     /// 서버가 원격 파일 하나 가져오기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub file_download: bool,
     /// 서버가 생성 요청의 cwd 상속 원본(`inherit_cwd`)을 따른다. 구 서버는 필드를 무시하므로 "상속 안 함"이
@@ -661,6 +663,7 @@ impl MirrorEvent {
                 .saturating_add(text(image_reason)),
             Self::ExplorerOp(value) => json(value),
             Self::AgentChild(msg) => serde_json::to_value(msg).map_or(0, |value| json(&value)),
+            Self::GraphHop(msg) => msg.encode().map_or(0, |v| v.len()),
             Self::TerminalRead { outcome, .. } => {
                 serde_json::to_value(outcome).map_or(0, |value| json(&value))
             }

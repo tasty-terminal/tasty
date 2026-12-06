@@ -51,6 +51,17 @@ fn server() -> MutexGuard<'static, Server> {
         poisoned.into_inner()
     })
 }
+pub(crate) fn graph_parent_holder(
+    origin: u64,
+    child: u32,
+) -> Result<u32, tasty_ipc::graph_hop::Gap> {
+    let s = server();
+    if !s.is_child_of(origin, child) {
+        return Err(tasty_ipc::graph_hop::Gap::Stale);
+    }
+    s.client_of_origin(origin)
+        .ok_or(tasty_ipc::graph_hop::Gap::Disconnected)
+}
 
 fn waiting() -> MutexGuard<'static, Vec<Waiting>> {
     WAITING.lock().unwrap_or_else(|poisoned| {

@@ -297,6 +297,22 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
             &dir,
         );
     }
+    {
+        use crate::remote::graph_hop as hops;
+        for (client, msg) in outcome.graph_hops.drain(..) {
+            if let Some(peer) = hops::holder(&app.stream_hub, client) {
+                hops::receive(peer, msg);
+            }
+        }
+        for (peer, id, _, query) in hops::take_requests() {
+            if !hops::answer(engine, peer, id, &query, &app.stream_hub) {
+                hops::missing(peer, id);
+            }
+        }
+        for (peer, msg) in hops::take_output(&app.stream_hub) {
+            hops::send_holder(&app.stream_hub, peer, msg);
+        }
+    }
     for (client_id, msg) in std::mem::take(&mut outcome.terminal_reads) {
         use crate::remote::terminal_read as reads;
         if !reads::handle(engine, &app.stream_hub, client_id, &msg) {

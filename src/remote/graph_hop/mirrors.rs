@@ -1,0 +1,270 @@
+use super::*;
+use std::time::Duration;
+use tasty_ipc::graph_hop::{Alias, Node};
+use tasty_remote::{
+    client_session::{AttachClientSession, SessionState},
+    connection::ConnectionEpoch,
+};
+
+struct Session {
+    peer: Peer,
+    epoch: ConnectionEpoch,
+    capable: bool,
+    profile: Option<String>,
+    mapping: HashMap<u32, u32>,
+}
+#[derive(Default)]
+pub(super) struct Mirrors {
+    links: HashMap<u32, Session>,
+    reads: HashMap<(Peer, u32, bool, bool), Cached>,
+}
+struct Cached {
+    pending: Option<u64>,
+    at: Instant,
+    last: Result<Piece, Gap>,
+}
+impl Mirrors {
+    pub(super) fn target(
+        &self,
+        router: &Router,
+        local_id: u32,
+        full: bool,
+    ) -> Option<(Option<Alias>, Result<Target, Gap>, Option<String>)> {
+        self.links.values().find_map(|s| {
+            let remote = *s.mapping.get(&local_id)?;
+            let target = target(
+                router,
+                s,
+                Query::Tree {
+                    surface: remote,
+                    full_tree: full,
+                },
+            );
+            let alias = target.as_ref().ok().map(|t| Alias {
+                mirror: local(local_id),
+                original: Address {
+                    instance: t.instance.clone(),
+                    surface: remote,
+                },
+            });
+            Some((alias, target, s.profile.clone()))
+        })
+    }
+}
+fn target(router: &Router, session: &Session, query: Query) -> Result<Target, Gap> {
+    if !session.epoch.is_active() {
+        return Err(Gap::Disconnected);
+    }
+    if !session.capable {
+        return Err(Gap::Unsupported);
+    }
+    Ok(Target {
+        peer: session.peer,
+        instance: router.peers.get(&session.peer).ok_or(Gap::Pending)?.clone(),
+        query,
+    })
+}
+pub(crate) fn sync(sessions: &[AttachClientSession]) {
+    let mut st = state();
+    let live: std::collections::HashSet<_> = sessions
+        .iter()
+        .filter(|s| s.state.phase == SessionState::Connected)
+        .map(|s| s.state.local_workspace)
+        .collect();
+    st.mirrors.links.retain(|ws, _| live.contains(ws));
+    for s in sessions
+        .iter()
+        .filter(|s| s.state.phase == SessionState::Connected)
+    {
+        let ws = s.state.local_workspace;
+        let epoch = s.transport.frame_tx.epoch();
+        if !st
+            .mirrors
+            .links
+            .get(&ws)
+            .is_some_and(|l| l.epoch.same(&epoch))
+        {
+            let peer = Peer::Mirror(ws, st.router.id());
+            st.mirrors.links.insert(
+                ws,
+                Session {
+                    peer,
+                    epoch,
+                    profile: s.state.profile.clone(),
+                    capable: s.transport.graph_hop,
+                    mapping: HashMap::new(),
+                },
+            );
+            if s.transport.graph_hop {
+                st.router.outgoing.push_back((peer, hello()));
+            }
+        }
+        if let Some(link) = st.mirrors.links.get_mut(&ws) {
+            link.mapping
+                .retain(|local, remote| s.state.remote_to_local.get(remote) == Some(local));
+            for (remote, local) in &s.state.remote_to_local {
+                link.mapping.insert(*local, *remote);
+            }
+        }
+    }
+    let now = Instant::now();
+    let State {
+        mirrors, router, ..
+    } = &mut *st;
+    router.peers.retain(|p, _| match p {
+        Peer::Mirror(ws, _) => mirrors.links.get(ws).is_some_and(|s| s.peer == *p),
+        Peer::Holder(..) => true,
+    });
+    mirrors.reads.retain(|(peer, ..), cached| {
+        let keep = router.peers.contains_key(peer)
+            && now.duration_since(cached.at) < Duration::from_secs(30);
+        if !keep && let Some(id) = cached.pending {
+            router.roots.remove(&id);
+        }
+        keep
+    });
+}
+pub(crate) fn peer_of(ws: u32, epoch: &ConnectionEpoch) -> Option<Peer> {
+    state()
+        .mirrors
+        .links
+        .get(&ws)
+        .filter(|s| s.epoch.same(epoch) && s.epoch.is_active())
+        .map(|s| s.peer)
+}
+pub(super) fn map_child(peer: Peer, ws: u32, remote: u32) -> Option<u32> {
+    let local = crate::remote::agent_children::client().local_of(ws, remote)?;
+    state()
+        .mirrors
+        .links
+        .get(&ws)
+        .filter(|s| s.peer == peer && s.epoch.is_active() && s.mapping.get(&local) == Some(&remote))
+        .map(|_| local)
+}
+pub(crate) fn read(local_id: u32, full: bool) -> Option<(Address, Result<Piece, Gap>)> {
+    let mut st = state();
+    let (alias, target, _) = st.mirrors.target(&st.router, local_id, full)?;
+    let base = alias.map_or_else(|| local(local_id), |a| a.original);
+    let t = match target {
+        Ok(t) => t,
+        Err(e) => return Some((base, Err(e))),
+    };
+    Some((
+        base.clone(),
+        read_target(&mut st, t, base.surface, full, false),
+    ))
+}
+pub(crate) fn read_parent(
+    child: u32,
+    origin: u64,
+    holder: Option<u32>,
+    full: bool,
+) -> Result<Piece, Gap> {
+    let client = crate::remote::agent_children::graph_parent_holder(origin, child)?;
+    if Some(client) != holder {
+        return Err(Gap::Disconnected);
+    }
+    let mut st = state();
+    let (&peer, instance) = st
+        .router
+        .peers
+        .iter()
+        .find(|(p, _)| matches!(p,Peer::Holder(c,_) if *c==client))
+        .ok_or(Gap::Unsupported)?;
+    let target = Target {
+        peer,
+        instance: instance.clone(),
+        query: Query::ParentOfRemote {
+            child,
+            full_tree: full,
+        },
+    };
+    read_target(&mut st, target, child, full, true)
+}
+fn read_target(
+    st: &mut State,
+    target: Target,
+    surface: u32,
+    full: bool,
+    up: bool,
+) -> Result<Piece, Gap> {
+    let now = Instant::now();
+    let key = (target.peer, surface, full, up);
+    if st.mirrors.reads.len() >= 128 && !st.mirrors.reads.contains_key(&key) {
+        return Err(Gap::Limit);
+    }
+    let cached = st.mirrors.reads.entry(key).or_insert(Cached {
+        pending: None,
+        at: now,
+        last: Err(Gap::Pending),
+    });
+    if let Some(root) = cached.pending {
+        if st.router.roots.get(&root).is_some_and(|r| r.done) {
+            let walk = st.router.roots.remove(&root).expect("completed walk");
+            cached.pending = None;
+            cached.last = if let Some(err) = walk.error {
+                Err(err)
+            } else {
+                Ok(Piece {
+                    nodes: walk.nodes.into_values().collect(),
+                    aliases: walk.aliases,
+                    frontiers: walk.gaps,
+                })
+            };
+            cached.at = now;
+        }
+    } else if cached.last == Err(Gap::Pending)
+        || now.duration_since(cached.at) >= Duration::from_millis(500)
+    {
+        let root = st.router.id();
+        st.router.send(target, 1, Destination::Root(root, 1), now)?;
+        st.router.roots.insert(root, Walk::new());
+        cached.pending = Some(root);
+        cached.at = now;
+    }
+    cached.last.clone()
+}
+/// Merge mirror aliases before deduplicating nodes. A local parent survives when the origin has none.
+pub(crate) fn canonical_nodes(piece: Piece) -> Vec<Node> {
+    let aliases: HashMap<_, _> = piece
+        .aliases
+        .into_iter()
+        .map(|a| (a.mirror, a.original))
+        .collect();
+    let resolve = |mut key: NodeKey| {
+        for _ in 0..MAX_HOPS {
+            let NodeKey::Surface(ref at) = key else {
+                break;
+            };
+            let Some(next) = aliases.get(at) else {
+                break;
+            };
+            if next == at {
+                break;
+            }
+            key = NodeKey::Surface(next.clone());
+        }
+        key
+    };
+    let mut nodes = std::collections::BTreeMap::new();
+    for mut n in piece.nodes {
+        n.id = resolve(n.id);
+        n.parent = n.parent.map(&resolve).filter(|p| p != &n.id);
+        let key = match &n.id {
+            NodeKey::Surface(a) => format!("s:{}:{}", a.instance, a.surface),
+            NodeKey::External { instance, key } => format!("e:{instance}:{key}"),
+        };
+        nodes
+            .entry(key)
+            .and_modify(|old: &mut Node| {
+                if old.parent.is_none() {
+                    old.parent = n.parent.clone();
+                }
+                if old.nickname.is_none() {
+                    old.nickname = n.nickname.clone();
+                }
+            })
+            .or_insert(n);
+    }
+    nodes.into_values().collect()
+}

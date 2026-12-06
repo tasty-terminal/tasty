@@ -1,0 +1,153 @@
+//! Read-only graph traversal over the existing attach holder stream.
+use serde::{Deserialize, Serialize};
+
+pub const CAPABILITY: &str = "ipc.stream.graph-hop";
+pub const VERSION: u32 = 1;
+pub const MAX_HOPS: u8 = 8;
+pub const MAX_QUERIES: usize = 64;
+pub const MAX_NODES: usize = 2048;
+pub const MAX_BYTES: usize = crate::stream::MAX_FRAME_LEN as usize / 2;
+
+/// Surface numbers are local to a single running Tasty instance.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Address {
+    pub instance: String,
+    pub surface: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Query {
+    /// First downward request. The receiver checks the holder of this surface.
+    Tree { surface: u32, full_tree: bool },
+    /// First upward request. The receiver maps this child in the sending attach session only.
+    ParentOfRemote { child: u32, full_tree: bool },
+    /// Opaque continuation issued to the peer by this connection.
+    Follow { route: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gap {
+    Unsupported,
+    Disconnected,
+    Stale,
+    Pending,
+    Malformed,
+    Refused,
+    Limit,
+    Timeout,
+    Gone,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NodeKey {
+    Surface(Address),
+    External { instance: String, key: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: NodeKey,
+    pub parent: Option<NodeKey>,
+    pub nickname: Option<String>,
+    pub role: Option<String>,
+    pub cwd: Option<String>,
+    pub state: Option<String>,
+    pub evidence: Option<String>,
+    pub confidence: Option<String>,
+    pub last_report_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frontier {
+    pub at: Address,
+    pub route: Option<String>,
+    pub gap: Option<Gap>,
+    pub profile: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alias {
+    pub mirror: Address,
+    pub original: Address,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    pub nodes: Vec<Node>,
+    pub frontiers: Vec<Frontier>,
+    pub aliases: Vec<Alias>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum GraphHopMsg {
+    GraphHopHello {
+        instance: String,
+        version: u32,
+    },
+    GraphHopRequest {
+        request_id: u64,
+        instance: String,
+        depth: u8,
+        query: Query,
+    },
+    GraphHopResult {
+        request_id: u64,
+        instance: String,
+        result: Result<Piece, Gap>,
+    },
+}
+
+impl GraphHopMsg {
+    /// Both endpoints enforce the byte limit before parsing or writing a graph frame.
+    pub fn decode(frame: &[u8]) -> Option<Self> {
+        if frame.len() > MAX_BYTES {
+            return None;
+        }
+        let msg: Self = serde_json::from_slice(frame).ok()?;
+        if let Self::GraphHopResult {
+            result: Ok(piece), ..
+        } = &msg
+            && piece.nodes.len() + piece.aliases.len() + piece.frontiers.len() > MAX_NODES
+        {
+            return None;
+        }
+        Some(msg)
+    }
+    pub fn encode(&self) -> Result<Vec<u8>, Gap> {
+        if let Self::GraphHopResult {
+            result: Ok(piece), ..
+        } = self
+            && piece.nodes.len() + piece.aliases.len() + piece.frontiers.len() > MAX_NODES
+        {
+            return Err(Gap::Limit);
+        }
+        let bytes = serde_json::to_vec(self).map_err(|_| Gap::Malformed)?;
+        if bytes.len() > MAX_BYTES {
+            return Err(Gap::Limit);
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scoped_queries_round_trip_and_reject_oversized_frames() {
+        let msg = GraphHopMsg::GraphHopRequest {
+            request_id: 3,
+            instance: "host-b".into(),
+            depth: 1,
+            query: Query::ParentOfRemote {
+                child: 7,
+                full_tree: false,
+            },
+        };
+        assert_eq!(GraphHopMsg::decode(&msg.encode().unwrap()), Some(msg));
+        assert!(GraphHopMsg::decode(&vec![b' '; MAX_BYTES + 1]).is_none());
+    }
+}

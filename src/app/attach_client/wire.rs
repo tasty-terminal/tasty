@@ -76,6 +76,9 @@ pub(super) fn mirror_event_from_control(payload: &[u8]) -> Option<MirrorEvent> {
                     .ok()
                     .map(MirrorEvent::AgentChild)
             })
+            .or_else(|| {
+                tasty_ipc::graph_hop::GraphHopMsg::decode(payload).map(MirrorEvent::GraphHop)
+            })
             .or_else(|| parse_terminal_read_result(payload))
             .or_else(|| parse_file_download_result(payload)),
     }

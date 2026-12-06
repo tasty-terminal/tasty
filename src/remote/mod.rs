@@ -4,6 +4,7 @@ pub(crate) mod state;
 pub(crate) mod server;
 
 pub(crate) mod agent_children;
+pub(crate) mod graph_hop;
 pub(crate) mod terminal_read;
 
 pub(crate) mod file_download;
