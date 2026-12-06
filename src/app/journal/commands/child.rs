@@ -108,23 +108,26 @@ pub(super) fn resolve_spawn(
         }
         _ => None,
     };
-    match &attach_parent {
-        Some(key) if !target.mirror => crate::remote::agent_children::spawn_allowed(
-            &session.live.occupancy,
-            caller_plugin,
-            key,
-            input.get("attach_context").and_then(|v| v.as_str()),
-            target.id,
-        )
-        .map_err(bad)?,
+    let holder = match &attach_parent {
+        Some(key) if !target.mirror => Some(
+            crate::remote::agent_children::spawn_allowed(
+                &session.live.occupancy,
+                caller_plugin,
+                key,
+                input.get("attach_context").and_then(|v| v.as_str()),
+                target.id,
+            )
+            .map_err(bad)?,
+        ),
         _ => {
             if let Some(response) =
                 crate::ipc::handler::spawn_target_guard(&session.as_ref(), pane, &id)
             {
                 return Err(response);
             }
+            None
         }
-    }
+    };
     let workspace = target.id;
     let tab_index = pane_value.tabs.len();
     let cwd = optional_str(input, "cwd");
@@ -182,7 +185,10 @@ pub(super) fn resolve_spawn(
     // This private plan receives its child name only after the reservation receipt.
     result.shape = create::Shape::Child { index, workspace };
     result.activate = false;
-    result.one_shot_input = command.map(|body| crate::app::terminal_input::tell_payload(&body));
+    result.one_shot_input = command.map(|body| crate::runtime::pending_submit::ChildInput {
+        body: crate::app::terminal_input::tell_payload(&body),
+        holder,
+    });
     *pending = Some(Spawn {
         request: result,
         receipt,
@@ -310,7 +316,8 @@ pub(super) fn resolve_respawn(
             replacing: true,
         });
     result.shape = create::Shape::ChildRespawn { index };
-    result.one_shot_input = command;
+    result.one_shot_input =
+        command.map(|body| crate::runtime::pending_submit::ChildInput { body, holder: None });
     Ok(result)
 }
 

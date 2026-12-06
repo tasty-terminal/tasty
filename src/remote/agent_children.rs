@@ -165,36 +165,34 @@ pub(crate) fn may_drive_as(
 }
 
 /// 원격 출처 부모로 자식을 만드는 spawn 을 확인한다. 실행 문맥이 이 plugin·출처·workspace 의 것이고 그
-/// workspace 의 holder 가 아직 문맥의 연결이어야 한다. 통과하면 hard 점유 거절만 건너뛴다.
+/// workspace를 그 연결이 여전히 점유해야 한다. 시작 명령의 본문과 Enter는 이 점유를 다시 확인한다.
 pub(crate) fn spawn_allowed(
     occupancy: &crate::core::attach::OccupancyRegistry,
     plugin: Option<&str>,
     parent: &str,
     context: Option<&str>,
     workspace: u32,
-) -> Result<(), String> {
-    let refuse = |why: &str| {
-        Err(format!(
-            "parent '{parent}' is reserved for remote attach children: {why}"
-        ))
-    };
+) -> Result<crate::core::attach::WorkspaceInputGrant, String> {
+    let refuse =
+        |why: &str| format!("parent '{parent}' is reserved for remote attach children: {why}");
     let Some(origin) = origin_of_parent(parent) else {
-        return refuse("malformed key");
+        return Err(refuse("malformed key"));
     };
     let (Some(plugin), Some(context)) = (plugin, context) else {
-        return refuse("only the plugin running a holder's call may use it");
+        return Err(refuse("only the plugin running a holder's call may use it"));
     };
     let server = server();
     let Some(ctx) = server.context(context) else {
-        return refuse("the call context expired");
+        return Err(refuse("the call context expired"));
     };
     if ctx.origin != origin || ctx.plugin != plugin || ctx.workspace != workspace {
-        return refuse("the call context belongs to another plugin, origin or workspace");
+        return Err(refuse(
+            "the call context belongs to another plugin, origin or workspace",
+        ));
     }
-    if occupancy.workspace_holder(workspace) != Some(ctx.client) {
-        return refuse("the workspace is no longer held by that connection");
-    }
-    Ok(())
+    occupancy
+        .child_input_grant(workspace, ctx.client)
+        .ok_or_else(|| refuse("the workspace is no longer held by that connection"))
 }
 
 // ── 통지 ───────────────────────────────────────────────────────

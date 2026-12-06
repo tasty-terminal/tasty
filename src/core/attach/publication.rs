@@ -1,7 +1,37 @@
 //! Weak grant/member lifetimes invalidate queued publication synchronously at occupancy changes.
 use super::*;
 use std::sync::{Arc, Weak};
+/// Authority on a single live workspace attachment, kept with the original child command in memory.
+pub(crate) struct WorkspaceInputGrant {
+    workspace: WorkspaceId,
+    lock: AttachLock,
+    publication: Weak<()>,
+}
+impl WorkspaceInputGrant {
+    pub(crate) fn allows(&self, occupancy: &OccupancyRegistry, surface: SurfaceId) -> bool {
+        occupancy.workspace_of_surface(surface) == Some(self.workspace)
+            && occupancy.surface_lock(surface) == Some(self.lock)
+            && occupancy
+                .workspace_publication(surface, self.lock.holder, self.lock.granted_seq)
+                .is_some_and(|(grant, _)| grant.ptr_eq(&self.publication))
+    }
+}
 impl OccupancyRegistry {
+    pub(crate) fn child_input_grant(
+        &self,
+        workspace: WorkspaceId,
+        client: AttachClientId,
+    ) -> Option<WorkspaceInputGrant> {
+        let lock = *self.workspace_locks.get(&workspace)?;
+        if !lock.ready || lock.holder != client || self.is_dead(client) {
+            return None;
+        }
+        Some(WorkspaceInputGrant {
+            workspace,
+            lock,
+            publication: Arc::downgrade(self.workspace_publications.get(&workspace)?),
+        })
+    }
     pub(crate) fn workspace_publication(
         &self,
         surface: SurfaceId,
@@ -50,6 +80,29 @@ impl OccupancyRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn child_input_is_scoped_to_the_original_workspace_grant_at_each_write() {
+        let mut registry = OccupancyRegistry::default();
+        let lock = registry.acquire_workspace(7, &[10], &[10], 1).unwrap();
+        registry.acquire_workspace(8, &[20], &[20], 1).unwrap();
+        assert!(registry.child_input_grant(7, 2).is_none());
+        let command = registry.child_input_grant(7, 1).unwrap();
+        assert!(!command.allows(&registry, 20));
+        assert!(!command.allows(&registry, 11));
+        registry.add_workspace_member(7, 11, true);
+        assert!(command.allows(&registry, 11));
+        registry.set_attachment_ready(1, lock.granted_seq, false);
+        assert!(!command.allows(&registry, 11));
+        registry.set_attachment_ready(1, lock.granted_seq, true);
+        assert!(!command.allows(&registry, 11));
+        let new_command = registry.child_input_grant(7, 1).unwrap();
+        assert!(new_command.allows(&registry, 11));
+        registry.release_all_for_client(1);
+        assert!(!new_command.allows(&registry, 11));
+        registry.acquire_workspace(7, &[11], &[11], 1).unwrap();
+        assert!(!new_command.allows(&registry, 11));
+    }
+
     #[test]
     fn readiness_revokes_old_grant_without_reviving_queued_publication() {
         let mut registry = OccupancyRegistry::default();

@@ -5,6 +5,7 @@ mod uncertain;
 use super::*;
 use crate::runtime::effect_runner::{self, ExecutionBinding, Installed};
 use crate::runtime::journal_product::{Admission, PreparationInput, ShellRecipe, StreamCommand};
+use crate::runtime::pending_submit::ChildInput;
 use tasty_core::{
     CreationDestination, CreationPlan, IdKind, OperationId, PreparationResult, StructuralCommand,
     StructuralResult, SurfaceSpec,
@@ -39,7 +40,7 @@ pub(super) struct Creation {
     first_workspace: bool,
     assembly_member: bool,
     transfers_existing: bool,
-    one_shot_input: Option<String>,
+    one_shot_input: Option<ChildInput>,
     /// The public command whose stored result this creation completes. Its reply waits until the
     /// replaced owner is retired, as it did before publication was separated from that receipt.
     origin_command: Option<String>,
@@ -163,7 +164,7 @@ impl Stage {
 }
 
 impl Creation {
-    pub(super) fn set_one_shot_input(&mut self, input: Option<String>) {
+    pub(super) fn set_one_shot_input(&mut self, input: Option<ChildInput>) {
         self.one_shot_input = input;
     }
     pub(super) fn committed(

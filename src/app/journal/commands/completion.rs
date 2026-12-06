@@ -287,8 +287,10 @@ impl JournalApplication {
                         else {
                             return Err("public creation operation missing".into());
                         };
-                        pending.one_shot_reserved =
-                            request.one_shot_input.as_ref().map_or(0, String::len);
+                        pending.one_shot_reserved = request
+                            .one_shot_input
+                            .as_ref()
+                            .map_or(0, |input| input.body.len());
                         pending.created = Some(create::Completed::from_request(&request));
                         let creation_ticket = self.next_ticket;
                         self.next_ticket += 1;

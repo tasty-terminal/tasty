@@ -3,6 +3,12 @@
 use super::engine_access::EngineMut;
 use std::time::{Duration, Instant};
 use tasty_terminal::{ResourceGeneration, WriteAck};
+/// The command and its admission grant follow the original request only. Neither is journaled.
+pub(crate) struct ChildInput {
+    pub(crate) body: String,
+    pub(crate) holder: Option<crate::core::attach::WorkspaceInputGrant>,
+}
+
 pub(crate) const MAX_PENDING: usize = 64;
 /// 본문 제출을 거절한 이유. 외부 오류 코드와 문구는 요청 어댑터가 정한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

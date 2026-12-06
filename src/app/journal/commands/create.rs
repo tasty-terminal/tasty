@@ -1,6 +1,7 @@
 //! Creation inputs are fixed only after the original key misses. Factories run after effect commit.
 use super::*;
 use crate::runtime::journal_product::{EngineBinding, PreparationInput, ShellRecipe};
+use crate::runtime::pending_submit::ChildInput;
 use tasty_core::{CreationDestination, CreationPlan, IdKind, SurfaceSpec};
 
 pub(super) struct Request {
@@ -13,7 +14,7 @@ pub(super) struct Request {
     pub renamed_description: Option<String>,
     pub shape: Shape,
     pub activate: bool,
-    pub one_shot_input: Option<String>,
+    pub one_shot_input: Option<ChildInput>,
     pub recent: Option<(String, String)>,
 }
 
@@ -514,7 +515,11 @@ impl Request {
         ))
         .expect("creation input serializes")
         .len()
-        .saturating_add(self.one_shot_input.as_ref().map_or(0, String::len))
+        .saturating_add(
+            self.one_shot_input
+                .as_ref()
+                .map_or(0, |input| input.body.len()),
+        )
     }
 }
 

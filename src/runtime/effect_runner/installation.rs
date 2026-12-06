@@ -16,7 +16,7 @@ pub(crate) struct Installation {
     pub(super) metadata: Vec<(String, String)>,
     pub(super) adoption: Option<crate::runtime::journal_product::AdoptRecipe>,
     pub(super) child: Option<crate::runtime::journal_product::ChildRecipe>,
-    pub(super) one_shot_input: Option<String>,
+    pub(super) one_shot_input: Option<ChildInput>,
     pub(super) retirement: Option<PtyRetirement>,
     pub(super) remote_retirements: Vec<crate::plugin_bridge::host_cmd::RemoteRetirementReceipt>,
     /// Receipts of the new candidate withdrawn after a partially applied installation.
@@ -95,6 +95,7 @@ pub(crate) struct Installed {
     input: Option<PendingSubmit>,
     child_receipt: Option<crate::runtime::child_terminal::Ticket>,
     pending_body: Option<(String, bool)>,
+    input_grant: Option<crate::core::attach::WorkspaceInputGrant>,
 }
 
 impl Installed {
@@ -114,6 +115,7 @@ impl Installed {
             input: None,
             child_receipt: None,
             pending_body: None,
+            input_grant: None,
         }
     }
 
@@ -136,8 +138,7 @@ impl Installed {
     pub(crate) fn holds_body(&self) -> bool {
         self.pending_body.is_some()
     }
-    /// Sends the CR once it is due. A target whose physical owner changed or that became hard
-    /// occupied never receives it; the failure drops the input so no later poll retries it.
+    /// Deliver each part only while the original PTY generation and input authority still match.
     pub(crate) fn poll_input(&mut self, engine: &mut EngineMut<'_>) -> anyhow::Result<()> {
         if let Some(receipt) = &self.child_receipt {
             match receipt.observation() {
@@ -149,6 +150,12 @@ impl Installed {
                 Some(Ok(_)) => {}
             }
         }
+        let permits = |surface| {
+            self.input_grant.as_ref().map_or_else(
+                || !engine.live.occupancy.is_hard_occupied(surface),
+                |grant| grant.allows(&engine.live.occupancy, surface),
+            )
+        };
         if let Some((body, submit)) = self.pending_body.take() {
             let generation = engine
                 .runtime
@@ -158,10 +165,8 @@ impl Installed {
                 .ok_or_else(|| {
                     anyhow::anyhow!("child input owner changed before relationship receipt")
                 })?;
-            if engine.live.occupancy.is_hard_occupied(self.surface_id) {
-                anyhow::bail!(
-                    "child input target became hard occupied before relationship receipt"
-                );
+            if !permits(self.surface_id) {
+                anyhow::bail!("child input target occupancy changed before relationship receipt");
             }
             let ack = engine
                 .runtime
@@ -179,7 +184,7 @@ impl Installed {
             .runtime
             .terminals
             .matches_generation(input.surface(), input.generation())
-            || engine.live.occupancy.is_hard_occupied(input.surface())
+            || !permits(input.surface())
         {
             self.input = None;
             anyhow::bail!("child input target changed after body enqueue; late submit discarded");
@@ -388,7 +393,10 @@ impl Installation {
                 None => children.submit().map_err(anyhow::Error::msg)?,
             });
         }
-        let pending_body = self.one_shot_input.take().map(|body| (body, submit));
+        let (pending_body, input_grant) =
+            self.one_shot_input.take().map_or((None, None), |input| {
+                (Some((input.body, submit)), input.holder)
+            });
         // A candidate may have become quiet or exited before its earlier wake was handled.
         // Processing the installed owner preserves its queued OSC/output events for the ordinary drain.
         engine.runtime.terminals.process_surface(self.surface_id);
@@ -403,6 +411,7 @@ impl Installation {
             input: None,
             child_receipt,
             pending_body,
+            input_grant,
         })
     }
 }

@@ -3,6 +3,7 @@
 //! 값 변경은 전송을 수행하지 않는다. App/Remote 실행 경계가 반환된 holder에게 통지한다.
 
 mod publication;
+pub(crate) use publication::WorkspaceInputGrant;
 
 use std::collections::HashMap;
 

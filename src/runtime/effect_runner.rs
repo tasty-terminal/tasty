@@ -6,6 +6,7 @@ mod spawner;
 use crate::model::TerminalSurface;
 use crate::runtime::engine_access::EngineMut;
 use crate::runtime::journal_product::{ClaimedPreparation, EffectLease};
+use crate::runtime::pending_submit::ChildInput;
 use crate::runtime::surface_registry::PublicationAction;
 pub(crate) struct PreparedLeaf {
     pub(crate) logical_kind: String,
@@ -41,7 +42,7 @@ pub(crate) struct PreparedMaterialization {
     scrollback_persist_id: Option<String>,
     metadata: Vec<(String, String)>,
     child: Option<crate::runtime::journal_product::ChildRecipe>,
-    one_shot_input: Option<String>,
+    one_shot_input: Option<ChildInput>,
     /// Convert and Restore replace a surface that already exists in the structure.
     replaces_structure: bool,
 }
@@ -424,7 +425,7 @@ fn prepare_inner(
 
 impl PreparedMaterialization {
     /// Installation consumes external handles while the engine keeps the unpublished kind leaf.
-    pub(crate) fn set_one_shot_input(&mut self, input: Option<String>) {
+    pub(crate) fn set_one_shot_input(&mut self, input: Option<ChildInput>) {
         self.one_shot_input = input;
     }
     pub(crate) fn is_deferred(&self) -> bool {
