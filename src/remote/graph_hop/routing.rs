@@ -67,6 +67,41 @@ pub(super) struct Walk {
     pub error: Option<Gap>,
 }
 impl Walk {
+    // Admit a whole response or mark the link where it stopped. A partial response can
+    // leave edges pointing to nodes never admitted to this traversal.
+    fn merge_piece(&mut self, piece: Piece) -> Result<Vec<Frontier>, Gap> {
+        let new_nodes: HashSet<_> = piece
+            .nodes
+            .iter()
+            .map(|n| &n.id)
+            .filter(|id| !self.nodes.contains_key(*id))
+            .collect();
+        let mut seen: HashSet<_> = self.aliases.iter().cloned().collect();
+        let aliases: Vec<_> = piece
+            .aliases
+            .into_iter()
+            .filter(|a| seen.insert(a.clone()))
+            .collect();
+        if self.nodes.len() + new_nodes.len() > MAX_NODES
+            || self.aliases.len() + aliases.len() > MAX_NODES
+        {
+            return Err(Gap::Limit);
+        }
+        for node in piece.nodes {
+            self.nodes.entry(node.id.clone()).or_insert(node);
+        }
+        self.aliases.extend(aliases);
+        Ok(piece.frontiers)
+    }
+
+    fn record_gap(&mut self, frontier: Frontier) {
+        if self.gaps.len() < MAX_NODES {
+            self.gaps.push(frontier);
+        } else {
+            self.error = Some(Gap::Limit);
+        }
+    }
+
     #[cfg(feature = "gui")]
     pub fn new() -> Self {
         Self {
@@ -222,26 +257,17 @@ impl Router {
                     return;
                 };
                 walk.pending = walk.pending.saturating_sub(1);
+                let result = result.and_then(|piece| walk.merge_piece(piece));
                 if let Err(gap) = &result {
                     if let Some(mut f) = via {
                         f.gap = Some(*gap);
-                        walk.gaps.push(f);
+                        walk.record_gap(f);
                     } else {
                         walk.error = Some(*gap);
                     }
                 }
-                if let Ok(mut p) = result {
-                    for n in p.nodes {
-                        if walk.nodes.len() < MAX_NODES {
-                            walk.nodes.entry(n.id.clone()).or_insert(n);
-                        }
-                    }
-                    for a in p.aliases {
-                        if walk.aliases.len() < MAX_NODES && !walk.aliases.contains(&a) {
-                            walk.aliases.push(a);
-                        }
-                    }
-                    for mut f in p.frontiers.drain(..) {
+                if let Ok(frontiers) = result {
+                    for mut f in frontiers {
                         if let Some(route) = f.route.take() {
                             if !walk.visited.insert((f.at.clone(), f.upward)) {
                                 continue;
@@ -270,9 +296,7 @@ impl Router {
                                 Err(gap) => f.gap = Some(gap),
                             }
                         }
-                        if walk.gaps.len() < MAX_NODES {
-                            walk.gaps.push(f);
-                        }
+                        walk.record_gap(f);
                     }
                 }
                 walk.done = walk.pending == 0;

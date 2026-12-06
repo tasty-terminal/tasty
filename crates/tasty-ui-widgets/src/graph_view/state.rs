@@ -5,7 +5,7 @@
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
-use tasty_dag_layout::{GraphLayout, LayoutConfig, Orientation, layout_dag};
+use tasty_dag_layout::{GraphLayout, LayoutConfig, Orientation};
 use tasty_type_geometry::length::LogicalPx;
 
 use super::model::{GraphData, GraphEdgeData as _, GraphNodeData as _};
@@ -221,7 +221,7 @@ fn compute_layout<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> GraphL
         .map(|n| n.node_id().to_string())
         .collect();
     let edges: Vec<(usize, usize)> = graph.edges().iter().map(|e| e.ends()).collect();
-    layout_dag(&ids, &edges, cfg)
+    G::compute_layout(&ids, &edges, cfg)
 }
 
 /// 상태를 제외한 레이아웃 캐시 키.
@@ -323,7 +323,8 @@ mod reveal_tests {
 
     #[test]
     fn opening_a_drawer_pans_only_the_occluded_distance_once() {
-        let layout = layout_dag(&["node".to_owned()], &[], &LayoutConfig::default());
+        let layout =
+            tasty_dag_layout::layout_dag(&["node".to_owned()], &[], &LayoutConfig::default());
         let mut view = GraphView {
             selected: Some("node".into()),
             zoom: 0.8,

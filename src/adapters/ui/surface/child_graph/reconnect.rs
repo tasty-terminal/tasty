@@ -17,28 +17,52 @@ impl Reconnect {
     pub fn clear(&mut self) {
         *self = Self::default();
     }
-    pub fn observe(&mut self, sid: u32) {
-        if let Some(next) = identity(sid) {
-            self.restarted |= self
-                .remembered
-                .as_ref()
-                .is_some_and(|old| old.instance != next.instance);
+    pub fn resolve(
+        &mut self,
+        sid: u32,
+        catalog: &Catalog,
+        engine: &EngineRead<'_>,
+    ) -> (Option<u32>, bool) {
+        let live = catalog.terminals.contains_key(&sid);
+        let current = live.then(|| identity(sid)).flatten();
+        let Some(old) = &self.remembered else {
+            self.remembered = current;
+            return (live.then_some(sid), false);
+        };
+        let matches = |next: &BaseIdentity| {
+            (old.row.is_some() && old.row == next.row
+                || old.profile.is_some() && old.profile == next.profile
+                || old.instance == next.instance)
+                && old.workspace == next.workspace
+                && old.surface == next.surface
+        };
+        let found = current.filter(&matches).map(|n| (sid, n)).or_else(|| {
+            catalog
+                .terminals
+                .keys()
+                .filter(|id| **id != sid)
+                .find_map(|id| identity(*id).filter(&matches).map(|n| (*id, n)))
+        });
+        if let Some((id, next)) = found {
+            let restarted = old.instance != next.instance;
+            self.restarted |= restarted;
+            self.tried = false;
             self.remembered = Some(next);
+            return (Some(id), restarted);
         }
-    }
-    pub fn restore(&mut self, catalog: &Catalog) -> Option<u32> {
-        let old = self.remembered.as_ref()?;
-        let found = catalog.terminals.keys().find_map(|sid| {
-            let candidate = identity(*sid)?;
-            ((old.row.is_some() && old.row == candidate.row
-                || old.profile.is_some() && old.profile == candidate.profile)
-                && old.workspace == candidate.workspace
-                && old.surface == candidate.surface)
-                .then_some(*sid)
-        })?;
-        self.observe(found);
-        self.tried = false;
-        Some(found)
+        self.restarted = false;
+        let disconnected_transport = old.row.is_some_and(|row| {
+            !engine.remote_row_view(row).user_disconnected
+                && matches!(
+                    engine.remote_row_state(row),
+                    tasty_ui_widgets::RemoteRowState::Reconnecting
+                        | tasty_ui_widgets::RemoteRowState::Disconnected
+                )
+        });
+        (
+            (live && disconnected_transport && !self.tried).then_some(sid),
+            false,
+        )
     }
     pub fn status(&mut self, ui: &mut egui::Ui, engine: &EngineRead<'_>, closed: bool) {
         let Some(old) = &self.remembered else {

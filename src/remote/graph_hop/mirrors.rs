@@ -338,6 +338,7 @@ pub(crate) fn canonical_nodes(piece: Piece) -> Vec<Node> {
                 if old.parent.is_none() {
                     old.parent = n.parent.clone();
                 }
+                old.index = old.index.or(n.index);
                 if old.nickname.is_none() {
                     old.nickname = n.nickname.clone();
                 }

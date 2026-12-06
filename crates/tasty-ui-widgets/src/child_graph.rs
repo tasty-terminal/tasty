@@ -48,6 +48,13 @@ impl GraphNodeData for Card {
 impl GraphData for Plot {
     type Node = Card;
     type Edge = Link;
+    fn compute_layout(
+        ids: &[String],
+        edges: &[(usize, usize)],
+        cfg: &tasty_dag_layout::LayoutConfig,
+    ) -> tasty_dag_layout::GraphLayout {
+        tasty_dag_layout::layout_ordered_tree(ids, edges, cfg)
+    }
     fn graph_key(&self) -> &str {
         &self.key
     }

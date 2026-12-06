@@ -91,7 +91,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
     for n in mirrors::canonical_nodes(combined) {
         let id = wire_id(&n.id, &ids);
         let parent = n.parent.as_ref().map(|k| wire_id(k, &ids));
-        let mut remote = json!({"id":id,"kind":if matches!(n.id,NodeKey::Surface(_)){"surface"}else{"external"},"nickname":n.nickname,"role":n.role,"cwd":n.cwd,"state":n.state,"evidence":n.evidence,"confidence":n.confidence,"last_report_at":n.last_report_at});
+        let mut remote = json!({"id":id,"index":n.index,"kind":if matches!(n.id,NodeKey::Surface(_)){"surface"}else{"external"},"nickname":n.nickname,"role":n.role,"cwd":n.cwd,"state":n.state,"evidence":n.evidence,"confidence":n.confidence,"last_report_at":n.last_report_at});
         if let NodeKey::Surface(a) = n.id {
             remote["attach_profile"] = json!(profiles.get(&a.instance));
             remote["workspace"] = json!(n.workspace);

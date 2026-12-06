@@ -104,3 +104,57 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         tile.data_mut(|d| d.insert_temp(key, view));
     });
 }
+
+pub fn picker(ui: &mut egui::Ui, theme: &Theme) {
+    use tasty_i18n::{t, t_fmt};
+    use tasty_ui_widgets::{GraphPickerLabels, GraphPickerRow, graph_base_picker};
+    let id = ui.id().with("child_picker_specimen");
+    let (mut selected, mut filter): (Option<u32>, String) = ui
+        .data(|d| d.get_temp(id))
+        .unwrap_or((Some(23), String::new()));
+    let rows = [
+        (1, "notes", 1, "README", 7),
+        (2, "nightly", 2, "build", 16),
+        (3, "tasty", 3, "shell", 23),
+        (3, "tasty", 4, "logs", 24),
+    ]
+    .into_iter()
+    .map(|(window, workspace, pane, tab, sid)| {
+        let mut name = t_fmt("child_graph.picker.window", &window.to_string());
+        if window == 3 {
+            name.push_str(" · ");
+            name.push_str(t("child_graph.picker.this_window"));
+        }
+        GraphPickerRow {
+            window,
+            window_label: Some(name),
+            category: Some("Development"),
+            workspace,
+            workspace_id: window as u32,
+            pane,
+            pane_label: t_fmt("child_graph.picker.pane", &pane.to_string()),
+            tab,
+            tab_id: sid,
+            sid,
+        }
+    });
+    spec::stage(ui, theme, StageVariant::Tight, |ui| {
+        if let Some(sid) = graph_base_picker(
+            ui,
+            theme,
+            selected,
+            &mut filter,
+            rows,
+            GraphPickerLabels {
+                base: t("child_graph.base_label"),
+                search: t("child_graph.picker.search"),
+                empty: t("child_graph.base_empty"),
+                no_match: t("child_graph.picker.no_match"),
+            },
+        ) {
+            selected = Some(sid);
+            filter.clear();
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, (selected, filter)));
+}

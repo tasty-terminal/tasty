@@ -102,6 +102,7 @@ pub(super) fn piece(
         let observation = sid.and_then(|sid| world.evidence.get(&sid).map(|v| v.0));
         let entry = n.entry;
         piece.nodes.push(Node {
+            index: entry.as_ref().map(|e| e.index),
             id,
             parent: n.parent.as_ref().and_then(key),
             workspace: sid.and_then(|s| world.workspaces.get(&s).cloned()),

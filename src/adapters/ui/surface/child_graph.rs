@@ -217,33 +217,29 @@ impl ChildView {
             }
             Page::Children => {}
         }
-        if can_pick {
-            if let Some(sid) = self.base.filter(|s| catalog.terminals.contains_key(s)) {
-                self.reconnect.observe(sid);
-            } else if let Some(sid) = self.reconnect.restore(catalog) {
-                self.base = Some(sid);
+        let resolved = self.base.and_then(|id| {
+            if !can_pick {
+                return catalog.terminals.contains_key(&id).then_some(id);
             }
+            let (resolved, restarted) = self.reconnect.resolve(id, catalog, engine);
+            if restarted {
+                self.graph = GraphView::default();
+                self.plot = None;
+            }
+            resolved
+        });
+        if resolved.is_some() {
+            self.base = resolved;
         }
-        let valid = self
-            .base
-            .is_some_and(|sid| catalog.terminals.contains_key(&sid));
+        let valid = resolved.is_some();
         if can_pick {
             ui.horizontal(|ui| {
-                tasty_egui_theme::with_popover_frame(ui, &th, |ui| {
-                    egui::ComboBox::from_id_salt("child_base")
-                        .selected_text(self.base.filter(|_| valid).map_or_else(
-                            || t("child_graph.base_label").to_owned(),
-                            |s| format!("#{s}"),
-                        ))
-                        .show_ui(ui, |ui| {
-                            if let Some(sid) = catalog.picker(ui, self.base, &mut self.filter) {
-                                self.reconnect.clear();
-                                self.base = Some(sid);
-                                self.graph = GraphView::default();
-                                self.filter.clear();
-                            }
-                        })
-                });
+                if let Some(sid) = catalog.picker(ui, resolved, &mut self.filter) {
+                    self.reconnect.clear();
+                    self.base = Some(sid);
+                    self.graph = GraphView::default();
+                    self.filter.clear();
+                }
                 ui.checkbox(&mut self.full_tree, t("child_graph.show_full_tree"));
             });
         } else {

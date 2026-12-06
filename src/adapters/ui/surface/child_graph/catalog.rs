@@ -124,76 +124,42 @@ impl Catalog {
         selected: Option<u32>,
         filter: &mut String,
     ) -> Option<u32> {
-        ui.add(
-            egui::TextEdit::singleline(filter).hint_text(tasty_egui_theme::hint_text(
-                &crate::theme::theme(),
-                t("child_graph.picker.search"),
-            )),
-        );
-        let needle = filter.to_lowercase();
-        let mut any = false;
-        let mut last = (0, None, 0, 0, 0);
-        let mut pick = None;
-        egui::ScrollArea::vertical()
-            .drag_to_scroll(false)
-            .max_height(crate::theme::theme().graph_base_picker_height().value())
-            .show(ui, |ui| {
-                for n in self.order.iter().filter_map(|sid| self.terminals.get(sid)) {
-                    let title = format!("#{}", n.sid);
-                    if !format!("{} {} {} {}", n.workspace, n.pane, n.tab, title)
-                        .to_lowercase()
-                        .contains(&needle)
-                    {
-                        continue;
+        use tasty_ui_widgets::{GraphPickerLabels, GraphPickerRow, graph_base_picker};
+        let rows = self
+            .order
+            .iter()
+            .filter_map(|id| self.terminals.get(id))
+            .map(|n| GraphPickerRow {
+                window: n.window,
+                window_label: (self.windows > 1).then(|| {
+                    let mut label = t_fmt("child_graph.picker.window", &n.window.to_string());
+                    if n.here {
+                        label.push_str(" · ");
+                        label.push_str(t("child_graph.picker.this_window"));
                     }
-                    any = true;
-                    let window = last.0 != n.window;
-                    let category = window || last.1 != n.category;
-                    let workspace = category || last.2 != n.workspace_id;
-                    let pane = workspace || last.3 != n.pane;
-                    if window && self.windows > 1 {
-                        let mut name = t_fmt("child_graph.picker.window", &n.window.to_string());
-                        if n.here {
-                            name.push_str(" · ");
-                            name.push_str(t("child_graph.picker.this_window"));
-                        }
-                        ui.strong(name);
-                    }
-                    if category && let Some(name) = &n.category {
-                        ui.label(name);
-                    }
-                    if workspace {
-                        ui.strong(&n.workspace);
-                    }
-                    if pane {
-                        ui.label(t_fmt("child_graph.picker.pane", &n.pane.to_string()));
-                    }
-                    if pane || last.4 != n.tab_id {
-                        ui.label(&n.tab);
-                    }
-                    if ui
-                        .selectable_label(selected == Some(n.sid), title)
-                        .clicked()
-                    {
-                        pick = Some(n.sid);
-                        ui.close_menu();
-                    }
-                    last = (
-                        n.window,
-                        n.category.clone(),
-                        n.workspace_id,
-                        n.pane,
-                        n.tab_id,
-                    );
-                }
-                if !any {
-                    ui.label(t(if self.terminals.is_empty() {
-                        "child_graph.base_empty"
-                    } else {
-                        "child_graph.picker.no_match"
-                    }));
-                }
+                    label
+                }),
+                category: n.category.as_deref(),
+                workspace: &n.workspace,
+                workspace_id: n.workspace_id,
+                pane: n.pane,
+                pane_label: t_fmt("child_graph.picker.pane", &n.pane.to_string()),
+                tab: &n.tab,
+                tab_id: n.tab_id,
+                sid: n.sid,
             });
-        pick
+        graph_base_picker(
+            ui,
+            &crate::theme::theme(),
+            selected,
+            filter,
+            rows,
+            GraphPickerLabels {
+                base: t("child_graph.base_label"),
+                search: t("child_graph.picker.search"),
+                empty: t("child_graph.base_empty"),
+                no_match: t("child_graph.picker.no_match"),
+            },
+        )
     }
 }

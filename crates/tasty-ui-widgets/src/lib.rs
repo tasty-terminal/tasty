@@ -21,6 +21,7 @@ pub mod brand;
 mod button;
 mod center_state;
 mod child_graph;
+mod graph_base_picker;
 pub use child_graph::{
     Card as ChildGraphCard, Link as ChildGraphLink, Painter as ChildGraphPainter,
     Plot as ChildGraphPlot,
@@ -462,3 +463,5 @@ pub use notifications::{
 };
 
 pub use settings_anomaly::{AnomalySection, settings_anomaly};
+
+pub use graph_base_picker::{GraphPickerLabels, GraphPickerRow, graph_base_picker};

@@ -34,3 +34,5 @@ DAG 소스는 일반 노드를 사용한다. 자식 터미널 그래프는 외�
 갤러리의 `graph-view-one-component-two-graphs`, `graph-drawer-over-the-canvas`, `graph-drawer-narrow-and-popup-minimum` 예제가 공통 뷰의 상태를 보여 준다: 빈 그래프, 작은 그래프, 큰 그래프, 선택과 상세, 좁은 폭의 전체 상세, LOD 세 단계. 다른 DAG 예제도 캔버스·카드·미니맵·줌 클러스터·Drawer 틀은 같은 함수를 쓴다. 본체 바이너리에만 있는 DAG 헤더, 러너 배지, 사이클 배너, 상세 내용, 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다.
 
 자식 그래프 팝업과 탭은 CLI와 같은 트리 필터를 사용하고 `tasty_ui_widgets::child_graph`의 카드와 공통 캔버스를 그린다. `child-graph-popup` 갤러리 표본도 같은 카드를 사용한다.
+
+자식 그래프는 부모에서 자식 방향으로 배치하며, 같은 부모의 자식은 등록 번호 순서대로 보여 준다. 상태가 바뀌어도 카드 위치와 배율을 유지한다. 갤러리의 `child-graph-surface-header`에서 앱과 같은 기준 터미널 선택기를 열고 창·워크스페이스·페인·탭별 터미널을 검색할 수 있다.

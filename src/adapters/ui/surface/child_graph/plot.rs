@@ -42,6 +42,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
                 row["confidence"] = v.confidence.as_str().into();
                 row["last_report_at"] = serde_json::json!(last);
                 if let Some(e) = n.entry {
+                    row["index"] = e.index.into();
                     row["nickname"] = serde_json::json!(e.nickname);
                     row["cwd"] = serde_json::json!(e.cwd);
                     row["role"] = serde_json::json!(e.role);
@@ -60,6 +61,15 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
         &holders,
         full,
     );
+    plot_from_rows(key, root, &tree, catalog)
+}
+
+fn plot_from_rows(
+    key: String,
+    root: Option<u32>,
+    tree: &serde_json::Value,
+    catalog: &super::catalog::Catalog,
+) -> Plot {
     let rows = tree["nodes"].as_array().expect("graph rows");
     let positions: HashMap<_, _> = rows
         .iter()
@@ -180,5 +190,43 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             profile: gap["profile"].as_str().map(str::to_owned),
         });
     }
+    edges.sort_by_key(|edge| {
+        rows.get(edge.child)
+            .and_then(|row| row["index"].as_u64())
+            .unwrap_or(u64::MAX)
+    });
     Plot { key, nodes, edges }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tasty_dag_layout::{LayoutConfig, Orientation};
+    use tasty_ui_widgets::GraphView;
+
+    #[test]
+    fn siblings_follow_registration_order_and_status_refresh_reuses_positions() {
+        let mut tree = json!({"nodes":[
+            {"id":1,"kind":"surface"},
+            {"id":2,"parent":1,"index":2,"kind":"surface"},
+            {"id":3,"parent":1,"index":0,"kind":"surface"},
+            {"id":4,"parent":1,"index":1,"kind":"surface"}]});
+        fn plot(tree: &serde_json::Value) -> Plot {
+            plot_from_rows("1".into(), Some(1), tree, &Default::default())
+        }
+        let cfg = LayoutConfig {
+            orientation: Orientation::LeftRight,
+            ..Default::default()
+        };
+        let mut view = GraphView::default();
+        let initial = view.layout(Some(&plot(&tree)), &cfg);
+        let n = &initial.nodes;
+        assert!(n[0].x.value() < n[1].x.value());
+        assert_eq!((n[1].x, n[1].x), (n[2].x, n[3].x));
+        assert!(n[2].y.value() < n[3].y.value() && n[3].y.value() < n[1].y.value());
+        tree["nodes"][2]["state"] = json!("needs_input");
+        let refresh = view.layout(Some(&plot(&tree)), &cfg);
+        assert!(std::sync::Arc::ptr_eq(&initial, &refresh));
+    }
 }

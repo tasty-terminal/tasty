@@ -91,6 +91,7 @@ fn remote_aliases_keep_the_real_parent_even_when_all_hosts_use_surface_seven() {
     }
     fn node(a: &str, parent: Option<&str>) -> Node {
         Node {
+            index: None,
             id: NodeKey::Surface(at(a)),
             parent: parent.map(|p| NodeKey::Surface(at(p))),
             workspace: None,
@@ -171,4 +172,82 @@ fn a_holder_grant_is_rechecked_after_the_original_surface_changes_holder() {
         }
     ));
     st.router.peers.remove(&next);
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn aggregate_limit_marks_the_rejected_link_and_keeps_previously_reached_nodes() {
+    use tasty_ipc::graph_hop::MAX_NODES;
+    let now = Instant::now();
+    let peer = Peer::Holder(1, 1);
+    let addr = |i| Address {
+        instance: "remote".into(),
+        surface: i,
+    };
+    let node = |i| Node {
+        id: NodeKey::Surface(addr(i)),
+        index: None,
+        parent: None,
+        workspace: None,
+        nickname: None,
+        role: None,
+        cwd: None,
+        state: None,
+        evidence: None,
+        confidence: None,
+        last_report_at: None,
+    };
+    let mut router = Router::default();
+    router.peers.insert(peer, "remote".into());
+    let mut walk = routing::Walk::new();
+    for i in 0..MAX_NODES as u32 {
+        let n = node(i);
+        walk.nodes.insert(n.id.clone(), n);
+    }
+    router.roots.insert(1, walk);
+    let via = Frontier {
+        at: addr(0),
+        upward: false,
+        route: None,
+        gap: None,
+        profile: None,
+    };
+    router
+        .send(
+            Target {
+                peer,
+                instance: "remote".into(),
+                query: tree(0),
+            },
+            2,
+            Destination::Root(1, 2, Some(via.clone())),
+            now,
+        )
+        .unwrap();
+    let id = *router.calls.keys().next().unwrap();
+    router.finish(
+        peer,
+        id,
+        "remote",
+        Ok(Piece {
+            nodes: vec![node(0), node(MAX_NODES as u32)],
+            ..Default::default()
+        }),
+        now,
+    );
+    let walk = &router.roots[&1];
+    assert!(walk.done && walk.error.is_none());
+    assert_eq!(walk.nodes.len(), MAX_NODES);
+    assert!(
+        !walk
+            .nodes
+            .contains_key(&NodeKey::Surface(addr(MAX_NODES as u32)))
+    );
+    assert_eq!(
+        walk.gaps,
+        vec![Frontier {
+            gap: Some(Gap::Limit),
+            ..via
+        }]
+    );
 }

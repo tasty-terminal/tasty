@@ -58,6 +58,70 @@ pub(crate) fn run(
     layout
 }
 
+/// Place a forest in sibling edge order. Each leaf owns one row, and each parent
+/// sits between its first and last child. Use the DAG solver for a non-tree input.
+pub fn layout_ordered_tree(
+    ids: &[String],
+    edges: &[(usize, usize)],
+    cfg: &LayoutConfig,
+) -> GraphLayout {
+    if ids.is_empty() {
+        return GraphLayout::default();
+    }
+    let n = ids.len();
+    let mut children = vec![Vec::new(); n];
+    let mut parented = vec![false; n];
+    for &(p, c) in edges {
+        if p >= n || c >= n || parented[c] {
+            return run(ids, edges, cfg);
+        }
+        children[p].push(c);
+        parented[c] = true;
+    }
+    let m = metrics(cfg);
+    let mut placed = vec![
+        Placed {
+            layer: 0,
+            cross: 0.0,
+            component: 0
+        };
+        n
+    ];
+    let mut next = 0.0;
+    let mut count = 0;
+    for (component, root) in (0..n).filter(|i| !parented[*i]).enumerate() {
+        if component > 0 {
+            next += cfg.component_gap.value() - m.sibling_gap;
+        }
+        let mut stack = vec![(root, 0, false)];
+        while let Some((i, depth, visited)) = stack.pop() {
+            if !visited && !children[i].is_empty() {
+                stack.push((i, depth, true));
+                stack.extend(children[i].iter().rev().map(|&c| (c, depth + 1, false)));
+                continue;
+            }
+            let cross = match (children[i].first(), children[i].last()) {
+                (Some(&a), Some(&b)) => (placed[a].cross + placed[b].cross) * 0.5,
+                _ => {
+                    let leaf = next;
+                    next += m.cross_extent + m.sibling_gap;
+                    leaf
+                }
+            };
+            placed[i] = Placed {
+                layer: depth,
+                cross,
+                component,
+            };
+            count += 1;
+        }
+    }
+    if count != n {
+        return run(ids, edges, cfg);
+    }
+    finish(ids, edges, &placed, &m, cfg)
+}
+
 /// 화면 축과 무관한 "레이어 축 / 형제 축" 치수로 config 를 번역한다.
 fn metrics(cfg: &LayoutConfig) -> Metrics {
     let (node_w, node_h) = (cfg.node_size.0.value(), cfg.node_size.1.value());

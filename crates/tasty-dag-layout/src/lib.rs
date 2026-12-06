@@ -138,3 +138,5 @@ pub fn layout_dag(
     }
     engine::run(node_ids, edges, cfg)
 }
+
+pub use engine::layout_ordered_tree;

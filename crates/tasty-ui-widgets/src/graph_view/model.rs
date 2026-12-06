@@ -31,6 +31,13 @@ pub trait GraphData {
     type Node: GraphNodeData;
     type Edge: GraphEdgeData;
 
+    fn compute_layout(
+        ids: &[String],
+        edges: &[(usize, usize)],
+        cfg: &tasty_dag_layout::LayoutConfig,
+    ) -> tasty_dag_layout::GraphLayout {
+        tasty_dag_layout::layout_dag(ids, edges, cfg)
+    }
     /// 스냅샷의 신원. 자동 맞춤·레이아웃 캐시 키에 들어간다(DAG는 DAG id).
     fn graph_key(&self) -> &str;
     fn nodes(&self) -> &[Self::Node];
