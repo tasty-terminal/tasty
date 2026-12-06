@@ -86,6 +86,9 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             .as_str()
             .map(str::to_owned)
             .unwrap_or_else(|| {
+                if let Some(id) = row["remote_surface_id"].as_u64() {
+                    return format!("#{id}");
+                }
                 row["id"]
                     .as_str()
                     .map_or_else(|| format!("#{id}"), str::to_owned)
@@ -109,7 +112,15 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             remote_id: row["remote_surface_id"]
                 .as_u64()
                 .and_then(|v| u32::try_from(v).ok()),
-            profile: surface.and_then(|sid| catalog.terminals.get(&sid)?.profile.clone()),
+            profile: row["attach_profile"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| surface.and_then(|sid| catalog.terminals.get(&sid)?.profile.clone())),
+            workspace: row["workspace"].as_str().map(str::to_owned).or_else(|| {
+                surface
+                    .and_then(|sid| catalog.terminals.get(&sid))
+                    .map(|term| term.workspace.clone())
+            }),
             id,
             surface,
             kind,
@@ -164,6 +175,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             label: t("child_graph.card.not_attached").into(),
             evidence: String::new(),
             last_report: None,
+            workspace: None,
             profile: gap["profile"].as_str().map(str::to_owned),
         });
     }

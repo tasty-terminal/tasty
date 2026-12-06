@@ -324,12 +324,7 @@ impl ChildView {
                             "surface_id",
                             card.remote_id.or(card.surface).map(|v| v.to_string()),
                         ),
-                        (
-                            "workspace",
-                            card.surface
-                                .and_then(|sid| catalog.terminals.get(&sid))
-                                .map(|t| t.workspace.clone()),
-                        ),
+                        ("workspace", card.workspace.clone()),
                         ("attach_profile", card.profile.clone()),
                         (
                             "external_key",

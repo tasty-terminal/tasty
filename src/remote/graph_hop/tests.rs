@@ -93,6 +93,7 @@ fn remote_aliases_keep_the_real_parent_even_when_all_hosts_use_surface_seven() {
         Node {
             id: NodeKey::Surface(at(a)),
             parent: parent.map(|p| NodeKey::Surface(at(p))),
+            workspace: None,
             nickname: None,
             role: None,
             cwd: None,
@@ -107,6 +108,7 @@ fn remote_aliases_keep_the_real_parent_even_when_all_hosts_use_surface_seven() {
         aliases: vec![Alias {
             mirror: at("b"),
             original: at("c"),
+            profile: None,
         }],
         frontiers: vec![],
     });

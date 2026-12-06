@@ -9,6 +9,7 @@ pub struct Card {
     pub surface: Option<u32>,
     pub remote_id: Option<u32>,
     pub profile: Option<String>,
+    pub workspace: Option<String>,
     pub base: bool,
     pub base_label: String,
     pub kind: GraphNodeKind,
@@ -168,7 +169,11 @@ impl GraphPainter<Plot> for Painter {
                 .or(node.surface)
                 .map(|s| format!(" · #{s}"))
                 .unwrap_or_default();
-            let text = format!("{}{ident}", node.label);
+            let mut text = format!("{}{ident}", node.label);
+            if let Some(host) = &node.profile {
+                text.push_str(" · ");
+                text.push_str(host);
+            }
             p.text(
                 egui::pos2(left, rect.bottom() - rect.height() / 4.0),
                 egui::Align2::LEFT_CENTER,

@@ -14,6 +14,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
         .collect();
     let mut combined = Piece::default();
     let mut ids = HashMap::new();
+    let mut profiles = HashMap::new();
     let mut gaps = Vec::new();
     let mut pending = false;
     for row in rows {
@@ -28,14 +29,22 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
             .map(|origin| {
                 (
                     local(sid),
+                    None,
                     mirrors::read_parent(sid, *origin, holders.get(&sid).copied(), full),
                 )
             });
-        for ((address, result), upward) in down
+        for ((address, profile, result), upward) in down
             .into_iter()
             .map(|v| (v, false))
             .chain(up.map(|v| (v, true)))
         {
+            if address.instance != tasty_ipc::instance::instance_id()
+                && let Some(profile) = &profile
+            {
+                profiles
+                    .entry(address.instance.clone())
+                    .or_insert_with(|| profile.clone());
+            }
             ids.insert(address, sid);
             match result {
                 Ok(p) => {
@@ -45,13 +54,20 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
                 }
                 Err(gap) => {
                     pending |= gap == Gap::Pending;
-                    gaps.push(json!({"at":sid,"reason":gap,"upward":upward}));
+                    gaps.push(json!({"at":sid,"reason":gap,"upward":upward,"profile":profile}));
                 }
             }
         }
     }
     if combined.nodes.is_empty() && gaps.is_empty() && combined.frontiers.is_empty() {
         return (tree.clone(), false);
+    }
+    for alias in &combined.aliases {
+        if let Some(profile) = &alias.profile {
+            profiles
+                .entry(alias.original.instance.clone())
+                .or_insert_with(|| profile.clone());
+        }
     }
     for _ in 0..super::MAX_HOPS {
         let previous = ids.len();
@@ -88,6 +104,8 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
         let parent = n.parent.as_ref().map(|k| wire_id(k, &ids));
         let mut remote = json!({"id":id,"kind":if matches!(n.id,NodeKey::Surface(_)){"surface"}else{"external"},"nickname":n.nickname,"role":n.role,"cwd":n.cwd,"state":n.state,"evidence":n.evidence,"confidence":n.confidence,"last_report_at":n.last_report_at});
         if let NodeKey::Surface(a) = n.id {
+            remote["attach_profile"] = json!(profiles.get(&a.instance));
+            remote["workspace"] = json!(n.workspace);
             remote["machine"] = json!(a.instance);
             remote["remote_surface_id"] = json!(a.surface);
         }

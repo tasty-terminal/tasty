@@ -62,6 +62,7 @@ impl Mirrors {
             );
             let alias = target.as_ref().ok().map(|t| Alias {
                 mirror: local(local_id),
+                profile: s.profile.clone(),
                 original: Address {
                     instance: t.instance.clone(),
                     surface: remote,
@@ -198,16 +199,22 @@ pub(crate) fn identity(local_id: u32) -> Option<BaseIdentity> {
         })
     })
 }
-pub(crate) fn read(local_id: u32, full: bool) -> Option<(Address, Result<Piece, Gap>)> {
+pub(super) type MirrorRead = (Address, Option<String>, Result<Piece, Gap>);
+pub(crate) fn read(local_id: u32, full: bool) -> Option<MirrorRead> {
     let mut st = state();
-    let MirrorTarget { alias, target, .. } = st.mirrors.target(&st.router, local_id, full)?;
+    let MirrorTarget {
+        alias,
+        target,
+        profile,
+    } = st.mirrors.target(&st.router, local_id, full)?;
     let base = alias.map_or_else(|| local(local_id), |a| a.original);
     let t = match target {
         Ok(t) => t,
-        Err(e) => return Some((base, Err(e))),
+        Err(e) => return Some((base, profile, Err(e))),
     };
     Some((
         base.clone(),
+        profile,
         read_target(&mut st, t, base.surface, full, false),
     ))
 }
@@ -305,7 +312,9 @@ pub(crate) fn canonical_nodes(piece: Piece) -> Vec<Node> {
         key
     };
     let mut nodes = std::collections::BTreeMap::new();
-    for mut n in piece.nodes {
+    let mut input = piece.nodes;
+    input.sort_by_key(|n| matches!(&n.id, NodeKey::Surface(a) if aliases.contains_key(a)));
+    for mut n in input {
         n.id = resolve(n.id);
         n.parent = n.parent.map(&resolve).filter(|p| p != &n.id);
         let key = match &n.id {

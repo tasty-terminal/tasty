@@ -13,6 +13,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         base_label: tasty_i18n::t("child_graph.base_badge").into(),
         remote_id: None,
         profile: None,
+        workspace: None,
         kind: GraphNodeKind::Regular,
         name: name.into(),
         role: None,

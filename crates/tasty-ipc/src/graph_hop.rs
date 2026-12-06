@@ -51,6 +51,8 @@ pub enum NodeKey {
 pub struct Node {
     pub id: NodeKey,
     pub parent: Option<NodeKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
     pub nickname: Option<String>,
     pub role: Option<String>,
     pub cwd: Option<String>,
@@ -73,6 +75,8 @@ pub struct Frontier {
 pub struct Alias {
     pub mirror: Address,
     pub original: Address,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
