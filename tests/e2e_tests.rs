@@ -15,6 +15,9 @@ mod runtime_popups;
 #[cfg(all(feature = "gui", debug_assertions))]
 #[path = "e2e_tests/tab_shortcuts.rs"]
 mod tab_shortcuts;
+#[cfg(all(windows, feature = "gui", debug_assertions))]
+#[path = "e2e_tests/windows_webview_input.rs"]
+mod windows_webview_input;
 
 use common::{TastyInstance, TestWorkspace};
 use serde_json::json;
