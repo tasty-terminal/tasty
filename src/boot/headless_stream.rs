@@ -304,9 +304,13 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
                 hops::receive(peer, msg);
             }
         }
-        for (peer, id, depth, query) in hops::take_requests() {
-            if !hops::answer(engine, peer, id, &query, depth, &app.stream_hub) {
-                hops::missing(peer, id);
+        let requests = hops::take_requests();
+        if !requests.is_empty() {
+            let world = hops::world::World::capture([engine.as_ref()]);
+            for (peer, id, depth, query) in requests {
+                if !hops::answer(engine, peer, id, &query, depth, &app.stream_hub, &world) {
+                    hops::missing(peer, id);
+                }
             }
         }
         for (peer, id, workspace) in hops::dags::requests() {

@@ -107,6 +107,37 @@ impl ChildView {
         can_pick: bool,
         catalog: &catalog::Catalog,
     ) -> Option<u32> {
+        let th = crate::theme::theme();
+        let depth = match self.page {
+            Page::Children => 0.0,
+            Page::Dags(_) => 1.0,
+            Page::Dag { .. } => 2.0,
+        };
+        let duration = if th.reduced_motion {
+            0.0
+        } else {
+            th.graph_push_motion().to_secs_f32()
+        };
+        let position =
+            ui.ctx()
+                .animate_value_with_time(ui.id().with("child_graph_depth"), depth, duration);
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let motion = egui::vec2(rect.width() * (depth - position).clamp(-1.0, 1.0), 0.0);
+        let mut page = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("child_graph_page", depth as u8))
+                .max_rect(rect.translate(motion)),
+        );
+        page.shrink_clip_rect(rect);
+        self.draw_page(&mut page, engine, can_pick, catalog)
+    }
+    fn draw_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        engine: &EngineRead<'_>,
+        can_pick: bool,
+        catalog: &catalog::Catalog,
+    ) -> Option<u32> {
         if self.visible_until.is_none() && catalog.stale() {
             ui.ctx().request_repaint();
         }
@@ -273,6 +304,7 @@ impl ChildView {
             direction: t("child_graph.zoom.direction_fixed"),
             ..dag_graph::chrome::graph_chrome_labels()
         };
+        let mut next_base = None;
         let split = tasty_ui_widgets::graph_with_drawer(
             ui,
             &th,
@@ -320,6 +352,13 @@ impl ChildView {
                         ui.label(t("child_graph.drawer.read_only_note"));
                     }
                     let sid = card.surface?;
+                    if !card.base
+                        && can_pick
+                        && ui.button(t("child_graph.drawer.set_base")).clicked()
+                    {
+                        next_base = Some(sid);
+                        return None;
+                    }
                     let count = self
                         .dag_rows
                         .iter()
@@ -353,6 +392,12 @@ impl ChildView {
                 )
             },
         );
+        if let Some(sid) = next_base {
+            self.base = Some(sid);
+            self.reconnect.clear();
+            self.graph = GraphView::default();
+            return None;
+        }
         match split.drawer.flatten() {
             Some(Some(sid)) => self.page = Page::Dags(sid),
             Some(None) => self.graph.selected = None,

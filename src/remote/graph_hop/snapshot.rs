@@ -1,8 +1,5 @@
 use super::*;
-use crate::runtime::{
-    child_graph::{self, NodeId},
-    engine_access::EngineMut,
-};
+use crate::runtime::child_graph::{self, NodeId};
 use tasty_ipc::graph_hop::{MAX_NODES, Node};
 
 fn key(id: &NodeId) -> Option<NodeKey> {
@@ -16,16 +13,14 @@ fn key(id: &NodeId) -> Option<NodeKey> {
     }
 }
 pub(super) fn piece(
-    engine: &EngineMut<'_>,
+    world: &world::World,
     base: u32,
     full: bool,
     owner: Peer,
     basis: &Query,
     hub: &StreamHub,
 ) -> Result<Piece, Gap> {
-    let live = engine.live_surface_ids();
-    let relations = engine.runtime.child_terminals.relations();
-    let graph = child_graph::visible(&relations, &live, NodeId::Local(base), full);
+    let graph = child_graph::visible(&world.relations, &world.live, NodeId::Local(base), full);
     if graph.nodes.len() > MAX_NODES {
         return Err(Gap::Limit);
     }
@@ -43,7 +38,7 @@ pub(super) fn piece(
         {
             let target = crate::remote::agent_children::graph_parent_holder(*origin, child)
                 .and_then(|client| {
-                    if engine.live.occupancy.holder(child) != Some(client) {
+                    if world.holders.get(&child) != Some(&client) {
                         return Err(Gap::Disconnected);
                     }
                     let peer = holder(hub, client).ok_or(Gap::Disconnected)?;
@@ -90,7 +85,7 @@ pub(super) fn piece(
                 ));
             }
         }
-        let observation = sid.map(|sid| engine.child_liveness_with_live(sid, &live));
+        let observation = sid.and_then(|sid| world.evidence.get(&sid).map(|v| v.0));
         let entry = n.entry;
         piece.nodes.push(Node {
             id,
@@ -103,8 +98,7 @@ pub(super) fn piece(
             confidence: observation
                 .as_ref()
                 .map(|v| v.confidence.as_str().to_owned()),
-            last_report_at: sid
-                .and_then(|sid| engine.runtime.child_terminals.last_state_report_at(sid)),
+            last_report_at: sid.and_then(|sid| world.evidence.get(&sid)?.1),
         });
     }
     Ok(piece)

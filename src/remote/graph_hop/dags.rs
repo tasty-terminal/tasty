@@ -8,7 +8,7 @@ use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryTicket};
 #[derive(Default)]
 pub(super) struct Dags {
     incoming: VecDeque<(Peer, u64, u32)>,
-    jobs: HashMap<(Peer, u64), (Instant, MemoryTicket)>,
+    jobs: HashMap<(Peer, u64), (Instant, u32, MemoryTicket)>,
     #[cfg(feature = "gui")]
     client: HashMap<(Peer, u32), Read>,
 }
@@ -61,7 +61,9 @@ pub(crate) fn requests() -> Vec<(Peer, u64, u32)> {
     st.dags.incoming.drain(..).collect()
 }
 pub(crate) fn fail(peer: Peer, id: u64, reason: Gap) {
-    reply(&mut state(), peer, id, Err(reason));
+    let mut st = state();
+    st.dags.jobs.remove(&(peer, id));
+    reply(&mut st, peer, id, Err(reason));
 }
 fn reply(st: &mut State, peer: Peer, id: u64, result: Result<WorkspaceDag, Gap>) {
     if st.router.outgoing.len() < 256 {
@@ -91,6 +93,15 @@ pub(crate) fn poll(
     }
     let mut st = state();
     let key = (peer, id);
+    if st
+        .dags
+        .jobs
+        .get(&key)
+        .is_some_and(|(_, ws, _)| *ws != workspace)
+    {
+        reply(&mut st, peer, id, Err(Gap::Refused));
+        return true;
+    }
     if holder(hub, client) != Some(peer)
         || engine.live.occupancy.workspace_holder(workspace) != Some(client)
     {
@@ -114,16 +125,14 @@ pub(crate) fn poll(
                     return Ok(Err(Gap::Gone));
                 }
             };
-            let data = if tasks.len() > tasty_ipc::graph_hop::MAX_NODES {
-                Err(Gap::Limit)
-            } else {
-                serde_json::to_value(&tasks).map_err(|_| Gap::Malformed)
-            };
+            let data = super::dag_projection::tasks(&tasks);
             Ok(data)
         });
         match memory.submit(request) {
             Ok(ticket) => {
-                st.dags.jobs.insert(key, (Instant::now(), ticket));
+                st.dags
+                    .jobs
+                    .insert(key, (Instant::now(), workspace, ticket));
             }
             Err(_) => {
                 reply(&mut st, peer, id, Err(Gap::Limit));
@@ -131,7 +140,7 @@ pub(crate) fn poll(
             }
         }
     }
-    let (start, ticket) = st.dags.jobs.get_mut(&key).expect("admitted read");
+    let (start, _, ticket) = st.dags.jobs.get_mut(&key).expect("admitted read");
     let result = if start.elapsed() > Duration::from_secs(5) {
         Err(Gap::Timeout)
     } else if let Some(done) = ticket.try_take() {

@@ -350,17 +350,22 @@ pub fn draw_overlay(ui: &mut egui::Ui, theme: &Theme) {
 pub fn draw_narrow(ui: &mut egui::Ui, theme: &Theme) {
     let graph = super::build_dag();
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
-        for (label, width) in [
-            ("Full-width detail", super::surface::NARROW_STAGE_WIDTH),
-            ("Drawer breakpoint", theme.graph_drawer_cover_below()),
-            ("Popup", theme.dag_popup_width()),
+        let (min_w, min_h) = tasty_ui_widgets::GRAPH_POPUP_MINIMUM;
+        for (label, width, height) in [
+            ("Popup minimum", min_w, min_h),
+            (
+                "Drawer breakpoint",
+                theme.graph_drawer_cover_below(),
+                theme.measure_sm,
+            ),
+            ("Popup", theme.dag_popup_width(), theme.measure_sm),
         ] {
             state_tile(
                 ui,
                 theme,
                 label,
                 &graph,
-                egui::vec2(width.value(), theme.measure_sm.value()),
+                egui::vec2(width.value(), height.value()),
                 None,
                 Some("unit"),
             );

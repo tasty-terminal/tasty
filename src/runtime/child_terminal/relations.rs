@@ -15,7 +15,6 @@ pub(crate) struct Relations {
 }
 
 impl Relations {
-    #[cfg(feature = "gui")]
     pub(crate) fn extend_owned(&mut self, source: Self, owned: &std::collections::HashSet<u32>) {
         self.parent_of.extend(
             source

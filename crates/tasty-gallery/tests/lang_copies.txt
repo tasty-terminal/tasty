@@ -21,7 +21,7 @@ src/catalog/chrome_loading.rs	Use this shell	settings.terminal.shell_confirm
 src/catalog/components/apply_preset.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
 src/catalog/components/apply_preset.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/apply_preset.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
-src/catalog/components/apply_preset.rs	Workspace	port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
+src/catalog/components/apply_preset.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/attach_loading.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/components/attach_loading/matrix.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
 src/catalog/components/attach_loading/matrix.rs	mirror	remote_attach.chain_badge
@@ -54,7 +54,7 @@ src/catalog/components/dag.rs	Ready	dag.tooltip.ready
 src/catalog/components/dag.rs	Running	dag.tooltip.running,plugins.running
 src/catalog/components/dag.rs	Skipped	dag.tooltip.skipped,explorer.result.skipped
 src/catalog/components/dag.rs	Succeeded	dag.tooltip.succeeded
-src/catalog/components/dag.rs	Unknown	dag.tooltip.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown
+src/catalog/components/dag.rs	Unknown	child_graph.state.unknown,dag.tooltip.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown
 src/catalog/components/dag.rs	Waiting	dag.tooltip.waiting
 src/catalog/components/dag.rs	binds input	dag.rel.binding
 src/catalog/components/dag.rs	depends on	dag.rel.depends_on
@@ -75,7 +75,7 @@ src/catalog/components/dag/detail.rs	Why unknown	dag.detail.why_unknown
 src/catalog/components/dag/detail.rs	—	dag.detail.none,port_scanner.external_dash
 src/catalog/components/dag/edges.rs	fallback	dag.rel.fallback
 src/catalog/components/dag/node.rs	run	command_palette.hint_run
-src/catalog/components/dag/phase.rs	Needs input	dag.tooltip.awaiting_input
+src/catalog/components/dag/phase.rs	Needs input	child_graph.state.needs_input,dag.tooltip.awaiting_input
 src/catalog/components/dag/phase.rs	Not selected	dag.tooltip.not_selected
 src/catalog/components/dag/rows.rs	derived	dag_list.derived
 src/catalog/components/dag/rows.rs	{} · {}	dag_list.row_meta
@@ -310,7 +310,7 @@ src/catalog/components/port_scanner.rs	Reset (LISTEN only)	port_scanner.state_fi
 src/catalog/components/port_scanner.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all
 src/catalog/components/port_scanner.rs	State	port_scanner.column_state,port_scanner.state_filter
 src/catalog/components/port_scanner.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
-src/catalog/components/port_scanner.rs	Workspace	port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
+src/catalog/components/port_scanner.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/port_scanner.rs	not running	port_scanner.favorites_not_running
 src/catalog/components/port_scanner.rs	system-wide	port_scanner.favorites_system_wide
 src/catalog/components/port_scanner.rs	—	dag.detail.none,port_scanner.external_dash
@@ -319,7 +319,7 @@ src/catalog/components/preset_editor.rs	Markdown	explorer.kind.markdown
 src/catalog/components/preset_editor.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/preset_editor.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog/components/preset_editor.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
-src/catalog/components/preset_editor.rs	Workspace	port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
+src/catalog/components/preset_editor.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/preset_surface_settings.rs	(none)	remote_tool.passkey_none
 src/catalog/components/preset_surface_settings.rs	Browse…	preset.field.browse,settings.remote_transfer.browse,settings.scripts.browse
 src/catalog/components/preset_surface_settings.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
@@ -337,7 +337,7 @@ src/catalog/components/preset_view.rs	Done	preset.toolbar.done,tutorial.btn_done
 src/catalog/components/preset_view.rs	Edit	explorer.props.perm.edit,preset.toolbar.edit,remote_tool.edit,settings.file_handler.hook_handlers.seq_edit
 src/catalog/components/preset_view.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/preset_view.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
-src/catalog/components/preset_view.rs	Workspace	port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
+src/catalog/components/preset_view.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/preset_view.rs	run	command_palette.hint_run
 src/catalog/components/preset_view.rs	{} presets	preset.header.count
 src/catalog/components/prim_autocomplete.rs	No matching path	explorer.address.empty
@@ -613,7 +613,7 @@ src/catalog/components/settings_macos_permissions.rs	Full Disk Access	settings.m
 src/catalog/components/settings_macos_permissions.rs	Granted	settings.macos_permissions.status_granted
 src/catalog/components/settings_macos_permissions.rs	Not granted	settings.macos_permissions.status_missing
 src/catalog/components/settings_macos_permissions.rs	Screen recording	settings.macos_permissions.screen_recording_label
-src/catalog/components/settings_macos_permissions.rs	Unknown	dag.tooltip.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown
+src/catalog/components/settings_macos_permissions.rs	Unknown	child_graph.state.unknown,dag.tooltip.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown
 src/catalog/components/settings_macos_permissions.rs	debug	settings.macos_permissions.debug_tag
 src/catalog/components/settings_number.rs	Toast duration	settings.overlay.toast_duration
 src/catalog/components/settings_number.rs	default	file_handler.picker.default_tag
@@ -651,7 +651,7 @@ src/catalog/components/tools_menu.rs	Task DAGs	dag_list.title,dag_list.tools_men
 src/catalog/components/tools_menu.rs	Tutorial…	tutorial.tools_menu_item
 src/catalog/components/tools_menu.rs	built-in	file_handler.picker.origin_host,plugins.builtin_badge
 src/catalog/components/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
-src/catalog/components/transfer.rs	Dismiss	explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
+src/catalog/components/transfer.rs	Dismiss	child_graph.notice_dismiss,explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
 src/catalog/components/transfer.rs	Receiving file	transfer.progress.title
 src/catalog/components/transfer.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/components/transfer.rs	Transfer failed	transfer.error.title

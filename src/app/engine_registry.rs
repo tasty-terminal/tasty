@@ -354,6 +354,15 @@ impl EngineRegistry {
             .chain(unreturned)
     }
 
+    pub(crate) fn graph_sessions(&self) -> impl Iterator<Item = &EngineSession> {
+        self.all_sessions().filter(|session| {
+            matches!(
+                self.root_of.get(&session.id),
+                Some(RootId::Window(_) | RootId::Parked(_))
+            )
+        })
+    }
+
     /// 모든 세션. engine id 발급 순서다. 세션이 루트 사이를 옮겨도 순서는 바뀌지 않는다.
     pub(crate) fn all_sessions(&self) -> impl Iterator<Item = &EngineSession> {
         let mut sessions: Vec<&EngineSession> =

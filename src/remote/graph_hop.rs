@@ -1,4 +1,5 @@
 //! Read-only graph queries over negotiated, live attach streams.
+mod dag_projection;
 pub(crate) mod dags;
 #[cfg(feature = "gui")]
 pub(crate) mod mirrors;
@@ -6,6 +7,7 @@ pub(crate) mod mirrors;
 pub(crate) mod projection;
 mod routing;
 mod snapshot;
+pub(crate) mod world;
 pub(crate) use routing::Peer;
 #[cfg(feature = "gui")]
 use routing::Walk;
@@ -169,6 +171,7 @@ pub(crate) fn answer(
     query: &Query,
     depth: u8,
     hub: &StreamHub,
+    world: &world::World,
 ) -> bool {
     let forwarded = if let Query::Follow { route } = query {
         let route = { state().router.follow(peer, route, Instant::now()) };
@@ -224,7 +227,7 @@ pub(crate) fn answer(
         }
         return true;
     }
-    let piece = snapshot::piece(engine, base, full, peer, basis, hub);
+    let piece = snapshot::piece(world, base, full, peer, basis, hub);
     state().router.answer(peer, id, piece);
     true
 }

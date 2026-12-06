@@ -93,6 +93,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             _ => t(&format!("child_graph.state.{state}")).to_owned(),
         };
         nodes.push(Card {
+            base_label: t("child_graph.base_badge").into(),
             base: surface.is_some() && surface == root,
             remote_id: row["remote_surface_id"]
                 .as_u64()
@@ -135,6 +136,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             surface: None,
             remote_id: None,
             base: false,
+            base_label: String::new(),
             kind: GraphNodeKind::Gap,
             name,
             role: None,

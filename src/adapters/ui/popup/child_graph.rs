@@ -93,5 +93,6 @@ pub(super) fn definition(unzoomed: &crate::theme::Theme) -> PopupDef {
 }
 
 pub(super) fn graph_popup_min_size() -> super::PopupSize {
-    super::popup_size(egui::vec2(360.0, 280.0))
+    let (w, h) = tasty_ui_widgets::GRAPH_POPUP_MINIMUM;
+    super::popup_size(egui::vec2(w.value(), h.value()))
 }

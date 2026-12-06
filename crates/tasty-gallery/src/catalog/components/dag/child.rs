@@ -10,6 +10,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         id: format!("surface:{id}"),
         surface: Some(id),
         base: id == 1,
+        base_label: tasty_i18n::t("child_graph.base_badge").into(),
         remote_id: None,
         profile: None,
         kind: GraphNodeKind::Regular,

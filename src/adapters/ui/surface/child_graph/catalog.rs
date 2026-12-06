@@ -47,8 +47,7 @@ impl Catalog {
         registry: &crate::app::engine_registry::EngineRegistry,
         own: EngineId,
     ) -> Self {
-        let mut engines: Vec<_> = registry.all_sessions().collect();
-        engines.sort_by_key(|s| s.id);
+        let engines: Vec<_> = registry.graph_sessions().collect();
         let mut catalog = Self {
             at: Some(Instant::now()),
             windows: engines.len(),

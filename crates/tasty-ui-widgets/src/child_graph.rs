@@ -10,6 +10,7 @@ pub struct Card {
     pub remote_id: Option<u32>,
     pub profile: Option<String>,
     pub base: bool,
+    pub base_label: String,
     pub kind: GraphNodeKind,
     pub name: String,
     pub role: Option<String>,
@@ -114,13 +115,33 @@ impl GraphPainter<Plot> for Painter {
         }
         let left = rect.left() + th.spacing_sm.value() * v.zoom;
         let font = egui::FontId::proportional(th.font_size_body.value() * v.zoom);
+        let right = if node.base && v.lod == GraphLod::Full {
+            let badge = crate::label_font(th.font_size_micro.value() * v.zoom);
+            let width = crate::graph_text_width(&p, &node.base_label, &badge).value()
+                + th.graph_base_chip_padding_x().value() * v.zoom * 2.0;
+            let max = rect.right() - th.spacing_xs.value() * v.zoom;
+            let h = th.graph_base_chip_height().value() * v.zoom;
+            let r = egui::Rect::from_min_size(
+                egui::pos2(max - width, rect.top() + (rect.height() / 3.0) - h / 2.0),
+                egui::vec2(width, h),
+            );
+            p.rect_filled(r, radius, th.bg_sidebar().to_egui());
+            p.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                &node.base_label,
+                badge,
+                th.text_muted().to_egui(),
+            );
+            r.left() - th.graph_base_chip_gap().value() * v.zoom
+        } else {
+            rect.right()
+        };
         let name = crate::graph_ellipsize(
             &p,
             &node.name,
             &font,
-            tasty_type_geometry::length::LogicalPx(
-                rect.right() - left - th.spacing_xs.value() * v.zoom,
-            ),
+            tasty_type_geometry::length::LogicalPx(right - left - th.spacing_xs.value() * v.zoom),
         );
         p.text(
             egui::pos2(
@@ -137,12 +158,17 @@ impl GraphPainter<Plot> for Painter {
             th.text_primary().to_egui(),
         );
         if v.lod == GraphLod::Full {
-            let text = &node.label;
+            let ident = node
+                .remote_id
+                .or(node.surface)
+                .map(|s| format!(" · #{s}"))
+                .unwrap_or_default();
+            let text = format!("{}{ident}", node.label);
             p.text(
                 egui::pos2(left, rect.bottom() - rect.height() / 4.0),
                 egui::Align2::LEFT_CENTER,
                 text,
-                egui::FontId::proportional(th.font_size_caption.value() * v.zoom),
+                crate::label_font(th.font_size_caption.value() * v.zoom),
                 ink,
             );
         }

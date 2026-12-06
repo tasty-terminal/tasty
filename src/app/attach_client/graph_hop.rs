@@ -9,9 +9,16 @@ impl App {
     pub(crate) fn pump_graph_hops(&mut self) {
         hops::mirrors::sync(&self.remote.sessions);
         let hub = self.stream_hub.clone();
-        for (peer, id, depth, query) in hops::take_requests() {
-            if !self.any_engine(|engine| hops::answer(engine, peer, id, &query, depth, &hub)) {
-                hops::missing(peer, id);
+        let requests = hops::take_requests();
+        if !requests.is_empty() {
+            let world =
+                hops::world::World::capture(self.engines.graph_sessions().map(|s| s.as_ref()));
+            for (peer, id, depth, query) in requests {
+                if !self.any_engine(|engine| {
+                    hops::answer(engine, peer, id, &query, depth, &hub, &world)
+                }) {
+                    hops::missing(peer, id);
+                }
             }
         }
         let memory = self.services.memory_access().clone();
