@@ -40,6 +40,9 @@ pub fn draw_dag_graph(
 
     let Some(data) = view.source.data.clone() else {
         ui.painter().rect_filled(ui.max_rect(), 0.0, canvas_bg);
+        if let Some(err) = &view.source.error {
+            ui.label(err);
+        }
         return None;
     };
 

@@ -68,7 +68,7 @@ impl ChildView {
             Page::Children => self.graph.selected = None,
         }
     }
-    fn poll_dags(&mut self, engine: &EngineRead<'_>) {
+    fn poll_dags(&mut self, engine: &EngineRead<'_>, workspaces: &[u32]) {
         let source = engine.dag_source();
         if self.query.as_ref().is_some_and(|q| !source.matches(q)) {
             self.query = None;
@@ -87,10 +87,7 @@ impl ChildView {
         }
         let now = Instant::now();
         if self.query.is_none() && self.next_read.is_none_or(|until| now >= until) {
-            let ids = crate::app::task_completion::dag_workspaces(
-                engine.workspaces().into_iter().map(|ws| ws.id),
-                None,
-            );
+            let ids = crate::app::task_completion::dag_workspaces(workspaces.iter().copied(), None);
             self.query = Some(engine.request_dags(ids));
             self.next_read = Some(now + Duration::from_millis(500));
         }
@@ -139,7 +136,7 @@ impl ChildView {
                     self.page = Page::Children;
                     return None;
                 }
-                self.poll_dags(engine);
+                self.poll_dags(engine, &catalog.workspaces);
                 ui.heading(t_fmt("child_graph.dag_list_title", &creator.to_string()));
                 for row in self
                     .dag_rows
@@ -191,6 +188,17 @@ impl ChildView {
             return None;
         };
         let plot = plot::snapshot(catalog.tree(base, self.full_tree), catalog, self.full_tree);
+        if plot.nodes.len() <= 1
+            && plot
+                .nodes
+                .iter()
+                .all(|n| n.kind == tasty_ui_widgets::GraphNodeKind::Regular)
+        {
+            self.graph.selected = None;
+            ui.label(t("child_graph.empty.none"));
+            ui.label(t("child_graph.empty.none_hint"));
+            return None;
+        }
         if self
             .graph
             .selected
@@ -204,13 +212,17 @@ impl ChildView {
             self.query = None;
         }
         if selected.is_some() {
-            self.poll_dags(engine);
+            self.poll_dags(engine, &catalog.workspaces);
         }
         let config = dag_graph::view::layout_config(&th, self.direction);
         let layout = self.graph.layout(Some(&plot), &config);
         let size = egui::vec2(config.node_size.0.value(), config.node_size.1.value());
         let bounds = GraphView::node_bounds(&layout, size);
-        let labels = dag_graph::chrome::graph_chrome_labels();
+        let labels = tasty_ui_widgets::GraphChromeLabels {
+            direction_fixed: true,
+            direction: t("child_graph.zoom.direction_fixed"),
+            ..dag_graph::chrome::graph_chrome_labels()
+        };
         let split = tasty_ui_widgets::graph_with_drawer(
             ui,
             &th,

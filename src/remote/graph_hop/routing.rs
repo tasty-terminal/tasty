@@ -14,6 +14,10 @@ const MAX_GRANTS: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Peer {
     Holder(u32, u128),
+    #[cfg_attr(
+        not(feature = "gui"),
+        expect(dead_code, reason = "headless processes only serve holder links")
+    )]
     Mirror(u32, u64),
 }
 #[derive(Clone)]
@@ -36,6 +40,10 @@ pub(super) struct Call {
 }
 pub(super) enum Destination {
     Relay(Peer, u64, Query),
+    #[cfg_attr(
+        not(feature = "gui"),
+        expect(dead_code, reason = "only GUI clients open a traversal")
+    )]
     Root(u64, u8),
 }
 #[derive(Default)]
@@ -59,6 +67,7 @@ pub(super) struct Walk {
     pub error: Option<Gap>,
 }
 impl Walk {
+    #[cfg(feature = "gui")]
     pub fn new() -> Self {
         Self {
             pending: 1,

@@ -78,6 +78,7 @@ pub fn chrome_labels() -> GraphChromeLabels<'static> {
         zoom_out: t("dag.zoom.out"),
         fit: t("dag.zoom.fit"),
         direction: t("dag.zoom.direction"),
+        direction_fixed: false,
         lod_compact: t("dag.lod.compact"),
         lod_block: t("dag.lod.block"),
     }

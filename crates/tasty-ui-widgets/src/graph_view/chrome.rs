@@ -25,6 +25,7 @@ pub struct GraphChromeLabels<'a> {
     pub zoom_out: &'a str,
     pub fit: &'a str,
     pub direction: &'a str,
+    pub direction_fixed: bool,
     /// 카드가 글리프와 이름만 보일 때 칩 문구.
     pub lod_compact: &'a str,
     /// 카드가 색만 보일 때 칩 문구.
@@ -107,7 +108,7 @@ fn cluster_cell(
             );
         }
     }
-    enabled && resp.on_hover_text(tooltip).clicked()
+    resp.on_hover_text(tooltip).clicked() && enabled
 }
 
 /// 캔버스 위의 줌·맞춤·방향 버튼.
@@ -200,7 +201,7 @@ pub fn draw_zoom_cluster(
         cell(side),
         "dir",
         dir_icon,
-        true,
+        !labels.direction_fixed,
         labels.direction,
     ) {
         action = Some(GraphChromeAction::ToggleDirection);

@@ -253,3 +253,6 @@ fn frontier(
         },
     }
 }
+
+#[cfg(test)]
+mod tests;
