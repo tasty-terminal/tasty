@@ -2,8 +2,8 @@
 use crate::catalog::spec::{self, StageVariant};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    GraphData, GraphNodeKind, GraphView,
-    child_graph::{Card, Link, Painter, Plot},
+    ChildGraphCard as Card, ChildGraphLink as Link, ChildGraphPainter as Painter,
+    ChildGraphPlot as Plot, GraphData, GraphNodeKind, GraphView,
 };
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let card = |id, name: &str, state: &str| Card {

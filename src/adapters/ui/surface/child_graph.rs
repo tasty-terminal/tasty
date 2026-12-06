@@ -176,18 +176,20 @@ impl ChildView {
             .is_some_and(|sid| catalog.terminals.contains_key(&sid));
         if can_pick {
             ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("child_base")
-                    .selected_text(self.base.filter(|_| valid).map_or_else(
-                        || t("child_graph.base_label").to_owned(),
-                        |s| format!("#{s}"),
-                    ))
-                    .show_ui(ui, |ui| {
-                        if let Some(sid) = catalog.picker(ui, self.base, &mut self.filter) {
-                            self.base = Some(sid);
-                            self.graph = GraphView::default();
-                            self.filter.clear();
-                        }
-                    });
+                tasty_egui_theme::with_popover_frame(ui, &th, |ui| {
+                    egui::ComboBox::from_id_salt("child_base")
+                        .selected_text(self.base.filter(|_| valid).map_or_else(
+                            || t("child_graph.base_label").to_owned(),
+                            |s| format!("#{s}"),
+                        ))
+                        .show_ui(ui, |ui| {
+                            if let Some(sid) = catalog.picker(ui, self.base, &mut self.filter) {
+                                self.base = Some(sid);
+                                self.graph = GraphView::default();
+                                self.filter.clear();
+                            }
+                        })
+                });
                 ui.checkbox(&mut self.full_tree, t("child_graph.show_full_tree"));
             });
         } else {
@@ -298,7 +300,7 @@ impl ChildView {
                     &th,
                     &mut self.graph,
                     &plot,
-                    &tasty_ui_widgets::child_graph::Painter,
+                    &tasty_ui_widgets::ChildGraphPainter,
                     &tasty_ui_widgets::GraphCanvasProps {
                         full_width,
                         canvas_bg: th.dag_canvas_bg().to_egui(),

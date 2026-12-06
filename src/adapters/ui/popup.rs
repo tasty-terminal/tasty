@@ -619,11 +619,6 @@ impl PopupState {
         self.layout.key
     }
 
-    pub(crate) fn is_showing_body(&self) -> bool {
-        self.open
-            && self.scope_visible
-            && !matches!(self.display, display::PopupDisplay::Collapsed(_))
-    }
     pub fn scope(&self) -> &PopupScope {
         &self.layout.scope
     }

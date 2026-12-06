@@ -3,7 +3,7 @@ use crate::i18n::t;
 use crate::runtime::child_graph::{ChildGraph, NodeId};
 use std::collections::HashMap;
 use tasty_ui_widgets::GraphNodeKind;
-use tasty_ui_widgets::child_graph::{Card, Link, Plot};
+use tasty_ui_widgets::{ChildGraphCard as Card, ChildGraphLink as Link, ChildGraphPlot as Plot};
 fn identity(node: &NodeId) -> String {
     match node {
         NodeId::Local(sid) => format!("surface:{sid}"),

@@ -372,7 +372,7 @@ pub fn draw_egui_panels(
                 draw_panel_frame_no_margin(ctx, &body_area("child_graph_panel"), info, |ui| {
                     if body_takes_keys
                         && view.takes_escape()
-                        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                        && crate::adapters::ui::popup::body_keys::take_graph_escape(ui)
                     {
                         view.back();
                     }

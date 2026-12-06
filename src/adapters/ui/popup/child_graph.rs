@@ -1,10 +1,11 @@
-use super::{PopupAction, PopupCx, PopupPayload};
+use super::{PopupAction, PopupCx, PopupDef, PopupPayload};
 use crate::runtime::engine_read::EngineRead;
 pub(crate) const ID: super::PopupId = "child_graph";
 
 pub(crate) fn draw(
     ui: &mut egui::Ui,
-    state: &mut crate::state::MainViewState,
+    catalog: std::sync::Arc<crate::adapters::ui::surface::child_graph::catalog::Catalog>,
+    reveal: impl FnOnce(u32) -> bool,
     engine: &EngineRead<'_>,
     cx: &mut PopupCx<'_>,
 ) -> PopupAction {
@@ -18,8 +19,8 @@ pub(crate) fn draw(
         view.back();
         return PopupAction::None;
     }
-    if let Some(sid) = view.draw(ui, engine, false, &state.child_graph_catalog)
-        && state.reveal_surface(engine, sid)
+    if let Some(sid) = view.draw(ui, engine, false, &catalog)
+        && reveal(sid)
     {
         return PopupAction::Close;
     }
@@ -35,11 +36,11 @@ pub(crate) fn request(sid: u32, full_tree: bool) -> crate::intent::OpenRequest {
         .focused()
 }
 
-pub(super) fn definition() -> super::PopupDef {
+pub(super) fn definition(unzoomed: &crate::theme::Theme) -> PopupDef {
     use super::defs::host_decl;
     use super::{
-        PopupChrome, PopupDecl, PopupDef, PopupDragHandle, PopupKeyboard, PopupOutsideClick,
-        PopupShell, popup_size,
+        PopupChrome, PopupDecl, PopupDragHandle, PopupKeyboard, PopupOutsideClick, PopupShell,
+        popup_size,
     };
     PopupDef {
         id: super::child_graph::ID,
@@ -52,14 +53,17 @@ pub(super) fn definition() -> super::PopupDef {
             chrome: PopupChrome::TitleBar,
             drag_handle: PopupDragHandle::TitleBar,
             resizable: true,
-            min_size: Some(popup_size(egui::vec2(360.0, 280.0))),
+            min_size: Some(super::defs::graph_popup_min_size()),
             // 시안 바탕이 bg-panel 이다. surface-raised 위에서는 검색 칸의 input-bg·input-border 가 바탕과 같아진다.
             shell: PopupShell::Panel,
             // 검색 입력칸이 글자를 편집한다.
             keyboard: PopupKeyboard::Text,
             instances: super::PopupInstances::PerScopeTarget,
             // sizer가 배율을 적용한 토큰으로 크기를 계산한다.
-            ..host_decl(popup_size(egui::vec2(560.0, 460.0)))
+            ..host_decl(popup_size(egui::vec2(
+                unzoomed.graph_child_popup_width().value(),
+                unzoomed.graph_child_popup_height().value(),
+            )))
         },
         title_key: "child_graph.title",
         fullscreen_stage: None,
@@ -73,7 +77,15 @@ pub(super) fn definition() -> super::PopupDef {
         }),
         drag_region: None,
         on_open: None,
-        draw_fn: super::child_graph::draw,
+        draw_fn: |ui, state, engine, cx| {
+            super::child_graph::draw(
+                ui,
+                state.child_graph_catalog.clone(),
+                |sid| state.reveal_surface(engine, sid),
+                engine,
+                cx,
+            )
+        },
         #[cfg(debug_assertions)]
         debug_payload: None,
         on_close: None,

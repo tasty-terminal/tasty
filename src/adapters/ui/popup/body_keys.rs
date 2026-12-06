@@ -477,3 +477,8 @@ mod tests {
         withdraw_after(false);
     }
 }
+
+/// Called only from the routed, focused surface body.
+pub(crate) fn take_graph_escape(ui: &egui::Ui) -> bool {
+    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}

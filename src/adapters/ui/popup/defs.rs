@@ -18,6 +18,10 @@ pub(crate) const fn host_decl(size: PopupSize) -> PopupDecl {
     }
 }
 
+pub(super) fn graph_popup_min_size() -> PopupSize {
+    popup_size(egui::vec2(360.0, 280.0))
+}
+
 /// 실제 헤더 영역을 아직 보고하지 않은 첫 프레임의 드래그 영역.
 /// 다음 프레임부터 뷰가 보고한 영역을 사용하며 겹치는 위젯 입력이 우선한다.
 /// 설정 창 파일 선택기도 같은 규칙을 쓴다.
@@ -462,7 +466,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             // 소속 워크스페이스는 여는 시점의 WithScope에서 지정한다.
-            super::child_graph::definition(),
+            super::child_graph::definition(&unzoomed),
             PopupDef {
                 id: super::dag_list::DAG_LIST_POPUP_ID,
                 keymap: None,
@@ -474,7 +478,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
                     resizable: true,
-                    min_size: Some(popup_size(egui::vec2(360.0, 280.0))),
+                    min_size: Some(graph_popup_min_size()),
                     // 시안 바탕이 bg-panel 이다. surface-raised 위에서는 검색 칸의 input-bg·input-border 가 바탕과 같아진다.
                     shell: PopupShell::Panel,
                     // 검색 입력칸이 글자를 편집한다.

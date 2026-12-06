@@ -33,7 +33,7 @@ pub fn draw_dag_graph(
     let own_zoom_cluster = frame.owns_zoom_cluster();
     if matches!(frame, GraphFrame::Surface { .. })
         && view.canvas.selected.is_some()
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        && crate::adapters::ui::popup::body_keys::take_graph_escape(ui)
     {
         view.canvas.selected = None;
     }

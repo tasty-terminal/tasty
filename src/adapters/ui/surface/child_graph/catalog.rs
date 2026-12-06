@@ -106,7 +106,12 @@ impl Catalog {
         selected: Option<u32>,
         filter: &mut String,
     ) -> Option<u32> {
-        ui.add(egui::TextEdit::singleline(filter).hint_text(t("child_graph.picker.search")));
+        ui.add(
+            egui::TextEdit::singleline(filter).hint_text(tasty_egui_theme::hint_text(
+                &crate::theme::theme(),
+                t("child_graph.picker.search"),
+            )),
+        );
         let needle = filter.to_lowercase();
         let mut any = false;
         let mut last = (0, String::new(), 0, String::new());

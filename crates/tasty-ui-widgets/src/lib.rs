@@ -20,7 +20,11 @@ mod boot_error;
 pub mod brand;
 mod button;
 mod center_state;
-pub mod child_graph;
+mod child_graph;
+pub use child_graph::{
+    Card as ChildGraphCard, Link as ChildGraphLink, Painter as ChildGraphPainter,
+    Plot as ChildGraphPlot,
+};
 mod chip;
 mod chrome_slot;
 mod clipboard_viewer;

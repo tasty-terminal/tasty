@@ -317,6 +317,9 @@ impl PopupState {
         self.keyboard
     }
 
+    pub(crate) fn is_showing_body(&self) -> bool {
+        self.open && self.scope_visible && !matches!(self.display, PopupDisplay::Collapsed(_))
+    }
     /// 선언의 Esc 동작.
     pub(crate) fn escape_decl(&self) -> super::PopupEscape {
         self.escape

@@ -10,8 +10,6 @@ use super::{Graph, Rel, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
 
-/// 상세가 붙는 자리 — 본체와 같은 공통 그래프 뷰의 도킹 위치.
-
 fn caption(theme: &Theme) -> f32 {
     theme.font_size_caption.value()
 }

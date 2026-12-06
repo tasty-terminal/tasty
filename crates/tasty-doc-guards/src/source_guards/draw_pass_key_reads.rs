@@ -271,6 +271,7 @@ fn one_surface_body_key_gate_wraps_every_surface_branch() {
     for branch in [
         "ifletSome(empty)=surface.empty()",
         "elseifletSome(ex_panel)=surface.explorer()",
+        "elseifletSome(panel)=surface.child_graph()",
         "elseifletSome(dag)=surface.dag()",
         "elseifletSome(remote)=surface.remote_webview()",
     ] {
@@ -279,12 +280,12 @@ fn one_surface_body_key_gate_wraps_every_surface_branch() {
     }
     assert_eq!(
         inside.matches("&body_area(").count(),
-        4,
+        5,
         "가지마다 본문 영역을 등록한다"
     );
     assert_eq!(
         code.matches("&body_area(").count(),
-        4,
+        5,
         "본문 영역 등록이 문 밖에 있다"
     );
     let record =
