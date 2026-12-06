@@ -20,6 +20,7 @@ mod boot_error;
 pub mod brand;
 mod button;
 mod center_state;
+pub mod child_graph;
 mod chip;
 mod chrome_slot;
 mod clipboard_viewer;

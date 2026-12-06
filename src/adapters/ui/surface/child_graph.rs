@@ -11,7 +11,7 @@ use crate::adapters::ui::surface::{
 use crate::i18n::{t, t_fmt};
 use crate::model::DagDirection;
 use crate::runtime::engine_read::EngineRead;
-use plot::Plot;
+
 use std::time::{Duration, Instant};
 use tasty_ui_widgets::{GraphChromeAction, GraphData, GraphView};
 
@@ -197,7 +197,7 @@ impl ChildView {
             }));
             return None;
         };
-        let plot = Plot::new(engine.child_tree(base, self.full_tree), engine);
+        let plot = plot::snapshot(engine.child_tree(base, self.full_tree), engine);
         if self
             .graph
             .selected
@@ -233,7 +233,7 @@ impl ChildView {
                         ),
                         ("role", card.role.clone()),
                         ("cwd", card.cwd.clone()),
-                        ("evidence", card.surface.map(|_| card.evidence.into())),
+                        ("evidence", card.surface.map(|_| card.evidence.clone())),
                         ("last_report", card.last_report.map(|v| v.to_string())),
                     ] {
                         if let Some(value) = value {
@@ -266,7 +266,7 @@ impl ChildView {
                     &th,
                     &mut self.graph,
                     &plot,
-                    &plot::Painter,
+                    &tasty_ui_widgets::child_graph::Painter,
                     &tasty_ui_widgets::GraphCanvasProps {
                         full_width,
                         canvas_bg: th.dag_canvas_bg().to_egui(),

@@ -536,11 +536,11 @@ fn only_the_key_owner_reacts_when_tutorial_topics_share_the_screen_with_another_
         (0, None, true, None),
         "변환이 주인이면 Enter로 변환이 확정해 닫히고 주제 목록은 열린 채 시작 요청이 없다"
     );
-    // 이 장면의 변환 목록은 현재 kind(terminal)를 뺀 등록 kind이고, ArrowDown으로 고른 둘째 항목이 dag_graph다.
+    // 이 장면의 변환 목록은 현재 kind(terminal)를 뺀 등록 kind이고, ArrowDown으로 고른 둘째 항목이 child_graph다.
     assert_eq!(
         enter_converts,
-        vec![(SURFACE_R, "dag_graph".to_string())],
-        "변환이 주인이면 ArrowDown으로 고른 항목(dag_graph)으로 R surface 변환을 Enter 프레임에서 요청한다"
+        vec![(SURFACE_R, "child_graph".to_string())],
+        "변환이 주인이면 ArrowDown으로 고른 항목(child_graph)으로 R surface 변환을 Enter 프레임에서 요청한다"
     );
 }
 

@@ -2505,6 +2505,7 @@ pub fn pages() -> Vec<Page> {
                             ),
                             components::dag::canvas::draw_states,
                         ),
+                        spec("child-graph-popup", "Child terminal graph", None,components::dag::child::draw),
                         spec("graph-drawer-over-the-canvas", "Graph detail over the canvas", None, components::dag::canvas::draw_overlay),
                         spec("graph-drawer-narrow-and-popup-minimum", "Narrow graph and popup detail", None, components::dag::canvas::draw_narrow),
                     ],

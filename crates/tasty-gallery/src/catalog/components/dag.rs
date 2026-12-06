@@ -6,6 +6,7 @@
 //! 비례 글꼴에 없는 Dingbats 문자 대신 본체와 같은 기하 문자로 상태를 표시한다.
 
 pub mod canvas;
+pub mod child;
 pub mod chrome;
 pub mod detail;
 pub mod edges;

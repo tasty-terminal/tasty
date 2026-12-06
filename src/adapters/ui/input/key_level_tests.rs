@@ -16,7 +16,7 @@ fn serialized_fields() -> Vec<String> {
 #[test]
 fn every_serialized_field_has_exactly_one_level() {
     let fields = serialized_fields();
-    assert_eq!(fields.len(), 110, "직렬화 키 수가 바뀌었다: {fields:?}");
+    assert_eq!(fields.len(), 111, "직렬화 키 수가 바뀌었다: {fields:?}");
     for field in &fields {
         let n = KEYBINDING_LEVELS
             .iter()

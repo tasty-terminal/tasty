@@ -108,6 +108,7 @@ const EXPECTED: &[Row] = &[
     row("file_picker", true, false, true, PANEL),
     row("port_scanner", true, false, true, PANEL),
     row("command_palette", true, false, true, RAISED),
+    row("child_graph", true, false, false, PANEL),
     row("dag_list", true, false, false, PANEL),
     row("remote_tool", true, false, true, PANEL),
     row("remote_attach", true, false, true, PANEL),
@@ -212,7 +213,7 @@ fn expected(id: &str) -> Row {
 #[test]
 fn the_table_covers_every_declared_popup_once() {
     let ids: Vec<&str> = declared().iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids.len(), 35, "정의 34개와 설정 창의 단축키 충돌 확인");
+    assert_eq!(ids.len(), 36, "정의 35개와 설정 창의 단축키 충돌 확인");
     let mut sorted = ids.clone();
     sorted.sort_unstable();
     sorted.dedup();
@@ -308,6 +309,7 @@ const INPUT_EXPECTED: &[(&str, PopupKeyboard, PopupEscape, PopupOutsideClick, bo
         ("file_picker", Text, EscClose, OutUnfocus, true),
         ("port_scanner", Text, EscClose, OutClose, true),
         ("command_palette", Text, EscClose, OutClose, true),
+        ("child_graph", Text, EscClose, OutUnfocus, true),
         ("dag_list", Text, EscClose, OutUnfocus, true),
         ("remote_tool", Text, EscClose, OutUnfocus, true),
         ("remote_attach", Keys, EscClose, OutUnfocus, true),
