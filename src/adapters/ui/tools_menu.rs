@@ -34,6 +34,7 @@ pub(crate) enum BuiltinAction {
     /// workspace 로 정해지므로 `Popup` 과 분기가 다르다 — 이 창은 그 workspace
     /// 를 벗어나면 숨고 돌아오면 다시 뜬다.
     WorkspacePopup(&'static str),
+    ChildGraph,
     /// 파일 피커(docs/features/native-file-picker/index.md) — 단순 `Popup` 과 달리 여는 *전* 활성 workspace 의
     /// mirror 여부로 로컬/원격을 판별해 파일 피커 인스턴스 데이터를 채워야 하므로
     /// 별도 분기.
@@ -73,6 +74,10 @@ const BUILTIN_TOOLS: &[BuiltinTool] = &[
         action: BuiltinAction::WorkspacePopup(super::popup::dag_list::DAG_LIST_POPUP_ID),
     },
     BuiltinTool {
+        label_key: "child_graph.tools_menu_item",
+        action: BuiltinAction::ChildGraph,
+    },
+    BuiltinTool {
         label_key: "filepicker.tools_menu_item",
         action: BuiltinAction::FilePicker,
     },
@@ -94,6 +99,14 @@ impl ToolChoice {
             Self::Plugin(item) => {
                 if let Err(blocked) = run_tool(state, engine, &item, target, None, |_| {}) {
                     blocked.log_not_run("tool", &item.key);
+                }
+            }
+            Self::Builtin(BuiltinAction::ChildGraph) => {
+                if let Some(sid) = target.surface_id() {
+                    state.dispatch_intent(
+                        UiIntent::OpenPopup(crate::adapters::ui::popup::child_graph::request(sid))
+                            .from_user_context_menu(),
+                    );
                 }
             }
             Self::Builtin(BuiltinAction::FilePicker) => {
@@ -139,25 +152,12 @@ pub(crate) fn draw_tools_menu(
     // 디자인처럼 행 사이 간격 없이 쌓는다.
     ui.spacing_mut().item_spacing.y = 0.0;
 
-    let mut open_popup: Option<&'static str> = None;
-    let mut open_workspace_popup: Option<&'static str> = None;
-    let mut open_window: Option<WindowKind> = None;
-    let mut open_file_picker = false;
+    let mut builtin = None;
     for entry in BUILTIN_TOOLS {
         if row(ui, &th, t(entry.label_key), true).clicked() {
-            match entry.action {
-                BuiltinAction::Popup(id) => open_popup = Some(id),
-                BuiltinAction::WorkspacePopup(id) => open_workspace_popup = Some(id),
-                BuiltinAction::Window(k) => open_window = Some(k),
-                BuiltinAction::FilePicker => open_file_picker = true,
-            }
+            builtin = Some(entry.action);
         }
     }
-    let builtin = open_file_picker
-        .then_some(BuiltinAction::FilePicker)
-        .or_else(|| open_workspace_popup.map(BuiltinAction::WorkspacePopup))
-        .or_else(|| open_popup.map(BuiltinAction::Popup))
-        .or_else(|| open_window.map(BuiltinAction::Window));
     if let Some(choice) = builtin {
         return PopupChoice::Submit(ToolChoice::Builtin(choice));
     }

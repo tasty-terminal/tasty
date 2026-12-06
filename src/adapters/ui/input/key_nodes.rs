@@ -637,10 +637,14 @@ fn surface_content(
     let drawer_escape = key.key == Some(egui::Key::Escape)
         && key.modifiers == egui::Modifiers::NONE
         && !key.super_held
-        && state.dag_graph_views.drawer_open(sid)
-        && engine
-            .find_surface_by_id(sid)
-            .is_some_and(|surface| surface.dag().is_some());
+        && engine.find_surface_by_id(sid).is_some_and(|s| {
+            (s.dag().is_some() && state.dag_graph_views.drawer_open(sid))
+                || (s.child_graph().is_some()
+                    && state
+                        .child_graph_views
+                        .get(&sid)
+                        .is_some_and(|v| v.takes_escape()))
+        });
     ScopeContent::Egui {
         sid,
         takes: takes || drawer_escape,

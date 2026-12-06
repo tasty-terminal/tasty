@@ -57,7 +57,7 @@ impl ChildView {
     }
     pub fn back(&mut self) {
         match &mut self.page {
-            Page::Dag { view, .. } if view.canvas.selected.take().is_some() => {}
+            Page::Dag { view, .. } if view.canvas.selected.is_some() => view.canvas.selected = None,
             Page::Dag { creator, .. } => self.page = Page::Dags(*creator),
             Page::Dags(_) => self.page = Page::Children,
             Page::Children => self.graph.selected = None,

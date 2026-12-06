@@ -134,6 +134,12 @@ pub(crate) enum EngineAction {
     #[cfg(feature = "gui")]
     ExplorerHidden { target: SurfaceBinding, show: bool },
     #[cfg(feature = "gui")]
+    ChildGraphTarget {
+        target: SurfaceBinding,
+        base: Option<u32>,
+        full_tree: bool,
+    },
+    #[cfg(feature = "gui")]
     DagSelection {
         target: SurfaceBinding,
         dag_id: Option<String>,
@@ -186,6 +192,26 @@ impl EngineAction {
             #[cfg(feature = "gui")]
             Self::ExplorerHidden { target, show } => {
                 crate::app::explorer_hidden::apply(engine, target, *show)
+            }
+            #[cfg(feature = "gui")]
+            Self::ChildGraphTarget {
+                target,
+                base,
+                full_tree,
+            } => {
+                if target.current(&engine.as_ref())
+                    && let Some(panel) =
+                        engine
+                            .surface_object_mut(target.surface_id())
+                            .and_then(|s| {
+                                s.as_any_mut()
+                                    .downcast_mut::<crate::model::ChildGraphSurface>()
+                            })
+                {
+                    panel.base = *base;
+                    panel.full_tree = Some(*full_tree);
+                    engine.mark_layout_dirty();
+                }
             }
             #[cfg(feature = "gui")]
             Self::DagSelection { .. } => self.apply_dag_selection(engine),

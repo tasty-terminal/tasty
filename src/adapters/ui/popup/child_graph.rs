@@ -25,3 +25,12 @@ pub(crate) fn draw(
     }
     PopupAction::None
 }
+
+pub(crate) fn request(sid: u32) -> crate::intent::OpenRequest {
+    crate::intent::OpenRequest::new(ID, super::PopupScope::Surface(sid))
+        .with_payload(PopupPayload::ChildGraph(Box::new(
+            crate::adapters::ui::surface::child_graph::ChildView::new(Some(sid), false),
+        )))
+        .centered()
+        .focused()
+}

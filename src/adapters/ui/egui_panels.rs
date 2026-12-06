@@ -362,6 +362,7 @@ pub fn draw_egui_panels(
                         panel.full_tree.unwrap_or(false),
                     )
                 });
+                let previous = (view.base, view.full_tree);
                 let mut opened = None;
                 draw_panel_frame_no_margin(ctx, &body_area("child_graph_panel"), info, |ui| {
                     if body_takes_keys
@@ -372,6 +373,22 @@ pub fn draw_egui_panels(
                     }
                     opened = view.draw(ui, engine, true);
                 });
+                let next = (view.base, view.full_tree);
+                if previous != next
+                    && let Some(target) =
+                        crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                {
+                    state.dispatch_intent(
+                        crate::intent::Intent::Engine(
+                            crate::app::engine_action::EngineAction::ChildGraphTarget {
+                                target,
+                                base: next.0,
+                                full_tree: next.1,
+                            },
+                        )
+                        .from_user_context_menu(),
+                    );
+                }
                 if let Some(sid) = opened {
                     state.reveal_surface(engine, sid);
                 }

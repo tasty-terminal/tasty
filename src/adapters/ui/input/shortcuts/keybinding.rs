@@ -797,21 +797,8 @@ impl MainView {
             return;
         };
         state.dispatch_intent(
-            UiIntent::TogglePopup(
-                crate::intent::OpenRequest::new(
-                    crate::adapters::ui::popup::child_graph::ID,
-                    crate::adapters::ui::popup::PopupScope::Surface(sid),
-                )
-                .with_payload(crate::adapters::ui::popup::PopupPayload::ChildGraph(
-                    Box::new(crate::adapters::ui::surface::child_graph::ChildView::new(
-                        Some(sid),
-                        false,
-                    )),
-                ))
-                .centered()
-                .focused(),
-            )
-            .from_user_shortcut("toggle_child_graph"),
+            UiIntent::TogglePopup(crate::adapters::ui::popup::child_graph::request(sid))
+                .from_user_shortcut("toggle_child_graph"),
         );
     }
 
