@@ -16,6 +16,7 @@ pub(super) struct Dags {
 struct Read {
     id: u64,
     at: Instant,
+    delivered: bool,
     result: Option<Result<WorkspaceDag, Gap>>,
 }
 pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
@@ -50,6 +51,7 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
                 .find(|((p, _), r)| *p == peer && r.id == request_id)
             {
                 r.at = Instant::now();
+                r.delivered = false;
                 r.result = Some(result);
             }
         }
@@ -180,7 +182,8 @@ pub(crate) fn workspace(
     };
     let key = (peer, ws);
     let now = Instant::now();
-    if let Some(read) = st.dags.client.get(&key) {
+    let State { dags, mirrors, .. } = &mut *st;
+    if let Some(read) = dags.client.get_mut(&key) {
         if read.result.is_none() && read.at.elapsed() < Duration::from_secs(5) {
             return Some(Err(Gap::Pending));
         }
@@ -188,9 +191,10 @@ pub(crate) fn workspace(
             st.dags.client.remove(&key);
             return Some(Err(Gap::Timeout));
         }
-        if read.at.elapsed() < Duration::from_millis(500)
+        if (!read.delivered || read.at.elapsed() < Duration::from_millis(500))
             && let Some(res) = &read.result
         {
+            read.delivered = true;
             return Some(res.as_ref().map_err(|g| *g).and_then(|data| {
                 if data.workspace != ws {
                     return Err(Gap::Refused);
@@ -201,10 +205,10 @@ pub(crate) fn workspace(
                     task.workspace_id = local_ws;
                     task.created_by_surface = task
                         .created_by_surface
-                        .and_then(|sid| st.mirrors.local_id(local_ws, sid));
+                        .and_then(|sid| mirrors.local_id(local_ws, sid));
                     if let Some(attempt) = &mut task.attempt
                         && let Some(mut agent) = attempt.agent.take()
-                        && let Some(local) = st.mirrors.local_id(local_ws, agent.surface_id)
+                        && let Some(local) = mirrors.local_id(local_ws, agent.surface_id)
                     {
                         agent.surface_id = local;
                         attempt.agent = Some(agent);
@@ -231,6 +235,7 @@ pub(crate) fn workspace(
         Read {
             id,
             at: now,
+            delivered: false,
             result: None,
         },
     );

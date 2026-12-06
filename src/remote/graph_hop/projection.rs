@@ -31,7 +31,11 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
                     mirrors::read_parent(sid, *origin, holders.get(&sid).copied(), full),
                 )
             });
-        for (address, result) in down.into_iter().chain(up) {
+        for ((address, result), upward) in down
+            .into_iter()
+            .map(|v| (v, false))
+            .chain(up.map(|v| (v, true)))
+        {
             ids.insert(address, sid);
             match result {
                 Ok(p) => {
@@ -41,7 +45,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
                 }
                 Err(gap) => {
                     pending |= gap == Gap::Pending;
-                    gaps.push(json!({"at":sid,"reason":gap}));
+                    gaps.push(json!({"at":sid,"reason":gap,"upward":upward}));
                 }
             }
         }
@@ -49,9 +53,15 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
     if combined.nodes.is_empty() && gaps.is_empty() && combined.frontiers.is_empty() {
         return (tree.clone(), false);
     }
-    for alias in &combined.aliases {
-        if let Some(id) = ids.get(&alias.mirror).copied() {
-            ids.entry(alias.original.clone()).or_insert(id);
+    for _ in 0..super::MAX_HOPS {
+        let previous = ids.len();
+        for alias in &combined.aliases {
+            if let Some(id) = ids.get(&alias.mirror).copied() {
+                ids.entry(alias.original.clone()).or_insert(id);
+            }
+        }
+        if previous == ids.len() {
+            break;
         }
     }
     fn wire_id(key: &NodeKey, ids: &HashMap<Address, u32>) -> Value {

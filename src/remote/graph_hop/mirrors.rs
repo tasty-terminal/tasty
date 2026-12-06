@@ -162,7 +162,7 @@ pub(crate) fn peer_of(ws: u32, epoch: &ConnectionEpoch) -> Option<Peer> {
         .mirrors
         .links
         .get(&ws)
-        .filter(|s| s.epoch.same(epoch) && s.epoch.is_active())
+        .filter(|s| s.connected && s.epoch.same(epoch) && s.epoch.is_active())
         .map(|s| s.peer)
 }
 pub(super) fn map_child(peer: Peer, ws: u32, remote: u32) -> Option<u32> {
@@ -171,7 +171,12 @@ pub(super) fn map_child(peer: Peer, ws: u32, remote: u32) -> Option<u32> {
         .mirrors
         .links
         .get(&ws)
-        .filter(|s| s.peer == peer && s.epoch.is_active() && s.mapping.get(&local) == Some(&remote))
+        .filter(|s| {
+            s.connected
+                && s.peer == peer
+                && s.epoch.is_active()
+                && s.mapping.get(&local) == Some(&remote)
+        })
         .map(|_| local)
 }
 pub(crate) struct BaseIdentity {

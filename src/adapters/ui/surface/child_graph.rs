@@ -338,8 +338,14 @@ impl ChildView {
                         ),
                         ("role", card.role.clone()),
                         ("cwd", card.cwd.clone()),
-                        ("evidence", card.surface.map(|_| card.evidence.clone())),
-                        ("last_report", card.last_report.map(|v| v.to_string())),
+                        (
+                            "evidence",
+                            (!card.evidence.is_empty()).then(|| card.evidence.clone()),
+                        ),
+                        (
+                            "last_report",
+                            card.last_report.map(dag_graph::model::format_clock),
+                        ),
                     ] {
                         if let Some(value) = value {
                             tasty_ui_widgets::drawer_row(

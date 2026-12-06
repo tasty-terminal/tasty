@@ -86,7 +86,14 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
                     .as_str()
                     .map_or_else(|| format!("#{id}"), str::to_owned)
             });
-        let state = row["state"].as_str().unwrap_or("unknown").to_owned();
+        let state = row["state"]
+            .as_str()
+            .unwrap_or(if kind == GraphNodeKind::Gap {
+                "unverified"
+            } else {
+                "unknown"
+            })
+            .to_owned();
         let label = match kind {
             GraphNodeKind::External => t("child_graph.card.external").into(),
             GraphNodeKind::Gap => t("child_graph.card.not_attached").into(),
@@ -107,7 +114,11 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             label,
             role: row["role"].as_str().map(str::to_owned),
             cwd: row["cwd"].as_str().map(str::to_owned),
-            evidence: row["evidence"].as_str().unwrap_or_default().into(),
+            evidence: row["confidence"]
+                .as_str()
+                .map(|v| t(&format!("child_graph.confidence.{v}")))
+                .unwrap_or_default()
+                .into(),
             last_report: row["last_report_at"].as_u64(),
         });
     }

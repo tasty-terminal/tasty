@@ -81,7 +81,7 @@ fn demos() -> Vec<Demo> {
             accent: |t| t.accent_success().to_egui(),
             path: &["six", "pane 1", "code", "surface 2"],
             fields: vec![
-                path_field("Working directory", "~/tasty", "~"),
+                path_field(crate::i18n::t("preset.edit.cwd"), "~/tasty", "~"),
                 field("Startup command", "cargo watch -x run", "(none)"),
             ],
             dirty: false,
@@ -125,7 +125,7 @@ fn demos() -> Vec<Demo> {
             accent: |t| t.accent_success().to_egui(),
             path: &["claude", "pane 1", "edit", "surface 1"],
             fields: vec![
-                path_field("Working directory", "~/tasty/src", "~"),
+                path_field(crate::i18n::t("preset.edit.cwd"), "~/tasty/src", "~"),
                 field("Startup command", "", "(none)"),
             ],
             dirty: true,
