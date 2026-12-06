@@ -4394,6 +4394,15 @@ fn a_host_cover_takes_the_click_and_escape_above_an_official_plugin_popup() {
 fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     let display = x11_harness_display().expect("private X11 display");
     let app = TastyInstance::spawn();
+    // Both bindings are live. The receiving page reaches the Window palette before Engine settings.
+    let settings = app.call(
+        "debug.settings.apply",
+        json!({"settings":{"keybindings":{
+            "toggle_command_palette":["ctrl+shift+p"],
+            "toggle_settings":["ctrl+shift+p"]
+        }}}),
+    );
+    assert_eq!(settings["applied"], true);
     let page = app.tasty_home().join("popup-focus.html");
     std::fs::write(
         &page,

@@ -4,7 +4,12 @@
 //! repeat는 [`WebViewKeySink::consumes_repeat`]로 다시 실행하지 않고 막을지만 정한다. Linux의 키 press는
 //! repeat 표시가 없어 반복 이벤트도 일반 press로 전달한다.
 
+use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
+use crate::plugin_bridge::key_dispatch::WebViewCommandBinding;
+use crate::settings::KeybindingSettings;
 use std::cell::RefCell;
+use std::rc::Rc;
+use tasty_plugin_manifest::CommandScope;
 
 use winit::keyboard::{Key, ModifiersState, PhysicalKey};
 
@@ -96,6 +101,43 @@ fn is_engine_extra_edit_key(key: &Key, mods: ModifiersState) -> bool {
         || (cfg!(target_os = "linux") && mods == ModifiersState::CONTROL && ch("/"))
 }
 
+/// 입력 시점에 각 범위에서 고른 첫 명령. 소유자가 있는 페이지는 그 플러그인의 명령만 받는다.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ReceivedCommands {
+    pub(crate) host: PathLevels,
+    pub(crate) keybindings: Rc<KeybindingSettings>,
+    pub(crate) surface: Option<(String, String)>,
+    pub(crate) global: Option<(String, String)>,
+}
+
+pub(crate) enum ReceivedBinding<'a> {
+    Plugin(CommandScope, &'a (String, String)),
+    Host(KeyLevel),
+}
+
+impl ReceivedCommands {
+    pub(crate) fn ordered(&self) -> impl Iterator<Item = ReceivedBinding<'_>> {
+        PathLevels::all().toward_root().flat_map(|level| {
+            let plugin = match level {
+                KeyLevel::Surface => self
+                    .surface
+                    .as_ref()
+                    .map(|c| ReceivedBinding::Plugin(CommandScope::Surface, c)),
+                KeyLevel::Engine => self
+                    .global
+                    .as_ref()
+                    .map(|c| ReceivedBinding::Plugin(CommandScope::Global, c)),
+                _ => None,
+            };
+            plugin.into_iter().chain(
+                self.host
+                    .contains(level)
+                    .then_some(ReceivedBinding::Host(level)),
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebViewKeyEvent {
     /// 창 bridge 안에서 가져간 순서대로 늘어나는 일련번호. 처리 결과를 키를 가져간 WebView의 사본에 짝짓는다.
@@ -105,6 +147,7 @@ pub struct WebViewKeyEvent {
     /// 물리 위치 폴백을 적용한 조회 키.
     pub key: Key,
     pub mods: ModifiersState,
+    pub(crate) commands: ReceivedCommands,
 }
 
 fn shortcut_lookup_key(key: Key, physical: &PhysicalKey, mods: ModifiersState) -> Key {
@@ -117,11 +160,7 @@ pub struct ShortcutSources {
     pub host: Vec<String>,
     /// 같은 의미의 plugin 조합을 제외할 페이지 예약 목록.
     pub page_reserved: Vec<String>,
-    /// 매니페스트와 사용자 설정을 합친 plugin Global 명령 조합. plugin surface가 아닌 WebView에서 실행되는 범위다.
-    pub plugin: Vec<String>,
-    /// plugin별 모든 명령(Global·Surface) 조합. 그 plugin의 surface가 키를 받으면 이 조합만 실행 범위다
-    /// (다른 plugin의 명령은 실행하지 않는다, `run_forwarded_plugin_binding`).
-    pub plugin_owned: Vec<(String, Vec<String>)>,
+    pub commands: Vec<WebViewCommandBinding>,
     /// 주소 띠가 있는 html 페이지에서만 host가 가져갈 조합(주소창 포커스).
     pub address: Vec<String>,
     /// 공통 새로고침 조합. 페이지 예약 조합과 같으면 가져가지 않는다.
@@ -133,23 +172,37 @@ pub struct ShortcutSources {
 /// 설정에서 만든 host 키 조합의 사본. 호출자가 변경 시 교체해야 한다.
 #[derive(Debug, Clone, Default)]
 pub struct HostShortcutPolicy {
-    /// host·새로고침·plugin Global 조합. plugin surface가 아닌 WebView의 판정이다.
-    combos: Vec<String>,
-    /// host·새로고침 조합. plugin surface의 판정은 이것과 그 plugin의 조합을 쓴다.
-    host_only: Vec<String>,
-    plugin_owned: std::collections::HashMap<String, Vec<String>>,
+    keybindings: Rc<KeybindingSettings>,
+    address_keybindings: Rc<KeybindingSettings>,
+    categories_enabled: bool,
+    host: Vec<String>,
+    commands: Vec<WebViewCommandBinding>,
     address: Vec<String>,
     edit: Vec<(WebViewEditAction, Vec<String>)>,
 }
 
 impl HostShortcutPolicy {
-    /// 같은 문자열은 중복 제거한다. 새로고침·plugin만 예약 조합과 의미를 비교한다.
+    #[cfg(test)]
     pub fn new(sources: ShortcutSources) -> Self {
+        let mut kb = crate::adapters::ui::input::key_path::path_keybindings(
+            &KeybindingSettings::default(),
+            Some(PathLevels::empty()),
+        );
+        kb.toggle_sidebar = sources.host.clone();
+        kb.refresh = sources.refresh.clone();
+        kb.explorer_focus_address = sources.address.clone();
+        Self::from_bindings(sources, kb, false)
+    }
+
+    pub(crate) fn from_bindings(
+        sources: ShortcutSources,
+        mut kb: KeybindingSettings,
+        categories_enabled: bool,
+    ) -> Self {
         let ShortcutSources {
             host,
             page_reserved,
-            plugin,
-            plugin_owned,
+            mut commands,
             address,
             refresh,
             edit,
@@ -178,58 +231,98 @@ impl HostShortcutPolicy {
             }
         }
 
-        let mut combos = host_only.clone();
-        for combo in plugin {
-            if !reserved(&combo) {
-                push(&mut combos, combo);
-            }
+        for command in &mut commands {
+            command.keys.retain(|combo| !reserved(combo));
         }
-        let plugin_owned = plugin_owned
-            .into_iter()
-            .map(|(plugin_id, owned)| {
-                let mut kept = Vec::new();
-                for combo in owned {
-                    if !reserved(&combo) {
-                        push(&mut kept, combo);
-                    }
-                }
-                (plugin_id, kept)
-            })
-            .collect();
-
+        commands.retain(|command| !command.keys.is_empty());
+        kb.refresh.retain(|combo| !reserved(combo));
+        let address_keybindings = Rc::new(kb.clone());
+        kb.explorer_focus_address.clear();
         Self {
-            combos,
-            host_only,
-            plugin_owned,
+            keybindings: Rc::new(kb),
+            address_keybindings,
+            categories_enabled,
+            host: host_only,
+            commands,
             address,
             edit,
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn combos(&self) -> &[String] {
-        &self.combos
-    }
-
-    /// plugin surface가 아닌 WebView에서 host가 가져갈 조합인지.
-    #[cfg(test)]
-    pub fn claims(&self, key: &Key, mods: ModifiersState) -> bool {
-        self.claims_on(key, mods, None)
-    }
-
-    /// `owner`는 키를 받은 surface를 소유한 plugin이다. 그 plugin의 surface에서는 host 조합과 그 plugin의
-    /// 명령만 실행되므로 다른 plugin의 Global 조합은 가져가지 않는다.
-    pub fn claims_on(&self, key: &Key, mods: ModifiersState, owner: Option<&str>) -> bool {
-        match owner {
-            None => tasty_key_match::matches_any_binding(&self.combos, key, mods),
-            Some(plugin_id) => {
-                tasty_key_match::matches_any_binding(&self.host_only, key, mods)
-                    || self
-                        .plugin_owned
-                        .get(plugin_id)
-                        .is_some_and(|owned| tasty_key_match::matches_any_binding(owned, key, mods))
+    pub(crate) fn combos(&self) -> Vec<String> {
+        let mut combos = self.host.clone();
+        for command in self
+            .commands
+            .iter()
+            .filter(|c| c.scope == CommandScope::Global)
+        {
+            for key in &command.keys {
+                if !combos.contains(key) {
+                    combos.push(key.clone());
+                }
             }
         }
+        combos
+    }
+
+    #[cfg(test)]
+    pub fn claims(&self, key: &Key, mods: ModifiersState) -> bool {
+        self.capture(key, mods, None, false).is_some()
+    }
+
+    pub(crate) fn capture(
+        &self,
+        key: &Key,
+        mods: ModifiersState,
+        owner: Option<&str>,
+        address: bool,
+    ) -> Option<ReceivedCommands> {
+        if self.matches_edit_binding(key, mods) {
+            return None;
+        }
+        let mut matched = ReceivedCommands {
+            host: PathLevels::empty(),
+            keybindings: if address {
+                self.address_keybindings.clone()
+            } else {
+                self.keybindings.clone()
+            },
+            surface: None,
+            global: None,
+        };
+        for command in &self.commands {
+            if owner.is_some_and(|id| id != command.plugin_id) {
+                continue;
+            }
+            let slot = match command.scope {
+                CommandScope::Global => &mut matched.global,
+                CommandScope::Surface if owner.is_some() => &mut matched.surface,
+                CommandScope::Surface => continue,
+            };
+            if slot.is_none() && tasty_key_match::matches_any_binding(&command.keys, key, mods) {
+                *slot = Some((command.plugin_id.clone(), command.command_id.clone()));
+            }
+        }
+        let host = tasty_key_match::matches_any_binding(&self.host, key, mods);
+        if host {
+            matched.host =
+                PathLevels::from_levels(crate::adapters::ui::input::key_nodes::matching_levels(
+                    &self.keybindings,
+                    Default::default(),
+                    self.categories_enabled,
+                    key,
+                    mods,
+                ));
+        }
+        let address = address && self.claims_for_address(key, mods);
+        if address {
+            matched.host = matched.host.with(KeyLevel::Surface);
+        }
+        (matched.host != PathLevels::empty()
+            || matched.surface.is_some()
+            || matched.global.is_some())
+        .then_some(matched)
     }
 
     /// 엔진 기본 키까지 포함해 편집 바인딩에 걸리는지. 입력을 막은 동안 페이지로 보내지 않을 키다.
@@ -798,12 +891,20 @@ impl WebViewKeyBridge {
     }
 
     /// host가 가져갈 조합인지만 판정한다. 큐는 바꾸지 않는다.
-    fn claims(&self, surface_id: u32, key: &Key, mods: ModifiersState) -> bool {
+    fn captured_commands(
+        &self,
+        surface_id: u32,
+        key: &Key,
+        mods: ModifiersState,
+    ) -> Option<ReceivedCommands> {
         let policy = self.policy.borrow();
         let owners = self.surface_owners.borrow();
-        policy.claims_on(key, mods, owners.get(&surface_id).map(String::as_str))
-            || (self.address_surfaces.borrow().contains(&surface_id)
-                && policy.claims_for_address(key, mods))
+        policy.capture(
+            key,
+            mods,
+            owners.get(&surface_id).map(String::as_str),
+            self.address_surfaces.borrow().contains(&surface_id),
+        )
     }
 }
 
@@ -872,9 +973,7 @@ impl WebViewKeySink for WebViewKeyBridge {
         mods: ModifiersState,
     ) -> Option<u64> {
         let key = shortcut_lookup_key(key, &physical, mods);
-        if !self.claims(surface_id, &key, mods) {
-            return None;
-        }
+        let commands = self.captured_commands(surface_id, &key, mods)?;
         let id = self.next_id();
         // 누름 알림과 같은 대기열에 도착 순서대로 넣는다. 그 앞 누름의 전이 뒤에 처리된다.
         self.inputs
@@ -884,6 +983,7 @@ impl WebViewKeySink for WebViewKeyBridge {
                 surface_id,
                 key,
                 mods,
+                commands,
             }));
         Some(id)
     }
@@ -934,7 +1034,7 @@ impl WebViewKeySink for WebViewKeyBridge {
             return true;
         }
         let key = shortcut_lookup_key(key.clone(), physical, mods);
-        self.claims(surface_id, &key, mods)
+        self.captured_commands(surface_id, &key, mods).is_some()
     }
 
     fn note_press(&self, surface_id: u32) {
@@ -1065,12 +1165,20 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
+    fn global(keys: Vec<String>) -> Vec<WebViewCommandBinding> {
+        vec![WebViewCommandBinding {
+            plugin_id: "test".into(),
+            command_id: "global".into(),
+            scope: CommandScope::Global,
+            keys,
+        }]
+    }
+
     fn policy(host: &[&str], page_reserved: &[&str], plugin: &[&str]) -> HostShortcutPolicy {
         HostShortcutPolicy::new(ShortcutSources {
             host: strings(host),
             page_reserved: strings(page_reserved),
-            plugin: strings(plugin),
-            plugin_owned: Vec::new(),
+            commands: global(strings(plugin)),
             address: Vec::new(),
             refresh: Vec::new(),
             edit: Vec::new(),
@@ -1186,8 +1294,7 @@ mod tests {
         let p = HostShortcutPolicy::new(ShortcutSources {
             host: Vec::new(),
             page_reserved: strings(&reserved),
-            plugin: variants.clone(),
-            plugin_owned: Vec::new(),
+            commands: global(variants.clone()),
             address: Vec::new(),
             refresh: Vec::new(),
             edit: Vec::new(),
@@ -1201,8 +1308,7 @@ mod tests {
         let p = HostShortcutPolicy::new(ShortcutSources {
             host: Vec::new(),
             page_reserved: strings(&reserved),
-            plugin: strings(&["ctrl+shift+h"]),
-            plugin_owned: Vec::new(),
+            commands: global(strings(&["ctrl+shift+h"])),
             address: Vec::new(),
             refresh: Vec::new(),
             edit: Vec::new(),
@@ -1888,8 +1994,7 @@ mod tests {
         let p = HostShortcutPolicy::new(ShortcutSources {
             host: Vec::new(),
             page_reserved: strings(&["ctrl+c", "f3"]),
-            plugin: Vec::new(),
-            plugin_owned: Vec::new(),
+            commands: global(Vec::new()),
             address: Vec::new(),
             refresh: strings(&["f5", "r", "CTRL+C", "F3", "ctrl+alt+r"]),
             edit: Vec::new(),

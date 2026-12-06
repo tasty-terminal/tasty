@@ -58,7 +58,7 @@ plugin 도구의 단축키는 `[[contributes.commands]]`로 선언하고 Plugins
 - **처리자**: Markdown 이 첫 소비자다([Markdown 새로고침](../../surfaces/markdown/index.md)). 탐색기는 host 가 처리자라 같은 키 처리 안에서 목록을 한 번 다시 읽고 신호도 낸다. 터미널은 아무것도 하지 않는다 — 키는 공통 동작으로 소비되므로 PTY 로 F5 제어 시퀀스가 가지 않고 화면·PTY·셸에 변화가 없다. 따라서 기본값 `f5` 가 있는 동안 터미널 안 프로그램(mc·htop·vim 매핑 등)은 F5 를 받지 못한다. 이 프로그램에 F5 를 쓰려면 `refresh` 를 해제하거나 다른 키로 바꾼다. 해제하면 F5 는 다시 PTY 로 간다. 다른 kind(html 등)는 신호만 발행되고 처리자가 없으면 아무 일도 없다. host 는 "갱신 성공" 을 표시하지 않는다.
 - **탐색기 전용 키와의 공존**: `explorer_refresh` 는 그대로 남는다. 공통 키 검사가 탐색기 전용 키보다 먼저라, 두 필드가 같은 조합(기본 `f5`)이어도 탐색기에서는 한 번만 새로고침한다. 두 필드는 `SHARED_COMBO_PAIRS` 로 같은 조합을 충돌 없이 공유한다. 기존 설정 파일에 `refresh` 가 없고 `explorer_refresh = ["f5"]` 가 있어도 기본 `f5` 는 지워지지 않는다. 다른 동작에 사용자가 `f5` 를 줬다면 기존 규칙대로 기본값에서 걷어 낸다. 탐색기 이름 변경·주소 입력 중에는 입력이 우선이라 두 키 모두 처리하지 않는다.
 - **바인딩 변경·해제**: 키를 바꾸면 새 키만 신호를 내고 이전 키는 원래 경로(터미널이면 PTY 입력)로 돌아간다. 빈 목록이면 신호를 내지 않는다.
-- **중복 방지와 우선순위**: 한 번의 press 는 한 경로에서만 처리된다. 순서는 페이지 예약 편집 동작(`find`·`copy`·`cut`·`paste`·`select_all`·`page_undo`·`page_redo`) > plugin 명령 > 공통 새로고침·다른 host 동작이다. 설정의 충돌 검사가 예약 동작과 같은 조합을 막고, WebView 정책도 예약 조합과 같은 새로고침 조합은 가져가지 않는다. 그 자리에서 실행 범위에 드는 plugin 명령(포커스가 plugin surface 면 그 plugin 의 명령, 아니면 global 명령)이 같은 키를 쓰면 plugin 명령이 먼저 가져가고 공통 신호는 내지 않는다. 다른 plugin 의 global 명령은 plugin surface 가 포커스인 동안 실행 범위가 아니므로, 그 surface 에서는 같은 키여도 공통 새로고침이 처리된다. native WebView 가 가져간 새로고침 키의 대상 페이지를 잡지 못하면 모델 포커스 surface 로 보내지 않는다. 키를 받은 WebView 가 남아 있는데 그 surface 를 새로고침 대상으로 잡지 못했다면 동작하지 않은 키이므로 그 키를 WebView 에 다시 넣어 페이지·엔진으로 보낸다(Linux·Windows·macOS). 키를 받은 WebView 가 이미 사라졌으면 다시 넣을 곳이 없어 버린다([동작하지 않은 키](../../design/systems/webview.md#편집-액션)). WebView 에서 host 가 가져간 키는 페이지에 전달되지 않으므로 엔진 기본 reload 와 겹치지 않는다. 명령 팔레트의 **refresh** 는 같은 함수를 호출하며 payload 의 `trigger` 만 `palette` 다. OS 메뉴에는 이 항목이 없다. 키를 누르고 있을 때의 반복(auto-repeat)은 경로마다 다르다. host 키 입력(winit — 터미널·탐색기·html 주소 띠)과 Linux native WebView(WebKitGTK)는 반복 이벤트도 각각 하나의 press 로 처리해 반복 수만큼 신호가 난다. Windows(`WasKeyDown`)·macOS(`isARepeat`) native WebView 는 첫 press 만 신호가 되고, host가 가져가는 키의 반복은 다시 실행하지 않는다. Windows·macOS 는 첫 press 가 동작하지 않아 페이지로 넘어갔으면 반복도 페이지로 보내고, 동작했으면 소비한다(아래 auto-repeat 필터 항목). 처리 중 재요청은 처리자가 정리한다(Markdown mirror 는 새 요청이 이전 요청의 회신을 대신한다).
+- **중복 방지와 우선순위**: 한 번의 press 는 한 경로에서만 처리된다. 페이지 편집 키가 먼저다. 같은 키에 페이지를 소유한 플러그인의 Surface 명령과 공통 새로고침이 묶여 있으면 Surface 명령을 먼저 시도한다. 공통 새로고침도 Surface 범위여서 플러그인의 Global 명령보다 가깝다. WebView 정책은 예약 조합과 같은 새로고침 조합을 페이지에 남긴다. native WebView 가 가져간 새로고침 키의 대상 페이지를 잡지 못하면 모델 포커스 surface 로 보내지 않는다. 키를 받은 WebView 가 남아 있는데 그 surface 를 새로고침 대상으로 잡지 못했다면 동작하지 않은 키이므로 그 키를 WebView 에 다시 넣어 페이지·엔진으로 보낸다(Linux·Windows·macOS). 키를 받은 WebView 가 이미 사라졌으면 다시 넣을 곳이 없어 버린다([동작하지 않은 키](../../design/systems/webview.md#편집-액션)). WebView 에서 host 가 가져간 키는 페이지에 전달되지 않으므로 엔진 기본 reload 와 겹치지 않는다. 명령 팔레트의 **refresh** 는 같은 함수를 호출하며 payload 의 `trigger` 만 `palette` 다. OS 메뉴에는 이 항목이 없다. 키를 누르고 있을 때의 반복(auto-repeat)은 경로마다 다르다. host 키 입력(winit — 터미널·탐색기·html 주소 띠)과 Linux native WebView(WebKitGTK)는 반복 이벤트도 각각 하나의 press 로 처리해 반복 수만큼 신호가 난다. Windows(`WasKeyDown`)·macOS(`isARepeat`) native WebView 는 첫 press 만 신호가 되고, host가 가져가는 키의 반복은 다시 실행하지 않는다. Windows·macOS 는 첫 press 가 동작하지 않아 페이지로 넘어갔으면 반복도 페이지로 보내고, 동작했으면 소비한다(아래 auto-repeat 필터 항목). 처리 중 재요청은 처리자가 정리한다(Markdown mirror 는 새 요청이 이전 요청의 회신을 대신한다).
 - **입력 게이트**: 다른 단축키와 같은 [키 경로](../../architecture/input-layer.md#키-입력-경로) 규칙을 따르는 Surface level 단축키다. 받는 노드와 경로는 `key_route::route_key`·`key_path::focus_path_levels`, native WebView 가 넘긴 키는 `app::webview_keys::forwarded_key_target` 이 정본이다. 설정·플러그인 같은 modal 창이 열려 있는 동안에는 신호를 내지 않는다(아래 native 키 큐의 게이트). Markdown 의 주소칸·검색칸은 WebView 안의 DOM 입력이라 그 Surface 로 전달된다. 단 Markdown 의 갱신은 다시 만든 HTML 이 지금 실린 본문과 다르면 문서 HTML 을 통째로 다시 싣는다(`load_html`). 그래서 주소칸에 입력하던 draft, 열린 검색 바와 검색어, 선택, 진행 중이던 IME 조합은 초기화되고 스크롤 위치만 best-effort 로 복원된다. 문서 안 Reload 버튼·파일 감시 갱신·`markdown.reload` 와 같은 결과다. 본문이 같으면 다시 싣지 않아 입력과 선택이 그대로다([Markdown 새로고침](../../surfaces/markdown/index.md)). html 의 host 주소 띠가 포커스면 새로고침 키는 그 띠의 surface 를 새로고침하고 띠의 입력 draft·커서·선택은 그대로 둔다(`try_consume_address_refresh_key`·`remap_html_address_keys`, 시험 `pass_focus::a_refresh_key_on_the_address_band_stays_in_the_egui_queue_once`). 탐색기의 이름 변경·주소 입력 중에는 기존 탐색기 새로고침과 같이 입력이 우선이라 처리하지 않는다. host 가 가져간 새로고침 키는 문자를 만들지 않는다(WebView 위의 보조키 없는 키는 아래 항목). 입력이 초기화되는지는 처리자의 갱신 방식이 정한다.
 - **WebView 위의 보조키 없는 키**: 다른 host 동작과 같이 보조키가 없어도 host 가 가져간다. 보조키 없는 문자 키(`r` 등)로 바꾸면 WebView 위에서는 그 글자 입력 대신 새로고침이 된다.
 - **외부 자동화**: 이 신호는 사용자 입력에서만 만든다. 에이전트용 IPC·CLI 는 없다(Markdown 은 기존 `markdown.reload` 가 있다).
@@ -199,13 +199,9 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
   명령의 effective binding(매니페스트 `default_keybinding` / 사용자 override / host 액션
   상속). 포워딩 계층에 키 리터럴은 없다. 도출은 단축키 계층
   (`src/adapters/ui/input/shortcuts/webview_claims.rs`)이 하고, 브리지의 정책은 그 결과인
-  콤보 목록만 받는다([WebView 호스트 계약](../../design/systems/webview.md)).
-- **plugin 바인딩은 scope 로 미리 거르지 않되, 비활성 plugin 은 제외한다** — 스냅샷은
-  활성 plugin 의 모든 명령을 담는 상위집합이다(키가 host 에 도착하는 시점의 모델 포커스를
-  브리지가 claim 시점에는 알 수 없다). 비활성 plugin 명령은 실행할 수 없으므로 claim
-  하면 키가 페이지에도 host 에도 안 가고 사라진다 — `is_disabled` 로 거른다. 도달 이후의
-  우선순위 판정은 winit 경로(`dispatch_plugin_shortcut_key`)와 같은 창 단계 `plugin_shortcut_in_window` 가 한다 — 모델
-  포커스가 어떤 plugin surface 에 있으면 그 plugin 의 명령만 후보다([key-mapping.md](../../design/policies/key-mapping.md)).
+  바인딩과 범위별 명령 ID를 받는다([WebView 호스트 계약](../../design/systems/webview.md)).
+- 콜백은 키를 받은 페이지의 소유 플러그인에서 Surface·Global 명령을 고른다. 소유 플러그인이 없는 페이지에서는 활성 플러그인의 Global 명령만 후보다.
+  창은 수신 페이지의 키 소유권을 재확인하고 가까운 범위부터 실행한다. 큐에서 기다리는 동안 키 설정이 바뀌어도 원래 입력의 후보 순서와 명령 ID를 유지한다.
 - **페이지 예약 콤보 대조는 콤보 동등성으로 한다** — plugin 매니페스트는 raw 문자열
   (`"Ctrl+F"`)이라 사용자 설정(`"ctrl+f"`)과 대소문자·modifier 순서가 다를 수 있어, 실제
   매칭과 같은 파싱 경로(`shortcuts::bindings_equivalent`)로 정규화해 비교한다. 원시 문자열
@@ -232,7 +228,7 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
   `find` 에서 뺀 조합을 다른 host 동작에 주면 ①·③에 들지 않는 한 host 가 가져간다. 두 동작이
   같은 조합을 갖는 상태는 단축키 탭의 충돌 확인(`find_conflict`)을 거쳐야 저장된다.
   ③ 웹 화면 포커스에서 동작하지 않는 동작 — explorer 전용 액션 `explorer_undo`·`explorer_redo`·`explorer_back`·`explorer_forward`·`explorer_new_folder`·`explorer_new_file`·`explorer_refresh`·`explorer_go_up`·`explorer_toggle_preview`·`explorer_toggle_hidden`·`explorer_properties`와 `copy_path` 는 explorer 에 포커스가 있을 때만 동작해
-  webview 위에서는 할 일이 없다. `fullscreen_stage_exit` 는 넘어온 키로 실행되지 않고, 카테고리를 끈 동안에는 카테고리 전환 축과 `toggle_categories_collapsed` 가 동작하지 않는다.
+  webview 위에서는 할 일이 없다. 탐색기의 이름 변경·휴지통 키와 코드 입력칸의 적용·취소 키도 페이지에 남긴다. 같은 키에 탭 이름 변경처럼 실행 가능한 명령이 있으면 그 명령을 처리한다. `fullscreen_stage_exit` 는 넘어온 키로 실행되지 않고, 카테고리를 끈 동안에는 카테고리 전환 축과 `toggle_categories_collapsed` 가 동작하지 않는다.
   explorer 실행 취소의 기본값 `Ctrl+Z`·`Ctrl+Shift+Z` 는 페이지에서 `page_undo`·`page_redo` 가 쓰고 `Alt+←`·`Alt+→` 는 페이지의 뒤로·앞으로 키다.
   plugin 명령은 키를 받은 surface 의 실행 범위(그 plugin 의 surface 면 그 plugin 의 명령, 아니면 Global 명령)에 드는 조합만 가져간다.
   주소창 포커스 `explorer_focus_address` 는 html surface 의 주소 띠에도 쓰이므로 ③에 넣지 않고 host 가 가져간다([html 주소 표시줄](../../surfaces/html/index.md#주소-표시줄)).

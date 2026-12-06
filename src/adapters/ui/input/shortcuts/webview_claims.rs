@@ -2,7 +2,8 @@
 //! 페이지 액션은 제외하며 quick-switch 조합은 numeric.rs와 같은 규칙을 따른다.
 //! 배경: `docs/design/systems/webview.md`.
 
-use crate::plugin_bridge::key_dispatch::WebViewCommandBindings;
+use crate::adapters::ui::input::key_level::{FieldLevel, keybinding_level};
+use crate::plugin_bridge::key_dispatch::WebViewCommandBinding;
 use crate::settings::KeybindingSettings;
 use crate::webview::{HostShortcutPolicy, ShortcutSources};
 
@@ -17,55 +18,41 @@ const PAGE_RESERVED_FIELDS: &[&str] = &[
     "page_undo",
     "page_redo",
 ];
-/// explorer 에 포커스가 있을 때만 동작하는 액션. webview 위에서는 실행되지 않으므로 host 가
-/// 가져가지 않고 페이지·엔진에 넘긴다. 특히 실행 취소 키는 페이지의 undo/redo 와, 뒤로·앞으로 키(Alt+←·Alt+→)는
-/// 페이지의 뒤로·앞으로와 같다. 주소창 포커스(`explorer_focus_address`)는 주소 띠가 있는
-/// html 페이지에서만 host 가 가져간다(`ShortcutSources::address`). `copy_path`는 copy_path capability가 있는
-/// 포커스 대상(explorer)에서만 실행된다(`handle_explorer_shortcut`).
-const EXPLORER_ONLY_FIELDS: &[&str] = &[
-    "explorer_undo",
-    "explorer_redo",
-    "explorer_back",
-    "explorer_forward",
-    "explorer_focus_address",
-    "explorer_new_folder",
-    "explorer_new_file",
-    "explorer_refresh",
-    "explorer_go_up",
-    "explorer_toggle_preview",
-    "explorer_toggle_hidden",
-    "explorer_properties",
-    "copy_path",
-];
-/// webview 가 넘긴 키 처리(`handle_received_shortcut`)에 없는 액션. 전체화면 무대 해제는 무대 입력에서만 실행되고,
-/// 무대가 열린 동안 넘어온 키는 입력 게이트가 막는다.
-const NOT_FORWARDED_FIELDS: &[&str] = &["fullscreen_stage_exit"];
-/// 카테고리를 끈 동안 실행되지 않는 액션. 카테고리 전환 축(`category_switch_*`)도 같다.
-const CATEGORY_FIELDS: &[&str] = &["toggle_categories_collapsed"];
-
 /// 설정의 host 액션·quick-switch·사용자 스크립트와 플러그인 바인딩으로 키 정책을 만든다.
 /// `plugins`는 매니페스트 기본값에 사용자 설정을 적용한 목록이다. `categories_enabled`는
 /// `workspace_categories_enabled`이며 꺼져 있으면 카테고리 동작의 조합을 가져가지 않는다.
 /// modifier와 페이지 예약 키의 중복은 정책 객체에서 검사한다.
 pub(crate) fn webview_shortcut_policy(
     kb: &KeybindingSettings,
-    plugins: WebViewCommandBindings,
+    plugins: Vec<WebViewCommandBinding>,
     categories_enabled: bool,
 ) -> HostShortcutPolicy {
-    HostShortcutPolicy::new(ShortcutSources {
-        host: host_combos(kb, categories_enabled),
-        page_reserved: page_reserved_combos(kb),
-        plugin: plugins.global,
-        plugin_owned: plugins.owned,
-        address: kb
-            .get_bindings("explorer_focus_address")
-            .unwrap_or(&[])
-            .to_vec(),
-        refresh: kb.refresh.clone(),
-        edit: super::webview_edit::webview_edit_order()
-            .map(|a| (a, kb.get_bindings(a.field_id()).unwrap_or(&[]).to_vec()))
-            .collect(),
-    })
+    let mut executable = kb.clone();
+    for &(id, _) in KeybindingSettings::GENERAL_BINDING_FIELDS {
+        if !forwarded_field(id, categories_enabled)
+            && id != "explorer_focus_address"
+            && id != "refresh"
+        {
+            executable.clear_field(id);
+        }
+    }
+    HostShortcutPolicy::from_bindings(
+        ShortcutSources {
+            host: host_combos(kb, categories_enabled),
+            page_reserved: page_reserved_combos(kb),
+            commands: plugins,
+            address: kb
+                .get_bindings("explorer_focus_address")
+                .unwrap_or(&[])
+                .to_vec(),
+            refresh: kb.refresh.clone(),
+            edit: super::webview_edit::webview_edit_order()
+                .map(|a| (a, kb.get_bindings(a.field_id()).unwrap_or(&[]).to_vec()))
+                .collect(),
+        },
+        executable,
+        categories_enabled,
+    )
 }
 
 fn page_reserved_combos(kb: &KeybindingSettings) -> Vec<String> {
@@ -76,20 +63,32 @@ fn page_reserved_combos(kb: &KeybindingSettings) -> Vec<String> {
         .collect()
 }
 
+fn forwarded_field(field: &str, categories_enabled: bool) -> bool {
+    !PAGE_RESERVED_FIELDS.contains(&field)
+        && matches!(keybinding_level(field), Some(FieldLevel::Level(_)))
+        && field != "copy_path"
+        && (categories_enabled || field != "toggle_categories_collapsed")
+}
+
 fn host_combos(kb: &KeybindingSettings, categories_enabled: bool) -> Vec<String> {
     let mut combos: Vec<String> = Vec::new();
 
     for (field_id, _label) in KeybindingSettings::GENERAL_BINDING_FIELDS {
         // 공통 새로고침은 `ShortcutSources::refresh`로만 넣는다. 여기서 넣으면 페이지 예약 조합 검사를 건너뛴다.
-        if PAGE_RESERVED_FIELDS.contains(field_id)
-            || EXPLORER_ONLY_FIELDS.contains(field_id)
-            || NOT_FORWARDED_FIELDS.contains(field_id)
-            || (!categories_enabled && CATEGORY_FIELDS.contains(field_id))
-            || *field_id == "refresh"
-        {
+        if !forwarded_field(field_id, categories_enabled) || *field_id == "refresh" {
             continue;
         }
-        combos.extend(kb.get_bindings(field_id).unwrap_or(&[]).iter().cloned());
+        let bindings = kb.get_bindings(field_id).unwrap_or(&[]);
+        let bindings = match *field_id {
+            "minimize_window" | "maximize_window" | "close_window" => {
+                super::window_control::key_path_bindings(
+                    bindings,
+                    super::window_control::OS_MENU_OWNS_FIRST,
+                )
+            }
+            _ => bindings,
+        };
+        combos.extend_from_slice(bindings);
     }
 
     // 개별 지정은 완성된 조합을, 나머지는 modifier와 키를 합쳐 사용한다.
@@ -145,6 +144,19 @@ mod tests {
     use super::*;
     use crate::webview::WebViewEditAction;
     use winit::keyboard::{Key, ModifiersState};
+
+    fn command(
+        plugin: &str,
+        scope: tasty_plugin_manifest::CommandScope,
+        combo: &str,
+    ) -> WebViewCommandBinding {
+        WebViewCommandBinding {
+            plugin_id: plugin.into(),
+            command_id: combo.into(),
+            scope,
+            keys: vec![combo.into()],
+        }
+    }
 
     fn kb() -> KeybindingSettings {
         KeybindingSettings::default()
@@ -214,10 +226,11 @@ mod tests {
             .expect("sanity: find 에 기본 바인딩이 있어야 한다");
         let policy = webview_shortcut_policy(
             &kb,
-            WebViewCommandBindings {
-                global: vec![find.to_ascii_uppercase()],
-                owned: Vec::new(),
-            },
+            vec![command(
+                "com.a",
+                tasty_plugin_manifest::CommandScope::Global,
+                &find.to_ascii_uppercase(),
+            )],
             false,
         );
         assert!(
@@ -263,6 +276,25 @@ mod tests {
                 "{combo} 를 host 가 가져간다"
             );
         }
+    }
+
+    #[test]
+    fn widget_only_bindings_leave_the_press_on_the_page_unless_a_host_command_shares_it() {
+        let mut kb = kb();
+        let key = Key::Named(winit::keyboard::NamedKey::F12);
+        for field in [
+            "explorer_rename",
+            "explorer_trash",
+            "code_area_apply",
+            "code_area_cancel",
+        ] {
+            assert!(kb.set_field(field, "ctrl+f12"));
+        }
+        let policy = webview_shortcut_policy(&kb, Default::default(), false);
+        assert!(!policy.claims(&key, ModifiersState::CONTROL));
+        assert!(kb.set_field("rename_tab", "ctrl+f12"));
+        let policy = webview_shortcut_policy(&kb, Default::default(), false);
+        assert!(policy.claims(&key, ModifiersState::CONTROL));
     }
 
     /// 주소창 포커스는 주소 띠가 있는 html 페이지에서만 host가 가져가고 다른 WebView 페이지에는
@@ -496,6 +528,46 @@ mod tests {
         assert!(on.claims(&k, ctrl_alt), "{:?}", on.combos());
     }
 
+    #[test]
+    fn queued_plugin_commands_keep_their_identity_when_the_policy_changes() {
+        use crate::host_api::webview::keys::{ReceivedBinding, WebViewKeyBridge, WebViewKeySink};
+        use tasty_plugin_manifest::CommandScope::{Global, Surface};
+        use winit::keyboard::{NamedKey, NativeKeyCode, PhysicalKey};
+
+        let bridge = WebViewKeyBridge::new();
+        bridge.set_surface_owners([(7, "viewer".into())].into_iter().collect());
+        for id in ["old", "new"] {
+            let surface = WebViewCommandBinding {
+                command_id: id.into(),
+                ..command("viewer", Surface, "ctrl+f12")
+            };
+            bridge.set_policy(webview_shortcut_policy(
+                &kb(),
+                vec![command("viewer", Global, "ctrl+f12"), surface],
+                false,
+            ));
+            assert!(bridge.capture_key(
+                7,
+                Key::Named(NamedKey::F12),
+                PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
+                ModifiersState::CONTROL
+            ));
+        }
+        let events = bridge.take_pending();
+        assert_eq!(events.len(), 2);
+        for (event, expected) in events.iter().zip(["old", "new"]) {
+            let mut order = event.commands.ordered();
+            assert!(
+                matches!(order.next(), Some(ReceivedBinding::Plugin(Surface, (_, cmd))) if cmd == expected)
+            );
+            assert!(matches!(
+                order.next(),
+                Some(ReceivedBinding::Plugin(Global, _))
+            ));
+            assert!(order.next().is_none());
+        }
+    }
+
     /// plugin surface에서는 그 plugin의 명령(Global·Surface)만, 다른 WebView에서는 Global 명령만 가져간다.
     #[test]
     fn plugin_combos_follow_the_scope_of_the_surface_that_received_the_key() {
@@ -509,17 +581,23 @@ mod tests {
         let bridge = WebViewKeyBridge::new();
         bridge.set_policy(webview_shortcut_policy(
             &kb(),
-            WebViewCommandBindings {
-                // a.global 은 com.a 의 Global, a.surface 는 com.a 의 Surface, b.global 은 com.b 의 Global.
-                global: vec!["ctrl+alt+shift+g".into(), "ctrl+alt+shift+b".into()],
-                owned: vec![
-                    (
-                        "com.a".into(),
-                        vec!["ctrl+alt+shift+g".into(), "ctrl+alt+shift+s".into()],
-                    ),
-                    ("com.b".into(), vec!["ctrl+alt+shift+b".into()]),
-                ],
-            },
+            vec![
+                command(
+                    "com.a",
+                    tasty_plugin_manifest::CommandScope::Global,
+                    "ctrl+alt+shift+g",
+                ),
+                command(
+                    "com.a",
+                    tasty_plugin_manifest::CommandScope::Surface,
+                    "ctrl+alt+shift+s",
+                ),
+                command(
+                    "com.b",
+                    tasty_plugin_manifest::CommandScope::Global,
+                    "ctrl+alt+shift+b",
+                ),
+            ],
             false,
         ));
         bridge.set_surface_owners(

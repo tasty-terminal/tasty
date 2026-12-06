@@ -25,11 +25,11 @@ impl MainView {
     pub(super) fn handle_zoom_shortcut(
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
+        kb: &crate::settings::KeybindingSettings,
         key: &Key,
         mods: ModifiersState,
         target: &CommandTarget,
     ) -> bool {
-        let kb = &engine.settings.keybindings;
         let action = if matches_any_binding(&kb.zoom_in, key, mods) {
             ZoomAction::In
         } else if matches_any_binding(&kb.zoom_out, key, mods) {

@@ -356,6 +356,7 @@ fn zoom_shortcuts_queue_relative_changes_without_mutating_settings() {
         assert!(MainView::handle_zoom_shortcut(
             &mut state,
             &engine.read(),
+            &engine.runtime.settings.keybindings,
             &k_char(key),
             ModifiersState::CONTROL,
             &target
@@ -392,6 +393,7 @@ fn repeated_zoom_input_keeps_each_relative_request() {
         assert!(MainView::handle_zoom_shortcut(
             &mut state,
             &engine.read(),
+            &engine.runtime.settings.keybindings,
             &k_char("="),
             ModifiersState::CONTROL,
             &target

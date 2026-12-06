@@ -1,7 +1,7 @@
 //! 제품 상태 시험: native WebView 가 넘긴 키를 한 창 대기열에 넣고 제품 소비 루프(`consume_native_inputs`)로 소비한 뒤 창
 //! 상태를 본다.
 //! 시험 창이 제품 소비자 trait(`ForwardedKeyConsumer`)를 구현한다. 키 처리는 제품 디스패치(`App::dispatch_forwarded_webview_key`)
-//! 와 같은 순서로 게이트·plugin 단축키 단계(`forwarded_gate_and_plugin_steps`, `Gated`·`Handled` 결과값까지 제품과 같은
+//! 와 같은 순서로 수신 게이트와 입력 시점 후보 순서(`forwarded_key_target`·`ReceivedCommands::ordered`, 제품과 같은
 //! 함수), 새로고침(`native_refresh_outcome`), 내장 단축키(`MainView::handle_keybinding_shortcuts`)를 부른다. 조기 적용은 제품과
 //! 같은 판정(`user_focus_open_queued`)이 참이면 꺼낸 요청 묶음을 제품의 세션 묶음 처리(`dispatch_state_intents`: 요청 분류
 //! `classify_intent`, 즉시 요청 처리 `dispatch_one_intent`)에 `view` 없이 넘기고, 돌아온 Domain 요청이 없음을 확인한 뒤
@@ -18,14 +18,15 @@
 //! 내장 단축키 단계가 `EventLoopProxy` 를 받으므로 X11 `EventLoop` 가 필요하고, `EventLoop` 는 프로세스에 하나뿐이라
 //! 시험마다 새 프로세스에서 혼자 돈다.
 
-use std::ops::ControlFlow;
+use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
+use crate::host_api::webview::keys::ReceivedBinding;
 use std::sync::Arc;
 
 use winit::keyboard::{Key, ModifiersState};
 
 use super::{
     ForwardedKeyConsumer, ForwardedKeyOutcome, NativeInputConsumer, consume_native_inputs,
-    forwarded_gate_and_plugin_steps, native_refresh_outcome,
+    forwarded_key_target, native_refresh_outcome,
 };
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::focus::PopupNode;
@@ -104,10 +105,27 @@ impl Window {
     }
 
     fn key(&self, id: u64, ch: &str, mods: ModifiersState) -> WebViewKeyEvent {
+        let read = self.session.read();
+        let kb = &read.settings.keybindings;
+        let commands = self
+            .mgr
+            .as_ref()
+            .map(|m| crate::plugin_bridge::key_dispatch::webview_command_bindings(m, kb))
+            .unwrap_or_default();
+        let policy = crate::adapters::ui::input::shortcuts::webview_shortcut_policy(
+            kb,
+            commands,
+            read.settings.general.workspace_categories_enabled,
+        );
+        let key = Key::Character(ch.into());
+        let commands = policy
+            .capture(&key, mods, None, false)
+            .expect("host shortcut");
         WebViewKeyEvent {
             id,
             surface_id: self.received,
-            key: Key::Character(ch.into()),
+            key,
+            commands,
             mods,
         }
     }
@@ -145,28 +163,11 @@ impl ForwardedKeyConsumer for Window {
         ev: WebViewKeyEvent,
     ) -> ForwardedKeyOutcome {
         let engine = self.session.borrow_mut();
-        let received = self.received;
-        let target = match forwarded_gate_and_plugin_steps(
-            &mut self.state,
-            &engine,
-            false,
-            self.mgr.as_mut(),
-            |sid| sid == received,
-            &ev,
-        ) {
-            ControlFlow::Break(outcome) => return outcome,
-            ControlFlow::Continue(target) => target,
+        let Some(target) = forwarded_key_target(&mut self.state, &engine, false, ev.surface_id)
+        else {
+            return ForwardedKeyOutcome::Gated;
         };
         let read = engine.read();
-        if let Some(outcome) = native_refresh_outcome(
-            &mut self.state,
-            &read,
-            &read.settings.keybindings.refresh,
-            &ev,
-        ) {
-            return outcome;
-        }
-        let kb = read.settings.keybindings.clone();
         let cells = crate::adapters::ui::input::shortcuts::CellGeometry {
             w: crate::model::PhysicalPx(8.0),
             h: crate::model::PhysicalPx(16.0),
@@ -178,17 +179,50 @@ impl ForwardedKeyConsumer for Window {
             width: crate::model::PhysicalPx(1280.0),
             height: crate::model::PhysicalPx(800.0),
         };
-        ForwardedKeyOutcome::from_handled(MainView::handle_keybinding_shortcuts(
-            &mut self.state,
-            &read,
-            &kb,
-            &ev.key,
-            ev.mods,
-            &target,
-            rect,
-            cells,
-            &self.proxy,
-        ))
+        for candidate in ev.commands.ordered() {
+            match candidate {
+                ReceivedBinding::Plugin(scope, command) => {
+                    if crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(
+                        &mut self.state,
+                        &engine,
+                        self.mgr.as_mut(),
+                        scope,
+                        command,
+                        target,
+                    ) {
+                        return ForwardedKeyOutcome::Handled;
+                    }
+                }
+                ReceivedBinding::Host(level) => {
+                    if level == KeyLevel::Surface
+                        && let Some(outcome) = native_refresh_outcome(&mut self.state, &read, &ev)
+                    {
+                        if outcome == ForwardedKeyOutcome::Handled {
+                            return outcome;
+                        }
+                        continue;
+                    }
+                    let kb = crate::adapters::ui::input::key_path::path_keybindings(
+                        &ev.commands.keybindings,
+                        Some(PathLevels::only(level)),
+                    );
+                    if MainView::handle_keybinding_shortcuts(
+                        &mut self.state,
+                        &read,
+                        &kb,
+                        &ev.key,
+                        ev.mods,
+                        &target,
+                        rect,
+                        cells,
+                        &self.proxy,
+                    ) {
+                        return ForwardedKeyOutcome::Handled;
+                    }
+                }
+            }
+        }
+        ForwardedKeyOutcome::NotHandled
     }
 
     /// 조기 적용: 제품과 같은 판정이 참이면 host 요청과 plugin 팝업 열기를 그 자리에서 처리한다.
@@ -425,6 +459,50 @@ fn plugin_manager() -> (PluginManager, tasty_host_plugin::manager::CallerStub) {
     (mgr, stub)
 }
 
+/// 같은 키로 열린 페이지의 창 단축키와 플러그인 전역 명령 중 입력 당시 가까웠던 창 단축키만 실행된다.
+#[test]
+fn a_queued_window_shortcut_beats_global_even_after_its_key_is_reassigned() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_queued_window_shortcut_beats_global_even_after_its_key_is_reassigned",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let event_loop = event_loop();
+    let mut w = Window::new(event_loop.create_proxy());
+    let (mgr, _stub) = plugin_manager();
+    w.mgr = Some(mgr);
+    let mods = ModifiersState::CONTROL | ModifiersState::ALT;
+    assert!(
+        w.session
+            .borrow_mut()
+            .runtime
+            .settings
+            .keybindings
+            .set_field("toggle_sidebar_collapse", PLUGIN_COMBO)
+    );
+    let captured = w.key(1, "y", mods);
+    let collapsed = w.state.sidebar_collapsed;
+    let visible = w.state.sidebar_visible;
+    {
+        let kb = &mut w.session.borrow_mut().runtime.settings.keybindings;
+        assert!(kb.clear_field("toggle_sidebar_collapse"));
+        assert!(kb.set_field("toggle_sidebar", PLUGIN_COMBO));
+    }
+    let next = w.key(2, "y", mods);
+    assert_eq!(w.consume(vec![captured]), [ForwardedKeyOutcome::Handled]);
+    assert_eq!(w.state.sidebar_collapsed, !collapsed);
+    assert_eq!(w.state.sidebar_visible, visible);
+    assert!(w.state.pending_popup_opens.is_empty());
+    assert_eq!(
+        w.consume(vec![next]).last(),
+        Some(&ForwardedKeyOutcome::Handled)
+    );
+    assert_eq!(w.state.sidebar_collapsed, !collapsed);
+    assert_eq!(w.state.sidebar_visible, !visible);
+}
+
 /// plugin 갈래. Given plugin 전역 명령이 창 범위 팝업(덮지 않음)을 여는 창, When [그 명령의 조합, Ctrl+B] 가 들면,
 /// Then 첫 키는 plugin 단축키로 처리되고 그 자리에서 plugin 팝업이 열려 포커스 노드가 된다. 둘째 키는 받은 surface 가
 /// 더는 키 쥘 곳이 아니므로 막혀(`Gated`) sidebar 가 그대로다. 그 조합은 WebView 가 호스트로 넘기는 plugin 전역 조합에
@@ -448,7 +526,10 @@ fn a_plugin_popup_opened_by_a_forwarded_key_gates_the_next_key() {
             &engine.read().settings.keybindings,
         );
         assert!(
-            bindings.global.iter().any(|b| b == PLUGIN_COMBO),
+            bindings
+                .iter()
+                .any(|b| b.scope == tasty_plugin_manifest::CommandScope::Global
+                    && b.keys.iter().any(|combo| combo == PLUGIN_COMBO)),
             "{bindings:?}"
         );
     }

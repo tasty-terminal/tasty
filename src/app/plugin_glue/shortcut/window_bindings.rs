@@ -242,39 +242,44 @@ impl WindowPluginBindings {
     }
 }
 
-/// 전달된 WebView 키는 입력을 받은 surface에 묶인다. 같은 명령 조회·실행을 사용하고, native 입구의
-/// 일치 순서와 편집 우선권은 유지한다.
+/// 입력 시점의 명령이 여전히 등록되어 있고 수신 페이지가 실행할 수 있을 때만 그 명령을 실행한다.
 pub(crate) fn run_forwarded_plugin_binding(
     state: &mut MainViewState,
     engine: &EngineMut<'_>,
     manager: Option<&mut PluginManager>,
-    has_webview: impl Fn(u32) -> bool,
-    key: &Key,
-    mods: ModifiersState,
+    scope: tasty_plugin_manifest::CommandScope,
+    (plugin, command): &(String, String),
     target: CommandTarget,
 ) -> bool {
     let Some(manager) = manager else { return false };
     let read = engine.read();
-    let Some(sid) = target.surface_id() else {
-        return false;
-    };
-    if crate::shortcuts::webview_edit_for_surface_key(Some(sid), has_webview, &read, key, mods)
-        .is_some()
+    let owner = target
+        .surface_id()
+        .and_then(|sid| key_dispatch::plugin_surface(&read, sid));
+    if manager.config.is_disabled(plugin)
+        || owner.as_ref().is_some_and(|(id, _)| id != plugin)
+        || (scope == tasty_plugin_manifest::CommandScope::Surface && owner.is_none())
     {
         return false;
     }
-    let owner = key_dispatch::plugin_surface(&read, sid).map(|(p, s)| (p, Some(s)));
-    let command = BoundCommand::find(
-        manager,
-        owner.as_ref(),
-        &read,
-        key,
-        mods,
-        PathLevels::all(),
+    let Some(entry) = manager
+        .command_registry
+        .find(plugin, command)
+        .filter(|entry| entry.scope == scope)
+    else {
+        return false;
+    };
+    let command = BoundCommand {
         target,
-    );
+        notice: InvokedNotice {
+            plugin_id: plugin.clone(),
+            command_id: command.clone(),
+            surface_id: owner.map(|(_, sid)| sid),
+        },
+        action: entry.action.clone(),
+    };
     let mut bindings = WindowPluginBindings::default();
-    let handled = bindings.execute(command, state, &read);
+    let handled = bindings.execute(Some(command), state, &read);
     bindings.finish(Some(manager));
     handled
 }

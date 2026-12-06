@@ -306,10 +306,7 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
 }
 
 /// native WebView 가 넘긴 키의 제품 디스패치는 제품 상태 시험(`app::webview_keys::state_tests`)이 부르는 창 단계를 같은
-/// 순서로 부른다: binding 검사(`webview_sync::webview_binding_current`, 어느 효과보다 먼저) → 게이트·plugin 단축키(`forwarded_gate_and_plugin_steps`, 결과값까지 함께 쓴다) → 새로고침 → 받은
-/// surface 의 내장 단축키. 내장 단축키는 `handle_keybinding_shortcuts` 로, 결과 알림의 재전송은 `resends_to_page` 로
-/// 정한다. 시험은 이 단계 안의 변이를 잡고, 이 가드는 제품이 단계를 건너뛰거나 순서를 바꾸는
-/// 우회를 잡는다.
+/// 수신 페이지와 게이트를 먼저 확인하고 입력 당시 후보를 순회한다. 같은 대상이 plugin과 host 실행까지 전달돼야 한다.
 #[test]
 fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
     let src = read("src/app/webview_keys.rs");
@@ -323,16 +320,21 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
             "binding 검사(P3b)",
         ),
         (
-            "forwarded_gate_and_plugin_steps(&mutmain.state,&engine,modal_active,self.plugin_manager.as_mut(),|sid|webviews.contains_key(&sid),&ev,){ControlFlow::Break(outcome)=>returnoutcome,ControlFlow::Continue(target)=>target,}",
-            "게이트·plugin 단축키",
+            "forwarded_key_target(&mutmain.state,&engine,modal_active,ev.surface_id)",
+            "수신 게이트",
+        ),
+        ("forcandidateinev.commands.ordered()", "입력 당시 후보 순서"),
+        (
+            "run_forwarded_plugin_binding(&mutmain.state,&engine,self.plugin_manager.as_mut(),scope,command,target,)",
+            "결속된 플러그인 명령과 대상",
         ),
         (
-            "dispatch_native_refresh_key(main,&mutengine,&ev)",
-            "새로고침",
+            "native_refresh_outcome(&mutmain.state,&engine.read(),&ev)",
+            "받은 페이지 새로고침",
         ),
         (
-            "main.handle_received_shortcut(&engine.read(),&ev.key,ev.mods,&target)",
-            "내장 단축키",
+            "main.handle_received_shortcut(&engine.read(),&ev,&target,level)",
+            "받은 노드의 호스트 단축키",
         ),
     ];
     let mut last = 0;
@@ -360,28 +362,14 @@ fn forwarded_webview_keys_go_through_the_window_steps_the_state_test_calls() {
         !finish[..book].contains("main.webviews.get("),
         "누름 장부 결과가 WebView 조회 안에 있다"
     );
-    let steps = squeeze(
-        &fn_body(&src, "fn forwarded_gate_and_plugin_steps(")
-            .expect("forwarded_gate_and_plugin_steps"),
-    );
-    let gate = at(
-        &steps,
-        "letSome(target)=forwarded_key_target(state,engine,modal_active,ev.surface_id)else{returnControlFlow::Break(ForwardedKeyOutcome::Gated);};",
-        "게이트",
-    );
-    let shortcut = at(
-        &steps,
-        "crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(state,",
-        "plugin 창 단계",
-    );
-    at(&steps, "ev.mods,target,)", "plugin 실행에 결속된 대상");
-    at(
-        &steps,
-        "ControlFlow::Continue(target)",
-        "호스트로 넘긴 같은 대상",
-    );
     assert!(!dispatch.contains("command_target_for_surface("));
-    assert!(gate < shortcut, "게이트 → plugin 단축키 순서가 아니다");
+    let bridge = read("src/host_api/webview/keys.rs");
+    let forward = squeeze(&fn_body(&bridge, "fn forward_key(").expect("forward_key"));
+    at(
+        &forward,
+        "self.captured_commands(surface_id,&key,mods)?",
+        "입력 단계에서 후보 결속",
+    );
     let main = read("src/view/main.rs");
     let window = squeeze(&fn_body(&main, "fn prepare_key_event(").expect("prepare_key_event"));
     at(&window, "PreparedKey::capture(", "창 키의 사건 경로");

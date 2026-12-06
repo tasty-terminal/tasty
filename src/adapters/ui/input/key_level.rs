@@ -201,13 +201,6 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
 ];
 
 /// 설정 필드의 소속. 표에 없는 이름이면 `None`(시험이 표와 직렬화 키를 맞춘다).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the level filter and the key path read it from the level filter commit on"
-    )
-)]
 pub(crate) fn keybinding_level(field: &str) -> Option<FieldLevel> {
     KEYBINDING_LEVELS
         .iter()

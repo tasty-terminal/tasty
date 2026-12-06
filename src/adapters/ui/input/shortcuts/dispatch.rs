@@ -490,10 +490,10 @@ impl MainView {
     fn try_dispatch_script_shortcut(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
+        kb: &crate::settings::KeybindingSettings,
         key: &Key,
         mods: ModifiersState,
     ) -> bool {
-        let kb = &engine.settings.keybindings;
         let Some(script_id) = kb
             .script_bindings
             .iter()
@@ -617,31 +617,30 @@ impl MainView {
         }
         self.run_target_shortcuts(
             engine,
-            key,
-            mods,
+            &engine.settings.keybindings,
+            (key, mods),
             target,
             !edit_judged,
             Some(PathLevels::only(level)),
         )
     }
 
-    /// native WebView 가 받은 키를 그 surface 의 `target` 으로 처리한다. 편집 바인딩은 받은 WebView 에
-    /// 실행하고, 모델 포커스 surface 의 내용을 읽는 단계(복사·탐색기 목록 키·붙여넣기)는 거치지 않는다.
+    /// 페이지 편집 판정이 끝난 뒤 입력 당시의 호스트 후보를 수신 surface에서 실행한다.
     pub(crate) fn handle_received_shortcut(
         &mut self,
         engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
+        ev: &crate::webview::WebViewKeyEvent,
         target: &CommandTarget,
+        level: KeyLevel,
     ) -> bool {
-        if let Some(sid) = target.surface_id()
-            && let Some(action) =
-                super::webview_edit::edit_binding_for_key(&engine.settings.keybindings, key, mods)
-            && self.run_webview_edit_on(sid, action)
-        {
-            return true;
-        }
-        self.run_target_shortcuts(engine, key, mods, target, false, Some(PathLevels::all()))
+        self.run_target_shortcuts(
+            engine,
+            &ev.commands.keybindings,
+            (&ev.key, ev.mods),
+            target,
+            false,
+            Some(PathLevels::only(level)),
+        )
     }
 
     /// `target` 을 대상으로 하는 단축키 단계: 창 제어, 내장 단축키, 스크립트, 숫자 전환, zoom. `paste` 면
@@ -650,8 +649,8 @@ impl MainView {
     pub(crate) fn run_target_shortcuts(
         &mut self,
         engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
+        bindings: &crate::settings::KeybindingSettings,
+        (key, mods): (&Key, ModifiersState),
         target: &CommandTarget,
         paste: bool,
         path: Option<PathLevels>,
@@ -660,7 +659,7 @@ impl MainView {
         let shift = mods.shift_key();
         // alt는 macOS의 Command, 다른 OS의 Alt다. option은 macOS의 Option, 다른 OS의 Win·Super다.
         let (alt, option) = tasty_key_match::token_axes(mods);
-        let kb = path_keybindings(&engine.settings.keybindings, path);
+        let kb = path_keybindings(bindings, path);
 
         if self.handle_window_control_shortcuts(engine, key, mods, &kb, target) {
             return true;
@@ -670,7 +669,9 @@ impl MainView {
             return true;
         }
 
-        if allows(path, KeyLevel::Window) && self.try_dispatch_script_shortcut(engine, key, mods) {
+        if allows(path, KeyLevel::Window)
+            && self.try_dispatch_script_shortcut(engine, &kb, key, mods)
+        {
             self.base.state.dirty = true;
             return true;
         }
@@ -702,7 +703,7 @@ impl MainView {
         }
 
         if allows(path, KeyLevel::Surface)
-            && Self::handle_zoom_shortcut(&mut self.state, engine, key, mods, target)
+            && Self::handle_zoom_shortcut(&mut self.state, engine, &kb, key, mods, target)
         {
             self.base.state.dirty = true;
             return true;

@@ -100,46 +100,41 @@ pub fn match_global_shortcut(
     None
 }
 
-/// WebView가 호스트로 전달할 plugin 단축키. 비활성 설정의 플러그인은 제외한다.
-/// 실행 범위는 `run_forwarded_plugin_binding`와 같다: 키를 받은 surface가 plugin surface면 그 plugin의
-/// 모든 명령, 아니면 모든 plugin의 Global 명령이다. 실제 실행할 명령은 호스트가 입력을 처리할 때 다시 선택한다.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WebViewCommandBindings {
-    /// 모든 plugin의 Global 명령 조합.
-    pub global: Vec<String>,
-    /// plugin별 Global·Surface 명령 조합.
-    pub owned: Vec<(String, Vec<String>)>,
+/// WebView 입력 정책에 게시하는 명령과 그 명령의 유효 바인딩.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebViewCommandBinding {
+    pub plugin_id: String,
+    pub command_id: String,
+    pub scope: tasty_plugin_manifest::CommandScope,
+    pub keys: Vec<String>,
 }
 
 pub fn webview_command_bindings(
     mgr: &PluginManager,
     host_kb: &KeybindingSettings,
-) -> WebViewCommandBindings {
-    let mut out = WebViewCommandBindings::default();
-    for entry in mgr.command_registry.iter_all() {
-        if mgr.config.is_disabled(&entry.plugin_id) {
-            continue;
-        }
-        let ov = mgr
-            .config
-            .shortcut_override(&entry.plugin_id, &entry.command_id);
-        let keys: Vec<String> = match effective_binding(entry, ov, host_kb) {
-            EffectiveBinding::Keys(k) => k,
-            EffectiveBinding::Inherit { keys, .. } => keys,
-            EffectiveBinding::None => continue,
-        }
-        .into_iter()
-        .filter(|k| !k.is_empty())
-        .collect();
-        if entry.scope == crate::plugin::manifest::CommandScope::Global {
-            out.global.extend(keys.iter().cloned());
-        }
-        match out.owned.iter_mut().find(|(id, _)| *id == entry.plugin_id) {
-            Some((_, owned)) => owned.extend(keys),
-            None => out.owned.push((entry.plugin_id.clone(), keys)),
-        }
-    }
-    out
+) -> Vec<WebViewCommandBinding> {
+    mgr.command_registry
+        .iter_all()
+        .filter_map(|entry| {
+            if mgr.config.is_disabled(&entry.plugin_id) {
+                return None;
+            }
+            let ov = mgr
+                .config
+                .shortcut_override(&entry.plugin_id, &entry.command_id);
+            let mut keys = match effective_binding(entry, ov, host_kb) {
+                EffectiveBinding::Keys(keys) | EffectiveBinding::Inherit { keys, .. } => keys,
+                EffectiveBinding::None => return None,
+            };
+            keys.retain(|key| !key.is_empty());
+            (!keys.is_empty()).then(|| WebViewCommandBinding {
+                plugin_id: entry.plugin_id.clone(),
+                command_id: entry.command_id.clone(),
+                scope: entry.scope,
+                keys,
+            })
+        })
+        .collect()
 }
 
 /// command.invoked 전송을 명령 소유 플러그인에만 요청한다.
@@ -590,19 +585,30 @@ mod tests {
         );
         let kb = KeybindingSettings::preset_tasty();
         let got = webview_command_bindings(&m, &kb);
+        use tasty_plugin_manifest::CommandScope::{Global, Surface};
         assert_eq!(
-            got.global,
-            vec!["ctrl+shift+h".to_string()],
-            "사용자 설정이 기본 단축키를 대체하고 Global에는 Surface scope가 없어야 한다"
-        );
-        let mut owned = got.owned.clone();
-        assert_eq!(owned.len(), 1);
-        assert_eq!(owned[0].0, "com.example.a");
-        owned[0].1.sort();
-        assert_eq!(
-            owned[0].1,
-            vec!["ctrl+shift+h".to_string(), "ctrl+shift+r".to_string()],
-            "그 plugin의 surface에서는 Surface scope도 실행 범위다"
+            got.iter()
+                .map(|c| (
+                    c.plugin_id.as_str(),
+                    c.command_id.as_str(),
+                    c.scope,
+                    c.keys.as_slice()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "com.example.a",
+                    "a.global",
+                    Global,
+                    &["ctrl+shift+h".to_string()][..]
+                ),
+                (
+                    "com.example.a",
+                    "a.surface",
+                    Surface,
+                    &["ctrl+shift+r".to_string()][..]
+                )
+            ]
         );
     }
 
@@ -624,8 +630,7 @@ mod tests {
         );
         let kb = KeybindingSettings::preset_tasty();
         let got = webview_command_bindings(&m, &kb);
-        assert!(got.global.is_empty());
-        assert!(got.owned.iter().all(|(_, keys)| keys.is_empty()));
+        assert!(got.is_empty());
     }
 
     #[test]
@@ -641,14 +646,11 @@ mod tests {
         ));
         let kb = KeybindingSettings::preset_tasty();
         assert_eq!(
-            webview_command_bindings(&m, &kb).global,
+            webview_command_bindings(&m, &kb)[0].keys,
             vec!["ctrl+alt+z".to_string()]
         );
         assert!(m.config.disable("com.example.a"));
-        assert_eq!(
-            webview_command_bindings(&m, &kb),
-            WebViewCommandBindings::default()
-        );
+        assert_eq!(webview_command_bindings(&m, &kb), Vec::new());
     }
 
     // registry와 사용자 설정 변경으로 WebView의 단축키 캐시를 갱신할 수 있어야 한다.

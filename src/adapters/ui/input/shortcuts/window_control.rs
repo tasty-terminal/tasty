@@ -30,7 +30,7 @@ pub(super) fn window_control_action(
 
 /// 키 경로가 맡는 조합. 메뉴가 첫 조합을 key equivalent로 나타낼 수 없으면 메뉴 항목에 단축키가
 /// 없으므로 첫 조합도 키 경로가 맡는다.
-fn key_path_bindings(bindings: &[String], menu_owns_first: bool) -> &[String] {
+pub(super) fn key_path_bindings(bindings: &[String], menu_owns_first: bool) -> &[String] {
     match bindings.split_first() {
         Some((first, rest))
             if menu_owns_first

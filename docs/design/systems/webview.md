@@ -428,9 +428,9 @@ Windows의 Alt+Backspace·Alt+Shift+Backspace 실행 취소·다시 실행, Linu
 대기열의 누름 알림으로 판정한다. Linux 편집 명령은 확장의 순서 확인 뒤 같은 전달 게이트(`WebViewKeySink::edit_reply_blocked`:
 host 모달, 창 전체 차단, 그 surface를 덮는 덮개)로 다시 본다. 편집이 아닌 키는 이 판정과 무관하다.
 
-같은 조합이 여러 곳에 묶였을 때의 순서는 두 경로가 같다: 포커스 WebView의 편집 바인딩 > plugin 명령 > 그 밖의
-host 액션. native 경로는 `edit_action`을 `forward_key`보다 먼저 묻고 페이지 예약 조합과 같은 plugin 조합을 정책에서
-뺀다. host 창 경로는 `dispatch_plugin_shortcut_key`가 `webview_edit_for_key`에 걸리는 키를 plugin에 넘기지 않는다.
+페이지 편집 키는 네이티브 콜백이 먼저 처리한다. 나머지 조합은 키를 받은 페이지에서 Engine까지 가까운 범위부터 실행한다.
+같은 범위에서는 플러그인 명령이 호스트 단축키보다 먼저다. 예를 들어 공통 새로고침은 Surface에 있어 플러그인의 Global 명령보다 먼저 실행된다.
+콜백이 큐에 넣은 명령 ID와 호스트 키 설정은 그 키가 처리될 때까지 유지된다. 실행 전에 플러그인이 비활성화되거나 명령이 사라지면 다음 후보를 시도한다.
 
 Windows의 DevTools 명령은 페이지에 키 정보가 없는 keydown을 한 번 보낸다. 그 keydown에서 페이지가
 `preventDefault()`를 부르면 엔진이 명령을 실행하지 않는다. 이는 실제 키를 눌렀을 때 Chromium의 취소 규칙과 같으며,

@@ -1,12 +1,13 @@
 //! native webview가 전달한 키·포커스를 처리한다. winit 키 처리 전체를 재현하지는 않는다.
-//! 플러그인 명령을 먼저 시도하고 호스트 단축키를 실행한 뒤 공용 후처리를 사용한다.
+//! 입력 당시 고른 후보를 수신 페이지에서 engine 방향으로 시도하고 첫 처리에서 멈춘다.
 
 use crate::app::App;
 use crate::app::window_access::engines_mut;
 use crate::view::ui::View;
 
+use crate::adapters::ui::input::key_level::KeyLevel;
+use crate::host_api::webview::keys::ReceivedBinding;
 use crate::state::command_target::CommandTarget;
-use std::ops::ControlFlow;
 
 impl App {
     /// 보이는 페이지나 수신 중인 native 작업이 활성·비최소화 창에 있으면 Linux 폴링을 예약한다.
@@ -234,56 +235,64 @@ impl App {
         // winit 경로의 modal_blocks_input·입력 게이트와 같이, modal 창이나 overlay·전체화면 무대가
         // 열린 동안에는 plugin·새로고침·host 단축키 어느 것도 처리하지 않는다.
         let modal_active = self.view.is_modal_active();
-        let target = {
-            // 창이 없으면 어느 단계도 처리할 대상이 없다.
-            let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
-                return ForwardedKeyOutcome::Gated;
-            };
-            // 앞 입력이 그 surface 의 WebView 를 교체했거나 지웠으면 그 키는 옛 페이지의 것이다. 어느 단계의 효과보다
-            // 먼저 거른다(`webview_sync::webview_binding_current`).
-            if !crate::app::webview_sync::webview_binding_current(
-                &main.webviews,
-                &main.webview_runtime,
-                &engine.as_ref(),
-                ev.surface_id,
-            ) {
-                return ForwardedKeyOutcome::Gated;
-            }
-            let webviews = &main.webviews;
-            match forwarded_gate_and_plugin_steps(
-                &mut main.state,
-                &engine,
-                modal_active,
-                self.plugin_manager.as_mut(),
-                |sid| webviews.contains_key(&sid),
-                &ev,
-            ) {
-                ControlFlow::Break(outcome) => return outcome,
-                ControlFlow::Continue(target) => target,
-            }
-        };
-        let Some((main, mut engine)) = engines_mut!(self).window_pair(id) else {
+        let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
             return ForwardedKeyOutcome::Gated;
         };
-        // 플러그인 단축키에서 처리하지 않은 키는 원래 webview가 사라졌으면 버린다.
-        if !main.webviews.contains_key(&ev.surface_id) {
-            return ForwardedKeyOutcome::Gated;
-        }
-        // WebView 키는 창 이벤트를 거치지 않는다. 호스트 단축키의 레이아웃 스윕이 최신 창 상태를 읽게 한다.
-        main.sync_window_drawn();
-        if let Some(outcome) = dispatch_native_refresh_key(main, &mut engine, &ev) {
-            return outcome;
-        }
-        let handled = match main.run_received_surface_key(
-            &engine.read(),
-            &ev.key,
-            ev.mods,
+        if !crate::app::webview_sync::webview_binding_current(
+            &main.webviews,
+            &main.webview_runtime,
+            &engine.as_ref(),
             ev.surface_id,
-            &target,
         ) {
-            Some(handled) => handled,
-            None => main.handle_received_shortcut(&engine.read(), &ev.key, ev.mods, &target),
+            return ForwardedKeyOutcome::Gated;
+        }
+        let Some(target) =
+            forwarded_key_target(&mut main.state, &engine, modal_active, ev.surface_id)
+        else {
+            return ForwardedKeyOutcome::Gated;
         };
+        main.sync_window_drawn();
+        let mut handled = false;
+        for candidate in ev.commands.ordered() {
+            match candidate {
+                ReceivedBinding::Plugin(scope, command) => {
+                    if crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(
+                        &mut main.state,
+                        &engine,
+                        self.plugin_manager.as_mut(),
+                        scope,
+                        command,
+                        target,
+                    ) {
+                        return ForwardedKeyOutcome::Handled;
+                    }
+                }
+                ReceivedBinding::Host(level) => {
+                    if level == KeyLevel::Surface {
+                        if let Some(outcome) =
+                            native_refresh_outcome(&mut main.state, &engine.read(), &ev)
+                        {
+                            if outcome == ForwardedKeyOutcome::Handled {
+                                handled = true;
+                                break;
+                            }
+                            continue;
+                        } else if let Some(ran) = main.run_received_surface_key(&engine.read(), &ev)
+                        {
+                            if ran {
+                                handled = true;
+                                break;
+                            }
+                            continue;
+                        }
+                    }
+                    if main.handle_received_shortcut(&engine.read(), &ev, &target, level) {
+                        handled = true;
+                        break;
+                    }
+                }
+            }
+        }
         if handled {
             main.after_shortcut_consumed(&engine.read());
         }
@@ -806,35 +815,6 @@ fn begin_gtk_pump_with_samples<'a, M>(
     }
 }
 
-/// 한 창에서 native WebView 가 넘긴 키의 앞 두 단계. 게이트(`forwarded_key_target`)가 닫히면 `Gated`, plugin
-/// 단축키(`run_forwarded_plugin_binding`)가 처리하면 `Handled`로 끝난다. 계속하면 수신 surface에 결속한 대상을
-/// 새로고침·내장 단축키 단계로 넘긴다. `has_webview` 는 surface 에 native WebView 가 있는지다. App 의 디스패치와 제품 상태
-/// 시험이 함께 쓴다.
-fn forwarded_gate_and_plugin_steps(
-    state: &mut crate::state::MainViewState,
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
-    modal_active: bool,
-    plugin_manager: Option<&mut crate::plugin::PluginManager>,
-    has_webview: impl Fn(u32) -> bool,
-    ev: &crate::webview::WebViewKeyEvent,
-) -> ControlFlow<ForwardedKeyOutcome, CommandTarget> {
-    let Some(target) = forwarded_key_target(state, engine, modal_active, ev.surface_id) else {
-        return ControlFlow::Break(ForwardedKeyOutcome::Gated);
-    };
-    if crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(
-        state,
-        engine,
-        plugin_manager,
-        has_webview,
-        &ev.key,
-        ev.mods,
-        target,
-    ) {
-        return ControlFlow::Break(ForwardedKeyOutcome::Handled);
-    }
-    ControlFlow::Continue(target)
-}
-
 /// 한 창에서 native WebView 가 넘긴 키를 처리해도 되는지. 포커스 노드를 정규화한 뒤 창 전체 차단(`modal_active`(modal
 /// 창), 전체화면 무대, 설정 열기 요청)과 받은 surface(`key_nodes::received_key_blocked`)를 본다.
 pub(super) fn forwarded_key_target(
@@ -863,33 +843,14 @@ fn forwarded_key_may_dispatch(modal_active: bool, overlay_open: bool, fullscreen
     !modal_active && !overlay_open && !fullscreen
 }
 
-/// 공통 새로고침은 모델 포커스가 아니라 키를 받은 페이지를 대상으로 한다. 새로고침 키가 아니면 None이다.
-fn dispatch_native_refresh_key(
-    main: &mut crate::view::main::MainView,
-    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
-    ev: &crate::webview::WebViewKeyEvent,
-) -> Option<ForwardedKeyOutcome> {
-    let outcome = native_refresh_outcome(
-        &mut main.state,
-        &engine.read(),
-        &engine.runtime.settings.keybindings.refresh,
-        ev,
-    )?;
-    if outcome == ForwardedKeyOutcome::Handled {
-        main.after_shortcut_consumed(&engine.read());
-    }
-    Some(outcome)
-}
-
 /// 새로고침 키를 키를 받은 페이지에 요청한다. 그 페이지를 대상으로 잡지 못하면 다른 surface로 보내지 않고
 /// 처리하지 못한 키로 넘긴다.
 fn native_refresh_outcome(
     state: &mut crate::state::MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
-    refresh: &[String],
     ev: &crate::webview::WebViewKeyEvent,
 ) -> Option<ForwardedKeyOutcome> {
-    if !tasty_key_match::matches_any_binding(refresh, &ev.key, ev.mods) {
+    if !tasty_key_match::matches_any_binding(&ev.commands.keybindings.refresh, &ev.key, ev.mods) {
         return None;
     }
     let requested = crate::adapters::ui::input::shortcuts::request_surface_refresh(
@@ -1255,6 +1216,7 @@ mod tests {
             let key = |id, ch: &str| {
                 crate::webview::NativeInput::Forwarded(crate::webview::WebViewKeyEvent {
                     id,
+                    commands: Default::default(),
                     surface_id: 7,
                     key: Key::Character(ch.into()),
                     mods: ModifiersState::CONTROL,
@@ -1495,18 +1457,18 @@ mod tests {
         let (mut state, mut session) =
             crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
         let engine = session.borrow_mut();
-        let refresh = vec!["f5".to_string()];
+
         let key = |surface_id, key: &str| crate::webview::WebViewKeyEvent {
             id: 0,
             surface_id,
+            commands: Default::default(),
             key: Key::Named(match key {
                 "F5" => winit::keyboard::NamedKey::F5,
                 _ => winit::keyboard::NamedKey::F6,
             }),
             mods: ModifiersState::empty(),
         };
-        let outcome =
-            |state: &mut _, ev| super::native_refresh_outcome(state, &engine.read(), &refresh, &ev);
+        let outcome = |state: &mut _, ev| super::native_refresh_outcome(state, &engine.read(), &ev);
         assert_eq!(outcome(&mut state, key(11, "F5")), Some(O::Handled));
         assert_eq!(outcome(&mut state, key(99, "F5")), Some(O::NotHandled));
         assert_eq!(outcome(&mut state, key(11, "F6")), None);

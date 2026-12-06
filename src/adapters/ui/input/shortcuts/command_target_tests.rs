@@ -671,11 +671,15 @@ fn the_webview_key_entry_binds_the_receiving_surface() {
         .next()
         .expect("forwarded_key_target");
     assert!(src.code[gate].contains("state.command_target_for_surface(&engine.read(), received)"));
-    assert!(body.contains("ControlFlow::Continue(target) => target"));
-    assert!(!body.contains(".command_target_for_surface("));
-    assert!(body.contains("ev.surface_id,\n            &target,\n        )"));
+    let flat = |code: &str| code.split_whitespace().collect::<String>();
     assert!(
-        body.contains("main.handle_received_shortcut(&engine.read(), &ev.key, ev.mods, &target)")
+        flat(&body)
+            .contains("forwarded_key_target(&mutmain.state,&engine,modal_active,ev.surface_id)")
+    );
+    assert!(!body.contains(".command_target_for_surface("));
+    assert!(flat(&body).contains("main.run_received_surface_key(&engine.read(),&ev)"));
+    assert!(
+        flat(&body).contains("main.handle_received_shortcut(&engine.read(),&ev,&target,level)")
     );
     assert!(!body.contains(".command_target(&"));
     assert!(!body.contains("handle_shortcut_after_edit_judgment"));
@@ -696,11 +700,7 @@ fn the_webview_key_entry_binds_the_receiving_surface() {
         .first()
         .map(|b| dispatch.code[b.clone()].to_string())
         .expect("handle_received_shortcut");
-    assert!(handled.contains("self.run_webview_edit_on(sid, action)"));
-    // 받은 surface 가 출발 노드라 경로는 모든 level 이다(포커스 노드를 읽지 않는다).
-    assert!(handled.contains(
-        "self.run_target_shortcuts(engine, key, mods, target, false, Some(PathLevels::all()))"
-    ));
+    assert!(flat(&handled).contains("self.run_target_shortcuts(engine,&ev.commands.keybindings,(&ev.key,ev.mods),target,false,Some(PathLevels::only(level))"));
     for focus_read in [
         ".command_target(",
         "focused_",

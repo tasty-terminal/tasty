@@ -101,25 +101,20 @@ impl MainView {
     pub(crate) fn run_received_surface_key(
         &mut self,
         engine: &EngineRead<'_>,
-        key: &winit::keyboard::Key,
-        mods: winit::keyboard::ModifiersState,
-        sid: u32,
-        target: &crate::state::command_target::CommandTarget,
+        ev: &crate::webview::WebViewKeyEvent,
     ) -> Option<bool> {
-        let kb = &engine.settings.keybindings;
-        match surface_actions::run_received_key(&mut self.state, engine, kb, key, mods, sid) {
-            Received::Unbound => None,
+        match surface_actions::run_received_key(
+            &mut self.state,
+            engine,
+            &ev.commands.keybindings,
+            &ev.key,
+            ev.mods,
+            ev.surface_id,
+        ) {
+            Received::Unbound | Received::Global => None,
             Received::Pass => Some(false),
-            Received::Global => Some(self.run_target_shortcuts(
-                engine,
-                key,
-                mods,
-                target,
-                false,
-                Some(crate::adapters::ui::input::key_level::PathLevels::all()),
-            )),
             Received::Done => Some(true),
-            Received::View(id) => Some(self.run_view_surface_action(engine, id, sid)),
+            Received::View(id) => Some(self.run_view_surface_action(engine, id, ev.surface_id)),
         }
     }
 }

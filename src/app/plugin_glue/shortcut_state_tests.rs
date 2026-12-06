@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
-use super::run_forwarded_plugin_binding;
 use crate::adapters::ui::input::key_class::KeyEventValue;
 use crate::adapters::ui::popup::PopupScope;
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
@@ -20,11 +19,11 @@ const A: u32 = 1;
 /// 터미널 surface B 의 id. 같은 pane 의 둘째 탭이다.
 const B: u32 = 2;
 
-/// 명령과 조합. 같은 조합 `ctrl+f9`에 Surface → Global 순서(매니페스트 순서)로 둘을 묶는다. 기본 프리셋의 host
+/// 명령과 조합. 같은 조합 `ctrl+f9`에 Global → Surface 순서(매니페스트 순서)로 둘을 묶는다. 기본 프리셋의 host
 /// 바인딩과 겹치지 않는다. 명령마다 action 이 `PLUGIN/<명령>` 팝업을 연다.
 const COMMANDS: [(&str, &str, &str); 6] = [
-    ("surf", "surface", "ctrl+f9"),
     ("glob", "global", "ctrl+f9"),
+    ("surf", "surface", "ctrl+f9"),
     ("glob_only", "global", "ctrl+f10"),
     ("surf_only", "surface", "ctrl+f11"),
     ("esc", "global", "escape"),
@@ -227,7 +226,25 @@ fn forwarded_key(
     else {
         return false;
     };
-    run_forwarded_plugin_binding(state, &engine, Some(mgr), |_| false, &logical, mods, target)
+    let kb = &engine.runtime.settings.keybindings;
+    let cmds = crate::plugin_bridge::key_dispatch::webview_command_bindings(mgr, kb);
+    let policy = crate::adapters::ui::input::shortcuts::webview_shortcut_policy(kb, cmds, false);
+    let owner = crate::plugin_bridge::key_dispatch::plugin_surface(&engine.read(), sid);
+    let Some(captured) = policy.capture(
+        &logical,
+        mods,
+        owner.as_ref().map(|(id, _)| id.as_str()),
+        false,
+    ) else {
+        return false;
+    };
+    captured.ordered().any(|candidate| {
+        let crate::host_api::webview::keys::ReceivedBinding::Plugin(scope, command) = candidate
+        else {
+            return false;
+        };
+        super::run_forwarded_plugin_binding(state, &engine, Some(mgr), scope, command, target)
+    })
 }
 
 /// 실행된 명령(열기 요청의 팝업 이름)과 대상 surface 를 꺼낸다.
@@ -605,20 +622,13 @@ fn webview_forwarded_f10(focus: u32, copy: Option<&str>) -> Vec<String> {
         assert!(engine.runtime.settings.keybindings.set_field("copy", combo));
     }
     let mut mgr = manager();
-    let engine = session.borrow_mut();
-    let Some(target) =
-        crate::app::webview_keys::forwarded_key_target(&mut state, &engine, false, A)
-    else {
-        return names(&mut state);
-    };
-    run_forwarded_plugin_binding(
+    forwarded_key(
         &mut state,
-        &engine,
-        Some(&mut mgr),
-        |sid| sid == A,
-        &Key::Named(NamedKey::F10),
+        &mut session,
+        &mut mgr,
+        f_key(10),
         ModifiersState::CONTROL,
-        target,
+        A,
     );
     names(&mut state)
 }
