@@ -156,17 +156,19 @@ pub(crate) fn draw_command_palette_view(
     let search_ir = egui::Frame::NONE
         .inner_margin(margin_all(theme.spacing_md))
         .show(ui, |ui| {
+            let field_id = ui.make_persistent_id("command_palette_query");
+            // 첫 그리기 몫에 이미 글자가 있으면 TextEdit이 그 입력을 읽기 전에 포커스를 준다.
+            if keys.receives() {
+                ui.memory_mut(|memory| memory.request_focus(field_id));
+            }
             let resp = tasty_ui_widgets::Input::new()
+                .id(field_id)
                 .ground(tasty_ui_widgets::Ground::Raised)
                 .placeholder(&props.placeholder)
                 .icon(&|ui, rect, color| {
                     icons::SEARCH.image(rect.height(), color).paint_at(ui, rect);
                 })
                 .show(ui, theme, props.query_buffer);
-            // 입력칸 포커스는 키 주인일 때만 요청한다. 보이기만 하는 팔레트가 주인 입력칸 포커스를 빼앗지 않는다.
-            if keys.receives() && !resp.has_focus() {
-                resp.request_focus();
-            }
             if resp.changed() {
                 query_changed = true;
             }
@@ -959,6 +961,19 @@ mod view_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_query_accepts_text_on_the_first_keyboard_owned_frame() {
+        assert_eq!(
+            run_view_on(
+                &egui::Context::default(),
+                make_items(1),
+                0,
+                vec![egui::Event::Text("x".to_owned())],
+            ),
+            CommandPaletteAction::QueryChanged
+        );
     }
 
     #[test]

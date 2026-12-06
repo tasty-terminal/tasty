@@ -51,7 +51,7 @@ Enter/클릭 시 `command_palette.pending_run` 에 선택된 `PaletteCommand` �
 
 ## Acceptance Criteria
 
-- 단축키 또는 도구 메뉴로 팔레트가 열린다.
+- 단축키 또는 도구 메뉴로 팔레트가 열린다. WebView에서 단축키를 누르고 바로 입력한 첫 글자도 팔레트 검색칸에 들어간다.
 - 도구 메뉴나 접힌 사이드바의 카테고리 메뉴가 열린 채 단축키로 팔레트를 열면 그 메뉴가 닫힌다.
 - 쿼리 입력 시 모든 단축키 명령(`PALETTE_EXCLUDED` 제외) + 활성 plugin 의 global 명령이 점수순으로 필터된다.
 - `↑/↓`/Enter/Esc 와 클릭으로 탐색·실행·닫기가 된다.

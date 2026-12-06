@@ -846,20 +846,31 @@ impl PopupManager {
             // egui가 스크롤·호버 영역으로 인식하도록 같은 layer ID의 Area에 콘텐츠를 그린다.
             // 이동은 이 매니저가 처리하고 내부 위젯에는 클릭·드래그를 남긴다.
             {
-                egui::Area::new(layer_id.id)
+                let layout_size = content_rect.size() + expanded_overflow;
+                let area = egui::Area::new(layer_id.id)
                     .order(egui::Order::Foreground)
                     .fixed_pos(content_rect.min)
+                    .default_size(layout_size)
                     .movable(false)
-                    .interactable(true)
+                    .constrain(false);
+                // 새 Area의 측정 패스는 입력이 비활성이다. 키를 받는 입력 팝업은 이미 정한 크기만
+                // 먼저 등록하고, 본문은 활성 패스에서 한 번 그려 그 몫의 글자와 IME를 받게 한다.
+                if keys_at_start == Some(popup_iid)
+                    && popup.keyboard == super::PopupKeyboard::Text
+                    && egui::AreaState::load(ctx, layer_id.id)
+                        .is_none_or(|state| state.size.is_none())
+                {
+                    area.interactable(false)
+                        .show(ctx, |ui| ui.set_min_size(layout_size));
+                }
+                area.interactable(true)
                     .sense(egui::Sense::hover())
-                    .constrain(false)
                     .show(ctx, |ui| {
                         if bg_fill == egui::Color32::from(th.surface_raised()) {
                             tasty_egui_theme::apply_raised_scrollbar(&th, ui.visuals_mut());
                         }
                         // 푸터와 빈 공간도 포인터 영역에 포함한다. 창에 맞춘 펼친 팝업은 내용을 필요 크기로
                         // 배치하고 프레임에서 오른쪽·아래를 자른다.
-                        let layout_size = content_rect.size() + expanded_overflow;
                         ui.set_min_size(layout_size);
                         ui.set_max_size(layout_size);
                         if let Some(bands) = &edge_bands

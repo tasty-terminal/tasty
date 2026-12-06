@@ -4480,9 +4480,20 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     key(&["key", "BackSpace"]);
     page_color(0x808000);
 
-    key(&["key", "ctrl+shift+p"]);
+    app.call("clipboard.set_text", json!({"text":"before popup input"}));
+    key(&["key", "--delay", "0", "ctrl+shift+p", "x"]);
     palette(true);
-    key(&["key", "x", "Escape"]);
+    key(&["key", "ctrl+a", "ctrl+c"]);
+    let mut clipboard = arboard::Clipboard::new().unwrap();
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(4),
+            Duration::from_millis(40),
+            |_| clipboard.get_text().is_ok_and(|text| text == "x")
+        ),
+        "the character following the opening shortcut must reach the palette field"
+    );
+    key(&["key", "Escape"]);
     palette(false);
     key(&["key", "p"]);
     // Only the exact one-character value validates. A leaked x or a lost p stays yellow.
