@@ -134,7 +134,7 @@ fn webview_palette_receives_the_next_native_key() {
     let page = app.tasty_home().join("popup.html");
     std::fs::write(
         &page,
-        r#"<!doctype html><style>body{background:olive}body:has(input:valid){background:teal}input{position:fixed;inset:0;width:100%;height:100%;background:transparent}</style><input required pattern="p">"#,
+        r#"<!doctype html><style>body{background:olive}body:has(input:valid){background:teal}input{position:fixed;inset:0;width:100%;height:100%;background:transparent}</style><input required pattern="p|rp">"#,
     )
     .unwrap();
     app.call(
@@ -207,4 +207,18 @@ fn webview_palette_receives_the_next_native_key() {
         until(|| palette_height(&app) == 0.);
         assert_eq!(page_color(&app, sid, &snapshot), "rgb(0, 128, 128)");
     }
+    input.keys(&format!(
+        "click {} {} left 1",
+        point("x", "width"),
+        point("y", "height")
+    ));
+    // Command+Left puts r before p (valid). Command+Right puts it after p (invalid).
+    let line_start = "key 55 press\nkey 123 click\nkey 55 release";
+    let line_end = "key 55 press\nkey 124 click\nkey 55 release";
+    input.keys(&format!("{line_end}\n{line_start}\nkey 15 click"));
+    until(|| page_color(&app, sid, &snapshot) == "rgb(0, 128, 128)");
+    input.keys(&format!("key 51 click\n{line_end}\nkey 15 click"));
+    until(|| page_color(&app, sid, &snapshot) == "rgb(128, 128, 0)");
+    input.keys("key 51 click");
+    until(|| page_color(&app, sid, &snapshot) == "rgb(0, 128, 128)");
 }

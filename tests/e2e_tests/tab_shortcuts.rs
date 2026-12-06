@@ -28,10 +28,11 @@ fn shortcut_after_tab_switch_acts_on_the_new_tab() {
         "debug.settings.apply",
         json!({"settings":{"keybindings":old}}),
     );
-    app.call(
+    let applied = app.call(
         "debug.settings.apply",
         json!({"settings":{"keybindings":{"next_tab":["f6"],"close_active":["f7"]}}}),
     );
+    assert_eq!(applied["applied"], true);
     if super::debug_host_popup(app, "info_modal")["open"] == true {
         app.call("debug.host_popup.close", json!({"popup_id":"info_modal"}));
     }
@@ -69,23 +70,32 @@ fn shortcut_after_tab_switch_acts_on_the_new_tab() {
 #[cfg(target_os = "linux")]
 fn switch_and_close(_: &common::TastyInstance, window: u64) {
     let display = super::x11_harness_display().expect("private X11 display");
-    assert!(
-        std::process::Command::new("xdotool")
-            .env("DISPLAY", display)
-            .args([
-                "windowfocus",
-                "--sync",
-                &window.to_string(),
-                "key",
-                "--delay",
-                "0",
-                "F6",
-                "F7"
-            ])
-            .status()
-            .unwrap()
-            .success()
-    );
+    let run = |program: &str, args: &[&str]| {
+        let output = std::process::Command::new(program)
+            .env("DISPLAY", &display)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{program} {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // xdotool's keysym lookup can synthesize Alt for function keys on Xvfb.
+    // Select each keycode by its unmodified symbol and send both in one XTEST burst.
+    let mapping = run("xmodmap", &["-pke"]);
+    let code = |symbol: &str| {
+        mapping
+            .lines()
+            .find_map(|line| {
+                let mut columns = line.split_whitespace();
+                let code = columns.nth(1)?;
+                (columns.nth(1) == Some(symbol)).then_some(code)
+            })
+            .expect("function key in the server keymap")
+    };
+    let window = window.to_string();
+    run("xdotool", &["windowfocus", "--sync", &window]);
+    assert_eq!(run("xdotool", &["getwindowfocus", "-f"]).trim(), window);
+    run("xdotool", &["key", "--delay", "0", code("F6"), code("F7")]);
 }
 
 #[cfg(target_os = "macos")]
