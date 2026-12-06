@@ -334,6 +334,9 @@ wayland-backend = { version = "0.3.14", features = ["client_system"], optional =
 # 단일 실행: org.freedesktop.Application 서비스와 두 번째 프로세스의 Activate 호출.
 zbus = { version = "6.2", default-features = false, features = ["default-rt", "proxy", "service"], optional = true }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.61", features = ["Win32_UI_Input_Ime"] }
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
