@@ -26,10 +26,10 @@ pub(crate) fn draw(
     PopupAction::None
 }
 
-pub(crate) fn request(sid: u32) -> crate::intent::OpenRequest {
+pub(crate) fn request(sid: u32, full_tree: bool) -> crate::intent::OpenRequest {
     crate::intent::OpenRequest::new(ID, super::PopupScope::Surface(sid))
         .with_payload(PopupPayload::ChildGraph(Box::new(
-            crate::adapters::ui::surface::child_graph::ChildView::new(Some(sid), false),
+            crate::adapters::ui::surface::child_graph::ChildView::new(Some(sid), full_tree),
         )))
         .centered()
         .focused()
@@ -57,6 +57,7 @@ pub(super) fn definition() -> super::PopupDef {
             shell: PopupShell::Panel,
             // 검색 입력칸이 글자를 편집한다.
             keyboard: PopupKeyboard::Text,
+            instances: super::PopupInstances::PerScopeTarget,
             // sizer가 배율을 적용한 토큰으로 크기를 계산한다.
             ..host_decl(popup_size(egui::vec2(560.0, 460.0)))
         },

@@ -1371,6 +1371,7 @@ report_block = "Attempt report limit"
 report_block_desc = "Total note text kept for one task attempt. Notes past it are not stored, only counted."
 
 [settings.misc.subtab]
+child_graph = "Child graph"
 anomaly_detection = "Anomaly detection"
 task_pipeline = "Task pipeline"
 accessibility = "Accessibility"
@@ -7452,3 +7453,16 @@ confirm = "Close remote workspace"
 
 [notify]
 queue_waiting = "surface {0}: {1} queued message(s), latest from surface {2}. Read with: tasty read queue --surface {0}"
+
+[settings.child_graph]
+show_full_tree = "Show full tree"
+show_full_tree_desc = "Sets the initial full tree checkbox state in new child graph popups and surfaces (off by default); changing the checkbox in an open graph affects only that graph."
+
+[graph]
+loading = "Loading graph…"
+error_refresh = "Refresh failed; showing the last graph."
+remote_unsupported = "Remote Tasty lacks graph support"
+remote_unsupported_hint = "Update Tasty on {} to view graphs."
+remote_unsupported_hint_no_host = "Update remote Tasty to view graphs."
+remote_disconnected = "Connection to {} lost; showing the last graph with remote states unknown."
+remote_disconnected_no_host = "Connection to remote Tasty lost; showing the last graph with remote states unknown."

@@ -1331,6 +1331,7 @@ report_block = "单次尝试报告上限"
 report_block_desc = "一次任务尝试中保留的记录文本总量。超出上限的记录仅计数，不存储。"
 
 [settings.misc.subtab]
+child_graph = "父子关系图"
 anomaly_detection = "异常检测"
 task_pipeline = "任务流水线"
 accessibility = "辅助功能"
@@ -7659,3 +7660,16 @@ confirm = "关闭远程工作区"
 
 [notify]
 queue_waiting = "Surface {0}：有 {1} 条排队消息，最新来自 Surface {2}。读取命令：tasty read queue --surface {0}"
+
+[settings.child_graph]
+show_full_tree = "显示完整树"
+show_full_tree_desc = "设置新打开的父子关系图弹窗和 Surface 中完整树复选框的初始状态（默认关闭）；在已打开的图中更改复选框仅影响该图。"
+
+[graph]
+loading = "正在加载图…"
+error_refresh = "刷新失败，显示上次的图。"
+remote_unsupported = "远程 Tasty 不支持图"
+remote_unsupported_hint = "请更新 {} 上的 Tasty 以查看图。"
+remote_unsupported_hint_no_host = "请更新远程 Tasty 以查看图。"
+remote_disconnected = "与 {} 的连接已断开，显示上次的图，远程状态未知。"
+remote_disconnected_no_host = "与远程 Tasty 的连接已断开，显示上次的图，远程状态未知。"

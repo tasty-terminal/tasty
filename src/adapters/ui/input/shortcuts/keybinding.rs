@@ -236,7 +236,7 @@ impl MainView {
             return true;
         }
         if commands.has("toggle_child_graph") {
-            Self::toggle_child_graph_popup(state, t);
+            Self::toggle_child_graph_popup(state, engine, t);
             return true;
         }
         if commands.has("toggle_dag_list") {
@@ -791,14 +791,18 @@ impl MainView {
 
     pub(crate) fn toggle_child_graph_popup(
         state: &mut crate::state::MainViewState,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
     ) {
         let Some(sid) = t.surface_id() else {
             return;
         };
         state.dispatch_intent(
-            UiIntent::TogglePopup(crate::adapters::ui::popup::child_graph::request(sid))
-                .from_user_shortcut("toggle_child_graph"),
+            UiIntent::TogglePopup(crate::adapters::ui::popup::child_graph::request(
+                sid,
+                engine.settings.child_graph.show_full_tree,
+            ))
+            .from_user_shortcut("toggle_child_graph"),
         );
     }
 

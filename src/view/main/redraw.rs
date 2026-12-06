@@ -1261,6 +1261,7 @@ impl MainView {
             has_selection,
             selection_open_path.as_deref().map(std::path::Path::is_dir),
         );
+        items.push(menu_row(23, "child_graph.surface_menu_item"));
         items.push(menu_row(1, "terminal_context_menu.copy_surface_id"));
         items.push(MenuItem::separator());
         Self::push_surface_move_items(self.state.pending_move, &mut items);
@@ -1270,6 +1271,15 @@ impl MainView {
                 return;
             }
             match result {
+                Some(23) => this.state.dispatch_intent(
+                    crate::intent::Intent::OpenPopup(
+                        crate::adapters::ui::popup::child_graph::request(
+                            surface_id,
+                            engine.settings.child_graph.show_full_tree,
+                        ),
+                    )
+                    .from_user_context_menu(),
+                ),
                 Some(1) => {
                     let text = surface_id.to_string();
                     this.copy_text(

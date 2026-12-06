@@ -104,8 +104,11 @@ impl ToolChoice {
             Self::Builtin(BuiltinAction::ChildGraph) => {
                 if let Some(sid) = target.surface_id() {
                     state.dispatch_intent(
-                        UiIntent::OpenPopup(crate::adapters::ui::popup::child_graph::request(sid))
-                            .from_user_context_menu(),
+                        UiIntent::OpenPopup(crate::adapters::ui::popup::child_graph::request(
+                            sid,
+                            engine.settings.child_graph.show_full_tree,
+                        ))
+                        .from_user_context_menu(),
                     );
                 }
             }

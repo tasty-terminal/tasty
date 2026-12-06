@@ -63,6 +63,12 @@ pub enum SettingsOrigin {
     ProtectedUnreadable,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ChildGraphSettings {
+    pub show_full_tree: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 #[derive(Default)]
@@ -90,6 +96,7 @@ pub struct Settings {
     /// 작업 파이프라인의 report 상한. 누락 시 기본값이다.
     pub task_pipeline: TaskPipelineSettings,
     pub anomaly_detection: AnomalyDetectionSettings,
+    pub child_graph: ChildGraphSettings,
     /// Plugin-contributed settings page 의 generic 값 저장소.
     /// `plugin_settings[plugin_id][storage_key]` = `PluginSettingValue`.
     /// FontOverride(`appearance.plugin_font_overrides`)와 별개 네임스페이스.

@@ -177,6 +177,7 @@ pub(crate) enum MiscSubTab {
     Scripts,
     TaskPipeline,
     AnomalyDetection,
+    ChildGraph,
 }
 
 /// Active L1 tab in the settings window. 디자인 2-level IA 의 상단 7탭.
@@ -427,6 +428,7 @@ impl SettingsUiState {
                 self.misc_sub_tab = match key {
                     "scripts" => MiscSubTab::Scripts,
                     "task_pipeline" | "task-pipeline" => MiscSubTab::TaskPipeline,
+                    "child_graph" | "child-graph" => MiscSubTab::ChildGraph,
                     "anomaly_detection" | "anomaly-detection" => MiscSubTab::AnomalyDetection,
                     _ => return false,
                 };
@@ -1191,6 +1193,13 @@ fn build_l2_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
                 selected: cur == MiscSubTab::AnomalyDetection,
                 select: L2Select::Misc(MiscSubTab::AnomalyDetection),
             });
+            sections.push(L2Section {
+                label: t("settings.misc.subtab.child_graph").to_owned(),
+                is_plugin: false,
+                separated: false,
+                selected: cur == MiscSubTab::ChildGraph,
+                select: L2Select::Misc(MiscSubTab::ChildGraph),
+            });
             sections
         }
         SettingsTab::Plugins => build_plugin_sections(ui_state),
@@ -1829,6 +1838,13 @@ fn draw_misc_content(ui: &mut egui::Ui, draft: &mut Settings, ui_state: &mut Set
         }
         MiscSubTab::TaskPipeline => draw_task_pipeline_tab(ui, draft),
         MiscSubTab::AnomalyDetection => draw_anomaly_detection_tab(ui, draft),
+        MiscSubTab::ChildGraph => {
+            ui.checkbox(
+                &mut draft.child_graph.show_full_tree,
+                t("settings.child_graph.show_full_tree"),
+            );
+            ui.label(t("settings.child_graph.show_full_tree_desc"));
+        }
     }
 }
 

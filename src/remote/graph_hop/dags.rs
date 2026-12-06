@@ -105,8 +105,15 @@ pub(crate) fn poll(
         }
         let sequence = engine.task_scope.agent_seq().clone();
         let request = MemoryRequest::unit(0, move |mem| {
-            let tasks = tasty_agent::TaskStore::new(mem, tasty_memory::HOST_OWNER, &sequence)
-                .list(workspace)?;
+            let tasks = match tasty_agent::TaskStore::new(mem, tasty_memory::HOST_OWNER, &sequence)
+                .list(workspace)
+            {
+                Ok(tasks) => tasks,
+                Err(e) => {
+                    tracing::warn!(workspace, "graph DAG read failed: {e}");
+                    return Ok(Err(Gap::Gone));
+                }
+            };
             let data = if tasks.len() > tasty_ipc::graph_hop::MAX_NODES {
                 Err(Gap::Limit)
             } else {

@@ -359,7 +359,9 @@ pub fn draw_egui_panels(
                 let view = state.child_graph_views.entry(panel.id).or_insert_with(|| {
                     super::surface::child_graph::ChildView::new(
                         panel.base,
-                        panel.full_tree.unwrap_or(false),
+                        panel
+                            .full_tree
+                            .unwrap_or(engine.settings.child_graph.show_full_tree),
                     )
                 });
                 let previous = (view.base, view.full_tree);
