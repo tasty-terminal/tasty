@@ -106,9 +106,7 @@ impl MainView {
         match surface_actions::run_received_key(
             &mut self.state,
             engine,
-            &ev.commands.keybindings,
-            &ev.key,
-            ev.mods,
+            &ev.commands.actions,
             ev.surface_id,
         ) {
             Received::Unbound | Received::Global => None,

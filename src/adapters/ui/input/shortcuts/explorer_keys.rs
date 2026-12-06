@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
 use tasty_key_match::matches_any_binding;
 use winit::keyboard::{Key, ModifiersState};
 
@@ -73,50 +74,46 @@ impl ExplorerKeyUse {
 }
 
 /// 이동 키와 Shift 로 늘리는 키. `EXPLORER_LIST_BINDING_FIELDS` 와 같은 순서다.
+#[cfg(target_os = "linux")]
 pub(super) fn list_step(
     kb: &crate::settings::KeybindingSettings,
     key: &Key,
     mods: ModifiersState,
 ) -> Option<(Step, bool)> {
+    matched_list_step(|field| {
+        kb.get_bindings(field)
+            .is_some_and(|bindings| matches_any_binding(bindings, key, mods))
+    })
+}
+
+fn matched_list_step(matches: impl Fn(&str) -> bool) -> Option<(Step, bool)> {
     let pairs = [
-        (Step::Up, &kb.explorer_cursor_up, &kb.explorer_extend_up),
-        (
-            Step::Down,
-            &kb.explorer_cursor_down,
-            &kb.explorer_extend_down,
-        ),
-        (
-            Step::Left,
-            &kb.explorer_cursor_left,
-            &kb.explorer_extend_left,
-        ),
+        (Step::Up, "explorer_cursor_up", "explorer_extend_up"),
+        (Step::Down, "explorer_cursor_down", "explorer_extend_down"),
+        (Step::Left, "explorer_cursor_left", "explorer_extend_left"),
         (
             Step::Right,
-            &kb.explorer_cursor_right,
-            &kb.explorer_extend_right,
+            "explorer_cursor_right",
+            "explorer_extend_right",
         ),
-        (
-            Step::Home,
-            &kb.explorer_cursor_home,
-            &kb.explorer_extend_home,
-        ),
-        (Step::End, &kb.explorer_cursor_end, &kb.explorer_extend_end),
+        (Step::Home, "explorer_cursor_home", "explorer_extend_home"),
+        (Step::End, "explorer_cursor_end", "explorer_extend_end"),
         (
             Step::PageUp,
-            &kb.explorer_cursor_page_up,
-            &kb.explorer_extend_page_up,
+            "explorer_cursor_page_up",
+            "explorer_extend_page_up",
         ),
         (
             Step::PageDown,
-            &kb.explorer_cursor_page_down,
-            &kb.explorer_extend_page_down,
+            "explorer_cursor_page_down",
+            "explorer_extend_page_down",
         ),
     ];
     pairs.into_iter().find_map(|(step, plain, extend)| {
-        if matches_any_binding(extend, key, mods) {
+        if matches(extend) {
             Some((step, true))
         } else {
-            matches_any_binding(plain, key, mods).then_some((step, false))
+            matches(plain).then_some((step, false))
         }
     })
 }
@@ -174,15 +171,7 @@ fn takes_clear_selection_on(state: &crate::state::MainViewState, sid: u32) -> bo
 impl MainView {
     /// 포커스된 탐색기가 원격 주소 확인을 기다리는 중이면 `Esc` 가 그 확인을 버린다
     /// ([`explorer_cancels_address_check`]). 주소창은 현재 폴더로 돌아간다.
-    pub(super) fn cancel_explorer_address_check(
-        &mut self,
-        sid: u32,
-        key: &Key,
-        mods: ModifiersState,
-    ) -> bool {
-        if !cancels_address_on(&self.state, sid, key, mods) {
-            return false;
-        }
+    pub(super) fn cancel_explorer_address_check(&mut self, sid: u32) -> bool {
         let Some(view) = self.state.explorer_views.get_mut(sid) else {
             return false;
         };
@@ -196,8 +185,7 @@ impl MainView {
     pub(super) fn handle_explorer_list_key(
         &mut self,
         engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
+        commands: super::captured::NodeCommands<'_>,
         sid: u32,
     ) -> bool {
         if engine
@@ -207,14 +195,13 @@ impl MainView {
         {
             return false;
         }
-        let kb = &engine.settings.keybindings;
-        if matches_any_binding(&kb.explorer_open, key, mods) {
+        if commands.has("explorer_open") {
             return self.explorer_key_open(engine, sid);
         }
-        if matches_any_binding(&kb.explorer_clear_selection, key, mods) {
+        if commands.has("explorer_clear_selection") {
             return self.explorer_key_clear_selection(sid);
         }
-        let Some((step, extend)) = list_step(kb, key, mods) else {
+        let Some((step, extend)) = matched_list_step(|id| commands.has(id)) else {
             return false;
         };
 

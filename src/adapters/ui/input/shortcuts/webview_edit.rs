@@ -16,18 +16,6 @@ impl MainView {
         webview.execute_edit(action);
         true
     }
-
-    pub(super) fn handle_webview_edit_shortcut(
-        &self,
-        engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
-        sid: Option<u32>,
-    ) -> bool {
-        let Some(sid) = sid else { return false };
-        edit_binding_for_key(&engine.settings.keybindings, key, mods)
-            .is_some_and(|action| self.run_webview_edit_on(sid, action))
-    }
 }
 
 /// 클립보드 편집 뒤에 고르는 WebView 편집 액션.

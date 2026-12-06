@@ -4,14 +4,11 @@
 #[cfg(test)]
 mod tests;
 
-use winit::keyboard::{Key, ModifiersState};
-
 use crate::app::engine_action::{SettingsPatch, ZoomChange};
 use crate::intent::RefreshTrigger;
 use crate::state::attach_pending::deferred::{CommandSurfaceTarget, DeferredCommand};
 use crate::state::command_target::CommandTarget;
 use crate::view::main::MainView;
-use tasty_key_match::matches_any_binding;
 
 /// 키 입력과 명령 팔레트가 공유하는 줌 동작.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,27 +18,19 @@ pub(crate) enum ZoomAction {
     Reset,
 }
 
-impl MainView {
-    pub(super) fn handle_zoom_shortcut(
-        state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
-        target: &CommandTarget,
-    ) -> bool {
-        let action = if matches_any_binding(&kb.zoom_in, key, mods) {
-            ZoomAction::In
-        } else if matches_any_binding(&kb.zoom_out, key, mods) {
-            ZoomAction::Out
-        } else if matches_any_binding(&kb.zoom_reset, key, mods) {
-            ZoomAction::Reset
-        } else {
-            return false;
-        };
-        Self::apply_zoom(state, engine, action, target, RefreshTrigger::Shortcut)
+impl ZoomAction {
+    pub(super) fn from_commands(commands: super::captured::NodeCommands<'_>) -> Option<Self> {
+        [
+            ("zoom_in", Self::In),
+            ("zoom_out", Self::Out),
+            ("zoom_reset", Self::Reset),
+        ]
+        .into_iter()
+        .find_map(|(id, action)| commands.has(id).then_some(action))
     }
+}
 
+impl MainView {
     /// 줌 실행. 명령 대상 surface 의 kind 가 줌 대상이 아니면 `false`. 대상이 생성 대기 초안이면 초안이 만들
     /// kind 로 판정해 걸어 두고, 생성된 surface 에 같은 판정으로 적용한다.
     pub(crate) fn apply_zoom(

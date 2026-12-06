@@ -18,7 +18,7 @@
 //! 내장 단축키 단계가 `EventLoopProxy` 를 받으므로 X11 `EventLoop` 가 필요하고, `EventLoop` 는 프로세스에 하나뿐이라
 //! 시험마다 새 프로세스에서 혼자 돈다.
 
-use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
+use crate::adapters::ui::input::key_level::KeyLevel;
 use crate::host_api::webview::keys::ReceivedBinding;
 use std::sync::Arc;
 
@@ -202,16 +202,10 @@ impl ForwardedKeyConsumer for Window {
                         }
                         continue;
                     }
-                    let kb = crate::adapters::ui::input::key_path::path_keybindings(
-                        &ev.commands.keybindings,
-                        Some(PathLevels::only(level)),
-                    );
                     if MainView::handle_keybinding_shortcuts(
                         &mut self.state,
                         &read,
-                        &kb,
-                        &ev.key,
-                        ev.mods,
+                        ev.commands.actions.at(level),
                         &target,
                         rect,
                         cells,

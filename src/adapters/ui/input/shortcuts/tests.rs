@@ -353,7 +353,7 @@ fn zoom_shortcuts_queue_relative_changes_without_mutating_settings() {
         let engine = owner.borrow_mut();
         engine.runtime.settings.appearance.terminal_font.font_size = Some(20.0);
         let target = state.command_target(&engine.read());
-        assert!(MainView::handle_zoom_shortcut(
+        assert!(apply_zoom_key(
             &mut state,
             &engine.read(),
             &engine.runtime.settings.keybindings,
@@ -390,7 +390,7 @@ fn repeated_zoom_input_keeps_each_relative_request() {
     let engine = owner.borrow_mut();
     for _ in 0..3 {
         let target = state.command_target(&engine.read());
-        assert!(MainView::handle_zoom_shortcut(
+        assert!(apply_zoom_key(
             &mut state,
             &engine.read(),
             &engine.runtime.settings.keybindings,
@@ -418,16 +418,12 @@ fn custom_tab_slot_key_switches_correct_tab() {
     let mut kb = crate::settings::KeybindingSettings::default();
     kb.set_tab_slot_key(2, "q");
     let target = state.command_target(&engine.read());
-    let consumed = MainView::handle_numeric_switch_shortcuts(
+    let consumed = super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("q"),
         mods_ctrl(),
-        true,  // ctrl
-        false, // shift
-        false, // alt
-        false, // option
         &target,
     );
     assert!(consumed);
@@ -446,16 +442,12 @@ fn tab_next_prev_keys_cycle_focused_pane_tabs() {
     state.goto_tab_in_pane(&engine.read(), 0);
     let kb = crate::settings::KeybindingSettings::default(); // next="l", prev="h", modifier ctrl
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("l"),
         mods_ctrl(),
-        true,
-        false,
-        false,
-        false,
         &target
     ));
     assert_eq!(
@@ -465,16 +457,12 @@ fn tab_next_prev_keys_cycle_focused_pane_tabs() {
         1
     );
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("h"),
         mods_ctrl(),
-        true,
-        false,
-        false,
-        false,
         &target
     ));
     assert_eq!(
@@ -492,30 +480,22 @@ fn workspace_next_prev_keys_trigger_category_switch() {
     state.switch_workspace(&engine.read(), 0);
     let kb = crate::settings::KeybindingSettings::default(); // next="j", prev="k", modifier alt
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("j"),
         mods_alt(),
-        false,
-        false,
-        true,  // alt
-        false, // option
         &target,
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("k"),
         mods_alt(),
-        false,
-        false,
-        true,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 0);
@@ -528,16 +508,12 @@ fn workspace_slot_key_switches_workspace() {
     state.switch_workspace(&engine.read(), 0);
     let kb = crate::settings::KeybindingSettings::default(); // slot "2" = index 1
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("2"),
         mods_alt(),
-        false,
-        false,
-        true,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
@@ -553,29 +529,21 @@ fn wrong_modifier_and_unbound_key_return_false() {
         .navigation
         .tab_index(state.focused_pane(&engine).unwrap());
     let target = state.command_target(&engine.read());
-    assert!(!MainView::handle_numeric_switch_shortcuts(
+    assert!(!super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("1"),
         mods_none(),
-        false,
-        false,
-        false,
-        false,
         &target
     ));
     let target = state.command_target(&engine.read());
-    assert!(!MainView::handle_numeric_switch_shortcuts(
+    assert!(!super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("z"),
         mods_ctrl(),
-        true,
-        false,
-        false,
-        false,
         &target
     ));
     assert_eq!(
@@ -594,16 +562,12 @@ fn category_combo_routes_to_category_switch() {
     state.switch_workspace(&engine.read(), 0); // active = ws0 (normal)
     let kb = crate::settings::KeybindingSettings::default(); // cat=ctrl+shift, slot "2"=섹션 index 1
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("2"),
         mods_ctrl_shift(),
-        true,  // ctrl
-        true,  // shift
-        false, // alt
-        false, // option
         &target,
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
@@ -618,44 +582,32 @@ fn category_next_prev_keys_cycle_categories() {
     let kb = crate::settings::KeybindingSettings::default();
 
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("j"),
         mods_ctrl_shift(),
-        true,
-        true,
-        false,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("j"),
         mods_ctrl_shift(),
-        true,
-        true,
-        false,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 2);
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("k"),
         mods_ctrl_shift(),
-        true,
-        true,
-        false,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
@@ -669,16 +621,12 @@ fn category_next_prev_keys_noop_when_folders_disabled() {
     state.switch_workspace(&engine.read(), 0);
     let kb = crate::settings::KeybindingSettings::default();
     let target = state.command_target(&engine.read());
-    assert!(!MainView::handle_numeric_switch_shortcuts(
+    assert!(!super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("j"),
         mods_ctrl_shift(),
-        true,
-        true,
-        false,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 0);
@@ -699,16 +647,12 @@ fn individual_tab_axis_slot_and_next_prev_dispatch() {
     kb.set_tab_prev_key("alt+shift+h");
 
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("q"),
         mods_ctrl_alt(),
-        false,
-        false,
-        false,
-        false,
         &target
     ));
     assert_eq!(
@@ -718,16 +662,12 @@ fn individual_tab_axis_slot_and_next_prev_dispatch() {
         2
     );
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("h"),
         mods_alt_shift(),
-        false,
-        true,
-        true,
-        false,
         &target
     ));
     assert_eq!(
@@ -738,16 +678,12 @@ fn individual_tab_axis_slot_and_next_prev_dispatch() {
     );
     // 개별 지정은 규칙 기반 대상 조회에서 제외한다.
     let target = state.command_target(&engine.read());
-    assert!(!MainView::handle_numeric_switch_shortcuts(
+    assert!(!super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("1"),
         mods_ctrl(),
-        true,
-        false,
-        false,
-        false,
         &target
     ));
     assert_eq!(
@@ -771,16 +707,12 @@ fn individual_workspace_axis_slot_dispatch() {
     kb.set_workspace_slot_key(1, "ctrl+alt+w"); // 2번째 워크스페이스(index 1) = 완전 콤보.
 
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("w"),
         mods_ctrl_alt(),
-        true,
-        false,
-        true,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
@@ -801,16 +733,12 @@ fn individual_category_axis_respects_folders_gate() {
 
     let mods = ModifiersState::CONTROL | BINDING_ALT | ModifiersState::SHIFT;
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("s"),
         mods,
-        true,
-        true,
-        true,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 1);
@@ -818,16 +746,12 @@ fn individual_category_axis_respects_folders_gate() {
     state.switch_workspace(&engine.read(), 0);
     engine.runtime.settings.general.workspace_categories_enabled = false;
     let target = state.command_target(&engine.read());
-    assert!(!MainView::handle_numeric_switch_shortcuts(
+    assert!(!super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("s"),
         mods,
-        true,
-        true,
-        true,
-        false,
         &target
     ));
     assert_eq!(state.active_workspace_index(&engine), 0);
@@ -843,16 +767,12 @@ fn axis_combos_do_not_cross_route() {
         .navigation
         .tab_index(state.focused_pane(&engine).unwrap());
     let target = state.command_target(&engine.read());
-    assert!(!MainView::handle_numeric_switch_shortcuts(
+    assert!(!super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("2"),
         mods_ctrl_shift(),
-        true,  // ctrl
-        true,  // shift
-        false, // alt
-        false, // option
         &target,
     ));
     assert_eq!(
@@ -862,16 +782,12 @@ fn axis_combos_do_not_cross_route() {
         before
     );
     let target = state.command_target(&engine.read());
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &engine.read(),
         &kb,
         &k_char("2"),
         mods_ctrl(),
-        true,  // ctrl
-        false, // shift
-        false, // alt
-        false, // option
         &target,
     ));
     assert_eq!(
@@ -952,9 +868,8 @@ fn shortcut_new_workspace_inherits_active_category() {
         &mut state,
         &engine.read(),
         &target,
-        &kb,
-        &key,
-        mods
+        super::captured::HostCommands::capture(&kb, Default::default(), true, &key, mods)
+            .at(crate::adapters::ui::input::key_level::KeyLevel::Workspace)
     ));
 
     let intents = state.take_pending_intents();
@@ -980,9 +895,8 @@ fn shortcut_new_workspace_stays_normal_when_categories_off() {
         &mut state,
         &engine.read(),
         &target,
-        &kb,
-        &key,
-        mods
+        super::captured::HostCommands::capture(&kb, Default::default(), true, &key, mods)
+            .at(crate::adapters::ui::input::key_level::KeyLevel::Workspace)
     ));
 
     let intents = state.take_pending_intents();
@@ -1170,4 +1084,27 @@ fn palette_copy_mode_request_is_consumed_in_the_same_dispatch() {
         body[request..].contains("self.try_enter_vi_copy_mode(engine)"),
         "요청 뒤에서 같은 실행 안에 진입을 시도해야 한다"
     );
+}
+
+fn apply_zoom_key(
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    kb: &crate::settings::KeybindingSettings,
+    key: &Key,
+    mods: ModifiersState,
+    target: &crate::state::command_target::CommandTarget,
+) -> bool {
+    let commands = super::captured::HostCommands::capture(kb, Default::default(), true, key, mods);
+    super::zoom::ZoomAction::from_commands(
+        commands.at(crate::adapters::ui::input::key_level::KeyLevel::Surface),
+    )
+    .is_some_and(|a| {
+        MainView::apply_zoom(
+            state,
+            engine,
+            a,
+            target,
+            crate::intent::RefreshTrigger::Shortcut,
+        )
+    })
 }

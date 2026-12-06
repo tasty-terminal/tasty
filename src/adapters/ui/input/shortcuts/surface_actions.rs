@@ -415,9 +415,7 @@ pub(crate) enum Received {
 pub(crate) fn run_received_key(
     state: &mut MainViewState,
     engine: &EngineRead<'_>,
-    kb: &crate::settings::KeybindingSettings,
-    key: &winit::keyboard::Key,
-    mods: winit::keyboard::ModifiersState,
+    commands: &super::captured::HostCommands,
     sid: u32,
 ) -> Received {
     let Some(kind) = engine.find_surface_by_id(sid).map(|s| s.kind()) else {
@@ -428,10 +426,7 @@ pub(crate) fn run_received_key(
         if id == "refresh" || crate::webview::WebViewEditAction::from_field_id(id).is_some() {
             continue;
         }
-        if !kb
-            .get_bindings(id)
-            .is_some_and(|combos| super::matches_any_binding(combos, key, mods))
-        {
+        if !commands.has(id) {
             continue;
         }
         bound = true;
@@ -454,7 +449,7 @@ pub(crate) fn run_received_key(
     // surface 액션이 아닌 전역 단축키(F2 의 `rename_tab` 등)가 있으면 그 단축키만 처리한다.
     if !bound || state.focused_surface_id(engine) == Some(sid) {
         Received::Unbound
-    } else if binds_host_command(kb, key, mods) {
+    } else if binds_host_command(commands) {
         Received::Global
     } else {
         Received::Pass
@@ -462,11 +457,7 @@ pub(crate) fn run_received_key(
 }
 
 /// 키가 surface 하나를 대상으로 하지 않는 전역 단축키에 묶여 있다.
-fn binds_host_command(
-    kb: &crate::settings::KeybindingSettings,
-    key: &winit::keyboard::Key,
-    mods: winit::keyboard::ModifiersState,
-) -> bool {
+fn binds_host_command(commands: &super::captured::HostCommands) -> bool {
     crate::settings::KeybindingSettings::GENERAL_BINDING_FIELDS
         .iter()
         .map(|&(id, _)| id)
@@ -474,10 +465,7 @@ fn binds_host_command(
             surface_action(id).is_none()
                 && crate::webview::WebViewEditAction::from_field_id(id).is_none()
         })
-        .any(|id| {
-            kb.get_bindings(id)
-                .is_some_and(|combos| super::matches_any_binding(combos, key, mods))
-        })
+        .any(|id| commands.has(id))
 }
 
 #[cfg(test)]

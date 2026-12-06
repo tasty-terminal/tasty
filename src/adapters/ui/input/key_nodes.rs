@@ -7,8 +7,8 @@ use winit::keyboard::{Key, ModifiersState};
 
 use super::edit_key::EditBindings;
 use super::key_class::{KeyClass, KeyEventValue, classify_key};
+use super::key_level::KeyLevel;
 use super::key_level::{BindingMatches, BindingPlan, PathLevels};
-use super::key_level::{FieldLevel, KEYBINDING_LEVELS, KeyLevel, NumericAxis, numeric_axis_level};
 use super::key_route::{
     AttachedNode, AttachedPopup, KeyNode, KeyReceiver, PopupFold, PopupKeyNode, RouteKey, Routed,
     ScopeContent, ScopeKeyNode, route_key, text_edit_builtin,
@@ -21,6 +21,7 @@ use crate::input::tree::{
 };
 use crate::runtime::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
+use crate::shortcuts::captured::HostCommands;
 use crate::state::MainViewState;
 use crate::state::focus_node::FocusNode;
 
@@ -65,7 +66,7 @@ pub(crate) struct KeyHandlers {
     edits: EditBindings,
     matching: BindingMatches,
     clipboard_press: bool,
-    host: PathLevels,
+    host: HostCommands,
     target: crate::state::command_target::CommandTarget,
     surface: Option<(tasty_model::NodeKey, SurfaceKeyHandler)>,
 }
@@ -98,9 +99,12 @@ impl PreparedKey {
         let edits =
             EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
         let clipboard_press = replay_edit || edits.binding(&lookup, value.mods).is_some();
-        let host = PathLevels::from_levels(window_matches(state, engine, &lookup, value.mods));
+        let host = window_matches(state, engine, &lookup, value.mods);
         let mut matching = plugins(&lookup, &path);
-        matching.levels = host.toward_root().fold(matching.levels, PathLevels::with);
+        matching.levels = host
+            .levels
+            .toward_root()
+            .fold(matching.levels, PathLevels::with);
         let target = state.command_target(engine);
         let surface = surface_handler(&path, engine);
         Self::Branch(KeyHandlers {
@@ -255,7 +259,7 @@ pub(crate) fn bare_escape_decision(
                 key,
                 &edits,
                 &BindingMatches {
-                    levels: PathLevels::from_levels(matching),
+                    levels: matching.levels,
                     ..Default::default()
                 },
             ),
@@ -269,8 +273,8 @@ fn window_matches(
     engine: &EngineRead<'_>,
     lookup: &Key,
     mods: ModifiersState,
-) -> Vec<KeyLevel> {
-    matching_levels(
+) -> HostCommands {
+    HostCommands::capture(
         &engine.settings.keybindings,
         crate::shortcuts::ExplorerKeyUse::capture(state, engine, lookup, mods),
         engine.settings.general.workspace_categories_enabled,
@@ -631,122 +635,6 @@ fn surface_content(
         && (key.consumed_by(PopupKeyboard::Text, &edits)
             || key.key.is_some_and(|k| text_edit_builtin(k, key.modifiers)));
     ScopeContent::Egui { sid, takes }
-}
-
-/// 이 키에 맞는 host 단축키 후보의 level(경로 필터 전). 메인 창 단축키 단계가 부르지 않는 필드(설정 창 코드
-/// 영역 키, 무대 종료 키는 무대 노드가 본다)와, 탐색기가 포커스가 아닐 때의 탐색기 키는 후보가 아니다. 탐색기가 쓰지
-/// 않는 선택 해제는 후보가 아니고, 주소 확인을 버리는 Esc(바인딩이 아닌 고정 키)는 surface level 후보다.
-pub(crate) fn matching_levels(
-    kb: &KeybindingSettings,
-    explorer: crate::shortcuts::ExplorerKeyUse,
-    categories: bool,
-    key: &Key,
-    mods: ModifiersState,
-) -> Vec<KeyLevel> {
-    let mut out = Vec::new();
-    if explorer.cancels_address_check {
-        out.push(KeyLevel::Surface);
-    }
-    for (field, level) in KEYBINDING_LEVELS {
-        let level = match level {
-            FieldLevel::Level(level) => *level,
-            FieldLevel::Explorer(binding) if explorer.accepts(*binding) => KeyLevel::Surface,
-            _ => continue,
-        };
-        let hit = if *field == "script_bindings" {
-            kb.script_bindings
-                .iter()
-                .any(|b| tasty_key_match::matches_binding(&b.combo, key, mods))
-        } else {
-            kb.get_bindings(field)
-                .is_some_and(|b| crate::shortcuts::matches_any_binding(b, key, mods))
-        };
-        if hit && !out.contains(&level) {
-            out.push(level);
-        }
-    }
-    if let Some(axis) = numeric_axis_for(kb, categories, key, mods) {
-        let level = numeric_axis_level(axis);
-        if !out.contains(&level) {
-            out.push(level);
-        }
-    }
-    out
-}
-
-/// 숫자 전환 단계(`handle_numeric_switch_shortcuts`)가 이 키로 전환할 축.
-fn numeric_axis_for(
-    kb: &KeybindingSettings,
-    categories: bool,
-    key: &Key,
-    mods: ModifiersState,
-) -> Option<NumericAxis> {
-    use tasty_key_match::matches_binding;
-    let individual = KeybindingSettings::INDIVIDUAL_SWITCH_MODIFIER;
-    let hit = |next: &str, prev: &str, slots: &[String]| {
-        matches_binding(next, key, mods)
-            || matches_binding(prev, key, mods)
-            || slots
-                .iter()
-                .any(|c| !c.is_empty() && matches_binding(c, key, mods))
-    };
-    if kb.tab_switch_modifier == individual
-        && hit(
-            kb.tab_next_key(),
-            kb.tab_prev_key(),
-            &kb.tab_switch_slot_keys,
-        )
-    {
-        return Some(NumericAxis::Tab);
-    }
-    if kb.workspace_switch_modifier == individual
-        && hit(
-            kb.workspace_next_key(),
-            kb.workspace_prev_key(),
-            &kb.workspace_switch_slot_keys,
-        )
-    {
-        return Some(NumericAxis::Workspace);
-    }
-    if kb.category_switch_modifier == individual
-        && categories
-        && hit(
-            kb.category_next_key(),
-            kb.category_prev_key(),
-            &kb.category_switch_slot_keys,
-        )
-    {
-        return Some(NumericAxis::Category);
-    }
-    let Key::Character(c) = key else {
-        return None;
-    };
-    let ch = c.as_str();
-    let (alt, option) = tasty_key_match::token_axes(mods);
-    use crate::adapters::ui::switch_overlay::{SwitchTarget, switch_target_for};
-    let (axis, next, prev, slots) =
-        match switch_target_for(kb, mods.control_key(), mods.shift_key(), alt, option)? {
-            SwitchTarget::Tab => (
-                NumericAxis::Tab,
-                kb.tab_next_key(),
-                kb.tab_prev_key(),
-                &kb.tab_switch_slot_keys.as_slice(),
-            ),
-            SwitchTarget::Workspace => (
-                NumericAxis::Workspace,
-                kb.workspace_next_key(),
-                kb.workspace_prev_key(),
-                &kb.workspace_switch_slot_keys.as_slice(),
-            ),
-            SwitchTarget::Category if categories => (
-                NumericAxis::Category,
-                kb.category_next_key(),
-                kb.category_prev_key(),
-                &kb.category_switch_slot_keys.as_slice(),
-            ),
-            SwitchTarget::Category => return None,
-        };
-    (ch == next || ch == prev || slots.iter().any(|k| k == ch)).then_some(axis)
 }
 
 #[cfg(test)]

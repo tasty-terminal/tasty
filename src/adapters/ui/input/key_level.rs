@@ -289,7 +289,7 @@ pub(crate) struct PopupEditBindings {
 #[derive(Default)]
 pub(crate) struct BindingPlan {
     pub(crate) target: crate::state::command_target::CommandTarget,
-    pub(crate) host: PathLevels,
+    pub(crate) host: crate::shortcuts::captured::HostCommands,
     pub(crate) sites: Vec<BindingSite>,
     pub(crate) fallback: Option<super::key_route::Routed>,
     /// 팝업 편집기가 이 누름을 거절했을 때만 쓰는 후보.

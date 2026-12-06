@@ -105,7 +105,7 @@ fn is_engine_extra_edit_key(key: &Key, mods: ModifiersState) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ReceivedCommands {
     pub(crate) host: PathLevels,
-    pub(crate) keybindings: Rc<KeybindingSettings>,
+    pub(crate) actions: crate::shortcuts::captured::HostCommands,
     pub(crate) surface: Option<(String, String)>,
     pub(crate) global: Option<(String, String)>,
 }
@@ -281,16 +281,7 @@ impl HostShortcutPolicy {
         if self.matches_edit_binding(key, mods) {
             return None;
         }
-        let mut matched = ReceivedCommands {
-            host: PathLevels::empty(),
-            keybindings: if address {
-                self.address_keybindings.clone()
-            } else {
-                self.keybindings.clone()
-            },
-            surface: None,
-            global: None,
-        };
+        let mut matched = ReceivedCommands::default();
         for command in &self.commands {
             if owner.is_some_and(|id| id != command.plugin_id) {
                 continue;
@@ -305,17 +296,23 @@ impl HostShortcutPolicy {
             }
         }
         let host = tasty_key_match::matches_any_binding(&self.host, key, mods);
-        if host {
-            matched.host =
-                PathLevels::from_levels(crate::adapters::ui::input::key_nodes::matching_levels(
-                    &self.keybindings,
-                    Default::default(),
-                    self.categories_enabled,
-                    key,
-                    mods,
-                ));
-        }
         let address = address && self.claims_for_address(key, mods);
+        if host || address {
+            matched.actions = crate::shortcuts::captured::HostCommands::capture(
+                if address {
+                    &self.address_keybindings
+                } else {
+                    &self.keybindings
+                },
+                Default::default(),
+                self.categories_enabled,
+                key,
+                mods,
+            );
+        }
+        if host {
+            matched.host = matched.actions.levels;
+        }
         if address {
             matched.host = matched.host.with(KeyLevel::Surface);
         }

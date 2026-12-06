@@ -1,12 +1,10 @@
 //! Copy/Paste 단축키.
 
 use crate::runtime::engine_read::EngineRead;
-use winit::keyboard::{Key, ModifiersState};
 
 use crate::view::main::MainView;
 use crate::view::main::selection::should_copy_via_focused_selection;
 use crate::view::ui::View as _;
-use tasty_key_match::matches_any_binding;
 
 /// 단축키와 명령 팔레트가 공유하는 탐색기 파일 액션.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,17 +19,6 @@ pub(crate) enum ExplorerAction {
 }
 
 impl MainView {
-    pub(super) fn handle_copy_shortcut(
-        &mut self,
-        engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
-        sid: Option<u32>,
-    ) -> bool {
-        matches_any_binding(&engine.settings.keybindings.copy, key, mods)
-            && self.run_copy_on(engine, sid)
-    }
-
     /// `sid` 를 대상으로 복사한다. 처리하지 못하면 false 다. 포커스를 다시 읽지 않는다.
     pub(crate) fn run_copy_on(&mut self, engine: &EngineRead<'_>, sid: Option<u32>) -> bool {
         // 붙여넣기 직후 짧은 시간 동안은 오타 방지를 위해 복사·SIGINT 없이 안내만 한다.
@@ -71,19 +58,17 @@ impl MainView {
     pub(super) fn handle_explorer_shortcut(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
+        commands: super::captured::NodeCommands<'_>,
         edit_judged: bool,
         target: &crate::state::command_target::CommandTarget,
     ) -> bool {
-        let kb = &engine.settings.keybindings;
-        for (combos, id) in [
-            (&kb.select_all, "select_all"),
-            (&kb.copy_path, "copy_path"),
-            (&kb.explorer_rename, "explorer_rename"),
-            (&kb.explorer_trash, "explorer_trash"),
+        for id in [
+            "select_all",
+            "copy_path",
+            "explorer_rename",
+            "explorer_trash",
         ] {
-            if matches_any_binding(combos, key, mods)
+            if commands.has(id)
                 && super::surface_actions::held_for_draft(&mut self.state, engine, target, id)
             {
                 return true;
@@ -99,7 +84,7 @@ impl MainView {
         {
             return false;
         }
-        if self.cancel_explorer_address_check(sid, key, mods) {
+        if commands.cancels_address() && self.cancel_explorer_address_check(sid) {
             return true;
         }
         if self
@@ -111,23 +96,23 @@ impl MainView {
             return false;
         }
         // 편집 판정을 마친 키는 파일 복사·잘라내기·붙여넣기로 다시 고르지 않는다.
-        let edit = |combos: &[String]| !edit_judged && matches_any_binding(combos, key, mods);
-        let action = if matches_any_binding(&kb.select_all, key, mods) {
+        let edit = |id: &str| !edit_judged && commands.has(id);
+        let action = if commands.has("select_all") {
             ExplorerAction::SelectAll
-        } else if matches_any_binding(&kb.copy_path, key, mods) {
+        } else if commands.has("copy_path") {
             ExplorerAction::CopyPath
-        } else if edit(&kb.copy) {
+        } else if edit("copy") {
             ExplorerAction::CopyFiles
-        } else if edit(&kb.cut) {
+        } else if edit("cut") {
             ExplorerAction::CutFiles
-        } else if edit(&kb.paste) {
+        } else if edit("paste") {
             ExplorerAction::PasteFiles
-        } else if matches_any_binding(&kb.explorer_rename, key, mods) {
+        } else if commands.has("explorer_rename") {
             ExplorerAction::Rename
-        } else if matches_any_binding(&kb.explorer_trash, key, mods) {
+        } else if commands.has("explorer_trash") {
             ExplorerAction::Trash
         } else {
-            return self.handle_explorer_list_key(engine, key, mods, sid);
+            return self.handle_explorer_list_key(engine, commands, sid);
         };
         self.run_explorer_action_on(engine, action, Some(sid))
     }
@@ -204,17 +189,6 @@ impl MainView {
         }
         self.mark_dirty();
         true
-    }
-
-    pub(super) fn handle_paste_shortcut(
-        &mut self,
-        engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
-        sid: Option<u32>,
-    ) -> bool {
-        matches_any_binding(&engine.settings.keybindings.paste, key, mods)
-            && self.run_paste_on(engine, sid)
     }
 
     /// `sid` 에 붙여 넣는다. 포커스를 다시 읽지 않는다.

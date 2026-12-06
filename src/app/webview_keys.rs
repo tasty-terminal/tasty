@@ -856,7 +856,7 @@ fn native_refresh_outcome(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     ev: &crate::webview::WebViewKeyEvent,
 ) -> Option<ForwardedKeyOutcome> {
-    if !tasty_key_match::matches_any_binding(&ev.commands.keybindings.refresh, &ev.key, ev.mods) {
+    if !ev.commands.actions.has("refresh") {
         return None;
     }
     let requested = crate::adapters::ui::input::shortcuts::request_surface_refresh(
@@ -1464,15 +1464,28 @@ mod tests {
             crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
         let engine = session.borrow_mut();
 
-        let key = |surface_id, key: &str| crate::webview::WebViewKeyEvent {
-            id: 0,
-            surface_id,
-            commands: Default::default(),
-            key: Key::Named(match key {
-                "F5" => winit::keyboard::NamedKey::F5,
-                _ => winit::keyboard::NamedKey::F6,
-            }),
-            mods: ModifiersState::empty(),
+        let key = |surface_id, name: &str| {
+            let key = Key::Named(if name == "F5" {
+                winit::keyboard::NamedKey::F5
+            } else {
+                winit::keyboard::NamedKey::F6
+            });
+            let mods = ModifiersState::empty();
+            let mut event = crate::webview::WebViewKeyEvent {
+                id: 0,
+                surface_id,
+                commands: Default::default(),
+                key,
+                mods,
+            };
+            event.commands.actions = crate::shortcuts::captured::HostCommands::capture(
+                &engine.read().settings.keybindings,
+                Default::default(),
+                false,
+                &event.key,
+                mods,
+            );
+            event
         };
         let outcome = |state: &mut _, ev| super::native_refresh_outcome(state, &engine.read(), &ev);
         assert_eq!(outcome(&mut state, key(11, "F5")), Some(O::Handled));

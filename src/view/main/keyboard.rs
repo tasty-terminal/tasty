@@ -280,21 +280,18 @@ impl MainView {
             };
             self.key_bindings.sites = edit.sites;
         }
-        let key = self.shortcut_lookup_key(event);
         let plan = std::mem::take(&mut self.key_bindings);
         for site in plan.sites {
             if bindings.run_site(site, &mut self.state, engine) {
                 return true;
             }
             if let BindingSite::Level(level) = site
-                && plan.host.contains(level)
+                && plan.host.levels.contains(level)
                 && self.run_node_host_binding(
                     engine,
-                    &key,
-                    self.base.state.modifiers,
+                    plan.host.at(level),
                     edit_judged,
                     &plan.target,
-                    level,
                 )
             {
                 self.double_tap.on_key_event(

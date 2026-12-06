@@ -1,9 +1,8 @@
 //! 단축키와 명령 팔레트의 액션 실행.
 
-use crate::adapters::ui::input::key_level::{KeyLevel, PathLevels};
-use crate::adapters::ui::input::key_path::{allows, path_keybindings};
+use super::captured::NodeCommands;
+use crate::adapters::ui::input::key_level::KeyLevel;
 use crate::runtime::engine_read::EngineRead;
-use winit::keyboard::{Key, ModifiersState};
 
 use crate::intent::{RefreshTrigger, UiIntent};
 use crate::view::main::MainView;
@@ -36,7 +35,6 @@ impl DeferredPaletteAction {
 }
 
 use super::keybinding::CellGeometry;
-use super::matches_any_binding;
 use super::{send_app_event, target_explorer_surface_id};
 use crate::state::command_target::CommandTarget;
 
@@ -467,57 +465,29 @@ impl MainView {
         true
     }
 
-    /// 창 제어는 공용 액션으로 실행한다. macOS의 첫 조합은 Window 메뉴가 실행한다.
-    fn handle_window_control_shortcuts(
-        &mut self,
-        engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
-        kb: &crate::settings::KeybindingSettings,
-        target: &CommandTarget,
-    ) -> bool {
-        super::window_control::window_control_action(
-            kb,
-            key,
-            mods,
-            super::window_control::OS_MENU_OWNS_FIRST,
-        )
-        .is_some_and(|action_id| self.dispatch_action_by_id(engine, action_id, target))
-    }
-
     /// 사용자 스크립트를 읽어 App의 Lua 워커에 실행을 요청한다.
     /// 등록이 없거나 파일을 못 읽어도 매칭된 키는 소비해 다른 액션으로 넘어가지 않게 한다.
-    fn try_dispatch_script_shortcut(
+    fn dispatch_script_shortcut(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
-    ) -> bool {
-        let Some(script_id) = kb
-            .script_bindings
-            .iter()
-            .find(|b| matches_any_binding(std::slice::from_ref(&b.combo), key, mods))
-            .map(|b| b.script_id.clone())
-        else {
-            return false;
-        };
-        let Some(entry) = engine.settings.scripts.get(&script_id) else {
+        script_id: &str,
+    ) {
+        let Some(entry) = engine.settings.scripts.get(script_id) else {
             tracing::warn!(
                 target: "tasty_lua",
                 "script shortcut matched but script '{script_id}' not registered — ignoring"
             );
             self.toast_script_failure(
-                &script_id,
+                script_id,
                 &crate::hooks::lua_runs::ShortcutFailure::NotRegistered,
             );
-            return true;
+            return;
         };
         let path = entry.path.clone();
         let name = if entry.name.is_empty() {
             path.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| script_id.clone())
+                .unwrap_or_else(|| script_id.to_owned())
         } else {
             entry.name.clone()
         };
@@ -526,7 +496,7 @@ impl MainView {
             self.state
                 .script_reads
                 .push_back(crate::app::local_reads::PendingScript {
-                    script_id,
+                    script_id: script_id.to_owned(),
                     name,
                     stored_hash,
                     query: crate::app::local_reads::script(path),
@@ -538,7 +508,6 @@ impl MainView {
                 &crate::hooks::lua_runs::ShortcutFailure::ReadQueueFull,
             );
         }
-        true
     }
 
     fn toast_script_failure(
@@ -559,9 +528,7 @@ impl MainView {
     pub(crate) fn run_keybinding_shortcuts(
         &mut self,
         engine: &EngineRead<'_>,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         target: &CommandTarget,
     ) -> bool {
         let cells = CellGeometry {
@@ -573,9 +540,7 @@ impl MainView {
         if !Self::handle_keybinding_shortcuts(
             &mut self.state,
             engine,
-            kb,
-            key,
-            mods,
+            commands,
             target,
             terminal_rect,
             cells,
@@ -595,37 +560,31 @@ impl MainView {
     pub(crate) fn run_node_host_binding(
         &mut self,
         engine: &EngineRead<'_>,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         edit_judged: bool,
         target: &CommandTarget,
-        level: KeyLevel,
     ) -> bool {
-        if level == KeyLevel::Surface {
+        if commands.level == KeyLevel::Surface {
             if !edit_judged
-                && self.handle_webview_edit_shortcut(engine, key, mods, target.surface_id())
+                && let Some(sid) = target.surface_id()
+                && let Some(action) = super::webview_edit::webview_edit_order()
+                    .find(|action| commands.has(action.field_id()))
+                && self.run_webview_edit_on(sid, action)
             {
                 return true;
             }
-            if !edit_judged && self.handle_copy_shortcut(engine, key, mods, target.surface_id()) {
+            if !edit_judged && commands.has("copy") && self.run_copy_on(engine, target.surface_id())
+            {
                 return true;
             }
-            if self.handle_explorer_shortcut(engine, key, mods, edit_judged, target) {
+            if self.handle_explorer_shortcut(engine, commands, edit_judged, target) {
                 self.base.state.dirty = true;
                 return true;
             }
         }
-        self.run_target_shortcuts(
-            engine,
-            &engine.settings.keybindings,
-            (key, mods),
-            target,
-            !edit_judged,
-            Some(PathLevels::only(level)),
-        )
+        self.run_target_shortcuts(engine, commands, target, !edit_judged)
     }
 
-    /// 페이지 편집 판정이 끝난 뒤 입력 당시의 호스트 후보를 수신 surface에서 실행한다.
     pub(crate) fn handle_received_shortcut(
         &mut self,
         engine: &EngineRead<'_>,
@@ -633,82 +592,53 @@ impl MainView {
         target: &CommandTarget,
         level: KeyLevel,
     ) -> bool {
-        self.run_target_shortcuts(
-            engine,
-            &ev.commands.keybindings,
-            (&ev.key, ev.mods),
-            target,
-            false,
-            Some(PathLevels::only(level)),
-        )
+        self.run_target_shortcuts(engine, ev.commands.actions.at(level), target, false)
     }
 
-    /// `target` 을 대상으로 하는 단축키 단계: 창 제어, 내장 단축키, 스크립트, 숫자 전환, zoom. `paste` 면
-    /// 숫자 전환 뒤에 포커스 surface 의 붙여넣기도 판정한다. `path` 에 없는 level 의 후보는 매칭 전에 거른다
-    /// (`None` 이면 거르지 않는다).
-    pub(crate) fn run_target_shortcuts(
+    fn run_target_shortcuts(
         &mut self,
         engine: &EngineRead<'_>,
-        bindings: &crate::settings::KeybindingSettings,
-        (key, mods): (&Key, ModifiersState),
+        commands: NodeCommands<'_>,
         target: &CommandTarget,
         paste: bool,
-        path: Option<PathLevels>,
     ) -> bool {
-        let ctrl = mods.control_key();
-        let shift = mods.shift_key();
-        // alt는 macOS의 Command, 다른 OS의 Alt다. option은 macOS의 Option, 다른 OS의 Win·Super다.
-        let (alt, option) = tasty_key_match::token_axes(mods);
-        let kb = path_keybindings(bindings, path);
-
-        if self.handle_window_control_shortcuts(engine, key, mods, &kb, target) {
-            return true;
-        }
-
-        if self.run_keybinding_shortcuts(engine, &kb, key, mods, target) {
-            return true;
-        }
-
-        if allows(path, KeyLevel::Window)
-            && self.try_dispatch_script_shortcut(engine, &kb, key, mods)
+        if let Some(action) = commands.window_control()
+            && self.dispatch_action_by_id(engine, action, target)
         {
+            return true;
+        }
+        if self.run_keybinding_shortcuts(engine, commands, target) {
+            return true;
+        }
+        if let Some(id) = commands.script_id() {
+            self.dispatch_script_shortcut(engine, id);
             self.base.state.dirty = true;
             return true;
         }
-
-        if Self::handle_numeric_switch_shortcuts(
-            &mut self.state,
-            engine,
-            &kb,
-            key,
-            mods,
-            ctrl,
-            shift,
-            alt,
-            option,
-            target,
-        ) {
+        if let Some(numeric) = commands.numeric() {
+            numeric.apply(&mut self.state, engine, target);
             if engine.workspaces().is_empty() {
                 self.request_close();
             }
             self.base.state.dirty = true;
             return true;
         }
-
-        if paste
-            && allows(path, KeyLevel::Surface)
-            && self.handle_paste_shortcut(engine, key, mods, target.surface_id())
-        {
+        if paste && commands.has("paste") && self.run_paste_on(engine, target.surface_id()) {
             return true;
         }
-
-        if allows(path, KeyLevel::Surface)
-            && Self::handle_zoom_shortcut(&mut self.state, engine, &kb, key, mods, target)
+        if commands.level == KeyLevel::Surface
+            && let Some(action) = super::zoom::ZoomAction::from_commands(commands)
+            && Self::apply_zoom(
+                &mut self.state,
+                engine,
+                action,
+                target,
+                crate::intent::RefreshTrigger::Shortcut,
+            )
         {
             self.base.state.dirty = true;
             return true;
         }
-
         false
     }
 }

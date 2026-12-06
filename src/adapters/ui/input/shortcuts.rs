@@ -1,3 +1,4 @@
+pub(crate) mod captured;
 #[cfg(test)]
 mod command_target_tests;
 mod copy_paste;
@@ -7,7 +8,7 @@ mod explorer_keys;
 mod keybinding;
 /// modifier-hint에 표시할 조합 모델.
 pub(crate) mod modifier_hint;
-mod numeric;
+pub(crate) mod numeric;
 #[cfg(test)]
 mod refresh_tests;
 pub(crate) mod structure;

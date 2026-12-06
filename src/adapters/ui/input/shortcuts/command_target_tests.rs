@@ -588,9 +588,14 @@ fn a_received_rename_and_close_target_the_receiving_tab() {
         &mut state,
         &read,
         &target,
-        &kb,
-        &Key::Named(NamedKey::F2),
-        ModifiersState::empty(),
+        super::captured::HostCommands::capture(
+            &kb,
+            Default::default(),
+            true,
+            &Key::Named(NamedKey::F2),
+            ModifiersState::empty()
+        )
+        .at(crate::adapters::ui::input::key_level::KeyLevel::Tab),
     ));
     let renames: Vec<_> = state
         .take_pending_intents()
@@ -636,16 +641,12 @@ fn a_received_tab_switch_changes_the_receiving_pane() {
     let kb = crate::settings::KeybindingSettings::default();
     let pane1 = read.find_pane_by_id(1).expect("pane 1");
     assert_eq!(state.navigation.tab_index(pane1), 0);
-    assert!(MainView::handle_numeric_switch_shortcuts(
+    assert!(super::numeric::apply_numeric_key(
         &mut state,
         &read,
         &kb,
         &winit::keyboard::Key::Character(kb.tab_next_key().into()),
         winit::keyboard::ModifiersState::CONTROL,
-        true,
-        false,
-        false,
-        false,
         &target,
     ));
     let pane1 = read.find_pane_by_id(1).expect("pane 1");
@@ -700,7 +701,11 @@ fn the_webview_key_entry_binds_the_receiving_surface() {
         .first()
         .map(|b| dispatch.code[b.clone()].to_string())
         .expect("handle_received_shortcut");
-    assert!(flat(&handled).contains("self.run_target_shortcuts(engine,&ev.commands.keybindings,(&ev.key,ev.mods),target,false,Some(PathLevels::only(level))"));
+    assert!(
+        flat(&handled).contains(
+            "self.run_target_shortcuts(engine,ev.commands.actions.at(level),target,false"
+        )
+    );
     for focus_read in [
         ".command_target(",
         "focused_",
@@ -773,6 +778,26 @@ fn received_switch(
     key: &str,
 ) -> usize {
     let [ctrl, shift, alt, option] = switch_held(kb, want);
+    use winit::keyboard::ModifiersState as Mods;
+    let mut mods = Mods::empty();
+    mods.set(Mods::CONTROL, ctrl);
+    mods.set(Mods::SHIFT, shift);
+    mods.set(
+        Mods::ALT,
+        if cfg!(target_os = "macos") {
+            option
+        } else {
+            alt
+        },
+    );
+    mods.set(
+        Mods::SUPER,
+        if cfg!(target_os = "macos") {
+            alt
+        } else {
+            option
+        },
+    );
     let (mut state, session) = two_categories();
     let read = session.read();
     assert_eq!(state.active_workspace_index(&read), 2);
@@ -780,16 +805,12 @@ fn received_switch(
         .command_target_for_surface(&read, 10)
         .expect("surface 10");
     assert!(
-        MainView::handle_numeric_switch_shortcuts(
+        super::numeric::apply_numeric_key(
             &mut state,
             &read,
             kb,
             &winit::keyboard::Key::Character(key.into()),
-            winit::keyboard::ModifiersState::empty(),
-            ctrl,
-            shift,
-            alt,
-            option,
+            mods,
             &target,
         ),
         "{key}"

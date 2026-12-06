@@ -514,9 +514,14 @@ fn a_forwarded_pane_creation_carries_the_cwd_source_chosen_at_input() {
         &mut state,
         &engine.read(),
         &target,
-        &kb,
-        &Key::Character(SmolStr::new("t")),
-        ModifiersState::CONTROL,
+        super::captured::HostCommands::capture(
+            &kb,
+            Default::default(),
+            true,
+            &Key::Character(SmolStr::new("t")),
+            ModifiersState::CONTROL
+        )
+        .at(crate::adapters::ui::input::key_level::KeyLevel::Pane),
     ));
     let key_tab = state
         .take_pending_intents()

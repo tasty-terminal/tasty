@@ -676,12 +676,12 @@ fn every_input_path_asks_the_draft_first() {
         "held_for_draft(state, engine, t, \"enter_copy_mode\")"
     )));
     assert!(keys.contains(&flat(
-        "(&kb.explorer_redo, \"explorer_redo\"), ] { if matches_any_binding(binding, key, mods) \
+        "\"explorer_redo\", ] { if commands.has(action) \
          && super::surface_actions::held_for_draft(state, engine, t, action)"
     )));
     const COPY_PASTE: &str = include_str!("copy_paste.rs");
     assert!(flat(COPY_PASTE).contains(&flat(
-        "(&kb.explorer_trash, \"explorer_trash\"), ] { if matches_any_binding(combos, key, mods) \
+        "\"explorer_trash\", ] { if commands.has(id) \
          && super::surface_actions::held_for_draft(&mut self.state, engine, target, id)"
     )));
     for id in [
@@ -768,17 +768,50 @@ fn a_key_from_a_webview_runs_on_the_surface_that_received_it() {
     let f9 = Key::Named(NamedKey::F9);
     let f10 = Key::Named(NamedKey::F10);
     assert_eq!(
-        run_received_key(&mut state, &read, &kb, &f9, ctrl, received),
+        run_received_key(
+            &mut state,
+            &read,
+            &super::super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &f9,
+                ctrl
+            ),
+            received
+        ),
         Received::Done
     );
     let intents = state.take_pending_intents();
     assert!(converts(&intents, received) && !converts(&intents, focused));
     assert_eq!(
-        run_received_key(&mut state, &read, &kb, &f10, ctrl, received),
+        run_received_key(
+            &mut state,
+            &read,
+            &super::super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &f10,
+                ctrl
+            ),
+            received
+        ),
         Received::Pass
     );
     assert_eq!(
-        run_received_key(&mut state, &read, &kb, &f10, ctrl, focused),
+        run_received_key(
+            &mut state,
+            &read,
+            &super::super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &f10,
+                ctrl
+            ),
+            focused
+        ),
         Received::Unbound
     );
     assert!(state.take_pending_intents().is_empty());
@@ -838,13 +871,35 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
     let f2 = Key::Named(NamedKey::F2);
     let mut kb = crate::settings::KeybindingSettings::default();
     assert_eq!(
-        run_received_key(&mut state, &read, &kb, &f2, ModifiersState::empty(), 1),
+        run_received_key(
+            &mut state,
+            &read,
+            &super::super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &f2,
+                ModifiersState::empty()
+            ),
+            1
+        ),
         Received::Global
     );
     assert!(state.take_pending_intents().is_empty());
     assert!(kb.clear_field("rename_tab"));
     assert_eq!(
-        run_received_key(&mut state, &read, &kb, &f2, ModifiersState::empty(), 1),
+        run_received_key(
+            &mut state,
+            &read,
+            &super::super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &f2,
+                ModifiersState::empty()
+            ),
+            1
+        ),
         Received::Pass
     );
     // 전역 갈래는 모델 포커스 surface 의 내용을 읽는 단계(복사·탐색기 목록 키·붙여넣기)를 거치지
@@ -858,12 +913,12 @@ fn a_webview_key_with_a_host_command_runs_only_the_global_shortcut() {
         .expect("global path")..];
     let body = flat(&body[..body.find("\n    }\n").expect("fn end")]);
     for step in [
-        "self.handle_window_control_shortcuts(",
+        "commands.window_control()",
         "self.run_keybinding_shortcuts(",
-        "self.try_dispatch_script_shortcut(",
-        "Self::handle_numeric_switch_shortcuts(",
-        "Self::handle_zoom_shortcut(",
-        "paste && allows(path, KeyLevel::Surface) && self.handle_paste_shortcut(",
+        "self.dispatch_script_shortcut(",
+        "numeric.apply(",
+        "Self::apply_zoom(",
+        "paste && commands.has(\"paste\") && self.run_paste_on(",
     ] {
         assert!(body.contains(&flat(step)), "{step}");
     }
@@ -896,7 +951,18 @@ fn a_webview_address_key_follows_the_declared_address_band() {
     );
     let f11 = Key::Named(NamedKey::F11);
     assert_eq!(
-        run_received_key(&mut state, &read, &kb, &f11, ModifiersState::CONTROL, 1),
+        run_received_key(
+            &mut state,
+            &read,
+            &super::super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &f11,
+                ModifiersState::CONTROL
+            ),
+            1
+        ),
         Received::Done
     );
     assert_eq!(state.html_address.focus_requested(), Some(1));
@@ -925,9 +991,14 @@ fn an_explorer_key_passes_while_a_terminal_draft_is_selected() {
         &mut state,
         &read,
         &target,
-        &kb,
-        &up,
-        BINDING_ALT
+        super::super::captured::HostCommands::capture(
+            &kb,
+            Default::default(),
+            true,
+            &up,
+            BINDING_ALT
+        )
+        .at(crate::adapters::ui::input::key_level::KeyLevel::Surface)
     ));
     assert!(state.take_pending_intents().is_empty());
 }
@@ -947,9 +1018,14 @@ fn an_explorer_key_is_held_for_an_explorer_draft() {
         &mut state,
         &read,
         &target,
-        &kb,
-        &up,
-        BINDING_ALT
+        super::super::captured::HostCommands::capture(
+            &kb,
+            Default::default(),
+            true,
+            &up,
+            BINDING_ALT
+        )
+        .at(crate::adapters::ui::input::key_level::KeyLevel::Surface)
     ));
     assert_eq!(state.attach_pending.deferred.waiting_for(id), 1);
 }

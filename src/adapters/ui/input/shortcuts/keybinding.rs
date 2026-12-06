@@ -2,13 +2,13 @@
 //! 그룹 순서도 충돌 우선순위에 영향을 준다.
 
 use crate::runtime::engine_read::EngineRead;
-use winit::keyboard::{Key, ModifiersState};
 
 use crate::intent::{Intent, UiIntent};
 use crate::model::SplitDirection;
 use crate::view::main::MainView;
 
-use super::{matches_any_binding, send_app_event, target_explorer_surface_id};
+use super::captured::NodeCommands;
+use super::{send_app_event, target_explorer_surface_id};
 use crate::state::command_target::CommandTarget;
 
 /// 같은 창·프레임에서 얻은 셀 크기와 배율을 함께 전달한다.
@@ -33,69 +33,56 @@ impl MainView {
     pub(crate) fn handle_keybinding_shortcuts(
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         target: &CommandTarget,
         terminal_rect: crate::model::PhysicalRect,
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
         let t = target;
-        if Self::match_create_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_create_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_split_bindings(state, engine, t, kb, key, mods, terminal_rect, cells) {
+        if Self::match_split_bindings(state, engine, t, commands, terminal_rect, cells) {
             return true;
         }
-        if Self::match_panel_bindings(state, engine, t, kb, key, mods, proxy) {
+        if Self::match_panel_bindings(state, engine, t, commands, proxy) {
             return true;
         }
-        if Self::match_close_bindings(state, engine, t, kb, key, mods, terminal_rect, cells) {
+        if Self::match_close_bindings(state, engine, t, commands, terminal_rect, cells) {
             return true;
         }
-        if Self::match_focus_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_focus_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_sidebar_bindings(state, engine, kb, key, mods) {
+        if Self::match_sidebar_bindings(state, engine, commands) {
             return true;
         }
         if Self::match_restore_quit_bindings(
             state,
             engine,
             t,
-            kb,
-            key,
-            mods,
+            commands,
             terminal_rect,
             cells,
             proxy,
         ) {
             return true;
         }
-        if Self::match_convert_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_convert_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_capture_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_capture_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_window_tab_bindings(
-            state,
-            engine,
-            t,
-            kb,
-            key,
-            mods,
-            terminal_rect,
-            cells,
-            proxy,
-        ) {
+        if Self::match_window_tab_bindings(state, engine, t, commands, terminal_rect, cells, proxy)
+        {
             return true;
         }
-        if Self::match_rename_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_rename_bindings(state, engine, t, commands) {
             return true;
         }
-        if matches_any_binding(&kb.refresh, key, mods)
+        if commands.has("refresh")
             && (super::surface_actions::held_for_draft(state, engine, t, "refresh")
                 || super::request_target_surface_refresh(
                     state,
@@ -106,16 +93,16 @@ impl MainView {
         {
             return true;
         }
-        if Self::match_explorer_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_explorer_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_preset_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_preset_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_tools_menu_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_tools_menu_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_copy_rename_bindings(state, engine, t, kb, key, mods) {
+        if Self::match_copy_rename_bindings(state, engine, t, commands) {
             return true;
         }
         false
@@ -125,11 +112,9 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.new_workspace, key, mods) {
+        if commands.has("new_workspace") {
             let category = t.find_workspace(engine).map(|ws| ws.category);
             state.dispatch_intent(
                 Intent::NewWorkspace {
@@ -142,7 +127,7 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.new_tab, key, mods) {
+        if commands.has("new_tab") {
             super::structure::new_terminal_tab(state, engine, t, "new_tab");
             return true;
         }
@@ -154,13 +139,11 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         terminal_rect: crate::model::PhysicalRect,
         cells: CellGeometry,
     ) -> bool {
-        if matches_any_binding(&kb.split_pane_vertical, key, mods) {
+        if commands.has("split_pane_vertical") {
             super::structure::split_pane(
                 state,
                 engine,
@@ -177,7 +160,7 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.split_pane_horizontal, key, mods) {
+        if commands.has("split_pane_horizontal") {
             super::structure::split_pane(
                 state,
                 engine,
@@ -194,7 +177,7 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.split_surface_vertical, key, mods) {
+        if commands.has("split_surface_vertical") {
             super::structure::split_surface(
                 state,
                 engine,
@@ -211,7 +194,7 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.split_surface_horizontal, key, mods) {
+        if commands.has("split_surface_horizontal") {
             super::structure::split_surface(
                 state,
                 engine,
@@ -235,16 +218,14 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
-        if matches_any_binding(&kb.toggle_settings, key, mods) {
+        if commands.has("toggle_settings") {
             send_app_event(proxy, crate::AppEvent::OpenSettings);
             return true;
         }
-        if matches_any_binding(&kb.toggle_notifications, key, mods) {
+        if commands.has("toggle_notifications") {
             state.dispatch_intent(
                 UiIntent::TogglePopup(crate::intent::OpenRequest::new(
                     "notifications",
@@ -254,11 +235,11 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.toggle_dag_list, key, mods) {
+        if commands.has("toggle_dag_list") {
             Self::toggle_dag_list_popup(state, t);
             return true;
         }
-        if matches_any_binding(&kb.find, key, mods) {
+        if commands.has("find") {
             if super::surface_actions::held_for_draft(state, engine, t, "find") {
                 return true;
             }
@@ -277,13 +258,11 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         terminal_rect: crate::model::PhysicalRect,
         cells: CellGeometry,
     ) -> bool {
-        if matches_any_binding(&kb.close_workspace, key, mods) {
+        if commands.has("close_workspace") {
             super::close_target_workspace(state, engine, t);
             if !engine.workspaces().is_empty() {
                 state.resize_all(
@@ -296,7 +275,7 @@ impl MainView {
             }
             return true;
         }
-        if matches_any_binding(&kb.close_pane, key, mods) {
+        if commands.has("close_pane") {
             super::close_pane_action(state, engine, t);
             if !engine.workspaces().is_empty() {
                 state.resize_all(
@@ -309,7 +288,7 @@ impl MainView {
             }
             return true;
         }
-        if matches_any_binding(&kb.close_surface, key, mods) {
+        if commands.has("close_surface") {
             super::close_surface_action(state, engine, t);
             if !engine.workspaces().is_empty() {
                 state.resize_all(
@@ -329,23 +308,21 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.focus_pane_next, key, mods) {
+        if commands.has("focus_pane_next") {
             state.move_pane_focus_in(engine, t, true);
             return true;
         }
-        if matches_any_binding(&kb.focus_pane_prev, key, mods) {
+        if commands.has("focus_pane_prev") {
             state.move_pane_focus_in(engine, t, false);
             return true;
         }
-        if matches_any_binding(&kb.focus_surface_next, key, mods) {
+        if commands.has("focus_surface_next") {
             state.move_surface_focus_in(engine, t, false);
             return true;
         }
-        if matches_any_binding(&kb.focus_surface_prev, key, mods) {
+        if commands.has("focus_surface_prev") {
             state.move_surface_focus_in(engine, t, true);
             return true;
         }
@@ -355,20 +332,18 @@ impl MainView {
     fn match_sidebar_bindings(
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.toggle_sidebar, key, mods) {
+        if commands.has("toggle_sidebar") {
             state.sidebar_visible = !state.sidebar_visible;
             return true;
         }
-        if matches_any_binding(&kb.toggle_sidebar_collapse, key, mods) {
+        if commands.has("toggle_sidebar_collapse") {
             state.sidebar_collapsed = !state.sidebar_collapsed;
             return true;
         }
         if engine.settings.general.workspace_categories_enabled
-            && matches_any_binding(&kb.toggle_categories_collapsed, key, mods)
+            && commands.has("toggle_categories_collapsed")
         {
             state.dispatch_intent(
                 crate::intent::UiIntent::ToggleAllCategoriesCollapsed
@@ -384,14 +359,12 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         terminal_rect: crate::model::PhysicalRect,
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
-        if matches_any_binding(&kb.restore_closed, key, mods) {
+        if commands.has("restore_closed") {
             super::structure::restore_closed(state, engine, t, "restore_closed");
             state.resize_all(
                 engine,
@@ -402,15 +375,15 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.quit_immediate, key, mods) {
+        if commands.has("quit_immediate") {
             send_app_event(proxy, crate::AppEvent::Shutdown);
             return true;
         }
-        if matches_any_binding(&kb.quit_minimize, key, mods) {
+        if commands.has("quit_minimize") {
             send_app_event(proxy, crate::AppEvent::Minimize);
             return true;
         }
-        if matches_any_binding(&kb.quit, key, mods) {
+        if commands.has("quit") {
             send_app_event(proxy, crate::AppEvent::QuitRequested);
             return true;
         }
@@ -421,19 +394,17 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.open_markdown, key, mods) {
+        if commands.has("open_markdown") {
             state.enqueue_convert_input_popup(&engine.as_ref(), "markdown", None);
             return true;
         }
-        if matches_any_binding(&kb.open_explorer, key, mods) {
+        if commands.has("open_explorer") {
             Self::open_explorer_tab(state, engine, t);
             return true;
         }
-        if matches_any_binding(&kb.convert_surface, key, mods) {
+        if commands.has("convert_surface") {
             if super::surface_actions::held_for_draft(state, engine, t, "convert_surface") {
                 return true;
             }
@@ -442,7 +413,7 @@ impl MainView {
             }
             return true;
         }
-        if matches_any_binding(&kb.convert_to_markdown, key, mods) {
+        if commands.has("convert_to_markdown") {
             if super::surface_actions::held_for_draft(state, engine, t, "convert_to_markdown") {
                 return true;
             }
@@ -451,7 +422,7 @@ impl MainView {
             }
             return true;
         }
-        if matches_any_binding(&kb.convert_to_explorer, key, mods) {
+        if commands.has("convert_to_explorer") {
             if super::surface_actions::held_for_draft(state, engine, t, "convert_to_explorer") {
                 return true;
             }
@@ -469,11 +440,9 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.screenshot_to_clipboard, key, mods) {
+        if commands.has("screenshot_to_clipboard") {
             Self::queue_screenshot_to_clipboard(state, engine, t);
             return true;
         }
@@ -485,21 +454,19 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
         terminal_rect: crate::model::PhysicalRect,
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
-        if matches_any_binding(&kb.new_window, key, mods) {
+        if commands.has("new_window") {
             send_app_event(
                 proxy,
                 crate::AppEvent::CreateWindow(crate::app::event::WindowRequestOrigin::User, None),
             );
             return true;
         }
-        if matches_any_binding(&kb.close_active, key, mods) {
+        if commands.has("close_active") {
             super::close_active_action(state, engine, t);
             if !engine.workspaces().is_empty() {
                 state.resize_all(
@@ -512,11 +479,11 @@ impl MainView {
             }
             return true;
         }
-        if matches_any_binding(&kb.next_tab, key, mods) {
+        if commands.has("next_tab") {
             state.step_visible_tab_in(engine, t, true);
             return true;
         }
-        if matches_any_binding(&kb.prev_tab, key, mods) {
+        if commands.has("prev_tab") {
             state.step_visible_tab_in(engine, t, false);
             return true;
         }
@@ -527,15 +494,13 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.rename_tab, key, mods) {
+        if commands.has("rename_tab") {
             super::open_tab_rename(state, engine, t);
             return true;
         }
-        if matches_any_binding(&kb.rename_workspace, key, mods) {
+        if commands.has("rename_workspace") {
             if let Some(ws) = t.find_workspace(engine) {
                 let target = crate::state::RenameTarget::WorkspaceName {
                     workspace_id: ws.id,
@@ -557,21 +522,17 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
         if super::focused_explorer_typing(state, engine) {
             return false;
         }
-        if matches_any_binding(&kb.explorer_refresh, key, mods)
+        if commands.has("explorer_refresh")
             && super::surface_actions::held_for_draft(state, engine, t, "explorer_refresh")
         {
             return true;
         }
-        if matches_any_binding(&kb.explorer_refresh, key, mods)
-            && target_explorer_surface_id(engine, t).is_some()
-        {
+        if commands.has("explorer_refresh") && target_explorer_surface_id(engine, t).is_some() {
             if let Some(sid) = target_explorer_surface_id(engine, t) {
                 crate::adapters::ui::egui_panels::apply_explorer_action(
                     state,
@@ -582,12 +543,12 @@ impl MainView {
             }
             return true;
         }
-        for (binding, action) in [
-            (&kb.explorer_toggle_preview, "explorer_toggle_preview"),
-            (&kb.explorer_toggle_hidden, "explorer_toggle_hidden"),
-            (&kb.explorer_properties, "explorer_properties"),
+        for action in [
+            "explorer_toggle_preview",
+            "explorer_toggle_hidden",
+            "explorer_properties",
         ] {
-            if matches_any_binding(binding, key, mods)
+            if commands.has(action)
                 && (super::surface_actions::held_for_draft(state, engine, t, action)
                     || target_explorer_surface_id(engine, t).is_some())
             {
@@ -595,14 +556,12 @@ impl MainView {
                 return true;
             }
         }
-        if matches_any_binding(&kb.explorer_go_up, key, mods)
+        if commands.has("explorer_go_up")
             && super::surface_actions::held_for_draft(state, engine, t, "explorer_go_up")
         {
             return true;
         }
-        if matches_any_binding(&kb.explorer_go_up, key, mods)
-            && target_explorer_surface_id(engine, t).is_some()
-        {
+        if commands.has("explorer_go_up") && target_explorer_surface_id(engine, t).is_some() {
             if let Some(sid) = target_explorer_surface_id(engine, t) {
                 crate::adapters::ui::egui_panels::apply_explorer_action(
                     state,
@@ -613,58 +572,46 @@ impl MainView {
             }
             return true;
         }
-        if matches_any_binding(&kb.explorer_focus_address, key, mods)
+        if commands.has("explorer_focus_address")
             && (super::surface_actions::held_for_draft(state, engine, t, "explorer_focus_address")
                 || super::html_focus_address_shortcut(state, engine, t))
         {
             return true;
         }
-        for (binding, action) in [
-            (&kb.explorer_back, "explorer_back"),
-            (&kb.explorer_forward, "explorer_forward"),
-            (&kb.explorer_new_folder, "explorer_new_folder"),
-            (&kb.explorer_new_file, "explorer_new_file"),
-            (&kb.explorer_undo, "explorer_undo"),
-            (&kb.explorer_redo, "explorer_redo"),
+        for action in [
+            "explorer_back",
+            "explorer_forward",
+            "explorer_new_folder",
+            "explorer_new_file",
+            "explorer_undo",
+            "explorer_redo",
         ] {
-            if matches_any_binding(binding, key, mods)
+            if commands.has(action)
                 && super::surface_actions::held_for_draft(state, engine, t, action)
             {
                 return true;
             }
         }
-        for (binding, action) in [
-            (&kb.explorer_back, "explorer_back"),
-            (&kb.explorer_forward, "explorer_forward"),
-            (&kb.explorer_focus_address, "explorer_focus_address"),
+        for action in [
+            "explorer_back",
+            "explorer_forward",
+            "explorer_focus_address",
         ] {
-            if matches_any_binding(binding, key, mods)
-                && target_explorer_surface_id(engine, t).is_some()
-            {
+            if commands.has(action) && target_explorer_surface_id(engine, t).is_some() {
                 super::explorer_nav_shortcut(state, engine, t, action);
                 return true;
             }
         }
-        for (binding, folder) in [
-            (&kb.explorer_new_folder, true),
-            (&kb.explorer_new_file, false),
-        ] {
-            if matches_any_binding(binding, key, mods)
-                && target_explorer_surface_id(engine, t).is_some()
-            {
+        for (action, folder) in [("explorer_new_folder", true), ("explorer_new_file", false)] {
+            if commands.has(action) && target_explorer_surface_id(engine, t).is_some() {
                 if let Some(sid) = target_explorer_surface_id(engine, t) {
                     state.start_explorer_create(engine, sid, None, folder);
                 }
                 return true;
             }
         }
-        for (binding, action) in [
-            (&kb.explorer_undo, "explorer_undo"),
-            (&kb.explorer_redo, "explorer_redo"),
-        ] {
-            if matches_any_binding(binding, key, mods)
-                && target_explorer_surface_id(engine, t).is_some()
-            {
+        for action in ["explorer_undo", "explorer_redo"] {
+            if commands.has(action) && target_explorer_surface_id(engine, t).is_some() {
                 super::explorer_history_shortcut(state, engine, t, action);
                 return true;
             }
@@ -676,11 +623,9 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.toggle_command_palette, key, mods) {
+        if commands.has("toggle_command_palette") {
             state.dispatch_intent(
                 UiIntent::TogglePopup(
                     crate::intent::OpenRequest::new(
@@ -694,15 +639,15 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.apply_workspace_preset, key, mods) {
+        if commands.has("apply_workspace_preset") {
             Self::open_preset_apply_popup(state, engine, PresetApplyScope::Workspace, t);
             return true;
         }
-        if matches_any_binding(&kb.apply_tab_preset, key, mods) {
+        if commands.has("apply_tab_preset") {
             Self::open_preset_apply_popup(state, engine, PresetApplyScope::Tab, t);
             return true;
         }
-        if matches_any_binding(&kb.apply_pane_preset, key, mods) {
+        if commands.has("apply_pane_preset") {
             Self::open_preset_apply_popup(state, engine, PresetApplyScope::Pane, t);
             return true;
         }
@@ -713,18 +658,16 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
-        if matches_any_binding(&kb.enter_copy_mode, key, mods) {
+        if commands.has("enter_copy_mode") {
             if super::surface_actions::held_for_draft(state, engine, t, "enter_copy_mode") {
                 return true;
             }
             state.dialogs.pending_enter_copy_mode = true;
             return true;
         }
-        if matches_any_binding(&kb.rename_workspace_subtitle, key, mods) {
+        if commands.has("rename_workspace_subtitle") {
             if let Some(ws) = t.find_workspace(engine) {
                 let target = crate::state::RenameTarget::WorkspaceSubtitle {
                     workspace_id: ws.id,
@@ -746,12 +689,10 @@ impl MainView {
         state: &mut crate::state::MainViewState,
         engine: &EngineRead<'_>,
         t: &CommandTarget,
-        kb: &crate::settings::KeybindingSettings,
-        key: &Key,
-        mods: ModifiersState,
+        commands: NodeCommands<'_>,
     ) -> bool {
         use crate::adapters::ui::popup;
-        if matches_any_binding(&kb.open_port_scanner, key, mods) {
+        if commands.has("open_port_scanner") {
             Self::open_tool_popup(
                 state,
                 popup::port_scanner::PORT_SCANNER_POPUP_ID,
@@ -759,7 +700,7 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.open_remote_tool, key, mods) {
+        if commands.has("open_remote_tool") {
             Self::open_tool_popup(
                 state,
                 popup::remote_tool::REMOTE_TOOL_POPUP_ID,
@@ -767,11 +708,11 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.open_preset_window, key, mods) {
+        if commands.has("open_preset_window") {
             Self::open_preset_window(state);
             return true;
         }
-        if matches_any_binding(&kb.open_tutorial, key, mods) {
+        if commands.has("open_tutorial") {
             Self::open_tool_popup(
                 state,
                 crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID,
@@ -779,7 +720,7 @@ impl MainView {
             );
             return true;
         }
-        if matches_any_binding(&kb.open_file_picker, key, mods) {
+        if commands.has("open_file_picker") {
             Self::open_file_picker_tool(state, engine, t);
             return true;
         }

@@ -525,9 +525,14 @@ fn a_selected_draft_keeps_its_pane_tab_and_surface_shortcuts() {
         &mut state,
         &read,
         &target,
-        &filtered,
-        &Key::Character(SmolStr::new("t")),
-        ModifiersState::CONTROL,
+        super::captured::HostCommands::capture(
+            &filtered,
+            Default::default(),
+            true,
+            &Key::Character(SmolStr::new("t")),
+            ModifiersState::CONTROL
+        )
+        .at(crate::adapters::ui::input::key_level::KeyLevel::Pane),
     ));
     assert!(state.take_pending_intents().iter().any(|i| matches!(
         i.body,
