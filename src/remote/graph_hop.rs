@@ -1,6 +1,8 @@
 //! Read-only graph queries over negotiated, live attach streams.
 #[cfg(feature = "gui")]
 pub(crate) mod mirrors;
+#[cfg(feature = "gui")]
+pub(crate) mod projection;
 mod routing;
 mod snapshot;
 pub(crate) use routing::Peer;

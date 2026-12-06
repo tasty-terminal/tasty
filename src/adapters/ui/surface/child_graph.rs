@@ -197,7 +197,11 @@ impl ChildView {
             }));
             return None;
         };
-        let plot = plot::snapshot(engine.child_tree(base, self.full_tree), engine);
+        let plot = plot::snapshot(
+            engine.child_tree(base, self.full_tree),
+            engine,
+            self.full_tree,
+        );
         if self
             .graph
             .selected

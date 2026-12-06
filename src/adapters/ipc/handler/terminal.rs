@@ -8,7 +8,7 @@ use crate::runtime::engine_access::{EngineMut, EngineRef};
 use fixed_input::respawn_options;
 pub(crate) use fixed_input::{input_response, prepare_input};
 use serde_json::{Value, json};
-pub(crate) use tree::handle_tree;
+pub(crate) use tree::route_tree;
 
 use crate::core::state::child_liveness::ChildLiveness;
 use crate::runtime::child_terminal::{ChildEntry, ParentKey};

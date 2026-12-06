@@ -62,6 +62,47 @@ pub(crate) fn handle_tree(
     JsonRpcResponse::success(id, response(engine, &own, &graph, full_tree))
 }
 
+/// Local-only callers keep the existing response shape. A mirror lookup waits on the attach pump.
+pub(crate) fn route_tree(
+    #[cfg_attr(
+        not(feature = "gui"),
+        expect(unused_variables, reason = "headless trees have no mirror client")
+    )]
+    core: &crate::app::services::AppServices,
+    engine: &mut EngineMut<'_>,
+    id: Value,
+    params: &Value,
+    live: Option<&HashSet<u32>>,
+) -> JsonRpcResponse {
+    let response = handle_tree(engine, id.clone(), params, live);
+    #[cfg(feature = "gui")]
+    if let Some(tree) = &response.result {
+        let holders = tree["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| {
+                let sid = u32::try_from(n["id"].as_u64()?).ok()?;
+                Some((sid, engine.live.occupancy.holder(sid)?))
+            })
+            .collect();
+        let tree = tree.clone();
+        let full = tree["full_tree"].as_bool() == Some(true);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        (engine.runtime.waker)();
+        return core.reply_with_file(
+            id.clone(),
+            move || {
+                let (data, pending) =
+                    crate::remote::graph_hop::projection::expand(&tree, &holders, full);
+                (!pending || std::time::Instant::now() >= until).then_some(data)
+            },
+            move |_, data| JsonRpcResponse::success(id, data),
+        );
+    }
+    response
+}
+
 fn base_of(params: &Value, id: &Value) -> Result<NodeId, JsonRpcResponse> {
     let key = optional_parent(params, "surface", id)?.ok_or_else(|| {
         JsonRpcResponse::invalid_params(

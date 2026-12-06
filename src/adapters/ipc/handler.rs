@@ -570,7 +570,7 @@ fn route_engine_handler(
         "terminal.tell" => terminal::handle_tell(engine, id, &request.params),
         "terminal.children" => terminal::handle_children(engine, id, &request.params),
         "terminal.tree" => {
-            terminal::handle_tree(engine, id, &request.params, checked.open_surfaces())
+            terminal::route_tree(core, engine, id, &request.params, checked.open_surfaces())
         }
         "terminal.parent" => terminal::handle_parent(engine, id, &request.params),
         "terminal.state" => terminal::handle_state(engine, id, &request.params),

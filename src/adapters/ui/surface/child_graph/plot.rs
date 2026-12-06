@@ -15,54 +15,90 @@ fn identity(node: &NodeId) -> String {
     }
 }
 
-pub(super) fn snapshot(tree: ChildGraph, engine: &EngineRead<'_>) -> Plot {
+pub(super) fn snapshot(tree: ChildGraph, engine: &EngineRead<'_>, full: bool) -> Plot {
     let key = identity(&tree.base);
-    let indices: HashMap<_, _> = tree
-        .nodes
+    let mut rows = Vec::with_capacity(tree.nodes.len());
+    let mut holders = HashMap::new();
+    let raw = |id: &NodeId| match id {
+        NodeId::Local(sid) => serde_json::json!(sid),
+        NodeId::External(k) | NodeId::RemoteFrontier { key: k, .. } => serde_json::json!(k),
+    };
+    for n in tree.nodes {
+        let mut row = serde_json::json!({"id":raw(&n.id),"parent":n.parent.as_ref().map(raw)});
+        match n.id {
+            NodeId::Local(sid) => {
+                let (v, last) = engine.child_evidence(sid);
+                if let Some(holder) = engine.live.occupancy.holder(sid) {
+                    holders.insert(sid, holder);
+                }
+                row["kind"] = "surface".into();
+                row["state"] = v.state.as_str().into();
+                row["evidence"] = v.evidence.as_str().into();
+                row["confidence"] = v.confidence.as_str().into();
+                row["last_report_at"] = serde_json::json!(last);
+                if let Some(e) = n.entry {
+                    row["nickname"] = serde_json::json!(e.nickname);
+                    row["cwd"] = serde_json::json!(e.cwd);
+                    row["role"] = serde_json::json!(e.role);
+                }
+            }
+            NodeId::External(_) => row["kind"] = "external".into(),
+            NodeId::RemoteFrontier { origin, .. } => {
+                row["kind"] = "remote".into();
+                row["origin"] = origin.into();
+            }
+        }
+        rows.push(row);
+    }
+    let (tree, _) = crate::remote::graph_hop::projection::expand(
+        &serde_json::json!({"nodes":rows}),
+        &holders,
+        full,
+    );
+    let rows = tree["nodes"].as_array().expect("graph rows");
+    let positions: HashMap<_, _> = rows
         .iter()
         .enumerate()
-        .map(|(i, n)| (n.id.clone(), i))
+        .map(|(i, n)| (n["id"].clone(), i))
         .collect();
-    let mut edges = Vec::new();
     let mut nodes = Vec::new();
-    for (i, node) in tree.nodes.into_iter().enumerate() {
-        if let Some(parent) = node.parent.and_then(|p| indices.get(&p).copied()) {
-            edges.push(Link(parent, i));
+    let mut edges = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if let Some(parent) = positions.get(&row["parent"]) {
+            edges.push(Link(*parent, i));
         }
-        let id = identity(&node.id);
-        let (surface, kind, fallback) = match node.id {
-            NodeId::Local(sid) => (Some(sid), GraphNodeKind::Regular, format!("#{sid}")),
-            NodeId::External(key) => (None, GraphNodeKind::External, key),
-            NodeId::RemoteFrontier { key, .. } => (None, GraphNodeKind::Gap, key),
+        let surface = row["id"].as_u64().and_then(|v| u32::try_from(v).ok());
+        let kind = match row["kind"].as_str() {
+            Some("external") => GraphNodeKind::External,
+            Some("remote") => GraphNodeKind::Gap,
+            _ => GraphNodeKind::Regular,
         };
-        let evidence = surface.map(|sid| engine.child_evidence(sid));
-        let entry = node.entry;
-        let name = entry
-            .as_ref()
-            .and_then(|e| e.nickname.clone())
-            .unwrap_or(fallback);
-        let state = evidence
-            .as_ref()
-            .map_or("unknown", |(v, _)| v.state.as_str());
+        let id = row["id"].to_string();
+        let name = row["nickname"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                row["id"]
+                    .as_str()
+                    .map_or_else(|| format!("#{id}"), str::to_owned)
+            });
+        let state = row["state"].as_str().unwrap_or("unknown").to_owned();
         let label = match kind {
-            GraphNodeKind::External => t("child_graph.card.external").to_owned(),
-            GraphNodeKind::Gap => t("child_graph.card.not_attached").to_owned(),
+            GraphNodeKind::External => t("child_graph.card.external").into(),
+            GraphNodeKind::Gap => t("child_graph.card.not_attached").into(),
             _ => t(&format!("child_graph.state.{state}")).to_owned(),
         };
         nodes.push(Card {
-            label,
             id,
             surface,
             kind,
             name,
-            role: entry.as_ref().and_then(|e| e.role.clone()),
-            cwd: entry.and_then(|e| e.cwd),
-            state: state.to_owned(),
-            evidence: evidence
-                .as_ref()
-                .map_or("", |(v, _)| v.evidence.as_str())
-                .to_owned(),
-            last_report: evidence.and_then(|(_, at)| at),
+            state,
+            label,
+            role: row["role"].as_str().map(str::to_owned),
+            cwd: row["cwd"].as_str().map(str::to_owned),
+            evidence: row["evidence"].as_str().unwrap_or_default().into(),
+            last_report: row["last_report_at"].as_u64(),
         });
     }
     Plot { key, nodes, edges }
