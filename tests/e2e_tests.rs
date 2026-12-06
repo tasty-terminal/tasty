@@ -6,6 +6,9 @@ mod common;
 #[cfg(all(target_os = "macos", feature = "gui", debug_assertions))]
 #[path = "e2e_tests/macos_webview_input.rs"]
 mod macos_webview_input;
+#[cfg(all(feature = "gui", debug_assertions))]
+#[path = "e2e_tests/popup_workspace.rs"]
+mod popup_workspace;
 
 use common::{TastyInstance, TestWorkspace};
 use serde_json::json;
@@ -4286,11 +4289,21 @@ fn open_debug_markdown_picker(app: &TastyInstance, surface: u64) -> serde_json::
 #[test]
 #[ignore = "requires a GUI display and the bundled Markdown plugin"]
 fn an_official_surface_popup_keeps_its_place_between_two_host_popups() {
-    let app = TastyInstance::spawn();
-    let surface = app.first_surface_id();
-    let back = open_debug_host_rank(&app, "command_palette");
-    let id = open_debug_markdown_picker(&app, surface);
-    let front = open_debug_host_rank(&app, "tutorial_topics");
+    let mut scenario = popup_workspace::PopupWorkspace::new("popup-order");
+    let app = common::shared();
+    let surface = scenario.workspace.surface_id;
+    let back = open_debug_host_rank(app, "command_palette");
+    scenario.restore(
+        "debug.host_popup.close",
+        json!({"popup_id":"command_palette"}),
+    );
+    let id = open_debug_markdown_picker(app, surface);
+    scenario.restore("debug.popup.close", json!({"instance_id":id}));
+    let front = open_debug_host_rank(app, "tutorial_topics");
+    scenario.restore(
+        "debug.host_popup.close",
+        json!({"popup_id":"tutorial_topics"}),
+    );
     let list = app.call("debug.popup.list", json!({}));
     let plugin = list["instances"]
         .as_array()
@@ -4397,7 +4410,17 @@ fn a_host_cover_takes_the_click_and_escape_above_an_official_plugin_popup() {
 #[ignore = "requires a private X11 display, xdotool and the bundled HTML plugin"]
 fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     let display = x11_harness_display().expect("private X11 display");
-    let app = TastyInstance::spawn();
+    let mut scenario = popup_workspace::PopupWorkspace::new("popup-page-editing");
+    let app = common::shared();
+    let mut saved = serde_json::Map::new();
+    for action in ["toggle_command_palette", "toggle_settings"] {
+        let binding = app.call("settings.get_keybinding", json!({"action":action}));
+        saved.insert(action.to_owned(), binding["bindings"].clone());
+    }
+    scenario.restore(
+        "debug.settings.apply",
+        json!({"settings":{"keybindings":saved}}),
+    );
     // Both bindings are live. The receiving page reaches the Window palette before Engine settings.
     let settings = app.call(
         "debug.settings.apply",
@@ -4407,7 +4430,8 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
         }}}),
     );
     assert_eq!(settings["applied"], true);
-    let page = app.tasty_home().join("popup-focus.html");
+    let dir = tempfile::tempdir_in(app.tasty_home()).unwrap();
+    let page = dir.path().join("popup-focus.html");
     std::fs::write(
         &page,
         r#"<!doctype html><style>
@@ -4416,7 +4440,7 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
         </style><input required pattern="p">"#,
     )
     .unwrap();
-    let surface = app.first_surface_id();
+    let surface = scenario.workspace.surface_id;
     app.call(
         "split",
         json!({
@@ -4592,13 +4616,18 @@ fn debug_popup_stamps_compare_two_windows_after_a_real_press() {
 #[test]
 #[ignore = "requires a GUI display and the bundled Markdown and Clipboard Viewer plugins"]
 fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() {
-    let app = TastyInstance::spawn();
-    let original = app.first_surface_id();
-    let host_rank = open_debug_host_rank(&app, "notifications");
+    let mut scenario = popup_workspace::PopupWorkspace::new("popup-lifetime");
+    let app = common::shared();
+    let original = scenario.workspace.surface_id;
+    let host_rank = open_debug_host_rank(app, "notifications");
+    scenario.restore(
+        "debug.host_popup.close",
+        json!({"popup_id":"notifications"}),
+    );
     let split = app.call(
         "split",
         json!({
-            "level": "pane", "direction": "vertical", "target_pane": app.first_pane_id()
+            "level": "pane", "direction": "vertical", "target_pane": app.first_pane_id_in_workspace(scenario.workspace.id)
         }),
     );
     let pane = split["new_pane_id"].as_u64().unwrap();
@@ -4617,15 +4646,16 @@ fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() 
             .cloned()
             .collect::<Vec<_>>()
     };
-    let viewer = open_debug_plugin_popup(&app, "com.tasty.clipboard-viewer", "viewer", None);
+    let viewer = open_debug_plugin_popup(app, "com.tasty.clipboard-viewer", "viewer", None);
+    scenario.restore("debug.popup.close", json!({"instance_id":viewer}));
     let mut retired = Vec::new();
     for (surface, method, params) in [
         (in_pane, "pane.close", json!({"pane_id":pane})),
         (in_workspace, "workspace.close", json!({"id":workspace})),
     ] {
-        let id = open_debug_markdown_picker(&app, surface);
+        let id = open_debug_markdown_picker(app, surface);
         assert!(!retired.contains(&id));
-        assert_eq!(open_debug_markdown_picker(&app, surface), id);
+        assert_eq!(open_debug_markdown_picker(app, surface), id);
         let current = instances();
         assert_eq!(current.len(), 1);
         assert_eq!(current[0]["scope_surface"], surface);
@@ -4659,13 +4689,14 @@ fn official_surface_popup_can_reopen_after_its_pane_and_workspace_are_removed() 
         assert_eq!(windows[0]["scope"], "window");
         retired.push(id);
     }
-    let reopened = open_debug_markdown_picker(&app, original);
+    let reopened = open_debug_markdown_picker(app, original);
+    scenario.restore("debug.popup.close", json!({"instance_id":reopened}));
     assert!(!retired.contains(&reopened));
     let current = instances();
     assert_eq!(current.len(), 1);
     assert_eq!(current[0]["instance_id"], reopened);
     assert_eq!(current[0]["scope_surface"], original);
-    assert_eq!(debug_host_popup(&app, "notifications")["z_seq"], host_rank);
+    assert_eq!(debug_host_popup(app, "notifications")["z_seq"], host_rank);
 }
 
 #[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
@@ -4840,15 +4871,16 @@ fn enable_drag_reports(app: &TastyInstance, sid: u64) {
 #[test]
 #[ignore = "requires a private GUI display"]
 fn pointer_grab_ends_when_the_original_tab_is_hidden_or_removed() {
-    let app = TastyInstance::spawn();
-    let pane = app.first_pane_id();
-    let original = app.first_surface_id();
+    let scenario = popup_workspace::PopupWorkspace::new("pointer-grab-tab");
+    let app = common::shared();
+    let pane = app.first_pane_id_in_workspace(scenario.workspace.id);
+    let original = scenario.workspace.surface_id;
     let original_tab = app.call("tab.list", json!({"pane_id":pane}))["tabs"][0]["id"].clone();
-    enable_drag_reports(&app, original);
+    enable_drag_reports(app, original);
     let next = app.call("tab.create", json!({"pane_id":pane, "type":"terminal"}))["surface_id"]
         .as_u64()
         .unwrap();
-    enable_drag_reports(&app, next);
+    enable_drag_reports(app, next);
     let inject = |sid, event, fx| {
         let reply = app.call(
             "debug.inject_window_mouse",
