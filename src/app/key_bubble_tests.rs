@@ -9,6 +9,7 @@
 //! 실행: 시험마다 winit 이벤트 루프를 하나 만들므로 프로세스 하나에 하나씩, 격리 E2E 디스플레이(xvfb)에서
 //! `--ignored --exact <이름> --test-threads=1` 로 돈다(같은 조건의 `popup_boundary_tests::active` 와 같다).
 
+mod deferred_pointer;
 mod rig;
 mod xkeys;
 
@@ -228,6 +229,38 @@ fn mount_side(rig: &mut Rig) -> u64 {
         .state;
     crate::plugin_bridge::popup_scope::mount_opened_popup(state, mgr, id, Some(S));
     id
+}
+
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn a_hidden_surface_popup_neither_draws_nor_takes_its_replacement_tabs_keys() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig(S);
+    let popup = mount_side(&mut rig);
+    let drawn = |rig: &mut Rig| {
+        rig.state()
+            .plugin_mesh_popup_regions
+            .iter()
+            .any(|(id, _)| *id == popup)
+    };
+    rig.frame();
+    assert!(drawn(&mut rig));
+    focus_popup(&mut rig, PopupNode::Plugin(popup));
+    for chord in [&["Tab"][..], &["Shift_L", "Tab"]] {
+        assert!(rig.chord(chord).surfaces_reached().is_empty());
+        assert_eq!(rig.focus(), FocusNode::Popup(PopupNode::Plugin(popup)));
+    }
+    rig.popup_keys(popup);
+    rig.with_state(|state, read| select(state, read, P));
+    rig.frame();
+    assert!(!drawn(&mut rig));
+    assert_eq!(rig.focus(), FocusNode::Surface(Some(P)));
+    rig.chord(&["x"]);
+    rig.frame();
+    assert!(rig.popup_keys(popup).is_empty());
+    rig.with_state(|state, read| select(state, read, S));
+    rig.frame();
+    assert!(drawn(&mut rig));
 }
 
 /// E2-2: 포커스가 T 인 동안 T 에서 시작한 키(글자, 창 바인딩)는 다른 가지 surface S 의 끝 목적지와 S 에 붙은 plugin

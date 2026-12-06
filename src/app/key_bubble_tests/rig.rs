@@ -268,7 +268,19 @@ impl Rig {
                 .and_then(|view| view.as_main_mut())
                 .expect("main view"),
         );
-        self.pump(true);
+        let ctx = self.app.view.views[&self.window]
+            .as_main()
+            .unwrap()
+            .base
+            .gpu
+            .egui_ctx
+            .clone();
+        let before = ctx.cumulative_pass_nr();
+        let deadline = Instant::now() + WAIT;
+        while ctx.cumulative_pass_nr() == before {
+            assert!(Instant::now() < deadline, "no new egui pass");
+            self.pump(true);
+        }
     }
 
     /// 이 plugin 팝업 인스턴스가 지금까지 wire 로 받은 키(`popup.set_context` 의 `raw_input` 안 key 사건: 이름과 누름)를
@@ -468,6 +480,7 @@ impl ApplicationHandler<crate::AppEvent> for Pump<'_> {
     }
 
     fn about_to_wait(&mut self, active: &ActiveEventLoop) {
+        self.app.resume_publication_events(active);
         if !self.redraw || self.drawn {
             return;
         }
