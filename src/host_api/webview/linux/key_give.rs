@@ -144,6 +144,27 @@ impl Drop for ServerGrab<'_> {
     }
 }
 
+/// GDK does not track activation for our foreign X11 toplevel. Deliver the native
+/// ownership transition to the widget so WebKit also focuses its input method.
+pub(super) fn set_embedded_focus(toplevel: &gtk::Window, focused: bool) {
+    use gtk::glib::translate::{ToGlibPtr, ToGlibPtrMut};
+    if toplevel.has_toplevel_focus() == focused {
+        return;
+    }
+    let Some(window) = toplevel.window() else {
+        return;
+    };
+    let mut event = gtk::gdk::Event::new(gtk::gdk::EventType::FocusChange);
+    // SAFETY: event was allocated as GDK_FOCUS_CHANGE. GDK owns the window
+    // reference in the event until it is freed after synchronous delivery.
+    unsafe {
+        let raw: *mut gtk::gdk::ffi::GdkEvent = event.to_glib_none_mut().0;
+        (*raw).focus_change.window = window.to_glib_full();
+        (*raw).focus_change.in_ = i16::from(focused);
+    }
+    toplevel.event(&event);
+}
+
 impl super::PlatformWebView {
     /// 키 쥘 곳이 된 이 WebView 에 OS 키 포커스를 준다. 서버를 잡은 채 보임·창 소유를 확인하고, WebView 위젯의 GDK
     /// 창(GDK 가 키 사건을 고른 창, 그 X 자식 창 안에 있다)에 X focus 를 준 뒤 다시 확인한다. Tasty 창이 X focus 를
@@ -170,6 +191,7 @@ impl super::PlatformWebView {
                 GiveOutcome::Refused(GiveRefusal::Failed)
             }
             GiveOutcome::Given => {
+                set_embedded_focus(&self.gtk_window, true);
                 self.key_replay.focus_given();
                 GiveOutcome::Given
             }

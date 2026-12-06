@@ -674,6 +674,7 @@ impl PlatformWebView {
     /// 숨기기와 포커스 반환은 별개이며 다른 앱의 포커스를 가져오면 안 된다.
     pub fn release_keyboard_focus(&self) {
         self.assert_origin_thread();
+        key_give::set_embedded_focus(&self.gtk_window, false);
         if !self.x11_focus_is_inside() {
             return;
         }

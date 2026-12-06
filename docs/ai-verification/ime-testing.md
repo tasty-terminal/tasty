@@ -54,6 +54,17 @@ cargo test --locked -p tasty --lib ibus_hangul_continues_in_the_plugin -- --igno
 
 시험은 포커스된 터미널에 X11 키 `r`과 `k`를 보내 조합이 시작됐는지 확인하고, 스페이스로 확정한 뒤 터미널 출력에 ‘가’가 한 번 들어왔는지 검사한다. 팝업 시험은 플러그인이 ‘ㄱ’을 조합하는 동안 검색창으로 포커스를 옮긴다. 이어서 `k`와 스페이스를 누르면 플러그인이 ‘가’의 조합과 확정을 받고 검색창은 포커스를 유지한다.
 
+### 네이티브 WebView
+
+Linux WebKitGTK 시험은 HTML 번들과 전용 X11 디스플레이를 사용한다. 한글 시험은 위 IBus 세션에서 `GTK_IM_MODULE=ibus`를 함께 지정한다. 한글 조합 중 단축키로 명령 팔레트를 열고 호스트에서 닫은 뒤, 웹 입력칸을 다시 클릭하지 않고 ‘가 ’가 한 번 입력되는지 확인한다. ibus-hangul의 기본 설정에서는 Esc가 영문 전환 키이므로 이 시험에서는 팔레트를 IPC로 닫는다. dead key 시험은 전용 디스플레이에 미국 국제 배열을 설정한 뒤 실행한다.
+
+```sh
+cargo test --locked -p tasty --test e2e_tests webview_composition_survives_a_popup_focus_round_trip -- --ignored
+cargo test --locked -p tasty --test e2e_tests the_webview_composes_a_dead_acute_with_the_next_letter -- --ignored
+```
+
+Windows는 대화형 데스크톱에서 `windows_webview_input::` 시험을 한 번에 하나씩 실행한다. 한글 시험에는 Microsoft 한국어 IME, dead key 시험에는 미국 국제 배열이 필요하다. 시험은 WebView2 입력칸에 물리 키를 보내고 확정된 글자를 확인한다. 언어 전환 시험은 Win+Space로 배열을 바꿔 커서 이동을 확인한 뒤 원래 배열로 돌아온다.
+
 ## 제한
 
 - OS IME를 거치는 실제 입력 경로는 이 IPC로 확인할 수 없다. macOS에서는 [macOS 키 입력 도우미](../dev-guide/build.md#macos-키-입력-도우미)로 키코드를 보내 확인한다. 2벌식으로 바꾸고 r, k, 스페이스를 보내 PTY에 `가 `가 들어가면 IME를 거친 것이다. 격리 인스턴스를 띄운 직후의 준비 단계(첫 실행 팝업 닫기, 포커스 왕복)는 그 문서의 [격리 인스턴스에서 측정할 때](../dev-guide/build.md#격리-인스턴스에서-측정할-때)에 있다.

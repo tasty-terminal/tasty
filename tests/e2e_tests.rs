@@ -3,6 +3,9 @@
 
 mod common;
 
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[path = "e2e_tests/linux_webview_ime.rs"]
+mod linux_webview_ime;
 #[cfg(all(target_os = "macos", feature = "gui", debug_assertions))]
 #[path = "e2e_tests/macos_webview_input.rs"]
 mod macos_webview_input;
