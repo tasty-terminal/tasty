@@ -132,7 +132,8 @@ pub fn run() -> anyhow::Result<std::process::ExitCode> {
     match cli_routing::parse_or_route()? {
         cli_routing::Routed::AlreadyHandled => Ok(()),
         cli_routing::Routed::Subcommand(cmd, port_file, envelope) => {
-            run_subcommand(cmd, port_file, envelope)
+            locale::init();
+            cli::run_client_with(cmd, port_file.as_deref(), envelope)
         }
         cli_routing::Routed::AugmentedHelp => run_augmented_help(),
         cli_routing::Routed::Gui(cli) => {
@@ -186,15 +187,6 @@ pub fn run() -> anyhow::Result<std::process::ExitCode> {
             }
         }
     }.map(|()| std::process::ExitCode::SUCCESS)
-}
-
-fn run_subcommand(
-    cmd: cli::Commands,
-    port_file: Option<String>,
-    envelope: cli::Envelope,
-) -> anyhow::Result<()> {
-    locale::init();
-    cli::run_client_with(cmd, port_file.as_deref(), envelope)
 }
 
 fn run_augmented_help() -> anyhow::Result<()> {

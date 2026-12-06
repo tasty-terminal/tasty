@@ -134,8 +134,10 @@ mod tests {
     }
 
     fn save(saves: &mut SettingsSaves, plugin_settings: PluginSettingsAll) {
-        let mut settings = tasty_settings::Settings::default();
-        settings.plugin_settings = plugin_settings;
+        let settings = tasty_settings::Settings {
+            plugin_settings,
+            ..Default::default()
+        };
         saves.submit(settings, None, None);
     }
 

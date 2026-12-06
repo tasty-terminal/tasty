@@ -585,7 +585,7 @@ impl PluginManager {
             })
             .collect();
         // 받을 쪽이 티켓을 버렸으면 결과도 여기서 버린다.
-        let _ = b.tx.send(SettingsCheckReport { batch, results });
+        drop(b.tx.send(SettingsCheckReport { batch, results }));
     }
 
     /// 시험이 기동 대기 대상만 든 batch 를 만든다(회수 대기를 흉내 낸다).
