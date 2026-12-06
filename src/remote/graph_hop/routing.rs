@@ -66,34 +66,50 @@ pub(super) struct Walk {
     pub done: bool,
     pub error: Option<Gap>,
 }
-impl Walk {
-    // Admit a whole response or mark the link where it stopped. A partial response can
-    // leave edges pointing to nodes never admitted to this traversal.
-    fn merge_piece(&mut self, piece: Piece) -> Result<Vec<Frontier>, Gap> {
-        let new_nodes: HashSet<_> = piece
-            .nodes
-            .iter()
-            .map(|n| &n.id)
-            .filter(|id| !self.nodes.contains_key(*id))
-            .collect();
-        let mut seen: HashSet<_> = self.aliases.iter().cloned().collect();
-        let aliases: Vec<_> = piece
-            .aliases
-            .into_iter()
-            .filter(|a| seen.insert(a.clone()))
-            .collect();
-        if self.nodes.len() + new_nodes.len() > MAX_NODES
-            || self.aliases.len() + aliases.len() > MAX_NODES
-        {
-            return Err(Gap::Limit);
-        }
-        for node in piece.nodes {
-            self.nodes.entry(node.id.clone()).or_insert(node);
-        }
-        self.aliases.extend(aliases);
-        Ok(piece.frontiers)
+/// Two directions can report the same terminal. One side may only know its identity.
+pub(super) fn merge_relation(known: &mut Node, other: &Node) {
+    if known.parent.is_none() {
+        known.parent.clone_from(&other.parent);
     }
+    if known.nickname.is_none() {
+        known.nickname.clone_from(&other.nickname);
+    }
+    known.index = known.index.or(other.index);
+}
 
+// Admit a whole response or mark the link where it stopped. A partial response can
+// leave edges pointing to nodes never admitted to this traversal.
+pub(super) fn merge_piece(
+    nodes: &mut HashMap<NodeKey, Node>,
+    aliases: &mut Vec<Alias>,
+    piece: Piece,
+) -> Result<Vec<Frontier>, Gap> {
+    let new_nodes: HashSet<_> = piece
+        .nodes
+        .iter()
+        .map(|n| &n.id)
+        .filter(|id| !nodes.contains_key(*id))
+        .collect();
+    let mut seen: HashSet<_> = aliases.iter().cloned().collect();
+    let new_aliases: Vec<_> = piece
+        .aliases
+        .into_iter()
+        .filter(|a| seen.insert(a.clone()))
+        .collect();
+    if nodes.len() + new_nodes.len() > MAX_NODES || aliases.len() + new_aliases.len() > MAX_NODES {
+        return Err(Gap::Limit);
+    }
+    for node in piece.nodes {
+        nodes
+            .entry(node.id.clone())
+            .and_modify(|known| merge_relation(known, &node))
+            .or_insert(node);
+    }
+    aliases.extend(new_aliases);
+    Ok(piece.frontiers)
+}
+
+impl Walk {
     fn record_gap(&mut self, frontier: Frontier) {
         if self.gaps.len() < MAX_NODES {
             self.gaps.push(frontier);
@@ -257,7 +273,8 @@ impl Router {
                     return;
                 };
                 walk.pending = walk.pending.saturating_sub(1);
-                let result = result.and_then(|piece| walk.merge_piece(piece));
+                let result =
+                    result.and_then(|piece| merge_piece(&mut walk.nodes, &mut walk.aliases, piece));
                 if let Err(gap) = &result {
                     if let Some(mut f) = via {
                         f.gap = Some(*gap);

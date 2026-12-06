@@ -150,7 +150,8 @@ impl App {
         for (source, dispatched) in domain_batch {
             let origin = dispatched.origin.clone();
             let context = match &dispatched.body {
-                crate::intent::Intent::RemoteBrowser(_) | Intent::ReconnectGraphBase(_) => {
+                crate::intent::Intent::RemoteBrowser(_)
+                | crate::intent::Intent::ReconnectGraphBase(_) => {
                     crate::intent::FailureContext::RemoteConnect
                 }
                 crate::intent::Intent::CommitDivider(_) => crate::intent::FailureContext::Divider,

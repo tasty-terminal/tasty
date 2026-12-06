@@ -334,15 +334,7 @@ pub(crate) fn canonical_nodes(piece: Piece) -> Vec<Node> {
         };
         nodes
             .entry(key)
-            .and_modify(|old: &mut Node| {
-                if old.parent.is_none() {
-                    old.parent = n.parent.clone();
-                }
-                old.index = old.index.or(n.index);
-                if old.nickname.is_none() {
-                    old.nickname = n.nickname.clone();
-                }
-            })
+            .and_modify(|old| super::routing::merge_relation(old, &n))
             .or_insert(n);
     }
     nodes.into_values().collect()

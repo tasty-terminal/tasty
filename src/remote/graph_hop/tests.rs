@@ -197,6 +197,27 @@ fn aggregate_limit_marks_the_rejected_link_and_keeps_previously_reached_nodes() 
         confidence: None,
         last_report_at: None,
     };
+    let mut merged = HashMap::new();
+    let mut aliases = Vec::new();
+    let mut more = node(1);
+    more.parent = Some(NodeKey::Surface(addr(0)));
+    more.index = Some(3);
+    for n in [node(1), more] {
+        routing::merge_piece(
+            &mut merged,
+            &mut aliases,
+            Piece {
+                nodes: vec![n],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(merged[&NodeKey::Surface(addr(1))].index, Some(3));
+    assert_eq!(
+        merged[&NodeKey::Surface(addr(1))].parent,
+        Some(NodeKey::Surface(addr(0)))
+    );
     let mut router = Router::default();
     router.peers.insert(peer, "remote".into());
     let mut walk = routing::Walk::new();

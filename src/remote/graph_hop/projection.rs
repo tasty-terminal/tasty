@@ -13,6 +13,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
         .filter_map(|n| Some((n.get("id")?.as_str()?, n.get("origin")?.as_u64()?)))
         .collect();
     let mut combined = Piece::default();
+    let mut reached = HashMap::new();
     let eligible = super::lost::eligible(
         &tree["base"],
         rows.iter().map(|r| (&r["id"], &r["parent"])),
@@ -52,12 +53,13 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
                     .or_insert_with(|| profile.clone());
             }
             ids.insert(address, sid);
-            match result {
-                Ok(p) => {
-                    combined.nodes.extend(p.nodes);
-                    combined.frontiers.extend(p.frontiers);
-                    combined.aliases.extend(p.aliases);
+            match result.and_then(|p| {
+                if combined.frontiers.len() + p.frontiers.len() > tasty_ipc::graph_hop::MAX_NODES {
+                    return Err(Gap::Limit);
                 }
+                super::routing::merge_piece(&mut reached, &mut combined.aliases, p)
+            }) {
+                Ok(frontiers) => combined.frontiers.extend(frontiers),
                 Err(gap) => {
                     pending |= gap == Gap::Pending;
                     gaps.push(json!({"at":sid,"reason":gap,"upward":upward,"profile":profile}));
@@ -65,6 +67,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
             }
         }
     }
+    combined.nodes = reached.into_values().collect();
     if combined.nodes.is_empty() && gaps.is_empty() && combined.frontiers.is_empty() {
         return (tree.clone(), false);
     }

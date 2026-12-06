@@ -35,7 +35,10 @@ pub trait GraphData {
         ids: &[String],
         edges: &[(usize, usize)],
         cfg: &tasty_dag_layout::LayoutConfig,
-    ) -> tasty_dag_layout::GraphLayout {
+    ) -> tasty_dag_layout::GraphLayout
+    where
+        Self: Sized,
+    {
         tasty_dag_layout::layout_dag(ids, edges, cfg)
     }
     /// 스냅샷의 신원. 자동 맞춤·레이아웃 캐시 키에 들어간다(DAG는 DAG id).

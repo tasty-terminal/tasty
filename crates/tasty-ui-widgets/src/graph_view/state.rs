@@ -227,6 +227,7 @@ fn compute_layout<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> GraphL
 /// 상태를 제외한 레이아웃 캐시 키.
 pub fn shape_key<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::any::type_name::<G>().hash(&mut h);
     orientation_key(cfg.orientation).hash(&mut h);
     for px in [
         cfg.node_size.0,
