@@ -69,7 +69,11 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
     let mut edges = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         if let Some(parent) = positions.get(&row["parent"]) {
-            edges.push(Link(*parent, i));
+            edges.push(Link {
+                parent: *parent,
+                child: i,
+                gap: row["kind"] == "remote" || rows[*parent]["kind"] == "remote",
+            });
         }
         let surface = row["id"].as_u64().and_then(|v| u32::try_from(v).ok());
         let kind = match row["kind"].as_str() {
@@ -136,11 +140,16 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             continue;
         }
         let index = nodes.len();
-        if gap["upward"] == true {
-            edges.push(Link(index, parent));
+        let (parent, child) = if gap["upward"] == true {
+            (index, parent)
         } else {
-            edges.push(Link(parent, index));
-        }
+            (parent, index)
+        };
+        edges.push(Link {
+            parent,
+            child,
+            gap: true,
+        });
         let name = t(&format!("child_graph.gap.{reason}")).to_owned();
         nodes.push(Card {
             id,

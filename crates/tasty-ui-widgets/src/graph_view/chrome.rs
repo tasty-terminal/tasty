@@ -39,7 +39,7 @@ const NARROW_ZOOM_LABEL: LogicalPx = LogicalPx(400.0);
 /// 헤더의 컨트롤을 다음 줄로 넘기는 폭.
 pub const GRAPH_NARROW_HEADER: LogicalPx = LogicalPx(640.0);
 /// The resizable graph popup's minimum logical dimensions, shared with the gallery.
-pub const GRAPH_POPUP_MINIMUM: (LogicalPx, LogicalPx) = (LogicalPx(360.0), LogicalPx(280.0));
+pub const GRAPH_POPUP_MINIMUM: (LogicalPx, LogicalPx) = (crate::tokens::SIZE_360, LogicalPx(280.0));
 
 /// 줌 클러스터 전체 크기 — 버튼 4 개 + (판독창) + 1px 구분선.
 pub fn zoom_cluster_size(theme: &Theme, compact: bool) -> egui::Vec2 {

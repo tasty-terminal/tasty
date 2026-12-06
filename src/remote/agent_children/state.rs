@@ -211,11 +211,20 @@ impl Server {
         }
     }
 
-    /// 이 출처에서 이 call 을 끝까지 처리할 대상인지. 서버가 재시작해 모르는 출처의 call 은 없다.
-    pub(crate) fn graph_origin_pending(&self, origin: u64) -> bool {
-        self.contexts
-            .values()
-            .any(|pending| pending.origin == origin)
+    pub(crate) fn graph_parent_holder(
+        &self,
+        origin: u64,
+        child: u32,
+    ) -> Result<u32, tasty_ipc::graph_hop::Gap> {
+        use tasty_ipc::graph_hop::Gap;
+        if self.is_child_of(origin, child) {
+            return self.client_of_origin(origin).ok_or(Gap::Disconnected);
+        }
+        if self.contexts.values().any(|c| c.origin == origin) {
+            Err(Gap::Pending)
+        } else {
+            Err(Gap::Stale)
+        }
     }
 
     pub(crate) fn is_child_of(&self, origin: u64, surface: u32) -> bool {
@@ -533,6 +542,28 @@ mod tests {
         );
         assert_eq!(s.children[&20].plugin, "codex");
         assert_eq!(s.children[&10].plugin, "claude");
+    }
+
+    #[test]
+    fn graph_parent_follows_only_the_live_holder_of_the_registered_child() {
+        use tasty_ipc::graph_hop::Gap;
+        let now = Instant::now();
+        let mut server = Server::new();
+        let (resume, origin) = token(&server.hello(1, None, now));
+        let (_, other) = token(&server.hello(2, None, now));
+        assert_eq!(server.graph_parent_holder(origin, 9), Err(Gap::Stale));
+        server.begin_call(1, 7, "fixture", 4, now);
+        assert_eq!(server.graph_parent_holder(origin, 9), Err(Gap::Pending));
+        finished(&mut server, origin, 7, 9, Ok(serde_json::json!({}))).unwrap();
+        assert_eq!(server.graph_parent_holder(origin, 9), Ok(1));
+        assert_eq!(server.graph_parent_holder(other, 9), Err(Gap::Stale));
+        server.disconnect(1, now);
+        assert_eq!(
+            server.graph_parent_holder(origin, 9),
+            Err(Gap::Disconnected)
+        );
+        server.hello(3, Some(&resume), now);
+        assert_eq!(server.graph_parent_holder(origin, 9), Ok(3));
     }
 
     #[test]

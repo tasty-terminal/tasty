@@ -29,7 +29,18 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             card(2, "Build", "active"),
             card(3, "Review", "needs_input"),
         ],
-        edges: vec![Link(0, 1), Link(0, 2)],
+        edges: vec![
+            Link {
+                parent: 0,
+                child: 1,
+                gap: false,
+            },
+            Link {
+                parent: 0,
+                child: 2,
+                gap: false,
+            },
+        ],
     };
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         let (rect, _) = ui.allocate_exact_size(

@@ -2,7 +2,7 @@
 use super::catalog::Catalog;
 use crate::remote::graph_hop::mirrors::{BaseIdentity, identity};
 use crate::{
-    i18n::{t, t_fmt},
+    i18n::{t, t_fmt, t_fmt2},
     runtime::engine_read::EngineRead,
 };
 
@@ -44,11 +44,12 @@ impl Reconnect {
         let Some(old) = &self.remembered else {
             return;
         };
+        let sid = old.surface.to_string();
         if !closed {
             if self.restarted {
                 ui.label(old.profile.as_ref().map_or_else(
-                    || t("child_graph.remote_restarted_no_host").to_owned(),
-                    |host| t_fmt("child_graph.remote_restarted", host),
+                    || t_fmt("child_graph.remote_restarted_no_host", &sid),
+                    |host| t_fmt2("child_graph.remote_restarted", host, &sid),
                 ));
             }
             return;
@@ -66,7 +67,7 @@ impl Reconnect {
                 .map(|ws| ws.id)
         });
         let Some(row) = row else {
-            ui.label(t("graph.remote_disconnected_no_host"));
+            ui.label(t("child_graph.reconnect_unavailable"));
             return;
         };
         let view = engine.remote_row_view(row);
@@ -85,10 +86,10 @@ impl Reconnect {
             } else {
                 "unreachable"
             };
-            if why == "surface_gone" {
+            if matches!(why, "surface_gone" | "held") {
                 ui.label(t_fmt(
-                    "child_graph.reconnect_failed.surface_gone_no_host",
-                    &old.surface.to_string(),
+                    &format!("child_graph.reconnect_failed.{why}_no_host"),
+                    &sid,
                 ));
             } else {
                 ui.label(t(&format!("child_graph.reconnect_failed.{why}_no_host")));

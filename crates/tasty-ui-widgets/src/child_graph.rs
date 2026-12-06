@@ -26,10 +26,14 @@ pub struct Plot {
     pub nodes: Vec<Card>,
     pub edges: Vec<Link>,
 }
-pub struct Link(pub usize, pub usize);
+pub struct Link {
+    pub parent: usize,
+    pub child: usize,
+    pub gap: bool,
+}
 impl GraphEdgeData for Link {
     fn ends(&self) -> (usize, usize) {
-        (self.0, self.1)
+        (self.parent, self.child)
     }
 }
 impl GraphNodeData for Card {
@@ -66,7 +70,7 @@ impl GraphPainter<Plot> for Painter {
     fn dimmed_nodes(&self, graph: &Plot) -> Vec<bool> {
         vec![false; graph.nodes.len()]
     }
-    fn edge_ink(&self, theme: &Theme, _edge: &Link, _dim: bool, highlight: bool) -> EdgeInk {
+    fn edge_ink(&self, theme: &Theme, edge: &Link, _dim: bool, highlight: bool) -> EdgeInk {
         EdgeInk {
             color: if highlight {
                 theme.dag_edge_highlight()
@@ -75,7 +79,8 @@ impl GraphPainter<Plot> for Painter {
             }
             .to_egui(),
             width: theme.dag_edge_width(),
-            dash: None,
+            // The design uses a 4 / 4 dashed stroke on either side of a gap.
+            dash: edge.gap.then_some(&[4.0, 4.0]),
         }
     }
     fn paint_node(
