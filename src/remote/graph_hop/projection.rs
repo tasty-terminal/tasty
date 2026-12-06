@@ -64,7 +64,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
         }
     }
     for f in &combined.frontiers {
-        gaps.push(json!({"at":wire_id(&NodeKey::Surface(f.at.clone()),&ids),"reason":f.gap,"profile":f.profile}));
+        gaps.push(json!({"at":wire_id(&NodeKey::Surface(f.at.clone()),&ids),"reason":f.gap,"profile":f.profile,"upward":f.upward}));
     }
     let mut output = tree.clone();
     let out = output["nodes"].as_array_mut().expect("validated nodes");

@@ -44,7 +44,7 @@ pub(super) enum Destination {
         not(feature = "gui"),
         expect(dead_code, reason = "only GUI clients open a traversal")
     )]
-    Root(u64, u8),
+    Root(u64, u8, Option<Frontier>),
 }
 #[derive(Default)]
 pub(super) struct Router {
@@ -60,7 +60,7 @@ pub(super) struct Walk {
     pub nodes: HashMap<NodeKey, Node>,
     pub aliases: Vec<Alias>,
     pub gaps: Vec<Frontier>,
-    visited: HashSet<(Address, Option<String>)>,
+    visited: HashSet<(Address, bool)>,
     queries: usize,
     pub pending: usize,
     pub done: bool,
@@ -217,15 +217,18 @@ impl Router {
                 });
                 self.answer(owner, original, result);
             }
-            Destination::Root(root, depth) => {
+            Destination::Root(root, depth, via) => {
                 let Some(mut walk) = self.roots.remove(&root) else {
                     return;
                 };
                 walk.pending = walk.pending.saturating_sub(1);
-                if let Err(gap) = &result
-                    && depth == 1
-                {
-                    walk.error = Some(*gap);
+                if let Err(gap) = &result {
+                    if let Some(mut f) = via {
+                        f.gap = Some(*gap);
+                        walk.gaps.push(f);
+                    } else {
+                        walk.error = Some(*gap);
+                    }
                 }
                 if let Ok(mut p) = result {
                     for n in p.nodes {
@@ -240,7 +243,7 @@ impl Router {
                     }
                     for mut f in p.frontiers.drain(..) {
                         if let Some(route) = f.route.take() {
-                            if !walk.visited.insert((f.at.clone(), f.profile.clone())) {
+                            if !walk.visited.insert((f.at.clone(), f.upward)) {
                                 continue;
                             }
                             let target = Target {
@@ -254,7 +257,7 @@ impl Router {
                                 self.send(
                                     target,
                                     depth + 1,
-                                    Destination::Root(root, depth + 1),
+                                    Destination::Root(root, depth + 1, Some(f.clone())),
                                     now,
                                 )
                             };

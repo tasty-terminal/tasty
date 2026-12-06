@@ -267,6 +267,7 @@ mod tests {
             "ipc.stream.explorer-write",
             "ipc.stream.agent-children",
             "ipc.stream.terminal-read",
+            "ipc.stream.graph-hop",
             "ipc.stream.file-download",
             "ipc.stream.html-transfer-v1",
             "ipc.stream.html-entry-v1",

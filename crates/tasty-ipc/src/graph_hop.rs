@@ -62,6 +62,7 @@ pub struct Node {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Frontier {
+    pub upward: bool,
     pub at: Address,
     pub route: Option<String>,
     pub gap: Option<Gap>,
@@ -142,11 +143,22 @@ impl GraphHopMsg {
         {
             return Err(Gap::Limit);
         }
-        let bytes = serde_json::to_vec(self).map_err(|_| Gap::Malformed)?;
-        if bytes.len() > MAX_BYTES {
-            return Err(Gap::Limit);
+        struct Bounded(Vec<u8>);
+        impl std::io::Write for Bounded {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if bytes.len() > MAX_BYTES - self.0.len() {
+                    return Err(std::io::Error::other("graph frame limit"));
+                }
+                self.0.extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
         }
-        Ok(bytes)
+        let mut out = Bounded(Vec::new());
+        serde_json::to_writer(&mut out, self).map_err(|_| Gap::Limit)?;
+        Ok(out.0)
     }
 }
 

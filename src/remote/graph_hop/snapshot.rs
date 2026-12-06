@@ -57,9 +57,15 @@ pub(super) fn piece(
                         },
                     })
                 });
-            piece
-                .frontiers
-                .push(frontier(&mut st, owner, basis, local(child), target, None));
+            piece.frontiers.push(frontier(
+                &mut st,
+                owner,
+                basis,
+                true,
+                local(child),
+                target,
+                None,
+            ));
         }
         #[cfg(feature = "gui")]
         if let Some(sid) = sid
@@ -69,9 +75,15 @@ pub(super) fn piece(
                 piece.aliases.push(alias);
             }
             if !target.as_ref().is_ok_and(|t| t.peer == owner) {
-                piece
-                    .frontiers
-                    .push(frontier(&mut st, owner, basis, local(sid), target, profile));
+                piece.frontiers.push(frontier(
+                    &mut st,
+                    owner,
+                    basis,
+                    false,
+                    local(sid),
+                    target,
+                    profile,
+                ));
             }
         }
         let observation = sid.map(|sid| engine.child_liveness_with_live(sid, &live));

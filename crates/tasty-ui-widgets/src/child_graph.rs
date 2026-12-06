@@ -7,6 +7,9 @@ use tasty_type_appearance::theme::Theme;
 pub struct Card {
     pub id: String,
     pub surface: Option<u32>,
+    pub remote_id: Option<u32>,
+    pub profile: Option<String>,
+    pub base: bool,
     pub kind: GraphNodeKind,
     pub name: String,
     pub role: Option<String>,
@@ -92,7 +95,7 @@ impl GraphPainter<Plot> for Painter {
             if v.lod == GraphLod::Block {
                 ink
             } else {
-                th.bg_panel().to_egui()
+                th.dag_node_bg().to_egui()
             },
         );
         let border = if v.selected {

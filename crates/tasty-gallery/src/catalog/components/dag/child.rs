@@ -9,6 +9,9 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let card = |id, name: &str, state: &str| Card {
         id: format!("surface:{id}"),
         surface: Some(id),
+        base: id == 1,
+        remote_id: None,
+        profile: None,
         kind: GraphNodeKind::Regular,
         name: name.into(),
         role: None,

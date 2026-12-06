@@ -234,18 +234,21 @@ fn frontier(
     st: &mut State,
     owner: Peer,
     basis: &Query,
+    upward: bool,
     at: Address,
     target: Result<Target, Gap>,
     profile: Option<String>,
 ) -> Frontier {
     match target.and_then(|target| st.router.grant(owner, basis, target, Instant::now())) {
         Ok(route) => Frontier {
+            upward,
             at,
             route: Some(route),
             gap: None,
             profile,
         },
         Err(gap) => Frontier {
+            upward,
             at,
             route: None,
             gap: Some(gap),

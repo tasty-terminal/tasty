@@ -14,6 +14,10 @@ fn identity(node: &NodeId) -> String {
 
 pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full: bool) -> Plot {
     let key = identity(&tree.base);
+    let root = match tree.base {
+        NodeId::Local(id) => Some(id),
+        _ => None,
+    };
     let mut rows = Vec::with_capacity(tree.nodes.len());
     let mut holders = HashMap::new();
     let raw = |id: &NodeId| match id {
@@ -89,6 +93,11 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             _ => t(&format!("child_graph.state.{state}")).to_owned(),
         };
         nodes.push(Card {
+            base: surface.is_some() && surface == root,
+            remote_id: row["remote_surface_id"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok()),
+            profile: surface.and_then(|sid| catalog.terminals.get(&sid)?.profile.clone()),
             id,
             surface,
             kind,
@@ -99,6 +108,42 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             cwd: row["cwd"].as_str().map(str::to_owned),
             evidence: row["evidence"].as_str().unwrap_or_default().into(),
             last_report: row["last_report_at"].as_u64(),
+        });
+    }
+    for gap in tree["gaps"].as_array().into_iter().flatten() {
+        let Some(&parent) = positions.get(&gap["at"]) else {
+            continue;
+        };
+        let reason = match gap["reason"].as_str() {
+            Some("stale" | "malformed") => "unverified",
+            Some(s) => s,
+            None => "pending",
+        };
+        let id = format!("gap:{}:{reason}", gap["at"]);
+        if nodes.iter().any(|n| n.id == id) {
+            continue;
+        }
+        let index = nodes.len();
+        if gap["upward"] == true {
+            edges.push(Link(index, parent));
+        } else {
+            edges.push(Link(parent, index));
+        }
+        let name = t(&format!("child_graph.gap.{reason}")).to_owned();
+        nodes.push(Card {
+            id,
+            surface: None,
+            remote_id: None,
+            base: false,
+            kind: GraphNodeKind::Gap,
+            name,
+            role: None,
+            cwd: None,
+            state: reason.into(),
+            label: t("child_graph.card.not_attached").into(),
+            evidence: String::new(),
+            last_report: None,
+            profile: gap["profile"].as_str().map(str::to_owned),
         });
     }
     Plot { key, nodes, edges }

@@ -109,7 +109,21 @@ impl ChildView {
                 view,
                 creator,
             } => {
-                if ui.button(t("child_graph.back")).clicked() {
+                let mut back = false;
+                let mut action = None;
+                ui.horizontal(|ui| {
+                    back = ui.button(t("dag_list.back")).clicked();
+                    if let Some(data) = &view.source.data {
+                        action = dag_graph::chrome::draw_detail_backbar_actions(
+                            ui,
+                            &th,
+                            data,
+                            &view.canvas,
+                            *direction,
+                        );
+                    }
+                });
+                if back {
                     self.page = Page::Dags(*creator);
                     return None;
                 }
@@ -127,7 +141,7 @@ impl ChildView {
                         direction,
                     },
                     view,
-                    DagChrome::Surface { bed_focused: true },
+                    DagChrome::Popup(action),
                 );
             }
             Page::Dags(creator) => {
@@ -234,10 +248,15 @@ impl ChildView {
                 }
                 tasty_ui_widgets::drawer_body(ui, &th, |ui| {
                     for (key, value) in [
-                        ("surface_id", card.surface.map(|v| v.to_string())),
+                        (
+                            "surface_id",
+                            card.remote_id.or(card.surface).map(|v| v.to_string()),
+                        ),
+                        ("attach_profile", card.profile.clone()),
                         (
                             "external_key",
-                            card.surface.is_none().then(|| card.name.clone()),
+                            (card.kind == tasty_ui_widgets::GraphNodeKind::External)
+                                .then(|| card.name.clone()),
                         ),
                         ("role", card.role.clone()),
                         ("cwd", card.cwd.clone()),
@@ -252,6 +271,11 @@ impl ChildView {
                                 &value,
                             );
                         }
+                    }
+                    if card.kind == tasty_ui_widgets::GraphNodeKind::Gap {
+                        ui.label(t(&format!("child_graph.gap.{}_note", card.state)));
+                    } else if card.remote_id.is_some() && card.surface.is_none() {
+                        ui.label(t("child_graph.drawer.read_only_note"));
                     }
                     let sid = card.surface?;
                     let count = self

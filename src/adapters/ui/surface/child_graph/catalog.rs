@@ -23,6 +23,7 @@ pub(crate) struct Terminal {
     sid: u32,
     pub evidence: (ChildLiveness, Option<u64>),
     pub holder: Option<u32>,
+    pub profile: Option<String>,
 }
 #[derive(Default)]
 pub(crate) struct Catalog {
@@ -85,6 +86,10 @@ impl Catalog {
                                 sid,
                                 evidence: read.child_evidence(sid),
                                 holder: read.live.occupancy.holder(sid),
+                                profile: read
+                                    .mirror_location_of(sid)
+                                    .map(|l| l.host.clone())
+                                    .filter(|s| !s.is_empty()),
                             },
                         );
                     }

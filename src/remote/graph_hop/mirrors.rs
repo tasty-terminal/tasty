@@ -81,14 +81,19 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
     let mut st = state();
     let live: std::collections::HashSet<_> = sessions
         .iter()
-        .filter(|s| s.state.phase == SessionState::Connected)
+        .filter(|s| {
+            s.state.phase == SessionState::Connected
+                && s.state.stop_after_events.is_none()
+                && s.transport.frame_tx.epoch().is_active()
+        })
         .map(|s| s.state.local_workspace)
         .collect();
     st.mirrors.links.retain(|ws, _| live.contains(ws));
-    for s in sessions
-        .iter()
-        .filter(|s| s.state.phase == SessionState::Connected)
-    {
+    for s in sessions.iter().filter(|s| {
+        s.state.phase == SessionState::Connected
+            && s.state.stop_after_events.is_none()
+            && s.transport.frame_tx.epoch().is_active()
+    }) {
         let ws = s.state.local_workspace;
         let epoch = s.transport.frame_tx.epoch();
         if !st
@@ -231,7 +236,8 @@ fn read_target(
         || now.duration_since(cached.at) >= Duration::from_millis(500)
     {
         let root = st.router.id();
-        st.router.send(target, 1, Destination::Root(root, 1), now)?;
+        st.router
+            .send(target, 1, Destination::Root(root, 1, None), now)?;
         st.router.roots.insert(root, Walk::new());
         cached.pending = Some(root);
         cached.at = now;
