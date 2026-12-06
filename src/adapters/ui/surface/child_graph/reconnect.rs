@@ -31,11 +31,12 @@ impl Reconnect {
             return (live.then_some(sid), false);
         };
         let matches = |next: &BaseIdentity| {
-            (old.row.is_some() && old.row == next.row
-                || old.profile.is_some() && old.profile == next.profile
-                || old.instance == next.instance)
-                && old.workspace == next.workspace
-                && old.surface == next.surface
+            let same_source = match (&old.profile, old.row) {
+                (Some(profile), _) => next.profile.as_ref() == Some(profile),
+                (None, Some(row)) => next.row == Some(row),
+                (None, None) => old.instance == next.instance,
+            };
+            same_source && old.workspace == next.workspace && old.surface == next.surface
         };
         let found = current.filter(&matches).map(|n| (sid, n)).or_else(|| {
             catalog
@@ -80,18 +81,21 @@ impl Reconnect {
             }
             return;
         }
-        let row = old.row.or_else(|| {
-            engine
-                .workspaces()
-                .into_iter()
-                .find(|ws| {
-                    ws.remote_row.as_ref().is_some_and(|b| {
-                        Some(&b.profile) == old.profile.as_ref()
-                            && b.remote_workspace == old.workspace
-                    })
+        let row = engine
+            .workspaces()
+            .into_iter()
+            .find(|ws| {
+                ws.remote_row.as_ref().is_some_and(|binding| {
+                    binding.remote_workspace == old.workspace
+                        && old
+                            .profile
+                            .as_ref()
+                            .map_or(old.row == Some(ws.id), |profile| {
+                                profile == &binding.profile
+                            })
                 })
-                .map(|ws| ws.id)
-        });
+            })
+            .map(|ws| ws.id);
         if row.is_none() && old.profile.is_none() {
             ui.label(t("child_graph.reconnect_unavailable"));
             return;

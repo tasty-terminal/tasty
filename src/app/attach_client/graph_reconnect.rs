@@ -32,7 +32,20 @@ impl App {
             s.state.profile.as_deref() == Some(binding.profile.as_str())
                 && s.state.remote_workspace == binding.remote_workspace
         }) {
-            let present = link.state.remote_to_local.contains_key(surface);
+            let connected = link.state.phase
+                == tasty_remote::client_session::SessionState::Connected
+                && link.state.stop_after_events.is_none()
+                && link.transport.frame_tx.epoch().is_active();
+            let present = connected
+                && link.state.remote_to_local.get(surface).is_some_and(|id| {
+                    self.engines.graph_sessions().any(|session| {
+                        session
+                            .read()
+                            .find_surface_by_id(*id)
+                            .is_some_and(|s| s.kind() == "terminal")
+                    })
+                });
+
             crate::request_runs::finish(
                 run.id(),
                 if present {
@@ -41,7 +54,7 @@ impl App {
                     RunState::Failed
                 },
                 "existing remote workspace",
-                serde_json::json!({"graph_surface_gone": !present}),
+                serde_json::json!({"graph_surface_gone": connected && !present}),
             );
             return Ok(());
         }
