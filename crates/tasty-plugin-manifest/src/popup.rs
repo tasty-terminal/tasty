@@ -1,7 +1,4 @@
-//! 매니페스트 팝업 선언을 공통 선언 [`PopupDecl`]로 바꾸고, 실행 중 선언과 같은 규칙으로 검사한다.
-//!
-//! 변환 값은 지금 plugin 팝업 렌더러의 동작을 그대로 옮긴 것이다. 렌더러가 아직 읽지 않는 필드는
-//! [`PopupDecl::plugin`]의 기본값이다.
+//! 플러그인이 실행 중 등록한 팝업을 검증하고 렌더러의 인스턴스 값을 공통 선언으로 변환한다.
 
 use tasty_plugin_protocol::popup_decl::{
     PopupAnchor as DeclAnchor, PopupDecl, PopupEscape, PopupFit, PopupInstances, PopupKeyboard,
@@ -11,14 +8,13 @@ use tasty_type_geometry::length::LogicalPx;
 
 use crate::types::{PopupAnchor, PopupContribute, PopupScopeDecl};
 
-/// `size_hint`를 생략한 매니페스트 팝업의 크기.
+/// 인스턴스에 크기 힌트가 없을 때 쓰는 기본 크기.
 pub const DEFAULT_POPUP_SIZE: PopupSize = PopupSize {
     width: LogicalPx(360.0),
     height: LogicalPx(200.0),
 };
 
-/// 렌더러가 읽는 덮음·좁은 범위·Esc 선언. 매니페스트에는 이 항목이 없어 [`PopupDecl::plugin`]의 기본값이고,
-/// 실행 중 선언은 그 값을 그대로 옮긴다.
+/// 렌더러가 인스턴스에 보관하는 덮음·좁은 범위·Esc 선언.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PopupLayout {
     pub covers_scope: bool,
@@ -91,7 +87,7 @@ pub fn is_valid_popup_id(id: &str) -> bool {
     crate::validators::is_valid_tool_id(id)
 }
 
-/// plugin 팝업 선언을 검사한다. 매니페스트 선언과 실행 중 선언이 같은 규칙을 쓴다.
+/// 실행 중 등록 요청이 보낸 플러그인 팝업 선언을 검사한다.
 ///
 /// `at_point` 기준은 거절한다. plugin 팝업을 여는 요청에는 기준 점이 없다.
 pub fn validate_popup_decl(id: &str, decl: &PopupDecl) -> Result<(), String> {
