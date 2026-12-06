@@ -63,6 +63,8 @@ const ALLOWLIST_PATH_PREFIXES: &[(&str, &str)] = &[
 const LITERAL_TOKEN_ALLOWLIST: &[&str] = &[
     // EmptySurface::type_name의 기존 IPC type 식별자. 번역 대상 표시 문구가 아니다.
     "Empty",
+    // Windows 점프 목록이 tasty.exe에 넘기는 CLI 하위 명령.
+    "new window",
     // 수식키 · 키 이름
     "Ctrl",
     "Alt",
