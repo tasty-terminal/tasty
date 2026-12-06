@@ -36,7 +36,8 @@ impl App {
                 crate::adapters::ui::surface::child_graph::catalog::Catalog::capture(
                     &self.engines,
                     engine,
-                );
+                )
+                .into();
         }
         let Some(session) = self.engines.session_mut(engine) else {
             return;

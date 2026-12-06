@@ -309,6 +309,7 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,engine,cx|{super::child_graph::draw(ui,state.child_graph_catalog.clone(),|sid|state.reveal_surface(engine,sid),engine,cx,)}",
     "|ui,state,engine,cx|super::explorer_properties::draw(ui,super::explorer_properties::property_view(cx.payload,&state.explorer_views),&engine.settings.general.explorer_props_time_format,cx,|action,props|action.apply(props,state,engine),)",
     "|ui,state,engine,cx|super::port_scanner::draw_port_scanner_popup(ui,&mutstate.port_scan,&mutstate.port_favorites_scan,&state.navigation,engine,cx.instance,).finish(|intent|state.dispatch_intent(intent))",
     "|ui,state,engine,cx|{lettarget=state.command_target(engine);crate::adapters::ui::tools_menu::draw_tools_menu(ui,&state.tool_registry,target.surface,cx.payload).finish(|choice|choice.apply(state,engine,&target))}",
