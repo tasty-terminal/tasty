@@ -208,7 +208,7 @@ impl DagListState {
             .is_none_or(|query| !query.is_pending())
             && self.list_is_stale(now)
         {
-            self.list_query = Some(source.request(self.list_workspaces.clone()));
+            self.list_query = Some(engine.request_dags(self.list_workspaces.clone()));
             self.last_list_poll = Some(now);
         }
     }

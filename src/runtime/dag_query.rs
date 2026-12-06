@@ -101,24 +101,36 @@ impl DagSource<'_> {
             && query.binding == BindingKey::capture(self.binding)
     }
     pub(crate) fn request(&self, workspaces: Vec<u32>) -> DagQuery {
+        self.request_with_mirrors(workspaces, Vec::new())
+    }
+    pub(crate) fn request_with_mirrors(&self, workspaces: Vec<u32>, mirrors: Vec<u32>) -> DagQuery {
         let (reply, receiver) = mpsc::sync_channel(1);
         let lifetime = Arc::new(());
         let source = Arc::downgrade(&self.queue.identity);
         let binding = BindingKey::capture(self.binding);
-        let pending = self.queue.enqueue(PendingRead {
-            workspaces,
-            reply,
-            lifetime: Arc::downgrade(&lifetime),
-            source: source.clone(),
-            binding: binding.clone(),
-            #[cfg(test)]
-            waiting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        });
+        let remote_only = workspaces.is_empty() && !mirrors.is_empty();
+        let pending = if workspaces.is_empty() && !mirrors.is_empty() {
+            assert!(reply.send(Ok(Vec::new())).is_ok(), "live query receiver");
+            None
+        } else {
+            self.queue.enqueue(PendingRead {
+                workspaces,
+                reply,
+                lifetime: Arc::downgrade(&lifetime),
+                source: source.clone(),
+                binding: binding.clone(),
+                #[cfg(test)]
+                waiting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            })
+        };
         DagQuery {
             source,
             binding,
             lifetime: Some(lifetime),
             receiver,
+            mirrors,
+            collected: None,
+            local_requested: !remote_only,
             pending,
             finished: false,
         }
@@ -130,6 +142,9 @@ pub(crate) struct DagQuery {
     binding: BindingKey,
     lifetime: Option<Arc<()>>,
     receiver: mpsc::Receiver<ReadResult>,
+    mirrors: Vec<u32>,
+    collected: Option<Snapshot>,
+    local_requested: bool,
     pending: Option<PendingRead>,
     finished: bool,
 }
@@ -150,14 +165,53 @@ impl DagQuery {
         if let Some(request) = self.pending.take() {
             self.pending = source.queue.enqueue(request);
         }
-        let result = match self.receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => Err("DAG query worker disconnected".into()),
-        };
+        if self.collected.is_none() {
+            match self.receiver.try_recv() {
+                Ok(Ok(snap)) => self.collected = Some(snap),
+                Ok(Err(e)) => {
+                    self.finished = true;
+                    self.lifetime = None;
+                    return Some(Err(e));
+                }
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.finished = true;
+                    self.lifetime = None;
+                    return Some(Err("DAG query worker disconnected".into()));
+                }
+            }
+        }
+        let snapshots = self.collected.as_mut().expect("received local snapshots");
+        let mut failure = None;
+        self.mirrors
+            .retain(|ws| match crate::remote::graph_hop::dags::workspace(*ws) {
+                Some(Ok(snap)) => {
+                    snapshots.push(snap);
+                    false
+                }
+                Some(Err(tasty_ipc::graph_hop::Gap::Pending)) => true,
+                status => {
+                    failure = Some(format!(
+                        "remote DAG workspace {ws}: {:?}",
+                        status
+                            .and_then(Result::err)
+                            .unwrap_or(tasty_ipc::graph_hop::Gap::Disconnected)
+                    ));
+                    false
+                }
+            });
+        if !self.mirrors.is_empty() {
+            return None;
+        }
         self.finished = true;
         self.lifetime = None;
-        Some(result)
+        if !self.local_requested
+            && snapshots.is_empty()
+            && let Some(error) = failure
+        {
+            return Some(Err(error.into()));
+        }
+        Some(Ok(self.collected.take().expect("completed snapshots")))
     }
 }
 

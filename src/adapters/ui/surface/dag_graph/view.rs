@@ -132,7 +132,7 @@ impl GraphSource for DagGraphSource {
             }
         }
         if self.query.as_ref().is_none_or(|query| !query.is_pending()) && self.is_stale(now) {
-            self.query = Some(source.request(vec![workspace_id]));
+            self.query = Some(engine.request_dags(vec![workspace_id]));
             self.last_poll = Some(now);
         }
     }

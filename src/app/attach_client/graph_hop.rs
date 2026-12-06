@@ -9,9 +9,17 @@ impl App {
     pub(crate) fn pump_graph_hops(&mut self) {
         hops::mirrors::sync(&self.remote.sessions);
         let hub = self.stream_hub.clone();
-        for (peer, id, _depth, query) in hops::take_requests() {
-            if !self.any_engine(|engine| hops::answer(engine, peer, id, &query, &hub)) {
+        for (peer, id, depth, query) in hops::take_requests() {
+            if !self.any_engine(|engine| hops::answer(engine, peer, id, &query, depth, &hub)) {
                 hops::missing(peer, id);
+            }
+        }
+        let memory = self.services.memory_access().clone();
+        for (peer, id, workspace) in hops::dags::requests() {
+            if !self
+                .any_engine(|engine| hops::dags::poll(engine, &memory, &hub, peer, id, workspace))
+            {
+                hops::dags::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }
         }
         for (peer, msg) in hops::take_output(&hub) {

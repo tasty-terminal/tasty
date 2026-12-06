@@ -304,9 +304,21 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
                 hops::receive(peer, msg);
             }
         }
-        for (peer, id, _, query) in hops::take_requests() {
-            if !hops::answer(engine, peer, id, &query, &app.stream_hub) {
+        for (peer, id, depth, query) in hops::take_requests() {
+            if !hops::answer(engine, peer, id, &query, depth, &app.stream_hub) {
                 hops::missing(peer, id);
+            }
+        }
+        for (peer, id, workspace) in hops::dags::requests() {
+            if !hops::dags::poll(
+                engine,
+                app.services.memory_access(),
+                &app.stream_hub,
+                peer,
+                id,
+                workspace,
+            ) {
+                hops::dags::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }
         }
         for (peer, msg) in hops::take_output(&app.stream_hub) {

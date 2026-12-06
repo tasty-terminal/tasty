@@ -22,6 +22,9 @@ fn mirror_descriptor_kind<'a>(
     match s.get("role").and_then(Value::as_str) {
         Some(role @ ("terminal" | "explorer")) => role,
         Some("mesh") => s.get("kind").and_then(Value::as_str).unwrap_or("mesh"),
+        Some("placeholder") if matches!(s["kind"].as_str(), Some("dag_graph" | "child_graph")) => {
+            s["kind"].as_str().expect("graph kind")
+        }
         _ => DocumentMirror::of(s)
             .and_then(|mirror| mirror.live_kind(registry, s))
             .unwrap_or("empty"),
@@ -245,12 +248,56 @@ pub(super) fn merge_survivor_mapping(
             ) {
                 objects.replace(engine, local_id, panel);
             }
-        } else if !markdown_locals.contains_key(&local_id) {
+        } else if !matches!(new_kind, "dag_graph" | "child_graph")
+            && !markdown_locals.contains_key(&local_id)
+        {
             objects.replace(engine, local_id, Box::new(EmptySurface::new(local_id)));
         }
         new_map.insert(remote_id, local_id);
     }
 
+    // A graph may refer to a terminal that occurs later in the descriptor.
+    for descriptor in surfaces {
+        let Some(local) = descriptor["remote_id"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .and_then(|r| new_map.get(&r).copied())
+        else {
+            continue;
+        };
+        if descriptor["role"] != "placeholder" {
+            continue;
+        }
+        let params = &descriptor["graph"];
+        match descriptor["kind"].as_str() {
+            Some("dag_graph") => objects.replace(
+                engine,
+                local,
+                Box::new(crate::model::DagGraphSurface::with_target(
+                    local,
+                    params["dag_id"].as_str().map(str::to_owned),
+                    None,
+                    params["direction"]
+                        .as_str()
+                        .map(crate::model::DagDirection::from_str)
+                        .unwrap_or_default(),
+                )),
+            ),
+            Some("child_graph") => objects.replace(
+                engine,
+                local,
+                Box::new(crate::model::ChildGraphSurface {
+                    id: local,
+                    base: params["base"]
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .and_then(|id| new_map.get(&id).copied()),
+                    full_tree: params["full_tree"].as_bool(),
+                }),
+            ),
+            _ => {}
+        }
+    }
     for (&remote_id, &local_id) in old_map.iter() {
         if !new_map.contains_key(&remote_id) {
             drop(objects.remove(engine, local_id));

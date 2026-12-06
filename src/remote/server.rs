@@ -652,11 +652,14 @@ impl EngineRef<'_> {
             .chain(mesh_rejected.iter())
             .chain(content_rejected.iter())
         {
-            surfaces.push(serde_json::json!({
-                "remote_id": sid,
-                "role": "placeholder",
-                "kind": kinds.get(&sid).copied().unwrap_or("unknown"),
-            }));
+            let kind = kinds.get(&sid).copied().unwrap_or("unknown");
+            let mut desc = serde_json::json!({"remote_id":sid,"role":"placeholder","kind":kind});
+            if matches!(kind, "dag_graph" | "child_graph")
+                && let Some(surface) = self.surface_object(sid)
+            {
+                desc["graph"] = surface.to_tree_json();
+            }
+            surfaces.push(desc);
         }
         self.project_html_entry_roles(ws.id, &mut surfaces);
         (

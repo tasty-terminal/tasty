@@ -10,6 +10,7 @@ struct Session {
     peer: Peer,
     epoch: ConnectionEpoch,
     capable: bool,
+    remote_ws: u32,
     profile: Option<String>,
     mapping: HashMap<u32, u32>,
 }
@@ -24,6 +25,18 @@ struct Cached {
     last: Result<Piece, Gap>,
 }
 impl Mirrors {
+    pub(super) fn workspace(&self, ws: u32) -> Option<(Peer, u32, bool)> {
+        let s = self.links.get(&ws)?;
+        Some((s.peer, s.remote_ws, s.capable))
+    }
+    pub(super) fn local_id(&self, ws: u32, remote: u32) -> Option<u32> {
+        self.links
+            .get(&ws)?
+            .mapping
+            .iter()
+            .find_map(|(l, r)| (*r == remote).then_some(*l))
+    }
+
     pub(super) fn target(
         &self,
         router: &Router,
@@ -92,6 +105,7 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
                     epoch,
                     profile: s.state.profile.clone(),
                     capable: s.transport.graph_hop,
+                    remote_ws: s.state.remote_workspace,
                     mapping: HashMap::new(),
                 },
             );

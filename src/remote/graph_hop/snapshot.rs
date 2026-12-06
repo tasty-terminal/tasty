@@ -20,6 +20,7 @@ pub(super) fn piece(
     base: u32,
     full: bool,
     owner: Peer,
+    basis: &Query,
     hub: &StreamHub,
 ) -> Result<Piece, Gap> {
     let live = engine.live_surface_ids();
@@ -58,7 +59,7 @@ pub(super) fn piece(
                 });
             piece
                 .frontiers
-                .push(frontier(&mut st, owner, local(child), target, None));
+                .push(frontier(&mut st, owner, basis, local(child), target, None));
         }
         #[cfg(feature = "gui")]
         if let Some(sid) = sid
@@ -70,7 +71,7 @@ pub(super) fn piece(
             if !target.as_ref().is_ok_and(|t| t.peer == owner) {
                 piece
                     .frontiers
-                    .push(frontier(&mut st, owner, local(sid), target, profile));
+                    .push(frontier(&mut st, owner, basis, local(sid), target, profile));
             }
         }
         let observation = sid.map(|sid| engine.child_liveness_with_live(sid, &live));

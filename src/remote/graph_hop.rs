@@ -1,4 +1,5 @@
 //! Read-only graph queries over negotiated, live attach streams.
+pub(crate) mod dags;
 #[cfg(feature = "gui")]
 pub(crate) mod mirrors;
 #[cfg(feature = "gui")]
@@ -18,6 +19,7 @@ use tasty_ipc::stream_hub::StreamHub;
 #[derive(Default)]
 struct State {
     router: Router,
+    dags: dags::Dags,
     requests: VecDeque<(Peer, u64, u8, Query)>,
     #[cfg(feature = "gui")]
     mirrors: mirrors::Mirrors,
@@ -30,6 +32,9 @@ fn state() -> MutexGuard<'static, State> {
 pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
     let mut st = state();
     match msg {
+        msg @ (GraphHopMsg::GraphDagRequest { .. } | GraphHopMsg::GraphDagResult { .. }) => {
+            dags::receive(&mut st, peer, msg)
+        }
         GraphHopMsg::GraphHopHello { instance, version } => {
             if version != tasty_ipc::graph_hop::VERSION
                 || instance.len() != 32
@@ -67,18 +72,7 @@ pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
                 st.router.answer(peer, request_id, Err(Gap::Limit));
                 return;
             }
-            if let Query::Follow { route } = query {
-                let now = Instant::now();
-                let r = st.router.follow(peer, &route, now).and_then(|target| {
-                    st.router
-                        .send(target, depth, Destination::Relay(peer, request_id), now)
-                });
-                if let Err(e) = r {
-                    st.router.answer(peer, request_id, Err(e));
-                }
-            } else {
-                st.requests.push_back((peer, request_id, depth, query));
-            }
+            st.requests.push_back((peer, request_id, depth, query));
         }
         GraphHopMsg::GraphHopResult {
             request_id,
@@ -135,6 +129,16 @@ pub(crate) fn encode(msg: GraphHopMsg) -> Result<Vec<u8>, Gap> {
     match msg.encode() {
         Ok(b) => Ok(b),
         Err(e) => match msg {
+            GraphHopMsg::GraphDagResult {
+                request_id,
+                instance,
+                ..
+            } => GraphHopMsg::GraphDagResult {
+                request_id,
+                instance,
+                result: Err(e),
+            }
+            .encode(),
             GraphHopMsg::GraphHopResult {
                 request_id,
                 instance,
@@ -157,9 +161,23 @@ pub(crate) fn answer(
     peer: Peer,
     id: u64,
     query: &Query,
+    depth: u8,
     hub: &StreamHub,
 ) -> bool {
-    let (base, full) = match (peer, query) {
+    let forwarded = if let Query::Follow { route } = query {
+        let route = { state().router.follow(peer, route, Instant::now()) };
+        match route {
+            Ok(pair) => Some(pair),
+            Err(gap) => {
+                state().router.answer(peer, id, Err(gap));
+                return true;
+            }
+        }
+    } else {
+        None
+    };
+    let basis = forwarded.as_ref().map_or(query, |(basis, _)| basis);
+    let (base, full) = match (peer, basis) {
         (Peer::Holder(client, _), Query::Tree { surface, full_tree }) => {
             if !engine.live_surface_ids().contains(surface) {
                 return false;
@@ -188,7 +206,19 @@ pub(crate) fn answer(
             return true;
         }
     };
-    let piece = snapshot::piece(engine, base, full, peer, hub);
+    if let Some((basis, target)) = forwarded {
+        let mut st = state();
+        if let Err(gap) = st.router.send(
+            target,
+            depth,
+            Destination::Relay(peer, id, basis),
+            Instant::now(),
+        ) {
+            st.router.answer(peer, id, Err(gap));
+        }
+        return true;
+    }
+    let piece = snapshot::piece(engine, base, full, peer, basis, hub);
     state().router.answer(peer, id, piece);
     true
 }
@@ -201,11 +231,12 @@ fn local(sid: u32) -> Address {
 fn frontier(
     st: &mut State,
     owner: Peer,
+    basis: &Query,
     at: Address,
     target: Result<Target, Gap>,
     profile: Option<String>,
 ) -> Frontier {
-    match target.and_then(|target| st.router.grant(owner, target, Instant::now())) {
+    match target.and_then(|target| st.router.grant(owner, basis, target, Instant::now())) {
         Ok(route) => Frontier {
             at,
             route: Some(route),

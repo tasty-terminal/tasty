@@ -406,6 +406,19 @@ impl<'a> EngineRead<'a> {
         self.live.mouse_capture_disabled_surfaces.contains(&id)
     }
     #[cfg(feature = "gui")]
+    pub(crate) fn request_dags(&self, workspaces: Vec<u32>) -> super::dag_query::DagQuery {
+        let (remote, local): (Vec<_>, Vec<_>) = workspaces.into_iter().partition(|id| {
+            self.find_workspace_index_for_id(*id)
+                .and_then(|i| self.workspace_at(i))
+                .is_some_and(|ws| ws.mirror)
+        });
+        if remote.is_empty() {
+            self.dag_source.request(local)
+        } else {
+            self.dag_source.request_with_mirrors(local, remote)
+        }
+    }
+    #[cfg(feature = "gui")]
     pub(crate) fn dag_source(&self) -> super::dag_query::DagSource<'_> {
         self.dag_source
     }

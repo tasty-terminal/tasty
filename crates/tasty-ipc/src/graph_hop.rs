@@ -82,8 +82,25 @@ pub struct Piece {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceDag {
+    pub workspace: u32,
+    pub tasks: serde_json::Value,
+    pub runner: (bool, bool),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum GraphHopMsg {
+    GraphDagRequest {
+        request_id: u64,
+        instance: String,
+        workspace: u32,
+    },
+    GraphDagResult {
+        request_id: u64,
+        instance: String,
+        result: Result<WorkspaceDag, Gap>,
+    },
     GraphHopHello {
         instance: String,
         version: u32,

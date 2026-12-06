@@ -24,6 +24,7 @@ pub(super) struct Target {
 }
 struct Grant {
     owner: Peer,
+    basis: Query,
     target: Target,
     expires: Instant,
 }
@@ -34,7 +35,7 @@ pub(super) struct Call {
     pub destination: Destination,
 }
 pub(super) enum Destination {
-    Relay(Peer, u64),
+    Relay(Peer, u64, Query),
     Root(u64, u8),
 }
 #[derive(Default)]
@@ -74,7 +75,13 @@ impl Router {
             .expect("graph request IDs exhausted");
         self.next
     }
-    pub fn grant(&mut self, owner: Peer, target: Target, now: Instant) -> Result<String, Gap> {
+    pub fn grant(
+        &mut self,
+        owner: Peer,
+        basis: &Query,
+        target: Target,
+        now: Instant,
+    ) -> Result<String, Gap> {
         self.grants.retain(|_, g| g.expires > now);
         if self.grants.len() >= MAX_GRANTS {
             return Err(Gap::Limit);
@@ -84,13 +91,19 @@ impl Router {
             handle.clone(),
             Grant {
                 owner,
+                basis: basis.clone(),
                 target,
                 expires: now + GRANT_TTL,
             },
         );
         Ok(handle)
     }
-    pub fn follow(&mut self, owner: Peer, route: &str, now: Instant) -> Result<Target, Gap> {
+    pub fn follow(
+        &mut self,
+        owner: Peer,
+        route: &str,
+        now: Instant,
+    ) -> Result<(Query, Target), Gap> {
         let grant = self.grants.get(route).ok_or(Gap::Stale)?;
         if grant.owner != owner {
             return Err(Gap::Refused);
@@ -102,7 +115,7 @@ impl Router {
         if self.peers.get(&target.peer) != Some(&target.instance) {
             return Err(Gap::Disconnected);
         }
-        Ok(target)
+        Ok((grant.basis.clone(), target))
     }
     pub fn send(
         &mut self,
@@ -176,7 +189,7 @@ impl Router {
         }
         let call = self.calls.remove(&id).expect("matched call");
         match call.destination {
-            Destination::Relay(owner, original) => {
+            Destination::Relay(owner, original, basis) => {
                 let result = result.map(|mut p| {
                     for f in &mut p.frontiers {
                         if let Some(route) = f.route.take() {
@@ -185,7 +198,7 @@ impl Router {
                                 instance: instance.into(),
                                 query: Query::Follow { route },
                             };
-                            match self.grant(owner, target, now) {
+                            match self.grant(owner, &basis, target, now) {
                                 Ok(proxy) => f.route = Some(proxy),
                                 Err(gap) => f.gap = Some(gap),
                             }

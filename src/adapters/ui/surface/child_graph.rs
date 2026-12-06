@@ -86,7 +86,7 @@ impl ChildView {
                 engine.workspaces().into_iter().map(|ws| ws.id),
                 None,
             );
-            self.query = Some(source.request(ids));
+            self.query = Some(engine.request_dags(ids));
             self.next_read = Some(now + Duration::from_millis(500));
         }
     }
