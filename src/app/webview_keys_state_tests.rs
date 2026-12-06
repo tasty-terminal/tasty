@@ -134,7 +134,7 @@ impl Window {
     fn consume(&mut self, keys: Vec<WebViewKeyEvent>) -> Vec<ForwardedKeyOutcome> {
         self.inputs = keys
             .into_iter()
-            .map(crate::webview::NativeInput::Forwarded)
+            .map(crate::webview::NativeInput::from)
             .collect();
         consume_native_inputs(self, winit::window::WindowId::from(1));
         self.finished.iter().map(|(_, outcome)| *outcome).collect()
@@ -712,7 +712,7 @@ fn a_consumed_shortcut_publishes_before_the_next_edit_key() {
                 kind: crate::webview::PressKind::Click,
             });
         }
-        inputs.push(crate::webview::NativeInput::Forwarded(w.key(
+        inputs.push(crate::webview::NativeInput::from(w.key(
             1,
             "P",
             ctrl_shift(),

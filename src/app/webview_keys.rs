@@ -542,7 +542,7 @@ pub(crate) fn consume_native_inputs(
                     consumer.discard(id, surface_id, key_id);
                     continue;
                 }
-                let outcome = dispatch_and_apply(consumer, id, ev);
+                let outcome = dispatch_and_apply(consumer, id, *ev);
                 // 처리하는 동안 그 키의 사본이 밀려났으면 이미 실행한 효과는 두고 결과 대신 버림으로 끝낸다.
                 if consumer.forward_blocked(id, key_id) {
                     consumer.discard(id, surface_id, key_id);
@@ -1220,7 +1220,7 @@ mod tests {
         fn begin_native_inputs(&mut self, _id: winit::window::WindowId) -> bool {
             use winit::keyboard::{Key, ModifiersState};
             let key = |id, ch: &str| {
-                crate::webview::NativeInput::Forwarded(crate::webview::WebViewKeyEvent {
+                crate::webview::NativeInput::from(crate::webview::WebViewKeyEvent {
                     id,
                     commands: Default::default(),
                     surface_id: 7,

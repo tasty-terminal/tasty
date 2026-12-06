@@ -518,7 +518,13 @@ pub enum NativeInput {
     /// 그 surface 의 누름 또는 포커스 획득.
     Press { surface_id: u32, kind: PressKind },
     /// host 가 그 자리에서 가져간 조합([`WebViewKeySink::forward_key`]).
-    Forwarded(WebViewKeyEvent),
+    Forwarded(Box<WebViewKeyEvent>),
+}
+
+impl From<WebViewKeyEvent> for NativeInput {
+    fn from(event: WebViewKeyEvent) -> Self {
+        Self::Forwarded(Box::new(event))
+    }
 }
 
 /// 창의 WebView들이 Rc로 공유한다. RefCell 상태는 GUI 스레드에서만 접근해야 한다.
@@ -584,7 +590,7 @@ impl WebViewKeyBridge {
         let mut taken = Vec::new();
         q.retain(|input| match input {
             NativeInput::Forwarded(ev) => {
-                taken.push(ev.clone());
+                taken.push((**ev).clone());
                 false
             }
             _ => true,
@@ -987,7 +993,7 @@ impl WebViewKeySink for WebViewKeyBridge {
         // 누름 알림과 같은 대기열에 도착 순서대로 넣는다. 그 앞 누름의 전이 뒤에 처리된다.
         self.inputs
             .borrow_mut()
-            .push_back(NativeInput::Forwarded(WebViewKeyEvent {
+            .push_back(NativeInput::from(WebViewKeyEvent {
                 id,
                 surface_id,
                 key,
