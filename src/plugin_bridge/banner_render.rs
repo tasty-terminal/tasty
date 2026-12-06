@@ -147,10 +147,7 @@ pub fn draw_plugin_banners(
         let cut = mgr
             .banner_mesh_frame(slot.instance_id)
             .and_then(|f| f.banner_body_cut.as_ref());
-        // 툴팁도 포인터 대상이 배너일 때만 띄운다.
-        let tip_pointer =
-            pointer_pos.filter(|p| !state.pointer_layer(Some(*p), false, false).is_popup());
-        show_body_cut_tooltip(ctx, slot, cut, tip_pointer);
+        show_body_cut_tooltip(ctx, slot, cut, pointer_pos, state);
     }
 }
 
@@ -161,7 +158,10 @@ fn show_body_cut_tooltip(
     slot: &crate::adapters::ui::PluginBannerMeshSlot,
     cut: Option<&tasty_plugin_protocol::BannerBodyCutWire>,
     pointer_pos: Option<Pos2>,
+    state: &crate::state::MainViewState,
 ) {
+    let pointer_pos =
+        pointer_pos.filter(|p| !state.pointer_layer(Some(*p), false, false).is_popup());
     let id = egui::Id::new(("plugin_banner_body_tooltip", slot.instance_id));
     let theme = crate::theme::theme();
     let Some(cut) = cut else {
@@ -300,7 +300,19 @@ mod tests {
     use super::*;
 
     /// 잘린 본문의 콘텐츠 로컬 좌표를 창 좌표로 옮겨, 포인터가 본문 위에 머물면 카드 아래에 전문 툴팁을 그린다.
-    fn body_cut_tooltip_text_at(pointer: Pos2) -> Option<Pos2> {
+    fn body_cut_tooltip_text_at(pointer: Pos2, covered: bool) -> Option<Pos2> {
+        let (mut state, _session) = crate::state::tests::test_state();
+        if covered {
+            state
+                .popup_paint
+                .host
+                .boxes
+                .push(crate::adapters::ui::popup::occlusion::Occluder {
+                    rect: Rect::from_min_max(Pos2::ZERO, Pos2::new(400.0, 100.0)),
+                    z_seq: 1,
+                    owner: None,
+                });
+        }
         let slot = crate::adapters::ui::PluginBannerMeshSlot {
             plugin_id: "com.test.banner".to_owned(),
             instance_id: 4,
@@ -325,7 +337,7 @@ mod tests {
                 ..Default::default()
             };
             let out = ctx.run(input, |ctx| {
-                show_body_cut_tooltip(ctx, &slot, Some(&cut), Some(pointer));
+                show_body_cut_tooltip(ctx, &slot, Some(&cut), Some(pointer), &state);
             });
             at = out.shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Text(t) if t.galley.text() == cut.text => Some(t.pos),
@@ -338,7 +350,7 @@ mod tests {
     #[test]
     fn a_cut_plugin_body_gets_its_tooltip_below_the_card_at_the_body_left() {
         // 본문은 창 좌표 (50, 24)부터다.
-        let at = body_cut_tooltip_text_at(Pos2::new(60.0, 30.0)).expect("tooltip");
+        let at = body_cut_tooltip_text_at(Pos2::new(60.0, 30.0), false).expect("tooltip");
         assert!(at.x > 50.0 && at.x < 50.0 + 12.0, "{at:?}");
         assert!(at.y > 100.0, "{at:?}");
     }
@@ -346,7 +358,12 @@ mod tests {
     #[test]
     fn a_pointer_outside_the_cut_body_shows_no_tooltip() {
         // 콘텐츠 영역 안이지만 본문 밖이다.
-        assert!(body_cut_tooltip_text_at(Pos2::new(300.0, 80.0)).is_none());
+        assert!(body_cut_tooltip_text_at(Pos2::new(300.0, 80.0), false).is_none());
+    }
+
+    #[test]
+    fn a_banner_first_drawn_under_a_popup_does_not_show_its_hover_tooltip() {
+        assert!(body_cut_tooltip_text_at(Pos2::new(60.0, 30.0), true).is_none());
     }
 
     fn collected_scroll(unit: egui::MouseWheelUnit, delta: egui::Vec2) -> Option<(f32, f32)> {
