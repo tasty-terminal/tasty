@@ -521,3 +521,11 @@ E2E 와 달리 **GUI surface 없이** 도는 결정적 회귀 가드. `crates/ta
 - [self-verification.md](self-verification.md) — 커밋 전 시나리오 재현
 - [attach-behavior.md](attach-behavior.md) — 점유 레지스트리(workspace/surface 단위 lock)
 - [build.md](build.md) — dev/release/dist 프로필 (timeout 값 산정 근거)
+
+## macOS WebView에서 명령 팔레트 연속 입력
+
+로그인한 macOS GUI 세션에서 디버그 HTML 플러그인을 `PROFILE=debug just build-plugins`로 준비한다. 손쉬운 사용 권한을 받은 `TastyInputHelper.app`의 경로를 지정해 실행한다. 검사는 임시 창을 활성화하고 ABC 입력 소스로 전환한 뒤 원래 입력 소스를 복원한다.
+
+```sh
+TASTY_INPUT_HELPER_APP="$HOME/Applications/TastyInputHelper.app" cargo test --locked -p tasty --test e2e_tests webview_palette_receives_the_next_native_key -- --ignored --test-threads=1
+```

@@ -147,7 +147,7 @@ fn every_native_entrance_hands_its_forwarded_key_to_the_replay() {
             "src/host_api/webview/macos/key_replay.rs",
             "pub(super) fn forward_key_to_host(",
         ),
-        "{letivars=self.ivars();ifivars.replay.is_replayed(event){returnfalse;}letmods=nsevent_mods_to_winit(event.modifierFlags());letchars=event.charactersIgnoringModifiers();letSome(key)=chars.and_then(|c|ns_chars_to_winit_key(&c.to_string()))else{returnfalse;};letcode=event.keyCode();letphysical=macos_keycode_to_physical(code);letheld=HeldEvent{event:event.retain(),entry,};ifevent.isARepeat(){returnmatchivars.replay.repeat(code,held){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{ivars.key_bridge.consumes_repeat(ivars.surface_id,&key,&physical,mods)}};}ifivars.key_bridge.blocks_edit_key(ivars.surface_id,&key,&physical,mods){ivars.replay.decide(code,false);returntrue;}ifletSome(action)=ivars.key_bridge.edit_action(ivars.surface_id,&key,&physical,mods){ivars.replay.decide(code,false);run_editing_command(self,action);returntrue;}matchivars.key_bridge.forward_key(ivars.surface_id,key,physical,mods){Some(id)=>{ivars.replay.forwarded(id,code,held);true}None=>{ivars.replay.decide(code,true);false}}}",
+        "{letivars=self.ivars();ifivars.replay.is_replayed(event){returnfalse;}letmods=nsevent_mods_to_winit(event.modifierFlags());letchars=event.charactersIgnoringModifiers();letSome(key)=chars.and_then(|c|ns_chars_to_winit_key(&c.to_string()))else{returnfalse;};letcode=event.keyCode();letphysical=macos_keycode_to_physical(code);letheld=HeldEvent{event:event.retain(),entry,};ifevent.isARepeat(){returnmatchivars.replay.repeat(code,held){RepeatRoute::Held|RepeatRoute::Drop=>true,RepeatRoute::Pass(_)=>false,RepeatRoute::Unknown(_)=>{ivars.key_bridge.consumes_repeat(ivars.surface_id,&key,&physical,mods)}};}ifivars.key_bridge.blocks_edit_key(ivars.surface_id,&key,&physical,mods){ivars.replay.decide(code,false);returntrue;}ifletSome(action)=ivars.key_bridge.edit_action(ivars.surface_id,&key,&physical,mods){ivars.replay.decide(code,false);run_editing_command(self,action);returntrue;}matchivars.key_bridge.forward_key(ivars.surface_id,key,physical,mods){Some(id)=>{ivars.replay.forwarded(id,code,held);ifletSome(window)=self.window(){ivars.key_bridge.input_order.forwarded(window,ivars.surface_id,id,code);}true}None=>{ivars.replay.decide(code,true);false}}}",
         "macOS keyDown 입구"
     );
 }
@@ -160,7 +160,7 @@ fn a_discarded_forward_reaches_the_copy_on_every_backend() {
         (
             "src/host_api/webview/keys.rs",
             "pub fn forward_discarded(",
-            "{self.book.borrow_mut().forward_discarded(id);}",
+            r#"{#[cfg(target_os="macos")]self.input_order.discard(id);self.book.borrow_mut().forward_discarded(id);}"#,
         ),
         (
             "src/host_api/webview/linux.rs",

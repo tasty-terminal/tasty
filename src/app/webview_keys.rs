@@ -205,6 +205,12 @@ impl App {
             .forward_settled(key_id, outcome.resends_to_page());
         if let Some(webview) = main.webviews.get(&surface_id) {
             webview.finish_forwarded_key(key_id, outcome.resends_to_page());
+            #[cfg(target_os = "macos")]
+            if matches!(outcome, ForwardedKeyOutcome::Gated) {
+                main.webview_key_bridge.input_order.discard(key_id);
+            } else if main.webview_key_bridge.input_order.settled(key_id) {
+                main.base.winit.request_redraw();
+            }
         }
     }
 

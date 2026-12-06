@@ -203,6 +203,12 @@ impl KeyWebView {
         {
             Some(id) => {
                 ivars.replay.forwarded(id, code, held);
+                if let Some(window) = self.window() {
+                    ivars
+                        .key_bridge
+                        .input_order
+                        .forwarded(window, ivars.surface_id, id, code);
+                }
                 true
             }
             None => {

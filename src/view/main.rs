@@ -342,6 +342,10 @@ impl MainView {
 
     /// 창 포커스 사건의 창 상태 몫. 보류 중인 입력과 상관없이 도착 때 적용한다(App `apply_window_focus_observation`).
     pub(crate) fn note_window_focus(&mut self, focused: bool) {
+        #[cfg(target_os = "macos")]
+        if !focused {
+            self.webview_key_bridge.input_order.cancel();
+        }
         self.base.state.focused = focused;
         crate::stall_watchdog::record_window_focused(focused);
     }

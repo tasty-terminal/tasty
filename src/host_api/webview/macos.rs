@@ -8,6 +8,7 @@ mod debug_snapshot;
 mod delegate_state;
 mod edit_command;
 mod http;
+pub(super) mod input_order;
 mod key_give;
 mod key_replay;
 mod keyboard;
@@ -46,7 +47,7 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::click_gesture::ClickGesture;
 use super::entry_response::EntryResponseSource;
-use super::keys::WebViewKeySink;
+use super::keys::{WebViewKeyBridge, WebViewKeySink};
 use super::load_generation::CancelledDecisions;
 use super::process_end::{ProcessEnd, end_process};
 use super::script_gate::{Response, ScriptGate};
@@ -467,7 +468,7 @@ impl NavDelegate {
 
 struct KeyWebViewIvars {
     surface_id: u32,
-    key_bridge: Rc<dyn WebViewKeySink>,
+    key_bridge: Rc<WebViewKeyBridge>,
     /// OS 가 이 뷰에 보낸 왼쪽 클릭. 탐색 delegate 가 user_gesture 근거로 꺼낸다.
     click: Rc<ClickGesture>,
     /// 위에 egui가 그리는 안내 카드와 host 입력 영역(이 뷰 좌표). 이 안의 포인터는 받지 않고 부모로 보낸다.
@@ -584,7 +585,7 @@ impl KeyWebView {
         frame: NSRect,
         config: &WKWebViewConfiguration,
         surface_id: u32,
-        key_bridge: Rc<dyn WebViewKeySink>,
+        key_bridge: Rc<WebViewKeyBridge>,
         click: Rc<ClickGesture>,
     ) -> Retained<Self> {
         let replay = key_replay::KeyReplay::new(surface_id, key_bridge.clone());
@@ -687,7 +688,7 @@ impl PlatformWebView {
         bounds: WebViewBounds,
         scale_factor: f64,
         surface_id: u32,
-        key_bridge: Rc<dyn WebViewKeySink>,
+        key_bridge: Rc<WebViewKeyBridge>,
         entry_source: Option<super::entry_response::EntryResponseSource>,
     ) -> Result<Self, super::WebViewCreateError> {
         Self::create(
@@ -706,7 +707,7 @@ impl PlatformWebView {
         bounds: WebViewBounds,
         scale_factor: f64,
         surface_id: u32,
-        key_bridge: Rc<dyn WebViewKeySink>,
+        key_bridge: Rc<WebViewKeyBridge>,
         document: super::http_native::NativeDocument,
     ) -> Result<Self, super::WebViewCreateError> {
         Self::create(
@@ -725,7 +726,7 @@ impl PlatformWebView {
         bounds: WebViewBounds,
         scale_factor: f64,
         surface_id: u32,
-        key_bridge: Rc<dyn WebViewKeySink>,
+        key_bridge: Rc<WebViewKeyBridge>,
         entry_source: Option<super::entry_response::EntryResponseSource>,
         document: Option<super::http_native::NativeDocument>,
     ) -> Result<Self, super::WebViewCreateError> {

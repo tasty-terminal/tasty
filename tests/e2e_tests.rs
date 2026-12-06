@@ -3,6 +3,10 @@
 
 mod common;
 
+#[cfg(all(target_os = "macos", feature = "gui", debug_assertions))]
+#[path = "e2e_tests/macos_webview_input.rs"]
+mod macos_webview_input;
+
 use common::{TastyInstance, TestWorkspace};
 use serde_json::json;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};

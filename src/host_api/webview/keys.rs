@@ -527,6 +527,8 @@ pub enum NativeInput {
 /// 창의 WebView들이 Rc로 공유한다. RefCell 상태는 GUI 스레드에서만 접근해야 한다.
 #[derive(Debug, Default)]
 pub struct WebViewKeyBridge {
+    #[cfg(target_os = "macos")]
+    pub(crate) input_order: super::macos::input_order::WindowInputOrder,
     policy: RefCell<HostShortcutPolicy>,
     /// 주소 띠가 있는 html surface. 주소창 포커스 조합은 이 페이지에서만 가져간다.
     address_surfaces: RefCell<std::collections::HashSet<u32>>,
@@ -642,6 +644,8 @@ impl WebViewKeyBridge {
     /// 누름 장부는 그 view 가 넘긴 번호의 참조(대기열에서 지운 것과 꺼내 처리 중인 것)를 지우고, Windows·macOS 는 그
     /// view 의 열린 누름을 닫는다(`PressBook::view_retired`, 결정은 그대로).
     pub fn retire_view(&self, surface_id: u32) {
+        #[cfg(target_os = "macos")]
+        self.input_order.retire(surface_id);
         // 지운 view 의 붙잡은 키는 view 와 함께 사라지므로 끝낼 키 목록이 필요 없다.
         let _ = self.drain_surface(surface_id);
         self.book.borrow_mut().view_retired(surface_id);
@@ -653,6 +657,8 @@ impl WebViewKeyBridge {
     /// 처리됨): Windows·macOS 는 결과를 기다리던 누름이 처리된 누름이 되어 뒤 반복을 받지 않고, Linux 는 결정이 그대로다.
     /// 이 호출 뒤에 같은 surface 가 낸 항목은 새 문서의 것이다.
     pub fn retire_page(&self, surface_id: u32) -> Vec<u64> {
+        #[cfg(target_os = "macos")]
+        self.input_order.retire(surface_id);
         let retired = self.drain_surface(surface_id);
         let mut book = self.book.borrow_mut();
         for &key in &retired {
@@ -707,6 +713,8 @@ impl WebViewKeyBridge {
 
     /// 막힌 일련번호 `id` 를 처리 없이 끝냈다(`PressBook::forward_discarded`).
     pub fn forward_discarded(&self, id: u64) {
+        #[cfg(target_os = "macos")]
+        self.input_order.discard(id);
         self.book.borrow_mut().forward_discarded(id);
     }
 
@@ -747,6 +755,10 @@ impl WebViewKeyBridge {
 
     pub fn set_modal_open(&self, open: bool) {
         self.modal_open.set(open);
+        #[cfg(target_os = "macos")]
+        if open {
+            self.input_order.cancel();
+        }
     }
 
     pub fn set_key_holder(&self, holder: Option<u32>) {

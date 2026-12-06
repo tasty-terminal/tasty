@@ -138,6 +138,8 @@ pub(crate) fn synchronize(
 /// 구멍을 바꾼 뒤 이 창 페이지의 입력을 막고 바뀐 shape를 GDK에 전달한다. GTK 대기열은 모든 창의
 /// 페이지를 막은 뒤 `App::halted_webview_paint_deadline`에서만 비운다(Linux).
 pub(crate) fn sync_halted_clipping(view: &mut MainView, engine: &EngineRef<'_>) {
+    #[cfg(target_os = "macos")]
+    view.webview_key_bridge.input_order.cancel();
     let scale_factor = view.base.gpu.scale_factor() as f64;
     let HtmlSurfaces {
         bounds: active_html,
@@ -944,6 +946,10 @@ fn sync_webviews(
         &webviews,
     );
     key_give::settle_key_focus_due(&mut view.state, held_release, held_give);
+    #[cfg(target_os = "macos")]
+    if !view.state.webview_key_focus_due {
+        view.webview_key_bridge.input_order.focus_synchronized();
+    }
     let any_visible = !revealed.is_empty();
     publish_native_content_rects(view, &active_physical, revealed);
     note_reveal_pending(view, &reveal_pending);
