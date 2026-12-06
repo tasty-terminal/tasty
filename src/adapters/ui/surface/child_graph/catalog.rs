@@ -17,7 +17,10 @@ use std::{
 pub(crate) struct Terminal {
     window: usize,
     here: bool,
-    workspace: String,
+    pub workspace: String,
+    workspace_id: u32,
+    category: Option<String>,
+    tab_id: u32,
     pane: u32,
     tab: String,
     sid: u32,
@@ -81,6 +84,19 @@ impl Catalog {
                                 window,
                                 here,
                                 workspace: ws.name.clone(),
+                                workspace_id: ws.id,
+                                tab_id: tab.id,
+                                category: read
+                                    .settings
+                                    .general
+                                    .workspace_categories_enabled
+                                    .then(|| {
+                                        read.categories()
+                                            .iter()
+                                            .find(|c| c.id == ws.category)
+                                            .map(|c| c.name.clone())
+                                    })
+                                    .flatten(),
                                 pane: pane_id,
                                 tab: read.tab_display_name(tab, Some(sid)),
                                 sid,
@@ -114,7 +130,7 @@ impl Catalog {
         );
         let needle = filter.to_lowercase();
         let mut any = false;
-        let mut last = (0, String::new(), 0, String::new());
+        let mut last = (0, None, 0, 0, 0);
         let mut pick = None;
         egui::ScrollArea::vertical()
             .drag_to_scroll(false)
@@ -130,8 +146,9 @@ impl Catalog {
                     }
                     any = true;
                     let window = last.0 != n.window;
-                    let workspace = window || last.1 != n.workspace;
-                    let pane = workspace || last.2 != n.pane;
+                    let category = window || last.1 != n.category;
+                    let workspace = category || last.2 != n.workspace_id;
+                    let pane = workspace || last.3 != n.pane;
                     if window && self.windows > 1 {
                         let mut name = t_fmt("child_graph.picker.window", &n.window.to_string());
                         if n.here {
@@ -140,13 +157,16 @@ impl Catalog {
                         }
                         ui.strong(name);
                     }
+                    if category && let Some(name) = &n.category {
+                        ui.label(name);
+                    }
                     if workspace {
                         ui.strong(&n.workspace);
                     }
                     if pane {
                         ui.label(t_fmt("child_graph.picker.pane", &n.pane.to_string()));
                     }
-                    if pane || last.3 != n.tab {
+                    if pane || last.4 != n.tab_id {
                         ui.label(&n.tab);
                     }
                     if ui
@@ -156,7 +176,13 @@ impl Catalog {
                         pick = Some(n.sid);
                         ui.close_menu();
                     }
-                    last = (n.window, n.workspace.clone(), n.pane, n.tab.clone());
+                    last = (
+                        n.window,
+                        n.category.clone(),
+                        n.workspace_id,
+                        n.pane,
+                        n.tab_id,
+                    );
                 }
                 if !any {
                     ui.label(t(if self.terminals.is_empty() {

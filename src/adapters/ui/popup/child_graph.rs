@@ -53,7 +53,7 @@ pub(super) fn definition(unzoomed: &crate::theme::Theme) -> PopupDef {
             chrome: PopupChrome::TitleBar,
             drag_handle: PopupDragHandle::TitleBar,
             resizable: true,
-            min_size: Some(super::defs::graph_popup_min_size()),
+            min_size: Some(graph_popup_min_size()),
             // 시안 바탕이 bg-panel 이다. surface-raised 위에서는 검색 칸의 input-bg·input-border 가 바탕과 같아진다.
             shell: PopupShell::Panel,
             // 검색 입력칸이 글자를 편집한다.
@@ -90,4 +90,8 @@ pub(super) fn definition(unzoomed: &crate::theme::Theme) -> PopupDef {
         debug_payload: None,
         on_close: None,
     }
+}
+
+pub(super) fn graph_popup_min_size() -> super::PopupSize {
+    super::popup_size(egui::vec2(360.0, 280.0))
 }

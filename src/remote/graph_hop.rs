@@ -28,7 +28,8 @@ struct State {
 }
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 fn state() -> MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner())
+    static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    tasty_utils::poison::recover_mutex(STATE.lock(), "attach graph queries", &REPORTED)
 }
 
 pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {

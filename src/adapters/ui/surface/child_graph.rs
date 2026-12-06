@@ -37,6 +37,7 @@ pub struct ChildView {
     reconnect: reconnect::Reconnect,
     direction: DagDirection,
     graph: GraphView,
+    plot: Option<(u32, bool, Instant, tasty_ui_widgets::ChildGraphPlot)>,
     page: Page,
     dag_rows: Vec<tasty_agent::DagSummary>,
     query: Option<crate::runtime::dag_query::DagQuery>,
@@ -51,6 +52,7 @@ impl ChildView {
             full_tree,
             direction: DagDirection::LeftRight,
             graph: GraphView::default(),
+            plot: None,
             filter: String::new(),
             reconnect: Default::default(),
             page: Page::Children,
@@ -105,6 +107,9 @@ impl ChildView {
         can_pick: bool,
         catalog: &catalog::Catalog,
     ) -> Option<u32> {
+        if self.visible_until.is_none() && catalog.stale() {
+            ui.ctx().request_repaint();
+        }
         self.visible_until = Some(Instant::now() + Duration::from_millis(500));
         let th = crate::theme::theme();
         match &mut self.page {
@@ -220,7 +225,25 @@ impl ChildView {
             }));
             return None;
         };
-        let plot = plot::snapshot(catalog.tree(base, self.full_tree), catalog, self.full_tree);
+        let now = Instant::now();
+        if self.plot.as_ref().is_none_or(|(last, full, until, _)| {
+            (*last, *full) != (base, self.full_tree) || now >= *until
+        }) {
+            self.plot = Some((
+                base,
+                self.full_tree,
+                now + Duration::from_millis(500),
+                plot::snapshot(catalog.tree(base, self.full_tree), catalog, self.full_tree),
+            ));
+        }
+        let selected = self.graph.selected.clone();
+        if selected.is_some() {
+            self.poll_dags(engine, &catalog.workspaces);
+        } else {
+            self.query = None;
+        }
+        let plot = &self.plot.as_ref().expect("current graph snapshot").3;
+
         if plot.nodes.len() <= 1
             && plot
                 .nodes
@@ -241,14 +264,8 @@ impl ChildView {
             self.graph.selected = None;
         }
         let selected = self.graph.selected.clone();
-        if selected.is_none() {
-            self.query = None;
-        }
-        if selected.is_some() {
-            self.poll_dags(engine, &catalog.workspaces);
-        }
         let config = dag_graph::view::layout_config(&th, self.direction);
-        let layout = self.graph.layout(Some(&plot), &config);
+        let layout = self.graph.layout(Some(plot), &config);
         let size = egui::vec2(config.node_size.0.value(), config.node_size.1.value());
         let bounds = GraphView::node_bounds(&layout, size);
         let labels = tasty_ui_widgets::GraphChromeLabels {
@@ -270,6 +287,12 @@ impl ChildView {
                         (
                             "surface_id",
                             card.remote_id.or(card.surface).map(|v| v.to_string()),
+                        ),
+                        (
+                            "workspace",
+                            card.surface
+                                .and_then(|sid| catalog.terminals.get(&sid))
+                                .map(|t| t.workspace.clone()),
                         ),
                         ("attach_profile", card.profile.clone()),
                         (
@@ -316,7 +339,7 @@ impl ChildView {
                     ui,
                     &th,
                     &mut self.graph,
-                    &plot,
+                    plot,
                     &tasty_ui_widgets::ChildGraphPainter,
                     &tasty_ui_widgets::GraphCanvasProps {
                         full_width,

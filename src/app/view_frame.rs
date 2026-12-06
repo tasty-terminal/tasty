@@ -19,18 +19,13 @@ impl App {
             && (view
                 .state
                 .popups
-                .is_open(crate::adapters::ui::popup::child_graph::ID)
+                .instances_of(crate::adapters::ui::popup::child_graph::ID)
+                .any(|p| p.is_showing_body())
                 || view
                     .state
                     .child_graph_views
                     .values()
-                    .any(|v| v.visible_until.is_some())
-                || self.engines.read(engine).is_some_and(|r| {
-                    r.live_surface_ids().iter().any(|sid| {
-                        r.find_surface_by_id(*sid)
-                            .is_some_and(|s| s.kind() == "child_graph")
-                    })
-                }))
+                    .any(|v| v.visible_until.is_some()))
         {
             view.state.child_graph_catalog =
                 crate::adapters::ui::surface::child_graph::catalog::Catalog::capture(
