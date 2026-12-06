@@ -37,7 +37,7 @@
 - **파일 핸들러** — `detector "markdown"`(확장자 매핑) + `handler` action `open_surface{surface_kind:"markdown"}`. 마크다운 파일 열기 시 이 surface 로 뜬다.
 - **파일 열기와 대용량 확인 팝업** — 매니페스트에 `file-open`과 `large-file-confirm`을 등록하며 egui-mesh로 그린다. 파일 열기 팝업은 경로 입력, 찾아보기, 열기/취소로 구성한다.
 
-  `file-open`은 `scope = "surface"`다. host가 연결한 대상 surface가 보일 때 그 영역 가운데에 뜬다. 제자리 변환은 그 surface를, 새 탭 열기는 당시 포커스된 surface를 대상으로 삼는다. 다른 workspace나 탭으로 이동하면 숨고 돌아오면 복원된다. event trigger로 열 때는 이벤트가 이 플러그인의 surface를 가리키면 그 surface, 대상이 없으면 창 범위를 사용한다([팝업 범위](../../design/systems/popup.md#plugin-popup-의-스코프)).
+  `file-open`은 `scope = "surface"`다. host가 연결한 대상 surface가 보일 때 그 영역 가운데에 뜬다. 제자리 변환은 그 surface를, 새 탭 열기는 당시 포커스된 surface를 대상으로 삼는다. 다른 workspace나 탭으로 이동하면 숨고 돌아오면 복원된다. [팝업의 범위](../../design/systems/popup.md)
 
   `large-file-confirm`도 `scope = "surface"`다. 대용량 파일을 연 markdown surface 가 `surface_id`를 실은 surface 이벤트를 발행하므로, 확인 팝업은 그 surface 영역 가운데에 뜨고 scrim도 그 surface 만 덮는다. surface 가 팝업 선언 크기(360×150)보다 좁거나 낮으면 surface 안의 보기 버튼으로 접히고, 누르면 창 위로 펼친다([좁은 범위](../../design/systems/popup.md#좁은-범위-접기와-펼침)). host 는 대상이 이 플러그인의 surface 일 때만 연다.
 
@@ -49,14 +49,13 @@
   | 읽음, [열기]를 고른 적 없음 | 기준을 넘게 커지면 묻는다. 답을 받을 때까지 이전 내용을 그대로 보이고, 취소하면 그때 비워 대기 상태가 되며, [열기]면 새 내용을 읽는다 | 같다 |
   | [열기]를 고른 문서 | 크기와 관계없이 읽는다 | 같다 |
 
-  event bus가 없어 확인을 띄울 수 없으면 생성 때처럼 경고를 남기고 읽는다.
+  플러그인에 host handle이 없어 확인을 띄울 수 없으면 생성 때처럼 경고를 남기고 읽는다.
 
   `markdown.reload` 응답은 `{ok, surface_id, deferred}`다. `deferred`는 로컬 문서가 파일을 읽지 않고 사용자의 대용량 확인을 기다리거나 취소 상태로 남았을 때 `true`, 다시 읽었으면 `false`다. mirror 문서의 응답에는 싣지 않는다.
 
   | 열기 경로 | 동작 |
   |---|---|
   | `convert_input_popup = "file-open"` | host가 convert 팝업, `open_markdown`·`convert_to_markdown` 단축키, context menu에서 `open_popup_instance`로 연다. |
-  | `com.tasty.markdown.file_open` | event trigger로 연다. |
 
   **찾아보기**는 `file_picker.trigger {filters,owner_popup_instance?,start_dir?,origin_surface_id?} → {request_id}`로 host의 파일 피커를 연다. 선택 결과는 `file_picker.result` 이벤트로 비동기 도착한다. host는 고른 경로로 파일을 열거나 클립보드에 쓰지 않는다. markdown이 받은 경로를 경로 입력칸에 채우고, 열기는 사용자가 팝업에서 확정할 때 한다. 주소창 폴더 버튼은 같은 피커를 팝업 없이 열고 고른 파일로 지금 surface 를 바로 바꾼다(아래 주소창 절).
 

@@ -4,28 +4,28 @@ View 내부 가상 창은 모두 **`PopupManager` + `PopupDef` 시스템**으로
 
 > **0단계 — gallery-first**: 새 팝업은 본체에 넣기 **전에** 갤러리에 먼저 만든다(디자인 수령 → 갤러리 specimen → 본체). 아래 3단계는 그 "본체 반영" 단계다. 절차·근거는 [gallery-first](gallery-first.md) · [테마 시스템 (운영 상세)](../design/systems/theme.md).
 
-## 두 팝업 시스템 — host `PopupDef` vs plugin `[[contributes.popup]]`
+## 두 팝업 시스템 — host `PopupDef` vs plugin `popup.declare`
 
 tasty 에는 팝업을 만드는 경로가 **둘** 있다. 아래 문서 나머지(3단계·필드표 등)는 **host `PopupDef`** 경로 전용이다.
 
-| | **host `PopupDef`** | **plugin `[[contributes.popup]]`** |
+| | **host `PopupDef`** | **plugin `popup.declare`** |
 |---|---|---|
-| 정의 위치 | `src/adapters/ui/popup/defs.rs::all_defs()` 정적 목록(`OnceLock`) | plugin 매니페스트 `tasty-plugin.toml` |
+| 정의 위치 | `src/adapters/ui/popup/defs.rs::all_defs()` 정적 목록(`OnceLock`) | 플러그인 시작 시 `HostHandle::declare_popup` |
 | 콘텐츠 렌더 | host 프로세스 egui (`draw_fn`) | **plugin 프로세스** egui → egui-mesh 로 tessellate, host 가 합성 ([egui-mesh 렌더 채널](egui-mesh-channel.md)) |
 | 셸(scrim·border·이동·리사이즈·outside-click·Esc) | `PopupManager` | **host `PopupManager`** (동일 — 셸은 언제나 host 소유) |
-| 여는 주체 | host — `UiIntent::OpenPopup(OpenRequest)` | host 가 `PluginManager::open_popup_instance(plugin_id, popup_id, context)` 로 인스턴스화. 트리거는 (a) 매니페스트 `trigger = { kind = "event", event_key }` 를 host 이벤트로 실행, 또는 (b) surface-kind capability(`convert_input_popup`) 로 host 가 직접 open ([파일 핸들러 (File handler)](../features/file-handler/index.md)) |
+| 여는 주체 | host — `UiIntent::OpenPopup(OpenRequest)` | 플러그인의 `popup.show`, 명령·도구의 `open_popup`, surface kind의 `convert_input_popup` |
 | 상태·입력 버퍼 | host `MainViewState.dialogs` | **plugin 프로세스** 내 인스턴스 상태(`instance_id` 키) |
-| 스코프(가시성·경계) | 등록 때 `Window` + 여는 쪽이 `OpenRequest`의 범위로 정한다 | 매니페스트 `scope`(`window` 기본 / `surface`) + 여는 host 진입점이 대상 surface 바인딩 — 판정 함수는 host 와 같다([design/systems/popup.md](../design/systems/popup.md) §plugin popup 의 스코프) |
+| 스코프(가시성·경계) | 등록 때 `Window` + 여는 쪽이 `OpenRequest`의 범위로 정한다 | 실행 중 선언의 `scope_kind` + 여는 host 진입점이 대상 surface 바인딩 — 판정 함수는 host 와 같다([design/systems/popup.md](../design/systems/popup.md) §plugin popup 의 스코프) |
 
 **선택 기준 — 콘텐츠의 소유자가 누구인가:**
 
 - **host `PopupDef`**: 콘텐츠가 host 데이터/위젯(설정, 파일 핸들러 picker, convert 목록, 이름변경 등)이고 host 가 렌더에 필요한 모든 상태를 가진 경우. host 가 kind 이름을 몰라야 하는 정보(특정 plugin 의 도메인 데이터)는 담지 않는다.
-- **plugin `[[contributes.popup]]`**: 콘텐츠가 **특정 plugin 의 도메인**(그 plugin 만 아는 데이터·검증·동작)인 경우. host 는 그 내용을 몰라야 한다 — host 는 plugin 이름/도메인으로 조건분기하지 않는다. 셸만 host 가 그려 준다.
+- **plugin `popup.declare`**: 콘텐츠가 **특정 plugin 의 도메인**(그 plugin 만 아는 데이터·검증·동작)인 경우. host 는 그 내용을 몰라야 한다 — host 는 plugin 이름/도메인으로 조건분기하지 않는다. 셸만 host 가 그려 준다.
 
 **현재 plugin 팝업 예 (markdown, egui-mesh):**
 
-- `large-file-confirm` — 대용량 파일 열기 확인. 크기 감지·확인 로직이 plugin in-process 소유(host 는 파일 크기를 stat 하지 않는다). plugin 이 `com.tasty.markdown.large_file_confirm` 이벤트를 발행하면 열린다.
-- `file-open` — markdown 파일 경로 입력 폼(경로 필드 + 찾아보기 + 열기/취소). `scope = "surface"` 라 대상 surface 가 보일 때만 그 영역 안에 뜬다. host 가 surface-kind capability `convert_input_popup="file-open"` 를 보고 convert/open 진입점에서 직접 열거나 event trigger 로도 열린다. 찾아보기는 host 소유 file_picker popup(`file_picker.trigger`, [내부 팝업 시스템](../design/systems/popup.md))으로 위임하고 팝업을 띄운 surface 의 폴더에서 출발시킨다, 열기 확정 시 context 의 `surface_id` 유무로 제자리 변환(`markdown.navigate`)/새 탭(`file_handler.dispatch`) 분기. 새 탭 쪽은 `owner_popup_instance` 에 자기 popup 을 실어 사용자 조작임을 알린다 — 빠지면 host 가 제스처 미증명 plugin 요청(PluginUnverified)으로 받아 새 탭을 선택하지 않고, 매칭 핸들러가 없을 때만 fallback picker 를 연다([파일 핸들러 (File handler)](../features/file-handler/index.md)). 상세: [markdown surface](../surfaces/markdown/index.md).
+- `large-file-confirm` — 대용량 파일 열기 확인. 크기 감지·확인 로직이 plugin in-process 소유(host 는 파일 크기를 stat 하지 않는다). 플러그인이 대상 surface를 지정해 `popup.show`를 호출한다.
+- `file-open` — markdown 파일 경로 입력 폼(경로 필드 + 찾아보기 + 열기/취소). `scope = "surface"` 라 대상 surface 가 보일 때만 그 영역 안에 뜬다. host 가 surface-kind capability `convert_input_popup="file-open"` 를 보고 convert/open 진입점에서 연다. 찾아보기는 host 소유 file_picker popup(`file_picker.trigger`, [내부 팝업 시스템](../design/systems/popup.md))으로 위임하고 팝업을 띄운 surface 의 폴더에서 출발시킨다, 열기 확정 시 context 의 `surface_id` 유무로 제자리 변환(`markdown.navigate`)/새 탭(`file_handler.dispatch`) 분기. 새 탭 쪽은 `owner_popup_instance` 에 자기 popup 을 실어 사용자 조작임을 알린다 — 빠지면 host 가 제스처 미증명 plugin 요청(PluginUnverified)으로 받아 새 탭을 선택하지 않고, 매칭 핸들러가 없을 때만 fallback picker 를 연다([파일 핸들러 (File handler)](../features/file-handler/index.md)). 상세: [markdown surface](../surfaces/markdown/index.md).
 
 plugin 팝업 제작 절차는 [plugin-development](plugin-development.md) · [egui-mesh-channel](egui-mesh-channel.md) 참조. 갤러리 specimen 은 host-side 미러로 유지한다(gallery-completeness — plugin egui-mesh 를 갤러리가 직접 렌더하지 않으므로 폼/토큰/구조만 정합).
 

@@ -72,11 +72,11 @@ fn a_host_prerelease_counts_as_its_release_numbers() {
     );
 }
 
-/// 이 판이 모르는 계약(선언 없는 popup 참조, 모르는 entry type, 다른 api_version)을 쓰는
+/// 이 판이 모르는 계약(빈 popup id, 모르는 entry type, 다른 api_version)을 쓰는
 /// 매니페스트도 선언 검사보다 먼저 "더 새 Tasty가 필요하다"로 거절된다.
 #[test]
 fn a_newer_requirement_is_reported_before_contracts_this_tasty_does_not_know() {
-    let unknown_popup = r#"
+    let empty_popup = r#"
         manifest_version = 1
         id = "com.example.x"
         name = "X"
@@ -91,11 +91,7 @@ fn a_newer_requirement_is_reported_before_contracts_this_tasty_does_not_know() {
         title_i18n_key = "x.foo"
         [contributes.commands.action]
         kind = "open_popup"
-        popup_id = "com.example.x/ghost"
-        [[contributes.popup]]
-        id = "main"
-        [contributes.popup.trigger]
-        kind = "ipc"
+        popup_id = ""
     "#;
     let unknown_entry = r#"
         manifest_version = 1
@@ -120,7 +116,7 @@ fn a_newer_requirement_is_reported_before_contracts_this_tasty_does_not_know() {
         command = "x"
     "#;
     for (name, src) in [
-        ("unknown popup", unknown_popup),
+        ("empty popup id", empty_popup),
         ("unknown entry", unknown_entry),
         ("api 2", newer_api),
     ] {

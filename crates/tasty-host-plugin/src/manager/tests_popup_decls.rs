@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use tasty_plugin_protocol::popup_decl::{PopupDecl, PopupOutsideClick, PopupScopeKind};
+use tasty_plugin_protocol::popup_decl::{PopupDecl, PopupScopeKind};
 use tasty_plugin_protocol::popup_spec::PopupDeclSpec;
 use tasty_terminal::waker_factory::NoopWakerFactory;
 
@@ -118,7 +118,7 @@ fn the_layout_of_a_run_time_declaration_reaches_the_instance() {
 }
 
 #[test]
-fn a_run_time_declaration_wins_over_the_manifest_one() {
+fn only_the_running_plugin_can_register_its_popup() {
     let (mut mgr, _tap) = manager_with(
         r#"
 [[contributes.popup]]
@@ -128,9 +128,12 @@ size_hint = { width = 480, height = 360 }
 "#,
         tasty_plugin_manifest::HOST_API_VERSION,
     );
-    let from_manifest = mgr.popup_decl(PLUGIN, "viewer").expect("manifest decl");
-    assert_eq!(from_manifest.scope_kind, PopupScopeKind::Window);
-    assert_eq!(from_manifest.outside_click, PopupOutsideClick::Close);
+    assert!(mgr.popup_decl(PLUGIN, "viewer").is_none());
+    assert!(mgr.declared_popup_keys().is_empty());
+    assert!(
+        mgr.open_popup_instance(PLUGIN, "viewer", json!({}))
+            .is_none()
+    );
     assert!(mgr.plugin_surface_popup_ids().is_empty());
 
     mgr.declare_popup(PLUGIN, "viewer", surface_decl())

@@ -1,8 +1,4 @@
-//! surface 이벤트로 여는 플러그인 이벤트 팝업을 연다. surface 범위는 대상 surface 의 소유를 확인한 뒤
-//! 그 surface 에 연다. 플러그인이 자기 surface 가 아닌 곳에 팝업을 띄우지 못하게 하는 경계다
-//! (docs/design/systems/popup.md). 창 범위는 그 surface 가 있는 창에만 연다.
-
-use tasty_host_plugin::manager::PendingSurfacePopup;
+//! 실행 중인 플러그인의 팝업을 대상 창에 장착하고 surface 소유를 확인한다.
 
 use crate::app::App;
 use crate::plugin::PluginManager;
@@ -10,58 +6,13 @@ use crate::runtime::engine_access::EngineRef;
 use crate::state::MainViewState;
 
 impl App {
-    pub(crate) fn dispatch_pending_surface_popups(&mut self) {
-        let Some(pending) = self
-            .plugin_manager
-            .as_mut()
-            .map(|m| m.take_pending_surface_popups())
-        else {
-            return;
-        };
-        for req in pending {
-            if req.scope == tasty_plugin_manifest::PopupScopeDecl::Window {
-                self.open_event_window_popup(req);
-                continue;
-            }
-            let sites = surface_sites(self.engines().windows(), req.surface_id);
-            let wid = match authorize(&req, &sites) {
-                Ok(wid) => wid,
-                Err(reason) => {
-                    tracing::warn!(
-                        "popup '{}/{}' refused: {reason}",
-                        req.plugin_id,
-                        req.popup_id
-                    );
-                    continue;
-                }
-            };
-            let Some(mgr) = self.plugin_manager.as_mut() else {
-                return;
-            };
-            if let Some(instance_id) =
-                mgr.open_popup_instance(&req.plugin_id, &req.popup_id, req.context)
-            {
-                self.place_plugin_opened_popup(
-                    wid,
-                    &req.plugin_id,
-                    instance_id,
-                    Some(req.surface_id),
-                    Some(req.surface_id),
-                );
-            }
-        }
-    }
-
-    /// plugin 이 스스로 연 팝업(surface 이벤트·`popup.show`)을 `wid` 창에 장착하고 포커스를 정한다
-    /// ([`place_opened_popup`]). `target_id`는 surface 범위 결속 대상이고, `event_surface`는 surface 이벤트를 낸
-    /// surface 다(`popup.show` 면 없다).
+    /// `popup.show`로 연 인스턴스를 대상 창에 장착한다.
     pub(super) fn place_plugin_opened_popup(
         &mut self,
         wid: winit::window::WindowId,
         plugin_id: &str,
         instance_id: u64,
         target_id: Option<u32>,
-        event_surface: Option<u32>,
     ) {
         let (Some(main), Some(engine), Some(mgr)) = (
             self.view
@@ -81,36 +32,7 @@ impl App {
                 plugin_id,
                 instance_id,
                 target_id,
-                event_surface,
             },
-        );
-    }
-
-    /// 창 범위 이벤트 팝업을 대상 surface 가 있는 창에 연다. 그 surface 가 창에 없으면 열지 않는다.
-    /// 창 범위는 surface 를 지목하지 않으므로 소유·발행자를 대조하지 않는다.
-    fn open_event_window_popup(&mut self, req: PendingSurfacePopup) {
-        let Some(wid) = self.find_main_with_surface(req.surface_id) else {
-            tracing::warn!(
-                "popup '{}/{}' not opened: surface {} is not in a window",
-                req.plugin_id,
-                req.popup_id,
-                req.surface_id
-            );
-            return;
-        };
-        let Some(mgr) = self.plugin_manager.as_mut() else {
-            return;
-        };
-        let Some(instance_id) = mgr.open_popup_instance(&req.plugin_id, &req.popup_id, req.context)
-        else {
-            return;
-        };
-        self.place_plugin_opened_popup(
-            wid,
-            &req.plugin_id,
-            instance_id,
-            None,
-            Some(req.surface_id),
         );
     }
 }
@@ -155,7 +77,6 @@ pub(crate) struct OpenedPopup<'a> {
     pub(crate) plugin_id: &'a str,
     pub(crate) instance_id: u64,
     pub(crate) target_id: Option<u32>,
-    pub(crate) event_surface: Option<u32>,
 }
 
 /// 방금 연 인스턴스를 이 창에 장착하고(`popup_scope::mount_opened_popup`) 이 창의 포커스 노드로 할지 정한다
@@ -200,43 +121,31 @@ pub(crate) fn place_opened_popup(
     let owner = focused.and_then(|sid| plugin_surface_owner_in(engine, sid));
     let opener = crate::plugin_bridge::popup_scope::PopupOpener::Plugin {
         plugin_id: opened.plugin_id,
-        event_surface: opened.event_surface,
-        focused_surface: focused,
         focused_surface_owner: owner.as_deref(),
     };
     crate::plugin_bridge::popup_scope::focus_opened_popup(state, mgr, opened.instance_id, opener);
 }
 
-/// 팝업을 열 창을 고른다. 대상은 팝업 소유 플러그인의 surface 여야 하고, 플러그인이 발행한 이벤트라면
-/// 발행자도 팝업 소유 플러그인이어야 한다. 호스트 발행 이벤트는 발행자 검사를 생략한다. 같은 id 의 surface 가
-/// 여러 창에 있으면 팝업 소유 플러그인의 surface 가 있는 창이다. 다른 창의 같은 id(다른 plugin 의 surface·터미널)
-/// 로는 열지 않는다.
+/// 요청한 플러그인이 소유한 surface가 있는 창을 고른다.
 pub(crate) fn authorize<W: Copy>(
-    req: &PendingSurfacePopup,
+    plugin_id: &str,
+    surface_id: u32,
     sites: &[SurfaceSite<W>],
 ) -> Result<W, String> {
-    if let Some(publisher) = req.publisher.as_deref()
-        && publisher != req.plugin_id
-    {
-        return Err(format!(
-            "event from plugin '{publisher}' cannot place another plugin's popup on surface {}",
-            req.surface_id
-        ));
-    }
     if let Some(site) = sites
         .iter()
-        .find(|site| site.owner.as_deref() == Some(req.plugin_id.as_str()))
+        .find(|site| site.owner.as_deref() == Some(plugin_id))
     {
         return Ok(site.window);
     }
     match sites.iter().find_map(|site| site.owner.as_deref()) {
         Some(owner) => Err(format!(
             "surface {} belongs to plugin '{owner}'",
-            req.surface_id
+            surface_id
         )),
         None => Err(format!(
             "surface {} is not a live plugin surface",
-            req.surface_id
+            surface_id
         )),
     }
 }
@@ -244,17 +153,6 @@ pub(crate) fn authorize<W: Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn req(publisher: Option<&str>) -> PendingSurfacePopup {
-        PendingSurfacePopup {
-            plugin_id: "com.tasty.markdown".to_string(),
-            popup_id: "large-file-confirm".to_string(),
-            scope: tasty_plugin_manifest::PopupScopeDecl::Surface,
-            context: serde_json::Value::Null,
-            publisher: publisher.map(str::to_string),
-            surface_id: 7,
-        }
-    }
 
     fn site(window: u8, owner: Option<&str>) -> SurfaceSite<u8> {
         SurfaceSite {
@@ -264,38 +162,24 @@ mod tests {
     }
 
     #[test]
-    fn own_surface_from_own_event_is_allowed() {
+    fn the_requesting_plugins_surface_is_allowed() {
         let sites = [site(1, Some("com.tasty.markdown"))];
-        assert_eq!(authorize(&req(Some("com.tasty.markdown")), &sites), Ok(1));
-        assert_eq!(authorize(&req(None), &sites), Ok(1));
+        assert_eq!(authorize("com.tasty.markdown", 7, &sites), Ok(1));
     }
 
     #[test]
     fn another_plugins_surface_is_refused() {
-        let err = authorize(
-            &req(Some("com.tasty.markdown")),
-            &[site(1, Some("com.tasty.html"))],
-        )
-        .expect_err("foreign surface");
+        let err = authorize("com.tasty.markdown", 7, &[site(1, Some("com.tasty.html"))])
+            .expect_err("foreign surface");
         assert!(err.contains("belongs to plugin 'com.tasty.html'"), "{err}");
     }
 
     #[test]
     fn a_host_surface_or_a_missing_one_is_refused() {
         for sites in [vec![site(1, None)], vec![]] {
-            let err = authorize(&req(Some("com.tasty.markdown")), &sites).expect_err("no owner");
+            let err = authorize("com.tasty.markdown", 7, &sites).expect_err("no owner");
             assert!(err.contains("not a live plugin surface"), "{err}");
         }
-    }
-
-    #[test]
-    fn another_plugins_event_cannot_place_the_popup() {
-        let err = authorize(
-            &req(Some("com.tasty.html")),
-            &[site(1, Some("com.tasty.markdown"))],
-        )
-        .expect_err("foreign publisher");
-        assert!(err.contains("event from plugin 'com.tasty.html'"), "{err}");
     }
 
     /// 같은 id 가 다른 창의 터미널·다른 plugin surface 에도 있으면, 앞에 오는 창과 무관하게 팝업 소유 plugin 의
@@ -304,19 +188,18 @@ mod tests {
     fn the_window_holding_the_popup_owners_surface_is_chosen_among_same_ids() {
         for others in [None, Some("com.tasty.html")] {
             let sites = [site(1, others), site(2, Some("com.tasty.markdown"))];
-            assert_eq!(authorize(&req(None), &sites), Ok(2), "{others:?}");
+            assert_eq!(
+                authorize("com.tasty.markdown", 7, &sites),
+                Ok(2),
+                "{others:?}"
+            );
             let reversed = [site(2, Some("com.tasty.markdown")), site(1, others)];
-            assert_eq!(authorize(&req(None), &reversed), Ok(2), "{others:?}");
+            assert_eq!(
+                authorize("com.tasty.markdown", 7, &reversed),
+                Ok(2),
+                "{others:?}"
+            );
         }
-        let err = authorize(
-            &req(Some("com.tasty.html")),
-            &[
-                site(1, Some("com.tasty.html")),
-                site(2, Some("com.tasty.markdown")),
-            ],
-        )
-        .expect_err("a foreign event stays refused");
-        assert!(err.contains("event from plugin 'com.tasty.html'"), "{err}");
     }
 }
 

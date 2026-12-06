@@ -23,7 +23,7 @@ Popup 은 View 내부에 존재하는 가상 창이다 — 터미널과 공존�
 - **`PopupState`** — 인스턴스 하나의 상태(선언 id, 인스턴스 id `PopupInstanceId`, 소속 목록에서 읽는 표시 범위, 인스턴스 데이터 `payload`, title, pos, size, open, focused, dragging/resizing, size_user_overridden).
 - **범용 render 루프** — `src/adapters/ui/popup/frame.rs::draw_popup_layer`(등록된 모든 `PopupDef` 순회 + close 경로별 `on_close` 훅 drain). toast/banner/tutorial 오버레이 체인은 개념이 다르므로(docs/design/systems/popup.md) `src/adapters/ui/overlay.rs` 로 분리돼 있다. 진입점 `src/adapters/ui.rs::draw_popups` 가 둘을 z-order 순서로 호출한다.
 
-등록된 팝업은 `all_defs()` 가 단일 출처다(예: `notifications`, `convert_surface`, `rename`, `search_bar`, `tools_menu` …). 새 팝업 = 테이블 항목 1개 + draw 함수 하나. 단, plugin 이 소유하는 팝업(예: markdown 파일열기·large-file 확인)은 host `PopupDef` 가 아니라 plugin 매니페스트 `[[contributes.popup]]` 또는 실행 중 `popup.declare`(egui-mesh) 로 등록된다.
+등록된 팝업은 `all_defs()` 가 단일 출처다(예: `notifications`, `convert_surface`, `rename`, `search_bar`, `tools_menu` …). 새 팝업 = 테이블 항목 1개 + draw 함수 하나. 단, plugin 이 소유하는 팝업(예: markdown 파일열기·large-file 확인)은 플러그인 시작 시 `popup.declare`(egui-mesh) 로 등록된다.
 
 ## 인스턴스
 
@@ -264,8 +264,8 @@ scrim 은 어둡게 칠하는 그림이다. 입력은 위 덮음 판정이 정�
 
 plugin 은 매니페스트 없이 실행 중에 팝업을 선언하고 연다.
 
-- `popup.declare { popup_id, decl }` 는 선언을 등록하거나 바꾼다. `decl` 은 부분 선언(`PopupDeclSpec`)이다. `scope_kind`·`size` 만 필수이고, 준 필드만 host 의 plugin 기본 선언(`PopupDecl::plugin`: 제목줄·끌기 손잡이 없음, 나머지는 `PopupDecl::new` 기본값) 위에 덮는다. 셸 모양(`shell`·`shadow`·`content_margin`·`chrome`·`drag_handle`)과 `scope_target` 은 plugin 이 정하지 않으며 모르는 필드는 무시한다. id·크기·기준 검사는 매니페스트 선언과 같은 함수(`validate_popup_decl`)로 하고, `at_point` 기준은 거절한다. 매니페스트 `api_version` 이 host 와 다르면 거절한다.
-- 같은 id 의 실행 중 선언이 매니페스트 선언보다 먼저다. 이미 열린 인스턴스는 연 때의 선언을 유지한다. 선언은 plugin 프로세스가 끝나면 지워지고, 새 프로세스가 시작할 때 다시 선언한다.
+- `popup.declare { popup_id, decl }` 는 선언을 등록하거나 바꾼다. `decl` 은 부분 선언(`PopupDeclSpec`)이다. `scope_kind`·`size` 만 필수이고, 준 필드만 host 의 plugin 기본 선언(`PopupDecl::plugin`: 제목줄·끌기 손잡이 없음, 나머지는 `PopupDecl::new` 기본값) 위에 덮는다. 셸 모양(`shell`·`shadow`·`content_margin`·`chrome`·`drag_handle`)과 `scope_target` 은 plugin 이 정하지 않으며 모르는 필드는 무시한다. id·크기·기준 검사는 `validate_popup_decl`로 하고, `at_point` 기준은 거절한다. 매니페스트 `api_version` 이 host 와 다르면 거절한다.
+- 같은 id로 다시 등록하면 다음에 열 때 새 선언을 쓴다. 이미 열린 인스턴스는 연 때의 선언을 유지한다. 선언은 plugin 프로세스가 끝나면 지워지고, 새 프로세스가 시작할 때 다시 선언한다.
 - `popup.show { popup_id, target, context? }` 는 인스턴스를 열고 `{ instance_id }` 로 답한다. `target` 은 필수다. host 가 대신 고르는 기본 대상은 없다. 종류는 선언의 `scope_kind` 와 같아야 하고 창 범위로 낮추지 않는다.
 
 | `target` | 대상 |
@@ -295,7 +295,7 @@ plugin 은 매니페스트 없이 실행 중에 팝업을 선언하고 연다.
 
 ### plugin popup 의 스코프
 
-매니페스트의 `scope`는 `window`(기본) 또는 `surface`다. 열기 진입점이 대상 View와 범위를 정한다. `popup.open` 송신이 큐에 들어가면 host는 그 자리에서 대상 노드의 목록에 plugin 팝업을 넣는다. 소유 View만 그리기·입력·덮음 판정에 그 인스턴스를 쓴다. 매니저는 프로토콜의 인스턴스 id와 선언 조회에 필요한 키를 보관한다. 같은 선언의 중복 열기는 처음 연 인스턴스를 돌려주며, 창을 보관했다 복원하면 그 View의 팝업 트리도 함께 돌아온다.
+명령과 메뉴에서 열 수 있는 실행 중 선언의 범위는 `window` 또는 `surface`다. 열기 진입점이 대상 View와 범위를 정한다. `popup.open` 송신이 큐에 들어가면 host는 그 자리에서 대상 노드의 목록에 plugin 팝업을 넣는다. 소유 View만 그리기·입력·덮음 판정에 그 인스턴스를 쓴다. 매니저는 프로토콜의 인스턴스 id와 선언 조회에 필요한 키를 보관한다. 같은 선언의 중복 열기는 처음 연 인스턴스를 돌려주며, 창을 보관했다 복원하면 그 View의 팝업 트리도 함께 돌아온다.
 
 창을 폐기하면 그 창에 열린 plugin 팝업을 반환 전에 닫는다. 저널은 한 번의 poll에서 실제로 게시한 배치를 순서대로 반영하고, mirror의 설치·출력 반영·제거는 해당 호출이 끝날 때 소유 View의 트리를 갱신한다. 이때 최종 구조에 남은 같은 도메인 대상은 팝업을 유지한다. 사라진 대상의 plugin 팝업만 정리하며 관련 없는 닫기·배너·포커스 요청은 그 큐에 남긴다.
 
@@ -304,26 +304,16 @@ plugin 은 매니페스트 없이 실행 중에 팝업을 선언하고 연다.
 - 부모와 함께 범위가 사라진 host 파일 피커는 다음 프레임의 범위 판정에서 `TargetGone`으로 닫힌다. 범위가 살아 있는 피커에는 부모 닫기를 적용한다.
 가시성·경계는 위 표와 같은 판정 함수로 같은 frame 의 `LayoutContext` 에서 정한다.
 
-이벤트 trigger popup 의 대상은 host 가 확인한다. 매니저는 surface 트리를 모르므로 `surface`
-선언 + 대상이 있는 이벤트 popup 을 대기열에 두고, 앱이 같은 frame 에 꺼내 대상 surface
-(webview 또는 egui-mesh plugin surface)의 소유 plugin 을 대조한다. 발행자 대조는 매니저가
-대상 유무와 관계없이 먼저 한다 — 다른 plugin 이 발행한 이벤트로는 `surface` 선언 popup 을
-창 범위로도 열지 않는다. 이 발행자 검사는 `surface` 선언 popup 에만 적용한다. `window` 선언
-popup 은 다른 plugin 이 발행한 이벤트로도 지금처럼 열린다 — 소유를 확인할 대상이 없고, 신뢰
-경계는 surface 를 지목하는 popup 에 둔다. 거절하면 popup 을 열지 않고 경고 로그만 남긴다. 발행 자체는 성공한다. `window` 로 낮춰 열지 않는다 — 지목한 대상이 조용히
-무시되고 창 scrim 이 다른 surface 를 덮기 때문이다.
-
 | 진입점 | 바인딩되는 대상 |
 |--------|----------------|
 | 변환 입력 popup(`convert_input_popup`) | 제자리 변환이면 그 surface, 새 탭이면 여는 시점의 focus surface. attach 생성 대기 초안이 선택돼 있으면 그 초안이 생성한 surface. 창 범위는 입력이 일어난 창 |
 | 도구 메뉴·명령 팔레트·명령 단축키 popup | 입력 시점의 focus surface. attach 생성 대기 초안이 선택돼 있으면 그 초안이 생성한 surface. 창 범위는 입력이 일어난 창(초안에 걸어 둔 명령도 그 초안의 창). 팔레트·단축키로 여는 내장 이름 바꾸기·프리셋 적용·dag 목록 popup 도 입력 시점의 탭·pane·workspace 에 결속한다 |
-| 이벤트 trigger popup | `surface` 범위 이벤트(`EventScope::Surface`)의 payload `surface_id`. surface 선언은 대상이 그 popup 을 선언한 plugin 의 surface 가 아니거나, 다른 plugin 이 발행한 이벤트면 열지 않는다. window 선언은 그 surface 가 있는 창이다 |
 | `popup.show` | 요청의 `target`(위 "plugin popup 의 실행 중 선언과 열기") |
 | `debug.popup.open` | surface 선언은 요청의 `surface_id`. window 선언은 요청의 `window_id`(창이 하나면 생략 가능) |
 
 `surface` 선언 popup 에 대상이 없으면 `window` 로 바꾸지 않고 열지 않는다. 변환 입력 popup·도구 메뉴·명령
 팔레트·명령 단축키는 생성 대기 초안도 대상으로 삼으므로, 대상 surface 도 초안도 없을 때만 열지 않고 경고
-로그를 남긴다. 대상 없는 이벤트도 열지 않고 경고 로그만 남긴다(이벤트는 응답이 없다). `debug.popup.open` 은 `surface_id` 가 없거나 없는 surface 를 가리키면 `-32602` 로 거절한다.
+로그를 남긴다. `debug.popup.open` 은 `surface_id` 가 없거나 없는 surface 를 가리키면 `-32602` 로 거절한다.
 `window` 선언 popup 은 대상 surface 가 없어도 입력이 일어난 창에 열린다. 창을 정할 수 없는 진입점은
 모든 창에 띄우지 않고 열지 않는다. 대상 surface 가 없는 이벤트는 경고 로그만 남기고, 창이 여럿인데
 `window_id` 가 없는 `debug.popup.open` 은 `-32000` 으로 거절한다. 변환 입력 popup·도구 메뉴·명령

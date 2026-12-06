@@ -9,89 +9,12 @@ use crate::process::RequestSendError;
 use crate::protocol;
 use tasty_plugin_manifest::EventHookDecl;
 
-use super::{PendingRequest, PendingRequestKind, PendingSurfacePopup, PluginManager};
-use tasty_plugin_manifest::PopupScopeDecl;
+use super::{PendingRequest, PendingRequestKind, PluginManager};
 
 impl PluginManager {
     pub fn publish_host_event(&mut self, envelope: tasty_plugin_protocol::EventEnvelope) {
-        let event_key = envelope.key.clone();
-        let payload = envelope.payload.clone();
-        let scope = envelope.meta.scope;
         let dispatches = self.event_bus.publish_from_host(envelope);
         self.send_event_dispatches(dispatches);
-        self.fire_popup_triggers(&event_key, &payload, None, scope);
-    }
-
-    /// 실행 중인 plugin이 이벤트 trigger로 선언한 popup을 열고 payload를 context로 전달한다.
-    /// surface 이벤트 대상이 있으면 바로 열지 않고 호스트에 넘긴다. 호스트는 surface 범위면
-    /// 소유를 확인해 그 surface에, 창 범위면 그 surface가 있는 창에 연다. 대상이 없으면 열지 않는다.
-    /// `publisher`는 발행한 플러그인, 호스트 발행이면 None이다.
-    pub(super) fn fire_popup_triggers(
-        &mut self,
-        event_key: &str,
-        payload: &serde_json::Value,
-        publisher: Option<&str>,
-        scope: tasty_plugin_protocol::EventScope,
-    ) {
-        let target = surface_event_target(scope, payload);
-        let matches: Vec<(String, String, PopupScopeDecl)> = self
-            .packages
-            .iter()
-            .filter(|pkg| self.processes.contains_key(&pkg.manifest.id))
-            .flat_map(|pkg| {
-                let plugin_id = pkg.manifest.id.clone();
-                pkg.manifest.contributes.popup.iter().filter_map(move |p| {
-                    if let tasty_plugin_manifest::PopupTrigger::Event { event_key: ek } = &p.trigger
-                        && ek == event_key
-                    {
-                        return Some((plugin_id.clone(), p.id.clone(), p.scope));
-                    }
-                    None
-                })
-            })
-            .collect();
-        for (plugin_id, popup_id, decl) in matches {
-            // surface 팝업은 그 플러그인이 발행한 이벤트로만 연다. 발행 선언은 플러그인 ID 에
-            // 묶이지 않기 때문이다.
-            if decl == PopupScopeDecl::Surface
-                && let Some(publisher) = publisher
-                && publisher != plugin_id
-            {
-                tracing::warn!(
-                    "popup '{plugin_id}/{popup_id}' refused: event from plugin '{publisher}' \
-                     cannot open another plugin's surface popup"
-                );
-                continue;
-            }
-            match (decl, target) {
-                // 창 범위 팝업도 대상 surface 가 있는 창을 호스트가 찾아 그 창에만 연다.
-                (PopupScopeDecl::Workspace | PopupScopeDecl::Pane | PopupScopeDecl::Tab, _) => {
-                    continue;
-                }
-                (scope, Some(surface_id)) => {
-                    self.pending_surface_popups.push(PendingSurfacePopup {
-                        plugin_id,
-                        popup_id,
-                        scope,
-                        context: payload.clone(),
-                        publisher: publisher.map(str::to_string),
-                        surface_id,
-                    });
-                }
-                // 대상 surface 가 없으면 창 범위로 바꾸지 않고 열지 않는다. 이벤트는 응답이 없어 로그만 남긴다.
-                (PopupScopeDecl::Surface, None) => {
-                    tracing::warn!(
-                        "popup '{plugin_id}/{popup_id}' not opened: event '{event_key}' has no surface target"
-                    );
-                }
-                // 대상 surface 가 없는 이벤트는 창을 가리키지 않는다. 모든 창에 띄우지 않고 열지 않는다.
-                (PopupScopeDecl::Window, None) => {
-                    tracing::warn!(
-                        "popup '{plugin_id}/{popup_id}' not opened: event '{event_key}' has no surface target to pick a window"
-                    );
-                }
-            }
-        }
     }
 
     /// `EventScope`/origin/trace_id를 호스트 기본값으로 채워 envelope을 만든다.
@@ -194,12 +117,9 @@ impl PluginManager {
         envelope: tasty_plugin_protocol::EventEnvelope,
     ) {
         let key_for_log = envelope.key.clone();
-        let payload = envelope.payload.clone();
-        let scope = envelope.meta.scope;
         match self.event_bus.publish_from_plugin(plugin_id, envelope) {
             Ok(dispatches) => {
                 self.send_event_dispatches(dispatches);
-                self.fire_popup_triggers(&key_for_log, &payload, Some(plugin_id), scope);
             }
             Err(e) => {
                 tracing::warn!("plugin '{plugin_id}' publish '{key_for_log}' rejected: {e}");
@@ -520,19 +440,4 @@ pub enum HostEventDelivery {
     Refused,
     /// 받을 plugin 프로세스가 없거나 끊겼거나 이벤트를 직렬화하지 못했다. 다시 보내도 받지 않는다.
     Unreachable,
-}
-
-/// surface 이벤트의 대상. 프로토콜 규약대로 `EventScope::Surface` 이벤트의 payload
-/// `surface_id` 만 읽는다. 그 밖의 범위나 키는 대상이 아니다.
-fn surface_event_target(
-    scope: tasty_plugin_protocol::EventScope,
-    payload: &serde_json::Value,
-) -> Option<u32> {
-    if scope != tasty_plugin_protocol::EventScope::Surface {
-        return None;
-    }
-    payload
-        .get("surface_id")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|n| u32::try_from(n).ok())
 }

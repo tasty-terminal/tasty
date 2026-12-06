@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::types::{
     AutoWaitDecl, BindingMode, CliCommandDecl, CliSubcommandDecl, CommandDecl, CommandScope,
-    HOOK_TIMEOUT_MS_MAX, HOST_API_VERSION, HookMode, MANIFEST_VERSION, Manifest, PopupTrigger,
+    HOOK_TIMEOUT_MS_MAX, HOST_API_VERSION, HookMode, MANIFEST_VERSION, Manifest,
     PresetFieldInputType, SettingsItemDecl, SettingsPageContribute, SurfaceKindDecl, ToolAction,
     ToolContribute,
 };
@@ -297,7 +297,6 @@ impl Manifest {
         self.validate_contributed_cli(&seen_prefixes)?;
         self.validate_contributed_tools()?;
         self.validate_contributed_commands()?;
-        self.validate_contributed_popups()?;
         self.validate_contributed_banners()?;
         self.validate_contributed_windows()?;
         self.validate_contributed_settings_pages()?;
@@ -666,102 +665,6 @@ impl Manifest {
         }
         if let Some(action) = &cmd.action {
             Self::validate_action("contributes.commands", &cmd.id, action, surface_kinds)?;
-        }
-        Ok(())
-    }
-
-    fn validate_contributed_popups(&self) -> anyhow::Result<()> {
-        if !self.contributes.popup.is_empty() {
-            self.validate_popup_defs()?;
-            self.validate_tool_popup_refs()?;
-        }
-        Ok(())
-    }
-
-    fn validate_popup_defs(&self) -> anyhow::Result<()> {
-        let mut seen_popup_ids = HashSet::new();
-        for popup in &self.contributes.popup {
-            // 매니페스트 작성자가 고칠 필드 이름을 알 수 있게 size_hint를 먼저 본다.
-            if let Some(sz) = &popup.size_hint
-                && (sz.width == 0 || sz.height == 0)
-            {
-                anyhow::bail!(
-                    "contributes.popup '{}': size_hint width/height must be > 0",
-                    popup.id
-                );
-            }
-            // 실행 중 선언(popup.declare)과 같은 규칙으로 id·크기·기준을 검사한다.
-            if let Err(e) = crate::popup::validate_popup_decl(&popup.id, &popup.to_decl()) {
-                anyhow::bail!("contributes.popup: {e}");
-            }
-            if !seen_popup_ids.insert(popup.id.clone()) {
-                anyhow::bail!(
-                    "contributes.popup id '{}' declared twice in this manifest",
-                    popup.id
-                );
-            }
-            if let PopupTrigger::Event { event_key } = &popup.trigger
-                && !is_valid_event_key(event_key)
-            {
-                anyhow::bail!(
-                    "contributes.popup '{}': trigger.event_key '{}' must be a concrete event key",
-                    popup.id,
-                    event_key
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_tool_popup_refs(&self) -> anyhow::Result<()> {
-        // [[contributes.tool]]/[[contributes.commands]] action.open_popup이 이 plugin의
-        // popup id를 가리킬 때 해당 id가 실제로 존재해야 한다.
-        let popup_ids: HashSet<&str> = self
-            .contributes
-            .popup
-            .iter()
-            .map(|p| p.id.as_str())
-            .collect();
-        for tool in &self.contributes.tool {
-            Self::validate_popup_ref(
-                "contributes.tool",
-                &tool.id,
-                &tool.action,
-                &self.id,
-                &popup_ids,
-            )?;
-        }
-        for cmd in &self.contributes.commands {
-            if let Some(action) = &cmd.action {
-                Self::validate_popup_ref(
-                    "contributes.commands",
-                    &cmd.id,
-                    action,
-                    &self.id,
-                    &popup_ids,
-                )?;
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_popup_ref(
-        owner_label: &str,
-        id: &str,
-        action: &ToolAction,
-        plugin_id: &str,
-        popup_ids: &HashSet<&str>,
-    ) -> anyhow::Result<()> {
-        if let ToolAction::OpenPopup { popup_id } = action
-            && let Some(local_id) = popup_id.strip_prefix(&format!("{plugin_id}/"))
-            && !popup_ids.contains(local_id)
-        {
-            anyhow::bail!(
-                "{} '{}': action.popup_id '{}' references unknown popup in this plugin",
-                owner_label,
-                id,
-                popup_id
-            );
         }
         Ok(())
     }

@@ -36,7 +36,7 @@ pub use types::{
     EnvValuePrefixDecl, EventEmittedDecl, EventHookDecl, EventStability, ExtendsDecl,
     HOOK_TIMEOUT_MS_MAX, HOST_API_VERSION, HookEventDecl, HookMode, IpcHookDecl, IpcNamespaceDecl,
     MANIFEST_VERSION, Manifest, MenuItemDecl, Permission, PollingDecl, PopupAnchor,
-    PopupContribute, PopupRendering, PopupScopeDecl, PopupSizeHint, PopupTrigger, PresetFieldDecl,
+    PopupContribute, PopupRendering, PopupScopeDecl, PopupSizeHint, PresetFieldDecl,
     PresetFieldInputType, SelectOptionDecl, SettingsCategory, SettingsItemDecl,
     SettingsPageContribute, StripInheritedEnvDecl, SurfaceKindDecl, SurfaceKindRendering,
     ToolAction, ToolContribute, WEBVIEW_COLOR_SCHEMES, WEBVIEW_ZOOM_MAX, WEBVIEW_ZOOM_MIN,

@@ -34,7 +34,6 @@ fn instance(z_seq: u64) -> tasty_host_plugin::PopupInstance {
         popup_id: "file-open".into(),
         contribute: PopupContribute {
             id: "file-open".into(),
-            trigger: tasty_plugin_manifest::PopupTrigger::Ipc,
             // R 안에 들어가는 크기라 창 범위 대체 배치가 일어나지 않는다.
             size_hint: Some(PopupSizeHint {
                 width: 300,

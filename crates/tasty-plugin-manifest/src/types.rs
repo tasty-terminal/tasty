@@ -530,10 +530,6 @@ pub struct Contributes {
     /// 플러그인이 선언하는 별도 창 정의.
     #[serde(default)]
     pub window: Vec<WindowContribute>,
-    /// Plugin이 띄울 수 있는 popup 정의. trigger 종류에 따라 자동으로 열리거나
-    /// 명시적인 IPC 호출로 열린다.
-    #[serde(default)]
-    pub popup: Vec<PopupContribute>,
     /// 플러그인은 배너 내용만 그린다. 배치·쌓기·닫기는 호스트가 맡으며 IPC로 연다.
     #[serde(default)]
     pub banner: Vec<BannerContribute>,
@@ -814,7 +810,6 @@ pub struct WindowSizeHint {
 ///
 /// - `id`: plugin 내 고유 (소문자+숫자+`-`, 글자로 시작, 길이 ≤ 64).
 ///   호스트는 `<plugin_id>/<popup_id>`로 전역 식별.
-/// - `trigger`: 어떤 조건으로 popup을 여는지. `event` 또는 `ipc`.
 /// - `size_hint`: 옵션. 호스트가 LogicalPx 단위로 popup 크기에 적용.
 /// - `anchor`: 옵션. 위치 정책. 기본 `screen-center`. 기준 사각형은 `scope` 의 경계다.
 /// - `scope`: 옵션. popup 의 소속 범위(가시성 + 경계 clamp). 기본 `window`.
@@ -822,7 +817,6 @@ pub struct WindowSizeHint {
 #[derive(Debug, Clone, Deserialize)]
 pub struct PopupContribute {
     pub id: String,
-    pub trigger: PopupTrigger,
     #[serde(default)]
     pub size_hint: Option<PopupSizeHint>,
     #[serde(default = "default_popup_anchor")]
@@ -856,16 +850,6 @@ fn default_dismiss_on_outside_click() -> bool {
 
 fn default_popup_anchor() -> PopupAnchor {
     PopupAnchor::ScreenCenter
-}
-
-/// 팝업을 열 조건.
-/// event는 발생한 이벤트로 열며 해당 키를 구독·발행 선언에 포함해야 한다.
-/// ipc는 popup.open 호출로 연다.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PopupTrigger {
-    Event { event_key: String },
-    Ipc,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]

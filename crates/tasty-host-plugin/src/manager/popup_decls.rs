@@ -1,8 +1,6 @@
-//! plugin 팝업 선언 저장소. 실행 중 선언(`popup.declare`)과 매니페스트 선언을 한 조회로 묶는다.
-//!
-//! 매니페스트 값은 표에 복사하지 않고 조회할 때 바꾼다. 패키지 교체·비활성과 표를 따로 맞추지 않기 위해서다.
+//! 실행 중인 플러그인이 등록한 팝업 선언을 프로세스 수명 동안 보관한다.
 
-use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl, PopupTrigger};
+use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl};
 use tasty_plugin_protocol::popup_decl::{
     PopupAnchor, PopupDecl, PopupOutsideClick, PopupScopeKind,
 };
@@ -41,30 +39,15 @@ impl PluginManager {
         Ok(())
     }
 
-    /// 팝업 선언. 실행 중 선언이 있으면 그것을, 없으면 활성 plugin의 매니페스트 선언을 바꾼 값을 쓴다.
     pub fn popup_decl(&self, plugin_id: &str, popup_id: &str) -> Option<PopupDecl> {
-        if let Some(decl) = self
-            .popup_decls
-            .get(&(plugin_id.to_string(), popup_id.to_string()))
-        {
-            return Some(*decl);
-        }
-        self.manifest_popup(plugin_id, popup_id)
-            .map(PopupContribute::to_decl)
+        self.popup_decls
+            .get(&(plugin_id.to_owned(), popup_id.to_owned()))
+            .copied()
     }
 
-    /// 선언된 팝업의 (plugin id, popup id). 실행 중 선언과 활성 plugin의 매니페스트 선언을 합친다.
     pub fn declared_popup_keys(&self) -> Vec<(String, String)> {
-        let mut keys: Vec<(String, String)> = self
-            .plugin_popup_contributes()
-            .into_iter()
-            .map(|e| (e.plugin_id, e.contribute.id))
-            .collect();
-        for key in self.popup_decls.keys() {
-            if !keys.contains(key) {
-                keys.push(key.clone());
-            }
-        }
+        let mut keys: Vec<_> = self.popup_decls.keys().cloned().collect();
+        keys.sort_unstable();
         keys
     }
 
@@ -72,53 +55,13 @@ impl PluginManager {
         self.popup_decls.retain(|(p, _), _| p != plugin_id);
     }
 
-    fn manifest_popup(&self, plugin_id: &str, popup_id: &str) -> Option<&PopupContribute> {
-        if self.config.is_disabled(plugin_id) {
-            return None;
-        }
-        self.packages
-            .iter()
-            .find(|p| p.manifest.id == plugin_id)?
-            .manifest
-            .contributes
-            .popup
-            .iter()
-            .find(|p| p.id == popup_id)
-    }
-
-    /// 팝업을 열 때 인스턴스에 담을 선언. 실행 중 선언이 매니페스트 선언보다 먼저다.
-    /// egui-mesh 매니페스트 선언은 host와 plugin의 api_version도 같아야 한다.
     pub(super) fn resolve_open_popup_contribute(
         &self,
         plugin_id: &str,
         popup_id: &str,
     ) -> Option<PopupContribute> {
-        if let Some(decl) = self
-            .popup_decls
-            .get(&(plugin_id.to_string(), popup_id.to_string()))
-        {
-            return Some(instance_contribute(popup_id, decl));
-        }
-        let pkg = self.packages.iter().find(|p| p.manifest.id == plugin_id)?;
-        let contribute = pkg
-            .manifest
-            .contributes
-            .popup
-            .iter()
-            .find(|p| p.id == popup_id)
-            .cloned()?;
-        if contribute.rendering == PopupRendering::EguiMesh
-            && pkg.manifest.api_version != tasty_plugin_manifest::HOST_API_VERSION
-        {
-            tracing::warn!(
-                "popup.open: egui-mesh popup '{plugin_id}/{popup_id}' has api_version '{}' \
-                 incompatible with host '{}'; ignoring",
-                pkg.manifest.api_version,
-                tasty_plugin_manifest::HOST_API_VERSION
-            );
-            return None;
-        }
-        Some(contribute)
+        self.popup_decl(plugin_id, popup_id)
+            .map(|decl| instance_contribute(popup_id, &decl))
     }
 }
 
@@ -146,7 +89,6 @@ fn instance_contribute(popup_id: &str, decl: &PopupDecl) -> PopupContribute {
     let px = |v: f32| v.round().max(1.0) as u32;
     PopupContribute {
         id: popup_id.to_string(),
-        trigger: PopupTrigger::Ipc,
         size_hint: Some(tasty_plugin_manifest::PopupSizeHint {
             width: px(decl.size.width.value()),
             height: px(decl.size.height.value()),

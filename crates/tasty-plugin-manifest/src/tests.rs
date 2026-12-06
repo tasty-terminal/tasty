@@ -449,34 +449,6 @@ fn command_action_invalid_event_key_rejected() {
 }
 
 #[test]
-fn command_action_open_popup_unknown_popup_ref_rejected() {
-    let s = r#"
-        manifest_version = 1
-        id = "com.example.x"
-        name = "X"
-        version = "0.1"
-        api_version = "1"
-        [entry]
-        type = "process"
-        command = "x"
-        [[contributes.commands]]
-        id = "x.foo"
-        title_i18n_key = "x.foo"
-        default_keybinding = "ctrl+shift+g"
-        [contributes.commands.action]
-        kind = "open_popup"
-        popup_id = "com.example.x/ghost"
-
-        [[contributes.popup]]
-        id = "main"
-        [contributes.popup.trigger]
-        kind = "ipc"
-    "#;
-    let err = parse(s).unwrap_err().to_string();
-    assert!(err.contains("unknown popup"), "got: {err}");
-}
-
-#[test]
 fn command_action_open_popup_known_ref_accepted() {
     let s = r#"
         manifest_version = 1
@@ -495,10 +467,6 @@ fn command_action_open_popup_known_ref_accepted() {
         kind = "open_popup"
         popup_id = "com.example.x/main"
 
-        [[contributes.popup]]
-        id = "main"
-        [contributes.popup.trigger]
-        kind = "ipc"
     "#;
     let m = parse(s).expect("should parse");
     assert!(matches!(
@@ -1976,131 +1944,6 @@ fn memory_permission_tokens_parse() {
     );
     assert_eq!(Permission::MemoryRead.as_token(), "memory.read");
     assert_eq!(Permission::MemoryWrite.as_token(), "memory.write");
-}
-
-fn popup_skeleton(extra: &str) -> String {
-    format!(
-        r#"
-        manifest_version = 1
-        id = "com.example.popper"
-        name = "Popper"
-        version = "0.1.0"
-        api_version = "1"
-        event_publish = ["com.example.popper.search_requested"]
-        [entry]
-        type = "process"
-        command = "popper"
-        [contributes]
-        {extra}
-        "#,
-    )
-}
-
-#[test]
-fn popup_event_trigger_parses_with_defaults() {
-    let s = popup_skeleton(
-        r#"
-            [[contributes.popup]]
-            id = "search"
-            trigger = { kind = "event", event_key = "com.example.popper.search_requested" }
-        "#,
-    );
-    let m = parse(&s).expect("popup with event trigger should parse");
-    assert_eq!(m.contributes.popup.len(), 1);
-    let p = &m.contributes.popup[0];
-    assert_eq!(p.id, "search");
-    match &p.trigger {
-        PopupTrigger::Event { event_key } => {
-            assert_eq!(event_key, "com.example.popper.search_requested")
-        }
-        other => panic!("expected event trigger, got {other:?}"),
-    }
-    assert_eq!(p.anchor, PopupAnchor::ScreenCenter);
-    // scope 필드가 없는 기존 매니페스트는 window 로 읽힌다 — 하위 호환의 자리.
-    assert_eq!(p.scope, PopupScopeDecl::Window);
-    assert!(p.dismiss_on_outside_click);
-    assert!(p.size_hint.is_none());
-}
-
-#[test]
-fn popup_scope_surface_parses() {
-    let s = popup_skeleton(
-        r#"
-            [[contributes.popup]]
-            id = "search"
-            trigger = { kind = "ipc" }
-            scope = "surface"
-        "#,
-    );
-    let m = parse(&s).expect("popup with surface scope should parse");
-    assert_eq!(m.contributes.popup[0].scope, PopupScopeDecl::Surface);
-}
-
-#[test]
-fn popup_scope_rejects_unknown_kind() {
-    // host 전용 스코프(pane/tab/workspace)는 plugin 선언에 열려 있지 않다.
-    let s = popup_skeleton(
-        r#"
-            [[contributes.popup]]
-            id = "search"
-            trigger = { kind = "ipc" }
-            scope = "pane"
-        "#,
-    );
-    let err = parse(&s).unwrap_err().to_string();
-    assert!(err.contains("scope") || err.contains("pane"), "got: {err}");
-}
-
-#[test]
-fn popup_ipc_trigger_with_size_and_anchor() {
-    let s = popup_skeleton(
-        r#"
-            [[contributes.popup]]
-            id = "panel"
-            trigger = { kind = "ipc" }
-            size_hint = { width = 480, height = 360 }
-            anchor = "cursor"
-            dismiss_on_outside_click = false
-        "#,
-    );
-    let m = parse(&s).expect("popup with ipc trigger should parse");
-    let p = &m.contributes.popup[0];
-    assert!(matches!(p.trigger, PopupTrigger::Ipc));
-    assert_eq!(p.anchor, PopupAnchor::Cursor);
-    assert!(!p.dismiss_on_outside_click);
-    let sz = p.size_hint.expect("size_hint set");
-    assert_eq!(sz.width, 480);
-    assert_eq!(sz.height, 360);
-}
-
-#[test]
-fn popup_id_must_be_unique() {
-    let s = popup_skeleton(
-        r#"
-            [[contributes.popup]]
-            id = "dup"
-            trigger = { kind = "ipc" }
-            [[contributes.popup]]
-            id = "dup"
-            trigger = { kind = "ipc" }
-        "#,
-    );
-    let err = parse(&s).unwrap_err().to_string();
-    assert!(err.contains("declared twice"), "got: {err}");
-}
-
-#[test]
-fn popup_size_hint_zero_rejected() {
-    let s = popup_skeleton(
-        r#"
-            [[contributes.popup]]
-            id = "search"
-            trigger = { kind = "ipc" }
-            size_hint = { width = 0, height = 360 }
-        "#,
-    );
-    let err = parse(&s).unwrap_err().to_string();
-    assert!(err.contains("size_hint"), "got: {err}");
 }
 
 fn banner_skeleton(extra: &str) -> String {

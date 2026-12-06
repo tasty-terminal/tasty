@@ -2,7 +2,7 @@
 
 use tasty_ipc::ipc_namespace::IpcNamespaceRegistry;
 
-use super::{PluginManager, PluginPackage, PluginPopupEntry};
+use super::{PluginManager, PluginPackage};
 
 const NAMESPACES_WHAT: &str = "the plugin IPC namespace table";
 static NAMESPACES_POISON_REPORTED: std::sync::atomic::AtomicBool =
@@ -274,23 +274,6 @@ impl PluginManager {
             .filter(|e| !self.config.is_disabled(&e.plugin_id))
             .cloned()
             .collect()
-    }
-
-    /// 활성 상태인 플러그인의 팝업 선언을 모은다.
-    pub fn plugin_popup_contributes(&self) -> Vec<PluginPopupEntry> {
-        let mut out = Vec::new();
-        for pkg in &self.packages {
-            if self.config.is_disabled(&pkg.manifest.id) {
-                continue;
-            }
-            for popup in &pkg.manifest.contributes.popup {
-                out.push(PluginPopupEntry {
-                    plugin_id: pkg.manifest.id.clone(),
-                    contribute: popup.clone(),
-                });
-            }
-        }
-        out
     }
 }
 

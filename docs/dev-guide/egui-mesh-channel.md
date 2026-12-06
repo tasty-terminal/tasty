@@ -494,7 +494,7 @@ plugin ID 와 무관하다. 번들 plugin 과 커스텀 plugin 은 같은 조건
 등록한다. `register_egui_mesh_kind`(`src/runtime/surface_registry/egui_mesh.rs`)의 조건은 다음과 같다.
 
 - 매니페스트 `api_version` 이 호스트의 `HOST_API_VERSION` 과 같다. 매니페스트 검증이 이미
-  같은 값을 요구하므로 설치된 plugin 은 보통 통과한다. egui-mesh popup(`[[contributes.popup]]`)도
+  같은 값을 요구하므로 설치된 plugin 은 보통 통과한다. 실행 중 선언한 egui-mesh popup도
   같은 비교만 한다.
 - kind 이름이 host 내장 kind(`terminal`·`empty`·`explorer`·`dag_graph`)가 아니다.
 - 다른 plugin 이 같은 kind 이름을 살아 있는 등록으로 갖고 있지 않다. 이미 있으면 **먼저 등록한
@@ -801,7 +801,7 @@ plugin `api_version` 이 호스트와 일치할 때만 열린다(`open_popup_ins
 
 ### plugin 작성
 
-`tasty-plugin.toml` 의 `[[contributes.popup]]` 에 `rendering = "egui-mesh"` 를 선언하고
+플러그인 시작 시 `HostHandle::declare_popup`으로 팝업 ID와 선언을 등록하고
 `Plugin::paint_popup` 에서 `EguiMeshPopup::paint(&ctx.host,
 &ctx.params, |egui_ctx| { ... })` 를 호출한다. `open_popup`/`on_popup_closed` 로
 인스턴스별 상태를 초기화/정리한다. 예시는 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)의 clipboard-viewer 다.

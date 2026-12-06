@@ -697,7 +697,7 @@ fn explorer_draft_claims_rename_and_trash_only_on_its_pending_surface() {
 fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
     use crate::adapters::ui::input::key_level::BindingSite;
     use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard, focus::PopupNode};
-    use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl, PopupTrigger};
+    use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl};
     let (mut state, mut session) = scene(B);
     let mut manager = manager();
     let id = 71;
@@ -710,7 +710,6 @@ fn plugin_popup_shortcut_uses_its_own_surface_when_another_tab_is_selected() {
             z_seq: 0,
             contribute: PopupContribute {
                 id: "viewer".into(),
-                trigger: PopupTrigger::Ipc,
                 size_hint: None,
                 anchor: crate::plugin::manifest::PopupAnchor::ScreenCenter,
                 scope: PopupScopeDecl::Surface,

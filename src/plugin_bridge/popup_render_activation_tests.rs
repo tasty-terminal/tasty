@@ -31,7 +31,6 @@ fn manager_with_popup() -> PluginManager {
             popup_id: "file-open".into(),
             contribute: PopupContribute {
                 id: "file-open".into(),
-                trigger: tasty_plugin_manifest::PopupTrigger::Ipc,
                 size_hint: Some(PopupSizeHint {
                     width: 400,
                     height: 200,

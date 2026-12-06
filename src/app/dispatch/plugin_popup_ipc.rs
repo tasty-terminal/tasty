@@ -5,7 +5,7 @@
 //! `popup.show`는 인스턴스를 만든 뒤 `popup.open`을 보내고 응답한다. plugin이 이 호출을
 //! 요청 처리 스레드에서 했다면 `popup.open`은 응답을 받은 뒤 처리된다.
 
-use tasty_host_plugin::manager::{PendingPluginCall, PendingSurfacePopup};
+use tasty_host_plugin::manager::PendingPluginCall;
 use tasty_plugin_manifest::PopupScopeDecl;
 use tasty_plugin_protocol::popup_decl::PopupDecl;
 use tasty_plugin_protocol::{
@@ -78,7 +78,7 @@ impl App {
         // surface 대상은 소유 확인에서 고른 창이다. 같은 id 가 다른 창에 있어도 그 창에만 장착·포커스한다.
         let (scope, target_id, window) = match target {
             ShowTarget::Surface(sid) => {
-                let window = self.check_surface_target(&call.plugin_id, &p.popup_id, sid)?;
+                let window = self.check_surface_target(&call.plugin_id, sid)?;
                 (PopupScopeDecl::Surface, Some(sid), window)
             }
             ShowTarget::Layout(kind, id) => {
@@ -134,7 +134,7 @@ impl App {
                     call.plugin_id, p.popup_id
                 ))
             })?;
-        self.place_plugin_opened_popup(window, &call.plugin_id, instance_id, target_id, None);
+        self.place_plugin_opened_popup(window, &call.plugin_id, instance_id, target_id);
         Ok(instance_id)
     }
 
@@ -143,7 +143,6 @@ impl App {
     fn check_surface_target(
         &self,
         plugin_id: &str,
-        popup_id: &str,
         surface_id: u32,
     ) -> Result<winit::window::WindowId, CallError> {
         let sites = super::surface_popups::surface_sites(self.engines().windows(), surface_id);
@@ -152,15 +151,7 @@ impl App {
                 "popup.show: surface {surface_id} not found"
             )));
         }
-        let req = PendingSurfacePopup {
-            plugin_id: plugin_id.to_string(),
-            popup_id: popup_id.to_string(),
-            scope: PopupScopeDecl::Surface,
-            context: serde_json::Value::Null,
-            publisher: None,
-            surface_id,
-        };
-        super::surface_popups::authorize(&req, &sites)
+        super::surface_popups::authorize(plugin_id, surface_id, &sites)
             .map_err(|e| invalid(format!("popup.show: {e}")))
     }
 

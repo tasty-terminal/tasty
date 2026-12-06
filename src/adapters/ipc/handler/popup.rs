@@ -16,19 +16,13 @@ pub fn handle_list(
         return JsonRpcResponse::success(id, json!({ "contributes": [], "instances": [] }));
     };
     let contributes: Vec<_> = mgr
-        .plugin_popup_contributes()
+        .declared_popup_keys()
         .into_iter()
-        .map(|entry| {
-            let trigger = match &entry.contribute.trigger {
-                crate::plugin::manifest::PopupTrigger::Event { event_key } => {
-                    json!({ "kind": "event", "event_key": event_key })
-                }
-                crate::plugin::manifest::PopupTrigger::Ipc => json!({ "kind": "ipc" }),
-            };
+        .map(|(plugin_id, popup_id)| {
             json!({
-                "plugin_id": entry.plugin_id,
-                "popup_id": entry.contribute.id,
-                "trigger": trigger,
+                "plugin_id": plugin_id,
+                "popup_id": popup_id,
+                "trigger": { "kind": "ipc" },
             })
         })
         .collect();

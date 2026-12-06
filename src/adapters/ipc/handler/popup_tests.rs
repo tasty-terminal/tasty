@@ -10,28 +10,16 @@ manifest_version = 1
 id = "com.example.popups"
 name = "Popups"
 version = "0.0.1"
-api_version = "1.0"
+api_version = "1"
 
 [entry]
 type = "process"
 command = "echo"
 args = []
 
-[[contributes.popup]]
-id = "on-surface"
-trigger = { kind = "ipc" }
-rendering = "egui-mesh"
-anchor = "screen-center"
-scope = "surface"
-
-[[contributes.popup]]
-id = "on-window"
-trigger = { kind = "ipc" }
-rendering = "egui-mesh"
-anchor = "screen-center"
 "#;
 
-fn manager() -> PluginManager {
+fn manager() -> (PluginManager, tasty_host_plugin::manager::CallerStub) {
     let mut mgr = PluginManager::with_registries(
         Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
         Arc::new(crate::file::format::FileFormatRegistry::new()),
@@ -42,12 +30,26 @@ fn manager() -> PluginManager {
         dir: std::path::PathBuf::from("/nonexistent/popups"),
         manifest,
     }]);
-    mgr
+    use tasty_plugin_protocol::popup_decl::{PopupDecl, PopupScopeKind};
+    let plugin = "com.example.popups";
+    let stub = mgr.attach_caller_stub_for_test(plugin);
+    for (id, scope) in [
+        ("on-surface", PopupScopeKind::Surface),
+        ("on-window", PopupScopeKind::Window),
+    ] {
+        mgr.declare_popup(
+            plugin,
+            id,
+            PopupDecl::plugin(scope, tasty_plugin_manifest::DEFAULT_POPUP_SIZE),
+        )
+        .unwrap();
+    }
+    (mgr, stub)
 }
 
 /// 살아 있는 surface 는 7 하나다.
 fn open(params: serde_json::Value) -> tasty_ipc::protocol::JsonRpcResponse {
-    let mut mgr = manager();
+    let (mut mgr, _stub) = manager();
     handle_open(Some(&mut mgr), serde_json::json!(1), &params, |sid| {
         sid == 7
     })
@@ -84,7 +86,7 @@ fn a_surface_id_that_names_no_surface_is_refused() {
     assert_eq!(refusal(&response), (-32602, "surface 99 not found".into()));
 }
 
-/// 대상 검사를 지난 요청은 열기까지 간다. 이 시험의 plugin 은 실행 중이 아니라 열기에서 거절된다.
+/// 유효한 대상은 실행 중인 플러그인의 인스턴스를 연다.
 #[test]
 fn a_live_surface_or_a_window_popup_passes_the_target_check() {
     for params in [
@@ -98,10 +100,7 @@ fn a_live_surface_or_a_window_popup_passes_the_target_check() {
             "popup_id": "on-window",
         }),
     ] {
-        let (_, message) = refusal(&open(params.clone()));
-        assert!(
-            message.ends_with("not found or plugin not running"),
-            "{params}: {message}"
-        );
+        let response = open(params);
+        assert!(response.result.unwrap()["instance_id"].is_u64());
     }
 }

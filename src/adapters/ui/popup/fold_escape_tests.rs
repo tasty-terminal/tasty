@@ -734,7 +734,6 @@ fn plugin_popup(
         popup_id: "fold".into(),
         contribute: PopupContribute {
             id: "fold".into(),
-            trigger: tasty_plugin_manifest::PopupTrigger::Ipc,
             size_hint: Some(PopupSizeHint {
                 width: 700,
                 height: 400,

@@ -595,7 +595,6 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_lua_commands();
         self.settle_lua_runs();
         self.dispatch_pending_popup_opens();
-        self.dispatch_pending_surface_popups();
         self.dispatch_pending_handler_ipc();
         self.dispatch_pending_picker_results();
         self.dispatch_pending_info_modal_requests();

@@ -153,11 +153,6 @@ impl PluginManager {
             .collect()
     }
 
-    /// 소유 확인을 기다리는 surface 범위 이벤트 팝업을 모두 꺼낸다.
-    pub fn take_pending_surface_popups(&mut self) -> Vec<super::PendingSurfacePopup> {
-        std::mem::take(&mut self.pending_surface_popups)
-    }
-
     /// popup 인스턴스를 닫는다. plugin에 `popup.closed` fire-and-forget IPC를 보내고
     /// 호스트 측 인스턴스도 제거. 닫는 이유는 [`PopupCloseReason`] 그대로 전달.
     pub fn close_popup_instance(

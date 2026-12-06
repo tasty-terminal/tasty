@@ -1221,7 +1221,6 @@ mod tests {
             popup_id: "file-open".into(),
             contribute: tasty_plugin_manifest::PopupContribute {
                 id: "file-open".into(),
-                trigger: tasty_plugin_manifest::PopupTrigger::Ipc,
                 size_hint: Some(tasty_plugin_manifest::PopupSizeHint {
                     width: 400,
                     height: 200,

@@ -8,13 +8,12 @@ const OPTED: &str = "com.example.opted";
 const PLAIN: &str = "com.example.plain";
 
 fn popup(plugin_id: &str) -> tasty_host_plugin::PopupInstance {
-    use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl, PopupTrigger};
+    use tasty_plugin_manifest::{PopupContribute, PopupRendering, PopupScopeDecl};
     tasty_host_plugin::PopupInstance {
         plugin_id: plugin_id.into(),
         popup_id: "file-open".into(),
         contribute: PopupContribute {
             id: "file-open".into(),
-            trigger: PopupTrigger::Ipc,
             size_hint: None,
             anchor: crate::plugin::manifest::PopupAnchor::ScreenCenter,
             scope: PopupScopeDecl::Window,

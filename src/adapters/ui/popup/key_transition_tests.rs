@@ -584,11 +584,7 @@ impl crate::app::webview_sync::key_release::KeyFocusWebView for HoldingWebView {
     }
 }
 
-/// T-W2-3(생산 경로): Given R 터미널이 포커스 노드이고 그 WebView 가 OS 키 포커스를 쥐었을 때, When plugin 이 포커스가
-/// 아닌 L surface 의 이벤트로 스스로 창 범위 팝업을 열어(surface 이벤트 열기 `App::dispatch_pending_surface_popups` 와
-/// 같은 열기·결속·포커스 판정, 사용자 출처가 아니므로 passive) 그 팝업을 렌더한 뒤 동기화하면, Then 렌더가 plugin
-/// 팝업 열림을 세우고 포커스 노드는 R 에 남아 R WebView 는 키 포커스를 지킨다. 팝업은 범위를 덮지 않는다(덮는
-/// 팝업은 passive 여도 포커스 노드가 된다, `normalize_focus`).
+/// 다른 플러그인의 surface가 포커스를 가진 상태에서 연 일반 팝업은 passive로 남는다.
 #[test]
 fn a_passive_plugin_popup_opened_by_the_plugin_keeps_the_focused_webview() {
     let mut s = open_scene(|_| {});
@@ -603,8 +599,6 @@ fn a_passive_plugin_popup_opened_by_the_plugin_keeps_the_focused_webview() {
     crate::plugin_bridge::popup_scope::mount_opened_popup(&mut s.state, &mut s.mgr, iid, None);
     let opener = crate::plugin_bridge::popup_scope::PopupOpener::Plugin {
         plugin_id: PLUGIN,
-        event_surface: Some(SURFACE_L),
-        focused_surface: Some(SURFACE_R),
         focused_surface_owner: None,
     };
     assert!(

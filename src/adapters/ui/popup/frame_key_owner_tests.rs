@@ -32,7 +32,6 @@ pub(super) fn plugin_popup(
         popup_id: "keys".into(),
         contribute: PopupContribute {
             id: "keys".into(),
-            trigger: tasty_plugin_manifest::PopupTrigger::Ipc,
             size_hint: Some(PopupSizeHint {
                 width: 200,
                 height: 100,

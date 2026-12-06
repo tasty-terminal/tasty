@@ -134,7 +134,7 @@ surface kind 선언에는 host 가 kind-agnostic 하게 소비하는 메타가 �
 이 호출은 플러그인 처리 스레드(`paint`·`handle_ipc_method`)에서 직접 하지 않는다. 자기 surface를 다시 만드는 변환을 처리 스레드에서 기다리면 호출이 `host.call` 시한(60초)까지 끝나지 않고, 그동안 다른 플러그인도 응답 없음으로 재시작된다(image surface에 `image.open`을 다시 호출해 확인했다). image 플러그인은 `HostHandle`을 복제한 별도 스레드에서 호출하고 결과는 경고 로그로만 남긴다.
 등록 때 local popup ID에 plugin ID를 붙이며 payload의 surface_id가 제자리 변환과 새 탭 열기를 구별한다.
 
-> 대용량 파일 확인 게이트는 SurfaceKindDef 필드가 아니라 **플러그인 소유**다. 플러그인이 자기 프로세스에서 크기를 감지(`std::fs::metadata`)해 event 를 publish 하고, event trigger `[[contributes.popup]]`(아래 "도구 메뉴 항목 + popup")로 확인 팝업을 자가 렌더한다(예: markdown). host 는 파일 크기를 알지 않는다.
+> Markdown은 플러그인에서 파일 크기를 읽고 실행 중 등록한 확인 팝업을 `popup.show`로 연다.
 
 ### 파일 핸들러 (detector + handler)
 
@@ -214,7 +214,7 @@ Tasty가 주입하는 bash·zsh 프롬프트 함수는 OSC 133 D·A를 보낸 �
 ### 도구 메뉴 항목 + popup
 
 - `[[contributes.tool]]` — [도구 메뉴](../features/tools-menu/index.md)에 항목. `action.kind`: `event`(Event Bus 발화) / `open_surface`(탭 추가) / `open_popup`(`popup_id = <plugin_id>/<id>`). `order_hint` 오름차순(빌트인 0..99).
-- `[[contributes.popup]]` — trigger `event`(자동 open) 또는 `ipc`(명시 호출). `scope` 로 소속 범위를 선언한다 — `window`(기본, 필드 생략 시) 또는 `surface`. `surface` 는 host 진입점(변환 입력 popup · 도구 메뉴)이 대상 surface 를 바인딩하거나, event trigger popup 을 연 이벤트가 `EventScope::Surface` + payload `surface_id` 로 **자기 plugin 의 surface** 를 가리킬 때 효과가 있다. 다른 plugin 의 surface·host surface 를 가리키거나 다른 plugin 이 발행한 이벤트면 host 가 popup 을 열지 않는다. 도구 메뉴·명령 팔레트·명령 단축키·새 탭용 변환 입력은 입력 시점의 surface 를 대상으로 하고, attach 생성 대기 초안이 선택돼 있으면 popup 을 걸어 두었다가 생성된 surface 에서 연다. `surface` 선언 popup 에 대상이 없으면(대상 surface 도 초안도 없는 도구 메뉴·변환 입력, 대상 없는 이벤트) `window` 로 바꾸지 않고 열지 않는다([design/systems/popup.md](../design/systems/popup.md) §plugin popup 의 스코프). 실행 중에는 매니페스트 없이 `popup.declare` 로 선언하고 `popup.show` 로 연다(Tasty 0.14.1 host부터, tasty-plugin-protocol은 0.2.16 그대로. 같은 0.2.16인 0.10.2~0.14.0 host는 이 메서드를 모르고 `min_tasty_version`도 무시하므로 호출 실패를 처리하거나 호출을 건너뛴다. 대상 필수, 창 범위 인스턴스는 대상 창에만 그려진다, SDK `HostHandle::declare_popup`·`show_popup`, [design/systems/popup.md](../design/systems/popup.md) §plugin popup 의 실행 중 선언과 열기). 같은 id 면 실행 중 선언이 매니페스트 선언보다 먼저다. 선언의 `keyboard: none` 은 아직 host 팝업에만 적용된다. plugin 팝업은 이 값을 선언해도 기존 WebView 오버레이 규칙을 따른다. SDK 콜백 `open_popup`/`paint_popup`/`on_popup_closed`(egui-mesh). 동일 `popup_id` 라도 `instance_id` 가 다르면 별개 인스턴스. 예: [git-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/git-viewer/index.md)·[clipboard-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/clipboard-viewer/index.md).
+플러그인은 시작 시 `HostHandle::declare_popup`으로 팝업의 ID, 범위와 크기를 등록한다. 매니페스트 명령이나 도구 메뉴는 `action.kind = "open_popup"`과 `popup_id`로 창·surface 팝업을 연다. 플러그인이 직접 열 때는 `show_popup`에 대상을 전달한다. 콘텐츠는 `paint_popup`에서 그린다. [팝업 선언과 범위](../design/systems/popup.md)
 
 ### CLI + IPC namespace
 

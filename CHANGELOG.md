@@ -17,6 +17,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- (BREAK) 플러그인 매니페스트의 `[[contributes.popup]]`과 자동 이벤트 트리거를 제거했다. 플러그인은 시작 시 `popup.declare`로 등록하고 이벤트 처리 중 `popup.show`로 연다. 명령·메뉴의 `open_popup`은 등록된 ID를 그대로 사용한다.
+
 ### Fixed
 
 - Windows 작업 표시줄에서 Tasty를 우클릭해 ‘새 윈도우’를 선택하면 창이 열린다.

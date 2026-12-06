@@ -1,6 +1,6 @@
 //! 같은 surface id 가 두 창에 있을 때 surface 범위 plugin 팝업이 소유 plugin 의 surface 가 있는 창에만 장착·포커스되는지
 //! 잰다. 창 둘은 실제 `EngineRegistry` 의 창 engine 둘과 MainViewState 둘이다. 창 고르기·권한·장착·포커스는 App 의
-//! 열기 경로(surface 이벤트 `dispatch_pending_surface_popups`, `popup.show`)가 부르는 `surface_sites`·`authorize`·
+//! 열기 경로(`popup.show`)가 부르는 `surface_sites`·`authorize`·
 //! `place_opened_popup` 그대로다. App 은 고른 창의 MainView 를 찾아 넘기기만 한다.
 
 use std::collections::HashMap;
@@ -130,32 +130,19 @@ fn stopped_manager() -> PluginManager {
     mgr
 }
 
-fn event_req() -> PendingSurfacePopup {
-    PendingSurfacePopup {
-        plugin_id: PLUGIN.into(),
-        popup_id: "confirm".into(),
-        scope: tasty_plugin_manifest::PopupScopeDecl::Surface,
-        context: serde_json::Value::Null,
-        publisher: Some(PLUGIN.into()),
-        surface_id: SID,
-    }
-}
-
 /// 열기 경로 한 번: 창 순서 `order` 로 소유 창을 고르고, 인스턴스를 열어 그 창에 장착·포커스한다.
-/// `event_surface` 는 surface 이벤트면 `Some(SID)`, `popup.show` 면 `None` 이다.
 fn open(
     reg: &EngineRegistry,
     states: &mut HashMap<WindowId, MainViewState>,
     mgr: &mut PluginManager,
     order: &[u64],
-    event_surface: Option<u32>,
 ) -> (WindowId, u64) {
     let sites = surface_sites(
         reg.windows_in(order.iter().map(|w| WindowId::from(*w))),
         SID,
     );
     assert_eq!(sites.len(), 2, "both windows hold surface {SID}: {sites:?}");
-    let wid = authorize(&event_req(), &sites).expect("the owner's window");
+    let wid = authorize(PLUGIN, SID, &sites).expect("the owner's window");
     let instance_id = mgr
         .open_popup_instance(PLUGIN, "confirm", serde_json::Value::Null)
         .expect("opens");
@@ -168,7 +155,6 @@ fn open(
             plugin_id: PLUGIN,
             instance_id,
             target_id: Some(SID),
-            event_surface,
         },
     );
     (wid, instance_id)
@@ -184,30 +170,28 @@ fn placement(state: &MainViewState, id: u64) -> (Option<PopupScope>, Option<Popu
 fn a_surface_popup_is_mounted_and_focused_only_in_the_window_of_the_owners_surface() {
     for a_owner in [None, Some(OTHER)] {
         for order in [[A, B], [B, A]] {
-            for event_surface in [Some(SID), None] {
-                let case = format!("A={a_owner:?} order={order:?} event={event_surface:?}");
-                let (reg, mut states) = two_windows(a_owner);
-                let a_before = placement(&states[&WindowId::from(A)], 0);
-                let (mut mgr, _stub) = manager();
-                let engine_b = reg.window_engine(WindowId::from(B)).expect("B");
-                assert_eq!(
-                    states[&WindowId::from(B)].focused_surface_id(&engine_b),
-                    Some(SID),
-                    "{case}"
-                );
-                let (wid, id) = open(&reg, &mut states, &mut mgr, &order, event_surface);
-                assert_eq!(wid, WindowId::from(B), "{case}");
-                assert_eq!(
-                    placement(&states[&WindowId::from(B)], id),
-                    (Some(PopupScope::Surface(SID)), Some(PopupNode::Plugin(id))),
-                    "{case}"
-                );
-                assert_eq!(
-                    placement(&states[&WindowId::from(A)], id),
-                    a_before,
-                    "{case}: window A is left alone"
-                );
-            }
+            let case = format!("A={a_owner:?} order={order:?}");
+            let (reg, mut states) = two_windows(a_owner);
+            let a_before = placement(&states[&WindowId::from(A)], 0);
+            let (mut mgr, _stub) = manager();
+            let engine_b = reg.window_engine(WindowId::from(B)).expect("B");
+            assert_eq!(
+                states[&WindowId::from(B)].focused_surface_id(&engine_b),
+                Some(SID),
+                "{case}"
+            );
+            let (wid, id) = open(&reg, &mut states, &mut mgr, &order);
+            assert_eq!(wid, WindowId::from(B), "{case}");
+            assert_eq!(
+                placement(&states[&WindowId::from(B)], id),
+                (Some(PopupScope::Surface(SID)), Some(PopupNode::Plugin(id))),
+                "{case}"
+            );
+            assert_eq!(
+                placement(&states[&WindowId::from(A)], id),
+                a_before,
+                "{case}: window A is left alone"
+            );
         }
     }
 }
@@ -217,10 +201,10 @@ fn a_surface_popup_is_mounted_and_focused_only_in_the_window_of_the_owners_surfa
 fn reopening_the_same_declaration_keeps_its_parent_and_focus_in_the_owners_window() {
     let (reg, mut states) = two_windows(None);
     let (mut mgr, _stub) = manager();
-    let (_, first) = open(&reg, &mut states, &mut mgr, &[B, A], Some(SID));
+    let (_, first) = open(&reg, &mut states, &mut mgr, &[B, A]);
     let b_first = placement(&states[&WindowId::from(B)], first);
     let a_first = placement(&states[&WindowId::from(A)], first);
-    let (wid, again) = open(&reg, &mut states, &mut mgr, &[A, B], None);
+    let (wid, again) = open(&reg, &mut states, &mut mgr, &[A, B]);
     assert_eq!((wid, again), (WindowId::from(B), first));
     assert_eq!(placement(&states[&WindowId::from(B)], first), b_first);
     assert_eq!(placement(&states[&WindowId::from(A)], first), a_first);
@@ -238,12 +222,12 @@ fn a_parked_owner_or_a_failed_open_places_nothing() {
     reg.park_for_test(parked_state, parked_session);
     let sites = surface_sites(reg.windows_in([WindowId::from(A)].into_iter()), SID);
     assert_eq!(sites.len(), 1, "{sites:?}");
-    let err = authorize(&event_req(), &sites).expect_err("parked owner");
+    let err = authorize(PLUGIN, SID, &sites).expect_err("parked owner");
     assert!(err.contains("not a live plugin surface"), "{err}");
 
     let (reg, states) = two_windows(None);
     let sites = surface_sites(reg.windows_in([A, B].into_iter().map(WindowId::from)), SID);
-    assert_eq!(authorize(&event_req(), &sites), Ok(WindowId::from(B)));
+    assert_eq!(authorize(PLUGIN, SID, &sites), Ok(WindowId::from(B)));
     let mut mgr = stopped_manager();
     assert_eq!(
         mgr.open_popup_instance(PLUGIN, "confirm", serde_json::Value::Null),

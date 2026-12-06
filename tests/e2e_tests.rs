@@ -10,6 +10,9 @@ mod macos_webview_input;
 #[path = "e2e_tests/popup_workspace.rs"]
 mod popup_workspace;
 #[cfg(all(feature = "gui", debug_assertions))]
+#[path = "e2e_tests/runtime_popups.rs"]
+mod runtime_popups;
+#[cfg(all(feature = "gui", debug_assertions))]
 #[path = "e2e_tests/tab_shortcuts.rs"]
 mod tab_shortcuts;
 
