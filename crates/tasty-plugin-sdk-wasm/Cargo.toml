@@ -15,20 +15,9 @@ publish = false
 # cargo build --release --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml
 
 [dependencies]
-# wasmtime은 49.x 줄을 쓴다. 이 crate가 이미 49 API로 옮겨졌기 때문이다.
-# RustSec 공지가 49를 요구하지는 않는다. 2026-11-22 advisory DB의 wasmtime·wasmtime-wasi
-# 공지로는 36.x 줄도 36.0.22 이상이면 모두 피한다(RUSTSEC-2026-0567·0573은 36.x가
-# 영향 범위 밖이다).
-# 50.x는 rust-toolchain.toml의 1.96.0보다 높은 Rust 1.97을 요구한다.
-# 새 공지가 나오면 그 패키지의 Cargo.lock 판을 unaffected·patched에 대조한다.
-# 둘 어디에도 들지 않으면 새 판으로 옮긴다. 후보는 갱신 뒤 잠기는 wasmtime과
-# wasmtime-wasi 두 패키지가 모두 새 공지와 기존 공지를 피하는 판이어야 한다
-# (예: 49.0.6은 0567·0573을 고쳤지만 wasmtime-wasi가 RUSTSEC-2026-0587에 걸린다).
-# 이 조건을 만족하는 49 계열 판을 먼저 고른다. 없으면 필요에 따라 툴체인을 올려
-# 새 줄로 가거나 API를 되돌려 36.x로 돌아간다.
-# 정식 지원은 보류 상태다.
-# 현재 정책: docs/dev-guide/plugin-packaging.md#정책-현행.
-wasmtime = { version = "49", default-features = false, features = [
+# 48.0.11은 현재 Rust 1.96에서 빌드할 수 있고 49.x에 없는 보안 수정을 포함한다.
+# 엔진과 WASI 구현은 같은 릴리스 계열로 갱신한다.
+wasmtime = { version = "48.0.11", default-features = false, features = [
     "runtime",
     "cranelift",
     "component-model",
@@ -36,7 +25,7 @@ wasmtime = { version = "49", default-features = false, features = [
     # wasmtime::Error를 anyhow::Error로 바꾸는 From 구현(poc-host의 `?`)에 필요하다.
     "anyhow",
 ] }
-wasmtime-wasi = { version = "49", default-features = false, features = ["p1", "p2"] }
+wasmtime-wasi = { version = "48.0.11", default-features = false, features = ["p1", "p2"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
