@@ -256,6 +256,41 @@ pub(super) fn merge_survivor_mapping(
         new_map.insert(remote_id, local_id);
     }
 
+    restore_graph_targets(surfaces, &new_map, objects, engine);
+    for (&remote_id, &local_id) in old_map.iter() {
+        if !new_map.contains_key(&remote_id) {
+            drop(objects.remove(engine, local_id));
+            engine.runtime.terminals.remove(local_id);
+            engine.forget_mirror_surface_busy(local_id);
+            engine.forget_mirror_surface_attention(local_id);
+            engine.forget_mirror_surface_cwd(local_id);
+            engine.forget_mirror_surface_foreground(local_id);
+            engine.remote.explorer_sources.remove(local_id);
+            engine.remote.attach_mesh_frames.remove(local_id);
+            // 원격이 닫은 surface도 로컬 닫기처럼 soft 점유 등 점유 기록을 남기지 않는다.
+            engine.forget_closed_surface(local_id);
+            super::agent_children::forget_mirror_child(engine, local_id);
+        }
+    }
+
+    Ok(SurvivorMapping {
+        remote_to_local: new_map,
+        terminals: terminal_locals,
+        mesh: mesh_locals,
+        explorer: explorer_locals,
+        markdown: markdown_locals,
+        html: html_locals,
+        newly_created_remote_ids,
+    })
+}
+
+/// Reuse an owned document or publish its registered/deferred plugin instance.
+fn restore_graph_targets(
+    surfaces: &[Value],
+    new_map: &HashMap<u32, u32>,
+    objects: &mut MirrorObjects,
+    engine: &mut EngineMut<'_>,
+) {
     // A graph may refer to a terminal that occurs later in the descriptor.
     for descriptor in surfaces {
         let Some(local) = descriptor["remote_id"]
@@ -298,34 +333,8 @@ pub(super) fn merge_survivor_mapping(
             _ => {}
         }
     }
-    for (&remote_id, &local_id) in old_map.iter() {
-        if !new_map.contains_key(&remote_id) {
-            drop(objects.remove(engine, local_id));
-            engine.runtime.terminals.remove(local_id);
-            engine.forget_mirror_surface_busy(local_id);
-            engine.forget_mirror_surface_attention(local_id);
-            engine.forget_mirror_surface_cwd(local_id);
-            engine.forget_mirror_surface_foreground(local_id);
-            engine.remote.explorer_sources.remove(local_id);
-            engine.remote.attach_mesh_frames.remove(local_id);
-            // 원격이 닫은 surface도 로컬 닫기처럼 soft 점유 등 점유 기록을 남기지 않는다.
-            engine.forget_closed_surface(local_id);
-            super::agent_children::forget_mirror_child(engine, local_id);
-        }
-    }
-
-    Ok(SurvivorMapping {
-        remote_to_local: new_map,
-        terminals: terminal_locals,
-        mesh: mesh_locals,
-        explorer: explorer_locals,
-        markdown: markdown_locals,
-        html: html_locals,
-        newly_created_remote_ids,
-    })
 }
 
-/// Reuse an owned document or publish its registered/deferred plugin instance.
 fn materialize_document(
     descriptor: &Value,
     local: u32,

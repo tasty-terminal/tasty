@@ -11,6 +11,7 @@ struct Session {
     epoch: ConnectionEpoch,
     capable: bool,
     remote_ws: u32,
+    row: Option<u32>,
     profile: Option<String>,
     mapping: HashMap<u32, u32>,
 }
@@ -23,6 +24,11 @@ struct Cached {
     pending: Option<u64>,
     at: Instant,
     last: Result<Piece, Gap>,
+}
+pub(super) struct MirrorTarget {
+    pub alias: Option<Alias>,
+    pub target: Result<Target, Gap>,
+    pub profile: Option<String>,
 }
 impl Mirrors {
     pub(super) fn workspace(&self, ws: u32) -> Option<(Peer, u32, bool)> {
@@ -42,7 +48,7 @@ impl Mirrors {
         router: &Router,
         local_id: u32,
         full: bool,
-    ) -> Option<(Option<Alias>, Result<Target, Gap>, Option<String>)> {
+    ) -> Option<MirrorTarget> {
         self.links.values().find_map(|s| {
             let remote = *s.mapping.get(&local_id)?;
             let target = target(
@@ -60,7 +66,11 @@ impl Mirrors {
                     surface: remote,
                 },
             });
-            Some((alias, target, s.profile.clone()))
+            Some(MirrorTarget {
+                alias,
+                target,
+                profile: s.profile.clone(),
+            })
         })
     }
 }
@@ -111,6 +121,7 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
                     profile: s.state.profile.clone(),
                     capable: s.transport.graph_hop,
                     remote_ws: s.state.remote_workspace,
+                    row: s.state.saved_row,
                     mapping: HashMap::new(),
                 },
             );
@@ -160,9 +171,28 @@ pub(super) fn map_child(peer: Peer, ws: u32, remote: u32) -> Option<u32> {
         .filter(|s| s.peer == peer && s.epoch.is_active() && s.mapping.get(&local) == Some(&remote))
         .map(|_| local)
 }
+pub(crate) struct BaseIdentity {
+    pub workspace: u32,
+    pub surface: u32,
+    pub row: Option<u32>,
+    pub profile: Option<String>,
+    pub instance: String,
+}
+pub(crate) fn identity(local_id: u32) -> Option<BaseIdentity> {
+    let st = state();
+    st.mirrors.links.values().find_map(|s| {
+        Some(BaseIdentity {
+            workspace: s.remote_ws,
+            surface: *s.mapping.get(&local_id)?,
+            row: s.row,
+            profile: s.profile.clone(),
+            instance: st.router.peers.get(&s.peer)?.clone(),
+        })
+    })
+}
 pub(crate) fn read(local_id: u32, full: bool) -> Option<(Address, Result<Piece, Gap>)> {
     let mut st = state();
-    let (alias, target, _) = st.mirrors.target(&st.router, local_id, full)?;
+    let MirrorTarget { alias, target, .. } = st.mirrors.target(&st.router, local_id, full)?;
     let base = alias.map_or_else(|| local(local_id), |a| a.original);
     let t = match target {
         Ok(t) => t,

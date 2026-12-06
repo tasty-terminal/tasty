@@ -257,6 +257,11 @@ pub(crate) fn release_escape(ctx: &egui::Context) {
     });
 }
 
+/// Called only from the routed, focused surface body.
+pub(crate) fn take_graph_escape(ui: &egui::Ui) -> bool {
+    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{HandedEscape, hand_escape, with_body_keys, withdraw_escape};
@@ -476,9 +481,4 @@ mod tests {
     fn an_unused_escape_is_withdrawn_after_drawing() {
         withdraw_after(false);
     }
-}
-
-/// Called only from the routed, focused surface body.
-pub(crate) fn take_graph_escape(ui: &egui::Ui) -> bool {
-    ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }

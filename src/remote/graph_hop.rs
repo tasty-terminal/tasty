@@ -44,10 +44,13 @@ pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
             {
                 return;
             }
-            if let Some(old) = st.router.peers.get(&peer) {
-                if old != &instance {
-                    return;
-                }
+            if st
+                .router
+                .peers
+                .get(&peer)
+                .is_some_and(|old| old != &instance)
+            {
+                return;
             }
             if st.router.peers.len() >= 256 && !st.router.peers.contains_key(&peer) {
                 return;

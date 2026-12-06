@@ -69,7 +69,11 @@ pub(super) fn piece(
         }
         #[cfg(feature = "gui")]
         if let Some(sid) = sid
-            && let Some((alias, target, profile)) = st.mirrors.target(&st.router, sid, full)
+            && let Some(mirrors::MirrorTarget {
+                alias,
+                target,
+                profile,
+            }) = st.mirrors.target(&st.router, sid, full)
         {
             if let Some(alias) = alias {
                 piece.aliases.push(alias);

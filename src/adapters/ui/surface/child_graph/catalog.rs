@@ -68,9 +68,9 @@ impl Catalog {
                 };
                 for tab in &pane.tabs {
                     for sid in tab.all_surface_ids() {
-                        if !read
+                        if read
                             .find_surface_by_id(sid)
-                            .is_some_and(|s| s.kind() == "terminal")
+                            .is_none_or(|s| s.kind() != "terminal")
                         {
                             continue;
                         }
@@ -117,6 +117,7 @@ impl Catalog {
         let mut last = (0, String::new(), 0, String::new());
         let mut pick = None;
         egui::ScrollArea::vertical()
+            .drag_to_scroll(false)
             .max_height(crate::theme::theme().graph_base_picker_height().value())
             .show(ui, |ui| {
                 for n in self.order.iter().filter_map(|sid| self.terminals.get(sid)) {

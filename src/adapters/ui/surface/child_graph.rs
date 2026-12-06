@@ -1,6 +1,7 @@
 //! A surface-scoped child graph with a shared child → DAG list → DAG navigation stack.
 pub(crate) mod catalog;
 mod plot;
+mod reconnect;
 
 use crate::adapters::ui::surface::{
     dag_graph::{
@@ -33,6 +34,7 @@ pub struct ChildView {
     pub base: Option<u32>,
     pub full_tree: bool,
     filter: String,
+    reconnect: reconnect::Reconnect,
     direction: DagDirection,
     graph: GraphView,
     page: Page,
@@ -50,12 +52,16 @@ impl ChildView {
             direction: DagDirection::LeftRight,
             graph: GraphView::default(),
             filter: String::new(),
+            reconnect: Default::default(),
             page: Page::Children,
             dag_rows: Vec::new(),
             query: None,
             next_read: None,
             visible_until: None,
         }
+    }
+    pub(crate) fn take_reconnect(&mut self) -> Option<u32> {
+        self.reconnect.request.take()
     }
     pub fn takes_escape(&self) -> bool {
         !matches!(self.page, Page::Children) || self.graph.selected.is_some()
@@ -171,6 +177,13 @@ impl ChildView {
             }
             Page::Children => {}
         }
+        if can_pick {
+            if let Some(sid) = self.base.filter(|s| catalog.terminals.contains_key(s)) {
+                self.reconnect.observe(sid);
+            } else if let Some(sid) = self.reconnect.restore(catalog) {
+                self.base = Some(sid);
+            }
+        }
         let valid = self
             .base
             .is_some_and(|sid| catalog.terminals.contains_key(&sid));
@@ -184,6 +197,7 @@ impl ChildView {
                         ))
                         .show_ui(ui, |ui| {
                             if let Some(sid) = catalog.picker(ui, self.base, &mut self.filter) {
+                                self.reconnect.clear();
                                 self.base = Some(sid);
                                 self.graph = GraphView::default();
                                 self.filter.clear();
@@ -194,6 +208,9 @@ impl ChildView {
             });
         } else {
             ui.checkbox(&mut self.full_tree, t("child_graph.show_full_tree"));
+        }
+        if can_pick {
+            self.reconnect.status(ui, engine, !valid);
         }
         let Some(base) = self.base.filter(|_| valid) else {
             ui.label(t(if self.base.is_some() {

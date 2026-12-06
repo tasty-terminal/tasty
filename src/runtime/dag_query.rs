@@ -109,7 +109,7 @@ impl DagSource<'_> {
         let source = Arc::downgrade(&self.queue.identity);
         let binding = BindingKey::capture(self.binding);
         let remote_only = workspaces.is_empty() && !mirrors.is_empty();
-        let pending = if workspaces.is_empty() && !mirrors.is_empty() {
+        let pending = if remote_only {
             assert!(reply.send(Ok(Vec::new())).is_ok(), "live query receiver");
             None
         } else {
@@ -131,6 +131,7 @@ impl DagSource<'_> {
             mirrors,
             collected: None,
             local_requested: !remote_only,
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(6),
             pending,
             finished: false,
         }
@@ -145,6 +146,7 @@ pub(crate) struct DagQuery {
     mirrors: Vec<u32>,
     collected: Option<Snapshot>,
     local_requested: bool,
+    deadline: std::time::Instant,
     pending: Option<PendingRead>,
     finished: bool,
 }
@@ -189,7 +191,11 @@ impl DagQuery {
                     snapshots.push(snap);
                     false
                 }
-                Some(Err(tasty_ipc::graph_hop::Gap::Pending)) => true,
+                Some(Err(tasty_ipc::graph_hop::Gap::Pending))
+                    if std::time::Instant::now() < self.deadline =>
+                {
+                    true
+                }
                 status => {
                     failure = Some(format!(
                         "remote DAG workspace {ws}: {:?}",
