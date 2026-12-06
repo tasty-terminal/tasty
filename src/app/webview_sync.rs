@@ -11,7 +11,7 @@ mod pending_work;
 mod reveal_wake;
 use construction::create_missing_webviews;
 use navigation::{apply_agent_history_step, apply_user_nav};
-use page_geometry::{edge_reserved, page_bounds};
+use page_geometry::{apply_native_holes, edge_reserved, page_bounds};
 pub(crate) use pending_work::awaits_webview_work;
 
 use crate::plugin::PluginManager;
@@ -661,10 +661,6 @@ fn publish_native_content_rects(
     }
 }
 
-/// native WebView에서 구멍을 뺀다. `input`은 host 입력 영역(분할선 hit 띠·창 리사이즈 밴드)으로
-/// 포인터만 빼고, `clip`은 복원 안내 카드로 그림과 포인터를 함께 뺀다. bounds·표시·포커스는
-/// 바꾸지 않는다. 둘 다 비면 원래 영역으로 돌아간다. Linux는 X 창의 input shape에서, macOS는
-/// `hitTest:` 제외로 `input`을 뺀다. Windows는 빼지 못해 `webview_edge_inset` 여백으로 피한다.
 /// 주소 띠가 키보드 포커스를 가진 동안 페이지 창 전체를 입력에서 뺄지. X 는 포커스 창의 자손 위에
 /// 포인터가 있으면 키를 그 자손에 보내므로, Linux 에서는 포인터가 페이지 위에 있어도 키가 호스트
 /// 창으로 오도록 띠 편집 동안 페이지가 포인터를 받지 않게 한다. 편집이 끝나면 다음 동기화에서 되돌린다.
@@ -677,22 +673,6 @@ fn page_input_yields_to_band(view: &MainView, sid: u32) -> bool {
 #[cfg(not(target_os = "linux"))]
 fn page_input_yields_to_band(_view: &MainView, _sid: u32) -> bool {
     false
-}
-
-fn apply_native_holes(
-    wv: &crate::webview::PlatformWebView,
-    input: &[crate::model::PhysicalRect],
-    clip: &[crate::model::PhysicalRect],
-    scale_factor: f64,
-) {
-    // 구멍은 이미 정수 픽셀 경계다(`webview_edges`). 반올림은 부동소수 오차만 없앤다.
-    let ints = |rects: &[crate::model::PhysicalRect]| -> Vec<[i32; 4]> {
-        rects
-            .iter()
-            .map(|r| [r.x, r.y, r.width, r.height].map(|v| v.value().round() as i32))
-            .collect()
-    };
-    wv.set_native_holes(&ints(input), &ints(clip), scale_factor);
 }
 
 /// Synchronize native WebView instances with the current state.
