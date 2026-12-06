@@ -3,7 +3,7 @@
 //! 조회 주기와 데이터 소스는 호출자가 가진다. 이 상태는 시간을 모른다.
 
 use std::hash::{Hash as _, Hasher as _};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use tasty_dag_layout::{GraphLayout, LayoutConfig, Orientation, layout_dag};
 use tasty_type_geometry::length::LogicalPx;
@@ -48,13 +48,15 @@ pub fn orientation_key(orientation: Orientation) -> &'static str {
     }
 }
 
-/// 캐시된 좌표를 읽으며 뷰 상태도 바꿀 수 있도록 Rc로 공유한다.
+/// 캐시된 좌표를 읽으며 뷰 상태도 바꿀 수 있도록 Arc로 공유한다.
+#[derive(Clone)]
 struct CachedLayout {
     key: u64,
-    layout: Rc<GraphLayout>,
+    layout: Arc<GraphLayout>,
 }
 
 /// 그래프 뷰 하나의 휘발성 상태. surface와 팝업이 같은 상태를 쓴다.
+#[derive(Clone)]
 pub struct GraphView {
     pub zoom: f32,
     /// 그래프 원점의 화면 오프셋(캔버스 좌상단 기준, logical px).
@@ -89,13 +91,13 @@ impl GraphView {
         &mut self,
         graph: Option<&G>,
         cfg: &LayoutConfig,
-    ) -> Rc<GraphLayout> {
+    ) -> Arc<GraphLayout> {
         let key = shape_key(graph, cfg);
         if self.layout.as_ref().is_none_or(|c| c.key != key) {
-            let layout = Rc::new(compute_layout(graph, cfg));
+            let layout = Arc::new(compute_layout(graph, cfg));
             self.layout = Some(CachedLayout { key, layout });
         }
-        Rc::clone(
+        Arc::clone(
             &self
                 .layout
                 .as_ref()

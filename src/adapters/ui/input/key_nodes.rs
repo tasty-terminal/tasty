@@ -634,7 +634,18 @@ fn surface_content(
     let takes = typing
         && (key.consumed_by(PopupKeyboard::Text, &edits)
             || key.key.is_some_and(|k| text_edit_builtin(k, key.modifiers)));
-    ScopeContent::Egui { sid, takes }
+    let drawer_escape = key.key == Some(egui::Key::Escape)
+        && key.modifiers == egui::Modifiers::NONE
+        && !key.super_held
+        && state.dag_graph_views.drawer_open(sid)
+        && engine
+            .core
+            .find_surface_by_id(sid)
+            .is_some_and(|surface| surface.dag().is_some());
+    ScopeContent::Egui {
+        sid,
+        takes: takes || drawer_escape,
+    }
 }
 
 #[cfg(test)]

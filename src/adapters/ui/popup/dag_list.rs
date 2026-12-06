@@ -271,7 +271,9 @@ pub fn draw_dag_list_popup(
         && !super::child_popup_open(ui.ctx(), instance)
         && cx.keys.consume(super::keys::BasicKey::Escape)
     {
-        back_to_list(dag);
+        if dag.graph.canvas.selected.take().is_none() {
+            back_to_list(dag);
+        }
         return PopupAction::None;
     }
 

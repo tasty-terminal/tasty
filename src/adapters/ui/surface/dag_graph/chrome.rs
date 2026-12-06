@@ -4,9 +4,9 @@
 use tasty_model::DagDirection;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    ControlSize, GRAPH_NARROW_DETAIL_SHEET as NARROW_DETAIL_SHEET, GraphChromeAction,
-    GraphChromeLabels, GraphView, IconButton, IconButtonVariant, draw_zoom_cluster,
-    graph_zoom_cluster_size, hspace, margin_sym,
+    ControlSize, GRAPH_NARROW_HEADER as NARROW_DETAIL_SHEET, GraphChromeAction, GraphChromeLabels,
+    GraphView, IconButton, IconButtonVariant, draw_zoom_cluster, graph_zoom_cluster_size, hspace,
+    margin_sym,
 };
 
 use super::model::{DagData, DagGraphData, RunnerBadgeData};

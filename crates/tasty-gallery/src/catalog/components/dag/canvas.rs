@@ -1,13 +1,10 @@
 //! 본체와 같은 공통 그래프 캔버스(`tasty_ui_widgets::draw_graph_canvas`)에 표본 그래프를 넣는 DAG 예제.
-//! 표본은 매 프레임 새 뷰 상태로 그리므로 열릴 때처럼 그래프를 화면에 맞춘다. 선택만 프레임 사이에
-//! 유지하고, 팬·줌 제스처와 줌 버튼 동작은 본체에서 확인한다.
-
 use tasty_dag_layout::{GraphLayout, Orientation};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    EdgeInk, GraphCanvasProps, GraphChromeLabels, GraphNodeVisual, GraphPainter, GraphView,
-    draw_graph_canvas, paint_dag_card,
+    EdgeInk, GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphNodeVisual, GraphPainter,
+    GraphView, draw_graph_canvas, paint_dag_card,
 };
 
 use super::chrome;
@@ -94,15 +91,28 @@ pub fn node_size(theme: &Theme) -> egui::Vec2 {
     )
 }
 
-/// 캔버스가 열릴 때 공통 뷰가 고르는 배율.
-pub fn fit_zoom(viewport: egui::Vec2, layout: &GraphLayout, theme: &Theme) -> f32 {
-    let mut view = GraphView::default();
-    view.fit_nodes(
-        GraphView::node_bounds(layout, node_size(theme)),
-        viewport,
-        theme.dag_canvas_padding(),
-    );
-    view.zoom
+pub(super) fn apply_action(
+    view: &mut GraphView,
+    dir: &mut Orientation,
+    action: GraphChromeAction,
+    layout: &GraphLayout,
+    size: egui::Vec2,
+    theme: &Theme,
+) {
+    match action {
+        GraphChromeAction::Zoom(steps) => view.zoom_by(steps, size / 2.0),
+        GraphChromeAction::Fit => view.fit_nodes(
+            GraphView::node_bounds(layout, node_size(theme)),
+            size,
+            theme.dag_canvas_padding(),
+        ),
+        GraphChromeAction::ToggleDirection => {
+            *dir = match dir {
+                Orientation::TopDown => Orientation::LeftRight,
+                Orientation::LeftRight => Orientation::TopDown,
+            }
+        }
+    }
 }
 
 /// 캔버스 한 장. `selected` 는 호출자가 소유한 선택 상태다.
@@ -120,9 +130,10 @@ pub fn paint(
     // 탭 surface는 포커스 바탕을 넘긴다. 워크스페이스 팝업은 surface가 아니라 None이다.
     bed: Option<egui::Color32>,
 ) {
-    let mut view = GraphView::default();
-    view.selected = selected.clone();
     let mut layer = canvas_child(ui, rect, &graph.id);
+    let key = layer.id().with("view");
+    let mut view: GraphView = layer.data(|d| d.get_temp(key)).unwrap_or_default();
+    view.selected = selected.clone();
     paint_view(
         &mut layer,
         theme,
@@ -133,7 +144,8 @@ pub fn paint(
         bed,
         LogicalPx(rect.width()),
     );
-    *selected = view.selected;
+    *selected = view.selected.clone();
+    layer.data_mut(|d| d.insert_temp(key, view));
 }
 
 /// `rect` 에 갇힌 캔버스용 Ui.
@@ -164,6 +176,8 @@ fn paint_view(
     full_width: LogicalPx,
 ) {
     let rect = ui.available_rect_before_wrap();
+    let dir_key = ui.id().with(("orientation", dir == Orientation::TopDown));
+    let mut dir = ui.data(|d| d.get_temp(dir_key)).unwrap_or(dir);
     let plot = Plot::new(graph);
     let layout = view.layout(Some(&plot), &super::layout_config(theme, dir));
     let labels = chrome_labels();
@@ -176,9 +190,16 @@ fn paint_view(
         own_zoom_cluster: zoom_cluster,
         labels: &labels,
     };
-    // 표본은 매 프레임 새 뷰 상태로 그리므로 줌 버튼 동작은 적용할 상태가 없다.
     if let Some(action) = draw_graph_canvas(ui, theme, view, &plot, &SamplePainter, &props) {
-        tracing::trace!("gallery dag canvas ignores {action:?}");
+        apply_action(
+            view,
+            &mut dir,
+            action,
+            &layout,
+            egui::vec2(full_width.value(), rect.height()),
+            theme,
+        );
+        ui.data_mut(|d| d.insert_temp(dir_key, dir));
     }
     if let Some(cycle) = &graph.cycle {
         chrome::paint_cycle_banner(ui, theme, rect, cycle);
@@ -193,6 +214,7 @@ pub(super) fn draw_with_details(
     view: &mut GraphView,
     cluster: bool,
     bed: Option<egui::Color32>,
+    dir: Orientation,
 ) {
     let selected = view.selected.clone();
     let frame = tasty_ui_widgets::graph_with_drawer(
@@ -210,18 +232,7 @@ pub(super) fn draw_with_details(
             .flatten()
             .map(Some)
         },
-        |ui, width| {
-            paint_view(
-                ui,
-                theme,
-                graph,
-                Orientation::TopDown,
-                view,
-                cluster,
-                bed,
-                width,
-            )
-        },
+        |ui, width| paint_view(ui, theme, graph, dir, view, cluster, bed, width),
     );
     if let Some(selection) = frame.drawer.flatten() {
         view.selected = selection;
@@ -263,9 +274,17 @@ fn state_tile(
     spec::cluster(ui, theme, caption, |ui| {
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let mut tile = canvas_child(ui, rect, caption);
-        let dir = Orientation::TopDown;
-        let mut view = specimen_view(graph, dir, rect.size(), zoom, selected, theme);
-        draw_with_details(&mut tile, theme, graph, &mut view, true, None);
+        let dir = if graph.id == "small" {
+            Orientation::LeftRight
+        } else {
+            Orientation::TopDown
+        };
+        let key = tile.id().with("specimen_view");
+        let mut view = tile
+            .data(|d| d.get_temp(key))
+            .unwrap_or_else(|| specimen_view(graph, dir, rect.size(), zoom, selected, theme));
+        draw_with_details(&mut tile, theme, graph, &mut view, true, None, dir);
+        tile.data_mut(|d| d.insert_temp(key, view));
     });
 }
 
@@ -281,8 +300,7 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
     let wide = theme.dag_popup_width().value();
     let h = theme.measure_sm.value();
     let narrow = super::surface::NARROW_STAGE_WIDTH.value();
-    // 상세가 우측 패널로 놓이는 가장 좁은 폭.
-    let side = theme.graph_drawer_cover_below().value();
+
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         let tile = egui::vec2(narrow, h);
         state_tile(ui, theme, "empty", &empty, tile, None, None);
@@ -295,24 +313,6 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
             egui::vec2(wide, h),
             None,
             None,
-        );
-        state_tile(
-            ui,
-            theme,
-            "selection + detail",
-            &super::build_dag(),
-            egui::vec2(side, h),
-            None,
-            Some("unit"),
-        );
-        state_tile(
-            ui,
-            theme,
-            "narrow + detail sheet",
-            &super::build_dag(),
-            egui::vec2(narrow, h),
-            None,
-            Some("unit"),
         );
         for (caption, zoom) in [
             ("lod full 100%", 1.0),
@@ -328,6 +328,43 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
         "The host DAG surface, the DAG popup and these specimens all draw through the shared graph \
          view in tasty-ui-widgets. Only the data source, card content and drawer body differ.",
     );
+}
+
+pub fn draw_overlay(ui: &mut egui::Ui, theme: &Theme) {
+    let graph = super::build_dag();
+    spec::stage(ui, theme, StageVariant::Tight, |ui| {
+        let size = egui::vec2(ui.available_width(), theme.measure_sm.value());
+        state_tile(
+            ui,
+            theme,
+            "Select a task to inspect it",
+            &graph,
+            size,
+            None,
+            Some("unit"),
+        );
+    });
+}
+
+pub fn draw_narrow(ui: &mut egui::Ui, theme: &Theme) {
+    let graph = super::build_dag();
+    spec::stage(ui, theme, StageVariant::Wrap, |ui| {
+        for (label, width) in [
+            ("Full-width detail", super::surface::NARROW_STAGE_WIDTH),
+            ("Drawer breakpoint", theme.graph_drawer_cover_below()),
+            ("Popup", theme.dag_popup_width()),
+        ] {
+            state_tile(
+                ui,
+                theme,
+                label,
+                &graph,
+                egui::vec2(width.value(), theme.measure_sm.value()),
+                None,
+                Some("unit"),
+            );
+        }
+    });
 }
 
 /// Tight 예제 영역에 지정한 높이로 캔버스를 그린다.

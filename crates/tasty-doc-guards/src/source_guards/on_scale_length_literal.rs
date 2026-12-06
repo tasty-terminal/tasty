@@ -205,7 +205,7 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         // 탐색기 상세 표의 크기·날짜·종류 열 폭 80·132·92는 디자인 `DetailRow` 열 폭이며 같은 역할의
         // 토큰 접근자가 있지만, 접근자는 ui_zoom을 따라 열 폭이 배율에 따라 달라지므로 리터럴로 둔다.
         // +1: ja·zh-Hans 재연결 상태어 글자당 폭 12(FH_STATUS_WORD_EM_UNMEASURED), 정본 Meta 출처, 대응 역할 토큰 없음.
-        // 그래프 뷰의 상세 패널을 하단 시트로 바꾸는 폭 640(GRAPH_NARROW_DETAIL_SHEET)은 size-640과 숫자만 같다.
+        // 그래프 뷰의 상세 패널을 하단 시트로 바꾸는 폭 640(GRAPH_NARROW_HEADER)은 size-640과 숫자만 같다.
         // size-640은 PresetView 창 높이의 별칭 대상이고 이 폭의 역할 토큰은 없다.
         Some(37),
         "공용 위젯",

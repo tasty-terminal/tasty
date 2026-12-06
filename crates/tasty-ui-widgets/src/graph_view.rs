@@ -19,8 +19,8 @@ pub use canvas::{
     orthogonalize, paint_arrow, paint_edge_line, paint_selection_ring, round_corners, text_width,
 };
 pub use chrome::{
-    GRAPH_NARROW_DETAIL_SHEET, GraphChromeAction, GraphChromeLabels, GraphMinimap,
-    draw_zoom_cluster, paint_graph_minimap, paint_lod_chip, zoom_cluster_rect, zoom_cluster_size,
+    GRAPH_NARROW_HEADER, GraphChromeAction, GraphChromeLabels, GraphMinimap, draw_zoom_cluster,
+    paint_graph_minimap, paint_lod_chip, zoom_cluster_rect, zoom_cluster_size,
 };
 pub use dag_card::{
     DagCardView, DagStatus, dag_card_colors, dag_kind_icon, dag_status_border, dag_status_colors,

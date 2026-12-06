@@ -31,6 +31,12 @@ pub fn draw_dag_graph(
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
     let canvas_bg = frame.canvas_bg(theme);
     let own_zoom_cluster = frame.owns_zoom_cluster();
+    if matches!(frame, GraphFrame::Surface { .. })
+        && view.canvas.selected.is_some()
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        view.canvas.selected = None;
+    }
 
     let Some(data) = view.source.data.clone() else {
         ui.painter().rect_filled(ui.max_rect(), 0.0, canvas_bg);

@@ -248,10 +248,12 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
     );
 
     let rest = egui::Rect::from_min_max(egui::pos2(body.min.x, bar.max.y), body.max);
-    // 배율 표시는 캔버스와 같은 fit 계산 결과를 쓴다.
-    let layout = super::layout(&entry.graph, theme, Orientation::TopDown);
-    let mut view = tasty_ui_widgets::GraphView::default();
-    view.zoom = canvas::fit_zoom(rest.size(), &layout, theme);
+    let key = ui.id().with(("popup_view", salt, &entry.graph.id));
+    let (mut view, mut dir) = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| {
+        let mut view = tasty_ui_widgets::GraphView::default();
+        view.selected = Some("unit".to_owned());
+        (view, Orientation::TopDown)
+    });
     let cluster = tasty_ui_widgets::graph_zoom_cluster_size(theme, true);
     let badge_w = runner::badge_width(ui, theme, &entry.graph.runner);
     let badge_h = theme.dag_runner_height().value();
@@ -267,23 +269,19 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
         ),
         cluster,
     );
-    // 예제의 버튼은 눌러도 바꿀 상태가 없다. 동작은 본체 팝업에서 확인한다.
     if let Some(action) = tasty_ui_widgets::draw_zoom_cluster(
         ui,
         theme,
         cluster_rect,
         &view,
-        Orientation::TopDown,
+        dir,
         &canvas::chrome_labels(),
     ) {
-        tracing::trace!("gallery popup zoom cluster ignores {action:?}");
+        let layout = super::layout(&entry.graph, theme, dir);
+        canvas::apply_action(&mut view, &mut dir, action, &layout, rest.size(), theme);
     }
     runner::paint_badge(ui, theme, badge_rect, &entry.graph.runner);
 
-    let key = ui.id().with(("popup_selection", salt));
-    view.selected = ui
-        .data(|data| data.get_temp::<Option<String>>(key))
-        .unwrap_or_else(|| Some("unit".to_owned()));
     let mut tile = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(salt)
@@ -291,8 +289,8 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     tile.shrink_clip_rect(rest);
-    canvas::draw_with_details(&mut tile, theme, &entry.graph, &mut view, false, None);
-    ui.data_mut(|data| data.insert_temp(key, view.selected));
+    canvas::draw_with_details(&mut tile, theme, &entry.graph, &mut view, false, None, dir);
+    ui.data_mut(|data| data.insert_temp(key, (view, dir)));
 }
 
 /// popup 한 장.

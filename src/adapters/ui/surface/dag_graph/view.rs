@@ -176,6 +176,12 @@ impl DagGraphViewStore {
         self.views.keys().copied()
     }
 
+    pub(crate) fn drawer_open(&self, sid: SurfaceId) -> bool {
+        self.views
+            .get(&sid)
+            .is_some_and(|v| v.canvas.selected.is_some())
+    }
+
     pub fn get_or_init(&mut self, surface_id: SurfaceId) -> &mut DagGraphView {
         self.views.entry(surface_id).or_default()
     }

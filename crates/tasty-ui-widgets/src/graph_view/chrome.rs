@@ -36,7 +36,7 @@ const ZOOM_READOUT_WIDTH: LogicalPx = LogicalPx(46.0);
 /// 이 폭보다 좁으면 줌 숫자를 숨긴다. 대응 디자인 토큰은 없다.
 const NARROW_ZOOM_LABEL: LogicalPx = LogicalPx(400.0);
 /// 상세를 우측 패널로 둘 수 있는 최소 폭. 그 아래는 하단 시트다. 대응 디자인 토큰은 없다.
-pub const GRAPH_NARROW_DETAIL_SHEET: LogicalPx = LogicalPx(640.0);
+pub const GRAPH_NARROW_HEADER: LogicalPx = LogicalPx(640.0);
 
 /// 줌 클러스터 전체 크기 — 버튼 4 개 + (판독창) + 1px 구분선.
 pub fn zoom_cluster_size(theme: &Theme, compact: bool) -> egui::Vec2 {

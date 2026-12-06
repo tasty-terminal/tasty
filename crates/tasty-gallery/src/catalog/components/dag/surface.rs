@@ -1,7 +1,6 @@
 //! 탭 전체를 쓰는 DAG 예제. 좁은 화면에서는 헤더를 여러 줄로 나누고
-//! 러너 힌트·미니맵을 숨기며 상세를 아래쪽으로 옮긴다.
+//! 러너 힌트·미니맵을 숨긴다.
 
-use tasty_dag_layout::Orientation;
 use tasty_icons as icons;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
@@ -230,13 +229,16 @@ pub fn paint(
     // 탭 surface의 포커스. None이면 전시용 캔버스 톤을 쓴다.
     focused: Option<bool>,
 ) {
-    let narrow = rect.width() < tasty_ui_widgets::GRAPH_NARROW_DETAIL_SHEET.value();
+    let narrow = rect.width() < tasty_ui_widgets::GRAPH_NARROW_HEADER.value();
     let pick_key = ui.id().with(("dag_surface_pick", salt));
     let sel_key = ui.id().with(("dag_surface_sel", salt));
     let mut picked: usize = ui.data(|d| d.get_temp(pick_key)).unwrap_or(0);
-    let mut sel: Option<String> = ui
-        .data(|d| d.get_temp(sel_key))
-        .unwrap_or_else(|| initial.map(str::to_owned));
+    let mut view: tasty_ui_widgets::GraphView =
+        ui.data(|d| d.get_temp(sel_key)).unwrap_or_else(|| {
+            let mut view = tasty_ui_widgets::GraphView::default();
+            view.selected = initial.map(str::to_owned);
+            view
+        });
 
     ui.painter()
         .rect_filled(rect, 0.0, theme.bg_panel().to_egui());
@@ -247,8 +249,12 @@ pub fn paint(
     header(ui, theme, header_rect, graphs, &mut picked, rows);
     picked = picked.min(graphs.len() - 1);
     let graph = &graphs[picked];
-    if sel.as_deref().is_some_and(|s| graph.node(s).is_none()) {
-        sel = None;
+    if view
+        .selected
+        .as_deref()
+        .is_some_and(|s| graph.node(s).is_none())
+    {
+        view.selected = None;
     }
 
     let body = egui::Rect::from_min_max(egui::pos2(rect.min.x, header_rect.max.y), rect.max);
@@ -259,8 +265,6 @@ pub fn paint(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     tile.shrink_clip_rect(body);
-    let mut view = tasty_ui_widgets::GraphView::default();
-    view.selected = sel;
     canvas::draw_with_details(
         &mut tile,
         theme,
@@ -268,12 +272,12 @@ pub fn paint(
         &mut view,
         true,
         focused.map(|f| tasty_ui_widgets::surface_bed(theme, f)),
+        tasty_dag_layout::Orientation::TopDown,
     );
-    let sel = view.selected;
 
     ui.data_mut(|d| {
         d.insert_temp(pick_key, picked);
-        d.insert_temp(sel_key, sel);
+        d.insert_temp(sel_key, view);
     });
 }
 

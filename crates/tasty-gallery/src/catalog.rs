@@ -2481,8 +2481,8 @@ pub fn pages() -> Vec<Page> {
                         ),
                         spec(
                             "dag-detail",
-                            "Selected task — side panel · bottom sheet",
-                            Some("288 패널 / 220 시트, 에러 tail 은 경계가 정해진 스크롤 블록"),
+                            "Selected task details",
+                            Some("288 폭 상세 패널, 에러 tail 은 경계가 정해진 스크롤 블록"),
                             components::dag::detail::draw,
                         ),
                         spec(
@@ -2494,17 +2494,19 @@ pub fn pages() -> Vec<Page> {
                         spec(
                             "dag-surface",
                             "Full-tab surface — wide and narrow",
-                            Some("640 아래에서 헤더 2행 · 미니맵 제거 · 상세는 하단 시트"),
+                            Some("창 폭에 따라 헤더를 접고, 상세는 480 미만에서 캔버스 전체를 덮는다"),
                             components::dag::surface::draw,
                         ),
                         spec(
-                            "dag-graph-view",
+                            "graph-view-one-component-two-graphs",
                             "Shared graph view — states",
                             Some(
                                 "본체 DAG surface·팝업과 같은 공통 그래프 뷰 · 빈 · 작은 · 큰 · 선택+상세 · 좁은 폭 · LOD 3단계",
                             ),
                             components::dag::canvas::draw_states,
                         ),
+                        spec("graph-drawer-over-the-canvas", "Graph detail over the canvas", None, components::dag::canvas::draw_overlay),
+                        spec("graph-drawer-narrow-and-popup-minimum", "Narrow graph and popup detail", None, components::dag::canvas::draw_narrow),
                     ],
                 ),
                 section(
@@ -2521,7 +2523,7 @@ pub fn pages() -> Vec<Page> {
                             "dag-window",
                             "Workspace popup — list ⇄ single DAG",
                             Some(
-                                "560 × 460, DrillDown 전면 교체. 상세는 640 아래라 항상 하단 시트",
+                                "560 × 460, 목록에서 DAG로 이동하고 선택한 노드의 상세를 오른쪽에 표시",
                             ),
                             components::dag::window::draw,
                         ),

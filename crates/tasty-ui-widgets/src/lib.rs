@@ -220,7 +220,7 @@ pub use focus_ring::{
 };
 pub use folder_picker::FolderPickerFooter;
 pub use graph_view::{
-    DagCardView, DagStatus, EdgeInk, EdgeLink, GRAPH_NARROW_DETAIL_SHEET, GraphCanvasProps,
+    DagCardView, DagStatus, EdgeInk, EdgeLink, GRAPH_NARROW_HEADER, GraphCanvasProps,
     GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerDock, GraphDrawerSplit,
     GraphEdgeData, GraphFrame, GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView,
     Lod as GraphLod, NodeVisual as GraphNodeVisual, Transform as GraphTransform,
