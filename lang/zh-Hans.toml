@@ -2992,7 +2992,7 @@ help = "目标窗格：数字窗格 ID（仅适用于 --level pane）"
 help = "拆分方向：vertical（默认）或 horizontal"
 
 [cli.help._root.split.arg.type]
-help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、dag_graph"
+help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、dag_graph, child_graph"
 
 [cli.help._root.split.arg.meta]
 help = "要在新 Surface 上设置的元数据 JSON（例如 '{\"nickname\":\"build\"}'）"
@@ -3647,7 +3647,7 @@ help = "格式：table | json。默认值：table（父 ID 表）"
 
 [cli.help._root.terminal.tree]
 about = "显示包含基准 Surface 的祖先和所有后代的父子关系树"
-long = "显示基准终端的祖先和后代。使用 --full-tree 可包含同一根节点下的兄弟节点。已连接的 Tasty 实例支持图查询时，也会显示跨机器关系。JSON 中的 gaps 列出无法访问的连接，diagnostics 列出省略的本地关系。"
+long = "显示基准 Surface 的祖先和所有后代。\n\n指定 `--full-tree` 时，也显示同一根节点下的兄弟节点。Codex 线程等非 Surface 父节点只占一行，不再向上追溯。如果两端的 Tasty 都支持图查询，还会沿连接查询其他机器上的父子关系。JSON 的 `gaps` 列出无法访问的远程连接，`diagnostics` 列出省略的本地父子关系。父 Surface 已关闭的子节点显示为根节点。"
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "基准 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"

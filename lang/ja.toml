@@ -2931,7 +2931,7 @@ help = "対象ペイン: 数値のペイン ID（--level pane のときのみ）
 help = "分割方向: vertical（既定）または horizontal"
 
 [cli.help._root.split.arg.type]
-help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、dag_graph"
+help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、dag_graph、child_graph"
 
 [cli.help._root.split.arg.meta]
 help = "新しいサーフェスに設定するメタデータ JSON（例: '{\"nickname\":\"build\"}'）"
@@ -3503,7 +3503,7 @@ help = "形式: table | json。デフォルト: table（親 ID 表）"
 
 [cli.help._root.terminal.tree]
 about = "基準サーフェスの祖先とすべての子孫を含む子ツリーを表示"
-long = "基準ターミナルの祖先と子孫を表示します。--full-tree を指定すると同じルートの兄弟も表示します。接続先の Tasty が対応していればマシン間の親子関係もたどります。JSON の gaps は到達できなかった箇所、diagnostics は省略されたローカルの関係を示します。"
+long = "基準サーフェスの祖先とすべての子孫を表示します。\n\n`--full-tree` を指定すると、同じルートの兄弟も表示します。Codex スレッドなどサーフェス以外の親は１行で表示し、その先はたどりません。双方の Tasty がグラフ照会に対応していれば、接続先のマシンの親子関係もたどります。JSON の `gaps` には到達できないリモート接続を、`diagnostics` には省略したローカルの親子関係を記録します。親サーフェスが閉じている子はルートとして表示します。"
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "基準サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"

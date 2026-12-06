@@ -3005,7 +3005,7 @@ help = "Target pane: numeric pane ID (only for --level pane)"
 help = "Split direction: vertical (default) or horizontal"
 
 [cli.help._root.split.arg.type]
-help = "Surface type: terminal (default), markdown, explorer, html, image, dag_graph"
+help = "Surface type: terminal (default), markdown, explorer, html, image, dag_graph, child_graph"
 
 [cli.help._root.split.arg.meta]
 help = "Metadata JSON to set on the new surface (e.g. '{\"nickname\":\"build\"}')"
@@ -3577,7 +3577,7 @@ help = "Format: table | json. Default: table (parent ID table)"
 
 [cli.help._root.terminal.tree]
 about = "Show the child tree around a surface: its ancestors and every descendant"
-long = "Show a terminal’s ancestors and descendants. With --full-tree, include siblings under the same root. Connected Tasty instances with graph support can extend the tree across machines. JSON reports unreachable links in gaps and omitted local links in diagnostics."
+long = "Show the child tree around a surface: its ancestors and every descendant.\n\nWith `--full-tree`, show everything under the root, including siblings. A parent that is not a surface, such as a Codex thread, is one row and is not followed further. Negotiated attach connections can extend the tree across machines. JSON reports unreachable links in `gaps` and locally omitted parent links in `diagnostics`. A child whose parent has closed appears as a root."
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "Base surface ID (defaults to caller's TASTY_SURFACE_ID)"
