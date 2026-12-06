@@ -26,6 +26,20 @@ pub(super) fn piece(
     }
     let mut piece = Piece::default();
     let mut st = state();
+    #[cfg(feature = "gui")]
+    {
+        let mut eligible = std::collections::HashSet::new();
+        for n in &graph.nodes {
+            if let NodeId::Local(id) = n.id
+                && (full
+                    || id == base
+                    || matches!(n.parent, Some(NodeId::Local(p)) if eligible.contains(&p)))
+            {
+                eligible.insert(id);
+            }
+        }
+        piece.frontiers.extend(st.lost.frontiers(&eligible));
+    }
     for n in graph.nodes {
         let Some(id) = key(&n.id) else {
             continue;

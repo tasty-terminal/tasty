@@ -2,6 +2,8 @@
 mod dag_projection;
 pub(crate) mod dags;
 #[cfg(feature = "gui")]
+pub(crate) mod lost;
+#[cfg(feature = "gui")]
 pub(crate) mod mirrors;
 #[cfg(feature = "gui")]
 pub(crate) mod projection;
@@ -27,6 +29,8 @@ struct State {
     requests: VecDeque<(Peer, u64, u8, Query)>,
     #[cfg(feature = "gui")]
     mirrors: mirrors::Mirrors,
+    #[cfg(feature = "gui")]
+    lost: lost::LostLinks,
 }
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 fn state() -> MutexGuard<'static, State> {
@@ -57,6 +61,11 @@ pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
             }
             if st.router.peers.len() >= 256 && !st.router.peers.contains_key(&peer) {
                 return;
+            }
+            #[cfg(feature = "gui")]
+            if let Peer::Mirror(ws, _) = peer {
+                let State { mirrors, lost, .. } = &mut *st;
+                mirrors.connected(ws, &instance, lost);
             }
             let first = st.router.peers.insert(peer, instance).is_none();
             if first && matches!(peer, Peer::Holder(..)) {

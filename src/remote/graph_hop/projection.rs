@@ -13,6 +13,12 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
         .filter_map(|n| Some((n.get("id")?.as_str()?, n.get("origin")?.as_u64()?)))
         .collect();
     let mut combined = Piece::default();
+    let eligible = super::lost::eligible(
+        &tree["base"],
+        rows.iter().map(|r| (&r["id"], &r["parent"])),
+        full,
+    );
+    combined.frontiers = super::state().lost.frontiers(&eligible);
     let mut ids = HashMap::new();
     let mut profiles = HashMap::new();
     let mut gaps = Vec::new();
@@ -62,24 +68,7 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
     if combined.nodes.is_empty() && gaps.is_empty() && combined.frontiers.is_empty() {
         return (tree.clone(), false);
     }
-    for alias in &combined.aliases {
-        if let Some(profile) = &alias.profile {
-            profiles
-                .entry(alias.original.instance.clone())
-                .or_insert_with(|| profile.clone());
-        }
-    }
-    for _ in 0..super::MAX_HOPS {
-        let previous = ids.len();
-        for alias in &combined.aliases {
-            if let Some(id) = ids.get(&alias.mirror).copied() {
-                ids.entry(alias.original.clone()).or_insert(id);
-            }
-        }
-        if previous == ids.len() {
-            break;
-        }
-    }
+    resolve_aliases(&combined.aliases, &mut profiles, &mut ids);
     fn wire_id(key: &NodeKey, ids: &HashMap<Address, u32>) -> Value {
         match key {
             NodeKey::Surface(a) => ids.get(a).map_or_else(
@@ -144,6 +133,31 @@ pub(crate) fn expand(tree: &Value, holders: &HashMap<u32, u32>, full: bool) -> (
     cut_cycles(out, &mut gaps);
     output["gaps"] = json!(gaps);
     (output, pending)
+}
+
+fn resolve_aliases(
+    aliases: &[tasty_ipc::graph_hop::Alias],
+    profiles: &mut HashMap<String, String>,
+    ids: &mut HashMap<Address, u32>,
+) {
+    for alias in aliases {
+        if let Some(profile) = &alias.profile {
+            profiles
+                .entry(alias.original.instance.clone())
+                .or_insert_with(|| profile.clone());
+        }
+    }
+    for _ in 0..super::MAX_HOPS {
+        let previous = ids.len();
+        for alias in aliases {
+            if let Some(id) = ids.get(&alias.mirror).copied() {
+                ids.entry(alias.original.clone()).or_insert(id);
+            }
+        }
+        if previous == ids.len() {
+            break;
+        }
+    }
 }
 
 /// Each node has at most one parent. A join with an already completed path is harmless.

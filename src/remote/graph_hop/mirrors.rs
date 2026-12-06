@@ -14,6 +14,7 @@ struct Session {
     remote_ws: u32,
     row: Option<u32>,
     profile: Option<String>,
+    instance: Option<String>,
     mapping: HashMap<u32, u32>,
 }
 #[derive(Default)]
@@ -32,6 +33,15 @@ pub(super) struct MirrorTarget {
     pub profile: Option<String>,
 }
 impl Mirrors {
+    pub(super) fn instance(&self, ws: u32) -> Option<&str> {
+        self.links.get(&ws)?.instance.as_deref()
+    }
+    pub(super) fn connected(&mut self, ws: u32, instance: &str, lost: &mut lost::LostLinks) {
+        if let Some(link) = self.links.get_mut(&ws) {
+            link.instance = Some(instance.to_owned());
+            lost.reconnected(ws, link.remote_ws, link.profile.as_deref(), instance);
+        }
+    }
     pub(super) fn workspace(&self, ws: u32) -> Option<(Peer, u32, bool, bool)> {
         let s = self.links.get(&ws)?;
         Some((s.peer, s.remote_ws, s.capable, s.connected))
@@ -117,6 +127,7 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
                     connected,
                     remote_ws: s.state.remote_workspace,
                     row: s.state.saved_row,
+                    instance: None,
                     mapping: HashMap::new(),
                 },
             );

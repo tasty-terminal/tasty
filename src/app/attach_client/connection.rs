@@ -601,6 +601,12 @@ impl App {
             .and_then(|host| host.engine_id(self));
         let previous = self.popup_layout_before_mirror(owner);
         log_mirror_cleanup(sess, from_disconnect);
+        if from_disconnect {
+            crate::remote::graph_hop::lost::disconnected(
+                sess,
+                self.engines.graph_sessions().map(|s| s.as_ref()),
+            );
+        }
         let saved_row = self.saved_remote_row_engine(sess.state.local_workspace);
         // 행을 없애면 연결 대상을 더 읽을 수 없으므로 표지를 지울 대상을 먼저 잡는다.
         let row_binding = sess

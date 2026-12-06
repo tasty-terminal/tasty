@@ -24,6 +24,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
         NodeId::Local(sid) => serde_json::json!(sid),
         NodeId::External(k) | NodeId::RemoteFrontier { key: k, .. } => serde_json::json!(k),
     };
+    let base_id = raw(&tree.base);
     for n in tree.nodes {
         let mut row = serde_json::json!({"id":raw(&n.id),"parent":n.parent.as_ref().map(raw)});
         match n.id {
@@ -55,7 +56,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
         rows.push(row);
     }
     let (tree, _) = crate::remote::graph_hop::projection::expand(
-        &serde_json::json!({"nodes":rows}),
+        &serde_json::json!({"base":base_id,"nodes":rows}),
         &holders,
         full,
     );
