@@ -284,9 +284,17 @@ Codex에는 이 출력 스캐너가 없으므로 같은 감시가 있다고 설�
 
 `role`, `remote`, `liveness`, `foreground_process`, `foreground_pid`는 `--format json`으로 본다. `--format json`은 IPC 응답을 그대로 낸다. 모양은 명령마다 다르다([plugin 쌍의 차이](../../dev-guide/paired-agent-handlers.md)). `terminal.children`의 각 항목에는 판정 필드 외에 `parent`(부모 surface id 또는 외부 키)와 `last_report_at`(밀리초, 없으면 `null`)이 있다.
 
+### 자식 그래프
+
+터미널에 포커스를 두고 `Alt+G`를 누르거나 도구 메뉴 또는 터미널 우클릭 메뉴에서 **자식 그래프 열기**를 고른다. 팝업은 그 터미널에 속한다. 탭에서 보려면 `child_graph` 종류의 surface를 열고 기준 터미널을 고른다. 검색 목록에는 열린 창과 보관 중인 창의 터미널이 나온다.
+
+기본 보기에는 기준의 조상과 자손이 표시된다. **전체 트리 표시**를 켜면 형제를 포함한다. 설정의 **기타 → 자식 그래프**에서 새 그래프의 기본값을 정할 수 있다. 카드 선택은 그래프 배율을 유지하며 상세를 연다. 선택한 터미널이 만든 DAG가 있으면 상세에서 DAG 목록을 열 수 있다. 하나만 있어도 목록을 거친다. 뒤로 가면 목록과 원래의 자식 그래프로 차례대로 돌아온다.
+
 ### 트리 조회
 
-`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. IPC 요청은 둘 중 하나를 반드시 준다. `terminal.children`처럼 기준을 생략하면 유일한 부모로 대신하는 동작은 없고, 두 명령이 같은 것은 CLI의 `TASTY_SURFACE_ID` 기본값뿐이다. 보이는 노드는 `runtime::child_graph::visible`이 정한다. 지금 이 함수를 부르는 곳은 `terminal.tree`뿐이고, child 그래프 화면은 아직 이 함수를 쓰지 않는다.
+그래프 중계를 지원하는 attach 연결에서는 머신을 넘어 조회한다. mirror로 열린 surface는 로컬 번호를 유지하고, 직접 mirror하지 않은 원격 surface는 프로세스 식별자와 원격 번호로 표시한다. JSON의 `gaps`에는 조회할 수 없었던 연결과 사유가 실린다. 원격 범위와 연결 판정은 [attach 동작](../../dev-guide/attach-behavior.md)을 따른다.
+
+`tasty terminal tree`(`terminal.tree`)는 기준에서 본 child 트리를 낸다. 기준은 `surface`(CLI는 생략하면 caller의 `TASTY_SURFACE_ID`) 또는 `parent_external` 키 하나다. IPC 요청은 둘 중 하나를 반드시 준다. `terminal.children`처럼 기준을 생략하면 유일한 부모로 대신하는 동작은 없고, 두 명령이 같은 것은 CLI의 `TASTY_SURFACE_ID` 기본값뿐이다. 보이는 노드는 `runtime::child_graph::visible`이 정한다. 자식 그래프 탭·팝업과 CLI가 같은 필터와 원격 조회를 사용한다.
 
 - `full_tree`가 없거나 `false`면(`null`은 생략과 같다) 기준에서 root까지의 조상과 기준의 모든 깊이 자손을 낸다. 조상의 다른 자식(형제·삼촌)은 내지 않는다. `true`면 기준의 root 아래 전체를 낸다. 다만 root가 원격 출처 노드(`attach:o<n>`)면 형제를 펼치지 않고, 출처 노드와 기준까지의 경로, 기준의 자손만 낸다. 출처 번호는 client 연결마다 하나라 그 아래 형제가 원격 머신의 서로 다른 부모에 속할 수 있기 때문이다.
 - 부모 관계는 모든 창과 parked 세션의 열린 surface로 판정한다. 다른 창에 열린 부모도 간선이다. 어느 창에도 열려 있지 않은 부모 surface는 registry에 키가 남아 있어도 닫힌 것으로 보고, 그 자식을 root로 둔다. 열려 있지 않은 자식은 내지 않는다. 관계는 요청을 받은 창의 사본에 병합된 범위이고, 판정 필드는 그 창에 열린 자식만 싣는다. 다른 창이 새로 등록한 관계는 요청을 받은 창이 자기 registry를 저장할 때 병합되므로 그 전에는 나오지 않을 수 있다.

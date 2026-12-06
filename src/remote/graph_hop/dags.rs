@@ -190,12 +190,12 @@ pub(crate) fn workspace(
                     task.created_by_surface = task
                         .created_by_surface
                         .and_then(|sid| st.mirrors.local_id(local_ws, sid));
-                    if let Some(v) = task.metadata.pointer_mut("/agent/surface_id") {
-                        *v = v
-                            .as_u64()
-                            .and_then(|n| u32::try_from(n).ok())
-                            .and_then(|sid| st.mirrors.local_id(local_ws, sid))
-                            .map_or(serde_json::Value::Null, serde_json::Value::from);
+                    if let Some(attempt) = &mut task.attempt
+                        && let Some(mut agent) = attempt.agent.take()
+                        && let Some(local) = st.mirrors.local_id(local_ws, agent.surface_id)
+                    {
+                        agent.surface_id = local;
+                        attempt.agent = Some(agent);
                     }
                 }
                 let dags = tasty_agent::group_tasks_into_dags(&tasks);

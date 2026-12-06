@@ -72,10 +72,9 @@ pub enum TerminalCommands {
     ///
     /// With `--full-tree`, show everything under the root, including siblings. A
     /// parent that is not a surface, such as a Codex thread, is one row and is not
-    /// followed further. The tree stops at a parent on another machine
-    /// (`attach:o<n>`), omitting everything beyond that parent on that machine. A
-    /// child whose parent surface is closed is shown as a root. The JSON output also
-    /// lists the parent links that were not drawn and why (`diagnostics`).
+    /// followed further. Negotiated attach connections can extend the tree across
+    /// machines. JSON reports unreachable links in `gaps` and locally omitted
+    /// parent links in `diagnostics`. A child whose parent has closed appears as a root.
     Tree {
         /// Base surface ID (defaults to caller's TASTY_SURFACE_ID)
         #[arg(long)]

@@ -3647,7 +3647,7 @@ help = "格式：table | json。默认值：table（父 ID 表）"
 
 [cli.help._root.terminal.tree]
 about = "显示包含基准 Surface 的祖先和所有后代的父子关系树"
-long = "显示包含基准 Surface 的祖先和所有后代的父子关系树。\n\n指定 `--full-tree` 时，显示根下的完整树，包括同一父节点下的其他子节点。Codex 线程等非 Surface 的父对象只占一行，不再沿该父对象继续追溯。树在另一台机器上的父对象（`attach:o<n>`）处截断，不显示该机器上此边界之外的节点。父 Surface 已关闭的子节点显示为根。JSON 输出还列出未显示的父链接及其原因（`diagnostics`）。"
+long = "显示基准终端的祖先和后代。使用 --full-tree 可包含同一根节点下的兄弟节点。已连接的 Tasty 实例支持图查询时，也会显示跨机器关系。JSON 中的 gaps 列出无法访问的连接，diagnostics 列出省略的本地关系。"
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "基准 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"

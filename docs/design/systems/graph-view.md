@@ -19,7 +19,7 @@
 
 본체는 `src/adapters/ui/surface/graph_source.rs`의 `GraphSource`로 조회를 감싼다. 조회 주기, 진행 중 수신 핸들, 마지막 성공 스냅샷, 오류를 소스가 가진다. DAG는 `DagGraphSource`가 구현한다. 화면 상태 `DagGraphView`는 `source: DagGraphSource`와 `canvas: GraphView` 두 필드로 나뉜다.
 
-데이터 계약에는 아직 동작하지 않는 자리가 있다. 지금 DAG 소스는 이 자리를 쓰지 않고 기본값을 넘긴다.
+DAG 소스는 일반 노드를 사용한다. 자식 터미널 그래프는 외부 부모와 끊긴 연결을 별도 노드로 표시한다.
 
 - `machine_scoped_id(machine, local_id)`: 머신을 넘는 그래프에서 같은 지역 식별자가 겹치지 않게 머신을 식별자 앞에 붙인다.
 - `GraphNodeKind::{External, Gap}`: surface가 아닌 바깥 항목과 끊긴 구간을 대신하는 노드 종류.
@@ -32,3 +32,5 @@
 ## 갤러리
 
 갤러리의 `graph-view-one-component-two-graphs`, `graph-drawer-over-the-canvas`, `graph-drawer-narrow-and-popup-minimum` 예제가 공통 뷰의 상태를 보여 준다: 빈 그래프, 작은 그래프, 큰 그래프, 선택과 상세, 좁은 폭의 전체 상세, LOD 세 단계. 다른 DAG 예제도 캔버스·카드·미니맵·줌 클러스터·Drawer 틀은 같은 함수를 쓴다. 본체 바이너리에만 있는 DAG 헤더, 러너 배지, 사이클 배너, 상세 내용, 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다.
+
+자식 그래프 팝업과 탭은 CLI와 같은 트리 필터를 사용하고 `tasty_ui_widgets::child_graph`의 카드와 공통 캔버스를 그린다. `child-graph-popup` 갤러리 표본도 같은 카드를 사용한다.

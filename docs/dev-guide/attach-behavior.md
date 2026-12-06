@@ -1052,3 +1052,11 @@ Markdown 조회 대기 표시는 plugin의 `user_initiated` 출처를 함께 확
 연결별 opt-in metadata·분할 전송의 [HTML 전송 계약](html-transfer.md)을 따른다. 전송 capability는 HTML viewer capability와 별개다. Linux·Windows·macOS GUI client는 viewer capability까지 협상한 연결의 파일 entry를 native로 표시한다. 구 peer·미지원 client는 placeholder를 유지한다. 하위 리소스와 HTTP(S)는 차단하며 client fallback이 없다.
 
 capture·Git·markdown의 custom control event 태그 검사는 client wire 파서의 `control_event`가 공유한다. 태그가 없거나 다르면 해당 파서는 인식하지 않은 것으로 처리하고 다음 파서로 넘긴다.
+
+## 자식 그래프와 DAG 조회
+
+`ipc.stream.graph-hop`을 지원하는 연결은 기존 Control 스트림에서 프로세스 ID를 교환한다. 아래 방향의 트리 조회는 요청자가 해당 surface를 점유하고 있는지 확인한다. 위 방향은 그 원격 자식의 출처와 holder를 대조하고 연결을 받은 쪽에서 해당 세션의 mirror 번호로 변환한다. attach 점유 자체는 부모 관계를 만들지 않는다.
+
+중계는 요청자에게 짧은 수명의 경로 식별자를 발급한다. 다음 요청 때 같은 연결 세대와 시작 기준의 점유를 다시 확인한다. 연결이 달라졌거나 예상한 프로세스가 응답하지 않으면 결과를 합치지 않는다. 그래프를 연 쪽이 조각과 mirror 별칭을 합친다. 한 조회의 상한은 8홉과 64개 요청이며 한 프레임은 512KiB 이하이다. 연결되지 않은 노드, 구버전, 거절과 시간 초과는 끊긴 구간으로 반환한다.
+
+원격 DAG 조회는 요청한 workspace의 holder만 사용할 수 있다. 결과를 보낼 때 점유를 다시 확인한다. UI는 원격 작업을 원래 workspace의 DAG로 묶고, 생성 터미널과 입력 대기 세션을 현재 mirror 번호에 대응시킨다.
