@@ -5,7 +5,7 @@
 
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    GraphCanvasProps, GraphData as _, GraphFrame, draw_graph_canvas, split_graph_drawer,
+    GraphCanvasProps, GraphData as _, GraphFrame, draw_graph_canvas, graph_with_drawer,
 };
 
 use super::canvas::DagPainter;
@@ -17,7 +17,7 @@ use crate::adapters::ui::surface::graph_source::GraphSource as _;
 /// DAG 그래프를 담는 틀. surface는 자체 헤더·줌 버튼을 그리고 팝업은 back bar의 버튼 동작을 넘긴다.
 pub type DagChrome = GraphFrame<ChromeAction>;
 
-/// 공용 그래프 렌더링. 화면 폭에 따라 상세를 오른쪽 또는 아래에 배치한다.
+/// 공용 그래프 렌더링. 상세는 캔버스 오른쪽에서 겹쳐 열린다.
 /// 사용자가 상세에서 세션 열기를 누르면 그 세션의 surface id 를 돌려준다. 포커스는 호출부가 옮긴다.
 pub fn draw_dag_graph(
     ui: &mut egui::Ui,
@@ -51,7 +51,7 @@ pub fn draw_dag_graph(
             target,
             view,
             chrome_action,
-            egui::Vec2::ZERO,
+            egui::Rect::NOTHING,
             egui::Vec2::ZERO,
             theme,
         );
@@ -68,7 +68,10 @@ pub fn draw_dag_graph(
 
     let cfg = layout_config(theme, *target.direction);
     let layout = view.canvas.layout(Some(graph), &cfg);
-    let graph_size = egui::vec2(layout.width.value(), layout.height.value());
+    let bounds = tasty_ui_widgets::GraphView::node_bounds(
+        &layout,
+        egui::vec2(cfg.node_size.0.value(), cfg.node_size.1.value()),
+    );
 
     let selected = view
         .canvas
@@ -81,6 +84,7 @@ pub fn draw_dag_graph(
     let painter = DagPainter::new(graph, now);
     let props = GraphCanvasProps {
         canvas_bg,
+        full_width: LogicalPx(surface_width),
         layout: &layout,
         orientation: cfg.orientation,
         node_size: egui::vec2(cfg.node_size.0.value(), cfg.node_size.1.value()),
@@ -88,12 +92,28 @@ pub fn draw_dag_graph(
         labels: &labels,
     };
     let canvas_view = &mut view.canvas;
-    let split = split_graph_drawer(
+    let split = graph_with_drawer(
         ui,
         theme,
-        LogicalPx(surface_width),
-        selected.map(|node| move |ui: &mut egui::Ui| draw_detail(ui, theme, graph, node, now)),
-        |ui| draw_graph_canvas(ui, theme, canvas_view, graph, &painter, &props),
+        selected.map(|node| node.id.as_str()),
+        |ui, key| {
+            graph
+                .index_of(key)
+                .and_then(|i| draw_detail(ui, theme, graph, &graph.nodes[i], now))
+        },
+        |ui, full_width| {
+            draw_graph_canvas(
+                ui,
+                theme,
+                canvas_view,
+                graph,
+                &painter,
+                &GraphCanvasProps {
+                    full_width,
+                    ..props
+                },
+            )
+        },
     );
     let viewport = split.viewport;
     let canvas_action = split.canvas.map(ChromeAction::from);
@@ -109,7 +129,7 @@ pub fn draw_dag_graph(
         target,
         view,
         canvas_action.or(chrome_action),
-        graph_size,
+        bounds,
         viewport,
         theme,
     );
@@ -120,7 +140,7 @@ fn apply_chrome(
     target: DagTarget<'_>,
     view: &mut DagGraphView,
     action: Option<ChromeAction>,
-    graph_size: egui::Vec2,
+    bounds: egui::Rect,
     viewport: egui::Vec2,
     theme: &tasty_type_appearance::theme::Theme,
 ) {
@@ -137,7 +157,7 @@ fn apply_chrome(
         }
         Some(ChromeAction::Fit) => {
             view.canvas
-                .fit(graph_size, viewport, theme.dag_canvas_padding());
+                .fit_nodes(bounds, viewport, theme.dag_canvas_padding());
         }
         Some(ChromeAction::Zoom(steps)) => {
             view.canvas.zoom_by(steps, viewport / 2.0);

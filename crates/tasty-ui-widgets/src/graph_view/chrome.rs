@@ -100,7 +100,7 @@ pub fn draw_zoom_cluster(
     theme: &Theme,
     rect: egui::Rect,
     view: &GraphView,
-    orientation: Orientation,
+    _orientation: Orientation,
     labels: &GraphChromeLabels<'_>,
 ) -> Option<GraphChromeAction> {
     let compact = rect.width() < zoom_cluster_size(theme, false).x;
@@ -177,10 +177,7 @@ pub fn draw_zoom_cluster(
     ) {
         action = Some(GraphChromeAction::Fit);
     }
-    let dir_icon = match orientation {
-        Orientation::LeftRight => tasty_icons::ARROW_RIGHT,
-        Orientation::TopDown => tasty_icons::ARROW_DOWN,
-    };
+    let dir_icon = tasty_icons::SWAP;
     if cluster_cell(
         ui,
         theme,
@@ -320,11 +317,12 @@ pub fn paint_graph_minimap<G: GraphData, P: GraphPainter<G>>(
         theme.dag_minimap_bg().to_egui(),
     );
 
-    let k = (size.x / graph_size.x).min(size.y / graph_size.y);
+    let plot_size = map.shrink(theme.spacing_xs.value()).size();
+    let k = (plot_size.x / graph_size.x).min(plot_size.y / graph_size.y);
     let base = map.min + (size - graph_size * k) / 2.0;
-    let node = theme.dag_minimap_node().to_egui();
+
     let (nw, nh) = (node_size.x * k, node_size.y * k);
-    let node_dim = theme.dag_minimap_node_dim().to_egui();
+
     for (n, data) in layout.nodes.iter().zip(graph.nodes()) {
         painter.rect_filled(
             egui::Rect::from_min_size(
@@ -332,11 +330,7 @@ pub fn paint_graph_minimap<G: GraphData, P: GraphPainter<G>>(
                 egui::vec2(nw.max(1.0), nh.max(1.0)),
             ),
             0.0,
-            if painter_impl.minimap_dimmed(data) {
-                node_dim
-            } else {
-                node
-            },
+            painter_impl.minimap_color(theme, data),
         );
     }
 

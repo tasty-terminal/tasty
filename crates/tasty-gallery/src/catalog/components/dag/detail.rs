@@ -140,31 +140,6 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
     // 상위 예제의 0 간격을 그대로 쓰면 라벨이 붙으므로 본문 간격을 다시 지정한다.
     ui.spacing_mut().item_spacing = egui::vec2(theme.spacing_sm.value(), theme.spacing_md.value());
 
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-        let btn = theme.dag_chrome_height().value();
-        ui.allocate_ui_with_layout(
-            egui::vec2(
-                (ui.available_width() - btn - theme.spacing_sm.value()).max(0.0),
-                btn,
-            ),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.label(
-                    egui::RichText::new(&node.name)
-                        .size(theme.font_size_body.value())
-                        .strong()
-                        .color(theme.text_primary().to_egui()),
-                );
-            },
-        );
-        IconButton::new()
-            .size(ControlSize::Sm)
-            .show(ui, theme, &|ui, rect, c| {
-                icons::CLOSE.image(rect.height(), c).paint_at(ui, rect);
-            });
-    });
-
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
         ui.label(
@@ -359,6 +334,14 @@ pub fn draw_docked(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
+    if let Some(node) = graph.node(id) {
+        tasty_ui_widgets::drawer_heading(
+            &mut child,
+            theme,
+            &node.name,
+            tasty_i18n::t("dag.detail.close"),
+        );
+    }
     let jump =
         tasty_ui_widgets::drawer_body(&mut child, theme, |ui| draw_body(ui, theme, graph, id))
             .flatten();

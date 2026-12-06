@@ -81,12 +81,14 @@ pub trait GraphPainter<G: GraphData> {
     fn hover_text(&self, node: &G::Node) -> String;
 
     /// 미니맵에서 흐리게 칠할 노드.
-    fn minimap_dimmed(&self, node: &G::Node) -> bool;
+    fn minimap_color(&self, theme: &Theme, node: &G::Node) -> egui::Color32;
 }
 
 /// 캔버스 한 장의 입력.
 pub struct GraphCanvasProps<'a> {
     pub canvas_bg: egui::Color32,
+    /// Full viewport width, including the portion behind the drawer.
+    pub full_width: LogicalPx,
     pub layout: &'a GraphLayout,
     pub orientation: Orientation,
     /// 레이아웃에 넘긴 카드 크기(배율 1).
@@ -113,10 +115,21 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, props.canvas_bg);
 
-    let graph_size = egui::vec2(layout.width.value(), layout.height.value());
-    // 같은 그래프·방향·뷰포트에서는 자동 맞춤을 반복하지 않아 사용자의 이동·배율을 유지한다.
-    if !graph.nodes().is_empty() && view.take_fit(graph.graph_key(), orientation, rect.size()) {
-        view.fit(graph_size, rect.size(), theme.dag_canvas_padding());
+    let viewport = egui::vec2(props.full_width.value(), rect.height());
+    if !graph.nodes().is_empty() && view.take_fit(graph.graph_key(), orientation, viewport) {
+        view.fit_nodes(
+            GraphView::node_bounds(layout, props.node_size),
+            viewport,
+            theme.dag_canvas_padding(),
+        );
+    }
+    let reveal_limit = (rect.width() < viewport.x
+        && props.full_width >= theme.graph_drawer_cover_below())
+    .then(|| viewport.x - theme.graph_drawer_width().value() - theme.graph_reveal_margin().value());
+    view.reveal(layout, props.node_size.x, reveal_limit);
+    if rect.width() <= 0.0 {
+        view.reset_wheel_zoom();
+        return None;
     }
 
     // 줌 버튼 영역을 미리 확보해 캔버스 이동·선택에서 제외한다.
@@ -408,7 +421,7 @@ pub fn round_corners(points: &[egui::Pos2], r: LogicalPx) -> Vec<egui::Pos2> {
     if points.len() < 3 || r <= LogicalPx(0.5) {
         return points.to_vec();
     }
-    const ARC_STEPS: usize = 4;
+    const ARC_STEPS: usize = 6;
     let mut out = vec![points[0]];
     for i in 1..points.len() - 1 {
         let (prev, cur, next) = (points[i - 1], points[i], points[i + 1]);
@@ -451,9 +464,9 @@ pub fn paint_arrow(
         return;
     }
     let normal = egui::vec2(-dir.y, dir.x);
-    let back = tip - dir * size;
+    let back = tip - dir * (size * 0.875);
     painter.add(egui::Shape::convex_polygon(
-        vec![tip, back + normal * size * 0.4, back - normal * size * 0.4],
+        vec![tip, back + normal * size * 0.5, back - normal * size * 0.5],
         color,
         egui::Stroke::NONE,
     ));

@@ -64,6 +64,7 @@ pub struct GraphView {
     /// 자동 맞춤을 적용한 그래프·방향·뷰포트 조합.
     fit_key: Option<String>,
     layout: Option<CachedLayout>,
+    revealed: Option<String>,
     /// 한 노치에 못 미친 줌 휠 양(포인트). 고해상도 휠의 작은 입력을 모은다.
     wheel_zoom_rest: f32,
 }
@@ -76,6 +77,7 @@ impl Default for GraphView {
             selected: None,
             fit_key: None,
             layout: None,
+            revealed: None,
             wheel_zoom_rest: 0.0,
         }
     }
@@ -155,6 +157,39 @@ impl GraphView {
         self.wheel_zoom_rest = 0.0;
     }
 
+    /// Bounds of the cards. Edge channels may extend beyond them.
+    pub fn node_bounds(layout: &GraphLayout, size: egui::Vec2) -> egui::Rect {
+        layout.nodes.iter().fold(egui::Rect::NOTHING, |r, n| {
+            r.union(egui::Rect::from_min_size(
+                egui::pos2(n.x.value(), n.y.value()),
+                size,
+            ))
+        })
+    }
+
+    pub fn fit_nodes(&mut self, bounds: egui::Rect, viewport: egui::Vec2, pad: LogicalPx) {
+        if bounds.is_positive() {
+            self.fit(bounds.size(), viewport, pad);
+            self.offset -= bounds.min.to_vec2() * self.zoom;
+        }
+    }
+
+    /// Reveal only on selection or fit. Panning afterwards stays under user control.
+    pub(super) fn reveal(&mut self, layout: &GraphLayout, card_width: f32, limit: Option<f32>) {
+        let Some((id, right_limit)) = self.selected.as_deref().zip(limit) else {
+            self.revealed = None;
+            return;
+        };
+        if self.revealed.as_deref() == Some(id) {
+            return;
+        }
+        if let Some(node) = layout.nodes.iter().find(|n| n.id == id) {
+            let right = self.offset.x + (node.x.value() + card_width) * self.zoom;
+            self.offset.x -= (right - right_limit).max(0.0);
+            self.revealed = Some(id.to_owned());
+        }
+    }
+
     /// 그래프 전체가 들어오도록 줌/오프셋을 맞춘다.
     pub fn fit(&mut self, graph_size: egui::Vec2, viewport: egui::Vec2, padding: LogicalPx) {
         if graph_size.x <= 0.0 || graph_size.y <= 0.0 {
@@ -165,6 +200,7 @@ impl GraphView {
         let k = (usable.x / graph_size.x)
             .min(usable.y / graph_size.y)
             .clamp(ZOOM_MIN, ZOOM_FIT_MAX);
+        self.revealed = None;
         self.zoom = k;
         self.offset = egui::vec2(
             ((viewport.x - graph_size.x * k) / 2.0).max(padding),

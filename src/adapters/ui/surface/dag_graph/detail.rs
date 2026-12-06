@@ -2,7 +2,7 @@
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, IconButton, TagVariant, drawer_body, drawer_mono_row,
+    Button, ButtonVariant, ControlSize, TagVariant, drawer_body, drawer_mono_row,
     drawer_row as row, drawer_section as section, drawer_text_block, margin_all, tag, vspace,
 };
 
@@ -11,7 +11,6 @@ use super::model::{
     node_duration,
 };
 use super::node::{node_colors, status_colors};
-use crate::adapters::ui::icons;
 use crate::i18n::{t, t_fmt, t_fmt2};
 
 /// 상세 패널에서 나온 사용자 조작.
@@ -32,12 +31,11 @@ pub fn draw_detail(
     node: &DagNodeData,
     now_ms: u64,
 ) -> Option<DetailAction> {
-    let mut action = None;
+    let mut action = tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("dag.detail.close"))
+        .then_some(DetailAction::Close);
 
     drawer_body(ui, theme, |ui| {
-        if header(ui, theme, node) {
-            action = Some(DetailAction::Close);
-        }
+        status_header(ui, theme, node);
         vspace(ui, theme.spacing_sm);
         if let Some(surface) = awaiting_notice(ui, theme, node, now_ms) {
             action = Some(DetailAction::OpenSession(surface));
@@ -120,33 +118,8 @@ pub fn draw_detail(
 }
 
 /// 이름·상태·종류·ID와 닫기 버튼.
-fn header(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) -> bool {
+fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) {
     let (bar, _, label_fg) = node_colors(theme, node);
-    let mut close = false;
-    ui.horizontal_top(|ui| {
-        let btn = theme.dag_chrome_height().value();
-        ui.allocate_ui_with_layout(
-            egui::vec2(
-                (ui.available_width() - btn - theme.spacing_sm.value()).max(0.0),
-                btn,
-            ),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.label(
-                    egui::RichText::new(&node.name)
-                        .size(theme.font_size_body.value())
-                        .color(theme.text_primary().to_egui()),
-                );
-            },
-        );
-        close = IconButton::new()
-            .size(ControlSize::Sm)
-            .show(ui, theme, &|ui, rect, c| {
-                icons::CLOSE.image(rect.height(), c).paint_at(ui, rect)
-            })
-            .on_hover_text(t("dag.detail.close"))
-            .clicked();
-    });
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(node.glyph())
@@ -167,7 +140,6 @@ fn header(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) -> bool {
             false,
         );
     });
-    close
 }
 
 /// 입력 대기 알림 — 누가 무엇을 기다리는지와 그 세션을 여는 버튼. 눌리면 세션 surface id.

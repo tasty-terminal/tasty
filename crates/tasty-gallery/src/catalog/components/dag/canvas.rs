@@ -61,8 +61,16 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
         n.hover_text()
     }
 
-    fn minimap_dimmed(&self, n: &Node) -> bool {
-        n.status.is_dim()
+    fn minimap_color(&self, theme: &Theme, node: &Node) -> egui::Color32 {
+        if node.status.is_dim() {
+            theme.dag_minimap_node_dim().to_egui()
+        } else {
+            node::with_card(node, |card| {
+                tasty_ui_widgets::dag_card_colors(theme, card.status, card.awaiting)
+                    .0
+                    .to_egui()
+            })
+        }
     }
 }
 
@@ -89,8 +97,8 @@ pub fn node_size(theme: &Theme) -> egui::Vec2 {
 /// 캔버스가 열릴 때 공통 뷰가 고르는 배율.
 pub fn fit_zoom(viewport: egui::Vec2, layout: &GraphLayout, theme: &Theme) -> f32 {
     let mut view = GraphView::default();
-    view.fit(
-        egui::vec2(layout.width.value(), layout.height.value()),
+    view.fit_nodes(
+        GraphView::node_bounds(layout, node_size(theme)),
         viewport,
         theme.dag_canvas_padding(),
     );
@@ -115,7 +123,16 @@ pub fn paint(
     let mut view = GraphView::default();
     view.selected = selected.clone();
     let mut layer = canvas_child(ui, rect, &graph.id);
-    paint_view(&mut layer, theme, graph, dir, &mut view, zoom_cluster, bed);
+    paint_view(
+        &mut layer,
+        theme,
+        graph,
+        dir,
+        &mut view,
+        zoom_cluster,
+        bed,
+        LogicalPx(rect.width()),
+    );
     *selected = view.selected;
 }
 
@@ -127,11 +144,15 @@ fn canvas_child(ui: &mut egui::Ui, rect: egui::Rect, salt: &str) -> egui::Ui {
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    layer.set_clip_rect(rect);
+    layer.shrink_clip_rect(rect);
     layer
 }
 
 /// 남은 자리 전체에 공통 캔버스를 그린다. 뷰 상태는 호출자가 정한다.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the gallery supplies the drawing frame and graph state separately"
+)]
 fn paint_view(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -140,12 +161,14 @@ fn paint_view(
     view: &mut GraphView,
     zoom_cluster: bool,
     bed: Option<egui::Color32>,
+    full_width: LogicalPx,
 ) {
     let rect = ui.available_rect_before_wrap();
     let plot = Plot::new(graph);
     let layout = view.layout(Some(&plot), &super::layout_config(theme, dir));
     let labels = chrome_labels();
     let props = GraphCanvasProps {
+        full_width,
         canvas_bg: bed.unwrap_or_else(|| theme.dag_canvas_bg().to_egui()),
         layout: &layout,
         orientation: dir,
@@ -159,6 +182,49 @@ fn paint_view(
     }
     if let Some(cycle) = &graph.cycle {
         chrome::paint_cycle_banner(ui, theme, rect, cycle);
+    }
+}
+
+/// Gallery surfaces and popup graph steps share the application's drawer layout.
+pub(super) fn draw_with_details(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    graph: &Graph,
+    view: &mut GraphView,
+    cluster: bool,
+    bed: Option<egui::Color32>,
+) {
+    let selected = view.selected.clone();
+    let frame = tasty_ui_widgets::graph_with_drawer(
+        ui,
+        theme,
+        selected.as_deref(),
+        |ui, id| {
+            let node = graph.node(id)?;
+            if tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("dag.detail.close")) {
+                return Some(None);
+            }
+            tasty_ui_widgets::drawer_body(ui, theme, |ui| {
+                super::detail::draw_body(ui, theme, graph, id)
+            })
+            .flatten()
+            .map(Some)
+        },
+        |ui, width| {
+            paint_view(
+                ui,
+                theme,
+                graph,
+                Orientation::TopDown,
+                view,
+                cluster,
+                bed,
+                width,
+            )
+        },
+    );
+    if let Some(selection) = frame.drawer.flatten() {
+        view.selected = selection;
     }
 }
 
@@ -198,24 +264,8 @@ fn state_tile(
         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let mut tile = canvas_child(ui, rect, caption);
         let dir = Orientation::TopDown;
-        let drawer = selected.map(|id| {
-            move |ui: &mut egui::Ui| {
-                tasty_ui_widgets::drawer_body(ui, theme, |ui| {
-                    super::detail::draw_body(ui, theme, graph, id)
-                })
-            }
-        });
-        tasty_ui_widgets::split_graph_drawer(
-            &mut tile,
-            theme,
-            LogicalPx(rect.width()),
-            drawer,
-            |ui| {
-                let viewport = ui.available_size();
-                let mut view = specimen_view(graph, dir, viewport, zoom, selected, theme);
-                paint_view(ui, theme, graph, dir, &mut view, true, None);
-            },
-        );
+        let mut view = specimen_view(graph, dir, rect.size(), zoom, selected, theme);
+        draw_with_details(&mut tile, theme, graph, &mut view, true, None);
     });
 }
 
@@ -232,7 +282,7 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
     let h = theme.measure_sm.value();
     let narrow = super::surface::NARROW_STAGE_WIDTH.value();
     // 상세가 우측 패널로 놓이는 가장 좁은 폭.
-    let side = tasty_ui_widgets::GRAPH_NARROW_DETAIL_SHEET.value();
+    let side = theme.graph_drawer_cover_below().value();
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         let tile = egui::vec2(narrow, h);
         state_tile(ui, theme, "empty", &empty, tile, None, None);

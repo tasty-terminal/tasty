@@ -2,7 +2,7 @@
 //!
 //! 계층: 데이터([`GraphData`]) → 레이아웃([`GraphView::layout`], `tasty-dag-layout`) →
 //! 캔버스([`draw_graph_canvas`]: 점 격자·꺾인선·화살촉·선택 링·미니맵·줌 클러스터·LOD 칩) →
-//! 선택([`GraphView::selected`]) → 상세 자리([`split_graph_drawer`]) → 틀([`GraphFrame`]).
+//! 선택([`GraphView::selected`]) → 상세 자리([`graph_with_drawer`]) → 틀([`GraphFrame`]).
 //! 카드 내용·간선 잉크는 [`GraphPainter`]로, 상세 내용은 클로저로 받는다.
 //! DAG 카드([`paint_dag_card`])는 본체 DAG painter와 갤러리 DAG 표본이 같이 부른다.
 //! 노드 의미·문구·조회 주기는 호출자가 가진다. 계약은 docs/architecture/ui-widgets-crate.md.
@@ -27,8 +27,8 @@ pub use dag_card::{
     paint_dag_card,
 };
 pub use frame::{
-    GraphDrawerDock, GraphDrawerSplit, GraphFrame, drawer_body, drawer_mono_row, drawer_row,
-    drawer_section, drawer_text_block, paint_drawer_divider, split_graph_drawer,
+    GraphDrawerDock, GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_mono_row,
+    drawer_row, drawer_section, drawer_text_block, graph_with_drawer, paint_drawer_divider,
 };
 pub use model::{
     EdgeLink, GraphData, GraphEdgeData, GraphNodeData, GraphNodeKind, machine_scoped_id,

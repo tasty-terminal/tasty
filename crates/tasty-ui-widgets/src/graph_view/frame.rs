@@ -1,12 +1,10 @@
 //! 그래프 뷰를 담는 틀과 상세(Drawer) 자리.
-//! 상세는 넓은 화면에서 우측 고정폭 패널, 좁은 화면에서 하단 시트다. 내용은 호출자가 채운다.
+//! 상세는 캔버스 위에 겹치며, 가려진 영역은 캔버스 입력을 받지 않는다.
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use crate::{ControlSize, IconButton, margin_all};
-
-use super::chrome::GRAPH_NARROW_DETAIL_SHEET;
 
 /// 그래프 뷰를 담는 틀. surface는 자체 헤더·줌 버튼을 그리고 팝업은 back bar의 버튼 동작을 받아 처리한다.
 pub enum GraphFrame<A> {
@@ -70,68 +68,134 @@ pub struct GraphDrawerSplit<C, D> {
     pub viewport: egui::Vec2,
 }
 
-/// 상세가 있으면 화면 폭에 따라 오른쪽 또는 아래에 배치하고 나머지를 캔버스에 준다.
-/// `surface_width`는 틀 전체 폭이다(헤더를 그리기 전에 잰 값).
-pub fn split_graph_drawer<C, D>(
+/// Draw the full graph viewport with the drawer sliding over its right edge.
+/// The canvas receives its full layout width and a Ui limited to the exposed area.
+pub fn graph_with_drawer<C, D>(
     ui: &mut egui::Ui,
     theme: &Theme,
-    surface_width: LogicalPx,
-    drawer: Option<impl FnOnce(&mut egui::Ui) -> D>,
-    canvas: impl FnOnce(&mut egui::Ui) -> C,
+    selected: Option<&str>,
+    drawer: impl FnOnce(&mut egui::Ui, &str) -> D,
+    canvas: impl FnOnce(&mut egui::Ui, LogicalPx) -> C,
 ) -> GraphDrawerSplit<C, D> {
-    let wide = surface_width >= GRAPH_NARROW_DETAIL_SHEET;
-    let Some(drawer) = drawer else {
-        let viewport = ui.available_size();
-        return GraphDrawerSplit {
-            canvas: canvas(ui),
-            drawer: None,
-            viewport,
-        };
-    };
-    let mut canvas_out = None;
-    let mut drawer_out = None;
-    let viewport;
-    if !wide {
-        // 좁은 화면: 캔버스(위) + 하단 시트. 경계선은 시트 **위쪽 가로선**이다.
-        let sheet_h = theme.dag_detail_sheet_height().value();
-        let canvas_h = (ui.available_height() - sheet_h).max(0.0);
-        viewport = egui::vec2(ui.available_width(), canvas_h);
-        ui.allocate_ui(viewport, |ui| canvas_out = Some(canvas(ui)));
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), sheet_h),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                let dock = ui.available_rect_before_wrap();
-                drawer_out = Some(drawer(ui));
-                paint_drawer_divider(ui.painter(), theme, dock, GraphDrawerDock::Sheet);
-            },
-        );
+    let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+    let id = ui.id().with("graph_drawer");
+    let duration = if theme.reduced_motion {
+        0.0
     } else {
-        // 넓은 화면: 캔버스 | 우측 패널. 경계선은 패널 **왼쪽 세로선**이다.
-        let panel_w = theme.dag_detail_width().value();
-        let canvas_w = (ui.available_width() - panel_w).max(0.0);
-        viewport = egui::vec2(canvas_w, ui.available_height());
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui(viewport, |ui| canvas_out = Some(canvas(ui)));
-            ui.allocate_ui_with_layout(
-                egui::vec2(panel_w, ui.available_height()),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    let dock = ui.available_rect_before_wrap();
-                    drawer_out = Some(drawer(ui));
-                    paint_drawer_divider(ui.painter(), theme, dock, GraphDrawerDock::Side);
-                },
+        theme.graph_drawer_motion().to_secs_f32()
+    };
+    let progress = ui.ctx().animate_bool_with_time_and_easing(
+        id,
+        selected.is_some(),
+        duration,
+        egui::emath::easing::cubic_out,
+    );
+    // Keep drawing the last selection during its close animation.
+    let shown = ui.data_mut(|data| {
+        if let Some(key) = selected {
+            if data.get_temp::<String>(id).as_deref() != Some(key) {
+                data.insert_temp(id, key.to_owned());
+            }
+        } else if progress == 0.0 {
+            data.remove::<String>(id);
+        }
+        data.get_temp::<String>(id)
+    });
+    let width = if rect.width() < theme.graph_drawer_cover_below().value() {
+        rect.width()
+    } else {
+        theme.graph_drawer_width().value().min(rect.width())
+    };
+    let boundary = rect.right() - width * progress;
+    let exposed = egui::Rect::from_min_max(rect.min, egui::pos2(boundary, rect.bottom()));
+    let mut surface = ui.new_child(egui::UiBuilder::new().id_salt("canvas").max_rect(exposed));
+    surface.shrink_clip_rect(exposed);
+    let canvas = canvas(&mut surface, LogicalPx(rect.width()));
+    let drawer = shown.filter(|_| progress > 0.0).map(|key| {
+        let slot = egui::Rect::from_min_size(
+            egui::pos2(boundary, rect.top()),
+            egui::vec2(width, rect.height()),
+        );
+        let painter = ui.painter_at(rect);
+        if width < rect.width() {
+            painter.add(
+                theme
+                    .shadow_popover()
+                    .to_egui()
+                    .as_shape(slot, egui::CornerRadius::ZERO),
             );
-        });
-    }
+        }
+        painter.rect_filled(slot, 0.0, theme.dag_detail_bg().to_egui());
+        let mut panel = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("drawer", &key))
+                .max_rect(slot)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        panel.shrink_clip_rect(slot.intersect(rect));
+        if selected.is_none() {
+            panel.disable();
+        }
+        let result = drawer(&mut panel, &key);
+        paint_drawer_divider(&painter, theme, slot, GraphDrawerDock::Side);
+        result
+    });
     GraphDrawerSplit {
-        canvas: canvas_out.expect("canvas closure runs inside allocate_ui"),
-        drawer: drawer_out,
-        viewport,
+        canvas,
+        drawer,
+        viewport: rect.size(),
     }
 }
 
-/// 상세 본문 틀 — 바탕을 채우고 여백 안에서 세로로 스크롤한다. 구분선은 배치를 정한 쪽이 그린다.
+/// The title and close button remain accessible while the detail body scrolls.
+pub fn drawer_heading(ui: &mut egui::Ui, theme: &Theme, title: &str, close_label: &str) -> bool {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(
+            ui.available_width(),
+            theme.graph_drawer_head_height().value(),
+        ),
+        egui::Sense::hover(),
+    );
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("heading")
+            .max_rect(rect.shrink2(egui::vec2(theme.spacing_xs.value(), 0.0)))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    row.shrink_clip_rect(rect);
+    let close = IconButton::new()
+        .size(ControlSize::Sm)
+        .show(&mut row, theme, &|ui, r, c| {
+            tasty_icons::CLOSE.image(r.height(), c).paint_at(ui, r)
+        })
+        .on_hover_text(close_label)
+        .clicked();
+    let text = row.available_rect_before_wrap();
+    let mut label = row.new_child(
+        egui::UiBuilder::new()
+            .max_rect(text)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    label.add_space((theme.dag_detail_padding() - theme.spacing_xs).value());
+    label.add(
+        egui::Label::new(
+            egui::RichText::new(title)
+                .strong()
+                .size(theme.font_size_body.value()),
+        )
+        .truncate(),
+    );
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom(),
+        egui::Stroke::new(
+            theme.border_width.value(),
+            theme.dag_detail_border().to_egui(),
+        ),
+    );
+    close
+}
+
 pub fn drawer_body<R>(
     ui: &mut egui::Ui,
     theme: &Theme,

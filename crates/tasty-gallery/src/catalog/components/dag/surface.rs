@@ -7,8 +7,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{IconButton, select};
 
-use super::detail::Dock;
-use super::{Graph, canvas, detail, runner};
+use super::{Graph, canvas, runner};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 무대에서 좁은 변형에 주는 폭 — 디자인 "narrow floor 320px".
@@ -253,56 +252,24 @@ pub fn paint(
     }
 
     let body = egui::Rect::from_min_max(egui::pos2(rect.min.x, header_rect.max.y), rect.max);
-    let (canvas_rect, detail_rect) = match (&sel, narrow) {
-        (None, _) => (body, None),
-        (Some(_), false) => {
-            let w = theme.dag_detail_width().value().min(body.width() / 2.0);
-            (
-                egui::Rect::from_min_max(body.min, egui::pos2(body.max.x - w, body.max.y)),
-                Some(egui::Rect::from_min_max(
-                    egui::pos2(body.max.x - w, body.min.y),
-                    body.max,
-                )),
-            )
-        }
-        (Some(_), true) => {
-            let h = theme
-                .dag_detail_sheet_height()
-                .value()
-                .min(body.height() / 2.0);
-            (
-                egui::Rect::from_min_max(body.min, egui::pos2(body.max.x, body.max.y - h)),
-                Some(egui::Rect::from_min_max(
-                    egui::pos2(body.min.x, body.max.y - h),
-                    body.max,
-                )),
-            )
-        }
-    };
-
-    canvas::paint(
-        ui,
+    let mut tile = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(salt)
+            .max_rect(body)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    tile.shrink_clip_rect(body);
+    let mut view = tasty_ui_widgets::GraphView::default();
+    view.selected = sel;
+    canvas::draw_with_details(
+        &mut tile,
         theme,
-        canvas_rect,
         graph,
-        Orientation::TopDown,
-        &mut sel,
+        &mut view,
         true,
         focused.map(|f| tasty_ui_widgets::surface_bed(theme, f)),
     );
-
-    if let (Some(dr), Some(id)) = (detail_rect, sel.clone()) {
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(dr)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        child.set_clip_rect(dr);
-        let dock = if narrow { Dock::Sheet } else { Dock::Side };
-        if let Some(jump) = detail::draw_docked(&mut child, theme, graph, &id, dock, dr.size()) {
-            sel = Some(jump);
-        }
-    }
+    let sel = view.selected;
 
     ui.data_mut(|d| {
         d.insert_temp(pick_key, picked);

@@ -63,8 +63,13 @@ impl GraphPainter<DagGraphData> for DagPainter {
         node.hover_text(self.now_ms)
     }
 
-    fn minimap_dimmed(&self, node: &DagNodeData) -> bool {
-        node.status.is_dimmed()
+    fn minimap_color(&self, theme: &Theme, node: &DagNodeData) -> egui::Color32 {
+        if node.status.is_dimmed() {
+            theme.dag_minimap_node_dim()
+        } else {
+            super::node::node_colors(theme, node).0
+        }
+        .to_egui()
     }
 }
 

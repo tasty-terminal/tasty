@@ -1,5 +1,5 @@
 //! DAG 목록과 상세를 번갈아 보여주는 팝업 예제.
-//! 팝업 폭이 상세 패널을 나란히 둘 기준보다 좁아 상세는 항상 아래에 표시한다.
+//! 그래프 단계는 탭과 같은 상세 패널을 사용한다.
 
 use tasty_dag_layout::Orientation;
 use tasty_icons as icons;
@@ -10,9 +10,8 @@ use tasty_ui_widgets::{
     multi_select,
 };
 
-use super::detail::Dock;
 use super::rows::Entry;
-use super::{canvas, detail, rows, runner};
+use super::{canvas, rows, runner};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 시안 확정 크기 — `--tasty-dag-popup-width` / `-height`.
@@ -248,21 +247,11 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
         theme.text_primary().to_egui(),
     );
 
-    // 상세 시트는 하단 고정 — popup 폭이 640 아래라 우측 패널 분기가 없다.
-    let sheet_h = theme
-        .dag_detail_sheet_height()
-        .value()
-        .min((body.height() - bar_h) / 2.0);
     let rest = egui::Rect::from_min_max(egui::pos2(body.min.x, bar.max.y), body.max);
-    let canvas_rect =
-        egui::Rect::from_min_max(rest.min, egui::pos2(rest.max.x, rest.max.y - sheet_h));
-    let sheet_rect =
-        egui::Rect::from_min_max(egui::pos2(rest.min.x, rest.max.y - sheet_h), rest.max);
-
     // 배율 표시는 캔버스와 같은 fit 계산 결과를 쓴다.
     let layout = super::layout(&entry.graph, theme, Orientation::TopDown);
     let mut view = tasty_ui_widgets::GraphView::default();
-    view.zoom = canvas::fit_zoom(canvas_rect.size(), &layout, theme);
+    view.zoom = canvas::fit_zoom(rest.size(), &layout, theme);
     let cluster = tasty_ui_widgets::graph_zoom_cluster_size(theme, true);
     let badge_w = runner::badge_width(ui, theme, &entry.graph.runner);
     let badge_h = theme.dag_runner_height().value();
@@ -291,29 +280,19 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
     }
     runner::paint_badge(ui, theme, badge_rect, &entry.graph.runner);
 
-    let mut sel = Some("unit".to_owned());
-    // 팝업은 미니맵을 숨기며 줌 도구는 위쪽 뒤로 가기 바에 둔다.
-    canvas::paint(
-        ui,
-        theme,
-        canvas_rect,
-        &entry.graph,
-        Orientation::TopDown,
-        &mut sel,
-        false,
-        None,
+    let key = ui.id().with(("popup_selection", salt));
+    view.selected = ui
+        .data(|data| data.get_temp::<Option<String>>(key))
+        .unwrap_or_else(|| Some("unit".to_owned()));
+    let mut tile = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(salt)
+            .max_rect(rest)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    if let Some(id) = sel {
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(sheet_rect)
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
-        child.set_clip_rect(sheet_rect);
-        child.push_id(salt, |ui| {
-            detail::draw_docked(ui, theme, &entry.graph, &id, Dock::Sheet, sheet_rect.size());
-        });
-    }
+    tile.shrink_clip_rect(rest);
+    canvas::draw_with_details(&mut tile, theme, &entry.graph, &mut view, false, None);
+    ui.data_mut(|data| data.insert_temp(key, view.selected));
 }
 
 /// popup 한 장.
