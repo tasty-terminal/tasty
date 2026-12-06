@@ -120,9 +120,8 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
             cwd: row["cwd"].as_str().map(str::to_owned),
             evidence: row["confidence"]
                 .as_str()
-                .map(|v| t(&format!("child_graph.confidence.{v}")))
-                .unwrap_or_default()
-                .into(),
+                .map(|v| t(&format!("child_graph.confidence.{v}")).to_owned())
+                .unwrap_or_default(),
             last_report: row["last_report_at"].as_u64(),
         });
     }
