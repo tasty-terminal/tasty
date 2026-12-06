@@ -81,6 +81,23 @@ pub fn keys_are_press_only(ctx: &egui::Context) -> bool {
         > 0
 }
 
+/// Render a plugin surface with the host's activation-key repeat information.
+pub fn pane_button_keys_ctx<R>(
+    ctx: &egui::Context,
+    repeat_only: bool,
+    content: impl FnOnce() -> R,
+) -> R {
+    let id = press_only_keys_id().with("repeated_activation");
+    let prev = ctx.data_mut(|data| {
+        let prev = data.get_temp::<bool>(id).unwrap_or(false);
+        data.insert_temp(id, repeat_only);
+        prev
+    });
+    let result = press_only_keys_ctx(ctx, content);
+    ctx.data_mut(|data| data.insert_temp(id, prev));
+    result
+}
+
 /// 포커스된 버튼에서 Space·Enter가 눌린 상태인지. 뗌이 오는 표면에서는 누르고 있는 동안이고,
 /// 뗌이 오지 않는 표면([`press_only_keys_ctx`])에서는 누름 사건이 든 패스에서만이다.
 fn key_held(ui: &egui::Ui) -> bool {
@@ -295,7 +312,20 @@ impl<'a> Button<'a> {
         } else {
             egui::Sense::hover()
         };
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(desired_w, height), sense);
+        let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(desired_w, height), sense);
+        // egui treats every Space/Enter down as an activation. Keep real pointer clicks
+        // and the wire's first key down, even on hosts which send no key up to panes.
+        if resp
+            .flags
+            .contains(egui::response::Flags::FAKE_PRIMARY_CLICKED)
+            && ui.ctx().data(|d| {
+                d.get_temp::<bool>(press_only_keys_id().with("repeated_activation"))
+                    .unwrap_or(false)
+            })
+        {
+            resp.flags
+                .remove(egui::response::Flags::FAKE_PRIMARY_CLICKED);
+        }
         // 초기 포커스는 할당 직후 요청한다(즉시 반영되어 이 패스의 링 판정에 든다).
         request_initial_focus(&resp, self.request_focus && self.enabled);
 

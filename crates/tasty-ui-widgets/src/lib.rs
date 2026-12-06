@@ -149,7 +149,7 @@ pub use banner_more_unknown::{
 pub use boot_error::{BootErrorView, boot_error_screen};
 pub use button::{
     Button, ButtonVariant, banner_surface, banner_surface_ctx, in_banner_surface,
-    keys_are_press_only, press_only_keys_ctx,
+    keys_are_press_only, pane_button_keys_ctx, press_only_keys_ctx,
 };
 pub use center_state::{
     CENTER_STATE_ERROR_GLYPH, CenterState, CenterStateOutput, CenterStateVariant,

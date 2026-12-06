@@ -737,6 +737,20 @@ impl EguiMeshSurface {
         params: &SurfaceSetContextParams,
         mut run_ui: impl FnMut(&Context),
     ) -> Option<MeshFrame> {
+        let mut activations = params
+            .raw_input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                RawInputEventWire::Key {
+                    key,
+                    pressed: true,
+                    repeat,
+                    ..
+                } if matches!(key.as_str(), "Space" | "Enter") => Some(*repeat),
+                _ => None,
+            });
+        let repeat_only = activations.next() == Some(true) && activations.all(|repeat| repeat);
         self.core.run_frame(
             params.width_px,
             params.height_px,
@@ -744,7 +758,7 @@ impl EguiMeshSurface {
             params.theme.as_ref(),
             &params.raw_input,
             params.need_full_textures,
-            |ctx| tasty_ui_widgets::press_only_keys_ctx(ctx, || run_ui(ctx)),
+            |ctx| tasty_ui_widgets::pane_button_keys_ctx(ctx, repeat_only, || run_ui(ctx)),
         )
     }
 
@@ -1366,6 +1380,47 @@ mod tests {
             raw_input: RawInputWire::default(),
             theme: None,
             need_full_textures: false,
+        }
+    }
+
+    #[test]
+    fn a_focused_pane_button_activates_once_during_a_held_key() {
+        for key in ["Enter", "Space"] {
+            let mut surface = EguiMeshSurface::new(1);
+            let mut params = ctx_params(300, 180, 1.0);
+            params.raw_input.focused = true;
+            let theme = tasty_themes::mocha_fallback();
+            let activations = std::cell::Cell::new(0);
+            let mut draw = |ctx: &egui::Context| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let button = tasty_ui_widgets::Button::new("Apply").show(ui, &theme);
+                    button.request_focus();
+                    activations.set(activations.get() + usize::from(button.clicked()));
+                });
+            };
+            surface.run_frame(&params, &mut draw);
+            for (pressed, repeat, count) in [
+                (true, false, 1),
+                (true, true, 1),
+                (false, false, 1),
+                (true, false, 2),
+            ] {
+                params.raw_input.events = vec![RawInputEventWire::Key {
+                    key: key.into(),
+                    pressed,
+                    repeat,
+                    modifiers: ModifiersWire::default(),
+                }];
+                surface.run_frame(&params, &mut draw);
+                assert_eq!(
+                    activations.get(),
+                    count,
+                    "{key} pressed={pressed} repeat={repeat}"
+                );
+                params.raw_input.events.clear();
+                surface.run_frame(&params, &mut draw);
+            }
+            assert_eq!(activations.get(), 2, "{key}");
         }
     }
 
