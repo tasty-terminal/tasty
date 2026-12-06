@@ -6,7 +6,7 @@
 
 > **Tasty** is a cross-platform, GPU-accelerated terminal emulator designed for AI coding agents. It coordinates multiple agents, runs without a GUI, and lets agents use IPC/CLI commands with explicit target IDs across Windows, macOS, and Linux. (Detailed docs are in Korean — start at [`docs/index.md`](docs/index.md).)
 
-[![Version](https://img.shields.io/badge/version-0.14.2-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.15.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](#license)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](docs/installation.md)
 [![Workspace](https://img.shields.io/badge/workspace-56%20crates-orange)](crates/)

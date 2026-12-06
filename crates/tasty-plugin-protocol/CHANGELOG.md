@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-06
+
 ### Added
 
 - 저장 전 설정 검사 타입 `settings_check::{SettingsCheckParams, SettingsCheckSource, SettingsCheckResponse, SettingsCheckItem, SettingsCheckVerdict}`와 메서드 이름 `settings_check_method(namespace)`(`<namespace>.settings_check`)를 추가했다. 매니페스트 `[contributes.settings_check]`로 선언한 plugin 에 host 가 `ipc.invoke`로 `{values, current, changed, source, locale}`를 보내고 `{ok, reason?, items?}`를 받는다. 응답의 모르는 필드는 읽지 않는다. 호스트 이벤트 `plugin.settings_changed`와 payload `events::payloads::PluginSettingsChanged { changed, removed }`도 추가했다. 설정 파일 쓰기에 성공한 저장으로 바뀐 plugin 에만 owner unicast 로 간다. 새 struct·새 이벤트 키 추가라 기존 wire 형식은 그대로이고 `api_version`은 유지한다. [plugin 개발 — 저장 전 설정 검사](../../docs/dev-guide/plugin-development.md#저장-전-설정-검사), [이벤트 목록](../../docs/reference/event-catalog.md).
