@@ -347,6 +347,84 @@ fn keyboard_tab_navigation_uses_the_same_real_and_pending_order_as_the_strip() {
     assert_eq!(state.focused_surface_id(core), Some(anchor));
 }
 
+#[cfg(feature = "gui")]
+#[test]
+fn clicking_a_live_tab_with_a_creation_outstanding_keeps_the_late_surface_from_taking_focus() {
+    use crate::adapters::ui::tab_bar::{TabBarAction, apply_tab_bar_actions};
+    for result_first in [true, false] {
+        let (mut state, engine) = crate::state::tests::test_mirror_state();
+        let read = engine.read();
+        let anchor = state.focused_surface_id(&read).unwrap();
+        let pane = state.focused_pane(&read).unwrap().id;
+        let (sender, _queue) = tasty_remote::connection::channel();
+        let view = Arc::new(());
+        let identity = Arc::downgrade(&view);
+        let creation = state
+            .attach_pending
+            .begin(
+                &read,
+                &state.navigation,
+                &tab(anchor),
+                sender.epoch(),
+                identity.clone(),
+                std::time::Instant::now(),
+            )
+            .unwrap();
+        creation.bind(0);
+        assert!(
+            state
+                .attach_pending
+                .selected(&read, &state.navigation)
+                .is_some()
+        );
+        apply_tab_bar_actions(
+            &mut state,
+            &read,
+            vec![TabBarAction::SwitchTab {
+                pane_id: pane,
+                tab_index: 0,
+            }],
+            &[],
+            100.0,
+            1.0,
+        );
+        let mapping = [(99, anchor)].into_iter().collect();
+        if result_first {
+            state
+                .attach_pending
+                .result(&sender.epoch(), 0, Some(99), true);
+        }
+        assert_eq!(
+            state.attach_pending.applied(
+                &read,
+                &state.navigation,
+                &sender.epoch(),
+                Some(&identity),
+                &mapping,
+                &[99]
+            ),
+            None
+        );
+        if !result_first {
+            state
+                .attach_pending
+                .result(&sender.epoch(), 0, Some(99), true);
+            assert_eq!(
+                state.attach_pending.applied_before_result(
+                    &sender.epoch(),
+                    0,
+                    &state.navigation,
+                    Some(&identity),
+                    &mapping
+                ),
+                None
+            );
+        }
+        assert!(creation.finished());
+        assert_eq!(state.focused_surface_id(&read), Some(anchor));
+    }
+}
+
 #[test]
 fn exact_result_after_delta_finishes_only_its_receipt_without_stealing_selection() {
     let (mut state, engine) = crate::state::tests::test_mirror_state();
