@@ -1,4 +1,5 @@
 //! A surface-scoped child graph with a shared child → DAG list → DAG navigation stack.
+pub(crate) mod catalog;
 mod plot;
 
 use crate::adapters::ui::surface::{
@@ -31,6 +32,7 @@ enum Page {
 pub struct ChildView {
     pub base: Option<u32>,
     pub full_tree: bool,
+    filter: String,
     direction: DagDirection,
     graph: GraphView,
     page: Page,
@@ -47,6 +49,7 @@ impl ChildView {
             full_tree,
             direction: DagDirection::LeftRight,
             graph: GraphView::default(),
+            filter: String::new(),
             page: Page::Children,
             dag_rows: Vec::new(),
             query: None,
@@ -97,6 +100,7 @@ impl ChildView {
         ui: &mut egui::Ui,
         engine: &EngineRead<'_>,
         can_pick: bool,
+        catalog: &catalog::Catalog,
     ) -> Option<u32> {
         self.visible_until = Some(Instant::now() + Duration::from_millis(500));
         let th = crate::theme::theme();
@@ -156,11 +160,9 @@ impl ChildView {
             }
             Page::Children => {}
         }
-        let valid = self.base.is_some_and(|sid| {
-            engine
-                .find_surface_by_id(sid)
-                .is_some_and(|s| s.kind() == "terminal")
-        });
+        let valid = self
+            .base
+            .is_some_and(|sid| catalog.terminals.contains_key(&sid));
         if can_pick {
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("child_base")
@@ -169,22 +171,10 @@ impl ChildView {
                         |s| format!("#{s}"),
                     ))
                     .show_ui(ui, |ui| {
-                        for ws in engine.workspaces() {
-                            for sid in ws.all_surface_ids() {
-                                if engine
-                                    .find_surface_by_id(sid)
-                                    .is_some_and(|s| s.kind() == "terminal")
-                                    && ui
-                                        .selectable_label(
-                                            self.base == Some(sid),
-                                            format!("{} · #{sid}", ws.name),
-                                        )
-                                        .clicked()
-                                {
-                                    self.base = Some(sid);
-                                    self.graph = GraphView::default();
-                                }
-                            }
+                        if let Some(sid) = catalog.picker(ui, self.base, &mut self.filter) {
+                            self.base = Some(sid);
+                            self.graph = GraphView::default();
+                            self.filter.clear();
                         }
                     });
                 ui.checkbox(&mut self.full_tree, t("child_graph.show_full_tree"));
@@ -200,11 +190,7 @@ impl ChildView {
             }));
             return None;
         };
-        let plot = plot::snapshot(
-            engine.child_tree(base, self.full_tree),
-            engine,
-            self.full_tree,
-        );
+        let plot = plot::snapshot(catalog.tree(base, self.full_tree), catalog, self.full_tree);
         if self
             .graph
             .selected

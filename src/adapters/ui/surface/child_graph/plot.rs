@@ -1,9 +1,6 @@
 //! Convert the terminal tree to stable card and edge identities.
 use crate::i18n::t;
-use crate::runtime::{
-    child_graph::{ChildGraph, NodeId},
-    engine_read::EngineRead,
-};
+use crate::runtime::child_graph::{ChildGraph, NodeId};
 use std::collections::HashMap;
 use tasty_ui_widgets::GraphNodeKind;
 use tasty_ui_widgets::child_graph::{Card, Link, Plot};
@@ -15,7 +12,7 @@ fn identity(node: &NodeId) -> String {
     }
 }
 
-pub(super) fn snapshot(tree: ChildGraph, engine: &EngineRead<'_>, full: bool) -> Plot {
+pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full: bool) -> Plot {
     let key = identity(&tree.base);
     let mut rows = Vec::with_capacity(tree.nodes.len());
     let mut holders = HashMap::new();
@@ -27,8 +24,11 @@ pub(super) fn snapshot(tree: ChildGraph, engine: &EngineRead<'_>, full: bool) ->
         let mut row = serde_json::json!({"id":raw(&n.id),"parent":n.parent.as_ref().map(raw)});
         match n.id {
             NodeId::Local(sid) => {
-                let (v, last) = engine.child_evidence(sid);
-                if let Some(holder) = engine.live.occupancy.holder(sid) {
+                let Some(terminal) = catalog.terminals.get(&sid) else {
+                    continue;
+                };
+                let (v, last) = terminal.evidence;
+                if let Some(holder) = terminal.holder {
                     holders.insert(sid, holder);
                 }
                 row["kind"] = "surface".into();

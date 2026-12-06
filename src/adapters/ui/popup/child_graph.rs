@@ -18,7 +18,7 @@ pub(crate) fn draw(
         view.back();
         return PopupAction::None;
     }
-    if let Some(sid) = view.draw(ui, engine, false)
+    if let Some(sid) = view.draw(ui, engine, false, &state.child_graph_catalog)
         && state.reveal_surface(engine, sid)
     {
         return PopupAction::Close;

@@ -141,13 +141,8 @@ impl<'a> EngineRef<'a> {
 }
 #[cfg(feature = "gui")]
 impl EngineRead<'_> {
-    pub(crate) fn child_tree(&self, base: u32, full_tree: bool) -> super::child_graph::ChildGraph {
-        super::child_graph::visible(
-            &self.child_registry.relations(),
-            &self.live_surface_ids(),
-            super::child_graph::NodeId::Local(base),
-            full_tree,
-        )
+    pub(crate) fn graph_relations(&self) -> super::child_terminal::Relations {
+        self.child_registry.relations()
     }
 
     pub(crate) fn child_evidence(

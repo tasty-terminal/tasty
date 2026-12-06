@@ -376,7 +376,7 @@ pub fn draw_egui_panels(
                     {
                         view.back();
                     }
-                    opened = view.draw(ui, engine, true);
+                    opened = view.draw(ui, engine, true, &state.child_graph_catalog);
                 });
                 let next = (view.base, view.full_tree);
                 if previous != next

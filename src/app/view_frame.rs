@@ -14,6 +14,30 @@ impl App {
         let Some(engine) = self.engines.of_window(id) else {
             return;
         };
+        if let Some(view) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut())
+            && view.state.child_graph_catalog.stale()
+            && (view
+                .state
+                .popups
+                .is_open(crate::adapters::ui::popup::child_graph::ID)
+                || view
+                    .state
+                    .child_graph_views
+                    .values()
+                    .any(|v| v.visible_until.is_some())
+                || self.engines.read(engine).is_some_and(|r| {
+                    r.live_surface_ids().iter().any(|sid| {
+                        r.find_surface_by_id(*sid)
+                            .is_some_and(|s| s.kind() == "child_graph")
+                    })
+                }))
+        {
+            view.state.child_graph_catalog =
+                crate::adapters::ui::surface::child_graph::catalog::Catalog::capture(
+                    &self.engines,
+                    engine,
+                );
+        }
         let Some(session) = self.engines.session_mut(engine) else {
             return;
         };

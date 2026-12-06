@@ -15,6 +15,29 @@ pub(crate) struct Relations {
 }
 
 impl Relations {
+    #[cfg(feature = "gui")]
+    pub(crate) fn extend_owned(&mut self, source: Self, owned: &std::collections::HashSet<u32>) {
+        self.parent_of.extend(
+            source
+                .parent_of
+                .into_iter()
+                .filter(|(id, _)| owned.contains(id)),
+        );
+        self.unmatched.extend(
+            source
+                .unmatched
+                .into_iter()
+                .filter(|(id, _)| owned.contains(id)),
+        );
+        for (key, entries) in source.children {
+            self.children.entry(key).or_default().extend(
+                entries
+                    .into_iter()
+                    .filter(|e| owned.contains(&e.child_surface_id)),
+            );
+        }
+    }
+
     /// 부모 키 표와 자식 목록이 서로 가리키는 관계만 간선으로 싣는다. 자식 항목은 그 자식의 부모 키
     /// 아래에 있는 것만, 부모 키는 그 부모 목록에 실제로 있는 자식만 남기고, 한 목록 안에 같은 자식이
     /// 여럿이면 처음 것 하나만 남긴다. 그래서 한 자식은 많아야 한 간선이고, 조상 걷기(부모 키)와 자손

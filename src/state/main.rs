@@ -337,6 +337,7 @@ pub struct MainViewState {
 
     /// DAG 그래프의 조회·레이아웃 캐시와 줌·이동·선택 상태.
     #[cfg(feature = "gui")]
+    pub(crate) child_graph_catalog: crate::adapters::ui::surface::child_graph::catalog::Catalog,
     pub(crate) child_graph_views:
         std::collections::HashMap<u32, crate::adapters::ui::surface::child_graph::ChildView>,
     pub(crate) dag_graph_views: crate::adapters::ui::surface::dag_graph::DagGraphViewStore,

@@ -7,7 +7,9 @@ pub(crate) mod projection;
 mod routing;
 mod snapshot;
 pub(crate) use routing::Peer;
-use routing::{Destination, Router, Target, Walk};
+#[cfg(feature = "gui")]
+use routing::Walk;
+use routing::{Destination, Router, Target};
 use std::{
     collections::{HashMap, VecDeque},
     sync::{LazyLock, Mutex, MutexGuard},

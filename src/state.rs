@@ -397,7 +397,10 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             script_reads: Default::default(),
             #[cfg(feature = "gui")]
+            child_graph_catalog: Default::default(),
+            #[cfg(feature = "gui")]
             child_graph_views: Default::default(),
+            #[cfg(feature = "gui")]
             dag_graph_views: Default::default(),
             #[cfg(feature = "gui")]
             tool_registry: crate::plugin::tool_registry::ToolRegistry::new(),
