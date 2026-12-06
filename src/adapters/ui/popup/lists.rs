@@ -881,6 +881,7 @@ impl PopupManager {
         });
     }
 
+    #[cfg(any(not(windows), test))]
     pub(crate) fn plugin_policy(&self, id: u64) -> Option<PopupInputPolicy> {
         self.popups
             .plugin(id)
