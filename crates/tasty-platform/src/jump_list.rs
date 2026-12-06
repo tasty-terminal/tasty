@@ -2,8 +2,7 @@
 //!
 //! Registers a "New Window" task in the taskbar Jump List. The task title and
 //! description are user-facing strings and come from `t("jump_list.*")`
-//! (`docs/dev-guide/i18n.md`); only the `new-window` launch argument stays a
-//! fixed token. `w!()` is a compile-time literal, so translated strings are
+//! (`docs/dev-guide/i18n.md`); the CLI arguments `new window` stay fixed. `w!()` is a compile-time literal, so translated strings are
 //! converted to null-terminated UTF-16 at runtime instead.
 //! Only compiled on Windows.
 
@@ -64,7 +63,7 @@ fn setup_jump_list_inner() -> Result<(), Box<dyn std::error::Error>> {
         )?;
 
         shell_link.SetPath(PCWSTR(exe_wide.as_ptr()))?;
-        shell_link.SetArguments(w!("new-window"))?;
+        shell_link.SetArguments(w!("new window"))?;
         let desc_wide = wide_null(t("jump_list.new_window_desc"));
         shell_link.SetDescription(PCWSTR(desc_wide.as_ptr()))?;
         shell_link.SetIconLocation(PCWSTR(exe_wide.as_ptr()), 0)?;
