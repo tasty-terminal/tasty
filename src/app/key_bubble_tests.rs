@@ -263,6 +263,44 @@ fn a_hidden_surface_popup_neither_draws_nor_takes_its_replacement_tabs_keys() {
     assert!(drawn(&mut rig));
 }
 
+#[test]
+#[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
+fn restoring_a_parked_window_remounts_the_same_live_popup() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = open_rig(S);
+    let popup = mount_side(&mut rig);
+    rig.frame();
+    assert!(rig.popup_was_drawn(popup));
+    let key = rig
+        .app
+        .plugin_manager
+        .as_ref()
+        .unwrap()
+        .popup_node_key(popup)
+        .unwrap();
+    rig.park_and_restore();
+    rig.frame();
+    let mgr = rig.app.plugin_manager.as_ref().unwrap();
+    assert_eq!(mgr.popup_node_key(popup), Some(key));
+    assert_eq!(mgr.find_open_popup_instance(PLUGIN, "side"), Some(popup));
+    assert!(
+        rig.state()
+            .plugin_mesh_popup_regions
+            .iter()
+            .any(|(id, _)| *id == popup)
+    );
+    focus_popup(&mut rig, PopupNode::Plugin(popup));
+    rig.chord(&["x"]);
+    rig.frame();
+    assert_eq!(
+        rig.popup_keys(popup)
+            .iter()
+            .filter(|(k, pressed)| k == "X" && *pressed)
+            .count(),
+        1
+    );
+}
+
 /// E2-2: 포커스가 T 인 동안 T 에서 시작한 키(글자, 창 바인딩)는 다른 가지 surface S 의 끝 목적지와 S 에 붙은 plugin
 /// 팝업에 닿지 않는다(그 팝업이 그려져 wire 를 받는 상태에서 키 0건). 대조: 같은 팝업이 포커스면 같은 글자가 그 팝업에
 /// 가고, 처리한 그 글자는 조상 S·T 의 끝 목적지에 가지 않는다(E2-1 팝업 노드).

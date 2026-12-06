@@ -177,6 +177,42 @@ impl Rig {
         rig
     }
 
+    pub(super) fn park_and_restore(&mut self) {
+        let view = self
+            .app
+            .view
+            .views
+            .remove(&self.window)
+            .expect("live test window");
+        let main = crate::view::unbox_main(view).expect("main view");
+        self.app.park_main_window(self.window, main);
+        assert!(self.app.engines.of_window(self.window).is_none());
+        let mut slot = None;
+        self.seen.clear();
+        pump_until(
+            &mut self.events,
+            &mut self.app,
+            &mut slot,
+            &mut self.seen,
+            false,
+            |slot, _| slot.is_some(),
+        );
+        let (window, native) = slot.unwrap();
+        assert_ne!(window, self.window);
+        assert_eq!(self.app.engines.of_window(window), Some(self.engine));
+        self.window = window;
+        self.native = native;
+        let deadline = Instant::now() + WAIT;
+        while !self.seen.contains(&Seen::Focused(true)) {
+            assert!(
+                Instant::now() < deadline,
+                "restored window did not take focus"
+            );
+            self.x.focus_if_viewable(x11_window(&self.native));
+            self.pump(false);
+        }
+    }
+
     /// 키 하나를 누르고 뗀다. 앞 이름은 수식키로 먼저 누르고 마지막 이름 뒤에 거꾸로 뗀다(예: `["Control_L", "b"]`).
     /// 모든 누름·뗌의 `KeyboardInput` 이 App 입구를 지날 때까지 돌리고, 그 사건들의 기록을 돌려준다.
     pub(super) fn chord(&mut self, keys: &[&str]) -> Chord {
@@ -480,6 +516,9 @@ impl ApplicationHandler<crate::AppEvent> for Pump<'_> {
     }
 
     fn about_to_wait(&mut self, active: &ActiveEventLoop) {
+        if self.slot.is_none() {
+            *self.slot = Some(restore_visible_window(self.app, active));
+        }
         self.app.resume_publication_events(active);
         if !self.redraw || self.drawn {
             return;

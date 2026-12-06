@@ -608,6 +608,32 @@ fn a_foreign_find_caret_is_not_an_ime_anchor() {
     assert!(pass(&mut s).ime.is_some());
 }
 
+#[test]
+fn the_candidate_cursor_moves_between_the_two_explorer_find_fields() {
+    let mut s = scene();
+    let left = open_find_on_a(&mut s);
+    let caret_a = pass(&mut s).ime.expect("left find caret").cursor_rect;
+    move_to_b_keeping(&mut s, left);
+    assert!(pass(&mut s).ime.is_none());
+    view_mut(&mut s, SURFACE_R).open_find();
+    for _ in 0..3 {
+        pass(&mut s);
+    }
+    let right = view(&s, SURFACE_R)
+        .find_field_id()
+        .expect("right find field");
+    assert_eq!(focused_id(&s), Some(right));
+    let caret_b = pass(&mut s).ime.expect("right find caret").cursor_rect;
+    let panes = pane_rects();
+    for ((_, bounds), caret) in panes.iter().zip([caret_a, caret_b]) {
+        assert!(
+            crate::adapters::ui::to_egui_rect(*bounds, 1.0).contains_rect(caret),
+            "caret {caret:?} must be on its focused surface"
+        );
+    }
+    assert!(caret_a.right() < caret_b.left());
+}
+
 /// A 에 새 파일 이름 칸을 열어 egui 포커스를 두고 그 id 와 초기 이름을 돌려준다.
 fn open_create_on_a(s: &mut TwoScene) -> (egui::Id, String) {
     let dir = view(s, SURFACE_L)
