@@ -75,12 +75,11 @@ pub fn graph_base_picker<'a>(
                             if pane || last.is_none_or(|(_, _, _, _, t)| t != n.tab_id) {
                                 ui.label(n.tab);
                             }
-                            if ui
-                                .selectable_label(selected == Some(n.sid), title)
+                            if crate::menu_option(ui, theme, &title, selected == Some(n.sid))
                                 .clicked()
                             {
                                 pick = Some(n.sid);
-                                ui.close_menu();
+                                ui.memory_mut(|m| m.close_popup());
                             }
                             last = Some((n.window, n.category, n.workspace_id, n.pane, n.tab_id));
                         }
