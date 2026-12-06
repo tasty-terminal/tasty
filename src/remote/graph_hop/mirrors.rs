@@ -10,6 +10,7 @@ struct Session {
     peer: Peer,
     epoch: ConnectionEpoch,
     capable: bool,
+    connected: bool,
     remote_ws: u32,
     row: Option<u32>,
     profile: Option<String>,
@@ -31,9 +32,9 @@ pub(super) struct MirrorTarget {
     pub profile: Option<String>,
 }
 impl Mirrors {
-    pub(super) fn workspace(&self, ws: u32) -> Option<(Peer, u32, bool)> {
+    pub(super) fn workspace(&self, ws: u32) -> Option<(Peer, u32, bool, bool)> {
         let s = self.links.get(&ws)?;
-        Some((s.peer, s.remote_ws, s.capable))
+        Some((s.peer, s.remote_ws, s.capable, s.connected))
     }
     pub(super) fn local_id(&self, ws: u32, remote: u32) -> Option<u32> {
         self.links
@@ -75,7 +76,7 @@ impl Mirrors {
     }
 }
 fn target(router: &Router, session: &Session, query: Query) -> Result<Target, Gap> {
-    if !session.epoch.is_active() {
+    if !session.connected || !session.epoch.is_active() {
         return Err(Gap::Disconnected);
     }
     if !session.capable {
@@ -89,21 +90,13 @@ fn target(router: &Router, session: &Session, query: Query) -> Result<Target, Ga
 }
 pub(crate) fn sync(sessions: &[AttachClientSession]) {
     let mut st = state();
-    let live: std::collections::HashSet<_> = sessions
-        .iter()
-        .filter(|s| {
-            s.state.phase == SessionState::Connected
-                && s.state.stop_after_events.is_none()
-                && s.transport.frame_tx.epoch().is_active()
-        })
-        .map(|s| s.state.local_workspace)
-        .collect();
+    let live: std::collections::HashSet<_> =
+        sessions.iter().map(|s| s.state.local_workspace).collect();
     st.mirrors.links.retain(|ws, _| live.contains(ws));
-    for s in sessions.iter().filter(|s| {
-        s.state.phase == SessionState::Connected
+    for s in sessions {
+        let connected = s.state.phase == SessionState::Connected
             && s.state.stop_after_events.is_none()
-            && s.transport.frame_tx.epoch().is_active()
-    }) {
+            && s.transport.frame_tx.epoch().is_active();
         let ws = s.state.local_workspace;
         let epoch = s.transport.frame_tx.epoch();
         if !st
@@ -120,20 +113,27 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
                     epoch,
                     profile: s.state.profile.clone(),
                     capable: s.transport.graph_hop,
+                    connected,
                     remote_ws: s.state.remote_workspace,
                     row: s.state.saved_row,
                     mapping: HashMap::new(),
                 },
             );
-            if s.transport.graph_hop {
+            if connected && s.transport.graph_hop {
                 st.router.outgoing.push_back((peer, hello()));
             }
         }
         if let Some(link) = st.mirrors.links.get_mut(&ws) {
+            let announce = connected && !link.connected && link.capable;
+            link.connected = connected;
+            let peer = link.peer;
             link.mapping
                 .retain(|local, remote| s.state.remote_to_local.get(remote) == Some(local));
             for (remote, local) in &s.state.remote_to_local {
                 link.mapping.insert(*local, *remote);
+            }
+            if announce {
+                st.router.outgoing.push_back((peer, hello()));
             }
         }
     }
@@ -142,7 +142,10 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
         mirrors, router, ..
     } = &mut *st;
     router.peers.retain(|p, _| match p {
-        Peer::Mirror(ws, _) => mirrors.links.get(ws).is_some_and(|s| s.peer == *p),
+        Peer::Mirror(ws, _) => mirrors
+            .links
+            .get(ws)
+            .is_some_and(|s| s.peer == *p && s.connected),
         Peer::Holder(..) => true,
     });
     mirrors.reads.retain(|(peer, ..), cached| {

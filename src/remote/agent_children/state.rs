@@ -212,6 +212,12 @@ impl Server {
     }
 
     /// 이 출처에서 이 call 을 끝까지 처리할 대상인지. 서버가 재시작해 모르는 출처의 call 은 없다.
+    pub(crate) fn graph_origin_pending(&self, origin: u64) -> bool {
+        self.contexts
+            .values()
+            .any(|pending| pending.origin == origin)
+    }
+
     pub(crate) fn is_child_of(&self, origin: u64, surface: u32) -> bool {
         self.children
             .get(&surface)

@@ -142,6 +142,10 @@ impl ChildView {
             ui.ctx().request_repaint();
         }
         self.visible_until = Some(Instant::now() + Duration::from_millis(500));
+        if !catalog.ready() {
+            ui.spinner();
+            return None;
+        }
         let th = crate::theme::theme();
         match &mut self.page {
             Page::Dag {

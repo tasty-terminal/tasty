@@ -39,6 +39,9 @@ pub(crate) struct Catalog {
     pub workspaces: Vec<u32>,
 }
 impl Catalog {
+    pub(super) fn ready(&self) -> bool {
+        self.at.is_some()
+    }
     pub(crate) fn stale(&self) -> bool {
         self.at
             .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(500))

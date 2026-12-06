@@ -168,7 +168,10 @@ pub(crate) fn workspace(
     local_ws: u32,
 ) -> Option<Result<crate::runtime::dag_query::WorkspaceSnapshot, Gap>> {
     let mut st = state();
-    let (peer, ws, capable) = st.mirrors.workspace(local_ws)?;
+    let (peer, ws, capable, connected) = st.mirrors.workspace(local_ws)?;
+    if !connected {
+        return Some(Err(Gap::Disconnected));
+    }
     if !capable {
         return Some(Err(Gap::Unsupported));
     }

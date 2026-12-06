@@ -114,3 +114,59 @@ fn remote_aliases_keep_the_real_parent_even_when_all_hosts_use_surface_seven() {
     assert_eq!(nodes[0].id, NodeKey::Surface(at("c")));
     assert_eq!(nodes[0].parent, Some(NodeKey::Surface(at("a"))));
 }
+
+#[cfg(feature = "gui")]
+#[test]
+fn a_holder_grant_is_rechecked_after_the_original_surface_changes_holder() {
+    let mut session = crate::state::tests::test_state().1;
+    let mut engine = session.borrow_mut();
+    let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
+    let hub = StreamHub::new();
+    let _sink = hub.register(7654);
+    let peer = holder(&hub, 7654).unwrap();
+    let next = Peer::Holder(7655, 77);
+    let route = {
+        let mut st = state();
+        st.router.peers.insert(next, "downstream".into());
+        st.router
+            .grant(
+                peer,
+                &tree(sid),
+                Target {
+                    peer: next,
+                    instance: "downstream".into(),
+                    query: tree(99),
+                },
+                Instant::now(),
+            )
+            .unwrap()
+    };
+    engine.live.occupancy.acquire(sid, 7656).unwrap();
+    let world = world::World::capture([engine.as_ref()]);
+    assert!(answer(
+        &mut engine,
+        peer,
+        44,
+        &Query::Follow { route },
+        2,
+        &hub,
+        &world
+    ));
+    let mut st = state();
+    let at = st
+        .router
+        .outgoing
+        .iter()
+        .position(|(p, m)| {
+            *p == peer && matches!(m, GraphHopMsg::GraphHopResult { request_id: 44, .. })
+        })
+        .unwrap();
+    assert!(matches!(
+        st.router.outgoing.remove(at).unwrap().1,
+        GraphHopMsg::GraphHopResult {
+            result: Err(Gap::Refused),
+            ..
+        }
+    ));
+    st.router.peers.remove(&next);
+}

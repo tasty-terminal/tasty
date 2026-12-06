@@ -57,7 +57,11 @@ pub(crate) fn graph_parent_holder(
 ) -> Result<u32, tasty_ipc::graph_hop::Gap> {
     let s = server();
     if !s.is_child_of(origin, child) {
-        return Err(tasty_ipc::graph_hop::Gap::Stale);
+        return Err(if s.graph_origin_pending(origin) {
+            tasty_ipc::graph_hop::Gap::Pending
+        } else {
+            tasty_ipc::graph_hop::Gap::Stale
+        });
     }
     s.client_of_origin(origin)
         .ok_or(tasty_ipc::graph_hop::Gap::Disconnected)
