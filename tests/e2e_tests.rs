@@ -7,6 +7,9 @@ mod common;
 #[path = "e2e_tests/macos_webview_input.rs"]
 mod macos_webview_input;
 #[cfg(all(feature = "gui", debug_assertions))]
+#[path = "e2e_tests/native_tab_menu.rs"]
+mod native_tab_menu;
+#[cfg(all(feature = "gui", debug_assertions))]
 #[path = "e2e_tests/popup_workspace.rs"]
 mod popup_workspace;
 #[cfg(all(feature = "gui", debug_assertions))]
