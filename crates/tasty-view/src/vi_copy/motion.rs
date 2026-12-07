@@ -36,10 +36,7 @@ fn history_chars(line: &tasty_terminal::ScrollbackLine) -> Vec<(usize, char)> {
     for (text, _) in line.cells() {
         let ch = text.chars().next().unwrap_or(' ');
         out.push((col, ch));
-        #[cfg(feature = "gui")]
         let w = tasty_cell_width::unicode_width(ch);
-        #[cfg(not(feature = "gui"))]
-        let w = if ch.is_ascii() { 1 } else { 2 };
         col += w.max(1);
     }
     out
