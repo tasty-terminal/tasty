@@ -21,7 +21,7 @@ fn index(source: RepaintSource) -> usize {
 
 /// 유발원별 누계. 창이 살아 있는 동안 계속 오른다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct RepaintTotals {
+pub struct RepaintTotals {
     pub presents: u64,
     pub unattributed: u64,
     /// `Interactive`, `TerminalOutput`, `InputEcho`, `EguiAnimation`, `AttachMirror` 순서.
@@ -30,7 +30,7 @@ pub(crate) struct RepaintTotals {
 }
 
 impl RepaintTotals {
-    pub(crate) fn to_json(self) -> serde_json::Value {
+    pub fn to_json(self) -> serde_json::Value {
         let per_source = |values: [u64; SOURCES]| {
             serde_json::json!({
                 "interactive": values[0],

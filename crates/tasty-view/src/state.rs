@@ -1,15 +1,15 @@
 //! Common per-View values; OS/GPU objects remain in ViewBase.
-use crate::view::repaint::RepaintGate;
+use crate::repaint::RepaintGate;
 use winit::keyboard::ModifiersState;
-pub(crate) struct ViewState {
+pub struct ViewState {
     /// Unique for this View incarnation, including replacement under the same OS window ID.
     identity: std::sync::Arc<()>,
-    pub(crate) dirty: bool,
-    pub(crate) repaint: RepaintGate,
-    pub(crate) sync_hold: crate::view::sync_hold::SyncHold,
-    pub(crate) focused: bool,
-    pub(crate) modifiers: ModifiersState,
-    pub(crate) close_requested: bool,
+    pub dirty: bool,
+    pub repaint: RepaintGate,
+    pub sync_hold: crate::sync_hold::SyncHold,
+    pub focused: bool,
+    pub modifiers: ModifiersState,
+    pub close_requested: bool,
 }
 impl Default for ViewState {
     fn default() -> Self {
@@ -25,10 +25,10 @@ impl Default for ViewState {
     }
 }
 impl ViewState {
-    pub(crate) fn identity(&self) -> std::sync::Weak<()> {
+    pub fn identity(&self) -> std::sync::Weak<()> {
         std::sync::Arc::downgrade(&self.identity)
     }
-    pub(crate) fn matches_identity(&self, identity: &std::sync::Weak<()>) -> bool {
+    pub fn matches_identity(&self, identity: &std::sync::Weak<()>) -> bool {
         self.identity().ptr_eq(identity)
     }
 }

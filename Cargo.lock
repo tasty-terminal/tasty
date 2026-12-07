@@ -5839,6 +5839,7 @@ dependencies = [
  "tasty-type-geometry",
  "tasty-ui-widgets",
  "tasty-utils",
+ "tasty-view",
  "tempfile",
  "termwiz",
  "tiny_http",
@@ -6703,6 +6704,16 @@ dependencies = [
  "tracing",
  "url",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "tasty-view"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tasty-settings",
+ "tracing",
+ "winit",
 ]
 
 [[package]]

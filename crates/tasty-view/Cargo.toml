@@ -1,0 +1,15 @@
+[package]
+name = "tasty-view"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Native window presentation and frame scheduling for Tasty"
+
+[dependencies]
+serde_json = "1"
+tasty-settings = { path = "../tasty-settings" }
+tracing = "0.1"
+winit = "0.30"
+
+[lints]
+workspace = true

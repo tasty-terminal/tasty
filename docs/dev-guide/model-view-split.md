@@ -5,7 +5,7 @@
 `tasty-model` 이 의존하는 type-\* crate 는 `tasty-type-geometry`(LogicalPx/PhysicalPx)와 `tasty-type-appearance` 다 — 둘 다 GUI 타입을 들이지 않는다.
 
 
-공통 창 상태는 `src/view/state.rs`의 `ViewState`, OS 창과 GPU는 `ViewBase`, MainView 전용 선택·viewport·popup 데이터는 `MainViewState`에 둔다. 비동기 구조 완료가 화면 선택을 바꿀 때는 originating View identity와 NavigationState의 선택 세대를 확인한다. 선택 값 자체는 그 View가 읽는 세션 트리 노드의 선택 칸에 있다. EngineSession의 kind 인스턴스는 구조 트리 leaf의 객체 칸에서 engine 입구(`surface_object` 등)로 빌리며, 구조 트리의 SurfaceDescriptor를 실행 객체로 downcast하지 않는다.
+공통 창 상태는 `crates/tasty-view/src/state.rs`의 `ViewState`, OS 창과 GPU는 `ViewBase`, MainView 전용 선택·viewport·popup 데이터는 `MainViewState`에 둔다. 비동기 구조 완료가 화면 선택을 바꿀 때는 originating View identity와 NavigationState의 선택 세대를 확인한다. 선택 값 자체는 그 View가 읽는 세션 트리 노드의 선택 칸에 있다. EngineSession의 kind 인스턴스는 구조 트리 leaf의 객체 칸에서 engine 입구(`surface_object` 등)로 빌리며, 구조 트리의 SurfaceDescriptor를 실행 객체로 downcast하지 않는다.
 
 ## View에 제공하는 조회와 실행 요청
 

@@ -1,0 +1,5 @@
+//! Native window presentation. Terminal sessions and the GPU backend are owned by the host.
+mod frame;
+pub mod repaint;
+pub mod state;
+mod sync_hold;

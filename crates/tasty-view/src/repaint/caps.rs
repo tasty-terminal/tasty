@@ -58,7 +58,7 @@ fn fps_interval(fps: u32) -> Duration {
 }
 
 /// 부팅과 설정 적용 때 부른다. 이미 열린 창도 다음 요청부터 새 값을 쓴다.
-pub(crate) fn install(settings: &tasty_settings::PerformanceSettings) {
+pub fn install(settings: &tasty_settings::PerformanceSettings) {
     let slot = |cap: Option<u32>| cap.unwrap_or(0);
     OUTPUT_FPS.store(slot(settings.output_redraw_cap()), Ordering::Relaxed);
     INPUT_FPS.store(slot(settings.input_redraw_cap()), Ordering::Relaxed);

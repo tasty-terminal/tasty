@@ -11,9 +11,7 @@ pub(crate) mod os_resize_press;
 pub(crate) mod plugins;
 pub(crate) mod preset;
 pub(crate) mod quit;
-pub(crate) mod repaint;
 pub(crate) mod settings;
-pub(crate) mod state;
 pub(crate) mod sync_hold;
 pub(crate) mod ui;
 pub(crate) mod window_input;
@@ -27,6 +25,7 @@ pub(crate) use preset::PresetView;
 pub(crate) use quit::QuitView;
 pub(crate) use repaint::{RepaintSource, install_redraw_caps};
 pub(crate) use settings::SettingsView;
+pub(crate) use tasty_view::{repaint, state};
 
 use std::collections::HashMap;
 

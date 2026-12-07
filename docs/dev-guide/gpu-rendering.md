@@ -223,7 +223,7 @@ Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리
 
 ### 유발원과 상한 적용
 
-상한은 `RepaintGate`(`src/view/repaint.rs`)가 `mark_dirty` 안에서 건다. 유발원은 `RepaintSource` 로 분류한다.
+상한은 `RepaintGate`(`crates/tasty-view/src/repaint.rs`)가 `mark_dirty` 안에서 건다. 유발원은 `RepaintSource` 로 분류한다.
 
 | 유발원 | `RepaintSource` | 상한 | 좌표 |
 |---|---|---|---|
@@ -282,7 +282,7 @@ egui 지연 repaint 는 repaint 콜백(`src/gfx/gpu.rs`)이 창마다 하나의 
 
 ### 동기화 출력 보류
 
-DEC 2026 동기화 출력(`CSI ? 2026 h` … `CSI ? 2026 l`) 블록 안에서 처리한 보이는 surface 출력은 redraw를 요청하지 않는다(`src/view/sync_hold.rs`, `ViewBase::mark_surface_output`). 보류는 그 출력의 유발원과 관계없이 적용된다. 입력 에코로 분류된 출력(`InputEcho`)도 블록 안이면 보류된다. PTY 읽기가 블록 중간에서 끊겨도 그 출력이 반쯤 갱신된 화면으로 프레임을 열지 않게 하기 위해서다. 판정은 출력 처리를 마친 뒤 그 surface의 `Terminal::synchronized_output_block()`을 읽어 한다. 블록 밖이면 `None`이고, 블록 안이면 블록 세대를 돌려준다. 세대는 모드가 꺼진 상태에서 켜질 때마다 하나씩 오르는 값이다.
+DEC 2026 동기화 출력(`CSI ? 2026 h` … `CSI ? 2026 l`) 블록 안에서 처리한 보이는 surface 출력은 redraw를 요청하지 않는다(`crates/tasty-view/src/sync_hold.rs`, `ViewBase::mark_surface_output`). 보류는 그 출력의 유발원과 관계없이 적용된다. 입력 에코로 분류된 출력(`InputEcho`)도 블록 안이면 보류된다. PTY 읽기가 블록 중간에서 끊겨도 그 출력이 반쯤 갱신된 화면으로 프레임을 열지 않게 하기 위해서다. 판정은 출력 처리를 마친 뒤 그 surface의 `Terminal::synchronized_output_block()`을 읽어 한다. 블록 밖이면 `None`이고, 블록 안이면 블록 세대를 돌려준다. 세대는 모드가 꺼진 상태에서 켜질 때마다 하나씩 오르는 값이다.
 
 - **dirty는 세운다.** 보류는 그 surface 출력이 내는 요청만 막는다. 사용자 입력(`Interactive`)·다른 surface 출력·egui·attach mirror가 연 프레임은 그대로 그리고, mirror 중계도 그 프레임에서 계속된다.
 - **블록 종료**: 블록이 끝난 상태의 출력(`2026 l`을 포함한 출력)이 오면 보류를 풀고 그 출력의 유발원(입력 에코면 `InputEcho`, 아니면 `TerminalOutput`)으로 요청한다. 그래서 블록을 끝낸 입력 에코는 입력 상한을, 그 밖의 출력은 출력 상한을 따른다. RIS(`ESC c`)도 블록을 끝낸다.
@@ -405,5 +405,5 @@ RSS/GPU 메모리 profile, flamegraph, scrollback viewport scroll 부하(release
 - 셀 색이 의심되면 debug 의 `debug.glyph_color`(렌더러가 push 하는 실제 RGBA) — [debug-ipc.md](debug-ipc.md).
 - **이벤트 루프 stall 워치독** (`crates/tasty-platform/src/stall_watchdog.rs`, 전 빌드) — 반환하지 않는 콜백, `about_to_wait` 에 닿지 못한 iteration(`starved_iteration`), 처리할 IPC 명령이 남은 채 콜백 바깥에서 진행이 없는 구간(`outside_callback`)을 보고만 하는 관측 장치다. 원인을 확정하거나 복구하지 않는다. 정확한 판정은 `stall_watchdog.rs` 의 `should_report`, 보고 필드와 읽는 법·한계는 [크래시 진단](crash-diagnostics.md)의 "이벤트 루프 stall" 절을 따른다. debug 재현은 `tasty debug gpu-stall --ms N`이다([debug-ipc.md](debug-ipc.md)).
   - **메인 스레드를 의도적으로 막는 동기 호출은 `stall_watchdog::without_stall_watch(..)` 로 감싼다.** 두 번째 실행 실패를 알리는 OS `MessageDialog`처럼 "돌아오지 않는 것이 정상" 인 구간을 감싸지 않으면, 사용자가 선택에 5 초만 써도 `crash-reports/` 에 오탐 리포트가 남아 그 디렉토리가 신호를 잃는다.
-- 리페인트 유발원별 요청 수 / 지연 수 / 실제 present 수는 1 초 창 dump: `TASTY_LOG=tasty::view::repaint=info`. 줄에는 모니터 간격(`cap`), 적용 중인 출력·입력 간격을 fps 로 환산한 값(`out_cap`·`in_cap`, 무제한이면 모니터 주사율), 유발원별 `통과+지연d`(`interactive`·`output`·`echo`·`egui`·`mirror`)가 있다(dev 빌드는 `~/.tasty-debug/debug-dev.log` 에 그냥 남는다). 요청이 많아도 실제 렌더가 합쳐졌는지를 이 한 줄로 구분한다. 줄 끝의 `drawn interactive=… output=… echo=… egui=… mirror=… none=…`은 그 창에서 그린 프레임을 연 유발원별 수다. 직전 present 뒤에 들어온 요청(통과·상한으로 지연·DEC 2026 동기화 보류 모두)의 유발원을 모아 두었다가 present 때 그 유발원마다 한 프레임을 센다(`src/view/repaint/attribution.rs`). 보류된 출력은 상한 판정을 거치지 않아 `통과+지연d`에는 없고 `drawn`과 `gpu_stats` 누계에만 들어간다. 메인 창과 보조 창(설정·종료·플러그인·프리셋) 모두 present에 성공한 뒤에 센다. surface를 얻지 못해 present하지 않은 시도는 `present`와 유발원별 수에 들어가지 않고, 모아 둔 유발원은 다음 present에 센다. 여러 유발원이 한 프레임을 함께 열면 각각 세므로 합이 `present`보다 클 수 있고, 요청 없이 그린 프레임(OS redraw)은 `none`이다. 실패한 프레임의 유발원은 남아 있다가 재시도 present에 귀속되고, 재시도를 기다리는 동안 들어온 요청도 그 present에 귀속된다.
+- 리페인트 유발원별 요청 수 / 지연 수 / 실제 present 수는 1 초 창 dump: `TASTY_LOG=tasty::view::repaint=info`. 줄에는 모니터 간격(`cap`), 적용 중인 출력·입력 간격을 fps 로 환산한 값(`out_cap`·`in_cap`, 무제한이면 모니터 주사율), 유발원별 `통과+지연d`(`interactive`·`output`·`echo`·`egui`·`mirror`)가 있다(dev 빌드는 `~/.tasty-debug/debug-dev.log` 에 그냥 남는다). 요청이 많아도 실제 렌더가 합쳐졌는지를 이 한 줄로 구분한다. 줄 끝의 `drawn interactive=… output=… echo=… egui=… mirror=… none=…`은 그 창에서 그린 프레임을 연 유발원별 수다. 직전 present 뒤에 들어온 요청(통과·상한으로 지연·DEC 2026 동기화 보류 모두)의 유발원을 모아 두었다가 present 때 그 유발원마다 한 프레임을 센다(`crates/tasty-view/src/repaint/attribution.rs`). 보류된 출력은 상한 판정을 거치지 않아 `통과+지연d`에는 없고 `drawn`과 `gpu_stats` 누계에만 들어간다. 메인 창과 보조 창(설정·종료·플러그인·프리셋) 모두 present에 성공한 뒤에 센다. surface를 얻지 못해 present하지 않은 시도는 `present`와 유발원별 수에 들어가지 않고, 모아 둔 유발원은 다음 present에 센다. 여러 유발원이 한 프레임을 함께 열면 각각 세므로 합이 `present`보다 클 수 있고, 요청 없이 그린 프레임(OS redraw)은 `none`이다. 실패한 프레임의 유발원은 남아 있다가 재시도 present에 귀속되고, 재시도를 기다리는 동안 들어온 요청도 그 present에 귀속된다.
   - 이 줄은 요청이나 present가 있을 때만 확인하므로 아무 일도 없는 동안에는 `present=0` 줄이 나오지 않는다. 유휴 판정에는 `system.gpu_stats`(CLI `tasty list gpu-stats`)의 창별 `repaint` 누계를 두 번 읽어 차이를 본다. 조회 자체가 IPC 처리라 창을 다시 그리게 할 수 있으므로 두 조회 사이의 차이에서 조회가 만든 프레임을 구분해야 한다.

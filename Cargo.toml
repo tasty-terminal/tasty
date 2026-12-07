@@ -181,6 +181,7 @@ tasty-themes = { path = "crates/tasty-themes" }
 tasty-egui-theme = { path = "crates/tasty-egui-theme", optional = true }
 # egui 렌더링 기능은 아래 gui feature에서만 활성화한다.
 tasty-icons = { path = "crates/tasty-icons" }
+tasty-view = { path = "crates/tasty-view", optional = true }
 tasty-ui-widgets = { path = "crates/tasty-ui-widgets", optional = true }
 tasty-type-appearance = { path = "crates/tasty-type-appearance" }
 tasty-type-geometry = { path = "crates/tasty-type-geometry" }
@@ -363,6 +364,7 @@ gui = [
     "tasty-key-match/egui-input",
     "dep:tasty-egui-theme",
     "dep:tasty-ui-widgets",
+    "dep:tasty-view",
     "tasty-icons/egui",
     "tasty-type-appearance/egui-compat",
     "tasty-cell-renderer/gpu",

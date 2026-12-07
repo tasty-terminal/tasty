@@ -8,7 +8,7 @@ Window는 winit OS 창이고 View는 Tasty가 그 창에 두는 표현이다(1 V
 |---|---|---|---|---|---|
 | OS 창 | 존재, 최소화, 최대화, OS 전체화면 | winit `Window`(`ViewBase.winit`, `src/view/base.rs`) | 저장하지 않는다. 필요할 때 winit에 묻는다 | OS 관측 | 로컬 사용자, OS, 창 장식 조작 |
 | View 종류 | `MainView`, 모달(`SettingsView`·`PluginsView`·`QuitView`), modeless `PresetView` | App의 `ViewRegistry`(`src/view/mod.rs`) | 메모리 | — | 창 생성·닫기 |
-| View 공통 | `focused`, `dirty`, `repaint`, `modifiers`, `close_requested`, View incarnation `identity` | `ViewState`(`src/view/state.rs`) | 메모리 | `focused`·`modifiers`는 OS 이벤트 관측 | OS 이벤트, 렌더, 닫기 요청 |
+| View 공통 | `focused`, `dirty`, `repaint`, `modifiers`, `close_requested`, View incarnation `identity` | `ViewState`(`crates/tasty-view/src/state.rs`) | 메모리 | `focused`·`modifiers`는 OS 이벤트 관측 | OS 이벤트, 렌더, 닫기 요청 |
 | 활성 모달 | 없음, 모달 하나 | `ViewRegistry.active_modal` | 메모리 | — | 모달 열기·닫기 |
 | 포커스 View | 없음, MainView 하나 | `ViewRegistry.focused_view_id` | 메모리 | OS 포커스 이벤트에서 파생 | OS 포커스, 창 등록·닫기 |
 | engine 관계 | 창 루트, parked, pending, retiring(`Discard`·`Preserve`·`Releasing`) 루트, 회수 끝(unreturned) | App의 `EngineRegistry`(`src/app/engine_registry.rs`) | 메모리. 레이아웃 슬롯은 journal에 있다 | — | 창 생성·닫기, 최소화, 회수 완료 |
