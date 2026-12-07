@@ -50,20 +50,20 @@ pub(crate) fn pickers_mut(state: &mut MainViewState) -> impl Iterator<Item = &mu
 
 pub(crate) fn poll_local_reads(
     state: &mut MainViewState,
-    owner: &mut crate::app::local_reads::ReadRequests,
+    reader: &mut dyn crate::ports::directory::DirectoryReader,
 ) -> bool {
     let mut changed = false;
     for d in pickers_mut(state) {
-        changed |= poll_one_file_picker(d, owner);
+        changed |= poll_one_file_picker(d, reader);
     }
     changed
 }
 
 fn poll_one_file_picker(
     d: &mut FilePickerData,
-    owner: &mut crate::app::local_reads::ReadRequests,
+    reader: &mut dyn crate::ports::directory::DirectoryReader,
 ) -> bool {
-    let Some(result) = d.local_query.as_mut().and_then(|query| query.poll(owner)) else {
+    let Some(result) = d.local_query.as_mut().and_then(|query| query.poll(reader)) else {
         return false;
     };
     d.local_query = None;

@@ -43,7 +43,8 @@ pub(crate) trait View: sealed::Sealed + std::any::Any {
     fn handle_event(&mut self, event: WindowEvent, ctx: &mut ViewCtx<'_>) -> ViewAction;
     fn render(&mut self);
 
-    fn poll_local_reads(&mut self, _owner: &mut crate::app::local_reads::ReadRequests) {}
+    fn poll_directory_reads(&mut self, _reader: &mut dyn crate::ports::directory::DirectoryReader) {
+    }
 
     /// 팝업 관리자를 가진 별도 창의 GPU 와 관리자. 사건 입구(`judged_window_event`, 별도 창 debug 키 주입)가 끊기·결속·
     /// Esc 적용에 쓴다. 관리자가 없는 창은 `None` 이다.

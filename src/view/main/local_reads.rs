@@ -2,7 +2,7 @@ use super::MainView;
 use crate::{adapters::ui::popup::file_picker, app::local_reads::ReadRequests, view::ui::View};
 
 impl MainView {
-    pub(super) fn poll_local_read_results(&mut self, owner: &mut ReadRequests) {
+    pub(crate) fn poll_local_read_results(&mut self, owner: &mut ReadRequests) {
         let mut changed = self.state.tutorial.poll_progress();
         changed |= self.state.explorer_views.poll_local_reads(owner);
         changed |= self.state.report_explorer_create_refusals();

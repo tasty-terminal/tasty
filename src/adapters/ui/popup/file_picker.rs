@@ -558,8 +558,7 @@ pub(crate) fn open(
     Ok(())
 }
 
-/// 새 대상 디렉토리로 내비게이트: 선택 초기화 + 로컬은 즉시 동기 로드, 원격은
-/// `pending_list_dir_forward` 큐잉 + `Loading` 전이.
+/// 폴더를 바꾸면 선택을 지우고 새 로컬 읽기 또는 원격 목록 요청을 등록한다.
 fn navigate(
     d: &mut crate::state::FilePickerData,
     dispatch: &mut dyn FnMut(crate::intent::DispatchedIntent),
@@ -599,7 +598,7 @@ fn navigate(
         return;
     }
 
-    d.local_query = Some(crate::app::local_reads::directory(
+    d.local_query = Some(crate::ports::directory::DirectoryRead::new(
         std::path::PathBuf::from(target),
     ));
     d.entries.clear();

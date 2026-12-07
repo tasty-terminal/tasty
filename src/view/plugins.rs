@@ -82,8 +82,8 @@ impl View for PluginsView {
         Some((&mut self.base.gpu, self.ui_state.window_popups()))
     }
 
-    fn poll_local_reads(&mut self, owner: &mut crate::app::local_reads::ReadRequests) {
-        if self.ui_state.folder_chooser.poll(owner) {
+    fn poll_directory_reads(&mut self, reader: &mut dyn crate::ports::directory::DirectoryReader) {
+        if self.ui_state.folder_chooser.poll(reader) {
             self.mark_dirty();
         }
     }

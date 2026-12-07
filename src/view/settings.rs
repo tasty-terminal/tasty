@@ -200,8 +200,8 @@ impl View for SettingsView {
         Some((&mut self.base.gpu, self.settings_ui_state.window_popups()))
     }
 
-    fn poll_local_reads(&mut self, owner: &mut crate::app::local_reads::ReadRequests) {
-        if self.settings_ui_state.poll_local_reads(owner) {
+    fn poll_directory_reads(&mut self, reader: &mut dyn crate::ports::directory::DirectoryReader) {
+        if self.settings_ui_state.poll_directory_reads(reader) {
             self.mark_dirty();
         }
     }

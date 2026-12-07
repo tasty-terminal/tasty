@@ -278,11 +278,11 @@ pub struct SettingsUiState {
 }
 
 impl SettingsUiState {
-    pub(crate) fn poll_local_reads(
+    pub(crate) fn poll_directory_reads(
         &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
+        reader: &mut dyn crate::ports::directory::DirectoryReader,
     ) -> bool {
-        self.file_chooser.poll_local_reads(owner)
+        self.file_chooser.poll_directory_reads(reader)
     }
 
     /// 단축키 녹화 중인지 여부.

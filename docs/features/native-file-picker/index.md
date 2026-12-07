@@ -51,7 +51,7 @@ surface 가 없으면 그 workspace 에서 이 창이 선택한 surface(없으�
 
 ### 로컬 브라우징
 
-popup wrapper 는 `crate::app::local_reads::directory` 로 디렉토리 읽기를 요청하고
+메인 팝업과 보조 창의 선택기는 `DirectoryRead`로 현재 폴더 읽기를 요청하고
 `FpLoadState::Loading` 으로 전이한다. App 의 로컬 읽기 worker(동시 실행 최대 4개,
 [요청 문맥과 headless](../../dev-guide/model-view-split.md#요청-문맥과-headless))가
 `crate::core::fs_list::read_dir_entries` 로 읽는다(host 프로세스 안 — 별도 IPC 왕복 없음).
@@ -585,7 +585,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 - 본체의 `src/adapters/ui/popup/file_picker.rs`가 키를 배분하고 표시 결과를 팝업 동작으로 적용한다. X 버튼으로 닫을 때도 `PopupDef.on_close`에서 취소 결과를 전달한다. 창과 함께 그렸을 때의 배치는 `src/adapters/ui/popup/file_picker/layout_tests.rs`가 검증한다.
 - 공유 나열: `src/core/fs_list.rs`(`DirEntryInfo`/`read_dir_entries`/`sort_entries`/`human_size`/
   `format_modified`) — `src/adapters/ui/surface/explorer/view.rs`(Explorer surface)와 공유.
-- 로컬 읽기: `src/app/local_reads.rs`(`directory` 요청 생성과 worker 실행), `src/adapters/ui/popup/file_picker/instances.rs`(팝업별 결과 반영).
+- 로컬 읽기: `src/ports/directory.rs`(폴더별 요청·응답), `src/app/local_reads.rs`(워커 배정과 실행), `src/adapters/ui/popup/file_picker/instances.rs`(팝업별 결과 반영).
   설정 창은 `src/view/file_chooser.rs`(`reload`/`accept_read`)가 같은 요청을 쓴다.
 - 피커 열기: `src/adapters/ui/popup/file_picker.rs`(`open`, `FilePickerOpenedBy`), 위치 결정은
   `file_picker/location.rs`(`locate`). `ensure_available`이 열린 요청과 미전달 결과를 보호하며 `open`도 같은 검사를 수행한다.

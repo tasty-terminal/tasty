@@ -7,6 +7,8 @@
 //! 기능 문서: docs/features/native-file-picker/index.md.
 
 #[cfg(test)]
+mod directory_tests;
+#[cfg(test)]
 mod folder_tests;
 mod window;
 pub(crate) use window::{WindowFileChooser, folder_size, register, start_directory};
@@ -69,7 +71,7 @@ struct ChooserSession {
     current_dir: PathBuf,
     entries: Vec<DirEntryInfo>,
     load: FpViewState,
-    query: Option<crate::app::local_reads::Query<Vec<DirEntryInfo>>>,
+    query: Option<crate::ports::directory::DirectoryRead>,
     /// 선택된 행. 저장 모드에서는 비었거나 `[save_name]`(나열된 파일) 둘 중 하나다.
     selected: Vec<String>,
     /// 행 포커스·링·예약 스크롤(메인 피커와 같은 타입). 디렉터리를 옮기면 지운다.
@@ -106,14 +108,14 @@ impl LocalFileChooser {
         self.session.as_ref().is_some_and(ChooserSession::is_folder)
     }
 
-    pub(crate) fn poll_local_reads(
+    pub(crate) fn poll_directory_reads(
         &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
+        reader: &mut dyn crate::ports::directory::DirectoryReader,
     ) -> bool {
         let Some(session) = &mut self.session else {
             return false;
         };
-        if let Some(result) = session.query.as_mut().and_then(|query| query.poll(owner)) {
+        if let Some(result) = session.query.as_mut().and_then(|query| query.poll(reader)) {
             session.query = None;
             session.accept_read(result);
             return true;
@@ -267,7 +269,9 @@ impl ChooserSession {
     fn reload(&mut self) {
         self.selected.clear();
         self.row_focus = Default::default();
-        self.query = Some(crate::app::local_reads::directory(self.current_dir.clone()));
+        self.query = Some(crate::ports::directory::DirectoryRead::new(
+            self.current_dir.clone(),
+        ));
         self.entries.clear();
         self.load = FpViewState::Loading;
     }
@@ -630,16 +634,27 @@ mod tests {
         (owned, dir)
     }
 
-    fn settle(session: &mut ChooserSession) {
-        if let Some(mut query) = session.query.take() {
-            let mut owner = crate::app::local_reads::LocalReads::default();
-            let result = owner.finish(&mut query);
-            session.accept_read(result);
-            while owner.poll_shutdown() != 0 {
-                std::thread::yield_now();
-            }
+    use crate::ports::directory::{DirectoryReader, DirectoryRequest};
+
+    struct DiskReader;
+    impl DirectoryReader for DiskReader {
+        fn submit_directory(&mut self, request: DirectoryRequest) -> Result<(), DirectoryRequest> {
+            let result = crate::core::fs_list::read_dir_entries(&request.path);
+            assert!(request.reply.send(result).is_ok());
+            Ok(())
         }
     }
+
+    fn settle(session: &mut ChooserSession) {
+        if let Some(mut query) = session.query.take() {
+            session.accept_read(
+                query
+                    .poll(&mut DiskReader)
+                    .expect("synchronous test reader"),
+            );
+        }
+    }
+
     fn session(chooser: &mut LocalFileChooser) -> &mut ChooserSession {
         let session = chooser.session.as_mut().expect("open session");
         settle(session);

@@ -1,5 +1,5 @@
 //! App-owned bounded local reads. Views keep receipts; discarded receipts cannot update a new View.
-use crate::core::fs_list::DirEntryInfo;
+use crate::ports::directory::{DirectoryReader, DirectoryRequest};
 use crate::state::branch::HeadState;
 use std::{
     io,
@@ -55,17 +55,28 @@ pub(crate) struct ReadRequests {
     available: usize,
 }
 impl ReadRequests {
-    fn push(&mut self, request: Request) -> Result<(), Request> {
+    fn push<R: Into<Request>>(&mut self, request: R) -> Result<(), R> {
         if self.pending.len() >= self.available {
             return Err(request);
         }
-        self.pending.push(request);
+        self.pending.push(request.into());
         Ok(())
     }
 }
 
+impl DirectoryReader for ReadRequests {
+    fn submit_directory(&mut self, request: DirectoryRequest) -> Result<(), DirectoryRequest> {
+        self.push(request)
+    }
+}
+impl From<DirectoryRequest> for Request {
+    fn from(request: DirectoryRequest) -> Self {
+        Self::Directory(request)
+    }
+}
+
 enum Request {
-    Directory(PathBuf, mpsc::SyncSender<io::Result<Vec<DirEntryInfo>>>),
+    Directory(DirectoryRequest),
     StampedDirectory(PathBuf, mpsc::SyncSender<io::Result<StampedListing>>),
     DirStamps(
         Vec<PathBuf>,
@@ -97,7 +108,7 @@ impl Request {
             Self::Blocked(wait, sender) => {
                 sender.send(wait.recv().map_err(io::Error::other)).is_ok()
             }
-            Self::Directory(path, sender) => sender
+            Self::Directory(DirectoryRequest { path, reply }) => reply
                 .send(crate::core::fs_list::read_dir_entries(&path).map_err(|e| missing(&path, e)))
                 .is_ok(),
             Self::StampedDirectory(path, sender) => sender
@@ -173,9 +184,6 @@ fn missing(path: &std::path::Path, error: io::Error) -> io::Error {
             existing_ancestor,
         },
     )
-}
-pub(crate) fn directory(path: PathBuf) -> Query<Vec<DirEntryInfo>> {
-    Query::new(|sender| Request::Directory(path, sender))
 }
 /// 탐색기 목록. 읽기 직전의 폴더 표지를 함께 돌려준다.
 pub(crate) fn stamped_directory(path: PathBuf) -> Query<StampedListing> {
@@ -361,7 +369,10 @@ impl LocalReads {
         );
     }
     #[cfg(test)]
-    pub(crate) fn finish<T>(&mut self, query: &mut Query<T>) -> io::Result<T> {
+    fn finish<T>(
+        &mut self,
+        mut poll: impl FnMut(&mut ReadRequests) -> Option<io::Result<T>>,
+    ) -> io::Result<T> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut result = None;
         // 기한 뒤 마지막 확인은 용량 0 요청 상자로 결과 채널만 읽는다. 새 읽기 worker 는 띄우지 않는다.
@@ -376,7 +387,7 @@ impl LocalReads {
                 } else {
                     self.requests()
                 };
-                result = query.poll(&mut requests);
+                result = poll(&mut requests);
                 if !last {
                     self.run_requests(requests);
                 }
@@ -419,7 +430,11 @@ impl super::App {
         self.local_reads.reap();
         let mut requests = self.local_reads.requests();
         for view in self.view.views.values_mut() {
-            view.poll_local_reads(&mut requests);
+            if let Some(main) = view.as_main_mut() {
+                main.poll_local_read_results(&mut requests);
+            } else {
+                view.poll_directory_reads(&mut requests);
+            }
         }
         self.local_reads.run_requests(requests);
     }
@@ -428,6 +443,8 @@ impl super::App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::directory::DirectoryRead;
+
     #[test]
     fn replaced_directory_receipt_cannot_publish_its_old_result() {
         let dir = tempfile::tempdir().unwrap();
@@ -438,12 +455,12 @@ mod tests {
         std::fs::write(a.join("old"), b"old").unwrap();
         std::fs::write(b.join("new"), b"new").unwrap();
         let mut owner = LocalReads::default();
-        let mut query = directory(a);
+        let mut query = DirectoryRead::new(a);
         let mut requests = owner.requests();
         let _result = query.poll(&mut requests);
         owner.run_requests(requests);
-        query = directory(b);
-        let result = owner.finish(&mut query).unwrap();
+        query = DirectoryRead::new(b);
+        let result = owner.finish(|requests| query.poll(requests)).unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].name, "new");
         while owner.poll_shutdown() != 0 {
@@ -457,7 +474,8 @@ mod tests {
         let mut owner = LocalReads::default();
         for size in [MAX_SCRIPT_BYTES - 1, MAX_SCRIPT_BYTES, MAX_SCRIPT_BYTES + 1] {
             std::fs::write(&path, vec![b'x'; size as usize]).unwrap();
-            let result = owner.finish(&mut script(path.clone()));
+            let mut query = script(path.clone());
+            let result = owner.finish(|requests| query.poll(requests));
             if size <= MAX_SCRIPT_BYTES {
                 assert_eq!(result.unwrap().source.len() as u64, size);
             } else {
@@ -488,7 +506,7 @@ mod tests {
             release.send(()).unwrap();
         }
         for query in &mut queries {
-            owner.finish(query).unwrap();
+            owner.finish(|requests| query.poll(requests)).unwrap();
         }
         while owner.poll_shutdown() != 0 {
             std::thread::yield_now();
@@ -501,7 +519,8 @@ mod tests {
         let gone = dir.path().join("gone").join("inner");
         let text = std::fs::read_dir(&gone).unwrap_err().to_string();
         let mut owner = LocalReads::default();
-        let error = owner.finish(&mut directory(gone.clone())).err().unwrap();
+        let mut query = DirectoryRead::new(gone.clone());
+        let error = owner.finish(|requests| query.poll(requests)).err().unwrap();
         while owner.poll_shutdown() != 0 {
             std::thread::yield_now();
         }

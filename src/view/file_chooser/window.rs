@@ -99,8 +99,11 @@ impl WindowFileChooser {
         // intent-exempt: the owning editor invalidated this View-local request.
         self.popups.close(FILE_PICKER_POPUP_ID);
     }
-    pub(crate) fn poll(&mut self, owner: &mut crate::app::local_reads::ReadRequests) -> bool {
-        self.chooser.poll_local_reads(owner)
+    pub(crate) fn poll(
+        &mut self,
+        reader: &mut dyn crate::ports::directory::DirectoryReader,
+    ) -> bool {
+        self.chooser.poll_directory_reads(reader)
     }
     /// 팝업을 그리기 전에 패스마다 이번 패스 키 주인을 정한다(`PopupManager::window_widget_takes_keys`).
     pub(crate) fn draw(&mut self, ctx: &egui::Context) {

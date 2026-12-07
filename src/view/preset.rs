@@ -209,8 +209,8 @@ impl View for PresetView {
         Some((&mut self.base.gpu, self.file_chooser.window_popups()))
     }
 
-    fn poll_local_reads(&mut self, owner: &mut crate::app::local_reads::ReadRequests) {
-        if self.file_chooser.poll(owner) {
+    fn poll_directory_reads(&mut self, reader: &mut dyn crate::ports::directory::DirectoryReader) {
+        if self.file_chooser.poll(reader) {
             self.mark_dirty();
         }
     }

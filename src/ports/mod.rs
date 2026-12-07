@@ -4,6 +4,8 @@
 
 pub mod clipboard;
 pub mod clock;
+#[cfg(feature = "gui")]
+pub(crate) mod directory;
 pub mod home;
 pub mod ipc_server;
 pub mod notification_sound;
