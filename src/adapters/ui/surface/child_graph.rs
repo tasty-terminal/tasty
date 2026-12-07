@@ -196,7 +196,7 @@ impl ChildView {
                     self.page = Page::Children;
                     return None;
                 }
-                self.poll_dags(engine, &catalog.workspaces);
+                self.poll_dags(engine, &catalog.workspace_ids);
                 ui.heading(t_fmt("child_graph.dag_list_title", &creator.to_string()));
                 for row in self
                     .dag_rows
@@ -219,7 +219,7 @@ impl ChildView {
         }
         let resolved = self.base.and_then(|id| {
             if !can_pick {
-                return catalog.terminals.contains_key(&id).then_some(id);
+                return catalog.terminals_by_surface.contains_key(&id).then_some(id);
             }
             let (resolved, restarted) = self.reconnect.resolve(id, catalog, engine);
             if restarted {
@@ -269,7 +269,7 @@ impl ChildView {
         }
         let selected = self.graph.selected.clone();
         if selected.is_some() {
-            self.poll_dags(engine, &catalog.workspaces);
+            self.poll_dags(engine, &catalog.workspace_ids);
         } else {
             self.query = None;
         }

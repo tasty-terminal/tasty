@@ -1,6 +1,8 @@
 use super::*;
 use routing::{Destination, Router, Target};
-use tasty_ipc::graph_hop::{Address, Alias, Node, NodeKey, Piece, Query};
+#[cfg(feature = "gui")]
+use tasty_ipc::graph_hop::{Address, Alias, Node, NodeKey};
+use tasty_ipc::graph_hop::{Piece, Query};
 
 fn tree(s: u32) -> Query {
     Query::Tree {

@@ -32,11 +32,11 @@ pub(crate) struct Terminal {
 pub(crate) struct Catalog {
     at: Option<Instant>,
     windows: usize,
-    pub terminals: HashMap<u32, Terminal>,
+    pub terminals_by_surface: HashMap<u32, Terminal>,
     order: Vec<u32>,
     relations: Relations,
     live: HashSet<u32>,
-    pub workspaces: Vec<u32>,
+    pub workspace_ids: Vec<u32>,
 }
 impl Catalog {
     pub(super) fn ready(&self) -> bool {
@@ -66,7 +66,7 @@ impl Catalog {
         self.relations.extend_owned(read.graph_relations(), &owned);
         self.live.extend(owned);
         for ws in read.workspaces() {
-            self.workspaces.push(ws.id);
+            self.workspace_ids.push(ws.id);
             for pane_id in ws.pane_layout().all_pane_ids() {
                 let Some(pane) = ws.pane_layout().find_pane(pane_id) else {
                     continue;
@@ -80,7 +80,7 @@ impl Catalog {
                             continue;
                         }
                         self.order.push(sid);
-                        self.terminals.insert(
+                        self.terminals_by_surface.insert(
                             sid,
                             Terminal {
                                 window,
@@ -128,7 +128,7 @@ impl Catalog {
         let rows = self
             .order
             .iter()
-            .filter_map(|id| self.terminals.get(id))
+            .filter_map(|id| self.terminals_by_surface.get(id))
             .map(|n| GraphPickerRow {
                 window: n.window,
                 window_label: (self.windows > 1).then(|| {

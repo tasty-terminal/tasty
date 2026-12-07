@@ -292,14 +292,6 @@ impl MainView {
         self.forward_attach_mesh_context(engine);
     }
 
-    pub(crate) fn ready_for_surface(&self) -> bool {
-        self.base.state.dirty && self.base.ready_to_draw()
-    }
-
-    pub(crate) fn acquire_surface_frame(&mut self) -> crate::gpu::NativeSurface {
-        self.base.gpu.acquire_native_surface(&self.base.winit)
-    }
-
     pub(crate) fn prepare_surface_frame(
         &mut self,
         surface: Option<crate::gpu::NativeSurface>,

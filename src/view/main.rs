@@ -717,6 +717,14 @@ impl MainView {
         self.state.window_drawn = !crate::gfx::gpu::edit_keys::frames_stopped(&self.base.winit);
     }
 
+    pub(crate) fn ready_for_surface(&self) -> bool {
+        self.base.state.dirty && self.base.ready_to_draw()
+    }
+
+    pub(crate) fn acquire_surface_frame(&mut self) -> crate::gpu::NativeSurface {
+        self.base.gpu.acquire_native_surface(&self.base.winit)
+    }
+
     pub(crate) fn resize_native_surface(&mut self) {
         let rescaled = self.base.gpu.sync_scale_factor(&self.base.winit);
         self.state.titlebar_rect =

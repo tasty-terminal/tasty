@@ -105,7 +105,7 @@ pub(super) fn piece(
             index: entry.as_ref().map(|e| e.index),
             id,
             parent: n.parent.as_ref().and_then(key),
-            workspace: sid.and_then(|s| world.workspaces.get(&s).cloned()),
+            workspace: sid.and_then(|s| world.workspace_names_by_surface.get(&s).cloned()),
             nickname: entry.as_ref().and_then(|e| e.nickname.clone()),
             role: entry.as_ref().and_then(|e| e.role.clone()),
             cwd: entry.and_then(|e| e.cwd),

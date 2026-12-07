@@ -29,7 +29,7 @@ pub(super) fn snapshot(tree: ChildGraph, catalog: &super::catalog::Catalog, full
         let mut row = serde_json::json!({"id":raw(&n.id),"parent":n.parent.as_ref().map(raw)});
         match n.id {
             NodeId::Local(sid) => {
-                let Some(terminal) = catalog.terminals.get(&sid) else {
+                let Some(terminal) = catalog.terminals_by_surface.get(&sid) else {
                     continue;
                 };
                 let (v, last) = terminal.evidence;
@@ -126,10 +126,12 @@ fn plot_from_rows(
             profile: row["attach_profile"]
                 .as_str()
                 .map(str::to_owned)
-                .or_else(|| surface.and_then(|sid| catalog.terminals.get(&sid)?.profile.clone())),
+                .or_else(|| {
+                    surface.and_then(|sid| catalog.terminals_by_surface.get(&sid)?.profile.clone())
+                }),
             workspace: row["workspace"].as_str().map(str::to_owned).or_else(|| {
                 surface
-                    .and_then(|sid| catalog.terminals.get(&sid))
+                    .and_then(|sid| catalog.terminals_by_surface.get(&sid))
                     .map(|term| term.workspace.clone())
             }),
             id,

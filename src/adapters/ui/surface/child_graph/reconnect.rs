@@ -24,7 +24,7 @@ impl Reconnect {
         catalog: &Catalog,
         engine: &EngineRead<'_>,
     ) -> (Option<u32>, bool) {
-        let live = catalog.terminals.contains_key(&sid);
+        let live = catalog.terminals_by_surface.contains_key(&sid);
         let current = live.then(|| identity(sid)).flatten();
         let Some(old) = &self.remembered else {
             self.remembered = current;
@@ -40,7 +40,7 @@ impl Reconnect {
         };
         let found = current.filter(&matches).map(|n| (sid, n)).or_else(|| {
             catalog
-                .terminals
+                .terminals_by_surface
                 .keys()
                 .filter(|id| **id != sid)
                 .find_map(|id| identity(*id).filter(&matches).map(|n| (*id, n)))
