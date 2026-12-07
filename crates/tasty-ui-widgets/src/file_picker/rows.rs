@@ -20,13 +20,13 @@ pub(super) fn entry_row(
             egui::Sense::CLICK
         },
     );
-    let state = tasty_ui_widgets::RowState::of(
+    let state = crate::RowState::of(
         true,
         selected,
         !inert && resp.hovered(),
         !inert && resp.is_pointer_button_down_on(),
     );
-    let parent = tasty_ui_widgets::RowParent::Base;
+    let parent = crate::RowParent::Base;
     state.paint_fill(ui.painter(), rect, 0.0, th);
     if selected {
         let bar = egui::Rect::from_min_size(
@@ -84,9 +84,7 @@ pub(super) fn entry_row(
     let mono = egui::FontId::monospace(th.font_size_caption.value());
     let meta_fg = match state {
         _ if inert => th.fp_folder_file_fg(),
-        tasty_ui_widgets::RowState::Hover | tasty_ui_widgets::RowState::Press => {
-            th.fp_row_meta_fg_hover()
-        }
+        crate::RowState::Hover | crate::RowState::Press => th.fp_row_meta_fg_hover(),
         _ => state.meta(th, parent),
     };
     ui.painter().text(
@@ -126,11 +124,8 @@ pub(super) fn entry_row(
 }
 
 /// 폴더 글리프 잉크. 색이 뜻을 담는 글리프라 행 바탕 칸의 primary 글리프 칸을 읽는다(kit `FpRow`).
-fn folder_glyph_ink(
-    th: &Theme,
-    state: tasty_ui_widgets::RowState,
-) -> tasty_type_appearance::color::HexColor {
-    use tasty_ui_widgets::RowState as S;
+fn folder_glyph_ink(th: &Theme, state: crate::RowState) -> tasty_type_appearance::color::HexColor {
+    use crate::RowState as S;
     match state {
         S::SelectedHover | S::SelectedPress => th.accent_primary_on_active(),
         S::Hover | S::Press => th.accent_primary(),
@@ -139,11 +134,8 @@ fn folder_glyph_ink(
 }
 
 /// 파일 글리프 잉크. 쉼·선택은 text-muted, hover 는 `fp-row-glyph-fg-hover`, 선택+hover 는 text-on-active 다(kit `FpRow`).
-fn file_glyph_ink(
-    th: &Theme,
-    state: tasty_ui_widgets::RowState,
-) -> tasty_type_appearance::color::HexColor {
-    use tasty_ui_widgets::RowState as S;
+fn file_glyph_ink(th: &Theme, state: crate::RowState) -> tasty_type_appearance::color::HexColor {
+    use crate::RowState as S;
     match state {
         S::SelectedHover | S::SelectedPress => th.text_on_active(),
         S::Hover | S::Press => th.fp_row_glyph_fg_hover(),
@@ -153,13 +145,8 @@ fn file_glyph_ink(
 
 /// 행 포커스 링. 행을 다 그린 뒤 행 안쪽에 `fp-row-focus-ring-width` 선을 `radius-sm` 모서리로 그린다(레이아웃 불변).
 /// 색은 링 아래 바탕 칸이다: 쉼·hover `fp-row-focus-ring`, 선택 `-selected`, 선택+hover `-selected-hover`.
-fn paint_focus_ring(
-    painter: &egui::Painter,
-    th: &Theme,
-    rect: egui::Rect,
-    state: tasty_ui_widgets::RowState,
-) {
-    use tasty_ui_widgets::RowState as S;
+fn paint_focus_ring(painter: &egui::Painter, th: &Theme, rect: egui::Rect, state: crate::RowState) {
+    use crate::RowState as S;
     let color = match state {
         S::SelectedHover | S::SelectedPress => th.fp_row_focus_ring_selected_hover(),
         S::Selected => th.fp_row_focus_ring_selected(),

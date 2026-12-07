@@ -3,7 +3,7 @@ use super::*;
 
 /// `host` 배지를 한 프레임 그리고 칠한 글자마다 (문자열, 글꼴)을 모은다.
 fn painted_badge(host: &str) -> Vec<(String, egui::FontId)> {
-    let th = crate::theme::theme();
+    let th = tasty_themes::theme();
     let ctx = egui::Context::default();
     // 글리프는 SVG 그림이다. 로더가 없으면 글리프 자리에 경고 글자가 칠해진다.
     egui_extras::install_image_loaders(&ctx);
@@ -14,7 +14,15 @@ fn painted_badge(host: &str) -> Vec<(String, egui::FontId)> {
             egui::Area::new(egui::Id::new("fp_host_badge_test"))
                 // 등장 페이드가 색을 반투명하게 바꾸지 않도록 끈다.
                 .fade_in(false)
-                .show(ctx, |ui| host_badge(ui, &th, host));
+                .show(ctx, |ui| {
+                    host_badge(
+                        ui,
+                        &th,
+                        host,
+                        tasty_i18n::t("attach.mirror_pill_label"),
+                        crate::label_font_family(),
+                    )
+                });
         });
         out = full
             .shapes
@@ -35,13 +43,10 @@ fn painted_badge(host: &str) -> Vec<(String, egui::FontId)> {
 /// 호스트 이름은 지금처럼 mono 로 그린다.
 #[test]
 fn the_host_badge_draws_the_no_host_word_in_the_label_font() {
-    let caption = crate::theme::theme().font_size_caption.value();
-    let word = t("attach.mirror_pill_label").to_string();
+    let caption = tasty_themes::theme().font_size_caption.value();
+    let word = tasty_i18n::t("attach.mirror_pill_label").to_string();
     assert!(!word.is_empty());
-    assert_eq!(
-        painted_badge(""),
-        vec![(word, tasty_ui_widgets::label_font(caption))]
-    );
+    assert_eq!(painted_badge(""), vec![(word, crate::label_font(caption))]);
     assert_eq!(
         painted_badge("work-laptop-attach"),
         vec![(
@@ -52,7 +57,7 @@ fn the_host_badge_draws_the_no_host_word_in_the_label_font() {
 }
 
 const JA_PROBE: &str = "FILE_PICKER_HOST_BADGE_JA_PROBE";
-const JA_PROBE_TEST: &str = "adapters::ui::popup::file_picker::host_badge_tests::the_host_badge_no_host_word_takes_the_ja_label_family_in_a_probe_process";
+const JA_PROBE_TEST: &str = "file_picker::host_badge_tests::the_host_badge_no_host_word_takes_the_ja_label_family_in_a_probe_process";
 
 /// en에서는 label 글꼴 가족이 고정폭이라 빈 호스트 낱말을 mono로 되돌려도 위 시험이 지나간다. 가족이 갈리는 ja로
 /// 아래 탐침 시험만 새 프로세스에서 실행해 낱말이 label 가족(UI sans)이고 이름은 고정폭인지 본다
@@ -79,7 +84,7 @@ fn the_host_badge_no_host_word_takes_the_ja_label_family() {
 fn the_host_badge_no_host_word_takes_the_ja_label_family_in_a_probe_process() {
     std::env::var(JA_PROBE).expect("the parent test sets the probe");
     let sans = egui::FontFamily::Name(egui::epaint::text::MONO_LINE_SANS_FAMILY.into());
-    assert_eq!(tasty_ui_widgets::label_font_family(), sans);
+    assert_eq!(crate::label_font_family(), sans);
     let word = painted_badge("");
     assert_eq!(word.len(), 1, "{word:?}");
     assert_eq!(word[0].1.family, sans);
@@ -91,7 +96,7 @@ fn the_host_badge_no_host_word_takes_the_ja_label_family_in_a_probe_process() {
 /// 배지의 글리프와 글자 잉크는 accent-info-raised 다(디자인 FpHostBadge). 채움·테두리만 accent-info 틴트다.
 #[test]
 fn the_host_badge_paints_its_glyph_and_text_in_the_raised_info_ink() {
-    let th = crate::theme::theme();
+    let th = tasty_themes::theme();
     let ctx = egui::Context::default();
     egui_extras::install_image_loaders(&ctx);
     let mut glyphs = Vec::new();
@@ -100,7 +105,15 @@ fn the_host_badge_paints_its_glyph_and_text_in_the_raised_info_ink() {
         let full = ctx.run(egui::RawInput::default(), |ctx| {
             egui::Area::new(egui::Id::new("fp_host_badge_ink_test"))
                 .fade_in(false)
-                .show(ctx, |ui| host_badge(ui, &th, "work-laptop-attach"));
+                .show(ctx, |ui| {
+                    host_badge(
+                        ui,
+                        &th,
+                        "work-laptop-attach",
+                        "",
+                        crate::label_font_family(),
+                    )
+                });
         });
         glyphs.clear();
         texts.clear();

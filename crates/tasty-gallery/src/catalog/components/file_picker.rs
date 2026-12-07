@@ -29,7 +29,10 @@ pub use row_focus::draw_row_focus;
 use tasty_egui_theme::overlay_edge::BoxEdge;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{CenterState, ControlSize, IconButton, IconButtonVariant};
+use tasty_ui_widgets::{
+    CenterState, ControlSize, IconButton, IconButtonVariant,
+    file_picker_list_head_height as list_head_height, file_picker_row_height as row_height,
+};
 
 use crate::catalog::icons;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -42,10 +45,6 @@ const FRAME_H: LogicalPx = LogicalPx(480.0);
 const CRUMB_MENU_H: LogicalPx = LogicalPx(420.0);
 /// 폴더 선택 갈래에서 고른 행 — 디자인 seed(`overlays-shared.jsx` `folderSel`).
 const FOLDER_SEL: &str = "configs";
-
-/// 원격 host 배지 칩의 높이(디자인 size-22). 4px 그리드 밖이고 대응 Theme 토큰이
-/// 없다 — 칩 하나의 구조 높이라 spacing 리듬 값이 아니다.
-const HOST_BADGE_H: LogicalPx = LogicalPx(22.0);
 
 const HOST: &str = "work-laptop-attach";
 
@@ -60,19 +59,6 @@ fn header_height(theme: &Theme) -> LogicalPx {
 fn path_bar_height(theme: &Theme) -> LogicalPx {
     let pad = theme.fp_path_pad_y();
     pad + LogicalPx(ControlSize::Sm.height(theme)) + pad
-}
-
-/// 목록 머리 높이. 위아래 `fp-list-head-pad-y`와 micro 라벨 한 줄(`line-height-ui`)로 정해진다.
-fn list_head_height(theme: &Theme) -> LogicalPx {
-    let pad = theme.fp_list_head_pad_y();
-    pad + theme.font_size_micro.scaled(theme.line_height_ui) + pad
-}
-
-/// 목록 행 높이. 위아래 `fp-row-pad-y`와 아이콘·이름 줄(`line-height-ui`) 중 높은 쪽으로 정해진다.
-fn row_height(theme: &Theme) -> LogicalPx {
-    let pad = theme.fp_row_pad_y();
-    let name = theme.font_size_body.scaled(theme.line_height_ui);
-    pad + name.max(theme.icon_glyph_size_md) + pad
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -102,7 +102,7 @@ fn is_in_unit_space(hit: &Hit) -> bool {
 const AREAS: &[(&str, Option<usize>, &str)] = &[
     (
         "src/adapters/ui/popup/",
-        Some(47),
+        Some(46),
         // popup의 기본 크기·열 최소폭·스크롤 상한 중 대응하는 역할의 토큰이 없는 값이 남아 있다.
         // 같은 숫자의 폭·점 크기 토큰을 높이·간격에 대신 쓰지 않는다.
         // approval-width(480)는 승인 팝업 폭의 역할 토큰이라 popup의 다른 480 자리(높이 상한·최소 폭)에 대신 쓰지 않는다.
@@ -207,7 +207,8 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         // +1: ja·zh-Hans 재연결 상태어 글자당 폭 12(FH_STATUS_WORD_EM_UNMEASURED), 정본 Meta 출처, 대응 역할 토큰 없음.
         // 그래프 뷰의 상세 패널을 하단 시트로 바꾸는 폭 640(GRAPH_NARROW_HEADER)은 size-640과 숫자만 같다.
         // size-640은 PresetView 창 높이의 별칭 대상이고 이 폭의 역할 토큰은 없다.
-        Some(37),
+        // 원격 호스트 배지의 글리프 크기 13은 FpHostBadge 고유 치수다.
+        Some(38),
         "공용 위젯",
     ),
     (

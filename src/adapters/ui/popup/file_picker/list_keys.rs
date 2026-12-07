@@ -14,6 +14,7 @@ pub(super) enum MoveKey {
 }
 
 use tasty_type_geometry::length::LogicalPx;
+use tasty_ui_widgets::file_picker_confirm_enabled;
 
 /// 목록 view. 열 머리 아래 스크롤 영역의 위치와 높이다.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -277,29 +278,6 @@ impl WidgetIds {
     }
 }
 
-/// 확정(primary) 버튼이 지금 활성인지. footer 가 그리는 버튼과 Enter 가 같은 판정을 쓴다.
-pub(super) fn confirm_enabled(p: &super::FilePickerProps<'_>) -> bool {
-    use super::{FilePickerMode, FpViewState};
-    match p.mode {
-        FilePickerMode::Folder { .. } => {
-            matches!(p.state, FpViewState::Loaded | FpViewState::Empty)
-        }
-        // 폴더 하나면 그 안으로 이동하고, 그 외에는 선택한 항목이 모두 파일이어야 한다.
-        FilePickerMode::Open { .. } => {
-            matches!(p.state, FpViewState::Loaded)
-                && !p.selected.is_empty()
-                && (super::selected_folder(p).is_some()
-                    || p.selected.iter().all(|name| {
-                        p.entries
-                            .iter()
-                            .find(|e| &e.name == name)
-                            .is_some_and(|e| !e.is_dir)
-                    }))
-        }
-        FilePickerMode::Save { can_confirm, .. } => can_confirm,
-    }
-}
-
 /// 그리기 전에 이번 패스 피커 몫 키를 egui 입력에서 빼서 도착 순서대로 돌려준다. 몫 판정은 spec priority 순서다.
 /// - 이 인스턴스의 `…` 메뉴가 열려 있으면 메뉴가 모든 키를 갖는다: 피커는 목록 키를 쓰지 않고 누름을 입력에 남겨 메뉴
 ///   행(Enter·Space 로 고른다)과 egui 방향 이동이 읽게 한다. 위젯 포커스가 메뉴 행(메뉴 popup 층의 위젯)이 아니면 그
@@ -369,7 +347,7 @@ pub(super) fn take_keys(
     let after_tab = keys.keymap_presses_after_tab(classify);
     let mut press = 0;
     let mut enter_after_tab = false;
-    let confirm = confirm_enabled(p);
+    let confirm = file_picker_confirm_enabled(p);
     // 앞선 행 키가 선택을 바꿔 확정을 켤 수 있는지. 목록이 Loaded 이고 고를 수 있는 행이 있을 때, 이동은 선택이 따라가는
     // 모드(열기·폴더)에서, Space 는 모든 모드에서다.
     let inert_files = matches!(p.mode, super::FilePickerMode::Folder { .. });

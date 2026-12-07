@@ -558,6 +558,7 @@ fn draw_view(
     let props = FilePickerProps {
         theme: th,
         remote_host: None,
+        unnamed_host_label: "",
         crumbs: &crumbs,
         state: s.load.clone(),
         entries: &entries,

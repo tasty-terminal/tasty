@@ -169,6 +169,7 @@ fn folder_key_up(
     let props = FilePickerProps {
         theme: &th,
         remote_host: None,
+        unnamed_host_label: "",
         crumbs: &crumbs,
         state: FpViewState::Loaded,
         entries: &entries,

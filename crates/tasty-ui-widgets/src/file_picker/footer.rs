@@ -1,13 +1,13 @@
 //! 이름·안내·확정 버튼을 표시하는 푸터. 목록보다 먼저 높이를 확보한다.
 
-use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{
+use crate::{
     Button, ButtonVariant, Input, filter_readout, filter_readout_label, filter_readout_width,
 };
+use tasty_type_geometry::length::LogicalPx;
 
 use super::{FilePickerAction, FilePickerMode, FilePickerProps, selected_folder};
-use crate::adapters::ui::icons;
-use crate::theme::Theme;
+use tasty_icons as icons;
+use tasty_type_appearance::theme::Theme;
 
 /// 덮어쓰기 경고 줄 한 줄의 높이 — caption 글꼴의 행 높이와 경고 글리프 중 큰 쪽.
 fn warning_line_height(ui: &egui::Ui, th: &Theme) -> LogicalPx {
@@ -20,7 +20,7 @@ fn warning_line_height(ui: &egui::Ui, th: &Theme) -> LogicalPx {
 pub(super) fn footer_height(ui: &egui::Ui, props: &FilePickerProps<'_>) -> LogicalPx {
     let th = props.theme;
     let pad = th.fp_footer_pad_y();
-    if let Some(folder) = super::folder::footer(props) {
+    if let Some(folder) = folder_footer(props) {
         return pad
             + folder.height(
                 ui,
@@ -54,7 +54,7 @@ pub(super) fn draw_footer(
     action: &mut FilePickerAction,
 ) -> Option<egui::Id> {
     let th = props.theme;
-    if let Some(folder) = super::folder::footer(props) {
+    if let Some(folder) = folder_footer(props) {
         let (confirm, cancel) = folder.show(ui, th, &|ui, rect, color| {
             icons::FOLDER.image(rect.width(), color).paint_at(ui, rect)
         });
@@ -169,7 +169,7 @@ pub(super) fn draw_footer(
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
     );
     buttons.spacing_mut().item_spacing.x = th.spacing_sm.value();
-    let can_confirm = super::list_keys::confirm_enabled(props);
+    let can_confirm = super::confirm_enabled(props);
     if Button::new(props.confirm_label)
         .variant(ButtonVariant::Primary)
         .enabled(can_confirm)
@@ -341,4 +341,22 @@ fn overwrite_line(ui: &mut egui::Ui, th: &Theme, line: egui::Rect, template: &st
         galley,
         warn,
     );
+}
+
+fn folder_footer<'a>(p: &'a FilePickerProps<'a>) -> Option<crate::FolderPickerFooter<'a>> {
+    let FilePickerMode::Folder { path, hint, .. } = p.mode else {
+        return None;
+    };
+    Some(crate::FolderPickerFooter {
+        label: p.name_field_label,
+        path,
+        hint,
+        selected: p.selected.first().map(String::as_str),
+        confirm: p.confirm_label,
+        cancel: p.cancel_label,
+        ready: matches!(
+            p.state,
+            super::FpViewState::Loaded | super::FpViewState::Empty
+        ),
+    })
 }

@@ -803,7 +803,9 @@ fn popup_layer_reads_no_keys_directly() {
 }
 
 fn is_popup_layer(rel: &str) -> bool {
-    rel.starts_with("src/adapters/ui/popup/")
+    rel == "crates/tasty-ui-widgets/src/file_picker.rs"
+        || rel.starts_with("crates/tasty-ui-widgets/src/file_picker/")
+        || rel.starts_with("src/adapters/ui/popup/")
         || POPUP_BODIES.contains(&rel)
         || POPUP_BODIES_WITHOUT_KEY_READS.contains(&rel)
         || FILES.contains(&rel)

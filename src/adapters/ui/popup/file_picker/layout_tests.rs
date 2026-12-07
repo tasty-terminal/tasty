@@ -171,6 +171,7 @@ pub(super) fn bare_props<'a>(
     FilePickerProps {
         theme: th,
         remote_host: None,
+        unnamed_host_label: "",
         crumbs: &[],
         state: FpViewState::Loaded,
         entries,
@@ -229,6 +230,7 @@ pub(super) fn painted_frames_tweaked(
     let mut props = FilePickerProps {
         theme: th,
         remote_host: None,
+        unnamed_host_label: "",
         crumbs,
         state: FpViewState::Loaded,
         entries,

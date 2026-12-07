@@ -1,13 +1,13 @@
 //! 파일 경로와 상위 이동·새로고침 버튼. 긴 경로는 breadcrumb 안에서 줄인다.
 
-use tasty_ui_widgets::tokens::STRUCT_GAP_2;
-use tasty_ui_widgets::{ControlSize, IconButton, IconButtonVariant, MenuItemVariant, menu_item};
+use crate::tokens::STRUCT_GAP_2;
+use crate::{ControlSize, IconButton, IconButtonVariant, MenuItemVariant, menu_item};
 
-use tasty_ui_widgets::crumb_alloc::{Caps, CrumbSlot, Measure, Role, plan};
+use crate::crumb_alloc::{Caps, CrumbSlot, Measure, Role, plan};
 
 use super::{FilePickerAction, FilePickerProps};
-use crate::adapters::ui::icons;
-use crate::theme::Theme;
+use tasty_icons as icons;
+use tasty_type_appearance::theme::Theme;
 
 /// 오른쪽 버튼 폭을 먼저 확보하고 남은 폭에 breadcrumb을 그린다. 경로·Up·Refresh 사이는 모두
 /// `fp-section-gap` 이다. 숨은 경로 `…` 메뉴를 그렸으면 그 메뉴를 돌려준다.
@@ -367,7 +367,7 @@ mod hidden_menu_row_tests {
     /// 기본 item_spacing 이 0 이 아닌 Ui 에서도 세 행의 높이 합이 menu-item-height 의 세 배다.
     #[test]
     fn hidden_folder_rows_sit_flush_at_the_menu_item_height() {
-        let th = crate::theme::theme();
+        let th = tasty_themes::theme();
         let ctx = egui::Context::default();
         let mut height = 0.0;
         let _frame = ctx.run(egui::RawInput::default(), |ctx| {
@@ -389,7 +389,7 @@ mod menu_width_tests {
 
     #[test]
     fn the_menu_width_is_measured_inside_the_band_and_counts_the_whole_row() {
-        let th = crate::theme::theme();
+        let th = tasty_themes::theme();
         let (floor, ceiling) = menu_band(&th);
         assert!(
             floor < ceiling,

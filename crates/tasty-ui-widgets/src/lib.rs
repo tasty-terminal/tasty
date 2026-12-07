@@ -51,6 +51,7 @@ mod field_error;
 mod file_drop_overlay;
 pub mod file_handler;
 mod file_handler_form;
+mod file_picker;
 mod filter_readout;
 mod focus_ring;
 mod folder_picker;
@@ -218,6 +219,12 @@ pub use file_handler_form::{
     FH_SUMMARY_SEP, FhCardEvents, FhCardLabels, FhFit, FhLine, FhOrigin, FhRowEvents, FhRowView,
     FhSummarySeg, FhTrailing, fh_card, fh_empty, fh_field, fh_fit_step, fh_intro, fh_line,
     fh_list_head, fh_row, fh_summary_text,
+};
+pub use file_picker::{
+    CrumbView, FilePickerAction, FilePickerEntryView, FilePickerMode, FilePickerProps, FpViewState,
+    PaintedPicker, confirm_enabled as file_picker_confirm_enabled,
+    draw as draw_file_picker_contents, host_badge as file_picker_host_badge,
+    list_head_height as file_picker_list_head_height, row_height as file_picker_row_height,
 };
 pub use filter_readout::{filter_readout, filter_readout_label, filter_readout_width};
 pub use focus_ring::{
