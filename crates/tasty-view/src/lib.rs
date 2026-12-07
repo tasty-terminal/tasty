@@ -3,3 +3,4 @@ mod frame;
 pub mod repaint;
 pub mod state;
 mod sync_hold;
+pub mod vi_copy;

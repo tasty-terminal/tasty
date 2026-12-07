@@ -7,6 +7,9 @@ description = "Native window presentation and frame scheduling for Tasty"
 
 [dependencies]
 serde_json = "1"
+tasty-cell-width = { path = "../tasty-cell-width" }
+tasty-selection = { path = "../tasty-selection" }
+tasty-terminal = { path = "../tasty-terminal" }
 tasty-settings = { path = "../tasty-settings" }
 tracing = "0.1"
 winit = "0.30"
