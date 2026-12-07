@@ -71,7 +71,11 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
         "출발 노드 표지 꺼내기",
     );
     let order = squeeze(
-        &fn_body(&read("crates/tasty-view/src/key_event.rs"), "fn run_key_event<").expect("run_key_event"),
+        &fn_body(
+            &read("crates/tasty-view/src/key_event.rs"),
+            "fn run_key_event<",
+        )
+        .expect("run_key_event"),
     );
     let settle = at(&order, "steps.dispatch_node_input(&event)", "단계 3·5");
     let intercept = at(
