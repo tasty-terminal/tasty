@@ -25,15 +25,13 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
             request_id,
             instance,
             workspace,
-        } => {
-            if matches!(peer, Peer::Holder(..))
-                && st.router.peers.contains_key(&peer)
-                && st.dags.incoming.len() < 32
-                && st.dags.jobs.len() < 32
-                && instance == tasty_ipc::instance::instance_id()
-            {
-                st.dags.incoming.push_back((peer, request_id, workspace));
-            }
+        } if matches!(peer, Peer::Holder(..))
+            && st.router.peers.contains_key(&peer)
+            && st.dags.incoming.len() < 32
+            && st.dags.jobs.len() < 32
+            && instance == tasty_ipc::instance::instance_id() =>
+        {
+            st.dags.incoming.push_back((peer, request_id, workspace));
         }
         #[cfg(feature = "gui")]
         GraphHopMsg::GraphDagResult {
