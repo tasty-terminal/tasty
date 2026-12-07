@@ -54,7 +54,7 @@ fn the_main_window_judges_before_egui_winit() {
         handle.contains("crate::view::key_event::run_key_event(&mut steps, event)"),
         "메인 창이 E0 함수로 사건을 넘기지 않는다."
     );
-    let order = body("src/view/key_event.rs", "fn run_key_event<");
+    let order = body("crates/tasty-view/src/key_event.rs", "fn run_key_event<");
     let gate = "let Some(judged) = steps.dispatch_node_input(&event) else {\n        return ViewAction::None;";
     assert!(
         order.contains(gate),

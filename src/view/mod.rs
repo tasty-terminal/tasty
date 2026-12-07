@@ -4,7 +4,6 @@
 pub(crate) mod base;
 pub(crate) mod file_chooser;
 pub(crate) mod judged_event;
-pub(crate) mod key_event;
 pub(crate) mod main;
 pub(crate) mod modal;
 pub(crate) mod os_resize_press;
@@ -25,7 +24,7 @@ pub(crate) use preset::PresetView;
 pub(crate) use quit::QuitView;
 pub(crate) use repaint::{RepaintSource, install_redraw_caps};
 pub(crate) use settings::SettingsView;
-pub(crate) use tasty_view::{repaint, state};
+pub(crate) use tasty_view::{key_event, repaint, state};
 
 use std::collections::HashMap;
 
@@ -80,16 +79,7 @@ pub(crate) fn replay_edit_keys<V: ui::View>(
     )
 }
 
-/// 이벤트 처리 결과로 View 가 요청하는 동작.
-#[must_use]
-pub(crate) enum ViewAction {
-    /// 아무 일도 하지 않음.
-    None,
-    /// 이 View 를 닫음.
-    Close,
-    /// 이 View 를 닫고 AppEvent를 발행함.
-    CloseWithEvent(AppEvent),
-}
+pub(crate) type ViewAction = tasty_view::key_event::ViewAction<AppEvent>;
 
 /// 이벤트 핸들러에 함께 전달되는 맥락.
 pub(crate) struct ViewCtx<'a> {

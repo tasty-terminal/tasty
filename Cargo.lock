@@ -6712,6 +6712,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tasty-cell-width",
+ "tasty-key-match",
  "tasty-selection",
  "tasty-settings",
  "tasty-terminal",

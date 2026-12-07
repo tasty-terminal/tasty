@@ -232,6 +232,8 @@ where
     B: FnMut(&mut V, &E),
     T: FnMut(&mut V, &E, bool) -> Option<ViewAction>,
 {
+    type AppEvent = crate::AppEvent;
+
     fn dispatch_node_input(&mut self, event: &E) -> Option<Option<EditKey>> {
         self.receiver = (self.node.settle)(self.view, event);
         Some(self.judged)

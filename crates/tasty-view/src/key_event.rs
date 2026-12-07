@@ -2,11 +2,22 @@
 //! 넘긴다. 창은 가진 단계만 구현하고 순서는 여기서만 정한다. 단계 번호와 창별 범위는
 //! `docs/architecture/input-layer.md`의 "키 사건 하나의 순서"에 있다.
 
-use super::ViewAction;
-use crate::adapters::ui::input::edit_key::EditKey;
+use crate::edit_key::EditKey;
+
+/// 이벤트 처리 결과로 View 가 요청하는 동작.
+#[must_use]
+pub enum ViewAction<A> {
+    /// 아무 일도 하지 않음.
+    None,
+    /// 이 View 를 닫음.
+    Close,
+    /// 이 View 를 닫고 AppEvent를 발행함.
+    CloseWithEvent(A),
+}
 
 /// 창 하나가 가진 단계. 갖지 않은 단계는 기본 구현(아무것도 하지 않고 지나감)을 쓴다.
-pub(crate) trait KeyEventSteps<E> {
+pub trait KeyEventSteps<E> {
+    type AppEvent;
     /// 단계 0·1(끌어 내보내기, modal 차단). 참이면 사건이 여기서 끝난다.
     fn ends_before_edit_judgment(&mut self, _event: &E) -> bool {
         false
@@ -24,12 +35,16 @@ pub(crate) trait KeyEventSteps<E> {
     fn feed_egui(&mut self, event: &E, judged: Option<EditKey>) -> Option<(bool, bool)>;
 
     /// 단계 11(수신자 실행). 창 자체 처리와 단축키·목적지가 여기 있다.
-    fn run_receiver(&mut self, event: E, judged: Option<EditKey>, egui: (bool, bool))
-    -> ViewAction;
+    fn run_receiver(
+        &mut self,
+        event: E,
+        judged: Option<EditKey>,
+        egui: (bool, bool),
+    ) -> ViewAction<Self::AppEvent>;
 }
 
 /// 사건 하나를 단계 순서대로 넘긴다. 앞 단계가 끝낸 사건은 뒤 단계에 가지 않는다.
-pub(crate) fn run_key_event<E>(steps: &mut impl KeyEventSteps<E>, event: E) -> ViewAction {
+pub fn run_key_event<E, S: KeyEventSteps<E>>(steps: &mut S, event: E) -> ViewAction<S::AppEvent> {
     if steps.ends_before_edit_judgment(&event) {
         return ViewAction::None;
     }
@@ -50,7 +65,7 @@ pub(crate) fn run_key_event<E>(steps: &mut impl KeyEventSteps<E>, event: E) -> V
 /// 온다. 검출한 더블탭의 동작은 그 사건의 경로 level 로 거른다. 뗌이거나 래치 노드가 받은 누름이면 참이고 그 사건은
 /// 뒤 단계로 가지 않는다. 래치 노드가 받은 누름은 검출기에 가지 않고 진행 중인 탭을 버린다: 래치 안의 탭이 래치
 /// 밖에서 더블탭이 되지 않는다. 래치 노드는 메인 창에만 있다. `at` 은 그 사건이 창에 도착한 시각이다.
-pub(crate) fn key_ends_at_latch(
+pub fn key_ends_at_latch(
     detector: &mut crate::double_tap::DoubleTapDetector,
     key: &winit::keyboard::Key,
     pressed: bool,

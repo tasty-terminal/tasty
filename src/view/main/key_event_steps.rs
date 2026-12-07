@@ -44,6 +44,8 @@ impl<'a, 'e> MainKeySteps<'a, 'e> {
 }
 
 impl KeyEventSteps<WindowEvent> for MainKeySteps<'_, '_> {
+    type AppEvent = crate::AppEvent;
+
     fn ends_before_edit_judgment(&mut self, event: &WindowEvent) -> bool {
         if self
             .view

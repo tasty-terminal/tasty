@@ -49,6 +49,12 @@ pub struct DoubleTapDetector {
     macos_mapping: bool,
 }
 
+impl Default for DoubleTapDetector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DoubleTapDetector {
     pub fn new() -> Self {
         Self::with_mapping(cfg!(target_os = "macos"))

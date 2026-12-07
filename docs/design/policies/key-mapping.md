@@ -125,7 +125,7 @@ Tasty가 소비한다. 설정되지 않았거나 동작하지 못했으면 원�
 
 ### 판정 함수
 
-`src/adapters/ui/input/edit_key.rs`가 모든 입력 대상의 공통 판정을 둔다.
+`crates/tasty-view/src/edit_key.rs`가 모든 입력 대상의 공통 판정을 둔다.
 
 - 바인딩 고르기: 한 키가 여러 편집에 묶이면 복사 → 잘라내기 → 붙여넣기 순서로 하나만 고른다(`EditKey::ORDER`).
   HTML 주소 띠, host 창의 WebView 편집 키, native WebView 정책 목록이 같은 순서를 쓰며, 그 뒤에 전체 선택·실행
@@ -538,8 +538,8 @@ macOS·Wayland 에서는 항상 `false` 로 들어와 동작이 바뀌지 않으
 - OS 메뉴 배선: macOS NSMenu(`crates/tasty-platform/src/macos_delegate.rs`), key equivalent 변환표(`crates/tasty-platform/src/menu_key_equivalent.rs`).
 - 합성 키 차단: `src/adapters/ui/input/synthetic.rs`(`is_synthetic_key_event`),
   `src/app/event_handler.rs`(`App::window_event` 진입부 게이트),
-  `src/adapters/ui/input/double_tap.rs`(`DoubleTapDetector::reset`).
-- 편집 키 판정: `src/adapters/ui/input/edit_key.rs`(판정 함수·보류), `src/gfx/gpu/edit_keys.rs`(host egui 판정·결과·
+  `crates/tasty-view/src/double_tap.rs`(`DoubleTapDetector::reset`).
+- 편집 키 판정: `crates/tasty-view/src/edit_key.rs`(판정 함수), `src/adapters/ui/input/edit_key.rs`(보류·재생), `src/gfx/gpu/edit_keys.rs`(host egui 판정·결과·
   Wayland), `src/view/main/edit_keys.rs`(메인 창 입구), `src/app/edit_key_replay.rs`(메인 창 재생·보조 창 바인딩),
   `src/app/plugin_edit_holds.rs`(플러그인 입력칸 보류·회신 분배).
 - 텍스트 입력과 겹치는 경우의 처리: `src/adapters/ui/surface/explorer/type_ahead.rs`
