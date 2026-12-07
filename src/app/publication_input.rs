@@ -405,7 +405,7 @@ impl crate::app::App {
         main.hovered_link = None;
         main.state.popups.cancel_pointer_interactions();
         main.state.pending_resize_cursor = None;
-        if let Some(selection) = &mut main.text_selection {
+        if let Some(selection) = &mut main.selection.mouse {
             selection.dragging = false;
         }
         main.ime_preedit = None;

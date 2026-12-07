@@ -335,7 +335,7 @@ impl MainView {
             .as_ref()
             .map(|h| (h.surface_id, &h.highlight));
         let active_sel = self.active_text_selection();
-        let vi_cursor = self.vi_copy.as_ref().map(|v| (v.surface_id, v.cursor));
+        let vi_cursor = self.selection.vi.as_ref().map(|v| (v.surface_id, v.cursor));
         let shown = match self.base.gpu.render(
             &mut self.state,
             engine,
@@ -1253,9 +1253,9 @@ impl MainView {
     ) {
         use crate::platform::native_menu::MenuItem;
         // 복사 항목은 surface와 관계없이 전역 선택을 사용한다. 선택이 비면 꺼진 채 남는다.
-        let has_selection = self.text_selection.as_ref().is_some_and(|s| !s.is_empty());
+        let has_selection = self.selection.mouse.as_ref().is_some_and(|s| !s.is_empty());
         // 경로 열기는 선택과 우클릭 surface가 같을 때만 표시한다.
-        let selection_open_path = selection_on_surface(self.text_selection.as_ref(), surface_id)
+        let selection_open_path = selection_on_surface(self.selection.mouse.as_ref(), surface_id)
             .and_then(|s| Self::resolve_selection_open_path(&engine.as_ref(), s));
         let mut items = terminal_selection_items(
             has_selection,

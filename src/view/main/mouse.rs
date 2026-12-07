@@ -647,8 +647,8 @@ impl MainView {
         // 이전 클릭의 링크 실행 여부를 비운다.
         self.link_click_consumed = false;
         // mouse drag 시작은 vi copy mode 와 충돌 — 자동 종료. (R7)
-        if self.vi_copy.is_some() {
-            self.vi_copy = None;
+        if self.selection.vi.is_some() {
+            self.selection.vi = None;
             self.base.state.dirty = true;
         }
         let terminal_rect = self.compute_terminal_rect();
@@ -826,8 +826,8 @@ impl MainView {
         // handle_left_button 의 press 준비와 같다. release 는 일반 경로가 드래그를 끝낸다.
         self.left_mouse_down = true;
         self.link_click_consumed = false;
-        if self.vi_copy.is_some() {
-            self.vi_copy = None;
+        if self.selection.vi.is_some() {
+            self.selection.vi = None;
             self.base.state.dirty = true;
         }
         true
@@ -937,7 +937,7 @@ impl MainView {
             self.base.state.dirty = true;
         }
         let bypass = self.left_select_bypass;
-        let empty = if let Some(sel) = &mut self.text_selection {
+        let empty = if let Some(sel) = &mut self.selection.mouse {
             sel.dragging = false;
             sel.is_empty()
         } else {
@@ -947,12 +947,12 @@ impl MainView {
             // bypass 단일(빈) 클릭은 커서 이동 없이 선택만 클리어한다. 일반 단일
             // 클릭은 클릭 위치로 커서 이동 후 클리어.
             if !bypass
-                && self.text_selection.as_ref().map(|s| s.surface_id)
+                && self.selection.mouse.as_ref().map(|s| s.surface_id)
                     == self.state.focused_surface_id(engine)
             {
                 self.move_cursor_to_click(engine, x, y, terminal_rect);
             }
-            self.text_selection = None;
+            self.selection.mouse = None;
         }
         self.left_select_bypass = false;
         self.link_click_consumed = false;

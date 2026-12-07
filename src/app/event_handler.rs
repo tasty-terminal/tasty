@@ -1578,7 +1578,7 @@ impl App {
             main.state.reconcile_presentation(engine.core);
             engine.refresh_attach_presentation(&main.state.navigation);
             engine.push_structure_changes();
-            if engine.refresh_readonly_views(main.text_selection.as_ref()) {
+            if engine.refresh_readonly_views(main.selection.mouse.as_ref()) {
                 main.mark_dirty();
             }
         }

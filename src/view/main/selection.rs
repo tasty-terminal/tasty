@@ -1,7 +1,9 @@
 use crate::app::command::{DomainIntent, SendPayload};
 use crate::model::PhysicalRect;
 use crate::runtime::engine_read::EngineRead;
-use crate::selection::{self, SelectionMode, SelectionPoint, TextSelection};
+#[cfg(test)]
+use crate::selection::SelectionMode;
+use crate::selection::{self, SelectionPoint, TextSelection};
 use crate::view::ui::View;
 
 use super::MainView;
@@ -18,23 +20,7 @@ impl MainView {
     ) {
         if let Some((point, surface_id)) = self.mouse_to_grid(&engine.as_ref(), x, y, terminal_rect)
         {
-            if let Some(sel) = &mut self.text_selection {
-                // Existing selection: keep anchor, move cursor
-                if sel.surface_id == surface_id && sel.anchor.epoch == point.epoch {
-                    sel.cursor = point;
-                    sel.mode = SelectionMode::Normal;
-                    sel.dragging = true;
-                }
-            } else if let Some(anchor) = self.last_click_pos.filter(|p| p.epoch == point.epoch) {
-                // No selection but have a previous click position: use it as anchor
-                self.text_selection = Some(TextSelection {
-                    anchor,
-                    cursor: point,
-                    mode: SelectionMode::Normal,
-                    surface_id,
-                    dragging: true,
-                });
-            }
+            self.selection.extend(surface_id, point);
             self.mark_dirty();
         }
     }
@@ -50,137 +36,19 @@ impl MainView {
         if let Some((point, surface_id, word_bounds, cols)) =
             self.mouse_selection_context(&engine.as_ref(), x, y, terminal_rect)
         {
-            // Detect multi-click
-            let now = std::time::Instant::now();
-            let same_pos = self
-                .last_click_pos
-                .is_some_and(|previous| previous == point);
-            let within_time = self
-                .last_click_time
-                .is_some_and(|t| now.duration_since(t).as_millis() < 400);
-            if same_pos && within_time {
-                self.click_count = (self.click_count + 1).min(3);
-            } else {
-                self.click_count = 1;
-            }
-            self.last_click_time = Some(now);
-            self.last_click_pos = Some(point);
-
-            let (mode, dragging) = match self.click_count {
-                2 => (SelectionMode::Word, false),
-                3 => {
-                    self.click_count = 0; // Reset after triple
-                    (SelectionMode::Line, false)
-                }
-                _ => (SelectionMode::Normal, true),
-            };
-
-            // For word/line mode, expand anchor/cursor
-            let (anchor, cursor) = match mode {
-                SelectionMode::Word => {
-                    let (start_col, end_col) = word_bounds;
-                    (
-                        SelectionPoint {
-                            col: start_col,
-                            ..point
-                        },
-                        SelectionPoint {
-                            col: end_col,
-                            ..point
-                        },
-                    )
-                }
-                SelectionMode::Line => (
-                    SelectionPoint { col: 0, ..point },
-                    SelectionPoint {
-                        col: cols.saturating_sub(1),
-                        ..point
-                    },
-                ),
-                SelectionMode::Normal | SelectionMode::Block => {
-                    // Clear any existing selection on single click. Block mode
-                    // is never produced by mouse click — defensive default.
-                    (point, point)
-                }
-            };
-
-            self.text_selection = Some(TextSelection {
-                anchor,
-                cursor,
-                mode,
+            self.selection.start(
                 surface_id,
-                dragging,
-            });
+                point,
+                word_bounds,
+                cols,
+                std::time::Instant::now(),
+            );
             self.mark_dirty();
         } else {
             // Clicked outside terminal — clear selection
 
-            self.text_selection = None;
+            self.selection.mouse = None;
         }
-    }
-
-    /// Find word boundaries around the given column in the given absolute row.
-    fn find_word_bounds(
-        view: &tasty_terminal::TerminalReadView<'_>,
-        point: SelectionPoint,
-    ) -> (usize, usize) {
-        let col = point.col;
-        let absolute_row = point.absolute_row;
-        let row_text: Vec<(String, usize)> = if absolute_row < view.screen_start() {
-            let Some(line) = view.scrollback_line_full(absolute_row) else {
-                return (col, col);
-            };
-            let mut result = Vec::new();
-            let mut c = 0;
-            for (text, _) in line.cells() {
-                result.push((text.to_string(), c));
-                c += tasty_cell_width::unicode_width(text.chars().next().unwrap_or(' '));
-            }
-            result
-        } else {
-            let lines = view.surface().screen_lines();
-            let Some(line) = lines.get(absolute_row - view.screen_start()) else {
-                return (col, col);
-            };
-            line.visible_cells()
-                .map(|cell| (cell.str().to_string(), cell.cell_index()))
-                .collect()
-        };
-
-        // Find which cell the col is in
-        let is_word_char = |s: &str| -> bool {
-            s.chars()
-                .next()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_')
-        };
-
-        // Find the cell at col
-        let target_idx = row_text
-            .iter()
-            .position(|(_, c)| *c >= col)
-            .unwrap_or(row_text.len().saturating_sub(1));
-        if row_text.is_empty() {
-            return (col, col);
-        }
-        let target_idx = target_idx.min(row_text.len() - 1);
-        let word = is_word_char(&row_text[target_idx].0);
-
-        // Expand left
-        let mut start = target_idx;
-        while start > 0 && is_word_char(&row_text[start - 1].0) == word {
-            start -= 1;
-        }
-        // Expand right
-        let mut end = target_idx;
-        while end + 1 < row_text.len() && is_word_char(&row_text[end + 1].0) == word {
-            end += 1;
-        }
-
-        let start_col = row_text[start].1;
-        let end_text = &row_text[end].0;
-        let end_ch = end_text.chars().next().unwrap_or(' ');
-        let end_col = row_text[end].1 + tasty_cell_width::unicode_width(end_ch) - 1;
-        (start_col, end_col)
     }
 
     /// Move the terminal cursor to the clicked position using the click_cursor module.
@@ -345,7 +213,7 @@ impl MainView {
             Some((
                 point,
                 surface_id,
-                Self::find_word_bounds(&view, point),
+                tasty_view::selection::word_bounds(&view, point),
                 view.cols(),
             ))
         })
@@ -360,7 +228,7 @@ impl MainView {
     /// [`Self::copy_selection_to_clipboard`]와 같고 토스트에 `hint` 키캡을 붙인다.
     /// 우클릭 메뉴처럼 키보드가 아닌 경로에서 부른다.
     pub fn copy_selection_with_hint(&mut self, engine: &EngineRead<'_>, hint: Vec<String>) -> bool {
-        let selection = self.text_selection.clone();
+        let selection = self.selection.mouse.clone();
         copy_selection(engine, selection.as_ref(), false, |text, sid| {
             self.copy_text(
                 text,
@@ -374,7 +242,7 @@ impl MainView {
 
     /// Copy with hard newlines replaced by spaces, retaining the selection.
     pub fn copy_selection_no_newline(&mut self, engine: &EngineRead<'_>) -> bool {
-        let selection = self.text_selection.clone();
+        let selection = self.selection.mouse.clone();
         copy_selection(engine, selection.as_ref(), true, |text, sid| {
             self.copy_text(
                 text,

@@ -34,7 +34,7 @@ impl MainView {
         }
         // 키보드 복사는 대상 surface와 선택 영역의 surface가 같을 때만 한다.
         // 다른 surface의 이전 선택을 복사해 현재 탐색기의 입력을 가로채지 않게 한다.
-        let sel_surface_id = self.text_selection.as_ref().map(|s| s.surface_id);
+        let sel_surface_id = self.selection.mouse.as_ref().map(|s| s.surface_id);
         let selection_targets_focus = should_copy_via_focused_selection(sel_surface_id, sid);
         if selection_targets_focus && self.copy_selection_to_clipboard(engine) {
             self.mark_dirty();

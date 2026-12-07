@@ -118,7 +118,8 @@ impl MainView {
         }
 
         // vi-style 키보드 복사 모드는 그 터미널 노드의 내용이다. 키가 그 터미널에서 끝나면 가로채 PTY 로 보내지 않는다.
-        if self.vi_copy.is_some() && self.try_consume_vi_key(engine, event, receiver, overlay_open)
+        if self.selection.vi.is_some()
+            && self.try_consume_vi_key(engine, event, receiver, overlay_open)
         {
             return;
         }
@@ -381,14 +382,14 @@ impl MainView {
         overlay_open: bool,
     ) -> bool {
         use super::vi_key_node::{ViKeyStep, vi_key_step};
-        let Some(vi_sid) = self.vi_copy.as_ref().map(|vi| vi.surface_id) else {
+        let Some(vi_sid) = self.selection.vi.as_ref().map(|vi| vi.surface_id) else {
             return false;
         };
         let visible = engine.as_ref().visible_terminal(vi_sid).is_some();
         let focused = self.state.focused_surface_id(engine);
         match vi_key_step(vi_sid, visible, receiver, overlay_open, focused) {
             ViKeyStep::End => {
-                self.vi_copy = None;
+                self.selection.vi = None;
                 self.mark_dirty();
                 return true;
             }
@@ -477,8 +478,8 @@ impl MainView {
 
             if outcome.sent {
                 self.ime_cursor_advance = 0;
-                if self.text_selection.is_some() {
-                    self.text_selection = None;
+                if self.selection.mouse.is_some() {
+                    self.selection.mouse = None;
                     self.base.state.dirty = true;
                 }
             }

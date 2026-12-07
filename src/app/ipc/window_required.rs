@@ -315,7 +315,7 @@ impl App {
         }
         #[cfg(debug_assertions)]
         if cmd.request.method == "debug.selection" {
-            let sel = w.text_selection.as_ref();
+            let sel = w.selection.mouse.as_ref();
             let body = match sel {
                 Some(s) => {
                     let n = s.normalized();

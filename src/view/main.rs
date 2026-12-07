@@ -54,7 +54,6 @@ use crate::adapters::ui::popup::frame_keys::Incoming;
 use crate::clipboard::terminal::TerminalClipboard;
 use crate::gpu::{GpuState, ImePreeditState};
 use crate::model::{PhysicalPx, PhysicalRect};
-use crate::selection::TextSelection;
 use crate::state::MainViewState;
 use crate::view::ui::{View, sealed};
 use crate::view::{ViewAction, ViewBase, ViewCtx};
@@ -99,10 +98,7 @@ pub struct MainView {
     #[cfg(target_os = "linux")]
     pub(crate) explorer_ime_keys: crate::adapters::ui::input::explorer_ime::ExplorerImeKeys,
     pub(crate) proxy: winit::event_loop::EventLoopProxy<AppEvent>,
-    pub(crate) text_selection: Option<TextSelection>,
-    /// vi-style 키보드 복사 모드. Some 일 때 키 입력이 PTY 로 전달되지 않고
-    /// vi_copy::handle_vi_key 가 가로채 cursor/visual/yank 등을 처리.
-    pub(crate) vi_copy: Option<vi_copy::ViCopyMode>,
+    pub(crate) selection: tasty_view::selection::TerminalSelection,
     pub(crate) left_mouse_down: bool,
     pub(crate) file_drag: file_drag::Gesture,
     /// Shift로 TUI 입력을 우회해 시작한 로컬 선택. 드래그 중 Shift를 떼도 release까지 유지한다.
@@ -113,9 +109,6 @@ pub struct MainView {
     pub(crate) right_link_press: Option<crate::state::TerminalLinkMenu>,
     /// 마지막으로 보고한 surface·셀 위치. surface를 포함해 같은 좌표의 다른 화면 입력까지 중복으로 버리지 않는다.
     pub(crate) last_mouse_report_cell: Option<(u32, usize, usize)>,
-    pub(crate) last_click_time: Option<std::time::Instant>,
-    pub(crate) last_click_pos: Option<tasty_selection::SelectionPoint>,
-    pub(crate) click_count: u8,
     /// Whether IME composition is active (set by Ime::Enabled/Disabled).
     /// When true, KeyboardInput text is ignored — only Ime::Commit sends text.
     pub(crate) ime_active: bool,
@@ -281,17 +274,13 @@ impl MainView {
             explorer_ime_keys: Default::default(),
             ime_request_target: None,
             proxy,
-            text_selection: None,
-            vi_copy: None,
+            selection: Default::default(),
             left_mouse_down: false,
             file_drag,
             left_select_bypass: false,
             link_click_consumed: false,
             right_link_press: None,
             last_mouse_report_cell: None,
-            last_click_time: None,
-            last_click_pos: None,
-            click_count: 0,
             ime_active: false,
             ime_cursor_advance: 0,
             egui_mesh_ime_cursor_area: None,

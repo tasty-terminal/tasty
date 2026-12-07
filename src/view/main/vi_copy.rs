@@ -76,14 +76,14 @@ use super::MainView;
 impl MainView {
     /// `pending_enter_copy_mode` 플래그를 소비하고 mode 진입을 시도한다.
     pub(crate) fn try_enter_vi_copy_mode(&mut self, engine: &EngineRead<'_>) {
-        let active = self.vi_copy.as_ref().map(|vi| vi.surface_id);
+        let active = self.selection.vi.as_ref().map(|vi| vi.surface_id);
         let mode = take_vi_copy_entry(&mut self.state, engine, active);
         self.start_vi_copy(mode);
     }
 
     /// 입력 시점에 정한 터미널 `sid` 에서 mode 진입을 시도한다.
     pub(crate) fn enter_vi_copy_mode_on(&mut self, engine: &EngineRead<'_>, sid: u32) {
-        let active = self.vi_copy.as_ref().map(|vi| vi.surface_id);
+        let active = self.selection.vi.as_ref().map(|vi| vi.surface_id);
         let mode = vi_copy_entry(&mut self.state, engine, active, Some(sid));
         self.start_vi_copy(mode);
     }
@@ -92,8 +92,8 @@ impl MainView {
         let Some(mode) = mode else {
             return;
         };
-        self.vi_copy = Some(mode);
-        self.text_selection = None;
+        self.selection.vi = Some(mode);
+        self.selection.mouse = None;
         self.base.state.dirty = true;
     }
 
@@ -104,18 +104,23 @@ impl MainView {
         key: &winit::keyboard::Key,
         modifiers: ModifiersState,
     ) -> bool {
-        if self.vi_copy.is_none() {
+        if self.selection.vi.is_none() {
             return false;
         }
 
-        let sid = self.vi_copy.as_ref().expect("vi mode exists").surface_id;
+        let sid = self
+            .selection
+            .vi
+            .as_ref()
+            .expect("vi mode exists")
+            .surface_id;
         let Some(terminal) = engine.as_ref().visible_terminal(sid) else {
-            self.vi_copy = None;
+            self.selection.vi = None;
             return true;
         };
         let viewport = self.state.terminal_views.get(engine, sid);
         let outcome = terminal.with_view(&viewport, |view| {
-            let vi = self.vi_copy.as_mut().expect("vi mode exists");
+            let vi = self.selection.vi.as_mut().expect("vi mode exists");
             handle_vi_key(vi, &view, key, modifiers)
         });
 
@@ -129,13 +134,18 @@ impl MainView {
                 self.vi_copy_yank(engine);
             }
             ViKeyOutcome::Exit => {
-                self.vi_copy = None;
+                self.selection.vi = None;
             }
             ViKeyOutcome::SearchCommit {
                 query,
                 direction: _,
             } => {
-                let surface_id = self.vi_copy.as_ref().map(|v| v.surface_id).unwrap_or(0);
+                let surface_id = self
+                    .selection
+                    .vi
+                    .as_ref()
+                    .map(|v| v.surface_id)
+                    .unwrap_or(0);
                 self.state.search.query = query;
                 self.state.search.surface_id = surface_id;
                 if let Some(terminal) = engine.find_terminal_by_id(surface_id) {
@@ -150,7 +160,12 @@ impl MainView {
                 self.vi_copy_search_navigate(engine, false);
             }
             ViKeyOutcome::InvalidRegister => {
-                let sid = self.vi_copy.as_ref().map(|v| v.surface_id).unwrap_or(0);
+                let sid = self
+                    .selection
+                    .vi
+                    .as_ref()
+                    .map(|v| v.surface_id)
+                    .unwrap_or(0);
                 self.state.toasts.push_info(
                     crate::i18n::t("toast.vi_copy_invalid_register"),
                     crate::adapters::ui::ToastScope::Surface(sid),
@@ -158,7 +173,8 @@ impl MainView {
             }
             ViKeyOutcome::MacroRecordToggle => {
                 let (sid, recording) = self
-                    .vi_copy
+                    .selection
+                    .vi
                     .as_ref()
                     .map(|v| (v.surface_id, v.recording.is_some()))
                     .unwrap_or((0, false));
@@ -173,7 +189,12 @@ impl MainView {
                 );
             }
             ViKeyOutcome::MacroReplayFailed => {
-                let sid = self.vi_copy.as_ref().map(|v| v.surface_id).unwrap_or(0);
+                let sid = self
+                    .selection
+                    .vi
+                    .as_ref()
+                    .map(|v| v.surface_id)
+                    .unwrap_or(0);
                 self.state.toasts.push_info(
                     crate::i18n::t("toast.vi_copy_macro_replay_failed"),
                     crate::adapters::ui::ToastScope::Surface(sid),
@@ -186,7 +207,7 @@ impl MainView {
 
     /// cursor 가 viewport 밖이면 scroll 하여 정렬.
     fn vi_copy_viewport_align(&mut self, engine: &EngineRead<'_>) {
-        let Some(vi) = self.vi_copy.as_ref() else {
+        let Some(vi) = self.selection.vi.as_ref() else {
             return;
         };
         let cursor = vi.cursor;
@@ -208,12 +229,12 @@ impl MainView {
 
     /// 현재 vi selection 을 클립보드에 복사하고 mode 종료.
     fn vi_copy_yank(&mut self, engine: &EngineRead<'_>) {
-        let Some(vi) = self.vi_copy.as_ref() else {
+        let Some(vi) = self.selection.vi.as_ref() else {
             return;
         };
         if !vi.has_visual() {
             // visual 없으면 yank 무의미 — mode 종료만.
-            self.vi_copy = None;
+            self.selection.vi = None;
             return;
         }
         let sel = vi.live_selection();
@@ -224,7 +245,7 @@ impl MainView {
             None => String::new(),
         };
         if text.is_empty() {
-            self.vi_copy = None;
+            self.selection.vi = None;
             return;
         }
         if !self.copy_text(
@@ -236,14 +257,14 @@ impl MainView {
         ) {
             return;
         }
-        self.vi_copy = None;
+        self.selection.vi = None;
     }
 
     fn vi_copy_search_navigate(&mut self, engine: &EngineRead<'_>, forward: bool) {
         if self.state.search.matches.is_empty() {
             return;
         }
-        let Some(vi) = self.vi_copy.as_ref() else {
+        let Some(vi) = self.selection.vi.as_ref() else {
             return;
         };
         let dir_forward = match vi.search.as_ref().map(|s| s.direction) {
@@ -268,7 +289,7 @@ impl MainView {
             Some(m) => m.clone(),
             None => return,
         };
-        if let Some(vi) = view.vi_copy.as_mut() {
+        if let Some(vi) = view.selection.vi.as_mut() {
             vi.cursor = SelectionPoint {
                 epoch: view.state.search.epoch,
                 col: m.col_start,
@@ -281,10 +302,7 @@ impl MainView {
     /// `live_selection` 우선 — vi mode 의 1-cell cursor 또는 visual selection 을
     /// mouse text_selection 보다 우선 반환. None 이면 기존 text_selection 그대로.
     pub(crate) fn active_text_selection(&self) -> Option<crate::selection::TextSelection> {
-        if let Some(vi) = self.vi_copy.as_ref() {
-            return Some(vi.live_selection());
-        }
-        self.text_selection.clone()
+        self.selection.active()
     }
 }
 
