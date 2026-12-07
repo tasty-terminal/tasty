@@ -23,6 +23,8 @@ mod debug_terminal;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_webview_overlay;
 pub(crate) mod deferred;
+#[cfg(test)]
+mod engine_socket_tests;
 mod file_handler;
 #[cfg(feature = "gui")]
 pub(crate) mod file_picker;
@@ -105,7 +107,7 @@ pub mod session;
 
 #[cfg(feature = "gui")]
 pub(crate) use checked::check_without_engine;
-pub(crate) use checked::{CheckedRequest, OwnedCheckedRequest};
+pub(crate) use checked::{AdmittedIpc, CheckedRequest, IpcAdmission, OwnedCheckedRequest};
 pub(crate) use deferred::{Handled, ReplyTo};
 #[cfg(test)]
 pub(crate) use gate::check_request;
@@ -173,22 +175,91 @@ fn route_checked_request(
     engine: &mut EngineMut<'_>,
     checked: &CheckedRequest<'_>,
 ) -> Handled {
-    let request = checked.request();
-    let caller = checked.caller();
-    let id = request.id.clone().unwrap_or(serde_json::Value::Null);
-    let (_, routed) = canonicalize_and_route(request);
-    let request = routed.as_ref();
+    let scope = crate::ipc::request_scope::RequestScope::capture(
+        state,
+        engine.core,
+        #[cfg(feature = "gui")]
+        Some(core.navigation_proofs.clone()),
+    );
+    let (reply, effects) = dispatch_engine(core, scope, engine, checked);
+    if let Some(effects) = effects {
+        effects.apply(state, engine.core);
+    }
+    reply.finish(core, |core, request, id| {
+        dispatch_window(core, state, engine, checked, request, id)
+    })
+}
 
-    // alias 정규화 뒤 같은 멱등 키를 확인해 재시도는 handler를 다시 실행하지 않는다.
-    let pending = match idempotency::begin(core.now_instant(), caller, request, &id) {
+pub(crate) enum EngineDispatch<'a> {
+    Cached(JsonRpcResponse),
+    Reply {
+        response: JsonRpcResponse,
+        pending: Option<idempotency::Pending>,
+    },
+    Window {
+        request: Cow<'a, JsonRpcRequest>,
+        pending: Option<idempotency::Pending>,
+    },
+}
+
+impl EngineDispatch<'_> {
+    pub(crate) fn finish(
+        self,
+        core: &mut crate::app::services::AppServices,
+        window: impl FnOnce(
+            &mut crate::app::services::AppServices,
+            &JsonRpcRequest,
+            serde_json::Value,
+        ) -> JsonRpcResponse,
+    ) -> Handled {
+        match self {
+            Self::Cached(answer) => Handled::Now(answer),
+            Self::Reply { response, pending } => finish_dispatch(core, pending, response),
+            Self::Window { request, pending } => {
+                let id = request.id.clone().unwrap_or(serde_json::Value::Null);
+                let response = window(core, &request, id);
+                finish_dispatch(core, pending, response)
+            }
+        }
+    }
+}
+
+/// The authorized engine phase can finish on the session owner even when its originating
+/// window cannot receive effects. A window continuation retains the pending idempotency record.
+pub(crate) fn dispatch_engine<'a>(
+    core: &mut crate::app::services::AppServices,
+    mut scope: crate::ipc::request_scope::RequestScope,
+    engine: &mut EngineMut<'_>,
+    checked: &CheckedRequest<'a>,
+) -> (
+    EngineDispatch<'a>,
+    Option<crate::ipc::request_scope::RequestOutputs>,
+) {
+    let (_, request) = canonicalize_and_route(checked.request());
+    let id = request.id.clone().unwrap_or(serde_json::Value::Null);
+    let pending = match idempotency::begin(core.now_instant(), checked.caller(), &request, &id) {
         Ok(pending) => pending,
-        Err(answer) => return Handled::Now(answer),
+        Err(answer) => return (EngineDispatch::Cached(answer), None),
     };
     if let Some(stale) = core.memory_replies().take_parked() {
         tracing::error!(id = %stale.id(), "a deferred memory reply was parked outside a request");
     }
-    let response = dispatch_routed(core, state, engine, checked, request, id);
-    // 핸들러가 writer 결과를 기다리면 멱등 키 기록도 그 결과와 함께 끝낸다.
+    let mut out = crate::ipc::window_port::IntentOutbox::default();
+    let response = crate::remote::agent_children::driving_scope(checked.caller(), || {
+        route_engine_handler(core, &mut scope, &mut out, engine, checked, &request, id)
+    });
+    let reply = match response {
+        Some(response) => EngineDispatch::Reply { response, pending },
+        None => EngineDispatch::Window { request, pending },
+    };
+    (reply, Some(scope.finish_with(out)))
+}
+
+fn finish_dispatch(
+    core: &mut crate::app::services::AppServices,
+    pending: Option<idempotency::Pending>,
+    response: JsonRpcResponse,
+) -> Handled {
     if let Some(deferred) = core.memory_replies().take_parked() {
         let pending = idempotency::hold(core.now_instant(), pending);
         return Handled::Later(deferred.with_idempotency(pending));
@@ -197,8 +268,7 @@ fn route_checked_request(
     Handled::Now(response)
 }
 
-/// 모든 반환값을 기록할 수 있도록 멱등 저장소 처리는 이 함수 밖에 둔다.
-fn dispatch_routed(
+fn dispatch_window(
     core: &mut crate::app::services::AppServices,
     state: &mut RequestContext,
     engine: &mut EngineMut<'_>,
@@ -206,32 +276,10 @@ fn dispatch_routed(
     request: &JsonRpcRequest,
     id: serde_json::Value,
 ) -> JsonRpcResponse {
-    // 요청에서 생성한 intent를 순서대로 해당 창 큐에 옮긴다.
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        state,
-        engine.core,
-        #[cfg(feature = "gui")]
-        Some(core.navigation_proofs.clone()),
-    );
-    let mut out = crate::ipc::window_port::IntentOutbox::default();
-    let routed = crate::remote::agent_children::driving_scope(checked.caller(), || {
-        route_engine_handler(
-            core,
-            &mut scope,
-            &mut out,
-            engine,
-            checked,
-            request,
-            id.clone(),
-        )
-    });
-    scope.enqueue_intents(out);
-    let outputs = scope.finish();
-    outputs.apply(state, engine.core);
-    if let Some(resp) = routed {
-        return resp;
-    }
-
+    #[cfg(not(any(feature = "gui", debug_assertions)))]
+    let _ = (core, state, engine); // Release headless builds have neither window nor debug handlers.
+    #[cfg(not(feature = "gui"))]
+    let _ = checked; // Only the GUI picker consumes caller identity in this phase.
     #[cfg(feature = "gui")]
     if let Some(resp) = route_window_handler(
         &core.navigation_proofs,
@@ -279,7 +327,7 @@ fn canonicalize_and_route(request: &JsonRpcRequest) -> (&str, Cow<'_, JsonRpcReq
 /// Agent의 권한 부족은 공유 approval store에 승인 요청도 만든다.
 pub(crate) fn check_permission_gate(
     core: &mut crate::app::services::AppServices,
-    window: &mut dyn IpcWindow,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut EngineMut<'_>,
     caller: &CallerContext,
     canonical: &str,
@@ -390,12 +438,10 @@ pub(crate) fn display_plugin_rss_anomalies(
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     anomalies: &[tasty_telemetry::Anomaly],
 ) {
-    let mut out = crate::ipc::window_port::IntentOutbox::default();
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(state, engine, None);
+    let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine);
     for anomaly in anomalies {
-        telemetry::fire_anomaly_notification(&mut scope, &mut out, engine, anomaly);
+        telemetry::fire_anomaly_notification(&mut scope, engine, anomaly);
     }
-    scope.enqueue_intents(out);
     let outputs = scope.finish();
     outputs.apply(state, engine);
 }
@@ -1250,6 +1296,20 @@ fn host_capabilities() -> serde_json::Value {
     caps
 }
 
+#[cfg(feature = "gui")]
+pub(crate) fn window_info_fields(
+    window: winit::window::WindowId,
+    focused: bool,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    active: usize,
+) -> serde_json::Value {
+    let mut info = system_info_fields(engine, active);
+    info["id"] = json!(u64::from(window));
+    info["focused"] = json!(focused);
+    info["title"] = json!(engine.workspace_at(active).map(|w| &w.name));
+    info
+}
+
 /// Version is process-wide; the legacy count/index describe this engine. Include
 /// its workspace IDs so an observation never silently looks like a global count.
 /// window.list reuses the same fields beside the OS window ID.
@@ -1438,10 +1498,10 @@ mod system_info_tests {
     /// 패키지 버전과 별도로 서버 capability를 제공한다.
     #[test]
     fn system_info_declares_what_this_server_can_negotiate() {
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
         let scope = crate::adapters::ipc::request_scope::RequestScope::capture(
-            &mut state,
+            &state,
             engine.core,
             #[cfg(feature = "gui")]
             None,
@@ -1463,10 +1523,10 @@ mod system_info_tests {
     /// client가 요구하는 capability가 응답에 실제로 포함되는지 확인한다.
     #[test]
     fn system_info_declares_the_capability_name_the_client_asks_for() {
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
         let scope = crate::adapters::ipc::request_scope::RequestScope::capture(
-            &mut state,
+            &state,
             engine.core,
             #[cfg(feature = "gui")]
             None,
@@ -1489,10 +1549,10 @@ mod system_info_tests {
     /// -32017로 거절하므로 인자 기능도 선언하지 않는다(대조: 모든 빌드가 선언하는 idempotency 이름).
     #[test]
     fn the_record_argument_is_declared_only_where_attach_into_gui_runs() {
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
         let scope = crate::adapters::ipc::request_scope::RequestScope::capture(
-            &mut state,
+            &state,
             engine.core,
             #[cfg(feature = "gui")]
             None,
@@ -1515,10 +1575,10 @@ mod system_info_tests {
 
     #[test]
     fn system_info_declares_the_bounds_of_the_idempotency_guarantee() {
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
         let scope = crate::adapters::ipc::request_scope::RequestScope::capture(
-            &mut state,
+            &state,
             engine.core,
             #[cfg(feature = "gui")]
             None,

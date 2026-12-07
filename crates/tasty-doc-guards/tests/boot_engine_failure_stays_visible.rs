@@ -57,13 +57,20 @@ fn boot_error_screen_renderer_exists() {
 fn engine_failure_routes_to_the_visible_error_path_not_a_blind_exit() {
     let src = read("src/app/boot_machine.rs");
 
-    // 두 실패 경로(워커 Err, disconnect fallback) 모두 진단을 보이는 경로로 넘긴다.
-    let routed = src
-        .matches("boot_error_info = Some(boot_engine_error_info(")
-        .count();
+    let worker = read("src/app/boot_machine/work.rs");
+    let advance = code_only(&fn_body(&worker, "fn advance("));
+    // The receiver and synchronous fallback converge on the same construction result.
     assert!(
-        routed >= 2,
-        "엔진 실패 두 경로가 모두 boot_error_info를 설정해야 한다(현재 {routed}건). 바로 종료하면 런처 사용자에게 오류가 보이지 않는다(docs/architecture/shutdown-sequence.md)."
+        advance.contains("Ok(built) => built")
+            && advance.contains("Err(TryRecvError::Disconnected)")
+            && advance.contains("build_engine_and_plugins(")
+            && advance.contains("self.error = Some(boot_engine_error_info(&error))")
+    );
+    let delivery = code_only(&fn_body(&src, "fn drive_boot_frame("));
+    assert!(
+        delivery.contains("if let Some(error) = work.error")
+            && delivery.contains("self.state.boot_error_info = Some(error)")
+            && delivery.contains("self.enter_boot_error_mode(boot.window, boot.gpu)")
     );
 
     // 화면을 그리기 전에 종료하지 않도록 진단 빌더는 정보만 반환해야 한다.

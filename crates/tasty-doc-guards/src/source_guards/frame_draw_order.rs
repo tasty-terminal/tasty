@@ -6,6 +6,7 @@
 use super::{fn_body, repo_root, strip_comments};
 
 const HOME: &str = "src/gfx/gpu/egui_bridge.rs";
+const APP_FRAME: &str = "src/app/view_frame.rs";
 const FRAME_FN: &str = "fn run_egui_frame";
 const HOST_DRAW: &str = "ui::draw_popups_in_layout(";
 const PLUGIN_DRAW: &str = "popup_render::draw_prepared_plugin_popups(";
@@ -164,13 +165,18 @@ fn child_scope_is_resolved_before_the_first_host_paint() {
 #[test]
 fn the_popup_bodies_are_decoded_before_the_edge_reads_them() {
     let body = frame_body();
-    let prepare = body
-        .find("self.prepare_mesh_popups(")
-        .expect("`run_egui_frame` 이 egui 패스 전에 팝업 본문을 디코드해야 한다");
-    let bodies = body
+    let src = std::fs::read_to_string(repo_root().join(APP_FRAME)).unwrap();
+    let app = fn_body(&src, "fn redraw_main_window").expect("main redraw");
+    let select = app
         .find("popup_scope::bodies_to_decode(")
-        .expect("사전 디코드 대상은 직전 프레임 합성 영역에서 골라야 한다(접힌 팝업 제외)");
-    assert!(bodies < prepare, "디코드 대상을 고른 뒤 디코드한다");
+        .expect("choose visible bodies");
+    let prepare = app
+        .find("main.base.gpu.prepare_mesh_popups(")
+        .expect("native mesh decode");
+    let draw = app
+        .find("view.prepare_surface_frame(")
+        .expect("main egui frame");
+    assert!(select < prepare && prepare < draw);
     let composed = body
         .find("self.composed_popups()")
         .expect("띠가 읽는 합성 본문");
@@ -183,24 +189,15 @@ fn the_popup_bodies_are_decoded_before_the_edge_reads_them() {
         "다음 프레임 요청은 이번 패스의 합성 영역을 본 뒤다"
     );
     assert!(
-        prepare < composed && composed < pass,
+        composed < pass,
         "팝업 본문 디코드 → 합성 본문 읽기 → egui 패스 순서가 아니다"
     );
     let path = repo_root().join("src/gfx/gpu/egui_mesh_prepare.rs");
-    let src = strip_comments(
-        &std::fs::read_to_string(&path)
-            .expect("egui_mesh_prepare.rs")
-            .replace("\r\n", "\n"),
-    );
-    // 합성 함수의 시그니처부터 다음 함수 정의 앞까지를 본문으로 읽는다.
-    let start = src
-        .find("fn render_popup_body(")
-        .expect("egui_mesh_prepare.rs 에 팝업 합성 함수가 있어야 한다");
-    let rest = &src[start + 1..];
-    let end = rest
-        .find("\n    pub(super) fn ")
-        .or_else(|| rest.find("\n    fn "));
-    let composite = &rest[..end.unwrap_or(rest.len())];
+    let src = std::fs::read_to_string(path).unwrap();
+    let start = src.find("    pub(super) fn render_popup_body(").unwrap();
+    let method = &src[start..];
+    let end = method.find("\n    ///").expect("next documented method");
+    let composite = &method[..end];
     assert!(
         composite.contains("composite_mesh_target(")
             && !composite.contains("decode_mesh_popup(")
@@ -220,8 +217,6 @@ enum Site {
 /// [`sites_in`]이 찾은 표기 하나: 파일, 줄 번호, 그 줄(메서드 사슬을 이은 논리 줄), 표기.
 struct Found {
     file: String,
-    line: usize,
-    text: String,
     site: Site,
 }
 
@@ -318,8 +313,6 @@ fn sites_in(name: &str, keep: impl Fn(&str) -> bool) -> Vec<Found> {
                 };
                 out.push(Found {
                     file: rel.clone(),
-                    line: *no,
-                    text: line.trim().to_string(),
                     site,
                 });
             }
@@ -351,12 +344,10 @@ fn the_popup_body_decode_has_one_caller_chain() {
         sites_of("prepare_mesh_popups"),
         vec![
             (
-                HOME.to_string(),
-                Site::Call {
-                    caller: FRAME_FN
-                        .trim_start_matches("fn ")
-                        .trim_end_matches('(')
-                        .into()
+                APP_FRAME.to_string(),
+                Site::Method {
+                    caller: "redraw_main_window".into(),
+                    receiver: "main.base.gpu".into()
                 }
             ),
             (gpu, Site::Def),
@@ -452,38 +443,22 @@ fn bindings_of(file: &str, name: &str) -> Vec<(usize, String)> {
 /// 명시 바인딩 등)와 다른 인자 표기는 file:line 과 '지원하지 않는 표기'로 실패한다.
 #[test]
 fn the_chosen_bodies_are_what_the_frame_decodes() {
-    const BODIES: &str = "letbodies=crate::plugin_bridge::popup_scope::bodies_to_decode(&state.plugin_mesh_popup_regions,frame_popups.iter().map(|(id,_)|*id),);";
-    let instances = bindings_of(HOME, "frame_popups");
+    let selections: Vec<_> = bindings_of(APP_FRAME, "bodies")
+        .into_iter()
+        .filter(|(_, expr)| expr.starts_with("letbodies="))
+        .collect();
+    assert_eq!(selections.len(), 1);
     assert_eq!(
-        instances.len(),
-        1,
-        "{HOME} 에서 이 창의 팝업을 한 번 고른다"
+        selections[0].1,
+        "letbodies=crate::plugin_bridge::popup_scope::bodies_to_decode(&view.state.plugin_mesh_popup_regions,display.local_popups(&view.state.popups).map(|(id,_,_,_)|id),);"
     );
-    assert_eq!(
-        instances[0].1,
-        "letframe_popups:Vec<_>=plugin_manager.into_iter().flat_map(|mgr|mgr.local_popups(&state.popups)).map(|(id,inst,_,_)|(id,inst)).collect();"
-    );
-    let bindings = bindings_of(HOME, "bodies");
-    for (line, stmt) in &bindings {
-        assert!(stmt == BODIES, "{HOME}:{line}: 지원하지 않는 표기: {stmt}");
-    }
-    assert_eq!(
-        bindings.len(),
-        1,
-        "{HOME} 에서 bodies 를 한 번 묶는다: {bindings:?}"
-    );
-    let calls = sites_in("prepare_mesh_popups", |f| f == HOME);
-    assert_eq!(calls.len(), 1, "{HOME} 의 prepare_mesh_popups 호출 하나");
-    let call = &calls[0];
-    let args = call
-        .text
-        .split_once("prepare_mesh_popups(")
-        .map_or("", |(_, rest)| rest);
-    assert!(
-        args.starts_with("bodies.iter().copied(),"),
-        "{}:{}: 지원하지 않는 표기: {}",
-        call.file,
-        call.line,
-        call.text
-    );
+    let frames = bindings_of(APP_FRAME, "frames");
+    assert!(frames.iter().any(|(_, expression)| {
+        expression.starts_with("letframes=bodies.iter().copied().filter_map(")
+    }));
+    let src = std::fs::read_to_string(repo_root().join(APP_FRAME)).unwrap();
+    let body = fn_body(&src, "fn redraw_main_window").unwrap();
+    assert!(body.contains("output.popup_bodies = bodies;"));
+    assert!(body.contains("main.base.gpu.prepare_mesh_popups(&frames);"));
+    assert!(frame_body().contains("decoded_bodies,"));
 }

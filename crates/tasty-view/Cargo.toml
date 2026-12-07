@@ -6,6 +6,8 @@ license = "MIT"
 description = "Native window presentation and frame scheduling for Tasty"
 
 [dependencies]
+egui = { version = "0.31", optional = true }
+egui-wgpu = { version = "0.31", optional = true }
 serde_json = "1"
 tasty-key-match = { path = "../tasty-key-match" }
 tasty-cell-width = { path = "../tasty-cell-width" }
@@ -15,5 +17,22 @@ tasty-settings = { path = "../tasty-settings" }
 tracing = "0.1"
 winit = "0.30"
 
+tasty-cell-renderer = { path = "../tasty-cell-renderer", optional = true, features = ["gpu"] }
+tasty-terminal-link = { path = "../tasty-terminal-link", optional = true }
+tasty-type-geometry = { path = "../tasty-type-geometry", optional = true }
+tasty-themes = { path = "../tasty-themes", optional = true }
+wgpu = { version = "24", optional = true }
+
+[features]
+gpu = ["dep:egui", "dep:egui-wgpu", "dep:tasty-cell-renderer", "dep:tasty-terminal-link", "dep:tasty-type-geometry", "dep:tasty-themes", "dep:wgpu"]
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+pollster = "0.4"
+tasty-font = { path = "../tasty-font" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"
+tempfile = "3"

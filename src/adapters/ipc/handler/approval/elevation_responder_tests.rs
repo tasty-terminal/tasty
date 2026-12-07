@@ -92,10 +92,10 @@ fn request_permission(
     caller: &CallerContext,
     params: serde_json::Value,
 ) -> JsonRpcResponse {
-    let (mut state, mut session) = crate::state::tests::test_state();
+    let (state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
     let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        &mut state,
+        &state,
         engine.core,
         #[cfg(feature = "gui")]
         None,
@@ -332,7 +332,7 @@ fn an_elevation_notice_is_only_placed_on_the_active_workspace() {
     let mut core = core();
     let (mut state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(&mut state, engine.core, None);
+    let mut scope = crate::ipc::request_scope::RequestScope::capture(&state, engine.core, None);
     let response = crate::adapters::ipc::handler::session::handle_request_permission(
         &mut core,
         &mut scope,

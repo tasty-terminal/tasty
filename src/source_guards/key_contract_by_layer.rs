@@ -153,6 +153,7 @@ fn journal_key_declarations_match_the_connected_structural_resolver() {
         ("src/app/journal/commands/workspace.rs", "fn resolve("),
         ("src/app/journal/commands.rs", "fn resolve_ipc_for_engine("),
         ("src/app/journal/commands/close.rs", "fn is_close_method("),
+        ("src/app/journal/commands/local.rs", "fn resolve_local("),
         (
             "src/app/journal/commands/headless.rs",
             "fn resolve_headless_requests(",
@@ -179,6 +180,31 @@ fn journal_key_declarations_match_the_connected_structural_resolver() {
         (
             "src/app/journal/commands/headless.rs",
             "fn resolve_headless_requests(",
+            &["resolve_local("][..],
+        ),
+        (
+            "src/app/journal/commands/view_completion.rs",
+            "fn resolve_one_journal_request(",
+            &["advance_on_sessions(", "continue_journal_request("][..],
+        ),
+        (
+            "src/app/journal/commands/view_completion.rs",
+            "fn continue_journal_request(",
+            &["resolve_with_defaults("][..],
+        ),
+        (
+            "src/app/journal/commands/session_route.rs",
+            "fn resolve_with_defaults(",
+            &["resolve_local("][..],
+        ),
+        (
+            "src/app/journal/commands/session_route.rs",
+            "fn advance_on_sessions(",
+            &["session_route(", "resolve_local("][..],
+        ),
+        (
+            "src/app/journal/commands/local.rs",
+            "fn resolve_local(",
             &[
                 "resolve_public_creation(",
                 "resolve_preset(",
@@ -223,22 +249,38 @@ fn journal_key_declarations_match_the_connected_structural_resolver() {
             .collect::<BTreeSet<_>>(),
         implemented
     );
+    let gateway = strip_comments(shipped(&read("src/app/request_gate.rs")));
+    let owner = fn_body(&gateway, "fn admit_on_session(").expect("engine admission");
+    assert!(
+        owner
+            .find("prepare_ipc(")
+            .zip(owner.find("admit_prepared("))
+            .is_some_and(|(prepare, check)| prepare < check)
+    );
+    let prepared = fn_body(&gateway, "fn admit_prepared(").expect("prepared authorization");
+    assert!(prepared.contains("gate::decide_scoped("));
     for (path, function, gate, routing) in [
         (
             GUI_DISPATCH,
             "fn ipc_dispatch_command",
-            "gates_before_routing(",
+            "request_gate::admit_prepared(",
             "ipc_step_routing(",
         ),
         (
             HEADLESS_DISPATCH,
             "fn dispatch_command",
-            "gate::decide(",
+            "request_gate::admit_on_session(",
             "request_resource_id(",
         ),
     ] {
         let source = strip_comments(shipped(&read(path)));
-        let body = fn_body(&source, function).expect("IPC dispatch body");
+        let mut body = fn_body(&source, function).expect("IPC dispatch body");
+        if path == GUI_DISPATCH {
+            assert!(body.contains("self.dispatch_admitted(admitted, progress)"));
+            body.push_str(
+                &fn_body(&source, "fn dispatch_admitted(").expect("authorized GUI routing"),
+            );
+        }
         assert!(
             journal_before_targets(&body, gate, routing),
             "{path}: current gate -> journal admission -> target routing"

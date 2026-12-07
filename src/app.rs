@@ -69,6 +69,8 @@ mod memory_changes;
 #[cfg(feature = "gui")]
 pub(crate) mod modal;
 #[cfg(feature = "gui")]
+mod native_owner;
+#[cfg(feature = "gui")]
 mod offview_window_events;
 #[cfg(feature = "gui")]
 pub(crate) mod persistence;
@@ -166,6 +168,15 @@ impl std::fmt::Display for NoGpuAdapter {
 impl std::error::Error for NoGpuAdapter {}
 
 pub(crate) struct App {
+    #[cfg(feature = "gui")]
+    native_owner: native_owner::NativeOwner,
+    #[cfg(feature = "gui")]
+    native_calls: native_owner::ipc::WindowCalls,
+    #[cfg(feature = "gui")]
+    window_resolutions: Vec<journal::commands::session_route::WindowResolution>,
+    #[cfg(feature = "gui")]
+    pub(crate) journal: native_owner::DomainField<journal::JournalApplication>,
+    #[cfg(not(feature = "gui"))]
     pub(crate) journal: journal::JournalApplication,
     pub(crate) preset_io: preset_capture::PendingPresetFiles,
     #[cfg(feature = "gui")]
@@ -208,6 +219,9 @@ pub(crate) struct App {
     /// 같은 회차의 플러그인 처리 뒤 redraw 판단이 가져간다.
     #[cfg(feature = "gui")]
     pub(crate) plugin_calls_resumed: bool,
+    #[cfg(feature = "gui")]
+    pub(crate) services: native_owner::DomainField<AppServices>,
+    #[cfg(not(feature = "gui"))]
     pub(crate) services: AppServices,
     pub(crate) state: state::AppState,
     pub(crate) hub: Hub,
@@ -337,7 +351,7 @@ pub(crate) struct App {
     pub(crate) transfer_progress_rx: std::sync::mpsc::Receiver<image_upload::TransferProgressMsg>,
     /// 창마다 Instance를 만들지 않도록 공유한다. 모든 surface보다 오래 유지한다.
     #[cfg(feature = "gui")]
-    pub(crate) gpu_instance: Arc<wgpu::Instance>,
+    pub(crate) gpu_instance: Arc<std::sync::OnceLock<wgpu::Instance>>,
     /// 첫 창의 surface로 선택한 어댑터를 다른 창에서도 재사용한다.
     #[cfg(feature = "gui")]
     pub(crate) gpu_adapter: Option<Arc<wgpu::Adapter>>,
@@ -372,10 +386,13 @@ impl App {
             let proxy = proxy.clone();
             move || proxy.send_event(AppEvent::TimerTick).is_ok()
         });
+        let native_owner = native_owner::NativeOwner::start()?;
         let journal = journal::JournalApplication::new_with_writer_lock(
             {
                 let proxy = proxy.clone();
+                let wake = Arc::clone(&native_owner.wake);
                 Arc::new(move || {
+                    wake.journal_ready();
                     if proxy.send_event(AppEvent::JournalReady).is_err() {
                         tracing::trace!("journal wake after GUI shutdown");
                     }
@@ -385,7 +402,10 @@ impl App {
         )?;
         let journal_metrics = journal.metrics_handle();
         let mut app = Self {
-            journal,
+            native_owner,
+            native_calls: Default::default(),
+            window_resolutions: Vec::new(),
+            journal: journal.into(),
             pending_server_attaches: Vec::new(),
             preset_io: Default::default(),
             remote_io: Default::default(),
@@ -438,7 +458,8 @@ impl App {
                     }
                 })
             })?
-            .with_journal_metrics(journal_metrics),
+            .with_journal_metrics(journal_metrics)
+            .into(),
             state: state::AppState {
                 #[cfg(debug_assertions)]
                 input_simulation_enabled,
@@ -512,7 +533,7 @@ impl App {
             image_upload_rx,
             transfer_progress_tx,
             transfer_progress_rx,
-            gpu_instance: Arc::new(new_gpu_instance()),
+            gpu_instance: Default::default(),
             gpu_adapter: None,
             shared_lists_announced: [0, 0],
         };
@@ -592,6 +613,16 @@ impl App {
         window: Arc<Window>,
         appearance: &crate::settings::AppearanceSettings,
     ) -> anyhow::Result<GpuState> {
+        self.create_gpu_with_font(window, appearance, None)
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn create_gpu_with_font(
+        &mut self,
+        window: Arc<Window>,
+        appearance: &crate::settings::AppearanceSettings,
+        font: Option<crate::gpu::BootFont>,
+    ) -> anyhow::Result<GpuState> {
         let instance = Arc::clone(&self.gpu_instance);
         // 첫 창은 CoreState보다 먼저 만들어질 수 있어 없으면 기본 휠 거리를 사용한다.
         let wheel_line_scroll = self
@@ -611,29 +642,44 @@ impl App {
         let proxy = self.view.proxy.clone();
         let display_owner = self.view.display_owner.clone();
         let window_for_clipboard = window.clone();
-        let mut gpu = pollster::block_on(async move {
-            if self.gpu_adapter.is_none() {
-                let adapter = select_gpu_adapter(&instance, &window).await?;
-                self.gpu_adapter = Some(Arc::new(adapter));
-            }
-            let adapter = Arc::clone(
-                self.gpu_adapter
-                    .as_ref()
-                    .expect("gpu_adapter set above when None"),
-            );
-            GpuState::new_shared(
-                &instance,
-                &adapter,
-                window,
-                appearance,
-                theme_runtime,
-                wheel_line_scroll,
-                proxy,
-            )
-            .await
-        })?;
-        gpu.attach_text_selection(&window_for_clipboard, display_owner);
-        Ok(gpu)
+        let build = |selected: &mut Option<Arc<wgpu::Adapter>>| {
+            let mut gpu = pollster::block_on(async move {
+                if selected.is_none() {
+                    #[cfg(debug_assertions)]
+                    if let Some(ms) = std::env::var("TASTY_DEBUG_INITIAL_DEVICE_STALL_MS")
+                        .ok()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|&ms| ms > 0)
+                    {
+                        tracing::warn!(target: "tasty::stall", ms, "debug stall injected before initial device");
+                        std::thread::sleep(std::time::Duration::from_millis(ms.min(60_000)));
+                    }
+                    let adapter =
+                        select_gpu_adapter(instance.get_or_init(new_gpu_instance), &window).await?;
+                    *selected = Some(Arc::new(adapter));
+                }
+                let adapter =
+                    Arc::clone(selected.as_ref().expect("gpu_adapter set above when None"));
+                GpuState::new_with_font(
+                    instance.get().expect("selected GPU has an instance"),
+                    &adapter,
+                    window,
+                    appearance,
+                    theme_runtime,
+                    wheel_line_scroll,
+                    proxy,
+                    font,
+                )
+                .await
+            })?;
+            gpu.attach_text_selection(&window_for_clipboard, display_owner);
+            Ok(gpu)
+        };
+        if self.hub.ipc_server.is_some() || self.state.boot.is_some() {
+            self.with_native_resources(|_, selected| build(selected))
+        } else {
+            build(&mut self.gpu_adapter)
+        }
     }
 }
 

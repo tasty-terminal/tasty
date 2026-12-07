@@ -123,20 +123,17 @@ pub fn handle_notification_create(
         return JsonRpcResponse::invalid_params(id, "surface_id does not belong to workspace_id");
     }
     // 저장과 이벤트 통지는 후속 intent 처리에 맡긴다.
-    out.push(
-        crate::app::command::DomainIntent::PushNotification {
-            level,
-            ws_id,
-            surface_id,
-            title,
-            body,
-            source: "host".to_string(),
-            merge: crate::app::command::NotificationMerge::Coalesce,
-            terminal_event: false,
-            belonging,
-        }
-        .from_agent_ipc(),
-    );
+    out.push(crate::app::command::DomainIntent::PushNotification {
+        level,
+        ws_id,
+        surface_id,
+        title,
+        body,
+        source: "host".to_string(),
+        merge: crate::app::command::NotificationMerge::Coalesce,
+        terminal_event: false,
+        belonging,
+    });
     JsonRpcResponse::success(id, json!({ "created": true }))
 }
 

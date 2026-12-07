@@ -16,9 +16,12 @@ mod headless;
 pub(crate) mod inbound;
 mod intents;
 pub(crate) mod live_resume;
+mod local;
 mod notification;
 mod replacement;
 mod scheduling;
+#[cfg(feature = "gui")]
+pub(in crate::app) mod session_route;
 pub(crate) mod split_floor;
 mod tab;
 #[cfg(feature = "gui")]
@@ -424,7 +427,7 @@ pub(crate) fn handles(method: &str) -> bool {
     tasty_ipc::method_meta::has_structure_journal_contract(method)
 }
 
-fn handles_request(request: &JsonRpcRequest) -> bool {
+pub(in crate::app) fn handles_request(request: &JsonRpcRequest) -> bool {
     handles(&request.method)
         || (request.method == "terminal.respawn"
             && request.params.get("cwd").is_some_and(|cwd| cwd.is_string()))
@@ -1048,6 +1051,8 @@ mod remote_cwd_tests;
 mod remote_selection_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "gui"))]
+mod window_input_tests;
 
 // Stream JSON through a hash so raw terminal input is never retained as a command digest.
 fn request_digest(request: &JsonRpcRequest) -> Vec<u8> {

@@ -114,12 +114,11 @@ fn a_press_inside_the_popup_records_it_and_a_hover_does_not() {
         &mgr,
         vec![Event::PointerMoved(inside), press(inside)],
     );
-    assert_eq!(
+    assert!(
         state
             .plugin_popup_user_activated
-            .get(&POPUP)
-            .map(String::as_str),
-        Some(PLUGIN),
+            .reader()
+            .confirmed(PLUGIN, POPUP),
         "팝업 내부의 버튼 누름이 활성화로 기록되지 않았다"
     );
 }
@@ -144,7 +143,12 @@ fn a_closed_popup_loses_its_record() {
         &mgr,
         vec![Event::PointerMoved(inside), press(inside)],
     );
-    assert!(state.plugin_popup_user_activated.contains_key(&POPUP));
+    assert!(
+        state
+            .plugin_popup_user_activated
+            .reader()
+            .confirmed(PLUGIN, POPUP)
+    );
 
     // 실제 닫기 처리 대신 인스턴스를 지워 다음 렌더 프레임이 보는 상태를 만든다.
     let mgr = manager();

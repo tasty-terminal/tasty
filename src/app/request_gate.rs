@@ -9,9 +9,78 @@ use std::collections::VecDeque;
 use tasty_host_plugin::manager::PendingPluginCall;
 
 use crate::app::services::AppServices;
-use crate::ipc::handler::gate::GateProgress;
+use crate::ipc::caller::CallerContext;
+use crate::ipc::handler::gate::{self, GateProgress, Step};
 use crate::ipc::protocol::JsonRpcRequest;
 use crate::ipc::server::IpcCommand;
+
+/// Claim and prepare an external IPC request before selecting a session or entering
+/// a window handler. Pending requests keep their original progress in the gate queue.
+pub(crate) fn prepare_ipc(
+    services: &AppServices,
+    journal: &super::journal::JournalApplication,
+    cmd: &mut IpcCommand,
+    progress: &mut GateProgress,
+) -> Step<Option<CallerContext>> {
+    if progress.claim_once() && !super::ipc_round::claim_or_answer(cmd, services.dispatch()) {
+        return Step::Ready(None);
+    }
+    let caller = match gate::resolve_caller(services, &cmd.request, progress) {
+        Step::Ready(Ok(caller)) => caller,
+        Step::Ready(Err(response)) => {
+            crate::ipc::server::send_response(&cmd.response_tx, response);
+            return Step::Ready(None);
+        }
+        Step::Pending => return Step::Pending,
+    };
+    if let Some(response) = journal.reject_halted_request(&cmd.request) {
+        crate::ipc::server::send_response(&cmd.response_tx, response);
+        return Step::Ready(None);
+    }
+    match gate::prepare(services, &mut cmd.request, &caller, progress) {
+        Step::Ready(()) => Step::Ready(Some(caller)),
+        Step::Pending => Step::Pending,
+    }
+}
+
+/// Admit one transport command on its engine owner. The caller keeps progress on a pending
+/// decision and delivers any approval/notification effects to the source window independently.
+pub(crate) fn admit_on_session(
+    services: &mut AppServices,
+    journal: &super::journal::JournalApplication,
+    session: &mut crate::runtime::engine_session::EngineSession,
+    scope: &mut crate::ipc::request_scope::GateScope,
+    mut cmd: IpcCommand,
+    progress: &mut GateProgress,
+) -> crate::ipc::handler::IpcAdmission {
+    use crate::ipc::handler::IpcAdmission;
+    let caller = match prepare_ipc(services, journal, &mut cmd, progress) {
+        Step::Ready(Some(caller)) => caller,
+        Step::Ready(None) => return IpcAdmission::Answered,
+        Step::Pending => return IpcAdmission::Pending(cmd),
+    };
+    admit_prepared(
+        services,
+        &mut session.borrow_mut(),
+        scope,
+        cmd,
+        caller,
+        progress,
+    )
+}
+
+pub(crate) fn admit_prepared(
+    services: &mut AppServices,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    scope: &mut crate::ipc::request_scope::GateScope,
+    cmd: IpcCommand,
+    caller: CallerContext,
+    progress: &mut GateProgress,
+) -> crate::ipc::handler::IpcAdmission {
+    crate::ipc::handler::AdmittedIpc::check(cmd, caller, |request, caller| {
+        gate::decide_scoped(services, scope, engine, request, caller, progress)
+    })
+}
 
 /// 게이트를 진행 중인 요청과 그 진행 상태.
 pub(crate) enum Gated {
@@ -44,6 +113,24 @@ impl GateQueue {
         self.waiting.is_empty()
     }
 
+    #[cfg(feature = "gui")]
+    pub(in crate::app) fn ipc_front(&self) -> bool {
+        matches!(self.waiting.front(), Some(Gated::Ipc { .. }))
+    }
+
+    #[cfg(feature = "gui")]
+    pub(in crate::app) fn pop_ready_ipc(
+        &mut self,
+        services: &AppServices,
+    ) -> Option<(IpcCommand, GateProgress)> {
+        if !self.ipc_front() {
+            return None;
+        }
+        match self.pop_ready(services)? {
+            Gated::Ipc { cmd, progress } => Some((cmd, progress)),
+            Gated::Plugin { .. } => unreachable!("checked front under exclusive borrow"),
+        }
+    }
     /// 새 요청은 뒤에 둔다. 맨 앞에서 꺼내 진행하다 다시 기다리게 된 요청은 앞자리로 돌려놓는다.
     pub(crate) fn park(&mut self, gated: Gated, resumed: bool) {
         if resumed {

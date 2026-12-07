@@ -51,7 +51,11 @@ fn ime(app: &mut App, active: &winit::event_loop::ActiveEventLoop, window: Windo
 
 /// 조합 중인 surface(없으면 None).
 fn preedit_surface(app: &mut App, window: WindowId) -> Option<u32> {
-    main(app, window).ime_preedit.as_ref().map(|p| p.surface_id)
+    main(app, window)
+        .presentation
+        .ime_preedit
+        .as_ref()
+        .map(|p| p.surface_id)
 }
 
 /// 포커스를 옮기는 단축키 하나: 엔진 선택을 `pane` 으로 옮기고 창의 단축키 후처리를 부른다.

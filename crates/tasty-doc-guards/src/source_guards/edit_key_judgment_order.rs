@@ -51,7 +51,7 @@ fn egui_only_windows_judge_before_egui_winit() {
 fn the_main_window_judges_before_egui_winit() {
     let handle = body("src/view/main.rs", "fn handle_engine_event(");
     assert!(
-        handle.contains("crate::view::key_event::run_key_event(&mut steps, event)"),
+        handle.contains("tasty_view::main_view::MainView::handle_event("),
         "메인 창이 E0 함수로 사건을 넘기지 않는다."
     );
     let order = body("crates/tasty-view/src/key_event.rs", "fn run_key_event<");
@@ -63,19 +63,24 @@ fn the_main_window_judges_before_egui_winit() {
     for then in ["steps.intercepts_after_edit_judgment(", "steps.feed_egui("] {
         assert_before(&order, "steps.dispatch_node_input(", then, "E0 함수");
     }
-    const STEPS: &str = "src/view/main/key_event_steps.rs";
+    const STEPS: &str = "crates/tasty-view/src/main_input.rs";
+    const HOST: &str = "src/view/main/key_event_steps.rs";
     let judge = body(STEPS, "fn dispatch_node_input(");
     assert!(
-        judge.contains("self.view.run_node_editor(self.engine, event)"),
+        judge.contains("self.host.run_node_editor(event)")
+            && body(HOST, "fn run_node_editor(")
+                .contains("self.view.run_node_editor(self.engine, event)"),
         "메인 창의 단계 6이 편집 판정을 부르지 않는다."
     );
     let intercept = body(STEPS, "fn intercepts_after_edit_judgment(");
     assert!(
-        intercept.contains("consume_explorer_ime_key("),
+        intercept.contains("self.host.intercept_ime(")
+            && body(HOST, "fn intercept_ime(").contains("consume_explorer_ime_key("),
         "메인 창의 단계 7에 `consume_explorer_ime_key(` 가 없다."
     );
     assert!(
-        body(STEPS, "fn feed_egui(").contains(EGUI_WINIT),
+        body(STEPS, "fn feed_egui(").contains("self.host.feed_modifiers(")
+            && body(HOST, "fn feed_modifiers(").contains(EGUI_WINIT),
         "메인 창의 egui-winit 호출이 단계 8 밖에 있다."
     );
     for (rel, fun) in [
@@ -99,7 +104,12 @@ fn every_window_runs_a_key_event_through_one_order_function() {
         (
             "src/view/main.rs",
             "fn handle_engine_event(",
-            "crate::view::key_event::run_key_event(&mut steps, event)",
+            "tasty_view::main_view::MainView::handle_event(",
+        ),
+        (
+            "crates/tasty-view/src/main_input.rs",
+            "fn handle_event<",
+            "run_key_event(",
         ),
         (
             "src/view/judged_event.rs",
@@ -174,7 +184,11 @@ fn the_address_band_hears_that_the_edit_key_passed() {
         ),
         (
             "src/view/main/key_event_steps.rs",
-            ".feed_egui_keyboard(self.engine, event, judged.is_some())",
+            ".feed_egui_keyboard(self.engine, event, judged)",
+        ),
+        (
+            "crates/tasty-view/src/main_input.rs",
+            ".feed_keyboard(event, judged.is_some())",
         ),
         (
             "src/view/main.rs",

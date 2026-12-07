@@ -210,35 +210,20 @@ fn unit_counts(files: &[(PathBuf, String)]) -> BTreeMap<String, usize> {
 /// feature로 제외될 수 있는 gfx와 macOS 전용 webview를 수집 표본으로 삼는다.
 /// 소스 순회는 빌드 cfg와 무관하게 두 파일을 읽어야 한다.
 /// 표본에 실제 어떤 상위 cfg가 걸렸는지는 이 검사에서 증명하지 않는다.
-/// gfx에 target_os가 없다는 전제만 별도 검사한다.
-const FEATURE_AXIS_DIR: &str = "src/gfx/";
+/// GUI 전용 계측 파일을 표본으로 쓴다. GPU의 X11 실행 시험은 운영체제 축도 쓴다.
+const FEATURE_AXIS_SAMPLE: &str = "src/gfx/perf.rs";
 
-const CFG_EXCLUDED_SAMPLES: &[&str] = &["src/gfx/gpu.rs", "src/host_api/webview/macos.rs"];
+const CFG_EXCLUDED_SAMPLES: &[&str] = &[FEATURE_AXIS_SAMPLE, "src/host_api/webview/macos.rs"];
 
 #[test]
 fn the_feature_axis_sample_is_not_also_target_gated() {
-    let sources = rust_sources();
-    let considered: Vec<&(PathBuf, String)> = sources
-        .iter()
-        .filter(|(path, _)| {
-            path.to_string_lossy()
-                .replace('\\', "/")
-                .starts_with(FEATURE_AXIS_DIR)
-        })
-        .collect();
+    let (_, text) = rust_sources()
+        .into_iter()
+        .find(|(path, _)| path == std::path::Path::new(FEATURE_AXIS_SAMPLE))
+        .expect("GUI feature sample must be in the source scan");
     assert!(
-        !considered.is_empty(),
-        "{FEATURE_AXIS_DIR}에서 파일을 찾지 못했다. 경로 이동과 접두사를 확인한다."
-    );
-    let dirty: Vec<String> = considered
-        .iter()
-        .filter(|(_, text)| mask_non_code(text).contains("target_os"))
-        .map(|(path, _)| path.display().to_string())
-        .collect();
-    assert!(
-        dirty.is_empty(),
-        "`src/gfx/` 에 target_os 분기가 생겼다 — feature 축 표본이 두 축을 섞게 된다. \
-         `CFG_EXCLUDED_SAMPLES` 의 feature 축 표본을 순수한 파일로 옮겨라: {dirty:?}"
+        !mask_non_code(&text).contains("target_os"),
+        "{FEATURE_AXIS_SAMPLE}에 운영체제 분기가 생겼다. GUI feature만 보는 표본을 고른다."
     );
 }
 

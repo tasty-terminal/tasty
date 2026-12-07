@@ -2,7 +2,7 @@
 use crate::adapters::ui::popup::{PopupManager, PopupScope};
 use crate::plugin::PluginManager;
 use crate::plugin::manager::{BannerInstance, EguiMeshFrame, PopupInstance};
-use tasty_plugin_protocol::{BannerSetContextParams, PopupSetContextParams, SharedBufferId};
+use tasty_plugin_protocol::{BannerSetContextParams, PopupSetContextParams};
 
 #[derive(Clone, Copy)]
 pub(crate) struct PluginDisplay<'a> {
@@ -51,10 +51,24 @@ impl<'a> PluginDisplay<'a> {
     pub(crate) fn banner_mesh_frame(self, instance: u64) -> Option<&'a EguiMeshFrame> {
         self.manager.banner_mesh_frame(instance)
     }
-    pub(crate) fn mesh_bytes(self, plugin: &str, buffer: SharedBufferId) -> Option<&'a [u8]> {
-        let mapping = self.manager.plugin_buffer(plugin, buffer)?;
-        // SAFETY: The manager borrow retains the mapping throughout rendering. The existing
-        // mesh protocol's generation check does not exclude concurrent peer payload writes.
+    pub(crate) fn retain_frame(self, frame: &EguiMeshFrame, plugin: &str) -> MeshFrame {
+        MeshFrame {
+            frame: frame.clone(),
+            mapping: self.manager.retain_plugin_buffer(plugin, frame.buffer_id),
+        }
+    }
+}
+
+pub(crate) struct MeshFrame {
+    pub(crate) frame: EguiMeshFrame,
+    mapping: Option<std::sync::Arc<tasty_shm::SharedMemory>>,
+}
+
+impl MeshFrame {
+    pub(crate) fn bytes(&self) -> Option<&[u8]> {
+        let mapping = self.mapping.as_ref()?;
+        // SAFETY: the Arc retains this mapping until the read finishes. Frame generation
+        // and texture sequence validation still use the shared mesh protocol.
         Some(unsafe { mapping.as_slice() })
     }
 }

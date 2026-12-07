@@ -99,13 +99,13 @@ fn handle_ime_commit(
 }
 
 fn handle_ime_status(w: &MainView, id: serde_json::Value) -> JsonRpcResponse {
-    let preedit_text = w.ime_preedit.as_ref().map(|p| p.text.as_str());
+    let preedit_text = w.presentation.ime_preedit.as_ref().map(|p| p.text.as_str());
     JsonRpcResponse::success(
         id,
         json!({
-            "active": w.ime_active,
+            "active": w.presentation.ime_active,
             "preedit_text": preedit_text,
-            "has_preedit": w.ime_preedit.is_some(),
+            "has_preedit": w.presentation.ime_preedit.is_some(),
         }),
     )
 }

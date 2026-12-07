@@ -71,7 +71,8 @@ fn app_on(event_loop: &EventLoop<crate::AppEvent>, fail_saves: bool) -> App {
     app.services = core_with(Arc::new(ProbeStorage {
         fail: fail_saves,
         ..Default::default()
-    }));
+    }))
+    .into();
     app
 }
 
@@ -137,7 +138,7 @@ fn a_save_deferred_by_a_category_reset_is_one_card_after_the_journal() {
 
     let event_loop = event_loop();
     let mut app = app_on(&event_loop, false);
-    app.journal = journal;
+    app.journal = journal.into();
     let (state, _fixture) =
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(vec![]));
     let id = app.engines.park_for_test(state, session);

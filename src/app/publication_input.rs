@@ -39,6 +39,8 @@ pub(crate) struct PublicationInputs {
     rejected_windows: std::collections::HashSet<winit::window::WindowId>,
     #[cfg(feature = "gui")]
     reset_all_gestures: bool,
+    #[cfg(feature = "gui")]
+    missed_terminal_wake: bool,
     /// 보류했던 창 사건을 다시 넘기는 중이다. 버튼이 이미 떨어졌을 수 있어 그 사건으로 OS 창 이동·리사이즈를
     /// 시작하지 않게 한다(Linux 설정창).
     #[cfg(all(feature = "gui", target_os = "linux"))]
@@ -46,10 +48,14 @@ pub(crate) struct PublicationInputs {
 }
 
 impl PublicationInputs {
-    pub fn push(&mut self, mut event: DeferredEvent) -> Result<(), DeferredEvent> {
-        if matches!(event, DeferredEvent::App(AppEvent::TerminalOutput(_))) {
-            event = DeferredEvent::App(AppEvent::TerminalOutput(None));
-        }
+    pub fn push(&mut self, event: DeferredEvent) -> Result<(), DeferredEvent> {
+        #[cfg(not(feature = "gui"))]
+        let event = match event {
+            DeferredEvent::App(AppEvent::TerminalOutput(_)) => {
+                DeferredEvent::App(AppEvent::TerminalOutput(None))
+            }
+            event => event,
+        };
         // Wake hints carry no payload. Their source queue/Terminal retains all data in arrival order.
         let app_event = match &event {
             DeferredEvent::App(event) => Some(event),
@@ -99,7 +105,10 @@ impl PublicationInputs {
 
 fn wake_class(event: &AppEvent) -> Option<u8> {
     match event {
+        #[cfg(not(feature = "gui"))]
         AppEvent::TerminalOutput(_) => Some(0),
+        #[cfg(feature = "gui")]
+        AppEvent::SessionOutputReady => Some(0),
         AppEvent::IpcReady => Some(1),
         AppEvent::StreamReady => Some(2),
         AppEvent::JournalReady => Some(3),
@@ -305,6 +314,9 @@ impl crate::app::App {
 
     pub(crate) fn defer_publication_event(&mut self, event: DeferredEvent) {
         if let Err(event) = self.publication_inputs.push(event) {
+            if matches!(&event, DeferredEvent::App(AppEvent::SessionOutputReady)) {
+                self.publication_inputs.missed_terminal_wake = true;
+            }
             if let DeferredEvent::App(AppEvent::CreateWindow(_, Some(completion))) = event {
                 completion.reply_err(
                     crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
@@ -325,6 +337,9 @@ impl crate::app::App {
             && self.state.shutdown.is_none()
         {
             let Some(event) = self.publication_inputs.pop() else {
+                if std::mem::take(&mut self.publication_inputs.missed_terminal_wake) {
+                    self.deliver_terminal_wakes();
+                }
                 break;
             };
             match event {
@@ -405,11 +420,11 @@ impl crate::app::App {
         main.hovered_link = None;
         main.state.popups.cancel_pointer_interactions();
         main.state.pending_resize_cursor = None;
-        if let Some(selection) = &mut main.selection.mouse {
+        if let Some(selection) = &mut main.presentation.selection.mouse {
             selection.dragging = false;
         }
-        main.ime_preedit = None;
-        main.ime_cursor_advance = 0;
+        main.presentation.ime_preedit = None;
+        main.presentation.ime_cursor_advance = 0;
         main.base.state.dirty = true;
     }
 }

@@ -361,20 +361,17 @@ pub(super) fn cap_matches_untriggered(cap: &CostCap, ev: &TelemetryEvent) -> boo
 /// Pause/RequireApproval의 이후 IPC 차단은 check_cap_block이 담당한다.
 pub(super) fn fire_cap_action(
     core: &mut AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     cap: &CostCap,
     current: f64,
 ) {
     match cap.action {
-        CapAction::Notify => fire_notify(window, out, engine, cap, current),
-        CapAction::RequireApproval => {
-            fire_require_approval(core, window, out, engine, cap, current)
-        }
+        CapAction::Notify => fire_notify(window, engine, cap, current),
+        CapAction::RequireApproval => fire_require_approval(core, window, engine, cap, current),
         CapAction::Pause => {
             // 차단은 진입 검사에서 하고 여기서는 사용자에게 이유를 알린다.
-            fire_notify(window, out, engine, cap, current);
+            fire_notify(window, engine, cap, current);
             tracing::info!(
                 "cap triggered (action {:?}): cap={} agent={} metric={} value={} threshold={}",
                 cap.action,
@@ -423,8 +420,7 @@ pub(super) fn cap_approval_text(
 /// triggered가 있는 동안 재발행하지 않는다. reset 후 다시 상한에 도달하면 새로 요청한다.
 pub(super) fn fire_require_approval(
     core: &mut AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     cap: &CostCap,
     current: f64,
@@ -466,12 +462,9 @@ pub(super) fn fire_require_approval(
         Ok(transition) => {
             transition.record.detach(core.memory_access());
             let change = transition.change;
-            // 먼저 발생한 알림보다 승인 팝업이 앞서지 않도록 outbox를 먼저 창 큐로 옮긴다.
-            window.enqueue_intents(std::mem::take(out));
             // cap은 agent 단위라 활성 workspace는 표시 위치일 뿐이다.
             #[cfg(feature = "gui")]
             window.enqueue_approval_popup(
-                engine,
                 &change.record,
                 crate::app::command::NotificationBelonging::Placed,
             );
@@ -492,8 +485,7 @@ pub(super) fn fire_require_approval(
 
 /// IPC를 거치지 않고 활성 workspace에 알림 intent를 추가한다.
 pub(super) fn fire_notify(
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     cap: &CostCap,
     current: f64,
@@ -504,19 +496,16 @@ pub(super) fn fire_notify(
     };
     let ws_id = ws.id;
     let (title, body) = cap_notify_text(cap, current, crate::i18n::t("telemetry_notice.cap_title"));
-    out.push(
-        crate::app::command::DomainIntent::PushNotification {
-            level: crate::notification::NotificationLevel::Warning,
-            ws_id,
-            surface_id: 0,
-            title,
-            body,
-            source: "telemetry.cap".to_string(),
-            merge: crate::app::command::NotificationMerge::Coalesce,
-            terminal_event: false,
-            // 활성 workspace는 표시 위치일 뿐이다.
-            belonging: crate::app::command::NotificationBelonging::Placed,
-        }
-        .from_system(),
-    );
+    window.notify(crate::app::command::NotificationPush {
+        level: crate::notification::NotificationLevel::Warning,
+        ws_id,
+        surface_id: 0,
+        title,
+        body,
+        source: "telemetry.cap".to_string(),
+        merge: crate::app::command::NotificationMerge::Coalesce,
+        terminal_event: false,
+        // 활성 workspace는 표시 위치일 뿐이다.
+        belonging: crate::app::command::NotificationBelonging::Placed,
+    });
 }

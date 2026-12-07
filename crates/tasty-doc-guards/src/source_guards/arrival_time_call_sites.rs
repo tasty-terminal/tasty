@@ -31,7 +31,7 @@ fn a_held_main_double_tap_is_judged_by_its_arrival_interval() {
     );
     has(
         &feed,
-        "key_ends_at_latch( &mut self.double_tap, &event.logical_key, pressed, arrived,",
+        "key_ends_at_latch( &mut self.presentation.double_tap, &event.logical_key, pressed, arrived,",
         "메인 더블탭 공급",
     );
 }

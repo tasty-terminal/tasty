@@ -276,7 +276,7 @@ impl App {
                 &w.state,
                 &engine.read(),
                 Some(&w.base.gpu),
-                w.ime_active,
+                w.presentation.ime_active,
             );
             let response = host_ipc::protocol::JsonRpcResponse::success(
                 cmd.request.id.clone().unwrap_or(serde_json::Value::Null),
@@ -315,7 +315,7 @@ impl App {
         }
         #[cfg(debug_assertions)]
         if cmd.request.method == "debug.selection" {
-            let sel = w.selection.mouse.as_ref();
+            let sel = w.presentation.selection.mouse.as_ref();
             let body = match sel {
                 Some(s) => {
                     let n = s.normalized();

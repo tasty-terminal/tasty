@@ -2,9 +2,13 @@
 
 mod cell_palette;
 #[cfg(feature = "gpu")]
+mod frame;
+#[cfg(feature = "gpu")]
 mod renderer;
 
 pub use cell_palette::compute_cell_colors;
+#[cfg(feature = "gpu")]
+pub use frame::TerminalFrame;
 #[cfg(feature = "gpu")]
 pub use renderer::{
     AtlasStats, CellRenderer, FrameChanges, RenderPreedit, SearchHighlights, ViewportSize,

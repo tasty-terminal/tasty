@@ -513,22 +513,17 @@ fn window_engine(
 fn a_workspace_create_follows_the_named_source() {
     use crate::ipc::handler::workspace::{named_source_cwd, resolve_create_cwd};
     let dir = tempfile::tempdir().expect("temp dir");
-    let (mut state, mut session) = window_engine(1, 10, A, B, dir.path());
+    let (state, mut session) = window_engine(1, 10, A, B, dir.path());
     let root = dir.path().join(format!("e{A}"));
     let terminal = dir.path().join(format!("t{B}"));
     let mut create = |inherit: bool, params: serde_json::Value| {
         session.runtime.settings.general.inherit_cwd = inherit;
-        let scope = crate::ipc::request_scope::RequestScope::capture(
-            &mut state,
-            &session.core_state,
-            #[cfg(feature = "gui")]
-            None,
-        );
+        let focus = state.focused_surface_id(&session.core_state);
         let engine = session.as_ref();
         resolve_create_cwd(
             &params,
             "terminal",
-            &scope,
+            focus,
             &engine,
             &|surface| named_source_cwd(&engine, surface),
             &serde_json::Value::Null,
@@ -569,21 +564,16 @@ fn a_workspace_create_follows_the_named_source() {
 fn a_workspace_create_finds_the_named_source_in_another_window() {
     use crate::ipc::handler::workspace::{named_source_in, resolve_create_cwd};
     let dir = tempfile::tempdir().expect("temp dir");
-    let (mut state, focused) = window_engine(1, 10, 101, 102, dir.path());
+    let (state, focused) = window_engine(1, 10, 101, 102, dir.path());
     let (_, other) = window_engine(2, 20, 201, 202, dir.path());
     let other_terminal = dir.path().join("t202");
-    let scope = crate::ipc::request_scope::RequestScope::capture(
-        &mut state,
-        &focused.core_state,
-        #[cfg(feature = "gui")]
-        None,
-    );
+    let focus = state.focused_surface_id(&focused.core_state);
     let create = |params: serde_json::Value| {
         let lookup = |surface| named_source_in([focused.as_ref(), other.as_ref()], surface);
         resolve_create_cwd(
             &params,
             "terminal",
-            &scope,
+            focus,
             &focused.as_ref(),
             &lookup,
             &serde_json::Value::Null,

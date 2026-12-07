@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자
 - **설계**: 없음
-- **코드**: 엔진 `crates/tasty-terminal/src/search.rs` · 상태 `src/state/search.rs` · 검색 바 `src/adapters/ui/search_bar.rs` · 하이라이트 `src/gfx/`
+- **코드**: 엔진 `crates/tasty-terminal/src/search.rs` · 상태 `crates/tasty-view/src/search.rs` · 검색 바 `src/adapters/ui/search_bar.rs` · 하이라이트 `crates/tasty-view/src/terminal_pass.rs`
 - **화면**: 검색 바 popup (`PopupScope::Surface`, surface 상단 가로 중앙)
 
 ## 목적

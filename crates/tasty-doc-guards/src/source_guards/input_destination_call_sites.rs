@@ -31,22 +31,23 @@ fn the_window_key_path_picks_its_branch_through_the_input_destination() {
         1,
         "터미널 게이트"
     );
+    assert!(body.contains("MainView::deliver_key("));
+    let dispatch = read("crates/tasty-view/src/surface_key.rs");
+    let route = squeeze(&fn_body(&dispatch, "fn deliver_key(").unwrap());
     for arm in [
-        "Some(KeyReceiver::Surface(sid))=>{(self.state.surface_input_destination(engine,sid),Some(sid))}",
-        "Some(_)=>return,",
-        "None=>(self.state.input_destination(engine,overlay_open),self.state.focused_surface_id(engine),),",
-        "matchdestination{",
-        "InputDestination::Overlay=>return,",
-        "InputDestination::Terminal(sid)=>self.forward_key_to_terminal(engine,sid,event),",
-        "InputDestination::EguiMesh(sid)=>self.forward_key_to_egui_mesh(sid,event),",
-        "InputDestination::AttachMesh(sid)=>self.forward_key_to_attach_mesh(sid,event),",
+        "KeyTarget::Surface(id)=>(port.surface_destination(id),Some(id))",
+        "KeyTarget::Other=>return",
+        "KeyTarget::Focused=>port.focused_destination(overlay)",
+        "InputDestination::Overlay=>return",
+        "InputDestination::Terminal(id)=>port.terminal(id,event)",
+        "InputDestination::EguiMesh(id)=>port.local_mesh(id,event)",
+        "InputDestination::AttachMesh(id)=>port.remote_mesh(id,event)",
     ] {
-        assert_eq!(body.matches(arm).count(), 1, "키 갈래 `{arm}`");
+        assert_eq!(route.matches(arm).count(), 1, "키 갈래 {arm}");
     }
-    assert_eq!(
-        body.matches("forward_key_to_terminal(").count(),
-        1,
-        "PTY 로 보내는 자리는 터미널 갈래 하나다"
+    assert!(
+        squeeze(&fn_body(&src, "fn terminal(").unwrap())
+            .contains("self.view.forward_key_to_terminal(self.engine,id,event)")
     );
     // 터미널 갈래의 끝은 받은 sid 다. 줄바꿈 설정·터미널 상태·전송 대상·스크롤을 그 sid 로 정하고 포커스 surface 를 다시
     // 고르지 않는다.

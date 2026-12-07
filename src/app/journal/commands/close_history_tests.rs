@@ -55,7 +55,7 @@ pub(super) fn request(method: &str, params: serde_json::Value, id: u64) -> JsonR
 }
 
 /// Run one public IPC request to its reply.
-fn public(
+pub(super) fn public(
     journal: &mut JournalApplication,
     session: &mut EngineSession,
     request: JsonRpcRequest,

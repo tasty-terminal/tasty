@@ -42,7 +42,7 @@ fn sign_surface(tracker: &mut ChangeTracker, terminal: &Terminal, id: u32, curso
             cols,
             rows,
         };
-        sign_live_screen(tracker, &input, view.surface(), view.screen_start());
+        sign_live_screen(tracker, &input, &view.screen_lines(), view.screen_start());
         sign_overlays(tracker, &input, None, view.viewport().top_row);
         tracker.end_surface(&[], &[], (1, 1));
     });

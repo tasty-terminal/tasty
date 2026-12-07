@@ -114,7 +114,10 @@ fn a_remote_creation_leaves_the_server_selection_where_it_was() {
     }
     let before = selection(&session, &navigation);
     assert_eq!(before.3, server_choice);
-    journal.update_completion_view(session.id, &session.core_state, &navigation);
+    journal.update_completion_view(
+        session.id,
+        crate::runtime::journal_product::CompletionView::capture(&session.core_state, &navigation),
+    );
 
     let hub = tasty_ipc::stream_hub::StreamHub::new();
     let client = hub.alloc_id();

@@ -15,103 +15,39 @@ pub(crate) struct PendingWindow {
     pub(super) plugin_deadline: Option<std::time::Instant>,
 }
 
+use crate::app::journal::commands::split_floor::SplitGeometry;
+use crate::app::journal::window_inputs::JournalWindowInput;
+
 impl App {
-    fn activate_displayed_restorations(&mut self) {
-        // Materialization belongs to App/Engine; View contributes only the displayed IDs.
-        // Revisit after each completion so Busy/another activation never loses a visible leaf.
-        let selected: Vec<_> = self
-            .engines()
-            .window_pairs()
-            .filter_map(|(window, main, engine)| {
-                let id = self.engines.of_window(window)?;
-                let workspace =
-                    engine.workspace_at(main.state.active_workspace_index(engine.core))?;
-                let surfaces = workspace
-                    .pane_layout()
-                    .all_pane_ids()
-                    .into_iter()
-                    .filter_map(|id| workspace.pane_layout().find_pane(id))
-                    .filter_map(|pane| pane.tabs.get(main.state.navigation.tab_index(pane)))
-                    .flat_map(|tab| tab.all_surface_ids())
-                    .collect::<Vec<_>>();
-                Some((id, surfaces))
+    pub(in crate::app) fn journal_window_inputs(&self) -> Vec<JournalWindowInput> {
+        self.view
+            .views
+            .iter()
+            .filter_map(|(&window, view)| {
+                let main = view.as_main()?;
+                Some(JournalWindowInput {
+                    attachment: self.engines.attached_window(window)?,
+                    navigation: main.state.navigation.clone(),
+                    geometry: SplitGeometry {
+                        terminal_rect: main.compute_terminal_rect(),
+                        tab_bar_height: main.state.tab_bar_height,
+                        scale: main.base.gpu.scale_factor(),
+                    },
+                })
             })
-            .collect();
-        for (id, surfaces) in selected {
-            let Some(session) = self.engines.session_mut(id) else {
-                continue;
-            };
-            session
-                .borrow_mut()
-                .reify_displayed_mirror_resources(&surfaces);
-            for surface in surfaces {
-                match self.journal.activate_restored_surface(session, surface) {
-                    Ok(true) => break,
-                    Ok(false) => {}
-                    Err(error) => {
-                        tracing::error!("selected surface restore failed: {error}");
-                        break;
-                    }
-                }
-            }
-        }
+            .collect()
     }
 
     pub(crate) fn poll_journal_application(&mut self) {
         self.capture_published_input_targets();
-        let projections: Vec<_> = self
-            .engines()
-            .window_pairs()
-            .filter_map(|(window, main, engine)| {
-                self.engines.of_window(window).map(|id| {
-                    (
-                        id,
-                        crate::model::StructurePresentationSnapshot::capture(
-                            engine.workspaces(),
-                            engine.categories(),
-                            &main.state.navigation,
-                        ),
-                        shown_workspace(engine.workspaces(), &main.state.navigation).map(
-                            |workspace| {
-                                crate::app::journal::commands::split_floor::ShownWorkspace {
-                                    workspace,
-                                    geometry:
-                                        crate::app::journal::commands::split_floor::SplitGeometry {
-                                            terminal_rect: main.compute_terminal_rect(),
-                                            tab_bar_height: main.state.tab_bar_height,
-                                            scale: main.base.gpu.scale_factor(),
-                                        },
-                                }
-                            },
-                        ),
-                    )
-                })
-            })
-            .collect();
-        self.journal
-            .retain_split_geometries(|id| projections.iter().any(|(shown, _, _)| *shown == id));
-        // 한 엔진을 여러 창이 보여 줄 수 있으므로 창마다의 view 를 엔진별로 모은다.
-        let mut views: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
-        for (id, _, view) in &projections {
-            views.entry(*id).or_default().extend(*view);
-        }
-        for (id, views) in views {
-            self.journal.update_split_geometry(id, views);
-        }
-        for (id, presentation, _) in projections {
-            if let Some(session) = self.engines.session_mut(id) {
-                self.journal
-                    .update_completion_view(id, &session.core_state, &presentation);
-            }
-        }
-        self.activate_displayed_restorations();
-        let mut sessions: Vec<_> = self.engines.all_sessions_mut().collect();
-        if let Err(error) = self
-            .journal
-            .poll_bootstrap(&mut sessions, self.plugin_manager.as_mut())
-        {
+        let inputs = self.journal_window_inputs();
+        if let Err(error) = self.journal.poll_sessions(
+            &mut self.engines.sessions,
+            &inputs,
+            self.plugin_manager.as_mut(),
+        ) {
             tracing::error!("journal publication halted: {error}");
-            for session in &mut sessions {
+            for session in self.engines.all_sessions_mut() {
                 crate::app::attach_activation::cancel_engine(
                     &mut self.pending_server_attaches,
                     session.id,
@@ -120,12 +56,11 @@ impl App {
                 );
             }
         }
-        drop(sessions);
         let publications = self.journal.take_popup_publications();
         self.finish_journal_popup_layouts(publications);
         self.deliver_recovery_notices();
         self.collect_restore_notice_acknowledgements();
-        let mut sessions: Vec<_> = self.engines.all_sessions_mut().collect();
+        let mut sessions = self.engines.sessions.ordered_mut();
         if !self.journal.pauses_observation() {
             crate::app::attach_activation::poll(
                 &mut self.pending_server_attaches,
@@ -421,14 +356,4 @@ impl App {
             completion.reply_window_create(Ok(u64::from(window_id)));
         }
     }
-}
-
-/// 창이 지금 보여 주는 workspace. workspace 가 없으면 `None`.
-fn shown_workspace(
-    workspaces: tasty_core::workspaces::WorkspaceRead<'_>,
-    navigation: &crate::state::navigation::NavigationState,
-) -> Option<crate::model::WorkspaceId> {
-    workspaces
-        .get(navigation.workspace_index(&workspaces))
-        .map(|workspace| workspace.id)
 }

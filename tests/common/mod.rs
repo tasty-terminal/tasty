@@ -375,6 +375,10 @@ impl TastyInstance {
         }
     }
 
+    pub fn stderr_tail(&self) -> String {
+        self.stderr.tail()
+    }
+
     /// 추가 IPC 없이 이미 수집한 제한된 진단 기록을 읽는다.
     pub fn find_stderr(&self, pred: impl Fn(&str) -> bool) -> Option<String> {
         self.stderr.find(pred)

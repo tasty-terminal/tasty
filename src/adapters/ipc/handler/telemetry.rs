@@ -129,13 +129,12 @@ pub(crate) fn trigger_caps_in(
 /// 확정된 triggered cap의 액션을 실행한다. Notify는 알림, RequireApproval은 승인 요청, Pause는 알림이다.
 pub(crate) fn fire_triggered_caps(
     core: &mut AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     triggered: &[TriggeredCap],
 ) {
     for t in triggered {
-        fire_cap_action(core, window, out, engine, &t.cap, t.current);
+        fire_cap_action(core, window, engine, &t.cap, t.current);
     }
 }
 
@@ -143,15 +142,14 @@ pub(crate) fn fire_triggered_caps(
 /// 한 번만 부른다.
 pub(crate) fn observe_ipc_call(
     core: &AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     ev: &TelemetryEvent,
     method: &str,
     params: &Value,
 ) {
     for anomaly in detect_anomalies_after_ipc(core, &ev.agent, method, params, ev.ts) {
-        fire_anomaly_notification(window, out, engine, &anomaly);
+        fire_anomaly_notification(window, engine, &anomaly);
     }
 }
 
@@ -176,8 +174,7 @@ fn detect_anomalies_after_ipc(
 /// Plugin은 호스트가 sysinfo로 수집한 샘플을 사용한다.
 pub(crate) fn record_rss_sample(
     core: &AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     agent: &str,
     rss_bytes: u64,
@@ -186,7 +183,7 @@ pub(crate) fn record_rss_sample(
     let Some(anomaly) = core.record_rss_sample(agent, rss_bytes, ts) else {
         return;
     };
-    fire_anomaly_notification(window, out, engine, &anomaly);
+    fire_anomaly_notification(window, engine, &anomaly);
 }
 
 fn scope_for(workspace_id: Option<u32>) -> Scope {

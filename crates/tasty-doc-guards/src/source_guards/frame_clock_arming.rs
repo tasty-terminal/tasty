@@ -99,8 +99,8 @@ fn the_population_is_not_empty_and_names_itself() {
     );
     for rel in &files {
         assert!(
-            rel.starts_with("src/gfx/"),
-            "프레임 진입점이 `src/gfx/` 밖에서 나왔다: {rel}. 진짜 새 진입점이면 이 \
+            rel.starts_with("src/gfx/") || rel == "crates/tasty-view/src/terminal_pass.rs",
+            "등록된 GPU 프레임 경로 밖에서 진입점을 찾았다: {rel}. 진짜 새 진입점이면 이 \
              단정을 넓혀라. 아니면 `{APPEND_CALL}` 이 다른 뜻으로 쓰인 것이다"
         );
     }

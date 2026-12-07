@@ -105,14 +105,14 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
     (
         "src/app/journal/commands/view_completion.rs",
         CompatibilityDefault,
-        1,
-        "preset.apply의 target pane 생략 호환값을 원 engine 문맥에서 고정한다. 명시 target의 owner 해소를 대체하지 않는다",
+        2,
+        "workspace.create의 cwd 상속과 preset.apply의 target pane 생략 호환값을 원 engine 문맥에서 고정한다. 명시 target의 owner 해소를 대체하지 않는다",
     ),
     (
         "src/app/journal/commands/headless.rs",
         CompatibilityDefault,
-        1,
-        "headless preset의 target pane 생략 호환값이며 로컬 GUI View를 새로 만들어 선택하지 않는다",
+        2,
+        "headless workspace의 cwd 상속과 preset의 target pane 생략 호환값이며 로컬 GUI View를 새로 만들어 선택하지 않는다",
     ),
     (
         "src/app/creation_intent.rs",
@@ -153,8 +153,8 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
     (
         "src/adapters/ipc/request_scope.rs",
         CompatibilityDefault,
-        3,
-        "호환 workspace 및 surface snapshot과 index accessor 선언이다. 실제 대상 선택은 각 method의 기존 기본값 규칙을 따른다",
+        10,
+        "게이트가 활성 workspace ID를 보관하고 실행 시 인덱스로 찾는다. 요청 문맥의 workspace 조회도 이를 사용한다. journal_targets의 workspace·pane·tab·surface 선택은 preset 및 workspace cwd의 생략값을 정한다",
     ),
     (
         "src/adapters/ipc/request_scope.rs",

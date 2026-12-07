@@ -96,17 +96,7 @@ impl HeldPresses {
     }
 }
 
-/// 반복 누름 하나를 표가 어떻게 보냈는지.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum HeldRoute {
-    /// 표가 판정을 바꾸지 않았다(반복이 아니거나 누름 노드가 적히지 않았다). 보통 창 키 규칙이다.
-    #[default]
-    Fresh,
-    /// 누름 노드로 판정을 바꿨다. 그 노드의 누름이었으므로 편집 판정·단축키·plugin 명령 단계를 다시 지나지 않는다.
-    Owned,
-    /// 누름 노드가 숨었거나 가려졌거나 없어져 버린다. 어느 단계에도 가지 않는다.
-    Dropped,
-}
+pub(crate) use tasty_view::main_input::HeldRoute;
 
 impl MainViewState {
     /// 단계 4 판정(`decision`) 직후 부른다. 반복 누름이고 그 키의 누름 노드가 적혀 있으면 판정을 그 노드로 바꾸거나

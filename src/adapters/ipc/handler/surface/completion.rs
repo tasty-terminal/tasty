@@ -27,8 +27,6 @@ pub(crate) fn handle_completion(
         engine.raise_attention(surface_id, kind);
     }
     // GUI 후속 처리는 표시를 갱신한다.
-    out.push(
-        crate::app::command::DomainIntent::SurfaceCompletion { surface_id, kind }.from_agent_ipc(),
-    );
+    out.push(crate::app::command::DomainIntent::SurfaceCompletion { surface_id, kind });
     JsonRpcResponse::success(id, json!({ "ok": true, "surface_id": surface_id }))
 }

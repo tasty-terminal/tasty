@@ -16,9 +16,9 @@ mod types;
 use std::cell::Cell;
 use std::ops::Range;
 
+use crate::TerminalFrame;
 use tasty_cell_width::unicode_width;
 use tasty_type_appearance::color::{GpuRgb, GpuRgba};
-use termwiz::surface::Surface;
 
 use tasty_font::{FontConfig, GlyphAtlas, GlyphKey};
 use tasty_selection::{NormalizedSelection, SelectionPoint};
@@ -197,7 +197,7 @@ impl CellRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn append_terminal_viewport(
         &mut self,
-        view: &tasty_terminal::TerminalReadView<'_>,
+        view: &TerminalFrame,
         queue: &wgpu::Queue,
         viewport: &PhysicalRect,
         ansi: &[GpuRgb; 16],
@@ -223,9 +223,9 @@ impl CellRenderer {
             None,
         );
 
-        // viewport 전체를 일관되게 읽도록 터미널 상태 잠금을 한 번 잡는다.
+        // Rows, modes and cursor come from one content cut.
         {
-            let epoch = view.cut().epoch;
+            let epoch = view.viewport.cut.epoch;
             let selection =
                 selection.filter(|(s, ..)| s.start.epoch == epoch && s.end.epoch == epoch);
             let vi_cursor = vi_cursor.filter(|(p, ..)| p.epoch == epoch);
@@ -237,8 +237,8 @@ impl CellRenderer {
                 default_bg,
                 default_fg,
             } = screen_paint(
-                view,
-                reverse_screen_enabled,
+                epoch,
+                reverse_screen_enabled && view.reversed,
                 search,
                 selection.map(|(.., ink)| *ink),
                 default_bg,
@@ -252,11 +252,12 @@ impl CellRenderer {
                 search: search.as_ref(),
                 preedit,
             };
-            let cursor = if show_cursor && view.cursor_visible() && view.scroll_offset() == 0 {
-                let (cx, cy) = view.surface().cursor_position();
+            let cursor = if let Some((cx, cy, shape)) = view.cursor
+                && show_cursor
+                && view.viewport.scroll_offset() == 0
+            {
                 let wide = view
-                    .surface()
-                    .screen_lines()
+                    .screen
                     .get(cy)
                     .and_then(|line| {
                         line.visible_cells()
@@ -267,7 +268,7 @@ impl CellRenderer {
                             })
                     })
                     .unwrap_or(false);
-                Some((cx, cy, wide, CursorPaint::from_shape(view.cursor_shape())))
+                Some((cx, cy, wide, CursorPaint::from_shape(shape)))
             } else {
                 None
             };
@@ -275,13 +276,13 @@ impl CellRenderer {
             let (cols, rows) = view.dimensions();
             if let Some(id) = self.tracked_surface.take() {
                 self.changes
-                    .begin_surface(id, view.cut().revision, cols, rows);
+                    .begin_surface(id, view.viewport.cut.revision, cols, rows);
             }
             let sign = self.changes.recording().then_some(change_track::SignInput {
                 default_bg,
                 default_fg,
                 ansi,
-                cursor: if view.scroll_offset() == 0 {
+                cursor: if view.viewport.scroll_offset() == 0 {
                     cursor
                 } else {
                     None
@@ -291,48 +292,39 @@ impl CellRenderer {
                 rows,
             });
 
-            if view.scroll_offset() == 0 {
-                let row_offset = view.screen_start();
+            if view.viewport.scroll_offset() == 0 {
+                let row_offset = view.viewport.cut.screen_start;
                 if let Some(sign) = &sign {
                     change_track::sign_live_screen(
                         &mut self.changes,
                         sign,
-                        view.surface(),
+                        &view.screen,
                         row_offset,
                     );
                     change_track::sign_overlays(
                         &mut self.changes,
                         sign,
                         preedit,
-                        view.viewport().top_row,
+                        view.viewport.top_row,
                     );
                 }
                 self.fill_surface(
-                    view.surface(),
-                    queue,
-                    default_bg,
-                    default_fg,
-                    ansi,
-                    cursor,
-                    row_offset,
-                    overlays,
+                    view, queue, default_bg, default_fg, ansi, cursor, row_offset, overlays,
                 );
-                self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport().top_row);
+                self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport.top_row);
             } else {
-                let scroll_offset = view.scroll_offset();
-                let scrollback_len = view.screen_start();
-                let surface_lines = view.surface().screen_lines();
-                // Fetch the visible history rows together: per-row reads reopen the disk file.
-                let history_start = scrollback_len.saturating_sub(scroll_offset);
-                let history_end = (history_start + rows).min(scrollback_len);
-                let mut history = view.scrollback_lines(history_start..history_end);
+                let scroll_offset = view.viewport.scroll_offset();
+                let scrollback_len = view.viewport.cut.screen_start;
+                let surface_lines = &view.screen;
+                let history_start = view.viewport.top_row;
+                let history = &view.history;
                 if let Some(sign) = &sign {
-                    self.sign_scrolled_rows(sign, &history, history_start, view);
+                    self.sign_scrolled_rows(sign, view);
                     change_track::sign_overlays(
                         &mut self.changes,
                         sign,
                         preedit,
-                        view.viewport().top_row,
+                        view.viewport.top_row,
                     );
                 }
 
@@ -356,11 +348,11 @@ impl CellRenderer {
 
                     if source_line < scrollback_len {
                         if let Some(line) = history
-                            .get_mut(source_line - history_start)
-                            .and_then(Option::take)
+                            .get(source_line - history_start)
+                            .and_then(Option::as_ref)
                         {
                             self.render_scrollback_line(
-                                &line,
+                                line,
                                 row_idx,
                                 cols,
                                 default_bg,
@@ -407,7 +399,7 @@ impl CellRenderer {
                     });
                 }
 
-                self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport().top_row);
+                self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport.top_row);
             }
         }
 
@@ -427,25 +419,20 @@ impl CellRenderer {
     }
 
     /// 스크롤한 위치의 칸 서명을 낸다. 렌더가 꺼내 쓰기 전의 기록 줄을 읽는다.
-    fn sign_scrolled_rows(
-        &mut self,
-        sign: &change_track::SignInput<'_>,
-        history: &[Option<std::borrow::Cow<'_, tasty_terminal::ScrollbackLine>>],
-        history_start: usize,
-        view: &tasty_terminal::TerminalReadView<'_>,
-    ) {
-        let scrollback_len = view.screen_start();
-        let surface_lines = view.surface().screen_lines();
+    fn sign_scrolled_rows(&mut self, sign: &change_track::SignInput<'_>, view: &TerminalFrame) {
+        let scrollback_len = view.viewport.cut.screen_start;
+        let surface_lines = &view.screen;
         for row in 0..sign.rows {
-            let Some(source) = (scrollback_len + row).checked_sub(view.scroll_offset()) else {
+            let Some(source) = (scrollback_len + row).checked_sub(view.viewport.scroll_offset())
+            else {
                 change_track::RowSigner::new(&mut self.changes, sign, row, usize::MAX).finish();
                 continue;
             };
             let mut signer = change_track::RowSigner::new(&mut self.changes, sign, row, source);
             if source < scrollback_len {
                 if let Some(Some(line)) = source
-                    .checked_sub(history_start)
-                    .and_then(|i| history.get(i))
+                    .checked_sub(view.viewport.top_row)
+                    .and_then(|i| view.history.get(i))
                 {
                     let mut col = 0usize;
                     for (text, attrs) in line.cells() {
@@ -471,7 +458,7 @@ impl CellRenderer {
     #[allow(clippy::cognitive_complexity)] // complexity-exempt: 리팩터 후보 — GPU 셀 인스턴스 append(스타일/커서/셀 분기 밀집). hot path 라 분해 신중
     fn fill_surface(
         &mut self,
-        surface: &Surface,
+        view: &TerminalFrame,
         queue: &wgpu::Queue,
         default_bg: GpuRgba,
         default_fg: GpuRgba,
@@ -480,8 +467,8 @@ impl CellRenderer {
         row_offset: usize,
         overlays: CellOverlays<'_>,
     ) {
-        let (cols, rows) = surface.dimensions();
-        let lines = surface.screen_lines();
+        let (cols, rows) = view.dimensions();
+        let lines = &view.screen;
         let off = self.current_viewport_offset;
 
         for (row_idx, line) in lines.iter().enumerate() {
@@ -734,11 +721,9 @@ impl CellRenderer {
 
     /// Compute terminal grid size from a viewport rect (physical pixels).
     pub fn grid_size_for_rect(&self, rect: &PhysicalRect) -> (usize, usize) {
-        let cell_w = self.font_config.metrics.cell_width.max(1.0);
-        let cell_h = self.font_config.metrics.cell_height.max(1.0);
-        let cols = (rect.width.value() / cell_w).floor() as usize;
-        let rows = (rect.height.value() / cell_h).floor() as usize;
-        (cols.max(1), rows.max(1))
+        self.font_config
+            .metrics
+            .grid_size(rect.width.value(), rect.height.value())
     }
 
     fn append_preedit_overlay(

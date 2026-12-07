@@ -128,11 +128,8 @@ fn dispatch_through_with(
     }
 
     let mut out = crate::ipc::window_port::IntentOutbox::default();
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        &mut state,
-        engine.core,
-        Some(proofs.clone()),
-    );
+    let mut scope =
+        crate::ipc::request_scope::RequestScope::capture(&state, engine.core, Some(proofs.clone()));
     let resp = handle_dispatch(
         &mut out,
         &mut scope,
@@ -446,8 +443,7 @@ fn only_an_unverified_plugin_request_opens_the_fallback_picker() {
         let (mut state, mut engine_session) = source_fixture();
         let mut engine = engine_session.borrow_mut();
         let mut out = crate::ipc::window_port::IntentOutbox::default();
-        let mut scope =
-            crate::ipc::request_scope::RequestScope::capture(&mut state, engine.core, None);
+        let mut scope = crate::ipc::request_scope::RequestScope::capture(&state, engine.core, None);
         let resp = handle_dispatch(
             &mut out,
             &mut scope,
@@ -534,7 +530,7 @@ fn a_click_drained_in_the_frame_the_owner_took_the_page_back_is_not_a_user_actio
         proofs.settle_frame(&state.webview_identity, &[sid], &[(sid, owner_took_over)]);
         let mut out = crate::ipc::window_port::IntentOutbox::default();
         let mut scope = crate::ipc::request_scope::RequestScope::capture(
-            &mut state,
+            &state,
             engine.core,
             Some(proofs.clone()),
         );
@@ -573,7 +569,7 @@ fn a_webview_navigation_backs_only_one_dispatch() {
     for id in 0..2 {
         let mut out = crate::ipc::window_port::IntentOutbox::default();
         let mut scope = crate::ipc::request_scope::RequestScope::capture(
-            &mut state,
+            &state,
             engine.core,
             Some(proofs.clone()),
         );
@@ -597,7 +593,7 @@ fn a_webview_navigation_backs_only_one_dispatch() {
 #[test]
 fn a_mirror_origin_dispatch_echoes_the_requested_depth() {
     for (mirror, expected) in [(false, "deep"), (true, "deep")] {
-        let (mut state, mut engine_session) = if mirror {
+        let (state, mut engine_session) = if mirror {
             crate::state::tests::test_mirror_state()
         } else {
             source_fixture()
@@ -608,8 +604,7 @@ fn a_mirror_origin_dispatch_echoes_the_requested_depth() {
             .expect("workspace index is valid")
             .all_surface_ids()[0];
         let mut out = crate::ipc::window_port::IntentOutbox::default();
-        let mut scope =
-            crate::ipc::request_scope::RequestScope::capture(&mut state, engine.core, None);
+        let mut scope = crate::ipc::request_scope::RequestScope::capture(&state, engine.core, None);
         let resp = handle_dispatch(
             &mut out,
             &mut scope,

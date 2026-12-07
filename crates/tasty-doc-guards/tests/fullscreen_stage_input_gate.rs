@@ -202,7 +202,7 @@ fn native_menu_polling_stays_after_render() {
     );
     assert!(poll > only_at(&src, "fn finish_redraw(", "렌더 후처리"));
     let frame = read("src/app/view_frame.rs");
-    let render = only_at(&frame, "view.render_if_dirty(", "렌더 호출");
+    let render = only_at(&frame, "view.prepare_surface_frame(", "렌더 호출");
     let finish = only_at(&frame, "view.finish_redraw(", "후처리 호출");
     assert!(
         render < finish,

@@ -246,12 +246,26 @@ pub(crate) fn decide<'a>(
     caller: &'a CallerContext,
     progress: &mut GateProgress,
 ) -> Step<Result<CheckedRequest<'a>, JsonRpcResponse>> {
-    decide_with(core, state, engine, request, caller, progress, false)
+    let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine.core);
+    let result = decide_scoped(core, &mut scope, engine, request, caller, progress);
+    scope.finish().apply(state, engine.core);
+    result
+}
+
+pub(crate) fn decide_scoped<'a>(
+    core: &mut AppServices,
+    window: &mut crate::ipc::request_scope::GateScope,
+    engine: &mut EngineMut<'_>,
+    request: &'a JsonRpcRequest,
+    caller: &'a CallerContext,
+    progress: &mut GateProgress,
+) -> Step<Result<CheckedRequest<'a>, JsonRpcResponse>> {
+    decide_with(core, window, engine, request, caller, progress, false)
 }
 
 fn decide_with<'a>(
     core: &mut AppServices,
-    state: &mut RequestContext,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut EngineMut<'_>,
     request: &'a JsonRpcRequest,
     caller: &'a CallerContext,
@@ -263,9 +277,7 @@ fn decide_with<'a>(
             return Step::Pending;
         }
         if let Some(outcome) = progress.outcome.take() {
-            return Step::Ready(in_scope(core, state, engine, |core, window, engine| {
-                admit(core, window, engine, request, caller, outcome)
-            }));
+            return Step::Ready(admit(core, window, engine, request, caller, outcome));
         }
         if std::mem::replace(&mut progress.judged, true) {
             // 기록 결과를 이미 거둔 요청이 다시 들어오지 않는 한 닿지 않는다.
@@ -276,9 +288,7 @@ fn decide_with<'a>(
             .looked_up
             .as_ref()
             .and_then(|lookups| lookups.caps.as_deref());
-        let judged = in_scope(core, state, engine, |core, window, engine| {
-            judge(core, window, engine, request, caller, caps)
-        });
+        let judged = judge(core, window, engine, request, caller, caps);
         match judged {
             Err(response) => return Step::Ready(Err(response)),
             Ok(None) => progress.outcome = Some(RecordOutcome::passed()),
@@ -293,34 +303,11 @@ fn decide_with<'a>(
     }
 }
 
-/// 게이트의 표시 출력(알림·승인 요청)을 요청 범위로 모아 같은 회차에 적용한다.
-fn in_scope<T>(
-    core: &mut AppServices,
-    state: &mut RequestContext,
-    engine: &mut EngineMut<'_>,
-    body: impl FnOnce(
-        &mut AppServices,
-        &mut dyn crate::ipc::window_port::IpcWindow,
-        &mut EngineMut<'_>,
-    ) -> T,
-) -> T {
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        state,
-        engine.core,
-        #[cfg(feature = "gui")]
-        None,
-    );
-    let result = body(core, &mut scope, engine);
-    let outputs = scope.finish();
-    outputs.apply(state, engine.core);
-    result
-}
-
 /// 거부 사유별 대응이 달라 따로 센다(docs/architecture/ipc-server.md). 첫 거부에서 반환하므로 중복
 /// 집계하지 않는다.
 fn judge(
     core: &mut AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut EngineMut<'_>,
     request: &JsonRpcRequest,
     caller: &CallerContext,
@@ -368,7 +355,7 @@ fn judge(
 /// 기록 결과를 반영한다. 한도를 넘었으면 거절하고, 통과했으면 cap 액션과 이상 탐지를 실행한다.
 fn admit<'a>(
     core: &mut AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut EngineMut<'_>,
     request: &'a JsonRpcRequest,
     caller: &'a CallerContext,
@@ -401,21 +388,11 @@ fn admit<'a>(
             triggered,
         } => {
             // 게이트에서 만든 intent가 같은 요청의 handler intent보다 먼저 큐에 들어간다.
-            let mut out = crate::ipc::window_port::IntentOutbox::default();
-            telemetry::fire_triggered_caps(core, window, &mut out, engine, &triggered);
+            telemetry::fire_triggered_caps(core, window, engine, &triggered);
             if let Some(ev) = &recorded {
-                telemetry::observe_ipc_call(
-                    core,
-                    window,
-                    &mut out,
-                    engine,
-                    ev,
-                    canonical,
-                    &request.params,
-                );
+                telemetry::observe_ipc_call(core, window, engine, ev, canonical, &request.params);
                 core.submit_log_prune_if_due(ev.ts);
             }
-            window.enqueue_intents(out);
             let seq = core.telemetry_seq.next();
             crate::ipc::audit::record(
                 core,
@@ -730,9 +707,18 @@ pub(crate) fn check_request<'a>(
     let mut probe = request.clone();
     while let Step::Pending = prepare_with(core, &mut probe, caller, &mut progress, true) {}
     loop {
-        if let Step::Ready(result) =
-            decide_with(core, state, engine, request, caller, &mut progress, true)
-        {
+        let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine.core);
+        let result = decide_with(
+            core,
+            &mut scope,
+            engine,
+            request,
+            caller,
+            &mut progress,
+            true,
+        );
+        scope.finish().apply(state, engine.core);
+        if let Step::Ready(result) = result {
             return result;
         }
     }

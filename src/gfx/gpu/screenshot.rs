@@ -125,6 +125,7 @@ impl GpuState {
                 tracing::warn!("screenshot map_async result send failed: {e}");
             }
         });
+        crate::stall_watchdog::StallSite::Readback.take();
         self.device.poll(wgpu::Maintain::Wait);
 
         if let Ok(Ok(())) = rx.recv() {
@@ -151,12 +152,12 @@ impl GpuState {
     /// visible frame renders unchanged.
     pub(super) fn capture_surface_to_png(
         &mut self,
-        terminal: &tasty_terminal::Terminal,
-        viewport: &tasty_terminal::TerminalViewport,
+        display: crate::state::terminal_view::TerminalDisplay,
         reverse_screen_enabled: bool,
         path: &std::path::Path,
     ) {
-        let (texture, view, width, height, clear) = terminal.with_view(viewport, |content| {
+        let content = display.frame;
+        let (texture, view, width, height, clear) = {
             let (cols, rows) = content.dimensions();
             let cw = self.renderer.cell_width();
             let ch = self.renderer.cell_height();
@@ -216,7 +217,7 @@ impl GpuState {
                 reverse_screen_enabled,
             );
             (texture, view, width, height, clear)
-        });
+        };
         self.renderer.flush_buffers(&self.device, &self.queue);
 
         let mut encoder = self

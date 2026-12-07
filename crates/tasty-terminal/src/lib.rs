@@ -847,9 +847,8 @@ pub struct AttachSubscription {
     pub resize: mpsc::Receiver<(usize, usize)>,
 }
 
-/// Read-only render view over a terminal's shared [`TerminalState`], exposing
-/// exactly what the GPU renderer needs while the state lock is held (see
-/// [`Terminal::with_view`]).
+/// Coherent read of the grid, history and modes under the terminal state lock.
+/// The GUI captures visible rows here and submits them to the GPU after the read.
 pub struct TerminalReadView<'a> {
     state: &'a TerminalState,
     viewport: ViewportInfo,

@@ -365,6 +365,7 @@ gui = [
     "dep:tasty-egui-theme",
     "dep:tasty-ui-widgets",
     "dep:tasty-view",
+    "tasty-view/gpu",
     "tasty-icons/egui",
     "tasty-type-appearance/egui-compat",
     "tasty-cell-renderer/gpu",

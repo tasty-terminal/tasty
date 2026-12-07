@@ -28,7 +28,19 @@ impl PluginManager {
         plugin_id: &str,
         buffer_id: SharedBufferId,
     ) -> Option<&SharedMemory> {
-        self.plugin_buffers.get(plugin_id)?.get(&buffer_id)
+        self.plugin_buffers
+            .get(plugin_id)?
+            .get(&buffer_id)
+            .map(AsRef::as_ref)
+    }
+
+    /// Retain this specific mapping while a native window draws an admitted frame.
+    pub fn retain_plugin_buffer(
+        &self,
+        plugin_id: &str,
+        buffer_id: SharedBufferId,
+    ) -> Option<std::sync::Arc<SharedMemory>> {
+        self.plugin_buffers.get(plugin_id)?.get(&buffer_id).cloned()
     }
 
     /// 닫은 surface·popup·banner의 호스트 공유 매핑을 해제한다.
@@ -133,7 +145,7 @@ impl PluginManager {
         self.plugin_buffers
             .entry(plugin_id.to_string())
             .or_default()
-            .insert(id, mem);
+            .insert(id, std::sync::Arc::new(mem));
         drop(payload);
         Ok(SharedBufferCreateResult {
             id,
@@ -209,7 +221,7 @@ impl PluginManager {
         self.plugin_buffers
             .entry(plugin_id.to_string())
             .or_default()
-            .insert(id, mem);
+            .insert(id, std::sync::Arc::new(mem));
         drop(payload);
         Ok(SharedBufferCreateResult {
             id,

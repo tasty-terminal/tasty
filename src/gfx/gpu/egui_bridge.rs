@@ -92,6 +92,7 @@ impl GpuState {
         dividers: &[PhysicalRect],
         terminal_rect: PhysicalRect,
         plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
+        decoded_bodies: &[u64],
     ) -> egui::FullOutput {
         self.egui_ctx.options_mut(|o| {
             o.line_scroll_speed = engine.settings.general.wheel_line_scroll;
@@ -113,13 +114,6 @@ impl GpuState {
             .flat_map(|mgr| mgr.local_popups(&state.popups))
             .map(|(id, inst, _, _)| (id, inst))
             .collect();
-        let bodies = crate::plugin_bridge::popup_scope::bodies_to_decode(
-            &state.plugin_mesh_popup_regions,
-            frame_popups.iter().map(|(id, _)| *id),
-        );
-        if let Some(mgr) = plugin_manager {
-            self.prepare_mesh_popups(bodies.iter().copied(), mgr);
-        }
         let composed_popups = self.composed_popups();
         // egui 내부 패스마다 패스 시작이 고를 창 덮개 후보의 입력. 보임은 이번 프레임 레이아웃으로 판정한다.
         let cover_layout = ui::layout_context::build_layout_context(
@@ -283,7 +277,7 @@ impl GpuState {
         if let Some(mgr) = plugin_manager {
             crate::plugin_bridge::popup_scope::redraw_for_undecoded_bodies(
                 &self.egui_ctx,
-                &bodies,
+                decoded_bodies,
                 &state.plugin_mesh_popup_regions,
                 |id| mgr.popup_mesh_frame(id).is_some(),
             );
@@ -306,27 +300,13 @@ impl GpuState {
         super::input_pass::run_input_pass(&mut MainPass { gpu: self, window }, state, adjust, ui)
     }
 
-    pub(super) fn post_egui_update(
-        &mut self,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        _prev_theme: &str,
-    ) {
-        // 설정 변경은 App의 SettingsUpdated에서 전달받고, 여기서는 현재 Theme의 스타일을 다시 적용한다.
-        tasty_egui_theme::apply_theme_to_egui(&crate::theme::theme(), &self.egui_ctx);
-
-        if let Some(term_font) = terminal_font_update(
-            &self.last_term_font_sig,
-            &engine.settings.appearance,
-            self.scale_factor,
-        ) {
-            self.renderer
-                .update_font(&self.device, &self.queue, &term_font);
-            self.renderer
-                .resize(&self.queue, self.size.width, self.size.height);
-            self.last_term_font_sig = term_font_signature(self.renderer.font_request());
-            // 이번 프레임 스윕은 옛 셀 크기로 돌았다. 새 셀 크기로 다음 프레임에 다시 맞춘다.
-            self.layout_resweep_pending = true;
-        }
+    pub(super) fn apply_terminal_font(&mut self, term_font: &FontRequest) {
+        self.renderer
+            .update_font(&self.device, &self.queue, term_font);
+        self.renderer
+            .resize(&self.queue, self.size.width, self.size.height);
+        self.last_term_font_sig = term_font_signature(self.renderer.font_request());
+        self.layout_resweep_pending = true;
     }
 
     /// Apply the theme to the egui context.

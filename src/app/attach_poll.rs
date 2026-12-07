@@ -8,7 +8,7 @@ use crate::view::ui::View as _;
 impl App {
     pub(crate) fn poll_attach_views(&mut self) {
         for (_, main, mut engine) in self.engines_mut().window_pairs() {
-            if engine.refresh_readonly_views(main.selection.mouse.as_ref()) {
+            if engine.refresh_readonly_views(main.presentation.selection.mouse.as_ref()) {
                 main.mark_dirty_from(RepaintSource::AttachMirror);
             }
         }

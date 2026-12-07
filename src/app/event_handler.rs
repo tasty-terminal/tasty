@@ -132,7 +132,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::OpenPlugins => {
                 self.open_plugins_modal(event_loop);
             }
-            AppEvent::TerminalOutput(surface_id) => self.handle_terminal_output(surface_id),
+            AppEvent::SessionOutputReady => self.deliver_terminal_wakes(),
             AppEvent::IpcReady => {
                 // IPC 연속 이벤트가 타이머·입력·렌더 처리를 막지 않도록 회차 간격을 지킨다.
                 if self
@@ -267,15 +267,21 @@ impl ApplicationHandler<AppEvent> for App {
 
         let init_settings = Self::boot_load_normalized_settings();
 
-        let gpu = self.try_init_boot_gpu(&window, &init_settings.appearance);
-
-        let (window, gpu) = match self.enter_shell_setup_if_needed(&init_settings, window, gpu) {
-            Some(pair) => pair,
-            None => return,
-        };
-
+        if !boot_shell_usable(&init_settings) {
+            let mut gpu = self.try_init_boot_gpu(&window, &init_settings.appearance, None);
+            gpu.set_edit_bindings(Some(EditBindings::from_settings(
+                &init_settings.keybindings,
+            )));
+            self.enter_shell_setup_mode(
+                window,
+                gpu,
+                init_settings.general.shell.clone(),
+                init_settings.overlay.toast_duration_ms,
+            );
+            return;
+        }
         window.set_ime_allowed(true);
-        self.begin_boot(window, gpu, init_settings, boot_t0, true);
+        self.begin_boot(window, None, init_settings, boot_t0, true);
 
         tracing::info!(
             target: "tasty::boot",
@@ -660,13 +666,14 @@ impl App {
 
     /// 어댑터 부재는 진단 후 실패 종료한다. 그 밖의 오류는 panic으로 보고한다.
     /// 엔진 초기화 실패처럼 창·GPU로 오류를 그릴 수 있는 경로와 구별한다.
-    fn try_init_boot_gpu(
+    pub(super) fn try_init_boot_gpu(
         &mut self,
         window: &std::sync::Arc<winit::window::Window>,
         appearance: &crate::settings::AppearanceSettings,
+        font: Option<crate::gpu::BootFont>,
     ) -> crate::gpu::GpuState {
         let t2 = std::time::Instant::now();
-        let gpu = match self.create_gpu_state(window.clone(), appearance) {
+        let gpu = match self.create_gpu_with_font(window.clone(), appearance, font) {
             Ok(gpu) => gpu,
             Err(e) if e.downcast_ref::<crate::app::NoGpuAdapter>().is_some() => {
                 tracing::error!(
@@ -688,26 +695,6 @@ impl App {
     }
 
     /// 셸을 사용할 수 없고 bash도 찾지 못하면 setup 화면으로 소유권을 옮겨 None을 반환한다.
-    fn enter_shell_setup_if_needed(
-        &mut self,
-        settings: &crate::settings::Settings,
-        window: std::sync::Arc<winit::window::Window>,
-        mut gpu: crate::gpu::GpuState,
-    ) -> Option<(std::sync::Arc<winit::window::Window>, crate::gpu::GpuState)> {
-        if boot_shell_usable(settings) {
-            return Some((window, gpu));
-        }
-        gpu.set_edit_bindings(Some(EditBindings::from_settings(&settings.keybindings)));
-        // 설정한 경로를 입력란에 그대로 넣어 판정 줄이 원인(경로 없음·폴더·실행 권한 없음)을 바로 보인다.
-        self.enter_shell_setup_mode(
-            window,
-            gpu,
-            settings.general.shell.clone(),
-            settings.overlay.toast_duration_ms,
-        );
-        None
-    }
-
     /// setup 첫 렌더가 실패해도 창은 표시해 숨긴 채 남지 않게 한다.
     fn enter_shell_setup_mode(
         &mut self,
@@ -919,85 +906,70 @@ impl App {
         }
     }
 
-    /// 출력을 비우기 전에 해당 surface 또는 전역 wake 중복 방지를 해제한다.
-    fn note_drained_all(&self, surface_id: Option<u32>) {
-        for engine in self.engines().windowed_and_parked() {
-            if let Some(factory) = engine.runtime.waker_factory.as_ref() {
-                factory.note_drained(surface_id);
-            }
-        }
+    /// Drain engine output first. Window policy only decides whether the affected surface needs a redraw.
+    pub(super) fn handle_terminal_output(&mut self, surface_id: Option<u32>) {
+        let windows = self
+            .view
+            .views
+            .iter()
+            .map(|(&id, view)| (id, view.as_main().is_some()));
+        let results =
+            self.engines
+                .sessions
+                .drain_terminal_wake(&mut self.services, windows, surface_id);
+        self.deliver_terminal_output(surface_id, results);
     }
 
-    /// surface ID가 있으면 해당 engine을, 없으면 모든 창·parked engine의 출력을 처리한다.
-    fn handle_terminal_output(&mut self, surface_id: Option<u32>) {
-        use crate::app::command::CoreEvent;
-        use crate::app::dispatch_domain::DispatchSource;
-        // 비우는 동안 도착한 wake가 중복으로 버려지지 않도록 먼저 해제한다.
-        self.note_drained_all(surface_id);
-        let core = &mut self.services;
-        let mut pending: Vec<(DispatchSource, Vec<CoreEvent>)> = Vec::new();
-        if let Some(sid) = surface_id {
-            let mut found = false;
-            for (id, main, mut engine) in engines_mut!(self).window_entries() {
-                if engine.find_terminal_by_id(sid).is_some() {
-                    let outcome = core.process_pty_output(&mut engine, sid);
-                    if !outcome.events.is_empty() {
-                        pending.push((DispatchSource::Engine(id), outcome.events));
-                    }
-                    // 보이지 않는 surface는 전환할 때 새로 그린다. DEC 2026 블록 안이면 요청을 보류한다.
-                    if main.is_surface_visible(&engine.read(), sid) {
-                        // 입력 직후의 에코는 입력 기인 프레임이다(busy 판정과 같은 에코 구간).
-                        let source = output_repaint_source(main, &engine, &[sid]);
-                        let terminal = engine.find_terminal_by_id(sid);
-                        let block = terminal.and_then(|t| t.synchronized_output_block());
-                        main.base.mark_block_output(sid, block, source);
-                    }
-                    found = true;
-                    break;
-                }
+    pub(super) fn deliver_terminal_output(
+        &mut self,
+        surface_id: Option<u32>,
+        results: Vec<super::engine_registry::SessionOutput>,
+    ) {
+        for result in &results {
+            let Some(window) = result.window else {
+                continue;
+            };
+            let Some(main) = self
+                .view
+                .views
+                .get_mut(&window)
+                .and_then(|w| w.as_main_mut())
+            else {
+                continue;
+            };
+            if self.engines.of_window(window) != Some(result.engine) {
+                continue;
             }
-            if !found {
-                for (id, _, mut engine) in engines_mut!(self).parked_sessions_with_ids() {
-                    if engine.find_terminal_by_id(sid).is_some() {
-                        let outcome = core.process_pty_output(&mut engine, sid);
-                        if !outcome.events.is_empty() {
-                            pending.push((DispatchSource::Engine(id), outcome.events));
-                        }
-                        break;
-                    }
+            let Some(engine) = self.engines.read(result.engine) else {
+                continue;
+            };
+            if let Some(sid) = surface_id {
+                if main.is_surface_visible(&engine, sid) {
+                    let source = output_repaint_source(main, &engine, &[sid]);
+                    let block = engine
+                        .find_terminal_by_id(sid)
+                        .and_then(|t| t.synchronized_output_block());
+                    main.base.mark_block_output(sid, block, source);
                 }
-            }
-        } else {
-            for (id, main, mut engine) in engines_mut!(self).window_entries() {
-                let outcome = core.process_all_pty_output(&mut engine);
-                // 지정 wake와 같이 보이는 surface가 바뀐 창만 출력 분류로 다시 그린다.
-                // webview 대기 작업은 redraw 안의 동기화가 꺼내므로 대기가 있는 창도 다시 그린다.
-                if main
-                    .state
-                    .shows_any_surface(&engine.read(), &outcome.output_surfaces)
-                {
-                    main.mark_dirty_from(output_repaint_source(
-                        main,
-                        &engine,
-                        &outcome.output_surfaces,
-                    ));
-                } else if crate::app::webview_sync::awaits_webview_work(main) {
-                    main.mark_dirty_from(RepaintSource::TerminalOutput);
-                }
-                if !outcome.events.is_empty() {
-                    pending.push((DispatchSource::Engine(id), outcome.events));
-                }
-            }
-            for (id, _, mut engine) in engines_mut!(self).parked_sessions_with_ids() {
-                let outcome = core.process_all_pty_output(&mut engine);
-                if !outcome.events.is_empty() {
-                    pending.push((DispatchSource::Engine(id), outcome.events));
-                }
+            } else if main
+                .state
+                .shows_any_surface(&engine, &result.drained.output_surfaces)
+            {
+                main.mark_dirty_from(output_repaint_source(
+                    main,
+                    &engine,
+                    &result.drained.output_surfaces,
+                ));
+            } else if crate::app::webview_sync::awaits_webview_work(main) {
+                main.mark_dirty_from(RepaintSource::TerminalOutput);
             }
         }
-        for (source, events) in pending {
-            for ev in events {
-                self.handle_core_event_system(source, ev);
+        for result in results {
+            for event in result.drained.events {
+                self.handle_core_event_system(
+                    crate::app::dispatch_domain::DispatchSource::Engine(result.engine),
+                    event,
+                );
             }
         }
     }
@@ -1070,7 +1042,13 @@ impl App {
         self.state.shell_setup_mode = false;
         let window = self.shell_setup_window.take().unwrap();
         let gpu = self.shell_setup_gpu.take().unwrap();
-        self.begin_boot(window, gpu, settings, std::time::Instant::now(), false);
+        self.begin_boot(
+            window,
+            Some(gpu),
+            settings,
+            std::time::Instant::now(),
+            false,
+        );
     }
 
     fn handle_shell_setup_window_event(
@@ -1248,6 +1226,7 @@ impl App {
         self.process_settings_file_requests(id);
         match action {
             ViewAction::None => {}
+            ViewAction::ResizeSurface => self.resize_main_surface(id),
             ViewAction::Close => {
                 self.close_active_modal();
             }
@@ -1340,6 +1319,7 @@ impl App {
         if self.view.views.contains_key(&id) {
             match action {
                 ViewAction::None => {}
+                ViewAction::ResizeSurface => self.resize_main_surface(id),
                 ViewAction::Close => {
                     if self.state.preset_view_id == Some(id) {
                         self.on_preset_window_closed(id);
@@ -1578,7 +1558,7 @@ impl App {
             main.state.reconcile_presentation(engine.core);
             engine.refresh_attach_presentation(&main.state.navigation);
             engine.push_structure_changes();
-            if engine.refresh_readonly_views(main.selection.mouse.as_ref()) {
+            if engine.refresh_readonly_views(main.presentation.selection.mouse.as_ref()) {
                 main.mark_dirty();
             }
         }
@@ -2183,14 +2163,13 @@ fn merge_wakeup(
 /// 하나라도 입력 에코(busy 판정과 같은 에코 구간)면 입력 에코다.
 fn output_repaint_source(
     main: &crate::view::main::MainView,
-    engine: &crate::runtime::engine_access::EngineMut<'_>,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
     surfaces: &[u32],
 ) -> RepaintSource {
-    let read = engine.read();
     RepaintSource::for_output(
         surfaces
             .iter()
-            .filter(|&&sid| main.is_surface_visible(&read, sid))
+            .filter(|&&sid| main.is_surface_visible(engine, sid))
             .map(|&sid| {
                 engine
                     .find_terminal_by_id(sid)

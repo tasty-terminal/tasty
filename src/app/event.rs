@@ -72,7 +72,10 @@ pub(crate) enum AppEvent {
     },
     /// PTY reader thread produced output. If targeted_pty_polling is enabled,
     /// contains the surface_id that has new data. Otherwise None (poll all).
+    #[cfg(not(feature = "gui"))]
     TerminalOutput(Option<u32>),
+    #[cfg(feature = "gui")]
+    SessionOutputReady,
     IpcReady,
     JournalReady,
     /// 들어온 스트림 프레임 큐를 비우도록 깨운다.

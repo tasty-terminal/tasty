@@ -53,9 +53,9 @@ native WebView 위에 egui 대상 팝업을 합성할 때의 두 번째 pass다.
 
 ## 렌더는 이벤트 루프 스레드에서 돈다 (제약)
 
-winit `ApplicationHandler` 콜백은 전부 **하나의 스레드**에서 동기 실행되고, GPU 렌더는 그중 `WindowEvent::RedrawRequested` 처리 안에서 돈다. IPC 도 같은 스레드다 — IPC 서버 스레드는 요청을 메인 스레드로 넘기고 응답을 기다린다(`TcpIpcServer::dispatch_and_await` → `AppEvent::IpcReady` → `process_ipc`).
+winit 콜백과 GPU 렌더는 창 스레드에서 실행한다. 장치 초기화, surface 획득·재설정, 폰트·메시 업로드, 캡처와 present를 기다리는 동안 세션 스레드가 같은 인스턴스의 TCP 요청, 구조 저널과 PTY 출력을 처리한다. 창에서 픽셀을 읽는 요청은 창이 돌아올 때 응답한다. 이때 다른 연결에서 탭을 만들거나 셸에 입력할 수 있다.
 
-따라서 **GPU 호출 하나가 반환하지 않으면 키·마우스·IPC 가 전부 함께 멎는다.** 이건 렌더만 느려지는 게 아니라 창이 통째로 무응답이 되는 것이고, panic 이 아니므로 panic 보고서(`crash-*.log`)도 남지 않는다.
+GPU 호출이 반환하지 않으면 해당 창의 키·마우스 입력과 그리기가 멎는다. panic을 일으키지 않은 정지는 crash 보고서를 남기지 않는다. [메인 창과 세션의 경계](../features/main-view/index.md)
 
 wgpu 24 기준으로 호출별 상한은 다음과 같다:
 
@@ -88,14 +88,15 @@ GPU 호출이 돌아오지 않을 때 창 전체가 멎는 문제를 렌더 스�
 
 ## 터미널 렌더 = 누적 후 1회 flush, 단일 패스 (필수 모델)
 
+GPU 터미널 패스는 각 영역의 ID·사각형·포커스 표시와 그 창의 viewport로 읽는 셀을 입력으로 받는다. 표시할 터미널과 읽기 전용 미러는 프레임을 준비하는 쪽에서 고른다. 서피스 캡처도 같은 콘텐츠 읽기를 사용하되 요청한 ID의 viewport를 캡처 시점에 선택한다. 셀 패스를 호출하기 전에 각 영역에서 보이는 행·커서·화면 모드를 같은 시점에 읽어 소유한 프레임으로 넘긴다. 셀 패스와 서피스 캡처는 터미널 핸들을 보관하지 않는다. 잠금을 푼 뒤 이 자료로 글리프 업로드와 GPU 호출을 하므로, 장치 응답을 기다리는 동안 PTY 출력 스레드는 같은 터미널에 쓸 수 있다. 스크롤된 화면은 보이는 과거 행만 가져온다.
+
 여러 터미널을 *각각 submit* 하지 않는다. 한 프레임의 모든 surface 인스턴스를 Vec 에 **누적**하고, 버퍼에 **한 번** 쓰고, **단일 render pass** 에서 surface 별 scissor + 인스턴스 range 로 그린다.
 
 ```rust
 renderer.begin_frame();                       // ① accumulator 클리어
 for surface in surfaces {                      // ② 각 surface 인스턴스를 Vec 에 push
-    terminal.with_view(&display_viewport, |content| {
-        renderer.append_terminal_viewport(&content, queue, &viewport, ansi, ...);
-    });
+    let frame = display.frame();
+    renderer.append_terminal_viewport(&frame, queue, &viewport, ansi, ...);
 }
 renderer.flush_buffers(device, queue);         // ③ 누적분을 버퍼에 1회 write
 // 단일 render pass 안에서:
@@ -182,11 +183,11 @@ per-surface 위치 정보가 인스턴스에 들어가 있으므로 uniform 은 
 
 ## 프레임 구동 정책 — 무엇이 프레임을 유발하고 무엇이 상한을 거는가
 
-프레임은 **`View::mark_dirty()` 하나로 수렴**한다. 이 호출은 `base.dirty`를 세우고 repaint gate가 허용하면 `Window::request_redraw()`를 요청한다. 지연된 요청은 dirty를 유지한다. 실제 렌더는 `render_if_dirty`(`src/view/main/redraw.rs`)가 `dirty` 일 때만 수행한다.
+프레임은 **`View::mark_dirty()` 하나로 수렴**한다. 이 호출은 `base.dirty`를 세우고 repaint gate가 허용하면 `Window::request_redraw()`를 요청한다. 지연된 요청은 dirty를 유지한다. `prepare_surface_frame`(`src/view/main/redraw.rs`)은 dirty인 창에서만 프레임을 준비한다. 앱은 그 프레임을 받은 뒤 세션 참조 없이 `submit_gpu_frame`을 호출한다.
 
 ### 반환된 surface 오류의 재시도
 
-MainView는 GPU 시도 직전에 dirty만 소비하고, `GpuState::render`가 실제 present를 마친
+MainView는 GPU 시도 직전에 dirty만 소비하고, `GpuState::submit_frame`이 실제 present를 마친
 `Ok`에서 repaint의 성공 기준 시각을 갱신한다. acquire는 egui frame의 texture delta를
 소비하기 전에 수행한다. 획득 실패로 이번 폰트·텍스처 갱신을 잃지 않도록 하기 위해서다.
 
@@ -278,7 +279,7 @@ egui 지연 repaint 는 repaint 콜백(`src/gfx/gpu.rs`)이 창마다 하나의 
 
 게이트는 `request_redraw()` 를 미룰 뿐 `dirty` 를 지우거나 요청을 버리지 않는다. 미뤄진 요청의 만기 시각은 `about_to_wait`(`drive_deferred_repaints`)이 `ControlFlow::WaitUntil` 로 재예약하며, 만기 tick 에서 `request_redraw()` 를 발화한다. 이 재예약이 유일한 복구 경로다 — 빠뜨리면 아무 이벤트도 오지 않는 순간에 그 프레임이 영영 오지 않는다. 예외는 [동기화 출력 보류](#동기화-출력-보류) 중인 surface의 출력만 미룬 요청이다. 그 요청은 블록 종료나 보류 마감이 다시 내므로 만기 때 건너뛴다.
 
-`dirty` 를 **억제하지 않는** 것은 계약이다. `render_if_dirty` 의 doc 주석이 명시하듯 attach 서버의 원격 mirror 중계가 `dirty` 프레임에 종속돼 있어, 프레임을 없애면 원격 사용자 화면이 갱신되지 않는다. 상한은 요청 간격만 늦추고 프레임 자체는 계속 흐르게 한다.
+`dirty` 를 **억제하지 않는** 것은 계약이다. attach 서버의 원격 mirror 중계가 `dirty` 프레임에 종속돼 있어, 프레임을 없애면 원격 사용자 화면이 갱신되지 않는다. 상한은 요청 간격만 늦추고 프레임 자체는 계속 흐르게 한다.
 
 ### 동기화 출력 보류
 
@@ -347,7 +348,7 @@ redraw 콜백 안이지만 `render()` 밖인 구간은 `src/app/view_frame.rs`�
 - 활성: `TASTY_LOG=tasty::gfx::perf=info` — 본체가 읽는 변수는 `TASTY_LOG` 다([crash-diagnostics](crash-diagnostics.md)).
 - 켜짐 판단: 스위치가 둘이다. 둘 다 `tracing::enabled!`로 이 target의 해당 수준이 어느 출력 층에든 나가는지를 본다.
   - 구간·잠금 시간: `crate::gfx::perf::enabled()`, `tasty::gfx::perf` info. debug 빌드는 파일 로그 층이 debug 이상을 받으므로 늘 켜져 있다. 꺼져 있으면 프레임·redraw 표본을 보관하지 않고 300프레임 집계·정렬·줄 생성도 하지 않는다.
-  - 바뀐 칸 집계: `crate::gfx::perf::changes_enabled()`, `tasty::gfx::perf` trace(`TASTY_LOG=tasty::gfx::perf=trace`). 칸 서명과 직전 프레임 사본은 이때만 만든다. debug 빌드의 기본 파일 필터에서는 꺼져 있다. 칸 서명은 `Terminal::with_view` 안에서 계산하므로, 켜진 동안의 `terminals_build_ms`·`gpu_total_ms`와 잠금 줄의 `view` 보유 시간에는 서명 계산 시간이 들어 있다. `ingest` 대기는 PTY reader가 잠금을 요청해 얻을 때까지라서, 같은 터미널에서 렌더의 `with_view`와 잠금이 겹칠 때만 서명 시간만큼 늘어날 수 있다. 서명 비용 없이 구간·잠금 시간을 재려면 info로 켠다. trace는 프레임마다 `frame_sample` 줄도 남긴다.
+  - 바뀐 칸 집계: `crate::gfx::perf::changes_enabled()`, `tasty::gfx::perf` trace(`TASTY_LOG=tasty::gfx::perf=trace`). 칸 서명과 직전 프레임 사본은 이때만 만든다. debug 빌드의 기본 파일 필터에서는 꺼져 있다. 칸 서명 계산은 표시용 프레임을 확보하고 터미널 잠금을 푼 뒤에 수행한다. 그 비용은 `terminals_build_ms`와 `gpu_total_ms`에 포함된다. 잠금 줄의 `view`는 표시할 행과 모드를 읽는 구간을 포함한다. trace는 프레임마다 `frame_sample` 줄도 남긴다.
   - 계측이 꺼졌을 때의 비용은 release 빌드에서 잰다.
 - 프레임 줄: `perf n=300 surfaces=10 draws=20 terminals_ms p50=… p99=… max=… gpu_total_ms p50=… p99=… max=… acquire_ms p50=… p99=… max=… atlas_evictions=… atlas_pages=… atlas_entries=…` 뒤에 `terminals_build_ms`·`terminals_submit_ms`·`egui_frame_ms`·`post_egui_ms`·`tessellate_ms`·`clear_ms`·`egui_pass_ms`·`present_ms`·`overlay_acquire_ms`가 각각 `p50=… p99=…`로, `bg_instances`·`glyph_instances`가 `p50=… p99=… max=…`로 이어진다. 끝은 `changes_n=<계측한 프레임 수> changed_surfaces p50=… p99=… max=… changed_cells … changed_instance_bytes …`이고, 창 안에 계측한 프레임이 없으면(info로만 켠 경우 포함) `changes=untracked`다.
 - redraw 줄: 같은 시점에 `perf_redraw n=… prepare_ms p50=… p99=… max=… mesh_relay_ms … webview_sync_ms …`. 모집단은 최근 300번의 메인 창 redraw 콜백이다. 렌더를 건너뛴 콜백도 들어가므로 `n`이 프레임 줄과 다를 수 있다.

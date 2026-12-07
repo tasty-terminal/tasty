@@ -368,7 +368,7 @@ fn recursive_macro_depth_capped() {
     let mk_a = MacroKey::from_winit(&key_char('a'), ModifiersState::empty()).unwrap();
     vi.registers.insert('a', vec![mk_at, mk_a]);
     handle_vi_key(&mut vi, &t, &key_char('@'), ModifiersState::empty());
-    let _ = handle_vi_key(&mut vi, &t, &key_char('a'), ModifiersState::empty()); // outcome 무관 — depth 가 다시 0 으로 돌아왔는지만 확인.
+    handle_vi_key(&mut vi, &t, &key_char('a'), ModifiersState::empty()); // outcome 무관 — depth 가 다시 0 으로 돌아왔는지만 확인.
     assert_eq!(vi.replay_depth, 0, "depth should reset after replay");
 }
 

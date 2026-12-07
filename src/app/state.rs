@@ -23,7 +23,7 @@ pub(crate) struct AppState {
     #[cfg(not(feature = "gui"))]
     pub(crate) stopping: bool,
     #[cfg(feature = "gui")]
-    pub(crate) boot: Option<BootProgress>,
+    pub(crate) boot: Option<super::boot_machine::BootWork>,
 
     /// 종료를 시작한 뒤 이벤트 루프를 나갈 때까지 보유한다.
     #[cfg(feature = "gui")]

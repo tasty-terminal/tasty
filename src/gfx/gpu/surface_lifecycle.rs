@@ -51,6 +51,7 @@ impl GpuState {
         self.config.height = height;
         let start = Instant::now();
         crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Configure);
+        crate::stall_watchdog::StallSite::Configure.take();
         self.surface.configure(&self.device, &self.config);
         self.surface_invalid = false;
         tracing::debug!(target: "tasty::gpu::surface", phase = "configure", width, height, force,
@@ -60,10 +61,7 @@ impl GpuState {
     }
 
     pub(super) fn submit_commands(&self, commands: impl IntoIterator<Item = wgpu::CommandBuffer>) {
-        let start = Instant::now();
-        self.queue.submit(commands);
-        tracing::debug!(target: "tasty::gpu::surface", phase = "submit",
-            elapsed_us = start.elapsed().as_micros() as u64);
+        tasty_view::terminal_pass::submit_commands(&self.queue, commands);
     }
 
     pub(super) fn acquire_surface(&mut self) -> Result<wgpu::SurfaceTexture, wgpu::SurfaceError> {

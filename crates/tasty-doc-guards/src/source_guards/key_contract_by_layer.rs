@@ -79,13 +79,15 @@ fn the_gui_debug_steps_run_behind_the_store() {
     let src = strip_comments(shipped(&read(GUI_DISPATCH)));
     let dispatch = fn_body(&src, "fn ipc_dispatch_command")
         .unwrap_or_else(|| panic!("{GUI_DISPATCH} 에서 `ipc_dispatch_command` 를 못 잘랐다"));
+    assert!(dispatch.contains("self.dispatch_admitted(admitted, progress)"));
+    let admitted = fn_body(&src, "fn dispatch_admitted(").expect("authorized routing");
     assert!(
-        dispatch.contains("ipc_step_debug_layers("),
+        admitted.contains("ipc_step_debug_layers("),
         "dispatch 가 debug 묶음을 안 부른다"
     );
     for step in ["ipc_step_debug(", "ipc_step_window_required("] {
         assert!(
-            !dispatch.contains(step),
+            !dispatch.contains(step) && !admitted.contains(step),
             "dispatch가 `{step}`을 debug 묶음 밖에서 부른다. 해당 호출이 키 보존소를 우회하지 않도록 묶음 함수로 전달한다."
         );
     }

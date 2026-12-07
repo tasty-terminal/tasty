@@ -52,7 +52,7 @@ View (sealed trait, : sealed::Sealed + std::any::Any)
 
 ## engine registry와 parked — PTY 생존
 
-App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_registry.rs`)에 있다. engine(`EngineSession`, `src/runtime/engine_session.rs`)은 루트 하나가 값으로 소유한다. 루트는 창·parked·pending·retiring 넷이고, 세션 없이 채택 프로세스만 드는 `unreturned` 루트가 하나 더 있다. 창을 열거나 닫으면 세션이 다른 루트로 옮겨 간다. engine id → 루트는 `root_of` 색인 한 번으로 찾는다.
+App이 가진 모든 engine은 `App.engines`(`EngineRegistry`, `src/app/engine_registry.rs`)에 있다. engine(`EngineSession`, `src/runtime/engine_session.rs`)은 루트 하나가 값으로 소유한다. 루트는 창·parked·pending·retiring 넷이고, 세션 없이 채택 프로세스만 드는 `unreturned` 루트가 하나 더 있다. 창을 열거나 닫으면 세션이 다른 루트로 옮겨 간다. 실행 세션을 소유하는 `SessionRoots`와 UI 스레드에 남는 `ViewBindings`는 수명을 구분한다. 포커스 핸들은 윈도우 ID로, 보관된 화면 자료는 엔진 ID로 연결하며, 엔진 열거와 복원 순서는 실행 루트가 정한다. engine id → 루트는 `root_of` 색인 한 번으로 찾는다.
 
 - **창**: 창 루트가 engine을 소유한다. 창 ID에서 engine id로 가는 별도 맵은 없다. MainView는 engine을 소유하지 않고 id도 들지 않는다. App이 창 ID로 창 루트의 engine을 찾아 View에 넘긴다(`ViewCtx.engine`, 창 루프의 `window_pairs`, 창 ID 접근의 `window_pair`).
 - **parked**: 창이 없는 engine과 창을 다시 만들 때 쓸 MainViewState. 보관 순서를 유지한다. 모든 윈도우가 닫혀도 PTY 세션을 잃지 않는 근거다. 윈도우가 0개여도 프로세스(트레이)는 살아 있을 수 있다 — [system-tray 정책](../design/policies/system-tray.md).

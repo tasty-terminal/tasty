@@ -60,9 +60,17 @@ impl RequestContext {
                 self.release_surface_views(surface);
             }
         }
-        self.navigation
+        let category_exists = |id: &u32| engine.categories().iter().any(|c| c.id == *id);
+        if self
+            .navigation
             .collapsed_categories
-            .retain(|id| engine.categories().iter().any(|c| c.id == *id));
+            .iter()
+            .any(|id| !category_exists(id))
+        {
+            self.navigation
+                .collapsed_categories_mut()
+                .retain(category_exists);
+        }
         #[cfg(any(feature = "gui", debug_assertions, test))]
         self.category_last_active.retain(|category, workspace| {
             engine

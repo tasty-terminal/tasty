@@ -79,8 +79,7 @@ impl NotificationMerge {
     }
 }
 
-/// GUI 알림 저장 경로(`App::cascade_notification_pushed`)가 받는 알림 한 건.
-#[cfg(feature = "gui")]
+/// 표시와 전달에 필요한 알림 한 건.
 pub(crate) struct NotificationPush {
     pub level: crate::notification::NotificationLevel,
     pub ws_id: u32,
@@ -93,6 +92,22 @@ pub(crate) struct NotificationPush {
     /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
     pub terminal_event: bool,
     pub belonging: NotificationBelonging,
+}
+
+impl From<NotificationPush> for DomainIntent {
+    fn from(notice: NotificationPush) -> Self {
+        Self::PushNotification {
+            level: notice.level,
+            ws_id: notice.ws_id,
+            surface_id: notice.surface_id,
+            title: notice.title,
+            body: notice.body,
+            source: notice.source,
+            merge: notice.merge,
+            terminal_event: notice.terminal_event,
+            belonging: notice.belonging,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

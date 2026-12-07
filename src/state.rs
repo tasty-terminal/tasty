@@ -79,9 +79,9 @@ pub(crate) mod webview_overlay;
 #[cfg(any(feature = "gui", test))]
 pub mod command_palette;
 #[cfg(feature = "gui")]
-pub mod search;
-#[cfg(feature = "gui")]
 pub use tasty_selection as selection;
+#[cfg(feature = "gui")]
+pub use tasty_view::search;
 
 pub use crate::core::host_event::PendingHostEvent;
 #[cfg(feature = "gui")]
@@ -437,7 +437,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugin_key_bindings: Default::default(),
             #[cfg(feature = "gui")]
-            plugin_popup_user_activated: std::collections::HashMap::new(),
+            plugin_popup_user_activated: Default::default(),
             #[cfg(feature = "gui")]
             webview_identity: std::sync::Weak::new(),
             #[cfg(feature = "gui")]

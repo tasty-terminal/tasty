@@ -433,8 +433,12 @@ impl crate::app::command::DomainIntent {
     }
 
     pub(crate) fn from_system(self) -> DispatchedIntent {
+        self.from_system_at(std::time::Instant::now())
+    }
+
+    pub(crate) fn from_system_at(self, admitted: std::time::Instant) -> DispatchedIntent {
         DispatchedIntent {
-            admitted: std::time::Instant::now(),
+            admitted,
             body: Intent::Domain(self),
             origin: IntentOrigin::System,
             trace_id: None,

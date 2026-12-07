@@ -187,41 +187,13 @@ impl JournalApplication {
     }
 }
 impl crate::app::App {
-    pub(crate) fn try_resolve_mirror_request(
+    pub(crate) fn resolve_mirror_request(
         &mut self,
         ticket: u64,
         engine: EngineId,
         request: &JsonRpcRequest,
-    ) -> bool {
-        let Some(session) = self.engines.get(engine) else {
-            return false;
-        };
-        let view = self
-            .journal
-            .completion_views
-            .get(&engine)
-            .cloned()
-            .unwrap_or_default();
-        let Some(op) = local_op(request, &session, &view) else {
-            return false;
-        };
-        let mirrored = session
-            .core
-            .find_workspace_index_for_surface(op.anchor_surface_id())
-            .and_then(|(index, _)| session.core.workspace_at(index))
-            .is_some_and(|workspace| workspace.mirror);
-        if !mirrored {
-            return false;
-        }
-        let mut protected = request.clone();
-        if request.method == "terminal.kill" {
-            protected.method = "surface.close".into();
-            protected.params["surface_id"] = serde_json::json!(op.anchor_surface_id());
-        }
-        if let Some(response) = super::close::caller_refusal(&protected, session.core) {
-            self.journal.reject_resolved_request(ticket, response);
-            return true;
-        }
+        op: StructuralOp,
+    ) {
         let user = self.journal.commands.pending.get(&ticket).is_some_and(
             |pending| matches!(&pending.reply,Reply::Intent {origin,..} if origin.is_user()),
         );
@@ -259,7 +231,6 @@ impl crate::app::App {
                 JsonRpcResponse::internal_error(serde_json::Value::Null, error.to_string()),
             ),
         }
-        true
     }
 }
 

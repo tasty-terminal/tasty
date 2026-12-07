@@ -429,7 +429,8 @@ pub struct PluginManager {
     /// 발급한 영역의 매핑 유지(=OS region keep-alive)와 dirty 수신 시 lookup용.
     /// plugin process가 종료/재시작되면 해당 plugin 슬롯이 통째로 drop되어
     /// 매핑이 해제된다.
-    pub(super) plugin_buffers: HashMap<String, HashMap<SharedBufferId, SharedMemory>>,
+    pub(super) plugin_buffers:
+        HashMap<String, HashMap<SharedBufferId, std::sync::Arc<SharedMemory>>>,
     /// 이 매니저가 다음에 발급할 공유 버퍼 ID.
     pub(super) next_buffer_id: AtomicU64,
     /// surface별 최근 mesh 메타데이터. plugin 종료·재시작 시 제거한다.

@@ -90,6 +90,29 @@ impl Resume {
         activation: JsonRpcResponse,
         manager: Option<&mut crate::plugin::PluginManager>,
     ) {
+        self.complete(
+            services,
+            engine,
+            activation,
+            manager,
+            |services, engine, checked| {
+                crate::ipc::handler::handle_checked_request(services, state, engine, checked)
+            },
+        );
+    }
+
+    fn complete(
+        self,
+        services: &mut crate::app::services::AppServices,
+        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+        activation: JsonRpcResponse,
+        manager: Option<&mut crate::plugin::PluginManager>,
+        other: impl FnOnce(
+            &mut crate::app::services::AppServices,
+            &mut crate::runtime::engine_access::EngineMut<'_>,
+            &crate::ipc::handler::CheckedRequest<'_>,
+        ) -> crate::ipc::handler::Handled,
+    ) {
         let id = self
             .checked
             .borrow()
@@ -123,12 +146,7 @@ impl Resume {
             let result = fixed.execute(&mut engine.terminal_input(), &self.bindings);
             crate::ipc::handler::terminal::input_response(&engine.as_ref(), id, result)
         } else {
-            match crate::ipc::handler::handle_checked_request(
-                services,
-                state,
-                engine,
-                &self.checked.borrow(),
-            ) {
+            match other(services, engine, &self.checked.borrow()) {
                 crate::ipc::handler::Handled::Now(response) => response,
                 crate::ipc::handler::Handled::Later(deferred) => {
                     services.defer_reply(deferred, self.reply.into_reply_to());
@@ -274,8 +292,50 @@ fn plan(
     Some((fixed, bindings, remaining))
 }
 impl JournalApplication {
+    #[cfg(feature = "gui")]
+    pub(in crate::app) fn finish_session_inputs(
+        &mut self,
+        sessions: &mut crate::app::engine_registry::SessionRoots,
+        services: &mut crate::app::services::AppServices,
+        mut manager: Option<&mut crate::plugin::PluginManager>,
+        presentation: impl Fn(EngineId) -> Option<crate::ipc::request_scope::RequestPresentation>,
+        effects: &mut Vec<(EngineId, crate::ipc::request_scope::RequestOutputs)>,
+    ) {
+        for (resume, response) in std::mem::take(&mut self.commands.completed_live) {
+            let id = resume.engine;
+            let Some((session, scope)) = sessions.get_mut(id).zip(presentation(id)) else {
+                resume.reject("pending input engine disappeared", manager.as_deref_mut());
+                continue;
+            };
+            resume.complete(
+                services,
+                &mut session.borrow_mut(),
+                response,
+                manager.as_deref_mut(),
+                |services, engine, checked| {
+                    // All admitted live-resume operations are terminal input handlers. Use the
+                    // normal checked dispatch for non-fixed sends at the committed generation.
+                    let (reply, output) = crate::ipc::handler::dispatch_engine(
+                        services,
+                        scope.begin(),
+                        engine,
+                        checked,
+                    );
+                    if let Some(mut out) = output {
+                        out.apply_terminal_marks(engine);
+                        if !out.is_empty() {
+                            effects.push((id, out));
+                        }
+                    }
+                    reply.finish(services, |_, request, id| {
+                        JsonRpcResponse::unrouted_for_external_caller(id, &request.method)
+                    })
+                },
+            );
+        }
+    }
+
     /// Original live-input key arbitration precedes resolving an implicit resource or starting it.
-    #[cfg(not(feature = "gui"))]
     pub(crate) fn defer_live_ipc(
         &mut self,
         command: &crate::ipc::server::IpcCommand,

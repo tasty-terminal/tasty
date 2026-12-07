@@ -1,13 +1,10 @@
 //! 헤드리스에서 AppEvent 채널로 IPC·PTY 처리를 깨운다.
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
-use tasty_terminal::Waker;
-use tasty_terminal::waker_factory::{SharedWakerFactory, WakerFactory};
+use tasty_terminal::waker_factory::SharedWakerFactory;
 
 use crate::AppEvent;
 use crate::ipc::server::IpcWaker;
@@ -65,12 +62,10 @@ impl HeadlessWaker {
     }
 
     pub(crate) fn waker_factory(&self) -> SharedWakerFactory {
-        Arc::new(HeadlessWakerFactory {
-            tx: self.tx.clone(),
-            default_gate: Arc::new(AtomicBool::new(false)),
-            targeted_gates: Mutex::new(HashMap::new()),
-            poison_reported: AtomicBool::new(false),
-        })
+        let tx = self.tx.clone();
+        Arc::new(crate::waker::TerminalWakes::new(move |surface| {
+            let _closed = tx.send(AppEvent::TerminalOutput(surface));
+        }))
     }
 }
 
@@ -84,92 +79,6 @@ fn send_ipc_ready(tx: &Sender<AppEvent>, gate: &AtomicBool) {
         reason = "The headless event loop may have already returned and dropped the receiver during shutdown."
     )]
     let _ = tx.send(AppEvent::IpcReady); // receiver dropped during shutdown — drop quietly.
-}
-
-pub(crate) struct HeadlessWakerFactory {
-    tx: Sender<AppEvent>,
-    /// 전체 drain은 공용 플래그, surface별 drain은 개별 플래그를 쓴다.
-    default_gate: Arc<AtomicBool>,
-    targeted_gates: Mutex<HashMap<u32, Arc<AtomicBool>>>,
-    poison_reported: AtomicBool,
-}
-
-impl WakerFactory for HeadlessWakerFactory {
-    fn make_targeted_waker(&self, surface_id: u32) -> Waker {
-        let tx = self.tx.clone();
-        let gate = crate::waker::recover_gate_lock(
-            self.targeted_gates.lock(),
-            "HeadlessWakerFactory targeted_gates",
-            &self.poison_reported,
-        )
-        .entry(surface_id)
-        .or_insert_with(|| Arc::new(AtomicBool::new(false)))
-        .clone();
-        Arc::new(move || {
-            if gate.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "The headless event loop may have already returned and dropped the receiver during shutdown."
-            )]
-            let _ = tx.send(AppEvent::TerminalOutput(Some(surface_id))); // headless receiver shutdown race — send 실패 무시(정상 종료 시퀀스).
-        })
-    }
-
-    fn make_default_waker(&self) -> Waker {
-        let tx = self.tx.clone();
-        let gate = self.default_gate.clone();
-        Arc::new(move || {
-            if gate.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "The headless event loop may have already returned and dropped the receiver during shutdown."
-            )]
-            let _ = tx.send(AppEvent::TerminalOutput(None)); // headless receiver shutdown race — send 실패 무시(정상 종료 시퀀스).
-        })
-    }
-
-    fn note_drained(&self, surface_id: Option<u32>) {
-        match surface_id {
-            Some(sid) => {
-                if let Some(gate) = crate::waker::recover_gate_lock(
-                    self.targeted_gates.lock(),
-                    "HeadlessWakerFactory targeted_gates",
-                    &self.poison_reported,
-                )
-                .get(&sid)
-                {
-                    gate.store(false, Ordering::Release);
-                }
-            }
-            None => {
-                self.default_gate.store(false, Ordering::Release);
-                // Publication coalesces targeted wakes into a global drain. Re-arm every
-                // covered source before polling so later output/EOF can wake the owner again.
-                for gate in crate::waker::recover_gate_lock(
-                    self.targeted_gates.lock(),
-                    "HeadlessWakerFactory targeted_gates",
-                    &self.poison_reported,
-                )
-                .values()
-                {
-                    gate.store(false, Ordering::Release);
-                }
-            }
-        }
-    }
-
-    fn forget_surface(&self, surface_id: u32) {
-        crate::waker::recover_gate_lock(
-            self.targeted_gates.lock(),
-            "HeadlessWakerFactory targeted_gates",
-            &self.poison_reported,
-        )
-        .remove(&surface_id);
-    }
 }
 
 #[cfg(test)]
@@ -188,44 +97,6 @@ mod tests {
             }
         }
         (none, some)
-    }
-
-    // poison 이후에도 waker를 사용할 수 있어야 한다. 이 시험은 헤드리스 빌드에서만 실행된다.
-    #[test]
-    fn a_poisoned_gate_map_does_not_take_the_factory_down() {
-        let (tx, _rx) = mpsc::channel();
-        let factory = Arc::new(HeadlessWakerFactory {
-            tx,
-            default_gate: Arc::new(AtomicBool::new(false)),
-            targeted_gates: Mutex::new(HashMap::new()),
-            poison_reported: AtomicBool::new(false),
-        });
-        let _ = factory.make_targeted_waker(11);
-        let held = Arc::clone(&factory);
-        let joined = std::thread::spawn(move || {
-            let _guard = held.targeted_gates.lock().expect("fresh mutex");
-            panic!("a thread dies while holding the gate map");
-        })
-        .join();
-        assert!(joined.is_err(), "그 스레드는 패닉했어야 한다");
-        assert!(factory.targeted_gates.lock().is_err(), "poison 됐어야 한다");
-
-        let _ = factory.make_targeted_waker(12);
-        factory.note_drained(Some(11));
-        factory.forget_surface(11);
-
-        let gates = factory
-            .targeted_gates
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        assert!(
-            gates.contains_key(&12),
-            "poison 이후에도 게이트 등록이 된다"
-        );
-        assert!(
-            !gates.contains_key(&11),
-            "poison 이후에도 게이트 정리가 된다"
-        );
     }
 
     fn ipc_ready_count(rx: &mpsc::Receiver<AppEvent>) -> usize {

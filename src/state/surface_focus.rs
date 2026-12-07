@@ -122,36 +122,8 @@ pub(crate) fn bed_focused(
     key_focus == Some(surface) && !occupancy.is_content_hidden(surface)
 }
 
-/// 터미널 하나의 포커스 칠하기 결정. 바탕·기본 잉크·검색 활성 잉크가 `bed_focused`를, PTY 커서가 `show_cursor`를
-/// 읽는다. 값은 이 프레임의 키 포커스(`state::key_focus`)와 점유가 정한다. vi 복사 커서는 따로 그리는 overlay다.
 #[cfg(feature = "gui")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TerminalFocusPaint {
-    pub(crate) bed_focused: bool,
-    /// focused 바탕인데 출력 중이라 PTY 커서를 숨긴다.
-    pub(crate) cursor_suppressed: bool,
-    pub(crate) show_cursor: bool,
-}
-
-#[cfg(feature = "gui")]
-impl TerminalFocusPaint {
-    /// `suppress_during_output`은 focused 바탕일 때만 부른다(Windows에서는 터미널 락을 시도한다).
-    pub(crate) fn of(
-        key_focus: Option<u32>,
-        surface_id: u32,
-        occupancy: &OccupancyRegistry,
-        suppress_during_output: impl FnOnce() -> bool,
-    ) -> Self {
-        let bed_focused =
-            crate::state::surface_focus::bed_focused(key_focus, surface_id, occupancy);
-        let cursor_suppressed = bed_focused && suppress_during_output();
-        Self {
-            bed_focused,
-            cursor_suppressed,
-            show_cursor: bed_focused && !cursor_suppressed,
-        }
-    }
-}
+pub(crate) use tasty_view::terminal_pass::TerminalFocusPaint;
 
 #[cfg(test)]
 mod tests {

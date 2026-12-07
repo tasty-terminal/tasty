@@ -186,23 +186,33 @@ fn aggregated_arms(root: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(root.join("src/app/dispatch/list_global.rs"))
         .expect("list_global.rs 를 읽지 못했다 — 경로가 바뀌었으면 이 가드도 함께 옮긴다");
     let src = Source::new(&text);
-    let bodies = src.fn_bodies("dispatch_list_global");
-    assert!(
-        !bodies.is_empty(),
-        "`fn dispatch_list_global` 을 못 찾았다 — 이름이 바뀌었으면 이 가드도 함께 옮긴다"
-    );
     let mut out = Vec::new();
-    for body in bodies {
-        const HEAD: &str = "match request.method.as_str()";
+    for (function, head) in [
+        ("dispatch_list_global", "match request.method.as_str()"),
+        ("for_method", "match method"),
+    ] {
+        let bodies = src.fn_bodies(function);
+        assert_eq!(
+            bodies.len(),
+            1,
+            "expected one {function} in the list router"
+        );
+        let body = bodies.into_iter().next().unwrap();
+        if function == "dispatch_list_global" {
+            assert!(
+                src.code_slice(&body)
+                    .contains("SessionList::for_method(&request.method)")
+            );
+        }
         let block = src
             .code_slice(&body)
-            .find(HEAD)
+            .find(head)
             .and_then(|k| {
-                let from = body.start + k + HEAD.len();
+                let from = body.start + k + head.len();
                 src.code[from..].find('{').map(|o| from + o)
             })
             .and_then(|open| matching_close(&src.code, open).map(|close| open..close + 1))
-            .unwrap_or_else(|| panic!("`{HEAD} {{ … }}` 를 못 찾았다 — 합산기 모양이 바뀌었다"));
+            .unwrap_or_else(|| panic!("`{head} {{ … }}` 를 못 찾았다 — 합산기 모양이 바뀌었다"));
         let arms = src
             .match_arms(block)
             .unwrap_or_else(|e| panic!("합산기 팔을 못 읽었다 — {e}"));

@@ -20,10 +20,8 @@ use egui::epaint::textures::TexturesDelta;
 use egui::epaint::{ClippedPrimitive, Primitive, TextureId};
 
 use super::GpuState;
-use crate::app::plugin_display::PluginDisplay;
+use crate::app::plugin_display::MeshFrame;
 use crate::model::PhysicalRect;
-use crate::state::MainViewState;
-use crate::state::mesh_frames::MeshSide;
 use full_request::FullRequestPacer;
 
 /// 디코드 ppp 와 host ppp 의 허용 오차. float 비교라 작은 epsilon.
@@ -205,46 +203,6 @@ enum DecodeOutcome {
     /// 이번 frame 은 갱신 없이 넘어갔다(footer tear / ppp 불일치 등 일시적). 재요청
     /// 불필요 — 기존 캐시로 재합성하고 다음 tick 에 다시 시도한다.
     Deferred,
-}
-
-/// 활성 workspace 에서 egui-mesh surface 의 (surface_id, plugin_id, 물리 rect) 일람.
-///
-/// `surface_regions` 가 layout 에 실제 존재하는 surface 만 반환하고, 그중
-/// 표시 query에서 mesh 모델로 분류된 것만 골라낸다. 화이트리스트 gate 에서 거부된
-/// kind 는 애초에 `EguiMeshSurface` 로 생성되지 않으므로(registry 미등록) 여기 잡히지
-/// 않는다 — registry 미등록 kind 의 합성을 시도하지 않는다(A1-S1 인계 점검).
-pub(super) fn collect_egui_mesh_targets(
-    state: &MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    terminal_rect: PhysicalRect,
-    scale_factor: f32,
-) -> Vec<(u32, String, PhysicalRect)> {
-    state
-        .mesh_frame_regions(engine, terminal_rect, scale_factor)
-        .into_iter()
-        .filter(|r| r.side == MeshSide::Local)
-        .filter_map(|r| {
-            let ms = engine.find_surface_by_id(r.id)?.mesh()?;
-            Some((r.id, ms.plugin_id.clone(), r.rect))
-        })
-        .collect()
-}
-
-/// 활성 workspace 에서 attach mesh mirror surface(`AttachMeshSurface`)의 (surface_id, 물리
-/// rect) 일람. [`collect_egui_mesh_targets`]의 attach 대응 — plugin_id 는 로컬에 plugin
-/// 프로세스가 없어 무의미하므로 반환하지 않는다.
-pub(super) fn collect_attach_mesh_targets(
-    state: &MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    terminal_rect: PhysicalRect,
-    scale_factor: f32,
-) -> Vec<(u32, PhysicalRect)> {
-    state
-        .mesh_frame_regions(engine, terminal_rect, scale_factor)
-        .into_iter()
-        .filter(|r| r.side == MeshSide::Attach)
-        .map(|r| (r.id, r.rect))
-        .collect()
 }
 
 /// primitives 를 surface origin 만큼 평행이동하고 clip_rect 를 surface 경계로 클립한다.
@@ -563,12 +521,11 @@ fn request_remote_full(
 fn decode_and_track<K: std::hash::Hash + Eq + Copy>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    plugin_manager: PluginDisplay<'_>,
+    raw: Option<&[u8]>,
     targets: &mut HashMap<K, EguiMeshRenderTarget>,
     full_requests: &mut HashSet<K>,
     key: K,
     plugin_id: &str,
-    buffer_id: tasty_plugin_protocol::SharedBufferId,
     generation: u64,
     frame_seq: u64,
     full_textures: bool,
@@ -578,7 +535,7 @@ fn decode_and_track<K: std::hash::Hash + Eq + Copy>(
     log_not_registered: impl FnOnce(),
     log_chain_broken: impl FnOnce(),
 ) {
-    let Some(raw) = plugin_manager.mesh_bytes(plugin_id, buffer_id) else {
+    let Some(raw) = raw else {
         log_not_registered();
         return;
     };
@@ -653,16 +610,12 @@ impl GpuState {
             .collect()
     }
 
-    /// 터미널 다음, host UI 전에 surface를 합성한다.
-    /// targets는 보이는 대상, existing은 숨겨진 탭까지 포함한 자원 유지·디코드 대상이다.
-    pub(super) fn render_egui_mesh_surfaces(
+    /// Advance textures for every existing plugin surface, including hidden tabs.
+    pub(super) fn prepare_plugin_surfaces(
         &mut self,
-        view: &wgpu::TextureView,
-        targets: &[(u32, String, PhysicalRect)],
-        existing: &[(u32, String)],
-        plugin_manager: PluginDisplay<'_>,
+        existing: &[(u32, String, Option<MeshFrame>)],
     ) {
-        if targets.is_empty() && existing.is_empty() && self.egui_mesh_targets.is_empty() {
+        if existing.is_empty() && self.egui_mesh_targets.is_empty() {
             return;
         }
         let live: HashSet<u32> = existing.iter().map(|t| t.0).collect();
@@ -670,11 +623,12 @@ impl GpuState {
 
         // 숨겨진 surface도 디코드한다. 순서가 끊겼으면 조건에 따라 도형만 쓰고 전체 텍스처를 요청한다.
         let host_ppp = self.scale_factor;
-        for (sid, plugin_id) in existing {
+        for (sid, plugin_id, packet) in existing {
             // 플러그인 프레임이 없으면 캐시가 있어도 합성하지 않는다.
-            let Some(frame) = plugin_manager.egui_mesh_frame(*sid) else {
+            let Some(packet) = packet else {
                 continue;
             };
+            let frame = &packet.frame;
             let frame_buffer_id = frame.buffer_id;
             let frame_generation = frame.generation;
             let frame_seq = frame.frame_seq;
@@ -705,12 +659,11 @@ impl GpuState {
             decode_and_track(
                 &self.device,
                 &self.queue,
-                plugin_manager,
+                packet.bytes(),
                 &mut self.egui_mesh_targets,
                 &mut self.egui_mesh_full_requests,
                 *sid,
                 plugin_id,
-                frame_buffer_id,
                 frame_generation,
                 frame_seq,
                 frame_full,
@@ -734,9 +687,16 @@ impl GpuState {
                 },
             );
         }
+    }
 
+    /// Composite only the current visible targets between the terminal and host UI passes.
+    pub(super) fn render_egui_mesh_surfaces(
+        &mut self,
+        view: &wgpu::TextureView,
+        targets: &[(u32, PhysicalRect)],
+    ) {
         let size_in_pixels = [self.size.width, self.size.height];
-        for (sid, _plugin_id, rect) in targets {
+        for (sid, rect) in targets {
             if let Some(t) = self.egui_mesh_targets.get_mut(sid) {
                 composite_mesh_target(
                     &self.device,
@@ -758,15 +718,18 @@ impl GpuState {
         &mut self,
         view: &wgpu::TextureView,
         targets: &[(u32, PhysicalRect)],
-        existing: &[u32],
-        frame_store: &crate::remote::mesh_frames::AttachMeshFrameStore,
+        existing: &[crate::remote::mesh_frames::MeshSurfaceFrame],
     ) {
-        let live: HashSet<u32> = existing.iter().copied().collect();
+        let live: HashSet<u32> = existing.iter().map(|entry| entry.surface).collect();
         self.attach_mesh_targets.retain(|sid, _| live.contains(sid));
 
         let host_ppp = self.scale_factor;
-        for sid in existing {
-            let Some(frame) = frame_store.get(*sid) else {
+        for crate::remote::mesh_frames::MeshSurfaceFrame {
+            surface: sid,
+            frame,
+        } in existing
+        {
+            let Some(frame) = frame else {
                 continue;
             };
 
@@ -880,21 +843,15 @@ impl GpuState {
     /// 하나다. 포커스 띠는 같은 프레임의 egui 패스에서 이 결과([`Self::composed_popups`])로 구멍을 내고, 합성은
     /// 다시 디코드하지 않고 같은 결과를 그대로 쓴다. 그래서 첫 프레임과 clip이 바뀌는 프레임에도 띠 구멍과 합성
     /// 본문이 같은 clip이다.
-    pub(super) fn prepare_mesh_popups(
-        &mut self,
-        instances: impl IntoIterator<Item = u64>,
-        plugin_manager: PluginDisplay<'_>,
-    ) {
-        for iid in instances {
-            self.decode_mesh_popup(iid, plugin_manager);
+    pub(crate) fn prepare_mesh_popups(&mut self, instances: &[(u64, MeshFrame)]) {
+        for (iid, frame) in instances {
+            self.decode_mesh_popup(*iid, frame);
         }
     }
 
     /// 팝업 하나의 새 프레임을 디코드한다. 프레임이 없거나 이미 디코드한 generation이면 본문을 바꾸지 않는다.
-    fn decode_mesh_popup(&mut self, iid: u64, plugin_manager: PluginDisplay<'_>) {
-        let Some(frame) = plugin_manager.popup_mesh_frame(iid) else {
-            return;
-        };
+    fn decode_mesh_popup(&mut self, iid: u64, packet: &MeshFrame) {
+        let frame = &packet.frame;
         let frame_plugin_id = frame.plugin_id.clone();
         let frame_buffer_id = frame.buffer_id;
         let frame_generation = frame.generation;
@@ -921,12 +878,11 @@ impl GpuState {
             decode_and_track(
                 &self.device,
                 &self.queue,
-                plugin_manager,
+                packet.bytes(),
                 &mut self.egui_mesh_popup_targets,
                 &mut self.egui_mesh_popup_full_requests,
                 iid,
                 &frame_plugin_id,
-                frame_buffer_id,
                 frame_generation,
                 frame_seq,
                 frame_full,
@@ -954,22 +910,21 @@ impl GpuState {
         }
     }
 
-    /// host가 그린 배너 셸 위 content_rect에 플러그인 mesh를 합성한다.
-    pub(super) fn render_egui_mesh_banners(
+    /// Decode the published banners and remember which instances can draw this frame.
+    pub(super) fn prepare_plugin_banners(
         &mut self,
-        view: &wgpu::TextureView,
         regions: &[(u64, PhysicalRect)],
-        plugin_manager: PluginDisplay<'_>,
-    ) {
+        frames: &HashMap<u64, MeshFrame>,
+    ) -> Vec<(u64, PhysicalRect)> {
         if !prune_mesh_targets(&mut self.egui_mesh_banner_targets, regions) {
-            return;
+            return Vec::new();
         }
-
-        let size_in_pixels = [self.size.width, self.size.height];
+        let mut visible = Vec::with_capacity(regions.len());
         for (iid, rect) in regions {
-            let Some(frame) = plugin_manager.banner_mesh_frame(*iid) else {
+            let Some(packet) = frames.get(iid) else {
                 continue;
             };
+            let frame = &packet.frame;
             let frame_plugin_id = frame.plugin_id.clone();
             let frame_buffer_id = frame.buffer_id;
             let frame_generation = frame.generation;
@@ -996,12 +951,11 @@ impl GpuState {
                 decode_and_track(
                     &self.device,
                     &self.queue,
-                    plugin_manager,
+                    packet.bytes(),
                     &mut self.egui_mesh_banner_targets,
                     &mut self.egui_mesh_banner_full_requests,
                     *iid,
                     &frame_plugin_id,
-                    frame_buffer_id,
                     frame_generation,
                     frame_seq,
                     frame_full,
@@ -1028,6 +982,18 @@ impl GpuState {
                 self.egui_mesh_banner_full_requests.insert(*iid);
             }
 
+            visible.push((*iid, *rect));
+        }
+        visible
+    }
+
+    pub(super) fn render_egui_mesh_banners(
+        &mut self,
+        view: &wgpu::TextureView,
+        regions: &[(u64, PhysicalRect)],
+    ) {
+        let size_in_pixels = [self.size.width, self.size.height];
+        for (iid, rect) in regions {
             if let Some(t) = self.egui_mesh_banner_targets.get_mut(iid) {
                 composite_mesh_target(
                     &self.device,

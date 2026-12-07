@@ -10,12 +10,23 @@ pub(crate) fn handle(
     surface: u32,
     generation: tasty_terminal::ResourceGeneration,
 ) {
+    if let Some(intent) = observe(core, engine, surface, generation) {
+        state.dispatch_intent(intent.from_system());
+    }
+}
+
+pub(in crate::app) fn observe(
+    core: &mut AppServices,
+    engine: &mut EngineMut<'_>,
+    surface: u32,
+    generation: tasty_terminal::ResourceGeneration,
+) -> Option<crate::app::command::DomainIntent> {
     if !engine
         .runtime
         .terminals
         .matches_generation(surface, generation)
     {
-        return;
+        return None;
     }
     // 원격 출처 자식의 종료는 구조 변경으로 매핑이 사라지기 전에 통지로 쌓는다.
     crate::remote::agent_children::relay(
@@ -39,13 +50,10 @@ pub(crate) fn handle(
     });
     // 종료한 프로세스는 복원 스냅샷에 남기지 않는다.
     // intent-exempt: explicit PTY exit cascade, not a new user or agent command
-    state.dispatch_intent(
-        crate::app::command::DomainIntent::RetireExitedSurface {
-            surface_id: surface,
-            generation,
-        }
-        .from_system(),
-    );
+    Some(crate::app::command::DomainIntent::RetireExitedSurface {
+        surface_id: surface,
+        generation,
+    })
 }
 
 #[cfg(all(test, unix))]

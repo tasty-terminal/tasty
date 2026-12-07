@@ -52,7 +52,7 @@ use winit::keyboard::ModifiersState;
 use crate::AppEvent;
 use crate::adapters::ui::popup::frame_keys::Incoming;
 use crate::clipboard::terminal::TerminalClipboard;
-use crate::gpu::{GpuState, ImePreeditState};
+use crate::gpu::GpuState;
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::MainViewState;
 use crate::view::ui::{View, sealed};
@@ -93,12 +93,11 @@ pub struct MainView {
     /// An edit key a plugin popup's field should try (`plugin_popup_keys.rs`). App takes it right
     /// after the event and holds the original key until the plugin replies.
     pub(crate) plugin_edit_ask: Option<plugin_popup_keys::PluginEditAsk>,
-    pub(crate) ime_preedit: Option<ImePreeditState>,
     pub(crate) ime_request_target: Option<ime::CompositionTarget>,
     #[cfg(target_os = "linux")]
     pub(crate) explorer_ime_keys: crate::adapters::ui::input::explorer_ime::ExplorerImeKeys,
     pub(crate) proxy: winit::event_loop::EventLoopProxy<AppEvent>,
-    pub(crate) selection: tasty_view::selection::TerminalSelection,
+    pub(crate) presentation: tasty_view::main_view::MainView,
     pub(crate) left_mouse_down: bool,
     pub(crate) file_drag: file_drag::Gesture,
     /// Shift로 TUI 입력을 우회해 시작한 로컬 선택. 드래그 중 Shift를 떼도 release까지 유지한다.
@@ -109,23 +108,9 @@ pub struct MainView {
     pub(crate) right_link_press: Option<crate::state::TerminalLinkMenu>,
     /// 마지막으로 보고한 surface·셀 위치. surface를 포함해 같은 좌표의 다른 화면 입력까지 중복으로 버리지 않는다.
     pub(crate) last_mouse_report_cell: Option<(u32, usize, usize)>,
-    /// Whether IME composition is active (set by Ime::Enabled/Disabled).
-    /// When true, KeyboardInput text is ignored — only Ime::Commit sends text.
-    pub(crate) ime_active: bool,
-    /// Accumulated cursor advance from IME commits (in terminal columns).
-    /// After Ime::Commit, the PTY echo hasn't been processed yet, so
-    /// cursor_position() returns a stale value. This offset compensates
-    /// so the next Preedit anchor appears after the committed text.
-    pub(crate) ime_cursor_advance: usize,
-    /// Raw cursor position when ime_cursor_advance was last updated.
-    /// Used to reconcile: if the raw cursor moved past this point, PTY
-    /// echo has caught up and advance should be reduced accordingly.
-    pub(crate) ime_advance_base: (usize, usize),
     /// 포커스된 mesh surface가 보낸 IME 커서 영역. 조합 중이 아니어도
     /// 입력 위젯이 포커스 상태이면 OS 후보창 위치에 사용한다.
     pub(crate) egui_mesh_ime_cursor_area: Option<crate::model::PhysicalRect>,
-    /// Detector for double-tap modifier shortcuts (e.g. Shift+Shift).
-    pub(crate) double_tap: crate::double_tap::DoubleTapDetector,
     /// Native WebView instances keyed by surface ID.
     pub(crate) webviews: std::collections::HashMap<u32, crate::webview::PlatformWebView>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -269,23 +254,18 @@ impl MainView {
             escape_fed: false,
             key_settled: false,
             plugin_edit_ask: None,
-            ime_preedit: None,
             #[cfg(target_os = "linux")]
             explorer_ime_keys: Default::default(),
             ime_request_target: None,
             proxy,
-            selection: Default::default(),
+            presentation: Default::default(),
             left_mouse_down: false,
             file_drag,
             left_select_bypass: false,
             link_click_consumed: false,
             right_link_press: None,
             last_mouse_report_cell: None,
-            ime_active: false,
-            ime_cursor_advance: 0,
             egui_mesh_ime_cursor_area: None,
-            ime_advance_base: (0, 0),
-            double_tap: crate::double_tap::DoubleTapDetector::new(),
             webviews: std::collections::HashMap::new(),
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             http_preparing: std::collections::HashMap::new(),
@@ -392,7 +372,7 @@ impl MainView {
             self.set_ime_cursor_area(area);
             return;
         }
-        let Some(preedit) = &self.ime_preedit else {
+        let Some(preedit) = &self.presentation.ime_preedit else {
             return;
         };
         let Some(terminal) = engine.visible_terminal(preedit.surface_id) else {
@@ -737,6 +717,36 @@ impl MainView {
         self.state.window_drawn = !crate::gfx::gpu::edit_keys::frames_stopped(&self.base.winit);
     }
 
+    pub(crate) fn resize_native_surface(&mut self) {
+        let rescaled = self.base.gpu.sync_scale_factor(&self.base.winit);
+        self.state.titlebar_rect =
+            titlebar_press::titlebar_rect_after_rescale(self.state.titlebar_rect, rescaled);
+        let new_size = self.window_surface_size();
+        self.base.gpu.resize(new_size);
+    }
+
+    pub(crate) fn apply_window_geometry(&mut self, engine: &EngineRead<'_>) {
+        if self.state.fullscreen_stage_active() {
+            // 무대 중에는 배경 PTY 크기를 유지한다. 나간 뒤 첫 프레임에서 현재 영역으로 맞춘다.
+            self.state.stage_deferred_grid_resync = true;
+        } else {
+            let terminal_rect = self.compute_terminal_rect();
+            let (cols, rows) = self.base.gpu.grid_size_for_rect(&terminal_rect);
+            self.state.dispatch_intent(
+                crate::intent::Intent::Frame(
+                    crate::app::frame_effect::GeometryEffect::DefaultGrid { cols, rows }.into(),
+                )
+                .from_user_shortcut("window-resize"),
+            );
+            let cell_w = self.base.gpu.cell_width();
+            let cell_h = self.base.gpu.cell_height();
+            let scale_factor = self.base.gpu.scale_factor();
+            self.state
+                .resize_all(engine, terminal_rect, cell_w, cell_h, scale_factor);
+        }
+        self.mark_dirty();
+    }
+
     /// 창의 engine과 함께 창 이벤트를 처리한다. engine은 App이 registry의 창 루트에서 찾아 넘긴다. 단계 순서는
     /// `crate::view::key_event::run_key_event` 하나가 정하고, 메인 창이 가진 단계는 `key_event_steps`에 있다.
     fn handle_engine_event(
@@ -747,69 +757,33 @@ impl MainView {
     ) -> ViewAction {
         self.sync_window_drawn();
         let key_settled = std::mem::take(&mut self.key_settled);
-        let mut steps = key_event_steps::MainKeySteps::new(
-            self,
-            engine,
+        let mut host = key_event_steps::MainInputHost::new(self, engine, &mut ctx.plugin_bindings);
+        tasty_view::main_view::MainView::handle_event(
+            &mut host,
+            event,
             ctx.modal_active,
             key_settled,
-            &mut ctx.plugin_bindings,
-        );
-        crate::view::key_event::run_key_event(&mut steps, event)
+        )
     }
 
     /// 단계 11: egui 적재를 지난 창 사건을 종류별로 처리한다. `egui`는 적재 결과 (소비, 다시 그리기)다.
     fn after_egui_feed(
         &mut self,
         engine: &EngineRead<'_>,
-        event: WindowEvent,
+        action: tasty_view::main_view::MainInput,
         edit_judged: Option<crate::adapters::ui::input::edit_key::EditKey>,
-        (egui_consumed, egui_repaint): (bool, bool),
+        egui_consumed: bool,
         menu_dismiss_swallow: bool,
-        os_resize_press: bool,
-    ) -> ViewAction {
-        if egui_repaint {
-            self.mark_dirty();
-        }
-
-        let was_dirty = self.base.state.dirty;
-
-        match event {
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                let rescaled = self.base.gpu.sync_scale_factor(&self.base.winit);
-                self.state.titlebar_rect =
-                    titlebar_press::titlebar_rect_after_rescale(self.state.titlebar_rect, rescaled);
-                let new_size = self.window_surface_size();
-                self.base.gpu.resize(new_size);
-                if self.state.fullscreen_stage_active() {
-                    // 무대 중에는 배경 PTY 크기를 유지한다. 나간 뒤 첫 프레임에서 현재 영역으로 맞춘다.
-                    self.state.stage_deferred_grid_resync = true;
-                } else {
-                    let terminal_rect = self.compute_terminal_rect();
-                    let (cols, rows) = self.base.gpu.grid_size_for_rect(&terminal_rect);
-                    self.state.dispatch_intent(
-                        crate::intent::Intent::Frame(
-                            crate::app::frame_effect::GeometryEffect::DefaultGrid { cols, rows }
-                                .into(),
-                        )
-                        .from_user_shortcut("window-resize"),
-                    );
-                    let cell_w = self.base.gpu.cell_width();
-                    let cell_h = self.base.gpu.cell_height();
-                    let scale_factor = self.base.gpu.scale_factor();
-                    self.state
-                        .resize_all(engine, terminal_rect, cell_w, cell_h, scale_factor);
-                }
-                self.mark_dirty();
-            }
+    ) {
+        use tasty_view::main_view::MainInput;
+        match action {
             // 창 상태 몫(`note_window_focus`)은 App 이 도착 때 적용했다. 여기는 입력 순서 몫이라 보류 뒤에 줄을 선다.
-            WindowEvent::Focused(focused) => {
-                // 포커스가 바뀌면 누름·뗌 짝이 끊길 수 있어 double-tap 추적을 초기화한다.
-                self.double_tap.reset();
+            MainInput::Focus(focused) => {
                 let releases = self.state.release_on_window_focus(focused);
                 self.base.gpu.egui_input_events_mut().extend(releases);
                 if !focused {
                     self.cancel_field_composition();
-                    if self.ime_preedit.is_some() {
+                    if self.presentation.ime_preedit.is_some() {
                         self.flush_ime_preedit(engine);
                     }
                     self.base.state.modifiers = ModifiersState::empty();
@@ -818,11 +792,11 @@ impl MainView {
                 }
                 self.mark_dirty();
             }
-            WindowEvent::Occluded(occluded) => self.note_occlusion(occluded),
+            MainInput::Occluded(occluded) => self.note_occlusion(occluded),
             // 오버레이 host 가 별도 최상위 창인 OS 는 주 창 이동을 직접 따라가야 한다.
-            WindowEvent::Moved(_) => self.base.gpu.follow_overlay_host(),
-            WindowEvent::ModifiersChanged(modifiers) => {
-                self.base.state.modifiers = modifiers.state();
+            MainInput::FollowOverlay => self.base.gpu.follow_overlay_host(),
+            MainInput::Modifiers(modifiers) => {
+                self.base.state.modifiers = modifiers;
                 let mut dirty = self.update_hovered_link(engine);
                 // modifier 변화에 따라 키캡 표시 대상과 다시 그리기를 갱신한다.
                 let mods = self.base.state.modifiers;
@@ -851,62 +825,38 @@ impl MainView {
                     self.mark_dirty();
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            MainInput::Key(event) => {
                 self.handle_keyboard_input(engine, &event, edit_judged);
             }
-            WindowEvent::Ime(ime_event) => {
+            MainInput::Ime(ime_event) => {
                 let owned = matches!(
                     self.key_decision,
                     crate::adapters::ui::input::key_nodes::KeyDecision::Path(_)
                 );
                 self.handle_ime(engine, ime_event, owned || egui_consumed);
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            MainInput::MovePointer(position) => {
                 self.handle_cursor_moved(engine, position, egui_consumed);
             }
-            WindowEvent::CursorLeft { .. } => {
+            MainInput::LeavePointer => {
                 self.handle_cursor_left();
             }
-            WindowEvent::MouseInput {
-                state: button_state,
-                button,
-                ..
-            } => {
-                // OS 테두리 리사이즈의 누름과 그 뗌은 어디에도 보내지 않는다.
-                if !os_resize_press {
-                    self.handle_mouse_input(
-                        engine,
-                        button_state,
-                        button,
-                        egui_consumed,
-                        menu_dismiss_swallow,
-                    );
-                }
+            MainInput::Button(state, button) => {
+                self.handle_mouse_input(engine, state, button, egui_consumed, menu_dismiss_swallow)
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            MainInput::Wheel(delta) => {
                 self.handle_mouse_wheel(engine, delta, egui_consumed);
             }
-            WindowEvent::HoveredFile(path) => {
+            MainInput::HoverFile(path) => {
                 self.handle_hovered_file(path);
             }
-            WindowEvent::HoveredFileCancelled => {
+            MainInput::CancelHoverFile => {
                 self.handle_hovered_file_cancelled();
             }
-            WindowEvent::DroppedFile(path) => {
+            MainInput::DropFile(path) => {
                 self.handle_dropped_file(path);
             }
-            WindowEvent::RedrawRequested => {
-                // App owns prepare → execute geometry/input → render ordering.
-                self.mark_dirty();
-            }
-            _ => {}
         }
-
-        if self.base.state.dirty && !was_dirty {
-            self.base.winit.request_redraw();
-        }
-
-        ViewAction::None
     }
 }
 
@@ -959,16 +909,4 @@ impl MainView {
             );
         }
     }
-}
-
-fn modal_blocks_input(modal: bool, event: &WindowEvent) -> bool {
-    modal
-        && !matches!(
-            event,
-            WindowEvent::Resized(_)
-                | WindowEvent::RedrawRequested
-                | WindowEvent::ScaleFactorChanged { .. }
-                | WindowEvent::ModifiersChanged(_)
-                | WindowEvent::Focused(_)
-        )
 }

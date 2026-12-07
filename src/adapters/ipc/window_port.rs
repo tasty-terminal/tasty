@@ -2,26 +2,19 @@
 //! RequestScope owns the captured defaults and returned intents; it exposes no View or lifecycle methods.
 //! Explicit GUI/debug routes run separately after the engine phase.
 
+#[cfg(feature = "gui")]
 use crate::runtime::engine_access::EngineRef;
-use std::path::PathBuf;
 
 use crate::core::CoreState;
 use crate::intent::DispatchedIntent;
 
 /// Compatibility query names over request values. Implemented by RequestScope.
 pub(crate) trait IpcWindow {
+    fn gate_scope(&mut self) -> &mut super::request_scope::GateScope;
     fn presentation(&self) -> &dyn crate::model::StructurePresentation;
-    fn resolve_inherit_cwd_from_surface(
-        &self,
-        engine: &EngineRef<'_>,
-        surface: u32,
-    ) -> Option<PathBuf>;
     /// 이 창의 활성 workspace 인덱스. 대상 생략 호환 경로나 응답의 활성 표시에서 쓴다.
     /// 명시 대상이 있는 요청은 그 대상의 소속을 우선한다(docs/design/policies/focus.md).
     fn active_workspace_index(&self, engine: &CoreState) -> usize;
-
-    /// 새 워크스페이스의 cwd 상속 원본 — 설정(`inherit_cwd`)과 이 창의 포커스 surface 를 본다.
-    fn resolve_inherit_cwd(&self, engine: &EngineRef<'_>) -> Option<PathBuf>;
 
     /// 이 창이 기억하는 최근 파일(최신순).
     fn recent_files(&self, kind: &str) -> Vec<String>;
@@ -54,25 +47,138 @@ pub(crate) trait IpcWindow {
     /// 에이전트가 요청한 html surface 히스토리 이동을 이 창의 큐에 넣는다. 다음 redraw에서 적용한다.
     #[cfg(feature = "gui")]
     fn enqueue_webview_history(&mut self, surface: u32, step: crate::webview::WebViewHistoryStep);
-
-    /// 요청 하나가 모은 intent 를 이 창의 큐 끝에 순서대로 옮긴다. 진입점만 부른다.
-    fn enqueue_intents(&mut self, intents: IntentOutbox);
 }
 
-/// 요청별 intent 목록. 핸들러는 여기에 넣고 진입점이 창 큐로 옮긴다.
-#[derive(Default, Debug)]
-pub(crate) struct IntentOutbox(Vec<DispatchedIntent>);
+/// Ordered effects produced by engine IPC handlers. Window-local popup payloads never cross here.
+#[derive(Debug, Default)]
+pub(crate) struct IntentOutbox(Vec<Effect>);
+
+#[derive(Debug)]
+struct Effect {
+    admitted: std::time::Instant,
+    body: EffectBody,
+    origin: crate::intent::IntentOrigin,
+    completion: Option<u64>,
+}
+
+#[derive(Debug)]
+enum EffectBody {
+    Domain(Box<crate::app::command::DomainIntent>),
+    #[cfg(feature = "gui")]
+    Convert {
+        surface_id: u32,
+        target: crate::intent::ConvertTarget,
+    },
+}
 
 impl IntentOutbox {
-    pub(crate) fn push(&mut self, intent: DispatchedIntent) {
-        self.0.push(intent);
+    #[cfg(feature = "gui")]
+    pub(super) fn apply_terminal_marks(
+        &mut self,
+        engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+    ) {
+        self.0.retain(|effect| {
+            if let EffectBody::Domain(intent) = &effect.body
+                && let crate::app::command::DomainIntent::SetTerminalMark { surface_id } =
+                    intent.as_ref()
+                && effect.completion.is_none()
+            {
+                if let Some(terminal) = engine.find_terminal_by_id_mut(*surface_id) {
+                    terminal.set_mark();
+                }
+                return false;
+            }
+            true
+        });
     }
 
-    pub(crate) fn into_vec(self) -> Vec<DispatchedIntent> {
-        self.0
+    pub(crate) fn push(&mut self, command: crate::app::command::DomainIntent) {
+        self.push_effect(EffectBody::Domain(Box::new(command)), Self::agent(), None);
+    }
+
+    fn agent() -> crate::intent::IntentOrigin {
+        crate::intent::IntentOrigin::Agent {
+            source: crate::intent::AgentSource::Ipc,
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    fn file_origin(
+        origin: crate::file::dispatch::FileDispatchOrigin,
+    ) -> crate::intent::IntentOrigin {
+        use crate::file::dispatch::FileDispatchOrigin;
+        match origin {
+            FileDispatchOrigin::User => crate::intent::IntentOrigin::User {
+                source: crate::intent::UserSource::Menu("plugin_popup"),
+            },
+            FileDispatchOrigin::Agent | FileDispatchOrigin::PluginUnverified => Self::agent(),
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn dispatch_file(
+        &mut self,
+        command: crate::app::command::DomainIntent,
+        origin: crate::file::dispatch::FileDispatchOrigin,
+    ) {
+        self.push_effect(
+            EffectBody::Domain(Box::new(command)),
+            Self::file_origin(origin),
+            None,
+        );
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn convert(
+        &mut self,
+        surface_id: u32,
+        target: crate::intent::ConvertTarget,
+        origin: crate::file::dispatch::FileDispatchOrigin,
+        run: u64,
+    ) {
+        self.push_effect(
+            EffectBody::Convert { surface_id, target },
+            Self::file_origin(origin),
+            Some(run),
+        );
+    }
+
+    fn push_effect(
+        &mut self,
+        body: EffectBody,
+        origin: crate::intent::IntentOrigin,
+        completion: Option<u64>,
+    ) {
+        self.0.push(Effect {
+            body,
+            origin,
+            completion,
+            admitted: std::time::Instant::now(),
+        });
+    }
+
+    pub(crate) fn into_intents(self) -> impl Iterator<Item = DispatchedIntent> {
+        self.0.into_iter().map(|e| DispatchedIntent {
+            body: match e.body {
+                EffectBody::Domain(command) => crate::intent::Intent::Domain(*command),
+                #[cfg(feature = "gui")]
+                EffectBody::Convert { surface_id, target } => {
+                    crate::intent::Intent::ConvertSurface { surface_id, target }
+                }
+            },
+            admitted: e.admitted,
+            origin: e.origin,
+            completion: e.completion,
+            trace_id: None,
+        })
     }
 
     #[cfg(test)]
+    pub(crate) fn into_vec(self) -> Vec<DispatchedIntent> {
+        self.into_intents().collect()
+    }
+
+    #[cfg(any(feature = "gui", test))]
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

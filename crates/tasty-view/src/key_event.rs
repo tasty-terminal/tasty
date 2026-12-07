@@ -9,6 +9,8 @@ use crate::edit_key::EditKey;
 pub enum ViewAction<A> {
     /// 아무 일도 하지 않음.
     None,
+    /// Reconfigure the main window before publishing its new terminal geometry.
+    ResizeSurface,
     /// 이 View 를 닫음.
     Close,
     /// 이 View 를 닫고 AppEvent를 발행함.

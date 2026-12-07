@@ -94,8 +94,12 @@ impl RequestContext {
 
     /// 모든 탭에 있는 attach mesh mirror의 로컬 ID. 로컬 플러그인 프로세스는 조회하지 않는다.
     #[cfg(feature = "gui")]
-    pub fn attach_mesh_surfaces_existing(&self, engine: &EngineRead<'_>) -> Vec<u32> {
-        let mut out: Vec<u32> = Vec::new();
+    pub fn collect_attach_mesh_surfaces<T>(
+        &self,
+        engine: &EngineRead<'_>,
+        mut capture: impl FnMut(u32) -> T,
+    ) -> Vec<T> {
+        let mut out: Vec<T> = Vec::new();
         for ws in &engine.workspaces() {
             for pane_id in ws.pane_layout().all_pane_ids() {
                 let Some(pane) = ws.pane_layout().find_pane(pane_id) else {
@@ -109,7 +113,7 @@ impl RequestContext {
                         if let Some(s) = engine.find_surface_by_id(sid)
                             && s.attach_mesh().is_some()
                         {
-                            out.push(sid);
+                            out.push(capture(sid));
                         }
                     }
                 }

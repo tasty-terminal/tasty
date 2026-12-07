@@ -60,53 +60,36 @@ impl JournalApplication {
                 self.resolve_remote_request(ticket, session, missing);
                 continue;
             }
-            if matches!(
-                request.method.as_str(),
-                "terminal.spawn"
-                    | "terminal.respawn"
-                    | "pty.attach_surface"
-                    | "tab.create"
-                    | "split"
-                    | "surface.respawn_terminal"
-                    | "image.open"
-            ) {
-                self.resolve_public_creation(ticket, session);
-                continue;
-            }
-            if matches!(
+            let destination = if matches!(
                 request.method.as_str(),
                 "preset.apply" | "intent.preset-apply"
             ) {
-                self.resolve_preset(
-                    ticket,
-                    session,
-                    services,
-                    Some(state.focused_pane_id(&session.core_state)),
-                );
-                continue;
-            }
-            if request.method == "workspace.create" {
+                local::LocalDestination::Preset(Some(state.focused_pane_id(&session.core_state)))
+            } else if request.method == "workspace.create" {
                 let kind = request
                     .params
                     .get("type")
                     .and_then(|value| value.as_str())
                     .unwrap_or("terminal");
-                match crate::ipc::handler::workspace::resolve_create_cwd(
-                    &request.params,
-                    kind,
-                    &crate::ipc::request_scope::RequestScope::capture(state, &session.core_state),
-                    &session.as_ref(),
-                    &|surface| {
-                        crate::ipc::handler::workspace::named_source_cwd(&session.as_ref(), surface)
-                    },
-                    &serde_json::Value::Null,
-                ) {
-                    Ok(cwd) => self.resolve_workspace_creation(ticket, session, cwd),
-                    Err(response) => self.reject_resolved_request(ticket, response),
-                }
+                local::LocalDestination::Workspace(
+                    crate::ipc::handler::workspace::resolve_create_cwd(
+                        &request.params,
+                        kind,
+                        state.focused_surface_id(&session.core_state),
+                        &session.as_ref(),
+                        &|surface| {
+                            crate::ipc::handler::workspace::named_source_cwd(
+                                &session.as_ref(),
+                                surface,
+                            )
+                        },
+                        &serde_json::Value::Null,
+                    ),
+                )
             } else {
-                self.resolve_ipc_for_engine(ticket, session);
-            }
+                local::LocalDestination::Session
+            };
+            self.resolve_local(ticket, &request.method, session, services, destination);
         }
         self.finish_headless_completions(session, state);
     }

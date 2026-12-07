@@ -5,6 +5,13 @@ use super::*;
 impl crate::app::App {
     pub(crate) fn resolve_journal_requests(&mut self) {
         self.execute_journal_forwards();
+        for resolved in std::mem::take(&mut self.window_resolutions) {
+            self.continue_journal_request(
+                resolved.ticket,
+                &resolved.request,
+                resolved.continuation,
+            );
+        }
         for (ticket, request) in self.journal.requests_needing_resolution() {
             self.resolve_one_journal_request(ticket, &request);
         }
@@ -22,198 +29,51 @@ impl crate::app::App {
         self.reconcile_journal_views();
     }
 
-    fn bind_journal_ipc_engine(&mut self, ticket: u64, id: EngineId) -> bool {
-        match self.engines.get(id) {
-            Some(engine) => self
-                .journal
-                .bind_ipc_command_engine(ticket, id, engine.core),
-            None => self.journal.bind_command_engine(ticket, id),
+    fn resolve_one_journal_request(&mut self, ticket: u64, request: &JsonRpcRequest) {
+        let count = self.main_window_count();
+        let continuation = self.journal.advance_on_sessions(
+            ticket,
+            request,
+            &mut self.engines.sessions,
+            &self.services,
+            self.view.views.keys().copied(),
+            count,
+            self.view.focused_view_id,
+        );
+        if let Some(continuation) = continuation {
+            self.continue_journal_request(ticket, request, continuation);
         }
     }
 
-    fn resolve_engine_journal_request(
+    fn continue_journal_request(
         &mut self,
         ticket: u64,
-        id: EngineId,
         request: &JsonRpcRequest,
+        continuation: session_route::Continuation,
     ) {
-        if !self.bind_journal_ipc_engine(ticket, id) {
-            return;
-        }
-        if self.try_resolve_mirror_request(ticket, id, request) {
-            return;
-        }
-        let missing_anchor = (request.method == "remote.structural").then(|| {
-            self.journal.unresolved_remote_anchor(
-                ticket,
-                self.engines.all_sessions().map(|session| session.as_ref()),
-            )
-        });
-        if let Some(session) = self.engines.session_mut(id) {
-            if let Some(missing_anchor) = missing_anchor {
-                self.journal
-                    .resolve_remote_request(ticket, session, missing_anchor);
-            } else if request.method == "intent.preset-apply" {
-                self.journal
-                    .resolve_preset(ticket, session, &self.services, None);
-            } else {
-                self.journal.resolve_ipc_for_engine(ticket, session);
-            }
-        } else {
-            self.journal.reject_resolved_request(
-                ticket,
-                JsonRpcResponse::invalid_params(
-                    serde_json::Value::Null,
-                    "intent engine no longer exists",
-                ),
-            );
-        }
-    }
-
-    fn resolve_one_journal_request(&mut self, ticket: u64, request: &JsonRpcRequest) {
-        if let Some(id) = self
-            .journal
-            .commands
-            .pending
-            .get(&ticket)
-            .and_then(|pending| pending.reply.engine_scope())
-        {
-            self.resolve_engine_journal_request(ticket, id, request);
-            return;
-        }
-        let named =
-            crate::core::request_target::request_resource_id(&request.method, &request.params);
-        let window = match self.find_request_owner(&request.method, &request.params) {
-            Ok(found) if named.is_some() => found,
-            Ok(found) => found.or(self.view.focused_view_id),
-            Err(error) => {
-                self.journal.reject_resolved_request(
-                    ticket,
-                    JsonRpcResponse::invalid_params(serde_json::Value::Null, error),
-                );
+        let id = match continuation {
+            session_route::Continuation::Mirror(id, op) => {
+                self.resolve_mirror_request(ticket, id, request, op);
                 return;
             }
+            session_route::Continuation::Defaults(id) => id,
         };
-        let fixed_engine = self
-            .journal
-            .commands
-            .pending
-            .get(&ticket)
-            .and_then(|pending| pending.engine_scope);
-        let id = fixed_engine.or_else(|| {
-            window
-                .and_then(|window| self.engines.of_window(window))
-                .or_else(|| {
-                    self.engines()
-                        .parked_with_ids()
-                        .find(|(_, engine)| {
-                            named.is_none_or(|resource| {
-                                crate::core::request_target::engine_has_resource(engine, resource)
-                            })
-                        })
-                        .map(|(id, _)| id)
-                })
+        let focus = self.engines_mut().resolve(id).map(|context| {
+            (
+                (!context.engine.core.workspaces().is_empty())
+                    .then(|| context.state.focused_pane_id(context.engine.core)),
+                context.state.focused_surface_id(context.engine.core),
+            )
         });
-        if let Some(engine) = id
-            && !self.bind_journal_ipc_engine(ticket, engine)
-        {
-            return;
-        }
-        if let Some(engine) = id
-            && self.try_resolve_mirror_request(ticket, engine, request)
-        {
-            return;
-        }
-        let preset_pane = if request.method == "preset.apply" {
-            id.and_then(|engine| self.engines_mut().resolve(engine))
-                .map(|context| context.state.focused_pane_id(&context.engine.read()))
-        } else {
-            None
-        };
-        let creation_cwd = if request.method == "workspace.create" {
-            // `inherit_cwd`의 원본은 다른 창이나 parked engine에 있을 수 있다. 모든 engine에서 미리 찾는다.
-            let named = crate::ipc::handler::workspace::named_inherit_surface(&request.params).map(
-                |surface| {
-                    (
-                        surface,
-                        crate::ipc::handler::workspace::named_source_in(
-                            self.engines().all(),
-                            surface,
-                        ),
-                    )
-                },
-            );
-            let lookup = |surface: u32| {
-                named
-                    .as_ref()
-                    .filter(|(found, _)| *found == surface)
-                    .and_then(|(_, cwd)| cwd.clone())
-            };
-            id.and_then(|engine| self.engines_mut().resolve(engine))
-                .map(|context| {
-                    let kind = request
-                        .params
-                        .get("type")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("terminal");
-                    crate::ipc::handler::workspace::resolve_create_cwd(
-                        &request.params,
-                        kind,
-                        &crate::ipc::request_scope::RequestScope::capture(
-                            context.state,
-                            context.engine.core,
-                            None,
-                        ),
-                        &context.engine.as_ref(),
-                        &lookup,
-                        &serde_json::Value::Null,
-                    )
-                })
-        } else {
-            None
-        };
-        let Some(session) = id.and_then(|id| self.engines.session_mut(id)) else {
-            let response = match named {
-                Some(resource) => JsonRpcResponse::invalid_params(
-                    serde_json::Value::Null,
-                    crate::core::request_target::unowned_target_message(resource, &request.method),
-                ),
-                None => JsonRpcResponse::invalid_params(
-                    serde_json::Value::Null,
-                    "no engine is available for structural request",
-                ),
-            };
-            self.journal.reject_resolved_request(ticket, response);
-            return;
-        };
-        if matches!(
-            request.method.as_str(),
-            "terminal.spawn"
-                | "terminal.respawn"
-                | "pty.attach_surface"
-                | "tab.create"
-                | "split"
-                | "surface.respawn_terminal"
-                | "image.open"
-        ) {
-            self.journal.resolve_public_creation(ticket, session);
-            return;
-        }
-        if request.method == "preset.apply" {
-            self.journal
-                .resolve_preset(ticket, session, &self.services, preset_pane);
-            return;
-        }
-        if let Some(cwd) = creation_cwd {
-            match cwd {
-                Ok(cwd) => self
-                    .journal
-                    .resolve_workspace_creation(ticket, session, cwd),
-                Err(response) => self.journal.reject_resolved_request(ticket, response),
-            }
-        } else {
-            self.journal.resolve_ipc_for_engine(ticket, session);
-        }
+        self.journal.resolve_with_defaults(
+            ticket,
+            request,
+            id,
+            &mut self.engines.sessions,
+            &self.services,
+            self.view.views.keys().copied(),
+            focus,
+        );
     }
 
     fn finish_settings_results(&mut self) {
@@ -265,23 +125,36 @@ impl crate::app::App {
     }
 
     fn finish_structural_host_events(&mut self) {
+        // Most journal wakes publish no host event. Only capture presentation for an engine
+        // whose event needs resolution in this round.
+        let events = std::mem::take(&mut self.journal.commands.completed_host_events);
+        if events.is_empty() {
+            return;
+        }
+        let needed: std::collections::HashSet<_> = events.iter().map(|(id, _)| *id).collect();
         let mut presentations: std::collections::HashMap<_, _> = self
             .engines()
             .window_pairs()
             .filter_map(|(window, main, engine)| {
-                self.engines.of_window(window).map(|id| {
-                    (
-                        id,
-                        crate::model::StructurePresentationSnapshot::capture(
-                            engine.workspaces(),
-                            engine.categories(),
-                            &main.state.navigation,
-                        ),
-                    )
-                })
+                self.engines
+                    .of_window(window)
+                    .filter(|id| needed.contains(id))
+                    .map(|id| {
+                        (
+                            id,
+                            crate::model::StructurePresentationSnapshot::capture(
+                                engine.workspaces(),
+                                engine.categories(),
+                                &main.state.navigation,
+                            ),
+                        )
+                    })
             })
             .collect();
         for (id, state, engine) in self.engines.parked_sessions() {
+            if !needed.contains(&id) {
+                continue;
+            }
             presentations.insert(
                 id,
                 crate::model::StructurePresentationSnapshot::capture(
@@ -292,7 +165,9 @@ impl crate::app::App {
             );
         }
         for (id, navigation, _) in self.engines.preserved_closes() {
-            if let Some(engine) = self.engines.get(id) {
+            if needed.contains(&id)
+                && let Some(engine) = self.engines.get(id)
+            {
                 presentations.insert(
                     id,
                     crate::model::StructurePresentationSnapshot::capture(
@@ -303,7 +178,7 @@ impl crate::app::App {
                 );
             }
         }
-        for (engine, event) in std::mem::take(&mut self.journal.commands.completed_host_events) {
+        for (engine, event) in events {
             if let Some(session) = self.engines.session_mut(engine) {
                 let presentation = presentations
                     .get(&engine)

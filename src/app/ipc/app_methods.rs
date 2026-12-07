@@ -156,28 +156,32 @@ impl App {
                 })
             };
         }
-        let wgpu_report = self.gpu_instance.generate_report().map(|r| {
-            serde_json::json!({
-                "surfaces": reg!(r.surfaces),
-                "hub": {
-                    "devices": reg!(r.hub.devices),
-                    "queues": reg!(r.hub.queues),
-                    "buffers": reg!(r.hub.buffers),
-                    "textures": reg!(r.hub.textures),
-                    "texture_views": reg!(r.hub.texture_views),
-                    "samplers": reg!(r.hub.samplers),
-                    "bind_groups": reg!(r.hub.bind_groups),
-                    "bind_group_layouts": reg!(r.hub.bind_group_layouts),
-                    "pipeline_layouts": reg!(r.hub.pipeline_layouts),
-                    "shader_modules": reg!(r.hub.shader_modules),
-                    "render_pipelines": reg!(r.hub.render_pipelines),
-                    "compute_pipelines": reg!(r.hub.compute_pipelines),
-                    "command_buffers": reg!(r.hub.command_buffers),
-                    "render_bundles": reg!(r.hub.render_bundles),
-                    "query_sets": reg!(r.hub.query_sets),
-                },
-            })
-        });
+        let wgpu_report = self
+            .gpu_instance
+            .get()
+            .and_then(|instance| instance.generate_report())
+            .map(|r| {
+                serde_json::json!({
+                    "surfaces": reg!(r.surfaces),
+                    "hub": {
+                        "devices": reg!(r.hub.devices),
+                        "queues": reg!(r.hub.queues),
+                        "buffers": reg!(r.hub.buffers),
+                        "textures": reg!(r.hub.textures),
+                        "texture_views": reg!(r.hub.texture_views),
+                        "samplers": reg!(r.hub.samplers),
+                        "bind_groups": reg!(r.hub.bind_groups),
+                        "bind_group_layouts": reg!(r.hub.bind_group_layouts),
+                        "pipeline_layouts": reg!(r.hub.pipeline_layouts),
+                        "shader_modules": reg!(r.hub.shader_modules),
+                        "render_pipelines": reg!(r.hub.render_pipelines),
+                        "compute_pipelines": reg!(r.hub.compute_pipelines),
+                        "command_buffers": reg!(r.hub.command_buffers),
+                        "render_bundles": reg!(r.hub.render_bundles),
+                        "query_sets": reg!(r.hub.query_sets),
+                    },
+                })
+            });
         let response = host_ipc::protocol::JsonRpcResponse::success(
             response_id,
             serde_json::json!({
@@ -277,14 +281,12 @@ impl App {
             .engines()
             .window_pairs()
             .map(|(id, main, engine)| {
-                let mut info = host_ipc::handler::system_info_fields(
+                host_ipc::handler::window_info_fields(
+                    id,
+                    focused_id == Some(id),
                     &engine.read(),
                     main.state.active_workspace_index(engine.core),
-                );
-                info["id"] = serde_json::json!(u64::from(id));
-                info["focused"] = serde_json::json!(focused_id == Some(id));
-                info["title"] = serde_json::json!(main.state.active_workspace(engine.core).name);
-                info
+                )
             })
             .collect();
         let response = host_ipc::protocol::JsonRpcResponse::success(
@@ -606,7 +608,7 @@ impl App {
                 match main {
                     Some((_, m, mut engine)) => {
                         let mut scope = crate::ipc::request_scope::RequestScope::capture(
-                            &mut m.state,
+                            &m.state,
                             engine.core,
                             None,
                         );

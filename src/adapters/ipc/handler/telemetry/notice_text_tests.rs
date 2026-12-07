@@ -224,16 +224,11 @@ fn the_anomaly_notification_intent_carries_the_translated_text() {
     let _home = crate::test_support::TastyHomeGuard::new();
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
-    let mut out = crate::ipc::window_port::IntentOutbox::default();
     let anomaly = burst();
     {
-        let mut scope = crate::ipc::request_scope::RequestScope::capture(
-            &mut state,
-            &engine,
-            #[cfg(feature = "gui")]
-            None,
-        );
-        fire_anomaly_notification(&mut scope, &mut out, &mut engine, &anomaly);
+        let mut scope = crate::ipc::request_scope::GateScope::capture(&state, &engine);
+        fire_anomaly_notification(&mut scope, &mut engine, &anomaly);
+        scope.finish().apply(&mut state, engine.core);
     }
     let expected = anomaly_notice_text(
         &anomaly,
@@ -243,8 +238,8 @@ fn the_anomaly_notification_intent_carries_the_translated_text() {
             rss_samples: crate::i18n::t("telemetry_notice.anomaly_rss_samples"),
         },
     );
-    let notices: Vec<_> = out
-        .into_vec()
+    let notices: Vec<_> = state
+        .pending_intents
         .into_iter()
         .filter_map(|intent| match intent.body {
             Intent::Domain(DomainIntent::PushNotification {

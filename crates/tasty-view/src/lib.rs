@@ -8,3 +8,16 @@ pub mod selection;
 pub mod state;
 mod sync_hold;
 pub mod vi_copy;
+
+#[cfg(feature = "gpu")]
+pub mod composition;
+pub mod main_input;
+pub mod main_view;
+pub mod search;
+pub mod surface_key;
+pub mod terminal_key;
+#[cfg(feature = "gpu")]
+pub mod terminal_pass;
+pub mod window;
+#[cfg(feature = "gpu")]
+pub mod window_pass;

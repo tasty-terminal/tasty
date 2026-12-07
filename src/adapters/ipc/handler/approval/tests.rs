@@ -161,7 +161,7 @@ fn requested_workspace(
     }
     params["title"] = json!("t");
     let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        &mut state,
+        &state,
         engine.core,
         #[cfg(feature = "gui")]
         None,

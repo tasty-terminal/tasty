@@ -114,8 +114,16 @@ fn a_reversed_screen_drops_the_selection_ink_only_when_the_setting_allows_it() {
     let mut terminal = Terminal::new_detached(20, 3);
     terminal.feed_bytes(b"\x1b[?5hx");
     terminal.with_content(|view| {
-        let paint =
-            |enabled| screen_paint(&view, enabled, None, Some(sel_ink()), bed(), cell_ink());
+        let paint = |enabled| {
+            screen_paint(
+                view.cut().epoch,
+                enabled && view.screen_reverse(),
+                None,
+                Some(sel_ink()),
+                bed(),
+                cell_ink(),
+            )
+        };
         assert_eq!(paint(true).selection_ink, None);
         assert_eq!(paint(false).selection_ink, Some(sel_ink()));
     });

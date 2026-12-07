@@ -82,7 +82,7 @@ fn rejects_a_missing_surface_a_non_html_surface_and_no_target() {
     );
     assert!(queue.is_empty());
 
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(&mut state, &engine, None);
+    let mut scope = crate::ipc::request_scope::RequestScope::capture(&state, &engine, None);
     let resp = handle_html_history(
         &mut scope,
         &engine.as_ref(),

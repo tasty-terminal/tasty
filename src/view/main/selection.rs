@@ -20,7 +20,7 @@ impl MainView {
     ) {
         if let Some((point, surface_id)) = self.mouse_to_grid(&engine.as_ref(), x, y, terminal_rect)
         {
-            self.selection.extend(surface_id, point);
+            self.presentation.selection.extend(surface_id, point);
             self.mark_dirty();
         }
     }
@@ -36,7 +36,7 @@ impl MainView {
         if let Some((point, surface_id, word_bounds, cols)) =
             self.mouse_selection_context(&engine.as_ref(), x, y, terminal_rect)
         {
-            self.selection.start(
+            self.presentation.selection.start(
                 surface_id,
                 point,
                 word_bounds,
@@ -47,7 +47,7 @@ impl MainView {
         } else {
             // Clicked outside terminal — clear selection
 
-            self.selection.mouse = None;
+            self.presentation.selection.mouse = None;
         }
     }
 
@@ -83,7 +83,7 @@ impl MainView {
 
         // Commit any in-progress IME composition before moving cursor.
         // preedit text 도 Intent 큐로 — Intent FIFO 라 arrow 보다 먼저 처리.
-        if self.ime_preedit.is_some() {
+        if self.presentation.ime_preedit.is_some() {
             super::ime::flush_preedit(self, engine);
         }
 
@@ -228,7 +228,7 @@ impl MainView {
     /// [`Self::copy_selection_to_clipboard`]와 같고 토스트에 `hint` 키캡을 붙인다.
     /// 우클릭 메뉴처럼 키보드가 아닌 경로에서 부른다.
     pub fn copy_selection_with_hint(&mut self, engine: &EngineRead<'_>, hint: Vec<String>) -> bool {
-        let selection = self.selection.mouse.clone();
+        let selection = self.presentation.selection.mouse.clone();
         copy_selection(engine, selection.as_ref(), false, |text, sid| {
             self.copy_text(
                 text,
@@ -242,7 +242,7 @@ impl MainView {
 
     /// Copy with hard newlines replaced by spaces, retaining the selection.
     pub fn copy_selection_no_newline(&mut self, engine: &EngineRead<'_>) -> bool {
-        let selection = self.selection.mouse.clone();
+        let selection = self.presentation.selection.mouse.clone();
         copy_selection(engine, selection.as_ref(), true, |text, sid| {
             self.copy_text(
                 text,

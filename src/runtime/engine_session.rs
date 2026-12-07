@@ -27,6 +27,9 @@ impl EngineId {
 /// observer/hook/task를 Terminal보다 먼저 정리한다. TaskScope drop은 task 취소가 아니다.
 pub(crate) struct EngineSession {
     pub(crate) id: EngineId,
+    /// Advances whenever this session is published into a native window, including reuse of the same window ID.
+    #[cfg(feature = "gui")]
+    pub(crate) window_generation: u64,
     pub(crate) core_state: CoreState,
     pub(crate) persistence: EnginePersistence,
     pub(crate) remote: crate::remote::state::RemoteState,

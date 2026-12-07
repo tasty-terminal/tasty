@@ -116,7 +116,10 @@ fn restore_notice_controls_with_keys_leave_no_surface_with_key_focus() {
         Some(AttentionKind::Completion)
     );
     let occupancy = crate::core::attach::OccupancyRegistry::new();
-    let paint = TerminalFocusPaint::of(state.frame_key_focus(), sid, &occupancy, || false);
+    let paint = TerminalFocusPaint::of(
+        crate::state::surface_focus::bed_focused(state.frame_key_focus(), sid, &occupancy),
+        || false,
+    );
     assert!(!paint.bed_focused);
     assert!(!paint.show_cursor);
     assert!(!super::told_focused(state.frame_key_focus(), sid));
@@ -498,7 +501,10 @@ fn the_terminal_under_a_focused_search_bar_paints_unfocused() {
     open_search_bar(&mut state, &mut session, sid);
     state.refresh_frame_key_focus(&session.borrow_mut().read());
     let occupancy = crate::core::attach::OccupancyRegistry::new();
-    let paint = TerminalFocusPaint::of(state.frame_key_focus(), sid, &occupancy, || false);
+    let paint = TerminalFocusPaint::of(
+        crate::state::surface_focus::bed_focused(state.frame_key_focus(), sid, &occupancy),
+        || false,
+    );
     assert!(!paint.bed_focused);
     assert!(!paint.show_cursor);
     let theme = tasty_themes::mocha_fallback();
@@ -514,9 +520,15 @@ fn the_terminal_under_a_focused_search_bar_paints_unfocused() {
 
     state.popups.close(SEARCH_BAR_POPUP_ID);
     state.refresh_frame_key_focus(&session.borrow_mut().read());
-    let back = TerminalFocusPaint::of(state.frame_key_focus(), sid, &occupancy, || false);
+    let back = TerminalFocusPaint::of(
+        crate::state::surface_focus::bed_focused(state.frame_key_focus(), sid, &occupancy),
+        || false,
+    );
     assert!(back.bed_focused && back.show_cursor, "key focus came back");
-    let suppressed = TerminalFocusPaint::of(state.frame_key_focus(), sid, &occupancy, || true);
+    let suppressed = TerminalFocusPaint::of(
+        crate::state::surface_focus::bed_focused(state.frame_key_focus(), sid, &occupancy),
+        || true,
+    );
     assert!(
         suppressed.cursor_suppressed && !suppressed.show_cursor,
         "output suppression stays"

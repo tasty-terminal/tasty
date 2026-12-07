@@ -3,6 +3,10 @@
 
 mod common;
 
+#[cfg(all(unix, feature = "gui", debug_assertions))]
+#[path = "e2e_tests/engine_during_present.rs"]
+mod engine_during_present;
+
 #[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
 #[path = "e2e_tests/linux_webview_ime.rs"]
 mod linux_webview_ime;
@@ -3864,7 +3868,7 @@ fn untouched_home_files(home: &std::path::Path) -> HomeFiles {
 }
 
 /// 실행 중인 호스트의 로그 파일(debug는 debug-dev.log, release는 debug.log).
-#[cfg(not(feature = "gui"))]
+#[cfg(any(not(feature = "gui"), all(unix, debug_assertions)))]
 fn host_log(home: &std::path::Path) -> std::path::PathBuf {
     let dev = home.join("debug-dev.log");
     if dev.exists() {

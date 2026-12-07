@@ -172,13 +172,13 @@ pub(crate) fn handle_event(
                 w.ime_request_target = None;
             }
             if matches!(event, Ime::Disabled) {
-                w.ime_active = false;
+                w.presentation.ime_active = false;
             }
             w.mark_dirty();
             return;
         }
         ImeRoute::Dropped => {
-            w.ime_preedit = None;
+            w.presentation.ime_preedit = None;
             w.mark_dirty();
             return;
         }
@@ -191,10 +191,10 @@ pub(crate) fn handle_event(
         InputDestination::Overlay => {
             match event {
                 Ime::Enabled => {
-                    w.ime_active = true;
+                    w.presentation.ime_active = true;
                 }
                 Ime::Disabled => {
-                    w.ime_active = false;
+                    w.presentation.ime_active = false;
                 }
                 Ime::Preedit(..) | Ime::Commit(..) => {}
             }
@@ -215,7 +215,7 @@ pub(crate) fn handle_event(
     }
 
     match event {
-        Ime::Enabled => w.ime_active = true,
+        Ime::Enabled => w.presentation.ime_active = true,
         Ime::Disabled => on_disabled(w, engine),
         Ime::Preedit(text, cursor) => on_preedit(w, engine, text, cursor),
         Ime::Commit(text) => on_commit(w, engine, text),
@@ -226,11 +226,11 @@ pub(crate) fn handle_event(
 fn forward_ime_to_egui_mesh(w: &mut MainView, surface_id: u32, event: Ime) {
     let wire = match event {
         Ime::Enabled => {
-            w.ime_active = true;
+            w.presentation.ime_active = true;
             ImeWire::Enabled
         }
         Ime::Disabled => {
-            w.ime_active = false;
+            w.presentation.ime_active = false;
             ImeWire::Disabled
         }
         Ime::Preedit(text, _cursor) => ImeWire::Preedit { text },
@@ -244,11 +244,11 @@ fn forward_ime_to_egui_mesh(w: &mut MainView, surface_id: u32, event: Ime) {
 fn forward_ime_to_attach_mesh(w: &mut MainView, surface_id: u32, event: Ime) {
     let wire = match event {
         Ime::Enabled => {
-            w.ime_active = true;
+            w.presentation.ime_active = true;
             ImeWire::Enabled
         }
         Ime::Disabled => {
-            w.ime_active = false;
+            w.presentation.ime_active = false;
             ImeWire::Disabled
         }
         Ime::Preedit(text, _cursor) => ImeWire::Preedit { text },
@@ -262,7 +262,7 @@ fn forward_ime_to_attach_mesh(w: &mut MainView, surface_id: u32, event: Ime) {
 /// 포착해 preedit anchor를 재계산한다.
 pub(super) fn recalc_anchor(w: &mut MainView, engine: &EngineRead<'_>) {
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
-    let Some(preedit) = &w.ime_preedit else {
+    let Some(preedit) = &w.presentation.ime_preedit else {
         return;
     };
     let surface_id = preedit.surface_id;
@@ -275,30 +275,19 @@ pub(super) fn recalc_anchor(w: &mut MainView, engine: &EngineRead<'_>) {
         (col, row, view.cut())
     });
     if invalidate_stale_composition(
-        &mut w.ime_preedit,
-        &mut w.ime_cursor_advance,
-        &mut w.ime_advance_base,
+        &mut w.presentation.ime_preedit,
+        &mut w.presentation.ime_cursor_advance,
+        &mut w.presentation.ime_advance_base,
         cut.epoch,
     ) {
         w.mark_dirty();
         return;
     }
-    if w.ime_cursor_advance == 0 {
+    if w.presentation.ime_cursor_advance == 0 {
         return;
     }
-    let cols = cut.cols;
-    let (base_col, base_row) = w.ime_advance_base;
-    let raw_advance = compute_raw_advance(col, row, base_col, base_row, cols);
-
-    if raw_advance >= w.ime_cursor_advance {
-        w.ime_cursor_advance = 0;
-    } else {
-        w.ime_cursor_advance -= raw_advance;
-    }
-    w.ime_advance_base = (col, row);
-
-    let (anchor_col, anchor_row) = advanced_anchor(col, row, cols, w.ime_cursor_advance);
-    if let Some(p) = &mut w.ime_preedit {
+    let (anchor_col, anchor_row) = w.presentation.echo_anchor(col, row, cut.cols);
+    if let Some(p) = &mut w.presentation.ime_preedit {
         p.anchor = tasty_selection::SelectionPoint {
             epoch: cut.epoch,
             col: anchor_col,
@@ -310,11 +299,11 @@ pub(super) fn recalc_anchor(w: &mut MainView, engine: &EngineRead<'_>) {
 /// 현재 preedit이 있으면 확정해서 PTY로 보낸다 (단축키 소비 전 호출).
 pub(super) fn flush_preedit(w: &mut MainView, engine: &EngineRead<'_>) {
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
-    let preedit = match w.ime_preedit.take() {
+    let preedit = match w.presentation.ime_preedit.take() {
         Some(p) if !p.text.is_empty() => p,
         _ => {
-            w.ime_cursor_advance = 0;
-            w.ime_advance_base = (0, 0);
+            w.presentation.ime_cursor_advance = 0;
+            w.presentation.ime_advance_base = (0, 0);
             return;
         }
     };
@@ -329,8 +318,8 @@ pub(super) fn flush_preedit(w: &mut MainView, engine: &EngineRead<'_>) {
             w.record_typing_intent(engine, preedit.surface_id);
         }
     }
-    w.ime_cursor_advance = 0;
-    w.ime_advance_base = (0, 0);
+    w.presentation.ime_cursor_advance = 0;
+    w.presentation.ime_advance_base = (0, 0);
     w.mark_dirty();
 }
 
@@ -341,12 +330,12 @@ pub(super) fn clear_preedit(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
 ) {
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
-    w.ime_preedit = None;
+    w.presentation.ime_preedit = None;
     if let Some(target) = &mut w.ime_request_target {
         target.preedit_ended = true;
     }
-    w.ime_cursor_advance = 0;
-    w.ime_advance_base = (0, 0);
+    w.presentation.ime_cursor_advance = 0;
+    w.presentation.ime_advance_base = (0, 0);
     w.mark_dirty();
 }
 
@@ -355,9 +344,9 @@ pub(super) fn clear_preedit(
 #[cfg(target_os = "macos")]
 fn clear_all(w: &mut MainView, engine: &crate::runtime::engine_read::EngineRead<'_>) {
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
-    w.ime_preedit = None;
-    w.ime_cursor_advance = 0;
-    w.ime_advance_base = (0, 0);
+    w.presentation.ime_preedit = None;
+    w.presentation.ime_cursor_advance = 0;
+    w.presentation.ime_advance_base = (0, 0);
 }
 
 // 강제 조합 상태 설정은 debug 전용이며 전체 세션 모델로 처리한다.
@@ -374,7 +363,7 @@ pub(crate) fn ipc_set_preedit(
         return None;
     }
     handle_event(w, engine, Ime::Preedit(text, cursor), false);
-    let preedit = w.ime_preedit.as_ref()?;
+    let preedit = w.presentation.ime_preedit.as_ref()?;
     let terminal = engine.find_terminal_by_id(preedit.surface_id)?;
     Some((
         preedit.anchor.col,
@@ -399,11 +388,11 @@ fn on_composition_end(w: &mut MainView, engine: &crate::runtime::engine_read::En
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
     #[cfg(windows)]
     {
-        w.ime_preedit = None;
+        w.presentation.ime_preedit = None;
     }
     #[cfg(target_os = "linux")]
     {
-        w.ime_preedit = None;
+        w.presentation.ime_preedit = None;
     }
     #[cfg(target_os = "macos")]
     {
@@ -413,7 +402,7 @@ fn on_composition_end(w: &mut MainView, engine: &crate::runtime::engine_read::En
 
 fn on_disabled(w: &mut MainView, engine: &crate::runtime::engine_read::EngineRead<'_>) {
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
-    w.ime_active = false;
+    w.presentation.ime_active = false;
     on_composition_end(w, engine);
 }
 
@@ -433,30 +422,22 @@ fn on_preedit(
     let surface_id = w.state.focused_surface_id(engine);
     let anchor = reconcile_and_compute_anchor(w, engine);
 
-    w.ime_preedit = match (surface_id, anchor) {
-        (Some(sid), Some(anchor)) => Some(ImePreeditState {
-            text,
-            cursor,
-            anchor,
-            surface_id: sid,
-        }),
-        _ => None,
-    };
+    w.presentation
+        .update_preedit(surface_id.zip(anchor), text, cursor);
     w.update_ime_cursor_area(&engine.as_ref());
     w.mark_dirty();
 }
 
 fn on_commit(w: &mut MainView, engine: &EngineRead<'_>, text: String) {
     let _ = engine; // engine alias: 일부 분기/cfg 에서 미사용 — reborrow 로 unused 경고 억제(값 drop, Result 아님).
-    if w.ime_cursor_advance == 0
-        && let Some(terminal) = w.state.focused_terminal(&engine.as_ref())
-    {
-        w.ime_advance_base = terminal.with_content(|view| reference_cursor(&view));
-    }
-    for ch in text.chars() {
-        w.ime_cursor_advance += tasty_cell_width::unicode_width(ch);
-    }
-    w.ime_preedit = None;
+    let cursor = if w.presentation.ime_cursor_advance == 0 {
+        w.state
+            .focused_terminal(&engine.as_ref())
+            .map(|t| t.with_content(|view| reference_cursor(&view)))
+    } else {
+        None
+    };
+    w.presentation.commit_text(&text, cursor);
 
     let sid = w.state.focused_surface_id(engine);
     dispatch_send_text(w, &engine.as_ref(), sid, &text);
@@ -464,29 +445,6 @@ fn on_commit(w: &mut MainView, engine: &EngineRead<'_>, text: String) {
         w.record_typing_intent(engine, sid);
     }
     w.mark_dirty();
-}
-
-fn compute_raw_advance(
-    col: usize,
-    row: usize,
-    base_col: usize,
-    base_row: usize,
-    cols: usize,
-) -> usize {
-    if row > base_row {
-        (row - base_row) * cols + col.saturating_sub(base_col)
-    } else {
-        col.saturating_sub(base_col)
-    }
-}
-
-fn advanced_anchor(col: usize, row: usize, cols: usize, advance: usize) -> (usize, usize) {
-    let adjusted_col = col + advance;
-    if cols > 0 && adjusted_col >= cols {
-        (adjusted_col % cols, row + adjusted_col / cols)
-    } else {
-        (adjusted_col, row)
-    }
 }
 
 fn reconcile_and_compute_anchor(
@@ -499,20 +457,7 @@ fn reconcile_and_compute_anchor(
         let (col, row) = reference_cursor(&view);
         (col, row, view.cut())
     });
-    let cols = cut.cols;
-
-    if w.ime_cursor_advance > 0 {
-        let (base_col, base_row) = w.ime_advance_base;
-        let raw_advance = compute_raw_advance(ref_col, ref_row, base_col, base_row, cols);
-        if raw_advance >= w.ime_cursor_advance {
-            w.ime_cursor_advance = 0;
-        } else {
-            w.ime_cursor_advance -= raw_advance;
-        }
-        w.ime_advance_base = (ref_col, ref_row);
-    }
-
-    let (col, row) = advanced_anchor(ref_col, ref_row, cols, w.ime_cursor_advance);
+    let (col, row) = w.presentation.echo_anchor(ref_col, ref_row, cut.cols);
     Some(tasty_selection::SelectionPoint {
         epoch: cut.epoch,
         col,

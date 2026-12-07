@@ -552,30 +552,58 @@ fn watch_loop() {
 // Debug-only: 결함 주입 (워치독 자체를 검증하기 위한 인위적 블로킹)
 // =============================================================================
 
-#[cfg(debug_assertions)]
-static DEBUG_STALL_MS: AtomicU64 = AtomicU64::new(0);
-
-/// debug에서 다음 present 직전에 한 번 블로킹하도록 예약한다.
-/// 실제 GPU 드라이버 결함 대신 워치독의 감지·보고 경로를 시험한다.
-#[cfg(debug_assertions)]
-pub fn arm_debug_stall(ms: u64) {
-    DEBUG_STALL_MS.store(ms, Ordering::Relaxed);
+/// Native boundary at which a debug build can inject a single delay.
+#[derive(Clone, Copy)]
+pub enum StallSite {
+    Readback,
+    Configure,
+    Acquire,
+    Present,
+    WindowWait,
 }
 
-/// 예약된 결함 주입이 있으면 소비해 그 시간만큼 블로킹한다. release 는 no-op.
 #[cfg(debug_assertions)]
-pub fn take_debug_stall() {
-    let ms = DEBUG_STALL_MS.swap(0, Ordering::Relaxed);
-    if ms > 0 {
-        tracing::warn!(target: "tasty::stall", ms, "debug stall injected before present");
-        std::thread::sleep(Duration::from_millis(ms));
+impl StallSite {
+    fn delay(self) -> &'static AtomicU64 {
+        static READBACK: AtomicU64 = AtomicU64::new(0);
+        static CONFIGURE: AtomicU64 = AtomicU64::new(0);
+        static ACQUIRE: AtomicU64 = AtomicU64::new(0);
+        static PRESENT: AtomicU64 = AtomicU64::new(0);
+        static WAIT: AtomicU64 = AtomicU64::new(0);
+        match self {
+            Self::Readback => &READBACK,
+            Self::Configure => &CONFIGURE,
+            Self::Acquire => &ACQUIRE,
+            Self::Present => &PRESENT,
+            Self::WindowWait => &WAIT,
+        }
+    }
+
+    pub fn arm(self, ms: u64) {
+        self.delay().store(ms, Ordering::Relaxed);
+    }
+
+    pub fn take(self) {
+        let ms = self.delay().swap(0, Ordering::Relaxed);
+        if ms > 0 {
+            let site = match self {
+                Self::Readback => "readback",
+                Self::Configure => "configure",
+                Self::Acquire => "acquire",
+                Self::Present => "present",
+                Self::WindowWait => "window wait",
+            };
+            tracing::warn!(target: "tasty::stall", ms, "debug stall injected before {site}");
+            std::thread::sleep(Duration::from_millis(ms));
+        }
     }
 }
 
-/// release 빌드에는 결함 주입이 없다.
 #[cfg(not(debug_assertions))]
-#[inline(always)]
-pub fn take_debug_stall() {}
+impl StallSite {
+    #[inline(always)]
+    pub fn take(self) {}
+}
 
 #[cfg(test)]
 mod tests {

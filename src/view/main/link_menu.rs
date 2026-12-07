@@ -122,7 +122,7 @@ impl MainView {
         if crate::selection::extract_selected_text(terminal, &sel) != link.text {
             return;
         }
-        self.selection.mouse = Some(sel);
+        self.presentation.selection.mouse = Some(sel);
         self.mark_dirty();
     }
 

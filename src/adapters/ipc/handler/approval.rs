@@ -201,7 +201,7 @@ pub(crate) fn publish_capability_elevation_at(
 /// 창을 가진 경계용 — [`publish_capability_elevation_at`] 에 팝업 enqueue 를 더한다.
 pub(crate) fn publish_capability_elevation(
     core: &mut crate::app::services::AppServices,
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     agent_id: &str,
     method: &str,
@@ -215,11 +215,7 @@ pub(crate) fn publish_capability_elevation(
         publish_capability_elevation_at(core, workspace_id, agent_id, method, permission, reason)?;
     // 요청자 문맥에 대상이 없어 활성 workspace에 놓일 뿐이다.
     #[cfg(feature = "gui")]
-    window.enqueue_approval_popup(
-        engine,
-        &record,
-        crate::app::command::NotificationBelonging::Placed,
-    );
+    window.enqueue_approval_popup(&record, crate::app::command::NotificationBelonging::Placed);
     Some(record)
 }
 

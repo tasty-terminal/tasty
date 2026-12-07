@@ -1,7 +1,7 @@
 //! 일정 프레임마다 렌더 구간별 시간·인스턴스 수·바뀐 양·draw call·atlas 사용량을 기록한다.
 //! TASTY_LOG=tasty::gfx::perf=info로 켜며 기본 필터에서는 출력하지 않는다.
 //! 구간·잠금 시간은 [`enabled`](info)로, 바뀐 칸 집계는 [`changes_enabled`](trace)로 켠다.
-//! 칸 서명은 화면 잠금 안에서 계산되므로 info만 켜면 구간·잠금 시간을 서명 비용 없이 잰다.
+//! 칸 서명은 터미널 잠금을 푼 뒤 표시할 행에서 계산한다.
 
 use crate::perf_stats::{Percentiles, SampleWindow};
 use tasty_cell_renderer::FrameChanges;
@@ -20,7 +20,7 @@ pub(crate) fn enabled() -> bool {
 }
 
 /// 바뀐 칸 집계(직전 프레임과의 칸 서명 비교)를 하는가. `tasty::gfx::perf=trace`일 때만 참이다.
-/// 서명을 화면 잠금 안에서 계산하므로 켜진 동안의 구간·잠금 시간에는 서명 비용이 들어 있다.
+/// 켜면 터미널 인스턴스 생성 시간에 표시할 행의 서명 비용이 포함된다.
 pub(crate) fn changes_enabled() -> bool {
     tracing::enabled!(target: "tasty::gfx::perf", tracing::Level::TRACE)
 }

@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자(GUI 직접) · AI Agent(IPC/CLI 로 내부 surface/tab/workspace 조작) · 원격 접속 사용자(내부 surface/workspace 점유)
 - **설계**: 없음
-- **코드**: `src/view/main.rs`, `src/view/main/`, `src/app/window_lifecycle.rs`
+- **코드**: `crates/tasty-view/src/`, `src/view/main.rs`, `src/app/window_lifecycle.rs`
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -15,6 +15,37 @@ tasty 의 주 윈도우. 워크스페이스를 호스팅하고 사이드바·탭
 ### 무엇을 호스팅하나
 
 `MainView` 는 UI 상태(`MainViewState`)를 보유하고, 창에 연결된 도메인 트리(`CoreState` — Workspace › Pane › Tab › Surface)를 표시한다. `CoreState` 는 App 이 소유하며 창 ID 로 찾아 MainView 에 넘긴다. 한 MainView 가 **여러 Workspace** 를 갖고 사이드바에서 전환한다 (계층·두 레벨 레이아웃은 [hierarchy](../../concepts/hierarchy.md)).
+
+### 모듈 경계와 실행 스레드
+
+```mermaid
+flowchart LR
+    subgraph native["네이티브 창 스레드"]
+        Win["winit 창과 OS 입력"]
+        Input["tasty-view<br/>네이티브 입력 순서와 수신자 지정<br/>키 인코딩·선택·vi·IME"]
+        Panels["앱의 egui 패널과 플러그인·WebView 어댑터"]
+        Paint["tasty-view MainView::paint<br/>일반·전체화면 합성, 터미널·egui GPU 패스"]
+        Cells["tasty-cell-renderer<br/>셀 인스턴스와 글리프 atlas"]
+        Win --> Input --> Panels
+        Paint --> Cells
+    end
+    subgraph session["같은 프로세스의 세션"]
+        Gate["IPC 인증과 요청 기한"]
+        Journal["구조 journal과 멱등 응답"]
+        Roots["SessionRoots<br/>원래 EngineSession과 PTY"]
+        Gate --> Journal --> Roots
+        Gate --> Roots
+    end
+    TCP["기존·신규 TCP 연결"] --> Gate
+    Panels -->|"사용자 명령"| Journal
+    Roots -->|"프레임 준비 중 읽기"| Panels
+    Panels -->|"보이는 셀과 선택 좌표"| Paint
+    Gate -.->|"창 작업과 원래 응답 채널"| Win
+```
+
+`MainViewState`는 창별 탐색·팝업·편집 상태를 가진다. 앱은 프레임을 준비할 때 해당 세션을 읽고 가시 행을 캡처한다. GPU 패스는 이 행을 소유하고 선택·IME·검색 값은 호출 중에만 빌린다. 창과 GPU 사이에는 함수 호출을 사용한다.
+
+창이 OS 이벤트를 기다리거나 GPU 장치 생성·표면 구성·획득·제출에 들어가면 `tasty-session-owner`가 같은 세션과 저널, TCP 수신기를 맡는다. 처리한 구조 변경은 원래 저널에 확정한다. 창 전용 캡처는 원래 요청 채널로 복귀하며, 그동안 다른 연결에서 탭과 PTY를 조작할 수 있다. 부팅 때도 같은 소유자가 최초 세션의 저장·복원을 진행해 창에서 로딩 진행 상황을 표시할 수 있다.
 
 ### 멀티 윈도우
 

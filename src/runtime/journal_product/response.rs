@@ -11,6 +11,40 @@ pub(crate) struct CompletionView {
     pub selected_surfaces: std::collections::BTreeMap<u32, u32>,
 }
 
+impl CompletionView {
+    pub(crate) fn capture(
+        core: &crate::core::CoreState,
+        presentation: &dyn crate::model::StructurePresentation,
+    ) -> Self {
+        let mut focused_panes = std::collections::BTreeMap::new();
+        let mut selected_tabs = std::collections::BTreeMap::new();
+        let mut selected_surfaces = std::collections::BTreeMap::new();
+        for workspace in &core.workspaces() {
+            if let Some(pane) = presentation.pane_id(workspace) {
+                focused_panes.insert(workspace.id, pane);
+            }
+            for pane in workspace.pane_layout().all_pane_ids() {
+                if let Some(pane) = workspace.pane_layout().find_pane(pane) {
+                    if let Some(tab) = pane.tabs.get(presentation.tab_index(pane)) {
+                        selected_tabs.insert(pane.id, tab.id);
+                    }
+                    for tab in &pane.tabs {
+                        if let Some(surface) = presentation.surface_id(tab) {
+                            selected_surfaces.insert(tab.id, surface);
+                        }
+                    }
+                }
+            }
+        }
+        Self {
+            focused_panes,
+            mirror_count: core.mirror_workspaces().len(),
+            selected_tabs,
+            selected_surfaces,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) enum ResponsePlan {
     Moved {

@@ -57,22 +57,13 @@ pub(crate) fn run(core: &mut AppServices, state: &mut RequestContext, engine: &m
     if pending.is_empty() {
         return;
     }
-    let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        state,
-        engine.core,
-        #[cfg(feature = "gui")]
-        None,
-    );
-    let mut out = crate::ipc::window_port::IntentOutbox::default();
+    let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine.core);
     for follow_up in pending {
-        telemetry::fire_triggered_caps(core, &mut scope, &mut out, engine, &follow_up.triggered);
+        telemetry::fire_triggered_caps(core, &mut scope, engine, &follow_up.triggered);
         if let Some(rss) = follow_up.rss {
-            telemetry::record_rss_sample(
-                core, &mut scope, &mut out, engine, &rss.agent, rss.bytes, rss.ts,
-            );
+            telemetry::record_rss_sample(core, &mut scope, engine, &rss.agent, rss.bytes, rss.ts);
         }
     }
-    crate::ipc::window_port::IpcWindow::enqueue_intents(&mut scope, out);
     let outputs = scope.finish();
     outputs.apply(state, engine.core);
 }

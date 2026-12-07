@@ -480,11 +480,11 @@ impl AppServices {
         &self,
         id: Value,
         change: crate::app::settings_change::SettingsChange,
-        push: impl FnOnce(crate::intent::DispatchedIntent),
+        push: impl FnOnce(crate::app::command::DomainIntent),
         ok: impl FnOnce(Value, bool, &tasty_settings::Settings) -> JsonRpcResponse + Send + 'static,
     ) -> JsonRpcResponse {
         let (done, wait) = crate::app::settings_change::pair(self.reply_wake());
-        push(crate::app::command::DomainIntent::ChangeSettings { change, done }.from_agent_ipc());
+        push(crate::app::command::DomainIntent::ChangeSettings { change, done });
         let reply_id = id.clone();
         self.reply_with_settings(id, wait, move |outcome| {
             settings_outcome_response(reply_id, outcome, ok)

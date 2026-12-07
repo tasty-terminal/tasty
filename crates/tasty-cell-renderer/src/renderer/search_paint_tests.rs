@@ -220,11 +220,25 @@ fn a_reversed_screen_keeps_the_cell_ink_only_when_the_setting_allows_it() {
             (true, default_fg(), None),
             (false, default_bg(), Some(ink())),
         ] {
-            let paint = screen_paint(&view, enabled, Some(&sh), None, default_bg(), default_fg());
+            let paint = screen_paint(
+                view.cut().epoch,
+                enabled && view.screen_reverse(),
+                Some(&sh),
+                None,
+                default_bg(),
+                default_fg(),
+            );
             assert_eq!(paint.default_bg, want_bg);
             assert_eq!(paint.search.expect("same epoch").inactive_ink, want_ink);
         }
-        let reversed = screen_paint(&view, true, Some(&sh), None, default_bg(), default_fg());
+        let reversed = screen_paint(
+            view.cut().epoch,
+            view.screen_reverse(),
+            Some(&sh),
+            None,
+            default_bg(),
+            default_fg(),
+        );
         let fg = paint_cell(
             MATCH_COL,
             0,

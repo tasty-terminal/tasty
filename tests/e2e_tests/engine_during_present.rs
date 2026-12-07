@@ -1,0 +1,551 @@
+use super::{Duration, TastyInstance, json};
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::time::Instant;
+
+fn connect(port: u16) -> BufReader<TcpStream> {
+    let socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    BufReader::new(socket)
+}
+
+fn envelope(socket: &mut BufReader<TcpStream>, request: &Value) -> Value {
+    writeln!(socket.get_mut(), "{request}").unwrap();
+    let mut line = String::new();
+    socket.read_line(&mut line).unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(answer["id"], request["id"]);
+    answer
+}
+
+fn exchange(socket: &mut BufReader<TcpStream>, request: &Value) -> Value {
+    let answer = envelope(socket, request);
+    answer
+        .get("result")
+        .unwrap_or_else(|| panic!("{answer}"))
+        .clone()
+}
+
+fn list_existing(socket: &mut BufReader<TcpStream>, pane: u64, id: u32) -> Vec<Value> {
+    let request = json!({"jsonrpc":"2.0","id":id,"method":"tab.list","params":{"pane_id":pane}});
+    exchange(socket, &request)["tabs"]
+        .as_array()
+        .expect("tab.list result")
+        .clone()
+}
+
+#[test]
+fn same_gui_engine_completes_requests_before_present_resumes() {
+    exercise_native_stall("present", "debug stall injected before present");
+}
+
+#[test]
+fn same_gui_engine_completes_requests_before_window_wait_resumes() {
+    exercise_native_stall("window_wait", "debug stall injected before window wait");
+}
+
+#[test]
+fn same_gui_engine_completes_requests_before_acquire_resumes() {
+    exercise_native_stall("acquire", "debug stall injected before acquire");
+}
+
+#[test]
+fn same_gui_engine_completes_requests_during_terminal_readback() {
+    exercise_native_stall("readback", "debug stall injected before readback");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn same_gui_engine_completes_requests_before_native_resize_resumes() {
+    exercise_native_stall("configure", "debug stall injected before configure");
+}
+
+#[test]
+fn first_committed_gui_session_runs_before_the_first_device_returns() {
+    exercise_native_stall(
+        "initial_device",
+        "debug stall injected before initial device",
+    );
+}
+
+#[test]
+fn a_slow_initial_engine_still_shows_native_loading_progress() {
+    let app = TastyInstance::spawn_with_env(&[("TASTY_DEBUG_BOOT_ENGINE_DELAY_MS", "2500")]);
+    let log = std::fs::read_to_string(super::host_log(&app.tasty_home())).unwrap();
+    let shown = log
+        .find("T2.9 window_visible")
+        .expect("native loader shown");
+    let built = log.find("T2.7 engine_wait").expect("initial engine built");
+    assert!(log.contains("debug delay before building initial engine"));
+    assert!(!log[..shown].contains("boot loading first frame render failed"));
+    assert!(
+        shown < built,
+        "the first visible loading frame waited for the engine"
+    );
+    assert!(app.call("system.info", json!({}))["instance_id"].is_string());
+}
+
+fn queue_native_stats(
+    app: &TastyInstance,
+    startup: bool,
+    deadline: Instant,
+    logged: &impl Fn(&str) -> bool,
+) -> BufReader<TcpStream> {
+    if !startup {
+        let windows = app.call("window.list", json!({}));
+        assert!(windows.as_array().unwrap().iter().any(|window| {
+            window["workspace_ids"]
+                .as_array()
+                .is_some_and(|ids| !ids.is_empty())
+        }));
+        assert_eq!(windows, app.call("view.list", json!({})));
+    }
+    assert!(
+        app.call("tree", json!({}))
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
+    );
+    let mut stats = connect(app.port());
+    let request = json!({"jsonrpc":"2.0","id":8,"method":"system.gpu_stats","params":{}});
+    writeln!(stats.get_mut(), "{request}").unwrap();
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(5),
+        |_| { logged("queued native display request method=system.gpu_stats") }
+    ));
+    stats
+}
+
+fn exercise_native_stall(site: &str, entry: &str) {
+    let startup = site == "initial_device";
+    let launched = Instant::now();
+    let mut env = vec![(
+        "TASTY_LOG",
+        "warn,tasty::stall=warn,tasty::ipc::presentation=debug",
+    )];
+    if startup {
+        env.push(("TASTY_DEBUG_INITIAL_DEVICE_STALL_MS", "6500"));
+    }
+    let app = TastyInstance::spawn_with_env(&env);
+    let log = super::host_log(&app.tasty_home());
+    let logged =
+        |needle: &str| std::fs::read_to_string(&log).is_ok_and(|lines| lines.contains(needle));
+    let pane = app.first_pane_id();
+    let terminal = app.first_surface_id();
+    let mut socket = connect(app.port());
+    let original = list_existing(&mut socket, pane, 1);
+    app.set_mark(terminal);
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("terminal.png");
+
+    let hold = Duration::from_millis(if startup { 6500 } else { 3500 });
+    // The renderer enters after arming. This earlier deadline cannot count post-resume work.
+    #[cfg(target_os = "linux")]
+    let window = (site == "configure").then(|| {
+        let windows = app.call("window.list", json!({}));
+        u32::try_from(windows[0]["id"].as_u64().unwrap()).unwrap()
+    });
+    let started = if startup { launched } else { Instant::now() };
+    let elapsed =
+        |op: &str| tracing::info!("{site} stall: {op} at {} ms", started.elapsed().as_millis());
+    let deadline = started + hold;
+    if !startup {
+        app.call(
+            "debug.gpu.stall",
+            json!({"ms":hold.as_millis() as u64, "site": site}),
+        );
+    }
+    // Keep the first connection alive until its readback returns. A second capture below
+    // requests the pixels produced by PTY writes made during this first readback.
+    let mut initial_capture = (site == "readback").then(|| connect(app.port()));
+    if let Some(socket) = initial_capture.as_mut() {
+        let request = json!({"jsonrpc":"2.0","id":6,"method":"ui.screenshot",
+            "params":{"surface_id":terminal,"path":dir.path().join("initial.png")}});
+        writeln!(socket.get_mut(), "{request}").unwrap();
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(window) = window {
+        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt};
+        let (conn, _) = x11rb::connect(None).unwrap();
+        let geometry = conn.get_geometry(window).unwrap().reply().unwrap();
+        conn.configure_window(
+            window,
+            &ConfigureWindowAux::new().width(u32::from(geometry.width) + 13),
+        )
+        .unwrap()
+        .check()
+        .unwrap();
+    }
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+            logged(entry)
+        }),
+        "native thread never entered {site}: {}",
+        app.stderr_tail()
+    );
+    std::thread::scope(|s| {
+        // Queue the pixel-dependent request on its own connection before issuing engine work.
+        let mut capture = connect(app.port());
+        let request = json!({"jsonrpc":"2.0","id":7,"method":"ui.screenshot",
+            "params":{"surface_id":terminal,"path":image}});
+        writeln!(capture.get_mut(), "{request}").unwrap();
+        let pixels = s.spawn(move || {
+            let mut line = String::new();
+            capture.read_line(&mut line).unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        });
+        assert!(
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+                logged("queued native display request method=ui.screenshot")
+            }),
+            "no queued pixel request at {site}: {}",
+            app.stderr_tail()
+        );
+        let _stats = queue_native_stats(&app, startup, deadline, &logged);
+        let unknown = envelope(
+            &mut socket,
+            &json!({"jsonrpc":"2.0","id":27,"method":"test.unknown_method","params":{}}),
+        );
+        assert_eq!(unknown["error"]["code"], -32601);
+        let _cursor = app.call("surface.cursor_position", json!({"surface_id":terminal}));
+        let info = app.call("system.info", json!({}));
+        assert_eq!(info["scope"], "engine");
+        assert!(
+            info["instance_id"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty())
+        );
+        let denied = envelope(
+            &mut socket,
+            &json!({"jsonrpc":"2.0","id":29,"method":"tab.create",
+            "session_token":"invalid-session","params":{"pane_id":pane,"type":"empty"}}),
+        );
+        assert_eq!(denied["error"]["code"], -32001, "{denied}");
+        let mut create = json!({"jsonrpc":"2.0","id":30,"method":"tab.create",
+            "idempotency_key":"create-during-present","params":{"pane_id":pane,"type":"empty"}});
+        let created = exchange(&mut connect(app.port()), &create);
+        elapsed("tab.create");
+        assert!(
+            Instant::now() < deadline,
+            "tab.create waited for presentation"
+        );
+        let new_id = created["surface_id"].as_u64().unwrap();
+        create["id"] = json!(31);
+        let replay = envelope(&mut socket, &create);
+        assert_eq!(replay["result"], created);
+        assert_eq!(replay["idempotent_replay"], true);
+        elapsed("idempotent retry");
+        let tabs = list_existing(&mut socket, pane, 2);
+        elapsed("tab.list");
+        assert_eq!(tabs.len(), original.len() + 1);
+        let tab = tabs.iter().find(|tab| tab["surface_id"] == new_id).unwrap();
+        // The joined marker occurs only in the output of the shell, never in its echoed input.
+        app.send_text(
+            terminal,
+            "printf '\\033[48;2;0;255;0m%16s\\033[0m%s%s\\n' ' ' STALL_PTY_ ALIVE\n",
+        );
+        elapsed("surface.send");
+        app.wait_for_output(terminal, "STALL_PTY_ALIVE", hold);
+        elapsed("shell output");
+        app.call("surface.set_mark", json!({"surface_id": terminal}));
+        let since = app.call("surface.read_since_mark", json!({"surface_id":terminal}));
+        assert!(
+            !since["text"].as_str().unwrap().contains("STALL_PTY_ALIVE"),
+            "{since}"
+        );
+        assert_eq!(
+            app.call("tab.close", json!({"tab_id":tab["id"]}))["closed"],
+            true
+        );
+        let remaining = list_existing(&mut socket, pane, 3);
+        elapsed("tab.close and tab.list");
+        assert_eq!(remaining.len(), original.len());
+        assert!(remaining.iter().any(|tab| tab["surface_id"] == terminal));
+        assert!(remaining.iter().all(|tab| tab["surface_id"] != new_id));
+        assert!(
+            Instant::now() < deadline,
+            "PTY or tab operations waited for presentation"
+        );
+        exercise_second_workspace(&app, hold);
+        elapsed("new workspace PTY and retirement");
+        assert!(
+            Instant::now() < deadline,
+            "new PTY or workspace retirement waited for {site}"
+        );
+        let answer = pixels.join().unwrap();
+        assert_eq!(answer["result"]["scheduled"], true, "{answer}");
+    });
+    // The reply acknowledges scheduling. The completed PNG proves that presentation resumed.
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(10),
+            Duration::from_millis(40),
+            |_| image::open(&image).is_ok_and(|frame| frame.width() > 0 && frame.height() > 0),
+        ),
+        "renderer did not complete capture"
+    );
+    let painted = image::open(&image).unwrap().to_rgb8();
+    assert!(
+        painted.rows().any(|row| {
+            let mut consecutive = 0;
+            row.into_iter().any(|p| {
+                if p[0] < 10 && p[1] > 245 && p[2] < 10 {
+                    consecutive += 1;
+                } else {
+                    consecutive = 0;
+                }
+                consecutive >= 48
+            })
+        }),
+        "the resumed renderer did not paint the green block produced during the stall"
+    );
+    assert!(app.screen_text_of(terminal).contains("STALL_PTY_ALIVE"));
+}
+
+fn exercise_second_workspace(app: &TastyInstance, hold: Duration) {
+    let workspace = app.create_workspace("during-native-stall");
+    let workspaces = app.call("workspace.list", json!({}));
+    assert!(
+        workspaces
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["id"] == workspace.id)
+    );
+    let surfaces = app.call("surface.list", json!({}));
+    assert!(
+        surfaces
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == workspace.surface_id)
+    );
+    app.send_text(workspace.surface_id, "printf '%s%s\\n' SECOND_PTY_ ALIVE\n");
+    app.wait_for_output(workspace.surface_id, "SECOND_PTY_ALIVE", hold);
+    app.call("workspace.close", json!({"id": workspace.id}));
+    let workspaces = app.call("workspace.list", json!({}));
+    assert!(
+        workspaces
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|w| w["id"] != workspace.id)
+    );
+}
+
+#[test]
+fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() {
+    let app = TastyInstance::spawn_with_env(&[("TASTY_LOG", "warn,tasty::stall=warn")]);
+    let pane = app.first_pane_id();
+    let sid = app.call("tab.create", json!({"pane_id":pane,"type":"terminal"}))["surface_id"]
+        .as_u64()
+        .unwrap();
+    app.wait_for_shell(sid);
+    let path = app.tasty_home().join("observer.jsonl");
+    app.call(
+        "output.observe_start",
+        json!({"surface_id":sid, "parsers":["path"],
+        "sink":{"type":"file","path":path}}),
+    );
+    let log = super::host_log(&app.tasty_home());
+    let deadline = Instant::now() + Duration::from_secs(12);
+    app.call("debug.gpu.stall", json!({"site":"present","ms":12000}));
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(5),
+        |_| {
+            std::fs::read_to_string(&log)
+                .is_ok_and(|s| s.contains("debug stall injected before present"))
+        }
+    ));
+    let mut socket = connect(app.port());
+    for n in 0..66 {
+        let marker = format!("RECEIPT_{n:03}");
+        let script = format!("printf '\\a\\n/test/observer-%s%s.rs\\n' RECEIPT_ '{n:03}'\n");
+        exchange(
+            &mut socket,
+            &json!({"jsonrpc":"2.0","id":300+n,"method":"surface.send","params":{"surface_id":sid,"text":script}}),
+        );
+        assert!(
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+                std::fs::read_to_string(&path).is_ok_and(|lines| lines.contains(&marker))
+            }),
+            "observer did not publish {marker} before resume"
+        );
+    }
+    let mut exists = || {
+        exchange(
+            &mut socket,
+            &json!({"jsonrpc":"2.0","id":401,"method":"surface.list","params":{}}),
+        )
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == sid)
+    };
+    assert!(exists());
+    app.send_text(sid, "exit\n");
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(10),
+        |_| !exists()
+    ));
+    assert!(Instant::now() < deadline);
+}
+
+#[cfg(unix)]
+#[test]
+fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall() {
+    use super::common::SharedHome;
+    let home = SharedHome::new();
+    let config = home.tasty_home().join("config.toml");
+    let settings = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        settings.replace("restore_layout = false", "restore_layout = true"),
+    )
+    .unwrap();
+    let (mut process, _stderr, port) = start_restoring_gui(&home);
+    let mut old = connect(port);
+    let mut call = |method: &str, params: Value| {
+        exchange(
+            &mut old,
+            &json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
+        )
+    };
+    let pane = call("pane.list", json!({}))[0]["id"].as_u64().unwrap();
+    call("tab.create", json!({"pane_id":pane,"type":"terminal"}));
+    call("workspace.create", json!({"name":"secondary"}));
+    writeln!(
+        old.get_mut(),
+        "{}",
+        json!({"jsonrpc":"2.0","id":5,"method":"system.shutdown","params":{}})
+    )
+    .unwrap();
+    let stop = Instant::now() + Duration::from_secs(15);
+    assert!(tasty_utils::test_wait::holds_by_every(
+        stop,
+        Duration::from_millis(20),
+        |_| process.child().try_wait().unwrap().is_some()
+    ));
+    drop(process);
+    let (_process, _stderr, port) = start_restoring_gui(&home);
+    let mut first = connect(port);
+    let mut second = connect(port);
+    let surfaces = exchange(
+        &mut first,
+        &json!({"jsonrpc":"2.0","id":6,"method":"surface.list","params":{}}),
+    );
+    let hidden = surfaces
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["type"] == "Pending" && s["kind"] == "terminal")
+        .unwrap_or_else(|| panic!("restored surfaces: {surfaces}"));
+    let sid = hidden["id"].as_u64().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    exchange(
+        &mut first,
+        &json!({"jsonrpc":"2.0","id":7,"method":"debug.gpu.stall","params":{"site":"present","ms":6000}}),
+    );
+    let log = super::host_log(&home.tasty_home());
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(5),
+        |_| std::fs::read_to_string(&log)
+            .is_ok_and(|s| s.contains("debug stall injected before present"))
+    ));
+    let send = |id: u32, command: &str| json!({"jsonrpc":"2.0","id":id,"method":"surface.send","params":{"surface_id":sid,"text":command}});
+    writeln!(
+        first.get_mut(),
+        "{}",
+        send(8, "printf '%s%s\\n' RESTORED_ FIRST\n")
+    )
+    .unwrap();
+    // The activation is durable before the second socket sends any input.
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(5),
+        |_| {
+            let list = exchange(
+                &mut second,
+                &json!({"jsonrpc":"2.0","id":9,"method":"surface.list","params":{}}),
+            );
+            list.as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == sid && s["pty_ready"] == true)
+        }
+    ));
+    exchange(
+        &mut second,
+        &send(10, "printf '%s%s\\n' RESTORED_ SECOND\n"),
+    );
+    let mut reply = String::new();
+    first.read_line(&mut reply).unwrap();
+    assert!(
+        serde_json::from_str::<Value>(&reply)
+            .unwrap()
+            .get("result")
+            .is_some(),
+        "{reply}"
+    );
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(5),
+        |_| {
+            let result = exchange(
+                &mut second,
+                &json!({"jsonrpc":"2.0","id":11,"method":"surface.screen_text","params":{"surface_id":sid}}),
+            );
+            let text = result["text"].as_str().unwrap_or("");
+            text.find("RESTORED_FIRST")
+                .zip(text.find("RESTORED_SECOND"))
+                .is_some_and(|(a, b)| a < b)
+        }
+    ));
+    assert!(Instant::now() < deadline);
+}
+
+#[cfg(unix)]
+fn start_restoring_gui(
+    home: &super::common::SharedHome,
+) -> (
+    super::common::spawn_diag::ChildReaper,
+    super::common::spawn_diag::StderrCapture,
+    u16,
+) {
+    use super::common::spawn_diag::{ChildReaper, STDERR_TAIL_LINES, StderrCapture, spawn_child};
+    let mut cmd = home.host_command();
+    cmd.env("TASTY_LOG", "warn,tasty::stall=warn");
+    let mut process = ChildReaper::new(spawn_child(cmd).unwrap());
+    let stderr = StderrCapture::start(process.child().stderr.take(), STDERR_TAIL_LINES);
+    let mut port = None;
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(20),
+            Duration::from_millis(50),
+            |_| {
+                if let Some(p) = home.published_port()
+                    && let Ok(response) = super::common::exchange(
+                        p,
+                        "window.list",
+                        &json!({}),
+                        Duration::from_secs(2),
+                    )
+                    && response["result"].as_array().is_some_and(|v| !v.is_empty())
+                {
+                    port = Some(p);
+                    return true;
+                }
+                false
+            }
+        ),
+        "restored GUI did not attach: {}",
+        stderr.tail()
+    );
+    (process, stderr, port.unwrap())
+}

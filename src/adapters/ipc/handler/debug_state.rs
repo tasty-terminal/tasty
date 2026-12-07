@@ -181,7 +181,7 @@ pub(super) fn handle_debug_settings_apply(
     core.request_settings_change(
         id,
         crate::app::settings_change::SettingsChange::Replace(Box::new(new_settings)),
-        |intent| state.dispatch_intent(intent),
+        |intent| state.dispatch_intent(intent.from_agent_ipc()),
         |id, _changed, _settings| JsonRpcResponse::success(id, json!({ "applied": true })),
     )
 }

@@ -120,15 +120,13 @@ pub(super) struct ScreenPaint<'a> {
 /// 설정이 켜져 있을 때만 DECSCNM으로 기본 색을 맞바꾼다. 꺼져 있어도 터미널 모드 자체는 유지해
 /// 조회 결과는 바꾸지 않는다. 지난 content epoch의 매치는 칠하지 않는다.
 pub(super) fn screen_paint<'a>(
-    view: &tasty_terminal::TerminalReadView<'_>,
-    reverse_screen_enabled: bool,
+    epoch: tasty_terminal::ContentEpoch,
+    reversed: bool,
     search: Option<&SearchHighlights<'a>>,
     selection_ink: Option<GpuRgba>,
     default_bg: GpuRgba,
     default_fg: GpuRgba,
 ) -> ScreenPaint<'a> {
-    let epoch = view.cut().epoch;
-    let reversed = reverse_screen_enabled && view.screen_reverse();
     let search = search
         .filter(|s| s.epoch == epoch)
         .map(|s| s.on_screen(reversed));

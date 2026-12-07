@@ -6,7 +6,7 @@
 //! MainView는 engine을 소유하거나 id를 들지 않고 자기 창 ID로 이 registry의 창 루트를 조회한다.
 //! 규칙은 [App·Engine·View 상태 소유권](../../docs/dev-guide/app-state-ownership.md)를 따른다.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use winit::window::WindowId;
 
@@ -14,24 +14,28 @@ use crate::runtime::engine_access::{EngineMut, EngineRef};
 use crate::runtime::engine_session::{EngineId, EngineSession};
 use crate::state::MainViewState;
 
-/// 창 루트. 창이 자기 engine 세션(workspace 목록)을 소유하고, 그 창의 포커스 칸을 든다(View와 같은 칸).
-struct WindowRoot {
-    session: Box<EngineSession>,
-    // 이유: 창 루트는 칸을 들기만 하고, 읽기는 같은 칸을 가리키는 View 핸들로 한다. 시험은 루트 쪽 핸들을 대조한다.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the window root holds the focus slot; the View reads it through its own handle to the same slot"
-        )
-    )]
-    focus: crate::state::focus_node::WindowFocus,
+/// UI-thread state associated with an attached window or a parked session.
+/// The order and lifetime of engine sessions come solely from SessionRoots.
+#[derive(Default)]
+struct ViewBindings {
+    focus: HashMap<WindowId, crate::state::focus_node::WindowFocus>,
+    parked: VecDeque<(EngineId, MainViewState)>,
 }
 
-/// 창이 없어진 engine의 창 없는 루트. 세션과 다시 보여 줄 때 쓸 View 복원 자료를 함께 든다.
-struct ParkedRoot {
-    session: Box<EngineSession>,
-    state: MainViewState,
+impl ViewBindings {
+    fn parked_pairs_mut<'a>(
+        &'a mut self,
+        sessions: &'a mut VecDeque<Box<EngineSession>>,
+    ) -> impl Iterator<Item = (&'a mut MainViewState, &'a mut EngineSession)> {
+        debug_assert_eq!(self.parked.len(), sessions.len());
+        self.parked
+            .iter_mut()
+            .zip(sessions)
+            .map(|((id, view), session)| {
+                debug_assert_eq!(*id, session.id);
+                (view, session.as_mut())
+            })
+    }
 }
 
 /// 철거를 기다리는 창 없는 루트.
@@ -75,10 +79,17 @@ pub(crate) enum RetiringView {
 
 #[derive(Default)]
 pub(crate) struct EngineRegistry {
+    // Drop UI state before releasing the engine resources it used to display.
+    views: ViewBindings,
+    pub(super) sessions: SessionRoots,
+}
+
+#[derive(Default)]
+pub(super) struct SessionRoots {
     /// 창 루트.
-    windows: HashMap<WindowId, WindowRoot>,
+    windows: HashMap<WindowId, Box<EngineSession>>,
     /// 창 없는 루트: 보관. 보관 순서다. 새 창은 가장 먼저 보관한 항목을 받는다.
-    parked: Vec<ParkedRoot>,
+    parked: VecDeque<Box<EngineSession>>,
     /// 창 없는 루트: 창에 배정되기 전의 engine.
     pending: Option<Box<EngineSession>>,
     /// 창 없는 루트: 철거 대기. 확정 완료까지 세션을 소유한다.
@@ -90,10 +101,220 @@ pub(crate) struct EngineRegistry {
     root_of: HashMap<EngineId, RootId>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct WindowAttachment {
+    window: WindowId,
+    pub(super) engine: EngineId,
+    generation: u64,
+}
+
+impl WindowAttachment {
+    pub(super) fn current(&self, roots: &SessionRoots) -> bool {
+        roots.windows.get(&self.window).is_some_and(|session| {
+            session.id == self.engine && session.window_generation == self.generation
+        })
+    }
+}
+
+mod terminal_output;
+pub(super) use terminal_output::SessionOutput;
+
+struct DispatchSessions<'a> {
+    windows: HashMap<WindowId, (EngineId, EngineMut<'a>)>,
+    parked: Vec<(EngineId, EngineMut<'a>)>,
+    pending: Option<EngineMut<'a>>,
+}
+
+impl SessionRoots {
+    pub(super) fn initial_session(&mut self) -> Option<&mut EngineSession> {
+        self.pending.as_deref_mut()
+    }
+    pub(super) fn insert_initial(&mut self, engine: EngineSession) {
+        assert!(self.pending.is_none());
+        self.root_of.insert(engine.id, RootId::Pending(engine.id));
+        self.pending = Some(Box::new(engine));
+    }
+    pub(super) fn publish_initial(&mut self) {
+        let session = self.pending.take().expect("initial engine");
+        self.root_of.insert(session.id, RootId::Parked(session.id));
+        self.parked.push_front(session);
+    }
+    pub(super) fn reclaim_initial(&mut self) {
+        let session = self.parked.pop_front().expect("published initial engine");
+        self.root_of.insert(session.id, RootId::Pending(session.id));
+        self.pending = Some(session);
+    }
+
+    /// Poll child effects once on every root before dispatch, including sessions that are
+    /// retiring. Native views and engine-only events use the same session borrows.
+    fn split_for_dispatch(&mut self) -> DispatchSessions<'_> {
+        let SessionRoots {
+            windows,
+            parked,
+            pending,
+            retiring,
+            unreturned: _,
+            root_of: _,
+        } = self;
+        for root in retiring.values_mut() {
+            root.session.borrow_mut();
+        }
+        DispatchSessions {
+            windows: windows
+                .iter_mut()
+                .map(|(wid, session)| (*wid, (session.id, session.borrow_mut())))
+                .collect(),
+            parked: parked
+                .iter_mut()
+                .map(|session| (session.id, session.borrow_mut()))
+                .collect(),
+            pending: pending.as_deref_mut().map(EngineSession::borrow_mut),
+        }
+    }
+
+    /// 창 engine과 그 창 ID. `order`는 창 순회 순서다.
+    pub(crate) fn windows_in<'a>(
+        &'a self,
+        order: impl Iterator<Item = WindowId> + 'a,
+    ) -> impl Iterator<Item = (WindowId, EngineRef<'a>)> + 'a {
+        order.filter_map(move |wid| {
+            self.windows
+                .get(&wid)
+                .map(|session| (wid, EngineSession::as_ref(session)))
+        })
+    }
+
+    /// Match the order of the GUI-wide IPC lookup: windows, parked sessions, then
+    /// the opening session. Retiring resources are no longer valid inheritance sources.
+    pub(super) fn named_cwd(
+        &self,
+        windows: impl Iterator<Item = WindowId>,
+        surface: u32,
+    ) -> Option<Option<std::path::PathBuf>> {
+        crate::ipc::handler::workspace::named_source_in(
+            self.windows_in(windows)
+                .map(|(_, engine)| engine)
+                .chain(self.parked.iter().map(|session| session.as_ref().as_ref()))
+                .chain(self.pending.as_deref().map(EngineSession::as_ref)),
+            surface,
+        )
+    }
+
+    /// 루트 다섯 종류를 창 → parked → 임시 → retiring → unreturned 순서로 열거한다.
+    /// 각 루트가 소유한 세션을 함께 낸다. unreturned 루트는 세션이 없다.
+    pub(crate) fn roots(&self) -> impl Iterator<Item = (RootId, Option<&EngineSession>)> {
+        let windows = self
+            .windows
+            .iter()
+            .map(|(wid, session)| (RootId::Window(*wid), Some(session.as_ref())));
+        let parked = self
+            .parked
+            .iter()
+            .map(|session| (RootId::Parked(session.id), Some(session.as_ref())));
+        let pending = self
+            .pending
+            .as_deref()
+            .map(|session| (RootId::Pending(session.id), Some(session)));
+        let retiring = self
+            .retiring
+            .iter()
+            .map(|(id, root)| (RootId::Retiring(*id), Some(&*root.session)));
+        let unreturned = (!self.unreturned.is_empty()).then_some((RootId::Unreturned, None));
+        windows
+            .chain(parked)
+            .chain(pending)
+            .chain(retiring)
+            .chain(unreturned)
+    }
+
+    /// 모든 세션. engine id 발급 순서다. 세션이 루트 사이를 옮겨도 순서는 바뀌지 않는다.
+    pub(super) fn ordered(&self) -> impl Iterator<Item = &EngineSession> {
+        let mut sessions: Vec<&EngineSession> =
+            self.roots().filter_map(|(_, session)| session).collect();
+        sessions.sort_unstable_by_key(|session| session.id);
+        sessions.into_iter()
+    }
+
+    /// Publication borrows every live, parked and opening owner as one application batch.
+    /// Sort by engine identity so rebinding a window never reorders a publication batch.
+    pub(super) fn ordered_mut(&mut self) -> Vec<&mut EngineSession> {
+        let SessionRoots {
+            windows,
+            parked,
+            pending,
+            retiring,
+            ..
+        } = self;
+        let mut sessions: Vec<&mut EngineSession> = windows
+            .values_mut()
+            .map(Box::as_mut)
+            .chain(parked.iter_mut().map(Box::as_mut))
+            .chain(pending.as_deref_mut())
+            .chain(retiring.values_mut().map(|root| &mut *root.session))
+            .collect();
+        sessions.sort_unstable_by_key(|session| session.id);
+        sessions
+    }
+
+    pub(super) fn journal_engine(
+        &self,
+        window: Option<WindowId>,
+        resource: Option<crate::core::request_target::ResourceId>,
+    ) -> Option<EngineId> {
+        window
+            .and_then(|id| self.windows.get(&id).map(|session| session.id))
+            .or_else(|| {
+                self.parked
+                    .iter()
+                    .find(|session| {
+                        resource.is_none_or(|target| {
+                            crate::core::request_target::engine_has_resource(
+                                &EngineSession::as_ref(session),
+                                target,
+                            )
+                        })
+                    })
+                    .map(|session| session.id)
+            })
+    }
+
+    pub(super) fn root_of(&self, id: EngineId) -> Option<RootId> {
+        self.root_of.get(&id).copied()
+    }
+
+    pub(super) fn get(&self, id: EngineId) -> Option<&EngineSession> {
+        match *self.root_of.get(&id)? {
+            RootId::Window(wid) => self.windows.get(&wid).map(Box::as_ref),
+            RootId::Parked(_) => self
+                .parked
+                .iter()
+                .find(|session| session.id == id)
+                .map(Box::as_ref),
+            RootId::Pending(_) => self.pending.as_deref(),
+            RootId::Retiring(_) => self.retiring.get(&id).map(|root| &*root.session),
+            RootId::Unreturned => None,
+        }
+    }
+
+    pub(super) fn get_mut(&mut self, id: EngineId) -> Option<&mut EngineSession> {
+        match *self.root_of.get(&id)? {
+            RootId::Window(wid) => self.windows.get_mut(&wid).map(Box::as_mut),
+            RootId::Parked(_) => self
+                .parked
+                .iter_mut()
+                .find(|session| session.id == id)
+                .map(Box::as_mut),
+            RootId::Pending(_) => self.pending.as_deref_mut(),
+            RootId::Retiring(_) => self.retiring.get_mut(&id).map(|root| &mut *root.session),
+            RootId::Unreturned => None,
+        }
+    }
+}
+
 impl EngineRegistry {
     #[cfg(feature = "gui")]
     pub(super) fn parked_popup_views_mut(&mut self) -> impl Iterator<Item = &mut MainViewState> {
-        self.parked.iter_mut().map(|root| &mut root.state)
+        self.views.parked.iter_mut().map(|(_, view)| view)
     }
 
     /// Presentation receives a read capability without borrowing the session mutably.
@@ -109,21 +330,11 @@ impl EngineRegistry {
 
     /// engine을 소유한 루트. 세션이 없으면 None이다.
     pub(crate) fn root_of(&self, id: EngineId) -> Option<RootId> {
-        self.root_of.get(&id).copied()
+        self.sessions.root_of(id)
     }
 
     fn session(&self, id: EngineId) -> Option<&EngineSession> {
-        match self.root_of(id)? {
-            RootId::Window(wid) => self.windows.get(&wid).map(|root| &*root.session),
-            RootId::Parked(_) => self
-                .parked
-                .iter()
-                .find(|root| root.session.id == id)
-                .map(|root| &*root.session),
-            RootId::Pending(_) => self.pending.as_deref(),
-            RootId::Retiring(_) => self.retiring.get(&id).map(|root| &*root.session),
-            RootId::Unreturned => None,
-        }
+        self.sessions.get(id)
     }
 
     /// 새 engine을 임시 루트로 넣는다. 이미 임시 engine이 있으면 넣지 않고 되돌려준다.
@@ -131,12 +342,12 @@ impl EngineRegistry {
         &mut self,
         session: EngineSession,
     ) -> Result<EngineId, EngineSession> {
-        if self.pending.is_some() {
+        if self.sessions.pending.is_some() {
             return Err(session);
         }
         let id = session.id;
-        self.root_of.insert(id, RootId::Pending(id));
-        self.pending = Some(Box::new(session));
+        self.sessions.root_of.insert(id, RootId::Pending(id));
+        self.sessions.pending = Some(Box::new(session));
         Ok(id)
     }
 
@@ -145,7 +356,7 @@ impl EngineRegistry {
         if self.pending_id() != Some(id) {
             return false;
         }
-        let Some(session) = self.pending.take() else {
+        let Some(session) = self.sessions.pending.take() else {
             return false;
         };
         self.retire(session, RetiringView::Discard);
@@ -153,15 +364,18 @@ impl EngineRegistry {
     }
 
     pub(crate) fn pending_id(&self) -> Option<EngineId> {
-        self.pending.as_ref().map(|session| session.id)
+        self.sessions.pending.as_ref().map(|session| session.id)
     }
 
     pub(crate) fn pending(&self) -> Option<EngineRef<'_>> {
-        self.pending.as_deref().map(EngineSession::as_ref)
+        self.sessions.pending.as_deref().map(EngineSession::as_ref)
     }
 
     pub(crate) fn pending_mut(&mut self) -> Option<EngineMut<'_>> {
-        self.pending.as_deref_mut().map(EngineSession::borrow_mut)
+        self.sessions
+            .pending
+            .as_deref_mut()
+            .map(EngineSession::borrow_mut)
     }
 
     /// 임시 또는 parked 루트의 engine을 창 루트로 옮긴다. 둘 어디에도 없는 id면 아무것도 하지 않는다.
@@ -172,88 +386,119 @@ impl EngineRegistry {
         focus: crate::state::focus_node::WindowFocus,
     ) {
         let session = if self.pending_id() == Some(id) {
-            self.pending.take()
+            self.sessions.pending.take()
         } else {
-            self.parked
+            self.sessions
+                .parked
                 .iter()
-                .position(|root| root.session.id == id)
-                .map(|at| self.parked.remove(at).session)
+                .position(|session| session.id == id)
+                .and_then(|at| {
+                    let (view_id, _) = self
+                        .views
+                        .parked
+                        .remove(at)
+                        .expect("parked engine has view state");
+                    debug_assert_eq!(view_id, id);
+                    self.sessions.parked.remove(at)
+                })
         };
-        let Some(session) = session else {
+        let Some(mut session) = session else {
             return;
         };
-        self.root_of.insert(id, RootId::Window(wid));
-        let replaced = self.windows.insert(wid, WindowRoot { session, focus });
+        session.window_generation = session
+            .window_generation
+            .checked_add(1)
+            .expect("window attachment generation exhausted");
+        self.sessions.root_of.insert(id, RootId::Window(wid));
+        self.views.focus.insert(wid, focus);
+        let replaced = self.sessions.windows.insert(wid, session);
         debug_assert!(replaced.is_none(), "창 하나에 engine 둘을 붙였다");
     }
 
     /// 창 루트의 세션을 parked 루트로 옮긴다. View 복원 자료를 parked 뒤에 붙인다.
     pub(crate) fn park(&mut self, wid: WindowId, mut state: MainViewState) -> Option<EngineId> {
-        let WindowRoot { session, .. } = self.windows.remove(&wid)?;
+        let session = self.sessions.windows.remove(&wid)?;
+        self.views.focus.remove(&wid);
         end_view_bound_runs(&mut state);
         let id = session.id;
-        self.root_of.insert(id, RootId::Parked(id));
-        self.parked.push(ParkedRoot { session, state });
+        self.sessions.root_of.insert(id, RootId::Parked(id));
+        self.views.parked.push_back((id, state));
+        self.sessions.parked.push_back(session);
         Some(id)
     }
 
     /// 가장 먼저 보관한 parked 루트의 세션을 임시 루트로 옮기고 View 복원 자료를 돌려준다.
     /// 이미 임시 engine이 있으면 옮기지 않는다.
     pub(crate) fn unpark_first(&mut self) -> Option<(EngineId, MainViewState)> {
-        if self.pending.is_some() || self.parked.is_empty() {
+        if self.sessions.pending.is_some() || self.sessions.parked.is_empty() {
             return None;
         }
-        let ParkedRoot { session, state } = self.parked.remove(0);
+        let session = self.sessions.parked.pop_front()?;
         let id = session.id;
-        self.root_of.insert(id, RootId::Pending(id));
-        self.pending = Some(session);
+        let (view_id, state) = self
+            .views
+            .parked
+            .pop_front()
+            .expect("parked engine has view state");
+        debug_assert_eq!(view_id, id);
+        self.sessions.root_of.insert(id, RootId::Pending(id));
+        self.sessions.pending = Some(session);
         Some((id, state))
     }
 
     /// Keep the sole resource owner while its slot retirement is awaiting durable publication.
     pub(crate) fn begin_retiring_window(&mut self, wid: WindowId) -> Option<EngineId> {
-        let WindowRoot { session, .. } = self.windows.remove(&wid)?;
+        let session = self.sessions.windows.remove(&wid)?;
+        self.views.focus.remove(&wid);
         Some(self.retire(session, RetiringView::Discard))
     }
 
     fn retire(&mut self, session: Box<EngineSession>, view: RetiringView) -> EngineId {
         let id = session.id;
-        self.root_of.insert(id, RootId::Retiring(id));
-        self.retiring.insert(id, RetiringRoot { session, view });
+        self.sessions.root_of.insert(id, RootId::Retiring(id));
+        self.sessions
+            .retiring
+            .insert(id, RetiringRoot { session, view });
         id
     }
 
     pub(crate) fn mark_retiring_release(&mut self, id: EngineId) {
-        if let Some(root) = self.retiring.get_mut(&id) {
+        if let Some(root) = self.sessions.retiring.get_mut(&id) {
             root.view = RetiringView::Releasing;
         }
     }
     pub(crate) fn releasing_ids(&self) -> Vec<EngineId> {
-        self.retiring
+        self.sessions
+            .retiring
             .iter()
             .filter_map(|(id, root)| matches!(root.view, RetiringView::Releasing).then_some(*id))
             .collect()
     }
     pub(crate) fn has_releasing(&self) -> bool {
-        self.retiring
+        self.sessions
+            .retiring
             .values()
             .any(|root| matches!(root.view, RetiringView::Releasing))
     }
 
     /// The released session is dropped by the caller, so unreturned processes move here first.
     pub(crate) fn finish_retiring(&mut self, id: EngineId) -> Option<EngineSession> {
-        let RetiringRoot { mut session, .. } = self.retiring.remove(&id)?;
-        self.root_of.remove(&id);
+        let RetiringRoot { mut session, .. } = self.sessions.retiring.remove(&id)?;
+        self.sessions.root_of.remove(&id);
         if let Some(release) = session.engine_release.as_mut() {
-            self.unreturned.retain_mut(|kept| !kept.has_exited());
-            self.unreturned
+            self.sessions
+                .unreturned
+                .retain_mut(|kept| !kept.has_exited());
+            self.sessions
+                .unreturned
                 .extend(release.take_unreturned_standalones());
         }
         Some(*session)
     }
     #[cfg(all(test, unix))]
     pub(crate) fn unreturned_process_ids(&self) -> Vec<Option<u32>> {
-        self.unreturned
+        self.sessions
+            .unreturned
             .iter()
             .map(crate::runtime::resource_retirement::UnreturnedStandalone::process_id)
             .collect()
@@ -264,7 +509,8 @@ impl EngineRegistry {
         wid: WindowId,
         navigation: crate::state::navigation::NavigationState,
     ) -> Option<EngineId> {
-        let WindowRoot { session, .. } = self.windows.remove(&wid)?;
+        let session = self.sessions.windows.remove(&wid)?;
+        self.views.focus.remove(&wid);
         Some(self.retire(
             session,
             RetiringView::Preserve {
@@ -280,7 +526,8 @@ impl EngineRegistry {
         crate::state::navigation::NavigationState,
         Option<u64>,
     )> {
-        self.retiring
+        self.sessions
+            .retiring
             .iter()
             .filter_map(|(id, root)| match &root.view {
                 RetiringView::Preserve {
@@ -295,20 +542,30 @@ impl EngineRegistry {
         if let Some(RetiringRoot {
             view: RetiringView::Preserve { checkpoint, .. },
             ..
-        }) = self.retiring.get_mut(&id)
+        }) = self.sessions.retiring.get_mut(&id)
         {
             *checkpoint = Some(sequence);
         }
     }
 
     pub(crate) fn retiring_slots(&self) -> impl Iterator<Item = u32> + '_ {
-        self.retiring
+        self.sessions
+            .retiring
             .values()
             .filter_map(|root| root.session.persistence.slot)
     }
 
+    pub(super) fn attached_window(&self, id: WindowId) -> Option<WindowAttachment> {
+        let session = self.sessions.windows.get(&id)?;
+        Some(WindowAttachment {
+            window: id,
+            engine: session.id,
+            generation: session.window_generation,
+        })
+    }
+
     pub(crate) fn of_window(&self, wid: WindowId) -> Option<EngineId> {
-        self.windows.get(&wid).map(|root| root.session.id)
+        self.sessions.windows.get(&wid).map(|session| session.id)
     }
 
     /// engine이 연결된 창. parked·임시 engine이면 None이다.
@@ -327,69 +584,25 @@ impl EngineRegistry {
         self.session_mut(id).map(EngineSession::borrow_mut)
     }
 
-    /// 루트 다섯 종류를 창 → parked → 임시 → retiring → unreturned 순서로 열거한다.
-    /// 각 루트가 소유한 세션을 함께 낸다. unreturned 루트는 세션이 없다.
     pub(crate) fn roots(&self) -> impl Iterator<Item = (RootId, Option<&EngineSession>)> {
-        let windows = self
-            .windows
-            .iter()
-            .map(|(wid, root)| (RootId::Window(*wid), Some(&*root.session)));
-        let parked = self
-            .parked
-            .iter()
-            .map(|root| (RootId::Parked(root.session.id), Some(&*root.session)));
-        let pending = self
-            .pending
-            .as_deref()
-            .map(|session| (RootId::Pending(session.id), Some(session)));
-        let retiring = self
-            .retiring
-            .iter()
-            .map(|(id, root)| (RootId::Retiring(*id), Some(&*root.session)));
-        let unreturned = (!self.unreturned.is_empty()).then_some((RootId::Unreturned, None));
-        windows
-            .chain(parked)
-            .chain(pending)
-            .chain(retiring)
-            .chain(unreturned)
+        self.sessions.roots()
     }
 
     pub(crate) fn graph_sessions(&self) -> impl Iterator<Item = &EngineSession> {
         self.all_sessions().filter(|session| {
             matches!(
-                self.root_of.get(&session.id),
+                self.root_of(session.id),
                 Some(RootId::Window(_) | RootId::Parked(_))
             )
         })
     }
 
-    /// 모든 세션. engine id 발급 순서다. 세션이 루트 사이를 옮겨도 순서는 바뀌지 않는다.
     pub(crate) fn all_sessions(&self) -> impl Iterator<Item = &EngineSession> {
-        let mut sessions: Vec<&EngineSession> =
-            self.roots().filter_map(|(_, session)| session).collect();
-        sessions.sort_unstable_by_key(|session| session.id);
-        sessions.into_iter()
+        self.sessions.ordered()
     }
 
-    /// Publication borrows every live, parked and opening owner as one application batch.
-    /// 순서는 [`Self::all_sessions`]와 같다.
     pub(crate) fn all_sessions_mut(&mut self) -> impl Iterator<Item = &mut EngineSession> {
-        let Self {
-            windows,
-            parked,
-            pending,
-            retiring,
-            ..
-        } = self;
-        let mut sessions: Vec<&mut EngineSession> = windows
-            .values_mut()
-            .map(|root| &mut *root.session)
-            .chain(parked.iter_mut().map(|root| &mut *root.session))
-            .chain(pending.as_deref_mut())
-            .chain(retiring.values_mut().map(|root| &mut *root.session))
-            .collect();
-        sessions.sort_unstable_by_key(|session| session.id);
-        sessions.into_iter()
+        self.sessions.ordered_mut().into_iter()
     }
 
     /// 창 세션을 먼저 고른 첫 세션. 루트 종류 순서(창 → parked → 임시 → retiring)이고, 같은 종류
@@ -416,62 +629,71 @@ impl EngineRegistry {
     }
 
     pub(crate) fn session_mut(&mut self, id: EngineId) -> Option<&mut EngineSession> {
-        match self.root_of(id)? {
-            RootId::Window(wid) => self.windows.get_mut(&wid).map(|root| &mut *root.session),
-            RootId::Parked(_) => self
-                .parked
-                .iter_mut()
-                .find(|root| root.session.id == id)
-                .map(|root| &mut *root.session),
-            RootId::Pending(_) => self.pending.as_deref_mut(),
-            RootId::Retiring(_) => self.retiring.get_mut(&id).map(|root| &mut *root.session),
-            RootId::Unreturned => None,
-        }
+        self.sessions.get_mut(id)
     }
 
     pub(crate) fn window_engine(&self, wid: WindowId) -> Option<EngineRef<'_>> {
-        self.windows
+        self.sessions
+            .windows
             .get(&wid)
-            .map(|root| EngineSession::as_ref(&root.session))
+            .map(|session| EngineSession::as_ref(session))
     }
 
     pub(crate) fn window_engine_mut(&mut self, wid: WindowId) -> Option<EngineMut<'_>> {
-        self.windows
+        self.sessions
+            .windows
             .get_mut(&wid)
-            .map(|root| root.session.borrow_mut())
+            .map(|session| session.borrow_mut())
     }
 
     #[cfg(feature = "gui")]
     pub(super) fn parked_view_mut(&mut self, id: EngineId) -> Option<&mut MainViewState> {
-        let root = self.parked.iter_mut().find(|root| root.session.id == id)?;
-        Some(&mut root.state)
+        self.views
+            .parked
+            .iter_mut()
+            .find(|(key, _)| *key == id)
+            .map(|(_, view)| view)
     }
 
     pub(crate) fn parked_count(&self) -> usize {
-        self.parked.len()
+        self.sessions.parked.len()
+    }
+
+    pub(super) fn parked_engines(&self) -> impl Iterator<Item = (EngineId, EngineRef<'_>)> {
+        self.sessions
+            .parked
+            .iter()
+            .map(|session| (session.id, EngineSession::as_ref(session)))
+    }
+
+    pub(super) fn parked_engines_mut(&mut self) -> impl Iterator<Item = EngineMut<'_>> {
+        self.sessions
+            .parked
+            .iter_mut()
+            .map(|session| session.borrow_mut())
     }
 
     /// parked 항목의 id·View 복원 자료·engine. 보관 순서다.
     pub(crate) fn parked_sessions(
         &self,
     ) -> impl Iterator<Item = (EngineId, &MainViewState, EngineRef<'_>)> {
-        self.parked.iter().map(|root| {
-            (
-                root.session.id,
-                &root.state,
-                EngineSession::as_ref(&root.session),
-            )
-        })
+        self.views
+            .parked
+            .iter()
+            .zip(&self.sessions.parked)
+            .map(|((id, view), session)| {
+                debug_assert_eq!(*id, session.id);
+                (*id, view, EngineSession::as_ref(session))
+            })
     }
 
     /// parked 항목을 가변으로 순회한다. 한 engine은 한 루트에만 있으므로 각 참조를 한 번만 넘긴다.
     pub(crate) fn parked_sessions_mut(
         &mut self,
     ) -> impl Iterator<Item = (EngineId, &mut MainViewState, EngineMut<'_>)> {
-        self.parked.iter_mut().map(|root| {
-            let id = root.session.id;
-            (id, &mut root.state, root.session.borrow_mut())
-        })
+        self.views
+            .parked_pairs_mut(&mut self.sessions.parked)
+            .map(|(state, session)| (session.id, state, session.borrow_mut()))
     }
 
     /// id로 parked 항목을 찾는다.
@@ -479,45 +701,38 @@ impl EngineRegistry {
         &mut self,
         id: EngineId,
     ) -> Option<(&mut MainViewState, EngineMut<'_>)> {
-        let root = self.parked.iter_mut().find(|root| root.session.id == id)?;
-        Some((&mut root.state, root.session.borrow_mut()))
+        let (view, session) = self
+            .views
+            .parked_pairs_mut(&mut self.sessions.parked)
+            .find(|(_, session)| session.id == id)?;
+        Some((view, session.borrow_mut()))
     }
 
-    /// 창 engine과 그 창 ID. `order`는 창 순회 순서다.
     pub(crate) fn windows_in<'a>(
         &'a self,
         order: impl Iterator<Item = WindowId> + 'a,
     ) -> impl Iterator<Item = (WindowId, EngineRef<'a>)> + 'a {
-        order.filter_map(move |wid| self.window_engine(wid).map(|e| (wid, e)))
+        self.sessions.windows_in(order)
     }
 
     /// 루트별 가변 참조. 창 루프가 창 순서대로 꺼낸다.
     /// 모든 세션의 자식 터미널 효과를 이때 한 번씩 거둔다(철거 대기 세션 포함).
     pub(crate) fn split_by_id(&mut self) -> SplitById<'_> {
-        let Self {
-            windows,
-            parked,
-            pending,
-            retiring,
-            unreturned: _,
-            root_of: _,
-        } = self;
-        for root in retiring.values_mut() {
-            root.session.borrow_mut();
-        }
+        let sessions = self.sessions.split_for_dispatch();
+        debug_assert_eq!(self.views.parked.len(), sessions.parked.len());
         SplitById {
-            windows: windows
+            windows: sessions.windows,
+            parked: self
+                .views
+                .parked
                 .iter_mut()
-                .map(|(wid, root)| (*wid, (root.session.id, root.session.borrow_mut())))
-                .collect(),
-            parked: parked
-                .iter_mut()
-                .map(|root| {
-                    let id = root.session.id;
-                    (id, &mut root.state, root.session.borrow_mut())
+                .zip(sessions.parked)
+                .map(|((view_id, view), (id, engine))| {
+                    debug_assert_eq!(*view_id, id);
+                    (id, view, engine)
                 })
                 .collect(),
-            pending: pending.as_deref_mut().map(EngineSession::borrow_mut),
+            pending: sessions.pending,
         }
     }
 
@@ -535,15 +750,12 @@ impl EngineRegistry {
         }
         match target? {
             RootId::Window(wid) => {
-                let root = self.windows.get_mut(&wid)?;
-                Some(ResolvedRoot::Window(wid, root.session.borrow_mut()))
+                let session = self.sessions.windows.get_mut(&wid)?;
+                Some(ResolvedRoot::Window(wid, session.borrow_mut()))
             }
             RootId::Parked(_) => {
-                let root = self.parked.iter_mut().find(|root| root.session.id == id)?;
-                Some(ResolvedRoot::Parked(
-                    &mut root.state,
-                    root.session.borrow_mut(),
-                ))
+                let (state, session) = self.parked_session_mut(id)?;
+                Some(ResolvedRoot::Parked(state, session))
             }
             RootId::Pending(_) | RootId::Retiring(_) | RootId::Unreturned => None,
         }
@@ -565,8 +777,18 @@ impl EngineRegistry {
     #[cfg(test)]
     pub(crate) fn relation_ids(&self) -> RelationIds {
         RelationIds {
-            windows: self.windows.values().map(|root| root.session.id).collect(),
-            parked: self.parked.iter().map(|root| root.session.id).collect(),
+            windows: self
+                .sessions
+                .windows
+                .values()
+                .map(|session| session.id)
+                .collect(),
+            parked: self
+                .sessions
+                .parked
+                .iter()
+                .map(|session| session.id)
+                .collect(),
             pending: self.pending_id(),
         }
     }
@@ -577,7 +799,7 @@ impl EngineRegistry {
         &self,
         wid: WindowId,
     ) -> Option<&crate::state::focus_node::WindowFocus> {
-        self.windows.get(&wid).map(|root| &root.focus)
+        self.views.focus.get(&wid)
     }
 
     /// 시험용. 창을 거쳐 parked로 옮기는 실제 전이를 그대로 밟는다.
@@ -683,6 +905,56 @@ mod tests {
         };
         reg.attach_window(w, id, crate::state::focus_node::WindowFocus::new());
         id
+    }
+
+    #[test]
+    fn an_engine_owner_can_update_a_parked_terminal_on_another_thread() {
+        let mut registry = EngineRegistry::default();
+        let (view, mut session) = test_engine(Some(1));
+        let sid = view.focused_surface_id(&session.core_state).unwrap();
+        session
+            .runtime
+            .terminals
+            .insert(sid, tasty_terminal::Terminal::new_detached(40, 2), None);
+        let window = wid(12);
+        let engine = open_window(&mut registry, window, session);
+        assert_eq!(registry.park(window, view), Some(engine));
+
+        // Only the real execution roots cross the thread boundary. The parked
+        // UI state stays on its own thread and is reunited with the same engine.
+        let roots = &mut registry.sessions;
+        std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    roots
+                        .get_mut(engine)
+                        .unwrap()
+                        .runtime
+                        .terminals
+                        .get_mut(sid)
+                        .unwrap()
+                        .feed_bytes(b"owner thread output");
+                })
+                .join()
+                .unwrap();
+        });
+        let (restored, state) = registry.unpark_first().unwrap();
+        assert_eq!(restored, engine);
+        registry.attach_window(window, restored, state.window_focus.clone());
+        let terminal = registry
+            .session(restored)
+            .unwrap()
+            .runtime
+            .terminals
+            .get(sid)
+            .unwrap();
+        assert!(terminal.screen_text(true).contains("owner thread output"));
+        assert!(
+            registry
+                .window_focus(window)
+                .unwrap()
+                .same_slot(&state.window_focus)
+        );
     }
 
     #[test]
@@ -796,7 +1068,7 @@ mod tests {
                 None => assert_eq!(root, RootId::Unreturned, "{step}"),
             }
         }
-        let indexed: HashSet<EngineId> = reg.root_of.keys().copied().collect();
+        let indexed: HashSet<EngineId> = reg.sessions.root_of.keys().copied().collect();
         assert_eq!(seen, indexed, "{step}: root_of와 루트 열거가 다르다");
         let sessions: HashSet<EngineId> = reg.session_ids().collect();
         assert_eq!(seen, sessions, "{step}");

@@ -18,8 +18,12 @@ pub(crate) mod plugin_paste_read;
 mod render_pass;
 mod screenshot;
 mod shell_setup;
+mod surface_frame;
 mod surface_lifecycle;
+#[cfg(all(test, target_os = "linux"))]
+mod terminal_display_tests;
 pub(crate) mod text_selection;
+mod window_layers;
 mod window_pass;
 
 use crate::runtime::engine_read::EngineRead;
@@ -40,14 +44,7 @@ use crate::stall_watchdog;
 use crate::state::MainViewState;
 use tasty_cell_renderer::{CellRenderer, ViewportSize};
 
-pub struct ImePreeditState {
-    pub text: String,
-    /// IME 조합 중 커서 위치. 현재 렌더링에서는 사용하지 않는다.
-    #[allow(dead_code)] // 구조체 필드 — 향후 IME caret 렌더용 보존, 현재 미read
-    pub cursor: Option<(usize, usize)>,
-    pub anchor: tasty_selection::SelectionPoint,
-    pub surface_id: u32,
-}
+pub use tasty_view::terminal_pass::ImePreeditState;
 
 /// Actions returned by the shell setup dialog.
 pub enum ShellSetupAction {
@@ -96,6 +93,64 @@ fn initial_surface_config(
         view_formats: vec![],
         desired_maximum_frame_latency: 2,
     }
+}
+
+/// Reuse exactly the CPU font metrics used to size the first PTY when its renderer attaches.
+pub(crate) struct BootFont {
+    scale: f32,
+    font: tasty_font::FontConfig,
+    signature: String,
+}
+
+impl BootFont {
+    pub(crate) fn for_window(window: &Window, appearance: &AppearanceSettings) -> Self {
+        let scale = window.scale_factor() as f32;
+        let (font, signature) = egui_bridge::boot_terminal_font(appearance, scale);
+        Self {
+            scale,
+            font,
+            signature,
+        }
+    }
+    pub(crate) fn grid(&self, window: &Window, sidebar: LogicalPx) -> (usize, usize) {
+        let size = window.inner_size();
+        let width = (size.width as f32 - sidebar.to_physical(self.scale).value()).max(1.);
+        self.font.metrics.grid_size(width, size.height as f32)
+    }
+}
+
+pub(crate) struct SurfaceCapture {
+    display: crate::state::terminal_view::TerminalDisplay,
+    reverse_screen: bool,
+    path: std::path::PathBuf,
+}
+
+pub(crate) struct NativeSurface {
+    pub(crate) popup_bodies: Vec<u64>,
+    output: Result<wgpu::SurfaceTexture, wgpu::SurfaceError>,
+    acquired_ms: f64,
+    started: std::time::Instant,
+}
+
+/// Native frame and immutable draw inputs. This can be submitted without borrowing a session.
+pub(crate) struct PreparedFrame {
+    output: wgpu::SurfaceTexture,
+    platform: egui::PlatformOutput,
+    ime_allowed: bool,
+    font: Option<tasty_font::FontRequest>,
+    textures: egui::TexturesDelta,
+    paint_jobs: Vec<egui::ClippedPrimitive>,
+    screen: egui_wgpu::ScreenDescriptor,
+    background_opacity: f32,
+    surfaces: Option<surface_frame::SurfaceFrame>,
+    meshes: Option<PluginMeshes>,
+    started: std::time::Instant,
+    timing: frame_timing::FrameBreakdown,
+}
+
+struct PluginMeshes {
+    surfaces: Vec<(u32, String, Option<crate::app::plugin_display::MeshFrame>)>,
+    banners: std::collections::HashMap<u64, crate::app::plugin_display::MeshFrame>,
 }
 
 pub struct GpuState {
@@ -192,13 +247,37 @@ impl GpuState {
     /// App이 공유하는 Instance·Adapter로 창별 GPU 자원을 만든다.
     /// App은 모든 창보다 오래 Instance를 보관해 surface의 수명을 보장한다.
     pub(crate) async fn new_shared(
-        instance: &Arc<wgpu::Instance>,
+        instance: &wgpu::Instance,
         adapter: &Arc<wgpu::Adapter>,
         window: Arc<Window>,
         appearance: &AppearanceSettings,
         theme_runtime: tasty_themes::ThemeRuntime,
         wheel_line_scroll: f32,
         proxy: EventLoopProxy<AppEvent>,
+    ) -> Result<Self> {
+        Self::new_with_font(
+            instance,
+            adapter,
+            window,
+            appearance,
+            theme_runtime,
+            wheel_line_scroll,
+            proxy,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)] // reason: same window bootstrap resources plus a premeasured terminal font
+    pub(crate) async fn new_with_font(
+        instance: &wgpu::Instance,
+        adapter: &Arc<wgpu::Adapter>,
+        window: Arc<Window>,
+        appearance: &AppearanceSettings,
+        theme_runtime: tasty_themes::ThemeRuntime,
+        wheel_line_scroll: f32,
+        proxy: EventLoopProxy<AppEvent>,
+        font: Option<BootFont>,
     ) -> Result<Self> {
         let size = window.inner_size();
         let scale_factor = window.scale_factor() as f32;
@@ -251,8 +330,10 @@ impl GpuState {
         );
         surface.configure(&device, &config);
 
-        let (term_font, last_term_font_sig) =
-            egui_bridge::boot_terminal_font(appearance, scale_factor);
+        let (term_font, last_term_font_sig) = match font.filter(|f| f.scale == scale_factor) {
+            Some(font) => (font.font, font.signature),
+            None => egui_bridge::boot_terminal_font(appearance, scale_factor),
+        };
         // 셀 셰이더 uniform을 처음부터 configure한 surface 크기로 만든다. 시작 직후 오는
         // Resized는 같은 크기라 configure_surface가 renderer 치수를 갱신하지 않는다.
         let renderer = CellRenderer::new(
@@ -437,33 +518,43 @@ impl GpuState {
         cursor || (resweep && window_drawn)
     }
 
-    /// Render the full frame: egui UI + terminal surfaces.
-    #[allow(clippy::too_many_arguments)] // reason: 프레임 렌더 컨텍스트 전체
-    pub fn render(
+    pub(crate) fn acquire_native_surface(&mut self, window: &Window) -> NativeSurface {
+        let started = std::time::Instant::now();
+        stall_watchdog::set_phase(stall_watchdog::Phase::Acquire);
+        stall_watchdog::StallSite::Acquire.take();
+        #[cfg(debug_assertions)]
+        let output = self
+            .debug_main_frame(window.id())
+            .and_then(|()| self.acquire_surface());
+        #[cfg(not(debug_assertions))]
+        let output = {
+            let _window = window;
+            self.acquire_surface()
+        };
+        NativeSurface {
+            popup_bodies: Vec::new(),
+            output,
+            acquired_ms: started.elapsed().as_secs_f64() * 1000.0,
+            started,
+        }
+    }
+
+    /// Process this frame's input and capture the visible surfaces before submission.
+    pub(crate) fn prepare_frame(
         &mut self,
+        surface: NativeSurface,
         state: &mut MainViewState,
         engine: &EngineRead<'_>,
         window: &Window,
-        preedit: Option<&ImePreeditState>,
-        selection: Option<&tasty_selection::TextSelection>,
-        vi_cursor: Option<(u32, tasty_selection::SelectionPoint)>,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
         plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-    ) -> Result<(), wgpu::SurfaceError> {
-        let render_start = std::time::Instant::now();
+    ) -> Result<PreparedFrame, wgpu::SurfaceError> {
+        let layout_start = std::time::Instant::now();
+        let render_start = surface.started;
         self.overlay_acquire_ms = 0.0;
-        #[cfg(debug_assertions)]
-        self.debug_main_frame(window.id())?;
 
-        // surface 캡처를 먼저 처리한다. 별도 텍스처를 쓰고 투영값을 복원해 뒤의 화면 렌더에 영향이 없게 한다.
-        self.handle_pending_surface_screenshot(state, &engine.as_ref());
-
-        // 무대 분기는 surface 캡처 뒤, 레이아웃·PTY 크기 갱신 전에 둔다.
-        // 앞당기면 surface 캡처를 처리하지 못하고 뒤로 미루면 배경 PTY 크기가 바뀐다.
-        // 호출부의 attach 중계도 건너뛰지 않아야 한다. 무대 경로는 창 캡처와 present를 유지한다.
-        // docs/design/systems/fullscreen-stage.md 참고.
         if state.pass_draws_stage() {
-            return self.render_fullscreen_stage(state, engine, window);
+            return self.render_fullscreen_stage(state, engine, window, surface);
         }
 
         state.sidebar_width = if !state.sidebar_visible {
@@ -477,22 +568,19 @@ impl GpuState {
         let (pane_rects, dividers, key_focus) = self.prepare_layout(state, engine, terminal_rect);
 
         let mut timing = frame_timing::FrameBreakdown {
-            layout_ms: render_start.elapsed().as_secs_f64() * 1000.0,
+            acquire_ms: surface.acquired_ms,
+            layout_ms: layout_start.elapsed().as_secs_f64() * 1000.0,
             ..Default::default()
         };
 
         // 이름 있는 폰트 family를 첫 렌더 전에 등록한다.
-        let prev_theme = engine.settings.appearance.theme.clone();
         crate::adapters::ui::font_registry::refresh_surface_fonts(
             &self.egui_ctx,
             &engine.settings.appearance,
             &mut self.surface_font_state,
         );
 
-        stall_watchdog::set_phase(stall_watchdog::Phase::Acquire);
-        let t0 = std::time::Instant::now();
-        let output = self.acquire_surface()?;
-        timing.acquire_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let output = surface.output?;
         let t0 = std::time::Instant::now();
         let mut full_output = self.run_egui_frame(
             state,
@@ -502,6 +590,7 @@ impl GpuState {
             &dividers,
             terminal_rect,
             plugin_manager,
+            &surface.popup_bodies,
         );
         timing.egui_frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
@@ -511,14 +600,14 @@ impl GpuState {
         }
 
         let t0 = std::time::Instant::now();
-        self.post_egui_update(engine, &prev_theme);
+        self.refresh_theme();
+        let font = egui_bridge::terminal_font_update(
+            &self.last_term_font_sig,
+            &engine.settings.appearance,
+            self.scale_factor,
+        );
+        let ime_allowed = Self::frame_ime_allowed(state, engine, &full_output.platform_output);
         timing.post_egui_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-        // 터미널 IME가 egui의 비입력 프레임 때문에 꺼지지 않도록 처리한다.
-        // 실제 허용 여부는 apply_platform_output에서 결정한다.
-        let t0 = std::time::Instant::now();
-        self.apply_platform_output(window, state, engine, full_output.platform_output);
-        timing.platform_output_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let t0 = std::time::Instant::now();
         let paint_jobs = self
@@ -530,106 +619,126 @@ impl GpuState {
         };
         timing.tessellate_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
-        let t0 = std::time::Instant::now();
-        let regions = state.surface_regions(engine, terminal_rect, self.scale_factor);
-        // egui 안의 workspace·탭 전환은 이번 프레임 스윕 뒤라 새로 보인 터미널이 옛 크기로 한 장 그려진다.
-        self.layout_resweep_pending |= state.draws_unswept_terminal(engine, &regions);
-        stall_watchdog::set_phase(stall_watchdog::Phase::Submit);
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-
-        self.render_clear_pass(&view, state, engine);
-        timing.clear_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-        let t0 = std::time::Instant::now();
-        let search_state = if state.search.matches.is_empty() {
-            None
-        } else {
-            Some(&state.search)
-        };
-        let terminal_cost = self.render_terminals(
-            &view,
-            &regions,
-            &engine.as_ref(),
-            key_focus,
-            selection,
-            vi_cursor,
-            &state.terminal_views,
-            preedit,
-            link_hover,
-            search_state,
-        );
-        timing.terminals_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-        // 레이아웃에서 사라진 자원도 정리해야 하므로 합성 대상이 없어도 호출한다.
-        if let Some(mgr) = plugin_manager {
-            let mesh_targets = egui_mesh_prepare::collect_egui_mesh_targets(
-                state,
-                engine,
-                terminal_rect,
-                self.scale_factor,
-            );
-            let mesh_existing = state.egui_mesh_surfaces_existing(engine);
-            self.render_egui_mesh_surfaces(&view, &mesh_targets, &mesh_existing, mgr);
-        }
-
-        // 원격 mesh는 로컬 PluginManager 없이 수신한 AttachMeshFrameStore에서 읽는다.
-        let attach_mesh_targets = egui_mesh_prepare::collect_attach_mesh_targets(
+        let surfaces = surface_frame::SurfaceFrame::capture(
             state,
             engine,
             terminal_rect,
             self.scale_factor,
+            key_focus,
+            plugin_manager.is_some(),
         );
-        let attach_mesh_existing = state.attach_mesh_surfaces_existing(engine);
-        if !attach_mesh_targets.is_empty()
-            || !attach_mesh_existing.is_empty()
-            || !self.attach_mesh_targets.is_empty()
-        {
-            self.render_attach_mesh_surfaces(
-                &view,
-                &attach_mesh_targets,
-                &attach_mesh_existing,
-                engine.attach_mesh_frames,
-            );
+        let meshes = plugin_manager.map(|display| PluginMeshes {
+            surfaces: state
+                .egui_mesh_surfaces_existing(engine)
+                .into_iter()
+                .map(|(sid, plugin)| {
+                    let frame = display
+                        .egui_mesh_frame(sid)
+                        .map(|frame| display.retain_frame(frame, &plugin));
+                    (sid, plugin, frame)
+                })
+                .collect(),
+            banners: state
+                .plugin_mesh_banner_regions
+                .iter()
+                .filter_map(|(id, _)| {
+                    let frame = display.banner_mesh_frame(*id)?;
+                    Some((*id, display.retain_frame(frame, &frame.plugin_id)))
+                })
+                .collect(),
+        });
+        Ok(PreparedFrame {
+            output,
+            font,
+            ime_allowed,
+            platform: full_output.platform_output,
+            textures: full_output.textures_delta,
+            paint_jobs,
+            screen: screen_descriptor,
+            background_opacity: engine.settings.appearance.background_opacity,
+            surfaces: Some(surfaces),
+            meshes,
+            started: render_start,
+            timing,
+        })
+    }
+
+    /// Uploads, screenshot readback, and present consume the captured visible cells and mesh frames.
+    #[allow(clippy::too_many_arguments)] // reason: 창 전용 합성 입력
+    pub(crate) fn submit_frame(
+        &mut self,
+        state: &mut MainViewState,
+        window: &Window,
+        frame: PreparedFrame,
+        selection: Option<&tasty_selection::TextSelection>,
+        vi_cursor: Option<(u32, tasty_selection::SelectionPoint)>,
+        preedit: Option<&ImePreeditState>,
+        link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
+    ) {
+        let PreparedFrame {
+            output,
+            platform,
+            ime_allowed,
+            font,
+            textures,
+            paint_jobs,
+            screen,
+            surfaces,
+            meshes,
+            background_opacity,
+            started: render_start,
+            mut timing,
+        } = frame;
+        let start = std::time::Instant::now();
+        if let Some(font) = font {
+            self.apply_terminal_font(&font);
         }
-
-        let t0 = std::time::Instant::now();
-        self.retain_drawn_mesh_popups(&state.plugin_mesh_popup_regions);
-        self.render_egui_pass_and_mesh_popups(
-            &view,
-            &full_output.textures_delta,
-            &paint_jobs,
-            &screen_descriptor,
-        );
-        timing.egui_pass_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-        // 구멍 방식 그림은 주 pass 가 이미 그렸다. 주 표면 present 뒤에 기록한다.
-        let main_overlay_job =
-            crate::state::webview_overlay::take_main_surface_job(&mut state.webview_overlay);
-        self.paint_webview_overlay(state, full_output.pixels_per_point);
-        self.free_egui_textures(&full_output.textures_delta);
-
-        // 배너 셸 위에 콘텐츠를 합성한다. 빈 regions로도 호출해 닫힌 배너의 Renderer를 정리한다.
-        if let Some(mgr) = plugin_manager {
-            let regions = state.plugin_mesh_banner_regions.clone();
-            self.render_egui_mesh_banners(&view, &regions, mgr);
-        }
-
-        let t0 = std::time::Instant::now();
-        if let Some(path) = self.pending_screenshot.take() {
-            self.capture_frame_to_png(&output.texture, self.size.width, self.size.height, &path);
-        }
-        stall_watchdog::set_phase(stall_watchdog::Phase::Present);
-        // debug 결함 주입 지점 — release 는 no-op.
-        stall_watchdog::take_debug_stall();
-        self.present_surface(output);
-        if let Some(job) = main_overlay_job {
-            let size = [self.size.width, self.size.height];
-            state.webview_overlay.record_present(job, size);
-        }
-        timing.present_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
+        timing.post_egui_ms += start.elapsed().as_secs_f64() * 1000.0;
+        let start = std::time::Instant::now();
+        self.apply_platform_output(window, platform, ime_allowed);
+        timing.platform_output_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let mut surfaces = surfaces;
+        let banners = if let Some(meshes) = meshes {
+            self.prepare_plugin_surfaces(&meshes.surfaces);
+            self.prepare_plugin_banners(&state.plugin_mesh_banner_regions, &meshes.banners)
+        } else {
+            Vec::new()
+        };
+        let regions = surfaces
+            .as_mut()
+            .map(|surfaces| std::mem::take(&mut surfaces.terminals));
+        let mut layers = window_layers::MainWindowLayers {
+            gpu: self,
+            state,
+            surfaces: surfaces.as_ref(),
+            banners: &banners,
+            selection,
+            vi_cursor,
+            preedit,
+            link_hover,
+            overlay_job: None,
+        };
+        stall_watchdog::set_phase(stall_watchdog::Phase::Submit);
+        let paint = tasty_view::composition::WindowPaint {
+            opacity: background_opacity,
+            textures: &textures,
+            primitives: &paint_jobs,
+            screen: &screen,
+        };
+        let Some(cost) =
+            tasty_view::main_view::MainView::paint(&mut layers, output, paint, regions)
+        else {
+            self.presented_instances = (0, 0);
+            return;
+        };
+        let surfaces = surfaces.expect("normal frame");
+        self.layout_resweep_pending |= surfaces.needs_resweep;
+        let terminal_capture_ms = surfaces.terminal_capture_ms;
+        timing.clear_ms = surfaces.layout_ms + cost.clear_ms;
+        timing.terminals_ms = terminal_capture_ms + cost.terminals_ms;
+        timing.egui_pass_ms = cost.egui_ms;
+        timing.present_ms = cost.present_ms;
+        let terminal_cost = cost.terminal;
         timing.total_ms = render_start.elapsed().as_secs_f64() * 1000.0;
         self.slow_render.record(&timing);
 
@@ -647,7 +756,7 @@ impl GpuState {
             clear_ms: timing.clear_ms,
             egui_pass_ms: timing.egui_pass_ms,
             present_ms: timing.present_ms,
-            terminals_build_ms: terminal_cost.build_ms,
+            terminals_build_ms: terminal_capture_ms + terminal_cost.build_ms,
             terminals_submit_ms: terminal_cost.submit_ms,
             overlay_acquire_ms: std::mem::take(&mut self.overlay_acquire_ms),
             bg_instances,
@@ -659,35 +768,35 @@ impl GpuState {
             atlas_active_pages: atlas.active_pages,
             atlas_entry_count_sum: atlas.entry_count_sum,
         });
-
-        Ok(())
     }
 
     /// Pending offscreen surface screenshot(agent action, focus-independent) 소비.
     /// A hard-occupied surface shows a readonly mirror server-side; capture what
     /// the user would see (mirror), else the live terminal.
-    fn handle_pending_surface_screenshot(
+    pub(crate) fn take_surface_capture(
         &mut self,
         state: &MainViewState,
         engine: &EngineRead<'_>,
-    ) {
-        let Some((surface_id, path)) = self.pending_surface_screenshot.take() else {
-            return;
-        };
-        let reverse_screen = engine.settings.general.reverse_screen_enabled;
-        match engine.visible_terminal(surface_id) {
-            Some(t) => self.capture_surface_to_png(
-                t,
-                &state.terminal_views.get(engine, surface_id),
-                reverse_screen,
-                &path,
-            ),
-            None => {
+    ) -> Option<SurfaceCapture> {
+        let (surface_id, path) = self.pending_surface_screenshot.take()?;
+        let display = state
+            .terminal_views
+            .display(engine, surface_id)
+            .or_else(|| {
                 tracing::warn!(
                     "surface screenshot: surface {surface_id} has no terminal to capture"
-                )
-            }
-        }
+                );
+                None
+            })?;
+        Some(SurfaceCapture {
+            display,
+            reverse_screen: engine.settings.general.reverse_screen_enabled,
+            path,
+        })
+    }
+
+    pub(crate) fn capture_surface(&mut self, capture: SurfaceCapture) {
+        self.capture_surface_to_png(capture.display, capture.reverse_screen, &capture.path);
     }
 
     /// 리사이즈 커서가 아니면 egui·surface·링크 순으로 커서를 판단한다.
@@ -730,10 +839,10 @@ impl GpuState {
         state: &mut MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         window: &Window,
-    ) -> Result<(), wgpu::SurfaceError> {
+        surface: NativeSurface,
+    ) -> Result<PreparedFrame, wgpu::SurfaceError> {
         // 무대에서도 입력을 소비해 나간 뒤 한꺼번에 전달되지 않게 한다.
-        stall_watchdog::set_phase(stall_watchdog::Phase::Acquire);
-        let output = self.acquire_surface()?;
+        let output = surface.output?;
         let egui::FullOutput {
             platform_output,
             textures_delta,
@@ -754,7 +863,7 @@ impl GpuState {
                 },
             )
         };
-        self.apply_platform_output(window, state, engine, platform_output);
+        let ime_allowed = Self::frame_ime_allowed(state, engine, &platform_output);
 
         let paint_jobs = self.egui_ctx.tessellate(shapes, pixels_per_point);
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
@@ -762,61 +871,54 @@ impl GpuState {
             pixels_per_point,
         };
 
-        stall_watchdog::set_phase(stall_watchdog::Phase::Submit);
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        self.render_clear_pass(&view, state, engine);
-        self.render_egui_pass(&view, &textures_delta, &paint_jobs, &screen_descriptor);
-        self.free_egui_textures(&textures_delta);
-
-        if let Some(path) = self.pending_screenshot.take() {
-            self.capture_frame_to_png(&output.texture, self.size.width, self.size.height, &path);
-        }
-        stall_watchdog::set_phase(stall_watchdog::Phase::Present);
-        let present_start = std::time::Instant::now();
-        output.present();
-        tracing::debug!(target: "tasty::gpu::surface", phase = "present",
-            elapsed_us = present_start.elapsed().as_micros() as u64);
-        // 무대 프레임은 터미널 인스턴스를 쌓지 않는다. 렌더러에 남은 직전 프레임 값을 보고하지 않는다.
-        self.presented_instances = (0, 0);
-        Ok(())
+        Ok(PreparedFrame {
+            output,
+            platform: platform_output,
+            font: None,
+            ime_allowed,
+            textures: textures_delta,
+            paint_jobs,
+            screen: screen_descriptor,
+            surfaces: None,
+            meshes: None,
+            background_opacity: engine.settings.appearance.background_opacity,
+            started: std::time::Instant::now(),
+            timing: Default::default(),
+        })
     }
 
     /// 다음 입력의 IME 허용은 창의 지금 포커스 노드로 정한다(`ime_permission::window_ime_allowed`).
     /// Windows는 한/영 전환 문제를 피하기 위해 항상 허용한다.
-    fn apply_platform_output(
-        &mut self,
-        window: &Window,
+    fn frame_ime_allowed(
         state: &mut MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-        platform_output: egui::PlatformOutput,
-    ) {
-        self.egui_state.set_allow_ime(false);
-
-        #[cfg(not(windows))]
-        let ime_widget_focused = platform_output.ime.is_some();
-
-        self.apply_egui_output(window, platform_output);
-
+        engine: &EngineRead<'_>,
+        output: &egui::PlatformOutput,
+    ) -> bool {
         #[cfg(not(windows))]
         {
-            // 허용 대상은 다음 입력의 출발 노드(지금 포커스 노드)다. 그린 몫 위젯의 IME 출력은 그 몫이 같은 host
-            // 인스턴스일 때만 근거가 된다.
-            let drawn = state.closed_segment_focus;
-            window.set_ime_allowed(ime_permission::window_ime_allowed(
+            ime_permission::window_ime_allowed(
                 state,
                 engine,
-                drawn,
-                ime_widget_focused,
-            ));
+                state.closed_segment_focus,
+                output.ime.is_some(),
+            )
         }
         #[cfg(windows)]
         {
-            // Windows는 팝업 포커스와 무관하게 IME를 허용하므로 포커스 노드를 판정하지 않는다.
-            let _ = (state.closed_segment_focus, engine);
-            window.set_ime_allowed(true);
+            let _platform_manages_ime = (state, engine, output);
+            true
         }
+    }
+
+    fn apply_platform_output(
+        &mut self,
+        window: &Window,
+        output: egui::PlatformOutput,
+        ime_allowed: bool,
+    ) {
+        self.egui_state.set_allow_ime(false);
+        self.apply_egui_output(window, output);
+        window.set_ime_allowed(ime_allowed);
     }
 
     /// 자원 개수를 바꾸지 않고 읽어 system.gpu_stats에 제공한다.
@@ -889,6 +991,10 @@ impl GpuState {
     }
 
     /// Compute grid size for a given rect.
+    pub(crate) fn surface_size_limit(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
     pub fn grid_size_for_rect(&self, rect: &PhysicalRect) -> (usize, usize) {
         self.renderer.grid_size_for_rect(rect)
     }

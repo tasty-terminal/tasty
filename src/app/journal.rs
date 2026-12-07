@@ -18,6 +18,8 @@ mod save_failures;
 mod unowned;
 #[cfg(feature = "gui")]
 mod view_writes;
+#[cfg(feature = "gui")]
+pub(crate) mod window_inputs;
 
 use crate::runtime::engine_session::{EngineId, EngineSession};
 use crate::runtime::journal_product::{
@@ -70,6 +72,8 @@ pub(crate) struct JournalApplication {
     #[cfg(feature = "gui")]
     popup_publications: Vec<PopupPublication>,
     completion_views: HashMap<EngineId, crate::runtime::journal_product::CompletionView>,
+    #[cfg(feature = "gui")]
+    completion_windows: HashMap<EngineId, super::engine_registry::WindowAttachment>,
     /// 엔진의 workspace 를 보여 주는 창마다의 터미널 영역. split 의 탐색기 하한 판정에만 쓰며 journal 에
     /// 저장하지 않는다.
     split_geometries: HashMap<EngineId, Vec<commands::split_floor::ShownWorkspace>>,
@@ -157,58 +161,12 @@ impl JournalApplication {
         self.worker.metrics_handle()
     }
 
-    /// 엔진의 workspace 를 보여 주는 창들의 터미널 영역을 기록한다. 기록이 없는 workspace 의 split 에는
-    /// 하한이 없다.
-    #[cfg(feature = "gui")]
-    pub(crate) fn update_split_geometry(
-        &mut self,
-        id: EngineId,
-        views: Vec<commands::split_floor::ShownWorkspace>,
-    ) {
-        self.split_geometries.insert(id, views);
-    }
-
-    /// 창이 닫힌 엔진의 기록을 지운다.
-    #[cfg(feature = "gui")]
-    pub(crate) fn retain_split_geometries(&mut self, shown: impl Fn(EngineId) -> bool) {
-        self.split_geometries.retain(|id, _| shown(*id));
-    }
-
     pub(crate) fn update_completion_view(
         &mut self,
         id: EngineId,
-        core: &crate::core::CoreState,
-        presentation: &dyn crate::model::StructurePresentation,
+        view: crate::runtime::journal_product::CompletionView,
     ) {
-        let mut focused_panes = std::collections::BTreeMap::new();
-        let mut selected_tabs = std::collections::BTreeMap::new();
-        let mut selected_surfaces = std::collections::BTreeMap::new();
-        for workspace in &core.workspaces() {
-            if let Some(pane) = presentation.pane_id(workspace) {
-                focused_panes.insert(workspace.id, pane);
-            }
-            for pane in workspace.pane_layout().all_pane_ids() {
-                if let Some(pane) = workspace.pane_layout().find_pane(pane) {
-                    if let Some(tab) = pane.tabs.get(presentation.tab_index(pane)) {
-                        selected_tabs.insert(pane.id, tab.id);
-                    }
-                    for tab in &pane.tabs {
-                        if let Some(surface) = presentation.surface_id(tab) {
-                            selected_surfaces.insert(tab.id, surface);
-                        }
-                    }
-                }
-            }
-        }
-        self.completion_views.insert(
-            id,
-            crate::runtime::journal_product::CompletionView {
-                focused_panes,
-                mirror_count: core.mirror_workspaces().len(),
-                selected_tabs,
-                selected_surfaces,
-            },
-        );
+        self.completion_views.insert(id, view);
     }
 
     #[cfg(test)]
@@ -251,6 +209,8 @@ impl JournalApplication {
             popup_publications: Vec::new(),
             replacements: Vec::new(),
             completion_views: Default::default(),
+            #[cfg(feature = "gui")]
+            completion_windows: Default::default(),
             split_geometries: Default::default(),
             wake,
             opening: HashMap::new(),

@@ -198,11 +198,7 @@ pub fn handle_dispatch(
         result_place: crate::file::dispatch::FileResultPlace::Unbound,
     };
     // 새 탭 선택과 실패 알림도 같은 요청 출처를 사용한다.
-    out.push(match dispatch_origin {
-        crate::file::dispatch::FileDispatchOrigin::User => intent.from_user_menu("plugin_popup"),
-        crate::file::dispatch::FileDispatchOrigin::Agent
-        | crate::file::dispatch::FileDispatchOrigin::PluginUnverified => intent.from_agent_ipc(),
-    });
+    out.dispatch_file(intent, dispatch_origin);
     JsonRpcResponse::success(
         id,
         json!({
@@ -280,10 +276,9 @@ mod tests {
 
     #[test]
     fn dispatch_rejects_a_url_in_the_path_param() {
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
-        let mut scope =
-            crate::ipc::request_scope::RequestScope::capture(&mut state, engine.core, None);
+        let mut scope = crate::ipc::request_scope::RequestScope::capture(&state, engine.core, None);
         let mut out = crate::ipc::window_port::IntentOutbox::default();
         let resp = handle_dispatch(
             &mut out,
@@ -310,10 +305,9 @@ mod tests {
     }
     #[test]
     fn dispatch_rejects_missing_origin_before_enqueueing() {
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let (state, mut engine_session) = crate::state::tests::test_state();
         let engine = engine_session.borrow_mut();
-        let mut scope =
-            crate::ipc::request_scope::RequestScope::capture(&mut state, engine.core, None);
+        let mut scope = crate::ipc::request_scope::RequestScope::capture(&state, engine.core, None);
         let mut out = crate::ipc::window_port::IntentOutbox::default();
         let response = handle_dispatch(
             &mut out,

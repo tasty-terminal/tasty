@@ -71,14 +71,85 @@ impl App {
         method: &str,
         params: &serde_json::Value,
     ) -> Result<Option<WindowId>, String> {
+        self.engines.sessions.request_window(
+            self.view.views.keys().copied(),
+            self.main_window_count(),
+            method,
+            params,
+        )
+    }
+}
+
+impl crate::app::engine_registry::SessionRoots {
+    /// Follow the published window order. The engine only needs IDs, even for a multi-window request.
+    pub(super) fn window_with_resource<'a>(
+        &'a self,
+        order: impl Iterator<Item = WindowId> + 'a,
+        resource: crate::core::request_target::ResourceId,
+    ) -> Option<WindowId> {
+        self.windows_in(order)
+            .find(|(_, e)| crate::core::request_target::engine_has_resource(e, resource))
+            .map(|(window, _)| window)
+    }
+
+    /// A named request can fall through to its parked owner. Only an implicit target may use focus.
+    /// Check ambiguous or malformed window targets even when admission already fixed an engine.
+    pub(super) fn structural_target<'a>(
+        &'a self,
+        order: impl Iterator<Item = WindowId> + Clone + 'a,
+        main_window_count: usize,
+        focus: Option<WindowId>,
+        fixed: Option<crate::runtime::engine_session::EngineId>,
+        request: &crate::ipc::protocol::JsonRpcRequest,
+    ) -> Result<crate::runtime::engine_session::EngineId, String> {
+        let named = request_resource_id(&request.method, &request.params);
+        let owner =
+            self.request_window(order, main_window_count, &request.method, &request.params)?;
+        let window = if named.is_some() {
+            owner
+        } else {
+            owner.or(focus)
+        };
+        fixed
+            .or_else(|| self.journal_engine(window, named))
+            .ok_or_else(|| unavailable_engine_message(request))
+    }
+
+    pub(super) fn request_window<'a>(
+        &'a self,
+        order: impl Iterator<Item = WindowId> + Clone + 'a,
+        main_window_count: usize,
+        method: &str,
+        params: &serde_json::Value,
+    ) -> Result<Option<WindowId>, String> {
         resolve_request_owner(
             method,
             params,
-            self.main_window_count(),
-            |rid| self.find_main_with_resource(rid),
-            |target| self.find_main_with_workspace_target(target),
+            main_window_count,
+            |rid| self.window_with_resource(order.clone(), rid),
+            |target| {
+                if let Ok(id) = target.parse::<u32>()
+                    && let Some((window, _)) = self
+                        .windows_in(order.clone())
+                        .find(|(_, e)| e.has_workspace(id))
+                {
+                    return Ok(Some(window));
+                }
+                super::window_access::find_workspace_by_name(
+                    self.windows_in(order.clone())
+                        .map(|(window, engine)| (window, engine.core)),
+                    target,
+                )
+            },
         )
     }
+}
+
+pub(super) fn unavailable_engine_message(request: &crate::ipc::protocol::JsonRpcRequest) -> String {
+    request_resource_id(&request.method, &request.params).map_or_else(
+        || "no engine is available for structural request".to_owned(),
+        |resource| crate::core::request_target::unowned_target_message(resource, &request.method),
+    )
 }
 
 /// 핸들러가 받을 `surface_id`를 실은 `surface.meta.*` 요청. 이 메서드들은 `workspace`를 쓰지 않으므로,

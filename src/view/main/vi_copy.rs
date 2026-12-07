@@ -76,14 +76,24 @@ use super::MainView;
 impl MainView {
     /// `pending_enter_copy_mode` 플래그를 소비하고 mode 진입을 시도한다.
     pub(crate) fn try_enter_vi_copy_mode(&mut self, engine: &EngineRead<'_>) {
-        let active = self.selection.vi.as_ref().map(|vi| vi.surface_id);
+        let active = self
+            .presentation
+            .selection
+            .vi
+            .as_ref()
+            .map(|vi| vi.surface_id);
         let mode = take_vi_copy_entry(&mut self.state, engine, active);
         self.start_vi_copy(mode);
     }
 
     /// 입력 시점에 정한 터미널 `sid` 에서 mode 진입을 시도한다.
     pub(crate) fn enter_vi_copy_mode_on(&mut self, engine: &EngineRead<'_>, sid: u32) {
-        let active = self.selection.vi.as_ref().map(|vi| vi.surface_id);
+        let active = self
+            .presentation
+            .selection
+            .vi
+            .as_ref()
+            .map(|vi| vi.surface_id);
         let mode = vi_copy_entry(&mut self.state, engine, active, Some(sid));
         self.start_vi_copy(mode);
     }
@@ -92,8 +102,8 @@ impl MainView {
         let Some(mode) = mode else {
             return;
         };
-        self.selection.vi = Some(mode);
-        self.selection.mouse = None;
+        self.presentation.selection.vi = Some(mode);
+        self.presentation.selection.mouse = None;
         self.base.state.dirty = true;
     }
 
@@ -104,23 +114,29 @@ impl MainView {
         key: &winit::keyboard::Key,
         modifiers: ModifiersState,
     ) -> bool {
-        if self.selection.vi.is_none() {
+        if self.presentation.selection.vi.is_none() {
             return false;
         }
 
         let sid = self
+            .presentation
             .selection
             .vi
             .as_ref()
             .expect("vi mode exists")
             .surface_id;
         let Some(terminal) = engine.as_ref().visible_terminal(sid) else {
-            self.selection.vi = None;
+            self.presentation.selection.vi = None;
             return true;
         };
         let viewport = self.state.terminal_views.get(engine, sid);
         let outcome = terminal.with_view(&viewport, |view| {
-            let vi = self.selection.vi.as_mut().expect("vi mode exists");
+            let vi = self
+                .presentation
+                .selection
+                .vi
+                .as_mut()
+                .expect("vi mode exists");
             handle_vi_key(vi, &view, key, modifiers)
         });
 
@@ -134,13 +150,14 @@ impl MainView {
                 self.vi_copy_yank(engine);
             }
             ViKeyOutcome::Exit => {
-                self.selection.vi = None;
+                self.presentation.selection.vi = None;
             }
             ViKeyOutcome::SearchCommit {
                 query,
                 direction: _,
             } => {
                 let surface_id = self
+                    .presentation
                     .selection
                     .vi
                     .as_ref()
@@ -161,6 +178,7 @@ impl MainView {
             }
             ViKeyOutcome::InvalidRegister => {
                 let sid = self
+                    .presentation
                     .selection
                     .vi
                     .as_ref()
@@ -173,6 +191,7 @@ impl MainView {
             }
             ViKeyOutcome::MacroRecordToggle => {
                 let (sid, recording) = self
+                    .presentation
                     .selection
                     .vi
                     .as_ref()
@@ -190,6 +209,7 @@ impl MainView {
             }
             ViKeyOutcome::MacroReplayFailed => {
                 let sid = self
+                    .presentation
                     .selection
                     .vi
                     .as_ref()
@@ -207,7 +227,7 @@ impl MainView {
 
     /// cursor 가 viewport 밖이면 scroll 하여 정렬.
     fn vi_copy_viewport_align(&mut self, engine: &EngineRead<'_>) {
-        let Some(vi) = self.selection.vi.as_ref() else {
+        let Some(vi) = self.presentation.selection.vi.as_ref() else {
             return;
         };
         let cursor = vi.cursor;
@@ -229,12 +249,12 @@ impl MainView {
 
     /// 현재 vi selection 을 클립보드에 복사하고 mode 종료.
     fn vi_copy_yank(&mut self, engine: &EngineRead<'_>) {
-        let Some(vi) = self.selection.vi.as_ref() else {
+        let Some(vi) = self.presentation.selection.vi.as_ref() else {
             return;
         };
         if !vi.has_visual() {
             // visual 없으면 yank 무의미 — mode 종료만.
-            self.selection.vi = None;
+            self.presentation.selection.vi = None;
             return;
         }
         let sel = vi.live_selection();
@@ -245,7 +265,7 @@ impl MainView {
             None => String::new(),
         };
         if text.is_empty() {
-            self.selection.vi = None;
+            self.presentation.selection.vi = None;
             return;
         }
         if !self.copy_text(
@@ -257,14 +277,14 @@ impl MainView {
         ) {
             return;
         }
-        self.selection.vi = None;
+        self.presentation.selection.vi = None;
     }
 
     fn vi_copy_search_navigate(&mut self, engine: &EngineRead<'_>, forward: bool) {
         if self.state.search.matches.is_empty() {
             return;
         }
-        let Some(vi) = self.selection.vi.as_ref() else {
+        let Some(vi) = self.presentation.selection.vi.as_ref() else {
             return;
         };
         let dir_forward = match vi.search.as_ref().map(|s| s.direction) {
@@ -289,7 +309,7 @@ impl MainView {
             Some(m) => m.clone(),
             None => return,
         };
-        if let Some(vi) = view.selection.vi.as_mut() {
+        if let Some(vi) = view.presentation.selection.vi.as_mut() {
             vi.cursor = SelectionPoint {
                 epoch: view.state.search.epoch,
                 col: m.col_start,
@@ -302,7 +322,7 @@ impl MainView {
     /// `live_selection` 우선 — vi mode 의 1-cell cursor 또는 visual selection 을
     /// mouse text_selection 보다 우선 반환. None 이면 기존 text_selection 그대로.
     pub(crate) fn active_text_selection(&self) -> Option<crate::selection::TextSelection> {
-        self.selection.active()
+        self.presentation.selection.active()
     }
 }
 

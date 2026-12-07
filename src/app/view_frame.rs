@@ -2,6 +2,20 @@
 use super::App;
 use super::frame_effect::FramePhase;
 impl App {
+    pub(super) fn resize_main_surface(&mut self, id: winit::window::WindowId) {
+        if self
+            .with_native_view(id, crate::view::MainView::resize_native_surface)
+            .is_none()
+        {
+            return;
+        }
+        if let Some(main) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut())
+            && let Some(engine) = self.engines.window_read(id)
+        {
+            main.apply_window_geometry(&engine);
+        }
+    }
+
     pub(crate) fn redraw_main_window(&mut self, id: winit::window::WindowId) {
         self.dispatch_pending_intents();
         if self.journal.is_halted() || self.journal.pauses_observation() {
@@ -34,6 +48,21 @@ impl App {
                 )
                 .into();
         }
+        let rescaled = self
+            .view
+            .views
+            .get(&id)
+            .and_then(|v| v.as_main())
+            .is_some_and(|main| {
+                (main.base.winit.scale_factor() as f32 - main.base.gpu.scale_factor()).abs()
+                    > f32::EPSILON
+            })
+            && self
+                .with_native_view(id, |main| main.base.gpu.sync_scale_factor(&main.base.winit))
+                .unwrap_or(false);
+        if self.journal.pauses_observation() || self.journal.is_halted() {
+            return;
+        }
         let Some(session) = self.engines.session_mut(engine) else {
             return;
         };
@@ -58,7 +87,7 @@ impl App {
             tracing::debug!(window = ?id, "shared lists: copy refreshed before redraw");
             crate::view::ui::View::mark_dirty(view);
         }
-        view.prepare_redraw(&session.read());
+        view.prepare_redraw(&session.read(), rescaled);
         shell.prepare_ms = t0.elapsed().as_secs_f64() * 1000.0;
         apply_frame_effects(
             &mut view.state,
@@ -97,12 +126,81 @@ impl App {
             }
         }
         shell.mesh_relay_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        view.render_if_dirty(
-            &session.read(),
-            self.plugin_manager
-                .as_ref()
-                .map(super::plugin_display::PluginDisplay::new),
-        );
+        let revision = session.core_state.committed_structure_revision();
+        let surface = if view.ready_for_surface() {
+            let capture = view
+                .base
+                .gpu
+                .take_surface_capture(&view.state, &session.read());
+            let popup_frames = self.plugin_manager.as_ref().map(|mgr| {
+                let display = super::plugin_display::PluginDisplay::new(mgr);
+                let bodies = crate::plugin_bridge::popup_scope::bodies_to_decode(
+                    &view.state.plugin_mesh_popup_regions,
+                    display
+                        .local_popups(&view.state.popups)
+                        .map(|(id, _, _, _)| id),
+                );
+                let frames = bodies
+                    .iter()
+                    .copied()
+                    .filter_map(|id| {
+                        let frame = display.popup_mesh_frame(id)?;
+                        Some((id, display.retain_frame(frame, &frame.plugin_id)))
+                    })
+                    .collect::<Vec<_>>();
+                (bodies, frames)
+            });
+            self.with_native_view(id, |main| {
+                let mut output = main.acquire_surface_frame();
+                if let Some(capture) = capture {
+                    main.base.gpu.capture_surface(capture);
+                }
+                if let Some((bodies, frames)) = popup_frames {
+                    output.popup_bodies = bodies;
+                    main.base.gpu.prepare_mesh_popups(&frames);
+                }
+                output
+            })
+        } else {
+            None
+        };
+        let Some(view) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut()) else {
+            return;
+        };
+        let Some(session) = self.engines.session_mut(engine) else {
+            return;
+        };
+        // Geometry and input above belong to this precise projection. A durable change
+        // during acquisition schedules a fresh frame before egui consumes pending input.
+        if self.journal.pauses_observation()
+            || self.journal.is_halted()
+            || session.core_state.committed_structure_revision() != revision
+        {
+            view.state.finish_frame_key_focus(&session.read(), false);
+            crate::view::ui::View::mark_dirty(view);
+            return;
+        }
+        let display = self
+            .plugin_manager
+            .as_ref()
+            .map(super::plugin_display::PluginDisplay::new);
+        let frame = view.prepare_surface_frame(surface, &session.read(), display);
+        let shown = frame.map(|frame| self.present_owned_frame(id, frame));
+        let Some(view) = self
+            .view
+            .views
+            .get_mut(&id)
+            .and_then(|view| view.as_main_mut())
+        else {
+            return;
+        };
+        // A presentation may outlive the engine read that prepared it.
+        let Some(session) = self.engines.session_mut(engine) else {
+            return;
+        };
+        if let Some(shown) = shown {
+            view.finish_surface_frame(&session.read(), shown);
+        }
         // A banner decision from this frame must update its gate before native reload/sync.
         apply_frame_effects(
             &mut view.state,
@@ -126,13 +224,25 @@ impl App {
             &self.services.navigation_proofs,
         );
         // 같은 프레임 동기화가 정한 모드·그림 위치로 창 단위 오버레이 host 를 맞춘다.
-        super::webview_sync::settle_overlay_host(
-            view,
-            &self.gpu_instance,
-            self.gpu_adapter.as_deref(),
-        );
+        if !view.webviews.is_empty()
+            || view.state.webview_overlay.host
+                == crate::state::webview_overlay::OverlayHostSlot::Attached
+        {
+            let instance = self.gpu_instance.clone();
+            self.with_native_resources(|views, adapter| {
+                if let Some(view) = views.views.get_mut(&id).and_then(|v| v.as_main_mut()) {
+                    super::webview_sync::settle_overlay_host(
+                        view,
+                        instance.get().expect("rendering window has a GPU"),
+                        adapter.as_deref(),
+                    );
+                }
+            });
+        }
         shell.webview_sync_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        view.base.gpu.perf.push_shell(shell);
+        if let Some(view) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut()) {
+            view.base.gpu.perf.push_shell(shell);
+        }
         self.process_remote_tool_requests(id);
         // 팔레트 명령은 렌더 뒤에 실행되므로 그 편집 요청을 이 프레임에서 꺼낸다.
         self.begin_plugin_field_edit(id);

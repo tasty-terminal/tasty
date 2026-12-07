@@ -12,12 +12,78 @@ use crate::ipc::handler::{
 };
 use crate::ipc::protocol::JsonRpcResponse;
 
+/// These lists cover the same attached and parked sessions on either thread.
+#[derive(Clone, Copy)]
+pub(in crate::app) enum SessionList {
+    Workspaces,
+    Surfaces,
+    Panes,
+    Tree,
+}
+impl SessionList {
+    pub(in crate::app) fn for_method(method: &str) -> Option<Self> {
+        match method {
+            "workspace.list" => Some(Self::Workspaces),
+            "surface.list" => Some(Self::Surfaces),
+            "pane.list" => Some(Self::Panes),
+            "tree" => Some(Self::Tree),
+            _ => None,
+        }
+    }
+
+    pub(in crate::app) fn collect<'a>(
+        self,
+        id: serde_json::Value,
+        sessions: impl Iterator<
+            Item = (
+                crate::ipc::request_scope::RequestScope,
+                crate::runtime::engine_access::EngineRef<'a>,
+            ),
+        >,
+    ) -> JsonRpcResponse {
+        use crate::ipc::window_port::IpcWindow;
+        let mut rows = Vec::new();
+        for (scope, session) in sessions {
+            let response = match self {
+                Self::Workspaces => workspace::handle_workspace_list(&scope, &session, id.clone()),
+                Self::Surfaces => surface::handle_surface_list(&session, id.clone()),
+                Self::Tree => {
+                    rows.extend(host_ipc::handler::build_engine_tree(
+                        scope.presentation(),
+                        scope.active_workspace_index(session.core),
+                        &session.read(),
+                    ));
+                    continue;
+                }
+                Self::Panes => {
+                    pane::handle_pane_list(scope.presentation(), session.core, id.clone())
+                }
+            };
+            if let Some(serde_json::Value::Array(mut result)) = response.result {
+                rows.append(&mut result);
+            }
+        }
+        JsonRpcResponse::success(id, serde_json::Value::Array(rows))
+    }
+}
+
 impl App {
     pub(crate) fn dispatch_list_global(
         &mut self,
         request: &host_ipc::protocol::JsonRpcRequest,
     ) -> Option<JsonRpcResponse> {
         let id = request.id.clone().unwrap_or(serde_json::Value::Null);
+        if let Some(list) = SessionList::for_method(&request.method) {
+            return Some(list.collect(
+                id,
+                self.engines().sessions().map(|(state, engine)| {
+                    (
+                        crate::ipc::request_scope::RequestScope::capture(state, engine.core, None),
+                        engine,
+                    )
+                }),
+            ));
+        }
         match request.method.as_str() {
             "notification.counts" | "notification.read" => {
                 let read = request.method == "notification.read";
@@ -67,29 +133,6 @@ impl App {
                     json!(notification::latest_notifications(rows)),
                 ))
             }
-            "workspace.list" => Some(self.collect_list(id, |_c, s, e, id| {
-                workspace::handle_workspace_list(
-                    &crate::ipc::request_scope::RequestScope::capture(s, e.core, None),
-                    &e.as_ref(),
-                    id,
-                )
-            })),
-            "surface.list" => Some(self.collect_list(id, |_c, _s, e, id| {
-                surface::handle_surface_list(&e.as_ref(), id)
-            })),
-            "pane.list" => Some(self.collect_list(id, |_c, s, e, id| {
-                pane::handle_pane_list(&s.navigation, e, id)
-            })),
-            "tree" => Some(self.collect_list(id, |_c, s, e, id| {
-                JsonRpcResponse::success(
-                    id,
-                    json!(host_ipc::handler::build_engine_tree(
-                        &s.navigation,
-                        s.active_workspace_index(e.core),
-                        &e.read()
-                    )),
-                )
-            })),
             "pty.list" => {
                 Some(self.collect_field(id, "ptys", |_c, _s, e, id| pty::handle_list(e, id)))
             }

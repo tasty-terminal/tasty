@@ -12,7 +12,7 @@ impl MainView {
             self.left_mouse_down = false;
             self.left_select_bypass = false;
             self.link_click_consumed = false;
-            if let Some(selection) = &mut self.selection.mouse {
+            if let Some(selection) = &mut self.presentation.selection.mouse {
                 selection.dragging = false;
             }
         } else if button == MouseButton::Right {
@@ -91,6 +91,7 @@ impl MainView {
                 if self.dragging_divider.is_some() {
                     self.move_divider(engine, x, y);
                 } else if let Some(sid) = self
+                    .presentation
                     .selection
                     .mouse
                     .as_ref()
@@ -103,7 +104,7 @@ impl MainView {
                         y,
                         &self.compute_terminal_rect(),
                     )
-                    && let Some(selection) = &mut self.selection.mouse
+                    && let Some(selection) = &mut self.presentation.selection.mouse
                 {
                     selection.drag_to(point);
                     self.mark_dirty();

@@ -12,8 +12,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 pub(super) use crate::app::telemetry::persist_anomaly;
 
 pub(in crate::adapters::ipc::handler) fn fire_anomaly_notification(
-    window: &mut dyn crate::ipc::window_port::IpcWindow,
-    out: &mut crate::ipc::window_port::IntentOutbox,
+    window: &mut crate::ipc::request_scope::GateScope,
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     anomaly: &Anomaly,
 ) {
@@ -34,21 +33,18 @@ pub(in crate::adapters::ipc::handler) fn fire_anomaly_notification(
     };
     let (title, body) = anomaly_notice_text(anomaly, &templates);
     let _ = engine; // 옛 직접 add 경로 제거 — cascade 가 라우팅 + add + host event 일괄.
-    out.push(
-        crate::app::command::DomainIntent::PushNotification {
-            level: crate::notification::NotificationLevel::Warning,
-            ws_id,
-            surface_id: 0,
-            title,
-            body,
-            source: "telemetry.anomaly".to_string(),
-            merge: crate::app::command::NotificationMerge::Coalesce,
-            terminal_event: false,
-            // 활성 workspace는 표시 위치일 뿐이다.
-            belonging: crate::app::command::NotificationBelonging::Placed,
-        }
-        .from_system(),
-    );
+    window.notify(crate::app::command::NotificationPush {
+        level: crate::notification::NotificationLevel::Warning,
+        ws_id,
+        surface_id: 0,
+        title,
+        body,
+        source: "telemetry.anomaly".to_string(),
+        merge: crate::app::command::NotificationMerge::Coalesce,
+        terminal_event: false,
+        // 활성 workspace는 표시 위치일 뿐이다.
+        belonging: crate::app::command::NotificationBelonging::Placed,
+    });
 }
 
 /// 이상 탐지 알림 문구의 번역 틀. 제품 경로는 `telemetry_notice.*` 키로 읽고, 시험은 언어 파일에서 읽은 값을 넣는다.

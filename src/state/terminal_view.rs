@@ -1,4 +1,4 @@
-//! Per-window display positions. Terminal resources remain in AppServices's existing store.
+//! Per-window display positions and owned terminal frames shown at each position.
 use crate::runtime::engine_read::EngineRead;
 use std::collections::HashMap;
 use tasty_terminal::{ContentCut, TerminalViewport};
@@ -12,11 +12,60 @@ struct SurfaceViewports {
 }
 
 #[derive(Default)]
-pub(crate) struct TerminalViewports(HashMap<u32, SurfaceViewports>);
+pub(crate) struct TerminalViewports {
+    positions: HashMap<u32, SurfaceViewports>,
+    frames: std::cell::RefCell<HashMap<u32, std::sync::Arc<tasty_cell_renderer::TerminalFrame>>>,
+}
+
+pub(crate) use tasty_view::terminal_pass::{TerminalDisplay, TerminalPaintRegion};
 
 impl TerminalViewports {
+    pub(crate) fn display(
+        &self,
+        engine: &EngineRead<'_>,
+        surface_id: u32,
+    ) -> Option<TerminalDisplay> {
+        let terminal = engine.visible_terminal(surface_id)?;
+        let frames = self.frames.borrow();
+        let display = TerminalDisplay::capture_after(
+            terminal,
+            self.get(engine, surface_id),
+            engine.live.occupancy.is_hard_occupied(surface_id),
+            frames.get(&surface_id),
+        );
+        Some(display)
+    }
+
+    pub(crate) fn paint_region(
+        &self,
+        engine: &EngineRead<'_>,
+        id: u32,
+        rect: crate::model::PhysicalRect,
+        key_focus: Option<u32>,
+    ) -> Option<TerminalPaintRegion> {
+        let terminal = engine.visible_terminal(id)?;
+        let focus = super::surface_focus::TerminalFocusPaint::of(
+            super::surface_focus::bed_focused(key_focus, id, &engine.live.occupancy),
+            || terminal.should_suppress_cursor_during_output(),
+        );
+        let display = self.display(engine, id)?;
+        self.frames.borrow_mut().insert(id, display.frame.clone());
+        Some(TerminalPaintRegion {
+            id,
+            rect,
+            display,
+            focus,
+        })
+    }
+
+    pub(crate) fn retain_drawn_frames(&self, regions: &[TerminalPaintRegion]) {
+        self.frames
+            .borrow_mut()
+            .retain(|sid, _| regions.iter().any(|region| region.id == *sid));
+    }
+
     pub fn get(&self, engine: &EngineRead<'_>, surface_id: u32) -> TerminalViewport {
-        self.0
+        self.positions
             .get(&surface_id)
             .map_or(TerminalViewport::LIVE, |entry| {
                 if engine.live.occupancy.is_hard_occupied(surface_id) {
@@ -35,7 +84,7 @@ impl TerminalViewports {
         let Some(terminal) = engine.visible_terminal(surface_id) else {
             return;
         };
-        let entry = self.0.entry(surface_id).or_default();
+        let entry = self.positions.entry(surface_id).or_default();
         let viewport = if engine.live.occupancy.is_hard_occupied(surface_id) {
             &mut entry.readonly
         } else {
@@ -45,10 +94,14 @@ impl TerminalViewports {
         terminal.with_view(&current, |view| apply(viewport, view.cut()));
     }
     pub fn remove(&mut self, surface_id: u32) {
-        self.0.remove(&surface_id);
+        self.positions.remove(&surface_id);
+        self.frames.get_mut().remove(&surface_id);
     }
     pub fn retain(&mut self, engine: &CoreState) {
-        self.0.retain(|id, _| engine.has_surface(*id));
+        self.positions.retain(|id, _| engine.has_surface(*id));
+        self.frames
+            .get_mut()
+            .retain(|id, _| engine.has_surface(*id));
     }
 }
 
@@ -91,11 +144,11 @@ mod tests {
         );
         state
             .terminal_views
-            .0
+            .positions
             .insert(u32::MAX, SurfaceViewports::default());
         state.reconcile_presentation(&engine);
-        assert!(!state.terminal_views.0.contains_key(&u32::MAX));
+        assert!(!state.terminal_views.positions.contains_key(&u32::MAX));
         state.release_surface_views(sid);
-        assert!(state.terminal_views.0.is_empty());
+        assert!(state.terminal_views.positions.is_empty());
     }
 }

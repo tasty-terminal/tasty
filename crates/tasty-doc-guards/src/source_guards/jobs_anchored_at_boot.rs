@@ -77,8 +77,8 @@ const ANCHORS: &[Anchor] = &[
         job: "agent 재시작 정화·핸들 재적재",
         call: "purge_stale_agent_state_on_boot",
         combo: "gui",
-        file: "src/app/boot_machine.rs",
-        func: "fn finish_boot",
+        file: "src/app/boot_machine/work.rs",
+        func: "fn advance",
     },
 ];
 

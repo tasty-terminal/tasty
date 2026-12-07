@@ -477,3 +477,56 @@ fn shutdown_answers_every_waiting_request_without_running_it() {
     }
     hold.release();
 }
+
+#[test]
+fn admission_on_the_engine_thread_denies_an_unprivileged_tab_creation() {
+    let (mut core, _) = rig();
+    let token = issue(&core);
+    let request = with_token("tab.create", &token);
+    let (mut view, mut session) = crate::state::tests::test_state();
+    let mut window = crate::ipc::request_scope::GateScope::capture(&view, &session.core_state);
+
+    let (response, outputs) = std::thread::scope(|threads| {
+        let session = &mut session;
+        threads
+            .spawn(move || {
+                let caller = resolve_caller_waiting(&core, &request).unwrap();
+                let mut request = request;
+                let mut progress = GateProgress::default();
+                while let Step::Pending =
+                    prepare_with(&core, &mut request, &caller, &mut progress, true)
+                {
+                }
+                let response = loop {
+                    match decide_scoped(
+                        &mut core,
+                        &mut window,
+                        &mut session.borrow_mut(),
+                        &request,
+                        &caller,
+                        &mut progress,
+                    ) {
+                        Step::Ready(Err(response)) => break response,
+                        Step::Ready(Ok(_)) => panic!("read-only token admitted tab.create"),
+                        Step::Pending => {
+                            progress.poll_with(&core, true);
+                        }
+                    }
+                };
+                (response, window.finish())
+            })
+            .join()
+            .unwrap()
+    });
+    assert_eq!(code(&response), -32001);
+    let data = response.error.unwrap().data.unwrap();
+    assert_eq!(data["method"], "tab.create");
+    #[cfg(feature = "gui")]
+    assert!(view.approval_inbox.is_empty());
+    outputs.apply(&mut view, &session.core_state);
+    #[cfg(feature = "gui")]
+    assert_eq!(
+        view.approval_inbox.front().unwrap().request.id.as_str(),
+        data["approval_id"].as_str().unwrap()
+    );
+}

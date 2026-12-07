@@ -4,20 +4,7 @@
 use crate::runtime::engine_read::EngineRead;
 use crate::state::FocusedSurfaceType;
 
-/// 키·IME 사건이 가는 곳.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InputDestination {
-    /// 키 오버레이(팝업·무대·대화상자)가 받는다. 창은 배경으로 보내지 않는다.
-    Overlay,
-    /// 이 터미널 surface(PTY)가 받는다.
-    Terminal(u32),
-    /// 이 egui-mesh surface 의 plugin 이 받는다.
-    EguiMesh(u32),
-    /// 이 attach mesh mirror surface 의 원격 plugin 이 받는다.
-    AttachMesh(u32),
-    /// 받는 surface 가 없거나 입력을 받지 않는 surface 다. IME 조합은 이 surface 로 그린다.
-    Other(Option<u32>),
-}
+pub(crate) use tasty_view::surface_key::InputDestination;
 
 impl super::MainViewState {
     /// `overlay_open`(키는 `window_holds_terminal_keys`, IME 는 `window_keys_to_overlay`)이 거짓일 때 지금 포커스

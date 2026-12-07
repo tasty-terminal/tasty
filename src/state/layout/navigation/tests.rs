@@ -530,7 +530,7 @@ fn removed_category_presentation_is_reclaimed() {
             index: 1,
         }],
     );
-    state.navigation.collapsed_categories.insert(2);
+    state.navigation.collapsed_categories_mut().insert(2);
     state
         .tab_bar_scroll
         .insert(u32::MAX, crate::model::LogicalPx(12.0));

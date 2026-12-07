@@ -38,6 +38,60 @@ impl<'a> CheckedRequest<'a> {
     }
 }
 
+/// A transport command and the caller who passed the gate for that exact command. Moving the
+/// envelope between owners preserves the original reply, idempotency key and deadline.
+pub(crate) struct AdmittedIpc {
+    command: crate::ipc::server::IpcCommand,
+    caller: CallerContext,
+}
+
+pub(crate) enum IpcAdmission {
+    Admitted(AdmittedIpc),
+    Pending(crate::ipc::server::IpcCommand),
+    Answered,
+}
+
+impl AdmittedIpc {
+    pub(crate) fn check(
+        command: crate::ipc::server::IpcCommand,
+        caller: CallerContext,
+        gate: impl for<'a> FnOnce(
+            &'a JsonRpcRequest,
+            &'a CallerContext,
+        ) -> super::gate::Step<
+            Result<CheckedRequest<'a>, crate::ipc::protocol::JsonRpcResponse>,
+        >,
+    ) -> IpcAdmission {
+        match gate(&command.request, &caller) {
+            super::gate::Step::Ready(Ok(checked)) => {
+                assert!(
+                    std::ptr::eq(checked.request(), &command.request)
+                        && std::ptr::eq(checked.caller(), &caller)
+                );
+                IpcAdmission::Admitted(Self { command, caller })
+            }
+            super::gate::Step::Ready(Err(response)) => {
+                crate::ipc::server::send_response(&command.response_tx, response);
+                IpcAdmission::Answered
+            }
+            super::gate::Step::Pending => IpcAdmission::Pending(command),
+        }
+    }
+
+    pub(crate) fn command(&self) -> &crate::ipc::server::IpcCommand {
+        &self.command
+    }
+
+    pub(crate) fn checked(&self) -> CheckedRequest<'_> {
+        CheckedRequest::admitted(&self.command.request, &self.caller)
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn into_command(self) -> crate::ipc::server::IpcCommand {
+        self.command
+    }
+}
+
 /// An owned proof of the same admitted request, used only across application continuations.
 /// No deserialization or unrestricted constructor can fabricate successful gate checks.
 pub(crate) struct OwnedCheckedRequest {

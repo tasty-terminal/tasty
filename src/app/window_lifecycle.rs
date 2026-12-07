@@ -45,8 +45,15 @@ pub(super) fn boot_grid_size(
     gpu: &GpuState,
     sidebar_width: tasty_type_geometry::length::LogicalPx,
 ) -> (usize, usize) {
+    boot_grid_for_size(gpu, sidebar_width, gpu.size())
+}
+
+pub(super) fn boot_grid_for_size(
+    gpu: &GpuState,
+    sidebar_width: tasty_type_geometry::length::LogicalPx,
+    size: winit::dpi::PhysicalSize<u32>,
+) -> (usize, usize) {
     let sf = gpu.scale_factor();
-    let size = gpu.size();
     let sidebar_w = sidebar_width.to_physical(sf);
     let terminal_rect = crate::model::PhysicalRect {
         x: sidebar_w,
@@ -58,7 +65,37 @@ pub(super) fn boot_grid_size(
     gpu.grid_size_for_rect(&terminal_rect)
 }
 
+/// Plugin kinds needed by the committed startup tree.
+pub(in crate::app) fn boot_plugin_kinds(
+    engine: &crate::runtime::engine_access::EngineRef<'_>,
+) -> Vec<String> {
+    engine
+        .local_workspaces()
+        .iter()
+        .flat_map(|workspace| workspace.all_surface_ids())
+        .filter_map(|id| {
+            engine
+                .find_surface_by_id(id)
+                .and_then(|surface| {
+                    surface
+                        .as_any()
+                        .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
+                })
+                .filter(|surface| {
+                    surface.kind != "terminal"
+                        && engine
+                            .runtime
+                            .surface_registry
+                            .get_live(&surface.kind)
+                            .is_none()
+                })
+                .map(|surface| surface.kind.clone())
+        })
+        .collect()
+}
+
 /// 첫 부팅에서 engine을 세우는 데 함께 옮기는 자원 묶음.
+#[derive(Clone)]
 pub(super) struct FirstBootEngine {
     pub(super) cols: usize,
     pub(super) rows: usize,
@@ -231,13 +268,10 @@ impl App {
     /// 새 engine은 `settings`로 시작한다. 같은 창의 GPU 생성과 같은 값을 넘긴다.
     pub(super) fn ensure_engine_and_plugins(
         &mut self,
-        gpu: &GpuState,
+        (cols, rows): (usize, usize),
         settings: &crate::settings::Settings,
     ) -> anyhow::Result<()> {
-        let (cols, rows) = boot_grid_size(gpu, settings.appearance.scaled_sidebar_width());
-        let factory: crate::waker::SharedWakerFactory = Arc::new(
-            crate::waker_factory_winit::WinitWakerFactory::new(self.view.proxy.clone()),
-        );
+        let factory: crate::waker::SharedWakerFactory = self.terminal_waker();
         let layout_slot = self.claim_free_layout_slot();
 
         let prepared_plugins = self.plugin_manager.is_none().then(|| {
@@ -342,32 +376,9 @@ impl App {
     }
 
     pub(super) fn boot_required_plugin_kinds(&self) -> Vec<String> {
-        let Some(engine) = self.engines.pending() else {
-            return Vec::new();
-        };
-        engine
-            .local_workspaces()
-            .iter()
-            .flat_map(|workspace| workspace.all_surface_ids())
-            .filter_map(|id| {
-                engine
-                    .find_surface_by_id(id)
-                    .and_then(|surface| {
-                        surface
-                            .as_any()
-                            .downcast_ref::<crate::runtime::surface_restorer::JournalPlaceholder>()
-                    })
-                    .filter(|surface| {
-                        surface.kind != "terminal"
-                            && engine
-                                .runtime
-                                .surface_registry
-                                .get_live(&surface.kind)
-                                .is_none()
-                    })
-                    .map(|surface| surface.kind.clone())
-            })
-            .collect()
+        self.engines
+            .pending()
+            .map_or_else(Vec::new, |engine| boot_plugin_kinds(&engine))
     }
 
     pub(super) fn boot_pump_step_plugins_registered(&mut self, needed: &[String]) -> bool {
@@ -383,21 +394,6 @@ impl App {
         needed
             .iter()
             .all(|k| engine.runtime.surface_registry.get_live(k).is_some())
-    }
-
-    pub(super) fn boot_pump_step_remote_restores_done(&mut self) -> bool {
-        let still_pending = if let Some(mgr) = self.plugin_manager.as_mut() {
-            let hello_pairs = mgr.pump(std::time::Instant::now());
-            if !hello_pairs.is_empty() {
-                self.finalize_plugin_hello(hello_pairs);
-            }
-            self.plugin_manager
-                .as_ref()
-                .is_some_and(|m| m.has_pending_surface_restores())
-        } else {
-            false
-        };
-        !still_pending
     }
 
     /// 새 engine을 창에 배정하기 전 임시 관계로 둔다. 임시 engine은 하나뿐이다.
@@ -567,7 +563,7 @@ impl App {
             );
         }
 
-        let window = match event_loop.create_window(attrs) {
+        let window = match self.with_native_resources(|_, _| event_loop.create_window(attrs)) {
             Ok(w) => Arc::new(w),
             Err(e) => {
                 return Err(self.notify_window_creation_failed(
@@ -620,8 +616,11 @@ impl App {
             );
             (state, engine)
         } else {
-            self.ensure_engine_and_plugins(&gpu, &settings)
-                .map_err(|error| error.to_string())?;
+            self.ensure_engine_and_plugins(
+                boot_grid_size(&gpu, settings.appearance.scaled_sidebar_width()),
+                &settings,
+            )
+            .map_err(|error| error.to_string())?;
             let engine = self
                 .engines
                 .pending_id()

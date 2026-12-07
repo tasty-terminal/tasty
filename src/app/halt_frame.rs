@@ -137,7 +137,13 @@ impl App {
                 };
                 let shown = crate::adapters::ui::restore_notice::count(&main.state);
                 main.base.state.dirty = true;
-                main.render_if_dirty(&engine, None);
+                let surface = main
+                    .ready_for_surface()
+                    .then(|| main.acquire_surface_frame());
+                if let Some(frame) = main.prepare_surface_frame(surface, &engine, None) {
+                    let shown = main.submit_gpu_frame(frame);
+                    main.finish_surface_frame(&engine, shown);
+                }
                 // 이번 프레임의 안내 카드에 맞춰 native 페이지의 그림·입력 구멍만 다시 맞춘다.
                 if let Some(engine) = self.engines.window_engine(id) {
                     crate::app::webview_sync::sync_halted_clipping(main, &engine);

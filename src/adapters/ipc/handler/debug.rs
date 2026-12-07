@@ -462,7 +462,15 @@ pub(super) fn handle_debug_gpu_stall(
     let Some(ms) = params.get("ms").and_then(serde_json::Value::as_u64) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'ms' parameter (u64)");
     };
-    crate::stall_watchdog::arm_debug_stall(ms);
+    let site = match params.get("site").and_then(|v| v.as_str()) {
+        None | Some("present") => crate::stall_watchdog::StallSite::Present,
+        Some("configure") => crate::stall_watchdog::StallSite::Configure,
+        Some("readback") => crate::stall_watchdog::StallSite::Readback,
+        Some("acquire") => crate::stall_watchdog::StallSite::Acquire,
+        Some("window_wait") => crate::stall_watchdog::StallSite::WindowWait,
+        Some(_) => return JsonRpcResponse::invalid_params(id, "unknown native stall site"),
+    };
+    site.arm(ms);
     JsonRpcResponse::success(id, serde_json::json!({ "armed_ms": ms }))
 }
 

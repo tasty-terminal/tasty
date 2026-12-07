@@ -134,7 +134,7 @@ impl MainView {
             .map(|r| (r.id, r.rect))
             .collect();
 
-        let existing = self.state.attach_mesh_surfaces_existing(engine);
+        let existing = self.state.collect_attach_mesh_surfaces(engine, |sid| sid);
         let live: std::collections::HashSet<u32> = existing.into_iter().collect();
         self.attach_mesh_input.retain(|sid, _| live.contains(sid));
 

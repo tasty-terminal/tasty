@@ -99,6 +99,8 @@ impl EngineSession {
         }
         let mut session = Self {
             id: EngineId::issue(),
+            #[cfg(feature = "gui")]
+            window_generation: 0,
             remote: crate::remote::state::RemoteState::new(),
             live: crate::core::live::LiveDomainState::with_notifications(
                 next_ids.notification_counter(),

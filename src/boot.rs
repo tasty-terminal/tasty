@@ -281,7 +281,7 @@ fn run_gui(
         &serde_json::Value::Null,
     );
     crate::stall_watchdog::spawn();
-    event_loop.run_app(&mut app)?;
+    app.run_window_loop(event_loop)?;
     let code = app
         .state
         .shutdown
@@ -731,8 +731,13 @@ fn handle_headless_journal_ready(
     session: &mut crate::runtime::engine_session::EngineSession,
     waker: &crate::adapters::production::headless_waker::HeadlessWaker,
 ) -> std::ops::ControlFlow<()> {
-    app.journal
-        .update_completion_view(session.id, &session.core_state, &state.navigation);
+    app.journal.update_completion_view(
+        session.id,
+        crate::runtime::journal_product::CompletionView::capture(
+            &session.core_state,
+            &state.navigation,
+        ),
+    );
     if let Err(error) = app
         .journal
         .poll_bootstrap(&mut [session], app.plugin_manager.as_mut())

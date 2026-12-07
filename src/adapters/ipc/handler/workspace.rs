@@ -81,18 +81,6 @@ pub fn handle_workspace_list(
     JsonRpcResponse::success(id, json!(workspaces))
 }
 
-/// surface_id를 지정하면 그 대상의 cwd를 쓴다. 생략한 경우만 창의 포커스 surface를 따른다.
-fn inherit_cwd_for_create(
-    window: &dyn crate::ipc::window_port::IpcWindow,
-    engine: &EngineRef<'_>,
-    named_surface: Option<u32>,
-) -> Option<std::path::PathBuf> {
-    match named_surface {
-        Some(surface_id) => window.resolve_inherit_cwd_from_surface(engine, surface_id),
-        None => window.resolve_inherit_cwd(engine),
-    }
-}
-
 /// 명시한 상속 원본 surface의 cwd를 이 engine에서 찾는다. 이 engine에 그 surface가 없으면 None이다.
 /// 있으면 `Some(cwd)`이고, cwd는 로컬 상속과 같은 [`EngineRef::local_surface_cwd`]다. 터미널은 셸 위치,
 /// 비터미널은 `source_cwd`(explorer root, 파일의 부모 폴더 등)이고 모르면 `Some(None)`이다.
@@ -116,16 +104,6 @@ pub(crate) fn named_source_in<'a>(
         .find_map(|engine| named_source_cwd(&engine, surface))
 }
 
-/// `inherit_cwd`가 지목한 원본 surface. 모르는 값이어도 None이다(거절은 [`resolve_create_cwd`]가 한다).
-#[cfg(feature = "gui")]
-pub(crate) fn named_inherit_surface(params: &serde_json::Value) -> Option<u32> {
-    params
-        .get("inherit_cwd")
-        .filter(|value| !value.is_null())
-        .and_then(|value| serde_json::from_value::<InheritCwd>(value.clone()).ok())
-        .and_then(|value| value.surface())
-}
-
 /// 첫 surface 생성의 cwd를 정한다. 명시값은 kind와 관계없이 create에 넘긴다(explorer는 시작 폴더로 쓴다).
 /// 명시값이 없을 때 상속하는 것은 terminal뿐이다. 원격 mirror의 경로는 로컬 workspace에 상속하지 않는다.
 /// 잘못된 surface_id는 포커스 대상으로 대체하지 않고 거절한다. `named`는 `inherit_cwd`가 지목한 원본을
@@ -133,7 +111,7 @@ pub(crate) fn named_inherit_surface(params: &serde_json::Value) -> Option<u32> {
 pub(crate) fn resolve_create_cwd(
     params: &serde_json::Value,
     kind: &str,
-    window: &dyn crate::ipc::window_port::IpcWindow,
+    focused_surface: Option<u32>,
     engine: &EngineRef<'_>,
     named: &dyn Fn(u32) -> Option<Option<std::path::PathBuf>>,
     id: &serde_json::Value,
@@ -155,7 +133,10 @@ pub(crate) fn resolve_create_cwd(
     Ok(match explicit_cwd {
         Some(cwd) => Some(cwd),
         None if kind == "terminal" => match source {
-            None => inherit_cwd_for_create(window, engine, named_surface),
+            None if engine.runtime.settings.general.inherit_cwd => named_surface
+                .or(focused_surface)
+                .and_then(|surface| engine.local_surface_cwd(surface)),
+            None => None,
             Some(Named::Cwd(cwd)) => cwd,
             Some(Named::NoInherit) => None,
         },

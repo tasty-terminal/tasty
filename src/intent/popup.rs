@@ -25,17 +25,17 @@ pub fn handle(
             UiIntent::SetCategoryCollapsed { id, collapsed } => {
                 if intent.origin.is_user() && engine.categories().iter().any(|c| c.id == *id) {
                     if *collapsed {
-                        state.navigation.collapsed_categories.insert(*id);
+                        state.navigation.collapsed_categories_mut().insert(*id);
                     } else {
-                        state.navigation.collapsed_categories.remove(id);
+                        state.navigation.collapsed_categories_mut().remove(id);
                     }
                     engine.mark_layout_dirty();
                 }
             }
             UiIntent::ToggleCategoryCollapsed { id } => {
                 if intent.origin.is_user() && engine.categories().iter().any(|c| c.id == *id) {
-                    if !state.navigation.collapsed_categories.remove(id) {
-                        state.navigation.collapsed_categories.insert(*id);
+                    if !state.navigation.collapsed_categories_mut().remove(id) {
+                        state.navigation.collapsed_categories_mut().insert(*id);
                     }
                     engine.mark_layout_dirty();
                 }
@@ -46,11 +46,11 @@ pub fn handle(
                         .categories()
                         .iter()
                         .any(|c| !state.navigation.collapsed_categories.contains(&c.id));
-                    state.navigation.collapsed_categories.clear();
+                    state.navigation.collapsed_categories_mut().clear();
                     if collapse {
                         state
                             .navigation
-                            .collapsed_categories
+                            .collapsed_categories_mut()
                             .extend(engine.categories().iter().map(|c| c.id));
                     }
                     engine.mark_layout_dirty();

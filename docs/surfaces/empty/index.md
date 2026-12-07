@@ -33,7 +33,7 @@
 - **plugin 대기 자리**: attach client가 원격 문서 leaf(원문 mirror나 viewer)를 받았는데 descriptor가 알린 `kind`가 로컬에 아직 등록되지 않았을 때 만든다(`DocumentMirror::materialize`, `src/app/attach_client/documents.rs`). kind가 등록된 뒤 화면에 보이면, 그 kind가 처음 받은 role의 능력을 선언했을 때만 그 kind의 `restore`로 바뀐다(`reify_displayed_mirror_resources`). 이 자리는 로컬 journal에 들어가지 않는다.
 - **복원 자리**: journal 복원 때 `initialize_instances`가 실행 객체가 없는 모든 surface에 하나씩 만든다. 활성화는 별도 확정 작업이다.
   - 부팅 단계(`poll_restore_bootstrap`)는 복원한 View에서 선택된 터미널과 kind가 이미 등록된 non-terminal surface를 활성화한다. 선택되지 않은 터미널과 아직 등록되지 않은 kind는 자리로 남는다. 부팅은 복원 자리가 기다리는 plugin kind의 등록을 기한 안에서 기다린다(`boot_required_plugin_kinds`).
-  - 부팅 뒤 창에 보이는 surface(활성 워크스페이스에서 각 pane의 선택된 탭)는 `App::activate_displayed_restorations`(`src/app/window_lifecycle/pending.rs`)가 차례로 활성화한다. 한 번의 갱신에서 창마다 하나씩 시작한다.
+  - 부팅 뒤 창은 활성 워크스페이스에서 각 pane의 선택된 탭에 보이는 surface ID를 수집한다. journal은 넘겨받은 ID 순서로 복원을 시도하며 한 번의 갱신에서 창마다 하나씩 시작한다(`src/app/journal/window_inputs.rs`).
   - 보이지 않는 터미널은 `tasty wake --surface <ID>`(IPC `surface.wake`)로 입력 없이 PTY만 띄울 수 있다. CLI 도움말에 따르면 입력을 보내는 명령은 대상을 자동으로 활성화한다.
   - 활성화에 실패하면 `attempts`가 1 늘고 이유가 `failure`에 남는다. 연속 5회(`MAX_ACTIVATION_ATTEMPTS`) 실패하면 자동 재시도를 멈추고 자리를 유지한다.
   - 이전 생성 작업의 결과가 확정되지 않은 surface는 `recovery_blocked`로 표시하고 자동 활성화 대상에서 뺀다.

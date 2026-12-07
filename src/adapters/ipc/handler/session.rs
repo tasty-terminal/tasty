@@ -463,7 +463,7 @@ pub fn handle_request_permission(
         .unwrap_or("(self-request)");
     match crate::ipc::handler::approval::publish_capability_elevation(
         core,
-        window,
+        window.gate_scope(),
         engine,
         &agent_id,
         method,

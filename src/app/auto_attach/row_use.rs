@@ -289,9 +289,9 @@ fn row_has_window(engines: &crate::app::engine_registry::EngineRegistry, row: u3
     })
 }
 
-impl App {
+impl crate::app::engine_registry::SessionRoots {
     /// 요청이 가리키는 workspace. surface·pane·tab은 그것을 가진 workspace로 바꾼다.
-    fn request_row_target(&self, request: &JsonRpcRequest) -> Option<u32> {
+    pub(in crate::app) fn request_row_target(&self, request: &JsonRpcRequest) -> Option<u32> {
         let resource = crate::core::request_target::request_resource_id(
             crate::ipc::alias::canonicalize(&request.method),
             &request.params,
@@ -303,7 +303,7 @@ impl App {
             }
         };
         let id = u32::try_from(resource.id).ok()?;
-        self.engines.all_sessions().find_map(|session| {
+        self.ordered().find_map(|session| {
             let core = &session.core_state;
             let workspace_of_pane = |pane: u32| {
                 core.find_workspace_index_for_pane(pane)
@@ -332,7 +332,9 @@ impl App {
             }
         })
     }
+}
 
+impl App {
     fn row_has_window(&self, row: u32) -> bool {
         row_has_window(&self.engines, row)
     }
@@ -342,7 +344,7 @@ impl App {
         if !connects(&request.method) {
             return RowUse::Pass;
         }
-        let Some(row) = self.request_row_target(request) else {
+        let Some(row) = self.engines.sessions.request_row_target(request) else {
             return RowUse::Pass;
         };
         let facts = self.row_facts(row);

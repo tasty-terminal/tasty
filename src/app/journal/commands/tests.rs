@@ -1201,16 +1201,11 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
     // workspace.create 는 실제 해소 함수로 cwd 를 정한 뒤 만든다.
     let ws_dir = folder("ws");
     let params = serde_json::json!({"type":"explorer","cwd":ws_dir.to_string_lossy()});
-    let (mut state, scope_engine) = crate::state::tests::test_state();
+    let (state, scope_engine) = crate::state::tests::test_state();
     let cwd = crate::ipc::handler::workspace::resolve_create_cwd(
         &params,
         "explorer",
-        &crate::ipc::request_scope::RequestScope::capture(
-            &mut state,
-            &scope_engine.core_state,
-            #[cfg(feature = "gui")]
-            None,
-        ),
+        state.focused_surface_id(&scope_engine.core_state),
         &scope_engine.as_ref(),
         &|_| None,
         &serde_json::Value::Null,

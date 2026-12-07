@@ -122,7 +122,7 @@ fn draw_plugin_popups_with_keys(
     // 열린 동안 같은 팝업을 근거로 여러 번 사용자 요청을 보낼 수 있다(docs/features/file-handler/index.md).
     state
         .plugin_popup_user_activated
-        .retain(|k, _| live_plugins.contains_key(k));
+        .retain(|id| live_plugins.contains_key(&id));
     // 닫힌 팝업에 줄 선 편집 요청은 받을 곳이 없다. 그 보류는 App이 대상 닫힘으로 끝낸다.
     state
         .plugin_popup_edit_requests

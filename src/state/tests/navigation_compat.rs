@@ -212,7 +212,7 @@ fn switch_to_category_auto_expands_collapsed() {
     let (mut state, mut engine_session) = navigation_fixture(&[0, 1]);
     let mut engine = engine_session.borrow_mut();
     let work = 1;
-    state.navigation.collapsed_categories.insert(work);
+    state.navigation.collapsed_categories_mut().insert(work);
     assert!(state.navigation.collapsed_categories.contains(&work));
 
     state.switch_workspace(&engine.read(), 0); // active=A(normal)

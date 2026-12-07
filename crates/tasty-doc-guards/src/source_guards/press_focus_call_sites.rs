@@ -61,7 +61,7 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
     let handle = squeeze(&fn_body(&src, "fn handle_engine_event(").expect("handle_engine_event"));
     at(
         &handle,
-        "crate::view::key_event::run_key_event(&mutsteps,event)",
+        "tasty_view::main_view::MainView::handle_event(",
         "E0 함수 호출",
     );
     // App 이 적은 표지는 사건 입구에서 꺼내 그 사건에만 쓴다(다음 사건에 남지 않는다).
@@ -88,13 +88,13 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
         settle < intercept && intercept < feed,
         "E0 함수가 정규화·끊기 → 단계 7 → egui 전달 순서로 부르지 않는다"
     );
-    let steps = read("src/view/main/key_event_steps.rs");
+    let steps = read("crates/tasty-view/src/main_input.rs");
     let step = |name: &str| squeeze(&fn_body(&steps, name).unwrap_or_else(|| panic!("{name}")));
     // 단계 3~5 는 사건마다 한 번이다. App 이 plugin 단축키 단계 앞에서 정했으면(`MainView::key_settled`) 창은 그 결과를
     // 읽고, 아니면 같은 함수(`MainView::settle_key_event`)로 정한다. 그 함수는 정규화 → 끊기 → 수신자 순서다.
     at(
         &step("fn dispatch_node_input("),
-        "if!self.key_settled{self.view.settle_key_event(self.engine,event);}",
+        "if!self.settled{self.host.settle_key_event(event);}",
         "단계 3~5 한 번",
     );
     let prepare = squeeze(&fn_body(&src, "fn prepare_key_event(").expect("prepare_key_event"));
@@ -147,10 +147,10 @@ fn a_window_press_moves_the_focus_node_through_the_press_snapshot() {
         "말풍선 포커스 끄기 → 정규화 순서가 아니다"
     );
     let feed = step("fn feed_egui(");
-    let keys = at(&feed, ".feed_egui_keyboard(", "키의 egui 전달");
+    let keys = at(&feed, ".feed_keyboard(", "키의 egui 전달");
     let other = at(
         &feed,
-        "self.view.feed_egui_pointer_or_other(event)",
+        "self.host.feed_pointer(event)",
         "키가 아닌 사건의 egui 전달",
     );
     assert!(
@@ -351,10 +351,10 @@ fn a_debug_key_injection_cuts_the_segment_before_the_key() {
 #[test]
 fn the_window_picks_the_stage_pass_by_the_live_stage_and_drops_input_without_its_node() {
     let gpu = read("src/gfx/gpu.rs");
-    let render = squeeze(&fn_body(&gpu, "pub fn render(").expect("render"));
+    let render = squeeze(&fn_body(&gpu, "fn prepare_frame(").expect("render"));
     at(
         &render,
-        "ifstate.pass_draws_stage(){returnself.render_fullscreen_stage(state,engine,window);}",
+        "ifstate.pass_draws_stage(){returnself.render_fullscreen_stage(state,engine,window,surface);}",
         "무대 경로 선택",
     );
     assert!(

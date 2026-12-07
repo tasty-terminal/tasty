@@ -80,20 +80,21 @@ fn the_terminal_goes_through_the_window_hold_gate() {
     );
     // 지금 경로로 남는 사건은 게이트가 참이면 갈래 판정(`input_destination`)이 오버레이 갈래로 멈춘다. 경로 키는 단계 4
     // 수신자의 surface 갈래다. 갈래 모양은 `source_guards::input_destination_call_sites` 가 본다.
-    let stop = at(
-        &body,
-        "None=>(self.state.input_destination(engine,overlay_open),",
-        "터미널 게이트의 멈춤",
+    let deliver = at(&body, "MainView::deliver_key(", "settled target");
+    assert!(escape < hold && hold < deliver);
+    let port = squeeze(&fn_body(&src, "fn focused_destination(").unwrap());
+    at(
+        &port,
+        "self.view.state.input_destination(self.engine,overlay)",
+        "focused hold gate",
     );
-    at(&body, "InputDestination::Overlay=>return,", "오버레이 갈래");
-    let pty = at(
-        &body,
-        "InputDestination::Terminal(sid)=>self.forward_key_to_terminal(engine,sid,event)",
-        "터미널로 보내는 호출",
-    );
-    assert!(
-        escape < hold && hold < stop && stop < pty,
-        "Esc 처리 → 터미널 게이트 → 터미널 순서가 아니다"
+    let native = read("crates/tasty-view/src/surface_key.rs");
+    let route = squeeze(&fn_body(&native, "fn deliver_key(").unwrap());
+    at(&route, "InputDestination::Overlay=>return,", "overlay stop");
+    at(
+        &route,
+        "InputDestination::Terminal(id)=>port.terminal(id,event)",
+        "terminal receiver",
     );
     let consume =
         squeeze(&fn_body(&src, "fn apply_escape_key_event(").expect("apply_escape_key_event"));
@@ -138,7 +139,7 @@ fn a_double_tap_during_the_settings_latch_does_nothing() {
         "self.try_consume_fullscreen_stage_key(engine,event)",
         "self.try_consume_double_tap_key(engine)",
         "self.apply_escape_key_event(event)",
-        "self.forward_key_to_terminal(",
+        "MainView::deliver_key(",
     ] {
         let at_then = at(&body, then, "래치 뒤 단계");
         assert!(latch < at_then, "래치 끝이 `{then}` 보다 뒤에 있다");
@@ -271,7 +272,7 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
         (
             "src/app/engine_registry.rs",
             "fn of_window(",
-            "{self.windows.get(&wid).map(|root|root.session.id)}",
+            "{self.sessions.windows.get(&wid).map(|session|session.id)}",
         ),
         (
             "src/app/dispatch/intents.rs",
@@ -286,7 +287,12 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
         (
             "src/app/engine_registry.rs",
             "fn resolve_root(",
-            "{lettarget=self.root_of(id).filter(|root|matches!(root,RootId::Window(_)|RootId::Parked(_)));forsessioninself.all_sessions_mut(){iftarget.is_none()||session.id!=id{session.borrow_mut();}}matchtarget?{RootId::Window(wid)=>{letroot=self.windows.get_mut(&wid)?;Some(ResolvedRoot::Window(wid,root.session.borrow_mut()))}RootId::Parked(_)=>{letroot=self.parked.iter_mut().find(|root|root.session.id==id)?;Some(ResolvedRoot::Parked(&mutroot.state,root.session.borrow_mut(),))}RootId::Pending(_)|RootId::Retiring(_)|RootId::Unreturned=>None,}}",
+            "{lettarget=self.root_of(id).filter(|root|matches!(root,RootId::Window(_)|RootId::Parked(_)));forsessioninself.all_sessions_mut(){iftarget.is_none()||session.id!=id{session.borrow_mut();}}matchtarget?{RootId::Window(wid)=>{letsession=self.sessions.windows.get_mut(&wid)?;Some(ResolvedRoot::Window(wid,session.borrow_mut()))}RootId::Parked(_)=>{let(state,session)=self.parked_session_mut(id)?;Some(ResolvedRoot::Parked(state,session))}RootId::Pending(_)|RootId::Retiring(_)|RootId::Unreturned=>None,}}",
+        ),
+        (
+            "src/app/engine_registry.rs",
+            "fn parked_session_mut(",
+            "{let(view,session)=self.views.parked_pairs_mut(&mutself.sessions.parked).find(|(_,session)|session.id==id)?;Some((view,session.borrow_mut()))}",
         ),
         (
             "src/app/dispatch/popup_opens.rs",

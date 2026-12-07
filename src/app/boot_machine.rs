@@ -4,6 +4,10 @@
 //! 레이아웃 복원 전에 다른 변경이 끼지 않게 하며 IPC 서버도 완료 단계에서 시작한다.
 //! RedrawRequested가 오지 않아도 about_to_wait에서 다음 단계를 진행하도록 예약한다.
 
+pub(in crate::app) mod session;
+mod work;
+pub(crate) use work::BootWork;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,16 +31,7 @@ use crate::app::state::{BootPhase, BootProgress};
 pub(crate) struct BootResources {
     pub(crate) window: Arc<Window>,
     pub(crate) gpu: GpuState,
-    engine_worker: Option<
-        std::sync::mpsc::Receiver<
-            anyhow::Result<(
-                crate::runtime::engine_session::EngineSession,
-                crate::plugin::PluginManager,
-            )>,
-        >,
-    >,
     pub(crate) pending_events: Vec<crate::AppEvent>,
-    settings_save: Option<crate::app::settings_change::SettingsWait>,
 }
 
 /// 이미 준비된 창과 GPU로 엔진 생성 오류를 보여 주며 같은 내용을 로그에도 남긴다.
@@ -84,16 +79,74 @@ fn journal_error_info(
     }
 }
 
+pub(in crate::app) struct BootTransport {
+    #[cfg(target_os = "linux")]
+    proxy: winit::event_loop::EventLoopProxy<crate::AppEvent>,
+    ipc_waker: crate::ipc::server::IpcWaker,
+    stream_ctx: tasty_ipc::stream_hub::StreamContext,
+}
+impl BootTransport {
+    #[cfg(target_os = "linux")]
+    fn listen_for_activation(proxy: winit::event_loop::EventLoopProxy<crate::AppEvent>) {
+        // Windows 는 이벤트 루프의 메시지 훅으로 받으므로 여기서 여는 경로는 Linux D-Bus 뿐이다.
+        if crate::boot::single_instance::service_enabled()
+            && let Some(home) = tasty_utils::path::tasty_home()
+        {
+            crate::boot::single_instance::dbus::start_service(
+                &home,
+                Box::new(move |evidence| {
+                    crate::shortcuts::send_app_event(
+                        &proxy,
+                        crate::AppEvent::ExternalActivate(
+                            crate::boot::single_instance::ExternalActivation {
+                                evidence,
+                                os_granted: false,
+                            },
+                        ),
+                    );
+                }),
+            );
+        }
+    }
+
+    pub(in crate::app) fn start(
+        self,
+        hub: &mut crate::hub::Hub,
+        services: &mut super::services::AppServices,
+    ) {
+        if let Some(injector) = hub.start_ipc(
+            self.ipc_waker,
+            self.stream_ctx,
+            services.connections().clone(),
+        ) {
+            if let Some(server) = hub.ipc_server.as_ref() {
+                services.record_ipc_port(server.port());
+                crate::boot::single_instance::instance_file::publish_port(server.port());
+                #[cfg(target_os = "linux")]
+                Self::listen_for_activation(self.proxy);
+            }
+            // 리스너가 참조할 훅 레지스트리를 먼저 채운다. 웹훅 시작 실패는 비치명적 경고 알림으로 남긴다.
+            crate::hook_handler::install_default_sources();
+            crate::completion_strategy::install_default_sources();
+            let reservation = hub.webhook.take();
+            // 경고는 토스트가 아니라 알림으로 남긴다. 첫 창이 등록된 뒤 그 활성 workspace에 저장된다.
+            let _report = services.start_webhooks(reservation, injector.clone());
+            services.set_host_ipc_injector(injector);
+        }
+    }
+}
+
 impl App {
-    /// 저널을 열지 못한 이유가 "다른 프로세스가 같은 홈을 쓰고 있음"이면 그 문구를, 아니면 엔진
-    /// 오류 문구를 고른다. 오류 문자열이 아니라 worker가 보낸 종류로 판정한다.
-    fn boot_journal_error_info(&self, err: &anyhow::Error) -> crate::gpu::BootErrorInfo {
-        let home = self
-            .journal
-            .home_in_use()
-            .then(tasty_utils::path::tasty_home)
-            .flatten();
-        journal_error_info(home.as_deref(), err)
+    fn emit_startup_complete_event(&mut self) {
+        if let Some(mgr) = self.plugin_manager.as_mut() {
+            use tasty_plugin_protocol::EventScope;
+            use tasty_plugin_protocol::events::payloads::SystemStartupComplete;
+            mgr.emit_host_event(
+                "system.startup_complete",
+                &SystemStartupComplete::default(),
+                EventScope::System,
+            );
+        }
     }
 
     /// 테마를 적용하고 첫 로딩 프레임을 그린다. hidden으로 만든 창만 표시를 전환한다.
@@ -101,7 +154,7 @@ impl App {
     pub(crate) fn begin_boot(
         &mut self,
         window: Arc<Window>,
-        gpu: GpuState,
+        gpu: Option<GpuState>,
         mut settings: crate::settings::Settings,
         boot_t0: Instant,
         window_hidden: bool,
@@ -115,12 +168,27 @@ impl App {
         let (saved, waiting) = crate::app::settings_change::pair(self.services.reply_wake());
         self.services
             .submit_settings_save(settings.clone(), None, Some(saved));
-        let mut boot = BootResources {
-            window,
-            gpu,
-            engine_worker: None,
-            pending_events: Vec::new(),
-            settings_save: Some(waiting),
+        let font = gpu
+            .is_none()
+            .then(|| crate::gpu::BootFont::for_window(&window, &settings.appearance));
+        let sidebar = settings.appearance.scaled_sidebar_width();
+        let (cols, rows) = match (&gpu, &font) {
+            (Some(gpu), _) => crate::app::window_lifecycle::boot_grid_size(gpu, sidebar),
+            (_, Some(font)) => font.grid(&window, sidebar),
+            _ => unreachable!(),
+        };
+        let spec = super::window_lifecycle::FirstBootEngine {
+            cols,
+            rows,
+            factory: self.terminal_waker(),
+            proxy: self.view.proxy.clone(),
+            memory_access: self.services.memory_access().clone(),
+            runner_registry: Arc::clone(self.services.tasks.runner_registry()),
+            layout_slot: self.claim_free_layout_slot(),
+            registries: self.services.registries.clone(),
+            settings: settings.clone(),
+            #[cfg(debug_assertions)]
+            input_simulation_enabled: self.state.input_simulation_enabled,
         };
         let progress = BootProgress {
             settings,
@@ -132,9 +200,38 @@ impl App {
             restored_idx: None,
             journal_plugins_waited: false,
         };
-        Self::present_first_boot_frame(&mut boot, &progress, boot_t0, window_hidden);
-        self.boot = Some(boot);
-        self.state.boot = Some(progress);
+        let transport = self.bootstrap_transport();
+        let hub = std::mem::replace(&mut self.hub, crate::hub::Hub::new(None));
+        self.state.boot = Some(BootWork::new(progress, spec, waiting, transport, hub));
+        let mut gpu = gpu.unwrap_or_else(|| {
+            self.try_init_boot_gpu(
+                &window,
+                &self
+                    .state
+                    .boot
+                    .as_ref()
+                    .expect("startup")
+                    .progress
+                    .settings
+                    .appearance
+                    .clone(),
+                font,
+            )
+        });
+        self.with_native_resources(|_, _| {
+            Self::present_first_boot_frame(
+                &mut gpu,
+                &window,
+                &BootPhase::GpuInit,
+                boot_t0,
+                window_hidden,
+            )
+        });
+        self.boot = Some(BootResources {
+            window,
+            gpu,
+            pending_events: Vec::new(),
+        });
         self.prepare_platform_at_boot_start();
     }
 
@@ -187,27 +284,28 @@ impl App {
     /// hidden 창은 RedrawRequested를 못 받을 수 있어 즉시 그린다.
     /// 렌더 실패 시에도 창을 표시하므로 OS 기본 배경이 잠깐 보일 수 있다.
     fn present_first_boot_frame(
-        boot: &mut BootResources,
-        progress: &BootProgress,
+        gpu: &mut GpuState,
+        window: &Arc<Window>,
+        phase: &BootPhase,
         boot_t0: Instant,
         window_hidden: bool,
     ) {
-        let phase_key = crate::gpu::loading::boot_phase_text_key(&progress.phase);
-        if let Err(e) = boot.gpu.render_loading(&boot.window, phase_key) {
+        let phase_key = crate::gpu::loading::boot_phase_text_key(phase);
+        if let Err(e) = gpu.render_loading(window, phase_key) {
             tracing::warn!("boot loading first frame render failed: {e} — showing window anyway");
         }
         if window_hidden {
             #[cfg(debug_assertions)]
-            crate::boot::debug_background::show_boot_window(&boot.window);
+            crate::boot::debug_background::show_boot_window(window);
             #[cfg(not(debug_assertions))]
-            boot.window.set_visible(true);
+            window.set_visible(true);
             tracing::info!(
                 target: "tasty::boot",
                 ms = boot_t0.elapsed().as_secs_f64() * 1000.0,
                 "T2.9 window_visible (boot start -> set_visible(true) after first loading frame)"
             );
         }
-        boot.window.request_redraw();
+        window.request_redraw();
     }
 
     /// boot를 꺼내서 처리하므로 처리 중 다시 호출되면 아무 일도 하지 않는다.
@@ -215,378 +313,50 @@ impl App {
         let Some(mut boot) = self.boot.take() else {
             return;
         };
-        let Some(mut progress) = self.state.boot.take() else {
-            self.boot = Some(boot);
-            return;
-        };
-        let ready = self.boot_step(&mut boot, &mut progress);
-        // 엔진 생성 실패는 준비된 창과 GPU를 오류 화면에 넘겨 알린다.
-        if self.state.boot_error_info.is_some() {
+        let mut work = self.state.boot.take().expect("native bootstrap");
+        work.grid(super::window_lifecycle::boot_grid_size(
+            &boot.gpu,
+            work.progress.settings.appearance.scaled_sidebar_width(),
+        ));
+        work.advance(
+            &mut self.engines.sessions,
+            &mut self.journal,
+            &mut self.services,
+            &mut self.plugin_manager,
+            &mut self.hub.ipc_server,
+        );
+        self.cascade_plugin_events(std::mem::take(&mut work.events));
+        if let Some(error) = work.error {
+            self.state.boot_error_info = Some(error);
             self.enter_boot_error_mode(boot.window, boot.gpu);
             return;
         }
-        if ready {
-            self.finish_boot(boot, progress, event_loop);
+        if work.ready {
+            self.finish_boot(boot, work.progress, work.effects, event_loop);
             return;
         }
-        let phase_key = crate::gpu::loading::boot_phase_text_key(&progress.phase);
-        match boot.gpu.render_loading(&boot.window, phase_key) {
+        let key = crate::gpu::loading::boot_phase_text_key(&work.progress.phase);
+        self.state.boot = Some(work);
+        self.with_native_resources(|_, _| match boot.gpu.render_loading(&boot.window, key) {
             Ok(()) => {}
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                // 다음 프레임에 다시 그릴 수 있도록 surface를 재구성한다.
-                boot.gpu.resize(boot.window.inner_size());
+                boot.gpu.resize(boot.window.inner_size())
             }
             Err(e) => {
                 let msg = format!("boot loading frame render error: {e}");
-                tracing::warn!("{}", msg);
+                tracing::warn!("{msg}");
                 crate::crash_report::record_error(&msg);
             }
-        }
+        });
         boot.window.request_redraw();
         self.boot = Some(boot);
-        self.state.boot = Some(progress);
     }
 
-    /// 한 단계를 진행하고 부팅 완료 여부를 반환한다.
-    fn boot_step(&mut self, boot: &mut BootResources, progress: &mut BootProgress) -> bool {
-        if matches!(progress.phase, BootPhase::GpuInit) {
-            if !self.boot_settings_ready(boot) {
-                return false;
-            }
-            boot.engine_worker = Some(self.spawn_engine_worker(boot, progress));
-            progress.phase = BootPhase::WaitingEngine {
-                started: Instant::now(),
-                frames: 0,
-            };
-            return false;
-        }
-        if matches!(progress.phase, BootPhase::WaitingEngine { .. }) {
-            return self.boot_step_waiting_engine(boot, progress);
-        }
-        if matches!(progress.phase, BootPhase::WaitingJournal) {
-            return self.boot_step_waiting_journal(boot, progress);
-        }
-        if matches!(progress.phase, BootPhase::WaitingPlugins { .. }) {
-            return self.boot_step_waiting_plugins(boot, progress);
-        }
-        self.boot_step_restoring_layout(boot, progress)
-    }
-
-    /// Poll the final snapshot without blocking loading frames or starting settings producers.
-    fn boot_settings_ready(&mut self, boot: &mut BootResources) -> bool {
-        self.services.poll_file_writer();
-        self.settle_settings_saves();
-        let Some(waiting) = boot.settings_save.as_mut() else {
-            return true;
-        };
-        match waiting.poll() {
-            crate::app::settings_change::SettingsPoll::Pending => {
-                tracing::debug!(target: "tasty::boot", "boot settings write pending; yielding to loading frame");
-                return false;
-            }
-            crate::app::settings_change::SettingsPoll::Ready(_) => {}
-            crate::app::settings_change::SettingsPoll::Dropped => {
-                tracing::warn!("boot settings save ended without a result");
-            }
-        }
-        boot.settings_save = None;
-        true
-    }
-
-    fn boot_step_waiting_engine(
-        &mut self,
-        boot: &mut BootResources,
-        progress: &mut BootProgress,
-    ) -> bool {
-        let BootPhase::WaitingEngine { started, frames } = &mut progress.phase else {
-            unreachable!("boot_step_waiting_engine called outside WaitingEngine phase");
-        };
-        *frames += 1;
-        let received = boot
-            .engine_worker
-            .as_ref()
-            .ok_or(std::sync::mpsc::TryRecvError::Disconnected)
-            .and_then(|rx| rx.try_recv());
-        match received {
-            Ok(Ok((engine, mgr))) => {
-                boot.engine_worker.take();
-                let wait_ms = started.elapsed().as_secs_f64() * 1000.0;
-                let frames = *frames;
-                self.install_pending_engine(engine);
-                self.plugin_manager = Some(mgr);
-                tracing::info!(
-                    target: "tasty::boot",
-                    ms = wait_ms,
-                    frames,
-                    "T2.7 engine_wait (워커 체류; frames = 그동안 돈 로딩 프레임 스텝 수)"
-                );
-                self.boot_transition_after_engine(boot, progress)
-            }
-            Ok(Err(e)) => {
-                boot.engine_worker.take();
-                self.state.boot_error_info = Some(boot_engine_error_info(&e));
-                false
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                if !self.services.registries.child_terminals.ready() {
-                    return false;
-                }
-                // 스레드 생성 실패나 워커 패닉으로 결과가 없으면 동기로 다시 시도한다.
-                tracing::error!("boot engine worker channel disconnected — synchronous fallback");
-                if let Err(e) = self.ensure_engine_and_plugins(&boot.gpu, &progress.settings) {
-                    self.state.boot_error_info = Some(boot_engine_error_info(&e));
-                    return false;
-                }
-                self.boot_transition_after_engine(boot, progress)
-            }
-        }
-    }
-
-    fn boot_step_waiting_plugins(
-        &mut self,
-        _boot: &mut BootResources,
-        progress: &mut BootProgress,
-    ) -> bool {
-        let BootPhase::WaitingPlugins {
-            started,
-            deadline,
-            needed,
-        } = &mut progress.phase
-        else {
-            unreachable!("boot_step_waiting_plugins called outside WaitingPlugins phase");
-        };
-        let satisfied = self.boot_pump_step_plugins_registered(needed);
-        // 기한이 지나도 복원을 진행하며 미등록 kind는 placeholder로 남긴다.
-        if satisfied || Instant::now() >= *deadline {
-            tracing::info!(
-                target: "tasty::boot",
-                ms = started.elapsed().as_secs_f64() * 1000.0,
-                reason = if satisfied { "satisfied" } else { "deadline" },
-                deadline_ms = PLUGIN_WAIT_DEADLINE.as_millis() as u64,
-                "T4 layout_wait_plugins"
-            );
-            progress.journal_plugins_waited = true;
-            progress.phase = BootPhase::WaitingJournal;
-        }
-        false
-    }
-
-    fn boot_step_restoring_layout(
-        &mut self,
-        _boot: &mut BootResources,
-        progress: &mut BootProgress,
-    ) -> bool {
-        let BootPhase::RestoringLayout { started, deadline } = &mut progress.phase else {
-            unreachable!("boot_step_restoring_layout called outside RestoringLayout phase");
-        };
-        let done = self.boot_pump_step_remote_restores_done();
-        if done || Instant::now() >= *deadline {
-            tracing::info!(
-                target: "tasty::boot",
-                ms = started.elapsed().as_secs_f64() * 1000.0,
-                reason = if done { "satisfied" } else { "deadline" },
-                "T6 remote_surface_wait (deadline 500ms)"
-            );
-            true
-        } else {
-            false
-        }
-    }
-
-    /// 동기 부팅과 같은 초기화 함수를 워커에서 실행한다.
-    /// 스레드를 만들지 못하면 송신자가 해제돼 다음 수신 시 동기 재시도로 넘어간다.
-    fn spawn_engine_worker(
-        &self,
-        boot: &BootResources,
-        progress: &BootProgress,
-    ) -> std::sync::mpsc::Receiver<
-        anyhow::Result<(
-            crate::runtime::engine_session::EngineSession,
-            crate::plugin::PluginManager,
-        )>,
-    > {
-        let (cols, rows) = crate::app::window_lifecycle::boot_grid_size(
-            &boot.gpu,
-            progress.settings.appearance.scaled_sidebar_width(),
-        );
-        let factory: crate::waker::SharedWakerFactory = Arc::new(
-            crate::waker_factory_winit::WinitWakerFactory::new(self.view.proxy.clone()),
-        );
-        let proxy = self.view.proxy.clone();
-        let memory_access = self.services.memory_access().clone();
-        let runner_registry = Arc::clone(self.services.tasks.runner_registry());
-        let gauges = self.services.plugin_gauges();
-        let registries = self.services.registries.clone();
-        let settings = progress.settings.clone();
-        // 점유 중인 슬롯을 확인해야 하므로 메인 스레드에서 선택해 워커로 전달한다.
-        let layout_slot = self.claim_free_layout_slot();
-        // 첫 engine 이 자식 관계를 읽기 전에 어느 창에도 돌아오지 않을 항목을 지운다.
-        registries
-            .child_terminals
-            .prepare(!progress.settings.general.restore_layout);
-        #[cfg(debug_assertions)]
-        let input_simulation_enabled = self.state.input_simulation_enabled;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new()
-            .name("tasty-boot-engine".into())
-            .spawn(move || {
-                registries.child_terminals.wait_bootstrap();
-                let result = crate::app::window_lifecycle::build_engine_and_plugins(
-                    crate::app::window_lifecycle::FirstBootEngine {
-                        cols,
-                        rows,
-                        factory,
-                        proxy,
-                        memory_access,
-                        runner_registry,
-                        layout_slot,
-                        registries,
-                        settings,
-                        #[cfg(debug_assertions)]
-                        input_simulation_enabled,
-                    },
-                    gauges,
-                );
-                if tx.send(result).is_err() {
-                    // 수신자가 없으면 결과를 drop하며 플러그인 자식 정리도 Drop에 맡긴다.
-                    tracing::warn!("boot engine worker: receiver dropped; discarding init result");
-                }
-            });
-        if let Err(e) = spawned {
-            tracing::error!("boot engine worker spawn failed: {e} — synchronous fallback");
-        }
-        rx
-    }
-
-    fn boot_transition_after_engine(
-        &mut self,
-        _boot: &mut BootResources,
-        progress: &mut BootProgress,
-    ) -> bool {
-        let id = self
-            .engines
-            .pending_id()
-            .expect("boot engine was installed");
-        let session = self.engines.session_mut(id).expect("pending engine exists");
-        let slot = session
-            .persistence
-            .slot
-            .expect("GUI engine has a layout slot");
-        let resume = session.runtime.settings.general.restore_layout;
-        if let Err(error) = self.journal.begin_first_gui_engine(
-            session,
-            crate::runtime::journal_product::EngineSelection::Slot { slot, resume },
-        ) && !self.boot_fall_back_to_ephemeral(id, &error)
-        {
-            self.state.boot_error_info =
-                Some(self.boot_journal_error_info(&anyhow::anyhow!(error)));
-            return false;
-        }
-        progress.phase = BootPhase::WaitingJournal;
-        false
-    }
-
-    /// 원본 저널을 열지 못한 첫 엔진을 임시 저장소로 다시 연다. 홈 사용 중(다른 인스턴스의 원본
-    /// 보호)이거나 이미 임시 저장소인데도 실패했으면 물러나지 않고 false다.
-    fn boot_fall_back_to_ephemeral(
-        &mut self,
-        id: crate::runtime::engine_session::EngineId,
-        failure: &str,
-    ) -> bool {
-        if !journal_failure_falls_back(self.journal.home_in_use(), self.journal.is_ephemeral()) {
-            return false;
-        }
-        let session = self.engines.session_mut(id).expect("pending engine exists");
-        match self
-            .journal
-            .poll_boot_recovery(session, self.plugin_manager.as_mut(), failure)
-        {
-            Ok(()) => true,
-            Err(error) => {
-                tracing::error!("temporary structure journal recovery failed: {error:#}");
-                false
-            }
-        }
-    }
-
-    fn boot_step_waiting_journal(
-        &mut self,
-        boot: &mut BootResources,
-        progress: &mut BootProgress,
-    ) -> bool {
-        let id = self.engines.pending_id().expect("pending bootstrap engine");
-        let session = self.engines.session_mut(id).expect("pending engine exists");
-        if let Err(error) = self
-            .journal
-            .poll_bootstrap(&mut [session], self.plugin_manager.as_mut())
-        {
-            if self.boot_fall_back_to_ephemeral(id, &error) {
-                return false;
-            }
-            self.state.boot_error_info =
-                Some(self.boot_journal_error_info(&anyhow::anyhow!(error)));
-            return false;
-        }
-        if session.journal_binding.is_some() && !progress.journal_plugins_waited {
-            let needed = self.boot_required_plugin_kinds();
-            if !needed.is_empty() {
-                let now = Instant::now();
-                progress.phase = BootPhase::WaitingPlugins {
-                    started: now,
-                    deadline: now + PLUGIN_WAIT_DEADLINE,
-                    needed,
-                };
-                return false;
-            }
-            progress.journal_plugins_waited = true;
-        }
-        let session = self.engines.session_mut(id).expect("pending engine exists");
-        if let Err(error) = self.journal.poll_restore_bootstrap(session) {
-            if self.boot_fall_back_to_ephemeral(id, &error) {
-                return false;
-            }
-            self.state.boot_error_info =
-                Some(self.boot_journal_error_info(&anyhow::anyhow!(error)));
-            return false;
-        }
-        if session.journal_binding.is_none() || !self.journal.is_ready(id) {
-            return false;
-        }
-        // A failed or uncertain first creation leaves the engine ready without a workspace,
-        // which no View can show. Report it like other engine startup failures.
-        if session.core_state.workspaces().is_empty() {
-            let error = first_workspace_error(self.journal.take_first_workspace_failure(id));
-            if self.boot_fall_back_to_ephemeral(id, &error) {
-                return false;
-            }
-            self.state.boot_error_info = Some(boot_engine_error_info(&anyhow::anyhow!(error)));
-            return false;
-        }
-        self.boot_transition_after_journal(boot, progress)
-    }
-
-    fn boot_transition_after_journal(
-        &mut self,
-        _boot: &mut BootResources,
-        progress: &mut BootProgress,
-    ) -> bool {
-        let id = self.engines.pending_id().expect("pending bootstrap engine");
-        progress.restored_idx = self.journal.take_restored_presentation(id);
-        let now = Instant::now();
-        progress.phase = BootPhase::RestoringLayout {
-            started: now,
-            deadline: now + Duration::from_millis(500),
-        };
-        false
-    }
-
-    /// 종료 전에 결과를 회수해야 할 부팅 워커가 있는지 확인한다.
-    /// 회수 전에 프로세스를 끝내면 PluginManager의 Drop이 실행되지 않아 자식이 남을 수 있다.
     pub(super) fn boot_engine_worker_pending(&self) -> bool {
-        self.boot
+        self.state
+            .boot
             .as_ref()
-            .is_some_and(|boot| boot.engine_worker.is_some())
+            .is_some_and(|boot| boot.builder.is_some())
     }
 
     /// 종료 단계에서 블로킹 없이 결과를 받는다. 대기 기한은 호출자가 관리한다.
@@ -600,10 +370,10 @@ impl App {
         )>,
         (),
     > {
-        let Some(boot) = self.boot.as_mut() else {
+        let Some(boot) = self.state.boot.as_mut() else {
             return Err(());
         };
-        let Some(rx) = boot.engine_worker.as_ref() else {
+        let Some(rx) = boot.builder.as_ref() else {
             return Err(());
         };
         match rx.try_recv() {
@@ -622,34 +392,28 @@ impl App {
         &mut self,
         boot: BootResources,
         progress: BootProgress,
+        effects: Vec<(
+            crate::runtime::engine_session::EngineId,
+            crate::ipc::request_scope::RequestOutputs,
+        )>,
         event_loop: &ActiveEventLoop,
     ) {
         let BootResources {
             window,
             gpu,
             pending_events,
-            engine_worker: _,
-            settings_save: _,
         } = boot;
         let BootProgress {
             settings,
             settings_origin,
             phase: _,
             boot_t0,
-            db_init_error,
+            db_init_error: _,
             invalid_theme_name,
             restored_idx,
             journal_plugins_waited: _,
         } = progress;
         self.state.started = true;
-        #[cfg(debug_assertions)]
-        let assembled = match crate::boot::debug_boot_fault::take(
-            crate::boot::debug_boot_fault::Stage::Assemble,
-        ) {
-            Some(error) => Err(error.to_string()),
-            None => self.assemble_app_state(restored_idx),
-        };
-        #[cfg(not(debug_assertions))]
         let assembled = self.assemble_app_state(restored_idx);
         let mut state = match assembled {
             Ok(state) => state,
@@ -666,40 +430,13 @@ impl App {
         Self::report_boot_init_errors(&mut state, invalid_theme_name);
         Self::report_boot_notices(&mut state.toasts, &mut self.font_rejections, &settings);
         // 서버가 받는 첫 연결부터 설정값을 쓰도록 IPC를 열기 전에 반영한다.
-        crate::app::attach_heartbeat::apply(&self.services, &settings);
         crate::view::install_redraw_caps(&settings.performance);
-        self.start_boot_ipc_and_webhooks();
         Self::report_persistence_incidents(settings_origin, &mut state);
 
         let engine = self
             .engines
             .pending_id()
             .expect("pending engine must be present to register a main window");
-        let mut core_state = self
-            .engines
-            .get_mut(engine)
-            .expect("pending engine must be present to register a main window");
-        // 두 저장소 실패는 앱을 멈추지 않고 첫 engine의 알림으로 한 번 남긴다.
-        if let Some(error) = db_init_error.as_ref() {
-            crate::app::storage_notice::report_state_db_unavailable(&mut core_state, error);
-        }
-        crate::app::storage_notice::report_memory_fallback(
-            &mut core_state,
-            self.services.memory_init_fallback(),
-        );
-        // force-detach 통지를 IPC와 같은 스트림으로 보낸다.
-        core_state.remote.set_notifier(self.stream_hub.clone());
-        crate::app::task_report::apply(&self.services, &core_state.runtime.settings);
-        crate::app::anomaly_settings::apply(&self.services, &core_state.runtime.settings);
-        // 첫 창을 노출하기 전에 이전 실행의 에이전트 작업 상태를 정리하며 자동 실행은 하지 않는다.
-        self.services.tasks.purge_stale_agent_state_on_boot(
-            core_state.task_scope,
-            &core_state
-                .workspaces()
-                .into_iter()
-                .map(|w| w.id)
-                .collect::<Vec<_>>(),
-        );
         Self::report_missing_permissions(&mut state);
         self.register_window(
             gpu,
@@ -708,6 +445,11 @@ impl App {
             window.clone(),
             crate::app::event::WindowRequestOrigin::User,
         );
+        for (engine, effects) in effects {
+            if let Some(target) = self.engines_mut().resolve(engine) {
+                effects.apply(target.state, target.engine.core);
+            }
+        }
         self.emit_startup_complete_event();
 
         tracing::info!(
@@ -841,9 +583,11 @@ impl App {
         }
     }
 
-    fn start_boot_ipc_and_webhooks(&mut self) {
+    fn bootstrap_transport(&mut self) -> BootTransport {
         let ipc_proxy = self.view.proxy.clone();
+        let owner = Arc::clone(&self.native_owner.wake);
         let ipc_waker: crate::ipc::server::IpcWaker = std::sync::Arc::new(move || {
+            owner.ipc_ready();
             crate::shortcuts::send_app_event(&ipc_proxy, crate::AppEvent::IpcReady);
         });
         let stream_proxy = self.view.proxy.clone();
@@ -856,64 +600,15 @@ impl App {
             waker: self.stream_wake.install(stream_waker),
             heartbeat_timeout: self.services.attach_heartbeat.clone(),
         };
-        let connections = self.services.connections().clone();
         // Lua 실행 결과도 IPC와 같은 깨우기로 메인 루프에 전달한다.
         if let Some(lua) = self.lua_engine.as_ref() {
             lua.set_outcome_waker(ipc_waker.clone());
         }
-        if let Some(injector) = self.hub.start_ipc(ipc_waker, stream_ctx, connections) {
-            if let Some(server) = self.hub.ipc_server.as_ref() {
-                self.services.record_ipc_port(server.port());
-            }
-            self.start_single_instance_service();
-            // 리스너가 참조할 훅 레지스트리를 먼저 채운다. 웹훅 시작 실패는 비치명적 경고 알림으로 남긴다.
-            crate::hook_handler::install_default_sources();
-            crate::completion_strategy::install_default_sources();
-            let reservation = self.hub.webhook.take();
-            // 경고는 토스트가 아니라 알림으로 남긴다. 첫 창이 등록된 뒤 그 활성 workspace에 저장된다.
-            let _report = self.services.start_webhooks(reservation, injector.clone());
-            self.services.set_host_ipc_injector(injector);
-        }
-    }
-
-    /// IPC가 열린 뒤 인스턴스 파일에 포트를 쓰고, 두 번째 프로세스의 활성화 요청을 받을 경로를 연다.
-    fn start_single_instance_service(&mut self) {
-        let Some(port) = self.services.ports.ipc_port() else {
-            return;
-        };
-        crate::boot::single_instance::instance_file::publish_port(port);
-        // Windows 는 이벤트 루프의 메시지 훅으로 받으므로 여기서 여는 경로는 Linux D-Bus 뿐이다.
-        #[cfg(target_os = "linux")]
-        if crate::boot::single_instance::service_enabled()
-            && let Some(home) = tasty_utils::path::tasty_home()
-        {
-            let proxy = self.view.proxy.clone();
-            crate::boot::single_instance::dbus::start_service(
-                &home,
-                Box::new(move |evidence| {
-                    crate::shortcuts::send_app_event(
-                        &proxy,
-                        crate::AppEvent::ExternalActivate(
-                            crate::boot::single_instance::ExternalActivation {
-                                evidence,
-                                os_granted: false,
-                            },
-                        ),
-                    );
-                }),
-            );
-        }
-    }
-
-    fn emit_startup_complete_event(&mut self) {
-        if let Some(mgr) = self.plugin_manager.as_mut() {
-            use tasty_plugin_protocol::EventScope;
-            use tasty_plugin_protocol::events::payloads::SystemStartupComplete;
-            mgr.emit_host_event(
-                "system.startup_complete",
-                &SystemStartupComplete::default(),
-                EventScope::System,
-            );
+        BootTransport {
+            #[cfg(target_os = "linux")]
+            proxy: self.view.proxy.clone(),
+            ipc_waker,
+            stream_ctx,
         }
     }
 
@@ -927,8 +622,24 @@ impl App {
         match event {
             WindowEvent::RedrawRequested => self.drive_boot_frame(event_loop),
             WindowEvent::Resized(size) => {
-                if let Some(boot) = self.boot.as_mut() {
-                    boot.gpu.resize(size);
+                if let Some(mut boot) = self.boot.take() {
+                    if size.width != 0
+                        && size.height != 0
+                        && let Some(work) = self.state.boot.as_mut()
+                    {
+                        let limit = boot.gpu.surface_size_limit();
+                        let accepted = winit::dpi::PhysicalSize::new(
+                            size.width.min(limit),
+                            size.height.min(limit),
+                        );
+                        work.grid(super::window_lifecycle::boot_grid_for_size(
+                            &boot.gpu,
+                            work.progress.settings.appearance.scaled_sidebar_width(),
+                            accepted,
+                        ));
+                    }
+                    self.with_native_resources(|_, _| boot.gpu.resize(size));
+                    self.boot = Some(boot);
                 }
             }
             WindowEvent::Focused(_) => {

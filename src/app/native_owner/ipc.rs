@@ -1,0 +1,471 @@
+//! Normal transport admission for a published session. Window work retains its original
+//! response channel. Requests with application-wide ordering or remote state return to App.
+use super::Domain;
+use crate::app::request_gate::{Gated, admit_on_session};
+use crate::ipc::handler::{AdmittedIpc, Handled, IpcAdmission, gate::GateProgress};
+use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
+use crate::ipc::request_scope::{RequestOutputs, RequestPresentation};
+use crate::ipc::server::{IpcCommand, send_response};
+use crate::ipc::window_port::IpcWindow;
+use crate::runtime::engine_session::EngineId;
+use std::collections::VecDeque;
+
+pub(in crate::app) struct WindowCall {
+    admitted: AdmittedIpc,
+    progress: GateProgress,
+}
+
+impl WindowCall {
+    pub(in crate::app) fn resume(self, app: &mut crate::app::App) -> crate::app::ipc::IpcStep {
+        let cmd = self.admitted.command();
+        if expired_after_claim(cmd) {
+            return crate::app::ipc::IpcStep::Handled;
+        }
+        app.dispatch_admitted(self.admitted, self.progress)
+    }
+
+    fn reject(self) {
+        let cmd = self.admitted.command();
+        send_response(
+            &cmd.response_tx,
+            crate::ipc::handler::gate::shutting_down(cmd.request.id.clone().unwrap_or_default()),
+        );
+    }
+}
+
+/// Admission has already claimed this command. A timeout here must preserve the
+/// transport's post-claim outcome, including work already submitted by the gate.
+fn expired_after_claim(cmd: &IpcCommand) -> bool {
+    if let Some(bound) = cmd
+        .request
+        .response_timeout_ms
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis)
+        && cmd.queue_wait() >= bound
+    {
+        send_response(
+            &cmd.response_tx,
+            JsonRpcResponse::error(
+                cmd.request.id.clone().unwrap_or_default(),
+                crate::ipc::protocol::ERR_RESPONSE_TIMEOUT_OUTCOME_UNKNOWN,
+                "request deadline passed after admission",
+            ),
+        );
+        return true;
+    }
+    false
+}
+
+#[derive(Default)]
+pub(in crate::app) struct WindowCalls {
+    calls: VecDeque<WindowCall>,
+    bytes: usize,
+}
+impl WindowCalls {
+    fn push(&mut self, admitted: AdmittedIpc, progress: GateProgress) {
+        let cmd = admitted.command();
+        let bytes = cmd.wire_bytes();
+        if self.calls.len() >= crate::adapters::production::tcp_ipc_server::DRAIN_BUDGET_PER_ROUND
+            || self.bytes.saturating_add(bytes) > tasty_ipc::admission::QUEUED_BYTES_LIMIT
+        {
+            send_response(
+                &cmd.response_tx,
+                JsonRpcResponse::error(
+                    cmd.request.id.clone().unwrap_or_default(),
+                    crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
+                    "native window request queue is full",
+                ),
+            );
+            return;
+        }
+        tracing::debug!(target: "tasty::ipc::presentation", method = %cmd.request.method, request_seq = %cmd.request_seq(), "queued native display request");
+        self.bytes += bytes;
+        self.calls.push_back(WindowCall { admitted, progress });
+    }
+    pub(super) fn deadline(&self) -> Option<std::time::Instant> {
+        self.calls
+            .iter()
+            .filter_map(|call| call.admitted.command().response_deadline())
+            .min()
+    }
+    fn expire(&mut self) {
+        self.calls.retain(|call| {
+            let cmd = call.admitted.command();
+            if expired_after_claim(cmd) {
+                self.bytes -= cmd.wire_bytes();
+                false
+            } else {
+                true
+            }
+        });
+    }
+    pub(in crate::app) fn blocks_session(&self) -> bool {
+        self.calls.iter().any(|call| {
+            !matches!(
+                call.admitted.command().request.method.as_str(),
+                "ui.screenshot" | "system.gpu_stats"
+            )
+        })
+    }
+    pub(in crate::app) fn is_empty(&self) -> bool {
+        self.calls.is_empty()
+    }
+    pub(in crate::app) fn next(&mut self) -> Option<WindowCall> {
+        let call = self.calls.pop_front()?;
+        self.bytes -= call.admitted.command().wire_bytes();
+        Some(call)
+    }
+    pub(in crate::app) fn reject_all(&mut self) {
+        while let Some(call) = self.next() {
+            call.reject();
+        }
+    }
+}
+
+pub(super) struct SessionPresentation {
+    pub(super) window: Option<winit::window::WindowId>,
+    pub(super) draft_selected: bool,
+    pub(super) engine: EngineId,
+    pub(super) input: RequestPresentation,
+}
+
+impl Domain {
+    fn save_effects(&mut self, id: EngineId, effects: RequestOutputs) {
+        if !effects.is_empty() {
+            self.effects.push((id, effects));
+            if self.effects.len()
+                >= crate::adapters::production::tcp_ipc_server::DRAIN_BUDGET_PER_ROUND
+            {
+                self.blocked = true;
+            }
+        }
+    }
+
+    /// Only requests whose session handler has no earlier App, global-list or namespace
+    /// interception enter dispatch_engine here. Journal requests still go through admit_ipc.
+    fn local_handler(request: &JsonRpcRequest) -> bool {
+        matches!(
+            request.method.as_str(),
+            "system.info"
+                | "tab.list"
+                | "surface.cursor_position"
+                | "surface.foreground_process"
+                | "surface.is_typing"
+                | "surface.send_wait_idle"
+                | "terminal.tell"
+                | "terminal.broadcast"
+                | "terminal.respawn"
+                | "pty.write"
+                | "pty.read"
+                | "pty.wait"
+                | "surface.send"
+                | "surface.send_key"
+                | "surface.send_combo"
+                | "surface.send_to"
+                | "surface.screen_text"
+                | "surface.read_since_mark"
+                | "surface.read_since_scan_mark"
+                | "surface.parse_since_mark"
+                | "surface.set_mark"
+        )
+    }
+
+    fn native_observation(request: &JsonRpcRequest) -> bool {
+        matches!(
+            request.method.as_str(),
+            "ui.screenshot" | "system.gpu_stats" | "window.list" | "view.list"
+        )
+    }
+
+    fn poll_command(&mut self, cmd: IpcCommand, mut progress: GateProgress) {
+        use crate::app::dispatch::list_global::SessionList;
+        let list = SessionList::for_method(&cmd.request.method);
+        let observation = Self::native_observation(&cmd.request);
+        let Some(auth) = self.presentations.first() else {
+            self.blocked = true;
+            self.waiting = Some((cmd, progress));
+            return;
+        };
+        let auth_id = auth.engine;
+        let mut scope = auth.input.clone().begin();
+        let session = self.sessions.get_mut(auth_id).expect("published session");
+        let decision = admit_on_session(
+            &mut self.services,
+            &self.journal,
+            session,
+            scope.gate_scope(),
+            cmd,
+            &mut progress,
+        );
+        self.save_effects(auth_id, scope.finish());
+        let admitted = match decision {
+            IpcAdmission::Answered => return,
+            IpcAdmission::Pending(cmd) => {
+                self.waiting = Some((cmd, progress));
+                return;
+            }
+            IpcAdmission::Admitted(admitted) => admitted,
+        };
+        if observation {
+            if matches!(
+                admitted.command().request.method.as_str(),
+                "window.list" | "view.list"
+            ) {
+                let rows: Vec<_> = self
+                    .presentations
+                    .iter()
+                    .filter_map(|p| {
+                        let window = p.window?;
+                        let session = self.sessions.get(p.engine)?;
+                        let active = p
+                            .input
+                            .clone()
+                            .begin()
+                            .active_workspace_index(&session.core_state);
+                        Some(crate::ipc::handler::window_info_fields(
+                            window,
+                            self.focus == Some(window),
+                            &session.read(),
+                            active,
+                        ))
+                    })
+                    .collect();
+                let cmd = admitted.command();
+                send_response(
+                    &cmd.response_tx,
+                    JsonRpcResponse::success(
+                        cmd.request.id.clone().unwrap_or_default(),
+                        serde_json::Value::Array(rows),
+                    ),
+                );
+                return;
+            }
+            self.window_calls.push(admitted, progress);
+            return;
+        }
+        let command = admitted.command();
+        let request = &command.request;
+        if tasty_ipc::method_meta::method_meta(tasty_ipc::alias::canonicalize(&request.method))
+            .is_none()
+            && !self
+                .plugins
+                .as_ref()
+                .is_some_and(|mgr| mgr.owns_namespace(&request.method))
+        {
+            send_response(
+                &command.response_tx,
+                JsonRpcResponse::unrouted_for_external_caller(
+                    request.id.clone().unwrap_or_default(),
+                    &request.method,
+                ),
+            );
+            return;
+        }
+        if !(list.is_some()
+            || Self::local_handler(request)
+            || crate::app::journal::commands::handles_request(request))
+        {
+            self.window_calls.push(admitted, progress);
+            return;
+        }
+        let row = self.sessions.request_row_target(request);
+        let remote = row.is_some_and(|row| {
+            self.sessions.ordered().any(|s| {
+                s.core_state
+                    .find_workspace_index_for_id(row)
+                    .and_then(|i| s.core_state.workspace_at(i))
+                    .is_some_and(|w| w.mirror || w.remote_row.is_some())
+            })
+        });
+        if remote {
+            self.window_calls.push(admitted, progress);
+            return;
+        }
+        let checked = admitted.checked();
+        if self.journal.admit_ipc(command, checked.caller()) {
+            return;
+        }
+        if self
+            .plugins
+            .as_ref()
+            .is_some_and(|mgr| mgr.owns_namespace(&request.method))
+        {
+            self.window_calls.push(admitted, progress);
+            return;
+        }
+        if let Some(list) = list {
+            let rows = self.presentations.iter().filter_map(|view| {
+                Some((
+                    view.input.clone().begin(),
+                    self.sessions.get(view.engine)?.as_ref(),
+                ))
+            });
+            let answer = list.collect(request.id.clone().unwrap_or_default(), rows);
+            send_response(&command.response_tx, answer);
+            return;
+        }
+        if request.method != "system.info"
+            && crate::core::request_target::request_resource_id(&request.method, &request.params)
+                .is_none()
+        {
+            self.window_calls.push(admitted, progress);
+            return;
+        }
+        let target = match self.sessions.structural_target(
+            self.windows.iter().copied(),
+            self.main_count,
+            self.focus,
+            None,
+            request,
+        ) {
+            Ok(id) => id,
+            Err(message) => {
+                send_response(
+                    &command.response_tx,
+                    JsonRpcResponse::invalid_params(
+                        request.id.clone().unwrap_or_default(),
+                        message,
+                    ),
+                );
+                return;
+            }
+        };
+        let Some(view) = self.presentations.iter().find(|v| v.engine == target) else {
+            self.window_calls.push(admitted, progress);
+            return;
+        };
+        let scope = view.input.clone().begin();
+        let session = self.sessions.get_mut(target).expect("resolved session");
+        if self
+            .journal
+            .defer_live_ipc(command, &checked, target, &session.as_ref())
+        {
+            return;
+        }
+        let (reply, effects) = crate::ipc::handler::dispatch_engine(
+            &mut self.services,
+            scope,
+            &mut session.borrow_mut(),
+            &checked,
+        );
+        let reply = reply.finish(&mut self.services, |_, request, id| {
+            JsonRpcResponse::unrouted_for_external_caller(id, &request.method)
+        });
+        if let Some(mut effects) = effects {
+            effects.apply_terminal_marks(&mut session.borrow_mut());
+            self.save_effects(target, effects);
+        }
+        match reply {
+            Handled::Now(response) => send_response(&command.response_tx, response),
+            Handled::Later(deferred) => self.services.defer_reply(
+                deferred,
+                crate::ipc::handler::ReplyTo::Ipc(command.response_tx.clone()),
+            ),
+        }
+    }
+
+    pub(super) fn poll_ipc(&mut self, published: &std::sync::atomic::AtomicBool) -> bool {
+        self.window_calls.expire();
+        if self.blocked || self.window_calls.blocks_session() || self.journal.pauses_observation() {
+            return false;
+        }
+        self.services.poll_memory_writer();
+        if !published.load(std::sync::atomic::Ordering::Acquire) {
+            return true;
+        }
+        if let Some((cmd, mut progress)) = self.waiting.take() {
+            if expired_after_claim(&cmd) {
+                // Continue with the next request.
+            } else if !progress.poll(&self.services) {
+                self.waiting = Some((cmd, progress));
+                return false;
+            } else {
+                self.poll_command(cmd, progress);
+            }
+        }
+        let mut round = crate::app::ipc_round::IpcRound::begin();
+        while published.load(std::sync::atomic::Ordering::Acquire)
+            && !self.blocked
+            && !self.window_calls.blocks_session()
+            && self.waiting.is_none()
+            && !self.journal.pauses_observation()
+        {
+            if !self.gates.is_empty() {
+                let Some((cmd, progress)) = self.gates.pop_ready_ipc(&self.services) else {
+                    break;
+                };
+                self.poll_command(cmd, progress);
+                self.services.expect_no_parked_reply();
+                continue;
+            }
+            let Some(cmd) = round.next(self.server.as_deref()) else {
+                break;
+            };
+            if let Some(plugins) = self.plugins.as_mut() {
+                plugins.set_closing_surfaces(
+                    self.journal
+                        .closing_surfaces(&self.sessions.ordered().collect::<Vec<_>>()),
+                );
+            }
+            let observed =
+                crate::app::ipc_round::CommandObservation::begin(self.services.pressure(), &cmd);
+            self.poll_command(cmd, Default::default());
+            self.services.expect_no_parked_reply();
+            observed.finish(self.services.slow_requests());
+        }
+        round.finish(self.services.pressure(), self.services.dispatch())
+            != tasty_ipc::dispatch::RoundEnd::Drained
+            || !published.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl crate::app::App {
+    pub(super) fn capture_session_presentations(&self) -> Vec<SessionPresentation> {
+        self.engines()
+            .window_pairs()
+            .filter_map(|(window, main, engine)| {
+                Some((
+                    self.engines.of_window(window)?,
+                    Some(window),
+                    &main.state,
+                    engine,
+                ))
+            })
+            .chain(
+                self.engines
+                    .parked_sessions()
+                    .map(|(engine, view, owner)| (engine, None, view, owner)),
+            )
+            .map(|(engine, window, view, owner)| SessionPresentation {
+                window,
+                engine,
+                draft_selected: view.draft_selected(owner.core),
+                input: RequestPresentation::capture(
+                    view,
+                    owner.core,
+                    Some(self.services.navigation_proofs.clone()),
+                ),
+            })
+            .collect()
+    }
+
+    pub(super) fn receive_domain_results(
+        &mut self,
+        waiting: Option<(IpcCommand, GateProgress)>,
+        calls: WindowCalls,
+        effects: Vec<(EngineId, RequestOutputs)>,
+    ) {
+        if waiting.is_some() || !calls.is_empty() || !self.gate_queue.is_empty() {
+            crate::shortcuts::send_app_event(&self.view.proxy, crate::AppEvent::IpcReady);
+        }
+        if let Some((cmd, progress)) = waiting {
+            self.gate_queue.park(Gated::Ipc { cmd, progress }, true);
+        }
+        self.native_calls = calls;
+        for (engine, effects) in effects {
+            if let Some(target) = self.engines_mut().resolve(engine) {
+                effects.apply(target.state, target.engine.core);
+            }
+        }
+    }
+}

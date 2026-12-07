@@ -1,0 +1,437 @@
+//! The native thread lends the canonical domain to a persistent worker while it presents an
+//! owned frame. Wakes are coalesced independently of winit. No engine lock spans native work.
+pub(super) mod ipc;
+mod terminal;
+mod window_loop;
+
+use super::engine_registry::SessionRoots;
+use super::journal::JournalApplication;
+use super::journal::window_inputs::JournalWindowInput;
+use super::services::AppServices;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread::{JoinHandle, Thread};
+use winit::window::WindowId;
+
+/// The object has exactly one owner, including during native presentation.
+pub(crate) struct DomainField<T>(Option<Box<T>>);
+
+impl<T> From<T> for DomainField<T> {
+    fn from(value: T) -> Self {
+        Self(Some(Box::new(value)))
+    }
+}
+impl<T> Deref for DomainField<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        self.0.as_deref().expect("domain is on the native thread")
+    }
+}
+impl<T> DerefMut for DomainField<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0
+            .as_deref_mut()
+            .expect("domain is on the native thread")
+    }
+}
+
+#[derive(Default)]
+pub(super) struct DomainWake {
+    terminal: terminal::TerminalSignals,
+    journal: AtomicBool,
+    ipc: AtomicBool,
+    published: AtomicBool,
+    stopping: AtomicBool,
+    worker: OnceLock<Thread>,
+}
+impl DomainWake {
+    pub(super) fn journal_ready(&self) {
+        self.journal.store(true, Ordering::Release);
+        self.unpark();
+    }
+    pub(super) fn ipc_ready(&self) {
+        self.ipc.store(true, Ordering::Release);
+        self.unpark();
+    }
+    fn unpark(&self) {
+        if let Some(thread) = self.worker.get() {
+            thread.unpark();
+        }
+    }
+}
+
+struct Domain {
+    startup: Option<super::boot_machine::BootWork>,
+    initial_published: bool,
+    terminal: terminal::TerminalDelivery,
+    journal: Box<JournalApplication>,
+    services: Box<AppServices>,
+    sessions: SessionRoots,
+    plugins: Option<crate::plugin::PluginManager>,
+    inputs: Vec<JournalWindowInput>,
+    windows: Vec<WindowId>,
+    main_count: usize,
+    focus: Option<WindowId>,
+    presentations: Vec<ipc::SessionPresentation>,
+    resolution: Option<super::journal::commands::session_route::WindowResolution>,
+    server: Option<Box<dyn crate::ports::ipc_server::IpcServerPort>>,
+    waiting: Option<(
+        crate::ipc::server::IpcCommand,
+        crate::ipc::handler::gate::GateProgress,
+    )>,
+    gates: super::request_gate::GateQueue,
+    blocked: bool,
+    window_calls: ipc::WindowCalls,
+    effects: Vec<(
+        crate::runtime::engine_session::EngineId,
+        crate::ipc::request_scope::RequestOutputs,
+    )>,
+}
+
+impl Domain {
+    fn advance_startup(&mut self) -> bool {
+        let Some(work) = self.startup.as_mut() else {
+            return true;
+        };
+        work.advance(
+            &mut self.sessions,
+            &mut self.journal,
+            &mut self.services,
+            &mut self.plugins,
+            &mut self.server,
+        );
+        if !work.ready {
+            return false;
+        }
+        if !self.initial_published {
+            let initial = self
+                .sessions
+                .initial_session()
+                .expect("committed initial engine");
+            self.presentations.push(ipc::SessionPresentation {
+                engine: initial.id,
+                window: None,
+                draft_selected: false,
+                input: crate::ipc::request_scope::RequestPresentation::initial(
+                    &initial.core_state,
+                    work.progress.restored_idx.as_ref(),
+                ),
+            });
+            self.sessions.publish_initial();
+            self.initial_published = true;
+        }
+        true
+    }
+
+    fn deadline(&self) -> Option<std::time::Instant> {
+        let observing = !self.journal.pauses_observation();
+        let gate =
+            (observing && !self.blocked && (self.waiting.is_some() || self.gates.ipc_front()))
+                .then(|| std::time::Instant::now() + std::time::Duration::from_millis(10));
+        let input = observing
+            .then(|| {
+                self.sessions
+                    .ordered()
+                    .filter_map(|session| session.runtime.input_submit_deadline())
+                    .min()
+            })
+            .flatten();
+        super::timers::min_deadline(
+            self.journal.cleanup_poll_deadline(),
+            super::timers::min_deadline(
+                observing.then(|| self.window_calls.deadline()).flatten(),
+                super::timers::min_deadline(gate, input),
+            ),
+        )
+    }
+
+    fn poll_journal(&mut self, published: &AtomicBool) {
+        if let Err(error) =
+            self.journal
+                .poll_sessions(&mut self.sessions, &self.inputs, self.plugins.as_mut())
+        {
+            tracing::error!("journal publication halted during presentation: {error}");
+            return;
+        }
+        if !self.journal.pauses_observation() && !self.journal.is_halted() {
+            self.journal.finish_session_inputs(
+                &mut self.sessions,
+                &mut self.services,
+                self.plugins.as_mut(),
+                |id| {
+                    self.presentations
+                        .iter()
+                        .find(|p| p.engine == id)
+                        .map(|p| p.input.clone())
+                },
+                &mut self.effects,
+            );
+        }
+        if published.load(Ordering::Acquire)
+            && self.resolution.is_none()
+            && !self.journal.pauses_observation()
+            && !self.journal.is_halted()
+        {
+            for (ticket, request) in self.journal.requests_needing_resolution() {
+                if !published.load(Ordering::Acquire) {
+                    break;
+                }
+                // Mirror forwards and window defaults resume at the same ticket on return to the
+                // window. They remain pending until their actual continuation runs.
+                if let Some(continuation) = self.journal.advance_on_sessions(
+                    ticket,
+                    &request,
+                    &mut self.sessions,
+                    &self.services,
+                    self.windows.iter().copied(),
+                    self.main_count,
+                    self.focus,
+                ) {
+                    if let super::journal::commands::session_route::Continuation::Defaults(id) =
+                        continuation
+                    {
+                        let focus = self
+                            .presentations
+                            .iter()
+                            .find(|view| view.engine == id)
+                            .and_then(|view| {
+                                self.sessions.get(id).map(|session| {
+                                    view.input
+                                        .journal_targets(&session.core_state, view.draft_selected)
+                                })
+                            });
+                        self.journal.resolve_with_defaults(
+                            ticket,
+                            &request,
+                            id,
+                            &mut self.sessions,
+                            &self.services,
+                            self.windows.iter().copied(),
+                            focus,
+                        );
+                        continue;
+                    }
+                    self.resolution =
+                        Some(super::journal::commands::session_route::WindowResolution {
+                            ticket,
+                            request,
+                            continuation,
+                        });
+                    break;
+                }
+            }
+        }
+    }
+}
+
+pub(super) struct NativeOwner {
+    terminal: terminal::TerminalDelivery,
+    pub(super) wake: Arc<DomainWake>,
+    domain: Arc<Mutex<Option<Domain>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl NativeOwner {
+    pub(super) fn start() -> std::io::Result<Self> {
+        let wake = Arc::new(DomainWake::default());
+        let domain = Arc::new(Mutex::new(None::<Domain>));
+        let work = Arc::clone(&domain);
+        let signals = Arc::clone(&wake);
+        let thread = std::thread::Builder::new()
+            .name("tasty-session-owner".into())
+            .spawn(move || {
+                let mut deadline: Option<std::time::Instant> = None;
+                loop {
+                    if let Some(at) = deadline {
+                        std::thread::park_timeout(
+                            at.saturating_duration_since(std::time::Instant::now()),
+                        );
+                    } else {
+                        std::thread::park();
+                    }
+                    if signals.stopping.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let due = deadline
+                        .take()
+                        .is_some_and(|at| at <= std::time::Instant::now());
+                    if !signals.published.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    let mut slot = work.lock().expect("session worker");
+                    if let Some(domain) = slot.as_mut()
+                        && signals.published.load(Ordering::Acquire)
+                    {
+                        if !domain.advance_startup() {
+                            deadline = domain.startup.as_ref().and_then(|work| {
+                                work.error.is_none().then(|| {
+                                    std::time::Instant::now()
+                                        + super::boot_machine::BOOT_FRAME_INTERVAL
+                                })
+                            });
+                            continue;
+                        }
+                        let journal = signals.journal.swap(false, Ordering::AcqRel);
+                        if journal || due {
+                            domain.poll_journal(&signals.published);
+                        }
+                        if signals.published.load(Ordering::Acquire)
+                            && due
+                            && !domain.journal.pauses_observation()
+                            && !domain.journal.is_halted()
+                        {
+                            for session in domain.sessions.ordered_mut() {
+                                if !signals.published.load(Ordering::Acquire) {
+                                    break;
+                                }
+                                if session.runtime.input_submit_deadline().is_some() {
+                                    session.borrow_mut().poll_input_submissions();
+                                }
+                            }
+                        }
+                        if signals.published.load(Ordering::Acquire)
+                            && (signals.ipc.swap(false, Ordering::AcqRel) || journal || due)
+                            && domain.poll_ipc(&signals.published)
+                        {
+                            signals.ipc_ready();
+                        }
+                        if signals.published.load(Ordering::Acquire) {
+                            domain.poll_terminal(&signals);
+                        }
+                        deadline = domain.deadline();
+                    }
+                }
+            })?;
+        wake.worker
+            .set(thread.thread().clone())
+            .expect("new worker");
+        Ok(Self {
+            terminal: Default::default(),
+            wake,
+            domain,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for NativeOwner {
+    fn drop(&mut self) {
+        self.wake.stopping.store(true, Ordering::Release);
+        self.wake.unpark();
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            tracing::error!("session worker panicked");
+        }
+    }
+}
+
+impl super::App {
+    fn publish_domain(&mut self) {
+        self.capture_published_input_targets();
+        let inputs = self.journal_window_inputs();
+        let presentations = self.capture_session_presentations();
+        let windows = self.view.views.keys().copied().collect();
+        let main_count = self.main_window_count();
+        let focus = self.view.focused_view_id;
+        let owner = &mut self.native_owner;
+        let domain = Domain {
+            startup: self.state.boot.take(),
+            initial_published: false,
+            terminal: std::mem::take(&mut owner.terminal),
+            journal: self.journal.0.take().expect("native journal"),
+            services: self.services.0.take().expect("native services"),
+            sessions: std::mem::take(&mut self.engines.sessions),
+            plugins: self.plugin_manager.take(),
+            inputs,
+            windows,
+            main_count,
+            focus,
+            presentations,
+            resolution: None,
+            server: self.hub.ipc_server.take(),
+            waiting: None,
+            gates: std::mem::take(&mut self.gate_queue),
+            blocked: false,
+            window_calls: std::mem::take(&mut self.native_calls),
+            effects: Vec::new(),
+        };
+        *owner.domain.lock().expect("session worker") = Some(domain);
+        owner.wake.published.store(true, Ordering::Release);
+        // Always provide a park token. A concurrent signal can otherwise see the old
+        // publication at the same time as the publisher reads the old signal.
+        owner.wake.unpark();
+    }
+
+    fn reclaim_domain(&mut self) {
+        let owner = &self.native_owner;
+        owner.wake.published.store(false, Ordering::Release);
+        let mut domain = owner
+            .domain
+            .lock()
+            .expect("session worker")
+            .take()
+            .expect("published session");
+        if domain.initial_published {
+            domain.sessions.reclaim_initial();
+            domain
+                .startup
+                .as_mut()
+                .expect("initial bootstrap")
+                .effects
+                .append(&mut domain.effects);
+        }
+        self.state.boot = domain.startup;
+        self.native_owner.terminal = domain.terminal;
+        self.engines.sessions = domain.sessions;
+        self.plugin_manager = domain.plugins;
+        self.services.0 = Some(domain.services);
+        self.journal.0 = Some(domain.journal);
+        self.hub.ipc_server = domain.server;
+        if let Some(resolution) = domain.resolution {
+            self.window_resolutions.push(resolution);
+            crate::shortcuts::send_app_event(&self.view.proxy, crate::AppEvent::JournalReady);
+        }
+        self.gate_queue = domain.gates;
+        self.receive_domain_results(domain.waiting, domain.window_calls, domain.effects);
+    }
+
+    pub(super) fn present_owned_frame(
+        &mut self,
+        window: WindowId,
+        frame: Result<crate::gpu::PreparedFrame, wgpu::SurfaceError>,
+    ) -> bool {
+        self.with_native_view(window, |main| main.submit_gpu_frame(frame))
+            .unwrap_or(false)
+    }
+
+    pub(super) fn with_native_view<R>(
+        &mut self,
+        window: WindowId,
+        action: impl FnOnce(&mut crate::view::MainView) -> R,
+    ) -> Option<R> {
+        self.with_native_resources(|views, _| {
+            views
+                .views
+                .get_mut(&window)
+                .and_then(|v| v.as_main_mut())
+                .map(action)
+        })
+    }
+
+    pub(in crate::app) fn with_native_resources<R>(
+        &mut self,
+        action: impl FnOnce(&mut super::ViewRegistry, &mut Option<Arc<wgpu::Adapter>>) -> R,
+    ) -> R {
+        self.publish_domain();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            action(&mut self.view, &mut self.gpu_adapter)
+        }));
+        self.reclaim_domain();
+        match result {
+            Ok(shown) => shown,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+}

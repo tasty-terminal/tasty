@@ -109,7 +109,7 @@ pub(crate) fn take_hidden_webview_focus_targets(
 }
 
 impl MainView {
-    pub(crate) fn prepare_redraw(&mut self, engine: &EngineRead<'_>) {
+    pub(crate) fn prepare_redraw(&mut self, engine: &EngineRead<'_>, rescaled: bool) {
         self.state.reconcile_presentation(engine);
         // 열기 요청은 render_if_dirty 전에 소비해야 한다. egui가 이번 프레임에 만든
         // 요청이 다음 프레임까지 남아 키·마우스 차단과 Escape 취소에 사용되기 때문이다.
@@ -121,7 +121,7 @@ impl MainView {
 
         // PTY 출력과 TerminalEvent 처리는 AppEvent::TerminalOutput에서 수행한다.
 
-        self.resync_scale_factor(engine);
+        self.resync_scale_factor(rescaled);
         self.sync_window_drawn();
         self.cancel_hidden_drags(engine);
 
@@ -190,7 +190,7 @@ impl MainView {
         }
 
         // 무대를 열던 중의 조합 문자는 PTY로 보내지 않고 버린다.
-        if self.ime_preedit.is_some() {
+        if self.presentation.ime_preedit.is_some() {
             self.clear_ime_preedit(engine);
         }
 
@@ -227,28 +227,26 @@ impl MainView {
 
     /// Re-sync scale factor before render — macOS may not fire
     /// ScaleFactorChanged reliably during monitor hot-swap or sleep/wake.
-    fn resync_scale_factor(&mut self, engine: &crate::runtime::engine_read::EngineRead<'_>) {
-        if self.base.gpu.sync_scale_factor(&self.base.winit) {
-            let new_size = self.base.winit.inner_size();
-            self.base.gpu.resize(new_size);
+    fn resync_scale_factor(&mut self, rescaled: bool) {
+        if rescaled {
             // 무대 중에는 swapchain만 창 크기에 맞추고 기본 grid 갱신은 종료 후로 미룬다.
             if self.state.fullscreen_stage_active() {
                 self.state.stage_deferred_grid_resync = true;
             } else {
-                self.apply_grid_resync(engine);
+                self.apply_grid_resync();
             }
             // Schedule another redraw to verify scale factor has stabilized.
             self.base.state.dirty = true;
         } else if self.state.stage_deferred_grid_resync && !self.state.fullscreen_stage_active() {
             // 무대를 나온 첫 프레임 — 보류했던 갱신을 여기서 소진한다.
             self.state.stage_deferred_grid_resync = false;
-            self.apply_grid_resync(engine);
+            self.apply_grid_resync();
             self.base.state.dirty = true;
         }
     }
 
     /// 현재 창/스케일 기준으로 신규 터미널의 기본 grid(cols/rows)를 갱신한다.
-    fn apply_grid_resync(&mut self, _engine: &crate::runtime::engine_read::EngineRead<'_>) {
+    fn apply_grid_resync(&mut self) {
         let terminal_rect = self.compute_terminal_rect();
         let (cols, rows) = self.base.gpu.grid_size_for_rect(&terminal_rect);
         self.state.dispatch_intent(
@@ -294,32 +292,26 @@ impl MainView {
         self.forward_attach_mesh_context(engine);
     }
 
-    pub(crate) fn render_if_dirty(
-        &mut self,
-        engine: &EngineRead<'_>,
-        plugin_manager: Option<PluginDisplay<'_>>,
-    ) {
-        if !self.base.state.dirty || !self.base.ready_to_draw() {
-            self.state.finish_frame_key_focus(engine, false);
-            return;
-        }
-        // 준비 단계를 건너뛴 프레임(저장 중단, clean 준비 뒤 mesh 재전송으로 선 dirty)도 그리기 전에 값을 정한다.
-        self.state.ensure_frame_key_focus(engine);
-        // Preparation and drawing share the same dirty frame. Consume it only after
-        // this final admission check, so prepare_render_inputs cannot skip the draw.
-        self.base.begin_surface_frame();
-        let shown = self.submit_gpu_frame(engine, plugin_manager);
-        self.state.finish_frame_key_focus(engine, shown);
-        self.state.note_shown_key_focus(engine, shown);
-        self.drain_full_texture_requests(engine);
+    pub(crate) fn ready_for_surface(&self) -> bool {
+        self.base.state.dirty && self.base.ready_to_draw()
     }
 
-    /// 실제 GPU 프레임 제출 + surface 에러 분기 처리. 프레임을 화면에 냈으면 참이다.
-    fn submit_gpu_frame(
+    pub(crate) fn acquire_surface_frame(&mut self) -> crate::gpu::NativeSurface {
+        self.base.gpu.acquire_native_surface(&self.base.winit)
+    }
+
+    pub(crate) fn prepare_surface_frame(
         &mut self,
+        surface: Option<crate::gpu::NativeSurface>,
         engine: &EngineRead<'_>,
         plugin_manager: Option<PluginDisplay<'_>>,
-    ) -> bool {
+    ) -> Option<Result<crate::gpu::PreparedFrame, wgpu::SurfaceError>> {
+        let Some(surface) = surface else {
+            self.state.finish_frame_key_focus(engine, false);
+            return None;
+        };
+        self.state.ensure_frame_key_focus(engine);
+        self.base.begin_surface_frame();
         if self.state.dialogs.remote_row_popup.take_dropped() {
             self.hovered_link = None;
         }
@@ -334,19 +326,42 @@ impl MainView {
             .hovered_link
             .as_ref()
             .map(|h| (h.surface_id, &h.highlight));
-        let active_sel = self.active_text_selection();
-        let vi_cursor = self.selection.vi.as_ref().map(|v| (v.surface_id, v.cursor));
-        let shown = match self.base.gpu.render(
+        Some(self.base.gpu.prepare_frame(
+            surface,
             &mut self.state,
             engine,
             &self.base.winit,
-            self.ime_preedit.as_ref(),
-            active_sel.as_ref(),
-            vi_cursor,
             link_hover,
             plugin_manager,
-        ) {
-            Ok(()) => {
+        ))
+    }
+
+    pub(crate) fn submit_gpu_frame(
+        &mut self,
+        frame: Result<crate::gpu::PreparedFrame, wgpu::SurfaceError>,
+    ) -> bool {
+        let shown = match frame {
+            Ok(frame) => {
+                let active_sel = self.active_text_selection();
+                let vi_cursor = self
+                    .presentation
+                    .selection
+                    .vi
+                    .as_ref()
+                    .map(|v| (v.surface_id, v.cursor));
+                let link_hover = self
+                    .hovered_link
+                    .as_ref()
+                    .map(|h| (h.surface_id, &h.highlight));
+                self.base.gpu.submit_frame(
+                    &mut self.state,
+                    &self.base.winit,
+                    frame,
+                    active_sel.as_ref(),
+                    vi_cursor,
+                    self.presentation.ime_preedit.as_ref(),
+                    link_hover,
+                );
                 self.base.surface_presented();
                 // 실제 present에 성공한 첫 시각만 부팅 계측에 기록한다.
                 crate::boot::trace::mark_first_paint();
@@ -357,7 +372,7 @@ impl MainView {
             }
             Err(e @ (wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
                 self.base.gpu.reconfigure(self.base.winit.inner_size());
-                self.base.surface_failed(&e);
+                self.report_surface_error(&e);
                 false
             }
             Err(wgpu::SurfaceError::OutOfMemory) => {
@@ -367,12 +382,26 @@ impl MainView {
                 false
             }
             Err(e) => {
-                self.base.surface_failed(&e);
+                self.report_surface_error(&e);
                 false
             }
         };
         self.copy_egui_text();
         shown
+    }
+
+    fn report_surface_error(&mut self, error: &wgpu::SurfaceError) {
+        if self.base.surface_failed() {
+            let message = format!("surface error: {error}; delayed retry scheduled");
+            tracing::warn!("{message}");
+            crate::crash_report::record_error(&message);
+        }
+    }
+
+    pub(crate) fn finish_surface_frame(&mut self, engine: &EngineRead<'_>, shown: bool) {
+        self.state.finish_frame_key_focus(engine, shown);
+        self.state.note_shown_key_focus(engine, shown);
+        self.drain_full_texture_requests(engine);
     }
 
     /// egui-mesh(로컬 plugin 대상) + attach mesh mirror(원격 대상) full 재전송
@@ -1253,10 +1282,16 @@ impl MainView {
     ) {
         use crate::platform::native_menu::MenuItem;
         // 복사 항목은 surface와 관계없이 전역 선택을 사용한다. 선택이 비면 꺼진 채 남는다.
-        let has_selection = self.selection.mouse.as_ref().is_some_and(|s| !s.is_empty());
+        let has_selection = self
+            .presentation
+            .selection
+            .mouse
+            .as_ref()
+            .is_some_and(|s| !s.is_empty());
         // 경로 열기는 선택과 우클릭 surface가 같을 때만 표시한다.
-        let selection_open_path = selection_on_surface(self.selection.mouse.as_ref(), surface_id)
-            .and_then(|s| Self::resolve_selection_open_path(&engine.as_ref(), s));
+        let selection_open_path =
+            selection_on_surface(self.presentation.selection.mouse.as_ref(), surface_id)
+                .and_then(|s| Self::resolve_selection_open_path(&engine.as_ref(), s));
         let mut items = terminal_selection_items(
             has_selection,
             selection_open_path.as_deref().map(std::path::Path::is_dir),

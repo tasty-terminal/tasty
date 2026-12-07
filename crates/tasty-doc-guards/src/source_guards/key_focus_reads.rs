@@ -20,15 +20,22 @@ const SITES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
-        "src/gfx/gpu/render_pass.rs",
-        "fn render_terminals(",
+        "crates/tasty-view/src/terminal_pass.rs",
+        "fn render_terminals",
         &[
-            "crate::state::surface_focus::TerminalFocusPaint::of(key_focus,*surface_id,&engine.live.occupancy,",
+            "let paint = region.focus;",
             "let is_focused = paint.bed_focused;",
             "let bg = if is_focused {term_surface.focused_bg",
             "let fg = if is_focused {term_surface.focused_fg",
             "SearchHighlights::for_theme(&theme,is_focused,",
             "let show_cursor = paint.show_cursor;",
+        ],
+    ),
+    (
+        "src/state/terminal_view.rs",
+        "fn paint_region",
+        &[
+            "super::surface_focus::TerminalFocusPaint::of(super::surface_focus::bed_focused(key_focus,id,&engine.live.occupancy),",
         ],
     ),
     (
@@ -132,20 +139,29 @@ fn the_frame_value_is_filled_before_its_first_reader() {
         .expect("the mesh context");
     assert!(fill < observe && fill < mesh, "filled first");
 
-    let render = body("src/view/main/redraw.rs", "fn render_if_dirty(");
-    let ensure = render
+    let prepare = body("src/view/main/redraw.rs", "fn prepare_surface_frame(");
+    let ensure = prepare
         .find(&squash("self.state.ensure_frame_key_focus(engine);"))
-        .expect("render_if_dirty fills a frame that skipped preparation");
-    let submit = render
-        .find(&squash("self.submit_gpu_frame("))
-        .expect("submit");
-    let finish = render
+        .expect("fill key focus before capture");
+    let capture = prepare
+        .find(&squash("self.base.gpu.prepare_frame("))
+        .expect("capture visible frame");
+    assert!(ensure < capture);
+
+    let frame = body("src/app/view_frame.rs", "fn redraw_main_window(");
+    let prepare = frame.find("view.prepare_surface_frame(").expect("prepare");
+    let submit = frame.find("self.present_owned_frame(").expect("present");
+    let finish = frame.find("view.finish_surface_frame(").expect("finish");
+    assert!(prepare < submit && submit < finish);
+
+    let frame = body("src/view/main/redraw.rs", "fn finish_surface_frame(");
+    let finish = frame
         .find(&squash("self.state.finish_frame_key_focus(engine, shown);"))
-        .expect("the shown frame is recorded");
-    let note = render
+        .expect("finish");
+    let note = frame
         .find(&squash("self.state.note_shown_key_focus(engine, shown);"))
-        .expect("the shown key focus is noted for surface.unfocused");
-    assert!(ensure < submit && submit < finish && finish < note);
+        .expect("note shown focus");
+    assert!(finish < note);
 
     let done = body("src/view/main/redraw.rs", "fn finish_redraw(");
     let moved = done
@@ -215,7 +231,7 @@ fn the_window_focus_slot_has_one_writer_and_is_refreshed_before_a_frame_read() {
         [("src/state.rs", Some("new"))],
         "창 포커스 칸은 View 상태를 만들 때 한 번 만든다"
     );
-    let roots = window_focus_sites("WindowRoot { session, focus }");
+    let roots = window_focus_sites("self.views.focus.insert(wid, focus)");
     assert_eq!(
         roots
             .iter()

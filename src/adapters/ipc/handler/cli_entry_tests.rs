@@ -111,7 +111,7 @@ fn surface_query_cli_entry_points_reach_their_handlers() {
 #[test]
 fn fire_hook_cli_entry_point_reaches_its_handler() {
     let mut core = test_core();
-    let (mut state, mut engine_session) = crate::state::tests::test_state();
+    let (state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let surface = engine
         .workspace_at(0)
@@ -128,7 +128,7 @@ fn fire_hook_cli_entry_point_reaches_its_handler() {
     assert_eq!(req.params["event"], json!("process-exit"));
 
     let mut scope = crate::ipc::request_scope::RequestScope::capture(
-        &mut state,
+        &state,
         engine.core,
         #[cfg(feature = "gui")]
         None,

@@ -204,30 +204,39 @@ impl MainViewState {
         terminal_rect: PhysicalRect,
         scale_factor: f32,
     ) -> Vec<MeshFrameRegion> {
+        let regions = self.surface_regions(engine, terminal_rect, scale_factor);
+        Self::mesh_regions_in(engine, &regions, scale_factor)
+    }
+
+    pub(crate) fn mesh_regions_in(
+        engine: &EngineRead<'_>,
+        regions: &[(
+            crate::model::PaneId,
+            PhysicalRect,
+            Vec<crate::model::SurfaceRegion<'_>>,
+        )],
+        scale_factor: f32,
+    ) -> Vec<MeshFrameRegion> {
         let theme = crate::theme::theme();
         let mut out = Vec::new();
-        for (_pane_id, _pane_rect, regions) in
-            self.surface_regions(engine, terminal_rect, scale_factor)
-        {
-            for r in regions {
-                let Some(surface) = engine.find_surface_by_id(r.id) else {
-                    continue;
-                };
-                let side = if surface.mesh().is_some() {
-                    MeshSide::Local
-                } else if surface.attach_mesh().is_some() {
-                    MeshSide::Attach
-                } else {
-                    continue;
-                };
-                let reserves = super::surface_focus::reserves_edge(engine, r.id);
-                let rect = frame_rect(&theme, r.rect, reserves, scale_factor);
-                out.push(MeshFrameRegion {
-                    id: r.id,
-                    rect,
-                    side,
-                });
-            }
+        for r in regions.iter().flat_map(|(_, _, pane)| pane) {
+            let Some(surface) = engine.find_surface_by_id(r.id) else {
+                continue;
+            };
+            let side = if surface.mesh().is_some() {
+                MeshSide::Local
+            } else if surface.attach_mesh().is_some() {
+                MeshSide::Attach
+            } else {
+                continue;
+            };
+            let reserves = super::surface_focus::reserves_edge(engine, r.id);
+            let rect = frame_rect(&theme, r.rect, reserves, scale_factor);
+            out.push(MeshFrameRegion {
+                id: r.id,
+                rect,
+                side,
+            });
         }
         out
     }

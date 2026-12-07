@@ -17,6 +17,12 @@ pub struct SearchState {
     pub last_error: Option<String>,
 }
 
+impl Default for SearchState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SearchState {
     pub fn new() -> Self {
         Self {

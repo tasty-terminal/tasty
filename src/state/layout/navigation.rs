@@ -19,10 +19,14 @@ pub(crate) struct NavigationState {
     /// Selection intent generation; never a structural revision or journal input.
     #[cfg(any(feature = "gui", debug_assertions, test))]
     generation: std::sync::Arc<()>,
-    pub(crate) collapsed_categories: std::collections::HashSet<u32>,
+    pub(crate) collapsed_categories: std::sync::Arc<std::collections::HashSet<u32>>,
 }
 
 impl NavigationState {
+    pub(crate) fn collapsed_categories_mut(&mut self) -> &mut std::collections::HashSet<u32> {
+        std::sync::Arc::make_mut(&mut self.collapsed_categories)
+    }
+
     pub(crate) fn apply_replacement(
         &mut self,
         workspaces: &WorkspaceRead<'_>,
@@ -88,7 +92,7 @@ impl NavigationState {
         workspaces: &WorkspaceRead<'_>,
         restored: &crate::model::RestoredPresentation,
     ) {
-        self.collapsed_categories = restored.selection.collapsed_categories.clone();
+        self.collapsed_categories = restored.selection.collapsed_categories.clone().into();
         let mut scratch = SelectionScratch::load(workspaces);
         scratch.split_hints = restored.selection.split_hints.clone();
         scratch.reconcile(workspaces);

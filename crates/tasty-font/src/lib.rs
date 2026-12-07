@@ -25,6 +25,14 @@ pub struct FontMetrics {
     pub baseline: f32,
 }
 
+impl FontMetrics {
+    pub fn grid_size(&self, width: f32, height: f32) -> (usize, usize) {
+        let cols = (width / self.cell_width.max(1.0)).floor() as usize;
+        let rows = (height / self.cell_height.max(1.0)).floor() as usize;
+        (cols.max(1), rows.max(1))
+    }
+}
+
 /// A font file, as a path or as bytes, and the number of one face inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontFileFace<F> {

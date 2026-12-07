@@ -11,7 +11,7 @@ use std::ops::Range;
 use tasty_cell_width::unicode_width;
 use tasty_type_appearance::color::{GpuRgb, GpuRgba};
 use termwiz::cell::CellAttributes;
-use termwiz::surface::Surface;
+use termwiz::surface::line::Line;
 
 use super::cell_decor::covered_columns;
 use super::cell_paint::{CellOverlays, cursor_paint_at, paint_cell};
@@ -246,10 +246,10 @@ pub(super) struct SignInput<'a> {
 pub(super) fn sign_live_screen(
     tracker: &mut ChangeTracker,
     input: &SignInput<'_>,
-    surface: &Surface,
+    lines: &[Line],
     row_offset: usize,
 ) {
-    for (row, line) in surface.screen_lines().iter().enumerate().take(input.rows) {
+    for (row, line) in lines.iter().enumerate().take(input.rows) {
         let mut signer = RowSigner::new(tracker, input, row, row_offset + row);
         for cell in line.visible_cells() {
             if !signer.cell(cell.cell_index(), cell.str(), cell.attrs()) {

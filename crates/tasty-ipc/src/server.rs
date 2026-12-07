@@ -144,6 +144,13 @@ impl IpcCommand {
         self.queued_progress.is_pending()
     }
 
+    pub fn response_deadline(&self) -> Option<Instant> {
+        self.request
+            .response_timeout_ms
+            .filter(|ms| *ms > 0)
+            .and_then(|ms| self.enqueued_at.checked_add(Duration::from_millis(ms)))
+    }
+
     /// 큐에 들어간 뒤 지금까지 기다린 시간.
     pub fn queue_wait(&self) -> Duration {
         self.enqueued_at.elapsed()

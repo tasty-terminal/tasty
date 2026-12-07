@@ -37,7 +37,7 @@ const ROUTERS: &[&str] = &[
     "src/app/journal/commands/assembly.rs",
     "src/app/journal/commands/create.rs",
     "src/app/journal/commands/live_resume.rs",
-    "src/app/journal/commands/view_completion.rs",
+    "src/app/journal/commands/session_route.rs",
     "src/app/journal/commands/close.rs",
     "src/app/journal/commands/completion.rs",
     "src/adapters/ipc/handler/terminal/fixed_input.rs",
@@ -191,6 +191,7 @@ const DELEGATED_PARAM: &str = "method";
 
 /// method 인자로 분기하는 함수 목록. delegated_routers로 독립 수집한 결과와 비교한다.
 const DELEGATED_ROUTERS: &[(&str, &str)] = &[
+    ("src/app/dispatch/list_global.rs", "for_method"),
     ("src/core/request_target.rs", "request_resource_id"),
     (
         "src/adapters/ipc/handler.rs",
@@ -218,6 +219,7 @@ const DELEGATED_ROUTERS: &[(&str, &str)] = &[
     ),
     ("src/app/ipc/debug_methods.rs", "ipc_debug_fullscreen"),
     ("src/app/journal/commands.rs", "host_converts"),
+    ("src/app/journal/commands/local.rs", "resolve_local"),
     ("src/app/ipc/debug_methods.rs", "project_active_modal"),
     ("src/core/request_target.rs", "method_scoped_resource_id"),
     (

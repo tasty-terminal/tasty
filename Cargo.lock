@@ -6710,13 +6710,24 @@ dependencies = [
 name = "tasty-view"
 version = "0.1.0"
 dependencies = [
+ "egui",
+ "egui-wgpu",
+ "libc",
+ "pollster 0.4.0",
  "serde_json",
+ "tasty-cell-renderer",
  "tasty-cell-width",
+ "tasty-font",
  "tasty-key-match",
  "tasty-selection",
  "tasty-settings",
  "tasty-terminal",
+ "tasty-terminal-link",
+ "tasty-themes",
+ "tasty-type-geometry",
+ "tempfile",
  "tracing",
+ "wgpu",
  "winit",
 ]
 

@@ -2,7 +2,6 @@
 //! 호출자 확인, App 메서드, debug·창 필요 메서드, 일반 라우팅 순서로 시도한다.
 
 mod app_methods;
-mod caller_gate;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_egui_clipboard;
 #[cfg(debug_assertions)]
@@ -169,6 +168,15 @@ impl App {
 
     /// 맨 앞 요청부터 결과가 나온 요청을 진행한다. 다시 기다리게 되면 멈춘다. debug 종료 요청을 만나면 true다.
     pub(crate) fn advance_request_gates(&mut self, tally: &mut StepTally) -> bool {
+        while let Some(call) = self.native_calls.next() {
+            let step = call.resume(self);
+            self.services.expect_no_parked_reply();
+            if tally.note(step) {
+                let tally = std::mem::take(tally);
+                self.finish_tally(tally);
+                return true;
+            }
+        }
         while let Some(gated) = self.gate_queue.pop_ready(&self.services) {
             match gated {
                 crate::app::request_gate::Gated::Ipc { cmd, progress } => {
@@ -208,63 +216,83 @@ impl App {
         resumed: bool,
     ) -> IpcStep {
         use crate::ipc::handler::gate::Step;
-        // 큐 대기와 handler 시간을 따로 기록한다. 대기 중 기한이 지났으면 게이트 전에 거절한다.
-        if progress.claim_once()
-            && !crate::app::ipc_round::claim_or_answer(&cmd, self.services.dispatch())
-        {
-            return IpcStep::Handled;
-        }
-        let caller = match self.ipc_resolve_caller(&cmd, &mut progress) {
-            Step::Ready(Some(c)) => c,
+        let caller = match super::request_gate::prepare_ipc(
+            &self.services,
+            &self.journal,
+            &mut cmd,
+            &mut progress,
+        ) {
+            Step::Ready(Some(caller)) => caller,
             Step::Ready(None) => return IpcStep::Handled,
             Step::Pending => return self.park_ipc(cmd, progress, resumed),
         };
-        if let Some(response) = self.journal.reject_halted_request(&cmd.request) {
-            crate::ipc::server::send_response(&cmd.response_tx, response);
-            return IpcStep::Handled;
-        }
-        if let Step::Pending = crate::ipc::handler::gate::prepare(
-            &self.services,
-            &mut cmd.request,
-            &caller,
-            &mut progress,
-        ) {
-            return self.park_ipc(cmd, progress, resumed);
-        }
-        let checked = match self.gates_before_routing(&cmd.request, &caller, &mut progress) {
-            Step::Ready(Ok(checked)) => checked,
-            Step::Ready(Err(response)) => {
-                crate::ipc::server::send_response(&cmd.response_tx, response);
-                return IpcStep::Handled;
-            }
-            Step::Pending => return self.park_ipc(cmd, progress, resumed),
+        use crate::ipc::handler::{AdmittedIpc, IpcAdmission};
+        let decision = if let Some((state, mut engine)) =
+            crate::app::window_access::engines_mut!(self)
+                .sessions()
+                .next()
+        {
+            let mut scope = crate::ipc::request_scope::GateScope::capture(state, engine.core);
+            let decision = super::request_gate::admit_prepared(
+                &mut self.services,
+                &mut engine,
+                &mut scope,
+                cmd,
+                caller,
+                &mut progress,
+            );
+            scope.finish().apply(state, engine.core);
+            decision
+        } else {
+            AdmittedIpc::check(cmd, caller, |request, caller| {
+                Step::Ready(crate::ipc::handler::check_without_engine(request, caller))
+            })
         };
+        let admitted = match decision {
+            IpcAdmission::Admitted(admitted) => admitted,
+            IpcAdmission::Pending(cmd) => return self.park_ipc(cmd, progress, resumed),
+            IpcAdmission::Answered => return IpcStep::Handled,
+        };
+        self.dispatch_admitted(admitted, progress)
+    }
+
+    pub(in crate::app) fn dispatch_admitted(
+        &mut self,
+        admitted: crate::ipc::handler::AdmittedIpc,
+        progress: crate::ipc::handler::gate::GateProgress,
+    ) -> IpcStep {
         #[cfg(feature = "gui")]
         {
-            let decision = self.remote_row_use(&cmd.request);
+            let decision = self.remote_row_use(&admitted.command().request);
             if decision != crate::app::auto_attach::row_use::RowUse::Pass {
-                let gated = crate::app::request_gate::Gated::Ipc { cmd, progress };
+                let gated = crate::app::request_gate::Gated::Ipc {
+                    cmd: admitted.into_command(),
+                    progress,
+                };
                 self.hold_for_remote_row(gated, decision);
                 return IpcStep::Handled;
             }
         }
-        if self.journal.admit_ipc(&cmd, &caller) {
+        let cmd = admitted.command();
+        let checked = admitted.checked();
+        let caller = checked.caller();
+        if self.journal.admit_ipc(cmd, caller) {
             return IpcStep::Handled;
         }
-        if self.defer_live_input(&cmd, &checked) {
+        if self.defer_live_input(cmd, &checked) {
             return IpcStep::Handled;
         }
-        match self.ipc_step_app_methods(&cmd, &caller) {
+        match self.ipc_step_app_methods(cmd, caller) {
             #[cfg(debug_assertions)]
             IpcStep::Shutdown => return IpcStep::Shutdown,
             IpcStep::HandledDirty => return IpcStep::HandledDirty,
             IpcStep::Handled => return IpcStep::Handled,
             IpcStep::NotHandled => {}
         }
-        if matches!(self.ipc_step_debug_layers(&cmd, &caller), IpcStep::Handled) {
+        if matches!(self.ipc_step_debug_layers(cmd, caller), IpcStep::Handled) {
             return IpcStep::Handled;
         }
-        if matches!(self.ipc_step_routing(&cmd, &checked), IpcStep::Handled) {
+        if matches!(self.ipc_step_routing(cmd, &checked), IpcStep::Handled) {
             return IpcStep::Handled;
         }
         IpcStep::NotHandled

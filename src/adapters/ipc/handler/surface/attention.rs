@@ -79,10 +79,7 @@ pub(crate) fn handle_attention_clear(
         engine.clear_attention(surface_id);
     }
     // GUI는 후속 처리에서 화면을 갱신한다. 이미 지운 상태를 다시 지워도 결과는 같다.
-    out.push(
-        crate::app::command::DomainIntent::SurfaceAttentionClear { surface_id, kind }
-            .from_agent_ipc(),
-    );
+    out.push(crate::app::command::DomainIntent::SurfaceAttentionClear { surface_id, kind });
     JsonRpcResponse::success(
         id,
         json!({

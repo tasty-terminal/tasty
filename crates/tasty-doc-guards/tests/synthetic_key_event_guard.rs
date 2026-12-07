@@ -166,7 +166,7 @@ fn synthetic_gate_precedes_every_mode_branch() {
 fn double_tap_detectors_reset_on_focus_change() {
     for (rel, what, arm) in [
         (
-            "src/view/main.rs",
+            "crates/tasty-view/src/main_view.rs",
             "MainView",
             "WindowEvent::Focused(focused) => {",
         ),

@@ -1,0 +1,168 @@
+//! Commit the original GUI session from its slot before advertising it to clients.
+//! The storage, plugin and restoration steps do not borrow the native window.
+use super::{
+    BootPhase, BootProgress, PLUGIN_WAIT_DEADLINE, boot_engine_error_info, first_workspace_error,
+    journal_error_info, journal_failure_falls_back,
+};
+use crate::app::command::CoreEvent;
+use crate::app::journal::JournalApplication;
+use crate::runtime::engine_session::EngineSession;
+use std::time::{Duration, Instant};
+
+pub(in crate::app) struct SessionBoot<'a> {
+    pub(in crate::app) journal: &'a mut JournalApplication,
+    pub(in crate::app) session: &'a mut EngineSession,
+    pub(in crate::app) plugins: Option<&'a mut crate::plugin::PluginManager>,
+    pub(in crate::app) registries: &'a crate::runtime::registries::RuntimeRegistries,
+}
+
+impl SessionBoot<'_> {
+    fn recover(&mut self, error: &str) -> bool {
+        if !journal_failure_falls_back(self.journal.home_in_use(), self.journal.is_ephemeral()) {
+            return false;
+        }
+        match self
+            .journal
+            .poll_boot_recovery(self.session, self.plugins.as_deref_mut(), error)
+        {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::error!("temporary structure journal recovery failed: {error:#}");
+                false
+            }
+        }
+    }
+
+    fn storage_error(&mut self, error: String) -> Result<bool, crate::gpu::BootErrorInfo> {
+        if self.recover(&error) {
+            return Ok(false);
+        }
+        let home = self
+            .journal
+            .home_in_use()
+            .then(tasty_utils::path::tasty_home)
+            .flatten();
+        Err(journal_error_info(home.as_deref(), &anyhow::anyhow!(error)))
+    }
+
+    pub(in crate::app) fn begin(
+        &mut self,
+        progress: &mut BootProgress,
+    ) -> Result<bool, crate::gpu::BootErrorInfo> {
+        let slot = self
+            .session
+            .persistence
+            .slot
+            .expect("initial GUI engine has a slot");
+        let resume = self.session.runtime.settings.general.restore_layout;
+        progress.phase = BootPhase::WaitingJournal;
+        match self.journal.begin_first_gui_engine(
+            self.session,
+            crate::runtime::journal_product::EngineSelection::Slot { slot, resume },
+        ) {
+            Ok(()) => Ok(false),
+            Err(error) => self.storage_error(error),
+        }
+    }
+
+    pub(in crate::app) fn poll(
+        &mut self,
+        progress: &mut BootProgress,
+        events: &mut Vec<CoreEvent>,
+    ) -> Result<bool, crate::gpu::BootErrorInfo> {
+        match &progress.phase {
+            BootPhase::WaitingJournal => self.poll_journal(progress),
+            BootPhase::WaitingPlugins {
+                started,
+                deadline,
+                needed,
+            } => {
+                self.pump(events);
+                let satisfied = needed.iter().all(|kind| {
+                    self.session
+                        .runtime
+                        .surface_registry
+                        .get_live(kind)
+                        .is_some()
+                });
+                if satisfied || Instant::now() >= *deadline {
+                    tracing::info!(target: "tasty::boot", ms=started.elapsed().as_secs_f64()*1000., reason=if satisfied {"satisfied"} else {"deadline"}, deadline_ms=PLUGIN_WAIT_DEADLINE.as_millis() as u64, "T4 layout_wait_plugins");
+                    progress.journal_plugins_waited = true;
+                    progress.phase = BootPhase::WaitingJournal;
+                }
+                Ok(false)
+            }
+            BootPhase::RestoringLayout { started, deadline } => {
+                self.pump(events);
+                let done = self
+                    .plugins
+                    .as_ref()
+                    .is_none_or(|p| !p.has_pending_surface_restores());
+                if done || Instant::now() >= *deadline {
+                    tracing::info!(target: "tasty::boot", ms=started.elapsed().as_secs_f64()*1000., reason=if done {"satisfied"} else {"deadline"}, "T6 remote_surface_wait (deadline 500ms)");
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+            BootPhase::GpuInit | BootPhase::WaitingEngine { .. } => self.begin(progress),
+        }
+    }
+
+    fn pump(&mut self, events: &mut Vec<CoreEvent>) {
+        if let Some(manager) = self.plugins.as_deref_mut() {
+            let hello = manager.pump(Instant::now());
+            events.extend(crate::app::plugin_glue::lifecycle::register_plugin_hellos(
+                self.registries,
+                Some(manager),
+                hello,
+            ));
+        }
+    }
+
+    fn poll_journal(
+        &mut self,
+        progress: &mut BootProgress,
+    ) -> Result<bool, crate::gpu::BootErrorInfo> {
+        if let Err(error) = self
+            .journal
+            .poll_bootstrap(&mut [self.session], self.plugins.as_deref_mut())
+        {
+            return self.storage_error(error);
+        }
+        if self.session.journal_binding.is_some() && !progress.journal_plugins_waited {
+            let needed = crate::app::window_lifecycle::boot_plugin_kinds(&self.session.as_ref());
+            if !needed.is_empty() {
+                let started = Instant::now();
+                progress.phase = BootPhase::WaitingPlugins {
+                    started,
+                    deadline: started + PLUGIN_WAIT_DEADLINE,
+                    needed,
+                };
+                return Ok(false);
+            }
+            progress.journal_plugins_waited = true;
+        }
+        if let Err(error) = self.journal.poll_restore_bootstrap(self.session) {
+            return self.storage_error(error);
+        }
+        if self.session.journal_binding.is_none() || !self.journal.is_ready(self.session.id) {
+            return Ok(false);
+        }
+        if self.session.core_state.workspaces().is_empty() {
+            let message =
+                first_workspace_error(self.journal.take_first_workspace_failure(self.session.id));
+            if self.recover(&message) {
+                return Ok(false);
+            }
+            return Err(boot_engine_error_info(&anyhow::anyhow!(message)));
+        }
+        progress.restored_idx = self.journal.take_restored_presentation(self.session.id);
+        let started = Instant::now();
+        progress.phase = BootPhase::RestoringLayout {
+            started,
+            deadline: started + Duration::from_millis(500),
+        };
+        Ok(false)
+    }
+}

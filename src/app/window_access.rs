@@ -79,12 +79,12 @@ impl<'a> EngineScan<'a> {
     }
 
     pub(crate) fn parked(self) -> impl Iterator<Item = EngineRef<'a>> {
-        self.engines.parked_sessions().map(|(_, _, e)| e)
+        self.engines.parked_engines().map(|(_, e)| e)
     }
 
     /// parked engine과 그 id. 보관 순서다.
     pub(crate) fn parked_with_ids(self) -> impl Iterator<Item = (EngineId, EngineRef<'a>)> {
-        self.engines.parked_sessions().map(|(id, _, e)| (id, e))
+        self.engines.parked_engines()
     }
 
     pub(crate) fn parked_sessions(
@@ -225,7 +225,7 @@ impl<'a> EngineScanMut<'a> {
     }
 
     pub(crate) fn parked(self) -> impl Iterator<Item = EngineMut<'a>> {
-        self.engines.parked_sessions_mut().map(|(_, _, e)| e)
+        self.engines.parked_engines_mut()
     }
 
     /// parked 항목의 id·MainViewState·engine. id는 `DispatchSource::Engine`에 싣는 값이다.
@@ -459,78 +459,18 @@ impl App {
         )
     }
 
-    pub(crate) fn find_main_with_pane(&self, pane_id: u32) -> Option<WindowId> {
-        self.engines()
-            .windows()
-            .find(|(_, e)| e.has_pane(pane_id))
-            .map(|(wid, _)| wid)
-    }
-
-    pub(crate) fn find_main_with_tab(&self, tab_id: u32) -> Option<WindowId> {
-        self.engines()
-            .windows()
-            .find(|(_, e)| e.find_pane_for_tab(tab_id).is_some())
-            .map(|(wid, _)| wid)
-    }
-
-    /// PTY 레지스트리는 engine별로 있으므로 ID의 소유 창을 전체 MainView에서 찾는다.
-    pub(crate) fn find_main_with_headless_pty(&self, pty_id: u32) -> Option<WindowId> {
-        self.engines()
-            .windows()
-            .find(|(_, e)| e.runtime.terminals.answers_for_standalone(pty_id))
-            .map(|(wid, _)| wid)
-    }
-
     pub(crate) fn find_main_with_resource(
         &self,
         rid: crate::core::request_target::ResourceId,
     ) -> Option<WindowId> {
-        use crate::core::request_target::Kind;
-        // 범위를 넘는 ID를 잘라 다른 자원으로 바꾸지 않는다.
-        let narrow = u32::try_from(rid.id).ok();
-        match rid.kind {
-            Kind::Surface => narrow.and_then(|id| self.find_main_with_surface(id)),
-            Kind::Workspace => narrow.and_then(|id| self.find_main_with_workspace(id)),
-            Kind::Pane => narrow.and_then(|id| self.find_main_with_pane(id)),
-            Kind::Tab => narrow.and_then(|id| self.find_main_with_tab(id)),
-            Kind::HeadlessPty => narrow.and_then(|id| self.find_main_with_headless_pty(id)),
-            Kind::Hook | Kind::GlobalHook | Kind::Observer | Kind::Category => {
-                self.find_main_with_engine_resource(rid)
-            }
-        }
-    }
-
-    /// hook·observer 등은 parked 라우팅과 같은 engine_has_resource 판정을 사용한다.
-    fn find_main_with_engine_resource(
-        &self,
-        rid: crate::core::request_target::ResourceId,
-    ) -> Option<WindowId> {
-        self.engines()
-            .windows()
-            .find(|(_, e)| crate::core::request_target::engine_has_resource(e, rid))
-            .map(|(wid, _)| wid)
-    }
-
-    /// 전체 창에서 숫자 ID를 먼저 찾고 없으면 이름을 찾는다.
-    /// 같은 이름이 여러 창에 있으면 HashMap 순회 순서로 고르지 않고 거절한다.
-    pub(crate) fn find_main_with_workspace_target(
-        &self,
-        target: &str,
-    ) -> Result<Option<WindowId>, String> {
-        if let Ok(id) = target.parse::<u32>()
-            && let Some(wid) = self.find_main_with_workspace(id)
-        {
-            return Ok(Some(wid));
-        }
-        find_workspace_by_name(
-            self.engines().windows().map(|(wid, e)| (wid, e.core)),
-            target,
-        )
+        self.engines
+            .sessions
+            .window_with_resource(self.view.views.keys().copied(), rid)
     }
 }
 
 /// 이름이 일치하는 창이 없으면 Ok(None), 하나면 해당 창, 여럿이면 Err다.
-fn find_workspace_by_name<'a>(
+pub(super) fn find_workspace_by_name<'a>(
     windows: impl Iterator<Item = (WindowId, &'a crate::core::CoreState)>,
     target: &str,
 ) -> Result<Option<WindowId>, String> {
