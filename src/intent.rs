@@ -416,6 +416,7 @@ impl crate::app::command::DomainIntent {
         Intent::Domain(self).from_user_context_menu()
     }
 
+    #[cfg(any(feature = "gui", debug_assertions, test))]
     pub(crate) fn from_agent_ipc(self) -> DispatchedIntent {
         Intent::Domain(self).from_agent_ipc()
     }
@@ -622,6 +623,7 @@ impl Intent {
         }
     }
 
+    #[cfg(any(feature = "gui", debug_assertions, test))]
     pub fn from_agent_ipc(self) -> DispatchedIntent {
         DispatchedIntent {
             admitted: std::time::Instant::now(),
