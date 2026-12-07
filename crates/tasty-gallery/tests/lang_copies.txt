@@ -651,7 +651,7 @@ src/catalog/components/tools_menu.rs	Task DAGs	dag_list.title,dag_list.tools_men
 src/catalog/components/tools_menu.rs	Tutorial…	tutorial.tools_menu_item
 src/catalog/components/tools_menu.rs	built-in	file_handler.picker.origin_host,plugins.builtin_badge
 src/catalog/components/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
-src/catalog/components/transfer.rs	Dismiss	child_graph.notice_dismiss,explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
+src/catalog/components/transfer.rs	Dismiss	explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
 src/catalog/components/transfer.rs	Receiving file	transfer.progress.title
 src/catalog/components/transfer.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/components/transfer.rs	Transfer failed	transfer.error.title

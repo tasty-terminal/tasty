@@ -15,6 +15,11 @@ const LANGS: &[&str] = &tasty_i18n::BUILTIN_CODES;
 /// 영어와 같은 값이 필요한 키·언어·사유다. 기호·약어 등 형태로 인정하는 값은 따로 등록하지 않는다.
 const SAME_AS_ENGLISH_ALLOWLIST: &[(&str, &[&str], &str)] = &[
     (
+        "child_graph.drawer.surface_id",
+        &["zh-Hans"],
+        "Surface ID is the fixed identifier used in the Chinese UI and CLI.",
+    ),
+    (
         "settings.number.unit_pt",
         &["ko", "ja", "zh-Hans"],
         "단위 기호",
