@@ -20,6 +20,7 @@ pub(crate) mod input_segment;
 mod key_event_steps;
 pub(crate) mod keyboard;
 mod link_menu;
+mod local_reads;
 mod menu_target;
 mod mouse;
 mod move_menu;

@@ -1,9 +1,6 @@
 //! App-owned bounded local reads. Views keep receipts; discarded receipts cannot update a new View.
 use crate::core::fs_list::DirEntryInfo;
-use crate::i18n::t;
 use crate::state::branch::HeadState;
-use crate::state::{FpLoadState, MainViewState};
-use crate::view::ui::View;
 use std::{
     io,
     path::PathBuf,
@@ -426,119 +423,6 @@ impl super::App {
         }
         self.local_reads.run_requests(requests);
     }
-}
-
-impl crate::view::MainView {
-    pub(crate) fn poll_local_read_results(
-        &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
-    ) {
-        let mut changed = self.state.tutorial.poll_progress();
-        changed |= self.state.explorer_views.poll_local_reads(owner);
-        changed |= self.state.report_explorer_create_refusals();
-        changed |= self.state.poll_branch_read(owner);
-        changed |= poll_file_picker_reads(&mut self.state, owner);
-        changed |= crate::adapters::ui::popup::explorer_properties::poll(&mut self.state, owner);
-        if !crate::adapters::ui::popup::script_confirm::busy(&self.state)
-            && let Some(result) = self
-                .state
-                .script_reads
-                .front_mut()
-                .and_then(|request| request.query.poll(owner))
-        {
-            let request = self.state.script_reads.pop_front().expect("script receipt");
-            match result {
-                Ok(read) if read.hash == request.stored_hash => {
-                    if self
-                        .proxy
-                        .send_event(crate::AppEvent::RunLuaScript {
-                            source: read.source,
-                            name: request.name,
-                            window: self.base.winit.id(),
-                        })
-                        .is_err()
-                    {
-                        tracing::warn!("script execution request after shutdown");
-                    }
-                }
-                Ok(read) => {
-                    crate::adapters::ui::popup::script_confirm::open(
-                        &mut self.state,
-                        crate::state::PendingScriptConfirm {
-                            script_id: request.script_id,
-                            name: request.name,
-                            source: read.source,
-                            new_hash: read.hash,
-                            result: None,
-                            content_height: None,
-                        },
-                    );
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "script read failed");
-                    let text = crate::hooks::lua_runs::shortcut_failure_text(
-                        &request.name,
-                        &crate::hooks::lua_runs::ShortcutFailure::ReadFailed(&error.to_string()),
-                    );
-                    self.state.toasts.push(
-                        text,
-                        crate::adapters::ui::ToastKind::Error,
-                        crate::adapters::ui::ToastScope::Window,
-                    );
-                }
-            }
-            changed = true;
-        }
-        if changed {
-            self.mark_dirty();
-        }
-    }
-}
-
-fn poll_file_picker_reads(
-    state: &mut MainViewState,
-    owner: &mut crate::app::local_reads::ReadRequests,
-) -> bool {
-    let mut changed = false;
-    for d in crate::adapters::ui::popup::file_picker::instances::pickers_mut(state) {
-        changed |= poll_one_file_picker(d, owner);
-    }
-    changed
-}
-
-fn poll_one_file_picker(
-    d: &mut crate::state::FilePickerData,
-    owner: &mut crate::app::local_reads::ReadRequests,
-) -> bool {
-    let Some(result) = d.local_query.as_mut().and_then(|query| query.poll(owner)) else {
-        return false;
-    };
-    d.local_query = None;
-    match result {
-        Ok(mut entries) => {
-            crate::core::fs_list::sort_entries(
-                &mut entries,
-                tasty_model::SortColumn::Name,
-                tasty_model::SortDir::Asc,
-            );
-            d.load = if entries.is_empty() {
-                FpLoadState::Empty
-            } else {
-                FpLoadState::Loaded
-            };
-            d.entries = entries;
-        }
-        Err(e) => {
-            let msg = if e.kind() == std::io::ErrorKind::PermissionDenied {
-                t("filepicker.error_perm.reason_permission").to_string()
-            } else {
-                e.to_string()
-            };
-            d.entries.clear();
-            d.load = FpLoadState::ErrorPerm(msg);
-        }
-    }
-    true
 }
 
 #[cfg(test)]

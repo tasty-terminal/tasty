@@ -48,6 +48,52 @@ pub(crate) fn pickers_mut(state: &mut MainViewState) -> impl Iterator<Item = &mu
         .filter_map(|p| picker_of_mut(&mut p.payload))
 }
 
+pub(crate) fn poll_local_reads(
+    state: &mut MainViewState,
+    owner: &mut crate::app::local_reads::ReadRequests,
+) -> bool {
+    let mut changed = false;
+    for d in pickers_mut(state) {
+        changed |= poll_one_file_picker(d, owner);
+    }
+    changed
+}
+
+fn poll_one_file_picker(
+    d: &mut FilePickerData,
+    owner: &mut crate::app::local_reads::ReadRequests,
+) -> bool {
+    let Some(result) = d.local_query.as_mut().and_then(|query| query.poll(owner)) else {
+        return false;
+    };
+    d.local_query = None;
+    match result {
+        Ok(mut entries) => {
+            crate::core::fs_list::sort_entries(
+                &mut entries,
+                tasty_model::SortColumn::Name,
+                tasty_model::SortDir::Asc,
+            );
+            d.load = if entries.is_empty() {
+                crate::state::FpLoadState::Empty
+            } else {
+                crate::state::FpLoadState::Loaded
+            };
+            d.entries = entries;
+        }
+        Err(e) => {
+            let msg = if e.kind() == std::io::ErrorKind::PermissionDenied {
+                crate::i18n::t("filepicker.error_perm.reason_permission").to_string()
+            } else {
+                e.to_string()
+            };
+            d.entries.clear();
+            d.load = crate::state::FpLoadState::ErrorPerm(msg);
+        }
+    }
+    true
+}
+
 /// 목록 요청 `request_id` 의 응답을 기다리는 피커. 응답은 그 요청을 보낸 인스턴스에만 반영한다.
 pub(crate) fn waiting_for_listing(
     state: &mut MainViewState,
