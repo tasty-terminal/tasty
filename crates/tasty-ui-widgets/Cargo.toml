@@ -16,6 +16,10 @@ tasty-egui-theme = { path = "../tasty-egui-theme" }
 tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }
 tasty-type-geometry = { path = "../tasty-type-geometry" }
 
+[features]
+# 그리기 출력의 도형 순서를 읽는 시험 도구(`paint_order`)를 켠다.
+test-support = []
+
 [dev-dependencies]
 # 번역 문구로 배치를 재는 시험이 내장 언어 목록과 언어 파일을 읽는다.
 tasty-i18n = { path = "../tasty-i18n" }

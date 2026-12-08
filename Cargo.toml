@@ -421,6 +421,8 @@ tasty-remote = { path = "crates/tasty-remote", features = ["test-support"] }
 tasty-ipc = { path = "crates/tasty-ipc", features = ["test-support"] }
 # 시험이 러너 스레드가 실제로 끝났는지 회수 없이 조회하는 함수를 활성화한다.
 tasty-task-runtime = { path = "crates/tasty-task-runtime", features = ["test-support"] }
+# 탭 줄 시험이 그리기 출력의 도형 순서를 읽는 도구를 쓴다.
+tasty-ui-widgets = { path = "crates/tasty-ui-widgets", features = ["test-support"] }
 tasty-doc-guards = { path = "crates/tasty-doc-guards" }
 # 지연 시험의 대조 측정용이다. docs/dev-guide/self-verification.md#시간-측정과-실패-진단
 tasty-latency-control = { path = "crates/tasty-latency-control" }

@@ -1073,9 +1073,7 @@ mod tests {
         for collapsed in [false, true] {
             let (output, theme) = loading_sidebar(collapsed, true, false);
             let (spinner, keycap) =
-                crate::adapters::ui::attach_loading::paint_order::spinner_and_keycap(
-                    &output, &theme,
-                );
+                tasty_ui_widgets::paint_order::spinner_and_keycap(&output, &theme);
             let (spinner, keycap) = (spinner.expect("spinner"), keycap.expect("keycap"));
             assert!(
                 keycap > spinner,
@@ -1091,7 +1089,7 @@ mod tests {
         let slot = test_theme().workspace_dot_slot().value();
         for active in [true, false] {
             let (output, theme) = loading_sidebar(false, false, active);
-            let shapes = crate::adapters::ui::attach_loading::paint_order::flatten(&output);
+            let shapes = tasty_ui_widgets::paint_order::flatten(&output);
             let beds: Vec<egui::Color32> = shapes
                 .iter()
                 .filter(|(_, r)| r.is_some_and(|r| (r.width() - slot).abs() < 0.01))
@@ -1131,7 +1129,7 @@ mod tests {
         );
         let slot = theme.workspace_dot_slot().value();
         let sidebar = theme.bg_sidebar().to_egui();
-        let bed = crate::adapters::ui::attach_loading::paint_order::flatten(&first)
+        let bed = tasty_ui_widgets::paint_order::flatten(&first)
             .into_iter()
             .find_map(|(c, r)| r.filter(|r| c == sidebar && (r.width() - slot).abs() < 0.01))
             .expect("loading bed");
@@ -1151,7 +1149,7 @@ mod tests {
     #[test]
     fn hovered_inactive_card_puts_the_hover_fill_under_the_loading_spinner() {
         let (_ctx, output, theme) = hovered_loading_card(false);
-        let shapes = crate::adapters::ui::attach_loading::paint_order::flatten(&output);
+        let shapes = tasty_ui_widgets::paint_order::flatten(&output);
         let slot = theme.workspace_dot_slot().value();
         let sidebar = theme.bg_sidebar().to_egui();
         let hover = theme.hover_overlay.to_egui_premultiplied();
@@ -1165,8 +1163,7 @@ mod tests {
             .position(|c| *c == sidebar)
             .expect("sidebar bed");
         assert_eq!(beds.get(at + 1).copied(), Some(hover), "{beds:?}");
-        let (spinner, _) =
-            crate::adapters::ui::attach_loading::paint_order::spinner_and_keycap(&output, &theme);
+        let (spinner, _) = tasty_ui_widgets::paint_order::spinner_and_keycap(&output, &theme);
         let spinner = spinner.expect("spinner");
         let bed = shapes
             .iter()

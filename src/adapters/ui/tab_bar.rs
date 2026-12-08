@@ -680,8 +680,7 @@ mod tests {
         };
         drop(ctx.run(egui::RawInput::default(), frame));
         let output = ctx.run(egui::RawInput::default(), frame);
-        let (spinner, keycap) =
-            crate::adapters::ui::attach_loading::paint_order::spinner_and_keycap(&output, &theme);
+        let (spinner, keycap) = tasty_ui_widgets::paint_order::spinner_and_keycap(&output, &theme);
         let (spinner, keycap) = (spinner.expect("spinner"), keycap.expect("keycap"));
         assert!(keycap > spinner, "{keycap} <= {spinner}");
     }

@@ -533,6 +533,25 @@ pub fn num_keycap(ui: &mut egui::Ui, theme: &Theme, digit: &str, active: bool) -
     resp
 }
 
+/// 숫자 키캡의 표시 여부에 따라 양방향 페이드를 갱신한다. 그리지 않는 프레임에도 호출해야 한다.
+/// 인스턴스마다 id_salt를 구분하고 모션 감소 설정이면 즉시 전환한다.
+pub fn num_keycap_fade(
+    ctx: &egui::Context,
+    theme: &Theme,
+    id_salt: impl std::hash::Hash,
+    visible: bool,
+) -> f32 {
+    ctx.animate_bool_with_time(
+        egui::Id::new("switch_overlay_fade").with(id_salt),
+        visible,
+        if theme.reduced_motion {
+            0.0
+        } else {
+            theme.switch_overlay_fade().to_secs_f32()
+        },
+    )
+}
+
 /// 이미 계산된 좌표에 숫자 키캡을 그린다.
 /// alpha는 채움·테두리·글자에 함께 적용한다. 크기·색은 switch-overlay 토큰을,
 /// 대응 값이 없는 반경·글꼴은 kbd 토큰을 사용한다.

@@ -142,15 +142,7 @@ pub fn appear_fade(
     id_salt: impl std::hash::Hash,
     visible: bool,
 ) -> f32 {
-    ctx.animate_bool_with_time(
-        egui::Id::new("switch_overlay_fade").with(id_salt),
-        visible,
-        if theme.reduced_motion {
-            0.0
-        } else {
-            theme.switch_overlay_fade().to_secs_f32()
-        },
-    )
+    tasty_ui_widgets::num_keycap_fade(ctx, theme, id_salt, visible)
 }
 
 #[cfg(test)]
