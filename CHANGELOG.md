@@ -17,6 +17,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **원격 attach한 GUI client가 워크스페이스를 점유해도, 그 워크스페이스에 속한 알림의 소리만 client에서 난다.** 속한 알림은 요청이 그 워크스페이스나 surface를 지정한 알림과 그 워크스페이스 터미널의 OSC 알림·Bell이다. 표시 위치로만 그 워크스페이스에 놓인 알림(이상 탐지, cost cap, 대상 없는 승인 요청, 대상 없이 하나뿐인 워크스페이스로 간 `tasty notify`, 대상이 없거나 사라진 시스템 사건, 복원·저장 알림)의 소리는 client로 넘기지 않고 서버의 `notification.sound` 설정을 따른다(헤드리스 서버는 소리를 내지 않는다). 전에는 이런 알림의 소리도 그 워크스페이스를 점유한 client에서 났다. 이 동작은 0.15.0부터 적용돼 있었고, 그때 빠진 기록을 여기에 남긴다. [알림 (Notifications)](docs/features/notifications/index.md).
+
 ## [0.15.1] - 2026-12-08
 
 ### Fixed
