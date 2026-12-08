@@ -1,6 +1,9 @@
 //! 보조 채널의 Unix 소켓 파일 수명. bind한 소켓 파일은 [`BoundSocket`]이 소유해 초기화 실패 반환에서도
-//! 지우고, 죽은 프로세스가 남긴 소켓 파일은 [`spawn_orphan_reclaim_once`]가 별도 스레드에서 지운다.
+//! 지우고, 주인 pid가 보이지 않고 듣는 쪽도 없는 소켓 파일은 [`spawn_orphan_reclaim_once`]가 별도 스레드에서
+//! 지운다.
 
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
@@ -34,11 +37,26 @@ impl Drop for BoundSocket {
     }
 }
 
-/// 소켓 파일 주인 프로세스의 생존 판정.
+/// 소켓 파일 이름에 든 pid를 이 프로세스에서 조회한 결과. 다른 PID 네임스페이스에서 만든 소켓이면 주인이 살아
+/// 있어도 `Exited`가 나오므로, `Exited`만으로는 지우지 않고 [`Probe`]를 함께 본다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Liveness {
     Alive,
+    /// 그 pid가 여기서 보이지 않는다.
     Exited,
+    /// 판정할 수 없다. 지우지 않는다.
+    Unknown,
+}
+
+/// 소켓 파일에 건 탐침 연결의 결과. `Refused`만 지운다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Probe {
+    /// 듣는 쪽이 없다.
+    Refused,
+    /// 듣는 쪽이 있다. 연결됐거나 백로그가 가득 찼다.
+    Listening,
+    /// 그 사이 파일이 없어졌다.
+    Gone,
     /// 판정할 수 없다. 지우지 않는다.
     Unknown,
 }
@@ -60,9 +78,9 @@ pub(super) fn spawn_orphan_reclaim_once() {
         let spawned = std::thread::Builder::new()
             .name("plugin-handle-reclaim".into())
             .spawn(|| {
-                // 이유: 다른 프로세스와 공유하는 임시 폴더다. 주인이 확실히 끝난 이름만 지운다.
+                // 이유: 다른 프로세스와 공유하는 임시 폴더다. 주인 pid가 보이지 않고 듣는 쪽도 없는 이름만 지운다.
                 let dir = std::env::temp_dir();
-                let report = reclaim_in(&dir, process_liveness);
+                let report = reclaim_in(&dir, process_liveness, probe_listener);
                 if report != ReclaimReport::default() {
                     tracing::info!(?report, "plugin handle socket orphan reclaim");
                 }
@@ -73,9 +91,15 @@ pub(super) fn spawn_orphan_reclaim_once() {
     });
 }
 
-/// `dir`의 보조 채널 소켓 파일 가운데 소켓 형식이고 이 사용자 소유이며 주인 프로세스가 끝났다고 확정된 것만
-/// 지운다. 이 프로세스의 것은 살아 있는 것으로 본다.
-pub(super) fn reclaim_in(dir: &Path, liveness: impl Fn(u32) -> Liveness) -> ReclaimReport {
+/// `dir`의 보조 채널 소켓 파일 가운데 소켓 형식이고 이 사용자 소유이며, 주인 pid가 보이지 않고(`liveness`)
+/// 듣는 쪽도 없는(`probe`) 것만 지운다. 이 프로세스의 것은 살아 있는 것으로 본다. `probe`는 `liveness`가
+/// `Exited`인 소켓에만 부른다. 이미 listen 중인 소켓은 남지만, bind와 listen 사이에 있는 다른 PID
+/// 네임스페이스의 소켓은 가려내지 못한다.
+pub(super) fn reclaim_in(
+    dir: &Path,
+    liveness: impl Fn(u32) -> Liveness,
+    probe: impl Fn(&Path) -> Probe,
+) -> ReclaimReport {
     let mut report = ReclaimReport::default();
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -109,20 +133,30 @@ pub(super) fn reclaim_in(dir: &Path, liveness: impl Fn(u32) -> Liveness) -> Recl
         match state {
             Liveness::Alive => report.kept_alive += 1,
             Liveness::Unknown => report.kept_unknown += 1,
-            Liveness::Exited => match std::fs::remove_file(entry.path()) {
-                Ok(()) => report.removed += 1,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => {
-                    report.failed += 1;
-                    tracing::warn!(
-                        "plugin handle socket reclaim: cannot remove {}: {e}",
-                        entry.path().display()
-                    );
-                }
-            },
+            Liveness::Exited => reclaim_unowned(&entry.path(), &probe, &mut report),
         }
     }
     report
+}
+
+/// 주인 pid가 보이지 않는 소켓 파일 하나를 탐침 결과에 따라 지우거나 남긴다.
+fn reclaim_unowned(path: &Path, probe: impl Fn(&Path) -> Probe, report: &mut ReclaimReport) {
+    match probe(path) {
+        Probe::Listening => report.kept_alive += 1,
+        Probe::Unknown => report.kept_unknown += 1,
+        Probe::Gone => {}
+        Probe::Refused => match std::fs::remove_file(path) {
+            Ok(()) => report.removed += 1,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                report.failed += 1;
+                tracing::warn!(
+                    "plugin handle socket reclaim: cannot remove {}: {e}",
+                    path.display()
+                );
+            }
+        },
+    }
 }
 
 /// `tasty-handle-<pid>-<16진>-<seq>.sock`의 pid. 다른 이름은 None이다.
@@ -142,7 +176,8 @@ pub(super) fn owner_pid(name: &str) -> Option<u32> {
     pid.parse().ok()
 }
 
-/// `kill(pid, 0)`: 성공이나 EPERM은 살아 있음, ESRCH만 끝남, 그 밖은 판정 불명이다.
+/// `kill(pid, 0)`: 성공이나 EPERM은 살아 있음, ESRCH만 `Exited`, 그 밖은 판정 불명이다. ESRCH는 이 프로세스의
+/// PID 네임스페이스에 그 번호가 없다는 뜻이다.
 pub(super) fn process_liveness(pid: u32) -> Liveness {
     let Ok(raw) = libc::pid_t::try_from(pid) else {
         return Liveness::Unknown;
@@ -161,9 +196,89 @@ pub(super) fn process_liveness(pid: u32) -> Liveness {
     }
 }
 
+/// 소켓 파일에 논블로킹으로 연결해 듣는 쪽이 있는지 본다. 연결되면 아무것도 쓰지 않고 바로 닫는다. 상대
+/// 수락 스레드는 인증 줄을 기다리므로 연결을 쥐고 있으면 그동안 진짜 플러그인의 인증이 밀린다.
+pub(super) fn probe_listener(path: &Path) -> Probe {
+    let Some((addr, len)) = socket_address(path) else {
+        return Probe::Unknown;
+    };
+    let Some(fd) = probe_socket() else {
+        return Probe::Unknown;
+    };
+    let addr_ptr = (&raw const addr).cast::<libc::sockaddr>();
+    // SAFETY: fd는 열린 소켓이고 addr_ptr은 이 호출 동안 살아 있는 sockaddr_un을, len은 그 안의 길이를 가리킨다.
+    if unsafe { libc::connect(fd.as_raw_fd(), addr_ptr, len) } == 0 {
+        return Probe::Listening;
+    }
+    classify_connect_error(std::io::Error::last_os_error().raw_os_error())
+}
+
+/// 실패한 탐침 `connect`의 errno를 판정으로 옮긴다. 듣는 쪽이 없다고 보는 것은 ECONNREFUSED 하나다.
+fn classify_connect_error(errno: Option<i32>) -> Probe {
+    match errno {
+        Some(libc::ECONNREFUSED) => Probe::Refused,
+        // 논블로킹 연결에서 백로그가 가득 찬 리스너다. EWOULDBLOCK은 EAGAIN과 같은 값일 수 있어 가드로 쓴다.
+        Some(code) if code == libc::EAGAIN || code == libc::EWOULDBLOCK => Probe::Listening,
+        Some(libc::ENOENT) => Probe::Gone,
+        _ => Probe::Unknown,
+    }
+}
+
+/// 소켓을 만들 때 함께 걸 수 있는 플래그. 없는 OS는 [`probe_socket`]의 `fcntl`이 대신한다.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const PROBE_SOCKET_FLAGS: libc::c_int = libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC;
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+const PROBE_SOCKET_FLAGS: libc::c_int = 0;
+
+/// 탐침용 소켓. 논블로킹이고 close-on-exec다. 어느 하나라도 걸지 못하면 None이고 그때는 연결하지 않는다.
+/// 논블로킹이 아니면 백로그가 가득 찬 리스너에서 회수 스레드가 멎고, close-on-exec가 아니면 그사이 띄운 플러그인
+/// 프로세스가 fd를 물려받아 이쪽이 닫아도 상대에게는 연결이 끝나지 않는다.
+fn probe_socket() -> Option<OwnedFd> {
+    // SAFETY: socket은 새 fd를 만들 뿐 다른 상태를 건드리지 않는다.
+    let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | PROBE_SOCKET_FLAGS, 0) };
+    if raw < 0 {
+        return None;
+    }
+    // SAFETY: raw는 방금 만든 열린 fd이고 다른 소유자가 없다.
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    // 생성 플래그가 있는 OS에서도 같은 값을 다시 건다. 플래그가 없는 OS와 같은 경로를 쓰기 위해서다.
+    let ready = add_fd_flag(&fd, libc::F_GETFD, libc::F_SETFD, libc::FD_CLOEXEC)
+        && add_fd_flag(&fd, libc::F_GETFL, libc::F_SETFL, libc::O_NONBLOCK);
+    ready.then_some(fd)
+}
+
+/// `fcntl`의 `get`으로 읽은 값에 `flag`를 더해 `set`으로 쓴다. 둘 중 하나라도 실패하면 false다.
+fn add_fd_flag(fd: &OwnedFd, get: libc::c_int, set: libc::c_int, flag: libc::c_int) -> bool {
+    // SAFETY: fd는 열려 있고 get 명령은 플래그를 읽기만 한다.
+    let flags = unsafe { libc::fcntl(fd.as_raw_fd(), get) };
+    if flags < 0 {
+        return false;
+    }
+    // SAFETY: fd는 열려 있고 set 명령은 정수 인자 하나를 받는다.
+    unsafe { libc::fcntl(fd.as_raw_fd(), set, flags | flag) >= 0 }
+}
+
+/// `path`를 담은 `sockaddr_un`과 `connect`에 줄 길이. 경로가 비었거나 NUL을 품었거나 끝 NUL까지 `sun_path`에
+/// 들어가지 않으면 None이다. BSD 계열의 `sun_len`은 0으로 두고 길이는 `connect`의 인자로 넘긴다.
+fn socket_address(path: &Path) -> Option<(libc::sockaddr_un, libc::socklen_t)> {
+    let bytes = path.as_os_str().as_bytes();
+    // SAFETY: sockaddr_un은 정수와 바이트 배열뿐이라 0으로 채운 값이 유효하다.
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.is_empty() || bytes.contains(&0) || bytes.len() >= addr.sun_path.len() {
+        return None;
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (dst, src) in addr.sun_path.iter_mut().zip(bytes) {
+        *dst = libc::c_char::from_ne_bytes([*src]);
+    }
+    let len = std::mem::offset_of!(libc::sockaddr_un, sun_path) + bytes.len() + 1;
+    Some((addr, libc::socklen_t::try_from(len).ok()?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
     use std::os::unix::net::UnixListener;
 
     const DEAD: u32 = 4_000_001;
@@ -185,7 +300,8 @@ mod tests {
     fn only_sockets_of_exited_owners_are_removed() {
         let dir = tempfile::tempdir().unwrap();
         let bind = |file: &str| UnixListener::bind(dir.path().join(file)).unwrap();
-        let _dead = bind(&name(DEAD));
+        // 죽은 프로세스가 남긴 것: 리스너를 닫아 파일만 남긴다.
+        drop(bind(&name(DEAD)));
         let _unknown = bind(&name(UNKNOWN));
         let _own = bind(&name(std::process::id()));
         let _other_prefix = bind(&format!("other-{DEAD}-1a2b-0{SOCKET_SUFFIX}"));
@@ -193,7 +309,7 @@ mod tests {
         let plain = format!("{SOCKET_PREFIX}{DEAD}-1a2b-1{SOCKET_SUFFIX}");
         std::fs::write(dir.path().join(&plain), "x").unwrap();
 
-        let report = reclaim_in(dir.path(), fake_liveness);
+        let report = reclaim_in(dir.path(), fake_liveness, probe_listener);
 
         assert_eq!(
             report,
@@ -213,6 +329,224 @@ mod tests {
         ] {
             assert!(dir.path().join(&kept).exists(), "{kept}는 남아야 한다");
         }
+    }
+
+    #[test]
+    fn a_listening_socket_survives_even_when_its_owner_pid_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        // 다른 PID 네임스페이스의 Tasty: 이름의 pid는 여기서 보이지 않지만 듣는 쪽이 있다.
+        let live = UnixListener::bind(dir.path().join(name(DEAD))).unwrap();
+        // 죽은 프로세스가 남긴 것: 리스너를 닫아 파일만 남긴다.
+        let orphan = format!("{SOCKET_PREFIX}{DEAD}-1a2b-9{SOCKET_SUFFIX}");
+        drop(UnixListener::bind(dir.path().join(&orphan)).unwrap());
+
+        let report = reclaim_in(dir.path(), fake_liveness, probe_listener);
+
+        assert!(
+            dir.path().join(name(DEAD)).exists(),
+            "듣는 쪽이 있으면 남아야 한다"
+        );
+        assert!(
+            !dir.path().join(&orphan).exists(),
+            "듣는 쪽이 없으면 지워야 한다"
+        );
+        assert_eq!(
+            report,
+            ReclaimReport {
+                removed: 1,
+                kept_alive: 1,
+                kept_unknown: 0,
+                failed: 0
+            }
+        );
+        // 탐침은 아무것도 쓰지 않고 닫는다: 받은 연결을 읽으면 바로 끝난다.
+        live.set_nonblocking(true).unwrap();
+        let (mut probe, _) = live.accept().expect("탐침 연결 하나가 와 있어야 한다");
+        probe.set_nonblocking(false).unwrap();
+        // 탐침이 fd를 닫지 않는 회귀에서 시험이 멎지 않고 실패하게 읽기 제한을 둔다.
+        probe
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut buf = [0u8; 1];
+        assert_eq!(std::io::Read::read(&mut probe, &mut buf).unwrap(), 0);
+        // 탐침은 소켓마다 한 번이다.
+        assert_eq!(
+            live.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn only_a_refused_probe_removes_a_socket_whose_owner_pid_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let seq_name = |seq: u32| format!("{SOCKET_PREFIX}{DEAD}-1a2b-{seq}{SOCKET_SUFFIX}");
+        // 탐침 결과는 주입한다. 파일은 모두 리스너를 닫은 소켓이라 실제 탐침이면 전부 지워진다.
+        let cases = [
+            (Probe::Refused, false),
+            (Probe::Listening, true),
+            (Probe::Gone, true),
+            (Probe::Unknown, true),
+        ];
+        for (seq, _) in (0u32..).zip(cases) {
+            drop(UnixListener::bind(dir.path().join(seq_name(seq))).unwrap());
+        }
+        let probed = RefCell::new(Vec::new());
+
+        let report = reclaim_in(dir.path(), fake_liveness, |path| {
+            let file = path.file_name().unwrap().to_str().unwrap().to_owned();
+            let seq = (0u32..).zip(cases).find(|(seq, _)| seq_name(*seq) == file);
+            probed.borrow_mut().push(file);
+            seq.expect("회수 대상이 아닌 파일에 탐침이 갔다").1.0
+        });
+
+        assert_eq!(
+            report,
+            ReclaimReport {
+                removed: 1,
+                kept_alive: 1,
+                kept_unknown: 1,
+                failed: 0
+            }
+        );
+        for (seq, (probe, kept)) in (0u32..).zip(cases) {
+            assert_eq!(dir.path().join(seq_name(seq)).exists(), kept, "{probe:?}");
+        }
+        let mut probed = probed.into_inner();
+        probed.sort();
+        assert_eq!(
+            probed,
+            [0, 1, 2, 3].map(seq_name),
+            "소켓마다 탐침 한 번이다"
+        );
+    }
+
+    #[test]
+    fn sockets_judged_alive_unknown_or_own_are_never_probed() {
+        let dir = tempfile::tempdir().unwrap();
+        const ALIVE: u32 = 4_000_003;
+        let kept = [name(ALIVE), name(UNKNOWN), name(std::process::id())];
+        // 리스너를 닫은 소켓이라 탐침이 갔다면 거절로 판정돼 지워졌을 것이다.
+        for file in &kept {
+            drop(UnixListener::bind(dir.path().join(file)).unwrap());
+        }
+        let probes = RefCell::new(0usize);
+
+        let report = reclaim_in(dir.path(), fake_liveness, |path| {
+            *probes.borrow_mut() += 1;
+            probe_listener(path)
+        });
+
+        assert_eq!(probes.into_inner(), 0);
+        assert_eq!(
+            report,
+            ReclaimReport {
+                removed: 0,
+                kept_alive: 2,
+                kept_unknown: 1,
+                failed: 0
+            }
+        );
+        for file in &kept {
+            assert!(dir.path().join(file).exists(), "{file}는 남아야 한다");
+        }
+    }
+
+    #[test]
+    fn a_refused_probe_that_cannot_remove_the_file_counts_as_failed_or_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join(name(DEAD));
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let mut report = ReclaimReport::default();
+
+        // 탐침과 지우기 사이에 없어진 파일은 세지 않고, 지우지 못한 것은 failed로 센다.
+        reclaim_unowned(&gone, |_| Probe::Refused, &mut report);
+        assert_eq!(report, ReclaimReport::default());
+        reclaim_unowned(&folder, |_| Probe::Refused, &mut report);
+        assert_eq!(
+            report,
+            ReclaimReport {
+                failed: 1,
+                ..ReclaimReport::default()
+            }
+        );
+    }
+
+    #[test]
+    fn probe_listener_reads_the_listener_state_from_connect() {
+        let dir = tempfile::tempdir().unwrap();
+        let listening = dir.path().join("listening.sock");
+        let _listener = UnixListener::bind(&listening).unwrap();
+        let closed = dir.path().join("closed.sock");
+        drop(UnixListener::bind(&closed).unwrap());
+
+        assert_eq!(probe_listener(&listening), Probe::Listening);
+        assert_eq!(probe_listener(&closed), Probe::Refused);
+        assert_eq!(
+            probe_listener(&dir.path().join("missing.sock")),
+            Probe::Gone
+        );
+        // sun_path에 들어가지 않는 경로는 연결을 시도하지 않는다.
+        let long = dir.path().join("x".repeat(200));
+        assert_eq!(probe_listener(&long), Probe::Unknown);
+    }
+
+    #[test]
+    fn only_econnrefused_is_read_as_no_listener() {
+        assert_eq!(
+            classify_connect_error(Some(libc::ECONNREFUSED)),
+            Probe::Refused
+        );
+        assert_eq!(classify_connect_error(Some(libc::EAGAIN)), Probe::Listening);
+        assert_eq!(
+            classify_connect_error(Some(libc::EWOULDBLOCK)),
+            Probe::Listening
+        );
+        assert_eq!(classify_connect_error(Some(libc::ENOENT)), Probe::Gone);
+        for unknown in [
+            Some(libc::EACCES),
+            Some(libc::EPERM),
+            Some(libc::EINPROGRESS),
+            Some(libc::ETIMEDOUT),
+            Some(libc::EINTR),
+            Some(libc::ENOTSOCK),
+            None,
+        ] {
+            assert_eq!(
+                classify_connect_error(unknown),
+                Probe::Unknown,
+                "{unknown:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_probe_socket_is_nonblocking_and_close_on_exec() {
+        let fd = probe_socket().unwrap();
+        // SAFETY: fd는 열려 있고 F_GETFD는 플래그를 읽기만 한다.
+        let fd_flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
+        // SAFETY: fd는 열려 있고 F_GETFL은 플래그를 읽기만 한다.
+        let status = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };
+        assert_ne!(fd_flags & libc::FD_CLOEXEC, 0);
+        assert_ne!(status & libc::O_NONBLOCK, 0);
+    }
+
+    #[test]
+    fn the_socket_address_holds_the_path_and_its_terminator() {
+        let (addr, len) = socket_address(Path::new("/tmp/a.sock")).unwrap();
+        let base = std::mem::offset_of!(libc::sockaddr_un, sun_path);
+        assert_eq!(len as usize, base + "/tmp/a.sock".len() + 1);
+        assert_eq!(addr.sun_family, libc::AF_UNIX as libc::sa_family_t);
+        let stored: Vec<u8> = addr.sun_path[.."/tmp/a.sock".len() + 1]
+            .iter()
+            .map(|c| c.to_ne_bytes()[0])
+            .collect();
+        assert_eq!(stored, b"/tmp/a.sock\0");
+        let capacity = addr.sun_path.len();
+        // 끝 NUL까지 꼭 맞는 길이는 되고 한 바이트 더 길면 안 된다.
+        assert!(socket_address(Path::new(&"x".repeat(capacity - 1))).is_some());
+        assert!(socket_address(Path::new(&"x".repeat(capacity))).is_none());
+        assert!(socket_address(Path::new("")).is_none());
     }
 
     #[test]
