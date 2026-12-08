@@ -1,6 +1,6 @@
 # 아키텍처 개요
 
-Tasty는 본 바이너리(`src/`)와 59 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
+Tasty는 본 바이너리(`src/`)와 60 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
 
 ## 기술 스택
 
@@ -66,7 +66,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 셀 렌더링에서 반복 호출하는 tasty-cell-width, tasty-terminal-link, tasty-selection은 dev에서도 opt-level 3으로 빌드한다. workspace 멤버는 외부 의존용 별표 설정에 포함되지 않아 개별 등록이 필요하다. 선택 기준은 실행 시간 감소와 수정 후 재컴파일 시간 증가를 각각 비교하는 것이다. 폭 계산·링크 검출의 반복 비용 감소가 작은 추가 컴파일 비용보다 커 채택했다. 새 크레이트를 무조건 같은 수준으로 최적화하지는 않는다. 호출이 캐시되거나 해당 크레이트 수정 빈도가 늘면 번갈아 빌드·실행해 다시 비교한다.
 
-## 워크스페이스 크레이트 (59)
+## 워크스페이스 크레이트 (60)
 
 아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. `architecture_layer_order_holds`가 매니페스트 의존과 순서를 대조한다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
 
@@ -165,7 +165,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 
 ### GUI 기능
 
-`tasty-tutorial`(인앱 튜토리얼 주제·실습 판정·화면. 본체와 갤러리가 단계 목록을 공유한다.)
+`tasty-tutorial`(인앱 튜토리얼 주제·실습 판정·화면. 본체와 갤러리가 단계 목록을 공유한다.) · `tasty-sidebar`(앱 상태 없이 사이드바를 그리는 뷰와 위젯 목록. → ui-widgets/bay-layout/settings)
 
 ### OS 경계
 `tasty-platform`(panic·hang 진단, 호스트 로그, 네이티브 메뉴, 트레이, jump list, 전원 재개, 창 크롬, OS 화면 캡처, macOS 권한·Dock·메뉴바, 이벤트 루프 watchdog. App 해석은 호출자가 callback으로 전달. 창·GTK·AppKit·트레이는 gui feature 뒤이며 headless에는 crash 진단이 포함됨, → i18n/settings/utils, 이 문서)

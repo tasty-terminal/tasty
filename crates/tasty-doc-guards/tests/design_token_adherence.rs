@@ -24,6 +24,7 @@ const SCAN_ROOTS: &[&str] = &[
     "src/gfx/gpu",
     "crates/tasty-gallery/src",
     "crates/tasty-ui-widgets/src",
+    "crates/tasty-sidebar/src",
     // 공용 egui 어댑터의 리터럴은 여러 UI 호출부에 영향을 주므로 함께 검사한다.
     "crates/tasty-egui-theme/src",
 ];
@@ -35,10 +36,16 @@ const COLOR_SCAN_ROOTS: &[&str] = &[
     "src/adapters/ui",
     "src/gfx/gpu",
     "crates/tasty-ui-widgets/src",
+    "crates/tasty-sidebar/src",
 ];
 
 /// host UI의 글리프만 검사한다. 기호 견본이 있는 갤러리와 위젯·플러그인은 제외한다.
-const GLYPH_SCAN_ROOTS: &[&str] = &["src/view", "src/adapters/ui", "src/gfx/gpu"];
+const GLYPH_SCAN_ROOTS: &[&str] = &[
+    "src/view",
+    "src/adapters/ui",
+    "src/gfx/gpu",
+    "crates/tasty-sidebar/src",
+];
 
 /// 갤러리는 egui 전역 zoom으로 리터럴도 확대하므로 길이 검사에서 제외한다(docs/concepts/typed-length.md).
 const LENGTH_SETTER_SCAN_ROOTS: &[&str] = &[
@@ -46,6 +53,7 @@ const LENGTH_SETTER_SCAN_ROOTS: &[&str] = &[
     "src/adapters/ui",
     "src/gfx/gpu",
     "crates/tasty-ui-widgets/src",
+    "crates/tasty-sidebar/src",
     "crates/tasty-egui-theme/src",
 ];
 

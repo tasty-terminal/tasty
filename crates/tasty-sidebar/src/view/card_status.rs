@@ -1,30 +1,30 @@
 //! 워크스페이스 카드의 점 칸(상태 점·점유 링·로딩 스피너·전환 키캡)과 카드 툴팁.
 
 use super::WorkspaceEntryView;
-use crate::adapters::ui::attach_loading as loading;
-use crate::theme::Theme;
+use crate::loading;
+use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{LoadingPlacement, RowParent, RowState};
 
 /// 카드 한 장을 그린 결과. 카드 응답 뒤에 툴팁을 등록할 점유 점 칸과 REMOTE 줄 영역을 함께 돌려준다.
-pub(in crate::adapters::ui::sidebar) struct CardPaint {
-    pub(in crate::adapters::ui::sidebar) rect: egui::Rect,
-    pub(in crate::adapters::ui::sidebar) loading: bool,
-    pub(in crate::adapters::ui::sidebar) occupied_dot: Option<egui::Rect>,
-    pub(in crate::adapters::ui::sidebar) running_count: Option<egui::Rect>,
-    pub(in crate::adapters::ui::sidebar) remote_line: Option<egui::Rect>,
+pub(crate) struct CardPaint {
+    pub(crate) rect: egui::Rect,
+    pub(crate) loading: bool,
+    pub(crate) occupied_dot: Option<egui::Rect>,
+    pub(crate) running_count: Option<egui::Rect>,
+    pub(crate) remote_line: Option<egui::Rect>,
 }
 
 /// 점 칸과 숫자 칸을 그린 결과. 스피너 표시 여부와 툴팁을 등록할 점 칸, 숫자 칸이다.
 #[derive(Default)]
-pub(in crate::adapters::ui::sidebar) struct DotSlot {
-    pub(in crate::adapters::ui::sidebar) loading: bool,
-    pub(in crate::adapters::ui::sidebar) occupied_dot: Option<egui::Rect>,
-    pub(in crate::adapters::ui::sidebar) running_count: Option<egui::Rect>,
+pub(crate) struct DotSlot {
+    pub(crate) loading: bool,
+    pub(crate) occupied_dot: Option<egui::Rect>,
+    pub(crate) running_count: Option<egui::Rect>,
 }
 
 /// 가로 레이아웃에 점 칸과 숫자 칸을 예약하고 그린다. 점 칸 안의 순서는 받침 위 점, 스피너, 키캡이다.
 /// 행 채움(활성·hover·투명)은 스피너 받침에 겹친다. 뒤이어 놓는 항목의 간격은 `workspace-dot-gap`이다.
-pub(in crate::adapters::ui::sidebar) fn paint_dot_slot(
+pub(crate) fn paint_dot_slot(
     ui: &mut egui::Ui,
     th: &Theme,
     ws: &WorkspaceEntryView,
@@ -84,7 +84,7 @@ pub(in crate::adapters::ui::sidebar) fn paint_dot_slot(
     );
     if let Some(digit) = switch_digit {
         // 같은 슬롯 가운데 키캡을 스피너 위에 그려 이름 시작 위치를 유지한다.
-        crate::adapters::ui::switch_overlay::paint_keycap(
+        tasty_ui_widgets::paint_num_keycap(
             ui.painter(),
             th,
             dot_rect.center(),
@@ -110,8 +110,8 @@ pub(in crate::adapters::ui::sidebar) fn paint_dot_slot(
 }
 
 /// 숫자 칸의 툴팁 문구. 칸의 `99+`와 달리 정확한 수를 쓴다.
-pub(in crate::adapters::ui::sidebar) fn running_count_tooltip(count: usize) -> String {
-    crate::i18n::t_count(
+pub(crate) fn running_count_tooltip(count: usize) -> String {
+    tasty_i18n::t_count(
         "sidebar.running_surfaces_tooltip",
         count as u64,
         &[&count.to_string()],
@@ -119,7 +119,7 @@ pub(in crate::adapters::ui::sidebar) fn running_count_tooltip(count: usize) -> S
 }
 
 /// 카드 응답 뒤에 점유 점·숫자 칸·REMOTE 줄 툴팁과 로딩 카드 툴팁을 등록한다.
-pub(in crate::adapters::ui::sidebar) fn show_card_tooltips(
+pub(crate) fn show_card_tooltips(
     ui: &egui::Ui,
     th: &Theme,
     ws: &WorkspaceEntryView,
@@ -160,14 +160,14 @@ pub(in crate::adapters::ui::sidebar) fn show_card_tooltips(
         )
     {
         tasty_ui_widgets::Tooltip::new(&ws.name)
-            .second_line(crate::i18n::t("loading.remote_attach"))
+            .second_line(tasty_i18n::t("loading.remote_attach"))
             .id_source(card_response.id)
             .show(ui, th, card.rect);
     }
 }
 
 /// 이름 아래 REMOTE 줄. 그리기는 갤러리 표본과 같은 `tasty_ui_widgets::remote_row_line`이다.
-pub(in crate::adapters::ui::sidebar) fn remote_line(
+pub(crate) fn remote_line(
     ui: &mut egui::Ui,
     th: &Theme,
     ws: &WorkspaceEntryView,
@@ -175,7 +175,7 @@ pub(in crate::adapters::ui::sidebar) fn remote_line(
     label: &str,
 ) {
     let glyph = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {
-        crate::adapters::ui::icons::TERMINAL_PROMPT
+        tasty_icons::REMOTE
             .image(rect.height(), c)
             .paint_at(ui, rect);
     };
@@ -187,12 +187,12 @@ pub(in crate::adapters::ui::sidebar) fn remote_line(
         state,
         ws.is_active,
         label,
-        &|key| crate::i18n::t(key).to_owned(),
+        &|key| tasty_i18n::t(key).to_owned(),
     );
 }
 
 /// 레일 아바타 오른쪽 아래 mirror 칩. 연결되지 않은 저장 원격 행은 중립 테두리와 흐린 글리프다.
-pub(in crate::adapters::ui::sidebar) fn paint_rail_mirror_chip(
+pub(crate) fn paint_rail_mirror_chip(
     ui: &egui::Ui,
     th: &Theme,
     ws: &WorkspaceEntryView,

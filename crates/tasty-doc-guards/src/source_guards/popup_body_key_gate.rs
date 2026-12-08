@@ -438,7 +438,7 @@ fn shipped(code: &str) -> String {
 
 /// 폴더 뿌리와 하한. 측정은 develop에서 닿는 lane 기점 `fbdbca1914`의 `git ls-tree` `.rs` 수다. 그 뒤 lane 커밋이
 /// `src/adapters/ui`에 popup 키 파일 셋을 더해 시험 트리에서는 277개를 모은다.
-const ROOTS: [(&str, Floor); 4] = [
+const ROOTS: [(&str, Floor); 5] = [
     (
         "src/adapters/ui",
         Floor {
@@ -457,6 +457,18 @@ const ROOTS: [(&str, Floor); 4] = [
             measured_on: "2026-11-21",
             counted_on: CountedOn::Tree("fbdbca1914"),
             why_this_gap: "공용 위젯 파일은 위젯 통합으로 줄 수 있어 약 1할의 여유를 둔다. 뿌리 경로가 틀리거나 비면 0이라 이 하한에서 걸린다.",
+        },
+    ),
+    (
+        "crates/tasty-sidebar/src",
+        Floor {
+            min: 8,
+            measured: 11,
+            measured_on: "2026-12-09",
+            counted_on: CountedOn::Tree(
+                "0e817ff9fb 의 src/adapters/ui/sidebar 아래 view·widgets 파일 8개에 crate로 옮기며 더한 lib·keycap·loading 3개",
+            ),
+            why_this_gap: "사이드바 뷰 파일은 레일 제거와 위젯 통합으로 몇 개 줄 수 있어 셋의 여유를 둔다. 뿌리 경로가 틀리거나 비면 0이라 이 하한에서 걸린다.",
         },
     ),
     (

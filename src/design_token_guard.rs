@@ -19,6 +19,7 @@ const SCAN_ROOTS: &[&str] = &[
     "src/gfx/gpu",
     "crates/tasty-gallery/src",
     "crates/tasty-ui-widgets/src",
+    "crates/tasty-sidebar/src",
     "crates/tasty-egui-theme/src",
 ];
 

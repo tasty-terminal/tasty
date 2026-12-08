@@ -4,8 +4,8 @@ use super::super::view::card_status::{self, CardPaint};
 use super::super::view::{
     SidebarFullAction, SidebarFullProps, WorkspaceEntryView, draw_ghost_block_button,
 };
-use crate::adapters::ui::icons;
-use crate::theme::Theme;
+use tasty_icons as icons;
+use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::{STRUCT_GAP_1, STRUCT_GAP_3};
 use tasty_ui_widgets::{RowParent, RowState, vspace};
@@ -25,36 +25,33 @@ fn card_inner_margin_y(th: &Theme) -> i8 {
 }
 
 /// 연속된 카테고리별 드롭 영역. 앞 섹션의 end_y부터 시작하므로 헤더 위 간격도 포함된다.
-pub(in crate::adapters::ui::sidebar) struct SectionSpan {
-    pub(in crate::adapters::ui::sidebar) id: crate::model::WorkspaceCategoryId,
+pub(crate) struct SectionSpan {
+    pub(crate) id: tasty_utils::id::WorkspaceCategoryId,
     /// 섹션이 끝나는 y (다음 섹션 시작 = 이 값).
-    pub(in crate::adapters::ui::sidebar) end_y: f32,
+    pub(crate) end_y: f32,
     /// 카테고리 헤더 rect — 행 rect 가 없는(빈/접힌) 섹션의 marker x·폭·y anchor.
-    pub(in crate::adapters::ui::sidebar) header_rect: egui::Rect,
+    pub(crate) header_rect: egui::Rect,
     /// 이 섹션에 실제로 그린 카드의 범위. 빈/접힌 섹션은 빈 범위다.
-    pub(in crate::adapters::ui::sidebar) card_range: std::ops::Range<usize>,
+    pub(crate) card_range: std::ops::Range<usize>,
 }
 
 /// 드롭 결과와 표시선을 같은 규칙으로 정한다. 위·아래 바깥은 첫·마지막 섹션에 속한다.
 /// 평면 모드는 spans 가 비어 None.
-pub(in crate::adapters::ui::sidebar) fn resolve_drop_section(
-    spans: &[SectionSpan],
-    y: f32,
-) -> Option<&SectionSpan> {
+pub(crate) fn resolve_drop_section(spans: &[SectionSpan], y: f32) -> Option<&SectionSpan> {
     spans.iter().find(|s| y < s.end_y).or_else(|| spans.last())
 }
 
 /// 가이드와 드롭이 공유하는, 이동 전 카드 사이의 전역 삽입 슬롯.
-pub(in crate::adapters::ui::sidebar) struct WorkspaceDrop {
-    pub(in crate::adapters::ui::sidebar) slot: Option<usize>,
-    pub(in crate::adapters::ui::sidebar) preceding: Option<usize>,
-    pub(in crate::adapters::ui::sidebar) following: Option<usize>,
-    pub(in crate::adapters::ui::sidebar) category: Option<crate::model::WorkspaceCategoryId>,
-    pub(in crate::adapters::ui::sidebar) marker: Option<egui::Rect>,
+pub(crate) struct WorkspaceDrop {
+    pub(crate) slot: Option<usize>,
+    pub(crate) preceding: Option<usize>,
+    pub(crate) following: Option<usize>,
+    pub(crate) category: Option<tasty_utils::id::WorkspaceCategoryId>,
+    pub(crate) marker: Option<egui::Rect>,
 }
 
 impl WorkspaceDrop {
-    pub(in crate::adapters::ui::sidebar) fn reorder_target(&self, from: usize) -> Option<usize> {
+    pub(crate) fn reorder_target(&self, from: usize) -> Option<usize> {
         let slot = self.slot?;
         if self.preceding == Some(from) || self.following == Some(from) {
             return None;
@@ -65,7 +62,7 @@ impl WorkspaceDrop {
     }
 }
 
-pub(in crate::adapters::ui::sidebar) fn resolve_workspace_drop(
+pub(crate) fn resolve_workspace_drop(
     card_rects: &[(usize, egui::Rect)],
     spans: &[SectionSpan],
     y: f32,
@@ -108,7 +105,7 @@ pub(in crate::adapters::ui::sidebar) fn resolve_workspace_drop(
 }
 
 /// 최초 프레임은 제외하고 활성 인덱스가 바뀔 때만 자동 스크롤해 사용자 스크롤을 유지한다.
-pub(in crate::adapters::ui::sidebar) fn should_scroll_to_active_workspace(
+pub(crate) fn should_scroll_to_active_workspace(
     prev: Option<Option<usize>>,
     current: Option<usize>,
 ) -> bool {
@@ -116,7 +113,7 @@ pub(in crate::adapters::ui::sidebar) fn should_scroll_to_active_workspace(
 }
 
 #[allow(clippy::cognitive_complexity)] // complexity-exempt: egui 즉시모드 draw — ScrollArea show 클로저 내부 위젯 나열이 구조적(clippy 가 클로저를 과대계상)
-pub(in crate::adapters::ui::sidebar) fn draw(
+pub(crate) fn draw(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
     actions: &mut Vec<SidebarFullAction>,
@@ -173,21 +170,20 @@ pub(in crate::adapters::ui::sidebar) fn draw(
                     *resize_priority_hovered |= header.hovered;
                     // 카테고리 키캡은 오른쪽에 표시하고 접힘 상태 chevron은 유지한다.
                     if props.category_switch_held
-                        && let Some(digit) =
-                            crate::adapters::ui::switch_overlay::category_digit(props.kb, sec_i)
+                        && let Some(digit) = crate::keycap::category_digit(props.kb, sec_i)
                     {
                         let active_sec = section.entries.iter().any(|(_, ws)| ws.is_active);
-                        let fade = crate::adapters::ui::switch_overlay::appear_fade(
+                        let fade = tasty_ui_widgets::num_keycap_fade(
                             ui.ctx(),
                             th,
                             ("cat_header", u64::from(section.id)),
                             props.category_switch_held,
                         );
                         let pad = th.spacing_sm.value();
-                        let half = crate::adapters::ui::switch_overlay::keycap_size(th) / 2.0;
+                        let half = crate::keycap::keycap_size(th) / 2.0;
                         let center =
                             egui::pos2(header.rect.max.x - pad - half, header.rect.center().y);
-                        crate::adapters::ui::switch_overlay::paint_keycap(
+                        tasty_ui_widgets::paint_num_keycap(
                             ui.painter(),
                             th,
                             center,
@@ -215,9 +211,7 @@ pub(in crate::adapters::ui::sidebar) fn draw(
                                 draw_list_separator(ui, th, 32.0);
                             }
                             let switch_digit = if props.workspace_switch_held && active_sec {
-                                crate::adapters::ui::switch_overlay::workspace_digit(
-                                    props.kb, row_i,
-                                )
+                                crate::keycap::workspace_digit(props.kb, row_i)
                             } else {
                                 None
                             };
@@ -254,7 +248,7 @@ pub(in crate::adapters::ui::sidebar) fn draw(
                         draw_list_separator(ui, th, 32.0);
                     }
                     let switch_digit = if props.workspace_switch_held {
-                        crate::adapters::ui::switch_overlay::workspace_digit(props.kb, i)
+                        crate::keycap::workspace_digit(props.kb, i)
                     } else {
                         None
                     };
@@ -500,7 +494,7 @@ fn draw_ws_row(
     resize_priority_hovered: &mut bool,
 ) {
     let th = props.theme;
-    let fade = crate::adapters::ui::switch_overlay::appear_fade(
+    let fade = tasty_ui_widgets::num_keycap_fade(
         ui.ctx(),
         th,
         ("ws_full", global_idx),

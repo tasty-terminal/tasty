@@ -5,7 +5,7 @@ use crate::state::MainViewState;
 use crate::theme;
 
 use super::full::{build_category_sections, entry_view};
-use super::view::{
+use tasty_sidebar::{
     SidebarCollapsedAction, SidebarCollapsedProps, WorkspaceEntryView, draw_collapsed_sidebar_view,
 };
 

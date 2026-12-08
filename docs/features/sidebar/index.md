@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (원격 접속 사용자는 mirror 로 봄)
 - **설계**: 없음
-- **코드**: `src/adapters/ui/sidebar/`
+- **코드**: `src/adapters/ui/sidebar/`(상태를 읽는 래퍼), `crates/tasty-sidebar/`(뷰와 위젯)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -24,7 +24,7 @@ full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · l
 
 ### 영역 구성
 
-펼친 사이드바는 위젯 네 개의 세로 목록이다(`src/adapters/ui/sidebar/widgets.rs`의 `DEFAULT_STACK`). 위젯마다 길이가 주어지고, 위젯은 받은 자리 안에만 그린다. 자리 계산은 [Bay 레이아웃](../../dev-guide/bay-layout.md#bay-안의-위젯-목록)의 `solve_stack`이 한다.
+펼친 사이드바는 위젯 네 개의 세로 목록이다(`crates/tasty-sidebar/src/widgets.rs`의 `DEFAULT_STACK`). 위젯마다 길이가 주어지고, 위젯은 받은 자리 안에만 그린다. 자리 계산은 [Bay 레이아웃](../../dev-guide/bay-layout.md#bay-안의-위젯-목록)의 `solve_stack`이 한다.
 
 | 위젯 | id | 길이 |
 |---|---|---|
@@ -33,7 +33,7 @@ full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · l
 | 알림 | `tasty.notifications` | 고정. 최신 미확인 제목을 보일 때 한 줄만큼 길다 |
 | 도구 모음 | `tasty.toolbar` | 고정. 항목 수에 비례한다 |
 
-- 고정 길이는 위젯이 Theme 토큰에서 계산한다(`BayWidget::length`). 내용이 그 길이를 정확히 채우는지는 `src/adapters/ui/sidebar/widgets/tests.rs`가 검사한다.
+- 고정 길이는 위젯이 Theme 토큰에서 계산한다(`BayWidget::length`). 내용이 그 길이를 정확히 채우는지는 `crates/tasty-sidebar/src/widgets/tests.rs`가 검사한다.
 - 창이 고정 위젯의 합보다 낮으면 워크스페이스 목록은 자리를 받지 못하고 사이드바 전체가 세로로 스크롤된다.
 - 워크스페이스 위젯은 좌·우 변에만 놓을 수 있다. 나머지는 네 변 모두에 놓을 수 있다. 지금은 좌측에만 놓인다.
 - 도구 모음은 항목 목록(도구 메뉴, 플러그인, 설정)에서 버튼을 그린다.
@@ -100,7 +100,7 @@ full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · l
 
 ## 구현
 
-- `src/adapters/ui/sidebar/full.rs` (full), `collapsed.rs` (collapsed), `view.rs` (공통 레이아웃 — 헤더/하단/목록, 카테고리 on 시 섹션 헤더·레일 `---` 버튼 포함), `tools.rs` (도구 버튼 → 도구 메뉴).
+- `src/adapters/ui/sidebar/full.rs` (full), `collapsed.rs` (collapsed), `crates/tasty-sidebar/src/view.rs` (props·action 타입, 접힌 레일 — 카테고리 on 시 레일 `---` 버튼 포함), `crates/tasty-sidebar/src/widgets/` (펼친 쪽의 헤더/목록/하단 위젯 — 카테고리 on 시 섹션 헤더는 `workspaces.rs`), `src/adapters/ui/sidebar/tools.rs` (도구 버튼 → 도구 메뉴).
 - 헤더 로고: `assets/icons/icon_256.png`. 하단 버튼 아이콘: `icons::{TOOLS, PLUG, SETTINGS}`.
 
 ## 화면

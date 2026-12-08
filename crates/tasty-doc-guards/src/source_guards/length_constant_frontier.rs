@@ -12,7 +12,12 @@
 use super::test_gate::blank_test_modules;
 use super::{mask_non_code, rust_sources};
 
-const SCANNED: &[&str] = &["src/", "crates/tasty-gallery/", "crates/tasty-platform/"];
+const SCANNED: &[&str] = &[
+    "src/",
+    "crates/tasty-gallery/",
+    "crates/tasty-platform/",
+    "crates/tasty-sidebar/",
+];
 
 /// 미전환 범위별 건수와 사유. 한 영역의 감소가 다른 영역의 증가를 가리지 않도록 따로 기록한다.
 const FRONTIERS: &[(&str, usize, &str)] = &[

@@ -1,15 +1,16 @@
 //! 머리 위젯: 워드마크와 접기 버튼 한 줄.
 
 use super::super::view::{SidebarFullAction, SidebarFullProps};
-use crate::adapters::ui::{brand, icons};
-use crate::theme::Theme;
+use tasty_icons as icons;
+use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
+use tasty_ui_widgets::brand;
 use tasty_ui_widgets::{ControlSize, IconButton, hspace, vspace};
 
 /// 머리 위젯의 길이: 위 여백, 머리 줄, 줄 뒤의 기본 세로 간격, 아래 여백.
 ///
 /// 머리 줄의 높이는 egui 가로 줄의 최소 높이, 워드마크, 접기 버튼 중 가장 큰 값이다.
-pub(in crate::adapters::ui::sidebar) fn length(ui: &egui::Ui, th: &Theme) -> LogicalPx {
+pub(crate) fn length(ui: &egui::Ui, th: &Theme) -> LogicalPx {
     let wordmark = brand::wordmark_size(
         ui,
         th,
@@ -26,7 +27,7 @@ pub(in crate::adapters::ui::sidebar) fn length(ui: &egui::Ui, th: &Theme) -> Log
     LogicalPx(th.spacing_md.value() + row + ui.spacing().item_spacing.y + th.spacing_xs.value())
 }
 
-pub(in crate::adapters::ui::sidebar) fn draw(
+pub(crate) fn draw(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
     actions: &mut Vec<SidebarFullAction>,

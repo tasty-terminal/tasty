@@ -44,7 +44,7 @@ workspace hard 점유(`acquire_workspace`)는 workspace lock을 기록하고, �
 ### busy와 attention 집계
 
 - busy는 하위 surface 가운데 busy인 개수다(`busy_count`, `src/runtime/terminal_activity.rs`). `workspace.list`의 `busy_count`가 이 값이다. 사이드바는 연결되지 않은 저장 행의 busy를 세지 않는다([원격 attach](../../features/remote-attach/index.md#저장된-원격-행의-표시)).
-- attention은 사이드바 행이 kind별 개수를 센다(`src/adapters/ui/sidebar/view.rs`의 `needs_input_count`·`completion_count`). `workspace.list`에는 attention 필드가 없다.
+- attention은 사이드바 행이 kind별 개수를 센다(`crates/tasty-sidebar/src/view.rs`의 `needs_input_count`·`completion_count`). `workspace.list`에는 attention 필드가 없다.
 - 두 집계는 선택과 무관하다. 선택되지 않은 workspace도 개수를 표시한다. 표시 규칙은 [Surface Highlight](../../features/surface-highlight/index.md#표시)와 [busy 표시 정책](../../design/policies/busy-indicator.md)에 있다.
 
 ## 전이

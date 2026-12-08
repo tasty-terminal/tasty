@@ -4,8 +4,6 @@ mod collapsed;
 mod full;
 pub(crate) mod remote_row;
 pub(crate) mod tools;
-pub(crate) mod view;
-mod widgets;
 
 pub use collapsed::draw_collapsed_sidebar;
 pub use full::draw_full_sidebar;

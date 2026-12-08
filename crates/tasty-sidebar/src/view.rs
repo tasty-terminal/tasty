@@ -3,10 +3,11 @@
 pub(super) mod card_status;
 
 use super::widgets;
-use crate::adapters::ui::attach_loading as loading;
-use crate::adapters::ui::{brand, icons};
-use crate::theme::Theme;
+use crate::loading;
+use tasty_icons as icons;
+use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::LoadingPlacement;
+use tasty_ui_widgets::brand;
 use tasty_ui_widgets::tokens::STRUCT_GAP_2;
 use tasty_ui_widgets::vspace;
 
@@ -43,7 +44,7 @@ pub struct WorkspaceEntryView {
 /// 카테고리별 행과 전역 인덱스. 클릭·드래그 동작이 같은 워크스페이스를 가리키도록 전역 인덱스를 유지한다.
 #[derive(Debug, Clone)]
 pub struct CategorySectionView {
-    pub id: crate::model::WorkspaceCategoryId,
+    pub id: tasty_utils::id::WorkspaceCategoryId,
     /// 표시 라벨 — normal(예약) 은 "워크스페이스" heading, 그 외 카테고리 이름.
     pub label: String,
     pub collapsed: bool,
@@ -55,7 +56,7 @@ pub struct CategorySectionView {
 pub struct SidebarFullProps<'a> {
     pub theme: &'a Theme,
     /// 워크스페이스 slot 키캡 문자를 읽을 키바인딩 설정 (switch-number overlay).
-    pub kb: &'a crate::settings::KeybindingSettings,
+    pub kb: &'a tasty_settings::KeybindingSettings,
     pub workspaces: &'a [WorkspaceEntryView],
     /// `Some` 이면 카테고리 섹션으로 그룹 렌더(토글 on), `None` 이면 기존 평면 렌더.
     pub categories: Option<&'a [CategorySectionView]>,
@@ -91,7 +92,7 @@ pub struct DragSnapshot {
 pub struct SidebarCollapsedProps<'a> {
     pub theme: &'a Theme,
     /// 워크스페이스 slot 키캡 문자를 읽을 키바인딩 설정 (switch-number overlay).
-    pub kb: &'a crate::settings::KeybindingSettings,
+    pub kb: &'a tasty_settings::KeybindingSettings,
     pub workspaces: &'a [WorkspaceEntryView],
     /// `Some` 이면 카테고리 그룹으로 렌더(토글 on) — `---` 버튼 + 소속 아바타.
     /// `None` 이면 기존 평면 아바타 나열.
@@ -132,7 +133,7 @@ pub enum SidebarFullAction {
     /// 소속이 다르면 카테고리 이동, 같으면 순서 변경.
     DragReleased {
         drop_target: Option<usize>,
-        target_category: Option<crate::model::WorkspaceCategoryId>,
+        target_category: Option<tasty_utils::id::WorkspaceCategoryId>,
     },
     NewWorkspace,
     /// "New workspace" 버튼 우클릭 — 프리셋으로 새 워크스페이스 생성 진입점.
@@ -141,10 +142,10 @@ pub enum SidebarFullAction {
         y: f32,
     },
     /// 카테고리 헤더 클릭 — 접힘/펼침 토글.
-    CategoryHeaderToggle(crate::model::WorkspaceCategoryId),
+    CategoryHeaderToggle(tasty_utils::id::WorkspaceCategoryId),
     /// 카테고리 헤더 우클릭 — 카테고리 컨텍스트 메뉴(이름변경/삭제/새 카테고리).
     CategoryHeaderContextMenu {
-        cat_id: crate::model::WorkspaceCategoryId,
+        cat_id: tasty_utils::id::WorkspaceCategoryId,
         x: f32,
         y: f32,
     },
@@ -172,7 +173,7 @@ pub enum SidebarCollapsedAction {
     },
     /// 레일 `---` 카테고리 버튼 클릭 — 우측 앵커드 팝업 열기. `anchor` 는 버튼 rect.
     RailCategoryClicked {
-        cat_id: crate::model::WorkspaceCategoryId,
+        cat_id: tasty_utils::id::WorkspaceCategoryId,
         anchor: egui::Rect,
     },
 }
@@ -373,9 +374,9 @@ pub fn draw_collapsed_sidebar_view(
             // 접힌·빈 카테고리도 버튼을 표시하며 해당 modifier를 누르면 슬롯 키캡으로 바꾼다.
             for (sec_i, section) in sections.iter().enumerate() {
                 let cat_keycap = if props.category_switch_held {
-                    crate::adapters::ui::switch_overlay::category_digit(props.kb, sec_i).map(|d| {
+                    crate::keycap::category_digit(props.kb, sec_i).map(|d| {
                         let active = section.entries.iter().any(|(_, ws)| ws.is_active);
-                        let fade = crate::adapters::ui::switch_overlay::appear_fade(
+                        let fade = tasty_ui_widgets::num_keycap_fade(
                             ui.ctx(),
                             th,
                             ("cat_rail", u64::from(section.id)),
@@ -398,7 +399,7 @@ pub fn draw_collapsed_sidebar_view(
                     let active_sec = section.entries.iter().any(|(_, ws)| ws.is_active);
                     for (row_i, (global_idx, ws)) in section.entries.iter().enumerate() {
                         let switch_digit = if props.workspace_switch_held && active_sec {
-                            crate::adapters::ui::switch_overlay::workspace_digit(props.kb, row_i)
+                            crate::keycap::workspace_digit(props.kb, row_i)
                         } else {
                             None
                         };
@@ -424,7 +425,7 @@ pub fn draw_collapsed_sidebar_view(
             vspace(ui, th.spacing_xs);
             for (i, ws) in props.workspaces.iter().enumerate() {
                 let switch_digit = if props.workspace_switch_held {
-                    crate::adapters::ui::switch_overlay::workspace_digit(props.kb, i)
+                    crate::keycap::workspace_digit(props.kb, i)
                 } else {
                     None
                 };
@@ -567,7 +568,7 @@ fn draw_rail_category_button(
     }
     match keycap {
         Some((digit, active, fade)) => {
-            crate::adapters::ui::switch_overlay::paint_keycap(
+            tasty_ui_widgets::paint_num_keycap(
                 ui.painter(),
                 th,
                 rect.center(),
@@ -629,7 +630,7 @@ fn draw_collapsed_avatar(
             .rect_filled(rect, radius, th.hover_overlay.to_egui_premultiplied());
     }
     // 키캡으로 바꿔도 모서리 상태 점은 유지한다.
-    let fade = crate::adapters::ui::switch_overlay::appear_fade(
+    let fade = tasty_ui_widgets::num_keycap_fade(
         ui.ctx(),
         th,
         ("ws_collapsed", global_idx),
@@ -654,7 +655,7 @@ fn draw_collapsed_avatar(
     );
     // 전환 키캡은 이니셜 둘레 스피너 위에 그린다.
     if let Some(digit) = switch_digit {
-        crate::adapters::ui::switch_overlay::paint_keycap(
+        tasty_ui_widgets::paint_num_keycap(
             ui.painter(),
             th,
             rect.center(),
@@ -664,7 +665,7 @@ fn draw_collapsed_avatar(
         );
     }
     // 사이드바 로딩은 attach 응답 대기에서만 켜진다.
-    let loading_line = loading.then(|| crate::i18n::t("loading.remote_attach"));
+    let loading_line = loading.then(|| tasty_i18n::t("loading.remote_attach"));
     // 상태는 오른쪽 위 점, mirror는 오른쪽 아래 표시, 다른 클라이언트 점유는 둘레 링이다.
     // 왼쪽 아래는 move 칩, 왼쪽 위는 attach 거절 칩이다.
     // 점 하나로 NeedsInput > Completion > running 순서의 상태를 표시한다.
@@ -959,7 +960,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut out: Vec<SidebarFullAction> = Vec::new();
         let theme = test_theme();
-        let kb = crate::settings::KeybindingSettings::default();
+        let kb = tasty_settings::KeybindingSettings::default();
         drop(ctx.run(egui::RawInput::default(), |ctx| {
             egui::SidePanel::left("test_full").show(ctx, |ui| {
                 let props = SidebarFullProps {
@@ -1024,7 +1025,7 @@ mod tests {
         switch_held: bool,
         input: egui::RawInput,
     ) -> egui::FullOutput {
-        let kb = crate::settings::KeybindingSettings::default();
+        let kb = tasty_settings::KeybindingSettings::default();
         ctx.run(input, |ctx| {
             egui::SidePanel::left("test_loading_keycap").show(ctx, |ui| {
                 if collapsed {
@@ -1331,7 +1332,7 @@ mod tests {
             events.push(vec![button(false)]);
         }
         let theme = test_theme();
-        let kb = crate::settings::KeybindingSettings::default();
+        let kb = tasty_settings::KeybindingSettings::default();
         let mut actions = Vec::new();
         for events in events {
             let input = egui::RawInput {
@@ -1350,7 +1351,7 @@ mod tests {
 
     fn counted_props<'a>(
         theme: &'a Theme,
-        kb: &'a crate::settings::KeybindingSettings,
+        kb: &'a tasty_settings::KeybindingSettings,
         workspaces: &'a [WorkspaceEntryView],
         drag: Option<DragSnapshot>,
     ) -> SidebarFullProps<'a> {
@@ -1379,7 +1380,7 @@ mod tests {
     #[test]
     fn the_drag_ghost_paints_the_name_without_the_numeral() {
         let workspaces = [counted_ws("busy", 3)];
-        let (theme, kb) = (test_theme(), crate::settings::KeybindingSettings::default());
+        let (theme, kb) = (test_theme(), tasty_settings::KeybindingSettings::default());
         let ctx = egui::Context::default();
         let at = egui::pos2(40.0, 120.0);
         let mut output = None;
@@ -1509,7 +1510,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut out: Vec<SidebarCollapsedAction> = Vec::new();
         let theme = test_theme();
-        let kb = crate::settings::KeybindingSettings::default();
+        let kb = tasty_settings::KeybindingSettings::default();
         drop(ctx.run(egui::RawInput::default(), |ctx| {
             egui::SidePanel::left("test_collapsed").show(ctx, |ui| {
                 let props = SidebarCollapsedProps {
@@ -1537,7 +1538,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut out: Vec<SidebarCollapsedAction> = Vec::new();
         let theme = test_theme();
-        let kb = crate::settings::KeybindingSettings::default();
+        let kb = tasty_settings::KeybindingSettings::default();
         drop(ctx.run(egui::RawInput::default(), |ctx| {
             egui::SidePanel::left("test_collapsed_grouped").show(ctx, |ui| {
                 let props = SidebarCollapsedProps {
@@ -1701,7 +1702,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut out: Vec<SidebarFullAction> = Vec::new();
         let theme = test_theme();
-        let kb = crate::settings::KeybindingSettings::default();
+        let kb = tasty_settings::KeybindingSettings::default();
         drop(ctx.run(egui::RawInput::default(), |ctx| {
             egui::SidePanel::left("test_full_grouped").show(ctx, |ui| {
                 let props = SidebarFullProps {

@@ -91,7 +91,7 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 - 렌더: `src/view/main/redraw.rs` (`handle_redraw` 경로. `View::render` 는 trait 호환용 빈 구현).
 - 멀티 윈도우 생성: `src/app/window_lifecycle.rs` `create_new_window` → `views.insert`.
 - 다시 실행 요청 처리: `src/app/external_activation.rs`(실행 중 쪽), `src/boot/single_instance/`(두 번째 프로세스·인스턴스 파일·D-Bus).
-- 사이드바/크롬: `src/adapters/ui/sidebar/`.
+- 사이드바/크롬: `src/adapters/ui/sidebar/`(래퍼), `crates/tasty-sidebar/`(뷰와 위젯).
 
 ## 화면
 

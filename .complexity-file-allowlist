@@ -21,7 +21,7 @@ crates/tasty-type-appearance/src/theme.rs
 src/adapters/ui/popup/port_scanner.rs
 src/adapters/ui/popup/remote_tool.rs
 src/adapters/ui/preset/demo_layout.rs
-src/adapters/ui/sidebar/view.rs
+crates/tasty-sidebar/src/view.rs
 src/adapters/ui/surface/explorer.rs
 src/view/main/redraw.rs
 src/view/settings/ui.rs

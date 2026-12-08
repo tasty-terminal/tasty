@@ -114,8 +114,8 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         "src/adapters/ui/",
         // 본체 chrome의 역할별 치수다. 테마 접근자가 생긴 값은 옮기되 같은 숫자의 다른 역할과 혼동하지 않는다.
         // 알림 popup 기본 높이 400은 대응 토큰이 없어 notification.rs 의 sizer 에 남는다(폭은 토큰).
-        Some(45),
-        "나머지 host chrome(사이드바·타이틀바·서피스 장식)",
+        Some(35),
+        "나머지 host chrome(타이틀바·서피스 장식)",
     ),
     (
         "src/view/",
@@ -215,6 +215,12 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         // 원격 호스트 배지의 글리프 크기 13은 FpHostBadge 고유 치수다.
         Some(38),
         "공용 위젯",
+    ),
+    (
+        "crates/tasty-sidebar/",
+        // 본체 chrome에서 옮겨 온 사이드바 뷰의 역할별 치수다. 테마 접근자가 생긴 값은 옮기되 같은 숫자의 다른 역할과 혼동하지 않는다.
+        Some(10),
+        "사이드바 뷰와 위젯",
     ),
     (
         "crates/",

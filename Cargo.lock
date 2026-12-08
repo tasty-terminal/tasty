@@ -5828,6 +5828,7 @@ dependencies = [
  "tasty-selection",
  "tasty-settings",
  "tasty-shm",
+ "tasty-sidebar",
  "tasty-ssh",
  "tasty-task-runtime",
  "tasty-telemetry",
@@ -6543,6 +6544,23 @@ dependencies = [
  "libc",
  "thiserror 1.0.69",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "tasty-sidebar"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "tasty-bay-layout",
+ "tasty-egui-theme",
+ "tasty-i18n",
+ "tasty-icons",
+ "tasty-settings",
+ "tasty-themes",
+ "tasty-type-appearance",
+ "tasty-type-geometry",
+ "tasty-ui-widgets",
+ "tasty-utils",
 ]
 
 [[package]]

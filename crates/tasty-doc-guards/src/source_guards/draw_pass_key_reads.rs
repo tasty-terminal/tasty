@@ -81,7 +81,9 @@ const ALLOWED: [(&str, &str, &str, &str); 9] = [
 ];
 
 fn in_scope(path: &str) -> bool {
-    let draw = path.starts_with("src/adapters/ui/") || path.starts_with("src/gfx/");
+    let draw = path.starts_with("src/adapters/ui/")
+        || path.starts_with("src/gfx/")
+        || path.starts_with("crates/tasty-sidebar/src/");
     let file = path.rsplit('/').next().unwrap_or(path);
     draw && !path.starts_with("src/adapters/ui/input/")
         && !path.contains("/tests/")
@@ -193,6 +195,7 @@ fn the_scan_counts_draw_code_and_skips_test_modules() {
     );
     assert!(in_scope("src/adapters/ui/egui_panels.rs"));
     assert!(in_scope("src/gfx/gpu.rs"));
+    assert!(in_scope("crates/tasty-sidebar/src/view.rs"));
     assert!(!in_scope("src/adapters/ui/input/explorer_ime.rs"));
     assert!(!in_scope("src/adapters/ui/popup/press_cut_tests.rs"));
 }

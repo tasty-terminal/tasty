@@ -185,6 +185,7 @@ tasty-icons = { path = "crates/tasty-icons" }
 tasty-view = { path = "crates/tasty-view", optional = true }
 tasty-tutorial = { path = "crates/tasty-tutorial", optional = true }
 tasty-ui-widgets = { path = "crates/tasty-ui-widgets", optional = true }
+tasty-sidebar = { path = "crates/tasty-sidebar", optional = true }
 tasty-type-appearance = { path = "crates/tasty-type-appearance" }
 tasty-type-geometry = { path = "crates/tasty-type-geometry" }
 tasty-cell-width = { path = "crates/tasty-cell-width" }
@@ -367,6 +368,7 @@ gui = [
     "dep:tasty-egui-theme",
     "dep:tasty-tutorial",
     "dep:tasty-ui-widgets",
+    "dep:tasty-sidebar",
     "dep:tasty-view",
     "tasty-view/gpu",
     "tasty-icons/egui",
@@ -537,6 +539,8 @@ opt-level = 3
 [profile.dev.package.tasty-egui-theme]
 opt-level = 3
 [profile.dev.package.tasty-ui-widgets]
+opt-level = 3
+[profile.dev.package.tasty-sidebar]
 opt-level = 3
 [profile.dev.package.tasty-gallery]
 opt-level = 3

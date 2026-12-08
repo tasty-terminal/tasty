@@ -142,7 +142,7 @@ surface별 gate로, IPC는 `IpcPacer` 로 같은 문제를 막는다.
   → tasty-hooks (Notification 이벤트 훅)
 
 표시:
-  → adapters/ui/ 사이드바 워크스페이스 배지 + 알림 패널(adapters/ui/notification.rs, popup 시스템에
+  → 사이드바 워크스페이스 배지(개수는 adapters/ui/sidebar/full.rs, 그리기는 crates/tasty-sidebar) + 알림 패널(adapters/ui/notification.rs, popup 시스템에
     등록된 headless popup — 렌더 루프 자체는 adapters/ui/popup/frame.rs)
 ```
 

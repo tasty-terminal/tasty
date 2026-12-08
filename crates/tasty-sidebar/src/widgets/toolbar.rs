@@ -3,8 +3,8 @@
 use super::super::view::{
     SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_button, paint_alert_badge,
 };
-use crate::adapters::ui::icons;
-use crate::theme::Theme;
+use tasty_icons as icons;
+use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::STRUCT_GAP_2;
 use tasty_ui_widgets::vspace;
@@ -14,7 +14,7 @@ const SEPARATOR_SPACING: LogicalPx = LogicalPx(6.0);
 
 /// 도구 모음에 넣는 항목.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::adapters::ui::sidebar) enum ToolbarItem {
+pub(crate) enum ToolbarItem {
     /// 도구 메뉴를 여는 드롭다운 버튼.
     ToolsMenu,
     /// 플러그인 창을 여는 동작 버튼. 확인이 필요한 플러그인 수를 배지로 보인다.
@@ -24,14 +24,14 @@ pub(in crate::adapters::ui::sidebar) enum ToolbarItem {
 }
 
 /// 메인 창 도구 모음의 항목. 위에서 아래 순서다.
-pub(in crate::adapters::ui::sidebar) const DEFAULT_ITEMS: [ToolbarItem; 3] = [
+pub(crate) const DEFAULT_ITEMS: [ToolbarItem; 3] = [
     ToolbarItem::ToolsMenu,
     ToolbarItem::Plugins,
     ToolbarItem::Settings,
 ];
 
 /// 도구 모음의 길이: 구분선, 항목마다 위 간격과 버튼 높이, 아래 여백.
-pub(in crate::adapters::ui::sidebar) fn length(th: &Theme, items: &[ToolbarItem]) -> LogicalPx {
+pub(crate) fn length(th: &Theme, items: &[ToolbarItem]) -> LogicalPx {
     LogicalPx(
         SEPARATOR_SPACING.value()
             + items.len() as f32 * (STRUCT_GAP_2.value() + btn_height(th))
@@ -39,7 +39,7 @@ pub(in crate::adapters::ui::sidebar) fn length(th: &Theme, items: &[ToolbarItem]
     )
 }
 
-pub(in crate::adapters::ui::sidebar) fn draw(
+pub(crate) fn draw(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
     items: &[ToolbarItem],

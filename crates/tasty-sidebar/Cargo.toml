@@ -1,0 +1,27 @@
+[package]
+name = "tasty-sidebar"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "앱 상태 없이 사이드바(펼친 위젯 목록과 접힌 레일)를 그리고 사용자 동작을 돌려준다."
+
+[dependencies]
+egui = "0.31"
+tasty-bay-layout = { path = "../tasty-bay-layout" }
+tasty-egui-theme = { path = "../tasty-egui-theme" }
+tasty-i18n = { path = "../tasty-i18n" }
+tasty-icons = { path = "../tasty-icons", features = ["egui"] }
+tasty-settings = { path = "../tasty-settings" }
+tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }
+tasty-type-geometry = { path = "../tasty-type-geometry" }
+tasty-ui-widgets = { path = "../tasty-ui-widgets" }
+tasty-utils = { path = "../tasty-utils" }
+
+[dev-dependencies]
+# 시험이 실제 Theme으로 그린다.
+tasty-themes = { path = "../tasty-themes" }
+# 로딩 표시와 키캡의 그리기 순서를 출력 도형으로 읽는다.
+tasty-ui-widgets = { path = "../tasty-ui-widgets", features = ["test-support"] }
+
+[lints]
+workspace = true

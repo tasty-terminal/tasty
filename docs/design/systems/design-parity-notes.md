@@ -421,6 +421,9 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **근거(2026-06-27)**: `tab_bar.rs` (`PaneTabBarsProps.switch_overlay_pane`), `accessors.rs`
   (`switch_overlay()`), `switch_overlay.rs` (`tab_keycap_for`). P2b 사이드바도 같은 모듈의
   `workspace_switch_held`/`workspace_digit`/`paint_keycap` 재사용.
+- **현재 위치**: 사이드바 뷰가 `crates/tasty-sidebar`로 나간 뒤 `workspace_digit`·`category_digit`는
+  `crates/tasty-sidebar/src/keycap.rs`에 있고, 사이드바는 `tasty_ui_widgets::paint_num_keycap`을 직접 부른다.
+  `switch_overlay.rs`에는 보조키 판정과 탭 바용 `paint_keycap`·`appear_fade` 래퍼가 남았다.
 
 ---
 

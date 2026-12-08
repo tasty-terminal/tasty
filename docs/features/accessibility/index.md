@@ -3,7 +3,7 @@
 - **Status**: Implemented — 수동 설정
 - **주체**: 로컬 사용자
 - **설계**: [`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md) — Theme의 모션 감소 설정
-- **코드**: `AccessibilitySettings` · `ModifierHintSettings` · `Settings::theme_runtime()`(`tasty-settings`), `ThemeRuntime`(`tasty-themes`), `Theme.reduced_motion`(`tasty-type-appearance`), `crates/tasty-ui-widgets/src/{toast,spinner}.rs`, `src/adapters/ui/switch_overlay.rs`, `src/app/modal/shake.rs`, `src/adapters/ui/input/shortcuts/modifier_hint.rs`, `src/adapters/ui/modifier_hint_overlay.rs`
+- **코드**: `AccessibilitySettings` · `ModifierHintSettings` · `Settings::theme_runtime()`(`tasty-settings`), `ThemeRuntime`(`tasty-themes`), `Theme.reduced_motion`(`tasty-type-appearance`), `crates/tasty-ui-widgets/src/{toast,spinner,chip}.rs`(`chip.rs`의 `num_keycap_fade`가 키캡 페이드), `src/adapters/ui/switch_overlay.rs`(탭 바용 위임), `src/app/modal/shake.rs`, `src/adapters/ui/input/shortcuts/modifier_hint.rs`, `src/adapters/ui/modifier_hint_overlay.rs`
 - **화면**: [설정 창](../settings/screens/settings.md)의 Accessibility 탭
 
 ## 목적

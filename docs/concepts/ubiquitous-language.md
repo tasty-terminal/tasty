@@ -157,7 +157,7 @@ Pane 은 tmux/iTerm2 에 대응 개념이 **없는** tasty 고유 설계다. 그
 | Surface | `Surface` trait; plugin surface 는 host 에 `RemoteSurface`(webview) / `EguiMeshSurface`(egui-mesh) 로 보관 |
 | Popup / Toast / Banner | `PopupDef`+`PopupManager` / `ToastState`+`ToastManager` / `BannerDef`+`BannerManager` |
 | Bay | `tasty_bay_layout::{BayLayout, Bay, BaySide, BayCorners}` / 메인 창 배치 `adapters::ui::bay` |
-| 위젯 | `adapters::ui::sidebar::widgets::BayWidget` / 자리 계산 `tasty_bay_layout::solve_stack` |
+| 위젯 | `tasty_sidebar::widgets::BayWidget` / 자리 계산 `tasty_bay_layout::solve_stack` |
 | 상태바 | `StatusBar` 계열 (`StatusBarData`/`StatusBarAction`/`draw_status_bar`) |
 | 길이 타입 | `PhysicalPx` / `LogicalPx` (→ [typed-length.md](typed-length.md)) |
 | 단발 RPC / 클라이언트 주도 실행 | `dispatch::Dispatch::Rpc` / `dispatch::Dispatch::ClientDriven`(+`ClientCommand`) |

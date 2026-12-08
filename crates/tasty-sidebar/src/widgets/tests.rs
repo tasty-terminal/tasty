@@ -4,7 +4,7 @@ use super::super::view::{
     DragSnapshot, SidebarFullAction, SidebarFullProps, WorkspaceEntryView, draw_full_sidebar_view,
 };
 use super::*;
-use crate::theme::Theme;
+use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{NotificationSummary, NotificationTone};
 
 /// 제품의 세 UI 배율.
@@ -60,7 +60,7 @@ fn summary(preview: bool) -> NotificationSummary<'static> {
 
 fn props<'a>(
     theme: &'a Theme,
-    kb: &'a crate::settings::KeybindingSettings,
+    kb: &'a tasty_settings::KeybindingSettings,
     workspaces: &'a [WorkspaceEntryView],
     notifications: Option<&'a NotificationSummary<'a>>,
     drag: Option<DragSnapshot>,
@@ -241,7 +241,7 @@ fn only_the_workspace_list_is_limited_to_the_left_and_right_sides() {
 fn the_default_toolbar_lists_tools_plugins_settings_from_the_top() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(1);
     let props = props(&theme, &kb, &list, None, None);
     drop(frame(&ctx, &props, 600.0, Vec::new()));
@@ -292,7 +292,7 @@ fn declared_and_used(
 fn fixed_widgets_fill_exactly_the_length_they_declare() {
     // egui는 길이를 1/32pt 단위로 맞춘다. 그 절반 안에서 같으면 자리와 내용이 같은 격자에 놓인다.
     const TOLERANCE: f32 = 1.0 / 64.0;
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(2);
     let plain = summary(false);
     let preview = summary(true);
@@ -324,7 +324,7 @@ fn fixed_widgets_fill_exactly_the_length_they_declare() {
 #[test]
 fn the_notification_widget_takes_no_room_without_a_summary() {
     let theme = theme(1.0);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(1);
     let props = props(&theme, &kb, &list, None, None);
 
@@ -337,7 +337,7 @@ fn the_notification_widget_takes_no_room_without_a_summary() {
 fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(2);
     let plain = summary(false);
     let props = props(&theme, &kb, &list, Some(&plain), None);
@@ -401,7 +401,7 @@ fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
 fn buttons_take_resize_priority_and_the_empty_background_does_not() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(1);
     let props = props(&theme, &kb, &list, None, None);
     const HEIGHT: f32 = 600.0;
@@ -421,7 +421,7 @@ fn buttons_take_resize_priority_and_the_empty_background_does_not() {
 fn the_wheel_scrolls_the_workspace_list_and_leaves_the_toolbar_in_place() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(60);
     let props = props(&theme, &kb, &list, None, None);
     const HEIGHT: f32 = 500.0;
@@ -448,7 +448,7 @@ const SHORT: f32 = 90.0;
 fn a_bay_shorter_than_its_fixed_widgets_scrolls_to_the_last_one() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(3);
     let props = props(&theme, &kb, &list, None, None);
     drop(frame(&ctx, &props, SHORT, Vec::new()));
@@ -480,7 +480,7 @@ fn a_bay_shorter_than_its_fixed_widgets_scrolls_to_the_last_one() {
 fn the_list_keeps_its_scroll_position_across_an_overflow() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(60);
     let props = props(&theme, &kb, &list, None, None);
     const HEIGHT: f32 = 500.0;
@@ -509,7 +509,7 @@ fn the_list_keeps_its_scroll_position_across_an_overflow() {
 fn a_drag_released_while_the_list_has_no_room_still_ends() {
     let theme = theme(1.0);
     let ctx = context(&theme);
-    let kb = crate::settings::KeybindingSettings::default();
+    let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(3);
     let drag = DragSnapshot {
         ws_idx: 1,

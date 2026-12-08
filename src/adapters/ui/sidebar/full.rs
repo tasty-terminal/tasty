@@ -6,7 +6,7 @@ use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::theme;
 
-use super::view::{
+use tasty_sidebar::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, WorkspaceEntryView,
     draw_full_sidebar_view,
 };
@@ -21,7 +21,7 @@ pub(super) fn entry_view(
     active_ws: usize,
 ) -> WorkspaceEntryView {
     let surface_ids = ws.all_surface_ids();
-    WorkspaceEntryView {
+    let view = WorkspaceEntryView {
         loading_since: None,
         name: ws.name.clone(),
         subtitle: ws.subtitle.clone(),
@@ -38,8 +38,8 @@ pub(super) fn entry_view(
             == Some(global_idx),
         attach_refusal: None,
         row_state: None,
-    }
-    .with_remote_row(notices, engine, ws)
+    };
+    super::remote_row::with_remote_row(view, notices, engine, ws)
 }
 
 /// 카테고리 표시가 켜져 있으면 저장된 순서로 그룹을 만든다. 행은 전역 워크스페이스 인덱스를 유지한다.

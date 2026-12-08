@@ -1,12 +1,12 @@
 //! 저장된 원격 행의 사이드바 표지 값. 연결 상태, 실행 수 숨김, 이유 표지 툴팁을 행 뷰에 싣는다.
-//! 그리기는 `view::card_status`가 맡는다.
+//! 그리기는 `tasty_sidebar`의 `view::card_status`가 맡는다.
 
 use tasty_remote::refusal::RowNoticeKind;
 use tasty_ui_widgets::{RemoteRowReason, RemoteRowState};
 
-use super::view::WorkspaceEntryView;
 use crate::adapters::ui::attach_notice::{AttachNoticeView, AttachNotices};
 use crate::runtime::engine_read::EngineRead;
+use tasty_sidebar::WorkspaceEntryView;
 
 /// 안내 이유를 행 팝업·툴팁의 이유 문장으로 옮긴다.
 pub(crate) fn reason_of(kind: RowNoticeKind) -> RemoteRowReason {
@@ -51,26 +51,24 @@ fn row_tip(binding: &crate::model::RemoteBinding, notice: &AttachNoticeView) -> 
     )
 }
 
-impl WorkspaceEntryView {
-    /// 저장된 원격 행이면 연결 상태를 싣는다. 연결되지 않은 동안의 실행 수는 끊긴 연결의 낡은 값이라
-    /// 숨기고(idle 점), 거절 표지 툴팁은 원격 행의 이유 문장으로 바꾼다.
-    pub(super) fn with_remote_row(
-        mut self,
-        notices: &AttachNotices,
-        engine: &EngineRead<'_>,
-        ws: &crate::model::Workspace,
-    ) -> Self {
-        let Some(binding) = ws.remote_row.as_ref().filter(|_| ws.mirror) else {
-            return self;
-        };
-        let state = engine.remote_row_state(ws.id);
-        self.row_state = Some(state);
-        if state != RemoteRowState::Connected {
-            self.busy_count = 0;
-        }
-        self.attach_refusal = notices.get(ws.id).map(|notice| row_tip(binding, notice));
-        self
+/// 저장된 원격 행이면 연결 상태를 싣는다. 연결되지 않은 동안의 실행 수는 끊긴 연결의 낡은 값이라
+/// 숨기고(idle 점), 거절 표지 툴팁은 원격 행의 이유 문장으로 바꾼다.
+pub(super) fn with_remote_row(
+    mut view: WorkspaceEntryView,
+    notices: &AttachNotices,
+    engine: &EngineRead<'_>,
+    ws: &crate::model::Workspace,
+) -> WorkspaceEntryView {
+    let Some(binding) = ws.remote_row.as_ref().filter(|_| ws.mirror) else {
+        return view;
+    };
+    let state = engine.remote_row_state(ws.id);
+    view.row_state = Some(state);
+    if state != RemoteRowState::Connected {
+        view.busy_count = 0;
     }
+    view.attach_refusal = notices.get(ws.id).map(|notice| row_tip(binding, notice));
+    view
 }
 
 #[cfg(test)]

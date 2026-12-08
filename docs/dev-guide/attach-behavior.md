@@ -242,7 +242,7 @@ terminal 수다([닫힌 항목 복원](../features/closed-tab-restore/index.md#�
 local surface만 포커스한다. 클라이언트의 사용자 입력 확인은 입력이 실제로 surface에
 전달됐을 때만 시작한다.
 
-대기 중인 draft·응답이 있는 workspace의 사이드바 항목은 `src/adapters/ui/attach_loading.rs`가
+대기 중인 draft·응답이 있는 workspace의 사이드바 항목은 `crates/tasty-sidebar/src/loading.rs`가
 `loading_overlay_delay`가 지난 뒤에만 로딩 overlay로 덮는다. 지연 전에는 그 시각에 다시 그리도록
 예약한다.
 
