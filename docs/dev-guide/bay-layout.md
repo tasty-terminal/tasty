@@ -4,7 +4,7 @@
 사각형만 만들고 아무것도 그리지 않는다.
 
 - crate: [`crates/tasty-bay-layout`](../../crates/tasty-bay-layout)
-- 공개 API: `solve(layout, bounds, scale_factor) -> SolvedLayout`
+- 공개 API: `solve(layout, bounds, scale_factor) -> SolvedLayout`, `solve_stack(available, lengths) -> SolvedStack`
 
 ## 공개 API
 
@@ -51,6 +51,26 @@ egui 좌표가 필요하면 호출자가 `PhysicalRect::to_logical`로 내린다
   환경에서 뒤따르는 격자 계산을 보호하는 계산이고 배치 정책이 아니다. Bay가 얻는 길이는 0 아래로
   내려가지 않으므로 `bounds`가 1px보다 작아도 가운데의 원점은 `bounds`의 원점보다 앞서지 않는다.
 - Bay와 가운데 사각형은 `bounds`를 겹침 없이 채운다. 가운데 보호가 걸린 경우는 예외다.
+
+## Bay 안의 위젯 목록
+
+Bay 안에는 위젯을 한 줄로 늘어놓는다. `solve_stack`이 위젯별 자리를 계산한다.
+
+```rust
+pub fn solve_stack(available: LogicalPx, lengths: &[StackLength]) -> SolvedStack;
+
+pub enum StackLength { Fixed(LogicalPx), Fill(f32) }   // Fill의 값은 가중치
+pub struct StackSpan { pub offset: LogicalPx, pub length: LogicalPx }
+pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub overflows: bool }
+```
+
+- 한 축의 길이만 다룬다. 좌·우 Bay는 세로, 상·하 Bay는 가로로 호출자가 쓴다.
+- 단위는 `LogicalPx`다. egui 좌표에서 변환 없이 쓴다.
+- 고정 길이를 빼고 남은 길이를 채움 위젯이 가중치대로 나눈다. 채움 위젯이 없으면 남은 길이는 빈 자리다.
+- 고정 길이의 합이 `available`을 넘으면 채움 위젯은 0을 받고 고정 위젯은 줄지 않는다.
+  `overflows`가 참이면 호출자가 Bay를 `content` 길이로 스크롤한다. 넘침은 고정 길이의 합으로만 판정한다.
+
+경계 입력의 정확한 처리는 `crates/tasty-bay-layout/src/stack.rs`의 시험이 정본이다.
 
 ## 호출자가 맡는 것
 

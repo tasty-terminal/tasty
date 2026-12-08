@@ -13,8 +13,11 @@
 //! 타이틀바나 상태바처럼 Bay가 아닌 띠는 이 크레이트가 모른다. 호출자가 그 띠를 뺀 사각형을
 //! `bounds`로 넘기거나, 받은 가운데 사각형에서 뺀다.
 
+mod stack;
 #[cfg(test)]
 mod tests;
+
+pub use stack::{SolvedStack, StackLength, StackSpan, solve_stack};
 
 use tasty_type_geometry::length::{LogicalPx, PhysicalPx};
 use tasty_type_geometry::rect::PhysicalRect;
