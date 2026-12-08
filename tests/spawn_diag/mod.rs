@@ -563,37 +563,48 @@ mod tests {
         );
     }
 
-    /// 모든 공식 플러그인의 매니페스트가 있어야 조용하고, 하나라도 빠지면 그 id를 말한다.
+    /// 모든 번들 플러그인의 매니페스트가 있어야 조용하고, 하나라도 빠지면 그 id를 말한다.
+    /// 번들하지 않는 공식 플러그인은 폴더가 없어도 말하지 않는다.
     #[test]
-    fn every_official_plugin_must_be_staged_to_silence_the_note() {
+    fn every_bundled_plugin_must_be_staged_to_silence_the_note() {
         let probe = Scratch::new("bundle-staged");
         let dir = probe.path();
-        let official: Vec<&str> = tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS.to_vec();
+        let (bundled, unbundled): (Vec<&str>, Vec<&str>) =
+            tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS
+                .iter()
+                .copied()
+                .partition(|id| tasty_host_plugin::is_builtin_plugin(id));
         assert!(
-            official.len() >= 2,
-            "공식 플러그인 목록이 너무 작다: {official:?}"
+            bundled.len() >= 2,
+            "번들 플러그인 목록이 너무 작다: {bundled:?}"
         );
 
         std::fs::create_dir_all(dir.join("com.tasty.not-a-plugin")).expect("가짜 폴더");
         std::fs::write(dir.join("com.tasty.not-a-plugin/tasty-plugin.toml"), b"x")
             .expect("가짜 매니페스트");
-        for id in &official[1..] {
+        for id in &bundled[1..] {
             std::fs::create_dir_all(dir.join(id)).expect("폴더");
             std::fs::write(dir.join(id).join("tasty-plugin.toml"), b"x").expect("매니페스트");
         }
         let note = staged_bundle_note(dir, true).expect("하나가 빠졌으면 진단이 나와야 한다");
-        assert!(note.contains(official[0]), "빠진 id를 말해야 한다: {note}");
+        assert!(note.contains(bundled[0]), "빠진 id를 말해야 한다: {note}");
         assert!(
-            !note.contains(official[1]),
+            !note.contains(bundled[1]),
             "준비된 id는 말하지 않는다: {note}"
         );
+        for id in &unbundled {
+            assert!(
+                !note.contains(id),
+                "번들하지 않는 공식 플러그인 {id}는 말하지 않는다: {note}"
+            );
+        }
 
-        std::fs::create_dir_all(dir.join(official[0])).expect("폴더");
-        std::fs::write(dir.join(official[0]).join("tasty-plugin.toml"), b"x").expect("매니페스트");
+        std::fs::create_dir_all(dir.join(bundled[0])).expect("폴더");
+        std::fs::write(dir.join(bundled[0]).join("tasty-plugin.toml"), b"x").expect("매니페스트");
         assert_eq!(
             staged_bundle_note(dir, true),
             None,
-            "모두 준비돼 있으면 조용해야 한다"
+            "번들 플러그인이 모두 준비돼 있으면 조용해야 한다(번들하지 않는 공식 플러그인 {unbundled:?}의 폴더는 없다)"
         );
     }
 
@@ -1334,7 +1345,8 @@ fn suite_calls_bundled_plugins() -> bool {
     current_suite_name().is_some_and(|s| SUITES_THAT_CALL_BUNDLED_PLUGINS.contains(&s.as_str()))
 }
 
-/// 번들 폴더에 매니페스트가 없는 공식 플러그인이 있으면 준비 방법을 안내한다.
+/// 번들 폴더에 매니페스트가 없는 번들 플러그인이 있으면 준비 방법을 안내한다.
+/// 번들하지 않는 공식 플러그인은 개발 번들에 준비되지 않으므로 세지 않는다.
 /// 매니페스트 유무만 보며 실행 파일·버전·계약 호환까지 검사하지는 않는다.
 fn staged_bundle_note(bundle_dir: &std::path::Path, opted_in: bool) -> Option<String> {
     if !opted_in {
@@ -1343,13 +1355,14 @@ fn staged_bundle_note(bundle_dir: &std::path::Path, opted_in: bool) -> Option<St
     let missing: Vec<&str> = tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS
         .iter()
         .copied()
+        .filter(|id| tasty_host_plugin::is_builtin_plugin(id))
         .filter(|id| !bundle_dir.join(id).join("tasty-plugin.toml").is_file())
         .collect();
     if missing.is_empty() {
         return None;
     }
     Some(format!(
-        "\n이 스위트는 번들 플러그인이 필요한데 {}에 공식 플러그인 {}의 매니페스트가 없다. cargo build·cargo test는 공식 플러그인을 준비하지 않는다. 잠금 파일의 릴리스 산출물을 먼저 받는다(just가 없으면 bash scripts/stage-dev-plugins.sh --profile debug).\n  PROFILE=debug just build-plugins\n호스트 계약(SDK·protocol)을 바꾼 작업이면 받은 산출물은 옛 계약으로 만들어졌다. 공식 플러그인 레포 체크아웃에서 이 체크아웃의 tasty로 빌드한다.\n  PROFILE=debug just build-plugins --from-checkout <공식 플러그인 레포> --with-local-tasty\n",
+        "\n이 스위트는 번들 플러그인이 필요한데 {}에 번들 플러그인 {}의 매니페스트가 없다. cargo build·cargo test는 공식 플러그인을 준비하지 않는다. 잠금 파일의 릴리스 산출물을 먼저 받는다(just가 없으면 bash scripts/stage-dev-plugins.sh --profile debug).\n  PROFILE=debug just build-plugins\n호스트 계약(SDK·protocol)을 바꾼 작업이면 받은 산출물은 옛 계약으로 만들어졌다. 공식 플러그인 레포 체크아웃에서 이 체크아웃의 tasty로 빌드한다.\n  PROFILE=debug just build-plugins --from-checkout <공식 플러그인 레포> --with-local-tasty\n",
         bundle_dir.display(),
         missing.join(", ")
     ))
