@@ -296,12 +296,40 @@ mod tests {
         }
     }
 
+    /// 죽은 프로세스가 남긴 소켓 파일을 만든다. bind만 하고 닫는다. listen까지 한 리스너를 닫아 만들면, 소켓을
+    /// 만들 때 close-on-exec를 함께 걸 수 없는 OS에서 그 틈에 다른 시험이 띄운 자식 프로세스가 fd를 물려받아
+    /// 그 자식이 끝날 때까지 연결이 받아들여진다. listen하지 않은 소켓은 물려받아도 연결을 거절한다.
+    fn leave_socket_file(path: &Path) {
+        let (addr, len) = socket_address(path).unwrap();
+        let fd = probe_socket().unwrap();
+        let addr_ptr = (&raw const addr).cast::<libc::sockaddr>();
+        // SAFETY: fd는 열린 소켓이고 addr_ptr은 이 호출 동안 살아 있는 sockaddr_un을, len은 그 안의 길이를 가리킨다.
+        let bound = unsafe { libc::bind(fd.as_raw_fd(), addr_ptr, len) };
+        assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
+    }
+
+    /// 실패 메시지에 넣는 폴더 상태: 파일마다 블로킹 연결의 결과. 연결을 하나 더 만들므로 실패했을 때만 부른다.
+    fn socket_states(dir: &Path) -> String {
+        let mut states: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| {
+                let state = match std::os::unix::net::UnixStream::connect(entry.path()) {
+                    Ok(_) => "연결됨".to_owned(),
+                    Err(e) => format!("{e}"),
+                };
+                format!("{}: {state}", entry.file_name().to_string_lossy())
+            })
+            .collect();
+        states.sort();
+        states.join(", ")
+    }
+
     #[test]
     fn only_sockets_of_exited_owners_are_removed() {
         let dir = tempfile::tempdir().unwrap();
         let bind = |file: &str| UnixListener::bind(dir.path().join(file)).unwrap();
-        // 죽은 프로세스가 남긴 것: 리스너를 닫아 파일만 남긴다.
-        drop(bind(&name(DEAD)));
+        leave_socket_file(&dir.path().join(name(DEAD)));
         let _unknown = bind(&name(UNKNOWN));
         let _own = bind(&name(std::process::id()));
         let _other_prefix = bind(&format!("other-{DEAD}-1a2b-0{SOCKET_SUFFIX}"));
@@ -336,19 +364,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // 다른 PID 네임스페이스의 Tasty: 이름의 pid는 여기서 보이지 않지만 듣는 쪽이 있다.
         let live = UnixListener::bind(dir.path().join(name(DEAD))).unwrap();
-        // 죽은 프로세스가 남긴 것: 리스너를 닫아 파일만 남긴다.
         let orphan = format!("{SOCKET_PREFIX}{DEAD}-1a2b-9{SOCKET_SUFFIX}");
-        drop(UnixListener::bind(dir.path().join(&orphan)).unwrap());
+        leave_socket_file(&dir.path().join(&orphan));
 
         let report = reclaim_in(dir.path(), fake_liveness, probe_listener);
 
         assert!(
             dir.path().join(name(DEAD)).exists(),
-            "듣는 쪽이 있으면 남아야 한다"
+            "듣는 쪽이 있으면 남아야 한다: {report:?}, {}",
+            socket_states(dir.path())
         );
         assert!(
             !dir.path().join(&orphan).exists(),
-            "듣는 쪽이 없으면 지워야 한다"
+            "듣는 쪽이 없으면 지워야 한다: {report:?}, {}",
+            socket_states(dir.path())
         );
         assert_eq!(
             report,
@@ -362,13 +391,23 @@ mod tests {
         // 탐침은 아무것도 쓰지 않고 닫는다: 받은 연결을 읽으면 바로 끝난다.
         live.set_nonblocking(true).unwrap();
         let (mut probe, _) = live.accept().expect("탐침 연결 하나가 와 있어야 한다");
-        probe.set_nonblocking(false).unwrap();
-        // 탐침이 fd를 닫지 않는 회귀에서 시험이 멎지 않고 실패하게 읽기 제한을 둔다.
-        probe
-            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-            .unwrap();
+        // 탐침이 fd를 닫지 않는 회귀에서 시험이 멎지 않고 실패하게 논블로킹으로 읽고 기한을 둔다. 읽기 제한은
+        // 쓰지 않는다. 상대가 이미 끊은 소켓에 소켓 옵션을 걸면 거절하는 OS가 있다.
+        probe.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut buf = [0u8; 1];
-        assert_eq!(std::io::Read::read(&mut probe, &mut buf).unwrap(), 0);
+        let read = loop {
+            match std::io::Read::read(&mut probe, &mut buf) {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                other => break other,
+            }
+        };
+        assert_eq!(read.unwrap(), 0);
         // 탐침은 소켓마다 한 번이다.
         assert_eq!(
             live.accept().unwrap_err().kind(),
@@ -377,10 +416,46 @@ mod tests {
     }
 
     #[test]
+    fn a_socket_whose_listener_another_process_inherited_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name(DEAD));
+        let listener = UnixListener::bind(&path).unwrap();
+        // 주인은 끝났지만 그 리스너를 물려받은 프로세스가 남은 경우: 자식의 표준 입력으로 넘기고 이쪽은 닫는다.
+        let inherited = std::os::fd::OwnedFd::from(listener.try_clone().unwrap());
+        let mut holder = std::process::Command::new("sleep")
+            .arg("30")
+            .stdin(inherited)
+            .spawn()
+            .unwrap();
+        drop(listener);
+
+        let report = reclaim_in(dir.path(), fake_liveness, probe_listener);
+        let kept = path.exists();
+        let states = socket_states(dir.path());
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+
+        assert!(
+            kept,
+            "물려받은 쪽이 듣고 있으면 남아야 한다: {report:?}, {states}"
+        );
+        assert_eq!(
+            report,
+            ReclaimReport {
+                removed: 0,
+                kept_alive: 1,
+                kept_unknown: 0,
+                failed: 0
+            },
+            "{states}"
+        );
+    }
+
+    #[test]
     fn only_a_refused_probe_removes_a_socket_whose_owner_pid_is_not_found() {
         let dir = tempfile::tempdir().unwrap();
         let seq_name = |seq: u32| format!("{SOCKET_PREFIX}{DEAD}-1a2b-{seq}{SOCKET_SUFFIX}");
-        // 탐침 결과는 주입한다. 파일은 모두 리스너를 닫은 소켓이라 실제 탐침이면 전부 지워진다.
+        // 탐침 결과는 주입한다. 파일은 모두 듣는 쪽이 없는 소켓이라 실제 탐침이면 전부 지워진다.
         let cases = [
             (Probe::Refused, false),
             (Probe::Listening, true),
@@ -388,7 +463,7 @@ mod tests {
             (Probe::Unknown, true),
         ];
         for (seq, _) in (0u32..).zip(cases) {
-            drop(UnixListener::bind(dir.path().join(seq_name(seq))).unwrap());
+            leave_socket_file(&dir.path().join(seq_name(seq)));
         }
         let probed = RefCell::new(Vec::new());
 
@@ -425,9 +500,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         const ALIVE: u32 = 4_000_003;
         let kept = [name(ALIVE), name(UNKNOWN), name(std::process::id())];
-        // 리스너를 닫은 소켓이라 탐침이 갔다면 거절로 판정돼 지워졌을 것이다.
+        // 듣는 쪽이 없는 소켓이라 탐침이 갔다면 거절로 판정돼 지워졌을 것이다.
         for file in &kept {
-            drop(UnixListener::bind(dir.path().join(file)).unwrap());
+            leave_socket_file(&dir.path().join(file));
         }
         let probes = RefCell::new(0usize);
 
@@ -478,7 +553,7 @@ mod tests {
         let listening = dir.path().join("listening.sock");
         let _listener = UnixListener::bind(&listening).unwrap();
         let closed = dir.path().join("closed.sock");
-        drop(UnixListener::bind(&closed).unwrap());
+        leave_socket_file(&closed);
 
         assert_eq!(probe_listener(&listening), Probe::Listening);
         assert_eq!(probe_listener(&closed), Probe::Refused);
