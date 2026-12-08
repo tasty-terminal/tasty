@@ -39,19 +39,25 @@ enum ShowTarget {
     Surface(u32),
 }
 
+pub(in crate::app) fn declare_popup(
+    manager: Option<&mut PluginManager>,
+    call: &PendingPluginCall,
+) -> Result<(), CallError> {
+    match serde_json::from_value::<PopupDeclareParams>(call.params.clone()) {
+        Err(e) => Err(invalid(format!("popup.declare: invalid params: {e}"))),
+        Ok(p) => match manager {
+            None => Err(invalid("popup.declare: plugin manager unavailable")),
+            Some(mgr) => mgr
+                .declare_popup(&call.plugin_id, &p.popup_id, p.decl.to_decl())
+                .map_err(|e| invalid(format!("popup.declare: {e}"))),
+        },
+    }
+}
+
 impl App {
     pub(super) fn handle_ipc_popup_declare(&mut self, call: &PendingPluginCall) {
-        let outcome = match serde_json::from_value::<PopupDeclareParams>(call.params.clone()) {
-            Err(e) => Err(invalid(format!("popup.declare: invalid params: {e}"))),
-            Ok(p) => match self.plugin_manager.as_mut() {
-                None => Err(invalid("popup.declare: plugin manager unavailable")),
-                Some(mgr) => mgr
-                    .declare_popup(&call.plugin_id, &p.popup_id, p.decl.to_decl())
-                    .map_err(|e| invalid(format!("popup.declare: {e}"))),
-            },
-        };
+        let outcome = declare_popup(self.plugin_manager.as_mut(), call);
         if outcome.is_ok() {
-            // 도구·명령이 surface 대상 없이 이 팝업을 열지 않도록 목록을 다시 만든다.
             self.refresh_tool_registry();
         }
         self.reply_popup_call(call, outcome.map(|()| serde_json::json!({})));

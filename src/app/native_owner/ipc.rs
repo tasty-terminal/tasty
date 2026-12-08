@@ -130,7 +130,7 @@ pub(super) struct SessionPresentation {
 }
 
 impl Domain {
-    fn save_effects(&mut self, id: EngineId, effects: RequestOutputs) {
+    pub(super) fn save_effects(&mut self, id: EngineId, effects: RequestOutputs) {
         if !effects.is_empty() {
             self.effects.push((id, effects));
             if self.effects.len()
@@ -365,11 +365,12 @@ impl Domain {
     }
 
     pub(super) fn poll_ipc(&mut self, published: &std::sync::atomic::AtomicBool) -> bool {
+        self.services.poll_memory_writer();
+        self.services.poll_memory_replies(self.plugins.as_mut());
         self.window_calls.expire();
         if self.blocked || self.window_calls.blocks_session() || self.journal.pauses_observation() {
             return false;
         }
-        self.services.poll_memory_writer();
         if !published.load(std::sync::atomic::Ordering::Acquire) {
             return true;
         }
@@ -391,10 +392,22 @@ impl Domain {
             && !self.journal.pauses_observation()
         {
             if !self.gates.is_empty() {
-                let Some((cmd, progress)) = self.gates.pop_ready_ipc(&self.services) else {
+                if !self.can_resume_gate() {
+                    break;
+                }
+                let Some(gated) = self.gates.pop_ready(&self.services) else {
                     break;
                 };
-                self.poll_command(cmd, progress);
+                match gated {
+                    Gated::Ipc { cmd, progress } => self.poll_command(cmd, progress),
+                    Gated::Plugin {
+                        call,
+                        request,
+                        progress,
+                    } => {
+                        self.resume_plugin_call(call, request, progress);
+                    }
+                }
                 self.services.expect_no_parked_reply();
                 continue;
             }

@@ -114,23 +114,10 @@ impl GateQueue {
     }
 
     #[cfg(feature = "gui")]
-    pub(in crate::app) fn ipc_front(&self) -> bool {
-        matches!(self.waiting.front(), Some(Gated::Ipc { .. }))
+    pub(in crate::app) fn front(&self) -> Option<&Gated> {
+        self.waiting.front()
     }
 
-    #[cfg(feature = "gui")]
-    pub(in crate::app) fn pop_ready_ipc(
-        &mut self,
-        services: &AppServices,
-    ) -> Option<(IpcCommand, GateProgress)> {
-        if !self.ipc_front() {
-            return None;
-        }
-        match self.pop_ready(services)? {
-            Gated::Ipc { cmd, progress } => Some((cmd, progress)),
-            Gated::Plugin { .. } => unreachable!("checked front under exclusive borrow"),
-        }
-    }
     /// 새 요청은 뒤에 둔다. 맨 앞에서 꺼내 진행하다 다시 기다리게 된 요청은 앞자리로 돌려놓는다.
     pub(crate) fn park(&mut self, gated: Gated, resumed: bool) {
         if resumed {

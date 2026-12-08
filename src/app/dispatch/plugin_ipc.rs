@@ -372,22 +372,13 @@ impl App {
         call: &PendingPluginCall,
         checked: &ipc::handler::CheckedRequest<'_>,
     ) {
-        let response = match self.dispatch_checked(checked) {
-            ipc::handler::Handled::Now(response) => response,
-            ipc::handler::Handled::Later(deferred) => {
-                self.services
-                    .defer_reply(deferred, ipc::handler::ReplyTo::plugin(call));
-                return;
-            }
-        };
-        // 원래 오류 코드를 보존해야 인자 오류가 일반 서버 오류로 바뀌지 않는다.
-        let (result, error, code) = match response.error {
-            Some(err) => (None, Some(err.message), Some(err.code)),
-            None => (response.result, None, None),
-        };
-        if let Some(mgr) = self.plugin_manager.as_mut() {
-            mgr.send_plugin_call_result(call, result, error, code);
-        }
+        let handled = self.dispatch_checked(checked);
+        finish_plugin_call(
+            &mut self.services,
+            self.plugin_manager.as_mut(),
+            call,
+            handled,
+        );
     }
 
     /// 사전 검사와 실제 라우팅에서 같은 caller를 사용한다.
@@ -397,7 +388,9 @@ impl App {
         }
     }
 
-    fn plugin_call_request(call: &PendingPluginCall) -> ipc::protocol::JsonRpcRequest {
+    pub(in crate::app) fn plugin_call_request(
+        call: &PendingPluginCall,
+    ) -> ipc::protocol::JsonRpcRequest {
         ipc::protocol::JsonRpcRequest {
             caller_agent_id: None,
             response_timeout_ms: None,
@@ -408,6 +401,29 @@ impl App {
             params: call.params.clone(),
             session_token: None,
         }
+    }
+}
+
+pub(in crate::app) fn finish_plugin_call(
+    services: &mut crate::app::services::AppServices,
+    manager: Option<&mut crate::plugin::PluginManager>,
+    call: &PendingPluginCall,
+    handled: ipc::handler::Handled,
+) {
+    let response = match handled {
+        ipc::handler::Handled::Now(response) => response,
+        ipc::handler::Handled::Later(deferred) => {
+            services.defer_reply(deferred, ipc::handler::ReplyTo::plugin(call));
+            return;
+        }
+    };
+    // 원래 오류 코드를 보존해야 인자 오류가 일반 서버 오류로 바뀌지 않는다.
+    let (result, error, code) = match response.error {
+        Some(err) => (None, Some(err.message), Some(err.code)),
+        None => (response.result, None, None),
+    };
+    if let Some(mgr) = manager {
+        mgr.send_plugin_call_result(call, result, error, code);
     }
 }
 

@@ -270,6 +270,127 @@ mod app_level {
     }
 
     #[test]
+    fn a_parked_plugin_gate_replies_before_the_native_wait_ends() {
+        use crate::app::request_gate::Gated;
+        use std::time::{Duration, Instant};
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_parked_plugin_gate_replies_before_the_native_wait_ends",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let manager = app.plugin_manager.as_mut().unwrap();
+        let stub = manager.attach_caller_stub_for_test(PLUGIN);
+        let decl = json!({
+            "popup_id":"note", "decl":{"scope_kind":"surface", "size":{"width":10,"height":10}}
+        });
+        manager.queue_plugin_call_for_test(PLUGIN, 1, "popup.declare", decl);
+        manager.queue_plugin_call_for_test(
+            PLUGIN,
+            2,
+            "surface.meta.get",
+            json!({"surface_id":101,"key":"missing"}),
+        );
+        let calls = manager.take_pending_plugin_calls();
+        for call in calls {
+            let request = App::plugin_call_request(&call);
+            app.gate_queue.park(
+                Gated::Plugin {
+                    call,
+                    request,
+                    progress: Default::default(),
+                },
+                false,
+            );
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let request = serde_json::from_value(
+            json!({"jsonrpc":"2.0","id":3,"method":"surface.list","params":{}}),
+        )
+        .unwrap();
+        app.gate_queue.park(
+            Gated::Ipc {
+                cmd: crate::ipc::server::IpcCommand::new(request, tx),
+                progress: Default::default(),
+            },
+            false,
+        );
+        // A window-only call must remain at the head. It cannot delay delivery of
+        // a memory response from a call that was already dispatched before it.
+        let manager = app.plugin_manager.as_mut().unwrap();
+        manager.queue_plugin_call_for_test(PLUGIN, 4, "popup.show", json!({}));
+        manager.queue_plugin_call_for_test(
+            PLUGIN,
+            5,
+            "surface.meta.list",
+            json!({"surface_id":101}),
+        );
+        for call in manager.take_pending_plugin_calls() {
+            let request = App::plugin_call_request(&call);
+            app.gate_queue.park(
+                Gated::Plugin {
+                    call,
+                    request,
+                    progress: Default::default(),
+                },
+                false,
+            );
+        }
+
+        app.with_native_resources(|_, _| {
+            let reply = rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("IPC remained behind the plugin gates");
+            assert!(
+                reply
+                    .result
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s["id"] == 101)
+            );
+            let mut replies = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            assert!(
+                tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+                    replies.extend(
+                        stub.drain_requests()
+                            .into_iter()
+                            .filter(|(method, _)| {
+                                method == tasty_plugin_protocol::METHOD_IPC_RESULT
+                            })
+                            .map(|(_, params)| params),
+                    );
+                    replies.len() >= 2
+                }),
+                "plugin replies during handoff: {replies:?}"
+            );
+            assert_eq!(replies.len(), 2);
+            assert_eq!(
+                (replies[0]["call_id"].as_u64(), &replies[0]["result"]),
+                (Some(1), &json!({}))
+            );
+            assert_eq!(
+                (replies[1]["call_id"].as_u64(), &replies[1]["result"]),
+                (Some(2), &json!({"surface_id":101,"value":null}))
+            );
+        });
+        assert!(app.plugin_calls_resumed);
+        assert!(
+            matches!(app.gate_queue.front(), Some(Gated::Plugin { call, .. }) if call.call_id == 4)
+        );
+        let (view, _) = app.engines_mut().first_parked_session().unwrap();
+        assert!(
+            view.tool_registry
+                .is_surface_popup(&format!("{PLUGIN}/note"))
+        );
+    }
+
+    #[test]
     fn layout_popups_mount_on_the_requested_node_and_reuse_their_first_instance() {
         use crate::adapters::ui::popup::PopupScope;
         use winit::platform::pump_events::EventLoopExtPumpEvents;

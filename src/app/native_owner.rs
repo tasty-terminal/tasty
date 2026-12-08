@@ -1,6 +1,7 @@
 //! The native thread lends the canonical domain to a persistent worker while it presents an
 //! owned frame. Wakes are coalesced independently of winit. No engine lock spans native work.
 pub(super) mod ipc;
+mod plugin;
 mod terminal;
 mod window_loop;
 
@@ -82,6 +83,8 @@ struct Domain {
     )>,
     gates: super::request_gate::GateQueue,
     blocked: bool,
+    plugin_calls_resumed: bool,
+    tool_registry_dirty: bool,
     window_calls: ipc::WindowCalls,
     effects: Vec<(
         crate::runtime::engine_session::EngineId,
@@ -127,7 +130,7 @@ impl Domain {
     fn deadline(&self) -> Option<std::time::Instant> {
         let observing = !self.journal.pauses_observation();
         let gate =
-            (observing && !self.blocked && (self.waiting.is_some() || self.gates.ipc_front()))
+            (observing && !self.blocked && (self.waiting.is_some() || self.can_resume_gate()))
                 .then(|| std::time::Instant::now() + std::time::Duration::from_millis(10));
         let input = observing
             .then(|| {
@@ -354,6 +357,8 @@ impl super::App {
             waiting: None,
             gates: std::mem::take(&mut self.gate_queue),
             blocked: false,
+            plugin_calls_resumed: false,
+            tool_registry_dirty: false,
             window_calls: std::mem::take(&mut self.native_calls),
             effects: Vec::new(),
         };
@@ -395,6 +400,10 @@ impl super::App {
         }
         self.gate_queue = domain.gates;
         self.receive_domain_results(domain.waiting, domain.window_calls, domain.effects);
+        self.plugin_calls_resumed |= domain.plugin_calls_resumed;
+        if domain.tool_registry_dirty {
+            self.refresh_tool_registry();
+        }
     }
 
     pub(super) fn present_owned_frame(

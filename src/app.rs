@@ -387,6 +387,7 @@ impl App {
             move || proxy.send_event(AppEvent::TimerTick).is_ok()
         });
         let native_owner = native_owner::NativeOwner::start()?;
+        let memory_wake = Arc::clone(&native_owner.wake);
         let journal = journal::JournalApplication::new_with_writer_lock(
             {
                 let proxy = proxy.clone();
@@ -453,6 +454,7 @@ impl App {
             services: crate::boot::wiring::build_production_core(memory, {
                 let proxy = proxy.clone();
                 Arc::new(move || {
+                    memory_wake.ipc_ready();
                     if proxy.send_event(AppEvent::TimerTick).is_err() {
                         tracing::debug!("memory writer wake after shutdown");
                     }
