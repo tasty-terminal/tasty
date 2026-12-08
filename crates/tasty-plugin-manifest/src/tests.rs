@@ -629,8 +629,11 @@ fn manifest_ipc_method_outside_namespace_rejected() {
     assert!(err.contains("not declared"), "got: {err}");
 }
 
-fn settings_check_manifest(decl: &str) -> String {
-    format!(
+/// 본체는 `[contributes.settings_check]` 표를 읽지 않는다. 이 표가 있는 매니페스트도 그대로 읽히고,
+/// 표 안의 namespace 가 자기 것이 아니어도 거절하지 않는다.
+#[test]
+fn a_manifest_that_still_declares_the_removed_settings_check_table_parses() {
+    let m = parse(
         r#"
         manifest_version = 1
         id = "com.example.codex"
@@ -644,37 +647,19 @@ fn settings_check_manifest(decl: &str) -> String {
 
         [[contributes.ipc_namespace]]
         prefix = "codex"
-        {decl}
-    "#
+
+        [contributes.settings_check]
+        namespace = "claude"
+    "#,
     )
-}
-
-#[test]
-fn settings_check_must_use_one_of_the_plugins_own_namespaces() {
-    let err = parse(&settings_check_manifest(
-        "[contributes.settings_check]\nnamespace = \"claude\"",
-    ))
-    .unwrap_err()
-    .to_string();
-    assert!(
-        err.contains("settings_check namespace 'claude'"),
-        "got: {err}"
-    );
-
-    let own = parse(&settings_check_manifest(
-        "[contributes.settings_check]\nnamespace = \"codex\"",
-    ))
     .unwrap();
-    assert_eq!(
-        own.contributes
-            .settings_check
-            .as_ref()
-            .map(|d| d.namespace.as_str()),
-        Some("codex")
-    );
-
-    let none = parse(&settings_check_manifest("")).unwrap();
-    assert_eq!(none.contributes.settings_check, None);
+    let prefixes: Vec<&str> = m
+        .contributes
+        .ipc_namespace
+        .iter()
+        .map(|ns| ns.prefix.as_str())
+        .collect();
+    assert_eq!(prefixes, ["codex"]);
 }
 
 #[test]

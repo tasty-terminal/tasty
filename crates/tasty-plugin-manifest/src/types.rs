@@ -569,15 +569,6 @@ pub struct Contributes {
     /// attach holder 가 서버에서 실행할 수 있는 메서드와 client 쪽 결과 수신 메서드.
     #[serde(default)]
     pub remote_attach: crate::remote_attach::RemoteAttachDecl,
-    /// 저장 전 설정 검사에 답하는 namespace. 선언한 plugin 만 `<namespace>.settings_check`를 받는다.
-    #[serde(default)]
-    pub settings_check: Option<SettingsCheckDecl>,
-}
-
-/// `[contributes.settings_check]` 선언. `namespace`는 이 매니페스트의 `ipc_namespace` prefix 중 하나다.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-pub struct SettingsCheckDecl {
-    pub namespace: String,
 }
 
 /// 상속 환경변수 제거 선언. `TASTY_`로 시작하는 이름·접두사는 본체 소유라 선언할 수 없다.
