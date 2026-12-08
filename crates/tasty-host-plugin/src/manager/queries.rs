@@ -33,14 +33,6 @@ impl PluginManager {
         &self.packages
     }
 
-    /// 저장 전 설정 검사를 선언한 플러그인의 검사 메서드. 선언이 없거나 설치되지 않았으면 `None`이고,
-    /// 호출자는 그 플러그인을 기다리지 않는다. 설치 매니페스트를 읽으므로 실행 여부와 무관하다.
-    pub fn settings_check_method(&self, plugin_id: &str) -> Option<String> {
-        let pkg = self.packages.iter().find(|p| p.manifest.id == plugin_id)?;
-        let decl = pkg.manifest.contributes.settings_check.as_ref()?;
-        Some(tasty_plugin_protocol::settings_check::settings_check_method(&decl.namespace))
-    }
-
     /// 이 메서드의 namespace를 소유한 플러그인이 있는지 확인한다. 실행 여부는 별개다.
     pub fn owns_namespace(&self, method: &str) -> bool {
         self.namespaces_read().resolve(method).is_some()

@@ -38,21 +38,18 @@ static SNAPSHOT_CACHE_POISONED: AtomicBool = AtomicBool::new(false);
 const SNAPSHOT_CACHE_WHAT: &str = "surface snapshot cache slot";
 
 impl PluginManager {
-    /// 응답을 읽은 프로세스의 binding 과 pump 시각을 함께 넘긴다(설정 검사가 쓴다).
-    pub(super) fn drain_plugin_responses(&mut self, now: Instant) {
+    pub(super) fn drain_plugin_responses(&mut self) {
         let plugin_ids: Vec<String> = self.processes.keys().cloned().collect();
         for plugin_id in plugin_ids {
             // Drain all responses without holding a borrow on `self.processes`.
             let mut responses: Vec<PluginResponse> = Vec::new();
-            let Some(proc) = self.processes.get(&plugin_id) else {
-                continue;
-            };
-            let binding = proc.reply_binding();
-            while let Ok(resp) = proc.resp_rx.try_recv() {
-                responses.push(resp);
+            if let Some(proc) = self.processes.get(&plugin_id) {
+                while let Ok(resp) = proc.resp_rx.try_recv() {
+                    responses.push(resp);
+                }
             }
             for resp in responses {
-                self.handle_plugin_response_from(&plugin_id, &binding, resp, now);
+                self.handle_plugin_response(&plugin_id, resp);
             }
         }
     }
@@ -114,32 +111,7 @@ impl PluginManager {
         }
     }
 
-    /// 지금 프로세스가 지금 보낸 응답으로 처리한다. 시험과 회수 응답 처리가 쓴다.
     pub(super) fn handle_plugin_response(&mut self, plugin_id: &str, resp: PluginResponse) {
-        let binding = self
-            .processes
-            .get(plugin_id)
-            .map(|p| p.reply_binding())
-            .unwrap_or_default();
-        self.handle_plugin_response_from(plugin_id, &binding, resp, Instant::now());
-    }
-
-    /// `binding`은 응답을 읽은 프로세스, `now`는 그 응답을 처리하는 호출의 시각이다.
-    pub(super) fn handle_plugin_response_from(
-        &mut self,
-        plugin_id: &str,
-        binding: &std::sync::Weak<()>,
-        resp: PluginResponse,
-        now: Instant,
-    ) {
-        // 꺼내기 전에 본다. 다른 인스턴스의 응답이면 대기 항목을 남겨 원래 프로세스가 끝내게 한다.
-        if !self.settings_check_answer_matches(plugin_id, binding, resp.id) {
-            tracing::debug!(
-                "plugin '{plugin_id}' answered settings check {} from another process — ignored",
-                resp.id
-            );
-            return;
-        }
         if self.pending_requests.get(&resp.id).is_some_and(|pending| {
             matches!(pending.kind, PendingRequestKind::SurfaceRetire { .. })
                 && pending.to != plugin_id
@@ -196,9 +168,6 @@ impl PluginManager {
                 self.finish_surface_retirement(plugin_id, completion, process_binding, resp);
             }
             PendingRequestKind::Other => {}
-            PendingRequestKind::SettingsCheck { batch, .. } => {
-                self.settle_settings_check_answer(batch, resp.id, resp, now);
-            }
             PendingRequestKind::PopupOpen { instance_id } => match resp.error {
                 Some(error) => self.fail_popup_open(plugin_id, instance_id, &error),
                 None => handle_popup_open_response(plugin_id, instance_id, resp.result),

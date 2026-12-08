@@ -85,6 +85,32 @@ fn a_late_target_answer_does_not_run_the_post_hook_or_answer_twice() {
     );
 }
 
+/// 관찰을 멈춘 동안 보관한 응답은 그 응답을 읽은 프로세스가 지금 프로세스일 때만 처리한다.
+#[test]
+fn a_held_answer_is_handled_only_when_the_current_process_sent_it() {
+    let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
+    let (target, _target_rx) = PluginProcess::stub_with_request_rx(TARGET);
+    let current = target.reply_binding();
+    mgr.processes.insert(TARGET.into(), target);
+    mgr.pending_requests
+        .insert(60, PendingRequest::now(TARGET, PendingRequestKind::Other));
+
+    let other_instance = PluginProcess::stub_for_test(TARGET).reply_binding();
+    mgr.hold_response_for_test(TARGET, other_instance, answer(60));
+    mgr.pump(Instant::now());
+    assert!(
+        mgr.pending_requests.contains_key(&60),
+        "다른 인스턴스가 보낸 보관 응답이 지금 프로세스의 대기를 끝냈다"
+    );
+
+    mgr.hold_response_for_test(TARGET, current, answer(60));
+    mgr.pump(Instant::now());
+    assert!(
+        !mgr.pending_requests.contains_key(&60),
+        "지금 프로세스가 보낸 보관 응답이 버려졌다"
+    );
+}
+
 /// pre-hook이 늦게 응답해도 fail-open으로 이미 호출한 target을 다시 부르지 않는다.
 #[test]
 fn a_late_pre_hook_answer_does_not_invoke_the_target_a_second_time() {

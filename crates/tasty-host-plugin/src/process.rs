@@ -153,14 +153,6 @@ impl PluginProcess {
         self.connected_at = None;
     }
 
-    /// 연결 작업이 `at`에 연결을 마친 것처럼 결과 칸에 남긴다. 매니저는 다음 pump 에서 거둔다.
-    pub(crate) fn settle_connected_for_test(&self, at: Instant) {
-        self.connect.settle(connect::ConnectState::Connected {
-            at,
-            waited: Duration::ZERO,
-        });
-    }
-
     /// 실제 대기 없이 수신 시각을 시험하도록 마지막 수신 시각을 과거로 옮긴다.
     pub(crate) fn backdate_pong_for_test(&self, by: Duration) {
         let mut last = self.last_pong.lock().expect("fresh mutex");
@@ -372,11 +364,6 @@ impl PluginProcess {
     /// 완료된 연결 결과를 한 번만 가져간다. 대기 중이거나 이미 가져갔으면 None.
     pub(crate) fn take_connect_outcome(&self) -> Option<connect::ConnectOutcome> {
         self.connect.take()
-    }
-
-    /// 연결 결과 칸. 매니저가 거두기 전의 실제 연결 시각을 읽을 때 쓴다.
-    pub(crate) fn connect_slot(&self) -> Arc<connect::ConnectSlot> {
-        Arc::clone(&self.connect)
     }
 
     /// 연결 성사 시각. 아직 연결 중이면 `None`.

@@ -23,7 +23,7 @@ static SLOT_POISONED: AtomicBool = AtomicBool::new(false);
 const SLOT_WHAT: &str = "plugin connect slot";
 
 /// 연결 대기의 결과. 매니저가 한 번 거두면 [`ConnectState::Reported`] 가 된다.
-pub(super) enum ConnectState {
+enum ConnectState {
     Connecting,
     /// 연결했고 송수신 스레드가 돈다. `at` 은 연결이 성사된 시각, `waited` 는 spawn 부터
     /// 거기까지 걸린 시간이다.
@@ -33,10 +33,7 @@ pub(super) enum ConnectState {
     },
     /// 시한 안에 연결이 안 왔거나 송수신 스레드를 못 띄웠다. 값은 사유 문장이다.
     Failed(String),
-    /// 매니저가 거뒀다. 연결했으면 그 시각을 남긴다.
-    Reported {
-        connected_at: Option<Instant>,
-    },
+    Reported,
 }
 
 /// 매니저가 거둔 연결 결과 한 건.
@@ -64,12 +61,12 @@ impl ConnectSlot {
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn reported() -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(ConnectState::Reported { connected_at: None }),
+            state: Mutex::new(ConnectState::Reported),
             settled: Condvar::new(),
         })
     }
 
-    pub(super) fn settle(&self, state: ConnectState) {
+    fn settle(&self, state: ConnectState) {
         *tasty_utils::poison::recover_mutex(self.state.lock(), SLOT_WHAT, &SLOT_POISONED) = state;
         self.settled.notify_all();
     }
@@ -78,30 +75,16 @@ impl ConnectSlot {
     pub(super) fn take(&self) -> Option<ConnectOutcome> {
         let mut st =
             tasty_utils::poison::recover_mutex(self.state.lock(), SLOT_WHAT, &SLOT_POISONED);
-        let (outcome, connected_at) = match &*st {
-            ConnectState::Connected { at, waited } => (
-                ConnectOutcome::Connected {
-                    at: *at,
-                    waited: *waited,
-                },
-                Some(*at),
-            ),
-            ConnectState::Failed(reason) => (ConnectOutcome::Failed(reason.clone()), None),
-            ConnectState::Connecting | ConnectState::Reported { .. } => return None,
+        let outcome = match &*st {
+            ConnectState::Connected { at, waited } => ConnectOutcome::Connected {
+                at: *at,
+                waited: *waited,
+            },
+            ConnectState::Failed(reason) => ConnectOutcome::Failed(reason.clone()),
+            ConnectState::Connecting | ConnectState::Reported => return None,
         };
-        *st = ConnectState::Reported { connected_at };
+        *st = ConnectState::Reported;
         Some(outcome)
-    }
-
-    /// 실제 연결 시각. 결과를 꺼내지 않고 읽으므로 매니저가 아직 거두지 않은 연결도 보인다.
-    /// 연결 중이거나 연결에 실패했으면 `None`.
-    pub(crate) fn connected_at(&self) -> Option<Instant> {
-        let st = tasty_utils::poison::recover_mutex(self.state.lock(), SLOT_WHAT, &SLOT_POISONED);
-        match &*st {
-            ConnectState::Connected { at, .. } => Some(*at),
-            ConnectState::Reported { connected_at } => *connected_at,
-            ConnectState::Connecting | ConnectState::Failed(_) => None,
-        }
     }
 
     /// 결과가 날 때까지 `deadline` 까지 기다린다. 결과를 꺼내지는 않는다.
