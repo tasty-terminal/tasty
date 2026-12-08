@@ -86,6 +86,7 @@
 - **전체화면 무대(Fullscreen stage)** — 창 전체에 별도 콘텐츠를 표시한다. Workspace·Pane·Tab·Surface 트리의 요소를 확대하는 기능이 아니며, popup을 표시할 때도 별도 인스턴스를 만든다. 무대 뒤 콘텐츠는 redraw하지 않고 무대를 닫으면 다시 그린다.
   창마다 최대 1개이며 `StageDef`에 선언한 것만 표시하고 영속화하지 않는다. popup 타이틀바 버튼 등 사용자 조작으로 열며 release에는 제어 API가 없다. 자체 검증은 debug 전용 `debug.fullscreen.*`을 사용한다([전체화면 무대](../design/systems/fullscreen-stage.md), [스크린샷 방법](../ai-verification/screenshot-methods.md)).
   - **Zoom 과 혼동 금지** — tasty 에서 `Zoom` 은 **UI 배율**(설정 › 단축키 › Zoom)로 이미 선점된 용어다. tmux 식 "pane zoom" 명칭을 쓰지 않고 **전체화면 / 무대(stage)** 로 통일한다.
+- **Bay** — 창의 네 변(좌·우·상·하)에 놓는 자리. 배치(`BayLayout`)가 변마다 두께·숨김과 모서리 소유를 적고, `tasty-bay-layout`이 Bay와 가운데 영역의 사각형을 계산한다. 메인 창은 지금 좌측 Bay 하나(사이드바)만 쓴다. 타이틀바와 상태바는 Bay가 아니다. 내부 용어이며 사용자 화면에는 쓰지 않는다. macOS Dock과는 관계없다([Bay 레이아웃](../dev-guide/bay-layout.md)).
 - **상태바(Workspace status bar)** — 작업 영역 하단을 항상 차지하는 고정 strip(타이틀바 `top_inset` 과 대칭인 `bottom_inset`). focus surface 컨텍스트 표시 + 우측 빠른 액션(팔레트·테마). GUI 전용 표시 위젯(에이전트 표면 없음). 정본 [`features/workspace-status-bar`](../features/workspace-status-bar/index.md).
 
 ### Surface 주의 환기 (→ [`features/surface-highlight`](../features/surface-highlight/index.md))
@@ -154,6 +155,7 @@ Pane 은 tmux/iTerm2 에 대응 개념이 **없는** tasty 고유 설계다. 그
 | 하위 레이아웃 | `SurfaceLayout` (이진 트리: Leaf/Split) |
 | Surface | `Surface` trait; plugin surface 는 host 에 `RemoteSurface`(webview) / `EguiMeshSurface`(egui-mesh) 로 보관 |
 | Popup / Toast / Banner | `PopupDef`+`PopupManager` / `ToastState`+`ToastManager` / `BannerDef`+`BannerManager` |
+| Bay | `tasty_bay_layout::{BayLayout, Bay, BaySide, BayCorners}` / 메인 창 배치 `adapters::ui::bay` |
 | 상태바 | `StatusBar` 계열 (`StatusBarData`/`StatusBarAction`/`draw_status_bar`) |
 | 길이 타입 | `PhysicalPx` / `LogicalPx` (→ [typed-length.md](typed-length.md)) |
 | 단발 RPC / 클라이언트 주도 실행 | `dispatch::Dispatch::Rpc` / `dispatch::Dispatch::ClientDriven`(+`ClientCommand`) |

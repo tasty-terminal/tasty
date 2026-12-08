@@ -327,10 +327,10 @@ impl MainView {
 
     pub fn compute_terminal_rect(&self) -> PhysicalRect {
         let size = self.base.gpu.size();
-        crate::model::compute_terminal_rect(
+        crate::adapters::ui::bay::work_area(
             PhysicalPx(size.width as f32),
             PhysicalPx(size.height as f32),
-            self.state.sidebar_width,
+            &self.state.bay_layout,
             crate::adapters::ui::titlebar::top_inset(self.base.gpu.scale_factor()),
             crate::adapters::ui::status_bar_bottom_inset(self.base.gpu.scale_factor()),
             self.base.gpu.scale_factor(),

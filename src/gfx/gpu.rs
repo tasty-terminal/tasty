@@ -112,10 +112,21 @@ impl BootFont {
             signature,
         }
     }
-    pub(crate) fn grid(&self, window: &Window, sidebar: LogicalPx) -> (usize, usize) {
+    pub(crate) fn grid(
+        &self,
+        window: &Window,
+        layout: &tasty_bay_layout::BayLayout,
+    ) -> (usize, usize) {
         let size = window.inner_size();
-        let width = (size.width as f32 - sidebar.to_physical(self.scale).value()).max(1.);
-        self.font.metrics.grid_size(width, size.height as f32)
+        let area = crate::adapters::ui::bay::boot_area(
+            PhysicalPx(size.width as f32),
+            PhysicalPx(size.height as f32),
+            layout,
+            self.scale,
+        );
+        self.font
+            .metrics
+            .grid_size(area.width.value(), size.height as f32)
     }
 }
 
@@ -557,14 +568,12 @@ impl GpuState {
             return self.render_fullscreen_stage(state, engine, window, surface);
         }
 
-        state.sidebar_width = if !state.sidebar_visible {
-            LogicalPx(0.0)
-        } else if state.sidebar_collapsed {
-            LogicalPx(48.0) // Compact mode: narrow width for collapse button
-        } else {
-            engine.settings.appearance.scaled_sidebar_width()
-        };
-        let terminal_rect = self.compute_terminal_rect(state.sidebar_width);
+        state.bay_layout = crate::adapters::ui::bay::main_layout(
+            state.sidebar_visible,
+            state.sidebar_collapsed,
+            &engine.settings.appearance,
+        );
+        let terminal_rect = self.compute_terminal_rect(&state.bay_layout);
         let (pane_rects, dividers, key_focus) = self.prepare_layout(state, engine, terminal_rect);
 
         let mut timing = frame_timing::FrameBreakdown {
@@ -944,11 +953,11 @@ impl GpuState {
         })
     }
 
-    fn compute_terminal_rect(&self, sidebar_width: LogicalPx) -> PhysicalRect {
-        crate::model::compute_terminal_rect(
+    fn compute_terminal_rect(&self, layout: &tasty_bay_layout::BayLayout) -> PhysicalRect {
+        crate::adapters::ui::bay::work_area(
             PhysicalPx(self.size.width as f32),
             PhysicalPx(self.size.height as f32),
-            sidebar_width,
+            layout,
             crate::adapters::ui::titlebar::top_inset(self.scale_factor),
             crate::adapters::ui::status_bar_bottom_inset(self.scale_factor),
             self.scale_factor,

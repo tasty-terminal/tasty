@@ -44,34 +44,6 @@ pub const SURFACE_BORDER_WIDTH: PhysicalPx = PhysicalPx(1.0);
 pub const DIVIDER_RATIO_MIN: f32 = 0.1;
 pub const DIVIDER_RATIO_MAX: f32 = 0.9;
 
-/// Compute the terminal area rectangle (everything right of the sidebar, below the
-/// titlebar) in physical pixels.
-///
-/// `top_inset` reserves space at the top for the custom titlebar (CSD). It is `0` until
-/// the titlebar is actually drawn, making the inset a no-op.
-///
-/// `bottom_inset` reserves space at the bottom of the work column for the StatusBar
-/// (`adapters::ui::status_bar`). Like `top_inset`, a value of `0` makes it a no-op.
-///
-pub fn compute_terminal_rect(
-    surface_width: PhysicalPx,
-    surface_height: PhysicalPx,
-    sidebar_width: LogicalPx,
-    top_inset: PhysicalPx,
-    bottom_inset: PhysicalPx,
-    scale_factor: f32,
-) -> PhysicalRect {
-    let sw = sidebar_width
-        .to_physical(scale_factor)
-        .min(surface_width - PhysicalPx(1.0));
-    PhysicalRect {
-        x: sw,
-        y: top_inset,
-        width: (surface_width - sw).max(PhysicalPx(1.0)),
-        height: (surface_height - top_inset - bottom_inset).max(PhysicalPx(1.0)),
-    }
-}
-
 mod layout;
 pub use layout::surface_descriptor::SurfaceDescriptor;
 mod surface;

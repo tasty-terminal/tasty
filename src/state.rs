@@ -234,7 +234,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugins_open: false,
             #[cfg(feature = "gui")]
-            sidebar_width: engine.settings.appearance.scaled_sidebar_width(),
+            bay_layout: crate::adapters::ui::bay::boot_layout(&engine.settings.appearance),
             #[cfg(feature = "gui")]
             sidebar_visible: true,
             #[cfg(feature = "gui")]

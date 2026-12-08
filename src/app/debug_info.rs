@@ -66,7 +66,10 @@ pub fn collect(
     }
 
     info.insert("tab_bar_height".into(), json!(state.tab_bar_height));
-    info.insert("sidebar_width".into(), json!(state.sidebar_width));
+    info.insert(
+        "sidebar_width".into(),
+        json!(crate::adapters::ui::bay::sidebar_width(&state.bay_layout)),
+    );
 
     Value::Object(info)
 }

@@ -152,6 +152,7 @@ tasty-telemetry = { path = "crates/tasty-telemetry" }
 tasty-agent = { path = "crates/tasty-agent" }
 tasty-task-runtime = { path = "crates/tasty-task-runtime" }
 tasty-dag-layout = { path = "crates/tasty-dag-layout" }
+tasty-bay-layout = { path = "crates/tasty-bay-layout" }
 tasty-design-tokens = { path = "crates/tasty-design-tokens" }
 tasty-plugin-protocol = { path = "crates/tasty-plugin-protocol" }
 tasty-plugin-manifest = { path = "crates/tasty-plugin-manifest" }

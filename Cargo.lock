@@ -5791,6 +5791,7 @@ dependencies = [
  "sysinfo",
  "tasty-agent",
  "tasty-approval",
+ "tasty-bay-layout",
  "tasty-cell-renderer",
  "tasty-cell-width",
  "tasty-cli",

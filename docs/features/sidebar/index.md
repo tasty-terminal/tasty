@@ -18,7 +18,7 @@
 
 ### 폭
 
-full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · large 220, `AppearanceSettings::scaled_sidebar_width`). collapsed 는 48, 숨김은 0 이다. 끌어서 폭을 바꾸는 경로는 없다(`resizable(false)`). 부팅은 펼친 상태로 시작하므로 첫 터미널 격자도 같은 `scaled_sidebar_width` 로 계산한다.
+full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · large 220, `AppearanceSettings::scaled_sidebar_width`). collapsed 는 48, 숨김은 0 이다. 끌어서 폭을 바꾸는 경로는 없다(`resizable(false)`). 부팅은 펼친 상태로 시작하므로 첫 터미널 격자도 같은 `scaled_sidebar_width` 로 계산한다. 이 폭은 메인 창 배치의 좌측 Bay 두께로 들어가고(`adapters::ui::bay::main_layout`), 작업 영역과 부팅 격자가 그 배치에서 나온다([Bay 레이아웃](../../dev-guide/bay-layout.md)).
 
 사이드바 폭만 따로 정하는 설정 키는 없다. 예전 `appearance.sidebar_width` 는 읽었지만 적용되지 않던 키라 폐기했다. 이 키가 남은 config.toml 도 오류 없이 읽고, 경고 로그(`settings key appearance.sidebar_width is no longer used …`)를 남긴 뒤 무시한다. 다음 저장에서 키가 빠진다(`Settings::RETIRED_KEYS`).
 

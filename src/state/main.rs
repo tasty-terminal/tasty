@@ -47,9 +47,10 @@ pub struct MainViewState {
     /// 플러그인 모달 열기 요청. dispatch_pending_modal_opens가 처리한 뒤 지운다.
     #[cfg(feature = "gui")]
     pub(crate) plugins_open: bool,
-    /// Cached sidebar width from settings (logical pixels).
+    /// 메인 창의 Bay 배치. 프레임을 시작할 때 사이드바의 숨김·접힘과 설정에서 다시 만든다.
+    /// 프레임 사이의 입력 처리는 직전 프레임의 값을 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_width: LogicalPx,
+    pub(crate) bay_layout: tasty_bay_layout::BayLayout,
     /// Sidebar visibility: false = completely hidden.
     #[cfg(feature = "gui")]
     pub(crate) sidebar_visible: bool,

@@ -4,10 +4,6 @@ fn px(v: f32) -> PhysicalPx {
     PhysicalPx(v)
 }
 
-fn lp(v: f32) -> LogicalPx {
-    LogicalPx(v)
-}
-
 // ---- PhysicalRect tests ----
 
 #[test]
@@ -166,60 +162,4 @@ fn rect_not_approx_eq() {
         height: px(50.0),
     };
     assert!(!r1.approx_eq(&r2));
-}
-
-// ---- compute_terminal_rect tests ----
-
-#[test]
-fn compute_terminal_rect_basic() {
-    let r = super::compute_terminal_rect(px(1920.0), px(1080.0), lp(200.0), px(0.0), px(0.0), 1.0);
-    assert_eq!(r.x, px(200.0));
-    assert_eq!(r.y, px(0.0));
-    assert_eq!(r.width, px(1720.0));
-    assert_eq!(r.height, px(1080.0));
-}
-
-#[test]
-fn compute_terminal_rect_with_scale() {
-    let r = super::compute_terminal_rect(px(1920.0), px(1080.0), lp(100.0), px(0.0), px(0.0), 2.0);
-    assert_eq!(r.x, px(200.0));
-    assert_eq!(r.y, px(0.0));
-    assert_eq!(r.width, px(1720.0));
-    assert_eq!(r.height, px(1080.0));
-}
-
-#[test]
-fn compute_terminal_rect_sidebar_clamped() {
-    // Sidebar wider than surface should be clamped
-    let r = super::compute_terminal_rect(px(100.0), px(100.0), lp(200.0), px(0.0), px(0.0), 1.0);
-    assert_eq!(r.x, px(99.0));
-    assert_eq!(r.width, px(1.0));
-}
-
-#[test]
-fn compute_terminal_rect_zero_sidebar() {
-    let r = super::compute_terminal_rect(px(800.0), px(600.0), lp(0.0), px(0.0), px(0.0), 1.5);
-    assert_eq!(r.x, px(0.0));
-    assert_eq!(r.width, px(800.0));
-}
-
-#[test]
-fn compute_terminal_rect_with_top_inset() {
-    // Titlebar inset shifts the terminal down and shrinks its height.
-    let r = super::compute_terminal_rect(px(1920.0), px(1080.0), lp(200.0), px(36.0), px(0.0), 1.0);
-    assert_eq!(r.x, px(200.0));
-    assert_eq!(r.y, px(36.0));
-    assert_eq!(r.width, px(1720.0));
-    assert_eq!(r.height, px(1044.0));
-}
-
-#[test]
-fn compute_terminal_rect_with_bottom_inset() {
-    // StatusBar inset shrinks the work-column height from the bottom; y is unchanged.
-    let r =
-        super::compute_terminal_rect(px(1920.0), px(1080.0), lp(200.0), px(36.0), px(24.0), 1.0);
-    assert_eq!(r.x, px(200.0));
-    assert_eq!(r.y, px(36.0));
-    assert_eq!(r.width, px(1720.0));
-    assert_eq!(r.height, px(1020.0));
 }

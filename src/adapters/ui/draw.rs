@@ -16,7 +16,7 @@ pub fn draw_ui(
     scale_factor: f32,
     plugin_alert: usize,
 ) -> PhysicalRect {
-    let sidebar_width = state.sidebar_width.value();
+    let sidebar_width = super::bay::sidebar_width(&state.bay_layout).value();
 
     if !state.sidebar_visible {
     } else if state.sidebar_collapsed {

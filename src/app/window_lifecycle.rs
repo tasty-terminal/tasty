@@ -43,25 +43,22 @@ fn apply_cached_theme(settings: &mut tasty_settings::Settings) -> Option<String>
 /// GPU의 cell 크기가 필요하므로 메인 스레드에서 계산한 뒤 부팅 워커에 정수 크기를 넘긴다.
 pub(super) fn boot_grid_size(
     gpu: &GpuState,
-    sidebar_width: tasty_type_geometry::length::LogicalPx,
+    layout: &tasty_bay_layout::BayLayout,
 ) -> (usize, usize) {
-    boot_grid_for_size(gpu, sidebar_width, gpu.size())
+    boot_grid_for_size(gpu, layout, gpu.size())
 }
 
 pub(super) fn boot_grid_for_size(
     gpu: &GpuState,
-    sidebar_width: tasty_type_geometry::length::LogicalPx,
+    layout: &tasty_bay_layout::BayLayout,
     size: winit::dpi::PhysicalSize<u32>,
 ) -> (usize, usize) {
-    let sf = gpu.scale_factor();
-    let sidebar_w = sidebar_width.to_physical(sf);
-    let terminal_rect = crate::model::PhysicalRect {
-        x: sidebar_w,
-        y: tasty_type_geometry::length::PhysicalPx(0.0),
-        width: (tasty_type_geometry::length::PhysicalPx(size.width as f32) - sidebar_w)
-            .max(tasty_type_geometry::length::PhysicalPx(1.0)),
-        height: tasty_type_geometry::length::PhysicalPx(size.height as f32),
-    };
+    let terminal_rect = crate::adapters::ui::bay::boot_area(
+        tasty_type_geometry::length::PhysicalPx(size.width as f32),
+        tasty_type_geometry::length::PhysicalPx(size.height as f32),
+        layout,
+        gpu.scale_factor(),
+    );
     gpu.grid_size_for_rect(&terminal_rect)
 }
 
@@ -617,7 +614,10 @@ impl App {
             (state, engine)
         } else {
             self.ensure_engine_and_plugins(
-                boot_grid_size(&gpu, settings.appearance.scaled_sidebar_width()),
+                boot_grid_size(
+                    &gpu,
+                    &crate::adapters::ui::bay::boot_layout(&settings.appearance),
+                ),
                 &settings,
             )
             .map_err(|error| error.to_string())?;
