@@ -15,7 +15,6 @@ pub mod mesh_wire;
 pub mod popup_decl;
 pub mod popup_spec;
 pub mod protocol;
-pub mod settings_check;
 pub mod task_turn;
 
 pub use edit::{CAPABILITY_EDIT_OUTCOME, EditRequestWire, EditResultWire};
