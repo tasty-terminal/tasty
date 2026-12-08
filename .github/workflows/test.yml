@@ -99,4 +99,5 @@ jobs:
         run: |
           TASTY_PAGE_DIR="$(bash scripts/fetch-design-source.sh "$RUNNER_TEMP/tasty-page")"
           export TASTY_PAGE_DIR
-          cargo test --workspace --locked --no-fail-fast
+          env -u WAYLAND_DISPLAY xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" \
+            sh -c 'TASTY_E2E_DISPLAY="$DISPLAY" cargo test --workspace --locked --no-fail-fast'
