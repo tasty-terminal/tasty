@@ -2327,7 +2327,7 @@ fn an_unowned_target_is_rejected_for_every_resource_kind() {
         ("surface", "surface_id", "surface.close", json!({})),
         ("surface", "surface", "terminal.children", json!({})),
         ("surface", "parent", "terminal.kill", json!({})),
-        ("surface", "target", "surface.split", json!({})),
+        ("surface", "target", "split", json!({ "level": "surface" })),
         (
             "surface",
             "to_surface_id",
@@ -2336,7 +2336,7 @@ fn an_unowned_target_is_rejected_for_every_resource_kind() {
         ),
         ("tab", "tab_id", "tab.close", json!({})),
         ("pane", "pane_id", "pane.close", json!({})),
-        ("pane", "pane", "tab.new", json!({})),
+        ("pane", "pane", "tab.list", json!({})),
         (
             "pane",
             "target_pane_id",
@@ -2401,7 +2401,7 @@ fn an_unowned_target_is_rejected_for_every_resource_kind() {
             live_ws,
         ),
         ("surface", "terminal.children", json!({}), live_surface),
-        ("pane", "tab.new", json!({}), live_pane),
+        ("pane_id", "tab.list", json!({}), live_pane),
     ];
     for (key, method, base, id) in live {
         let mut params = base.clone();
