@@ -90,6 +90,9 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 - `boot_area`가 첫 터미널 격자를 계산할 영역을 낸다. 타이틀바와 상태바를 빼지 않는다.
 - 사이드바는 egui `SidePanel`로 그린다. 폭은 같은 배치에서 읽는다. egui가 패널 영역으로
   포인터 입력과 커서를 판정하므로 패널 등록을 유지한다.
+- 펼친 사이드바의 안쪽은 위젯 목록이다. `src/adapters/ui/sidebar/widgets.rs`의 등록부가 위젯의
+  id, 놓을 수 있는 변, 길이를 갖고 `draw_stack`이 `solve_stack`의 결과대로 위젯을 그린다
+  ([사이드바](../features/sidebar/index.md#영역-구성)).
 
 ## 다른 창의 골격
 

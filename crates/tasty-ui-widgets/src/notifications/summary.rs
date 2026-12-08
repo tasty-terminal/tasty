@@ -9,6 +9,26 @@ pub struct NotificationSummary<'a> {
     pub open: bool,
 }
 
+/// 펼친 사이드바의 알림 요약이 차지하는 높이. 미확인 알림과 최신 제목이 있으면 미리보기 한 줄만큼 높다.
+/// 배지 수, 폭, 제목 길이, 호버는 높이를 바꾸지 않는다.
+pub fn notification_summary_height(th: &Theme, props: &NotificationSummary<'_>) -> f32 {
+    th.notification_summary_pad().value() * 2.0
+        + th.notification_summary_row_height().value()
+        + if shows_preview(props) {
+            preview_height(th) + th.spacing_xs.value()
+        } else {
+            0.0
+        }
+}
+
+fn shows_preview(props: &NotificationSummary<'_>) -> bool {
+    props.counts.iter().any(|n| *n > 0) && props.latest.is_some()
+}
+
+fn preview_height(th: &Theme) -> f32 {
+    th.notification_summary_preview_font_size().value() * th.line_height_ui
+}
+
 pub fn notification_summary(
     ui: &mut egui::Ui,
     th: &Theme,
@@ -19,8 +39,8 @@ pub fn notification_summary(
     let badge = badges_size(ui, th, props.counts, rail);
     let pad = th.notification_summary_pad().value();
     let glyph = th.icon_glyph_size_md.value();
-    let preview = any && props.latest.is_some() && !rail;
-    let preview_h = th.notification_summary_preview_font_size().value() * th.line_height_ui;
+    let preview = shows_preview(props) && !rail;
+    let preview_h = preview_height(th);
     let height = if rail {
         if any {
             th.spacing_xs.value() * 2.0 + glyph + th.spacing_xs.value() + badge.y
@@ -28,13 +48,7 @@ pub fn notification_summary(
             th.item_height_interactive.value()
         }
     } else {
-        pad * 2.0
-            + th.notification_summary_row_height().value()
-            + if preview {
-                preview_h + th.spacing_xs.value()
-            } else {
-                0.0
-            }
+        notification_summary_height(th, props)
     };
     let width = if rail {
         th.notification_rail_width().value()

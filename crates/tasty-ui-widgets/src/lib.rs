@@ -466,7 +466,7 @@ pub use webview_page_tile::{
 pub use notifications::{
     NotificationAction, NotificationLabels, NotificationPanelState, NotificationRow,
     NotificationSummary, NotificationTone, notification_item_expanded, notification_panel,
-    notification_summary,
+    notification_summary, notification_summary_height,
 };
 
 pub use settings_anomaly::{AnomalySection, settings_anomaly};

@@ -1,0 +1,533 @@
+//! 위젯 등록부, 선언 길이와 실제 내용의 일치, 목록 조립의 입력 경로와 넘침을 검사한다.
+
+use super::super::view::{
+    DragSnapshot, SidebarFullAction, SidebarFullProps, WorkspaceEntryView, draw_full_sidebar_view,
+};
+use super::*;
+use crate::theme::Theme;
+use tasty_ui_widgets::{NotificationSummary, NotificationTone};
+
+/// 제품의 세 UI 배율.
+const ZOOMS: [f32; 3] = [0.85, 1.0, 1.2];
+const WIDTH: f32 = 180.0;
+
+fn theme(zoom: f32) -> Theme {
+    let mut theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
+    theme.reduced_motion = true;
+    theme
+}
+
+fn context(theme: &Theme) -> egui::Context {
+    let ctx = egui::Context::default();
+    tasty_egui_theme::apply_theme_to_egui(theme, &ctx);
+    ctx
+}
+
+fn workspace(name: &str, is_active: bool) -> WorkspaceEntryView {
+    WorkspaceEntryView {
+        loading_since: None,
+        name: name.to_string(),
+        subtitle: String::new(),
+        description: String::new(),
+        busy_count: 0,
+        completion_count: 0,
+        needs_input_count: 0,
+        attached: false,
+        is_mirror: false,
+        row_state: None,
+        move_source: false,
+        attach_refusal: None,
+        is_active,
+    }
+}
+
+fn workspaces(count: usize) -> Vec<WorkspaceEntryView> {
+    (0..count)
+        .map(|i| workspace(&format!("ws-{i}"), i == 0))
+        .collect()
+}
+
+fn summary(preview: bool) -> NotificationSummary<'static> {
+    NotificationSummary {
+        counts: if preview { [1, 0, 2] } else { [0, 0, 0] },
+        label: "Notifications",
+        tooltip: "Notifications",
+        level_labels: ["Errors", "Warnings", "Info"],
+        latest: preview.then_some((NotificationTone::Info, "Build finished", "now")),
+        open: false,
+    }
+}
+
+fn props<'a>(
+    theme: &'a Theme,
+    kb: &'a crate::settings::KeybindingSettings,
+    workspaces: &'a [WorkspaceEntryView],
+    notifications: Option<&'a NotificationSummary<'a>>,
+    drag: Option<DragSnapshot>,
+) -> SidebarFullProps<'a> {
+    SidebarFullProps {
+        theme,
+        kb,
+        workspaces,
+        categories: None,
+        drag,
+        notifications,
+        tools_label: "Tools",
+        collapse_label: "Collapse",
+        plugins_label: "Plugins",
+        settings_label: "Settings",
+        new_workspace_label: "New Workspace",
+        workspaces_heading: "WORKSPACES",
+        occupied_hover: "Held by another client",
+        mirror_hover: "Mirror of a remote workspace",
+        mirror_pill_label: "REMOTE",
+        plugin_alert: 0,
+        workspace_switch_held: false,
+        category_switch_held: false,
+    }
+}
+
+/// 사이드바 한 프레임의 결과.
+struct Drawn {
+    actions: Vec<SidebarFullAction>,
+    resize_priority_hovered: bool,
+    output: egui::FullOutput,
+}
+
+impl Drawn {
+    /// 그려진 글자의 왼쪽 위 좌표.
+    fn text_pos(&self, wanted: &str) -> egui::Pos2 {
+        fn walk(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == wanted => Some(text.pos),
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| walk(s, wanted)),
+                _ => None,
+            }
+        }
+        self.output
+            .shapes
+            .iter()
+            .find_map(|clipped| walk(&clipped.shape, wanted))
+            .unwrap_or_else(|| panic!("text {wanted:?} was not painted"))
+    }
+
+    fn paints(&self, wanted: &str) -> bool {
+        fn walk(shape: &egui::Shape, wanted: &str) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.text() == wanted,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|s| walk(s, wanted)),
+                _ => false,
+            }
+        }
+        self.output
+            .shapes
+            .iter()
+            .any(|clipped| walk(&clipped.shape, wanted))
+    }
+}
+
+/// 창 전체를 사이드바로 쓰는 한 프레임을 그린다.
+fn frame(
+    ctx: &egui::Context,
+    props: &SidebarFullProps<'_>,
+    height: f32,
+    events: Vec<egui::Event>,
+) -> Drawn {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(WIDTH, height),
+        )),
+        events,
+        ..Default::default()
+    };
+    let mut actions = Vec::new();
+    let mut resize_priority_hovered = false;
+    let output = ctx.run(input, |ctx| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                let result = draw_full_sidebar_view(ui, props);
+                actions = result.actions;
+                resize_priority_hovered = result.resize_priority_hovered;
+            });
+    });
+    Drawn {
+        actions,
+        resize_priority_hovered,
+        output,
+    }
+}
+
+fn moved(pos: egui::Pos2) -> Vec<egui::Event> {
+    vec![egui::Event::PointerMoved(pos)]
+}
+
+fn button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> Vec<egui::Event> {
+    vec![egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }]
+}
+
+/// `pos`를 `which` 버튼으로 한 번 누른다. 버튼을 놓은 프레임의 결과를 돌려준다.
+fn click(
+    ctx: &egui::Context,
+    props: &SidebarFullProps<'_>,
+    height: f32,
+    pos: egui::Pos2,
+    which: egui::PointerButton,
+) -> Drawn {
+    drop(frame(ctx, props, height, moved(pos)));
+    drop(frame(ctx, props, height, moved(pos)));
+    drop(frame(ctx, props, height, button(pos, which, true)));
+    frame(ctx, props, height, button(pos, which, false))
+}
+
+fn wheel(ctx: &egui::Context, props: &SidebarFullProps<'_>, height: f32, pos: egui::Pos2, dy: f32) {
+    drop(frame(ctx, props, height, moved(pos)));
+    drop(frame(
+        ctx,
+        props,
+        height,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            modifiers: egui::Modifiers::NONE,
+        }],
+    ));
+    // 스크롤 보간이 끝날 때까지 그린다.
+    for _ in 0..40 {
+        drop(frame(ctx, props, height, Vec::new()));
+    }
+}
+
+// ── 등록부 ──
+
+#[test]
+fn builtin_widget_ids_are_namespaced_and_distinct() {
+    let ids: Vec<&str> = DEFAULT_STACK.iter().map(|kind| kind.id()).collect();
+
+    assert_eq!(
+        ids,
+        [
+            "tasty.header",
+            "tasty.workspaces",
+            "tasty.notifications",
+            "tasty.toolbar"
+        ]
+    );
+    for (i, id) in ids.iter().enumerate() {
+        assert!(id.starts_with("tasty."), "{id}");
+        assert!(!ids[..i].contains(id), "{id} is registered twice");
+    }
+}
+
+#[test]
+fn only_the_workspace_list_is_limited_to_the_left_and_right_sides() {
+    use tasty_bay_layout::BaySide::{Bottom, Left, Right, Top};
+
+    for kind in DEFAULT_STACK {
+        assert!(kind.allows(Left) && kind.allows(Right), "{kind:?}");
+        let horizontal = kind != BayWidget::Workspaces;
+        assert_eq!(kind.allows(Top), horizontal, "{kind:?} on top");
+        assert_eq!(kind.allows(Bottom), horizontal, "{kind:?} on bottom");
+    }
+}
+
+#[test]
+fn the_default_toolbar_lists_tools_plugins_settings_from_the_top() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(1);
+    let props = props(&theme, &kb, &list, None, None);
+    drop(frame(&ctx, &props, 600.0, Vec::new()));
+    let drawn = frame(&ctx, &props, 600.0, Vec::new());
+
+    let ys = ["Tools", "Plugins", "Settings"].map(|label| drawn.text_pos(label).y);
+    assert!(ys[0] < ys[1] && ys[1] < ys[2], "{ys:?}");
+}
+
+// ── 선언 길이와 실제 내용 ──
+
+/// 위젯을 선언한 길이의 자리에 그리고 (선언 길이, 내용이 실제로 쓴 길이)를 돌려준다.
+fn declared_and_used(
+    ctx: &egui::Context,
+    kind: BayWidget,
+    props: &SidebarFullProps<'_>,
+) -> (f32, f32) {
+    let mut measured = (f32::NAN, f32::NAN);
+    for _ in 0..2 {
+        drop(ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    let StackLength::Fixed(declared) = kind.length(ui, props) else {
+                        panic!("{kind:?} has no fixed length");
+                    };
+                    let slot = egui::Rect::from_min_size(
+                        ui.max_rect().min,
+                        egui::vec2(WIDTH, declared.value()),
+                    );
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new()
+                            .id_salt(kind.id())
+                            .max_rect(slot)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    let mut actions = Vec::new();
+                    let mut hovered = false;
+                    kind.draw(&mut child, props, &mut actions, &mut hovered);
+                    measured = (declared.value(), child.min_rect().height());
+                });
+        }));
+    }
+    measured
+}
+
+#[test]
+fn fixed_widgets_fill_exactly_the_length_they_declare() {
+    // egui는 길이를 1/32pt 단위로 맞춘다. 그 절반 안에서 같으면 자리와 내용이 같은 격자에 놓인다.
+    const TOLERANCE: f32 = 1.0 / 64.0;
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(2);
+    let plain = summary(false);
+    let preview = summary(true);
+
+    for zoom in ZOOMS {
+        let theme = theme(zoom);
+        let ctx = context(&theme);
+        for (label, notifications) in [
+            ("no summary", None),
+            ("summary", Some(&plain)),
+            ("summary with preview", Some(&preview)),
+        ] {
+            let props = props(&theme, &kb, &list, notifications, None);
+            for kind in [
+                BayWidget::Header,
+                BayWidget::Notifications,
+                BayWidget::Toolbar,
+            ] {
+                let (declared, used) = declared_and_used(&ctx, kind, &props);
+                assert!(
+                    (declared - used).abs() < TOLERANCE,
+                    "{kind:?} at zoom {zoom} ({label}): declared {declared}, used {used}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_notification_widget_takes_no_room_without_a_summary() {
+    let theme = theme(1.0);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(1);
+    let props = props(&theme, &kb, &list, None, None);
+
+    assert_eq!(notifications::length(&props), LogicalPx(0.0));
+}
+
+// ── 입력 경로 ──
+
+#[test]
+fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(2);
+    let plain = summary(false);
+    let props = props(&theme, &kb, &list, Some(&plain), None);
+    const HEIGHT: f32 = 600.0;
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    let still = frame(&ctx, &props, HEIGHT, Vec::new());
+    let inside = |label: &str| still.text_pos(label) + egui::vec2(2.0, 2.0);
+    let primary = egui::PointerButton::Primary;
+
+    let pos = inside("Tools");
+    let drawn = click(&ctx, &props, HEIGHT, pos, primary);
+    let [SidebarFullAction::ToolsClicked(rect)] = drawn.actions.as_slice() else {
+        panic!("tools click gave {:?}", drawn.actions);
+    };
+    assert!(rect.contains(pos), "{rect:?} does not hold {pos:?}");
+    assert_eq!(rect.width(), WIDTH);
+
+    let drawn = click(&ctx, &props, HEIGHT, inside("Plugins"), primary);
+    assert!(matches!(
+        drawn.actions.as_slice(),
+        [SidebarFullAction::Plugins]
+    ));
+
+    let drawn = click(&ctx, &props, HEIGHT, inside("Settings"), primary);
+    assert!(matches!(
+        drawn.actions.as_slice(),
+        [SidebarFullAction::Settings]
+    ));
+
+    let pos = inside("Notifications");
+    let drawn = click(&ctx, &props, HEIGHT, pos, primary);
+    let [SidebarFullAction::NotificationsClicked(rect)] = drawn.actions.as_slice() else {
+        panic!("summary click gave {:?}", drawn.actions);
+    };
+    assert!(rect.contains(pos), "{rect:?} does not hold {pos:?}");
+
+    let drawn = click(&ctx, &props, HEIGHT, inside("ws-1"), primary);
+    assert!(
+        drawn
+            .actions
+            .iter()
+            .any(|action| matches!(action, SidebarFullAction::WorkspaceClicked(1))),
+        "{:?}",
+        drawn.actions
+    );
+
+    // 목록 아래 빈 배경의 우클릭.
+    let empty = egui::pos2(WIDTH / 2.0, 300.0);
+    let drawn = click(&ctx, &props, HEIGHT, empty, egui::PointerButton::Secondary);
+    assert!(
+        matches!(
+            drawn.actions.as_slice(),
+            [SidebarFullAction::BackgroundContextMenu { .. }]
+        ),
+        "{:?}",
+        drawn.actions
+    );
+}
+
+#[test]
+fn buttons_take_resize_priority_and_the_empty_background_does_not() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(1);
+    let props = props(&theme, &kb, &list, None, None);
+    const HEIGHT: f32 = 600.0;
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    let still = frame(&ctx, &props, HEIGHT, Vec::new());
+
+    let hover = |pos: egui::Pos2| {
+        drop(frame(&ctx, &props, HEIGHT, moved(pos)));
+        frame(&ctx, &props, HEIGHT, moved(pos)).resize_priority_hovered
+    };
+    assert!(hover(still.text_pos("Tools") + egui::vec2(2.0, 2.0)));
+    assert!(hover(still.text_pos("ws-0") + egui::vec2(2.0, 2.0)));
+    assert!(!hover(egui::pos2(WIDTH / 2.0, 300.0)));
+}
+
+#[test]
+fn the_wheel_scrolls_the_workspace_list_and_leaves_the_toolbar_in_place() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(60);
+    let props = props(&theme, &kb, &list, None, None);
+    const HEIGHT: f32 = 500.0;
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    let before = frame(&ctx, &props, HEIGHT, Vec::new());
+
+    wheel(&ctx, &props, HEIGHT, egui::pos2(WIDTH / 2.0, 200.0), -150.0);
+    let after = frame(&ctx, &props, HEIGHT, Vec::new());
+
+    assert!(after.text_pos(MOVED_ROW).y < before.text_pos(MOVED_ROW).y - 100.0);
+    assert_eq!(after.text_pos("Tools").y, before.text_pos("Tools").y);
+    assert_eq!(after.text_pos("Settings").y, before.text_pos("Settings").y);
+}
+
+// ── 넘침 ──
+
+/// 스크롤 전후 모두 목록 뷰포트 안에 남는 행. 뷰포트 밖의 행은 그려지지 않는다.
+const MOVED_ROW: &str = "ws-8";
+
+/// 고정 위젯의 길이를 모두 더한 값보다 낮은 창.
+const SHORT: f32 = 90.0;
+
+#[test]
+fn a_bay_shorter_than_its_fixed_widgets_scrolls_to_the_last_one() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(3);
+    let props = props(&theme, &kb, &list, None, None);
+    drop(frame(&ctx, &props, SHORT, Vec::new()));
+    let before = frame(&ctx, &props, SHORT, Vec::new());
+    // 설정 버튼은 창 아래로 밀려 있고 목록은 자리를 받지 못한다.
+    assert!(before.text_pos("Settings").y > SHORT);
+    assert!(!before.paints("ws-0"));
+
+    wheel(&ctx, &props, SHORT, egui::pos2(WIDTH / 2.0, 40.0), -400.0);
+    let after = frame(&ctx, &props, SHORT, Vec::new());
+    let settings = after.text_pos("Settings");
+    assert!(settings.y < SHORT, "settings label at {settings:?}");
+
+    let drawn = click(
+        &ctx,
+        &props,
+        SHORT,
+        settings + egui::vec2(2.0, 2.0),
+        egui::PointerButton::Primary,
+    );
+    assert!(
+        matches!(drawn.actions.as_slice(), [SidebarFullAction::Settings]),
+        "{:?}",
+        drawn.actions
+    );
+}
+
+#[test]
+fn the_list_keeps_its_scroll_position_across_an_overflow() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(60);
+    let props = props(&theme, &kb, &list, None, None);
+    const HEIGHT: f32 = 500.0;
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    let top = frame(&ctx, &props, HEIGHT, Vec::new())
+        .text_pos(MOVED_ROW)
+        .y;
+    wheel(&ctx, &props, HEIGHT, egui::pos2(WIDTH / 2.0, 200.0), -150.0);
+    let scrolled = frame(&ctx, &props, HEIGHT, Vec::new())
+        .text_pos(MOVED_ROW)
+        .y;
+    assert!(scrolled < top - 100.0);
+
+    for _ in 0..3 {
+        drop(frame(&ctx, &props, SHORT, Vec::new()));
+    }
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    let back = frame(&ctx, &props, HEIGHT, Vec::new())
+        .text_pos(MOVED_ROW)
+        .y;
+
+    assert_eq!(back, scrolled);
+}
+
+#[test]
+fn a_drag_released_while_the_list_has_no_room_still_ends() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = crate::settings::KeybindingSettings::default();
+    let list = workspaces(3);
+    let drag = DragSnapshot {
+        ws_idx: 1,
+        current_y: 40.0,
+    };
+    let props = props(&theme, &kb, &list, None, Some(drag));
+    drop(frame(&ctx, &props, SHORT, Vec::new()));
+    let drawn = frame(&ctx, &props, SHORT, Vec::new());
+
+    assert!(
+        matches!(
+            drawn.actions.as_slice(),
+            [SidebarFullAction::DragReleased {
+                drop_target: None,
+                target_category: None
+            }]
+        ),
+        "{:?}",
+        drawn.actions
+    );
+}

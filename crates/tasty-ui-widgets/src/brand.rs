@@ -25,7 +25,50 @@ pub fn draw_wordmark(
 ) {
     let icon_vec = egui::vec2(icon_size.value(), icon_size.value());
     let gap = theme.spacing_sm.value();
+    let galley = wordmark_galley(ui, theme, font_size, tracking);
+    let content = wordmark_content_size(icon_vec, gap, &galley);
+    ui.allocate_ui_with_layout(
+        content,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            // 마크와 글자 사이는 시안 gap `space-sm` 하나뿐이다. 부모의 item_spacing은 더하지 않는다.
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let (icon_rect, _) = ui.allocate_exact_size(icon_vec, egui::Sense::hover());
+            egui::Image::from_bytes(LOGO_URI, LOGO_PNG)
+                .fit_to_exact_size(icon_vec)
+                .paint_at(ui, icon_rect);
+            ui.add_space(gap);
+            ui.label(galley);
+        },
+    );
+}
 
+/// [`draw_wordmark`]가 차지하는 크기. 워드마크를 담는 자리의 길이를 미리 정하는 쪽이 쓴다.
+pub fn wordmark_size(
+    ui: &egui::Ui,
+    theme: &Theme,
+    icon_size: LogicalPx,
+    font_size: LogicalPx,
+    tracking: LogicalPx,
+) -> egui::Vec2 {
+    let icon_vec = egui::vec2(icon_size.value(), icon_size.value());
+    let galley = wordmark_galley(ui, theme, font_size, tracking);
+    wordmark_content_size(icon_vec, theme.spacing_sm.value(), &galley)
+}
+
+fn wordmark_content_size(icon_vec: egui::Vec2, gap: f32, galley: &egui::Galley) -> egui::Vec2 {
+    egui::vec2(
+        icon_vec.x + gap + galley.size().x,
+        icon_vec.y.max(galley.size().y),
+    )
+}
+
+fn wordmark_galley(
+    ui: &egui::Ui,
+    theme: &Theme,
+    font_size: LogicalPx,
+    tracking: LogicalPx,
+) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     let font = egui::FontId::monospace(font_size.value());
     job.append(
@@ -49,23 +92,5 @@ pub fn draw_wordmark(
         },
     );
     // 전체 가용 폭 대신 내용의 실제 폭만 할당해야 부모의 중앙 정렬을 그대로 사용할 수 있다.
-    let galley = ui.fonts(|f| f.layout_job(job));
-    let content = egui::vec2(
-        icon_vec.x + gap + galley.size().x,
-        icon_vec.y.max(galley.size().y),
-    );
-    ui.allocate_ui_with_layout(
-        content,
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            // 마크와 글자 사이는 시안 gap `space-sm` 하나뿐이다. 부모의 item_spacing은 더하지 않는다.
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let (icon_rect, _) = ui.allocate_exact_size(icon_vec, egui::Sense::hover());
-            egui::Image::from_bytes(LOGO_URI, LOGO_PNG)
-                .fit_to_exact_size(icon_vec)
-                .paint_at(ui, icon_rect);
-            ui.add_space(gap);
-            ui.label(galley);
-        },
-    );
+    ui.fonts(|f| f.layout_job(job))
 }

@@ -24,10 +24,27 @@ full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · l
 
 ### 영역 구성
 
-- **헤더**: 워드마크 `tasty.` + 수박 로고 + 접기 버튼.
-- **워크스페이스 영역** (남는 높이 전부): "Workspaces" heading + 워크스페이스 카드 목록 + New workspace 버튼.
+펼친 사이드바는 위젯 네 개의 세로 목록이다(`src/adapters/ui/sidebar/widgets.rs`의 `DEFAULT_STACK`). 위젯마다 길이가 주어지고, 위젯은 받은 자리 안에만 그린다. 자리 계산은 [Bay 레이아웃](../../dev-guide/bay-layout.md#bay-안의-위젯-목록)의 `solve_stack`이 한다.
+
+| 위젯 | id | 길이 |
+|---|---|---|
+| 머리 | `tasty.header` | 고정 |
+| 워크스페이스 | `tasty.workspaces` | 남는 높이 전부 |
+| 알림 | `tasty.notifications` | 고정. 최신 미확인 제목을 보일 때 한 줄만큼 길다 |
+| 도구 모음 | `tasty.toolbar` | 고정. 항목 수에 비례한다 |
+
+- 고정 길이는 위젯이 Theme 토큰에서 계산한다(`BayWidget::length`). 내용이 그 길이를 정확히 채우는지는 `src/adapters/ui/sidebar/widgets/tests.rs`가 검사한다.
+- 창이 고정 위젯의 합보다 낮으면 워크스페이스 목록은 자리를 받지 못하고 사이드바 전체가 세로로 스크롤된다.
+- 워크스페이스 위젯은 좌·우 변에만 놓을 수 있다. 나머지는 네 변 모두에 놓을 수 있다. 지금은 좌측에만 놓인다.
+- 도구 모음은 항목 목록(도구 메뉴, 플러그인, 설정)에서 버튼을 그린다.
+- 접힌 레일은 이 목록을 쓰지 않는다.
+
+위젯별 내용:
+
+- **머리**: 워드마크 `tasty.` + 수박 로고 + 접기 버튼.
+- **워크스페이스**: "Workspaces" heading + 워크스페이스 카드 목록 + New workspace 버튼.
   - **카테고리 토글 on** (설정 → 일반 → "워크스페이스 카테고리", `workspace_categories_enabled`): 같은 영역이 **카테고리 섹션으로 그룹 렌더**된다 — full 은 카테고리 헤더 + 소속 카드, collapsed 레일은 카테고리 경계 `---` 버튼 + 소속 아바타 — 그리고 New workspace 버튼은 full/collapsed 양쪽에서 숨는다. 섹션·헤더·레일 팝업의 동작과 시각은 [`features/workspace-category/`](../workspace-category/index.md) 가 정의한다.
-- **하단**: 현재 창의 미확인 알림 요약, 도구 / 플러그인 / 설정 버튼. 알림 요약은 full에서 레벨별 숫자와 최신 미확인 제목, collapsed에서 벨과 세로 배지를 표시한다. 워크스페이스 attention 배지와 별도이며 [알림](../notifications/index.md)에서 동작을 정의한다.
+- **알림과 도구 모음**: 현재 창의 미확인 알림 요약, 구분선 아래 도구 / 플러그인 / 설정 버튼. 알림 요약은 full에서 레벨별 숫자와 최신 미확인 제목, collapsed에서 벨과 세로 배지를 표시한다. 워크스페이스 attention 배지와 별도이며 [알림](../notifications/index.md)에서 동작을 정의한다.
 
 ### 워크스페이스 조작
 
@@ -108,6 +125,8 @@ full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · l
 │ └──────────────┘ │
 │ [+ New workspace]│
 │        ⋮         │  (남는 높이 전부 워크스페이스 영역)
+├──────────────────┤
+│ 🔔 알림 요약      │  → features/notifications/ 참조
 ├──────────────────┤
 │ ⚙ 도구            │  → features/tools-menu/ 참조
 │ 🔌 플러그인        │  → features/plugin-system/ 참조

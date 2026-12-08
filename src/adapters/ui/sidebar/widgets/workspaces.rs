@@ -14,6 +14,9 @@ use tasty_ui_widgets::{RowParent, RowState, vspace};
 /// semantic role 이 없어 `Theme` 필드가 없다 — docs/design/systems/theme.md 대로 **이름에 primitive 임을 남긴다**.
 const GHOST_WS_NAME_PRIMITIVE_12: LogicalPx = LogicalPx(12.0);
 
+/// egui `ScrollArea`의 `min_scrolled_height` 기본값.
+const DEFAULT_MIN_SCROLLED_HEIGHT: LogicalPx = LogicalPx(64.0);
+
 fn card_inner_margin_x(th: &Theme) -> i8 {
     th.spacing_sm.value() as i8
 }
@@ -120,6 +123,20 @@ pub(in crate::adapters::ui::sidebar) fn draw(
     resize_priority_hovered: &mut bool,
 ) {
     let th = props.theme;
+    let slot_height = ui.max_rect().height();
+    if slot_height <= 0.0 {
+        // 자리가 없으면 목록을 그리지 않는다. 진행 중인 드래그는 버튼을 놓을 때 여기서 끝낸다.
+        // Bay가 넘치는 동안에는 목록이 그려지지 않으므로 egui가 목록의 스크롤 위치를 그대로 갖고
+        // 있고, 넘침이 풀리면 같은 자리에서 다시 보인다.
+        if props.drag.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+            actions.push(SidebarFullAction::DragReleased {
+                drop_target: None,
+                target_category: None,
+            });
+        }
+        return;
+    }
+
     // 전체 워크스페이스의 활성 인덱스를 기록해 실제로 바뀐 프레임에만 스크롤한다.
     let active_idx = props.workspaces.iter().position(|w| w.is_active);
     let active_scroll_track_id = egui::Id::new("sidebar_workspace_active_scroll_track");
@@ -130,6 +147,8 @@ pub(in crate::adapters::ui::sidebar) fn draw(
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .drag_to_scroll(false)
+        // egui는 자리가 좁아도 이 높이만큼 뷰포트를 잡는다. 받은 자리보다 크지 않게 한다.
+        .min_scrolled_height(DEFAULT_MIN_SCROLLED_HEIGHT.value().min(slot_height))
         .show(ui, |ui| {
             // 행 배경·구분선 사이가 벌어지지 않도록 행 간격은 없애고 섹션 간격만 별도로 준다.
             ui.spacing_mut().item_spacing.y = 0.0;

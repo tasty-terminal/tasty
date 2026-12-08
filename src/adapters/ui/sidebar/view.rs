@@ -247,8 +247,8 @@ fn collapsed_ws_size(th: &Theme) -> egui::Vec2 {
     )
 }
 
-/// Pure view: full sidebar 내부 (SidePanel 안쪽 ui) 를 그리고 action 리스트
-/// 를 반환. 호출처는 SidePanel 을 직접 연다.
+/// 펼친 사이드바의 안쪽(SidePanel 안쪽 `ui`)을 위젯 목록으로 그리고 사용자 동작을 돌려준다.
+/// 호출처가 SidePanel을 연다.
 pub fn draw_full_sidebar_view(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
@@ -256,23 +256,14 @@ pub fn draw_full_sidebar_view(
     let mut actions: Vec<SidebarFullAction> = Vec::new();
     let mut resize_priority_hovered = false;
 
-    egui::TopBottomPanel::top("workspace_sidebar_header")
-        .frame(egui::Frame::NONE)
-        .show_separator_line(false)
-        .show_inside(ui, |ui| {
-            widgets::header::draw(ui, props, &mut actions, &mut resize_priority_hovered);
-        });
-
-    egui::TopBottomPanel::bottom("workspace_sidebar_bottom")
-        .frame(egui::Frame::NONE)
-        .show_separator_line(false)
-        .show_inside(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            widgets::notifications::draw(ui, props, &mut actions, &mut resize_priority_hovered);
-            widgets::toolbar::draw(ui, props, &mut actions, &mut resize_priority_hovered);
-        });
-
-    widgets::workspaces::draw(ui, props, &mut actions, &mut resize_priority_hovered);
+    widgets::draw_stack(
+        ui,
+        tasty_bay_layout::BaySide::Left,
+        &widgets::DEFAULT_STACK,
+        props,
+        &mut actions,
+        &mut resize_priority_hovered,
+    );
 
     SidebarFullDrawResult {
         actions,
