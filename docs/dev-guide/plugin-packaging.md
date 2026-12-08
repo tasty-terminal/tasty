@@ -19,11 +19,12 @@
 
 ### 공식 id 목록
 
-`crates/tasty-host-plugin/src/official.rs::OFFICIAL_PLUGIN_IDS`가 Tasty가 아는 공식 플러그인 id 목록이다. 번들 여부와 무관하며, 번들에서 빠져 따로 내려받아 설치하는 공식 플러그인도 이 목록으로 판정한다. 이 목록에 없는 `com.tasty.*` id는 설치·탐색·등록에서 거부된다([플러그인 관리](../features/plugin-system/index.md#예약-id-comtasty)).
+`crates/tasty-host-plugin/src/official.rs::OFFICIAL_PLUGIN_IDS`가 Tasty가 아는 공식 플러그인 id 목록이다. 번들 여부와 무관하며, 번들에서 빠져 따로 내려받아 설치하는 공식 플러그인도 이 목록으로 판정한다. 그래서 이 목록은 `BUILTINS`와 잠금 파일보다 클 수 있다. `com.tasty.pi`는 번들 목록과 잠금 파일에 없고 이 목록에만 있어, 따로 받은 폴더를 설치할 수 있다(`the_pi_plugin_id_is_official_and_admitted`). 이 목록에 없는 `com.tasty.*` id는 설치·탐색·등록에서 거부된다([플러그인 관리](../features/plugin-system/index.md#예약-id-comtasty)).
 
 - `BUILTINS`의 id는 모두 이 목록에 있어야 한다(`official::tests::bundled_ids_of_this_build_are_official`).
 - 번들 플러그인 매니페스트(공식 플러그인 픽스처 8개)의 id도 모두 이 목록에 있어야 한다(`repository_plugin_manifests_are_official`).
 - 새 공식 플러그인은 `BUILTINS`와 별도로 이 목록에 한 줄을 넣는다. 위 시험들과 목록 길이 단언(`every_official_id_is_admitted`)을 함께 고친다.
+- 이 목록과 `BUILTINS`가 잠금 파일의 id 집합과 맺는 관계는 doc-guards `builtins_are_the_locked_plugins`가 본다([계약 호환 가드](#계약-호환-가드)).
 - 번들 설치·갱신은 번들 폴더 매니페스트의 `id`가 폴더 이름(`BuiltinSpec::id`)과 같은지 복사 전에 확인한다. 다르면 복사 없이 실패로 남긴다.
 
 배포 패키지의 plugin 폴더(`plugins/<id>/`)에는 받은 산출물 폴더가 통째로 들어가고, non-debug 패키징이 `tasty-plugin.toml.sig`(서명 sidecar)를 더한다: `<bin>`(Windows `.exe`) · Windows는 그 exe와 짝인 `.pdb` · `tasty-plugin.toml`(매니페스트) · `lang/*.toml` · 고지 파일(`LICENSE` 등, 릴리스마다 다를 수 있다) · `tasty-plugin.toml.sig`.
@@ -118,7 +119,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 (e)축의 사정: 잠금 릴리스는 이 저장소에 있던 epaint 사본(트리 `37251c43…`)으로 빌드됐고, 본체는 지금 같은 패치를 담은 egui 포크 커밋에서 epaint를 받는다([의존성 이슈](dep-issues.md)). 계약 행은 그 포크 출처 하나를 사본 트리에 잇는다. 행이 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_release_tree`가 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 사본과 비교하고 빌드 입력과 잠금 값까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
 
-집합 두 가지는 doc-guards 통합 시험 `official_plugins_lock`이 본다. `builtins_are_the_locked_plugins`는 `BUILTINS`와 `OFFICIAL_PLUGIN_IDS`가 잠금 파일 전체 id 집합인지 본다. `the_package_scripts_fetch_only_bundled_entries_and_dev_staging_fetches_all`과 `the_windows_package_fetches_only_bundled_entries`는 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)가 `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true`만 받고, 개발 번들(`scripts/stage-dev-plugins.sh` 기본 경로)은 `--all`로 전부 받는지 호출 옵션을 본다. 잠금 항목과 매니페스트의 `bundle`이 같은지는 픽스처 가드가 본다([호스트 시험 픽스처](#호스트-시험-픽스처)). 받은 매니페스트는 받기 스크립트가 현재 검증기로 읽고, 배포 패키징 호출은 최소 Tasty 버전도 본다([받기 스크립트](#받기-스크립트)). 이 검사는 "이 판이 잠금된 플러그인을 받아들이는가"만 본다. 공개된 옛 Tasty가 새 플러그인을 읽는지는 보지 않는다. 그 안내는 플러그인 쪽 `min_tasty_version`이 키를 아는 판부터 한다.
+집합 두 가지는 doc-guards 통합 시험 `official_plugins_lock`이 본다. `builtins_are_the_locked_plugins`는 `BUILTINS`와 `OFFICIAL_PLUGIN_IDS`를 잠금 파일의 id 집합과 대조한다. 번들 목록은 잠금 파일에 맞추고, 공식 id 목록은 잠금 파일에 없는 id를 더 가질 수 있다. `the_package_scripts_fetch_only_bundled_entries_and_dev_staging_fetches_all`과 `the_windows_package_fetches_only_bundled_entries`는 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)가 `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true`만 받고, 개발 번들(`scripts/stage-dev-plugins.sh` 기본 경로)은 `--all`로 전부 받는지 호출 옵션을 본다. 잠금 항목과 매니페스트의 `bundle`이 같은지는 픽스처 가드가 본다([호스트 시험 픽스처](#호스트-시험-픽스처)). 받은 매니페스트는 받기 스크립트가 현재 검증기로 읽고, 배포 패키징 호출은 최소 Tasty 버전도 본다([받기 스크립트](#받기-스크립트)). 이 검사는 "이 판이 잠금된 플러그인을 받아들이는가"만 본다. 공개된 옛 Tasty가 새 플러그인을 읽는지는 보지 않는다. 그 안내는 플러그인 쪽 `min_tasty_version`이 키를 아는 판부터 한다.
 
 한계: 이 가드는 버전 값만 비교한다. protocol schema를 바꾸고 버전을 그대로 두면 지나간다. protocol 버전과 `CHANGELOG.md`는 tasty 릴리스 때 올리므로([릴리스 절차](release.md#1-버전--changelog)) 릴리스 사이의 develop에서는 버전이 그대로인 채 schema가 바뀌는 것이 정상 흐름이고, 그 변경은 가드가 보지 못한다. 실제로 v0.1.0의 `tasty_rev` 뒤에 편집 결과 회신(`PluginEvent::Hello`의 `capabilities`, `EditOutcome`)이 protocol 0.2.16 그대로 들어왔다. 추가 변형이라 옛 플러그인과 호환되지만 호환되지 않는 변경도 같은 길로 지나갈 수 있다. 그래서 protocol 변경은 [protocol CHANGELOG 정책](../../crates/tasty-plugin-protocol/CHANGELOG.md#정책)대로 `tasty_rev` 시점의 플러그인과 호환되게 만든다.
 

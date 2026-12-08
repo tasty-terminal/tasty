@@ -17,6 +17,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`com.tasty.pi`(pi 코딩 에이전트 통합 플러그인)를 공식 플러그인 id로 받는다.** 전에는 `tasty plugin install`과 Plugins 창의 추가가 `plugin id 'com.tasty.pi' uses the reserved com.tasty. prefix but is not an official Tasty plugin`으로 거절했고, 플러그인 폴더에 직접 넣은 것은 확인 필요 탭의 예약 id 항목으로만 보였다. 이 플러그인은 배포 패키지에 들어 있지 않다. 따로 받아 설치하며, 서명이 없는 산출물은 다른 플러그인처럼 미인증 설치 선택을 거친다. [플러그인 관리 — 예약 id](docs/features/plugin-system/index.md#예약-id-comtasty).
+
 ### Removed
 
 - **(BREAK) plugin 프로세스에 묻는 저장 전 설정 검사가 없어진다.** 매니페스트 `[contributes.settings_check]` 표는 읽지 않고(남아 있어도 오류 없이 무시한다), host 는 `<namespace>.settings_check` 를 보내지 않는다. 검사 한 번의 30초 기한, 멈춘 plugin 을 띄워 검사하던 동작, 사용자가 끈 plugin 을 검사하는 동안만 띄우던 동작도 함께 없어진다. 0.15.0과 0.15.1에는 이 검사를 부르는 화면이 없었으므로 설정 창의 동작은 바뀌지 않는다. plugin 설정 가운데 `toggle`·`select`·`number` 항목의 저장 전 판정은 host 가 `[[contributes.settings_pages.items]]` 선언(`number` 의 `min`·`max`, `select` 의 `options`)만으로 하고, 선언하지 않은 제한은 걸지 않는다. 저장 뒤 알림 `plugin.settings_changed` 와 읽기 메서드 `settings.get_plugin_setting` 은 그대로다. plugin 이 자기 namespace 에 같은 이름의 메서드를 두는 것은 막지 않는다. [plugin 개발 — 설정 페이지](docs/dev-guide/plugin-development.md#설정-페이지).

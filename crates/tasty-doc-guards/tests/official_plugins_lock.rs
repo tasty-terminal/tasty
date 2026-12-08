@@ -5,7 +5,8 @@
 //! 2. 계약 호환: 잠금 파일이 가리키는 릴리스가 빌드에 쓴 계약 값이 현재 tasty와 같다.
 //!    (a) host_api_version, (b) protocol 크레이트 버전, (c) manifest_version,
 //!    (d) Cargo.lock의 epaint 버전, (e) Cargo.lock epaint 출처로 고른 계약 행의 사본 트리 id(`epaint_fork`).
-//! 3. 집합: 호스트 `BUILTINS`의 id 집합과 `OFFICIAL_PLUGIN_IDS`가 잠금 파일 전체 id 집합과 같다.
+//! 3. 집합: 호스트 `BUILTINS`의 id 집합은 잠금 파일 전체 id 집합과 같고, `OFFICIAL_PLUGIN_IDS`는
+//!    잠금 파일의 id를 모두 포함한다(번들하지 않고 따로 설치하는 공식 id가 더 있을 수 있다).
 //! 4. 배포 집합: 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)는
 //!    `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true` 항목만 받고, 개발 번들
 //!    (`scripts/stage-dev-plugins.sh`의 기본 경로)은 `--all`로 모두 받는다. Bash 스크립트는 스텁 fetch를 둔
@@ -666,7 +667,11 @@ fn builtins_are_the_locked_plugins() {
     let official = read("crates/tasty-host-plugin/src/official.rs");
     let sets = id_sets_in_const(&official, "OFFICIAL_PLUGIN_IDS");
     assert_eq!(sets.len(), 1, "OFFICIAL_PLUGIN_IDS 정의가 하나가 아니다");
-    assert_eq!(sets[0], want, "OFFICIAL_PLUGIN_IDS가 잠금 파일 id와 다르다");
+    assert!(
+        sets[0].is_superset(&want),
+        "잠금 파일의 id가 OFFICIAL_PLUGIN_IDS에 없다: {:?}",
+        want.difference(&sets[0]).collect::<Vec<_>>()
+    );
 }
 
 /// 배포 패키지는 잠금 파일의 `bundle = true` 항목만 싣고 개발 번들은 모두 싣는다. 받을 집합은

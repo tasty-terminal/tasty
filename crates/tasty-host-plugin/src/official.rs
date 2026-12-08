@@ -1,6 +1,6 @@
 //! `com.tasty.` id 이름 공간은 Tasty 공식 플러그인 전용이다.
-//! 공식 id 목록은 번들 목록([`crate::builtin`]의 `BUILTINS`)과 따로 둔다. 번들에서 빠지고
-//! 내려받아 설치하는 공식 플러그인도 이 목록으로 판정한다.
+//! 공식 id 목록은 번들 목록([`crate::builtin`]의 `BUILTINS`)과 따로 두며 번들 목록보다 크다.
+//! 번들하지 않고 내려받아 설치하는 공식 플러그인(`com.tasty.pi`)도 이 목록으로 판정한다.
 //! 이 판정은 id만 본다. 내용이 공식인지는 서명·신뢰 판정([`crate::trust_verdict`])이 정한다.
 //! 규칙: `docs/principles/plugins.md`의 "인증과 설치 경고" 절.
 
@@ -19,6 +19,7 @@ pub const OFFICIAL_PLUGIN_IDS: &[&str] = &[
     "com.tasty.html",
     "com.tasty.image",
     "com.tasty.markdown",
+    "com.tasty.pi",
 ];
 
 /// 공식 목록에 없는 `com.tasty.*` id. 서명 상태와 관계없이 설치·등록하지 않는다.
