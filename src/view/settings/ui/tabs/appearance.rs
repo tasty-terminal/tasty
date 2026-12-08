@@ -2863,3 +2863,261 @@ mod plugin_select_tests {
         }
     }
 }
+
+/// 플러그인 number·toggle 항목의 저장 전 판정. 선언한 `min`·`max` 만 판정에 쓰고, 선언하지 않은 쪽에는
+/// 제한이 없다.
+#[cfg(test)]
+mod plugin_number_toggle_tests {
+    use super::*;
+    use crate::settings::PluginSettingValue;
+    use crate::view::settings::ui::select_probe as probe;
+    use tasty_plugin_manifest::SettingsCategory;
+
+    const PLUGIN: &str = "probe-plugin";
+    const KEY: &str = "amount";
+
+    fn page(item: SettingsItemDecl) -> SettingsPageContribute {
+        SettingsPageContribute {
+            id: "page".into(),
+            title_key: "probe.plugin_item.title".into(),
+            category: SettingsCategory::Plugin,
+            items: vec![item],
+        }
+    }
+
+    fn number_page(default: f64, min: Option<f64>, max: Option<f64>) -> SettingsPageContribute {
+        page(SettingsItemDecl::Number {
+            id: "amount".into(),
+            label_key: "probe.plugin_item.row".into(),
+            storage_key: KEY.into(),
+            default,
+            min,
+            max,
+            suffix_key: None,
+        })
+    }
+
+    fn stored(settings: &Settings) -> Option<PluginSettingValue> {
+        settings.plugin_setting(PLUGIN, KEY).cloned()
+    }
+
+    fn number(value: f64) -> Option<PluginSettingValue> {
+        Some(PluginSettingValue::Number(value))
+    }
+
+    fn with_stored(value: f64) -> Settings {
+        let mut settings = Settings::default();
+        settings.set_plugin_setting(PLUGIN, KEY, PluginSettingValue::Number(value));
+        settings
+    }
+
+    /// 입력 사건을 실어 페이지를 한 프레임 그린다.
+    fn run(
+        ctx: &egui::Context,
+        settings: &mut Settings,
+        page: &SettingsPageContribute,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let mut fonts = PreviewFonts::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(probe::SCREEN),
+            events,
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                draw_plugin_settings_page(ui, settings, &mut None, &mut fonts, PLUGIN, page);
+            });
+        })
+    }
+
+    fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// `pos` 를 누르는 프레임과 떼는 프레임을 그린다.
+    fn click(
+        ctx: &egui::Context,
+        settings: &mut Settings,
+        page: &SettingsPageContribute,
+        pos: egui::Pos2,
+    ) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(
+            ctx,
+            settings,
+            page,
+            vec![egui::Event::PointerMoved(pos), button(true)],
+        );
+        run(ctx, settings, page, vec![button(false)]);
+    }
+
+    /// `shown` 을 보이는 숫자 칸의 가운데.
+    fn field_showing(
+        ctx: &egui::Context,
+        settings: &mut Settings,
+        page: &SettingsPageContribute,
+        shown: &str,
+    ) -> egui::Pos2 {
+        run(ctx, settings, page, Vec::new());
+        let out = run(ctx, settings, page, Vec::new());
+        probe::text_rects(&out, shown)
+            .first()
+            .unwrap_or_else(|| panic!("no number field showing {shown:?}"))
+            .center()
+    }
+
+    /// `shown` 을 보이는 숫자 칸을 눌러 포커스를 주고 칸의 글자 전체를 `typed` 로 바꾼다. 확정은 하지 않는다.
+    fn type_over(
+        ctx: &egui::Context,
+        settings: &mut Settings,
+        page: &SettingsPageContribute,
+        shown: &str,
+        typed: &str,
+    ) {
+        let field = field_showing(ctx, settings, page, shown);
+        click(ctx, settings, page, field);
+        let select_all = key(egui::Key::A, egui::Modifiers::COMMAND);
+        run(ctx, settings, page, vec![select_all]);
+        run(ctx, settings, page, vec![egui::Event::Text(typed.into())]);
+        let out = run(ctx, settings, page, Vec::new());
+        assert!(
+            !probe::text_rects(&out, typed).is_empty(),
+            "the field does not show the typed {typed:?}"
+        );
+    }
+
+    /// 새 화면에서 `shown` 을 보이는 칸에 `typed` 를 넣고 Enter 로 확정한 뒤의 저장값.
+    fn commit(
+        settings: &mut Settings,
+        page: &SettingsPageContribute,
+        shown: &str,
+        typed: &str,
+    ) -> Option<PluginSettingValue> {
+        let ctx = egui::Context::default();
+        type_over(&ctx, settings, page, shown, typed);
+        run(
+            &ctx,
+            settings,
+            page,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        run(&ctx, settings, page, Vec::new());
+        stored(settings)
+    }
+
+    /// `min`·`max` 를 선언하지 않은 항목은 유한한 수면 어떤 값이든 친 그대로 저장한다.
+    #[test]
+    fn a_number_without_min_or_max_stores_any_typed_value() {
+        let page = number_page(25.0, None, None);
+        for (typed, want) in [
+            ("-1e12", -1e12),
+            ("0.001", 0.001),
+            ("99999999999", 99_999_999_999.0),
+        ] {
+            let mut settings = Settings::default();
+            assert_eq!(
+                commit(&mut settings, &page, "25", typed),
+                number(want),
+                "{typed}"
+            );
+        }
+    }
+
+    /// `min` 만 선언한 항목은 아래쪽만 끌어오고 위쪽에는 제한이 없다.
+    #[test]
+    fn a_number_with_only_min_is_not_capped_above() {
+        let page = number_page(5.0, Some(1.0), None);
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "5", "1e15"), number(1e15));
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "5", "0"), number(1.0));
+    }
+
+    /// `max` 만 선언한 항목은 위쪽만 끌어오고 아래쪽에는 제한이 없다.
+    #[test]
+    fn a_number_with_only_max_is_not_capped_below() {
+        let page = number_page(100.0, None, Some(500.0));
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "100", "-1e12"), number(-1e12));
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "100", "9999"), number(500.0));
+    }
+
+    /// 선언한 범위를 벗어난 입력은 확정할 때 가까운 가장자리로 온다.
+    #[test]
+    fn a_number_is_pulled_to_its_declared_range_on_commit() {
+        let page = number_page(100.0, Some(25.0), Some(500.0));
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "100", "9999"), number(500.0));
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "100", "1"), number(25.0));
+    }
+
+    /// 선언한 범위 밖에 저장돼 있는 값은 그리기와 포커스 오가기만으로 바뀌지 않는다. 고쳐 확정하면 범위로 온다.
+    #[test]
+    fn a_stored_number_outside_the_declared_range_is_left_alone_until_edited() {
+        let page = number_page(100.0, None, Some(500.0));
+        let mut settings = with_stored(9999.0);
+        let ctx = egui::Context::default();
+        let field = field_showing(&ctx, &mut settings, &page, "9999");
+        click(&ctx, &mut settings, &page, field);
+        let elsewhere = probe::SCREEN.max - egui::vec2(50.0, 50.0);
+        click(&ctx, &mut settings, &page, elsewhere);
+        run(&ctx, &mut settings, &page, Vec::new());
+        assert_eq!(stored(&settings), number(9999.0));
+
+        assert_eq!(commit(&mut settings, &page, "9999", "9998"), number(500.0));
+    }
+
+    /// 칸은 저장값 12.75 를 12.8 로 보인다. 보이는 글자와 같은 글자를 다시 넣으면 확정이 일어나지 않아 저장값이
+    /// 그대로다. 다른 글자를 넣으면 그 값으로 확정한다.
+    #[test]
+    fn retyping_the_shown_rounding_of_a_stored_number_commits_nothing() {
+        let page = number_page(1.0, None, None);
+        let mut settings = with_stored(12.75);
+        assert_eq!(commit(&mut settings, &page, "12.8", "12.8"), number(12.75));
+        assert_eq!(commit(&mut settings, &page, "12.8", "12.9"), number(12.9));
+    }
+
+    /// toggle 은 누를 때마다 뒤집힌 bool 을 저장한다. 그리기만으로는 값이 생기지 않는다.
+    #[test]
+    fn a_toggle_stores_the_flipped_bool() {
+        let page = page(SettingsItemDecl::Toggle {
+            id: "amount".into(),
+            label_key: "probe.plugin_item.row".into(),
+            storage_key: KEY.into(),
+            default: false,
+        });
+        let mut settings = Settings::default();
+        let ctx = egui::Context::default();
+        run(&ctx, &mut settings, &page, Vec::new());
+        run(&ctx, &mut settings, &page, Vec::new());
+        assert_eq!(stored(&settings), None);
+        // 이 페이지에서 포커스를 받는 위젯은 스위치 하나다.
+        let switch = ctx.viewport(|v| {
+            let widgets = &v.prev_pass.widgets;
+            widgets
+                .layer_ids()
+                .flat_map(|l| widgets.get_layer(l))
+                .find(|w| w.sense.is_focusable())
+                .map(|w| w.interact_rect.center())
+                .expect("the page draws a switch")
+        });
+        click(&ctx, &mut settings, &page, switch);
+        assert_eq!(stored(&settings), Some(PluginSettingValue::Bool(true)));
+        click(&ctx, &mut settings, &page, switch);
+        assert_eq!(stored(&settings), Some(PluginSettingValue::Bool(false)));
+    }
+}

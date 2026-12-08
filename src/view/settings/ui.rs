@@ -1851,6 +1851,9 @@ fn draw_misc_content(ui: &mut egui::Ui, draft: &mut Settings, ui_state: &mut Set
 #[cfg(test)]
 mod file_chooser_popup_tests;
 
+#[cfg(test)]
+mod plugin_number_save_tests;
+
 #[cfg(all(test, debug_assertions))]
 mod tab_key_tests {
     use super::*;
