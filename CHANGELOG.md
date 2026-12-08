@@ -17,6 +17,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- **(BREAK) plugin 프로세스에 묻는 저장 전 설정 검사가 없어진다.** 매니페스트 `[contributes.settings_check]` 표는 읽지 않고(남아 있어도 오류 없이 무시한다), host 는 `<namespace>.settings_check` 를 보내지 않는다. 검사 한 번의 30초 기한, 멈춘 plugin 을 띄워 검사하던 동작, 사용자가 끈 plugin 을 검사하는 동안만 띄우던 동작도 함께 없어진다. 0.15.0과 0.15.1에는 이 검사를 부르는 화면이 없었으므로 설정 창의 동작은 바뀌지 않는다. plugin 설정 가운데 `toggle`·`select`·`number` 항목의 저장 전 판정은 host 가 `[[contributes.settings_pages.items]]` 선언(`number` 의 `min`·`max`, `select` 의 `options`)만으로 하고, 선언하지 않은 제한은 걸지 않는다. 저장 뒤 알림 `plugin.settings_changed` 와 읽기 메서드 `settings.get_plugin_setting` 은 그대로다. plugin 이 자기 namespace 에 같은 이름의 메서드를 두는 것은 막지 않는다. [plugin 개발 — 설정 페이지](docs/dev-guide/plugin-development.md#설정-페이지).
+
 ### Fixed
 
 - 같은 임시 폴더를 쓰는 다른 PID 네임스페이스의 Tasty(예: 호스트의 임시 폴더를 그대로 물린 컨테이너 안팎)가 서로의 플러그인 보조 채널 소켓 파일을 지우지 않는다. 전에는 한쪽이 시작하면서 다른 쪽의 살아 있는 소켓을 지워, 그 뒤에 뜨는 플러그인이 공유 버퍼 전달을 쓰지 못했다.
@@ -84,7 +88,7 @@
 
 - 플러그인은 `popup.show`로 워크스페이스·페인·탭을 지정해 팝업을 열 수 있다. 같은 선언을 다시 열면 처음 연 위치의 인스턴스를 반환한다.
 
-- **plugin 이 자기 설정의 저장 전 검사를 선언할 수 있고, 저장된 자기 설정이 바뀌면 알림을 받는다.** 매니페스트 `[contributes.settings_check] namespace = "<자기 namespace>"`를 선언하면 host 가 `<namespace>.settings_check`로 검사할 값을 보내고 `ok`·`reason`으로 판정을 받는다. 한 번의 검사는 30초 안에 끝나고, 실행 중이 아니던 plugin 은 띄워서 검사하며 사용자가 끈 plugin 은 검사하는 동안만 띄운다. 이 판에는 검사를 부르는 화면이 아직 없다. 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>`가 바뀌면 그 plugin 에만 `plugin.settings_changed`(바뀐 키와 지운 키)가 한 번 간다. [plugin 개발 — 저장 전 설정 검사](docs/dev-guide/plugin-development.md#저장-전-설정-검사).
+- **plugin 이 자기 설정의 저장 전 검사를 선언할 수 있고, 저장된 자기 설정이 바뀌면 알림을 받는다.** 매니페스트 `[contributes.settings_check] namespace = "<자기 namespace>"`를 선언하면 host 가 `<namespace>.settings_check`로 검사할 값을 보내고 `ok`·`reason`으로 판정을 받는다. 한 번의 검사는 30초 안에 끝나고, 실행 중이 아니던 plugin 은 띄워서 검사하며 사용자가 끈 plugin 은 검사하는 동안만 띄운다. 이 판에는 검사를 부르는 화면이 아직 없다. 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>`가 바뀌면 그 plugin 에만 `plugin.settings_changed`(바뀐 키와 지운 키)가 한 번 간다. [plugin 개발 — 자기 설정 변경 이벤트](docs/dev-guide/plugin-development.md#자기-설정-변경-이벤트).
 - **작업과 DAG에 그것을 만든 surface가 남는다.** `agent.task_create`·`agent.task_graph_submit`은 요청의 `caller_surface_id`를 작업의 `created_by_surface`에 남기고, `tasty agent task-create`·`task-graph-submit`은 `TASTY_SURFACE_ID`를 그 값으로 싣는다. `agent.dag_list`·`agent.dag_get`의 DAG 요약에는 소속 작업을 만든 surface 목록 `created_by_surfaces`가 실리고, `agent.dag_list`에 `created_by_surface`를 주면 그 surface가 만든 DAG만 나온다. 이 값은 호출자가 밝힌 부가 정보이며 인증된 신원이 아니다. 이 변경 전에 만든 작업에는 값이 없다.
 - **`webview.set_url`에 선택 인자 `explicit_reload`가 생겼다.** 명시적 새로고침이 지금 실린 본문을 그대로 다시 보내며 이 인자를 `true`로 붙이면, 호스트는 WebView를 새로 만들어 그 본문을 다시 싣는다. web content process가 살아 있는 채 그리기만 멈춘 페이지를 탭을 닫았다 열지 않고 되살리는 수단이다. 본문이 다르거나 인자가 없으면 전과 같이 같은 WebView에 싣는다. 새로 만든 WebView에서는 스크롤 위치가 처음으로 돌아간다. 주소 요청, 원문 entry 주소를 싣는 attach html viewer mirror 문서, HTTP 세션 문서는 대상이 아니다. 지원 여부는 capability `ipc.webview-explicit-reload`로 확인한다.
 - **`tasty terminal tree [--surface <base>] [--full-tree] [--format table|json]`(IPC `terminal.tree`)로 기준 surface에서 본 child 트리를 여러 단계로 본다.** 기본은 기준에서 root까지의 조상과 기준의 모든 깊이 자손이고, `--full-tree`는 root 아래 전체다(root가 원격 출처 노드면 형제는 펼치지 않는다). 다른 창에 열린 부모도 따라가며, 어느 창에도 열려 있지 않은 부모의 자식은 root로 둔다. surface가 아닌 부모(`codex:<thread>`)는 external 노드 하나, 원격 출처 부모(`attach:o<n>`)는 remote 노드이고 그 너머는 내지 않는다. 기본 출력은 `terminal children`과 같은 열의 부모 ID 표이고(External 노드는 `external:<키>`로 적는다), `--format json`은 `{base, full_tree, nodes, diagnostics}`를 낸다. 순환·닫힌 부모·출처 번호 없는 `attach:` 키·registry 두 표가 어긋난 링크처럼 그리지 않은 간선은 `diagnostics`에 있다. 판정 필드(`state`·`evidence`·`confidence`)는 요청을 받은 창에 열린 자식만 싣는다(연결이 끊긴 원격 자식은 창과 관계없이 `unknown`·`remote_disconnected`·`unobserved`). 모든 등록 자식에 대해 원격 여부를 조회하고, 원격 연결 필드(`remote`·`liveness`)는 원격 자식에만 있다. `--parent-external <key>`로 External 키를 기준으로 줄 수 있다(창이 여럿이면 `--workspace`를 함께 주고, 요청을 받은 창에 없는 workspace면 거절한다). Agent는 `surface.read` 권한이 필요하다.
