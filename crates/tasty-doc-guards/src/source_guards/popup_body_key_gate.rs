@@ -482,7 +482,8 @@ const ROOTS: [(&str, Floor); 4] = [
 ];
 
 /// 폴더 뿌리 대신 하나씩 읽는 파일. 그 폴더의 다른 파일은 이 가드의 범위가 아니다.
-const FILES: [&str; 4] = [
+const FILES: [&str; 5] = [
+    "crates/tasty-tutorial/src/topics.rs",
     "src/plugin_bridge/popup_render.rs",
     "src/plugin_bridge/popup_render/plugin_keys.rs",
     "src/view/file_chooser.rs",

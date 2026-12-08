@@ -68,7 +68,9 @@ pub struct MainViewState {
     pub(crate) modifier_hint: crate::adapters::ui::modifier_hint_overlay::ModifierHintRuntime,
     /// 튜토리얼의 진행 상태와 시작 요청. 사용자 입력과 렌더 경로에서 사용한다.
     #[cfg(feature = "gui")]
-    pub(crate) tutorial: crate::adapters::ui::tutorial::TutorialRuntime,
+    pub(crate) tutorial: tasty_tutorial::TutorialRuntime,
+    #[cfg(feature = "gui")]
+    pub(crate) tutorial_history: crate::adapters::ui::tutorial::History,
     /// All transient dialog/popup state.
     #[cfg(feature = "gui")]
     pub(crate) dialogs: DialogState,

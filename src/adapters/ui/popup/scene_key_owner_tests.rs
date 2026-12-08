@@ -1893,7 +1893,7 @@ fn the_tutorial_catalog_is_loaded_by_the_open_hook_before_escape() {
         state.tutorial.progress[0].dirty,
         "그 주제 진행이 저장 대기다"
     );
-    assert!(state.tutorial.pending_progress_is_empty());
+    assert!(state.tutorial_history.pending_progress_is_empty());
     let mut engine = session.borrow_mut();
     let read = engine.read();
     let ctx = Context::default();
@@ -1953,6 +1953,7 @@ fn a_down_then_escape_move_the_tutorial_selection_before_closing() {
         crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(
             ui,
             &mut state.tutorial,
+            &mut state.tutorial_history,
             cx,
         )
     });

@@ -742,39 +742,9 @@ impl JournalApplication {
     }
 }
 
-#[cfg(feature = "gui")]
-#[derive(Clone)]
-pub(crate) enum TutorialCreated {
-    Tab { pane: u32, tab: u32 },
-    Pane { target: u32, pane: u32 },
-    Surface { surface: u32 },
-}
-#[cfg(feature = "gui")]
-impl TutorialCreated {
-    #[cfg(feature = "gui")]
-    pub fn observe(&self, state: &mut crate::state::MainViewState, core: &crate::core::CoreState) {
-        match *self {
-            Self::Tab { pane, tab } => state.observe_tutorial_tab_created(core, pane, tab),
-            Self::Pane { target, pane } => {
-                if let Some(workspace) = core
-                    .find_workspace_index_for_pane(pane)
-                    .and_then(|index| core.workspace_at(index))
-                {
-                    state.observe_tutorial_pane_split(workspace.id, target, pane);
-                }
-            }
-            Self::Surface { surface } => {
-                if let Some((index, pane)) = core.find_workspace_index_for_surface(surface) {
-                    state.observe_tutorial_surface_split(core, index, pane, surface);
-                }
-            }
-        }
-    }
-}
-
 pub(super) struct Completed {
     #[cfg(feature = "gui")]
-    pub tutorial: Option<TutorialCreated>,
+    pub created_structure: Option<super::CreatedStructure>,
     pub engine: EngineId,
     pub surface: u32,
     pub destination: CreationDestination,
@@ -788,21 +758,21 @@ impl Completed {
     pub fn from_request(request: &Request) -> Self {
         Self {
             #[cfg(feature = "gui")]
-            tutorial: match (&request.shape, &request.plan.destination) {
+            created_structure: match (&request.shape, &request.plan.destination) {
                 (Shape::Tab, CreationDestination::Tab { pane, tab, .. }) => {
-                    Some(TutorialCreated::Tab {
+                    Some(super::CreatedStructure::Tab {
                         pane: *pane,
                         tab: *tab,
                     })
                 }
                 (Shape::Pane, CreationDestination::Pane { target, pane, .. }) => {
-                    Some(TutorialCreated::Pane {
+                    Some(super::CreatedStructure::Pane {
                         target: *target,
                         pane: *pane,
                     })
                 }
                 (Shape::Surface, CreationDestination::Split { .. }) => {
-                    Some(TutorialCreated::Surface {
+                    Some(super::CreatedStructure::Surface {
                         surface: request.plan.surface.id,
                     })
                 }

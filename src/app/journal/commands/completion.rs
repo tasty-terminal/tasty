@@ -441,7 +441,7 @@ impl JournalApplication {
             } = &mut pending.reply
                 && origin.is_user()
             {
-                view.tutorial = created.tutorial.clone();
+                view.created_structure = created.created_structure.clone();
                 #[cfg(feature = "gui")]
                 if view.tutorial_preparation.is_some() {
                     view.tutorial_surface = sessions

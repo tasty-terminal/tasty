@@ -952,6 +952,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 draw_fn: |ui, state, _, cx| crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(
                     ui,
                     &mut state.tutorial,
+                    &mut state.tutorial_history,
                     cx,
                 ),
                 #[cfg(debug_assertions)]

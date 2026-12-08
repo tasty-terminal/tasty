@@ -1,158 +1,16 @@
-//! 갤러리 튜토리얼 표본이 본체 basics 주제와 같은 단계 수·순서를 보이는지 본체 소스를 읽어 대조한다.
+//! Shared topic content and the gallery tutorial specimens.
 
 use super::{BASICS_STEPS, COMPOSITE_NOTE, COMPOSITE_WHEN};
 
-fn app_source(rel: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(rel);
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{} 을 읽지 못했다: {e}", path.display()))
-}
-
-const APP_CATALOG: &str = "src/adapters/ui/tutorial/catalog.rs";
-
-/// `src[start..]`의 원소를 최상위 쉼표로 나눠 `(첫 글자 바이트, 주석을 뺀 원소 글)`로 돌려준다. 여는 괄호
-/// 없이 시작해 짝 없는 닫는 `]`에서 멈춘다. 문자열 리터럴 안의 괄호·쉼표는 세지 않고, 줄 주석과
-/// (중첩 포함) 블록 주석은 원소 글과 위치에서 뺀다. 위치는 주석 밖 첫 글자가 원문에 놓인 바이트다.
-fn top_level_elements(src: &str, start: usize) -> Vec<(usize, String)> {
-    let b = src.as_bytes();
-    let (mut i, mut depth) = (start, 0usize);
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut first: Option<usize> = None;
-    let flush = |cur: &mut String, first: &mut Option<usize>, out: &mut Vec<(usize, String)>| {
-        if let Some(at) = first.take() {
-            out.push((at, cur.trim().to_owned()));
-        }
-        cur.clear();
-    };
-    while i < b.len() {
-        let c = b[i];
-        if c == b'/' && b.get(i + 1) == Some(&b'/') {
-            while i < b.len() && b[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if c == b'/' && b.get(i + 1) == Some(&b'*') {
-            let mut nest = 1;
-            i += 2;
-            while i < b.len() && nest > 0 {
-                if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
-                    nest += 1;
-                    i += 2;
-                } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
-                    nest -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            cur.push(' ');
-            continue;
-        }
-        if c == b']' && depth == 0 {
-            flush(&mut cur, &mut first, &mut out);
-            return out;
-        }
-        if c == b',' && depth == 0 {
-            flush(&mut cur, &mut first, &mut out);
-            i += 1;
-            continue;
-        }
-        let from = i;
-        if c == b'"' {
-            i += 1;
-            while i < b.len() && b[i] != b'"' {
-                i += if b[i] == b'\\' { 2 } else { 1 };
-            }
-            i += 1;
-        } else {
-            match c {
-                b'(' | b'[' | b'{' => depth += 1,
-                b')' | b']' | b'}' => depth -= 1,
-                _ => {}
-            }
-            i += 1;
-        }
-        while i < b.len() && !src.is_char_boundary(i) {
-            i += 1;
-        }
-        let i_end = i.min(b.len());
-        if first.is_none() && !c.is_ascii_whitespace() {
-            first = Some(from);
-        }
-        cur.push_str(&src[from..i_end]);
-    }
-    panic!("{APP_CATALOG}: basics steps 목록이 닫히지 않았다");
-}
-
-/// 본체 catalog의 basics 주제에서 `step!("<id>", <Target>, …)` 원소를 순서대로 꺼낸다. 이 꼴이 아닌
-/// 원소(구조체 리터럴, 다른 괄호의 매크로 등)가 하나라도 있으면 원소와 위치를 담아 실패한다.
-fn app_basics_steps() -> Vec<(String, String)> {
-    parse_basics_steps(&app_source(APP_CATALOG))
-}
-
-/// `src`(본체 catalog 꼴의 소스)에서 basics 단계를 꺼낸다. 규칙은 `app_basics_steps`와 같다.
-fn parse_basics_steps(src: &str) -> Vec<(String, String)> {
-    let topic = src
-        .find("id: \"basics\"")
-        .expect("본체 catalog에 basics 주제가 있다");
-    let open =
-        src[topic..].find("steps: &[").expect("basics steps 시작") + topic + "steps: &[".len();
-    let mut steps = Vec::new();
-    for (at, element) in top_level_elements(src, open) {
-        let line = src[..at].matches('\n').count() + 1;
-        let args = element
-            .strip_prefix("step!(")
-            .and_then(|e| e.strip_suffix(')'))
-            .unwrap_or_else(|| {
-                panic!("{APP_CATALOG}:{line}: basics 단계가 step!(…) 꼴이 아니다: {element}")
-            });
-        let mut parts = args.splitn(3, ',');
-        let id = parts.next().unwrap_or("").trim();
-        let target = parts.next().unwrap_or("").trim();
-        let id = id
-            .strip_prefix('"')
-            .and_then(|i| i.strip_suffix('"'))
-            .unwrap_or_else(|| {
-                panic!("{APP_CATALOG}:{line}: 단계 id가 문자열 리터럴이 아니다: {element}")
-            });
-        assert!(
-            !target.is_empty()
-                && target
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_'),
-            "{APP_CATALOG}:{line}: 단계 대상이 MarkerTarget 이름이 아니다: {element}"
-        );
-        steps.push((id.to_owned(), target.to_owned()));
-    }
-    steps
-}
-
 #[test]
-fn basics_steps_follow_the_app_topic() {
-    let app = app_basics_steps();
-    let ids: Vec<&str> = app.iter().map(|(id, _)| id.as_str()).collect();
-    let gallery: Vec<&str> = BASICS_STEPS.iter().map(|s| s.id).collect();
-    assert_eq!(
-        gallery, ids,
-        "갤러리 BASICS_STEPS가 본체 basics 순서와 다르다"
-    );
-
-    // 마지막 단계만 Summary 대상이고, 본체는 Summary에 마커 사각형을 두지 않는다.
-    let summaries: Vec<usize> = app
+fn only_the_last_basics_step_has_no_marker() {
+    let summaries: Vec<_> = BASICS_STEPS
         .iter()
         .enumerate()
-        .filter(|(_, (_, target))| target == "Summary")
+        .filter(|(_, step)| step.target == tasty_tutorial::MarkerTarget::Summary)
         .map(|(i, _)| i)
         .collect();
-    assert_eq!(summaries, vec![app.len() - 1]);
-    assert!(
-        app_source("src/adapters/ui/tutorial/mod.rs").contains("MarkerTarget::Summary => None"),
-        "본체 summary 단계가 마커를 그리면 COMPOSITE_NOTE의 summary 서술을 고친다"
-    );
+    assert_eq!(summaries, [BASICS_STEPS.len() - 1]);
 }
 
 #[test]
@@ -161,7 +19,7 @@ fn basics_step_keys_exist_in_app_lang() {
     let value: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut flat = std::collections::HashMap::new();
     tasty_i18n::flatten_catalog_toml("", &value, &mut flat);
-    for step in &BASICS_STEPS {
+    for step in BASICS_STEPS {
         for key in [step.title_key, step.body_key] {
             assert!(flat.contains_key(key), "{key}");
         }
@@ -368,43 +226,6 @@ fn composite_fades_reach_the_content_clip_edge() {
             l.clip
         );
     }
-}
-
-/// 진단 메시지의 `catalog.rs:<줄>:`을 꺼내 줄 번호를 돌려준다.
-fn rejected_line(src: &str) -> usize {
-    let err = std::panic::catch_unwind(|| parse_basics_steps(src)).expect_err("거부해야 한다");
-    let msg = err.downcast_ref::<String>().cloned().unwrap_or_default();
-    let rest = msg
-        .strip_prefix(&format!("{APP_CATALOG}:"))
-        .unwrap_or_else(|| panic!("진단에 파일·줄이 없다: {msg}"));
-    rest.split(':').next().unwrap().parse().unwrap()
-}
-
-const FIXTURE_HEAD: &str = "    Topic {\n        id: \"basics\",\n        steps: &[\n            step!(\"workspace\", ContentArea, Read, None),\n";
-
-#[test]
-fn block_comments_before_a_step_are_skipped() {
-    let src = format!(
-        "{FIXTURE_HEAD}            /* summary는 말풍선만, ( [ , 를 담아도 */\n            step!(\"summary\", Summary, Read, None),\n        ],\n"
-    );
-    let ids: Vec<String> = parse_basics_steps(&src)
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
-    assert_eq!(ids, ["workspace", "summary"]);
-}
-
-#[test]
-fn a_rejected_step_under_a_block_comment_reports_its_own_line() {
-    // 5행: 블록 주석, 6행: 거부할 원소.
-    let src = format!(
-        "{FIXTURE_HEAD}            /* 여러 줄\n            블록 주석 */ step![\"extra\", Summary, Read, None],\n        ],\n"
-    );
-    assert_eq!(rejected_line(&src), 6);
-    let src = format!(
-        "{FIXTURE_HEAD}            /* 한 줄 블록 주석 */\n            step![\"extra\", Summary, Read, None],\n        ],\n"
-    );
-    assert_eq!(rejected_line(&src), 6);
 }
 
 #[test]

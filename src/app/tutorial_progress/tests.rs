@@ -1,6 +1,7 @@
 use super::*;
-use crate::adapters::ui::tutorial::TutorialRuntime;
+use crate::adapters::ui::tutorial::History;
 use std::time::{Duration, Instant};
+use tasty_tutorial::TutorialRuntime;
 
 fn writer() -> (
     tempfile::TempDir,
@@ -19,7 +20,7 @@ fn writer() -> (
     (dir, parts, shared.queue)
 }
 
-fn poll_until_settled(runtime: &mut TutorialRuntime) {
+fn poll_until_settled(history: &mut History, runtime: &mut TutorialRuntime) {
     let deadline = Instant::now() + Duration::from_secs(10);
     // 원래 순서는 읽기 → 기한 검사 → 거두기 → 쉼이다. 거두기는 검사를 통과한 뒤에만 돌리고,
     // 기한 뒤 관측 읽기에서는 끝난 결과만 거둔 뒤 한 번 더 읽는다.
@@ -27,12 +28,12 @@ fn poll_until_settled(runtime: &mut TutorialRuntime) {
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, Duration::ZERO, |last| {
             if last || std::mem::replace(&mut started, true) {
-                runtime.poll_progress();
+                history.poll_progress(runtime);
                 if !last {
                     std::thread::sleep(Duration::from_millis(1));
                 }
             }
-            runtime.pending_progress_is_empty()
+            history.pending_progress_is_empty()
         }),
         "tutorial receipts never completed"
     );
@@ -43,8 +44,9 @@ fn poll_until_settled(runtime: &mut TutorialRuntime) {
 fn without_a_state_database_saves_are_refused_and_marked() {
     let progress = TutorialProgress::default();
     let mut runtime = TutorialRuntime::default();
-    runtime.persistence = progress.client();
-    runtime.save_progress(0);
+    let mut runtime_history = History::default();
+    runtime_history.client = progress.client();
+    runtime_history.save_progress(&mut runtime, 0);
     assert!(runtime.save_error);
     assert!(runtime.progress[0].dirty);
 }
@@ -55,24 +57,26 @@ fn a_view_save_goes_through_the_writer_and_another_view_loads_it() {
     let (_dir, _parts, queue) = writer();
     let closed = Arc::new(AtomicBool::new(false));
     let mut first = TutorialRuntime::default();
-    first.persistence = TutorialProgress::client_on(Some(queue.clone()), closed.clone());
+    let mut first_history = History::default();
+    first_history.client = TutorialProgress::client_on(Some(queue.clone()), closed.clone());
     first.progress[0].completed = true;
-    first.save_progress(0);
-    poll_until_settled(&mut first);
+    first_history.save_progress(&mut first, 0);
+    poll_until_settled(&mut first_history, &mut first);
     assert!(!first.progress[0].dirty);
     assert!(!first.save_error);
     assert_eq!(first.progress[0].row_version, 1);
 
     let mut second = TutorialRuntime::default();
-    second.persistence = TutorialProgress::client_on(Some(queue), closed.clone());
-    second.load_progress();
-    poll_until_settled(&mut second);
+    let mut second_history = History::default();
+    second_history.client = TutorialProgress::client_on(Some(queue), closed.clone());
+    second_history.load_progress(&mut second);
+    poll_until_settled(&mut second_history, &mut second);
     assert!(second.progress[0].completed);
     assert_eq!(second.progress[0].row_version, 1);
 
     // 종료가 시작되면 새 튜토리얼 요청만 거절한다.
     closed.store(true, Ordering::Release);
-    second.save_progress(0);
+    second_history.save_progress(&mut second, 0);
     assert!(second.save_error);
 }
 

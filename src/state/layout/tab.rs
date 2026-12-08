@@ -183,15 +183,26 @@ impl RequestContext {
         }
         #[cfg(feature = "gui")]
         self.attach_pending.deselect();
-        #[cfg(feature = "gui")]
-        let before = self.tutorial_tab_snapshot(engine);
-        let result = if let Some(pane) = pane {
-            self.navigation.goto_tab(&engine.workspaces(), pane, index)
-        } else {
-            TabSwitch::NoPane
+        let Some(pane) = pane else {
+            return TabSwitch::NoPane;
         };
+        self.select_committed_tab(engine, pane, index)
+    }
+
+    #[cfg(any(feature = "gui", debug_assertions))]
+    pub(crate) fn select_committed_tab(
+        &mut self,
+        engine: &CoreState,
+        pane: &crate::model::Pane,
+        index: usize,
+    ) -> TabSwitch {
         #[cfg(feature = "gui")]
-        self.observe_tutorial_tab_switch(engine, before);
+        let before = self.selected_tab_location(engine);
+        let result = self.navigation.goto_tab(&engine.workspaces(), pane, index);
+        #[cfg(feature = "gui")]
+        if result == TabSwitch::Switched {
+            self.tab_selection_changed(engine, before);
+        }
         result
     }
 
@@ -305,56 +316,5 @@ impl RequestContext {
             crate::state::RenameTarget::TabName { tab_id: tab.id },
             current_name,
         ))
-    }
-}
-
-#[cfg(feature = "gui")]
-impl RequestContext {
-    pub(crate) fn observe_tutorial_tab_created(&mut self, engine: &CoreState, pane: u32, tab: u32) {
-        if self.tutorial.active.is_none() {
-            return;
-        }
-        if let Some(ws) = engine
-            .workspaces()
-            .into_iter()
-            .find(|w| w.pane_layout().find_pane(pane).is_some())
-        {
-            self.tutorial
-                .observe(crate::adapters::ui::tutorial::PracticeEvent::NewTab {
-                    workspace: ws.id,
-                    pane,
-                    tab,
-                });
-        }
-    }
-    pub(crate) fn tutorial_tab_snapshot(&self, engine: &CoreState) -> Option<(u32, u32, u32)> {
-        let ws = engine.workspace_at(self.active_workspace_index(engine))?;
-        let pane = ws
-            .pane_layout()
-            .find_pane(self.navigation.pane_id(ws).unwrap_or(0))?;
-        Some((
-            ws.id,
-            pane.id,
-            pane.tabs.get(self.navigation.tab_index(pane))?.id,
-        ))
-    }
-    pub(crate) fn observe_tutorial_tab_switch(
-        &mut self,
-        engine: &CoreState,
-        before: Option<(u32, u32, u32)>,
-    ) {
-        if let (Some((workspace, pane, from)), Some((ws, p, to))) =
-            (before, self.tutorial_tab_snapshot(engine))
-            && workspace == ws
-            && pane == p
-        {
-            self.tutorial
-                .observe(crate::adapters::ui::tutorial::PracticeEvent::SwitchTab {
-                    workspace,
-                    pane,
-                    from,
-                    to,
-                });
-        }
     }
 }

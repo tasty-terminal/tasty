@@ -213,7 +213,7 @@ impl crate::app::App {
                         context.engine.find_workspace_index_for_surface(*surface)?;
                     let workspace = context.engine.workspace_at(index)?.id;
                     let tab = context.engine.find_tab_for_surface(*surface)?;
-                    Some(crate::adapters::ui::tutorial::PracticeContext {
+                    Some(tasty_tutorial::PracticeContext {
                         workspace,
                         pane,
                         tab,
@@ -232,14 +232,14 @@ impl crate::app::App {
             && result.origin.is_user()
             && !result.response.idempotent_replay
             && let Some(continuation) = result.view.as_ref()
-            && let Some(tutorial) = continuation.tutorial.as_ref()
+            && let Some(created) = continuation.created_structure.as_ref()
             && let Some(context) = self.engines_mut().resolve(result.engine)
             && context
                 .view
                 .as_ref()
                 .is_some_and(|view| view.state.matches_identity(&continuation.view))
         {
-            tutorial.observe(context.state, context.engine.core);
+            context.state.observe_creation(context.engine.core, created);
         }
     }
 
@@ -490,7 +490,7 @@ mod preset_failure_tests {
             close_empty_engine: false,
             preset_apply: true,
             after_create: None,
-            tutorial: None,
+            created_structure: None,
             tutorial_preparation: None,
             tutorial_surface: None,
         }

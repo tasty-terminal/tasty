@@ -47,13 +47,9 @@ pub fn apply_tab_bar_actions(
         }
         match action {
             TabBarAction::SwitchTab { pane_id, tab_index } => {
-                let before = state.tutorial_tab_snapshot(engine);
                 if let Some(pane) = engine.find_pane_by_id(pane_id) {
-                    state
-                        .navigation
-                        .goto_tab(&engine.workspaces(), pane, tab_index);
+                    state.select_committed_tab(engine, pane, tab_index);
                 }
-                state.observe_tutorial_tab_switch(engine, before);
             }
             TabBarAction::CloseTab { pane_id, tab_index } => {
                 state.close_tab(engine, pane_id, tab_index);

@@ -2,7 +2,7 @@
 
 - **Status**: Implemented — 화면 구조, 분할 실습, 명령 발견 3개 주제.
 - **주체**: 로컬 사용자, GUI 전용.
-- **코드**: `src/adapters/ui/tutorial/`.
+- **코드**: GUI 전용 `tasty-tutorial` 라이브러리와 본체의 `src/adapters/ui/tutorial/` 연결 모듈.
 - **화면**: 주제 목록 팝업 + 마커 + 안내 말풍선. 갤러리: Overlays › Tutorial.
 
 ## 사용자 흐름
@@ -43,13 +43,9 @@
 
 ## 구현 경계
 
-- `catalog.rs`: 안정적인 ID·번역 키·단계 요구사항.
-- `runtime.rs`: 전이, 완료/중단, 실습 성공 판정.
-- `progress.rs`: View의 저장 요청·세대·결과 receipt. `src/app/tutorial_progress.rs`: View 요청을 state.db writer(`src/db/writer.rs`)에 넣는 입구와 종료 때의 접수 게이트. writer가 View별 버전 체인과 저장 실행을 맡는다. `src/store/tutorial_progress.rs`: writer의 transaction 안에서 실행하는 SQL.
-- `mod.rs`: 현재 대상 확인과 렌더 진행 관리.
-- `callout.rs`, `marker.rs`, `topic_popup.rs`: 표시.
-- `src/intent/popup.rs`: 공용 목록 진입과 팔레트 관찰.
-- `src/view/main.rs`, `src/state.rs`: raw Escape 및 키/오버레이 판정.
+튜토리얼 주제와 단계는 `crates/tasty-tutorial/src/catalog.rs`에 정의한다. 갤러리도 화면 구조 주제의 단계를 이 목록에서 읽는다. 같은 crate의 `runtime.rs`는 실제 조작 결과를 받아 실습 성공을 판정하고, `overlay.rs`와 `topics.rs`는 마커·말풍선과 주제 목록을 그린다.
+
+본체의 `src/adapters/ui/tutorial/`은 현재 레이아웃·포커스·단축키와 사용자 조작 결과를 전달하고 팝업·연습 공간 요청을 처리한다. 이 모듈의 `progress.rs`는 View의 비동기 저장 요청과 응답을 관리한다. `src/app/tutorial_progress.rs`가 요청을 공용 state.db writer에 넣고 `src/store/tutorial_progress.rs`가 같은 트랜잭션에서 SQL을 실행한다.
 
 에이전트용 release IPC/CLI 시작·진행·포커스 API는 없다. 사용자 조작 재현은 기존 debug 경로만 사용한다.
 

@@ -42,6 +42,14 @@ struct CategoryReservation {
     name: String,
 }
 
+#[cfg(feature = "gui")]
+#[derive(Clone)]
+pub(crate) enum CreatedStructure {
+    Tab { pane: u32, tab: u32 },
+    Pane { target: u32, pane: u32 },
+    Surface { surface: u32 },
+}
+
 /// Live View continuation, never serialized with a structural command or replayed response.
 #[derive(Clone)]
 pub(crate) struct IntentViewContinuation {
@@ -59,7 +67,7 @@ pub(crate) struct IntentViewContinuation {
     #[cfg(feature = "gui")]
     pub(crate) after_create: Option<crate::intent::CreateFollowup>,
     #[cfg(feature = "gui")]
-    pub(crate) tutorial: Option<create::TutorialCreated>,
+    pub(crate) created_structure: Option<CreatedStructure>,
     #[cfg(feature = "gui")]
     pub(crate) tutorial_preparation: Option<std::sync::Weak<()>>,
     #[cfg(feature = "gui")]

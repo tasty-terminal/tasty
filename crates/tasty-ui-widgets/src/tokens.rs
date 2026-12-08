@@ -77,7 +77,7 @@ pub const CLIPBOARD_CENTER_ICON_SIZE: f32 = 28.0;
 
 /// 튜토리얼 스텝 행의 인덱스 캡 ↔ 본문 가로 간격. 디자인 전사값 10 으로 그리드
 /// 밖이고, 같은 프레임의 `inner_margin` 이 쓰는 10(= `spacing_xs * 2.5`)과 짝이다.
-/// 본체 `adapters/ui/tutorial/topic_popup.rs` 와 갤러리 specimen 이 같이 읽는다.
+/// `tasty-tutorial`의 주제 목록 와 갤러리 specimen 이 같이 읽는다.
 pub const TUTORIAL_STEP_GAP_X: f32 = 10.0;
 
 // 대응하는 디자인 반경 토큰이 없는 값이다. 가까운 토큰으로 바꾸면 화면이 달라지므로 그대로 유지한다.

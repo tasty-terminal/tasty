@@ -421,7 +421,7 @@ pub(super) fn palette_rows(
 pub fn on_open_command_palette_popup(state: &mut MainViewState) {
     state
         .tutorial
-        .observe(crate::adapters::ui::tutorial::PracticeEvent::OpenPalette);
+        .observe(tasty_tutorial::PracticeEvent::OpenPalette);
 }
 
 /// 앱 상태를 화면 입력으로 바꾸고 반환된 동작을 처리한다.

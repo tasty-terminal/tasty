@@ -24,7 +24,7 @@ impl Client {
             .map_err(|error| format!("tutorial write admission: {error}"))
     }
     pub(crate) fn load(&self) -> Result<Receipt, String> {
-        let topics = crate::adapters::ui::tutorial::all_topics()
+        let topics = tasty_tutorial::all_topics()
             .iter()
             .map(|topic| (topic.id, topic.revision))
             .collect();

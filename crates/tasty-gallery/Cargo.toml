@@ -37,6 +37,7 @@ tasty-settings = { path = "../tasty-settings" }
 # 권한 안내 본문을 본체와 같은 조립 함수로 만든다(gui feature 없이 순수 부분만 쓴다).
 tasty-platform = { path = "../tasty-platform" }
 tasty-utils = { path = "../tasty-utils" }
+tasty-tutorial = { path = "../tasty-tutorial" }
 tasty-ui-widgets = { path = "../tasty-ui-widgets" }
 tasty-themes = { path = "../tasty-themes" }
 tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }

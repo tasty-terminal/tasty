@@ -1,5 +1,3 @@
-#[cfg(feature = "gui")]
-use crate::core::CoreState;
 #[cfg(any(feature = "gui", test))]
 use crate::runtime::engine_read::EngineRead;
 
@@ -293,46 +291,6 @@ impl RequestContext {
         }
         self.dispatch_intent(intent.from_agent_ipc());
         true
-    }
-}
-
-#[cfg(feature = "gui")]
-impl RequestContext {
-    pub(crate) fn observe_tutorial_surface_split(
-        &mut self,
-        engine: &CoreState,
-        workspace_index: usize,
-        pane_id: u32,
-        new_surface_id: u32,
-    ) {
-        if let Some(ws) = engine.workspace_at(workspace_index)
-            && let Some(pane) = ws.pane_layout().find_pane(pane_id)
-            && let Some(tab) = pane
-                .tabs
-                .iter()
-                .find(|tab| tab.contains_surface(new_surface_id))
-        {
-            self.tutorial
-                .observe(crate::adapters::ui::tutorial::PracticeEvent::SplitSurface {
-                    workspace: ws.id,
-                    pane: pane_id,
-                    tab: tab.id,
-                });
-        }
-    }
-
-    pub(crate) fn observe_tutorial_pane_split(
-        &mut self,
-        workspace: u32,
-        original: u32,
-        new_pane: u32,
-    ) {
-        self.tutorial
-            .observe(crate::adapters::ui::tutorial::PracticeEvent::SplitPane {
-                workspace,
-                original,
-                new_pane,
-            });
     }
 }
 

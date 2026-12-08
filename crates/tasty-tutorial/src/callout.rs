@@ -5,7 +5,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, Ground};
 
-use crate::i18n::t;
+use tasty_i18n::t;
 
 /// 기준폭. 좁은 화면에서는 줄이고 긴 본문은 스크롤한다.
 pub const CALLOUT_W: LogicalPx = LogicalPx(244.0);
@@ -441,8 +441,8 @@ mod tests {
     #[test]
     fn long_translations_keep_actions_inside_a_small_viewport() {
         // 다른 시험의 전역 번역 초기화와 경쟁하지 않도록 크기를 재기 전에 초기화한다.
-        crate::i18n::init("en");
-        let theme = crate::theme::theme();
+        tasty_i18n::init("en");
+        let theme = tasty_themes::theme();
         let ctx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 300.0));
         for title in [
@@ -598,7 +598,7 @@ mod tests {
 
     #[test]
     fn topics_ghost_reads_the_raised_ink_and_clears_text_contrast() {
-        crate::i18n::init("en");
+        tasty_i18n::init("en");
         let topics = t("tutorial.btn_skip");
         let latte = latte();
         // Latte에서 panel 잉크와 raised 잉크가 갈려야 이 시험이 바탕을 가린다.

@@ -114,7 +114,7 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         "src/adapters/ui/",
         // 본체 chrome의 역할별 치수다. 테마 접근자가 생긴 값은 옮기되 같은 숫자의 다른 역할과 혼동하지 않는다.
         // 알림 popup 기본 높이 400은 대응 토큰이 없어 notification.rs 의 sizer 에 남는다(폭은 토큰).
-        Some(52),
+        Some(45),
         "나머지 host chrome(사이드바·타이틀바·서피스 장식)",
     ),
     (
@@ -127,6 +127,11 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         "src/",
         Some(7),
         "그 밖의 본체 gfx·state·app 치수. 역할에 맞는 토큰과 외부 API 경계 여부를 위치별로 검토한다.",
+    ),
+    (
+        "crates/tasty-tutorial/",
+        Some(7),
+        "튜토리얼 말풍선 꼬리·오프셋, 주제 목록 기본 크기와 항목 번호 칸",
     ),
     (
         "crates/tasty-gallery/",

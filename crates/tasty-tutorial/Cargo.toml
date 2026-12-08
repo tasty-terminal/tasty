@@ -1,0 +1,21 @@
+[package]
+name = "tasty-tutorial"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Tasty in-app tutorial catalog, practice state and presentation"
+
+[dependencies]
+egui = "0.31"
+tasty-i18n = { path = "../tasty-i18n" }
+tasty-icons = { path = "../tasty-icons", features = ["egui"] }
+tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }
+tasty-type-geometry = { path = "../tasty-type-geometry" }
+tasty-ui-widgets = { path = "../tasty-ui-widgets" }
+
+[dev-dependencies]
+tasty-themes = { path = "../tasty-themes" }
+toml = "0.8"
+
+[lints]
+workspace = true

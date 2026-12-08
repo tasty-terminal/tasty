@@ -247,7 +247,9 @@ impl RequestContext {
             modifier_hint: crate::adapters::ui::modifier_hint_overlay::ModifierHintRuntime::default(
             ),
             #[cfg(feature = "gui")]
-            tutorial: crate::adapters::ui::tutorial::TutorialRuntime::default(),
+            tutorial: Default::default(),
+            #[cfg(feature = "gui")]
+            tutorial_history: Default::default(),
             #[cfg(feature = "gui")]
             dialogs: DialogState::new(),
             #[cfg(any(feature = "gui", test))]

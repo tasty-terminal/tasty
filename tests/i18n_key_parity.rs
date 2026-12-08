@@ -1056,7 +1056,7 @@ fn same_as_english_allowlist_points_at_keys_that_exist() {
 /// clap 도움말처럼 여러 점 구간을 조립하는 키도 있다. 사용처 검사에서 찾지 못한 키를 기록한 ORPHAN_KEYS와 구별한다.
 const ASSEMBLED_NAMESPACES: &[(&str, &str)] = &[
     ("cli.help.", "crates/tasty-cli/src/help_i18n.rs"),
-    ("tutorial.step_", "src/adapters/ui/tutorial/catalog.rs"),
+    ("tutorial.step_", "crates/tasty-tutorial/src/catalog.rs"),
 ];
 
 const ORPHAN_KEYS: &[(&str, &str)] = &[

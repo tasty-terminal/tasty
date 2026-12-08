@@ -499,7 +499,7 @@ impl App {
                 "remote HTTP viewer availability"
             );
         }
-        state.tutorial.persistence = self.tutorial_progress.client();
+        state.tutorial_history.client = self.tutorial_progress.client();
         let focus = state.window_focus.clone();
         let main = window::main::MainView::new(
             gpu,

@@ -204,7 +204,7 @@ const GALLERY_SETTINGS_HANDLER: &str =
 
 const HOST_PRESET_DEMO: &str = "src/adapters/ui/preset/demo_layout.rs";
 const HOST_REMOTE_ATTACH: &str = "src/adapters/ui/popup/remote_attach.rs";
-const HOST_TUTORIAL_CALLOUT: &str = "src/adapters/ui/tutorial/callout.rs";
+const HOST_TUTORIAL_CALLOUT: &str = "crates/tasty-tutorial/src/callout.rs";
 const HOST_EXPLORER: &str = "src/adapters/ui/surface/explorer.rs";
 const HOST_HOOK_HANDLERS: &str = "src/view/settings/ui/file_handler_tab/hook_handlers.rs";
 const HOST_KB_IMPORT_EXPORT: &str = "src/view/settings/ui/keybindings_tab/import_export.rs";

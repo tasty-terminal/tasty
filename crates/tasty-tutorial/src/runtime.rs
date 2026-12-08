@@ -50,9 +50,6 @@ pub struct Progress {
 }
 
 pub struct TutorialRuntime {
-    pub(crate) persistence: crate::app::tutorial_progress::Client,
-    pub(super) pending_progress: std::collections::VecDeque<super::progress::Pending>,
-    pub(super) progress_generations: Vec<u64>,
     pub active: Option<ActiveTutorial>,
     pub pending_start: Option<usize>,
     pub popup_selected: usize,
@@ -75,9 +72,6 @@ pub struct TutorialRuntime {
 impl Default for TutorialRuntime {
     fn default() -> Self {
         Self {
-            persistence: Default::default(),
-            pending_progress: Default::default(),
-            progress_generations: vec![0; all_topics().len()],
             active: None,
             pending_start: None,
             popup_selected: 0,
@@ -97,7 +91,7 @@ impl Default for TutorialRuntime {
 }
 
 impl TutorialRuntime {
-    pub(crate) fn begin_preparation(&mut self) -> std::sync::Weak<()> {
+    pub fn begin_preparation(&mut self) -> std::sync::Weak<()> {
         let owner = std::sync::Arc::new(());
         let ticket = std::sync::Arc::downgrade(&owner);
         self.preparation = Some(owner);
@@ -105,13 +99,13 @@ impl TutorialRuntime {
         self.setup_error = false;
         ticket
     }
-    pub(crate) fn matches_preparation(&self, ticket: &std::sync::Weak<()>) -> bool {
+    pub fn matches_preparation(&self, ticket: &std::sync::Weak<()>) -> bool {
         self.preparing
             && self.preparation.as_ref().is_some_and(|owner| {
                 std::sync::Weak::ptr_eq(&std::sync::Arc::downgrade(owner), ticket)
             })
     }
-    pub(crate) fn preparation_failed(&mut self) {
+    pub fn preparation_failed(&mut self) {
         self.preparation = None;
         self.preparing = false;
         self.setup_error = true;
@@ -124,13 +118,6 @@ impl TutorialRuntime {
     }
 
     pub fn start_pending(&mut self) {
-        if self
-            .pending_progress
-            .iter()
-            .any(|pending| pending.topic.is_none())
-        {
-            return;
-        }
         let Some(topic) = self.pending_start.take() else {
             return;
         };
@@ -159,7 +146,7 @@ impl TutorialRuntime {
     }
 
     /// True only when the final step completes. A disabled Next never advances.
-    pub fn next(&mut self) -> bool {
+    pub fn advance(&mut self) -> bool {
         let Some(mut active) = self.active else {
             return false;
         };
@@ -288,14 +275,14 @@ mod tests {
         r.request_start(0);
         r.start_pending();
         for _ in 0..all_topics()[0].steps.len() - 1 {
-            assert!(!r.next());
+            assert!(!r.advance());
         }
-        assert!(r.next());
+        assert!(r.advance());
         assert!(r.progress[0].completed);
         assert!(r.active.is_none());
         r.request_start(0);
         r.start_pending();
-        r.next();
+        r.advance();
         r.interrupt();
         assert!(r.progress[0].completed);
         assert_eq!(r.progress[0].resume, 1);
@@ -305,7 +292,7 @@ mod tests {
         let mut r = TutorialRuntime::default();
         r.request_start(1);
         r.start_pending();
-        assert!(!r.next());
+        assert!(!r.advance());
         assert_eq!(r.active.unwrap().step, 0);
         r.preparing = true;
         r.prepared(PracticeContext {
@@ -313,7 +300,7 @@ mod tests {
             pane: 2,
             tab: 3,
         });
-        r.next();
+        r.advance();
         r.observe(PracticeEvent::SplitSurface {
             workspace: 9,
             pane: 2,
@@ -327,7 +314,7 @@ mod tests {
         });
         assert!(r.ready());
         assert_eq!(r.active.unwrap().step, 1);
-        r.next();
+        r.advance();
         assert!(!r.ready());
         r.back();
         assert!(r.ready());

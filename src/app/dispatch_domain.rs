@@ -253,7 +253,7 @@ impl App {
                 close_empty_engine: false,
                 preset_apply: false,
                 after_create,
-                tutorial: None,
+                created_structure: None,
                 tutorial_preparation,
                 tutorial_surface: None,
             },

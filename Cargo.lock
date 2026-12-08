@@ -5835,6 +5835,7 @@ dependencies = [
  "tasty-test-support",
  "tasty-themes",
  "tasty-timer",
+ "tasty-tutorial",
  "tasty-type-appearance",
  "tasty-type-geometry",
  "tasty-ui-widgets",
@@ -6091,6 +6092,7 @@ dependencies = [
  "tasty-platform",
  "tasty-settings",
  "tasty-themes",
+ "tasty-tutorial",
  "tasty-type-appearance",
  "tasty-type-geometry",
  "tasty-ui-widgets",
@@ -6653,6 +6655,20 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "crossterm",
+]
+
+[[package]]
+name = "tasty-tutorial"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "tasty-i18n",
+ "tasty-icons",
+ "tasty-themes",
+ "tasty-type-appearance",
+ "tasty-type-geometry",
+ "tasty-ui-widgets",
+ "toml 0.8.2",
 ]
 
 [[package]]

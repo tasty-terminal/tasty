@@ -333,7 +333,7 @@ const BODY_PROJECTIONS: &[&str] = &[
     "|ui,state,engine,cx|super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(ui,|id|super::confirm_force_detach_workspace::apply_force_detach(state,engine,id),engine,cx,)",
     "|ui,state,engine,cx|super::confirm_close_remote::draw_confirm_close_remote(ui,|pending|super::confirm_close_remote::confirm(state,pending),engine,cx,)",
     "|ui,state,_,cx|super::approval::draw_approval_popup(ui,state.approval_inbox.front().cloned(),|intent|state.dispatch_intent(intent),cx,)",
-    "|ui,state,_,cx|crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(ui,&mutstate.tutorial,cx,)",
+    "|ui,state,_,cx|crate::adapters::ui::tutorial::topic_popup::draw_tutorial_topics_popup(ui,&mutstate.tutorial,&mutstate.tutorial_history,cx,)",
     "|ui,state,_,cx|crate::adapters::ui::restore_notice::draw_notice_popup(ui,state.pass_notice()==Some(cx.instance),&mutstate.restore_notices.drawn,cx,)",
     "|ui,state,engine,_|crate::adapters::ui::modifier_hint_overlay::draw_hint_popup(ui,&mutstate.modifier_hint,engine.settings,)",
     "|ui,state,_,cx|super::explorer_conflict::draw(ui,&mutstate.explorer_views,cx,)",

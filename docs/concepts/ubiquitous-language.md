@@ -82,7 +82,7 @@
   키를 받지 않는다고 선언한 팝업(`keyboard: None`)이라 키보드 포커스는 그대로 두고 다른 팝업 아래에 그리며, 마우스로 이동·크기 조정·닫기를 할 수 있다. `ModifiersChanged`로 실제 사용자 입력만 받으며 IPC·CLI로 강제 표시하지 않는다. `enabled`가 꺼져 있으면 표시하지 않고 위치·크기는 `Settings::modifier_hint`에 저장한다.
   [디자인 매핑](../design/systems/design-token-mapping.md)의 modifier-hint 절을 참고한다. 모델은 `src/adapters/ui/input/shortcuts/modifier_hint.rs`, 화면은 `src/adapters/ui/modifier_hint_overlay.rs`에 있다.
 - **마커 오버레이(Marker overlay)** — 대상 rect 위 최상위에 링·glow를 그리는 장치. 메시지나 심각도는 다루지 않는다. 마커와 scrim은 입력을 통과시키며(`pointer-events:none`) 옆 안내 말풍선만 상호작용을 처리한다.
-  좌표는 매 프레임 `LayoutContext`·`terminal_rect`·`tab_bar_height`로 다시 계산한다. 현재는 튜토리얼에서만 사용하고 메뉴 선택·Next 클릭 등 사용자 행동으로 진행한다. 에이전트 IPC·CLI에는 표시 API가 없다([튜토리얼](../features/tutorial/index.md), `src/adapters/ui/tutorial/`).
+  좌표는 매 프레임 `LayoutContext`·`terminal_rect`·`tab_bar_height`로 다시 계산한다. 현재는 튜토리얼에서만 사용하고 메뉴 선택·Next 클릭 등 사용자 행동으로 진행한다. 에이전트 IPC·CLI에는 표시 API가 없다([튜토리얼](../features/tutorial/index.md), `crates/tasty-tutorial/src/overlay.rs`).
 - **전체화면 무대(Fullscreen stage)** — 창 전체에 별도 콘텐츠를 표시한다. Workspace·Pane·Tab·Surface 트리의 요소를 확대하는 기능이 아니며, popup을 표시할 때도 별도 인스턴스를 만든다. 무대 뒤 콘텐츠는 redraw하지 않고 무대를 닫으면 다시 그린다.
   창마다 최대 1개이며 `StageDef`에 선언한 것만 표시하고 영속화하지 않는다. popup 타이틀바 버튼 등 사용자 조작으로 열며 release에는 제어 API가 없다. 자체 검증은 debug 전용 `debug.fullscreen.*`을 사용한다([전체화면 무대](../design/systems/fullscreen-stage.md), [스크린샷 방법](../ai-verification/screenshot-methods.md)).
   - **Zoom 과 혼동 금지** — tasty 에서 `Zoom` 은 **UI 배율**(설정 › 단축키 › Zoom)로 이미 선점된 용어다. tmux 식 "pane zoom" 명칭을 쓰지 않고 **전체화면 / 무대(stage)** 로 통일한다.

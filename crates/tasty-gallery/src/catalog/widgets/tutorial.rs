@@ -3,6 +3,7 @@
 //! design_token_adherence는 일부 인라인 여백을 검사하지만 이 상수들의 설계 적합성은 검사하지 않는다.
 //! 따라서 상수의 역할과 중복 여부는 직접 검토해야 한다.
 
+use tasty_tutorial::BASICS_STEPS;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::{STRUCT_GAP_2, TUTORIAL_STEP_GAP_X};
@@ -34,34 +35,6 @@ const FAUX_GLYPH_INSET: LogicalPx = LogicalPx(6.0);
 const FAUX_DOT_R: LogicalPx = LogicalPx(4.0);
 const FAUX_LABEL_GAP: LogicalPx = LogicalPx(14.0);
 const FAUX_TEXT_PAD: LogicalPx = LogicalPx(10.0);
-
-/// 본체 basics 주제의 단계 하나. 제목·본문은 본체 번역 키로 읽어 문구 사본을 두지 않는다.
-pub(crate) struct BasicsStep {
-    pub(crate) id: &'static str,
-    pub(crate) title_key: &'static str,
-    pub(crate) body_key: &'static str,
-}
-
-macro_rules! basics_step {
-    ($id:literal) => {
-        BasicsStep {
-            id: $id,
-            title_key: concat!("tutorial.step_", $id, "_title"),
-            body_key: concat!("tutorial.step_", $id, "_body"),
-        }
-    };
-}
-
-/// 본체 `src/adapters/ui/tutorial/catalog.rs`의 basics 주제와 같은 순서다. 갤러리는 본체 크레이트에
-/// 의존하지 않으므로 목록을 여기 두고, 본체 정의와 같은지는 이 모듈의 시험이 본체 소스를 읽어 본다.
-/// 진행 표시의 전체 수는 이 길이다. 마지막 summary 단계는 본체에서 마커·spotlight 없이 말풍선만 뜬다.
-pub(crate) const BASICS_STEPS: [BasicsStep; 5] = [
-    basics_step!("workspace"),
-    basics_step!("pane"),
-    basics_step!("tab"),
-    basics_step!("surface"),
-    basics_step!("summary"),
-];
 
 /// 합성 표본 항목의 한 줄 설명. 시험이 단계 수를 `BASICS_STEPS`와 대조한다.
 pub(crate) const COMPOSITE_WHEN: &str =

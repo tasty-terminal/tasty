@@ -3,7 +3,10 @@ use crate::{adapters::ui::popup::file_picker, app::local_reads::ReadRequests, vi
 
 impl MainView {
     pub(crate) fn poll_local_read_results(&mut self, owner: &mut ReadRequests) {
-        let mut changed = self.state.tutorial.poll_progress();
+        let mut changed = self
+            .state
+            .tutorial_history
+            .poll_progress(&mut self.state.tutorial);
         changed |= self.state.explorer_views.poll_local_reads(owner);
         changed |= self.state.report_explorer_create_refusals();
         changed |= self.state.poll_branch_read(owner);

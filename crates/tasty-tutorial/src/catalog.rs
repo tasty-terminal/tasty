@@ -65,19 +65,21 @@ pub fn all_topics() -> &'static [Topic] {
     &TOPICS
 }
 
+pub const BASICS_STEPS: &[Step] = &[
+    step!("workspace", ContentArea, Read, None),
+    step!("pane", Pane, Read, None),
+    step!("tab", TabHeader, Read, None),
+    step!("surface", Surface, Read, None),
+    step!("summary", Summary, Read, None),
+];
+
 static TOPICS: [Topic; 3] = [
     Topic {
         id: "basics",
         revision: 1,
         title_key: "tutorial.topic_basics_title",
         desc_key: "tutorial.topic_basics_desc",
-        steps: &[
-            step!("workspace", ContentArea, Read, None),
-            step!("pane", Pane, Read, None),
-            step!("tab", TabHeader, Read, None),
-            step!("surface", Surface, Read, None),
-            step!("summary", Summary, Read, None),
-        ],
+        steps: BASICS_STEPS,
     },
     Topic {
         id: "layout-practice",
@@ -143,8 +145,8 @@ mod tests {
         assert_eq!(split_steps, 1, "분할 단계는 하나다");
         assert!(other_steps > 0, "다른 단계도 있다");
         for code in tasty_i18n::BUILTIN_CODES {
-            let path =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("lang/{code}.toml"));
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../lang/{code}.toml"));
             let doc: toml::Value =
                 toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             for key in ["binding_unset", "binding_unset_palette"] {
@@ -164,7 +166,7 @@ mod tests {
                 assert!(steps.insert(step.id));
                 for code in tasty_i18n::BUILTIN_CODES {
                     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join(format!("lang/{code}.toml"));
+                        .join(format!("../../lang/{code}.toml"));
                     let source = std::fs::read_to_string(&path).unwrap();
                     let doc: toml::Value = toml::from_str(&source).unwrap();
                     for key in [

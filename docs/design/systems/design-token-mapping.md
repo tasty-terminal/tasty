@@ -208,7 +208,7 @@ surface 경계 30% 존을 hover 할 때 뜨는 밴드+분할선 색. 밴드 채�
 
 ## 튜토리얼 마커 발광·주제 선택 테두리
 
-`--tasty-tutorial-marker-glow-inner`·`-outer`·`--tasty-tutorial-topic-selected-border`도 accent-primary와 `transparent`를 섞는 식이라 생성기가 건너뛴다. 같은 방식으로 알파만 accent 알파 × 비율로 낮추는 수기 접근자를 `crates/tasty-type-appearance/src/tutorial_mix.rs` 에 둔다. 본체 `src/adapters/ui/tutorial/`와 갤러리 튜토리얼 표본이 같은 접근자를 쓴다. 디자인의 box-shadow 두 항(링 바로 밖 3px spread, 16px blur)을 egui stroke 두 겹으로 근사하므로, 합성이 링 가까이 더 밝도록 링에서 먼 겹에 glow-inner, 가까운 겹에 glow-outer를 칠한다(`paint_marker`).
+`--tasty-tutorial-marker-glow-inner`·`-outer`·`--tasty-tutorial-topic-selected-border`도 accent-primary와 `transparent`를 섞는 식이라 생성기가 건너뛴다. 같은 방식으로 알파만 accent 알파 × 비율로 낮추는 수기 접근자를 `crates/tasty-type-appearance/src/tutorial_mix.rs` 에 둔다. `tasty-tutorial`과 갤러리 튜토리얼 표본이 같은 접근자를 쓴다. 디자인의 box-shadow 두 항(링 바로 밖 3px spread, 16px blur)을 egui stroke 두 겹으로 근사하므로, 합성이 링 가까이 더 밝도록 링에서 먼 겹에 glow-inner, 가까운 겹에 glow-outer를 칠한다(`paint_marker`).
 
 | 디자인 토큰 | 디자인 체인 | tasty Theme | 비고 |
 |---|---|---|---|
