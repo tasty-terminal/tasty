@@ -1,0 +1,12 @@
+[package]
+name = "tasty-bay-layout"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "UI 의존 없이 창의 네 변 자리(Bay)와 가운데 영역의 사각형을 계산한다."
+
+[dependencies]
+tasty-type-geometry = { path = "../tasty-type-geometry" }
+
+[lints]
+workspace = true

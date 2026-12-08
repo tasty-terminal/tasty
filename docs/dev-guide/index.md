@@ -51,6 +51,7 @@ Tasty 개발자를 위한 가이드다. Tasty를 사용하는 에이전트용 �
 | [gallery-first](gallery-first.md) | 새 UI 컴포넌트는 디자인→갤러리→본체 순서 (cut 금지), specimen 기하의 역할 명명 |
 | [popup-implementation](popup-implementation.md) | Popup(`PopupDef` 시스템) |
 | [dag-layout](dag-layout.md) | Task DAG 좌표 계산(`tasty-dag-layout`) — 레이어 배치·엣지 라우팅·어댑터 경계 |
+| [bay-layout](bay-layout.md) | 창의 네 변 자리와 가운데 영역 계산(`tasty-bay-layout`) — 모서리 소유·숨김·호출자 경계 |
 | [context-menu](context-menu.md) | OS 네이티브 컨텍스트 메뉴 |
 | [linux-appindicator-probe](linux-appindicator-probe.md) | Linux 트레이 사전 검사(`dlopen`·`dlsym`)의 unsafe 불변조건 — 핸들 수명, GTK 초기화 뒤·객체 생성 전 조회 전제, 상류 판 고정 |
 | [timer-hub](timer-hub.md) | 메인 루프의 주기 작업 등록·취소·데드라인과 대기 방식 |

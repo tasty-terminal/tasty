@@ -5913,6 +5913,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasty-bay-layout"
+version = "0.1.0"
+dependencies = [
+ "tasty-type-geometry",
+]
+
+[[package]]
 name = "tasty-cell-renderer"
 version = "0.1.0"
 dependencies = [
