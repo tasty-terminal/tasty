@@ -444,7 +444,6 @@ impl ApplicationHandler<AppEvent> for App {
             self.surface_halt_notice();
             self.ipc_pacer.loop_reached_about_to_wait();
             self.process_ipc();
-            self.expire_plugin_settings_checks(std::time::Instant::now());
             event_loop.set_control_flow(self.halted_wake_deadline().map_or(
                 winit::event_loop::ControlFlow::Wait,
                 winit::event_loop::ControlFlow::WaitUntil,
@@ -458,7 +457,6 @@ impl ApplicationHandler<AppEvent> for App {
         }
         if self.journal.is_halted() {
             self.surface_halt_notice();
-            self.expire_plugin_settings_checks(std::time::Instant::now());
             event_loop.set_control_flow(self.halted_wake_deadline().map_or(
                 winit::event_loop::ControlFlow::Wait,
                 winit::event_loop::ControlFlow::WaitUntil,
@@ -467,7 +465,6 @@ impl ApplicationHandler<AppEvent> for App {
         }
 
         if self.journal.pauses_observation() {
-            self.expire_plugin_settings_checks(std::time::Instant::now());
             self.sync_timer_control_flow(event_loop);
             return;
         }
@@ -2222,7 +2219,6 @@ impl App {
         let deadline = min_deadline(deadline, self.runner_stop_poll_deadline());
         let deadline = min_deadline(deadline, self.plugin_file_poll_deadline());
         let deadline = min_deadline(deadline, self.plugin_edit_holds.deadline());
-        let deadline = min_deadline(deadline, self.plugin_settings_check_deadline());
         let deadline = if self.journal.pauses_observation() {
             deadline
         } else {
