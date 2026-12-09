@@ -38,7 +38,7 @@ fn format_agent_output(command: &AgentCommands, result: &serde_json::Value) -> R
         // 작업의 결과다. 오류는 다른 명령처럼 표준 오류로 나간다.
         AgentCommands::Report { .. } => Ok(()),
         _ if graph_wants_table(command) && graph_table::write_table_response(result)? => Ok(()),
-        AgentCommands::TaskGraph { .. } | AgentCommands::DagGet { .. }
+        AgentCommands::TaskGraph { .. } | AgentCommands::WorkflowGet { .. }
             if graph_dot::write_dot_response(result)? =>
         {
             Ok(())
@@ -47,11 +47,11 @@ fn format_agent_output(command: &AgentCommands, result: &serde_json::Value) -> R
     }
 }
 
-/// `task-graph`·`dag-get` 을 부모 ID 표로 낼지.
+/// `task-graph`·`workflow-get` 을 부모 ID 표로 낼지.
 fn graph_wants_table(command: &AgentCommands) -> bool {
     matches!(
         command,
-        AgentCommands::TaskGraph { format, .. } | AgentCommands::DagGet { format, .. }
+        AgentCommands::TaskGraph { format, .. } | AgentCommands::WorkflowGet { format, .. }
             if format == graph_table::TABLE_FORMAT
     )
 }
@@ -920,8 +920,8 @@ mod tests {
     #[test]
     fn only_a_graph_command_without_another_format_is_written_as_a_table() {
         let graph = ["tasty", "agent", "task-graph", "--workspace", "1"];
-        let dag = ["tasty", "agent", "dag-get", "--id", "c:a"];
-        for base in [&graph[..], &dag[..]] {
+        let workflow = ["tasty", "agent", "workflow-get", "--id", "c:a"];
+        for base in [&graph[..], &workflow[..]] {
             assert!(graph_wants_table(&agent_command(base)), "{base:?}");
             for format in ["json", "dot"] {
                 let args = [base, &["--format", format][..]].concat();
@@ -929,7 +929,9 @@ mod tests {
             }
         }
         assert!(!graph_wants_table(&agent_command(&[
-            "tasty", "agent", "dag-list"
+            "tasty",
+            "agent",
+            "workflow-list"
         ])));
     }
 

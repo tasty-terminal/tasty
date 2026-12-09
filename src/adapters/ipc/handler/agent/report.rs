@@ -1,4 +1,4 @@
-//! DAG report 의 IPC. custom 기록 append(`agent.report_append`)와 조회(`agent.dag_report`).
+//! DAG report 의 IPC. custom 기록 append(`agent.report_append`)와 조회(`agent.workflow_report`).
 //! 저장 규칙은 `tasty_agent::task::report` 에 있다.
 
 use serde_json::{Value, json};
@@ -70,7 +70,7 @@ pub fn handle_dag_report(
         Err(e) => return e,
     };
     let Some(dag_id) = params.get("id").and_then(|v| v.as_str()) else {
-        return JsonRpcResponse::invalid_params(id, "Missing required 'id' (dag id)");
+        return JsonRpcResponse::invalid_params(id, "Missing required 'id' (workflow id)");
     };
     let task = params.get("task").and_then(Value::as_str);
     if attempt.is_some() && task.is_none() {
@@ -108,7 +108,9 @@ pub fn handle_dag_report(
         },
         |_, id, found| match found {
             Ok(report) => JsonRpcResponse::success(id, report),
-            Err(dag_id) => JsonRpcResponse::invalid_params(id, format!("unknown dag id: {dag_id}")),
+            Err(dag_id) => {
+                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {dag_id}"))
+            }
         },
     )
 }

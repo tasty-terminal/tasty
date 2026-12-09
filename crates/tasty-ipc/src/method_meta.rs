@@ -538,9 +538,9 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.task_graph", plugin(Read, &[AgentManage])),
         ("agent.task_graph_validate", plugin(Read, &[AgentManage])),
         ("agent.task_graph_submit", plugin(Mutate, &[AgentManage])),
-        ("agent.dag_list", plugin(Read, &[AgentManage])),
-        ("agent.dag_get", plugin(Read, &[AgentManage])),
-        ("agent.dag_report", plugin(Read, &[AgentManage])),
+        ("agent.workflow_list", plugin(Read, &[AgentManage])),
+        ("agent.workflow_get", plugin(Read, &[AgentManage])),
+        ("agent.workflow_report", plugin(Read, &[AgentManage])),
         // 실행 중인 회차가 받은 주소(토큰 포함)로 그 블록에만 쓴다. agent task 의 세션은 세션 토큰으로
         // 부르므로 Local 전용이면 쓸 수 없다. 주소의 토큰이 대상 회차를 묶는다.
         ("agent.report_append", plugin(Mutate, &[AgentManage])),

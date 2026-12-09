@@ -310,9 +310,9 @@ fn agent_task_methods_require_agent_manage() {
         "agent.task_cancel",
         "agent.task_retry",
         "agent.task_graph",
-        "agent.dag_list",
-        "agent.dag_get",
-        "agent.dag_report",
+        "agent.workflow_list",
+        "agent.workflow_get",
+        "agent.workflow_report",
         "agent.report_append",
         "agent.task_run",
         "agent.task_delete",
@@ -323,6 +323,18 @@ fn agent_task_methods_require_agent_manage() {
         assert!(
             m.required.contains(&Permission::AgentManage),
             "{name} should require AgentManage"
+        );
+    }
+}
+
+/// 이름을 workflow 로 바꾼 뒤 옛 `agent.dag_*` 는 별칭 없이 등록되지 않는다.
+#[test]
+fn old_dag_methods_are_not_registered() {
+    for old in ["agent.dag_list", "agent.dag_get", "agent.dag_report"] {
+        assert!(method_meta(old).is_none(), "{old} must not be registered");
+        assert!(
+            !METHOD_TABLE.iter().any(|(name, _)| *name == old),
+            "{old} must not be in METHOD_TABLE"
         );
     }
 }

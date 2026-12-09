@@ -1143,8 +1143,8 @@ mod workspace_category_tests {
                 "agent.task_graph",
             ),
             (
-                &["tasty", "agent", "dag-get", "--id", "c:a"],
-                "agent.dag_get",
+                &["tasty", "agent", "workflow-get", "--id", "c:a"],
+                "agent.workflow_get",
             ),
         ];
         for (args, method) in cases {

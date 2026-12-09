@@ -30,6 +30,7 @@
 
 ### Changed
 
+- **(BREAK) 작업 묶음 조회의 이름이 dag에서 workflow로 바뀐다. 옛 이름은 받지 않는다.** CLI `tasty agent dag-list`·`dag-get`·`dag-report`는 `workflow-list`·`workflow-get`·`workflow-report`가 되고, 옛 명령은 알 수 없는 하위 명령으로 끝난다. IPC `agent.dag_list`·`agent.dag_get`·`agent.dag_report`는 `agent.workflow_list`·`agent.workflow_get`·`agent.workflow_report`가 되고, 옛 메서드는 `-32601`로 거절된다. 응답 필드도 바뀐다: `workflow_list`의 목록은 `dags` 대신 `workflows`, `workflow_get`의 요약은 `dag` 대신 `workflow`, `workflow_report`의 id는 `dag` 대신 `workflow`다. 권한과 그 밖의 인자·필드는 그대로다. [API 레퍼런스](docs/reference/api.md).
 - **설정 파일에 TOML 정수로 적힌 plugin 설정 값은 plugin 에 JSON 정수로 간다.** `settings.get_plugin_setting` 응답과 `plugin.settings_changed` 에서 전에는 `120.0` 이던 값이 `120` 이다. `integer` 선언 여부와 관계없다. TOML 실수로 적힌 값은 전처럼 실수다. JSON 수를 f64 로 읽는 plugin 은 같은 수를 읽는다. [plugin 개발 — 설정 페이지](docs/dev-guide/plugin-development.md#설정-페이지).
 - **(BREAK) 사이드바 폭이 UI 배율과 따로 정해진다.** 폭은 세 단계(narrow 176 · medium 212 · wide 256 px) 중 하나이고 기본은 medium 212다(전에는 UI 배율 small 150 · medium 180 · large 220). UI 배율은 사이드바 안쪽 글자·행·간격에만 적용된다. 단계는 `config.toml` 에서 선택한 변의 `[bars.<변>] width`(`[bars.left] width`·`[bars.right] width`)로 고른다(아래 Added). 예전 `appearance.sidebar_width` 키는 계속 무시하며, 경고 로그가 대신 `bars.left.width, bars.right.width` 를 안내한다.
 - **사이드바 구분선 색이 디자인 정본의 `separator` 다.** 전에는 불투명한 `border-default` 였고, 이제 다크 테마에서 흰색 8%, Latte 에서 검은색 8% 의 옅은 선이다. 선은 작업 영역과 만나는 변에 선다.

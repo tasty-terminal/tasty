@@ -645,7 +645,7 @@ pub fn handle_dag_list(
                 id,
                 json!({
                     "total": rendered.len(),
-                    "dags": rendered,
+                    "workflows": rendered,
                     // 삭제된 workspace에 남은 작업은 이 목록에 포함되지 않는다.
                     "scope": "live_workspaces",
                 }),
@@ -667,7 +667,7 @@ pub fn handle_dag_get(
     };
     let dag_id = match params.get("id").and_then(|v| v.as_str()) {
         Some(s) => s.to_string(),
-        None => return JsonRpcResponse::invalid_params(id, "Missing required 'id' (dag id)"),
+        None => return JsonRpcResponse::invalid_params(id, "Missing required 'id' (workflow id)"),
     };
     let format = params
         .get("format")
@@ -697,7 +697,9 @@ pub fn handle_dag_get(
             })
         },
         move |_, id, found| match found {
-            Err(dag_id) => JsonRpcResponse::invalid_params(id, format!("unknown dag id: {dag_id}")),
+            Err(dag_id) => {
+                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {dag_id}"))
+            }
             Ok((dag, tasks, runner)) => {
                 dag_response(id, &format, &dag, &tasks, runner_status_value(&runner))
             }

@@ -2157,7 +2157,7 @@ report_usage = """
 - 超过追加上限（除非在设置中更改，否则为 1 KiB）的记录会被截断，并标记为 omit_by_limit。尝试的记录块填满后，后续记录仅计入 omitted_appends。无论哪种情况，命令都会成功且不输出任何内容，因此不会干扰以标准输出作为任务结果的命令。
 - 仅在尝试运行期间接受记录。尝试结束后，地址关闭，命令失败。
 - run 任务也可以输出以 ::tasty-report:: 开头的标准错误行，代替调用此命令。
-- 读取报告：tasty agent dag-report <dag id> [--task <task id> [--attempt <n>]]"""
+- 读取报告：tasty agent workflow-report <dag id> [--task <task id> [--attempt <n>]]"""
 
 [cli.telemetry]
 tags_not_object = "错误：--tags 必须为有效的 JSON 对象：{}"
@@ -6491,43 +6491,43 @@ help = "工作区 ID（不依赖焦点，必填）"
 [cli.help._root.agent.task-graph.arg.format]
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
 
-[cli.help._root.agent.dag-list]
+[cli.help._root.agent.workflow-list]
 about = "列出所有已注册的 DAG。DAG 由推导得出，不单独存储：标有相同 `metadata.dag` 字符串的任务形成一个显式分组，其余任务按弱连通性分组（`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`）。省略 `--workspace` 可扫描所有现存工作区"
 
-[cli.help._root.agent.dag-list.arg.workspace_id]
+[cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "限制为单个工作区。省略 = 所有现存工作区"
 
-[cli.help._root.agent.dag-list.arg.include_tasks]
+[cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "同时包含每个 DAG 的任务 ID 列表（`task_ids`）"
 
-[cli.help._root.agent.dag-get]
-about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个 DAG（由 `dag-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该 DAG"
+[cli.help._root.agent.workflow-get]
+about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个 DAG（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该 DAG"
 
-[cli.help._root.agent.dag-get.arg.id]
-help = "来自 `dag-list` 的 DAG ID（`d:<metadata.dag>` 或 `c:<root task id>`）"
+[cli.help._root.agent.workflow-get.arg.id]
+help = "来自 `workflow-list` 的 DAG ID（`d:<metadata.dag>` 或 `c:<root task id>`）"
 
-[cli.help._root.agent.dag-get.arg.workspace_id]
+[cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "将查找限制为单个工作区。显式 ID 由用户指定，两个工作区可能具有相同 ID；传入此参数以消除歧义"
 
-[cli.help._root.agent.dag-get.arg.format]
+[cli.help._root.agent.workflow-get.arg.format]
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
 
-[cli.help._root.agent.dag-report]
+[cli.help._root.agent.workflow-report]
 about = "输出 DAG 报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"
 
-[cli.help._root.agent.dag-report.arg.dag]
-help = "来自 `dag-list` 的 DAG ID（`d:<metadata.dag>` 或 `c:<root task id>`）"
+[cli.help._root.agent.workflow-report.arg.workflow]
+help = "来自 `workflow-list` 的 DAG ID（`d:<metadata.dag>` 或 `c:<root task id>`）"
 
-[cli.help._root.agent.dag-report.arg.workspace_id]
+[cli.help._root.agent.workflow-report.arg.workspace_id]
 help = "将查找限制为单个工作区。省略 = 所有现存工作区"
 
-[cli.help._root.agent.dag-report.arg.task]
+[cli.help._root.agent.workflow-report.arg.task]
 help = "仅此任务"
 
-[cli.help._root.agent.dag-report.arg.attempt]
+[cli.help._root.agent.workflow-report.arg.attempt]
 help = "仅限 `--task` 的此次尝试。因重试而结束的尝试显示在该次重试时一次性保存的自动部分（在此保存功能启用前结束的尝试为 null）"
 
-[cli.help._root.agent.dag-report.arg.include_raw]
+[cli.help._root.agent.workflow-report.arg.include_raw]
 help = "包含已存储的标准输出和标准错误"
 
 [cli.help._root.agent.report]

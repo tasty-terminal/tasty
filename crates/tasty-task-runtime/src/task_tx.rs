@@ -562,7 +562,7 @@ impl<'a> TaskTx<'a> {
                 .collect(),
             Some(id) => {
                 let t = tasks.iter().find(|t| t.id == id).ok_or_else(|| {
-                    AgentError::InvalidArgument(format!("task {id} is not in dag {dag_id}"))
+                    AgentError::InvalidArgument(format!("task {id} is not in workflow {dag_id}"))
                 })?;
                 vec![t]
             }
@@ -582,7 +582,7 @@ impl<'a> TaskTx<'a> {
             })
             .collect::<Result<Vec<_>, AgentError>>()?;
         Ok(Some(serde_json::json!({
-            "dag": dag.id,
+            "workflow": dag.id,
             "workspace_id": dag.workspace_id,
             "name": dag.name,
             "tasks": entries,

@@ -1,7 +1,7 @@
 //! DAG 목록과 선택한 그래프를 같은 팝업에서 보여 준다.
 //! 팝업은 열 당시 워크스페이스에 속해 전환 시 숨고, 돌아오면 보던 상태로 표시된다.
 //! 목록은 기본적으로 모든 워크스페이스를 포함하며 현재 워크스페이스만 고를 수도 있다.
-//! release IPC로 팝업을 강제로 열지는 않는다. 에이전트는 agent.dag_list/get으로 데이터를 읽는다.
+//! release IPC로 팝업을 강제로 열지는 않는다. 에이전트는 agent.workflow_list/get으로 데이터를 읽는다.
 
 use crate::runtime::engine_read::EngineRead;
 use std::time::Instant;

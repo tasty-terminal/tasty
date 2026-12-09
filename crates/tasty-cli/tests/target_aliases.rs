@@ -33,8 +33,8 @@ fn recommended_and_compatible_names_build_the_same_request() {
             &["tasty", "agent", "task-list", "--workspace", "7"],
         ),
         (
-            &["tasty", "agent", "dag-list", "--workspace-id", "7"],
-            &["tasty", "agent", "dag-list", "--workspace", "7"],
+            &["tasty", "agent", "workflow-list", "--workspace-id", "7"],
+            &["tasty", "agent", "workflow-list", "--workspace", "7"],
         ),
         (
             &[
@@ -135,8 +135,8 @@ fn recommended_and_compatible_names_build_the_same_request() {
     }
     // 생략 가능한 인자는 생략 의미를 그대로 둔다.
     assert_eq!(
-        request(&["tasty", "agent", "dag-list"]),
-        request(&["tasty", "agent", "dag-list"])
+        request(&["tasty", "agent", "workflow-list"]),
+        request(&["tasty", "agent", "workflow-list"])
     );
     let (_, params) = request(&["tasty", "approval", "list"]);
     assert!(params.get("workspace_id").is_none(), "{params}");

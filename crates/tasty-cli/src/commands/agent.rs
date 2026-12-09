@@ -169,7 +169,7 @@ pub enum AgentCommands {
     /// rest are grouped by weak connectivity (`depends_on` / `Fallback.task` /
     /// `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2
     /// `transitions`). Omit `--workspace` to scan every live workspace.
-    DagList {
+    WorkflowList {
         /// Restrict to one workspace. Omitted = every live workspace.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: Option<u32>,
@@ -177,10 +177,10 @@ pub enum AgentCommands {
         #[arg(long, default_value_t = false)]
         include_tasks: bool,
     },
-    /// Output one DAG (as listed by `dag-list`) as a parent ID table, JSON or Graphviz dot —
+    /// Output one DAG (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot —
     /// the same node/edge shape as `task-graph`, restricted to that DAG.
-    DagGet {
-        /// DAG id from `dag-list` (`d:<metadata.dag>` or `c:<root task id>`).
+    WorkflowGet {
+        /// DAG id from `workflow-list` (`d:<metadata.dag>` or `c:<root task id>`).
         #[arg(long)]
         id: String,
         /// Restrict the lookup to one workspace. Explicit ids are user-chosen,
@@ -194,9 +194,9 @@ pub enum AgentCommands {
     /// Output a DAG's report: for each task, the automatic part projected from its
     /// stored state and the custom notes of every attempt. Standard output and
     /// error are left out unless `--include-raw` is given.
-    DagReport {
-        /// DAG id from `dag-list` (`d:<metadata.dag>` or `c:<root task id>`).
-        dag: String,
+    WorkflowReport {
+        /// DAG id from `workflow-list` (`d:<metadata.dag>` or `c:<root task id>`).
+        workflow: String,
         /// Restrict the lookup to one workspace. Omitted = every live workspace.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: Option<u32>,

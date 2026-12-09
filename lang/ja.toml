@@ -2144,7 +2144,7 @@ report_usage = """
 - append 上限 (設定で変えていなければ 1 KiB) を超える項目は切り詰められ omit_by_limit が付きます。試行のブロックがいっぱいになると、以降の記録は omitted_appends として数えるだけです。どちらの場合もコマンドは成功し何も出力しないため、標準出力がタスクの結果になるコマンドの中で使っても結果に影響しません。
 - 試行の実行中だけ受け付けます。試行が終わるとアドレスは閉じられ、コマンドは失敗します。
 - run タスクはこのコマンドの代わりに ::tasty-report:: で始まる標準エラー行を出力してもかまいません。
-- report の参照: tasty agent dag-report <DAG ID> [--task <タスク ID> [--attempt <番号>]]"""
+- report の参照: tasty agent workflow-report <DAG ID> [--task <タスク ID> [--attempt <番号>]]"""
 
 [cli.telemetry]
 tags_not_object = "エラー: --tags は有効な JSON オブジェクトである必要があります: {}"
@@ -6264,43 +6264,43 @@ help = "ワークスペース id（フォーカス非依存 — 必須）"
 [cli.help._root.agent.task-graph.arg.format]
 help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表). 表では、すべてのエッジの始点を親として一覧表示します。エッジの種類を確認するには、`json` または `dot` を使用してください"
 
-[cli.help._root.agent.dag-list]
+[cli.help._root.agent.workflow-list]
 about = "登録済みタスクから DAG 一覧を計算します。同じ `metadata.dag` 文字列を持つタスクを 1 つのグループにし、残りは `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` の接続を方向に関係なくたどってまとめます。DAG を別に保存することはありません。`--workspace` を省略すると現在の全ワークスペースを調べます。"
 
-[cli.help._root.agent.dag-list.arg.workspace_id]
+[cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "1 つのワークスペースに絞る。省略すると生きているワークスペース全部"
 
-[cli.help._root.agent.dag-list.arg.include_tasks]
+[cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "各 DAG の task id 一覧（`task_ids`）も一緒に出す"
 
-[cli.help._root.agent.dag-get]
-about = "（`dag-list` に表示される）DAG を 1 つ、親 ID 表、JSON または Graphviz dot で出力します。`task-graph` と同じノード/エッジ構造を使用し、対象をその DAG に限定します"
+[cli.help._root.agent.workflow-get]
+about = "（`workflow-list` に表示される）DAG を 1 つ、親 ID 表、JSON または Graphviz dot で出力します。`task-graph` と同じノード/エッジ構造を使用し、対象をその DAG に限定します"
 
-[cli.help._root.agent.dag-get.arg.id]
-help = "`dag-list` が出した DAG id（`d:<metadata.dag>` または `c:<ルート task id>`）"
+[cli.help._root.agent.workflow-get.arg.id]
+help = "`workflow-list` が出した DAG id（`d:<metadata.dag>` または `c:<ルート task id>`）"
 
-[cli.help._root.agent.dag-get.arg.workspace_id]
+[cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "照会するワークスペースを 1 つ指定します。ユーザーが指定した DAG ID が 2 つのワークスペースで重複した場合に、対象を区別するために使います。"
 
-[cli.help._root.agent.dag-get.arg.format]
+[cli.help._root.agent.workflow-get.arg.format]
 help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表). 表では、すべてのエッジの始点を親として一覧表示します。エッジの種類を確認するには、`json` または `dot` を使用してください"
 
-[cli.help._root.agent.dag-report]
+[cli.help._root.agent.workflow-report]
 about = "DAG の report を出す — task ごとに保存された状態から作る自動項目と、試行ごとの custom 記録だ。`--include-raw` を付けなければ標準出力・エラーは含まない"
 
-[cli.help._root.agent.dag-report.arg.dag]
-help = "`dag-list` の DAG id (`d:<metadata.dag>` または `c:<ルート task id>`)"
+[cli.help._root.agent.workflow-report.arg.workflow]
+help = "`workflow-list` の DAG id (`d:<metadata.dag>` または `c:<ルート task id>`)"
 
-[cli.help._root.agent.dag-report.arg.workspace_id]
+[cli.help._root.agent.workflow-report.arg.workspace_id]
 help = "1 つのワークスペースだけで探す。省略すると稼働中の全ワークスペース"
 
-[cli.help._root.agent.dag-report.arg.task]
+[cli.help._root.agent.workflow-report.arg.task]
 help = "この task だけ"
 
-[cli.help._root.agent.dag-report.arg.attempt]
+[cli.help._root.agent.workflow-report.arg.attempt]
 help = "`--task` のこの試行だけ。retry で閉じた試行は、その retry のときに一度だけ固定した自動項目を載せる(この保存より前に閉じた試行は null)"
 
-[cli.help._root.agent.dag-report.arg.include_raw]
+[cli.help._root.agent.workflow-report.arg.include_raw]
 help = "保存された標準出力・エラーも含める"
 
 [cli.help._root.agent.report]

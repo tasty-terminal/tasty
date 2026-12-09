@@ -1,4 +1,4 @@
-//! `task-graph`·`dag-get` 의 `--format dot` 출력. stdout 에는 Graphviz 에 바로 넘길 수 있는
+//! `task-graph`·`workflow-get` 의 `--format dot` 출력. stdout 에는 Graphviz 에 바로 넘길 수 있는
 //! DOT 본문만 쓰고, 순환과 runner 상태는 stderr 에 쓴다. JSON 응답 전체가 필요하면
 //! `--format json` 을 쓴다.
 

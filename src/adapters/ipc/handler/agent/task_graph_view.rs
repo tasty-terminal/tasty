@@ -170,7 +170,7 @@ pub(super) fn dag_response(
             id,
             json!({
                 "format": "dot",
-                "dag": summary,
+                "workflow": summary,
                 "dot": render_graph_dot(tasks),
                 "cycle": cycle.as_ref().map(|e| e.to_string()),
                 "runner": runner,
@@ -180,7 +180,7 @@ pub(super) fn dag_response(
             id,
             json!({
                 "format": "json",
-                "dag": summary,
+                "workflow": summary,
                 "nodes": render_graph_nodes(tasks),
                 "edges": render_graph_edges(tasks),
                 "cycle": cycle.as_ref().map(|e| e.to_string()),

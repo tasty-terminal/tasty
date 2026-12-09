@@ -47,7 +47,7 @@ impl DagDirection {
 /// Task DAG 관찰 surface.
 pub struct DagGraphSurface {
     pub id: SurfaceId,
-    /// 관찰 대상 DAG 의 식별자(`agent.dag_list` 의 `DagSummary::id` — `d:<키>` 또는
+    /// 관찰 대상 DAG 의 식별자(`agent.workflow_list` 의 `DagSummary::id` — `d:<키>` 또는
     /// `c:<root task id>`).
     ///
     /// `None` 이면 host view 가 workspace 안에서 자동 선택한다(진행 중인 DAG 우선,

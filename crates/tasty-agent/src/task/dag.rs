@@ -110,9 +110,9 @@ impl DagStateCounts {
     }
 }
 
-/// 한 DAG 의 요약. `agent.dag_list` 응답 원소이자 `agent.dag_get` 의 헤더.
+/// 한 DAG 의 요약. `agent.workflow_list` 응답 원소이자 `agent.workflow_get` 의 헤더.
 ///
-/// **열거 범위 주의**: 이 타입 자체는 `&[Task]` 만 보지만, 호스트의 `agent.dag_list` 는
+/// **열거 범위 주의**: 이 타입 자체는 `&[Task]` 만 보지만, 호스트의 `agent.workflow_list` 는
 /// *지금 살아있는 workspace* 만 순회한다 — 삭제된 workspace 에 남은 고아 task 는 목록에
 /// 뜨지 않는다(그 정리는 부팅 시 자동 GC 의 책임이다).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -149,7 +149,7 @@ pub struct DagSummary {
 }
 
 /// `surface_id` 가 만든 task 를 하나라도 가진 DAG 만 남긴다. 받은 순서를 지킨다.
-/// 화면과 `agent.dag_list` 의 `created_by_surface` 조회가 같이 쓴다.
+/// 화면과 `agent.workflow_list` 의 `created_by_surface` 조회가 같이 쓴다.
 pub fn dags_created_by(dags: Vec<DagSummary>, surface_id: u32) -> Vec<DagSummary> {
     dags.into_iter()
         .filter(|d| d.created_by_surfaces.binary_search(&surface_id).is_ok())

@@ -1,4 +1,4 @@
-//! `task-graph`·`dag-get` 의 기본 출력. 호스트의 JSON `nodes`·`edges` 로 부모 ID 표를 만들고,
+//! `task-graph`·`workflow-get` 의 기본 출력. 호스트의 JSON `nodes`·`edges` 로 부모 ID 표를 만들고,
 //! 순환과 runner 상태는 `--format dot` 처럼 stderr 에 쓴다.
 
 use std::collections::HashMap;

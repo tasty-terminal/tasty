@@ -94,7 +94,7 @@ pub(super) fn agent_command_to_method_params(
             "agent.task_graph",
             serde_json::json!({ "workspace_id": *workspace_id, "format": ipc_format(format) }),
         ),
-        DagList {
+        WorkflowList {
             workspace_id,
             include_tasks,
         } => {
@@ -102,9 +102,9 @@ pub(super) fn agent_command_to_method_params(
             if let Some(w) = workspace_id {
                 p["workspace_id"] = serde_json::Value::from(*w);
             }
-            ("agent.dag_list", p)
+            ("agent.workflow_list", p)
         }
-        DagGet {
+        WorkflowGet {
             id,
             workspace_id,
             format,
@@ -113,15 +113,21 @@ pub(super) fn agent_command_to_method_params(
             if let Some(w) = workspace_id {
                 p["workspace_id"] = serde_json::Value::from(*w);
             }
-            ("agent.dag_get", p)
+            ("agent.workflow_get", p)
         }
-        DagReport {
-            dag,
+        WorkflowReport {
+            workflow,
             workspace_id,
             task,
             attempt,
             include_raw,
-        } => dag_report_params(dag, *workspace_id, task.as_deref(), *attempt, *include_raw),
+        } => workflow_report_params(
+            workflow,
+            *workspace_id,
+            task.as_deref(),
+            *attempt,
+            *include_raw,
+        ),
         Report { command } => report_params(command),
         TaskRun {
             workspace_id,
@@ -642,14 +648,14 @@ fn parse_on_failure(s: &str) -> serde_json::Value {
     }
 }
 
-fn dag_report_params(
-    dag: &str,
+fn workflow_report_params(
+    workflow: &str,
     workspace_id: Option<u32>,
     task: Option<&str>,
     attempt: Option<u32>,
     include_raw: bool,
 ) -> (&'static str, serde_json::Value) {
-    let mut p = serde_json::json!({ "id": dag, "include_raw": include_raw });
+    let mut p = serde_json::json!({ "id": workflow, "include_raw": include_raw });
     if let Some(w) = workspace_id {
         p["workspace_id"] = serde_json::Value::from(w);
     }
@@ -659,7 +665,7 @@ fn dag_report_params(
     if let Some(a) = attempt {
         p["attempt"] = serde_json::Value::from(a);
     }
-    ("agent.dag_report", p)
+    ("agent.workflow_report", p)
 }
 
 /// `report append` 는 주소가 없거나 틀리면 통신 전에 끝낸다. `usage` 는 `dispatch.rs` 가 통신 없이 처리한다.

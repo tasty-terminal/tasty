@@ -82,7 +82,7 @@ const GRAPH_TABLE: &str = "| id | parents | name | state |\n\
 
 const GRAPH_COMMANDS: [&[&str]; 2] = [
     &["agent", "task-graph", "--workspace", "1"],
-    &["agent", "dag-get", "--id", "c:a"],
+    &["agent", "workflow-get", "--id", "c:a"],
 ];
 
 #[test]

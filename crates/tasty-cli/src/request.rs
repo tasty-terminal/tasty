@@ -1123,14 +1123,14 @@ mod tests {
         let req = command_to_request(&parsed(&[
             "tasty",
             "agent",
-            "dag-report",
+            "workflow-report",
             "d:rep",
             "--task",
             "a",
             "--attempt",
             "2",
         ]));
-        assert_eq!(req.method, "agent.dag_report");
+        assert_eq!(req.method, "agent.workflow_report");
         assert_eq!(
             req.params,
             serde_json::json!({"id": "d:rep", "task": "a", "attempt": 2, "include_raw": false})
@@ -1152,13 +1152,36 @@ mod tests {
         // 회차만 고를 수는 없다.
         use clap::Parser;
         assert!(
-            crate::Cli::try_parse_from(["tasty", "agent", "dag-report", "d:rep", "--attempt", "1"])
-                .is_err()
+            crate::Cli::try_parse_from([
+                "tasty",
+                "agent",
+                "workflow-report",
+                "d:rep",
+                "--attempt",
+                "1"
+            ])
+            .is_err()
         );
         assert!(matches!(
             parsed(&["tasty", "agent", "report", "usage"]).dispatch(),
             Ok(crate::dispatch::Dispatch::ClientDriven(_))
         ));
+    }
+
+    /// 이름을 workflow 로 바꾼 뒤 옛 `dag-*` 명령은 별칭 없이 알 수 없는 하위 명령이다.
+    #[test]
+    fn old_dag_commands_are_rejected() {
+        use clap::Parser;
+        for old in ["dag-list", "dag-get", "dag-report"] {
+            let Err(err) = crate::Cli::try_parse_from(["tasty", "agent", old, "x"]) else {
+                panic!("{old} must not be accepted");
+            };
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::InvalidSubcommand,
+                "{old}"
+            );
+        }
     }
 
     #[test]
@@ -1253,8 +1276,8 @@ mod tests {
             let req = command_to_request(c);
             assert_eq!(req.params["caller_surface_id"], 42, "{}", req.method);
         }
-        let dag_list = command_to_request(&cmd_from(&["tasty", "agent", "dag-list"]));
-        assert!(dag_list.params.get("caller_surface_id").is_none());
+        let workflow_list = command_to_request(&cmd_from(&["tasty", "agent", "workflow-list"]));
+        assert!(workflow_list.params.get("caller_surface_id").is_none());
 
         let hooks_no_filter = command_to_request(&cmd_from(&["tasty", "list", "hooks"]));
         assert_eq!(hooks_no_filter.method, "hook.list");

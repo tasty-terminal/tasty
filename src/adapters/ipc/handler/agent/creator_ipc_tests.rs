@@ -1,5 +1,5 @@
 //! `agent.task_create`·`agent.task_graph_submit` 이 요청의 `caller_surface_id` 를 만든 surface 로
-//! 남기고, `agent.dag_list` 가 그 값을 DAG 요약에 싣고 `created_by_surface` 로 고르는지 IPC 로 본다.
+//! 남기고, `agent.workflow_list` 가 그 값을 DAG 요약에 싣고 `created_by_surface` 로 고르는지 IPC 로 본다.
 
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
@@ -59,9 +59,9 @@ fn dag_creators(
     if let Some(f) = filter {
         params["created_by_surface"] = json!(f);
     }
-    ok(call(core, "agent.dag_list", params))["dags"]
+    ok(call(core, "agent.workflow_list", params))["workflows"]
         .as_array()
-        .expect("dags")
+        .expect("workflows")
         .iter()
         .map(|d| {
             (
@@ -95,10 +95,10 @@ fn task_create_records_the_caller_surface_and_dag_list_reports_it() {
 
     let dag = ok(call(
         &mut core,
-        "agent.dag_get",
+        "agent.workflow_get",
         json!({"workspace_id": 1, "id": "d:mine"}),
     ));
-    assert_eq!(dag["dag"]["created_by_surfaces"], json!([7]));
+    assert_eq!(dag["workflow"]["created_by_surfaces"], json!([7]));
 }
 
 #[test]
@@ -150,8 +150,46 @@ fn dag_list_rejects_a_malformed_creator_filter() {
     let mut core = core();
     let resp = call(
         &mut core,
-        "agent.dag_list",
+        "agent.workflow_list",
         json!({"workspace_id": 1, "created_by_surface": "seven"}),
     );
     assert_eq!(resp.error.expect("error").code, -32602);
+}
+
+/// 옛 `agent.dag_*` 는 별칭 없이 실제 호출에서 method not found 로 거절되고,
+/// 새 응답에는 옛 필드 이름(`dags`·`dag`)이 없다.
+#[test]
+fn old_dag_methods_are_rejected_and_new_responses_carry_workflow_fields() {
+    let mut core = core();
+    create(&mut core, "w", None);
+    for old in ["agent.dag_list", "agent.dag_get", "agent.dag_report"] {
+        let resp = call(&mut core, old, json!({"workspace_id": 1, "id": "d:w"}));
+        let err = resp
+            .error
+            .unwrap_or_else(|| panic!("{old} must be rejected"));
+        assert_eq!(err.code, -32601, "{old}: {}", err.message);
+    }
+    let list = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"workspace_id": 1}),
+    ));
+    assert!(list["workflows"].is_array(), "{list}");
+    assert!(list.get("dags").is_none(), "{list}");
+    for format in ["json", "dot"] {
+        let get = ok(call(
+            &mut core,
+            "agent.workflow_get",
+            json!({"workspace_id": 1, "id": "d:w", "format": format}),
+        ));
+        assert_eq!(get["workflow"]["id"], json!("d:w"), "{get}");
+        assert!(get.get("dag").is_none(), "{get}");
+    }
+    let report = ok(call(
+        &mut core,
+        "agent.workflow_report",
+        json!({"workspace_id": 1, "id": "d:w"}),
+    ));
+    assert_eq!(report["workflow"], json!("d:w"), "{report}");
+    assert!(report.get("dag").is_none(), "{report}");
 }
