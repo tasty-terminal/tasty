@@ -346,7 +346,7 @@ fn a_staged_graph_never_becomes_ready_until_its_activation_record_exists() {
     assert_eq!(get(&store, "root").state, TaskState::Ready);
     assert_eq!(get(&store, "leaf").state, TaskState::Waiting);
     assert_eq!(
-        get(&store, "root").metadata["dag"],
+        get(&store, "root").metadata["workflow"],
         json!(plan.graph_id),
         "the submitted graph shows as one group"
     );

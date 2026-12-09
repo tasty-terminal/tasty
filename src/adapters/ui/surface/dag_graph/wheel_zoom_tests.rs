@@ -38,7 +38,7 @@ fn two_node_view() -> DagGraphView {
     let mut down = node(NAMES[1]);
     down.incoming = vec![(0, DagRelation::DependsOn)];
     let graph = DagGraphData {
-        id: "d:wheel".to_string(),
+        id: "m:wheel".to_string(),
         name: "wheel".to_string(),
         nodes: vec![node(NAMES[0]), down],
         edges: vec![DagEdgeData {

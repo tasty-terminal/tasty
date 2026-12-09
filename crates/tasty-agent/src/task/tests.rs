@@ -2181,7 +2181,7 @@ fn a_waiting_task_its_failed_upstream_blocks_does_not_keep_the_dag_running() {
     };
     let in_g = |mut ts: Vec<Task>| {
         for t in &mut ts {
-            t.metadata = serde_json::json!({"dag": "g"});
+            t.metadata = serde_json::json!({"workflow": "g"});
         }
         ts
     };
@@ -2384,14 +2384,14 @@ fn dag_id_is_deterministic_across_calls() {
 #[test]
 fn explicit_metadata_dag_overrides_connectivity() {
     let mut x = dag_task("t-x", &[], 1000);
-    x.metadata = serde_json::json!({ "dag": "build" });
+    x.metadata = serde_json::json!({ "workflow": "build" });
     let mut y = dag_task("t-y", &[], 1001);
-    y.metadata = serde_json::json!({ "dag": "build" });
+    y.metadata = serde_json::json!({ "workflow": "build" });
 
     let dags = group_tasks_into_dags(&[x, y]);
     assert_eq!(dags.len(), 1);
     assert_eq!(dags[0].source, "explicit");
-    assert_eq!(dags[0].id, "d:build");
+    assert_eq!(dags[0].id, "m:build");
     assert_eq!(dags[0].name, "build");
     assert_eq!(dags[0].task_count, 2);
 }
@@ -2399,9 +2399,22 @@ fn explicit_metadata_dag_overrides_connectivity() {
 #[test]
 fn explicit_dag_name_overrides_group_key() {
     let mut x = dag_task("t-x", &[], 1000);
-    x.metadata = serde_json::json!({ "dag": "build", "dag_name": "Release build" });
+    x.metadata = serde_json::json!({ "workflow": "build", "workflow_name": "Release build" });
     let dags = group_tasks_into_dags(&[x]);
     assert_eq!(dags[0].name, "Release build");
+}
+
+/// 이름을 workflow 로 바꾼 뒤 옛 키 `metadata.dag`·`dag_name` 은 그룹을 만들지 않는다.
+/// 옛 키만 가진 task 는 연결성 그룹(`c:`)으로 묶이고 이름도 root task 이름이다.
+#[test]
+fn old_metadata_dag_keys_no_longer_group() {
+    let mut x = dag_task("t-x", &[], 1000);
+    x.metadata = serde_json::json!({ "dag": "build", "dag_name": "Release build" });
+    let dags = group_tasks_into_dags(&[x]);
+    assert_eq!(dags.len(), 1);
+    assert_eq!(dags[0].source, "derived");
+    assert_eq!(dags[0].id, "c:t-x");
+    assert_eq!(dags[0].name, "t-x");
 }
 
 #[test]
@@ -2445,7 +2458,7 @@ fn rollup_state_precedence_progress_over_failure_over_terminal() {
             .map(|(i, s)| {
                 let mut t = dag_task(&format!("t-{i}"), &[], 1000 + i as u64);
                 t.state = s.clone();
-                t.metadata = serde_json::json!({ "dag": "g" });
+                t.metadata = serde_json::json!({ "workflow": "g" });
                 t
             })
             .collect();
@@ -2501,7 +2514,7 @@ fn rollup_state_precedence_progress_over_failure_over_terminal() {
         .map(|(i, s)| {
             let mut t = dag_task(&format!("t-{i}"), &[], 1000 + i as u64);
             t.state = s.clone();
-            t.metadata = serde_json::json!({ "dag": "g" });
+            t.metadata = serde_json::json!({ "workflow": "g" });
             t
         })
         .collect();
@@ -2527,10 +2540,10 @@ fn dag_timestamps_span_the_group() {
 #[test]
 fn dags_do_not_span_workspaces() {
     let mut a = dag_task("t-a", &[], 1000);
-    a.metadata = serde_json::json!({ "dag": "shared" });
+    a.metadata = serde_json::json!({ "workflow": "shared" });
     let mut b = dag_task("t-b", &[], 1001);
     b.workspace_id = 2;
-    b.metadata = serde_json::json!({ "dag": "shared" });
+    b.metadata = serde_json::json!({ "workflow": "shared" });
 
     let dags = group_tasks_into_dags(&[a, b]);
     assert_eq!(dags.len(), 2);
@@ -2560,10 +2573,10 @@ fn explicit_group_with_outside_dependency_is_not_a_cycle() {
     // `UnknownDependency` 가 나오는데, 그건 사이클이 아니다.
     let outside = dag_task("t-out", &[], 1000);
     let mut inside = dag_task("t-in", &["t-out"], 1001);
-    inside.metadata = serde_json::json!({ "dag": "g" });
+    inside.metadata = serde_json::json!({ "workflow": "g" });
 
     let dags = group_tasks_into_dags(&[outside, inside]);
-    let g = dags.iter().find(|d| d.id == "d:g").expect("explicit group");
+    let g = dags.iter().find(|d| d.id == "m:g").expect("explicit group");
     assert!(!g.has_cycle);
     assert_eq!(g.task_count, 1);
 }

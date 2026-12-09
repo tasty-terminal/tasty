@@ -26,7 +26,7 @@ fn card(task: &Task) -> Value {
         }
     };
     let mut metadata = serde_json::Map::new();
-    for k in ["dag", "dag_name", "fallback_of"] {
+    for k in ["workflow", "workflow_name", "fallback_of"] {
         if let Some(v) = task.metadata.get(k).and_then(Value::as_str) {
             metadata.insert(k.into(), v.into());
         }
@@ -75,12 +75,12 @@ mod tests {
     use super::*;
     #[test]
     fn runtime_arguments_and_report_credentials_are_absent_from_remote_cards() {
-        let task:Task=serde_json::from_value(json!({"id":"t-x","name":"test","workspace_id":7,"state":{"kind":"ready"},"created_at":1,"command":{"kind":"custom","ipc_method":"test.read","params":{"private":"internal-value"}},"metadata":{"dag":"test","unrelated":"internal-value"}})).unwrap();
+        let task:Task=serde_json::from_value(json!({"id":"t-x","name":"test","workspace_id":7,"state":{"kind":"ready"},"created_at":1,"command":{"kind":"custom","ipc_method":"test.read","params":{"private":"internal-value"}},"metadata":{"workflow":"test","unrelated":"internal-value"}})).unwrap();
         let row = card(&task);
         assert!(!row.to_string().contains("internal-value"));
         assert!(row.get("report_token").is_none());
         let back: Task = serde_json::from_value(row).unwrap();
-        assert_eq!(back.metadata["dag"], "test");
-        assert_eq!(tasty_agent::group_tasks_into_dags(&[back])[0].id, "d:test");
+        assert_eq!(back.metadata["workflow"], "test");
+        assert_eq!(tasty_agent::group_tasks_into_dags(&[back])[0].id, "m:test");
     }
 }

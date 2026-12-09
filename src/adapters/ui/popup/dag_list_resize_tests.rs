@@ -70,14 +70,14 @@ fn detail_payload() -> PopupPayload {
     down.incoming = vec![(0, DagRelation::DependsOn)];
     let mut dag = DagListState {
         view: DrillDownView::Detail,
-        open_dag: Some("d:resize".to_string()),
+        open_dag: Some("m:resize".to_string()),
         ..Default::default()
     };
     dag.graph.source.data = Some(DagData {
         workspace_id: 1,
         dags: Vec::new(),
         current: Some(DagGraphData {
-            id: "d:resize".to_string(),
+            id: "m:resize".to_string(),
             name: "resize".to_string(),
             nodes: vec![node("upstream"), down],
             edges: vec![DagEdgeData {

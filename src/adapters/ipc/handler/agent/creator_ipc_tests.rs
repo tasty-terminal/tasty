@@ -43,7 +43,7 @@ fn ok(resp: tasty_ipc::protocol::JsonRpcResponse) -> Value {
 fn create(core: &mut crate::app::services::AppServices, dag: &str, caller: Option<u32>) -> Value {
     let mut params = json!({"workspace_id": 1, "name": dag,
         "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
-        "metadata": {"dag": dag}});
+        "metadata": {"workflow": dag}});
     if let Some(c) = caller {
         params["caller_surface_id"] = json!(c);
     }
@@ -83,20 +83,20 @@ fn task_create_records_the_caller_surface_and_dag_list_reports_it() {
     assert_eq!(
         dag_creators(&mut core, None),
         vec![
-            ("d:anon".to_string(), json!([])),
-            ("d:mine".to_string(), json!([7]))
+            ("m:anon".to_string(), json!([])),
+            ("m:mine".to_string(), json!([7]))
         ]
     );
     assert_eq!(
         dag_creators(&mut core, Some(7)),
-        vec![("d:mine".to_string(), json!([7]))]
+        vec![("m:mine".to_string(), json!([7]))]
     );
     assert!(dag_creators(&mut core, Some(8)).is_empty());
 
     let dag = ok(call(
         &mut core,
         "agent.workflow_get",
-        json!({"workspace_id": 1, "id": "d:mine"}),
+        json!({"workspace_id": 1, "id": "m:mine"}),
     ));
     assert_eq!(dag["workflow"]["created_by_surfaces"], json!([7]));
 }
@@ -106,9 +106,9 @@ fn task_graph_submit_records_the_caller_surface_on_every_task() {
     let mut core = core();
     let graph = json!({"contract_version": 2, "durability": "best_effort", "tasks": [
         {"id": "g.a", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
-         "metadata": {"dag": "graph"}},
+         "metadata": {"workflow": "graph"}},
         {"id": "g.b", "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
-         "depends_on": ["g.a"], "metadata": {"dag": "graph"}}]});
+         "depends_on": ["g.a"], "metadata": {"workflow": "graph"}}]});
     let submitted = ok(call(
         &mut core,
         "agent.task_graph_submit",
@@ -119,7 +119,7 @@ fn task_graph_submit_records_the_caller_surface_on_every_task() {
     }
     assert_eq!(
         dag_creators(&mut core, Some(4)),
-        vec![("d:graph".to_string(), json!([4]))]
+        vec![("m:graph".to_string(), json!([4]))]
     );
 }
 
@@ -131,7 +131,7 @@ fn task_create_ignores_a_malformed_caller_surface_while_the_dag_list_filter_reje
     for (dag, bad) in [("word", json!("seven")), ("over", json!(4_294_967_296u64))] {
         let mut params = json!({"workspace_id": 1, "name": dag,
             "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
-            "metadata": {"dag": dag}});
+            "metadata": {"workflow": dag}});
         params["caller_surface_id"] = bad;
         let made = ok(call(&mut core, "agent.task_create", params));
         assert!(made.get("created_by_surface").is_none(), "{made}");
@@ -139,8 +139,8 @@ fn task_create_ignores_a_malformed_caller_surface_while_the_dag_list_filter_reje
     assert_eq!(
         dag_creators(&mut core, None),
         vec![
-            ("d:over".to_string(), json!([])),
-            ("d:word".to_string(), json!([]))
+            ("m:over".to_string(), json!([])),
+            ("m:word".to_string(), json!([]))
         ]
     );
 }
@@ -163,7 +163,7 @@ fn old_dag_methods_are_rejected_and_new_responses_carry_workflow_fields() {
     let mut core = core();
     create(&mut core, "w", None);
     for old in ["agent.dag_list", "agent.dag_get", "agent.dag_report"] {
-        let resp = call(&mut core, old, json!({"workspace_id": 1, "id": "d:w"}));
+        let resp = call(&mut core, old, json!({"workspace_id": 1, "id": "m:w"}));
         let err = resp
             .error
             .unwrap_or_else(|| panic!("{old} must be rejected"));
@@ -180,16 +180,16 @@ fn old_dag_methods_are_rejected_and_new_responses_carry_workflow_fields() {
         let get = ok(call(
             &mut core,
             "agent.workflow_get",
-            json!({"workspace_id": 1, "id": "d:w", "format": format}),
+            json!({"workspace_id": 1, "id": "m:w", "format": format}),
         ));
-        assert_eq!(get["workflow"]["id"], json!("d:w"), "{get}");
+        assert_eq!(get["workflow"]["id"], json!("m:w"), "{get}");
         assert!(get.get("dag").is_none(), "{get}");
     }
     let report = ok(call(
         &mut core,
         "agent.workflow_report",
-        json!({"workspace_id": 1, "id": "d:w"}),
+        json!({"workspace_id": 1, "id": "m:w"}),
     ));
-    assert_eq!(report["workflow"], json!("d:w"), "{report}");
+    assert_eq!(report["workflow"], json!("m:w"), "{report}");
     assert!(report.get("dag").is_none(), "{report}");
 }

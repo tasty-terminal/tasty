@@ -1,6 +1,6 @@
 //! 워크스페이스의 작업을 DAG별로 묶은 조회 결과. 별도 DAG 레코드는 저장하지 않는다.
 //!
-//! metadata.dag가 공백뿐이지 않은 문자열이면 같은 키로 묶고, 나머지는 약연결 컴포넌트로 나눈다.
+//! metadata.workflow가 공백뿐이지 않은 문자열이면 같은 키로 묶고, 나머지는 약연결 컴포넌트로 나눈다.
 //! depends_on·Fallback.task·Reduce.inputs와 metadata.fallback_of 관계를 사용한다.
 //! fallback_of도 읽어 동적으로 만든 fallback이 원래 그룹에 포함되게 한다.
 
@@ -15,8 +15,8 @@ use super::{
 };
 use crate::AgentError;
 
-/// `DagSummary::id` 접두 — explicit(=`metadata.dag`) 그룹.
-const EXPLICIT_ID_PREFIX: &str = "d:";
+/// `DagSummary::id` 접두 — explicit(=`metadata.workflow`) 그룹.
+const EXPLICIT_ID_PREFIX: &str = "m:";
 /// `DagSummary::id` 접두 — derived(=약연결 컴포넌트) 그룹.
 const DERIVED_ID_PREFIX: &str = "c:";
 
@@ -117,16 +117,16 @@ impl DagStateCounts {
 /// 뜨지 않는다(그 정리는 부팅 시 자동 GC 의 책임이다).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DagSummary {
-    /// 그룹 식별자. explicit 은 `d:<metadata.dag 값>`, derived 는 `c:<root_task_id>`.
+    /// 그룹 식별자. explicit 은 `m:<metadata.workflow 값>`, derived 는 `c:<root_task_id>`.
     /// 접두 덕에 두 출처가 섞여도 충돌하지 않는다.
     ///
     /// 완전한 신원은 `(workspace_id, id)` 다 — explicit 키는 사용자가 정하므로 서로 다른
-    /// workspace 가 같은 `metadata.dag` 값을 쓰면 `id` 만으로는 구분되지 않는다.
+    /// workspace 가 같은 `metadata.workflow` 값을 쓰면 `id` 만으로는 구분되지 않는다.
     pub id: String,
     pub workspace_id: WorkspaceId,
-    /// 표시 이름. `metadata.dag_name` > explicit 그룹 키 > root task 의 `name` 순.
+    /// 표시 이름. `metadata.workflow_name` > explicit 그룹 키 > root task 의 `name` 순.
     pub name: String,
-    /// `"explicit"`(=`metadata.dag` 로 명시) 또는 `"derived"`(=연결성에서 도출).
+    /// `"explicit"`(=`metadata.workflow` 로 명시) 또는 `"derived"`(=연결성에서 도출).
     pub source: &'static str,
     pub task_count: usize,
     pub state_counts: DagStateCounts,
@@ -225,10 +225,10 @@ fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<Dag
     out
 }
 
-/// `metadata.dag` 가 (공백만은 아닌) 문자열이면 그 값.
+/// `metadata.workflow` 가 (공백만은 아닌) 문자열이면 그 값.
 fn explicit_dag_key(task: &Task) -> Option<&str> {
     task.metadata
-        .get("dag")
+        .get("workflow")
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -431,12 +431,12 @@ fn summarize(
         created_at = 0;
     }
 
-    // 이름은 그룹 내 결정론적 최소 task 부터 훑어 첫 `metadata.dag_name` 을 채택한다.
+    // 이름은 그룹 내 결정론적 최소 task 부터 훑어 첫 `metadata.workflow_name` 을 채택한다.
     let name = sorted
         .iter()
         .find_map(|t| {
             t.metadata
-                .get("dag_name")
+                .get("workflow_name")
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())

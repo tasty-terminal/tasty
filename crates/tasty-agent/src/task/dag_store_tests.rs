@@ -35,7 +35,7 @@ fn opts(
         command,
         depends_on: depends_on.iter().map(|id| (*id).clone()).collect(),
         on_failure,
-        metadata: serde_json::json!({"dag": "g"}),
+        metadata: serde_json::json!({"workflow": "g"}),
         now_ms: 1000,
     }
 }

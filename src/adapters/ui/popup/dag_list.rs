@@ -747,16 +747,16 @@ mod tests {
     fn 갱신시각_동률은_id_내림차순으로_끊는다() {
         let mut rows = vec![
             row("c:t-1", 500, 1),
-            row("d:beta", 500, 1),
+            row("m:beta", 500, 1),
             row("c:t-2", 500, 1),
         ];
         sort_recent_first(&mut rows);
-        assert_eq!(ids(&rows), ["d:beta", "c:t-2", "c:t-1"]);
+        assert_eq!(ids(&rows), ["m:beta", "c:t-2", "c:t-1"]);
     }
 
     #[test]
     fn 갱신시각과_id_가_모두_같으면_workspace_로_끊는다() {
-        let mut rows = vec![row("d:same", 500, 7), row("d:same", 500, 2)];
+        let mut rows = vec![row("m:same", 500, 7), row("m:same", 500, 2)];
         sort_recent_first(&mut rows);
         assert_eq!(
             rows.iter().map(|r| r.workspace_id).collect::<Vec<_>>(),
@@ -768,10 +768,10 @@ mod tests {
     fn 반복_정렬은_같은_결과를_낸다() {
         let build = || {
             vec![
-                row("d:alpha", 500, 3),
+                row("m:alpha", 500, 3),
                 row("c:t-9", 500, 1),
                 row("c:t-1", 900, 2),
-                row("d:zeta", 100, 1),
+                row("m:zeta", 100, 1),
             ]
         };
         let mut once = build();
@@ -805,9 +805,9 @@ mod tests {
     #[test]
     fn derived_와_explicit_이_출처와_무관하게_섞인다() {
         let mut rows = vec![
-            row("d:old-explicit", 100, 1),
+            row("m:old-explicit", 100, 1),
             row("c:t-new-derived", 900, 1),
-            row("d:new-explicit", 800, 1),
+            row("m:new-explicit", 800, 1),
             row("c:t-old-derived", 200, 1),
         ];
         sort_recent_first(&mut rows);
@@ -815,9 +815,9 @@ mod tests {
             ids(&rows),
             [
                 "c:t-new-derived",
-                "d:new-explicit",
+                "m:new-explicit",
                 "c:t-old-derived",
-                "d:old-explicit"
+                "m:old-explicit"
             ]
         );
     }

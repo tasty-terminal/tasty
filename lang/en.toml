@@ -6352,7 +6352,7 @@ help = "Workspace id (focus-independent — required)"
 help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
 
 [cli.help._root.agent.workflow-list]
-about = "List every registered DAG. A DAG is derived, not stored: tasks tagged with the same `metadata.dag` string form one explicit group, and the rest are grouped by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Omit `--workspace` to scan every live workspace"
+about = "List every registered DAG. A DAG is derived, not stored: tasks tagged with the same `metadata.workflow` string form one explicit group, and the rest are grouped by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Omit `--workspace` to scan every live workspace"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "Restrict to one workspace. Omitted = every live workspace"
@@ -6364,7 +6364,7 @@ help = "Also include each DAG's task id list (`task_ids`)"
 about = "Output one DAG (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot — the same node/edge shape as `task-graph`, restricted to that DAG"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "DAG id from `workflow-list` (`d:<metadata.dag>` or `c:<root task id>`)"
+help = "DAG id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "Restrict the lookup to one workspace. Explicit ids are user-chosen, so two workspaces can carry the same one; pass this to disambiguate"
@@ -6376,7 +6376,7 @@ help = "Format: table | json | dot. Default: table (parent ID table). The table 
 about = "Output a DAG's report: for each task, the automatic part projected from its stored state and the custom notes of every attempt. Standard output and error are left out unless `--include-raw` is given"
 
 [cli.help._root.agent.workflow-report.arg.workflow]
-help = "DAG id from `workflow-list` (`d:<metadata.dag>` or `c:<root task id>`)"
+help = "DAG id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
 help = "Restrict the lookup to one workspace. Omitted = every live workspace"

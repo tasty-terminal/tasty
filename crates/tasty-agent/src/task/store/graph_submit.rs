@@ -196,7 +196,7 @@ impl TaskStore<'_> {
             };
             // 제출한 그래프를 한 표시 그룹으로 묶는다. 호출자가 정한 그룹은 그대로 둔다.
             if let Some(m) = metadata.as_object_mut() {
-                m.entry("dag")
+                m.entry("workflow")
                     .or_insert_with(|| Value::String(graph_id.clone()));
             }
             planned.push(Task {

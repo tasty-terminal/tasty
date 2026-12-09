@@ -197,7 +197,7 @@ fn v1_fixtures() -> Vec<Value> {
             "depends_on": ["t-1-000000"], "state": {"kind": "succeeded"},
             "created_at": 4, "finished_at": 5,
             "result": {"exit_code": 0, "output": [{"pid": 9}, "two", 9007199254740993_u64]},
-            "on_failure": {"kind": "abort"}, "metadata": {"dag": "d"}, "reserved_for_fallback": false
+            "on_failure": {"kind": "abort"}, "metadata": {"workflow": "d"}, "reserved_for_fallback": false
         }),
         json!({
             "id": "t-1-000002", "workspace_id": 1, "name": "summarize",

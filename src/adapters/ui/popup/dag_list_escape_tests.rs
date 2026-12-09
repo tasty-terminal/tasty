@@ -304,7 +304,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         workspace_id: 1,
         dags: Vec::new(),
         current: Some(DagGraphData {
-            id: "d:esc".to_string(),
+            id: "m:esc".to_string(),
             name: "esc".to_string(),
             nodes: vec![node("only")],
             edges: Vec::new(),
@@ -318,7 +318,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
             if let PopupPayload::DagList(dag) = &mut p.payload {
                 dag.open_workspace = Some(1);
-                dag.open_dag = Some("d:esc".to_string());
+                dag.open_dag = Some("m:esc".to_string());
                 dag.graph.source.data = Some(data.clone());
                 if select {
                     dag.graph.canvas.selected = Some("only".to_string());

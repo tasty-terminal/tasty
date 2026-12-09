@@ -47,7 +47,7 @@ impl DagDirection {
 /// Task DAG 관찰 surface.
 pub struct DagGraphSurface {
     pub id: SurfaceId,
-    /// 관찰 대상 DAG 의 식별자(`agent.workflow_list` 의 `DagSummary::id` — `d:<키>` 또는
+    /// 관찰 대상 DAG 의 식별자(`agent.workflow_list` 의 `DagSummary::id` — `m:<키>` 또는
     /// `c:<root task id>`).
     ///
     /// `None` 이면 host view 가 workspace 안에서 자동 선택한다(진행 중인 DAG 우선,
@@ -101,7 +101,7 @@ impl Surface for DagGraphSurface {
 
     fn display_name(&self) -> String {
         // 사용자 DAG 키는 제목으로 쓰고 자동 생성 ID는 기본 표시명으로 대신한다.
-        match self.dag_id.as_deref().and_then(|id| id.strip_prefix("d:")) {
+        match self.dag_id.as_deref().and_then(|id| id.strip_prefix("m:")) {
             Some(key) if !key.is_empty() => key.to_string(),
             _ => self.type_name().to_string(),
         }
@@ -152,7 +152,7 @@ mod tests {
     fn display_name_uses_explicit_dag_key_only() {
         let mut s = DagGraphSurface::new(7);
         assert_eq!(s.display_name(), "Workflow");
-        s.dag_id = Some("d:build-and-deploy".to_string());
+        s.dag_id = Some("m:build-and-deploy".to_string());
         assert_eq!(s.display_name(), "build-and-deploy");
         s.dag_id = Some("c:t-1700000000-000001".to_string());
         assert_eq!(s.display_name(), "Workflow");

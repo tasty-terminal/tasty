@@ -30,7 +30,7 @@ fn opts(name: &str, creator: Option<u32>, dag: &str) -> TaskCreateOpts {
         command: run_cmd(),
         depends_on: vec![],
         on_failure: OnFailure::Abort,
-        metadata: json!({ "dag": dag }),
+        metadata: json!({ "workflow": dag }),
         now_ms: 1000,
         created_by_surface: creator,
     }
@@ -184,11 +184,11 @@ fn a_dag_lists_every_creator_once_in_order() {
         .collect();
     assert_eq!(
         creators,
-        vec![("d:a", vec![3, 7]), ("d:b", vec![]), ("d:c", vec![3])]
+        vec![("m:a", vec![3, 7]), ("m:b", vec![]), ("m:c", vec![3])]
     );
 
     let ids = |dags: Vec<DagSummary>| dags.into_iter().map(|d| d.id).collect::<Vec<_>>();
-    assert_eq!(ids(dags_created_by(dags.clone(), 3)), vec!["d:a", "d:c"]);
-    assert_eq!(ids(dags_created_by(dags.clone(), 7)), vec!["d:a"]);
+    assert_eq!(ids(dags_created_by(dags.clone(), 3)), vec!["m:a", "m:c"]);
+    assert_eq!(ids(dags_created_by(dags.clone(), 7)), vec!["m:a"]);
     assert!(dags_created_by(dags, 4).is_empty());
 }

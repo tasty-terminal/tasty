@@ -712,7 +712,7 @@ mod tests {
     fn summary() -> DagSummary {
         DagSummary {
             created_by_surfaces: Vec::new(),
-            id: "d:t".to_string(),
+            id: "m:t".to_string(),
             workspace_id: 1,
             name: "t".to_string(),
             source: "explicit",

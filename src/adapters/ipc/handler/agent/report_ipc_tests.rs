@@ -78,7 +78,7 @@ fn a_running_attempt_takes_notes_by_its_address_and_the_workflow_report_shows_th
         &mut core,
         "agent.task_graph_submit",
         json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
-            {"id": "a", "metadata": {"dag": "rep"}, "output_schema": {"type": "int64"},
+            {"id": "a", "metadata": {"workflow": "rep"}, "output_schema": {"type": "int64"},
              "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]}}),
     );
     // runner 의 dispatch 와 Running 전이를 저장소로 만든다.
@@ -127,9 +127,9 @@ fn a_running_attempt_takes_notes_by_its_address_and_the_workflow_report_shows_th
     let report = call(
         &mut core,
         "agent.workflow_report",
-        json!({"id": "d:rep", "workspace_id": 1}),
+        json!({"id": "m:rep", "workspace_id": 1}),
     );
-    assert_eq!(report["workflow"], json!("d:rep"), "{report}");
+    assert_eq!(report["workflow"], json!("m:rep"), "{report}");
     let task = &report["tasks"][0];
     assert_eq!(task["task_id"], json!("a"));
     assert_eq!(task["auto"]["kind"], json!("run"));
@@ -141,7 +141,7 @@ fn a_running_attempt_takes_notes_by_its_address_and_the_workflow_report_shows_th
     let e = call_raw(
         &mut core,
         "agent.workflow_report",
-        json!({"id": "d:rep", "workspace_id": 1, "attempt": 1}),
+        json!({"id": "m:rep", "workspace_id": 1, "attempt": 1}),
     )
     .error
     .expect("rejected");
@@ -149,7 +149,7 @@ fn a_running_attempt_takes_notes_by_its_address_and_the_workflow_report_shows_th
     let e = call_raw(
         &mut core,
         "agent.workflow_report",
-        json!({"id": "d:rep", "workspace_id": 1, "task": "nope"}),
+        json!({"id": "m:rep", "workspace_id": 1, "task": "nope"}),
     )
     .error
     .expect("rejected");

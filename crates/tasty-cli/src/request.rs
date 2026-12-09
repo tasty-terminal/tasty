@@ -1124,7 +1124,7 @@ mod tests {
             "tasty",
             "agent",
             "workflow-report",
-            "d:rep",
+            "m:rep",
             "--task",
             "a",
             "--attempt",
@@ -1133,7 +1133,7 @@ mod tests {
         assert_eq!(req.method, "agent.workflow_report");
         assert_eq!(
             req.params,
-            serde_json::json!({"id": "d:rep", "task": "a", "attempt": 2, "include_raw": false})
+            serde_json::json!({"id": "m:rep", "task": "a", "attempt": 2, "include_raw": false})
         );
         let req = command_to_request(&parsed(&[
             "tasty",
@@ -1156,7 +1156,7 @@ mod tests {
                 "tasty",
                 "agent",
                 "workflow-report",
-                "d:rep",
+                "m:rep",
                 "--attempt",
                 "1"
             ])

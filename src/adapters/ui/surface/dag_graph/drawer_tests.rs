@@ -43,7 +43,7 @@ fn view_with_waiter_selected() -> DagGraphView {
         since: 0,
     });
     let graph = DagGraphData {
-        id: "d:drawer".to_string(),
+        id: "m:drawer".to_string(),
         name: "drawer".to_string(),
         nodes: vec![node("upstream", DagStatus::Succeeded), waiter],
         edges: vec![DagEdgeData {

@@ -532,17 +532,17 @@ mod tests {
     #[test]
     fn explicit_target_is_never_silently_substituted() {
         let summaries = vec![
-            summary("d:one", "running", 10),
-            summary("d:two", "waiting", 20),
+            summary("m:one", "running", 10),
+            summary("m:two", "waiting", 20),
         ];
-        assert_eq!(pick_target(&summaries, Some("d:two")).unwrap().id, "d:two");
-        assert!(pick_target(&summaries, Some("d:gone")).is_none());
-        assert_eq!(pick_target(&summaries, None).unwrap().id, "d:one");
+        assert_eq!(pick_target(&summaries, Some("m:two")).unwrap().id, "m:two");
+        assert!(pick_target(&summaries, Some("m:gone")).is_none());
+        assert_eq!(pick_target(&summaries, None).unwrap().id, "m:one");
         let idle = vec![
-            summary("d:one", "succeeded", 10),
-            summary("d:two", "waiting", 20),
+            summary("m:one", "succeeded", 10),
+            summary("m:two", "waiting", 20),
         ];
-        assert_eq!(pick_target(&idle, None).unwrap().id, "d:two");
+        assert_eq!(pick_target(&idle, None).unwrap().id, "m:two");
         assert!(pick_target(&[], None).is_none());
     }
 
@@ -598,7 +598,7 @@ mod tests {
     /// `(id, 상태)` 목록 → 앞 노드에서 뒤 노드로 이어지는 사슬 그래프.
     fn graph_data(nodes: &[(&str, DagStatus)]) -> DagData {
         let graph = DagGraphData {
-            id: "d:test".to_string(),
+            id: "m:test".to_string(),
             name: "test".to_string(),
             nodes: nodes
                 .iter()
