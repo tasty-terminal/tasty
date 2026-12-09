@@ -92,6 +92,9 @@ pub(crate) struct NotificationPush {
     /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
     pub terminal_event: bool,
     pub belonging: NotificationBelonging,
+    /// 새 알림일 때 알림음을 낼지. 벨 알림만 `false`다(터미널 벨 소리는 알림과 별개 경로).
+    /// `false`면 이 기기의 재생도, attach client로의 소리 넘김도 하지 않는다.
+    pub sound: bool,
 }
 
 impl From<NotificationPush> for DomainIntent {
@@ -106,6 +109,7 @@ impl From<NotificationPush> for DomainIntent {
             merge: notice.merge,
             terminal_event: notice.terminal_event,
             belonging: notice.belonging,
+            sound: notice.sound,
         }
     }
 }
@@ -364,6 +368,9 @@ pub(crate) enum DomainIntent {
         /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
         terminal_event: bool,
         belonging: NotificationBelonging,
+        /// 새 알림일 때 알림음을 낼지. 벨 알림만 `false`다(터미널 벨 소리는 알림과 별개 경로).
+        /// `false`면 이 기기의 재생도, attach client로의 소리 넘김도 하지 않는다.
+        sound: bool,
     },
     #[cfg(feature = "gui")]
     MarkNotificationRead {
@@ -465,6 +472,9 @@ pub(crate) enum CoreEvent {
         /// 서버가 만들어 소리를 넘겨주므로 client는 이 알림의 소리를 내지 않는다.
         terminal_event: bool,
         belonging: NotificationBelonging,
+        /// 새 알림일 때 알림음을 낼지. 벨 알림만 `false`다(터미널 벨 소리는 알림과 별개 경로).
+        /// `false`면 이 기기의 재생도, attach client로의 소리 넘김도 하지 않는다.
+        sound: bool,
     },
     #[cfg(feature = "gui")]
     NotificationReadRequested {

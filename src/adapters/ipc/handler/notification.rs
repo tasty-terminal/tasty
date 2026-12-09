@@ -133,6 +133,7 @@ pub fn handle_notification_create(
         merge: crate::app::command::NotificationMerge::Coalesce,
         terminal_event: false,
         belonging,
+        sound: true,
     });
     JsonRpcResponse::success(id, json!({ "created": true }))
 }

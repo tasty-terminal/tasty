@@ -255,8 +255,9 @@ fn handle_core_event(core: &mut AppServices, engine: &mut EngineMut<'_>, event: 
             merge,
             terminal_event: _,
             belonging,
+            sound,
         } => {
-            if push_notification(engine, ws_id, surface_id, title, body, level, merge) {
+            if push_notification(engine, ws_id, surface_id, title, body, level, merge) && sound {
                 engine.hand_notification_sound_to_attach_client(ws_id, surface_id, belonging);
             }
         }
@@ -352,6 +353,7 @@ pub(crate) fn queue_system_notices(state: &mut RequestContext, engine: &EngineMu
                 merge: crate::app::command::NotificationMerge::Separate,
                 terminal_event: false,
                 belonging,
+                sound: true,
             }
             .from_system(),
         );
@@ -572,6 +574,7 @@ mod tests {
                     merge,
                     terminal_event: false,
                     belonging: crate::app::command::NotificationBelonging::Workspace,
+                    sound: true,
                 }
                 .from_system(),
             );
@@ -651,10 +654,11 @@ mod tests {
                 })
                 .count()
         };
-        let push = |state: &mut RequestContext,
-                    level,
-                    merge: NotificationMerge,
-                    belonging: NotificationBelonging| {
+        let push_with = |state: &mut RequestContext,
+                         level,
+                         merge: NotificationMerge,
+                         belonging: NotificationBelonging,
+                         sound: bool| {
             state.dispatch_intent(
                 DomainIntent::PushNotification {
                     level,
@@ -666,9 +670,13 @@ mod tests {
                     merge,
                     terminal_event: false,
                     belonging,
+                    sound,
                 }
                 .from_system(),
             );
+        };
+        let push = |state: &mut RequestContext, level, merge, belonging| {
+            push_with(state, level, merge, belonging, true)
         };
         let unread = |engine: &EngineMut<'_>| engine.live.notifications.unread_count();
         let (info, warning, error) = (
@@ -698,6 +706,19 @@ mod tests {
         drain_pending_intents(&mut core, &mut state, &mut engine);
         assert_eq!(engine.live.notifications.all().count(), items + 1);
         assert_eq!(sounds(), 0, "따로 쌓인 놓인 항목에 합쳐진 알림");
+
+        // 소리 없는 알림(벨 알림)은 새 항목으로 저장되지만 소리 프레임을 만들지 않는다.
+        let items = engine.live.notifications.all().count();
+        push_with(
+            &mut state,
+            warning,
+            NotificationMerge::Separate,
+            Workspace,
+            false,
+        );
+        drain_pending_intents(&mut core, &mut state, &mut engine);
+        assert_eq!(engine.live.notifications.all().count(), items + 1);
+        assert_eq!(sounds(), 0, "소리 없는 알림");
     }
 
     // 반복해서 큐에 넣도록 once가 아닌 훅을 등록한다.

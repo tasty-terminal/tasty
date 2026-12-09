@@ -19,10 +19,12 @@
 
 ### Added
 
+- **터미널 벨 소리.** 보고 있는 터미널(활성 창에서 키 입력을 받는 터미널)에서 BEL이 울리면 알림 소리 재생기로 소리를 낸다. 다른 터미널의 BEL이나 다른 앱을 보고 있을 때는 소리가 없다. 설정 화면 터미널 탭 "벨 소리"(`general.bell_sound`, 기본 켬)로 끈다. 알림 설정과 무관하다.
 - **`com.tasty.pi`(pi 코딩 에이전트 통합 플러그인)를 공식 플러그인 id로 받는다.** 전에는 `tasty plugin install`과 Plugins 창의 추가가 `plugin id 'com.tasty.pi' uses the reserved com.tasty. prefix but is not an official Tasty plugin`으로 거절했고, 플러그인 폴더에 직접 넣은 것은 확인 필요 탭의 예약 id 항목으로만 보였다. 이 플러그인은 배포 패키지에 들어 있지 않다. 따로 받아 설치하며, 서명이 없는 산출물은 다른 플러그인처럼 미인증 설치 선택을 거친다. [플러그인 관리 — 예약 id](docs/features/plugin-system/index.md#예약-id-comtasty).
 
 ### Changed
 
+- **벨 알림이 알림 소리를 내지 않는다.** 터미널 BEL의 소리는 위 Added의 "터미널 벨 소리"로만 난다.
 - **벨 알림의 기본값이 꺼짐이 되고, 설정이 알림 탭으로 옮겨진다.** 기본 설정에서 터미널 BEL은 알림을 만들지 않는다. 전처럼 받으려면 설정 화면 알림 탭의 "벨 알림 표시"를 켠다(저장 키 `general.bell_notification`은 그대로다). 설정 파일에 값이 이미 저장돼 있으면 그 값을 따른다.
 
 ### Removed
@@ -32,7 +34,7 @@
 ### Fixed
 
 - 같은 임시 폴더를 쓰는 다른 PID 네임스페이스의 Tasty(예: 호스트의 임시 폴더를 그대로 물린 컨테이너 안팎)가 서로의 플러그인 보조 채널 소켓 파일을 지우지 않는다. 전에는 한쪽이 시작하면서 다른 쪽의 살아 있는 소켓을 지워, 그 뒤에 뜨는 플러그인이 공유 버퍼 전달을 쓰지 못했다.
-- **원격 attach한 GUI client가 워크스페이스를 점유해도, 그 워크스페이스에 속한 알림의 소리만 client에서 난다.** 속한 알림은 요청이 그 워크스페이스나 surface를 지정한 알림과 그 워크스페이스 터미널의 OSC 알림·Bell이다. 표시 위치로만 그 워크스페이스에 놓인 알림(이상 탐지, cost cap, 대상 없는 승인 요청, 대상 없이 하나뿐인 워크스페이스로 간 `tasty notify`, 대상이 없거나 사라진 시스템 사건, 복원·저장 알림)의 소리는 client로 넘기지 않고 서버의 `notification.sound` 설정을 따른다(헤드리스 서버는 소리를 내지 않는다). 전에는 이런 알림의 소리도 그 워크스페이스를 점유한 client에서 났다. 이 동작은 0.15.0부터 적용돼 있었고, 그때 빠진 기록을 여기에 남긴다. [알림 (Notifications)](docs/features/notifications/index.md).
+- **원격 attach한 GUI client가 워크스페이스를 점유해도, 그 워크스페이스에 속한 알림의 소리만 client에서 난다.** 속한 알림은 요청이 그 워크스페이스나 surface를 지정한 알림과 그 워크스페이스 터미널의 OSC 알림·Bell이다. 표시 위치로만 그 워크스페이스에 놓인 알림(이상 탐지, cost cap, 대상 없는 승인 요청, 대상 없이 하나뿐인 워크스페이스로 간 `tasty notify`, 대상이 없거나 사라진 시스템 사건, 복원·저장 알림)의 소리는 client로 넘기지 않고 서버의 `notification.sound` 설정을 따른다(헤드리스 서버는 소리를 내지 않는다). 전에는 이런 알림의 소리도 그 워크스페이스를 점유한 client에서 났다. 이 동작은 0.15.0부터 적용돼 있었고, 그때 빠진 기록을 여기에 남긴다. 이번 판부터 Bell 알림은 어디서도 소리를 내지 않는다(위 Changed). [알림 (Notifications)](docs/features/notifications/index.md).
 
 ## [0.15.1] - 2026-12-08
 

@@ -33,6 +33,7 @@ impl App {
                 merge: crate::app::command::NotificationMerge::Separate,
                 terminal_event: false,
                 belonging,
+                sound: true,
             }
             .from_system();
             if let Err(e) = self.dispatch_domain_intent(DispatchSource::Engine(engine_id), intent) {

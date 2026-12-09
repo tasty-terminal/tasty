@@ -50,6 +50,7 @@ impl AppServices {
                 merge,
                 terminal_event,
                 belonging,
+                sound,
             } => Ok(vec![CoreEvent::NotificationPushRequested {
                 level,
                 ws_id,
@@ -60,6 +61,7 @@ impl AppServices {
                 merge,
                 terminal_event,
                 belonging,
+                sound,
             }]),
             #[cfg(feature = "gui")]
             DomainIntent::MarkNotificationRead { id } => {

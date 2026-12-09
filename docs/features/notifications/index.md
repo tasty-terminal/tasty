@@ -26,7 +26,7 @@ LNB 요약 영역은 펼친 사이드바와 접힌 레일 모두에서 세 레�
 
 termwiz Parser 의 OSC 액션을 인터셉트해 알림 이벤트 생성 — OSC 9(iTerm2/ConEmu), OSC 99(Kitty), OSC 777(rxvt), BEL. (OSC 7=cwd 변경, OSC 0/2=타이틀 변경은 알림이 아닌 별도 처리.)
 
-**벨(BEL) 토글**: BEL 알림(제목은 `notification.bell_title` 번역값)은 전역 `notification.enabled` 위에 벨 전용 `general.bell_notification`(기본 off, 설정 화면의 알림 탭 "벨 알림 표시")을 한 겹 더 얹어 게이트한다. 기본 설정에서 벨은 알림이 아니다. off 면 토스트를 억제하되, 사용자가 등록한 `bell` 훅은 그대로 실행한다(훅=명시적 자동화 → 수동 반응인 토스트와 분리). `cascade_terminal_bell_ring` 참조.
+**벨(BEL) 토글**: BEL 알림(제목은 `notification.bell_title` 번역값)은 전역 `notification.enabled` 위에 벨 전용 `general.bell_notification`(기본 off, 설정 화면의 알림 탭 "벨 알림 표시")을 한 겹 더 얹어 게이트한다. 기본 설정에서 벨은 알림이 아니다. off 면 벨 알림 항목 자체를 만들지 않고, 사용자가 등록한 `bell` 훅은 그대로 실행한다(훅=명시적 자동화). `cascade_terminal_bell_ring` 참조.
 
 ### 제목은 표시 전용 — 식별은 별도 필드로
 
@@ -75,8 +75,10 @@ ID는 인스턴스의 공유 IdGenerator에서 발급하는 u64이며 재시작 
 `notification.sound`가 true이면 새 알림에 소리를 한 번 재생한다. macOS는 `NSBeep`,
 Windows는 `MessageBeep`, Linux는 `paplay` → `aplay` → `\a` 순서로 시도한다.
 headless는 소리를 내지 않는다. 기존 항목에 합쳐진 알림은 소리를 재생하지 않는다.
-터미널 Bell(BEL)은 그 자리에서 OS 소리를 내지 않고, Bell 알림(`general.bell_notification`)이
-켜져 있으면 그 알림이 새 항목일 때 위 소리를 한 번 낸다.
+벨 알림(`general.bell_notification`)은 켜져 있어도 소리를 내지 않는다(`NotificationPush.sound = false`).
+터미널 BEL의 소리는 알림과 별개다. `general.bell_sound`(기본 켬, 설정 화면 터미널 탭 "벨 소리")가 켜져 있고,
+BEL을 받은 창이 OS 포커스를 가졌고, 그 창에서 키 입력을 받는 터미널이 BEL을 낸 surface일 때만 위 재생기로 한 번 낸다
+(`cascade_terminal_bell_ring`의 `bell_sound_due`). 알림 켜기·알림 소리 설정과 무관하다.
 현재 OS 알림 센터로 보내는 기능은 없다.
 
 **원격 attach 대상의 알림 소리**: 점유한 workspace 에 속한 새 알림의 소리는 터미널 효과를 맡겠다고 선언한 GUI client 가 그 대상을 점유했을 때 client 에서 난다. 서버는 그 알림을 저장할 때 소리를 내지 않고 그 client 에 한 번 넘기며, client 는 자기 `notification.sound` 로 재생한다. 알림 저장·attention·`NotificationCreated`·훅은 서버에 그대로 남는다. CLI attach 와 이전 버전 client 가 점유한 대상은 서버가 소리를 낸다.

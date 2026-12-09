@@ -539,6 +539,7 @@ pub fn enqueue_approval(
             merge: crate::app::command::NotificationMerge::Coalesce,
             terminal_event: false,
             belonging,
+            sound: true,
         }
         .from_agent_ipc(),
     );

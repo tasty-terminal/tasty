@@ -142,6 +142,8 @@ pub struct GeneralSettings {
     /// BEL 수신 때 알림을 표시한다. 기본값은 끔이라 기본 설정에서 벨은 알림이 아니다. 전역 알림 설정도 적용한다.
     /// 꺼도 사용자가 등록한 bell hook은 계속 실행한다. 화면에서는 알림 탭에 있다.
     pub bell_notification: bool,
+    /// 보고 있는 터미널(활성 창에서 키 입력을 받는 터미널)에서 BEL이 울리면 소리를 낸다. 알림 설정과 무관하다.
+    pub bell_sound: bool,
     /// 마우스 추적 앱의 첫 클릭 때 Shift 우회 방법을 안내한다. 세션당 한 번이며 끄면 표시하지 않는다.
     /// 옛 right_click_capture_hint 키도 읽는다.
     #[serde(alias = "right_click_capture_hint")]
@@ -229,6 +231,7 @@ impl Default for GeneralSettings {
             allow_clipboard_read: false,
             reverse_screen_enabled: true,
             bell_notification: false,
+            bell_sound: true,
             mouse_capture_hint: true,
             mouse_capture_blacklist: Vec::new(),
             mouse_capture_banner_blacklist: Vec::new(),
@@ -934,6 +937,17 @@ mod tests {
         let out = toml::to_string(&g).unwrap();
         let g2: GeneralSettings = toml::from_str(&out).unwrap();
         assert!(g2.bell_notification);
+    }
+
+    #[test]
+    fn bell_sound_defaults_true_and_round_trips() {
+        assert!(GeneralSettings::default().bell_sound);
+        let missing: GeneralSettings = toml::from_str("scrollback_lines = 5000").unwrap();
+        assert!(missing.bell_sound);
+        let g: GeneralSettings = toml::from_str("bell_sound = false").unwrap();
+        assert!(!g.bell_sound);
+        let g2: GeneralSettings = toml::from_str(&toml::to_string(&g).unwrap()).unwrap();
+        assert!(!g2.bell_sound);
     }
 
     #[test]

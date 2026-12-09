@@ -28,6 +28,7 @@ pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     let confirm_close = SettingsRow::new(t("settings.terminal.confirm_close_label"));
     let inherit_cwd = SettingsRow::new(t("settings.terminal.inherit_cwd_label"));
     let reverse_screen = SettingsRow::new(t("settings.terminal.reverse_screen_label"));
+    let bell_sound = SettingsRow::new(t("settings.terminal.bell_sound_label"));
     let link_modifier = SettingsRow::new(t("settings.terminal.link_modifier_label"));
     #[cfg(target_os = "macos")]
     let option_as_meta = SettingsRow::new(t("settings.terminal.option_as_meta_label"));
@@ -41,6 +42,7 @@ pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
             &confirm_close,
             &inherit_cwd,
             &reverse_screen,
+            &bell_sound,
             &link_modifier,
             #[cfg(target_os = "macos")]
             &option_as_meta,
@@ -96,6 +98,11 @@ pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
             None,
             true,
         );
+    });
+
+    // 보고 있는 터미널의 BEL만 소리를 낸다. 벨 알림과 알림음 설정과는 따로다.
+    bell_sound.show(ui, &th, col, |ui| {
+        tasty_ui_widgets::switch(ui, &th, &mut settings.general.bell_sound, None, true);
     });
 
     link_modifier.show(ui, &th, col, |ui| {

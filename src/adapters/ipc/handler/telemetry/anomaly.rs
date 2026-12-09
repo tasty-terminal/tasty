@@ -44,6 +44,7 @@ pub(in crate::adapters::ipc::handler) fn fire_anomaly_notification(
         terminal_event: false,
         // 활성 workspace는 표시 위치일 뿐이다.
         belonging: crate::app::command::NotificationBelonging::Placed,
+        sound: true,
     });
 }
 
