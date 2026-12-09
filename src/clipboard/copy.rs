@@ -9,25 +9,59 @@ use super::error::ClipboardError;
 use super::terminal::TerminalClipboard;
 use crate::adapters::ui::{ToastKind, ToastManager, ToastScope};
 
-/// Writes `text` and shows the result: `key` (with `hint`) on success, the error's own toast on
+/// The success toast of a text copy. Its message key and toast kind are decided here only, so a new
+/// caller cannot pair a copy key with the wrong kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopyToast {
+    /// Text the user copied (`toast.copied`).
+    Copied,
+    /// Text the user cut: the copy also removed it from the field (`toast.cut`).
+    Cut,
+    /// A path the user copied (`toast.copied_path`).
+    CopiedPath,
+    /// Text a terminal program wrote with OSC 52 (`toast.copied_osc52`). It makes a write the user
+    /// did not ask for visible, so it is information rather than a success.
+    CopiedOsc52,
+}
+
+impl CopyToast {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Copied => "toast.copied",
+            Self::Cut => "toast.cut",
+            Self::CopiedPath => "toast.copied_path",
+            Self::CopiedOsc52 => "toast.copied_osc52",
+        }
+    }
+
+    fn kind(self) -> ToastKind {
+        match self {
+            Self::Copied | Self::Cut | Self::CopiedPath => ToastKind::Success,
+            Self::CopiedOsc52 => ToastKind::Info,
+        }
+    }
+}
+
+/// Writes `text` and shows the result: `toast` (with `hint`) on success, the error's own toast on
 /// failure. Returns whether the write succeeded.
 pub(crate) fn copy_text(
     clipboard: &mut TerminalClipboard,
     toasts: &mut ToastManager,
     text: &str,
     primary: bool,
-    key: &str,
+    toast: CopyToast,
     hint: Vec<String>,
     scope: ToastScope,
 ) -> bool {
     let result = write(clipboard, text, primary);
-    copy_feedback(toasts, result, key, hint, scope)
+    copy_feedback(toasts, result, toast, hint, scope)
 }
 
 /// Writes what an egui widget of the window copied since the last call, if anything, and shows
-/// the result in that window. A widget belongs to no surface, so the toast is window-wide; a cut
-/// shows the same toast because egui's output does not tell the two apart. Returns whether there
-/// was a copy, so the caller redraws to show the toast.
+/// the result in that window. A widget belongs to no surface, so the toast is window-wide. It is
+/// `toast.cut` only when the copy came from a cut that removed that text from a field
+/// ([`crate::gpu::EguiCopy`]), otherwise `toast.copied`. Returns whether there was a copy, so the
+/// caller redraws to show the toast.
 pub(crate) fn copy_egui_text(
     gpu: &mut crate::gpu::GpuState,
     clipboard: &mut TerminalClipboard,
@@ -38,23 +72,32 @@ pub(crate) fn copy_egui_text(
 
 /// [`copy_egui_text`] once the copy is taken out of the window's egui state.
 fn copy_taken_egui_text(
-    copied: Option<String>,
+    copied: Option<crate::gpu::EguiCopy>,
     clipboard: &mut TerminalClipboard,
     toasts: &mut ToastManager,
 ) -> bool {
-    let Some(text) = copied else {
+    let Some(copied) = copied else {
         return false;
     };
     copy_text(
         clipboard,
         toasts,
-        &text,
+        &copied.text,
         false,
-        "toast.copied",
+        egui_copy_toast(&copied),
         Vec::new(),
         ToastScope::Window,
     );
     true
+}
+
+/// The success toast of an egui widget's copy.
+fn egui_copy_toast(copied: &crate::gpu::EguiCopy) -> CopyToast {
+    if copied.cut {
+        CopyToast::Cut
+    } else {
+        CopyToast::Copied
+    }
 }
 
 fn write(
@@ -74,13 +117,13 @@ fn write(
 pub(crate) fn copy_feedback(
     toasts: &mut ToastManager,
     result: Result<(), ClipboardError>,
-    key: &str,
+    toast: CopyToast,
     hint: Vec<String>,
     scope: ToastScope,
 ) -> bool {
     match result {
         Ok(()) => {
-            toasts.push_with_hint(crate::i18n::t(key), ToastKind::Info, hint, scope);
+            toasts.push_with_hint(crate::i18n::t(toast.key()), toast.kind(), hint, scope);
             true
         }
         Err(error) => {
@@ -113,7 +156,7 @@ mod tests {
             &mut toasts,
             "text",
             false,
-            "toast.copied",
+            CopyToast::Copied,
             Vec::new(),
             ToastScope::Window,
         );
@@ -124,19 +167,49 @@ mod tests {
         );
     }
 
-    /// Given a finished write, When its feedback is shown, Then exactly one toast with the given
-    /// key appears.
+    /// Given a finished write, When its feedback is shown for each copy toast, Then exactly one
+    /// toast with that toast's message shows, a success for the user's copy, cut and path copy and
+    /// information for an OSC 52 write.
     #[test]
-    fn a_successful_copy_shows_one_toast_with_its_key() {
-        let mut toasts = ToastManager::new();
-        assert!(copy_feedback(
-            &mut toasts,
-            Ok(()),
-            "toast.copied",
-            Vec::new(),
-            ToastScope::Window,
-        ));
-        assert_eq!(toasts.messages(), vec![crate::i18n::t("toast.copied")]);
+    fn a_successful_copy_shows_one_toast_of_its_kind() {
+        for (toast, key, kind) in [
+            (CopyToast::Copied, "toast.copied", ToastKind::Success),
+            (CopyToast::Cut, "toast.cut", ToastKind::Success),
+            (
+                CopyToast::CopiedPath,
+                "toast.copied_path",
+                ToastKind::Success,
+            ),
+            (
+                CopyToast::CopiedOsc52,
+                "toast.copied_osc52",
+                ToastKind::Info,
+            ),
+        ] {
+            let mut toasts = ToastManager::new();
+            assert!(copy_feedback(
+                &mut toasts,
+                Ok(()),
+                toast,
+                Vec::new(),
+                ToastScope::Window,
+            ));
+            assert_eq!(toasts.messages(), vec![crate::i18n::t(key)], "{toast:?}");
+            assert_eq!(toasts.kinds(), vec![kind], "{toast:?}");
+        }
+    }
+
+    /// Given an egui copy that a cut made and one that a copy made, When the window picks their
+    /// toast, Then the cut gets "Text cut" and the copy gets "Copied".
+    #[test]
+    fn an_egui_cut_gets_the_cut_toast_and_a_copy_the_copied_toast() {
+        for (cut, toast) in [(true, CopyToast::Cut), (false, CopyToast::Copied)] {
+            let copied = crate::gpu::EguiCopy {
+                text: "text".into(),
+                cut,
+            };
+            assert_eq!(egui_copy_toast(&copied), toast);
+        }
     }
 
     /// Given a window (a boot screen, the quit dialog) whose clipboard cannot be written, When an
@@ -148,7 +221,10 @@ mod tests {
         assert!(!copy_taken_egui_text(None, &mut unavailable(), &mut toasts));
         assert!(toasts.messages().is_empty());
         assert!(copy_taken_egui_text(
-            Some("text".into()),
+            Some(crate::gpu::EguiCopy {
+                text: "text".into(),
+                cut: true,
+            }),
             &mut unavailable(),
             &mut toasts
         ));

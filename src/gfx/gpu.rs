@@ -30,6 +30,7 @@ use crate::runtime::engine_read::EngineRead;
 #[cfg(test)]
 pub(crate) use egui_bridge::keep_screen_while_minimized;
 use std::sync::Arc;
+pub(crate) use text_selection::EguiCopy;
 
 use anyhow::Result;
 use winit::dpi::PhysicalSize;
@@ -184,8 +185,9 @@ pub struct GpuState {
     pub(super) plugin_paste_target: Option<u64>,
     /// Native Wayland reads for plugin text fields that wait for another app's selection.
     pub(super) plugin_reads: plugin_paste_read::PluginPasteReads,
-    /// Text an egui widget copied, waiting for the window's owner (`take_egui_copy`).
-    pub(super) egui_copy: Option<String>,
+    /// Text an egui widget copied, waiting for the window's owner (`take_egui_copy`), and what the
+    /// input of the pass being run says about a cut.
+    pub(super) egui_copy: text_selection::HeldEguiCopy,
     /// Edit keys judged before egui-winit (`edit_keys.rs`).
     ime_field: Option<ime_field::Field>,
     pub(super) edit_keys: edit_keys::EditKeyState,
@@ -425,7 +427,7 @@ impl GpuState {
             held_pastes: text_selection::HeldPastes::default(),
             plugin_paste_target: None,
             plugin_reads: plugin_paste_read::PluginPasteReads::default(),
-            egui_copy: None,
+            egui_copy: text_selection::HeldEguiCopy::default(),
             edit_keys: edit_keys::EditKeyState::default(),
             ime_field: None,
             egui_renderer,

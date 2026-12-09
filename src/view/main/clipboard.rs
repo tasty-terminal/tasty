@@ -332,7 +332,7 @@ impl MainView {
         &mut self,
         text: &str,
         primary: bool,
-        key: &str,
+        toast: crate::clipboard::copy::CopyToast,
         hint: Vec<String>,
         scope: crate::adapters::ui::ToastScope,
     ) -> bool {
@@ -341,7 +341,7 @@ impl MainView {
             &mut self.state.toasts,
             text,
             primary,
-            key,
+            toast,
             hint,
             scope,
         )
@@ -353,7 +353,7 @@ impl MainView {
         self.copy_text(
             text,
             false,
-            "toast.copied",
+            crate::clipboard::copy::CopyToast::Copied,
             Vec::new(),
             crate::adapters::ui::ToastScope::Window,
         );
@@ -385,11 +385,11 @@ impl crate::state::MainViewState {
     pub(crate) fn clipboard_copy_feedback(
         &mut self,
         result: Result<(), crate::clipboard::error::ClipboardError>,
-        key: &str,
+        toast: crate::clipboard::copy::CopyToast,
         hint: Vec<String>,
         scope: crate::adapters::ui::ToastScope,
     ) -> bool {
-        crate::clipboard::copy::copy_feedback(&mut self.toasts, result, key, hint, scope)
+        crate::clipboard::copy::copy_feedback(&mut self.toasts, result, toast, hint, scope)
     }
 }
 

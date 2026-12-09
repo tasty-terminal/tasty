@@ -41,14 +41,17 @@ vi 복사는 쓰기에 실패하면 모드와 그 선택을 유지한다.
 호스트의 텍스트 복사는 모두 `src/clipboard/copy.rs`의 공통 함수를 거친다. 이 함수는 그 창의
 `TerminalClipboard`로 쓰고 결과를 그 창의 토스트로 보인다. 쓰기 백엔드는 `TerminalClipboard`가
 고른다. 네이티브 Wayland로 뜬 창은 그 창의 Wayland 선택, 그 밖(X11·XWayland·macOS·Windows)은
-arboard다. 성공하면 호출한 쪽이 정한 키의 Info 토스트를, 실패하면 위의 접근 불가·실패 토스트를
-한 장 띄운다.
+arboard다. 성공하면 호출한 쪽이 고른 성공 알림(`CopyToast`)을, 실패하면 위의 접근 불가·실패 토스트를
+한 장 띄운다. 사용자의 복사·잘라내기·경로 복사는 Success, OSC 52 쓰기는 Info다([토스트 종류](../../design/systems/toast.md#시각--레이아웃)).
 
 - **터미널**: 선택 복사, vi register, 링크·경로·서피스 ID 복사, 복사 단축키.
 - **egui 위젯**: 입력칸의 Ctrl+C·Ctrl+X, 선택 가능한 label의 복사, 복사 버튼(`ctx.copy_text`)이
   만드는 egui 복사 출력은 egui-winit이 쓰지 않는다. `GpuState`가 출력에서 꺼내 두고 그 창이
-  렌더 뒤에 공통 함수로 넘긴다. 토스트는 창 범위의 `toast.copied`다. egui 출력은 복사와
-  잘라내기를 구별하지 않으므로 잘라내기도 같은 토스트다. 메인 창, 설정·Preset·Plugins·종료 확인
+  렌더 뒤에 공통 함수로 넘긴다. 토스트는 창 범위의 `toast.copied`다. 편집 가능한 입력칸에서 잘라내기가
+  그 글자를 실제로 지웠을 때만 `toast.cut`("Text cut")이다. egui 출력은 복사와 잘라내기를 구별하지 않으므로
+  그 패스의 입력과 출력으로 정한다(조건의 정본은 `src/gfx/gpu/text_selection.rs`의 `hold_copied_text`와 그
+  시험). 선택 가능한 label·읽기 전용 입력칸의 잘라내기는 글자를 지우지 않으므로, 판정할 수 없는 경우와 함께
+  `toast.copied`다. 메인 창, 설정·Preset·Plugins·종료 확인
   창, 셸 경로 설정 화면, 부팅 오류 화면, 홈 사용 중 화면(App 생성 실패 화면 포함)이 모두 이렇게
   동작한다. 메인 창 밖의 창과 화면은 각자 `TerminalClipboard`와 토스트 스택을 가진다. 토스트
   수명은 설정의 토스트 표시 시간이고, 설정 snapshot이 없으면 기본 수명(2000ms)이다.

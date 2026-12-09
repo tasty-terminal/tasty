@@ -233,7 +233,7 @@ impl MainView {
             self.copy_text(
                 text,
                 false,
-                "toast.copied",
+                crate::clipboard::copy::CopyToast::Copied,
                 hint,
                 crate::adapters::ui::ToastScope::Surface(sid),
             )
@@ -247,7 +247,7 @@ impl MainView {
             self.copy_text(
                 text,
                 false,
-                "toast.copied",
+                crate::clipboard::copy::CopyToast::Copied,
                 Vec::new(),
                 crate::adapters::ui::ToastScope::Surface(sid),
             )
@@ -350,7 +350,7 @@ mod tests {
                     &mut state.toasts,
                     text,
                     false,
-                    "toast.copied",
+                    crate::clipboard::copy::CopyToast::Copied,
                     Vec::new(),
                     crate::adapters::ui::ToastScope::Surface(sid),
                 )

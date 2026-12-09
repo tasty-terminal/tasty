@@ -460,7 +460,13 @@ impl MainView {
             let scope = pending_copy_scope
                 .map(crate::adapters::ui::ToastScope::Surface)
                 .unwrap_or(crate::adapters::ui::ToastScope::Window);
-            self.copy_text(&text, false, "toast.copied_path", Vec::new(), scope);
+            self.copy_text(
+                &text,
+                false,
+                crate::clipboard::copy::CopyToast::CopiedPath,
+                Vec::new(),
+                scope,
+            );
         }
         self.base.state.dirty = true;
         true

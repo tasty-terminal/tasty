@@ -296,7 +296,12 @@ impl App {
             return;
         };
         let scope = Self::copy_result_scope(attach, state, engine.core, surface_id);
-        state.clipboard_copy_feedback(result, "toast.copied_osc52", Vec::new(), scope);
+        state.clipboard_copy_feedback(
+            result,
+            crate::clipboard::copy::CopyToast::CopiedOsc52,
+            Vec::new(),
+            scope,
+        );
     }
 
     /// 종료 후 자원 정리·훅·알림은 공용 process_exit 처리로 전달한다.

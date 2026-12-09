@@ -30,6 +30,7 @@
 - **벨 알림의 기본값이 꺼짐이 되고, 설정이 알림 탭으로 옮겨진다.** 기본 설정에서 터미널 BEL은 알림을 만들지 않는다. 전처럼 받으려면 설정 화면 알림 탭의 "벨 알림 표시"를 켠다(저장 키 `general.bell_notification`은 그대로다). 설정 파일에 값이 이미 저장돼 있으면 그 값을 따른다.
 - **원격 Tasty가 강제로 끊은 저장 원격 행을 쓰는 요청은 `data.reason` `server_detached`로 거절된다.** 전에는 사용자가 끊은 행과 같은 `user_disconnected`였다. 그 행과 그 강제 끊김 표지로 막힌 같은 대상의 다른 행(재시작 뒤 저장된 표지 포함)이 해당하며, 같은 대상의 `remote.attach`도 같다. 연결이 설치되기 전에 강제로 끊긴 저장 행의 `remote.connect`·`remote.attach` run도 같은 거절 문장으로 실패한다(전에는 `the remote workspace was force-detached before the connection was installed`). 다시 붙이는 방법(`tasty remote connect`)은 같다.
 - **복사·붙여넣기·탐색기 파일 단축키가 실제로 아무것도 하지 않았으면 원래 키를 다음 처리로 넘긴다(대상이 터미널이면 터미널 입력).** 선택이 없는 Ctrl+C는 그대로, 클립보드 쓰기에 실패한 Ctrl+C는 실패 토스트 뒤 SIGINT가 되고, 빈 클립보드나 읽기 실패의 Ctrl+V는 터미널에 0x16으로 간다(셸 기본 모드에서는 다음 글자를 그대로 넣는 키다). 네이티브 Wayland에서 다른 앱의 선택을 읽기 시작한 붙여넣기는 결과를 기다리지 않고 키를 소비한다. 탐색기에서 선택 없이 누른 복사·잘라내기, 붙여넣을 목록이 없거나 받지 못한 붙여넣기, 선택 수가 맞지 않거나 받지 못한 이름 바꾸기·휴지통 키도 넘긴다. 붙여넣기 직후 500ms 안의 Ctrl+C 보호는 그대로 키를 소비한다. [편집 키 판정 — 터미널·탐색기 단축키](docs/design/policies/key-mapping.md#터미널탐색기-단축키).
+- **복사 성공 토스트가 Success 토스트로 뜨고, Tasty 입력칸에서 글자를 잘라내면 "Text cut"(ko "잘라냄")이 뜬다.** 터미널 선택 복사·경로 복사·입력칸 복사의 "Copied"·"Path copied"가 Info에서 Success로 바뀐다. 프로그램이 OSC 52로 쓴 "Copied (OSC 52)"는 Info 그대로다. 설정 창·주소 띠 같은 Tasty 자체 입력칸에서 잘라내기가 고른 글자를 지웠을 때만 "Text cut"이고, 선택 가능한 글자나 읽기 전용 입력칸의 잘라내기는 지우는 글자가 없어 "Copied"다. [클립보드 — 텍스트 복사의 공통 경로](docs/features/clipboard/index.md#텍스트-복사의-공통-경로).
 
 ### Removed
 

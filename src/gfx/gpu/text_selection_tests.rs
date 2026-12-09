@@ -94,24 +94,157 @@ fn the_deprecated_copied_text_is_taken_too() {
 /// keeps it and a newer copy replaces it.
 #[test]
 fn every_egui_copy_is_held_for_the_copy_door() {
-    let mut held = None;
+    let mut held = super::HeldEguiCopy::default();
+    let text = |held: &super::HeldEguiCopy| held.copy().map(|c| c.text.clone());
     let mut output = egui::PlatformOutput::default();
     output
         .commands
         .push(egui::OutputCommand::CopyText("field".into()));
     let output = hold_copied_text(&mut held, output);
     assert!(output.commands.is_empty());
-    assert_eq!(held.as_deref(), Some("field"));
+    assert_eq!(text(&held).as_deref(), Some("field"));
     let quiet = hold_copied_text(&mut held, egui::PlatformOutput::default());
     assert!(quiet.commands.is_empty());
-    assert_eq!(held.as_deref(), Some("field"));
+    assert_eq!(text(&held).as_deref(), Some("field"));
     let mut newer = egui::PlatformOutput::default();
     newer
         .commands
         .push(egui::OutputCommand::CopyText("label".into()));
     let newer = hold_copied_text(&mut held, newer);
     assert!(newer.commands.is_empty());
-    assert_eq!(held.as_deref(), Some("label"));
+    assert_eq!(text(&held).as_deref(), Some("label"));
+}
+
+/// Given a held cut, When a later frame copies nothing, Then the cut and its source stay; When a
+/// newer plain copy comes, Then it replaces both.
+#[test]
+fn a_held_cut_keeps_its_source_until_a_newer_copy_replaces_it() {
+    let mut held = super::HeldEguiCopy::default();
+    held.pass_input(&[egui::Event::Cut]);
+    hold_copied_text(&mut held, cut_output("abc", "ac", "b"));
+    assert_eq!(held.copy().map(|c| c.cut), Some(true));
+    hold_copied_text(&mut held, egui::PlatformOutput::default());
+    assert_eq!(held.copy().map(|c| c.cut), Some(true));
+    held.pass_input(&[egui::Event::Copy]);
+    let mut copy = egui::PlatformOutput::default();
+    copy.commands
+        .push(egui::OutputCommand::CopyText("b".into()));
+    hold_copied_text(&mut held, copy);
+    assert_eq!(
+        held.copy().cloned(),
+        Some(super::EguiCopy {
+            text: "b".into(),
+            cut: false
+        })
+    );
+}
+
+/// Output of a pass where a text field went from `before` to `after` and `copied` was copied.
+fn cut_output(before: &str, after: &str, copied: &str) -> egui::PlatformOutput {
+    let mut output = egui::PlatformOutput::default();
+    output
+        .commands
+        .push(egui::OutputCommand::CopyText(copied.into()));
+    output.events.push(egui::output::OutputEvent::ValueChanged(
+        egui::WidgetInfo::text_edit(true, before, after),
+    ));
+    output
+}
+
+/// The source of a pass's copy for `events` as input and `output` as output.
+fn source(events: &[egui::Event], output: egui::PlatformOutput) -> Option<bool> {
+    let mut held = super::HeldEguiCopy::default();
+    held.pass_input(events);
+    hold_copied_text(&mut held, output);
+    held.copy().map(|c| c.cut)
+}
+
+fn command_press(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    }
+}
+
+/// Given one pass's input and output, Then the copy is a cut only when the input was a lone cut
+/// and a field lost exactly the copied text; every other case is a plain copy.
+#[test]
+fn a_copy_is_a_cut_only_when_a_lone_cut_removed_exactly_its_text() {
+    let cut = egui::Event::Cut;
+    // A lone cut (with the X key that made it) that removed the copied run.
+    assert_eq!(
+        source(
+            &[command_press(egui::Key::X), cut.clone()],
+            cut_output("abc", "ac", "b")
+        ),
+        Some(true)
+    );
+    // Nothing changed: a selectable label or a read-only field.
+    assert_eq!(
+        source(std::slice::from_ref(&cut), {
+            let mut o = egui::PlatformOutput::default();
+            o.commands.push(egui::OutputCommand::CopyText("b".into()));
+            o
+        }),
+        Some(false)
+    );
+    // A cut without a selection removes nothing; a Backspace in the same pass removed "c" and a
+    // button copied "c".
+    assert_eq!(
+        source(
+            &[cut.clone(), command_press(egui::Key::Backspace)],
+            cut_output("abc", "ab", "c")
+        ),
+        Some(false)
+    );
+    // Typed text, a paste or IME input in the same pass.
+    for other in [
+        egui::Event::Text("x".into()),
+        egui::Event::Paste("x".into()),
+        egui::Event::Ime(egui::ImeEvent::Commit("x".into())),
+        command_press(egui::Key::Delete),
+    ] {
+        assert_eq!(
+            source(&[cut.clone(), other.clone()], cut_output("abc", "ac", "b")),
+            Some(false),
+            "{other:?}"
+        );
+    }
+    // A field changed but lost other text than the copy (a button copied something else).
+    assert_eq!(
+        source(std::slice::from_ref(&cut), cut_output("abc", "ac", "z")),
+        Some(false)
+    );
+    // Copy, Copy with Cut, and no input at all.
+    assert_eq!(
+        source(&[egui::Event::Copy], cut_output("abc", "ac", "b")),
+        Some(false)
+    );
+    assert_eq!(
+        source(
+            &[egui::Event::Copy, cut.clone()],
+            cut_output("abc", "ac", "b")
+        ),
+        Some(false)
+    );
+    assert_eq!(source(&[], cut_output("abc", "ac", "b")), Some(false));
+}
+
+/// Given texts before and after a change, Then the removed run is found wherever repeated
+/// characters let it sit, and anything but one removed run is not.
+#[test]
+fn a_lost_run_is_one_contiguous_removal_of_exactly_that_text() {
+    assert!(super::lost_run("abc", "ac", "b"));
+    assert!(super::lost_run("xabay", "xay", "ab"));
+    assert!(super::lost_run("aab", "ab", "a"));
+    assert!(super::lost_run("한글", "한", "글"));
+    assert!(!super::lost_run("abc", "ac", "c"));
+    assert!(!super::lost_run("abc", "abc", ""));
+    assert!(!super::lost_run("abcd", "ad", "cb"));
+    assert!(!super::lost_run("abc", "xc", "a"));
 }
 
 #[test]

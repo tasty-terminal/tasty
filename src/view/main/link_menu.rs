@@ -101,7 +101,7 @@ impl MainView {
                     this.copy_text(
                         &link.text,
                         false,
-                        "toast.copied",
+                        crate::clipboard::copy::CopyToast::Copied,
                         Vec::new(),
                         crate::adapters::ui::ToastScope::Surface(link.surface_id),
                     );

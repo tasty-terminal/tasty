@@ -464,7 +464,13 @@ impl App {
                 .get_mut(&window)
                 .and_then(|v| v.as_main_mut())
         {
-            main.copy_text(&text, false, "toast.copied", Vec::new(), copy_scope(target));
+            main.copy_text(
+                &text,
+                false,
+                crate::clipboard::copy::CopyToast::Copied,
+                Vec::new(),
+                copy_scope(target),
+            );
         }
         self.replay_edit_steps(window, steps);
     }

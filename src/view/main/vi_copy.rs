@@ -271,7 +271,7 @@ impl MainView {
         if !self.copy_text(
             &text,
             register == Some('*'),
-            "toast.copied",
+            crate::clipboard::copy::CopyToast::Copied,
             Vec::new(),
             crate::adapters::ui::ToastScope::Surface(sid),
         ) {

@@ -95,7 +95,7 @@ fn a_copy_key_that_also_binds_paste_passes_without_pasting_when_nothing_is_selec
         view.copy_text(
             "pasteme",
             false,
-            "toast.copied",
+            crate::clipboard::copy::CopyToast::Copied,
             Vec::new(),
             crate::adapters::ui::ToastScope::Window,
         ),

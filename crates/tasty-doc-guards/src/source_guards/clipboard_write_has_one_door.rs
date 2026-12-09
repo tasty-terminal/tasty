@@ -332,7 +332,7 @@ fn each_write_shape_is_found_and_other_calls_pass() {
         (TAKE, "GpuState::take_egui_copy(gpu)", true),
         (
             TAKE,
-            "pub fn take_egui_copy(&mut self) -> Option<String> {",
+            "pub fn take_egui_copy(&mut self) -> Option<EguiCopy> {",
             false,
         ),
         (TEXT, "self.clipboard.set_text(text)", true),

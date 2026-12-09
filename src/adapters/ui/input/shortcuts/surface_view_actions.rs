@@ -23,7 +23,7 @@ impl MainView {
                 self.copy_text(
                     &text,
                     false,
-                    "toast.copied_path",
+                    crate::clipboard::copy::CopyToast::CopiedPath,
                     Vec::new(),
                     crate::adapters::ui::ToastScope::Surface(sid),
                 );

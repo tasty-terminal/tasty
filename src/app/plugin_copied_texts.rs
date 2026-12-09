@@ -154,7 +154,7 @@ impl App {
                     main.copy_text(
                         text,
                         false,
-                        "toast.copied",
+                        crate::clipboard::copy::CopyToast::Copied,
                         Vec::new(),
                         crate::adapters::ui::ToastScope::Surface(surface),
                     );

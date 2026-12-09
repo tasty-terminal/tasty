@@ -116,7 +116,7 @@ fn osc52_clipboard_result_retains_generation_and_rpc_failure_has_no_event() {
         }
         state.clipboard_copy_feedback(
             result.clone(),
-            "toast.copied_osc52",
+            crate::clipboard::copy::CopyToast::CopiedOsc52,
             Vec::new(),
             crate::adapters::ui::ToastScope::Surface(sid),
         );
@@ -126,6 +126,13 @@ fn osc52_clipboard_result_retains_generation_and_rpc_failure_has_no_event() {
             "toast.clipboard_unavailable"
         };
         assert_eq!(state.toasts.messages(), vec![crate::i18n::t(key)]);
+        if succeeds {
+            // An OSC 52 write the user did not ask for stays information, not a success.
+            assert_eq!(
+                state.toasts.kinds(),
+                vec![crate::adapters::ui::ToastKind::Info]
+            );
+        }
     }
 }
 

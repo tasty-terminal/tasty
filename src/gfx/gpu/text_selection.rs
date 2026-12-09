@@ -111,7 +111,8 @@ impl GpuState {
     }
 
     /// Hands egui's output to egui-winit after taking out the copied text, which waits for
-    /// [`Self::take_egui_copy`]. A newer copy replaces one not yet taken.
+    /// [`Self::take_egui_copy`]. A newer copy replaces one not yet taken. Whether the copy was a cut
+    /// is decided here from the pass's input ([`Self::take_pass_input`]) and output.
     pub(super) fn apply_egui_output(&mut self, window: &Window, output: egui::PlatformOutput) {
         let output = self.edit_keys_after_pass(window, output);
         let output = hold_copied_text(&mut self.egui_copy, output);
@@ -120,13 +121,13 @@ impl GpuState {
 
     /// The text an egui widget of this window copied since the last call. The window's owner
     /// writes it through the copy door.
-    pub fn take_egui_copy(&mut self) -> Option<String> {
-        self.egui_copy.take()
+    pub fn take_egui_copy(&mut self) -> Option<EguiCopy> {
+        self.egui_copy.copy.take()
     }
 
     /// An egui copy waits for [`Self::take_egui_copy`].
     pub fn has_egui_copy(&self) -> bool {
-        self.egui_copy.is_some()
+        self.egui_copy.copy.is_some()
     }
 
     /// Collects finished pastes for the next egui frame. True while one waits and the window
@@ -195,6 +196,7 @@ impl GpuState {
         raw_input
             .events
             .extend(pastes.into_iter().map(egui::Event::Paste));
+        self.egui_copy.pass_input(&raw_input.events);
         raw_input
     }
 
@@ -398,17 +400,110 @@ pub(crate) fn paste_key(
     key == Some(egui::Key::Paste) || (command && key == Some(egui::Key::V))
 }
 
+/// Text an egui widget of the window copied, waiting for the window's owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EguiCopy {
+    pub text: String,
+    /// The copy came from a cut that removed exactly this text from an editable field.
+    pub cut: bool,
+}
+
+/// The window's egui copy waiting to be taken, and whether the input of the pass being run was a
+/// lone cut ([`input_is_lone_cut`]).
+#[derive(Debug, Default)]
+pub(crate) struct HeldEguiCopy {
+    pub(super) copy: Option<EguiCopy>,
+    lone_cut: bool,
+}
+
+impl HeldEguiCopy {
+    /// Notes the input a pass is about to run with. The pass's output is held next.
+    pub(crate) fn pass_input(&mut self, events: &[egui::Event]) {
+        self.lone_cut = input_is_lone_cut(events);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn copy(&self) -> Option<&EguiCopy> {
+        self.copy.as_ref()
+    }
+}
+
 /// Moves every copy out of `output` into `held`. A copy still held stays unless a newer one replaces
-/// it, so a frame without copies never drops one the owner has not taken yet.
+/// it, so a frame without copies never drops one the owner has not taken yet. The copy is a cut only
+/// when the pass's input was a lone cut and the output shows a text field losing exactly the copied
+/// text; anything less certain is a copy.
 pub(crate) fn hold_copied_text(
-    held: &mut Option<String>,
+    held: &mut HeldEguiCopy,
     output: egui::PlatformOutput,
 ) -> egui::PlatformOutput {
+    let lone_cut = std::mem::take(&mut held.lone_cut);
     let (output, copied) = take_copied_text(output);
-    if copied.is_some() {
-        *held = copied;
+    if let Some(text) = copied {
+        let cut = lone_cut && a_field_lost(&output, &text);
+        held.copy = Some(EguiCopy { text, cut });
     }
     output
+}
+
+/// The pass's input holds a `Cut` and nothing else that can change a field's text or copy: no
+/// `Copy`, typed text, paste or IME input, and no key press but the cut key itself. Then a field
+/// whose text changed in that pass changed because of the cut.
+pub(crate) fn input_is_lone_cut(events: &[egui::Event]) -> bool {
+    let mut cut = false;
+    for event in events {
+        match event {
+            egui::Event::Cut => cut = true,
+            egui::Event::Copy
+            | egui::Event::Text(_)
+            | egui::Event::Paste(_)
+            | egui::Event::Ime(_) => return false,
+            egui::Event::Key {
+                key, pressed: true, ..
+            } if !matches!(key, egui::Key::X | egui::Key::Cut) => return false,
+            _ => {}
+        }
+    }
+    cut
+}
+
+/// A text field in `output` changed by losing one contiguous run of characters equal to `text`.
+fn a_field_lost(output: &egui::PlatformOutput, text: &str) -> bool {
+    output.events.iter().any(|event| match event {
+        egui::output::OutputEvent::ValueChanged(info) if info.typ == egui::WidgetType::TextEdit => {
+            matches!(
+                (&info.prev_text_value, &info.current_text_value),
+                (Some(before), Some(after)) if lost_run(before, after, text)
+            )
+        }
+        _ => false,
+    })
+}
+
+/// `after` is `before` with one contiguous run equal to `run` removed.
+pub(crate) fn lost_run(before: &str, after: &str, run: &str) -> bool {
+    let (before, after, run): (Vec<char>, Vec<char>, Vec<char>) = (
+        before.chars().collect(),
+        after.chars().collect(),
+        run.chars().collect(),
+    );
+    if run.is_empty() || before.len() != after.len() + run.len() {
+        return false;
+    }
+    let prefix = before
+        .iter()
+        .zip(&after)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let suffix = before
+        .iter()
+        .rev()
+        .zip(after.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    // The removal starts where `after` keeps `before`'s prefix and ends where it keeps its suffix.
+    // With repeated characters several starts fit; the run removed is one of them.
+    let first = after.len().saturating_sub(suffix);
+    (first..=prefix.min(after.len())).any(|at| before[at..at + run.len()] == run[..])
 }
 
 /// Removes every copy request from `output` and returns the last copied text.
@@ -435,3 +530,7 @@ pub(crate) fn take_copied_text(
 #[cfg(test)]
 #[path = "text_selection_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "text_selection_cut_tests.rs"]
+mod cut_tests;
