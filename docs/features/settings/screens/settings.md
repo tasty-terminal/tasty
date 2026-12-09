@@ -40,7 +40,7 @@
   - Theme(Appearance) → [`design/systems/theme`](../../../design/systems/theme.md)
   - Notifications → [`features/notifications/`](../../notifications/index.md) · FileHandler(파일 서브탭) → [`features/file-handler/`](../../file-handler/index.md) · Hook Handlers → [`features/webhook/`](../../webhook/index.md)·[`features/hooks/`](../../hooks/index.md)
   - Plugins → [`features/plugin-system/`](../../plugin-system/index.md)
-- **Save / Cancel** (하단): draft 커밋 / 폐기. plugin 단축키 draft(Plugins 서브탭 편집 · 가져오기 Apply)도 같은 규칙이다 — Save 로 닫혔을 때만 적용되고, Cancel · 타이틀바 close · `toggle_settings` 로 닫히면 버린다. 헤더 밴드에 close ✕ 는 없다 — 닫기/취소 진입점은
+- **Save / Cancel** (하단): draft 커밋 / 폐기. 플러그인 페이지의 관계 규칙이 어긋나 있으면 Save 는 저장하지 않고 창을 그대로 둔 채 Cancel 왼쪽에 개수와 Show 를 보인다([플러그인 기여 설정](../index.md#플러그인-기여-설정-generic-컨트롤)). plugin 단축키 draft(Plugins 서브탭 편집 · 가져오기 Apply)도 같은 규칙이다 — Save 로 닫혔을 때만 적용되고, Cancel · 타이틀바 close · `toggle_settings` 로 닫히면 버린다. 헤더 밴드에 close ✕ 는 없다 — 닫기/취소 진입점은
   footer **Cancel** · 타이틀바 close · `toggle_settings` 바인딩(기본 `Ctrl+,`) 셋이다. 타이틀바는 macOS·Windows와
   서버 장식을 고른 Wayland 에서는 OS 제목 줄이고, 그 밖의 Linux 에서는 앱이 그린 제목 줄이다([윈도우 크롬](../../window-chrome/index.md#linux-설정창-제목-줄)).
   어느 쪽이든 draft 를 버린다. `toggle_settings` 는

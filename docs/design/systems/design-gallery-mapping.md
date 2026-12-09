@@ -613,7 +613,7 @@ form-control 폭: `field-width-{xs,color,md,range,lg}` = 90/110/160/180/200 (디
 ## 플러그인 설정 페이지
 
 디자인 `ui_kits/terminal/overlays/settings_window.jsx:240-248`(Appearance › HTML viewer 페이지) ↔
-본체 `src/view/settings/ui/tabs/appearance.rs` `draw_plugin_settings_page`(+ `plugin_setting_row` /
+본체 `src/view/settings/ui/tabs/appearance.rs` `draw_plugin_settings_page`(+ `tabs/plugin.rs` 의 `plugin_setting_row` /
 `draw_plugin_toggle` / `draw_plugin_select` / `draw_plugin_number`) ↔ 갤러리
 `components/plugin_settings.rs::draw` (Components › `Plugin settings page`).
 
@@ -630,6 +630,17 @@ form-control 폭: `field-width-{xs,color,md,range,lg}` = 90/110/160/180/200 (디
 | `Allow remote content:` `Switch` | `draw_plugin_toggle` | `switch`(28×16) off | |
 | `Sandbox scripts:` `Switch` | `draw_plugin_toggle` | `switch`(28×16) on | |
 | `Note` | Note 라벨 | caption · text-muted | |
+
+관계 규칙(디자인 `overlays-windows/settings-relation.jsx` 의 `plugin-settings-rules-rows`·`plugin-settings-rules-save`) ↔
+갤러리 `components/plugin_settings_rules.rs::draw_rows`·`draw_save`(같은 이름의 specimen). 공용 위젯은
+`SettingsRow::show_with_lines`(행 아래 줄) · `paint_relation_mark`(L1·L2 표지) · `save_blocked_notice`(푸터 알림)이고,
+본체는 `tabs/plugin.rs`(행 줄)와 `ui/plugin_rules.rs`(판정·표지·푸터·Show)에서 같은 함수를 부른다.
+
+| 디자인 jsx | 본체 함수 | 갤러리 미러 | 비고 |
+|---|---|---|---|
+| `RelationRow` 의 줄 | `plugin_setting_row` → `SettingsRow::show_with_lines` | `page_rows` | 규칙 문장 `accent-danger-raised`, 창 밖 줄 `text-secondary` |
+| `Mark` | `plugin_rules::paint_mark`(L1·L2) | `l1_band`·`l2_sidebar` | `icon-size-xs`, 선택된 L2 위는 `accent-danger-on-active` |
+| 푸터 `role="alert"` | `plugin_rules::draw_footer_notice` | `footer` | Cancel 왼쪽, Show ghost sm |
 
 <a id="banner-banner-02--galleryoverlaysjsx-banner-section"></a>
 
