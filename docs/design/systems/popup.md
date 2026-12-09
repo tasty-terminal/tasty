@@ -237,7 +237,7 @@ scrim은 팝업이 속한 범위를 덮는다(이 문서). 범위 사각형은 `
 
 같은 범위의 팝업이 여럿이어도 scrim은 한 번 그린다. 창 scrim이 있으면 내부 surface scrim은 생략한다. 같은 알파를 중복 적용해 특정 영역만 더 어두워지는 것을 막는다.
 
-**어느 팝업이 scrim 을 까는가는 범위가 아니라 덮음(`PopupState::covers()`)으로 정한다.** 선언 `decl.covers_scope` 의 기본은 덮음이고, 창 위로 펼친 팝업은 선언과 무관하게 창을 덮는다. 범위에 붙은 메뉴와 안내만 덮지 않는다: `approval` · `modifier_hint` · `mouse_capture_banner_menu` · `notifications` · `rail_category` · `restore_notice` · `search_bar` · `tools_menu`, 그리고 열 때 덮음을 정하는 `remote_row`(마지막 화면 위에 열면 덮는다). `search_bar` 는 `Surface` 범위를 쓰지만 anchored + scrim-less 갈래다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md)). plugin 팝업은 선언 `covers_scope`(기본 덮음)를 따른다. 목록은 `src/adapters/ui/popup/decl_table_tests.rs` 가 고정한다.
+**어느 팝업이 scrim 을 까는가는 범위가 아니라 덮음(`PopupState::covers()`)으로 정한다.** 선언 `decl.covers_scope` 의 기본은 덮음이고, 창 위로 펼친 팝업은 선언과 무관하게 창을 덮는다. 범위에 붙은 메뉴와 안내만 덮지 않는다: `approval` · `modifier_hint` · `mouse_capture_banner_menu` · `notifications` · `restore_notice` · `search_bar` · `tools_menu`, 그리고 열 때 덮음을 정하는 `remote_row`(마지막 화면 위에 열면 덮는다). `search_bar` 는 `Surface` 범위를 쓰지만 anchored + scrim-less 갈래다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md)). plugin 팝업은 선언 `covers_scope`(기본 덮음)를 따른다. 목록은 `src/adapters/ui/popup/decl_table_tests.rs` 가 고정한다.
 
 ### 덮는 팝업과 포인터
 

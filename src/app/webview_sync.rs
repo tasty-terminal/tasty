@@ -241,11 +241,14 @@ fn collect_html_surfaces(
         std::collections::HashMap::new();
     // 포커스를 받지 않는 팝업(복원 안내·단축키 도움말). native 창은 이 부분을 그리지 않고
     // 표시·포커스·bounds는 그대로 둔다.
+    // 다시 여는 탭과 그 툴팁도 WebView 위에 서야 하므로 안내 카드와 같은 구멍을 낸다. 보이게 그린 패스에만 값이 있다.
     let notice_cards: Vec<crate::model::PhysicalRect> = view
         .state
         .popups
         .quiet_popup_rects()
         .into_iter()
+        .chain(view.state.sidebar_reopen_shown)
+        .chain(view.state.sidebar_reopen_tip)
         .map(|r| {
             crate::model::LogicalRect {
                 x: crate::model::LogicalPx(r.min.x),

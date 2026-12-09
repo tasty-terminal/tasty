@@ -71,13 +71,34 @@ pub(crate) fn keep_screen_while_minimized(raw_input: &mut egui::RawInput, minimi
 fn enforce_foreground_z_order(
     ctx: &egui::Context,
     banner_layer: Option<egui::LayerId>,
-    pane_rects: &[(u32, PhysicalRect)],
+    tab_bar_layers: &[egui::LayerId],
+    reopen_drawn: bool,
 ) {
-    if let Some(banner_layer) = banner_layer {
-        ctx.set_sublayer(banner_layer, ui::status_bar::status_bar_layer_id());
-        for (pane_id, _) in pane_rects {
-            ctx.set_sublayer(banner_layer, ui::tab_bar::pane_tab_bar_layer(*pane_id));
-        }
+    let Some(banner_layer) = banner_layer else {
+        return;
+    };
+    let status_bar = ui::status_bar::status_bar_layer_id();
+    ctx.set_sublayer(banner_layer, status_bar);
+    for &layer in tab_bar_layers {
+        ctx.set_sublayer(banner_layer, layer);
+    }
+    if reopen_drawn {
+        // 하위 층끼리는 전체 순서를 따르고, 패스 끝에 함께 올라가는 층끼리는 지금 순서를 지킨다. 그래서 상태 바·탭 바를
+        // 한 줄로 이어 세우고 탭을 그 끝에 둔 뒤 올린다. 이 패스에 새로 나타난 탭 바가 함께 올라가도 탭이 위다.
+        // 묶음 안의 상태 바와 탭 바는 서로 겹치지 않으므로 그 둘의 순서는 보이는 결과를 바꾸지 않는다.
+        let reopen = ui::sidebar::reopen::reopen_layer_id();
+        ctx.move_to_top(reopen);
+        ctx.set_sublayer(banner_layer, reopen);
+        ctx.memory_mut(|memory| {
+            let areas = memory.areas_mut();
+            let chain: Vec<egui::LayerId> = std::iter::once(status_bar)
+                .chain(tab_bar_layers.iter().copied())
+                .chain(std::iter::once(reopen))
+                .collect();
+            for pair in chain.windows(2) {
+                areas.place_above(pair[1], pair[0]);
+            }
+        });
     }
 }
 
@@ -137,6 +158,7 @@ impl GpuState {
                 // 팝업 층보다 먼저 그리는 화면. 창이 이번 프레임 키를 팝업 키 주인에 묶었으면 이 화면들은 그 키를 보지
                 // 않는다(팝업이 처리한 Esc 가 탐색기 찾기 입력란 등으로 새지 않는다).
                 let surfaces_take_keys = state.surfaces_take_keys();
+                let mut tab_bar_layers = Vec::new();
                 crate::adapters::ui::popup::body_keys::with_body_keys(
                     ctx,
                     surfaces_take_keys,
@@ -148,7 +170,7 @@ impl GpuState {
                         ui::move_source::clear_if_target_closed(engine, &mut state.pending_move);
                         ui::draw_ui(ctx, state, engine, scale_factor, plugin_alert);
                         ui::draw_pane_dividers(ctx, dividers, scale_factor);
-                        ui::draw_pane_tab_bars(
+                        tab_bar_layers = ui::draw_pane_tab_bars(
                             ctx,
                             state,
                             engine,
@@ -229,7 +251,9 @@ impl GpuState {
                     &composed_popups,
                     scale_factor,
                 );
-                enforce_foreground_z_order(ctx, state.banner_layer, pane_rects);
+                // 배너 카드가 이번 프레임 자리를 정한 뒤 그린다. 카드와 겹치면 그리지 않는다.
+                let reopen_drawn = ui::sidebar::reopen::draw_reopen_tab(ctx, state, scale_factor);
+                enforce_foreground_z_order(ctx, state.banner_layer, &tab_bar_layers, reopen_drawn);
                 // 입력 영역 갱신 순서와 별개로 최종 레이어 순서를 명시한다.
                 crate::plugin_bridge::banner_render::draw_plugin_banners(
                     ctx,
@@ -513,18 +537,6 @@ mod tests {
         egui::LayerId::new(egui::Order::Foreground, egui::Id::new(name))
     }
 
-    fn dummy_pane_rect(pane_id: u32) -> (u32, PhysicalRect) {
-        (
-            pane_id,
-            PhysicalRect {
-                x: PhysicalPx(0.0),
-                y: PhysicalPx(0.0),
-                width: PhysicalPx(10.0),
-                height: PhysicalPx(10.0),
-            },
-        )
-    }
-
     /// 실제 등록 순서인 상태바·탭바→배너로 시작해 정렬 보정이 적용되는지 검사한다.
     #[test]
     fn banner_is_pinned_below_status_bar_and_tab_bar() {
@@ -540,7 +552,12 @@ mod tests {
             register_area(ctx, "pane_tabs_1", tab_rect);
             register_area(ctx, "banner_layer", banner_rect);
 
-            enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[dummy_pane_rect(1)]);
+            enforce_foreground_z_order(
+                ctx,
+                Some(layer_of("banner_layer")),
+                &[ui::tab_bar::pane_tab_bar_layer(1)],
+                false,
+            );
         });
 
         assert_eq!(
@@ -553,6 +570,103 @@ mod tests {
             Some(layer_of("pane_tabs_1")),
             "tab_bar 가 banner 위에 그려져야 한다"
         );
+    }
+
+    /// 다시 여는 탭은 배너 하위 층 묶음의 맨 위다. 탭 바·상태 바보다 먼저 등록돼도 그 둘과 배너 위에 선다.
+    #[test]
+    fn the_reopen_tab_stands_above_the_tab_bar_status_bar_and_banner() {
+        let ctx = egui::Context::default();
+        let point = egui::pos2(5.0, 5.0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
+        let reopen = ui::sidebar::reopen::reopen_layer_id();
+
+        drop(ctx.run(Default::default(), |ctx| {
+            register_area(ctx, "sidebar_reopen_tab", rect);
+            register_area(ctx, "workspace_status_bar", rect);
+            register_area(ctx, "pane_tabs_1", rect);
+            register_area(ctx, "banner_layer", rect);
+            enforce_foreground_z_order(
+                ctx,
+                Some(layer_of("banner_layer")),
+                &[ui::tab_bar::pane_tab_bar_layer(1)],
+                true,
+            );
+        }));
+        assert_eq!(reopen, layer_of("sidebar_reopen_tab"));
+        assert_eq!(ctx.layer_id_at(point), Some(reopen));
+
+        // 탭을 그리지 않은 프레임에는 묶지 않는다. 탭 바가 맨 위다.
+        drop(ctx.run(Default::default(), |ctx| {
+            register_area(ctx, "workspace_status_bar", rect);
+            register_area(ctx, "pane_tabs_1", rect);
+            register_area(ctx, "banner_layer", rect);
+            enforce_foreground_z_order(
+                ctx,
+                Some(layer_of("banner_layer")),
+                &[ui::tab_bar::pane_tab_bar_layer(1)],
+                false,
+            );
+        }));
+        assert_eq!(ctx.layer_id_at(point), Some(layer_of("pane_tabs_1")));
+    }
+
+    /// 탭이 이미 서 있는 동안 새 pane 탭 바나 attach 대기 탭 바가 같은 자리에 처음 나타나도 탭이 위다. 처음 나타난
+    /// 층과 탭은 패스 끝에 함께 올라가며 지금 순서를 지킨다.
+    #[test]
+    fn a_tab_bar_that_appears_under_the_reopen_tab_stays_below_it() {
+        let ctx = egui::Context::default();
+        let point = egui::pos2(5.0, 5.0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
+        let reopen = ui::sidebar::reopen::reopen_layer_id();
+        let pending = ui::tab_bar::pending_pane_tab_bar_layer(9);
+
+        drop(ctx.run(Default::default(), |ctx| {
+            register_area(ctx, "workspace_status_bar", rect);
+            register_area(ctx, "banner_layer", rect);
+            register_area(ctx, "sidebar_reopen_tab", rect);
+            enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[], true);
+        }));
+        assert_eq!(ctx.layer_id_at(point), Some(reopen));
+
+        for (name, layer) in [
+            ("pane_tabs_2", ui::tab_bar::pane_tab_bar_layer(2)),
+            ("pending", pending),
+        ] {
+            drop(ctx.run(Default::default(), |ctx| {
+                register_area(ctx, "workspace_status_bar", rect);
+                register_area(ctx, "banner_layer", rect);
+                register_area(ctx, "sidebar_reopen_tab", rect);
+                egui::Area::new(layer.id)
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(rect.min)
+                    .sense(egui::Sense::hover())
+                    .show(ctx, |ui| {
+                        ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+                    });
+                enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[layer], true);
+            }));
+            assert_eq!(ctx.layer_id_at(point), Some(reopen), "{name}");
+        }
+    }
+
+    /// 탭은 묶음 안에서만 맨 위다. 배너보다 늦게 연 팝업은 탭이 그 뒤에 처음 나타나도 탭 위에 남는다.
+    #[test]
+    fn a_popup_opened_after_the_banner_stays_above_the_reopen_tab() {
+        let ctx = egui::Context::default();
+        let point = egui::pos2(5.0, 5.0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
+
+        drop(ctx.run(Default::default(), |ctx| {
+            register_area(ctx, "banner_layer", rect);
+            register_area(ctx, "some_popup", rect);
+        }));
+        drop(ctx.run(Default::default(), |ctx| {
+            register_area(ctx, "banner_layer", rect);
+            register_area(ctx, "some_popup", rect);
+            register_area(ctx, "sidebar_reopen_tab", rect);
+            enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[], true);
+        }));
+        assert_eq!(ctx.layer_id_at(point), Some(layer_of("some_popup")));
     }
 
     /// 정렬 보정을 생략한 대조군에서는 뒤에 등록한 배너가 위에 남는다.

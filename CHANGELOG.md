@@ -30,6 +30,7 @@
 - **설정 파일에 TOML 정수로 적힌 plugin 설정 값은 plugin 에 JSON 정수로 간다.** `settings.get_plugin_setting` 응답과 `plugin.settings_changed` 에서 전에는 `120.0` 이던 값이 `120` 이다. `integer` 선언 여부와 관계없다. TOML 실수로 적힌 값은 전처럼 실수다. JSON 수를 f64 로 읽는 plugin 은 같은 수를 읽는다. [plugin 개발 — 설정 페이지](docs/dev-guide/plugin-development.md#설정-페이지).
 - **벨 알림이 알림 소리를 내지 않는다.** 터미널 BEL의 소리는 위 Added의 "터미널 벨 소리"로만 난다.
 - **사이드바 알림 요약의 자리가 알림 상태와 관계없이 같다.** 미확인 알림이 없어 최신 제목 줄을 그리지 않을 때도 그 줄만큼의 자리를 비워 두므로, 알림이 오가도 워크스페이스 목록의 높이가 바뀌지 않는다.
+- **(BREAK) 사이드바를 접으면 숨는다.** 머리의 접기 버튼이 사이드바를 숨기고, 작업 영역 왼쪽 변의 접기 버튼 높이에 다시 여는 탭 하나가 남는다. 탭을 누르거나 `toggle_sidebar`(기본 `ctrl+shift+b`, mac 프리셋 `alt+shift+b`)를 쓰면 다시 보인다. 탭은 포인터만 받고 키보드 포커스를 받지 않으며, 탭 위에서는 창 가장자리를 눌러도 창 크기 조절이 시작되지 않는다. [사이드바](docs/features/sidebar/index.md#두-상태--보임--숨김).
 - **벨 알림의 기본값이 꺼짐이 되고, 설정이 알림 탭으로 옮겨진다.** 기본 설정에서 터미널 BEL은 알림을 만들지 않는다. 전처럼 받으려면 설정 화면 알림 탭의 "벨 알림 표시"를 켠다(저장 키 `general.bell_notification`은 그대로다). 설정 파일에 값이 이미 저장돼 있으면 그 값을 따른다.
 - **원격 Tasty가 강제로 끊은 저장 원격 행을 쓰는 요청은 `data.reason` `server_detached`로 거절된다.** 전에는 사용자가 끊은 행과 같은 `user_disconnected`였다. 그 행과 그 강제 끊김 표지로 막힌 같은 대상의 다른 행(재시작 뒤 저장된 표지 포함)이 해당하며, 같은 대상의 `remote.attach`도 같다. 연결이 설치되기 전에 강제로 끊긴 저장 행의 `remote.connect`·`remote.attach` run도 같은 거절 문장으로 실패한다(전에는 `the remote workspace was force-detached before the connection was installed`). 다시 붙이는 방법(`tasty remote connect`)은 같다.
 - **복사·붙여넣기·탐색기 파일 단축키가 실제로 아무것도 하지 않았으면 원래 키를 다음 처리로 넘긴다(대상이 터미널이면 터미널 입력).** 선택이 없는 Ctrl+C는 그대로, 클립보드 쓰기에 실패한 Ctrl+C는 실패 토스트 뒤 SIGINT가 되고, 빈 클립보드나 읽기 실패의 Ctrl+V는 터미널에 0x16으로 간다(셸 기본 모드에서는 다음 글자를 그대로 넣는 키다). 네이티브 Wayland에서 다른 앱의 선택을 읽기 시작한 붙여넣기는 결과를 기다리지 않고 키를 소비한다. 탐색기에서 선택 없이 누른 복사·잘라내기, 붙여넣을 목록이 없거나 받지 못한 붙여넣기, 선택 수가 맞지 않거나 받지 못한 이름 바꾸기·휴지통 키도 넘긴다. 붙여넣기 직후 500ms 안의 Ctrl+C 보호는 그대로 키를 소비한다. [편집 키 판정 — 터미널·탐색기 단축키](docs/design/policies/key-mapping.md#터미널탐색기-단축키).
@@ -37,6 +38,7 @@
 
 ### Removed
 
+- **(BREAK) 접힌 사이드바 레일과 `toggle_sidebar_collapse` 단축키가 없어진다.** 48px 아이콘 레일, 레일의 카테고리 `---` 버튼과 그 팝업, 레일의 알림 벨·배지·아바타 칩이 함께 없어진다. 기본 키였던 `ctrl+b`(mac 프리셋 `alt+b`)는 어느 프리셋에서도 앱 단축키가 아니므로, 터미널이 키를 받는 동안 터미널로 간다. 설정 파일에 남은 `toggle_sidebar_collapse` 키는 오류 없이 무시되고 다음 저장에서 빠진다.
 - **(BREAK) plugin 프로세스에 묻는 저장 전 설정 검사가 없어진다.** 매니페스트 `[contributes.settings_check]` 표는 읽지 않고(남아 있어도 오류 없이 무시한다), host 는 `<namespace>.settings_check` 를 보내지 않는다. 검사 한 번의 30초 기한, 멈춘 plugin 을 띄워 검사하던 동작, 사용자가 끈 plugin 을 검사하는 동안만 띄우던 동작도 함께 없어진다. 0.15.0과 0.15.1에는 이 검사를 부르는 화면이 없었으므로 설정 창의 동작은 바뀌지 않는다. plugin 설정 가운데 `toggle`·`select`·`number` 항목의 저장 전 판정은 host 가 `[[contributes.settings_pages.items]]` 선언(`number` 의 `min`·`max`, `select` 의 `options`)만으로 하고, 선언하지 않은 제한은 걸지 않는다. 저장 뒤 알림 `plugin.settings_changed` 와 읽기 메서드 `settings.get_plugin_setting` 은 그대로다. plugin 이 자기 namespace 에 같은 이름의 메서드를 두는 것은 막지 않는다. [plugin 개발 — 설정 페이지](docs/dev-guide/plugin-development.md#설정-페이지).
 
 ### Fixed

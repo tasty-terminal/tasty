@@ -1,4 +1,4 @@
-//! 확장 사이드바와 축소 레일이 같은 카테고리 편집 팝업을 열도록 공유하는 진입점.
+//! 사이드바의 여러 메뉴가 같은 카테고리 편집 팝업을 열도록 공유하는 진입점.
 
 use crate::adapters::ui::popup::confirm_delete_category::CONFIRM_DELETE_CATEGORY_POPUP_ID;
 use crate::intent::UiIntent;

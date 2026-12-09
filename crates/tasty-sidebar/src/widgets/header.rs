@@ -70,6 +70,7 @@ fn draw_sidebar_header(ui: &mut egui::Ui, th: &Theme, collapse_hover: &str) -> (
                         .image(rect.width(), c)
                         .paint_at(ui, rect);
                 });
+            crate::SidebarAnchor::Collapse.record(ui, resp.rect);
             hovered = resp.hovered();
             resp.clone().on_hover_text(collapse_hover);
             collapse = resp.clicked();

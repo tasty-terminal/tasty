@@ -1,5 +1,5 @@
 //! Layouts › Saved remote workspace. 시안 `layouts/remote-row.jsx`의 세 Spec 을 옮긴다.
-//! 연결 팝업 콘텐츠, 문구 선택, REMOTE 줄, 로딩 표시, 레일 칩은 본체와 같은 `tasty_ui_widgets` 함수로 그린다.
+//! 연결 팝업 콘텐츠, 문구 선택, REMOTE 줄, 로딩 표시는 본체와 같은 `tasty_ui_widgets` 함수로 그린다.
 //! 마지막 화면(탭 바·pane)은 무대용 모형이다.
 
 use tasty_type_appearance::theme::Theme;
@@ -7,9 +7,8 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     LoadingPlacement, REMOTE_ROW_POPUP_WIDTH, REMOTE_ROW_USER_BODY_STAY, RemoteRowPopupBody,
     RemoteRowPopupKind, RemoteRowPopupView, RemoteRowReason, RemoteRowState, RowState,
-    attach_refusal_avatar_tooltip, attach_refusal_mark, paint_attach_refusal_chip,
-    paint_loading_overlay, paint_workspace_mirror_chip, paint_workspace_mirror_chip_offline,
-    remote_row_line, remote_row_popup, remote_row_popup_copy,
+    attach_refusal_mark, paint_loading_overlay, remote_row_line, remote_row_popup,
+    remote_row_popup_copy,
 };
 
 use crate::catalog::icons::{ALERT_TRIANGLE, REMOTE};
@@ -22,10 +21,8 @@ use crate::i18n::{t_lang, translated_languages};
 const FRAME_W: LogicalPx = LogicalPx(480.0);
 const FRAME_H: LogicalPx = LogicalPx(288.0);
 const NARROW_W: LogicalPx = LogicalPx(320.0);
-/// 행 무대 폭(`size-240`)과 레일 아바타(`size-36`), 레일 칸 폭(`size-64`).
+/// 행 무대 폭(`size-240`).
 const ROWS_W: LogicalPx = LogicalPx(240.0);
-const AVATAR: LogicalPx = LogicalPx(36.0);
-const RAIL_CELL_W: LogicalPx = LogicalPx(64.0);
 /// 첫 프레임의 팝업 높이 어림. 이후 프레임은 잰 값을 쓴다.
 const POPUP_H_GUESS: LogicalPx = LogicalPx(160.0);
 
@@ -58,8 +55,8 @@ pub fn section() -> Section {
                 draw: draw_last_screen,
             },
             Spec {
-                id: "remote-row-marks-sidebar-and-rail",
-                title: "Row and rail — the connection state at a glance",
+                id: "remote-row-marks-sidebar",
+                title: "Row — the connection state at a glance",
                 when: Some(
                     "REMOTE tag stays · off the live state the tag turns neutral and a status word follows · spinner while trying · warning mark on a reason",
                 ),
@@ -629,7 +626,7 @@ fn draw_last_screen(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 /// 행 무대의 경우: 설명, 상태, 이유 유무, 실행 수.
-/// 행·레일 표본. 셋째 값은 표지·칩을 그리는 이유이며 시안 `remote-row.jsx`의 두 이유 행과 같다.
+/// 행 표본. 셋째 값은 표지를 그리는 이유이며 시안 `remote-row.jsx`의 두 이유 행과 같다.
 const ROWS: [(&str, RemoteRowState, Option<RemoteRowReason>); 7] = [
     ("connected", RemoteRowState::Connected, None),
     ("connecting", RemoteRowState::Connecting, None),
@@ -680,7 +677,7 @@ fn reason_profile(reason: RemoteRowReason) -> &'static str {
     }
 }
 
-/// 행 표지·레일 칩 툴팁. 본체 `sidebar/remote_row.rs::row_tip`처럼 무엇인지, 프로필 → 원격 workspace,
+/// 행 표지 툴팁. 본체 `sidebar/remote_row.rs::row_tip`처럼 무엇인지, 프로필 → 원격 workspace,
 /// 인자를 채운 이유 문장 순이다. 원격 workspace는 시안처럼 행 이름이다.
 fn reason_tip(lang: &str, reason: RemoteRowReason) -> String {
     let profile = reason_profile(reason);
@@ -817,95 +814,12 @@ fn rows_of(
     );
 }
 
-/// `list`의 레일 표본을 그리고 이유가 있는 아바타 rect를 돌려준다(시험이 hover 자리로 쓴다).
-fn rail(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    list: &[(&str, RemoteRowState, Option<RemoteRowReason>)],
-) -> Vec<egui::Rect> {
-    let mut reasoned = Vec::new();
-    egui::Frame::new()
-        .fill(theme.bg_sidebar().to_egui())
-        .corner_radius(theme.corner_radius.value())
-        .inner_margin(egui::Margin::same(theme.spacing_sm.value() as i8))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for &(label, state, reason) in list {
-                    ui.allocate_ui(
-                        egui::vec2(RAIL_CELL_W.value(), AVATAR.value() * 2.0),
-                        |ui| {
-                            ui.vertical_centered(|ui| {
-                                ui.set_max_width(RAIL_CELL_W.value());
-                                let (avatar, resp) = ui.allocate_exact_size(
-                                    egui::vec2(AVATAR.value(), AVATAR.value()),
-                                    egui::Sense::hover(),
-                                );
-                                let p = ui.painter();
-                                p.text(
-                                    avatar.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    "T",
-                                    egui::FontId::monospace(theme.font_size_body.value()),
-                                    theme.text_muted().to_egui(),
-                                );
-                                if state.attempting() {
-                                    paint_loading_overlay(
-                                        ui,
-                                        theme,
-                                        avatar,
-                                        LoadingPlacement::Rail,
-                                        egui::Color32::TRANSPARENT,
-                                    );
-                                }
-                                if state == RemoteRowState::Connected {
-                                    paint_workspace_mirror_chip(ui, theme, avatar);
-                                } else {
-                                    paint_workspace_mirror_chip_offline(ui, theme, avatar);
-                                }
-                                if let Some(reason) = reason {
-                                    paint_attach_refusal_chip(
-                                        ui,
-                                        theme,
-                                        avatar,
-                                        theme.bg_sidebar().into(),
-                                    );
-                                    attach_refusal_avatar_tooltip(
-                                        ui,
-                                        theme,
-                                        &resp,
-                                        &reason_tip("en", reason),
-                                        None,
-                                    );
-                                    reasoned.push(avatar);
-                                }
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(label)
-                                            .monospace()
-                                            .size(theme.font_size_micro.value())
-                                            .color(theme.text_muted().to_egui()),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                        },
-                    );
-                }
-            });
-        });
-    reasoned
-}
-
 fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
     stage(ui, theme, StageVariant::Wrap, |ui| {
         labelled(ui, theme, "inactive rows", |ui| {
             rows(ui, theme, "en", false)
         });
         labelled(ui, theme, "active rows", |ui| rows(ui, theme, "en", true));
-        labelled(ui, theme, "rail", |ui| {
-            ui.set_max_width(RAIL_CELL_W.value() * 4.5);
-            rail(ui, theme, &ROWS);
-        });
     });
     stage(ui, theme, StageVariant::Wrap, |ui| {
         for lang in langs() {
@@ -919,9 +833,6 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
         });
         labelled(ui, theme, "remote workspace closed · active rows", |ui| {
             rows_of(ui, theme, "en", true, &CLOSED_ROWS)
-        });
-        labelled(ui, theme, "remote workspace closed · rail", |ui| {
-            rail(ui, theme, &CLOSED_ROWS);
         });
     });
     meta(
@@ -953,24 +864,8 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
                 "the workspace_missing reason on the row's own state: disconnected when it had a screen in this run, not connected when it had none · the same reason mark and tooltip as any reason, no word of its own · Connect or Reconnect is disabled in the popup and the row menu, not here · in this run only",
             ),
             (
-                "rail BR chip",
-                "live: unchanged · not live: 1px border-control, glyph-dim remote glyph on workspace-mirror-chip-bg",
-            ),
-            (
-                "rail trying",
-                "the 28 loading ring around the initial; corner chips draw above it",
-            ),
-            (
-                "rail TL chip",
-                "the reason chip — alertTriangle 8 on bg-sidebar",
-            ),
-            (
                 "row order",
                 "after the name, move glyph · reason mark · badge group · gap = row item spacing (space-sm) · badges stay rightmost so counts line up down the list · the mark never replaces a badge",
-            ),
-            (
-                "rail corners",
-                "top-left reason chip (12, alertTriangle 8 on bg-sidebar) · top-right attention dot · bottom-left move chip · bottom-right remote chip · all four can show at once, with no priority rule · same tooltip as the row · not clickable",
             ),
             (
                 "agent use (N2)",
@@ -985,27 +880,12 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
                 "reason mark",
                 theme.attach_refusal_glyph().to_egui(),
             ),
-            TokenChip::without_color("attach-refusal-chip-size", "→ avatar-chip-size 12"),
-            TokenChip::without_color(
-                "attach-refusal-chip-glyph-size",
-                "→ avatar-chip-glyph-size 8",
-            ),
-            TokenChip::new(
-                "border-control",
-                "rail chip edge, not live",
-                theme.border_control().to_egui(),
-            ),
-            TokenChip::new(
-                "glyph-dim",
-                "rail chip glyph, not live",
-                theme.glyph_dim().to_egui(),
-            ),
         ],
     );
     note(
         ui,
         theme,
-        "A failed connection shows no banner, and a row's own attempt (opened, on screen, reconnecting, an agent's request) shows no toast. The connection popup shows the reason, which remains available in the row mark and rail chip tooltips. The one toast is for a connection the user started with Connect in the Add remote workspace popup: when it fails, the window where Connect was pressed shows mirror_connect_failed with the reason (Overlays › Connect failed toast), unless that window was closed or shows another View by then. If that attempt had taken over this row, which happens only to a row with no screen in this run, the toast shows in the window that has this row instead, and the row and the toast report the same failure together. They read the same for target changed, incompatible and a mirror of a mirror. For any other error the toast carries the error's own text while the row shows the reason it sorts the error into. After a force-detach before the connection was installed the toast says so in its own words while the row takes its force-detached form. A row that still holds its screen is reconnected as its own attempt instead, with no toast.",
+        "A failed connection shows no banner, and a row's own attempt (opened, on screen, reconnecting, an agent's request) shows no toast. The connection popup shows the reason, which remains available in the row mark's tooltip. The one toast is for a connection the user started with Connect in the Add remote workspace popup: when it fails, the window where Connect was pressed shows mirror_connect_failed with the reason (Overlays › Connect failed toast), unless that window was closed or shows another View by then. If that attempt had taken over this row, which happens only to a row with no screen in this run, the toast shows in the window that has this row instead, and the row and the toast report the same failure together. They read the same for target changed, incompatible and a mirror of a mirror. For any other error the toast carries the error's own text while the row shows the reason it sorts the error into. After a force-detach before the connection was installed the toast says so in its own words while the row takes its force-detached form. A row that still holds its screen is reconnected as its own attempt instead, with no toast.",
     );
     dont(
         ui,

@@ -22,7 +22,7 @@
 | `state-disabled-fill` | `state_disabled_fill()` → `surface-raised` | `#313244` | disabled 컨트롤의 박스 채움. 모든 Button 변형(ghost 제외)·solid IconButton·Input·Select 트리거·Checkbox 박스·Switch 트랙이 같은 채움을 쓴다. component `button-disabled-bg` |
 | `state-disabled-border` | `state_disabled_border()` → `border-default` | — | disabled 컨트롤의 박스 테두리. component `button-disabled-border` |
 | `glyph-dim` | `overlay0` | `#6c7086` | 덜 강조할 창 아이콘(사이드바 dim chevron·dim 아이콘·상태바 글리프)과 DAG 빈 상태 글리프. `text-placeholder` 와 값만 같고 role 이 다르다 — **disabled 용이 아니다** |
-| `border-frame` | `surface2` | `#585b70` | 틀의 선 **넷**(popup 프레임 · titlebar 아래 선 · pane divider · GPU 비활성 보더). popup **내부** 구분선은 `border-strong` 에 남는다. 시안이 메뉴형으로 그리는 host 팝업(Tools 메뉴 · 레일 카테고리 메뉴 · 검색 바 · 마우스 캡처 배너 더보기 메뉴)의 셸 테두리도 `border-strong` 이다(셸 묶음 `Menu`·`SearchBar`·`BannerMenu`, `popup/draw.rs` 의 `shell_colors`). `surface-active` 와 값만 같다 |
+| `border-frame` | `surface2` | `#585b70` | 틀의 선 **넷**(popup 프레임 · titlebar 아래 선 · pane divider · GPU 비활성 보더). popup **내부** 구분선은 `border-strong` 에 남는다. 시안이 메뉴형으로 그리는 host 팝업(Tools 메뉴 · 검색 바 · 마우스 캡처 배너 더보기 메뉴)의 셸 테두리도 `border-strong` 이다(셸 묶음 `Menu`·`SearchBar`·`BannerMenu`, `popup/draw.rs` 의 `shell_colors`). `surface-active` 와 값만 같다 |
 | `accent-decorative` | `peach` | `#fab387` | 헤더 장식 accent(Plugins 창 헤더 glyph). `accent-attention`(주의 환기)과 값만 같다 |
 | `accent-primary` | `accent_primary()` | `#89b4fa` | primary 버튼·포커스·활성 탭 언더라인 |
 | `accent-danger` | `accent_danger()` | — | |
@@ -108,7 +108,7 @@ Tag는 모든 상태 variant가 `tag_bg()` 위에 그리고 테두리는 `tag_in
 | icon-size md | 16 | `icon_glyph_size_md` (기존) — Button leading/trailing·MenuItem 글리프, **spinner 지름**(폰트가 아니라 아이콘 가족) |
 | icon-size lg | 24 | `icon_glyph_size_lg` — 빈 상태·오류 안내의 가운데 글리프. component `center-state-glyph-size` 가 이 값을 읽는다 |
 | font-size brand-display | 30 | `font_size_brand_display` — UI 14px 상한의 브랜딩 예외 둘 중 하나. 지금 이 접근자를 읽는 화면은 없다(첫 실행 셸 설정 화면은 로딩 화면과 같은 락업 크기를 쓴다) |
-| status-dot-size-compact | 6 | `status_dot_size_compact()` — 24px 크롬 안의 점(pane 탭 strip·상태바·접힌 rail). `tab_dot_size()`·`statusbar_dot_size()` 가 이 값의 별칭 |
+| status-dot-size-compact | 6 | `status_dot_size_compact()` — 24px 크롬 안의 점(pane 탭 strip·상태바). `tab_dot_size()`·`statusbar_dot_size()` 가 이 값의 별칭 |
 | statusbar-theme-glyph / statusbar-glyph | → `glyph-dim` | 상태바 글리프의 **색** role 둘. 앞의 것은 우측 테마 토글의 `sun`/`theme` 글리프가(색 점은 2026-09-17 결정으로 없어졌다), 뒤의 것은 좌측 브랜치 글리프가 읽는다 |
 | statusbar-glyph-size | → `icon-size-xs` (12) | 상태바 인라인 글리프의 **크기** role(2026-09-20 결정). 바에는 글리프 색 role 만 있고 크기 role 이 없어 위젯이 `icon-size-xs` 를 직접 읽고 있었다 — 그 한 자리를 이 role 로 바꿨고, 바의 글리프는 전부 거기서 크기를 받는다. 배율은 바의 다른 글자와 같이 탄다(`round(12 × s)` = 10 / 12 / 14). **바 높이 24 는 배율 밖**이고 이 role 과 무관하다. 테마 분기 없음 — 치수는 어느 테마가 켜졌는지에 의존하지 않는다 |
 | toolbar-height | 32 | `toolbar_height` — 뷰 상단 도구 막대 높이(배율 적용). component `git-toolbar-height` 가 이 role 의 alias 다 |
@@ -137,7 +137,7 @@ Tag는 모든 상태 variant가 `tag_bg()` 위에 그리고 테두리는 `tag_in
 
 ## switch-number overlay (chrome)
 
-`tokens/components.css`의 `CHROME · SWITCH-NUMBER OVERLAY`는 보조키를 누르는 동안 탭 아이콘·workspace 상태 점·접힌 레일 아바타를 숫자 키캡으로 바꾼다. 8개 토큰은 아래 생성 접근자로 읽는다. 비활성 키캡은 Kbd와 같고 현재 항목은 accent 채움과 전경색을 사용한다.
+`tokens/components.css`의 `CHROME · SWITCH-NUMBER OVERLAY`는 보조키를 누르는 동안 탭 아이콘·workspace 상태 점을 숫자 키캡으로 바꾼다. 8개 토큰은 아래 생성 접근자로 읽는다. 비활성 키캡은 Kbd와 같고 현재 항목은 accent 채움과 전경색을 사용한다.
 
 | 디자인 토큰 | 디자인 체인 | tasty Theme / 위젯 | 비고 |
 |---|---|---|---|
@@ -272,7 +272,7 @@ semantic 필드를 그대로 재사용한다(신규 필드 없음). 정본 소�
 
 | 디자인 토큰 | 디자인 체인 | Theme 접근자 | 쓰는 곳 |
 |---|---|---|---|
-| `--tasty-menu-separator` | → `border-strong` → neutral-400 | `menu_separator()` (생성) | 모든 메뉴의 구분선: 공용 `menu_separator`(Tools 메뉴 · 컨텍스트 메뉴 견본 · 레일 카테고리 메뉴 갤러리 견본), 본체 레일 카테고리 메뉴, SearchableSelect 검색칸·고정 행 아래, 배너 ⋯ 메뉴 이름 미상 형태. 메뉴 구분선은 팝업 안의 구획이라 `border-strong` 이고, crust·mantle·base 위 카드·탭 스트립·표·목록 안의 hairline 인 `separator` 와 구분한다(surface-raised 띠 위 선은 `border-strong`). MultiSelect 일괄 토글 아래 선은 별도 `multiselect-separator`(→ separator)다 |
+| `--tasty-menu-separator` | → `border-strong` → neutral-400 | `menu_separator()` (생성) | 모든 메뉴의 구분선: 공용 `menu_separator`(Tools 메뉴 · 컨텍스트 메뉴 견본), SearchableSelect 검색칸·고정 행 아래, 배너 ⋯ 메뉴 이름 미상 형태. 메뉴 구분선은 팝업 안의 구획이라 `border-strong` 이고, crust·mantle·base 위 카드·탭 스트립·표·목록 안의 hairline 인 `separator` 와 구분한다(surface-raised 띠 위 선은 `border-strong`). MultiSelect 일괄 토글 아래 선은 별도 `multiselect-separator`(→ separator)다 |
 
 ## modifier-hint 오버레이 (modifier-hint-03 specimen + 본체)
 
@@ -457,7 +457,7 @@ text-gap(버튼 하나 32, 둘 60).
 ([Theme 접근자 선택](design-parity-notes.md)).
 생성기는 아래 토큰마다 같은 이름의 접근자를 만든다. `attention_needs_input()`·`attention_completion()` 은
 `yellow`·`blue` 필드를, `-fg` 두 개는 `theme.rs` 의 수기 접근자로 `text_on_accent()` 를 돌려준다.
-component 접근자(`badge_warning_bg()` 등)는 이 네 접근자를 거친다. 본체의 탭 제목·surface 테두리·collapsed rail 점은
+component 접근자(`badge_warning_bg()` 등)는 이 네 접근자를 거친다. 본체의 탭 제목·surface 테두리는
 component 접근자(`tab_fg_*()`·`surface_highlight_*_border()`·`status_dot_*()`)를 쓴다. 공용 StatusDot의 `NeedsInput`·`Completion` 종류도
 `status_dot_needs_input()`·`status_dot_completion()`을 쓴다. 공용 Badge의 `Warning` variant는 `badge_warning_bg()`·`badge_warning_fg()`를 쓰고,
 본체 워크스페이스 행의 개수 배지는 공용 Badge(`Primary`·`Warning`)로 그린다. 갤러리 칩은 토큰 이름의 접근자를 쓴다.
@@ -478,9 +478,9 @@ component 접근자(`tab_fg_*()`·`surface_highlight_*_border()`·`status_dot_*(
 | `--tasty-surface-highlight-input-border` | = attention-needs-input | `surface_highlight_input_border()` | surface 테두리 NeedsInput |
 | `--tasty-surface-highlight-input-width` | → `focus-ring-width`(2px) | `Theme::focus_ring_width` | Completion 테두리와 동일 굵기 |
 | `--tasty-surface-highlight-done-border` | = attention-completion | `surface_highlight_done_border()` | 완료 테두리 |
-| `--tasty-status-dot-needs-input`/`-completion` | = attention-* | `status_dot_needs_input()`/`status_dot_completion()` | collapsed rail dot, 공용 StatusDot의 attention 종류 |
-| `--tasty-status-dot-ring` | → `bg-sidebar` | `status_dot_ring()` | collapsed rail dot의 배경 고리 색. 실행 중 점을 포함한 모든 점에 두른다 |
-| `--tasty-status-dot-ring-width` | → `size-1-5`(1.5px) | `Theme::status_dot_ring_width` (배율 제외 hairline) | collapsed rail dot 고리 두께 |
+| `--tasty-status-dot-needs-input`/`-completion` | = attention-* | `status_dot_needs_input()`/`status_dot_completion()` | 공용 StatusDot의 attention 종류 |
+| `--tasty-status-dot-ring` | → `bg-sidebar` | `status_dot_ring()` | 레일 제거(2026-12-09) 뒤 본체 소비처 없음. 토큰과 접근자는 디자인 정본을 따라 남긴다 |
+| `--tasty-status-dot-ring-width` | → `size-1-5`(1.5px) | `Theme::status_dot_ring_width` (배율 제외 hairline) | 선택 행 유휴 점의 고리 두께(`crates/tasty-ui-widgets/src/status_dot.rs`) |
 
 예약(아직 미구현, 토큰만 존재): `error` rank 40 → `accent-danger`, `approval` rank 20 →
 `accent-agent`. Catppuccin 매핑에 추가할 hue 없음 — Latte 는 기존 accent role 을 통해

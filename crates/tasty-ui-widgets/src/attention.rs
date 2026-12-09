@@ -103,64 +103,9 @@ pub fn workspace_attention_badges(
     needs_input + completion > 0
 }
 
-/// 접힌 레일 아바타의 점 하나. 순위는 NeedsInput > Completion > 실행 중이다.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RailDot {
-    NeedsInput,
-    Completion,
-    Busy,
-}
-
-impl RailDot {
-    pub fn resolve(needs_input: bool, completion: bool, busy: bool) -> Option<Self> {
-        if needs_input {
-            Some(RailDot::NeedsInput)
-        } else if completion {
-            Some(RailDot::Completion)
-        } else if busy {
-            Some(RailDot::Busy)
-        } else {
-            None
-        }
-    }
-}
-
-/// 아바타 오른쪽 위에 레일 점을 그린다. 실행 중 점을 포함한 모든 점을 사이드바 배경 고리로
-/// 둘러 아바타와 겹쳐도 점이 떨어져 보이게 한다.
-pub fn paint_rail_dot(painter: &egui::Painter, theme: &Theme, avatar: egui::Rect, dot: RailDot) {
-    let radius = theme.status_dot_size_compact().value() * 0.5;
-    let pad = theme.spacing_xs.value();
-    let center = egui::pos2(avatar.max.x - pad - radius, avatar.min.y + pad + radius);
-    let color = match dot {
-        RailDot::NeedsInput => theme.status_dot_needs_input(),
-        RailDot::Completion => theme.status_dot_completion(),
-        RailDot::Busy => theme.status_dot_success(),
-    };
-    painter.circle_filled(
-        center,
-        radius + theme.status_dot_ring_width().value(),
-        theme.status_dot_ring(),
-    );
-    painter.circle_filled(center, radius, color);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rail_dot_takes_the_highest_rank() {
-        assert_eq!(
-            RailDot::resolve(true, true, true),
-            Some(RailDot::NeedsInput)
-        );
-        assert_eq!(
-            RailDot::resolve(false, true, true),
-            Some(RailDot::Completion)
-        );
-        assert_eq!(RailDot::resolve(false, false, true), Some(RailDot::Busy));
-        assert_eq!(RailDot::resolve(false, false, false), None);
-    }
 
     #[test]
     fn completion_edge_hides_under_occupancy_but_needs_input_does_not() {

@@ -342,7 +342,6 @@ pub fn draw_dot_family(ui: &mut egui::Ui, theme: &Theme) {
             ("dense chrome", "6 — status-dot-size-compact (new)"),
             ("tab busy dot", "6 — keeps its value, now its own role"),
             ("status bar dot", "7 → 6 (visible change)"),
-            ("sidebar rail dot", "6 — unchanged, now tokenised"),
             ("active tab marker", "4 — different role, untouched"),
             (
                 "attached ring",
@@ -357,7 +356,7 @@ pub fn draw_dot_family(ui: &mut egui::Ui, theme: &Theme) {
             ("badge / tag dots", "unchanged at 8"),
         ],
         &[
-            TokenChip::without_color("status-dot-size-compact", "tab · status bar · rail"),
+            TokenChip::without_color("status-dot-size-compact", "tab · status bar"),
             TokenChip::without_color("tab-dot-size", "→ compact"),
             TokenChip::without_color("statusbar-dot-size", "→ compact"),
             TokenChip::without_color("status-dot-attached-ring-width", "2"),

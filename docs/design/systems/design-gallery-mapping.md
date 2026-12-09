@@ -103,29 +103,26 @@ tab="attach"` / `RemoteFormFrame` variant `attach-ref`·`attach-inline`)를 전�
 ## switch_overlay (Overlays)
 
 디자인 `gallery/layouts/index.jsx` "Switch-number overlay" 섹션 ↔ 본체 draw
-(`src/adapters/ui/tab_bar.rs` 탭 스트립 + `crates/tasty-sidebar/src/view.rs` full/collapsed, 펼친 쪽의 위젯은 `crates/tasty-sidebar/src/widgets/`). 탭·사이드바의 본체와 갤러리 대응은 아래 표와 같다.
+(`src/adapters/ui/tab_bar.rs` 탭 스트립 + `crates/tasty-sidebar/src/view.rs`, 위젯은 `crates/tasty-sidebar/src/widgets/`). 탭·사이드바의 본체와 갤러리 대응은 아래 표와 같다.
 
 | 디자인 jsx 컴포넌트 | 갤러리 항목 (`catalog/components/switch_overlay.rs`) | 본체 함수 |
 |---|---|---|
 | `NumCap`(키캡) | `keycap_at` (헬퍼) — 공용 위젯 `tasty_ui_widgets::num_keycap` 호출 | ✅ 탭 바는 `switch_overlay::paint_keycap`, 사이드바(`tasty-sidebar`)는 직접 — 둘 다 같은 그리기 함수 `tasty_ui_widgets::paint_num_keycap` 을 호출 |
 | `TabStripMock` | `tab_strip` → `draw_tab` (`switch-tab` specimen) | ✅ `tab_bar/view.rs` `draw_pane_tab_bars_view` → `tab_bar/tab.rs` `draw_tab` (아이콘 위치에 표시) |
 | `WsRowMock` / `SidebarMock` | `full_ws` → `draw_workspace` (`switch-ws` specimen, full) | ✅ `crates/tasty-sidebar/src/widgets/workspaces.rs` `draw_workspace_card` (상태 점 위치에 표시) |
-| `RailMock` | `rail_ws` → `draw_workspace` (collapsed cluster) | ✅ `crates/tasty-sidebar/src/view.rs` `draw_collapsed_sidebar_view` (아바타 위치에 표시) |
 | `CatSwitchSidebarMock` | `full_cat` → `draw_category` (`switch-cat` specimen, full) | ✅ `crates/tasty-sidebar/src/widgets/workspaces.rs` (헤더 우측 키캡, `category_switch_held`) |
-| `CatSwitchRailMock` | `rail_cat` → `draw_category` (collapsed cluster) | ✅ `crates/tasty-sidebar/src/view.rs` `draw_rail_category_button` (`---` 중앙 키캡) |
 
 공용 모듈 `src/adapters/ui/switch_overlay.rs`가 보조키와 대상의 대응(`switch_target_for`), 탭 바의 키캡 그리기(`paint_keycap`)와 숫자 매핑(`tab_digit` 0~9)을 담당한다. 사이드바의 숫자 매핑(`workspace_digit` 1~9, `category_digit`)은 `crates/tasty-sidebar/src/keycap.rs`에 있다.
 
 탭바는 `ModifiersChanged`에서 갱신한 `state.switch_overlay()`로부터 `switch_overlay_pane: Option<u32>`를 받아 `PaneTabBarsProps`에 전달한다. `tab_keycap_for`는 포커스된 pane에만 키캡을 표시한다. 단축키도 그 pane의 탭만 전환하므로 다른 pane은 기존 아이콘을 유지한다.
 
-사이드바의 `full`·`collapsed` wrapper는 입력 보조키와 설정에서 `workspace_switch_held`를 계산한다. workspace 전환은 pane에 한정되지 않는다. 키캡은 기존 탭 아이콘·상태 점·레일 아바타의 16px 슬롯을 그대로 사용하고 키를 놓으면 원래 표시로 돌아간다. 실제 사용자 보조키만 읽으므로 IPC로 강제 표시할 수 없다.
+사이드바 wrapper(`full`)는 입력 보조키와 설정에서 `workspace_switch_held`를 계산한다. workspace 전환은 pane에 한정되지 않는다. 키캡은 기존 탭 아이콘·상태 점의 16px 슬롯을 그대로 사용하고 키를 놓으면 원래 표시로 돌아간다. 실제 사용자 보조키만 읽으므로 IPC로 강제 표시할 수 없다.
 
 **카테고리 quick-switch (기본 Ctrl+Shift, `draw_category`)**: 카테고리는 자기 modifier 필드
 (`category_switch_modifier`, 기본 `"ctrl+shift"`)를 갖는 별도 설정이다. `switch_target_for` 가 세 축(탭/워크스페이스/카테고리)
 각각의 modifier 조합을 `Combo::parse_modifiers` 로 파싱해 현재 눌린 조합과 **정확히 일치**할 때만
 해당 대상을 반환한다. 다른 보조키가 추가되면 일치하지 않으며 우선순위로 대상을 고르지 않는다. full 은
-카테고리 헤더 **우측**에 키캡(chevron은 접기 상태를 표시하므로 유지, status dot 없음), rail 은 `---` 경계
-**중앙**에 키캡. 번호는 reserved normal("Workspaces")=1, 1–9 then 0(10th), 11th+ 없음. 전환 시 접힘이면 자동
+카테고리 헤더 **우측**에 키캡(chevron은 접기 상태를 표시하므로 유지, status dot 없음). 번호는 reserved normal("Workspaces")=1, 1–9 then 0(10th), 11th+ 없음. 전환 시 접힘이면 자동
 확장(슬롯 파일 영속) + 그 카테고리 last-active 이동(`state/layout/workspace.rs` `switch_to_category`, 다음/이전
 카테고리 자체 전환은 `step_category_from` 이 이 함수를 재사용). folders 토글 게이트.
 discoverability 는 modifier-hint 패널의 `HintRole::CategorySwitch`(폴더 글리프, folders on).
@@ -138,7 +135,7 @@ discoverability 는 modifier-hint 패널의 `HintRole::CategorySwitch`(폴더 �
 **등록**: `catalog.rs` Overlays 페이지 `section("switch", "Switch-number overlay", [spec("switch-tab",
 …, draw_tab), spec("switch-ws", …, draw_workspace), spec("switch-cat", …, draw_category)])` — search 와
 approval 사이(디자인 순서와 동일). 3 specimen(tab / workspace / category), workspace·category 는 released /
-held-full / released-rail / held-rail cluster.
+held-full cluster.
 
 `kbd()`·`num_keycap()`은 자신의 영역을 할당하는 egui 위젯이라 이미 정해진 16px 슬롯에 바로 넣을 수 없다. 공용 `paint_num_keycap(painter, theme, center, ..)`는 주어진 좌표에 그림만 그린다. `num_keycap`과 본체의 `paint_keycap` 모두 이 함수를 사용한다.
 
@@ -213,16 +210,13 @@ kind 소스로 쓴다. 설정 화면(`draw_settings_detail`)도 같은 캐시 �
 
 ## workspace-category (Layouts / Overlays)
 
-사이드바 폴더(카테고리) — 확장 그룹 / 축소 레일 `---` / 컨텍스트 메뉴 / 생성·이름변경·삭제
-다이얼로그 / 레일 팝업. 갤러리 specimen 은 binary 미의존 정적 재현(Theme 토큰).
+사이드바 폴더(카테고리) — 확장 그룹 / 컨텍스트 메뉴 / 생성·이름변경·삭제
+다이얼로그. 갤러리 specimen 은 binary 미의존 정적 재현(Theme 토큰).
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
 | `chrome.jsx` `CategoryHeader` | `crates/tasty-sidebar/src/widgets/workspaces.rs::draw_category_header` | `sidebar` "Categories · full" (`sidebar.rs::full_categories`) |
 | `chrome.jsx` `Sidebar`(grouped) | `crates/tasty-sidebar/src/view.rs::draw_full_sidebar_view`(+`full.rs::build_category_sections`) | `sidebar` "Categories · full" |
-| `chrome.jsx` `RailCategoryBtn` | `crates/tasty-sidebar/src/view.rs::draw_rail_category_button`(선은 `tasty_ui_widgets::paint_rail_category_line`) | `sidebar` "Categories · rail" (`sidebar.rs::rail_categories`, 같은 선 함수) |
-| `chrome.jsx` `CollapsedSidebar`(grouped) | `crates/tasty-sidebar/src/view.rs::draw_collapsed_sidebar_view` | `sidebar` "Categories · rail" |
-| `overlays/sidebar_context_menu.jsx` `RailCategoryPopup` | `popup/rail_category.rs::draw_rail_category_popup` | `workspace-categories` "Rail popup" (`category_dialogs.rs::rail_category_menu`, 레일 예제와 같은 함수) · `rail-category` 레일 `---` 버튼 오른쪽에 붙은 상태(`category_dialogs.rs::draw_rail`, 시안 `RailCategoryFrame` 정적 사본) |
 | `overlays/sidebar_context_menu.jsx` `SidebarContextMenu` | `view/main/redraw.rs`(native menu: Workspace/WorkspaceCategoryHeader/SidebarBackground) | `sidebar-context-menu` 대상별 다섯 메뉴(`sidebar_context_menu.rs`, 시안 정적 사본. workspace 행은 강제 끊기가 꺼진 것과 켜진 것 둘) |
 | `overlays-shared.jsx` `RenameFrame` · `explorer-ops-remote.jsx` `RenamePending` | `dialog.rs::draw_rename_popup` → 공용 `tasty_ui_widgets::rename_popup` | `rename_popup`(Workspace title · Long name · Latte · Validation error) · `explorer_rename_popup` · `explorer_favorite_popup`(즐겨찾기 추가) · `explorer-rename-popup-ground`. 예제는 본체와 같은 view 를 부르고 자동 포커스만 끈다. 대상별 치수 변형은 `RenamePopupLayout`(Dialog = `RenameFrame`, Explorer = `RenamePending`)이다 |
 | `overlays-dialogs.jsx` `CategoryEditFrame` | `dialog.rs::draw_rename_popup`(+`RenameTarget::NewCategory`/`CategoryName`, 라이브 검증) | `workspace-categories` "Create / rename" · "Validation error" (`category_dialogs.rs::edit_dialog`, 같은 공용 rename view) |
@@ -232,7 +226,7 @@ kind 소스로 쓴다. 설정 화면(`draw_settings_detail`)도 같은 캐시 �
 갤러리 `sidebar-context-menu`는 시안의 대상별 다섯 메뉴를 공용 메뉴 항목으로 옮긴 정적 사본이다. 시안과
 본체 모두 "카테고리로 이동"을 하위 메뉴 없이 비활성 머리글로 두고, 그 아래에 현재 카테고리를 뺀 대상
 카테고리를 평면 나열한다. 나머지는 Theme 토큰으로 시각만 재현하며 상태(접힘/빈 카테고리/검증 에러)는
-mock 데이터로 주입한다. 앵커 메뉴 팝업(Tools 메뉴·레일 카테고리 팝업·컨텍스트 메뉴 예제)의 틀은 메뉴
+mock 데이터로 주입한다. 앵커 메뉴 팝업(Tools 메뉴·컨텍스트 메뉴 예제)의 틀은 메뉴
 컨테이너 토큰(`menu-bg`·`menu-border`·`menu-radius`)이고 안쪽 둘레는 네 변 모두 `popup-content-margin`이다.
 
 ## 이미 갤러리에 있는 관련 항목 (참고)
@@ -256,10 +250,9 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/dag/index.jsx` "Transition selection — four states on one edge style" | `dag-routes` | 아래 Task DAG 절 `routes` 행 |
 | `gallery/dag/index.jsx` "One row per DAG — across all workspaces" | `dag-rows` | 아래 Task DAG 절 `dagRowItems` 행 |
 | `gallery/foundations/index.jsx` "Depth reads through surface tint, never shadow" | `elevation` | 떠 있는 표면의 두 그림자는 `floating` |
-| `gallery/layouts/index.jsx` "Full sidebar ↔ collapsed rail" | `sidebar` |  |
-| `gallery/layouts/running-count.jsx` "Workspace row — running count" | `workspace-row-running-count` (`components/sidebar_running_count.rs`) | 프레임은 `running-count-values`·`-row-states`·`-attention`·`-narrowest`·`-zero-column`·`-categories`·`-marks`·`-tooltip`과 세 폭(150·180·220) 목록이다. 칸·숫자·몸통 x는 본체 `draw_workspace_card`와 같은 `tasty_ui_widgets` 함수(`running_count_column`·`paint_running_count`·`workspace_row_body_offset`)로 그린다. 0은 숫자와 툴팁 없이 칸만 남겨 몸통 x가 0~99에서 같다. 다른 행 표본(`sidebar`·`sidebar-attached-ring`·attach 로딩·`movesource`·`attention-rows`·거절 행·`switch-ws`·`switch-cat`)도 같은 함수를 쓴다. 실행 중 표본은 값 1, idle은 0이다. 접힌 레일과 드래그 고스트에는 숫자가 없다 |
-| `gallery/layouts/index.jsx` "Workspace categories (sidebar folders)" | `sidebar` "Categories · full" · "Categories · rail" | [workspace-category](#workspace-category-layouts--overlays) |
-| `gallery/layouts/index.jsx` "Rail marks — category line and mirror chip (2026-10-12)" | `rail-marks` (`components/rail_marks.rs`) | Mocha·Latte 보드마다 카테고리 경계 셋을 둔 레일 조각, 선 상태(idle·hover·pressed·modifier held 키캡·카테고리를 끈 레일의 맨 위 구분선 28 × 2), mirror 칩 상태(idle·active·hover·+notif·+attached ring)를 그린다. 선·맨 위 구분선·칩은 본체 레일과 같은 `tasty_ui_widgets` 함수(`paint_rail_category_line`·`paint_rail_flat_divider`·`paint_workspace_mirror_chip`)로 그리며, 길이·크기는 전용 토큰 `rail-category-line-length`(24)·`rail-flat-divider-length`(28)·`workspace-mirror-chip-size`(12)다. 아바타·버튼은 본체 레일 슬롯 32 × 28 · 32 × 16이다(시안 보드는 36 × 36 · 36 × 16) |
+| `gallery/layouts/index.jsx` "Sidebar — open and collapsed" | `sidebar` | 숨긴 사이드바를 다시 여는 탭은 `bar-reopen`(Layouts) |
+| `gallery/layouts/running-count.jsx` "Workspace row — running count" | `workspace-row-running-count` (`components/sidebar_running_count.rs`) | 프레임은 `running-count-values`·`-row-states`·`-attention`·`-narrowest`·`-zero-column`·`-categories`·`-marks`·`-tooltip`과 세 폭(150·180·220) 목록이다. 칸·숫자·몸통 x는 본체 `draw_workspace_card`와 같은 `tasty_ui_widgets` 함수(`running_count_column`·`paint_running_count`·`workspace_row_body_offset`)로 그린다. 0은 숫자와 툴팁 없이 칸만 남겨 몸통 x가 0~99에서 같다. 다른 행 표본(`sidebar`·`sidebar-attached-ring`·attach 로딩·`movesource`·`attention-rows`·거절 행·`switch-ws`·`switch-cat`)도 같은 함수를 쓴다. 실행 중 표본은 값 1, idle은 0이다. 드래그 고스트에는 숫자가 없다 |
+| `gallery/layouts/index.jsx` "Workspace categories (sidebar folders)" | `sidebar` "Categories · full" | [workspace-category](#workspace-category-layouts--overlays) |
 | `gallery/layouts/index.jsx` "Category quick-switch — Ctrl+Shift held" | `switch-cat` (Overlays) | [switch_overlay](#switch_overlay-overlays) `CatSwitchSidebarMock` 행. 디자인은 Layouts, 갤러리는 Overlays 페이지 |
 | `gallery/layouts/index.jsx` "One sidebar, one detail pane" | `onedepth` | [1 depth](#1-depth-general-list--detail) |
 | `gallery/layouts/index.jsx` "Top tabs over a filterable section list" | `twodepth` | [2 depth](#2-depth-settings-idiom) |
@@ -520,7 +513,7 @@ specimen 간 중복 chrome 을 한 곳으로 모은 카탈로그 헬퍼 (`crates
 | `forms/AutoComplete` | `AutoComplete` / `autocomplete_dropdown` (Input 트리거 + menu container + MenuItem 행 middle-ellipsis + substring 필터 + match highlight, 활성 행은 밑줄 + max-height 스크롤) | `prim_autocomplete` |
 | `plugins.jsx/PathField`(:59) | `PathField` / `PathFieldOutcome` (AutoComplete 트리거 + Go IconButton, 편집/이동/원복 결정 = markdown `addr_outcome` 포팅, idle=secondary/editing=primary) | `prim_path_field` |
 | `feedback/StatusDot` | `status_dot`(kind+pulse+`Ground`, 점과 라벨 사이 `space-xs`, 공용 표 선택 행과 `Ground::Active`는 `-active` 색) | `prim_status_dot` · `selected-row` |
-| `components/feedback/LoadingOverlay.jsx` · `gallery/layouts/loading-overlay.jsx` | `paint_loading_overlay` / `LoadingPlacement`, `Spinner::still_arc`, `Tooltip::second_line`(로딩 둘째 줄) | `attach-loading` (Components): 시안 일곱 Spec을 Mocha·Latte로 그린다. 네 자리 on/off와 rect 점선 · 탭 상태(비활성·활성·hover·attention 둘·busy·move+표지·좁은 120·Ctrl 키캡·넘침 줄) · LNB 카드 상태(REMOTE·부제·설명·배지·Alt 키캡) · 레일 아바타 상태(모서리 칩 넷·attached ring·키캡) · surface(터미널·검색줄+move ring·빈 surface·WebView 의도) · 세 자리 동시·모션 감소·UI 배율 ×1/×1.25/×1.5 · 문구와 툴팁. 탭·카드·아바타는 갤러리 kit의 `tab_cell`·`paint_ws_row`·`paint_avatar`로 그리고, 시안의 markdown egui 예제는 Tasty에서 WebView이므로 빈 surface로 대신한다. 시안 a11y 항목의 `role=status`는 제공하지 않는다. 네이티브 앱은 AccessKit을 빌드하지 않아 오버레이에 이 역할을 붙일 경로가 없다([접근성](../../features/accessibility/index.md#목적)) |
+| `components/feedback/LoadingOverlay.jsx` · `gallery/layouts/loading-overlay.jsx` | `paint_loading_overlay` / `LoadingPlacement`, `Spinner::still_arc`, `Tooltip::second_line`(로딩 둘째 줄) | `attach-loading` (Components): 시안 여섯 Spec을 Mocha·Latte로 그린다. 세 자리 on/off와 rect 점선 · 탭 상태(비활성·활성·hover·attention 둘·busy·move+표지·좁은 120·Ctrl 키캡·넘침 줄) · LNB 카드 상태(REMOTE·부제·설명·배지·Alt 키캡) · surface(터미널·검색줄+move ring·빈 surface·WebView 의도) · 세 자리 동시·모션 감소·UI 배율 ×1/×1.25/×1.5 · 문구와 툴팁. 탭·카드는 갤러리 kit의 `tab_cell`·`paint_ws_row`로 그리고, 시안의 markdown egui 예제는 Tasty에서 WebView이므로 빈 surface로 대신한다. 시안 a11y 항목의 `role=status`는 제공하지 않는다. 네이티브 앱은 AccessKit을 빌드하지 않아 오버레이에 이 역할을 붙일 경로가 없다([접근성](../../features/accessibility/index.md#목적)) |
 | `components/feedback/PendingIndicator.jsx` | `PendingIndicator` (count/time은 호출자 문구, compact, reduced motion, 상세 줄 Tooltip) | `attach-loading` (Components): 응답 대기, 클립보드 복사 대기(`loading-prelayout.jsx` View pending-copy-only·pending-copy-mixed·pending-copy-result·pending-copy-in-window) |
 | `gallery/layouts/loading-prelayout.jsx` | View 전용 생성 draft와 공용 loading 표시 | `attach-prelayout` (Components): 새 탭·surface/pane 양축 분할 |
 | `feedback/Spinner` | `Spinner`(size/color, 모션은 `Theme` 이 결정 · reduced_motion 은 override) | `prim_spinner` |
@@ -1372,7 +1365,6 @@ kind](design-token-mapping.md#attention-kind--needsinputcompletion-surface-highl
 |---|---|---|---|
 | The scale — kind → color → rank | — | `src/core/state/attention.rs` `AttentionLevel` | `attention-scale` (`layouts_settled::draw_attention_scale`) |
 | Workspace row — `BadgeGroup` + `Badge variant="warning"`/`"primary"` | `workspace_attention_badges` · `attention_count_label`(99+) | `crates/tasty-sidebar/src/widgets/workspaces.rs::draw_workspace_card` 행 끝 right-to-left 칸 | `attention-rows` — 시안 다섯 경우(Completion only · NeedsInput only · Both · Overflow 99+ · Quiet). 행 카드의 여백·점 슬롯은 본체 카드 구조를 갤러리에서 다시 쌓는다 |
-| Collapsed rail — `StatusDot` 점 하나 | `RailDot::resolve` · `paint_rail_dot` | `crates/tasty-sidebar/src/view.rs::draw_collapsed_avatar` | `attention-rail` — 시안 여섯 경우(busy · completion · needs-input · completion+busy · needs-input+completion · all three) |
 | Tab title — 제목 색 사다리 | `tab_title_color` | `tab_bar/tab.rs` `text_color` | `attention-ladder` 탭 줄 — needs-input · completion · active · rest 네 탭(활성 탭에는 attention 색을 얹지 않는다) |
 | Surface border — 한 선만 남기는 사다리 | `surface_edge_attention` · `attention_edge_stroke` · `occupancy_edge_stroke` | `divider.rs::regions_from_state`/`draw_surface_highlights_view` · `egui_panels.rs` 점유 테두리 | `attention-ladder` 테두리 줄 — needs-input 2px · occupied soft 1px · completed 2px |
 
@@ -1381,9 +1373,6 @@ kind](design-token-mapping.md#attention-kind--needsinputcompletion-surface-highl
 §attention kind](design-token-mapping.md#attention-kind--needsinputcompletion-surface-highlight-docs/dev-guide/agent-runner.md)
 참조). `AttentionKind`(host, `src/core/state/attention.rs`)는 `divider.rs`의 `From` 변환으로 공용
 `Attention`이 된다. 갤러리는 라이브 attention 상태에 연결되지 않고 경우 데이터를 공용 함수에 넘긴다.
-레일 점은 compact 지름(`status-dot-size-compact` 6)이고 실행 중 점을 포함한 모든 점을
-`status_dot_ring()`(→ bg-sidebar) 색, `status_dot_ring_width()` 1.5px 고리로 두른다. 고리 두께는
-hairline이라 UI 배율을 적용하지 않는다.
 
 ## 부팅 오류 화면 (Chrome)
 
@@ -1472,14 +1461,13 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 
 ## Move source highlight (Layouts)
 
-디자인 `gallery/layouts/move-source.jsx`(Layouts › Move source highlight, `#movesource`) ↔ 본체 `src/adapters/ui/{move_source,tab_bar}.rs`·`crates/tasty-sidebar/src/view.rs` ↔ 갤러리 `catalog/components/move_source.rs`(`movesource` 섹션). 링·글리프·레일 칩은 본체와 갤러리가 같은 `tasty_ui_widgets` painter를 호출한다. 주변 화면(사이드바·탭 바·서피스)은 갤러리가 정적 데이터로 흉내 낸다.
+디자인 `gallery/layouts/move-source.jsx`(Layouts › Move source highlight, `#movesource`) ↔ 본체 `src/adapters/ui/{move_source,tab_bar}.rs`·`crates/tasty-sidebar/src/view.rs` ↔ 갤러리 `catalog/components/move_source.rs`(`movesource` 섹션). 링·글리프는 본체와 갤러리가 같은 `tasty_ui_widgets` painter를 호출한다. 주변 화면(사이드바·탭 바·서피스)은 갤러리가 정적 데이터로 흉내 낸다.
 
 | 디자인 컴포넌트 | 본체 함수 | 갤러리 함수 | 비고 |
 |---|---|---|---|
 | `MoveRing` | `tasty_ui_widgets::paint_move_source_ring` ← `move_source::draw_move_source_ring`(서피스·페인), `tab_bar/view.rs`(탭 칸) | `move_source.rs::paint_surface`·`paint_pane`·`paint_tab` | rect 안쪽 2px 대시 4/4. 대상 rect에서 마지막에 그린다 |
 | `MoveGlyph`(탭 칸) | `tab_bar/tab.rs::paint_move_glyph` → `paint_move_source_glyph` | `move_source.rs::paint_tab`(`cue`) | 제목 뒤 |
 | `MoveGlyph`(워크스페이스 행) | `crates/tasty-sidebar/src/widgets/workspaces.rs::paint_move_source_row_glyph` | `move_source.rs::paint_ws_row` | 이름 뒤, 배지 묶음 앞 |
-| `RailAvatar` 칩 | `crates/tasty-sidebar/src/view.rs::draw_collapsed_avatar` → `paint_move_source_chip` | `move_source.rs::off_screen`(4c) | 왼쪽 아래 12px 칩, 글리프 8px |
 
 색·치수는 `move_source_*` component 접근자와 `accent_move()`에서 읽는다([토큰 대응](design-token-mapping.md)). 대상 해석·수명·겹침 규칙은 [이동 기능 문서](../../features/surface-move/index.md#이동-대기-표시)에 있다.
 
@@ -1577,7 +1565,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 
 | 디자인 | 공용 위젯·본체 | Rust 갤러리 |
 |---|---|---|
-| `feedback/NotificationBadge`, `terminal/notification_summary` | `tasty_ui_widgets::notification_summary`, sidebar full/collapsed 하단 | Layouts `notification-summary`: empty, mixed, 각 레벨, overflow, open 및 rail |
+| `feedback/NotificationBadge`, `terminal/notification_summary` | `tasty_ui_widgets::notification_summary`, 펼친 사이드바 하단 | Layouts `notification-summary`: empty, mixed, 각 레벨, overflow, open |
 | `feedback/NotificationItem`, `terminal/overlays/notifications` | `tasty_ui_widgets::notification_panel`, notifications popup/fullscreen | Overlays notification panel 및 fullscreen stage |
 
 배지는 error→warning→info 순서이고 0을 숨기며 `99+`로 제한한다. 요약의 최신 미확인 제목은 full에서만 표시한다. popup은 352×400, toolbar는 28이며 본문은 popup 2줄/fullscreen 3줄을 넘길 때 더 보기를 제공한다. 크기·색은 notification component 토큰을 사용한다. 정보 배지의 semantic 색은 completion attention과 같다. 알림 수와 surface attention 수는 합치지 않는다. 본체와 갤러리는 같은 위젯으로 행 펼치기·읽음·닫힌 출처를 표시하며 host가 읽음과 Jump를 도메인 동작으로 연결한다.

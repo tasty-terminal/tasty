@@ -24,7 +24,7 @@ impl RemoteRowState {
         )
     }
 
-    /// 연결을 시도하는 중이다(점 슬롯 Spinner, 레일 로딩 링).
+    /// 연결을 시도하는 중이다(점 슬롯 Spinner).
     pub fn attempting(self) -> bool {
         matches!(self, Self::Connecting | Self::Reconnecting)
     }

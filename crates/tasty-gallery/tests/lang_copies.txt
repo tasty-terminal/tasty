@@ -24,15 +24,10 @@ src/catalog/components/apply_preset.rs	Tab	port_scanner.column_tab,preset.tab.ta
 src/catalog/components/apply_preset.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/attach_loading.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/components/attach_loading/matrix.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
-src/catalog/components/attach_loading/matrix.rs	mirror	remote_attach.chain_badge
-src/catalog/components/attach_loading/matrix.rs	move	explorer.remote.op_move
 src/catalog/components/attach_loading/matrix.rs	off	settings.file_handler.extension_mapping.off
-src/catalog/components/category_dialogs.rs	Add workspace	workspace_category.add_workspace
 src/catalog/components/category_dialogs.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
-src/catalog/components/category_dialogs.rs	Collapse	sidebar.collapse_button,workspace_category.collapse
 src/catalog/components/category_dialogs.rs	Delete category	workspace_category.delete_category
 src/catalog/components/category_dialogs.rs	Delete category?	workspace_category.delete_confirm_title
-src/catalog/components/category_dialogs.rs	Rename category	workspace_category.rename_category
 src/catalog/components/clipboard_viewer.rs	Clipboard	settings.keybindings.subtab.clipboard
 src/catalog/components/clipboard_viewer.rs	Close	dag_list.close,explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close
 src/catalog/components/clipboard_viewer.rs	Files	explorer.sidebar.tree

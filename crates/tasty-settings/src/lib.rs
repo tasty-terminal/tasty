@@ -412,6 +412,21 @@ mod tests {
         assert!(saved.contains("ctrl+alt+y"), "got: {saved}");
     }
 
+    /// 없어진 사이드바 접기 단축키(`toggle_sidebar_collapse`)가 남은 설정도 오류 없이 읽고, 사이드바 숨기기 키는
+    /// 그대로이며, 저장 때 그 키가 빠진다.
+    #[test]
+    fn a_stored_sidebar_collapse_binding_is_ignored_and_dropped_on_save() {
+        let contents = "[keybindings]\ntoggle_sidebar_collapse = [\"ctrl+b\"]\ntoggle_sidebar = [\"ctrl+alt+y\"]\n";
+        let settings = Settings::parse_with_migration(contents).expect("config still parses");
+        assert_eq!(
+            settings.keybindings.toggle_sidebar,
+            vec!["ctrl+alt+y".to_string()]
+        );
+        let saved = toml::to_string_pretty(&settings).unwrap();
+        assert!(!saved.contains("toggle_sidebar_collapse"), "got: {saved}");
+        assert!(!saved.contains("\"ctrl+b\""), "got: {saved}");
+    }
+
     #[test]
     fn sidebar_width_follows_ui_scale_only() {
         for (scale, width) in [("small", 150.0), ("medium", 180.0), ("large", 220.0)] {

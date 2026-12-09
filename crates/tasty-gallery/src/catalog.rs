@@ -54,7 +54,7 @@ fn switch_captions() -> &'static [String; 3] {
             ),
             held(
                 &k.category_switch_modifier,
-                "keycap right-aligned on headers / centered on rail --- \
+                "keycap right-aligned on headers \
                  (mutually exclusive with the workspace axis)",
             ),
         ]
@@ -857,7 +857,7 @@ pub fn pages() -> Vec<Page> {
                     "Navigation & disclosure",
                     "Movement and open/closed state",
                     Some(
-                        "Single chevrons = tree-row disclosure; doubled = collapse/expand the sidebar rail",
+                        "Single chevrons = tree-row disclosure; doubled = collapse the sidebar and open or close its drawer",
                     ),
                     icons::draw_nav,
                 ),
@@ -1458,18 +1458,10 @@ pub fn pages() -> Vec<Page> {
                         ),
                         components::remote_row_menu::menu_spec(),
                         spec(
-                            "rail-category",
-                            "Collapsed rail — `---` category button + anchored popup",
-                            Some(
-                                "52px rail · each boundary is a --- button · popup to its right · name header + actions",
-                            ),
-                            components::category_dialogs::draw_rail,
-                        ),
-                        spec(
                             "workspace-categories",
-                            "Sidebar folders — dialogs & rail popup",
+                            "Sidebar folders — dialogs",
                             Some(
-                                "Create/rename (360px + inline validation) · delete confirm (380px danger) · rail popup (176px)",
+                                "Create/rename (360px + inline validation) · delete confirm (380px danger)",
                             ),
                             components::category_dialogs::draw,
                         ),
@@ -2192,12 +2184,12 @@ pub fn pages() -> Vec<Page> {
             sections: vec![
                 section(
                     "sidebar",
-                    "Sidebar & rail",
+                    "Sidebar",
                     vec![
                         spec(
                             "sidebar",
-                            "Sidebar (Full / Collapsed)",
-                            Some("Full 212 expands names; collapsed 52 rail keeps icon slots"),
+                            "Sidebar",
+                            Some("Open 212 expands names; a collapsed sidebar is gone"),
                             components::sidebar::draw,
                         ),
                         spec(
@@ -2207,7 +2199,7 @@ pub fn pages() -> Vec<Page> {
                             components::bar_reopen::draw,
                         ),
                         spec("workspace-row-running-count", "Workspace row — running count", Some("Bare numeral between the dot and the name; running terminal surfaces, hidden tabs in, plugin surfaces out; 0 draws no numeral"), components::sidebar_running_count::draw),
-                        spec("notification-summary", "Notification summary", Some("Unread error, warning and info · expanded and rail"), components::notification_panel::draw_summary),
+                        spec("notification-summary", "Notification summary", Some("Unread error, warning and info"), components::notification_panel::draw_summary),
                         spec(
                             "sidebar-attached-ring",
                             "Attached ring in the workspace row",
@@ -2215,12 +2207,6 @@ pub fn pages() -> Vec<Page> {
                                 "Every row reserves the derived dot slot (16 at scale 1); the name follows the running count column",
                             ),
                             components::sidebar::draw_attached_ring,
-                        ),
-                        spec(
-                            "rail-marks",
-                            "Rail marks — category line and mirror chip",
-                            Some("2px category line in avatar ink and the sky-edged mirror chip, Mocha and Latte"),
-                            components::rail_marks::draw,
                         ),
                     ],
                 ),

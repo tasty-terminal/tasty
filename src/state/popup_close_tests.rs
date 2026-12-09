@@ -50,7 +50,6 @@ use crate::adapters::ui::popup::port_scanner::{
     PORT_SCANNER_POPUP_ID, PortRowView, PortScanState, SourceTag,
 };
 use crate::adapters::ui::popup::preset_apply::APPLY_WORKSPACE_POPUP_ID;
-use crate::adapters::ui::popup::rail_category::RAIL_CATEGORY_POPUP_ID;
 use crate::adapters::ui::popup::transfer::{
     TRANSFER_ERROR_POPUP_ID, TRANSFER_PROGRESS_POPUP_ID, TransferError, TransferProgress,
     queued_errors,
@@ -324,71 +323,6 @@ fn rename_x_button_close_clears_dialog_state() {
 
     assert!(!state.popups.is_open(RENAME_POPUP_ID));
     assert!(!crate::adapters::ui::rename_popup::data_left(&state));
-}
-
-#[test]
-fn rail_category_escape_close_clears_dialog_state() {
-    let (mut state, mut engine_session) = test_state();
-    let mut engine = engine_session.borrow_mut();
-    let cat_id = engine.categories()[0].id;
-    open_with_payload(
-        &mut state,
-        RAIL_CATEGORY_POPUP_ID,
-        crate::adapters::ui::popup::PopupPayload::RailCategory(cat_id),
-    );
-
-    run_frame(key_input(egui::Key::Escape), &mut state, &mut engine);
-
-    assert!(!state.popups.is_open(RAIL_CATEGORY_POPUP_ID));
-    assert!(!holds_payload(&state, RAIL_CATEGORY_POPUP_ID));
-}
-
-#[test]
-fn rail_category_close_intent_now_clears_dialog_state() {
-    let (mut state, mut engine_session) = test_state();
-    let mut engine = engine_session.borrow_mut();
-    let cat_id = engine.categories()[0].id;
-    open_with_payload(
-        &mut state,
-        RAIL_CATEGORY_POPUP_ID,
-        crate::adapters::ui::popup::PopupPayload::RailCategory(cat_id),
-    );
-
-    crate::intent::popup::handle(
-        &mut state,
-        &mut engine,
-        &UiIntent::ClosePopup {
-            id: RAIL_CATEGORY_POPUP_ID,
-        }
-        .from_user_menu("test"),
-    );
-    assert!(!state.popups.is_open(RAIL_CATEGORY_POPUP_ID));
-    assert!(!holds_payload(&state, RAIL_CATEGORY_POPUP_ID));
-
-    run_frame(empty_input(), &mut state, &mut engine);
-
-    assert!(!state.popups.is_open(RAIL_CATEGORY_POPUP_ID));
-}
-
-#[test]
-fn rail_category_outside_click_clears_dialog_state() {
-    let (mut state, mut engine_session) = test_state();
-    let mut engine = engine_session.borrow_mut();
-    let cat_id = engine.categories()[0].id;
-    open_with_payload(
-        &mut state,
-        RAIL_CATEGORY_POPUP_ID,
-        crate::adapters::ui::popup::PopupPayload::RailCategory(cat_id),
-    );
-
-    run_frame(
-        press_input(outside_point(FIXED_POS)),
-        &mut state,
-        &mut engine,
-    );
-
-    assert!(!state.popups.is_open(RAIL_CATEGORY_POPUP_ID));
-    assert!(!holds_payload(&state, RAIL_CATEGORY_POPUP_ID));
 }
 
 // 타이틀바와 바깥 클릭 닫기가 없는 진행 팝업은 빈 rows로 내용의 Close를 유도한다.

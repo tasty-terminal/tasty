@@ -4,8 +4,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    RowParent, RowState, num_keycap, paint_rail_category_line, paint_running_count,
-    workspace_row_body_offset,
+    RowParent, RowState, num_keycap, paint_running_count, workspace_row_body_offset,
 };
 
 use crate::catalog::icons::{CHEVRON_DOWN, CHEVRON_RIGHT, FILE, MockGlyph, TERMINAL};
@@ -363,68 +362,6 @@ fn full_ws(ui: &mut egui::Ui, theme: &Theme, held: bool) {
     );
 }
 
-/// (digit | None=letter only, letter, status, active)
-const RAIL_ITEMS: &[(Option<&str>, &str, WsStatus, bool)] = &[
-    (Some("1"), "T", WsStatus::Running, false),
-    (Some("2"), "A", WsStatus::Agent, true),
-    (Some("3"), "I", WsStatus::Idle, false),
-    (None, "D", WsStatus::Idle, false), // 10번째 밖 가정 — letter 유지
-];
-
-fn rail_ws(ui: &mut egui::Ui, theme: &Theme) {
-    let slot = theme.item_height_interactive.value(); // 28
-    let pad = theme.spacing_sm.value(); // 8
-    let gap = theme.spacing_xs.value(); // 4
-    let bw = theme.border_width.value();
-    let w = slot + theme.spacing_lg.value(); // 28+16 ≈ 44
-
-    let h = pad + (slot + gap) * RAIL_ITEMS.len() as f32;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(
-        rect,
-        theme.corner_radius.value(),
-        egui::Color32::from(theme.bg_sidebar()),
-    );
-
-    let cx = rect.center().x;
-    let mut y = rect.min.y + pad;
-    for (digit, letter, _status, active) in RAIL_ITEMS {
-        let area =
-            egui::Rect::from_center_size(egui::pos2(cx, y + slot * 0.5), egui::vec2(slot, slot));
-        if *active {
-            p.rect_filled(
-                area,
-                theme.corner_radius.value(),
-                egui::Color32::from(theme.surface_active()),
-            );
-            p.rect_stroke(
-                area,
-                theme.corner_radius.value(),
-                egui::Stroke::new(bw, egui::Color32::from(theme.accent_primary())),
-                egui::StrokeKind::Inside,
-            );
-        }
-        match digit {
-            Some(d) => keycap_at(ui, theme, area.center(), d, *active),
-            None => {
-                p.text(
-                    area.center(),
-                    egui::Align2::CENTER_CENTER,
-                    letter,
-                    egui::FontId::monospace(theme.font_size_body.value()),
-                    egui::Color32::from(if *active {
-                        theme.text_on_active()
-                    } else {
-                        theme.text_secondary()
-                    }),
-                );
-            }
-        }
-        y += slot + gap;
-    }
-}
-
 pub fn draw_workspace(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         spec::cluster(ui, theme, "released — full sidebar", |ui| {
@@ -436,12 +373,6 @@ pub fn draw_workspace(ui: &mut egui::Ui, theme: &Theme) {
             "Alt held — status dot becomes the keycap",
             |ui| full_ws(ui, theme, true),
         );
-        spec::cluster(
-            ui,
-            theme,
-            "Alt held — collapsed rail · letter becomes the keycap",
-            |ui| rail_ws(ui, theme),
-        );
     });
 
     spec::meta(
@@ -450,8 +381,8 @@ pub fn draw_workspace(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("widget", "Kbd keycap · 16px"),
             ("content", "digit only (1–9)"),
-            ("full placement", "replaces status dot"),
-            ("collapsed", "replaces letter avatar"),
+            ("placement", "replaces status dot"),
+            ("sidebar collapsed", "no keycap · shortcuts unchanged"),
             ("range", "1–9 only; 10th onward: none"),
             ("active ws", "accent-filled keycap"),
             ("scrim", "none"),
@@ -479,8 +410,8 @@ pub fn draw_workspace(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "워크스페이스 단축키는 1–9 뿐(0 없음) → 10번째부터는 키캡 없음. collapsed rail 은 \
-         그 항목의 letter avatar 를 그대로 유지한다(맨 아래 D). 바인딩은 단축키와 같은 \
+        "워크스페이스 단축키는 1–9 뿐(0 없음) → 10번째부터는 키캡 없이 status dot 을 유지한다. \
+         사이드바를 접으면 키캡을 그리지 않고 단축키는 그대로 동작한다. 바인딩은 단축키와 같은 \
          keybindings 소스에서 읽으므로 modifier 를 재바인딩하면 오버레이도 따라간다.",
     );
 
@@ -493,7 +424,6 @@ pub fn draw_workspace(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 // 카테고리 헤더는 접기 버튼을 유지하고 숫자를 오른쪽에 덧붙인다.
-// 접힌 레일에서는 카테고리 경계 슬롯 중앙에 숫자를 놓는다.
 
 /// 카테고리 헤더 한 줄(chevron + 라벨 + 우측 키캡). `n=None` → 11번째+ (키캡 없음).
 struct CatHead {
@@ -671,112 +601,18 @@ fn full_cat(ui: &mut egui::Ui, theme: &Theme, held: bool) {
     );
 }
 
-/// 레일 항목: 경계선(`---`)이면 `Boundary(digit, active)`, 아바타면 `Avatar(letter, active)`.
-enum RailCat {
-    Boundary(&'static str, bool),
-    Avatar(&'static str, bool),
-}
-
-const RAIL_CAT: &[RailCat] = &[
-    RailCat::Boundary("1", true),
-    RailCat::Avatar("T", true),
-    RailCat::Avatar("S", false),
-    RailCat::Boundary("2", false),
-    RailCat::Avatar("A", false),
-    RailCat::Avatar("D", false),
-    RailCat::Boundary("3", false),
-];
-
-fn rail_cat(ui: &mut egui::Ui, theme: &Theme, held: bool) {
-    let slot = theme.item_height_interactive.value(); // 28 아바타
-    let bound_h = theme.spacing_lg.value() + theme.spacing_xs.value() + theme.spacing_xs.value(); // ≈24 경계 슬롯
-    let pad = theme.spacing_sm.value(); // 8
-    let gap = theme.spacing_xs.value(); // 4
-    let bw = theme.border_width.value();
-    let w = slot + theme.spacing_lg.value(); // ≈44
-
-    let mut total = pad * 2.0;
-    for item in RAIL_CAT {
-        total += match item {
-            RailCat::Boundary(..) => bound_h,
-            RailCat::Avatar(..) => slot,
-        } + gap;
-    }
-    total -= gap; // 마지막 gap 제거
-
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, total), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(
-        rect,
-        theme.corner_radius.value(),
-        egui::Color32::from(theme.bg_sidebar()),
-    );
-
-    let cx = rect.center().x;
-    let mut y = rect.min.y + pad;
-    for item in RAIL_CAT {
-        match item {
-            RailCat::Boundary(d, active) => {
-                let c = egui::pos2(cx, y + bound_h * 0.5);
-                if held {
-                    keycap_at(ui, theme, c, d, *active);
-                } else {
-                    paint_rail_category_line(&p, theme, c, false);
-                }
-                y += bound_h + gap;
-            }
-            RailCat::Avatar(letter, active) => {
-                let area = egui::Rect::from_center_size(
-                    egui::pos2(cx, y + slot * 0.5),
-                    egui::vec2(slot, slot),
-                );
-                if *active {
-                    p.rect_filled(
-                        area,
-                        theme.corner_radius.value(),
-                        egui::Color32::from(theme.surface_active()),
-                    );
-                    p.rect_stroke(
-                        area,
-                        theme.corner_radius.value(),
-                        egui::Stroke::new(bw, egui::Color32::from(theme.accent_primary())),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                p.text(
-                    area.center(),
-                    egui::Align2::CENTER_CENTER,
-                    letter,
-                    egui::FontId::monospace(theme.font_size_body.value()),
-                    egui::Color32::from(if *active {
-                        theme.text_on_active()
-                    } else {
-                        theme.text_secondary()
-                    }),
-                );
-                y += slot + gap;
-            }
-        }
-    }
-}
-
 pub fn draw_category(ui: &mut egui::Ui, theme: &Theme) {
     // 표기는 본체 KeybindingSettings 기본값(category_switch_modifier)을 따른다.
     let held = crate::catalog::modifier_label(
         &tasty_settings::keybindings::KeybindingSettings::default().category_switch_modifier,
     );
     let full_held = format!("{held} held — keycap right-aligned on each header");
-    let rail_held = format!("{held} held — keycap centered on each --- boundary");
     let trigger = format!("{held} held (rebindable)");
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         spec::cluster(ui, theme, "released — full sidebar", |ui| {
             full_cat(ui, theme, false)
         });
         spec::cluster(ui, theme, &full_held, |ui| full_cat(ui, theme, true));
-        spec::cluster(ui, theme, "released — collapsed rail", |ui| {
-            rail_cat(ui, theme, false)
-        });
-        spec::cluster(ui, theme, &rail_held, |ui| rail_cat(ui, theme, true));
     });
 
     spec::meta(
@@ -786,8 +622,8 @@ pub fn draw_category(ui: &mut egui::Ui, theme: &Theme) {
             ("trigger", &trigger),
             ("widget", "Kbd keycap · 16px"),
             ("content", "digit · 1–9 then 0 (10th)"),
-            ("full placement", "right-aligned on header (keeps chevron)"),
-            ("rail placement", "centered on the --- boundary"),
+            ("placement", "right-aligned on header (keeps chevron)"),
+            ("sidebar collapsed", "no keycap · shortcuts unchanged"),
             ("range", "reserved normal = 1; 11th onward: none"),
             (
                 "exclusivity",

@@ -16,8 +16,7 @@ pub(crate) fn draw(
     actions: &mut Vec<SidebarFullAction>,
     resize_priority_hovered: &mut bool,
 ) {
-    let response =
-        tasty_ui_widgets::notification_summary(ui, props.theme, props.notifications, false);
+    let response = tasty_ui_widgets::notification_summary(ui, props.theme, props.notifications);
     *resize_priority_hovered |= response.hovered();
     if response.clicked() {
         actions.push(SidebarFullAction::NotificationsClicked(response.rect));

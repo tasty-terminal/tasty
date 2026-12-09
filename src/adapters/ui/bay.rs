@@ -5,32 +5,26 @@ use tasty_bay_layout::{Bay, BayLayout, BaySide, solve};
 use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
 use crate::settings::AppearanceSettings;
 
-/// 접힌 사이드바의 폭.
-const COLLAPSED_SIDEBAR_WIDTH: LogicalPx = LogicalPx(48.0);
-
-/// 사이드바의 숨김·접힘 상태와 설정에서 메인 창의 배치를 만든다. 지금은 좌측 Bay 하나다.
-pub(crate) fn main_layout(
-    sidebar_visible: bool,
-    sidebar_collapsed: bool,
-    appearance: &AppearanceSettings,
-) -> BayLayout {
-    let thickness = if sidebar_collapsed {
-        COLLAPSED_SIDEBAR_WIDTH
-    } else {
-        appearance.scaled_sidebar_width()
-    };
+/// 사이드바의 숨김 상태와 설정에서 메인 창의 배치를 만든다. 지금은 좌측 Bay 하나다.
+pub(crate) fn main_layout(sidebar_visible: bool, appearance: &AppearanceSettings) -> BayLayout {
     BayLayout {
         left: Some(Bay {
-            thickness,
+            thickness: appearance.scaled_sidebar_width(),
             hidden: !sidebar_visible,
         }),
         ..BayLayout::default()
     }
 }
 
-/// 부팅은 사이드바를 펼친 상태로 시작한다. 첫 터미널 격자를 이 배치로 계산한다.
+/// 부팅은 사이드바를 보이는 상태로 시작한다. 첫 터미널 격자를 이 배치로 계산한다.
 pub(crate) fn boot_layout(appearance: &AppearanceSettings) -> BayLayout {
-    main_layout(true, false, appearance)
+    main_layout(true, appearance)
+}
+
+/// 이 배치에서 사이드바가 보이는지. 한 프레임의 사이드바·다시 여는 탭·작업 영역은 프레임 앞에서 확정한 이 배치를
+/// 함께 읽는다. 프레임 중에 바뀐 `sidebar_visible`은 다음 프레임 배치부터 반영된다.
+pub(crate) fn sidebar_shown(layout: &BayLayout) -> bool {
+    layout.left.is_some_and(|bay| !bay.hidden)
 }
 
 /// 사이드바가 차지하는 논리 폭. 숨겼으면 0이다. 창 폭에 맞춰 줄어든 값이 아니라 배치에 적힌 값이다.
@@ -59,6 +53,25 @@ pub(crate) fn work_area(
         height: (center.height - bottom_inset).max(PhysicalPx(1.0)),
         ..center
     }
+}
+
+/// 다시 여는 탭이 기준으로 삼는 작업 영역(egui 논리 좌표). 타이틀바 아래에서 Bay가 차지하고 남은 영역이며,
+/// 상태바를 뺀 터미널 영역과 달리 상태바 줄을 포함한다.
+pub(crate) fn reopen_area(
+    screen: egui::Rect,
+    layout: &BayLayout,
+    top_inset: PhysicalPx,
+    scale_factor: f32,
+) -> egui::Rect {
+    let area = work_area(
+        LogicalPx(screen.width()).to_physical(scale_factor),
+        LogicalPx(screen.height()).to_physical(scale_factor),
+        layout,
+        top_inset,
+        PhysicalPx(0.0),
+        scale_factor,
+    );
+    super::to_egui_rect(area, scale_factor).translate(screen.min.to_vec2())
 }
 
 /// 첫 터미널 격자를 계산할 영역. 타이틀바와 상태바를 빼지 않은 창 전체에서 Bay만 뺀다.
@@ -169,21 +182,37 @@ mod tests {
         let appearance = AppearanceSettings::default();
         let full = appearance.scaled_sidebar_width();
 
-        let shown = main_layout(true, false, &appearance);
+        let shown = main_layout(true, &appearance);
         assert_eq!(sidebar_width(&shown), full);
 
-        let collapsed = main_layout(true, true, &appearance);
-        assert_eq!(sidebar_width(&collapsed), COLLAPSED_SIDEBAR_WIDTH);
-
-        // 숨기면 접힘 여부와 관계없이 자리를 차지하지 않는다.
-        for collapsed in [false, true] {
-            let hidden = main_layout(false, collapsed, &appearance);
-            assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
-            let r = work_area(px(800.0), px(600.0), &hidden, px(0.0), px(0.0), 1.0);
-            assert_eq!(xywh(r), (0.0, 0.0, 800.0, 600.0));
-        }
+        // 숨기면 자리를 차지하지 않는다. 두 상태 말고 다른 폭은 없다.
+        let hidden = main_layout(false, &appearance);
+        assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
+        let r = work_area(px(800.0), px(600.0), &hidden, px(0.0), px(0.0), 1.0);
+        assert_eq!(xywh(r), (0.0, 0.0, 800.0, 600.0));
 
         assert!(shown.right.is_none() && shown.top.is_none() && shown.bottom.is_none());
+    }
+
+    #[test]
+    fn the_reopen_area_starts_below_the_titlebar_and_keeps_the_status_bar_row() {
+        let appearance = AppearanceSettings::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+
+        let hidden = main_layout(false, &appearance);
+        let r = reopen_area(screen, &hidden, px(72.0), 2.0);
+        assert_eq!(
+            r,
+            egui::Rect::from_min_max(egui::pos2(0.0, 36.0), egui::pos2(800.0, 600.0))
+        );
+
+        let shown = main_layout(true, &appearance);
+        let width = appearance.scaled_sidebar_width().value();
+        let r = reopen_area(screen, &shown, px(36.0), 1.0);
+        assert_eq!(
+            r,
+            egui::Rect::from_min_max(egui::pos2(width, 36.0), egui::pos2(800.0, 600.0))
+        );
     }
 
     #[test]

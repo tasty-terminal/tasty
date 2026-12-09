@@ -53,7 +53,7 @@ pub(crate) fn reason_text(
     crate::i18n::t_fmt(reason.key(), &arg)
 }
 
-/// 행·레일 툴팁: 무엇인지, 어디를 가리키는지, 이유.
+/// 행 툴팁: 무엇인지, 어디를 가리키는지, 이유.
 fn row_tip(binding: &crate::model::RemoteBinding, notice: &AttachNoticeView) -> String {
     format!(
         "{}\n{} → {}\n{}",

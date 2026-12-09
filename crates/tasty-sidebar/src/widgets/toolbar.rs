@@ -79,7 +79,7 @@ pub(crate) fn draw(
             });
         }
         if *item == ToolbarItem::Plugins && props.plugin_alert > 0 {
-            paint_alert_badge(ui, th, response.rect, props.plugin_alert, true);
+            paint_alert_badge(ui, th, response.rect, props.plugin_alert);
         }
     }
     vspace(ui, th.spacing_sm);

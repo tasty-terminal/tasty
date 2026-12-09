@@ -342,10 +342,6 @@ impl MainView {
             state.sidebar_visible = !state.sidebar_visible;
             return true;
         }
-        if commands.has("toggle_sidebar_collapse") {
-            state.sidebar_collapsed = !state.sidebar_collapsed;
-            return true;
-        }
         if engine.settings.general.workspace_categories_enabled
             && commands.has("toggle_categories_collapsed")
         {

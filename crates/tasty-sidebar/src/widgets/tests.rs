@@ -553,3 +553,108 @@ fn a_drag_released_while_the_list_has_no_room_still_ends() {
         drawn.actions
     );
 }
+
+/// 접기 버튼은 그린 패스에 자기 사각형을 `SidebarAnchor::Collapse`로 남긴다. 다시 여는 탭이 이 높이에 선다.
+/// 앵커는 그린 패스 안에서만 읽힌다. 그 자리를 누르면 접기 동작이 나온다. 그리지 않은 패스에는 앵커가 없다.
+#[test]
+fn the_collapse_button_leaves_its_anchor_where_it_is_painted() {
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(2);
+    for zoom in ZOOMS {
+        let theme = theme(zoom);
+        let ctx = context(&theme);
+        let props = props(&theme, &kb, &list, &NO_UNREAD, None);
+        let mut anchor = None;
+        drop(ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(WIDTH, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| drop(draw_full_sidebar_view(ui, &props)));
+                anchor = crate::SidebarAnchor::Collapse.rect(ctx);
+            },
+        ));
+        let rect = anchor.expect("the collapse button was painted");
+        assert!(rect.right() <= WIDTH && rect.top() >= 0.0, "{rect:?}");
+
+        let drawn = click(
+            &ctx,
+            &props,
+            600.0,
+            rect.center(),
+            egui::PointerButton::Primary,
+        );
+        assert!(
+            drawn
+                .actions
+                .iter()
+                .any(|a| matches!(a, SidebarFullAction::Collapse)),
+            "zoom {zoom}: {:?}",
+            drawn.actions
+        );
+
+        let mut unpainted = Some(egui::Rect::NOTHING);
+        drop(ctx.run(egui::RawInput::default(), |ctx| {
+            unpainted = crate::SidebarAnchor::Collapse.rect(ctx);
+        }));
+        assert_eq!(unpainted, None);
+    }
+}
+
+/// 숨긴 사이드바는 아무것도 그리지 않는 패스로 대신한다(앱은 숨긴 동안 패널을 등록하지 않는다).
+fn hidden_passes(ctx: &egui::Context) {
+    for _ in 0..3 {
+        drop(ctx.run(egui::RawInput::default(), |_| {}));
+    }
+}
+
+/// 숨기고 다시 열어도 목록 스크롤 위치는 그대로다.
+#[test]
+fn hiding_and_reopening_keeps_the_list_scroll() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(60);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
+    const HEIGHT: f32 = 500.0;
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    wheel(&ctx, &props, HEIGHT, egui::pos2(WIDTH / 2.0, 200.0), -150.0);
+    let scrolled = frame(&ctx, &props, HEIGHT, Vec::new())
+        .text_pos(MOVED_ROW)
+        .y;
+
+    hidden_passes(&ctx);
+    drop(frame(&ctx, &props, HEIGHT, Vec::new()));
+    let reopened = frame(&ctx, &props, HEIGHT, Vec::new());
+    assert_eq!(reopened.text_pos(MOVED_ROW).y, scrolled);
+}
+
+/// 숨긴 동안 활성 워크스페이스가 바뀌면 다시 열 때 그 행이 보이게 스크롤한다(마지막으로 그린 활성과 다르므로).
+#[test]
+fn switching_while_hidden_scrolls_to_the_active_row_on_reopen() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = tasty_settings::KeybindingSettings::default();
+    const HEIGHT: f32 = 500.0;
+    let first = workspaces(60);
+    let props_first = props(&theme, &kb, &first, &NO_UNREAD, None);
+    drop(frame(&ctx, &props_first, HEIGHT, Vec::new()));
+    assert!(!frame(&ctx, &props_first, HEIGHT, Vec::new()).paints("ws-50"));
+
+    hidden_passes(&ctx);
+    let switched: Vec<_> = (0..60)
+        .map(|i| workspace(&format!("ws-{i}"), i == 50))
+        .collect();
+    let props_switched = props(&theme, &kb, &switched, &NO_UNREAD, None);
+    for _ in 0..40 {
+        drop(frame(&ctx, &props_switched, HEIGHT, Vec::new()));
+    }
+    let row = frame(&ctx, &props_switched, HEIGHT, Vec::new()).text_pos("ws-50");
+    assert!(row.y > 0.0 && row.y < HEIGHT, "ws-50 at {row:?}");
+}

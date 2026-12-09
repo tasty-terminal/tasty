@@ -48,7 +48,7 @@ fn workspace_of(engine: &CoreState, pending: PendingMove) -> Option<usize> {
 }
 
 /// 대상이 활성 워크스페이스 밖에 있으면 그 워크스페이스 인덱스를 반환한다.
-/// 사이드바 행과 접힌 레일 아바타가 move 글리프를 둔다.
+/// 사이드바 행이 move 글리프를 둔다.
 pub(crate) fn workspace_cue(
     engine: &CoreState,
     active_ws: usize,

@@ -134,7 +134,7 @@ state.dispatch_intent(
 | `instances` | Single / PerScopeTarget / Multi / Queue | PerScopeTarget | host `PopupManager::instance_for`가 열기·다시 열기 요청이 쓸 인스턴스를 고를 때 읽는다 |
 | `covers_scope` | bool | true | 덮는 노드인지(`PopupState::covers`, 창 위로 펼친 팝업도 덮는다). 덮으면 scrim 을 깔고(`PopupManager::draw`) 배치 범위의 포인터 입력을 모두 가진다(`popup::press`, [덮는 팝업과 포인터](../design/systems/popup.md#덮는-팝업과-포인터)) |
 | `fit` | Collapse / Shrink | Collapse | 범위보다 클 때. `Collapse` 는 보기 버튼으로 접고 누르면 창 위로 펼친다(`popup::display`, [좁은 범위](../design/systems/popup.md#좁은-범위-접기와-펼침)). `Shrink` 는 범위에 맞춰 줄인다. `search_bar` 만 `Shrink` 다. 창 범위 팝업은 접지 않는다 |
-| `anchor` | ScopeCenter / ScopeTop / AtPoint / Cursor / Column | ScopeCenter | `Column` 과 `ScopeTop` 만 읽는다. `Column` 인스턴스는 호출자가 `set_notice_column` 으로 정한 안내 열에 연 순서로 위에서부터 쌓이고(폭은 열의 폭, 높이는 직전 프레임의 크기), 그리기 결과의 `column_rect` 가 차지한 사각형의 합이다. `ScopeTop` 인 보이는 팝업의 사각형은 `reserved_top_bands` 가 다른 배치가 피할 띠로 돌려준다. 나머지 값의 위치는 여는 쪽 `OpenRequest` 의 `placement` 가 정한다. 범위 가운데가 아닌 곳에 붙는 6개(`tools_menu`·`search_bar`·`rail_category`·배너 더보기 메뉴·`modifier_hint`·`restore_notice`)만 다른 값을 적었다. 메인 창은 프레임마다 팝업을 그리기 전에 창 범위 배너와 `reserved_top_bands` 아래로 안내 열을 정하고, `column_rect` 를 attach 대기 칩이 이어 붙을 자리로 쓴다 |
+| `anchor` | ScopeCenter / ScopeTop / AtPoint / Cursor / Column | ScopeCenter | `Column` 과 `ScopeTop` 만 읽는다. `Column` 인스턴스는 호출자가 `set_notice_column` 으로 정한 안내 열에 연 순서로 위에서부터 쌓이고(폭은 열의 폭, 높이는 직전 프레임의 크기), 그리기 결과의 `column_rect` 가 차지한 사각형의 합이다. `ScopeTop` 인 보이는 팝업의 사각형은 `reserved_top_bands` 가 다른 배치가 피할 띠로 돌려준다. 나머지 값의 위치는 여는 쪽 `OpenRequest` 의 `placement` 가 정한다. 범위 가운데가 아닌 곳에 붙는 5개(`tools_menu`·`search_bar`·배너 더보기 메뉴·`modifier_hint`·`restore_notice`)만 다른 값을 적었다. 메인 창은 프레임마다 팝업을 그리기 전에 창 범위 배너와 `reserved_top_bands` 아래로 안내 열을 정하고, `column_rect` 를 attach 대기 칩이 이어 붙을 자리로 쓴다 |
 | `scope_inset` | bool | true | 접힘 판정 경계에만 쓴다(`popup::display`). 배치 경계의 Surface 범위 안쪽 여백은 범위 종류로 정하고 원격 행 팝업만 범위 사각형을 그대로 쓴다. 원격 행 팝업은 선언 하나(`remote_row`)이고, 열 때 정하는 덮음 값(`OpenRequest::covers_scope`)으로 범위를 덮는 모양(마지막 화면 위)과 덮지 않는 모양을 고른다 |
 | `focus_on_open` | bool | true | 없음. 포커스는 여는 쪽 `OpenRequest` 의 `focus` 와 요청 출처가 정한다. 값은 사용자가 여는 주 경로가 포커스를 주는지를 적었다. 포커스 없이 여는 `transfer_progress`·`download_run_progress`, 에이전트 요청으로만 열리는 `approval`, 원격 행 팝업 `remote_row` 가 false 다. `notifications` 는 true 지만 단축키로 열 때는 지금 포커스를 가져가지 않는다(사이드바 클릭과 열기 경로가 다르다) |
 | `keyboard` | None / Keys / Text | Keys | 관리자는 `None` 인지만 읽는다. `None` 인 팝업은 열거나 눌러도 키보드 포커스를 받지 않고 다른 팝업의 포커스도 바꾸지 않으며, 맨 앞으로 올라오지 않고 다른 팝업 아래에 그린다. 키 주인(포커스 노드)도 되지 않는다. 본문 키 통로(`PopupCx.keys`)는 `None` 이면 키를 주지 않는다. `Keys`·`Text` 의 차이는 그 통로의 소비 집합(`popup::keys::consumes_key`)이고, 창의 키 경로도 같은 집합으로 그 팝업이 키를 받을지 정한다(`key_route::route_key`). 집합 밖 키는 팝업이 붙은 범위의 단축키로 오른다. `Text` 팝업의 명령 키 규칙은 `key_route::text_or_up`에 있다. 글자를 편집하는 입력칸이 있는 팝업이 `Text` 다: `rename`·`search_bar`·`command_palette`·`port_scanner`·`dag_list`·`approval`·`remote_tool`·`file_picker`(저장 모드 이름 칸, 창의 파일 선택도 이 정의의 인스턴스). 키 주인이 아닌 `Keys`·`Text` 인스턴스(영역과 그 자식 레이어)의 텍스트 입력칸이 egui 포커스를 가지면 관리자가 모든 인스턴스를 그린 뒤 그 포커스를 놓는다(`popup::draw::text_focus`). 이번 패스 누름으로 얻은 포커스, 텍스트 입력칸이 아닌 위젯(버튼), `None` 인스턴스(복원 안내의 안쪽 포커스)는 남긴다 |
@@ -153,7 +153,7 @@ state.dispatch_intent(
 
 "없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 35개(정의 34개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
 
-등록 함수는 각 본문에 그릴 데이터와 허용한 동작만 넘긴다. 프리셋 선택과 다운로드 확인처럼 결정을 내리면 닫는 본문은 `PopupChoice<T>`로 선택값을 돌려준다. `Submit`은 선택한 작업을 한 번 실행하고 팝업을 닫는다. 포트 즐겨찾기처럼 같은 화면에서 값을 바꾸는 `Update`는 작업 뒤에도 팝업을 열어 둔다. 카테고리 메뉴는 선택한 카테고리 ID를, 다운로드 확인은 사용자가 확인한 파일 요청을 함께 넘긴다.
+등록 함수는 각 본문에 그릴 데이터와 허용한 동작만 넘긴다. 프리셋 선택과 다운로드 확인처럼 결정을 내리면 닫는 본문은 `PopupChoice<T>`로 선택값을 돌려준다. `Submit`은 선택한 작업을 한 번 실행하고 팝업을 닫는다. 포트 즐겨찾기처럼 같은 화면에서 값을 바꾸는 `Update`는 작업 뒤에도 팝업을 열어 둔다. 다운로드 확인은 사용자가 확인한 파일 요청을 함께 넘긴다.
 
 파일 전송 실패 팝업은 실패 큐의 첫 업로드가 가리키는 surface를 그리기 직전에 확인한다. 본문은 그 대상과 업로드 요청을 보낼 함수만 받는다. 대상이 사라지면 재시도 버튼은 비활성 상태이고, 실패 항목은 큐에 남는다.
 
@@ -162,7 +162,7 @@ state.dispatch_intent(
 `popup::frame::draw_popup_layer` 의 첫 루프가 등록된 모든 def 의 `sizer` 를 **프레임마다**
 부르고 그 결과를 `PopupState.size` 에 넣는다. 그래서 "검색으로 목록이 줄면 카드도 줄어든다"
 같은 **프레임마다 달라지는 크기**에 이 필드를 그대로 쓸 수 있다 — 별도 경로를 만들지 않는다
-(`command_palette`·`tools_menu`·`rail_category` 가 그 형태다).
+(`command_palette`·`tools_menu` 가 그 형태다).
 
 이 사실을 쓸 때 함께 지킬 것 둘:
 

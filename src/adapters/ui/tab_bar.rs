@@ -79,6 +79,14 @@ pub fn pane_tab_bar_layer(pane_id: u32) -> egui::LayerId {
     )
 }
 
+/// attach 대기 pane(초안 pane)의 탭 바 Area 레이어.
+pub fn pending_pane_tab_bar_layer(draft_pane: u64) -> egui::LayerId {
+    egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new(("pending_pane_tabs", draft_pane)),
+    )
+}
+
 /// View 입력 — drag 진행 중인 탭의 상태. None 이면 drag overlay 미표시.
 #[derive(Clone, Debug)]
 pub struct TabDragView {
@@ -283,7 +291,7 @@ pub fn draw_pane_tab_bars(
     pane_rects: &[(u32, PhysicalRect)],
     terminal_rect: PhysicalRect,
     scale_factor: f32,
-) {
+) -> Vec<egui::LayerId> {
     let th = theme::theme();
     let focused_pane_id = state.focused_pane_id(engine);
     let move_mark = crate::adapters::ui::move_source::resolve(
@@ -520,6 +528,14 @@ pub fn draw_pane_tab_bars(
         );
     }
     apply_tab_bar_actions(state, engine, output.actions, &panes, tab_w, scale_factor);
+    // 이번 패스에 그린 탭 바의 층. 배너 위 묶음(`enforce_foreground_z_order`)이 이 목록을 쓴다.
+    panes
+        .iter()
+        .map(|pane| match pane.draft_pane {
+            Some(draft) => pending_pane_tab_bar_layer(draft),
+            None => pane_tab_bar_layer(pane.pane_id),
+        })
+        .collect()
 }
 
 #[cfg(test)]

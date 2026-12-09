@@ -150,9 +150,6 @@ impl MainView {
             "toggle_sidebar" => {
                 state.sidebar_visible = !state.sidebar_visible;
             }
-            "toggle_sidebar_collapse" => {
-                state.sidebar_collapsed = !state.sidebar_collapsed;
-            }
             "toggle_categories_collapsed" => {
                 if engine.settings.general.workspace_categories_enabled {
                     state.dispatch_intent(

@@ -42,7 +42,7 @@ CoreState
 
 MainView 의 최상위 컨테이너. 한 MainView 가 **여러 개**를 갖고 사이드바에서 전환한다.
 
-- 필드: `id` · `name` · `subtitle` · `description` · 상위 레이아웃 `PaneNode` · `mirror`(원격을 attach 한 client mirror 인지 — 사이드바 REMOTE 표시/레일 corner chip 으로 구분) · `remote_row`(저장된 원격 행의 연결 대상, attach 프로필과 원격 workspace id) · `category`(사이드바 카테고리).
+- 필드: `id` · `name` · `subtitle` · `description` · 상위 레이아웃 `PaneNode` · `mirror`(원격을 attach 한 client mirror 인지 — 사이드바 REMOTE 표시로 구분) · `remote_row`(저장된 원격 행의 연결 대상, attach 프로필과 원격 workspace id) · `category`(사이드바 카테고리).
 - 포커스된 Pane 은 워크스페이스의 구조 필드가 아니라 워크스페이스 노드의 선택 칸이 기억한다 — 전환해도 각자의 포커스가 보존된다.
 - 변형: 일반 워크스페이스 / **mirror 워크스페이스**(원격 attach 의 client측). mirror 의 형상은 런타임 전용이고, 원격 연결 팝업에서 붙인 mirror 는 [저장된 원격 행](../remote-attach/index.md#저장된-원격-행과-mirror-내용)으로 남아 재시작 뒤 다시 연결한다, attach 의 점유 모델은 [actors](../../concepts/actors.md#점유-occupation-모델).
 
@@ -122,7 +122,7 @@ Tab 의 SurfaceLayout 트리 leaf, 최하위 컨테이너. 트리 leaf 는 고�
     사용자가 보고 있지 않은 워크스페이스를 닫아도 화면에 있는 워크스페이스는 그대로다([포커스 독립성](../../design/policies/focus.md)).
   - 조회: `tasty list workspaces|panes|surfaces` · `tasty list tabs --pane <P>` (전 워크스페이스 순회, 포커스 무관 — [포커스 독립성](../../design/policies/focus.md#cliipc-포커스-독립-원칙)).
 - **사용자 트리거**: 단축키/마우스로 탭 추가·전환·이동, Pane/Surface 분할, 닫기. (단축키는 `KeybindingSettings` — 하드코딩 금지.)
-- **원격 / 점유**: **Workspace 와 Surface 는 점유(attach) 대상**이다. 원격 접속 사용자가 attach 로 배타 **점유**하면 그 대상은 점유자만 조작하고 로컬·AI 는 readonly 가 된다. 점유된 surface 는 트리에서 원본 kind(terminal)를 그대로 유지하고, 점유는 `OccupancyRegistry`(`is_hard_occupied`)가 추적하며 서버측은 readonly mirror 오버레이(`src/remote/readonly.rs`)로 렌더 + 로컬 입력을 차단한다(전용 트리 marker kind 없음). 점유된 워크스페이스는 mirror 면 사이드바의 하늘색 REMOTE 표시(레일=우하단 corner chip)로 구분된다. 동작은 [remote-attach](../remote-attach/index.md), 개념은 [actors 점유](../../concepts/actors.md#점유-occupation-모델).
+- **원격 / 점유**: **Workspace 와 Surface 는 점유(attach) 대상**이다. 원격 접속 사용자가 attach 로 배타 **점유**하면 그 대상은 점유자만 조작하고 로컬·AI 는 readonly 가 된다. 점유된 surface 는 트리에서 원본 kind(terminal)를 그대로 유지하고, 점유는 `OccupancyRegistry`(`is_hard_occupied`)가 추적하며 서버측은 readonly mirror 오버레이(`src/remote/readonly.rs`)로 렌더 + 로컬 입력을 차단한다(전용 트리 marker kind 없음). 점유된 워크스페이스는 mirror 면 사이드바의 하늘색 REMOTE 표시로 구분된다. 동작은 [remote-attach](../remote-attach/index.md), 개념은 [actors 점유](../../concepts/actors.md#점유-occupation-모델).
 
 ## split 명령
 

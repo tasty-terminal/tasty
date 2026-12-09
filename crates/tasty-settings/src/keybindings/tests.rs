@@ -152,7 +152,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 75);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 74);
 }
 
 #[test]
@@ -896,20 +896,42 @@ fn every_combo_field_is_in_the_sot() {
 
 /// TOML에 명시한 사용자 바인딩이 충돌하는 기본 바인딩보다 우선한다.
 #[test]
-fn a_user_combo_beats_the_new_sidebar_defaults() {
+fn a_user_combo_beats_the_sidebar_default() {
     let mut kb = KeybindingSettings::preset_tasty();
-    assert_eq!(kb.toggle_sidebar_collapse, vec!["ctrl+b".to_string()]);
-    kb.new_tab = vec!["ctrl+b".to_string()];
+    assert_eq!(kb.toggle_sidebar, vec!["ctrl+shift+b".to_string()]);
+    kb.new_tab = vec!["ctrl+shift+b".to_string()];
 
     let existing: HashSet<String> = ["new_tab".to_string()].into_iter().collect();
     kb.remove_conflicts_from_defaults(&existing);
 
     assert!(
-        kb.toggle_sidebar_collapse.is_empty(),
-        "사용자가 적은 ctrl+b 가 이겨야 한다: {:?}",
-        kb.toggle_sidebar_collapse
+        kb.toggle_sidebar.is_empty(),
+        "사용자가 적은 ctrl+shift+b 가 이겨야 한다: {:?}",
+        kb.toggle_sidebar
     );
-    assert_eq!(kb.new_tab, vec!["ctrl+b".to_string()]);
+    assert_eq!(kb.new_tab, vec!["ctrl+shift+b".to_string()]);
+}
+
+/// 사이드바 숨김은 `toggle_sidebar` 하나다. 접기 단축키였던 ctrl+b·alt+b는 어느 프리셋에서도 앱 단축키가 아니다.
+#[test]
+fn no_preset_binds_the_retired_collapse_combos() {
+    for kb in [
+        KeybindingSettings::preset_tasty(),
+        KeybindingSettings::preset_mac(),
+        KeybindingSettings::preset_windows(),
+        KeybindingSettings::preset_linux(),
+    ] {
+        for combo in ["ctrl+b", "alt+b"] {
+            let holders: Vec<&str> = KeybindingSettings::binding_fields()
+                .filter(|(field, _)| {
+                    kb.get_bindings(field)
+                        .is_some_and(|bindings| bindings.iter().any(|b| b == combo))
+                })
+                .map(|(field, _)| *field)
+                .collect();
+            assert!(holders.is_empty(), "{combo} is bound to {holders:?}");
+        }
+    }
 }
 
 /// 제거된 옛 필드는 무시하고 나머지 설정을 정상적으로 읽는다.

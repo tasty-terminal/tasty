@@ -182,12 +182,7 @@ pub fn draw_summary(ui: &mut egui::Ui, th: &Theme) {
                     .fill(th.bg_sidebar().to_egui())
                     .show(ui, |ui| {
                         ui.set_width(SIDEBAR_WIDTH.value());
-                        notification_summary(ui, th, &props, false);
-                    });
-                egui::Frame::new()
-                    .fill(th.bg_sidebar().to_egui())
-                    .show(ui, |ui| {
-                        notification_summary(ui, th, &props, true);
+                        notification_summary(ui, th, &props);
                     });
             });
         }

@@ -3,7 +3,7 @@
 use super::WorkspaceEntryView;
 use crate::loading;
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{LoadingPlacement, RowParent, RowState};
+use tasty_ui_widgets::{RowParent, RowState};
 
 /// 카드 한 장을 그린 결과. 카드 응답 뒤에 툴팁을 등록할 점유 점 칸과 REMOTE 줄 영역을 함께 돌려준다.
 pub(crate) struct CardPaint {
@@ -74,14 +74,8 @@ pub(crate) fn paint_dot_slot(
             occupied_dot = Some(dot_rect);
         }
     }
-    let loading = loading::paint_sidebar_loading(
-        ui,
-        th,
-        ws.loading_since,
-        dot_rect,
-        LoadingPlacement::Lnb,
-        state.fill(th),
-    );
+    let loading =
+        loading::paint_sidebar_loading(ui, th, ws.loading_since, dot_rect, state.fill(th));
     if let Some(digit) = switch_digit {
         // 같은 슬롯 가운데 키캡을 스피너 위에 그려 이름 시작 위치를 유지한다.
         tasty_ui_widgets::paint_num_keycap(
@@ -189,19 +183,4 @@ pub(crate) fn remote_line(
         label,
         &|key| tasty_i18n::t(key).to_owned(),
     );
-}
-
-/// 레일 아바타 오른쪽 아래 mirror 칩. 연결되지 않은 저장 원격 행은 중립 테두리와 흐린 글리프다.
-pub(crate) fn paint_rail_mirror_chip(
-    ui: &egui::Ui,
-    th: &Theme,
-    ws: &WorkspaceEntryView,
-    avatar: egui::Rect,
-) {
-    match ws.row_state {
-        Some(state) if state != tasty_ui_widgets::RemoteRowState::Connected => {
-            tasty_ui_widgets::paint_workspace_mirror_chip_offline(ui, th, avatar)
-        }
-        _ => tasty_ui_widgets::paint_workspace_mirror_chip(ui, th, avatar),
-    }
 }

@@ -179,19 +179,7 @@ impl MainView {
         // macOS는 native 장식이 처리한다.
         #[cfg(not(target_os = "macos"))]
         {
-            let size = self.base.gpu.size();
-            self.state.pending_resize_cursor =
-                if super::fullscreen_window::window_size_is_locked(&self.base.winit) {
-                    None
-                } else {
-                    crate::platform::window_chrome::resize_direction_at(
-                        position.x,
-                        position.y,
-                        f64::from(size.width),
-                        f64::from(size.height),
-                        crate::platform::window_chrome::RESIZE_EDGE_MARGIN,
-                    )
-                };
+            self.state.pending_resize_cursor = self.resize_cursor_at(position);
         }
 
         let terminal_rect = self.compute_terminal_rect();
@@ -392,12 +380,71 @@ impl MainView {
     /// 지금 포인터의 대상 층(`MainViewState::pointer_layer`). 이 창의 포인터 처리(누름·뗌·휠·이동·링크)가 모두 이
     /// 판정 하나를 앞에 둔다. App 시점(창 사건, 그 사건의 egui 패스 전)이라 팝업 노드 사각형·배너 hover는 직전 패스
     /// 값이고, `egui_consumed`는 그 사건을 egui에 넣으며 받은 소비 판정이다. 모달은 지금 창 상태다.
+    /// 이 창 좌표에서 보일 창 리사이즈 방향. 창 크기가 잠겼거나 포인터가 다시 여는 탭 위면 없다.
+    #[cfg(not(target_os = "macos"))]
+    fn resize_cursor_at(
+        &self,
+        position: winit::dpi::PhysicalPosition<f64>,
+    ) -> Option<winit::window::ResizeDirection> {
+        if super::fullscreen_window::window_size_is_locked(&self.base.winit)
+            || self.pointer_on_reopen_tab()
+        {
+            return None;
+        }
+        let size = self.base.gpu.size();
+        crate::platform::window_chrome::resize_direction_at(
+            position.x,
+            position.y,
+            f64::from(size.width),
+            f64::from(size.height),
+            crate::platform::window_chrome::RESIZE_EDGE_MARGIN,
+        )
+    }
+
+    /// 다시 여는 탭이 포인터 아래에서 사라진 프레임 뒤에, 포인터가 움직이지 않아도 리사이즈 커서를 다시 정한다.
+    /// 커서 이동 사건과 같은 판정(콘텐츠·오버레이 위면 없음)이고, 그 밖의 hover 처리는 하지 않는다.
+    pub(super) fn recheck_resize_cursor(&mut self) {
+        if !std::mem::take(&mut self.state.recheck_resize_cursor) {
+            return;
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let Some(position) = self.cursor_position {
+            let over_egui = self.base.gpu.egui_ctx.is_pointer_over_area();
+            self.state.pending_resize_cursor = if cursor_moved_should_short_circuit(
+                self.dragging_divider.is_some(),
+                self.pointer_layer(over_egui),
+            ) {
+                None
+            } else {
+                self.resize_cursor_at(position)
+            };
+            self.mark_dirty();
+        }
+    }
+
     pub(super) fn pointer_layer(&self, egui_consumed: bool) -> PointerLayer {
         self.state.pointer_layer(
             self.pointer_logical(),
             self.mouse_overlay_open(),
             egui_consumed,
         )
+    }
+
+    /// 지금 포인터 아래 맨 위 층이 사이드바를 다시 여는 탭인지. 탭은 창 가장자리에 붙어 있어 그 위에서는 창 크기
+    /// 조절보다 탭이 먼저다. 직전 패스에 탭을 보이게 그린 사각형(`sidebar_reopen_shown`)과 층 순서로 판정하므로,
+    /// 탭이 처음 보인 패스 직후의 누름도 양보한다. 배너가 덮어 그리지 않았거나 egui가 크기를 재느라 보이지 않게 그린
+    /// 패스, 팝업이 위를 덮은 자리는 탭이 아니다. macOS는 native 장식이 리사이즈를
+    /// 맡아 부르지 않는다.
+    #[cfg(not(target_os = "macos"))]
+    fn pointer_on_reopen_tab(&self) -> bool {
+        let Some(shown) = self.state.sidebar_reopen_shown else {
+            return false;
+        };
+        self.pointer_logical().is_some_and(|pos| {
+            shown.contains(pos)
+                && self.base.gpu.egui_ctx.layer_id_at(pos)
+                    == Some(crate::adapters::ui::sidebar::reopen::reopen_layer_id())
+        })
     }
 
     /// 지금 포인터의 논리 좌표.
@@ -465,7 +512,7 @@ impl MainView {
         if button == MouseButton::Left
             && button_state == ElementState::Pressed
             && !resize_should_yield_to_content(
-                self.state.resize_edge_widget_hovered,
+                self.state.resize_edge_widget_hovered || self.pointer_on_reopen_tab(),
                 self.mouse_overlay_open(),
                 self.state.banner_hovered,
                 super::fullscreen_window::window_size_is_locked(&self.base.winit),

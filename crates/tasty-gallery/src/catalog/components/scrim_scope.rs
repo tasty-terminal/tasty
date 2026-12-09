@@ -199,7 +199,7 @@ pub(super) fn paint_card(
     );
 }
 
-/// 셸 크롬 — 창 바탕·테두리·타이틀바·레일·탭바·상태바를 그리고 surface 가 놓일 body 를 돌려준다.
+/// 셸 크롬 — 창 바탕·테두리·타이틀바·탭바·상태바를 그리고 surface 가 놓일 body 를 돌려준다.
 /// 접힌 팝업 예제(`collapsed_popup`)가 같은 셸을 그리려고 함께 쓴다.
 pub(super) fn paint_shell(p: &egui::Painter, theme: &Theme, rect: egui::Rect) -> egui::Rect {
     let radius = theme.corner_radius.value();
@@ -236,16 +236,8 @@ pub(super) fn paint_shell(p: &egui::Painter, theme: &Theme, rect: egui::Rect) ->
         theme.bg_panel().to_egui(),
         "status bar",
     );
-    let rail = egui::Rect::from_min_max(
-        egui::pos2(rect.left(), titlebar.bottom()),
-        egui::pos2(
-            rect.left() + theme.sidebar_collapsed_slot_width.value(),
-            status.top(),
-        ),
-    );
-    p.rect_filled(rail, 0.0, theme.bg_sidebar().to_egui());
     let tabs = egui::Rect::from_min_max(
-        egui::pos2(rail.right(), titlebar.bottom()),
+        egui::pos2(rect.left(), titlebar.bottom()),
         egui::pos2(
             rect.right(),
             titlebar.bottom() + theme.tab_bar_height.value(),
@@ -254,7 +246,7 @@ pub(super) fn paint_shell(p: &egui::Painter, theme: &Theme, rect: egui::Rect) ->
     paint_chrome(p, theme, tabs, 0.0, theme.bg_panel().to_egui(), "pane tabs");
 
     egui::Rect::from_min_max(
-        egui::pos2(rail.right(), tabs.bottom()),
+        egui::pos2(rect.left(), tabs.bottom()),
         egui::pos2(rect.right(), status.top().max(tabs.bottom())),
     )
 }
@@ -394,10 +386,7 @@ pub fn draw_scope(ui: &mut egui::Ui, theme: &Theme) {
                 "scrim = owning surface rect, radius = surface radius (0 today)",
             ),
             ("boundary", "border included · adjacent surface excluded"),
-            (
-                "excluded",
-                "sidebar rail · pane tab bar · status bar · titlebar",
-            ),
+            ("excluded", "pane tab bar · status bar · titlebar"),
             ("inset", "spacing-sm (8px) between scope rect and popup"),
             ("clip", "popup layer is clipped to the scope rect"),
             ("alpha", "one scrim value for both scopes"),
@@ -411,11 +400,6 @@ pub fn draw_scope(ui: &mut egui::Ui, theme: &Theme) {
                 "scrim-bg",
                 "same value in both scopes",
                 theme.scrim().into(),
-            ),
-            TokenChip::new(
-                "bg-sidebar",
-                "rail left lit under a surface scrim",
-                theme.bg_sidebar().into(),
             ),
             TokenChip::new(
                 "border-default",

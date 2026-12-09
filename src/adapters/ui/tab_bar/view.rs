@@ -91,7 +91,7 @@ pub fn draw_pane_tab_bars_view(
         });
 
         let area_response = egui::Area::new(if let Some(id) = info.draft_pane {
-            egui::Id::new(("pending_pane_tabs", id))
+            super::pending_pane_tab_bar_layer(id).id
         } else {
             super::pane_tab_bar_layer(info.pane_id).id
         })

@@ -1,15 +1,14 @@
-//! 펼친 사이드바와 접힌 레일의 정적 예제. 워크스페이스·카테고리·상태 배지를 비교한다.
+//! 펼친 사이드바의 정적 예제. 워크스페이스·카테고리·상태 배지를 비교한다.
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     ControlSize, IconButton, LoadingPlacement, RowParent, RowState, TagVariant, brand,
-    paint_dashed_outline, paint_loading_overlay, paint_num_keycap, paint_rail_category_line,
-    paint_running_count, paint_workspace_mirror_chip, running_count_column_width, tag_caps,
-    workspace_row_body_offset,
+    paint_dashed_outline, paint_loading_overlay, paint_num_keycap, paint_running_count,
+    running_count_column_width, tag_caps, workspace_row_body_offset,
 };
 
 use crate::catalog::icons::{
-    CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRONS_LEFT, FOLDER, MockGlyph, PLUG, REMOTE, SETTINGS, TERMINAL,
+    CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRONS_LEFT, MockGlyph, PLUG, REMOTE, SETTINGS, TERMINAL,
 };
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
@@ -26,8 +25,7 @@ const WORKSPACES: &[WsRow] = &[
 ];
 
 /// 카테고리 그룹 데모 데이터 (디자인 데모셋: normal / Services / Archived).
-/// SERVICES 의 "agent" 는 mirror — full 은 이름 아래 별도 줄의 "REMOTE" pill, rail 은
-/// 아바타 우하단 corner chip 으로 표시.
+/// SERVICES 의 "agent" 는 mirror — 이름 아래 별도 줄의 "REMOTE" pill 로 표시.
 const CATEGORY_SECTIONS: &[CategorySection] = &[
     (
         "WORKSPACES",
@@ -47,8 +45,6 @@ const FOOTER: &[(MockGlyph, &str)] = &[
     (PLUG, "Plugins"),
     (SETTINGS, "Settings"),
 ];
-/// collapsed rail slots.
-const RAIL_SLOTS: &[MockGlyph] = &[TERMINAL, FOLDER, PLUG, SETTINGS];
 
 fn paint_icon(
     ui: &mut egui::Ui,
@@ -255,60 +251,6 @@ fn full(ui: &mut egui::Ui, theme: &Theme) {
             egui::Color32::from(theme.text_secondary()),
         );
         fy += row_h;
-    }
-}
-
-fn rail(ui: &mut egui::Ui, theme: &Theme) {
-    // 52 = collapsed slot 32 + lg 16 + xs 4.
-    let w = theme.sidebar_collapsed_slot_width.value()
-        + theme.spacing_lg.value()
-        + theme.spacing_xs.value();
-    let h = theme.spacing_xl.value() * 15.0; // 360
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(
-        rect,
-        theme.corner_radius.value(),
-        egui::Color32::from(theme.bg_sidebar()),
-    );
-
-    let cx = rect.center().x;
-    let mut y = rect.min.y + theme.spacing_md.value();
-
-    let logo = theme.sidebar_logo_collapsed_size.value(); // 24
-    paint_icon(
-        ui,
-        TERMINAL,
-        egui::pos2(cx, y + logo * 0.5),
-        logo,
-        egui::Color32::from(theme.accent_primary()),
-    );
-    y += logo + theme.spacing_md.value();
-
-    let slot = theme.item_height_interactive.value(); // 28
-    for (i, glyph) in RAIL_SLOTS.iter().enumerate() {
-        let area =
-            egui::Rect::from_center_size(egui::pos2(cx, y + slot * 0.5), egui::vec2(slot, slot));
-        if i == 0 {
-            p.rect_filled(
-                area,
-                theme.corner_radius_sm.value(),
-                egui::Color32::from(theme.surface_active()),
-            );
-        }
-        paint_icon(
-            ui,
-            *glyph,
-            area.center(),
-            theme.icon_glyph_size_md.value(),
-            // 비활성 레일 아이콘은 본체와 같은 glyph-dim 색을 쓴다.
-            egui::Color32::from(if i == 0 {
-                theme.text_on_active()
-            } else {
-                theme.glyph_dim()
-            }),
-        );
-        y += slot + theme.spacing_sm.value();
     }
 }
 
@@ -712,81 +654,11 @@ fn full_categories(ui: &mut egui::Ui, theme: &Theme) {
     }
 }
 
-/// 카테고리 그룹(축소 레일) — `---` 경계 버튼 + 아바타. 접힌 카테고리는 `---` 만.
-fn rail_categories(ui: &mut egui::Ui, theme: &Theme) {
-    let w = theme.sidebar_collapsed_slot_width.value()
-        + theme.spacing_lg.value()
-        + theme.spacing_xs.value();
-    let h = theme.spacing_xl.value() * 15.0; // 360
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(
-        rect,
-        theme.corner_radius.value(),
-        egui::Color32::from(theme.bg_sidebar()),
-    );
-
-    let cx = rect.center().x;
-    let slot = theme.item_height_interactive.value(); // 28
-    let mut y = rect.min.y + theme.spacing_md.value();
-
-    for (_label, collapsed, rows) in CATEGORY_SECTIONS {
-        paint_rail_category_line(
-            &p,
-            theme,
-            egui::pos2(cx, y + theme.spacing_lg.value() * 0.5),
-            false,
-        );
-        y += theme.spacing_lg.value() + theme.spacing_xs.value();
-
-        if !*collapsed {
-            for (name, _badge, active, mirror) in *rows {
-                let area = egui::Rect::from_center_size(
-                    egui::pos2(cx, y + slot * 0.5),
-                    egui::vec2(slot, slot),
-                );
-                if *active {
-                    p.rect_filled(
-                        area,
-                        theme.corner_radius_sm.value(),
-                        egui::Color32::from(theme.surface_active()),
-                    );
-                }
-                let letter = name
-                    .chars()
-                    .next()
-                    .unwrap_or('?')
-                    .to_uppercase()
-                    .to_string();
-                p.text(
-                    area.center(),
-                    egui::Align2::CENTER_CENTER,
-                    letter,
-                    egui::FontId::monospace(theme.font_size_body.value()),
-                    egui::Color32::from(if *active {
-                        theme.accent_primary_raised()
-                    } else {
-                        theme.text_muted()
-                    }),
-                );
-                if *mirror {
-                    paint_workspace_mirror_chip(ui, theme, area);
-                }
-                y += slot + theme.spacing_sm.value();
-            }
-        }
-    }
-}
-
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         spec::cluster(ui, theme, "Full · 212", |ui| full(ui, theme));
-        spec::cluster(ui, theme, "Collapsed rail · 52", |ui| rail(ui, theme));
         spec::cluster(ui, theme, "Categories · full", |ui| {
             full_categories(ui, theme)
-        });
-        spec::cluster(ui, theme, "Categories · rail", |ui| {
-            rail_categories(ui, theme)
         });
     });
 
@@ -795,15 +667,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("full width", "212"),
-            ("rail width", "52"),
-            ("logo", "22 full / 24 rail"),
+            ("logo", "22"),
             ("row", "dot + running count + name + badge"),
             ("active row", "surface-active + 2px inset accent"),
-            ("mirror", "REMOTE pill line / rail corner chip"),
-            (
-                "rail mirror chip",
-                "12 circle · 1px workspace-mirror-chip-border inside · bed workspace-mirror-chip-bg · glyph 8 · 2px bg-sidebar halo",
-            ),
+            ("mirror", "REMOTE pill line"),
             ("footer", "Tools·Plugins·Settings, border-top"),
         ],
         &[
@@ -822,21 +689,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "workspace-mirror-fg",
                 "mirror glyph/chip",
                 theme.workspace_mirror_fg().into(),
-            ),
-            TokenChip::new(
-                "rail-category-line",
-                "rail category --- line (2px) → text-muted",
-                theme.rail_category_line().into(),
-            ),
-            TokenChip::new(
-                "workspace-mirror-chip-border",
-                "rail chip edge → workspace-mirror-fg",
-                theme.workspace_mirror_chip_border().into(),
-            ),
-            TokenChip::new(
-                "workspace-mirror-chip-bg",
-                "rail chip bed → bg-sidebar",
-                theme.workspace_mirror_chip_bg().into(),
             ),
             TokenChip::new(
                 "border-default",
@@ -864,7 +716,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "펼친 사이드바는 이름과 배지를 표시하고 접힌 레일은 아이콘 중심으로 보여준다. 원격 미러는 펼친 행의 REMOTE 배지 또는 아바타 오른쪽 아래 표시로 구분한다. 카테고리에는 접기 버튼이 있으며 접힌 레일에서는 경계선으로 표시한다. 응답 대기·완료 배지와 레일 점의 순위는 Layouts › Attention kinds 에서 보인다.",
+        "펼친 사이드바는 이름과 배지를 표시한다. 원격 미러는 행의 REMOTE 배지로 구분한다. 카테고리에는 접기 버튼이 있다. 응답 대기·완료 배지는 Layouts › Attention kinds 에서 보인다.",
     );
 }
 

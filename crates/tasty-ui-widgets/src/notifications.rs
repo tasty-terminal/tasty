@@ -125,26 +125,17 @@ fn badge_size(ui: &egui::Ui, th: &Theme, count: usize) -> egui::Vec2 {
     )
 }
 
-fn badges_size(ui: &egui::Ui, th: &Theme, counts: [usize; 3], vertical: bool) -> egui::Vec2 {
+fn badges_size(ui: &egui::Ui, th: &Theme, counts: [usize; 3]) -> egui::Vec2 {
     let sizes: Vec<_> = counts
         .into_iter()
         .filter(|n| *n > 0)
         .map(|n| badge_size(ui, th, n))
         .collect();
     let gaps = sizes.len().saturating_sub(1) as f32;
-    if vertical {
-        egui::vec2(
-            sizes.iter().map(|s| s.x).fold(0.0, f32::max),
-            sizes.iter().map(|s| s.y).sum::<f32>()
-                + gaps * th.notification_badge_stack_gap().value(),
-        )
-    } else {
-        egui::vec2(
-            sizes.iter().map(|s| s.x).sum::<f32>()
-                + gaps * th.notification_badge_group_gap().value(),
-            sizes.iter().map(|s| s.y).fold(0.0, f32::max),
-        )
-    }
+    egui::vec2(
+        sizes.iter().map(|s| s.x).sum::<f32>() + gaps * th.notification_badge_group_gap().value(),
+        sizes.iter().map(|s| s.y).fold(0.0, f32::max),
+    )
 }
 
 fn paint_badges(
@@ -153,7 +144,6 @@ fn paint_badges(
     rect: egui::Rect,
     counts: [usize; 3],
     labels: [&str; 3],
-    vertical: bool,
 ) {
     let mut pos = rect.min;
     for tone in [
@@ -166,12 +156,7 @@ fn paint_badges(
             continue;
         }
         let size = badge_size(ui, th, n);
-        let start = if vertical {
-            egui::pos2(rect.center().x - size.x * 0.5, pos.y)
-        } else {
-            pos
-        };
-        let badge = egui::Rect::from_min_size(start, size);
+        let badge = egui::Rect::from_min_size(pos, size);
         ui.painter()
             .rect_filled(badge, th.badge_size().value() * 0.5, tone.color(th));
         let glyph = th.notification_badge_glyph_size().value();
@@ -199,11 +184,7 @@ fn paint_badges(
             egui::Sense::hover(),
         )
         .on_hover_text(format!("{}: {n}", labels[tone.index()]));
-        if vertical {
-            pos.y += size.y + th.notification_badge_stack_gap().value();
-        } else {
-            pos.x += size.x + th.notification_badge_group_gap().value();
-        }
+        pos.x += size.x + th.notification_badge_group_gap().value();
     }
 }
 

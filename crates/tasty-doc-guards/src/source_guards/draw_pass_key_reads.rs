@@ -23,7 +23,7 @@ const READS: [&str; 5] = [
 ];
 
 /// 지금 값을 읽어도 되는 그리기 자리: 파일, 감싼 함수, 호출이 든 줄(공백 줄임), 이유.
-const ALLOWED: [(&str, &str, &str, &str); 9] = [
+const ALLOWED: [(&str, &str, &str, &str); 7] = [
     (
         "src/adapters/ui/egui_panels.rs",
         "draw_egui_panels",
@@ -37,20 +37,8 @@ const ALLOWED: [(&str, &str, &str, &str); 9] = [
         "메뉴를 고른 시점의 명령 대상",
     ),
     (
-        "src/adapters/ui/draw.rs",
-        "draw_ui",
-        "cwd_source: state.focused_surface_id(engine),",
-        "새 workspace 의 cwd 출처(명령 대상)",
-    ),
-    (
         "src/adapters/ui/sidebar/full.rs",
         "draw_full_sidebar",
-        "cwd_source: state.focused_surface_id(engine),",
-        "새 workspace 의 cwd 출처(명령 대상)",
-    ),
-    (
-        "src/adapters/ui/popup/rail_category.rs",
-        "apply",
         "cwd_source: state.focused_surface_id(engine),",
         "새 workspace 의 cwd 출처(명령 대상)",
     ),

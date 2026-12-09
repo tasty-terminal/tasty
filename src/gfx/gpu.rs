@@ -572,7 +572,6 @@ impl GpuState {
 
         state.bay_layout = crate::adapters::ui::bay::main_layout(
             state.sidebar_visible,
-            state.sidebar_collapsed,
             &engine.settings.appearance,
         );
         let terminal_rect = self.compute_terminal_rect(&state.bay_layout);

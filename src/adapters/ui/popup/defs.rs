@@ -960,36 +960,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: Some(crate::adapters::ui::tutorial::topic_popup::on_close),
             },
             PopupDef {
-                id: super::rail_category::RAIL_CATEGORY_POPUP_ID,
-                keymap: None,
-                decl: PopupDecl {
-                    covers_scope: false,
-                    outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
-                    chrome: PopupChrome::Headless,
-                    drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
-                    // 메뉴형 셸은 egui 팝오버와 같은 menu-border 를 쓴다.
-                    shell: PopupShell::Menu,
-                    shadow: PopupShadow::Popover,
-                    anchor: PopupAnchor::AtPoint,
-                    ..host_decl(popup_size(super::rail_category::rail_category_default_size()))
-                },
-                title_key: "workspace_category.heading",
-                fullscreen_stage: None,
-                title_fn: None,
-                sizer: Some(super::rail_category::rail_category_sizer),
-                drag_region: None,
-                on_open: None,
-                draw_fn: |ui, state, engine, cx| super::rail_category::draw_rail_category_popup(
-                    ui, super::rail_category::resolve_target(cx.payload, engine, &state.navigation.collapsed_categories),
-                ).finish(|choice| choice.apply(state, engine)),
-                #[cfg(debug_assertions)]
-                debug_payload: None,
-                on_close: None,
-            },
-            PopupDef {
                 id: crate::adapters::ui::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {

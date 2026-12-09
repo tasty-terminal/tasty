@@ -161,6 +161,7 @@ impl MainView {
         self.process_pending_file_drops(engine);
 
         self.poll_outbound_drag(engine);
+        self.recheck_resize_cursor();
 
         // 그리기 중 키 포커스가 옮겨 갔으면(덮는 팝업의 정규화, 그리기 중 연 팝업 등) 모든 소비자가 함께 바뀌도록
         // 다음 프레임을 그린다.
@@ -1176,8 +1177,7 @@ impl MainView {
             }
             match result {
                 Some(3) => {
-                    // 이 카테고리 소속으로 새 워크스페이스 — 레일 `---` 팝업의
-                    // Add workspace 와 동일 인텐트 (소스 문자열만 구별).
+                    // 이 카테고리 소속으로 새 워크스페이스를 만든다.
                     this.state.dispatch_intent(
                         crate::intent::Intent::NewWorkspace {
                             kind: None,

@@ -92,7 +92,6 @@ mod plugin_paths;
 mod popup_focus_border;
 mod popup_title;
 mod ports_table;
-mod rail_marks;
 mod remote_mark;
 mod remote_row_menu;
 mod remote_row_popup;
@@ -133,18 +132,14 @@ mod warning_callout;
 mod webview_page_tile;
 pub use approval_choice::approval_choice;
 pub use attach_loading::{LoadingPlacement, PendingIndicator, paint_loading_overlay};
-pub use attach_refusal::{
-    attach_refusal_avatar_tooltip, attach_refusal_mark, attach_refusal_mark_size,
-    paint_attach_refusal_chip,
-};
+pub use attach_refusal::{attach_refusal_mark, attach_refusal_mark_size};
 pub use attach_size_sync::{
     AttachSizeSyncBannerClicks, AttachSizeSyncBannerView, attach_size_sync_banner,
     attach_size_sync_banner_content,
 };
 pub use attention::{
-    Attention, RailDot, attention_count_label, attention_edge_stroke, occupancy_edge_shows,
-    occupancy_edge_stroke, paint_rail_dot, surface_edge_attention, tab_title_color,
-    workspace_attention_badges,
+    Attention, attention_count_label, attention_edge_stroke, occupancy_edge_shows,
+    occupancy_edge_stroke, surface_edge_attention, tab_title_color, workspace_attention_badges,
 };
 pub use autocomplete::{
     AutoComplete, AutoCompleteAction, AutoCompleteResponse, MatchMode, autocomplete_dropdown,
@@ -303,9 +298,7 @@ pub use menu_item::{
     menu_item_with_hover, menu_label_galley, menu_option, menu_option_icon, menu_option_value,
     menu_separator,
 };
-pub use move_source::{
-    move_source_glyph_size, paint_move_source_chip, paint_move_source_glyph, paint_move_source_ring,
-};
+pub use move_source::{move_source_glyph_size, paint_move_source_glyph, paint_move_source_ring};
 pub use multi_select::{
     MultiSelectAllToggle, MultiSelectLabels, multi_select, multi_select_popup_id,
     multi_select_summary, popup_chrome_width,
@@ -353,10 +346,6 @@ pub use popup_title::{
 pub use ports_table::{
     ElidedLabel, PortsColumn, ports_favorite_detail_and_state, ports_process_cell,
     ports_star_column_width, ports_table,
-};
-pub use rail_marks::{
-    paint_rail_category_line, paint_rail_flat_divider, paint_workspace_mirror_chip,
-    paint_workspace_mirror_chip_offline, rail_category_line_length, rail_flat_divider_size,
 };
 pub use remote_mark::{
     LinkRemoteTip, RemoteMark, fh_remote_mark_width, fh_remote_path_budget,

@@ -12,12 +12,11 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{LoadingPlacement, PendingIndicator, paint_loading_overlay};
 
-/// 시안 Loading overlay의 일곱 예제와 응답 대기 표시.
+/// 시안 Loading overlay의 예제와 응답 대기 표시.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     matrix::placements(ui, theme);
     matrix::tabs(ui, theme);
     matrix::lnb(ui, theme);
-    matrix::rail(ui, theme);
     surface::surfaces(ui, theme);
     surface::together(ui, theme);
     matrix::labels(ui, theme);

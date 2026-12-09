@@ -39,8 +39,6 @@ pub enum PopupPayload {
     ToolsMenu {
         inner_width: LogicalPx,
     },
-    /// 축소 사이드바 카테고리 팝업의 대상.
-    RailCategory(crate::model::WorkspaceCategoryId),
     /// 변경된 Lua 스크립트 실행 확인.
     ScriptConfirm(Box<crate::state::PendingScriptConfirm>),
     /// DAG 목록의 검색·필터·보기 상태.
@@ -157,7 +155,6 @@ impl std::fmt::Debug for PopupPayload {
                 .debug_struct("ToolsMenu")
                 .field("inner_width", inner_width)
                 .finish(),
-            Self::RailCategory(id) => f.debug_tuple("RailCategory").field(id).finish(),
             Self::ScriptConfirm(p) => f.debug_tuple("ScriptConfirm").field(&p.script_id).finish(),
             Self::ChildGraph(_) => f.write_str("ChildGraph"),
             Self::DagList(_) => f.write_str("DagList"),

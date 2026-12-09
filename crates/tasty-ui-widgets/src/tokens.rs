@@ -37,7 +37,7 @@ pub const SIZE_360: LogicalPx = LogicalPx(360.0);
 pub const STRUCT_GAP_1: LogicalPx = LogicalPx(1.0);
 
 /// 구조 간격 2px = DTCG `primitive.size-2`.
-/// 예: 사이드바 도구 리스트/collapsed rail 의 gap (디자인 chrome.jsx
+/// 예: 사이드바 도구 리스트의 gap (디자인 chrome.jsx
 /// `gap: var(--tasty-size-2)`).
 pub const STRUCT_GAP_2: LogicalPx = LogicalPx(2.0);
 

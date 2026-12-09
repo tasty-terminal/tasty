@@ -143,13 +143,6 @@ const EXPECTED: &[Row] = &[
     row("confirm_close_remote", true, false, false, RAISED),
     row("remote_row", false, true, false, RAISED),
     row("tutorial_topics", true, false, false, PANEL),
-    row(
-        "rail_category",
-        false,
-        true,
-        false,
-        (Tok::SurfaceRaised, Tok::MenuBorder, Tok::BorderFrame),
-    ),
     // 단축키 도움말은 옛 명부에 없던 정의다. 셸은 콘텐츠가 modhint 토큰으로 그린다.
     row("modifier_hint", false, true, true, BY_CONTENT),
     // 복원 안내도 옛 명부에 없던 정의다. 카드는 콘텐츠가 그린다.
@@ -213,7 +206,7 @@ fn expected(id: &str) -> Row {
 #[test]
 fn the_table_covers_every_declared_popup_once() {
     let ids: Vec<&str> = declared().iter().map(|(id, _)| *id).collect();
-    assert_eq!(ids.len(), 36, "정의 35개와 설정 창의 단축키 충돌 확인");
+    assert_eq!(ids.len(), 35, "정의 34개와 설정 창의 단축키 충돌 확인");
     let mut sorted = ids.clone();
     sorted.sort_unstable();
     sorted.dedup();
@@ -334,7 +327,6 @@ const INPUT_EXPECTED: &[(&str, PopupKeyboard, PopupEscape, PopupOutsideClick, bo
         ("confirm_close_remote", Keys, EscClose, OutUnfocus, true),
         ("remote_row", Keys, EscUnfocus, OutUnfocus, false),
         ("tutorial_topics", Keys, EscClose, OutClose, true),
-        ("rail_category", Keys, EscClose, OutClose, true),
         // 키를 받지 않고 포커스도 받지 않는다. 닫기는 키를 떼거나 X다.
         (
             "modifier_hint",
@@ -397,7 +389,6 @@ fn only_attached_menus_and_notices_leave_their_scope_uncovered() {
             "modifier_hint",
             "mouse_capture_banner_menu",
             "notifications",
-            "rail_category",
             "remote_row",
             "restore_notice",
             "search_bar",
@@ -486,11 +477,11 @@ fn a_fresh_copy_keeps_the_declared_escape_and_keyboard() {
     );
 }
 
-/// T-4a3-J2: 덮지 않고 키를 받는 정의(`covers_scope` 거짓, `keyboard` 가 None 이 아님)는 알려진 일곱이다. 그 일곱은
+/// T-4a3-J2: 덮지 않고 키를 받는 정의(`covers_scope` 거짓, `keyboard` 가 None 이 아님)는 알려진 여섯이다. 그 여섯은
 /// 내용이 Esc 를 쓰고 닫지 않는 갈래가 없어 사건 시점 해제 뒤 포커스를 되돌리지 않는다. 연결 팝업(remote_row)은 열 때
 /// 덮을지 정하고 선언은 덮지 않는 모양이다.
 #[test]
-fn non_covering_popups_are_the_known_seven() {
+fn non_covering_popups_are_the_known_six() {
     let mut ids: Vec<&str> = all_decls()
         .into_iter()
         .filter(|(_, d)| !d.covers_scope && d.keyboard != PopupKeyboard::None)
@@ -503,7 +494,6 @@ fn non_covering_popups_are_the_known_seven() {
             "approval",
             "mouse_capture_banner_menu",
             "notifications",
-            "rail_category",
             "remote_row",
             "search_bar",
             "tools_menu",

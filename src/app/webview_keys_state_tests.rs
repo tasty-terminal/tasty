@@ -315,7 +315,7 @@ fn assert_default_bindings(w: &mut Window) {
     let keys = [
         w.key(0, "P", ctrl_shift()),
         w.key(0, "I", ctrl_shift()),
-        w.key(0, "b", ModifiersState::CONTROL),
+        w.key(0, "B", ctrl_shift()),
     ];
     let engine = w.session.borrow_mut();
     let read = engine.read();
@@ -323,7 +323,7 @@ fn assert_default_bindings(w: &mut Window) {
     for (binding, key) in [
         &kb.toggle_command_palette,
         &kb.toggle_notifications,
-        &kb.toggle_sidebar_collapse,
+        &kb.toggle_sidebar,
     ]
     .into_iter()
     .zip(keys)
@@ -335,8 +335,8 @@ fn assert_default_bindings(w: &mut Window) {
     }
 }
 
-/// host 갈래. Given WebView 가 키 포커스를 쥔 창, When 한 번의 수집에 [Ctrl+Shift+P(명령 팔레트), Ctrl+B(sidebar
-/// 접기)] 가 들면, Then 첫 키는 처리되고 그 자리에서 팔레트가 열려 포커스 노드가 된다. 둘째 키는 팔레트의 게이트에
+/// host 갈래. Given WebView 가 키 포커스를 쥔 창, When 한 번의 수집에 [Ctrl+Shift+P(명령 팔레트), Ctrl+Shift+B(sidebar
+/// 숨기기)] 가 들면, Then 첫 키는 처리되고 그 자리에서 팔레트가 열려 포커스 노드가 된다. 둘째 키는 팔레트의 게이트에
 /// 막혀(`Gated`) sidebar 가 그대로이고, 두 키 모두 페이지로 다시 넣지 않는다.
 #[test]
 fn a_palette_opened_by_a_forwarded_key_gates_the_next_key_in_the_window_state() {
@@ -350,18 +350,15 @@ fn a_palette_opened_by_a_forwarded_key_gates_the_next_key_in_the_window_state() 
     let event_loop = event_loop();
     let mut w = Window::new(event_loop.create_proxy());
     assert_default_bindings(&mut w);
-    let collapsed = w.state.sidebar_collapsed;
-    let batch = vec![
-        w.key(1, "P", ctrl_shift()),
-        w.key(2, "b", ModifiersState::CONTROL),
-    ];
+    let visible = w.state.sidebar_visible;
+    let batch = vec![w.key(1, "P", ctrl_shift()), w.key(2, "B", ctrl_shift())];
     let outcomes = w.consume(batch);
     assert_eq!(
         outcomes,
         [ForwardedKeyOutcome::Handled, ForwardedKeyOutcome::Gated]
     );
     assert_eq!(
-        w.state.sidebar_collapsed, collapsed,
+        w.state.sidebar_visible, visible,
         "둘째 키가 sidebar 를 바꿨다"
     );
     assert_eq!(
@@ -378,7 +375,7 @@ fn a_palette_opened_by_a_forwarded_key_gates_the_next_key_in_the_window_state() 
     );
 }
 
-/// passive 대조. Given 같은 창, When [Ctrl+Shift+I(알림 목록 토글, 포커스를 요청하지 않는 열기), Ctrl+B] 가 들면,
+/// passive 대조. Given 같은 창, When [Ctrl+Shift+I(알림 목록 토글, 포커스를 요청하지 않는 열기), Ctrl+Shift+B] 가 들면,
 /// Then 조기 적용이 일어나지 않아 둘째 키가 실행되고(sidebar 반전), 그때 알림 목록은 닫힌 채이며 그 요청이 대기열에
 /// 남는다.
 #[test]
@@ -393,17 +390,14 @@ fn a_passive_open_by_a_forwarded_key_stays_queued_and_the_next_key_runs() {
     let event_loop = event_loop();
     let mut w = Window::new(event_loop.create_proxy());
     assert_default_bindings(&mut w);
-    let collapsed = w.state.sidebar_collapsed;
-    let batch = vec![
-        w.key(1, "I", ctrl_shift()),
-        w.key(2, "b", ModifiersState::CONTROL),
-    ];
+    let visible = w.state.sidebar_visible;
+    let batch = vec![w.key(1, "I", ctrl_shift()), w.key(2, "B", ctrl_shift())];
     let outcomes = w.consume(batch);
     assert_eq!(
         outcomes,
         [ForwardedKeyOutcome::Handled, ForwardedKeyOutcome::Handled]
     );
-    assert_eq!(w.state.sidebar_collapsed, !collapsed, "둘째 키가 실행됐다");
+    assert_eq!(w.state.sidebar_visible, !visible, "둘째 키가 실행됐다");
     assert_eq!(w.resent(), [(1, false), (2, false)]);
     assert!(
         !w.state.popups.is_open("notifications"),
@@ -474,30 +468,39 @@ fn a_queued_window_shortcut_beats_global_even_after_its_key_is_reassigned() {
             .runtime
             .settings
             .keybindings
-            .set_field("toggle_sidebar_collapse", PLUGIN_COMBO)
+            .set_field("toggle_sidebar", PLUGIN_COMBO)
     );
     let captured = w.key(1, "y", mods);
-    let collapsed = w.state.sidebar_collapsed;
     let visible = w.state.sidebar_visible;
     {
         let kb = &mut w.session.borrow_mut().runtime.settings.keybindings;
-        assert!(kb.clear_field("toggle_sidebar_collapse"));
-        assert!(kb.set_field("toggle_sidebar", PLUGIN_COMBO));
+        assert!(kb.clear_field("toggle_sidebar"));
+        assert!(kb.set_field("toggle_notifications", PLUGIN_COMBO));
     }
     let next = w.key(2, "y", mods);
     assert_eq!(w.consume(vec![captured]), [ForwardedKeyOutcome::Handled]);
-    assert_eq!(w.state.sidebar_collapsed, !collapsed);
-    assert_eq!(w.state.sidebar_visible, visible);
+    assert_eq!(w.state.sidebar_visible, !visible);
     assert!(w.state.pending_popup_opens.is_empty());
     assert_eq!(
         w.consume(vec![next]).last(),
         Some(&ForwardedKeyOutcome::Handled)
     );
-    assert_eq!(w.state.sidebar_collapsed, !collapsed);
     assert_eq!(w.state.sidebar_visible, !visible);
+    let queued: Vec<_> = w
+        .state
+        .pending_intents
+        .iter()
+        .map(|i| format!("{:?}", i.body))
+        .collect();
+    assert!(
+        queued
+            .iter()
+            .any(|q| q.contains("TogglePopup") && q.contains("notifications")),
+        "다시 묶은 알림 목록 열기가 대기열에 있어야 한다: {queued:?}"
+    );
 }
 
-/// plugin 갈래. Given plugin 전역 명령이 창 범위 팝업(덮지 않음)을 여는 창, When [그 명령의 조합, Ctrl+B] 가 들면,
+/// plugin 갈래. Given plugin 전역 명령이 창 범위 팝업(덮지 않음)을 여는 창, When [그 명령의 조합, Ctrl+Shift+B] 가 들면,
 /// Then 첫 키는 plugin 단축키로 처리되고 그 자리에서 plugin 팝업이 열려 포커스 노드가 된다. 둘째 키는 받은 surface 가
 /// 더는 키 쥘 곳이 아니므로 막혀(`Gated`) sidebar 가 그대로다. 그 조합은 WebView 가 호스트로 넘기는 plugin 전역 조합에
 /// 든다(`webview_command_bindings`).
@@ -528,10 +531,10 @@ fn a_plugin_popup_opened_by_a_forwarded_key_gates_the_next_key() {
         );
     }
     w.mgr = Some(mgr);
-    let collapsed = w.state.sidebar_collapsed;
+    let visible = w.state.sidebar_visible;
     let batch = vec![
         w.key(1, "y", ModifiersState::CONTROL | ModifiersState::ALT),
-        w.key(2, "b", ModifiersState::CONTROL),
+        w.key(2, "B", ctrl_shift()),
     ];
     let outcomes = w.consume(batch);
     assert_eq!(
@@ -539,7 +542,7 @@ fn a_plugin_popup_opened_by_a_forwarded_key_gates_the_next_key() {
         [ForwardedKeyOutcome::Handled, ForwardedKeyOutcome::Gated]
     );
     assert_eq!(
-        w.state.sidebar_collapsed, collapsed,
+        w.state.sidebar_visible, visible,
         "둘째 키가 sidebar 를 바꿨다"
     );
     assert_eq!(w.resent(), [(1, false), (2, false)]);
@@ -557,7 +560,7 @@ fn a_plugin_popup_opened_by_a_forwarded_key_gates_the_next_key() {
     );
 }
 
-/// T-12b-7 래치 갈래. Given 설정 열기 요청을 아직 그리지 않은 창(래치), When 받은 WebView 가 Ctrl+B(sidebar 접기)를
+/// T-12b-7 래치 갈래. Given 설정 열기 요청을 아직 그리지 않은 창(래치), When 받은 WebView 가 Ctrl+Shift+B(sidebar 숨기기)를
 /// 넘기면, Then 창 전체 차단에 막혀(`Gated`) sidebar 가 그대로이고 페이지로 다시 넣지 않는다.
 #[test]
 fn a_settings_open_request_gates_a_forwarded_shortcut() {
@@ -572,14 +575,14 @@ fn a_settings_open_request_gates_a_forwarded_shortcut() {
     let mut w = Window::new(event_loop.create_proxy());
     assert_default_bindings(&mut w);
     w.state.settings_open_requested = true;
-    let collapsed = w.state.sidebar_collapsed;
-    let batch = vec![w.key(1, "b", ModifiersState::CONTROL)];
+    let visible = w.state.sidebar_visible;
+    let batch = vec![w.key(1, "B", ctrl_shift())];
     assert_eq!(w.consume(batch), [ForwardedKeyOutcome::Gated]);
-    assert_eq!(w.state.sidebar_collapsed, collapsed, "sidebar 를 바꿨다");
+    assert_eq!(w.state.sidebar_visible, visible, "sidebar 를 바꿨다");
     assert_eq!(w.resent(), [(1, false)], "Gated 를 페이지로 다시 넣었다");
 }
 
-/// T-FWD-2(래치 대조). Given 래치·모달·무대가 없고 받은 surface 가 포커스 노드인 같은 창, When 같은 Ctrl+B 가 들면,
+/// T-FWD-2(래치 대조). Given 래치·모달·무대가 없고 받은 surface 가 포커스 노드인 같은 창, When 같은 Ctrl+Shift+B 가 들면,
 /// Then 처리되어 sidebar 가 바뀐다.
 #[test]
 fn a_shortcut_forwarded_by_the_focus_node_webview_is_handled() {
@@ -593,21 +596,21 @@ fn a_shortcut_forwarded_by_the_focus_node_webview_is_handled() {
     let event_loop = event_loop();
     let mut w = Window::new(event_loop.create_proxy());
     assert_default_bindings(&mut w);
-    let collapsed = w.state.sidebar_collapsed;
-    let batch = vec![w.key(1, "b", ModifiersState::CONTROL)];
+    let visible = w.state.sidebar_visible;
+    let batch = vec![w.key(1, "B", ctrl_shift())];
     assert_eq!(w.consume(batch), [ForwardedKeyOutcome::Handled]);
-    assert_eq!(w.state.sidebar_collapsed, !collapsed);
+    assert_eq!(w.state.sidebar_visible, !visible);
     assert_eq!(w.resent(), [(1, false)]);
 }
 
-/// 클립보드 조합 장면의 창: `copy`에서 Ctrl+Shift+C 를 빼고 그 키를 sidebar 접기(창 범위 단축키)에만 묶은 뒤, 다른 곳에
+/// 클립보드 조합 장면의 창: `copy`에서 Ctrl+Shift+C 를 빼고 그 키를 sidebar 숨기기(창 범위 단축키)에만 묶은 뒤, 다른 곳에
 /// 덮지 않는 팝업(알림 목록)을 포커스로 연다.
 fn clipboard_combo_window(w: &mut Window) {
     {
         let engine = w.session.borrow_mut();
         let kb = &mut engine.runtime.settings.keybindings;
         kb.copy.retain(|b| b != "ctrl+shift+c");
-        assert!(kb.set_field("toggle_sidebar_collapse", "ctrl+shift+c"));
+        assert!(kb.set_field("toggle_sidebar", "ctrl+shift+c"));
     }
     w.state
         .popups
@@ -633,15 +636,15 @@ fn a_forwarded_clipboard_combo_from_a_webview_that_is_not_the_focus_node_is_gate
     let event_loop = event_loop();
     let mut w = Window::new(event_loop.create_proxy());
     clipboard_combo_window(&mut w);
-    let collapsed = w.state.sidebar_collapsed;
+    let visible = w.state.sidebar_visible;
     let batch = vec![w.key(1, "C", ctrl_shift())];
     assert_eq!(w.consume(batch), [ForwardedKeyOutcome::Gated]);
-    assert_eq!(w.state.sidebar_collapsed, collapsed, "단축키가 돌았다");
+    assert_eq!(w.state.sidebar_visible, visible, "단축키가 돌았다");
     assert_eq!(w.resent(), [(1, false)]);
 }
 
-/// T-FWD-1. Given 같은 창(다른 곳의 덮지 않는 팝업이 포커스 노드), When 받은 WebView 가 브리지가 넘기는 host 조합
-/// Ctrl+B 를 넘기면, Then 받은 surface 가 포커스 노드가 아니라 처리도 재주입도 하지 않는다.
+/// T-FWD-1. Given 같은 창(다른 곳의 덮지 않는 팝업이 포커스 노드)에 사용자가 Ctrl+B 를 sidebar 숨기기로 묶었을 때,
+/// When 받은 WebView 가 브리지가 넘기는 그 host 조합 Ctrl+B 를 넘기면, Then 받은 surface 가 포커스 노드가 아니라 처리도 재주입도 하지 않는다.
 #[test]
 fn a_shortcut_forwarded_by_a_webview_that_is_not_the_focus_node_is_gated() {
     if crate::test_support::rerun_alone(
@@ -657,17 +660,17 @@ fn a_shortcut_forwarded_by_a_webview_that_is_not_the_focus_node_is_gated() {
     {
         let engine = w.session.borrow_mut();
         let kb = &mut engine.runtime.settings.keybindings;
-        assert!(kb.set_field("toggle_sidebar_collapse", "ctrl+b"));
+        assert!(kb.set_field("toggle_sidebar", "ctrl+b"));
     }
-    let collapsed = w.state.sidebar_collapsed;
+    let visible = w.state.sidebar_visible;
     let batch = vec![w.key(1, "b", ModifiersState::CONTROL)];
     assert_eq!(w.consume(batch), [ForwardedKeyOutcome::Gated]);
-    assert_eq!(w.state.sidebar_collapsed, collapsed);
+    assert_eq!(w.state.sidebar_visible, visible);
     assert_eq!(w.resent(), [(1, false)]);
 }
 
 /// T-FWD-4. Given 팝업 없이 포커스 노드가 창의 선택 surface 일 때, When 선택되지 않은 다른 surface 의 WebView(시험 id)가
-/// 경로 키 Ctrl+B 를 넘기면, Then 그 surface 가 키 쥘 곳이 아니라 처리도 재주입도 하지 않는다.
+/// 경로 키 Ctrl+Shift+B 를 넘기면, Then 그 surface 가 키 쥘 곳이 아니라 처리도 재주입도 하지 않는다.
 #[test]
 fn a_path_key_from_a_visible_webview_that_is_not_selected_is_gated() {
     if crate::test_support::rerun_alone(
@@ -680,11 +683,11 @@ fn a_path_key_from_a_visible_webview_that_is_not_selected_is_gated() {
     let event_loop = event_loop();
     let mut w = Window::new(event_loop.create_proxy());
     assert_default_bindings(&mut w);
-    let collapsed = w.state.sidebar_collapsed;
+    let visible = w.state.sidebar_visible;
     w.received += 1;
-    let batch = vec![w.key(1, "b", ModifiersState::CONTROL)];
+    let batch = vec![w.key(1, "B", ctrl_shift())];
     assert_eq!(w.consume(batch), [ForwardedKeyOutcome::Gated]);
-    assert_eq!(w.state.sidebar_collapsed, collapsed);
+    assert_eq!(w.state.sidebar_visible, visible);
     assert_eq!(w.resent(), [(1, false)]);
 }
 

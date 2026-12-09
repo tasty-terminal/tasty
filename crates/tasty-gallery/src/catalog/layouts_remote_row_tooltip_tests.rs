@@ -1,4 +1,4 @@
-//! 저장 원격 행 표지·레일 아바타 툴팁이 본체 row_tip처럼 그려지는지 hover 뒤 그린 글자로 잰다.
+//! 저장 원격 행 표지 툴팁이 본체 row_tip처럼 그려지는지 hover 뒤 그린 글자로 잰다.
 
 use super::*;
 
@@ -108,24 +108,4 @@ fn the_row_mark_tooltip_names_the_target_and_fills_the_reason() {
             );
         }
     }
-}
-
-/// 행 표지 레일과 Remote workspace closed 레일(시안 view `remote-row-marks-closed`) 모두 이유가 있는
-/// 아바타마다 툴팁을 단다. closed 레일의 두 행은 workspace_missing 이유다.
-#[test]
-fn the_rail_avatar_tooltip_matches_the_row_mark() {
-    for (name, list) in [("rail", &ROWS[..]), ("closed rail", &CLOSED_ROWS[..])] {
-        let reasons: Vec<_> = list.iter().filter_map(|(_, _, r)| *r).collect();
-        assert_eq!(reasons.len(), 2, "{name}: two reason avatars");
-        for (i, reason) in reasons.into_iter().enumerate() {
-            let (before, after) = hover_text(|ui, theme| rail(ui, theme, list), i);
-            assert_tip(&format!("{name} {reason:?}"), &before, &after, "en", reason);
-        }
-    }
-    assert!(
-        CLOSED_ROWS
-            .iter()
-            .all(|(_, _, r)| *r == Some(RemoteRowReason::WorkspaceMissing)),
-        "the closed rail shows the workspace_missing reason"
-    );
 }

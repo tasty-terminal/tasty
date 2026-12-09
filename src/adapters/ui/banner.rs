@@ -464,6 +464,18 @@ impl BannerManager {
         self.card_rects.get(&(scope.clone(), key.clone())).copied()
     }
 
+    /// 가장 최근에 그린 배너 카드 전부의 사각형(egui 논리 좌표). 범위를 가리지 않는다.
+    pub fn card_rects(&self) -> impl Iterator<Item = egui::Rect> + '_ {
+        self.card_rects.values().copied()
+    }
+
+    /// 시험용: 배너 카드를 그 자리에 그린 것으로 둔다.
+    #[cfg(test)]
+    pub(crate) fn place_card_for_test(&mut self, rect: egui::Rect) {
+        self.card_rects
+            .insert((BannerScope::View, BannerKey::Plugin(u64::MAX)), rect);
+    }
+
     /// 직전에 그린 창 범위(View·Workspace) 배너 카드의 사각형. pane·tab·surface 범위는 뺀다.
     pub fn window_scope_rects(&self) -> Vec<egui::Rect> {
         self.card_rects

@@ -42,7 +42,6 @@ const POPUP_SPECIMENS: &[(&str, &str)] = &[
     ("mouse_capture_banner_menu", "widgets/banner.rs"),
     ("confirm_delete_category", "components/category_dialogs.rs"),
     ("tutorial_topics", "widgets/tutorial.rs"),
-    ("rail_category", "components/category_dialogs.rs"),
     (
         "confirm_force_detach_workspace",
         "components/occupancy_borders.rs",

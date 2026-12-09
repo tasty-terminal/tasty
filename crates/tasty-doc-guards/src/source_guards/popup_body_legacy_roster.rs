@@ -322,7 +322,6 @@ const BODY_PROJECTIONS: &[&str] = &[
     "|ui,state,engine,cx|super::file_picker::draw_file_picker(ui,|intent|state.dispatch_intent(intent),engine,cx)",
     "|ui,state,engine,cx|super::command_palette::draw_command_palette_popup(ui,super::command_palette::palette_rows(state,engine,super::command_palette::query_of(cx.payload)),cx,).finish(|cmd|super::command_palette::submit_command(state,engine,cmd))",
     "|ui,state,engine,_|crate::adapters::ui::notification::draw_notification_content(ui,&crate::adapters::ui::notification::panel_entries(engine),false,|request|request.apply(state,engine),)",
-    "|ui,state,engine,cx|super::rail_category::draw_rail_category_popup(ui,super::rail_category::resolve_target(cx.payload,engine,&state.navigation.collapsed_categories),).finish(|choice|choice.apply(state,engine))",
     "|ui,state,_,_|super::download_run::draw_download_run(ui,&mutstate.dialogs.download_run.ask).finish(|ask|super::download_run::start_confirmed(state,ask))",
     "|ui,state,engine,cx|crate::adapters::ui::mouse_capture_menu::draw_menu(ui,cx.payload,|id|engine.foreground_name(id)).finish(|choice|choice.apply(state))",
     "|ui,state,engine,cx|{letkind=tasty_presets::PresetKind::Workspace;super::preset_apply::draw_apply_popup(ui,&state.preset_store.list(kind),state.dialogs.preset_picker_selection.slot_mut(kind),&mutcx.keys,).finish(|name|super::preset_apply::submit_preset(state,engine,kind,name))}",

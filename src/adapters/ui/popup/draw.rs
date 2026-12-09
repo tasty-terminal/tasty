@@ -1428,8 +1428,8 @@ mod tests {
             .collect();
         assert_eq!(
             anchored.len(),
-            6,
-            "tools_menu·search_bar·rail_category·배너 더보기 메뉴·단축키 도움말·복원 안내"
+            5,
+            "tools_menu·search_bar·배너 더보기 메뉴·단축키 도움말·복원 안내"
         );
         for def in anchored {
             assert!(

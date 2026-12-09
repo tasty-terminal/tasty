@@ -172,12 +172,12 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         // 설정 창 예제는 시안 갤러리 SettingsFrame 의 620×380 전시 치수(L2 168, 탭·구분선·카드 여백)를 둔다.
         // IpcSequence 편집기 예제의 카드 폭 460은 디자인 `HookSeqEditorG`의 `--tasty-size-460`이며 역할 토큰이 없다.
         // 시안 Spec 보완 예제(MultiSelect 상태 격자, 키캡 표시 방식, DrillDown 데모, 테마 칸, PresetView,
-        // 마우스 캡처 배너, 더보기 메뉴 탄력 폭, 수정자 안내 패널, 접힌 레일, 포트 Process 열, 세그먼트 규칙,
+        // 마우스 캡처 배너, 더보기 메뉴 탄력 폭, 수정자 안내 패널, 포트 Process 열, 세그먼트 규칙,
         // 스크립트 트리거, 원격 attach 비교, 원격 표시 후보, 탐색기 화면)이 시안 Stage·액자 치수를 지역 상수로 둔다.
         // Scripts 프레임·plan A 중앙 블록·Explorer 팝업·PresetView 입력 예제는 시안 값을 상수로 둔다.
         // 이미지 편집 모드 예제(paint bar·floating selection·New Image·Save As)는 시안 Stage 치수를
         // 지역 상수로 둔다.
-        // Layouts › Attention kinds 무대가 시안 행 간격 6과 레일 설명 칸 높이 24를 지역 상수로 둔다.
+        // Layouts › Attention kinds 무대가 시안 행 간격 6을 지역 상수로 둔다.
         // 탐색기 사이드바 Short cell 비교 줄의 body 높이 240·200은 시안 값이다.
         // 저장 행 거절 표지 예제는 시안 Stage 치수(사이드바 폭, 행 높이·간격)를 지역 상수로 둔다.
         // 플러그인 상세 설치 경로 Spec의 열 폭 540은 시안 Spec 무대 폭이다.

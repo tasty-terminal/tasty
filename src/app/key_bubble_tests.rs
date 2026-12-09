@@ -169,25 +169,25 @@ fn no_surface(steps: &[Step]) -> bool {
 const CTRL: &str = "Control_L";
 
 /// E2-1(터미널 노드): 터미널이 쓰는 글자는 그 surface 끝 목적지에서 끝나 창 바인딩에 가지 않고, 터미널이 쓰지 않는 창
-/// level 바인딩(Ctrl+B, 사이드바 접기)은 창에서 처리되어 터미널 끝 목적지에 가지 않는다.
+/// level 바인딩(Ctrl+Shift+B, 사이드바 숨기기)은 창에서 처리되어 터미널 끝 목적지에 가지 않는다.
 #[test]
 #[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
 fn e2_1_a_terminal_ends_its_letter_and_passes_a_window_binding_up() {
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig(T);
     assert_eq!(rig.focus(), FocusNode::Surface(Some(T)));
-    let collapsed = rig.state().sidebar_collapsed;
+    let visible = rig.state().sidebar_visible;
 
     let letter = rig.chord(&["a"]);
     assert_eq!(
         letter.press(KeyCode::KeyA),
         [Step::SurfaceInput(T), Step::Typing(T)]
     );
-    assert_eq!(rig.state().sidebar_collapsed, collapsed);
+    assert_eq!(rig.state().sidebar_visible, visible);
 
-    let binding = rig.chord(&[CTRL, "b"]);
+    let binding = rig.chord(&[CTRL, "Shift_L", "b"]);
     assert!(no_surface(binding.press(KeyCode::KeyB)), "{:?}", binding.0);
-    assert_eq!(rig.state().sidebar_collapsed, !collapsed);
+    assert_eq!(rig.state().sidebar_visible, !visible);
     assert!(ran(&mut rig).is_empty());
 }
 
@@ -317,7 +317,7 @@ fn e2_2_keys_from_one_branch_never_reach_the_popup_of_another_branch() {
     assert!(rig.popup_was_drawn(side), "the popup on S is drawn");
 
     let letter = rig.chord(&["x"]);
-    let binding = rig.chord(&[CTRL, "b"]);
+    let binding = rig.chord(&[CTRL, "Shift_L", "b"]);
     assert_eq!(
         letter.press(KeyCode::KeyX),
         [Step::SurfaceInput(T), Step::Typing(T)]
@@ -354,14 +354,14 @@ fn e2_2_keys_from_one_branch_never_reach_the_popup_of_another_branch() {
 }
 
 /// E2-10 C1·덮개: 팔레트를 여는 host 단축키는 같은 사건 끝에서 팔레트를 열고 포커스를 준다(다음 그리기 전). 그 키는
-/// 터미널에 가지 않는다. 다음 키는 팔레트에서 시작해 터미널에 가지 않고, 팔레트가 덮은 창 level 의 바인딩(Ctrl+B)도
+/// 터미널에 가지 않는다. 다음 키는 팔레트에서 시작해 터미널에 가지 않고, 팔레트가 덮은 창 level 의 바인딩(Ctrl+Shift+B)도
 /// 돌지 않는다.
 #[test]
 #[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
 fn e2_10_a_shortcut_that_opens_the_palette_settles_it_within_the_event() {
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig(T);
-    let collapsed = rig.state().sidebar_collapsed;
+    let visible = rig.state().sidebar_visible;
 
     let open = rig.chord(&[CTRL, "Shift_L", "p"]);
     assert!(no_surface(open.press(KeyCode::KeyP)), "{:?}", open.0);
@@ -374,9 +374,9 @@ fn e2_10_a_shortcut_that_opens_the_palette_settles_it_within_the_event() {
 
     let next = rig.chord(&["a"]);
     assert!(next.surfaces_reached().is_empty(), "{:?}", next.0);
-    let covered = rig.chord(&[CTRL, "b"]);
+    let covered = rig.chord(&[CTRL, "Shift_L", "b"]);
     assert!(covered.surfaces_reached().is_empty(), "{:?}", covered.0);
-    assert_eq!(rig.state().sidebar_collapsed, collapsed);
+    assert_eq!(rig.state().sidebar_visible, visible);
 }
 
 /// E2-10 C2: App 단계 plugin 명령이 연 plugin 팝업은 같은 사건 끝에서 열리고 포커스를 받는다. 연 키는 view 단계(터미널)로
@@ -469,7 +469,7 @@ fn e2_10_a_bare_escape_on_the_palette_is_handed_on_and_not_closed_within_the_eve
 }
 
 /// 같은 조합의 level 우선순위(1): T 의 surface level host 복사는 선택이 없어 동작하지 않고 넘긴다. 같은 조합의 창 level
-/// host 바인딩(사이드바 접기)이 처리하고, 더 위 level 의 전역 plugin 명령(`glob`)은 돌지 않는다. 키는 T 끝 목적지에도
+/// host 바인딩(사이드바 숨기기)이 처리하고, 더 위 level 의 전역 plugin 명령(`glob`)은 돌지 않는다. 키는 T 끝 목적지에도
 /// 가지 않는다.
 #[test]
 #[ignore = "requires the isolated X11 E2E display and a GPU adapter"]
@@ -478,14 +478,14 @@ fn a_refused_surface_copy_passes_its_combo_to_the_window_binding_and_stops_befor
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig_with(T, |kb| {
         kb.copy = vec!["ctrl+f9".into()];
-        kb.toggle_sidebar_collapse = vec!["ctrl+f9".into()];
+        kb.toggle_sidebar = vec!["ctrl+f9".into()];
     });
     assert_eq!(rig.focus(), FocusNode::Surface(Some(T)));
-    let collapsed = rig.state().sidebar_collapsed;
+    let visible = rig.state().sidebar_visible;
 
     let chord = rig.chord(&[CTRL, "F9"]);
     assert!(no_surface(chord.press(KeyCode::F9)), "{:?}", chord.0);
-    assert_eq!(rig.state().sidebar_collapsed, !collapsed);
+    assert_eq!(rig.state().sidebar_visible, !visible);
     assert!(ran(&mut rig).is_empty(), "the global command does not run");
 }
 

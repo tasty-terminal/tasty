@@ -4,7 +4,7 @@
 
 종류 기준으로 숨기는 예다. 정확한 조건은 각 코드와 시험이 정본이다.
 
-- 기본(예약) 카테고리의 이름 바꾸기·삭제: 그 카테고리는 영구히 바꿀 수 없다(`src/view/main/redraw.rs`의 `category_header_menu_items`와 시험 `category_header_menu_normal_is_additive_only`, 레일 팝업 `src/adapters/ui/popup/rail_category.rs`).
+- 기본(예약) 카테고리의 이름 바꾸기·삭제: 그 카테고리는 영구히 바꿀 수 없다(`src/view/main/redraw.rs`의 `category_header_menu_items`와 시험 `category_header_menu_normal_is_additive_only`).
 - Explorer 다중 선택의 이름 바꾸기·파일 관리자에서 보기: 한 항목에만 있는 액션이다(`build_explorer_context_menu`와 시험 `explorer_menu_multi`).
 - 터미널 선택이 경로로 풀리지 않을 때의 파일 열기·폴더 열기: 라벨이 대상의 종류로 정해진다(`terminal_selection_items`).
 - 원격(mirror) Explorer의 들어 있는 폴더에서 보기·열기: 이 컴퓨터에서 원격 경로를 풀지 않는다. 살아 있는 링크에도 없으므로 대상이 사라진 링크에도 없다(`src/view/main/explorer_show_in_folder.rs`의 `show_in_folder_row`).

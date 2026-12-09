@@ -9,7 +9,6 @@ pub enum LoadingPlacement {
     Surface,
     Tab,
     Lnb,
-    Rail,
 }
 
 /// Paint-only overlay: neither allocates layout nor takes keyboard/pointer input.
@@ -42,18 +41,11 @@ pub fn paint_loading_overlay(
         }
         LoadingPlacement::Tab => (rect, theme.loading_overlay_tab_size().value()),
         LoadingPlacement::Lnb => (rect, theme.loading_overlay_lnb_size().value()),
-        LoadingPlacement::Rail => (rect, theme.loading_overlay_rail_size().value()),
     };
     if matches!(placement, LoadingPlacement::Tab | LoadingPlacement::Lnb) {
         ui.painter().rect_filled(slot, 0.0, bed);
     }
-    // LoadingOverlay.jsx specifies a 1.72 viewBox stroke for the rail ring.
-    let spinner = if matches!(placement, LoadingPlacement::Rail) {
-        Spinner::new().stroke(1.72)
-    } else {
-        Spinner::new()
-    };
-    spinner
+    Spinner::new()
         .size(size)
         .color(theme.loading_overlay_indicator().to_egui())
         .still_arc()
@@ -209,7 +201,6 @@ mod tests {
                     LoadingPlacement::Surface,
                     LoadingPlacement::Tab,
                     LoadingPlacement::Lnb,
-                    LoadingPlacement::Rail,
                 ] {
                     paint_loading_overlay(
                         ui,

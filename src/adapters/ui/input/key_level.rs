@@ -135,7 +135,6 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("explorer_open", E(List)),
     ("explorer_clear_selection", E(ClearSelection)),
     ("toggle_sidebar", L(Window)),
-    ("toggle_sidebar_collapse", L(Window)),
     ("toggle_categories_collapsed", L(Window)),
     ("restore_closed", L(Pane)),
     ("quit", L(Engine)),

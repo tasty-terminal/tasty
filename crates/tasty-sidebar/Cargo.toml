@@ -3,7 +3,7 @@ name = "tasty-sidebar"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "앱 상태 없이 사이드바(펼친 위젯 목록과 접힌 레일)를 그리고 사용자 동작을 돌려준다."
+description = "앱 상태 없이 사이드바(펼친 위젯 목록)를 그리고 사용자 동작을 돌려준다."
 
 [dependencies]
 egui = "0.31"

@@ -1,9 +1,8 @@
-//! 사이드바 UI — collapsed / full 두 모드 + 도구 메뉴 핸들러.
+//! 사이드바 UI — 펼친 사이드바와 도구 메뉴 핸들러.
 
-mod collapsed;
 mod full;
 pub(crate) mod remote_row;
+pub(crate) mod reopen;
 pub(crate) mod tools;
 
-pub use collapsed::draw_collapsed_sidebar;
 pub use full::draw_full_sidebar;

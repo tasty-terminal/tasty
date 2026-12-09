@@ -44,7 +44,6 @@ pub(crate) mod port_scanner;
 pub(crate) mod port_scanner_close;
 pub(crate) mod preset_apply;
 pub(crate) mod press;
-pub(crate) mod rail_category;
 pub(crate) mod remote_attach;
 pub(crate) mod remote_row;
 pub(crate) mod remote_tool;

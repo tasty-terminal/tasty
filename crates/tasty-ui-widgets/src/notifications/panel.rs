@@ -61,7 +61,7 @@ pub fn notification_panel(
     {
         actions.push(NotificationAction::ReadAll);
     }
-    let badge = badges_size(ui, th, counts, false);
+    let badge = badges_size(ui, th, counts);
     let start = egui::pos2(
         toolbar.left() + th.notification_item_pad_x().value(),
         toolbar.center().y - badge.y * 0.5,
@@ -73,7 +73,6 @@ pub fn notification_panel(
             egui::Rect::from_min_size(start, badge),
             counts,
             labels.levels,
-            false,
         );
     } else {
         ui.painter().text(

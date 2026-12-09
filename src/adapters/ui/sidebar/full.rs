@@ -11,7 +11,7 @@ use tasty_sidebar::{
     draw_full_sidebar_view,
 };
 
-/// 워크스페이스 1개를 `WorkspaceEntryView` snapshot 으로 변환. collapsed 레일도 공유.
+/// 워크스페이스 1개를 `WorkspaceEntryView` snapshot 으로 변환.
 pub(super) fn entry_view(
     notices: &crate::adapters::ui::attach_notice::AttachNotices,
     pending: Option<crate::state::PendingMove>,
@@ -291,7 +291,7 @@ pub fn draw_full_sidebar(
                     Some(crate::state::PendingNativeMenu::NewWorkspaceButton { x, y });
             }
             SidebarFullAction::CategoryHeaderToggle(cat_id) => {
-                // 카테고리 접힘 상태는 레이아웃에 저장하며 펼친 화면과 레일이 공유한다.
+                // 카테고리 접힘 상태는 레이아웃에 저장한다.
                 state.dispatch_intent(
                     crate::intent::UiIntent::ToggleCategoryCollapsed { id: cat_id }
                         .from_user_menu("sidebar_category_header"),
@@ -340,7 +340,7 @@ pub(super) fn apply_attach_loading(
                 .min()
         })
     };
-    // 저장된 원격 행은 연결을 시도하는 동안에도 같은 로딩 표시(LNB 스피너·레일 링)를 쓴다.
+    // 저장된 원격 행은 연결을 시도하는 동안에도 같은 로딩 표시(LNB 스피너)를 쓴다.
     let since = |index| {
         since(index).or_else(|| {
             engine

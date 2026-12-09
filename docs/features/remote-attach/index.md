@@ -42,7 +42,7 @@ attach 의 본질은 **강한(hard) 배타 점유**다 — [Attach 메커니즘]
     - 처음 기록한 결과만 남으므로 대체된 시도의 늦은 결과가 새 시도의 run 을 바꾸지 않는다. `new_workspace:true` 는 생성 결과를 지연 회신하므로 run 을 싣지 않는다. 저장된 행의 자동 연결·재연결은 run 을 만들지 않고 행의 상태 표시를 따른다.
     - GUI 원격 연결 팝업에서 **연결** 이 접수된 뒤 연결·설치에 실패하면 시작한 창에 실패 토스트를 띄운다. 그 창이 닫혔거나 View 가 바뀌었으면 띄우지 않는다([토스트 정책](../../design/systems/toast.md)).
   - **저장된 원격 행의 연결 실패 안내**: [저장된 원격 행](#저장된-원격-행과-mirror-내용)의 첫 연결이 실패하거나, 재연결이 다시 시도해도 같은 결과가 나올 이유(`remote_workspace_missing`·`occupied`·`mirror_workspace`·SSH 너머의 `self_instance`·`incompatible`)로 끝나면 안내를 남긴다. 재연결의 이 실패는 행을 바로 **연결 끊김** 상태로 둔다. 이유는 자기 자신(`self_instance`), 저장된 attach 프로필 없음(`profile_missing`), 연결 지점 준비 실패(`unresolved`), 원격 workspace 없음(`remote_workspace_missing`), 다른 client가 점유 중(`occupied`), 대상이 mirror(`mirror_workspace`), 상대 Tasty와 호환되지 않음(`incompatible`), 원격 워크스페이스 추가 팝업이 넘겨받은 행에서 목록을 연 뒤 프로필의 연결 대상이 다른 Tasty로 바뀜(`target_changed`)이다. 행은 자동으로 다시 연결하지 않고 사용자가 그 행을 다시 활성화할 때 한 번 다시 시도한다. 그 행을 쓰는 IPC 요청도 한 번 다시 시도한다(아래 "저장된 원격 행을 쓰는 요청"). 원격 workspace 가 없다고 확인된 행(`remote_workspace_missing`)은 예외라 사용자의 다시 활성화도 IPC 요청도 연결을 시도하지 않는다(아래 "다른 곳에서 닫힌 행"). 같은 대상으로 연결에 성공하거나 행이 닫히면 안내가 사라진다. 재연결 중의 엔드포인트 해석 실패는 이유에 따라 다르다. 행의 attach 프로필이 없어진 경우(`profile_missing`)는 안내를 남기고 재연결을 이어 간다. 상대가 레코드 없이 숫자 포트만 게시한 경우(`incompatible`)와 SSH 포트 발견과 터널이 다른 대상에 닿은 경우(대상 불일치, `unresolved`)는 다시 시도해도 같으므로 안내를 남기고 행을 바로 연결 끊김으로 둔다. 연결 지점 준비 실패처럼 일시적일 수 있는 실패는 안내 없이 재연결을 이어 간다.
-    - 사이드바의 그 행에 경고 표지(alertTriangle, `attach-refusal-glyph` = accent-warning)가 활성 여부와 관계없이 붙고, 툴팁은 대상과 이유다. 이름 뒤 순서는 move 글리프 · 경고 표지 · 배지 묶음이며 배지가 가장 오른쪽이고 항목 사이는 `space-sm`이다. 접힌 사이드바(레일)에서는 아바타 왼쪽 위 모서리에 12 칩(alertTriangle 8, 레일 배경 바탕)을 그린다.
+    - 사이드바의 그 행에 경고 표지(alertTriangle, `attach-refusal-glyph` = accent-warning)가 활성 여부와 관계없이 붙고, 툴팁은 대상과 이유다. 이름 뒤 순서는 move 글리프 · 경고 표지 · 배지 묶음이며 배지가 가장 오른쪽이고 항목 사이는 `space-sm`이다.
     - 안내는 배너를 띄우지 않는다. 행의 연결 팝업이 같은 이유를 문장으로 보인다. 토스트는 띄우지 않고 포커스도 옮기지 않는다.
     - 지금 남은 안내는 `remote.refusals` 응답의 `notices`(`workspace_id` · `kind` · `target`, 워크스페이스 ID 순)로 조회한다.
 - **force-detach**: 서버 쪽에서 점유를 강제로 끊는다. 로컬 사용자는 GUI로, 에이전트는 IPC·CLI로 끊는다([사용자 통제와 데이터](../../principles/control-and-data.md)). 두 경로는 같은 엔진 함수(`EngineMut::force_detach`·`force_detach_workspace`)를 쓴다. surface 를 지정했어도 그 surface 가 workspace 점유의 멤버면 GUI 테두리 버튼과 IPC 모두 그 workspace 점유 전체를 같은 사유(`force_detach_workspace`)로 푼다. soft 점유는 GUI 테두리 버튼만 지운다.
@@ -64,14 +64,13 @@ attach 의 본질은 **강한(hard) 배타 점유**다 — [Attach 메커니즘]
 사용자가 이미 attach된 작업영역에서 새 탭·surface 분할·pane 분할을 요청하면 다음
 프레임에 일반 탭·분할 자리를 먼저 표시한다. 아직 확정되지 않은 자리는 창의 임시
 레이아웃이며 서버 구조나 저장 기록, PTY·플러그인 자원을 만들지 않는다. 스피너만 디자인의
-200ms 지연 뒤 나타난다. 대상 탭과 사이드바 행·레일에도 같은 대기 상태가 표시된다.
+200ms 지연 뒤 나타난다. 대상 탭과 사이드바 행에도 같은 대기 상태가 표시된다.
 
-스피너는 탭의 종류 아이콘 칸, 사이드바 카드의 점 칸, 레일 아바타의 이니셜 둘레, surface의
+스피너는 탭의 종류 아이콘 칸, 사이드바 카드의 점 칸, surface의
 오른쪽 아래 받침에만 그린다. 탭 제목·워크스페이스 이름·상태 표지는 바꾸지 않는다. 전환
 키캡이 보이는 동안에는 키캡이 스피너 위에 놓인다. 사이드바 카드의 받침은 사이드바 배경 위에
 그 행의 현재 채움(활성·hover)을 겹친 색이다. 비활성 카드의 hover 채움도 받침에 들어가고 스피너와 키캡은
-그 위에 그린다. 레일 아바타의 모서리 칩과 attached ring은 스피너
-위에 그린다. 스피너 자체에는 툴팁이 없다. 로딩 중인 탭·사이드바 카드·레일 아바타에 포인터를
+그 위에 그린다. 스피너 자체에는 툴팁이 없다. 로딩 중인 탭·사이드바 카드에 포인터를
 올리면 이름 아래 muted 둘째 줄로 `loading.remote_attach`("Attaching…")를 보인다.
 
 대기 중인 새 영역은 입력을 받지 않는다. 키·붙여넣기·마우스·IME 입력을 이전 터미널로
@@ -203,7 +202,7 @@ client→server 요청 채널은 `ClientResize`(geometry 구동), `ClientAttenti
 
 `tasty remote attach --into-gui --target-port <원격포트> --workspace <원격ws>` → 이 명령을 받은 **로컬 GUI 인스턴스**가 client 가 되어 원격 워크스페이스를 mirror 로 재구성한다(`attach.into_gui`). 터널을 호스트에 맡기려면 `--target-port` 대신 `--ssh`·`--profile` 을 준다(`remote.attach`, 아래 [원격 attach (IPC — focus 중립)](#원격-attach-ipc--focus-중립)).
 직접 포트(`--target-port`)로 붙으려면 그 포트에서 듣는 Tasty 의 연결 레코드 토큰이 필요하다([연결 레코드](#연결-레코드)). `--record <파일>`(`--into-gui`·`--target-port` 와 함께만, 호출한 폴더 기준 경로. CLI 는 링크를 따라가지 않고 그 경로를 그대로 보내므로 링크인 레코드는 레코드 읽기의 링크 거절에 걸린다)로 레코드 파일을 주거나, 생략하면 연결할 때 현재 사용자의 알려진 Tasty 홈(지금 데이터 폴더, `~/.tasty`, `~/.tasty-debug`)의 레코드 가운데 그 포트의 것을 쓴다. 도움말(`cli.help._root.remote.attach.arg.record.help`): "`--target-port`용 원격 tasty 서버의 연결 레코드 파일. 생략하면 현재 사용자의 알려진 Tasty 홈 디렉토리에서 레코드를 찾습니다". IPC `attach.into_gui` 는 같은 파일 경로를 선택 인자 `record`(빈 문자열이 아닌 경로)로 받고, 생략하면 같은 홈에서 찾는다. 이 인자를 모르는 옛 GUI 는 인자를 버리고 포트로만 접수하므로, GUI 는 capability `ipc.attach-record` 로 지원을 알리고(`attach.into_gui` 를 -32017 로 거절하는 헤드리스는 이 이름을 선언하지 않는다) CLI 는 `--record` 를 실은 요청을 보내기 전에 그 이름을 묻는다. 없으면 요청을 보내지 않고 다른 capability 미지원과 같은 구조화된 거절(`unsupported_capability`, `sent:false`)로 끝난다. 다른 사용자나 다른 머신의 Tasty 는 그 머신에서 `tasty port --record` 로 얻은 레코드를 파일로 두고 `--record` 로 준다. 주거나 찾은 레코드는 그 `port` 가 `--target-port` 와 같을 때만 쓴다. 그래서 원격 포트를 다른 로컬 번호로 포워딩했으면 레코드 파일을 줘도 거절된다. 원격과 같은 번호로 포워딩해야 한다.
-mirror Workspace 는 일반 워크스페이스로 사이드바에 노출되되 **이름과 subtitle 사이 별도 줄의 `>_→` glyph 와 Tag `info` "REMOTE"**(collapsed 레일은 아바타 우하단 하늘색 corner chip)로 로컬과 구분(`Workspace.mirror`).
+mirror Workspace 는 일반 워크스페이스로 사이드바에 노출되되 **이름과 subtitle 사이 별도 줄의 `>_→` glyph 와 Tag `info` "REMOTE"**로 로컬과 구분(`Workspace.mirror`).
 status dot 은 실행상태(running/idle) 전용이며 mirror 색을 싣지 않는다 — 원격 origin 은 별도 시각 축(디자인 `workspace-mirror-fg`, notif=우상단 / attached=둘레 ring 과 채널 분리).
 mirror 콘텐츠(grid) 갱신은 원격 출력이 올 때 즉시, 3초 tick 은 backstop.
 실행상태(status dot 의 초록/회색)는 별도 채널로, 원격이 1Hz 로 자신의 busy 상태를 계산해 attach 스트림으로 forward 하고(mirror 터미널은 로컬 PTY 가 없어 스스로 계산할 방법이 없다 — 이 forward 가 유일한 소스) client 가 그 값을 반영한다.
@@ -395,7 +394,7 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
   - 원격이 끊은 행이라는 기억은 실행 중에만 있고 저장하지 않는다. 다시 시작하면 저장된 강제 끊김 표지만 남아, 그 대상의 행은 모두 보류(Not connected, `held_body`, Connect)로 보인다. 막힘과 자동 연결 여부는 이 갈래와 상관없이 위 강제 끊기 규칙을 따른다.
   - 필드는 attach 프로필과 원격 workspace 다. 원격 workspace 는 번호로 보인다. 원격 이름은 저장하지 않는다.
   - 버튼은 Connect·Reconnect 이고 `Intent::SavedRow{Connect}` 를 팝업 출처로 보낸다. 시도 중이면 spinner 와 Connecting·Reconnecting 문구로 끈다. 다른 곳에서 닫힌 행은 Reconnect 를 끈 채 그린다.
-- **사이드바 카드와 rail**: 카드의 원격 줄은 상태어(`remote.row.state.*` 등)를 붙이고 연결되지 않은 동안 원격 색을 뺀다. rail 의 mirror 칩은 연결되지 않은 동안 꺼진 칩으로 그린다. 연결되지 않은 행은 바쁨 수를 세지 않고, 시도 중이면 시도를 시작한 시각부터 로딩 표시를 그린다. 연결 실패 안내는 카드 툴팁에 프로필 → 원격 workspace 와 이유로 보인다.
+- **사이드바 카드**: 카드의 원격 줄은 상태어(`remote.row.state.*` 등)를 붙이고 연결되지 않은 동안 원격 색을 뺀다. 연결되지 않은 행은 바쁨 수를 세지 않고, 시도 중이면 시도를 시작한 시각부터 로딩 표시를 그린다. 연결 실패 안내는 카드 툴팁에 프로필 → 원격 workspace 와 이유로 보인다.
 - **상태바**: 연결 끊김 행은 재연결 중처럼 원격 색을 빼고 `status_bar.remote_disconnected` 상태어를 붙인다.
 - **거절 안내**: 배너는 없다. 팝업과 카드가 같은 이유를 보인다.
 - **다른 곳에서 닫힌 행**: 이번 실행에서 원격 workspace 가 없다고 확인된 행이다. 연결돼 있던 동안 다른 곳에서 닫혀 재연결이 `remote_workspace_missing` 으로 끝난 행과, 첫 연결이 같은 이유로 끝난 행이 모두 해당하며 형상 유무와 상관없다. 다시 활성화해도 자동으로 연결하지 않고, 팝업은 다른 곳에서 닫힘 갈래로 버튼을 끄며 메뉴의 Connect·Reconnect 도 끈다(`row_closed_elsewhere`). 그 행을 쓰는 요청은 연결을 시도하지 않고 바로 `remote_workspace_missing` 으로 거절한다. 이 표지는 메모리에만 있고 저장하지 않는다. 다시 시작하면 그 행은 아직 붙지 않은 행이고 Connect 가 켜진다.
@@ -797,13 +796,13 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 
 ### UI 요소 인벤토리
 
-- **mirror 워크스페이스** — 사이드바에 일반 워크스페이스처럼 노출되되 **이름과 subtitle 사이 별도 줄의 `>_→` glyph 와 Tag `info` "REMOTE"**(collapsed 레일은 아바타 우하단 하늘색 corner chip)로 로컬과 구분한다(`Workspace.mirror`). status dot 은 실행상태 전용이라 mirror 색을 싣지 않는다. 사이드바 표현 → [`features/sidebar/`](../sidebar/index.md).
+- **mirror 워크스페이스** — 사이드바에 일반 워크스페이스처럼 노출되되 **이름과 subtitle 사이 별도 줄의 `>_→` glyph 와 Tag `info` "REMOTE"**로 로컬과 구분한다(`Workspace.mirror`). status dot 은 실행상태 전용이라 mirror 색을 싣지 않는다. 사이드바 표현 → [`features/sidebar/`](../sidebar/index.md).
 - **mirror 콘텐츠** — 원격 트리(Pane/Tab/Surface)를 그대로 재구성해 [작업 영역](../work-area/index.md#화면) 렌더러가 그린다. 별도 위젯 없음.
 - **점유된 대상의 readonly 표시** — 서버측에서 다른 client 가 점유한 surface 는 내용은 보이되 조작이 차단된 readonly 로 렌더(작업영역의 deferred/readonly 상태와 동일 경로).
 
 ### 상태별 시각
 
-- **mirror 활성** — 이름·subtitle 사이 Tag `info` REMOTE(레일=우하단 chip). 원격 출력이 오면 즉시 갱신(3초 tick 은 backstop). status dot 은 별개로 실행상태(running/idle)만 표시.
+- **mirror 활성** — 이름·subtitle 사이 Tag `info` REMOTE. 원격 출력이 오면 즉시 갱신(3초 tick 은 backstop). status dot 은 별개로 실행상태(running/idle)만 표시.
 - **점유 중(서버측)** — 그 surface 는 readonly. force-detach 되면 일반 surface 로 복귀.
 - **강제 끊기 확인 팝업** — 사이드바 워크스페이스 행 우클릭의 강제 끊기가 여는 380px destructive confirm(헤더 close 글리프 danger + 대상 이름이 든 본문 + 취소/강제 끊기(danger)). headless · window scope · 중앙 정렬이라 대상 워크스페이스가 비활성이어도 보인다. 갤러리 specimen 은 점유 테두리와 같은 카드에 있다(`crates/tasty-gallery/src/catalog/components/occupancy_borders.rs`).
 - **세션 끊김** — 자동 재연결(지수 백오프) 동안의 표시도 mirror 워크스페이스 상태로 흡수. 상태바 원격 항목은 원격 색을 빼고 재연결 상태어를 붙인다([원격 위치 표시](#원격-위치-표시)).

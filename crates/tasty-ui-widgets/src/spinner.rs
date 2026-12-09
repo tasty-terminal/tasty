@@ -54,7 +54,6 @@ pub fn busy_caption_in_ink(
 pub struct Spinner {
     size: Option<f32>,
     still_arc: bool,
-    stroke: f32,
     /// 설정을 무시하는 override. `None` 이면 `theme.reduced_motion` 을 따른다.
     reduced_motion: Option<bool>,
     /// 호출부 지정 색. `None` 이면 `theme.spinner_indicator()`.
@@ -72,7 +71,6 @@ impl Spinner {
         Self {
             size: None,
             still_arc: false,
-            stroke: STROKE_VB,
             reduced_motion: None,
             color: None,
         }
@@ -94,12 +92,6 @@ impl Spinner {
     /// arc/track/dot 의 기본 색을 덮어쓴다(미지정 시 `text-muted`).
     pub fn color(mut self, color: egui::Color32) -> Self {
         self.color = Some(color);
-        self
-    }
-
-    /// Stroke in the design's 24-unit view box (rail loading uses 1.72).
-    pub fn stroke(mut self, stroke: f32) -> Self {
-        self.stroke = stroke;
         self
     }
 
@@ -141,8 +133,8 @@ impl Spinner {
         let painter = ui.painter();
         let center = rect.center();
         let scale = size / VIEWBOX;
-        let stroke_w = self.stroke * scale;
-        let radius = (VIEWBOX * 0.5 - self.stroke) * scale;
+        let stroke_w = STROKE_VB * scale;
+        let radius = (VIEWBOX * 0.5 - STROKE_VB) * scale;
 
         let track_color = color.gamma_multiply(TRACK_ALPHA);
         painter.circle_stroke(center, radius, egui::Stroke::new(stroke_w, track_color));

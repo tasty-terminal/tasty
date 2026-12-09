@@ -47,20 +47,32 @@ pub struct MainViewState {
     /// 플러그인 모달 열기 요청. dispatch_pending_modal_opens가 처리한 뒤 지운다.
     #[cfg(feature = "gui")]
     pub(crate) plugins_open: bool,
-    /// 메인 창의 Bay 배치. 프레임을 시작할 때 사이드바의 숨김·접힘과 설정에서 다시 만든다.
+    /// 메인 창의 Bay 배치. 프레임을 시작할 때 사이드바의 숨김과 설정에서 다시 만든다.
     /// 프레임 사이의 입력 처리는 직전 프레임의 값을 읽는다.
     #[cfg(feature = "gui")]
     pub(crate) bay_layout: tasty_bay_layout::BayLayout,
-    /// Sidebar visibility: false = completely hidden.
+    /// 사이드바가 보이는지. 숨기면 자리를 차지하지 않고 작업 영역 변에 다시 여는 탭만 남는다.
     #[cfg(feature = "gui")]
     pub(crate) sidebar_visible: bool,
-    /// Sidebar collapsed: true = compact mode (narrow width, icons only).
+    /// 다시 여는 탭의 세로 자리. 사이드바를 마지막으로 그린 프레임의 접기 버튼 위 끝을 작업 영역 위 끝에서 잰
+    /// 논리 px다. 사이드바를 그린 적이 없으면 `None`이다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_collapsed: bool,
+    pub(crate) sidebar_reopen_along: Option<f32>,
+    /// 직전 패스에 다시 여는 탭을 보이게 그린 사각형(egui 논리 좌표). 그리지 않았거나 egui가 처음 크기를 재느라
+    /// 보이지 않게 그린 패스에는 `None`이다. 창 입력(리사이즈 양보)과 WebView 구멍이 이 값을 읽는다.
+    #[cfg(feature = "gui")]
+    pub(crate) sidebar_reopen_shown: Option<egui::Rect>,
+    /// 직전 패스에 보인 다시 여는 탭 툴팁의 사각형(egui 논리 좌표). WebView 구멍이 탭과 함께 읽는다.
+    #[cfg(feature = "gui")]
+    pub(crate) sidebar_reopen_tip: Option<egui::Rect>,
     /// 창 가장자리의 리사이즈 방향. egui가 커서 모양을 덮어쓰므로 프레임 안에서 적용한다.
     /// Windows/Linux의 장식 없는 창에서 사용하며 콘텐츠·오버레이 위에서는 해제한다.
     #[cfg(feature = "gui")]
     pub(crate) pending_resize_cursor: Option<winit::window::ResizeDirection>,
+    /// 다시 여는 탭이 포인터 아래에서 사라진 패스가 세운다. 프레임 뒤에 창이 지금 포인터 자리의 리사이즈 커서를
+    /// 다시 판정한다(포인터가 움직이지 않으면 커서 이동 사건이 오지 않는다).
+    #[cfg(feature = "gui")]
+    pub(crate) recheck_resize_cursor: bool,
     /// 누른 수식키에 맞는 탭·워크스페이스 전환 대상. 창 포커스를 잃으면 해제한다.
     #[cfg(feature = "gui")]
     pub(crate) switch_overlay: Option<crate::adapters::ui::switch_overlay::SwitchOverlayState>,
@@ -132,7 +144,7 @@ pub struct MainViewState {
     /// 상태바에 표시할 선택 surface의 Git branch 캐시. 무효화는 branch 모듈이 맡는다.
     #[cfg(feature = "gui")]
     pub(crate) branch_cache: branch::BranchCache,
-    /// 연결하지 못한 저장된 원격 행의 안내 사본. 행 표지·레일 칩과 연결 팝업이 읽는다. 안내는 App이 넘긴다.
+    /// 연결하지 못한 저장된 원격 행의 안내 사본. 행 표지와 연결 팝업이 읽는다. 안내는 App이 넘긴다.
     #[cfg(feature = "gui")]
     pub(crate) attach_notices: crate::adapters::ui::attach_notice::AttachNotices,
     /// 창 오른쪽 위 안내 열의 복원 실패·저장 멈춤 안내. 내용은 App이 넘긴다.

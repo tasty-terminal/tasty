@@ -1,4 +1,4 @@
-//! Layouts › Sidebar & rail › Workspace row — running count. 시안
+//! Layouts › Sidebar › Workspace row — running count. 시안
 //! `layouts/running-count.jsx`의 프레임을 옮긴다. 행 구조는 본체 `draw_workspace_card`와 같고
 //! 칸·숫자·잉크는 본체와 같은 `tasty_ui_widgets` 함수로 그린다. 0은 숫자를 그리지 않는다.
 

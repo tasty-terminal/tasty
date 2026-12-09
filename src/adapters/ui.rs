@@ -5,7 +5,7 @@ mod draw;
 pub(crate) mod egui_panels;
 pub(crate) mod icons;
 pub(crate) mod link_remote_tip;
-mod sidebar;
+pub(crate) mod sidebar;
 pub(crate) mod status_bar;
 pub(crate) mod surface_focus_edge;
 pub(crate) mod surface_rings;

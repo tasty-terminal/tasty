@@ -7,18 +7,19 @@ mod view;
 mod widgets;
 
 pub use view::{
-    CategorySectionView, DragSnapshot, SidebarCollapsedAction, SidebarCollapsedDrawResult,
-    SidebarCollapsedProps, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
-    WorkspaceEntryView, draw_collapsed_sidebar_view, draw_full_sidebar_view,
+    CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
+    WorkspaceEntryView, draw_full_sidebar_view,
 };
 
-/// Visible widget bounds for guided tours. A clipped or unpainted target has no anchor.
+/// Visible widget bounds for guided tours and for the reopen tab. A clipped or unpainted target has no anchor.
 #[derive(Clone, Copy, Hash)]
 pub enum SidebarAnchor {
     Workspaces,
     Tools,
     Plugins,
     Settings,
+    /// 머리의 접기 버튼. 숨긴 사이드바를 다시 여는 탭이 이 높이에 선다.
+    Collapse,
 }
 
 impl SidebarAnchor {

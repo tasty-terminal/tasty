@@ -727,7 +727,6 @@ const POPUP_BODIES_WITHOUT_KEY_READS: &[&str] = &[
     "src/adapters/ui/popup/file_picker/folder.rs",
     "src/adapters/ui/popup/port_scanner.rs",
     "src/adapters/ui/popup/preset_apply.rs",
-    "src/adapters/ui/popup/rail_category.rs",
     "src/adapters/ui/popup/remote_attach.rs",
     "src/adapters/ui/popup/remote_attach/nav.rs",
     "src/adapters/ui/popup/remote_tool.rs",

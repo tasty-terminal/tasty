@@ -248,11 +248,7 @@ mod tests {
     fn window_chrome_combos_are_claimed() {
         let kb = kb();
         let policy = webview_shortcut_policy(&kb, Default::default(), false);
-        for field in [
-            "toggle_sidebar",
-            "toggle_sidebar_collapse",
-            "enter_copy_mode",
-        ] {
+        for field in ["toggle_sidebar", "enter_copy_mode"] {
             for binding in kb.get_bindings(field).unwrap_or(&[]) {
                 assert!(
                     policy.combos().iter().any(|c| c == binding),

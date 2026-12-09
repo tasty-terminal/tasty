@@ -57,7 +57,7 @@ const NAV: &[Entry] = &[
     (CHEVRON_LEFT, "chevronLeft", "back"),
     (CHEVRON_UP, "chevronUp", "go to parent dir"),
     (CHEVRONS_LEFT, "chevronsLeft", "collapse sidebar"),
-    (CHEVRONS_RIGHT, "chevronsRight", "expand sidebar rail"),
+    (CHEVRONS_RIGHT, "chevronsRight", "open sidebar drawer"),
     (ARROW_RIGHT, "arrowRight", "go / submit (markdown address)"),
     (MOVE, "move", "move / reposition (4-way)"),
     (FIT, "fit", "fullscreen stage (popup title bar)"),

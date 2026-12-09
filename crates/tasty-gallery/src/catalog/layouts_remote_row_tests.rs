@@ -131,19 +131,32 @@ fn a_missing_remote_workspace_is_drawn_closed_never_failed() {
     );
 }
 
-/// 시안 view `remote-row-marks-closed`는 closed 두 행을 사이드바 행과 레일에 모두 그린다. 행 라벨은
-/// 레일 칸에만 쓰이므로(사이드바 행은 상태와 이유만 그린다) 라벨이 그려졌으면 그 행의 레일이 있다.
+/// 시안 view `remote-row-marks-closed`는 closed 두 행을 비활성·활성 사이드바 행으로 그린다. 레일은 없다.
 #[test]
-fn the_closed_marks_view_draws_the_closed_rows_on_the_rail() {
+fn the_closed_marks_view_draws_the_closed_rows_as_sidebar_rows() {
     let theme = crate::host_shell::latte_theme();
     let marks = paint(|ui| draw_marks(ui, &theme));
-    for (label, _, _) in CLOSED_ROWS {
+    for label in [
+        "remote workspace closed · inactive rows",
+        "remote workspace closed · active rows",
+    ] {
         assert_eq!(
-            marks.texts.iter().filter(|t| t.text == label).count(),
+            marks
+                .texts
+                .iter()
+                .filter(|t| t.text == label.to_uppercase())
+                .count(),
             1,
-            "{label}: one closed rail avatar"
+            "{label}"
         );
     }
+    assert!(
+        !marks
+            .texts
+            .iter()
+            .any(|t| t.text.to_lowercase().contains("rail")),
+        "no rail specimen"
+    );
 }
 
 /// 빈 workspace 절이 첫 연결 중에 사용자가 끊은 행을 Disconnected·user_body_stay 로 그린다(시안 kind="user").

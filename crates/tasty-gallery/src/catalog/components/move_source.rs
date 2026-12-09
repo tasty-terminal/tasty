@@ -5,9 +5,8 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    RowParent, RowState, move_source_glyph_size, paint_move_source_chip, paint_move_source_glyph,
-    paint_move_source_ring, paint_running_count, running_count_column_width,
-    workspace_row_body_offset,
+    RowParent, RowState, move_source_glyph_size, paint_move_source_glyph, paint_move_source_ring,
+    paint_running_count, running_count_column_width, workspace_row_body_offset,
 };
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -24,8 +23,6 @@ const WS_ROW_H: LogicalPx = LogicalPx(28.0);
 const OVERLAP_H: LogicalPx = LogicalPx(88.0);
 /// 탭 칸 예제의 행 라벨 폭. 디자인 specimen의 첫 열 폭이다.
 const ROW_LABEL_W: LogicalPx = LogicalPx(80.0);
-/// 접힌 레일 아바타 한 변. 디자인 specimen(`RailAvatar`)의 값이다.
-const AVATAR: LogicalPx = LogicalPx(28.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Edge {
@@ -591,28 +588,6 @@ fn off_screen(ui: &mut egui::Ui, theme: &Theme) {
                 surfaces: DEV,
             },
         );
-        caption(ui, theme, "4c · collapsed rail — corner chip, bottom-left");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme.spacing_md.value();
-            for (ch, cue) in [("T", false), ("D", true), ("S", false)] {
-                let (r, _) = ui.allocate_exact_size(
-                    egui::vec2(AVATAR.value(), AVATAR.value()),
-                    egui::Sense::hover(),
-                );
-                let p = ui.painter_at(r.expand(theme.border_width.value()));
-                p.rect_filled(r, theme.corner_radius.value(), c(theme.surface_raised()));
-                p.text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    ch,
-                    egui::FontId::monospace(theme.font_size_body.value()),
-                    c(theme.text_secondary_raised()),
-                );
-                if cue {
-                    paint_move_source_chip(ui, theme, r, c(theme.bg_sidebar()));
-                }
-            }
-        });
     });
     spec::meta(
         ui,
@@ -620,10 +595,6 @@ fn off_screen(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("row", "trailing, before the badge group"),
             ("tab cell", "after the title (title truncates)"),
-            (
-                "rail",
-                "12px chip bottom-left — top-right = attention dot, bottom-right = mirror chip",
-            ),
             ("text", "none — glyph only, no i18n length"),
         ],
         &[
@@ -633,8 +604,6 @@ fn off_screen(ui: &mut egui::Ui, theme: &Theme) {
                 c(theme.move_source_glyph()),
             ),
             TokenChip::without_color("move-source-glyph-size", "12 — row · tab"),
-            TokenChip::without_color("move-source-chip-size", "12 — rail chip"),
-            TokenChip::without_color("move-source-chip-glyph-size", "8 — glyph in chip"),
         ],
     );
     spec::dont(

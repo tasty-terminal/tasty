@@ -75,10 +75,6 @@ impl KeybindingSettings {
             "settings.keybindings.toggle_sidebar_label",
         ),
         (
-            "toggle_sidebar_collapse",
-            "settings.keybindings.toggle_sidebar_collapse_label",
-        ),
-        (
             "toggle_categories_collapsed",
             "settings.keybindings.toggle_categories_collapsed_label",
         ),
@@ -380,7 +376,6 @@ impl KeybindingSettings {
             "focus_surface_prev" => self.focus_surface_prev.as_slice(),
             "fullscreen_stage_exit" => self.fullscreen_stage_exit.as_slice(),
             "toggle_sidebar" => self.toggle_sidebar.as_slice(),
-            "toggle_sidebar_collapse" => self.toggle_sidebar_collapse.as_slice(),
             "toggle_categories_collapsed" => self.toggle_categories_collapsed.as_slice(),
             "restore_closed" => self.restore_closed.as_slice(),
             "screenshot_to_clipboard" => self.screenshot_to_clipboard.as_slice(),
@@ -483,7 +478,6 @@ impl KeybindingSettings {
             "focus_surface_prev" => &mut self.focus_surface_prev,
             "fullscreen_stage_exit" => &mut self.fullscreen_stage_exit,
             "toggle_sidebar" => &mut self.toggle_sidebar,
-            "toggle_sidebar_collapse" => &mut self.toggle_sidebar_collapse,
             "toggle_categories_collapsed" => &mut self.toggle_categories_collapsed,
             "restore_closed" => &mut self.restore_closed,
             "screenshot_to_clipboard" => &mut self.screenshot_to_clipboard,

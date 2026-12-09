@@ -83,10 +83,13 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 메인 창의 배치는 `src/adapters/ui/bay.rs`가 만든다.
 
-- `main_layout`이 사이드바의 숨김·접힘과 `ui_scale`에서 좌측 Bay 하나짜리 배치를 만들고,
-  프레임을 시작할 때 `AppState::bay_layout`에 넣는다.
+- `main_layout`이 사이드바의 보임 여부와 `ui_scale`에서 좌측 Bay 하나짜리 배치를 만들고,
+  프레임을 시작할 때 `AppState::bay_layout`에 넣는다. 그 프레임의 사이드바·다시 여는 탭은
+  `sidebar_shown`으로 이 배치를 읽는다.
 - `work_area`가 타이틀바 아래 사각형을 `bounds`로 넘겨 가운데 사각형을 받고 상태바 높이를 뺀다.
   터미널 격자, 마우스 판정, 그리기가 모두 이 사각형을 쓴다.
+- `reopen_area`는 `work_area`를 상태바 높이 0으로 불러, 상태바 줄까지 포함한 작업 영역을 egui
+  좌표로 낸다. 숨긴 사이드바를 다시 여는 탭이 이 영역의 왼쪽 변에 선다.
 - `boot_area`가 첫 터미널 격자를 계산할 영역을 낸다. 타이틀바와 상태바를 빼지 않는다.
 - 사이드바는 egui `SidePanel`로 그린다. 폭은 같은 배치에서 읽는다. egui가 패널 영역으로
   포인터 입력과 커서를 판정하므로 패널 등록을 유지한다.

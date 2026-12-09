@@ -238,9 +238,15 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             sidebar_visible: true,
             #[cfg(feature = "gui")]
-            sidebar_collapsed: false,
+            sidebar_reopen_along: None,
+            #[cfg(feature = "gui")]
+            sidebar_reopen_shown: None,
+            #[cfg(feature = "gui")]
+            sidebar_reopen_tip: None,
             #[cfg(feature = "gui")]
             pending_resize_cursor: None,
+            #[cfg(feature = "gui")]
+            recheck_resize_cursor: false,
             #[cfg(feature = "gui")]
             switch_overlay: None,
             #[cfg(feature = "gui")]

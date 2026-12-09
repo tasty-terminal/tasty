@@ -53,29 +53,6 @@ pub fn paint_move_source_glyph(ui: &egui::Ui, theme: &Theme, slot: egui::Rect) {
         .paint_at(ui, rect);
 }
 
-/// 접힌 레일 아바타의 왼쪽 아래 모서리에 move 칩을 그린다.
-/// 오른쪽 위는 알림 점, 오른쪽 아래는 mirror 칩이 쓴다. 칩은 아바타 밖으로 border 폭만큼 나온다.
-/// `bed`는 칩 바탕색으로, 레일 배경과 같게 전달한다.
-pub fn paint_move_source_chip(
-    ui: &egui::Ui,
-    theme: &Theme,
-    avatar: egui::Rect,
-    bed: egui::Color32,
-) {
-    let chip = theme.move_source_chip_size().value();
-    let outset = theme.border_width.value();
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(avatar.min.x - outset, avatar.max.y + outset - chip),
-        egui::vec2(chip, chip),
-    );
-    ui.painter().circle_filled(rect.center(), chip * 0.5, bed);
-    let glyph = theme.move_source_chip_glyph_size().value();
-    let glyph_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
-    tasty_icons::MOVE
-        .image(glyph, theme.move_source_glyph().into())
-        .paint_at(ui, glyph_rect);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,12 +121,10 @@ mod tests {
     }
 
     #[test]
-    fn glyph_and_chip_paint_without_panic() {
+    fn glyph_paints_without_panic() {
         let shapes = run(|ui, theme| {
             let slot = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(12.0, 12.0));
             paint_move_source_glyph(ui, theme, slot);
-            let avatar = egui::Rect::from_min_size(egui::pos2(20.0, 0.0), egui::vec2(28.0, 28.0));
-            paint_move_source_chip(ui, theme, avatar, theme.bg_sidebar().into());
         });
         assert!(!shapes.is_empty());
     }
