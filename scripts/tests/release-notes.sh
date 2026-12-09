@@ -862,6 +862,11 @@ printf 'chore: bump version to 9.9.9\n\nKeep `<s>`.\n\nSigned-off-by: A <a@examp
 printf 'Keep `&lt;s&gt;`.\n\n# note\n' > "$w"
 check '주석 줄 뒤의 탭 줄은 이어 줄이 아니므로 남아 본문 전체를 엔터티로' "$m" "$w"
 
+# 본문 전체를 엔터티로 바꿀 때는 Markdown 이스케이프를 읽지 않고 적은 글자를 그대로 둔다.
+printf 'chore: bump version to 9.9.9\n\nTab\there.\n\n```\n\\<s> \\& \\\\ \\*\n```\n' > "$m"
+printf 'Tab\there.\n\n```\n\\&lt;s&gt; \\&amp; \\\\ \\*\n```\n' > "$w"
+check '본문 전체를 엔터티로 바꿀 때 펜스 안 백슬래시를 남긴다' "$m" "$w"
+
 if [ "$failures" -ne 0 ]; then
     echo "실패 $failures 건" >&2
     exit 1
