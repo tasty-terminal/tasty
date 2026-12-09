@@ -292,6 +292,28 @@ fn labelled(ui: &mut egui::Ui, theme: &Theme, label: &str, add: impl FnOnce(&mut
     cluster(ui, theme, label, add);
 }
 
+/// 이유 목록의 표본. 원격 workspace 가 없다는 이유는 Connection failed 가 아니라 closed 다(앱의
+/// `popup_kind`가 이유보다 closed 를 먼저 본다).
+fn reason_specimen(reason: RemoteRowReason) -> (String, Pop) {
+    if reason == RemoteRowReason::WorkspaceMissing {
+        return (
+            format!("reason: {reason:?} → closed · Connect disabled"),
+            Pop::new(RemoteRowPopupKind::Closed, false),
+        );
+    }
+    (
+        format!("reason: {reason:?}"),
+        Pop::new(RemoteRowPopupKind::Failed, false).reason(reason),
+    )
+}
+
+/// 좁은 workspace 표본. 긴 원격 이름으로 폭을 재며 상태는 정본처럼 closed 다.
+fn narrow_specimen() -> Pop {
+    let mut pop = Pop::new(RemoteRowPopupKind::Closed, false);
+    pop.remote = "release-pipeline-watch-eu-west";
+    pop
+}
+
 fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
     use RemoteRowPopupKind as K;
     stage(ui, theme, StageVariant::Wrap, |ui| {
@@ -342,14 +364,8 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
             RemoteRowReason::Incompatible,
             RemoteRowReason::TargetChanged,
         ] {
-            labelled(ui, theme, &format!("reason: {reason:?}"), |ui| {
-                frame(
-                    ui,
-                    theme,
-                    FRAME_W,
-                    Pop::new(K::Failed, false).reason(reason),
-                );
-            });
+            let (label, pop) = reason_specimen(reason);
+            labelled(ui, theme, &label, |ui| frame(ui, theme, FRAME_W, pop));
         }
     });
     stage(ui, theme, StageVariant::Wrap, |ui| {
@@ -381,9 +397,7 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
             theme,
             "narrow workspace — the width less space-md each side",
             |ui| {
-                let mut pop = Pop::new(K::Failed, false).reason(RemoteRowReason::WorkspaceMissing);
-                pop.remote = "release-pipeline-watch-eu-west";
-                frame(ui, theme, NARROW_W, pop);
+                frame(ui, theme, NARROW_W, narrow_specimen());
             },
         );
     });
@@ -495,11 +509,7 @@ fn draw_last_screen(ui: &mut egui::Ui, theme: &Theme) {
                 Pop::new(K::Held, true),
             ),
             (
-                "failed Reconnect — the remote workspace is gone",
-                Pop::new(K::Failed, true).reason(RemoteRowReason::WorkspaceMissing),
-            ),
-            (
-                "closed elsewhere — another client or the remote Tasty closed the workspace",
+                "closed — the remote workspace is gone: another client or the remote Tasty closed it, or a Reconnect found it missing · Reconnect disabled",
                 Pop::new(K::Closed, true),
             ),
         ] {
@@ -630,6 +640,21 @@ const ROWS: [(&str, RemoteRowState, Option<RemoteRowReason>); 7] = [
     ),
 ];
 
+/// 이번 실행에서 원격 workspace 가 없다고 확인된 행(시안 `CLOSED_ROWS`). 행은 자기 상태에 workspace_missing
+/// 이유를 단 모양이고, closed 는 팝업과 행 메뉴만 바꾼다.
+const CLOSED_ROWS: [(&str, RemoteRowState, Option<RemoteRowReason>); 2] = [
+    (
+        "closed — had a screen in this run",
+        RemoteRowState::Disconnected,
+        Some(RemoteRowReason::WorkspaceMissing),
+    ),
+    (
+        "closed — no screen in this run",
+        RemoteRowState::NotConnected,
+        Some(RemoteRowReason::WorkspaceMissing),
+    ),
+];
+
 /// 이유 표본의 프로필 이름. 프로필이 없어진 이유는 시안처럼 옛 이름을 가리킨다.
 fn reason_profile(reason: RemoteRowReason) -> &'static str {
     if reason == RemoteRowReason::ProfileMissing {
@@ -744,6 +769,16 @@ fn row(
 }
 
 fn rows(ui: &mut egui::Ui, theme: &Theme, lang: &'static str, active: bool) {
+    rows_of(ui, theme, lang, active, &ROWS);
+}
+
+fn rows_of(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    lang: &'static str,
+    active: bool,
+    list: &[(&str, RemoteRowState, Option<RemoteRowReason>)],
+) {
     ui.allocate_ui_with_layout(
         egui::vec2(ROWS_W.value(), 0.0),
         egui::Layout::top_down(egui::Align::Min),
@@ -758,7 +793,7 @@ fn rows(ui: &mut egui::Ui, theme: &Theme, lang: &'static str, active: bool) {
                 .corner_radius(theme.corner_radius.value())
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    for (_, state, reason) in ROWS {
+                    for &(_, state, reason) in list {
                         row(ui, theme, lang, state, reason, active);
                     }
                 });
@@ -766,8 +801,12 @@ fn rows(ui: &mut egui::Ui, theme: &Theme, lang: &'static str, active: bool) {
     );
 }
 
-/// 레일 표본을 그리고 이유가 있는 아바타 rect를 돌려준다(시험이 hover 자리로 쓴다).
-fn rail(ui: &mut egui::Ui, theme: &Theme) -> Vec<egui::Rect> {
+/// `list`의 레일 표본을 그리고 이유가 있는 아바타 rect를 돌려준다(시험이 hover 자리로 쓴다).
+fn rail(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    list: &[(&str, RemoteRowState, Option<RemoteRowReason>)],
+) -> Vec<egui::Rect> {
     let mut reasoned = Vec::new();
     egui::Frame::new()
         .fill(theme.bg_sidebar().to_egui())
@@ -775,7 +814,7 @@ fn rail(ui: &mut egui::Ui, theme: &Theme) -> Vec<egui::Rect> {
         .inner_margin(egui::Margin::same(theme.spacing_sm.value() as i8))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for (label, state, reason) in ROWS {
+                for &(label, state, reason) in list {
                     ui.allocate_ui(
                         egui::vec2(RAIL_CELL_W.value(), AVATAR.value() * 2.0),
                         |ui| {
@@ -849,13 +888,25 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
         labelled(ui, theme, "active rows", |ui| rows(ui, theme, "en", true));
         labelled(ui, theme, "rail", |ui| {
             ui.set_max_width(RAIL_CELL_W.value() * 4.5);
-            rail(ui, theme);
+            rail(ui, theme, &ROWS);
         });
     });
     stage(ui, theme, StageVariant::Wrap, |ui| {
         for lang in langs() {
             labelled(ui, theme, lang, |ui| rows(ui, theme, lang, false));
         }
+    });
+    // 시안 view `remote-row-marks-closed`: 팝업이 Remote workspace closed 를 말하는 동안의 행.
+    stage(ui, theme, StageVariant::Wrap, |ui| {
+        labelled(ui, theme, "remote workspace closed · inactive rows", |ui| {
+            rows_of(ui, theme, "en", false, &CLOSED_ROWS)
+        });
+        labelled(ui, theme, "remote workspace closed · active rows", |ui| {
+            rows_of(ui, theme, "en", true, &CLOSED_ROWS)
+        });
+        labelled(ui, theme, "remote workspace closed · rail", |ui| {
+            rail(ui, theme, &CLOSED_ROWS);
+        });
     });
     meta(
         ui,
@@ -880,6 +931,10 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "reason",
                 "alertTriangle in attach-refusal-glyph after the name · tooltip: what it is, profile → remote workspace, the reason",
+            ),
+            (
+                "remote workspace closed",
+                "the workspace_missing reason on the row's own state: disconnected when it had a screen in this run, not connected when it had none · the same reason mark and tooltip as any reason, no word of its own · Connect or Reconnect is disabled in the popup and the row menu, not here · in this run only",
             ),
             (
                 "rail BR chip",

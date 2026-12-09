@@ -94,3 +94,54 @@ fn both_popup_specs_draw_a_remote_disconnect_and_a_hold() {
         [tx("remote.row.popup.user_title")]
     );
 }
+
+/// 원격 workspace 가 없다는 이유는 Connection failed 로 그리지 않는다. 앱처럼 Remote workspace closed
+/// 로 그린다(빈 workspace 의 이유 목록·좁은 폭, 마지막 화면). 빈 workspace 의 두 표본은 시험 화면
+/// 아래로 잘리므로 고르는 함수를 잰다.
+#[test]
+fn a_missing_remote_workspace_is_drawn_closed_never_failed() {
+    for reason in [
+        RemoteRowReason::ProfileMissing,
+        RemoteRowReason::WorkspaceMissing,
+        RemoteRowReason::Occupied,
+    ] {
+        let kind = reason_specimen(reason).1.kind;
+        let want = if reason == RemoteRowReason::WorkspaceMissing {
+            K::Closed
+        } else {
+            K::Failed
+        };
+        assert_eq!(kind, want, "{reason:?}");
+    }
+    assert_eq!(narrow_specimen().kind, K::Closed);
+    let theme = crate::host_shell::latte_theme();
+    let tx = |key| t_lang("en", key).to_owned();
+    let missing = fill(&tx("remote.row.reason.workspace_missing"), NAME);
+    let last = paint(|ui| draw_last_screen(ui, &theme));
+    let titles = titles_of(&last.texts, &missing);
+    assert!(
+        !titles.is_empty(),
+        "the last screen draws a closed specimen"
+    );
+    assert!(
+        titles
+            .iter()
+            .all(|t| *t == tx("remote.row.popup.closed_title")),
+        "{titles:?}"
+    );
+}
+
+/// 시안 view `remote-row-marks-closed`는 closed 두 행을 사이드바 행과 레일에 모두 그린다. 행 라벨은
+/// 레일 칸에만 쓰이므로(사이드바 행은 상태와 이유만 그린다) 라벨이 그려졌으면 그 행의 레일이 있다.
+#[test]
+fn the_closed_marks_view_draws_the_closed_rows_on_the_rail() {
+    let theme = crate::host_shell::latte_theme();
+    let marks = paint(|ui| draw_marks(ui, &theme));
+    for (label, _, _) in CLOSED_ROWS {
+        assert_eq!(
+            marks.texts.iter().filter(|t| t.text == label).count(),
+            1,
+            "{label}: one closed rail avatar"
+        );
+    }
+}
