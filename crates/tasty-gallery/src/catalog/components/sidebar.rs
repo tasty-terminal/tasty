@@ -1,50 +1,18 @@
 //! 펼친 사이드바의 정적 예제. 워크스페이스·카테고리·상태 배지를 비교한다.
 
+use tasty_i18n::t;
+use tasty_sidebar::{
+    CategorySectionView, SidebarFullProps, SidebarScope, WorkspaceEntryView, draw_full_sidebar_view,
+};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    ControlSize, IconButton, LoadingPlacement, RowParent, RowState, TagVariant, brand,
-    paint_dashed_outline, paint_loading_overlay, paint_num_keycap, paint_running_count,
-    running_count_column_width, tag_caps, workspace_row_body_offset,
+    LoadingPlacement, NotificationSummary, RowParent, RowState, TagVariant, paint_dashed_outline,
+    paint_loading_overlay, paint_num_keycap, paint_running_count, running_count_column_width,
+    tag_caps, workspace_row_body_offset,
 };
 
-use crate::catalog::icons::{
-    CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRONS_LEFT, MockGlyph, PLUG, REMOTE, SETTINGS, TERMINAL,
-};
+use crate::catalog::icons::{MockGlyph, REMOTE};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
-
-/// (이름, 배지, 활성 여부, 원격 미러 여부). 원격 미러는 이름 아래 별도 줄에 표시한다.
-type WsRow = (&'static str, Option<&'static str>, bool, bool);
-/// 카테고리 섹션 데모 데이터: (label, collapsed, rows).
-type CategorySection = (&'static str, bool, &'static [WsRow]);
-
-/// "infra" 는 mirror + notif 배지 공존 데모(채널 분리: glyph / badge 별도 축).
-const WORKSPACES: &[WsRow] = &[
-    ("main", None, true, false),
-    ("infra", Some("2"), false, true),
-    ("agent", None, false, false),
-];
-
-/// 카테고리 그룹 데모 데이터 (디자인 데모셋: normal / Services / Archived).
-/// SERVICES 의 "agent" 는 mirror — 이름 아래 별도 줄의 "REMOTE" pill 로 표시.
-const CATEGORY_SECTIONS: &[CategorySection] = &[
-    (
-        "WORKSPACES",
-        false,
-        &[
-            ("main", None, true, false),
-            ("review", Some("3"), false, false),
-        ],
-    ),
-    ("SERVICES", false, &[("agent", None, false, true)]),
-    // 빈 + 접힌 카테고리 — 헤더(chevron ▶)만.
-    ("ARCHIVED", true, &[]),
-];
-/// footer ghost rows.
-const FOOTER: &[(MockGlyph, &str)] = &[
-    (TERMINAL, "Tools"),
-    (PLUG, "Plugins"),
-    (SETTINGS, "Settings"),
-];
 
 fn paint_icon(
     ui: &mut egui::Ui,
@@ -145,113 +113,152 @@ fn paint_ws_count_badge(p: &egui::Painter, theme: &Theme, row: egui::Rect, label
     );
 }
 
-/// 시안 사이드바 머리(`padding: md md xs`) — 공용 워드마크와 오른쪽 끝 접기 버튼.
-/// 머리 아래 y 를 돌려준다.
-fn sidebar_head(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, y: f32) -> f32 {
-    let pad = theme.spacing_md.value();
-    // 머리 높이는 로고(22)와 접기 버튼(IconButton sm 24) 중 큰 쪽이다.
-    let head_h = theme
-        .sidebar_logo_size
-        .value()
-        .max(ControlSize::Sm.height(theme));
-    // 본체 사이드바 머리와 같은 공용 워드마크(로고 + mono `tasty.`, sidebar-wordmark-tracking).
-    let mut head = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(egui::Rect::from_min_size(
-                egui::pos2(rect.min.x + pad, y),
-                egui::vec2(rect.width() - pad * 2.0, head_h),
-            ))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    brand::draw_wordmark(
-        &mut head,
-        theme,
-        theme.sidebar_logo_size,
-        theme.sidebar_wordmark_font_size,
-        theme.sidebar_wordmark_tracking(theme.sidebar_wordmark_font_size),
-    );
-    // 시안 머리 오른쪽 끝의 접기 버튼(IconButton sm, chevrons) — 본체와 같은 공용 위젯.
-    head.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        IconButton::new()
-            .size(ControlSize::Sm)
-            .show(ui, theme, &|ui, rect, c| {
-                CHEVRONS_LEFT.image(rect.width(), c).paint_at(ui, rect);
-            });
-    });
-    y + head_h + theme.spacing_xs.value()
+/// 표본 사이드바의 워크스페이스 행. 본체 행 입력(`WorkspaceEntryView`)을 그대로 쓴다.
+/// (이름, 완료 배지 수, 활성, 원격 미러).
+fn entry(name: &str, completion: usize, active: bool, mirror: bool) -> WorkspaceEntryView {
+    WorkspaceEntryView {
+        loading_since: None,
+        name: name.to_owned(),
+        subtitle: String::new(),
+        description: String::new(),
+        // 기존 표본처럼 활성 행만 실행 중으로 보인다.
+        busy_count: usize::from(active),
+        completion_count: completion,
+        needs_input_count: 0,
+        attached: false,
+        is_mirror: mirror,
+        is_active: active,
+        move_source: false,
+        attach_refusal: None,
+        row_state: None,
+    }
 }
 
-fn full(ui: &mut egui::Ui, theme: &Theme) {
-    let w = theme.field_width_lg.value() + theme.spacing_md.value(); // 212
-    let h = theme.spacing_xl.value() * 15.0; // 360
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(
+/// "infra" 는 mirror + 완료 배지 공존 데모(채널 분리: glyph / badge 별도 축).
+fn flat_entries() -> Vec<WorkspaceEntryView> {
+    vec![
+        entry("main", 0, true, false),
+        entry("infra", 2, false, true),
+        entry("agent", 0, false, false),
+    ]
+}
+
+/// 카테고리 그룹 데모 데이터 (디자인 데모셋: normal / Services / Archived). 행은 전역 인덱스를 유지한다.
+fn category_sections() -> (Vec<WorkspaceEntryView>, Vec<CategorySectionView>) {
+    let workspaces = vec![
+        entry("main", 0, true, false),
+        entry("review", 3, false, false),
+        entry("agent", 0, false, true),
+    ];
+    let sections = vec![
+        CategorySectionView {
+            id: tasty_utils::id::NORMAL_CATEGORY_ID,
+            label: t("sidebar.workspaces_heading").to_owned(),
+            collapsed: false,
+            entries: vec![(0, workspaces[0].clone()), (1, workspaces[1].clone())],
+        },
+        CategorySectionView {
+            id: 1,
+            label: "Services".to_owned(),
+            collapsed: false,
+            entries: vec![(2, workspaces[2].clone())],
+        },
+        // 빈 + 접힌 카테고리 — 헤더(chevron ▶)만.
+        CategorySectionView {
+            id: 2,
+            label: "Archived".to_owned(),
+            collapsed: true,
+            entries: Vec::new(),
+        },
+    ];
+    (workspaces, sections)
+}
+
+/// 미확인 알림이 없는 요약. 본체와 같은 문구 키를 쓴다.
+fn quiet_notifications() -> NotificationSummary<'static> {
+    NotificationSummary {
+        counts: [0, 0, 0],
+        label: t("notification_panel.window_title"),
+        tooltip: t("notification_panel.no_unread"),
+        level_labels: [
+            t("notification_panel.errors"),
+            t("notification_panel.warnings"),
+            t("notification_panel.info"),
+        ],
+        latest: None,
+        open: false,
+    }
+}
+
+/// 본체 사이드바 뷰로 `size` 크기의 펼친 사이드바를 그린다. 바탕과 모서리는 표본이 깔고 안쪽은
+/// `tasty_sidebar::draw_full_sidebar_view`가 그린다. 한 화면의 표본마다 `scope`를 다르게 준다.
+pub(crate) fn sidebar_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    scope: SidebarScope,
+    size: egui::Vec2,
+    workspaces: &[WorkspaceEntryView],
+    categories: Option<&[CategorySectionView]>,
+) -> egui::Rect {
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter_at(rect).rect_filled(
         rect,
         theme.corner_radius.value(),
         egui::Color32::from(theme.bg_sidebar()),
     );
-
-    let pad = theme.spacing_md.value(); // 12
-    let row_h = theme.item_height_interactive.value(); // 28
-    let mut y = rect.min.y + pad;
-
-    y = sidebar_head(ui, theme, rect, y) + theme.spacing_md.value();
-
-    let heading = section_heading_galley(ui, theme, "Workspaces", theme.text_muted().into());
-    p.galley(
-        egui::pos2(rect.min.x + pad, y),
-        heading,
-        egui::Color32::PLACEHOLDER,
+    let kb = tasty_settings::KeybindingSettings::default();
+    let notifications = quiet_notifications();
+    let props = SidebarFullProps {
+        scope,
+        theme,
+        kb: &kb,
+        workspaces,
+        categories,
+        drag: None,
+        notifications: &notifications,
+        tools_label: t("sidebar.tools_button"),
+        collapse_label: t("sidebar.collapse_button"),
+        plugins_label: t("button.plugins"),
+        settings_label: t("button.settings"),
+        new_workspace_label: t("button.new_workspace"),
+        workspaces_heading: t("sidebar.workspaces_heading"),
+        occupied_hover: t("attach.occupied_workspace"),
+        mirror_hover: t("attach.mirror_workspace"),
+        mirror_pill_label: t("attach.mirror_pill_label"),
+        plugin_alert: 0,
+        workspace_switch_held: false,
+        category_switch_held: false,
+    };
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(scope)
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    y += theme.spacing_lg.value();
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    // 표본은 동작을 처리하지 않는다.
+    let _view = draw_full_sidebar_view(&mut child, &props);
+    rect
+}
 
-    for (name, badge, active, mirror) in WORKSPACES {
-        let row = WsRowSpec::plain(name, *badge, *active, *mirror);
-        let card_h = row_h + ws_row_extra_h(theme, &row);
-        let card = egui::Rect::from_min_size(
-            egui::pos2(rect.min.x + theme.spacing_xs.value(), y),
-            egui::vec2(w - theme.spacing_xs.value() * 2.0, card_h),
-        );
-        paint_ws_row(ui, theme, card, &row);
-        y += card_h + theme.spacing_xs.value();
-    }
+/// 표본 사이드바의 크기. 폭은 기본 폭(medium)이다.
+fn specimen_size(theme: &Theme) -> egui::Vec2 {
+    egui::vec2(
+        theme.field_width_lg.value() + theme.spacing_md.value(), // 212
+        theme.spacing_xl.value() * 15.0,                         // 360
+    )
+}
 
-    let footer_h = row_h * FOOTER.len() as f32 + pad;
-    let footer_top = rect.max.y - footer_h;
-    p.hline(
-        rect.x_range(),
-        footer_top,
-        egui::Stroke::new(
-            theme.border_width.value(),
-            egui::Color32::from(theme.border_default()),
-        ),
+fn full(ui: &mut egui::Ui, theme: &Theme) {
+    let workspaces = flat_entries();
+    sidebar_view(
+        ui,
+        theme,
+        SidebarScope("gallery.sidebar.full"),
+        specimen_size(theme),
+        &workspaces,
+        None,
     );
-    let mut fy = footer_top + theme.spacing_sm.value();
-    for (glyph, label) in FOOTER {
-        let cy = fy + row_h * 0.5;
-        paint_icon(
-            ui,
-            *glyph,
-            egui::pos2(
-                rect.min.x + pad + theme.icon_glyph_size_sm.value() * 0.5,
-                cy,
-            ),
-            theme.icon_glyph_size_sm.value(),
-            egui::Color32::from(theme.text_muted()),
-        );
-        p.text(
-            egui::pos2(
-                rect.min.x + pad + theme.icon_glyph_size_sm.value() + theme.spacing_sm.value(),
-                cy,
-            ),
-            egui::Align2::LEFT_CENTER,
-            label,
-            egui::FontId::proportional(theme.sidebar_button_label_font_size.value()),
-            egui::Color32::from(theme.text_secondary()),
-        );
-        fy += row_h;
-    }
 }
 
 /// 사이드바 섹션·카테고리 머리글 — mono 대문자, `sidebar_section_heading_tracking` 자간(본체와 같다).
@@ -295,29 +302,6 @@ pub(crate) struct WsRowSpec<'a> {
     pub(crate) keycap: Option<&'a str>,
     /// 오버레이 rect(점 칸)를 점선으로 보인다.
     pub(crate) boxes: bool,
-}
-
-impl<'a> WsRowSpec<'a> {
-    /// 기존 데모 행. 활성 행만 실행 중으로 표시하고 attached·부제는 없다.
-    fn plain(name: &'a str, badge: Option<&'a str>, active: bool, mirror: bool) -> Self {
-        Self {
-            name,
-            badge,
-            state: if active {
-                RowState::Selected
-            } else {
-                RowState::Rest
-            },
-            running: usize::from(active),
-            attached: false,
-            mirror,
-            subtitle: None,
-            description: None,
-            loading: false,
-            keycap: None,
-            boxes: false,
-        }
-    }
 }
 
 /// 점 슬롯 중심 x, 숫자 칸 x, 본문 x. 슬롯은 attached 여부와 무관하게 모든 행에서 예약해
@@ -606,52 +590,15 @@ pub(crate) fn category_band(
 
 /// 카테고리 그룹(확장) — chevron 헤더 + 소속 행. 접힌/빈 카테고리는 헤더만.
 fn full_categories(ui: &mut egui::Ui, theme: &Theme) {
-    let w = theme.field_width_lg.value() + theme.spacing_md.value(); // 212
-    let h = theme.spacing_xl.value() * 15.0; // 360
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    let p = ui.painter_at(rect);
-    p.rect_filled(
-        rect,
-        theme.corner_radius.value(),
-        egui::Color32::from(theme.bg_sidebar()),
+    let (workspaces, sections) = category_sections();
+    sidebar_view(
+        ui,
+        theme,
+        SidebarScope("gallery.sidebar.categories"),
+        specimen_size(theme),
+        &workspaces,
+        Some(&sections),
     );
-
-    let pad = theme.spacing_md.value(); // 12
-    let row_h = theme.item_height_interactive.value(); // 28
-    let mut y = sidebar_head(ui, theme, rect, rect.min.y + pad);
-
-    for (i, (label, collapsed, rows)) in CATEGORY_SECTIONS.iter().enumerate() {
-        if i > 0 {
-            y += theme.spacing_md.value();
-        }
-        let chevron = if *collapsed {
-            CHEVRON_RIGHT
-        } else {
-            CHEVRON_DOWN
-        };
-        y = category_band(
-            ui,
-            theme,
-            egui::Rect::from_min_size(egui::pos2(rect.min.x, y), egui::vec2(w, 0.0)),
-            chevron,
-            label,
-            rows.len(),
-        );
-
-        // 헤더가 이미 아래쪽 선을 그리므로 구분선을 덧그리지 않는다.
-        if !*collapsed && !rows.is_empty() {
-            for (name, badge, active, mirror) in *rows {
-                let row = WsRowSpec::plain(name, *badge, *active, *mirror);
-                let card_h = row_h + ws_row_extra_h(theme, &row);
-                let card = egui::Rect::from_min_size(
-                    egui::pos2(rect.min.x + theme.spacing_xs.value(), y),
-                    egui::vec2(w - theme.spacing_xs.value() * 2.0, card_h),
-                );
-                paint_ws_row(ui, theme, card, &row);
-                y += card_h + theme.spacing_xs.value();
-            }
-        }
-    }
 }
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {

@@ -621,10 +621,6 @@ src/catalog/components/settings_remote_transfer.rs	Received files	settings.remot
 src/catalog/components/settings_remote_transfer.rs	Save folder	settings.remote_transfer.dir
 src/catalog/components/settings_remote_transfer.rs	~/.tasty/transfers/	settings.remote_transfer.dir_placeholder
 src/catalog/components/settings_task_pipeline.rs	{}	remote.size_sync.names
-src/catalog/components/sidebar.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
-src/catalog/components/sidebar.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
-src/catalog/components/sidebar.rs	Tools	sidebar.tools_button,tools_menu.title,tutorial.step_sidebar_tools_title
-src/catalog/components/sidebar.rs	WORKSPACES	sidebar.workspaces_heading
 src/catalog/components/sidebar.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
 src/catalog/components/sidebar.rs	mirror	remote_attach.chain_badge
 src/catalog/components/sidebar_context_menu.rs	Add workspace	workspace_category.add_workspace

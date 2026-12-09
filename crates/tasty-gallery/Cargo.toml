@@ -38,6 +38,8 @@ tasty-settings = { path = "../tasty-settings" }
 tasty-platform = { path = "../tasty-platform" }
 tasty-utils = { path = "../tasty-utils" }
 tasty-tutorial = { path = "../tasty-tutorial" }
+# 전체 사이드바 표본을 본체와 같은 사이드바 뷰로 그린다.
+tasty-sidebar = { path = "../tasty-sidebar" }
 tasty-ui-widgets = { path = "../tasty-ui-widgets" }
 tasty-themes = { path = "../tasty-themes" }
 tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }

@@ -8,7 +8,7 @@ mod widgets;
 
 pub use view::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
-    WorkspaceEntryView, draw_full_sidebar_view,
+    SidebarScope, WorkspaceEntryView, draw_full_sidebar_view,
 };
 
 /// Visible widget bounds for guided tours and for the reopen tab. A clipped or unpainted target has no anchor.
@@ -23,19 +23,26 @@ pub enum SidebarAnchor {
 }
 
 impl SidebarAnchor {
-    fn id(self) -> egui::Id {
-        egui::Id::new(("sidebar-anchor", self))
+    fn id(self, scope: SidebarScope) -> egui::Id {
+        scope.id().with(("sidebar-anchor", self))
     }
 
-    pub(crate) fn record(self, ui: &egui::Ui, rect: egui::Rect) {
+    pub(crate) fn record(self, ui: &egui::Ui, scope: SidebarScope, rect: egui::Rect) {
         let rect = rect.intersect(ui.clip_rect());
         let pass = ui.ctx().cumulative_pass_nr();
-        ui.data_mut(|data| data.insert_temp(self.id(), (pass, rect)));
+        ui.data_mut(|data| data.insert_temp(self.id(scope), (pass, rect)));
     }
 
+    /// 본체 사이드바([`SidebarScope::MAIN`])가 이번 패스에 그린 자리.
     pub fn rect(self, ctx: &egui::Context) -> Option<egui::Rect> {
+        self.rect_in(ctx, SidebarScope::MAIN)
+    }
+
+    /// `scope`로 그린 사이드바가 이번 패스에 그린 자리.
+    pub fn rect_in(self, ctx: &egui::Context, scope: SidebarScope) -> Option<egui::Rect> {
         let pass = ctx.cumulative_pass_nr();
-        let (painted, rect) = ctx.data(|data| data.get_temp::<(u64, egui::Rect)>(self.id()))?;
+        let (painted, rect) =
+            ctx.data(|data| data.get_temp::<(u64, egui::Rect)>(self.id(scope)))?;
         (painted == pass && rect.is_positive()).then_some(rect)
     }
 }

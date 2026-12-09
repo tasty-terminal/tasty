@@ -68,7 +68,7 @@ pub(crate) fn draw(
             ),
         };
         let response = draw_ghost_block_button(ui, th, Some(icon), label);
-        anchor.record(ui, response.rect);
+        anchor.record(ui, props.scope, response.rect);
         *resize_priority_hovered |= response.hovered();
         if response.clicked() {
             actions.push(match item {

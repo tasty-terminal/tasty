@@ -136,7 +136,10 @@ pub(crate) fn draw(
 
     // 전체 워크스페이스의 활성 인덱스를 기록해 실제로 바뀐 프레임에만 스크롤한다.
     let active_idx = props.workspaces.iter().position(|w| w.is_active);
-    let active_scroll_track_id = egui::Id::new("sidebar_workspace_active_scroll_track");
+    let active_scroll_track_id = props
+        .scope
+        .id()
+        .with("sidebar_workspace_active_scroll_track");
     let prev_active_idx: Option<Option<usize>> = ui.data(|d| d.get_temp(active_scroll_track_id));
     let should_scroll_to_active = should_scroll_to_active_workspace(prev_active_idx, active_idx);
     ui.data_mut(|d| d.insert_temp(active_scroll_track_id, active_idx));
@@ -497,12 +500,12 @@ fn draw_ws_row(
     let fade = tasty_ui_widgets::num_keycap_fade(
         ui.ctx(),
         th,
-        ("ws_full", global_idx),
+        (props.scope, "ws_full", global_idx),
         props.workspace_switch_held,
     );
     // 행 채움은 내용보다 먼저 칠해야 하므로 카드 응답의 hover를 그리기 전에 읽는다. 카드를 처음 그리는
     // 프레임에는 응답이 없어 hover 가 아니다.
-    let card_id = egui::Id::new(("ws_card", global_idx));
+    let card_id = props.scope.card_id(global_idx);
     let hovered = ui.ctx().read_response(card_id).is_some_and(|r| r.hovered());
     let card = draw_workspace_card(
         ui,

@@ -250,7 +250,7 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/dag/index.jsx` "Transition selection — four states on one edge style" | `dag-routes` | 아래 Task DAG 절 `routes` 행 |
 | `gallery/dag/index.jsx` "One row per DAG — across all workspaces" | `dag-rows` | 아래 Task DAG 절 `dagRowItems` 행 |
 | `gallery/foundations/index.jsx` "Depth reads through surface tint, never shadow" | `elevation` | 떠 있는 표면의 두 그림자는 `floating` |
-| `gallery/layouts/index.jsx` "Sidebar — open and collapsed" | `sidebar` | 숨긴 사이드바를 다시 여는 탭은 `bar-reopen`(Layouts) |
+| `gallery/layouts/index.jsx` "Sidebar — open and collapsed" | `sidebar` | 펼친 사이드바 두 표본("Full"·"Categories · full")은 본체와 같은 `tasty_sidebar::draw_full_sidebar_view`로 안쪽을 그리고, 표본마다 다른 `SidebarScope`를 준다. 숨긴 사이드바를 다시 여는 탭은 `bar-reopen`(Layouts) |
 | `gallery/layouts/running-count.jsx` "Workspace row — running count" | `workspace-row-running-count` (`components/sidebar_running_count.rs`) | 프레임은 `running-count-values`·`-row-states`·`-attention`·`-narrowest`·`-zero-column`·`-categories`·`-marks`·`-tooltip`과 세 폭(150·180·220) 목록이다. 칸·숫자·몸통 x는 본체 `draw_workspace_card`와 같은 `tasty_ui_widgets` 함수(`running_count_column`·`paint_running_count`·`workspace_row_body_offset`)로 그린다. 0은 숫자와 툴팁 없이 칸만 남겨 몸통 x가 0~99에서 같다. 다른 행 표본(`sidebar`·`sidebar-attached-ring`·attach 로딩·`movesource`·`attention-rows`·거절 행·`switch-ws`·`switch-cat`)도 같은 함수를 쓴다. 실행 중 표본은 값 1, idle은 0이다. 드래그 고스트에는 숫자가 없다 |
 | `gallery/layouts/index.jsx` "Workspace categories (sidebar folders)" | `sidebar` "Categories · full" | [workspace-category](#workspace-category-layouts--overlays) |
 | `gallery/layouts/index.jsx` "Category quick-switch — Ctrl+Shift held" | `switch-cat` (Overlays) | [switch_overlay](#switch_overlay-overlays) `CatSwitchSidebarMock` 행. 디자인은 Layouts, 갤러리는 Overlays 페이지 |

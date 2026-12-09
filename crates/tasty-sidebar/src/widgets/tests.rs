@@ -76,6 +76,7 @@ fn props<'a>(
     drag: Option<DragSnapshot>,
 ) -> SidebarFullProps<'a> {
     SidebarFullProps {
+        scope: crate::SidebarScope::MAIN,
         theme,
         kb,
         workspaces,

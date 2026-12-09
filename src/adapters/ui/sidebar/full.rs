@@ -7,8 +7,8 @@ use crate::state::MainViewState;
 use crate::theme;
 
 use tasty_sidebar::{
-    CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, WorkspaceEntryView,
-    draw_full_sidebar_view,
+    CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, SidebarScope,
+    WorkspaceEntryView, draw_full_sidebar_view,
 };
 
 /// 워크스페이스 1개를 `WorkspaceEntryView` snapshot 으로 변환.
@@ -173,6 +173,7 @@ pub fn draw_full_sidebar(
         .frame(egui::Frame::new().fill(th.bg_sidebar().to_egui()))
         .show(ctx, |ui| {
             let props = SidebarFullProps {
+                scope: SidebarScope::MAIN,
                 notifications: &notifications,
                 theme: &th,
                 kb: &engine.settings.keybindings,

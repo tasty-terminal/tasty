@@ -44,9 +44,30 @@ pub struct CategorySectionView {
     pub entries: Vec<(usize, WorkspaceEntryView)>,
 }
 
+/// 사이드바가 컨텍스트에 남기는 상태(카드 hover 응답, 활성 행 추적, 앵커, 키캡 페이드)를 나누는 ID 범위.
+/// 한 화면에 사이드바를 여러 번 그리면 범위를 서로 다르게 준다. 본체는 변과 관계없이 [`SidebarScope::MAIN`]을 쓴다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SidebarScope(pub &'static str);
+
+impl SidebarScope {
+    /// 본체 메인 창 사이드바의 범위.
+    pub const MAIN: Self = Self("main");
+
+    pub(crate) fn id(self) -> egui::Id {
+        egui::Id::new(("tasty_sidebar_scope", self.0))
+    }
+
+    /// 전역 인덱스 `global_idx` 워크스페이스 카드의 응답 id.
+    pub(crate) fn card_id(self, global_idx: usize) -> egui::Id {
+        self.id().with(("ws_card", global_idx))
+    }
+}
+
 /// Full sidebar 의 view 입력. labels 는 사전 번역.
 pub struct SidebarFullProps<'a> {
     pub theme: &'a Theme,
+    /// 컨텍스트 상태의 ID 범위.
+    pub scope: SidebarScope,
     /// 워크스페이스 slot 키캡 문자를 읽을 키바인딩 설정 (switch-number overlay).
     pub kb: &'a tasty_settings::KeybindingSettings,
     pub workspaces: &'a [WorkspaceEntryView],
@@ -497,6 +518,7 @@ mod tests {
         drop(ctx.run(egui::RawInput::default(), |ctx| {
             egui::SidePanel::left("test_full").show(ctx, |ui| {
                 let props = SidebarFullProps {
+                    scope: crate::SidebarScope::MAIN,
                     theme: &theme,
                     kb: &kb,
                     workspaces: &workspaces,
@@ -556,6 +578,7 @@ mod tests {
         ctx.run(input, |ctx| {
             egui::SidePanel::left("test_loading_keycap").show(ctx, |ui| {
                 let props = SidebarFullProps {
+                    scope: crate::SidebarScope::MAIN,
                     theme,
                     kb: &kb,
                     workspaces,
@@ -685,7 +708,7 @@ mod tests {
     #[test]
     fn the_occupied_dot_tooltip_area_is_hovered_on_a_card() {
         let (ctx, _output, _theme) = hovered_loading_card(true);
-        let card = egui::Id::new(("ws_card", 1usize));
+        let card = crate::SidebarScope::MAIN.card_id(1);
         assert!(ctx.read_response(card).is_some_and(|r| r.hovered()));
         assert!(
             ctx.read_response(card.with("occupied_dot"))
@@ -747,7 +770,7 @@ mod tests {
         }
         let theme = test_theme();
         let card = ctx
-            .read_response(egui::Id::new(("ws_card", 1usize)))
+            .read_response(crate::SidebarScope::MAIN.card_id(1))
             .expect("card");
         let numeral = x_of(&texts, "3");
         assert_eq!(
@@ -802,7 +825,7 @@ mod tests {
             .find(|(t, _)| t == "3")
             .expect("numeral painted");
         let card = ctx
-            .read_response(egui::Id::new(("ws_card", 0usize)))
+            .read_response(crate::SidebarScope::MAIN.card_id(0))
             .expect("card");
         let at = egui::pos2(*x + 1.0, card.rect.min.y + 6.0);
         let mut events = vec![vec![egui::Event::PointerMoved(at)], vec![]];
@@ -841,6 +864,7 @@ mod tests {
         drag: Option<DragSnapshot>,
     ) -> SidebarFullProps<'a> {
         SidebarFullProps {
+            scope: crate::SidebarScope::MAIN,
             theme,
             kb,
             workspaces,
@@ -950,7 +974,7 @@ mod tests {
     fn the_tooltip_zone_covers_the_numeral_and_leaves_the_row_click_alone() {
         let workspaces = [mock_ws_busy("busy", 3)];
         let (ctx, _) = on_the_numeral(&workspaces, false);
-        let card = egui::Id::new(("ws_card", 0usize));
+        let card = crate::SidebarScope::MAIN.card_id(0);
         assert!(ctx.read_response(card).is_some_and(|r| r.hovered()));
         assert!(
             ctx.read_response(card.with("running_count"))
@@ -970,7 +994,7 @@ mod tests {
         let ctx = egui::Context::default();
         let workspaces = [mock_ws_busy("quiet", 0)];
         drop(counted_frame(&ctx, &workspaces, egui::RawInput::default()));
-        let card = egui::Id::new(("ws_card", 0usize));
+        let card = crate::SidebarScope::MAIN.card_id(0);
         assert!(ctx.read_response(card).is_some());
         assert!(ctx.read_response(card.with("running_count")).is_none());
     }
@@ -1093,6 +1117,7 @@ mod tests {
         drop(ctx.run(egui::RawInput::default(), |ctx| {
             egui::SidePanel::left("test_full_grouped").show(ctx, |ui| {
                 let props = SidebarFullProps {
+                    scope: crate::SidebarScope::MAIN,
                     theme: &theme,
                     kb: &kb,
                     workspaces: &workspaces,
@@ -1170,5 +1195,83 @@ mod tests {
         ];
         let full = run_full_grouped(sections, workspaces, true);
         assert!(full.is_empty(), "expected no actions, got {full:?}");
+    }
+
+    /// 같은 패스에 범위가 다른 사이드바 둘을 나란히 그리면 카드 hover, 활성 행 추적, 앵커가 섞이지 않는다.
+    #[test]
+    fn two_scopes_in_one_pass_keep_their_own_hover_active_track_and_anchors() {
+        let (theme, kb) = (test_theme(), tasty_settings::KeybindingSettings::default());
+        let first = [mock_ws("a", true), mock_ws("b", false)];
+        let second = [mock_ws("c", false), mock_ws("d", true)];
+        let scopes = [crate::SidebarScope("left"), crate::SidebarScope("right")];
+        let ctx = egui::Context::default();
+        let frame = |ctx: &egui::Context, pointer: Option<egui::Pos2>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events: pointer
+                    .map(|at| vec![egui::Event::PointerMoved(at)])
+                    .unwrap_or_default(),
+                ..Default::default()
+            };
+            // 앵커는 그린 패스 안에서만 읽힌다. 두 범위와 본체 범위의 접기 버튼 자리를 돌려준다.
+            let mut anchors = [None; 3];
+            drop(ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for (x, (scope, ws)) in [
+                        (0.0, (scopes[0], &first[..])),
+                        (400.0, (scopes[1], &second[..])),
+                    ] {
+                        let rect =
+                            egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(212.0, 600.0));
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                        let props = SidebarFullProps {
+                            scope,
+                            ..counted_props(&theme, &kb, ws, None)
+                        };
+                        let _view = draw_full_sidebar_view(&mut child, &props);
+                    }
+                });
+                anchors = [
+                    crate::SidebarAnchor::Collapse.rect_in(ctx, scopes[0]),
+                    crate::SidebarAnchor::Collapse.rect_in(ctx, scopes[1]),
+                    crate::SidebarAnchor::Collapse.rect(ctx),
+                ];
+            }));
+            anchors
+        };
+        frame(&ctx, None);
+        let left_card = ctx
+            .read_response(scopes[0].card_id(0))
+            .expect("left card")
+            .rect;
+        frame(&ctx, Some(left_card.center()));
+        let anchors = frame(&ctx, Some(left_card.center()));
+        let hovered = |scope: crate::SidebarScope| {
+            ctx.read_response(scope.card_id(0))
+                .is_some_and(|r| r.hovered())
+        };
+        assert!(hovered(scopes[0]));
+        assert!(
+            !hovered(scopes[1]),
+            "the same index in the other scope is not hovered"
+        );
+
+        let track = |scope: crate::SidebarScope| {
+            ctx.data(|d| {
+                d.get_temp::<Option<usize>>(
+                    scope.id().with("sidebar_workspace_active_scroll_track"),
+                )
+            })
+        };
+        assert_eq!(track(scopes[0]), Some(Some(0)));
+        assert_eq!(track(scopes[1]), Some(Some(1)));
+
+        let (left, right) = (anchors[0].expect("left"), anchors[1].expect("right"));
+        assert!(left.max.x <= 212.0, "{left:?}");
+        assert!(right.min.x >= 400.0, "{right:?}");
+        assert!(anchors[2].is_none());
     }
 }

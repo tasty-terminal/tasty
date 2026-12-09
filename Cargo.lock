@@ -6000,6 +6000,7 @@ dependencies = [
  "tasty-key-match",
  "tasty-platform",
  "tasty-settings",
+ "tasty-sidebar",
  "tasty-themes",
  "tasty-tutorial",
  "tasty-type-appearance",

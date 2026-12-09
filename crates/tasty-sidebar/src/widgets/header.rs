@@ -35,7 +35,7 @@ pub(crate) fn draw(
 ) {
     let th = props.theme;
     vspace(ui, th.spacing_md);
-    let (collapsed, hovered) = draw_sidebar_header(ui, th, props.collapse_label);
+    let (collapsed, hovered) = draw_sidebar_header(ui, props, props.collapse_label);
     *resize_priority_hovered |= hovered;
     if collapsed {
         actions.push(SidebarFullAction::Collapse);
@@ -47,7 +47,12 @@ pub(crate) fn draw(
 /// collapse 클릭 여부 반환.
 /// 헤더의 접기(«) 버튼 hover 여부를 두 번째 값으로 함께 보고한다 — 호출부가
 /// `resize_priority_hovered`(서쪽 가장자리 리사이즈 우선권)에 합성한다.
-fn draw_sidebar_header(ui: &mut egui::Ui, th: &Theme, collapse_hover: &str) -> (bool, bool) {
+fn draw_sidebar_header(
+    ui: &mut egui::Ui,
+    props: &SidebarFullProps<'_>,
+    collapse_hover: &str,
+) -> (bool, bool) {
+    let th = props.theme;
     let mut collapse = false;
     let mut hovered = false;
     ui.horizontal(|ui| {
@@ -70,7 +75,7 @@ fn draw_sidebar_header(ui: &mut egui::Ui, th: &Theme, collapse_hover: &str) -> (
                         .image(rect.width(), c)
                         .paint_at(ui, rect);
                 });
-            crate::SidebarAnchor::Collapse.record(ui, resp.rect);
+            crate::SidebarAnchor::Collapse.record(ui, props.scope, resp.rect);
             hovered = resp.hovered();
             resp.clone().on_hover_text(collapse_hover);
             collapse = resp.clicked();
