@@ -843,6 +843,25 @@ printf 'chore: bump version to 9.9.9\n\nIntro <s>.\n\nSigned-off-by: A <a@exampl
 printf 'Intro &lt;s&gt;.\n\n\f\nKeep this line.\n' > "$w"
 check 'FF 만 있는 줄은 빈 줄이 아니므로 트레일러 블록을 나누지 않는다' "$m" "$w"
 
+# Git 2.43 은 트레일러 바로 뒤의 공백만 있는 줄(빈 줄 포함)을 그 트레일러의 이어 줄로 붙인다.
+# 블록은 끝의 공백만 있는 줄까지 이어지므로, 그 줄을 본문에 남겨 탭이 드문 표지를 켜면 안 된다.
+printf 'chore: bump version to 9.9.9\n\nKeep `<s>`.\n\nProse line.\nSigned-off-by: A <a@example.invalid>\n\t \n# note\n  \n' > "$m"
+printf 'Keep `<s>`.\n\nProse line.\n# note\n' > "$w"
+check '섞인 트레일러 블록 뒤 공백만 있는 줄은 트레일러 이어 줄로 함께 뺀다' "$m" "$w"
+
+printf 'chore: bump version to 9.9.9\n\nKeep `<s>`.\nSigned-off-by: A <a@example.invalid>\n\t \n# note\n  \n' > "$m"
+printf 'Keep `<s>`.\n# note\n' > "$w"
+check '본문과 한 문단인 트레일러 뒤 공백만 있는 줄도 이어 줄로 뺀다' "$m" "$w"
+
+printf 'chore: bump version to 9.9.9\n\nKeep `<s>`.\n\nProse line.\nSigned-off-by: A <a@example.invalid>\n\n\t\n' > "$m"
+printf 'Keep `<s>`.\n\nProse line.\n' > "$w"
+check '트레일러 뒤 빈 줄과 탭 줄도 Git 처럼 이어 줄로 뺀다' "$m" "$w"
+
+# 주석 줄은 Git 에서 이어 줄을 끊는다. 그 뒤의 탭 줄은 본문에 남아 드문 표지가 된다.
+printf 'chore: bump version to 9.9.9\n\nKeep `<s>`.\n\nSigned-off-by: A <a@example.invalid>\n# note\n\t \n' > "$m"
+printf 'Keep `&lt;s&gt;`.\n\n# note\n' > "$w"
+check '주석 줄 뒤의 탭 줄은 이어 줄이 아니므로 남아 본문 전체를 엔터티로' "$m" "$w"
+
 if [ "$failures" -ne 0 ]; then
     echo "실패 $failures 건" >&2
     exit 1

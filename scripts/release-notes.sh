@@ -2,6 +2,7 @@
 # 커밋 본문으로 GitHub 릴리스 노트를 만들어 stdout 에 쓴다. release.yml 의 create-release 잡이 태그 커밋에 부른다.
 # - git interpret-trailers 가 메시지에서 트레일러를 찾으면 Git 과 같은 규칙으로 트레일러 블록을 찾아 트레일러 줄과
 #   그 접힌 이어 줄을 뺀다. 블록은 끝의 주석(#) 줄·빈 줄을 건너뛴 마지막 문단이다. 섞인 문장 줄은 남긴다.
+#   트레일러 바로 뒤의 공백만 있는 줄(빈 줄 포함)도 Git 처럼 이어 줄로 본다.
 #   규칙의 기준은 Git 2.43 이다. Git 에는 트레일러가 있는지만 묻고 뺄 줄은 이 규칙으로 직접 정한다(docs/dev-guide/release.md §4).
 # - 코드 펜스(``` ·~~~), 들여쓴 코드 블록, 백틱 코드 스팬 밖의 <, >, & 를 HTML 엔터티로 바꾼다.
 #   GitHub 가 <s> 같은 자리표시를 HTML 태그로 읽지 않게 한다. 코드 표기 안은 엔터티가 글자로 보이므로 그대로 둔다.
@@ -289,17 +290,20 @@ END {
             else if (conflicts && substr(raw[k], 1, 1) == "\t") { }
             else if (boc) { boc = 0; conflicts = 0 }
         }
-        stop = boc ? boc - 1 : cut
-        # Git 은 끝에서부터 블록을 찾을 때 주석 줄과 공백만 있는 줄을 건너뛴다.
+        # 블록의 끝(fin)은 위에서 찾은 메시지 끝(가위 줄 앞, 끝의 주석·빈 줄 꼬리 앞)이다. 블록의 시작은 Git 처럼 끝에서부터 주석 줄과 공백만 있는 줄을 건너뛴
+        # 마지막 비공백 줄(stop)에서 거꾸로 찾는다. 그 뒤의 주석 줄·공백만 있는 줄도 블록에 든다.
+        fin = boc ? boc - 1 : cut
+        stop = fin
         while (stop > 0 && (gblank(raw[stop]) || substr(raw[stop], 1, 1) == "#")) stop--
         start = stop
         while (start > 0 && !gblank(raw[start])) start--
-        # git interpret-trailers --parse --no-divider 가 내는 줄(구분자 Key: 가 있는 트레일러)과 그 바로 뒤의 들여쓴 이어 줄만 뺀다.
+        # git interpret-trailers --parse --no-divider 가 내는 줄(구분자 Key: 가 있는 트레일러)과 그 바로 뒤의 이어 줄만 뺀다.
+        # 이어 줄은 Git 처럼 공백으로 시작하는 줄과 빈 줄이다. 주석 줄 같은 다른 줄이 오면 이어 줄이 끝난다.
         # (cherry picked from commit ...) 줄은 Git 이 블록 판정에만 쓰고 트레일러로 내지 않으므로 남긴다.
         keep = 0; folded = 0
-        for (k = start + 1; k <= stop; k++) {
+        for (k = start + 1; k <= fin; k++) {
             l = raw[k]
-            if (folded && l ~ /^[ \t\r]/) continue
+            if (folded && (l == "" || l ~ /^[ \t\r]/)) continue
             folded = 0
             if (l ~ /^[A-Za-z0-9-]+[ \t]*:/) { folded = 1; continue }
             kept[++keep] = line[k]
@@ -307,7 +311,7 @@ END {
         n = 0
         for (k = 1; k <= start; k++) out[++n] = line[k]
         for (k = 1; k <= keep; k++) out[++n] = kept[k]
-        tail = stop + 1
+        tail = fin + 1
         if (keep == 0) while (tail <= count && blank(line[tail])) tail++
         for (k = tail; k <= count; k++) out[++n] = line[k]
         for (k = 1; k <= n; k++) line[k] = out[k]
