@@ -47,6 +47,16 @@ fn workspaces(count: usize) -> Vec<WorkspaceEntryView> {
         .collect()
 }
 
+/// 미확인 알림이 없는 요약.
+const NO_UNREAD: NotificationSummary<'static> = NotificationSummary {
+    counts: [0, 0, 0],
+    label: "Notifications",
+    tooltip: "Notifications",
+    level_labels: ["Errors", "Warnings", "Info"],
+    latest: None,
+    open: false,
+};
+
 fn summary(preview: bool) -> NotificationSummary<'static> {
     NotificationSummary {
         counts: if preview { [1, 0, 2] } else { [0, 0, 0] },
@@ -62,7 +72,7 @@ fn props<'a>(
     theme: &'a Theme,
     kb: &'a tasty_settings::KeybindingSettings,
     workspaces: &'a [WorkspaceEntryView],
-    notifications: Option<&'a NotificationSummary<'a>>,
+    notifications: &'a NotificationSummary<'a>,
     drag: Option<DragSnapshot>,
 ) -> SidebarFullProps<'a> {
     SidebarFullProps {
@@ -243,7 +253,7 @@ fn the_default_toolbar_lists_tools_plugins_settings_from_the_top() {
     let ctx = context(&theme);
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(1);
-    let props = props(&theme, &kb, &list, None, None);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
     drop(frame(&ctx, &props, 600.0, Vec::new()));
     let drawn = frame(&ctx, &props, 600.0, Vec::new());
 
@@ -294,41 +304,53 @@ fn fixed_widgets_fill_exactly_the_length_they_declare() {
     const TOLERANCE: f32 = 1.0 / 64.0;
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(2);
+    let preview = summary(true);
+
+    for zoom in ZOOMS {
+        let theme = theme(zoom);
+        let ctx = context(&theme);
+        let props = props(&theme, &kb, &list, &preview, None);
+        for kind in [
+            BayWidget::Header,
+            BayWidget::Notifications,
+            BayWidget::Toolbar,
+        ] {
+            let (declared, used) = declared_and_used(&ctx, kind, &props);
+            assert!(
+                (declared - used).abs() < TOLERANCE,
+                "{kind:?} at zoom {zoom}: declared {declared}, used {used}"
+            );
+        }
+    }
+}
+
+/// 위젯 길이는 상태에 따라 바뀌지 않는다. 미리보기 줄이 없는 요약은 같은 자리의 위에 서고 자리를 넘지 않는다.
+#[test]
+fn the_notification_widget_keeps_one_length_whatever_it_shows() {
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(1);
     let plain = summary(false);
     let preview = summary(true);
 
     for zoom in ZOOMS {
         let theme = theme(zoom);
         let ctx = context(&theme);
-        for (label, notifications) in [
-            ("no summary", None),
-            ("summary", Some(&plain)),
-            ("summary with preview", Some(&preview)),
-        ] {
-            let props = props(&theme, &kb, &list, notifications, None);
-            for kind in [
-                BayWidget::Header,
-                BayWidget::Notifications,
-                BayWidget::Toolbar,
-            ] {
-                let (declared, used) = declared_and_used(&ctx, kind, &props);
-                assert!(
-                    (declared - used).abs() < TOLERANCE,
-                    "{kind:?} at zoom {zoom} ({label}): declared {declared}, used {used}"
-                );
-            }
-        }
+        let (with_preview, used_by_preview) = declared_and_used(
+            &ctx,
+            BayWidget::Notifications,
+            &props(&theme, &kb, &list, &preview, None),
+        );
+        let (without, used_by_plain) = declared_and_used(
+            &ctx,
+            BayWidget::Notifications,
+            &props(&theme, &kb, &list, &plain, None),
+        );
+        assert_eq!(with_preview, without, "zoom {zoom}");
+        assert!(
+            0.0 < used_by_plain && used_by_plain < used_by_preview,
+            "zoom {zoom}: plain {used_by_plain}, preview {used_by_preview}"
+        );
     }
-}
-
-#[test]
-fn the_notification_widget_takes_no_room_without_a_summary() {
-    let theme = theme(1.0);
-    let kb = tasty_settings::KeybindingSettings::default();
-    let list = workspaces(1);
-    let props = props(&theme, &kb, &list, None, None);
-
-    assert_eq!(notifications::length(&props), LogicalPx(0.0));
 }
 
 // ── 입력 경로 ──
@@ -340,7 +362,7 @@ fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(2);
     let plain = summary(false);
-    let props = props(&theme, &kb, &list, Some(&plain), None);
+    let props = props(&theme, &kb, &list, &plain, None);
     const HEIGHT: f32 = 600.0;
     drop(frame(&ctx, &props, HEIGHT, Vec::new()));
     let still = frame(&ctx, &props, HEIGHT, Vec::new());
@@ -403,7 +425,7 @@ fn buttons_take_resize_priority_and_the_empty_background_does_not() {
     let ctx = context(&theme);
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(1);
-    let props = props(&theme, &kb, &list, None, None);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
     const HEIGHT: f32 = 600.0;
     drop(frame(&ctx, &props, HEIGHT, Vec::new()));
     let still = frame(&ctx, &props, HEIGHT, Vec::new());
@@ -423,7 +445,7 @@ fn the_wheel_scrolls_the_workspace_list_and_leaves_the_toolbar_in_place() {
     let ctx = context(&theme);
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(60);
-    let props = props(&theme, &kb, &list, None, None);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
     const HEIGHT: f32 = 500.0;
     drop(frame(&ctx, &props, HEIGHT, Vec::new()));
     let before = frame(&ctx, &props, HEIGHT, Vec::new());
@@ -450,7 +472,7 @@ fn a_bay_shorter_than_its_fixed_widgets_scrolls_to_the_last_one() {
     let ctx = context(&theme);
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(3);
-    let props = props(&theme, &kb, &list, None, None);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
     drop(frame(&ctx, &props, SHORT, Vec::new()));
     let before = frame(&ctx, &props, SHORT, Vec::new());
     // 설정 버튼은 창 아래로 밀려 있고 목록은 자리를 받지 못한다.
@@ -482,7 +504,7 @@ fn the_list_keeps_its_scroll_position_across_an_overflow() {
     let ctx = context(&theme);
     let kb = tasty_settings::KeybindingSettings::default();
     let list = workspaces(60);
-    let props = props(&theme, &kb, &list, None, None);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
     const HEIGHT: f32 = 500.0;
     drop(frame(&ctx, &props, HEIGHT, Vec::new()));
     let top = frame(&ctx, &props, HEIGHT, Vec::new())
@@ -515,7 +537,7 @@ fn a_drag_released_while_the_list_has_no_room_still_ends() {
         ws_idx: 1,
         current_y: 40.0,
     };
-    let props = props(&theme, &kb, &list, None, Some(drag));
+    let props = props(&theme, &kb, &list, &NO_UNREAD, Some(drag));
     drop(frame(&ctx, &props, SHORT, Vec::new()));
     let drawn = frame(&ctx, &props, SHORT, Vec::new());
 

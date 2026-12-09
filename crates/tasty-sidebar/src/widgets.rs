@@ -65,7 +65,7 @@ impl BayWidget {
         match self {
             Self::Header => StackLength::Fixed(header::length(ui, props.theme)),
             Self::Workspaces => StackLength::Fill(1.0),
-            Self::Notifications => StackLength::Fixed(notifications::length(props)),
+            Self::Notifications => StackLength::Fixed(notifications::length(props.theme)),
             Self::Toolbar => {
                 StackLength::Fixed(toolbar::length(props.theme, &toolbar::DEFAULT_ITEMS))
             }

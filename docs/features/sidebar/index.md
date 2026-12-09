@@ -30,10 +30,10 @@ full 의 폭은 `appearance.ui_scale` 이 정한다(small 150 · medium 180 · l
 |---|---|---|
 | 머리 | `tasty.header` | 고정 |
 | 워크스페이스 | `tasty.workspaces` | 남는 높이 전부 |
-| 알림 | `tasty.notifications` | 고정. 최신 미확인 제목을 보일 때 한 줄만큼 길다 |
+| 알림 | `tasty.notifications` | 고정. 최신 미확인 제목 줄까지 그린 두 줄 블록의 높이 |
 | 도구 모음 | `tasty.toolbar` | 고정. 항목 수에 비례한다 |
 
-- 고정 길이는 위젯이 Theme 토큰에서 계산한다(`BayWidget::length`). 내용이 그 길이를 정확히 채우는지는 `crates/tasty-sidebar/src/widgets/tests.rs`가 검사한다.
+- 고정 길이는 위젯이 Theme 토큰에서 계산한다(`BayWidget::length`). 위젯의 길이는 상태에 따라 바뀌지 않는다. 미확인 알림이 없어 알림 요약이 한 줄이면 요약은 자리의 위에 서고 그 아래는 사이드바 바탕이다. 내용이 그 길이를 채우는지는 `crates/tasty-sidebar/src/widgets/tests.rs`가 검사한다.
 - 창이 고정 위젯의 합보다 낮으면 워크스페이스 목록은 자리를 받지 못하고 사이드바 전체가 세로로 스크롤된다.
 - 워크스페이스 위젯은 좌·우 변에만 놓을 수 있다. 나머지는 네 변 모두에 놓을 수 있다. 지금은 좌측에만 놓인다.
 - 도구 모음은 항목 목록(도구 메뉴, 플러그인, 설정)에서 버튼을 그린다.

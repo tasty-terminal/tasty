@@ -9,16 +9,24 @@ pub struct NotificationSummary<'a> {
     pub open: bool,
 }
 
-/// 펼친 사이드바의 알림 요약이 차지하는 높이. 미확인 알림과 최신 제목이 있으면 미리보기 한 줄만큼 높다.
+/// 펼친 사이드바의 알림 요약이 그리는 높이. 미확인 알림과 최신 제목이 있으면 미리보기 한 줄만큼 높다.
 /// 배지 수, 폭, 제목 길이, 호버는 높이를 바꾸지 않는다.
-pub fn notification_summary_height(th: &Theme, props: &NotificationSummary<'_>) -> f32 {
-    th.notification_summary_pad().value() * 2.0
-        + th.notification_summary_row_height().value()
-        + if shows_preview(props) {
-            preview_height(th) + th.spacing_xs.value()
-        } else {
-            0.0
-        }
+fn notification_summary_height(th: &Theme, props: &NotificationSummary<'_>) -> f32 {
+    if shows_preview(props) {
+        notification_summary_block_height(th)
+    } else {
+        one_line_height(th)
+    }
+}
+
+/// 미리보기 줄까지 그린 두 줄 블록의 높이. 사이드바 알림 위젯은 알림 상태와 관계없이 이 길이를 차지하고,
+/// 요약은 그 자리의 위에 선다.
+pub fn notification_summary_block_height(th: &Theme) -> f32 {
+    one_line_height(th) + preview_height(th) + th.spacing_xs.value()
+}
+
+fn one_line_height(th: &Theme) -> f32 {
+    th.notification_summary_pad().value() * 2.0 + th.notification_summary_row_height().value()
 }
 
 fn shows_preview(props: &NotificationSummary<'_>) -> bool {

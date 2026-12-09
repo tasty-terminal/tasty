@@ -61,7 +61,8 @@ pub struct SidebarFullProps<'a> {
     /// `Some` 이면 카테고리 섹션으로 그룹 렌더(토글 on), `None` 이면 기존 평면 렌더.
     pub categories: Option<&'a [CategorySectionView]>,
     pub drag: Option<DragSnapshot>,
-    pub notifications: Option<&'a tasty_ui_widgets::NotificationSummary<'a>>,
+    /// 알림 위젯이 그리는 요약. 알림이 없어도 위젯은 같은 자리를 차지한다.
+    pub notifications: &'a tasty_ui_widgets::NotificationSummary<'a>,
     pub tools_label: &'a str,
     pub collapse_label: &'a str,
     pub plugins_label: &'a str,
@@ -718,6 +719,17 @@ fn draw_collapsed_avatar(
 
 #[cfg(test)]
 mod tests {
+    /// 미확인 알림이 없는 요약.
+    const NO_NOTIFICATIONS: tasty_ui_widgets::NotificationSummary<'static> =
+        tasty_ui_widgets::NotificationSummary {
+            counts: [0, 0, 0],
+            label: "Notifications",
+            tooltip: "Notifications",
+            level_labels: ["Errors", "Warnings", "Info"],
+            latest: None,
+            open: false,
+        };
+
     use super::widgets::workspaces::{
         SectionSpan, resolve_drop_section, resolve_workspace_drop,
         should_scroll_to_active_workspace,
@@ -973,7 +985,7 @@ mod tests {
                     workspaces: &workspaces,
                     categories: None,
                     drag: None,
-                    notifications: None,
+                    notifications: &NO_NOTIFICATIONS,
                     tools_label: "Tools",
                     collapse_label: "Collapse",
                     plugins_label: "Plugins",
@@ -1052,7 +1064,7 @@ mod tests {
                         workspaces,
                         categories: None,
                         drag: None,
-                        notifications: None,
+                        notifications: &NO_NOTIFICATIONS,
                         tools_label: "Tools",
                         collapse_label: "Collapse",
                         plugins_label: "Plugins",
@@ -1365,7 +1377,7 @@ mod tests {
             workspaces,
             categories: None,
             drag,
-            notifications: None,
+            notifications: &NO_NOTIFICATIONS,
             tools_label: "Tools",
             collapse_label: "Collapse",
             plugins_label: "Plugins",
@@ -1715,7 +1727,7 @@ mod tests {
                     workspaces: &workspaces,
                     categories: Some(&sections),
                     drag: None,
-                    notifications: None,
+                    notifications: &NO_NOTIFICATIONS,
                     tools_label: "Tools",
                     collapse_label: "Collapse",
                     plugins_label: "Plugins",

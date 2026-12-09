@@ -173,7 +173,7 @@ pub fn draw_full_sidebar(
         .frame(egui::Frame::new().fill(th.bg_sidebar().to_egui()))
         .show(ctx, |ui| {
             let props = SidebarFullProps {
-                notifications: Some(&notifications),
+                notifications: &notifications,
                 theme: &th,
                 kb: &engine.settings.keybindings,
                 workspaces: &workspaces,
