@@ -385,7 +385,7 @@ backend는 실효값 `전역 설정 || 문서 단위 허용` 하나를 한 곳�
 
 - Linux: http(s) content filter와 탐색 정책을 `linux/remote_block.rs`가 켜고 끈다. 실효값은 하위 리소스와 서브프레임에 적용하고, main frame 문서 요청은 [top-level 탐색](#top-level-탐색) 규칙이 정한다.
 - macOS: WKContentRuleList를 `macos/remote_block.rs`가 붙이고 뗀다.
-- Windows: `WebResourceRequested`가 요청마다 게이트의 문서 값을 읽는다(`windows/remote_block.rs`). 연 top-level 탐색의 main 문서 요청은 거절하지 않는다. 막은 하위 리소스 요청은 OS 관측으로 게이트에 알린다. 정적 참조 없이 막힌 문서의 표지 근거다.
+- Windows: `WebResourceRequested`가 요청마다 게이트의 문서 값을 읽는다(`windows/remote_block.rs`). 연 top-level 탐색의 main 문서 요청은 거절하지 않는다. 막은 하위 리소스 요청은 OS 관측으로 게이트에 알린다. 정적 참조 없이 막힌 문서의 표지 근거다. surface를 닫을 때는 WebView2를 바로 닫지 않는다. 바로 닫으면 걸려 있던 하위 요청이 이 처리기를 거치지 않거나 거절 응답이 적용되지 않은 채 서버로 나갈 수 있어서다. 대신 view를 숨기고 입력을 끊은 뒤 `about:blank`로 탐색하고, 그 탐색이 성공으로 끝나면 닫는다. 함께 건 3초 타이머가 울리면 탐색이 끝났는지와 관계없이 닫으므로, 탐색이 실패·취소되거나 끝나지 않으면 3초가 지난 때 닫힌다. 탐색을 시작하지 못하거나 타이머를 걸지 못하면 바로 닫는다(`windows/retire.rs`). 그동안 처리기는 계속 요청을 막는다. 창을 닫아 view가 닫히거나 앱 종료 중이면 기다리지 않고 바로 닫는다. 빈 문서로 바뀐 뒤 닫는 경우가 아니면 하위 요청이 서버에 닿지 않는다고 보장하지 않는다. 창 닫기·앱 종료 때 문서가 commit 전이면 그 문서의 하위 요청이 서버에 닿을 수 있다.
 - 규칙·필터 컴파일 전이나 컴파일 실패 동안에는 막지 못한다.
 
 ### 안내와 표지

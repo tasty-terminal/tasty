@@ -141,7 +141,7 @@ PlatformWebView의 Drop이 OS 자원을 정리하며 부모 winit 창이 먼저 
   trap은 push 이후의 요청만 잡는다. drop 직전 `set_visible(false)`의 hide처럼 trap 전에 낸 GDK 요청도 이 sync가 파괴보다 먼저 처리시킨다.
   남은 X 오류는 warning으로 기록한다. trap만 두고 순서를 생략하지 않는다.
 - macOS: removeFromSuperview 뒤 ARC가 자원을 정리한다.
-- Windows: controller.Close 뒤 DestroyWindow를 호출한다. 이미 닫힌 경우는 trace로 기록한다.
+- Windows: 자식 창을 숨기고 입력을 끊은 뒤(view 안의 키 포커스는 부모 창으로 옮긴다) `about:blank`로 탐색하고 3초 타이머를 건다. 그 탐색이 성공으로 끝나거나, 탐색이 끝났는지와 관계없이 타이머가 울리면 controller.Close 뒤 DestroyWindow를 호출한다(탐색이 실패·취소로 끝나면 타이머를 기다린다)([원격 콘텐츠 차단](../../surfaces/html/index.md#원격-콘텐츠-차단)이 닫는 순간에도 유지되게 하는 순서다. 빈 문서로 바뀐 뒤 닫는 경우에만 그렇다). 탐색을 시작하지 못하거나 타이머를 걸지 못하면 기다리지 않고 바로 Close 뒤 DestroyWindow를 호출한다. 기다리는 동안 부모 창이 먼저 파괴되면(창 닫기) 자식 창 파괴 알림에서 바로 Close한다. 앱 종료가 시작된 뒤 닫는 view는 event loop가 끝나 탐색 완료·타이머가 오지 않으므로 기다리지 않고 바로 Close 뒤 DestroyWindow를 호출한다. 이미 닫힌 경우는 trace로 기록한다.
 
 종료 회귀를 재현할 때는 실제 native webview가 생성된 것을 먼저 확인하고 탭 닫기와 창 닫기를 구별한다.
 보이던 webview가 overlay 없이 곧바로 제거되는 경로(원격 attach mirror의 surface 변환처럼 구조 변경이 왕복 뒤에 도착하는 경우)도 따로 확인한다.
