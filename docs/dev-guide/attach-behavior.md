@@ -920,6 +920,7 @@ mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 
 | `attach.acquire` / `attach.release` | `stream.open{target}` 핸드셰이크 | 배타 lock 획득/해제 |
 | `attach.into_gui` | JSON-RPC | 실행 GUI 가 원격 워크스페이스를 mirror 로 재구성(`App::start_gui_attach`). GUI 는 App 층이 자기 자신 여부를 판정한 뒤 답한다(위 self-attach 절). 헤드리스는 접수하지 않고 `-32017` 로 거절한다 |
 | `attach.list` | JSON-RPC | 현재 점유 목록 조회(read) |
+| `workspace.overview` | JSON-RPC | 워크스페이스·서피스와 각 점유(`ws_holder`·`holder`·`granted_seq`)를 한 번의 상태 읽기로 답한다(read). 지원 선언은 system.info 의 `ipc.workspace-overview` 이고, 모르는 구 서버는 `-32601` 로 답한다. attach 제어와 달리 세션 토큰 에이전트는 `workspace.list` 와 같은 `surface.read` 가 필요하다([API 레퍼런스](../reference/api.md#구조--workspace--pane--tab--surface--split--tree)) |
 | `attach.force_detach` / `attach.force_detach_workspace` | JSON-RPC | surface·workspace 점유를 강제로 풀고 holder 에 `force_detached` + `Detach` 를 보낸다(위 force-detach 절). CLI `tasty remote detach` |
 | `attach.agent_target` | JSON-RPC | `workspace`(숫자 id)·`pane`·`surface_id` 가 mirror 인지와 서버의 원격 자식 지원(`capable`)을 답한다(read). CLI 도 경로 인자를 다루려고 묻는다 |
 | `attach.agent_call` / `attach.agent_commit` | JSON-RPC(plugin 전용) | 원격 call 실행과 수신처를 묶은 뒤의 commit(위 원격 자식 에이전트 절). plugin 은 토큰 없이 부른다 |
