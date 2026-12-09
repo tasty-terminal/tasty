@@ -152,7 +152,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 74);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 76);
 }
 
 #[test]
@@ -1208,4 +1208,32 @@ fn workflow_list_toggle_has_only_the_new_name() {
         parsed.toggle_workflow_list,
         KeybindingSettings::default().toggle_workflow_list
     );
+}
+
+/// 상·하 바 명령(`toggle_top_bar`·`toggle_bottom_bar`)은 일반 묶음에 라벨과 함께 있고, 어느 프리셋에도 기본 키가 없다.
+#[test]
+fn the_bar_toggle_commands_have_no_default_key() {
+    for field in ["toggle_top_bar", "toggle_bottom_bar"] {
+        assert!(
+            KeybindingSettings::GENERAL_BINDING_FIELDS
+                .iter()
+                .any(|(f, label)| *f == field
+                    && *label == format!("settings.keybindings.{field}_label")),
+            "{field}"
+        );
+        for kb in [
+            KeybindingSettings::preset_tasty(),
+            KeybindingSettings::preset_mac(),
+            KeybindingSettings::preset_windows(),
+            KeybindingSettings::preset_linux(),
+            KeybindingSettings::default(),
+        ] {
+            assert_eq!(kb.get_bindings(field), Some(&[][..]), "{field}");
+        }
+    }
+    let mut kb = KeybindingSettings::default();
+    assert!(kb.set_field("toggle_top_bar", "ctrl+alt+t"));
+    assert_eq!(kb.toggle_top_bar, vec!["ctrl+alt+t".to_string()]);
+    assert!(kb.set_field("toggle_bottom_bar", "ctrl+alt+b"));
+    assert_eq!(kb.toggle_bottom_bar, vec!["ctrl+alt+b".to_string()]);
 }

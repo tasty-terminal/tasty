@@ -15,9 +15,12 @@ pub mod icons_keys;
 pub mod layouts_attention;
 pub mod layouts_bars;
 pub mod layouts_bars_band;
+pub mod layouts_bars_commands;
 pub mod layouts_bars_fit;
+pub mod layouts_bars_notify;
 pub mod layouts_bars_tips;
 pub mod layouts_bars_widgets;
+pub mod layouts_bars_window;
 pub mod layouts_remote_row;
 pub mod layouts_settled;
 pub mod overlays_resize;
@@ -2240,12 +2243,44 @@ pub fn pages() -> Vec<Page> {
                             layouts_bars::draw,
                         ),
                         spec(
+                            "main-window-bars-on-four-edges",
+                            "Main window — a bar on each edge, and who takes the corners",
+                            Some(
+                                "Each edge of the main window can hold a bar: a sidebar on the left or the right, the top bar, the bottom bar. An edge with no bar takes no room. The title bar stays on top of all of them, and the status bar stays at the bottom of the work area, so a bottom bar comes below the status bar. Where two bars meet, one of them takes the corner, chosen per corner in settings, and the other stops at its side; any mix of the four corners is valid. A bar that is collapsed leaves its corner to the bar it meets, which runs on to the window's edge, and gets it back when it opens. The default window is the left sidebar alone, with the logo, the workspaces, the notifications and the toolbar.",
+                            ),
+                            layouts_bars_window::draw,
+                        ),
+                        spec(
+                            "top-and-bottom-bars-one-row",
+                            "Top bar and bottom bar — one row of widgets",
+                            Some(
+                                "The top and bottom bars hold one row: the logo, the notifications and toolbars, laid left to right in the user's order. The workspace widget cannot go there. Their height is one step, band-height 32 inside the UI zoom: a small icon button with 4 above and below, so the height follows the UI scale (about 27, 32 and 38) and needs no setting of its own. The bar draws its 1px separator on the side that meets the work area (the top bar under it, the bottom bar over it), and splits its widgets with a 1px line that stops 8 short of both ends.",
+                            ),
+                            layouts_bars_window::draw_band,
+                        ),
+                        spec(
                             "bar-widgets-logo-notifications-toolbar",
                             "Widgets — logo, notifications, toolbar, down a sidebar and across a top or bottom bar",
                             Some(
                                 "A bar holds widgets, laid along it. The logo is the mark and the wordmark in a row in both bars. The notifications widget is the summary: in a sidebar the two-line block, in a top or bottom bar line 1 alone, as wide as its content. A toolbar lays its items the bar's way; an action runs on a press, a dropdown opens a menu and carries a chevronDown after its label. Collapse is the one icon-only item. The bars and widgets take the pointer only and no keyboard focus.",
                             ),
                             layouts_bars_widgets::draw,
+                        ),
+                        spec(
+                            "notifications-popup-from-a-top-or-bottom-bar",
+                            "Notifications popup — from a top or bottom bar, and from the keys",
+                            Some(
+                                "The notifications popup opens from the summary that holds it, toward the work area, with the space-xs gap the left sidebar's popup keeps from its summary. From the top bar it opens below the summary, its top space-xs under the summary's bottom, left-aligned with the summary. From the bottom bar it opens above the summary, its bottom space-xs over the summary's top, left-aligned with the summary, so it lies over the status bar and the work area. This is the top and bottom bars' dropdown direction (kit placeDropdown) with the summary's gap in place of the menu's 0, because the popup is a dialog, not a menu. A sidebar keeps its spot: beside the summary, bottoms aligned. Then the popup is kept inside the window, each axis on its own (kit keepInRoom): a summary near the window's right end gives a popup moved left until it fits. From the keys (toggle_notifications) or the palette, the popup opens where a press on the summary opens it. While no bar shows a summary (the widget not placed, its bar off or collapsed), toggle_notifications still opens the popup, and no bar or widget is brought out for it: the popup stands space-xs inside the work area's left end, its bottom space-xs above the status bar's top, then is kept inside the window (keepInRoom).",
+                            ),
+                            layouts_bars_notify::draw,
+                        ),
+                        spec(
+                            "bar-toggle-commands",
+                            "Bar toggle commands — Toggle top bar, Toggle bottom bar",
+                            Some(
+                                "Each bar has its own command: Toggle top bar (toggle_top_bar) and Toggle bottom bar (toggle_bottom_bar). Neither has a default key. Each is a row in Settings › Keybindings › General, with one None slot that records a key, and a command in the palette, with no keycap. The label says show or hide only, in the form of Toggle sidebar. The command collapses an open bar, as its Collapse button does: the bar's reopen tab stays, and the same command or the tab opens it again. It does not change the bar's on setting, and on a bar whose on is false it does nothing.",
+                            ),
+                            layouts_bars_commands::draw,
                         ),
                         spec(
                             "bar-and-widget-overflow",

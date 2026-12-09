@@ -59,6 +59,16 @@ pub struct MainViewState {
     pub(crate) top_bar_visible: bool,
     #[cfg(feature = "gui")]
     pub(crate) bottom_bar_visible: bool,
+    /// 지금 설정에서 사이드바 목록에 머리 행(접기 버튼)이 있는지. 없으면 사이드바 다시 여는 탭은 기본 자리에 선다.
+    /// 프레임 앞 배치 확정(`settle_bay_layout`)이 정한다.
+    #[cfg(feature = "gui")]
+    pub(crate) sidebar_has_header: bool,
+    /// 직전 패스에 상단바(0)·하단바(1)의 다시 여는 탭을 보이게 그린 사각형.
+    #[cfg(feature = "gui")]
+    pub(crate) bar_reopen_shown: [Option<egui::Rect>; 2],
+    /// 직전 패스에 상단바(0)·하단바(1) 탭의 보이는 툴팁 사각형.
+    #[cfg(feature = "gui")]
+    pub(crate) bar_reopen_tips: [Option<egui::Rect>; 2],
     /// 다시 여는 탭의 세로 자리. 사이드바를 마지막으로 그린 프레임의 접기 버튼 위 끝을 작업 영역 위 끝에서 잰
     /// 논리 px다. 사이드바를 그린 적이 없으면 `None`이다.
     #[cfg(feature = "gui")]

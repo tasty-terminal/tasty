@@ -244,6 +244,12 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             bottom_bar_visible: true,
             #[cfg(feature = "gui")]
+            sidebar_has_header: true,
+            #[cfg(feature = "gui")]
+            bar_reopen_shown: [None; 2],
+            #[cfg(feature = "gui")]
+            bar_reopen_tips: [None; 2],
+            #[cfg(feature = "gui")]
             sidebar_reopen_along: None,
             #[cfg(feature = "gui")]
             sidebar_reopen_shown: None,

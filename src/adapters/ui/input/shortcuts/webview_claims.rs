@@ -243,12 +243,23 @@ mod tests {
         );
     }
 
-    /// 사이드바와 복사 모드는 페이지 액션이 아니라 창의 동작이다.
+    /// 사이드바·상하 바와 복사 모드는 페이지 액션이 아니라 창의 동작이다. 상·하 바 명령은 기본 키가 없어 키를 지정해 본다.
     #[test]
     fn window_chrome_combos_are_claimed() {
-        let kb = kb();
+        let mut kb = kb();
+        assert!(kb.set_field("toggle_top_bar", "ctrl+alt+f7"));
+        assert!(kb.set_field("toggle_bottom_bar", "ctrl+alt+f8"));
         let policy = webview_shortcut_policy(&kb, Default::default(), false);
-        for field in ["toggle_sidebar", "enter_copy_mode"] {
+        for field in [
+            "toggle_sidebar",
+            "toggle_top_bar",
+            "toggle_bottom_bar",
+            "enter_copy_mode",
+        ] {
+            assert!(
+                field == "enter_copy_mode" || !kb.get_bindings(field).unwrap_or(&[]).is_empty(),
+                "{field}"
+            );
             for binding in kb.get_bindings(field).unwrap_or(&[]) {
                 assert!(
                     policy.combos().iter().any(|c| c == binding),

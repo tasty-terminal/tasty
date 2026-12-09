@@ -72,7 +72,7 @@ fn enforce_foreground_z_order(
     ctx: &egui::Context,
     banner_layer: Option<egui::LayerId>,
     tab_bar_layers: &[egui::LayerId],
-    reopen_drawn: bool,
+    reopen_layers: &[egui::LayerId],
 ) {
     let Some(banner_layer) = banner_layer else {
         return;
@@ -82,18 +82,19 @@ fn enforce_foreground_z_order(
     for &layer in tab_bar_layers {
         ctx.set_sublayer(banner_layer, layer);
     }
-    if reopen_drawn {
+    if !reopen_layers.is_empty() {
         // 하위 층끼리는 전체 순서를 따르고, 패스 끝에 함께 올라가는 층끼리는 지금 순서를 지킨다. 그래서 상태 바·탭 바를
-        // 한 줄로 이어 세우고 탭을 그 끝에 둔 뒤 올린다. 이 패스에 새로 나타난 탭 바가 함께 올라가도 탭이 위다.
-        // 묶음 안의 상태 바와 탭 바는 서로 겹치지 않으므로 그 둘의 순서는 보이는 결과를 바꾸지 않는다.
-        let reopen = ui::sidebar::reopen::reopen_layer_id();
-        ctx.move_to_top(reopen);
-        ctx.set_sublayer(banner_layer, reopen);
+        // 한 줄로 이어 세우고 그린 다시 여는 탭 모두를 그 끝에 둔 뒤 올린다. 이 패스에 새로 나타난 탭 바가 함께 올라가도
+        // 탭이 위다. 묶음 안의 상태 바·탭 바·탭끼리는 서로 겹치지 않으므로 그 순서는 보이는 결과를 바꾸지 않는다.
+        for &reopen in reopen_layers {
+            ctx.move_to_top(reopen);
+            ctx.set_sublayer(banner_layer, reopen);
+        }
         ctx.memory_mut(|memory| {
             let areas = memory.areas_mut();
             let chain: Vec<egui::LayerId> = std::iter::once(status_bar)
                 .chain(tab_bar_layers.iter().copied())
-                .chain(std::iter::once(reopen))
+                .chain(reopen_layers.iter().copied())
                 .collect();
             for pair in chain.windows(2) {
                 areas.place_above(pair[1], pair[0]);
@@ -252,8 +253,13 @@ impl GpuState {
                     scale_factor,
                 );
                 // 배너 카드가 이번 프레임 자리를 정한 뒤 그린다. 카드와 겹치면 그리지 않는다.
-                let reopen_drawn = ui::sidebar::reopen::draw_reopen_tab(ctx, state, scale_factor);
-                enforce_foreground_z_order(ctx, state.banner_layer, &tab_bar_layers, reopen_drawn);
+                let reopen_layers = ui::sidebar::reopen::draw_reopen_tabs(ctx, state, scale_factor);
+                enforce_foreground_z_order(
+                    ctx,
+                    state.banner_layer,
+                    &tab_bar_layers,
+                    &reopen_layers,
+                );
                 // 입력 영역 갱신 순서와 별개로 최종 레이어 순서를 명시한다.
                 crate::plugin_bridge::banner_render::draw_plugin_banners(
                     ctx,
@@ -556,7 +562,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[ui::tab_bar::pane_tab_bar_layer(1)],
-                false,
+                &[],
             );
         });
 
@@ -589,7 +595,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[ui::tab_bar::pane_tab_bar_layer(1)],
-                true,
+                &[ui::sidebar::reopen::reopen_layer_id()],
             );
         }));
         assert_eq!(reopen, layer_of("sidebar_reopen_tab"));
@@ -604,7 +610,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[ui::tab_bar::pane_tab_bar_layer(1)],
-                false,
+                &[],
             );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(layer_of("pane_tabs_1")));
@@ -624,7 +630,12 @@ mod tests {
             register_area(ctx, "workspace_status_bar", rect);
             register_area(ctx, "banner_layer", rect);
             register_area(ctx, "sidebar_reopen_tab", rect);
-            enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[], true);
+            enforce_foreground_z_order(
+                ctx,
+                Some(layer_of("banner_layer")),
+                &[],
+                &[ui::sidebar::reopen::reopen_layer_id()],
+            );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(reopen));
 
@@ -643,7 +654,12 @@ mod tests {
                     .show(ctx, |ui| {
                         ui.allocate_exact_size(rect.size(), egui::Sense::hover());
                     });
-                enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[layer], true);
+                enforce_foreground_z_order(
+                    ctx,
+                    Some(layer_of("banner_layer")),
+                    &[layer],
+                    &[ui::sidebar::reopen::reopen_layer_id()],
+                );
             }));
             assert_eq!(ctx.layer_id_at(point), Some(reopen), "{name}");
         }
@@ -677,8 +693,8 @@ mod tests {
             layers = ui::draw_pane_tab_bars(ctx, state, read, &pane_rects, terminal, 1.0);
             let banner = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0));
             register_area(ctx, "banner_layer", banner);
-            let drawn = ui::sidebar::reopen::draw_reopen_tab(ctx, state, 1.0);
-            enforce_foreground_z_order(ctx, state.banner_layer, &layers, drawn);
+            let reopen = ui::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0);
+            enforce_foreground_z_order(ctx, state.banner_layer, &layers, &reopen);
         }));
         layers
     }
@@ -769,7 +785,12 @@ mod tests {
             register_area(ctx, "banner_layer", rect);
             register_area(ctx, "some_popup", rect);
             register_area(ctx, "sidebar_reopen_tab", rect);
-            enforce_foreground_z_order(ctx, Some(layer_of("banner_layer")), &[], true);
+            enforce_foreground_z_order(
+                ctx,
+                Some(layer_of("banner_layer")),
+                &[],
+                &[ui::sidebar::reopen::reopen_layer_id()],
+            );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(layer_of("some_popup")));
     }

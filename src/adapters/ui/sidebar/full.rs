@@ -422,6 +422,8 @@ pub(crate) fn webview_holes(state: &MainViewState) -> impl Iterator<Item = egui:
     state
         .sidebar_reopen_shown
         .into_iter()
+        .chain(state.bar_reopen_shown.into_iter().flatten())
+        .chain(state.bar_reopen_tips.into_iter().flatten())
         .chain(state.sidebar_reopen_tip)
         .chain(state.sidebar_tooltips.iter().copied())
 }

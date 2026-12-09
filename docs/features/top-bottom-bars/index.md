@@ -17,6 +17,9 @@
 - 바는 설정 `[bars.top] on`·`[bars.bottom] on`(기본 거짓)으로 켠다. 꺼진 바는 배치에 없고 아무것도 그리지 않는다.
 - 켜진 바의 보임은 창마다의 상태(`MainViewState::top_bar_visible`·`bottom_bar_visible`)다. 새 창은 보임으로 시작하고, 이 값은 저장하지 않는다. 주차된 엔진을 다시 붙인 창은 그 뷰 상태의 값을 그대로 쓴다(사이드바와 같다).
 - 바의 Collapse 항목을 누르면 그 바가 접힌다. 접힌 바는 자리를 차지하지 않고 작업 영역이 그 자리를 쓴다. 배치는 다음 프레임 앞에서 다시 정하고, 바뀌면 PTY 격자와 새 터미널의 기본 격자가 사이드바 접기와 같은 경로로 따라간다([Bay 레이아웃](../../dev-guide/bay-layout.md#메인-창)).
+- 접힌 바는 작업 영역 변에 다시 여는 탭을 남긴다. 상단바 탭은 작업 영역 위 변 오른쪽 끝, 하단바 탭은 아래 변 왼쪽 끝에서 `bar-reopen-corner-inset`만큼 들어가 선다(`tasty_ui_widgets::bar_reopen_rect`). 탭을 누르면 그 바가 다시 보인다. 툴팁(상단 탭은 아래, 하단 탭은 위)은 "Show top bar"·"Show bottom bar"(4언어, `sidebar.show_top_bar_button`·`sidebar.show_bottom_bar_button`)다. 꺼진 바(`on = false`)는 Bay가 없으므로 접힘 값과 무관하게 탭도 없다. 상단 탭은 맨 오른쪽 pane 탭 줄 오른쪽 끝 빈 칸 안에 놓여, 탭이 넘치든 아니든 빈 칸만 덮고 스크롤 화살표·`+`·탭은 덮지 않는다. 탭 층·누름 양보·WebView 구멍은 사이드바 탭과 같은 규칙을 바마다 적용한다(`sidebar::reopen::draw_reopen_tabs`).
+- 상단바가 왼쪽 위 모서리를 가져 사이드바가 밴드 아래에서 시작하면, 접은 사이드바의 탭은 접기 버튼과 같은 창 안 높이에 선다. 사이드바가 모서리를 가지면 탭은 작업 영역 위 끝 안쪽에 선다. 사이드바에 머리 행이 없으면 탭은 변의 위 끝 기본 자리다.
+- 명령 `toggle_top_bar`·`toggle_bottom_bar`는 Collapse 항목과 같이 그 바를 접고, 접힌 바를 다시 연다. 설정의 `on`은 바꾸지 않고, 꺼진 바에서는 아무것도 하지 않는다(키를 받지 않고 넘긴다). 기본 키는 없고 키 설정 탭의 General과 명령 팔레트("Toggle top bar"·"Toggle bottom bar")에서 쓴다. 키 진입점과 팔레트는 같은 상태 변경 함수(`MainViewState::toggle_bar`)를 부른다.
 - 사이드바 접기(`toggle_sidebar`)는 사이드바만 바꾸고 상·하 바에는 닿지 않는다. 사이드바를 접어도 상·하 바와 그 툴팁은 그대로 그린다.
 
 ### 자리와 두께
@@ -39,7 +42,7 @@
 
 - **툴팁**: 작업 영역 쪽에 뜬다. 상단바 항목은 아래, 하단바 항목은 위다. 대상은 도구 모음 항목(Collapse 포함)과 알림 요약이다. 보이게 그린 툴팁 사각형은 사이드바 툴팁과 같은 목록(`MainViewState::sidebar_tooltips`)에 더해져, WebView 위에서는 그 자리를 구멍으로 비운다.
 - **도구 메뉴**: Tools 항목은 드롭다운이다. 상단바에서는 항목 아래에 왼쪽 끝을 맞춰 열고, 하단바에서는 항목 위에 왼쪽 끝을 맞춰 열며, 위로 열 자리가 모자라면 항목 아래로 연다. 메뉴를 연 바가 접히거나 꺼지거나 그 바의 위젯 목록이 바뀌면 메뉴가 닫힌다. 자리 규칙은 [도구 메뉴](../tools-menu/index.md#트리거)에 있다.
-- **알림 요약**: 상·하 바에서 연 알림 팝업의 자리는 정해지지 않아, 바의 알림 요약을 눌러도 아직 팝업을 열지 않는다. 사이드바의 알림 요약은 전과 같다.
+- **알림 요약**: 누르면 알림 팝업을 연다. 상단바는 요약 아래, 하단바는 요약 위(상태바와 작업 영역을 덮는다)에 `space-xs` 띄워 열고 왼쪽을 요약에 맞춘다. 단축키·명령 팔레트도 요약이 바에 보이면 같은 자리에 연다([알림](../notifications/index.md)).
 - **Plugins·Settings**: 사이드바의 같은 항목과 같이 플러그인 창과 설정 창을 연다.
 - 바 위젯에는 컨텍스트 메뉴가 없다.
 
@@ -55,7 +58,7 @@
 
 ## 인터페이스
 
-- **사용자**: 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목.
+- **사용자**: 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
 - **AI Agent**: 바를 조작하는 IPC는 없다. debug 빌드의 `debug.info`가 포커스된 메인 창의 `top_bar_height`·`bottom_bar_height`(논리 px, 접혔거나 꺼졌으면 0)를 낸다([debug IPC](../../dev-guide/debug-ipc.md)).
 
 ## 비-목표
@@ -77,6 +80,8 @@
 - Given 상단바의 Collapse 항목 When 누른다 Then 상단바가 접히고 작업 영역이 그 자리를 차지하며 `top_bar_height`는 0이다.
 - Given 상단바의 Tools 항목 When 누른다 Then 도구 메뉴가 항목 아래에 왼쪽 끝을 맞춰 열리고 그 항목만 누른 바탕으로 남는다.
 - Given 상단바 항목 When 포인터를 올린다 Then 툴팁이 항목 아래에 뜬다. 하단바 항목은 위에 뜬다.
+- Given 상단바의 알림 요약 When 누른다 Then 알림 팝업이 요약 아래 `space-xs`에 왼쪽을 맞춰 열린다. 하단바는 요약 위다.
+- Given 켜진 상단바와 `toggle_top_bar`에 묶은 키 When 키를 누른다 Then 상단바가 접히고, 다시 누르면 열린다. 꺼진 상단바에서는 아무것도 바뀌지 않는다.
 
 > GUI 컴포넌트라 시각은 스크린샷으로, 배치 값은 `debug.info`와 `tasty debug settings apply`로 확인한다.
 
@@ -124,10 +129,10 @@
 ### 상태별 시각
 
 - **꺼짐**: 바가 없다.
-- **접힘**: 바가 자리를 차지하지 않는다.
+- **접힘**: 바가 자리를 차지하지 않고, 그 변에 다시 여는 탭이 선다.
 - **넘침**: 바 아래쪽에 얇은 가로 스크롤바.
 - **항목**: rest·hover·press, 드롭다운이 열린 항목은 누른 바탕.
 
 ### 시각 소스
 
-tasty-page `vendor/ui_kits/terminal/bay.jsx`(`Bar`·`Widget`·`LogoWidget`·`NotificationsWidget`·`Toolbar`·`ToolbarItem`·`placeDropdown`)와 갤러리 `vendor/gallery/layouts/bars.jsx`. 앱 갤러리 표본: Layouts › Bars and widgets `bar-widgets-logo-notifications-toolbar`, `bar-and-widget-overflow`. 토큰 대응은 [디자인 토큰 매핑](../../design/systems/design-token-mapping.md)에 있다.
+tasty-page `vendor/ui_kits/terminal/bay.jsx`(`Bar`·`Widget`·`LogoWidget`·`NotificationsWidget`·`Toolbar`·`ToolbarItem`·`placeDropdown`·`placeNotifications`·`keepInRoom`), `vendor/ui_kits/terminal/bar_commands_copy.js`와 갤러리 `vendor/gallery/layouts/bars.jsx`. 앱 갤러리 표본: Layouts › Bars and widgets `bar-widgets-logo-notifications-toolbar`, `notifications-popup-from-a-top-or-bottom-bar`, `bar-toggle-commands`, `bar-and-widget-overflow`. 토큰 대응은 [디자인 토큰 매핑](../../design/systems/design-token-mapping.md)에 있다.

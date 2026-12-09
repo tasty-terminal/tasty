@@ -4,6 +4,27 @@
 use super::MainViewState;
 
 impl MainViewState {
+    /// 상단바(`BaySide::Top`)나 하단바(`BaySide::Bottom`)를 접거나 다시 연다(`toggle_top_bar`·`toggle_bottom_bar`).
+    /// 바의 Collapse 항목·다시 여는 탭과 같은 보임 값을 뒤집는다. 설정의 `on`은 바꾸지 않고, 꺼진 바에서는 보임 값도
+    /// 그대로 두고 거짓을 돌려준다. 키 진입점과 명령 팔레트가 이 함수 하나를 부른다. 배치는 다음 프레임 앞에서 정한다.
+    pub(crate) fn toggle_bar(
+        &mut self,
+        settings: &crate::settings::Settings,
+        side: tasty_bay_layout::BaySide,
+    ) -> bool {
+        let (on, visible) = match side {
+            tasty_bay_layout::BaySide::Top => (settings.bars.top.on, &mut self.top_bar_visible),
+            tasty_bay_layout::BaySide::Bottom => {
+                (settings.bars.bottom.on, &mut self.bottom_bar_visible)
+            }
+            _ => return false,
+        };
+        if on {
+            *visible = !*visible;
+        }
+        on
+    }
+
     /// 사이드바의 숨김 상태와 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
     /// 참이다. PTY 격자와 Geometry 효과는 건드리지 않는다.
     pub(crate) fn settle_bay_layout(&mut self, settings: &crate::settings::Settings) -> bool {
@@ -17,6 +38,8 @@ impl MainViewState {
         );
         let changed = layout != self.bay_layout;
         self.bay_layout = layout;
+        self.sidebar_has_header = crate::adapters::ui::bars::sidebar_widgets(settings)
+            .contains(&tasty_sidebar::BayWidget::Header);
         changed
     }
 

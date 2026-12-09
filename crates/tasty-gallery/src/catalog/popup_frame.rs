@@ -249,6 +249,35 @@ pub fn draw_panel(
     );
 }
 
+/// [`draw_panel`]과 같은 틀이되 그림자를 호출자가 고른다. `None`이면 그림자를 그리지 않는다(호출자가 다른 클립으로
+/// 따로 그릴 때).
+#[allow(clippy::too_many_arguments)] // 이유: draw_panel의 인자에 그림자 하나를 더한다
+pub fn draw_panel_with_shadow(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    title: &str,
+    width: LogicalPx,
+    total_h: LogicalPx,
+    buttons: TitleButtons,
+    shadow: Option<tasty_type_appearance::theme::ShadowToken>,
+    paint: impl FnOnce(&mut egui::Ui),
+) {
+    draw_frame(
+        ui,
+        theme,
+        title,
+        width,
+        total_h,
+        FrameStyle {
+            inset: ContentInset::FLUSH,
+            buttons,
+            shadow,
+            panel: true,
+        },
+        paint,
+    );
+}
+
 struct FrameStyle {
     inset: ContentInset,
     buttons: TitleButtons,

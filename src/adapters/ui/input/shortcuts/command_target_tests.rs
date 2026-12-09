@@ -860,3 +860,138 @@ fn a_received_category_switch_uses_the_receiving_workspace() {
         4
     );
 }
+
+/// 키로 부른 `toggle_top_bar`·`toggle_bottom_bar`는 켜진 그 바만 접고 다시 연다(설정 `on`은 그대로). 꺼진 바에서는
+/// 보임 값을 바꾸지 않고 키를 받지 않으며, 뒤에 바를 켜도 앞선 명령의 효과가 없다.
+#[test]
+fn a_bar_toggle_key_folds_only_its_own_bar_when_it_is_on() {
+    use winit::keyboard::{Key, ModifiersState, NamedKey};
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let mut kb = crate::settings::KeybindingSettings::default();
+    // `alt`는 macOS에서 Command(winit super)라 OS마다 수식키가 다르다. ctrl·shift는 모든 OS에서 같은 키다.
+    assert!(kb.set_field("toggle_top_bar", "ctrl+shift+f7"));
+    assert!(kb.set_field("toggle_bottom_bar", "ctrl+shift+f8"));
+    let press = |state: &mut crate::state::MainViewState,
+                 read: &crate::runtime::engine_read::EngineRead<'_>,
+                 key: NamedKey| {
+        MainView::match_sidebar_bindings(
+            state,
+            read,
+            super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &Key::Named(key),
+                ModifiersState::CONTROL | ModifiersState::SHIFT,
+            )
+            .at(crate::adapters::ui::input::key_level::KeyLevel::Window),
+        )
+    };
+    engine.runtime.settings.bars.top.on = true;
+    assert!(press(&mut state, &engine.read(), NamedKey::F7));
+    assert!(!state.top_bar_visible);
+    assert!(state.bottom_bar_visible);
+    assert!(state.sidebar_visible);
+    assert!(engine.read().settings.bars.top.on);
+    assert!(press(&mut state, &engine.read(), NamedKey::F7));
+    assert!(state.top_bar_visible);
+
+    // 꺼진 하단바: 아무것도 하지 않고 키를 넘긴다.
+    assert!(!press(&mut state, &engine.read(), NamedKey::F8));
+    assert!(state.bottom_bar_visible);
+    engine.runtime.settings.bars.bottom.on = true;
+    assert!(state.bottom_bar_visible, "turning the bar on shows it");
+    assert!(press(&mut state, &engine.read(), NamedKey::F8));
+    assert!(!state.bottom_bar_visible);
+    assert!(state.top_bar_visible);
+}
+
+/// WebView가 받은 바 토글 키: 창이 입력 시점에 고른 명령(`ReceivedCommands`)의 host 레벨을 그대로 바 토글에
+/// 넘기면 켠 바만 접히고 꺼진 바는 그대로다. 받은 키 진입점(`handle_received_shortcut`)에서 그 처리까지 이어지는
+/// 호출 사슬도 소스로 대조한다(MainView는 단위 시험에서 만들 수 없다).
+#[test]
+fn a_received_webview_bar_key_folds_only_the_bar_that_is_on() {
+    use crate::host_api::webview::keys::ReceivedBinding;
+    use winit::keyboard::{Key, ModifiersState, NamedKey};
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let mut kb = crate::settings::KeybindingSettings::default();
+    assert!(kb.set_field("toggle_top_bar", "ctrl+shift+f7"));
+    assert!(kb.set_field("toggle_bottom_bar", "ctrl+shift+f8"));
+    let policy = super::webview_claims::webview_shortcut_policy(&kb, Default::default(), false);
+    let receive = |state: &mut crate::state::MainViewState,
+                   read: &crate::runtime::engine_read::EngineRead<'_>,
+                   key: NamedKey| {
+        let received = policy
+            .capture(
+                &Key::Named(key),
+                ModifiersState::CONTROL | ModifiersState::SHIFT,
+                None,
+                false,
+            )
+            .expect("the window claims the key");
+        received.ordered().any(|binding| match binding {
+            ReceivedBinding::Host(level) => {
+                MainView::match_sidebar_bindings(state, read, received.actions.at(level))
+            }
+            ReceivedBinding::Plugin(..) => false,
+        })
+    };
+    engine.runtime.settings.bars.top.on = true;
+    assert!(receive(&mut state, &engine.read(), NamedKey::F7));
+    assert!(!state.top_bar_visible);
+    assert!(state.bottom_bar_visible);
+    assert!(!receive(&mut state, &engine.read(), NamedKey::F8));
+    assert!(
+        state.bottom_bar_visible,
+        "the bar that is off keeps its state"
+    );
+    assert!(!engine.read().settings.bars.bottom.on);
+
+    use tasty_doc_guards::match_arms::Source;
+    let flat = |code: &str| code.split_whitespace().collect::<String>();
+    let body = |src: &str, name: &str| {
+        let source = Source::new(src);
+        let found = source
+            .fn_bodies(name)
+            .first()
+            .map(|b| source.code[b.clone()].to_string())
+            .unwrap_or_else(|| panic!("{name}"));
+        flat(&found)
+    };
+    const KEYBINDING: &str = include_str!("keybinding.rs");
+    assert!(
+        body(DISPATCH_SRC, "handle_received_shortcut").contains(
+            "self.run_target_shortcuts(engine,ev.commands.actions.at(level),target,false)"
+        )
+    );
+    assert!(
+        body(DISPATCH_SRC, "run_target_shortcuts")
+            .contains("self.run_keybinding_shortcuts(engine,commands,target)")
+    );
+    assert!(
+        body(DISPATCH_SRC, "run_keybinding_shortcuts")
+            .contains("Self::handle_keybinding_shortcuts(")
+    );
+    assert!(
+        body(KEYBINDING, "handle_keybinding_shortcuts")
+            .contains("Self::match_sidebar_bindings(state,engine,commands)")
+    );
+}
+
+/// 팔레트 실행 팔도 키 진입점과 같은 상태 변경 함수를 부른다.
+#[test]
+fn the_palette_bar_toggles_call_the_shared_state_change() {
+    for (id, side) in [("toggle_top_bar", "Top"), ("toggle_bottom_bar", "Bottom")] {
+        let arm: String = dispatch_arm(DISPATCH_SRC, id)
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        assert_eq!(
+            arm,
+            format!("{{state.toggle_bar(engine.settings,tasty_bay_layout::BaySide::{side});}}"),
+            "{id}"
+        );
+    }
+}

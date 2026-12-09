@@ -381,12 +381,17 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | toggle_workflow_list | alt+y | alt+y | alt+y | alt+y |
 | toggle_child_graph | alt+g | alt+g | alt+g | alt+g |
 | toggle_sidebar | ctrl+shift+b | alt+shift+b | (ctrl 계열) | (ctrl 계열) |
+| toggle_top_bar | | | | |
+| toggle_bottom_bar | | | | |
 | fullscreen_stage_exit | escape | escape | escape | escape |
 | code_area_apply | ctrl+enter, alt+enter | alt+enter | ctrl+enter | ctrl+enter |
 | code_area_cancel | escape | escape | escape | escape |
 | quit | | alt+q | | ctrl+q |
 | quit_minimize | | alt+m | | |
 | convert_surface | alt+' | alt+' | alt+' | alt+' |
+
+> `toggle_top_bar`·`toggle_bottom_bar`는 어느 프리셋에도 기본 키가 없다. 키 설정 탭과 명령 팔레트에서 쓴다. 켜진 바를
+> 접거나 다시 열고, 꺼진 바(`on = false`)에서는 아무것도 하지 않는다([상단바·하단바](../top-bottom-bars/index.md)).
 
 > `fullscreen_stage_exit`(전체화면 무대 종료)은 4 프리셋 공통 `escape` 다 — 무대는
 > 플랫폼 관습이 갈리는 영역이 아니고 "덮은 것을 ESC 로 걷는다" 는 관습이 세 OS 에 공통이다.

@@ -249,8 +249,8 @@ fn folding_the_bar_and_opening_notifications_in_one_batch_uses_the_next_layout()
         .expect("the bottom bar drew the summary");
     assert_eq!(side, BaySide::Bottom);
 
-    // 한 입력 처리: 하단바 접기(Collapse 항목과 같은 보임 값), 알림 열기.
-    state.bottom_bar_visible = false;
+    // 한 입력 처리: 하단바 접기, 알림 열기.
+    assert!(state.toggle_bar(engine.read().settings, BaySide::Bottom));
     press_shortcut(&mut state, &mut engine);
     pass(&ctx, &mut state, &engine.read());
 

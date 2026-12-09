@@ -572,6 +572,22 @@ mod props_tests {
         }
     }
 
+    /// 상·하 바 명령이 팔레트에 있고 이름은 키 설정 라벨에서 끝 콜론을 뺀 것이다.
+    #[test]
+    fn the_bar_toggle_commands_are_in_the_palette() {
+        let all = crate::state::command_palette::all_commands(&[]);
+        for (id, name) in [
+            ("toggle_top_bar", "Toggle top bar"),
+            ("toggle_bottom_bar", "Toggle bottom bar"),
+        ] {
+            let cmd = all
+                .iter()
+                .find(|c| matches!(c, PaletteCommand::Host { id: found, .. } if *found == id))
+                .unwrap_or_else(|| panic!("{id} is in the palette"));
+            assert_eq!(label_for(cmd), name);
+        }
+    }
+
     #[test]
     fn items_from_state_empty_query_returns_all_in_order() {
         let cmds = vec![host("a", "k.a"), host("b", "k.b")];

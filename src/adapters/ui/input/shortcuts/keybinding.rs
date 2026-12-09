@@ -327,13 +327,24 @@ impl MainView {
         false
     }
 
-    fn match_sidebar_bindings(
+    pub(super) fn match_sidebar_bindings(
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         commands: NodeCommands<'_>,
     ) -> bool {
         if commands.has("toggle_sidebar") {
             state.sidebar_visible = !state.sidebar_visible;
+            return true;
+        }
+        // 꺼진 바의 명령은 아무것도 하지 않고 키를 다음 처리자로 넘긴다.
+        if commands.has("toggle_top_bar")
+            && state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Top)
+        {
+            return true;
+        }
+        if commands.has("toggle_bottom_bar")
+            && state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Bottom)
+        {
             return true;
         }
         if engine.settings.general.workspace_categories_enabled

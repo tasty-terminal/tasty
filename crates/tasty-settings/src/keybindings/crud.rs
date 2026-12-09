@@ -75,6 +75,14 @@ impl KeybindingSettings {
             "settings.keybindings.toggle_sidebar_label",
         ),
         (
+            "toggle_top_bar",
+            "settings.keybindings.toggle_top_bar_label",
+        ),
+        (
+            "toggle_bottom_bar",
+            "settings.keybindings.toggle_bottom_bar_label",
+        ),
+        (
             "toggle_categories_collapsed",
             "settings.keybindings.toggle_categories_collapsed_label",
         ),
@@ -376,6 +384,8 @@ impl KeybindingSettings {
             "focus_surface_prev" => self.focus_surface_prev.as_slice(),
             "fullscreen_stage_exit" => self.fullscreen_stage_exit.as_slice(),
             "toggle_sidebar" => self.toggle_sidebar.as_slice(),
+            "toggle_top_bar" => self.toggle_top_bar.as_slice(),
+            "toggle_bottom_bar" => self.toggle_bottom_bar.as_slice(),
             "toggle_categories_collapsed" => self.toggle_categories_collapsed.as_slice(),
             "restore_closed" => self.restore_closed.as_slice(),
             "screenshot_to_clipboard" => self.screenshot_to_clipboard.as_slice(),
@@ -478,6 +488,8 @@ impl KeybindingSettings {
             "focus_surface_prev" => &mut self.focus_surface_prev,
             "fullscreen_stage_exit" => &mut self.fullscreen_stage_exit,
             "toggle_sidebar" => &mut self.toggle_sidebar,
+            "toggle_top_bar" => &mut self.toggle_top_bar,
+            "toggle_bottom_bar" => &mut self.toggle_bottom_bar,
             "toggle_categories_collapsed" => &mut self.toggle_categories_collapsed,
             "restore_closed" => &mut self.restore_closed,
             "screenshot_to_clipboard" => &mut self.screenshot_to_clipboard,

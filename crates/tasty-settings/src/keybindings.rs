@@ -108,6 +108,11 @@ pub struct KeybindingSettings {
     pub explorer_clear_selection: Vec<String>,
     /// Toggle sidebar visibility (completely hidden/shown).
     pub toggle_sidebar: Vec<String>,
+    /// 켜진 상단바를 접거나 다시 연다(바의 Collapse 항목·다시 여는 탭과 같다). 설정의 `on`은 바꾸지 않고, 꺼진
+    /// 바에서는 아무것도 하지 않는다. 기본 키는 없다.
+    pub toggle_top_bar: Vec<String>,
+    /// 켜진 하단바를 접거나 다시 연다. `toggle_top_bar`와 같은 규칙이다.
+    pub toggle_bottom_bar: Vec<String>,
     /// Collapse/expand all workspace categories at once (any expanded → collapse all,
     /// all collapsed → expand all). No-op when workspace categories are disabled.
     pub toggle_categories_collapsed: Vec<String>,

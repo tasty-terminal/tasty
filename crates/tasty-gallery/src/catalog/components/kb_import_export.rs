@@ -10,6 +10,9 @@ mod open_values;
 mod paint;
 mod remaining_values;
 
+/// Keybindings L2 행과 구분선. General 화면을 자른 바 명령 표본(`settings_control_metrics`)도 쓴다.
+pub(super) use entry::{l2_row, l2_separator};
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 

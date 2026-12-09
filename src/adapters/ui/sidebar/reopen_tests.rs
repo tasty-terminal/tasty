@@ -556,3 +556,249 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
         "{actions:?}"
     );
 }
+
+/// 상·하 바 설정으로 배치를 정하고 모든 다시 여는 탭을 그리는 한 패스. 그린 층을 돌려준다.
+fn bars_frame(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    settings: &crate::settings::Settings,
+    events: Vec<egui::Event>,
+) -> Vec<egui::LayerId> {
+    state.settle_bay_layout(settings);
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+        events,
+        ..Default::default()
+    };
+    let mut layers = Vec::new();
+    drop(ctx.run(raw, |ctx| layers = draw_reopen_tabs(ctx, state, 1.0)));
+    layers
+}
+
+fn bands_on() -> crate::settings::Settings {
+    let mut settings = crate::settings::Settings::default();
+    settings.bars.top.on = true;
+    settings.bars.bottom.on = true;
+    settings
+}
+
+/// 켜졌다가 접힌 바에만 탭이 선다: 상단 탭은 작업 영역 위 변 오른쪽 끝, 하단 탭은 아래 변 왼쪽 끝(위젯 기본 자리)이다.
+/// 꺼진 바는 접힘 값과 무관하게 탭이 없다. 누르면 그 바만 다시 보인다.
+#[test]
+fn a_folded_top_or_bottom_bar_reopens_from_its_own_tab() {
+    let ctx = egui::Context::default();
+    let (mut state, _session) = test_state();
+    let mut settings = bands_on();
+    state.top_bar_visible = false;
+    state.bottom_bar_visible = false;
+    for _ in 0..2 {
+        bars_frame(&ctx, &mut state, &settings, Vec::new());
+    }
+    let th = crate::theme::theme();
+    let area = crate::adapters::ui::bay::reopen_area(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN),
+        &state.bay_layout,
+        crate::adapters::ui::titlebar::top_inset(1.0),
+        1.0,
+    );
+    let top = state.bar_reopen_shown[0].expect("top tab");
+    let bottom = state.bar_reopen_shown[1].expect("bottom tab");
+    assert_eq!(top, bar_reopen_rect(&th, area, BarReopenEdge::Top, None));
+    assert_eq!(
+        bottom,
+        bar_reopen_rect(&th, area, BarReopenEdge::Bottom, None)
+    );
+    assert!(top.center().x > area.center().x);
+    assert!(bottom.center().x < area.center().x);
+    assert!(crate::adapters::ui::sidebar::full::webview_holes(&state).any(|hole| hole == top));
+
+    let click = |ctx: &egui::Context, state: &mut MainViewState, at: egui::Pos2| {
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        bars_frame(ctx, state, &settings, vec![egui::Event::PointerMoved(at)]);
+        bars_frame(ctx, state, &settings, vec![press(true)]);
+        bars_frame(ctx, state, &settings, vec![press(false)]);
+        // 배치는 다음 패스 앞에서 정한다. 그 패스부터 연 바의 탭이 빠진다.
+        bars_frame(ctx, state, &settings, Vec::new());
+    };
+    // 하단 탭을 먼저 누르면 하단바만 열린다.
+    click(&ctx, &mut state, bottom.center());
+    assert!(!state.top_bar_visible);
+    assert!(state.bottom_bar_visible);
+    assert!(state.bar_reopen_shown[1].is_none());
+    let top = state.bar_reopen_shown[0].expect("top tab stays");
+    click(&ctx, &mut state, top.center());
+    assert!(state.top_bar_visible);
+    assert!(state.bottom_bar_visible);
+
+    settings.bars.bottom.on = false;
+    let layers = bars_frame(&ctx, &mut state, &settings, Vec::new());
+    assert!(layers.is_empty(), "{layers:?}");
+    assert_eq!(state.bar_reopen_shown, [None, None]);
+}
+
+/// (ㄱ) 상단바가 왼쪽 위 모서리를 가지면 사이드바와 그 접기 버튼이 밴드 아래에서 시작하고, 접은 사이드바의 탭은 버튼과
+/// 같은 창 안 높이에 선다. (ㄴ) 사이드바가 모서리를 가지면 버튼이 작업 영역 위 끝보다 위일 수 있어 탭은 작업 영역 위
+/// 끝 안쪽(`bar-reopen-edge-inset`)에 선다. 사이드바에 머리 행이 없으면 기록과 무관하게 기본 자리다.
+#[test]
+fn the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar() {
+    let ctx = egui::Context::default();
+    let (mut state, _session) = test_state();
+    let th = crate::theme::theme();
+    let titlebar = th.titlebar_height.value();
+    let band = crate::adapters::ui::bay::band_thickness(&bands_on()).value();
+    let mut settings = bands_on();
+    settings.bars.corners.top_left = "top".to_string();
+    // 접기 버튼 위 끝이 타이틀바 아래 끝에서 band + 10 아래였다.
+    state.sidebar_reopen_along = Some(band + 10.0);
+    state.sidebar_visible = false;
+    for _ in 0..2 {
+        bars_frame(&ctx, &mut state, &settings, Vec::new());
+    }
+    let tab = state.sidebar_reopen_shown.expect("sidebar tab");
+    assert_eq!(tab.top(), titlebar + band + 10.0);
+
+    settings.bars.corners.top_left = "left".to_string();
+    state.sidebar_reopen_along = Some(4.0);
+    for _ in 0..2 {
+        bars_frame(&ctx, &mut state, &settings, Vec::new());
+    }
+    let tab = state.sidebar_reopen_shown.expect("sidebar tab");
+    assert_eq!(
+        tab.top(),
+        titlebar + band + th.bar_reopen_edge_inset().value()
+    );
+
+    settings.bars.top.widgets = vec![crate::settings::BandWidgetSettings {
+        kind: "logo".to_string(),
+        length: None,
+    }];
+    state.sidebar_reopen_along = Some(band + 200.0);
+    for _ in 0..2 {
+        bars_frame(&ctx, &mut state, &settings, Vec::new());
+    }
+    let area = crate::adapters::ui::bay::reopen_area(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN),
+        &state.bay_layout,
+        crate::adapters::ui::titlebar::top_inset(1.0),
+        1.0,
+    );
+    assert_eq!(
+        state.sidebar_reopen_shown,
+        Some(bar_reopen_rect(&th, area, BarReopenEdge::Left, None))
+    );
+}
+
+/// Given 상단바를 접고 맨 오른쪽 pane 탭 줄이 넘쳐 끝까지 스크롤된 창(실제 탭 줄 그리기, `+`가 오른쪽 화살표 옆),
+/// Then 상단바 다시 여는 탭은 탭 줄 오른쪽 끝 빈 칸(`tab-strip-action-slot`) 안에만 겹치고 화살표·`+`·탭은 덮지
+/// 않는다. 넘치지 않을 때도 같다. When 겹친 자리를 누르고 떼면, Then 상단바가 보이고 탭 줄은 동작을 내지 않는다.
+#[test]
+fn the_top_bar_tab_covers_only_the_empty_end_slot_of_the_strip() {
+    use crate::adapters::ui::tab_bar::{
+        PaneTabBarView, PaneTabBarsProps, TabBarAction, draw_pane_tab_bars_view,
+    };
+    use crate::model::{PhysicalPx, PhysicalRect};
+    let th = crate::theme::theme();
+    let kb = crate::settings::KeybindingSettings::default();
+    let top = th.titlebar_height.value();
+    let strip_h = th.tab_bar_height.value();
+    let mut settings = crate::settings::Settings::default();
+    settings.bars.top.on = true;
+    for count in [30, 2] {
+        let (mut state, _session) = test_state();
+        let ctx = egui::Context::default();
+        state.top_bar_visible = false;
+        let names: Vec<String> = (0..count).map(|i| format!("tab-{i}")).collect();
+        let n = names.len();
+        let panes = [PaneTabBarView {
+            draft_pane: None,
+            draft_tabs: Vec::new(),
+            loading: Vec::new(),
+            pane_id: 1,
+            rect: PhysicalRect {
+                x: PhysicalPx(0.0),
+                y: PhysicalPx(top),
+                width: PhysicalPx(SCREEN.x),
+                height: PhysicalPx(SCREEN.y - top),
+            },
+            tab_names: names,
+            tab_icons: vec![crate::adapters::ui::icons::TERM; n],
+            tab_attention_kind: vec![None; n],
+            tab_is_busy: vec![false; n],
+            active_tab: n - 1,
+            is_focused: true,
+            // 끝까지 스크롤해 `+`가 오른쪽 화살표 바로 왼쪽에 선다.
+            scroll_offset: f32::MAX,
+            move_mark: None,
+            tab_html_script_marker: vec![None; n],
+        }];
+        let frame = |state: &mut MainViewState, events: Vec<egui::Event>| {
+            state.settle_bay_layout(&settings);
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                events,
+                ..Default::default()
+            };
+            let mut actions = Vec::new();
+            drop(ctx.run(raw, |ctx| {
+                let props = PaneTabBarsProps {
+                    theme: &th,
+                    kb: &kb,
+                    panes: &panes,
+                    scale_factor: 1.0,
+                    tab_width: 160.0,
+                    tab_font_size: 12.0,
+                    active_tab_indicator: crate::settings::ActiveTabIndicator::default(),
+                    drag: None,
+                    switch_overlay_pane: None,
+                    native_content: &[],
+                };
+                actions = draw_pane_tab_bars_view(ctx, &props).actions;
+                for layer in draw_reopen_tabs(ctx, state, 1.0) {
+                    ctx.move_to_top(layer);
+                }
+            }));
+            actions
+        };
+        frame(&mut state, vec![]);
+        frame(&mut state, vec![]);
+        assert!(!state.bay_layout.is_shown(tasty_bay_layout::BaySide::Top));
+        let tab = state.bar_reopen_shown[0].expect("the top tab stands");
+        let strip = egui::Rect::from_min_size(egui::pos2(0.0, top), egui::vec2(SCREEN.x, strip_h));
+        // 앱 탭 줄의 오른쪽 끝 빈 칸(아이콘 버튼 폭 두 개)과 그 왼쪽의 칸(넘치면 화살표, 아니면 탭·`+`).
+        let slot = egui::Rect::from_min_max(
+            egui::pos2(SCREEN.x - 56.0, top),
+            egui::pos2(SCREEN.x, top + strip_h),
+        );
+        let left_of_slot = egui::Rect::from_min_max(egui::pos2(0.0, top), slot.left_bottom());
+        let overlap = tab.intersect(strip);
+        assert!(overlap.is_positive(), "{count}: {tab:?} {strip:?}");
+        assert!(slot.contains_rect(overlap), "{count}: {overlap:?} {slot:?}");
+        assert!(!tab.intersects(left_of_slot), "{count}: {tab:?}");
+
+        let at = overlap.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut actions = frame(&mut state, vec![egui::Event::PointerMoved(at)]);
+        actions.extend(frame(&mut state, vec![button(true)]));
+        actions.extend(frame(&mut state, vec![button(false)]));
+        assert!(state.top_bar_visible, "{count}");
+        assert!(
+            !actions.iter().any(|a| matches!(
+                a,
+                TabBarAction::FocusPane { .. }
+                    | TabBarAction::ScrollRight { .. }
+                    | TabBarAction::OpenPaneContextMenu { .. }
+            )),
+            "{count}: {actions:?}"
+        );
+    }
+}

@@ -1411,12 +1411,8 @@ fn pointer_on_reopen_tab(
     ctx: &egui::Context,
     pointer: Option<egui::Pos2>,
 ) -> bool {
-    let Some(shown) = state.sidebar_reopen_shown else {
-        return false;
-    };
     pointer.is_some_and(|pos| {
-        shown.contains(pos)
-            && ctx.layer_id_at(pos) == Some(crate::adapters::ui::sidebar::reopen::reopen_layer_id())
+        crate::adapters::ui::sidebar::reopen::pointer_on_any_tab(state, ctx, pos)
     })
 }
 
@@ -2420,6 +2416,47 @@ mod os_resize_yield_tests {
             &state,
             &ctx,
             Some(empty),
+            false,
+            false
+        ));
+    }
+
+    /// Given 접힌 하단바의 다시 여는 탭, When 창 아래 가장자리의 탭 위를 누르면, Then 누름이 탭에 간다. 탭 옆 같은
+    /// 밴드의 빈 바탕에서는 리사이즈가 시작된다.
+    #[test]
+    fn the_south_band_yields_to_the_bottom_bar_reopen_tab_but_not_beside_it() {
+        let (mut state, _session) = test_state();
+        let ctx = egui::Context::default();
+        let mut settings = crate::settings::Settings::default();
+        settings.bars.bottom.on = true;
+        state.bottom_bar_visible = false;
+        let pass = |state: &mut MainViewState, pointer: egui::Pos2| {
+            state.settle_bay_layout(&settings);
+            for _ in 0..2 {
+                drop(ctx.run(raw(pointer), |ctx| {
+                    crate::adapters::ui::sidebar::reopen::draw_reopen_tabs(ctx, state, 1.0);
+                }));
+            }
+        };
+        pass(&mut state, egui::Pos2::ZERO);
+        let tab = state.bar_reopen_shown[1].expect("the tab is shown");
+        assert_eq!(tab.bottom(), SCREEN.y, "{tab:?}");
+        let on_tab = egui::pos2(tab.center().x, SCREEN.y - 2.0);
+        pass(&mut state, on_tab);
+        assert!(os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(on_tab),
+            false,
+            false
+        ));
+
+        let beside = egui::pos2(tab.right() + 120.0, SCREEN.y - 2.0);
+        pass(&mut state, beside);
+        assert!(!os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(beside),
             false,
             false
         ));

@@ -9,6 +9,8 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{SettingsRow, settings_label_column, vspace};
 
+use super::kb_import_export::{l2_row, l2_separator};
+use super::settings::{L1Layout, l1_band};
 use super::settings_keybinding_rows::{drag_flip, drag_flip_row, row};
 use super::settings_task_pipeline::separator_line;
 use crate::catalog::modifier_label;
@@ -121,8 +123,70 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 
 /// 한 테마의 General 서브탭 — 바인딩 행, 구분선, 드래그 반전 행.
 fn frame(ui: &mut egui::Ui, th: &Theme, label: &str) {
+    general_frame(
+        ui,
+        th,
+        &format!("{label} · Keybindings › General"),
+        &FIELDS,
+        true,
+    );
+}
+
+/// Keybindings › General 서브탭의 `fields` 행(본체 라벨과 기본 바인딩, 바인딩이 없으면 None 슬롯 하나). `flip`이면
+/// 본체처럼 엔트리 끝 구분선 뒤에 드래그 반전 행을 둔다.
+pub(crate) fn general_frame(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    caption: &str,
+    fields: &[&'static str],
+    flip: bool,
+) {
+    let rows = general_row_data(fields);
+    kit::frame_card_flat(ui, th, WIDTH, kit::panel_fill(th), |ui| {
+        kit::region_sym(ui, th.spacing_lg, th.spacing_md, |ui| {
+            ui.spacing_mut().item_spacing.y = th.kb_row_gap().value();
+            ui.label(
+                egui::RichText::new(caption)
+                    .size(th.font_size_caption.value())
+                    .color(th.text_muted().to_egui()),
+            );
+            general_rows(ui, th, &rows, flip);
+        });
+    });
+}
+
+/// General 서브탭의 행 묶음: 라벨 열은 이 묶음의 모든 행(`flip`이면 드래그 반전 행 포함)으로 잰다. 잰 라벨 열 폭을
+/// 돌려준다. 행 사이는 호출자가 정한 세로 간격이다.
+pub(crate) fn general_rows(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    rows: &[(String, Vec<String>)],
+    flip: bool,
+) -> LogicalPx {
+    let flip_row = drag_flip_row();
+    let measured: Vec<SettingsRow<'_>> = rows
+        .iter()
+        .map(|(label, _)| SettingsRow::new(label))
+        .chain(flip.then_some(flip_row))
+        .collect();
+    let col = settings_label_column(ui, th, &measured);
+    for (i, (label, bindings)) in rows.iter().enumerate() {
+        let bindings: Vec<&str> = bindings.iter().map(String::as_str).collect();
+        ui.push_id(i, |ui| row(ui, th, col, label, None, &bindings));
+    }
+    if flip {
+        vspace(ui, th.spacing_sm);
+        separator_line(ui, th);
+        vspace(ui, th.spacing_xs);
+        drag_flip(ui, th, col, flip_row);
+    }
+    col
+}
+
+/// 본체 라벨과 기본 바인딩(없으면 빈 목록, 그리면 None 슬롯 하나)으로 만든 General 행.
+pub(crate) fn general_row_data(fields: &[&'static str]) -> Vec<(String, Vec<String>)> {
     let defaults = KeybindingSettings::default();
-    let rows: Vec<(&str, Vec<String>)> = FIELDS
+    fields
         .iter()
         .map(|field| {
             let label_key = KeybindingSettings::binding_fields()
@@ -134,32 +198,179 @@ fn frame(ui: &mut egui::Ui, th: &Theme, label: &str) {
                 .iter()
                 .map(|combo| modifier_label(combo))
                 .collect();
-            (t(label_key), bindings)
+            (t(label_key).to_string(), bindings)
         })
-        .collect();
-    kit::frame_card_flat(ui, th, WIDTH, kit::panel_fill(th), |ui| {
-        kit::region_sym(ui, th.spacing_lg, th.spacing_md, |ui| {
-            ui.spacing_mut().item_spacing.y = th.kb_row_gap().value();
-            ui.label(
-                egui::RichText::new(format!("{label} · Keybindings › General"))
-                    .size(th.font_size_caption.value())
-                    .color(th.text_muted().to_egui()),
-            );
-            let flip = drag_flip_row();
-            let measured: Vec<SettingsRow<'_>> = rows
-                .iter()
-                .map(|(label, _)| SettingsRow::new(label))
-                .chain([flip])
-                .collect();
-            let col = settings_label_column(ui, th, &measured);
-            for (i, (label, bindings)) in rows.iter().enumerate() {
-                let bindings: Vec<&str> = bindings.iter().map(String::as_str).collect();
-                ui.push_id(i, |ui| row(ui, th, col, label, None, &bindings));
+        .collect()
+}
+
+/// 정본 `KeybindingsCrop`의 높이(primitive `size-320`).
+const CROP_H: LogicalPx = LogicalPx(320.0);
+
+/// 정본 `KeybindingsCrop`의 General 행: 정본 키트가 Keybindings › General에 둔 세 행과 두 바 명령.
+pub(crate) const CROP_FIELDS: [&str; 5] = [
+    "new_workspace",
+    "toggle_settings",
+    "toggle_command_palette",
+    "toggle_top_bar",
+    "toggle_bottom_bar",
+];
+
+/// Keybindings L2 항목(Windows·Linux). 정본처럼 Import / Export 위에만 구분선이 선다.
+const KB_L2: [&str; 12] = [
+    "settings.keybindings.subtab.general",
+    "settings.keybindings.subtab.workspace",
+    "settings.keybindings.subtab.pane",
+    "settings.keybindings.subtab.tab",
+    "settings.keybindings.subtab.surface",
+    "settings.keybindings.subtab.clipboard",
+    "settings.keybindings.subtab.zoom",
+    "settings.keybindings.subtab.explorer",
+    "settings.keybindings.subtab.scripts",
+    "settings.keybindings.subtab.preset",
+    "settings.keybindings.subtab.plugins",
+    "settings.keybindings.subtab.import_export",
+];
+
+/// 자른 General 화면에서 그린 사각형. 시험만 읽는다.
+#[cfg_attr(not(test), allow(dead_code))] // 이유: 그린 사각형은 시험만 읽고 표본 그리기는 버린다
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GeneralCrop {
+    /// 자른 칸.
+    pub(crate) crop: egui::Rect,
+    /// L2 사이드바.
+    pub(crate) l2: egui::Rect,
+    /// 콘텐츠 열(안쪽 여백 안).
+    pub(crate) content: egui::Rect,
+    /// 콘텐츠 행 전부로 잰 라벨 열 폭.
+    pub(crate) col: LogicalPx,
+}
+
+/// 정본 `KeybindingsCrop`: 설정 창(Windows 틀, 그림자 없음)을 Keybindings › General로 열어 위에서 `size-320` 높이로
+/// 자른 칸. 칸 폭(`crop_w`)이 창 폭보다 좁으면 오른쪽이 잘린다. L1 띠·L2 목록·콘텐츠는 제품 창의 토큰
+/// (`settings-l1-height`, `settings-sidebar-width`, 콘텐츠 여백 `space-lg`, 최대 폭 `settings-content-max-width`)이고
+/// 행 라벨 열은 이 화면의 모든 행으로 잰다.
+pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f32) -> GeneralCrop {
+    let bw = th.border_width.value();
+    let window_w = th.settings_window_width.value();
+    let (crop, _) = ui.allocate_exact_size(
+        egui::vec2(crop_w.min(window_w), CROP_H.value()),
+        egui::Sense::hover(),
+    );
+    let window = egui::Rect::from_min_size(
+        crop.min,
+        egui::vec2(window_w, th.settings_window_height.value()),
+    );
+    let radius = th.corner_radius.value();
+    let clip = crop.intersect(ui.clip_rect());
+    let painter = ui.painter_at(crop).with_clip_rect(clip);
+    painter.rect_filled(window, radius, th.bg_panel().to_egui());
+    let body = window.shrink(bw);
+    let mut inner = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(body)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    inner.set_clip_rect(clip);
+    inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    let tabs = [
+        t("settings.tab.general"),
+        t("settings.tab.terminal"),
+        t("settings.tab.appearance"),
+        t("settings.tab.keybindings"),
+        t("settings.tab.file_handler"),
+        t("settings.tab.misc"),
+        t("settings.tab.plugin"),
+    ];
+    l1_band(
+        &mut inner,
+        th,
+        th.settings_l1_height - th.border_width,
+        &L1Layout {
+            title: t("settings.window.title"),
+            tabs: &tabs,
+            active: 3,
+            tab_pad_x: th.spacing_md,
+            divider_margin_l: th.spacing_sm,
+        },
+    );
+    let (line, _) = inner.allocate_exact_size(egui::vec2(body.width(), bw), egui::Sense::hover());
+    let stroke = egui::Stroke::new(bw, th.separator.to_egui_premultiplied());
+    let p = inner.painter();
+    p.rect_filled(line, 0.0, th.bg_sidebar().to_egui());
+    p.hline(line.x_range(), line.center().y, stroke);
+
+    let mid = egui::Rect::from_min_max(egui::pos2(body.left(), line.bottom()), body.max);
+    let l2 = egui::Rect::from_min_size(
+        mid.min,
+        egui::vec2(th.settings_sidebar_width().value(), mid.height()),
+    );
+    l2_column(&mut inner, th, l2, clip);
+    let content = egui::Rect::from_min_max(egui::pos2(l2.right(), mid.top()), mid.max)
+        .shrink(th.spacing_lg.value());
+    let content = egui::Rect::from_min_size(
+        content.min,
+        egui::vec2(
+            content.width().min(th.settings_content_max_width().value()),
+            content.height(),
+        ),
+    );
+    let mut rows_ui = inner.new_child(
+        egui::UiBuilder::new()
+            .max_rect(content)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    rows_ui.set_clip_rect(clip);
+    rows_ui.spacing_mut().item_spacing.y = th.kb_row_gap().value();
+    let col = general_rows(&mut rows_ui, th, &general_row_data(&CROP_FIELDS), false);
+    painter.rect_stroke(
+        window,
+        radius,
+        egui::Stroke::new(bw, th.border_frame().to_egui()),
+        egui::StrokeKind::Inside,
+    );
+    GeneralCrop {
+        crop,
+        l2,
+        content,
+        col,
+    }
+}
+
+/// L2 사이드바: mantle 바탕, 오른쪽 1px 구분선, 거르기 입력(안쪽 `space-sm`)과 아래 구분선, General을 고른 목록.
+fn l2_column(ui: &mut egui::Ui, th: &Theme, l2: egui::Rect, clip: egui::Rect) {
+    let bw = th.border_width.value();
+    let stroke = egui::Stroke::new(bw, th.separator.to_egui_premultiplied());
+    let painter = ui.painter().with_clip_rect(clip);
+    painter.rect_filled(l2, 0.0, th.bg_sidebar().to_egui());
+    painter.vline(l2.right() - bw / 2.0, l2.y_range(), stroke);
+    let mut col = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_max(
+                l2.min,
+                egui::pos2(l2.right() - bw, l2.bottom()),
+            ))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    col.set_clip_rect(clip);
+    col.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    kit::region_sym(&mut col, th.spacing_sm, th.spacing_sm, |ui| {
+        let mut filter = String::new();
+        tasty_ui_widgets::Input::new()
+            .placeholder(t("settings.filter.sections"))
+            .icon(&|ui, rect, c| {
+                crate::catalog::icons::SEARCH
+                    .image(rect.height(), c)
+                    .paint_at(ui, rect)
+            })
+            .show(ui, th, &mut filter);
+    });
+    kit::hsep(&mut col, th);
+    kit::region_sym(&mut col, th.spacing_sm, th.spacing_sm, |ui| {
+        for (i, key) in KB_L2.iter().enumerate() {
+            if *key == "settings.keybindings.subtab.import_export" {
+                l2_separator(ui, th);
             }
-            vspace(ui, th.spacing_sm);
-            separator_line(ui, th);
-            vspace(ui, th.spacing_xs);
-            drag_flip(ui, th, col, flip);
-        });
+            l2_row(ui, th, t(key), i == 0);
+        }
     });
 }

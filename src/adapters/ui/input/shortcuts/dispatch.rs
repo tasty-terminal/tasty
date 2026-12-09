@@ -147,6 +147,12 @@ impl MainView {
             "toggle_sidebar" => {
                 state.sidebar_visible = !state.sidebar_visible;
             }
+            "toggle_top_bar" => {
+                state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Top);
+            }
+            "toggle_bottom_bar" => {
+                state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Bottom);
+            }
             "toggle_categories_collapsed" => {
                 if engine.settings.general.workspace_categories_enabled {
                     state.dispatch_intent(

@@ -344,8 +344,13 @@ fn bars_and_widgets_specimens_have_no_duplicate_ids() {
     let theme = tasty_themes::mocha_fallback();
     for id in [
         "sidebar-width-steps-and-the-right-edge",
+        "main-window-bars-on-four-edges",
+        "top-and-bottom-bars-one-row",
         "bar-widgets-logo-notifications-toolbar",
+        "notifications-popup-from-a-top-or-bottom-bar",
+        "bar-toggle-commands",
         "bar-and-widget-overflow",
+        "bar-reopen",
     ] {
         let draw = tasty_gallery::catalog::pages()
             .into_iter()

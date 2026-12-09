@@ -114,7 +114,7 @@ fn l2_tail(ui: &mut egui::Ui, theme: &Theme, filter_active: bool) {
 }
 
 /// L2 separator — jsx `height: border-width · background: separator · margin: space-sm space-sm`.
-fn l2_separator(ui: &mut egui::Ui, theme: &Theme) {
+pub(in crate::catalog::components) fn l2_separator(ui: &mut egui::Ui, theme: &Theme) {
     let m = theme.spacing_sm.value();
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(
@@ -132,7 +132,12 @@ fn l2_separator(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 /// L2 한 행 — 본체 `sidebar_row` 와 같은 치수(padding space-xs/space-sm, radius-sm).
-fn l2_row(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool) {
+pub(in crate::catalog::components) fn l2_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    label: &str,
+    active: bool,
+) {
     let h = theme.font_size_body.value() + theme.spacing_xs.value() * 2.0;
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());

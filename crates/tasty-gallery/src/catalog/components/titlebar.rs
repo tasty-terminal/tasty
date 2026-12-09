@@ -117,8 +117,17 @@ fn bar(ui: &mut egui::Ui, theme: &Theme, active: bool, hovered_close: bool) {
         egui::vec2(theme.measure_lg.value(), theme.titlebar_height.value()),
         egui::Sense::hover(),
     );
-    let p = ui.painter_at(rect);
+    paint_bar(&ui.painter_at(rect), theme, rect, active, hovered_close);
+}
 
+/// `rect`에 타이틀바 한 줄(바탕, 오른쪽 창 버튼, 아래 hairline)을 그린다.
+fn paint_bar(
+    p: &egui::Painter,
+    theme: &Theme,
+    rect: egui::Rect,
+    active: bool,
+    hovered_close: bool,
+) {
     let bg = if active {
         theme.titlebar_bg()
     } else {
@@ -126,7 +135,7 @@ fn bar(ui: &mut egui::Ui, theme: &Theme, active: bool, hovered_close: bool) {
     };
     p.rect_filled(rect, 0.0, bg.to_egui());
 
-    window_buttons(&p, theme, rect, active, hovered_close);
+    window_buttons(p, theme, rect, active, hovered_close);
 
     p.hline(
         rect.x_range(),
@@ -136,6 +145,11 @@ fn bar(ui: &mut egui::Ui, theme: &Theme, active: bool, hovered_close: bool) {
             theme.titlebar_border().to_egui_premultiplied(),
         ),
     );
+}
+
+/// 다른 표본(메인 창 액자)의 위 끝에 활성 타이틀바를 그린다.
+pub(crate) fn paint_title_bar(p: &egui::Painter, theme: &Theme, rect: egui::Rect) {
+    paint_bar(p, theme, rect, true, false);
 }
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
