@@ -48,10 +48,11 @@ impl Window {
                     id: "amount".into(),
                     label_key: "probe.plugin_save.row".into(),
                     storage_key: KEY.into(),
-                    default: STORED,
+                    default: STORED.into(),
                     min: None,
-                    max: Some(MAX),
+                    max: Some(MAX.into()),
                     suffix_key: None,
+                    integer: false,
                 }],
             },
         }]);

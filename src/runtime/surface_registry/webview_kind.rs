@@ -59,7 +59,7 @@ impl WebViewSettingDefaults {
                     storage_key,
                     default,
                     ..
-                } if storage_key == "zoom" => Some(*default),
+                } if storage_key == "zoom" => Some(default.value()),
                 _ => None,
             })
             .or(declared.zoom)

@@ -2582,11 +2582,13 @@ fn settings_pages_toggle_select_number_parse() {
             min,
             max,
             suffix_key,
+            integer,
             ..
         } => {
-            assert_eq!(*default, 100.0);
-            assert_eq!(*min, Some(50.0));
-            assert_eq!(*max, Some(200.0));
+            assert!(!integer, "an undeclared integer reads false");
+            assert_eq!(default.value(), 100.0);
+            assert_eq!(min.map(DeclaredNumber::value), Some(50.0));
+            assert_eq!(max.map(DeclaredNumber::value), Some(200.0));
             assert_eq!(suffix_key.as_deref(), Some("x.percent"));
         }
         other => panic!("expected Number, got {other:?}"),
@@ -2634,6 +2636,101 @@ fn settings_pages_number_min_gt_max_rejected() {
     );
     let err = parse(&s).expect_err("number min > max must fail");
     assert!(err.to_string().contains("min"), "unexpected error: {err}");
+}
+
+/// `kind = "number"` 항목 하나(`id = "count"`)에 주어진 키 줄을 붙인다.
+fn number_item_manifest(keys: &str) -> String {
+    settings_items_manifest(&format!(
+        r#"
+        [[contributes.settings_pages.items]]
+        kind = "number"
+        id = "count"
+        label_key = "x.count"
+        storage_key = "count"
+{keys}
+        "#
+    ))
+}
+
+fn number_item_integer(m: &Manifest) -> bool {
+    match &m.contributes.settings_pages[0].items[0] {
+        SettingsItemDecl::Number { integer, .. } => *integer,
+        other => panic!("expected number, got {other:?}"),
+    }
+}
+
+#[test]
+fn settings_pages_number_integer_flag_is_read() {
+    let m = parse(&number_item_manifest(
+        "        integer = true\n        default = 3\n        min = 1",
+    ))
+    .expect("valid integer number");
+    assert!(number_item_integer(&m));
+}
+
+#[test]
+fn settings_pages_number_without_integer_reads_false() {
+    let m = parse(&number_item_manifest("        default = 6.5")).expect("valid number");
+    assert!(!number_item_integer(&m));
+    let explicit = parse(&number_item_manifest(
+        "        integer = false\n        default = 6.5",
+    ))
+    .expect("valid number");
+    assert!(!number_item_integer(&explicit));
+}
+
+/// 정수 선언의 `default`·`min`·`max` 를 TOML 실수 꼴로 적으면 값이 정수여도 검증이 기존 꼴 문구로 거절한다.
+#[test]
+fn settings_pages_number_integer_rejects_float_literals() {
+    let cases = [
+        ("default = 12.0", "default (12.0)"),
+        ("default = 6.5", "default (6.5)"),
+        ("default = 1e3", "default (1000.0)"),
+        ("default = 0\n        min = -0.5", "min (-0.5)"),
+        ("default = 3\n        min = 1.0", "min (1.0)"),
+        ("default = 3\n        max = 10.5", "max (10.5)"),
+        ("default = nan", "default (NaN)"),
+        ("default = inf", "default (inf)"),
+        ("default = 3\n        min = -inf", "min (-inf)"),
+        ("default = 3\n        max = inf", "max (inf)"),
+        ("default = 3\n        min = nan", "min (NaN)"),
+    ];
+    for (keys, field) in cases {
+        let s = number_item_manifest(&format!("        integer = true\n        {keys}"));
+        let err = parse(&s).expect_err(keys).to_string();
+        assert!(
+            err.contains("contributes.settings_pages 'x' item 'count': integer number")
+                && err.contains(field)
+                && err.contains("must be a TOML integer"),
+            "{keys}: unexpected error: {err}"
+        );
+    }
+}
+
+/// TOML 정수 꼴만 쓴 정수 선언(경계 생략, 큰 정수 포함)은 통과한다. 같은 실수 꼴 선언도 `integer` 가 없으면 통과한다.
+#[test]
+fn settings_pages_number_integer_accepts_integer_literals() {
+    for keys in [
+        "",
+        "default = 3",
+        "default = 3\n        min = 1",
+        "default = -2\n        min = -5\n        max = 0",
+        "default = 9007199254740993",
+    ] {
+        let s = number_item_manifest(&format!("        integer = true\n        {keys}"));
+        let m = parse(&s).unwrap_or_else(|e| panic!("{keys}: {e}"));
+        assert!(number_item_integer(&m), "{keys}");
+    }
+    for keys in [
+        "default = 12.0",
+        "default = 6.5",
+        "default = 0.0\n        min = -0.5",
+        "default = 3.0\n        max = 10.5",
+        "default = 3.0\n        max = inf",
+    ] {
+        parse(&number_item_manifest(&format!("        {keys}")))
+            .unwrap_or_else(|e| panic!("{keys}: {e}"));
+    }
 }
 
 #[test]

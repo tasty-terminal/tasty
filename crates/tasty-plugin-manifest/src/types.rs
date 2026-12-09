@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::settings_rule::DeclaredNumber;
 use serde::{Deserialize, Serialize};
 
 use super::validators::{
@@ -721,19 +722,24 @@ pub enum SettingsItemDecl {
 
     /// 수치 입력. host 는 Input(+선택적 suffix) 으로 그리고 f64 로 저장한다(정수 표기 가능).
     /// `min`/`max` 가 주어지면 clamp 범위이며 `default` 는 그 범위 안이어야 한다(검증).
+    /// 값 판정 규칙은 [`crate::settings_rule::NumberRule`] 이다.
     Number {
         id: String,
         label_key: String,
         storage_key: String,
         #[serde(default)]
-        default: f64,
+        default: DeclaredNumber,
         #[serde(default)]
-        min: Option<f64>,
+        min: Option<DeclaredNumber>,
         #[serde(default)]
-        max: Option<f64>,
+        max: Option<DeclaredNumber>,
         /// 값 뒤에 붙일 단위 라벨 i18n 키 (예 `"%"`). 없으면 suffix 미표시.
         #[serde(default)]
         suffix_key: Option<String>,
+        /// `true` 면 정수만 받는다. 이때 `default`·`min`·`max` 는 TOML 정수 꼴(`3`)로 적어야 하고
+        /// 실수 꼴(`3.0`)은 거절한다(검증). 이 키를 모르는 호스트는 무시한다.
+        #[serde(default)]
+        integer: bool,
     },
 }
 

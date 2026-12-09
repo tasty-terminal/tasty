@@ -850,6 +850,7 @@ impl Manifest {
                         mx
                     );
                 }
+                crate::settings_rule::check_integer_declaration(&page.id, id, item)?;
             }
         }
         Ok(())

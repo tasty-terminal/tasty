@@ -1305,6 +1305,7 @@ pub(super) fn draw_plugin_settings_page(
                 min,
                 max,
                 suffix_key,
+                integer: _,
             } => {
                 draw_plugin_number(
                     ui,
@@ -1313,9 +1314,9 @@ pub(super) fn draw_plugin_settings_page(
                     plugin_id,
                     label_key,
                     storage_key,
-                    *default,
-                    *min,
-                    *max,
+                    default.value(),
+                    min.map(|v| v.value()),
+                    max.map(|v| v.value()),
                     suffix_key.as_deref(),
                 );
             }
@@ -2886,14 +2887,24 @@ mod plugin_number_toggle_tests {
     }
 
     fn number_page(default: f64, min: Option<f64>, max: Option<f64>) -> SettingsPageContribute {
+        declared_number_page(default, min, max, false)
+    }
+
+    fn declared_number_page(
+        default: f64,
+        min: Option<f64>,
+        max: Option<f64>,
+        integer: bool,
+    ) -> SettingsPageContribute {
         page(SettingsItemDecl::Number {
             id: "amount".into(),
             label_key: "probe.plugin_item.row".into(),
             storage_key: KEY.into(),
-            default,
-            min,
-            max,
+            default: default.into(),
+            min: min.map(Into::into),
+            max: max.map(Into::into),
             suffix_key: None,
+            integer,
         })
     }
 
@@ -3089,6 +3100,14 @@ mod plugin_number_toggle_tests {
         let mut settings = with_stored(12.75);
         assert_eq!(commit(&mut settings, &page, "12.8", "12.8"), number(12.75));
         assert_eq!(commit(&mut settings, &page, "12.8", "12.9"), number(12.9));
+    }
+
+    /// 정수를 선언한 항목도 설정 창은 아직 정수 규칙을 쓰지 않아, 친 소수를 그대로 확정한다.
+    #[test]
+    fn an_integer_declared_number_still_commits_a_typed_fraction() {
+        let page = declared_number_page(3.0, Some(1.0), None, true);
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "3", "6.5"), number(6.5));
     }
 
     /// toggle 은 누를 때마다 뒤집힌 bool 을 저장한다. 그리기만으로는 값이 생기지 않는다.

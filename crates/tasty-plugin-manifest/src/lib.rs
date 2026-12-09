@@ -10,6 +10,7 @@ pub mod kind_capabilities;
 pub mod package;
 pub mod popup;
 pub mod remote_attach;
+pub mod settings_rule;
 pub mod types;
 pub mod validate;
 pub mod validators;
@@ -29,6 +30,7 @@ pub use kind_capabilities::SurfaceKindCapabilityDecl;
 pub use package::PluginPackage;
 pub use popup::{DEFAULT_POPUP_SIZE, PopupLayout, is_valid_popup_id, validate_popup_decl};
 pub use remote_attach::RemoteAttachDecl;
+pub use settings_rule::{DeclaredNumber, NumberRule, NumberVerdict};
 pub use types::{
     AutoWaitDecl, BannerContribute, BannerRendering, BannerScopeDecl, BannerSizeHint,
     BannerTrigger, BindingMode, CliArg, CliArgGroup, CliArgType, CliCommandDecl, CliOutputDecl,
