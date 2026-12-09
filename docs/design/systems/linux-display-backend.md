@@ -1,6 +1,6 @@
 # Linux 디스플레이 백엔드 선택
 
-- **Status**: Implemented. 네이티브 Wayland 경로는 `DISPLAY`가 없는 환경에만 쓰이며 아래 한계가 있다.
+- **Status**: Implemented. 네이티브 Wayland 경로는 `DISPLAY`가 없는 환경에만 쓰이며 아래 한계가 있다. XWayland 경로는 GNOME 실험 기능의 논리 배율에서 흐리게 보이는 한계가 있다([XWayland 경로의 한계](#xwayland-경로의-한계)).
 - **주체**: 로컬 사용자
 - **코드**: 판정 `src/boot/display_backend.rs`, 데이터 장치 `src/file/drag/wayland.rs`·`src/file/drag/wayland/`, egui 연결 `src/gfx/gpu/text_selection.rs`, 터미널 연결 `src/clipboard/terminal.rs`·`src/view/main/clipboard.rs`, 호출 `src/boot/event_loop.rs`, 두 번째 실행이 보내는 값 `src/boot/single_instance/second.rs`, GTK 초기화 결과 `crates/tasty-platform/src/gtk_init.rs`, 안내 타일 `crates/tasty-ui-widgets/src/webview_page_tile.rs`
 
@@ -31,6 +31,13 @@
 | `scale-monitor-framebuffer` 실험 기능, 배율 1.5 | 2136x1335 | 96 | 1.0 | 1280x720 | 컴포지터가 확대한다 |
 
 GNOME 기본값에서는 정수 배율만 고를 수 있다. 배율 1과 표의 세 경우에 X 입력(`xdotool`, XTEST)을 넣으면 메뉴가 클릭 지점에 뜨고 내부 끌기가 대상 행에 놓인다. WebView는 창 기하와 캡처에서 주소창 아래 표시 영역과 맞는다. XTEST는 X 좌표를 바로 넣으므로 컴포지터 포인터가 X 좌표로 옮겨지는 경로를 재지 않는다. 실제 포인터 입력으로 메뉴를 확인한 것은 배율 1뿐이고, 배율 2와 논리 레이아웃의 실제 포인터 경로는 미측정이다. 실험 기능을 켠 경우 네이티브 Wayland는 배율 2.0을 받아 선명하지만 이 환경에서도 `DISPLAY`가 있으면 X11을 고른다.
+
+## XWayland 경로의 한계
+
+`DISPLAY`가 있으면 Wayland 세션에서도 X11(XWayland)을 고르는 규칙은 GNOME의 `scale-monitor-framebuffer` 실험 기능으로 논리·분수 배율을 쓰는 환경에서도 그대로다. 이 환경에서 Tasty는 배율 1.0을 받고 컴포지터가 창을 확대한다. 배율 2에서 잰 글자는 흐리다(위 표). 같은 설정에서 네이티브 Wayland는 선명하지만 고치지 않는 알려진 한계로 둔다. 네이티브 Wayland에서는 네이티브 메뉴, html·markdown WebView, 터미널 primary selection(`"*`), Explorer 파일 복사·붙여넣기의 외부 앱 교환, 원격 웹주소 등 [네이티브 Wayland의 범위](#네이티브-wayland의-범위) 표의 기능이 동작하지 않기 때문이다.
+
+- GNOME 기본값에서는 정수 배율만 고를 수 있고 X 화면과 `Xft.dpi`가 배율을 따르므로 선명하다. 흐림은 실험 기능을 켜고 논리·분수 배율을 고른 경우에만 생긴다.
+- 확인한 범위는 격리 GNOME Shell 46의 3200x2000 가상 모니터와 컴포지터 캡처다. KDE·Sway·Hyprland, 물리 패널, 배율 2와 논리 레이아웃의 실제 포인터 경로는 측정하지 않았다.
 
 ## 네이티브 Wayland의 범위
 
