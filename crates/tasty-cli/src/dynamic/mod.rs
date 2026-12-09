@@ -47,6 +47,8 @@ pub struct PluginCliEntry {
 }
 
 #[cfg(test)]
+mod hyphen_tests;
+#[cfg(test)]
 mod min_version_tests;
 #[cfg(test)]
 mod tests;

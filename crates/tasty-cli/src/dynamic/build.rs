@@ -201,6 +201,10 @@ fn build_arg(arg: &CliArg, positional_index: Option<usize>) -> Arg {
     if arg.ty == CliArgType::I64 {
         a = a.allow_negative_numbers(true);
     }
+    // 켠 flag는 값을 빠뜨리면 다음 토큰을 값으로 먹으므로, 매니페스트가 선언한 인자에만 건다.
+    if arg.allow_hyphen_values {
+        a = a.allow_hyphen_values(true);
+    }
     if let Some(default) = &arg.default {
         let s = match default {
             toml::Value::String(s) => s.clone(),
