@@ -367,10 +367,9 @@ pub use remote_row_menu::{
     remote_row_menu,
 };
 pub use remote_row_popup::{
-    REMOTE_ROW_POPUP_WIDTH, REMOTE_ROW_USER_BODY_NEXT, REMOTE_ROW_USER_BODY_STAY,
-    RemoteRowPopupBody, RemoteRowPopupCopy, RemoteRowPopupKind, RemoteRowPopupView,
-    RemoteRowReason, remote_row_line, remote_row_popup, remote_row_popup_copy,
-    remote_row_state_word_key, remote_row_tag_line,
+    REMOTE_ROW_POPUP_WIDTH, REMOTE_ROW_USER_BODY_STAY, RemoteRowPopupBody, RemoteRowPopupCopy,
+    RemoteRowPopupKind, RemoteRowPopupView, RemoteRowReason, remote_row_line, remote_row_popup,
+    remote_row_popup_copy, remote_row_state_word_key, remote_row_tag_line,
 };
 pub use remote_tool::{
     LocalSshHost, LocalSshSectionData, ProtocolFilterItem, ProtocolFilterLabels, RemoteRowChip,

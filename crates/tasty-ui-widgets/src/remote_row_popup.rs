@@ -103,10 +103,8 @@ pub struct RemoteRowPopupCopy {
     pub enabled: bool,
 }
 
-/// 사용자가 끊은 행의 본문. 결정 L1 a(다시 열어도 끊긴 채로 둔다)는 `user_body_stay` 다.
-/// L1 b 로 정해지면 화면에 남아 있는 동안 `user_body_next` 를 쓴다.
+/// 사용자가 끊은 행의 본문. 결정 L1 a(다시 열어도 끊긴 채로 둔다)의 `user_body_stay` 다.
 pub const REMOTE_ROW_USER_BODY_STAY: &str = "remote.row.popup.user_body_stay";
-pub const REMOTE_ROW_USER_BODY_NEXT: &str = "remote.row.popup.user_body_next";
 
 /// 종류와 형상 유무로 문구를 고른다. 형상이 있었던 행은 Reconnect·Reconnecting… 을 쓴다.
 pub fn remote_row_popup_copy(

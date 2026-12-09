@@ -1,13 +1,13 @@
-//! Layouts › Saved remote workspace. 시안 `layouts/remote-row.jsx`의 네 Spec 을 옮긴다.
+//! Layouts › Saved remote workspace. 시안 `layouts/remote-row.jsx`의 세 Spec 을 옮긴다.
 //! 연결 팝업 콘텐츠, 문구 선택, REMOTE 줄, 로딩 표시, 레일 칩은 본체와 같은 `tasty_ui_widgets` 함수로 그린다.
 //! 마지막 화면(탭 바·pane)은 무대용 모형이다.
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    LoadingPlacement, REMOTE_ROW_POPUP_WIDTH, REMOTE_ROW_USER_BODY_NEXT, REMOTE_ROW_USER_BODY_STAY,
-    RemoteRowPopupBody, RemoteRowPopupKind, RemoteRowPopupView, RemoteRowReason, RemoteRowState,
-    RowState, attach_refusal_avatar_tooltip, attach_refusal_mark, paint_attach_refusal_chip,
+    LoadingPlacement, REMOTE_ROW_POPUP_WIDTH, REMOTE_ROW_USER_BODY_STAY, RemoteRowPopupBody,
+    RemoteRowPopupKind, RemoteRowPopupView, RemoteRowReason, RemoteRowState, RowState,
+    attach_refusal_avatar_tooltip, attach_refusal_mark, paint_attach_refusal_chip,
     paint_loading_overlay, paint_workspace_mirror_chip, paint_workspace_mirror_chip_offline,
     remote_row_line, remote_row_popup, remote_row_popup_copy,
 };
@@ -65,14 +65,6 @@ pub fn section() -> Section {
                 ),
                 draw: draw_marks,
             },
-            Spec {
-                id: "remote-row-user-pending-l1-l4",
-                title: "Waiting on the user — L1 to L4",
-                when: Some(
-                    "L1 and L4 change the first popup, so both answers are drawn · the app builds answer a until the user decides",
-                ),
-                draw: draw_pending,
-            },
         ],
     }
 }
@@ -82,7 +74,6 @@ struct Pop {
     lang: &'static str,
     kind: RemoteRowPopupKind,
     reason: Option<RemoteRowReason>,
-    user_body: &'static str,
     remote: &'static str,
     shape: bool,
 }
@@ -93,7 +84,6 @@ impl Pop {
             lang: "en",
             kind,
             reason: None,
-            user_body: REMOTE_ROW_USER_BODY_STAY,
             remote: NAME,
             shape,
         }
@@ -114,7 +104,7 @@ fn fill(text: &str, arg: &str) -> String {
 
 fn popup_content(ui: &mut egui::Ui, theme: &Theme, pop: Pop) {
     let tx = |key: &'static str| t_lang(pop.lang, key);
-    let copy = remote_row_popup_copy(pop.kind, pop.shape, pop.user_body);
+    let copy = remote_row_popup_copy(pop.kind, pop.shape, REMOTE_ROW_USER_BODY_STAY);
     let reason = if pop.kind == RemoteRowPopupKind::Closed {
         Some(RemoteRowReason::WorkspaceMissing)
     } else {
@@ -950,66 +940,6 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "Don't drop the REMOTE tag when the connection is down. It is what the row is; the word next to it says how it stands.",
-    );
-}
-
-fn draw_pending(ui: &mut egui::Ui, theme: &Theme) {
-    use RemoteRowPopupKind as K;
-    stage(ui, theme, StageVariant::Wrap, |ui| {
-        let mut next = Pop::new(K::User, true);
-        next.user_body = REMOTE_ROW_USER_BODY_NEXT;
-        for (label, pop) in [
-            (
-                "L1 a — opened again: still disconnected, Reconnect only",
-                Pop::new(K::User, true),
-            ),
-            (
-                "L1 b — opened again: reconnects at once",
-                Pop::new(K::Reconnecting, true),
-            ),
-            (
-                "L1 b — the line under Disconnected while it is still on screen",
-                next,
-            ),
-            (
-                "L4 a — on screen after a restart: connecting",
-                Pop::new(K::Connecting, false),
-            ),
-            (
-                "L4 b — on screen after a restart: Not connected + Connect",
-                Pop::new(K::Idle, false),
-            ),
-        ] {
-            labelled(ui, theme, label, |ui| frame(ui, theme, FRAME_W, pop));
-        }
-    });
-    meta(
-        ui,
-        theme,
-        &[
-            (
-                "L1 a",
-                "user_body_stay · menu Reconnect enabled · agent request: row mark unchanged (disconnected) — built",
-            ),
-            (
-                "L1 b",
-                "user_body_next while on screen · opening it again: reconnecting popup · agent request: row mark connecting",
-            ),
-            (
-                "L2",
-                "one form — the connecting mark can last up to 35 s (decided)",
-            ),
-            (
-                "L3",
-                "one form — list queries leave not connected as it is (decided)",
-            ),
-            (
-                "L4 a",
-                "first screen Connecting… (also after window focus and a closed neighbour) — built",
-            ),
-            ("L4 b", "first screen remote.row.popup.idle_title + Connect"),
-        ],
-        &[],
     );
 }
 
