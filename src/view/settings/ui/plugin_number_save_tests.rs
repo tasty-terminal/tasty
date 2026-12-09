@@ -54,6 +54,7 @@ impl Window {
                     suffix_key: None,
                     integer: false,
                 }],
+                rules: vec![],
             },
         }]);
         st.select_plugin_tab();

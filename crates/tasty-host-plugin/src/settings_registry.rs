@@ -76,6 +76,7 @@ mod tests {
                 label_key: format!("{id}.font"),
                 storage_key: format!("plugin.{id}.font"),
             }],
+            rules: Vec::new(),
         }
     }
 

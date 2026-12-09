@@ -18,6 +18,8 @@ pub mod validators;
 #[cfg(test)]
 mod min_tasty_version_tests;
 #[cfg(test)]
+mod settings_relation_tests;
+#[cfg(test)]
 mod tests;
 
 pub use caller_context::{CallerContextDecl, CallerIdFormat, CallerPathEnvDecl};
@@ -41,8 +43,8 @@ pub use types::{
     HOOK_TIMEOUT_MS_MAX, HOST_API_VERSION, HookEventDecl, HookMode, IpcHookDecl, IpcNamespaceDecl,
     MANIFEST_VERSION, Manifest, MenuItemDecl, Permission, PollingDecl, PopupAnchor,
     PopupContribute, PopupRendering, PopupScopeDecl, PopupSizeHint, PresetFieldDecl,
-    PresetFieldInputType, SelectOptionDecl, SettingsCategory, SettingsItemDecl,
-    SettingsPageContribute, StripInheritedEnvDecl, SurfaceKindDecl, SurfaceKindRendering,
-    ToolAction, ToolContribute, WEBVIEW_COLOR_SCHEMES, WEBVIEW_ZOOM_MAX, WEBVIEW_ZOOM_MIN,
-    WebViewDefaultsDecl, WindowContribute, WindowSizeHint,
+    PresetFieldInputType, SelectOptionDecl, SettingsCategory, SettingsConditionDecl,
+    SettingsItemDecl, SettingsPageContribute, SettingsRuleDecl, StripInheritedEnvDecl,
+    SurfaceKindDecl, SurfaceKindRendering, ToolAction, ToolContribute, WEBVIEW_COLOR_SCHEMES,
+    WEBVIEW_ZOOM_MAX, WEBVIEW_ZOOM_MIN, WebViewDefaultsDecl, WindowContribute, WindowSizeHint,
 };

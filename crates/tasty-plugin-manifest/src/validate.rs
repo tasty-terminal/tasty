@@ -751,6 +751,7 @@ impl Manifest {
                     );
                 }
                 Self::validate_settings_page_items(page)?;
+                crate::settings_rule::check_relation_rules(page)?;
             }
         }
         Ok(())

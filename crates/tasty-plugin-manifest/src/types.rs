@@ -658,6 +658,7 @@ pub struct EnvValuePrefixDecl {
 /// 설정 페이지. 호스트가 플러그인 목록에서 읽어 카테고리별로 표시한다.
 /// id는 플러그인 안에서 고유하며 전역에서는 플러그인 ID를 붙인다.
 /// title_key는 제목 번역 키, category는 표시할 카테고리, items는 입력 항목이다.
+/// rules는 같은 페이지 항목 사이의 관계 규칙이다. 이 키를 모르는 호스트는 무시한다.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SettingsPageContribute {
     pub id: String,
@@ -665,6 +666,36 @@ pub struct SettingsPageContribute {
     pub category: SettingsCategory,
     #[serde(default)]
     pub items: Vec<SettingsItemDecl>,
+    #[serde(default)]
+    pub rules: Vec<SettingsRuleDecl>,
+}
+
+/// 설정 페이지의 관계 규칙 한 개. `when` 이 참이면 `require` 가 모두 참이어야 한다.
+/// 하나라도 거짓이면 어긋났고, 거짓인 `require` 의 항목이 어긋난 항목이다.
+///
+/// - `id`: 페이지 안에서 고유한 규칙 식별자(항목 id 와 같은 형식).
+/// - `message_key`: 어긋났을 때 보일 문장의 번역 키.
+/// - 조건은 같은 페이지 항목의 `id`(저장 키가 아니다)를 가리키고 toggle·select 항목만 가리킬 수 있다.
+///
+/// 선언 검증과 판정은 [`crate::settings_rule`] 에 있다.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettingsRuleDecl {
+    pub id: String,
+    pub message_key: String,
+    pub when: SettingsConditionDecl,
+    pub require: Vec<SettingsConditionDecl>,
+}
+
+/// 관계 규칙의 조건 하나: 항목 `item` 의 값이 `equals` 와 같다, 또는 `one_of` 목록 안에 있다.
+/// 둘 중 하나만 적는다. 값의 형(toggle 은 bool, select 는 선택지의 `value` 문자열)은 읽을 때 묻지 않고
+/// 선언 검증이 본다.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettingsConditionDecl {
+    pub item: String,
+    #[serde(default)]
+    pub equals: Option<toml::Value>,
+    #[serde(default)]
+    pub one_of: Option<toml::Value>,
 }
 
 /// 설정 모달의 상위 카테고리. host 가 받아들이는 값만 enumerate.

@@ -1,9 +1,13 @@
 //! number 설정 항목 한 개의 선언 규칙(범위·정수)으로 값을 판정하고, 저장값을 선언에 맞춘 값으로 바꾼다.
 //! 원값 판정은 값을 바꾸지 않고 어긋난 이유를 돌려준다. 맞춤은 정수 선언이면 0 쪽으로 자른 뒤 선언한
 //! 경계로 끌어온다. 키가 없거나 형이 다른 저장값을 어떤 수로 볼지는 호출자가 정한다.
-//! 정수 칸에 넣을 글자를 거르는 함수도 둔다. 설정 값의 판정·변환 규칙은 쓰는 자리가 모두 이 모듈을 부른다.
+//! 정수 칸에 넣을 글자를 거르는 함수도 둔다. 페이지 항목 사이 관계 규칙의 선언 검증과 판정은 하위 모듈
+//! `relation` 에 있다. 설정 값의 판정·변환 규칙은 쓰는 자리가 모두 이 모듈을 부른다.
 //! 정수 선언 항목은 [`IntegerRule`] 이 i64 값·경계로 판정·맞춰 f64 로 바꿨다가 되돌리지 않는다(2^53 밖 정수도
 //! 그대로 남는다). 2^53 안에서는 [`NumberRule`] 과 같은 결과다.
+
+mod relation;
+mod value;
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -11,6 +15,9 @@ use std::fmt;
 use serde::{Deserialize, Deserializer};
 
 use crate::types::SettingsItemDecl;
+
+pub(crate) use relation::check_relation_rules;
+pub use value::SettingValue;
 
 /// 매니페스트의 number 항목에 적은 수(`default`·`min`·`max`). TOML 실수 꼴(`3.0`·`1e3`·`nan`)로
 /// 적었는지 남겨, 정수 선언이 실수 꼴을 거절할 수 있게 한다. TOML 정수 꼴로 적은 값은 그 정수를

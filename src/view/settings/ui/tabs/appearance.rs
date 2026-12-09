@@ -2028,6 +2028,7 @@ mod tests {
                 title_key: format!("{plugin_id}.{page_id}.title"),
                 category: SettingsCategory::Appearance,
                 items: vec![],
+                rules: vec![],
             },
         }
     }
@@ -2774,6 +2775,7 @@ mod plugin_select_tests {
                 options: vec![option("inherit", INHERIT), option("never", NEVER)],
                 default: "inherit".into(),
             }],
+            rules: vec![],
         }
     }
 
@@ -2887,6 +2889,7 @@ mod plugin_number_toggle_tests {
             title_key: "probe.plugin_item.title".into(),
             category: SettingsCategory::Plugin,
             items: vec![item],
+            rules: vec![],
         }
     }
 
