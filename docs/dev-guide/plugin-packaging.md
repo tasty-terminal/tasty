@@ -80,6 +80,8 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 플러그인 레포가 새 릴리스를 올리거나 아래 계약 호환 가드가 실패하면 갱신한다.
 
+공식 플러그인 레포는 태그마다 Release를 pre-release로 공개하고, 그 태그를 잠금 파일에 고정한 Tasty 릴리스가 공개된 뒤에 승격한다. 승격되는 것은 공개된 pre-release 가운데 Latest가 아직 없거나 태그가 지금 Latest보다 새것뿐이다([릴리스 절차](release.md#9-공식-플러그인-승격-요청)). 그래서 잠금 파일이 가리킬 Release는 pre-release일 수 있고, 더 새 태그가 먼저 승격되면 pre-release로 남는다. 아래 1번 명령은 태그를 직접 주므로 pre-release에서도 그대로 받는다(`gh release download`는 태그를 빼면 Latest만 본다).
+
 1. 릴리스의 `release-meta.toml`과 `plugins-<platform>.tsv` 5개를 받는다.
 
    ```bash

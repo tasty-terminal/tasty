@@ -184,6 +184,12 @@ publish-release가 끝나 GitHub Release가 공개된 뒤 tasty-page의 최신 �
 게시한다. 이런 게시용 수정은 tasty-page `main`에 커밋해 배포한 뒤 그 레포의 `release`와 `develop`에 역병합한다.
 기능 설명이나 버전이 바뀌는 변경은 `develop`에 넣고 릴리스와 함께 승격한다.
 
+### 9. 공식 플러그인 승격 요청
+
+공식 플러그인 레포는 Release를 pre-release로 공개하고, 그 태그를 `official-plugins.lock.toml`에 고정한 Tasty 릴리스가 공개된 뒤에만 Latest로 승격한다. publish-release가 끝나 Tasty 릴리스가 공개되면 잠금 파일이 가리키는 플러그인 Release를 `gh release list -R tasty-terminal/tasty-official-plugins`로 본다. 그 Release가 공개된 pre-release이고, Latest가 아직 없거나 태그가 지금 Latest보다 새것이면, 그 태그를 처음 번들한 Tasty 판 번호와 그 태그를 공식 플러그인 레포 관리자에게 알려 승격(그 레포의 `promote.yml`)을 요청한다. 그 Release가 이미 Latest이면 승격이 끝났으므로 요청할 것이 없다(같은 입력으로 다시 돌리면 바꾸는 것 없이 성공한다). 그 레포의 승격이 거부하는 것은 공개된 pre-release가 아닌 Release와, 태그가 지금 Latest보다 새것이 아닌 Release다. 그래서 더 새 태그가 먼저 Latest가 되면 그 Release는 승격되지 않고 pre-release로 남으므로 요청하지 않는다.
+
+그 태그를 처음 번들한 Tasty 판이 승격 입력의 번들 판(`new_tasty`)이고, 그 Release가 지원하는 최저 Tasty 판(`min_tasty`)도 기본은 이 판이다. 앞선 Tasty 릴리스가 같은 태그를 이미 번들했는데 아직 승격 전이면, 이번에 공개한 판이 아니라 그 태그를 처음 번들한 판을 알린다. 더 오래된 판을 `min_tasty`로 하려면 그 판에서도 같은 검증을 거쳐야 하고, 플러그인 태그를 만들기 전에 그 판을 플러그인 매니페스트의 `min_tasty_version`에 넣어 둬야 한다. 승격은 매니페스트와 다른 `min_tasty`를 거부하고(그 키가 생기기 전의 태그는 빼고), 매니페스트 값을 바꾸려면 새 태그가 필요하다. 승격 조건과 검증은 [공식 플러그인 CI 문서](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/ci.md#promotion)의 Promotion 절을 따른다.
+
 ## 릴리스 자산
 
 GitHub Release 에 올리는 파일은 아래 표가 전부다. 사용자가 받아서 설치·실행하는 배포물과 그 체크섬만 올린다. `{ver}` 는 `Cargo.toml` 버전이다.
