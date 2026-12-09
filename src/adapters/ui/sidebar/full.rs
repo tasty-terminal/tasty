@@ -80,6 +80,9 @@ pub(super) fn build_category_sections(
     )
 }
 
+/// 사이드바 루트 UI와 그 Bay UI의 id. egui `SidePanel::left("workspace_sidebar")`로 그리던 때의 패널 id와 같다.
+pub(crate) const SIDEBAR_ID: &str = "workspace_sidebar";
+
 pub struct FullSidebarResult {
     pub collapse_clicked: bool,
     pub plugins_clicked: bool,
@@ -97,7 +100,6 @@ pub fn draw_full_sidebar(
     plugin_alert: usize,
 ) -> FullSidebarResult {
     let th = theme::theme();
-    let sidebar_width = crate::adapters::ui::bay::sidebar_width(&state.bay_layout).value();
     let active_ws = state.active_workspace_index(engine);
     let mut workspaces: Vec<WorkspaceEntryView> = engine
         .workspaces()
@@ -170,55 +172,54 @@ pub fn draw_full_sidebar(
 
     let notification_data = crate::adapters::ui::notification::summary_data(engine);
     let notifications = notification_data.view(state.popups.is_open("notifications"));
-    let panel = match side {
-        BaySide::Right => egui::SidePanel::right("workspace_sidebar"),
-        _ => egui::SidePanel::left("workspace_sidebar"),
+    let Some(rect) = crate::adapters::ui::bay::bay_rect(
+        ctx.screen_rect(),
+        &state.bay_layout,
+        side,
+        crate::adapters::ui::titlebar::top_inset(scale_factor),
+        scale_factor,
+    ) else {
+        return result;
     };
-    let panel_resp = panel
-        .exact_width(sidebar_width)
-        .resizable(false)
-        .show_separator_line(false)
-        // 행 배경과 구분선을 가장자리까지 그리도록 패널 여백을 없애고 구역별 여백을 쓴다.
-        .frame(egui::Frame::new().fill(th.bg_sidebar().to_egui()))
-        .show(ctx, |ui| {
-            let props = SidebarFullProps {
-                scope: SidebarScope::MAIN,
-                work_area: WorkAreaSide::facing(side),
-                notifications: &notifications,
-                theme: &th,
-                kb: &engine.settings.keybindings,
-                workspaces: &workspaces,
-                categories: sections.as_deref(),
-                drag,
-                tools_label,
-                collapse_label: &collapse_label,
-                plugins_label,
-                settings_label,
-                new_workspace_label,
-                workspaces_heading,
-                occupied_hover,
-                mirror_hover,
-                mirror_pill_label,
-                plugin_alert,
-                workspace_switch_held,
-                category_switch_held,
-            };
-            let result = draw_full_sidebar_view(ui, &props, side);
-            deferred_actions = result.actions;
-            resize_priority_hovered = result.resize_priority_hovered;
-            tooltips = result.tooltips;
-        });
+    let work_area = WorkAreaSide::facing(side);
+    show_sidebar_bay(ctx, side, rect, th.bg_sidebar().to_egui(), |ui| {
+        let props = SidebarFullProps {
+            scope: SidebarScope::MAIN,
+            work_area,
+            notifications: &notifications,
+            theme: &th,
+            kb: &engine.settings.keybindings,
+            workspaces: &workspaces,
+            categories: sections.as_deref(),
+            drag,
+            tools_label,
+            collapse_label: &collapse_label,
+            plugins_label,
+            settings_label,
+            new_workspace_label,
+            workspaces_heading,
+            occupied_hover,
+            mirror_hover,
+            mirror_pill_label,
+            plugin_alert,
+            workspace_switch_held,
+            category_switch_held,
+        };
+        let result = draw_full_sidebar_view(ui, &props, side);
+        deferred_actions = result.actions;
+        resize_priority_hovered = result.resize_priority_hovered;
+        tooltips = result.tooltips;
+    });
     state.resize_edge_widget_hovered |= resize_priority_hovered;
-    state.sidebar_tooltips = tooltips;
+    state.sidebar_tooltips.extend(tooltips);
 
-    // 구분선은 작업 영역과 만나는 변에 선다. x는 egui 패널 사각형이 아니라 작업 영역과 같은 배치 결과에서 읽는다.
-    if let Some(line) = separator_x(ctx.screen_rect(), &state.bay_layout, scale_factor, &th) {
-        ctx.layer_painter(separator_layer_id()).vline(
-            line,
-            panel_resp.response.rect.y_range(),
-            separator_stroke(&th),
-        );
-    }
+    // 구분선은 작업 영역과 만나는 변의 전체 길이다. 사각형은 작업 영역과 같은 배치 결과다.
+    tasty_sidebar::paint_bay_separator(
+        &ctx.layer_painter(separator_layer_id()),
+        rect,
+        work_area,
+        separator_stroke(&th),
+    );
 
     let ws_count = engine.workspaces().len();
 
@@ -321,6 +322,93 @@ pub fn draw_full_sidebar(
     result
 }
 
+/// `rect`(배치가 준 사이드바 사각형)에 사이드바 Bay UI를 열고 `add_contents`로 안쪽을 그린다.
+///
+/// egui `SidePanel`과 같이 배경 층에 [`SIDEBAR_ID`] 루트 UI를 만들고 그 아래에 같은 salt의 Bay UI를 연다. 그래서
+/// 안쪽 스크롤 상태와 위젯 id가 패널로 그리던 때와 같은 값이다. 루트는 `Ui::new`라 크기 재는 패스와 추가 감지가 없다.
+///
+/// egui는 패널이 차지한 자리를 "포인터가 egui 위"로 본다(`is_pointer_over_area`, egui-winit의 누름 소비 판정).
+/// `Ui::new`는 그 자리를 잡지 않으므로, 그리기 앞에 같은 변·같은 폭의 빈 패널([`reserve_bay_space`])로 자리만 잡는다.
+pub(crate) fn show_sidebar_bay<R>(
+    ctx: &egui::Context,
+    side: BaySide,
+    rect: egui::Rect,
+    fill: egui::Color32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    reserve_bay_space(ctx, side, rect);
+    let mut root = egui::Ui::new(
+        ctx.clone(),
+        egui::Id::new(SIDEBAR_ID),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(rect),
+    );
+    root.set_clip_rect(rect);
+    let kind = match side {
+        BaySide::Right => egui::UiKind::RightPanel,
+        _ => egui::UiKind::LeftPanel,
+    };
+    tasty_sidebar::show_bay(
+        &mut root,
+        egui::Id::new(SIDEBAR_ID),
+        Some(kind),
+        rect,
+        fill,
+        add_contents,
+    )
+}
+
+/// 빈 패널로 egui가 남은 자리로 보는 사각형에서 Bay가 선 변의 띠를 뺀다. 그리지도 감지하지도 않는다(루트 hover 등록만
+/// 있고, 바 내용보다 먼저 등록되어 그 아래에 있다). 띠는 앞서 선 패널(타이틀바 등)이 남긴 자리의 변에서 `rect`의 먼
+/// 변까지다. 그래서 egui의 남은 자리는 배치(`solve`)의 작업 영역과 같다.
+pub(crate) fn reserve_bay_space(ctx: &egui::Context, side: BaySide, rect: egui::Rect) {
+    let room = ctx.available_rect();
+    let id = egui::Id::new(SIDEBAR_ID).with(("space", side));
+    match side {
+        BaySide::Left | BaySide::Right => {
+            let panel = if side == BaySide::Right {
+                egui::SidePanel::right(id)
+            } else {
+                egui::SidePanel::left(id)
+            };
+            panel
+                .exact_width(
+                    if side == BaySide::Right {
+                        room.right() - rect.left()
+                    } else {
+                        rect.right() - room.left()
+                    }
+                    .max(0.0),
+                )
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE)
+                .show(ctx, |_| {});
+        }
+        BaySide::Top | BaySide::Bottom => {
+            let panel = if side == BaySide::Bottom {
+                egui::TopBottomPanel::bottom(id)
+            } else {
+                egui::TopBottomPanel::top(id)
+            };
+            panel
+                .exact_height(
+                    if side == BaySide::Bottom {
+                        room.bottom() - rect.top()
+                    } else {
+                        rect.bottom() - room.top()
+                    }
+                    .max(0.0),
+                )
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE)
+                .show(ctx, |_| {});
+        }
+    }
+}
+
 /// 직전 패스에 사이드바 쪽이 WebView 위에 보이게 그린 사각형: 다시 여는 탭과 그 툴팁, 사이드바가 작업 영역 쪽으로
 /// 띄운 툴팁. WebView는 이 자리를 그리지 않고 포인터 입력도 받지 않는다.
 pub(crate) fn webview_holes(state: &MainViewState) -> impl Iterator<Item = egui::Rect> + '_ {
@@ -368,19 +456,25 @@ pub(crate) fn separator_stroke(th: &tasty_type_appearance::theme::Theme) -> egui
 }
 
 /// 구분선 중심의 x. 선이 사이드바 안쪽에 서도록 경계에서 선 굵기의 절반만큼 사이드바 쪽으로 들인다. 사이드바가
-/// 보이지 않으면 `None`이다.
+/// 보이지 않으면 `None`이다. 그리기와 같은 [`tasty_sidebar::separator_line`]으로 계산한다.
+#[cfg(test)]
 pub(crate) fn separator_x(
     screen: egui::Rect,
     layout: &tasty_bay_layout::BayLayout,
     scale_factor: f32,
     th: &tasty_type_appearance::theme::Theme,
 ) -> Option<f32> {
-    let edge = crate::adapters::ui::bay::sidebar_edge_x(screen, layout, scale_factor)?;
-    let half = th.border_width.value() / 2.0;
-    Some(match crate::adapters::ui::bay::sidebar_side(layout)? {
-        BaySide::Right => edge + half,
-        _ => edge - half,
-    })
+    let side = crate::adapters::ui::bay::sidebar_side(layout)?;
+    let rect = crate::adapters::ui::bay::bay_rect(
+        screen,
+        layout,
+        side,
+        crate::model::PhysicalPx(0.0),
+        scale_factor,
+    )?;
+    let [top, _] =
+        tasty_sidebar::separator_line(rect, WorkAreaSide::facing(side), th.border_width.value());
+    Some(top.x)
 }
 
 pub(super) fn apply_attach_loading(

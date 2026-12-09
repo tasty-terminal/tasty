@@ -1,11 +1,11 @@
-//! UI 전체 진입점 — 보이는 사이드바를 그린다. 숨긴 사이드바를 다시 여는 탭은 `sidebar::reopen`이 그린다.
+//! UI 전체 진입점 — 보이는 바를 각각 그린다. 숨긴 바를 다시 여는 탭은 `sidebar::reopen`이 그린다.
 
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
 
 use super::sidebar;
 
-/// 사이드바가 보이면 그리고, 접기 버튼의 세로 자리를 다시 여는 탭 몫으로 적어 둔다.
+/// 보이는 바를 각각 그린다. 바 툴팁 목록은 프레임마다 한 번 비우고, 바마다 실제로 보인 툴팁을 더한다.
 pub fn draw_ui(
     ctx: &egui::Context,
     state: &mut MainViewState,
@@ -14,6 +14,17 @@ pub fn draw_ui(
     plugin_alert: usize,
 ) {
     state.sidebar_tooltips.clear();
+    draw_sidebar(ctx, state, engine, scale_factor, plugin_alert);
+}
+
+/// 사이드바가 보이면 그리고, 접기 버튼의 세로 자리를 다시 여는 탭 몫으로 적어 둔다.
+fn draw_sidebar(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    scale_factor: f32,
+    plugin_alert: usize,
+) {
     let Some(side) = super::bay::sidebar_side(&state.bay_layout)
         .filter(|_| super::bay::sidebar_shown(&state.bay_layout))
     else {

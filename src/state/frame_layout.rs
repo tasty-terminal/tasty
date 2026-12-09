@@ -4,10 +4,10 @@
 use super::MainViewState;
 
 impl MainViewState {
-    /// 사이드바의 숨김 상태와 바 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
+    /// 사이드바의 숨김 상태와 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
     /// 참이다. PTY 격자와 Geometry 효과는 건드리지 않는다.
-    pub(crate) fn settle_bay_layout(&mut self, bars: &crate::settings::BarsSettings) -> bool {
-        let layout = crate::adapters::ui::bay::main_layout(self.sidebar_visible, bars);
+    pub(crate) fn settle_bay_layout(&mut self, settings: &crate::settings::Settings) -> bool {
+        let layout = crate::adapters::ui::bay::main_layout(self.sidebar_visible, settings);
         let changed = layout != self.bay_layout;
         self.bay_layout = layout;
         changed
@@ -18,11 +18,11 @@ impl MainViewState {
     /// 한 번 낸다. 무대 중에는 미룬다. 돌려주는 값은 `take_default_grid_resync`의 판정이다.
     pub(crate) fn settle_frame_grid(
         &mut self,
-        bars: &crate::settings::BarsSettings,
+        settings: &crate::settings::Settings,
         rescaled: bool,
         grid_of: impl FnOnce(&tasty_bay_layout::BayLayout) -> (usize, usize),
     ) -> Option<bool> {
-        let relaid = self.settle_bay_layout(bars);
+        let relaid = self.settle_bay_layout(settings);
         let resync = self.take_default_grid_resync(rescaled || relaid);
         if resync.is_some() {
             let (cols, rows) = grid_of(&self.bay_layout);

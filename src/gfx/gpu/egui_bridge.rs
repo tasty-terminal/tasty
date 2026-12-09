@@ -664,7 +664,8 @@ mod tests {
             ..Default::default()
         };
         state.sidebar_visible = visible;
-        state.bay_layout = ui::bay::main_layout(visible, &bars);
+        state.bay_layout =
+            ui::bay::main_layout(visible, &crate::adapters::ui::bay::with_bars(&bars));
         state.banner_layer = Some(layer_of("banner_layer"));
         let pane_rects = state.pane_rects(read, state.active_workspace(read), terminal, 1.0);
         let raw = egui::RawInput {

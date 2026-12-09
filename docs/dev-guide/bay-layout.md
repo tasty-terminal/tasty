@@ -93,12 +93,15 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
   터미널 격자, 마우스 판정, 그리기가 모두 이 사각형을 쓴다.
 - `reopen_area`는 `work_area`를 상태바 높이 0으로 불러, 상태바 줄까지 포함한 작업 영역을 egui
   좌표로 낸다. 숨긴 사이드바를 다시 여는 탭이 이 영역에서 사이드바가 있던 변에 선다.
-- `sidebar_edge_x`는 사이드바와 작업 영역이 만나는 x를 같은 `solve` 결과에서 낸다. 사이드바 구분선이 이 x에 선다.
 - `boot_area`가 첫 터미널 격자를 계산할 영역을 낸다. 타이틀바와 상태바를 빼지 않는다.
 - 메인 창의 최소 크기는 `MIN_WINDOW_SIZE`(640×480 논리 px)이고 첫 창과 새 창이 같은 상수를 쓴다. 좌·우에 wide
   사이드바를 함께 두어도 가운데가 남는 크기다.
-- 사이드바는 egui `SidePanel`(변에 따라 `left`·`right`, id는 `workspace_sidebar`로 같다)로 그린다. 폭은 같은 배치에서 읽는다. egui가 패널 영역으로
-  포인터 입력과 커서를 판정하므로 패널 등록을 유지한다.
+- 사이드바는 egui 패널이 아니라 같은 `solve` 결과의 사이드바 사각형(`bay_rect`)에 그린다. 배경 층에 `Ui::new`로
+  루트 UI(id `workspace_sidebar`)를 만들고, 그 아래에 공용 뷰 `tasty_sidebar::show_bay`가 사각형을 `round_ui`로 맞춘
+  Bay UI를 열어 그 사각형으로 자른다. 이 id 계층은 egui `SidePanel`과 같아서 안쪽 스크롤 상태와 위젯 id가 패널로
+  그리던 때와 같고, 루트가 `Area`가 아니라 크기 재는 패스와 영역 응답이 없다. 구분선은 공용 뷰
+  `tasty_sidebar::paint_bay_separator`가 그 사각형의 작업 영역 쪽 변 전체에 `Middle` 층으로 긋는다. 갤러리 표본도
+  같은 공용 뷰를 쓴다.
 - 펼친 사이드바의 안쪽은 위젯 목록이다. `crates/tasty-sidebar/src/widgets.rs`의 등록부가 위젯의
   id, 놓을 수 있는 변, 길이를 갖고 `draw_stack`이 `solve_stack`의 결과대로 위젯을 그린다
   ([사이드바](../features/sidebar/index.md#영역-구성)).

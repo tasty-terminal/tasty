@@ -2295,7 +2295,10 @@ mod os_resize_yield_tests {
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         pointer: egui::Pos2,
     ) -> Option<egui::Rect> {
-        state.bay_layout = crate::adapters::ui::bay::main_layout(true, &bars());
+        state.bay_layout = crate::adapters::ui::bay::main_layout(
+            true,
+            &crate::adapters::ui::bay::with_bars(&bars()),
+        );
         let mut tools = None;
         for _ in 0..2 {
             state.resize_edge_widget_hovered = false;
@@ -2318,7 +2321,10 @@ mod os_resize_yield_tests {
     /// 오른쪽 사이드바를 숨겨 다시 여는 탭을 `pointer` 아래로 두 패스 그린다.
     fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, pointer: egui::Pos2) {
         state.sidebar_visible = false;
-        state.bay_layout = crate::adapters::ui::bay::main_layout(false, &bars());
+        state.bay_layout = crate::adapters::ui::bay::main_layout(
+            false,
+            &crate::adapters::ui::bay::with_bars(&bars()),
+        );
         for _ in 0..2 {
             state.resize_edge_widget_hovered = false;
             drop(ctx.run(raw(pointer), |ctx| {

@@ -3,7 +3,7 @@
 use tasty_bay_layout::{Bay, BayLayout, BaySide, solve};
 
 use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
-use crate::settings::{BarsSettings, SidebarSide};
+use crate::settings::{BarsSettings, Settings, SidebarSide};
 
 /// 메인 창의 최소 크기(논리 px). 첫 창과 새 창이 같은 값을 쓴다. 좌·우에 wide 사이드바를 함께 두어도 가운데가
 /// 남는 크기다(시험 `the_minimum_window_keeps_a_center_between_two_wide_sidebars`).
@@ -17,9 +17,10 @@ pub(crate) fn sidebar_bay_side(bars: &BarsSettings) -> BaySide {
     }
 }
 
-/// 사이드바의 숨김 상태와 바 설정에서 메인 창의 배치를 만든다. 사이드바가 선 변(`bars.sidebar`)의 Bay 하나이고,
+/// 사이드바의 숨김 상태와 설정에서 메인 창의 배치를 만든다. 사이드바가 선 변(`bars.sidebar`)의 Bay 하나이고,
 /// 두께는 그 변의 폭 단계(UI 배율과 무관한 px)다. 다른 변은 비어 있다.
-pub(crate) fn main_layout(sidebar_visible: bool, bars: &BarsSettings) -> BayLayout {
+pub(crate) fn main_layout(sidebar_visible: bool, settings: &Settings) -> BayLayout {
+    let bars = &settings.bars;
     let bay = Some(Bay {
         thickness: bars.sidebar_width(),
         hidden: !sidebar_visible,
@@ -37,8 +38,8 @@ pub(crate) fn main_layout(sidebar_visible: bool, bars: &BarsSettings) -> BayLayo
 }
 
 /// 부팅은 사이드바를 보이는 상태로 시작한다. 첫 터미널 격자를 이 배치로 계산한다.
-pub(crate) fn boot_layout(bars: &BarsSettings) -> BayLayout {
-    main_layout(true, bars)
+pub(crate) fn boot_layout(settings: &Settings) -> BayLayout {
+    main_layout(true, settings)
 }
 
 /// 이 배치에서 사이드바가 선 변. 사이드바 Bay가 없으면 `None`이다.
@@ -57,6 +58,8 @@ pub(crate) fn sidebar_shown(layout: &BayLayout) -> bool {
 }
 
 /// 사이드바가 차지하는 논리 폭. 숨겼으면 0이다. 창 폭에 맞춰 줄어든 값이 아니라 배치에 적힌 값이다.
+/// 디버그 정보(debug 빌드)와 시험만 읽는다.
+#[cfg(any(test, debug_assertions))]
 pub(crate) fn sidebar_width(layout: &BayLayout) -> LogicalPx {
     sidebar_side(layout).map_or(LogicalPx(0.0), |side| layout.shown_thickness(side))
 }
@@ -103,8 +106,39 @@ pub(crate) fn reopen_area(
     super::to_egui_rect(area, scale_factor).translate(screen.min.to_vec2())
 }
 
+/// 타이틀바 아래 영역에서 `side` 변의 Bay가 차지하는 사각형(egui 논리 좌표). 그 Bay가 자리를 차지하지 않으면
+/// `None`이다. 바는 이 사각형 안에 그린다.
+pub(crate) fn bay_rect(
+    screen: egui::Rect,
+    layout: &BayLayout,
+    side: BaySide,
+    top_inset: PhysicalPx,
+    scale_factor: f32,
+) -> Option<egui::Rect> {
+    let width = LogicalPx(screen.width()).to_physical(scale_factor);
+    let height = LogicalPx(screen.height()).to_physical(scale_factor);
+    let below_titlebar = PhysicalRect {
+        x: PhysicalPx(0.0),
+        y: top_inset,
+        width,
+        height: height - top_inset,
+    };
+    let rect = solve(layout, below_titlebar, scale_factor).bay(side)?;
+    Some(super::to_egui_rect(rect, scale_factor).translate(screen.min.to_vec2()))
+}
+
+/// 시험에서 바 설정 하나만 바꾼 설정을 만든다.
+#[cfg(test)]
+pub(crate) fn with_bars(bars: &BarsSettings) -> Settings {
+    Settings {
+        bars: bars.clone(),
+        ..Settings::default()
+    }
+}
+
 /// 사이드바와 작업 영역이 만나는 x(egui 논리 좌표). 사이드바가 보이지 않으면 `None`이다. 구분선이 이 경계에
 /// 서므로 egui 패널의 사각형이 아니라 작업 영역과 같은 `solve` 결과에서 읽는다.
+#[cfg(test)]
 pub(crate) fn sidebar_edge_x(
     screen: egui::Rect,
     layout: &BayLayout,
@@ -228,11 +262,11 @@ mod tests {
         let bars = BarsSettings::default();
         let full = bars.left.width_px();
 
-        let shown = main_layout(true, &bars);
+        let shown = main_layout(true, &with_bars(&bars));
         assert_eq!(sidebar_width(&shown), full);
 
         // 숨기면 자리를 차지하지 않는다. 두 상태 말고 다른 폭은 없다.
-        let hidden = main_layout(false, &bars);
+        let hidden = main_layout(false, &with_bars(&bars));
         assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
         let r = work_area(px(800.0), px(600.0), &hidden, px(0.0), px(0.0), 1.0);
         assert_eq!(xywh(r), (0.0, 0.0, 800.0, 600.0));
@@ -253,7 +287,7 @@ mod tests {
             for (step, width) in [("narrow", 176.0), ("medium", 212.0), ("wide", 256.0)] {
                 let mut bars = BarsSettings::default();
                 bars.left.width = step.to_string();
-                let layout = main_layout(true, &bars);
+                let layout = main_layout(true, &with_bars(&bars));
                 assert_eq!(sidebar_width(&layout), LogicalPx(width), "{scale} {step}");
             }
             assert_eq!(
@@ -265,7 +299,10 @@ mod tests {
         // 모르는 단계는 기본 단계로 읽는다.
         let mut bars = BarsSettings::default();
         bars.left.width = "huge".to_string();
-        assert_eq!(sidebar_width(&main_layout(true, &bars)), LogicalPx(212.0));
+        assert_eq!(
+            sidebar_width(&main_layout(true, &with_bars(&bars))),
+            LogicalPx(212.0)
+        );
     }
 
     fn bars_on(side: &str, width: &str) -> BarsSettings {
@@ -285,35 +322,38 @@ mod tests {
         let mut bars = bars_on("right", "medium");
         bars.left.width = "narrow".to_string();
         bars.right.width = "wide".to_string();
-        let right = main_layout(true, &bars);
+        let right = main_layout(true, &with_bars(&bars));
         assert!(right.left.is_none() && right.top.is_none() && right.bottom.is_none());
         assert_eq!(sidebar_side(&right), Some(BaySide::Right));
         assert_eq!(sidebar_width(&right), LogicalPx(256.0));
         assert!(sidebar_shown(&right));
-        let hidden = main_layout(false, &bars);
+        let hidden = main_layout(false, &with_bars(&bars));
         assert!(!sidebar_shown(&hidden));
         assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
         assert_eq!(sidebar_side(&hidden), Some(BaySide::Right));
 
         bars.sidebar = "left".to_string();
-        let left = main_layout(true, &bars);
+        let left = main_layout(true, &with_bars(&bars));
         assert_eq!(sidebar_side(&left), Some(BaySide::Left));
         assert_eq!(sidebar_width(&left), LogicalPx(176.0));
 
         // 모르는 문자열(정규화를 거치지 않은 debug apply 값)은 기본 변으로 읽는다.
         bars.sidebar = "top".to_string();
-        assert_eq!(sidebar_side(&main_layout(true, &bars)), Some(BaySide::Left));
+        assert_eq!(
+            sidebar_side(&main_layout(true, &with_bars(&bars))),
+            Some(BaySide::Left)
+        );
     }
 
     /// 오른쪽 사이드바의 작업 영역은 x 0에서 시작하고 폭은 창 폭에서 사이드바 폭을 뺀 값이다. 숨기면 창 전체다.
     #[test]
     fn a_right_sidebar_leaves_the_work_area_on_the_left() {
-        let layout = main_layout(true, &bars_on("right", "medium"));
+        let layout = main_layout(true, &with_bars(&bars_on("right", "medium")));
         let r = work_area(px(1280.0), px(720.0), &layout, px(36.0), px(24.0), 1.0);
         assert_eq!(xywh(r), (0.0, 36.0, 1068.0, 660.0));
         let r = work_area(px(2560.0), px(1440.0), &layout, px(72.0), px(48.0), 2.0);
         assert_eq!(xywh(r), (0.0, 72.0, 2136.0, 1320.0));
-        let hidden = main_layout(false, &bars_on("right", "medium"));
+        let hidden = main_layout(false, &with_bars(&bars_on("right", "medium")));
         let r = work_area(px(1280.0), px(720.0), &hidden, px(36.0), px(24.0), 1.0);
         assert_eq!(xywh(r), (0.0, 36.0, 1280.0, 660.0));
 
@@ -321,13 +361,13 @@ mod tests {
         let left = boot_area(
             px(1280.0),
             px(800.0),
-            &boot_layout(&bars_on("left", "medium")),
+            &boot_layout(&with_bars(&bars_on("left", "medium"))),
             1.0,
         );
         let right = boot_area(
             px(1280.0),
             px(800.0),
-            &boot_layout(&bars_on("right", "medium")),
+            &boot_layout(&with_bars(&bars_on("right", "medium"))),
             1.0,
         );
         assert_eq!(xywh(right), (0.0, 0.0, left.width.value(), 800.0));
@@ -347,7 +387,7 @@ mod tests {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
         for scale in [1.0, 1.5] {
             for side in ["left", "right"] {
-                let layout = main_layout(true, &bars_on(side, "medium"));
+                let layout = main_layout(true, &with_bars(&bars_on(side, "medium")));
                 let edge = sidebar_edge_x(screen, &layout, scale).expect("shown");
                 let area = reopen_area(screen, &layout, px(0.0), scale);
                 let expected = if side == "right" {
@@ -359,7 +399,7 @@ mod tests {
                 let width = if side == "right" { 1280.0 - edge } else { edge };
                 assert!((width - 212.0).abs() < 1.0, "{side} {scale}: {width}");
             }
-            let hidden = main_layout(false, &bars_on("right", "medium"));
+            let hidden = main_layout(false, &with_bars(&bars_on("right", "medium")));
             assert_eq!(sidebar_edge_x(screen, &hidden, scale), None);
         }
     }
@@ -389,7 +429,7 @@ mod tests {
         let r = work_area(px(w), px(h), &both, px(36.0), px(24.0), 1.0);
         assert_eq!(xywh(r), (256.0, 36.0, 128.0, h - 36.0 - 24.0));
 
-        let one = main_layout(true, &bars_on("right", "wide"));
+        let one = main_layout(true, &with_bars(&bars_on("right", "wide")));
         let r = work_area(px(w), px(h), &one, px(36.0), px(24.0), 1.0);
         assert_eq!(xywh(r), (0.0, 36.0, 384.0, 420.0));
     }
@@ -399,14 +439,14 @@ mod tests {
         let bars = BarsSettings::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
 
-        let hidden = main_layout(false, &bars);
+        let hidden = main_layout(false, &with_bars(&bars));
         let r = reopen_area(screen, &hidden, px(72.0), 2.0);
         assert_eq!(
             r,
             egui::Rect::from_min_max(egui::pos2(0.0, 36.0), egui::pos2(800.0, 600.0))
         );
 
-        let shown = main_layout(true, &bars);
+        let shown = main_layout(true, &with_bars(&bars));
         let width = bars.left.width_px().value();
         let r = reopen_area(screen, &shown, px(36.0), 1.0);
         assert_eq!(
@@ -419,7 +459,7 @@ mod tests {
     fn boot_area_subtracts_only_the_expanded_sidebar() {
         let bars = BarsSettings::default();
         let width = bars.left.width_px().value();
-        let layout = boot_layout(&bars);
+        let layout = boot_layout(&with_bars(&bars));
 
         let r = boot_area(px(1280.0), px(800.0), &layout, 1.0);
         assert_eq!(xywh(r), (width, 0.0, 1280.0 - width, 800.0));

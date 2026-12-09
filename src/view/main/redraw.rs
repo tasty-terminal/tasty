@@ -235,7 +235,7 @@ impl MainView {
         let gpu = &self.base.gpu;
         let resync = self
             .state
-            .settle_frame_grid(&engine.settings.bars, rescaled, |layout| {
+            .settle_frame_grid(engine.settings, rescaled, |layout| {
                 gpu.grid_size_for_rect(&super::terminal_rect_of(gpu, layout))
             });
         if resync == Some(true) {

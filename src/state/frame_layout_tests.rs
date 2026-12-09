@@ -55,7 +55,11 @@ fn frame(
     rescaled: bool,
 ) -> Frame {
     state.take_pending_intents();
-    state.settle_frame_grid(bars, rescaled, |layout| grid_of(work_area(layout)));
+    state.settle_frame_grid(
+        &crate::adapters::ui::bay::with_bars(bars),
+        rescaled,
+        |layout| grid_of(work_area(layout)),
+    );
     if !state.fullscreen_stage_active() {
         state.resize_all(engine, terminal_rect(state), CW, CH, 1.0);
     }
@@ -128,13 +132,17 @@ fn a_width_step_change_regrids_in_the_same_frame() {
 #[test]
 fn a_width_step_change_sets_the_engine_default_grid() {
     let (mut state, mut session) = test_state();
-    state.settle_frame_grid(&bars_with("medium"), false, |layout| {
-        grid_of(work_area(layout))
-    });
+    state.settle_frame_grid(
+        &crate::adapters::ui::bay::with_bars(&bars_with("medium")),
+        false,
+        |layout| grid_of(work_area(layout)),
+    );
     state.take_pending_intents();
-    let resync = state.settle_frame_grid(&bars_with("wide"), false, |layout| {
-        grid_of(work_area(layout))
-    });
+    let resync = state.settle_frame_grid(
+        &crate::adapters::ui::bay::with_bars(&bars_with("wide")),
+        false,
+        |layout| grid_of(work_area(layout)),
+    );
     assert_eq!(resync, Some(false));
     for intent in state.take_pending_intents() {
         if let crate::intent::Intent::Frame(effect @ FrameEffect::Geometry(_)) = &intent.body {
@@ -242,9 +250,9 @@ fn a_stage_exit_with_a_fresh_reason_regrids_once() {
 fn settling_the_same_layout_reports_no_change() {
     let (mut state, _session) = test_state();
     let bars = BarsSettings::default();
-    state.settle_bay_layout(&bars);
-    assert!(!state.settle_bay_layout(&bars));
-    assert!(state.settle_bay_layout(&bars_with("narrow")));
+    state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
+    assert!(!state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars)));
+    assert!(state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars_with("narrow"))));
 }
 
 fn bars_on(side: &str) -> BarsSettings {

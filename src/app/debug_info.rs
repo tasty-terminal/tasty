@@ -103,13 +103,13 @@ mod tests {
             },
             ..Default::default()
         };
-        state.settle_bay_layout(&bars);
+        state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["sidebar_side"], "right");
         assert_eq!(info["sidebar_width"], 256.0);
 
         state.sidebar_visible = false;
-        state.settle_bay_layout(&bars);
+        state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["sidebar_side"], "right");
         assert_eq!(info["sidebar_width"], 0.0);

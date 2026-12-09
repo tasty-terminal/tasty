@@ -105,15 +105,11 @@ pub(crate) fn window(
         &workspaces,
         None,
     ));
-    // 구분선 중심은 작업 영역과 만나는 변에서 선 굵기의 절반만큼 사이드바 안쪽이다.
-    let half = border / 2.0;
-    let separator_x = match side {
-        BaySide::Right => sidebar.left() + half,
-        _ => sidebar.right() - half,
-    };
-    painter.vline(
-        separator_x,
-        sidebar.y_range(),
+    // 구분선은 본체와 같은 공용 뷰가 작업 영역과 만나는 변에 긋는다.
+    tasty_sidebar::paint_bay_separator(
+        &painter,
+        sidebar,
+        tasty_sidebar::WorkAreaSide::facing(side),
         egui::Stroke::new(border, theme.separator.to_egui_premultiplied()),
     );
     painter.rect_stroke(

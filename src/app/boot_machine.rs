@@ -171,7 +171,7 @@ impl App {
         let font = gpu
             .is_none()
             .then(|| crate::gpu::BootFont::for_window(&window, &settings.appearance));
-        let layout = crate::adapters::ui::bay::boot_layout(&settings.bars);
+        let layout = crate::adapters::ui::bay::boot_layout(&settings);
         let (cols, rows) = match (&gpu, &font) {
             (Some(gpu), _) => crate::app::window_lifecycle::boot_grid_size(gpu, &layout),
             (_, Some(font)) => font.grid(&window, &layout),
@@ -316,7 +316,7 @@ impl App {
         let mut work = self.state.boot.take().expect("native bootstrap");
         work.grid(super::window_lifecycle::boot_grid_size(
             &boot.gpu,
-            &crate::adapters::ui::bay::boot_layout(&work.progress.settings.bars),
+            &crate::adapters::ui::bay::boot_layout(&work.progress.settings),
         ));
         work.advance(
             &mut self.engines.sessions,
@@ -634,7 +634,7 @@ impl App {
                         );
                         work.grid(super::window_lifecycle::boot_grid_for_size(
                             &boot.gpu,
-                            &crate::adapters::ui::bay::boot_layout(&work.progress.settings.bars),
+                            &crate::adapters::ui::bay::boot_layout(&work.progress.settings),
                             accepted,
                         ));
                     }

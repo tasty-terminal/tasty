@@ -235,8 +235,8 @@ pub(super) fn paint_alert_badge(ui: &egui::Ui, th: &Theme, btn_rect: egui::Rect,
         .galley(gp, galley, egui::Color32::from(th.text_on_accent()));
 }
 
-/// 펼친 사이드바의 안쪽(SidePanel 안쪽 `ui`)을 위젯 목록으로 그리고 사용자 동작을 돌려준다.
-/// 호출처가 SidePanel을 연다. `side`는 호출처가 사이드바를 놓은 변이며 그 변에 놓을 수 없는 위젯을 거른다.
+/// 펼친 사이드바의 안쪽(호출처가 사이드바 사각형에 연 `ui`, 본체는 [`crate::show_bay`])을 위젯 목록으로 그리고
+/// 사용자 동작을 돌려준다. `side`는 호출처가 사이드바를 놓은 변이며 그 변에 놓을 수 없는 위젯을 거른다.
 pub fn draw_full_sidebar_view(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,

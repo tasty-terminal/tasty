@@ -302,7 +302,7 @@ fn the_frame_settles_the_bay_layout_before_the_grids_and_the_halted_frame_only_t
     ));
     let settle = only_at(
         &halted,
-        "main.state.settle_bay_layout(&engine.settings.bars);",
+        "main.state.settle_bay_layout(engine.settings);",
         "halt 화면 배치 확정",
     );
     let render = only_at(

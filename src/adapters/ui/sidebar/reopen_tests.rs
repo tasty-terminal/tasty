@@ -27,7 +27,10 @@ fn frame(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer) -> bo
 
 /// `side` 변의 사이드바로 한 패스를 돈다.
 fn frame_on(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer, side: &str) -> bool {
-    state.bay_layout = crate::adapters::ui::bay::main_layout(state.sidebar_visible, &bars(side));
+    state.bay_layout = crate::adapters::ui::bay::main_layout(
+        state.sidebar_visible,
+        &crate::adapters::ui::bay::with_bars(&bars(side)),
+    );
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
         ..Default::default()
@@ -104,7 +107,7 @@ fn the_tab_follows_the_layout_fixed_before_the_frame() {
     let (mut state, _session) = test_state();
     let ctx = egui::Context::default();
     state.bay_layout =
-        crate::adapters::ui::bay::main_layout(false, &crate::settings::BarsSettings::default());
+        crate::adapters::ui::bay::main_layout(false, &crate::settings::Settings::default());
     state.sidebar_visible = true;
     let mut drawn = false;
     drop(ctx.run(egui::RawInput::default(), |ctx| {
@@ -233,7 +236,10 @@ fn frame_over_button_on(
     button: egui::Rect,
     side: &str,
 ) -> bool {
-    state.bay_layout = crate::adapters::ui::bay::main_layout(state.sidebar_visible, &bars(side));
+    state.bay_layout = crate::adapters::ui::bay::main_layout(
+        state.sidebar_visible,
+        &crate::adapters::ui::bay::with_bars(&bars(side)),
+    );
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
         events,
@@ -316,8 +322,10 @@ fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
     state.sidebar_visible = false;
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
     for step in 0..6 {
-        state.bay_layout =
-            crate::adapters::ui::bay::main_layout(state.sidebar_visible, &bars("left"));
+        state.bay_layout = crate::adapters::ui::bay::main_layout(
+            state.sidebar_visible,
+            &crate::adapters::ui::bay::with_bars(&bars("left")),
+        );
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             time: Some(f64::from(step) * delay),
@@ -349,7 +357,10 @@ fn a_right_sidebar_reopens_from_the_right_edge_with_its_tooltip_on_the_left() {
     state.sidebar_visible = false;
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
     for step in 0..6 {
-        state.bay_layout = crate::adapters::ui::bay::main_layout(false, &bars("right"));
+        state.bay_layout = crate::adapters::ui::bay::main_layout(
+            false,
+            &crate::adapters::ui::bay::with_bars(&bars("right")),
+        );
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             time: Some(f64::from(step) * delay),
@@ -473,7 +484,10 @@ fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press
     };
     let panes = [pane];
     let frame = |state: &mut MainViewState, events: Vec<egui::Event>| {
-        state.bay_layout = crate::adapters::ui::bay::main_layout(false, &bars("right"));
+        state.bay_layout = crate::adapters::ui::bay::main_layout(
+            false,
+            &crate::adapters::ui::bay::with_bars(&bars("right")),
+        );
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             events,
