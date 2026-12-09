@@ -268,3 +268,21 @@ fn unidentified_subframe_navigations_keep_every_address_until_commit() {
     frames.clear();
     assert!(t.admits_document(B, &frames), "main commit empties it");
 }
+
+#[test]
+fn an_unknown_subframe_address_closes_every_document_exception_until_commit() {
+    let mut t = TopLevelAdmission::default();
+    let mut frames = SubframeNavigations::default();
+    t.designate(Designation::Next);
+    assert!(t.start(B, StartKind::Other, false, BLOCKED_LOCAL));
+    assert!(t.admits_document(B, &frames));
+    frames.hop_unknown();
+    assert!(
+        !t.admits_document(B, &frames),
+        "an unknown address may be B"
+    );
+    frames.end(1);
+    assert!(!t.admits_document(B, &frames), "no id can end it");
+    frames.clear();
+    assert!(t.admits_document(B, &frames), "main commit reopens it");
+}

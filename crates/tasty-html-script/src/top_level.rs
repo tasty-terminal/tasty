@@ -150,7 +150,8 @@ impl TopLevelAdmission {
 
     /// 이 문서 요청에 top-level 예외를 줄지. 열린 로드의 현재 hop이고, 같은 주소로 가는 subframe 탐색이
     /// 진행 중이지 않아야 한다. 요청에서 frame을 알 수 없는 backend(WebView2)가 subframe 문서 요청에 예외를
-    /// 주지 않게 한다. 둘이 겹치면 main 요청도 막는다(차단 쪽으로 닫는다).
+    /// 주지 않게 한다. 둘이 겹치면 main 요청도 막는다(차단 쪽으로 닫는다). 주소를 모르는 subframe 탐색이
+    /// 있으면 main commit까지 어떤 문서 요청에도 예외를 주지 않는다.
     pub fn admits_document(&self, url: &str, frames: &SubframeNavigations) -> bool {
         self.admits(url) && !frames.claims(url)
     }
@@ -163,11 +164,14 @@ impl TopLevelAdmission {
 
 /// 진행 중인 subframe 탐색의 현재 hop 주소. 탐색 id로 시작·리다이렉트·종료를 따라간다.
 /// id를 모르는 탐색의 주소는 끝을 대조할 수 없어 main commit([`Self::clear`])까지 모두 남긴다.
+/// 주소를 모르는 탐색([`Self::hop_unknown`])이 있으면 main commit까지 모든 주소를 막는다.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubframeNavigations {
     hops: Vec<(u64, String)>,
     /// id를 모르는 탐색이 지난 주소. 서로 덮어쓰지 않는다.
     unidentified: Vec<String>,
+    /// 주소를 읽지 못한 탐색이 있었다. 어느 주소인지 모르므로 main commit까지 모든 주소를 막는다.
+    unknown_address: bool,
 }
 
 impl SubframeNavigations {
@@ -184,6 +188,11 @@ impl SubframeNavigations {
         }
     }
 
+    /// 주소를 읽지 못한 subframe 탐색이 시작했다. 끝을 대조할 수 없으므로 main commit까지 남긴다.
+    pub fn hop_unknown(&mut self) {
+        self.unknown_address = true;
+    }
+
     /// subframe 탐색이 끝났다(완료·실패·취소).
     pub fn end(&mut self, id: u64) {
         self.hops.retain(|(i, _)| *i != id);
@@ -193,11 +202,13 @@ impl SubframeNavigations {
     pub fn clear(&mut self) {
         self.hops.clear();
         self.unidentified.clear();
+        self.unknown_address = false;
     }
 
-    /// 이 주소로 가는 subframe 탐색이 진행 중인지.
+    /// 이 주소로 가는 subframe 탐색이 진행 중인지. 주소를 읽지 못한 탐색이 있으면 어느 주소든 참이다.
     pub fn claims(&self, url: &str) -> bool {
-        self.hops.iter().any(|(_, hop)| same_target(hop, url))
+        self.unknown_address
+            || self.hops.iter().any(|(_, hop)| same_target(hop, url))
             || self.unidentified.iter().any(|hop| same_target(hop, url))
     }
 }

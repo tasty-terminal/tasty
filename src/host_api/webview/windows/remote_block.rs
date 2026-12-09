@@ -142,6 +142,7 @@ pub(super) fn navigation_starting(
 /// - `FrameNavigationStarting`·`FrameNavigationCompleted`: subframe 탐색의 hop 주소를 기록하고 지운다.
 ///   id를 읽지 못한 탐색의 주소는 끝을 대조할 수 없어 서로 덮어쓰지 않고 main commit까지 모두 남긴다
 ///   (차단 쪽으로 닫는다). 완료 때 id를 읽지 못한 탐색도 그 주소를 main commit까지 남긴다.
+///   주소를 읽지 못한 탐색이 있으면 main commit까지 모든 문서 예외를 닫는다.
 /// - `HistoryChanged`: 같은 문서 이동(fragment 이력, `Navigate`의 fragment 주소)은 `NavigationStarting` 없이
 ///   기록만 바꾼다. 그 이동을 지목한 [`Designation::Next`](tasty_html_script::top_level::Designation)가
 ///   남아 뒤의 페이지 이동을 열지 않게 지운다. 문서를 바꾸는 탐색은 이 이벤트보다 먼저 시작해 지목을 소비한다.
@@ -169,12 +170,26 @@ pub(super) fn install(
             };
             let mut uri = PWSTR::null();
             // SAFETY: 위와 같다. 반환 URI의 할당은 호출자가 해제한다.
-            unsafe { args.Uri(&mut uri)? };
-            // SAFETY: uri는 위 호출이 채운 NUL 종료 문자열이다.
-            let url = unsafe { uri.to_string() }.unwrap_or_default();
-            // SAFETY: WebView2가 CoTaskMemAlloc으로 할당한 문자열을 한 번만 해제한다.
-            unsafe { CoTaskMemFree(Some(uri.0 as *const c_void)) };
-            frames_start.borrow_mut().hop(id, &url);
+            let url = match unsafe { args.Uri(&mut uri) } {
+                Ok(()) => {
+                    // SAFETY: uri는 위 호출이 채운 NUL 종료 문자열이다.
+                    let url = unsafe { uri.to_string() }.map_err(|e| e.to_string());
+                    // SAFETY: WebView2가 CoTaskMemAlloc으로 할당한 문자열을 한 번만 해제한다.
+                    unsafe { CoTaskMemFree(Some(uri.0 as *const c_void)) };
+                    url
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            match url {
+                Ok(url) => frames_start.borrow_mut().hop(id, &url),
+                Err(e) => {
+                    tracing::warn!(
+                        "WebView surface {surface_id}: frame Uri failed ({e}); \
+                         document exceptions are closed until the next main commit"
+                    );
+                    frames_start.borrow_mut().hop_unknown();
+                }
+            }
             Ok(())
         },
     ));
