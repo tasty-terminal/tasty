@@ -8,6 +8,19 @@ use crate::adapters::ui::attach_notice::{AttachNoticeView, AttachNotices};
 use crate::runtime::engine_read::EngineRead;
 use tasty_sidebar::WorkspaceEntryView;
 
+/// 행 표지(상태어·레일 칩)가 보이는 상태. 아직 화면이 없는 행이라도 이번 실행에서 사용자나 원격 Tasty 가
+/// 끊었으면 `disconnected` 다. 연결 팝업의 모양(마지막 화면 위인지)은 이 값이 아니라 연결 상태로 정한다.
+pub(crate) fn mark_state(
+    state: RemoteRowState,
+    view: crate::remote::state::RowView,
+) -> RemoteRowState {
+    let ended = (view.user_disconnected || view.force_detached) && !view.closed_elsewhere;
+    match state {
+        RemoteRowState::NotConnected if ended => RemoteRowState::Disconnected,
+        state => state,
+    }
+}
+
 /// 안내 이유를 행 팝업·툴팁의 이유 문장으로 옮긴다.
 pub(crate) fn reason_of(kind: RowNoticeKind) -> RemoteRowReason {
     match kind {
@@ -63,7 +76,7 @@ pub(super) fn with_remote_row(
         return view;
     };
     let state = engine.remote_row_state(ws.id);
-    view.row_state = Some(state);
+    view.row_state = Some(mark_state(state, engine.remote_row_view(ws.id)));
     if state != RemoteRowState::Connected {
         view.busy_count = 0;
     }
@@ -74,6 +87,40 @@ pub(super) fn with_remote_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 화면이 없는 행의 표지는 사용자·원격 끊음이면 disconnected, 보류·다른 곳에서 닫힘·그 밖은 그대로다.
+    #[test]
+    fn a_bare_row_ended_by_a_disconnect_marks_disconnected() {
+        use crate::remote::state::RowView;
+        let n = RemoteRowState::NotConnected;
+        let d = RemoteRowState::Disconnected;
+        let user = RowView {
+            user_disconnected: true,
+            ..RowView::default()
+        };
+        let forced = RowView {
+            force_detached: true,
+            ..RowView::default()
+        };
+        let held = RowView {
+            held: true,
+            ..RowView::default()
+        };
+        let closed = RowView {
+            closed_elsewhere: true,
+            ..user
+        };
+        assert_eq!(mark_state(n, user), d);
+        assert_eq!(mark_state(n, forced), d);
+        assert_eq!(mark_state(n, held), n);
+        assert_eq!(mark_state(n, closed), n);
+        assert_eq!(mark_state(n, RowView::default()), n);
+        assert_eq!(
+            mark_state(RemoteRowState::Connecting, user),
+            RemoteRowState::Connecting
+        );
+        assert_eq!(mark_state(d, held), d);
+    }
 
     /// 대상 변경 안내는 행 팝업·툴팁에서 프로필 이름을 넣은 `remote.row.reason.target_changed` 문장이다.
     #[test]

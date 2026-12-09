@@ -194,6 +194,8 @@ pub(crate) fn popup_kind(
         RemoteRowState::Disconnected if has_reason => K::Failed,
         RemoteRowState::Disconnected => K::GaveUp,
         RemoteRowState::NotConnected if view.closed_elsewhere => K::Closed,
+        // 첫 연결 중에 사용자가 끊은 행은 아직 화면이 없어도 사용자 끊음이다.
+        RemoteRowState::NotConnected if view.user_disconnected => K::User,
         RemoteRowState::NotConnected if view.force_detached => K::Server,
         RemoteRowState::NotConnected if view.held => K::Held,
         RemoteRowState::NotConnected if has_reason => K::Failed,
@@ -435,6 +437,8 @@ mod tests {
         assert_eq!(popup_kind(n, view(false, false), true), K::Failed);
         assert_eq!(popup_kind(n, view(true, false), true), K::Closed);
         assert_eq!(popup_kind(n, view(false, false), false), K::Idle);
+        assert_eq!(popup_kind(n, view(false, true), false), K::User);
+        assert_eq!(popup_kind(n, view(true, true), false), K::Closed);
         assert_eq!(popup_kind(n, marked(true, false), true), K::Server);
         assert_eq!(popup_kind(n, marked(false, true), true), K::Held);
         assert_eq!(

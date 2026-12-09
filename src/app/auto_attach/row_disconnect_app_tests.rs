@@ -137,6 +137,47 @@ fn a_connecting_row_without_queued_attempts_is_disconnected_not_already() {
     assert!(app.remote.user_disconnected.contains(&ROW));
 }
 
+/// Given 첫 연결 중이라 이번 실행에서 아직 화면이 없는 저장 행, When 사용자가 끊으면, Then 연결 팝업은
+/// 아직 붙지 않은 행(Not connected)이 아니라 사용자 끊음 종류다. 화면이 없으니 형상 없는 모양(Connect)이다.
+#[test]
+fn a_row_disconnected_while_first_connecting_shows_the_user_kind() {
+    alone!("a_row_disconnected_while_first_connecting_shows_the_user_kind");
+    let event_loop = event_loop();
+    let mut app = saved_row_app(&event_loop, None);
+    app.remote.active.insert(ROW);
+
+    assert_disconnected_now(&disconnect(&mut app, ROW), "connecting");
+    assert_eq!(
+        popup_kind_of(&mut app, ROW),
+        tasty_ui_widgets::RemoteRowPopupKind::User
+    );
+    let engine = app.saved_remote_row_engine(ROW).expect("the row engine");
+    let read = app.engines.get(engine).expect("the row engine").read();
+    assert!(!read.remote_row_state(ROW).had_shape());
+    // 팝업은 마지막 화면 위 모양(scrim·Reconnect)이 아니라 빈 workspace 모양(Connect)이다.
+    let ws = read
+        .workspaces()
+        .into_iter()
+        .find(|ws| ws.id == ROW)
+        .expect("the row");
+    assert_eq!(
+        crate::adapters::ui::popup::remote_row::wanted(&read, ws),
+        Some(false)
+    );
+    let copy = tasty_ui_widgets::remote_row_popup_copy(
+        tasty_ui_widgets::RemoteRowPopupKind::User,
+        false,
+        tasty_ui_widgets::REMOTE_ROW_USER_BODY_STAY,
+    );
+    assert_eq!(copy.button, tasty_ui_widgets::REMOTE_ROW_CONNECT_KEY);
+    // 행 표지(`sidebar::remote_row::mark_state`)가 disconnected 로 읽는 사실: 화면 없는 행의 사용자 끊음.
+    assert_eq!(
+        read.remote_row_state(ROW),
+        tasty_ui_widgets::RemoteRowState::NotConnected
+    );
+    assert!(read.remote_row_view(ROW).user_disconnected);
+}
+
 /// Given 재시작 뒤 아직 붙지 않은 저장 행, When 끊기를 보내면, Then 이미 끊겼다고 답하되 끊음 표지를 걸어
 /// 그 행을 쓰는 요청이 자동으로 연결하지 않고 `user_disconnected` 로 거절된다.
 #[test]
