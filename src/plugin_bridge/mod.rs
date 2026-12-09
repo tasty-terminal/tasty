@@ -25,6 +25,17 @@ pub mod wire_scroll;
 pub use tasty_host_plugin::host_actions;
 pub use tasty_host_plugin::host_cmd;
 
+/// 플러그인 egui가 두 패스 사이의 실제 경과 시간을 계산하도록 mesh context의 `time`에 넣는 초.
+/// host 프로세스 하나의 단조 시계라 로컬 pane·popup·banner·attach 미러가 같은 원점을 쓴다.
+#[cfg(feature = "gui")]
+pub(crate) fn mesh_time_now() -> f64 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+}
+
 /// egui의 논리 사각형을 GPU mesh 합성용 물리 사각형으로 변환한다.
 #[cfg(feature = "gui")]
 pub(crate) fn mesh_region_of(

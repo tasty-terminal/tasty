@@ -4,8 +4,6 @@
 //! 물리 화면 좌표를 ppp로 나누어 surface 기준 논리 좌표로 보낸다.
 
 use std::collections::HashSet;
-use std::sync::OnceLock;
-use std::time::Instant;
 
 use winit::event::{ElementState, MouseButton};
 use winit::keyboard::{Key as WinitKey, KeyCode, NamedKey, PhysicalKey};
@@ -22,12 +20,6 @@ use crate::state::mesh_frames::{MeshButtonRoute, MeshButtonStage, MeshPress, Mes
 
 use super::MainView;
 use crate::view::ui::View as _;
-
-/// 두 egui 프레임 사이의 실제 경과 시간을 계산하도록 공통 Instant 기준의 초를 보낸다.
-fn mesh_time_now() -> f64 {
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64()
-}
 
 /// 숨겨진 surface도 전체 재전송에 마지막 컨텍스트가 필요해 레이아웃에 존재하는 동안 상태를 유지한다.
 #[derive(Default)]
@@ -409,7 +401,7 @@ impl MainView {
                 height_px: h,
                 pixels_per_point: ppp,
                 raw_input: RawInputWire {
-                    time: Some(mesh_time_now()),
+                    time: Some(crate::plugin_bridge::mesh_time_now()),
                     focused: told,
                     modifiers,
                     events,
@@ -455,7 +447,7 @@ impl MainView {
                 height_px: h,
                 pixels_per_point: f32::from_bits(ppp_bits),
                 raw_input: RawInputWire {
-                    time: Some(mesh_time_now()),
+                    time: Some(crate::plugin_bridge::mesh_time_now()),
                     focused: false,
                     modifiers: ModifiersWire::default(),
                     events: Vec::new(),
