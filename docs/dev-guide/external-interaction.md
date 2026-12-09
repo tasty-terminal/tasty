@@ -119,7 +119,9 @@ tasty 가 단일라인 tell 을 본문과 제출 `\r` 을 **한 문자열(`"{msg
 일반 메시지 전달인 `tasty claude tell`과 `tasty codex tell`은 계속 사용한다.
 `surface.completion`의 attention 표시와 작업 DAG의 completion strategy도 별개 기능이다.
 
-부모 Claude는 사용 가능한 Monitor로 파일을 구독할 수 있다. Codex 대화에서 spawn한 자식의
+부모 Claude는 `tasty claude install`이 설치한 완료 알림 mod로 이 파일의 새 줄을 받는다
+([자동 mod 수신](#부모-claude-운영-규약--자동-mod-수신)). mod를 쓸 수 없을 때만
+Monitor로 파일을 구독한다([Monitor arm](#부모-claude-운영-규약--monitor-arm)). Codex 대화에서 spawn한 자식의
 턴 결과는 [Codex 부모에게 결과 반환](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md#codex-부모에게-결과-반환)으로
 부모 thread의 대기열에 참조로 들어간다. 이 송신은 completion-log writer와 별개다. 파일에
 기록됐다는 사실만으로 부모가 읽었거나 새 턴을 시작했다고 보고하지 않는다. idle·입력 대기·중단·exit 알림은 작업 성공의 증명이 아니다.
@@ -324,7 +326,7 @@ Monitor의 전달은 외부 도구 동작에 의존한다. 기존 관측에는 i
 ### 일반 교훈
 
 - 수신 세션 상태(busy/idle)에 의존하는 PTY 입력 주입은 완료 알림의 **단일 경로로 부적합**하다.
-  파일 append + 에이전트가 직접 시작한 감시(Monitor tail)가 상태 독립적이다.
+  파일 append + 수신 측 감시(Claude 완료 알림 mod, 또는 대체 경로인 Monitor tail)가 상태 독립적이다.
 - writer(plugin)와 reader(conductor)가 같은 파일을 가리키려면 기준 경로를 하나로 정하고,
   호스트가 **양쪽 프로세스 모두**에 부모 루트를 env 로 내려줘야 한다 — plugin spawn
   (`tasty-host-plugin`)뿐 아니라 conductor를 실행한 터미널 PTY spawn
