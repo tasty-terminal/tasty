@@ -733,7 +733,8 @@ pub enum SettingsItemDecl {
 
     /// 수치 입력. host 는 Input(+선택적 suffix) 으로 그리고 f64 로 저장한다(정수 표기 가능).
     /// `min`/`max` 가 주어지면 clamp 범위이며 `default` 는 그 범위 안이어야 한다(검증).
-    /// 값 판정 규칙은 [`crate::settings_rule::NumberRule`] 이다.
+    /// 값 판정 규칙은 [`crate::settings_rule::NumberRule`] 이고, 정수 선언 항목은
+    /// [`crate::settings_rule::IntegerRule`] 이 정수를 f64 로 바꾸지 않고 판정한다.
     Number {
         id: String,
         label_key: String,

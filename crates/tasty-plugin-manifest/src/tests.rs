@@ -2733,6 +2733,47 @@ fn settings_pages_number_integer_accepts_integer_literals() {
     }
 }
 
+/// 정수 선언의 경계·`default` 는 적은 정수 그대로 읽고 정확히 비교한다. f64 로는 같은 수가 되는 역전된
+/// 선언(2^53+1 > 2^53)을 거절하고, 같은 값을 정수 선언 없이 적으면 지금처럼 f64 로 비교해 통과한다.
+#[test]
+fn settings_pages_integer_declaration_compares_exact_integers() {
+    let inverted = "default = 9007199254740992\n        min = 9007199254740993\n        max = 9007199254740992";
+    let err = parse(&number_item_manifest(&format!(
+        "        integer = true\n        {inverted}"
+    )))
+    .expect_err("inverted exact integers")
+    .to_string();
+    assert!(
+        err.contains("number min (9007199254740993) > max (9007199254740992)"),
+        "unexpected error: {err}"
+    );
+    parse(&number_item_manifest(&format!("        {inverted}")))
+        .expect("without integer the values compare as f64");
+    let above = "default = 9007199254740993\n        max = 9007199254740992";
+    let err = parse(&number_item_manifest(&format!(
+        "        integer = true\n        {above}"
+    )))
+    .expect_err("default above max")
+    .to_string();
+    assert!(err.contains("default (9007199254740993) > max"), "{err}");
+    let m = parse(&number_item_manifest(
+        "        integer = true\n        default = 0\n        max = -9007199254740993",
+    ))
+    .expect_err("default above a negative max")
+    .to_string();
+    assert!(m.contains("default (0) > max (-9007199254740993)"), "{m}");
+    let m = parse(&number_item_manifest(
+        "        integer = true\n        default = -9007199254740993\n        min = -9223372036854775808\n        max = -9007199254740993",
+    ))
+    .expect("exact bounds");
+    let rule = m.contributes.settings_pages[0].items[0]
+        .integer_rule()
+        .expect("integer rule");
+    assert_eq!(rule.min, Some(i64::MIN));
+    assert_eq!(rule.max, Some(-9_007_199_254_740_993));
+    assert_eq!(rule.conform(0), -9_007_199_254_740_993);
+}
+
 #[test]
 fn settings_pages_invalid_storage_key_rejected() {
     let s = settings_items_manifest(

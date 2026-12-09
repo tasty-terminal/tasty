@@ -815,10 +815,16 @@ impl Manifest {
                 }
             }
             SettingsItemDecl::Number {
-                default, min, max, ..
+                default,
+                min,
+                max,
+                integer,
+                ..
             } => {
+                use crate::settings_rule::cmp_declared;
+                use std::cmp::Ordering::{Greater, Less};
                 if let (Some(mn), Some(mx)) = (min, max)
-                    && mn > mx
+                    && cmp_declared(*mn, *mx, *integer) == Some(Greater)
                 {
                     anyhow::bail!(
                         "contributes.settings_pages '{}' item '{}': number min ({}) > max ({})",
@@ -829,7 +835,7 @@ impl Manifest {
                     );
                 }
                 if let Some(mn) = min
-                    && default < mn
+                    && cmp_declared(*default, *mn, *integer) == Some(Less)
                 {
                     anyhow::bail!(
                         "contributes.settings_pages '{}' item '{}': number default ({}) < min ({})",
@@ -840,7 +846,7 @@ impl Manifest {
                     );
                 }
                 if let Some(mx) = max
-                    && default > mx
+                    && cmp_declared(*default, *mx, *integer) == Some(Greater)
                 {
                     anyhow::bail!(
                         "contributes.settings_pages '{}' item '{}': number default ({}) > max ({})",
