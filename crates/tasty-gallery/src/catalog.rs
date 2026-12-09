@@ -2200,6 +2200,12 @@ pub fn pages() -> Vec<Page> {
                             Some("Full 212 expands names; collapsed 52 rail keeps icon slots"),
                             components::sidebar::draw,
                         ),
+                        spec(
+                            "bar-reopen",
+                            "Bar reopen tab",
+                            Some("A collapsed bar is gone; one tab on the work area's edge opens it again"),
+                            components::bar_reopen::draw,
+                        ),
                         spec("workspace-row-running-count", "Workspace row — running count", Some("Bare numeral between the dot and the name; running terminal surfaces, hidden tabs in, plugin surfaces out; 0 draws no numeral"), components::sidebar_running_count::draw),
                         spec("notification-summary", "Notification summary", Some("Unread error, warning and info · expanded and rail"), components::notification_panel::draw_summary),
                         spec(

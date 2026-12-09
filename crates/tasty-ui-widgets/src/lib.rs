@@ -16,6 +16,7 @@ mod balanced_wrap;
 mod banner;
 mod banner_more_row;
 mod banner_more_unknown;
+mod bar_reopen;
 mod boot_error;
 pub mod brand;
 mod button;
@@ -450,6 +451,10 @@ pub use toggle::{
     switch_on_raised, switch_with_label_color,
 };
 pub use tooltip::{Tooltip, TooltipPlacement, tooltip_hover_delay_elapsed};
+
+pub use bar_reopen::{
+    BarReopenEdge, BarReopenState, bar_reopen_button, bar_reopen_rect, paint_bar_reopen,
+};
 pub use tree_row::{
     italicize_name, tree_row, tree_row_cut, tree_row_icon_center, tree_row_matching,
     tree_row_with_tail, tree_row_with_tail_fg,

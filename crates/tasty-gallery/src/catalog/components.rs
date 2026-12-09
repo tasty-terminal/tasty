@@ -6,6 +6,7 @@
 
 pub mod apply_preset;
 pub mod approval;
+pub mod bar_reopen;
 pub mod category_dialogs;
 pub mod clipboard_viewer;
 pub mod collapsed_popup;
