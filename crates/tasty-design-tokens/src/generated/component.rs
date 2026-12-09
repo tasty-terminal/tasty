@@ -195,6 +195,25 @@ pub mod banner {
     pub const TITLE_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_BODY;
 }
 
+pub mod bar {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.bar-reopen-depth` → `{primitive.size-16}` = 16px
+    pub const REOPEN_DEPTH: LogicalPx = crate::generated::primitive::SIZE_16;
+
+    /// `component.bar-reopen-edge-inset` → `{semantic.space-xs}` = 4px
+    pub const REOPEN_EDGE_INSET: LogicalPx = crate::generated::semantic::SPACE_XS;
+
+    /// `component.bar-reopen-icon-size` → `{semantic.icon-size-xs}` = 12px
+    pub const REOPEN_ICON_SIZE: LogicalPx = crate::generated::semantic::ICON_SIZE_XS;
+
+    /// `component.bar-reopen-length` → `{primitive.size-24}` = 24px
+    pub const REOPEN_LENGTH: LogicalPx = crate::generated::primitive::SIZE_24;
+
+    /// `component.bar-reopen-radius` → `{semantic.radius}` = 4px
+    pub const REOPEN_RADIUS: LogicalPx = crate::generated::semantic::RADIUS;
+}
+
 pub mod boot {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -1116,6 +1135,9 @@ pub mod link {
 
     /// `component.link-remote-gap` → `{semantic.space-xs}` = 4px
     pub const REMOTE_GAP: LogicalPx = crate::generated::semantic::SPACE_XS;
+
+    /// `component.link-remote-specimen-tooltip-room` → `{primitive.size-56}` = 56px
+    pub const REMOTE_SPECIMEN_TOOLTIP_ROOM: LogicalPx = crate::generated::primitive::SIZE_56;
 }
 
 pub mod listctrl {
@@ -1383,6 +1405,9 @@ pub mod notice {
 
     /// `component.notice-search-specimen-width` → `{primitive.size-240}` = 240px
     pub const SEARCH_SPECIMEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_240;
+
+    /// `component.notice-split-specimen-width` → `{primitive.size-760}` = 760px
+    pub const SPLIT_SPECIMEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_760;
 }
 
 pub mod notification {
@@ -1862,6 +1887,22 @@ pub mod restore {
     pub const NOTICE_WIDTH: LogicalPx = super::notice::COLUMN_WIDTH;
 }
 
+pub mod search {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.search-bar-counter-font-size` → `{semantic.font-size-counter}` = 12px
+    pub const BAR_COUNTER_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_COUNTER;
+
+    /// `component.search-bar-counter-width` → `{primitive.size-40}` = 40px
+    pub const BAR_COUNTER_WIDTH: LogicalPx = crate::generated::primitive::SIZE_40;
+
+    /// `component.search-bar-divider-height` → `{primitive.size-16}` = 16px
+    pub const BAR_DIVIDER_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_16;
+
+    /// `component.search-bar-toggle-font-size` → `{semantic.font-size-caption}` = 11px
+    pub const BAR_TOGGLE_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_CAPTION;
+}
+
 pub mod segmented {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -2050,6 +2091,9 @@ pub mod status_dot {
 
 pub mod statusbar {
     use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.statusbar-branch-max-width` → `{primitive.size-160}` = 160px
+    pub const BRANCH_MAX_WIDTH: LogicalPx = crate::generated::primitive::SIZE_160;
 
     /// `component.statusbar-dot-size` → `{component.status-dot-size-compact}` = 6px
     pub const DOT_SIZE: LogicalPx = super::status_dot::SIZE_COMPACT;

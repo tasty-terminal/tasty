@@ -85,6 +85,9 @@ pub const FONT_SIZE_BRAND_WORDMARK: LogicalPx = super::primitive::FONT_SIZE_17;
 /// `semantic.font-size-caption` → `{primitive.font-size-11}` = 11px
 pub const FONT_SIZE_CAPTION: LogicalPx = super::primitive::FONT_SIZE_11;
 
+/// `semantic.font-size-counter` → `{primitive.font-size-12}` = 12px
+pub const FONT_SIZE_COUNTER: LogicalPx = super::primitive::FONT_SIZE_12;
+
 /// `semantic.font-size-heading` → `{primitive.font-size-13}` = 13px
 pub const FONT_SIZE_HEADING: LogicalPx = super::primitive::FONT_SIZE_13;
 

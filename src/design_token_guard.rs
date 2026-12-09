@@ -603,6 +603,11 @@ const PATHLESS_LENGTH_TOKENS: &[(&str, &str)] = &[
          이름이라 이 토큰의 경로가 아니다",
     ),
     (
+        "semantic.font-size-counter",
+        "component `search-bar-counter-font-size` 의 alias 로만 쓰인다 — 그 접근자는 역할 \
+         이름이라 이 토큰의 경로가 아니다",
+    ),
+    (
         "semantic.icon-size-window-caption",
         "component `titlebar-caption-glyph-size` 의 alias 로만 쓰인다 — 그 접근자는 역할 \
          이름이라 이 토큰의 경로가 아니다",

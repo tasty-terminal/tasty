@@ -193,11 +193,11 @@ fn builtin_contrasts_match_the_recorded_contrast() {
     // 잰 칸·건넌 칸 수(page 기록이 바뀌면 함께 바뀐다). 건넌 칸은 대비 기록이나 잉크 값이 없는 칸이다.
     assert_eq!(
         (same, skipped, given, translucent),
-        (4891, 5454, 33, 66),
+        (4963, 5454, 33, 66),
         "same, skipped, given, translucent"
     );
     // n/255 바탕으로만 재면 기록과 다른 칸(대조값).
-    assert_eq!(off_rounded, 992);
+    assert_eq!(off_rounded, 1022);
 }
 
 /// 맞춤 칸 하나의 (토큰 알파 바탕, n/255 바탕, 등급).

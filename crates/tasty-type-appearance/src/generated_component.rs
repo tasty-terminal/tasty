@@ -550,6 +550,72 @@ impl crate::theme::Theme {
         self.font_size_body
     }
 
+    /// `component.bar-reopen-bg` → `{semantic.surface-raised}`
+    #[inline]
+    pub fn bar_reopen_bg(&self) -> HexColor {
+        self.surface_raised()
+    }
+
+    /// `component.bar-reopen-bg-hover` → `{semantic.overlay-hover}`
+    #[inline]
+    pub fn bar_reopen_bg_hover(&self) -> PremulColor {
+        self.overlay_hover()
+    }
+
+    /// `component.bar-reopen-bg-press` → `{semantic.overlay-active}`
+    #[inline]
+    pub fn bar_reopen_bg_press(&self) -> PremulColor {
+        self.overlay_active()
+    }
+
+    /// `component.bar-reopen-border` → `{semantic.border-strong}`
+    #[inline]
+    pub fn bar_reopen_border(&self) -> HexColor {
+        self.border_strong()
+    }
+
+    /// `component.bar-reopen-corner-inset` → `calc(1 * var(--tasty-bar-reopen-depth) + 1 * var(--tasty-space-xs))` = 20px
+    #[inline]
+    pub fn bar_reopen_corner_inset(&self) -> LogicalPx {
+        LogicalPx(self.bar_reopen_depth().value() * 1.0 + self.spacing_xs.value() * 1.0)
+    }
+
+    /// `component.bar-reopen-depth` → `{primitive.size-16}` = 16px
+    #[inline]
+    pub fn bar_reopen_depth(&self) -> LogicalPx {
+        LogicalPx((16.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bar-reopen-edge-inset` → `{semantic.space-xs}` = 4px
+    #[inline]
+    pub fn bar_reopen_edge_inset(&self) -> LogicalPx {
+        self.spacing_xs
+    }
+
+    /// `component.bar-reopen-fg` → `{semantic.text-secondary}`
+    #[inline]
+    pub fn bar_reopen_fg(&self) -> HexColor {
+        self.text_secondary()
+    }
+
+    /// `component.bar-reopen-icon-size` → `{semantic.icon-size-xs}` = 12px
+    #[inline]
+    pub fn bar_reopen_icon_size(&self) -> LogicalPx {
+        self.icon_glyph_size_xs
+    }
+
+    /// `component.bar-reopen-length` → `{primitive.size-24}` = 24px
+    #[inline]
+    pub fn bar_reopen_length(&self) -> LogicalPx {
+        LogicalPx((24.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bar-reopen-radius` → `{semantic.radius}` = 4px
+    #[inline]
+    pub fn bar_reopen_radius(&self) -> LogicalPx {
+        self.corner_radius
+    }
+
     /// `component.boot-error-glyph` → `{semantic.accent-danger}`
     #[inline]
     pub fn boot_error_glyph(&self) -> HexColor {
@@ -3336,6 +3402,12 @@ impl crate::theme::Theme {
         self.spacing_xs
     }
 
+    /// `component.link-remote-specimen-tooltip-room` → `{primitive.size-56}` = 56px
+    #[inline]
+    pub fn link_remote_specimen_tooltip_room(&self) -> LogicalPx {
+        LogicalPx((56.0 * self.ui_zoom).round())
+    }
+
     /// `component.listctrl-chevron-fg` → `{semantic.text-muted}`
     #[inline]
     pub fn listctrl_chevron_fg(&self) -> HexColor {
@@ -4180,6 +4252,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn notice_search_specimen_width(&self) -> LogicalPx {
         LogicalPx((240.0 * self.ui_zoom).round())
+    }
+
+    /// `component.notice-split-specimen-width` → `{primitive.size-760}` = 760px
+    #[inline]
+    pub fn notice_split_specimen_width(&self) -> LogicalPx {
+        LogicalPx((760.0 * self.ui_zoom).round())
     }
 
     /// `component.notification-badge-error-bg` → `{semantic.notify-error}`
@@ -5422,6 +5500,30 @@ impl crate::theme::Theme {
         self.border_strong()
     }
 
+    /// `component.search-bar-counter-font-size` → `{semantic.font-size-counter}` = 12px
+    #[inline]
+    pub fn search_bar_counter_font_size(&self) -> LogicalPx {
+        LogicalPx((12.0 * self.ui_zoom).round())
+    }
+
+    /// `component.search-bar-counter-width` → `{primitive.size-40}` = 40px
+    #[inline]
+    pub fn search_bar_counter_width(&self) -> LogicalPx {
+        LogicalPx((40.0 * self.ui_zoom).round())
+    }
+
+    /// `component.search-bar-divider-height` → `{primitive.size-16}` = 16px
+    #[inline]
+    pub fn search_bar_divider_height(&self) -> LogicalPx {
+        LogicalPx((16.0 * self.ui_zoom).round())
+    }
+
+    /// `component.search-bar-toggle-font-size` → `{semantic.font-size-caption}` = 11px
+    #[inline]
+    pub fn search_bar_toggle_font_size(&self) -> LogicalPx {
+        self.font_size_caption
+    }
+
     /// `component.segmented-gap` → `{primitive.size-6}` = 6px
     #[inline]
     pub fn segmented_gap(&self) -> LogicalPx {
@@ -6004,6 +6106,12 @@ impl crate::theme::Theme {
         self.accent_warning_on_active()
     }
 
+    /// `component.statusbar-branch-max-width` → `{primitive.size-160}` = 160px
+    #[inline]
+    pub fn statusbar_branch_max_width(&self) -> LogicalPx {
+        LogicalPx((160.0 * self.ui_zoom).round())
+    }
+
     /// `component.statusbar-dot-size` → `{component.status-dot-size-compact}` = 6px
     #[inline]
     pub fn statusbar_dot_size(&self) -> LogicalPx {
@@ -6416,6 +6524,16 @@ impl crate::theme::Theme {
     #[inline]
     pub fn tab_strip_action_gap(&self) -> LogicalPx {
         LogicalPx((2.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tab-strip-action-slot` → `calc(2 * var(--tasty-space-sm) + 2 * var(--tasty-icon-button-size-sm) + 1 * var(--tasty-tab-strip-action-gap))` = 66px
+    #[inline]
+    pub fn tab_strip_action_slot(&self) -> LogicalPx {
+        LogicalPx(
+            self.spacing_sm.value() * 2.0
+                + self.icon_button_size_sm().value() * 2.0
+                + self.tab_strip_action_gap().value() * 1.0,
+        )
     }
 
     /// `component.tab-strip-width` → `{semantic.tab-width}` = 150px
