@@ -338,6 +338,7 @@ pub fn draw_collapsed_sidebar_view(
                 let (tools_btn_rect, tools_resp) =
                     ui.allocate_exact_size(collapsed_icon_size(th), egui::Sense::click());
                 resize_priority_hovered |= tools_resp.hovered();
+                crate::SidebarAnchor::Tools.record(ui, tools_btn_rect);
                 paint_icon_button(ui, th, tools_btn_rect, &tools_resp, icons::TOOLS);
                 let tools_resp = tools_resp.on_hover_text(props.tools_hover);
                 if tools_resp.clicked() {
@@ -348,6 +349,7 @@ pub fn draw_collapsed_sidebar_view(
                 let (rect, resp) =
                     ui.allocate_exact_size(collapsed_icon_size(th), egui::Sense::click());
                 resize_priority_hovered |= resp.hovered();
+                crate::SidebarAnchor::Plugins.record(ui, rect);
                 paint_icon_button(ui, th, rect, &resp, icons::PLUG);
                 if resp.clicked() {
                     actions.push(SidebarCollapsedAction::Plugins);
@@ -360,6 +362,7 @@ pub fn draw_collapsed_sidebar_view(
                 let (rect, resp) =
                     ui.allocate_exact_size(collapsed_icon_size(th), egui::Sense::click());
                 resize_priority_hovered |= resp.hovered();
+                crate::SidebarAnchor::Settings.record(ui, rect);
                 paint_icon_button(ui, th, rect, &resp, icons::SETTINGS);
                 if resp.clicked() {
                     actions.push(SidebarCollapsedAction::Settings);
@@ -368,6 +371,7 @@ pub fn draw_collapsed_sidebar_view(
             });
         });
 
+    crate::SidebarAnchor::Workspaces.record(ui, ui.available_rect_before_wrap());
     ui.vertical_centered(|ui| {
         vspace(ui, th.spacing_xs);
         if let Some(sections) = props.categories {

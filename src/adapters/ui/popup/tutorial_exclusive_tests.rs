@@ -68,7 +68,11 @@ fn enter_does_not_press_the_tutorial_button_after_a_plugin_popup_takes_the_focus
     let ctx = Context::default();
     let mgr = manager_with_r_popup(&mut state);
     // 첫 주제의 첫 단계는 콘텐츠 영역을 가리키는 읽기 단계라 다음 단추가 늘 켜져 있다.
-    state.tutorial.request_start(0);
+    let topic = tasty_tutorial::all_topics()
+        .iter()
+        .position(|topic| topic.id == "explore")
+        .unwrap();
+    state.tutorial.request_start(topic);
     state.tutorial.keyboard_focus = true;
     window_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
     window_frame(&ctx, &mut state, &engine.read(), &mgr, Vec::new());
@@ -119,7 +123,11 @@ fn an_enter_before_a_popup_press_in_the_same_batch_advances_the_tutorial() {
     let engine = session.borrow_mut();
     let ctx = Context::default();
     let mgr = manager_with_r_popup(&mut state);
-    state.tutorial.request_start(0);
+    let topic = tasty_tutorial::all_topics()
+        .iter()
+        .position(|topic| topic.id == "explore")
+        .unwrap();
+    state.tutorial.request_start(topic);
     state.tutorial.keyboard_focus = true;
     let mut input = WindowInput::default();
     let pass = |state: &mut RequestContext, input: &mut WindowInput| {

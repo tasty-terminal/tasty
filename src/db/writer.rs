@@ -34,7 +34,7 @@ pub(crate) enum Reply {
 /// 튜토리얼 재개 위치 저장. `expected`는 View가 마지막으로 확인한 row_version이다.
 #[derive(Debug, Clone)]
 pub(crate) struct Save {
-    pub(crate) topic: &'static str,
+    pub(crate) topic: String,
     pub(crate) revision: u32,
     pub(crate) step: &'static str,
     pub(crate) completed: bool,
@@ -50,7 +50,7 @@ pub(crate) enum StateRequest {
     },
     TutorialLoad {
         owner: Arc<()>,
-        topics: Vec<(&'static str, u32)>,
+        topics: Vec<(String, u32)>,
     },
     TutorialSave {
         owner: Arc<()>,
@@ -129,7 +129,7 @@ impl std::fmt::Display for StateError {
 pub(crate) type StateCompletion = Completion<StateOutput, StateError>;
 pub(crate) type StateQueue = Handle<StateExecutor>;
 
-type Versions = BTreeMap<(&'static str, u32), (i64, i64)>;
+type Versions = BTreeMap<(String, u32), (i64, i64)>;
 
 /// View별로 자기 저장이 성공한 버전 구간. 빠른 연속 저장이 마지막 확인 버전을 다시 싣고 와도
 /// 자기 성공만 따라 잇고 다른 View의 변경은 채택하지 않는다.
@@ -150,7 +150,7 @@ impl Chains {
         &mut self,
         conn: &Connection,
         owner: &Arc<()>,
-        topics: &[(&'static str, u32)],
+        topics: &[(String, u32)],
     ) -> rusqlite::Result<Reply> {
         let records = topics
             .iter()
@@ -162,7 +162,7 @@ impl Chains {
 
     fn save(&mut self, tx: &Connection, owner: &Arc<()>, save: &Save) -> rusqlite::Result<Reply> {
         let versions = self.versions(owner);
-        let key = (save.topic, save.revision);
+        let key = (save.topic.clone(), save.revision);
         let chain = versions
             .get(&key)
             .copied()
@@ -170,7 +170,7 @@ impl Chains {
         let expected = chain.map_or(save.expected, |(_, last)| last);
         let (record, updated) = crate::store::tutorial_progress::save(
             tx,
-            save.topic,
+            &save.topic,
             save.revision,
             save.step,
             save.completed,

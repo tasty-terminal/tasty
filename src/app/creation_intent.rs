@@ -89,6 +89,16 @@ pub(crate) fn resolve(
             scope: crate::app::command::RestoreScope::Local,
         },
         #[cfg(feature = "gui")]
+        Intent::PrepareTutorial {
+            example_layout: true,
+            ..
+        } => DomainIntent::ApplyPreset {
+            kind: tasty_presets::PresetKind::Workspace,
+            name: crate::i18n::t("tutorial.step_example_intro_title").into(),
+            category: None,
+            target_pane_id: None,
+        },
+        #[cfg(feature = "gui")]
         Intent::PrepareTutorial { cwd_source, .. } => DomainIntent::CreateWorkspace {
             cwd: cwd_of(*cwd_source),
             kind: "terminal".into(),

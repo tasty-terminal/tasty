@@ -388,6 +388,7 @@ fn new_workspace_inherits_the_cwd_of_the_surface_chosen_at_input() {
         Some(DomainIntent::CreateWorkspace { cwd, .. }) if cwd == Some(b.clone())
     ));
     let tutorial = Intent::PrepareTutorial {
+        example_layout: false,
         ticket: std::sync::Weak::new(),
         cwd_source: source,
     }

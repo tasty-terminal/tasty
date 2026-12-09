@@ -1,9 +1,11 @@
-use crate::{MarkerTarget, TutorialRuntime, all_topics, callout, catalog, marker};
+use crate::{MarkerTarget, TutorialRuntime, callout, catalog, marker};
 use tasty_i18n::t;
 use tasty_type_appearance::theme::Theme;
 
 pub struct OverlayLayout {
     pub content: egui::Rect,
+    pub sidebar: [Option<egui::Rect>; 4],
+    pub categories_enabled: bool,
     pub pane: Option<egui::Rect>,
     pub surface: Option<egui::Rect>,
     pub in_workspace: bool,
@@ -31,7 +33,11 @@ pub fn resolve_marker_rect(
         MarkerTarget::TabHeader => pane.map(|p| {
             egui::Rect::from_min_size(p.min, egui::vec2(p.width(), tab_height.min(p.height())))
         }),
-        MarkerTarget::Summary => None,
+        MarkerTarget::WorkspaceList
+        | MarkerTarget::Tools
+        | MarkerTarget::Plugins
+        | MarkerTarget::Settings
+        | MarkerTarget::Summary => None,
     }
 }
 
@@ -54,24 +60,30 @@ impl TutorialRuntime {
         let Some(a) = self.active else {
             return TutorialAction::None;
         };
-        let topic = &all_topics()[a.topic];
+        let topic = self.entry(a.topic);
         let step = &topic.steps[a.step];
+        let title = t(topic
+            .plugin
+            .map_or(step.title_key, |p| p.title_key.as_str()))
+        .to_owned();
         let OverlayLayout {
             content,
+            sidebar,
+            categories_enabled,
             pane,
             surface,
             in_workspace,
             keyboard_focus,
         } = layout;
         let target = in_workspace
-            .then(|| {
-                resolve_marker_rect(
-                    step.target,
-                    content,
-                    pane,
-                    surface,
-                    theme.tab_bar_height.value(),
-                )
+            .then(|| match step.target {
+                MarkerTarget::WorkspaceList => sidebar[0],
+                MarkerTarget::Tools => sidebar[1],
+                MarkerTarget::Plugins => sidebar[2],
+                MarkerTarget::Settings => sidebar[3],
+                other => {
+                    resolve_marker_rect(other, content, pane, surface, theme.tab_bar_height.value())
+                }
             })
             .flatten();
         let missing = !in_workspace || (step.target != MarkerTarget::Summary && target.is_none());
@@ -82,7 +94,12 @@ impl TutorialRuntime {
         let mut body = if missing {
             t("tutorial.target_missing").to_owned()
         } else {
-            t(step.body_key).to_owned()
+            t(if step.id == "sidebar_groups" && categories_enabled {
+                "tutorial.groups_enabled"
+            } else {
+                topic.plugin.map_or(step.body_key, |p| p.body_key.as_str())
+            })
+            .to_owned()
         };
         if let Some(action) = step.action {
             let shortcut = shortcut_or_unset(step, shortcut_for(action), |key| t(key).to_owned());
@@ -103,7 +120,12 @@ impl TutorialRuntime {
             body.push_str(&format!("\n\n{}", t("tutorial.setup_error")));
         }
         let prepare = step.requirement == catalog::Requirement::Prepare && !ready;
-        let size = callout::measure_callout(ctx, theme, t(step.title_key), &body, screen.size());
+        let mut size = callout::measure_callout(ctx, theme, &title, &body, screen.size());
+        let screenshot =
+            (step.id == "remote_badge" && !missing).then(|| callout::remote_badge(ctx));
+        if let Some(image) = screenshot.as_ref() {
+            size.y = (size.y + size.x * image.aspect_ratio().recip()).min(screen.height());
+        }
         let placement = callout::place_callout(
             target.unwrap_or(egui::Rect::from_center_size(
                 screen.center(),
@@ -114,21 +136,30 @@ impl TutorialRuntime {
             theme.spacing_md.value(),
             theme.spacing_sm.value(),
         );
+        let button_enabled = ready || (prepare && !self.preparing);
+        let focus_next = keyboard_focus
+            && button_enabled
+            && (self.focused_step != Some(a) || ctx.memory(|m| m.focused().is_none()));
+        let total = topic.steps.len();
+        if focus_next {
+            self.focused_step = Some(a);
+        }
         let click = callout::draw_callout(
             ctx,
             theme,
             placement,
             callout::CalloutProps {
+                screenshot: screenshot.as_ref(),
                 step: a.step + 1,
-                total: topic.steps.len(),
-                title: t(step.title_key),
+                total,
+                title: &title,
                 body: &body,
                 first: a.step == 0,
-                last: a.step + 1 == topic.steps.len(),
+                last: a.step + 1 == total,
                 size,
-                ready: ready || (prepare && !self.preparing),
+                ready: button_enabled,
                 prepare,
-                keyboard_focus,
+                focus_next,
                 anchored: target.is_some_and(|target| {
                     !target.intersects(egui::Rect::from_min_size(placement.pos, size))
                 }),

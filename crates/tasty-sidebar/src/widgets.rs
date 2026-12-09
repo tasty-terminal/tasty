@@ -138,6 +138,9 @@ pub(super) fn draw_stack(
                 egui::vec2(bay.width(), span.length.value()),
             );
             let slot = egui::emath::GuiRounding::round_ui(slot);
+            if *kind == BayWidget::Workspaces {
+                crate::SidebarAnchor::Workspaces.record(ui, slot);
+            }
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .id_salt(kind.id())

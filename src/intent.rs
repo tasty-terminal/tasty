@@ -238,6 +238,7 @@ pub enum Intent {
     /// Practice setup completion belongs to this original tutorial attempt.
     #[cfg(feature = "gui")]
     PrepareTutorial {
+        example_layout: bool,
         ticket: std::sync::Weak<()>,
         /// 연습 workspace의 cwd 상속 원본. 입력 때 선택된 surface다.
         cwd_source: Option<u32>,

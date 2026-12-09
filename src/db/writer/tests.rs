@@ -159,7 +159,7 @@ fn save(
         StateRequest::TutorialSave {
             owner: owner.clone(),
             save: Save {
-                topic,
+                topic: topic.into(),
                 revision: 1,
                 step,
                 completed,
@@ -175,7 +175,7 @@ fn load(queue: &StateQueue, owner: &Arc<()>, topics: &[&'static str]) -> Tutoria
         queue,
         StateRequest::TutorialLoad {
             owner: owner.clone(),
-            topics: topics.iter().map(|t| (*t, 1)).collect(),
+            topics: topics.iter().map(|t| ((*t).into(), 1)).collect(),
         },
     )
     .unwrap()
@@ -550,7 +550,7 @@ fn a_commit_that_fails_is_not_reported_as_saved() {
         .submit(StateRequest::TutorialSave {
             owner: owner.clone(),
             save: Save {
-                topic: "basics",
+                topic: "basics".into(),
                 revision: 1,
                 step: "one",
                 completed: false,
@@ -611,7 +611,7 @@ fn lock_contention_maps_to_busy_with_nothing_written() {
     let request = || StateRequest::TutorialSave {
         owner: owner.clone(),
         save: Save {
-            topic: "basics",
+            topic: "basics".into(),
             revision: 1,
             step: "one",
             completed: false,
@@ -760,7 +760,7 @@ fn a_full_queue_refuses_without_losing_the_visible_list_and_reaping_frees_the_bu
             &f.shared.queue,
             StateRequest::TutorialLoad {
                 owner: Arc::new(()),
-                topics: vec![("basics", 1)],
+                topics: vec![("basics".into(), 1)],
             }
         ),
         Err(SubmitError::Saturated { .. })
@@ -802,7 +802,7 @@ fn shutdown_drains_accepted_saves_and_refuses_later_ones() {
             &f.shared.queue,
             StateRequest::TutorialLoad {
                 owner,
-                topics: vec![("basics", 1)],
+                topics: vec![("basics".into(), 1)],
             }
         ),
         Err(SubmitError::Closed)

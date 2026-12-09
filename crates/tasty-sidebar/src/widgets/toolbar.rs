@@ -52,12 +52,23 @@ pub(crate) fn draw(
 
     for item in items {
         vspace(ui, STRUCT_GAP_2);
-        let (icon, label) = match item {
-            ToolbarItem::ToolsMenu => (icons::TOOLS, props.tools_label),
-            ToolbarItem::Plugins => (icons::PLUG, props.plugins_label),
-            ToolbarItem::Settings => (icons::SETTINGS, props.settings_label),
+        let (icon, label, anchor) = match item {
+            ToolbarItem::ToolsMenu => {
+                (icons::TOOLS, props.tools_label, crate::SidebarAnchor::Tools)
+            }
+            ToolbarItem::Plugins => (
+                icons::PLUG,
+                props.plugins_label,
+                crate::SidebarAnchor::Plugins,
+            ),
+            ToolbarItem::Settings => (
+                icons::SETTINGS,
+                props.settings_label,
+                crate::SidebarAnchor::Settings,
+            ),
         };
         let response = draw_ghost_block_button(ui, th, Some(icon), label);
+        anchor.record(ui, response.rect);
         *resize_priority_hovered |= response.hovered();
         if response.clicked() {
             actions.push(match item {

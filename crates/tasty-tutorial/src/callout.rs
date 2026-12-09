@@ -162,7 +162,29 @@ pub enum CalloutClick {
     Practice,
 }
 
+pub(super) fn remote_badge(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::new("tutorial_remote_badge");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let image = image::load_from_memory(include_bytes!("../assets/remote-workspace.png"))
+        .expect("bundled remote workspace screenshot")
+        .to_rgba8();
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(
+        [image.width() as usize, image.height() as usize],
+        image.as_raw(),
+    );
+    let texture = ctx.load_texture(
+        "remote workspace badge",
+        pixels,
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
+}
+
 pub struct CalloutProps<'a> {
+    pub screenshot: Option<&'a egui::TextureHandle>,
     pub step: usize,
     pub total: usize,
     pub title: &'a str,
@@ -172,7 +194,7 @@ pub struct CalloutProps<'a> {
     pub ready: bool,
     pub prepare: bool,
     pub size: egui::Vec2,
-    pub keyboard_focus: bool,
+    pub focus_next: bool,
     pub anchored: bool,
 }
 
@@ -240,6 +262,13 @@ pub fn draw_callout(
                                     .strong()
                                     .color(theme.text_primary().to_egui()),
                             );
+                            if let Some(texture) = props.screenshot {
+                                let width = ui.available_width().min(texture.size_vec2().x);
+                                ui.image((
+                                    texture.id(),
+                                    egui::vec2(width, width / texture.aspect_ratio()),
+                                ));
+                            }
                             ui.label(
                                 egui::RichText::new(props.body)
                                     .size(theme.font_size_caption.value())
@@ -308,13 +337,11 @@ pub fn draw_callout(
                             t("tutorial.btn_next")
                         };
                         // 초기 포커스는 할당 직후 요청해 첫 표시 패스에 링이 있다.
-                        let focus_next =
-                            props.keyboard_focus && ui.memory(|m| m.focused().is_none());
                         let next = Button::new(label)
                             .variant(ButtonVariant::Primary)
                             .size(ControlSize::Sm)
                             .enabled(props.ready)
-                            .request_focus(focus_next)
+                            .request_focus(props.focus_next)
                             .show(ui, theme);
                         if next.clicked() {
                             action = CalloutClick::Next;
@@ -472,6 +499,7 @@ mod tests {
                             &theme,
                             placement,
                             CalloutProps {
+                                screenshot: None,
                                 step: 2,
                                 total: 6,
                                 title,
@@ -481,7 +509,7 @@ mod tests {
                                 ready: false,
                                 prepare: false,
                                 size,
-                                keyboard_focus: false,
+                                focus_next: false,
                                 anchored: false,
                             },
                         )
@@ -552,6 +580,7 @@ mod tests {
                         theme,
                         placement,
                         CalloutProps {
+                            screenshot: None,
                             step: 2,
                             total: 6,
                             title: "Title",
@@ -561,7 +590,7 @@ mod tests {
                             ready: true,
                             prepare: false,
                             size,
-                            keyboard_focus: false,
+                            focus_next: false,
                             anchored: true,
                         },
                     );

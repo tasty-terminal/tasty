@@ -1,16 +1,14 @@
 //! Shared topic content and the gallery tutorial specimens.
 
-use super::{BASICS_STEPS, COMPOSITE_NOTE, COMPOSITE_WHEN};
+use super::{BASICS_STEPS, COMPOSITE_WHEN};
 
 #[test]
-fn only_the_last_basics_step_has_no_marker() {
-    let summaries: Vec<_> = BASICS_STEPS
-        .iter()
-        .enumerate()
-        .filter(|(_, step)| step.target == tasty_tutorial::MarkerTarget::Summary)
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(summaries, [BASICS_STEPS.len() - 1]);
+fn screen_structure_points_at_sidebar_widgets() {
+    use tasty_tutorial::MarkerTarget::*;
+    assert_eq!(
+        BASICS_STEPS.iter().map(|s| s.target).collect::<Vec<_>>(),
+        [WorkspaceList, WorkspaceList, Tools, Plugins, Settings]
+    );
 }
 
 #[test]
@@ -32,18 +30,6 @@ fn composite_texts_state_the_app_step_count_and_order() {
     assert!(
         COMPOSITE_WHEN.starts_with(&format!("Step 1/{n} ")),
         "{COMPOSITE_WHEN}"
-    );
-    let middle: Vec<&str> = BASICS_STEPS[1..n - 1].iter().map(|s| s.id).collect();
-    let order = middle.join(" → ");
-    assert!(
-        COMPOSITE_NOTE.contains(&format!("move the marker {order}:")),
-        "{COMPOSITE_NOTE}"
-    );
-    // 탭 헤더(페인 상단 띠)와 서피스(탭 바 아래)는 서로를 담지 않는다. 마커는 옮겨 갈 뿐이다.
-    assert!(!COMPOSITE_NOTE.contains("containment"), "{COMPOSITE_NOTE}");
-    assert!(
-        COMPOSITE_NOTE.contains(&format!("last step ({})", BASICS_STEPS[n - 1].id)),
-        "{COMPOSITE_NOTE}"
     );
 }
 
@@ -492,7 +478,7 @@ fn selected_topic_row_border_paints_the_design_token() {
     use crate::catalog::components::painted::paint;
     for (name, th) in marker_themes() {
         let active = th.surface_active().to_egui();
-        let selected = paint(|ui| super::topic_row(ui, &th, 1, "T", "D", true, false));
+        let selected = paint(|ui| super::topic_popup(ui, &th, false));
         let frames: Vec<_> = stroked_rects(&selected.shapes)
             .into_iter()
             .filter(|r| r.fill == active)

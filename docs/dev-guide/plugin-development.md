@@ -833,3 +833,14 @@ hook callback 뒤에 반드시 할 로컬 정리가 있다면 호스트 호출 �
 예를 들어 surface가 이미 닫힌 Claude hook은 host 알림 실패 때문에 로컬 hook 상태 정리까지 건너뛰지 않는다.
 호출 성공으로 위장하는 것이 아니라 warning과 로컬 정리를 함께 수행하는 규칙이다.
 정리가 없는 경로는 기존 오류 전파를 유지할 수 있다. Codex hook 등과 모양만 맞추려고 일괄 변경하지 않는다.
+
+## 튜토리얼 가이드 제공
+
+매니페스트의 `[contributes.tutorial]`에 플러그인의 번역 키 두 개를 지정하면 활성 플러그인의 가이드가 튜토리얼 목록의 커스텀 탭에 나타난다. 제목과 사용 방법을 플러그인의 `lang/` 파일에 함께 배포한다. 가이드를 읽는 데 별도 IPC 호출이나 권한은 필요하지 않다.
+
+```toml
+[contributes.tutorial]
+title_key = "my_plugin.tutorial.title"
+body_key = "my_plugin.tutorial.body"
+order = 10 # 같은 탭 안의 표시 순서. 생략하면 0
+```

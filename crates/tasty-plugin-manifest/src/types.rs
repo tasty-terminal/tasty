@@ -515,8 +515,19 @@ pub enum HookMode {
     Observe,
 }
 
+/// A reading guide whose localized content ships with its provider.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TutorialGuide {
+    #[serde(default)]
+    pub order: u16,
+    pub title_key: String,
+    pub body_key: String,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Contributes {
+    #[serde(default)]
+    pub tutorial: Option<TutorialGuide>,
     #[serde(default)]
     pub commands: Vec<CommandDecl>,
     #[serde(default)]

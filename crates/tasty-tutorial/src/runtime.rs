@@ -53,11 +53,14 @@ pub struct TutorialRuntime {
     pub active: Option<ActiveTutorial>,
     pub pending_start: Option<usize>,
     pub popup_selected: usize,
+    pub track: crate::catalog::Track,
+    pub(crate) plugin_guides: Vec<(crate::PluginGuide, bool)>,
     pub progress: Vec<Progress>,
     pub practice: Option<PracticeContext>,
     pub preparing: bool,
     preparation: Option<std::sync::Arc<()>>,
     pub keyboard_focus: bool,
+    pub(crate) focused_step: Option<ActiveTutorial>,
     pub callout_rect: Option<egui::Rect>,
     /// 직전 패스에 말풍선을 실제로 그렸는지(메인 창 패스 시작 `InputPassState::begin_key_pass` 가 거짓으로 비우고
     /// `draw_tutorial_overlay` 가 그린 뒤 참으로 적는다. 중단도 비운다). 경로의 Window 붙은
@@ -75,11 +78,14 @@ impl Default for TutorialRuntime {
             active: None,
             pending_start: None,
             popup_selected: 0,
+            track: Default::default(),
+            plugin_guides: Vec::new(),
             progress: vec![Progress::default(); all_topics().len()],
             practice: None,
             preparing: false,
             preparation: None,
             keyboard_focus: false,
+            focused_step: None,
             callout_rect: None,
             callout_drawn: false,
             save_error: false,
@@ -112,7 +118,7 @@ impl TutorialRuntime {
     }
 
     pub fn request_start(&mut self, topic: usize) {
-        if topic < all_topics().len() {
+        if topic < self.progress.len() && self.entry(topic).visible {
             self.pending_start = Some(topic);
         }
     }
@@ -121,16 +127,18 @@ impl TutorialRuntime {
         let Some(topic) = self.pending_start.take() else {
             return;
         };
-        let def = &all_topics()[topic];
+        let def = self.entry(topic);
+        let steps = def.steps;
         // Runtime object IDs cannot be resumed after returning to the catalog.
-        let step = if def.id == "layout-practice" {
+        let step = if def.plugin.is_none() && matches!(def.id, "layout-practice" | "layout") {
             0
         } else {
-            self.progress[topic].resume.min(def.steps.len() - 1)
+            self.progress[topic].resume.min(steps.len() - 1)
         };
+        self.focused_step = None;
         self.active = Some(ActiveTutorial { topic, step });
         self.progress[topic].started = true;
-        self.fulfilled = vec![false; def.steps.len()];
+        self.fulfilled = vec![false; steps.len()];
         self.practice = None;
         self.preparation = None;
         self.preparing = false;
@@ -140,7 +148,7 @@ impl TutorialRuntime {
 
     pub fn ready(&self) -> bool {
         self.active.is_some_and(|a| {
-            all_topics()[a.topic].steps[a.step].requirement == Requirement::Read
+            self.entry(a.topic).steps[a.step].requirement == Requirement::Read
                 || self.fulfilled[a.step]
         })
     }
@@ -153,7 +161,7 @@ impl TutorialRuntime {
         if !self.ready() {
             return false;
         }
-        if active.step + 1 == all_topics()[active.topic].steps.len() {
+        if active.step + 1 == self.entry(active.topic).steps.len() {
             self.progress[active.topic].completed = true;
             self.interrupt();
             self.progress[active.topic].resume = 0;
@@ -204,7 +212,7 @@ impl TutorialRuntime {
         let Some(a) = self.active else {
             return;
         };
-        let req = all_topics()[a.topic].steps[a.step].requirement;
+        let req = self.entry(a.topic).steps[a.step].requirement;
         let matched = match (req, self.practice, event) {
             (Requirement::OpenPalette, _, PracticeEvent::OpenPalette) => true,
             (
@@ -290,7 +298,7 @@ mod tests {
     #[test]
     fn practice_needs_the_right_object_and_does_not_auto_advance() {
         let mut r = TutorialRuntime::default();
-        r.request_start(1);
+        r.request_start(2);
         r.start_pending();
         assert!(!r.advance());
         assert_eq!(r.active.unwrap().step, 0);
@@ -322,7 +330,7 @@ mod tests {
     #[test]
     fn interrupted_setup_cannot_reenter() {
         let mut r = TutorialRuntime::default();
-        r.request_start(1);
+        r.request_start(2);
         r.start_pending();
         r.preparing = true;
         r.interrupt();

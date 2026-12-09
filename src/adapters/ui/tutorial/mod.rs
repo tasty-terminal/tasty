@@ -47,7 +47,25 @@ pub fn draw_tutorial_overlay(
     if !state.tutorial_history.loading() {
         state.tutorial.start_pending();
     }
-    if state.tutorial.active.is_none() {
+    let Some(active) = state.tutorial.active else {
+        return;
+    };
+    let entry = state.tutorial.entry(active.topic);
+    let example_layout = entry.plugin.is_none() && entry.id == "layout";
+    if example_layout
+        && state.tutorial.practice.is_none()
+        && !state.tutorial.preparing
+        && !state.tutorial.setup_error
+    {
+        let ticket = state.tutorial.begin_preparation();
+        state.dispatch_intent(
+            crate::intent::Intent::PrepareTutorial {
+                ticket,
+                example_layout,
+                cwd_source: None,
+            }
+            .from_user_menu("tutorial.prepare"),
+        );
         return;
     }
     // A popup that is the focus node owns the input, host or plugin. The palette itself fulfills the
@@ -81,7 +99,16 @@ pub fn draw_tutorial_overlay(
     let surface = surface_id
         .and_then(|id| layout.surface_rects.iter().find(|(sid, _)| *sid == id))
         .map(|(_, r)| *r);
+    use tasty_sidebar::SidebarAnchor;
     let frame = OverlayLayout {
+        sidebar: [
+            SidebarAnchor::Workspaces,
+            SidebarAnchor::Tools,
+            SidebarAnchor::Plugins,
+            SidebarAnchor::Settings,
+        ]
+        .map(|anchor| anchor.rect(ctx)),
+        categories_enabled: engine.settings.general.workspace_categories_enabled,
         content,
         pane,
         surface,
@@ -105,8 +132,12 @@ pub fn draw_tutorial_overlay(
         TutorialAction::Prepare(ticket) => {
             let cwd_source = state.focused_surface_id(engine);
             state.dispatch_intent(
-                crate::intent::Intent::PrepareTutorial { ticket, cwd_source }
-                    .from_user_menu("tutorial.prepare"),
+                crate::intent::Intent::PrepareTutorial {
+                    ticket,
+                    example_layout,
+                    cwd_source,
+                }
+                .from_user_menu("tutorial.prepare"),
             );
         }
         TutorialAction::Save { topic, completed } => {

@@ -1,5 +1,5 @@
 //! Tutorial topic picker drawn inside the host popup.
-use crate::{TutorialRuntime, all_topics};
+use crate::{TutorialRuntime, catalog::TRACKS};
 use tasty_i18n::t;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::tokens::{STRUCT_GAP_2, TUTORIAL_STEP_GAP_X};
@@ -12,7 +12,10 @@ pub fn tutorial_topics_default_size() -> egui::Vec2 {
     egui::vec2(360.0, 360.0)
 }
 
+#[derive(Default)]
 pub struct TopicKeys {
+    pub left: bool,
+    pub right: bool,
     pub down: bool,
     pub up: bool,
     pub confirm: bool,
@@ -26,13 +29,6 @@ pub fn draw_topics(
     keys: TopicKeys,
 ) -> bool {
     let mut close = false;
-    if keys.down {
-        tutorial.popup_selected = (tutorial.popup_selected + 1).min(all_topics().len() - 1);
-    }
-    if keys.up {
-        tutorial.popup_selected = tutorial.popup_selected.saturating_sub(1);
-    }
-
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
     let width = ui.available_width();
 
@@ -69,6 +65,67 @@ pub fn draw_topics(
         });
     hsep(ui, th, width);
 
+    let labels = [
+        "tutorial.track_basic",
+        "tutorial.track_advanced",
+        "tutorial.track_depth",
+        "tutorial.track_custom",
+    ]
+    .map(t);
+    let current = TRACKS
+        .iter()
+        .position(|track| *track == tutorial.track)
+        .unwrap_or(0);
+    let range = ui.available_rect_before_wrap().x_range();
+    let clicked = tasty_ui_widgets::draw_tab_strip(
+        ui,
+        th,
+        &tasty_ui_widgets::TabStripData {
+            labels: &labels,
+            active: current,
+            x_range: range,
+        },
+    );
+    let next = clicked.unwrap_or_else(|| {
+        if keys.left {
+            current.saturating_sub(1)
+        } else if keys.right {
+            (current + 1).min(TRACKS.len() - 1)
+        } else {
+            current
+        }
+    });
+    if current != next {
+        tutorial.track = TRACKS[next];
+    }
+    let mut rows: Vec<usize> = (0..tutorial.progress.len())
+        .filter(|&i| {
+            let entry = tutorial.entry(i);
+            entry.visible && entry.track == tutorial.track
+        })
+        .collect();
+    if tutorial.track == crate::Track::Custom {
+        rows.sort_by_key(|&index| {
+            let guide = tutorial.entry(index).plugin.expect("custom guide");
+            (guide.order, guide.owner.as_str())
+        });
+    }
+    if rows.is_empty() {
+        ui.label(t("tutorial.custom_empty"));
+        return close;
+    }
+    let position = rows
+        .iter()
+        .position(|i| *i == tutorial.popup_selected)
+        .unwrap_or(0);
+    let position = if keys.up {
+        position.saturating_sub(1)
+    } else if keys.down {
+        (position + 1).min(rows.len() - 1)
+    } else {
+        position
+    };
+    tutorial.popup_selected = rows[position];
     egui::Frame::new()
         .inner_margin(egui::Margin::same(th.spacing_sm.value() as i8))
         .show(ui, |ui| {
@@ -78,22 +135,38 @@ pub fn draw_topics(
                 .drag_to_scroll(false)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
-                    for (i, topic) in all_topics().iter().enumerate() {
+                    for (number, &i) in rows.iter().enumerate() {
+                        let topic = tutorial.entry(i);
                         let sel = tutorial.popup_selected == i;
                         let status = if tutorial.progress[i].completed {
-                            t("tutorial.status_done")
+                            (
+                                t("tutorial.status_done"),
+                                tasty_ui_widgets::TagVariant::Success,
+                            )
                         } else if tutorial.progress[i].started {
-                            t("tutorial.status_progress")
+                            (
+                                t("tutorial.status_progress"),
+                                tasty_ui_widgets::TagVariant::Accent,
+                            )
                         } else {
-                            t("tutorial.status_new")
+                            (
+                                t("tutorial.status_new"),
+                                tasty_ui_widgets::TagVariant::Default,
+                            )
                         };
-                        let description = format!("{} · {}", t(topic.desc_key), status);
-                        if ui
-                            .push_id(topic.id, |ui| {
-                                topic_row(ui, th, i + 1, t(topic.title_key), &description, sel)
-                            })
-                            .inner
-                        {
+                        let row = TopicRow {
+                            number: number + 1,
+                            title: t(topic.title_key),
+                            description: if topic.plugin.is_some() {
+                                topic.description
+                            } else {
+                                t(topic.description)
+                            },
+                            provider: topic.plugin.is_some(),
+                            selected: sel,
+                            status,
+                        };
+                        if ui.push_id(topic.id, |ui| topic_row(ui, th, row)).inner {
                             tutorial.popup_selected = i;
                         }
                     }
@@ -163,14 +236,23 @@ pub fn draw_topics(
 
 /// 주제 행 — 인덱스 캡 + 제목/설명. 클릭되면 `true`(선택). 선택 시 surface-active
 /// + accent 캡 + `tutorial-topic-selected-border` 보더.
-fn topic_row(
-    ui: &mut egui::Ui,
-    th: &tasty_type_appearance::theme::Theme,
-    n: usize,
-    title: &str,
-    desc: &str,
-    sel: bool,
-) -> bool {
+struct TopicRow<'a> {
+    number: usize,
+    title: &'a str,
+    description: &'a str,
+    provider: bool,
+    selected: bool,
+    status: (&'a str, tasty_ui_widgets::TagVariant),
+}
+fn topic_row(ui: &mut egui::Ui, th: &Theme, row: TopicRow<'_>) -> bool {
+    let TopicRow {
+        number: n,
+        title,
+        description: desc,
+        provider,
+        selected: sel,
+        status,
+    } = row;
     let border = if sel {
         th.tutorial_topic_selected_border().to_egui()
     } else {
@@ -208,7 +290,12 @@ fn topic_row(
                     egui::FontId::monospace(th.font_size_micro.value()),
                     cap_fg,
                 );
+                let text_width = (ui.available_width()
+                    - tasty_ui_widgets::tag_width(ui, th, status.0)
+                    - TUTORIAL_STEP_GAP_X)
+                    .max(0.0);
                 ui.vertical(|ui| {
+                    ui.set_width(text_width);
                     ui.spacing_mut().item_spacing.y = STRUCT_GAP_2.value();
                     let (title_fg, desc_fg) = if sel {
                         (th.text_on_active(), th.text_on_active())
@@ -220,12 +307,23 @@ fn topic_row(
                             .size(th.font_size_body.value())
                             .color(title_fg.to_egui()),
                     );
-                    ui.label(
-                        egui::RichText::new(desc)
-                            .size(th.font_size_caption.value())
-                            .color(desc_fg.to_egui()),
-                    );
+                    if provider {
+                        tasty_ui_widgets::tag_mono(
+                            ui,
+                            th,
+                            desc,
+                            tasty_ui_widgets::TagVariant::Default,
+                            false,
+                        );
+                    } else {
+                        ui.label(
+                            egui::RichText::new(desc)
+                                .size(th.font_size_caption.value())
+                                .color(desc_fg.to_egui()),
+                        );
+                    }
                 });
+                tasty_ui_widgets::tag(ui, th, status.0, status.1, false);
             });
         });
     ui.interact(resp.response.rect, resp.response.id, egui::Sense::click())
@@ -275,7 +373,18 @@ mod tests {
             let ctx = egui::Context::default();
             let out = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    topic_row(ui, &th, 1, "T", "D", true);
+                    topic_row(
+                        ui,
+                        &th,
+                        TopicRow {
+                            number: 1,
+                            title: "T",
+                            description: "D",
+                            provider: false,
+                            selected: true,
+                            status: ("New", tasty_ui_widgets::TagVariant::Default),
+                        },
+                    );
                 });
             });
             let mut rects = Vec::new();

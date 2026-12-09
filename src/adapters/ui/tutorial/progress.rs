@@ -39,10 +39,10 @@ impl History {
     }
 
     pub fn load_progress(&mut self, tour: &mut TutorialRuntime) {
-        tour.catalog_loaded = true;
         if self.loading() {
             return;
         }
+        tour.catalog_loaded = true;
         for topic in 0..tour.progress.len() {
             if tour.progress[topic].dirty {
                 self.save_progress(tour, topic);
@@ -52,7 +52,14 @@ impl History {
             tour.save_error = true;
             return;
         }
-        match self.client.load() {
+        self.progress_generations.resize(tour.progress.len(), 0);
+        let topics = (0..tour.progress.len())
+            .map(|i| {
+                let entry = tour.entry(i);
+                (entry.progress_key(), entry.revision)
+            })
+            .collect();
+        match self.client.load(topics) {
             Ok(receipt) => self.pending_progress.push_back(Pending {
                 topic: None,
                 generations: self.progress_generations.clone(),
@@ -65,16 +72,17 @@ impl History {
         }
     }
     pub fn save_progress(&mut self, tour: &mut TutorialRuntime, topic: usize) {
+        self.progress_generations.resize(tour.progress.len(), 0);
         tour.progress[topic].dirty = true;
         self.progress_generations[topic] = self.progress_generations[topic].wrapping_add(1);
         if self.pending_progress.len() >= 32 {
             tour.save_error = true;
             return;
         }
-        let definition = &all_topics()[topic];
+        let definition = tour.entry(topic);
         let progress = &tour.progress[topic];
         let save = Save {
-            topic: definition.id,
+            topic: definition.progress_key(),
             revision: definition.revision,
             step: definition.steps[progress.resume].id,
             completed: progress.completed,
@@ -111,13 +119,13 @@ impl History {
                         {
                             continue;
                         }
-                        let definition = &all_topics()[topic];
+                        let definition = tour.entry(topic);
+                        let steps = definition.steps;
                         let progress = &mut tour.progress[topic];
                         progress.completed = record.completed;
                         progress.started = record.resume_step.is_some();
                         progress.row_version = record.version;
-                        progress.resume = definition
-                            .steps
+                        progress.resume = steps
                             .iter()
                             .position(|step| Some(step.id) == record.resume_step.as_deref())
                             .unwrap_or(0);

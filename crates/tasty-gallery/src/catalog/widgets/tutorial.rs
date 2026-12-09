@@ -6,8 +6,8 @@
 use tasty_tutorial::BASICS_STEPS;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::tokens::{STRUCT_GAP_2, TUTORIAL_STEP_GAP_X};
-use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, Ground, margin_all, vspace};
+
+use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, Ground, vspace};
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 const CALLOUT_W: LogicalPx = LogicalPx(244.0);
@@ -37,16 +37,8 @@ const FAUX_LABEL_GAP: LogicalPx = LogicalPx(14.0);
 const FAUX_TEXT_PAD: LogicalPx = LogicalPx(10.0);
 
 /// 합성 표본 항목의 한 줄 설명. 시험이 단계 수를 `BASICS_STEPS`와 대조한다.
-pub(crate) const COMPOSITE_WHEN: &str =
-    "Step 1/5 워크스페이스 — marker + spotlight dim + callout, popup closed";
-
-/// 합성 표본의 설명. 시험이 단계 수·순서를 `BASICS_STEPS`와 대조한다.
-pub(crate) const COMPOSITE_NOTE: &str = "Popup closed: marker (glow ring) + spotlight dim + \
-     callout only. Step 1 wraps the whole content area (tabs + surface + status, sidebar \
-     excluded); later steps move the marker pane → tab → surface: it shrinks to the pane, then \
-     sits on the pane's tab header, then moves to the surface below the tab bar. The last step (summary) shows the callout alone, with no marker and no dim. Next → step 2 · \
-     Back → prev · Topics/Esc → topic popup · last-step Done → reopen popup. Marker + dim are \
-     pointer-events:none.";
+pub(crate) const COMPOSITE_WHEN: &str = "Step 1/5 — workspace list in the sidebar";
+pub(crate) const COMPOSITE_NOTE: &str = "The first spotlight covers the workspace list. The next step describes grouping with the current settings, then the tour points to Tools, Plugins and Settings.";
 
 /// 합성 표본 무대 왼쪽 위에서 첫 단계 말풍선까지의 거리. tasty-page 합성 표본의 말풍선 위치(left 150, top 120)다.
 const COMPOSITE_CALLOUT_X: LogicalPx = LogicalPx(150.0);
@@ -358,96 +350,7 @@ fn paint_tail(p: &egui::Painter, bubble: egui::Rect, theme: &Theme, tail: Tail) 
     egui::Rect::from_points(&[a, apex, b])
 }
 
-fn topic_row(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    n: usize,
-    title: &str,
-    desc: &str,
-    sel: bool,
-    done: bool,
-) {
-    let border = if sel {
-        theme.tutorial_topic_selected_border().to_egui()
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    let fill = if sel {
-        theme.surface_active().to_egui()
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    egui::Frame::new()
-        .fill(fill)
-        .stroke(egui::Stroke::new(theme.border_width.value(), border))
-        .corner_radius(theme.corner_radius.value())
-        // 디자인의 10px 간격을 공용 토큰으로 계산한다.
-        .inner_margin(margin_all(theme.spacing_xs * 2.5))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = TUTORIAL_STEP_GAP_X;
-                let (cap, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
-                let (cap_bg, cap_fg) = if sel {
-                    (
-                        theme.accent_primary().to_egui(),
-                        theme.text_on_accent().to_egui(),
-                    )
-                } else {
-                    (
-                        theme.surface_raised().to_egui(),
-                        theme.text_muted_raised().to_egui(),
-                    )
-                };
-                ui.painter()
-                    .rect_filled(cap, theme.corner_radius_sm.value(), cap_bg);
-                ui.painter().text(
-                    cap.center(),
-                    egui::Align2::CENTER_CENTER,
-                    n.to_string(),
-                    egui::FontId::monospace(theme.font_size_micro.value()),
-                    cap_fg,
-                );
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = STRUCT_GAP_2.value();
-                    let (title_fg, desc_fg) = if sel {
-                        (theme.text_on_active(), theme.text_on_active())
-                    } else {
-                        (theme.text_primary(), theme.text_muted_raised())
-                    };
-                    ui.label(
-                        egui::RichText::new(title)
-                            .size(theme.font_size_body.value())
-                            .color(title_fg.to_egui()),
-                    );
-                    ui.label(
-                        egui::RichText::new(desc)
-                            .size(theme.font_size_caption.value())
-                            .color(desc_fg.to_egui()),
-                    );
-                });
-                if done {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        ui.label(
-                            egui::RichText::new("✓")
-                                .size(theme.font_size_caption.value())
-                                .color(
-                                    if sel {
-                                        theme.accent_success_on_active()
-                                    } else {
-                                        theme.accent_success()
-                                    }
-                                    .to_egui(),
-                                ),
-                        );
-                    });
-                }
-            });
-        });
-}
-
-/// 중앙 주제 목록 팝업은 modal 그림자를 사용한다. 트리거 옆의 callout과 구분한다.
-fn topic_popup(ui: &mut egui::Ui, theme: &Theme, scaled: bool) {
+fn topic_popup(ui: &mut egui::Ui, theme: &Theme, advanced: bool) {
     egui::Frame::new()
         .fill(theme.bg_panel().to_egui())
         .stroke(egui::Stroke::new(
@@ -458,116 +361,21 @@ fn topic_popup(ui: &mut egui::Ui, theme: &Theme, scaled: bool) {
         .shadow(theme.shadow_modal().to_egui())
         .show(ui, |ui| {
             ui.set_width(POPUP_W.value());
-            ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    left: theme.spacing_lg.value() as i8,
-                    right: theme.spacing_lg.value() as i8,
-                    top: theme.spacing_md.value() as i8,
-                    bottom: theme.spacing_md.value() as i8,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(POPUP_W.value());
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new("튜토리얼")
-                                .size(theme.font_size_body.value())
-                                .strong()
-                                .color(theme.text_primary().to_egui()),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(egui::RichText::new("✕").color(theme.text_muted().to_egui()));
-                        });
-                    });
-                });
-            hsep(ui, theme);
-            egui::Frame::new()
-                .inner_margin(egui::Margin::same(theme.spacing_sm.value() as i8))
-                .show(ui, |ui| {
-                    ui.set_width(POPUP_W.value());
-                    // 주제 목록만 스크롤한다. 본체와 같은 상한이며, 배율을 타는 행을 묶으므로 상한도 배율을 탄다.
-                    // 화면 전용 치수라 DTCG 토큰이 없고 수기 Theme 접근자가 값을 가진다(디자인 결정).
-                    egui::ScrollArea::vertical()
-                        .max_height(theme.tutorial_topic_body_max_height().value())
-                        .auto_shrink([false, true])
-                        .drag_to_scroll(false)
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-                            topic_row(
-                                ui,
-                                theme,
-                                1,
-                                "워크스페이스 · 페인 · 탭 · 서피스",
-                                "화면 구조와 두 레벨 분할. · 완료",
-                                true,
-                                scaled,
-                            );
-                            if scaled {
-                                topic_row(
-                                    ui,
-                                    theme,
-                                    2,
-                                    "직접 나누고 탭 전환하기",
-                                    "서피스·탭·페인 분할 실습. · 진행 중",
-                                    false,
-                                    false,
-                                );
-                                topic_row(
-                                    ui,
-                                    theme,
-                                    3,
-                                    "명령과 단축키 찾기",
-                                    "팔레트와 나의 단축키. · 미시작",
-                                    false,
-                                    false,
-                                );
-                            }
-                        });
-                });
-            hsep(ui, theme);
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    left: theme.spacing_lg.value() as i8,
-                    right: theme.spacing_lg.value() as i8,
-                    top: theme.spacing_md.value() as i8,
-                    bottom: theme.spacing_md.value() as i8,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(POPUP_W.value());
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new("Esc 닫기")
-                                .family(tasty_ui_widgets::label_font_family())
-                                .size(theme.font_size_micro.value())
-                                .color(theme.text_muted().to_egui()),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            Button::new("진행")
-                                .variant(ButtonVariant::Primary)
-                                .size(ControlSize::Sm)
-                                .show(ui, theme);
-                        });
-                    });
-                });
+            let mut tutorial = tasty_tutorial::TutorialRuntime::default();
+            if advanced {
+                let track = tasty_tutorial::Track::Advanced;
+                let index = tasty_tutorial::all_topics()
+                    .iter()
+                    .position(|t| t.track == track)
+                    .expect("advanced tutorials");
+                tutorial.track = track;
+                tutorial.popup_selected = index;
+                tutorial.progress[index].completed = true;
+            }
+            tasty_tutorial::draw_topics(ui, theme, &mut tutorial, Default::default());
         });
 }
 
-/// 전체 폭 1px separator.
-fn hsep(ui: &mut egui::Ui, theme: &Theme) {
-    let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(w, theme.border_width.value()),
-        egui::Sense::hover(),
-    );
-    ui.painter().hline(
-        rect.x_range(),
-        rect.center().y,
-        egui::Stroke::new(
-            theme.border_width.value(),
-            theme.separator.to_egui_premultiplied(),
-        ),
-    );
-}
 /// 예제 영역을 확보하고 그 안에 그린다.
 fn demo_box(
     ui: &mut egui::Ui,
@@ -702,10 +510,10 @@ fn basics_callout(ui: &mut egui::Ui, theme: &Theme, tail: Tail, id: &str) -> egu
 pub fn draw_callout(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         for (label, tail, id) in [
-            ("tail up", Tail::Up, "pane"),
-            ("tail down", Tail::Down, "tab"),
-            ("tail left", Tail::Left, "surface"),
-            ("tail right · first step", Tail::Right, "workspace"),
+            ("tail up", Tail::Up, "sidebar_groups"),
+            ("tail down", Tail::Down, "sidebar_tools"),
+            ("tail left", Tail::Left, "sidebar_plugins"),
+            ("tail right · first step", Tail::Right, "sidebar_list"),
         ] {
             spec::cluster(ui, theme, label, |ui| {
                 basics_callout(ui, theme, tail, id);
@@ -788,10 +596,10 @@ fn topic_stage(ui: &mut egui::Ui, theme: &Theme, scaled: bool) {
 pub fn draw_topics(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         // 같은 ScrollArea의 여러 예제가 ID를 공유하지 않도록 인스턴스를 구분한다.
-        spec::cluster(ui, theme, "default — one topic", |ui| {
+        spec::cluster(ui, theme, "Basic", |ui| {
             ui.push_id("topic_default", |ui| topic_stage(ui, theme, false));
         });
-        spec::cluster(ui, theme, "scaled — scrollable + done ✓", |ui| {
+        spec::cluster(ui, theme, "Advanced", |ui| {
             ui.push_id("topic_scaled", |ui| topic_stage(ui, theme, true));
         });
     });
@@ -956,9 +764,11 @@ fn composite_stage(ui: &mut egui::Ui, theme: &Theme, w: LogicalPx) -> (egui::Rec
         // 사이드바 폭이 줄어들어도 마커가 콘텐츠 경계에 맞도록 같은 계산을 쓴다.
         let inset = theme.spacing_sm.value();
         let m = egui::Rect::from_min_max(
-            egui::pos2(r.min.x + faux_sidebar_w(r) + inset, r.min.y + inset),
-            // 오른쪽 10px은 그림자가 잘리지 않도록 남기는 여백이다.
-            egui::pos2(r.max.x - 10.0, r.max.y - inset),
+            egui::pos2(r.min.x + inset, r.min.y + inset),
+            egui::pos2(
+                r.min.x + faux_sidebar_w(r) - inset,
+                r.min.y + FAUX_TEXT_PAD.value() + (FAUX_ROW_H + FAUX_ROW_GAP).value() * 3.0,
+            ),
         );
         paint_marker(p, m, theme, true);
     });

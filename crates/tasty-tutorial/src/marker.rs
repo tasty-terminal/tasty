@@ -109,6 +109,7 @@ mod tests {
                 &theme,
                 placement,
                 CalloutProps {
+                    screenshot: None,
                     step: 3,
                     total: 5,
                     title: "Tabs",
@@ -118,7 +119,7 @@ mod tests {
                     ready: true,
                     prepare: false,
                     size,
-                    keyboard_focus: false,
+                    focus_next: false,
                     anchored: true,
                 },
             );

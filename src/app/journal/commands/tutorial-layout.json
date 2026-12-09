@@ -1,0 +1,57 @@
+{
+  "name": "",
+  "layout": {
+    "type": "split",
+    "direction": "vertical",
+    "ratio": 0.5,
+    "first": {
+      "type": "leaf",
+      "pane": {
+        "tabs": [
+          {
+            "layout": {
+              "type": "split",
+              "direction": "horizontal",
+              "ratio": 0.5,
+              "first": {
+                "type": "leaf",
+                "surface": {
+                  "kind": "terminal"
+                }
+              },
+              "second": {
+                "type": "leaf",
+                "surface": {
+                  "kind": "terminal"
+                }
+              }
+            }
+          },
+          {
+            "layout": {
+              "type": "leaf",
+              "surface": {
+                "kind": "terminal"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "second": {
+      "type": "leaf",
+      "pane": {
+        "tabs": [
+          {
+            "layout": {
+              "type": "leaf",
+              "surface": {
+                "kind": "explorer"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

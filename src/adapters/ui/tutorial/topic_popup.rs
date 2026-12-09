@@ -15,6 +15,8 @@ pub fn draw_tutorial_topics_popup(
         history.open_catalog(tutorial);
     }
     let keys = tasty_tutorial::TopicKeys {
+        left: cx.keys.consume(BasicKey::Left),
+        right: cx.keys.consume(BasicKey::Right),
         down: cx.keys.consume(BasicKey::Down),
         up: cx.keys.consume(BasicKey::Up),
         confirm: cx.keys.consume(BasicKey::Confirm),

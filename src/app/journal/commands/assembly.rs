@@ -84,9 +84,24 @@ impl JournalApplication {
                 .get("name")
                 .and_then(|value| value.as_str())
                 .ok_or("Missing 'name' parameter")?;
-            let preset = crate::intent::preset::clone_preset_from_store(services, kind, name)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| format!("preset not found: {}/{name}", kind.as_str()))?;
+            #[cfg(feature = "gui")]
+            let example = matches!(&pending.reply, Reply::Intent { view: Some(view), .. }
+                if view.tutorial_preparation.is_some() && view.preset_apply);
+            #[cfg(not(feature = "gui"))]
+            let example = false;
+            let preset = if example {
+                let template: tasty_presets::WorkspacePreset =
+                    serde_json::from_str(include_str!("tutorial-layout.json"))
+                        .map_err(|error| error.to_string())?;
+                tasty_presets::OwnedPreset::Workspace(tasty_presets::WorkspacePreset {
+                    name: name.to_owned(),
+                    ..template
+                })
+            } else {
+                crate::intent::preset::clone_preset_from_store(services, kind, name)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| format!("preset not found: {}/{name}", kind.as_str()))?
+            };
             let parse = |key| {
                 crate::ipc::handler::params::optional_u32(params, key, &serde_json::Value::Null)
                     .map_err(|error| {

@@ -6,6 +6,7 @@ license = "MIT"
 description = "Tasty in-app tutorial catalog, practice state and presentation"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 egui = "0.31"
 tasty-i18n = { path = "../tasty-i18n" }
 tasty-icons = { path = "../tasty-icons", features = ["egui"] }

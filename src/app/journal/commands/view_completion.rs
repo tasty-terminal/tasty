@@ -208,11 +208,17 @@ impl crate::app::App {
                 .filter(|(_, target)| {
                     result.response.error.is_none() && target.current(&context.engine.as_ref())
                 })
-                .and_then(|(surface, _)| {
-                    let (index, pane) =
-                        context.engine.find_workspace_index_for_surface(*surface)?;
+                .map(|(surface, _)| *surface)
+                .or_else(|| {
+                    continuation
+                        .preset_apply
+                        .then_some(continuation.activate_surface)
+                        .flatten()
+                })
+                .and_then(|surface| {
+                    let (index, pane) = context.engine.find_workspace_index_for_surface(surface)?;
                     let workspace = context.engine.workspace_at(index)?.id;
-                    let tab = context.engine.find_tab_for_surface(*surface)?;
+                    let tab = context.engine.find_tab_for_surface(surface)?;
                     Some(tasty_tutorial::PracticeContext {
                         workspace,
                         pane,
@@ -320,6 +326,16 @@ impl crate::app::App {
             && let Some(view) = result.view.as_mut()
         {
             view.activate_surface = Some(surface);
+        }
+        // A tutorial may have been dismissed while its example was being assembled.
+        if let Some(continuation) = result.view.as_mut()
+            && let Some(ticket) = continuation.tutorial_preparation.as_ref()
+            && self
+                .engines_mut()
+                .resolve(result.engine)
+                .is_none_or(|context| !context.state.tutorial.matches_preparation(ticket))
+        {
+            continuation.activate_surface = None;
         }
         self.finish_tutorial_continuations(&result);
         if result.response.error.is_none()

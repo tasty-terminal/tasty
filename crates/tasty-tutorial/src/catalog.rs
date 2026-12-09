@@ -2,6 +2,10 @@
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkerTarget {
+    WorkspaceList,
+    Tools,
+    Plugins,
+    Settings,
     ContentArea,
     TabHeader,
     Pane,
@@ -29,7 +33,19 @@ pub struct Step {
     pub action: Option<&'static str>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Track {
+    #[default]
+    Basic,
+    Advanced,
+    InDepth,
+    Custom,
+}
+
+pub const TRACKS: [Track; 4] = [Track::Basic, Track::Advanced, Track::InDepth, Track::Custom];
+
 pub struct Topic {
+    pub track: Track,
     pub id: &'static str,
     pub revision: u32,
     pub title_key: &'static str,
@@ -66,22 +82,49 @@ pub fn all_topics() -> &'static [Topic] {
 }
 
 pub const BASICS_STEPS: &[Step] = &[
-    step!("workspace", ContentArea, Read, None),
-    step!("pane", Pane, Read, None),
-    step!("tab", TabHeader, Read, None),
-    step!("surface", Surface, Read, None),
-    step!("summary", Summary, Read, None),
+    step!("sidebar_list", WorkspaceList, Read, None),
+    step!("sidebar_groups", WorkspaceList, Read, None),
+    step!("sidebar_tools", Tools, Read, None),
+    step!("sidebar_plugins", Plugins, Read, None),
+    step!("sidebar_settings", Settings, Read, None),
 ];
 
-static TOPICS: [Topic; 3] = [
+macro_rules! guide {
+    ($id:literal, $title:literal, $description:literal, $track:ident, $steps:expr) => {
+        Topic {
+            id: $id,
+            track: Track::$track,
+            revision: 1,
+            title_key: $title,
+            desc_key: $description,
+            steps: $steps,
+        }
+    };
+}
+
+static TOPICS: [Topic; 11] = [
     Topic {
         id: "basics",
-        revision: 1,
+        track: Track::Basic,
+        revision: 2,
         title_key: "tutorial.topic_basics_title",
         desc_key: "tutorial.topic_basics_desc",
         steps: BASICS_STEPS,
     },
+    guide!(
+        "layout",
+        "tutorial.topic_layout_title",
+        "tutorial.topic_layout_desc",
+        Basic,
+        &[
+            step!("example_intro", Summary, Prepare, None),
+            step!("pane", Pane, Read, None),
+            step!("tab", TabHeader, Read, None),
+            step!("surface", Surface, Read, None),
+        ]
+    ),
     Topic {
+        track: Track::Basic,
         id: "layout-practice",
         revision: 1,
         title_key: "tutorial.topic_practice_title",
@@ -100,22 +143,92 @@ static TOPICS: [Topic; 3] = [
             step!("practice_done", Summary, Read, None),
         ],
     },
-    Topic {
-        id: "commands",
-        revision: 1,
-        title_key: "tutorial.topic_commands_title",
-        desc_key: "tutorial.topic_commands_desc",
-        steps: &[
+    guide!(
+        "workflow",
+        "tutorial.topic_workflow_title",
+        "tutorial.topic_workflow_desc",
+        Advanced,
+        &[
+            step!("arrange", ContentArea, Read, None),
+            step!("reuse", Summary, Read, None)
+        ]
+    ),
+    guide!(
+        "explore",
+        "tutorial.topic_explore_title",
+        "tutorial.topic_explore_desc",
+        Advanced,
+        &[
+            step!("browse", Summary, Read, Some("open_explorer")),
+            step!("preview", Summary, Read, None)
+        ]
+    ),
+    guide!(
+        "handler",
+        "tutorial.topic_handler_title",
+        "tutorial.topic_handler_desc",
+        Advanced,
+        &[
+            step!("associate", Settings, Read, None),
+            step!("open_file", Summary, Read, None)
+        ]
+    ),
+    guide!(
+        "capture",
+        "tutorial.topic_capture_title",
+        "tutorial.topic_capture_desc",
+        Advanced,
+        &[
             step!(
-                "palette",
+                "capture_area",
                 Summary,
-                OpenPalette,
-                Some("toggle_command_palette")
+                Read,
+                Some("screenshot_to_clipboard")
             ),
-            step!("bindings", Summary, Read, Some("open_tutorial")),
-            step!("commands_done", Summary, Read, None),
-        ],
-    },
+            step!("paste_capture", Summary, Read, None)
+        ]
+    ),
+    guide!(
+        "pipeline",
+        "tutorial.topic_pipeline_title",
+        "tutorial.topic_pipeline_desc",
+        InDepth,
+        &[
+            step!("define_tasks", Summary, Read, None),
+            step!("inspect_dag", Tools, Read, None)
+        ]
+    ),
+    guide!(
+        "remote",
+        "tutorial.topic_remote_title",
+        "tutorial.topic_remote_desc",
+        InDepth,
+        &[
+            step!("ssh_profile", Tools, Read, None),
+            step!("attach_profile", Summary, Read, None),
+            step!("remote_badge", Summary, Read, None)
+        ]
+    ),
+    guide!(
+        "extensions",
+        "tutorial.topic_extensions_title",
+        "tutorial.topic_extensions_desc",
+        InDepth,
+        &[
+            step!("plugin_manager", Plugins, Read, None),
+            step!("plugin_tools", Tools, Read, None)
+        ]
+    ),
+    guide!(
+        "scripts",
+        "tutorial.topic_scripts_title",
+        "tutorial.topic_scripts_desc",
+        InDepth,
+        &[
+            step!("register_script", Settings, Read, None),
+            step!("bind_script", Summary, Read, None)
+        ]
+    ),
 ];
 
 #[cfg(test)]

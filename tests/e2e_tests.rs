@@ -5084,3 +5084,74 @@ fn popup_edit_keys_act_in_the_field_then_return_the_keyboard_to_the_pty() {
         |_| app.call("window.list", json!({})).as_array().unwrap().len() == 2
     ));
 }
+
+/// The fixed-screen tour stays in place, while the layout tour creates a single example.
+/// The remote tour can be completed on an isolated host with no SSH profiles.
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display and xdotool"]
+fn tutorial_screen_layout_and_offline_attach() {
+    let display = x11_harness_display().expect("private X11 display");
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .args(args)
+                .env("DISPLAY", &display)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    xdo(&["windowfocus", "--sync", &window]);
+    let state = || app.call("ui.state", json!({}));
+    let wait = |test: &dyn Fn(&serde_json::Value) -> bool| {
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(12),
+                Duration::from_millis(80),
+                |_| test(&state())
+            ),
+            "UI state: {}",
+            state()
+        );
+    };
+    let enter = || xdo(&["key", "Return"]);
+    let at = |topic: u64, step: u64| {
+        wait(&|s| {
+            s["tutorial"]["active"] == json!({"topic":topic, "step":step})
+                && s["tutorial"]["ready"] == true
+                && s["tutorial"]["rect"].is_array()
+        })
+    };
+    let count = state()["workspace_count"].as_u64().unwrap();
+    open_debug_host_rank(&app, "tutorial_topics");
+    enter();
+    at(0, 0);
+    // Advancing requires the real sidebar anchor to be present.
+    enter();
+    at(0, 1);
+    assert_eq!(state()["workspace_count"], count);
+    xdo(&["key", "Escape"]);
+    wait(&|s| s["tutorial"]["catalog_open"] == true);
+    xdo(&["key", "Down", "Return"]);
+    at(1, 0);
+    let example = state();
+    assert_eq!(example["workspace_count"], count + 1);
+    assert_eq!(example["pane_count"], 2);
+    assert_eq!(example["tab_count"], 2);
+    assert!(example["explorer_load_states"].is_object());
+    xdo(&["key", "Escape"]);
+    wait(&|s| s["tutorial"]["catalog_open"] == true);
+    xdo(&["key", "Right", "Right", "Down", "Return"]);
+    for step in 0..3 {
+        at(8, step);
+        enter();
+    }
+    wait(&|s| s["tutorial"]["catalog_open"] == true);
+    assert_eq!(state()["workspace_count"], count + 1);
+}

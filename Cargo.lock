@@ -6588,6 +6588,7 @@ name = "tasty-tutorial"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "image",
  "tasty-i18n",
  "tasty-icons",
  "tasty-themes",

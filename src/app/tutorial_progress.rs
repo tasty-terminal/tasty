@@ -23,11 +23,7 @@ impl Client {
         submit_tutorial(queue, request)
             .map_err(|error| format!("tutorial write admission: {error}"))
     }
-    pub(crate) fn load(&self) -> Result<Receipt, String> {
-        let topics = tasty_tutorial::all_topics()
-            .iter()
-            .map(|topic| (topic.id, topic.revision))
-            .collect();
+    pub(crate) fn load(&self, topics: Vec<(String, u32)>) -> Result<Receipt, String> {
         self.submit(StateRequest::TutorialLoad {
             owner: self.identity.clone(),
             topics,
