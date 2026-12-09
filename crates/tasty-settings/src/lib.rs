@@ -337,6 +337,22 @@ fn normalize_optional_font_scale_mode(opt: &mut Option<String>, label: &str, cha
 mod tests {
     use super::*;
 
+    /// 정수 변형 플러그인 설정은 파일에 TOML 정수로 적히고 그대로 읽힌다(2^53 밖·i64 양 끝 포함).
+    #[test]
+    fn integer_plugin_settings_round_trip_through_the_file_form() {
+        for stored in [12, 9_007_199_254_740_993, i64::MAX, i64::MIN] {
+            let mut settings = Settings::default();
+            settings.set_plugin_setting("com.example.p", "n", PluginSettingValue::Integer(stored));
+            let text = toml::to_string_pretty(&settings).unwrap();
+            assert!(text.contains(&format!("n = {stored}\n")), "{text}");
+            let back: Settings = toml::from_str(&text).unwrap();
+            assert_eq!(
+                back.plugin_setting("com.example.p", "n"),
+                Some(&PluginSettingValue::Integer(stored))
+            );
+        }
+    }
+
     #[test]
     fn default_settings_valid() {
         let settings = Settings::default();

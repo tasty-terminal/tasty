@@ -4,6 +4,7 @@
 //! 소수·정수 칸 모두 범위 밖이어도 경고하거나 바꾸지 않는다. 정수 칸은 값 전체를 담도록 폭이 자란다.
 
 use crate::i18n::t_args;
+use tasty_plugin_manifest::IntegerRule;
 use tasty_type_appearance::theme::Theme;
 
 /// 호출자가 지정하는 숫자 범위·자릿수·단위.
@@ -177,21 +178,27 @@ fn out_of_range_int(text: &str, spec: &NumberSpec<'_>) -> Option<i128> {
     }
 }
 
+/// 범위 줄에 적는 경계 표기.
+struct BoundText {
+    lo: Option<String>,
+    hi: Option<String>,
+}
+
+impl BoundText {
+    fn of(spec: &NumberSpec<'_>) -> Self {
+        Self {
+            lo: spec.min.map(|v| spec.format(v)),
+            hi: spec.max.map(|v| spec.format(v)),
+        }
+    }
+}
+
 /// 경고 한 줄 — 범위와 **확정될 값**을 함께 적는다.
-fn range_line(spec: &NumberSpec<'_>, settled: &str) -> String {
-    match (spec.min, spec.max) {
-        (Some(lo), Some(hi)) => t_args(
-            "settings.number.range_between",
-            &[&spec.format(lo), &spec.format(hi), settled],
-        ),
-        (Some(lo), None) => t_args(
-            "settings.number.range_at_least",
-            &[&spec.format(lo), settled],
-        ),
-        (None, Some(hi)) => t_args(
-            "settings.number.range_at_most",
-            &[&spec.format(hi), settled],
-        ),
+fn range_line(bounds: &BoundText, settled: &str) -> String {
+    match (&bounds.lo, &bounds.hi) {
+        (Some(lo), Some(hi)) => t_args("settings.number.range_between", &[lo, hi, settled]),
+        (Some(lo), None) => t_args("settings.number.range_at_least", &[lo, settled]),
+        (None, Some(hi)) => t_args("settings.number.range_at_most", &[hi, settled]),
         (None, None) => t_args("settings.number.range_snapped", &[settled]),
     }
 }
@@ -229,6 +236,7 @@ pub(super) fn number_field(
         theme,
         id_salt,
         spec,
+        &BoundText::of(spec),
         &shown,
         |text| out_of_range(text, spec).map(|v| spec.format(v)),
         |text| {
@@ -263,6 +271,7 @@ pub(super) fn integer_field(
         theme,
         id_salt,
         spec,
+        &BoundText::of(spec),
         &shown,
         |text| out_of_range_int(text, spec).map(|v| v.to_string()),
         |text| {
@@ -277,12 +286,55 @@ pub(super) fn integer_field(
     committed
 }
 
+/// 정수 선언 플러그인 항목의 칸. 친 글자(십진·지수 꼴)는 f64 를 거치지 않고 정수 경로([`IntegerRule::conform_typed`])로
+/// 맞춰 2^53 밖 정수도 반올림되지 않게 하고, 범위 줄도 같은 규칙의 정확한 경계로 적는다. `spec` 의 `min`·`max` 는 쓰지 않는다.
+/// `shown` 은 저장값의 표기, `current` 는 저장값이 정수일 때 그 값이다. 확정으로 값이 바뀐 프레임에만
+/// 새 값을 돌려준다. 그리기만으로는 저장값을 바꾸지 않는다.
+pub(super) fn declared_integer_field(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    id_salt: impl std::hash::Hash,
+    spec: &NumberSpec<'_>,
+    rule: &IntegerRule,
+    shown: &str,
+    current: Option<i64>,
+) -> Option<i64> {
+    let bounds = BoundText {
+        lo: rule.min.map(|v| v.to_string()),
+        hi: rule.max.map(|v| v.to_string()),
+    };
+    let mut changed = None;
+    field(
+        ui,
+        theme,
+        id_salt,
+        spec,
+        &bounds,
+        shown,
+        |text| {
+            let typed = rule.conform_typed(text)?;
+            typed.adjusted.then(|| typed.value.to_string())
+        },
+        |text| {
+            let v = rule.conform_typed(text)?.value;
+            if current == Some(v) {
+                return None;
+            }
+            changed = Some(v);
+            Some(v.to_string())
+        },
+    );
+    changed
+}
+
 /// 칸·단위·범위 줄을 그리고 blur·↵ 에서 `commit` 을 부른다. `commit` 은 값이 바뀌면 새 표기를 돌려준다.
+#[allow(clippy::too_many_arguments)] // 이유: 칸 세 종류가 범위·표기·판정을 각자 넘기는 공용 본체
 fn field(
     ui: &mut egui::Ui,
     theme: &Theme,
     id_salt: impl std::hash::Hash,
     spec: &NumberSpec<'_>,
+    bounds: &BoundText,
     shown: &str,
     pending: impl Fn(&str) -> Option<String>,
     mut commit: impl FnMut(&str) -> Option<String>,
@@ -368,12 +420,12 @@ fn field(
                 Some(note) => {
                     // A caller may translate the range sentence with three positional slots.
                     // Static notes without slots retain their original text.
-                    let note = translated_range_note(note, spec, &settled);
+                    let note = translated_range_note(note, bounds, &settled);
                     tasty_ui_widgets::number_field_note(ui, theme, &note);
                 }
                 None => {
                     ui.label(
-                        egui::RichText::new(range_line(spec, &settled))
+                        egui::RichText::new(range_line(bounds, &settled))
                             .size(theme.font_size_caption.value())
                             .color(theme.accent_danger_raised()),
                     );
@@ -386,10 +438,10 @@ fn field(
     committed
 }
 
-fn translated_range_note(note: &str, spec: &NumberSpec<'_>, settled: &str) -> String {
-    let lo = spec.min.map(|v| spec.format(v)).unwrap_or_default();
-    let hi = spec.max.map(|v| spec.format(v)).unwrap_or_default();
-    tasty_i18n::fill_args(note, &[&lo, &hi, settled])
+fn translated_range_note(note: &str, bounds: &BoundText, settled: &str) -> String {
+    let lo = bounds.lo.as_deref().unwrap_or_default();
+    let hi = bounds.hi.as_deref().unwrap_or_default();
+    tasty_i18n::fill_args(note, &[lo, hi, settled])
 }
 
 #[cfg(test)]
@@ -404,17 +456,17 @@ mod tests {
         assert_eq!(
             translated_range_note(
                 "Between {} and {}. Commits as {}.",
-                &spec,
+                &BoundText::of(&spec),
                 &settled.to_string()
             ),
             "Between 2 and 10000. Commits as 2."
         );
         assert_eq!(
-            translated_range_note("{2} within {0}–{1}", &spec, "2"),
+            translated_range_note("{2} within {0}–{1}", &BoundText::of(&spec), "2"),
             "2 within 2–10000"
         );
         assert_eq!(
-            translated_range_note("Fixed note", &spec, "2"),
+            translated_range_note("Fixed note", &BoundText::of(&spec), "2"),
             "Fixed note"
         );
     }

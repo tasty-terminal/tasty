@@ -510,4 +510,27 @@ mod tests {
         assert_eq!(rules(&out.settings), rules(&current));
         assert_eq!(out.settings.general.shell, "/bin/agent");
     }
+
+    /// 정수 변형 플러그인 설정은 toml 값 왕복을 거친 병합 뒤에도 정수 변형이다. 창이 바꾼 키는 창 값,
+    /// 바꾸지 않은 키는 저장 시점 값이다(2^53 밖·i64 끝 포함).
+    #[test]
+    fn integer_plugin_settings_stay_integers_through_the_merge() {
+        use crate::PluginSettingValue::{Integer, Number};
+        let set = |s: &mut Settings, key: &str, v| s.set_plugin_setting("com.example.p", key, v);
+        let get = |s: &Settings, key: &str| s.plugin_setting("com.example.p", key).cloned();
+        let mut opened = Settings::default();
+        set(&mut opened, "edited", Integer(1));
+        set(&mut opened, "kept", Number(2.0));
+        let mut edited = opened.clone();
+        set(&mut edited, "edited", Integer(9_007_199_254_740_993));
+        let mut current = opened.clone();
+        set(&mut current, "kept", Integer(i64::MIN));
+        let out = merge(&opened, &edited, &current);
+        assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
+        assert_eq!(
+            get(&out.settings, "edited"),
+            Some(Integer(9_007_199_254_740_993))
+        );
+        assert_eq!(get(&out.settings, "kept"), Some(Integer(i64::MIN)));
+    }
 }

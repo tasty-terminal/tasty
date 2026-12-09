@@ -155,6 +155,24 @@ mod tests {
         (manager, stubs)
     }
 
+    /// 정수 변형 값의 변경은 JSON 정수로 나가고 2^53 밖·i64 양 끝도 그대로다. 값이 같아도 꼴이 실수에서
+    /// 정수로 바뀌면 플러그인이 읽는 JSON 이 달라지므로 변경으로 알린다.
+    #[test]
+    fn an_integer_change_goes_out_as_a_json_integer() {
+        let one = |v: PluginSettingValue| BTreeMap::from([("n".to_string(), v)]);
+        for stored in [12, 9_007_199_254_740_993, i64::MAX, i64::MIN] {
+            let change = plugin_change(None, Some(&one(PluginSettingValue::Integer(stored))))
+                .expect("a new key");
+            let wire = serde_json::to_string(&change.changed["n"]).unwrap();
+            assert_eq!(wire, stored.to_string());
+        }
+        let same = one(PluginSettingValue::Integer(12));
+        assert!(plugin_change(Some(&same), Some(&same.clone())).is_none());
+        let reshaped = plugin_change(Some(&one(PluginSettingValue::Number(12.0))), Some(&same))
+            .expect("the JSON form changed");
+        assert_eq!(serde_json::to_string(&reshaped.changed["n"]).unwrap(), "12");
+    }
+
     #[test]
     fn only_the_plugin_whose_settings_changed_is_listed() {
         let before = all(&[(A, "mode", "slow"), (B, "path", "/bin")]);

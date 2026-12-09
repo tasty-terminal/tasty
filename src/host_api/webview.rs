@@ -363,9 +363,11 @@ impl HtmlWebViewSettings {
         };
         let plugin_id = source.plugin_id.as_str();
         let defaults = &source.defaults;
-        let number = |key: &str, default: f64| match settings.plugin_setting(plugin_id, key) {
-            Some(PluginSettingValue::Number(n)) => *n,
-            _ => default,
+        let number = |key: &str, default: f64| {
+            settings
+                .plugin_setting(plugin_id, key)
+                .and_then(PluginSettingValue::as_number)
+                .unwrap_or(default)
         };
         let flag = |key: &str, default: bool| match settings.plugin_setting(plugin_id, key) {
             Some(PluginSettingValue::Bool(b)) => *b,
@@ -507,6 +509,12 @@ mod settings_resolve_tests {
                 allow_remote_content: true,
                 color_scheme: ColorScheme::Dark,
             }
+        );
+        // 파일에 TOML 정수로 적은 zoom(`zoom = 130`)은 정수 변형으로 읽혀도 같은 수로 쓰인다.
+        settings.set_plugin_setting("com.example.view", "zoom", PluginSettingValue::Integer(130));
+        assert_eq!(
+            HtmlWebViewSettings::resolve(Some(&source), &settings).zoom_percent,
+            130.0
         );
     }
 }

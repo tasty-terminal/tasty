@@ -1247,6 +1247,10 @@ pub(super) fn draw_plugin_settings_page(
         .collect();
     let col = settings_label_column(ui, &crate::theme::theme(), &row_labels);
     for item in &page.items {
+        if let Some(rule) = item.integer_rule() {
+            super::plugin::draw_plugin_integer(ui, settings, col, plugin_id, item, rule);
+            continue;
+        }
         match item {
             SettingsItemDecl::FontOverride {
                 id: _,
@@ -1325,7 +1329,7 @@ pub(super) fn draw_plugin_settings_page(
 }
 
 /// plugin 설정 한 행. 페이지가 정한 라벨 열과 설정 행 격자를 쓴다.
-fn plugin_setting_row(
+pub(super) fn plugin_setting_row(
     ui: &mut egui::Ui,
     col: LogicalPx,
     label: &str,
@@ -1403,7 +1407,7 @@ fn draw_plugin_select(
     }
 }
 
-/// plugin 숫자 설정을 공통 숫자 입력으로 편집한다.
+/// 정수 선언이 없는 plugin 숫자 설정을 공통 숫자 입력으로 편집한다(정수 선언 항목은 `plugin::draw_plugin_integer`).
 #[allow(clippy::too_many_arguments)]
 fn draw_plugin_number(
     ui: &mut egui::Ui,
@@ -1417,10 +1421,10 @@ fn draw_plugin_number(
     max: Option<f64>,
     suffix_key: Option<&str>,
 ) {
-    let cur = match settings.plugin_setting(plugin_id, storage_key) {
-        Some(crate::settings::PluginSettingValue::Number(n)) => *n,
-        _ => default,
-    };
+    let cur = settings
+        .plugin_setting(plugin_id, storage_key)
+        .and_then(crate::settings::PluginSettingValue::as_number)
+        .unwrap_or(default);
     let th = crate::theme::theme();
     let suffix = suffix_key.map(t);
     let spec = super::number::NumberSpec {
@@ -3102,12 +3106,149 @@ mod plugin_number_toggle_tests {
         assert_eq!(commit(&mut settings, &page, "12.8", "12.9"), number(12.9));
     }
 
-    /// 정수를 선언한 항목도 설정 창은 아직 정수 규칙을 쓰지 않아, 친 소수를 그대로 확정한다.
+    /// 정수 선언 항목은 친 소수를 0 쪽으로 잘라 정수 변형으로 확정한다.
     #[test]
-    fn an_integer_declared_number_still_commits_a_typed_fraction() {
+    fn an_integer_declared_number_commits_a_typed_fraction_as_an_integer() {
         let page = declared_number_page(3.0, Some(1.0), None, true);
         let mut settings = Settings::default();
-        assert_eq!(commit(&mut settings, &page, "3", "6.5"), number(6.5));
+        assert_eq!(commit(&mut settings, &page, "3", "6.5"), integer(6));
+        let mut settings = Settings::default();
+        assert_eq!(commit(&mut settings, &page, "3", "0.9"), integer(1));
+    }
+
+    fn integer(value: i64) -> Option<PluginSettingValue> {
+        Some(PluginSettingValue::Integer(value))
+    }
+
+    /// 경계·`default` 를 정확한 정수로 적은 정수 선언 항목 하나.
+    fn integer_page(default: i64, min: Option<i64>, max: Option<i64>) -> SettingsPageContribute {
+        page(SettingsItemDecl::Number {
+            id: "amount".into(),
+            label_key: "probe.plugin_item.row".into(),
+            storage_key: KEY.into(),
+            default: default.into(),
+            min: min.map(Into::into),
+            max: max.map(Into::into),
+            suffix_key: None,
+            integer: true,
+        })
+    }
+
+    /// 2^53 + 1.
+    const BIG: i64 = 9_007_199_254_740_993;
+
+    /// 정수 변형 저장값은 칸에 그대로 보이고, 고쳐 확정하면 정수 변형으로 저장된다. 정수 선언이 없는 항목도
+    /// 정수 변형 저장값을 수로 보인다.
+    #[test]
+    fn a_stored_integer_shows_in_the_field() {
+        let mut settings = Settings::default();
+        settings.set_plugin_setting(PLUGIN, KEY, PluginSettingValue::Integer(BIG));
+        let page = integer_page(0, None, None);
+        assert_eq!(
+            commit(
+                &mut settings,
+                &page,
+                "9007199254740993",
+                "-9223372036854775808"
+            ),
+            integer(i64::MIN)
+        );
+        assert_eq!(
+            commit(
+                &mut settings,
+                &page,
+                "-9223372036854775808",
+                "99999999999999999999"
+            ),
+            integer(i64::MAX)
+        );
+        let mut settings = Settings::default();
+        settings.set_plugin_setting(PLUGIN, KEY, PluginSettingValue::Integer(120));
+        assert_eq!(
+            commit(&mut settings, &number_page(1.0, None, None), "120", "130"),
+            number(130.0)
+        );
+    }
+
+    /// 경계 2^53+1 과 같은 입력은 그대로, 한 칸 넘는 입력은 경계로 확정한다. 확정 전 범위 줄과 확정 뒤
+    /// 칸의 글자, 저장값이 모두 같은 정확한 값이다(f64 로는 2^53 이 되는 값).
+    #[test]
+    fn a_big_integer_bound_commits_and_reads_exactly() {
+        let page = integer_page(0, None, Some(BIG));
+        let mut settings = Settings::default();
+        assert_eq!(
+            commit(&mut settings, &page, "0", "9007199254740993"),
+            integer(BIG)
+        );
+
+        let mut settings = Settings::default();
+        let ctx = egui::Context::default();
+        type_over(&ctx, &mut settings, &page, "0", "9007199254740994");
+        let out = run(&ctx, &mut settings, &page, Vec::new());
+        let line = crate::i18n::t_args(
+            "settings.number.range_at_most",
+            &["9007199254740993", "9007199254740993"],
+        );
+        assert!(
+            !probe::text_rects(&out, &line).is_empty(),
+            "the range line {line:?} is not shown"
+        );
+        run(
+            &ctx,
+            &mut settings,
+            &page,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        run(&ctx, &mut settings, &page, Vec::new());
+        let out = run(&ctx, &mut settings, &page, Vec::new());
+        assert_eq!(stored(&settings), integer(BIG));
+        assert!(!probe::text_rects(&out, "9007199254740993").is_empty());
+    }
+
+    /// 지수 꼴 입력도 범위 줄(미리보기)이 보이는 확정될 값과 실제 저장값이 같은 정확한 정수다. 보정이 없는
+    /// 입력(`9007199254740993e0`)은 범위 줄 없이 그 값으로 저장된다.
+    #[test]
+    fn a_typed_exponent_previews_and_commits_the_same_integer() {
+        let page = integer_page(7, None, None);
+        for (typed, want, adjusted) in [
+            ("9007199254740993e0", BIG, false),
+            ("1.5e0", 1, true),
+            ("1e-5", 0, true),
+            ("1e999", i64::MAX, true),
+            ("-1e999", i64::MIN, true),
+        ] {
+            let mut settings = Settings::default();
+            let ctx = egui::Context::default();
+            type_over(&ctx, &mut settings, &page, "7", typed);
+            let out = run(&ctx, &mut settings, &page, Vec::new());
+            let line = crate::i18n::t_args("settings.number.range_snapped", &[&want.to_string()]);
+            assert_eq!(
+                !probe::text_rects(&out, &line).is_empty(),
+                adjusted,
+                "{typed}: range line {line:?}"
+            );
+            run(
+                &ctx,
+                &mut settings,
+                &page,
+                vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            );
+            run(&ctx, &mut settings, &page, Vec::new());
+            assert_eq!(stored(&settings), integer(want), "{typed}");
+        }
+    }
+
+    /// 정수 선언 항목에 실수로 저장된 값은 그 표기로 보이고 그리기만으로는 바뀌지 않는다. 고쳐 확정하면
+    /// 정수 변형이다.
+    #[test]
+    fn a_stored_fraction_in_an_integer_item_is_left_alone_until_edited() {
+        let page = integer_page(3, Some(1), None);
+        let mut settings = with_stored(6.5);
+        let ctx = egui::Context::default();
+        field_showing(&ctx, &mut settings, &page, "6.5");
+        run(&ctx, &mut settings, &page, Vec::new());
+        assert_eq!(stored(&settings), number(6.5));
+        assert_eq!(commit(&mut settings, &page, "6.5", "6"), integer(6));
     }
 
     /// toggle 은 누를 때마다 뒤집힌 bool 을 저장한다. 그리기만으로는 값이 생기지 않는다.

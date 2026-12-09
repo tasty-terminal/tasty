@@ -37,6 +37,63 @@ pub fn draw_plugin_tab(
     }
 }
 
+/// 정수 선언 number 항목 → 숫자 칸. 저장값(정수·실수)을 표기 그대로 보이고, 확정한 글자는 정수 경로로
+/// 맞춰 정수 변형으로 저장한다. 그리기만으로는 저장값을 바꾸지 않는다.
+pub(super) fn draw_plugin_integer(
+    ui: &mut egui::Ui,
+    settings: &mut Settings,
+    col: tasty_type_geometry::length::LogicalPx,
+    plugin_id: &str,
+    item: &tasty_plugin_manifest::SettingsItemDecl,
+    rule: tasty_plugin_manifest::IntegerRule,
+) {
+    use crate::settings::PluginSettingValue;
+    let tasty_plugin_manifest::SettingsItemDecl::Number {
+        label_key,
+        storage_key,
+        suffix_key,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let default = item.integer_default().unwrap_or_default();
+    let (shown, current) = match settings.plugin_setting(plugin_id, storage_key) {
+        Some(PluginSettingValue::Integer(i)) => (i.to_string(), Some(*i)),
+        Some(PluginSettingValue::Number(n)) => (n.to_string(), None),
+        _ => (default.to_string(), Some(default)),
+    };
+    let th = crate::theme::theme();
+    let spec = super::number::NumberSpec {
+        min: None,
+        max: None,
+        step: None,
+        decimals: 0,
+        suffix: suffix_key.as_deref().map(t),
+        suffix_label: false,
+        unit: None,
+        no_limit: None,
+        range_note: None,
+        align: egui::Align::RIGHT,
+        enabled: true,
+    };
+    let mut committed = None;
+    super::appearance::plugin_setting_row(ui, col, t(label_key), |ui| {
+        committed = super::number::declared_integer_field(
+            ui,
+            &th,
+            ("plugin_number", plugin_id, storage_key),
+            &spec,
+            &rule,
+            &shown,
+            current,
+        );
+    });
+    if let Some(v) = committed {
+        settings.set_plugin_setting(plugin_id, storage_key, PluginSettingValue::Integer(v));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::settings_ui::{PluginSubTab, SettingsUiState};

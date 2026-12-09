@@ -13,14 +13,27 @@ fn default_ligatures() -> bool {
 }
 
 /// plugin_settings[plugin_id][storage_key]에 저장할 TOML 스칼라 값.
-/// Bool·Text·Number는 매니페스트의 Toggle·Select·Number 항목에 대응한다.
-/// 폰트의 plugin_font_overrides와는 별개다.
+/// Bool·Text는 매니페스트의 Toggle·Select 항목에, Integer·Number는 Number 항목에 대응한다.
+/// 정수 선언 항목은 Integer로 쓴다. 읽을 때는 선언과 무관하게 TOML 정수(JSON 정수)가 Integer,
+/// 실수가 Number다(untagged 순서가 정한다). 폰트의 plugin_font_overrides와는 별개다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum PluginSettingValue {
     Bool(bool),
+    Integer(i64),
     Number(f64),
     Text(String),
+}
+
+impl PluginSettingValue {
+    /// 수 값. Integer는 f64로 바꿔 돌려주므로 2^53 밖에서는 가장 가까운 f64다. 수가 아니면 `None`.
+    pub fn as_number(&self) -> Option<f64> {
+        match self {
+            Self::Integer(i) => Some(*i as f64),
+            Self::Number(n) => Some(*n),
+            Self::Bool(_) | Self::Text(_) => None,
+        }
+    }
 }
 
 /// Active tab indicator style for the app-chrome tab bar (Appearance › Tasty).
@@ -321,7 +334,12 @@ mod tests {
         }
         for v in [
             PluginSettingValue::Bool(true),
+            PluginSettingValue::Integer(12),
+            PluginSettingValue::Integer(9_007_199_254_740_993),
+            PluginSettingValue::Integer(i64::MAX),
+            PluginSettingValue::Integer(i64::MIN),
             PluginSettingValue::Number(100.0),
+            PluginSettingValue::Number(12.5),
             PluginSettingValue::Text("follow".to_string()),
         ] {
             let w = W { v: v.clone() };
@@ -338,9 +356,62 @@ mod tests {
             PluginSettingValue::Number(100.0)
         );
         assert_eq!(
+            toml::from_str::<W>("v = 12").unwrap().v,
+            PluginSettingValue::Integer(12)
+        );
+        assert_eq!(
+            toml::to_string(&W {
+                v: PluginSettingValue::Integer(12)
+            })
+            .unwrap(),
+            "v = 12\n"
+        );
+        assert_eq!(
+            toml::from_str::<W>("v = 9007199254740993").unwrap().v,
+            PluginSettingValue::Integer(9_007_199_254_740_993)
+        );
+        assert_eq!(
             toml::from_str::<W>(r#"v = "follow""#).unwrap().v,
             PluginSettingValue::Text("follow".to_string())
         );
+    }
+
+    /// 정수 변형이 없던 옛 타입(3변형 untagged)은 파일의 TOML 정수 `12` 를 `Number(12.0)` 으로 읽는다.
+    #[test]
+    fn the_old_three_variant_value_reads_an_integer_as_a_float() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(untagged)]
+        enum Old {
+            Bool(bool),
+            Number(f64),
+            Text(String),
+        }
+        #[derive(Debug, Deserialize)]
+        struct W {
+            v: Old,
+        }
+        let saved = toml::to_string(&std::collections::BTreeMap::from([(
+            "v",
+            PluginSettingValue::Integer(12),
+        )]))
+        .unwrap();
+        assert_eq!(toml::from_str::<W>(&saved).unwrap().v, Old::Number(12.0));
+        assert!(matches!(
+            toml::from_str::<W>("v = true").unwrap().v,
+            Old::Bool(true)
+        ));
+        assert!(matches!(
+            toml::from_str::<W>(r#"v = "x""#).unwrap().v,
+            Old::Text(_)
+        ));
+    }
+
+    #[test]
+    fn a_plugin_number_reads_both_numeric_variants() {
+        assert_eq!(PluginSettingValue::Integer(12).as_number(), Some(12.0));
+        assert_eq!(PluginSettingValue::Number(1.5).as_number(), Some(1.5));
+        assert_eq!(PluginSettingValue::Bool(true).as_number(), None);
+        assert_eq!(PluginSettingValue::Text("1".into()).as_number(), None);
     }
 
     #[test]
