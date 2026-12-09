@@ -347,6 +347,14 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
                 "held — another row of the same remote workspace was force-detached, or any of them after a restart · Connect",
                 K::Held,
             ),
+            (
+                "the user chose Disconnect while it was connecting · held like any user Disconnect · Connect",
+                K::User,
+            ),
+            (
+                "not connected — the active workspace of a window that is not focused · connects when that window is focused",
+                K::Idle,
+            ),
         ] {
             labelled(ui, theme, label, |ui| {
                 frame(ui, theme, FRAME_W, Pop::new(kind, false));
@@ -440,6 +448,14 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "held",
                 "the row is held by its remote workspace's force-detach mark and lost no connection of its own · no glyph · title remote.row.popup.idle_title · body remote.row.popup.held_body · Connect enabled",
+            ),
+            (
+                "user disconnected before connecting",
+                "Disconnect while it is Connecting… (no screen in this run yet) · the bare workspace form, shadow-popover, no glyph · title remote.row.popup.user_title · body remote.row.popup.user_body_stay · Connect enabled · row mark the plain disconnected word, no warning mark",
+            ),
+            (
+                "not connected",
+                "title remote.row.popup.idle_title, no body, no glyph, Connect enabled · only while nothing holds the row and nothing is trying it · never after a failed attempt, a Disconnect or a remote force detach",
             ),
             (
                 "action",

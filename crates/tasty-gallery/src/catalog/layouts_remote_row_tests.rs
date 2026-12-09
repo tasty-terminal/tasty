@@ -145,3 +145,15 @@ fn the_closed_marks_view_draws_the_closed_rows_on_the_rail() {
         );
     }
 }
+
+/// 빈 workspace 절이 첫 연결 중에 사용자가 끊은 행을 Disconnected·user_body_stay 로 그린다(시안 kind="user").
+#[test]
+fn the_bare_spec_draws_the_user_s_disconnect_before_a_screen() {
+    let theme = crate::host_shell::latte_theme();
+    let tx = |key| t_lang("en", key).to_owned();
+    let bare = paint(|ui| draw_bare(ui, &theme));
+    assert_eq!(
+        titles_of(&bare.texts, &tx("remote.row.popup.user_body_stay")),
+        [tx("remote.row.popup.user_title")]
+    );
+}

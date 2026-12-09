@@ -684,6 +684,7 @@ src/catalog/icons_keys.rs	Symbol	settings.general.alt_display_style_symbol,setti
 src/catalog/layouts_remote_row.rs	close	command_palette.hint_close
 src/catalog/layouts_remote_row.rs	connecting	remote.row.state.connecting
 src/catalog/layouts_remote_row.rs	held	modifier_hint.held
+src/catalog/layouts_remote_row.rs	not connected	remote.row.state.not_connected
 src/catalog/layouts_remote_row.rs	reconnecting	status_bar.remote_reconnecting
 src/catalog/layouts_remote_row.rs	{}	remote.size_sync.names
 src/catalog/layouts_remote_row_tooltip_tests.rs	{}	remote.size_sync.names
