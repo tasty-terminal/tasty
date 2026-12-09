@@ -8,7 +8,7 @@
 
 ## 목적
 
-[사이드바](../sidebar/index.md) 의 **도구 버튼**이 여는 메뉴. 빌트인 + 플러그인 기여 도구 항목을 한곳에 모아 실행 진입점을 제공한다. 각 항목의 세부 동작은 해당 기능 문서에서 설명한다.
+[사이드바](../sidebar/index.md)와 [상단바·하단바](../top-bottom-bars/index.md) 도구 모음의 **도구 버튼**(Tools)이 여는 메뉴. 빌트인 + 플러그인 기여 도구 항목을 한곳에 모아 실행 진입점을 제공한다. 각 항목의 세부 동작은 해당 기능 문서에서 설명한다.
 
 ## 내부 동작
 
@@ -38,7 +38,7 @@
 
 ## 인터페이스
 
-- **사용자**: 사이드바 도구 버튼 클릭 → 메뉴 표시, 항목 클릭 → 실행.
+- **사용자**: 사이드바 또는 상·하 바의 도구 버튼 클릭 → 메뉴 표시, 항목 클릭 → 실행.
 - **각 항목은 그 기능으로 연결**:
   - Command palette → [`features/command-palette/`](../command-palette/index.md)
   - Listening ports → [`features/listening-ports/`](../listening-ports/index.md)
@@ -57,6 +57,8 @@
 ## Acceptance Criteria
 
 - 사이드바 도구 버튼 클릭 시 빌트인 7개(Command palette / Listening ports / Remote connections / Presets / Tutorial / Workflows / Open File)가 표시된다.
+- Given 상단바의 Tools 항목 When 누른다 Then 메뉴가 항목 아래에 항목 왼쪽 끝을 맞춰 열린다. 하단바에서는 항목 위에 열리고, 위쪽 자리가 모자라면 항목 아래에 열린다.
+- Given 상단바에서 연 메뉴 When 그 상단바를 접거나 그 바의 위젯 목록을 바꾼다 Then 메뉴가 닫힌다.
 - 활성 플러그인이 `[[contributes.tool]]` 로 선언한 항목이 빌트인 아래 구분선과 함께 추가된다.
 - 항목 클릭 시 해당 popup(빌트인) 또는 plugin action(플러그인)이 실행된다.
 - 등록 항목 수에 따라 메뉴 높이가 달라진다.
@@ -77,24 +79,26 @@
 
 화면정의서 — **도구 메뉴 화면**.
 
-- **트리거 위치**: [사이드바](../sidebar/index.md#화면) 하단 **도구 버튼**
+- **트리거 위치**: [사이드바](../sidebar/index.md#화면) 하단 **도구 버튼**, [상단바·하단바](../top-bottom-bars/index.md#화면) 도구 모음의 **Tools** 항목
 - **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/tools_menu.jsx`
 
 아래에서는 메뉴의 배치를 설명한다. 항목별 동작은 연결된 기능 문서를 참고한다.
 
 ### 트리거
 
-사이드바 하단 **도구 버튼** 클릭 → 버튼 옆에 메뉴 popup 이 뜬다. 도구 버튼은 드롭다운 항목이라 라벨 뒤에
+사이드바 하단 **도구 버튼**이나 상·하 바 도구 모음의 **Tools** 항목 클릭 → 버튼 옆에 메뉴 popup 이 뜬다. 도구 버튼은 드롭다운 항목이라 라벨 뒤에
 `chevronDown`(`toolbar-dropdown-glyph-size`)이 붙고, 메뉴가 열린 동안 그 항목만 누른 바탕으로 남는다.
 
-- **자리**: 정본 키트 `placeDropdown`(`vendor/ui_kits/terminal/bay.jsx`)을 따른다. 사이드바에서는 항목 위에 열고,
-  왼쪽 사이드바는 항목 왼쪽 끝, 오른쪽 사이드바는 항목 오른쪽 끝에 맞춘다. 위로 열 자리가 타이틀바 아래 창(room)
-  위 끝을 넘으면 항목 아래로 연다. 맞춤과 간격은 테두리를 포함한 메뉴 바깥 사각형으로 잰다.
+- **자리**: 정본 키트 `placeDropdown`(`vendor/ui_kits/terminal/bay.jsx`, 본체 `tasty_sidebar::place_dropdown`)을 따른다.
+  사이드바에서는 항목 위에 열고, 왼쪽 사이드바는 항목 왼쪽 끝, 오른쪽 사이드바는 항목 오른쪽 끝에 맞춘다. 상단바에서는
+  항목 아래에, 하단바에서는 항목 위에 열고 둘 다 항목 왼쪽 끝에 맞춘다. 상단바가 아닌 바(사이드바·하단바)에서 위로 열
+  자리가 타이틀바 아래 창(room) 위 끝을 넘으면 항목 아래로 연다. 맞춤과 간격은 테두리를 포함한 메뉴 바깥 사각형으로 잰다.
 - **room 안**: 그다음 `keepInRoom`으로 축마다 따로 room 안에 둔다. room보다 큰 메뉴만 그 축에서 room 크기로
   줄고, 줄어든 본문은 세로로 스크롤한다.
 - **매 프레임**: 열 때 한 번이 아니라 매 프레임 그 프레임의 항목 자리·지금 항목으로 잰 크기·창 크기로 다시 놓는다
-  (`sidebar::tools::follow_tools_anchor`, 팝업 입력 판정보다 앞). 메뉴를 연 바가 숨거나 다른 변으로 옮겨지면
-  메뉴를 닫는다.
+  (`sidebar::tools::follow_tools_anchor`, 팝업 입력 판정보다 앞). 메뉴를 연 바가 숨거나 꺼지거나 다른 변으로 옮겨지면
+  메뉴를 닫는다. 그 바의 유효 위젯 목록이 열 때와 달라져도 닫는다. 목록 위치만으로는 앞 위젯이 지워졌을 때 메뉴가
+  다른 도구 모음으로 옮겨 붙기 때문이다. 목록이 같고 바 스크롤·창 크기로 항목 자리만 바뀌면 메뉴가 따라 움직인다.
 
 ### 레이아웃
 

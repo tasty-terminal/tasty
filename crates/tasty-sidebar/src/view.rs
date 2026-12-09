@@ -214,13 +214,18 @@ pub struct SidebarFullDrawResult {
     pub tooltips: Vec<egui::Rect>,
     /// 위젯이 사이드바보다 길어 세로 스크롤 영역을 만들었는지.
     pub scrolls: bool,
+    /// 이번 패스에 보이게 그린 알림 요약의 사각형. 요약이 없거나 스크롤로 가려졌으면 `None`이다. 단축키가 요약을
+    /// 누른 것과 같은 자리에 팝업을 열도록 호출부가 적어 둔다.
+    pub notifications: Option<egui::Rect>,
 }
 
 /// 위젯이 그리는 동안 모으는 결과.
+#[derive(Default)]
 pub(crate) struct DrawSink {
     pub(crate) actions: Vec<SidebarFullAction>,
     pub(crate) resize_priority_hovered: bool,
     pub(crate) tooltips: Vec<egui::Rect>,
+    pub(crate) notifications: Option<egui::Rect>,
 }
 
 // 배율이 필요한 치수는 Theme에서 읽는다.
@@ -279,11 +284,7 @@ pub fn draw_full_sidebar_view(
     props: &SidebarFullProps<'_>,
     side: tasty_bay_layout::BaySide,
 ) -> SidebarFullDrawResult {
-    let mut sink = DrawSink {
-        actions: Vec::new(),
-        resize_priority_hovered: false,
-        tooltips: Vec::new(),
-    };
+    let mut sink = DrawSink::default();
 
     let scrolls = widgets::draw_stack(ui, side, props, &widgets::StackInput::DEFAULT, &mut sink);
 
@@ -292,6 +293,7 @@ pub fn draw_full_sidebar_view(
         resize_priority_hovered: sink.resize_priority_hovered,
         tooltips: sink.tooltips,
         scrolls,
+        notifications: sink.notifications,
     }
 }
 
@@ -310,11 +312,7 @@ impl SidebarFullProps<'_> {
         lengths: &[Option<f32>],
         toolbar: Option<&[crate::ToolbarItemSpec<'_>]>,
     ) -> SidebarFullDrawResult {
-        let mut sink = DrawSink {
-            actions: Vec::new(),
-            resize_priority_hovered: false,
-            tooltips: Vec::new(),
-        };
+        let mut sink = DrawSink::default();
         let input = widgets::StackInput { lengths, toolbar };
         let scrolls = widgets::draw_stack(ui, side, self, &input, &mut sink);
         SidebarFullDrawResult {
@@ -322,6 +320,7 @@ impl SidebarFullProps<'_> {
             resize_priority_hovered: sink.resize_priority_hovered,
             tooltips: sink.tooltips,
             scrolls,
+            notifications: sink.notifications,
         }
     }
 }

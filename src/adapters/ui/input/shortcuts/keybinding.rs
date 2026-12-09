@@ -226,13 +226,7 @@ impl MainView {
             return true;
         }
         if commands.has("toggle_notifications") {
-            state.dispatch_intent(
-                UiIntent::TogglePopup(crate::intent::OpenRequest::new(
-                    "notifications",
-                    crate::model::popup_kind::PopupScope::Window,
-                ))
-                .from_user_shortcut("toggle_notifications"),
-            );
+            crate::adapters::ui::notification::toggle_from_shortcut(state, "toggle_notifications");
             return true;
         }
         if commands.has("toggle_child_graph") {

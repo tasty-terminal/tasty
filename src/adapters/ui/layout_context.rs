@@ -11,7 +11,7 @@ pub struct LayoutContext {
     pub active_tabs: Vec<(u32, usize)>,
     /// (pane_id, active_tab_id) for each pane.
     pub active_tab_ids: Vec<(u32, u32)>,
-    /// 활성 workspace 의 콘텐츠 영역(탭 바와 pane). 사이드바·상태바는 들어가지 않는다.
+    /// 활성 workspace 의 콘텐츠 영역(탭 바와 pane). 사이드바·상단바·하단바·상태바는 들어가지 않는다.
     pub workspace_rect: Option<egui::Rect>,
     /// 보이는 surface 마다 소속 (surface_id, tab_id, pane_id). 이벤트의 범위 경로를 계산할 때 쓴다.
     pub surface_owners: Vec<SurfaceOwner>,

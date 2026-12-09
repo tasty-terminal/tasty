@@ -107,7 +107,7 @@ pub fn draw_tutorial_overlay(
             SidebarAnchor::Plugins,
             SidebarAnchor::Settings,
         ]
-        .map(|anchor| anchor.rect(ctx)),
+        .map(|anchor| crate::adapters::ui::bars::tutorial_anchor(ctx, engine.settings, anchor)),
         categories_enabled: engine.settings.general.workspace_categories_enabled,
         content,
         pane,

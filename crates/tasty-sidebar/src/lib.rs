@@ -14,7 +14,10 @@ pub use bar::{
     BarAction, BarDrawResult, BarProps, BarWidgetKind, BarWidgetSpec, ItemAction, ItemLook,
     ToolbarItemSpec, bar_content_width, bar_slots, draw_bar_view,
 };
-pub use bay_view::{keep_in_room, paint_bay_separator, place_dropdown, separator_line, show_bay};
+pub use bay_view::{
+    keep_in_room, paint_bay_separator, place_dropdown, place_notifications,
+    place_notifications_from_keys, separator_line, show_bay,
+};
 pub use view::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
     SidebarScope, WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,

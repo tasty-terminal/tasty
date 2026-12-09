@@ -7,7 +7,14 @@ impl MainViewState {
     /// 사이드바의 숨김 상태와 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
     /// 참이다. PTY 격자와 Geometry 효과는 건드리지 않는다.
     pub(crate) fn settle_bay_layout(&mut self, settings: &crate::settings::Settings) -> bool {
-        let layout = crate::adapters::ui::bay::main_layout(self.sidebar_visible, settings);
+        let layout = crate::adapters::ui::bay::main_layout_shown(
+            crate::adapters::ui::bay::BarsShown {
+                sidebar: self.sidebar_visible,
+                top: self.top_bar_visible,
+                bottom: self.bottom_bar_visible,
+            },
+            settings,
+        );
         let changed = layout != self.bay_layout;
         self.bay_layout = layout;
         changed

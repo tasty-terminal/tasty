@@ -117,6 +117,9 @@ pub struct BarDrawResult {
     pub tooltips: Vec<egui::Rect>,
     /// 위젯이 바보다 길어 가로 스크롤 영역을 만들었는지.
     pub scrolls: bool,
+    /// 이번 패스에 보이게 그린 알림 요약의 사각형. 요약이 없거나 스크롤로 가려졌으면 `None`이다. 단축키가 요약을
+    /// 누른 것과 같은 자리에 팝업을 열도록 호출부가 적어 둔다.
+    pub notifications: Option<egui::Rect>,
 }
 
 /// 양 끝 여백과 위젯 사이 선을 포함한 내용 폭. 바보다 길면 바가 가로로 스크롤한다.
@@ -355,6 +358,9 @@ fn draw_notifications(ui: &mut egui::Ui, props: &BarProps<'_>, result: &mut BarD
         .inner;
     result.tooltips.extend(tip);
     result.resize_priority_hovered |= response.hovered();
+    if ui.is_rect_visible(response.rect) {
+        result.notifications = Some(response.rect);
+    }
     if response.clicked() {
         result.actions.push(BarAction::Notifications(response.rect));
     }

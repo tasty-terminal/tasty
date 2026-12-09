@@ -1,6 +1,6 @@
 //! 메인 창의 Bay 배치와, 그 배치로 구하는 작업 영역. 사이드바 자리와 작업 영역이 같은 배치에서 나온다.
 
-use tasty_bay_layout::{Bay, BayLayout, BaySide, solve};
+use tasty_bay_layout::{Bay, BayCorners, BayLayout, BaySide, CornerOwner, solve};
 
 use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
 use crate::settings::{BarsSettings, Settings, SidebarSide};
@@ -17,24 +17,85 @@ pub(crate) fn sidebar_bay_side(bars: &BarsSettings) -> BaySide {
     }
 }
 
-/// 사이드바의 숨김 상태와 설정에서 메인 창의 배치를 만든다. 사이드바가 선 변(`bars.sidebar`)의 Bay 하나이고,
-/// 두께는 그 변의 폭 단계(UI 배율과 무관한 px)다. 다른 변은 비어 있다.
+/// 창 상태가 정하는 바마다의 보임. 꺼진 바(`on` 거짓)는 이 값과 무관하게 배치에 없다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BarsShown {
+    pub(crate) sidebar: bool,
+    pub(crate) top: bool,
+    pub(crate) bottom: bool,
+}
+
+impl BarsShown {
+    /// 새 창과 부팅의 시작 값: 모두 보임.
+    pub(crate) const ALL: Self = Self {
+        sidebar: true,
+        top: true,
+        bottom: true,
+    };
+}
+
+/// 상·하 바의 두께. `band_height()`(UI 배율을 곱해 반올림한 논리 px)이고, 배율은 같은 설정 스냅샷의
+/// `appearance.ui_scale_factor()`에서 읽는다.
+pub(crate) fn band_thickness(settings: &Settings) -> LogicalPx {
+    let th = crate::theme::theme();
+    tasty_type_appearance::theme::Theme::with_colors_and_zoom(
+        th.to_colors(),
+        th.is_light,
+        settings.appearance.ui_scale_factor(),
+    )
+    .band_height()
+}
+
+/// 사이드바의 숨김 상태와 설정에서 메인 창의 배치를 만든다. 상·하 바는 보임으로 둔다(시험·부팅용 단축).
 pub(crate) fn main_layout(sidebar_visible: bool, settings: &Settings) -> BayLayout {
+    main_layout_shown(
+        BarsShown {
+            sidebar: sidebar_visible,
+            ..BarsShown::ALL
+        },
+        settings,
+    )
+}
+
+/// 바마다의 보임과 설정에서 메인 창의 배치를 만든다. 사이드바는 그 변(`bars.sidebar`)의 Bay이고 두께는 폭 단계
+/// px(UI 배율과 무관)다. 상·하 바는 켜졌을 때(`on`)만 Bay가 있고 두께는 [`band_thickness`]다. 모서리는
+/// `[bars.corners]`에서 옮긴다.
+pub(crate) fn main_layout_shown(shown: BarsShown, settings: &Settings) -> BayLayout {
     let bars = &settings.bars;
     let bay = Some(Bay {
         thickness: bars.sidebar_width(),
-        hidden: !sidebar_visible,
+        hidden: !shown.sidebar,
     });
+    let band = |on: bool, visible: bool| {
+        on.then(|| Bay {
+            thickness: band_thickness(settings),
+            hidden: !visible,
+        })
+    };
+    let owner = |held: bool| {
+        if held {
+            CornerOwner::TopBottom
+        } else {
+            CornerOwner::LeftRight
+        }
+    };
+    let [top_left, top_right, bottom_left, bottom_right] = bars.corners.held_by_bands();
+    let mut layout = BayLayout {
+        top: band(bars.top.on, shown.top),
+        bottom: band(bars.bottom.on, shown.bottom),
+        corners: BayCorners {
+            top_left: owner(top_left),
+            top_right: owner(top_right),
+            bottom_left: owner(bottom_left),
+            bottom_right: owner(bottom_right),
+        },
+        ..BayLayout::default()
+    };
     match sidebar_bay_side(bars) {
-        BaySide::Right => BayLayout {
-            right: bay,
-            ..BayLayout::default()
-        },
-        _ => BayLayout {
-            left: bay,
-            ..BayLayout::default()
-        },
+        BaySide::Right => layout.right = bay,
+        _ => layout.left = bay,
     }
+    layout
 }
 
 /// 부팅은 사이드바를 보이는 상태로 시작한다. 첫 터미널 격자를 이 배치로 계산한다.
@@ -154,7 +215,8 @@ pub(crate) fn sidebar_edge_x(
     })
 }
 
-/// 첫 터미널 격자를 계산할 영역. 타이틀바와 상태바를 빼지 않은 창 전체에서 Bay만 뺀다.
+/// 첫 터미널 격자를 계산할 영역. 타이틀바와 상태바를 빼지 않은 창 전체에서 Bay만 뺀다. GPU 경로와 CPU 경로
+/// (`BootFont::grid`)가 이 사각형의 폭과 높이를 함께 쓴다.
 pub(crate) fn boot_area(
     surface_width: PhysicalPx,
     surface_height: PhysicalPx,
@@ -313,6 +375,7 @@ mod tests {
             sidebar: side.to_string(),
             left: edge(),
             right: edge(),
+            ..BarsSettings::default()
         }
     }
 
@@ -432,6 +495,123 @@ mod tests {
         let one = main_layout(true, &with_bars(&bars_on("right", "wide")));
         let r = work_area(px(w), px(h), &one, px(36.0), px(24.0), 1.0);
         assert_eq!(xywh(r), (0.0, 36.0, 384.0, 420.0));
+
+        // 상·하 바를 배율 1.2의 두께(38)로 더해도 가운데가 남는다(정본 계산 2 × 38.4를 반올림 접근자 값으로).
+        let band = LogicalPx(38.0);
+        let four = BayLayout {
+            top: Some(Bay::shown(band)),
+            bottom: Some(Bay::shown(band)),
+            ..both
+        };
+        let r = work_area(px(w), px(h), &four, px(36.0), px(0.0), 1.0);
+        assert_eq!(xywh(r), (256.0, 36.0 + 38.0, 128.0, 368.0));
+        let r = work_area(px(w), px(h), &four, px(36.0), px(24.0), 1.0);
+        assert_eq!(r.height.value(), 344.0);
+
+        // 6단계에서 실제로 가능한 최악: wide 사이드바 하나와 상·하 바.
+        let mut settings = with_bars(&bars_on("right", "wide"));
+        settings.appearance.ui_scale = "large".to_string();
+        settings.bars.top.on = true;
+        settings.bars.bottom.on = true;
+        let r = work_area(
+            px(w),
+            px(h),
+            &boot_layout(&settings),
+            px(36.0),
+            px(24.0),
+            1.0,
+        );
+        assert_eq!((r.width.value(), r.height.value()), (384.0, 344.0));
+    }
+
+    /// 상·하 바 두께는 UI 배율을 곱해 반올림한 밴드 높이(27·32·38)다. 켜진 바만 Bay가 있고, 숨김은 자리를 차지하지
+    /// 않는다. 사이드바 읽기는 상·하 Bay와 무관하다.
+    #[test]
+    fn the_top_and_bottom_bays_take_the_band_height_when_on() {
+        for (scale, height) in [("small", 27.0), ("medium", 32.0), ("large", 38.0)] {
+            let mut settings = Settings::default();
+            settings.appearance.ui_scale = scale.to_string();
+            assert!(main_layout(true, &settings).top.is_none(), "{scale}");
+            assert!(main_layout(true, &settings).bottom.is_none(), "{scale}");
+            settings.bars.top.on = true;
+            settings.bars.bottom.on = true;
+            for top in [true, false] {
+                for bottom in [true, false] {
+                    let layout = main_layout_shown(
+                        BarsShown {
+                            sidebar: true,
+                            top,
+                            bottom,
+                        },
+                        &settings,
+                    );
+                    let expect = |shown: bool| LogicalPx(if shown { height } else { 0.0 });
+                    assert_eq!(layout.shown_thickness(BaySide::Top), expect(top), "{scale}");
+                    assert_eq!(
+                        layout.shown_thickness(BaySide::Bottom),
+                        expect(bottom),
+                        "{scale}"
+                    );
+                    assert_eq!(sidebar_side(&layout), Some(BaySide::Left));
+                    assert!(sidebar_shown(&layout));
+                    assert_eq!(
+                        sidebar_width(&layout),
+                        settings.bars.left.width_px(),
+                        "{scale}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// 모서리 설정이 배치의 모서리 소유로 옮겨진다. 상단바가 왼쪽 위를 가지면 사이드바는 밴드 아래에서 시작한다.
+    #[test]
+    fn the_corner_settings_give_the_corners_to_the_bars() {
+        let mut settings = Settings::default();
+        settings.bars.top.on = true;
+        settings.bars.bottom.on = true;
+        assert_eq!(
+            main_layout(true, &settings).corners,
+            BayCorners::all(CornerOwner::LeftRight)
+        );
+        settings.bars.corners.top_left = "top".to_string();
+        settings.bars.corners.bottom_right = "bottom".to_string();
+        let layout = main_layout(true, &settings);
+        assert_eq!(layout.corners.top_left, CornerOwner::TopBottom);
+        assert_eq!(layout.corners.top_right, CornerOwner::LeftRight);
+        assert_eq!(layout.corners.bottom_left, CornerOwner::LeftRight);
+        assert_eq!(layout.corners.bottom_right, CornerOwner::TopBottom);
+        let band = band_thickness(&settings).value();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let sidebar = bay_rect(screen, &layout, BaySide::Left, px(36.0), 1.0).expect("shown");
+        assert_eq!(sidebar.top(), 36.0 + band);
+        assert_eq!(sidebar.bottom(), 600.0);
+        let top = bay_rect(screen, &layout, BaySide::Top, px(36.0), 1.0).expect("shown");
+        assert_eq!((top.left(), top.top(), top.height()), (0.0, 36.0, band));
+        assert_eq!(top.right(), 800.0);
+        let bottom = bay_rect(screen, &layout, BaySide::Bottom, px(36.0), 1.0).expect("shown");
+        assert_eq!(bottom.left(), sidebar.right());
+        assert_eq!(bottom.right(), 800.0);
+    }
+
+    /// 하단바를 켜면 상태바가 그 위에 서고(작업 영역 아래 끝 = 창 아래 − 밴드 − 상태바), 다시 여는 탭 기준 영역은
+    /// 밴드 위까지다. 상단바를 켜면 작업 영역이 타이틀바와 밴드 아래에서 시작한다.
+    #[test]
+    fn the_work_area_stands_between_the_top_and_bottom_bars() {
+        let mut settings = Settings::default();
+        settings.bars.top.on = true;
+        settings.bars.bottom.on = true;
+        let band = band_thickness(&settings).value();
+        let layout = main_layout(false, &settings);
+        let r = work_area(px(800.0), px(600.0), &layout, px(36.0), px(24.0), 1.0);
+        assert_eq!(
+            xywh(r),
+            (0.0, 36.0 + band, 800.0, 600.0 - 36.0 - 2.0 * band - 24.0)
+        );
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let r = reopen_area(screen, &layout, px(36.0), 1.0);
+        assert_eq!(r.top(), 36.0 + band);
+        assert_eq!(r.bottom(), 600.0 - band);
     }
 
     #[test]
@@ -470,5 +650,19 @@ mod tests {
         // 창이 사이드바보다 좁아도 폭은 1px 아래로 내려가지 않는다.
         let r = boot_area(px(50.0), px(800.0), &layout, 1.0);
         assert_eq!(r.width.value(), 1.0);
+    }
+
+    /// 상단바·하단바를 켜면 첫 격자 영역의 높이가 두 밴드만큼 줄고, 꺼진 바는 높이를 빼지 않는다.
+    #[test]
+    fn boot_area_subtracts_the_top_and_bottom_bars_that_are_on() {
+        let mut settings = Settings::default();
+        let band = band_thickness(&settings).value();
+        let r = boot_area(px(1280.0), px(800.0), &boot_layout(&settings), 1.0);
+        assert_eq!(r.height.value(), 800.0);
+        settings.bars.top.on = true;
+        settings.bars.bottom.on = true;
+        let r = boot_area(px(1280.0), px(800.0), &boot_layout(&settings), 2.0);
+        assert_eq!(xywh(r).1, band * 2.0);
+        assert_eq!(r.height.value(), 800.0 - band * 4.0);
     }
 }

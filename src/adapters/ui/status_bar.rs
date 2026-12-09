@@ -41,6 +41,7 @@ pub fn draw_status_bar(
     let y = (logical.y + logical.height).value().round_ui();
     let w = logical.width.value().round_ui();
     let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, bar_h_logical));
+    state.status_bar_rect = Some(rect);
 
     let surface_id = state.focused_surface_id(engine);
     // 그리드·프로세스·Git 정보는 캐시에서 읽어 프레임마다 시스템·파일 조회를 반복하지 않는다.

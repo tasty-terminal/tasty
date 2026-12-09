@@ -295,11 +295,7 @@ fn declared_and_used(
                             .max_rect(slot)
                             .layout(egui::Layout::top_down(egui::Align::Min)),
                     );
-                    let mut sink = crate::view::DrawSink {
-                        actions: Vec::new(),
-                        resize_priority_hovered: false,
-                        tooltips: Vec::new(),
-                    };
+                    let mut sink = crate::view::DrawSink::default();
                     kind.draw(&mut child, props, &StackInput::DEFAULT, &mut sink);
                     measured = (declared.value(), child.min_rect().height());
                 });

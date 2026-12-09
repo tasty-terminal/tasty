@@ -1,3 +1,4 @@
+pub(crate) mod bars;
 pub(crate) mod bay;
 pub(crate) mod brand;
 pub(crate) mod divider;

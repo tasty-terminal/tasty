@@ -14,7 +14,9 @@ pub fn draw_ui(
     plugin_alert: usize,
 ) {
     state.sidebar_tooltips.clear();
+    state.notifications_summary = None;
     draw_sidebar(ctx, state, engine, scale_factor, plugin_alert);
+    super::bars::draw_bars(ctx, state, engine, scale_factor, plugin_alert);
 }
 
 /// 사이드바가 보이면 그리고, 접기 버튼의 세로 자리를 다시 여는 탭 몫으로 적어 둔다.
@@ -49,6 +51,7 @@ fn draw_sidebar(
         state.settings_open_requested = true;
     }
     if let Some(btn_rect) = r.tools_rect {
-        sidebar::tools::open_tools_menu(ctx, state, btn_rect, side);
+        let list = super::bars::widget_list(engine.settings, side);
+        sidebar::tools::open_tools_menu(ctx, state, btn_rect, side, None, list);
     }
 }

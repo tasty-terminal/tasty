@@ -41,7 +41,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | method | params | 설명 |
 |--------|--------|------|
 | `ui.state` | `{}` | 현재 UI 상태. 요청과 실제 모달 표시를 구분하는 필드, 워크스페이스·탭 정보는 아래 [응답 해석](#uistate-응답-해석)을 참고한다 |
-| `debug.info` | `{}` | 실행 중 인스턴스 debug 정보 |
+| `debug.info` | `{}` | 실행 중 인스턴스 debug 정보. 포커스된 메인 창의 바 배치는 `sidebar_side`(사이드바 변), `sidebar_width`, `top_bar_height`, `bottom_bar_height`(모두 논리 px, 숨겼거나 꺼졌으면 0)로 낸다 |
 | `debug.cell_info` | `surface_id, row, col` | 셀에 저장된 속성(텍스트, fg/bg, bold/italic/underline …). 그려진 결과가 아니다 |
 | `debug.screen_attrs` | `surface_id, row` | 한 행 전체 셀 속성 |
 | `debug.glyph_color` | `surface_id, row, col, bg_mode?` | GPU 렌더러가 실제로 push 하는 글리프 bg/fg RGBA (renderer 색 해석 검증) |

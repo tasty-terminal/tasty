@@ -83,28 +83,51 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 메인 창의 배치는 `src/adapters/ui/bay.rs`가 만든다.
 
-- `main_layout`이 사이드바의 보임 여부와 `[bars]` 설정에서 Bay 하나짜리 배치를 만든다. 변은 `[bars] sidebar`
-  (좌 또는 우)이고 두께는 그 변의 폭 단계(UI 배율과 무관한 px)다. 배치를 읽는 쪽은 `sidebar_side`로 변을 얻는다.
+- `main_layout_shown`이 바마다의 보임(`BarsShown`: 사이드바·상단바·하단바)과 설정 전체(`Settings`)에서 배치를
+  만든다. `main_layout`·`boot_layout`은 상·하 바를 보임으로 두는 단축이다.
+  - **사이드바**: 변은 `[bars] sidebar`(좌 또는 우)이고 두께는 그 변의 폭 단계(UI 배율과 무관한 px)다. 사이드바
+    Bay는 늘 있고 접으면 숨김이다. 배치를 읽는 쪽은 `sidebar_side`로 변을 얻는다. 사이드바 읽기(`sidebar_side`·
+    `sidebar_shown`·`sidebar_width`·`sidebar_edge_x`)는 좌·우만 보므로 상·하 Bay와 무관하다.
+  - **상단바·하단바**: 그 바가 켜졌을 때(`[bars.top] on`·`[bars.bottom] on`)만 Bay가 있고, 꺼진 바는 보임과
+    무관하게 배치에 없다. 두께는 `band_thickness`, 곧 디자인 토큰 `band-height`에 UI 배율을 곱해 반올림한 논리 px
+    (`band_height()`)다. 배율은 같은 설정 스냅샷의 `appearance.ui_scale_factor()`에서 읽으므로 바 설정과 배율을
+    한 인자(`&Settings`)로 받는다. 보임은 창 상태(`MainViewState::top_bar_visible`·`bottom_bar_visible`)에서 온다.
+  - **모서리**: `[bars.corners]`의 네 값(`top_left`·`top_right`·`bottom_left`·`bottom_right`)을 `BayCorners`로
+    옮긴다. 값이 상·하 변 이름(`"top"`·`"bottom"`)이면 `TopBottom`, 그 밖은 `LeftRight`다. 기본은 네 모서리 모두
+    좌·우 변이다. 모서리를 가진 바를 숨기거나 끄면 위 "규칙"대로 맞닿은 바가 그 모서리까지 이어진다.
 - 배치는 프레임마다 `prepare_redraw`가 PTY 격자를 맞추기 전에 확정한다(`MainViewState::settle_bay_layout`).
   배치가 바뀌었으면 OS 배율 변경과 같은 갈래로 새 터미널의 기본 격자를 한 번 갱신한다(전체화면 무대 중에는
   무대 종료 뒤로 미룬다, `take_default_grid_resync`). 그 프레임의 PTY 격자, 입력 준비, 사이드바·다시 여는 탭,
   렌더가 같은 배치를 읽는다. halt 화면은 `prepare_redraw` 없이 렌더하므로 렌더 직전에 배치만 정한다.
 - `work_area`가 타이틀바 아래 사각형을 `bounds`로 넘겨 가운데 사각형을 받고 상태바 높이를 뺀다.
-  터미널 격자, 마우스 판정, 그리기가 모두 이 사각형을 쓴다.
+  터미널 격자, 마우스 판정, 그리기가 모두 이 사각형을 쓴다. 상단바가 보이면 작업 영역은 타이틀바와 밴드 아래에서
+  시작하고, 하단바가 보이면 상태바는 하단바 바로 위, 작업 영역 맨 아래 줄에 선다. 탭 줄·상태바·WebView 좌표는
+  pane·터미널 사각형을 따라가므로 따로 고칠 곳이 없다.
 - `reopen_area`는 `work_area`를 상태바 높이 0으로 불러, 상태바 줄까지 포함한 작업 영역을 egui
   좌표로 낸다. 숨긴 사이드바를 다시 여는 탭이 이 영역에서 사이드바가 있던 변에 선다.
-- `boot_area`가 첫 터미널 격자를 계산할 영역을 낸다. 타이틀바와 상태바를 빼지 않는다.
+- `boot_area`가 첫 터미널 격자를 계산할 영역을 낸다. 타이틀바와 상태바를 빼지 않고 Bay(켜진 상·하 바 포함)만
+  뺀다. GPU 경로와 GPU가 아직 없는 경로(`BootFont::grid`)가 이 사각형의 폭과 높이를 함께 쓰므로 두 경로의 첫
+  격자가 같은 바 배치를 반영한다.
 - 메인 창의 최소 크기는 `MIN_WINDOW_SIZE`(640×480 논리 px)이고 첫 창과 새 창이 같은 상수를 쓴다. 좌·우에 wide
-  사이드바를 함께 두어도 가운데가 남는 크기다.
-- 사이드바는 egui 패널이 아니라 같은 `solve` 결과의 사이드바 사각형(`bay_rect`)에 그린다. 배경 층에 `Ui::new`로
+  사이드바를 함께 두고 상·하 바를 가장 큰 UI 배율의 두께로 더해도 가운데가 남는 크기다.
+- 바는 egui 패널이 아니라 같은 `solve` 결과의 사각형(`bay_rect`)에 그린다. 사이드바는 배경 층에 `Ui::new`로
   루트 UI(id `workspace_sidebar`)를 만들고, 그 아래에 공용 뷰 `tasty_sidebar::show_bay`가 사각형을 `round_ui`로 맞춘
   Bay UI를 열어 그 사각형으로 자른다. 이 id 계층은 egui `SidePanel`과 같아서 안쪽 스크롤 상태와 위젯 id가 패널로
-  그리던 때와 같고, 루트가 `Area`가 아니라 크기 재는 패스와 영역 응답이 없다. 구분선은 공용 뷰
-  `tasty_sidebar::paint_bay_separator`가 그 사각형의 작업 영역 쪽 변 전체에 `Middle` 층으로 긋는다. 갤러리 표본도
-  같은 공용 뷰를 쓴다.
+  그리던 때와 같고, 루트가 `Area`가 아니라 크기 재는 패스와 영역 응답이 없다. 상단바·하단바도 같은 방식으로 바마다
+  루트 id를 따로 두고 그린다(`src/adapters/ui/bars.rs`). 구분선은 공용 뷰 `tasty_sidebar::paint_bay_separator`가 그
+  사각형의 작업 영역 쪽 변 전체에 `Middle` 층으로 긋는다. 모서리를 가진 바가 창 끝까지 이어지므로 바끼리 겹쳐
+  그리지 않는다. 갤러리 표본도 같은 공용 뷰를 쓴다.
+- `Ui::new` 루트는 egui가 남은 자리로 보는 사각형을 줄이지 않는다. 그래서 바를 그리기 앞에 같은 변·같은 두께의 빈
+  패널(`sidebar::full::reserve_bay_space`)로 자리만 잡아, egui가 바 위의 포인터를 "egui 위"로 판정하게 한다. 이
+  패널은 그리지도 감지하지도 않는다.
+- 상·하 바의 안쪽은 위젯을 왼쪽부터 가로로 놓는 한 줄이다(공용 뷰 `crates/tasty-sidebar/src/bar.rs`의
+  `draw_bar_view`). 위젯 길이는 설정 길이 × UI 배율이고, 양 끝 여백 `band-pad-x`와 위젯 사이 1px 선
+  (`band-separator-inset`만큼 위아래를 들임)은 위젯 길이와 따로 자리를 차지한다. 여백과 선을 포함한 내용 폭이 바보다
+  길면 바가 가로로 스크롤하고, 짧으면 위젯이 바 시작에 선다([상단바·하단바](../features/top-bottom-bars/index.md)).
 - 펼친 사이드바의 안쪽은 위젯 목록이다. `crates/tasty-sidebar/src/widgets.rs`의 등록부가 위젯의
   id, 놓을 수 있는 변, 길이를 갖고 `draw_stack`이 `solve_stack`의 결과대로 위젯을 그린다
-  ([사이드바](../features/sidebar/index.md#영역-구성)).
+  ([사이드바](../features/sidebar/index.md#영역-구성)). 그리는 목록은 본체가 기본 목록에서 상·하 바에 놓인 로고·알림을
+  뺀 것(`bars::sidebar_widgets`)이고, 사이드바 crate는 받은 목록만 그린다.
 
 ## 다른 창의 골격
 

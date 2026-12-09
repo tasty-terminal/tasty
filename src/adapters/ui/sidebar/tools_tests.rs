@@ -45,14 +45,24 @@ fn pass(
             );
         }
         tools = tasty_sidebar::SidebarAnchor::Tools.rect(ctx);
-        follow_tools_anchor(ctx, state);
+        follow_tools_anchor(ctx, state, engine.settings);
     }));
     tools
 }
 
-/// 메뉴를 연 상태로 만든다. 열기 요청은 본체가 Intent를 처리할 때와 같은 관리자 함수로 반영한다.
+/// 사이드바에서 메뉴를 연 상태로 만든다.
 fn open(ctx: &egui::Context, state: &mut MainViewState, button: egui::Rect, side: &str) {
-    open_tools_menu(ctx, state, button, side_of(side));
+    let list = crate::adapters::ui::bars::widget_list(
+        &crate::settings::Settings::default(),
+        side_of(side),
+    );
+    // 이 도우미는 이미 연 메뉴의 자리만 본다. 실제 누름 경로는 `a_real_press_*` 시험이 본다.
+    open_tools_menu(ctx, state, button, side_of(side), None, list);
+    take_open(state);
+}
+
+/// 열기 요청을 본체가 Intent를 처리할 때와 같은 관리자 함수로 반영한다.
+fn take_open(state: &mut MainViewState) {
     for intent in state.take_pending_intents() {
         if let crate::intent::Intent::Ui(crate::intent::UiIntent::OpenPopup(request)) = intent.body
         {
@@ -191,4 +201,350 @@ fn hiding_the_bar_that_opened_the_menu_closes_it() {
     );
     pass(&ctx, &mut state, &engine.read(), "right", screen);
     assert!(!state.popups.is_open(TOOLS_MENU));
+}
+
+/// 한 패스: 배치를 설정에서 정하고 상·하 바를 그린 뒤 도구 메뉴를 이번 항목 자리로 놓는다. `bar`의 `widget`번째
+/// 도구 모음이 그린 Tools 항목 사각형을 돌려준다.
+fn bar_pass(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    side: BaySide,
+    widget: usize,
+    screen: egui::Vec2,
+) -> Option<egui::Rect> {
+    bar_pass_with(ctx, state, engine, side, widget, screen, Vec::new())
+}
+
+/// [`bar_pass`]에 입력 이벤트를 싣는다.
+fn bar_pass_with(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    side: BaySide,
+    widget: usize,
+    screen: egui::Vec2,
+    events: Vec<egui::Event>,
+) -> Option<egui::Rect> {
+    state.settle_bay_layout(engine.settings);
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+        events,
+        ..Default::default()
+    };
+    let mut tools = None;
+    drop(ctx.run(raw, |ctx| {
+        crate::adapters::ui::bars::draw_bars(ctx, state, engine, 1.0, 0);
+        tools = tasty_sidebar::SidebarAnchor::Tools.bar_rect(
+            ctx,
+            tasty_sidebar::SidebarScope::MAIN,
+            crate::adapters::ui::bars::bar_name(side),
+            widget,
+        );
+        follow_tools_anchor(ctx, state, engine.settings);
+    }));
+    tools
+}
+
+fn toolbar(length: Option<i64>) -> crate::settings::BandWidgetSettings {
+    crate::settings::BandWidgetSettings {
+        kind: "toolbar".to_string(),
+        length,
+    }
+}
+
+/// 상단바 도구 모음의 Tools는 항목 아래 끝에 메뉴 위 끝을 붙여 왼쪽 맞춤으로 열고, 하단바는 위로 연다. 같은 바에
+/// 도구 모음이 둘이면 연 그 도구 모음만 열린 모양이다.
+#[test]
+fn a_bar_opens_the_menu_toward_the_work_area() {
+    let screen = egui::vec2(1280.0, 800.0);
+    for side in [BaySide::Top, BaySide::Bottom] {
+        let (mut state, mut session) = test_state();
+        let engine = session.borrow_mut();
+        let bars = &mut engine.runtime.settings.bars;
+        let band = if side == BaySide::Top {
+            &mut bars.top
+        } else {
+            &mut bars.bottom
+        };
+        band.on = true;
+        band.widgets = vec![toolbar(None), toolbar(None)];
+        let ctx = egui::Context::default();
+        let button = bar_pass(&ctx, &mut state, &engine.read(), side, 1, screen).expect("painted");
+        let list = crate::adapters::ui::bars::widget_list(engine.read().settings, side);
+        open_tools_menu(&ctx, &mut state, button, side, Some(1), list);
+        take_open(&mut state);
+        assert_eq!(opened_from_bar(&state, side), Some(1));
+        assert!(!opened_from(&state, BaySide::Left));
+        bar_pass(&ctx, &mut state, &engine.read(), side, 1, screen);
+        let outer = menu(&mut state).expand(border());
+        assert_eq!(outer.left(), button.left(), "{side:?}");
+        match side {
+            BaySide::Top => assert_eq!(outer.top(), button.bottom()),
+            _ => assert_eq!(outer.bottom(), button.top()),
+        }
+    }
+}
+
+/// 메뉴를 연 바의 유효 위젯 목록이 바뀌거나 그 바를 접으면 메뉴가 닫힌다. 목록이 같으면 열린 채 따라간다.
+#[test]
+fn changing_or_collapsing_the_bar_that_opened_the_menu_closes_it() {
+    let screen = egui::vec2(1280.0, 800.0);
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    engine.runtime.settings.bars.top.on = true;
+    engine.runtime.settings.bars.top.widgets = vec![toolbar(None), toolbar(None)];
+    let ctx = egui::Context::default();
+    let button =
+        bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
+    let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
+    open_tools_menu(
+        &ctx,
+        &mut state,
+        button,
+        BaySide::Top,
+        Some(1),
+        list.clone(),
+    );
+    take_open(&mut state);
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
+    assert!(state.popups.is_open(TOOLS_MENU));
+
+    // 앞 도구 모음을 지우면 위치 1이 다른 위젯을 가리킬 수 있으므로 닫는다.
+    engine.runtime.settings.bars.top.widgets = vec![toolbar(None)];
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
+    assert!(!state.popups.is_open(TOOLS_MENU));
+    assert!(state.tools_menu_anchor.is_none());
+
+    engine.runtime.settings.bars.top.widgets = vec![toolbar(None), toolbar(None)];
+    let button =
+        bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, Some(1), list);
+    take_open(&mut state);
+    state.top_bar_visible = false;
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
+    assert!(!state.popups.is_open(TOOLS_MENU));
+}
+
+/// 실제 누름: 상단바 Tools를 누른 패스에 열기 요청이 큐에 들고, 같은 패스의 다시 놓기는 아직 닫힌 메뉴를 보고도
+/// 출처를 지우지 않는다. Intent를 반영한 다음 패스에 메뉴는 그 도구 모음에 붙어 열린 모양이고, 그 바를 접으면 닫힌다.
+#[test]
+fn a_real_press_on_a_bar_tools_item_keeps_its_anchor_until_the_menu_opens() {
+    let screen = egui::vec2(1280.0, 800.0);
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    engine.runtime.settings.bars.top.on = true;
+    engine.runtime.settings.bars.top.widgets = vec![toolbar(None)];
+    let ctx = egui::Context::default();
+    let mut button = None;
+    for _ in 0..2 {
+        button = bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
+    }
+    let button = button.expect("painted");
+    let at = button.center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(at)],
+        vec![press(true)],
+        vec![press(false)],
+    ] {
+        bar_pass_with(
+            &ctx,
+            &mut state,
+            &engine.read(),
+            BaySide::Top,
+            0,
+            screen,
+            events,
+        );
+    }
+    assert!(!state.popups.is_open(TOOLS_MENU));
+    assert!(
+        state.tools_menu_anchor.is_some(),
+        "the press pass keeps the anchor"
+    );
+    take_open(&mut state);
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
+    assert_eq!(opened_from_bar(&state, BaySide::Top), Some(0));
+    assert_eq!(
+        state
+            .tools_menu_anchor
+            .as_ref()
+            .and_then(|a| a.requested_pass),
+        None
+    );
+    let outer = menu(&mut state).expand(border());
+    assert_eq!(outer.top(), button.bottom());
+    assert_eq!(outer.left(), button.left());
+
+    state.top_bar_visible = false;
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
+    assert!(!state.popups.is_open(TOOLS_MENU));
+}
+
+/// 길이가 다른 같은 종류의 도구 모음 둘의 순서를 바꾸면 연 위치가 다른 인스턴스를 가리키므로 메뉴를 닫는다. 길이는
+/// `f32`로 구분되지 않는 큰 정수도 다르게 본다.
+#[test]
+fn swapping_two_toolbars_of_different_lengths_closes_the_menu() {
+    let screen = egui::vec2(1280.0, 800.0);
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    engine.runtime.settings.bars.top.on = true;
+    engine.runtime.settings.bars.top.widgets = vec![toolbar(Some(180)), toolbar(Some(272))];
+    let ctx = egui::Context::default();
+    let button =
+        bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
+    let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, Some(1), list);
+    take_open(&mut state);
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
+    assert!(state.popups.is_open(TOOLS_MENU));
+
+    engine.runtime.settings.bars.top.widgets = vec![toolbar(Some(272)), toolbar(Some(180))];
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
+    assert!(!state.popups.is_open(TOOLS_MENU));
+
+    // 귀속 키는 그리기용 `f32`가 아니라 설정 정수 길이로 잰다. 2^24와 2^24+1은 `f32`로는 같은 값이다.
+    assert_eq!(16_777_216_f32, 16_777_217_i64 as f32);
+    let list = |first: i64, second: i64| {
+        let mut settings = crate::settings::Settings::default();
+        settings.bars.top.widgets = vec![toolbar(Some(first)), toolbar(Some(second))];
+        crate::adapters::ui::bars::widget_list(&settings, BaySide::Top)
+    };
+    assert_ne!(list(16_777_216, 16_777_217), list(16_777_217, 16_777_216));
+}
+
+/// 창을 줄여 메뉴를 연 Tools 항목이 다 잘린 패스에도 메뉴는 room(타이틀바 아래 창) 안에 남는다.
+#[test]
+fn the_menu_stays_in_the_room_when_its_item_is_clipped_away() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    engine.runtime.settings.bars.top.on = true;
+    engine.runtime.settings.bars.top.widgets = vec![
+        crate::settings::BandWidgetSettings {
+            kind: "logo".to_string(),
+            length: None,
+        },
+        toolbar(None),
+    ];
+    let ctx = egui::Context::default();
+    let wide = egui::vec2(1280.0, 800.0);
+    let button =
+        bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, wide).expect("painted");
+    let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, Some(1), list);
+    take_open(&mut state);
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, wide);
+
+    // 사이드바(212) 오른쪽에서 시작하는 상단바에 로고(100)가 먼저 서므로, 폭 300 창에서는 도구 모음이 보이지 않는다.
+    // 항목이 많아 메뉴 필요 높이가 room(타이틀바 아래)보다 크다. 창 전체를 경계로 쓰면 메뉴가 타이틀바를 덮는다.
+    add_plugin_items(&mut state, 40);
+    let narrow = egui::vec2(300.0, 400.0);
+    let clipped = bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, narrow);
+    assert!(clipped.is_none(), "{clipped:?}");
+    assert!(state.popups.is_open(TOOLS_MENU));
+    let outer = menu(&mut state).expand(border());
+    let titlebar = crate::theme::theme().titlebar_height.value();
+    let room = egui::Rect::from_min_max(egui::pos2(0.0, titlebar), narrow.to_pos2());
+    let payload = crate::adapters::ui::tools_menu::measure_on_open(&ctx, &state);
+    let needed =
+        crate::adapters::ui::tools_menu::tools_menu_size(&state, &payload).y + 2.0 * border();
+    assert!(needed > room.height(), "{needed} {room:?}");
+    assert!(room.contains_rect(outer), "{outer:?} {room:?}");
+    assert_eq!(outer.top(), room.top());
+    assert_eq!(outer.height(), room.height());
+}
+
+/// 팝업 층만 그리는 한 패스(실제 팝업 누름 경로). `events`를 그 패스 입력으로 싣는다.
+fn popup_pass(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    screen: egui::Vec2,
+    events: Vec<egui::Event>,
+) {
+    let terminal = crate::adapters::ui::bay::work_area(
+        tasty_type_geometry::length::PhysicalPx(screen.x),
+        tasty_type_geometry::length::PhysicalPx(screen.y),
+        &state.bay_layout,
+        crate::adapters::ui::titlebar::top_inset(1.0),
+        crate::adapters::ui::status_bar::status_bar_bottom_inset(1.0),
+        1.0,
+    );
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+        events,
+        ..Default::default()
+    };
+    // 창의 패스처럼 누름 기록은 패스마다 새로 잡는다.
+    state.press_snapshot = None;
+    drop(ctx.run(raw, |ctx| {
+        crate::adapters::ui::draw_popups(ctx, state, engine, &[], terminal, 1.0);
+    }));
+}
+
+/// 실제 누름: 포인터 이동, 누름, 뗌을 패스마다 하나씩 보낸 뒤 한 패스를 더 그린다.
+fn click(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    screen: egui::Vec2,
+    pos: egui::Pos2,
+) -> Vec<bool> {
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    [
+        vec![egui::Event::PointerMoved(pos)],
+        vec![button(true)],
+        vec![button(false)],
+        Vec::new(),
+    ]
+    .into_iter()
+    .map(|events| {
+        popup_pass(ctx, state, engine, screen, events);
+        state.popups.is_open(TOOLS_MENU)
+    })
+    .collect()
+}
+
+/// 메뉴의 입력 상자는 본문 바깥에 그린 테두리까지다. 실제 팝업 누름 경로에서 테두리 위 누름은 메뉴 안이라 메뉴가
+/// 열린 채 남고, 테두리 바깥 누름은 메뉴 밖 누름이라 메뉴가 닫힌다.
+#[test]
+fn the_menu_takes_presses_on_its_border() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    state.bay_layout = crate::adapters::ui::bay::main_layout(
+        true,
+        &crate::adapters::ui::bay::with_bars(&bars("left")),
+    );
+    let screen = egui::vec2(1280.0, 800.0);
+    let button = pass(&ctx, &mut state, &engine.read(), "left", screen).expect("painted");
+    open(&ctx, &mut state, button, "left");
+    pass(&ctx, &mut state, &engine.read(), "left", screen);
+    popup_pass(&ctx, &mut state, &engine.read(), screen, Vec::new());
+    let inner = menu(&mut state);
+    let on_border = egui::pos2(inner.left() - border() / 2.0, inner.center().y);
+    let outside = egui::pos2(inner.left() - border() - 1.0, inner.center().y);
+
+    assert!(state.popups.is_open(TOOLS_MENU));
+    // egui는 위젯을 `interact_radius`만큼 넓혀 누름을 잡는다. 테두리 옆 항목 행이 이 누름을 가져가 실행하지 않게 끈다.
+    ctx.style_mut(|s| s.interaction.interact_radius = 0.0);
+    let steps = click(&ctx, &mut state, &engine.read(), screen, on_border);
+    assert_eq!(steps, [true; 4], "a press on the border is inside");
+
+    click(&ctx, &mut state, &engine.read(), screen, outside);
+    assert!(
+        !state.popups.is_open(TOOLS_MENU),
+        "a press past the border is outside"
+    );
 }

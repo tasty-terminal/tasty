@@ -81,6 +81,24 @@ pub fn collect(
         ),
     );
 
+    // 상단바·하단바가 차지하는 논리 높이. 꺼졌거나 접혔으면 0이다.
+    info.insert(
+        "top_bar_height".into(),
+        json!(
+            state
+                .bay_layout
+                .shown_thickness(tasty_bay_layout::BaySide::Top)
+        ),
+    );
+    info.insert(
+        "bottom_bar_height".into(),
+        json!(
+            state
+                .bay_layout
+                .shown_thickness(tasty_bay_layout::BaySide::Bottom)
+        ),
+    );
+
     Value::Object(info)
 }
 
@@ -113,5 +131,32 @@ mod tests {
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["sidebar_side"], "right");
         assert_eq!(info["sidebar_width"], 0.0);
+    }
+
+    /// 상·하 바 높이는 켜고 보일 때 밴드 높이, 접거나 끄면 0이다.
+    #[test]
+    fn debug_info_reports_the_top_and_bottom_bar_heights() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        let engine = engine.read();
+        let mut settings = crate::settings::Settings::default();
+        state.settle_bay_layout(&settings);
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["top_bar_height"], 0.0);
+        assert_eq!(info["bottom_bar_height"], 0.0);
+
+        settings.bars.top.on = true;
+        settings.bars.bottom.on = true;
+        let band = f64::from(crate::adapters::ui::bay::band_thickness(&settings).value());
+        state.settle_bay_layout(&settings);
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["top_bar_height"], band);
+        assert_eq!(info["bottom_bar_height"], band);
+
+        state.top_bar_visible = false;
+        state.settle_bay_layout(&settings);
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["top_bar_height"], 0.0);
+        assert_eq!(info["bottom_bar_height"], band);
     }
 }

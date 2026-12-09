@@ -2364,6 +2364,67 @@ mod os_resize_yield_tests {
         ));
     }
 
+    /// 하단바를 켜고 도구 모음 하나를 둔 채 `pointer` 아래로 두 패스 그리고 그 Tools 항목 자리를 돌려준다.
+    fn draw_bottom_bar(
+        ctx: &egui::Context,
+        state: &mut MainViewState,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        pointer: egui::Pos2,
+    ) -> Option<egui::Rect> {
+        state.settle_bay_layout(engine.settings);
+        let mut tools = None;
+        for _ in 0..2 {
+            state.resize_edge_widget_hovered = false;
+            drop(ctx.run(raw(pointer), |ctx| {
+                crate::adapters::ui::bars::draw_bars(ctx, state, engine, 1.0, 0);
+                tools = tasty_sidebar::SidebarAnchor::Tools.bar_rect(
+                    ctx,
+                    tasty_sidebar::SidebarScope::MAIN,
+                    "bottom",
+                    0,
+                );
+            }));
+        }
+        tools
+    }
+
+    /// Given 하단바의 도구 모음, When 창 아래 가장자리 밴드에 걸친 Tools 항목 위를 누르면, Then 누름이 리사이즈
+    /// 대신 항목에 간다. 같은 밴드의 위젯 없는 바탕에서는 리사이즈가 시작된다.
+    #[test]
+    fn the_south_band_yields_to_a_bottom_bar_widget_but_not_to_its_background() {
+        let (mut state, mut session) = test_state();
+        let engine = session.borrow_mut();
+        engine.runtime.settings.bars.bottom.on = true;
+        engine.runtime.settings.bars.bottom.widgets = vec![crate::settings::BandWidgetSettings {
+            kind: "toolbar".to_string(),
+            length: None,
+        }];
+        let ctx = egui::Context::default();
+        let tools = draw_bottom_bar(&ctx, &mut state, &engine.read(), egui::Pos2::ZERO)
+            .expect("the tools item is painted");
+        let band = crate::platform::window_chrome::RESIZE_EDGE_MARGIN as f32;
+        let on_band = egui::pos2(tools.center().x, tools.bottom() - 1.0);
+        assert!(on_band.y >= SCREEN.y - band, "{tools:?}");
+        draw_bottom_bar(&ctx, &mut state, &engine.read(), on_band);
+        assert!(os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(on_band),
+            false,
+            false
+        ));
+
+        let empty = egui::pos2(SCREEN.x - 200.0, on_band.y);
+        draw_bottom_bar(&ctx, &mut state, &engine.read(), empty);
+        assert!(!os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(empty),
+            false,
+            false
+        ));
+    }
+
     /// Given 숨긴 오른쪽 사이드바의 다시 여는 탭, When 창 동쪽 가장자리의 탭 위를 누르면, Then 누름이 탭에 간다.
     /// 탭 밖 같은 밴드의 빈 배경에서는 리사이즈가 시작된다.
     #[test]

@@ -58,7 +58,7 @@ impl ScopePath {
 
 /// 좌표 `pos` 의 범위 경로. surface 안이면 surface 와 그 조상을, 같은 탭의 surface 사이 분할선처럼 탭
 /// 콘텐츠 안이지만 surface 밖이면 tab 까지를, 탭 바처럼 pane 안이지만 탭 콘텐츠 밖이면 pane 과 workspace
-/// 를, workspace 작업 영역 밖(사이드바·상태바)이면 window 만 담는다.
+/// 를, workspace 작업 영역 밖(사이드바·상단바·하단바·상태바)이면 window 만 담는다.
 /// Workspace 는 작업 영역(`workspace_rect`) 안일 때만 담는다. 작업 영역이 없는 창은 담지 않는다.
 /// 사각형 판정은 포인터의 surface 판정(`surface_id_at_position`)과 같은 반열림 규칙이라, 맞닿은 경계 점은
 /// 오른쪽·아래 영역에 든다.

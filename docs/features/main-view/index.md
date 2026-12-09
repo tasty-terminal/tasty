@@ -59,7 +59,7 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 
 ### 크롬 합성
 
-화면은 **사이드바 + 작업 영역(탭 스트립 + surface 들) + 상태바** 로 구성되고, 윈도우 테두리는 CSD 타이틀바다. 각 영역의 상세는 화면 문서에서 하위 feature 로 연결한다.
+화면은 **사이드바 + 작업 영역(탭 스트립 + surface 들) + 상태바** 로 구성되고, 설정으로 켠 **상단바·하단바**가 더해질 수 있다. 윈도우 테두리는 CSD 타이틀바다. 사이드바와 상·하 바는 같은 Bay 배치에서 자리를 받는다([Bay 레이아웃](../../dev-guide/bay-layout.md#메인-창)). 각 영역의 상세는 화면 문서에서 하위 feature 로 연결한다.
 
 ### 입력
 
@@ -91,7 +91,7 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 - 렌더: `src/view/main/redraw.rs` (`handle_redraw` 경로. `View::render` 는 trait 호환용 빈 구현).
 - 멀티 윈도우 생성: `src/app/window_lifecycle.rs` `create_new_window` → `views.insert`.
 - 다시 실행 요청 처리: `src/app/external_activation.rs`(실행 중 쪽), `src/boot/single_instance/`(두 번째 프로세스·인스턴스 파일·D-Bus).
-- 사이드바/크롬: `src/adapters/ui/sidebar/`(래퍼), `crates/tasty-sidebar/`(뷰와 위젯).
+- 사이드바/크롬: `src/adapters/ui/sidebar/`(래퍼), `src/adapters/ui/bars.rs`(상단바·하단바 래퍼), `crates/tasty-sidebar/`(뷰와 위젯).
 
 ## 화면
 
@@ -116,12 +116,16 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 └──────────┴───────────────────────────────────┘
 ```
 
+상단바·하단바를 켜면 상단바는 타이틀바 아래에, 하단바는 상태바 아래 창 맨 아래에 선다. 그림은 기본 배치(바 꺼짐)다.
+
 ### 영역
 
 - **타이틀바** (최상단, OS별 CSD) → [`features/window-chrome/`](../window-chrome/index.md)
-- **사이드바** (좌측 또는 우측, 전체 높이) → [`features/sidebar/`](../sidebar/index.md)
+- **상단바** (타이틀바 아래, 켰을 때만) → [`features/top-bottom-bars/`](../top-bottom-bars/index.md)
+- **사이드바** (좌측 또는 우측) → [`features/sidebar/`](../sidebar/index.md). 세로 길이는 모서리 소유를 따른다: 사이드바가 모서리를 가지면(기본) 타이틀바 아래부터 창 아래 끝까지이고, 상·하 바가 모서리를 가지면 그 바 사이다.
 - **작업 영역** (중앙) — Workspace/Pane/Tab/Surface 도메인 + 두 레벨 레이아웃 → [`features/work-area/`](../work-area/index.md). 탭 스트립 시각은 [`features/workspace-tabs/`](../workspace-tabs/index.md).
-- **상태바** (하단) → [`features/workspace-status-bar/`](../workspace-status-bar/index.md)
+- **상태바** (작업 영역 하단. 하단바가 있으면 그 바로 위) → [`features/workspace-status-bar/`](../workspace-status-bar/index.md)
+- **하단바** (창 맨 아래, 켰을 때만) → [`features/top-bottom-bars/`](../top-bottom-bars/index.md)
 
 ### 상태별 시각
 

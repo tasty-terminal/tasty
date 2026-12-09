@@ -31,8 +31,9 @@ pub use appearance::{
     PluginSettingValue, UI_SCALE_CHOICES,
 };
 pub use bars::{
-    BarSettings, BarsSettings, SIDEBAR_SIDE_CHOICES, SIDEBAR_WIDTH_CHOICES, SidebarSide,
-    sidebar_width_for,
+    BAND_WIDGET_KIND_CHOICES, BandSettings, BandWidget, BandWidgetKind, BandWidgetSettings,
+    BarSettings, BarsSettings, CornerSettings, SIDEBAR_SIDE_CHOICES, SIDEBAR_WIDTH_CHOICES,
+    SidebarSide, sidebar_width_for,
 };
 pub use general::{DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, LinkModifier};
 pub use keybindings::crud::{SwitchAxis, SwitchStep};
@@ -223,6 +224,8 @@ impl Settings {
                 &mut report.changed,
             );
         }
+        // 상단바·하단바 위젯 목록(종류·길이·한 번만 놓는 위젯)과 모서리.
+        self.bars.normalize_bands(&mut report.changed);
 
         // appearance.default_font.font_scale_mode
         normalize_choice(

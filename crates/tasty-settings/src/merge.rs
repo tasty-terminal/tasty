@@ -290,6 +290,21 @@ mod tests {
         current.bars.sidebar = "right".into();
         current.bars.left.width = "wide".into();
         current.bars.right.width = "narrow".into();
+        // 상·하 바와 모서리도 기본이 아닌 값으로 둔다(이 하위 표가 병합에서 빠지면 기본값으로 돌아간다).
+        current.bars.top.on = true;
+        current.bars.top.widgets = vec![crate::BandWidgetSettings {
+            kind: "toolbar".into(),
+            length: Some(180),
+        }];
+        current.bars.bottom.on = true;
+        current.bars.bottom.widgets = vec![crate::BandWidgetSettings {
+            kind: "notifications".into(),
+            length: None,
+        }];
+        current.bars.corners.top_left = "top".into();
+        current.bars.corners.bottom_right = "bottom".into();
+        assert_ne!(current.bars.top, opened.bars.top);
+        assert_ne!(current.bars.corners, opened.bars.corners);
         let mut edited = opened.clone();
         edited.general.shell = "/bin/window-shell".into();
 

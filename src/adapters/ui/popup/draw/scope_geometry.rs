@@ -25,7 +25,7 @@ impl PopupManager {
         match scope {
             // 창 범위는 호출자가 화면 사각형을 쓴다.
             PopupScope::Window => None,
-            // 활성 workspace 의 콘텐츠 영역(탭 바와 pane). 사이드바·상태바는 범위 밖이다.
+            // 활성 workspace 의 콘텐츠 영역(탭 바와 pane). 사이드바·상단바·하단바·상태바는 범위 밖이다.
             PopupScope::Workspace(ws_id) => ctx
                 .workspace_rect
                 .filter(|_| *ws_id == ctx.active_workspace_id),

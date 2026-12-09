@@ -4,7 +4,7 @@ use super::captured::NodeCommands;
 use crate::adapters::ui::input::key_level::KeyLevel;
 use crate::runtime::engine_read::EngineRead;
 
-use crate::intent::{RefreshTrigger, UiIntent};
+use crate::intent::RefreshTrigger;
 use crate::view::main::MainView;
 
 use super::copy_paste::ExplorerAction;
@@ -135,12 +135,9 @@ impl MainView {
                 send_app_event(proxy, crate::AppEvent::OpenSettings);
             }
             "toggle_notifications" => {
-                state.dispatch_intent(
-                    UiIntent::TogglePopup(crate::intent::OpenRequest::new(
-                        "notifications",
-                        crate::model::popup_kind::PopupScope::Window,
-                    ))
-                    .from_user_shortcut("toggle_notifications"),
+                crate::adapters::ui::notification::toggle_from_shortcut(
+                    state,
+                    "toggle_notifications",
                 );
             }
             "fullscreen_stage_exit" => {

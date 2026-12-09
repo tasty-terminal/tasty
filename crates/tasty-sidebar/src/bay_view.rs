@@ -115,6 +115,39 @@ pub fn place_dropdown(
     keep_in_room(egui::pos2(left, top), size, room)
 }
 
+/// 알림 요약 `anchor`가 여는 알림 팝업의 왼쪽 위(정본 키트 `placeNotifications`, room에 두기 전). `side`는 요약이
+/// 놓인 바의 변, `size`는 팝업 크기, `gap`은 UI 배율을 곱한 `space-xs`다.
+///
+/// 팝업은 메뉴가 아니라 대화 상자라 요약에서 작업 영역 쪽으로 `gap`을 띄운다. 왼쪽 사이드바는 요약 오른쪽, 오른쪽
+/// 사이드바는 요약 왼쪽이며 둘 다 아래 변을 요약 아래 변에 맞춘다. 상단바는 요약 아래, 하단바는 요약 위이며 둘 다
+/// 왼쪽을 요약 왼쪽에 맞춘다(드롭다운과 같은 방향). 그다음 [`keep_in_room`]으로 room 안에 둔다.
+pub fn place_notifications(
+    side: tasty_bay_layout::BaySide,
+    anchor: egui::Rect,
+    size: egui::Vec2,
+    gap: f32,
+) -> egui::Pos2 {
+    use tasty_bay_layout::BaySide;
+    match side {
+        BaySide::Left => egui::pos2(anchor.right() + gap, anchor.bottom() - size.y),
+        BaySide::Right => egui::pos2(anchor.left() - gap - size.x, anchor.bottom() - size.y),
+        BaySide::Top => egui::pos2(anchor.left(), anchor.bottom() + gap),
+        BaySide::Bottom => egui::pos2(anchor.left(), anchor.top() - gap - size.y),
+    }
+}
+
+/// 요약이 어느 바에도 보이지 않을 때 키·명령으로 연 알림 팝업의 왼쪽 위(room에 두기 전). 작업 영역 왼쪽 끝
+/// `work_left`에서 `gap`, 아래 변이 상태바 위 끝 `status_top`에서 `gap` 위다. 그다음 [`keep_in_room`]으로 room 안에
+/// 둔다.
+pub fn place_notifications_from_keys(
+    work_left: f32,
+    status_top: f32,
+    size: egui::Vec2,
+    gap: f32,
+) -> egui::Pos2 {
+    egui::pos2(work_left + gap, status_top - gap - size.y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

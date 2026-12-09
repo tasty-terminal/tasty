@@ -152,7 +152,34 @@ Terminal › Frame rate 는 다시 그리기 빈도 상한 두 행이다. 행마
 
 ### 설정 창에 없는 키 — 바 배치
 
-메인 창의 바 배치(최상위 표 `[bars]`)는 지금 설정 창에 항목이 없다. 사이드바가 설 변 `[bars] sidebar`(`left`·`right`, 기본 `left`)와 변마다의 폭 단계 `[bars.left] width`·`[bars.right] width`(`narrow`·`medium`·`wide`, 기본 `medium`)가 여기에 든다. `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로 바꾼다. 설정 창 Save 는 표를 키마다 병합하므로 창이 건드리지 않은 `[bars]` 값은 그대로 남는다. 동작 규칙: [사이드바 — 폭](../sidebar/index.md#폭), [사이드바 — 변](../sidebar/index.md#변--왼쪽--오른쪽).
+메인 창의 바 배치(최상위 표 `[bars]`)는 지금 설정 창에 항목이 없다. 사이드바가 설 변 `[bars] sidebar`(`left`·`right`, 기본 `left`)와 변마다의 폭 단계 `[bars.left] width`·`[bars.right] width`(`narrow`·`medium`·`wide`, 기본 `medium`)가 여기에 든다. `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로 바꾼다. 설정 창 Save 는 표를 키마다 병합하므로 창이 건드리지 않은 `[bars]` 값(위젯 배열 포함)은 그대로 남는다. 동작 규칙: [사이드바 — 폭](../sidebar/index.md#폭), [사이드바 — 변](../sidebar/index.md#변--왼쪽--오른쪽).
+
+상단바·하단바와 모서리도 같은 표의 하위 표다.
+
+| 키 | 값 | 기본값 |
+|---|---|---|
+| `[bars.top] on`·`[bars.bottom] on` | 불 | `false` |
+| `[bars.top] widgets`·`[bars.bottom] widgets` | 표 배열. 항목 하나는 `kind`(`"logo"`·`"notifications"`·`"toolbar"`)와 생략할 수 있는 `length`(UI 배율 1의 px, 정수) | 빈 배열 |
+| `[bars.corners] top_left`·`top_right`·`bottom_left`·`bottom_right` | 그 모서리에서 만나는 두 변 이름 중 하나(`top_left`는 `"top"`·`"left"` 등) | 좌·우 변(`"left"`·`"right"`) |
+
+```toml
+[bars.top]
+on = true
+widgets = [
+  { kind = "logo" },
+  { kind = "toolbar", length = 320 },
+]
+
+[bars.corners]
+top_left = "top"
+top_right = "top"
+```
+
+- `length`가 없거나 1 미만(0·음수)이면 그 종류의 시작 길이(UI 배율 1에서 로고 100, 알림 232, 도구 모음 272)로 읽는다.
+- 모르는 `kind`와 `"workspaces"`(사이드바에만 놓임)는 버린다. 로고와 알림은 한 번만 남는다: 켜짐과 무관하게 상단 목록 → 하단 목록, 목록 안에서는 앞에서부터 첫 것만 남는다. 모르는 모서리 값은 기본 변으로 읽는다.
+- 위 규칙은 읽는 쪽(배치·그리기)과 설정 정규화(첫 GUI 부팅, 새 창)가 같은 함수로 적용하고, 정규화는 고친 값을 파일에 쓸 꼴로 바꾼다. `kind`·모서리 값은 문자열, `length`는 부호 있는 정수라 모르는 값·0·음수는 파일 읽기를 지난다. `length = "x"`·`on = 1`처럼 타입이 틀린 값만 파싱 오류(파일 전체를 기본값으로 읽음)가 된다.
+- 파일을 고치면 다시 시작한 뒤 적용된다. debug 빌드의 `tasty debug settings apply` 는 열린 메인 창의 다음 프레임 배치에 바로 들어간다.
+- 동작 규칙: [상단바·하단바](../top-bottom-bars/index.md).
 
 ## 인터페이스
 

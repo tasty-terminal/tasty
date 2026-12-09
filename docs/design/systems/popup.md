@@ -158,7 +158,7 @@ plugin 팝업의 범위 보임과 이 캐시는 렌더 프레임에 갱신되므
 | 스코프 | 가시성 | 경계 clamp | scrim 이 덮는 rect |
 |--------|--------|-----------|--------------------|
 | Window | 항상(워크스페이스 전환 무관) | 윈도우 | 윈도우 |
-| Workspace | 해당 워크스페이스 활성 시 | workspace 영역(탭 바와 pane, 사이드바·상태바 제외) | workspace 영역(탭 바와 pane, 사이드바·상태바 제외) |
+| Workspace | 해당 워크스페이스 활성 시 | workspace 영역(탭 바와 pane, 사이드바·상단바·하단바·상태바 제외) | workspace 영역(탭 바와 pane, 사이드바·상단바·하단바·상태바 제외) |
 | Pane | 해당 pane 보일 때 | pane | pane |
 | Tab | 해당 탭이 활성 탭일 때 | 탭 바 아래 콘텐츠 영역 | 탭 바 아래 콘텐츠 영역 |
 | Surface | 해당 surface 보일 때 | surface **안쪽 8pt** | surface |
@@ -195,7 +195,7 @@ Windows 에서 장식 없는 Tasty 창은 최소화 중에도 작업 표시줄 �
 - 접힌 프레임은 안쪽 1px 선만 이 쌍을 따른다. 보기 버튼의 키 포커스 링은 그대로 `border-focus` 다.
 - 셸 위쪽 포커스 막대는 없다. 정본의 막대 토큰(`popup-focus-edge-*`)은 생성물에 정의만 남고 읽는 곳이 없다(소스 가드 `source_guards::popup_focus_edge_unread`).
 
-`Workspace` 스코프의 clamp·clip·scrim 은 활성 workspace 의 콘텐츠 영역(탭 바와 pane, `LayoutContext::workspace_rect`)이다. 사이드바·상태바는 범위 밖이다(아래 "scrim 의 범위"). workspace 를 옮기면 그리지 않으므로 이 스코프는 가시성도 정한다.
+`Workspace` 스코프의 clamp·clip·scrim 은 활성 workspace 의 콘텐츠 영역(탭 바와 pane, `LayoutContext::workspace_rect`)이다. 사이드바·상단바·하단바·상태바는 범위 밖이다(아래 "scrim 의 범위"). workspace 를 옮기면 그리지 않으므로 이 스코프는 가시성도 정한다.
 
 **스코프는 `PopupDef` 에 못 박히지 않는다.** 등록 때는 `Window` 로 두고, 여는 쪽이 열 때마다
 범위를 정한다. `OpenRequest`와 `PopupManager`의 모든 열기 함수가 범위를 받으므로
@@ -231,7 +231,7 @@ IPC 요청은 `-32602` 다. 대상 없이 창 전체에 작용하는 팝업(도�
 
 ### scrim 의 범위
 
-scrim은 팝업이 속한 범위를 덮는다(이 문서). 범위 사각형은 `PopupManager::scope_rect` 하나가 정하고 배치·clamp·clip·scrim이 같은 값을 쓴다. Surface 범위는 해당 surface의 보더까지 포함하고 인접 surface·사이드바·탭바·상태바는 제외한다. Pane 범위는 탭 바를 포함한 pane 사각형(`LayoutContext::pane_rects`)이고, Tab 범위는 탭 바 아래 활성 탭의 콘텐츠 영역(`LayoutContext::tab_content_rects`)이다. Workspace 범위는 활성 workspace의 콘텐츠 영역(탭 바와 pane, `LayoutContext::workspace_rect`)이며 사이드바·상태바는 범위 밖이다. 저장된 원격 행의 연결 팝업도 이 규칙으로 같은 사각형을 쓴다.
+scrim은 팝업이 속한 범위를 덮는다(이 문서). 범위 사각형은 `PopupManager::scope_rect` 하나가 정하고 배치·clamp·clip·scrim이 같은 값을 쓴다. Surface 범위는 해당 surface의 보더까지 포함하고 인접 surface·사이드바·상단바·하단바·탭바·상태바는 제외한다. Pane 범위는 탭 바를 포함한 pane 사각형(`LayoutContext::pane_rects`)이고, Tab 범위는 탭 바 아래 활성 탭의 콘텐츠 영역(`LayoutContext::tab_content_rects`)이다. Workspace 범위는 활성 workspace의 콘텐츠 영역(탭 바와 pane, `LayoutContext::workspace_rect`)이며 사이드바·상단바·하단바·상태바는 범위 밖이다. 저장된 원격 행의 연결 팝업도 이 규칙으로 같은 사각형을 쓴다.
 
 모서리 형태는 범위 대상에 맞춘다. 현재 surface의 반경은 0이며 코드는 범위와 관계없이 반경 0과 같은 `scrim()` 색을 사용한다. 창 범위와 그 프레임에서 범위를 찾지 못한 경우(workspace 영역이 없는 창 포함)는 창 전체를 덮는다.
 

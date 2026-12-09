@@ -22,7 +22,7 @@ z-order 최상위부터 hit-test 한다. 좌표가 어떤 레이어 영역 안�
 | 2b | 포커스를 받지 않는 팝업(Modifier-hint·복원 안내) | 순서 2 와 같다 | 창 팝업 인스턴스라 Popup 과 같은 판정이다. 드래그/그립 크기 조절/X·안내 버튼 클릭이 하위 surface 포커스로 새지 않는다 |
 | 2c | **Divider press** (좌클릭 press) | `!egui_consumed && !banner_hovered` 이고 `find_*_divider_at` | 포커스를 바꾸지 않고 드래그 시작 — 비활성 surface 쪽 hit 띠도 첫 press 부터(아래 참고) |
 | 3 | **비활성 surface 전환** (좌클릭 press) | `surface_id_at_position != focused` | 첫 클릭은 surface 전환이 소비 — 그 위 배너/egui 위젯과 무관(아래 참고) |
-| 4 | egui 위젯 (타이틀바·사이드바·탭바·오버레이) | `egui_consumed`, 좌클릭 press 는 `left_press_on_titlebar` 도 | egui 가 소비하면 종료. 직전 패스에 그린 타이틀바 패널 위 좌클릭 press 도 여기서 끝난다(아래 참고) |
+| 4 | egui 위젯 (타이틀바·사이드바·상단바·하단바·탭바·오버레이) | `egui_consumed`, 좌클릭 press 는 `left_press_on_titlebar` 도 | egui 가 소비하면 종료. 직전 패스에 그린 타이틀바 패널 위 좌클릭 press 도 여기서 끝난다(아래 참고) |
 | 5 | Banner | `state.banner_hovered` | 배너 위면 소비(터미널 무시) — **단 비활성 surface 전환에는 적용되지 않음** |
 | 6 | Divider | `find_*_divider_at`(threshold) | 분할 경계 안이면 소비(드래그 시작) |
 | 7 | Terminal/Surface | — | 최하위, 콘텐츠가 처리 |
@@ -118,7 +118,7 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 
 ### (a) `Order` — 5단 고정 tier
 
-egui 는 `egui::Order` enum(`Background` / `Middle` / `Foreground` / `Tooltip` / `Debug`, egui 0.31.1 `layers.rs`)으로 그리기 순서를 5단으로 고정한다 — **enum 선언 순서 그대로**, 매 프레임 무조건 그 순서로 그린다. tasty의 Popup·Modifier-hint·Banner·탭바·상태바는 `Order::Foreground` 안에 있다. 이들의 상대 순서는 `Order`만으로 정할 수 없다. 사이드바는 배경 층(Background)에 직접 만든 루트 UI다. Divider/Terminal(6/7)은 다른 tier(`Middle` 이하)라 애초에 범위 밖이다.
+egui 는 `egui::Order` enum(`Background` / `Middle` / `Foreground` / `Tooltip` / `Debug`, egui 0.31.1 `layers.rs`)으로 그리기 순서를 5단으로 고정한다 — **enum 선언 순서 그대로**, 매 프레임 무조건 그 순서로 그린다. tasty의 Popup·Modifier-hint·Banner·탭바·상태바는 `Order::Foreground` 안에 있다. 이들의 상대 순서는 `Order`만으로 정할 수 없다. 사이드바와 상단바·하단바는 배경 층(Background)에 직접 만든 루트 UI다. Divider/Terminal(6/7)은 다른 tier(`Middle` 이하)라 애초에 범위 밖이다.
 
 ### (b) 같은 tier 안의 순서 — `Areas::order` + `move_to_top`
 
@@ -162,15 +162,15 @@ zone 상단에 고정되고 `set_clip_rect(zone)`에 잘리므로 상태바와 �
 | 2 (예외) | 덮는 mesh popup의 셸·덮음 막이 | Foreground | 막이는 `egui::Area`. 셸은 Area가 아니지만 host popup이 없어도 처음 그린 패스부터 막이 바로 뒤로 `Areas::order`에 등록(아래 절) |
 | 2 (예외) | 접힌 mesh popup의 보기 버튼 | Foreground | 셸 id로 `egui::Area` 등록(`display::draw_collapsed`). 처음 보이거나 다시 보인 패스에 egui가 이 Area만 올린다 |
 | 2b | Modifier-hint·복원 안내 | Foreground | 팝업 관리자가 `egui::Area` 등록(포커스를 받지 않는 팝업) |
-| 4 | 사이드바·탭바·상태바 | 혼재 | 사이드바는 Background의 루트 UI(`Ui::new`, Area 아님)로 미등록. 탭바·상태바는 Foreground 등록 |
+| 4 | 사이드바·상단바·하단바·탭바·상태바 | 혼재 | 사이드바와 상·하 바는 Background의 루트 UI(`Ui::new`, Area 아님, 바마다 루트 id)로 미등록. 그 앞에 같은 변·두께의 빈 egui 패널로 자리만 잡아(`sidebar::full::reserve_bay_space`) 바 위의 포인터를 egui 위로 판정하게 한다(`egui_consumed`). 바 구분선은 Middle 층. 탭바·상태바는 Foreground 등록 |
 | 5 | Banner | Foreground | 등록됨. `enforce_foreground_z_order`가 탭바·상태바 아래로 배치 |
 | 6 | Divider | Middle | raw painter. 표의 입력 순위는 좌표 판정으로 처리 |
 | 7 | Terminal/Surface | 터미널은 egui Order 밖, 비터미널 egui 영역은 Background | egui 영역만 등록. native WebView는 별도 표시 경로 |
 
-### Background tier(사이드바·Explorer·Markdown·Html)는?
+### Background tier(사이드바·상단바·하단바·Explorer·Markdown·Html)는?
 
-Background 안에서는 현재 서로 겹치는 레이어를 검증할 배치가 없다. 사이드바는 고정
-도킹되고 surface 콘텐츠는 각 pane/tab 영역에 그려진다. Foreground의 순서 제어가
+Background 안에서는 현재 서로 겹치는 레이어를 검증할 배치가 없다. 사이드바와 상·하 바는
+Bay 배치의 서로 겹치지 않는 사각형에 그리고 surface 콘텐츠는 각 pane/tab 영역에 그려진다. Foreground의 순서 제어가
 Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버레이를 추가하는 등
 겹침이 생기면 해당 tier의 등록 순서와 실제 화면을 따로 확인한다.
 

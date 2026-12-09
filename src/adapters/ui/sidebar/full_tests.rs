@@ -204,19 +204,42 @@ fn hiding_the_sidebar_clears_its_tooltip_holes() {
     assert!(state.sidebar_tooltips.is_empty());
 }
 
-/// 알림 팝업은 요약 옆 작업 영역 쪽에 `spacing_xs` 띄워 열린다. 왼쪽 사이드바는 요약 오른쪽, 오른쪽 사이드바는 팝업
-/// 오른쪽 끝이 요약 왼쪽에서 `spacing_xs` 떨어진 자리다. 세로 자리는 두 변이 같다.
+/// 알림 팝업은 요약에서 작업 영역 쪽으로 `spacing_xs` 띄워 열린다(정본 키트 `placeNotifications`). 간격은 테두리를
+/// 포함한 바깥 사각형으로 잰다(렌더러는 본문 사각형 바깥에 테두리를 긋는다). 왼쪽 사이드바는 요약 오른쪽, 오른쪽
+/// 사이드바는 바깥 오른쪽 끝이 요약 왼쪽에서 `spacing_xs` 떨어진 자리이고 둘 다 바깥 아래 변이 요약 아래 변이다.
+/// 상단바는 요약 아래, 하단바는 요약 위이며 바깥 왼쪽을 요약에 맞춘다.
 #[test]
 fn the_notifications_popup_opens_toward_the_work_area() {
     let th = crate::theme::theme();
     let gap = th.spacing_xs.value();
-    let width = th.notifications_popup_width().value();
-    let summary = egui::Rect::from_min_max(egui::pos2(1072.0, 600.0), egui::pos2(1276.0, 640.0));
-    let left = crate::adapters::ui::notification::sidebar_popup_pos(summary, BaySide::Left);
-    assert_eq!(left.x, summary.right() + gap);
-    let right = crate::adapters::ui::notification::sidebar_popup_pos(summary, BaySide::Right);
-    assert_eq!(right.x + width, summary.left() - gap);
-    assert_eq!(left.y, right.y);
+    let b = th.border_width.value();
+    // 크기 토큰은 테두리를 포함한 바깥 크기다. 본문은 양쪽 테두리 폭만큼 작다.
+    let size = egui::vec2(
+        th.notifications_popup_width().value(),
+        th.notifications_popup_height().value(),
+    ) - egui::Vec2::splat(2.0 * b);
+    drop(th);
+    let summary = || egui::Rect::from_min_max(egui::pos2(1072.0, 600.0), egui::pos2(1276.0, 640.0));
+    let outer = |side| {
+        egui::Rect::from_min_size(
+            crate::adapters::ui::notification::summary_popup_pos(summary(), side),
+            size,
+        )
+        .expand(b)
+    };
+    let s = summary();
+    let left = outer(BaySide::Left);
+    assert_eq!(left.left(), s.right() + gap);
+    let right = outer(BaySide::Right);
+    assert_eq!(right.right(), s.left() - gap);
+    assert_eq!(left.bottom(), s.bottom());
+    assert_eq!(right.bottom(), s.bottom());
+    // 상단바는 요약 아래, 하단바는 요약 위. 둘 다 왼쪽을 요약 왼쪽에 맞춘다.
+    let top = outer(BaySide::Top);
+    assert_eq!(top.min, egui::pos2(s.left(), s.bottom() + gap));
+    let bottom = outer(BaySide::Bottom);
+    assert_eq!(bottom.left(), s.left());
+    assert_eq!(bottom.bottom(), s.top() - gap);
 }
 
 /// Given 오른쪽 변의 사이드바, When 포인터가 창 동쪽 가장자리 밴드에 걸친 버튼 위에 있으면, Then 그 패스가 위젯

@@ -240,6 +240,10 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             sidebar_visible: true,
             #[cfg(feature = "gui")]
+            top_bar_visible: true,
+            #[cfg(feature = "gui")]
+            bottom_bar_visible: true,
+            #[cfg(feature = "gui")]
             sidebar_reopen_along: None,
             #[cfg(feature = "gui")]
             sidebar_reopen_shown: None,
@@ -247,6 +251,12 @@ impl RequestContext {
             sidebar_reopen_tip: None,
             #[cfg(feature = "gui")]
             sidebar_tooltips: Vec::new(),
+            #[cfg(feature = "gui")]
+            notifications_summary: None,
+            #[cfg(feature = "gui")]
+            status_bar_rect: None,
+            #[cfg(feature = "gui")]
+            notifications_place_pending: false,
             #[cfg(feature = "gui")]
             tools_menu_anchor: None,
             #[cfg(feature = "gui")]

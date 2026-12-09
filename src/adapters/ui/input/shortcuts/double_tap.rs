@@ -2,7 +2,7 @@
 
 use crate::adapters::ui::input::key_level::PathLevels;
 use crate::adapters::ui::input::key_path::{focus_path_levels, path_keybindings};
-use crate::intent::{Intent, UiIntent};
+use crate::intent::Intent;
 use crate::model::{PhysicalRect, SplitDirection};
 use crate::runtime::engine_read::EngineRead;
 use crate::settings::KeybindingSettings;
@@ -41,12 +41,9 @@ impl MainView {
                     return true;
                 }
                 "toggle_notifications" => {
-                    self.state.dispatch_intent(
-                        UiIntent::TogglePopup(crate::intent::OpenRequest::new(
-                            "notifications",
-                            crate::model::popup_kind::PopupScope::Window,
-                        ))
-                        .from_user_shortcut("toggle_notifications_double_tap"),
+                    crate::adapters::ui::notification::toggle_from_shortcut(
+                        &mut self.state,
+                        "toggle_notifications_double_tap",
                     );
                     return true;
                 }

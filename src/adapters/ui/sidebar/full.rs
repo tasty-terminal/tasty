@@ -151,6 +151,7 @@ pub fn draw_full_sidebar(
     let mut deferred_actions: Vec<SidebarFullAction> = Vec::new();
     let mut resize_priority_hovered = false;
     let mut tooltips = Vec::new();
+    let mut notifications_rect = None;
 
     // 실제 modifier 입력을 switch_overlay로 판별해 숫자 키캡을 표시한다.
     let workspace_switch_held = {
@@ -183,11 +184,12 @@ pub fn draw_full_sidebar(
     };
     let work_area = WorkAreaSide::facing(side);
     let tools_open = super::tools::opened_from(state, side);
+    let widgets = crate::adapters::ui::bars::sidebar_widgets(engine.settings);
     show_sidebar_bay(ctx, side, rect, th.bg_sidebar().to_egui(), |ui| {
         let props = SidebarFullProps {
             scope: SidebarScope::MAIN,
             work_area,
-            widgets: &tasty_sidebar::DEFAULT_STACK,
+            widgets: &widgets,
             notifications: &notifications,
             theme: &th,
             kb: &engine.settings.keybindings,
@@ -212,9 +214,11 @@ pub fn draw_full_sidebar(
         deferred_actions = result.actions;
         resize_priority_hovered = result.resize_priority_hovered;
         tooltips = result.tooltips;
+        notifications_rect = result.notifications;
     });
     state.resize_edge_widget_hovered |= resize_priority_hovered;
     state.sidebar_tooltips.extend(tooltips);
+    state.notifications_summary = notifications_rect.map(|rect| (rect, side));
 
     // 구분선은 작업 영역과 만나는 변의 전체 길이다. 사각형은 작업 영역과 같은 배치 결과다.
     tasty_sidebar::paint_bay_separator(
@@ -233,7 +237,7 @@ pub fn draw_full_sidebar(
             SidebarFullAction::Settings => result.settings_clicked = true,
             SidebarFullAction::ToolsClicked(rect) => result.tools_rect = Some(rect),
             SidebarFullAction::NotificationsClicked(rect) => {
-                crate::adapters::ui::notification::toggle_from_sidebar(state, rect, side)
+                crate::adapters::ui::notification::toggle_from_summary(state, rect, side)
             }
             SidebarFullAction::WorkspaceClicked(i) => {
                 state.switch_workspace(engine, i);

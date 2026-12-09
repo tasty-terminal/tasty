@@ -93,31 +93,38 @@ pub(crate) fn summary_data(engine: &EngineRead<'_>) -> SummaryData {
     }
 }
 
-/// 사이드바 알림 요약에서 연 팝업의 왼쪽 위. 팝업은 요약 옆 작업 영역 쪽에 `spacing_xs` 띄워 열린다. 왼쪽 변의
-/// 사이드바는 요약 오른쪽, 오른쪽 변의 사이드바는 팝업 오른쪽 끝이 요약 왼쪽에서 `spacing_xs` 떨어진 자리다.
-/// 창 안에 두는 일은 팝업 관리자가 맡는다(`clamp_to_screen`). 제 크기를 지킨 채 축마다 따로 창 안으로 밀고 창보다
-/// 큰 팝업만 창 크기로 줄인다(정본 키트 `keepInRoom`). 작업 영역이 좁으면 팝업이 연 사이드바 위에 겹친다.
-pub(crate) fn sidebar_popup_pos(rect: egui::Rect, side: tasty_bay_layout::BaySide) -> egui::Pos2 {
+/// 알림 팝업의 테두리 폭과 테두리를 포함한 바깥 크기. 정본의 크기 토큰(`notifications-popup-width`·`height`)은
+/// 테두리를 포함한 바깥 크기(border-box)이고, 간격과 room도 바깥 사각형으로 잰다. 렌더러는 본문 사각형(팝업
+/// `pos`·`size`, [`notifications_popup_size`]) 바깥에 테두리를 긋는다.
+fn outer_size() -> (f32, egui::Vec2) {
     let th = crate::theme::theme();
-    let gap = th.spacing_xs.value();
-    let x = match side {
-        tasty_bay_layout::BaySide::Right => {
-            rect.left() - gap - th.notifications_popup_width().value()
-        }
-        _ => rect.right() + gap,
-    };
-    egui::pos2(
-        x,
-        (rect.bottom() - th.notifications_popup_height().value()).max(th.spacing_sm.value()),
+    (
+        th.border_width.value(),
+        egui::vec2(
+            th.notifications_popup_width().value(),
+            th.notifications_popup_height().value(),
+        ),
     )
 }
 
-pub(crate) fn toggle_from_sidebar(
+/// 알림 요약에서 연 팝업 본문의 왼쪽 위(정본 키트 `placeNotifications`). 팝업 바깥 사각형(테두리 포함)은 요약에서
+/// 작업 영역 쪽으로 `spacing_xs` 띄워 열린다. 왼쪽 사이드바는 요약 오른쪽, 오른쪽 사이드바는 요약 왼쪽이며 둘 다 아래
+/// 변을 요약 아래 변에 맞춘다. 상단바는 요약 아래, 하단바는 요약 위이며 둘 다 왼쪽을 요약 왼쪽에 맞춘다(하단바에서
+/// 연 팝업은 상태바와 작업 영역을 덮는다). room(타이틀바 아래 창) 안에 두는 일은 매 프레임
+/// [`follow_notifications`]가 맡는다.
+pub(crate) fn summary_popup_pos(rect: egui::Rect, side: tasty_bay_layout::BaySide) -> egui::Pos2 {
+    let gap = crate::theme::theme().spacing_xs.value();
+    let (border, outer) = outer_size();
+    tasty_sidebar::place_notifications(side, rect, outer, gap) + egui::Vec2::splat(border)
+}
+
+/// 요약을 눌러 알림 팝업을 열거나 닫는다. 자리는 [`summary_popup_pos`]이고 팝업이 포커스를 받는다.
+pub(crate) fn toggle_from_summary(
     state: &mut MainViewState,
     rect: egui::Rect,
     side: tasty_bay_layout::BaySide,
 ) {
-    let pos = sidebar_popup_pos(rect, side);
+    let pos = summary_popup_pos(rect, side);
     state.dispatch_intent(
         crate::intent::UiIntent::TogglePopup(
             crate::intent::OpenRequest::new(
@@ -129,6 +136,76 @@ pub(crate) fn toggle_from_sidebar(
         )
         .from_user_menu("notifications.summary"),
     );
+}
+
+/// 단축키·명령으로 연 알림 팝업 본문의 왼쪽 위. 알림 요약은 단축키를 편하게 누르는 버튼일 뿐 팝업을 여는 조건이
+/// 아니다(정본 키트 `placeNotifications`). `summary`·`status_bar`는 팝업이 열린 그 패스의 값이다. 그 패스에 어느
+/// 바(사이드바·상단바·하단바)가 요약을 보이게 그렸으면 요약을 누른 것과 같은 자리([`summary_popup_pos`])다. 요약을
+/// 배치하지 않았거나, 요약이 있는 바가 꺼졌거나 접혔거나, 사이드바를 숨겼으면 바깥 사각형이 작업 영역 왼쪽 끝에서
+/// `spacing_xs`, 아래 변이 상태바 위 끝에서 `spacing_xs` 위인 자리다. 상태바를 그리지 않은 패스면 상태바 대신
+/// `room`(타이틀바 아래 창)의 왼쪽 아래 끝을 쓴다. 숨긴 바나 요약을 꺼내 보이지 않는다.
+pub(crate) fn shortcut_popup_pos(
+    summary: Option<(egui::Rect, tasty_bay_layout::BaySide)>,
+    status_bar: Option<egui::Rect>,
+    room: egui::Rect,
+) -> egui::Pos2 {
+    if let Some((rect, side)) = summary {
+        return summary_popup_pos(rect, side);
+    }
+    let gap = crate::theme::theme().spacing_xs.value();
+    let (border, outer) = outer_size();
+    let (left, bottom) =
+        status_bar.map_or((room.left(), room.bottom()), |bar| (bar.left(), bar.top()));
+    tasty_sidebar::place_notifications_from_keys(left, bottom, outer, gap)
+        + egui::Vec2::splat(border)
+}
+
+/// 단축키로 알림 팝업을 열거나 닫는다. 정본대로 단축키는 포커스를 주지 않는다. 자리는 요청할 때가 아니라 팝업이 열린
+/// 첫 패스에 [`follow_notifications`]가 그 패스의 배치로 정한다. 같은 입력 처리에서 바를 접은 뒤 열면 직전 패스의
+/// 요약 자리는 이미 사라졌고, 첫 그리기 전에는 배치가 아직 없기 때문이다.
+pub(crate) fn toggle_from_shortcut(state: &mut MainViewState, action: &'static str) {
+    let request = crate::intent::OpenRequest::new(
+        "notifications",
+        crate::model::popup_kind::PopupScope::Window,
+    );
+    state.notifications_place_pending = true;
+    state.dispatch_intent(crate::intent::UiIntent::TogglePopup(request).from_user_shortcut(action));
+}
+
+/// 팝업 층의 입력 판정과 그리기보다 먼저 매 프레임 부른다. 단축키가 연 팝업이 이번 패스에 처음 보이면 자리를
+/// [`shortcut_popup_pos`]로 정한다. 그다음 열린 팝업의 바깥 사각형(테두리 포함)을 room(타이틀바 아래 창) 안에 둔다
+/// (정본 키트 `keepInRoom`). room보다 크면 room 크기로 줄이고 본문은 팝업 안에서 스크롤한다. 전체화면으로 펼친
+/// 팝업은 건드리지 않는다.
+pub(crate) fn follow_notifications(ctx: &egui::Context, state: &mut MainViewState) {
+    const ID: &str = "notifications";
+    let open = state.popups.is_open(ID);
+    let room = crate::adapters::ui::sidebar::tools::room(ctx);
+    if state.notifications_place_pending {
+        if open {
+            let pos = shortcut_popup_pos(state.notifications_summary, state.status_bar_rect, room);
+            // intent-exempt: 단축키가 연 팝업의 첫 자리를 그 패스 배치로 정한다. 포커스·선택은 바꾸지 않는다.
+            for popup in state.popups.entries_of_mut(ID) {
+                popup.pos = pos;
+            }
+            state.notifications_place_pending = false;
+        } else if !state.popup_open_queued(ID) {
+            state.notifications_place_pending = false;
+        }
+    }
+    if !open {
+        return;
+    }
+    let border = crate::theme::theme().border_width.value();
+    let edge = egui::Vec2::splat(border);
+    // intent-exempt: 매 프레임 room 안에 두는 위치·크기 보정이다. Intent 큐는 한 프레임 지연을 만든다.
+    for popup in state.popups.entries_of_mut(ID) {
+        if popup.expanded() {
+            continue;
+        }
+        let outer = tasty_sidebar::keep_in_room(popup.pos - edge, popup.size + edge * 2.0, room);
+        popup.pos = outer.min + edge;
+        popup.set_needed_size(outer.size() - edge * 2.0);
+    }
 }
 
 /// 표시할 알림과 그 출처. 팝업과 전체화면이 같은 목록을 사용한다.
@@ -278,12 +355,10 @@ fn mark_read(state: &mut MainViewState, id: u64) {
     );
 }
 
+/// 알림 팝업 본문 크기: 토큰의 바깥 크기에서 양쪽 테두리 폭을 뺀 값(렌더러가 테두리를 본문 바깥에 긋는다).
 pub fn notifications_popup_size() -> egui::Vec2 {
-    let th = crate::theme::theme();
-    egui::vec2(
-        th.notifications_popup_width().value(),
-        th.notifications_popup_height().value(),
-    )
+    let (border, outer) = outer_size();
+    outer - egui::Vec2::splat(border * 2.0)
 }
 pub fn notifications_popup_sizer(
     _state: &MainViewState,
@@ -292,3 +367,7 @@ pub fn notifications_popup_sizer(
 ) -> egui::Vec2 {
     notifications_popup_size()
 }
+
+#[cfg(test)]
+#[path = "notification_tests.rs"]
+mod tests;

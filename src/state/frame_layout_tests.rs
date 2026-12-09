@@ -54,12 +54,23 @@ fn frame(
     bars: &BarsSettings,
     rescaled: bool,
 ) -> Frame {
-    state.take_pending_intents();
-    state.settle_frame_grid(
+    frame_with(
+        state,
+        engine,
         &crate::adapters::ui::bay::with_bars(bars),
         rescaled,
-        |layout| grid_of(work_area(layout)),
-    );
+    )
+}
+
+/// [`frame`]과 같고, 바 설정만이 아닌 설정 전체(UI 배율 포함)를 받는다.
+fn frame_with(
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    settings: &crate::settings::Settings,
+    rescaled: bool,
+) -> Frame {
+    state.take_pending_intents();
+    state.settle_frame_grid(settings, rescaled, |layout| grid_of(work_area(layout)));
     if !state.fullscreen_stage_active() {
         state.resize_all(engine, terminal_rect(state), CW, CH, 1.0);
     }
@@ -307,4 +318,49 @@ fn toggling_a_right_sidebar_hides_and_shows_it() {
     assert!(crate::adapters::ui::bay::sidebar_shown(&state.bay_layout));
     assert_eq!(shown.terminal_x, 0.0);
     assert_eq!(terminal_rect(&state).width.value(), W - 212.0);
+}
+
+/// 상단바를 숨김에서 보임으로 바꾼 프레임에 사용 가능 높이가 밴드만큼 줄고, PTY 격자와 기본 격자가 그 높이를
+/// 따른다. UI 배율을 바꿔 밴드 높이가 바뀐 프레임에도 한 번 갱신되고, 그다음 프레임에는 갱신이 없다.
+#[test]
+fn showing_the_top_bar_or_rescaling_its_band_regrids_once() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let engine = engine.read();
+    let mut settings = crate::settings::Settings::default();
+    settings.bars.top.on = true;
+    state.top_bar_visible = false;
+    frame_with(&mut state, &engine, &settings, false);
+    let hidden = frame_with(&mut state, &engine, &settings, false);
+    let before = terminal_rect(&state);
+    assert!(hidden.default_grids.is_empty());
+
+    state.top_bar_visible = true;
+    let shown = frame_with(&mut state, &engine, &settings, false);
+    let band = crate::adapters::ui::bay::band_thickness(&settings).value();
+    let after = terminal_rect(&state);
+    assert_eq!(after.height.value(), before.height.value() - band);
+    assert_eq!(after.y.value(), before.y.value() + band);
+    assert_eq!(shown.default_grids, vec![grid_of(after)]);
+    assert_eq!(shown.terminal, Some(grid_of(after)));
+    assert!(
+        frame_with(&mut state, &engine, &settings, false)
+            .default_grids
+            .is_empty()
+    );
+
+    settings.appearance.ui_scale = "large".to_string();
+    let rescaled = frame_with(&mut state, &engine, &settings, false);
+    let large = crate::adapters::ui::bay::band_thickness(&settings).value();
+    assert_ne!(large, band);
+    assert_eq!(
+        terminal_rect(&state).height.value(),
+        before.height.value() - large
+    );
+    assert_eq!(rescaled.default_grids.len(), 1);
+    assert!(
+        frame_with(&mut state, &engine, &settings, false)
+            .default_grids
+            .is_empty()
+    );
 }

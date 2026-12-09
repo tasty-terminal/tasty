@@ -120,6 +120,13 @@ Tag는 모든 상태 variant가 `tag_bg()` 위에 그리고 테두리는 `tag_in
 | workspace-running-count-font-size | → `font-size-micro` (10) | `workspace_running_count_font_size()` — 개수 숫자의 mono 글꼴 크기 |
 | workspace-running-count-max | 99 (`number`) | 접근자 없음 — `number` 토큰이다. 넘으면 `attention_count_label`이 `99+`로 적는다 |
 | sidebar-width-narrow / -medium / -wide | 176 / 212 / 256 | `sidebar_width_narrow()` / `sidebar_width_medium()` / `sidebar_width_wide()` — 사이드바 폭 단계(설정 `[bars.<변>] width`). UI 배율 밖 Theme 필드에서 읽는다(배율 면제) |
+| band-height | 32 | `band_height()` — 상단바·하단바 두께(`round(32 × 배율)` = 27 / 32 / 38). 메인 창 배치가 `bay::band_thickness`로 읽는다. 두께 설정은 없다 |
+| band-pad-x | → `space-sm` (8) | `band_pad_x()` — 상·하 바 양 끝 여백. 위젯 길이와 따로 자리를 차지한다 |
+| band-separator-inset | → `space-sm` (8) | `band_separator_inset()` — 상·하 바 위젯 사이 1px 선을 위아래로 들이는 거리 |
+| toolbar-item-gap | 2 | `toolbar_item_gap()` — 세로 도구 모음 항목 사이(배율 적용). 접근자만 있고 지금 본체 소비처는 없다 |
+| toolbar-item-gap-inline | → `space-xs` (4) | `toolbar_item_gap_inline()` — 가로(상·하 바) 도구 모음 항목 사이 |
+| toolbar-dropdown-glyph-size | → `icon-size-xs` (12) | `toolbar_dropdown_glyph_size()` — 도구 모음 드롭다운 항목(Tools)의 라벨 뒤 `chevronDown`. 사이드바와 상·하 바가 같이 읽는다 |
+| bar-reopen-corner-inset | → `bar-reopen-depth` + `space-xs` (20) | `bar_reopen_corner_inset()` — 다시 여는 탭 위젯(`bar_reopen_rect`)이 상·하 변의 탭을 모서리에서 들이는 거리 |
 | radius / radius-sm | 4 / 2 | `corner_radius` / `corner_radius_sm` |
 | border-width | 1 (항상) | `border_width` |
 

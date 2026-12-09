@@ -54,6 +54,11 @@ pub struct MainViewState {
     /// 사이드바가 보이는지. 숨기면 자리를 차지하지 않고 작업 영역 변에 다시 여는 탭만 남는다.
     #[cfg(feature = "gui")]
     pub(crate) sidebar_visible: bool,
+    /// 상단바·하단바가 보이는지(창마다, 저장하지 않음). 꺼진 바(`on` 거짓)는 이 값과 무관하게 배치에 없다.
+    #[cfg(feature = "gui")]
+    pub(crate) top_bar_visible: bool,
+    #[cfg(feature = "gui")]
+    pub(crate) bottom_bar_visible: bool,
     /// 다시 여는 탭의 세로 자리. 사이드바를 마지막으로 그린 프레임의 접기 버튼 위 끝을 작업 영역 위 끝에서 잰
     /// 논리 px다. 사이드바를 그린 적이 없으면 `None`이다.
     #[cfg(feature = "gui")]
@@ -69,6 +74,18 @@ pub struct MainViewState {
     /// 않은 패스에는 비어 있다. WebView 구멍이 다시 여는 탭과 함께 읽는다.
     #[cfg(feature = "gui")]
     pub(crate) sidebar_tooltips: Vec<egui::Rect>,
+    /// 직전 패스에 사이드바나 상·하 바가 보이게 그린 알림 요약의 사각형(egui 논리 좌표)과 그 바의 변. 요약을 그리지
+    /// 않은 패스에는 비어 있다. 단축키가 요약을 누른 것과 같은 자리에 알림 팝업을 연다.
+    #[cfg(feature = "gui")]
+    pub(crate) notifications_summary: Option<(egui::Rect, tasty_bay_layout::BaySide)>,
+    /// 직전 패스에 그린 상태바의 사각형(egui 논리 좌표). 요약이 보이지 않을 때 단축키가 연 알림 팝업은 그 위,
+    /// 작업 영역 왼쪽 아래에 선다.
+    #[cfg(feature = "gui")]
+    pub(crate) status_bar_rect: Option<egui::Rect>,
+    /// 단축키·명령이 알림 팝업 토글을 요청했고 아직 자리를 정하지 않았다. 팝업이 열린 첫 패스의 팝업 층이 그 패스의
+    /// 바·상태바 배치로 자리를 정한다(같은 입력 처리에서 바를 접은 뒤 연 경우, 첫 그리기 전에 연 경우 포함).
+    #[cfg(feature = "gui")]
+    pub(crate) notifications_place_pending: bool,
     /// 바의 Tools 항목이 연 도구 메뉴의 출처. 메뉴가 열린 동안 매 프레임 그 항목 자리로 메뉴를 다시 놓는다.
     #[cfg(feature = "gui")]
     pub(crate) tools_menu_anchor: Option<crate::adapters::ui::sidebar::tools::ToolsMenuAnchor>,
