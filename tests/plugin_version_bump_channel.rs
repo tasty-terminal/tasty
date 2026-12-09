@@ -47,6 +47,7 @@ fn check_without_the_stripper(dir: &Path, args: &[&str]) -> (i32, String) {
         .arg(script())
         .args(args)
         .current_dir(dir)
+        .env_remove("CARGO_TARGET_DIR")
         .env("TASTY_STRIP_CFG_TEST_BIN", "/nonexistent/strip-cfg-test")
         .output()
         .expect("게이트 스크립트 실행");
@@ -59,6 +60,8 @@ fn check(dir: &Path, args: &[&str]) -> (i32, String) {
         .arg(script())
         .args(args)
         .current_dir(dir)
+        // 합성 저장소에 판정기가 없다는 가정이 바깥 CARGO_TARGET_DIR의 진짜 판정기로 깨지지 않게 한다.
+        .env_remove("CARGO_TARGET_DIR")
         .output()
         .expect("게이트 스크립트 실행");
     let run = gate_env::GateRun::from_output(&out);
@@ -93,6 +96,7 @@ fn check_with(gate: &str, dir: &Path, args: &[&str]) -> (i32, String) {
         .arg(gate)
         .args(args)
         .current_dir(dir)
+        .env_remove("CARGO_TARGET_DIR")
         .output()
         .expect("게이트 스크립트 실행");
     let run = gate_env::GateRun::from_output(&out);
@@ -601,6 +605,84 @@ fn plant_judge(d: &Path, fresh: bool) {
     tasty_test_support::write_executable(&bin, body).expect("껍데기 판정기");
 }
 
+/// `target_dir/debug`에 호출 기록을 남기는 판정기 껍데기를 두고, `call_dir`에서 CARGO_TARGET_DIR=`given`으로 게이트를 부른다.
+/// `target_dir`이 CARGO_TARGET_DIR가 아닌 저장소 target이면 바깥 후보를 건너뛰고 그 판정기를 골랐는지 본다.
+/// 메시지가 없는 것만으로는 게이트가 다른 이유로 멈춘 경우와 구별되지 않으므로 껍데기가 불렸는지도 본다.
+/// 기록 경로는 환경 변수로 넘겨 임시 경로의 글자가 스크립트 문법에 섞이지 않게 한다.
+fn assert_judge_found_under(target_dir: &Path, call_dir: &Path, given: &str) {
+    let called = target_dir.join("called");
+    let bin = target_dir.join("debug/strip-cfg-test");
+    fs::create_dir_all(bin.parent().expect("부모")).expect("target 디렉토리");
+    tasty_test_support::write_executable(
+        &bin,
+        "#!/bin/sh\necho \"$1\" >> \"$JUDGE_CALL_LOG\"\nexit 0\n",
+    )
+    .expect("껍데기 판정기");
+    let out = git_env::command("bash")
+        .arg(script())
+        .arg("--staged")
+        .current_dir(call_dir)
+        // 명시 경로가 있으면 CARGO_TARGET_DIR 후보까지 가지 않는다.
+        .env_remove("TASTY_STRIP_CFG_TEST_BIN")
+        .env("CARGO_TARGET_DIR", given)
+        .env("JUDGE_CALL_LOG", &called)
+        .output()
+        .expect("게이트 스크립트 실행");
+    let run = gate_env::GateRun::from_output(&out);
+    assert_eq!(run, 0, "{run:?}");
+    let calls = fs::read_to_string(&called).unwrap_or_default();
+    assert!(
+        calls.lines().any(|l| l == "--check-fresh"),
+        "{} 아래의 판정기를 부르지 않았다(CARGO_TARGET_DIR={given}, 호출 기록: {calls:?}):\n{}",
+        target_dir.display(),
+        run.output
+    );
+    assert!(
+        !run.output.contains("strip-cfg-test 이 없다")
+            && !run.output.contains("지금 소스로 지어진 것이 아니다")
+            && !run.output.contains("출하 범위를 못 좁힌다"),
+        "CARGO_TARGET_DIR={given} 아래의 판정기를 찾지 못했다:\n{}",
+        run.output
+    );
+}
+
+/// cargo가 산출물을 저장소 밖(CARGO_TARGET_DIR)에 두는 빌드 머신에서도 판정기를 찾는다.
+#[test]
+fn a_judge_under_cargo_target_dir_is_found() {
+    let tmp = seed_repo();
+    let target = tempfile::tempdir().expect("저장소 밖 target");
+    let given = target.path().to_str().expect("UTF-8 임시 경로").to_owned();
+    assert_judge_found_under(target.path(), tmp.path(), &given);
+}
+
+/// 상대 CARGO_TARGET_DIR는 cargo처럼 게이트를 부른 폴더 기준으로 읽는다. 게이트가 저장소 루트로 옮겨 가도 같다.
+#[test]
+fn a_relative_cargo_target_dir_is_read_from_the_calling_folder() {
+    let tmp = seed_repo();
+    let d = tmp.path();
+    let sub = d.join("sub");
+    fs::create_dir_all(&sub).expect("하위 폴더");
+    // 루트 기준으로 읽으면 없는 자리(d/judge-target)를 보게 된다.
+    assert_judge_found_under(&sub.join("judge-target"), &sub, "judge-target");
+}
+
+/// 바깥 target의 낡은 판정기가 저장소 target의 최신 판정기를 가리지 않는다. 기점처럼 저장소 판정기를 쓴다.
+#[test]
+fn a_stale_judge_under_cargo_target_dir_does_not_hide_a_fresh_one_in_the_repo() {
+    let tmp = seed_repo();
+    let d = tmp.path();
+    let outside = tempfile::tempdir().expect("저장소 밖 target");
+    let stale = outside.path().join("debug/strip-cfg-test");
+    fs::create_dir_all(stale.parent().expect("부모")).expect("target 디렉토리");
+    tasty_test_support::write_executable(
+        &stale,
+        "#!/bin/sh\n[ \"$1\" = \"--check-fresh\" ] && exit 1\nexit 0\n",
+    )
+    .expect("낡은 판정기 껍데기");
+    let given = outside.path().to_str().expect("UTF-8 임시 경로").to_owned();
+    assert_judge_found_under(&d.join("target"), d, &given);
+}
+
 #[test]
 fn a_judge_that_reports_itself_stale_is_announced_and_widens() {
     let tmp = seed_repo();
@@ -941,6 +1023,7 @@ fn an_unfetched_dependency_for_another_target_is_undecidable_and_says_to_fetch()
         .arg(script())
         .args(["--range", "HEAD^", "HEAD"])
         .current_dir(tmp.path())
+        .env_remove("CARGO_TARGET_DIR")
         .env("CARGO_HOME", home.path())
         .output()
         .expect("게이트 스크립트 실행");
@@ -1003,6 +1086,7 @@ fn an_unreadable_member_roster_is_undecidable_and_says_why() {
         .arg(script())
         .args(["--range", "HEAD^", "HEAD"])
         .current_dir(d)
+        .env_remove("CARGO_TARGET_DIR")
         .env(
             "PATH",
             format!(
@@ -1052,6 +1136,7 @@ fn an_unreadable_dependency_closure_is_undecidable_and_says_why() {
         .arg(script())
         .args(["--range", "HEAD^", "HEAD"])
         .current_dir(d)
+        .env_remove("CARGO_TARGET_DIR")
         .env(
             "PATH",
             format!(
@@ -1170,6 +1255,7 @@ fn a_missing_rustfmt_is_undecidable_not_a_pass() {
         .arg(script())
         .args(["--staged"])
         .current_dir(tmp.path())
+        .env_remove("CARGO_TARGET_DIR")
         .env("PATH", path.path())
         .output()
         .expect("게이트 스크립트 실행");
@@ -1303,6 +1389,7 @@ fn check_with_failing_git(d: &Path, pattern: &str) -> (i32, String) {
         .arg(script())
         .args(["--range", "HEAD^", "HEAD"])
         .current_dir(d)
+        .env_remove("CARGO_TARGET_DIR")
         .env(
             "PATH",
             format!("{dir}:{}", std::env::var("PATH").unwrap_or_default()),

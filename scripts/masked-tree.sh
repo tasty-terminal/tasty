@@ -7,6 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+judge_pin_target_dir
 
 KEEP=""
 if [ "${1:-}" = "--keep-comments" ]; then KEEP="--keep-comments"; shift; fi

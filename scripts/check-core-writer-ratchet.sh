@@ -9,6 +9,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+judge_pin_target_dir
 cd "$ROOT"
 
 BASELINE="scripts/core-writer-baseline.txt"
@@ -31,7 +34,6 @@ for cand in python3 python; do
 done
 [ -n "$PY" ] || { echo "python 미설치: 구조 writer 분석에 python3 필요" >&2; exit 2; }
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
 resolve_judge strip-cfg-test TASTY_STRIP_CFG_TEST_BIN "$ROOT"
 STRIP_BIN="$JUDGE_BIN"
 resolve_judge mask-source TASTY_MASK_SOURCE_BIN "$ROOT"

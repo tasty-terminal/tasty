@@ -6,6 +6,11 @@
 set -e
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+if [ -r "$REPO_ROOT/scripts/lib/judge-bin.sh" ]; then
+    . "$REPO_ROOT/scripts/lib/judge-bin.sh"
+    judge_pin_target_dir
+fi
 cd "$REPO_ROOT"
 
 STAGED_ALL=$(git diff --cached --name-only --diff-filter=ACMR || true)

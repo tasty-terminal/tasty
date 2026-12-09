@@ -6,6 +6,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+judge_pin_target_dir
 cd "$ROOT"
 
 SCAN_SPECS=('tests/*.rs' 'crates/*/tests/*.rs')
@@ -46,7 +49,6 @@ fi
 # 원문에 든 합성 입력과 주석을 실제 호출로 세지 않도록 마스킹한다.
 target_count=$(printf '%s\n' "$FILES" | wc -l)
 
-. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
 resolve_judge mask-source TASTY_MASK_SOURCE_BIN "$ROOT"
 MASK_BIN="$JUDGE_BIN"
 

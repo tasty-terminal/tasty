@@ -7,6 +7,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+judge_pin_target_dir
 cd "$ROOT"
 
 ALLOWLIST="$ROOT/.complexity-file-allowlist"
@@ -56,7 +59,6 @@ done
 "$PY" "$ROOT/scripts/lib/frozen_corpus.py" "$ROOT" >/dev/null || die "동결 명부가 현재 파일/예외 목록과 맞지 않는다."
 
 # 중첩 Cargo 잠금을 피하려고 이미 빌드한 도구만 찾고 최신성을 확인한다.
-. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
 resolve_judge strip-cfg-test TASTY_STRIP_CFG_TEST_BIN "$ROOT"
 STRIP_BIN="$JUDGE_BIN"
 [ -n "$STRIP_BIN" ] || die "strip-cfg-test 를 못 쓴다(없거나 낡았다) — cargo build -p tasty-doc-guards --bin strip-cfg-test"

@@ -9,6 +9,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+judge_pin_target_dir
 cd "$ROOT"
 
 # 수집·마스킹·호출 탐지·사유 조회가 같은 디렉터리 목록을 사용한다.
@@ -55,7 +58,6 @@ done
 SCANNER="scripts/lib/intent_discipline_scan.py"
 
 # 공용 mask-source로 코드가 아닌 부분을 지운다. 도구가 없거나 실패하면 아래에서 판정을 거부한다.
-. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
 resolve_judge mask-source TASTY_MASK_SOURCE_BIN "$ROOT"
 MASK_BIN="$JUDGE_BIN"
 SCAN_ROOT="$ROOT"

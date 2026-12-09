@@ -5,6 +5,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+judge_pin_target_dir
 cd "$ROOT"
 
 THRESHOLD=1000
@@ -43,7 +46,6 @@ skip() {
 
 # 도구 실행 실패·빈 보고는 위반 없음과 구분해 rc 2로 처리한다.
 # cargo test 안에서도 호출하므로 여기서 보조 도구를 빌드하지 않는다.
-. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
 resolve_judge strip-cfg-test TASTY_STRIP_CFG_TEST_BIN "$ROOT"
 STRIP_BIN="$JUDGE_BIN"
 if [ -z "$STRIP_BIN" ]; then

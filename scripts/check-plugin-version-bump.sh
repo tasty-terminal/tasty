@@ -12,13 +12,15 @@ die() { printf '%s\n' "$*" >&2; exit 2; }
 git rev-parse --git-dir >/dev/null 2>&1 || die "판정 불가: git 저장소가 아니다 (배포 tarball 등)."
 ROOT="$(git rev-parse --show-toplevel)" || die "판정 불가: 저장소 루트를 못 찾았다."
 CALLER_DIR="$(pwd)"
+# 합성 저장소에서도 사용할 수 있도록 스크립트 위치의 공용 도구 탐색 함수를 읽는다. 여기서 Cargo 빌드는 하지 않는다.
+. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
+# 판정기 탐색이 cargo와 같은 자리를 보도록 상대 CARGO_TARGET_DIR를 저장소 루트로 이동하기 전에 고정한다.
+judge_pin_target_dir
 cd "$ROOT" || die "판정 불가: 저장소 루트로 이동 실패."
 
 command -v rustfmt >/dev/null 2>&1 \
     || die "판정 불가: rustfmt 가 없다 — 포맷 변경과 실변경을 가를 수 없다. rustup component add rustfmt"
 
-# 합성 저장소에서도 사용할 수 있도록 스크립트 위치의 공용 도구 탐색 함수를 읽는다. 여기서 Cargo 빌드는 하지 않는다.
-. "$(cd "$(dirname "$0")" && pwd)/lib/judge-bin.sh"
 resolve_judge strip-cfg-test TASTY_STRIP_CFG_TEST_BIN "$ROOT"
 STRIP_BIN="$JUDGE_BIN"
 # 도구가 없거나 낡으면 test 전용 변경도 비교한다. 불필요한 버전 증가를 요구할 수 있다.
