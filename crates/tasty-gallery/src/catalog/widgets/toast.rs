@@ -39,7 +39,8 @@ fn draw_toast_card(ui: &mut egui::Ui, theme: &Theme, props: &ToastCardProps, alp
 }
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
-    // 시안 Toast Spec의 카드 여섯 장. 같은 문구로 hint 유무를 나란히 비교한다.
+    // 시안 Toast Spec의 카드 여덟 장. 같은 문구로 hint 유무를 나란히 비교한다. 텍스트 복사·잘라내기 성공
+    // (`toast.copied`·`toast.cut`)은 경로 복사 다음에 둔다.
     let cards = [
         ToastCardProps {
             kind: ToastKind::Success,
@@ -49,6 +50,16 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ToastCardProps {
             kind: ToastKind::Success,
             message: "Path copied",
+            hint: None,
+        },
+        ToastCardProps {
+            kind: ToastKind::Success,
+            message: "Copied",
+            hint: None,
+        },
+        ToastCardProps {
+            kind: ToastKind::Success,
+            message: "Text cut",
             hint: None,
         },
         ToastCardProps {

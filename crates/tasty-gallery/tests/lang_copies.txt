@@ -720,10 +720,12 @@ src/catalog/widgets/layout_2depth.rs	General	settings.appearance.subtab.general,
 src/catalog/widgets/layout_2depth.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/widgets/layout_2depth.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/widgets/layout_2depth.rs	Theme	settings.appearance.subtab.theme
+src/catalog/widgets/toast.rs	Copied	toast.copied
 src/catalog/widgets/toast.rs	Copied (OSC 52)	toast.copied_osc52
 src/catalog/widgets/toast.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/widgets/toast.rs	Path copied	toast.copied_path
 src/catalog/widgets/toast.rs	Shift	settings.general.shift_display_style_shift
+src/catalog/widgets/toast.rs	Text cut	toast.cut
 src/catalog/widgets/tutorial.rs	Advanced	tutorial.track_advanced
 src/catalog/widgets/tutorial.rs	Basic	tutorial.track_basic
 src/host_shell.rs	Theme	settings.appearance.subtab.theme
