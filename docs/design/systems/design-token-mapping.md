@@ -119,6 +119,7 @@ Tag는 모든 상태 variant가 `tag_bg()` 위에 그리고 테두리는 `tag_in
 | workspace-running-count-min-width | 10 | `workspace_running_count_min_width()` — 개수 칸 최소폭. 실제 칸은 이 값과 숫자 글꼴의 `"00"` 폭 중 큰 값이다 |
 | workspace-running-count-font-size | → `font-size-micro` (10) | `workspace_running_count_font_size()` — 개수 숫자의 mono 글꼴 크기 |
 | workspace-running-count-max | 99 (`number`) | 접근자 없음 — `number` 토큰이다. 넘으면 `attention_count_label`이 `99+`로 적는다 |
+| sidebar-width-narrow / -medium / -wide | 176 / 212 / 256 | `sidebar_width_narrow()` / `sidebar_width_medium()` / `sidebar_width_wide()` — 사이드바 폭 단계(설정 `[bars.<변>] width`). UI 배율 밖 Theme 필드에서 읽는다(배율 면제) |
 | radius / radius-sm | 4 / 2 | `corner_radius` / `corner_radius_sm` |
 | border-width | 1 (항상) | `border_width` |
 
@@ -285,7 +286,7 @@ modifier-hint는 보조키를 누르는 동안 유지되며 키보드 포커스 
 | `--tasty-motion-hold-reveal` | → `duration-500` (500ms) | `modhint_hold_delay()` (생성, `Millis`) | 홀드→표시 지연. 모션 아님 → reduced_motion 무관 유지 |
 | (대응 토큰 없음) | 1200ms | `motion_hold_reveal_shift()` = `MOTION_HOLD_REVEAL_SHIFT_MS` (수기, [키 매핑 설계 (운영 상세)](../policies/key-mapping.md)) | **Shift 단독** 홀드만 이 지연. 타이핑 중 Shift 스침으로 팝업이 튀는 것 억제. 모션 아님 → reduced_motion 무관 |
 | `--tasty-motion-ui-fade` | → `duration-200` (200ms) | `modhint_fade()` (생성, `Millis`) | 등장 페이드(opacity 0.2→1.0). reduced_motion 시 0ms |
-| `--tasty-modhint-width` | → `size-180` (180px) | `modhint_width()` | 열린 사이드바 폭(기본 180)과 정렬 |
+| `--tasty-modhint-width` | → `size-180` (180px) | `modhint_width()` | 기본 너비. 토큰 주석은 "열린 사이드바 폭과 같다"이지만 사이드바 폭은 단계(기본 212)라 지금은 맞지 않는다. 폭과 기본 자리는 디자인 확인을 기다린다 |
 | `--tasty-modhint-height` | → 400px | `modhint_height()` | 기본 세로 높이 |
 | `--tasty-modhint-min-width` | → 180px | `modhint_min_width()` | 리사이즈 최소 (= 기본 너비) |
 | `--tasty-modhint-min-height` | → 240px | `modhint_min_height()` | 리사이즈 최소 |

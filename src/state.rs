@@ -30,6 +30,8 @@ mod explorer_path;
 mod focus;
 #[cfg(feature = "gui")]
 pub(crate) mod focus_node;
+#[cfg(feature = "gui")]
+mod frame_layout;
 #[cfg(all(test, feature = "gui"))]
 mod fullscreen_stage_tests;
 #[cfg(feature = "gui")]
@@ -234,7 +236,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugins_open: false,
             #[cfg(feature = "gui")]
-            bay_layout: crate::adapters::ui::bay::boot_layout(&engine.settings.appearance),
+            bay_layout: crate::adapters::ui::bay::boot_layout(&engine.settings.bars),
             #[cfg(feature = "gui")]
             sidebar_visible: true,
             #[cfg(feature = "gui")]

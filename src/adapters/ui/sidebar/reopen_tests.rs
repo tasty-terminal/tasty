@@ -12,11 +12,11 @@ enum Pointer {
     Release(egui::Pos2),
 }
 
-/// 한 패스를 돈다: 프레임 앞에서 배치를 확정하고(`gpu.rs`와 같다) 탭을 그린다. 그렸는지를 돌려준다.
+/// 한 패스를 돈다: 프레임 앞에서 배치를 확정하고(`prepare_redraw`와 같다) 탭을 그린다. 그렸는지를 돌려준다.
 fn frame(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer) -> bool {
     state.bay_layout = crate::adapters::ui::bay::main_layout(
         state.sidebar_visible,
-        &crate::settings::AppearanceSettings::default(),
+        &crate::settings::BarsSettings::default(),
     );
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
@@ -89,10 +89,8 @@ fn the_tab_stands_only_while_the_frame_layout_hides_the_sidebar() {
 fn the_tab_follows_the_layout_fixed_before_the_frame() {
     let (mut state, _session) = test_state();
     let ctx = egui::Context::default();
-    state.bay_layout = crate::adapters::ui::bay::main_layout(
-        false,
-        &crate::settings::AppearanceSettings::default(),
-    );
+    state.bay_layout =
+        crate::adapters::ui::bay::main_layout(false, &crate::settings::BarsSettings::default());
     state.sidebar_visible = true;
     let mut drawn = false;
     drop(ctx.run(egui::RawInput::default(), |ctx| {
@@ -213,7 +211,7 @@ fn frame_over_button(
 ) -> bool {
     state.bay_layout = crate::adapters::ui::bay::main_layout(
         state.sidebar_visible,
-        &crate::settings::AppearanceSettings::default(),
+        &crate::settings::BarsSettings::default(),
     );
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
@@ -299,7 +297,7 @@ fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
     for step in 0..6 {
         state.bay_layout = crate::adapters::ui::bay::main_layout(
             state.sidebar_visible,
-            &crate::settings::AppearanceSettings::default(),
+            &crate::settings::BarsSettings::default(),
         );
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),

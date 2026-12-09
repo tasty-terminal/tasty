@@ -3,13 +3,14 @@
 use tasty_bay_layout::{Bay, BayLayout, BaySide, solve};
 
 use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
-use crate::settings::AppearanceSettings;
+use crate::settings::BarsSettings;
 
-/// 사이드바의 숨김 상태와 설정에서 메인 창의 배치를 만든다. 지금은 좌측 Bay 하나다.
-pub(crate) fn main_layout(sidebar_visible: bool, appearance: &AppearanceSettings) -> BayLayout {
+/// 사이드바의 숨김 상태와 바 설정에서 메인 창의 배치를 만든다. 지금은 좌측 Bay 하나이고, 두께는 그 변의 폭
+/// 단계(UI 배율과 무관한 px)다.
+pub(crate) fn main_layout(sidebar_visible: bool, bars: &BarsSettings) -> BayLayout {
     BayLayout {
         left: Some(Bay {
-            thickness: appearance.scaled_sidebar_width(),
+            thickness: bars.left.width_px(),
             hidden: !sidebar_visible,
         }),
         ..BayLayout::default()
@@ -17,8 +18,8 @@ pub(crate) fn main_layout(sidebar_visible: bool, appearance: &AppearanceSettings
 }
 
 /// 부팅은 사이드바를 보이는 상태로 시작한다. 첫 터미널 격자를 이 배치로 계산한다.
-pub(crate) fn boot_layout(appearance: &AppearanceSettings) -> BayLayout {
-    main_layout(true, appearance)
+pub(crate) fn boot_layout(bars: &BarsSettings) -> BayLayout {
+    main_layout(true, bars)
 }
 
 /// 이 배치에서 사이드바가 보이는지. 한 프레임의 사이드바·다시 여는 탭·작업 영역은 프레임 앞에서 확정한 이 배치를
@@ -179,14 +180,14 @@ mod tests {
 
     #[test]
     fn main_layout_follows_the_sidebar_state() {
-        let appearance = AppearanceSettings::default();
-        let full = appearance.scaled_sidebar_width();
+        let bars = BarsSettings::default();
+        let full = bars.left.width_px();
 
-        let shown = main_layout(true, &appearance);
+        let shown = main_layout(true, &bars);
         assert_eq!(sidebar_width(&shown), full);
 
         // 숨기면 자리를 차지하지 않는다. 두 상태 말고 다른 폭은 없다.
-        let hidden = main_layout(false, &appearance);
+        let hidden = main_layout(false, &bars);
         assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
         let r = work_area(px(800.0), px(600.0), &hidden, px(0.0), px(0.0), 1.0);
         assert_eq!(xywh(r), (0.0, 0.0, 800.0, 600.0));
@@ -194,20 +195,48 @@ mod tests {
         assert!(shown.right.is_none() && shown.top.is_none() && shown.bottom.is_none());
     }
 
+    /// 배치의 폭은 고른 단계 px이고 UI 배율과 관계없다. 같은 배율에서 사이드바 안쪽 토큰은 배율을 탄다.
+    #[test]
+    fn the_layout_width_is_the_step_whatever_the_ui_scale() {
+        for scale in crate::settings::UI_SCALE_CHOICES {
+            let zoom = crate::settings::AppearanceSettings::ui_scale_factor_for(scale);
+            let theme = tasty_type_appearance::theme::Theme::with_colors_and_zoom(
+                tasty_themes::mocha_fallback().to_colors(),
+                false,
+                zoom,
+            );
+            for (step, width) in [("narrow", 176.0), ("medium", 212.0), ("wide", 256.0)] {
+                let mut bars = BarsSettings::default();
+                bars.left.width = step.to_string();
+                let layout = main_layout(true, &bars);
+                assert_eq!(sidebar_width(&layout), LogicalPx(width), "{scale} {step}");
+            }
+            assert_eq!(
+                theme.item_height_interactive,
+                LogicalPx((28.0 * zoom).round()),
+                "{scale}"
+            );
+        }
+        // 모르는 단계는 기본 단계로 읽는다.
+        let mut bars = BarsSettings::default();
+        bars.left.width = "huge".to_string();
+        assert_eq!(sidebar_width(&main_layout(true, &bars)), LogicalPx(212.0));
+    }
+
     #[test]
     fn the_reopen_area_starts_below_the_titlebar_and_keeps_the_status_bar_row() {
-        let appearance = AppearanceSettings::default();
+        let bars = BarsSettings::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
 
-        let hidden = main_layout(false, &appearance);
+        let hidden = main_layout(false, &bars);
         let r = reopen_area(screen, &hidden, px(72.0), 2.0);
         assert_eq!(
             r,
             egui::Rect::from_min_max(egui::pos2(0.0, 36.0), egui::pos2(800.0, 600.0))
         );
 
-        let shown = main_layout(true, &appearance);
-        let width = appearance.scaled_sidebar_width().value();
+        let shown = main_layout(true, &bars);
+        let width = bars.left.width_px().value();
         let r = reopen_area(screen, &shown, px(36.0), 1.0);
         assert_eq!(
             r,
@@ -217,9 +246,9 @@ mod tests {
 
     #[test]
     fn boot_area_subtracts_only_the_expanded_sidebar() {
-        let appearance = AppearanceSettings::default();
-        let width = appearance.scaled_sidebar_width().value();
-        let layout = boot_layout(&appearance);
+        let bars = BarsSettings::default();
+        let width = bars.left.width_px().value();
+        let layout = boot_layout(&bars);
 
         let r = boot_area(px(1280.0), px(800.0), &layout, 1.0);
         assert_eq!(xywh(r), (width, 0.0, 1280.0 - width, 800.0));

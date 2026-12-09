@@ -13,9 +13,8 @@ use crate::catalog::icons::{MockGlyph, TERMINAL};
 use crate::catalog::spec::{StageVariant, TokenChip, dont, meta, note, stage};
 use crate::catalog::{Section, Spec, layouts_settled};
 
-/// 시안 `AttentionRows` 무대 값: 경우 설명 열 폭, 행 폭(펼친 사이드바).
+/// 시안 `AttentionRows` 무대 값: 경우 설명 열 폭. 행 폭은 기본 폭(medium)의 펼친 사이드바다.
 const ROW_CAPTION_W: LogicalPx = LogicalPx(190.0);
-const ROW_W: LogicalPx = LogicalPx(212.0);
 /// 시안 `AttentionRows` 경우 사이 간격(gap 6). 무대 배치 값이라 역할 토큰이 없다.
 const ROW_CASE_GAP: LogicalPx = LogicalPx(6.0);
 /// 테두리 무대의 surface 높이(시안 무대 200 − 위아래 여백).
@@ -89,7 +88,9 @@ fn ws_row(ui: &mut egui::Ui, theme: &Theme, name: &str, busy: bool, ni: usize, d
         })
         .show(ui, |ui| {
             ui.set_width(
-                ROW_W.value() - theme.workspace_row_padding_x().value() - theme.spacing_sm.value(),
+                theme.sidebar_width_medium().value()
+                    - theme.workspace_row_padding_x().value()
+                    - theme.spacing_sm.value(),
             );
             ui.horizontal(|ui| {
                 let running = usize::from(busy);

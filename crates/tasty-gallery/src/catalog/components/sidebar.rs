@@ -241,11 +241,11 @@ pub(crate) fn sidebar_view(
     rect
 }
 
-/// 표본 사이드바의 크기. 폭은 기본 폭(medium)이다.
+/// 표본 사이드바의 크기. 폭은 기본 폭 단계(medium)이고 UI 배율을 타지 않는다.
 fn specimen_size(theme: &Theme) -> egui::Vec2 {
     egui::vec2(
-        theme.field_width_lg.value() + theme.spacing_md.value(), // 212
-        theme.spacing_xl.value() * 15.0,                         // 360
+        theme.sidebar_width_medium().value(),
+        theme.spacing_xl.value() * 15.0, // 360
     )
 }
 
@@ -677,7 +677,7 @@ const ATTACHED_ROWS: &[(&str, bool, bool, Option<&str>)] = &[
 
 /// 행 여러 개를 사이드바 폭의 카드 열로 그린다.
 pub(crate) fn ws_column(ui: &mut egui::Ui, theme: &Theme, rows: &[WsRowSpec]) {
-    let w = theme.field_width_lg.value() + theme.spacing_md.value(); // 212
+    let w = theme.sidebar_width_medium().value();
     let row_h = theme.item_height_interactive.value();
     let heights: Vec<f32> = rows
         .iter()

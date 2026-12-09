@@ -2,7 +2,7 @@
 //! `layouts/running-count.jsx`의 프레임을 옮긴다. 행 구조는 본체 `draw_workspace_card`와 같고
 //! 칸·숫자·잉크는 본체와 같은 `tasty_ui_widgets` 함수로 그린다. 0은 숫자를 그리지 않는다.
 
-use tasty_settings::AppearanceSettings;
+use tasty_settings::{SIDEBAR_WIDTH_CHOICES, sidebar_width_for};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     RowParent, RowState, TagVariant, Tooltip, TooltipPlacement, move_source_glyph_size,
@@ -10,14 +10,13 @@ use tasty_ui_widgets::{
     workspace_attention_badges, workspace_row_body_offset,
 };
 
-use super::sidebar::{self, WsRowSpec, with_zoom};
+use super::sidebar::{self, WsRowSpec};
 use crate::catalog::icons::{CHEVRON_DOWN, REMOTE};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t_count;
 
 /// 긴 이름은 시안의 최악의 행과 같다.
 const LONG_NAME: &str = "very-long-workspace-name-for-the-narrow-sidebar";
-const SCALES: [&str; 3] = ["small", "medium", "large"];
 const ROW_STATES: [(RowState, &str); 6] = [
     (RowState::Rest, "rest"),
     (RowState::Hover, "hover"),
@@ -253,27 +252,21 @@ fn column(ui: &mut egui::Ui, th: &Theme, width: f32, body: impl FnOnce(&mut egui
         });
 }
 
-/// 세 `ui_scale`의 앱 폭으로 같은 내용을 그린다. 토큰과 폭이 배율을 함께 탄다.
+/// 사이드바 폭 세 단계로 같은 내용을 배율 1에서 그린다. 배율은 안쪽만 키우므로 단계와 배율의 짝은
+/// Layouts › Bars and widgets 의 `scale-by-step`이 그린다.
 fn three_widths(ui: &mut egui::Ui, theme: &Theme, body: impl Fn(&mut egui::Ui, &Theme, f32)) {
-    for key in SCALES {
-        let factor = AppearanceSettings::ui_scale_factor_for(key);
-        let th = with_zoom(theme, theme.ui_zoom * factor);
-        let width = AppearanceSettings {
-            ui_scale: key.to_string(),
-            ..Default::default()
-        }
-        .scaled_sidebar_width()
-        .value();
-        let caption = format!("{key} · {width}px · ui_scale {factor}");
+    for step in SIDEBAR_WIDTH_CHOICES {
+        let width = sidebar_width_for(step).value();
+        let caption = format!("{step} · {width}px · UI scale 1");
         spec::cluster(ui, theme, &caption, |ui| {
-            column(ui, &th, width, |ui, width| body(ui, &th, width));
+            column(ui, theme, width, |ui, width| body(ui, theme, width));
         });
     }
 }
 
 /// 설명을 단 행 목록. 폭은 medium 사이드바다.
 fn labelled_rows(ui: &mut egui::Ui, theme: &Theme, cases: &[(&str, CountRow)]) {
-    let width = AppearanceSettings::default().scaled_sidebar_width().value();
+    let width = theme.sidebar_width_medium().value();
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
         for (label, r) in cases {

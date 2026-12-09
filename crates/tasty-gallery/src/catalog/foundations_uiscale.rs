@@ -6,7 +6,7 @@ use tasty_type_appearance::theme::Theme;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, meta, note, stage};
 
 /// 디자인 `--tasty-ui-scale-{sm,md,lg}` stop 값.
-const STOPS: [(&str, f32); 3] = [("sm · 0.8", 0.8), ("md · 1.0", 1.0), ("lg · 1.2", 1.2)];
+const STOPS: [(&str, f32); 3] = [("sm · 0.85", 0.85), ("md · 1.0", 1.0), ("lg · 1.2", 1.2)];
 
 #[inline]
 fn ec(c: impl Into<egui::Color32>) -> egui::Color32 {
@@ -26,14 +26,15 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
-            ("stops", "0.8 / 1.0 / 1.2"),
+            ("stops", "0.85 / 1.0 / 1.2"),
             ("active value", "ui-scale"),
             ("consumed by", "sidebar rows in this example"),
+            ("not scaled", "a sidebar's width (its width step)"),
             ("excluded", "surrounding gallery content"),
             ("control", "Appearance › Display"),
         ],
         &[
-            TokenChip::without_color("ui-scale-sm", "0.8 · compact"),
+            TokenChip::without_color("ui-scale-sm", "0.85 · compact"),
             TokenChip::without_color("ui-scale-md", "1.0 · default"),
             TokenChip::without_color("ui-scale-lg", "1.2 · roomy"),
             TokenChip::without_color("ui-scale", "active — the only one read"),
@@ -42,7 +43,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     note(
         ui,
         theme,
-        "이 예제는 같은 사이드바 행의 치수를 배율별로 비교한다. 본체는 Theme의 배율 정책에 따라 공용 컨트롤에도 배율을 적용하며 제외 항목은 따로 관리한다.",
+        "이 예제는 같은 사이드바 행의 치수를 배율별로 비교한다. 사이드바의 폭은 배율을 타지 않는다: 폭은 사이드바가 선 변의 폭 단계(narrow · medium · wide, Layouts › Bars and widgets)이고 배율은 그 안에 얼마나 들어가는지만 바꾼다. 본체는 Theme의 배율 정책에 따라 공용 컨트롤에도 배율을 적용하며 제외 항목은 따로 관리한다.",
     );
 }
 

@@ -282,6 +282,22 @@ mod tests {
         );
     }
 
+    /// 설정 창은 `[bars]`를 고치지 않는다. 창을 연 뒤 바뀐 바 설정은 저장에서 현재 값을 지킨다.
+    #[test]
+    fn bars_the_window_did_not_touch_keep_their_current_values() {
+        let opened = Settings::default();
+        let mut current = opened.clone();
+        current.bars.left.width = "wide".into();
+        current.bars.right.width = "narrow".into();
+        let mut edited = opened.clone();
+        edited.general.shell = "/bin/window-shell".into();
+
+        let out = merge(&opened, &edited, &current);
+        assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
+        assert_eq!(out.settings.bars, current.bars);
+        assert_eq!(out.settings.general.shell, "/bin/window-shell");
+    }
+
     /// 양쪽이 같은 필드를 다르게 바꾸면 창 값을 쓰고 그 경로를 충돌로 보고한다.
     #[test]
     fn a_field_changed_on_both_sides_takes_the_windows_value_and_is_reported() {

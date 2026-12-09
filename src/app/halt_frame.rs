@@ -122,6 +122,8 @@ impl App {
                 };
                 let shown = crate::adapters::ui::restore_notice::count(&main.state);
                 main.base.state.dirty = true;
+                // halt 화면은 `prepare_redraw`를 거치지 않는다. PTY 격자와 기본 격자는 그대로 두고 배치만 정한다.
+                main.state.settle_bay_layout(&engine.settings.bars);
                 let surface = main
                     .ready_for_surface()
                     .then(|| main.acquire_surface_frame());

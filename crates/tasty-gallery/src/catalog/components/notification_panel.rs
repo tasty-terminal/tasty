@@ -3,7 +3,6 @@ use crate::catalog::popup_frame::{self, TitleButtons};
 use crate::catalog::spec::{self, StageVariant};
 use crate::i18n::t;
 use tasty_type_appearance::theme::Theme;
-use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     NotificationAction, NotificationLabels, NotificationPanelState, NotificationRow,
     NotificationSummary, NotificationTone, notification_panel, notification_summary,
@@ -145,8 +144,7 @@ pub fn draw(ui: &mut egui::Ui, th: &Theme) {
 }
 
 pub fn draw_summary(ui: &mut egui::Ui, th: &Theme) {
-    // Specimen frame matches the 212-wide expanded sidebar in the design kit.
-    const SIDEBAR_WIDTH: LogicalPx = LogicalPx(212.0);
+    // Specimen frame matches the expanded sidebar at its default (medium) width step.
     spec::stage(ui, th, StageVariant::Wrap, |ui| {
         for (name, counts) in [
             ("Empty", [0, 0, 0]),
@@ -181,7 +179,7 @@ pub fn draw_summary(ui: &mut egui::Ui, th: &Theme) {
                 egui::Frame::new()
                     .fill(th.bg_sidebar().to_egui())
                     .show(ui, |ui| {
-                        ui.set_width(SIDEBAR_WIDTH.value());
+                        ui.set_width(th.sidebar_width_medium().value());
                         notification_summary(ui, th, &props);
                     });
             });

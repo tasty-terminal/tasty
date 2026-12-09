@@ -121,7 +121,8 @@ impl MainView {
 
         // PTY 출력과 TerminalEvent 처리는 AppEvent::TerminalOutput에서 수행한다.
 
-        self.resync_scale_factor(rescaled);
+        // 이번 프레임의 배치를 먼저 정한다. PTY 격자, 기본 격자, 입력 준비, 렌더가 모두 이 배치를 읽는다.
+        self.resync_default_grid(engine, rescaled);
         self.sync_window_drawn();
         self.cancel_hidden_drags(engine);
 
@@ -226,36 +227,25 @@ impl MainView {
         }
     }
 
-    /// Re-sync scale factor before render — macOS may not fire
-    /// ScaleFactorChanged reliably during monitor hot-swap or sleep/wake.
-    fn resync_scale_factor(&mut self, rescaled: bool) {
-        if rescaled {
-            // 무대 중에는 swapchain만 창 크기에 맞추고 기본 grid 갱신은 종료 후로 미룬다.
-            if self.state.fullscreen_stage_active() {
-                self.state.stage_deferred_grid_resync = true;
-            } else {
-                self.apply_grid_resync();
-            }
-            // Schedule another redraw to verify scale factor has stabilized.
-            self.base.state.dirty = true;
-        } else if self.state.stage_deferred_grid_resync && !self.state.fullscreen_stage_active() {
-            // 무대를 나온 첫 프레임 — 보류했던 갱신을 여기서 소진한다.
-            self.state.stage_deferred_grid_resync = false;
-            self.apply_grid_resync();
+    /// 이번 프레임 배치를 정하고 새 터미널의 기본 grid를 다시 정할 사유를 모아 한 프레임에 한 번만 갱신한다
+    /// (`MainViewState::settle_frame_grid`). 사유는 OS 배율 변경(`rescaled` — macOS는 모니터 교체·잠자기 뒤
+    /// ScaleFactorChanged를 놓칠 수 있어 렌더 전에 다시 맞춘다)과 배치 변경이다. 기본 grid는 새 배치의 작업 영역을
+    /// 셀로 나눈 값이다.
+    fn resync_default_grid(&mut self, engine: &EngineRead<'_>, rescaled: bool) {
+        let gpu = &self.base.gpu;
+        let resync = self
+            .state
+            .settle_frame_grid(&engine.settings.bars, rescaled, |layout| {
+                gpu.grid_size_for_rect(&super::terminal_rect_of(gpu, layout))
+            });
+        if resync == Some(true) {
+            // 무대를 나온 첫 프레임이다.
             self.base.state.dirty = true;
         }
-    }
-
-    /// 현재 창/스케일 기준으로 신규 터미널의 기본 grid(cols/rows)를 갱신한다.
-    fn apply_grid_resync(&mut self) {
-        let terminal_rect = self.compute_terminal_rect();
-        let (cols, rows) = self.base.gpu.grid_size_for_rect(&terminal_rect);
-        self.state.dispatch_intent(
-            crate::intent::Intent::Frame(
-                crate::app::frame_effect::GeometryEffect::DefaultGrid { cols, rows }.into(),
-            )
-            .from_user_shortcut("grid-resize"),
-        );
+        if rescaled {
+            // Schedule another redraw to verify scale factor has stabilized.
+            self.base.state.dirty = true;
+        }
     }
 
     /// dirty일 때 입력·mesh 중계와 GPU 렌더링, full 재전송 요청을 처리한다.

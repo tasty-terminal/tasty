@@ -570,10 +570,7 @@ impl GpuState {
             return self.render_fullscreen_stage(state, engine, window, surface);
         }
 
-        state.bay_layout = crate::adapters::ui::bay::main_layout(
-            state.sidebar_visible,
-            &engine.settings.appearance,
-        );
+        // 배치는 이 프레임 앞(`prepare_redraw`, halt 화면은 그 렌더 직전)에 정했다. PTY 격자와 같은 배치를 읽는다.
         let terminal_rect = self.compute_terminal_rect(&state.bay_layout);
         let (pane_rects, dividers, key_focus) = self.prepare_layout(state, engine, terminal_rect);
 

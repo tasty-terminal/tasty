@@ -1,5 +1,6 @@
 mod anomaly_detection;
 mod appearance;
+mod bars;
 /// 단축키 설정 — `KeybindingSettings` 와 그 값의 해석 규칙([`keybindings::parse`]).
 pub mod keybindings;
 pub mod merge;
@@ -29,6 +30,7 @@ pub use appearance::{
     ActiveTabIndicator, AppearanceSettings, EffectiveFont, FontOverride, FontSettings, HexColor,
     PluginSettingValue, UI_SCALE_CHOICES,
 };
+pub use bars::{BarSettings, BarsSettings, SIDEBAR_WIDTH_CHOICES, sidebar_width_for};
 pub use general::{DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, LinkModifier};
 pub use keybindings::crud::{SwitchAxis, SwitchStep};
 pub use keybindings::{KeybindingSettings, ScriptBinding};
@@ -91,6 +93,8 @@ pub struct Settings {
     pub remote_transfer: RemoteTransferSettings,
     /// 원격 attach 연결의 무응답 끊김 시간.
     pub remote_attach: RemoteAttachSettings,
+    /// 메인 창 바 배치. 변마다 사이드바 폭 단계를 둔다.
+    pub bars: BarsSettings,
     /// 웹훅 리스너의 외부 수신 허용. `#[serde(default)]`로 누락 시 loopback만 받는다.
     pub webhook: WebhookSettings,
     /// 작업 파이프라인의 report 상한. 누락 시 기본값이다.
@@ -195,6 +199,20 @@ impl Settings {
             "ui_scale",
             &mut report.changed,
         );
+
+        // 변마다의 사이드바 폭 단계.
+        for (label, width) in [
+            ("bars.left.width", &mut self.bars.left.width),
+            ("bars.right.width", &mut self.bars.right.width),
+        ] {
+            normalize_choice(
+                width,
+                SIDEBAR_WIDTH_CHOICES,
+                "medium",
+                label,
+                &mut report.changed,
+            );
+        }
 
         // appearance.default_font.font_scale_mode
         normalize_choice(
@@ -358,26 +376,20 @@ mod tests {
         let settings = Settings::default();
         assert!(!settings.general.shell.is_empty());
         assert!(settings.appearance.default_font.font_size > 0.0);
-        assert!(
-            settings.appearance.scaled_sidebar_width()
-                > tasty_type_geometry::length::LogicalPx(0.0)
-        );
+        assert!(settings.bars.left.width_px() > tasty_type_geometry::length::LogicalPx(0.0));
     }
 
     #[test]
     fn retired_sidebar_width_is_read_without_error_and_dropped_on_save() {
         let contents = "[appearance]\nsidebar_width = 260.0\nui_scale = \"medium\"\n";
         let settings = Settings::parse_with_migration(contents).expect("old config still parses");
-        assert_eq!(
-            settings.appearance.scaled_sidebar_width(),
-            tasty_type_geometry::length::LogicalPx(180.0)
-        );
+        assert_eq!(settings.bars, BarsSettings::default());
         let raw: toml::Value = toml::from_str(contents).unwrap();
         assert_eq!(
             Settings::retired_keys_in(&raw),
             vec![(
                 "appearance.sidebar_width".to_string(),
-                "appearance.ui_scale"
+                "bars.left.width, bars.right.width"
             )]
         );
         let saved = toml::to_string_pretty(&settings).unwrap();
@@ -427,18 +439,73 @@ mod tests {
         assert!(!saved.contains("\"ctrl+b\""), "got: {saved}");
     }
 
+    /// 사이드바 폭은 변의 단계 px이고 UI 배율과 관계없다.
     #[test]
-    fn sidebar_width_follows_ui_scale_only() {
-        for (scale, width) in [("small", 150.0), ("medium", 180.0), ("large", 220.0)] {
-            let contents = format!("[appearance]\nui_scale = \"{scale}\"\n");
-            let settings = Settings::parse_with_migration(&contents).unwrap();
-            assert_eq!(
-                settings.appearance.scaled_sidebar_width(),
-                tasty_type_geometry::length::LogicalPx(width)
-            );
-            let raw: toml::Value = toml::from_str(&contents).unwrap();
-            assert!(Settings::retired_keys_in(&raw).is_empty());
+    fn the_sidebar_width_is_the_step_whatever_the_ui_scale() {
+        for scale in UI_SCALE_CHOICES {
+            for (step, width) in [("narrow", 176.0), ("medium", 212.0), ("wide", 256.0)] {
+                let contents = format!(
+                    "[appearance]\nui_scale = \"{scale}\"\n[bars.left]\nwidth = \"{step}\"\n[bars.right]\nwidth = \"{step}\"\n"
+                );
+                let settings = Settings::parse_with_migration(&contents).unwrap();
+                let px = tasty_type_geometry::length::LogicalPx(width);
+                assert_eq!(settings.bars.left.width_px(), px, "{scale} {step}");
+                assert_eq!(settings.bars.right.width_px(), px, "{scale} {step}");
+                let raw: toml::Value = toml::from_str(&contents).unwrap();
+                assert!(Settings::retired_keys_in(&raw).is_empty());
+            }
         }
+    }
+
+    /// 키가 없거나 일부 표만 있으면 나머지는 기본(medium)이다.
+    #[test]
+    fn missing_bars_keys_take_their_defaults() {
+        for contents in [
+            "",
+            "[bars]\n",
+            "[bars.left]\n",
+            "[bars.right]\nwidth = \"medium\"\n",
+        ] {
+            let settings = Settings::parse_with_migration(contents).unwrap();
+            assert_eq!(settings.bars, BarsSettings::default(), "{contents:?}");
+            assert_eq!(settings.bars.left.width, "medium");
+            assert_eq!(settings.bars.right.width, "medium");
+        }
+        let settings = Settings::parse_with_migration("[bars.left]\nwidth = \"wide\"\n").unwrap();
+        assert_eq!(settings.bars.left.width, "wide");
+        assert_eq!(settings.bars.right.width, "medium");
+    }
+
+    /// 파일의 모르는 단계는 읽기를 막지 않는다. 읽는 쪽은 기본 단계로 읽고, 정규화는 기본값으로 고친다.
+    #[test]
+    fn an_unknown_bars_value_reads_as_the_default_and_normalize_fixes_it() {
+        let contents = "[bars.left]\nwidth = \"huge\"\n[bars.right]\nwidth = \"tiny\"\n";
+        let mut settings = Settings::parse_with_migration(contents).expect("still parses");
+        assert_eq!(settings.bars.left.width, "huge");
+        assert_eq!(
+            settings.bars.left.width_px(),
+            BarSettings::default().width_px()
+        );
+        let report = settings.normalize();
+        assert!(report.changed);
+        assert_eq!(settings.bars, BarsSettings::default());
+        assert!(!settings.normalize().changed);
+    }
+
+    /// 타입이 틀린 값은 지금처럼 역직렬화에서 거절된다(debug apply의 patch도 같은 타입을 거친다).
+    #[test]
+    fn a_bars_width_of_the_wrong_type_is_rejected() {
+        assert!(toml::from_str::<Settings>("[bars.left]\nwidth = 3\n").is_err());
+    }
+
+    #[test]
+    fn bars_survive_a_save_roundtrip() {
+        let mut settings = Settings::default();
+        settings.bars.left.width = "narrow".to_string();
+        settings.bars.right.width = "wide".to_string();
+        let saved = toml::to_string_pretty(&settings).unwrap();
+        let back = Settings::parse_with_migration(&saved).unwrap();
+        assert_eq!(back.bars, settings.bars);
     }
 
     #[test]
@@ -726,6 +793,8 @@ ui_scale = "large"
     fn normalize_silent_enum_fields_get_fixed() {
         let mut settings = Settings::default();
         settings.appearance.ui_scale = "huge".to_string();
+        settings.bars.left.width = "huge".to_string();
+        settings.bars.right.width = "slim".to_string();
         settings.appearance.default_font.font_scale_mode = "bogus".to_string();
         settings.appearance.terminal_font.font_scale_mode = Some("nope".to_string());
         settings.general.close_behavior = "explode".to_string();
@@ -738,6 +807,8 @@ ui_scale = "large"
         assert!(report.changed);
         assert!(report.invalid_theme_name.is_none());
         assert_eq!(settings.appearance.ui_scale, "medium");
+        assert_eq!(settings.bars.left.width, "medium");
+        assert_eq!(settings.bars.right.width, "medium");
         assert_eq!(settings.appearance.default_font.font_scale_mode, "auto");
         assert!(settings.appearance.terminal_font.font_scale_mode.is_none());
         assert_eq!(settings.general.close_behavior, "ask");

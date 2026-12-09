@@ -298,9 +298,9 @@ pub fn pages() -> Vec<Page> {
                 ),
                 single(
                     "uiscale",
-                    "UI scale — sidebar zoom",
+                    "UI scale — zoom inside the bars",
                     "One multiplier scales the sidebar; everything else stays fixed",
-                    Some("stops 0.8 / 1.0 / 1.2 — sidebar root zoom only"),
+                    Some("stops 0.85 / 1.0 / 1.2 — a sidebar's width is its width step, outside the scale"),
                     foundations_uiscale::draw,
                 ),
                 section(

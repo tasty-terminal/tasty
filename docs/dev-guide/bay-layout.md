@@ -83,9 +83,12 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 메인 창의 배치는 `src/adapters/ui/bay.rs`가 만든다.
 
-- `main_layout`이 사이드바의 보임 여부와 `ui_scale`에서 좌측 Bay 하나짜리 배치를 만들고,
-  프레임을 시작할 때 `AppState::bay_layout`에 넣는다. 그 프레임의 사이드바·다시 여는 탭은
-  `sidebar_shown`으로 이 배치를 읽는다.
+- `main_layout`이 사이드바의 보임 여부와 `[bars]` 설정에서 좌측 Bay 하나짜리 배치를 만든다. 두께는
+  그 변의 폭 단계(UI 배율과 무관한 px)다.
+- 배치는 프레임마다 `prepare_redraw`가 PTY 격자를 맞추기 전에 확정한다(`MainViewState::settle_bay_layout`).
+  배치가 바뀌었으면 OS 배율 변경과 같은 갈래로 새 터미널의 기본 격자를 한 번 갱신한다(전체화면 무대 중에는
+  무대 종료 뒤로 미룬다, `take_default_grid_resync`). 그 프레임의 PTY 격자, 입력 준비, 사이드바·다시 여는 탭,
+  렌더가 같은 배치를 읽는다. halt 화면은 `prepare_redraw` 없이 렌더하므로 렌더 직전에 배치만 정한다.
 - `work_area`가 타이틀바 아래 사각형을 `bounds`로 넘겨 가운데 사각형을 받고 상태바 높이를 뺀다.
   터미널 격자, 마우스 판정, 그리기가 모두 이 사각형을 쓴다.
 - `reopen_area`는 `work_area`를 상태바 높이 0으로 불러, 상태바 줄까지 포함한 작업 영역을 egui

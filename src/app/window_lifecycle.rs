@@ -617,10 +617,7 @@ impl App {
             (state, engine)
         } else {
             self.ensure_engine_and_plugins(
-                boot_grid_size(
-                    &gpu,
-                    &crate::adapters::ui::bay::boot_layout(&settings.appearance),
-                ),
+                boot_grid_size(&gpu, &crate::adapters::ui::bay::boot_layout(&settings.bars)),
                 &settings,
             )
             .map_err(|error| error.to_string())?;

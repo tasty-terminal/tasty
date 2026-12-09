@@ -223,6 +223,20 @@ pub(crate) enum MeshHoverTarget {
     Attach(u32),
 }
 
+/// 창(`gpu`의 물리 크기·배율)에서 `layout` 배치의 터미널 작업 영역. 이번 프레임 배치로 부르면
+/// `MainView::compute_terminal_rect`다.
+fn terminal_rect_of(gpu: &GpuState, layout: &tasty_bay_layout::BayLayout) -> PhysicalRect {
+    let size = gpu.size();
+    crate::adapters::ui::bay::work_area(
+        PhysicalPx(size.width as f32),
+        PhysicalPx(size.height as f32),
+        layout,
+        crate::adapters::ui::titlebar::top_inset(gpu.scale_factor()),
+        crate::adapters::ui::status_bar_bottom_inset(gpu.scale_factor()),
+        gpu.scale_factor(),
+    )
+}
+
 impl MainView {
     pub(crate) fn new(
         gpu: GpuState,
@@ -326,15 +340,7 @@ impl MainView {
     }
 
     pub fn compute_terminal_rect(&self) -> PhysicalRect {
-        let size = self.base.gpu.size();
-        crate::adapters::ui::bay::work_area(
-            PhysicalPx(size.width as f32),
-            PhysicalPx(size.height as f32),
-            &self.state.bay_layout,
-            crate::adapters::ui::titlebar::top_inset(self.base.gpu.scale_factor()),
-            crate::adapters::ui::status_bar_bottom_inset(self.base.gpu.scale_factor()),
-            self.base.gpu.scale_factor(),
-        )
+        terminal_rect_of(&self.base.gpu, &self.state.bay_layout)
     }
 
     /// 현재 preedit이 있으면 원래 surface에 확정 전송하고 IME 상태를 리셋한다.

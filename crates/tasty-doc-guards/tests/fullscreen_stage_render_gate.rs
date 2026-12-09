@@ -271,6 +271,59 @@ fn the_persistence_scan_reacts_to_a_planted_reference() {
     );
 }
 
+/// 프레임 안 배치 확정(R9): 일반 프레임은 배치·기본 격자 단계(`settle_frame_grid`, 배치를 먼저 정한다)를 PTY 격자
+/// 스윕(`resize_all`)보다 앞에 둔다. halt 화면은 `prepare_redraw` 없이 배치만 정하고 그 뒤에 렌더를 준비하며, PTY
+/// 격자·기본 격자는 건드리지 않는다. 배치·격자 계산 자체는 `src/state/frame_layout_tests.rs`가 본다.
+#[test]
+fn the_frame_settles_the_bay_layout_before_the_grids_and_the_halted_frame_only_the_layout() {
+    let redraw = read("src/view/main/redraw.rs");
+    let prepare = tasty_doc_guards::source_text::mask_non_code_aligned(fn_body(
+        &redraw,
+        "fn prepare_redraw(",
+    ));
+    let grid = only_at(
+        &prepare,
+        "self.resync_default_grid(engine, rescaled);",
+        "배치·기본 격자",
+    );
+    let sweep = only_at(&prepare, ".resize_all(", "PTY 격자 스윕");
+    assert!(
+        grid < sweep,
+        "배치·기본 격자 단계가 PTY 격자 스윕 뒤로 밀렸다."
+    );
+    assert!(!prepare.contains("settle_bay_layout("));
+    let resync = fn_body(&redraw, "fn resync_default_grid(");
+    only_at(resync, ".settle_frame_grid(", "배치·기본 격자 단계");
+
+    let halt = read("src/app/halt_frame.rs");
+    let halted = tasty_doc_guards::source_text::mask_non_code_aligned(fn_body(
+        &halt,
+        "fn handle_halted_window_event(",
+    ));
+    let settle = only_at(
+        &halted,
+        "main.state.settle_bay_layout(&engine.settings.bars);",
+        "halt 화면 배치 확정",
+    );
+    let render = only_at(
+        &halted,
+        "main.prepare_surface_frame(",
+        "halt 화면 렌더 준비",
+    );
+    assert!(settle < render, "halt 화면이 배치를 렌더 준비 뒤에 정한다.");
+    for grid in [
+        "prepare_redraw(",
+        "settle_frame_grid(",
+        "resize_all(",
+        "DefaultGrid",
+    ] {
+        assert!(
+            !halted.contains(grid),
+            "halt 화면이 격자를 건드린다: {grid}"
+        );
+    }
+}
+
 #[test]
 fn body_reader_does_not_borrow_calls_from_the_next_method() {
     let source =

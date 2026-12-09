@@ -148,6 +148,10 @@ Terminal › Frame rate 는 다시 그리기 빈도 상한 두 행이다. 행마
 - 적용값은 창이 있는 모니터의 주사율을 넘지 않는다. 파일의 목록 밖 값은 읽을 때 기본값으로 바뀐다.
 - 동작 규칙: [GPU 렌더링 — 상한값](../../dev-guide/gpu-rendering.md#상한값). 시험: `src/view/settings/ui/tabs/frame_rate.rs`(트리거 문구, 고른 값 저장, 범위 밖 저장 값 보존), `crates/tasty-settings/src/redraw_cap.rs`(선택지 계산).
 
+### 설정 창에 없는 키 — 바 배치
+
+메인 창의 바 배치(최상위 표 `[bars]`)는 지금 설정 창에 항목이 없다. 사이드바 폭 단계 `[bars.left] width`·`[bars.right] width`(`narrow`·`medium`·`wide`, 기본 `medium`)가 여기에 든다. `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로 바꾼다. 설정 창 Save 는 표를 키마다 병합하므로 창이 건드리지 않은 `[bars]` 값은 그대로 남는다. 동작 규칙: [사이드바 — 폭](../sidebar/index.md#폭).
+
 ## 인터페이스
 
 - **사용자**: 사이드바 설정 버튼 → 모달, L1/L2 탐색, 편집 → Save/Cancel.

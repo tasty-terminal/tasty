@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use tasty_themes::{ThemeApplyContext, mocha_fallback_colors};
 use tasty_type_appearance::theme::{PartialColors, ThemeColors};
-use tasty_type_geometry::length::LogicalPx;
 
 pub use tasty_type_appearance::color::HexColor;
 
@@ -246,16 +245,6 @@ impl AppearanceSettings {
             "small" => 0.85,
             "large" => 1.2,
             _ => 1.0, // medium
-        }
-    }
-
-    /// 펼친 사이드바 폭. `ui_scale`만으로 정하며 부팅 격자 계산과 렌더가 같이 쓴다.
-    /// 사이드바 폭을 따로 정하는 설정 키는 없다(`Settings::RETIRED_KEYS`).
-    pub fn scaled_sidebar_width(&self) -> LogicalPx {
-        match self.ui_scale.as_str() {
-            "small" => LogicalPx(150.0),
-            "large" => LogicalPx(220.0),
-            _ => LogicalPx(180.0),
         }
     }
 
