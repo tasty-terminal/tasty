@@ -47,6 +47,60 @@ pub(super) fn find_item<'p>(
     page.items.iter().find(|item| item.common().0 == id)
 }
 
+impl SettingsItemDecl {
+    /// 판정에 쓸 유효 값. 저장값이 없거나 형이 kind 와 다르면 선언의 `default`, 그 밖에는 저장값
+    /// 그대로다(select 의 선택지 밖 문자열도 그대로). 저장값을 바꾸지 않는다. `font_override` 는 `None` 이다.
+    pub fn effective_value(&self, stored: Option<&SettingValue>) -> Option<SettingValue> {
+        match stored {
+            Some(v) if self.value_type_matches(v) => Some(v.clone()),
+            _ => self.declared_default(),
+        }
+    }
+}
+
+/// 어긋난 관계 규칙 하나.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelationMismatch {
+    pub rule_id: String,
+    pub message_key: String,
+    /// 거짓인 `require` 의 항목 id(선언 순서).
+    pub unmet_items: Vec<String>,
+    /// 판정 때 그 규칙에 든 항목(`when`, 그 뒤 `require` 선언 순서)의 `(항목 id, 유효 값)` 사본.
+    /// 같은 규칙의 어긋남이라도 값이 바뀌었는지 가를 때 쓴다.
+    pub values: Vec<(String, SettingValue)>,
+}
+
+/// 페이지의 관계 규칙을 저장값으로 판정해 어긋난 규칙을 선언 순서로 돌려준다. 규칙이 없거나 모두
+/// 맞으면 빈 목록이다. `stored` 는 저장 키로 그 플러그인의 원 저장값을 준다(없으면 `None`). 항목마다
+/// [`SettingsItemDecl::effective_value`] 로 유효 값을 정해 판정하므로 호출자는 기본값을 넣지 않는다.
+/// 같은 저장 키를 쓰는 항목도 유효 값은 항목마다 따로 정한다. 값은 바꾸지 않는다.
+pub fn judge_relations(
+    page: &SettingsPageContribute,
+    stored: impl Fn(&str) -> Option<SettingValue>,
+) -> Vec<RelationMismatch> {
+    let mut value_of = |id: &str| {
+        let item = find_item(page, id)?;
+        item.effective_value(stored(item.common().2).as_ref())
+    };
+    let mut out = Vec::new();
+    for rule in &page.rules {
+        let Some(unmet) = unmet_requires(rule, &mut value_of) else {
+            continue;
+        };
+        let values = std::iter::once(&rule.when)
+            .chain(&rule.require)
+            .filter_map(|c| value_of(&c.item).map(|v| (c.item.clone(), v)))
+            .collect();
+        out.push(RelationMismatch {
+            rule_id: rule.id.clone(),
+            message_key: rule.message_key.clone(),
+            unmet_items: unmet.into_iter().map(str::to_owned).collect(),
+            values,
+        });
+    }
+    out
+}
+
 /// 페이지의 관계 규칙 선언을 검증한다. 형식·참조·값의 형을 본 뒤, 선언의 `default` 조합이
 /// 모든 규칙을 만족하는지 본다.
 pub(crate) fn check_relation_rules(page: &SettingsPageContribute) -> anyhow::Result<()> {

@@ -377,3 +377,364 @@ fn settings_pages_rules_valid_declarations_pass() {
         assert_eq!(rules_of(&m).len(), count, "{name}");
     }
 }
+
+// ── 저장값 판정(`judge_relations`) ──
+
+fn s(v: &str) -> SettingValue {
+    SettingValue::String(v.into())
+}
+
+fn b(v: bool) -> SettingValue {
+    SettingValue::Bool(v)
+}
+
+/// 저장 키 → 원 저장값 조회. 목록에 없는 키는 없다.
+fn store(pairs: &[(&str, SettingValue)]) -> impl Fn(&str) -> Option<SettingValue> + use<> {
+    let map: std::collections::HashMap<String, SettingValue> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect();
+    move |key| map.get(key).cloned()
+}
+
+fn first_page(m: &Manifest) -> &SettingsPageContribute {
+    &m.contributes.settings_pages[0]
+}
+
+fn item<'m>(m: &'m Manifest, id: &str) -> &'m SettingsItemDecl {
+    first_page(m)
+        .items
+        .iter()
+        .find(|i| i.common().0 == id)
+        .expect("item on page")
+}
+
+fn unmet(found: &[RelationMismatch]) -> Vec<(&str, Vec<&str>)> {
+    found
+        .iter()
+        .map(|r| {
+            (
+                r.rule_id.as_str(),
+                r.unmet_items.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect()
+}
+
+/// R-T5: 유효 값은 키 없음·형 불일치면 `default`, select 선택지 밖 문자열은 그대로다. 관계 판정은 원
+/// 저장값 조회만 받아 이 규칙으로 판정한다(호출자가 기본값을 넣지 않는다).
+#[test]
+fn effective_values_fall_back_to_defaults_only_for_missing_or_mistyped_values() {
+    let m = parse(&relation_manifest(CODEX_RULE)).expect("valid");
+    let toggle = item(&m, "auto_bypass");
+    let select = item(&m, "approval");
+    let number = item(&m, "warn");
+    let font = item(&m, "font");
+    assert_eq!(toggle.effective_value(None), Some(b(false)));
+    assert_eq!(toggle.effective_value(Some(&s("true"))), Some(b(false)));
+    assert_eq!(toggle.effective_value(Some(&b(true))), Some(b(true)));
+    assert_eq!(select.effective_value(None), Some(s("inherit")));
+    assert_eq!(select.effective_value(Some(&b(true))), Some(s("inherit")));
+    assert_eq!(select.effective_value(Some(&s(""))), Some(s("")));
+    assert_eq!(select.effective_value(Some(&s("never"))), Some(s("never")));
+    assert_eq!(number.effective_value(None), Some(SettingValue::Float(6.0)));
+    assert_eq!(
+        number.effective_value(Some(&SettingValue::Integer(3))),
+        Some(SettingValue::Integer(3))
+    );
+    assert_eq!(
+        number.effective_value(Some(&s("3"))),
+        Some(SettingValue::Float(6.0))
+    );
+    assert_eq!(font.effective_value(Some(&s("x"))), None);
+
+    let page = first_page(&m);
+    // 우회만 켜고 정책은 키 없음·형 불일치: 둘 다 기본값 inherit 으로 판정되어 맞다.
+    let fits = judge_relations(
+        page,
+        store(&[("auto_bypass", b(true)), ("sandbox", b(true))]),
+    );
+    assert!(fits.is_empty(), "{fits:?}");
+    // 선택지 밖 빈 문자열은 그대로 판정되어 어긋난다.
+    let found = judge_relations(
+        page,
+        store(&[("auto_bypass", b(true)), ("default_approval_policy", s(""))]),
+    );
+    assert_eq!(unmet(&found), [("bypass-needs-inherit", vec!["approval"])]);
+}
+
+/// R-T5: 정수 선언 number 의 기본값은 적은 정수 그대로다. 2^53 + 1 은 f64 로 바꾸면 2^53 이 되므로,
+/// 매니페스트 읽기·검증을 거친 선언에서 키 없음·형 불일치 둘 다 원래 정수를 얻는지 본다.
+#[test]
+fn a_big_integer_default_stays_exact_for_missing_or_mistyped_values() {
+    const BIG: i64 = 9_007_199_254_740_993;
+    let m = parse(
+        r#"
+        manifest_version = 1
+        id = "com.tasty.x"
+        name = "X"
+        version = "0.1.0"
+        api_version = "1"
+        [entry]
+        type = "process"
+        command = "x"
+
+        [[contributes.settings_pages]]
+        id = "x"
+        title_key = "settings.subtab.x"
+        category = "plugin"
+
+        [[contributes.settings_pages.items]]
+        kind = "number"
+        id = "count"
+        label_key = "settings.x.count"
+        storage_key = "count"
+        integer = true
+        default = 9007199254740993
+        "#,
+    )
+    .expect("valid");
+    let count = item(&m, "count");
+    assert_eq!(
+        count.effective_value(None),
+        Some(SettingValue::Integer(BIG))
+    );
+    assert_eq!(
+        count.effective_value(Some(&s("1"))),
+        Some(SettingValue::Integer(BIG))
+    );
+    assert_eq!(
+        count.effective_value(Some(&b(true))),
+        Some(SettingValue::Integer(BIG))
+    );
+}
+
+/// R-T6: codex 선언에 24 조합(승인 3 × 샌드박스 4 × 우회 2)을 모두 넣어 조합마다 결과와 거짓인
+/// require 항목을 대조한다. 어긋남 11, 맞음 13.
+#[test]
+fn every_codex_combination_is_judged_on_its_own() {
+    let m = parse(&relation_manifest(CODEX_RULE)).expect("valid");
+    let page = first_page(&m);
+    let approvals = ["inherit", "on-request", "never"];
+    let sandboxes = [
+        "inherit",
+        "read-only",
+        "workspace-write",
+        "danger-full-access",
+    ];
+    let mut broken = 0;
+    let mut kept = 0;
+    for approval in approvals {
+        for sandbox in sandboxes {
+            for bypass in [false, true] {
+                let found = judge_relations(
+                    page,
+                    store(&[
+                        ("default_approval_policy", s(approval)),
+                        ("sandbox", s(sandbox)),
+                        ("auto_bypass", b(bypass)),
+                    ]),
+                );
+                let mut expected = Vec::new();
+                if bypass && approval != "inherit" {
+                    expected.push("approval");
+                }
+                if bypass && sandbox != "inherit" {
+                    expected.push("sandbox");
+                }
+                let case = format!("{approval} {sandbox} {bypass}");
+                if expected.is_empty() {
+                    assert!(found.is_empty(), "{case}: {found:?}");
+                    kept += 1;
+                } else {
+                    assert_eq!(
+                        unmet(&found),
+                        [("bypass-needs-inherit", expected)],
+                        "{case}"
+                    );
+                    broken += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((broken, kept), (11, 13));
+}
+
+/// 같은 저장 키 `shared` 를 쓰는 두 toggle(`a` 기본값 거짓, `b` 기본값 참)과 규칙
+/// "`b` 가 참이면 `a` 는 거짓".
+const SHARED_KEY_PAGE: &str = r#"
+        manifest_version = 1
+        id = "com.tasty.x"
+        name = "X"
+        version = "0.1.0"
+        api_version = "1"
+        [entry]
+        type = "process"
+        command = "x"
+
+        [[contributes.settings_pages]]
+        id = "x"
+        title_key = "settings.subtab.x"
+        category = "plugin"
+
+        [[contributes.settings_pages.items]]
+        kind = "toggle"
+        id = "a"
+        label_key = "x.a"
+        storage_key = "shared"
+        default = false
+
+        [[contributes.settings_pages.items]]
+        kind = "toggle"
+        id = "b"
+        label_key = "x.b"
+        storage_key = "shared"
+        default = true
+
+        [[contributes.settings_pages.rules]]
+        id = "b-needs-not-a"
+        message_key = "x.rule"
+        when = { item = "b", equals = true }
+        require = [{ item = "a", equals = false }]
+"#;
+
+/// R-T7: 키가 일부만 없는 조합, 항목 id 와 저장 키가 다른 항목의 조회, 같은 저장 키를 쓰는 두 항목의
+/// 항목별 유효 값.
+#[test]
+fn values_are_looked_up_by_storage_key_and_resolved_per_item() {
+    let m = parse(&relation_manifest(CODEX_RULE)).expect("valid");
+    let page = first_page(&m);
+    // 승인은 키 없음(기본값 inherit), 샌드박스는 저장값: 샌드박스만 어긋난다.
+    let found = judge_relations(
+        page,
+        store(&[("auto_bypass", b(true)), ("sandbox", s("read-only"))]),
+    );
+    assert_eq!(unmet(&found), [("bypass-needs-inherit", vec!["sandbox"])]);
+    // 승인 항목의 저장값은 저장 키로 찾는다. 항목 id 와 같은 키의 값은 보지 않는다.
+    let found = judge_relations(
+        page,
+        store(&[
+            ("auto_bypass", b(true)),
+            ("default_approval_policy", s("never")),
+            ("approval", s("inherit")),
+        ]),
+    );
+    assert_eq!(unmet(&found), [("bypass-needs-inherit", vec!["approval"])]);
+
+    let m = parse(SHARED_KEY_PAGE).expect("shared storage key page validates");
+    let page = first_page(&m);
+    // 키 없음과 형 불일치: a 는 거짓, b 는 참(각자 기본값)이라 맞다.
+    assert!(judge_relations(page, store(&[])).is_empty());
+    assert!(judge_relations(page, store(&[("shared", s("on"))])).is_empty());
+    // 정상 저장값은 두 항목이 함께 본다.
+    assert_eq!(
+        unmet(&judge_relations(page, store(&[("shared", b(true))]))),
+        [("b-needs-not-a", vec!["a"])]
+    );
+    assert!(judge_relations(page, store(&[("shared", b(false))])).is_empty());
+}
+
+/// R-T8: 규칙 없는 페이지는 빈 결과, 다른 페이지의 같은 항목 id·저장 키는 섞이지 않는다. 결과는 선언
+/// 순서이고, 값 사본은 그 규칙에 든 항목의 유효 값이다.
+#[test]
+fn results_follow_declaration_order_and_copy_the_rule_values() {
+    let none = parse(&relation_manifest("")).expect("valid");
+    assert!(
+        judge_relations(
+            first_page(&none),
+            store(&[("auto_bypass", b(true)), ("sandbox", s("read-only"))])
+        )
+        .is_empty()
+    );
+
+    // 규칙 id 순서와 반대로 선언한 두 규칙.
+    let rules = format!(
+        "{}{CODEX_RULE}",
+        r#"
+        [[contributes.settings_pages.rules]]
+        id = "z-never-needs-read-only"
+        message_key = "x.rule.z"
+        when = { item = "approval", equals = "never" }
+        require = [{ item = "sandbox", one_of = ["read-only", "inherit"] }]
+"#
+    );
+    let m = parse(&relation_manifest(&rules)).expect("valid");
+    let page = first_page(&m);
+    let found = judge_relations(
+        page,
+        store(&[
+            ("auto_bypass", b(true)),
+            ("default_approval_policy", s("never")),
+            ("sandbox", s("workspace-write")),
+        ]),
+    );
+    assert_eq!(
+        unmet(&found),
+        [
+            ("z-never-needs-read-only", vec!["sandbox"]),
+            ("bypass-needs-inherit", vec!["approval", "sandbox"]),
+        ]
+    );
+    assert_eq!(found[0].message_key, "x.rule.z");
+    assert_eq!(
+        found[0].values,
+        [
+            ("approval".to_string(), s("never")),
+            ("sandbox".to_string(), s("workspace-write")),
+        ]
+    );
+    // 키가 없던 우회 항목도 유효 값(저장값 참)으로 사본에 든다. 승인은 저장 키의 값이다.
+    assert_eq!(
+        found[1].values,
+        [
+            ("auto_bypass".to_string(), b(true)),
+            ("approval".to_string(), s("never")),
+            ("sandbox".to_string(), s("workspace-write")),
+        ]
+    );
+    // 같은 규칙이 다른 값으로 어긋나면 사본이 달라진다.
+    let again = judge_relations(
+        page,
+        store(&[("auto_bypass", b(true)), ("sandbox", s("read-only"))]),
+    );
+    assert_eq!(unmet(&again), [("bypass-needs-inherit", vec!["sandbox"])]);
+    assert_eq!(
+        again[0].values,
+        [
+            ("auto_bypass".to_string(), b(true)),
+            ("approval".to_string(), s("inherit")),
+            ("sandbox".to_string(), s("read-only")),
+        ]
+    );
+    assert_ne!(again[0].values, found[1].values);
+
+    // 같은 항목 id·저장 키를 쓰는 다른 페이지는 자기 조회로만 판정한다.
+    let two_pages = format!(
+        "{}{}",
+        relation_manifest(CODEX_RULE),
+        r#"
+        [[contributes.settings_pages]]
+        id = "y"
+        title_key = "settings.subtab.y"
+        category = "plugin"
+
+        [[contributes.settings_pages.items]]
+        kind = "toggle"
+        id = "auto_bypass"
+        label_key = "y.auto_bypass"
+        storage_key = "auto_bypass"
+        default = false
+"#
+    );
+    let m = parse(&two_pages).expect("two pages validate");
+    let bypassed = store(&[("auto_bypass", b(true)), ("sandbox", s("read-only"))]);
+    assert_eq!(m.contributes.settings_pages.len(), 2);
+    assert!(judge_relations(&m.contributes.settings_pages[1], &bypassed).is_empty());
+    assert_eq!(
+        unmet(&judge_relations(
+            &m.contributes.settings_pages[0],
+            &bypassed
+        )),
+        [("bypass-needs-inherit", vec!["sandbox"])]
+    );
+}

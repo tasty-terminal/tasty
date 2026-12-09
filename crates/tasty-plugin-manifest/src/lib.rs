@@ -33,7 +33,8 @@ pub use package::PluginPackage;
 pub use popup::{DEFAULT_POPUP_SIZE, PopupLayout, is_valid_popup_id, validate_popup_decl};
 pub use remote_attach::RemoteAttachDecl;
 pub use settings_rule::{
-    DeclaredNumber, IntegerRule, NumberRule, NumberVerdict, TypedInteger, keep_integer_chars,
+    DeclaredNumber, IntegerRule, NumberRule, NumberVerdict, RelationMismatch, SettingValue,
+    TypedInteger, judge_relations, keep_integer_chars,
 };
 pub use types::{
     AutoWaitDecl, BannerContribute, BannerRendering, BannerScopeDecl, BannerSizeHint,

@@ -26,6 +26,20 @@ impl SettingValue {
 }
 
 impl SettingsItemDecl {
+    /// 저장값의 형이 이 항목 kind 의 형인가: toggle 은 bool, select 는 문자열, number 는 수(정수·실수).
+    /// 값이 선택지·범위 안인지는 보지 않는다. `font_override` 는 값을 이 꼴로 저장하지 않으므로 늘 거짓이다.
+    pub fn value_type_matches(&self, value: &SettingValue) -> bool {
+        matches!(
+            (self, value),
+            (SettingsItemDecl::Toggle { .. }, SettingValue::Bool(_))
+                | (SettingsItemDecl::Select { .. }, SettingValue::String(_))
+                | (
+                    SettingsItemDecl::Number { .. },
+                    SettingValue::Integer(_) | SettingValue::Float(_)
+                )
+        )
+    }
+
     /// 선언의 `default` 를 중립 값으로. 정수 선언 number 는 [`Self::integer_default`] 로 적은 정수를 f64 를
     /// 거치지 않고 얻는다(2^53 밖 정수도 그대로). `font_override` 는 값을 이 꼴로 저장하지 않으므로 `None` 이다.
     pub(crate) fn declared_default(&self) -> Option<SettingValue> {
