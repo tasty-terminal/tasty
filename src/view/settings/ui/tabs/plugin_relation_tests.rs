@@ -100,7 +100,15 @@ fn run(
         },
         |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                draw_plugin_settings_page(ui, settings, &mut None, &mut fonts, PLUGIN, page)
+                draw_plugin_settings_page(
+                    ui,
+                    settings,
+                    &mut None,
+                    &mut fonts,
+                    PLUGIN,
+                    page,
+                    &Default::default(),
+                )
             });
         },
     )
@@ -235,7 +243,15 @@ fn a_broken_rule_shows_under_its_require_rows_from_the_next_pass() {
         pick_below(
             &ctx,
             &mut |ui| {
-                draw_plugin_settings_page(ui, &mut settings, &mut None, &mut fonts, PLUGIN, &page)
+                draw_plugin_settings_page(
+                    ui,
+                    &mut settings,
+                    &mut None,
+                    &mut fonts,
+                    PLUGIN,
+                    &page,
+                    &Default::default(),
+                )
             },
             SANDBOX_TRIGGER_NEVER,
             INHERIT,

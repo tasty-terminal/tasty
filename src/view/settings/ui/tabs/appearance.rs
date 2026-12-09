@@ -36,7 +36,7 @@ pub fn draw_appearance_tab(
     sub_tab: &crate::settings_ui::AppearanceSubTab,
     font_families: &mut Option<Vec<String>>,
     preview_fonts: &mut PreviewFonts,
-    settings_pages: &[SettingsPageEntry],
+    (settings_pages, relation): super::plugin::PluginPages<'_>,
 ) {
     use crate::settings_ui::AppearanceSubTab;
     match sub_tab {
@@ -70,6 +70,7 @@ pub fn draw_appearance_tab(
                     preview_fonts,
                     plugin_id,
                     &entry.page,
+                    relation,
                 );
             }
         }
@@ -1232,6 +1233,7 @@ pub(super) fn draw_plugin_settings_page(
     preview_fonts: &mut PreviewFonts,
     plugin_id: &str,
     page: &SettingsPageContribute,
+    relation: &super::super::plugin_rules::RelationState,
 ) {
     // 한 페이지의 행은 같은 라벨 열을 쓴다. 글꼴 override 는 자기 격자를 따로 그린다.
     let row_labels: Vec<SettingsRow<'_>> = page
@@ -1245,7 +1247,7 @@ pub(super) fn draw_plugin_settings_page(
         })
         .collect();
     let col = settings_label_column(ui, &crate::theme::theme(), &row_labels);
-    let relations = super::plugin::PageRelations::judge(settings, plugin_id, page);
+    let relations = relation.page(settings, plugin_id, page);
     for item in &page.items {
         if let Some(rule) = item.integer_rule() {
             super::plugin::draw_plugin_integer(ui, settings, col, plugin_id, item, rule);
@@ -2601,7 +2603,17 @@ mod plugin_select_tests {
         page: &'a SettingsPageContribute,
     ) -> impl FnMut(&mut egui::Ui) + 'a {
         let mut fonts = PreviewFonts::default();
-        move |ui| draw_plugin_settings_page(ui, settings, &mut None, &mut fonts, PLUGIN, page)
+        move |ui| {
+            draw_plugin_settings_page(
+                ui,
+                settings,
+                &mut None,
+                &mut fonts,
+                PLUGIN,
+                page,
+                &Default::default(),
+            )
+        }
     }
 
     fn stored(settings: &Settings) -> Option<PluginSettingValue> {
@@ -2761,7 +2773,15 @@ mod plugin_number_toggle_tests {
         };
         ctx.run(raw, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                draw_plugin_settings_page(ui, settings, &mut None, &mut fonts, PLUGIN, page);
+                draw_plugin_settings_page(
+                    ui,
+                    settings,
+                    &mut None,
+                    &mut fonts,
+                    PLUGIN,
+                    page,
+                    &Default::default(),
+                );
             });
         })
     }

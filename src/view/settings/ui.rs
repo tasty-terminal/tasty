@@ -3,6 +3,7 @@ mod debug_tabs;
 mod export_status;
 mod file_handler_tab;
 mod keybindings_tab;
+pub(crate) mod plugin_rules;
 #[cfg(test)]
 mod select_probe;
 mod tab_focus;
@@ -275,6 +276,8 @@ pub struct SettingsUiState {
     import_export: ImportExportState,
     /// 모달 오픈 시 host 가 주입하는 plugin override 원본 · 설치 plugin — export/import 가 쓴다.
     plugin_bundle: PluginBundleContext,
+    /// 플러그인 설정 관계 규칙: 막힌 Save 의 결과와 이번 패스의 창 전체 어긋남.
+    relation: plugin_rules::RelationState,
 }
 
 impl SettingsUiState {
@@ -478,6 +481,7 @@ impl SettingsUiState {
             settings_pages: Vec::new(),
             import_export: ImportExportState::default(),
             plugin_bundle: PluginBundleContext::default(),
+            relation: plugin_rules::RelationState::default(),
         }
     }
 
@@ -651,6 +655,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         ui_state.scripts = ScriptsUiState::default();
     }
 
+    ui_state.judge_relations_for_pass();
     // Lazily load system font list on first access
     if ui_state.font_families.is_none() {
         let font_config = crate::font::FontConfig::new(14.0, "");
@@ -697,7 +702,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                     .show_separator_line(false)
                     .frame(egui::Frame::NONE.fill(th.bg_sidebar().to_egui()))
                     .show_inside(ui, |ui| {
-                        draw_l2_sidebar(ui, &th, &sections, &mut ui_state.l2_filter, l2_placeholder)
+                        let marks = plugin_rules::l2_marks(&sections, &ui_state.relation);
+                        let filter = &mut ui_state.l2_filter;
+                        draw_l2_sidebar(ui, &th, &sections, &marks, filter, l2_placeholder)
                     });
                 let sr = side.response.rect;
                 // SidePanel response.rect 은 exact_width 를 넘는 resize handle 영역을
@@ -1426,7 +1433,8 @@ fn draw_l1_tab_band(ui: &mut egui::Ui, th: &Theme, ui_state: &mut SettingsUiStat
                         if i > 0 {
                             ui.add_space(L1_TAB_GAP.value());
                         }
-                        if l1_tab_button(ui, th, label, ui_state.active_tab == tab) {
+                        let marked = ui_state.relation.tab_marked(tab, &ui_state.settings_pages);
+                        if l1_tab_button(ui, th, label, ui_state.active_tab == tab, marked) {
                             ui_state.active_tab = tab;
                         }
                     }
@@ -1441,14 +1449,15 @@ fn draw_l1_tab_band(ui: &mut egui::Ui, th: &Theme, ui_state: &mut SettingsUiStat
 
 /// 헤더 밴드의 한 L1 탭 버튼. 밴드 높이를 가득 채워 active underline 이
 /// border-bottom 위치에 정렬되게 한다.
-fn l1_tab_button(ui: &mut egui::Ui, th: &Theme, label: &str, active: bool) -> bool {
+fn l1_tab_button(ui: &mut egui::Ui, th: &Theme, label: &str, active: bool, marked: bool) -> bool {
     let font = egui::FontId::proportional(th.font_size_body.value());
     let pad_x = th.spacing_md.value();
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER);
     let galley_size = galley.size();
-    let w = galley_size.x + pad_x * 2.0;
+    let mark_w = plugin_rules::l1_mark_width(th, marked);
+    let w = galley_size.x + mark_w + pad_x * 2.0;
     let h = ui.available_height();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1460,10 +1469,14 @@ fn l1_tab_button(ui: &mut egui::Ui, th: &Theme, label: &str, active: bool) -> bo
         th.text_muted().to_egui()
     };
     let pos = egui::pos2(
-        rect.center().x - galley_size.x * 0.5,
+        rect.center().x - (galley_size.x + mark_w) * 0.5,
         rect.center().y - galley_size.y * 0.5,
     );
     ui.painter().galley(pos, galley, color);
+    if marked {
+        let right = pos.x + galley_size.x + mark_w;
+        plugin_rules::paint_mark(ui, th, resp.id.with("mark"), right, rect.center().y, false);
+    }
     if active {
         let thickness = SETTINGS_TAB_UNDERLINE.value();
         ui.painter().hline(
@@ -1483,6 +1496,7 @@ fn draw_l2_sidebar(
     ui: &mut egui::Ui,
     th: &Theme,
     sections: &[L2Section],
+    marks: &[bool],
     filter: &mut String,
     placeholder: &str,
 ) -> Option<usize> {
@@ -1526,7 +1540,7 @@ fn draw_l2_sidebar(
                         if s.separated && filter_lc.is_empty() {
                             l2_separator(ui, th);
                         }
-                        if sidebar_row(ui, th, &s.label, s.is_plugin, s.selected) {
+                        if sidebar_row(ui, th, &s.label, s.is_plugin, s.selected, marks[i]) {
                             clicked = Some(i);
                         }
                     }
@@ -1569,6 +1583,7 @@ fn sidebar_row(
     label: &str,
     is_plugin: bool,
     selected: bool,
+    marked: bool,
 ) -> bool {
     let pad_x = th.spacing_sm.value();
     let pad_y = th.spacing_xs.value();
@@ -1605,9 +1620,21 @@ fn sidebar_row(
     } else {
         th.text_muted().to_egui()
     };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let max_w = tasty_ui_widgets::relation_l2_title_width(th, rect.right() - pad_x - x, marked);
+    let galley = tasty_ui_widgets::elided_line(ui, label, font, color, max_w);
     let gy = rect.center().y - galley.size().y * 0.5;
     ui.painter().galley(egui::pos2(x, gy), galley, color);
+    if marked {
+        let right = rect.right() - pad_x;
+        plugin_rules::paint_mark(
+            ui,
+            th,
+            resp.id.with("mark"),
+            right,
+            rect.center().y,
+            selected,
+        );
+    }
     tab_focus::l2_ring_then_clicked(ui, th, &resp, radius)
 }
 
@@ -1638,6 +1665,7 @@ fn draw_settings_footer(
         {
             discard_settings_draft(ui_state, result);
         }
+        plugin_rules::draw_footer_notice(ui, th, ui_state);
     });
 }
 
@@ -1754,7 +1782,7 @@ fn draw_active_content(
             &ui_state.appearance_sub_tab,
             &mut ui_state.font_families,
             &mut ui_state.preview_fonts,
-            &ui_state.settings_pages,
+            (&ui_state.settings_pages, &ui_state.relation),
         ),
         SettingsTab::Keybindings => {
             draw_keybindings_tab(
@@ -1810,7 +1838,7 @@ fn draw_active_content(
             ui_state.plugin_sub_tab.as_ref(),
             &mut ui_state.font_families,
             &mut ui_state.preview_fonts,
-            &ui_state.settings_pages,
+            (&ui_state.settings_pages, &ui_state.relation),
         ),
     }
 }

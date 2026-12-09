@@ -3,11 +3,14 @@ use crate::i18n::t;
 use crate::settings::PluginSettingValue;
 use crate::settings::Settings;
 use tasty_host_plugin::SettingsPageEntry;
-use tasty_plugin_manifest::{
-    RelationMismatch, SettingValue, SettingsItemDecl, SettingsPageContribute, judge_relations,
-};
+use tasty_plugin_manifest::{SettingValue, SettingsItemDecl};
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{RowLine, RowLineTone, SettingsRow};
+use tasty_ui_widgets::{RowLine, SettingsRow};
+
+use super::super::plugin_rules::{PageRelations, RelationState};
+
+/// 플러그인 페이지를 그리는 탭이 받는 것: 창을 열 때 복사한 페이지 목록과 관계 규칙 상태.
+pub(crate) type PluginPages<'a> = (&'a [SettingsPageEntry], &'a RelationState);
 
 use super::appearance::{draw_plugin_settings_page, find_plugin_settings_entry};
 
@@ -20,7 +23,7 @@ pub fn draw_plugin_tab(
     sub_tab: Option<&crate::settings_ui::PluginSubTab>,
     font_families: &mut Option<Vec<String>>,
     preview_fonts: &mut super::font_rows::PreviewFonts,
-    settings_pages: &[SettingsPageEntry],
+    (settings_pages, relation): PluginPages<'_>,
 ) {
     use crate::settings_ui::PluginSubTab;
     match sub_tab {
@@ -33,6 +36,7 @@ pub fn draw_plugin_tab(
                     preview_fonts,
                     plugin_id,
                     &entry.page,
+                    relation,
                 );
             } else {
                 ui.label(t("settings.plugin.empty"));
@@ -107,41 +111,38 @@ pub(super) fn plugin_setting_row(
     label: &str,
     lines: &[RowLine<'_>],
     control: impl FnOnce(&mut egui::Ui),
-) {
+) -> egui::Response {
     let th = crate::theme::theme();
     ui.add_space(th.spacing_sm.value());
-    SettingsRow::new(label).show_with_lines(ui, &th, col, lines, control);
+    SettingsRow::new(label).show_with_lines(ui, &th, col, lines, control)
 }
 
-/// 한 페이지의 관계 판정 결과. 페이지를 그릴 때 행 루프 앞에서 그 패스의 초안으로 한 번 판정하고 모든
-/// 행이 같은 결과를 읽는다. 행이 초안을 바꾸면 다음 패스의 판정에 든다.
-pub(super) struct PageRelations {
-    broken: Vec<RelationMismatch>,
-}
-
-impl PageRelations {
-    pub(super) fn judge(
-        settings: &Settings,
-        plugin_id: &str,
-        page: &SettingsPageContribute,
-    ) -> Self {
-        let stored = crate::plugin_bridge::setting_value::stored_plugin_values(settings, plugin_id);
-        Self {
-            broken: judge_relations(page, stored),
-        }
+/// Show 가 연 행: 그 행의 컨트롤(행 안의 포커스 받는 위젯)이 보이게 굴린 뒤 키보드 포커스를 넣는다. 컨트롤은
+/// clip 에 잘리지 않은 위젯 사각형으로 찾는다. 본문은 세로로만 구르므로 세로 범위만 본다. 컨트롤이 clip 안에
+/// 들면(또는 clip 보다 커서 다 들 수 없으면) 포커스를 넣고 참, 아직 밖이면 그 컨트롤로 굴리고 다음 패스를 부르며
+/// 거짓이다. 행에 컨트롤이 없으면 넣을 것이 없으므로 참이다.
+fn reveal(ui: &egui::Ui, row: egui::Rect) -> bool {
+    let control = ui.ctx().viewport(|v| {
+        let widgets = &v.this_pass.widgets;
+        widgets
+            .layer_ids()
+            .flat_map(|l| widgets.get_layer(l))
+            .filter(|w| w.sense.is_focusable() && row.contains_rect(w.rect))
+            .map(|w| (w.id, w.rect))
+            .last()
+    });
+    let Some((id, rect)) = control else {
+        return true;
+    };
+    let clip = ui.clip_rect();
+    let inside = clip.min.y <= rect.min.y && rect.max.y <= clip.max.y;
+    if inside || rect.height() > clip.height() {
+        ui.memory_mut(|m| m.request_focus(id));
+        return true;
     }
-
-    /// `item_id` 가 거짓인 require 항목인 규칙의 문장 줄(선언 순서). 문장은 플러그인의 번역이다.
-    fn rule_lines(&self, item_id: &str) -> Vec<RowLine<'_>> {
-        self.broken
-            .iter()
-            .filter(|m| m.unmet_items.iter().any(|i| i == item_id))
-            .map(|m| RowLine {
-                text: t(&m.message_key),
-                tone: RowLineTone::Danger,
-            })
-            .collect()
-    }
+    ui.scroll_to_rect(rect, Some(egui::Align::Center));
+    ui.ctx().request_repaint();
+    false
 }
 
 /// 항목의 유효 값: 저장값이 없거나 kind 와 형이 다르면 선언의 `default`, 그 밖에는 저장값 그대로.
@@ -174,7 +175,7 @@ pub(super) fn draw_plugin_toggle(
     col: LogicalPx,
     plugin_id: &str,
     item: &SettingsItemDecl,
-    relations: &PageRelations,
+    relations: &PageRelations<'_>,
 ) {
     let SettingsItemDecl::Toggle {
         id,
@@ -191,9 +192,10 @@ pub(super) fn draw_plugin_toggle(
     };
     let mut val = cur;
     let th = crate::theme::theme();
-    plugin_setting_row(ui, col, t(label_key), &relations.rule_lines(id), |ui| {
+    let row = plugin_setting_row(ui, col, t(label_key), &relations.lines(id), |ui| {
         tasty_ui_widgets::switch(ui, &th, &mut val, None, true);
     });
+    relations.take_focus(id, || reveal(ui, row.rect));
     if val != cur {
         settings.set_plugin_setting(plugin_id, storage_key, PluginSettingValue::Bool(val));
         // 관계 표시는 다음 패스의 판정을 따른다. 입력이 없어도 그 패스가 오게 한다.
@@ -210,7 +212,7 @@ pub(super) fn draw_plugin_select(
     col: LogicalPx,
     plugin_id: &str,
     item: &SettingsItemDecl,
-    relations: &PageRelations,
+    relations: &PageRelations<'_>,
 ) {
     let SettingsItemDecl::Select {
         id,
@@ -236,9 +238,10 @@ pub(super) fn draw_plugin_select(
     let th = crate::theme::theme();
     let salt = format!("plugin_select_{plugin_id}_{storage_key}");
     let mut changed = false;
-    plugin_setting_row(ui, col, t(label_key), &relations.rule_lines(id), |ui| {
+    let row = plugin_setting_row(ui, col, t(label_key), &relations.lines(id), |ui| {
         changed = choice_select(ui, &th, &salt, &mut value, &choices, th.field_width_md);
     });
+    relations.take_focus(id, || reveal(ui, row.rect));
     if changed {
         settings.set_plugin_setting(plugin_id, storage_key, PluginSettingValue::Text(value));
         ui.ctx().request_repaint();

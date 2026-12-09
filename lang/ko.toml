@@ -200,6 +200,13 @@ no_matches = "검색 결과 없음"
 [settings.plugin]
 empty = "항목이 없습니다."
 
+[settings.relation]
+save_blocked = "저장하지 못했습니다. 설정 {}개가 규칙을 충족하지 않습니다."
+save_blocked_outside = "이 윈도우 밖에서 변경된 값은 여기서 수정할 수 없습니다. 이 값이 의존하는 설정을 바꾸거나 설정 윈도우를 다시 여세요."
+show = "보기"
+changed_outside = "이 윈도우 밖에서 변경된 값입니다. 이 값이 의존하는 설정을 바꾸거나 설정 윈도우를 다시 여세요."
+tab_mark = "이곳에 규칙을 충족하지 않는 설정이 있습니다"
+
 [settings.accessibility]
 heading = "접근성"
 reduced_motion = "모션 줄이기"

@@ -131,7 +131,7 @@ mod tests {
                 .enumerate()
                 .map(|(i, l)| {
                     let left = ui.cursor().min.x;
-                    l1_tab_button(ui, th, l, i == 1);
+                    l1_tab_button(ui, th, l, i == 1, false);
                     egui::Rect::from_x_y_ranges(
                         left..=ui.min_rect().right(),
                         ui.min_rect().y_range(),
@@ -177,7 +177,7 @@ mod tests {
                 .iter()
                 .map(|l| {
                     let top = ui.cursor().min;
-                    sidebar_row(ui, &th, l, false, *l == "Font");
+                    sidebar_row(ui, &th, l, false, *l == "Font", false);
                     egui::Rect::from_min_max(
                         top,
                         egui::pos2(ui.max_rect().right(), ui.min_rect().bottom()),
@@ -220,7 +220,7 @@ mod tests {
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             clip.set(ui.clip_rect());
                             for l in &labels {
-                                sidebar_row(ui, &th, l, false, false);
+                                sidebar_row(ui, &th, l, false, false, false);
                             }
                         });
                     });

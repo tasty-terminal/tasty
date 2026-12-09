@@ -200,6 +200,14 @@ no_matches = "No matches"
 [settings.plugin]
 empty = "No items."
 
+[settings.relation]
+save_blocked = "Not saved: {} settings don't match their rules."
+save_blocked_one = "Not saved: {} setting doesn't match its rule."
+save_blocked_outside = "A value changed outside this window can't be fixed here: change the setting it depends on, or reopen Settings."
+show = "Show"
+changed_outside = "Changed outside this window. Change the setting it depends on, or reopen Settings."
+tab_mark = "Settings here don't match their rules"
+
 [settings.accessibility]
 heading = "Accessibility"
 reduced_motion = "Reduced motion"

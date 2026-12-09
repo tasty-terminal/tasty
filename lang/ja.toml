@@ -200,6 +200,13 @@ no_matches = "一致なし"
 [settings.plugin]
 empty = "項目がありません。"
 
+[settings.relation]
+save_blocked = "保存できませんでした。{} 件の設定がルールを満たしていません。"
+save_blocked_outside = "このウィンドウの外で変更された値は、ここでは修正できません。その値が依存する設定を変更するか、設定を開き直してください。"
+show = "表示"
+changed_outside = "このウィンドウの外で変更された値です。その値が依存する設定を変更するか、設定を開き直してください。"
+tab_mark = "ここにはルールを満たしていない設定があります"
+
 [settings.accessibility]
 heading = "アクセシビリティ"
 reduced_motion = "モーションを減らす"

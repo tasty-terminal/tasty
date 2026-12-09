@@ -200,6 +200,13 @@ no_matches = "无匹配项"
 [settings.plugin]
 empty = "没有条目。"
 
+[settings.relation]
+save_blocked = "未保存。{} 项设置不符合各自的规则。"
+save_blocked_outside = "在此窗口之外更改的值无法在此处修正。请更改该值所依赖的设置，或重新打开设置。"
+show = "查看"
+changed_outside = "此值已在此窗口之外更改。请更改该值所依赖的设置，或重新打开设置。"
+tab_mark = "此处有设置不符合规则"
+
 [settings.accessibility]
 heading = "辅助功能"
 reduced_motion = "减少动态效果"

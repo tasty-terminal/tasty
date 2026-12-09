@@ -113,6 +113,26 @@ impl SettingsView {
         &self.opened_settings
     }
 
+    /// 푸터 Save 로 닫히려는 중인가. 앱은 이때만 꺼내기 전에 저장 후보의 관계 규칙을 판정한다.
+    pub(crate) fn closing_with_save(&self) -> bool {
+        self.should_close && self.committed
+    }
+
+    /// 창을 열 때 복사한 플러그인 설정 페이지.
+    pub(crate) fn plugin_settings_pages(&self) -> &[tasty_host_plugin::SettingsPageEntry] {
+        &self.settings_ui_state.settings_pages
+    }
+
+    /// 관계 규칙이 어긋나 Save 를 거둔다. 창은 열린 채 알림을 세우고 입력 없이 다음 프레임을 그린다. 열 때 값·
+    /// 편집본·초안·단축키 초안·부수 편집 초안은 그대로다.
+    pub(crate) fn refuse_save(&mut self, blocked: settings_ui::plugin_rules::Blocked) {
+        self.should_close = false;
+        self.committed = false;
+        self.settings_ui_state.save_blocked(blocked);
+        self.base.state.dirty = true;
+        self.base.winit.request_redraw();
+    }
+
     /// Plugins 서브탭에서 표시할 plugin command snapshot을 주입한다.
     pub fn set_plugin_shortcuts(&mut self, snapshot: PluginShortcutSnapshot) {
         self.settings_ui_state.plugin_shortcuts = snapshot;

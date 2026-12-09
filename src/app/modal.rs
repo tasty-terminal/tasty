@@ -31,6 +31,20 @@ impl App {
     }
 
     pub(crate) fn close_active_modal(&mut self) {
+        // 푸터 Save 로 닫히려는 설정 창은 꺼내기 전에 저장 후보를 판정한다. 관계 규칙이 어긋나면 창을 그대로
+        // 두고 아무것도 적용하지 않는다.
+        let check = self.settings_save_check();
+        if let Some(blocked) = check.as_ref().and_then(|c| c.blocked.clone()) {
+            if let Some(settings_modal) = self
+                .view
+                .active_modal_id()
+                .and_then(|id| self.view.views.get_mut(&id))
+                .and_then(|v| v.as_any_mut().downcast_mut::<view::SettingsView>())
+            {
+                settings_modal.refuse_save(blocked);
+            }
+            return;
+        }
         let Some(active) = self.view.take_active_modal() else {
             return;
         };
@@ -38,21 +52,17 @@ impl App {
             return;
         };
         if let Some(settings_modal) = modal.as_any_mut().downcast_mut::<view::SettingsView>() {
-            // 창이 열린 동안 다른 경로가 바꾼 설정을 저장이 되돌리지 않도록 필드 단위로 병합한다.
-            let new_settings = match self.engines().windowed_and_parked().next() {
-                Some(current) => {
-                    let merged = crate::settings::merge::merge_settings_edit(
-                        settings_modal.opened_settings(),
-                        &settings_modal.settings,
-                        &current.runtime.settings,
-                    );
-                    if !merged.conflicts.is_empty() {
+            // 창이 열린 동안 다른 경로가 바꾼 설정을 저장이 되돌리지 않도록 필드 단위로 병합한다. 푸터 Save 면
+            // 판정한 후보를 그대로 쓴다(검사한 값 = 적용한 값).
+            let new_settings = match check {
+                Some(check) => {
+                    if !check.conflicts.is_empty() {
                         tracing::warn!(
-                            fields = ?merged.conflicts,
+                            fields = ?check.conflicts,
                             "settings save: fields also changed elsewhere while the window was open; keeping the window's values"
                         );
                     }
-                    merged.settings
+                    check.settings
                 }
                 None => settings_modal.settings.clone(),
             };
@@ -82,5 +92,27 @@ impl App {
                 main.mark_dirty();
             }
         }
+    }
+
+    /// 활성 모달이 푸터 Save 로 닫히려는 설정 창이면 저장 후보(열 때 값·창 편집본·지금 엔진 값의 병합)와 그
+    /// 관계 규칙 판정. 엔진이 없으면 편집본이 후보다.
+    fn settings_save_check(&self) -> Option<crate::settings_ui::plugin_rules::SaveCheck> {
+        let settings_modal = self
+            .view
+            .active_modal_id()
+            .and_then(|id| self.view.views.get(&id))
+            .and_then(|v| v.as_any().downcast_ref::<view::SettingsView>())
+            .filter(|v| v.closing_with_save())?;
+        let current = self
+            .engines()
+            .windowed_and_parked()
+            .next()
+            .map(|engine| &engine.runtime.settings);
+        Some(crate::settings_ui::plugin_rules::check_save(
+            settings_modal.opened_settings(),
+            &settings_modal.settings,
+            current,
+            settings_modal.plugin_settings_pages(),
+        ))
     }
 }
