@@ -33,7 +33,7 @@ impl Label {
     }
 }
 
-const DAG: Label = Label::Key("surface.kind.dag_graph");
+const DAG: Label = Label::Key("surface.kind.workflow_graph");
 
 /// 본체가 터미널 서피스에서 여는 목록. 현재 kind 는 빠진다.
 const KINDS: &[Kind] = &[

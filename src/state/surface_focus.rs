@@ -196,7 +196,7 @@ mod tests {
             bed_focus: true,
             ..KindCapabilities::default()
         };
-        for kind in ["terminal", "empty", "explorer", "dag_graph"] {
+        for kind in ["terminal", "empty", "explorer", "workflow_graph"] {
             assert_eq!(focus_mark(kind, none), FocusMark::Bed, "{kind}");
         }
         assert_eq!(focus_mark("my-viewer", bed), FocusMark::Bed);

@@ -239,7 +239,7 @@ impl MainView {
             Self::toggle_child_graph_popup(state, engine, t);
             return true;
         }
-        if commands.has("toggle_dag_list") {
+        if commands.has("toggle_workflow_list") {
             Self::toggle_dag_list_popup(state, t);
             return true;
         }
@@ -819,7 +819,7 @@ impl MainView {
                 .centered()
                 .focused(),
             )
-            .from_user_shortcut("toggle_dag_list"),
+            .from_user_shortcut("toggle_workflow_list"),
         );
     }
 

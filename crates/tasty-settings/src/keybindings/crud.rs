@@ -40,7 +40,7 @@ impl KeybindingSettings {
             "settings.keybindings.toggle_child_graph_label",
         ),
         (
-            "toggle_dag_list",
+            "toggle_workflow_list",
             "settings.keybindings.toggle_dag_list_label",
         ),
         (
@@ -361,7 +361,7 @@ impl KeybindingSettings {
             "toggle_settings" => self.toggle_settings.as_slice(),
             "toggle_notifications" => self.toggle_notifications.as_slice(),
             "toggle_child_graph" => self.toggle_child_graph.as_slice(),
-            "toggle_dag_list" => self.toggle_dag_list.as_slice(),
+            "toggle_workflow_list" => self.toggle_workflow_list.as_slice(),
             "open_port_scanner" => self.open_port_scanner.as_slice(),
             "open_remote_tool" => self.open_remote_tool.as_slice(),
             "open_preset_window" => self.open_preset_window.as_slice(),
@@ -463,7 +463,7 @@ impl KeybindingSettings {
             "toggle_settings" => &mut self.toggle_settings,
             "toggle_notifications" => &mut self.toggle_notifications,
             "toggle_child_graph" => &mut self.toggle_child_graph,
-            "toggle_dag_list" => &mut self.toggle_dag_list,
+            "toggle_workflow_list" => &mut self.toggle_workflow_list,
             "open_port_scanner" => &mut self.open_port_scanner,
             "open_remote_tool" => &mut self.open_remote_tool,
             "open_preset_window" => &mut self.open_preset_window,

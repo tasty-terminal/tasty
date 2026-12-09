@@ -14,7 +14,7 @@ pub enum NewCommands {
         /// Working directory for the new workspace
         #[arg(long)]
         cwd: Option<String>,
-        /// Surface type: terminal (default), markdown, explorer, html, image, dag_graph
+        /// Surface type: terminal (default), markdown, explorer, html, image, workflow_graph
         #[arg(long, default_value = "terminal")]
         r#type: String,
         /// File path (for markdown/image type)
@@ -38,7 +38,7 @@ pub enum NewCommands {
         /// Target pane ID (required)
         #[arg(long)]
         pane: u32,
-        /// Surface type: terminal (default), markdown, explorer, html, image, dag_graph
+        /// Surface type: terminal (default), markdown, explorer, html, image, workflow_graph
         #[arg(long, default_value = "terminal")]
         r#type: String,
         /// Working directory: where a terminal starts, and the root of an explorer when --path is omitted

@@ -28,7 +28,7 @@ const POPUP_SPECIMENS: &[(&str, &str)] = &[
     ("port_scanner", "components/port_scanner.rs"),
     ("command_palette", "components/command_palette.rs"),
     ("child_graph", "components/dag/child.rs"),
-    ("dag_list", "components/dag/window.rs"),
+    ("workflow_list", "components/dag/window.rs"),
     ("remote_tool", "components/remote.rs"),
     ("remote_attach", "components/remote_attach.rs"),
     ("transfer_progress", "components/transfer.rs"),

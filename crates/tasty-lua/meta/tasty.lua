@@ -190,7 +190,7 @@ function tasty.tree() end
 --- null value (a light userdata), not as nil.
 ---@class TastyTreeSurface
 ---@field id integer
----@field type "Terminal"|"Empty"|"Pending"|"DAG"|"Explorer"|"Remote"|"AttachMesh"|"EguiMesh"|string
+---@field type "Terminal"|"Empty"|"Pending"|"Workflow"|"Explorer"|"Remote"|"AttachMesh"|"EguiMesh"|string
 ---@field busy boolean             -- false for the Pending stand-in
 ---@field kind string|nil          -- every type except Terminal and the {id, type = "Pending"} stand-in for a surface the engine cannot find
 ---@field pty_ready boolean|nil    -- Terminal (true) and restoring Pending (false)
@@ -200,8 +200,8 @@ function tasty.tree() end
 ---@field pending_reason "plugin_not_loaded"|nil -- Pending waiting for its plugin
 ---@field surface_id integer|nil   -- Pending still being restored at startup; same as id
 ---@field restore_error string|lightuserdata|nil -- Pending still being restored at startup; null unless recovery is blocked
----@field direction "lr"|"td"|nil  -- DAG
----@field dag_id string|nil        -- DAG; only when bound to a DAG
----@field workspace_id integer|nil -- DAG; only when bound to a workspace
+---@field direction "lr"|"td"|nil  -- Workflow
+---@field workflow_id string|nil   -- Workflow; only when bound to a workflow
+---@field workspace_id integer|nil -- Workflow; only when bound to a workspace
 ---@field plugin_id string|nil     -- Remote, AttachMesh, EguiMesh
 ---@field display_name string|nil  -- Remote, AttachMesh, EguiMesh

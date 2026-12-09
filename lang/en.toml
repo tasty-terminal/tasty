@@ -1925,7 +1925,7 @@ cancel_button = "Cancel"
 
 # 호스트 종류의 표시명. 플러그인 종류는 플러그인의 surface.kind.* 번역을 사용한다.
 [surface.kind]
-dag_graph = "DAG"
+workflow_graph = "DAG"
 terminal = "Terminal"
 empty = "Empty"
 explorer = "Explorer"
@@ -2806,7 +2806,7 @@ help = "Name for the new workspace"
 help = "Working directory for the new workspace"
 
 [cli.help._root.new.workspace.arg.type]
-help = "Surface type: terminal (default), markdown, explorer, html, image, dag_graph"
+help = "Surface type: terminal (default), markdown, explorer, html, image, workflow_graph"
 
 [cli.help._root.new.workspace.arg.file]
 help = "File path (for markdown/image type)"
@@ -2830,7 +2830,7 @@ about = "Create a new tab in the specified pane"
 help = "Target pane ID (required)"
 
 [cli.help._root.new.tab.arg.type]
-help = "Surface type: terminal (default), markdown, explorer, html, image, dag_graph"
+help = "Surface type: terminal (default), markdown, explorer, html, image, workflow_graph"
 
 [cli.help._root.new.tab.arg.cwd]
 help = "Working directory: where a terminal starts, and the root of an explorer when --path is omitted"
@@ -3072,7 +3072,7 @@ help = "Target pane: numeric pane ID (only for --level pane)"
 help = "Split direction: vertical (default) or horizontal"
 
 [cli.help._root.split.arg.type]
-help = "Surface type: terminal (default), markdown, explorer, html, image, dag_graph, child_graph"
+help = "Surface type: terminal (default), markdown, explorer, html, image, workflow_graph, child_graph"
 
 [cli.help._root.split.arg.meta]
 help = "Metadata JSON to set on the new surface (e.g. '{\"nickname\":\"build\"}')"
@@ -4080,7 +4080,7 @@ about = "Force-open a host popup by id, centered on the focused window"
 help = "Host popup id (e.g. \"tools_menu\", \"port_scanner\", \"command_palette\")"
 
 [cli.help._root.debug.host-popup.open.arg.workspace_scope]
-help = "Open it scoped to the active workspace instead of the window, so the scope visibility gate can be exercised (e.g. \"dag_list\")"
+help = "Open it scoped to the active workspace instead of the window, so the scope visibility gate can be exercised (e.g. \"workflow_list\")"
 
 [cli.help._root.debug.host-popup.open.arg.surface_scope]
 help = "Open it scoped to the focused surface instead of the window, so the surface scrim and the surface boundary inset can be exercised"

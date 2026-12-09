@@ -28,7 +28,7 @@ use crate::adapters::ui::surface::graph_source::GraphSource as _;
 use crate::i18n::{t, t_count, t_count_template, t_fmt, t_fmt2};
 use crate::state::MainViewState;
 
-pub const DAG_LIST_POPUP_ID: &str = "dag_list";
+pub const DAG_LIST_POPUP_ID: &str = "workflow_list";
 
 /// 상태 필터 드롭다운의 위젯 id salt + 자식 오버레이 레지스트리 키. egui popup id 는
 /// 규약을 복제하지 않고 `multi_select_popup_id(ui, salt)` 로 위젯에게 물어본다.
@@ -329,7 +329,7 @@ pub fn draw_dag_list_popup(
             *backbar_action.borrow_mut() = Some(action);
         }
     };
-    let out = DrillDown::new("dag_list")
+    let out = DrillDown::new(DAG_LIST_POPUP_ID)
         .view(view)
         .title(&title)
         .back_label(t("dag_list.back"))

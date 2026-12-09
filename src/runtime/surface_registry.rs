@@ -735,7 +735,13 @@ mod tests {
     fn builtin_registers_host_kinds() {
         let reg = SurfaceKindRegistry::new();
         register_builtin_kinds(&reg);
-        for kind in ["terminal", "empty", "explorer", "dag_graph", "child_graph"] {
+        for kind in [
+            "terminal",
+            "empty",
+            "explorer",
+            "workflow_graph",
+            "child_graph",
+        ] {
             assert!(reg.contains(kind), "missing builtin kind: {kind}");
         }
         assert_eq!(reg.len(), 5);

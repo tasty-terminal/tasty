@@ -165,7 +165,7 @@ pub(crate) fn command_target_gone(
         | "rename_workspace"
         | "rename_workspace_subtitle"
         | "toggle_child_graph"
-        | "toggle_dag_list"
+        | "toggle_workflow_list"
         | "open_file_picker" => {
             target.workspace.is_some() && target.find_workspace(engine).is_none()
         }

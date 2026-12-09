@@ -1191,3 +1191,21 @@ fn common_refresh_rebind_and_unbind_round_trip() {
         Some("settings.keybindings.refresh_label")
     );
 }
+
+/// 이름을 workflow 로 바꾼 뒤 workflow 목록 동작은 `toggle_workflow_list` 하나다.
+/// 옛 이름 `toggle_dag_list` 는 동작 id 로 받지 않고, 설정 파일의 옛 키는 읽지 않는다.
+#[test]
+fn workflow_list_toggle_has_only_the_new_name() {
+    let tasty = KeybindingSettings::preset_tasty();
+    assert_eq!(
+        tasty.get_bindings("toggle_workflow_list"),
+        Some(&["alt+y".to_string()][..])
+    );
+    assert!(tasty.get_bindings("toggle_dag_list").is_none());
+    let parsed: KeybindingSettings =
+        toml::from_str("toggle_dag_list = [\"ctrl+k\"]").expect("unknown keys are ignored");
+    assert_eq!(
+        parsed.toggle_workflow_list,
+        KeybindingSettings::default().toggle_workflow_list
+    );
+}

@@ -1872,7 +1872,7 @@ cancel_button = "キャンセル"
 
 # 호스트 종류의 표시명. 플러그인 종류는 플러그인의 surface.kind.* 번역을 사용한다.
 [surface.kind]
-dag_graph = "DAG"
+workflow_graph = "DAG"
 terminal = "ターミナル"
 empty = "空"
 explorer = "エクスプローラー"
@@ -2732,7 +2732,7 @@ help = "新しいワークスペースの名前"
 help = "新しいワークスペースの作業ディレクトリ"
 
 [cli.help._root.new.workspace.arg.type]
-help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、dag_graph"
+help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、workflow_graph"
 
 [cli.help._root.new.workspace.arg.file]
 help = "ファイルパス（markdown/image 種別のとき）"
@@ -2756,7 +2756,7 @@ about = "指定したペインに新しいタブを作成する"
 help = "対象ペイン ID（必須）"
 
 [cli.help._root.new.tab.arg.type]
-help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、dag_graph"
+help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、workflow_graph"
 
 [cli.help._root.new.tab.arg.cwd]
 help = "作業ディレクトリ: terminal の開始場所、--path がないときは explorer のルート"
@@ -2998,7 +2998,7 @@ help = "対象ペイン: 数値のペイン ID（--level pane のときのみ）
 help = "分割方向: vertical（既定）または horizontal"
 
 [cli.help._root.split.arg.type]
-help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、dag_graph、child_graph"
+help = "サーフェス種別: terminal（既定）、markdown、explorer、html、image、workflow_graph、child_graph"
 
 [cli.help._root.split.arg.meta]
 help = "新しいサーフェスに設定するメタデータ JSON（例: '{\"nickname\":\"build\"}'）"
@@ -3993,7 +3993,7 @@ about = "ID で指定したホストポップアップをフォーカス中の�
 help = "ホストポップアップ ID (例: \"tools_menu\"、\"port_scanner\"、\"command_palette\")"
 
 [cli.help._root.debug.host-popup.open.arg.workspace_scope]
-help = "ウィンドウではなくアクティブワークスペースの範囲で開き、範囲による表示条件を検証（例：\"dag_list\"）"
+help = "ウィンドウではなくアクティブワークスペースの範囲で開き、範囲による表示条件を検証（例：\"workflow_list\"）"
 
 [cli.help._root.debug.host-popup.open.arg.surface_scope]
 help = "フォーカス中のサーフェス内にポップアップを開き、背景を覆う表示とサーフェス境界の余白を検証します。"

@@ -1879,7 +1879,7 @@ cancel_button = "取消"
 
 # 호스트 종류의 표시명. 플러그인 종류는 플러그인의 surface.kind.* 번역을 사용한다.
 [surface.kind]
-dag_graph = "DAG"
+workflow_graph = "DAG"
 terminal = "终端"
 empty = "空"
 explorer = "文件浏览器"
@@ -2758,7 +2758,7 @@ help = "新工作区的名称"
 help = "新工作区的工作目录"
 
 [cli.help._root.new.workspace.arg.type]
-help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、dag_graph"
+help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、workflow_graph"
 
 [cli.help._root.new.workspace.arg.file]
 help = "文件路径（用于 markdown/image 类型）"
@@ -2782,7 +2782,7 @@ about = "在指定窗格中创建新标签页"
 help = "目标窗格 ID（必填）"
 
 [cli.help._root.new.tab.arg.type]
-help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、dag_graph"
+help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、workflow_graph"
 
 [cli.help._root.new.tab.arg.cwd]
 help = "工作目录：终端的启动位置，也是省略 --path 时文件浏览器的根目录"
@@ -3059,7 +3059,7 @@ help = "目标窗格：数字窗格 ID（仅适用于 --level pane）"
 help = "拆分方向：vertical（默认）或 horizontal"
 
 [cli.help._root.split.arg.type]
-help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、dag_graph, child_graph"
+help = "Surface 类型：terminal（默认）、markdown、explorer、html、image、workflow_graph, child_graph"
 
 [cli.help._root.split.arg.meta]
 help = "要在新 Surface 上设置的元数据 JSON（例如 '{\"nickname\":\"build\"}'）"
@@ -4155,7 +4155,7 @@ about = "通过 ID 强制打开宿主弹窗，居中显示于拥有焦点的窗�
 help = "宿主弹窗 ID（例如 \"tools_menu\", \"port_scanner\", \"command_palette\"）"
 
 [cli.help._root.debug.host-popup.open.arg.workspace_scope]
-help = "以活动工作区为范围打开，而非窗口范围，以验证范围可见性条件（例如 \"dag_list\"）"
+help = "以活动工作区为范围打开，而非窗口范围，以验证范围可见性条件（例如 \"workflow_list\"）"
 
 [cli.help._root.debug.host-popup.open.arg.surface_scope]
 help = "以拥有焦点的 Surface 为范围打开，而非窗口范围，以验证 Surface 遮罩和 Surface 边界内边距"

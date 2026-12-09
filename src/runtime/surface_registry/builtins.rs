@@ -38,7 +38,7 @@ pub fn register_builtin_kinds(registry: &SurfaceKindRegistry) {
 pub fn is_host_builtin_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "terminal" | "empty" | "explorer" | "dag_graph" | "child_graph"
+        "terminal" | "empty" | "explorer" | "workflow_graph" | "child_graph"
     )
 }
 
@@ -350,10 +350,10 @@ fn register_empty(registry: &SurfaceKindRegistry) {
 
 fn register_dag_graph(registry: &SurfaceKindRegistry) {
     registry.register(SurfaceKindDef {
-        kind: "dag_graph",
+        kind: "workflow_graph",
         rendering: RegisteredRendering::HostEgui,
         source: KindSource::HostBuiltin,
-        display_name_i18n_key: "surface.kind.dag_graph",
+        display_name_i18n_key: "surface.kind.workflow_graph",
         icon: Some("git_tree".to_string()),
         create: Arc::new(|sid, _cwd, params| {
             Ok(crate::runtime::surface_registry::PreparedKind::local(
@@ -386,7 +386,7 @@ fn register_dag_graph(registry: &SurfaceKindRegistry) {
             let dag = s.as_any().downcast_ref::<DagGraphSurface>()?;
             let mut obj = json!({ "direction": dag.direction.as_str() });
             if let Some(id) = &dag.dag_id {
-                obj["dag_id"] = json!(id);
+                obj["workflow_id"] = json!(id);
             }
             if let Some(ws) = dag.workspace_id {
                 obj["workspace_id"] = json!(ws);
@@ -395,16 +395,16 @@ fn register_dag_graph(registry: &SurfaceKindRegistry) {
         }),
         // 프리셋은 관찰 대상만 받는다. 방향은 화면에서 바꾸는 설정이다.
         preset_fields: vec![PresetFieldSpec {
-            id: "dag_id".to_string(),
+            id: "workflow_id".to_string(),
             label_key: "preset.edit.dag_id".to_string(),
-            target: PresetFieldTarget::Params("dag_id".to_string()),
+            target: PresetFieldTarget::Params("workflow_id".to_string()),
             input: PresetFieldInput::Text,
             required: false,
             placeholder_key: Some("preset.edit.dag_id_hint".to_string()),
             default: None,
             derive_cwd: false,
         }],
-        param_aliases: std::collections::HashMap::from([("dag".to_string(), "dag_id".to_string())]),
+        param_aliases: std::collections::HashMap::new(),
         default_params: std::collections::HashMap::new(),
         consumes_egui_input: true,
         #[cfg(feature = "gui")]
@@ -469,7 +469,7 @@ fn register_child_graph(registry: &SurfaceKindRegistry) {
 }
 
 fn dag_id_param(v: &Value) -> Option<String> {
-    v.get("dag_id")
+    v.get("workflow_id")
         .and_then(|x| x.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -509,6 +509,44 @@ mod tests {
             reg.get("markdown").is_none(),
             "markdown kind must be registered via com.tasty.markdown plugin, not register_builtin_kinds"
         );
+    }
+
+    /// 이름을 workflow 로 바꾼 뒤 kind·파라미터·프리셋 필드는 새 이름만 받는다.
+    /// 옛 kind `dag_graph`, 파라미터 `dag_id`, 별칭 `dag` 는 받지 않는다(1.0 전 저장 형식).
+    #[test]
+    fn workflow_graph_takes_only_the_new_names() {
+        let reg = registry_with_builtins();
+        assert!(reg.get("dag_graph").is_none());
+        let def = reg
+            .get("workflow_graph")
+            .expect("workflow_graph is a host builtin kind");
+        assert!(def.param_aliases.is_empty(), "{:?}", def.param_aliases);
+        let ids: Vec<&str> = def.preset_fields.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["workflow_id"]);
+
+        let s = (def.create)(3, None, &json!({"workflow_id": "c:a", "workspace_id": 2}))
+            .and_then(|prepared| prepared.publish())
+            .unwrap();
+        assert_eq!(s.kind(), "workflow_graph");
+        assert_eq!(s.type_name(), "Workflow");
+        let tree = s.to_tree_json();
+        assert_eq!(tree["workflow_id"], json!("c:a"), "{tree}");
+        assert!(tree.get("dag_id").is_none(), "{tree}");
+        let snap = (def.snapshot)(s.as_ref()).unwrap();
+        assert_eq!(snap["workflow_id"], json!("c:a"), "{snap}");
+        assert!(snap.get("dag_id").is_none(), "{snap}");
+
+        for old in [json!({"dag_id": "c:a"}), json!({"dag": "c:a"})] {
+            let mut params = old.clone();
+            def.normalize_param_aliases(&mut params);
+            let s = (def.create)(4, None, &params)
+                .and_then(|prepared| prepared.publish())
+                .unwrap();
+            assert!(
+                s.to_tree_json().get("workflow_id").is_none(),
+                "{old} must be ignored"
+            );
+        }
     }
 
     #[test]

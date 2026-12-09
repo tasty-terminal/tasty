@@ -379,7 +379,7 @@ pub enum HostPopupDebugCommands {
         #[arg(long)]
         popup_id: String,
         /// Open it scoped to the active workspace instead of the window, so the
-        /// scope visibility gate can be exercised (e.g. "dag_list").
+        /// scope visibility gate can be exercised (e.g. "workflow_list").
         #[arg(long)]
         workspace_scope: bool,
         /// Open it scoped to the focused surface instead of the window, so the

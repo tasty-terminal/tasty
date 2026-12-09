@@ -27,7 +27,7 @@ pub struct KeybindingSettings {
     pub toggle_notifications: Vec<String>,
     /// DAG 목록 popup 토글. 활성 workspace 스코프로 열린다.
     pub toggle_child_graph: Vec<String>,
-    pub toggle_dag_list: Vec<String>,
+    pub toggle_workflow_list: Vec<String>,
     // 도구 메뉴의 다섯 동작은 기본 단축키를 비워 두고 사용자가 지정한다.
     /// 포트 스캐너 popup 열기 (도구 메뉴).
     pub open_port_scanner: Vec<String>,

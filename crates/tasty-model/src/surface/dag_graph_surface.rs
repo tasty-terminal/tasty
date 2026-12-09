@@ -90,10 +90,10 @@ impl Surface for DagGraphSurface {
     crate::impl_surface_any!();
 
     fn kind(&self) -> &'static str {
-        "dag_graph"
+        "workflow_graph"
     }
     fn type_name(&self) -> &'static str {
-        "DAG"
+        "Workflow"
     }
     fn surface_id(&self) -> Option<SurfaceId> {
         Some(self.id)
@@ -120,7 +120,7 @@ impl Surface for DagGraphSurface {
             "direction": self.direction.as_str(),
         });
         if let Some(dag) = &self.dag_id {
-            obj["dag_id"] = serde_json::json!(dag);
+            obj["workflow_id"] = serde_json::json!(dag);
         }
         if let Some(ws) = self.workspace_id {
             obj["workspace_id"] = serde_json::json!(ws);
@@ -151,11 +151,11 @@ mod tests {
     #[test]
     fn display_name_uses_explicit_dag_key_only() {
         let mut s = DagGraphSurface::new(7);
-        assert_eq!(s.display_name(), "DAG");
+        assert_eq!(s.display_name(), "Workflow");
         s.dag_id = Some("d:build-and-deploy".to_string());
         assert_eq!(s.display_name(), "build-and-deploy");
         s.dag_id = Some("c:t-1700000000-000001".to_string());
-        assert_eq!(s.display_name(), "DAG");
+        assert_eq!(s.display_name(), "Workflow");
     }
 
     #[test]
