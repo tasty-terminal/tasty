@@ -149,6 +149,7 @@ impl PluginManager {
             auto_disabled: std::collections::HashSet::new(),
             respawn_streaks: HashMap::new(),
             start_tracker: Default::default(),
+            start_records: Default::default(),
             plugin_binary_mtimes: HashMap::new(),
             plugin_manifest_versions: HashMap::new(),
             auto_reload_enabled: false,
@@ -561,6 +562,7 @@ impl PluginManager {
         ) {
             Ok(p) => {
                 self.start_tracker.spawned(&pkg.manifest.id, generation);
+                self.record_start(pkg);
                 self.on_plugin_spawn_success(pkg, p)
             }
             Err(e) => {

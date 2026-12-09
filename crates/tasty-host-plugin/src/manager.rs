@@ -378,6 +378,8 @@ pub struct PluginManager {
     pub(super) respawn_streaks: HashMap<String, respawn::RespawnStreak>,
     /// 기동 요청별 결과와 마지막 실패, 호스트 알림으로 넘길 실패 보고.
     pub(super) start_tracker: start_status::StartTracker,
+    /// 띄운 기동의 기록. 호스트가 저장값을 그 기동의 선언에 맞출 때 꺼낸다(`manager::start_records`).
+    pub(super) start_records: start_records::StartRecords,
     /// H — auto-reload: plugin id → 마지막 관측한 entry binary mtime.
     pub(super) plugin_binary_mtimes: HashMap<String, SystemTime>,
     /// H — auto-reload: plugin id → 마지막 관측한 manifest version.
@@ -587,6 +589,8 @@ mod respawn;
 pub use respawn::{FileSwap, TakenRetry};
 mod response;
 mod retire;
+mod start_records;
+pub use start_records::PluginStartRecord;
 mod start_status;
 pub use start_status::{FailureKind, FailureReport, PluginFailure, StartState, StartStatus};
 #[cfg(any(test, feature = "test-support"))]
@@ -663,6 +667,10 @@ mod tests_retire;
 
 #[cfg(test)]
 mod tests_connect;
+
+// 프로세스를 띄울 때마다 기동 기록을 한 건 쌓고 지금 프로세스의 기록만 꺼내는가.
+#[cfg(test)]
+mod tests_start_records;
 
 // 호스트 unicast 이벤트가 plugin 송신 큐에 들어갔는지 호출자가 아는가.
 #[cfg(test)]
