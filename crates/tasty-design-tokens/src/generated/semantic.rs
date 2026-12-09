@@ -265,5 +265,5 @@ pub const UI_SCALE_LG: f32 = super::primitive::SCALE_120;
 /// `semantic.ui-scale-md` → `{primitive.scale-100}` = 1
 pub const UI_SCALE_MD: f32 = super::primitive::SCALE_100;
 
-/// `semantic.ui-scale-sm` → `{primitive.scale-80}` = 0.8
-pub const UI_SCALE_SM: f32 = super::primitive::SCALE_80;
+/// `semantic.ui-scale-sm` → `{primitive.scale-85}` = 0.85
+pub const UI_SCALE_SM: f32 = super::primitive::SCALE_85;

@@ -118,6 +118,10 @@ pub const SEMANTIC_DIM_TO_THEME_FIELD: &[(&str, &str)] = &[
     ("component.settings-l1-height", "settings_l1_height"),
     ("component.settings-window-width", "settings_window_width"),
     ("component.settings-window-height", "settings_window_height"),
+    // 사이드바 폭 단계 — 배율 밖(zoom 제외) 필드에서 읽는다.
+    ("component.sidebar-width-narrow", "sidebar_width_narrow"),
+    ("component.sidebar-width-medium", "sidebar_width_medium"),
+    ("component.sidebar-width-wide", "sidebar_width_wide"),
     // 위의 배율 적용 필드가 먼저 선택된다. 아래 필드는 치수 검사에 필요하다.
     ("semantic.control-height-tab", "tab_bar_height"),
     ("semantic.font-size-body", "tab_bar_label_font_size"),

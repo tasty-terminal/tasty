@@ -33,6 +33,8 @@ enum Reason {
     Titlebar,
     /// 고정 크기 설정창의 크롬.
     SettingsWindow,
+    /// 사용자가 고르는 사이드바 폭 단계. 배율은 안쪽 내용에만 적용한다.
+    SidebarWidthStep,
 }
 
 /// 각 사유에 대응하는 필드 설명 표지.
@@ -46,6 +48,7 @@ impl Reason {
             Reason::StatusBar => "상태바 크롬",
             Reason::Titlebar => "CSD 타이틀바 크롬",
             Reason::SettingsWindow => "설정창 크롬",
+            Reason::SidebarWidthStep => "사이드바 폭 단계",
         }
     }
 }
@@ -75,6 +78,9 @@ const EXEMPT: &[(&str, Reason)] = &[
     ("settings_l1_height", Reason::SettingsWindow),
     ("settings_window_width", Reason::SettingsWindow),
     ("settings_window_height", Reason::SettingsWindow),
+    ("sidebar_width_narrow", Reason::SidebarWidthStep),
+    ("sidebar_width_medium", Reason::SidebarWidthStep),
+    ("sidebar_width_wide", Reason::SidebarWidthStep),
 ];
 
 /// 필드 하나의 실측 결과: (이름, `zoomed()` 를 타는가).
@@ -414,6 +420,7 @@ mod tests {
             Reason::StatusBar,
             Reason::Titlebar,
             Reason::SettingsWindow,
+            Reason::SidebarWidthStep,
         ];
         let stray: Vec<&String> = docs
             .iter()

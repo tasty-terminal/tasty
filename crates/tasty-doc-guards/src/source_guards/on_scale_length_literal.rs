@@ -62,14 +62,15 @@ const EGUI_LENGTH_HEADS: &[&str] = &[
 const DECLARATION_SITES: &[(&str, usize, &str)] = &[
     (
         "crates/tasty-design-tokens/src/generated/",
-        85,
+        88,
         "스케일 자신 — 이 파일이 곧 size-* 의 정본이다",
     ),
     // size-13이 스케일에 들어와 글자 크기 기본값 13(font_size_body · font_size_heading · tab_bar_label_font_size)이
     // 잡힌다. 이 파일이 그 이름의 값표다. Windows 캡션 글리프 크기(caption_glyph_size)도 이 값표에 있다.
+    // size-176·size-212·size-256이 스케일에 들어와 사이드바 폭 단계 값(sidebar_width_narrow·medium·wide)이 잡힌다.
     (
         "crates/tasty-type-appearance/src/theme.rs",
-        67,
+        70,
         "Theme 의 값표 — 다른 자리가 참조해야 할 이름(border_width 등)이 여기 산다",
     ),
 ];

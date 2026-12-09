@@ -376,6 +376,24 @@ impl crate::theme::Theme {
         self.attention_needs_input_fg()
     }
 
+    /// `component.band-height` → `{primitive.size-32}` = 32px
+    #[inline]
+    pub fn band_height(&self) -> LogicalPx {
+        LogicalPx((32.0 * self.ui_zoom).round())
+    }
+
+    /// `component.band-pad-x` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn band_pad_x(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.band-separator-inset` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn band_separator_inset(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
     /// `component.banner-body-fg` → `{semantic.text-muted-raised}`
     #[inline]
     pub fn banner_body_fg(&self) -> HexColor {
@@ -614,6 +632,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn bar_reopen_radius(&self) -> LogicalPx {
         self.corner_radius
+    }
+
+    /// `component.bar-widget-divider-inset` → `{primitive.size-32}` = 32px
+    #[inline]
+    pub fn bar_widget_divider_inset(&self) -> LogicalPx {
+        LogicalPx((32.0 * self.ui_zoom).round())
     }
 
     /// `component.boot-error-glyph` → `{semantic.accent-danger}`
@@ -5926,6 +5950,24 @@ impl crate::theme::Theme {
         self.sidebar_section_heading_font_size
     }
 
+    /// `component.sidebar-width-medium` → `{primitive.size-212}` = 212px
+    #[inline]
+    pub fn sidebar_width_medium(&self) -> LogicalPx {
+        self.sidebar_width_medium
+    }
+
+    /// `component.sidebar-width-narrow` → `{primitive.size-176}` = 176px
+    #[inline]
+    pub fn sidebar_width_narrow(&self) -> LogicalPx {
+        self.sidebar_width_narrow
+    }
+
+    /// `component.sidebar-width-wide` → `{primitive.size-256}` = 256px
+    #[inline]
+    pub fn sidebar_width_wide(&self) -> LogicalPx {
+        self.sidebar_width_wide
+    }
+
     /// `component.sidebar-wordmark-font-size` → `{semantic.font-size-brand-wordmark}` = 17px
     #[inline]
     pub fn sidebar_wordmark_font_size(&self) -> LogicalPx {
@@ -6972,6 +7014,24 @@ impl crate::theme::Theme {
     #[inline]
     pub fn toast_stack_offset_bottom_settings(&self) -> LogicalPx {
         LogicalPx((64.0 * self.ui_zoom).round())
+    }
+
+    /// `component.toolbar-dropdown-glyph-size` → `{semantic.icon-size-xs}` = 12px
+    #[inline]
+    pub fn toolbar_dropdown_glyph_size(&self) -> LogicalPx {
+        self.icon_glyph_size_xs
+    }
+
+    /// `component.toolbar-item-gap` → `{primitive.size-2}` = 2px
+    #[inline]
+    pub fn toolbar_item_gap(&self) -> LogicalPx {
+        LogicalPx((2.0 * self.ui_zoom).round())
+    }
+
+    /// `component.toolbar-item-gap-inline` → `{semantic.space-xs}` = 4px
+    #[inline]
+    pub fn toolbar_item_gap_inline(&self) -> LogicalPx {
+        self.spacing_xs
     }
 
     /// `component.tools-menu-max-width` → `{primitive.size-240}` = 240px

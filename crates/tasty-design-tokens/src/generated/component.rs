@@ -125,6 +125,19 @@ pub mod badge {
     pub const SIZE: LogicalPx = crate::generated::primitive::SIZE_16;
 }
 
+pub mod band {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.band-height` → `{primitive.size-32}` = 32px
+    pub const HEIGHT: LogicalPx = crate::generated::primitive::SIZE_32;
+
+    /// `component.band-pad-x` → `{semantic.space-sm}` = 8px
+    pub const PAD_X: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.band-separator-inset` → `{semantic.space-sm}` = 8px
+    pub const SEPARATOR_INSET: LogicalPx = crate::generated::semantic::SPACE_SM;
+}
+
 pub mod banner {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -212,6 +225,9 @@ pub mod bar {
 
     /// `component.bar-reopen-radius` → `{semantic.radius}` = 4px
     pub const REOPEN_RADIUS: LogicalPx = crate::generated::semantic::RADIUS;
+
+    /// `component.bar-widget-divider-inset` → `{primitive.size-32}` = 32px
+    pub const WIDGET_DIVIDER_INSET: LogicalPx = crate::generated::primitive::SIZE_32;
 }
 
 pub mod boot {
@@ -2043,6 +2059,15 @@ pub mod sidebar {
     /// `component.sidebar-section-heading-font-size` → `{semantic.font-size-micro}` = 10px
     pub const SECTION_HEADING_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_MICRO;
 
+    /// `component.sidebar-width-medium` → `{primitive.size-212}` = 212px
+    pub const WIDTH_MEDIUM: LogicalPx = crate::generated::primitive::SIZE_212;
+
+    /// `component.sidebar-width-narrow` → `{primitive.size-176}` = 176px
+    pub const WIDTH_NARROW: LogicalPx = crate::generated::primitive::SIZE_176;
+
+    /// `component.sidebar-width-wide` → `{primitive.size-256}` = 256px
+    pub const WIDTH_WIDE: LogicalPx = crate::generated::primitive::SIZE_256;
+
     /// `component.sidebar-wordmark-font-size` → `{semantic.font-size-brand-wordmark}` = 17px
     pub const WORDMARK_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_BRAND_WORDMARK;
 
@@ -2322,6 +2347,19 @@ pub mod toast {
 
     /// `component.toast-stack-offset-bottom-settings` → `{primitive.size-64}` = 64px
     pub const STACK_OFFSET_BOTTOM_SETTINGS: LogicalPx = crate::generated::primitive::SIZE_64;
+}
+
+pub mod toolbar {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.toolbar-dropdown-glyph-size` → `{semantic.icon-size-xs}` = 12px
+    pub const DROPDOWN_GLYPH_SIZE: LogicalPx = crate::generated::semantic::ICON_SIZE_XS;
+
+    /// `component.toolbar-item-gap` → `{primitive.size-2}` = 2px
+    pub const ITEM_GAP: LogicalPx = crate::generated::primitive::SIZE_2;
+
+    /// `component.toolbar-item-gap-inline` → `{semantic.space-xs}` = 4px
+    pub const ITEM_GAP_INLINE: LogicalPx = crate::generated::semantic::SPACE_XS;
 }
 
 pub mod tools {

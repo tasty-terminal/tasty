@@ -333,6 +333,13 @@ pub struct ThemeSizing {
     pub settings_window_width: LogicalPx,
     /// 앱 제목 줄을 뺀 설정창 inner 높이.
     pub settings_window_height: LogicalPx,
+    // ── 사이드바 폭 단계 (host UI zoom 영향 받지 않음) ──
+    /// 사이드바 폭 narrow 단계.
+    pub sidebar_width_narrow: LogicalPx,
+    /// 사이드바 폭 medium 단계(기본).
+    pub sidebar_width_medium: LogicalPx,
+    /// 사이드바 폭 wide 단계.
+    pub sidebar_width_wide: LogicalPx,
     // ── 가독 폭 (Note / content / 모달 컬럼용) ──
     /// 좁은 가독 폭 (300px).
     pub measure_sm: LogicalPx,
@@ -434,6 +441,9 @@ pub const SIZING: ThemeSizing = ThemeSizing {
     settings_l1_height: LogicalPx(44.0),
     settings_window_width: LogicalPx(1100.0),
     settings_window_height: LogicalPx(700.0),
+    sidebar_width_narrow: LogicalPx(176.0),
+    sidebar_width_medium: LogicalPx(212.0),
+    sidebar_width_wide: LogicalPx(256.0),
     measure_sm: LogicalPx(300.0),
     measure_md: LogicalPx(400.0),
     measure_lg: LogicalPx(460.0),
@@ -979,6 +989,16 @@ pub struct Theme {
     /// 앱 제목 줄을 뺀 설정창 inner 높이.
     /// 설정창 크롬은 창을 만들 때 정하므로 UI zoom 제외.
     pub settings_window_height: LogicalPx,
+    // ── 사이드바 폭 단계 (host UI zoom 영향 받지 않음) ──
+    /// 사이드바 폭 narrow 단계.
+    /// 사이드바 폭 단계는 사용자가 고른 px 그대로라 UI zoom 제외. 안쪽 내용만 배율을 탄다.
+    pub sidebar_width_narrow: LogicalPx,
+    /// 사이드바 폭 medium 단계(기본).
+    /// 사이드바 폭 단계는 사용자가 고른 px 그대로라 UI zoom 제외. 안쪽 내용만 배율을 탄다.
+    pub sidebar_width_medium: LogicalPx,
+    /// 사이드바 폭 wide 단계.
+    /// 사이드바 폭 단계는 사용자가 고른 px 그대로라 UI zoom 제외. 안쪽 내용만 배율을 탄다.
+    pub sidebar_width_wide: LogicalPx,
     // ── 가독 폭 (Note / content / 모달 컬럼용) ──
     pub measure_sm: LogicalPx,
     pub measure_md: LogicalPx,
@@ -1173,6 +1193,10 @@ impl Theme {
             settings_l1_height: SIZING.settings_l1_height,
             settings_window_width: SIZING.settings_window_width,
             settings_window_height: SIZING.settings_window_height,
+            // 사이드바 폭 단계 — 배치가 고른 px 그대로, zoom 미적용.
+            sidebar_width_narrow: SIZING.sidebar_width_narrow,
+            sidebar_width_medium: SIZING.sidebar_width_medium,
+            sidebar_width_wide: SIZING.sidebar_width_wide,
             // 가독 폭 / form-control 폭 / 세부 치수 — host UI content, zoom 적용.
             measure_sm: zoomed(SIZING.measure_sm),
             measure_md: zoomed(SIZING.measure_md),
@@ -2295,6 +2319,9 @@ mod tests {
         assert_eq!(base.settings_l1_height, zoomed.settings_l1_height);
         assert_eq!(base.settings_window_width, zoomed.settings_window_width);
         assert_eq!(base.settings_window_height, zoomed.settings_window_height);
+        assert_eq!(base.sidebar_width_narrow, zoomed.sidebar_width_narrow);
+        assert_eq!(base.sidebar_width_medium, zoomed.sidebar_width_medium);
+        assert_eq!(base.sidebar_width_wide, zoomed.sidebar_width_wide);
     }
 
     #[test]

@@ -441,6 +441,10 @@
       "$type": "dimension",
       "$value": "168px"
     },
+    "size-176": {
+      "$type": "dimension",
+      "$value": "176px"
+    },
     "size-180": {
       "$type": "dimension",
       "$value": "180px"
@@ -452,6 +456,14 @@
     "size-220": {
       "$type": "dimension",
       "$value": "220px"
+    },
+    "size-212": {
+      "$type": "dimension",
+      "$value": "212px"
+    },
+    "size-256": {
+      "$type": "dimension",
+      "$value": "256px"
     },
     "size-288": {
       "$type": "dimension",
@@ -676,6 +688,10 @@
     "scale-80": {
       "$type": "number",
       "$value": "0.8"
+    },
+    "scale-85": {
+      "$type": "number",
+      "$value": "0.85"
     },
     "scale-100": {
       "$type": "number",
@@ -1659,7 +1675,7 @@
     },
     "ui-scale-sm": {
       "$type": "number",
-      "$value": "{primitive.scale-80}"
+      "$value": "{primitive.scale-85}"
     },
     "ui-scale-md": {
       "$type": "number",
@@ -5574,6 +5590,46 @@
     "sidebar-collapsed-workspace-height": {
       "$type": "dimension",
       "$value": "{primitive.size-28}"
+    },
+    "sidebar-width-narrow": {
+      "$type": "dimension",
+      "$value": "{primitive.size-176}"
+    },
+    "sidebar-width-medium": {
+      "$type": "dimension",
+      "$value": "{primitive.size-212}"
+    },
+    "sidebar-width-wide": {
+      "$type": "dimension",
+      "$value": "{primitive.size-256}"
+    },
+    "band-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-32}"
+    },
+    "band-pad-x": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
+    },
+    "band-separator-inset": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
+    },
+    "toolbar-item-gap": {
+      "$type": "dimension",
+      "$value": "{primitive.size-2}"
+    },
+    "toolbar-item-gap-inline": {
+      "$type": "dimension",
+      "$value": "{semantic.space-xs}"
+    },
+    "toolbar-dropdown-glyph-size": {
+      "$type": "dimension",
+      "$value": "{semantic.icon-size-xs}"
+    },
+    "bar-widget-divider-inset": {
+      "$type": "dimension",
+      "$value": "{primitive.size-32}"
     },
     "bar-reopen-length": {
       "$type": "dimension",

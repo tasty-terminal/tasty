@@ -133,6 +133,9 @@ pub(crate) const SCALE_120: f32 = 1.2;
 /// `primitive.scale-80` = 0.8
 pub(crate) const SCALE_80: f32 = 0.8;
 
+/// `primitive.scale-85` = 0.85
+pub(crate) const SCALE_85: f32 = 0.85;
+
 /// `primitive.size-0` = 0
 pub(crate) const SIZE_0: LogicalPx = LogicalPx(0.0);
 
@@ -187,6 +190,9 @@ pub(crate) const SIZE_160: LogicalPx = LogicalPx(160.0);
 /// `primitive.size-168` = 168px
 pub(crate) const SIZE_168: LogicalPx = LogicalPx(168.0);
 
+/// `primitive.size-176` = 176px
+pub(crate) const SIZE_176: LogicalPx = LogicalPx(176.0);
+
 /// `primitive.size-180` = 180px
 pub(crate) const SIZE_180: LogicalPx = LogicalPx(180.0);
 
@@ -202,6 +208,9 @@ pub(crate) const SIZE_20: LogicalPx = LogicalPx(20.0);
 /// `primitive.size-200` = 200px
 pub(crate) const SIZE_200: LogicalPx = LogicalPx(200.0);
 
+/// `primitive.size-212` = 212px
+pub(crate) const SIZE_212: LogicalPx = LogicalPx(212.0);
+
 /// `primitive.size-22` = 22px
 pub(crate) const SIZE_22: LogicalPx = LogicalPx(22.0);
 
@@ -213,6 +222,9 @@ pub(crate) const SIZE_24: LogicalPx = LogicalPx(24.0);
 
 /// `primitive.size-240` = 240px
 pub(crate) const SIZE_240: LogicalPx = LogicalPx(240.0);
+
+/// `primitive.size-256` = 256px
+pub(crate) const SIZE_256: LogicalPx = LogicalPx(256.0);
 
 /// `primitive.size-26` = 26px
 pub(crate) const SIZE_26: LogicalPx = LogicalPx(26.0);
