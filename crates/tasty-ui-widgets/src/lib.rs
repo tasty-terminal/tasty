@@ -109,6 +109,7 @@ mod selectable_text;
 mod sequence_editor;
 mod settings_anomaly;
 mod settings_frame_rate;
+mod settings_relation;
 mod settings_row;
 mod settings_row_stack;
 mod shell_setup;
@@ -402,9 +403,13 @@ pub use sequence_editor::{
     SequenceEditorAction, SequenceEditorError, SequenceEditorView, sequence_editor,
 };
 pub use settings_frame_rate::{FpsField, FrameRateCopy, frame_rate_section};
+pub use settings_relation::{
+    SaveBlockedNotice, elided_line, paint_relation_mark, relation_l2_title_width,
+    relation_mark_width, save_blocked_notice,
+};
 pub use settings_row::{
-    SettingsRow, settings_apply_note, settings_label_cell, settings_label_column,
-    settings_label_gap, settings_row_caption,
+    RowLine, RowLineTone, SettingsRow, settings_apply_note, settings_label_cell,
+    settings_label_column, settings_label_gap, settings_row_caption,
 };
 pub use settings_row_stack::{StackRow, row_should_stack, settings_stack_row};
 pub use shell_setup::{

@@ -108,15 +108,28 @@ pub(crate) fn paint_field_error_line(
     indent: LogicalPx,
     line: FieldErrorLine<'_>,
 ) {
+    let color = theme.accent_danger_raised().to_egui();
+    paint_row_line(ui, theme, indent, line.text, color, line.ink);
+}
+
+/// 왼쪽을 `indent` 만큼 띄우고 caption 크기 `color` 글자로 `measure-md`(남은 폭이 더 좁으면 그 폭)에서
+/// 줄을 바꿔 그린다. `ink` 가 거짓이면 칸만 차지한다.
+pub(crate) fn paint_row_line(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    indent: LogicalPx,
+    text: &str,
+    color: egui::Color32,
+    ink: bool,
+) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(indent.value());
         let width = theme.measure_md.value().min(ui.available_width()).max(1.0);
         let caption = theme.font_size_caption.value();
-        let color = theme.accent_danger_raised().to_egui();
         let galley = ui.fonts(|f| {
             let mut job = egui::text::LayoutJob::single_section(
-                line.text.to_owned(),
+                text.to_owned(),
                 egui::TextFormat {
                     font_id: egui::FontId::proportional(caption),
                     color,
@@ -128,7 +141,7 @@ pub(crate) fn paint_field_error_line(
             f.layout_job(job)
         });
         let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-        if line.ink {
+        if ink {
             ui.painter().galley(rect.min, galley, color);
         }
     });

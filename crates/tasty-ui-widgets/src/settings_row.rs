@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
-use crate::field_error::{FieldErrorLine, paint_field_error_line};
+use crate::field_error::{FieldErrorLine, paint_field_error_line, paint_row_line};
 use crate::help_hint::HelpHint;
 use crate::icon_button::IconPainter;
 use crate::settings_row_stack::{StackRow, row_is_stacked, settings_stack_row};
@@ -23,6 +23,22 @@ enum Below<'a> {
     None,
     Caption(&'a str),
     Warning(&'a str, IconPainter<'a>),
+}
+
+/// 컨트롤 아래 줄의 글자 색.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowLineTone {
+    /// 행이 가진 문제를 말하는 줄. `accent-danger-raised`.
+    Danger,
+    /// 그 문제에 덧붙이는 설명. `text-secondary`.
+    Secondary,
+}
+
+/// 컨트롤 아래 한 줄.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowLine<'a> {
+    pub text: &'a str,
+    pub tone: RowLineTone,
 }
 
 /// 설정 한 행. 라벨 열 폭을 재는 데도 같은 값을 쓴다.
@@ -106,6 +122,45 @@ impl<'a> SettingsRow<'a> {
                     label_col + theme.settings_label_gap()
                 };
                 paint_field_error_line(ui, theme, indent, line);
+            }
+        })
+        .response
+    }
+
+    /// 행을 그리고 `lines` 를 차례로 컨트롤 열에서 시작해 그 아래에 둔다. 컨트롤 → 줄, 줄 → 줄 간격은
+    /// `settings-row-caption-gap` 이다. 행이 쌓였으면 줄도 행 시작에서 시작한다. 줄이 없으면 [`Self::show`]
+    /// 와 같은 행이다.
+    pub fn show_with_lines(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        label_col: LogicalPx,
+        lines: &[RowLine<'_>],
+        control: impl FnOnce(&mut egui::Ui),
+    ) -> egui::Response {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = theme.settings_row_caption_gap().value();
+            let id = ui.id().with(("settings_row", self.label));
+            let row = StackRow {
+                id,
+                label_col,
+                row_h: theme.settings_row_min_height(),
+                label: self.label,
+                hint: self.hint,
+                align_top: false,
+            };
+            settings_stack_row(ui, theme, row, control);
+            let indent = if row_is_stacked(ui, id) {
+                LogicalPx(0.0)
+            } else {
+                label_col + theme.settings_label_gap()
+            };
+            for line in lines {
+                let color = match line.tone {
+                    RowLineTone::Danger => theme.accent_danger_raised(),
+                    RowLineTone::Secondary => theme.text_secondary(),
+                };
+                paint_row_line(ui, theme, indent, line.text, color.to_egui(), true);
             }
         })
         .response
