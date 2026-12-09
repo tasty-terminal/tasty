@@ -38,13 +38,13 @@ impl From<GraphChromeAction> for ChromeAction {
 /// 캔버스 버튼 툴팁과 LOD 칩 문구.
 pub fn graph_chrome_labels() -> GraphChromeLabels<'static> {
     GraphChromeLabels {
-        zoom_in: t("dag.zoom.in"),
-        zoom_out: t("dag.zoom.out"),
-        fit: t("dag.zoom.fit"),
-        direction: t("dag.zoom.direction"),
+        zoom_in: t("workflow.zoom.in"),
+        zoom_out: t("workflow.zoom.out"),
+        fit: t("workflow.zoom.fit"),
+        direction: t("workflow.zoom.direction"),
         direction_fixed: false,
-        lod_compact: t("dag.lod.compact"),
-        lod_block: t("dag.lod.block"),
+        lod_compact: t("workflow.lod.compact"),
+        lod_block: t("workflow.lod.block"),
     }
 }
 
@@ -156,7 +156,7 @@ fn identity_group(
             egui::RichText::new(format!(
                 "{}{}",
                 t_fmt2(
-                    "dag.header.progress",
+                    "workflow.header.progress",
                     &graph.done.to_string(),
                     &graph.total().to_string(),
                 ),
@@ -177,7 +177,7 @@ fn refresh_button(ui: &mut egui::Ui, theme: &Theme) -> bool {
         .show(ui, theme, &|ui, rect, c| {
             icons::REFRESH.image(rect.height(), c).paint_at(ui, rect)
         })
-        .on_hover_text(t("dag.header.refresh"))
+        .on_hover_text(t("workflow.header.refresh"))
         .clicked()
 }
 
@@ -187,7 +187,7 @@ fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Opt
         .current
         .as_ref()
         .map(|g| g.name.clone())
-        .unwrap_or_else(|| t("dag.header.no_dag").to_string());
+        .unwrap_or_else(|| t("workflow.header.no_workflow").to_string());
 
     if data.workflows.len() <= 1 {
         ui.label(
@@ -207,7 +207,7 @@ fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Opt
                 for entry in &data.workflows {
                     let selected = data.current.as_ref().is_some_and(|g| g.id == entry.id);
                     let label = t_count(
-                        "dag.header.entry",
+                        "workflow.header.entry",
                         entry.task_count as u64,
                         &[&entry.name, &entry.task_count.to_string()],
                     );
@@ -230,7 +230,7 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.dag_runner_crashed_border(),
             theme.dag_runner_crashed_fg(),
             theme.status_dot_danger(),
-            t_fmt("dag.runner.crashed", &runner.ready.to_string()),
+            t_fmt("workflow.runner.crashed", &runner.ready.to_string()),
         )
     } else if stalled {
         (
@@ -238,7 +238,7 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.dag_runner_stalled_border(),
             theme.dag_runner_stalled_fg(),
             theme.status_dot_warning(),
-            t_fmt("dag.runner.stalled", &runner.ready.to_string()),
+            t_fmt("workflow.runner.stalled", &runner.ready.to_string()),
         )
     } else if runner.running {
         (
@@ -247,7 +247,7 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.dag_runner_fg(),
             theme.status_dot_success(),
             t_fmt2(
-                "dag.runner.running",
+                "workflow.runner.running",
                 &runner.running_count.to_string(),
                 &runner.ready.to_string(),
             ),
@@ -258,7 +258,7 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.dag_runner_border(),
             theme.dag_runner_idle_fg(),
             theme.status_dot_idle(),
-            t("dag.runner.idle").to_string(),
+            t("workflow.runner.idle").to_string(),
         )
     };
 
@@ -325,8 +325,8 @@ const HEADER_RIGHT_READING_ORDER: [HeaderRightItem; 3] = [
 
 /// 툴팁과 화면이 공유하는 재개 안내 순서와 고정폭 글꼴 여부.
 const RESUME_HINT_PARTS: [(&str, bool); 2] = [
-    ("dag.runner.resume_hint_lead", false),
-    ("dag.runner.resume_hint_command", true),
+    ("workflow.runner.resume_hint_lead", false),
+    ("workflow.runner.resume_hint_command", true),
 ];
 
 /// 오른쪽부터 배치할 때 쓰는 역순.
@@ -398,7 +398,7 @@ pub fn draw_cycle_banner(ui: &mut egui::Ui, theme: &Theme, cycle: &[String]) {
                 hspace(ui, theme.spacing_sm);
                 ui.label(
                     egui::RichText::new(t_count(
-                        "dag.cycle.lead",
+                        "workflow.cycle.lead",
                         cycle.len() as u64,
                         &[&cycle.len().to_string()],
                     ))
@@ -443,14 +443,14 @@ pub fn draw_empty(
     let (icon, title, hint) = if data.target_missing {
         (
             icons::SEARCH,
-            t_fmt("dag.empty.missing", workflow_id.unwrap_or("")),
-            t("dag.empty.missing_hint").to_string(),
+            t_fmt("workflow.empty.missing", workflow_id.unwrap_or("")),
+            t("workflow.empty.missing_hint").to_string(),
         )
     } else {
         (
             icons::GIT_TREE,
-            t("dag.empty.none").to_string(),
-            t_fmt("dag.empty.none_hint", &data.workspace_id.to_string()),
+            t("workflow.empty.none").to_string(),
+            t_fmt("workflow.empty.none_hint", &data.workspace_id.to_string()),
         )
     };
     egui::Frame::NONE.fill(canvas_bg).show(ui, |ui| {
@@ -494,8 +494,8 @@ mod tests {
         assert_eq!(
             painted,
             [
-                "dag.runner.resume_hint_command",
-                "dag.runner.resume_hint_lead",
+                "workflow.runner.resume_hint_command",
+                "workflow.runner.resume_hint_lead",
             ],
             "명령을 먼저 추가해야 오른쪽부터 그린 결과가 안내문·명령 순서가 된다"
         );
@@ -545,6 +545,6 @@ mod tests {
             .filter(|(_, mono)| *mono)
             .map(|(key, _)| *key)
             .collect();
-        assert_eq!(mono, ["dag.runner.resume_hint_command"]);
+        assert_eq!(mono, ["workflow.runner.resume_hint_command"]);
     }
 }

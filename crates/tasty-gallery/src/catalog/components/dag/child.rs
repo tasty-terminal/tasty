@@ -67,7 +67,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     ui,
                     theme,
                     &n.name,
-                    tasty_i18n::t("dag.detail.close"),
+                    tasty_i18n::t("workflow.detail.close"),
                 );
                 tasty_ui_widgets::drawer_body(ui, theme, |ui| {
                     tasty_ui_widgets::drawer_row(

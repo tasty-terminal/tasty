@@ -195,7 +195,7 @@ static TOPICS: [Topic; 11] = [
         InDepth,
         &[
             step!("define_tasks", Summary, Read, None),
-            step!("inspect_dag", Tools, Read, None)
+            step!("inspect_workflow", Tools, Read, None)
         ]
     ),
     guide!(

@@ -80,6 +80,38 @@ fn a_view_save_goes_through_the_writer_and_another_view_loads_it() {
     assert!(second.save_error);
 }
 
+/// 단계 id를 `inspect_dag`에서 `inspect_workflow`로 바꾸기 전에 저장한 재개 위치를 읽으면 같은 단계에서 이어 본다.
+#[test]
+fn a_resume_step_saved_under_the_old_inspect_id_resumes_at_the_workflow_step() {
+    let (dir, _parts, queue) = writer();
+    let (topic, pipeline) = tasty_tutorial::all_topics()
+        .iter()
+        .enumerate()
+        .find(|(_, topic)| topic.id == "pipeline")
+        .expect("pipeline topic");
+    let step = pipeline
+        .steps
+        .iter()
+        .position(|step| step.id == "inspect_workflow")
+        .expect("inspect_workflow step");
+    assert_ne!(step, 0, "the renamed step is not the first step");
+    let conn = rusqlite::Connection::open(dir.path().join("state.db")).unwrap();
+    conn.execute(
+        "INSERT INTO tutorial_progress(topic_id, revision, resume_step, row_version) VALUES(?1, ?2, 'inspect_dag', 3)",
+        rusqlite::params![pipeline.id, pipeline.revision],
+    )
+    .unwrap();
+
+    let mut runtime = TutorialRuntime::default();
+    let mut history = History::default();
+    history.client = TutorialProgress::client_on(Some(queue), Arc::new(AtomicBool::new(false)));
+    history.load_progress(&mut runtime);
+    poll_until_settled(&mut history, &mut runtime);
+    assert!(runtime.progress[topic].started);
+    assert_eq!(runtime.progress[topic].row_version, 3);
+    assert_eq!(runtime.progress[topic].resume, step);
+}
+
 /// state.db가 없으면 최근 파일 핸들은 서로 공유되지 않는 새 캐시다(현재 계약).
 #[test]
 fn without_a_state_database_each_recent_handle_starts_empty() {

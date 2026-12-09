@@ -9,7 +9,7 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 본체 CLI의 러너 시작 명령.
 fn resume_cmd() -> &'static str {
-    crate::i18n::t("dag.runner.resume_hint_command")
+    crate::i18n::t("workflow.runner.resume_hint_command")
 }
 
 /// 헤더 한 줄에 들어가는 힌트 문구 — 알약 옆에 이어 붙인다.
@@ -35,14 +35,14 @@ fn tone_of(r: &Runner) -> Tone {
 
 fn text_of(r: &Runner) -> String {
     match tone_of(r) {
-        Tone::Crashed => crate::i18n::t_fmt("dag.runner.crashed", &r.ready.to_string()),
-        Tone::Stalled => crate::i18n::t_fmt("dag.runner.stalled", &r.ready.to_string()),
+        Tone::Crashed => crate::i18n::t_fmt("workflow.runner.crashed", &r.ready.to_string()),
+        Tone::Stalled => crate::i18n::t_fmt("workflow.runner.stalled", &r.ready.to_string()),
         Tone::Normal if r.running => crate::i18n::t_fmt2(
-            "dag.runner.running",
+            "workflow.runner.running",
             &r.active.to_string(),
             &r.ready.to_string(),
         ),
-        Tone::Normal => crate::i18n::t("dag.runner.idle").to_owned(),
+        Tone::Normal => crate::i18n::t("workflow.runner.idle").to_owned(),
     }
 }
 

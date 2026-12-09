@@ -82,28 +82,28 @@ pub fn paint_empty(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, case: Emp
     let (icon, title, hint) = match case {
         Empty::Surface => (
             icons::GIT_TREE,
-            crate::i18n::t("dag.empty.none").to_owned(),
-            crate::i18n::t_fmt("dag.empty.none_hint", "3"),
+            crate::i18n::t("workflow.empty.none").to_owned(),
+            crate::i18n::t_fmt("workflow.empty.none_hint", "3"),
         ),
         Empty::Missing(id) => (
             icons::SEARCH,
-            crate::i18n::t_fmt("dag.empty.missing", id),
-            crate::i18n::t("dag.empty.missing_hint").to_owned(),
+            crate::i18n::t_fmt("workflow.empty.missing", id),
+            crate::i18n::t("workflow.empty.missing_hint").to_owned(),
         ),
         Empty::Popup => (
             icons::GIT_TREE,
-            crate::i18n::t("dag_list.empty_none").to_owned(),
-            crate::i18n::t("dag_list.empty_none_hint").to_owned(),
+            crate::i18n::t("workflow_list.empty_none").to_owned(),
+            crate::i18n::t("workflow_list.empty_none_hint").to_owned(),
         ),
         Empty::Search(q) => (
             icons::SEARCH,
-            crate::i18n::t_fmt("dag.popup.no_match", q),
-            crate::i18n::t("dag.popup.no_match_hint").to_owned(),
+            crate::i18n::t_fmt("workflow.popup.no_match", q),
+            crate::i18n::t("workflow.popup.no_match_hint").to_owned(),
         ),
         Empty::Filtered => (
             icons::FUNNEL,
-            crate::i18n::t("dag.popup.no_match_filtered").to_owned(),
-            crate::i18n::t("dag.popup.no_match_hint").to_owned(),
+            crate::i18n::t("workflow.popup.no_match_filtered").to_owned(),
+            crate::i18n::t("workflow.popup.no_match_hint").to_owned(),
         ),
     };
     let view = tasty_ui_widgets::WorkflowEmptyView {

@@ -1498,7 +1498,7 @@ fn refold_uses_the_instance_bound_to_the_escape() {
     let texts = frame(&ctx, &mut state, &read, events);
     state.press_snapshot = None;
     assert!(
-        painted(&texts, t("dag_list.status_any")),
+        painted(&texts, t("workflow_list.status_any")),
         "Esc 몫에 A 를 그린다"
     );
     while !input.is_empty() {

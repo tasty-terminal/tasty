@@ -163,7 +163,7 @@ impl ChildView {
                 let mut back = false;
                 let mut action = None;
                 ui.horizontal(|ui| {
-                    back = ui.button(t("dag_list.back")).clicked();
+                    back = ui.button(t("workflow_list.back")).clicked();
                     if let Some(data) = &view.source.data {
                         action = workflow_graph::chrome::draw_detail_backbar_actions(
                             ui,
@@ -202,7 +202,10 @@ impl ChildView {
                     return None;
                 }
                 self.poll_workflows(engine, &catalog.workspace_ids);
-                ui.heading(t_fmt("child_graph.dag_list_title", &creator.to_string()));
+                ui.heading(t_fmt(
+                    "child_graph.workflow_list_title",
+                    &creator.to_string(),
+                ));
                 for row in self
                     .workflow_rows
                     .iter()
@@ -316,7 +319,8 @@ impl ChildView {
             selected.as_deref(),
             |ui, key| {
                 let card = &plot.nodes[plot.index_of(key)?];
-                if tasty_ui_widgets::drawer_heading(ui, &th, &card.name, t("dag.detail.close")) {
+                if tasty_ui_widgets::drawer_heading(ui, &th, &card.name, t("workflow.detail.close"))
+                {
                     return Some(None);
                 }
                 tasty_ui_widgets::drawer_body(ui, &th, |ui| {
@@ -371,9 +375,9 @@ impl ChildView {
                         .filter(|row| row.created_by_surfaces.contains(&sid))
                         .count();
                     let label = if count > 1 {
-                        t_fmt("child_graph.drawer.view_dags", &count.to_string())
+                        t_fmt("child_graph.drawer.view_workflows", &count.to_string())
                     } else {
-                        t("child_graph.drawer.view_dag").into()
+                        t("child_graph.drawer.view_workflow").into()
                     };
                     (count > 0 && ui.button(label).clicked()).then_some(Some(sid))
                 })

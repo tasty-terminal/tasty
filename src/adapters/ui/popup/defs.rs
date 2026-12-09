@@ -482,7 +482,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                     // sizer가 배율을 적용한 토큰으로 크기를 계산한다.
                     ..host_decl(popup_size(egui::vec2(560.0, 460.0)))
                 },
-                title_key: "dag_list.title",
+                title_key: "workflow_list.title",
                 fullscreen_stage: None,
                 title_fn: None,
                 sizer: Some(super::workflow_list::workflow_list_sizer),

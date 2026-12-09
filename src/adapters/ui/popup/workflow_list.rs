@@ -332,7 +332,7 @@ pub fn draw_workflow_list_popup(
     let out = DrillDown::new(WORKFLOW_LIST_POPUP_ID)
         .view(view)
         .title(&title)
-        .back_label(t("dag_list.back"))
+        .back_label(t("workflow_list.back"))
         .show(
             ui,
             theme,
@@ -407,7 +407,7 @@ fn draw_list(
                     .icon(&|ui, rect, color| {
                         icons::SEARCH.image(rect.height(), color).paint_at(ui, rect);
                     })
-                    .placeholder(t("dag_list.search_placeholder"))
+                    .placeholder(t("workflow_list.search_placeholder"))
                     .width(search_w)
                     .show(ui, theme, &mut workflow.query);
                 hspace(ui, theme.spacing_sm);
@@ -417,10 +417,10 @@ fn draw_list(
                     .map(|s| s.label())
                     .collect();
                 let summary = MultiSelectLabels {
-                    none: t("dag_list.status_any"),
-                    some: t("dag_list.status_some"),
-                    some_one: t_count_template("dag_list.status_some", 1),
-                    all: t("dag_list.status_all"),
+                    none: t("workflow_list.status_any"),
+                    some: t("workflow_list.status_some"),
+                    some_one: t_count_template("workflow_list.status_some", 1),
+                    all: t("workflow_list.status_all"),
                 };
                 multi_select(
                     ui,
@@ -449,7 +449,7 @@ fn draw_list(
                 ui,
                 theme,
                 &mut workflow.this_workspace_only,
-                t("dag_list.this_workspace_only"),
+                t("workflow_list.this_workspace_only"),
                 true,
                 tasty_ui_widgets::Ground::Panel,
             );
@@ -483,7 +483,7 @@ fn draw_list(
                     .map(|&i| {
                         let r = &workflow.rows[i];
                         let meta = t_fmt2(
-                            "dag_list.row_meta",
+                            "workflow_list.row_meta",
                             &r.workspace_name,
                             &format_clock(r.updated_at),
                         );
@@ -536,7 +536,7 @@ fn draw_list(
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(t_count(
-                            "dag_list.count",
+                            "workflow_list.count",
                             total as u64,
                             &[&visible.len().to_string(), &total.to_string()],
                         ))
@@ -545,7 +545,7 @@ fn draw_list(
                         .color(theme.text_muted().to_egui()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close = Button::new(t("dag_list.close"))
+                        close = Button::new(t("workflow_list.close"))
                             .variant(ButtonVariant::Secondary)
                             .show(ui, theme)
                             .clicked();
@@ -585,7 +585,7 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 egui::RichText::new(format!(
                     "! {}",
                     t_count(
-                        "dag_list.awaiting",
+                        "workflow_list.awaiting",
                         row.awaiting as u64,
                         &[&row.awaiting.to_string()]
                     )
@@ -596,7 +596,13 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
             );
         }
         if row.derived {
-            tag(ui, theme, t("dag_list.derived"), TagVariant::Default, false);
+            tag(
+                ui,
+                theme,
+                t("workflow_list.derived"),
+                TagVariant::Default,
+                false,
+            );
         }
     });
 }
@@ -619,21 +625,21 @@ fn empty_copy(total: usize, query: &str) -> (icons::Icon, String, String) {
     if total == 0 {
         (
             icons::GIT_TREE,
-            t("dag_list.empty_none").to_owned(),
-            t("dag_list.empty_none_hint").to_owned(),
+            t("workflow_list.empty_none").to_owned(),
+            t("workflow_list.empty_none_hint").to_owned(),
         )
     } else if needle.is_empty() {
         // 검색어가 없으니 원인은 상태 필터나 범위다. 글리프도 검색이 아니라 필터다.
         (
             icons::FUNNEL,
-            t("dag.popup.no_match_filtered").to_owned(),
-            t("dag.popup.no_match_hint").to_owned(),
+            t("workflow.popup.no_match_filtered").to_owned(),
+            t("workflow.popup.no_match_hint").to_owned(),
         )
     } else {
         (
             icons::SEARCH,
-            t_fmt("dag.popup.no_match", needle),
-            t("dag.popup.no_match_hint").to_owned(),
+            t_fmt("workflow.popup.no_match", needle),
+            t("workflow.popup.no_match_hint").to_owned(),
         )
     }
 }
@@ -678,17 +684,17 @@ mod tests {
     #[test]
     fn empty_copy_picks_none_then_filter_then_query_echo() {
         let (_, title, hint) = empty_copy(0, "deploy");
-        assert_eq!(title, t("dag_list.empty_none"));
-        assert_eq!(hint, t("dag_list.empty_none_hint"));
+        assert_eq!(title, t("workflow_list.empty_none"));
+        assert_eq!(hint, t("workflow_list.empty_none_hint"));
 
         let (icon, title, hint) = empty_copy(3, "   ");
         assert_eq!(icon.svg, icons::FUNNEL.svg);
-        assert_eq!(title, t("dag.popup.no_match_filtered"));
-        assert_eq!(hint, t("dag.popup.no_match_hint"));
+        assert_eq!(title, t("workflow.popup.no_match_filtered"));
+        assert_eq!(hint, t("workflow.popup.no_match_hint"));
 
         let (_, title, hint) = empty_copy(3, " deploy ");
-        assert_eq!(title, t_fmt("dag.popup.no_match", "deploy"));
-        assert_eq!(hint, t("dag.popup.no_match_hint"));
+        assert_eq!(title, t_fmt("workflow.popup.no_match", "deploy"));
+        assert_eq!(hint, t("workflow.popup.no_match_hint"));
     }
 
     fn row(id: &str, updated_at: u64, workspace_id: u32) -> WorkflowRow {

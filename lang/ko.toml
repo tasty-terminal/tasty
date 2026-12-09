@@ -565,7 +565,7 @@ split_surface_vertical_label = "서피스 수직 분할:"
 split_surface_horizontal_label = "서피스 수평 분할:"
 toggle_settings_label = "설정 열기/닫기:"
 toggle_notifications_label = "알림 열기/닫기:"
-toggle_dag_list_label = "DAG 목록 열기/닫기:"
+toggle_workflow_list_label = "워크플로 목록 열기/닫기:"
 open_port_scanner_label = "포트 스캐너 열기:"
 open_remote_tool_label = "원격 도구 열기:"
 open_preset_window_label = "프리셋 윈도우 열기:"
@@ -1814,8 +1814,8 @@ done = "완료"
 saved = "자동 저장"
 
 [preset.edit]
-dag_id = "DAG ID"
-dag_id_hint = "비워 두면 워크스페이스에서 진행 중인 DAG를 표시합니다."
+workflow_id = "워크플로 ID"
+workflow_id_hint = "비워 두면 워크스페이스에서 진행 중인 워크플로를 표시합니다."
 kind = "종류"
 cwd = "작업 디렉터리"
 startup = "시작 명령어"
@@ -1872,7 +1872,7 @@ cancel_button = "취소"
 
 # 호스트 종류의 표시명. 플러그인 종류는 플러그인의 surface.kind.* 번역을 사용한다.
 [surface.kind]
-workflow_graph = "DAG"
+workflow_graph = "워크플로"
 terminal = "터미널"
 empty = "빈 화면"
 explorer = "탐색기"
@@ -2144,7 +2144,7 @@ report_usage = """
 - append 상한(설정에서 바꾸지 않았으면 1 KiB)을 넘는 항목은 잘리고 omit_by_limit이 붙습니다. 회차 블록이 가득 차면 이후 기록은 omitted_appends로 세기만 합니다. 어느 경우든 명령은 성공하고 아무것도 출력하지 않으므로, 표준 출력이 작업 결과인 명령 안에서 써도 결과를 건드리지 않습니다.
 - 회차가 실행 중일 때만 받습니다. 회차가 끝나면 주소가 닫혀 명령이 실패합니다.
 - run 작업은 이 명령 대신 ::tasty-report::로 시작하는 표준 오류 줄을 출력해도 됩니다.
-- report 조회: tasty agent workflow-report <DAG ID> [--task <작업 ID> [--attempt <번호>]]"""
+- report 조회: tasty agent workflow-report <워크플로 ID> [--task <작업 ID> [--attempt <번호>]]"""
 
 [cli.telemetry]
 tags_not_object = "오류: --tags는 올바른 JSON 객체여야 합니다: {}"
@@ -2420,7 +2420,7 @@ topic_handler_desc = "파일 형식에 맞는 열기 동작을 정합니다."
 topic_capture_title = "Tasty 자체 캡처 기능 이용"
 topic_capture_desc = "화면 영역을 골라 캡처하고 붙여넣습니다."
 topic_pipeline_title = "파이프라인 이용하기"
-topic_pipeline_desc = "작업을 연결하고 DAG에서 결과를 확인합니다."
+topic_pipeline_desc = "작업을 연결하고 워크플로에서 결과를 확인합니다."
 topic_remote_title = "원격 장비의 환경을 내 로컬 환경처럼 이용하기"
 topic_remote_desc = "접속 프로필의 설정 순서와 원격 표지를 살펴봅니다."
 topic_extensions_title = "플러그인을 이용한 커스터마이징"
@@ -2458,8 +2458,8 @@ step_paste_capture_title = "작업에 붙여넣기"
 step_paste_capture_body = "캡처 결과 알림을 확인하고 이미지 붙여넣기를 지원하는 앱에 붙여넣으세요. 경로만 복사됐다는 알림이면 해당 경로에서 파일을 여세요."
 step_define_tasks_title = "작업 연결하기"
 step_define_tasks_body = "파이프라인의 각 단계를 task로 정합니다. 예를 들어 ‘검사’가 ‘빌드’에 의존하도록 depends_on을 지정하고, 앞 단계의 출력이 필요하면 bindings로 입력에 연결합니다."
-step_inspect_dag_title = "진행 확인하기"
-step_inspect_dag_body = "tasty agent task-graph-submit으로 v2 그래프를 제출하고 task-run으로 러너를 시작합니다. 도구 → 작업 DAG에서 작업을 선택해 상태와 결과를 읽으세요."
+step_inspect_workflow_title = "진행 확인하기"
+step_inspect_workflow_body = "tasty agent task-graph-submit으로 v2 그래프를 제출하고 task-run으로 러너를 시작합니다. 도구 → 워크플로에서 작업을 선택해 상태와 결과를 읽으세요."
 step_ssh_profile_title = "SSH 접속 프로필"
 step_ssh_profile_body = "설정 순서를 살펴봅니다. 도구 → 원격 접속의 프로필 탭에서 원격 장비의 호스트, 사용자, SSH 포트를 등록합니다. 실제 연결 없이 다음으로 진행할 수 있어요."
 step_attach_profile_title = "Attach 프로필"
@@ -2475,17 +2475,17 @@ step_register_script_body = "설정의 스크립트에서 Lua 파일을 선택�
 step_bind_script_title = "반복 작업 연결"
 step_bind_script_body = "스크립트에 단축키를 지정해 작업 중 호출하세요. 이벤트마다 실행할 작업은 훅에서 해당 이벤트에 연결합니다."
 
-[dag.header]
+[workflow.header]
 refresh = "지금 새로고침"
 progress = "{} / {} 완료"
-no_dag = "DAG 없음"
+no_workflow = "워크플로 없음"
 entry = "{} (작업 {}개)"
 
-[dag.count]
+[workflow.count]
 skipped = "{}개 건너뜀"
 not_selected = "(선택 안 됨 {}개)"
 
-[dag.runner]
+[workflow.runner]
 running = "러너 · {} 개 실행 · 대기 {} 개"
 idle = "러너 정지 · 할 일 없음"
 stalled = "러너 정지 · 대기 {} 개"
@@ -2494,32 +2494,32 @@ resume_hint_lead = "재개:"
 # 사용자가 셸에 붙여 넣는 명령이므로 번역하지 않는다.
 resume_hint_command = "tasty agent task-run --workspace <N> --action start"
 
-[dag.zoom]
+[workflow.zoom]
 in = "확대"
 out = "축소"
 fit = "전체 맞춤"
 direction = "방향 전환"
 
-[dag.lod]
+[workflow.lod]
 compact = "이름만 표시 — 확대하면 상태가 보입니다"
 block = "상태 블록 표시 — 확대하면 이름이 보입니다"
 
-[dag.cycle]
+[workflow.cycle]
 lead = "순환 의존성 발견 — 러너가 작업 {}개를 진행하지 못합니다:"
 
-[dag.empty]
+[workflow.empty]
 none = "이 워크스페이스에 작업이 없습니다"
 none_hint = "생성: `tasty agent task-create --workspace {} ...`"
-missing = "DAG 를 찾을 수 없습니다: {}"
-missing_hint = "삭제되었을 수 있습니다. 헤더에서 다른 DAG 를 선택하세요."
+missing = "워크플로를 찾을 수 없습니다: {}"
+missing_hint = "삭제되었을 수 있습니다. 헤더에서 다른 워크플로를 선택하세요."
 
-[dag.popup]
-# DAG 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
-no_match = "“{}” 검색어와 일치하는 DAG 없음"
+[workflow.popup]
+# workflow 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
+no_match = "“{}” 검색어와 일치하는 워크플로 없음"
 no_match_hint = "필터를 지우거나 범위를 모든 워크스페이스로 넓히세요."
-no_match_filtered = "현재 필터와 일치하는 DAG 없음"
+no_match_filtered = "현재 필터와 일치하는 워크플로 없음"
 
-[dag.status]
+[workflow.status]
 waiting = "대기"
 ready = "준비"
 running = "실행"
@@ -2531,28 +2531,28 @@ not_selected = "선택 안 됨"
 unknown = "알 수 없음"
 partially_failed = "일부 실패"
 
-[dag.rel]
+[workflow.rel]
 depends_on = "의존"
 fallback = "폴백"
 reduce = "결과를 합칠 입력"
 binding = "입력 연결"
 transition = "전이"
 
-[dag.kind]
+[workflow.kind]
 run = "실행"
 custom = "커스텀"
 reduce = "리듀스"
 wait_barrier = "배리어 대기"
 agent = "에이전트"
 
-[dag.phase]
+[workflow.phase]
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
 awaiting_input = "입력 대기"
 postprocessing = "후처리"
 retry_wait = "재시도 대기"
 run = " · {}회차"
 
-[dag.tooltip]
+[workflow.tooltip]
 # 노드 호버 첫 줄의 상태 라벨. 카드는 라틴 문자를 대문자로 쓰지만 툴팁은 시안 nodeTitle 처럼 문장형이다.
 waiting = "대기"
 ready = "준비"
@@ -2569,7 +2569,7 @@ postprocessing = "후처리"
 retry_wait = "재시도 대기"
 run = " · {}회차"
 
-[dag.why]
+[workflow.why]
 # 노드 호버의 이유 줄. lead 의 자리표시자는 이유 문구, awaiting 은 provider 와 대기 시간이다.
 lead = "이유: {}"
 not_selected = "앞 작업의 결과가 이 경로를 고르지 않았습니다"
@@ -2577,18 +2577,18 @@ upstream_failed = "앞 작업이 성공하지 못했습니다"
 retry_or_cancel = "다시 실행하거나 취소해야 그래프가 이어집니다."
 awaiting = "{} 세션이 사람의 입력을 기다리는 중 · {}"
 
-[dag.on_failure]
+[workflow.on_failure]
 abort = "중단"
 continue_downstream = "후속 작업 계속"
 fallback = "폴백"
 
-[dag.duration]
+[workflow.duration]
 sub_ten = "{}.{}초"
 seconds = "{}초"
 minutes = "{}분 {}초"
 hours = "{}시간 {}분"
 
-[dag.detail]
+[workflow.detail]
 close = "상세 닫기"
 copy = "복사"
 on_failure = "실패 시"
@@ -2607,11 +2607,11 @@ why_unknown = "알 수 없는 이유"
 awaiting_notice = "{} 세션이 사람의 입력을 기다리고 있습니다 · {}. 답하면 그래프가 이어집니다."
 open_session = "세션 열기"
 
-[dag_list]
-tools_menu_item = "작업 DAG"
-title = "작업 DAG"
+[workflow_list]
+tools_menu_item = "워크플로"
+title = "워크플로"
 back = "목록으로"
-search_placeholder = "DAG 검색…"
+search_placeholder = "워크플로 검색…"
 status_any = "모든 상태"
 # 자리표시자는 선택한 상태 개수다.
 status_some = "{}개 상태"
@@ -2619,9 +2619,9 @@ status_all = "상태 전체"
 this_workspace_only = "이 워크스페이스만"
 row_meta = "{} · {}"
 derived = "파생"
-count = "{} / {} DAG"
+count = "{} / {} 워크플로"
 close = "닫기"
-empty_none = "DAG 없음"
+empty_none = "워크플로 없음"
 empty_none_hint = "의존 관계로 묶인 작업이 여기에 표시됩니다."
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{}개 입력 대기"
@@ -6265,31 +6265,31 @@ help = "워크스페이스 id (포커스 무관 — 필수)"
 help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). 표는 모든 간선의 출발점을 부모로 나열합니다. 간선 종류를 확인하려면 `json` 또는 `dot`을 사용하세요"
 
 [cli.help._root.agent.workflow-list]
-about = "등록된 작업에서 DAG 목록을 계산합니다. 같은 `metadata.workflow` 문자열을 가진 작업을 묶고, 나머지는 `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` 연결을 방향과 무관하게 따라 묶습니다. DAG를 별도로 저장하지 않습니다. `--workspace`를 생략하면 현재 있는 모든 워크스페이스를 조회합니다."
+about = "등록된 작업에서 워크플로 목록을 계산합니다. 같은 `metadata.workflow` 문자열을 가진 작업을 묶고, 나머지는 `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` 연결을 방향과 무관하게 따라 묶습니다. 워크플로를 별도로 저장하지 않습니다. `--workspace`를 생략하면 현재 있는 모든 워크스페이스를 조회합니다."
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "한 워크스페이스로 좁힌다. 생략하면 살아 있는 워크스페이스 전부"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
-help = "각 DAG 의 task id 목록(`task_ids`)도 함께 낸다"
+help = "각 워크플로의 task id 목록(`task_ids`)도 함께 낸다"
 
 [cli.help._root.agent.workflow-get]
-about = "(`workflow-list`에 나열된) DAG 하나를 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다. `task-graph`와 동일한 노드/간선 구조를 사용하며 해당 DAG로 범위를 제한합니다"
+about = "(`workflow-list`에 나열된) 워크플로 하나를 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다. `task-graph`와 동일한 노드/간선 구조를 사용하며 해당 워크플로로 범위를 제한합니다"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "`workflow-list` 가 준 DAG id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`)"
+help = "`workflow-list` 가 준 워크플로 id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`)"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
-help = "조회할 워크스페이스를 지정합니다. 사용자가 정한 DAG ID가 다른 워크스페이스와 겹칠 때 대상을 구분하는 데 사용합니다."
+help = "조회할 워크스페이스를 지정합니다. 사용자가 정한 워크플로 ID가 다른 워크스페이스와 겹칠 때 대상을 구분하는 데 사용합니다."
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). 표는 모든 간선의 출발점을 부모로 나열합니다. 간선 종류를 확인하려면 `json` 또는 `dot`을 사용하세요"
 
 [cli.help._root.agent.workflow-report]
-about = "DAG 의 report 를 낸다 — task 마다 저장된 상태에서 만든 자동 항목과 회차별 custom 기록이다. `--include-raw` 를 주지 않으면 표준 출력·오류는 빠진다"
+about = "워크플로의 report 를 낸다 — task 마다 저장된 상태에서 만든 자동 항목과 회차별 custom 기록이다. `--include-raw` 를 주지 않으면 표준 출력·오류는 빠진다"
 
 [cli.help._root.agent.workflow-report.arg.workflow]
-help = "`workflow-list` 의 DAG id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`)"
+help = "`workflow-list` 의 워크플로 id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`)"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
 help = "한 워크스페이스에서만 찾는다. 생략하면 살아 있는 모든 워크스페이스"
@@ -6983,7 +6983,7 @@ plugins = "플러그인 명령:"
 other = "기타 명령:"
 internal = "내부 연동 (훅·도우미가 호출하며 직접 사용하지 않음):"
 plugin_commands = "명령:"
-agent_tasks = "작업·DAG:"
+agent_tasks = "작업·워크플로:"
 agent_sync = "배리어·세마포어:"
 agent_lease = "임대(lease):"
 agent_rate_limit = "속도 제한:"
@@ -7344,11 +7344,11 @@ drawer.summary_note = "Attach 프로필({})에 해당하는 원격 호스트에�
 drawer.summary_note_no_host = "원격 호스트에서 받은 상세 정보는 오래되었을 수 있습니다. 이 부모 서피스보다 위에 있는 서피스는 그래프에 표시되지 않습니다."
 drawer.last_known_state = "마지막으로 알려진 상태"
 drawer.summary_received = "마지막 수신 시각"
-drawer.view_dag = "DAG 보기"
-drawer.view_dags = "DAG {}개 보기"
+drawer.view_workflow = "워크플로 보기"
+drawer.view_workflows = "워크플로 {}개 보기"
 drawer.set_base = "기준으로 설정"
 back = "자식 그래프로 돌아가기"
-dag_list_title = "{}에서 생성한 DAG"
+workflow_list_title = "{}에서 생성한 워크플로"
 empty.none = "부모와 자식 없음"
 empty.none_hint = "에이전트가 `tasty claude spawn` 등으로 자식을 시작하면 여기에 표시됩니다."
 empty.base_closed = "기준 서피스 닫힘"

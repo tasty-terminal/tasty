@@ -36,29 +36,29 @@ impl WorkflowStatusText for WorkflowStatus {
 
     fn label(self) -> &'static str {
         match self {
-            WorkflowStatus::Waiting => t("dag.status.waiting"),
-            WorkflowStatus::Ready => t("dag.status.ready"),
-            WorkflowStatus::Running => t("dag.status.running"),
-            WorkflowStatus::Succeeded => t("dag.status.succeeded"),
-            WorkflowStatus::Failed => t("dag.status.failed"),
-            WorkflowStatus::Cancelled => t("dag.status.cancelled"),
-            WorkflowStatus::Skipped => t("dag.status.skipped"),
-            WorkflowStatus::Unknown => t("dag.status.unknown"),
-            WorkflowStatus::PartiallyFailed => t("dag.status.partially_failed"),
+            WorkflowStatus::Waiting => t("workflow.status.waiting"),
+            WorkflowStatus::Ready => t("workflow.status.ready"),
+            WorkflowStatus::Running => t("workflow.status.running"),
+            WorkflowStatus::Succeeded => t("workflow.status.succeeded"),
+            WorkflowStatus::Failed => t("workflow.status.failed"),
+            WorkflowStatus::Cancelled => t("workflow.status.cancelled"),
+            WorkflowStatus::Skipped => t("workflow.status.skipped"),
+            WorkflowStatus::Unknown => t("workflow.status.unknown"),
+            WorkflowStatus::PartiallyFailed => t("workflow.status.partially_failed"),
         }
     }
 
     fn tooltip_label(self) -> &'static str {
         match self {
-            WorkflowStatus::Waiting => t("dag.tooltip.waiting"),
-            WorkflowStatus::Ready => t("dag.tooltip.ready"),
-            WorkflowStatus::Running => t("dag.tooltip.running"),
-            WorkflowStatus::Succeeded => t("dag.tooltip.succeeded"),
-            WorkflowStatus::Failed => t("dag.tooltip.failed"),
-            WorkflowStatus::Cancelled => t("dag.tooltip.cancelled"),
-            WorkflowStatus::Skipped => t("dag.tooltip.skipped"),
-            WorkflowStatus::Unknown => t("dag.tooltip.unknown"),
-            WorkflowStatus::PartiallyFailed => t("dag.tooltip.partially_failed"),
+            WorkflowStatus::Waiting => t("workflow.tooltip.waiting"),
+            WorkflowStatus::Ready => t("workflow.tooltip.ready"),
+            WorkflowStatus::Running => t("workflow.tooltip.running"),
+            WorkflowStatus::Succeeded => t("workflow.tooltip.succeeded"),
+            WorkflowStatus::Failed => t("workflow.tooltip.failed"),
+            WorkflowStatus::Cancelled => t("workflow.tooltip.cancelled"),
+            WorkflowStatus::Skipped => t("workflow.tooltip.skipped"),
+            WorkflowStatus::Unknown => t("workflow.tooltip.unknown"),
+            WorkflowStatus::PartiallyFailed => t("workflow.tooltip.partially_failed"),
         }
     }
 }
@@ -88,11 +88,11 @@ impl WorkflowRelation {
 
     pub fn label(self) -> &'static str {
         match self {
-            WorkflowRelation::DependsOn => t("dag.rel.depends_on"),
-            WorkflowRelation::Fallback => t("dag.rel.fallback"),
-            WorkflowRelation::Reduce => t("dag.rel.reduce"),
-            WorkflowRelation::Binding => t("dag.rel.binding"),
-            WorkflowRelation::Transition => t("dag.rel.transition"),
+            WorkflowRelation::DependsOn => t("workflow.rel.depends_on"),
+            WorkflowRelation::Fallback => t("workflow.rel.fallback"),
+            WorkflowRelation::Reduce => t("workflow.rel.reduce"),
+            WorkflowRelation::Binding => t("workflow.rel.binding"),
+            WorkflowRelation::Transition => t("workflow.rel.transition"),
         }
     }
 
@@ -167,11 +167,14 @@ pub fn skip_count_suffix(skipped: usize, not_selected: usize) -> String {
     }
     let mut text = format!(
         " \u{b7} {}",
-        t_fmt("dag.count.skipped", &skipped.to_string())
+        t_fmt("workflow.count.skipped", &skipped.to_string())
     );
     if not_selected > 0 {
         text.push(' ');
-        text.push_str(&t_fmt("dag.count.not_selected", &not_selected.to_string()));
+        text.push_str(&t_fmt(
+            "workflow.count.not_selected",
+            &not_selected.to_string(),
+        ));
     }
     text
 }
@@ -179,11 +182,11 @@ pub fn skip_count_suffix(skipped: usize, not_selected: usize) -> String {
 /// task 종류의 철자 라벨.
 pub fn kind_label(command_kind: &str) -> &'static str {
     match command_kind {
-        "custom" => t("dag.kind.custom"),
-        "agent" => t("dag.kind.agent"),
-        "reduce" => t("dag.kind.reduce"),
-        "wait_barrier" => t("dag.kind.wait_barrier"),
-        _ => t("dag.kind.run"),
+        "custom" => t("workflow.kind.custom"),
+        "agent" => t("workflow.kind.agent"),
+        "reduce" => t("workflow.kind.reduce"),
+        "wait_barrier" => t("workflow.kind.wait_barrier"),
+        _ => t("workflow.kind.run"),
     }
 }
 
@@ -286,38 +289,38 @@ impl WorkflowNodeData {
     /// skipped 는 그 사실을 적는다. 라틴 문자는 카드처럼 대문자다.
     pub fn status_label(&self) -> String {
         match self.label_part() {
-            LabelPart::AwaitingInput => t("dag.phase.awaiting_input").to_string(),
+            LabelPart::AwaitingInput => t("workflow.phase.awaiting_input").to_string(),
             LabelPart::Postprocessing(run) => format!(
                 "{}{}",
-                t("dag.phase.postprocessing"),
-                t_fmt("dag.phase.run", &run.to_string())
+                t("workflow.phase.postprocessing"),
+                t_fmt("workflow.phase.run", &run.to_string())
             ),
             LabelPart::RetryWait(run) => format!(
                 "{}{}",
-                t("dag.phase.retry_wait"),
-                t_fmt("dag.phase.run", &run.to_string())
+                t("workflow.phase.retry_wait"),
+                t_fmt("workflow.phase.run", &run.to_string())
             ),
-            LabelPart::NotSelected => t("dag.status.not_selected").to_string(),
+            LabelPart::NotSelected => t("workflow.status.not_selected").to_string(),
             LabelPart::Status(status) => status.label().to_string(),
         }
     }
 
     /// 호버 첫 줄의 상태 라벨. `status_label` 과 같은 경우를 고르되 시안 `nodeTitle` 처럼
-    /// 문장형 문구(`dag.tooltip.*`)를 쓴다.
+    /// 문장형 문구(`workflow.tooltip.*`)를 쓴다.
     pub fn tooltip_label(&self) -> String {
         match self.label_part() {
-            LabelPart::AwaitingInput => t("dag.tooltip.awaiting_input").to_string(),
+            LabelPart::AwaitingInput => t("workflow.tooltip.awaiting_input").to_string(),
             LabelPart::Postprocessing(run) => format!(
                 "{}{}",
-                t("dag.tooltip.postprocessing"),
-                t_fmt("dag.tooltip.run", &run.to_string())
+                t("workflow.tooltip.postprocessing"),
+                t_fmt("workflow.tooltip.run", &run.to_string())
             ),
             LabelPart::RetryWait(run) => format!(
                 "{}{}",
-                t("dag.tooltip.retry_wait"),
-                t_fmt("dag.tooltip.run", &run.to_string())
+                t("workflow.tooltip.retry_wait"),
+                t_fmt("workflow.tooltip.run", &run.to_string())
             ),
-            LabelPart::NotSelected => t("dag.tooltip.not_selected").to_string(),
+            LabelPart::NotSelected => t("workflow.tooltip.not_selected").to_string(),
             LabelPart::Status(status) => status.tooltip_label().to_string(),
         }
     }
@@ -352,7 +355,7 @@ impl WorkflowNodeData {
         let mut lines = vec![format!("{} \u{2014} {}", self.name, self.tooltip_label())];
         if let Some((provider, _, since)) = self.awaiting() {
             lines.push(t_fmt2(
-                "dag.why.awaiting",
+                "workflow.why.awaiting",
                 provider,
                 &format_duration_ms(now_ms.saturating_sub(since)),
             ));
@@ -360,15 +363,15 @@ impl WorkflowNodeData {
             && let Some(skip) = &self.skip
         {
             let why = match skip {
-                NodeSkip::BranchNotSelected => t("dag.why.not_selected"),
-                NodeSkip::UpstreamUnavailable => t("dag.why.upstream_failed"),
+                NodeSkip::BranchNotSelected => t("workflow.why.not_selected"),
+                NodeSkip::UpstreamUnavailable => t("workflow.why.upstream_failed"),
             };
-            lines.push(t_fmt("dag.why.lead", why));
+            lines.push(t_fmt("workflow.why.lead", why));
         } else if self.status == WorkflowStatus::Unknown
             && let Some(reason) = &self.unknown_reason
         {
-            lines.push(t_fmt("dag.why.lead", reason));
-            lines.push(t("dag.why.retry_or_cancel").to_string());
+            lines.push(t_fmt("workflow.why.lead", reason));
+            lines.push(t("workflow.why.retry_or_cancel").to_string());
         }
         lines.join("\n")
     }
@@ -618,7 +621,7 @@ pub fn format_clock(epoch_ms: u64) -> String {
     let ms = i64::try_from(epoch_ms).unwrap_or(i64::MAX);
     // 표현 불가능한 타임스탬프(손상된 레코드)는 값을 지어내지 않고 비운다.
     crate::clock::local_epoch_millis(ms, "%H:%M:%S")
-        .unwrap_or_else(|| t("dag.detail.none").to_string())
+        .unwrap_or_else(|| t("workflow.detail.none").to_string())
 }
 
 /// 시간 값의 단위와 자릿수 표기는 번역 키에서 정한다.
@@ -626,23 +629,23 @@ pub fn format_duration_ms(ms: u64) -> String {
     let secs = ms / 1000;
     if secs < 10 {
         return t_fmt2(
-            "dag.duration.sub_ten",
+            "workflow.duration.sub_ten",
             &secs.to_string(),
             &((ms % 1000) / 100).to_string(),
         );
     }
     if secs < 60 {
-        return t_fmt("dag.duration.seconds", &secs.to_string());
+        return t_fmt("workflow.duration.seconds", &secs.to_string());
     }
     if secs < 3600 {
         return t_fmt2(
-            "dag.duration.minutes",
+            "workflow.duration.minutes",
             &(secs / 60).to_string(),
             &format!("{:02}", secs % 60),
         );
     }
     t_fmt2(
-        "dag.duration.hours",
+        "workflow.duration.hours",
         &(secs / 3600).to_string(),
         &format!("{:02}", (secs % 3600) / 60),
     )
@@ -679,7 +682,7 @@ mod tests {
         let local = crate::clock::format_in(at, &crate::clock::local_zone(), "%H:%M:%S");
         assert_eq!(format_clock(ms as u64), local);
         assert_eq!(local.len(), 8, "{local}");
-        assert_eq!(format_clock(u64::MAX), t("dag.detail.none"));
+        assert_eq!(format_clock(u64::MAX), t("workflow.detail.none"));
     }
 
     fn task(id: &str, state: TaskState) -> Task {

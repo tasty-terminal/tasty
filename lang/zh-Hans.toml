@@ -570,7 +570,7 @@ split_surface_vertical_label = "垂直拆分 Surface："
 split_surface_horizontal_label = "水平拆分 Surface："
 toggle_settings_label = "打开/关闭设置："
 toggle_notifications_label = "打开/关闭通知："
-toggle_dag_list_label = "打开/关闭 DAG 列表："
+toggle_workflow_list_label = "打开/关闭工作流列表："
 open_port_scanner_label = "打开端口扫描器："
 open_remote_tool_label = "打开远程工具："
 open_preset_window_label = "打开预设窗口："
@@ -1821,8 +1821,8 @@ done = "完成"
 saved = "自动保存"
 
 [preset.edit]
-dag_id = "DAG ID"
-dag_id_hint = "留空以跟随工作区的活动 DAG"
+workflow_id = "工作流 ID"
+workflow_id_hint = "留空以跟随工作区的活动工作流"
 kind = "种类"
 cwd = "工作目录"
 startup = "启动命令"
@@ -1879,7 +1879,7 @@ cancel_button = "取消"
 
 # 호스트 종류의 표시명. 플러그인 종류는 플러그인의 surface.kind.* 번역을 사용한다.
 [surface.kind]
-workflow_graph = "DAG"
+workflow_graph = "工作流"
 terminal = "终端"
 empty = "空"
 explorer = "文件浏览器"
@@ -2157,7 +2157,7 @@ report_usage = """
 - 超过追加上限（除非在设置中更改，否则为 1 KiB）的记录会被截断，并标记为 omit_by_limit。尝试的记录块填满后，后续记录仅计入 omitted_appends。无论哪种情况，命令都会成功且不输出任何内容，因此不会干扰以标准输出作为任务结果的命令。
 - 仅在尝试运行期间接受记录。尝试结束后，地址关闭，命令失败。
 - run 任务也可以输出以 ::tasty-report:: 开头的标准错误行，代替调用此命令。
-- 读取报告：tasty agent workflow-report <dag id> [--task <task id> [--attempt <n>]]"""
+- 读取报告：tasty agent workflow-report <workflow id> [--task <task id> [--attempt <n>]]"""
 
 [cli.telemetry]
 tags_not_object = "错误：--tags 必须为有效的 JSON 对象：{}"
@@ -2436,7 +2436,7 @@ topic_handler_desc = "选择文件格式的打开方式。"
 topic_capture_title = "使用 Tasty 截图"
 topic_capture_desc = "截取选区并粘贴截图。"
 topic_pipeline_title = "使用任务流水线"
-topic_pipeline_desc = "连接任务并在 DAG 中查看结果。"
+topic_pipeline_desc = "连接任务并在工作流中查看结果。"
 topic_remote_title = "在本地使用远程工作区"
 topic_remote_desc = "了解连接配置步骤并识别远程标记。"
 topic_extensions_title = "用插件自定义 Tasty"
@@ -2474,8 +2474,8 @@ step_paste_capture_title = "粘贴截图"
 step_paste_capture_body = "查看截图通知，将图像粘贴到支持图片的应用。如果仅复制了路径，请从该路径打开文件。"
 step_define_tasks_title = "连接任务"
 step_define_tasks_body = "将每一步定义为一个任务。例如用 depends_on 让测试依赖构建，需要构建结果时使用 bindings 绑定输入。"
-step_inspect_dag_title = "查看 DAG"
-step_inspect_dag_body = "用 tasty agent task-graph-submit 提交 v2 图，并用 task-run 启动运行器。在工具的任务 DAG 中选择任务查看状态和结果。"
+step_inspect_workflow_title = "查看工作流"
+step_inspect_workflow_body = "用 tasty agent task-graph-submit 提交 v2 图，并用 task-run 启动运行器。在工具的工作流中选择任务查看状态和结果。"
 step_ssh_profile_title = "SSH 连接配置"
 step_ssh_profile_body = "在工具 → 远程连接的配置页填入主机、用户和 SSH 端口。无需实际连接即可继续阅读。"
 step_attach_profile_title = "Attach 配置"
@@ -2491,17 +2491,17 @@ step_register_script_body = "在设置的脚本页选择 Lua 文件，命名并�
 step_bind_script_title = "绑定重复操作"
 step_bind_script_body = "为脚本分配快捷键以便工作时调用。若要在事件发生时运行，请在钩子中关联对应事件。"
 
-[dag.header]
+[workflow.header]
 refresh = "立即刷新"
 progress = "{} / {} 已完成"
-no_dag = "无 DAG"
+no_workflow = "无工作流"
 entry = "{}（{} 个任务）"
 
-[dag.count]
+[workflow.count]
 skipped = "{} 个已跳过"
 not_selected = "（{} 个未选中）"
 
-[dag.runner]
+[workflow.runner]
 running = "运行器 · {} 个运行中 · {} 个就绪"
 idle = "运行器已停止 · 无任务"
 stalled = "运行器已停止 · {} 个就绪"
@@ -2510,32 +2510,32 @@ resume_hint_lead = "使用以下命令恢复："
 # 사용자가 셸에 붙여 넣는 명령이므로 번역하지 않는다.
 resume_hint_command = "tasty agent task-run --workspace <N> --action start"
 
-[dag.zoom]
+[workflow.zoom]
 in = "放大"
 out = "缩小"
 fit = "适应视图"
 direction = "切换方向"
 
-[dag.lod]
+[workflow.lod]
 compact = "仅显示名称——放大可查看状态"
 block = "状态块——放大可查看名称"
 
-[dag.cycle]
+[workflow.cycle]
 lead = "检测到循环依赖——运行器无法推进 {} 个任务："
 
-[dag.empty]
+[workflow.empty]
 none = "此工作区中没有任务"
 none_hint = "使用以下命令创建：`tasty agent task-create --workspace {} ...`"
-missing = "未找到 DAG：{}"
-missing_hint = "可能已被删除。从顶部选择其他 DAG。"
+missing = "未找到工作流：{}"
+missing_hint = "可能已被删除。从顶部选择其他工作流。"
 
-[dag.popup]
-# DAG 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
-no_match = "没有匹配“{}”的 DAG"
+[workflow.popup]
+# workflow 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
+no_match = "没有匹配“{}”的工作流"
 no_match_hint = "清除筛选条件或将范围扩大到所有工作区。"
-no_match_filtered = "没有匹配当前筛选条件的 DAG"
+no_match_filtered = "没有匹配当前筛选条件的工作流"
 
-[dag.status]
+[workflow.status]
 waiting = "等待中"
 ready = "就绪"
 running = "运行中"
@@ -2547,28 +2547,28 @@ not_selected = "未选中"
 unknown = "未知"
 partially_failed = "部分失败"
 
-[dag.rel]
+[workflow.rel]
 depends_on = "依赖"
 fallback = "回退"
 reduce = "归约输入"
 binding = "绑定输入"
 transition = "转移"
 
-[dag.kind]
+[workflow.kind]
 run = "运行"
 custom = "自定义"
 reduce = "归约"
 wait_barrier = "等待屏障"
 agent = "智能体"
 
-[dag.phase]
+[workflow.phase]
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
 awaiting_input = "需要输入"
 postprocessing = "后处理"
 retry_wait = "等待重试"
 run = " · 第 {} 次运行"
 
-[dag.tooltip]
+[workflow.tooltip]
 # 노드 호버 첫 줄의 상태 라벨. 카드는 라틴 문자를 대문자로 쓰지만 툴팁은 시안 nodeTitle 처럼 문장형이다.
 waiting = "等待中"
 ready = "就绪"
@@ -2585,7 +2585,7 @@ postprocessing = "后处理"
 retry_wait = "等待重试"
 run = " · 第 {} 次运行"
 
-[dag.why]
+[workflow.why]
 # 노드 호버의 이유 줄. lead 의 자리표시자는 이유 문구, awaiting 은 provider 와 대기 시간이다.
 lead = "原因：{}"
 not_selected = "未被上游结果选中"
@@ -2593,18 +2593,18 @@ upstream_failed = "上游任务未成功"
 retry_or_cancel = "重试或取消该任务以使图继续执行。"
 awaiting = "{} 会话正在等待人工输入 · {}"
 
-[dag.on_failure]
+[workflow.on_failure]
 abort = "中止"
 continue_downstream = "继续执行下游任务"
 fallback = "回退"
 
-[dag.duration]
+[workflow.duration]
 sub_ten = "{}.{} 秒"
 seconds = "{} 秒"
 minutes = "{} 分 {} 秒"
 hours = "{} 小时 {} 分"
 
-[dag.detail]
+[workflow.detail]
 close = "关闭详情"
 copy = "复制"
 on_failure = "失败时"
@@ -2623,11 +2623,11 @@ why_unknown = "状态未知的原因"
 awaiting_notice = "{} 会话正在等待人工输入 · {}。回复后图将继续执行。"
 open_session = "打开会话"
 
-[dag_list]
-tools_menu_item = "任务 DAG"
-title = "任务 DAG"
+[workflow_list]
+tools_menu_item = "工作流"
+title = "工作流"
 back = "返回列表"
-search_placeholder = "筛选 DAG…"
+search_placeholder = "筛选工作流…"
 status_any = "任意状态"
 # 자리표시자는 선택한 상태 개수다.
 status_some = "{} 种状态"
@@ -2635,9 +2635,9 @@ status_all = "所有状态"
 this_workspace_only = "仅此工作区"
 row_meta = "{} · {}"
 derived = "派生"
-count = "{} / {} 个 DAG"
+count = "{} / {} 个工作流"
 close = "关闭"
-empty_none = "暂无 DAG"
+empty_none = "暂无工作流"
 empty_none_hint = "按依赖关系分组的任务显示在此处。"
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} 个待输入"
@@ -6492,19 +6492,19 @@ help = "工作区 ID（不依赖焦点，必填）"
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
 
 [cli.help._root.agent.workflow-list]
-about = "列出所有已注册的 DAG。DAG 由推导得出，不单独存储：标有相同 `metadata.workflow` 字符串的任务形成一个显式分组，其余任务按弱连通性分组（`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`）。省略 `--workspace` 可扫描所有现存工作区"
+about = "列出所有已注册的工作流。工作流由推导得出，不单独存储：标有相同 `metadata.workflow` 字符串的任务形成一个显式分组，其余任务按弱连通性分组（`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`）。省略 `--workspace` 可扫描所有现存工作区"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "限制为单个工作区。省略 = 所有现存工作区"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
-help = "同时包含每个 DAG 的任务 ID 列表（`task_ids`）"
+help = "同时包含每个工作流的任务 ID 列表（`task_ids`）"
 
 [cli.help._root.agent.workflow-get]
-about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个 DAG（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该 DAG"
+about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该工作流"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "来自 `workflow-list` 的 DAG ID（`m:<metadata.workflow>` 或 `c:<root task id>`）"
+help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`）"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "将查找限制为单个工作区。显式 ID 由用户指定，两个工作区可能具有相同 ID；传入此参数以消除歧义"
@@ -6513,10 +6513,10 @@ help = "将查找限制为单个工作区。显式 ID 由用户指定，两个�
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
 
 [cli.help._root.agent.workflow-report]
-about = "输出 DAG 报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"
+about = "输出工作流报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"
 
 [cli.help._root.agent.workflow-report.arg.workflow]
-help = "来自 `workflow-list` 的 DAG ID（`m:<metadata.workflow>` 或 `c:<root task id>`）"
+help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`）"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
 help = "将查找限制为单个工作区。省略 = 所有现存工作区"
@@ -7279,7 +7279,7 @@ plugins = "插件命令："
 other = "其他命令："
 internal = "内部集成（由钩子和辅助程序调用，不供直接使用）："
 plugin_commands = "命令："
-agent_tasks = "任务与 DAG："
+agent_tasks = "任务与工作流："
 agent_sync = "屏障与信号量："
 agent_lease = "租约："
 agent_rate_limit = "速率限制："
@@ -7640,11 +7640,11 @@ drawer.summary_note = "从 {} 收到的详情可能已过时。图中不显示�
 drawer.summary_note_no_host = "从远程主机收到的详情可能已过时。图中不显示此父 Surface 上方的 Surface。"
 drawer.last_known_state = "最后已知状态"
 drawer.summary_received = "上次接收时间"
-drawer.view_dag = "查看 DAG"
-drawer.view_dags = "查看 DAG（{} 个）"
+drawer.view_workflow = "查看工作流"
+drawer.view_workflows = "查看工作流（{} 个）"
 drawer.set_base = "设为基准"
 back = "返回父子关系图"
-dag_list_title = "{} 创建的 DAG"
+workflow_list_title = "{} 创建的工作流"
 empty.none = "无父子关系"
 empty.none_hint = "智能体通过 `tasty claude spawn` 等命令启动子 Surface 后，会显示在此处。"
 empty.base_closed = "基准 Surface 已关闭"

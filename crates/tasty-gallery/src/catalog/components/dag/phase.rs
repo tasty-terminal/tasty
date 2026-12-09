@@ -21,7 +21,7 @@ pub enum Phase {
 }
 
 fn retry_or_cancel() -> &'static str {
-    crate::i18n::t("dag.why.retry_or_cancel")
+    crate::i18n::t("workflow.why.retry_or_cancel")
 }
 const LOST_REASON: &str = "run result lost: pid 4242 ended after a host restart and its exit status could not be collected";
 

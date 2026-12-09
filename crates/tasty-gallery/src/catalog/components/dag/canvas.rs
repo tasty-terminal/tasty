@@ -74,13 +74,13 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
 /// 본체와 같은 번역 키로 만든 캔버스 조작 문구.
 pub fn chrome_labels() -> GraphChromeLabels<'static> {
     GraphChromeLabels {
-        zoom_in: t("dag.zoom.in"),
-        zoom_out: t("dag.zoom.out"),
-        fit: t("dag.zoom.fit"),
-        direction: t("dag.zoom.direction"),
+        zoom_in: t("workflow.zoom.in"),
+        zoom_out: t("workflow.zoom.out"),
+        fit: t("workflow.zoom.fit"),
+        direction: t("workflow.zoom.direction"),
         direction_fixed: false,
-        lod_compact: t("dag.lod.compact"),
-        lod_block: t("dag.lod.block"),
+        lod_compact: t("workflow.lod.compact"),
+        lod_block: t("workflow.lod.block"),
     }
 }
 
@@ -224,7 +224,7 @@ pub(super) fn draw_with_details(
         selected.as_deref(),
         |ui, id| {
             let node = graph.node(id)?;
-            if tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("dag.detail.close")) {
+            if tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("workflow.detail.close")) {
                 return Some(None);
             }
             tasty_ui_widgets::drawer_body(ui, theme, |ui| {

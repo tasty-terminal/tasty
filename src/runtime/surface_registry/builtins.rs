@@ -396,11 +396,11 @@ fn register_workflow_graph(registry: &SurfaceKindRegistry) {
         // 프리셋은 관찰 대상만 받는다. 방향은 화면에서 바꾸는 설정이다.
         preset_fields: vec![PresetFieldSpec {
             id: "workflow_id".to_string(),
-            label_key: "preset.edit.dag_id".to_string(),
+            label_key: "preset.edit.workflow_id".to_string(),
             target: PresetFieldTarget::Params("workflow_id".to_string()),
             input: PresetFieldInput::Text,
             required: false,
-            placeholder_key: Some("preset.edit.dag_id_hint".to_string()),
+            placeholder_key: Some("preset.edit.workflow_id_hint".to_string()),
             default: None,
             derive_cwd: false,
         }],

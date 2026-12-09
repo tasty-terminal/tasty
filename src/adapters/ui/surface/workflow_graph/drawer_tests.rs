@@ -163,7 +163,7 @@ fn opening_the_awaiting_session_returns_its_surface_id() {
     let ctx = egui::Context::default();
     let mut view = view_with_waiter_selected();
     let (_, texts) = frame(&ctx, &mut view, Vec::new());
-    let at = center_of(&texts, crate::i18n::t("dag.detail.open_session"));
+    let at = center_of(&texts, crate::i18n::t("workflow.detail.open_session"));
 
     let opened = click(&ctx, &mut view, at);
 

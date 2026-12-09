@@ -441,7 +441,8 @@ fn escape_on_an_expanded_list_closes_the_status_filter_first() {
     let ctx = egui::Context::default();
     let iid = expanded_list(&ctx, &mut state, &read);
     let texts = layer_frame(&ctx, &mut state, &read, Vec::new());
-    let filter = painted_at(&texts, crate::i18n::t("dag_list.status_any")).expect("상태 필터 버튼");
+    let filter =
+        painted_at(&texts, crate::i18n::t("workflow_list.status_any")).expect("상태 필터 버튼");
     layer_click(&ctx, &mut state, &read, filter.center());
     assert!(child_popup_open(&ctx, iid), "상태 필터가 열렸다");
     assert!(state.popups.instance(iid).unwrap().expanded());

@@ -565,7 +565,7 @@ split_surface_vertical_label = "Surface split vertical:"
 split_surface_horizontal_label = "Surface split horizontal:"
 toggle_settings_label = "Toggle settings:"
 toggle_notifications_label = "Toggle notifications:"
-toggle_dag_list_label = "Toggle DAG list:"
+toggle_workflow_list_label = "Toggle workflow list:"
 open_port_scanner_label = "Open port scanner:"
 open_remote_tool_label = "Open remote tools:"
 open_preset_window_label = "Open preset window:"
@@ -1864,8 +1864,8 @@ done = "Done"
 saved = "automatic saving"
 
 [preset.edit]
-dag_id = "DAG ID"
-dag_id_hint = "Leave empty to follow the workspace's active DAG"
+workflow_id = "Workflow ID"
+workflow_id_hint = "Leave empty to follow the workspace's active workflow"
 kind = "Kind"
 cwd = "Working dir"
 startup = "Startup command"
@@ -1925,7 +1925,7 @@ cancel_button = "Cancel"
 
 # 호스트 종류의 표시명. 플러그인 종류는 플러그인의 surface.kind.* 번역을 사용한다.
 [surface.kind]
-workflow_graph = "DAG"
+workflow_graph = "Workflow"
 terminal = "Terminal"
 empty = "Empty"
 explorer = "Explorer"
@@ -2207,7 +2207,7 @@ The address is the one given to you (an agent instruction shows it as "Report ad
 - An entry over the append limit (1 KiB unless changed in settings) is cut and marked with omit_by_limit. Once the attempt's block is full, further notes are only counted as omitted_appends. Either way the command succeeds and prints nothing, so it does not disturb a command whose standard output is the task's result.
 - Notes are accepted only while the attempt runs. After it ends the address is closed and the command fails.
 - A run task can also print a standard error line that starts with ::tasty-report:: instead of calling this command.
-- Read a report: tasty agent workflow-report <dag id> [--task <task id> [--attempt <n>]]"""
+- Read a report: tasty agent workflow-report <workflow id> [--task <task id> [--attempt <n>]]"""
 
 [cli.telemetry]
 tags_not_object = "Error: --tags must be valid JSON object: {}"
@@ -2488,7 +2488,7 @@ topic_handler_desc = "Choose how a file format opens."
 topic_capture_title = "Capture a screenshot with Tasty"
 topic_capture_desc = "Capture a region and paste the screenshot."
 topic_pipeline_title = "Use a task pipeline"
-topic_pipeline_desc = "Link tasks and inspect their DAG."
+topic_pipeline_desc = "Link tasks and inspect their workflow."
 topic_remote_title = "Use a remote workspace locally"
 topic_remote_desc = "Learn the profile setup and recognize a remote workspace."
 topic_extensions_title = "Customize Tasty with plugins"
@@ -2526,8 +2526,8 @@ step_paste_capture_title = "Paste the result"
 step_paste_capture_body = "Read the capture notification, then paste into an app that accepts images. If only the path was copied, open the file at that path."
 step_define_tasks_title = "Connect tasks"
 step_define_tasks_body = "Define one task per step. For example, make Test depend on Build with depends_on. Use bindings when Test needs Build’s output."
-step_inspect_dag_title = "Inspect the DAG"
-step_inspect_dag_body = "Submit the v2 graph with tasty agent task-graph-submit and start the runner with task-run. Open Tools → Task DAG and select a task to inspect its status and result."
+step_inspect_workflow_title = "Inspect the workflow"
+step_inspect_workflow_body = "Submit the v2 graph with tasty agent task-graph-submit and start the runner with task-run. Open Tools → Workflows and select a task to inspect its status and result."
 step_ssh_profile_title = "SSH connection profile"
 step_ssh_profile_body = "Open Tools → Remote connections → Profiles to register the host, user and SSH port. You can follow this guide without connecting."
 step_attach_profile_title = "Attach profile"
@@ -2543,18 +2543,18 @@ step_register_script_body = "In Settings → Scripts, choose a Lua file, name it
 step_bind_script_title = "Bind a recurring action"
 step_bind_script_body = "Assign a shortcut to call the script while working. To run on an event instead, associate the script with that event in hooks."
 
-[dag.header]
+[workflow.header]
 progress = "{} / {} done"
 refresh = "Refresh now"
-no_dag = "No DAG"
+no_workflow = "No workflow"
 entry = "{} ({} tasks)"
 entry_one = "{} ({} task)"
 
-[dag.count]
+[workflow.count]
 skipped = "{} skipped"
 not_selected = "({} not selected)"
 
-[dag.runner]
+[workflow.runner]
 running = "Runner · {} running · {} ready"
 idle = "Runner stopped · no work"
 stalled = "Runner stopped · {} ready"
@@ -2563,34 +2563,34 @@ resume_hint_lead = "Resume with:"
 # 사용자가 셸에 붙여 넣는 명령이므로 번역하지 않는다.
 resume_hint_command = "tasty agent task-run --workspace <N> --action start"
 
-[dag.zoom]
+[workflow.zoom]
 in = "Zoom in"
 out = "Zoom out"
 fit = "Fit to view"
 direction = "Toggle direction"
 
-[dag.lod]
+[workflow.lod]
 compact = "names only — zoom in for status"
 block = "status blocks — zoom in for names"
 
-[dag.cycle]
+[workflow.cycle]
 lead = "Cycle detected — the runner will not advance {} tasks:"
 lead_one = "Cycle detected — the runner will not advance {} task:"
 
-[dag.empty]
+[workflow.empty]
 none = "No tasks in this workspace"
 none_hint = "Create one with: `tasty agent task-create --workspace {} ...`"
-missing = "DAG not found: {}"
+missing = "Workflow not found: {}"
 missing_hint = "It may have been deleted. Pick another from the header."
 
-[dag.popup]
-# DAG 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
-no_match = "No DAGs match “{}”"
+[workflow.popup]
+# workflow 목록 popup 의 검색 무매치. 자리표시자는 검색어다.
+no_match = "No workflows match “{}”"
 no_match_hint = "Clear the filter or widen the scope to all workspaces."
 # 검색어 없이 상태 필터·이 워크스페이스만 범위가 목록을 비웠을 때.
-no_match_filtered = "No DAGs match the current filters"
+no_match_filtered = "No workflows match the current filters"
 
-[dag.status]
+[workflow.status]
 waiting = "WAITING"
 ready = "READY"
 running = "RUNNING"
@@ -2602,28 +2602,28 @@ not_selected = "NOT SELECTED"
 unknown = "UNKNOWN"
 partially_failed = "PARTIALLY FAILED"
 
-[dag.rel]
+[workflow.rel]
 depends_on = "depends on"
 fallback = "fallback"
 reduce = "reduce input"
 binding = "binds input"
 transition = "transition"
 
-[dag.kind]
+[workflow.kind]
 run = "Run"
 custom = "Custom"
 reduce = "Reduce"
 wait_barrier = "Wait barrier"
 agent = "Agent"
 
-[dag.phase]
+[workflow.phase]
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
 awaiting_input = "NEEDS INPUT"
 postprocessing = "POSTPROCESS"
 retry_wait = "RETRY WAIT"
 run = " · RUN {}"
 
-[dag.tooltip]
+[workflow.tooltip]
 # 노드 호버 첫 줄의 상태 라벨. 카드는 라틴 문자를 대문자로 쓰지만 툴팁은 시안 nodeTitle 처럼 문장형이다.
 waiting = "Waiting"
 ready = "Ready"
@@ -2640,7 +2640,7 @@ postprocessing = "Postprocess"
 retry_wait = "Retry wait"
 run = " · run {}"
 
-[dag.why]
+[workflow.why]
 # 노드 호버의 이유 줄. lead 의 자리표시자는 이유 문구, awaiting 은 provider 와 대기 시간이다.
 lead = "Why: {}"
 not_selected = "Not selected by the upstream result"
@@ -2648,18 +2648,18 @@ upstream_failed = "An upstream task did not succeed"
 retry_or_cancel = "Retry or cancel it to let the graph continue."
 awaiting = "Waiting for a person in the {} session · {}"
 
-[dag.on_failure]
+[workflow.on_failure]
 abort = "Abort"
 continue_downstream = "Continue downstream"
 fallback = "Fallback"
 
-[dag.duration]
+[workflow.duration]
 sub_ten = "{}.{}s"
 seconds = "{}s"
 minutes = "{}m {}s"
 hours = "{}h {}m"
 
-[dag.detail]
+[workflow.detail]
 close = "Close details"
 copy = "Copy"
 on_failure = "On failure"
@@ -2678,11 +2678,11 @@ why_unknown = "Why unknown"
 awaiting_notice = "The {} session is waiting for a person · {}. The graph continues after you answer it."
 open_session = "Open session"
 
-[dag_list]
-tools_menu_item = "Task DAGs"
-title = "Task DAGs"
+[workflow_list]
+tools_menu_item = "Workflows"
+title = "Workflows"
 back = "Back to list"
-search_placeholder = "Filter DAGs…"
+search_placeholder = "Filter workflows…"
 status_any = "Any status"
 # 자리표시자는 선택한 상태 개수다.
 status_some = "{} statuses"
@@ -2691,10 +2691,10 @@ status_all = "All statuses"
 this_workspace_only = "This workspace only"
 row_meta = "{} · {}"
 derived = "derived"
-count = "{} of {} DAGs"
-count_one = "{} of {} DAG"
+count = "{} of {} workflows"
+count_one = "{} of {} workflow"
 close = "Close"
-empty_none = "No DAGs yet"
+empty_none = "No workflows yet"
 empty_none_hint = "Tasks grouped by dependency appear here."
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} need input"
@@ -6352,19 +6352,19 @@ help = "Workspace id (focus-independent — required)"
 help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
 
 [cli.help._root.agent.workflow-list]
-about = "List every registered DAG. A DAG is derived, not stored: tasks tagged with the same `metadata.workflow` string form one explicit group, and the rest are grouped by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Omit `--workspace` to scan every live workspace"
+about = "List every registered workflow. A workflow is derived, not stored: tasks tagged with the same `metadata.workflow` string form one explicit group, and the rest are grouped by weak connectivity (`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`). Omit `--workspace` to scan every live workspace"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "Restrict to one workspace. Omitted = every live workspace"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
-help = "Also include each DAG's task id list (`task_ids`)"
+help = "Also include each workflow's task id list (`task_ids`)"
 
 [cli.help._root.agent.workflow-get]
-about = "Output one DAG (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot — the same node/edge shape as `task-graph`, restricted to that DAG"
+about = "Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot — the same node/edge shape as `task-graph`, restricted to that workflow"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "DAG id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
+help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "Restrict the lookup to one workspace. Explicit ids are user-chosen, so two workspaces can carry the same one; pass this to disambiguate"
@@ -6373,10 +6373,10 @@ help = "Restrict the lookup to one workspace. Explicit ids are user-chosen, so t
 help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
 
 [cli.help._root.agent.workflow-report]
-about = "Output a DAG's report: for each task, the automatic part projected from its stored state and the custom notes of every attempt. Standard output and error are left out unless `--include-raw` is given"
+about = "Output a workflow's report: for each task, the automatic part projected from its stored state and the custom notes of every attempt. Standard output and error are left out unless `--include-raw` is given"
 
 [cli.help._root.agent.workflow-report.arg.workflow]
-help = "DAG id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
+help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
 
 [cli.help._root.agent.workflow-report.arg.workspace_id]
 help = "Restrict the lookup to one workspace. Omitted = every live workspace"
@@ -7070,7 +7070,7 @@ plugins = "Plugin commands:"
 other = "Other commands:"
 internal = "Internal integration (called by hooks and helpers; not for direct use):"
 plugin_commands = "Commands:"
-agent_tasks = "Tasks and DAGs:"
+agent_tasks = "Tasks and workflows:"
 agent_sync = "Barriers and semaphores:"
 agent_lease = "Leases:"
 agent_rate_limit = "Rate limits:"
@@ -7433,11 +7433,11 @@ drawer.summary_note = "Details received from {} may be out of date. The graph om
 drawer.summary_note_no_host = "Details received from the remote host may be out of date. The graph omits surfaces above this parent."
 drawer.last_known_state = "Last known state"
 drawer.summary_received = "Last received"
-drawer.view_dag = "View DAG"
-drawer.view_dags = "View DAGs ({})"
+drawer.view_workflow = "View workflow"
+drawer.view_workflows = "View workflows ({})"
 drawer.set_base = "Set as base"
 back = "Back to child graph"
-dag_list_title = "DAGs created by {}"
+workflow_list_title = "Workflows created by {}"
 empty.none = "No parent or children"
 empty.none_hint = "Children appear when an agent starts one, for example with `tasty claude spawn`."
 empty.base_closed = "Base surface closed"

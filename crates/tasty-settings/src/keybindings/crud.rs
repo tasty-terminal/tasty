@@ -41,7 +41,7 @@ impl KeybindingSettings {
         ),
         (
             "toggle_workflow_list",
-            "settings.keybindings.toggle_dag_list_label",
+            "settings.keybindings.toggle_workflow_list_label",
         ),
         (
             "open_port_scanner",

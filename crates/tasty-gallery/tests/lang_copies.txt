@@ -29,7 +29,7 @@ src/catalog/components/category_dialogs.rs	Cancel	button.cancel,download_run.dia
 src/catalog/components/category_dialogs.rs	Delete category	workspace_category.delete_category
 src/catalog/components/category_dialogs.rs	Delete category?	workspace_category.delete_confirm_title
 src/catalog/components/clipboard_viewer.rs	Clipboard	settings.keybindings.subtab.clipboard
-src/catalog/components/clipboard_viewer.rs	Close	dag_list.close,explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close
+src/catalog/components/clipboard_viewer.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
 src/catalog/components/clipboard_viewer.rs	Files	explorer.sidebar.tree
 src/catalog/components/clipboard_viewer.rs	Image	convert_popup.image
 src/catalog/components/clipboard_viewer.rs	Text	explorer.kind.text,settings.appearance.colors.group.text
@@ -42,51 +42,48 @@ src/catalog/components/convert.rs	Image	convert_popup.image
 src/catalog/components/convert.rs	Markdown	explorer.kind.markdown
 src/catalog/components/convert.rs	Surface Type	convert_popup.title
 src/catalog/components/convert.rs	no	explorer.properties.no
-src/catalog/components/dag.rs	Cancelled	dag.tooltip.cancelled
-src/catalog/components/dag.rs	Failed	dag.tooltip.failed
-src/catalog/components/dag.rs	Partially failed	dag.tooltip.partially_failed
-src/catalog/components/dag.rs	Ready	dag.tooltip.ready
-src/catalog/components/dag.rs	Running	dag.tooltip.running,plugins.running
-src/catalog/components/dag.rs	Skipped	dag.tooltip.skipped,explorer.result.skipped
-src/catalog/components/dag.rs	Succeeded	dag.tooltip.succeeded
-src/catalog/components/dag.rs	Unknown	child_graph.state.unknown,dag.tooltip.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown
-src/catalog/components/dag.rs	Waiting	dag.tooltip.waiting
-src/catalog/components/dag.rs	binds input	dag.rel.binding
-src/catalog/components/dag.rs	depends on	dag.rel.depends_on
-src/catalog/components/dag.rs	fallback	dag.rel.fallback
+src/catalog/components/dag.rs	Cancelled	workflow.tooltip.cancelled
+src/catalog/components/dag.rs	Failed	workflow.tooltip.failed
+src/catalog/components/dag.rs	Partially failed	workflow.tooltip.partially_failed
+src/catalog/components/dag.rs	Ready	workflow.tooltip.ready
+src/catalog/components/dag.rs	Running	plugins.running,workflow.tooltip.running
+src/catalog/components/dag.rs	Skipped	explorer.result.skipped,workflow.tooltip.skipped
+src/catalog/components/dag.rs	Succeeded	workflow.tooltip.succeeded
+src/catalog/components/dag.rs	Unknown	child_graph.state.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown,workflow.tooltip.unknown
+src/catalog/components/dag.rs	Waiting	workflow.tooltip.waiting
+src/catalog/components/dag.rs	binds input	workflow.rel.binding
+src/catalog/components/dag.rs	depends on	workflow.rel.depends_on
+src/catalog/components/dag.rs	fallback	workflow.rel.fallback
 src/catalog/components/dag.rs	just now	file_handler.picker.when_just_now
 src/catalog/components/dag.rs	run	command_palette.hint_run
-src/catalog/components/dag.rs	transition	dag.rel.transition
+src/catalog/components/dag.rs	transition	workflow.rel.transition
 src/catalog/components/dag.rs	unknown	remote_tool.filter_unknown
-src/catalog/components/dag.rs	{}s	attach.pending.seconds,dag.duration.seconds,notification_panel.elapsed_seconds
-src/catalog/components/dag/detail.rs	Command	dag.detail.command
-src/catalog/components/dag/detail.rs	Duration	dag.detail.duration
-src/catalog/components/dag/detail.rs	Error	dag.detail.error
-src/catalog/components/dag/detail.rs	Exit code	dag.detail.exit_code
-src/catalog/components/dag/detail.rs	Open session	dag.detail.open_session
-src/catalog/components/dag/detail.rs	Started	dag.detail.started
-src/catalog/components/dag/detail.rs	Task id	cli.help._root.agent.task-get.arg.id.help,dag.detail.task_id
-src/catalog/components/dag/detail.rs	Why unknown	dag.detail.why_unknown
-src/catalog/components/dag/detail.rs	—	dag.detail.none,port_scanner.external_dash
-src/catalog/components/dag/edges.rs	fallback	dag.rel.fallback
+src/catalog/components/dag.rs	{}s	attach.pending.seconds,notification_panel.elapsed_seconds,workflow.duration.seconds
+src/catalog/components/dag/detail.rs	Command	workflow.detail.command
+src/catalog/components/dag/detail.rs	Duration	workflow.detail.duration
+src/catalog/components/dag/detail.rs	Error	workflow.detail.error
+src/catalog/components/dag/detail.rs	Exit code	workflow.detail.exit_code
+src/catalog/components/dag/detail.rs	Open session	workflow.detail.open_session
+src/catalog/components/dag/detail.rs	Started	workflow.detail.started
+src/catalog/components/dag/detail.rs	Task id	cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
+src/catalog/components/dag/detail.rs	Why unknown	workflow.detail.why_unknown
+src/catalog/components/dag/detail.rs	—	port_scanner.external_dash,workflow.detail.none
+src/catalog/components/dag/edges.rs	fallback	workflow.rel.fallback
 src/catalog/components/dag/node.rs	run	command_palette.hint_run
-src/catalog/components/dag/phase.rs	Needs input	child_graph.state.needs_input,dag.tooltip.awaiting_input
-src/catalog/components/dag/phase.rs	Not selected	dag.tooltip.not_selected
-src/catalog/components/dag/rows.rs	derived	dag_list.derived
-src/catalog/components/dag/rows.rs	{} · {}	dag_list.row_meta
+src/catalog/components/dag/phase.rs	Needs input	child_graph.state.needs_input,workflow.tooltip.awaiting_input
+src/catalog/components/dag/phase.rs	Not selected	workflow.tooltip.not_selected
+src/catalog/components/dag/rows.rs	derived	workflow_list.derived
+src/catalog/components/dag/rows.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/dag/surface.rs	{} / {}	explorer.op.bytes
-src/catalog/components/dag/window.rs	All statuses	dag_list.status_all
-src/catalog/components/dag/window.rs	Any status	dag_list.status_any
-src/catalog/components/dag/window.rs	Close	dag_list.close,explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close
-src/catalog/components/dag/window.rs	Filter DAGs…	dag_list.search_placeholder
-src/catalog/components/dag/window.rs	Task DAGs	dag_list.title,dag_list.tools_menu_item
-src/catalog/components/dag/window.rs	This workspace only	dag_list.this_workspace_only
-src/catalog/components/dag/window.rs	{} of {} DAGs	dag_list.count
+src/catalog/components/dag/window.rs	All statuses	workflow_list.status_all
+src/catalog/components/dag/window.rs	Any status	workflow_list.status_any
+src/catalog/components/dag/window.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
+src/catalog/components/dag/window.rs	This workspace only	workflow_list.this_workspace_only
 src/catalog/components/download_run.rs	{}	remote.size_sync.names
 src/catalog/components/drop_overlay.rs	Drop to open	file_drop.hover_label
 src/catalog/components/empty_surface.rs	Surface Type	convert_popup.title
 src/catalog/components/explorer_context_menu.rs	Add to favorites	explorer.popup.add_favorite.title
-src/catalog/components/explorer_context_menu.rs	Copy	dag.detail.copy,explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy
+src/catalog/components/explorer_context_menu.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,workflow.detail.copy
 src/catalog/components/explorer_context_menu.rs	Copy path	notice.copy_path
 src/catalog/components/explorer_context_menu.rs	Cut	explorer.context_menu.cut
 src/catalog/components/explorer_context_menu.rs	Delete	preset.toolbar.delete,remote_tool.delete
@@ -94,19 +91,19 @@ src/catalog/components/explorer_context_menu.rs	Paste	explorer.context_menu.past
 src/catalog/components/explorer_context_menu.rs	Paste (into)	explorer.context_menu.paste_into
 src/catalog/components/explorer_context_menu.rs	Rename	context_menu.rename_title,explorer.context_menu.rename,explorer.popup.rename.rename,explorer.popup.rename.title,preset.toolbar.rename
 src/catalog/components/explorer_context_menu.rs	copy	explorer.remote.op_copy
-src/catalog/components/explorer_file_info.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/explorer_file_info.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_jobs.rs	Archive	explorer.kind.archive
 src/catalog/components/explorer_jobs/remote.rs	{}	remote.size_sync.names
 src/catalog/components/explorer_ops.rs	Markdown	explorer.kind.markdown
 src/catalog/components/explorer_ops.rs	PDF document	explorer.kind.pdf
 src/catalog/components/explorer_ops.rs	no write access	explorer.drag.no_write
-src/catalog/components/explorer_ops.rs	—	dag.detail.none,port_scanner.external_dash
-src/catalog/components/explorer_ops/hidden_create.rs	—	dag.detail.none,port_scanner.external_dash
-src/catalog/components/explorer_ops/kinds.rs	fallback	dag.rel.fallback
-src/catalog/components/explorer_ops/kinds.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/explorer_ops.rs	—	port_scanner.external_dash,workflow.detail.none
+src/catalog/components/explorer_ops/hidden_create.rs	—	port_scanner.external_dash,workflow.detail.none
+src/catalog/components/explorer_ops/kinds.rs	fallback	workflow.rel.fallback
+src/catalog/components/explorer_ops/kinds.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_ops/search.rs	Detail	explorer.view.detail
 src/catalog/components/explorer_ops/search.rs	PDF document	explorer.kind.pdf
-src/catalog/components/explorer_ops/search.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/explorer_ops/search.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_sidebar.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
 src/catalog/components/explorer_sidebar.rs	Files	explorer.sidebar.tree
 src/catalog/components/explorer_sidebar.rs	Go up	explorer.state.read_error_go_up
@@ -130,7 +127,7 @@ src/catalog/components/explorer_surface.rs	Archive	explorer.kind.archive
 src/catalog/components/explorer_surface.rs	Folder	explorer.type.folder,picker.folder.label,plugins.attn_folder
 src/catalog/components/explorer_surface.rs	Markdown	explorer.kind.markdown
 src/catalog/components/explorer_surface.rs	PDF document	explorer.kind.pdf
-src/catalog/components/explorer_surface.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/explorer_surface.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_tab_bar.rs	close	command_palette.hint_close
 src/catalog/components/explorer_view_cells.rs	Date modified	explorer.column.modified
 src/catalog/components/explorer_view_cells.rs	Folder	explorer.type.folder,picker.folder.label,plugins.attn_folder
@@ -138,14 +135,14 @@ src/catalog/components/explorer_view_cells.rs	Name	explorer.column.name,filepick
 src/catalog/components/explorer_view_cells.rs	PDF document	explorer.kind.pdf
 src/catalog/components/explorer_view_cells.rs	Size	explorer.column.size,explorer.properties.size,filepicker.column.size
 src/catalog/components/explorer_view_cells.rs	Type	explorer.column.type,remote_tool.field_type
-src/catalog/components/explorer_view_cells.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/explorer_view_cells.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_view_toggle.rs	off	settings.file_handler.extension_mapping.off
 src/catalog/components/file_handler_picker.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
 src/catalog/components/file_handler_picker.rs	copy	explorer.remote.op_copy
 src/catalog/components/file_handler_picker.rs	default	file_handler.picker.default_tag
 src/catalog/components/file_handler_picker.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/file_handler_picker.rs	disconnected	status_bar.remote_disconnected
-src/catalog/components/file_handler_picker.rs	fallback	dag.rel.fallback
+src/catalog/components/file_handler_picker.rs	fallback	workflow.rel.fallback
 src/catalog/components/file_handler_picker.rs	just now	file_handler.picker.when_just_now
 src/catalog/components/file_handler_picker.rs	plugin	file_handler.picker.origin_plugin
 src/catalog/components/file_handler_picker.rs	reconnecting	status_bar.remote_reconnecting
@@ -168,7 +165,7 @@ src/catalog/components/file_picker.rs	Open	button.open,explorer.props.open,file_
 src/catalog/components/file_picker.rs	Permission denied	explorer.state.no_permission,filepicker.error_perm.title
 src/catalog/components/file_picker.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/components/file_picker.rs	disabled	settings.file_handler.common.disabled
-src/catalog/components/file_picker.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/file_picker.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/file_picker/footer.rs	, 	explorer.properties.list_separator
 src/catalog/components/file_picker/footer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
 src/catalog/components/file_picker/footer.rs	File name	filepicker.name_field_label
@@ -189,7 +186,7 @@ src/catalog/components/image_viewer.rs	OK	button.ok
 src/catalog/components/image_viewer.rs	Permission denied	explorer.state.no_permission,filepicker.error_perm.title
 src/catalog/components/image_viewer.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/components/image_viewer.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
-src/catalog/components/image_viewer.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/image_viewer.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/info_modal.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.notifications.heading,settings.tab.notifications
 src/catalog/components/info_modal.rs	OK	button.ok
 src/catalog/components/info_modal.rs	Quit	button.quit,quit_modal.quit_button,settings.general.close_behavior_quit,tray.quit
@@ -198,7 +195,7 @@ src/catalog/components/kb_import_export.rs	Apply	explorer.props.perm.apply,port_
 src/catalog/components/kb_import_export.rs	Back	explorer.nav.back,html_address.back,settings.keybindings.preset_back,tutorial.btn_back
 src/catalog/components/kb_import_export.rs	Changed only	settings.keybindings.ie_changed_only
 src/catalog/components/kb_import_export.rs	Command palette	command_palette.heading
-src/catalog/components/kb_import_export.rs	Copy	dag.detail.copy,explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy
+src/catalog/components/kb_import_export.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,workflow.detail.copy
 src/catalog/components/kb_import_export.rs	Find	explorer.command.find
 src/catalog/components/kb_import_export.rs	General bindings	settings.keybindings.ie_group_general
 src/catalog/components/kb_import_export.rs	Import keybindings	settings.keybindings.ie_detail_title
@@ -241,7 +238,7 @@ src/catalog/components/md_large_file.rs	Open	button.open,explorer.props.open,fil
 src/catalog/components/modifier_hint.rs	Apply workspace preset	preset.popup.apply_workspace_title
 src/catalog/components/modifier_hint.rs	Close tab	attach.pending.close_tab,explorer.tab.close
 src/catalog/components/modifier_hint.rs	Command palette	command_palette.heading
-src/catalog/components/modifier_hint.rs	Copy	dag.detail.copy,explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy
+src/catalog/components/modifier_hint.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,workflow.detail.copy
 src/catalog/components/modifier_hint.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/components/modifier_hint.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/components/modifier_hint.rs	New workspace	remote_attach.new_workspace
@@ -253,7 +250,7 @@ src/catalog/components/modifier_hint.rs	Switch tabs (number keys show over tabs)
 src/catalog/components/modifier_hint.rs	held	modifier_hint.held
 src/catalog/components/move_source.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
 src/catalog/components/notification_panel.rs	Empty	surface.kind.empty
-src/catalog/components/notification_panel.rs	Error	dag.detail.error
+src/catalog/components/notification_panel.rs	Error	workflow.detail.error
 src/catalog/components/notification_panel.rs	Info	notification_panel.info
 src/catalog/components/notification_panel.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
 src/catalog/components/occupancy_borders.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
@@ -290,7 +287,7 @@ src/catalog/components/plugins_window/installed.rs	Surface kinds	plugins.surface
 src/catalog/components/plugins_window/reserved.rs	{}	remote.size_sync.names
 src/catalog/components/port_scanner.rs	Address	port_scanner.column_address
 src/catalog/components/port_scanner.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
-src/catalog/components/port_scanner.rs	Close	dag_list.close,explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close
+src/catalog/components/port_scanner.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
 src/catalog/components/port_scanner.rs	Copy address	port_scanner.copy_address
 src/catalog/components/port_scanner.rs	Deselect all	port_scanner.state_filter_deselect_all,remote_tool.filter_deselect_all
 src/catalog/components/port_scanner.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
@@ -308,7 +305,7 @@ src/catalog/components/port_scanner.rs	Tab	port_scanner.column_tab,preset.tab.ta
 src/catalog/components/port_scanner.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/port_scanner.rs	not running	port_scanner.favorites_not_running
 src/catalog/components/port_scanner.rs	system-wide	port_scanner.favorites_system_wide
-src/catalog/components/port_scanner.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/port_scanner.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/preset_editor.rs	Log	plugins.attn_error,plugins.log_path
 src/catalog/components/preset_editor.rs	Markdown	explorer.kind.markdown
 src/catalog/components/preset_editor.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
@@ -359,7 +356,7 @@ src/catalog/components/prim_drilldown.rs	Applied	settings.keybindings.preset_app
 src/catalog/components/prim_drilldown.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/prim_drilldown.rs	Back	explorer.nav.back,html_address.back,settings.keybindings.preset_back,tutorial.btn_back
 src/catalog/components/prim_drilldown.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
-src/catalog/components/prim_drilldown.rs	Copy	dag.detail.copy,explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy
+src/catalog/components/prim_drilldown.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,workflow.detail.copy
 src/catalog/components/prim_drilldown.rs	Current	settings.keybindings.preset_col_before
 src/catalog/components/prim_drilldown.rs	Default	settings.appearance.colors.default
 src/catalog/components/prim_drilldown.rs	Find	explorer.command.find
@@ -367,10 +364,10 @@ src/catalog/components/prim_drilldown.rs	New tab	attach.pending.new_tab,explorer
 src/catalog/components/prim_drilldown.rs	Paste	explorer.context_menu.paste
 src/catalog/components/prim_drilldown.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
 src/catalog/components/prim_drilldown.rs	Tasty stock bindings	settings.keybindings.preset_desc_tasty
-src/catalog/components/prim_drilldown.rs	transition	dag.rel.transition
+src/catalog/components/prim_drilldown.rs	transition	workflow.rel.transition
 src/catalog/components/prim_forms.rs	Alt	settings.general.alt_display_style_alt,settings.terminal.link_modifier_alt
 src/catalog/components/prim_forms.rs	Ctrl	settings.terminal.link_modifier_ctrl
-src/catalog/components/prim_forms.rs	Custom	dag.kind.custom,settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom
+src/catalog/components/prim_forms.rs	Custom	settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom,workflow.kind.custom
 src/catalog/components/prim_forms.rs	Reduced motion	settings.accessibility.reduced_motion
 src/catalog/components/prim_forms.rs	Select	terminal_context_menu.link_select
 src/catalog/components/prim_forms.rs	disabled	settings.file_handler.common.disabled
@@ -389,22 +386,22 @@ src/catalog/components/prim_layout_shell.rs	Plugins	button.plugins,plugins.title
 src/catalog/components/prim_layout_shell.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/components/prim_layout_shell.rs	Theme	settings.appearance.subtab.theme
 src/catalog/components/prim_listctrl.rs	Active	settings.keybindings.preset_active_tag
-src/catalog/components/prim_listctrl.rs	Custom	dag.kind.custom,settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom
+src/catalog/components/prim_listctrl.rs	Custom	settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom,workflow.kind.custom
 src/catalog/components/prim_listctrl.rs	Default	settings.appearance.colors.default
 src/catalog/components/prim_listctrl.rs	Imported	settings.keybindings.ie_col_imported
 src/catalog/components/prim_listctrl.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/prim_listctrl.rs	edited	settings.file_handler.hook_handlers.edited
-src/catalog/components/prim_multiselect.rs	Cancelled	dag.tooltip.cancelled
+src/catalog/components/prim_multiselect.rs	Cancelled	workflow.tooltip.cancelled
 src/catalog/components/prim_multiselect.rs	Done	preset.toolbar.done,tutorial.btn_done
-src/catalog/components/prim_multiselect.rs	Duration	dag.detail.duration
-src/catalog/components/prim_multiselect.rs	Failed	dag.tooltip.failed
+src/catalog/components/prim_multiselect.rs	Duration	workflow.detail.duration
+src/catalog/components/prim_multiselect.rs	Failed	workflow.tooltip.failed
 src/catalog/components/prim_multiselect.rs	Name	explorer.column.name,filepicker.column.name,remote_tool.field_name
 src/catalog/components/prim_multiselect.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
-src/catalog/components/prim_multiselect.rs	Ready	dag.tooltip.ready
-src/catalog/components/prim_multiselect.rs	Running	dag.tooltip.running,plugins.running
+src/catalog/components/prim_multiselect.rs	Ready	workflow.tooltip.ready
+src/catalog/components/prim_multiselect.rs	Running	plugins.running,workflow.tooltip.running
 src/catalog/components/prim_multiselect.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all
-src/catalog/components/prim_multiselect.rs	Started	dag.detail.started
-src/catalog/components/prim_multiselect.rs	Waiting	dag.tooltip.waiting
+src/catalog/components/prim_multiselect.rs	Started	workflow.detail.started
+src/catalog/components/prim_multiselect.rs	Waiting	workflow.tooltip.waiting
 src/catalog/components/prim_multiselect.rs	{} selected	explorer.status.selected
 src/catalog/components/prim_nav.rs	Ask	settings.general.close_behavior_ask
 src/catalog/components/prim_nav.rs	Copy path	notice.copy_path
@@ -415,10 +412,10 @@ src/catalog/components/prim_nav.rs	Split pane	attach.pending.split_pane
 src/catalog/components/prim_nav.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/prim_path_field.rs	Go	explorer.address.go
 src/catalog/components/prim_path_field.rs	No matching path	explorer.address.empty
-src/catalog/components/prim_searchable_select.rs	Ready	dag.tooltip.ready
-src/catalog/components/prim_searchable_select.rs	Running	dag.tooltip.running,plugins.running
+src/catalog/components/prim_searchable_select.rs	Ready	workflow.tooltip.ready
+src/catalog/components/prim_searchable_select.rs	Running	plugins.running,workflow.tooltip.running
 src/catalog/components/prim_searchable_select.rs	Select	terminal_context_menu.link_select
-src/catalog/components/prim_searchable_select.rs	Waiting	dag.tooltip.waiting
+src/catalog/components/prim_searchable_select.rs	Waiting	workflow.tooltip.waiting
 src/catalog/components/prim_searchable_select.rs	{} selected	explorer.status.selected
 src/catalog/components/prim_spinner.rs	Collecting…	port_scanner.loading
 src/catalog/components/prim_tab.rs	close	command_palette.hint_close
@@ -466,7 +463,7 @@ src/catalog/components/remote.rs	passkey missing	remote_tool.passkey_missing
 src/catalog/components/remote.rs	profile	remote_tool.attach_tag_profile
 src/catalog/components/remote.rs	profile missing	remote_tool.attach_profile_missing
 src/catalog/components/remote.rs	unknown	remote_tool.filter_unknown
-src/catalog/components/remote.rs	—	dag.detail.none,port_scanner.external_dash
+src/catalog/components/remote.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/remote/forms.rs	(none)	remote_tool.passkey_none
 src/catalog/components/remote/forms.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
 src/catalog/components/remote/forms.rs	FIELDS	remote_tool.fields_section
@@ -489,7 +486,7 @@ src/catalog/components/remote/forms.rs	unknown type	cli.remote_profile.status_un
 src/catalog/components/remote/passkeys.rs	Add passkey	remote_tool.passkey_add
 src/catalog/components/remote/passkeys.rs	Unknown kind.	remote_tool.kind_unknown_hint
 src/catalog/components/remote/passkeys.rs	inline	remote_tool.attach_tag_inline
-src/catalog/components/remote/passkeys.rs	{} · {}	dag_list.row_meta
+src/catalog/components/remote/passkeys.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/remote_attach.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
 src/catalog/components/remote_attach.rs	Connect	remote.row.popup.connect,remote_attach.connect
 src/catalog/components/remote_attach.rs	Create & connect	remote_attach.connect_create
@@ -515,7 +512,7 @@ src/catalog/components/remote_row_menu.rs	disconnected	status_bar.remote_disconn
 src/catalog/components/remote_row_menu.rs	reconnecting	status_bar.remote_reconnecting
 src/catalog/components/remote_row_menu.rs	{}	remote.size_sync.names
 src/catalog/components/scrim_scope.rs	Convert surface	attach.pending.convert
-src/catalog/components/scrim_scope.rs	Run	dag.kind.run
+src/catalog/components/scrim_scope.rs	Run	workflow.kind.run
 src/catalog/components/script_manager.rs	Add script	settings.scripts.add
 src/catalog/components/script_manager.rs	Add trigger…	settings.scripts.trigger_add
 src/catalog/components/script_manager.rs	Auto-run:	settings.scripts.autorun_label
@@ -608,7 +605,7 @@ src/catalog/components/settings_macos_permissions.rs	Full Disk Access	settings.m
 src/catalog/components/settings_macos_permissions.rs	Granted	settings.macos_permissions.status_granted
 src/catalog/components/settings_macos_permissions.rs	Not granted	settings.macos_permissions.status_missing
 src/catalog/components/settings_macos_permissions.rs	Screen recording	settings.macos_permissions.screen_recording_label
-src/catalog/components/settings_macos_permissions.rs	Unknown	child_graph.state.unknown,dag.tooltip.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown
+src/catalog/components/settings_macos_permissions.rs	Unknown	child_graph.state.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown,workflow.tooltip.unknown
 src/catalog/components/settings_macos_permissions.rs	debug	settings.macos_permissions.debug_tag
 src/catalog/components/settings_number.rs	Toast duration	settings.overlay.toast_duration
 src/catalog/components/settings_number.rs	default	file_handler.picker.default_tag
@@ -638,7 +635,6 @@ src/catalog/components/tools_menu.rs	Listening ports…	port_scanner.tools_menu_
 src/catalog/components/tools_menu.rs	Open File…	filepicker.tools_menu_item
 src/catalog/components/tools_menu.rs	Presets	preset.tools.menu_item
 src/catalog/components/tools_menu.rs	Remote connections…	remote_tool.tools_menu_item
-src/catalog/components/tools_menu.rs	Task DAGs	dag_list.title,dag_list.tools_menu_item
 src/catalog/components/tools_menu.rs	Tutorial…	tutorial.tools_menu_item
 src/catalog/components/tools_menu.rs	built-in	file_handler.picker.origin_host,plugins.builtin_badge
 src/catalog/components/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
@@ -650,7 +646,7 @@ src/catalog/components/transfer.rs	close	command_palette.hint_close
 src/catalog/components/transfer.rs	{} / {}	explorer.op.bytes
 src/catalog/components/window_tab_focus.rs	Add attach	remote_tool.attach_add
 src/catalog/components/window_tab_focus.rs	Add passkey	remote_tool.passkey_add
-src/catalog/foundations_disabled_ink.rs	Close	dag_list.close,explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close
+src/catalog/foundations_disabled_ink.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
 src/catalog/foundations_disabled_ink.rs	Copy address	port_scanner.copy_address
 src/catalog/foundations_disabled_ink.rs	disabled	settings.file_handler.common.disabled
 src/catalog/foundations_rolegaps.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
@@ -659,7 +655,7 @@ src/catalog/foundations_settled.rs	Cancel	button.cancel,download_run.dialog.canc
 src/catalog/foundations_settled.rs	Delete	preset.toolbar.delete,remote_tool.delete
 src/catalog/foundations_settled.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/foundations_settled.rs	Split pane	attach.pending.split_pane
-src/catalog/foundations_settled.rs	transition	dag.rel.transition
+src/catalog/foundations_settled.rs	transition	workflow.rel.transition
 src/catalog/foundations_shape.rs	99+	badge.overflow
 src/catalog/icons.rs	Filter…	port_scanner.search_placeholder
 src/catalog/icons.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
@@ -680,7 +676,7 @@ src/catalog/layouts_remote_row.rs	not connected	remote.row.state.not_connected
 src/catalog/layouts_remote_row.rs	reconnecting	status_bar.remote_reconnecting
 src/catalog/layouts_remote_row.rs	{}	remote.size_sync.names
 src/catalog/layouts_remote_row_tooltip_tests.rs	{}	remote.size_sync.names
-src/catalog/layouts_settled.rs	Error	dag.detail.error
+src/catalog/layouts_settled.rs	Error	workflow.detail.error
 src/catalog/layouts_settled.rs	{}	remote.size_sync.names
 src/catalog/overlays_resize.rs	default	file_handler.picker.default_tag
 src/catalog/overlays_settled.rs	Listening ports	port_scanner.heading

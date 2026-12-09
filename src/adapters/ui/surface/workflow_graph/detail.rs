@@ -31,8 +31,9 @@ pub fn draw_detail(
     node: &WorkflowNodeData,
     now_ms: u64,
 ) -> Option<DetailAction> {
-    let mut action = tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("dag.detail.close"))
-        .then_some(DetailAction::Close);
+    let mut action =
+        tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("workflow.detail.close"))
+            .then_some(DetailAction::Close);
 
     drawer_body(ui, theme, |ui| {
         status_header(ui, theme, node);
@@ -45,25 +46,30 @@ pub fn draw_detail(
         row(
             ui,
             theme,
-            t("dag.detail.on_failure"),
+            t("workflow.detail.on_failure"),
             &on_failure_label(node.on_failure_kind),
         );
         if let Some(started) = node.started_at {
-            row(ui, theme, t("dag.detail.started"), &format_clock(started));
+            row(
+                ui,
+                theme,
+                t("workflow.detail.started"),
+                &format_clock(started),
+            );
         }
         if let Some(d) = node_duration(node, now_ms) {
-            row(ui, theme, t("dag.detail.duration"), &d);
+            row(ui, theme, t("workflow.detail.duration"), &d);
         }
         if let Some(code) = node.exit_code {
-            row(ui, theme, t("dag.detail.exit_code"), &code.to_string());
+            row(ui, theme, t("workflow.detail.exit_code"), &code.to_string());
         }
-        drawer_mono_row(ui, theme, t("dag.detail.task_id"), &node.id);
+        drawer_mono_row(ui, theme, t("workflow.detail.task_id"), &node.id);
 
         vspace(ui, theme.spacing_sm);
         drawer_text_block(
             ui,
             theme,
-            t("dag.detail.command"),
+            t("workflow.detail.command"),
             &node.command_text,
             theme.dag_detail_out_max_height(),
             None,
@@ -76,7 +82,7 @@ pub fn draw_detail(
                 theme,
                 &format!(
                     "{label} \u{b7} {count}",
-                    label = t("dag.detail.dependencies"),
+                    label = t("workflow.detail.dependencies"),
                     count = node.incoming.len()
                 ),
             );
@@ -95,10 +101,10 @@ pub fn draw_detail(
             drawer_text_block(
                 ui,
                 theme,
-                t("dag.detail.error"),
+                t("workflow.detail.error"),
                 err,
                 theme.dag_detail_log_max_height(),
-                Some(t("dag.detail.copy")),
+                Some(t("workflow.detail.copy")),
             );
         }
         if let Some(out) = &node.output_tail {
@@ -106,10 +112,10 @@ pub fn draw_detail(
             drawer_text_block(
                 ui,
                 theme,
-                t("dag.detail.output"),
+                t("workflow.detail.output"),
                 out,
                 theme.dag_detail_out_max_height(),
-                Some(t("dag.detail.copy")),
+                Some(t("workflow.detail.copy")),
             );
         }
     });
@@ -165,7 +171,7 @@ fn awaiting_notice(
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(t_fmt2(
-                        "dag.detail.awaiting_notice",
+                        "workflow.detail.awaiting_notice",
                         provider,
                         &format_duration_ms(now_ms.saturating_sub(since)),
                     ))
@@ -174,7 +180,7 @@ fn awaiting_notice(
                 )
                 .wrap(),
             );
-            open = Button::new(t("dag.detail.open_session"))
+            open = Button::new(t("workflow.detail.open_session"))
                 .variant(ButtonVariant::Secondary)
                 .size(ControlSize::Sm)
                 .show(ui, theme)
@@ -192,7 +198,7 @@ fn unknown_reason(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
     let Some(reason) = &node.unknown_reason else {
         return;
     };
-    section(ui, theme, t("dag.detail.why_unknown"));
+    section(ui, theme, t("workflow.detail.why_unknown"));
     ui.add(
         egui::Label::new(
             egui::RichText::new(reason)
@@ -203,7 +209,7 @@ fn unknown_reason(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
     );
     ui.add(
         egui::Label::new(
-            egui::RichText::new(t("dag.why.retry_or_cancel"))
+            egui::RichText::new(t("workflow.why.retry_or_cancel"))
                 .size(theme.font_size_caption.value())
                 .color(theme.text_muted().to_egui()),
         )
@@ -237,14 +243,14 @@ fn dependency_row(ui: &mut egui::Ui, theme: &Theme, dep: &WorkflowNodeData, rel:
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    resp.on_hover_text(t_fmt("dag.detail.jump_hint", &dep.name))
+    resp.on_hover_text(t_fmt("workflow.detail.jump_hint", &dep.name))
         .clicked()
 }
 
 fn on_failure_label(kind: &str) -> String {
     match kind {
-        "continue_downstream" => t("dag.on_failure.continue_downstream").to_string(),
-        "fallback" => t("dag.on_failure.fallback").to_string(),
-        _ => t("dag.on_failure.abort").to_string(),
+        "continue_downstream" => t("workflow.on_failure.continue_downstream").to_string(),
+        "fallback" => t("workflow.on_failure.fallback").to_string(),
+        _ => t("workflow.on_failure.abort").to_string(),
     }
 }

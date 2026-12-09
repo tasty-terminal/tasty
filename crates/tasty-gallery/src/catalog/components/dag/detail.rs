@@ -251,7 +251,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
         if node.deps.is_empty() {
-            block_label(ui, theme, t("dag.detail.dependencies"));
+            block_label(ui, theme, t("workflow.detail.dependencies"));
             ui.label(
                 egui::RichText::new("root task — no dependencies")
                     .size(caption(theme))
@@ -263,7 +263,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
                 theme,
                 &format!(
                     "{label} \u{b7} {count}",
-                    label = t("dag.detail.dependencies"),
+                    label = t("workflow.detail.dependencies"),
                     count = node.deps.len()
                 ),
             );
@@ -335,7 +335,7 @@ pub fn draw_docked(
             &mut child,
             theme,
             &node.name,
-            tasty_i18n::t("dag.detail.close"),
+            tasty_i18n::t("workflow.detail.close"),
         );
     }
     let jump =

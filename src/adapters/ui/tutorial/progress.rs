@@ -2,6 +2,18 @@
 use crate::app::tutorial_progress::{Receipt, Reply, Save};
 use tasty_tutorial::{TutorialRuntime, all_topics};
 
+/// 이름을 바꾼 단계의 저장값(state.db `resume_step`)을 지금 단계 id로 옮긴다: (주제, 저장된 id, 지금 id).
+/// 이름을 바꾸기 전 판이 state.db에 저장한 `resume_step`을 읽어, 그 단계에서 멈춘 사용자가 같은 단계에서 이어 보게
+/// 하려고 남긴다. 저장된 사용자 데이터를 읽을 때만 쓰고, 저장은 늘 지금 id로 한다.
+const RENAMED_STEPS: &[(&str, &str, &str)] = &[("pipeline", "inspect_dag", "inspect_workflow")];
+
+fn current_step_id<'a>(topic: &str, stored: &'a str) -> &'a str {
+    RENAMED_STEPS
+        .iter()
+        .find(|(t, old, _)| *t == topic && *old == stored)
+        .map_or(stored, |(_, _, new)| *new)
+}
+
 struct Pending {
     topic: Option<usize>,
     generations: Vec<u64>,
@@ -121,13 +133,17 @@ impl History {
                         }
                         let definition = tour.entry(topic);
                         let steps = definition.steps;
+                        let stored = record
+                            .resume_step
+                            .as_deref()
+                            .map(|step| current_step_id(&definition.progress_key(), step));
                         let progress = &mut tour.progress[topic];
                         progress.completed = record.completed;
                         progress.started = record.resume_step.is_some();
                         progress.row_version = record.version;
                         progress.resume = steps
                             .iter()
-                            .position(|step| Some(step.id) == record.resume_step.as_deref())
+                            .position(|step| Some(step.id) == stored)
                             .unwrap_or(0);
                     }
                     tour.save_error = tour.progress.iter().any(|progress| progress.dirty);
