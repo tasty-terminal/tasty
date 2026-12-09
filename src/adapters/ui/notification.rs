@@ -92,12 +92,31 @@ pub(crate) fn summary_data(engine: &EngineRead<'_>) -> SummaryData {
     }
 }
 
-pub(crate) fn toggle_from_sidebar(state: &mut MainViewState, rect: egui::Rect) {
+/// 사이드바 알림 요약에서 연 팝업의 왼쪽 위. 팝업은 요약 옆 작업 영역 쪽에 `spacing_xs` 띄워 열린다. 왼쪽 변의
+/// 사이드바는 요약 오른쪽, 오른쪽 변의 사이드바는 팝업 오른쪽 끝이 요약 왼쪽에서 `spacing_xs` 떨어진 자리다.
+/// 창 안에 두는 일은 팝업 관리자가 맡는다(`clamp_to_screen`). 제 크기를 지킨 채 축마다 따로 창 안으로 밀고 창보다
+/// 큰 팝업만 창 크기로 줄인다(정본 키트 `keepInRoom`). 작업 영역이 좁으면 팝업이 연 사이드바 위에 겹친다.
+pub(crate) fn sidebar_popup_pos(rect: egui::Rect, side: tasty_bay_layout::BaySide) -> egui::Pos2 {
     let th = crate::theme::theme();
-    let pos = egui::pos2(
-        rect.right() + th.spacing_xs.value(),
+    let gap = th.spacing_xs.value();
+    let x = match side {
+        tasty_bay_layout::BaySide::Right => {
+            rect.left() - gap - th.notifications_popup_width().value()
+        }
+        _ => rect.right() + gap,
+    };
+    egui::pos2(
+        x,
         (rect.bottom() - th.notifications_popup_height().value()).max(th.spacing_sm.value()),
-    );
+    )
+}
+
+pub(crate) fn toggle_from_sidebar(
+    state: &mut MainViewState,
+    rect: egui::Rect,
+    side: tasty_bay_layout::BaySide,
+) {
+    let pos = sidebar_popup_pos(rect, side);
     state.dispatch_intent(
         crate::intent::UiIntent::TogglePopup(
             crate::intent::OpenRequest::new(

@@ -83,8 +83,8 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 메인 창의 배치는 `src/adapters/ui/bay.rs`가 만든다.
 
-- `main_layout`이 사이드바의 보임 여부와 `[bars]` 설정에서 좌측 Bay 하나짜리 배치를 만든다. 두께는
-  그 변의 폭 단계(UI 배율과 무관한 px)다.
+- `main_layout`이 사이드바의 보임 여부와 `[bars]` 설정에서 Bay 하나짜리 배치를 만든다. 변은 `[bars] sidebar`
+  (좌 또는 우)이고 두께는 그 변의 폭 단계(UI 배율과 무관한 px)다. 배치를 읽는 쪽은 `sidebar_side`로 변을 얻는다.
 - 배치는 프레임마다 `prepare_redraw`가 PTY 격자를 맞추기 전에 확정한다(`MainViewState::settle_bay_layout`).
   배치가 바뀌었으면 OS 배율 변경과 같은 갈래로 새 터미널의 기본 격자를 한 번 갱신한다(전체화면 무대 중에는
   무대 종료 뒤로 미룬다, `take_default_grid_resync`). 그 프레임의 PTY 격자, 입력 준비, 사이드바·다시 여는 탭,
@@ -92,9 +92,12 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 - `work_area`가 타이틀바 아래 사각형을 `bounds`로 넘겨 가운데 사각형을 받고 상태바 높이를 뺀다.
   터미널 격자, 마우스 판정, 그리기가 모두 이 사각형을 쓴다.
 - `reopen_area`는 `work_area`를 상태바 높이 0으로 불러, 상태바 줄까지 포함한 작업 영역을 egui
-  좌표로 낸다. 숨긴 사이드바를 다시 여는 탭이 이 영역의 왼쪽 변에 선다.
+  좌표로 낸다. 숨긴 사이드바를 다시 여는 탭이 이 영역에서 사이드바가 있던 변에 선다.
+- `sidebar_edge_x`는 사이드바와 작업 영역이 만나는 x를 같은 `solve` 결과에서 낸다. 사이드바 구분선이 이 x에 선다.
 - `boot_area`가 첫 터미널 격자를 계산할 영역을 낸다. 타이틀바와 상태바를 빼지 않는다.
-- 사이드바는 egui `SidePanel`로 그린다. 폭은 같은 배치에서 읽는다. egui가 패널 영역으로
+- 메인 창의 최소 크기는 `MIN_WINDOW_SIZE`(640×480 논리 px)이고 첫 창과 새 창이 같은 상수를 쓴다. 좌·우에 wide
+  사이드바를 함께 두어도 가운데가 남는 크기다.
+- 사이드바는 egui `SidePanel`(변에 따라 `left`·`right`, id는 `workspace_sidebar`로 같다)로 그린다. 폭은 같은 배치에서 읽는다. egui가 패널 영역으로
   포인터 입력과 커서를 판정하므로 패널 등록을 유지한다.
 - 펼친 사이드바의 안쪽은 위젯 목록이다. `crates/tasty-sidebar/src/widgets.rs`의 등록부가 위젯의
   id, 놓을 수 있는 변, 길이를 갖고 `draw_stack`이 `solve_stack`의 결과대로 위젯을 그린다

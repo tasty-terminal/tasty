@@ -437,14 +437,7 @@ impl MainView {
     /// 맡아 부르지 않는다.
     #[cfg(not(target_os = "macos"))]
     fn pointer_on_reopen_tab(&self) -> bool {
-        let Some(shown) = self.state.sidebar_reopen_shown else {
-            return false;
-        };
-        self.pointer_logical().is_some_and(|pos| {
-            shown.contains(pos)
-                && self.base.gpu.egui_ctx.layer_id_at(pos)
-                    == Some(crate::adapters::ui::sidebar::reopen::reopen_layer_id())
-        })
+        pointer_on_reopen_tab(&self.state, &self.base.gpu.egui_ctx, self.pointer_logical())
     }
 
     /// 지금 포인터의 논리 좌표.
@@ -511,10 +504,11 @@ impl MainView {
     fn try_begin_os_resize(&mut self, button: MouseButton, button_state: ElementState) -> bool {
         if button == MouseButton::Left
             && button_state == ElementState::Pressed
-            && !resize_should_yield_to_content(
-                self.state.resize_edge_widget_hovered || self.pointer_on_reopen_tab(),
+            && !os_resize_yields_to_content(
+                &self.state,
+                &self.base.gpu.egui_ctx,
+                self.pointer_logical(),
                 self.mouse_overlay_open(),
-                self.state.banner_hovered,
                 super::fullscreen_window::window_size_is_locked(&self.base.winit),
             )
             && let Some(pos) = self.cursor_position
@@ -1408,6 +1402,43 @@ fn left_click_local_select(
     tracking == tasty_terminal::MouseTrackingMode::None || shift || bypass_active
 }
 
+/// 포인터(논리 좌표 `pointer`) 아래 맨 위 층이 사이드바를 다시 여는 탭인지(`MainView::pointer_on_reopen_tab`).
+/// 직전 패스에 탭을 보이게 그린 사각형(`sidebar_reopen_shown`)과 `ctx`의 층 순서로 판정한다.
+// 이유: macOS 는 네이티브 데코라 호출부(`pointer_on_reopen_tab` 메서드)가 그 빌드에서 빠진다.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn pointer_on_reopen_tab(
+    state: &crate::state::MainViewState,
+    ctx: &egui::Context,
+    pointer: Option<egui::Pos2>,
+) -> bool {
+    let Some(shown) = state.sidebar_reopen_shown else {
+        return false;
+    };
+    pointer.is_some_and(|pos| {
+        shown.contains(pos)
+            && ctx.layer_id_at(pos) == Some(crate::adapters::ui::sidebar::reopen::reopen_layer_id())
+    })
+}
+
+/// 창 가장자리 누름이 OS 리사이즈 대신 내용에 양보하는지(`MainView::try_begin_os_resize`의 판정). 직전 패스가
+/// 남긴 위젯 우선권(타이틀바·상태 바·사이드바 위젯), 맨 위의 다시 여는 탭, 오버레이·배너·창 크기 잠금을 본다.
+// 이유: macOS 는 네이티브 데코라 호출부 `try_begin_os_resize` 가 그 빌드에서 빠진다.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn os_resize_yields_to_content(
+    state: &crate::state::MainViewState,
+    ctx: &egui::Context,
+    pointer: Option<egui::Pos2>,
+    overlay_open: bool,
+    window_size_locked: bool,
+) -> bool {
+    resize_should_yield_to_content(
+        state.resize_edge_widget_hovered || pointer_on_reopen_tab(state, ctx, pointer),
+        overlay_open,
+        state.banner_hovered,
+        window_size_locked,
+    )
+}
+
 /// 실제 위젯이나 오버레이가 입력을 받는 위치에서는 창 리사이즈를 시작하지 않는다.
 /// 패널 전체 영역을 제외하면 타이틀바·상태바의 빈 가장자리도 사용할 수 없게 된다.
 /// 팝업은 양보 대상이 아니다. OS 창 테두리는 팝업 범위 트리 밖이라 창을 덮거나 펼친 팝업이 있어도 테두리
@@ -2229,5 +2260,131 @@ mod drag_button_tests {
         assert_eq!(mouse_report_cb(2, true, false, false, false), 34);
         assert_eq!(mouse_report_cb(1, true, false, false, false), 33);
         assert_eq!(mouse_report_cb(0, true, false, false, false), 32);
+    }
+}
+
+/// 창 가장자리 누름의 양보 판정(`os_resize_yields_to_content`)을 실제 사이드바·다시 여는 탭 그리기 패스 뒤에 본다.
+#[cfg(test)]
+mod os_resize_yield_tests {
+    use super::os_resize_yields_to_content;
+    use crate::state::MainViewState;
+    use crate::state::tests::test_state;
+
+    const SCREEN: egui::Vec2 = egui::vec2(1280.0, 800.0);
+
+    fn raw(pointer: egui::Pos2) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events: vec![egui::Event::PointerMoved(pointer)],
+            ..Default::default()
+        }
+    }
+
+    fn bars() -> crate::settings::BarsSettings {
+        crate::settings::BarsSettings {
+            sidebar: "right".to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// 오른쪽 변에 펼친 사이드바를 `pointer` 아래로 두 패스 그리고(hover가 다음 패스에 반영된다) 도구 버튼 자리를
+    /// 돌려준다. 패스마다 위젯 우선권을 새로 판정한다(창 크롬 그리기와 같다).
+    fn draw_sidebar(
+        ctx: &egui::Context,
+        state: &mut MainViewState,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        pointer: egui::Pos2,
+    ) -> Option<egui::Rect> {
+        state.bay_layout = crate::adapters::ui::bay::main_layout(true, &bars());
+        let mut tools = None;
+        for _ in 0..2 {
+            state.resize_edge_widget_hovered = false;
+            drop(ctx.run(raw(pointer), |ctx| {
+                // 이유: 이 시험은 그 패스가 남긴 위젯 우선권과 앵커만 본다.
+                let _ = crate::adapters::ui::sidebar::full::draw_full_sidebar(
+                    ctx,
+                    state,
+                    engine,
+                    tasty_bay_layout::BaySide::Right,
+                    1.0,
+                    0,
+                );
+                tools = tasty_sidebar::SidebarAnchor::Tools.rect(ctx);
+            }));
+        }
+        tools
+    }
+
+    /// 오른쪽 사이드바를 숨겨 다시 여는 탭을 `pointer` 아래로 두 패스 그린다.
+    fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, pointer: egui::Pos2) {
+        state.sidebar_visible = false;
+        state.bay_layout = crate::adapters::ui::bay::main_layout(false, &bars());
+        for _ in 0..2 {
+            state.resize_edge_widget_hovered = false;
+            drop(ctx.run(raw(pointer), |ctx| {
+                crate::adapters::ui::sidebar::reopen::draw_reopen_tab(ctx, state, 1.0);
+            }));
+        }
+    }
+
+    /// Given 오른쪽 변의 사이드바, When 창 동쪽 가장자리 밴드에 걸친 도구 버튼 위를 누르면, Then 누름이 OS
+    /// 리사이즈 대신 버튼에 간다. 같은 밴드의 빈 배경에서는 리사이즈가 시작된다.
+    #[test]
+    fn the_east_band_yields_to_a_right_sidebar_widget_but_not_to_its_background() {
+        let (mut state, mut session) = test_state();
+        let engine = session.borrow_mut();
+        let ctx = egui::Context::default();
+        let tools = draw_sidebar(&ctx, &mut state, &engine.read(), egui::Pos2::ZERO)
+            .expect("the tools button is painted");
+        let on_band = egui::pos2(SCREEN.x - 2.0, tools.center().y);
+        assert!(tools.contains(on_band), "{tools:?}");
+        draw_sidebar(&ctx, &mut state, &engine.read(), on_band);
+        assert!(os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(on_band),
+            false,
+            false
+        ));
+
+        let empty = egui::pos2(SCREEN.x - 2.0, tools.top() - 120.0);
+        draw_sidebar(&ctx, &mut state, &engine.read(), empty);
+        assert!(!os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(empty),
+            false,
+            false
+        ));
+    }
+
+    /// Given 숨긴 오른쪽 사이드바의 다시 여는 탭, When 창 동쪽 가장자리의 탭 위를 누르면, Then 누름이 탭에 간다.
+    /// 탭 밖 같은 밴드의 빈 배경에서는 리사이즈가 시작된다.
+    #[test]
+    fn the_east_band_yields_to_the_right_reopen_tab_but_not_beside_it() {
+        let (mut state, _session) = test_state();
+        let ctx = egui::Context::default();
+        draw_tab(&ctx, &mut state, egui::Pos2::ZERO);
+        let tab = state.sidebar_reopen_shown.expect("the tab is shown");
+        assert_eq!(tab.right(), SCREEN.x, "{tab:?}");
+        let on_tab = egui::pos2(SCREEN.x - 2.0, tab.center().y);
+        draw_tab(&ctx, &mut state, on_tab);
+        assert!(os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(on_tab),
+            false,
+            false
+        ));
+
+        let beside = egui::pos2(SCREEN.x - 2.0, tab.bottom() + 120.0);
+        draw_tab(&ctx, &mut state, beside);
+        assert!(!os_resize_yields_to_content(
+            &state,
+            &ctx,
+            Some(beside),
+            false,
+            false
+        ));
     }
 }

@@ -246,3 +246,57 @@ fn settling_the_same_layout_reports_no_change() {
     assert!(!state.settle_bay_layout(&bars));
     assert!(state.settle_bay_layout(&bars_with("narrow")));
 }
+
+fn bars_on(side: &str) -> BarsSettings {
+    BarsSettings {
+        sidebar: side.to_string(),
+        ..BarsSettings::default()
+    }
+}
+
+/// 같은 폭으로 사이드바를 왼쪽에서 오른쪽으로 옮긴 프레임에, 작업 영역이 창 왼쪽 끝으로 옮기고 기본 격자를 한 번
+/// 낸다. 격자 크기는 그대로다.
+#[test]
+fn moving_the_sidebar_to_the_other_edge_regrids_once_in_the_same_frame() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let engine = engine.read();
+    let left = frame(&mut state, &engine, &bars_on("left"), false);
+    frame(&mut state, &engine, &bars_on("left"), false);
+    assert_eq!(left.terminal_x, 212.0);
+
+    let right = frame(&mut state, &engine, &bars_on("right"), false);
+    assert_eq!(right.terminal_x, 0.0);
+    assert_eq!(right.terminal, left.terminal);
+    assert_eq!(right.default_grids, vec![grid_of(terminal_rect(&state))]);
+    let next = frame(&mut state, &engine, &bars_on("right"), false);
+    assert!(next.default_grids.is_empty());
+}
+
+/// 오른쪽 사이드바도 `toggle_sidebar`(보임 상태 뒤집기)가 그 하나의 사이드바를 숨기고 다시 연다. 숨기면 작업 영역이
+/// 창 전체 폭이고, 열면 오른쪽 폭만큼 준다. 왼쪽 끝은 두 경우 모두 0이다.
+#[test]
+fn toggling_a_right_sidebar_hides_and_shows_it() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let engine = engine.read();
+    let right = bars_on("right");
+    frame(&mut state, &engine, &right, false);
+    assert_eq!(terminal_rect(&state).width.value(), W - 212.0);
+
+    state.sidebar_visible = !state.sidebar_visible;
+    let hidden = frame(&mut state, &engine, &right, false);
+    assert!(!crate::adapters::ui::bay::sidebar_shown(&state.bay_layout));
+    assert_eq!(
+        crate::adapters::ui::bay::sidebar_side(&state.bay_layout),
+        Some(tasty_bay_layout::BaySide::Right)
+    );
+    assert_eq!(hidden.terminal_x, 0.0);
+    assert_eq!(terminal_rect(&state).width.value(), W);
+
+    state.sidebar_visible = !state.sidebar_visible;
+    let shown = frame(&mut state, &engine, &right, false);
+    assert!(crate::adapters::ui::bay::sidebar_shown(&state.bay_layout));
+    assert_eq!(shown.terminal_x, 0.0);
+    assert_eq!(terminal_rect(&state).width.value(), W - 212.0);
+}

@@ -119,7 +119,7 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 ### 영역
 
 - **타이틀바** (최상단, OS별 CSD) → [`features/window-chrome/`](../window-chrome/index.md)
-- **사이드바** (좌측, 전체 높이) → [`features/sidebar/`](../sidebar/index.md)
+- **사이드바** (좌측 또는 우측, 전체 높이) → [`features/sidebar/`](../sidebar/index.md)
 - **작업 영역** (중앙) — Workspace/Pane/Tab/Surface 도메인 + 두 레벨 레이아웃 → [`features/work-area/`](../work-area/index.md). 탭 스트립 시각은 [`features/workspace-tabs/`](../workspace-tabs/index.md).
 - **상태바** (하단) → [`features/workspace-status-bar/`](../workspace-status-bar/index.md)
 

@@ -118,6 +118,7 @@ pub(crate) fn draw(
     props: &SidebarFullProps<'_>,
     actions: &mut Vec<SidebarFullAction>,
     resize_priority_hovered: &mut bool,
+    tooltips: &mut Vec<egui::Rect>,
 ) {
     let th = props.theme;
     let slot_height = ui.max_rect().height();
@@ -228,6 +229,7 @@ pub(crate) fn draw(
                                 actions,
                                 &mut card_rects,
                                 resize_priority_hovered,
+                                tooltips,
                             );
                         }
                     }
@@ -265,6 +267,7 @@ pub(crate) fn draw(
                         actions,
                         &mut card_rects,
                         resize_priority_hovered,
+                        tooltips,
                     );
                 }
 
@@ -483,7 +486,7 @@ fn draw_category_header(
 }
 
 /// 워크스페이스 행과 드래그 영역을 그린다. 액션 대상은 전역 인덱스다.
-#[allow(clippy::too_many_arguments)] // reason: 표시 입력은 이미 props 로 묶었고 남은 셋은 호출부가 루프 밖에서 따로 쓰는 &mut 출력이다
+#[allow(clippy::too_many_arguments)] // reason: 표시 입력은 이미 props 로 묶었고 남은 넷은 호출부가 루프 밖에서 따로 쓰는 &mut 출력이다
 fn draw_ws_row(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
@@ -495,6 +498,7 @@ fn draw_ws_row(
     actions: &mut Vec<SidebarFullAction>,
     card_rects: &mut Vec<(usize, egui::Rect)>,
     resize_priority_hovered: &mut bool,
+    tooltips: &mut Vec<egui::Rect>,
 ) {
     let th = props.theme;
     let fade = tasty_ui_widgets::num_keycap_fade(
@@ -523,7 +527,7 @@ fn draw_ws_row(
     }
     let card_response = ui.interact(card_rect, card_id, egui::Sense::click_and_drag());
     *resize_priority_hovered |= card_response.hovered();
-    card_status::show_card_tooltips(
+    tooltips.extend(card_status::show_card_tooltips(
         ui,
         th,
         ws,
@@ -531,7 +535,8 @@ fn draw_ws_row(
         &card_response,
         props.occupied_hover,
         props.mirror_hover,
-    );
+        props.work_area.tooltip_placement(),
+    ));
 
     if card_response.clicked() {
         actions.push(SidebarFullAction::WorkspaceClicked(global_idx));

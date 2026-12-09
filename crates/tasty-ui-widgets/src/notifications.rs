@@ -4,7 +4,10 @@ mod panel;
 mod summary;
 
 pub use panel::{NotificationAction, NotificationPanelState, notification_panel};
-pub use summary::{NotificationSummary, notification_summary, notification_summary_block_height};
+pub use summary::{
+    NotificationSummary, notification_summary, notification_summary_block_height,
+    notification_summary_toward,
+};
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;

@@ -439,7 +439,10 @@ pub use toggle::{
     checkbox, checkbox_width, checkbox_with_label_color, checkbox_wrapping, switch,
     switch_on_raised, switch_with_label_color,
 };
-pub use tooltip::{Tooltip, TooltipPlacement, tooltip_hover_delay_elapsed};
+pub use tooltip::{
+    Tooltip, TooltipPlacement, hover_tooltip_above_end, hover_tooltip_toward, shown_tooltip_rect,
+    tooltip_hover_delay_elapsed,
+};
 
 pub use bar_reopen::{
     BarReopenEdge, BarReopenState, bar_reopen_button, bar_reopen_rect, paint_bar_reopen,
@@ -461,7 +464,7 @@ pub use webview_page_tile::{
 pub use notifications::{
     NotificationAction, NotificationLabels, NotificationPanelState, NotificationRow,
     NotificationSummary, NotificationTone, notification_item_expanded, notification_panel,
-    notification_summary, notification_summary_block_height,
+    notification_summary, notification_summary_block_height, notification_summary_toward,
 };
 
 pub use settings_anomaly::{AnomalySection, settings_anomaly};

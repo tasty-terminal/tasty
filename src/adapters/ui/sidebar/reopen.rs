@@ -19,19 +19,35 @@ pub(crate) fn draw_reopen_tab(
 ) -> bool {
     let was_shown = state.sidebar_reopen_shown.take();
     state.sidebar_reopen_tip = None;
-    // 탭이 포인터 아래에서 사라지면 포인터가 움직이지 않아도 창이 리사이즈 커서를 다시 판정한다.
-    let recheck_if_gone = |ctx: &egui::Context, state: &mut MainViewState| {
-        if was_shown.is_some_and(|rect| {
-            ctx.pointer_latest_pos()
-                .is_some_and(|pos| rect.contains(pos))
-        }) {
-            state.recheck_resize_cursor = true;
-        }
-    };
+    let drawn = draw_tab(ctx, state, scale_factor);
+    // 탭이 포인터 아래에서 사라지거나 반대편 변으로 옮기면 포인터가 움직이지 않아도 창이 리사이즈 커서를 다시
+    // 판정한다. 직전 탭 사각형 안에 있던 포인터가 이번 탭 사각형 밖이면 요청한다.
+    if let (Some(before), Some(pos)) = (was_shown, ctx.pointer_latest_pos())
+        && before.contains(pos)
+        && !state
+            .sidebar_reopen_shown
+            .is_some_and(|now| now.contains(pos))
+    {
+        state.recheck_resize_cursor = true;
+    }
+    drawn
+}
+
+/// 다시 여는 탭이 붙는 작업 영역의 변. 사이드바가 선 변과 같다. 작업 영역은 비켜서지 않으므로 오른쪽 탭은 맨
+/// 오른쪽 pane 탭 줄의 마지막 16px, 곧 탭 줄 오른쪽 끝 빈 칸(`tab-strip-action-slot`)의 끝을 덮는다. 탭이 넘쳐도 스크롤
+/// 화살표는 그 빈 칸 왼쪽에 서므로 덮이지 않는다(정본 탭 줄 규격대로. 넘칠 때 화살표를 덮는다는 정본 노트와는 다르다).
+fn reopen_edge(layout: &tasty_bay_layout::BayLayout) -> BarReopenEdge {
+    match super::super::bay::sidebar_side(layout) {
+        Some(tasty_bay_layout::BaySide::Right) => BarReopenEdge::Right,
+        _ => BarReopenEdge::Left,
+    }
+}
+
+fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, scale_factor: f32) -> bool {
     if super::super::bay::sidebar_shown(&state.bay_layout) {
-        recheck_if_gone(ctx, state);
         return false;
     }
+    let edge = reopen_edge(&state.bay_layout);
     let th = crate::theme::theme();
     let area = super::super::bay::reopen_area(
         ctx.screen_rect(),
@@ -39,9 +55,8 @@ pub(crate) fn draw_reopen_tab(
         super::super::titlebar::top_inset(scale_factor),
         scale_factor,
     );
-    let rect = bar_reopen_rect(&th, area, BarReopenEdge::Left, state.sidebar_reopen_along);
+    let rect = bar_reopen_rect(&th, area, edge, state.sidebar_reopen_along);
     if state.banners.card_rects().any(|card| card.intersects(rect)) {
-        recheck_if_gone(ctx, state);
         return false;
     }
     let label = crate::i18n::t("sidebar.show_button");
@@ -58,9 +73,7 @@ pub(crate) fn draw_reopen_tab(
         .interactable(sized)
         // 포인터만 받는다. 지정하지 않으면 Area 자체가 키보드 정지점(`Sense::click()`)을 만든다.
         .sense(egui::Sense::CLICK)
-        .show(ctx, |ui| {
-            bar_reopen_button(ui, &th, rect, BarReopenEdge::Left, label)
-        })
+        .show(ctx, |ui| bar_reopen_button(ui, &th, rect, edge, label))
         .inner;
     if sized {
         state.sidebar_reopen_shown = Some(rect);

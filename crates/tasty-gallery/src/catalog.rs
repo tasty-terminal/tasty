@@ -13,6 +13,7 @@ pub mod foundations_uiscale;
 pub mod icons;
 pub mod icons_keys;
 pub mod layouts_attention;
+pub mod layouts_bars;
 pub mod layouts_remote_row;
 pub mod layouts_settled;
 pub mod overlays_resize;
@@ -2209,6 +2210,18 @@ pub fn pages() -> Vec<Page> {
                             components::sidebar::draw_attached_ring,
                         ),
                     ],
+                ),
+                section(
+                    "bars",
+                    "Bars and widgets",
+                    vec![spec(
+                        "sidebar-width-steps-and-the-right-edge",
+                        "Sidebar — width steps, the right edge, and the UI scale",
+                        Some(
+                            "A sidebar stands on the left or the right edge and takes one of three width steps: narrow 176, medium 212 (the default), wide 256. The width is apart from the UI scale. On the right edge the separator is on its left, the Collapse glyph points right, and what opens from it opens toward the work area.",
+                        ),
+                        layouts_bars::draw,
+                    )],
                 ),
                 section(
                     "tabs",

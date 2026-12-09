@@ -287,6 +287,7 @@ mod tests {
     fn bars_the_window_did_not_touch_keep_their_current_values() {
         let opened = Settings::default();
         let mut current = opened.clone();
+        current.bars.sidebar = "right".into();
         current.bars.left.width = "wide".into();
         current.bars.right.width = "narrow".into();
         let mut edited = opened.clone();

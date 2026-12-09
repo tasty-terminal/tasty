@@ -12,7 +12,7 @@ pub(super) mod workspaces;
 #[cfg(test)]
 mod tests;
 
-use super::view::{SidebarFullAction, SidebarFullProps};
+use super::view::{DrawSink, SidebarFullProps};
 use tasty_bay_layout::{BaySide, StackLength, solve_stack};
 use tasty_type_geometry::length::LogicalPx;
 
@@ -29,7 +29,7 @@ pub(super) enum BayWidget {
     Toolbar,
 }
 
-/// 메인 창 좌측 Bay의 위젯 목록. 위에서 아래 순서다.
+/// 메인 창 사이드바(사이드바가 선 좌·우 변의 Bay)의 위젯 목록. 위에서 아래 순서다.
 pub(super) const DEFAULT_STACK: [BayWidget; 4] = [
     BayWidget::Header,
     BayWidget::Workspaces,
@@ -77,25 +77,23 @@ impl BayWidget {
         !matches!(self, Self::Workspaces)
     }
 
-    fn draw(
-        self,
-        ui: &mut egui::Ui,
-        props: &SidebarFullProps<'_>,
-        actions: &mut Vec<SidebarFullAction>,
-        resize_priority_hovered: &mut bool,
-    ) {
+    fn draw(self, ui: &mut egui::Ui, props: &SidebarFullProps<'_>, sink: &mut DrawSink) {
         match self {
-            Self::Header => header::draw(ui, props, actions, resize_priority_hovered),
-            Self::Workspaces => workspaces::draw(ui, props, actions, resize_priority_hovered),
-            Self::Notifications => {
-                notifications::draw(ui, props, actions, resize_priority_hovered);
-            }
+            Self::Header => header::draw(ui, props, sink),
+            Self::Workspaces => workspaces::draw(
+                ui,
+                props,
+                &mut sink.actions,
+                &mut sink.resize_priority_hovered,
+                &mut sink.tooltips,
+            ),
+            Self::Notifications => notifications::draw(ui, props, sink),
             Self::Toolbar => toolbar::draw(
                 ui,
                 props,
                 &toolbar::DEFAULT_ITEMS,
-                actions,
-                resize_priority_hovered,
+                &mut sink.actions,
+                &mut sink.resize_priority_hovered,
             ),
         }
     }
@@ -109,8 +107,7 @@ pub(super) fn draw_stack(
     side: BaySide,
     stack: &[BayWidget],
     props: &SidebarFullProps<'_>,
-    actions: &mut Vec<SidebarFullAction>,
-    resize_priority_hovered: &mut bool,
+    sink: &mut DrawSink,
 ) {
     let stack: Vec<BayWidget> = stack
         .iter()
@@ -150,7 +147,7 @@ pub(super) fn draw_stack(
             if kind.clips_to_slot() {
                 child.set_clip_rect(slot.intersect(ui.clip_rect()));
             }
-            kind.draw(&mut child, props, actions, resize_priority_hovered);
+            kind.draw(&mut child, props, sink);
         }
     };
 

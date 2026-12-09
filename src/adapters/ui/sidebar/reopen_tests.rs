@@ -12,12 +12,22 @@ enum Pointer {
     Release(egui::Pos2),
 }
 
+/// `side` 변에 사이드바를 두는 바 설정.
+fn bars(side: &str) -> crate::settings::BarsSettings {
+    crate::settings::BarsSettings {
+        sidebar: side.to_string(),
+        ..Default::default()
+    }
+}
+
 /// 한 패스를 돈다: 프레임 앞에서 배치를 확정하고(`prepare_redraw`와 같다) 탭을 그린다. 그렸는지를 돌려준다.
 fn frame(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer) -> bool {
-    state.bay_layout = crate::adapters::ui::bay::main_layout(
-        state.sidebar_visible,
-        &crate::settings::BarsSettings::default(),
-    );
+    frame_on(ctx, state, pointer, "left")
+}
+
+/// `side` 변의 사이드바로 한 패스를 돈다.
+fn frame_on(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer, side: &str) -> bool {
+    state.bay_layout = crate::adapters::ui::bay::main_layout(state.sidebar_visible, &bars(side));
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
         ..Default::default()
@@ -47,12 +57,16 @@ fn frame(ctx: &egui::Context, state: &mut MainViewState, pointer: Pointer) -> bo
 
 /// 숨긴 상태의 탭 자리. 작업 영역은 타이틀바 아래 창 전체다(사이드바가 숨었고 상태 바 줄을 포함한다).
 fn expected_rect(along: Option<f32>) -> egui::Rect {
+    expected_rect_on(along, BarReopenEdge::Left)
+}
+
+fn expected_rect_on(along: Option<f32>, edge: BarReopenEdge) -> egui::Rect {
     let th = crate::theme::theme();
     let area = egui::Rect::from_min_max(
         egui::pos2(0.0, th.titlebar_height.value()),
         SCREEN.to_pos2(),
     );
-    bar_reopen_rect(&th, area, BarReopenEdge::Left, along)
+    bar_reopen_rect(&th, area, edge, along)
 }
 
 fn click(ctx: &egui::Context, state: &mut MainViewState, pos: egui::Pos2) {
@@ -209,10 +223,17 @@ fn frame_over_button(
     events: Vec<egui::Event>,
     button: egui::Rect,
 ) -> bool {
-    state.bay_layout = crate::adapters::ui::bay::main_layout(
-        state.sidebar_visible,
-        &crate::settings::BarsSettings::default(),
-    );
+    frame_over_button_on(ctx, state, events, button, "left")
+}
+
+fn frame_over_button_on(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    events: Vec<egui::Event>,
+    button: egui::Rect,
+    side: &str,
+) -> bool {
+    state.bay_layout = crate::adapters::ui::bay::main_layout(state.sidebar_visible, &bars(side));
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
         events,
@@ -295,10 +316,8 @@ fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
     state.sidebar_visible = false;
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
     for step in 0..6 {
-        state.bay_layout = crate::adapters::ui::bay::main_layout(
-            state.sidebar_visible,
-            &crate::settings::BarsSettings::default(),
-        );
+        state.bay_layout =
+            crate::adapters::ui::bay::main_layout(state.sidebar_visible, &bars("left"));
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
             time: Some(f64::from(step) * delay),
@@ -315,4 +334,211 @@ fn the_tab_tooltip_leaves_its_rect_for_the_webview_holes() {
     state.sidebar_visible = true;
     frame(&ctx, &mut state, Pointer::Idle);
     assert_eq!(state.sidebar_reopen_tip, None);
+}
+
+// ── 오른쪽 변 ──
+
+/// Given 오른쪽 변의 사이드바를 숨긴 창, Then 탭이 작업 영역 오른쪽 변에 서고 툴팁은 탭 왼쪽(작업 영역 쪽)에 서며 그
+/// 사각형이 WebView 구멍으로 남는다.
+#[test]
+fn a_right_sidebar_reopens_from_the_right_edge_with_its_tooltip_on_the_left() {
+    let (mut state, _session) = test_state();
+    let ctx = egui::Context::default();
+    let rect = expected_rect_on(None, BarReopenEdge::Right);
+    assert_eq!(rect.right(), SCREEN.x);
+    state.sidebar_visible = false;
+    let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
+    for step in 0..6 {
+        state.bay_layout = crate::adapters::ui::bay::main_layout(false, &bars("right"));
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            time: Some(f64::from(step) * delay),
+            events: vec![egui::Event::PointerMoved(rect.center())],
+            ..Default::default()
+        };
+        drop(ctx.run(raw, |ctx| {
+            draw_reopen_tab(ctx, &mut state, 1.0);
+        }));
+    }
+    assert_eq!(state.sidebar_reopen_shown, Some(rect));
+    assert_eq!(ctx.layer_id_at(rect.center()), Some(reopen_layer_id()));
+    let tip = state.sidebar_reopen_tip.expect("the tooltip is shown");
+    assert!(tip.right() <= rect.left(), "{tip:?} beside {rect:?}");
+}
+
+/// Given 오른쪽 탭 자리 아래에 작업 영역의 컨트롤(탭 줄 끝 빈 칸 등), When 탭을 누르고 떼면, Then 탭이 누름을 받아
+/// 사이드바가 보이고 아래 컨트롤은 누름을 받지 않는다.
+#[test]
+fn the_right_tab_takes_the_press_over_the_work_area_beneath_it() {
+    let (mut state, _session) = test_state();
+    let ctx = egui::Context::default();
+    let rect = expected_rect_on(None, BarReopenEdge::Right);
+    let under = rect.expand(4.0);
+    let at = rect.center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    state.sidebar_visible = false;
+    frame_over_button_on(&ctx, &mut state, vec![], under, "right");
+    frame_over_button_on(
+        &ctx,
+        &mut state,
+        vec![egui::Event::PointerMoved(at)],
+        under,
+        "right",
+    );
+    assert_eq!(state.sidebar_reopen_shown, Some(rect));
+    frame_over_button_on(&ctx, &mut state, vec![press(true)], under, "right");
+    let under_clicked = frame_over_button_on(&ctx, &mut state, vec![press(false)], under, "right");
+    assert!(!under_clicked);
+    assert!(state.sidebar_visible);
+}
+
+/// Given 포인터가 숨긴 사이드바의 탭 위에 멈춘 채, When 숨긴 그대로 사이드바 변을 바꿔 탭이 반대편으로 옮기면, Then
+/// 그 패스가 창에 리사이즈 커서를 다시 판정하라고 남긴다(좌 → 우, 우 → 좌).
+#[test]
+fn a_tab_that_moves_to_the_other_edge_asks_for_the_resize_cursor_again() {
+    for (from, to, edge) in [
+        ("left", "right", BarReopenEdge::Left),
+        ("right", "left", BarReopenEdge::Right),
+    ] {
+        let (mut state, _session) = test_state();
+        let ctx = egui::Context::default();
+        let rect = expected_rect_on(None, edge);
+        state.sidebar_visible = false;
+        frame_on(&ctx, &mut state, Pointer::Idle, from);
+        frame_on(&ctx, &mut state, Pointer::MoveTo(rect.center()), from);
+        assert_eq!(state.sidebar_reopen_shown, Some(rect));
+        assert!(!state.recheck_resize_cursor);
+        assert!(frame_on(&ctx, &mut state, Pointer::Idle, to));
+        assert!(state.recheck_resize_cursor, "{from} -> {to}");
+        assert_ne!(state.sidebar_reopen_shown, Some(rect));
+    }
+}
+
+/// Given 오른쪽 변의 사이드바, When 단축키로 숨기면, Then 탭은 왼쪽에서와 같은 높이(마지막 접기 버튼 높이)에 선다.
+#[test]
+fn the_right_tab_stands_at_the_same_height_as_the_left_one() {
+    let (mut state, _session) = test_state();
+    let ctx = egui::Context::default();
+    state.sidebar_reopen_along = Some(96.0);
+    state.sidebar_visible = false;
+    frame_on(&ctx, &mut state, Pointer::Idle, "right");
+    frame_on(&ctx, &mut state, Pointer::Idle, "right");
+    let right = state.sidebar_reopen_shown.expect("drawn");
+    assert_eq!(right.top(), expected_rect(Some(96.0)).top());
+    assert_eq!(right, expected_rect_on(Some(96.0), BarReopenEdge::Right));
+}
+
+/// Given 오른쪽 사이드바를 숨기고 맨 오른쪽 pane 탭 줄이 넘쳐 스크롤 화살표가 나온 창(실제 탭 줄 그리기), Then 다시
+/// 여는 탭은 탭 줄 오른쪽 끝 빈 칸(`tab-strip-action-slot`)의 마지막 16px을 덮고 오른쪽 화살표 칸은 덮지 않는다.
+/// When 탭과 탭 줄이 겹친 자리를 누르고 떼면, Then 탭이 누름을 받아 사이드바가 보이고 탭 줄은 동작을 내지 않는다.
+#[test]
+fn the_right_tab_covers_the_end_slot_of_an_overflowing_strip_and_takes_its_press() {
+    use crate::adapters::ui::tab_bar::{
+        PaneTabBarView, PaneTabBarsProps, TabBarAction, draw_pane_tab_bars_view,
+    };
+    use crate::model::{PhysicalPx, PhysicalRect};
+    let (mut state, _session) = test_state();
+    let ctx = egui::Context::default();
+    let th = crate::theme::theme();
+    let kb = crate::settings::KeybindingSettings::default();
+    state.sidebar_visible = false;
+    let top = th.titlebar_height.value();
+    let names: Vec<String> = (0..30).map(|i| format!("tab-{i}")).collect();
+    let n = names.len();
+    let pane = PaneTabBarView {
+        draft_pane: None,
+        draft_tabs: Vec::new(),
+        loading: Vec::new(),
+        pane_id: 1,
+        rect: PhysicalRect {
+            x: PhysicalPx(0.0),
+            y: PhysicalPx(top),
+            width: PhysicalPx(SCREEN.x),
+            height: PhysicalPx(SCREEN.y - top),
+        },
+        tab_names: names,
+        tab_icons: vec![crate::adapters::ui::icons::TERM; n],
+        tab_attention_kind: vec![None; n],
+        tab_is_busy: vec![false; n],
+        active_tab: 0,
+        is_focused: true,
+        scroll_offset: 0.0,
+        move_mark: None,
+        tab_html_script_marker: vec![None; n],
+    };
+    let panes = [pane];
+    let frame = |state: &mut MainViewState, events: Vec<egui::Event>| {
+        state.bay_layout = crate::adapters::ui::bay::main_layout(false, &bars("right"));
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            events,
+            ..Default::default()
+        };
+        let mut actions = Vec::new();
+        drop(ctx.run(raw, |ctx| {
+            let props = PaneTabBarsProps {
+                theme: &th,
+                kb: &kb,
+                panes: &panes,
+                scale_factor: 1.0,
+                tab_width: 160.0,
+                tab_font_size: 12.0,
+                active_tab_indicator: crate::settings::ActiveTabIndicator::default(),
+                drag: None,
+                switch_overlay_pane: None,
+                native_content: &[],
+            };
+            actions = draw_pane_tab_bars_view(ctx, &props).actions;
+            if draw_reopen_tab(ctx, state, 1.0) {
+                // 창은 그린 뒤 탭 층을 탭 줄 층 위로 올린다(`enforce_foreground_z_order`).
+                ctx.move_to_top(reopen_layer_id());
+            }
+        }));
+        actions
+    };
+    frame(&mut state, vec![]);
+    frame(&mut state, vec![]);
+    let tab = state.sidebar_reopen_shown.expect("the tab stands");
+    let strip_h = th.tab_bar_height.value();
+    let strip = egui::Rect::from_min_size(egui::pos2(0.0, top), egui::vec2(SCREEN.x, strip_h));
+    // 탭 줄 오른쪽 끝 빈 칸 두 개(28 × 2)와 그 왼쪽의 정사각 화살표 칸.
+    let slot = egui::Rect::from_min_max(
+        egui::pos2(SCREEN.x - 56.0, top),
+        egui::pos2(SCREEN.x, top + strip_h),
+    );
+    let arrow = egui::Rect::from_min_max(
+        egui::pos2(slot.left() - strip_h, top),
+        egui::pos2(slot.left(), top + strip_h),
+    );
+    let overlap = tab.intersect(strip);
+    assert!(overlap.is_positive(), "{tab:?} {strip:?}");
+    assert_eq!(overlap.right(), SCREEN.x);
+    assert!(slot.contains_rect(overlap), "{overlap:?} {slot:?}");
+    assert!(!tab.intersects(arrow), "{tab:?} {arrow:?}");
+
+    let at = overlap.center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut actions = frame(&mut state, vec![egui::Event::PointerMoved(at)]);
+    actions.extend(frame(&mut state, vec![button(true)]));
+    actions.extend(frame(&mut state, vec![button(false)]));
+    assert!(state.sidebar_visible);
+    assert!(
+        !actions.iter().any(|a| matches!(
+            a,
+            TabBarAction::FocusPane { .. }
+                | TabBarAction::ScrollRight { .. }
+                | TabBarAction::OpenPaneContextMenu { .. }
+        )),
+        "{actions:?}"
+    );
 }

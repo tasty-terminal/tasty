@@ -244,6 +244,32 @@ fn a_point_on_the_sidebar_is_on_the_window_only() {
 }
 
 #[test]
+fn a_point_on_a_right_sidebar_is_on_the_window_only() {
+    // 오른쪽 사이드바(WIDTH-180..WIDTH)를 둔 창. 작업 영역은 그 왼쪽이다.
+    let mut with_sidebar = layout();
+    let sidebar = LogicalPx(180.0);
+    with_sidebar.workspace_rect = Some(to_egui(rect(
+        LogicalPx(0.0),
+        LogicalPx(0.0),
+        WIDTH - sidebar,
+        WORK_H,
+    )));
+    with_sidebar.pane_rects.retain(|(id, _)| *id == PANE_L);
+    with_sidebar
+        .surface_rects
+        .retain(|(id, _)| *id == SURFACE_L);
+    let path = path_at(
+        &with_sidebar,
+        point(WIDTH - sidebar / 2.0, LogicalPx(300.0)),
+    );
+    assert_eq!(all_scopes_of(&path), [PopupScope::Window]);
+    assert!(
+        path_at(&with_sidebar, surface_rect_l().center())
+            .contains(&PopupScope::Workspace(WORKSPACE))
+    );
+}
+
+#[test]
 fn without_a_workspace_area_no_point_is_on_the_workspace() {
     // 작업 영역이 없으면 surface 위 좌표도 Workspace 를 담지 않는다.
     let mut no_area = layout();

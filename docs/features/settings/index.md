@@ -150,7 +150,7 @@ Terminal › Frame rate 는 다시 그리기 빈도 상한 두 행이다. 행마
 
 ### 설정 창에 없는 키 — 바 배치
 
-메인 창의 바 배치(최상위 표 `[bars]`)는 지금 설정 창에 항목이 없다. 사이드바 폭 단계 `[bars.left] width`·`[bars.right] width`(`narrow`·`medium`·`wide`, 기본 `medium`)가 여기에 든다. `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로 바꾼다. 설정 창 Save 는 표를 키마다 병합하므로 창이 건드리지 않은 `[bars]` 값은 그대로 남는다. 동작 규칙: [사이드바 — 폭](../sidebar/index.md#폭).
+메인 창의 바 배치(최상위 표 `[bars]`)는 지금 설정 창에 항목이 없다. 사이드바가 설 변 `[bars] sidebar`(`left`·`right`, 기본 `left`)와 변마다의 폭 단계 `[bars.left] width`·`[bars.right] width`(`narrow`·`medium`·`wide`, 기본 `medium`)가 여기에 든다. `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로 바꾼다. 설정 창 Save 는 표를 키마다 병합하므로 창이 건드리지 않은 `[bars]` 값은 그대로 남는다. 동작 규칙: [사이드바 — 폭](../sidebar/index.md#폭), [사이드바 — 변](../sidebar/index.md#변--왼쪽--오른쪽).
 
 ## 인터페이스
 

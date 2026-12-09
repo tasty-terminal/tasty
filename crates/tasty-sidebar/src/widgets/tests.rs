@@ -77,6 +77,7 @@ fn props<'a>(
 ) -> SidebarFullProps<'a> {
     SidebarFullProps {
         scope: crate::SidebarScope::MAIN,
+        work_area: crate::view::WorkAreaSide::Right,
         theme,
         kb,
         workspaces,
@@ -158,7 +159,7 @@ fn frame(
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
-                let result = draw_full_sidebar_view(ui, props);
+                let result = draw_full_sidebar_view(ui, props, tasty_bay_layout::BaySide::Left);
                 actions = result.actions;
                 resize_priority_hovered = result.resize_priority_hovered;
             });
@@ -289,9 +290,12 @@ fn declared_and_used(
                             .max_rect(slot)
                             .layout(egui::Layout::top_down(egui::Align::Min)),
                     );
-                    let mut actions = Vec::new();
-                    let mut hovered = false;
-                    kind.draw(&mut child, props, &mut actions, &mut hovered);
+                    let mut sink = crate::view::DrawSink {
+                        actions: Vec::new(),
+                        resize_priority_hovered: false,
+                        tooltips: Vec::new(),
+                    };
+                    kind.draw(&mut child, props, &mut sink);
                     measured = (declared.value(), child.min_rect().height());
                 });
         }));
@@ -577,7 +581,13 @@ fn the_collapse_button_leaves_its_anchor_where_it_is_painted() {
             |ctx| {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| drop(draw_full_sidebar_view(ui, &props)));
+                    .show(ctx, |ui| {
+                        drop(draw_full_sidebar_view(
+                            ui,
+                            &props,
+                            tasty_bay_layout::BaySide::Left,
+                        ))
+                    });
                 anchor = crate::SidebarAnchor::Collapse.rect(ctx);
             },
         ));
@@ -658,4 +668,250 @@ fn switching_while_hidden_scrolls_to_the_active_row_on_reopen() {
     }
     let row = frame(&ctx, &props_switched, HEIGHT, Vec::new()).text_pos("ws-50");
     assert!(row.y > 0.0 && row.y < HEIGHT, "ws-50 at {row:?}");
+}
+
+// ── 작업 영역 쪽 방향 ──
+
+/// 접기 글리프는 사이드바가 접히는 창 변을 가리킨다. 오른쪽 변의 사이드바(작업 영역이 왼쪽)는 `chevronsRight`다.
+#[test]
+fn the_collapse_glyph_points_at_the_work_area() {
+    use crate::view::WorkAreaSide;
+    assert_eq!(
+        WorkAreaSide::Left.collapse_glyph().uri,
+        tasty_icons::CHEVRONS_RIGHT.uri
+    );
+    assert_eq!(
+        WorkAreaSide::Right.collapse_glyph().uri,
+        tasty_icons::CHEVRONS_LEFT.uri
+    );
+    assert_eq!(
+        WorkAreaSide::Left.tooltip_placement(),
+        tasty_ui_widgets::TooltipPlacement::Left
+    );
+    assert_eq!(
+        WorkAreaSide::Right.tooltip_placement(),
+        tasty_ui_widgets::TooltipPlacement::Right
+    );
+}
+
+/// 같은 폭이면 작업 영역 방향과 관계없이 위젯의 순서와 사각형이 같다. 오른쪽 변의 사이드바는 x만 다르다.
+#[test]
+fn both_directions_lay_out_the_same_widgets() {
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(3);
+    let theme = theme(1.0);
+    let anchors = |work_area, side, x: f32| {
+        let ctx = context(&theme);
+        let props = SidebarFullProps {
+            work_area,
+            ..props(&theme, &kb, &list, &NO_UNREAD, None)
+        };
+        let mut rects = Vec::new();
+        for _ in 0..2 {
+            drop(ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let slot = egui::Rect::from_min_size(
+                                egui::pos2(x, 0.0),
+                                egui::vec2(WIDTH, 600.0),
+                            );
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                            drop(draw_full_sidebar_view(&mut child, &props, side));
+                        });
+                    rects = [
+                        crate::SidebarAnchor::Collapse,
+                        crate::SidebarAnchor::Workspaces,
+                        crate::SidebarAnchor::Tools,
+                        crate::SidebarAnchor::Plugins,
+                        crate::SidebarAnchor::Settings,
+                    ]
+                    .map(|a| a.rect(ctx).expect("painted"))
+                    .to_vec();
+                },
+            ));
+        }
+        rects
+    };
+    let left = anchors(
+        crate::view::WorkAreaSide::Right,
+        tasty_bay_layout::BaySide::Left,
+        0.0,
+    );
+    let right = anchors(
+        crate::view::WorkAreaSide::Left,
+        tasty_bay_layout::BaySide::Right,
+        800.0 - WIDTH,
+    );
+    for (l, r) in left.iter().zip(&right) {
+        assert_eq!(*r, l.translate(egui::vec2(800.0 - WIDTH, 0.0)));
+    }
+}
+
+/// 접기 버튼과 알림 요약의 툴팁은 작업 영역 쪽에 뜨고 보인 툴팁 사각형이 결과에 실린다. 작업 영역이 왼쪽(오른쪽 변의
+/// 사이드바)이면 항목 왼쪽, 오른쪽(왼쪽 변의 사이드바)이면 항목 오른쪽이다.
+#[test]
+fn tooltips_open_on_the_items_side_toward_the_work_area() {
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(2);
+    let theme = theme(1.0);
+    let summary = summary(false);
+    let delay = theme.tooltip_delay().to_secs_f64();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let hover = |work_area: crate::view::WorkAreaSide,
+                 target: &dyn Fn(&egui::Context) -> egui::Rect| {
+        let (side, x) = match work_area {
+            crate::view::WorkAreaSide::Left => (tasty_bay_layout::BaySide::Right, 800.0 - WIDTH),
+            crate::view::WorkAreaSide::Right => (tasty_bay_layout::BaySide::Left, 0.0),
+        };
+        let slot = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(WIDTH, 600.0));
+        let ctx = context(&theme);
+        let props = SidebarFullProps {
+            work_area,
+            ..props(&theme, &kb, &list, &summary, None)
+        };
+        let mut tips = Vec::new();
+        let mut at: Option<egui::Rect> = None;
+        let mut seen = None;
+        for step in 0..8 {
+            let events = at
+                .map(|p| vec![egui::Event::PointerMoved(p.center())])
+                .unwrap_or_default();
+            drop(ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(f64::from(step) * delay),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                            tips = draw_full_sidebar_view(&mut child, &props, side).tooltips;
+                        });
+                    // 앵커는 그린 패스 안에서만 읽힌다.
+                    seen = Some(target(ctx));
+                },
+            ));
+            at = at.or(seen);
+        }
+        (tips, seen.expect("painted"))
+    };
+    let collapse =
+        |ctx: &egui::Context| crate::SidebarAnchor::Collapse.rect(ctx).expect("collapse");
+    let (tips, button) = hover(crate::view::WorkAreaSide::Left, &collapse);
+    assert_eq!(tips.len(), 1, "{tips:?}");
+    assert!(tips[0].right() <= button.left(), "{tips:?} {button:?}");
+    let (tips, button) = hover(crate::view::WorkAreaSide::Right, &collapse);
+    assert_eq!(tips.len(), 1, "{tips:?}");
+    assert!(tips[0].left() >= button.right(), "{tips:?} {button:?}");
+
+    // 알림 요약은 워크스페이스 위젯과 도구 모음 사이의 블록이다.
+    let summary_rect = |ctx: &egui::Context| {
+        let list = crate::SidebarAnchor::Workspaces
+            .rect(ctx)
+            .expect("workspaces");
+        let tools = crate::SidebarAnchor::Tools.rect(ctx).expect("tools");
+        let y = (list.bottom() + tools.top()) / 2.0;
+        egui::Rect::from_min_max(
+            egui::pos2(tools.left(), y - 2.0),
+            egui::pos2(tools.right(), y + 2.0),
+        )
+    };
+    let (tips, near) = hover(crate::view::WorkAreaSide::Left, &summary_rect);
+    assert_eq!(tips.len(), 1, "{tips:?}");
+    assert!(tips[0].right() <= near.left(), "{tips:?} {near:?}");
+    let (tips, near) = hover(crate::view::WorkAreaSide::Right, &summary_rect);
+    assert_eq!(tips.len(), 1, "{tips:?}");
+    assert!(tips[0].left() >= near.right(), "{tips:?} {near:?}");
+}
+
+/// 행 안 작은 표시(숫자 칸)의 툴팁은 두 변 모두 표시 위 `space-xs`에 오른쪽 변을 표시에 맞춰 뜨고, 그 위에서는 행
+/// 툴팁이 겹쳐 뜨지 않는다(툴팁이 하나다). 행 툴팁은 일반 행과 로딩 중인 행(로딩 줄 포함) 모두 작업 영역 쪽에 뜬다.
+/// 보인 툴팁 사각형은 결과에 실린다.
+#[test]
+fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_area() {
+    use crate::view::WorkAreaSide;
+    let kb = tasty_settings::KeybindingSettings::default();
+    let theme = theme(1.0);
+    let delay = theme.tooltip_delay().to_secs_f64();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 600.0));
+    let card = crate::SidebarScope::MAIN.card_id(0);
+    let hover = |list: &[WorkspaceEntryView], work_area: WorkAreaSide, zone: egui::Id| {
+        let (side, x) = match work_area {
+            WorkAreaSide::Left => (tasty_bay_layout::BaySide::Right, 1000.0 - WIDTH),
+            WorkAreaSide::Right => (tasty_bay_layout::BaySide::Left, 300.0),
+        };
+        let slot = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(WIDTH, 600.0));
+        let ctx = context(&theme);
+        let props = SidebarFullProps {
+            work_area,
+            ..props(&theme, &kb, list, &NO_UNREAD, None)
+        };
+        let mut tips = Vec::new();
+        let mut at: Option<egui::Rect> = None;
+        for step in 0..8 {
+            let events = at
+                .map(|r| vec![egui::Event::PointerMoved(r.center())])
+                .unwrap_or_default();
+            drop(ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(f64::from(step) * delay),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                            tips = draw_full_sidebar_view(&mut child, &props, side).tooltips;
+                        });
+                },
+            ));
+            at = at.or_else(|| ctx.read_response(zone).map(|r| r.rect));
+        }
+        (tips, at.expect("the zone is registered"))
+    };
+    for work_area in [WorkAreaSide::Left, WorkAreaSide::Right] {
+        let busy = [WorkspaceEntryView {
+            busy_count: 3,
+            ..workspace("busy", false)
+        }];
+        let (tips, mark) = hover(&busy, work_area, card.with("running_count"));
+        assert_eq!(tips.len(), 1, "{work_area:?} {tips:?}");
+        assert!(
+            (tips[0].right() - mark.right()).abs() < 0.5,
+            "{work_area:?} {tips:?} {mark:?}"
+        );
+        assert!(
+            (tips[0].bottom() - (mark.top() - theme.spacing_xs.value())).abs() < 0.5,
+            "{work_area:?} {tips:?} {mark:?}"
+        );
+
+        let loading = [WorkspaceEntryView {
+            loading_since: Some(std::time::Instant::now() - std::time::Duration::from_secs(1)),
+            ..workspace("farm", false)
+        }];
+        let plain = [workspace("plain", false)];
+        for rows in [&plain[..], &loading[..]] {
+            let (tips, row) = hover(rows, work_area, card);
+            assert_eq!(tips.len(), 1, "{work_area:?} {} {tips:?}", rows[0].name);
+            match work_area {
+                WorkAreaSide::Left => assert!(tips[0].right() <= row.left(), "{tips:?} {row:?}"),
+                WorkAreaSide::Right => assert!(tips[0].left() >= row.right(), "{tips:?} {row:?}"),
+            }
+        }
+    }
 }

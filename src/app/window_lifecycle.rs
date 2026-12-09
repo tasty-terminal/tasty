@@ -782,7 +782,10 @@ fn new_window_attributes(origin: WindowRequestOrigin) -> winit::window::WindowAt
     let mut attrs = WindowAttributes::default()
         .with_title(title)
         .with_inner_size(winit::dpi::LogicalSize::new(1280, 720))
-        .with_min_inner_size(winit::dpi::LogicalSize::new(640, 480));
+        .with_min_inner_size(winit::dpi::LogicalSize::new(
+            crate::adapters::ui::bay::MIN_WINDOW_SIZE.0,
+            crate::adapters::ui::bay::MIN_WINDOW_SIZE.1,
+        ));
     if let Some(icon) = crate::app_icon::winit_window_icon() {
         attrs = attrs.with_window_icon(Some(icon));
     }

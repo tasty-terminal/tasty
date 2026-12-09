@@ -649,6 +649,110 @@ mod tests {
         }
     }
 
+    /// 오른쪽 변의 사이드바를 `visible`로 두고 실제 프레임 순서(탭 바 → 배너 → 다시 여는 탭 → 층 정렬)로 한 패스를
+    /// 그린다. 그린 탭 바 층들을 돌려준다.
+    fn bay_pass(
+        ctx: &egui::Context,
+        state: &mut crate::state::MainViewState,
+        read: &crate::runtime::engine_read::EngineRead<'_>,
+        terminal: crate::model::PhysicalRect,
+        visible: bool,
+    ) -> Vec<egui::LayerId> {
+        let screen = egui::vec2(1280.0, 800.0);
+        let bars = crate::settings::BarsSettings {
+            sidebar: "right".to_string(),
+            ..Default::default()
+        };
+        state.sidebar_visible = visible;
+        state.bay_layout = ui::bay::main_layout(visible, &bars);
+        state.banner_layer = Some(layer_of("banner_layer"));
+        let pane_rects = state.pane_rects(read, state.active_workspace(read), terminal, 1.0);
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+            ..Default::default()
+        };
+        let mut layers = Vec::new();
+        drop(ctx.run(raw, |ctx| {
+            layers = ui::draw_pane_tab_bars(ctx, state, read, &pane_rects, terminal, 1.0);
+            let banner = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0));
+            register_area(ctx, "banner_layer", banner);
+            let drawn = ui::sidebar::reopen::draw_reopen_tab(ctx, state, 1.0);
+            enforce_foreground_z_order(ctx, state.banner_layer, &layers, drawn);
+        }));
+        layers
+    }
+
+    /// 실제 탭 바 그리기(`draw_pane_tab_bars`)가 attach 대기 pane의 탭 바를 숨긴 오른쪽 사이드바의 다시 여는 탭
+    /// 아래에 처음 그려도 탭이 위다. 같은 자리를 사이드바가 보이는 패스(탭을 그리지 않는다)에서 보면 대기 탭 바다.
+    #[test]
+    fn a_pending_tab_bar_drawn_under_the_right_reopen_tab_stays_below_it() {
+        let (mut state, mut session) = crate::state::tests::test_mirror_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let top = crate::theme::theme().titlebar_height.value();
+        let terminal = crate::model::PhysicalRect {
+            x: PhysicalPx(0.0),
+            y: PhysicalPx(top),
+            width: PhysicalPx(1280.0),
+            height: PhysicalPx(800.0 - top),
+        };
+        let ctx = egui::Context::default();
+        bay_pass(&ctx, &mut state, &read, terminal, false);
+        bay_pass(&ctx, &mut state, &read, terminal, false);
+        let tab = state.sidebar_reopen_shown.expect("the reopen tab is shown");
+
+        // mirror 장면의 surface는 하나다. 그리기 경로 파일이라 지금 포커스를 읽지 않고 살아 있는 surface에서 고른다.
+        let live = read.live_surface_ids();
+        assert_eq!(live.len(), 1, "{live:?}");
+        let anchor = live.into_iter().next().expect("one live surface");
+        let (sender, _queue) = tasty_remote::connection::channel();
+        let view = std::sync::Arc::new(());
+        state
+            .attach_pending
+            .begin(
+                &read,
+                &state.navigation,
+                &crate::ipc::stream::StructuralOp::SplitPane {
+                    anchor_surface_id: anchor,
+                    direction: crate::ipc::stream::SplitAxis::Vertical,
+                    surface_kind: "terminal".into(),
+                    params: serde_json::json!({}),
+                    inherit_cwd: None,
+                },
+                sender.epoch(),
+                std::sync::Arc::downgrade(&view),
+                std::time::Instant::now(),
+            )
+            .expect("the pending split begins");
+        let (id, pending, is_pane) = state.pending_regions(&read, terminal, 1.0)[0];
+        assert!(is_pane);
+        let pending = crate::adapters::ui::to_egui_rect(pending, 1.0);
+        assert_eq!(pending.right(), 1280.0, "{pending:?}");
+
+        let layers = bay_pass(&ctx, &mut state, &read, terminal, false);
+        let pending_layer = ui::tab_bar::pending_pane_tab_bar_layer(id.0);
+        assert!(layers.contains(&pending_layer), "{layers:?}");
+        let strip = egui::Rect::from_min_size(
+            pending.min,
+            egui::vec2(
+                pending.width(),
+                state.tab_bar_height.to_logical(1.0).value(),
+            ),
+        );
+        let overlap = tab.intersect(strip);
+        assert!(overlap.is_positive(), "{tab:?} and {strip:?}");
+        let point = overlap.center();
+        assert_eq!(state.sidebar_reopen_shown, Some(tab));
+        assert_eq!(
+            ctx.layer_id_at(point),
+            Some(ui::sidebar::reopen::reopen_layer_id())
+        );
+
+        bay_pass(&ctx, &mut state, &read, terminal, true);
+        assert_eq!(state.sidebar_reopen_shown, None);
+        assert_eq!(ctx.layer_id_at(point), Some(pending_layer));
+    }
+
     /// 탭은 묶음 안에서만 맨 위다. 배너보다 늦게 연 팝업은 탭이 그 뒤에 처음 나타나도 탭 위에 남는다.
     #[test]
     fn a_popup_opened_after_the_banner_stays_above_the_reopen_tab() {

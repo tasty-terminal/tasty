@@ -63,11 +63,50 @@ impl SidebarScope {
     }
 }
 
+/// 작업 영역이 사이드바의 어느 쪽에 있는지. 사이드바는 자기가 선 변을 모르고 이 방향으로 접기 글리프와 툴팁
+/// 방향을 정한다. 왼쪽 변의 사이드바는 `Right`, 오른쪽 변의 사이드바는 `Left`다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkAreaSide {
+    Left,
+    #[default]
+    Right,
+}
+
+impl WorkAreaSide {
+    /// `side` 변에 선 사이드바에서 본 작업 영역의 방향. 오른쪽 변이면 `Left`, 그 밖의 변은 `Right`다.
+    pub fn facing(side: tasty_bay_layout::BaySide) -> Self {
+        if side == tasty_bay_layout::BaySide::Right {
+            Self::Left
+        } else {
+            Self::Right
+        }
+    }
+
+    /// 사이드바 항목의 툴팁 방향. 두 변 모두 작업 영역 쪽이다. 오른쪽 변의 사이드바(작업 영역이 왼쪽)는 항목 왼쪽,
+    /// 왼쪽 변의 사이드바는 항목 오른쪽에 띄운다. 행 안 작은 표시의 툴팁은 이 방향을 따르지 않는다(표시 위, 끝 맞춤).
+    pub fn tooltip_placement(self) -> tasty_ui_widgets::TooltipPlacement {
+        match self {
+            Self::Left => tasty_ui_widgets::TooltipPlacement::Left,
+            Self::Right => tasty_ui_widgets::TooltipPlacement::Right,
+        }
+    }
+
+    /// 접기 버튼의 글리프. 사이드바가 접히는 창 변(작업 영역의 반대쪽)을 가리킨다.
+    pub fn collapse_glyph(self) -> icons::Icon {
+        match self {
+            Self::Left => icons::CHEVRONS_RIGHT,
+            Self::Right => icons::CHEVRONS_LEFT,
+        }
+    }
+}
+
 /// Full sidebar 의 view 입력. labels 는 사전 번역.
 pub struct SidebarFullProps<'a> {
     pub theme: &'a Theme,
     /// 컨텍스트 상태의 ID 범위.
     pub scope: SidebarScope,
+    /// 작업 영역이 놓인 쪽. 접기 글리프와 툴팁 방향을 정한다.
+    pub work_area: WorkAreaSide,
     /// 워크스페이스 slot 키캡 문자를 읽을 키바인딩 설정 (switch-number overlay).
     pub kb: &'a tasty_settings::KeybindingSettings,
     pub workspaces: &'a [WorkspaceEntryView],
@@ -157,6 +196,16 @@ pub struct SidebarFullDrawResult {
     /// 실제 버튼·행 위에서는 창 가장자리 리사이즈보다 위젯 조작을 우선한다.
     /// 빈 배경의 우클릭 영역은 제외해 리사이즈가 가능하게 한다.
     pub resize_priority_hovered: bool,
+    /// 이번 패스에 작업 영역 쪽으로 정해 띄워 실제로 보인 툴팁의 사각형. 작업 영역의 네이티브 콘텐츠(WebView)가
+    /// 그 자리를 비우도록 호출부가 넘긴다.
+    pub tooltips: Vec<egui::Rect>,
+}
+
+/// 위젯이 그리는 동안 모으는 결과.
+pub(crate) struct DrawSink {
+    pub(crate) actions: Vec<SidebarFullAction>,
+    pub(crate) resize_priority_hovered: bool,
+    pub(crate) tooltips: Vec<egui::Rect>,
 }
 
 // 배율이 필요한 치수는 Theme에서 읽는다.
@@ -187,26 +236,24 @@ pub(super) fn paint_alert_badge(ui: &egui::Ui, th: &Theme, btn_rect: egui::Rect,
 }
 
 /// 펼친 사이드바의 안쪽(SidePanel 안쪽 `ui`)을 위젯 목록으로 그리고 사용자 동작을 돌려준다.
-/// 호출처가 SidePanel을 연다.
+/// 호출처가 SidePanel을 연다. `side`는 호출처가 사이드바를 놓은 변이며 그 변에 놓을 수 없는 위젯을 거른다.
 pub fn draw_full_sidebar_view(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
+    side: tasty_bay_layout::BaySide,
 ) -> SidebarFullDrawResult {
-    let mut actions: Vec<SidebarFullAction> = Vec::new();
-    let mut resize_priority_hovered = false;
+    let mut sink = DrawSink {
+        actions: Vec::new(),
+        resize_priority_hovered: false,
+        tooltips: Vec::new(),
+    };
 
-    widgets::draw_stack(
-        ui,
-        tasty_bay_layout::BaySide::Left,
-        &widgets::DEFAULT_STACK,
-        props,
-        &mut actions,
-        &mut resize_priority_hovered,
-    );
+    widgets::draw_stack(ui, side, &widgets::DEFAULT_STACK, props, &mut sink);
 
     SidebarFullDrawResult {
-        actions,
-        resize_priority_hovered,
+        actions: sink.actions,
+        resize_priority_hovered: sink.resize_priority_hovered,
+        tooltips: sink.tooltips,
     }
 }
 
@@ -519,6 +566,7 @@ mod tests {
             egui::SidePanel::left("test_full").show(ctx, |ui| {
                 let props = SidebarFullProps {
                     scope: crate::SidebarScope::MAIN,
+                    work_area: crate::view::WorkAreaSide::Right,
                     theme: &theme,
                     kb: &kb,
                     workspaces: &workspaces,
@@ -538,7 +586,7 @@ mod tests {
                     workspace_switch_held: switch_held,
                     category_switch_held: false,
                 };
-                out = draw_full_sidebar_view(ui, &props).actions;
+                out = draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions;
             });
         }));
         out
@@ -579,6 +627,7 @@ mod tests {
             egui::SidePanel::left("test_loading_keycap").show(ctx, |ui| {
                 let props = SidebarFullProps {
                     scope: crate::SidebarScope::MAIN,
+                    work_area: crate::view::WorkAreaSide::Right,
                     theme,
                     kb: &kb,
                     workspaces,
@@ -598,7 +647,7 @@ mod tests {
                     workspace_switch_held: switch_held,
                     category_switch_held: false,
                 };
-                let _view = draw_full_sidebar_view(ui, &props);
+                let _view = draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left);
             });
         })
     }
@@ -850,7 +899,9 @@ mod tests {
             drop(ctx.run(input, |ctx| {
                 egui::SidePanel::left("test_loading_keycap").show(ctx, |ui| {
                     let props = counted_props(&theme, &kb, workspaces, None);
-                    actions.extend(draw_full_sidebar_view(ui, &props).actions);
+                    actions.extend(
+                        draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions,
+                    );
                 });
             }));
         }
@@ -865,6 +916,7 @@ mod tests {
     ) -> SidebarFullProps<'a> {
         SidebarFullProps {
             scope: crate::SidebarScope::MAIN,
+            work_area: crate::view::WorkAreaSide::Right,
             theme,
             kb,
             workspaces,
@@ -914,7 +966,11 @@ mod tests {
                         current_y: at.y,
                     };
                     let props = counted_props(&theme, &kb, &workspaces, Some(drag));
-                    drop(draw_full_sidebar_view(ui, &props));
+                    drop(draw_full_sidebar_view(
+                        ui,
+                        &props,
+                        tasty_bay_layout::BaySide::Left,
+                    ));
                 });
             }));
         }
@@ -1118,6 +1174,7 @@ mod tests {
             egui::SidePanel::left("test_full_grouped").show(ctx, |ui| {
                 let props = SidebarFullProps {
                     scope: crate::SidebarScope::MAIN,
+                    work_area: crate::view::WorkAreaSide::Right,
                     theme: &theme,
                     kb: &kb,
                     workspaces: &workspaces,
@@ -1137,7 +1194,7 @@ mod tests {
                     workspace_switch_held: switch_held,
                     category_switch_held: false,
                 };
-                out = draw_full_sidebar_view(ui, &props).actions;
+                out = draw_full_sidebar_view(ui, &props, tasty_bay_layout::BaySide::Left).actions;
             });
         }));
         out
@@ -1231,7 +1288,11 @@ mod tests {
                             scope,
                             ..counted_props(&theme, &kb, ws, None)
                         };
-                        let _view = draw_full_sidebar_view(&mut child, &props);
+                        let _view = draw_full_sidebar_view(
+                            &mut child,
+                            &props,
+                            tasty_bay_layout::BaySide::Left,
+                        );
                     }
                 });
                 anchors = [

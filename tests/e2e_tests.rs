@@ -3242,6 +3242,79 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
     );
 }
 
+/// 오른쪽 변의 사이드바(`[bars] sidebar = "right"`) 옆 단일 pane WebView. WebView 는 창 왼쪽 끝에서 시작한다.
+/// - WebView X 창이 `debug.surface_rect`를 채운다.
+/// - 서쪽 창 리사이즈 밴드는 입력 영역 밖이고, 사이드바와 닿는 동쪽 끝과 가운데는 안이다.
+///
+/// 실행: 격리 Xvfb 와 번들 plugin(html) 준비 뒤
+/// `TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host`.
+#[cfg(all(target_os = "linux", feature = "gui"))]
+#[test]
+#[ignore = "Linux X11 디스플레이와 번들 html plugin 이 필요하고 포인터를 움직여 기본 실행·CI 에서 돌리지 않는다"]
+fn webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host() {
+    const LINK: u32 = 0x808000;
+    let display = x11_harness_display()
+        .expect("X11 디스플레이가 필요하다(inherit + Wayland 는 측정하지 않는다)");
+    let tasty = TastyInstance::spawn_with_config("\n[bars]\nsidebar = \"right\"\n");
+    let page = tasty.tasty_home().join("webview-input.html");
+    std::fs::write(
+        &page,
+        "<!doctype html><html><head><style>html,body{margin:0;height:100%;background:#000080}\
+         #a{display:block;position:fixed;left:30%;top:30%;width:40%;height:40%;background:#808000}\
+         </style></head><body><a id=a href=\"#a\"></a></body></html>",
+    )
+    .expect("page");
+    let first_pane = tasty.first_pane_id();
+    let sid = tasty.first_surface_id();
+    let split = tasty.call(
+        "split",
+        json!({
+            "level": "pane",
+            "target_surface": sid.to_string(),
+            "direction": "vertical",
+            "type": "html",
+            "url": format!("file://{}", page.display()),
+        }),
+    );
+    let html = split["new_surface_id"].as_u64().expect("html split");
+    let window = tasty
+        .call("window.list", json!({}))
+        .as_array()
+        .and_then(|ws| ws.first().and_then(|w| w["id"].as_u64()))
+        .expect("window.list 에 창이 있어야 한다");
+    tasty.call("pane.close", json!({ "pane_id": first_pane }));
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let mut seen = None;
+    let held = tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(250), |_| {
+        seen = x11_capture_webview(&display, window).expect("WebView 창을 읽는다");
+        seen.as_ref().is_some_and(|c| {
+            let (x, _, w, h) = c.child;
+            x == 0 && c.child_at(w / 2, h / 2) == LINK
+        })
+    });
+    assert!(
+        held,
+        "30 초 안에 단일 pane WebView 가 창 왼쪽 끝에서 그려지지 않았다: {:?}",
+        seen.as_ref().map(|c| c.child)
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    let c = x11_capture_webview(&display, window).unwrap().unwrap();
+    assert_webview_fills_surface(&tasty, html, &c);
+    let (_, _, w, h) = c.child;
+    assert!(
+        !webview_takes_input_at(&display, &c, 1, h / 2),
+        "창 왼쪽 리사이즈 밴드가 WebView 입력에 남았다"
+    );
+    assert!(
+        webview_takes_input_at(&display, &c, w - 2, h / 2),
+        "사이드바와 닿는 오른쪽 끝이 입력 영역 밖이다"
+    );
+    assert!(
+        webview_takes_input_at(&display, &c, w / 2, h / 2),
+        "WebView 가운데가 입력 영역 밖이다"
+    );
+}
+
 /// 배율 2 에서 html pane 바로 아래의 가로 pane 분할선을 WebView 쪽 hit 띠에서 첫 press 로 잡는다.
 /// 배치는 터미널 / html / 터미널 세로 3단이고 html 은 포커스가 없다.
 /// - WebView 창 = surface 사각형, 입력 영역 아래쪽 7 행(host 판정 `|y - d| < 8` 중 WebView 안쪽)만

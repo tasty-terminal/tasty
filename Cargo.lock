@@ -5990,6 +5990,7 @@ dependencies = [
  "png 0.18.1",
  "pollster 0.4.0",
  "serde_json",
+ "tasty-bay-layout",
  "tasty-dag-layout",
  "tasty-design-tokens",
  "tasty-doc-guards",

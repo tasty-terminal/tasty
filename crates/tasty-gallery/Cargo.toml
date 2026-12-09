@@ -22,6 +22,7 @@ anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+tasty-bay-layout = { path = "../tasty-bay-layout" }
 tasty-dag-layout = { path = "../tasty-dag-layout" }
 tasty-design-tokens = { path = "../tasty-design-tokens" }
 tasty-egui-theme = { path = "../tasty-egui-theme" }

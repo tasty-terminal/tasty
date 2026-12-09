@@ -8,7 +8,7 @@ mod widgets;
 
 pub use view::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
-    SidebarScope, WorkspaceEntryView, draw_full_sidebar_view,
+    SidebarScope, WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,
 };
 
 /// Visible widget bounds for guided tours and for the reopen tab. A clipped or unpainted target has no anchor.

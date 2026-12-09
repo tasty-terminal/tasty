@@ -13,11 +13,13 @@ pub fn draw_ui(
     scale_factor: f32,
     plugin_alert: usize,
 ) {
-    if !super::bay::sidebar_shown(&state.bay_layout) {
+    state.sidebar_tooltips.clear();
+    let Some(side) = super::bay::sidebar_side(&state.bay_layout)
+        .filter(|_| super::bay::sidebar_shown(&state.bay_layout))
+    else {
         return;
-    }
-    let sidebar_width = super::bay::sidebar_width(&state.bay_layout).value();
-    let r = sidebar::draw_full_sidebar(ctx, state, engine, sidebar_width, plugin_alert);
+    };
+    let r = sidebar::draw_full_sidebar(ctx, state, engine, side, scale_factor, plugin_alert);
 
     // 다시 여는 탭은 숨기기 직전 접기 버튼과 같은 높이에 선다. 작업 영역 위 끝에서 잰 거리로 적는다.
     if let Some(collapse) = tasty_sidebar::SidebarAnchor::Collapse.rect(ctx) {
@@ -36,6 +38,6 @@ pub fn draw_ui(
         state.settings_open_requested = true;
     }
     if let Some(btn_rect) = r.tools_rect {
-        sidebar::tools::open_tools_menu(ctx, state, engine, btn_rect);
+        sidebar::tools::open_tools_menu(ctx, state, engine, btn_rect, side);
     }
 }

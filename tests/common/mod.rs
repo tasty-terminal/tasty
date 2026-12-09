@@ -125,7 +125,12 @@ pub const ISOLATED_SHELL: &str = if cfg!(windows) {
     "/bin/sh"
 };
 
-fn write_isolated_config(isolated_home: &std::path::Path, inherit_cwd: bool, restore_layout: bool) {
+fn write_isolated_config(
+    isolated_home: &std::path::Path,
+    inherit_cwd: bool,
+    restore_layout: bool,
+    extra: &str,
+) {
     let tasty_dir = isolated_home.join(".tasty");
     std::fs::create_dir_all(&tasty_dir).expect("failed to create isolated .tasty dir");
 
@@ -150,7 +155,7 @@ link_click_modifier = "ctrl"
         inherit_cwd = inherit_cwd,
         restore_layout = restore_layout
     );
-    std::fs::write(tasty_dir.join("config.toml"), config)
+    std::fs::write(tasty_dir.join("config.toml"), config + extra)
         .expect("failed to write isolated config.toml");
 }
 
@@ -211,23 +216,29 @@ impl TastyInstance {
 
     /// inherit_cwd 시작 설정을 바꿔 cwd 전달을 검증할 전용 인스턴스를 만든다.
     pub fn spawn_with_inherit_cwd(inherit_cwd: bool) -> Self {
-        Self::spawn_configured(inherit_cwd, false, &[])
+        Self::spawn_configured(inherit_cwd, false, &[], "")
     }
 
     /// 추가 환경변수로 실행할 전용 인스턴스를 만든다.
     pub fn spawn_with_env(extra_env: &[(&str, &str)]) -> Self {
-        Self::spawn_configured(false, false, extra_env)
+        Self::spawn_configured(false, false, extra_env, "")
+    }
+
+    /// 격리 설정 끝에 표 하나 이상(`extra`, TOML)을 더해 실행할 전용 인스턴스를 만든다.
+    pub fn spawn_with_config(extra: &str) -> Self {
+        Self::spawn_configured(false, false, &[], extra)
     }
 
     /// restore_layout을 켜야 하는 시작 동작은 별도 인스턴스에서 확인한다.
     pub fn spawn_with_restore_layout() -> Self {
-        Self::spawn_configured(false, true, &[])
+        Self::spawn_configured(false, true, &[], "")
     }
 
     fn spawn_configured(
         inherit_cwd: bool,
         restore_layout: bool,
         extra_env: &[(&str, &str)],
+        extra_config: &str,
     ) -> Self {
         // 사용자의 셸 설정과 Tasty 상태를 읽지 않도록 홈을 격리한다. 만든 즉시 소유해 아래 준비·spawn·포트
         // 대기 중 panic해도 지운다. 이름 접두는 attach_common이 연결 레코드를 찾을 때 쓴다.
@@ -249,7 +260,7 @@ impl TastyInstance {
         std::fs::write(isolated_home.join(".bashrc"), "").ok();
 
         // 셸을 명시한 설정을 미리 써 사용자 환경의 자동 탐지를 피한다.
-        write_isolated_config(&isolated_home, inherit_cwd, restore_layout);
+        write_isolated_config(&isolated_home, inherit_cwd, restore_layout, extra_config);
 
         let mut command = Command::new(spawn_diag::instance_bin());
         command
@@ -633,7 +644,7 @@ impl SharedHome {
         let root = owner.path().to_path_buf();
         std::fs::write(root.join(".zshrc"), "").ok();
         std::fs::write(root.join(".bashrc"), "").ok();
-        write_isolated_config(&root, false, false);
+        write_isolated_config(&root, false, false, "");
         let mut probe = Command::new("tasty-bundle-env-probe");
         spawn_diag::apply_bundle_opt_in(&mut probe, &root.join(".tasty"));
         let bundle_env = probe

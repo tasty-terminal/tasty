@@ -6,9 +6,10 @@ use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::theme;
 
+use tasty_bay_layout::BaySide;
 use tasty_sidebar::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, SidebarScope,
-    WorkspaceEntryView, draw_full_sidebar_view,
+    WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,
 };
 
 /// 워크스페이스 1개를 `WorkspaceEntryView` snapshot 으로 변환.
@@ -86,14 +87,17 @@ pub struct FullSidebarResult {
     pub tools_rect: Option<egui::Rect>,
 }
 
+/// 이번 프레임 배치의 `side` 변에 펼친 사이드바를 그린다. 폭은 배치에 적힌 값이다.
 pub fn draw_full_sidebar(
     ctx: &egui::Context,
     state: &mut MainViewState,
     engine: &EngineRead<'_>,
-    sidebar_width: f32,
+    side: BaySide,
+    scale_factor: f32,
     plugin_alert: usize,
 ) -> FullSidebarResult {
     let th = theme::theme();
+    let sidebar_width = crate::adapters::ui::bay::sidebar_width(&state.bay_layout).value();
     let active_ws = state.active_workspace_index(engine);
     let mut workspaces: Vec<WorkspaceEntryView> = engine
         .workspaces()
@@ -144,6 +148,7 @@ pub fn draw_full_sidebar(
 
     let mut deferred_actions: Vec<SidebarFullAction> = Vec::new();
     let mut resize_priority_hovered = false;
+    let mut tooltips = Vec::new();
 
     // 실제 modifier 입력을 switch_overlay로 판별해 숫자 키캡을 표시한다.
     let workspace_switch_held = {
@@ -165,7 +170,11 @@ pub fn draw_full_sidebar(
 
     let notification_data = crate::adapters::ui::notification::summary_data(engine);
     let notifications = notification_data.view(state.popups.is_open("notifications"));
-    let panel_resp = egui::SidePanel::left("workspace_sidebar")
+    let panel = match side {
+        BaySide::Right => egui::SidePanel::right("workspace_sidebar"),
+        _ => egui::SidePanel::left("workspace_sidebar"),
+    };
+    let panel_resp = panel
         .exact_width(sidebar_width)
         .resizable(false)
         .show_separator_line(false)
@@ -174,6 +183,7 @@ pub fn draw_full_sidebar(
         .show(ctx, |ui| {
             let props = SidebarFullProps {
                 scope: SidebarScope::MAIN,
+                work_area: WorkAreaSide::facing(side),
                 notifications: &notifications,
                 theme: &th,
                 kb: &engine.settings.keybindings,
@@ -193,23 +203,22 @@ pub fn draw_full_sidebar(
                 workspace_switch_held,
                 category_switch_held,
             };
-            let result = draw_full_sidebar_view(ui, &props);
+            let result = draw_full_sidebar_view(ui, &props, side);
             deferred_actions = result.actions;
             resize_priority_hovered = result.resize_priority_hovered;
+            tooltips = result.tooltips;
         });
     state.resize_edge_widget_hovered |= resize_priority_hovered;
+    state.sidebar_tooltips = tooltips;
 
-    // 패널 rect에는 리사이즈 영역이 포함되므로 실제 sidebar_width로 경계선을 정한다.
-    let panel_rect = panel_resp.response.rect;
-    ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Middle,
-        egui::Id::new("sidebar_right_border"),
-    ))
-    .vline(
-        sidebar_width - 0.5,
-        panel_rect.y_range(),
-        egui::Stroke::new(th.border_width.value(), th.border_default().to_egui()),
-    );
+    // 구분선은 작업 영역과 만나는 변에 선다. x는 egui 패널 사각형이 아니라 작업 영역과 같은 배치 결과에서 읽는다.
+    if let Some(line) = separator_x(ctx.screen_rect(), &state.bay_layout, scale_factor, &th) {
+        ctx.layer_painter(separator_layer_id()).vline(
+            line,
+            panel_resp.response.rect.y_range(),
+            separator_stroke(&th),
+        );
+    }
 
     let ws_count = engine.workspaces().len();
 
@@ -220,7 +229,7 @@ pub fn draw_full_sidebar(
             SidebarFullAction::Settings => result.settings_clicked = true,
             SidebarFullAction::ToolsClicked(rect) => result.tools_rect = Some(rect),
             SidebarFullAction::NotificationsClicked(rect) => {
-                crate::adapters::ui::notification::toggle_from_sidebar(state, rect)
+                crate::adapters::ui::notification::toggle_from_sidebar(state, rect, side)
             }
             SidebarFullAction::WorkspaceClicked(i) => {
                 state.switch_workspace(engine, i);
@@ -312,6 +321,68 @@ pub fn draw_full_sidebar(
     result
 }
 
+/// 직전 패스에 사이드바 쪽이 WebView 위에 보이게 그린 사각형: 다시 여는 탭과 그 툴팁, 사이드바가 작업 영역 쪽으로
+/// 띄운 툴팁. WebView는 이 자리를 그리지 않고 포인터 입력도 받지 않는다.
+pub(crate) fn webview_holes(state: &MainViewState) -> impl Iterator<Item = egui::Rect> + '_ {
+    state
+        .sidebar_reopen_shown
+        .into_iter()
+        .chain(state.sidebar_reopen_tip)
+        .chain(state.sidebar_tooltips.iter().copied())
+}
+
+/// WebView가 그리지 않고 입력도 받지 않을 안내 사각형(물리 px): 포커스를 받지 않는 팝업(복원 안내·단축키 도움말)과
+/// [`webview_holes`]. WebView 동기화(`collect_html_surfaces`)가 이 목록으로 구멍을 낸다.
+pub(crate) fn webview_notice_cards(
+    state: &MainViewState,
+    scale_factor: f32,
+) -> Vec<crate::model::PhysicalRect> {
+    state
+        .popups
+        .quiet_popup_rects()
+        .into_iter()
+        .chain(webview_holes(state))
+        .map(|r| {
+            crate::model::LogicalRect {
+                x: crate::model::LogicalPx(r.min.x),
+                y: crate::model::LogicalPx(r.min.y),
+                width: crate::model::LogicalPx(r.width()),
+                height: crate::model::LogicalPx(r.height()),
+            }
+            .to_physical(scale_factor)
+        })
+        .collect()
+}
+
+/// 사이드바 구분선이 그려지는 층.
+pub(crate) fn separator_layer_id() -> egui::LayerId {
+    egui::LayerId::new(egui::Order::Middle, egui::Id::new("sidebar_separator"))
+}
+
+/// 사이드바 구분선의 붓. 정본처럼 양쪽 변 모두 `separator` 색이고 굵기는 `border_width`다.
+pub(crate) fn separator_stroke(th: &tasty_type_appearance::theme::Theme) -> egui::Stroke {
+    egui::Stroke::new(
+        th.border_width.value(),
+        th.separator.to_egui_premultiplied(),
+    )
+}
+
+/// 구분선 중심의 x. 선이 사이드바 안쪽에 서도록 경계에서 선 굵기의 절반만큼 사이드바 쪽으로 들인다. 사이드바가
+/// 보이지 않으면 `None`이다.
+pub(crate) fn separator_x(
+    screen: egui::Rect,
+    layout: &tasty_bay_layout::BayLayout,
+    scale_factor: f32,
+    th: &tasty_type_appearance::theme::Theme,
+) -> Option<f32> {
+    let edge = crate::adapters::ui::bay::sidebar_edge_x(screen, layout, scale_factor)?;
+    let half = th.border_width.value() / 2.0;
+    Some(match crate::adapters::ui::bay::sidebar_side(layout)? {
+        BaySide::Right => edge + half,
+        _ => edge - half,
+    })
+}
+
 pub(super) fn apply_attach_loading(
     state: &crate::state::MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
@@ -358,3 +429,7 @@ pub(super) fn apply_attach_loading(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "full_tests.rs"]
+mod tests;

@@ -580,6 +580,33 @@ fn draw_tooltip(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
+/// 좁은 사이드바가 큰 배율에서 자리가 가장 모자란 네 행. 정본 `bars.jsx`의 `CountRow` 한 행(긴 이름, 수 3, 두 배지
+/// 99+, move 글리프)과 `HARD_ROWS` 세 행(긴 이름·수 12·배지 14, 원격 미러, 설명)이다. 이름만 줄고 수·배지·REMOTE 줄은
+/// 크기를 지킨다. Layouts › Bars and widgets 의 `scale-by-step`이 쓴다.
+pub(crate) fn least_room_rows(ui: &mut egui::Ui, th: &Theme, width: f32) {
+    column(ui, th, width, |ui, width| {
+        for r in [
+            narrowest(3, RowState::Rest),
+            CountRow {
+                completion: 14,
+                ..selected(LONG_NAME, 12)
+            },
+            CountRow {
+                mirror: true,
+                subtitle: Some("mirror → warehouse-east-1"),
+                completion: 3,
+                ..row("data-pipeline", 0)
+            },
+            CountRow {
+                description: Some("deploy to staging on every push to main"),
+                ..row("api-gateway", 1)
+            },
+        ] {
+            count_row(ui, th, width, &r);
+        }
+    });
+}
+
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         three_widths(ui, theme, |ui, th, width| {

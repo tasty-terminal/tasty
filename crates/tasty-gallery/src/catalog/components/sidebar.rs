@@ -1,8 +1,10 @@
 //! 펼친 사이드바의 정적 예제. 워크스페이스·카테고리·상태 배지를 비교한다.
 
+use tasty_bay_layout::BaySide;
 use tasty_i18n::t;
 use tasty_sidebar::{
-    CategorySectionView, SidebarFullProps, SidebarScope, WorkspaceEntryView, draw_full_sidebar_view,
+    CategorySectionView, SidebarFullProps, SidebarScope, WorkAreaSide, WorkspaceEntryView,
+    draw_full_sidebar_view,
 };
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
@@ -135,7 +137,7 @@ fn entry(name: &str, completion: usize, active: bool, mirror: bool) -> Workspace
 }
 
 /// "infra" 는 mirror + 완료 배지 공존 데모(채널 분리: glyph / badge 별도 축).
-fn flat_entries() -> Vec<WorkspaceEntryView> {
+pub(crate) fn flat_entries() -> Vec<WorkspaceEntryView> {
     vec![
         entry("main", 0, true, false),
         entry("infra", 2, false, true),
@@ -192,10 +194,12 @@ fn quiet_notifications() -> NotificationSummary<'static> {
 
 /// 본체 사이드바 뷰로 `size` 크기의 펼친 사이드바를 그린다. 바탕과 모서리는 표본이 깔고 안쪽은
 /// `tasty_sidebar::draw_full_sidebar_view`가 그린다. 한 화면의 표본마다 `scope`를 다르게 준다.
+/// `side`는 표본 사이드바가 선 변이다. 접기 글리프와 툴팁 방향은 그 변에서 본 작업 영역 쪽으로 정해진다.
 pub(crate) fn sidebar_view(
     ui: &mut egui::Ui,
     theme: &Theme,
     scope: SidebarScope,
+    side: BaySide,
     size: egui::Vec2,
     workspaces: &[WorkspaceEntryView],
     categories: Option<&[CategorySectionView]>,
@@ -206,10 +210,28 @@ pub(crate) fn sidebar_view(
         theme.corner_radius.value(),
         egui::Color32::from(theme.bg_sidebar()),
     );
+    // 표본은 동작을 처리하지 않는다.
+    drop(sidebar_contents(
+        ui, theme, scope, side, rect, workspaces, categories,
+    ));
+    rect
+}
+
+/// `rect` 안에 펼친 사이드바의 안쪽 위젯만 그린다. 바탕·구분선은 호출부가 그린다.
+pub(crate) fn sidebar_contents(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    scope: SidebarScope,
+    side: BaySide,
+    rect: egui::Rect,
+    workspaces: &[WorkspaceEntryView],
+    categories: Option<&[CategorySectionView]>,
+) -> tasty_sidebar::SidebarFullDrawResult {
     let kb = tasty_settings::KeybindingSettings::default();
     let notifications = quiet_notifications();
     let props = SidebarFullProps {
         scope,
+        work_area: WorkAreaSide::facing(side),
         theme,
         kb: &kb,
         workspaces,
@@ -236,9 +258,7 @@ pub(crate) fn sidebar_view(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    // 표본은 동작을 처리하지 않는다.
-    let _view = draw_full_sidebar_view(&mut child, &props);
-    rect
+    draw_full_sidebar_view(&mut child, &props, side)
 }
 
 /// 표본 사이드바의 크기. 폭은 기본 폭 단계(medium)이고 UI 배율을 타지 않는다.
@@ -255,6 +275,7 @@ fn full(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         SidebarScope("gallery.sidebar.full"),
+        BaySide::Left,
         specimen_size(theme),
         &workspaces,
         None,
@@ -595,6 +616,7 @@ fn full_categories(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         SidebarScope("gallery.sidebar.categories"),
+        BaySide::Left,
         specimen_size(theme),
         &workspaces,
         Some(&sections),

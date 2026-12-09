@@ -199,6 +199,40 @@ mod tests {
         assert_eq!(values(&holes), values(&[rect(1092.0, 0.0, 8.0, 634.0)]));
     }
 
+    /// 오른쪽 사이드바의 단일 pane: WebView가 창 왼쪽 끝(x 0)에서 시작하므로 서쪽 창 밴드가 구멍이고, 사이드바에
+    /// 닿는 동쪽 끝은 창 가장자리가 아니라 구멍이 아니다.
+    #[test]
+    fn a_single_pane_webview_beside_a_right_sidebar_yields_the_west_band() {
+        let zones = host_input_zones(
+            &[],
+            PhysicalPx(1280.0),
+            PhysicalPx(720.0),
+            PhysicalPx(8.0),
+            1.0,
+        );
+        let holes = webview_input_holes(rect(0.0, 61.0, 1068.0, 634.0), &zones);
+        assert_eq!(values(&holes), values(&[rect(0.0, 0.0, 9.0, 634.0)]));
+    }
+
+    /// 오른쪽 사이드바의 세로 분할: 왼쪽 WebView는 분할선 띠와 서쪽 창 밴드가 함께 구멍이다(분할선 띠가 먼저 나온다).
+    #[test]
+    fn a_split_webview_beside_a_right_sidebar_yields_the_west_band_and_the_divider() {
+        let divider = rect(533.0, 30.0, 1.0, 665.0);
+        let zones = host_input_zones(
+            &[divider],
+            PhysicalPx(1280.0),
+            PhysicalPx(720.0),
+            PhysicalPx(8.0),
+            1.0,
+        );
+        // 띠는 |x - 533| < 4 라 530..=536 이고 WebView(0..533) 안쪽은 530..=532 이다.
+        let holes = webview_input_holes(rect(0.0, 61.0, 533.0, 634.0), &zones);
+        assert_eq!(
+            values(&holes),
+            values(&[rect(530.0, 0.0, 3.0, 634.0), rect(0.0, 0.0, 9.0, 634.0)])
+        );
+    }
+
     /// 세로 분할: 분할선 hit 띠가 오른쪽 pane 의 왼쪽 끝을 덮고, 창 밴드는 오른쪽에만 닿는다.
     #[test]
     fn a_split_webview_yields_the_divider_band_and_the_window_edge() {

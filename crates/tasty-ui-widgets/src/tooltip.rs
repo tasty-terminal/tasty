@@ -135,6 +135,21 @@ impl<'a> Tooltip<'a> {
         }
     }
 
+    /// 앵커 위에 두고 버블의 오른쪽 변을 앵커의 오른쪽 변에 맞춘다(placement top, align end). 사이드바 행 안의 작은
+    /// 표시(실행 수 등)가 제 툴팁을 표시 바로 위에 둘 때 쓴다. 앵커와의 간격은 [`TooltipPlacement::Top`]과 같다.
+    pub fn above_end(self, ctx: &egui::Context, theme: &Theme, anchor: egui::Rect) -> Self {
+        let size = self.bubble_size(ctx, theme);
+        let min = egui::pos2(
+            anchor.right() - size.x,
+            anchor.top() - theme.spacing_xs.value() - size.y,
+        );
+        Self {
+            placement: TooltipPlacement::Top,
+            resolved: Some(egui::Rect::from_min_size(min, size)),
+            ..self
+        }
+    }
+
     /// 버블의 왼쪽 위 모서리를 `min`에 둔다. 창 밖으로 나가면 egui가 안으로 당긴다.
     pub fn at(self, min: egui::Pos2) -> Self {
         Self {
@@ -441,6 +456,57 @@ pub fn tooltip_hover_delay_elapsed(
     }
 }
 
+/// `id`로 그린 버블([`Tooltip::id_source`]의 결과)이 지금 보이면 그 사각형. 크기를 재는 첫 패스처럼 보이지 않는
+/// 동안은 `None`이다. 네이티브 콘텐츠(WebView) 위에 선 버블의 자리를 호출자가 비울 때 쓴다.
+pub fn shown_tooltip_rect(ctx: &egui::Context, id: egui::Id) -> Option<egui::Rect> {
+    let layer = egui::LayerId::new(egui::Order::Tooltip, id);
+    ctx.memory(|memory| {
+        memory
+            .areas()
+            .is_visible(&layer)
+            .then(|| memory.area_rect(id))
+            .flatten()
+    })
+}
+
+/// `response`를 `tooltip-delay`만큼 호버하면 그 옆 `placement` 쪽에 `text` 버블을 띄우고, 이번 패스에 보인 버블의
+/// 사각형을 돌려준다. egui `on_hover_text`와 달리 방향을 정하고 버블 자리를 호출자가 안다.
+pub fn hover_tooltip_toward(
+    ui: &egui::Ui,
+    theme: &Theme,
+    response: &egui::Response,
+    text: &str,
+    placement: TooltipPlacement,
+) -> Option<egui::Rect> {
+    if !tooltip_hover_delay_elapsed(ui.ctx(), theme, response.id, response.hovered()) {
+        return None;
+    }
+    let source = ("tasty_hover_tooltip", response.id);
+    Tooltip::new(text)
+        .placement(placement)
+        .id_source(source)
+        .show(ui, theme, response.rect);
+    shown_tooltip_rect(ui.ctx(), egui::Id::new(source))
+}
+
+/// [`hover_tooltip_toward`]와 같되 버블을 앵커 위에 두고 오른쪽 변을 앵커의 오른쪽 변에 맞춘다([`Tooltip::above_end`]).
+pub fn hover_tooltip_above_end(
+    ui: &egui::Ui,
+    theme: &Theme,
+    response: &egui::Response,
+    text: &str,
+) -> Option<egui::Rect> {
+    if !tooltip_hover_delay_elapsed(ui.ctx(), theme, response.id, response.hovered()) {
+        return None;
+    }
+    let source = ("tasty_hover_tooltip", response.id);
+    Tooltip::new(text)
+        .id_source(source)
+        .above_end(ui.ctx(), theme, response.rect)
+        .show(ui, theme, response.rect);
+    shown_tooltip_rect(ui.ctx(), egui::Id::new(source))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,6 +544,23 @@ mod tests {
                 .expect("below_end resolves the bubble");
             assert_eq!(rect.right(), anchor.right());
             assert_eq!(rect.top(), anchor.bottom() + th.spacing_xs.value());
+            assert!(rect.width() > anchor.width());
+        });
+    }
+
+    /// Given 행 안의 16 표시, When 위·끝 맞춤으로 두면, Then 버블은 표시 위 `space-xs`에 있고 오른쪽 변이 표시의
+    /// 오른쪽 변과 같다.
+    #[test]
+    fn above_end_puts_the_bubble_over_the_anchor_with_right_edges_aligned() {
+        let th = theme();
+        let anchor = egui::Rect::from_min_size(egui::pos2(180.0, 300.0), egui::vec2(16.0, 16.0));
+        let ctx = egui::Context::default();
+        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+            let tip = Tooltip::new("3 running surfaces").above_end(ctx, &th, anchor);
+            assert_eq!(tip.placement, TooltipPlacement::Top);
+            let rect = tip.resolved.expect("above_end resolves the bubble");
+            assert_eq!(rect.right(), anchor.right());
+            assert_eq!(rect.bottom(), anchor.top() - th.spacing_xs.value());
             assert!(rect.width() > anchor.width());
         });
     }

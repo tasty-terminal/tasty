@@ -112,7 +112,10 @@ pub(crate) fn running_count_tooltip(count: usize) -> String {
     )
 }
 
-/// 카드 응답 뒤에 점유 점·숫자 칸·REMOTE 줄 툴팁과 로딩 카드 툴팁을 등록한다.
+/// 카드 응답 뒤에 점유 점·숫자 칸·REMOTE 줄 툴팁과 로딩 카드 툴팁을 등록하고, 이번 패스에 보인 툴팁 사각형을
+/// 돌려준다. 행 안 작은 표시(세 구역)의 툴팁은 어느 변에서나 표시 위에 끝을 맞춰 띄우고(placement top, align end),
+/// 행 툴팁(이름, 로딩 중이면 로딩 줄 포함)은 `placement`(작업 영역 쪽)에 띄운다.
+#[allow(clippy::too_many_arguments)] // reason: 카드 그리기 결과와 문구 둘, 배치 하나를 따로 받는다
 pub(crate) fn show_card_tooltips(
     ui: &egui::Ui,
     th: &Theme,
@@ -121,13 +124,18 @@ pub(crate) fn show_card_tooltips(
     card_response: &egui::Response,
     occupied_hover: &str,
     mirror_hover: &str,
-) {
+    placement: tasty_ui_widgets::TooltipPlacement,
+) -> Option<egui::Rect> {
     // 카드 전체가 클릭 위젯이라 그보다 먼저 등록한 hover 영역은 hover 되지 않는다. 점유 점, 숫자 칸,
     // REMOTE 줄의 툴팁은 카드 응답 뒤에 등록한다.
-    let tip = |rect: Option<egui::Rect>, key: &str, text: &str| {
+    let mut shown = None;
+    let mut tip = |rect: Option<egui::Rect>, key: &str, text: &str| {
         rect.is_some_and(|r| {
             let zone = ui.interact(r, card_response.id.with(key), egui::Sense::hover());
-            zone.on_hover_text(text).hovered()
+            if let Some(rect) = tasty_ui_widgets::hover_tooltip_above_end(ui, th, &zone, text) {
+                shown = Some(rect);
+            }
+            zone.hovered()
         })
     };
     let on_occupied_dot = tip(card.occupied_dot, "occupied_dot", occupied_hover);
@@ -140,10 +148,10 @@ pub(crate) fn show_card_tooltips(
         "running_count",
         running.as_deref().unwrap_or_default(),
     );
-    // 카드 로딩은 attach 응답 대기에서만 켜진다. 오버레이 자체에는 툴팁이 없고 카드 툴팁에 둘째 줄을 둔다.
-    // 점유 점, 숫자 칸, REMOTE 줄에서는 그 툴팁이 뜨므로 카드 툴팁을 겹쳐 띄우지 않는다.
-    if card.loading
-        && !on_occupied_dot
+    // 행 툴팁은 모든 행에서 이름을 작업 영역 쪽에 보인다. 카드 로딩(attach 응답 대기) 중에는 둘째 줄을 더한다.
+    // 로딩 오버레이 자체에는 툴팁이 없다. 점유 점, 숫자 칸, REMOTE 줄에서는 그 툴팁이 뜨므로 행 툴팁을 겹쳐 띄우지
+    // 않는다.
+    if !on_occupied_dot
         && !on_remote_pill
         && !on_running_count
         && tasty_ui_widgets::tooltip_hover_delay_elapsed(
@@ -153,11 +161,22 @@ pub(crate) fn show_card_tooltips(
             card_response.hovered(),
         )
     {
-        tasty_ui_widgets::Tooltip::new(&ws.name)
-            .second_line(tasty_i18n::t("loading.remote_attach"))
+        let tooltip = tasty_ui_widgets::Tooltip::new(&ws.name);
+        let tooltip = if card.loading {
+            tooltip.second_line(tasty_i18n::t("loading.remote_attach"))
+        } else {
+            tooltip
+        };
+        tooltip
+            .placement(placement)
             .id_source(card_response.id)
             .show(ui, th, card.rect);
+        shown = shown.or(tasty_ui_widgets::shown_tooltip_rect(
+            ui.ctx(),
+            egui::Id::new(card_response.id),
+        ));
     }
+    shown
 }
 
 /// 이름 아래 REMOTE 줄. 그리기는 갤러리 표본과 같은 `tasty_ui_widgets::remote_row_line`이다.

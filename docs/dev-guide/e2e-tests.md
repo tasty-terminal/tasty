@@ -388,6 +388,7 @@ Xvfb는 저장한 PID로 회수한다.
 - 분할 배치에서 WebView 창 = surface 사각형이다. WebView 왼쪽 끝(분할선 hit 띠)과 오른쪽 8 물리 px(창 리사이즈 밴드)은 입력 영역 밖이고 가운데는 안이다.
 - 가운데 링크를 누르면 페이지가 바뀐다(띠 밖 입력은 페이지로 간다). WebView 왼쪽 끝을 눌러 끌면 분할선이 움직인다.
 - 왼쪽 pane을 닫은 단일 pane 배치에서도 WebView 창 = surface 사각형이다. 사이드바와 닿는 왼쪽 끝은 입력 영역 안이고, 오른쪽 밴드는 밖이다.
+- 오른쪽 사이드바(`webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host`, 격리 설정에 `[bars] sidebar = "right"`)의 단일 pane: WebView가 창 왼쪽 끝에서 시작하고, 서쪽 창 밴드는 입력 영역 밖, 사이드바와 닿는 동쪽 끝과 가운데는 안이다.
 - 창 리사이즈 자체는 창 관리자가 있어야 일어나므로 이 시험이 재지 않는다. 입력 영역에서 밴드가 빠졌는지만 확인한다.
 - 포인터를 움직이므로 다른 GUI 시험과 같은 디스플레이에서 동시에 돌리지 않는다. 번들 plugin(html)과 기본 크기 Xvfb에서 실행할 수 있다.
 

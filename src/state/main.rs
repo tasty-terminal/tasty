@@ -65,6 +65,10 @@ pub struct MainViewState {
     /// 직전 패스에 보인 다시 여는 탭 툴팁의 사각형(egui 논리 좌표). WebView 구멍이 탭과 함께 읽는다.
     #[cfg(feature = "gui")]
     pub(crate) sidebar_reopen_tip: Option<egui::Rect>,
+    /// 직전 패스에 사이드바가 작업 영역 쪽으로 띄워 실제로 보인 툴팁의 사각형(egui 논리 좌표). 사이드바를 그리지
+    /// 않은 패스에는 비어 있다. WebView 구멍이 다시 여는 탭과 함께 읽는다.
+    #[cfg(feature = "gui")]
+    pub(crate) sidebar_tooltips: Vec<egui::Rect>,
     /// 창 가장자리의 리사이즈 방향. egui가 커서 모양을 덮어쓰므로 프레임 안에서 적용한다.
     /// Windows/Linux의 장식 없는 창에서 사용하며 콘텐츠·오버레이 위에서는 해제한다.
     #[cfg(feature = "gui")]

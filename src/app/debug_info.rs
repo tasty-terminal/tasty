@@ -70,6 +70,48 @@ pub fn collect(
         "sidebar_width".into(),
         json!(crate::adapters::ui::bay::sidebar_width(&state.bay_layout)),
     );
+    // 사이드바가 선 변("left"·"right"). 숨겨도 변은 배치에 남는다.
+    info.insert(
+        "sidebar_side".into(),
+        json!(
+            match crate::adapters::ui::bay::sidebar_side(&state.bay_layout) {
+                Some(tasty_bay_layout::BaySide::Right) => "right",
+                _ => "left",
+            }
+        ),
+    );
 
     Value::Object(info)
+}
+
+#[cfg(test)]
+mod tests {
+    /// GPU 없이도 사이드바 폭과 변을 낸다. 오른쪽 배치면 변이 "right"이고, 숨겨도 변은 남고 폭은 0이다.
+    #[test]
+    fn debug_info_reports_the_sidebar_width_and_side() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        let engine = engine.read();
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["sidebar_side"], "left");
+        assert_eq!(info["sidebar_width"], 212.0);
+
+        let bars = crate::settings::BarsSettings {
+            sidebar: "right".to_string(),
+            right: crate::settings::BarSettings {
+                width: "wide".to_string(),
+            },
+            ..Default::default()
+        };
+        state.settle_bay_layout(&bars);
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["sidebar_side"], "right");
+        assert_eq!(info["sidebar_width"], 256.0);
+
+        state.sidebar_visible = false;
+        state.settle_bay_layout(&bars);
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["sidebar_side"], "right");
+        assert_eq!(info["sidebar_width"], 0.0);
+    }
 }

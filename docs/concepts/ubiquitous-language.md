@@ -86,7 +86,7 @@
 - **전체화면 무대(Fullscreen stage)** — 창 전체에 별도 콘텐츠를 표시한다. Workspace·Pane·Tab·Surface 트리의 요소를 확대하는 기능이 아니며, popup을 표시할 때도 별도 인스턴스를 만든다. 무대 뒤 콘텐츠는 redraw하지 않고 무대를 닫으면 다시 그린다.
   창마다 최대 1개이며 `StageDef`에 선언한 것만 표시하고 영속화하지 않는다. popup 타이틀바 버튼 등 사용자 조작으로 열며 release에는 제어 API가 없다. 자체 검증은 debug 전용 `debug.fullscreen.*`을 사용한다([전체화면 무대](../design/systems/fullscreen-stage.md), [스크린샷 방법](../ai-verification/screenshot-methods.md)).
   - **Zoom 과 혼동 금지** — tasty 에서 `Zoom` 은 **UI 배율**(설정 › 단축키 › Zoom)로 이미 선점된 용어다. tmux 식 "pane zoom" 명칭을 쓰지 않고 **전체화면 / 무대(stage)** 로 통일한다.
-- **Bay** — 창의 네 변(좌·우·상·하)에 놓는 자리. 배치(`BayLayout`)가 변마다 두께·숨김과 모서리 소유를 적고, `tasty-bay-layout`이 Bay와 가운데 영역의 사각형을 계산한다. 메인 창은 지금 좌측 Bay 하나(사이드바)만 쓴다. 타이틀바와 상태바는 Bay가 아니다. 내부 용어이며 사용자 화면에는 쓰지 않는다. macOS Dock과는 관계없다([Bay 레이아웃](../dev-guide/bay-layout.md)).
+- **Bay** — 창의 네 변(좌·우·상·하)에 놓는 자리. 배치(`BayLayout`)가 변마다 두께·숨김과 모서리 소유를 적고, `tasty-bay-layout`이 Bay와 가운데 영역의 사각형을 계산한다. 메인 창은 지금 사이드바 Bay 하나만 쓰며, 그 변은 설정 `[bars] sidebar`로 좌측 또는 우측이다. 타이틀바와 상태바는 Bay가 아니다. 내부 용어이며 사용자 화면에는 쓰지 않는다. macOS Dock과는 관계없다([Bay 레이아웃](../dev-guide/bay-layout.md)).
 - **위젯(Bay widget)** — Bay 안에 한 줄로 늘어놓는 단위. 길이는 고정이거나 남는 길이를 채우며, 위젯은 받은 자리 안에만 그린다. id는 이름공간 문자열이고 내장 위젯은 `tasty.` 접두사를 쓴다(머리·워크스페이스·알림·도구 모음). 위젯 종류마다 놓을 수 있는 변이 정해져 있다. 플러그인 위젯과 매립형 팝업 위젯은 아직 없다([사이드바 영역 구성](../features/sidebar/index.md#영역-구성)).
 - **상태바(Workspace status bar)** — 작업 영역 하단을 항상 차지하는 고정 strip(타이틀바 `top_inset` 과 대칭인 `bottom_inset`). focus surface 컨텍스트 표시 + 우측 빠른 액션(팔레트·테마). GUI 전용 표시 위젯(에이전트 표면 없음). 정본 [`features/workspace-status-bar`](../features/workspace-status-bar/index.md).
 

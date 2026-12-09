@@ -37,11 +37,28 @@ fn preview_height(th: &Theme) -> f32 {
     th.notification_summary_preview_font_size().value() * th.line_height_ui
 }
 
+/// 알림 요약을 그린다. 툴팁은 egui 기본 배치(위젯 아래)다.
 pub fn notification_summary(
     ui: &mut egui::Ui,
     th: &Theme,
     props: &NotificationSummary<'_>,
 ) -> egui::Response {
+    paint_summary(ui, th, props).on_hover_text(props.tooltip)
+}
+
+/// 알림 요약을 그리고 툴팁을 `placement` 쪽(작업 영역 쪽)에 띄운다. 이번 패스에 보인 툴팁 사각형을 함께 돌려준다.
+pub fn notification_summary_toward(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    props: &NotificationSummary<'_>,
+    placement: crate::TooltipPlacement,
+) -> (egui::Response, Option<egui::Rect>) {
+    let response = paint_summary(ui, th, props);
+    let tip = crate::hover_tooltip_toward(ui, th, &response, props.tooltip, placement);
+    (response, tip)
+}
+
+fn paint_summary(ui: &mut egui::Ui, th: &Theme, props: &NotificationSummary<'_>) -> egui::Response {
     let any = props.counts.iter().any(|n| *n > 0);
     let badge = badges_size(ui, th, props.counts);
     let pad = th.notification_summary_pad().value();
@@ -147,5 +164,5 @@ pub fn notification_summary(
             label_ink.into(),
         );
     }
-    response.on_hover_text(props.tooltip)
+    response
 }
