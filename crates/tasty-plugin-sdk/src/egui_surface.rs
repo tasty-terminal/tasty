@@ -5,10 +5,13 @@
 //! Context와 폰트 atlas는 플러그인 소유다. 호스트와 글꼴을 맞추려면
 //! context().set_fonts로 같은 폰트를 설치한다.
 
+mod clock;
 pub mod edit;
 mod input;
 #[cfg(test)]
 mod press_look_tests;
+#[cfg(test)]
+mod time_tests;
 use input::build_raw_input;
 #[cfg(test)]
 use input::{
@@ -107,6 +110,8 @@ struct EguiMeshCore {
     edit_outcomes: Vec<edit::EditOutcome>,
     /// egui 패스 밖에서 플러그인이 알린 편집 결과. 다음 렌더의 요청 패스가 쓴다.
     reported_edits: edit::Reported,
+    /// egui에 넘길 프레임 시각. 호스트가 시각을 보내지 않으면 플러그인 단조 시계로 채운다.
+    clock: clock::FrameClock,
 }
 
 /// 한 번의 렌더가 만든 송신 후보 frame — 인코드된 mesh 바이트 + full 마킹.
@@ -155,6 +160,7 @@ impl EguiMeshCore {
             last_ime_cursor: None,
             edit_outcomes: Vec::new(),
             reported_edits: edit::Reported::default(),
+            clock: clock::FrameClock::new(),
         }
     }
 
@@ -181,6 +187,8 @@ impl EguiMeshCore {
             theme: theme.cloned(),
         });
         let mut raw = build_raw_input(width_px, height_px, ppp, raw_input);
+        // 시각은 편집 요청으로 패스를 나누기 전에 한 번 정한다. 나뉜 패스는 같은 시각을 쓴다.
+        raw.time = Some(self.clock.frame_time(raw_input.time));
         let passes = if edit::edit_requests(raw_input).next().is_none() {
             vec![edit::Pass { raw, edit: None }]
         } else {
@@ -201,7 +209,8 @@ impl EguiMeshCore {
             focused,
             ..Default::default()
         };
-        let raw = build_raw_input(width_px, height_px, ppp, &wire);
+        let mut raw = build_raw_input(width_px, height_px, ppp, &wire);
+        raw.time = Some(self.clock.frame_time(wire.time));
         self.render(vec![edit::Pass { raw, edit: None }], false, run_ui)
     }
 

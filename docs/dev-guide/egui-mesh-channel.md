@@ -195,6 +195,7 @@ callback panic은 요청별로 기록하고 계속한다. 루프가 종료되면
 
 local surface의 raw_input.time은 mesh_time_now의 단조 경과시간을 사용한다.
 attach mirror와 popup·banner의 time 값은 별도이며 현재 None 경로가 남아 있다.
+SDK 코어(`EguiMeshCore`)는 `time`이 `None`이면 플러그인 단조 시계로 채운다(`repaint_last` 포함). host 값과 섞여도 egui 시각은 줄지 않는다(`egui_surface/clock.rs`).
 wheel smoothing을 줄이는 입력 분할과 프로그램적 scroll animation 정책은 아래 입력 절을 따른다.
 
 ## Theme 스냅샷 (generic parity)
