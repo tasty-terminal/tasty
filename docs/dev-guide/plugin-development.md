@@ -253,6 +253,24 @@ Tasty가 주입하는 bash·zsh 프롬프트 함수는 OSC 133 D·A를 보낸 �
 CLI에 직접 준 key는 stdin 값보다 우선하고 오류는 인자명과 잘못된 값을 설명한다.
 `i64` 인자는 음수를 값으로 받는다. `--flag -1`과 `--flag=-1`이 같다. `u32` 인자에는 이 처리가 없어 `--flag -1`의 `-1`을 값으로 읽지 않고 거절한다.
 
+값을 받는 인자(`string`·`u32`·`i64`)는 선택 필드 `allow_hyphen_values = true`로 `-`로 시작하는 값을 공백 뒤에 받는다. 프롬프트처럼 사용자가 쓴 문장을 값으로 받는 인자에 켠다.
+
+```toml
+flags = [
+  { name = "prompt", type = "string", flag = "--prompt", allow_hyphen_values = true },
+]
+```
+
+- 켜면 `--prompt -x`와 `--prompt '--task x'`가 값을 그대로 보낸다. 켜지 않은 인자에 `-`로 시작하는 값을 주려면 전처럼 flag는 등호 형태(`--prompt=-x`)로, positional은 `--` 뒤에 쓴다.
+- 켠 flag에서 값을 빠뜨리면 다음 토큰을 값으로 받는다. `--prompt --help`는 도움말이 아니라 `--help`를 프롬프트로 보내고, `--prompt --force`의 `--force`도 값이 된다. 명령 끝에서 값을 빠뜨리면 전처럼 값이 없다는 오류다.
+- 켠 positional은 `-x`를 값으로 받지만 그 명령이 아는 flag(`--help` 등)는 flag로 읽는다.
+- positional을 켜면 그 하위 명령이 쓰는 같은 arg group의 값을 받는 flag(bool이 아닌 flag)도 모두 켜야 한다. 켠 positional이 값을 기다리는 동안에는 clap이 끈 flag의 값 자리에도 `-`로 시작하는 토큰을 넣기 때문이다.
+- positional을 켜면 같은 arg group의 positional은 어느 것도(켠 그 인자 포함) `reject_repeat`를 켤 수 없다. 반복을 받는 positional은 값을 받은 뒤에도 다음 토큰을 자기 설정으로 판단해, 켠 positional이 받을 `-` 값을 모르는 인자로 남기거나 뒤따르는 flag까지 값으로 받는다.
+- `bool` 인자에는 쓸 수 없다. 위 세 조건 중 어느 하나라도 어기면 매니페스트 검증 오류다. flag에서는 `reject_repeat`와 함께 켤 수 있다.
+- `u32`·`i64` 인자에 켜면 `-`로 시작하는 값도 그 인자의 값으로 읽고 숫자 변환에서 판정한다. `i64`는 켜지 않아도 음수를 받는다.
+- `path_kind`를 함께 켠 인자는 아래 경로 변환을 거친다. 값을 원문 그대로 보내는 것은 일반 문자열 인자뿐이다.
+- 이 필드를 모르는 이전 Tasty는 필드를 무시한다. 그 Tasty에서는 flag는 등호 형태로, positional은 `--` 뒤에 써야 한다.
+
 string 인자의 `path_kind`는 CLI가 호출한 디렉터리 기준으로 경로를 바꾼 뒤 보낸다. 플러그인 프로세스와 호스트는 사용자가 명령을 친 디렉터리를 모르기 때문이다.
 
 - `directory` — 절대 경로로 바꾸고 디렉터리인지 검사한다.
