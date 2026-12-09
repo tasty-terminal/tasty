@@ -35,7 +35,8 @@ pub(crate) fn draw_reopen_tab(
 
 /// 다시 여는 탭이 붙는 작업 영역의 변. 사이드바가 선 변과 같다. 작업 영역은 비켜서지 않으므로 오른쪽 탭은 맨
 /// 오른쪽 pane 탭 줄의 마지막 16px, 곧 탭 줄 오른쪽 끝 빈 칸(`tab-strip-action-slot`)의 끝을 덮는다. 탭이 넘쳐도 스크롤
-/// 화살표는 그 빈 칸 왼쪽에 서므로 덮이지 않는다(정본 탭 줄 규격대로. 넘칠 때 화살표를 덮는다는 정본 노트와는 다르다).
+/// 화살표와 `+`는 그 빈 칸 왼쪽에 서므로, 넘치든 아니든 탭은 빈 칸만 덮고 화살표·`+`·탭은 덮지 않는다(정본 탭 줄
+/// 규격과 다시 여는 탭 노트, tasty-page f7c3c790).
 fn reopen_edge(layout: &tasty_bay_layout::BayLayout) -> BarReopenEdge {
     match super::super::bay::sidebar_side(layout) {
         Some(tasty_bay_layout::BaySide::Right) => BarReopenEdge::Right,
