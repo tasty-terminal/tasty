@@ -372,6 +372,70 @@ mod tests {
         assert_eq!(fp.matches(':').count(), 31);
         assert_eq!(fp.len(), 64 + 31);
     }
+
+    // scripts/sign-bundle.sh와 같은 꼴(openssl dgst -sha256 -binary → openssl pkeyutl -sign -rawin)으로
+    // 시드 0x01..0x20(32 byte) 키가 OPENSSL_MANIFEST를 서명한 고정값이다. ed25519-dalek 판이 바뀌어도
+    // 배포 서명 형식을 그대로 받는지 본다.
+    const OPENSSL_MANIFEST: &str = "id = \"compat.fixture\"\nversion = \"1.0.0\"\n";
+    const OPENSSL_PUBKEY_HEX: &str =
+        "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664";
+    const OPENSSL_SIG_HEX: &str = "40c8c776579136ab675e1d32941c05c828ff0521159245e5c0fdcb6917a5e9abf2e4d8f395583c9e300a0d1d5ba3fbfd27b20dacdb19eda417eeda432e044809";
+
+    fn openssl_seed() -> [u8; 32] {
+        std::array::from_fn(|i| i as u8 + 1)
+    }
+
+    fn openssl_pubkey() -> [u8; 32] {
+        hex::decode(OPENSSL_PUBKEY_HEX).unwrap().try_into().unwrap()
+    }
+
+    fn openssl_bundle() -> TempDir {
+        let tmp = TempDir::new().unwrap();
+        write_manifest(tmp.path(), OPENSSL_MANIFEST);
+        write_sig(tmp.path(), &hex::decode(OPENSSL_SIG_HEX).unwrap());
+        tmp
+    }
+
+    #[test]
+    fn openssl_signature_verifies_with_its_key() {
+        let tmp = openssl_bundle();
+        assert!(signature_verifies_with(tmp.path(), &openssl_pubkey()).unwrap());
+    }
+
+    #[test]
+    fn openssl_signature_rejects_tampered_manifest() {
+        let tmp = openssl_bundle();
+        write_manifest(tmp.path(), &OPENSSL_MANIFEST.replace("1.0.0", "1.0.1"));
+        assert!(!signature_verifies_with(tmp.path(), &openssl_pubkey()).unwrap());
+    }
+
+    #[test]
+    fn openssl_signature_rejects_flipped_signature_bit() {
+        let tmp = openssl_bundle();
+        let mut sig = hex::decode(OPENSSL_SIG_HEX).unwrap();
+        sig[40] ^= 0x01;
+        write_sig(tmp.path(), &sig);
+        assert!(!signature_verifies_with(tmp.path(), &openssl_pubkey()).unwrap());
+    }
+
+    #[test]
+    fn openssl_signature_rejects_other_key() {
+        let tmp = openssl_bundle();
+        let other = SigningKey::from_bytes(&[3u8; 32])
+            .verifying_key()
+            .to_bytes();
+        assert!(!signature_verifies_with(tmp.path(), &other).unwrap());
+    }
+
+    #[test]
+    fn dalek_key_and_signature_match_openssl_bytes() {
+        let sk = SigningKey::from_bytes(&openssl_seed());
+        assert_eq!(sk.verifying_key().to_bytes(), openssl_pubkey());
+        assert_eq!(
+            sign_digest(&sk, OPENSSL_MANIFEST.as_bytes()),
+            hex::decode(OPENSSL_SIG_HEX).unwrap()
+        );
+    }
 }
 
 /// 임시 HOME으로 사용자 신뢰 목록을 격리해 검증한다.
