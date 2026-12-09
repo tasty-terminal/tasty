@@ -109,12 +109,23 @@ fn two_processes_reserve_unique_indices_and_keep_both_records() {
                 ])
                 .env("TASTY_CHILD_REGISTRY_TEST_PATH", &path)
                 .env("TASTY_CHILD_REGISTRY_TEST_ID", id.to_string())
+                // 자식도 시험 하네스라 결과 줄을 찍는다. 물려주면 부모 로그의 결과 줄 수가 늘어난다.
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
                 .spawn()
                 .unwrap(),
         );
     }
-    for mut child in children {
-        assert!(child.wait().unwrap().success());
+    // 두 자식을 먼저 모두 띄운 뒤 기다려 동시 실행을 유지한다.
+    for child in children {
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     let disk = read(&path).unwrap();
     let mut indices: Vec<_> = disk
