@@ -311,6 +311,41 @@ fn deletion_does_not_erase_a_pending_external_reservation_already_in_the_cache()
     assert_eq!(live.reserve_index(&parent), Ok(2));
 }
 
+/// 시작 읽기는 이전 프로세스의 원격 출처 부모(`attach:`)와 그 자식 관계·상태를 파일에서도 지운다. 다른
+/// External 부모와 surface 부모는 남고, 지울 것이 없으면 파일을 다시 쓰지 않는다.
+#[test]
+fn the_initial_read_forgets_remote_origin_children_of_the_previous_process() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("children.json");
+    let mut saved = RegistryData::default();
+    saved.register_child(1, entry(2, 0));
+    saved.register_child(ParentKey::External("attach:o3".into()), entry(70, 0));
+    saved.register_child(ParentKey::External("codex:t".into()), entry(80, 0));
+    saved.set_idle(70, true);
+    saved.external_next_index.insert("attach:o3".into(), 1);
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+
+    let loaded = registry(&path);
+    let stale = ParentKey::External("attach:o3".into());
+    for value in [loaded, read(&path).unwrap()] {
+        assert!(value.parent_of_child(70).is_none());
+        assert!(value.list_children(&stale).is_empty());
+        assert!(!value.external_next_index.contains_key("attach:o3"));
+        assert!(!value.idle.contains_key(&70));
+        assert_eq!(value.parent_of_child(2), Some(ParentKey::Surface(1)));
+        assert_eq!(
+            value.parent_of_child(80),
+            Some(ParentKey::External("codex:t".into()))
+        );
+    }
+
+    // 압축 형식으로 다시 써 두면 다시 쓰기(보기 좋은 형식)가 바이트로 드러난다.
+    let clean = serde_json::to_vec(&read(&path).unwrap()).unwrap();
+    std::fs::write(&path, &clean).unwrap();
+    registry(&path);
+    assert_eq!(std::fs::read(&path).unwrap(), clean);
+}
+
 #[derive(Clone, Default)]
 struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 impl std::io::Write for LogBuffer {
@@ -354,4 +389,56 @@ fn the_initial_read_keeps_a_saved_parent_cycle_and_warns() {
     assert!(log.contains("[1, 2]"), "{log}");
     assert_eq!(loaded.parent_of_child(1), Some(ParentKey::Surface(2)));
     assert_eq!(loaded.parent_of_child(2), Some(ParentKey::Surface(1)));
+}
+
+/// 원격 출처 정리를 파일에 쓰지 못해도 이 프로세스의 값에서는 지운다. 그때 파일은 그대로이고, 나중에 쓰기가
+/// 되살아나 관계와 무관한 저장이 성공하면 그 저장이 정리를 이어받아 파일과 저장 뒤 값에서 옛 관계가 돌아오지
+/// 않는다. 이어받은 뒤 새로 등록한 원격 출처 자식은 다음 저장이 지우지 않는다.
+#[cfg(unix)]
+#[test]
+fn remote_origin_children_are_forgotten_in_memory_when_the_file_cannot_be_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("children.json");
+    let mut saved = RegistryData::default();
+    saved.register_child(ParentKey::External("attach:o1".into()), entry(70, 0));
+    saved.register_child(1, entry(2, 0));
+    saved.set_idle(70, true);
+    let original = serde_json::to_vec(&saved).unwrap();
+    std::fs::write(&path, &original).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+
+    let mut loaded = None;
+    let log = logged(|| loaded = Some(registry(&path)));
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let loaded = loaded.unwrap();
+    assert!(log.contains("not forgotten on disk"), "{log}");
+    assert!(loaded.parent_of_child(70).is_none());
+    assert!(
+        loaded
+            .list_children(&ParentKey::External("attach:o1".into()))
+            .is_empty()
+    );
+    assert!(!loaded.idle.contains_key(&70));
+    assert_eq!(loaded.parent_of_child(2), Some(ParentKey::Surface(1)));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+
+    let stale = ParentKey::External("attach:o1".into());
+    // 다른 engine 의 사본처럼 같은 표시를 나눠 갖는다.
+    let mut other = loaded.clone();
+    let mut live = loaded;
+    live.set_idle(2, true);
+    live.persist(Operation::Merge).unwrap();
+    for value in [&live, &read(&path).unwrap()] {
+        assert!(value.parent_of_child(70).is_none());
+        assert!(value.list_children(&stale).is_empty());
+        assert!(!value.idle.contains_key(&70));
+        assert_eq!(value.state_of(2), "idle");
+    }
+
+    live.register_child(stale.clone(), entry(71, 0));
+    live.persist(Operation::Merge).unwrap();
+    other.set_needs_input(2, true);
+    other.persist(Operation::Merge).unwrap();
+    assert_eq!(read(&path).unwrap().parent_of_child(71), Some(stale));
 }

@@ -83,9 +83,14 @@ pub(crate) fn origin_of_child(
 
 /// 출처 부모 아래 자식의 번호 → surface.
 fn origin_children(engine: &EngineRef<'_>, origin: u64) -> Vec<(u32, u32)> {
-    engine
-        .runtime
-        .child_terminals
+    registry_origin_children(&engine.runtime.child_terminals, origin)
+}
+
+fn registry_origin_children(
+    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    origin: u64,
+) -> Vec<(u32, u32)> {
+    children
         .list_children(&ParentKey::External(Server::parent_key(origin)))
         .iter()
         .map(|c| (c.index, c.child_surface_id))
@@ -152,16 +157,23 @@ pub(crate) fn may_drive_as(
     surface: u32,
     plugin: &str,
 ) -> bool {
-    let Some(origin) = origin_of_child(children, surface) else {
-        return false;
-    };
-    let Some(holder) = occupancy
-        .workspace_of_surface(surface)
-        .and_then(|ws| occupancy.workspace_holder(ws))
-    else {
+    let Some((origin, holder)) = drive_origin(occupancy, children, surface) else {
         return false;
     };
     server().plugin_may_drive(origin, surface, plugin, holder)
+}
+
+/// 원격 출처 자식의 출처 번호와 그 workspace 의 지금 holder. 서버 상태를 잠그기 전에 registry·점유로만 정한다.
+fn drive_origin(
+    occupancy: &crate::core::attach::OccupancyRegistry,
+    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    surface: u32,
+) -> Option<(u64, u32)> {
+    let origin = origin_of_child(children, surface)?;
+    let holder = occupancy
+        .workspace_of_surface(surface)
+        .and_then(|ws| occupancy.workspace_holder(ws))?;
+    Some((origin, holder))
 }
 
 /// 원격 출처 부모로 자식을 만드는 spawn 을 확인한다. 실행 문맥이 이 plugin·출처·workspace 의 것이고 그
@@ -624,6 +636,108 @@ mod tests {
             "inherit_cwd": {"surface": 4},
         }));
         assert_eq!(Value::Object(map), json!({"prompt": "hi"}));
+    }
+
+    /// 출처 번호 카운터는 서버 프로세스마다 0에서 시작해 첫 hello 가 1을 받는다. 이전 프로세스가 같은 번호로
+    /// 저장한 `attach:o<n>` 자식은 새 프로세스에서 그 번호를 받은 출처의 자식으로 읽히지 않는다. 새 call 이
+    /// 예약한 자식 번호가 이전 자식의 번호와 같아도 call 결과·진행 중 call 의 plugin 입력 예외(drive)·holder
+    /// kill(출처 부모 아래 번호로 찾기)에 이전 자식이 섞이지 않는다. 자식 surface 와 다른 부모의 관계는 그대로다.
+    #[cfg(all(unix, feature = "gui"))]
+    #[test]
+    fn a_restart_does_not_hand_saved_children_to_the_origin_issued_with_the_same_number() {
+        use crate::runtime::child_terminal::{ChildEntry, ChildTerminalRegistry, Hub};
+        let _home = tasty_test_support::IsolatedHome::new();
+        let now = Instant::now();
+        let mut server = Server::new();
+        let AgentServerMsg::AgentHelloAck { origin, .. } = server.hello(7, None, now) else {
+            panic!("hello must be acknowledged");
+        };
+        assert_eq!(origin, 1);
+        let key = Server::parent_key(origin);
+        let parent = ParentKey::External(key.clone());
+
+        let path = tasty_utils::path::tasty_home()
+            .unwrap()
+            .join("child-terminals.json");
+        let child = |id: u32| json!({ "child_surface_id": id, "index": 0 });
+        let saved = json!({
+            "children": { "1": [child(2)] },
+            "parent_of": { "2": 1 },
+            "next_index": { "1": 1 },
+            "idle": { "70": true },
+            "needs_input": {},
+            "external_children": { key.clone(): [child(70)], "codex:t": [child(80)] },
+            "external_parent_of": { "70": key.clone(), "80": "codex:t" },
+            "external_next_index": { key.clone(): 1, "codex:t": 1 },
+        });
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let hub = Hub::new(Some(path.clone()));
+        hub.test_attach_writer();
+        let mut children = ChildTerminalRegistry::from_hub(&hub);
+        children.bind_slot(None);
+
+        let Begin::Start { context, .. } = server.begin_call(7, 1, "p", 4, now) else {
+            panic!("the call must start");
+        };
+        // 새 call 의 spawn 둘이 번호를 예약한다. 정리로 다음 번호도 지웠으므로 이전 자식과 같은 0부터다.
+        // 0번 자식은 나타나기 전에 닫혔고 1번에 71 이 생겼다.
+        let slots = [
+            children.reserve_index(&parent).unwrap(),
+            children.reserve_index(&parent).unwrap(),
+        ];
+        assert_eq!(slots, [0, 1]);
+        for index in slots {
+            server.record_slot(&context, index);
+        }
+        children.register_child(
+            parent.clone(),
+            ChildEntry {
+                child_surface_id: 71,
+                index: 1,
+                cwd: None,
+                role: None,
+                nickname: None,
+            },
+        );
+
+        let mut occupancy = crate::core::attach::OccupancyRegistry::new();
+        occupancy
+            .acquire_workspace(4, &[70, 71], &[70, 71], 7)
+            .unwrap();
+        let may_drive = |surface: u32| {
+            drive_origin(&occupancy, &children, surface)
+                .is_some_and(|(o, holder)| server.plugin_may_drive(o, surface, "p", holder))
+        };
+        // 대조: 진행 중 call 의 plugin 은 이 call 이 만든 자식을 drive 한다.
+        assert!(may_drive(71));
+        assert!(!may_drive(70));
+        assert_eq!(origin_of_child(&children, 70), None);
+
+        let current: BTreeMap<u32, u32> = registry_origin_children(&children, origin)
+            .into_iter()
+            .collect();
+        let Some(AgentServerMsg::AgentCallResult { spawned, .. }) =
+            server.finish_call(origin, 1, &current, Ok(json!({})))
+        else {
+            panic!("the call must finish with a result");
+        };
+        assert_eq!(spawned, [71]);
+        assert!(children.find_child(&parent, 0).is_none());
+        assert_eq!(
+            children
+                .find_child(&parent, 1)
+                .map(|entry| entry.child_surface_id),
+            Some(71)
+        );
+        assert_eq!(children.parent_of_child(2), Some(ParentKey::Surface(1)));
+        assert_eq!(
+            children.parent_of_child(80),
+            Some(ParentKey::External("codex:t".into()))
+        );
+
+        let disk: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(disk["external_parent_of"], json!({ "80": "codex:t" }));
+        assert!(disk["idle"].get("70").is_none());
     }
 
     #[test]

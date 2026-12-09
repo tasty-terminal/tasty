@@ -12,6 +12,8 @@ pub(super) enum Operation {
     Reserve(ParentKey),
     Adopt(ParentKey, super::ChildEntry),
     Forget(u32),
+    /// 프로세스 시작 뒤 첫 읽기에서 이전 프로세스의 원격 출처(`attach:`) 관계를 지운다.
+    ForgetRemoteOrigins,
     /// 필드 차이(delta)가 비어도 값을 대입한다. 같은 값을 다시 정한 요청이 앞선 저장의 실패에 묻히지 않고,
     /// 그 번호가 이미 다른 자식에게 넘어갔으면 저장하지 않고 실패한다.
     SetNickname {
@@ -38,6 +40,7 @@ pub(super) struct Command {
     owned: std::collections::HashSet<u32>,
     slot: Option<u32>,
     load_error: Option<String>,
+    forget_remote_origins_pending: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     operation: Operation,
     delta: Delta,
 }
@@ -66,6 +69,7 @@ impl Command {
             owned: registry.owned,
             slot: registry.slot,
             load_error: registry.load_error,
+            forget_remote_origins_pending: registry.forget_remote_origins_pending,
             operation,
             delta,
         }
@@ -89,6 +93,14 @@ impl Command {
             anyhow::bail!("registry target changed while acquiring participant lock");
         }
         let (mut disk, observed) = read_observed(&self.path)?;
+        // 시작 정리를 파일에 쓰지 못했으면 이 명령이 이어받는다. 이 명령의 변경보다 먼저 적용해, 시작 뒤 새로
+        // 등록한 원격 출처 자식은 지우지 않는다.
+        let forget_pending = self
+            .forget_remote_origins_pending
+            .filter(|pending| pending.load(std::sync::atomic::Ordering::SeqCst));
+        if forget_pending.is_some() {
+            disk.forget_remote_origins();
+        }
         #[cfg(feature = "gui")]
         let retired_bounds = retirement_bounds(&self.operation, &disk);
         self.delta.apply(&mut disk);
@@ -129,6 +141,9 @@ impl Command {
             anyhow::bail!("registry changed outside the participant lock; not replaced");
         }
         file_replace::replace(&self.path, &bytes)?;
+        if let Some(pending) = forget_pending {
+            pending.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         disk.checkpoint();
         Ok(Outcome {
             registry: disk,

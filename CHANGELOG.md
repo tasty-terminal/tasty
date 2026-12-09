@@ -41,6 +41,7 @@
 - Latte 테마의 실행 중(running) DAG block 채움이 디자인 값 `#6785c0`과 같아진다(전에는 `#6785c1`). 다른 color-mix 식을 섞는 색(DAG block 채움)을 단계마다 8비트로 반올림하던 것을 디자인처럼 마지막에 한 번만 반올림한다. 내장 Mocha·Latte에서 값이 바뀐 색은 이것 하나다.
 - **첫 연결 중에 연결을 끊은 저장 원격 행이 연결 팝업에서 Not connected 대신 Disconnected로 보인다.** 본문은 사용자가 끊은 행의 문구이고 버튼은 Connect다. 사이드바 행의 상태어도 not connected 대신 disconnected다. 원격 Tasty가 첫 연결을 강제로 끊은 행의 상태어도 disconnected다. IPC `workspace.list`의 `remote_state`는 그대로 `not_connected`다.
 - **`terminal.adopt`(`tasty terminal adopt`)가 부모-자식 순환을 만드는 등록을 거절한다.** 대상이 지정한 부모 자신이거나 그 부모의 조상이면 `-32602` 오류를 돌려주고 자식 관계와 soft 점유를 바꾸지 않는다. 전에는 A 아래 B를 등록한 뒤 B 아래 A를 등록하면 받아들여 A→B→A 순환이 생겼다. [child terminal — adopt와 release](docs/features/child-terminal/index.md#adopt와-release).
+- **서버를 다시 시작한 뒤 이전 실행의 원격 attach 자식이 새 연결의 자식으로 읽히지 않는다.** 서버가 시작해 `~/.tasty/child-terminals.json`을 처음 읽을 때 원격 출처 부모(`attach:o<n>`)의 관계를 지운다. 전에는 같은 출처 번호를 받은 새 연결의 call이 그 자식을 자기 자식처럼 입력·kill 대상으로 볼 수 있었다. 자식 터미널은 닫히지 않고 부모 없는 터미널로 남는다. [attach 동작 — 출처](docs/dev-guide/attach-behavior.md#출처).
 
 ## [0.15.1] - 2026-12-08
 

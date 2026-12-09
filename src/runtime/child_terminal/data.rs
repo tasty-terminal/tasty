@@ -84,6 +84,10 @@ pub struct RegistryData {
     /// 다른 engine 의 예약까지 받으므로 상한으로 쓰지 않는다.
     #[serde(skip)]
     pub(super) removed_external_top: HashMap<String, u32>,
+    /// 시작 정리를 파일에 쓰지 못했다는 표시. 프로세스의 모든 사본이 같은 표시를 나눠 보고, 다음 저장 명령이
+    /// 파일을 다시 읽은 직후 그 정리를 함께 적용한 뒤 파일을 바꾸는 데 성공하면 지운다.
+    #[serde(skip)]
+    pub(super) forget_remote_origins_pending: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl RegistryData {
@@ -143,6 +147,10 @@ impl RegistryData {
                 let index = child.index;
                 self.register_child(parent, child);
                 Ok(Some(index))
+            }
+            persistence::Operation::ForgetRemoteOrigins => {
+                self.forget_remote_origins();
+                Ok(None)
             }
             persistence::Operation::Forget(child) => {
                 self.unregister_child_by_surface(child);
@@ -458,6 +466,46 @@ impl RegistryData {
         found.into_iter().collect()
     }
 
+    /// 원격 출처 부모(`attach:`) 키가 남아 있는지.
+    fn has_remote_origins(&self) -> bool {
+        let remote = tasty_ipc::agent_child::is_attach_parent;
+        self.external_children.keys().any(|key| remote(key))
+            || self.external_next_index.keys().any(|key| remote(key))
+            || self.external_parent_of.values().any(|key| remote(key))
+    }
+
+    /// 원격 출처 부모(`attach:`)의 목록·다음 번호와 그 자식의 관계·상태를 지운다. 출처 번호는 서버 프로세스
+    /// 메모리에서만 발급하므로 이전 프로세스의 키는 같은 번호의 새 출처와 겹친다. 자식 surface 는 닫지 않고
+    /// 부모 없는 surface 로 남는다.
+    pub(super) fn forget_remote_origins(&mut self) {
+        let remote = tasty_ipc::agent_child::is_attach_parent;
+        let mut stale: HashSet<u32> = self
+            .external_parent_of
+            .iter()
+            .filter(|(_, key)| remote(key))
+            .map(|(child, _)| *child)
+            .collect();
+        for (key, list) in &self.external_children {
+            if remote(key) {
+                stale.extend(list.iter().map(|c| c.child_surface_id));
+            }
+        }
+        self.external_children.retain(|key, _| !remote(key));
+        self.external_next_index.retain(|key, _| !remote(key));
+        self.removed_external_top.retain(|key, _| !remote(key));
+        self.external_parent_of.retain(|_, key| !remote(key));
+        for child in stale {
+            if self.parent_of_child(child).is_some() {
+                continue;
+            }
+            self.idle.remove(&child);
+            self.needs_input.remove(&child);
+            self.idle_intents.remove(&child);
+            self.needs_input_intents.remove(&child);
+            self.last_state_report_at.remove(&child);
+        }
+    }
+
     pub fn parent_of_child(&self, child_surface: u32) -> Option<ParentKey> {
         if let Some(parent) = self.parent_of.get(&child_surface) {
             return Some(ParentKey::Surface(*parent));
@@ -679,12 +727,13 @@ pub(crate) fn clear_on_boot(settings: &crate::settings::Settings) {
 }
 
 /// Keep the load usable for observation while refusing all writes after an invalid initial read.
+/// 프로세스 시작 뒤 첫 읽기(`Hub::prepare`)이므로 이전 프로세스의 원격 출처 관계를 여기서 파일에서도 지운다.
 pub(super) fn read_file(path: &std::path::Path) -> RegistryData {
     persistence::read(path)
         .map(|mut value| {
             value.checkpoint();
             warn_saved_parent_cycles(&value);
-            value
+            forget_remote_origins_on_disk(path, value)
         })
         .unwrap_or_else(|error| {
             tracing::warn!(%error, "child-terminal registry load failed; protecting original");
@@ -703,6 +752,26 @@ fn warn_saved_parent_cycles(value: &RegistryData) {
             ?surfaces,
             "child-terminal registry has a saved parent cycle; keeping it"
         );
+    }
+}
+
+/// 지울 원격 출처 관계가 있을 때만 파일에 반영한다. 쓰지 못해도 그 관계는 이 프로세스의 값에서 지운다. 남기면
+/// 같은 번호를 받은 새 출처의 자식으로 판정된다. 그때는 다음 저장 명령이 정리를 이어받도록 표시를 남긴다.
+fn forget_remote_origins_on_disk(path: &std::path::Path, value: RegistryData) -> RegistryData {
+    if !value.has_remote_origins() {
+        return value;
+    }
+    let operation = persistence::Operation::ForgetRemoteOrigins;
+    match persistence::Command::new(path.to_owned(), value.clone(), operation).execute() {
+        Ok(outcome) => outcome.registry,
+        Err(error) => {
+            tracing::warn!(%error, "previous remote origin children were not forgotten on disk");
+            let mut value = value;
+            value.forget_remote_origins();
+            value.forget_remote_origins_pending =
+                Some(Arc::new(std::sync::atomic::AtomicBool::new(true)));
+            value
+        }
     }
 }
 
