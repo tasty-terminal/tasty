@@ -82,26 +82,26 @@ impl super::MainViewState {
     }
 
     /// 클립보드의 경로를 `destination` 에 붙여넣도록 요청한다.
-    /// 원격 쓰기를 받지 않는 mirror 와 다른 컴퓨터의 클립보드는 거절한다.
+    /// 원격 쓰기를 받지 않는 mirror 와 다른 컴퓨터의 클립보드는 거절한다. 파일 작업 요청을 접수했을 때만 true다.
     pub(crate) fn explorer_paste(
         &mut self,
         engine: &EngineRead<'_>,
         surface_id: u32,
         destination: std::path::PathBuf,
         origin: crate::intent::IntentOrigin,
-    ) {
+    ) -> bool {
         // 표시된 경로는 원격 호스트의 경로다(docs/features/remote-attach/index.md). 원격 쓰기는 그 서버가 알린 연결에서만 한다.
         if self.refuse_remote_write(engine, surface_id) {
-            return;
+            return false;
         }
         let Some(target) = super::ExplorerPathSource::of_surface(engine, surface_id) else {
-            return;
+            return false;
         };
         if !self.explorer_take_os_clipboard(target) {
-            return;
+            return false;
         }
         let Some(clip) = self.explorer_clipboard.get() else {
-            return;
+            return false;
         };
         // 다른 컴퓨터의 경로를 같은 문자열의 이 컴퓨터 파일로 읽지 않는다.
         if !clip.pastes_into(engine, surface_id) {
@@ -111,7 +111,7 @@ impl super::MainViewState {
                 crate::adapters::ui::ToastKind::Info,
                 crate::adapters::ui::ToastScope::Window,
             );
-            return;
+            return false;
         }
         self.request_explorer_file(
             engine,
@@ -122,7 +122,7 @@ impl super::MainViewState {
                 cut: clip.cut,
             },
             origin,
-        );
+        )
     }
 }
 
@@ -153,7 +153,10 @@ mod tests {
         state
             .explorer_clipboard
             .set(Some(clipboard(ExplorerPathSource::Remote { workspace: 9 })));
-        state.explorer_paste(&session.read(), sid, root.clone(), user());
+        assert!(
+            !state.explorer_paste(&session.read(), sid, root.clone(), user()),
+            "a refused paste reports that nothing was requested"
+        );
         assert_eq!(state.explorer_file_requests.len(), 0);
         assert_eq!(
             state.toasts.messages(),
@@ -163,12 +166,38 @@ mod tests {
         state
             .explorer_clipboard
             .set(Some(clipboard(ExplorerPathSource::Local)));
-        state.explorer_paste(&session.read(), sid, root, user());
+        assert!(state.explorer_paste(&session.read(), sid, root, user()));
         assert_eq!(
             state.explorer_file_requests.len(),
             1,
             "a local clipboard is pasted"
         );
+    }
+
+    /// 대기열이 차서 받지 않은 붙여넣기·휴지통 요청은 한 것이 아니다(단축키는 원래 키를 넘긴다).
+    #[test]
+    fn a_request_the_full_queue_refuses_reports_nothing_requested() {
+        let (mut state, session, sid, root) = crate::state::tests::explorer_fixture(false);
+        state
+            .explorer_clipboard
+            .set(Some(clipboard(ExplorerPathSource::Local)));
+        for _ in 0..8 {
+            assert!(state.explorer_paste(&session.read(), sid, root.clone(), user()));
+        }
+        assert!(
+            !state.explorer_paste(&session.read(), sid, root.clone(), user()),
+            "a paste the full queue refused reports that nothing was requested"
+        );
+        assert!(
+            !state.request_explorer_file(
+                &session.read(),
+                sid,
+                crate::app::explorer_files::Operation::Trash(vec![root]),
+                user(),
+            ),
+            "a trash the full queue refused reports that nothing was requested"
+        );
+        assert_eq!(state.explorer_file_requests.len(), 8);
     }
 
     #[test]

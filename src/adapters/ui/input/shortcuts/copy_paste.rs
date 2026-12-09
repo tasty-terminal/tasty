@@ -19,7 +19,8 @@ pub(crate) enum ExplorerAction {
 }
 
 impl MainView {
-    /// `sid` 를 대상으로 복사한다. 처리하지 못하면 false 다. 포커스를 다시 읽지 않는다.
+    /// `sid` 를 대상으로 복사한다. 실제로 복사하지 못하면(선택 없음·추출 글자 빔·쓰기 실패) false 라서 원래 키가
+    /// 다음 처리자로 간다. 붙여넣기 직후 쿨다운의 안내만은 예외로 소비한다. 포커스를 다시 읽지 않는다.
     pub(crate) fn run_copy_on(&mut self, engine: &EngineRead<'_>, sid: Option<u32>) -> bool {
         // 붙여넣기 직후 짧은 시간 동안은 오타 방지를 위해 복사·SIGINT 없이 안내만 한다.
         if let Some(t) = self.last_terminal_paste_at
@@ -123,7 +124,8 @@ impl MainView {
     }
 
     /// `sid` 의 탐색기에 파일 액션을 실행한다. 팔레트는 키보드 앞단 검사를 거치지 않으므로 여기서도
-    /// capability를 확인한다. 포커스를 다시 읽지 않는다.
+    /// capability를 확인한다. 포커스를 다시 읽지 않는다. 액션이 실제로 무언가를 했을 때만 true다(선택 없음·원격
+    /// 거절·붙여넣을 목록 없음은 false). 파일 작업은 요청 접수를 한 것으로 보고, 그 뒤 실패는 작업 알림이 맡는다.
     pub(crate) fn run_explorer_action_on(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
@@ -140,48 +142,57 @@ impl MainView {
         {
             return false;
         }
-        let is_cut_files = action == ExplorerAction::CutFiles;
         let Some(panel) = engine
             .find_surface_by_id(sid)
             .and_then(|surface| surface.explorer())
         else {
-            return true;
+            return false;
         };
         let cwd = panel.current_root().to_path_buf();
         let sid = panel.id;
-        if matches!(action, ExplorerAction::Rename | ExplorerAction::Trash) {
-            self.run_explorer_item_key(engine, sid, action);
-        } else if action == ExplorerAction::SelectAll {
-            if let Some(view) = self.state.explorer_views.get_mut(sid) {
-                view.select_all();
+        let selected = |view: &MainView| -> Vec<std::path::PathBuf> {
+            view.state
+                .explorer_views
+                .get(sid)
+                .map(|v| v.selected.owned().collect())
+                .unwrap_or_default()
+        };
+        let acted = match action {
+            ExplorerAction::Rename | ExplorerAction::Trash => {
+                self.run_explorer_item_key(engine, sid, action)
             }
-        } else if action == ExplorerAction::CopyPath {
-            if let Some(text) = self
+            ExplorerAction::SelectAll => match self.state.explorer_views.get_mut(sid) {
+                Some(view) => {
+                    view.select_all();
+                    true
+                }
+                None => false,
+            },
+            ExplorerAction::CopyPath => self
                 .state
                 .explorer_views
                 .get(sid)
                 .and_then(|v| v.selected_paths_text())
-            {
-                self.copy_text(
-                    &text,
-                    false,
-                    "toast.copied_path",
-                    Vec::new(),
-                    crate::adapters::ui::ToastScope::Surface(sid),
-                );
+                .is_some_and(|text| {
+                    self.copy_text(
+                        &text,
+                        false,
+                        "toast.copied_path",
+                        Vec::new(),
+                        crate::adapters::ui::ToastScope::Surface(sid),
+                    )
+                }),
+            ExplorerAction::CopyFiles | ExplorerAction::CutFiles => {
+                let paths = selected(self);
+                !paths.is_empty()
+                    && self.explorer_menu_set_clipboard(
+                        engine,
+                        sid,
+                        &paths,
+                        action == ExplorerAction::CutFiles,
+                    )
             }
-        } else if action == ExplorerAction::CopyFiles || is_cut_files {
-            let paths: Vec<std::path::PathBuf> = self
-                .state
-                .explorer_views
-                .get(sid)
-                .map(|v| v.selected.owned().collect())
-                .unwrap_or_default();
-            if !paths.is_empty() {
-                self.explorer_menu_set_clipboard(engine, sid, &paths, is_cut_files);
-            }
-        } else if action == ExplorerAction::PasteFiles {
-            self.explorer_menu_paste(
+            ExplorerAction::PasteFiles => self.explorer_menu_paste(
                 engine,
                 sid,
                 &[],
@@ -190,44 +201,62 @@ impl MainView {
                 crate::intent::IntentOrigin::User {
                     source: crate::intent::UserSource::Shortcut("paste"),
                 },
-            );
-        }
+            ),
+        };
+        // 하지 않은 액션도 실패 토스트를 띄웠을 수 있다.
         self.mark_dirty();
-        true
+        acted
     }
 
-    /// `sid` 에 붙여 넣는다. 포커스를 다시 읽지 않는다.
+    /// `sid` 에 붙여 넣는다. 포커스를 다시 읽지 않는다. 붙여 넣었거나 읽기를 시작했을 때만 true다. 빈 클립보드·읽기
+    /// 실패(토스트는 띄운다)·넣을 터미널 없음은 false라서 원래 키가 다음 처리자로 간다.
     pub(crate) fn run_paste_on(&mut self, engine: &EngineRead<'_>, sid: Option<u32>) -> bool {
-        // 키보드와 팔레트 붙여넣기 모두 사용자 입력으로 기록한다.
-        if let Some(sid) = sid
-            && let Some(target) =
-                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
-        {
-            self.state.dispatch_intent(
-                crate::intent::Intent::Engine(
-                    crate::app::engine_action::EngineAction::RecordTyping {
-                        target,
-                        at: std::time::Instant::now(),
-                    },
-                )
-                .from_user_shortcut("paste"),
-            );
-        }
+        let at = std::time::Instant::now();
         let st = sid.map_or(crate::state::FocusedSurfaceType::None, |sid| {
             self.state.surface_type_of(engine, sid)
         });
         // egui_paste는 플러그인이 처리하므로 터미널 입력으로 넘기지 않고, 대상 egui-mesh
         // surface에 Paste 이벤트를 보낸다. 클립보드에서 필요한 형식은 플러그인이 직접 읽는다.
         if st.kind_capability(engine, |d| d.egui_paste) {
+            self.record_paste_typing(engine, sid, at);
             if let Some(sid) = sid.filter(|sid| egui_mesh_surface(engine, *sid)) {
                 self.egui_mesh_push_paste(sid);
                 self.mark_dirty();
             }
             return true;
         }
-        self.paste_to_terminal_on(engine, sid);
+        // 터미널이 아니면 글자도 이미지도 넣을 곳이 없으므로 클립보드를 읽지 않는다.
+        if sid.is_none_or(|sid| engine.terminals.get(sid).is_none()) {
+            return false;
+        }
+        let pasted = self.paste_to_terminal_on(engine, sid);
+        // 하지 않은 붙여넣기도 실패 토스트를 띄웠을 수 있다.
         self.mark_dirty();
+        if pasted == crate::view::main::clipboard::TerminalPaste::NotDelivered {
+            return false;
+        }
+        self.record_paste_typing(engine, sid, at);
         true
+    }
+
+    /// 키보드와 팔레트 붙여넣기 모두 사용자 입력으로 기록한다. 붙여 넣은 때에만 한 번 부른다.
+    fn record_paste_typing(
+        &mut self,
+        engine: &EngineRead<'_>,
+        sid: Option<u32>,
+        at: std::time::Instant,
+    ) {
+        if let Some(sid) = sid
+            && let Some(target) =
+                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+        {
+            self.state.dispatch_intent(
+                crate::intent::Intent::Engine(
+                    crate::app::engine_action::EngineAction::RecordTyping { target, at },
+                )
+                .from_user_shortcut("paste"),
+            );
+        }
     }
 }
 

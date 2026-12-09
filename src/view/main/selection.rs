@@ -220,7 +220,7 @@ impl MainView {
     }
 
     /// 현재 선택을 복사하고 선택 범위는 유지한다. 우클릭 복사는 포커스와 무관하다.
-    /// Ctrl+C의 포커스 일치 검사는 호출자인 handle_copy_shortcut에서 한다.
+    /// Ctrl+C의 포커스 일치 검사는 호출자인 `run_copy_on`에서 한다. 실제로 복사했을 때만 true다.
     pub fn copy_selection_to_clipboard(&mut self, engine: &EngineRead<'_>) -> bool {
         self.copy_selection_with_hint(engine, Vec::new())
     }
@@ -255,7 +255,8 @@ impl MainView {
     }
 }
 
-/// A selected Copy consumes input even when the clipboard write fails: false would send SIGINT.
+/// Copies the selection. True only when its text was non-empty and the write succeeded: a Copy
+/// that copied nothing lets its key pass on (a failed write still shows its failure toast).
 fn copy_selection(
     engine: &EngineRead<'_>,
     selection: Option<&TextSelection>,
@@ -269,16 +270,15 @@ fn copy_selection(
         return false;
     };
     let text = selection::extract_selected_text(terminal, sel);
-    if !text.is_empty() {
-        let text = if no_newline {
-            text.replace('\n', " ")
-        } else {
-            text
-        };
-        // Write success affects feedback, never input routing.
-        write(&text, sel.surface_id);
+    if text.is_empty() {
+        return false;
     }
-    true
+    let text = if no_newline {
+        text.replace('\n', " ")
+    } else {
+        text
+    };
+    write(&text, sel.surface_id)
 }
 
 /// 선택한 surface와 포커스가 같은지 확인한다. Ctrl+C에만 적용하며 우클릭 복사는 제외한다.
@@ -300,8 +300,11 @@ pub(crate) fn should_copy_via_focused_selection(
 mod tests {
     use super::{selection_matches_focus, should_copy_via_focused_selection};
 
+    /// Given a terminal selection whose clipboard write fails, When Copy runs, Then the failure
+    /// toast shows, the selection stays, and the copy reports that nothing was copied so the key
+    /// passes on.
     #[test]
-    fn clipboard_failure_consumes_copy_and_keeps_selection() {
+    fn clipboard_failure_passes_copy_and_keeps_selection() {
         use super::*;
         let (mut state, mut session) = crate::state::tests::test_state();
         let sid = session.read().workspace_at(0).unwrap().all_surface_ids()[0];
@@ -334,7 +337,7 @@ mod tests {
             crate::clipboard::error::ClipboardError::BackendUnavailable("fixture".into()),
         );
         let mut writes = 0;
-        assert!(copy_selection(
+        assert!(!copy_selection(
             &engine,
             Some(&selection),
             false,
@@ -362,6 +365,79 @@ mod tests {
         assert!(!copy_selection(&engine, None, false, |_, _| panic!(
             "no selection"
         )));
+    }
+
+    /// Given a selection whose text is empty (its content cut is gone), When Copy runs, Then
+    /// nothing is written and the copy reports that nothing was copied.
+    #[test]
+    fn an_empty_selection_text_passes_copy_without_writing() {
+        use super::*;
+        let (_state, mut session) = crate::state::tests::test_state();
+        let sid = session.read().workspace_at(0).unwrap().all_surface_ids()[0];
+        let stale = session
+            .read()
+            .visible_terminal(sid)
+            .unwrap()
+            .with_content(|v| v.cut().epoch);
+        // Entering the alternate screen retires the epoch the selection was made in.
+        session
+            .borrow_mut()
+            .find_terminal_by_id_mut(sid)
+            .unwrap()
+            .feed_bytes(b"fixture\x1b[?1049h");
+        let engine = session.read();
+        let point = |col| SelectionPoint {
+            epoch: stale,
+            col,
+            absolute_row: 0,
+        };
+        let selection = TextSelection {
+            surface_id: sid,
+            anchor: point(0),
+            cursor: point(6),
+            mode: SelectionMode::Normal,
+            dragging: false,
+        };
+        assert!(!copy_selection(&engine, Some(&selection), false, |_, _| {
+            panic!("an empty selection text is not written")
+        }));
+    }
+
+    /// Given a selection with text and a working clipboard, When Copy runs, Then it reports the
+    /// copy.
+    #[test]
+    fn a_written_selection_reports_the_copy() {
+        use super::*;
+        let (_state, mut session) = crate::state::tests::test_state();
+        let sid = session.read().workspace_at(0).unwrap().all_surface_ids()[0];
+        session
+            .borrow_mut()
+            .find_terminal_by_id_mut(sid)
+            .unwrap()
+            .feed_bytes(b"fixture");
+        let engine = session.read();
+        let epoch = engine
+            .visible_terminal(sid)
+            .unwrap()
+            .with_content(|v| v.cut().epoch);
+        let point = |col| SelectionPoint {
+            epoch,
+            col,
+            absolute_row: 0,
+        };
+        let selection = TextSelection {
+            surface_id: sid,
+            anchor: point(0),
+            cursor: point(6),
+            mode: SelectionMode::Normal,
+            dragging: false,
+        };
+        assert!(copy_selection(
+            &engine,
+            Some(&selection),
+            false,
+            |text, _| { text == "fixture" }
+        ));
     }
 
     #[test]

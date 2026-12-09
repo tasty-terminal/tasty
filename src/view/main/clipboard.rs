@@ -73,16 +73,36 @@ pub(crate) struct PendingPaste {
     scope: crate::adapters::ui::ToastScope,
 }
 
+/// What a terminal paste did by the time it returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerminalPaste {
+    /// Text went to the terminal, or an image paste request was queued for it.
+    Delivered,
+    /// Nothing went: the clipboard was empty or unreadable, or there was no terminal to take it.
+    NotDelivered,
+    /// The clipboard is read in the background (native Wayland); the result is delivered later.
+    #[cfg(target_os = "linux")]
+    Pending,
+}
+
 impl MainView {
     /// 클립보드를 `sid` 터미널에 붙여 넣는다. 포커스를 다시 읽지 않는다.
-    pub fn paste_to_terminal_on(&mut self, engine: &EngineRead<'_>, sid: Option<u32>) {
+    pub fn paste_to_terminal_on(
+        &mut self,
+        engine: &EngineRead<'_>,
+        sid: Option<u32>,
+    ) -> TerminalPaste {
         let scope = sid
             .map(crate::adapters::ui::ToastScope::Surface)
             .unwrap_or(crate::adapters::ui::ToastScope::Window);
         self.pending_terminal_paste = None;
         match self.clipboard.start_paste() {
             crate::clipboard::terminal::PasteStart::Now(result) => {
-                self.deliver_paste(engine, result, scope, sid);
+                if self.deliver_paste(engine, result, scope, sid) {
+                    TerminalPaste::Delivered
+                } else {
+                    TerminalPaste::NotDelivered
+                }
             }
             #[cfg(target_os = "linux")]
             crate::clipboard::terminal::PasteStart::Pending => {
@@ -90,6 +110,7 @@ impl MainView {
                     crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
                 });
                 self.pending_terminal_paste = Some(PendingPaste { target, scope });
+                TerminalPaste::Pending
             }
         }
     }
@@ -119,7 +140,9 @@ impl MainView {
             return;
         }
         let sid = pending.target.as_ref().map(|t| t.surface_id());
-        self.deliver_paste(engine, result, pending.scope, sid);
+        if !self.deliver_paste(engine, result, pending.scope, sid) {
+            tracing::debug!("background terminal paste delivered nothing");
+        }
     }
 
     /// A terminal paste is being read; the event loop keeps polling.
@@ -136,12 +159,12 @@ impl MainView {
         >,
         scope: crate::adapters::ui::ToastScope,
         sid: Option<u32>,
-    ) {
+    ) -> bool {
         let content = match result {
             Ok(content) => content,
             Err(error) => {
                 self.state.clipboard_error_toast(&error, scope);
-                return;
+                return false;
             }
         };
         let mirror = sid.and_then(|surface| engine.mirror_workspace_of(surface));
@@ -150,11 +173,10 @@ impl MainView {
             let now = crate::clipboard::context::paste_fingerprint(content.as_ref());
             paste.path_for(now).map(str::to_string)
         }) {
-            self.paste_text_to(engine, sid, path);
-            return;
+            return self.paste_text_to(engine, sid, path);
         }
         let Some(content) = content else {
-            return;
+            return false;
         };
         let content = if mirror.is_some() {
             self.replace_local_capture_path(content)
@@ -163,21 +185,20 @@ impl MainView {
         };
         let image = match content {
             crate::clipboard::context::PasteContent::Text(text) => {
-                self.paste_text_to(engine, sid, text);
-                return;
+                return self.paste_text_to(engine, sid, text);
             }
             crate::clipboard::context::PasteContent::Image(image) => image,
         };
         let Some(sid) = sid else {
-            return;
+            return false;
         };
         let Some(bracketed) = engine.terminals.get(sid).map(|t| t.bracketed_paste()) else {
-            return;
+            return false;
         };
 
         let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
         else {
-            return;
+            return false;
         };
         match encode_clipboard_image_as_png(&image) {
             Ok(png_bytes) => {
@@ -194,24 +215,34 @@ impl MainView {
                     .from_user_shortcut("paste"),
                 );
                 self.last_terminal_paste_at = Some(std::time::Instant::now());
+                true
             }
-            Err(error) => self.state.clipboard_error_toast(
-                &crate::clipboard::error::ClipboardError::TransferFailed(error.to_string()),
-                scope,
-            ),
+            Err(error) => {
+                self.state.clipboard_error_toast(
+                    &crate::clipboard::error::ClipboardError::TransferFailed(error.to_string()),
+                    scope,
+                );
+                false
+            }
         }
     }
 }
 
 impl MainView {
-    fn paste_text_to(&mut self, engine: &EngineRead<'_>, sid: Option<u32>, text: String) {
+    /// Sends `text` to the `sid` terminal. False when there is no text or no terminal.
+    fn paste_text_to(&mut self, engine: &EngineRead<'_>, sid: Option<u32>, text: String) -> bool {
         let bracketed = sid
             .and_then(|sid| engine.terminals.get(sid))
             .map(|t| t.bracketed_paste());
-        if let (Some(sid), Some(bracketed)) = (sid, bracketed) {
-            dispatch_paste(self, sid, bracketed, text);
-            self.last_terminal_paste_at = Some(std::time::Instant::now());
+        let (Some(sid), Some(bracketed)) = (sid, bracketed) else {
+            return false;
+        };
+        if text.is_empty() {
+            return false;
         }
+        dispatch_paste(self, sid, bracketed, text);
+        self.last_terminal_paste_at = Some(std::time::Instant::now());
+        true
     }
 
     /// 로컬 캡처는 이 머신의 저장 경로와 이미지를 함께 올린다. 원격은 그 경로를 읽지 못하므로

@@ -9,6 +9,7 @@
 //! 실행: 시험마다 winit 이벤트 루프를 하나 만들므로 프로세스 하나에 하나씩, 격리 E2E 디스플레이(xvfb)에서
 //! `--ignored --exact <이름> --test-threads=1` 로 돈다(같은 조건의 `popup_boundary_tests::active` 와 같다).
 
+mod clipboard_keys;
 mod deferred_pointer;
 mod rig;
 mod xkeys;

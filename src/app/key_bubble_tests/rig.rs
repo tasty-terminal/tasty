@@ -362,6 +362,16 @@ impl Rig {
             })
     }
 
+    /// 창의 View. 창 클립보드·선택처럼 View 가 가진 것을 시험이 바꿀 때 쓴다.
+    pub(super) fn main_view(&mut self) -> &mut crate::view::main::MainView {
+        self.app
+            .view
+            .views
+            .get_mut(&self.window)
+            .and_then(|view| view.as_main_mut())
+            .expect("main view")
+    }
+
     pub(super) fn state(&mut self) -> &mut MainViewState {
         &mut self
             .app
@@ -588,6 +598,12 @@ fn step(intent: &crate::intent::DispatchedIntent) -> Step {
         Intent::Engine(crate::app::engine_action::EngineAction::RecordTyping {
             target, ..
         }) => Step::Typing(target.surface_id()),
+        // 붙여넣기도 PTY 전송이지만 원래 키가 닿은 것이 아니다. 붙여넣은 글자는 그 단계 이름으로 남긴다.
+        Intent::Domain(crate::app::command::DomainIntent::SendToSurface { .. })
+            if name == "paste" =>
+        {
+            Step::User(name)
+        }
         Intent::Domain(crate::app::command::DomainIntent::SendToSurface { surface_id, .. }) => {
             Step::SurfaceInput(*surface_id)
         }

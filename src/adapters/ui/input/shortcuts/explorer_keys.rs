@@ -255,13 +255,14 @@ impl MainView {
         true
     }
 
-    /// 선택이 없으면 아무것도 하지 않는다. 이름 변경은 하나만 골랐을 때만 연다.
+    /// 선택이 없으면 아무것도 하지 않는다. 이름 변경은 하나만 골랐을 때만 연다. 팝업을 열거나 휴지통 요청을
+    /// 접수했을 때만 true다.
     pub(super) fn run_explorer_item_key(
         &mut self,
         engine: &EngineRead<'_>,
         sid: u32,
         action: ExplorerAction,
-    ) {
+    ) -> bool {
         let mut paths: Vec<PathBuf> = self
             .state
             .explorer_views
@@ -271,24 +272,21 @@ impl MainView {
         paths.sort();
         match action {
             ExplorerAction::Rename if paths.len() == 1 => {
-                if let Some(binding) =
-                    crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
-                {
-                    self.explorer_menu_rename(engine, sid, &paths, binding);
-                }
+                crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                    .is_some_and(|binding| self.explorer_menu_rename(engine, sid, &paths, binding))
             }
             ExplorerAction::Trash if !paths.is_empty() => {
-                self.explorer_key_trash(engine, sid, &paths);
+                self.explorer_key_trash(engine, sid, &paths)
             }
-            _ => {}
+            _ => false,
         }
     }
 
     /// 휴지통으로 옮긴다. 가역적이라 확인을 묻지 않는 것은 메뉴와 같다.
-    fn explorer_key_trash(&mut self, engine: &EngineRead<'_>, sid: u32, paths: &[PathBuf]) {
+    fn explorer_key_trash(&mut self, engine: &EngineRead<'_>, sid: u32, paths: &[PathBuf]) -> bool {
         // (docs/features/remote-attach/index.md) 원격 쓰기를 알리지 않은 서버의 mirror explorer 는 파일을 바꾸지 않는다.
         if self.state.refuse_remote_write(engine, sid) {
-            return;
+            return false;
         }
         self.state.request_explorer_file(
             engine,
@@ -297,6 +295,6 @@ impl MainView {
             crate::intent::IntentOrigin::User {
                 source: crate::intent::UserSource::Shortcut("explorer_trash"),
             },
-        );
+        )
     }
 }

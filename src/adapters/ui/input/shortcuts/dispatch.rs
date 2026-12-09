@@ -557,7 +557,8 @@ impl MainView {
     }
 
     /// `edit_judged`이면 이 키의 편집(복사·잘라내기·붙여넣기) 판정이 이미 끝나 넘긴 키다. 편집 바인딩은
-    /// 다시 고르지 않고 그 밖의 바인딩만 판정한다.
+    /// 다시 고르지 않고 그 밖의 바인딩만 판정한다. 복사를 고른 키도 같다: 복사가 아무것도 하지 않았으면 같은 키의
+    /// 붙여넣기로 넘어가지 않고 원래 키를 넘긴다.
     pub(crate) fn run_node_host_binding(
         &mut self,
         engine: &EngineRead<'_>,
@@ -565,6 +566,8 @@ impl MainView {
         edit_judged: bool,
         target: &CommandTarget,
     ) -> bool {
+        let picks_copy =
+            !edit_judged && commands.level == KeyLevel::Surface && commands.has("copy");
         if commands.level == KeyLevel::Surface {
             if !edit_judged
                 && let Some(sid) = target.surface_id()
@@ -583,7 +586,7 @@ impl MainView {
                 return true;
             }
         }
-        self.run_target_shortcuts(engine, commands, target, !edit_judged)
+        self.run_target_shortcuts(engine, commands, target, !edit_judged && !picks_copy)
     }
 
     pub(crate) fn handle_received_shortcut(

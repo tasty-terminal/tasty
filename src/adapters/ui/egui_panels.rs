@@ -832,14 +832,16 @@ pub(crate) fn apply_explorer_action(
         A::NewTab => move_explorer(state, engine, sid, C::NewTab),
         A::CloseTab(index) => move_explorer(state, engine, sid, C::CloseTab(index)),
         A::SelectTab(index) => move_explorer(state, engine, sid, C::SelectTab(index)),
-        A::Create { dir, name, folder } => state.request_explorer_file(
-            engine,
-            sid,
-            crate::app::explorer_files::Operation::Create { dir, name, folder },
-            crate::intent::IntentOrigin::User {
-                source: crate::intent::UserSource::Menu("explorer_create"),
-            },
-        ),
+        A::Create { dir, name, folder } => {
+            state.request_explorer_file(
+                engine,
+                sid,
+                crate::app::explorer_files::Operation::Create { dir, name, folder },
+                crate::intent::IntentOrigin::User {
+                    source: crate::intent::UserSource::Menu("explorer_create"),
+                },
+            );
+        }
         A::MoreMenu { x, y } => {
             state.dialogs.pending_native_menu =
                 Some(crate::state::PendingNativeMenu::ExplorerMore {

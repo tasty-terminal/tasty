@@ -1111,19 +1111,20 @@ impl MainView {
     }
 
     /// 현재 값을 채운 `rename` 팝업을 `target`의 scope로 연다. 컨텍스트 메뉴의 이름 변경이 모두 쓴다.
+    /// 팝업을 열었으면 true다.
     fn open_rename_dialog(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         target: crate::state::RenameTarget,
         current_value: String,
-    ) {
+    ) -> bool {
         crate::adapters::ui::rename_popup::open(
             &mut self.state,
             engine,
             target,
             current_value,
             crate::intent::UiIntent::from_user_context_menu,
-        );
+        )
     }
 
     /// workspace 를 `move_targets[id-200]` 카테고리로 이동. `id` 는 컨텍스트
@@ -1460,24 +1461,30 @@ impl MainView {
                     };
                     this.explorer_menu_copy_path(surface_id, &paths, &cwd, is_empty_target, hint)
                 }
-                Some(10) => this.explorer_menu_set_clipboard(engine, surface_id, &paths, false),
-                Some(11) => this.explorer_menu_set_clipboard(engine, surface_id, &paths, true),
-                Some(12) => this.explorer_menu_paste(
-                    engine,
-                    surface_id,
-                    &paths,
-                    &cwd,
-                    is_folder,
-                    crate::intent::IntentOrigin::User {
-                        source: crate::intent::UserSource::ContextMenu,
-                    },
-                ),
+                Some(10) => {
+                    this.explorer_menu_set_clipboard(engine, surface_id, &paths, false);
+                }
+                Some(11) => {
+                    this.explorer_menu_set_clipboard(engine, surface_id, &paths, true);
+                }
+                Some(12) => {
+                    this.explorer_menu_paste(
+                        engine,
+                        surface_id,
+                        &paths,
+                        &cwd,
+                        is_folder,
+                        crate::intent::IntentOrigin::User {
+                            source: crate::intent::UserSource::ContextMenu,
+                        },
+                    );
+                }
                 Some(30) => this.explorer_menu_trash(engine, surface_id, &paths),
                 Some(20) => this.explorer_menu_open_in_system(engine, surface_id, &paths, &cwd),
                 Some(21) => this.explorer_menu_reveal(engine, surface_id, &paths),
                 Some(40) => {
                     if let Some(binding) = binding {
-                        this.explorer_menu_rename(engine, surface_id, &paths, binding)
+                        this.explorer_menu_rename(engine, surface_id, &paths, binding);
                     }
                 }
                 Some(50) => this.explorer_menu_add_favorite(
@@ -1642,12 +1649,12 @@ impl MainView {
         surface_id: u32,
         paths: &[std::path::PathBuf],
         cut: bool,
-    ) {
+    ) -> bool {
         if cut && self.state.refuse_remote_write(engine, surface_id) {
-            return;
+            return false;
         }
         let Some(source) = crate::state::ExplorerPathSource::of_surface(engine, surface_id) else {
-            return;
+            return false;
         };
         if let crate::state::explorer_os_clipboard::FileCopyOutcome::InternalOnly(error) = self
             .state
@@ -1661,9 +1668,11 @@ impl MainView {
                 crate::adapters::ui::ToastScope::Surface(surface_id),
             );
         }
+        // An OS write failure still leaves the files in the app slot, so the copy happened.
+        true
     }
 
-    /// 붙여넣기 (아이템 12). 컨텍스트 메뉴와 키보드 단축키 양쪽에서 공유한다.
+    /// 붙여넣기 (아이템 12). 컨텍스트 메뉴와 키보드 단축키 양쪽에서 공유한다. 요청을 접수했을 때만 true다.
     pub(crate) fn explorer_menu_paste(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
@@ -1672,14 +1681,14 @@ impl MainView {
         cwd: &std::path::Path,
         is_folder: bool,
         origin: crate::intent::IntentOrigin,
-    ) {
+    ) -> bool {
         // mirror surface 와 원격 클립보드 거부는 `explorer_paste` 가 맡는다.
         let dest = if is_folder {
             paths.first().cloned().unwrap_or_else(|| cwd.to_path_buf())
         } else {
             cwd.to_path_buf()
         };
-        self.state.explorer_paste(engine, surface_id, dest, origin);
+        self.state.explorer_paste(engine, surface_id, dest, origin)
     }
 
     /// 휴지통으로 이동 (아이템 30, 가역적이라 별도 확인 모달 없음).
@@ -1738,24 +1747,25 @@ impl MainView {
         surface_id: u32,
         paths: &[std::path::PathBuf],
         binding: crate::runtime::surface_binding::SurfaceBinding,
-    ) {
+    ) -> bool {
         // (docs/features/remote-attach/index.md) 원격 쓰기를 알리지 않은 서버의 mirror explorer 는 파일을 바꾸지 않는다.
         // 이 가드가 먼저 막아 rename 팝업(`draw_rename_popup`) 자체가 열리지 않는다.
         if self.state.refuse_remote_write(engine, surface_id) {
-            return;
+            return false;
         }
-        if let Some(path) = paths.first().cloned() {
-            let current_name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let target = crate::state::RenameTarget::ExplorerEntry {
-                surface_id,
-                path,
-                binding,
-            };
-            self.open_rename_dialog(engine, target, current_name);
-        }
+        let Some(path) = paths.first().cloned() else {
+            return false;
+        };
+        let current_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let target = crate::state::RenameTarget::ExplorerEntry {
+            surface_id,
+            path,
+            binding,
+        };
+        self.open_rename_dialog(engine, target, current_name)
     }
 
     /// 즐겨찾기 추가 (아이템 50) — 대상: 단일 폴더면 그 폴더, 빈 영역이면 cwd.

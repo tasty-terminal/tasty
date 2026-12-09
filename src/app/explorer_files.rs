@@ -376,14 +376,16 @@ impl Requests {
 impl crate::state::MainViewState {
     /// This entry is only used by native user menus/shortcuts and the user rename popup.
     /// 잘라내기 붙여넣기는 explorer 클립보드에서 온 것으로 보고 성공하면 클립보드를 비운다.
+    /// 요청을 대기열에 받았을 때만 true다(가득 찬 대기열·너무 큰 요청은 거절 알림 뒤 false).
     pub(crate) fn request_explorer_file(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         surface: u32,
         operation: Operation,
         origin: crate::intent::IntentOrigin,
-    ) {
-        self.enqueue_explorer_file(engine, surface, operation, origin, true, &mut None);
+    ) -> bool {
+        self.enqueue_explorer_file(engine, surface, operation, origin, true, &mut None)
+            .is_some()
     }
     /// 클립보드와 무관한 사용자 작업(드래그·다시 시도·되돌리기)을 요청한다.
     pub(crate) fn request_explorer_file_direct(
