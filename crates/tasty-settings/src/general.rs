@@ -139,8 +139,8 @@ pub struct GeneralSettings {
     pub allow_clipboard_read: bool,
     /// DECSCNM 화면 반전 표시 여부. 끄면 모드 상태와 질의 응답은 유지하고 렌더링의 색 반전만 생략한다.
     pub reverse_screen_enabled: bool,
-    /// BEL 수신 때 알림을 표시한다. 전역 알림·소리 설정도 적용한다.
-    /// 꺼도 사용자가 등록한 bell hook은 계속 실행한다.
+    /// BEL 수신 때 알림을 표시한다. 기본값은 끔이라 기본 설정에서 벨은 알림이 아니다. 전역 알림 설정도 적용한다.
+    /// 꺼도 사용자가 등록한 bell hook은 계속 실행한다. 화면에서는 알림 탭에 있다.
     pub bell_notification: bool,
     /// 마우스 추적 앱의 첫 클릭 때 Shift 우회 방법을 안내한다. 세션당 한 번이며 끄면 표시하지 않는다.
     /// 옛 right_click_capture_hint 키도 읽는다.
@@ -228,7 +228,7 @@ impl Default for GeneralSettings {
             link_click_modifier: "ctrl".to_string(),
             allow_clipboard_read: false,
             reverse_screen_enabled: true,
-            bell_notification: true,
+            bell_notification: false,
             mouse_capture_hint: true,
             mouse_capture_blacklist: Vec::new(),
             mouse_capture_banner_blacklist: Vec::new(),
@@ -916,24 +916,24 @@ mod tests {
     }
 
     #[test]
-    fn bell_notification_defaults_true() {
+    fn bell_notification_defaults_false() {
         let g = GeneralSettings::default();
-        assert!(g.bell_notification);
+        assert!(!g.bell_notification);
     }
 
     #[test]
     fn bell_notification_missing_key_uses_default() {
         let g: GeneralSettings = toml::from_str("scrollback_lines = 5000").unwrap();
-        assert!(g.bell_notification);
+        assert!(!g.bell_notification);
     }
 
     #[test]
     fn bell_notification_round_trips() {
-        let g: GeneralSettings = toml::from_str("bell_notification = false").unwrap();
-        assert!(!g.bell_notification);
+        let g: GeneralSettings = toml::from_str("bell_notification = true").unwrap();
+        assert!(g.bell_notification);
         let out = toml::to_string(&g).unwrap();
         let g2: GeneralSettings = toml::from_str(&out).unwrap();
-        assert!(!g2.bell_notification);
+        assert!(g2.bell_notification);
     }
 
     #[test]

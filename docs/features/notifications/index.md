@@ -26,7 +26,7 @@ LNB 요약 영역은 펼친 사이드바와 접힌 레일 모두에서 세 레�
 
 termwiz Parser 의 OSC 액션을 인터셉트해 알림 이벤트 생성 — OSC 9(iTerm2/ConEmu), OSC 99(Kitty), OSC 777(rxvt), BEL. (OSC 7=cwd 변경, OSC 0/2=타이틀 변경은 알림이 아닌 별도 처리.)
 
-**벨(BEL) 토글**: BEL 알림(제목은 `notification.bell_title` 번역값)은 전역 `notification.enabled` 위에 벨 전용 `general.bell_notification`(기본 on)을 한 겹 더 얹어 게이트한다. off 면 토스트를 억제하되, 사용자가 등록한 `bell` 훅은 그대로 실행한다(훅=명시적 자동화 → 수동 반응인 토스트와 분리). `cascade_terminal_bell_ring` 참조.
+**벨(BEL) 토글**: BEL 알림(제목은 `notification.bell_title` 번역값)은 전역 `notification.enabled` 위에 벨 전용 `general.bell_notification`(기본 off, 설정 화면의 알림 탭 "벨 알림 표시")을 한 겹 더 얹어 게이트한다. 기본 설정에서 벨은 알림이 아니다. off 면 토스트를 억제하되, 사용자가 등록한 `bell` 훅은 그대로 실행한다(훅=명시적 자동화 → 수동 반응인 토스트와 분리). `cascade_terminal_bell_ring` 참조.
 
 ### 제목은 표시 전용 — 식별은 별도 필드로
 
