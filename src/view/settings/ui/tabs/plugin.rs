@@ -1,6 +1,9 @@
+use super::choice::{Choice, choice_select};
 use crate::i18n::t;
 use crate::settings::Settings;
 use tasty_host_plugin::SettingsPageEntry;
+use tasty_type_geometry::length::LogicalPx;
+use tasty_ui_widgets::SettingsRow;
 
 use super::appearance::{draw_plugin_settings_page, find_plugin_settings_entry};
 
@@ -78,7 +81,7 @@ pub(super) fn draw_plugin_integer(
         enabled: true,
     };
     let mut committed = None;
-    super::appearance::plugin_setting_row(ui, col, t(label_key), |ui| {
+    plugin_setting_row(ui, col, t(label_key), |ui| {
         committed = super::number::declared_integer_field(
             ui,
             &th,
@@ -91,6 +94,141 @@ pub(super) fn draw_plugin_integer(
     });
     if let Some(v) = committed {
         settings.set_plugin_setting(plugin_id, storage_key, PluginSettingValue::Integer(v));
+    }
+}
+
+/// plugin 설정 한 행. 페이지가 정한 라벨 열과 설정 행 격자를 쓴다.
+pub(super) fn plugin_setting_row(
+    ui: &mut egui::Ui,
+    col: LogicalPx,
+    label: &str,
+    control: impl FnOnce(&mut egui::Ui),
+) {
+    let th = crate::theme::theme();
+    ui.add_space(th.spacing_sm.value());
+    SettingsRow::new(label).show(ui, &th, col, control);
+}
+
+/// `Toggle` → 디자인 Switch (host `tasty_ui_widgets::switch`). bool read/write.
+pub(super) fn draw_plugin_toggle(
+    ui: &mut egui::Ui,
+    settings: &mut Settings,
+    col: LogicalPx,
+    plugin_id: &str,
+    label_key: &str,
+    storage_key: &str,
+    default: bool,
+) {
+    let cur = match settings.plugin_setting(plugin_id, storage_key) {
+        Some(crate::settings::PluginSettingValue::Bool(b)) => *b,
+        _ => default,
+    };
+    let mut val = cur;
+    let th = crate::theme::theme();
+    plugin_setting_row(ui, col, t(label_key), |ui| {
+        tasty_ui_widgets::switch(ui, &th, &mut val, None, true);
+    });
+    if val != cur {
+        settings.set_plugin_setting(
+            plugin_id,
+            storage_key,
+            crate::settings::PluginSettingValue::Bool(val),
+        );
+    }
+}
+
+/// `Select` → 디자인 Select. options label_key 를 `t()` 로 표시하고 선택 `value`(String) read/write.
+/// 선택지에 없는 값(플러그인이 선택지를 뺀 뒤 남은 저장값 등)은 `choice_select` 규칙대로 보인다.
+#[allow(clippy::too_many_arguments)] // 이유: 매니페스트 Select 선언의 필드 하나당 인자 하나 — 형제 draw_plugin_* 와 같은 모양
+pub(super) fn draw_plugin_select(
+    ui: &mut egui::Ui,
+    settings: &mut Settings,
+    col: LogicalPx,
+    plugin_id: &str,
+    label_key: &str,
+    storage_key: &str,
+    options: &[tasty_plugin_manifest::SelectOptionDecl],
+    default: &str,
+) {
+    let mut value = match settings.plugin_setting(plugin_id, storage_key) {
+        Some(crate::settings::PluginSettingValue::Text(s)) => s.clone(),
+        _ => default.to_string(),
+    };
+    let choices: Vec<Choice<'_>> = options
+        .iter()
+        .map(|o| Choice {
+            value: &o.value,
+            label: t(&o.label_key),
+        })
+        .collect();
+    let th = crate::theme::theme();
+    let salt = format!("plugin_select_{plugin_id}_{storage_key}");
+    let mut changed = false;
+    plugin_setting_row(ui, col, t(label_key), |ui| {
+        changed = choice_select(ui, &th, &salt, &mut value, &choices, th.field_width_md);
+    });
+    if changed {
+        settings.set_plugin_setting(
+            plugin_id,
+            storage_key,
+            crate::settings::PluginSettingValue::Text(value),
+        );
+    }
+}
+
+/// 정수 선언이 없는 plugin 숫자 설정을 공통 숫자 입력으로 편집한다(정수 선언 항목은 `plugin::draw_plugin_integer`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_plugin_number(
+    ui: &mut egui::Ui,
+    settings: &mut Settings,
+    col: LogicalPx,
+    plugin_id: &str,
+    label_key: &str,
+    storage_key: &str,
+    default: f64,
+    min: Option<f64>,
+    max: Option<f64>,
+    suffix_key: Option<&str>,
+) {
+    let cur = settings
+        .plugin_setting(plugin_id, storage_key)
+        .and_then(crate::settings::PluginSettingValue::as_number)
+        .unwrap_or(default);
+    let th = crate::theme::theme();
+    let suffix = suffix_key.map(t);
+    let spec = super::number::NumberSpec {
+        min,
+        max,
+        step: None,
+        // plugin 이 정수 범위를 선언했는지 알 길이 없으므로 현재 값의 모양을 따른다.
+        decimals: usize::from(cur.fract() != 0.0),
+        suffix,
+        suffix_label: false,
+        unit: None,
+        no_limit: None,
+        range_note: None,
+        align: egui::Align::RIGHT,
+        enabled: true,
+    };
+
+    let mut val = cur;
+    let mut committed = false;
+    plugin_setting_row(ui, col, t(label_key), |ui| {
+        committed = super::number::number_field(
+            ui,
+            &th,
+            ("plugin_number", plugin_id, storage_key),
+            &spec,
+            &mut val,
+        );
+    });
+
+    if committed {
+        settings.set_plugin_setting(
+            plugin_id,
+            storage_key,
+            crate::settings::PluginSettingValue::Number(val),
+        );
     }
 }
 
