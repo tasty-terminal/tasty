@@ -111,7 +111,7 @@ pub(super) fn send_undrawn_releases(
                             height_px: h_px,
                             pixels_per_point: f32::from_bits(ppp),
                             raw_input: RawInputWire {
-                                time: None,
+                                time: Some(crate::plugin_bridge::mesh_time_now()),
                                 focused: false,
                                 modifiers,
                                 events,

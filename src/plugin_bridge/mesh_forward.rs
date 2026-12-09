@@ -75,7 +75,7 @@ pub(crate) fn forward_mesh_frames_for_engine(
                 height_px,
                 pixels_per_point,
                 raw_input: tasty_plugin_protocol::RawInputWire {
-                    time: None,
+                    time: Some(crate::plugin_bridge::mesh_time_now()),
                     focused,
                     modifiers,
                     events,
@@ -292,5 +292,54 @@ pub(crate) mod tests {
             );
             assert!(engine.live.occupancy.is_hard_occupied(*sid));
         }
+    }
+
+    /// stub 이 지금까지 받은 `surface.set_context` 의 `raw_input.time` 을 받은 순서대로.
+    fn sent_context_times(stub: &tasty_host_plugin::manager::CallerStub) -> Vec<Option<f64>> {
+        stub.drain_requests()
+            .into_iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_SURFACE_SET_CONTEXT)
+            .map(|(_, params)| {
+                serde_json::from_value::<tasty_plugin_protocol::SurfaceSetContextParams>(params)
+                    .expect("surface.set_context params")
+                    .raw_input
+                    .time
+            })
+            .collect()
+    }
+
+    // 창 없는 엔진이 attach 미러에 보내는 context 가 host 시각을 싣고, 연속 context 의 시각이 줄지 않는지 검사한다.
+    #[test]
+    fn parked_engine_mirror_context_carries_nondecreasing_host_time() {
+        let stream_hub = StreamHub::new();
+        let _receiver = stream_hub.register(101);
+        let (mut session, sid) = make_parked_engine(101, &stream_hub);
+        let mut mgr = PluginManager::with_registries(
+            Arc::new(NoopWakerFactory),
+            session.runtime.file_format.clone(),
+            session.runtime.file_handler.clone(),
+        );
+        let stub = mgr.attach_caller_stub_for_test("com.example.demo");
+
+        forward_mesh_frames_for_engine(&mut session.borrow_mut(), &mgr, &stream_hub);
+        assert!(session.remote.mesh_mirror.push_input(
+            sid,
+            tasty_plugin_protocol::RawInputWire {
+                time: None,
+                focused: true,
+                modifiers: Default::default(),
+                events: vec![tasty_plugin_protocol::RawInputEventWire::PointerMoved {
+                    x: 1.0,
+                    y: 2.0,
+                }],
+            },
+        ));
+        forward_mesh_frames_for_engine(&mut session.borrow_mut(), &mgr, &stream_hub);
+
+        let times = sent_context_times(&stub);
+        let [Some(first), Some(second)] = times[..] else {
+            panic!("mirror context must carry host time: {times:?}");
+        };
+        assert!(second >= first, "{times:?}");
     }
 }

@@ -52,7 +52,7 @@ pub(super) fn relay_subscribed_mesh(
                     height_px,
                     pixels_per_point,
                     raw_input: RawInputWire {
-                        time: None,
+                        time: Some(crate::plugin_bridge::mesh_time_now()),
                         focused,
                         modifiers: ModifiersWire::default(),
                         events: Vec::new(),
@@ -106,4 +106,117 @@ pub(super) enum MeshViewUpdate {
     Full {
         surface: u32,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::egui_mesh_surface::EguiMeshSurface;
+    use std::sync::Arc;
+    use tasty_terminal::waker_factory::NoopWakerFactory;
+
+    const PLUGIN: &str = "com.example.demo";
+
+    /// 아직 렌더하지 않은 mesh surface 를 client 가 hard 점유·구독한 창 있는 engine 을 준비한다.
+    fn subscribed_engine(
+        client_id: crate::core::attach::AttachClientId,
+        hub: &StreamHub,
+    ) -> (crate::runtime::engine_session::EngineSession, u32) {
+        use tasty_core::{DomainEvent as E, SurfaceSpec};
+        let surface_id = client_id;
+        let model = crate::state::tests::test_model(vec![
+            E::CategoryCreated {
+                id: 0,
+                name: "normal".into(),
+                index: 0,
+            },
+            E::WorkspaceCreated {
+                id: 1,
+                name: "mesh".into(),
+                category: 0,
+                index: 0,
+                pane: 1,
+            },
+            E::TabCreated {
+                id: 1,
+                pane: 1,
+                index: 0,
+                name: "mesh".into(),
+                surface: SurfaceSpec {
+                    id: surface_id,
+                    kind: "demo".into(),
+                    data: None,
+                },
+            },
+        ]);
+        let (_, mut engine_session) = crate::state::tests::test_state_from_model(model);
+        let mut engine = engine_session.borrow_mut();
+        engine.install_surface_object(
+            surface_id,
+            Box::new(EguiMeshSurface::new(
+                surface_id,
+                "demo",
+                PLUGIN.into(),
+                "Demo".into(),
+                None,
+            )),
+        );
+        let grant = engine
+            .live
+            .occupancy
+            .acquire(surface_id, client_id)
+            .expect("original grant");
+        let binding = hub
+            .client_binding(client_id)
+            .expect("registered connection");
+        let activation = engine
+            .core
+            .find_surface_by_id(surface_id)
+            .unwrap()
+            .activation_generation;
+        engine.remote.mesh_mirror.upsert(
+            surface_id,
+            client_id,
+            grant.granted_seq,
+            binding,
+            activation,
+            800,
+            600,
+            2.0,
+            None,
+            true,
+        );
+        (engine_session, surface_id)
+    }
+
+    /// Given 로컬 어디에도 렌더되지 않은 구독 mesh surface, When 중계가 초기 context 를 보내면, Then 그 context 는
+    /// host 시각을 싣는다.
+    #[test]
+    fn a_bootstrap_context_for_an_unrendered_mirror_carries_host_time() {
+        let stream_hub = StreamHub::new();
+        let _receiver = stream_hub.register(101);
+        let (mut session, _sid) = subscribed_engine(101, &stream_hub);
+        let mut mgr = PluginManager::with_registries(
+            Arc::new(NoopWakerFactory),
+            session.runtime.file_format.clone(),
+            session.runtime.file_handler.clone(),
+        );
+        let stub = mgr.attach_caller_stub_for_test(PLUGIN);
+
+        let updates = relay_subscribed_mesh(&mut session.borrow_mut(), &mgr, &stream_hub);
+        assert!(matches!(updates[..], [MeshViewUpdate::Bootstrap(_)]));
+
+        let times: Vec<Option<f64>> = stub
+            .drain_requests()
+            .into_iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_SURFACE_SET_CONTEXT)
+            .map(|(_, params)| {
+                serde_json::from_value::<SurfaceSetContextParams>(params)
+                    .expect("surface.set_context params")
+                    .raw_input
+                    .time
+            })
+            .collect();
+        assert!(matches!(times[..], [Some(_)]), "{times:?}");
+    }
 }

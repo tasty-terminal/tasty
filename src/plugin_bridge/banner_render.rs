@@ -268,7 +268,7 @@ fn collect_mesh_banner_input(
             events.push(RawInputEventWire::PointerGone);
         }
         RawInputWire {
-            time: None,
+            time: Some(crate::plugin_bridge::mesh_time_now()),
             focused: false,
             modifiers,
             events,
@@ -560,6 +560,44 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, RawInputEventWire::PointerButton { pressed: false, .. }))
         );
+    }
+
+    /// Given 배너 위의 포인터, When 두 패스의 입력을 모으면, Then 두 입력 모두 host 시각을 싣고 뒤 시각이 앞보다
+    /// 작지 않다. 시각이 없으면 플러그인 egui는 패스마다 1/60초만 흐른 것으로 보아 툴팁이 늦게 뜬다.
+    #[test]
+    fn banner_input_carries_nondecreasing_host_time() {
+        let content_rect =
+            Rect::from_min_size(Pos2::new(40.0, 40.0), egui::Vec2::new(400.0, 120.0));
+        let pointer = Pos2::new(100.0, 80.0);
+        let ctx = Context::default();
+        let mut route = crate::plugin_bridge::MeshPointerRoute::default();
+        let mut times = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::Vec2::new(1280.0, 800.0),
+                )),
+                events: vec![Event::PointerMoved(pointer)],
+                ..Default::default()
+            };
+            drop(ctx.run(input, |ctx| {
+                times.push(
+                    collect_mesh_banner_input(
+                        ctx,
+                        content_rect,
+                        Some(pointer),
+                        &|_| false,
+                        &mut route,
+                    )
+                    .time,
+                );
+            }));
+        }
+        let [Some(first), Some(second)] = times[..] else {
+            panic!("banner context must carry host time: {times:?}");
+        };
+        assert!(second >= first, "{times:?}");
     }
 
     /// Given 포인터가 배너 위에 있을 때, When 팝업이 그 자리를 덮으면, Then 배너에 PointerGone을 보내 hover를 푼다.

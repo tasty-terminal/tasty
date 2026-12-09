@@ -971,7 +971,7 @@ fn collect_mesh_popup_input(
             events.push(RawInputEventWire::PointerGone);
         }
         RawInputWire {
-            time: None,
+            time: Some(crate::plugin_bridge::mesh_time_now()),
             focused: has_key_focus,
             modifiers,
             events,
@@ -3023,6 +3023,35 @@ mod tests {
         }
     }
 
+    impl KeyWireScene {
+        /// 지금까지 쌓인 wire 요청에서 팝업 `id` 가 받은 context 의 `time` 을 보낸 순서대로. 다른 요청도 비운다.
+        fn times(&mut self, id: u64) -> Vec<Option<f64>> {
+            use crate::app::frame_effect::{DrawEffect, FrameEffect};
+            use crate::app::plugin_display::PluginDisplayRequest;
+            self.state
+                .take_pending_intents()
+                .into_iter()
+                .filter_map(|d| match d.body {
+                    crate::intent::Intent::Frame(FrameEffect::Draw(DrawEffect::PluginDisplay(
+                        PluginDisplayRequest::Popup { params, .. },
+                    ))) if params.instance_id == id => Some(params.raw_input.time),
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    /// 모두 host 시각이고 앞 시각보다 작지 않은지 본다.
+    fn assert_nondecreasing_host_times(times: &[Option<f64>]) {
+        assert!(!times.is_empty(), "no popup context was sent");
+        let mut last = f64::NEG_INFINITY;
+        for t in times {
+            let t = t.unwrap_or_else(|| panic!("popup context must carry host time: {times:?}"));
+            assert!(t >= last, "{times:?}");
+            last = t;
+        }
+    }
+
     fn a_key(pressed: bool, repeat: bool) -> Event {
         Event::Key {
             key: egui::Key::A,
@@ -3097,6 +3126,35 @@ mod tests {
             scene.keys().get(&1),
             Some(&vec![wire_key("A", false, false)])
         );
+    }
+
+    /// Given 보이는 plugin 팝업 1, When 두 패스에 입력이 오면, Then 두 패스의 context 모두 host 시각을 싣고 줄지 않는다.
+    #[test]
+    fn a_drawn_popup_context_carries_nondecreasing_host_time() {
+        let mut scene = surface_key_wire_scene();
+        scene.focus(1);
+        scene.pass(vec![a_key(true, false)]);
+        scene.pass(vec![a_key(false, false)]);
+        let times = scene.times(1);
+        assert_eq!(times.len(), 2, "{times:?}");
+        assert_nondecreasing_host_times(&times);
+    }
+
+    /// Given 팝업 1 이 A 누름을 받았다, When 그 범위가 숨은 동안 A 를 떼면, Then 그리지 않는 1 에 가는 뗌 context 도
+    /// host 시각을 싣고, 그 시각은 앞서 보낸 누름 context 의 시각보다 작지 않다.
+    #[test]
+    fn an_undrawn_popup_release_carries_host_time_after_the_press() {
+        let mut scene = surface_key_wire_scene();
+        scene.focus(1);
+        scene.pass(vec![a_key(true, false)]);
+        let mut times = scene.times(1);
+        assert_eq!(times.len(), 1, "{times:?}");
+        scene.layout = layout_with_surface_7(false);
+        scene.pass(vec![a_key(false, false)]);
+        let release = scene.times(1);
+        assert_eq!(release.len(), 1, "{release:?}");
+        times.extend(release);
+        assert_nondecreasing_host_times(&times);
     }
 
     /// Given 팝업 1 이 Shift+Esc 누름(창이 넘기지 않은 수식키 Esc, 다른 키와 같다)을 받은 뒤 그 위에 팝업 2 가 열려
