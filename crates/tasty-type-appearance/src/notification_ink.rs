@@ -5,6 +5,7 @@
 
 use crate::color::HexColor;
 use crate::theme::{TEXT_ON_ACCENT_LIGHT, Theme, mix_srgb_premultiplied};
+use crate::unrounded_mix::UnroundedMix;
 
 /// DTCG `semantic.notify-warning-fill`의 Latte color-mix 퍼센트.
 const WARNING_FILL_PERCENT: u8 = 50;
@@ -23,15 +24,17 @@ impl Theme {
     /// Trusted text and shield on the unchanged success tint. Other green consumers keep accent_success.
     #[inline]
     pub(crate) fn accent_success_ink_canonical(&self) -> HexColor {
-        if self.is_light {
-            mix_srgb_premultiplied(
-                self.accent_success(),
-                SUCCESS_INK_PERCENT,
-                SUCCESS_INK_BLACK,
-            )
-        } else {
-            self.accent_success()
-        }
+        self.accent_success_ink_unrounded().round()
+    }
+
+    /// `semantic.accent-success-ink`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_success_ink_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(
+            self.accent_success(),
+            SUCCESS_INK_PERCENT,
+            SUCCESS_INK_BLACK,
+        )
     }
 
     /// 경고 배지 채움. Mocha의 원래 경고색은 유지한다.
@@ -66,15 +69,17 @@ impl Theme {
     /// 4.5:1에 못 미쳐 neutral-1100(text) 쪽으로 섞는다. 채움과 invalid 테두리는 accent-danger를 쓴다.
     #[inline]
     pub(crate) fn accent_danger_raised_canonical(&self) -> HexColor {
-        if self.is_light {
-            mix_srgb_premultiplied(
-                self.accent_danger(),
-                DANGER_RAISED_PERCENT,
-                self.text_primary(),
-            )
-        } else {
-            self.accent_danger()
-        }
+        self.accent_danger_raised_unrounded().round()
+    }
+
+    /// `semantic.accent-danger-raised`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_danger_raised_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(
+            self.accent_danger(),
+            DANGER_RAISED_PERCENT,
+            self.text_primary(),
+        )
     }
 
     /// 경고 배지 안의 숫자와 글리프에 함께 쓰는 전경색.

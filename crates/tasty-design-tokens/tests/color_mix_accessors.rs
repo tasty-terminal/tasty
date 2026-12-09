@@ -1,11 +1,13 @@
 //! 생성기가 건너뛰는 color-mix 토큰의 수기 접근자가 DTCG 식과 같은 색을 내는지 본다.
 //! DTCG 값을 별칭과 `var(--tasty-…)` 참조까지 따라가 srgb color-mix로 계산하고, Mocha·Latte 내장 테마의
-//! 접근자 값과 비교한다. 단계마다 8비트로 반올림하는 것은 앱의 `mix_srgb_premultiplied`와 같다.
+//! 접근자 값과 비교한다. 중첩 식은 page 정본 계산기처럼 안쪽 결과를 반올림하지 않고 정확한 유리수로
+//! 섞은 뒤 마지막에 한 번만 8비트로 반올림한다. 계산기 자체는 page `ground-ink-rules.json` 값과 대조한다.
 
 use std::collections::HashMap;
 
-use tasty_design_tokens::DTCG_JSON;
+use serde_json::Value;
 use tasty_design_tokens::dtcg::{self, ThemeMode, Tier, TokenSet};
+use tasty_design_tokens::{DTCG_JSON, GROUND_INK_JSON};
 use tasty_themes::{LATTE_TOML_TEXT, MOCHA_TOML_TEXT, ThemeFile, mocha_fallback_colors};
 use tasty_type_appearance::color::HexColor;
 use tasty_type_appearance::ink_fit::{InkFitOutcome, InkTarget};
@@ -81,8 +83,13 @@ type Inputs = HashMap<&'static str, HexColor>;
 /// `path` 토큰의 `mode` 값을 계산한다. `inputs`에 `path`(테마 필드인 토큰의 전체 경로)가 있으면 그 값을
 /// 먼저 돌려준다. 아니면 별칭과 var 참조를 따라가다 `inputs`에 있는 primitive를 만나면 DTCG 값 대신 그 색을 쓴다.
 fn design_color(set: &TokenSet, path: &str, mode: ThemeMode, inputs: &Inputs) -> HexColor {
+    design_exact(set, path, mode, inputs).round()
+}
+
+/// [`design_color`]의 반올림 전 값. color-mix의 항으로 들어가는 토큰은 이 값으로 섞는다.
+fn design_exact(set: &TokenSet, path: &str, mode: ThemeMode, inputs: &Inputs) -> Exact {
     if let Some(input) = inputs.get(path) {
-        return *input;
+        return Exact::from(*input);
     }
     let token = set
         .get(path)
@@ -90,25 +97,81 @@ fn design_color(set: &TokenSet, path: &str, mode: ThemeMode, inputs: &Inputs) ->
     if token.tier == Tier::Primitive
         && let Some(input) = inputs.get(token.name.as_str())
     {
-        return *input;
+        return Exact::from(*input);
     }
     let raw = match (mode, &token.latte) {
         (ThemeMode::Latte, Some(latte)) => latte.as_str(),
         _ => token.value.as_str(),
     };
     match dtcg::alias_target(raw) {
-        Some(target) => design_color(set, target, mode, inputs),
-        None => color_with(set, raw, mode, inputs),
+        Some(target) => design_exact(set, target, mode, inputs),
+        None => exact_with(set, raw, mode, inputs),
+    }
+}
+
+/// 반올림하지 않은 색. 알파를 곱한 채널(단위 1/255²)과 알파(단위 1/255)를 같은 분모 `den`으로 나눈 값이다.
+/// 비율은 정수 퍼센트라 한 번 섞을 때마다 분모가 100배가 된다.
+#[derive(Clone, Copy, Debug)]
+struct Exact {
+    premul: [u128; 3],
+    alpha: u128,
+    den: u128,
+}
+
+impl From<HexColor> for Exact {
+    fn from(c: HexColor) -> Self {
+        let a = u128::from(c.a());
+        Exact {
+            premul: [c.r(), c.g(), c.b()].map(|x| u128::from(x) * a),
+            alpha: a,
+            den: 1,
+        }
+    }
+}
+
+impl Exact {
+    /// 분모를 `den`(이 값의 분모의 배수)으로 키운다.
+    fn over(self, den: u128) -> Self {
+        let k = den / self.den;
+        Exact {
+            premul: self.premul.map(|x| x * k),
+            alpha: self.alpha * k,
+            den,
+        }
+    }
+
+    /// srgb color-mix: 앞 항 `p`%, 뒤 항 `100 - p`%로 알파를 곱한 값을 섞는다.
+    fn mix(self, p: u64, other: Exact) -> Exact {
+        let den = self.den.max(other.den);
+        let (a, b) = (self.over(den), other.over(den));
+        let (p, q) = (u128::from(p), u128::from(100 - p));
+        Exact {
+            premul: [0, 1, 2].map(|i| a.premul[i] * p + b.premul[i] * q),
+            alpha: a.alpha * p + b.alpha * q,
+            den: den * 100,
+        }
+    }
+
+    /// 마지막 한 번의 반올림(.5는 올림). 섞은 알파가 0이면 CSS처럼 투명 검정이다.
+    #[allow(clippy::disallowed_methods)] // reason: 정본 식 계산 결과를 조립하며 제품 색을 정의하지 않는다.
+    fn round(self) -> HexColor {
+        let round_div =
+            |n: u128, d: u128| u8::try_from((2 * n + d) / (2 * d)).expect("8-bit result");
+        if self.alpha == 0 {
+            return HexColor::from_rgba(0, 0, 0, 0);
+        }
+        let ch = |i: usize| round_div(self.premul[i], self.alpha);
+        HexColor::from_rgba(ch(0), ch(1), ch(2), round_div(self.alpha, self.den))
     }
 }
 
 /// color-mix 한 항: 색과 (있으면) 비율. 색은 `var(--tasty-…)`, `transparent`, 또는 hex다.
 #[allow(clippy::disallowed_methods)] // reason: DTCG 식의 transparent 항을 계산값으로 조립하며 제품 색을 정의하지 않는다.
-fn term(set: &TokenSet, s: &str, mode: ThemeMode, inputs: &Inputs) -> (HexColor, Option<u64>) {
+fn term(set: &TokenSet, s: &str, mode: ThemeMode, inputs: &Inputs) -> (Exact, Option<u64>) {
     if let Some(rest) = s.strip_prefix("transparent") {
         let r = rest.trim();
         return (
-            HexColor::from_rgba(0, 0, 0, 0),
+            Exact::from(HexColor::from_rgba(0, 0, 0, 0)),
             (!r.is_empty()).then(|| ratio(set, r, mode)),
         );
     }
@@ -116,7 +179,7 @@ fn term(set: &TokenSet, s: &str, mode: ThemeMode, inputs: &Inputs) -> (HexColor,
         let (hex, r) = s.split_once(' ').unwrap_or((s, ""));
         let r = r.trim();
         return (
-            color_with(set, hex, mode, inputs),
+            exact_with(set, hex, mode, inputs),
             (!r.is_empty()).then(|| ratio(set, r, mode)),
         );
     }
@@ -124,7 +187,7 @@ fn term(set: &TokenSet, s: &str, mode: ThemeMode, inputs: &Inputs) -> (HexColor,
         .strip_prefix("var(--tasty-")
         .unwrap_or_else(|| panic!("unsupported color term {s:?}"));
     let close = rest.find(')').expect("var closes");
-    let color = design_color(set, &var_path(set, &rest[..close]), mode, inputs);
+    let color = design_exact(set, &var_path(set, &rest[..close]), mode, inputs);
     let r = rest[close + 1..].trim();
     (color, (!r.is_empty()).then(|| ratio(set, r, mode)))
 }
@@ -132,14 +195,14 @@ fn term(set: &TokenSet, s: &str, mode: ThemeMode, inputs: &Inputs) -> (HexColor,
 /// DTCG 색 값 하나를 계산한다: hex, 또는 srgb color-mix(앞 항 비율 p, 뒤 항 1-p, 미리 곱한 alpha). 정수
 /// 퍼센트와 정수 산술로 정확한 유리수 값을 구한 뒤 반올림한다(.5는 올림).
 fn color(set: &TokenSet, raw: &str, mode: ThemeMode) -> HexColor {
-    color_with(set, raw, mode, &Inputs::new())
+    exact_with(set, raw, mode, &Inputs::new()).round()
 }
 
-/// [`color`]와 같되, 정본 식의 primitive 자리에 `inputs`의 사용자 테마 색을 넣는다.
-#[allow(clippy::disallowed_methods)] // reason: DTCG color-mix 계산 결과를 조립하며 제품 색을 정의하지 않는다.
-fn color_with(set: &TokenSet, raw: &str, mode: ThemeMode, inputs: &Inputs) -> HexColor {
+/// [`color`]의 반올림 전 값. 정본 식의 primitive 자리에 `inputs`의 사용자 테마 색을 넣고, 항이 다른
+/// color-mix 토큰이면 그 값도 반올림하지 않고 섞는다.
+fn exact_with(set: &TokenSet, raw: &str, mode: ThemeMode, inputs: &Inputs) -> Exact {
     if raw.starts_with('#') {
-        return HexColor::from_hex(raw).unwrap_or_else(|| panic!("bad hex {raw}"));
+        return Exact::from(HexColor::from_hex(raw).unwrap_or_else(|| panic!("bad hex {raw}")));
     }
     let inner = raw
         .strip_prefix("color-mix(")
@@ -160,24 +223,7 @@ fn color_with(set: &TokenSet, raw: &str, mode: ThemeMode, inputs: &Inputs) -> He
             panic!("both terms carry a ratio, which this reader does not normalize: {raw}")
         }
     };
-    // 가중치 단위는 1 / (255 × 100). 결과 알파 = 합 / 100, 채널 = 가중 합 / 합.
-    let wa = u64::from(a.a()) * p;
-    let wb = u64::from(b.a()) * (100 - p);
-    let sum = wa + wb;
-    let round_div = |n: u64, d: u64| u8::try_from((2 * n + d) / (2 * d)).expect("8-bit result");
-    let ch = |x: u8, y: u8| {
-        if sum == 0 {
-            0
-        } else {
-            round_div(u64::from(x) * wa + u64::from(y) * wb, sum)
-        }
-    };
-    HexColor::from_rgba(
-        ch(a.r(), b.r()),
-        ch(a.g(), b.g()),
-        ch(a.b(), b.b()),
-        round_div(sum, 100),
-    )
+    a.mix(p, b)
 }
 
 type Accessor = fn(&Theme) -> HexColor;
@@ -312,6 +358,98 @@ fn the_mix_reader_rejects_a_ratio_on_both_terms() {
         "color-mix(in srgb, var(--tasty-color-sky) 55%, var(--tasty-color-black) 55%)",
         ThemeMode::Mocha,
     );
+}
+
+/// page `ground-ink-rules.json`의 토큰 값: (계층, 이름) → 테마 이름 → 값.
+fn rules_values() -> HashMap<(String, String), HashMap<String, String>> {
+    let rules: Value = serde_json::from_str(GROUND_INK_JSON).expect("rules json must parse");
+    rules["tokens"]
+        .as_array()
+        .expect("rules tokens")
+        .iter()
+        .filter_map(|t| {
+            let values = t["values"].as_object()?;
+            let key = (
+                t["tier"].as_str()?.to_string(),
+                t["name"].as_str()?.to_string(),
+            );
+            let values = values
+                .iter()
+                .map(|(theme, v)| (theme.clone(), v.as_str().expect("color value").to_string()))
+                .collect();
+            Some((key, values))
+        })
+        .collect()
+}
+
+/// page 규칙 값(`#rrggbb`, `#rrggbbaa`, `#rrggbb@0.35`)이 반올림 전 색과 같은지 page `compare_color`처럼 본다.
+/// 채널은 반올림한 값, `@` 뒤 알파는 정확한 소수, hex 알파는 반올림한 바이트, 알파가 없으면 정확히 1과 비교한다.
+fn rules_value_matches(value: &str, c: Exact) -> bool {
+    let (hex, alpha_text) = match value.split_once('@') {
+        Some((hex, alpha)) => (hex, Some(alpha)),
+        None => (value, None),
+    };
+    let want = HexColor::from_hex(hex).unwrap_or_else(|| panic!("bad rules color {value}"));
+    let got = c.round();
+    let rgb = (got.r(), got.g(), got.b()) == (want.r(), want.g(), want.b());
+    let alpha = match alpha_text {
+        Some(text) => {
+            let (int, frac) = text.split_once('.').unwrap_or((text, ""));
+            let digits: u128 = format!("{int}{frac}").parse().expect("decimal alpha");
+            let scale = 10u128.pow(u32::try_from(frac.len()).expect("short fraction"));
+            c.alpha * scale == digits * 255 * c.den
+        }
+        None if hex.len() == 7 => c.alpha == 255 * c.den,
+        None => got.a() == want.a(),
+    };
+    rgb && alpha
+}
+
+/// DTCG에서 값이나 Latte 값이 color-mix인 토큰 경로.
+fn design_mix_paths(set: &TokenSet) -> Vec<String> {
+    let mut paths: Vec<String> = set
+        .iter()
+        .filter(|t| {
+            t.value.contains("color-mix(")
+                || t.latte.as_deref().is_some_and(|l| l.contains("color-mix("))
+        })
+        .map(|t| t.path())
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// 계산기가 page 정본 계산과 같다. DTCG의 color-mix 토큰 전부를 Mocha·Latte에서 page `ground-ink-rules.json`
+/// 값과 대조한다. 중첩 식(DAG block 채움이 raised 잉크 식을 섞는다)은 안쪽 결과를 반올림하면 page와 갈린다.
+#[test]
+fn the_mix_reader_matches_the_page_rules_values() {
+    let set = dtcg::parse(DTCG_JSON).expect("vendor json must parse");
+    let rules = rules_values();
+    let paths = design_mix_paths(&set);
+    let mut bad = Vec::new();
+    let mut checked = 0usize;
+    for path in &paths {
+        let (tier, name) = path.split_once('.').expect("tier.name");
+        let values = rules
+            .get(&(tier.to_string(), name.to_string()))
+            .unwrap_or_else(|| panic!("{path} has no rules value"));
+        for (mode, theme) in [(ThemeMode::Mocha, "mocha"), (ThemeMode::Latte, "latte")] {
+            let want = values
+                .get(theme)
+                .unwrap_or_else(|| panic!("{path} has no {theme} rules value"));
+            let got = design_exact(&set, path, mode, &Inputs::new());
+            checked += 1;
+            if !rules_value_matches(want, got) {
+                bad.push(format!(
+                    "{path} {theme}: reader {} rules {want}",
+                    got.round().to_hex()
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(!paths.is_empty(), "no color-mix token was read");
+    assert_eq!(checked, paths.len() * 2);
 }
 
 /// 사용자 테마의 완전히 투명한 강조색 `[accent] yellow`(알파 0).
@@ -725,15 +863,7 @@ const MIX_TOKENS_WITHOUT_ACCESSOR: &[&str] = &[
 #[test]
 fn every_design_mix_token_is_listed_once() {
     let set = dtcg::parse(DTCG_JSON).expect("vendor json must parse");
-    let mut design: Vec<String> = set
-        .iter()
-        .filter(|t| {
-            t.value.contains("color-mix(")
-                || t.latte.as_deref().is_some_and(|l| l.contains("color-mix("))
-        })
-        .map(|t| t.path())
-        .collect();
-    design.sort();
+    let design = design_mix_paths(&set);
     let mut listed: Vec<String> = MIX_ACCESSORS
         .iter()
         .map(|(p, _)| (*p).to_string())

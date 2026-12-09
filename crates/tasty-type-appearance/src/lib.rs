@@ -33,6 +33,9 @@ pub mod ink_fit;
 /// DAG 표시 색의 color-mix 수기 접근자 (`impl Theme`).
 mod dag_mix;
 
+/// 중첩 color-mix를 정본처럼 마지막에 한 번 반올림하는 반올림 전 혼합 값.
+mod unrounded_mix;
+
 /// 튜토리얼 마커 발광·주제 선택 테두리의 color-mix 수기 접근자 (`impl Theme`).
 mod tutorial_mix;
 

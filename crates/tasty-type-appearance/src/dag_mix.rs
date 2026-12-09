@@ -3,12 +3,24 @@
 //! 갱신해야 한다. 채움과 transparent와 섞는 테두리 모두 반투명 강조색에서도 정본 color-mix의 알파 규칙을
 //! 따르도록 `mix_srgb_premultiplied`로 섞는다(테두리는 강조색 알파에 비율을 곱한다).
 //! block 채움은 바탕이라 파생 잉크의 대비 맞춤을 받지 않는다. 잉크 접근자 대신 그 정본 함수를 섞는다.
+//! 잉크가 color-mix 식(Latte raised·strong)이면 정본처럼 반올림 전 값을 섞어 마지막에 한 번 반올림한다.
 
 use crate::color::HexColor;
 use crate::state_ink::CSS_TRANSPARENT;
 use crate::theme::{Theme, mix_srgb_premultiplied};
+use crate::unrounded_mix::UnroundedMix;
+
+/// block 채움 `color-mix(잉크 55%, surface-raised)`의 잉크 비율(%).
+const BLOCK_INK_PERCENT: u8 = 55;
 
 impl Theme {
+    /// block 채움: 반올림 전 잉크 55% + surface-raised.
+    #[inline]
+    fn block_fill(&self, ink: UnroundedMix) -> HexColor {
+        ink.mix(BLOCK_INK_PERCENT, self.surface_raised().into())
+            .round()
+    }
+
     /// `component.dag-status-running-bg` = accent-primary 16% + surface-raised.
     #[inline]
     pub fn dag_status_running_bg(&self) -> HexColor {
@@ -78,89 +90,61 @@ impl Theme {
     /// `component.dag-status-waiting-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_waiting_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.glyph_dim_raised_canonical(), 55, self.surface_raised())
+        self.block_fill(self.glyph_dim_raised_canonical().into())
     }
 
     /// `component.dag-status-ready-block-bg` = accent-info-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_ready_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_info_raised_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_info_raised_unrounded())
     }
 
     /// `component.dag-status-running-block-bg` = accent-primary-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_running_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_primary_raised_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_primary_raised_unrounded())
     }
 
     /// `component.dag-status-succeeded-block-bg` = accent-success-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_succeeded_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_success_ink_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_success_ink_unrounded())
     }
 
     /// `component.dag-status-failed-block-bg` = accent-danger-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_failed_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_danger_raised_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_danger_raised_unrounded())
     }
 
     /// `component.dag-status-cancelled-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_cancelled_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.glyph_dim_raised_canonical(), 55, self.surface_raised())
+        self.block_fill(self.glyph_dim_raised_canonical().into())
     }
 
     /// `component.dag-status-skipped-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_skipped_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(self.glyph_dim_raised_canonical(), 55, self.surface_raised())
+        self.block_fill(self.glyph_dim_raised_canonical().into())
     }
 
     /// `component.dag-status-unknown-block-bg` = accent-warning-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_unknown_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_warning_raised_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_warning_raised_unrounded())
     }
 
     /// `component.dag-status-partially-failed-block-bg` = accent-attention-raised 55% + surface-raised.
     #[inline]
     pub fn dag_status_partially_failed_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_attention_raised_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_attention_raised_unrounded())
     }
 
     /// `component.dag-phase-awaiting-block-bg` = accent-warning-strong 55% + surface-raised.
     #[inline]
     pub fn dag_phase_awaiting_block_bg(&self) -> HexColor {
-        mix_srgb_premultiplied(
-            self.accent_warning_strong_canonical(),
-            55,
-            self.surface_raised(),
-        )
+        self.block_fill(self.accent_warning_strong_unrounded())
     }
 }
 

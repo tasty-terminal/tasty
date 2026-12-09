@@ -7,6 +7,7 @@ use crate::color::HexColor;
 use crate::theme::{
     TINT_BORDER_ALPHA, TINT_FILL_ALPHA, Theme, mix_srgb_premultiplied, whole_percent,
 };
+use crate::unrounded_mix::UnroundedMix;
 
 /// color-mix가 섞는 DTCG `primitive.color-black`.
 pub(crate) const BLACK: HexColor = crate::hex!("#000000");
@@ -22,6 +23,21 @@ impl Theme {
     #[inline]
     fn band(&self, mocha: HexColor, latte: HexColor) -> HexColor {
         if self.is_light { latte } else { mocha }
+    }
+
+    /// Mocha는 `accent`, Latte는 `color-mix(accent percent%, ground)`인 잉크의 반올림 전 값. 이 잉크를 다시
+    /// 섞는 식(DAG block 채움)은 이 값을 섞고, 잉크 자신은 이 값을 반올림한다.
+    pub(crate) fn latte_mixed_ink(
+        &self,
+        accent: HexColor,
+        percent: u8,
+        ground: HexColor,
+    ) -> UnroundedMix {
+        if self.is_light {
+            UnroundedMix::from(accent).mix(percent, ground.into())
+        } else {
+            accent.into()
+        }
     }
 
     /// surface-raised 위 채움. Latte는 neutral-200으로 바꿔 n1100 글자의 대비를 확보한다.
@@ -55,28 +71,37 @@ impl Theme {
     /// raised 바탕 위 경고 글자. 채움과 테두리는 accent-warning을 유지한다.
     #[inline]
     pub(crate) fn accent_warning_raised_canonical(&self) -> HexColor {
-        self.band(
-            self.accent_warning(),
-            mix_srgb_premultiplied(self.accent_warning(), 50, BLACK),
-        )
+        self.accent_warning_raised_unrounded().round()
+    }
+
+    /// `semantic.accent-warning-raised`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_warning_raised_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(self.accent_warning(), 50, BLACK)
     }
 
     /// raised 바탕 위 주의 글자. 채움과 테두리는 accent-attention을 유지한다.
     #[inline]
     pub(crate) fn accent_attention_raised_canonical(&self) -> HexColor {
-        self.band(
-            self.accent_attention(),
-            mix_srgb_premultiplied(self.accent_attention(), 55, BLACK),
-        )
+        self.accent_attention_raised_unrounded().round()
+    }
+
+    /// `semantic.accent-attention-raised`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_attention_raised_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(self.accent_attention(), 55, BLACK)
     }
 
     /// raised 바탕 위 안내 글자. 채움과 테두리는 accent-info를 유지한다.
     #[inline]
     pub(crate) fn accent_info_raised_canonical(&self) -> HexColor {
-        self.band(
-            self.accent_info(),
-            mix_srgb_premultiplied(self.accent_info(), 55, BLACK),
-        )
+        self.accent_info_raised_unrounded().round()
+    }
+
+    /// `semantic.accent-info-raised`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_info_raised_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(self.accent_info(), 55, BLACK)
     }
 
     /// 약한 글자. Latte는 neutral-900이 bg-app 위에서 4.5:1에 못 미쳐 neutral-1000으로 올린다.
@@ -248,10 +273,13 @@ impl Theme {
     /// `semantic.accent-primary-raised`.
     #[inline]
     pub(crate) fn accent_primary_raised_canonical(&self) -> HexColor {
-        self.band(
-            self.accent_primary(),
-            mix_srgb_premultiplied(self.accent_primary(), 70, BLACK),
-        )
+        self.accent_primary_raised_unrounded().round()
+    }
+
+    /// `semantic.accent-primary-raised`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_primary_raised_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(self.accent_primary(), 70, BLACK)
     }
 
     /// `semantic.accent-agent-raised`.
@@ -320,10 +348,13 @@ impl Theme {
     /// `semantic.accent-warning-strong`.
     #[inline]
     pub(crate) fn accent_warning_strong_canonical(&self) -> HexColor {
-        self.band(
-            self.accent_warning(),
-            mix_srgb_premultiplied(self.accent_warning(), 45, BLACK),
-        )
+        self.accent_warning_strong_unrounded().round()
+    }
+
+    /// `semantic.accent-warning-strong`의 반올림 전 값.
+    #[inline]
+    pub(crate) fn accent_warning_strong_unrounded(&self) -> UnroundedMix {
+        self.latte_mixed_ink(self.accent_warning(), 45, BLACK)
     }
 
     /// `semantic.accent-attention-strong`.

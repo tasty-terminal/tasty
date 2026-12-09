@@ -18,7 +18,23 @@ fn every_status() -> Vec<DagStatus> {
 /// 토큰으로 옮기기 전 block 채움 비율. 시험이 값이 그대로인지 재는 기준이다.
 const BEFORE_BLOCK_FILL_MIX: f32 = 0.55;
 
-/// block 채움 토큰은 옮기기 전 식(상태색 55%를 surface-raised에 섞음)과 같은 색이다.
+/// 안쪽 잉크가 color-mix 식인 칸에서 옛 식과 갈릴 수 있는 채널 폭. 옛 식은 반올림한 잉크를 섞었고, 토큰은
+/// 정본처럼 반올림 전 잉크를 섞어 마지막에 한 번 반올림한다(Latte Running `#6785c1` → `#6785c0`).
+const NESTED_MIX_ROUNDING_SLACK: u8 = 1;
+
+/// block 채움의 잉크가 color-mix 식인 칸: Latte의 raised·strong 잉크(대기 중 단계 포함). 중립 상태(대기·취소·스킵)의
+/// glyph-dim-raised와 Mocha 잉크는 섞지 않은 색이다.
+fn ink_is_a_mix(theme: &Theme, status: DagStatus, awaiting: bool) -> bool {
+    theme.is_light
+        && (awaiting
+            || !matches!(
+                status,
+                DagStatus::Waiting | DagStatus::Cancelled | DagStatus::Skipped
+            ))
+}
+
+/// block 채움 토큰은 옮기기 전 식(상태색 55%를 surface-raised에 섞음)과 같은 색이다. 잉크가 color-mix 식인 칸만
+/// 채널 한 단계 안이다(정본 대조는 tasty-design-tokens `color_mix_accessors` 시험이 한다).
 #[test]
 fn block_fill_tokens_keep_the_previous_mix() {
     for theme in [tasty_themes::mocha_fallback(), latte()] {
@@ -29,11 +45,17 @@ fn block_fill_tokens_keep_the_previous_mix() {
                     .surface_raised()
                     .to_egui()
                     .lerp_to_gamma(accent.to_egui(), BEFORE_BLOCK_FILL_MIX);
-                assert_eq!(
-                    dag_block_fill(&theme, status, awaiting).to_egui(),
-                    before,
-                    "{status:?} awaiting={awaiting}"
-                );
+                let after = dag_block_fill(&theme, status, awaiting).to_egui();
+                if !ink_is_a_mix(&theme, status, awaiting) {
+                    assert_eq!(after, before, "{status:?} awaiting={awaiting}");
+                    continue;
+                }
+                for (a, b) in after.to_array().into_iter().zip(before.to_array()) {
+                    assert!(
+                        a.abs_diff(b) <= NESTED_MIX_ROUNDING_SLACK,
+                        "{status:?} awaiting={awaiting}: {after:?} vs {before:?}"
+                    );
+                }
             }
         }
     }
