@@ -30,7 +30,7 @@ pub use kind_capabilities::SurfaceKindCapabilityDecl;
 pub use package::PluginPackage;
 pub use popup::{DEFAULT_POPUP_SIZE, PopupLayout, is_valid_popup_id, validate_popup_decl};
 pub use remote_attach::RemoteAttachDecl;
-pub use settings_rule::{DeclaredNumber, NumberRule, NumberVerdict};
+pub use settings_rule::{DeclaredNumber, NumberRule, NumberVerdict, keep_integer_chars};
 pub use types::{
     AutoWaitDecl, BannerContribute, BannerRendering, BannerScopeDecl, BannerSizeHint,
     BannerTrigger, BindingMode, CliArg, CliArgGroup, CliArgType, CliCommandDecl, CliOutputDecl,

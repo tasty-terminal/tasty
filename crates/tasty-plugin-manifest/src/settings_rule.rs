@@ -1,6 +1,7 @@
 //! number 설정 항목 한 개의 선언 규칙(범위·정수)으로 값을 판정하고, 저장값을 선언에 맞춘 값으로 바꾼다.
 //! 원값 판정은 값을 바꾸지 않고 어긋난 이유를 돌려준다. 맞춤은 정수 선언이면 0 쪽으로 자른 뒤 선언한
 //! 경계로 끌어온다. 키가 없거나 형이 다른 저장값을 어떤 수로 볼지는 호출자가 정한다.
+//! 정수 칸에 넣을 글자를 거르는 함수도 둔다. 설정 값의 판정·변환 규칙은 쓰는 자리가 모두 이 모듈을 부른다.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -162,6 +163,21 @@ impl SettingsItemDecl {
             _ => None,
         }
     }
+}
+
+/// 정수 칸에 넣을 글자만 남긴다: ASCII 숫자와, 남긴 글자의 맨 앞에 오는 빼기 부호 하나. 빼기 부호는
+/// 칸의 `min` 이 음수이거나 선언되지 않았을 때(아래로 열린 범위)만 받고, `min` 이 0 이상이면 다른
+/// 글자처럼 뺀다. 그 밖의 글자는 뺀다(`12.7` → `127`, `1-2` → `12`). 남는 것이 없으면 빈 문자열이다.
+/// 칠 때와 붙여넣을 때가 같은 규칙이다. NaN `min` 은 선언하지 않은 것으로 본다.
+pub fn keep_integer_chars(text: &str, min: Option<f64>) -> String {
+    let minus_allowed = min.is_none_or(|m| m.is_nan() || m < 0.0);
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_digit() || (minus_allowed && c == '-' && out.is_empty()) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// `integer = true` 인 number 항목의 `default`·`min`·`max` 가 모두 TOML 정수 꼴로 적은 값인지
@@ -359,6 +375,51 @@ mod tests {
         assert_eq!(literal(100.0).to_string(), "100");
         assert!(literal(1.0).float_literal());
         assert!(!DeclaredNumber::from(1.0).float_literal());
+    }
+
+    /// 아래로 열린 칸(`min` 없음·음수)은 숫자와 맨 앞 빼기 부호 하나만 남긴다. 남는 것이 없으면 빈 문자열이다.
+    #[test]
+    fn integer_fields_keep_only_digits_and_a_leading_minus() {
+        for min in [None, Some(-5.0), Some(f64::NAN)] {
+            for (typed, kept) in [
+                ("12", "12"),
+                ("-12", "-12"),
+                ("-12.7", "-127"),
+                ("12.7", "127"),
+                ("12.0", "120"),
+                ("-1e3", "-13"),
+                ("1-2", "12"),
+                ("--5", "-5"),
+                ("x-5", "-5"),
+                (" 7 px", "7"),
+                ("-", "-"),
+                ("１２", ""),
+                ("abc", ""),
+                ("", ""),
+                ("inf", ""),
+                ("NaN", ""),
+            ] {
+                assert_eq!(keep_integer_chars(typed, min), kept, "{min:?} {typed:?}");
+            }
+        }
+    }
+
+    /// `min` 이 0 이상인 칸은 맨 앞 빼기 부호도 다른 글자처럼 뺀다.
+    #[test]
+    fn integer_fields_with_a_non_negative_min_drop_every_minus() {
+        for min in [Some(0.0), Some(1.0)] {
+            for (typed, kept) in [
+                ("12", "12"),
+                ("-12", "12"),
+                ("-12.7", "127"),
+                ("1-2", "12"),
+                ("--5", "5"),
+                ("-", ""),
+                ("-abc", ""),
+            ] {
+                assert_eq!(keep_integer_chars(typed, min), kept, "{min:?} {typed:?}");
+            }
+        }
     }
 
     /// number 항목만 규칙이 있다.
