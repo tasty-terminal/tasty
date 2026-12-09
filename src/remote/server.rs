@@ -654,7 +654,7 @@ impl EngineRef<'_> {
         {
             let kind = kinds.get(&sid).copied().unwrap_or("unknown");
             let mut desc = serde_json::json!({"remote_id":sid,"role":"placeholder","kind":kind});
-            if matches!(kind, "dag_graph" | "child_graph")
+            if matches!(kind, "workflow_graph" | "child_graph")
                 && let Some(surface) = self.surface_object(sid)
             {
                 desc["graph"] = surface.to_tree_json();
@@ -1461,6 +1461,7 @@ fn descriptor_capabilities() -> Vec<&'static str> {
         tasty_ipc::agent_child::CAPABILITY,
         tasty_ipc::terminal_read::CAPABILITY,
         tasty_ipc::graph_hop::CAPABILITY,
+        tasty_ipc::graph_hop::WORKFLOW_CAPABILITY,
         tasty_ipc::file_download::CAPABILITY,
         tasty_ipc::html_transfer::CAPABILITY,
         tasty_ipc::html_transfer::VIEWER_CAPABILITY,

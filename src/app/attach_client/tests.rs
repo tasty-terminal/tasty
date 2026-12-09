@@ -119,6 +119,7 @@ pub(crate) fn test_session_with_frames(
             terminal_read: true,
             // This fixture has no peer reading graph negotiation frames.
             graph_hop: false,
+            graph_hop_workflow: false,
             file_download: true,
             inherit_cwd: true,
             notification_sounds: false,

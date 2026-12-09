@@ -388,6 +388,8 @@ pub struct ClientTransport {
     /// 서버가 holder 의 원본 터미널 읽기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub terminal_read: bool,
     pub graph_hop: bool,
+    /// 서버가 graph-hop 위에서 workflow 조회를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
+    pub graph_hop_workflow: bool,
     /// 서버가 원격 파일 하나 가져오기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub file_download: bool,
     /// 서버가 생성 요청의 cwd 상속 원본(`inherit_cwd`)을 따른다. 구 서버는 필드를 무시하므로 "상속 안 함"이

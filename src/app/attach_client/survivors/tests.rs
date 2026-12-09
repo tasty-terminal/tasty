@@ -987,3 +987,43 @@ fn a_deferred_content_document_waits_for_the_content_declaration() {
         "the plugin is never asked to restore"
     );
 }
+
+/// 서버 descriptor 의 workflow 그래프 placeholder(`workflow_graph`, `graph.workflow_id`)는 같은
+/// 대상을 보는 로컬 workflow 그래프 surface 로 복원한다. 옛 이름(`dag_graph`, `graph.dag_id`)은
+/// 받지 않으므로 그래프로 복원하지 않는다.
+#[test]
+fn a_workflow_graph_placeholder_restores_its_target_and_the_old_names_do_not() {
+    let (_, mut engine_session) = crate::state::tests::test_state();
+    let mut engine = engine_session.borrow_mut();
+    supply_ids(&engine);
+    let ids = test_ids();
+    let (tx, _rx) = tasty_remote::connection::channel();
+    let frame_tx: SharedFrameSender = tx;
+    let surfaces = vec![
+        serde_json::json!({
+            "remote_id": 20, "role": "placeholder", "kind": "workflow_graph",
+            "graph": {"kind": "workflow_graph", "workflow_id": "m:build", "direction": "td"},
+        }),
+        serde_json::json!({
+            "remote_id": 21, "role": "placeholder", "kind": "dag_graph",
+            "graph": {"kind": "dag_graph", "dag_id": "d:build", "direction": "td"},
+        }),
+    ];
+    let mapping = merge_through_unplaced(&HashMap::new(), &surfaces, &ids, &frame_tx, &mut engine)
+        .expect("fixture construction");
+    let restored = engine
+        .surface_object(mapping.remote_to_local[&20])
+        .unwrap()
+        .as_any()
+        .downcast_ref::<crate::model::DagGraphSurface>()
+        .expect("a workflow graph surface");
+    assert_eq!(restored.dag_id.as_deref(), Some("m:build"));
+    assert_eq!(restored.direction, crate::model::DagDirection::TopDown);
+    let old = engine.surface_object(mapping.remote_to_local[&21]).unwrap();
+    assert_ne!(old.kind(), "workflow_graph");
+    assert!(
+        old.as_any()
+            .downcast_ref::<crate::model::DagGraphSurface>()
+            .is_none()
+    );
+}

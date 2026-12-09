@@ -341,6 +341,10 @@ pub fn attach_handshake(
         workspace_close: descriptor_has_capability(&ctrl, stream::WORKSPACE_CLOSE_CAPABILITY),
         agent_children: descriptor_has_capability(&ctrl, tasty_ipc::agent_child::CAPABILITY),
         graph_hop: descriptor_has_capability(&ctrl, tasty_ipc::graph_hop::CAPABILITY),
+        graph_hop_workflow: descriptor_has_capability(
+            &ctrl,
+            tasty_ipc::graph_hop::WORKFLOW_CAPABILITY,
+        ),
         terminal_read: descriptor_has_capability(&ctrl, tasty_ipc::terminal_read::CAPABILITY),
         file_download: descriptor_has_capability(&ctrl, tasty_ipc::file_download::CAPABILITY),
         inherit_cwd: descriptor_has_capability(&ctrl, stream::INHERIT_CWD_CAPABILITY),
@@ -379,6 +383,8 @@ pub struct AttachHandshake {
     /// 서버가 holder 의 원본 터미널 읽기를 받는다.
     pub terminal_read: bool,
     pub graph_hop: bool,
+    /// 서버가 graph-hop 위에서 workflow 조회를 받는다. 이 기능이 없는 서버에는 workflow 조회를 보내지 않는다.
+    pub graph_hop_workflow: bool,
     /// 서버가 holder 의 원격 파일 하나 가져오기를 받는다.
     pub file_download: bool,
     /// 서버가 생성 요청의 cwd 상속 원본을 따른다.
@@ -1270,6 +1276,7 @@ impl PreparedConnection {
             workspace_close,
             agent_children,
             graph_hop,
+            graph_hop_workflow,
             terminal_read,
             file_download,
             inherit_cwd,
@@ -1354,6 +1361,7 @@ impl PreparedConnection {
                 workspace_close,
                 agent_children,
                 graph_hop,
+                graph_hop_workflow,
                 terminal_read,
                 file_download,
                 inherit_cwd,

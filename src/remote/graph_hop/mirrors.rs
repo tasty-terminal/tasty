@@ -10,6 +10,9 @@ struct Session {
     peer: Peer,
     epoch: ConnectionEpoch,
     capable: bool,
+    /// 서버가 `graph_hop::WORKFLOW_CAPABILITY` 를 광고했다. 아니면 workflow 조회를 보내지 않고
+    /// `Unsupported` 로 끝낸다(공용 VERSION 은 그대로라 일반 graph 요청은 계속 된다).
+    workflow: bool,
     connected: bool,
     remote_ws: u32,
     row: Option<u32>,
@@ -42,9 +45,10 @@ impl Mirrors {
             lost.reconnected(ws, link.remote_ws, link.profile.as_deref(), instance);
         }
     }
+    /// workflow 조회 대상. 셋째 값은 그 연결이 workflow 조회를 받는지다.
     pub(super) fn workspace(&self, ws: u32) -> Option<(Peer, u32, bool, bool)> {
         let s = self.links.get(&ws)?;
-        Some((s.peer, s.remote_ws, s.capable, s.connected))
+        Some((s.peer, s.remote_ws, s.capable && s.workflow, s.connected))
     }
     pub(super) fn local_id(&self, ws: u32, remote: u32) -> Option<u32> {
         self.links
@@ -100,7 +104,9 @@ fn target(router: &Router, session: &Session, query: Query) -> Result<Target, Ga
     })
 }
 pub(crate) fn sync(sessions: &[AttachClientSession]) {
-    let mut st = state();
+    sync_in(&mut state(), sessions);
+}
+pub(super) fn sync_in(st: &mut State, sessions: &[AttachClientSession]) {
     let live: std::collections::HashSet<_> =
         sessions.iter().map(|s| s.state.local_workspace).collect();
     st.mirrors.links.retain(|ws, _| live.contains(ws));
@@ -124,6 +130,7 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
                     epoch,
                     profile: s.state.profile.clone(),
                     capable: s.transport.graph_hop,
+                    workflow: s.transport.graph_hop_workflow,
                     connected,
                     remote_ws: s.state.remote_workspace,
                     row: s.state.saved_row,
@@ -152,7 +159,7 @@ pub(crate) fn sync(sessions: &[AttachClientSession]) {
     let now = Instant::now();
     let State {
         mirrors, router, ..
-    } = &mut *st;
+    } = st;
     router.peers.retain(|p, _| match p {
         Peer::Mirror(ws, _) => mirrors
             .links

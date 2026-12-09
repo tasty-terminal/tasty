@@ -965,6 +965,49 @@ mod tests {
         StreamFrame::new(tag, p.to_vec())
     }
 
+    /// 옛 mirror 가 새 holder 에 보낸 옛 이름의 workflow 조회(`graph_dag_request`)는 graph-hop
+    /// 메시지가 아니어서 버려진다. 연결은 그대로이고 같은 연결의 일반 graph-hop 메시지는 계속 받는다.
+    #[test]
+    fn an_old_dag_read_frame_is_dropped_and_the_graph_hop_link_keeps_working() {
+        use crate::graph_hop::{GraphHopMsg, Query};
+        let hub = StreamHub::new();
+        let _sink = hub.register(6);
+        let (tx, rx) = mpsc::channel();
+        let send = |payload: Vec<u8>| {
+            tx.send(StreamInbound::Frame {
+                client_id: 6,
+                frame: frame(StreamTag::Control, &payload),
+            })
+            .unwrap()
+        };
+        send(
+            br#"{"event":"graph_dag_request","request_id":1,"instance":"x","workspace":2}"#
+                .to_vec(),
+        );
+        let hello = GraphHopMsg::GraphHopHello {
+            instance: "0123456789abcdef0123456789abcdef".into(),
+            version: crate::graph_hop::VERSION,
+        };
+        let request = GraphHopMsg::GraphHopRequest {
+            request_id: 2,
+            instance: "x".into(),
+            depth: 0,
+            query: Query::Tree {
+                surface: 3,
+                full_tree: false,
+            },
+        };
+        send(hello.encode().unwrap());
+        send(request.encode().unwrap());
+        let out = hub.pump_inbound(&rx);
+        let got: Vec<_> = out.graph_hops.into_iter().map(|(_, m)| m).collect();
+        assert_eq!(got, vec![hello, request]);
+        assert!(
+            hub.client_identity(6).is_some(),
+            "the link stays registered"
+        );
+    }
+
     #[test]
     fn html_capabilities_are_opt_in_per_registration_and_keep_credit_order() {
         use crate::html_transfer::{CAPABILITY, HtmlRequest, TransferId};

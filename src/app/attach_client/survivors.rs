@@ -22,7 +22,9 @@ fn mirror_descriptor_kind<'a>(
     match s.get("role").and_then(Value::as_str) {
         Some(role @ ("terminal" | "explorer")) => role,
         Some("mesh") => s.get("kind").and_then(Value::as_str).unwrap_or("mesh"),
-        Some("placeholder") if matches!(s["kind"].as_str(), Some("dag_graph" | "child_graph")) => {
+        Some("placeholder")
+            if matches!(s["kind"].as_str(), Some("workflow_graph" | "child_graph")) =>
+        {
             s["kind"].as_str().expect("graph kind")
         }
         _ => DocumentMirror::of(s)
@@ -248,7 +250,7 @@ pub(super) fn merge_survivor_mapping(
             ) {
                 objects.replace(engine, local_id, panel);
             }
-        } else if !matches!(new_kind, "dag_graph" | "child_graph")
+        } else if !matches!(new_kind, "workflow_graph" | "child_graph")
             && !markdown_locals.contains_key(&local_id)
         {
             objects.replace(engine, local_id, Box::new(EmptySurface::new(local_id)));
@@ -305,12 +307,12 @@ fn restore_graph_targets(
         }
         let params = &descriptor["graph"];
         match descriptor["kind"].as_str() {
-            Some("dag_graph") => objects.replace(
+            Some("workflow_graph") => objects.replace(
                 engine,
                 local,
                 Box::new(crate::model::DagGraphSurface::with_target(
                     local,
-                    params["dag_id"].as_str().map(str::to_owned),
+                    params["workflow_id"].as_str().map(str::to_owned),
                     None,
                     params["direction"]
                         .as_str()

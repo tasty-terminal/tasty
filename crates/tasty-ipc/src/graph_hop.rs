@@ -3,6 +3,11 @@ use serde::{Deserialize, Serialize};
 
 pub const CAPABILITY: &str = "ipc.stream.graph-hop";
 pub const VERSION: u32 = 1;
+/// Workflow reads ride the same hello and peers as [`CAPABILITY`] but are only sent to a holder
+/// that advertises this. [`VERSION`] stays the same, so an older holder keeps answering ordinary
+/// graph requests while the mirror reports its workflow reads as [`Gap::Unsupported`].
+pub const WORKFLOW_CAPABILITY: &str = "ipc.stream.graph-hop.workflow";
+pub const WORKFLOW_VERSION: u32 = 1;
 pub const MAX_HOPS: u8 = 8;
 pub const MAX_QUERIES: usize = 64;
 pub const MAX_NODES: usize = 2048;
@@ -89,7 +94,7 @@ pub struct Piece {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceDag {
+pub struct WorkspaceWorkflow {
     pub workspace: u32,
     pub tasks: serde_json::Value,
     pub runner: (bool, bool),
@@ -98,15 +103,15 @@ pub struct WorkspaceDag {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum GraphHopMsg {
-    GraphDagRequest {
+    GraphWorkflowRequest {
         request_id: u64,
         instance: String,
         workspace: u32,
     },
-    GraphDagResult {
+    GraphWorkflowResult {
         request_id: u64,
         instance: String,
-        result: Result<WorkspaceDag, Gap>,
+        result: Result<WorkspaceWorkflow, Gap>,
     },
     GraphHopHello {
         instance: String,
@@ -184,5 +189,36 @@ mod tests {
         };
         assert_eq!(GraphHopMsg::decode(&msg.encode().unwrap()), Some(msg));
         assert!(GraphHopMsg::decode(&vec![b' '; MAX_BYTES + 1]).is_none());
+    }
+
+    /// Workflow reads use the workflow event names. A frame with the old dag names is not a
+    /// graph-hop message, so the receiver drops it like any unknown frame.
+    #[test]
+    fn workflow_reads_use_the_workflow_names_and_old_dag_frames_do_not_decode() {
+        let msg = GraphHopMsg::GraphWorkflowRequest {
+            request_id: 4,
+            instance: "host-b".into(),
+            workspace: 2,
+        };
+        let bytes = msg.encode().unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(wire["event"], "graph_workflow_request");
+        assert_eq!(GraphHopMsg::decode(&bytes), Some(msg));
+        let result = GraphHopMsg::GraphWorkflowResult {
+            request_id: 4,
+            instance: "host-b".into(),
+            result: Err(Gap::Gone),
+        };
+        let wire: serde_json::Value = serde_json::from_slice(&result.encode().unwrap()).unwrap();
+        assert_eq!(wire["event"], "graph_workflow_result");
+        for old in [
+            br#"{"event":"graph_dag_request","request_id":4,"instance":"host-b","workspace":2}"#
+                .as_slice(),
+            br#"{"event":"graph_dag_result","request_id":4,"instance":"host-b","result":{"Err":"gone"}}"#
+                .as_slice(),
+        ] {
+            assert!(GraphHopMsg::decode(old).is_none());
+        }
+        assert_ne!(WORKFLOW_CAPABILITY, CAPABILITY);
     }
 }

@@ -41,9 +41,8 @@ fn state() -> MutexGuard<'static, State> {
 pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
     let mut st = state();
     match msg {
-        msg @ (GraphHopMsg::GraphDagRequest { .. } | GraphHopMsg::GraphDagResult { .. }) => {
-            dags::receive(&mut st, peer, msg)
-        }
+        msg @ (GraphHopMsg::GraphWorkflowRequest { .. }
+        | GraphHopMsg::GraphWorkflowResult { .. }) => dags::receive(&mut st, peer, msg),
         GraphHopMsg::GraphHopHello { instance, version } => {
             if version != tasty_ipc::graph_hop::VERSION
                 || instance.len() != 32
@@ -146,11 +145,11 @@ pub(crate) fn encode(msg: GraphHopMsg) -> Result<Vec<u8>, Gap> {
     match msg.encode() {
         Ok(b) => Ok(b),
         Err(e) => match msg {
-            GraphHopMsg::GraphDagResult {
+            GraphHopMsg::GraphWorkflowResult {
                 request_id,
                 instance,
                 ..
-            } => GraphHopMsg::GraphDagResult {
+            } => GraphHopMsg::GraphWorkflowResult {
                 request_id,
                 instance,
                 result: Err(e),

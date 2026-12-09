@@ -89,6 +89,11 @@ pub const CAPABILITIES: &[Capability] = &[
         name: crate::graph_hop::CAPABILITY,
         version: crate::graph_hop::VERSION,
     },
+    // client는 attach descriptor로 연결마다 확인한다. 여기 선언은 조회용 사본이다.
+    Capability {
+        name: crate::graph_hop::WORKFLOW_CAPABILITY,
+        version: crate::graph_hop::WORKFLOW_VERSION,
+    },
     Capability {
         name: crate::terminal_read::CAPABILITY,
         version: crate::terminal_read::VERSION,
