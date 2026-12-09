@@ -4,18 +4,26 @@ use super::App;
 use crate::view::ui::View;
 
 impl App {
-    /// 무입력 변경 요청(SurfaceInvalidated)은 다음 렌더에서 다시 전달하도록 표시하고,
-    /// 새로 받은 frame은 그 surface가 보이는 창을 다시 그린다.
-    pub(super) fn mark_plugin_surfaces_dirty(&mut self) {
-        let (invalidated, fresh) = self
+    /// 무입력 변경 요청(SurfaceInvalidated)을 한 회차에 한 번만 꺼낸다. 꺼내면 목록이 비므로
+    /// 창 없는 엔진의 미러와 창 있는 엔진의 로컬 표시가 이 목록 하나를 나눠 쓴다.
+    /// 창 없는 엔진은 표시한 뒤 바로 context를 보내고, 창 있는 엔진은 다음 렌더에서 보낸다.
+    pub(super) fn route_plugin_surface_invalidations(&mut self) {
+        let invalidated = self
             .plugin_manager
             .as_mut()
-            .map(|mgr| {
-                (
-                    mgr.take_invalidated_surfaces(),
-                    mgr.take_fresh_frame_surfaces(),
-                )
-            })
+            .map(|mgr| mgr.take_invalidated_surfaces())
+            .unwrap_or_default();
+        self.forward_mesh_frames_for_parked(&invalidated);
+        self.mark_plugin_surfaces_dirty(&invalidated);
+    }
+
+    /// 무입력 변경 요청(SurfaceInvalidated)은 다음 렌더에서 다시 전달하도록 표시하고,
+    /// 새로 받은 frame은 그 surface가 보이는 창을 다시 그린다.
+    fn mark_plugin_surfaces_dirty(&mut self, invalidated: &[u32]) {
+        let fresh = self
+            .plugin_manager
+            .as_mut()
+            .map(|mgr| mgr.take_fresh_frame_surfaces())
             .unwrap_or_default();
         if invalidated.is_empty() && fresh.is_empty() {
             return;
@@ -24,7 +32,7 @@ impl App {
             let engine = engine.read();
             // any는 첫 true에서 멈추므로 모든 surface를 표시할 수 없다.
             let mut touched = false;
-            for &sid in &invalidated {
+            for &sid in invalidated {
                 if main.mark_surface_invalidated(&engine, sid) {
                     touched = true;
                 }
@@ -42,3 +50,7 @@ impl App {
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "plugin_surface_dirty_tests.rs"]
+mod tests;

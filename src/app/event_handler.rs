@@ -575,8 +575,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.deliver_plugin_copied_texts();
         self.report_plugin_failures();
         self.record_plugin_rss_samples_if_present();
-        self.forward_mesh_frames_for_parked();
-        self.mark_plugin_surfaces_dirty();
+        self.route_plugin_surface_invalidations();
         self.mark_invalidated_popups_dirty();
         self.mark_invalidated_banners_dirty();
         // host call의 기본 분기는 자체 dirty가 없어 처리 뒤 다시 그린다. 게이트·원격 행을 기다리다 재개한 호출도 센다.
@@ -774,9 +773,13 @@ impl App {
 
     /// 창 없는 engine은 redraw가 돌지 않아 공용 mesh 구동·전송 함수를 직접 호출한다.
     /// 복원되지 않은 다른 engine도 계속 처리하도록 parked 항목을 모두 순회한다.
-    fn forward_mesh_frames_for_parked(&mut self) {
+    /// 플러그인의 다시 그리기 요청은 전송 전에 미러 dirty로 옮겨 같은 회차에 context를 보낸다.
+    pub(super) fn forward_mesh_frames_for_parked(&mut self, invalidated: &[u32]) {
         if let Some(ref mgr) = self.plugin_manager {
             for mut engine in engines_mut!(self).parked() {
+                for &sid in invalidated {
+                    engine.remote.mesh_mirror.mark_invalidated(sid);
+                }
                 crate::plugin_bridge::mesh_forward::forward_mesh_frames_for_engine(
                     &mut engine,
                     mgr,
