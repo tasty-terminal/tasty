@@ -21,6 +21,7 @@
 
 - **터미널 벨 소리.** 보고 있는 터미널(활성 창에서 키 입력을 받는 터미널)에서 BEL이 울리면 알림 소리 재생기로 소리를 낸다. 다른 터미널의 BEL이나 다른 앱을 보고 있을 때는 소리가 없다. 설정 화면 터미널 탭 "벨 소리"(`general.bell_sound`, 기본 켬)로 끈다. 알림 설정과 무관하다.
 - **`com.tasty.pi`(pi 코딩 에이전트 통합 플러그인)를 공식 플러그인 id로 받는다.** 전에는 `tasty plugin install`과 Plugins 창의 추가가 `plugin id 'com.tasty.pi' uses the reserved com.tasty. prefix but is not an official Tasty plugin`으로 거절했고, 플러그인 폴더에 직접 넣은 것은 확인 필요 탭의 예약 id 항목으로만 보였다. 이 플러그인은 배포 패키지에 들어 있지 않다. 따로 받아 설치하며, 서명이 없는 산출물은 다른 플러그인처럼 미인증 설치 선택을 거친다. [플러그인 관리 — 예약 id](docs/features/plugin-system/index.md#예약-id-comtasty).
+- **설정 페이지의 `number` 항목이 `integer = true` 로 정수만 받는다고 선언할 수 있다.** 이때 `default`·`min`·`max` 는 TOML 정수 꼴(`3`)로 적어야 하며(`3.0` 같은 실수 꼴은 받지 않는다), 맞지 않는 매니페스트는 검증 오류로 거절된다. 사용자 플러그인은 Plugins 창의 추가 검토에서 그 원인과 함께 막히고, 이미 놓인 패키지는 그 플러그인과 설정 페이지가 실리지 않는다. 키를 생략하면 지금과 같고, 이 키를 모르는 이전 Tasty 는 키를 무시한다. 설정 창의 입력 중 판정과 확정은 아직 이 선언을 쓰지 않아 정수 선언 항목도 소수를 그대로 저장한다. [plugin 개발 — 설정 페이지](docs/dev-guide/plugin-development.md#설정-페이지).
 
 ### Changed
 
