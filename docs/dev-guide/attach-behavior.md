@@ -513,6 +513,9 @@ egui-mesh surface(번들 image 와 커스텀 plugin 의 egui-mesh kind — 서�
   engine(`App::about_to_wait`, `src/app/event_handler.rs` 가 매 tick parked engine
   전부를 순회하며 호출 — `window_lifecycle.rs` 의 창 복원이 `unpark_first` 로 1개씩만
   꺼내므로, 여러 window 가 동시에 최소화돼 있어도 나머지는 계속 이 순회 대상으로 남는다).
+  plugin 이 입력 없이 다시 그려 달라고 하면(`SurfaceInvalidated`) 두 소비처 모두 호출 직전에
+  그 surface 의 미러를 dirty 로 표시해(`MeshMirrorRegistry::mark_invalidated`) 같은 호출에서
+  context 가 나간다(대기 입력이 없으면 빈 입력, 있으면 그 입력과 함께. [egui-mesh-channel.md](egui-mesh-channel.md#plugin-self-repaint-out-of-band-상태-변경)).
   client reader 스레드는 `tasty_ipc::mesh_stream::MeshFrameAssembler` 로 청크를 재조립해
   `MirrorEvent::Mesh(remote_surface_id, generation, frame_seq, full_textures, bytes)` 를
   메인 스레드 버퍼에 쌓고, `AttachMeshFrameStore::update`(`src/remote/mesh_frames.rs`)에

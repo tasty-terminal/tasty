@@ -165,6 +165,13 @@ IPC 메서드나 파일 변경 등으로 **자기 상태를 out-of-band 로 바�
   직후 기록을 비우고, surface 를 닫거나 frame 을 버리거나 plugin 이 끊기면 그 surface 의 기록도
   지운다. surface 전용이다 —
   popup/banner 의 `*PaintFrame` 은 이 표시를 쓰지 않는다.
+- egui 가 다음 프레임을 요청하면(툴팁 지연·애니메이션) SDK 는 `SurfaceInvalidated` 를 보내고, host 는
+  그 surface 의 다음 set_context 를 예약한다. 창이 있는 engine 은 다음 렌더에서 보낸다. 창이 없는
+  engine(headless, GUI parked)은 attach 미러가 그 surface 를 구독하고 있으면 미러를 dirty 로 표시해
+  같은 회차의 `forward_mesh_frames_for_engine` 이 set_context 를 보낸다(대기 입력이 없으면 빈 입력,
+  있으면 그 입력을 함께 싣는다). GUI 는 요청 목록을 회차마다 한 번만 꺼내 parked engine 의 미러와
+  창 있는 engine 이 나눠 쓴다(`App::route_plugin_surface_invalidations`). headless 는 `pump_plugins` 가
+  목록을 꺼내 미러에만 표시하고, 쓸 곳이 없는 popup·banner 요청도 pump 직후 비운다.
 - 첫 set_context 도착 전(캐시 없음)이면 no-op, 출력 무변화면 `last_hash` dedup 으로 생략.
 
 **identity 불변식**: 재-paint 의 `events` 는 빈 배열 — `set_context.raw_input` 에 가짜

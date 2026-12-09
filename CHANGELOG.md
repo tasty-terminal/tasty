@@ -46,6 +46,7 @@
 - **첫 연결 중에 연결을 끊은 저장 원격 행이 연결 팝업에서 Not connected 대신 Disconnected로 보인다.** 본문은 사용자가 끊은 행의 문구이고 버튼은 Connect다. 사이드바 행의 상태어도 not connected 대신 disconnected다. 원격 Tasty가 첫 연결을 강제로 끊은 행의 상태어도 disconnected다. IPC `workspace.list`의 `remote_state`는 그대로 `not_connected`다.
 - **`terminal.adopt`(`tasty terminal adopt`)가 부모-자식 순환을 만드는 등록을 거절한다.** 대상이 지정한 부모 자신이거나 그 부모의 조상이면 `-32602` 오류를 돌려주고 자식 관계와 soft 점유를 바꾸지 않는다. 전에는 A 아래 B를 등록한 뒤 B 아래 A를 등록하면 받아들여 A→B→A 순환이 생겼다. [child terminal — adopt와 release](docs/features/child-terminal/index.md#adopt와-release).
 - **서버를 다시 시작한 뒤 이전 실행의 원격 attach 자식이 새 연결의 자식으로 읽히지 않는다.** 서버가 시작해 `~/.tasty/child-terminals.json`을 처음 읽을 때 원격 출처 부모(`attach:o<n>`)의 관계를 지운다. 전에는 같은 출처 번호를 받은 새 연결의 call이 그 자식을 자기 자식처럼 입력·kill 대상으로 볼 수 있었다. 자식 터미널은 닫히지 않고 부모 없는 터미널로 남는다. [attach 동작 — 출처](docs/dev-guide/attach-behavior.md#출처).
+- 헤드리스 서버(또는 macOS에서 최소화해 창이 닫힌 GUI)에 attach한 플러그인 surface에서, 툴팁처럼 입력 없이 이어지는 변화가 다음 입력을 기다리지 않고 나타난다. 전에는 플러그인이 다시 그려 달라고 해도 서버가 그 surface를 다시 그리게 하지 않아, 포인터를 움직이는 등 다음 입력이 올 때까지 화면이 멈춰 있었다.
 
 ## [0.15.1] - 2026-12-08
 
