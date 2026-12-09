@@ -5,7 +5,10 @@
 //! `relation` 에 있다. 설정 값의 판정·변환 규칙은 쓰는 자리가 모두 이 모듈을 부른다.
 //! 정수 선언 항목은 [`IntegerRule`] 이 i64 값·경계로 판정·맞춰 f64 로 바꿨다가 되돌리지 않는다(2^53 밖 정수도
 //! 그대로 남는다). 2^53 안에서는 [`NumberRule`] 과 같은 결과다.
+//! 플러그인을 실행하는 시점에 저장값을 선언에 맞추는 함수(항목 하나, 플러그인의 페이지 전부)는 하위 모듈
+//! `conform` 에 있다.
 
+mod conform;
 mod relation;
 mod value;
 
@@ -16,6 +19,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::types::SettingsItemDecl;
 
+pub use conform::{ConformedSetting, conform_pages};
 pub(crate) use relation::check_relation_rules;
 pub use relation::{RelationMismatch, judge_relations};
 pub use value::SettingValue;

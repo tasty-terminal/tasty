@@ -13,6 +13,15 @@ pub enum SettingValue {
 }
 
 impl SettingValue {
+    /// 같은 값인가. 형까지 같아야 하고(정수 `1` 과 실수 `1.0` 은 다르다), 실수는 같은 수이거나 둘 다 NaN 이다.
+    /// 파생 `PartialEq` 는 NaN 을 자신과 다르게 보므로, 저장값이 바뀌었는지 가르는 자리는 이것을 쓴다.
+    pub fn same_value(&self, other: &SettingValue) -> bool {
+        match (self, other) {
+            (Self::Float(x), Self::Float(y)) => x == y || (x.is_nan() && y.is_nan()),
+            _ => self == other,
+        }
+    }
+
     /// 매니페스트에 적은 TOML 값과 같은가. 형이 다르면 같지 않다(정수 `1` 과 실수 `1.0` 도 다르다).
     pub(crate) fn equals_toml(&self, expected: &toml::Value) -> bool {
         match (self, expected) {
