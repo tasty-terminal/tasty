@@ -15,6 +15,15 @@ done <<< "$local_vars"
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 cargo_bin="${CARGO:-$(command -v cargo)}"
+# cargo test 는 rustup 이 이 저장소에서 고른 툴체인을 RUSTUP_TOOLCHAIN 으로 시험에 넘긴다. 아래에서 시험 실행 파일을
+# 직접 띄우므로 같은 값을 넘긴다. 빠지면 저장소 밖 임시 폴더에서 부르는 rustfmt 가 rustup 기본 툴체인을 써,
+# 기본 툴체인에 rustfmt 가 없는 머신에서 게이트의 포맷 정규화가 빠지고 시험이 cargo test 와 다르게 실패한다.
+if [ -z "${RUSTUP_TOOLCHAIN:-}" ] && command -v rustup >/dev/null 2>&1; then
+    toolchain="$(rustup show active-toolchain 2>/dev/null | sed -n '1s/ .*//p')"
+    if [ -n "$toolchain" ]; then
+        export RUSTUP_TOOLCHAIN="$toolchain"
+    fi
+fi
 
 # 패키지:타깃. 저장소 안의 시험 중 임시 폴더에서 git 이나 git 을 부르는 스크립트·바이너리를 띄우는 것.
 targets=(
