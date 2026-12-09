@@ -192,6 +192,11 @@ const COPIED: &[(&str, Side, Side)] = &[
         Side::Lit(HOST_KB_IMPORT_EXPORT, "PLUGIN_DOT_GAP"),
         Side::Lit(GALLERY_KB_IMPORT_EXPORT, "PLUGIN_DOT_GAP"),
     ),
+    (
+        "설정 창 푸터 좌우 여백(size-14)",
+        Side::Lit("src/view/settings/ui.rs", "SETTINGS_FOOTER_PAD_X"),
+        Side::Lit(GALLERY_PLUGIN_SETTINGS_RULES, "FOOTER_PAD_X"),
+    ),
 ];
 
 const GALLERY_QUIT_MODAL: &str = "crates/tasty-gallery/src/catalog/components/quit_modal.rs";
@@ -216,6 +221,8 @@ const GALLERY_PLUGINS_WINDOW: &str =
     "crates/tasty-gallery/src/catalog/components/plugins_window.rs";
 const GALLERY_PLUGINS_ATTENTION: &str =
     "crates/tasty-gallery/src/catalog/components/plugins_window/attention.rs";
+const GALLERY_PLUGIN_SETTINGS_RULES: &str =
+    "crates/tasty-gallery/src/catalog/components/plugin_settings_rules.rs";
 
 /// 상수의 줄 번호(1부터 시작)와 숫자 값.
 fn const_site(masked: &str, name: &str) -> Option<(usize, f32)> {
@@ -619,6 +626,7 @@ const CONFESSED: &[(&str, &str)] = &[
     (GALLERY_KB_IMPORT_EXPORT, "SPECIMEN_W"),
     (GALLERY_PLUGINS_WINDOW, "SEGMENT_TAB_LABEL_PRIMITIVE_12"),
     (GALLERY_PLUGINS_ATTENTION, "ATTN_PRIMITIVE_12"),
+    (GALLERY_PLUGIN_SETTINGS_RULES, "FOOTER_PAD_X"),
     (
         "crates/tasty-gallery/src/catalog/components/status_bar.rs",
         "WIDE",

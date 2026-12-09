@@ -512,6 +512,18 @@ pub fn pages() -> Vec<Page> {
                             ),
                             components::settings_number::draw,
                         ),
+                        spec(
+                            "plugin-settings-rules-rows",
+                            "Plugin settings rules — a row that breaks a rule",
+                            Some("the plugin's sentence under each require item that breaks a rule"),
+                            components::plugin_settings_rules::draw_rows,
+                        ),
+                        spec(
+                            "plugin-settings-rules-save",
+                            "Plugin settings rules — Save with a mismatch, and the way to it",
+                            Some("marks on L1 · L2, footer count and Show left of Cancel"),
+                            components::plugin_settings_rules::draw_save,
+                        ),
                     ],
                 ),
                 section(

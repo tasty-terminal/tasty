@@ -257,6 +257,10 @@ src/catalog/components/occupancy_borders.rs	Cancel	button.cancel,download_run.di
 src/catalog/components/occupancy_borders.rs	Force detach	attach.force_detach
 src/catalog/components/plugin_settings.rs	Dark	settings.appearance.theme.dark
 src/catalog/components/plugin_settings.rs	Light	settings.appearance.theme.light
+src/catalog/components/plugin_settings_rules.rs	Read-only	explorer.props.perm.read_only
+src/catalog/components/plugin_settings_rules.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
+src/catalog/components/plugin_settings_rules.rs	Show	explorer.op.show,settings.relation.show
+src/catalog/components/plugin_settings_rules.rs	{}	remote.size_sync.names
 src/catalog/components/plugins_window.rs	Add plugin	plugins.add_button,plugins.tab_add
 src/catalog/components/plugins_window.rs	Attention	plugins.tab_attention
 src/catalog/components/plugins_window.rs	Filter installed…	plugins.filter_placeholder

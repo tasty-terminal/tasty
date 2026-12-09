@@ -54,6 +54,7 @@ pub mod occupancy_borders;
 #[cfg(test)]
 pub(crate) mod painted;
 pub mod plugin_settings;
+pub mod plugin_settings_rules;
 pub mod plugins_window;
 pub mod port_scanner;
 pub mod preset_editor;

@@ -21,15 +21,15 @@ use crate::catalog::widgets::dialog as kit;
 const FRAME_W: LogicalPx = LogicalPx(620.0);
 const FRAME_H: LogicalPx = LogicalPx(380.0);
 /// 시안 L2 사이드바 폭 168(전시 크기 기준).
-const L2_WIDTH: LogicalPx = LogicalPx(168.0);
+pub(super) const L2_WIDTH: LogicalPx = LogicalPx(168.0);
 /// 시안 L1 탭 좌우 여백 13, 제목 뒤 구분선의 왼쪽 6·오른쪽 14 여백과 높이 20.
-const L1_TAB_PAD_X: LogicalPx = LogicalPx(13.0);
+pub(super) const L1_TAB_PAD_X: LogicalPx = LogicalPx(13.0);
 const L1_SEP_MARGIN_L: LogicalPx = LogicalPx(6.0);
 const L1_SEP_MARGIN_R: LogicalPx = LogicalPx(14.0);
 const L1_SEP_H: LogicalPx = LogicalPx(20.0);
 /// 시안 L2 목록 바깥 여백 6, 항목 세로 여백 5.
-const L2_LIST_PAD: LogicalPx = LogicalPx(6.0);
-const L2_ITEM_PAD_Y: LogicalPx = LogicalPx(5.0);
+pub(super) const L2_LIST_PAD: LogicalPx = LogicalPx(6.0);
+pub(super) const L2_ITEM_PAD_Y: LogicalPx = LogicalPx(5.0);
 /// 시안 콘텐츠 여백 18, 블록 간격 12, 테마 카드 사이 10, 카드 색 띠 34, 카드 라벨 여백 6·9.
 const CONTENT_PAD: LogicalPx = LogicalPx(18.0);
 const CONTENT_GAP: LogicalPx = LogicalPx(12.0);
