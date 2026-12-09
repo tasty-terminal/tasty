@@ -1245,6 +1245,7 @@ pub(super) fn draw_plugin_settings_page(
         })
         .collect();
     let col = settings_label_column(ui, &crate::theme::theme(), &row_labels);
+    let relations = super::plugin::PageRelations::judge(settings, plugin_id, page);
     for item in &page.items {
         if let Some(rule) = item.integer_rule() {
             super::plugin::draw_plugin_integer(ui, settings, col, plugin_id, item, rule);
@@ -1266,62 +1267,14 @@ pub(super) fn draw_plugin_settings_page(
                     },
                 );
             }
-            SettingsItemDecl::Toggle {
-                id: _,
-                label_key,
-                storage_key,
-                default,
-            } => {
-                super::plugin::draw_plugin_toggle(
-                    ui,
-                    settings,
-                    col,
-                    plugin_id,
-                    label_key,
-                    storage_key,
-                    *default,
-                );
+            SettingsItemDecl::Toggle { .. } => {
+                super::plugin::draw_plugin_toggle(ui, settings, col, plugin_id, item, &relations);
             }
-            SettingsItemDecl::Select {
-                id: _,
-                label_key,
-                storage_key,
-                options,
-                default,
-            } => {
-                super::plugin::draw_plugin_select(
-                    ui,
-                    settings,
-                    col,
-                    plugin_id,
-                    label_key,
-                    storage_key,
-                    options,
-                    default,
-                );
+            SettingsItemDecl::Select { .. } => {
+                super::plugin::draw_plugin_select(ui, settings, col, plugin_id, item, &relations);
             }
-            SettingsItemDecl::Number {
-                id: _,
-                label_key,
-                storage_key,
-                default,
-                min,
-                max,
-                suffix_key,
-                integer: _,
-            } => {
-                super::plugin::draw_plugin_number(
-                    ui,
-                    settings,
-                    col,
-                    plugin_id,
-                    label_key,
-                    storage_key,
-                    default.value(),
-                    min.map(|v| v.value()),
-                    max.map(|v| v.value()),
-                    suffix_key.as_deref(),
-                );
+            SettingsItemDecl::Number { .. } => {
+                super::plugin::draw_plugin_number(ui, settings, col, plugin_id, item);
             }
         }
     }
