@@ -21,7 +21,8 @@ pub(crate) struct RoundIntake {
     pub(crate) ended_before_install: HashSet<ConnectionTicket>,
 }
 
-/// 준비된 연결이 설치 전에 강제로 끊긴 시도의 run 결과.
+/// 준비된 연결이 설치 전에 강제로 끊긴 시도의 run 결과. 저장 행이 아닌 대상(팝업의 새 mirror 등)만 쓴다.
+/// 저장 행의 run 은 그 행을 쓰는 요청의 거절과 같은 `server_detached` 문장으로 끝난다.
 pub(crate) const FORCE_DETACHED_BEFORE_INSTALL: &str =
     "the remote workspace was force-detached before the connection was installed";
 
@@ -94,8 +95,8 @@ impl App {
     }
 
     /// 준비된 연결이 설치 전에 강제로 끊겼다. 설치하지 않고 연결을 반납하며, 원 run과 그 행에 합류한
-    /// run을 같은 실패로 바로 끝낸다. 일반 실패 경로(백오프, 재연결 실패 처리)는 타지 않는다. 옛 세션의
-    /// 멈춤과 해제는 같은 회차의 이벤트 적용 뒤 처리 단계가 한다.
+    /// run을 같은 실패(저장 행이면 `server_detached` 거절 문장)로 바로 끝낸다. 일반 실패 경로(백오프,
+    /// 재연결 실패 처리)는 타지 않는다. 옛 세션의 멈춤과 해제는 같은 회차의 이벤트 적용 뒤 처리 단계가 한다.
     fn end_force_detached_before_install(
         &mut self,
         ticket: ConnectionTicket,
@@ -108,13 +109,17 @@ impl App {
             row = ?target.row,
             "gui attach: 준비된 연결이 설치 전에 강제로 끊겨 설치하지 않는다"
         );
-        target.fail_run(FORCE_DETACHED_BEFORE_INSTALL);
+        let result = target.row.map_or_else(
+            || FORCE_DETACHED_BEFORE_INSTALL.to_owned(),
+            crate::app::auto_attach::row_use::server_detached_message,
+        );
+        target.fail_run(result.clone());
         if let Some(row) = target.row {
             for run in self.row_waits.take_runs(row) {
                 crate::request_runs::finish(
                     run,
                     crate::request_runs::RunState::Failed,
-                    FORCE_DETACHED_BEFORE_INSTALL,
+                    result.clone(),
                     serde_json::json!({ "workspace_id": row }),
                 );
             }

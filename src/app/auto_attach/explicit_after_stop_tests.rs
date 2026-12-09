@@ -15,7 +15,7 @@ use super::force_detach_round_tests::{
 };
 use super::test_rig::{ROW, app_with_saved_row, binding, event_loop};
 use crate::app::App;
-use crate::app::attach_client::round_intake::FORCE_DETACHED_BEFORE_INSTALL;
+use crate::app::auto_attach::row_use::server_detached_message;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tasty_remote::client_session::{DeferredStop, MirrorEvent, SessionState, WorkspaceClose};
@@ -299,7 +299,7 @@ fn a_g1_stop_applied_first_keeps_the_explicit_attempt_and_its_runs() {
     app.advance_row_waits();
     let ended = run_json(run1);
     assert_eq!(ended["state"], "failed", "{ended}");
-    assert_ne!(ended["result"], FORCE_DETACHED_BEFORE_INSTALL, "{ended}");
+    assert_ne!(ended["result"], server_detached_message(ROW), "{ended}");
     assert_eq!(slot_given_up(&app), Some(false), "an ordinary failure");
     assert_eq!(run_state(run2), "running", "{}", run_json(run2));
 

@@ -28,6 +28,7 @@
 
 - **벨 알림이 알림 소리를 내지 않는다.** 터미널 BEL의 소리는 위 Added의 "터미널 벨 소리"로만 난다.
 - **벨 알림의 기본값이 꺼짐이 되고, 설정이 알림 탭으로 옮겨진다.** 기본 설정에서 터미널 BEL은 알림을 만들지 않는다. 전처럼 받으려면 설정 화면 알림 탭의 "벨 알림 표시"를 켠다(저장 키 `general.bell_notification`은 그대로다). 설정 파일에 값이 이미 저장돼 있으면 그 값을 따른다.
+- **원격 Tasty가 강제로 끊은 저장 원격 행을 쓰는 요청은 `data.reason` `server_detached`로 거절된다.** 전에는 사용자가 끊은 행과 같은 `user_disconnected`였다. 그 행과 그 강제 끊김 표지로 막힌 같은 대상의 다른 행(재시작 뒤 저장된 표지 포함)이 해당하며, 같은 대상의 `remote.attach`도 같다. 연결이 설치되기 전에 강제로 끊긴 저장 행의 `remote.connect`·`remote.attach` run도 같은 거절 문장으로 실패한다(전에는 `the remote workspace was force-detached before the connection was installed`). 다시 붙이는 방법(`tasty remote connect`)은 같다.
 
 ### Removed
 

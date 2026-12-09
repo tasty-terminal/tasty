@@ -7,7 +7,7 @@ use super::force_detach_result_tests::{
 };
 use super::test_rig::{ROW, app_with_saved_row, binding, event_loop};
 use crate::app::App;
-use crate::app::attach_client::round_intake::FORCE_DETACHED_BEFORE_INSTALL;
+use crate::app::auto_attach::row_use::server_detached_message;
 use std::time::{Duration, Instant};
 use tasty_remote::client_session::SessionState;
 use tasty_remote::pending_connection::ConnectionTicket;
@@ -150,12 +150,12 @@ pub(super) fn assert_b_ended_by_g1_and_a_dropped(app: &mut App, run: u64, joined
     for id in [run, joined] {
         let json = run_json(id);
         assert_eq!(json["state"], "failed", "{json}");
-        assert_eq!(json["result"], FORCE_DETACHED_BEFORE_INSTALL, "{json}");
+        assert_eq!(json["result"], server_detached_message(ROW_B), "{json}");
     }
     // 옛 run 결과는 이후 명시적 연결로 바뀌지 않는다.
     app.connect_saved_row(ROW_B, true);
     for id in [run, joined] {
-        assert_eq!(run_json(id)["result"], FORCE_DETACHED_BEFORE_INSTALL);
+        assert_eq!(run_json(id)["result"], server_detached_message(ROW_B));
     }
 }
 
@@ -281,7 +281,7 @@ fn the_install_stage_takes_only_the_connections_of_the_observation() {
     for id in [run, joined] {
         let json = run_json(id);
         assert_eq!(json["state"], "failed", "{json}");
-        assert_eq!(json["result"], FORCE_DETACHED_BEFORE_INSTALL, "{json}");
+        assert_eq!(json["result"], server_detached_message(ROW_B), "{json}");
     }
 }
 
@@ -301,7 +301,7 @@ fn a_stale_forced_connection_writes_no_mark() {
 
     assert!(!marked(&app), "a stale attempt is no evidence");
     assert!(ticket_of(&app, ROW_B).is_none(), "discarded");
-    assert_ne!(run_json(run)["result"], FORCE_DETACHED_BEFORE_INSTALL);
+    assert_ne!(run_json(run)["result"], server_detached_message(ROW_B));
     assert!(app.remote.active.contains(&ROW), "A goes on");
     assert_ne!(
         app.remote.sessions[0].state.phase,

@@ -153,7 +153,6 @@ fn a_row_disconnected_while_first_connecting_shows_the_user_kind() {
     );
     let engine = app.saved_remote_row_engine(ROW).expect("the row engine");
     let read = app.engines.get(engine).expect("the row engine").read();
-    assert!(!read.remote_row_state(ROW).had_shape());
     // 팝업은 마지막 화면 위 모양(scrim·Reconnect)이 아니라 빈 workspace 모양(Connect)이다.
     let ws = read
         .workspaces()
@@ -446,7 +445,7 @@ fn write_saved_mark() {
 
 /// Given 강제 끊김 표지가 파일에 저장된 채 다시 시작한 App, When 첫 회차에 표지를 옮기기 전
 /// (`poll_auto_attach` 보다 먼저 도는 `process_ipc`)에 그 행을 쓰는 요청이 오면, Then 연결을 시작하지 않고
-/// user_disconnected 로 거절하며 저장된 표지도 남는다.
+/// 원격 Tasty 가 끊었다는 server_detached 로 거절하며 저장된 표지도 남는다.
 #[test]
 fn a_saved_mark_refuses_a_row_request_before_the_first_poll_after_a_restart() {
     alone!("a_saved_mark_refuses_a_row_request_before_the_first_poll_after_a_restart");
@@ -462,7 +461,7 @@ fn a_saved_mark_refuses_a_row_request_before_the_first_poll_after_a_restart() {
     .unwrap();
     let decision = app.remote_row_use(&request);
     assert!(
-        matches!(decision, RowUse::Refuse(ref refusal) if refusal.reason == "user_disconnected"),
+        matches!(decision, RowUse::Refuse(ref refusal) if refusal.reason == "server_detached"),
         "{decision:?}"
     );
     assert!(!app.remote.active.contains(&ROW), "no connection starts");
@@ -470,7 +469,7 @@ fn a_saved_mark_refuses_a_row_request_before_the_first_poll_after_a_restart() {
 }
 
 /// Given 강제 끊김 표지가 파일에 저장된 채 다시 시작한 App, When 첫 회차에 같은 프로필·원격 workspace 로
-/// `remote.attach` 가 오면, Then 그 행에 합류하지 않고 user_disconnected 로 거절하며 표지도 남는다.
+/// `remote.attach` 가 오면, Then 그 행에 합류하지 않고 server_detached 로 거절하며 표지도 남는다.
 #[test]
 fn a_saved_mark_refuses_a_remote_attach_to_the_same_target_after_a_restart() {
     alone!("a_saved_mark_refuses_a_remote_attach_to_the_same_target_after_a_restart");
@@ -490,7 +489,7 @@ fn a_saved_mark_refuses_a_remote_attach_to_the_same_target_after_a_restart() {
     app.attach_to_saved_row(&cmd, &crate::ipc::caller::CallerContext::local(), row, 3);
     let response = serde_json::to_value(rx.try_recv().expect("an immediate response")).unwrap();
     assert_eq!(
-        response["error"]["data"]["reason"], "user_disconnected",
+        response["error"]["data"]["reason"], "server_detached",
         "{response}"
     );
     assert!(!app.remote.active.contains(&ROW), "no connection starts");
@@ -645,6 +644,50 @@ fn popup_kind_of(app: &mut App, row: u32) -> tasty_ui_widgets::RemoteRowPopupKin
     )
 }
 
+/// Given 연결된 저장 행을 쓰는 요청이 보류돼 있다, When 원격 Tasty 가 그 행을 강제로 끊으면, Then 보류한
+/// 요청은 `-32000` 과 `data.reason = "server_detached"` 로 끝나고 메시지는 원격이 끊었음과 다시 붙는
+/// 방법(`remote.connect`)을 말한다.
+#[test]
+fn a_held_request_ends_with_server_detached_when_the_row_is_force_detached() {
+    alone!("a_held_request_ends_with_server_detached_when_the_row_is_force_detached");
+    let event_loop = event_loop();
+    let mut app = saved_row_app(&event_loop, Some(SessionState::Connected));
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let request: JsonRpcRequest = serde_json::from_value(serde_json::json!({
+        "jsonrpc": "2.0", "id": 9, "method": "terminal.spawn", "params": {"workspace": ROW},
+    }))
+    .unwrap();
+    let held = Gated::Ipc {
+        cmd: crate::ipc::server::IpcCommand::new(request, tx),
+        progress: Default::default(),
+    };
+    app.hold_for_remote_row(held, RowUse::Wait(ROW));
+
+    end_row_connection(&mut app, true);
+    app.advance_row_waits();
+    let answered =
+        serde_json::to_value(rx.try_recv().expect("the held request is answered")).unwrap();
+    assert_eq!(answered["error"]["code"], -32000, "{answered}");
+    assert_eq!(
+        answered["error"]["data"]["reason"], "server_detached",
+        "{answered}"
+    );
+    let message = answered["error"]["message"].as_str().unwrap();
+    assert!(message.contains("remote Tasty"), "{message}");
+    assert!(
+        message.contains(&format!("tasty remote connect --workspace {ROW}")),
+        "{message}"
+    );
+}
+
+/// 행 `row` 를 쓰는 요청의 판정이 거절이면 그 사유.
+fn refusal_reason(app: &App, row: u32) -> Option<String> {
+    match decide(app.row_facts(row)) {
+        RowUse::Refuse(refusal) => Some(refusal.reason),
+        _ => None,
+    }
+}
+
 /// 같은 연결 대상의 두 번째 저장 행을 행 engine 에 더한다. 세션은 없다.
 fn push_sibling_row(app: &mut App, id: u32) {
     let mut row = crate::model::Workspace::new_with_terminal_marker(
@@ -680,6 +723,15 @@ fn a_force_detached_row_says_the_remote_disconnected_it_and_its_sibling_is_held(
     assert_eq!(popup_kind_of(&mut app, ROW), K::Server);
     assert_eq!(popup_kind_of(&mut app, ROW_B), K::Held);
     assert!(app.row_blocked(ROW) && app.row_blocked(ROW_B));
+    // 끊긴 행과 보류된 행 모두 원격 Tasty 가 끊었다는 사유로 거절한다.
+    assert_eq!(
+        refusal_reason(&app, ROW).as_deref(),
+        Some("server_detached")
+    );
+    assert_eq!(
+        refusal_reason(&app, ROW_B).as_deref(),
+        Some("server_detached")
+    );
 
     assert!(
         app.remote.force_detached.contains(&ROW),
@@ -706,8 +758,17 @@ fn the_user_s_own_disconnect_turns_a_remote_disconnect_into_the_user_copy() {
     end_row_connection(&mut app, true);
     assert_eq!(popup_kind_of(&mut app, ROW), K::Server);
 
+    assert_eq!(
+        refusal_reason(&app, ROW).as_deref(),
+        Some("server_detached")
+    );
     assert_already_disconnected(&disconnect(&mut app, ROW), "disconnected");
     assert_eq!(popup_kind_of(&mut app, ROW), K::User);
+    assert_eq!(
+        refusal_reason(&app, ROW).as_deref(),
+        Some("user_disconnected"),
+        "the last cause wins"
+    );
     assert!(
         app.row_blocked(ROW),
         "the user's own disconnect still holds it"
@@ -735,6 +796,10 @@ fn a_row_the_user_disconnected_keeps_the_user_copy_when_a_sibling_is_force_detac
     end_row_connection(&mut app, true);
     assert_eq!(popup_kind_of(&mut app, ROW), K::Server);
     assert_eq!(popup_kind_of(&mut app, ROW_B), K::User);
+    assert_eq!(
+        refusal_reason(&app, ROW_B).as_deref(),
+        Some("user_disconnected")
+    );
 }
 
 /// Given 강제 끊김 표지가 저장된 채 다시 시작한 App(실행 중 표지 없음), When 행이 보이면, Then 갈래

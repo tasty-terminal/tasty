@@ -150,11 +150,20 @@ fn notice_reason(kind: tasty_remote::refusal::RowNoticeKind) -> String {
         .unwrap_or_else(|| "unresolved".to_owned())
 }
 
+/// 원격 Tasty 가 강제로 끊은 저장 행의 거절 문장. 설치 전 강제 끊김(G1)으로 끝나는 그 행의 run 도 이 문장을
+/// 쓴다. 그 뒤 그 행을 쓰는 요청이 `server_detached` 로 거절되는 것과 같은 말이다.
+pub(crate) fn server_detached_message(row: u32) -> String {
+    refusal(row, "server_detached").message
+}
+
 fn refusal(row: u32, reason: &str) -> RowRefusal {
     let message = match reason {
         "window_parked" => "the window that holds this remote workspace is closed; it does not connect until the window is open again".to_owned(),
         "user_disconnected" => format!(
             "this remote workspace was disconnected by the user; connect it with remote.connect (tasty remote connect --workspace {row}) or from the remote workspace row"
+        ),
+        "server_detached" => format!(
+            "the remote Tasty force-detached this remote workspace; connect it with remote.connect (tasty remote connect --workspace {row}) or from the remote workspace row"
         ),
         "not_a_saved_row" => format!("workspace {row} is not a saved remote workspace row"),
         "connect_timeout" => format!(
@@ -215,7 +224,8 @@ struct RowFacts {
     /// 이 행의 연결 시도가 진행 중인지.
     active: bool,
     has_window: bool,
-    user_disconnected: bool,
+    /// 명시적 연결 전까지 막힌 행이면 그 사유(`user_disconnected`·`server_detached`).
+    blocked: Option<&'static str>,
     /// 이번 실행에서 원격 workspace 가 없다고 확인된 행(`row_closed_elsewhere`).
     closed_elsewhere: bool,
     notice: Option<tasty_remote::refusal::RowNoticeKind>,
@@ -242,9 +252,9 @@ fn decide(facts: RowFacts) -> RowUse {
     if !facts.has_window {
         return RowUse::Refuse(refusal(row, "window_parked"));
     }
-    // 사용자가 끊은 행은 쓰는 요청으로 다시 붙지 않는다. 명시적 연결만 붙인다.
-    if facts.user_disconnected {
-        return RowUse::Refuse(refusal(row, "user_disconnected"));
+    // 사용자나 원격 Tasty 가 끊은 행은 쓰는 요청으로 다시 붙지 않는다. 명시적 연결만 붙인다.
+    if let Some(reason) = facts.blocked {
+        return RowUse::Refuse(refusal(row, reason));
     }
     if facts.waiting >= ROW_WAIT_CAP {
         return RowUse::Refuse(refusal(row, "busy"));
@@ -272,8 +282,8 @@ fn progress(facts: &RowFacts) -> Progress {
     {
         return Progress::Waiting;
     }
-    if facts.user_disconnected {
-        return Progress::Failed("user_disconnected".into());
+    if let Some(reason) = facts.blocked {
+        return Progress::Failed(reason.into());
     }
     Progress::Failed(
         facts
@@ -365,7 +375,7 @@ impl App {
             live: self.row_link_live(row),
             active: self.remote.active.contains(&row),
             has_window: self.row_has_window(row),
-            user_disconnected: self.row_blocked(row),
+            blocked: self.row_block_reason(row),
             closed_elsewhere: self.row_closed_elsewhere(row),
             notice: self.remote.refusals.notice(row).map(|notice| notice.kind),
             waiting: self.row_waits.waiting.len(),
@@ -404,7 +414,7 @@ impl App {
 
     /// `remote.attach`가 같은 연결 대상의 저장된 원격 행을 가리키면 새 mirror를 만들지 않고 그 행을
     /// 연결한다. 연결된 행이면 바로 성공으로 끝난 run을 준다. 이미 연결 중인 행에 합류하면 그 시도가
-    /// 끝날 때 run에 같은 결과를 남긴다. 사용자가 끊은 행은 다시 붙이지 않는다.
+    /// 끝날 때 run에 같은 결과를 남긴다. 사용자나 원격 Tasty 가 끊은 행은 다시 붙이지 않는다.
     pub(crate) fn attach_to_saved_row(
         &mut self,
         cmd: &crate::ipc::server::IpcCommand,
@@ -444,8 +454,8 @@ impl App {
             Some("remote_workspace_missing")
         } else if !self.row_has_window(row) {
             Some("window_parked")
-        } else if !explicit && self.row_blocked(row) {
-            Some("user_disconnected")
+        } else if !explicit && let Some(reason) = self.row_block_reason(row) {
+            Some(reason)
         } else {
             None
         };
@@ -588,6 +598,21 @@ impl App {
             trying_since: matches!(name, "connecting" | "reconnecting")
                 .then(std::time::Instant::now),
         }
+    }
+
+    /// 막힌 행(`row_blocked`)의 거절 사유. 사용자가 직접 끊은 행은 `user_disconnected`, 원격 Tasty 가 끊은
+    /// 행과 그 강제 끊김 표지·보류로 막힌 행은 `server_detached` 다. 막히지 않았으면 None.
+    fn row_block_reason(&self, row: u32) -> Option<&'static str> {
+        if !self.row_blocked(row) {
+            return None;
+        }
+        let by_user = self.remote.user_disconnected.contains(&row)
+            && !self.remote.force_detached.contains(&row);
+        Some(if by_user {
+            "user_disconnected"
+        } else {
+            "server_detached"
+        })
     }
 
     fn row_wait_progress(&self, row: u32) -> Progress {
@@ -767,7 +792,7 @@ mod tests {
             live: true,
             active: false,
             has_window,
-            user_disconnected: false,
+            blocked: None,
             closed_elsewhere: false,
             notice: None,
             waiting: 0,
@@ -840,14 +865,23 @@ mod tests {
             ..facts(None, false)
         };
         assert_eq!(decide(local), RowUse::Pass);
-        let disconnected_by_user = RowFacts {
-            user_disconnected: true,
-            ..facts(Some(SessionState::Disconnected), true)
-        };
-        assert!(matches!(
-            decide(disconnected_by_user),
-            RowUse::Refuse(RowRefusal { ref reason, .. }) if reason == "user_disconnected"
-        ));
+        for reason in ["user_disconnected", "server_detached"] {
+            let blocked = RowFacts {
+                blocked: Some(reason),
+                ..facts(Some(SessionState::Disconnected), true)
+            };
+            assert_eq!(progress(&blocked), Progress::Failed(reason.into()));
+            assert!(matches!(
+                decide(blocked),
+                RowUse::Refuse(RowRefusal { reason: ref got, .. }) if got == reason
+            ));
+        }
+        let message = refusal(9, "server_detached").message;
+        assert!(message.contains("remote Tasty"), "{message}");
+        assert!(
+            message.contains("tasty remote connect --workspace 9"),
+            "{message}"
+        );
         let crowded = RowFacts {
             waiting: ROW_WAIT_CAP,
             ..facts(None, true)
