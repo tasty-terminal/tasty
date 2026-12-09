@@ -16,6 +16,8 @@ pub mod validate;
 pub mod validators;
 
 #[cfg(test)]
+mod hyphen_values_tests;
+#[cfg(test)]
 mod min_tasty_version_tests;
 #[cfg(test)]
 mod settings_relation_tests;

@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::types::{
-    AutoWaitDecl, BindingMode, CliCommandDecl, CliSubcommandDecl, CommandDecl, CommandScope,
-    HOOK_TIMEOUT_MS_MAX, HOST_API_VERSION, HookMode, MANIFEST_VERSION, Manifest,
+    AutoWaitDecl, BindingMode, CliArgType, CliCommandDecl, CliSubcommandDecl, CommandDecl,
+    CommandScope, HOOK_TIMEOUT_MS_MAX, HOST_API_VERSION, HookMode, MANIFEST_VERSION, Manifest,
     PresetFieldInputType, SettingsItemDecl, SettingsPageContribute, SurfaceKindDecl, ToolAction,
     ToolContribute,
 };
@@ -490,6 +490,50 @@ impl Manifest {
                         arg.name
                     );
                 }
+            }
+            for arg in group.positional.iter().chain(&group.flags) {
+                // 값을 받지 않는 bool에 걸면 clap이 debug 빌드에서 멈춘다.
+                if arg.allow_hyphen_values && arg.ty == CliArgType::Bool {
+                    anyhow::bail!(
+                        "arg group '{}.{}' bool arg '{}' must not set 'allow_hyphen_values'",
+                        cli.name,
+                        group_name,
+                        arg.name
+                    );
+                }
+            }
+            let opted_positional = group.positional.iter().find(|a| a.allow_hyphen_values);
+            // Append(반복 거절)인 positional은 값을 받은 뒤에도 다음 토큰을 자기 설정으로 판단한다.
+            // 자신이 켜졌으면 뒤따르는 알려진 flag까지 값으로 받고, 다른 positional이 켜졌으면
+            // 그 positional이 받을 `-` 값을 모르는 인자로 남긴다.
+            if let Some(pos) = opted_positional
+                && let Some(rep) = group.positional.iter().find(|a| a.reject_repeat)
+            {
+                anyhow::bail!(
+                    "arg group '{}.{}' positional arg '{}' sets 'allow_hyphen_values', \
+                     so positional arg '{}' must not set 'reject_repeat'",
+                    cli.name,
+                    group_name,
+                    pos.name,
+                    rep.name
+                );
+            }
+            // clap은 켠 positional을 기다리는 동안 끈 flag의 값 자리에도 `-` 토큰을 넣는다.
+            // 끈 인자의 동작을 지키려면 같은 group의 값 flag도 모두 켜야 한다.
+            if let Some(pos) = opted_positional
+                && let Some(flag) = group
+                    .flags
+                    .iter()
+                    .find(|f| f.ty != CliArgType::Bool && !f.allow_hyphen_values)
+            {
+                anyhow::bail!(
+                    "arg group '{}.{}' positional arg '{}' sets 'allow_hyphen_values', \
+                     so value flag '{}' must set it too",
+                    cli.name,
+                    group_name,
+                    pos.name,
+                    flag.name
+                );
             }
             for arg in &group.flags {
                 let Some(flag) = &arg.flag else {

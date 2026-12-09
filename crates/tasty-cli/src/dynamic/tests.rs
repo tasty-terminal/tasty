@@ -42,6 +42,7 @@ fn sample_entry() -> PluginCliEntry {
                     stdin_field: None,
                     path_kind: None,
                     reject_repeat: false,
+                    allow_hyphen_values: false,
                 },
                 CliArg {
                     name: "prompt".into(),
@@ -54,6 +55,7 @@ fn sample_entry() -> PluginCliEntry {
                     stdin_field: None,
                     path_kind: None,
                     reject_repeat: false,
+                    allow_hyphen_values: false,
                 },
                 CliArg {
                     name: "secs".into(),
@@ -66,6 +68,7 @@ fn sample_entry() -> PluginCliEntry {
                     stdin_field: None,
                     path_kind: None,
                     reject_repeat: false,
+                    allow_hyphen_values: false,
                 },
                 CliArg {
                     name: "force".into(),
@@ -78,6 +81,7 @@ fn sample_entry() -> PluginCliEntry {
                     stdin_field: None,
                     path_kind: None,
                     reject_repeat: false,
+                    allow_hyphen_values: false,
                 },
             ],
         },
@@ -96,6 +100,7 @@ fn sample_entry() -> PluginCliEntry {
                 stdin_field: None,
                 path_kind: None,
                 reject_repeat: false,
+                allow_hyphen_values: false,
             }],
             flags: vec![CliArg {
                 name: "timeout".into(),
@@ -108,6 +113,7 @@ fn sample_entry() -> PluginCliEntry {
                 stdin_field: None,
                 path_kind: None,
                 reject_repeat: false,
+                allow_hyphen_values: false,
             }],
         },
     );
@@ -161,6 +167,7 @@ fn merge_stdin_uses_stdin_field_alias() {
                 stdin_field: Some("session_id".into()),
                 path_kind: None,
                 reject_repeat: false,
+                allow_hyphen_values: false,
             },
             CliArg {
                 name: "message".into(),
@@ -173,6 +180,7 @@ fn merge_stdin_uses_stdin_field_alias() {
                 stdin_field: None,
                 path_kind: None,
                 reject_repeat: false,
+                allow_hyphen_values: false,
             },
         ],
     };
@@ -205,6 +213,7 @@ fn merge_stdin_does_not_override_cli_explicit() {
             stdin_field: Some("session_id".into()),
             path_kind: None,
             reject_repeat: false,
+            allow_hyphen_values: false,
         }],
     };
     let stdin = serde_json::json!({ "session_id": "from-stdin" });
@@ -230,6 +239,7 @@ fn merge_stdin_ignores_null_fields() {
             stdin_field: Some("session_id".into()),
             path_kind: None,
             reject_repeat: false,
+            allow_hyphen_values: false,
         }],
     };
     let stdin = serde_json::json!({ "session_id": null });
@@ -805,6 +815,7 @@ fn path_entry() -> PluginCliEntry {
         stdin_field: None,
         path_kind: path_kind.map(str::to_owned),
         reject_repeat: false,
+        allow_hyphen_values: false,
     };
     let mut arg_groups: HashMap<String, CliArgGroup> = HashMap::new();
     arg_groups.insert(

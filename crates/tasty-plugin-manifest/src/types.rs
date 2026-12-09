@@ -1239,6 +1239,13 @@ pub struct CliArg {
     /// 같은 인자를 반복 지정하면 마지막 값으로 덮지 않고 오류로 거부한다. 기본 false.
     #[serde(default)]
     pub reject_repeat: bool,
+    /// `-`로 시작하는 값을 공백 뒤에 받는다(`--prompt -x`, `--prompt '--task x'`). 기본 false.
+    /// `bool` 인자에는 쓸 수 없다. positional을 켜면 같은 group의 positional은 어느 것도
+    /// `reject_repeat`를 켤 수 없고, 같은 group의 값을 받는 flag는 모두 켜야 한다.
+    /// 켠 flag는 값을 빠뜨리면 다음 토큰(`--help`, 다른 flag)을 값으로 받는다.
+    /// positional은 알려진 flag가 값보다 우선한다.
+    #[serde(default)]
+    pub allow_hyphen_values: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
