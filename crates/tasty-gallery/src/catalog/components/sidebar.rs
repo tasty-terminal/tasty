@@ -248,6 +248,7 @@ pub(crate) fn sidebar_contents(
         mirror_hover: t("attach.mirror_workspace"),
         mirror_pill_label: t("attach.mirror_pill_label"),
         plugin_alert: 0,
+        tools_open: false,
         workspace_switch_held: false,
         category_switch_held: false,
     };

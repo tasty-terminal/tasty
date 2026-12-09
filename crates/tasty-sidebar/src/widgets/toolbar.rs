@@ -1,7 +1,8 @@
 //! 도구 모음 위젯: 구분선 아래에 항목 목록의 버튼을 차례로 놓는다.
 
 use super::super::view::{
-    SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_button, paint_alert_badge,
+    DropdownTail, SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_item,
+    paint_alert_badge,
 };
 use tasty_icons as icons;
 use tasty_type_appearance::theme::Theme;
@@ -67,7 +68,11 @@ pub(crate) fn draw(
                 crate::SidebarAnchor::Settings,
             ),
         };
-        let response = draw_ghost_block_button(ui, th, Some(icon), label);
+        // Tools는 메뉴를 여는 드롭다운 항목이다. 메뉴가 열린 동안 누름 바탕으로 그린다.
+        let dropdown = (*item == ToolbarItem::ToolsMenu).then_some(DropdownTail {
+            open: props.tools_open,
+        });
+        let response = draw_ghost_block_item(ui, th, Some(icon), label, dropdown);
         anchor.record(ui, props.scope, response.rect);
         *resize_priority_hovered |= response.hovered();
         if response.clicked() {

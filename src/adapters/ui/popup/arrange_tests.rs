@@ -126,11 +126,18 @@ fn a_no_focus_popup_does_not_take_focus_on_click_or_raise() {
     assert!(mgr.is_focused(NORMAL));
     assert!(!mgr.is_focused(QUIET));
     let order: Vec<egui::Rect> = drawn.hit_rects.iter().map(|o| o.rect).collect();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
     assert_eq!(
         order,
         [
-            mgr.instance(quiet).unwrap().popup_rect(),
-            mgr.instance(normal).unwrap().popup_rect()
+            mgr.instance(quiet)
+                .unwrap()
+                .input_rect(None, screen)
+                .unwrap(),
+            mgr.instance(normal)
+                .unwrap()
+                .input_rect(None, screen)
+                .unwrap()
         ],
         "the quiet popup is drawn below"
     );
@@ -412,4 +419,72 @@ fn the_early_apply_judgment_reads_the_focus_predicate_of_the_open() {
             .open_request(&request("arrange_test_missing"), true)
             .is_none()
     );
+}
+
+/// Given workspace 범위 왼쪽 끝에 붙은 팝업, When 범위 밖에 잘려 그리지 않은 테두리 자리를 누르면, Then 그 누름은
+/// 팝업 상자가 아니다(아래 UI가 받는다). 범위 안 테두리 자리는 팝업이 받는다.
+#[test]
+fn a_border_clipped_by_the_scope_takes_no_press() {
+    let mut mgr = manager();
+    let workspace = egui::Rect::from_min_max(egui::pos2(200.0, 40.0), egui::pos2(1920.0, 1080.0));
+    let id = mgr
+        .open_request(
+            &OpenRequest::new(NORMAL, PopupScope::Workspace(0))
+                .at(egui::pos2(100.0, 300.0))
+                .focused(),
+            true,
+        )
+        .expect("opens");
+    let mut layout = crate::adapters::ui::LayoutContext::window_only();
+    layout.workspace_rect = Some(workspace);
+    let ctx = egui::Context::default();
+    let run = |mgr: &mut PopupManager, events: Vec<egui::Event>| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1920.0, 1080.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut result = None;
+        drop(ctx.run(raw, |ctx| {
+            result = Some(mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]));
+        }));
+        result.expect("drawn")
+    };
+    run(&mut mgr, Vec::new());
+    let body = mgr.instance(id).unwrap().popup_rect();
+    assert_eq!(body.left(), workspace.left(), "clamped to the scope");
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+    let input = mgr
+        .instance(id)
+        .unwrap()
+        .input_rect(Some(&layout), screen)
+        .unwrap();
+    assert_eq!(
+        input.left(),
+        workspace.left(),
+        "the border outside the scope is cut"
+    );
+    assert_eq!(
+        input.right(),
+        body.right() + crate::theme::theme().border_width.value()
+    );
+    let press = |x: f32| {
+        let pos = egui::pos2(x, body.center().y);
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    let outside = run(&mut mgr, press(workspace.left() - 0.5));
+    assert!(!outside.hovered, "the cut border is not the popup's");
+    let inside = run(&mut mgr, press(body.right() + 0.5));
+    assert!(inside.hovered, "the drawn border is the popup's");
 }

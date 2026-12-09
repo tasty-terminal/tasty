@@ -367,6 +367,26 @@ impl PopupState {
         }
     }
 
+    /// 포인터를 받는 상자. 셸이 본문 바깥에 테두리를 긋는 펼친 팝업은 그 테두리까지 넣는다(그린 테두리 위 누름이
+    /// 팝업 밖 누름으로 읽히지 않게). 접힌 버튼 프레임은 [`Self::box_rect`] 그대로다. 그리기와 같이 소속 범위
+    /// (창 범위는 `screen`)로 자른다. 범위에 잘려 그리지 않은 테두리 자리의 누름은 아래 UI가 받는다.
+    pub(crate) fn input_rect(
+        &self,
+        draw_ctx: Option<&crate::adapters::ui::LayoutContext>,
+        screen: egui::Rect,
+    ) -> Option<egui::Rect> {
+        let rect = self.box_rect()?;
+        let outside_border = !self.collapsed() && self.look.shell != super::PopupShell::Content;
+        let rect = if outside_border {
+            rect.expand(crate::theme::theme().border_width.value())
+        } else {
+            rect
+        };
+        let clip =
+            super::PopupManager::scope_rect(&self.placement_scope(), draw_ctx).unwrap_or(screen);
+        Some(rect.intersect(clip))
+    }
+
     /// 제목줄이 있는지. 자기 제목줄이 없는(headless) 팝업도 펼치면 접기 버튼을 담은 host 제목줄을 받는다.
     pub(crate) fn has_title_bar(&self) -> bool {
         !self.headless || self.expanded()

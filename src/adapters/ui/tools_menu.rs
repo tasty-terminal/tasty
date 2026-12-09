@@ -155,9 +155,43 @@ pub(crate) fn draw_tools_menu(
     // 디자인처럼 행 사이 간격 없이 쌓는다.
     ui.spacing_mut().item_spacing.y = 0.0;
 
+    // room에 맞춰 줄어든 메뉴는 본문이 세로로 스크롤해 마지막 항목까지 닿는다. 넉넉하면 스크롤 영역을 만들지 않는다.
+    let rows_height = tools_menu_size_for(
+        LogicalPx(0.0),
+        BUILTIN_TOOLS.len(),
+        items.len(),
+        th.menu_item_height(),
+        th.spacing_xs,
+    )
+    .y - popup::content_margin().scaled(2.0).value();
+    if rows_height > ui.available_height() + 0.5 {
+        egui::ScrollArea::vertical()
+            .id_salt("tools_menu_rows")
+            .auto_shrink([false, false])
+            .max_height(ui.available_height())
+            // 행 누름과 다투지 않게 끌어서 스크롤은 끈다.
+            .drag_to_scroll(false)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                draw_tools_rows(ui, &th, registry, target, &items)
+            })
+            .inner
+    } else {
+        draw_tools_rows(ui, &th, registry, target, &items)
+    }
+}
+
+/// 내장 행, 구분선, 플러그인 행을 차례로 그리고 고른 항목을 돌려준다.
+fn draw_tools_rows(
+    ui: &mut egui::Ui,
+    th: &theme::Theme,
+    registry: &ToolRegistry,
+    target: Option<CommandSurfaceTarget>,
+    items: &[ToolItem],
+) -> PopupChoice<ToolChoice> {
     let mut builtin = None;
     for entry in BUILTIN_TOOLS {
-        if row(ui, &th, t(entry.label_key), true).clicked() {
+        if row(ui, th, t(entry.label_key), true).clicked() {
             builtin = Some(entry.action);
         }
     }
@@ -165,10 +199,10 @@ pub(crate) fn draw_tools_menu(
         return PopupChoice::Submit(ToolChoice::Builtin(choice));
     }
     if !items.is_empty() && !BUILTIN_TOOLS.is_empty() {
-        menu_separator(ui, &th);
+        menu_separator(ui, th);
     }
 
-    let (clicked, _) = draw_plugin_rows(ui, &th, registry, target, &items);
+    let (clicked, _) = draw_plugin_rows(ui, th, registry, target, items);
     clicked.map_or(PopupChoice::Stay, |item| {
         PopupChoice::Submit(ToolChoice::Plugin(item))
     })
@@ -638,6 +672,11 @@ pub fn tools_menu_sizer(
     _engine: &crate::runtime::engine_read::EngineRead<'_>,
     payload: &PopupPayload,
 ) -> egui::Vec2 {
+    tools_menu_size(state, payload)
+}
+
+/// 지금 본체·플러그인 항목으로 잰 메뉴 본문 크기(테두리 제외). 폭은 `payload`의 안쪽 폭이다.
+pub fn tools_menu_size(state: &MainViewState, payload: &PopupPayload) -> egui::Vec2 {
     let th = theme::theme();
     let plugin_count = state.tool_registry.visible_items().len();
     let inner_width = match payload {
@@ -663,15 +702,6 @@ pub fn tools_menu_default_size() -> egui::Vec2 {
         th.menu_item_height(),
         th.spacing_xs,
     )
-}
-
-/// 메뉴 위치 계산에 사용할 현재 본체·플러그인 항목의 크기.
-pub fn tools_menu_current_size(
-    state: &MainViewState,
-    engine: &crate::runtime::engine_read::EngineRead<'_>,
-    payload: &PopupPayload,
-) -> egui::Vec2 {
-    tools_menu_sizer(state, engine, payload)
 }
 
 #[cfg(test)]

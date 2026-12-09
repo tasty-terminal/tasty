@@ -216,6 +216,9 @@ pub(crate) fn draw_popup_layer(
         }
     }
 
+    // 바에서 연 도구 메뉴는 이번 패스의 항목 자리와 지금 크기로 다시 놓는다. 입력 판정보다 앞이다.
+    crate::adapters::ui::sidebar::tools::follow_tools_anchor(ctx, state);
+
     // intent-exempt: 범위 대상이나 작용 대상이 사라진 팝업의 수명 정리. 포커스·선택은 바꾸지 않는다.
     close_orphans(state, engine);
 

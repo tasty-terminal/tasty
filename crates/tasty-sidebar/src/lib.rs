@@ -7,7 +7,7 @@ mod loading;
 mod view;
 mod widgets;
 
-pub use bay_view::{paint_bay_separator, separator_line, show_bay};
+pub use bay_view::{keep_in_room, paint_bay_separator, place_dropdown, separator_line, show_bay};
 pub use view::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
     SidebarScope, WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,

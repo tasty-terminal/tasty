@@ -65,3 +65,102 @@ pub fn paint_bay_separator(
 ) {
     painter.line_segment(separator_line(rect, toward, stroke.width), stroke);
 }
+
+/// 바가 연 팝업을 room 안에 둔다(정본 키트 `keepInRoom`). 축마다 따로, 팝업 크기를 지킨 채 room 안으로 민다.
+/// room보다 큰 팝업만 그 축에서 room 크기로 줄인다. `at`은 원하는 왼쪽 위, `size`는 화면에 그려지는 팝업 크기다.
+pub fn keep_in_room(at: egui::Pos2, size: egui::Vec2, room: egui::Rect) -> egui::Rect {
+    let size = size.min(room.size());
+    let top = at.y.min(room.bottom() - size.y).max(room.top());
+    let left = at.x.min(room.right() - size.x).max(room.left());
+    egui::Rect::from_min_size(egui::pos2(left, top), size)
+}
+
+/// 드롭다운 항목 `anchor`가 여는 메뉴의 자리(정본 키트 `placeDropdown`). `side`는 그 항목이 놓인 바의 변이다.
+///
+/// 상단바는 항목 아래, 나머지 바(사이드바·하단바)는 항목 위에 연다. 오른쪽 사이드바만 항목 오른쪽 끝에, 나머지는
+/// 항목 왼쪽 끝에 맞춘다. 상단바가 아닌 바에서 위로 열 자리가 room 위 끝을 넘으면 항목 아래로 연다. 그다음
+/// [`keep_in_room`]으로 room 안에 둔다. `size`는 테두리를 포함한 메뉴 바깥 크기다.
+pub fn place_dropdown(
+    side: tasty_bay_layout::BaySide,
+    anchor: egui::Rect,
+    size: egui::Vec2,
+    room: egui::Rect,
+) -> egui::Rect {
+    use tasty_bay_layout::BaySide;
+    let height = size.y.min(room.height());
+    let width = size.x.min(room.width());
+    let want = if side == BaySide::Top {
+        anchor.bottom()
+    } else {
+        anchor.top() - height
+    };
+    let top = if side != BaySide::Top && want < room.top() {
+        anchor.bottom()
+    } else {
+        want
+    };
+    let left = if side == BaySide::Right {
+        anchor.right() - width
+    } else {
+        anchor.left()
+    };
+    keep_in_room(egui::pos2(left, top), size, room)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tasty_bay_layout::BaySide;
+
+    fn room() -> egui::Rect {
+        egui::Rect::from_min_max(egui::pos2(0.0, 36.0), egui::pos2(1280.0, 800.0))
+    }
+
+    fn item(x: f32, y: f32) -> egui::Rect {
+        egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(80.0, 28.0))
+    }
+
+    const MENU: egui::Vec2 = egui::vec2(240.0, 180.0);
+
+    /// 정본 `dropdown-directions`의 네 프레임: 메뉴와 항목의 가장자리 차이가 0이다.
+    #[test]
+    fn a_dropdown_opens_toward_the_work_area_and_lines_up_with_its_item() {
+        let low = item(400.0, 600.0);
+        let left = place_dropdown(BaySide::Left, low, MENU, room());
+        assert_eq!((left.left(), left.bottom()), (low.left(), low.top()));
+        let right = place_dropdown(BaySide::Right, low, MENU, room());
+        assert_eq!((right.right(), right.bottom()), (low.right(), low.top()));
+        let bottom = place_dropdown(BaySide::Bottom, low, MENU, room());
+        assert_eq!((bottom.left(), bottom.bottom()), (low.left(), low.top()));
+        let high = item(400.0, 40.0);
+        let top = place_dropdown(BaySide::Top, high, MENU, room());
+        assert_eq!((top.left(), top.top()), (high.left(), high.bottom()));
+        for rect in [left, right, bottom, top] {
+            assert_eq!(rect.size(), MENU);
+        }
+    }
+
+    /// 상단바가 아닌 바의 위쪽 가까운 항목은 아래로 연다. 상단바는 위쪽 공간과 무관하게 아래다.
+    #[test]
+    fn an_item_near_the_top_opens_its_menu_below() {
+        let near = item(400.0, 60.0);
+        for side in [BaySide::Left, BaySide::Right, BaySide::Bottom] {
+            let rect = place_dropdown(side, near, MENU, room());
+            assert_eq!(rect.top(), near.bottom(), "{side:?}");
+        }
+    }
+
+    /// 창 오른쪽 끝의 상단바 항목은 메뉴가 들어갈 때까지 왼쪽으로 밀린다. room보다 큰 메뉴는 room 크기로 줄고 room
+    /// 밖으로 나가지 않는다.
+    #[test]
+    fn the_menu_stays_inside_the_room_and_shrinks_only_past_it() {
+        let end = item(1240.0, 40.0);
+        let rect = place_dropdown(BaySide::Top, end, MENU, room());
+        assert_eq!(rect.right(), room().right());
+        assert_eq!(rect.size(), MENU);
+        let tall = egui::vec2(240.0, 2000.0);
+        let rect = place_dropdown(BaySide::Left, item(0.0, 600.0), tall, room());
+        assert_eq!(rect.height(), room().height());
+        assert!(room().contains_rect(rect), "{rect:?}");
+    }
+}

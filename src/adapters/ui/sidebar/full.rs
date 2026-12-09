@@ -182,6 +182,7 @@ pub fn draw_full_sidebar(
         return result;
     };
     let work_area = WorkAreaSide::facing(side);
+    let tools_open = super::tools::opened_from(state, side);
     show_sidebar_bay(ctx, side, rect, th.bg_sidebar().to_egui(), |ui| {
         let props = SidebarFullProps {
             scope: SidebarScope::MAIN,
@@ -202,6 +203,7 @@ pub fn draw_full_sidebar(
             mirror_hover,
             mirror_pill_label,
             plugin_alert,
+            tools_open,
             workspace_switch_held,
             category_switch_held,
         };

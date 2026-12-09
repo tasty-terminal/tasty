@@ -69,6 +69,9 @@ pub struct MainViewState {
     /// 않은 패스에는 비어 있다. WebView 구멍이 다시 여는 탭과 함께 읽는다.
     #[cfg(feature = "gui")]
     pub(crate) sidebar_tooltips: Vec<egui::Rect>,
+    /// 바의 Tools 항목이 연 도구 메뉴의 출처. 메뉴가 열린 동안 매 프레임 그 항목 자리로 메뉴를 다시 놓는다.
+    #[cfg(feature = "gui")]
+    pub(crate) tools_menu_anchor: Option<crate::adapters::ui::sidebar::tools::ToolsMenuAnchor>,
     /// 창 가장자리의 리사이즈 방향. egui가 커서 모양을 덮어쓰므로 프레임 안에서 적용한다.
     /// Windows/Linux의 장식 없는 창에서 사용하며 콘텐츠·오버레이 위에서는 해제한다.
     #[cfg(feature = "gui")]

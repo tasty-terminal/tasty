@@ -128,6 +128,8 @@ pub struct SidebarFullProps<'a> {
     pub mirror_pill_label: &'a str,
     /// "확인 필요" plugin 개수. >0 이면 Plugins 버튼에 danger 배지를 그린다.
     pub plugin_alert: usize,
+    /// 이 사이드바의 Tools 항목이 연 메뉴가 열려 있는지. 열린 동안 그 항목을 누름 바탕으로 그린다.
+    pub tools_open: bool,
     /// 워크스페이스 전환 modifier가 눌렸는지. 상태 점 대신 설정된 슬롯 키캡을 표시한다.
     pub workspace_switch_held: bool,
     /// 카테고리 전환 modifier가 눌렸는지. 헤더에 해당 슬롯 키캡을 표시한다.
@@ -266,10 +268,29 @@ pub(super) fn draw_ghost_block_button(
     leading_icon: Option<icons::Icon>,
     label: &str,
 ) -> egui::Response {
+    draw_ghost_block_item(ui, th, leading_icon, label, None)
+}
+
+/// 드롭다운 항목의 꼬리: 라벨 뒤 `chevronDown`과, 메뉴가 열렸는지.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DropdownTail {
+    pub(super) open: bool,
+}
+
+/// [`draw_ghost_block_button`]에 드롭다운 꼬리를 더한 것. 꼬리가 있으면 행 끝에 `chevronDown`
+/// (`toolbar-dropdown-glyph-size`)을 그리고, 메뉴가 열린 동안 누름 바탕과 hover 잉크로 그린다.
+pub(super) fn draw_ghost_block_item(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    leading_icon: Option<icons::Icon>,
+    label: &str,
+    dropdown: Option<DropdownTail>,
+) -> egui::Response {
     let full_width = ui.available_width();
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(full_width, btn_height(th)), egui::Sense::click());
-    let pressed = resp.is_pointer_button_down_on();
+    let open = dropdown.is_some_and(|tail| tail.open);
+    let pressed = resp.is_pointer_button_down_on() || open;
     if pressed {
         ui.painter()
             .rect_filled(rect, 4.0, th.active_overlay.to_egui_premultiplied());
@@ -299,7 +320,27 @@ pub(super) fn draw_ghost_block_button(
         egui::FontId::proportional(th.sidebar_button_label_font_size.value()),
         color,
     );
+    if dropdown.is_some() {
+        paint_dropdown_chevron(ui, th, rect, color);
+    }
     resp
+}
+
+/// 드롭다운 항목 끝의 `chevronDown`. 항목 오른쪽 끝에서 sm 버튼의 가로 여백만큼 들여 세로 가운데에 그린다.
+pub(super) fn paint_dropdown_chevron(
+    ui: &egui::Ui,
+    th: &Theme,
+    item: egui::Rect,
+    color: egui::Color32,
+) -> egui::Rect {
+    let size = th.toolbar_dropdown_glyph_size().value();
+    let right = item.right() - tasty_ui_widgets::ControlSize::Sm.pad_x(th);
+    let glyph = egui::Rect::from_min_size(
+        egui::pos2(right - size, item.center().y - size / 2.0),
+        egui::vec2(size, size),
+    );
+    icons::CHEVRON_DOWN.image(size, color).paint_at(ui, glyph);
+    glyph
 }
 
 #[cfg(test)]
@@ -583,6 +624,7 @@ mod tests {
                     mirror_hover: "Mirror of a remote workspace",
                     mirror_pill_label: "REMOTE",
                     plugin_alert: 0,
+                    tools_open: false,
                     workspace_switch_held: switch_held,
                     category_switch_held: false,
                 };
@@ -644,6 +686,7 @@ mod tests {
                     mirror_hover: "Mirror of a remote workspace",
                     mirror_pill_label: "REMOTE",
                     plugin_alert: 0,
+                    tools_open: false,
                     workspace_switch_held: switch_held,
                     category_switch_held: false,
                 };
@@ -933,6 +976,7 @@ mod tests {
             mirror_hover: "Mirror of a remote workspace",
             mirror_pill_label: "REMOTE",
             plugin_alert: 0,
+            tools_open: false,
             workspace_switch_held: false,
             category_switch_held: false,
         }
@@ -1191,6 +1235,7 @@ mod tests {
                     mirror_hover: "Mirror of a remote workspace",
                     mirror_pill_label: "REMOTE",
                     plugin_alert: 0,
+                    tools_open: false,
                     workspace_switch_held: switch_held,
                     category_switch_held: false,
                 };

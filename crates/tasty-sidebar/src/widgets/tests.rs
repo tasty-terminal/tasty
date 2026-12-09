@@ -94,6 +94,7 @@ fn props<'a>(
         mirror_hover: "Mirror of a remote workspace",
         mirror_pill_label: "REMOTE",
         plugin_alert: 0,
+        tools_open: false,
         workspace_switch_held: false,
         category_switch_held: false,
     }

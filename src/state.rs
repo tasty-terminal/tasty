@@ -248,6 +248,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             sidebar_tooltips: Vec::new(),
             #[cfg(feature = "gui")]
+            tools_menu_anchor: None,
+            #[cfg(feature = "gui")]
             pending_resize_cursor: None,
             #[cfg(feature = "gui")]
             recheck_resize_cursor: false,

@@ -49,6 +49,6 @@ fn draw_sidebar(
         state.settings_open_requested = true;
     }
     if let Some(btn_rect) = r.tools_rect {
-        sidebar::tools::open_tools_menu(ctx, state, engine, btn_rect, side);
+        sidebar::tools::open_tools_menu(ctx, state, btn_rect, side);
     }
 }

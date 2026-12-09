@@ -284,7 +284,7 @@ impl PopupManager {
         if let Some(pos) = pointer_pos {
             for &idx in open_indices.iter().rev() {
                 let popup = &self.popups[idx];
-                let Some(rect) = popup.box_rect() else {
+                let Some(rect) = popup.input_rect(draw_ctx, screen_rect) else {
                     continue;
                 };
                 // 위의 팝업 상자나 덮개가 가리면 건너뛴다. 아래 host 팝업의 다른 영역도 검사해야 하므로 continue한다.

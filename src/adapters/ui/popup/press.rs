@@ -82,7 +82,7 @@ impl PopupManager {
             .collect()
     }
 
-    /// 포인터를 받는 상자와 그 자식 드롭다운의 사각형과 순번. 그린 뒤 위치로 모은다. 접힌 버튼 프레임은 배치
+    /// 포인터를 받는 상자와 그 자식 드롭다운의 사각형과 순번. 그린 뒤 위치로 모은다. 상자(테두리 포함)는 배치
     /// 범위로 자른 부분, 드롭다운은 부모 범위 밖으로 나온 부분까지다. 그리지 않는 접힌 자식은 없다.
     pub(super) fn pointer_boxes(
         &self,
@@ -94,13 +94,9 @@ impl PopupManager {
         let mut boxes = Vec::new();
         for &i in open_indices {
             let p = &self.popups[i];
-            let Some(mut rect) = p.box_rect() else {
+            let Some(rect) = p.input_rect(draw_ctx, screen_rect) else {
                 continue;
             };
-            if p.collapsed() {
-                let clip = Self::scope_rect(&p.placement_scope(), draw_ctx).unwrap_or(screen_rect);
-                rect = rect.intersect(clip);
-            }
             if rect.is_positive() {
                 boxes.push(Occluder::host(p, rect));
             }
@@ -134,7 +130,7 @@ impl PopupManager {
             }
             let input = super::PopupInput::host(popup);
             match input.outside_press(
-                popup.box_rect(),
+                popup.input_rect(draw_ctx, screen_rect),
                 popup.cover_rect(draw_ctx, screen_rect),
                 self.has_open_child(super::focus::PopupNode::Host(popup.instance)),
                 press,
