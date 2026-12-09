@@ -336,3 +336,24 @@ fn remote_connect_failed_toast_specimen_has_no_duplicate_ids() {
         .draw;
     assert_no_id_clash("remote-connect-failed-toast", |ui| draw(ui, &theme));
 }
+
+/// Bars and widgets 절의 표본은 같은 공용 바 뷰를 여러 번 그리고, 내용 길이를 재려고 보이지 않는 UI에도 그린다.
+/// 표본마다 ID 를 가르지 않으면 같은 자리의 위젯 ID 가 겹친다.
+#[test]
+fn bars_and_widgets_specimens_have_no_duplicate_ids() {
+    let theme = tasty_themes::mocha_fallback();
+    for id in [
+        "sidebar-width-steps-and-the-right-edge",
+        "bar-widgets-logo-notifications-toolbar",
+        "bar-and-widget-overflow",
+    ] {
+        let draw = tasty_gallery::catalog::pages()
+            .into_iter()
+            .flat_map(|page| page.sections)
+            .flat_map(|section| section.specs)
+            .find(|spec| spec.id == id)
+            .unwrap_or_else(|| panic!("{id} spec"))
+            .draw;
+        assert_no_id_clash(id, |ui| draw(ui, &theme));
+    }
+}

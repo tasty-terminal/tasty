@@ -14,6 +14,10 @@ pub mod icons;
 pub mod icons_keys;
 pub mod layouts_attention;
 pub mod layouts_bars;
+pub mod layouts_bars_band;
+pub mod layouts_bars_fit;
+pub mod layouts_bars_tips;
+pub mod layouts_bars_widgets;
 pub mod layouts_remote_row;
 pub mod layouts_settled;
 pub mod overlays_resize;
@@ -2226,14 +2230,32 @@ pub fn pages() -> Vec<Page> {
                 section(
                     "bars",
                     "Bars and widgets",
-                    vec![spec(
-                        "sidebar-width-steps-and-the-right-edge",
-                        "Sidebar — width steps, the right edge, and the UI scale",
-                        Some(
-                            "A sidebar stands on the left or the right edge and takes one of three width steps: narrow 176, medium 212 (the default), wide 256. The width is apart from the UI scale. On the right edge the separator is on its left, the Collapse glyph points right, and what opens from it opens toward the work area.",
+                    vec![
+                        spec(
+                            "sidebar-width-steps-and-the-right-edge",
+                            "Sidebar — width steps, the right edge, and the UI scale",
+                            Some(
+                                "A sidebar stands on the left or the right edge and takes one of three width steps: narrow 176, medium 212 (the default), wide 256. The width is apart from the UI scale. On the right edge the separator is on its left, the Collapse glyph points right, and what opens from it opens toward the work area.",
+                            ),
+                            layouts_bars::draw,
                         ),
-                        layouts_bars::draw,
-                    )],
+                        spec(
+                            "bar-widgets-logo-notifications-toolbar",
+                            "Widgets — logo, notifications, toolbar, down a sidebar and across a top or bottom bar",
+                            Some(
+                                "A bar holds widgets, laid along it. The logo is the mark and the wordmark in a row in both bars. The notifications widget is the summary: in a sidebar the two-line block, in a top or bottom bar line 1 alone, as wide as its content. A toolbar lays its items the bar's way; an action runs on a press, a dropdown opens a menu and carries a chevronDown after its label. Collapse is the one icon-only item. The bars and widgets take the pointer only and no keyboard focus.",
+                            ),
+                            layouts_bars_widgets::draw,
+                        ),
+                        spec(
+                            "bar-and-widget-overflow",
+                            "When the widgets don't fit, or leave room",
+                            Some(
+                                "A widget's length is the one the user set, along the bar, inside the UI zoom; it never grows or shrinks to its content. When the widgets add up to more than the bar, the bar scrolls along its length and shows the thin scrollbar; when they add up to less, they stand from the bar's start. Inside a widget, longer content is cut at the widget's end, text ending in an ellipsis first, and shorter content stands from the widget's start.",
+                            ),
+                            layouts_bars_fit::draw,
+                        ),
+                    ],
                 ),
                 section(
                     "tabs",

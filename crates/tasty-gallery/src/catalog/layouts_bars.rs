@@ -1,5 +1,6 @@
 //! Layouts › Bars and widgets › `sidebar-width-steps-and-the-right-edge`. 정본 `layouts/bars.jsx`의 `SidebarWidthSpec`을
-//! 옮긴다: 조작 Stage(변·폭 단계·UI 배율)와 세 View(`width-steps`, `right-edge`, `scale-by-step`).
+//! 옮긴다: 조작 Stage(변·폭 단계·UI 배율)와 다섯 View(`width-steps`, `right-edge`, `tooltip-sides`,
+//! `popup-in-a-narrow-window`, `scale-by-step`). 툴팁·좁은 창 View는 `layouts_bars_tips.rs`가 그린다.
 //! 사이드바 안쪽은 본체와 같은 `tasty_sidebar::draw_full_sidebar_view`가 그리고, 구분선·열린 팝업·강제로 연 툴팁은
 //! 표본이 그 위에 그린다. 본체 패널과 구분선의 경계 일치는 본체 시험이 본다.
 
@@ -8,12 +9,10 @@ use tasty_settings::{AppearanceSettings, SIDEBAR_WIDTH_CHOICES, sidebar_width_fo
 use tasty_sidebar::SidebarScope;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, IconButton, NotificationSummary, NotificationTone, Tooltip,
-    TooltipPlacement, notification_summary,
-};
+use tasty_ui_widgets::{Button, ButtonVariant, ControlSize};
 
 use crate::catalog::components::{notification_panel, sidebar, sidebar_running_count};
+use crate::catalog::layouts_bars_tips::{self as tips, Align, TipText};
 use crate::catalog::popup_frame::{self, TitleButtons};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
@@ -32,13 +31,7 @@ const POPUP_WORK_W: LogicalPx = LogicalPx(280.0);
 const POPUP_W: LogicalPx = LogicalPx(240.0);
 const POPUP_H: LogicalPx = LogicalPx(200.0);
 const POPUP_BOTTOM: LogicalPx = LogicalPx(80.0);
-/// 정본 `RightTip`의 작업 영역 폭(기본 200, 요약 300)·높이(`size-64`)와 요약 폭 196.
-const TIP_WORK_W: LogicalPx = LogicalPx(200.0);
-const TIP_SUMMARY_WORK_W: LogicalPx = LogicalPx(300.0);
-const TIP_H: LogicalPx = LogicalPx(64.0);
-const TIP_SUMMARY_W: LogicalPx = LogicalPx(196.0);
-
-fn ui_zoom_for(key: &str) -> f32 {
+pub(crate) fn ui_zoom_for(key: &str) -> f32 {
     AppearanceSettings::ui_scale_factor_for(key)
 }
 
@@ -249,56 +242,6 @@ fn width_steps(ui: &mut egui::Ui, theme: &Theme) {
     }
 }
 
-/// 오른쪽 변의 작은 창에 항목 하나를 두고 툴팁을 항목 왼쪽(작업 영역 쪽)에 열어 둔다.
-fn right_tip(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    label: &str,
-    tip: &str,
-    work_w: f32,
-    item: impl FnOnce(&mut egui::Ui) -> egui::Rect,
-) {
-    spec::cluster(ui, theme, label, |ui| {
-        let border = theme.border_width.value();
-        let width = theme.sidebar_width_medium().value();
-        let (frame, _) = ui.allocate_exact_size(
-            egui::vec2(width + work_w, TIP_H.value()) + egui::vec2(border, border) * 2.0,
-            egui::Sense::hover(),
-        );
-        let inner = frame.shrink(border);
-        let bar =
-            egui::Rect::from_min_max(egui::pos2(inner.right() - width, inner.top()), inner.max);
-        let work = egui::Rect::from_min_max(inner.min, egui::pos2(bar.left(), inner.bottom()));
-        let painter = ui.painter_at(frame);
-        painter.rect_filled(work, 0.0, theme.surface_bed_focused().to_egui());
-        painter.rect_filled(bar, 0.0, theme.bg_sidebar().to_egui());
-        painter.vline(
-            bar.left() + border / 2.0,
-            bar.y_range(),
-            egui::Stroke::new(border, theme.separator.to_egui_premultiplied()),
-        );
-        painter.rect_stroke(
-            frame,
-            0.0,
-            egui::Stroke::new(border, theme.border_frame().to_egui()),
-            egui::StrokeKind::Inside,
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(bar.shrink2(egui::vec2(theme.spacing_xs.value(), 0.0)))
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-        );
-        let anchor = item(&mut child);
-        // 버블은 스크롤과 무관한 전경 Area라, 예제가 화면 밖일 때 그리면 화면 가장자리로 끌려온다.
-        if ui.clip_rect().contains_rect(anchor) {
-            Tooltip::new(tip)
-                .id_source(("gallery.bars.right_tip", label))
-                .placement(TooltipPlacement::Left)
-                .show(ui, theme, anchor);
-        }
-    });
-}
-
 /// 오른쪽 변: 구분선은 왼쪽, 알림 팝업과 툴팁은 왼쪽(작업 영역 쪽)에 열린다.
 fn right_edge(ui: &mut egui::Ui, theme: &Theme) {
     let width = theme.sidebar_width_medium().value();
@@ -335,6 +278,7 @@ fn right_edge(ui: &mut egui::Ui, theme: &Theme) {
             );
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
+                    .id_salt("gallery.bars.right_popup")
                     .max_rect(at)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
@@ -350,48 +294,33 @@ fn right_edge(ui: &mut egui::Ui, theme: &Theme) {
             );
         },
     );
-    right_tip(
+    tips::edge_tip(
         ui,
         theme,
+        BaySide::Right,
         "right sidebar · Collapse's tooltip opens toward the work area (to its left)",
-        t("sidebar.collapse_button"),
-        TIP_WORK_W.value(),
-        |ui| {
-            IconButton::new()
-                .size(ControlSize::Sm)
-                .show(ui, theme, &|ui, rect, c| {
-                    tasty_icons::CHEVRONS_RIGHT
-                        .image(rect.height(), c)
-                        .paint_at(ui, rect)
-                })
-                .rect
+        TipText {
+            text: t("sidebar.collapse_button"),
+            second: None,
         },
+        tips::TIP_WORK_W,
+        Align::End,
+        tips::TIP_H,
+        |ui, _| tips::collapse_button(ui, theme, BaySide::Right),
     );
-    let summary = NotificationSummary {
-        counts: [2, 1, 14],
-        label: t("notification_panel.window_title"),
-        tooltip: "Unread notifications by level",
-        level_labels: [
-            t("notification_panel.errors"),
-            t("notification_panel.warnings"),
-            t("notification_panel.info"),
-        ],
-        latest: Some((NotificationTone::Error, "Build failed: tasty-core", "2m")),
-        open: false,
-    };
-    right_tip(
+    tips::edge_tip(
         ui,
         theme,
+        BaySide::Right,
         "right sidebar · the notifications summary's tooltip opens to its left",
-        summary.tooltip,
-        TIP_SUMMARY_WORK_W.value(),
-        |ui| {
-            ui.allocate_ui(egui::vec2(TIP_SUMMARY_W.value(), TIP_H.value()), |ui| {
-                ui.set_width(TIP_SUMMARY_W.value());
-                notification_summary(ui, theme, &summary).rect
-            })
-            .inner
+        TipText {
+            text: "Unread notifications by level",
+            second: None,
         },
+        tips::TIP_WIDE_WORK_W,
+        Align::End,
+        tips::TIP_H,
+        |ui, _| tips::summary_item(ui, theme),
     );
 }
 
@@ -452,6 +381,18 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         theme,
+        "tooltip-sides · tooltips: a sidebar item's opens toward the work area on either edge; a mark inside a row opens above it",
+        |ui| tips::tooltip_sides(ui, theme),
+    );
+    view(
+        ui,
+        theme,
+        "popup-in-a-narrow-window · a popup wider than the work area: kept inside the window at its own size, over the bar it opened from",
+        |ui| tips::popup_in_a_narrow_window(ui, theme),
+    );
+    view(
+        ui,
+        theme,
         "scale-by-step · every UI scale in every width step: the rows that have least room",
         |ui| scale_by_step(ui, theme),
     );
@@ -478,6 +419,14 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "separator",
                 "separator, border-width, on the edge that meets the work area",
+            ),
+            (
+                "tooltips",
+                "a bar item's: toward the work area (left sidebar placement right, right sidebar placement left, top bar below, bottom bar above) · a mark inside a row (running count, remote warning mark): above the mark (placement top) on either edge",
+            ),
+            (
+                "popup wider than the work area",
+                "own size, then kept inside the window each axis on its own (keepInRoom), over the bar it opened from; only a popup larger than the window takes the window's size",
             ),
         ],
         &[

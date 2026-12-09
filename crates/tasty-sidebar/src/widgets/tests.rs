@@ -55,6 +55,7 @@ const NO_UNREAD: NotificationSummary<'static> = NotificationSummary {
     level_labels: ["Errors", "Warnings", "Info"],
     latest: None,
     open: false,
+    hover: false,
 };
 
 fn summary(preview: bool) -> NotificationSummary<'static> {
@@ -65,6 +66,7 @@ fn summary(preview: bool) -> NotificationSummary<'static> {
         level_labels: ["Errors", "Warnings", "Info"],
         latest: preview.then_some((NotificationTone::Info, "Build finished", "now")),
         open: false,
+        hover: false,
     }
 }
 
@@ -78,6 +80,7 @@ fn props<'a>(
     SidebarFullProps {
         scope: crate::SidebarScope::MAIN,
         work_area: crate::view::WorkAreaSide::Right,
+        widgets: &crate::DEFAULT_STACK,
         theme,
         kb,
         workspaces,
@@ -278,7 +281,8 @@ fn declared_and_used(
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
-                    let StackLength::Fixed(declared) = kind.length(ui, props) else {
+                    let StackLength::Fixed(declared) = kind.length(ui, props, &StackInput::DEFAULT)
+                    else {
                         panic!("{kind:?} has no fixed length");
                     };
                     let slot = egui::Rect::from_min_size(
@@ -296,7 +300,7 @@ fn declared_and_used(
                         resize_priority_hovered: false,
                         tooltips: Vec::new(),
                     };
-                    kind.draw(&mut child, props, &mut sink);
+                    kind.draw(&mut child, props, &StackInput::DEFAULT, &mut sink);
                     measured = (declared.value(), child.min_rect().height());
                 });
         }));
@@ -695,6 +699,46 @@ fn the_collapse_glyph_points_at_the_work_area() {
     );
 }
 
+/// 네 변 모두 작업 영역 쪽을 하나씩 명시적으로 정한다. 상단바는 아래(툴팁 아래, 접기 `chevronUp`), 하단바는 위(툴팁 위,
+/// 접기 `chevronDown`)다.
+#[test]
+fn every_edge_faces_its_own_work_area_side() {
+    use crate::view::WorkAreaSide;
+    use tasty_bay_layout::BaySide;
+    use tasty_ui_widgets::TooltipPlacement;
+    let cases = [
+        (
+            BaySide::Left,
+            WorkAreaSide::Right,
+            TooltipPlacement::Right,
+            tasty_icons::CHEVRONS_LEFT,
+        ),
+        (
+            BaySide::Right,
+            WorkAreaSide::Left,
+            TooltipPlacement::Left,
+            tasty_icons::CHEVRONS_RIGHT,
+        ),
+        (
+            BaySide::Top,
+            WorkAreaSide::Below,
+            TooltipPlacement::Bottom,
+            tasty_icons::CHEVRON_UP,
+        ),
+        (
+            BaySide::Bottom,
+            WorkAreaSide::Above,
+            TooltipPlacement::Top,
+            tasty_icons::CHEVRON_DOWN,
+        ),
+    ];
+    for (side, work_area, placement, glyph) in cases {
+        assert_eq!(WorkAreaSide::facing(side), work_area, "{side:?}");
+        assert_eq!(work_area.tooltip_placement(), placement, "{side:?}");
+        assert_eq!(work_area.collapse_glyph().uri, glyph.uri, "{side:?}");
+    }
+}
+
 /// 같은 폭이면 작업 영역 방향과 관계없이 위젯의 순서와 사각형이 같다. 오른쪽 변의 사이드바는 x만 다르다.
 #[test]
 fn both_directions_lay_out_the_same_widgets() {
@@ -705,6 +749,7 @@ fn both_directions_lay_out_the_same_widgets() {
         let ctx = context(&theme);
         let props = SidebarFullProps {
             work_area,
+            widgets: &crate::DEFAULT_STACK,
             ..props(&theme, &kb, &list, &NO_UNREAD, None)
         };
         let mut rects = Vec::new();
@@ -772,11 +817,13 @@ fn tooltips_open_on_the_items_side_toward_the_work_area() {
         let (side, x) = match work_area {
             crate::view::WorkAreaSide::Left => (tasty_bay_layout::BaySide::Right, 800.0 - WIDTH),
             crate::view::WorkAreaSide::Right => (tasty_bay_layout::BaySide::Left, 0.0),
+            other => unreachable!("a sidebar faces left or right, not {other:?}"),
         };
         let slot = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(WIDTH, 600.0));
         let ctx = context(&theme);
         let props = SidebarFullProps {
             work_area,
+            widgets: &crate::DEFAULT_STACK,
             ..props(&theme, &kb, &list, &summary, None)
         };
         let mut tips = Vec::new();
@@ -852,11 +899,13 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
         let (side, x) = match work_area {
             WorkAreaSide::Left => (tasty_bay_layout::BaySide::Right, 1000.0 - WIDTH),
             WorkAreaSide::Right => (tasty_bay_layout::BaySide::Left, 300.0),
+            other => unreachable!("a sidebar faces left or right, not {other:?}"),
         };
         let slot = egui::Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(WIDTH, 600.0));
         let ctx = context(&theme);
         let props = SidebarFullProps {
             work_area,
+            widgets: &crate::DEFAULT_STACK,
             ..props(&theme, &kb, list, &NO_UNREAD, None)
         };
         let mut tips = Vec::new();
@@ -912,7 +961,185 @@ fn a_mark_tooltip_stands_above_its_mark_and_every_row_tooltip_faces_the_work_are
             match work_area {
                 WorkAreaSide::Left => assert!(tips[0].right() <= row.left(), "{tips:?} {row:?}"),
                 WorkAreaSide::Right => assert!(tips[0].left() >= row.right(), "{tips:?} {row:?}"),
+                other => unreachable!("a sidebar faces left or right, not {other:?}"),
             }
         }
     }
+}
+
+// ── 위젯 길이와 도구 모음 항목을 받은 목록 ──
+
+/// `draw_with`로 그린 한 프레임의 결과와, 같은 패스에서 읽은 목록·접기·설정 항목의 자리.
+struct DrawnWith {
+    result: crate::SidebarFullDrawResult,
+    workspaces: Option<egui::Rect>,
+    collapse: Option<egui::Rect>,
+    settings: Option<egui::Rect>,
+}
+
+/// `draw_with`로 한 프레임을 그린다. 자리 기록은 그 패스에만 유효하므로 패스 안에서 읽는다.
+fn frame_with(
+    ctx: &egui::Context,
+    props: &SidebarFullProps<'_>,
+    height: f32,
+    lengths: &[Option<f32>],
+    toolbar: Option<&[crate::ToolbarItemSpec<'_>]>,
+    events: Vec<egui::Event>,
+) -> DrawnWith {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(WIDTH, height),
+        )),
+        events,
+        ..Default::default()
+    };
+    let mut drawn = None;
+    drop(ctx.run(input, |ctx| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                let result = props.draw_with(ui, tasty_bay_layout::BaySide::Left, lengths, toolbar);
+                let at = |anchor: crate::SidebarAnchor| anchor.rect_in(ctx, props.scope);
+                drawn = Some(DrawnWith {
+                    result,
+                    workspaces: at(crate::SidebarAnchor::Workspaces),
+                    collapse: at(crate::SidebarAnchor::Collapse),
+                    settings: at(crate::SidebarAnchor::Settings),
+                });
+            });
+    }));
+    drawn.expect("drawn")
+}
+
+/// 길이를 받은 위젯은 그 길이를 차지한다. 워크스페이스 목록에 바보다 긴 길이를 주면 채우기 대신 그 길이가 되어
+/// 사이드바가 스크롤하고, 같은 높이에서 길이를 주지 않으면 스크롤하지 않는다.
+#[test]
+fn a_given_length_is_taken_and_a_longer_stack_scrolls() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(3);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
+    let height = 300.0;
+    let lengths = [None, Some(400.0), None, None];
+    drop(frame_with(&ctx, &props, height, &lengths, None, Vec::new()));
+    let long = frame_with(&ctx, &props, height, &lengths, None, Vec::new());
+    assert!(long.result.scrolls);
+    let plain = frame_with(&ctx, &props, height, &[], None, Vec::new());
+    assert!(!plain.result.scrolls);
+
+    let short = [None, Some(60.0), None, None];
+    drop(frame_with(&ctx, &props, height, &short, None, Vec::new()));
+    let drawn = frame_with(&ctx, &props, height, &short, None, Vec::new());
+    assert!(!drawn.result.scrolls);
+    let slot = drawn.workspaces.expect("the list was drawn");
+    assert!((slot.height() - 60.0).abs() <= 1.0, "{slot:?}");
+}
+
+fn item(
+    action: crate::ItemAction,
+    label: &'static str,
+    icon_only: bool,
+) -> crate::ToolbarItemSpec<'static> {
+    crate::ToolbarItemSpec {
+        action,
+        icon: tasty_icons::SETTINGS,
+        label,
+        dropdown: false,
+        count: 0,
+        icon_only,
+        look: None,
+    }
+}
+
+/// 받은 항목 목록을 그린다. 아이콘만 있는 항목은 행 끝에서 `space-xs` 들인 sm IconButton이고, 누르면 Collapse
+/// 동작이다. 고정 상태(`look`)를 준 행 항목은 포인터 없이도 그 바탕을 깐다.
+#[test]
+fn given_items_draw_an_icon_item_at_the_row_end_and_a_forced_look() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(0);
+    let mut props = props(&theme, &kb, &list, &NO_UNREAD, None);
+    props.widgets = &[BayWidget::Toolbar];
+    let items = [
+        crate::ToolbarItemSpec {
+            look: Some(crate::ItemLook::Hover),
+            ..item(crate::ItemAction::Settings, "Settings", false)
+        },
+        item(crate::ItemAction::Collapse, "Collapse", true),
+    ];
+    let height = 200.0;
+    drop(frame_with(
+        &ctx,
+        &props,
+        height,
+        &[],
+        Some(&items),
+        Vec::new(),
+    ));
+    let drawn = frame_with(&ctx, &props, height, &[], Some(&items), Vec::new());
+    let collapse = drawn.collapse.expect("the icon item was drawn");
+    assert!(
+        (collapse.right() - (WIDTH - theme.spacing_xs.value())).abs() <= 0.5,
+        "{collapse:?}"
+    );
+    let size = tasty_ui_widgets::ControlSize::Sm.height(&theme);
+    assert!((collapse.width() - size).abs() <= 0.5, "{collapse:?}");
+
+    let at = collapse.center();
+    for events in [
+        moved(at),
+        moved(at),
+        button(at, egui::PointerButton::Primary, true),
+    ] {
+        drop(frame_with(&ctx, &props, height, &[], Some(&items), events));
+    }
+    let released = frame_with(
+        &ctx,
+        &props,
+        height,
+        &[],
+        Some(&items),
+        button(at, egui::PointerButton::Primary, false),
+    );
+    assert!(
+        matches!(
+            released.result.actions.as_slice(),
+            [SidebarFullAction::Collapse]
+        ),
+        "{:?}",
+        released.result.actions
+    );
+
+    let settings = released.settings.expect("the row item was drawn");
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(WIDTH, height),
+            )),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    drop(props.draw_with(ui, tasty_bay_layout::BaySide::Left, &[], Some(&items)));
+                });
+        },
+    );
+    let hover = theme.hover_overlay.to_egui_premultiplied();
+    let washed = output.shapes.iter().any(|clipped| {
+        fn walk(shape: &egui::Shape, rect: egui::Rect, fill: egui::Color32) -> bool {
+            match shape {
+                egui::Shape::Rect(r) => r.fill == fill && r.rect == rect,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|s| walk(s, rect, fill)),
+                _ => false,
+            }
+        }
+        walk(&clipped.shape, settings, hover)
+    });
+    assert!(washed, "the forced hover wash was not laid on {settings:?}");
 }

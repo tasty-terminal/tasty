@@ -1,14 +1,15 @@
 //! 도구 모음 위젯: 구분선 아래에 항목 목록의 버튼을 차례로 놓는다.
 
 use super::super::view::{
-    DropdownTail, SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_item,
-    paint_alert_badge,
+    DrawSink, DropdownTail, SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_item,
+    draw_ghost_block_item_with, paint_alert_badge,
 };
+use crate::{ItemAction, ItemLook, ToolbarItemSpec};
 use tasty_icons as icons;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::STRUCT_GAP_2;
-use tasty_ui_widgets::vspace;
+use tasty_ui_widgets::{ControlSize, vspace};
 
 /// 구분선이 차지하는 세로 길이. egui `Separator`의 기본값과 같다.
 const SEPARATOR_SPACING: LogicalPx = LogicalPx(6.0);
@@ -88,4 +89,134 @@ pub(crate) fn draw(
         }
     }
     vspace(ui, th.spacing_sm);
+}
+
+/// 항목 하나의 높이. 아이콘만 있는 항목(Collapse)은 sm IconButton, 나머지는 사이드바 버튼 행이다.
+fn spec_height(th: &Theme, item: &ToolbarItemSpec<'_>) -> f32 {
+    if item.icon_only {
+        ControlSize::Sm.height(th)
+    } else {
+        btn_height(th)
+    }
+}
+
+/// 항목 목록을 받은 도구 모음의 길이: 구분선, 항목마다 위 간격과 항목 높이, 아래 여백.
+pub(crate) fn spec_length(th: &Theme, items: &[ToolbarItemSpec<'_>]) -> LogicalPx {
+    LogicalPx(
+        SEPARATOR_SPACING.value()
+            + items
+                .iter()
+                .map(|item| STRUCT_GAP_2.value() + spec_height(th, item))
+                .sum::<f32>()
+            + th.spacing_sm.value(),
+    )
+}
+
+/// 항목 목록을 받은 도구 모음(정본 키트 `Toolbar` 세로). 항목은 전폭 행이고, 아이콘만 있는 항목은 행 끝(`space-xs`
+/// 들여)의 sm IconButton이며 라벨은 작업 영역 쪽 툴팁이다. 항목의 `look`이 있으면 그 상태로 고정해 그린다.
+pub(crate) fn draw_specs(
+    ui: &mut egui::Ui,
+    props: &SidebarFullProps<'_>,
+    items: &[ToolbarItemSpec<'_>],
+    sink: &mut DrawSink,
+) {
+    let th = props.theme;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.add(egui::Separator::default().spacing(SEPARATOR_SPACING.value()));
+    for (index, item) in items.iter().enumerate() {
+        vspace(ui, STRUCT_GAP_2);
+        let open = item.action == ItemAction::Tools && props.tools_open;
+        let response = if item.icon_only {
+            draw_icon_item(ui, props, index, item, open, sink)
+        } else {
+            draw_ghost_block_item_with(
+                ui,
+                th,
+                Some(item.icon),
+                item.label,
+                item.dropdown.then_some(DropdownTail { open }),
+                item.look,
+                item.count,
+            )
+        };
+        if let Some(anchor) = anchor_of(item.action) {
+            anchor.record(ui, props.scope, response.rect);
+        }
+        sink.resize_priority_hovered |= response.hovered();
+        if response.clicked() {
+            match item.action {
+                ItemAction::Tools => sink
+                    .actions
+                    .push(SidebarFullAction::ToolsClicked(response.rect)),
+                ItemAction::Plugins => sink.actions.push(SidebarFullAction::Plugins),
+                ItemAction::Settings => sink.actions.push(SidebarFullAction::Settings),
+                ItemAction::Collapse => sink.actions.push(SidebarFullAction::Collapse),
+                ItemAction::None => {}
+            }
+        }
+    }
+    vspace(ui, th.spacing_sm);
+}
+
+fn anchor_of(action: ItemAction) -> Option<crate::SidebarAnchor> {
+    match action {
+        ItemAction::Tools => Some(crate::SidebarAnchor::Tools),
+        ItemAction::Plugins => Some(crate::SidebarAnchor::Plugins),
+        ItemAction::Settings => Some(crate::SidebarAnchor::Settings),
+        ItemAction::Collapse => Some(crate::SidebarAnchor::Collapse),
+        ItemAction::None => None,
+    }
+}
+
+/// 아이콘만 있는 항목: 행 끝에서 `space-xs` 들인 sm IconButton(정본 키트 `ToolbarItem iconOnly` 세로).
+fn draw_icon_item(
+    ui: &mut egui::Ui,
+    props: &SidebarFullProps<'_>,
+    index: usize,
+    item: &ToolbarItemSpec<'_>,
+    open: bool,
+    sink: &mut DrawSink,
+) -> egui::Response {
+    let th = props.theme;
+    let size = ControlSize::Sm.height(th);
+    let (row, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), size), egui::Sense::hover());
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(row.right() - th.spacing_xs.value() - size, row.top()),
+        egui::vec2(size, size),
+    );
+    let response = ui.interact(
+        rect,
+        ui.id().with(("toolbar-icon-item", index)),
+        egui::Sense::CLICK,
+    );
+    let look = item.look.unwrap_or(if open {
+        ItemLook::Open
+    } else if response.is_pointer_button_down_on() {
+        ItemLook::Press
+    } else if response.hovered() {
+        ItemLook::Hover
+    } else {
+        ItemLook::Rest
+    });
+    let color = tasty_ui_widgets::paint_icon_button_state(
+        ui.painter(),
+        th,
+        rect,
+        tasty_ui_widgets::IconButtonState::ghost(
+            look != ItemLook::Rest,
+            matches!(look, ItemLook::Press | ItemLook::Open),
+        ),
+    );
+    let glyph = ControlSize::Sm.icon_glyph(th);
+    let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
+    item.icon.image(glyph, color).paint_at(ui, icon);
+    sink.tooltips.extend(tasty_ui_widgets::hover_tooltip_toward(
+        ui,
+        th,
+        &response,
+        item.label,
+        props.work_area.tooltip_placement(),
+    ));
+    response
 }

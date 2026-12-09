@@ -52,6 +52,7 @@ impl SummaryData {
                 .as_ref()
                 .map(|(tone, title, time)| (*tone, title.as_str(), time.as_str())),
             open,
+            hover: false,
         }
     }
 }

@@ -19,9 +19,9 @@ use tasty_type_geometry::length::LogicalPx;
 const ALL_SIDES: &[BaySide] = &[BaySide::Left, BaySide::Right, BaySide::Top, BaySide::Bottom];
 const LEFT_AND_RIGHT: &[BaySide] = &[BaySide::Left, BaySide::Right];
 
-/// 내장 위젯의 종류.
+/// 사이드바에 놓는 내장 위젯의 종류.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BayWidget {
+pub enum BayWidget {
     /// 워드마크와 접기 버튼 한 줄. 지금 화면이 둘을 같은 줄에 두어 한 위젯으로 묶었다.
     Header,
     Workspaces,
@@ -29,8 +29,24 @@ pub(super) enum BayWidget {
     Toolbar,
 }
 
-/// 메인 창 사이드바(사이드바가 선 좌·우 변의 Bay)의 위젯 목록. 위에서 아래 순서다.
-pub(super) const DEFAULT_STACK: [BayWidget; 4] = [
+/// 위젯 목록에 더하는 입력: 위젯마다의 길이와 도구 모음 항목. 본체는 [`StackInput::DEFAULT`]를 쓴다.
+pub(super) struct StackInput<'s> {
+    /// 위젯 목록과 같은 순서의 길이(세로 논리 px). `None`이면 위젯이 제 길이를 쓴다.
+    pub(super) lengths: &'s [Option<f32>],
+    /// 도구 모음 위젯의 항목. `None`이면 기본 세 항목이다.
+    pub(super) toolbar: Option<&'s [crate::ToolbarItemSpec<'s>]>,
+}
+
+impl StackInput<'_> {
+    pub(super) const DEFAULT: StackInput<'static> = StackInput {
+        lengths: &[],
+        toolbar: None,
+    };
+}
+
+/// 메인 창 사이드바(사이드바가 선 좌·우 변의 Bay)의 기본 위젯 목록. 위에서 아래 순서다. 본체는 상·하 바에 놓인
+/// 한 번만 놓는 위젯을 이 목록에서 뺀 목록을 넘긴다.
+pub const DEFAULT_STACK: [BayWidget; 4] = [
     BayWidget::Header,
     BayWidget::Workspaces,
     BayWidget::Notifications,
@@ -61,14 +77,20 @@ impl BayWidget {
     }
 
     /// 위젯이 축 방향으로 차지하는 길이. 고정 길이는 Theme 토큰과 `ui`의 간격·글꼴에서 계산한다.
-    pub(super) fn length(self, ui: &egui::Ui, props: &SidebarFullProps<'_>) -> StackLength {
+    pub(super) fn length(
+        self,
+        ui: &egui::Ui,
+        props: &SidebarFullProps<'_>,
+        input: &StackInput<'_>,
+    ) -> StackLength {
         match self {
             Self::Header => StackLength::Fixed(header::length(ui, props.theme)),
             Self::Workspaces => StackLength::Fill(1.0),
             Self::Notifications => StackLength::Fixed(notifications::length(props.theme)),
-            Self::Toolbar => {
-                StackLength::Fixed(toolbar::length(props.theme, &toolbar::DEFAULT_ITEMS))
-            }
+            Self::Toolbar => StackLength::Fixed(match input.toolbar {
+                Some(items) => toolbar::spec_length(props.theme, items),
+                None => toolbar::length(props.theme, &toolbar::DEFAULT_ITEMS),
+            }),
         }
     }
 
@@ -77,7 +99,13 @@ impl BayWidget {
         !matches!(self, Self::Workspaces)
     }
 
-    fn draw(self, ui: &mut egui::Ui, props: &SidebarFullProps<'_>, sink: &mut DrawSink) {
+    fn draw(
+        self,
+        ui: &mut egui::Ui,
+        props: &SidebarFullProps<'_>,
+        input: &StackInput<'_>,
+        sink: &mut DrawSink,
+    ) {
         match self {
             Self::Header => header::draw(ui, props, sink),
             Self::Workspaces => workspaces::draw(
@@ -88,33 +116,45 @@ impl BayWidget {
                 &mut sink.tooltips,
             ),
             Self::Notifications => notifications::draw(ui, props, sink),
-            Self::Toolbar => toolbar::draw(
-                ui,
-                props,
-                &toolbar::DEFAULT_ITEMS,
-                &mut sink.actions,
-                &mut sink.resize_priority_hovered,
-            ),
+            Self::Toolbar => match input.toolbar {
+                Some(items) => toolbar::draw_specs(ui, props, items, sink),
+                None => toolbar::draw(
+                    ui,
+                    props,
+                    &toolbar::DEFAULT_ITEMS,
+                    &mut sink.actions,
+                    &mut sink.resize_priority_hovered,
+                ),
+            },
         }
     }
 }
 
 /// `side` 변의 Bay에 위젯 목록을 세로로 그린다. `ui`의 남은 영역이 Bay다.
 ///
-/// 고정 길이의 합이 Bay보다 길면 Bay 전체를 스크롤한다. 넘치지 않으면 스크롤 영역을 만들지 않는다.
+/// 고정 길이의 합이 Bay보다 길면 Bay 전체를 스크롤한다. 넘치지 않으면 스크롤 영역을 만들지 않는다. 스크롤 영역을
+/// 만들었는지 돌려준다.
+/// `input.lengths`가 길이를 준 위젯은 그 길이를 고정으로 차지한다(워크스페이스 목록도 채우기 대신 그 길이).
 pub(super) fn draw_stack(
     ui: &mut egui::Ui,
     side: BaySide,
-    stack: &[BayWidget],
     props: &SidebarFullProps<'_>,
+    input: &StackInput<'_>,
     sink: &mut DrawSink,
-) {
-    let stack: Vec<BayWidget> = stack
+) -> bool {
+    let (stack, lengths): (Vec<BayWidget>, Vec<StackLength>) = props
+        .widgets
         .iter()
-        .copied()
-        .filter(|kind| kind.allows(side))
-        .collect();
-    let lengths: Vec<StackLength> = stack.iter().map(|kind| kind.length(ui, props)).collect();
+        .enumerate()
+        .filter(|(_, kind)| kind.allows(side))
+        .map(|(i, kind)| {
+            let length = match input.lengths.get(i).copied().flatten() {
+                Some(length) => StackLength::Fixed(LogicalPx(length)),
+                None => kind.length(ui, props, input),
+            };
+            (*kind, length)
+        })
+        .unzip();
     let bay = ui.available_rect_before_wrap();
     let solved = solve_stack(LogicalPx(bay.height()), &lengths);
 
@@ -147,7 +187,7 @@ pub(super) fn draw_stack(
             if kind.clips_to_slot() {
                 child.set_clip_rect(slot.intersect(ui.clip_rect()));
             }
-            kind.draw(&mut child, props, sink);
+            kind.draw(&mut child, props, input, sink);
         }
     };
 
@@ -166,4 +206,5 @@ pub(super) fn draw_stack(
     } else {
         draw_at(ui, bay.min);
     }
+    solved.overflows
 }

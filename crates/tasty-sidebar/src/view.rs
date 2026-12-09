@@ -63,39 +63,48 @@ impl SidebarScope {
     }
 }
 
-/// 작업 영역이 사이드바의 어느 쪽에 있는지. 사이드바는 자기가 선 변을 모르고 이 방향으로 접기 글리프와 툴팁
-/// 방향을 정한다. 왼쪽 변의 사이드바는 `Right`, 오른쪽 변의 사이드바는 `Left`다.
+/// 작업 영역이 바의 어느 쪽에 있는지. 바는 자기가 선 변을 모르고 이 방향으로 접기 글리프와 툴팁 방향을 정한다.
+/// 왼쪽 변의 사이드바는 `Right`, 오른쪽 변의 사이드바는 `Left`, 상단바는 `Below`, 하단바는 `Above`다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkAreaSide {
     Left,
     #[default]
     Right,
+    /// 작업 영역이 바 위에 있다(하단바).
+    Above,
+    /// 작업 영역이 바 아래에 있다(상단바).
+    Below,
 }
 
 impl WorkAreaSide {
-    /// `side` 변에 선 사이드바에서 본 작업 영역의 방향. 오른쪽 변이면 `Left`, 그 밖의 변은 `Right`다.
+    /// `side` 변에 선 바에서 본 작업 영역의 방향.
     pub fn facing(side: tasty_bay_layout::BaySide) -> Self {
-        if side == tasty_bay_layout::BaySide::Right {
-            Self::Left
-        } else {
-            Self::Right
+        match side {
+            tasty_bay_layout::BaySide::Left => Self::Right,
+            tasty_bay_layout::BaySide::Right => Self::Left,
+            tasty_bay_layout::BaySide::Top => Self::Below,
+            tasty_bay_layout::BaySide::Bottom => Self::Above,
         }
     }
 
-    /// 사이드바 항목의 툴팁 방향. 두 변 모두 작업 영역 쪽이다. 오른쪽 변의 사이드바(작업 영역이 왼쪽)는 항목 왼쪽,
-    /// 왼쪽 변의 사이드바는 항목 오른쪽에 띄운다. 행 안 작은 표시의 툴팁은 이 방향을 따르지 않는다(표시 위, 끝 맞춤).
+    /// 바 항목의 툴팁 방향. 모든 변에서 작업 영역 쪽이다. 사이드바 행 안 작은 표시의 툴팁은 이 방향을 따르지 않는다
+    /// (표시 위, 끝 맞춤).
     pub fn tooltip_placement(self) -> tasty_ui_widgets::TooltipPlacement {
         match self {
             Self::Left => tasty_ui_widgets::TooltipPlacement::Left,
             Self::Right => tasty_ui_widgets::TooltipPlacement::Right,
+            Self::Above => tasty_ui_widgets::TooltipPlacement::Top,
+            Self::Below => tasty_ui_widgets::TooltipPlacement::Bottom,
         }
     }
 
-    /// 접기 버튼의 글리프. 사이드바가 접히는 창 변(작업 영역의 반대쪽)을 가리킨다.
+    /// 접기 글리프. 바가 접히는 창 변(작업 영역의 반대쪽)을 가리킨다(정본 `COLLAPSE_GLYPH`).
     pub fn collapse_glyph(self) -> icons::Icon {
         match self {
             Self::Left => icons::CHEVRONS_RIGHT,
             Self::Right => icons::CHEVRONS_LEFT,
+            Self::Above => icons::CHEVRON_DOWN,
+            Self::Below => icons::CHEVRON_UP,
         }
     }
 }
@@ -107,6 +116,8 @@ pub struct SidebarFullProps<'a> {
     pub scope: SidebarScope,
     /// 작업 영역이 놓인 쪽. 접기 글리프와 툴팁 방향을 정한다.
     pub work_area: WorkAreaSide,
+    /// 위에서 아래로 그릴 위젯 목록. 본체는 [`crate::DEFAULT_STACK`]에서 다른 바에 놓인 위젯을 뺀 목록을 넘긴다.
+    pub widgets: &'a [crate::BayWidget],
     /// 워크스페이스 slot 키캡 문자를 읽을 키바인딩 설정 (switch-number overlay).
     pub kb: &'a tasty_settings::KeybindingSettings,
     pub workspaces: &'a [WorkspaceEntryView],
@@ -201,6 +212,8 @@ pub struct SidebarFullDrawResult {
     /// 이번 패스에 작업 영역 쪽으로 정해 띄워 실제로 보인 툴팁의 사각형. 작업 영역의 네이티브 콘텐츠(WebView)가
     /// 그 자리를 비우도록 호출부가 넘긴다.
     pub tooltips: Vec<egui::Rect>,
+    /// 위젯이 사이드바보다 길어 세로 스크롤 영역을 만들었는지.
+    pub scrolls: bool,
 }
 
 /// 위젯이 그리는 동안 모으는 결과.
@@ -217,6 +230,13 @@ pub(super) fn btn_height(th: &Theme) -> f32 {
 
 /// Plugins 버튼의 "확인 필요" danger 배지 (개수 표기 pill). 버튼 우측 가장자리 세로 중앙에 그린다.
 pub(super) fn paint_alert_badge(ui: &egui::Ui, th: &Theme, btn_rect: egui::Rect, count: usize) {
+    let size = alert_badge_size(ui, th, count);
+    let center = egui::pos2(btn_rect.right() - size.x / 2.0 - 10.0, btn_rect.center().y);
+    paint_alert_badge_in(ui, th, egui::Rect::from_center_size(center, size), count);
+}
+
+/// "확인 필요" 배지의 크기. 높이 15, 숫자 양옆 4씩, 폭은 높이 이상이다.
+pub(super) fn alert_badge_size(ui: &egui::Ui, th: &Theme, count: usize) -> egui::Vec2 {
     let h = 15.0;
     let galley = ui.painter().layout_no_wrap(
         count.to_string(),
@@ -224,11 +244,26 @@ pub(super) fn paint_alert_badge(ui: &egui::Ui, th: &Theme, btn_rect: egui::Rect,
         egui::Color32::from(th.text_on_accent()),
     );
     let pad = 4.0;
-    let w = (galley.size().x + pad * 2.0).max(h);
-    let center = egui::pos2(btn_rect.right() - w / 2.0 - 10.0, btn_rect.center().y);
-    let badge_rect = egui::Rect::from_center_size(center, egui::vec2(w, h));
-    ui.painter()
-        .rect_filled(badge_rect, h / 2.0, egui::Color32::from(th.accent_danger()));
+    egui::vec2((galley.size().x + pad * 2.0).max(h), h)
+}
+
+/// "확인 필요" 배지를 `badge_rect`에 그린다.
+pub(super) fn paint_alert_badge_in(
+    ui: &egui::Ui,
+    th: &Theme,
+    badge_rect: egui::Rect,
+    count: usize,
+) {
+    let galley = ui.painter().layout_no_wrap(
+        count.to_string(),
+        egui::FontId::proportional(th.badge_font_size().value()),
+        egui::Color32::from(th.text_on_accent()),
+    );
+    ui.painter().rect_filled(
+        badge_rect,
+        badge_rect.height() / 2.0,
+        egui::Color32::from(th.accent_danger()),
+    );
     let gp = egui::pos2(
         badge_rect.center().x - galley.size().x / 2.0,
         badge_rect.center().y - galley.size().y / 2.0,
@@ -250,12 +285,44 @@ pub fn draw_full_sidebar_view(
         tooltips: Vec::new(),
     };
 
-    widgets::draw_stack(ui, side, &widgets::DEFAULT_STACK, props, &mut sink);
+    let scrolls = widgets::draw_stack(ui, side, props, &widgets::StackInput::DEFAULT, &mut sink);
 
     SidebarFullDrawResult {
         actions: sink.actions,
         resize_priority_hovered: sink.resize_priority_hovered,
         tooltips: sink.tooltips,
+        scrolls,
+    }
+}
+
+impl SidebarFullProps<'_> {
+    /// [`draw_full_sidebar_view`]에 위젯마다의 길이와 도구 모음 항목을 더해 그린다(정본 키트 `Widget length`·
+    /// `Toolbar items`).
+    ///
+    /// `lengths`는 `widgets`와 같은 순서의 위젯 길이다. 세로 길이의 논리 px(UI 배율을 곱한 값)이고, `None`이거나
+    /// 목록보다 짧으면 그 위젯은 제 길이를 쓴다. 길이를 받은 위젯은 그 길이를 차지하고 내용이 더 길면 위젯 끝에서
+    /// 잘린다. `toolbar`가 있으면 도구 모음 위젯이 기본 세 항목 대신 그 항목을 위에서부터 그리고, 항목의 `look`이
+    /// 있으면 그 상태로 고정해 그린다.
+    pub fn draw_with(
+        &self,
+        ui: &mut egui::Ui,
+        side: tasty_bay_layout::BaySide,
+        lengths: &[Option<f32>],
+        toolbar: Option<&[crate::ToolbarItemSpec<'_>]>,
+    ) -> SidebarFullDrawResult {
+        let mut sink = DrawSink {
+            actions: Vec::new(),
+            resize_priority_hovered: false,
+            tooltips: Vec::new(),
+        };
+        let input = widgets::StackInput { lengths, toolbar };
+        let scrolls = widgets::draw_stack(ui, side, self, &input, &mut sink);
+        SidebarFullDrawResult {
+            actions: sink.actions,
+            resize_priority_hovered: sink.resize_priority_hovered,
+            tooltips: sink.tooltips,
+            scrolls,
+        }
     }
 }
 
@@ -286,22 +353,48 @@ pub(super) fn draw_ghost_block_item(
     label: &str,
     dropdown: Option<DropdownTail>,
 ) -> egui::Response {
+    draw_ghost_block_item_with(ui, th, leading_icon, label, dropdown, None, 0)
+}
+
+/// [`draw_ghost_block_item`]에 고정 상태와 개수 배지를 더한 것. `look`이 있으면 포인터와 관계없이 그 상태의
+/// 바탕과 잉크로 그린다. `count`가 0보다 크면 항목 끝(드롭다운이면 chevron 앞, `space-xs` 띄워)에 danger 배지를
+/// 그린다.
+pub(super) fn draw_ghost_block_item_with(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    leading_icon: Option<icons::Icon>,
+    label: &str,
+    dropdown: Option<DropdownTail>,
+    look: Option<crate::ItemLook>,
+    count: usize,
+) -> egui::Response {
+    use crate::ItemLook;
     let full_width = ui.available_width();
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(full_width, btn_height(th)), egui::Sense::click());
     let open = dropdown.is_some_and(|tail| tail.open);
-    let pressed = resp.is_pointer_button_down_on() || open;
-    if pressed {
-        ui.painter()
-            .rect_filled(rect, 4.0, th.active_overlay.to_egui_premultiplied());
+    let look = look.unwrap_or(if resp.is_pointer_button_down_on() || open {
+        ItemLook::Press
     } else if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, 4.0, th.hover_overlay.to_egui_premultiplied());
-    }
-    let color: egui::Color32 = if resp.hovered() || pressed {
-        th.text_primary().into()
+        ItemLook::Hover
     } else {
+        ItemLook::Rest
+    });
+    match look {
+        ItemLook::Press | ItemLook::Open => {
+            ui.painter()
+                .rect_filled(rect, 4.0, th.active_overlay.to_egui_premultiplied());
+        }
+        ItemLook::Hover => {
+            ui.painter()
+                .rect_filled(rect, 4.0, th.hover_overlay.to_egui_premultiplied());
+        }
+        ItemLook::Rest => {}
+    }
+    let color: egui::Color32 = if look == ItemLook::Rest {
         th.text_secondary().into()
+    } else {
+        th.text_primary().into()
     };
     let mut text_x = rect.min.x + 10.0;
     if let Some(icon) = leading_icon {
@@ -320,8 +413,22 @@ pub(super) fn draw_ghost_block_item(
         egui::FontId::proportional(th.sidebar_button_label_font_size.value()),
         color,
     );
-    if dropdown.is_some() {
-        paint_dropdown_chevron(ui, th, rect, color);
+    let chevron = dropdown.map(|_| paint_dropdown_chevron(ui, th, rect, color));
+    if count > 0 {
+        match chevron {
+            Some(glyph) => {
+                let size = alert_badge_size(ui, th, count);
+                let badge = egui::Rect::from_min_size(
+                    egui::pos2(
+                        glyph.left() - th.spacing_xs.value() - size.x,
+                        rect.center().y - size.y / 2.0,
+                    ),
+                    size,
+                );
+                paint_alert_badge_in(ui, th, badge, count);
+            }
+            None => paint_alert_badge(ui, th, rect, count),
+        }
     }
     resp
 }
@@ -354,6 +461,7 @@ mod tests {
             level_labels: ["Errors", "Warnings", "Info"],
             latest: None,
             open: false,
+            hover: false,
         };
 
     use super::widgets::workspaces::{
@@ -608,6 +716,7 @@ mod tests {
                 let props = SidebarFullProps {
                     scope: crate::SidebarScope::MAIN,
                     work_area: crate::view::WorkAreaSide::Right,
+                    widgets: &crate::DEFAULT_STACK,
                     theme: &theme,
                     kb: &kb,
                     workspaces: &workspaces,
@@ -670,6 +779,7 @@ mod tests {
                 let props = SidebarFullProps {
                     scope: crate::SidebarScope::MAIN,
                     work_area: crate::view::WorkAreaSide::Right,
+                    widgets: &crate::DEFAULT_STACK,
                     theme,
                     kb: &kb,
                     workspaces,
@@ -960,6 +1070,7 @@ mod tests {
         SidebarFullProps {
             scope: crate::SidebarScope::MAIN,
             work_area: crate::view::WorkAreaSide::Right,
+            widgets: &crate::DEFAULT_STACK,
             theme,
             kb,
             workspaces,
@@ -1219,6 +1330,7 @@ mod tests {
                 let props = SidebarFullProps {
                     scope: crate::SidebarScope::MAIN,
                     work_area: crate::view::WorkAreaSide::Right,
+                    widgets: &crate::DEFAULT_STACK,
                     theme: &theme,
                     kb: &kb,
                     workspaces: &workspaces,

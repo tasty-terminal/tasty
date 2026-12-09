@@ -187,6 +187,7 @@ pub fn draw_full_sidebar(
         let props = SidebarFullProps {
             scope: SidebarScope::MAIN,
             work_area,
+            widgets: &tasty_sidebar::DEFAULT_STACK,
             notifications: &notifications,
             theme: &th,
             kb: &engine.settings.keybindings,

@@ -53,6 +53,14 @@ pub fn separator_line(rect: egui::Rect, toward: WorkAreaSide, width: f32) -> [eg
             let x = rect.right() - half;
             [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())]
         }
+        WorkAreaSide::Above => {
+            let y = rect.top() + half;
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)]
+        }
+        WorkAreaSide::Below => {
+            let y = rect.bottom() - half;
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)]
+        }
     }
 }
 

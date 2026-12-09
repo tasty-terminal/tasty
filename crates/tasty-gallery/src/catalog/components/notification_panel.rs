@@ -175,6 +175,7 @@ pub fn draw_summary(ui: &mut egui::Ui, th: &Theme) {
                         None
                     },
                     open: name == "Open",
+                    hover: false,
                 };
                 egui::Frame::new()
                     .fill(th.bg_sidebar().to_egui())

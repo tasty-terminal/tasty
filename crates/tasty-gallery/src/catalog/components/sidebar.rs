@@ -4,7 +4,6 @@ use tasty_bay_layout::BaySide;
 use tasty_i18n::t;
 use tasty_sidebar::{
     CategorySectionView, SidebarFullProps, SidebarScope, WorkAreaSide, WorkspaceEntryView,
-    draw_full_sidebar_view,
 };
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
@@ -189,11 +188,12 @@ fn quiet_notifications() -> NotificationSummary<'static> {
         ],
         latest: None,
         open: false,
+        hover: false,
     }
 }
 
 /// 본체 사이드바 뷰로 `size` 크기의 펼친 사이드바를 그린다. 바탕과 모서리는 표본이 깔고 안쪽은
-/// `tasty_sidebar::draw_full_sidebar_view`가 그린다. 한 화면의 표본마다 `scope`를 다르게 준다.
+/// 본체 `tasty_sidebar::draw_full_sidebar_view`와 같은 위젯 목록 그리기(`SidebarFullProps::draw_with`)가 그린다. 한 화면의 표본마다 `scope`를 다르게 준다.
 /// `side`는 표본 사이드바가 선 변이다. 접기 글리프와 툴팁 방향은 그 변에서 본 작업 영역 쪽으로 정해진다.
 pub(crate) fn sidebar_view(
     ui: &mut egui::Ui,
@@ -227,17 +227,58 @@ pub(crate) fn sidebar_contents(
     workspaces: &[WorkspaceEntryView],
     categories: Option<&[CategorySectionView]>,
 ) -> tasty_sidebar::SidebarFullDrawResult {
-    let kb = tasty_settings::KeybindingSettings::default();
     let notifications = quiet_notifications();
+    let sample = SidebarSample {
+        widgets: &tasty_sidebar::DEFAULT_STACK,
+        lengths: &[],
+        toolbar: None,
+        notifications: &notifications,
+        plugin_alert: 0,
+        tools_open: false,
+    };
+    sidebar_contents_with(
+        ui, theme, scope, side, rect, workspaces, categories, &sample,
+    )
+    .0
+}
+
+/// 표본 사이드바가 바꿔 그리는 입력: 위젯 목록과 위젯 길이, 도구 모음 항목, 알림 요약, Plugins 배지 수, Tools
+/// 메뉴가 열린 표시.
+pub(crate) struct SidebarSample<'a> {
+    pub(crate) widgets: &'a [tasty_sidebar::BayWidget],
+    /// `widgets`와 같은 순서의 위젯 길이(세로 논리 px, UI 배율을 곱한 값). `None`이면 위젯이 제 길이를 쓴다.
+    pub(crate) lengths: &'a [Option<f32>],
+    /// 도구 모음 위젯의 항목. `None`이면 기본 세 항목이다.
+    pub(crate) toolbar: Option<&'a [tasty_sidebar::ToolbarItemSpec<'a>]>,
+    pub(crate) notifications: &'a NotificationSummary<'a>,
+    pub(crate) plugin_alert: usize,
+    pub(crate) tools_open: bool,
+}
+
+/// [`sidebar_contents`]에 위젯 목록·알림·배지·Tools 열림을 따로 준다. 안쪽 UI가 차지한 사각형(위젯을 위에서부터
+/// 쌓은 내용의 끝까지)을 함께 돌려준다.
+#[allow(clippy::too_many_arguments)] // 이유: sidebar_contents의 인자에 표본 입력 하나를 더한 모양이라 호출부가 같은 순서로 읽힌다
+pub(crate) fn sidebar_contents_with(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    scope: SidebarScope,
+    side: BaySide,
+    rect: egui::Rect,
+    workspaces: &[WorkspaceEntryView],
+    categories: Option<&[CategorySectionView]>,
+    sample: &SidebarSample<'_>,
+) -> (tasty_sidebar::SidebarFullDrawResult, egui::Rect) {
+    let kb = tasty_settings::KeybindingSettings::default();
     let props = SidebarFullProps {
         scope,
         work_area: WorkAreaSide::facing(side),
+        widgets: sample.widgets,
         theme,
         kb: &kb,
         workspaces,
         categories,
         drag: None,
-        notifications: &notifications,
+        notifications: sample.notifications,
         tools_label: t("sidebar.tools_button"),
         collapse_label: t("sidebar.collapse_button"),
         plugins_label: t("button.plugins"),
@@ -247,8 +288,8 @@ pub(crate) fn sidebar_contents(
         occupied_hover: t("attach.occupied_workspace"),
         mirror_hover: t("attach.mirror_workspace"),
         mirror_pill_label: t("attach.mirror_pill_label"),
-        plugin_alert: 0,
-        tools_open: false,
+        plugin_alert: sample.plugin_alert,
+        tools_open: sample.tools_open,
         workspace_switch_held: false,
         category_switch_held: false,
     };
@@ -259,7 +300,8 @@ pub(crate) fn sidebar_contents(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    draw_full_sidebar_view(&mut child, &props, side)
+    let result = props.draw_with(&mut child, side, sample.lengths, sample.toolbar);
+    (result, child.min_rect())
 }
 
 /// 표본 사이드바의 크기. 폭은 기본 폭 단계(medium)이고 UI 배율을 타지 않는다.
