@@ -600,9 +600,21 @@ Linux(WebKitGTK 2.50.4, Noto Sans CJK 전 변종 설치, 전용 Xvfb) 측정값�
 - OS 로케일이 `en_US`일 때 찾기 막대에 `ko`·`ja`를 표시하면 ▲▼ 버튼 글리프의 대체 글꼴이 바뀌어 다른 로케일과 같은 모양이 된다.
 - 언어팩 코드의 `_`는 `lang`에 그대로 들어간다. `lang="zh_CN"`의 계산된 locale은 `zh_CN`이고 한자 형태는 `zh-Hans`, `zh-CN`과 픽셀이 같다. `ko_KR`, `ja_JP`도 `ko`, `ja`와 같다.
 
-현재 한계: 네이티브 tooltip은 앱 문구지만 Linux(WebKitGTK)에서 측정한 결과 `lang`이 닿지 않아 OS 로케일의 형태를 따른다. 위 측정에서 중국어 간체 UI의 tooltip은 `zh_CN` 외 로케일에서 일본어 형태다. 고치려면 HTML tooltip이 필요하므로 Windows와 macOS를 측정한 뒤 정한다.
+Windows(WebView2, Windows 11 Pro 10.0.26200)와 macOS(WKWebView, macOS 27.2.1)는 OS 로케일이 한국어일 때만 쟀다. 앱 언어는 `zh-Hans`이고 격리 debug 인스턴스다. 같은 WebView2에서 기준 글자를 `lang` 없음·`ja`·`ko`·`zh-Hans`로 그리면 `zh-Hans`만 간체 형태이고 나머지 셋은 일본어 형태다.
 
-이 코드는 모든 OS에 공통이지만 Windows(WebView2)와 macOS(WKWebView), 글꼴 구성이 다른 Linux에서는 표시 결과를 측정하지 않았다. 이 절의 동작은 이 측정 범위의 사실이며 다른 WebView에서 같다고 확인하지 않았다. 접는 콜아웃 `summary`는 `ko_KR`·`zh_CN`에서 캡처했고 `ja_JP`·`en_US`에서는 캡처하지 않았다. 원격 상태, 큰 파일, 불러오기 실패, 복사 버튼, 이미지 실패 문구의 형태는 캡처하지 않았고 표시 여부만 시험으로 확인한다. WebView 내용은 `ui.screenshot`에 담기지 않으므로 형태 확인은 [OS 화면 캡처](../../../ai-verification/screenshot-methods.md#os-화면-캡처)로 한다.
+| 대상 | Windows `ko-KR` | macOS `ko_KR` |
+|---|---|---|
+| 포커스한 주소 칸 `input` | 간체 형태 | 간체 형태 |
+| 찾기 칸 | 측정하지 못했다 | 간체 형태 |
+| 목차 버튼, 기본 콜아웃 라벨, 이미지 실패 안내, 빈 문서 안내 | □ 없음 | □ 없음 |
+| 포커스 전 경로 표시, 문서 본문 | 일본어 형태 | 일본어 형태 |
+| 네이티브 tooltip(`title`) | 측정하지 못했다 | 일본어 형태(`lang`이 `ja`·`zh-Hans`·없음 모두) |
+
+Windows의 찾기 칸은 OS 합성 Ctrl+F와 찾기 아이콘 클릭으로 찾기 막대가 열리지 않았고, 네이티브 tooltip은 합성 hover로 뜨지 않아 재지 못했다.
+
+현재 한계: 네이티브 tooltip은 앱 문구지만 Linux(WebKitGTK)와 macOS(WKWebView)에서 측정한 결과 `lang`이 닿지 않아 OS 로케일의 형태를 따른다. 위 측정에서 중국어 간체 UI의 tooltip은 Linux `zh_CN` 외 로케일과 macOS `ko_KR`에서 일본어 형태다. 고치려면 HTML tooltip이 필요하다. Windows(WebView2)의 tooltip은 측정하지 못했다.
+
+이 코드는 모든 OS에 공통이다. Windows(WebView2)와 macOS(WKWebView)는 한국어 OS 로케일만 쟀고 일본어·중국어·영어 로케일과 글꼴 구성이 다른 Linux에서는 표시 결과를 측정하지 않았다. 이 절의 동작은 이 측정 범위의 사실이며 다른 로케일과 WebView에서 같다고 확인하지 않았다. 접는 콜아웃 `summary`는 `ko_KR`·`zh_CN`에서 캡처했고 `ja_JP`·`en_US`에서는 캡처하지 않았다. 원격 상태, 큰 파일, 불러오기 실패, 복사 버튼, 이미지 실패 문구의 형태는 캡처하지 않았고 표시 여부만 시험으로 확인한다. WebView 내용은 `ui.screenshot`에 담기지 않으므로 형태 확인은 [OS 화면 캡처](../../../ai-verification/screenshot-methods.md#os-화면-캡처)로 한다.
 
 ## 디자인 토큰 매핑
 
