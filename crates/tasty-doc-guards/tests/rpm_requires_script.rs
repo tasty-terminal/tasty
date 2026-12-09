@@ -10,9 +10,11 @@
 
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tasty_doc_guards::temp_scratch::Scratch;
 
 fn script() -> PathBuf {
@@ -39,9 +41,27 @@ fn bash() -> PathBuf {
     find_real("bash")
 }
 
+/// `path`에 `body`를 쓰고 권한을 `mode`로 둔다. 쓰기는 자식 셸이 한다. 이 프로세스가 파일을 쓰기로 열면
+/// 그동안 다른 시험 스레드가 fork 한 자식이 쓰기 fd를 물려받아, 그 자식이 exec 하기 전까지 가짜 도구 실행이
+/// `ETXTBSY`로 거부된다(`docs/dev-guide/unit-test-isolation.md` 형태 E). 이 크레이트는 의존성을 두지 않아
+/// `tasty_test_support::write_executable`과 같은 방식을 여기에 둔다.
 fn write_exec(path: &Path, body: &str, mode: u32) {
-    std::fs::write(path, body).expect("파일 쓰기");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("권한");
+    let mut writer = Command::new(find_real("sh"))
+        .args(["-c", "cat > \"$1\" && chmod \"$2\" \"$1\"", "sh"])
+        .arg(path)
+        .arg(format!("{mode:o}"))
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("쓰기 셸");
+    // 다 쓰면 파이프를 닫아 cat에 EOF를 준다.
+    writer
+        .stdin
+        .take()
+        .expect("쓰기 셸 stdin")
+        .write_all(body.as_bytes())
+        .expect("파일 쓰기");
+    let status = writer.wait().expect("쓰기 셸 대기");
+    assert!(status.success(), "{} 쓰기: {status}", path.display());
 }
 
 /// 실물 기본 명령 링크와 가짜 명령을 담은 PATH 폴더를 만든다.
@@ -602,6 +622,72 @@ fn a_real_elf_yields_libc_requires() {
         stdout.lines().any(|l| l.starts_with("libc.so.6(GLIBC_")),
         "{stdout}"
     );
+}
+
+/// 프로세스를 계속 띄우는 스레드들. 시험이 중간에 panic 해도 Drop이 멈추고 회수해, 같은 바이너리의 다른
+/// 시험과 프로세스 생성 자원을 계속 다투지 않게 한다.
+struct Spawners {
+    stop: Arc<AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Spawners {
+    fn start(count: usize) -> Self {
+        let mut spawners = Self {
+            stop: Arc::new(AtomicBool::new(false)),
+            threads: Vec::new(),
+        };
+        let true_bin = find_real("true");
+        for _ in 0..count {
+            let stop = spawners.stop.clone();
+            let true_bin = true_bin.clone();
+            // 하나씩 넣어, 중간 스레드 생성이 panic 해도 이미 띄운 것은 Drop이 회수한다.
+            spawners.threads.push(std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    if let Err(e) = Command::new(&true_bin).status() {
+                        panic!("spawner: {e}");
+                    }
+                }
+            }));
+        }
+        spawners
+    }
+}
+
+impl Drop for Spawners {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let mut failed = 0;
+        for thread in self.threads.drain(..) {
+            if thread.join().is_err() {
+                failed += 1;
+            }
+        }
+        // 이미 panic 중이면 원래 실패를 가리지 않도록 다시 panic 하지 않는다.
+        if failed > 0 && !std::thread::panicking() {
+            panic!("spawner 스레드 {failed}개가 panic 했다");
+        }
+    }
+}
+
+/// 다른 시험 스레드가 프로세스를 계속 띄우는 동안 가짜 도구를 쓰고 곧바로 실행해도 거부되지 않는다.
+/// 이 프로세스가 직접 쓰면 그 사이 fork 된 자식이 쓰기 fd를 물려받아 실행이 `ETXTBSY`로 거부된다.
+#[test]
+fn a_fake_tool_written_beside_spawning_threads_runs() {
+    let spawners = Spawners::start(12);
+    let dir = Scratch::new("rpm-fake-tool-busy");
+    let mut busy = 0;
+    for i in 0..200 {
+        let tool = dir.path().join(format!("tool{}", i % 4));
+        write_exec(&tool, "#!/bin/sh\nexit 0\n", 0o755);
+        match Command::new(&tool).status() {
+            Ok(status) => assert!(status.success(), "{status}"),
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => busy += 1,
+            Err(e) => panic!("가짜 도구 실행: {e}"),
+        }
+    }
+    drop(spawners);
+    assert_eq!(busy, 0, "200번 중 {busy}번 ETXTBSY로 거부됐다");
 }
 
 #[test]
