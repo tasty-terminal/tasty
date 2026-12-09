@@ -382,11 +382,7 @@ impl App {
     }
 
     pub(super) fn boot_pump_step_plugins_registered(&mut self, needed: &[String]) -> bool {
-        let hello_pairs = if let Some(mgr) = self.plugin_manager.as_mut() {
-            mgr.pump(std::time::Instant::now())
-        } else {
-            Vec::new()
-        };
+        let hello_pairs = self.pump_plugin_manager(std::time::Instant::now());
         self.finalize_plugin_hello(hello_pairs);
         let Some(engine) = self.engines.pending() else {
             return false;
@@ -814,6 +810,9 @@ mod new_engine_settings_tests;
 
 #[cfg(test)]
 mod register_focus_tests;
+// X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
+mod settings_conform_tests;
 
 #[cfg(test)]
 mod tests {

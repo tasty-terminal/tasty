@@ -13,7 +13,7 @@ pub(in crate::app) struct SessionBoot<'a> {
     pub(in crate::app) journal: &'a mut JournalApplication,
     pub(in crate::app) session: &'a mut EngineSession,
     pub(in crate::app) plugins: Option<&'a mut crate::plugin::PluginManager>,
-    pub(in crate::app) registries: &'a crate::runtime::registries::RuntimeRegistries,
+    pub(in crate::app) services: &'a mut crate::app::services::AppServices,
 }
 
 impl SessionBoot<'_> {
@@ -110,14 +110,27 @@ impl SessionBoot<'_> {
     }
 
     fn pump(&mut self, events: &mut Vec<CoreEvent>) {
-        if let Some(manager) = self.plugins.as_deref_mut() {
-            let hello = manager.pump(Instant::now());
-            events.extend(crate::app::plugin_glue::lifecycle::register_plugin_hellos(
-                self.registries,
-                Some(manager),
-                hello,
-            ));
-        }
+        let hello = self.pump_plugins();
+        events.extend(crate::app::plugin_glue::lifecycle::register_plugin_hellos(
+            &self.services.registries,
+            self.plugins.as_deref_mut(),
+            hello,
+        ));
+    }
+
+    /// 매니저 pump 를 한 번 돌고, 그 pump 후반에서 띄운 기동을 hello 마무리 전에 맞춘다. 수거한 hello 를 돌려준다.
+    /// pump 밖에서 띄운 기동은 부팅 단계가 이 pump 앞에서 맞춘다.
+    pub(in crate::app) fn pump_plugins(&mut self) -> Vec<(String, String)> {
+        let Some(manager) = self.plugins.as_deref_mut() else {
+            return Vec::new();
+        };
+        let hello = manager.pump(Instant::now());
+        crate::app::plugin_settings_conform::conform_boot_session(
+            Some(manager),
+            Some(&mut *self.session),
+            self.services,
+        );
+        hello
     }
 
     fn poll_journal(

@@ -279,3 +279,7 @@ mod rfc3339_tests {
         assert_eq!(s.as_bytes()[16], b':');
     }
 }
+
+// X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
+mod settings_conform_tests;

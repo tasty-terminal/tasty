@@ -138,6 +138,19 @@ prefix = "{prefix}"
         }
     }
 
+    /// `pkg` 를 띄운 것처럼 연결된 호출자 stub 을 붙이고 그 기동 기록을 쌓는다. 설치 목록은 바꾸지 않는다.
+    /// 호스트 시험이 기동 기록 꺼내기와 맞춤을 잴 때 쓴다.
+    pub fn start_caller_stub_for_test(&mut self, pkg: &crate::PluginPackage) -> CallerStub {
+        self.record_start(pkg);
+        self.attach_caller_stub_for_test(&pkg.manifest.id)
+    }
+
+    /// 개발용 자동 reload 를 켠다(`TASTY_PLUGIN_AUTO_RELOAD` 를 켠 부팅과 같은 상태). 환경 변수를 바꾸지 않고
+    /// 호스트 시험이 자동 reload 의 다시 띄우기를 잴 때 쓴다.
+    pub fn enable_auto_reload_for_test(&mut self) {
+        self.set_auto_reload_enabled(true, std::time::Instant::now());
+    }
+
     /// 연결된 호출자 stub 플러그인을 붙인다. 설치 목록은 바꾸지 않는다.
     pub fn attach_caller_stub_for_test(&mut self, plugin_id: &str) -> CallerStub {
         let (process, tap) = PluginProcess::stub_with_request_rx(plugin_id);

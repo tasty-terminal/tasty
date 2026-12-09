@@ -148,17 +148,25 @@ impl BootWork {
             sessions.insert_initial(engine);
             *plugins = Some(manager);
         }
+        // 부팅 pump 의 hello 등록보다 먼저, 그 밖에서 띄운 기동(부팅 기동)의 저장값을 맞춘다.
+        crate::app::plugin_settings_conform::conform_boot_session(
+            plugins.as_mut(),
+            sessions.initial_session(),
+            services,
+        );
         let mut boot = SessionBoot {
             journal,
             session: sessions.initial_session().expect("pending first engine"),
             plugins: plugins.as_mut(),
-            registries: &services.registries,
+            services,
         };
         // Building the resource owner opens no PTY. The journal materializes the first
         // terminal below, using the latest geometry observed while the builder was running.
         boot.session.runtime.default_cols = self.spec.cols;
         boot.session.runtime.default_rows = self.spec.rows;
-        match boot.poll(&mut self.progress, &mut self.events) {
+        // 부팅 pump 후반에서 다시 띄운 기동은 그 pump 의 hello 등록 전에 `SessionBoot::pump_plugins` 가 맞춘다.
+        let polled = boot.poll(&mut self.progress, &mut self.events);
+        match polled {
             Err(error) => {
                 self.error = Some(error);
             }
@@ -201,3 +209,7 @@ impl BootWork {
         }
     }
 }
+
+// X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
+mod settings_conform_tests;

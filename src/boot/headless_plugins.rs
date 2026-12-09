@@ -88,6 +88,8 @@ pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &m
     if app.plugin_manager.is_none() {
         return;
     }
+    // pump 직전(그 밖에서 띄운 기동)과 직후(그 pump 가 띄운 기동)에 저장값을 맞춰 hello 마무리·IPC 처리가 맞춘 값을 본다.
+    crate::app::plugin_settings_conform::conform_headless(app, engine);
     let (hello_pairs, invalidated) = {
         let mgr = app.plugin_manager.as_mut().expect("checked Some above");
         let hello_pairs = mgr.pump(std::time::Instant::now());
@@ -102,6 +104,7 @@ pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &m
         crate::app::plugin_failure_notice::report_plugin_failures(mgr, engine);
         (hello_pairs, mgr.take_invalidated_surfaces())
     };
+    crate::app::plugin_settings_conform::conform_headless(app, engine);
     if !hello_pairs.is_empty() {
         finalize_plugin_hello_headless(app, &engine.as_ref(), hello_pairs);
     }
@@ -751,6 +754,10 @@ mod cross_plugin_tests;
 mod meta_closed_surface_tests;
 #[cfg(test)]
 mod mirror_invalidation_tests;
+#[cfg(test)]
+mod settings_conform_entry_tests;
+#[cfg(test)]
+mod settings_conform_tests;
 
 #[cfg(test)]
 mod tests {

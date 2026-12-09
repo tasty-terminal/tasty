@@ -546,6 +546,7 @@ fn stale_settings_reset_completion_cannot_overwrite_a_newer_settings_intent() {
             command: tasty_core::StructuralCommand::ResetCategories,
         }],
         off,
+        Default::default(),
         &crate::intent::IntentOrigin::System,
         Some(done),
     );
@@ -614,6 +615,7 @@ fn failed_settings_reset_rejects_the_waiting_request_without_applying_the_settin
             command: tasty_core::StructuralCommand::ResetCategories,
         }],
         target,
+        Default::default(),
         &crate::intent::IntentOrigin::System,
         Some(done),
     );

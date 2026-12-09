@@ -74,42 +74,8 @@ pub(crate) struct IntentViewContinuation {
     pub(crate) tutorial_surface: Option<(u32, crate::runtime::surface_binding::SurfaceBinding)>,
 }
 
-/// 끝난 category 초기화와 그 뒤에 적용할 설정.
 #[cfg(feature = "gui")]
-pub(crate) struct SettingsCompletion {
-    pub(crate) generation: u64,
-    pub(crate) settings: Option<Box<crate::settings::Settings>>,
-    pub(crate) origin: crate::intent::IntentOrigin,
-    pub(crate) done: Option<crate::app::settings_change::SettingsDone>,
-    pub(crate) response: JsonRpcResponse,
-}
-
-#[cfg(feature = "gui")]
-impl SettingsCompletion {
-    /// 성공이면 적용할 설정과 결과를 기다리는 요청을 돌려준다. 초기화가 실패했으면 설정을 적용하지 않고
-    /// 기다리는 요청에 거절을 넣은 뒤, 공통 오류 보고에 쓸 출처와 사유를 돌려준다.
-    pub(crate) fn into_settings(
-        self,
-    ) -> Result<
-        (
-            crate::settings::Settings,
-            crate::intent::IntentOrigin,
-            Option<crate::app::settings_change::SettingsDone>,
-        ),
-        (crate::intent::IntentOrigin, String),
-    > {
-        if let Some(error) = self.response.error {
-            if let Some(done) = self.done {
-                done.finish(crate::app::settings_change::SettingsOutcome::Rejected(
-                    format!("category reset failed: {}", error.message),
-                ));
-            }
-            return Err((self.origin, error.message));
-        }
-        let settings = *self.settings.expect("successful settings continuation");
-        Ok((settings, self.origin, self.done))
-    }
-}
+pub(crate) use view_completion::SettingsCompletion;
 
 #[allow(clippy::large_enum_variant)] // reason: 처리 중 요청만 담는 맵이라 MAX_PENDING(64)으로 상한이 걸려 있다 — 낭비는 몇 KB로 묶이고 Box 는 요청마다 붙는다
 enum Reply {
@@ -124,6 +90,8 @@ enum Reply {
     #[cfg(feature = "gui")]
     Settings {
         settings: Option<Box<crate::settings::Settings>>,
+        /// 접수 때 사용자가 바꾼 플러그인 키. 기동 맞춤이 `settings` 에 잇지 않는다.
+        user_plugin_keys: crate::app::plugin_settings_conform::EditedPluginKeys,
         generation: u64,
         origin: crate::intent::IntentOrigin,
         /// 이 설정 변경을 기다리는 요청. 결과는 `finish_settings_results`가 넣는다.
@@ -369,6 +337,7 @@ impl Commands {
             #[cfg(feature = "gui")]
             Reply::Settings {
                 settings,
+                user_plugin_keys,
                 generation,
                 origin,
                 done,
@@ -381,6 +350,7 @@ impl Commands {
                 self.completed_settings.push(SettingsCompletion {
                     generation,
                     settings,
+                    user_plugin_keys,
                     origin,
                     done,
                     response,

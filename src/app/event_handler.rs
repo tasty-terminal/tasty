@@ -565,11 +565,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.poll_image_uploads();
         self.poll_image_jobs();
 
-        let hello_pairs = if let Some(ref mut mgr) = self.plugin_manager {
-            mgr.pump(now)
-        } else {
-            Vec::new()
-        };
+        let hello_pairs = self.pump_plugin_manager(now);
         self.finalize_plugin_hello(hello_pairs);
         self.settle_plugin_edit_holds(now);
         self.deliver_plugin_copied_texts();

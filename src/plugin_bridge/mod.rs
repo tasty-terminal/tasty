@@ -14,7 +14,6 @@ pub mod popup_render;
 pub(crate) mod popup_scope;
 pub mod remote_kind;
 pub mod remote_surface;
-#[cfg(feature = "gui")]
 pub(crate) mod setting_value;
 #[cfg(feature = "gui")]
 pub(crate) mod user_navigation;

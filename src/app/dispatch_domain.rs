@@ -621,6 +621,17 @@ impl App {
             .is_some_and(|engine| engine.runtime.settings.general.workspace_categories_enabled)
             && !new_settings.general.workspace_categories_enabled;
         if turning_off {
+            let user_plugin_keys = self
+                .engines()
+                .windowed_and_parked()
+                .next()
+                .map(|engine| {
+                    crate::app::plugin_settings_conform::edited_plugin_keys(
+                        &engine.runtime.settings.plugin_settings,
+                        &new_settings.plugin_settings,
+                    )
+                })
+                .unwrap_or_default();
             let ids: Vec<_> = self
                 .engines()
                 .windows()
@@ -643,8 +654,14 @@ impl App {
                     command: tasty_core::StructuralCommand::ResetCategories,
                 });
             }
-            self.journal
-                .admit_settings_reset(generation, changes, new_settings, origin, done);
+            self.journal.admit_settings_reset(
+                generation,
+                changes,
+                new_settings,
+                user_plugin_keys,
+                origin,
+                done,
+            );
             return;
         }
         self.apply_settings_after_structure(new_settings, origin, done);

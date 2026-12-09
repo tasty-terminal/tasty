@@ -96,6 +96,15 @@ fn carry_unserialized(edited: &Settings, merged: &mut Settings) {
         .clone_from(&edited.appearance.explorer_font);
 }
 
+/// 병합에서 같은 값인가. toml 값 비교와 같되 NaN 실수 둘은 같은 값이다(그렇지 않으면 편집하지 않은 NaN 이
+/// 충돌로 분류돼 창의 옛 값이 지금 값을 덮는다).
+fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (Some(Value::Float(x)), Some(Value::Float(y))) => x == y || (x.is_nan() && y.is_nan()),
+        _ => a == b,
+    }
+}
+
 /// 값 하나를 병합한다. `None` 은 그 필드가 없다는 뜻이다.
 fn merge_value(
     o: Option<&Value>,
@@ -104,10 +113,10 @@ fn merge_value(
     path: &mut Vec<String>,
     conflicts: &mut Vec<String>,
 ) -> Option<Value> {
-    if e == o || e == c {
+    if same(e, o) || same(e, c) {
         return c.cloned();
     }
-    if c == o {
+    if same(c, o) {
         return e.cloned();
     }
     match (e, c) {
@@ -312,6 +321,55 @@ mod tests {
         assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
         assert_eq!(out.settings.bars, current.bars);
         assert_eq!(out.settings.general.shell, "/bin/window-shell");
+    }
+
+    fn with_plugin_value(base: &Settings, value: crate::PluginSettingValue) -> Settings {
+        let mut s = base.clone();
+        s.plugin_settings
+            .entry("com.example.p".into())
+            .or_default()
+            .insert("n".into(), value);
+        s
+    }
+
+    fn plugin_value(s: &Settings) -> &crate::PluginSettingValue {
+        &s.plugin_settings["com.example.p"]["n"]
+    }
+
+    /// 창이 열린 동안 본체가 맞춘 플러그인 값은 창이 그 키를 건드리지 않았으면 Save 병합 뒤에 남는다. 창을 열 때와
+    /// 창의 값이 둘 다 NaN 이어도 편집하지 않은 값으로 본다.
+    #[test]
+    fn a_value_conformed_while_the_window_was_open_survives_an_untouched_save() {
+        use crate::PluginSettingValue::{Integer, Number};
+        for old in [Number(150.0), Number(f64::NAN)] {
+            let opened = with_plugin_value(&Settings::default(), old.clone());
+            let current = with_plugin_value(&opened, Integer(10));
+            let mut edited = opened.clone();
+            edited.general.shell = "/bin/window-shell".into();
+
+            let out = merge(&opened, &edited, &current);
+            assert!(out.conflicts.is_empty(), "{old:?}: {:?}", out.conflicts);
+            assert_eq!(plugin_value(&out.settings), &Integer(10), "{old:?}");
+            assert_eq!(out.settings.general.shell, "/bin/window-shell");
+        }
+    }
+
+    /// 사용자가 창에서 그 키를 고쳤으면 창 값이 이긴다(NaN 에서 고친 경우 포함).
+    #[test]
+    fn a_window_edit_of_the_conformed_key_still_wins() {
+        use crate::PluginSettingValue::{Integer, Number};
+        for old in [Number(150.0), Number(f64::NAN)] {
+            let opened = with_plugin_value(&Settings::default(), old.clone());
+            let current = with_plugin_value(&opened, Integer(10));
+            let edited = with_plugin_value(&opened, Integer(7));
+            let out = merge(&opened, &edited, &current);
+            assert_eq!(plugin_value(&out.settings), &Integer(7), "{old:?}");
+        }
+        // 같은 NaN 을 셋 다 가지면 그대로 NaN 이다.
+        let nan = with_plugin_value(&Settings::default(), Number(f64::NAN));
+        let out = merge(&nan, &nan.clone(), &nan.clone());
+        assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
+        assert!(matches!(plugin_value(&out.settings), Number(v) if v.is_nan()));
     }
 
     /// 양쪽이 같은 필드를 다르게 바꾸면 창 값을 쓰고 그 경로를 충돌로 보고한다.

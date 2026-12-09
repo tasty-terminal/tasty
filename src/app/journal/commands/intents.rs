@@ -355,6 +355,7 @@ impl JournalApplication {
         generation: u64,
         changes: Vec<StreamCommand>,
         settings: crate::settings::Settings,
+        user_plugin_keys: crate::app::plugin_settings_conform::EditedPluginKeys,
         origin: &crate::intent::IntentOrigin,
         done: Option<crate::app::settings_change::SettingsDone>,
     ) {
@@ -373,6 +374,7 @@ impl JournalApplication {
             &request,
             Reply::Settings {
                 settings: Some(Box::new(settings)),
+                user_plugin_keys,
                 generation,
                 origin: origin.clone(),
                 done,
@@ -398,6 +400,33 @@ impl JournalApplication {
             .ok_or("settings continuation generation exhausted")?;
         self.commands.settings_generation = generation;
         Ok(generation)
+    }
+
+    /// 적용을 기다리는 설정 사본(접수됐거나 끝났지만 아직 적용하지 않은 설정 작업)을 고친다. 본체가 설정을 바꾼 뒤
+    /// 그 사본이 적용되며 바꾼 값을 되돌리지 않게 할 때 쓴다. `patch` 는 사본과 그 작업의 접수 때 사용자가 바꾼
+    /// 플러그인 키를 받는다.
+    pub(crate) fn patch_pending_settings(
+        &mut self,
+        mut patch: impl FnMut(
+            &mut crate::settings::Settings,
+            &crate::app::plugin_settings_conform::EditedPluginKeys,
+        ),
+    ) {
+        for pending in self.commands.pending.values_mut() {
+            if let Reply::Settings {
+                settings: Some(settings),
+                user_plugin_keys,
+                ..
+            } = &mut pending.reply
+            {
+                patch(settings, user_plugin_keys);
+            }
+        }
+        for completion in &mut self.commands.completed_settings {
+            if let Some(settings) = completion.settings.as_mut() {
+                patch(settings, &completion.user_plugin_keys);
+            }
+        }
     }
 
     /// 현재 세대의 완료만 돌려준다. 더 새 설정 변경에 밀린 완료는 적용하지 않고, 기다리는 요청에는
