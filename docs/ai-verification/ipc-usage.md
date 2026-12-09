@@ -53,6 +53,28 @@ line = s.makefile('rb').readline()   # ✅ 줄 단위
 2. 기록한 PID로 인스턴스를 종료하고 같은 `TASTY_HOME`으로 다시 실행한다.
 3. 다시 실행한 인스턴스에서 화면을 캡처한다. 재시작 전의 캡처는 이전 언어 그대로이므로 판정에 쓰지 않는다.
 
+## Windows Escape 전달 진단
+
+Windows에서 Esc로 콘솔 앱의 작업이 멈추지 않으면 GUI 키 라우팅, ConPTY의 바이트 해석, 앱의 작업 중단을 나누어 확인한다. `pty.write`는 GUI 키 라우팅을 거치지 않는다. 이 경로가 성공했다고 실제 키보드 입력을 검증했다고 보고하지 않는다.
+
+Tasty는 Windows PTY에서도 Escape를 bare `0x1B`로 보내고, Ctrl+J와 기본 인코딩의 Shift+Enter는 win32-input 시퀀스로 보낸다. 전경 앱에 앱별 LF 규칙이 적용되면 Shift+Enter는 win32-input 대신 bare LF를 보낸다(Claude Code 플러그인은 첫 활성화 때 `claude` 규칙을 등록한다)(`crates/tasty-view/src/terminal_key.rs`의 `decide_key_to_terminal`, `win32_key_press`. 형식은 [터미널 키보드 입력](../surfaces/terminal/index.md#키보드-입력)의 Windows 줄바꿈 키). ConPTY 입력 파서는 win32-input 시퀀스를 한 번 받으면 그 사실을 기록하고, 그 뒤로는 조각 끝의 단독 Esc를 바로 키로 확정하지 않고 미완성 시퀀스로 남길 수 있다(Microsoft Terminal의 `InputStateMachineEngine.cpp`, `stateMachine.cpp`의 `ProcessString`). 이 상태는 앱이 아니라 PTY에 남으므로 같은 PTY의 다음 작업에도 이어진다. 그래서 재현 조건에는 버퍼에 Esc가 몇 개 함께 들어갔는지보다 앞서 win32-input을 보냈는지가 들어가야 한다.
+
+- 새 PTY와 앞서 win32-input을 받은 PTY를 나눈다. 실제 키로 재현할 때는 Ctrl+J를 쓰거나, Shift+Enter를 쓰려면 그 앱의 LF 규칙을 끄고, PTY에 win32-input 시퀀스가 실제로 들어갔는지 수신 기록으로 확인한다. LF 규칙이 적용된 Shift+Enter는 이 선행 조건을 만들지 않는다. 같은 PTY에서 먼저 bare Esc 하나로 중단되는지 보고, Shift+Enter나 Ctrl+J의 win32-input을 보낸 뒤 새 작업에서 bare Esc를 여러 번 보낸다. 같은 상태에서 win32-input Esc(VK_ESCAPE 누름·뗌)와도 비교하고, 그다음 작업에서도 bare Esc 실패가 이어지는지 본다.
+- 수신은 자신이 만든 PTY에서 콘솔 입력 모드와 `ReadConsoleInputW`(또는 `PeekConsoleInputW`)의 key-down/up, virtual key, 문자, modifier로 기록한다. bare Esc가 VK_ESCAPE(27) 키 이벤트로 도착하는지 확인한다.
+- Codex 같은 앱에서는 메뉴 닫기, 키 수신, 실제 작업 중단을 따로 판정한다. 작업 중단은 앱의 상태 기록(Codex는 롤아웃의 `turn_aborted`)과 화면의 중단 표시를 함께 본다.
+- OS 빌드, Tasty 실행 파일, 앱 버전, 앞선 입력, 보낸 형식과 수신 결과를 함께 기록한다. PTY에서 재현되지 않는 문제는 격리 debug 인스턴스에서 실제 창의 키 경로로 조사한다. 사용자 세션에는 진단 키를 보내지 않는다.
+
+Windows 11 Pro 10.0.26300, Tasty 0.14.0, Codex CLI 0.171.0에서 화면 없는 Tasty PTY, 격리 `CODEX_HOME`, 로컬 모의 응답 스트림으로 잰 결과다. Shift+Enter와 Ctrl+J의 win32-input을 새 PTY 두 개에서 따로 쟀다.
+
+| 조건 | Shift+Enter 검사 | Ctrl+J 검사 |
+|---|---|---|
+| 트리거 입력 전 bare Esc | 중단 1/1 | 중단 1/1 |
+| 트리거 입력 뒤 bare Esc 반복 | 중단 0/3 | 중단 0/3 |
+| 같은 PTY의 다음 작업에서 bare Esc | 중단 0/1 | 중단 0/1 |
+| 같은 조건에서 win32-input Esc | 중단 2/2 | 중단 2/2 |
+
+같은 상태에서 콘솔 입력 모드는 224(0xE0)였고, `PeekConsoleInputW`로 보면 bare Esc는 키 이벤트가 없고 win32-input Esc는 VK_ESCAPE 누름·뗌 두 이벤트가 있었다. 이 재현은 Tasty GUI 키 라우팅을 거치지 않으므로 팝업이나 IME가 Esc를 소비하는 문제와는 구분되지만, 실제 물리 키의 GUI 경로는 재지 않았다. Tasty는 이 상태에서도 Escape를 bare `0x1B`로 보내므로, Windows PTY에 Shift+Enter나 Ctrl+J의 win32-input이 들어간 뒤 Esc로 작업이 멈추지 않는 것은 남아 있는 한계다.
+
 ## 대화형 작업 수행 — 도구 한계 우회
 
 에이전트는 전용 Tasty surface에서 대화형 프로그램을 실행하고 화면을 읽으며 입력을 보낼 수 있다.
