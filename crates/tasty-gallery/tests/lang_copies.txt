@@ -5,7 +5,7 @@ src/catalog.rs	Convert surface	attach.pending.convert
 src/catalog.rs	Input	attach.pending.input,settings.terminal.input
 src/catalog.rs	Listening ports	port_scanner.heading
 src/catalog.rs	Overlays	settings.appearance.colors.group.overlays
-src/catalog.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog.rs	Remote connections	remote_tool.heading
 src/catalog.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog.rs	Type	explorer.column.type,remote_tool.field_type
@@ -41,7 +41,7 @@ src/catalog/components/clipboard_viewer.rs	Text	explorer.kind.text,settings.appe
 src/catalog/components/clipboard_viewer.rs	lines	settings.number.unit_lines
 src/catalog/components/command_palette.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/components/command_palette.rs	New Terminal	pane_context_menu.new_terminal
-src/catalog/components/command_palette.rs	Settings	button.settings,settings.window.title
+src/catalog/components/command_palette.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
 src/catalog/components/convert.rs	Explorer	convert_popup.explorer,settings.appearance.subtab.explorer,settings.keybindings.subtab.explorer,surface.kind.explorer
 src/catalog/components/convert.rs	Image	convert_popup.image
 src/catalog/components/convert.rs	Markdown	explorer.kind.markdown
@@ -217,7 +217,7 @@ src/catalog/components/kb_import_export/entry.rs	Export…	settings.keybindings.
 src/catalog/components/kb_import_export/entry.rs	Import	settings.keybindings.ie_import_title
 src/catalog/components/kb_import_export/entry.rs	Import / Export	settings.keybindings.subtab.import_export
 src/catalog/components/kb_import_export/entry.rs	Import…	settings.keybindings.ie_import_button
-src/catalog/components/kb_import_export/entry.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog/components/kb_import_export/entry.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/components/kb_import_export/entry.rs	Preset	settings.keybindings.subtab.preset
 src/catalog/components/kb_import_export/entry.rs	Scripts	settings.misc.scripts
 src/catalog/components/kb_import_export/notices.rs	Choose another file	settings.keybindings.ie_choose_another
@@ -252,7 +252,7 @@ src/catalog/components/modifier_hint.rs	New tab	attach.pending.new_tab,explorer.
 src/catalog/components/modifier_hint.rs	New workspace	remote_attach.new_workspace
 src/catalog/components/modifier_hint.rs	No shortcuts bound	modifier_hint.empty
 src/catalog/components/modifier_hint.rs	Paste	explorer.context_menu.paste
-src/catalog/components/modifier_hint.rs	Settings	button.settings,settings.window.title
+src/catalog/components/modifier_hint.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
 src/catalog/components/modifier_hint.rs	Shift	settings.general.shift_display_style_shift
 src/catalog/components/modifier_hint.rs	Switch tabs (number keys show over tabs)	modifier_hint.role.tab_switch
 src/catalog/components/modifier_hint.rs	held	modifier_hint.held
@@ -269,7 +269,7 @@ src/catalog/components/plugins_window.rs	Add plugin	plugins.add_button,plugins.t
 src/catalog/components/plugins_window.rs	Attention	plugins.tab_attention
 src/catalog/components/plugins_window.rs	Filter installed…	plugins.filter_placeholder
 src/catalog/components/plugins_window.rs	Installed	plugins.tab_list
-src/catalog/components/plugins_window.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog/components/plugins_window.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/components/plugins_window/add.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
 src/catalog/components/plugins_window/add.rs	Find folder…	plugins.add_browse
 src/catalog/components/plugins_window/add.rs	Homepage	plugins.homepage
@@ -375,7 +375,7 @@ src/catalog/components/prim_drilldown.rs	Tasty stock bindings	settings.keybindin
 src/catalog/components/prim_drilldown.rs	transition	dag.rel.transition
 src/catalog/components/prim_forms.rs	Alt	settings.general.alt_display_style_alt,settings.terminal.link_modifier_alt
 src/catalog/components/prim_forms.rs	Ctrl	settings.terminal.link_modifier_ctrl
-src/catalog/components/prim_forms.rs	Custom	dag.kind.custom,settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label
+src/catalog/components/prim_forms.rs	Custom	dag.kind.custom,settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom
 src/catalog/components/prim_forms.rs	Reduced motion	settings.accessibility.reduced_motion
 src/catalog/components/prim_forms.rs	Select	terminal_context_menu.link_select
 src/catalog/components/prim_forms.rs	disabled	settings.file_handler.common.disabled
@@ -390,11 +390,11 @@ src/catalog/components/prim_layout_shell.rs	General	settings.appearance.subtab.g
 src/catalog/components/prim_layout_shell.rs	Handler	settings.tab.file_handler
 src/catalog/components/prim_layout_shell.rs	Keybindings	settings.keybindings.heading,settings.tab.keybindings
 src/catalog/components/prim_layout_shell.rs	Misc	settings.tab.misc
-src/catalog/components/prim_layout_shell.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog/components/prim_layout_shell.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/components/prim_layout_shell.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/components/prim_layout_shell.rs	Theme	settings.appearance.subtab.theme
 src/catalog/components/prim_listctrl.rs	Active	settings.keybindings.preset_active_tag
-src/catalog/components/prim_listctrl.rs	Custom	dag.kind.custom,settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label
+src/catalog/components/prim_listctrl.rs	Custom	dag.kind.custom,settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom
 src/catalog/components/prim_listctrl.rs	Default	settings.appearance.colors.default
 src/catalog/components/prim_listctrl.rs	Imported	settings.keybindings.ie_col_imported
 src/catalog/components/prim_listctrl.rs	disabled	settings.file_handler.common.disabled
@@ -542,9 +542,9 @@ src/catalog/components/settings.rs	General	settings.appearance.subtab.general,se
 src/catalog/components/settings.rs	Keybindings	settings.keybindings.heading,settings.tab.keybindings
 src/catalog/components/settings.rs	Language:	settings.general.language_label
 src/catalog/components/settings.rs	Ligatures:	settings.appearance.ligatures_label
-src/catalog/components/settings.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog/components/settings.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/components/settings.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
-src/catalog/components/settings.rs	Settings	button.settings,settings.window.title
+src/catalog/components/settings.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
 src/catalog/components/settings.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/components/settings.rs	Theme	settings.appearance.subtab.theme
 src/catalog/components/settings_appearance_colors.rs	Default	settings.appearance.colors.default
@@ -626,9 +626,9 @@ src/catalog/components/settings_remote_transfer.rs	Received files	settings.remot
 src/catalog/components/settings_remote_transfer.rs	Save folder	settings.remote_transfer.dir
 src/catalog/components/settings_remote_transfer.rs	~/.tasty/transfers/	settings.remote_transfer.dir_placeholder
 src/catalog/components/settings_task_pipeline.rs	{}	remote.size_sync.names
-src/catalog/components/sidebar.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
-src/catalog/components/sidebar.rs	Settings	button.settings,settings.window.title
-src/catalog/components/sidebar.rs	Tools	sidebar.tools_button,tools_menu.title
+src/catalog/components/sidebar.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
+src/catalog/components/sidebar.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
+src/catalog/components/sidebar.rs	Tools	sidebar.tools_button,tools_menu.title,tutorial.step_sidebar_tools_title
 src/catalog/components/sidebar.rs	WORKSPACES	sidebar.workspaces_heading
 src/catalog/components/sidebar.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
 src/catalog/components/sidebar.rs	mirror	remote_attach.chain_badge
@@ -671,7 +671,7 @@ src/catalog/foundations_settled.rs	Split pane	attach.pending.split_pane
 src/catalog/foundations_settled.rs	transition	dag.rel.transition
 src/catalog/foundations_shape.rs	99+	badge.overflow
 src/catalog/icons.rs	Filter…	port_scanner.search_placeholder
-src/catalog/icons.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog/icons.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/icons.rs	close	command_palette.hint_close
 src/catalog/icons.rs	copy	explorer.remote.op_copy
 src/catalog/icons.rs	move	explorer.remote.op_move
@@ -716,11 +716,13 @@ src/catalog/widgets/layout_2depth.rs	Appearance	settings.appearance.heading,sett
 src/catalog/widgets/layout_2depth.rs	Colors	settings.appearance.subtab.colors
 src/catalog/widgets/layout_2depth.rs	Filter…	port_scanner.search_placeholder
 src/catalog/widgets/layout_2depth.rs	General	settings.appearance.subtab.general,settings.general.heading,settings.keybindings.subtab.general,settings.tab.general
-src/catalog/widgets/layout_2depth.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin
+src/catalog/widgets/layout_2depth.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/widgets/layout_2depth.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/widgets/layout_2depth.rs	Theme	settings.appearance.subtab.theme
 src/catalog/widgets/toast.rs	Copied (OSC 52)	toast.copied_osc52
 src/catalog/widgets/toast.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/widgets/toast.rs	Path copied	toast.copied_path
 src/catalog/widgets/toast.rs	Shift	settings.general.shift_display_style_shift
+src/catalog/widgets/tutorial.rs	Advanced	tutorial.track_advanced
+src/catalog/widgets/tutorial.rs	Basic	tutorial.track_basic
 src/host_shell.rs	Theme	settings.appearance.subtab.theme
