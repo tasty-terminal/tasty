@@ -85,7 +85,7 @@ impl RequestContext {
     }
 
     /// 사용자가 고른 surface 가 보이도록 workspace·pane·탭·surface 선택을 차례로 옮긴다.
-    /// 사용자 조작(DAG 상세의 세션 열기)에서만 호출한다. surface 가 없으면 아무것도 바꾸지 않는다.
+    /// 사용자 조작(workflow 상세의 세션 열기)에서만 호출한다. surface 가 없으면 아무것도 바꾸지 않는다.
     #[cfg(feature = "gui")]
     pub(crate) fn reveal_surface(
         &mut self,

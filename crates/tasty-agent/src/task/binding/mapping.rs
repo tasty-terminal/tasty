@@ -291,7 +291,7 @@ fn check_barrier_source(
 }
 
 /// `path` 가 지금 읽을 수 있는 일반 파일인가. 상대 경로는 run 의 `cwd` 기준이며, `cwd` 가 없으면
-/// 받지 않는다(Tasty 의 작업 디렉터리는 DAG 를 짜는 쪽이 알 수 없다). 내용은 읽지 않는다.
+/// 받지 않는다(Tasty 의 작업 디렉터리는 workflow 를 짜는 쪽이 알 수 없다). 내용은 읽지 않는다.
 pub(super) fn check_readable_file(path: &str, cwd: Option<&std::path::Path>) -> Result<(), String> {
     let p = std::path::Path::new(path);
     let full = if p.is_absolute() {

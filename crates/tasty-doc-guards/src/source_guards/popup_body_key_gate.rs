@@ -721,7 +721,7 @@ const POPUP_BODIES_WITHOUT_KEY_READS: &[&str] = &[
     "src/adapters/ui/popup/confirm_delete_category.rs",
     "src/adapters/ui/popup/confirm_force_detach_workspace.rs",
     "src/adapters/ui/popup/convert.rs",
-    "src/adapters/ui/popup/dag_list.rs",
+    "src/adapters/ui/popup/workflow_list.rs",
     "src/adapters/ui/popup/file_handler_picker.rs",
     "src/adapters/ui/popup/file_picker.rs",
     "src/adapters/ui/popup/file_picker/folder.rs",
@@ -746,7 +746,7 @@ const WIDGET_CALLS: &[(&str, &str, &str)] = &[
         "이름만 같은 짝이다. dialog.rs 는 자기 파일의 explorer_name_error 를 부르고 이 위젯의 공개 함수는 부르지 않는다",
     ),
     (
-        "src/adapters/ui/popup/dag_list.rs",
+        "src/adapters/ui/popup/workflow_list.rs",
         "crates/tasty-ui-widgets/src/multi_select.rs",
         "다중 선택 드롭다운이 열린 동안 자기 Esc 로 목록을 닫는다",
     ),

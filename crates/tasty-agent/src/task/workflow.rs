@@ -1,4 +1,4 @@
-//! 워크스페이스의 작업을 DAG별로 묶은 조회 결과. 별도 DAG 레코드는 저장하지 않는다.
+//! 워크스페이스의 작업을 workflow별로 묶은 조회 결과. 별도 workflow 레코드는 저장하지 않는다.
 //!
 //! metadata.workflow가 공백뿐이지 않은 문자열이면 같은 키로 묶고, 나머지는 약연결 컴포넌트로 나눈다.
 //! depends_on·Fallback.task·Reduce.inputs와 metadata.fallback_of 관계를 사용한다.
@@ -15,14 +15,14 @@ use super::{
 };
 use crate::AgentError;
 
-/// `DagSummary::id` 접두 — explicit(=`metadata.workflow`) 그룹.
+/// `WorkflowSummary::id` 접두 — explicit(=`metadata.workflow`) 그룹.
 const EXPLICIT_ID_PREFIX: &str = "m:";
-/// `DagSummary::id` 접두 — derived(=약연결 컴포넌트) 그룹.
+/// `WorkflowSummary::id` 접두 — derived(=약연결 컴포넌트) 그룹.
 const DERIVED_ID_PREFIX: &str = "c:";
 
 /// `TaskState` 8종별 개수. 화면의 상태칩 집계에 그대로 쓰인다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct DagStateCounts {
+pub struct WorkflowStateCounts {
     pub waiting: usize,
     pub ready: usize,
     pub running: usize,
@@ -42,15 +42,15 @@ pub struct DagStateCounts {
     /// 가능한 대기에서 뺀다.
     pub blocked: usize,
     /// 그룹의 끝 task(그룹 안에 하류가 없는 task) 중 성공한 수. fallback 이 대신 성공한 끝도
-    /// 센다. fallback task 자신은 main 을 대신하므로 끝으로 세지 않는다. 실패가 섞인 DAG 가
+    /// 센다. fallback task 자신은 main 을 대신하므로 끝으로 세지 않는다. 실패가 섞인 workflow 가
     /// 부분 오류인지(끝까지 성공한 갈래가 있는지) 가르는 데 쓴다.
     pub succeeded_ends: usize,
     /// `running` 중 agent 세션이 사람의 입력을 기다리는 task(`phase` 가 `awaiting_input`).
-    /// 화면이 DAG 목록 행에 따로 알린다. rollup 은 그대로 `running` 이다.
+    /// 화면이 workflow 목록 행에 따로 알린다. rollup 은 그대로 `running` 이다.
     pub awaiting_input: usize,
 }
 
-impl DagStateCounts {
+impl WorkflowStateCounts {
     fn add(&mut self, task: &Task) {
         if super::route::is_not_selected(task) {
             self.not_selected += 1;
@@ -70,7 +70,7 @@ impl DagStateCounts {
         }
     }
 
-    /// DAG 하나의 대표 상태. 판정 순서는 화면의 상태칩 색과 직결되므로 고정이다.
+    /// workflow 하나의 대표 상태. 판정 순서는 화면의 상태칩 색과 직결되므로 고정이다.
     ///
     /// 저절로 진행할 수 있는 task 가 있으면 실패가 섞여 있어도 진행 상태다: `running` →
     /// `ready` → `waiting`(막히지 않은 대기). `unknown` 은 사람이 retry·cancel 해야 진행되므로
@@ -110,13 +110,13 @@ impl DagStateCounts {
     }
 }
 
-/// 한 DAG 의 요약. `agent.workflow_list` 응답 원소이자 `agent.workflow_get` 의 헤더.
+/// 한 workflow 의 요약. `agent.workflow_list` 응답 원소이자 `agent.workflow_get` 의 헤더.
 ///
 /// **열거 범위 주의**: 이 타입 자체는 `&[Task]` 만 보지만, 호스트의 `agent.workflow_list` 는
 /// *지금 살아있는 workspace* 만 순회한다 — 삭제된 workspace 에 남은 고아 task 는 목록에
 /// 뜨지 않는다(그 정리는 부팅 시 자동 GC 의 책임이다).
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct DagSummary {
+pub struct WorkflowSummary {
     /// 그룹 식별자. explicit 은 `m:<metadata.workflow 값>`, derived 는 `c:<root_task_id>`.
     /// 접두 덕에 두 출처가 섞여도 충돌하지 않는다.
     ///
@@ -129,8 +129,8 @@ pub struct DagSummary {
     /// `"explicit"`(=`metadata.workflow` 로 명시) 또는 `"derived"`(=연결성에서 도출).
     pub source: &'static str,
     pub task_count: usize,
-    pub state_counts: DagStateCounts,
-    /// [`DagStateCounts::rollup`] 결과.
+    pub state_counts: WorkflowStateCounts,
+    /// [`WorkflowStateCounts::rollup`] 결과.
     pub rollup_state: &'static str,
     /// 소속 task 의 `created_at` 최소.
     pub created_at: u64,
@@ -148,20 +148,24 @@ pub struct DagSummary {
     pub created_by_surfaces: Vec<u32>,
 }
 
-/// `surface_id` 가 만든 task 를 하나라도 가진 DAG 만 남긴다. 받은 순서를 지킨다.
+/// `surface_id` 가 만든 task 를 하나라도 가진 workflow 만 남긴다. 받은 순서를 지킨다.
 /// 화면과 `agent.workflow_list` 의 `created_by_surface` 조회가 같이 쓴다.
-pub fn dags_created_by(dags: Vec<DagSummary>, surface_id: u32) -> Vec<DagSummary> {
-    dags.into_iter()
+pub fn workflows_created_by(
+    workflows: Vec<WorkflowSummary>,
+    surface_id: u32,
+) -> Vec<WorkflowSummary> {
+    workflows
+        .into_iter()
         .filter(|d| d.created_by_surfaces.binary_search(&surface_id).is_ok())
         .collect()
 }
 
-/// `&[Task]` 를 DAG 그룹으로 쪼갠다. `TaskStore`/memory 에 의존하지 않는 순수 함수.
+/// `&[Task]` 를 workflow 그룹으로 쪼갠다. `TaskStore`/memory 에 의존하지 않는 순수 함수.
 ///
 /// 반환 순서는 `(workspace_id, id)` 오름차순으로 고정된다. 같은 task 집합을 몇 번 넣어도
 /// 같은 `id` 가 같은 순서로 나온다 — 화면이 선택 상태를 `id` 로 들고 폴링마다 재계산하기
 /// 때문에 이 결정론이 요구사항이다.
-pub fn group_tasks_into_dags(tasks: &[Task]) -> Vec<DagSummary> {
+pub fn group_tasks_into_workflows(tasks: &[Task]) -> Vec<WorkflowSummary> {
     let mut out = Vec::new();
     // workspace 를 넘는 의존은 존재하지 않으므로(store 가 workspace 단위) 그룹핑도
     // workspace 안에서만 한다. 여러 workspace 의 task 를 한꺼번에 넣어도 안전하다.
@@ -175,11 +179,11 @@ pub fn group_tasks_into_dags(tasks: &[Task]) -> Vec<DagSummary> {
     out
 }
 
-fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<DagSummary> {
+fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<WorkflowSummary> {
     let mut explicit: BTreeMap<&str, Vec<&Task>> = BTreeMap::new();
     let mut derived_pool: Vec<&Task> = Vec::new();
     for t in tasks {
-        match explicit_dag_key(t) {
+        match explicit_workflow_key(t) {
             Some(key) => explicit.entry(key).or_default().push(t),
             None => derived_pool.push(t),
         }
@@ -189,7 +193,7 @@ fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<Dag
     let owned: Vec<Task> = tasks.iter().map(|t| (*t).clone()).collect();
     let blocked = blocked_task_ids(&owned);
 
-    let mut out: Vec<DagSummary> = explicit
+    let mut out: Vec<WorkflowSummary> = explicit
         .into_iter()
         .map(|(key, group)| {
             summarize(
@@ -226,7 +230,7 @@ fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<Dag
 }
 
 /// `metadata.workflow` 가 (공백만은 아닌) 문자열이면 그 값.
-fn explicit_dag_key(task: &Task) -> Option<&str> {
+fn explicit_workflow_key(task: &Task) -> Option<&str> {
     task.metadata
         .get("workflow")
         .and_then(|v| v.as_str())
@@ -406,11 +410,11 @@ fn summarize(
     source: &'static str,
     explicit_key: Option<&str>,
     group: &[&Task],
-) -> DagSummary {
+) -> WorkflowSummary {
     let mut sorted: Vec<&Task> = group.to_vec();
     sorted.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
 
-    let mut state_counts = DagStateCounts::default();
+    let mut state_counts = WorkflowStateCounts::default();
     let mut created_at = u64::MAX;
     let mut updated_at = 0u64;
     for t in &sorted {
@@ -512,7 +516,7 @@ fn summarize(
         Err(AgentError::DependencyCycle(_))
     );
 
-    DagSummary {
+    WorkflowSummary {
         id,
         workspace_id,
         name,

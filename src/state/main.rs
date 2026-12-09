@@ -354,13 +354,14 @@ pub struct MainViewState {
     pub(crate) explorer_file_requests: crate::app::explorer_files::Requests,
     pub(crate) script_reads: std::collections::VecDeque<crate::app::local_reads::PendingScript>,
 
-    /// DAG 그래프의 조회·레이아웃 캐시와 줌·이동·선택 상태.
+    /// workflow 그래프의 조회·레이아웃 캐시와 줌·이동·선택 상태.
     #[cfg(feature = "gui")]
     pub(crate) child_graph_catalog:
         std::sync::Arc<crate::adapters::ui::surface::child_graph::catalog::Catalog>,
     pub(crate) child_graph_views:
         std::collections::HashMap<u32, crate::adapters::ui::surface::child_graph::ChildView>,
-    pub(crate) dag_graph_views: crate::adapters::ui::surface::dag_graph::DagGraphViewStore,
+    pub(crate) workflow_graph_views:
+        crate::adapters::ui::surface::workflow_graph::WorkflowGraphViewStore,
 
     /// 활성 플러그인의 도구 메뉴 항목. 매니저의 등록·활성 상태가 바뀔 때 갱신한다.
     #[cfg(feature = "gui")]

@@ -17,7 +17,7 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_task_runtime::task::{task_phase, task_phase_with_handle};
 
 use super::super::memory::mark_durability;
-use super::task_graph_view::{dag_response, dag_summary_json, graph_response};
+use super::task_graph_view::{graph_response, workflow_response, workflow_summary_json};
 use super::{agent_err_to_response, now_ms, reply_task, task_id_param, workspace_id_param};
 
 pub fn handle_task_create(
@@ -594,7 +594,7 @@ fn optional_workspace_id_param(params: &Value, id: &Value) -> Result<Option<u32>
     crate::adapters::ipc::handler::params::optional_u32(params, "workspace_id", id)
 }
 
-pub fn handle_dag_list(
+pub fn handle_workflow_list(
     core: &AppServices,
     engine: &mut EngineMut<'_>,
     _caller: &CallerContext,
@@ -609,7 +609,7 @@ pub fn handle_dag_list(
         .get("include_tasks")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    // 주면 그 surface 가 만든 task 가 있는 DAG 만 낸다.
+    // 주면 그 surface 가 만든 task 가 있는 workflow 만 낸다.
     let created_by = match crate::adapters::ipc::handler::params::optional_u32(
         params,
         "created_by_surface",
@@ -620,7 +620,7 @@ pub fn handle_dag_list(
     };
 
     let scope = engine.task_scope.clone();
-    let workspaces = crate::app::task_completion::dag_workspaces(
+    let workspaces = crate::app::task_completion::workflow_workspaces(
         engine
             .workspaces()
             .into_iter()
@@ -631,15 +631,15 @@ pub fn handle_dag_list(
         core,
         id,
         params,
-        move |tx| tx.dag_list(&scope, &workspaces),
-        move |_, id, dags: Vec<tasty_agent::DagSummary>| {
-            let dags = match created_by {
-                Some(surface) => tasty_agent::dags_created_by(dags, surface),
-                None => dags,
+        move |tx| tx.workflow_list(&scope, &workspaces),
+        move |_, id, workflows: Vec<tasty_agent::WorkflowSummary>| {
+            let workflows = match created_by {
+                Some(surface) => tasty_agent::workflows_created_by(workflows, surface),
+                None => workflows,
             };
-            let rendered: Vec<Value> = dags
+            let rendered: Vec<Value> = workflows
                 .iter()
-                .map(|d| dag_summary_json(d, include_tasks))
+                .map(|d| workflow_summary_json(d, include_tasks))
                 .collect();
             JsonRpcResponse::success(
                 id,
@@ -654,7 +654,7 @@ pub fn handle_dag_list(
     )
 }
 
-pub fn handle_dag_get(
+pub fn handle_workflow_get(
     core: &AppServices,
     engine: &mut EngineMut<'_>,
     _caller: &CallerContext,
@@ -665,7 +665,7 @@ pub fn handle_dag_get(
         Ok(w) => w,
         Err(e) => return e,
     };
-    let dag_id = match params.get("id").and_then(|v| v.as_str()) {
+    let workflow_id = match params.get("id").and_then(|v| v.as_str()) {
         Some(s) => s.to_string(),
         None => return JsonRpcResponse::invalid_params(id, "Missing required 'id' (workflow id)"),
     };
@@ -676,7 +676,7 @@ pub fn handle_dag_get(
         .to_string();
 
     let scope = engine.task_scope.clone();
-    let workspaces = crate::app::task_completion::dag_workspaces(
+    let workspaces = crate::app::task_completion::workflow_workspaces(
         engine
             .workspaces()
             .into_iter()
@@ -688,20 +688,20 @@ pub fn handle_dag_get(
         id,
         params,
         move |tx| {
-            Ok(match tx.dag_get(&scope, &workspaces, &dag_id)? {
-                Some((dag, list)) => {
-                    let runner = tx.runner_status(&scope, dag.workspace_id);
-                    Ok((dag, list, runner))
+            Ok(match tx.workflow_get(&scope, &workspaces, &workflow_id)? {
+                Some((workflow, list)) => {
+                    let runner = tx.runner_status(&scope, workflow.workspace_id);
+                    Ok((workflow, list, runner))
                 }
-                None => Err(dag_id.clone()),
+                None => Err(workflow_id.clone()),
             })
         },
         move |_, id, found| match found {
-            Err(dag_id) => {
-                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {dag_id}"))
+            Err(workflow_id) => {
+                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {workflow_id}"))
             }
-            Ok((dag, tasks, runner)) => {
-                dag_response(id, &format, &dag, &tasks, runner_status_value(&runner))
+            Ok((workflow, tasks, runner)) => {
+                workflow_response(id, &format, &workflow, &tasks, runner_status_value(&runner))
             }
         },
     )
@@ -1247,7 +1247,7 @@ mod graph_edge_tests {
         }
     }
 
-    // 그룹 밖 의존성은 DAG의 사이클이 아니다. has_cycle과 cycle 응답이 일치해야 한다.
+    // 그룹 밖 의존성은 workflow의 사이클이 아니다. has_cycle과 cycle 응답이 일치해야 한다.
     #[test]
     fn subset_cycle_ignores_dependency_pointing_outside_the_subset() {
         let mut inside = task("t-in", "in", TaskState::Waiting);

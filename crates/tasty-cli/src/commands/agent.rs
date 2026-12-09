@@ -164,7 +164,7 @@ pub enum AgentCommands {
         #[arg(long, default_value = "table")]
         format: String,
     },
-    /// List every registered DAG. A DAG is derived, not stored: tasks tagged
+    /// List every registered workflow. A workflow is derived, not stored: tasks tagged
     /// with the same `metadata.workflow` string form one explicit group, and the
     /// rest are grouped by weak connectivity (`depends_on` / `Fallback.task` /
     /// `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2
@@ -173,14 +173,14 @@ pub enum AgentCommands {
         /// Restrict to one workspace. Omitted = every live workspace.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: Option<u32>,
-        /// Also include each DAG's task id list (`task_ids`).
+        /// Also include each workflow's task id list (`task_ids`).
         #[arg(long, default_value_t = false)]
         include_tasks: bool,
     },
-    /// Output one DAG (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot —
-    /// the same node/edge shape as `task-graph`, restricted to that DAG.
+    /// Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot —
+    /// the same node/edge shape as `task-graph`, restricted to that workflow.
     WorkflowGet {
-        /// DAG id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
+        /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
         #[arg(long)]
         id: String,
         /// Restrict the lookup to one workspace. Explicit ids are user-chosen,
@@ -191,11 +191,11 @@ pub enum AgentCommands {
         #[arg(long, default_value = "table")]
         format: String,
     },
-    /// Output a DAG's report: for each task, the automatic part projected from its
+    /// Output a workflow's report: for each task, the automatic part projected from its
     /// stored state and the custom notes of every attempt. Standard output and
     /// error are left out unless `--include-raw` is given.
     WorkflowReport {
-        /// DAG id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
+        /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
         workflow: String,
         /// Restrict the lookup to one workspace. Omitted = every live workspace.
         #[arg(long = "workspace", visible_alias = "workspace-id")]

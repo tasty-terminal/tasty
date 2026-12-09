@@ -1,5 +1,5 @@
-//! task 와 DAG 를 만든 surface 의 기록. 저장한 레코드(v1·v2 namespace), 그래프 제출, 실패 뒤 만든
-//! inline fallback, DAG 요약의 생성자 집합과 그 집합으로 고른 DAG 목록을 본다.
+//! task 와 workflow 를 만든 surface 의 기록. 저장한 레코드(v1·v2 namespace), 그래프 제출, 실패 뒤 만든
+//! inline fallback, workflow 요약의 생성자 집합과 그 집합으로 고른 workflow 목록을 본다.
 
 use std::sync::atomic::AtomicU64;
 
@@ -23,14 +23,14 @@ fn run_cmd() -> TaskCommand {
     }
 }
 
-fn opts(name: &str, creator: Option<u32>, dag: &str) -> TaskCreateOpts {
+fn opts(name: &str, creator: Option<u32>, workflow: &str) -> TaskCreateOpts {
     TaskCreateOpts {
         workspace_id: 1,
         name: name.to_string(),
         command: run_cmd(),
         depends_on: vec![],
         on_failure: OnFailure::Abort,
-        metadata: json!({ "workflow": dag }),
+        metadata: json!({ "workflow": workflow }),
         now_ms: 1000,
         created_by_surface: creator,
     }
@@ -166,9 +166,9 @@ fn a_graph_submission_records_the_submitter_on_every_task() {
     assert!(TaskGraphSpec::from_json(&injected).is_err());
 }
 
-// DAG 의 생성자는 소속 task 의 값을 한 번씩 오름차순으로 모은다. 기록이 없는 task 만 있으면 비어 있다.
+// workflow 의 생성자는 소속 task 의 값을 한 번씩 오름차순으로 모은다. 기록이 없는 task 만 있으면 비어 있다.
 #[test]
-fn a_dag_lists_every_creator_once_in_order() {
+fn a_workflow_lists_every_creator_once_in_order() {
     let (_td, mut mem, seq) = fresh();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     store.create(opts("a1", Some(7), "a")).unwrap();
@@ -177,8 +177,8 @@ fn a_dag_lists_every_creator_once_in_order() {
     store.create(opts("a4", None, "a")).unwrap();
     store.create(opts("old", None, "b")).unwrap();
     store.create(opts("c1", Some(3), "c")).unwrap();
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
-    let creators: Vec<(&str, Vec<u32>)> = dags
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
+    let creators: Vec<(&str, Vec<u32>)> = workflows
         .iter()
         .map(|d| (d.id.as_str(), d.created_by_surfaces.clone()))
         .collect();
@@ -187,8 +187,12 @@ fn a_dag_lists_every_creator_once_in_order() {
         vec![("m:a", vec![3, 7]), ("m:b", vec![]), ("m:c", vec![3])]
     );
 
-    let ids = |dags: Vec<DagSummary>| dags.into_iter().map(|d| d.id).collect::<Vec<_>>();
-    assert_eq!(ids(dags_created_by(dags.clone(), 3)), vec!["m:a", "m:c"]);
-    assert_eq!(ids(dags_created_by(dags.clone(), 7)), vec!["m:a"]);
-    assert!(dags_created_by(dags, 4).is_empty());
+    let ids =
+        |workflows: Vec<WorkflowSummary>| workflows.into_iter().map(|d| d.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(workflows_created_by(workflows.clone(), 3)),
+        vec!["m:a", "m:c"]
+    );
+    assert_eq!(ids(workflows_created_by(workflows.clone(), 7)), vec!["m:a"]);
+    assert!(workflows_created_by(workflows, 4).is_empty());
 }

@@ -181,7 +181,7 @@ stroke_icon!(
     "arrow_right",
     r#"<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>"#
 );
-// DAG 뷰 방향 토글(아래 방향) — ARROW_RIGHT 의 세로 대응.
+// workflow 뷰 방향 토글(아래 방향) — ARROW_RIGHT 의 세로 대응.
 stroke_icon!(
     ARROW_DOWN,
     "arrow_down",
@@ -215,7 +215,7 @@ stroke_icon!(
     "terminal",
     r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>"#
 );
-// DAG agent 작업(Claude·Codex 한 턴)의 종류 글리프(design `agent`).
+// Workflow agent 작업(Claude·Codex 한 턴)의 종류 글리프(design `agent`).
 stroke_icon!(
     AGENT,
     "agent",

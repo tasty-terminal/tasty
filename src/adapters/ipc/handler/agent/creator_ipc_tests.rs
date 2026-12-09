@@ -1,5 +1,5 @@
 //! `agent.task_create`·`agent.task_graph_submit` 이 요청의 `caller_surface_id` 를 만든 surface 로
-//! 남기고, `agent.workflow_list` 가 그 값을 DAG 요약에 싣고 `created_by_surface` 로 고르는지 IPC 로 본다.
+//! 남기고, `agent.workflow_list` 가 그 값을 workflow 요약에 싣고 `created_by_surface` 로 고르는지 IPC 로 본다.
 
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
@@ -40,18 +40,22 @@ fn ok(resp: tasty_ipc::protocol::JsonRpcResponse) -> Value {
         .unwrap_or_else(|| panic!("expected success: {:?}", resp.error))
 }
 
-fn create(core: &mut crate::app::services::AppServices, dag: &str, caller: Option<u32>) -> Value {
-    let mut params = json!({"workspace_id": 1, "name": dag,
+fn create(
+    core: &mut crate::app::services::AppServices,
+    workflow: &str,
+    caller: Option<u32>,
+) -> Value {
+    let mut params = json!({"workspace_id": 1, "name": workflow,
         "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
-        "metadata": {"workflow": dag}});
+        "metadata": {"workflow": workflow}});
     if let Some(c) = caller {
         params["caller_surface_id"] = json!(c);
     }
     ok(call(core, "agent.task_create", params))
 }
 
-/// `(DAG id, created_by_surfaces)` 목록.
-fn dag_creators(
+/// `(workflow id, created_by_surfaces)` 목록.
+fn workflow_creators(
     core: &mut crate::app::services::AppServices,
     filter: Option<u32>,
 ) -> Vec<(String, Value)> {
@@ -73,7 +77,7 @@ fn dag_creators(
 }
 
 #[test]
-fn task_create_records_the_caller_surface_and_dag_list_reports_it() {
+fn task_create_records_the_caller_surface_and_workflow_list_reports_it() {
     let mut core = core();
     let made = create(&mut core, "mine", Some(7));
     assert_eq!(made["created_by_surface"], json!(7));
@@ -81,24 +85,24 @@ fn task_create_records_the_caller_surface_and_dag_list_reports_it() {
     assert!(anonymous.get("created_by_surface").is_none());
 
     assert_eq!(
-        dag_creators(&mut core, None),
+        workflow_creators(&mut core, None),
         vec![
             ("m:anon".to_string(), json!([])),
             ("m:mine".to_string(), json!([7]))
         ]
     );
     assert_eq!(
-        dag_creators(&mut core, Some(7)),
+        workflow_creators(&mut core, Some(7)),
         vec![("m:mine".to_string(), json!([7]))]
     );
-    assert!(dag_creators(&mut core, Some(8)).is_empty());
+    assert!(workflow_creators(&mut core, Some(8)).is_empty());
 
-    let dag = ok(call(
+    let workflow = ok(call(
         &mut core,
         "agent.workflow_get",
         json!({"workspace_id": 1, "id": "m:mine"}),
     ));
-    assert_eq!(dag["workflow"]["created_by_surfaces"], json!([7]));
+    assert_eq!(workflow["workflow"]["created_by_surfaces"], json!([7]));
 }
 
 #[test]
@@ -118,7 +122,7 @@ fn task_graph_submit_records_the_caller_surface_on_every_task() {
         assert_eq!(t["created_by_surface"], json!(4), "{t}");
     }
     assert_eq!(
-        dag_creators(&mut core, Some(4)),
+        workflow_creators(&mut core, Some(4)),
         vec![("m:graph".to_string(), json!([4]))]
     );
 }
@@ -126,18 +130,18 @@ fn task_graph_submit_records_the_caller_surface_on_every_task() {
 // 기록 쪽은 틀린 값을 무시한다. 생성자는 부가 정보라 그 때문에 작업 생성을 거절하지 않는다.
 // 아래 필터 쪽은 반대로 거절한다(요청자가 고른 조건이라 무시하면 다른 목록을 돌려준다).
 #[test]
-fn task_create_ignores_a_malformed_caller_surface_while_the_dag_list_filter_rejects_it() {
+fn task_create_ignores_a_malformed_caller_surface_while_the_workflow_list_filter_rejects_it() {
     let mut core = core();
-    for (dag, bad) in [("word", json!("seven")), ("over", json!(4_294_967_296u64))] {
-        let mut params = json!({"workspace_id": 1, "name": dag,
+    for (workflow, bad) in [("word", json!("seven")), ("over", json!(4_294_967_296u64))] {
+        let mut params = json!({"workspace_id": 1, "name": workflow,
             "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
-            "metadata": {"workflow": dag}});
+            "metadata": {"workflow": workflow}});
         params["caller_surface_id"] = bad;
         let made = ok(call(&mut core, "agent.task_create", params));
         assert!(made.get("created_by_surface").is_none(), "{made}");
     }
     assert_eq!(
-        dag_creators(&mut core, None),
+        workflow_creators(&mut core, None),
         vec![
             ("m:over".to_string(), json!([])),
             ("m:word".to_string(), json!([]))
@@ -146,7 +150,7 @@ fn task_create_ignores_a_malformed_caller_surface_while_the_dag_list_filter_reje
 }
 
 #[test]
-fn dag_list_rejects_a_malformed_creator_filter() {
+fn workflow_list_rejects_a_malformed_creator_filter() {
     let mut core = core();
     let resp = call(
         &mut core,

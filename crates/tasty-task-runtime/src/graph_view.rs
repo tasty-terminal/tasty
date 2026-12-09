@@ -1,4 +1,4 @@
-//! DOT·JSON·DAG 화면이 같은 작업 간 연결을 사용하도록 함께 수집한다.
+//! DOT·JSON·workflow 화면이 같은 작업 간 연결을 사용하도록 함께 수집한다.
 
 use tasty_agent::{OnFailure, Task, TaskCommand, TaskId};
 
@@ -10,7 +10,7 @@ pub struct GraphEdge<'a> {
     pub selection: Option<&'static str>,
 }
 
-/// DOT·DAG 화면이 그릴 간선. binding 이 이미 순서를 뜻하므로 같은 쌍의 depends_on 은 그리지 않는다.
+/// DOT·workflow 화면이 그릴 간선. binding 이 이미 순서를 뜻하므로 같은 쌍의 depends_on 은 그리지 않는다.
 pub fn drawn_edges(edges: Vec<GraphEdge<'_>>) -> Vec<GraphEdge<'_>> {
     let bound: Vec<(&TaskId, &TaskId)> = edges
         .iter()

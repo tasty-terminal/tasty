@@ -1015,15 +1015,15 @@ fn a_workflow_graph_placeholder_restores_its_target_and_the_old_names_do_not() {
         .surface_object(mapping.remote_to_local[&20])
         .unwrap()
         .as_any()
-        .downcast_ref::<crate::model::DagGraphSurface>()
+        .downcast_ref::<crate::model::WorkflowGraphSurface>()
         .expect("a workflow graph surface");
-    assert_eq!(restored.dag_id.as_deref(), Some("m:build"));
-    assert_eq!(restored.direction, crate::model::DagDirection::TopDown);
+    assert_eq!(restored.workflow_id.as_deref(), Some("m:build"));
+    assert_eq!(restored.direction, crate::model::WorkflowDirection::TopDown);
     let old = engine.surface_object(mapping.remote_to_local[&21]).unwrap();
     assert_ne!(old.kind(), "workflow_graph");
     assert!(
         old.as_any()
-            .downcast_ref::<crate::model::DagGraphSurface>()
+            .downcast_ref::<crate::model::WorkflowGraphSurface>()
             .is_none()
     );
 }

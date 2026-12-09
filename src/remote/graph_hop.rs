@@ -1,6 +1,4 @@
 //! Read-only graph queries over negotiated, live attach streams.
-mod dag_projection;
-pub(crate) mod dags;
 #[cfg(feature = "gui")]
 pub(crate) mod lost;
 #[cfg(feature = "gui")]
@@ -9,6 +7,8 @@ pub(crate) mod mirrors;
 pub(crate) mod projection;
 mod routing;
 mod snapshot;
+mod workflow_projection;
+pub(crate) mod workflows;
 pub(crate) mod world;
 pub(crate) use routing::Peer;
 #[cfg(feature = "gui")]
@@ -25,7 +25,7 @@ use tasty_ipc::stream_hub::StreamHub;
 #[derive(Default)]
 struct State {
     router: Router,
-    dags: dags::Dags,
+    workflows: workflows::Workflows,
     requests: VecDeque<(Peer, u64, u8, Query)>,
     #[cfg(feature = "gui")]
     mirrors: mirrors::Mirrors,
@@ -42,7 +42,7 @@ pub(crate) fn receive(peer: Peer, msg: GraphHopMsg) {
     let mut st = state();
     match msg {
         msg @ (GraphHopMsg::GraphWorkflowRequest { .. }
-        | GraphHopMsg::GraphWorkflowResult { .. }) => dags::receive(&mut st, peer, msg),
+        | GraphHopMsg::GraphWorkflowResult { .. }) => workflows::receive(&mut st, peer, msg),
         GraphHopMsg::GraphHopHello { instance, version } => {
             if version != tasty_ipc::graph_hop::VERSION
                 || instance.len() != 32

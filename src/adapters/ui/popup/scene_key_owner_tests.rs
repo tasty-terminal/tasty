@@ -1410,21 +1410,21 @@ fn shift_escape_leaves_a_close_popup_open() {
     assert!(is_open(&state, palette), "닫는 결과가 없어 열린 채다");
 }
 
-/// T-4a3-17: Given 펼친 DAG 목록 팝업(키 주인), When Shift+Esc 가 오면, Then 다시 접히지 않고 펼친 채다.
+/// T-4a3-17: Given 펼친 workflow 목록 팝업(키 주인), When Shift+Esc 가 오면, Then 다시 접히지 않고 펼친 채다.
 #[test]
 fn shift_escape_does_not_fold_an_expanded_popup() {
-    use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
+    use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
     let (mut state, mut session) = scene(PANE_L);
     registered(&mut state);
     let iid = state
         .popups
         .open_request(
-            &OpenRequest::new(DAG_LIST_POPUP_ID, PopupScope::Surface(SURFACE_L))
+            &OpenRequest::new(WORKFLOW_LIST_POPUP_ID, PopupScope::Surface(SURFACE_L))
                 .centered()
                 .focused(),
             true,
         )
-        .expect("dag list opens");
+        .expect("workflow list opens");
     if let Some(p) = state.popups.instance_mut(iid) {
         p.arrange.fit = crate::adapters::ui::popup::PopupFit::Collapse;
         p.size_user_overridden = true;
@@ -1448,23 +1448,23 @@ fn shift_escape_does_not_fold_an_expanded_popup() {
     assert!(p.open && p.expanded(), "펼친 채다");
 }
 
-/// T-4a4-3: Given 펼친 키 주인 DAG 목록 팝업 A 와 그 위에 연 R 의 변환 팝업 B(A 의 묶음 밖), When 한 창 사건 묶음
+/// T-4a4-3: Given 펼친 키 주인 workflow 목록 팝업 A 와 그 위에 연 R 의 변환 팝업 B(A 의 묶음 밖), When 한 창 사건 묶음
 /// [Esc, B 누름] 이 오면, Then Esc 몫을 그리는 시점에 B 가 live 이고 A 는 여전히 펼쳐 그려지며, 다시 접기는 그 Esc 에
 /// 묶인 A 를 접고 B 는 그대로다.
 #[test]
 fn refold_uses_the_instance_bound_to_the_escape() {
-    use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
+    use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
     let (mut state, mut session) = scene(PANE_L);
     registered(&mut state);
     let a = state
         .popups
         .open_request(
-            &OpenRequest::new(DAG_LIST_POPUP_ID, PopupScope::Surface(SURFACE_L))
+            &OpenRequest::new(WORKFLOW_LIST_POPUP_ID, PopupScope::Surface(SURFACE_L))
                 .centered()
                 .focused(),
             true,
         )
-        .expect("dag list opens");
+        .expect("workflow list opens");
     if let Some(p) = state.popups.instance_mut(a) {
         p.arrange.fit = crate::adapters::ui::popup::PopupFit::Collapse;
         p.size_user_overridden = true;

@@ -1,17 +1,17 @@
-//! A surface-scoped child graph with a shared child → DAG list → DAG navigation stack.
+//! A surface-scoped child graph with a shared child → workflow list → workflow navigation stack.
 pub(crate) mod catalog;
 mod plot;
 mod reconnect;
 
 use crate::adapters::ui::surface::{
-    dag_graph::{
-        self, DagChrome, DagTarget,
-        view::{DagGraphView, DagSourceTarget},
-    },
     graph_source::GraphSource,
+    workflow_graph::{
+        self, WorkflowChrome, WorkflowTarget,
+        view::{WorkflowGraphView, WorkflowSourceTarget},
+    },
 };
 use crate::i18n::{t, t_fmt};
-use crate::model::DagDirection;
+use crate::model::WorkflowDirection;
 use crate::runtime::engine_read::EngineRead;
 
 use std::time::{Duration, Instant};
@@ -21,13 +21,13 @@ use tasty_ui_widgets::{GraphChromeAction, GraphData, GraphView};
 enum Page {
     #[default]
     Children,
-    Dags(u32),
-    Dag {
+    Workflows(u32),
+    Workflow {
         creator: u32,
         workspace: u32,
         id: Option<String>,
-        direction: DagDirection,
-        view: Box<DagGraphView>,
+        direction: WorkflowDirection,
+        view: Box<WorkflowGraphView>,
     },
 }
 pub struct ChildView {
@@ -35,12 +35,12 @@ pub struct ChildView {
     pub full_tree: bool,
     filter: String,
     reconnect: reconnect::Reconnect,
-    direction: DagDirection,
+    direction: WorkflowDirection,
     graph: GraphView,
     plot: Option<(u32, bool, Instant, tasty_ui_widgets::ChildGraphPlot)>,
     page: Page,
-    dag_rows: Vec<tasty_agent::DagSummary>,
-    query: Option<crate::runtime::dag_query::DagQuery>,
+    workflow_rows: Vec<tasty_agent::WorkflowSummary>,
+    query: Option<crate::runtime::workflow_query::WorkflowQuery>,
     pub(crate) visible_until: Option<Instant>,
     next_read: Option<Instant>,
 }
@@ -50,13 +50,13 @@ impl ChildView {
         Self {
             base,
             full_tree,
-            direction: DagDirection::LeftRight,
+            direction: WorkflowDirection::LeftRight,
             graph: GraphView::default(),
             plot: None,
             filter: String::new(),
             reconnect: Default::default(),
             page: Page::Children,
-            dag_rows: Vec::new(),
+            workflow_rows: Vec::new(),
             query: None,
             next_read: None,
             visible_until: None,
@@ -70,33 +70,38 @@ impl ChildView {
     }
     pub fn back(&mut self) {
         match &mut self.page {
-            Page::Dag { view, .. } if view.canvas.selected.is_some() => view.canvas.selected = None,
-            Page::Dag { creator, .. } => self.page = Page::Dags(*creator),
-            Page::Dags(_) => self.page = Page::Children,
+            Page::Workflow { view, .. } if view.canvas.selected.is_some() => {
+                view.canvas.selected = None
+            }
+            Page::Workflow { creator, .. } => self.page = Page::Workflows(*creator),
+            Page::Workflows(_) => self.page = Page::Children,
             Page::Children => self.graph.selected = None,
         }
     }
-    fn poll_dags(&mut self, engine: &EngineRead<'_>, workspaces: &[u32]) {
-        let source = engine.dag_source();
+    fn poll_workflows(&mut self, engine: &EngineRead<'_>, workspaces: &[u32]) {
+        let source = engine.workflow_source();
         if self.query.as_ref().is_some_and(|q| !source.matches(q)) {
             self.query = None;
-            self.dag_rows.clear();
+            self.workflow_rows.clear();
             self.next_read = None;
         }
         if let Some(result) = self.query.as_mut().and_then(|q| q.poll(source)) {
             self.query = None;
             match result {
-                Ok(snap) => self.dag_rows = snap.into_iter().flat_map(|ws| ws.dags).collect(),
+                Ok(snap) => {
+                    self.workflow_rows = snap.into_iter().flat_map(|ws| ws.workflows).collect()
+                }
                 Err(err) => {
-                    self.dag_rows.clear();
-                    tracing::warn!("child graph DAG lookup: {err}");
+                    self.workflow_rows.clear();
+                    tracing::warn!("child graph workflow lookup: {err}");
                 }
             }
         }
         let now = Instant::now();
         if self.query.is_none() && self.next_read.is_none_or(|until| now >= until) {
-            let ids = crate::app::task_completion::dag_workspaces(workspaces.iter().copied(), None);
-            self.query = Some(engine.request_dags(ids));
+            let ids =
+                crate::app::task_completion::workflow_workspaces(workspaces.iter().copied(), None);
+            self.query = Some(engine.request_workflows(ids));
             self.next_read = Some(now + Duration::from_millis(500));
         }
     }
@@ -110,8 +115,8 @@ impl ChildView {
         let th = crate::theme::theme();
         let depth = match self.page {
             Page::Children => 0.0,
-            Page::Dags(_) => 1.0,
-            Page::Dag { .. } => 2.0,
+            Page::Workflows(_) => 1.0,
+            Page::Workflow { .. } => 2.0,
         };
         let duration = if th.reduced_motion {
             0.0
@@ -148,7 +153,7 @@ impl ChildView {
         }
         let th = crate::theme::theme();
         match &mut self.page {
-            Page::Dag {
+            Page::Workflow {
                 workspace,
                 id,
                 direction,
@@ -160,7 +165,7 @@ impl ChildView {
                 ui.horizontal(|ui| {
                     back = ui.button(t("dag_list.back")).clicked();
                     if let Some(data) = &view.source.data {
-                        action = dag_graph::chrome::draw_detail_backbar_actions(
+                        action = workflow_graph::chrome::draw_detail_backbar_actions(
                             ui,
                             &th,
                             data,
@@ -170,45 +175,45 @@ impl ChildView {
                     }
                 });
                 if back {
-                    self.page = Page::Dags(*creator);
+                    self.page = Page::Workflows(*creator);
                     return None;
                 }
                 view.source.poll_if_stale(
                     engine,
-                    DagSourceTarget {
+                    WorkflowSourceTarget {
                         workspace_id: *workspace,
-                        dag_id: id.as_deref(),
+                        workflow_id: id.as_deref(),
                     },
                 );
-                return dag_graph::draw_dag_graph(
+                return workflow_graph::draw_workflow_graph(
                     ui,
-                    DagTarget {
-                        dag_id: id,
+                    WorkflowTarget {
+                        workflow_id: id,
                         direction,
                     },
                     view,
-                    DagChrome::Popup(action),
+                    WorkflowChrome::Popup(action),
                 );
             }
-            Page::Dags(creator) => {
+            Page::Workflows(creator) => {
                 let creator = *creator;
                 if ui.button(t("child_graph.back")).clicked() {
                     self.page = Page::Children;
                     return None;
                 }
-                self.poll_dags(engine, &catalog.workspace_ids);
+                self.poll_workflows(engine, &catalog.workspace_ids);
                 ui.heading(t_fmt("child_graph.dag_list_title", &creator.to_string()));
                 for row in self
-                    .dag_rows
+                    .workflow_rows
                     .iter()
                     .filter(|row| row.created_by_surfaces.contains(&creator))
                 {
                     if ui.button(&row.name).clicked() {
-                        self.page = Page::Dag {
+                        self.page = Page::Workflow {
                             creator,
                             workspace: row.workspace_id,
                             id: Some(row.id.clone()),
-                            direction: DagDirection::TopDown,
+                            direction: WorkflowDirection::TopDown,
                             view: Box::default(),
                         };
                     }
@@ -269,7 +274,7 @@ impl ChildView {
         }
         let selected = self.graph.selected.clone();
         if selected.is_some() {
-            self.poll_dags(engine, &catalog.workspace_ids);
+            self.poll_workflows(engine, &catalog.workspace_ids);
         } else {
             self.query = None;
         }
@@ -295,14 +300,14 @@ impl ChildView {
             self.graph.selected = None;
         }
         let selected = self.graph.selected.clone();
-        let config = dag_graph::view::layout_config(&th, self.direction);
+        let config = workflow_graph::view::layout_config(&th, self.direction);
         let layout = self.graph.layout(Some(plot), &config);
         let size = egui::vec2(config.node_size.0.value(), config.node_size.1.value());
         let bounds = GraphView::node_bounds(&layout, size);
         let labels = tasty_ui_widgets::GraphChromeLabels {
             direction_fixed: true,
             direction: t("child_graph.zoom.direction_fixed"),
-            ..dag_graph::chrome::graph_chrome_labels()
+            ..workflow_graph::chrome::graph_chrome_labels()
         };
         let mut next_base = None;
         let split = tasty_ui_widgets::graph_with_drawer(
@@ -335,7 +340,7 @@ impl ChildView {
                         ),
                         (
                             "last_report",
-                            card.last_report.map(dag_graph::model::format_clock),
+                            card.last_report.map(workflow_graph::model::format_clock),
                         ),
                     ] {
                         if let Some(value) = value {
@@ -361,7 +366,7 @@ impl ChildView {
                         return None;
                     }
                     let count = self
-                        .dag_rows
+                        .workflow_rows
                         .iter()
                         .filter(|row| row.created_by_surfaces.contains(&sid))
                         .count();
@@ -400,7 +405,7 @@ impl ChildView {
             return None;
         }
         match split.drawer.flatten() {
-            Some(Some(sid)) => self.page = Page::Dags(sid),
+            Some(Some(sid)) => self.page = Page::Workflows(sid),
             Some(None) => self.graph.selected = None,
             None => {}
         }

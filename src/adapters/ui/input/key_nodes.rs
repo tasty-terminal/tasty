@@ -616,7 +616,7 @@ pub(crate) fn separate_window_attached(
         .collect()
 }
 
-/// 포커스 surface 내용. egui surface(explorer·dag graph)는 입력칸이 활성일 때 그 입력칸이 쓰는 키를 받는다.
+/// 포커스 surface 내용. egui surface(explorer·workflow graph)는 입력칸이 활성일 때 그 입력칸이 쓰는 키를 받는다.
 /// 그 밖의 surface 는 조상 바인딩에 양보하고 남은 키를 받는다(터미널 PTY·mesh·WebView).
 fn surface_content(
     state: &MainViewState,
@@ -638,7 +638,7 @@ fn surface_content(
         && key.modifiers == egui::Modifiers::NONE
         && !key.super_held
         && engine.find_surface_by_id(sid).is_some_and(|s| {
-            (s.dag().is_some() && state.dag_graph_views.drawer_open(sid))
+            (s.workflow().is_some() && state.workflow_graph_views.drawer_open(sid))
                 || (s.child_graph().is_some()
                     && state
                         .child_graph_views

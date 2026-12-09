@@ -1,18 +1,18 @@
-//! Task 레코드를 DAG 화면에서 사용할 데이터로 바꾼다.
+//! Task 레코드를 workflow 화면에서 사용할 데이터로 바꾼다.
 
 use tasty_agent::task::postprocess::PostprocessPhase;
-use tasty_agent::{DagSummary, Task, TaskCommand, TaskState};
+use tasty_agent::{Task, TaskCommand, TaskState, WorkflowSummary};
 
 use crate::i18n::{t, t_fmt, t_fmt2};
 use tasty_task_runtime::graph_view::{
     collect_graph_edges, drawn_edges, on_failure_kind, task_command_kind,
 };
 
-/// 색·기호·번역 라벨로 함께 표시하는 노드 상태. 색·기호는 공통 DAG 카드가 가진다.
-pub use tasty_ui_widgets::DagStatus;
+/// 색·기호·번역 라벨로 함께 표시하는 노드 상태. 색·기호는 공통 workflow 카드가 가진다.
+pub use tasty_ui_widgets::WorkflowStatus;
 
 /// 노드 상태의 task 상태 변환과 번역 라벨.
-pub trait DagStatusText {
+pub trait WorkflowStatusText {
     fn from_state(state: &TaskState) -> Self;
     /// 철자 라벨(번역).
     fn label(self) -> &'static str;
@@ -20,52 +20,52 @@ pub trait DagStatusText {
     fn tooltip_label(self) -> &'static str;
 }
 
-impl DagStatusText for DagStatus {
+impl WorkflowStatusText for WorkflowStatus {
     fn from_state(state: &TaskState) -> Self {
         match state {
-            TaskState::Waiting => DagStatus::Waiting,
-            TaskState::Ready => DagStatus::Ready,
-            TaskState::Running => DagStatus::Running,
-            TaskState::Succeeded => DagStatus::Succeeded,
-            TaskState::Failed { .. } => DagStatus::Failed,
-            TaskState::Cancelled => DagStatus::Cancelled,
-            TaskState::Skipped => DagStatus::Skipped,
-            TaskState::Unknown { .. } => DagStatus::Unknown,
+            TaskState::Waiting => WorkflowStatus::Waiting,
+            TaskState::Ready => WorkflowStatus::Ready,
+            TaskState::Running => WorkflowStatus::Running,
+            TaskState::Succeeded => WorkflowStatus::Succeeded,
+            TaskState::Failed { .. } => WorkflowStatus::Failed,
+            TaskState::Cancelled => WorkflowStatus::Cancelled,
+            TaskState::Skipped => WorkflowStatus::Skipped,
+            TaskState::Unknown { .. } => WorkflowStatus::Unknown,
         }
     }
 
     fn label(self) -> &'static str {
         match self {
-            DagStatus::Waiting => t("dag.status.waiting"),
-            DagStatus::Ready => t("dag.status.ready"),
-            DagStatus::Running => t("dag.status.running"),
-            DagStatus::Succeeded => t("dag.status.succeeded"),
-            DagStatus::Failed => t("dag.status.failed"),
-            DagStatus::Cancelled => t("dag.status.cancelled"),
-            DagStatus::Skipped => t("dag.status.skipped"),
-            DagStatus::Unknown => t("dag.status.unknown"),
-            DagStatus::PartiallyFailed => t("dag.status.partially_failed"),
+            WorkflowStatus::Waiting => t("dag.status.waiting"),
+            WorkflowStatus::Ready => t("dag.status.ready"),
+            WorkflowStatus::Running => t("dag.status.running"),
+            WorkflowStatus::Succeeded => t("dag.status.succeeded"),
+            WorkflowStatus::Failed => t("dag.status.failed"),
+            WorkflowStatus::Cancelled => t("dag.status.cancelled"),
+            WorkflowStatus::Skipped => t("dag.status.skipped"),
+            WorkflowStatus::Unknown => t("dag.status.unknown"),
+            WorkflowStatus::PartiallyFailed => t("dag.status.partially_failed"),
         }
     }
 
     fn tooltip_label(self) -> &'static str {
         match self {
-            DagStatus::Waiting => t("dag.tooltip.waiting"),
-            DagStatus::Ready => t("dag.tooltip.ready"),
-            DagStatus::Running => t("dag.tooltip.running"),
-            DagStatus::Succeeded => t("dag.tooltip.succeeded"),
-            DagStatus::Failed => t("dag.tooltip.failed"),
-            DagStatus::Cancelled => t("dag.tooltip.cancelled"),
-            DagStatus::Skipped => t("dag.tooltip.skipped"),
-            DagStatus::Unknown => t("dag.tooltip.unknown"),
-            DagStatus::PartiallyFailed => t("dag.tooltip.partially_failed"),
+            WorkflowStatus::Waiting => t("dag.tooltip.waiting"),
+            WorkflowStatus::Ready => t("dag.tooltip.ready"),
+            WorkflowStatus::Running => t("dag.tooltip.running"),
+            WorkflowStatus::Succeeded => t("dag.tooltip.succeeded"),
+            WorkflowStatus::Failed => t("dag.tooltip.failed"),
+            WorkflowStatus::Cancelled => t("dag.tooltip.cancelled"),
+            WorkflowStatus::Skipped => t("dag.tooltip.skipped"),
+            WorkflowStatus::Unknown => t("dag.tooltip.unknown"),
+            WorkflowStatus::PartiallyFailed => t("dag.tooltip.partially_failed"),
         }
     }
 }
 
 /// 엣지 관계 5종. dash 패턴과 색 **둘 다**로 구분한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DagRelation {
+pub enum WorkflowRelation {
     DependsOn,
     Fallback,
     Reduce,
@@ -75,24 +75,24 @@ pub enum DagRelation {
     Transition,
 }
 
-impl DagRelation {
+impl WorkflowRelation {
     pub fn from_kind(kind: &str) -> Self {
         match kind {
-            "fallback" => DagRelation::Fallback,
-            "reduce" => DagRelation::Reduce,
-            "binding" => DagRelation::Binding,
-            "transition" => DagRelation::Transition,
-            _ => DagRelation::DependsOn,
+            "fallback" => WorkflowRelation::Fallback,
+            "reduce" => WorkflowRelation::Reduce,
+            "binding" => WorkflowRelation::Binding,
+            "transition" => WorkflowRelation::Transition,
+            _ => WorkflowRelation::DependsOn,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            DagRelation::DependsOn => t("dag.rel.depends_on"),
-            DagRelation::Fallback => t("dag.rel.fallback"),
-            DagRelation::Reduce => t("dag.rel.reduce"),
-            DagRelation::Binding => t("dag.rel.binding"),
-            DagRelation::Transition => t("dag.rel.transition"),
+            WorkflowRelation::DependsOn => t("dag.rel.depends_on"),
+            WorkflowRelation::Fallback => t("dag.rel.fallback"),
+            WorkflowRelation::Reduce => t("dag.rel.reduce"),
+            WorkflowRelation::Binding => t("dag.rel.binding"),
+            WorkflowRelation::Transition => t("dag.rel.transition"),
         }
     }
 
@@ -103,11 +103,11 @@ impl DagRelation {
     /// 다루지 않는다). 시험 `edge_dashes_match_the_vendor_tokens` 가 토큰 JSON 과 대조한다.
     pub fn dash(self) -> Option<&'static [f32]> {
         match self {
-            DagRelation::DependsOn => None,
-            DagRelation::Fallback => Some(&[6.0, 3.0]),
-            DagRelation::Reduce => Some(&[2.0, 3.0]),
-            DagRelation::Binding => Some(&[8.0, 2.0, 2.0, 2.0]),
-            DagRelation::Transition => Some(&[10.0, 4.0]),
+            WorkflowRelation::DependsOn => None,
+            WorkflowRelation::Fallback => Some(&[6.0, 3.0]),
+            WorkflowRelation::Reduce => Some(&[2.0, 3.0]),
+            WorkflowRelation::Binding => Some(&[8.0, 2.0, 2.0, 2.0]),
+            WorkflowRelation::Transition => Some(&[10.0, 4.0]),
         }
     }
 }
@@ -189,10 +189,10 @@ pub fn kind_label(command_kind: &str) -> &'static str {
 
 /// 노드 하나가 화면에 필요로 하는 전부.
 #[derive(Debug, Clone)]
-pub struct DagNodeData {
+pub struct WorkflowNodeData {
     pub id: String,
     pub name: String,
-    pub status: DagStatus,
+    pub status: WorkflowStatus,
     pub command_kind: &'static str,
     pub on_failure_kind: &'static str,
     /// 상세 패널의 `Command` 블록에 그대로 실리는 사람이 읽는 형태.
@@ -206,7 +206,7 @@ pub struct DagNodeData {
     pub output_tail: Option<String>,
     /// 이 노드로 **들어오는** 엣지 — `(상대 노드 인덱스, 관계)`. 상세 패널의
     /// 의존성 행이 그대로 쓴다(클릭하면 그 노드로 선택 점프).
-    pub incoming: Vec<(usize, DagRelation)>,
+    pub incoming: Vec<(usize, WorkflowRelation)>,
     /// 건너뛴 이유. 이유가 기록된 v2 task 만 있다.
     pub skip: Option<NodeSkip>,
     /// 실행 중인 v2 task 중 화면이 따로 보이는 세부 단계. `executing` 과 v1 task 는 없다.
@@ -278,10 +278,10 @@ enum LabelPart {
     Postprocessing(u32),
     RetryWait(u32),
     NotSelected,
-    Status(DagStatus),
+    Status(WorkflowStatus),
 }
 
-impl DagNodeData {
+impl WorkflowNodeData {
     /// 카드·상세의 상태 라벨. 실행 중 세부 단계가 있으면 그 단계를, 경로가 선택되지 않은
     /// skipped 는 그 사실을 적는다. 라틴 문자는 카드처럼 대문자다.
     pub fn status_label(&self) -> String {
@@ -327,7 +327,9 @@ impl DagNodeData {
             (Some(NodePhase::AwaitingInput { .. }), _, _) => LabelPart::AwaitingInput,
             (Some(NodePhase::Postprocessing { run }), _, _) => LabelPart::Postprocessing(*run),
             (Some(NodePhase::RetryWait { run }), _, _) => LabelPart::RetryWait(*run),
-            (None, DagStatus::Skipped, Some(NodeSkip::BranchNotSelected)) => LabelPart::NotSelected,
+            (None, WorkflowStatus::Skipped, Some(NodeSkip::BranchNotSelected)) => {
+                LabelPart::NotSelected
+            }
             (None, status, _) => LabelPart::Status(status),
         }
     }
@@ -354,7 +356,7 @@ impl DagNodeData {
                 provider,
                 &format_duration_ms(now_ms.saturating_sub(since)),
             ));
-        } else if self.status == DagStatus::Skipped
+        } else if self.status == WorkflowStatus::Skipped
             && let Some(skip) = &self.skip
         {
             let why = match skip {
@@ -362,7 +364,7 @@ impl DagNodeData {
                 NodeSkip::UpstreamUnavailable => t("dag.why.upstream_failed"),
             };
             lines.push(t_fmt("dag.why.lead", why));
-        } else if self.status == DagStatus::Unknown
+        } else if self.status == WorkflowStatus::Unknown
             && let Some(reason) = &self.unknown_reason
         {
             lines.push(t_fmt("dag.why.lead", reason));
@@ -374,21 +376,21 @@ impl DagNodeData {
 
 /// 엣지 하나.
 #[derive(Debug, Clone, Copy)]
-pub struct DagEdgeData {
+pub struct WorkflowEdgeData {
     pub from: usize,
     pub to: usize,
-    pub relation: DagRelation,
+    pub relation: WorkflowRelation,
     /// 전이 엣지의 선택 상태. 다른 관계는 `None`.
     pub selection: Option<EdgeSelection>,
 }
 
-/// 한 DAG 의 그래프 전부.
+/// 한 workflow 의 그래프 전부.
 #[derive(Debug, Clone)]
-pub struct DagGraphData {
+pub struct WorkflowGraphData {
     pub id: String,
     pub name: String,
-    pub nodes: Vec<DagNodeData>,
-    pub edges: Vec<DagEdgeData>,
+    pub nodes: Vec<WorkflowNodeData>,
+    pub edges: Vec<WorkflowEdgeData>,
     /// 사이클을 이루는 task id 나열(`detect_cycles` 결과). 배너 문구와 사이클
     /// 노드 강조에 모두 쓰이므로 문자열로 접지 않고 id 목록 그대로 들고 있는다.
     pub cycle: Option<Vec<String>>,
@@ -396,14 +398,17 @@ pub struct DagGraphData {
     pub done: usize,
 }
 
-impl DagGraphData {
+impl WorkflowGraphData {
     pub fn total(&self) -> usize {
         self.nodes.len()
     }
 
     /// 건너뛴 task 수와 그중 경로가 선택되지 않은 수.
     pub fn skip_counts(&self) -> (usize, usize) {
-        let skipped = self.nodes.iter().filter(|n| n.status == DagStatus::Skipped);
+        let skipped = self
+            .nodes
+            .iter()
+            .filter(|n| n.status == WorkflowStatus::Skipped);
         let not_selected = skipped
             .clone()
             .filter(|n| matches!(n.skip, Some(NodeSkip::BranchNotSelected)))
@@ -412,42 +417,42 @@ impl DagGraphData {
     }
 }
 
-impl tasty_ui_widgets::GraphNodeData for DagNodeData {
+impl tasty_ui_widgets::GraphNodeData for WorkflowNodeData {
     fn node_id(&self) -> &str {
         &self.id
     }
 }
 
-impl tasty_ui_widgets::GraphEdgeData for DagEdgeData {
+impl tasty_ui_widgets::GraphEdgeData for WorkflowEdgeData {
     fn ends(&self) -> (usize, usize) {
         (self.from, self.to)
     }
 }
 
-/// 공통 그래프 뷰가 읽는 DAG 스냅샷. 그래프 신원은 DAG id 다.
-impl tasty_ui_widgets::GraphData for DagGraphData {
-    type Node = DagNodeData;
-    type Edge = DagEdgeData;
+/// 공통 그래프 뷰가 읽는 workflow 스냅샷. 그래프 신원은 workflow id 다.
+impl tasty_ui_widgets::GraphData for WorkflowGraphData {
+    type Node = WorkflowNodeData;
+    type Edge = WorkflowEdgeData;
 
     fn graph_key(&self) -> &str {
         &self.id
     }
 
-    fn nodes(&self) -> &[DagNodeData] {
+    fn nodes(&self) -> &[WorkflowNodeData] {
         &self.nodes
     }
 
-    fn edges(&self) -> &[DagEdgeData] {
+    fn edges(&self) -> &[WorkflowEdgeData] {
         &self.edges
     }
 }
 
 /// 헤더 드롭다운 한 줄.
 #[derive(Debug, Clone)]
-pub struct DagListEntry {
+pub struct WorkflowListEntry {
     pub id: String,
     pub name: String,
-    pub rollup: DagStatus,
+    pub rollup: WorkflowStatus,
     pub task_count: usize,
 }
 
@@ -456,7 +461,7 @@ pub struct DagListEntry {
 pub struct RunnerBadgeData {
     pub running: bool,
     pub crashed: bool,
-    /// 현재 DAG 안의 Ready 개수. 워크스페이스 전체 개수는 아니다.
+    /// 현재 workflow 안의 Ready 개수. 워크스페이스 전체 개수는 아니다.
     pub ready: usize,
     pub running_count: usize,
 }
@@ -470,20 +475,20 @@ impl RunnerBadgeData {
 
 /// 한 번의 폴링이 만들어낸 화면 데이터 전부.
 #[derive(Debug, Clone)]
-pub struct DagData {
+pub struct WorkflowData {
     /// 관찰 중인 workspace.
     pub workspace_id: u32,
-    /// 그 workspace 의 DAG 목록(드롭다운).
-    pub dags: Vec<DagListEntry>,
-    /// 지금 그리는 DAG. 목록이 비었거나 지정 id 가 사라졌으면 `None`.
-    pub current: Option<DagGraphData>,
+    /// 그 workspace 의 workflow 목록(드롭다운).
+    pub workflows: Vec<WorkflowListEntry>,
+    /// 지금 그리는 workflow. 목록이 비었거나 지정 id 가 사라졌으면 `None`.
+    pub current: Option<WorkflowGraphData>,
     pub runner: RunnerBadgeData,
     /// 대상 id 는 있는데 목록에 없을 때 `true` — 빈 상태 문구가 갈린다.
     pub target_missing: bool,
 }
 
-/// 해당 DAG에 속하는 task만 받아 화면 데이터로 바꾼다.
-pub fn build_graph(summary: &DagSummary, tasks: &[Task]) -> DagGraphData {
+/// 해당 workflow에 속하는 task만 받아 화면 데이터로 바꾼다.
+pub fn build_graph(summary: &WorkflowSummary, tasks: &[Task]) -> WorkflowGraphData {
     let index: std::collections::HashMap<&str, usize> = tasks
         .iter()
         .enumerate()
@@ -491,14 +496,14 @@ pub fn build_graph(summary: &DagSummary, tasks: &[Task]) -> DagGraphData {
         .collect();
 
     let mut edges = Vec::new();
-    let mut incoming: Vec<Vec<(usize, DagRelation)>> = vec![Vec::new(); tasks.len()];
+    let mut incoming: Vec<Vec<(usize, WorkflowRelation)>> = vec![Vec::new(); tasks.len()];
     for edge in drawn_edges(collect_graph_edges(tasks)) {
         let (Some(&from), Some(&to)) = (index.get(edge.from.as_str()), index.get(edge.to.as_str()))
         else {
             continue;
         };
-        let relation = DagRelation::from_kind(edge.kind);
-        edges.push(DagEdgeData {
+        let relation = WorkflowRelation::from_kind(edge.kind);
+        edges.push(WorkflowEdgeData {
             from,
             to,
             relation,
@@ -507,13 +512,13 @@ pub fn build_graph(summary: &DagSummary, tasks: &[Task]) -> DagGraphData {
         incoming[to].push((from, relation));
     }
 
-    let nodes: Vec<DagNodeData> = tasks
+    let nodes: Vec<WorkflowNodeData> = tasks
         .iter()
         .zip(incoming)
-        .map(|(t, incoming)| DagNodeData {
+        .map(|(t, incoming)| WorkflowNodeData {
             id: t.id.clone(),
             name: t.name.clone(),
-            status: DagStatus::from_state(&t.state),
+            status: WorkflowStatus::from_state(&t.state),
             command_kind: task_command_kind(&t.command),
             on_failure_kind: on_failure_kind(&t.on_failure),
             command_text: command_text(t),
@@ -538,7 +543,7 @@ pub fn build_graph(summary: &DagSummary, tasks: &[Task]) -> DagGraphData {
 
     let done = nodes.iter().filter(|n| n.status.is_terminal()).count();
 
-    DagGraphData {
+    WorkflowGraphData {
         id: summary.id.clone(),
         name: summary.name.clone(),
         nodes,
@@ -645,15 +650,15 @@ pub fn format_duration_ms(ms: u64) -> String {
 
 /// 노드 meta 행에 보일 duration. `running` 은 경과, terminal 은 소요,
 /// `waiting`/`ready` 는 표시하지 않는다.
-pub fn node_duration(node: &DagNodeData, now_ms: u64) -> Option<String> {
+pub fn node_duration(node: &WorkflowNodeData, now_ms: u64) -> Option<String> {
     // 입력 대기의 경과 시간은 기다린 시간이다.
     if let Some((_, _, since)) = node.awaiting() {
         return Some(format_duration_ms(now_ms.saturating_sub(since)));
     }
     let started = node.started_at?;
     match node.status {
-        DagStatus::Waiting | DagStatus::Ready => None,
-        DagStatus::Running => Some(format_duration_ms(now_ms.saturating_sub(started))),
+        WorkflowStatus::Waiting | WorkflowStatus::Ready => None,
+        WorkflowStatus::Running => Some(format_duration_ms(now_ms.saturating_sub(started))),
         _ => node
             .finished_at
             .map(|end| format_duration_ms(end.saturating_sub(started))),
@@ -709,8 +714,8 @@ mod tests {
         }
     }
 
-    fn summary() -> DagSummary {
-        DagSummary {
+    fn summary() -> WorkflowSummary {
+        WorkflowSummary {
             created_by_surfaces: Vec::new(),
             id: "m:t".to_string(),
             workspace_id: 1,
@@ -730,13 +735,13 @@ mod tests {
     #[test]
     fn every_edge_kind_maps_to_its_own_relation() {
         for (kind, rel) in [
-            ("depends_on", DagRelation::DependsOn),
-            ("fallback", DagRelation::Fallback),
-            ("reduce", DagRelation::Reduce),
-            ("binding", DagRelation::Binding),
-            ("transition", DagRelation::Transition),
+            ("depends_on", WorkflowRelation::DependsOn),
+            ("fallback", WorkflowRelation::Fallback),
+            ("reduce", WorkflowRelation::Reduce),
+            ("binding", WorkflowRelation::Binding),
+            ("transition", WorkflowRelation::Transition),
         ] {
-            assert_eq!(DagRelation::from_kind(kind), rel, "{kind}");
+            assert_eq!(WorkflowRelation::from_kind(kind), rel, "{kind}");
         }
     }
 
@@ -775,18 +780,18 @@ mod tests {
         }
         let mut seen = Vec::new();
         for rel in [
-            DagRelation::DependsOn,
-            DagRelation::Fallback,
-            DagRelation::Reduce,
-            DagRelation::Binding,
-            DagRelation::Transition,
+            WorkflowRelation::DependsOn,
+            WorkflowRelation::Fallback,
+            WorkflowRelation::Reduce,
+            WorkflowRelation::Binding,
+            WorkflowRelation::Transition,
         ] {
             let slug = match rel {
-                DagRelation::DependsOn => None,
-                DagRelation::Fallback => Some("fallback"),
-                DagRelation::Reduce => Some("reduce"),
-                DagRelation::Binding => Some("binding"),
-                DagRelation::Transition => Some("transition"),
+                WorkflowRelation::DependsOn => None,
+                WorkflowRelation::Fallback => Some("fallback"),
+                WorkflowRelation::Reduce => Some("reduce"),
+                WorkflowRelation::Binding => Some("binding"),
+                WorkflowRelation::Transition => Some("transition"),
             };
             match slug {
                 Some(slug) => {
@@ -840,7 +845,7 @@ mod tests {
         });
 
         let g = build_graph(&summary(), &[review, ship, fix, notify]);
-        let edges: Vec<(usize, usize, DagRelation, Option<EdgeSelection>)> = g
+        let edges: Vec<(usize, usize, WorkflowRelation, Option<EdgeSelection>)> = g
             .edges
             .iter()
             .map(|e| (e.from, e.to, e.relation, e.selection))
@@ -848,14 +853,19 @@ mod tests {
         assert_eq!(
             edges,
             vec![
-                (0, 1, DagRelation::Transition, Some(EdgeSelection::Selected)),
+                (
+                    0,
+                    1,
+                    WorkflowRelation::Transition,
+                    Some(EdgeSelection::Selected)
+                ),
                 (
                     0,
                     2,
-                    DagRelation::Transition,
+                    WorkflowRelation::Transition,
                     Some(EdgeSelection::NotSelected)
                 ),
-                (0, 1, DagRelation::Binding, None),
+                (0, 1, WorkflowRelation::Binding, None),
             ]
         );
         assert_eq!(g.nodes[2].status_label(), "NOT SELECTED");
@@ -953,7 +963,7 @@ mod tests {
             "호버는 갤러리·시안 nodeTitle 처럼 문장형이다"
         );
         assert_eq!(n("retry").tooltip_label(), "Retry wait · run 2");
-        assert_eq!(n("retry").glyph(), DagStatus::Running.glyph());
+        assert_eq!(n("retry").glyph(), WorkflowStatus::Running.glyph());
         assert_eq!(n("plain").phase, None, "executing 은 일반 실행 중이다");
         assert_eq!(n("plain").status_label(), "RUNNING");
     }
@@ -985,7 +995,7 @@ mod tests {
     /// agent 작업은 provider 와 관계없이 전용 글리프로 그리고, 모르는 종류만 run 글리프로 둔다.
     #[test]
     fn agent_tasks_take_the_agent_glyph() {
-        use tasty_ui_widgets::dag_kind_icon as kind_icon;
+        use tasty_ui_widgets::workflow_kind_icon as kind_icon;
         assert_eq!(
             kind_icon("agent").uri,
             crate::adapters::ui::icons::AGENT.uri
@@ -999,11 +1009,11 @@ mod tests {
     /// 상태 글리프는 서로 겹치지 않고, 건너뜀은 시안의 ⊘ 를 쓴다.
     #[test]
     fn status_glyphs_are_distinct_and_skipped_is_the_slashed_circle() {
-        let all = DagStatus::ALL;
+        let all = WorkflowStatus::ALL;
         let glyphs: std::collections::BTreeSet<_> = all.iter().map(|s| s.glyph()).collect();
         assert_eq!(glyphs.len(), all.len(), "{glyphs:?}");
-        assert_eq!(DagStatus::Skipped.glyph(), "\u{2298}");
-        assert_eq!(DagStatus::Cancelled.glyph(), "\u{2212}");
+        assert_eq!(WorkflowStatus::Skipped.glyph(), "\u{2298}");
+        assert_eq!(WorkflowStatus::Cancelled.glyph(), "\u{2212}");
     }
 
     /// 건너뜀 수는 하나 이상일 때만, 미선택 괄호는 미선택이 있을 때만 붙는다.

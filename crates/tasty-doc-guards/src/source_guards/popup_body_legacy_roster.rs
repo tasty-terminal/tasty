@@ -328,7 +328,7 @@ const BODY_PROJECTIONS: &[&str] = &[
     "|ui,state,engine,cx|{letkind=tasty_presets::PresetKind::Tab;super::preset_apply::draw_apply_popup(ui,&state.preset_store.list(kind),state.dialogs.preset_picker_selection.slot_mut(kind),&mutcx.keys,).finish(|name|super::preset_apply::submit_preset(state,engine,kind,name))}",
     "|ui,state,engine,cx|{letkind=tasty_presets::PresetKind::Pane;super::preset_apply::draw_apply_popup(ui,&state.preset_store.list(kind),state.dialogs.preset_picker_selection.slot_mut(kind),&mutcx.keys,).finish(|name|super::preset_apply::submit_preset(state,engine,kind,name))}",
     "|ui,state,engine,cx|super::transfer::draw_transfer_error(ui,super::transfer::retry_target(cx.payload,engine),|intent|state.dispatch_intent(intent),cx,)",
-    "|ui,state,engine,cx|super::dag_list::draw_dag_list_popup(ui,state.active_workspace_index(engine),|surface|state.reveal_surface(engine,surface),engine,cx,)",
+    "|ui,state,engine,cx|super::workflow_list::draw_workflow_list_popup(ui,state.active_workspace_index(engine),|surface|state.reveal_surface(engine,surface),engine,cx,)",
     "|ui,state,engine,cx|super::confirm_force_detach_workspace::draw_confirm_force_detach_workspace(ui,|id|super::confirm_force_detach_workspace::apply_force_detach(state,engine,id),engine,cx,)",
     "|ui,state,engine,cx|super::confirm_close_remote::draw_confirm_close_remote(ui,|pending|super::confirm_close_remote::confirm(state,pending),engine,cx,)",
     "|ui,state,_,cx|super::approval::draw_approval_popup(ui,state.approval_inbox.front().cloned(),|intent|state.dispatch_intent(intent),cx,)",

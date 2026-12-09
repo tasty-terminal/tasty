@@ -2,19 +2,19 @@
 //! 의존성 행을 누르면 선택이 그 노드로 옮겨 가고, 입력 대기 세션 열기는 그 surface id를 돌려준다.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
-use tasty_model::DagDirection;
+use tasty_model::WorkflowDirection;
 
 use super::model::{
-    DagData, DagEdgeData, DagGraphData, DagNodeData, DagRelation, DagStatus, NodePhase,
-    RunnerBadgeData,
+    NodePhase, RunnerBadgeData, WorkflowData, WorkflowEdgeData, WorkflowGraphData,
+    WorkflowNodeData, WorkflowRelation, WorkflowStatus,
 };
-use super::view::DagGraphView;
-use super::{DagChrome, DagTarget, draw_dag_graph};
+use super::view::WorkflowGraphView;
+use super::{WorkflowChrome, WorkflowTarget, draw_workflow_graph};
 
 const SESSION_SURFACE: u32 = 42;
 
-fn node(id: &str, status: DagStatus) -> DagNodeData {
-    DagNodeData {
+fn node(id: &str, status: WorkflowStatus) -> WorkflowNodeData {
+    WorkflowNodeData {
         id: id.to_string(),
         name: id.to_string(),
         status,
@@ -34,31 +34,31 @@ fn node(id: &str, status: DagStatus) -> DagNodeData {
 }
 
 /// `upstream` → `waiter` 두 노드. `waiter`는 agent 세션의 입력을 기다린다.
-fn view_with_waiter_selected() -> DagGraphView {
-    let mut waiter = node("waiter", DagStatus::Running);
-    waiter.incoming = vec![(0, DagRelation::DependsOn)];
+fn view_with_waiter_selected() -> WorkflowGraphView {
+    let mut waiter = node("waiter", WorkflowStatus::Running);
+    waiter.incoming = vec![(0, WorkflowRelation::DependsOn)];
     waiter.phase = Some(NodePhase::AwaitingInput {
         provider: "claude".to_string(),
         surface_id: SESSION_SURFACE,
         since: 0,
     });
-    let graph = DagGraphData {
+    let graph = WorkflowGraphData {
         id: "m:drawer".to_string(),
         name: "drawer".to_string(),
-        nodes: vec![node("upstream", DagStatus::Succeeded), waiter],
-        edges: vec![DagEdgeData {
+        nodes: vec![node("upstream", WorkflowStatus::Succeeded), waiter],
+        edges: vec![WorkflowEdgeData {
             from: 0,
             to: 1,
-            relation: DagRelation::DependsOn,
+            relation: WorkflowRelation::DependsOn,
             selection: None,
         }],
         cycle: None,
         done: 1,
     };
-    let mut view = DagGraphView::default();
-    view.source.data = Some(DagData {
+    let mut view = WorkflowGraphView::default();
+    view.source.data = Some(WorkflowData {
         workspace_id: 1,
-        dags: Vec::new(),
+        workflows: Vec::new(),
         current: Some(graph),
         runner: RunnerBadgeData::default(),
         target_missing: false,
@@ -89,21 +89,26 @@ fn button(p: Pos2, pressed: bool) -> Event {
 /// 한 프레임을 그리고 (세션 열기 결과, 그려진 글자와 그 위치)를 돌려준다.
 fn frame(
     ctx: &egui::Context,
-    view: &mut DagGraphView,
+    view: &mut WorkflowGraphView,
     events: Vec<Event>,
 ) -> (Option<u32>, Vec<(String, Rect)>) {
-    let mut dag_id = None;
-    let mut direction = DagDirection::LeftRight;
+    let mut workflow_id = None;
+    let mut direction = WorkflowDirection::LeftRight;
     let mut opened = None;
     let out = ctx.run(raw(events), |c| {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(c, |ui| {
-                let target = DagTarget {
-                    dag_id: &mut dag_id,
+                let target = WorkflowTarget {
+                    workflow_id: &mut workflow_id,
                     direction: &mut direction,
                 };
-                opened = draw_dag_graph(ui, target, view, DagChrome::Surface { bed_focused: true });
+                opened = draw_workflow_graph(
+                    ui,
+                    target,
+                    view,
+                    WorkflowChrome::Surface { bed_focused: true },
+                );
             });
     });
     let texts = out
@@ -131,7 +136,7 @@ fn center_of(texts: &[(String, Rect)], text: &str) -> Pos2 {
 }
 
 /// 누르고 떼는 세 프레임. 마지막 프레임의 세션 열기 결과를 돌려준다.
-fn click(ctx: &egui::Context, view: &mut DagGraphView, at: Pos2) -> Option<u32> {
+fn click(ctx: &egui::Context, view: &mut WorkflowGraphView, at: Pos2) -> Option<u32> {
     frame(ctx, view, vec![Event::PointerMoved(at)]);
     frame(ctx, view, vec![button(at, true)]);
     frame(ctx, view, vec![button(at, false)]).0
@@ -143,7 +148,7 @@ fn clicking_a_dependency_row_moves_the_selection_to_that_node() {
     let ctx = egui::Context::default();
     let mut view = view_with_waiter_selected();
     let (_, texts) = frame(&ctx, &mut view, Vec::new());
-    let row = format!("{}  upstream", DagStatus::Succeeded.glyph());
+    let row = format!("{}  upstream", WorkflowStatus::Succeeded.glyph());
     let at = center_of(&texts, &row);
 
     let opened = click(&ctx, &mut view, at);

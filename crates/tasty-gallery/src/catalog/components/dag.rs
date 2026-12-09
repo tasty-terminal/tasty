@@ -1,5 +1,5 @@
 //! DAG 화면 예제. 캔버스·카드·미니맵·줌 버튼·상세 자리는 본체와 같은 공통 그래프 뷰
-//! (`tasty_ui_widgets::draw_graph_canvas`, `paint_dag_card`)를 부르고, 여기에는 표본 데이터와
+//! (`tasty_ui_widgets::draw_graph_canvas`, `paint_workflow_card`)를 부르고, 여기에는 표본 데이터와
 //! 그 데이터를 공통 뷰에 넘기는 painter가 있다.
 //! 본체 바이너리에만 있는 DAG 헤더·러너 배지·사이클 배너·상세 내용·간선 잉크 규칙은 본체를 부를 수
 //! 없어 같은 모양으로 다시 그린다.
@@ -169,8 +169,8 @@ impl Status {
     }
 
     /// 공통 DAG 카드의 상태.
-    pub fn card(self) -> tasty_ui_widgets::DagStatus {
-        use tasty_ui_widgets::DagStatus as S;
+    pub fn card(self) -> tasty_ui_widgets::WorkflowStatus {
+        use tasty_ui_widgets::WorkflowStatus as S;
         match self {
             Status::Waiting => S::Waiting,
             Status::Ready => S::Ready,
@@ -848,7 +848,7 @@ pub fn dense_dag() -> Graph {
 }
 
 /// 파선 배열이 vendor 토큰 `dag-edge-dash-*` 의 strokeStyle 값과 같은지 본다.
-/// 본체 `DagRelation::dash` 는 루트 패키지 시험이 같은 토큰과 따로 대조한다.
+/// 본체 `WorkflowRelation::dash` 는 루트 패키지 시험이 같은 토큰과 따로 대조한다.
 #[cfg(test)]
 mod dash_tokens {
     use std::collections::BTreeMap;

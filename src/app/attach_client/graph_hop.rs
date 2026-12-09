@@ -22,11 +22,11 @@ impl App {
             }
         }
         let memory = self.services.memory_access().clone();
-        for (peer, id, workspace) in hops::dags::requests() {
-            if !self
-                .any_engine(|engine| hops::dags::poll(engine, &memory, &hub, peer, id, workspace))
-            {
-                hops::dags::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
+        for (peer, id, workspace) in hops::workflows::requests() {
+            if !self.any_engine(|engine| {
+                hops::workflows::poll(engine, &memory, &hub, peer, id, workspace)
+            }) {
+                hops::workflows::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }
         }
         for (peer, msg) in hops::take_output(&hub) {

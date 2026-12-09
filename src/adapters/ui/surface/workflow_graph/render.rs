@@ -8,22 +8,22 @@ use tasty_ui_widgets::{
     GraphCanvasProps, GraphData as _, GraphFrame, draw_graph_canvas, graph_with_drawer,
 };
 
-use super::canvas::DagPainter;
+use super::canvas::WorkflowPainter;
 use super::chrome::{self, ChromeAction, graph_chrome_labels};
 use super::detail::{DetailAction, draw_detail};
-use super::view::{DagGraphView, DagTarget, layout_config};
+use super::view::{WorkflowGraphView, WorkflowTarget, layout_config};
 use crate::adapters::ui::surface::graph_source::GraphSource as _;
 
-/// DAG 그래프를 담는 틀. surface는 자체 헤더·줌 버튼을 그리고 팝업은 back bar의 버튼 동작을 넘긴다.
-pub type DagChrome = GraphFrame<ChromeAction>;
+/// workflow 그래프를 담는 틀. surface는 자체 헤더·줌 버튼을 그리고 팝업은 back bar의 버튼 동작을 넘긴다.
+pub type WorkflowChrome = GraphFrame<ChromeAction>;
 
 /// 공용 그래프 렌더링. 상세는 캔버스 오른쪽에서 겹쳐 열린다.
 /// 사용자가 상세에서 세션 열기를 누르면 그 세션의 surface id 를 돌려준다. 포커스는 호출부가 옮긴다.
-pub fn draw_dag_graph(
+pub fn draw_workflow_graph(
     ui: &mut egui::Ui,
-    target: DagTarget<'_>,
-    view: &mut DagGraphView,
-    frame: DagChrome,
+    target: WorkflowTarget<'_>,
+    view: &mut WorkflowGraphView,
+    frame: WorkflowChrome,
 ) -> Option<u32> {
     let th = crate::theme::theme();
     let theme = &th;
@@ -55,7 +55,7 @@ pub fn draw_dag_graph(
     };
 
     if chrome::is_empty(data.current.as_ref()) {
-        chrome::draw_empty(ui, theme, canvas_bg, &data, target.dag_id.as_deref());
+        chrome::draw_empty(ui, theme, canvas_bg, &data, target.workflow_id.as_deref());
         apply_chrome(
             target,
             view,
@@ -90,7 +90,7 @@ pub fn draw_dag_graph(
         .and_then(|i| graph.nodes.get(i));
 
     let labels = graph_chrome_labels();
-    let painter = DagPainter::new(graph, now);
+    let painter = WorkflowPainter::new(graph, now);
     let props = GraphCanvasProps {
         canvas_bg,
         full_width: LogicalPx(surface_width),
@@ -146,17 +146,17 @@ pub fn draw_dag_graph(
 }
 
 fn apply_chrome(
-    target: DagTarget<'_>,
-    view: &mut DagGraphView,
+    target: WorkflowTarget<'_>,
+    view: &mut WorkflowGraphView,
     action: Option<ChromeAction>,
     bounds: egui::Rect,
     viewport: egui::Vec2,
     theme: &tasty_type_appearance::theme::Theme,
 ) {
     match action {
-        Some(ChromeAction::SelectDag(id)) => {
-            // 사용자가 고른 DAG로 대상을 고정하고 다음 프레임에 즉시 조회한다.
-            *target.dag_id = Some(id);
+        Some(ChromeAction::SelectWorkflow(id)) => {
+            // 사용자가 고른 workflow로 대상을 고정하고 다음 프레임에 즉시 조회한다.
+            *target.workflow_id = Some(id);
             view.canvas.selected = None;
             view.source.invalidate_poll();
         }

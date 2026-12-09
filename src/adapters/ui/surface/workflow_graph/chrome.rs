@@ -1,7 +1,7 @@
-//! DAG 헤더·실행 상태·사이클 배너·빈 상태 안내. 캔버스 위 버튼·미니맵은 공통 그래프 뷰가 그린다.
+//! workflow 헤더·실행 상태·사이클 배너·빈 상태 안내. 캔버스 위 버튼·미니맵은 공통 그래프 뷰가 그린다.
 //! 폭이 좁으면 헤더를 두 줄로 나누고 러너 상태와 순환 관계 경고는 남긴다.
 
-use tasty_model::DagDirection;
+use tasty_model::WorkflowDirection;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     ControlSize, GRAPH_NARROW_HEADER as NARROW_DETAIL_SHEET, GraphChromeAction, GraphChromeLabels,
@@ -9,13 +9,13 @@ use tasty_ui_widgets::{
     margin_sym,
 };
 
-use super::model::{DagData, DagGraphData, RunnerBadgeData};
+use super::model::{RunnerBadgeData, WorkflowData, WorkflowGraphData};
 use crate::adapters::ui::icons;
 use crate::i18n::{t, t_count, t_fmt, t_fmt2};
 
 /// 헤더·크롬에서 나온 조작.
 pub enum ChromeAction {
-    SelectDag(String),
+    SelectWorkflow(String),
     ToggleDirection,
     Fit,
     /// 줌 단계 변경. 앵커는 **캔버스 중심**이어야 하므로 여기서 적용하지 않고
@@ -48,19 +48,19 @@ pub fn graph_chrome_labels() -> GraphChromeLabels<'static> {
     }
 }
 
-/// DAG 방향을 공통 그래프 뷰의 방향으로.
-pub fn orientation_of(direction: DagDirection) -> tasty_dag_layout::Orientation {
+/// workflow 방향을 공통 그래프 뷰의 방향으로.
+pub fn orientation_of(direction: WorkflowDirection) -> tasty_dag_layout::Orientation {
     match direction {
-        DagDirection::LeftRight => tasty_dag_layout::Orientation::LeftRight,
-        DagDirection::TopDown => tasty_dag_layout::Orientation::TopDown,
+        WorkflowDirection::LeftRight => tasty_dag_layout::Orientation::LeftRight,
+        WorkflowDirection::TopDown => tasty_dag_layout::Orientation::TopDown,
     }
 }
 
-/// 좁으면 DAG 이름·진행률과 러너 상태·새로고침을 두 줄로 나눈다.
+/// 좁으면 workflow 이름·진행률과 러너 상태·새로고침을 두 줄로 나눈다.
 pub fn draw_header(
     ui: &mut egui::Ui,
     theme: &Theme,
-    data: &DagData,
+    data: &WorkflowData,
     surface_width: f32,
 ) -> Option<ChromeAction> {
     let mut action = None;
@@ -134,11 +134,11 @@ pub fn draw_header(
     action
 }
 
-/// 헤더 좌측 그룹 — 어떤 DAG 를, 얼마나.
+/// 헤더 좌측 그룹 — 어떤 workflow 를, 얼마나.
 fn identity_group(
     ui: &mut egui::Ui,
     theme: &Theme,
-    data: &DagData,
+    data: &WorkflowData,
     action: &mut Option<ChromeAction>,
 ) {
     ui.add(icons::GIT_TREE.image(
@@ -146,8 +146,8 @@ fn identity_group(
         theme.dag_chrome_fg().to_egui(),
     ));
     hspace(ui, theme.spacing_xs);
-    if let Some(picked) = dag_picker(ui, theme, data) {
-        *action = Some(ChromeAction::SelectDag(picked));
+    if let Some(picked) = workflow_picker(ui, theme, data) {
+        *action = Some(ChromeAction::SelectWorkflow(picked));
     }
     if let Some(graph) = &data.current {
         hspace(ui, theme.spacing_sm);
@@ -181,15 +181,15 @@ fn refresh_button(ui: &mut egui::Ui, theme: &Theme) -> bool {
         .clicked()
 }
 
-/// DAG 선택 드롭다운. 목록이 하나뿐이면 그냥 이름만 보인다.
-fn dag_picker(ui: &mut egui::Ui, theme: &Theme, data: &DagData) -> Option<String> {
+/// workflow 선택 드롭다운. 목록이 하나뿐이면 그냥 이름만 보인다.
+fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Option<String> {
     let current_name = data
         .current
         .as_ref()
         .map(|g| g.name.clone())
         .unwrap_or_else(|| t("dag.header.no_dag").to_string());
 
-    if data.dags.len() <= 1 {
+    if data.workflows.len() <= 1 {
         ui.label(
             egui::RichText::new(current_name)
                 .size(theme.font_size_body.value())
@@ -200,11 +200,11 @@ fn dag_picker(ui: &mut egui::Ui, theme: &Theme, data: &DagData) -> Option<String
 
     let mut picked = None;
     tasty_egui_theme::with_popover_frame(ui, theme, |ui| {
-        egui::ComboBox::from_id_salt("dag_picker")
+        egui::ComboBox::from_id_salt("workflow_picker")
             .selected_text(current_name)
             .show_ui(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for entry in &data.dags {
+                for entry in &data.workflows {
                     let selected = data.current.as_ref().is_some_and(|g| g.id == entry.id);
                     let label = t_count(
                         "dag.header.entry",
@@ -369,13 +369,13 @@ fn resume_hint(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
 }
 
 /// 팝업 back bar의 줌·러너 표시. 제목이 대상을 나타내고 주기적으로 조회하므로
-/// DAG 선택기·새로고침 버튼은 중복으로 두지 않는다.
+/// workflow 선택기·새로고침 버튼은 중복으로 두지 않는다.
 pub fn draw_detail_backbar_actions(
     ui: &mut egui::Ui,
     theme: &Theme,
-    data: &DagData,
+    data: &WorkflowData,
     view: &GraphView,
-    direction: DagDirection,
+    direction: WorkflowDirection,
 ) -> Option<ChromeAction> {
     runner_badge(ui, theme, &data.runner);
     let (rect, _) =
@@ -432,18 +432,18 @@ pub fn draw_cycle_banner(ui: &mut egui::Ui, theme: &Theme, cycle: &[String]) {
     );
 }
 
-/// DAG가 없거나 지정한 DAG가 사라진 경우를 구분해 가운데 안내한다.
+/// workflow가 없거나 지정한 workflow가 사라진 경우를 구분해 가운데 안내한다.
 pub fn draw_empty(
     ui: &mut egui::Ui,
     theme: &Theme,
     canvas_bg: egui::Color32,
-    data: &DagData,
-    dag_id: Option<&str>,
+    data: &WorkflowData,
+    workflow_id: Option<&str>,
 ) {
     let (icon, title, hint) = if data.target_missing {
         (
             icons::SEARCH,
-            t_fmt("dag.empty.missing", dag_id.unwrap_or("")),
+            t_fmt("dag.empty.missing", workflow_id.unwrap_or("")),
             t("dag.empty.missing_hint").to_string(),
         )
     } else {
@@ -455,17 +455,17 @@ pub fn draw_empty(
     };
     egui::Frame::NONE.fill(canvas_bg).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
-        let view = tasty_ui_widgets::DagEmptyView {
+        let view = tasty_ui_widgets::WorkflowEmptyView {
             icon,
             title: &title,
             hint: &hint,
         };
-        tasty_ui_widgets::paint_dag_empty(ui, theme, ui.max_rect(), &view);
+        tasty_ui_widgets::paint_workflow_empty(ui, theme, ui.max_rect(), &view);
     });
 }
 
 /// 그래프 데이터가 비어 있는지(노드 0 개).
-pub fn is_empty(graph: Option<&DagGraphData>) -> bool {
+pub fn is_empty(graph: Option<&WorkflowGraphData>) -> bool {
     graph.is_none_or(|g| g.nodes.is_empty())
 }
 

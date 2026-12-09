@@ -716,7 +716,7 @@ fn default_bindings() -> Vec<(&'static str, String, KeyLevel, Key, Modifiers)> {
 }
 
 /// T-11-3 (가): explorer 내용(입력칸이 활성인 동안 `Text` 집합과 입력칸 내장 조합을 쓴다)이 소비하는 키와
-/// Surface level 이상 기본 바인딩의 겹침. dag graph 내용은 egui 키를 읽지 않는다(내용 소스에 키 읽기가 없다).
+/// Surface level 이상 기본 바인딩의 겹침. workflow graph 내용은 egui 키를 읽지 않는다(내용 소스에 키 읽기가 없다).
 /// 겹침이 있으면 egui surface 내용은 조상 바인딩에 양보하지 않는다(결정 J-7).
 #[test]
 fn egui_surface_content_keys_overlap_surface_bindings() {

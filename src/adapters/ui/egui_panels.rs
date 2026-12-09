@@ -21,8 +21,8 @@ struct EguiPanelInfo {
     logical_h: f32,
     /// 탐색기라면 빈 영역 context menu에 사용할 현재 폴더.
     explorer_cwd: Option<std::path::PathBuf>,
-    /// 렌더 중 engine을 빌리고 있으므로 DAG 조회 요청만 모아 두 패스 사이에 처리한다.
-    dag_poll: Option<crate::adapters::ui::surface::dag_graph::DagPollRequest>,
+    /// 렌더 중 engine을 빌리고 있으므로 workflow 조회 요청만 모아 두 패스 사이에 처리한다.
+    workflow_poll: Option<crate::adapters::ui::surface::workflow_graph::WorkflowPollRequest>,
     /// native WebView가 비워 두는 왼쪽·오른쪽·아래 여백(논리 px). webview chrome의 내용을 자른다.
     webview_inset: [f32; 3],
 }
@@ -96,11 +96,11 @@ pub fn draw_egui_panels(
                     .find_surface_by_id(r.id)
                     .and_then(|surface| surface.explorer())
                     .map(|p| p.current_root().to_path_buf());
-                let dag_poll = engine
+                let workflow_poll = engine
                     .find_surface_by_id(r.id)
-                    .and_then(|surface| surface.dag())
+                    .and_then(|surface| surface.workflow())
                     .map(|p| {
-                        crate::adapters::ui::surface::dag_graph::DagPollRequest::from_surface(
+                        crate::adapters::ui::surface::workflow_graph::WorkflowPollRequest::from_surface(
                             p, ws_id,
                         )
                     });
@@ -119,7 +119,7 @@ pub fn draw_egui_panels(
                     logical_w: logical.width.value().round_ui(),
                     logical_h: logical.height.value().round_ui(),
                     explorer_cwd,
-                    dag_poll,
+                    workflow_poll,
                     webview_inset,
                 };
                 infos.push(info);
@@ -127,13 +127,16 @@ pub fn draw_egui_panels(
         }
     }
 
-    // 비어 있어도 호출해야 안 보이는 DAG의 폴링 타이머를 정리한다.
+    // 비어 있어도 호출해야 안 보이는 workflow의 폴링 타이머를 정리한다.
     // 실제 저장소 읽기는 500ms 간격 제한을 따른다.
     {
-        let requests: Vec<_> = infos.iter().filter_map(|i| i.dag_poll.clone()).collect();
-        let mut dag_views = std::mem::take(&mut state.dag_graph_views);
-        dag_views.poll(&engine.as_ref(), &requests);
-        state.dag_graph_views = dag_views;
+        let requests: Vec<_> = infos
+            .iter()
+            .filter_map(|i| i.workflow_poll.clone())
+            .collect();
+        let mut workflow_views = std::mem::take(&mut state.workflow_graph_views);
+        workflow_views.poll(&engine.as_ref(), &requests);
+        state.workflow_graph_views = workflow_views;
     }
 
     for view in state.child_graph_views.values_mut() {
@@ -164,7 +167,7 @@ pub fn draw_egui_panels(
     let explorer_now = std::time::Instant::now();
     // egui-winit 이 winit Focused 이벤트로 갱신하는 OS 창 포커스.
     let explorer_window_focused = ctx.input(|i| i.focused);
-    let mut dag_views = std::mem::take(&mut state.dag_graph_views);
+    let mut workflow_views = std::mem::take(&mut state.workflow_graph_views);
     let explorer_favorites = engine.explorer_favorites;
     // cut 대기 경로를 어둡게 표시한다. 복사·붙여넣기 완료·취소 후에는 빈 목록으로 해제된다.
     let explorer_cut_pending: std::collections::HashSet<std::path::PathBuf> =
@@ -400,38 +403,42 @@ pub fn draw_egui_panels(
                 if let Some(sid) = opened {
                     state.reveal_surface(engine, sid);
                 }
-            } else if let Some(dag) = surface.dag() {
-                let view = dag_views.get_or_init(dag.id);
-                let mut dag_id = dag.dag_id.clone();
-                let mut direction = dag.direction;
+            } else if let Some(workflow) = surface.workflow() {
+                let view = workflow_views.get_or_init(workflow.id);
+                let mut workflow_id = workflow.workflow_id.clone();
+                let mut direction = workflow.direction;
                 let mut open_session = None;
-                draw_panel_frame_no_margin(ctx, &body_area("dag_panel"), info, |ui| {
-                    let target = crate::adapters::ui::surface::dag_graph::DagTarget {
-                        dag_id: &mut dag_id,
+                draw_panel_frame_no_margin(ctx, &body_area("workflow_panel"), info, |ui| {
+                    let target = crate::adapters::ui::surface::workflow_graph::WorkflowTarget {
+                        workflow_id: &mut workflow_id,
                         direction: &mut direction,
                     };
-                    open_session = crate::adapters::ui::surface::dag_graph::draw_dag_graph(
-                        ui,
-                        target,
-                        view,
-                        crate::adapters::ui::surface::dag_graph::DagChrome::Surface { bed_focused },
-                    );
+                    open_session =
+                        crate::adapters::ui::surface::workflow_graph::draw_workflow_graph(
+                            ui,
+                            target,
+                            view,
+                            crate::adapters::ui::surface::workflow_graph::WorkflowChrome::Surface {
+                                bed_focused,
+                            },
+                        );
                 });
                 // 사용자가 상세에서 누른 세션 열기다. 사용자 조작이라 포커스를 옮긴다.
                 if let Some(session) = open_session
                     && !state.reveal_surface(engine, session)
                 {
-                    tracing::warn!(session, "DAG open session: surface not found");
+                    tracing::warn!(session, "Workflow open session: surface not found");
                 }
-                if (dag_id.as_ref(), direction) != (dag.dag_id.as_ref(), dag.direction)
+                if (workflow_id.as_ref(), direction)
+                    != (workflow.workflow_id.as_ref(), workflow.direction)
                     && let Some(target) =
                         crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
                 {
                     state.dispatch_intent(
                         crate::intent::Intent::Engine(
-                            crate::app::engine_action::EngineAction::DagSelection {
+                            crate::app::engine_action::EngineAction::WorkflowSelection {
                                 target,
-                                dag_id,
+                                workflow_id,
                                 direction,
                             },
                         )
@@ -629,7 +636,7 @@ pub fn draw_egui_panels(
     );
 
     state.explorer_views = explorer_views;
-    state.dag_graph_views = dag_views;
+    state.workflow_graph_views = workflow_views;
     state.html_content_insets = html_content_insets;
 
     // engine의 하위 항목을 빌린 동안 모은 원격 목록 조회를 큐로 옮긴다.

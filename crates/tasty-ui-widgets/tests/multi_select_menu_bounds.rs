@@ -39,7 +39,7 @@ const LONG_OPTIONS: &[&str] = &[
     "Very long option label number 20 that overflows the menu max width",
 ];
 
-/// 기존 소비자(DAG 상태 필터) 모양 — 짧은 라벨 6 종.
+/// 기존 소비자(workflow 상태 필터) 모양 — 짧은 라벨 6 종.
 const SHORT_OPTIONS: &[&str] = &["Waiting", "Ready", "Running", "Done", "Failed", "Canceled"];
 
 fn raw(events: Vec<Event>) -> RawInput {

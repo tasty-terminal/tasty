@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use crate::runtime::engine_read::EngineRead;
 
-/// 그래프 뷰 하나의 데이터 소스. DAG 그래프는 `DagGraphSource`가 구현한다.
+/// 그래프 뷰 하나의 데이터 소스. workflow 그래프는 `WorkflowGraphSource`가 구현한다.
 pub trait GraphSource {
     /// 조회 대상. 소스마다 다르다.
     type Target<'a>;

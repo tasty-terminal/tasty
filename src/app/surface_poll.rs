@@ -1,4 +1,4 @@
-//! 보이는 surface 의 주기 확인을 예약한다. DAG 조회와 포커스 탭 탐색기의 외부 변경 확인을 함께 맞춘다.
+//! 보이는 surface 의 주기 확인을 예약한다. workflow 조회와 포커스 탭 탐색기의 외부 변경 확인을 함께 맞춘다.
 //! 탐색기 확인은 창을 그리지 않고 시작한다. 바뀐 폴더를 다시 읽은 결과가 와야 창을 그린다.
 
 use std::time::Instant;
@@ -7,7 +7,7 @@ use crate::app::App;
 
 impl App {
     pub(crate) fn sync_surface_poll_timers(&mut self, now: Instant) {
-        self.sync_dag_poll_timers(now);
+        self.sync_workflow_poll_timers(now);
         let mut next: Option<Instant> = None;
         let mut started = false;
         for window in self.view.views.values_mut() {

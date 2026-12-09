@@ -1,4 +1,4 @@
-//! DAG report 조회와 custom 기록. 저장 규칙은 [`tasty_agent::task::report`] 에 있다.
+//! Workflow report 조회와 custom 기록. 저장 규칙은 [`tasty_agent::task::report`] 에 있다.
 
 use serde_json::Value;
 use tasty_agent::task::attempt::attempt_id;
@@ -29,25 +29,28 @@ impl TaskService {
         self.transact(move |tx| tx.report_append(&scope, &addr, &text, writer))
     }
 
-    /// DAG 하나의 report. `task` 를 주면 그 task 만, `attempt` 는 그 task 의 회차 하나만 싣는다.
-    /// DAG 가 없으면 `None`, 주어진 task 가 DAG 에 없으면 오류다.
-    pub fn dag_report(
+    /// workflow 하나의 report. `task` 를 주면 그 task 만, `attempt` 는 그 task 의 회차 하나만 싣는다.
+    /// workflow 가 없으면 `None`, 주어진 task 가 workflow 에 없으면 오류다.
+    pub fn workflow_report(
         &self,
         scope: &TaskScope,
         workspace_ids: &[u32],
-        dag_id: &str,
+        workflow_id: &str,
         task: Option<&str>,
         attempt: Option<u32>,
         include_raw: bool,
     ) -> Result<Option<Value>, AgentError> {
-        let (scope, workspace_ids, dag_id) =
-            (scope.clone(), workspace_ids.to_vec(), dag_id.to_string());
+        let (scope, workspace_ids, workflow_id) = (
+            scope.clone(),
+            workspace_ids.to_vec(),
+            workflow_id.to_string(),
+        );
         let task = task.map(str::to_string);
         self.transact(move |tx| {
-            tx.dag_report(
+            tx.workflow_report(
                 &scope,
                 &workspace_ids,
-                &dag_id,
+                &workflow_id,
                 task.as_deref(),
                 attempt,
                 include_raw,

@@ -1,4 +1,4 @@
-//! Task DAG 빈 상태. 본체 DAG surface·DAG 목록 popup과 갤러리가 함께 호출한다.
+//! workflow 빈 상태. 본체 workflow surface·workflow 목록 popup과 갤러리가 함께 호출한다.
 //!
 //! 디자인 `DagEmpty`: 글리프(glyph-dim) → space-sm → 제목(body, text-secondary) → space-sm →
 //! 안내(caption, text-muted, measure-sm 폭에서 줄바꿈)를 영역 가운데에 쌓는다. 안내의 백틱 구간
@@ -13,18 +13,23 @@ use crate::ui_code::{
 };
 
 /// 빈 상태 글리프 크기. 24px 아이콘 토큰이 아직 없어 시안 값을 그대로 둔다.
-pub const DAG_EMPTY_ICON_SIZE: LogicalPx = LogicalPx(24.0);
+pub const WORKFLOW_EMPTY_ICON_SIZE: LogicalPx = LogicalPx(24.0);
 
 /// 빈 상태 문구와 글리프.
-pub struct DagEmptyView<'a> {
+pub struct WorkflowEmptyView<'a> {
     pub icon: Icon,
     pub title: &'a str,
     pub hint: &'a str,
 }
 
 /// `rect` 가운데에 빈 상태를 그린다. 배경은 칠하지 않는다.
-pub fn paint_dag_empty(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, view: &DagEmptyView<'_>) {
-    let side = DAG_EMPTY_ICON_SIZE.value();
+pub fn paint_workflow_empty(
+    ui: &egui::Ui,
+    theme: &Theme,
+    rect: egui::Rect,
+    view: &WorkflowEmptyView<'_>,
+) {
+    let side = WORKFLOW_EMPTY_ICON_SIZE.value();
     let gap = theme.spacing_sm.value();
     let title_font = egui::FontId::proportional(theme.font_size_body.value());
     let title_h = ui.fonts(|f| f.row_height(&title_font));
@@ -79,7 +84,7 @@ mod tests {
     fn glyph_tint(theme: &Theme) -> egui::Color32 {
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
-        let view = DagEmptyView {
+        let view = WorkflowEmptyView {
             icon: tasty_icons::GIT_TREE,
             title: "t",
             hint: "h",
@@ -88,7 +93,7 @@ mod tests {
         for _ in 0..3 {
             let out = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    paint_dag_empty(ui, theme, ui.max_rect(), &view);
+                    paint_workflow_empty(ui, theme, ui.max_rect(), &view);
                 });
             });
             tint = out.shapes.iter().find_map(|clipped| match &clipped.shape {

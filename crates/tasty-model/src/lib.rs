@@ -61,7 +61,6 @@ pub use layout::workspace::*;
 pub use layout::workspace_category::*;
 pub use surface::attach_mesh_surface::AttachMeshSurface;
 pub use surface::child_graph_surface::ChildGraphSurface;
-pub use surface::dag_graph_surface::*;
 pub use surface::empty_surface::*;
 pub use surface::explorer_panel::*;
 pub use surface::nav_state::{
@@ -70,6 +69,7 @@ pub use surface::nav_state::{
 pub use surface::remote_binding::RemoteBinding;
 pub use surface::surface_trait::Surface;
 pub use surface::terminal_surface::*;
+pub use surface::workflow_graph_surface::*;
 pub use ui_kind::{banner_kind, popup_kind, toast_kind};
 
 #[cfg(test)]

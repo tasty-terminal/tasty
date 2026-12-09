@@ -1,4 +1,4 @@
-//! 작업 DAG와 barrier·semaphore·lease·reducer·rate limit을 제공한다.
+//! workflow와 barrier·semaphore·lease·reducer·rate limit을 제공한다.
 //!
 //! 상태와 영속 처리는 tasty-memory를 사용하며 GUI·IPC 실행은 호스트가 담당한다.
 //! custom reducer에는 셸 실행 함수를 주입할 수 있고, run_custom_shell을 기본값으로 제공한다.
@@ -26,9 +26,9 @@ pub use reducer::{
 pub use runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
 pub use semaphore::{AcquireOutcome, ReleaseOutcome, Semaphore, SemaphoreHolder, SemaphoreStore};
 pub use task::{
-    DagStateCounts, DagSummary, InlineFallbackSpec, OnFailure, PollSpec, PollSpecRef,
-    ReducerStrategy, RouteDecision, SkipReason, Task, TaskCommand, TaskGraph, TaskId, TaskResult,
-    TaskState, TaskStore, dags_created_by, group_tasks_into_dags,
+    InlineFallbackSpec, OnFailure, PollSpec, PollSpecRef, ReducerStrategy, RouteDecision,
+    SkipReason, Task, TaskCommand, TaskGraph, TaskId, TaskResult, TaskState, TaskStore,
+    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows, workflows_created_by,
 };
 
 /// 본 크레이트의 공용 에러.

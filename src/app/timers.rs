@@ -7,9 +7,9 @@ use std::time::Instant;
 use tasty_timer::Precision;
 use tasty_timer::TimerHub;
 
-/// DAG 뷰가 정한 읽기 주기를 지난 데드라인 보정에도 사용한다.
+/// workflow 뷰가 정한 읽기 주기를 지난 데드라인 보정에도 사용한다.
 #[cfg(feature = "gui")]
-use crate::adapters::ui::surface::dag_graph::view::POLL_INTERVAL as DAG_POLL_INTERVAL;
+use crate::adapters::ui::surface::workflow_graph::view::POLL_INTERVAL as WORKFLOW_POLL_INTERVAL;
 
 /// 키별 작업이 필요한 engine을 순회하므로 engine마다 반복 타이머를 두지 않는다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,12 +28,12 @@ pub(crate) enum Tick {
     /// 변경이 있을 때만 예약해 레이아웃을 저장한다. 반복 타이머로 두면 idle에서도 계속 깨어난다.
     #[cfg(feature = "gui")]
     LayoutFlush,
-    /// 보이는 DAG surface의 조회 예약. 닫히거나 배경으로 가면 취소해야 한다.
+    /// 보이는 workflow surface의 조회 예약. 닫히거나 배경으로 가면 취소해야 한다.
     #[cfg(feature = "gui")]
-    DagGraph(u32),
-    /// surface에 속하지 않는 DAG 목록 popup은 별도 키로 예약한다.
+    WorkflowGraph(u32),
+    /// surface에 속하지 않는 workflow 목록 popup은 별도 키로 예약한다.
     #[cfg(feature = "gui")]
-    DagListPopup,
+    WorkflowListPopup,
     /// egui가 지연 repaint를 요청한 창. 발화하면 그 창을 다시 그리고 자동 제거된다.
     #[cfg(feature = "gui")]
     EguiRepaint(winit::window::WindowId),
@@ -185,31 +185,31 @@ pub(crate) fn sync_layout_flush_timer(
     }
 }
 
-/// 이번 프레임에 보이지 않은 DAG surface의 예약을 취소해 불필요한 깨움을 막는다.
+/// 이번 프레임에 보이지 않은 workflow surface의 예약을 취소해 불필요한 깨움을 막는다.
 #[cfg(feature = "gui")]
-pub(crate) fn sync_dag_graph_timers(
+pub(crate) fn sync_workflow_graph_timers(
     hub: &mut TimerHub<Tick>,
     active: &[(u32, Instant)],
     now: Instant,
 ) {
     hub.cancel_if(|key| match key {
-        Tick::DagGraph(sid) => !active.iter().any(|(s, _)| *s == sid),
+        Tick::WorkflowGraph(sid) => !active.iter().any(|(s, _)| *s == sid),
         _ => false,
     });
     for (sid, at) in active {
         arm_derived(
             hub,
-            Tick::DagGraph(*sid),
+            Tick::WorkflowGraph(*sid),
             *at,
             now,
-            DAG_POLL_INTERVAL,
+            WORKFLOW_POLL_INTERVAL,
             Precision::Strict,
         );
     }
 }
 
 #[cfg(feature = "gui")]
-pub(crate) fn sync_dag_list_popup_timer(
+pub(crate) fn sync_workflow_list_popup_timer(
     hub: &mut TimerHub<Tick>,
     next_poll: Option<Instant>,
     now: Instant,
@@ -217,13 +217,13 @@ pub(crate) fn sync_dag_list_popup_timer(
     match next_poll {
         Some(at) => arm_derived(
             hub,
-            Tick::DagListPopup,
+            Tick::WorkflowListPopup,
             at,
             now,
-            DAG_POLL_INTERVAL,
+            WORKFLOW_POLL_INTERVAL,
             Precision::Strict,
         ),
-        None => hub.cancel(Tick::DagListPopup),
+        None => hub.cancel(Tick::WorkflowListPopup),
     }
 }
 
@@ -539,8 +539,8 @@ mod tests {
         let soon = now + Duration::from_millis(120);
 
         sync_layout_flush_timer(&mut hub, Some(now), now);
-        sync_dag_graph_timers(&mut hub, &[(7, soon)], now);
-        sync_dag_list_popup_timer(&mut hub, Some(soon), now);
+        sync_workflow_graph_timers(&mut hub, &[(7, soon)], now);
+        sync_workflow_list_popup_timer(&mut hub, Some(soon), now);
         sync_reconnect_timers(&mut hub, &[(3, soon)], now);
 
         let due: std::collections::HashMap<_, _> = hub
@@ -549,8 +549,8 @@ mod tests {
             .map(|e| (format!("{:?}", e.key), e.next_due))
             .collect();
         assert_eq!(due["LayoutFlush"], now + LAYOUT_FLUSH_DEBOUNCE);
-        assert_eq!(due["DagGraph(7)"], soon);
-        assert_eq!(due["DagListPopup"], soon);
+        assert_eq!(due["WorkflowGraph(7)"], soon);
+        assert_eq!(due["WorkflowListPopup"], soon);
         assert_eq!(due["Reconnect(3)"], soon);
     }
 
@@ -567,66 +567,66 @@ mod tests {
 
     #[cfg(feature = "gui")]
     #[test]
-    fn dag_graph_timers_track_the_visible_set() {
+    fn workflow_graph_timers_track_the_visible_set() {
         let t0 = Instant::now();
         let mut hub = TimerHub::new();
-        sync_dag_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
-        assert!(hub.is_registered(Tick::DagGraph(7)));
+        sync_workflow_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
+        assert!(hub.is_registered(Tick::WorkflowGraph(7)));
         assert_eq!(hub.next_deadline(), Some(t0 + Duration::from_millis(500)));
         assert_eq!(
             hub.drain_due(t0 + Duration::from_millis(500)),
-            vec![Tick::DagGraph(7)]
+            vec![Tick::WorkflowGraph(7)]
         );
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn closing_a_dag_graph_view_cancels_its_timer() {
+    fn closing_a_workflow_graph_view_cancels_its_timer() {
         let t0 = Instant::now();
         let mut hub = TimerHub::new();
-        sync_dag_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
-        assert!(hub.is_registered(Tick::DagGraph(7)));
+        sync_workflow_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
+        assert!(hub.is_registered(Tick::WorkflowGraph(7)));
 
-        sync_dag_graph_timers(&mut hub, &[], t0);
-        assert!(!hub.is_registered(Tick::DagGraph(7)));
+        sync_workflow_graph_timers(&mut hub, &[], t0);
+        assert!(!hub.is_registered(Tick::WorkflowGraph(7)));
         assert!(hub.next_deadline().is_none());
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn dag_graph_timers_are_independent_per_surface() {
+    fn workflow_graph_timers_are_independent_per_surface() {
         let t0 = Instant::now();
         let mut hub = TimerHub::new();
         let at = t0 + Duration::from_millis(500);
-        sync_dag_graph_timers(&mut hub, &[(7, at), (9, at)], t0);
-        assert!(hub.is_registered(Tick::DagGraph(7)));
-        assert!(hub.is_registered(Tick::DagGraph(9)));
+        sync_workflow_graph_timers(&mut hub, &[(7, at), (9, at)], t0);
+        assert!(hub.is_registered(Tick::WorkflowGraph(7)));
+        assert!(hub.is_registered(Tick::WorkflowGraph(9)));
 
-        sync_dag_graph_timers(&mut hub, &[(9, at)], t0);
-        assert!(!hub.is_registered(Tick::DagGraph(7)));
-        assert!(hub.is_registered(Tick::DagGraph(9)));
+        sync_workflow_graph_timers(&mut hub, &[(9, at)], t0);
+        assert!(!hub.is_registered(Tick::WorkflowGraph(7)));
+        assert!(hub.is_registered(Tick::WorkflowGraph(9)));
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn dag_graph_sync_leaves_other_ticks_alone() {
+    fn workflow_graph_sync_leaves_other_ticks_alone() {
         let t0 = Instant::now();
         let mut hub = TimerHub::new();
         register_steady_state(&mut hub, t0);
-        sync_dag_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
-        sync_dag_graph_timers(&mut hub, &[], t0);
+        sync_workflow_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
+        sync_workflow_graph_timers(&mut hub, &[], t0);
         assert!(hub.is_registered(Tick::Busy));
         assert!(hub.is_registered(Tick::AttachView));
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn a_stale_dag_deadline_never_schedules_a_wakeup_in_the_past() {
+    fn a_stale_workflow_deadline_never_schedules_a_wakeup_in_the_past() {
         let now = Instant::now();
         let stale = now - Duration::from_secs(3);
         let mut hub = TimerHub::new();
 
-        sync_dag_graph_timers(&mut hub, &[(7, stale)], now);
+        sync_workflow_graph_timers(&mut hub, &[(7, stale)], now);
         let deadline = hub.next_deadline().expect("registered");
         assert!(
             deadline > now,
@@ -634,43 +634,43 @@ mod tests {
         );
         assert_eq!(
             deadline,
-            now + DAG_POLL_INTERVAL,
+            now + WORKFLOW_POLL_INTERVAL,
             "지난 데드라인은 now + period로 예약해야 한다"
         );
 
         let later = now + Duration::from_millis(1);
-        sync_dag_graph_timers(&mut hub, &[(7, stale)], later);
-        assert_eq!(hub.next_deadline(), Some(later + DAG_POLL_INTERVAL));
+        sync_workflow_graph_timers(&mut hub, &[(7, stale)], later);
+        assert_eq!(hub.next_deadline(), Some(later + WORKFLOW_POLL_INTERVAL));
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn a_fresh_dag_deadline_is_scheduled_as_is() {
+    fn a_fresh_workflow_deadline_is_scheduled_as_is() {
         let now = Instant::now();
         let at = now + Duration::from_millis(120);
         let mut hub = TimerHub::new();
-        sync_dag_graph_timers(&mut hub, &[(7, at)], now);
+        sync_workflow_graph_timers(&mut hub, &[(7, at)], now);
         assert_eq!(hub.next_deadline(), Some(at));
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn a_stale_dag_list_popup_deadline_is_floored_too() {
+    fn a_stale_workflow_list_popup_deadline_is_floored_too() {
         let now = Instant::now();
         let mut hub = TimerHub::new();
-        sync_dag_list_popup_timer(&mut hub, Some(now - Duration::from_secs(1)), now);
-        assert_eq!(hub.next_deadline(), Some(now + DAG_POLL_INTERVAL));
+        sync_workflow_list_popup_timer(&mut hub, Some(now - Duration::from_secs(1)), now);
+        assert_eq!(hub.next_deadline(), Some(now + WORKFLOW_POLL_INTERVAL));
     }
 
     #[cfg(feature = "gui")]
     #[test]
-    fn dag_list_popup_timer_follows_the_popup() {
+    fn workflow_list_popup_timer_follows_the_popup() {
         let t0 = Instant::now();
         let mut hub = TimerHub::new();
-        sync_dag_list_popup_timer(&mut hub, Some(t0 + Duration::from_millis(500)), t0);
-        assert!(hub.is_registered(Tick::DagListPopup));
-        sync_dag_list_popup_timer(&mut hub, None, t0);
-        assert!(!hub.is_registered(Tick::DagListPopup));
+        sync_workflow_list_popup_timer(&mut hub, Some(t0 + Duration::from_millis(500)), t0);
+        assert!(hub.is_registered(Tick::WorkflowListPopup));
+        sync_workflow_list_popup_timer(&mut hub, None, t0);
+        assert!(!hub.is_registered(Tick::WorkflowListPopup));
     }
 
     #[cfg(feature = "gui")]
@@ -713,12 +713,12 @@ mod tests {
         let t0 = Instant::now();
         let mut hub = TimerHub::new();
         register_steady_state(&mut hub, t0);
-        sync_dag_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
+        sync_workflow_graph_timers(&mut hub, &[(7, t0 + Duration::from_millis(500))], t0);
         sync_reconnect_timers(&mut hub, &[(3, t0 + Duration::from_secs(5))], t0);
         sync_reconnect_timers(&mut hub, &[], t0);
         assert!(hub.is_registered(Tick::Busy));
         assert!(hub.is_registered(Tick::AttachView));
-        assert!(hub.is_registered(Tick::DagGraph(7)));
+        assert!(hub.is_registered(Tick::WorkflowGraph(7)));
     }
 
     #[cfg(feature = "gui")]

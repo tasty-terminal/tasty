@@ -140,10 +140,10 @@ pub(crate) enum EngineAction {
         full_tree: bool,
     },
     #[cfg(feature = "gui")]
-    DagSelection {
+    WorkflowSelection {
         target: SurfaceBinding,
-        dag_id: Option<String>,
-        direction: crate::model::DagDirection,
+        workflow_id: Option<String>,
+        direction: crate::model::WorkflowDirection,
     },
     RecordTyping {
         target: SurfaceBinding,
@@ -214,7 +214,7 @@ impl EngineAction {
                 }
             }
             #[cfg(feature = "gui")]
-            Self::DagSelection { .. } => self.apply_dag_selection(engine),
+            Self::WorkflowSelection { .. } => self.apply_workflow_selection(engine),
             #[cfg(feature = "gui")]
             Self::Screenshot {
                 target,
@@ -379,26 +379,27 @@ impl EngineAction {
         }
     }
     #[cfg(feature = "gui")]
-    fn apply_dag_selection(&self, engine: &mut EngineMut<'_>) {
-        let Self::DagSelection {
+    fn apply_workflow_selection(&self, engine: &mut EngineMut<'_>) {
+        let Self::WorkflowSelection {
             target,
-            dag_id,
+            workflow_id,
             direction,
         } = self
         else {
             unreachable!("variant-specific action dispatch")
         };
         if target.current(&engine.as_ref())
-            && let Some(dag) = engine
-                .surface_object_mut(target.surface_id())
-                .and_then(|surface| {
-                    surface
-                        .as_any_mut()
-                        .downcast_mut::<crate::model::DagGraphSurface>()
-                })
+            && let Some(workflow) =
+                engine
+                    .surface_object_mut(target.surface_id())
+                    .and_then(|surface| {
+                        surface
+                            .as_any_mut()
+                            .downcast_mut::<crate::model::WorkflowGraphSurface>()
+                    })
         {
-            dag.dag_id = dag_id.clone();
-            dag.direction = *direction;
+            workflow.workflow_id = workflow_id.clone();
+            workflow.direction = *direction;
             engine.mark_layout_dirty();
         }
     }

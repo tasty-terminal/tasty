@@ -71,7 +71,7 @@ impl TaskScope {
         &self.runner_registry
     }
 
-    /// 화면은 표시 중인 DAG의 task만 세므로 러너 실행·crash 여부만 반환한다.
+    /// 화면은 표시 중인 workflow의 task만 세므로 러너 실행·crash 여부만 반환한다.
     pub fn runner_liveness(&self, workspace_id: u32) -> (bool, bool) {
         self.runner_registry
             .scoped_liveness(&self.waker_hub, workspace_id)

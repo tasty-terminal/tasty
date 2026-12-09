@@ -485,7 +485,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.settle_settings_saves();
         self.run_telemetry_follow_ups();
         self.poll_local_reads();
-        self.poll_dag_reads();
+        self.poll_workflow_reads();
         self.poll_profile_detections();
         self.poll_system_notices();
         for mut engine in self.engines_mut().windowed_and_parked() {
@@ -508,8 +508,8 @@ impl ApplicationHandler<AppEvent> for App {
                 }
                 Tick::AttachView => self.poll_attach_views(),
                 Tick::LayoutFlush => self.flush_layout_persistence(false),
-                Tick::DagGraph(sid) => self.mark_dag_graph_window_dirty(sid),
-                Tick::DagListPopup => self.mark_dag_list_popup_windows_dirty(),
+                Tick::WorkflowGraph(sid) => self.mark_workflow_graph_window_dirty(sid),
+                Tick::WorkflowListPopup => self.mark_workflow_list_popup_windows_dirty(),
                 Tick::EguiRepaint(window_id) => self.deliver_egui_repaint(window_id),
                 // 루프만 깨운다. 아래 poll_auto_attach가 재연결을, sync_surface_poll_timers가 탐색기 확인을 판단한다.
                 Tick::Reconnect(_) | Tick::ExplorerPoll => {}
@@ -2266,9 +2266,9 @@ impl App {
         });
     }
 
-    /// 보이는 DAG만 폴링을 예약하고 숨겨진 뷰의 기존 예약은 취소한다.
-    pub(super) fn sync_dag_poll_timers(&mut self, now: std::time::Instant) {
-        use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
+    /// 보이는 workflow만 폴링을 예약하고 숨겨진 뷰의 기존 예약은 취소한다.
+    pub(super) fn sync_workflow_poll_timers(&mut self, now: std::time::Instant) {
+        use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
 
         let mut active: Vec<(u32, std::time::Instant)> = Vec::new();
         let mut popup_next: Option<std::time::Instant> = None;
@@ -2294,18 +2294,20 @@ impl App {
                     popup_next = Some(popup_next.map_or(at, |other| other.min(at)));
                 }
             }
-            active.extend(main.state.dag_graph_views.pending_poll_deadlines(now));
-            for popup in main.state.popups.instances_of(DAG_LIST_POPUP_ID) {
-                let at = crate::adapters::ui::popup::dag_list::DagListState::of(&popup.payload)
-                    .map_or(now, |dag| dag.next_poll_at(now));
+            active.extend(main.state.workflow_graph_views.pending_poll_deadlines(now));
+            for popup in main.state.popups.instances_of(WORKFLOW_LIST_POPUP_ID) {
+                let at = crate::adapters::ui::popup::workflow_list::WorkflowListState::of(
+                    &popup.payload,
+                )
+                .map_or(now, |workflow| workflow.next_poll_at(now));
                 popup_next = Some(popup_next.map_or(at, |p: std::time::Instant| p.min(at)));
             }
         }
-        crate::app::timers::sync_dag_graph_timers(&mut self.timers, &active, now);
-        crate::app::timers::sync_dag_list_popup_timer(&mut self.timers, popup_next, now);
+        crate::app::timers::sync_workflow_graph_timers(&mut self.timers, &active, now);
+        crate::app::timers::sync_workflow_list_popup_timer(&mut self.timers, popup_next, now);
     }
 
-    fn mark_dag_graph_window_dirty(&mut self, surface_id: u32) {
+    fn mark_workflow_graph_window_dirty(&mut self, surface_id: u32) {
         let now = std::time::Instant::now();
         for w in self.view.views.values_mut() {
             let showing = w.as_main().is_some_and(|m| {
@@ -2314,7 +2316,7 @@ impl App {
                     .get(&surface_id)
                     .is_some_and(|v| v.visible_until.is_some())
                     || m.state
-                        .dag_graph_views
+                        .workflow_graph_views
                         .pending_poll_deadlines(now)
                         .iter()
                         .any(|(sid, _)| *sid == surface_id)
@@ -2325,11 +2327,11 @@ impl App {
         }
     }
 
-    fn mark_dag_list_popup_windows_dirty(&mut self) {
-        use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
+    fn mark_workflow_list_popup_windows_dirty(&mut self) {
+        use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
         for w in self.view.views.values_mut() {
             if w.as_main().is_some_and(|m| {
-                m.state.popups.is_open(DAG_LIST_POPUP_ID)
+                m.state.popups.is_open(WORKFLOW_LIST_POPUP_ID)
                     || m.state
                         .popups
                         .instances_of(crate::adapters::ui::popup::child_graph::ID)

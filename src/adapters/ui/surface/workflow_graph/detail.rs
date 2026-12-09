@@ -7,8 +7,8 @@ use tasty_ui_widgets::{
 };
 
 use super::model::{
-    DagGraphData, DagNodeData, DagStatus, format_clock, format_duration_ms, kind_label,
-    node_duration,
+    WorkflowGraphData, WorkflowNodeData, WorkflowStatus, format_clock, format_duration_ms,
+    kind_label, node_duration,
 };
 use super::node::{node_colors, status_colors};
 use crate::i18n::{t, t_fmt, t_fmt2};
@@ -27,8 +27,8 @@ pub enum DetailAction {
 pub fn draw_detail(
     ui: &mut egui::Ui,
     theme: &Theme,
-    graph: &DagGraphData,
-    node: &DagNodeData,
+    graph: &WorkflowGraphData,
+    node: &WorkflowNodeData,
     now_ms: u64,
 ) -> Option<DetailAction> {
     let mut action = tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("dag.detail.close"))
@@ -118,7 +118,7 @@ pub fn draw_detail(
 }
 
 /// 이름·상태·종류·ID와 닫기 버튼.
-fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) {
+fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
     let (bar, _, label_fg) = node_colors(theme, node);
     ui.horizontal(|ui| {
         ui.label(
@@ -146,7 +146,7 @@ fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) {
 fn awaiting_notice(
     ui: &mut egui::Ui,
     theme: &Theme,
-    node: &DagNodeData,
+    node: &WorkflowNodeData,
     now_ms: u64,
 ) -> Option<u32> {
     let (provider, surface, since) = node.awaiting()?;
@@ -185,8 +185,8 @@ fn awaiting_notice(
 }
 
 /// 알 수 없음의 이유와 그래프를 잇는 방법.
-fn unknown_reason(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) {
-    if node.status != DagStatus::Unknown {
+fn unknown_reason(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
+    if node.status != WorkflowStatus::Unknown {
         return;
     }
     let Some(reason) = &node.unknown_reason else {
@@ -213,7 +213,7 @@ fn unknown_reason(ui: &mut egui::Ui, theme: &Theme, node: &DagNodeData) {
 }
 
 /// 의존성 한 줄. 눌리면 `true`.
-fn dependency_row(ui: &mut egui::Ui, theme: &Theme, dep: &DagNodeData, rel: &str) -> bool {
+fn dependency_row(ui: &mut egui::Ui, theme: &Theme, dep: &WorkflowNodeData, rel: &str) -> bool {
     let (bar, _, _) = status_colors(theme, dep.status);
     let resp = ui
         .horizontal(|ui| {

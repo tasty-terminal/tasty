@@ -35,7 +35,7 @@ fn convert(strategy: crate::completion_strategy::types::CompletionStrategy) -> C
 
 /// A caller fixes visible/local workspace IDs before entering task execution. The runtime does
 /// not own a Core tree or derive targets from a focused View.
-pub(crate) fn dag_workspaces(
+pub(crate) fn workflow_workspaces(
     ids: impl IntoIterator<Item = u32>,
     requested: Option<u32>,
 ) -> Vec<u32> {

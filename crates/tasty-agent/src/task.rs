@@ -437,7 +437,6 @@ pub mod agent;
 pub mod attempt;
 pub mod binding;
 pub mod contract;
-pub mod dag;
 mod graph;
 pub mod postprocess;
 mod record;
@@ -447,15 +446,18 @@ pub mod route;
 mod store;
 pub mod terminal;
 pub mod types;
+pub mod workflow;
 
 pub use agent::{AgentLink, AgentSession};
 pub use attempt::{Completion, CompletionOutcome, CompletionReceipt, TaskAttempt};
 pub use binding::{InputBinding, InputMapping, InputSnapshot};
 pub use contract::{FailureCode, TaskContract, TypedResult};
-pub use dag::{DagStateCounts, DagSummary, dags_created_by, group_tasks_into_dags};
 pub use graph::*;
 pub use route::{RouteDecision, SkipReason, Transitions};
 pub use store::*;
+pub use workflow::{
+    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows, workflows_created_by,
+};
 
 #[cfg(test)]
 #[path = "task/tests.rs"]
@@ -486,8 +488,8 @@ mod postprocess_too_large_tests;
 mod route_tests;
 
 #[cfg(test)]
-#[path = "task/dag_store_tests.rs"]
-mod dag_store_tests;
+#[path = "task/workflow_store_tests.rs"]
+mod workflow_store_tests;
 
 #[cfg(test)]
 #[path = "task/agent_tests.rs"]

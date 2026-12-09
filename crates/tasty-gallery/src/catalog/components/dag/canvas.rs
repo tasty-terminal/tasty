@@ -4,7 +4,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     EdgeInk, GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphNodeVisual, GraphPainter,
-    GraphView, draw_graph_canvas, paint_dag_card,
+    GraphView, draw_graph_canvas, paint_workflow_card,
 };
 
 use super::chrome;
@@ -50,7 +50,7 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
         vis: &GraphNodeVisual,
     ) {
         node::with_card(n, |card| {
-            paint_dag_card(ui, painter, theme, rect, card, vis)
+            paint_workflow_card(ui, painter, theme, rect, card, vis)
         });
     }
 
@@ -63,7 +63,7 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
             theme.dag_minimap_node_dim().to_egui()
         } else {
             node::with_card(node, |card| {
-                tasty_ui_widgets::dag_card_colors(theme, card.status, card.awaiting)
+                tasty_ui_widgets::workflow_card_colors(theme, card.status, card.awaiting)
                     .0
                     .to_egui()
             })

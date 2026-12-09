@@ -9,7 +9,7 @@ const MAX_QUEUED: usize = 16;
 pub(crate) struct WorkspaceSnapshot {
     pub(crate) id: u32,
     pub(crate) tasks: Vec<tasty_agent::Task>,
-    pub(crate) dags: Vec<tasty_agent::DagSummary>,
+    pub(crate) workflows: Vec<tasty_agent::WorkflowSummary>,
     pub(crate) runner: (bool, bool),
 }
 pub(crate) type Snapshot = Vec<WorkspaceSnapshot>;
@@ -33,8 +33,8 @@ impl From<&str> for ReadError {
 impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Retired => f.write_str("DAG query target retired"),
-            Self::Remote(reason) => write!(f, "remote DAG unavailable: {reason:?}"),
+            Self::Retired => f.write_str("Workflow query target retired"),
+            Self::Remote(reason) => write!(f, "remote workflow unavailable: {reason:?}"),
             Self::Failed(error) => f.write_str(error),
         }
     }
@@ -57,13 +57,13 @@ impl BindingKey {
 }
 
 #[derive(Default)]
-pub(crate) struct DagReadQueue {
+pub(crate) struct WorkflowReadQueue {
     identity: Arc<()>,
     pending: RefCell<VecDeque<PendingRead>>,
 }
-impl DagReadQueue {
-    pub(crate) fn source<'a>(&'a self, binding: Option<&'a EngineBinding>) -> DagSource<'a> {
-        DagSource {
+impl WorkflowReadQueue {
+    pub(crate) fn source<'a>(&'a self, binding: Option<&'a EngineBinding>) -> WorkflowSource<'a> {
+        WorkflowSource {
             queue: self,
             binding,
         }
@@ -93,19 +93,23 @@ impl DagReadQueue {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct DagSource<'a> {
-    queue: &'a DagReadQueue,
+pub(crate) struct WorkflowSource<'a> {
+    queue: &'a WorkflowReadQueue,
     binding: Option<&'a EngineBinding>,
 }
-impl DagSource<'_> {
-    pub(crate) fn matches(&self, query: &DagQuery) -> bool {
+impl WorkflowSource<'_> {
+    pub(crate) fn matches(&self, query: &WorkflowQuery) -> bool {
         query.source.ptr_eq(&Arc::downgrade(&self.queue.identity))
             && query.binding == BindingKey::capture(self.binding)
     }
-    pub(crate) fn request(&self, workspaces: Vec<u32>) -> DagQuery {
+    pub(crate) fn request(&self, workspaces: Vec<u32>) -> WorkflowQuery {
         self.request_with_mirrors(workspaces, Vec::new())
     }
-    pub(crate) fn request_with_mirrors(&self, workspaces: Vec<u32>, mirrors: Vec<u32>) -> DagQuery {
+    pub(crate) fn request_with_mirrors(
+        &self,
+        workspaces: Vec<u32>,
+        mirrors: Vec<u32>,
+    ) -> WorkflowQuery {
         let (reply, receiver) = mpsc::sync_channel(1);
         let lifetime = Arc::new(());
         let source = Arc::downgrade(&self.queue.identity);
@@ -125,7 +129,7 @@ impl DagSource<'_> {
                 waiting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             })
         };
-        DagQuery {
+        WorkflowQuery {
             source,
             binding,
             lifetime: Some(lifetime),
@@ -141,7 +145,7 @@ impl DagSource<'_> {
     }
 }
 
-pub(crate) struct DagQuery {
+pub(crate) struct WorkflowQuery {
     source: Weak<()>,
     binding: BindingKey,
     lifetime: Option<Arc<()>>,
@@ -154,11 +158,11 @@ pub(crate) struct DagQuery {
     pending: Option<PendingRead>,
     finished: bool,
 }
-impl DagQuery {
+impl WorkflowQuery {
     pub(crate) fn is_pending(&self) -> bool {
         !self.finished
     }
-    pub(crate) fn poll(&mut self, source: DagSource<'_>) -> Option<ReadResult> {
+    pub(crate) fn poll(&mut self, source: WorkflowSource<'_>) -> Option<ReadResult> {
         if self.finished {
             return None;
         }
@@ -183,14 +187,14 @@ impl DagQuery {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.finished = true;
                     self.lifetime = None;
-                    return Some(Err("DAG query worker disconnected".into()));
+                    return Some(Err("Workflow query worker disconnected".into()));
                 }
             }
         }
         let snapshots = self.collected.as_mut().expect("received local snapshots");
         use tasty_ipc::graph_hop::Gap;
-        self.mirrors
-            .retain(|ws| match crate::remote::graph_hop::dags::workspace(*ws) {
+        self.mirrors.retain(
+            |ws| match crate::remote::graph_hop::workflows::workspace(*ws) {
                 Some(Ok(snap)) => {
                     snapshots.push(snap);
                     false
@@ -205,7 +209,8 @@ impl DagQuery {
                     self.remote_error.get_or_insert(reason);
                     false
                 }
-            });
+            },
+        );
         if !self.mirrors.is_empty() {
             return None;
         }
@@ -258,7 +263,7 @@ impl PendingRead {
     }
     pub(crate) fn complete(self, result: ReadResult) {
         if self.is_live() && self.reply.send(result).is_err() {
-            tracing::debug!("DAG result discarded after its receipt closed");
+            tracing::debug!("Workflow result discarded after its receipt closed");
         }
     }
 }
@@ -278,7 +283,7 @@ mod tests {
     }
     #[test]
     fn an_incarnation_change_rejects_the_old_receipt_and_cancels_its_work() {
-        let queue = DagReadQueue::default();
+        let queue = WorkflowReadQueue::default();
         let old = binding(1);
         let current = binding(2);
         let mut query = queue.source(Some(&old)).request(vec![1]);
@@ -291,8 +296,8 @@ mod tests {
     }
     #[test]
     fn a_replaced_engine_queue_cannot_deliver_even_with_the_same_binding() {
-        let old = DagReadQueue::default();
-        let new = DagReadQueue::default();
+        let old = WorkflowReadQueue::default();
+        let new = WorkflowReadQueue::default();
         let binding = binding(1);
         let mut query = old.source(Some(&binding)).request(vec![1]);
         let work = old.take(Some(&binding)).unwrap();
@@ -303,7 +308,7 @@ mod tests {
     }
     #[test]
     fn full_queue_retries_without_losing_the_receipt_and_dropped_queries_free_capacity() {
-        let queue = DagReadQueue::default();
+        let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
         let mut queries: Vec<_> = (0..MAX_QUEUED).map(|_| source.request(vec![1])).collect();
         let mut extra = source.request(vec![2]);

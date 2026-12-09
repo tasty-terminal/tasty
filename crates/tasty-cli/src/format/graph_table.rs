@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn a_parent_outside_the_dag_stays_in_the_cell() {
+    fn a_parent_outside_the_workflow_stays_in_the_cell() {
         let body = table_body(&json!({
             "nodes": [{"id": "a", "name": "n", "state": "ready"}],
             "edges": [{"from": "other-group", "to": "a", "kind": "depends_on"}]

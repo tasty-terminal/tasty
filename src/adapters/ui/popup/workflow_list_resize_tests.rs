@@ -1,11 +1,12 @@
-//! 작업 DAG 팝업의 크기 조절. 목록과 상세에서 테두리를 끌면 잡은 변이 놓은 포인터 자리로 오고, 크기는 같은
+//! workflow 팝업의 크기 조절. 목록과 상세에서 테두리를 끌면 잡은 변이 놓은 포인터 자리로 오고, 크기는 같은
 //! 인스턴스 안에서 이어지며 다시 열면 기본 크기다. 판정은 `debug.host_popup.list`가 읽는 것과 같은 팝업 사각형이다.
 //! 상세 캔버스 밖(back bar·팝업 밖·캔버스를 가린 상위 팝업)의 Ctrl+휠이 배율을 바꾸지 않는지도 같은 틀로 본다.
 
-use super::{DAG_LIST_POPUP_ID, DagListState, DrillDownView, back_to_list};
+use super::{DrillDownView, WORKFLOW_LIST_POPUP_ID, WorkflowListState, back_to_list};
 use crate::adapters::ui::popup::{PopupPayload, defs};
-use crate::adapters::ui::surface::dag_graph::model::{
-    DagData, DagEdgeData, DagGraphData, DagNodeData, DagRelation, DagStatus, RunnerBadgeData,
+use crate::adapters::ui::surface::workflow_graph::model::{
+    RunnerBadgeData, WorkflowData, WorkflowEdgeData, WorkflowGraphData, WorkflowNodeData,
+    WorkflowRelation, WorkflowStatus,
 };
 use crate::model::popup_kind::PopupScope;
 
@@ -44,11 +45,11 @@ fn frame(
     draw_ctx.expect("drawn")
 }
 
-fn node(id: &str) -> DagNodeData {
-    DagNodeData {
+fn node(id: &str) -> WorkflowNodeData {
+    WorkflowNodeData {
         id: id.to_string(),
         name: id.to_string(),
-        status: DagStatus::Succeeded,
+        status: WorkflowStatus::Succeeded,
         command_kind: "agent",
         on_failure_kind: "abort",
         command_text: String::new(),
@@ -67,23 +68,23 @@ fn node(id: &str) -> DagNodeData {
 /// 그래프를 그리는 상세 화면. 워크스페이스를 정하지 않아 조회가 넣은 그래프를 지우지 않는다.
 fn detail_payload() -> PopupPayload {
     let mut down = node("downstream");
-    down.incoming = vec![(0, DagRelation::DependsOn)];
-    let mut dag = DagListState {
+    down.incoming = vec![(0, WorkflowRelation::DependsOn)];
+    let mut workflow = WorkflowListState {
         view: DrillDownView::Detail,
-        open_dag: Some("m:resize".to_string()),
+        open_workflow: Some("m:resize".to_string()),
         ..Default::default()
     };
-    dag.graph.source.data = Some(DagData {
+    workflow.graph.source.data = Some(WorkflowData {
         workspace_id: 1,
-        dags: Vec::new(),
-        current: Some(DagGraphData {
+        workflows: Vec::new(),
+        current: Some(WorkflowGraphData {
             id: "m:resize".to_string(),
             name: "resize".to_string(),
             nodes: vec![node("upstream"), down],
-            edges: vec![DagEdgeData {
+            edges: vec![WorkflowEdgeData {
                 from: 0,
                 to: 1,
-                relation: DagRelation::DependsOn,
+                relation: WorkflowRelation::DependsOn,
                 selection: None,
             }],
             cycle: None,
@@ -92,31 +93,31 @@ fn detail_payload() -> PopupPayload {
         runner: RunnerBadgeData::default(),
         target_missing: false,
     });
-    PopupPayload::DagList(Box::new(dag))
+    PopupPayload::WorkflowList(Box::new(workflow))
 }
 
-fn dag(state: &crate::state::MainViewState) -> &DagListState {
+fn workflow(state: &crate::state::MainViewState) -> &WorkflowListState {
     state
         .popups
-        .instances_of(DAG_LIST_POPUP_ID)
+        .instances_of(WORKFLOW_LIST_POPUP_ID)
         .find_map(|p| match &p.payload {
-            PopupPayload::DagList(dag) => Some(&**dag),
+            PopupPayload::WorkflowList(workflow) => Some(&**workflow),
             _ => None,
         })
-        .expect("DAG 목록 팝업 데이터")
+        .expect("workflow 목록 팝업 데이터")
 }
 
 fn popup_rect(state: &crate::state::MainViewState) -> egui::Rect {
     state
         .popups
-        .instances_of(DAG_LIST_POPUP_ID)
+        .instances_of(WORKFLOW_LIST_POPUP_ID)
         .next()
-        .expect("DAG 목록 팝업")
+        .expect("workflow 목록 팝업")
         .popup_rect()
 }
 
 fn set_payload(state: &mut crate::state::MainViewState, payload: impl Fn() -> PopupPayload) {
-    for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
+    for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
         p.payload = payload();
     }
 }
@@ -157,10 +158,10 @@ fn open(
 ) -> crate::adapters::ui::popup::PopupInstanceId {
     state
         .popups
-        .open_at_focused(DAG_LIST_POPUP_ID, scope, egui::pos2(100.0, 100.0));
+        .open_at_focused(WORKFLOW_LIST_POPUP_ID, scope, egui::pos2(100.0, 100.0));
     state
         .popups
-        .instances_of(DAG_LIST_POPUP_ID)
+        .instances_of(WORKFLOW_LIST_POPUP_ID)
         .next()
         .expect("열렸다")
         .instance
@@ -197,7 +198,7 @@ fn dragging_the_detail_corner_resizes_the_popup() {
             "안쪽 {inset}px 모서리를 끌면 오른쪽·아래 변이 놓은 포인터 자리로 와야 한다"
         );
     }
-    assert_eq!(dag(&state).view, DrillDownView::Detail);
+    assert_eq!(workflow(&state).view, DrillDownView::Detail);
 }
 
 /// Given 크기를 키운 상세 화면, When 목록으로 돌아가 그리면, Then 같은 크기다. 목록 모서리를 끌면 다시 바뀐다.
@@ -222,14 +223,14 @@ fn the_resized_size_lasts_for_the_instance_and_resets_on_reopen() {
     let grown = popup_rect(&state);
     assert_eq!(grown.max, corner + egui::vec2(80.0, 50.0));
 
-    for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
-        if let PopupPayload::DagList(dag) = &mut p.payload {
-            back_to_list(dag);
+    for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+        if let PopupPayload::WorkflowList(workflow) = &mut p.payload {
+            back_to_list(workflow);
         }
     }
     frame(&ctx, &mut state, &read, Vec::new());
     frame(&ctx, &mut state, &read, Vec::new());
-    assert_eq!(dag(&state).view, DrillDownView::List);
+    assert_eq!(workflow(&state).view, DrillDownView::List);
     assert_eq!(popup_rect(&state), grown, "목록으로 돌아가도 크기가 같다");
 
     let corner = grown.max - egui::vec2(2.0, 2.0);
@@ -240,7 +241,7 @@ fn the_resized_size_lasts_for_the_instance_and_resets_on_reopen() {
         "목록 모서리를 끌어 줄인다"
     );
 
-    state.popups.close(DAG_LIST_POPUP_ID);
+    state.popups.close(WORKFLOW_LIST_POPUP_ID);
     frame(&ctx, &mut state, &read, Vec::new());
     open(&mut state, PopupScope::Window);
     frame(&ctx, &mut state, &read, Vec::new());
@@ -432,7 +433,7 @@ fn zoom_after_ctrl_wheel(
     for _ in 0..4 {
         frame(ctx, state, engine, Vec::new());
     }
-    dag(state).graph.canvas.zoom
+    workflow(state).graph.canvas.zoom
 }
 
 /// Given 그래프를 그리는 상세 화면, When back bar 위·팝업 밖·캔버스를 가린 상위 팝업 위에서 Ctrl+휠을 돌리면,
@@ -455,7 +456,7 @@ fn ctrl_wheel_off_the_canvas_leaves_the_zoom() {
     }
     let rect = popup_rect(&state);
     let content = state.popups.instance(iid).expect("열림").content_rect();
-    let start = dag(&state).graph.canvas.zoom;
+    let start = workflow(&state).graph.canvas.zoom;
 
     let bar = content.min + egui::vec2(120.0, 12.0);
     assert_eq!(
@@ -506,7 +507,7 @@ fn wheel_pans_the_graph(
     at: egui::Pos2,
 ) -> bool {
     frame(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
-    let before = dag(state).graph.canvas.offset;
+    let before = workflow(state).graph.canvas.offset;
     // 한 노치는 앱이 쓰는 런타임 설정값만큼의 점 단위로 보낸다.
     let notch = ctx.options(|o| o.line_scroll_speed);
     frame(
@@ -522,7 +523,7 @@ fn wheel_pans_the_graph(
     for _ in 0..20 {
         frame(ctx, state, engine, Vec::new());
     }
-    dag(state).graph.canvas.offset != before
+    workflow(state).graph.canvas.offset != before
 }
 
 /// Given 덮는 범위로 연 상세 화면, When 제목줄을 누르고 떼거나 테두리를 끌어 크기를 바꾸면, Then 그 뒤에도 본문

@@ -1,6 +1,6 @@
-//! 배율별로 표시 내용을 줄이는 DAG 카드. 레이아웃 크기는 유지한다.
+//! 배율별로 표시 내용을 줄이는 workflow 카드. 레이아웃 크기는 유지한다.
 //! 기본 표시에서는 상태색·기호·문구를 함께 쓰고, 가장 작게 보일 때는 색만 남긴다.
-//! 이름 앞 아이콘은 상태가 아니라 task 종류를 나타낸다. 문구는 호출자가 [`DagCardView`]로 넘긴다.
+//! 이름 앞 아이콘은 상태가 아니라 task 종류를 나타낸다. 문구는 호출자가 [`WorkflowCardView`]로 넘긴다.
 
 use tasty_type_appearance::color::HexColor;
 use tasty_type_appearance::theme::Theme;
@@ -9,9 +9,9 @@ use tasty_type_geometry::length::LogicalPx;
 use super::canvas::{NodeVisual, ellipsize, text_width};
 use super::state::Lod;
 
-/// 색·기호·라벨로 함께 표시하는 DAG 노드 상태. 라벨 문구는 호출자가 고른다.
+/// 색·기호·라벨로 함께 표시하는 workflow 노드 상태. 라벨 문구는 호출자가 고른다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DagStatus {
+pub enum WorkflowStatus {
     Waiting,
     Ready,
     Running,
@@ -20,85 +20,85 @@ pub enum DagStatus {
     Cancelled,
     Skipped,
     Unknown,
-    /// DAG 요약 전용(`rollup_state: partially_failed`). task 하나의 상태로는 나오지 않는다.
+    /// workflow 요약 전용(`rollup_state: partially_failed`). task 하나의 상태로는 나오지 않는다.
     PartiallyFailed,
 }
 
-impl DagStatus {
-    /// 개별 task 상태 전체와 표시 순서. DAG 목록 필터는 ROLLUP_ALL을 사용한다.
-    pub const ALL: [DagStatus; 8] = [
-        DagStatus::Waiting,
-        DagStatus::Ready,
-        DagStatus::Running,
-        DagStatus::Succeeded,
-        DagStatus::Failed,
-        DagStatus::Cancelled,
-        DagStatus::Skipped,
-        DagStatus::Unknown,
+impl WorkflowStatus {
+    /// 개별 task 상태 전체와 표시 순서. workflow 목록 필터는 ROLLUP_ALL을 사용한다.
+    pub const ALL: [WorkflowStatus; 8] = [
+        WorkflowStatus::Waiting,
+        WorkflowStatus::Ready,
+        WorkflowStatus::Running,
+        WorkflowStatus::Succeeded,
+        WorkflowStatus::Failed,
+        WorkflowStatus::Cancelled,
+        WorkflowStatus::Skipped,
+        WorkflowStatus::Unknown,
     ];
 
-    /// DAG 집계에서 반환하는 일곱 상태와 목록 필터 순서. Cancelled는 Skipped로, Unknown은
+    /// workflow 집계에서 반환하는 일곱 상태와 목록 필터 순서. Cancelled는 Skipped로, Unknown은
     /// Waiting으로 집계되므로 목록 필터에서는 두 개별 상태를 제외한다.
-    pub const ROLLUP_ALL: [DagStatus; 7] = [
-        DagStatus::Waiting,
-        DagStatus::Ready,
-        DagStatus::Running,
-        DagStatus::Succeeded,
-        DagStatus::PartiallyFailed,
-        DagStatus::Failed,
-        DagStatus::Skipped,
+    pub const ROLLUP_ALL: [WorkflowStatus; 7] = [
+        WorkflowStatus::Waiting,
+        WorkflowStatus::Ready,
+        WorkflowStatus::Running,
+        WorkflowStatus::Succeeded,
+        WorkflowStatus::PartiallyFailed,
+        WorkflowStatus::Failed,
+        WorkflowStatus::Skipped,
     ];
 
-    /// `rollup_state` 문자열(`DagSummary`)에서. 알 수 없으면 `Unknown`.
+    /// `rollup_state` 문자열(`WorkflowSummary`)에서. 알 수 없으면 `Unknown`.
     pub fn from_name(name: &str) -> Self {
         match name {
-            "waiting" => DagStatus::Waiting,
-            "ready" => DagStatus::Ready,
-            "running" => DagStatus::Running,
-            "succeeded" => DagStatus::Succeeded,
-            "failed" => DagStatus::Failed,
-            "cancelled" => DagStatus::Cancelled,
-            "skipped" => DagStatus::Skipped,
-            "partially_failed" => DagStatus::PartiallyFailed,
-            _ => DagStatus::Unknown,
+            "waiting" => WorkflowStatus::Waiting,
+            "ready" => WorkflowStatus::Ready,
+            "running" => WorkflowStatus::Running,
+            "succeeded" => WorkflowStatus::Succeeded,
+            "failed" => WorkflowStatus::Failed,
+            "cancelled" => WorkflowStatus::Cancelled,
+            "skipped" => WorkflowStatus::Skipped,
+            "partially_failed" => WorkflowStatus::PartiallyFailed,
+            _ => WorkflowStatus::Unknown,
         }
     }
 
     /// 글꼴 누락과 컬러 이모지 대체를 피하려 기하·수학 기호로 상태를 구분한다.
     pub fn glyph(self) -> &'static str {
         match self {
-            DagStatus::Waiting => "\u{25E6}",   // ◦ 흰 불릿
-            DagStatus::Ready => "\u{25B7}",     // ▷ 흰 삼각(다음 차례)
-            DagStatus::Running => "\u{25D1}",   // ◑ 반쯤 채운 원
-            DagStatus::Succeeded => "\u{25CF}", // ● 채운 원
-            DagStatus::Failed => "\u{00D7}",    // × 곱셈 기호
-            DagStatus::Cancelled => "\u{2212}", // − 빼기 기호
+            WorkflowStatus::Waiting => "\u{25E6}",   // ◦ 흰 불릿
+            WorkflowStatus::Ready => "\u{25B7}",     // ▷ 흰 삼각(다음 차례)
+            WorkflowStatus::Running => "\u{25D1}",   // ◑ 반쯤 채운 원
+            WorkflowStatus::Succeeded => "\u{25CF}", // ● 채운 원
+            WorkflowStatus::Failed => "\u{00D7}",    // × 곱셈 기호
+            WorkflowStatus::Cancelled => "\u{2212}", // − 빼기 기호
             // 두 건너뜀 이유(미선택·선행 결과 없음)가 같은 글리프를 쓴다.
-            DagStatus::Skipped => "\u{2298}", // ⊘ 사선 원
-            DagStatus::Unknown => "?",
-            DagStatus::PartiallyFailed => "\u{25D2}", // ◒ 아래 반을 채운 원
+            WorkflowStatus::Skipped => "\u{2298}", // ⊘ 사선 원
+            WorkflowStatus::Unknown => "?",
+            WorkflowStatus::PartiallyFailed => "\u{25D2}", // ◒ 아래 반을 채운 원
         }
     }
 
     /// 취소·스킵 상태의 카드는 흐리게 표시한다.
     pub fn is_dimmed(self) -> bool {
-        matches!(self, DagStatus::Cancelled | DagStatus::Skipped)
+        matches!(self, WorkflowStatus::Cancelled | WorkflowStatus::Skipped)
     }
 
     /// 하류 경로를 흐리게 표시할 시작 상태. 실행 정책을 평가하는 판정은 아니다.
     pub fn kills_outgoing(self) -> bool {
-        self.is_dimmed() || self == DagStatus::Failed
+        self.is_dimmed() || self == WorkflowStatus::Failed
     }
 
     /// 화면에서 완료된 것으로 세는 상태.
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
-            DagStatus::Succeeded
-                | DagStatus::Failed
-                | DagStatus::PartiallyFailed
-                | DagStatus::Cancelled
-                | DagStatus::Skipped
+            WorkflowStatus::Succeeded
+                | WorkflowStatus::Failed
+                | WorkflowStatus::PartiallyFailed
+                | WorkflowStatus::Cancelled
+                | WorkflowStatus::Skipped
         )
     }
 }
@@ -115,49 +115,52 @@ fn body_corners(radius: LogicalPx) -> egui::CornerRadius {
 }
 
 /// 상태별 (바 색, 배지 배경, 라벨 색).
-pub fn dag_status_colors(theme: &Theme, status: DagStatus) -> (HexColor, HexColor, HexColor) {
+pub fn workflow_status_colors(
+    theme: &Theme,
+    status: WorkflowStatus,
+) -> (HexColor, HexColor, HexColor) {
     match status {
-        DagStatus::Waiting => (
+        WorkflowStatus::Waiting => (
             theme.dag_status_waiting(),
             theme.dag_status_waiting_bg(),
             theme.dag_status_waiting_label(),
         ),
-        DagStatus::Ready => (
+        WorkflowStatus::Ready => (
             theme.dag_status_ready(),
             theme.dag_status_ready_bg(),
             theme.dag_status_ready_label(),
         ),
-        DagStatus::Running => (
+        WorkflowStatus::Running => (
             theme.dag_status_running(),
             theme.dag_status_running_bg(),
             theme.dag_status_running_label(),
         ),
-        DagStatus::Succeeded => (
+        WorkflowStatus::Succeeded => (
             theme.dag_status_succeeded(),
             theme.dag_status_succeeded_bg(),
             theme.dag_status_succeeded_label(),
         ),
-        DagStatus::Failed => (
+        WorkflowStatus::Failed => (
             theme.dag_status_failed(),
             theme.dag_status_failed_bg(),
             theme.dag_status_failed_label(),
         ),
-        DagStatus::Cancelled => (
+        WorkflowStatus::Cancelled => (
             theme.dag_status_cancelled(),
             theme.dag_status_cancelled_bg(),
             theme.dag_status_cancelled_label(),
         ),
-        DagStatus::Skipped => (
+        WorkflowStatus::Skipped => (
             theme.dag_status_skipped(),
             theme.dag_status_skipped_bg(),
             theme.dag_status_skipped_label(),
         ),
-        DagStatus::Unknown => (
+        WorkflowStatus::Unknown => (
             theme.dag_status_unknown(),
             theme.dag_status_unknown_bg(),
             theme.dag_status_unknown_label(),
         ),
-        DagStatus::PartiallyFailed => (
+        WorkflowStatus::PartiallyFailed => (
             theme.dag_status_partially_failed(),
             theme.dag_status_partially_failed_bg(),
             theme.dag_status_partially_failed_label(),
@@ -166,9 +169,9 @@ pub fn dag_status_colors(theme: &Theme, status: DagStatus) -> (HexColor, HexColo
 }
 
 /// 노드 한 장의 (바 색, 배경, 라벨 색). 입력 대기는 상태 대신 needs-input 색 전체를 쓴다.
-pub fn dag_card_colors(
+pub fn workflow_card_colors(
     theme: &Theme,
-    status: DagStatus,
+    status: WorkflowStatus,
     awaiting: bool,
 ) -> (HexColor, HexColor, HexColor) {
     if awaiting {
@@ -178,18 +181,21 @@ pub fn dag_card_colors(
             theme.dag_phase_awaiting_label(),
         )
     } else {
-        dag_status_colors(theme, status)
+        workflow_status_colors(theme, status)
     }
 }
 
 /// dim 을 적용해 egui 색으로. `dimmed` 가 아니면 원색 그대로다.
 /// 제목과 메타 글자색. 불투명 상태 틴트와 hover 채움 위에서는 띠가 달라진다.
-fn node_ink(theme: &Theme, status: DagStatus, hovered: bool) -> (HexColor, HexColor) {
+fn node_ink(theme: &Theme, status: WorkflowStatus, hovered: bool) -> (HexColor, HexColor) {
     if hovered {
         (theme.text_on_active(), theme.text_on_active())
-    } else if matches!(status, DagStatus::Running | DagStatus::Failed) {
+    } else if matches!(status, WorkflowStatus::Running | WorkflowStatus::Failed) {
         (theme.text_on_active(), theme.dag_node_meta_status_fg())
-    } else if matches!(status, DagStatus::Unknown | DagStatus::PartiallyFailed) {
+    } else if matches!(
+        status,
+        WorkflowStatus::Unknown | WorkflowStatus::PartiallyFailed
+    ) {
         (theme.text_primary(), theme.dag_node_meta_status_fg())
     } else {
         (theme.dag_node_fg(), theme.dag_node_meta_fg())
@@ -206,38 +212,38 @@ fn tone(theme: &Theme, color: HexColor, dimmed: bool) -> egui::Color32 {
 }
 
 /// block 티어 채움 — 정본 `dag-*-block-bg`. 입력 대기는 상태 대신 대기 채움을 쓴다.
-fn dag_block_fill(theme: &Theme, status: DagStatus, awaiting: bool) -> HexColor {
+fn workflow_block_fill(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> HexColor {
     if awaiting {
         return theme.dag_phase_awaiting_block_bg();
     }
     match status {
-        DagStatus::Waiting => theme.dag_status_waiting_block_bg(),
-        DagStatus::Ready => theme.dag_status_ready_block_bg(),
-        DagStatus::Running => theme.dag_status_running_block_bg(),
-        DagStatus::Succeeded => theme.dag_status_succeeded_block_bg(),
-        DagStatus::Failed => theme.dag_status_failed_block_bg(),
-        DagStatus::Cancelled => theme.dag_status_cancelled_block_bg(),
-        DagStatus::Skipped => theme.dag_status_skipped_block_bg(),
-        DagStatus::Unknown => theme.dag_status_unknown_block_bg(),
-        DagStatus::PartiallyFailed => theme.dag_status_partially_failed_block_bg(),
+        WorkflowStatus::Waiting => theme.dag_status_waiting_block_bg(),
+        WorkflowStatus::Ready => theme.dag_status_ready_block_bg(),
+        WorkflowStatus::Running => theme.dag_status_running_block_bg(),
+        WorkflowStatus::Succeeded => theme.dag_status_succeeded_block_bg(),
+        WorkflowStatus::Failed => theme.dag_status_failed_block_bg(),
+        WorkflowStatus::Cancelled => theme.dag_status_cancelled_block_bg(),
+        WorkflowStatus::Skipped => theme.dag_status_skipped_block_bg(),
+        WorkflowStatus::Unknown => theme.dag_status_unknown_block_bg(),
+        WorkflowStatus::PartiallyFailed => theme.dag_status_partially_failed_block_bg(),
     }
 }
 
 /// 대기·취소·스킵은 중립 테두리, 나머지는 상태색 테두리.
-pub fn dag_status_border(theme: &Theme, status: DagStatus) -> HexColor {
+pub fn workflow_status_border(theme: &Theme, status: WorkflowStatus) -> HexColor {
     if matches!(
         status,
-        DagStatus::Waiting | DagStatus::Cancelled | DagStatus::Skipped
+        WorkflowStatus::Waiting | WorkflowStatus::Cancelled | WorkflowStatus::Skipped
     ) {
         theme.dag_node_border()
     } else {
-        dag_status_colors(theme, status).0
+        workflow_status_colors(theme, status).0
     }
 }
 
 /// task 종류 5 종의 선두 아이콘. 종류는 캔버스에서 이 아이콘으로만 구분된다.
 /// Claude·Codex agent 작업은 provider 와 관계없이 `AGENT` 하나를 쓴다.
-pub fn dag_kind_icon(command_kind: &str) -> tasty_icons::Icon {
+pub fn workflow_kind_icon(command_kind: &str) -> tasty_icons::Icon {
     match command_kind {
         "custom" => tasty_icons::PLUG,
         "agent" => tasty_icons::AGENT,
@@ -247,13 +253,13 @@ pub fn dag_kind_icon(command_kind: &str) -> tasty_icons::Icon {
     }
 }
 
-/// DAG 카드 한 장에 그릴 내용. 문구는 호출자가 고른다.
-pub struct DagCardView<'a> {
+/// workflow 카드 한 장에 그릴 내용. 문구는 호출자가 고른다.
+pub struct WorkflowCardView<'a> {
     pub name: &'a str,
-    pub status: DagStatus,
+    pub status: WorkflowStatus,
     /// agent 세션이 사람의 입력을 기다린다. 상태 대신 입력 대기 색을 쓴다.
     pub awaiting: bool,
-    /// task 종류. [`dag_kind_icon`]으로 이름 앞 아이콘을 고른다.
+    /// task 종류. [`workflow_kind_icon`]으로 이름 앞 아이콘을 고른다.
     pub command_kind: &'a str,
     /// 상태 기호.
     pub glyph: &'a str,
@@ -264,15 +270,15 @@ pub struct DagCardView<'a> {
 }
 
 /// 화면 좌표의 카드에 내용을 그린다. Ui는 아이콘 텍스처에, painter는 나머지에 사용한다.
-pub fn paint_dag_card(
+pub fn paint_workflow_card(
     ui: &egui::Ui,
     painter: &egui::Painter,
     theme: &Theme,
     rect: egui::Rect,
-    card: &DagCardView<'_>,
+    card: &WorkflowCardView<'_>,
     vis: &NodeVisual,
 ) {
-    let (accent, status_bg, label_fg) = dag_card_colors(theme, card.status, card.awaiting);
+    let (accent, status_bg, label_fg) = workflow_card_colors(theme, card.status, card.awaiting);
     let dim = vis.dimmed;
     let (lod, zoom) = (vis.lod, vis.zoom);
     let radius = theme.dag_node_radius() * zoom;
@@ -285,11 +291,11 @@ pub fn paint_dag_card(
     } else if lod == Lod::Block || card.awaiting {
         accent
     } else {
-        dag_status_border(theme, card.status)
+        workflow_status_border(theme, card.status)
     };
 
     if lod == Lod::Block {
-        let fill = dag_block_fill(theme, card.status, card.awaiting).to_egui();
+        let fill = workflow_block_fill(theme, card.status, card.awaiting).to_egui();
         painter.rect_filled(
             rect,
             corner,
@@ -365,7 +371,7 @@ pub fn paint_dag_card(
     let top = inner.center().y - total / 2.0;
 
     let (title_fg, meta_fg) = node_ink(theme, card.status, vis.hovered);
-    dag_kind_icon(card.command_kind)
+    workflow_kind_icon(card.command_kind)
         .image(icon_side, tone(theme, meta_fg, dim))
         .paint_at(
             ui,
@@ -432,5 +438,5 @@ pub fn paint_dag_card(
 }
 
 #[cfg(test)]
-#[path = "dag_card_tests.rs"]
+#[path = "workflow_card_tests.rs"]
 mod tests;

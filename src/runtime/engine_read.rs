@@ -56,7 +56,7 @@ pub(crate) struct EngineRead<'a> {
     #[cfg(feature = "gui")]
     child_registry: &'a super::child_terminal::ChildTerminalRegistry,
     #[cfg(feature = "gui")]
-    dag_source: super::dag_query::DagSource<'a>,
+    workflow_source: super::workflow_query::WorkflowSource<'a>,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct TerminalRead<'a>(&'a TerminalStore);
@@ -135,7 +135,7 @@ impl<'a> EngineRef<'a> {
             #[cfg(feature = "gui")]
             child_registry: &self.runtime.child_terminals,
             #[cfg(feature = "gui")]
-            dag_source: self.runtime.dag_reads.source(self.journal_binding),
+            workflow_source: self.runtime.workflow_reads.source(self.journal_binding),
         }
     }
 }
@@ -401,21 +401,24 @@ impl<'a> EngineRead<'a> {
         self.live.mouse_capture_disabled_surfaces.contains(&id)
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn request_dags(&self, workspaces: Vec<u32>) -> super::dag_query::DagQuery {
+    pub(crate) fn request_workflows(
+        &self,
+        workspaces: Vec<u32>,
+    ) -> super::workflow_query::WorkflowQuery {
         let (remote, local): (Vec<_>, Vec<_>) = workspaces.into_iter().partition(|id| {
             self.find_workspace_index_for_id(*id)
                 .and_then(|i| self.workspace_at(i))
                 .is_some_and(|ws| ws.mirror)
         });
         if remote.is_empty() {
-            self.dag_source.request(local)
+            self.workflow_source.request(local)
         } else {
-            self.dag_source.request_with_mirrors(local, remote)
+            self.workflow_source.request_with_mirrors(local, remote)
         }
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn dag_source(&self) -> super::dag_query::DagSource<'_> {
-        self.dag_source
+    pub(crate) fn workflow_source(&self) -> super::workflow_query::WorkflowSource<'_> {
+        self.workflow_source
     }
 }
 
@@ -465,7 +468,7 @@ impl<'a> SurfaceRead<'a> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn dag(&self) -> Option<&'a crate::model::DagGraphSurface> {
+    pub(crate) fn workflow(&self) -> Option<&'a crate::model::WorkflowGraphSurface> {
         self.inner.as_any().downcast_ref()
     }
     #[cfg(feature = "gui")]

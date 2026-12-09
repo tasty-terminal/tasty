@@ -240,7 +240,7 @@ impl MainView {
             return true;
         }
         if commands.has("toggle_workflow_list") {
-            Self::toggle_dag_list_popup(state, t);
+            Self::toggle_workflow_list_popup(state, t);
             return true;
         }
         if commands.has("find") {
@@ -803,7 +803,7 @@ impl MainView {
     }
 
     /// 명령 대상 workspace에 연결한다. 다른 workspace로 가면 숨고 돌아오면 다시 보인다.
-    pub(crate) fn toggle_dag_list_popup(
+    pub(crate) fn toggle_workflow_list_popup(
         state: &mut crate::state::MainViewState,
         t: &CommandTarget,
     ) {
@@ -813,7 +813,7 @@ impl MainView {
         state.dispatch_intent(
             UiIntent::TogglePopup(
                 crate::intent::OpenRequest::new(
-                    crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID,
+                    crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID,
                     crate::adapters::ui::popup::PopupScope::Workspace(workspace_id),
                 )
                 .centered()

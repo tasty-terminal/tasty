@@ -1,4 +1,4 @@
-//! DAG report. task 회차마다 블록 하나를 둔다.
+//! Workflow report. task 회차마다 블록 하나를 둔다.
 //!
 //! 블록은 auto 와 custom 으로 이뤄진다. auto 는 원본인 task 레코드(회차·입력 snapshot·결과·
 //! 실패·skip)가 살아 있는 동안 복사하지 않고 조회 때 투영한다([`project_task`]). retry 는 다음

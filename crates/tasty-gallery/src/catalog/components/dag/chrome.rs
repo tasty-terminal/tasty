@@ -77,7 +77,7 @@ pub enum Empty<'a> {
     Filtered,
 }
 
-/// 빈 상태를 본체와 같은 `paint_dag_empty`로 그린다.
+/// 빈 상태를 본체와 같은 `paint_workflow_empty`로 그린다.
 pub fn paint_empty(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, case: Empty<'_>) {
     let (icon, title, hint) = match case {
         Empty::Surface => (
@@ -106,12 +106,12 @@ pub fn paint_empty(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, case: Emp
             crate::i18n::t("dag.popup.no_match_hint").to_owned(),
         ),
     };
-    let view = tasty_ui_widgets::DagEmptyView {
+    let view = tasty_ui_widgets::WorkflowEmptyView {
         icon,
         title: &title,
         hint: &hint,
     };
-    tasty_ui_widgets::paint_dag_empty(ui, theme, rect, &view);
+    tasty_ui_widgets::paint_workflow_empty(ui, theme, rect, &view);
 }
 
 /// `chrome` 섹션 Spec — 줌 클러스터 + 미니맵.

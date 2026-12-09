@@ -1,4 +1,4 @@
-//! DAG 목록과 선택한 그래프를 같은 팝업에서 보여 준다.
+//! workflow 목록과 선택한 그래프를 같은 팝업에서 보여 준다.
 //! 팝업은 열 당시 워크스페이스에 속해 전환 시 숨고, 돌아오면 보던 상태로 표시된다.
 //! 목록은 기본적으로 모든 워크스페이스를 포함하며 현재 워크스페이스만 고를 수도 있다.
 //! release IPC로 팝업을 강제로 열지는 않는다. 에이전트는 agent.workflow_list/get으로 데이터를 읽는다.
@@ -7,7 +7,7 @@ use crate::runtime::engine_read::EngineRead;
 use std::time::Instant;
 
 use tasty_icons as icons;
-use tasty_model::DagDirection;
+use tasty_model::WorkflowDirection;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, DrillDown, DrillDownView, Input, ListCtrl, ListCtrlItem,
@@ -16,27 +16,27 @@ use tasty_ui_widgets::{
 };
 
 use super::PopupAction;
-use crate::adapters::ui::surface::dag_graph::{
-    DagChrome, DagTarget,
-    chrome::{ChromeAction, draw_detail_backbar_actions},
-    draw_dag_graph,
-    model::{DagStatus, DagStatusText as _, format_clock, skip_count_suffix},
-    node::status_colors,
-    view::{DagGraphView, DagSourceTarget, POLL_INTERVAL},
-};
 use crate::adapters::ui::surface::graph_source::GraphSource as _;
+use crate::adapters::ui::surface::workflow_graph::{
+    WorkflowChrome, WorkflowTarget,
+    chrome::{ChromeAction, draw_detail_backbar_actions},
+    draw_workflow_graph,
+    model::{WorkflowStatus, WorkflowStatusText as _, format_clock, skip_count_suffix},
+    node::status_colors,
+    view::{POLL_INTERVAL, WorkflowGraphView, WorkflowSourceTarget},
+};
 use crate::i18n::{t, t_count, t_count_template, t_fmt, t_fmt2};
 use crate::state::MainViewState;
 
-pub const DAG_LIST_POPUP_ID: &str = "workflow_list";
+pub const WORKFLOW_LIST_POPUP_ID: &str = "workflow_list";
 
 /// 상태 필터 드롭다운의 위젯 id salt + 자식 오버레이 레지스트리 키. egui popup id 는
 /// 규약을 복제하지 않고 `multi_select_popup_id(ui, salt)` 로 위젯에게 물어본다.
-const STATUS_SELECT_SALT: &str = "dag_list_status";
-const STATUS_SELECT_OVERLAY_KEY: &str = "dag_list_status";
+const STATUS_SELECT_SALT: &str = "workflow_list_status";
+const STATUS_SELECT_OVERLAY_KEY: &str = "workflow_list_status";
 
 /// 배율이 적용된 Theme 토큰으로 팝업 크기를 계산한다.
-pub fn dag_list_sizer(
+pub fn workflow_list_sizer(
     _state: &MainViewState,
     _engine: &crate::runtime::engine_read::EngineRead<'_>,
     _payload: &crate::adapters::ui::popup::PopupPayload,
@@ -45,8 +45,8 @@ pub fn dag_list_sizer(
     egui::vec2(th.dag_popup_width().value(), th.dag_popup_height().value())
 }
 
-/// 조회한 DAG 정보와 워크스페이스 이름을 함께 보관한 화면용 행.
-pub struct DagRow {
+/// 조회한 workflow 정보와 워크스페이스 이름을 함께 보관한 화면용 행.
+pub struct WorkflowRow {
     workspace_id: u32,
     workspace_name: String,
     id: String,
@@ -54,7 +54,7 @@ pub struct DagRow {
     /// `source == "derived"` — 사용자가 묶은 게 아니라 의존 연결성에서 도출된
     /// 그룹. 행 끝에 태그로 표시한다.
     derived: bool,
-    rollup: DagStatus,
+    rollup: WorkflowStatus,
     done: usize,
     total: usize,
     /// 건너뛴 task 수와 그중 경로가 선택되지 않은 수. 완료/전체 뒤에 붙인다.
@@ -65,10 +65,10 @@ pub struct DagRow {
     updated_at: u64,
 }
 
-/// updated_at 내림차순으로 표시해 최근 생성·진행한 DAG를 위에 둔다.
+/// updated_at 내림차순으로 표시해 최근 생성·진행한 workflow를 위에 둔다.
 /// 동률은 ID 내림차순, 워크스페이스 ID 오름차순으로 정한다. explicit ID는
 /// 워크스페이스마다 같을 수 있으므로 둘 다 비교한다. IPC 응답 순서는 바꾸지 않는다.
-fn sort_recent_first(rows: &mut [DagRow]) {
+fn sort_recent_first(rows: &mut [WorkflowRow]) {
     rows.sort_by(|a, b| {
         b.updated_at
             .cmp(&a.updated_at)
@@ -79,35 +79,35 @@ fn sort_recent_first(rows: &mut [DagRow]) {
 
 /// popup 의 전 상태. 인스턴스 데이터라 닫으면 함께 사라지고 다음 open 은 목록 뷰에서 시작한다.
 #[derive(Default)]
-pub struct DagListState {
+pub struct WorkflowListState {
     view: DrillDownView,
-    /// 선택한 DAG는 워크스페이스와 ID의 쌍으로 식별한다. 그래프 선택기는 같은 워크스페이스 안에서만 바꾼다.
+    /// 선택한 workflow는 워크스페이스와 ID의 쌍으로 식별한다. 그래프 선택기는 같은 워크스페이스 안에서만 바꾼다.
     open_workspace: Option<u32>,
-    open_dag: Option<String>,
+    open_workflow: Option<String>,
     query: String,
     this_workspace_only: bool,
-    /// 상태 필터 — `DagStatus::ROLLUP_ALL` 과 같은 길이·순서의 on/off 배열.
+    /// 상태 필터 — `WorkflowStatus::ROLLUP_ALL` 과 같은 길이·순서의 on/off 배열.
     /// 기본값(전부 off)은 "모든 상태" 와 같은 의미로, 필터가 아무것도 거르지 않는다.
-    status_filter: [bool; DagStatus::ROLLUP_ALL.len()],
-    direction: DagDirection,
-    graph: DagGraphView,
-    rows: Vec<DagRow>,
+    status_filter: [bool; WorkflowStatus::ROLLUP_ALL.len()],
+    direction: WorkflowDirection,
+    graph: WorkflowGraphView,
+    rows: Vec<WorkflowRow>,
     last_list_poll: Option<Instant>,
-    list_query: Option<crate::runtime::dag_query::DagQuery>,
+    list_query: Option<crate::runtime::workflow_query::WorkflowQuery>,
     list_workspaces: Vec<u32>,
     list_error: Option<String>,
 }
 
-impl DagListState {
+impl WorkflowListState {
     /// 열린 인스턴스의 데이터. 아직 처음 그리기 전이면 `None`이다.
     pub(crate) fn of(payload: &crate::adapters::ui::popup::PopupPayload) -> Option<&Self> {
         match payload {
-            crate::adapters::ui::popup::PopupPayload::DagList(dag) => Some(dag),
+            crate::adapters::ui::popup::PopupPayload::WorkflowList(workflow) => Some(workflow),
             _ => None,
         }
     }
 
-    /// Tick::DagListPopup의 다음 조회 시각. 상세 화면이 닫혀 있으면 그래프 시각은 제외한다.
+    /// Tick::WorkflowListPopup의 다음 조회 시각. 상세 화면이 닫혀 있으면 그래프 시각은 제외한다.
     /// 조회하지 않는 그래프의 None을 포함하면 매 프레임 즉시 조회를 예약하게 된다.
     pub(crate) fn next_poll_at(&self, now: Instant) -> Instant {
         let list = if self
@@ -119,7 +119,7 @@ impl DagListState {
         } else {
             self.last_list_poll.map_or(now, |t| t + POLL_INTERVAL)
         };
-        if self.open_workspace.is_some() && self.open_dag.is_some() {
+        if self.open_workspace.is_some() && self.open_workflow.is_some() {
             list.min(self.graph.source.next_poll_at().unwrap_or(now))
         } else {
             list
@@ -134,8 +134,8 @@ impl DagListState {
 
     fn poll_list(&mut self, engine: &EngineRead<'_>) {
         let now = Instant::now();
-        let source = engine.dag_source();
-        let workspaces = crate::app::task_completion::dag_workspaces(
+        let source = engine.workflow_source();
+        let workspaces = crate::app::task_completion::workflow_workspaces(
             engine
                 .workspaces()
                 .into_iter()
@@ -163,7 +163,7 @@ impl DagListState {
             match result.map(|snapshots| {
                 snapshots
                     .into_iter()
-                    .flat_map(|snapshot| snapshot.dags)
+                    .flat_map(|snapshot| snapshot.workflows)
                     .collect::<Vec<_>>()
             }) {
                 Ok(summaries) => {
@@ -172,7 +172,7 @@ impl DagListState {
                         .into_iter()
                         .map(|s| {
                             let c = &s.state_counts;
-                            DagRow {
+                            WorkflowRow {
                                 workspace_name: engine
                                     .workspaces()
                                     .into_iter()
@@ -184,7 +184,7 @@ impl DagListState {
                                 id: s.id,
                                 name: s.name,
                                 derived: s.source == "derived",
-                                rollup: DagStatus::from_name(s.rollup_state),
+                                rollup: WorkflowStatus::from_name(s.rollup_state),
                                 done: c.succeeded + c.failed + c.cancelled + c.skipped,
                                 total: s.task_count,
                                 skipped: c.skipped,
@@ -197,15 +197,15 @@ impl DagListState {
                     sort_recent_first(&mut self.rows);
                 }
                 Err(e) => {
-                    use crate::runtime::dag_query::ReadError;
+                    use crate::runtime::workflow_query::ReadError;
                     if matches!(e, ReadError::Retired | ReadError::Remote(_)) {
                         self.rows.clear();
                         self.list_error = Some(
-                            crate::adapters::ui::surface::dag_graph::view::read_error_text(&e),
+                            crate::adapters::ui::surface::workflow_graph::view::read_error_text(&e),
                         );
                     }
                     // 일시적인 실패에는 마지막으로 읽은 목록을 유지한다.
-                    tracing::warn!(target: "tasty::dag", "dag list poll failed: {e}");
+                    tracing::warn!(target: "tasty::workflow", "workflow list poll failed: {e}");
                 }
             }
         }
@@ -215,7 +215,7 @@ impl DagListState {
             .is_none_or(|query| !query.is_pending())
             && self.list_is_stale(now)
         {
-            self.list_query = Some(engine.request_dags(self.list_workspaces.clone()));
+            self.list_query = Some(engine.request_workflows(self.list_workspaces.clone()));
             self.last_list_poll = Some(now);
         }
     }
@@ -243,18 +243,18 @@ impl DagListState {
 }
 
 /// ROLLUP_ALL 순서의 선택 배열. 모두 꺼져 있으면 전체, 하나라도 켜져 있으면 선택한 상태 중 하나와 일치해야 한다.
-fn status_matches(selected: &[bool], rollup: DagStatus) -> bool {
+fn status_matches(selected: &[bool], rollup: WorkflowStatus) -> bool {
     if !selected.iter().any(|on| *on) {
         return true;
     }
-    DagStatus::ROLLUP_ALL
+    WorkflowStatus::ROLLUP_ALL
         .iter()
         .zip(selected)
         .any(|(s, on)| *on && *s == rollup)
 }
 
 /// popup 본문.
-pub fn draw_dag_list_popup(
+pub fn draw_workflow_list_popup(
     ui: &mut egui::Ui,
     active_workspace_index: usize,
     reveal_surface: impl FnOnce(u32) -> bool,
@@ -263,34 +263,34 @@ pub fn draw_dag_list_popup(
 ) -> PopupAction {
     use crate::adapters::ui::popup::PopupPayload;
     let active_workspace_id = engine.workspace_at(active_workspace_index).map(|w| w.id);
-    if !matches!(cx.payload, PopupPayload::DagList(_)) {
-        *cx.payload = PopupPayload::DagList(Box::default());
+    if !matches!(cx.payload, PopupPayload::WorkflowList(_)) {
+        *cx.payload = PopupPayload::WorkflowList(Box::default());
     }
-    let PopupPayload::DagList(dag) = cx.payload else {
+    let PopupPayload::WorkflowList(workflow) = cx.payload else {
         return PopupAction::Close;
     };
-    let dag: &mut DagListState = dag;
+    let workflow: &mut WorkflowListState = workflow;
     let instance = cx.instance;
 
     // 상세 화면의 Esc 는 목록으로 돌아간다. 상태 필터가 열려 있으면 읽지 않는다(그 Esc 는 필터가 닫는다). 목록의
     // Esc 는 읽지 않는다. 중앙 단계가 선언대로 닫는다.
-    if dag.view.is_detail()
+    if workflow.view.is_detail()
         && !super::child_popup_open(ui.ctx(), instance)
         && cx.keys.consume(super::keys::BasicKey::Escape)
     {
-        if dag.graph.canvas.selected.take().is_none() {
-            back_to_list(dag);
+        if workflow.graph.canvas.selected.take().is_none() {
+            back_to_list(workflow);
         }
         return PopupAction::None;
     }
 
-    dag.poll_list(&engine.as_ref());
-    if let (Some(ws), Some(id)) = (dag.open_workspace, dag.open_dag.clone()) {
-        dag.graph.source.poll_if_stale(
+    workflow.poll_list(&engine.as_ref());
+    if let (Some(ws), Some(id)) = (workflow.open_workspace, workflow.open_workflow.clone()) {
+        workflow.graph.source.poll_if_stale(
             &engine.as_ref(),
-            DagSourceTarget {
+            WorkflowSourceTarget {
                 workspace_id: ws,
-                dag_id: Some(id.as_str()),
+                workflow_id: Some(id.as_str()),
             },
         );
     }
@@ -301,35 +301,35 @@ pub fn draw_dag_list_popup(
     let theme = &th;
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
 
-    let visible = dag.visible(active_workspace_id);
-    let total = dag.rows.len();
-    let title = dag
-        .open_dag
+    let visible = workflow.visible(active_workspace_id);
+    let total = workflow.rows.len();
+    let title = workflow
+        .open_workflow
         .as_ref()
-        .and_then(|id| dag.rows.iter().find(|r| &r.id == id))
+        .and_then(|id| workflow.rows.iter().find(|r| &r.id == id))
         .map(|r| r.name.clone())
         .unwrap_or_default();
 
     let mut close = false;
-    let view = dag.view;
+    let view = workflow.view;
     // back bar에서 받은 동작을 본문에 전달한다.
     let backbar_action: std::cell::RefCell<Option<ChromeAction>> = std::cell::RefCell::new(None);
     // DrillDown은 두 Fn 클로저 중 하나만 실행하므로 공유 상태를 RefCell로 빌린다.
-    let cell = std::cell::RefCell::new(dag);
+    let cell = std::cell::RefCell::new(workflow);
     let open_session = std::cell::Cell::new(None);
     let actions = |ui: &mut egui::Ui, theme: &Theme| {
-        let dag = cell.borrow();
-        let Some(data) = dag.graph.source.data.clone() else {
+        let workflow = cell.borrow();
+        let Some(data) = workflow.graph.source.data.clone() else {
             return;
         };
-        let direction = dag.direction;
+        let direction = workflow.direction;
         if let Some(action) =
-            draw_detail_backbar_actions(ui, theme, &data, &dag.graph.canvas, direction)
+            draw_detail_backbar_actions(ui, theme, &data, &workflow.graph.canvas, direction)
         {
             *backbar_action.borrow_mut() = Some(action);
         }
     };
-    let out = DrillDown::new(DAG_LIST_POPUP_ID)
+    let out = DrillDown::new(WORKFLOW_LIST_POPUP_ID)
         .view(view)
         .title(&title)
         .back_label(t("dag_list.back"))
@@ -360,7 +360,7 @@ pub fn draw_dag_list_popup(
         if reveal_surface(session) {
             return PopupAction::Close;
         }
-        tracing::warn!(session, "DAG open session: surface not found");
+        tracing::warn!(session, "Workflow open session: surface not found");
     }
 
     if close {
@@ -371,11 +371,11 @@ pub fn draw_dag_list_popup(
 }
 
 /// 디테일 → 목록. 그래프 쪽 상태도 함께 놓아준다.
-fn back_to_list(dag: &mut DagListState) {
-    dag.view = DrillDownView::List;
-    dag.open_workspace = None;
-    dag.open_dag = None;
-    dag.graph = DagGraphView::default();
+fn back_to_list(workflow: &mut WorkflowListState) {
+    workflow.view = DrillDownView::List;
+    workflow.open_workspace = None;
+    workflow.open_workflow = None;
+    workflow.graph = WorkflowGraphView::default();
 }
 
 /// 목록 뷰 — 검색·필터 줄 · 토글 줄 · 행 목록 · 푸터. 반환값은 "닫기" 눌림.
@@ -383,7 +383,7 @@ fn draw_list(
     ui: &mut egui::Ui,
     theme: &Theme,
     instance: super::PopupInstanceId,
-    dag: &mut DagListState,
+    workflow: &mut WorkflowListState,
     visible: &[usize],
     total: usize,
 ) -> bool {
@@ -409,10 +409,13 @@ fn draw_list(
                     })
                     .placeholder(t("dag_list.search_placeholder"))
                     .width(search_w)
-                    .show(ui, theme, &mut dag.query);
+                    .show(ui, theme, &mut workflow.query);
                 hspace(ui, theme.spacing_sm);
-                // DAG 집계 상태만 표시한다. 개별 task 전용 cancelled/unknown은 제외한다.
-                let labels: Vec<&str> = DagStatus::ROLLUP_ALL.iter().map(|s| s.label()).collect();
+                // workflow 집계 상태만 표시한다. 개별 task 전용 cancelled/unknown은 제외한다.
+                let labels: Vec<&str> = WorkflowStatus::ROLLUP_ALL
+                    .iter()
+                    .map(|s| s.label())
+                    .collect();
                 let summary = MultiSelectLabels {
                     none: t("dag_list.status_any"),
                     some: t("dag_list.status_some"),
@@ -423,7 +426,7 @@ fn draw_list(
                     ui,
                     theme,
                     STATUS_SELECT_SALT,
-                    &mut dag.status_filter,
+                    &mut workflow.status_filter,
                     &labels,
                     None,
                     &summary,
@@ -445,7 +448,7 @@ fn draw_list(
             checkbox(
                 ui,
                 theme,
-                &mut dag.this_workspace_only,
+                &mut workflow.this_workspace_only,
                 t("dag_list.this_workspace_only"),
                 true,
                 tasty_ui_widgets::Ground::Panel,
@@ -460,25 +463,25 @@ fn draw_list(
     let mut picked = None;
     ui.allocate_ui(egui::vec2(full.width(), list_h), |ui| {
         if visible.is_empty() {
-            if let Some(error) = &dag.list_error {
+            if let Some(error) = &workflow.list_error {
                 ui.label(error);
                 return;
             }
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(full.width(), list_h), egui::Sense::hover());
-            draw_empty(ui, theme, rect, total, &dag.query);
+            draw_empty(ui, theme, rect, total, &workflow.query);
             return;
         }
         egui::ScrollArea::vertical()
-            .id_salt("dag_list_rows")
+            .id_salt("workflow_list_rows")
             .auto_shrink([false, false])
             .drag_to_scroll(false)
             .show(ui, |ui| {
                 // ListCtrlItem이 빌리는 문자열·클로저를 항목보다 먼저 만든다.
-                let prepared: Vec<(String, &DagRow)> = visible
+                let prepared: Vec<(String, &WorkflowRow)> = visible
                     .iter()
                     .map(|&i| {
-                        let r = &dag.rows[i];
+                        let r = &workflow.rows[i];
                         let meta = t_fmt2(
                             "dag_list.row_meta",
                             &r.workspace_name,
@@ -516,12 +519,12 @@ fn draw_list(
     });
 
     if let Some(i) = picked {
-        let r = &dag.rows[i];
-        dag.open_workspace = Some(r.workspace_id);
-        dag.open_dag = Some(r.id.clone());
-        // 이전 DAG의 선택·배율·레이아웃·조회 시각을 새 그래프에 넘기지 않는다.
-        dag.graph = DagGraphView::default();
-        dag.view = DrillDownView::Detail;
+        let r = &workflow.rows[i];
+        workflow.open_workspace = Some(r.workspace_id);
+        workflow.open_workflow = Some(r.id.clone());
+        // 이전 workflow의 선택·배율·레이아웃·조회 시각을 새 그래프에 넘기지 않는다.
+        workflow.graph = WorkflowGraphView::default();
+        workflow.view = DrillDownView::Detail;
     }
 
     let mut close = false;
@@ -554,7 +557,7 @@ fn draw_list(
 }
 
 /// 출처·상태와 정확한 완료/전체 개수, 건너뛴 수를 표시한다.
-fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &DagRow) {
+fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
     // trailing 영역은 오른쪽부터 채우므로 화면 순서의 역순으로 그린다.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme.dag_row_summary_gap().value();
@@ -598,19 +601,19 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &DagRow) {
     });
 }
 
-/// DAG가 없는 경우와 필터 결과가 없는 경우를 구분해 목록 영역 가운데에 안내한다.
+/// workflow가 없는 경우와 필터 결과가 없는 경우를 구분해 목록 영역 가운데에 안내한다.
 /// 검색어가 있으면 그 검색어를 되비추고, 검색어 없이 상태·범위 필터만 걸렀으면 필터 무매치 문구를 쓴다.
 fn draw_empty(ui: &egui::Ui, theme: &Theme, rect: egui::Rect, total: usize, query: &str) {
     let (icon, title, hint) = empty_copy(total, query);
-    let view = tasty_ui_widgets::DagEmptyView {
+    let view = tasty_ui_widgets::WorkflowEmptyView {
         icon,
         title: &title,
         hint: &hint,
     };
-    tasty_ui_widgets::paint_dag_empty(ui, theme, rect, &view);
+    tasty_ui_widgets::paint_workflow_empty(ui, theme, rect, &view);
 }
 
-/// 빈 목록의 글리프와 문구. `total`은 필터 전 DAG 수다.
+/// 빈 목록의 글리프와 문구. `total`은 필터 전 workflow 수다.
 fn empty_copy(total: usize, query: &str) -> (icons::Icon, String, String) {
     let needle = query.trim();
     if total == 0 {
@@ -639,28 +642,33 @@ fn empty_copy(total: usize, query: &str) -> (icons::Icon, String, String) {
 fn draw_detail_graph(
     ui: &mut egui::Ui,
     theme: &Theme,
-    dag: &mut DagListState,
+    workflow: &mut WorkflowListState,
     pending: Option<ChromeAction>,
 ) -> Option<u32> {
-    if dag.open_dag.is_none() {
+    if workflow.open_workflow.is_none() {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, theme.dag_canvas_bg().to_egui());
         return None;
     }
-    let target = DagTarget {
-        dag_id: &mut dag.open_dag,
-        direction: &mut dag.direction,
+    let target = WorkflowTarget {
+        workflow_id: &mut workflow.open_workflow,
+        direction: &mut workflow.direction,
     };
     // 크롬은 back bar 가 든다 — 헤더도 캔버스 줌 클러스터도 여기서는 안 그린다.
-    draw_dag_graph(ui, target, &mut dag.graph, DagChrome::Popup(pending))
+    draw_workflow_graph(
+        ui,
+        target,
+        &mut workflow.graph,
+        WorkflowChrome::Popup(pending),
+    )
 }
 
 #[cfg(test)]
-#[path = "dag_list_escape_tests.rs"]
+#[path = "workflow_list_escape_tests.rs"]
 mod escape_tests;
 
 #[cfg(test)]
-#[path = "dag_list_resize_tests.rs"]
+#[path = "workflow_list_resize_tests.rs"]
 mod resize_tests;
 
 #[cfg(test)]
@@ -683,14 +691,14 @@ mod tests {
         assert_eq!(hint, t("dag.popup.no_match_hint"));
     }
 
-    fn row(id: &str, updated_at: u64, workspace_id: u32) -> DagRow {
-        DagRow {
+    fn row(id: &str, updated_at: u64, workspace_id: u32) -> WorkflowRow {
+        WorkflowRow {
             workspace_id,
             workspace_name: String::new(),
             id: id.to_string(),
             name: String::new(),
             derived: id.starts_with("c:"),
-            rollup: DagStatus::Waiting,
+            rollup: WorkflowStatus::Waiting,
             done: 0,
             total: 0,
             skipped: 0,
@@ -700,27 +708,27 @@ mod tests {
         }
     }
 
-    fn ids(rows: &[DagRow]) -> Vec<&str> {
+    fn ids(rows: &[WorkflowRow]) -> Vec<&str> {
         rows.iter().map(|r| r.id.as_str()).collect()
     }
 
     #[test]
     fn closing_and_reopening_the_popup_retires_its_old_list_receipt() {
         let (_, engine) = crate::state::tests::test_state();
-        let mut popup = DagListState::default();
+        let mut popup = WorkflowListState::default();
         popup.poll_list(&engine.read());
         let old = engine
             .runtime
-            .dag_reads
+            .workflow_reads
             .take(engine.journal_binding.as_ref())
             .unwrap();
-        popup = DagListState::default();
+        popup = WorkflowListState::default();
         assert!(!old.is_live());
         popup.poll_list(&engine.read());
         old.complete(Err("closed popup result".into()));
         engine
             .runtime
-            .dag_reads
+            .workflow_reads
             .take(engine.journal_binding.as_ref())
             .unwrap()
             .complete(Ok(Vec::new()));
@@ -783,7 +791,7 @@ mod tests {
         assert_eq!(ids(&twice), ids(&from_scratch));
     }
 
-    /// 생성 순서와 무관하게 최근 갱신한 DAG가 먼저 나온다.
+    /// 생성 순서와 무관하게 최근 갱신한 workflow가 먼저 나온다.
     #[test]
     fn 오래_전에_만들어졌어도_방금_움직였으면_맨_위() {
         let mut rows = vec![
@@ -840,9 +848,9 @@ mod tests {
     }
 
     /// `ROLLUP_ALL` 순서에 맞춘 on/off 배열을 만든다.
-    fn filter(on: &[DagStatus]) -> [bool; DagStatus::ROLLUP_ALL.len()] {
-        let mut f = [false; DagStatus::ROLLUP_ALL.len()];
-        for (i, s) in DagStatus::ROLLUP_ALL.iter().enumerate() {
+    fn filter(on: &[WorkflowStatus]) -> [bool; WorkflowStatus::ROLLUP_ALL.len()] {
+        let mut f = [false; WorkflowStatus::ROLLUP_ALL.len()];
+        for (i, s) in WorkflowStatus::ROLLUP_ALL.iter().enumerate() {
             f[i] = on.contains(s);
         }
         f
@@ -851,17 +859,17 @@ mod tests {
     #[test]
     fn 아무것도_안_켜면_전체_통과() {
         let none = filter(&[]);
-        for s in DagStatus::ROLLUP_ALL {
+        for s in WorkflowStatus::ROLLUP_ALL {
             assert!(status_matches(&none, s), "{s:?} 가 걸러졌다");
         }
     }
 
     #[test]
     fn 하나만_켜면_그것만_통과() {
-        let only_running = filter(&[DagStatus::Running]);
-        assert!(status_matches(&only_running, DagStatus::Running));
-        for s in DagStatus::ROLLUP_ALL {
-            if s != DagStatus::Running {
+        let only_running = filter(&[WorkflowStatus::Running]);
+        assert!(status_matches(&only_running, WorkflowStatus::Running));
+        for s in WorkflowStatus::ROLLUP_ALL {
+            if s != WorkflowStatus::Running {
                 assert!(!status_matches(&only_running, s), "{s:?} 가 통과했다");
             }
         }
@@ -869,11 +877,23 @@ mod tests {
 
     #[test]
     fn 여러_개를_켜면_or_로_통과() {
-        let unfinished = filter(&[DagStatus::Waiting, DagStatus::Ready, DagStatus::Running]);
-        for s in [DagStatus::Waiting, DagStatus::Ready, DagStatus::Running] {
+        let unfinished = filter(&[
+            WorkflowStatus::Waiting,
+            WorkflowStatus::Ready,
+            WorkflowStatus::Running,
+        ]);
+        for s in [
+            WorkflowStatus::Waiting,
+            WorkflowStatus::Ready,
+            WorkflowStatus::Running,
+        ] {
             assert!(status_matches(&unfinished, s), "{s:?} 가 걸러졌다");
         }
-        for s in [DagStatus::Succeeded, DagStatus::Failed, DagStatus::Skipped] {
+        for s in [
+            WorkflowStatus::Succeeded,
+            WorkflowStatus::Failed,
+            WorkflowStatus::Skipped,
+        ] {
             assert!(!status_matches(&unfinished, s), "{s:?} 가 통과했다");
         }
     }
@@ -885,7 +905,7 @@ mod tests {
     fn all_rollup_outputs() -> std::collections::BTreeSet<&'static str> {
         let mut out = std::collections::BTreeSet::new();
         for bits in 0u32..4096 {
-            let c = tasty_agent::DagStateCounts {
+            let c = tasty_agent::WorkflowStateCounts {
                 waiting: usize::from(bits & 1 != 0) + usize::from(bits & 1024 != 0),
                 ready: usize::from(bits & 2 != 0),
                 running: usize::from(bits & 4 != 0),
@@ -909,20 +929,20 @@ mod tests {
     #[test]
     fn partially_failed_has_its_own_display_and_is_not_a_task_state() {
         assert!(all_rollup_outputs().contains("partially_failed"));
-        let s = DagStatus::from_name("partially_failed");
-        assert_eq!(s, DagStatus::PartiallyFailed);
-        assert!(!DagStatus::ALL.contains(&s));
+        let s = WorkflowStatus::from_name("partially_failed");
+        assert_eq!(s, WorkflowStatus::PartiallyFailed);
+        assert!(!WorkflowStatus::ALL.contains(&s));
         assert_eq!(s.glyph(), "\u{25D2}");
-        assert_ne!(s.label(), DagStatus::Unknown.label());
+        assert_ne!(s.label(), WorkflowStatus::Unknown.label());
     }
 
     /// rollup이 반환하는 상태는 모두 필터에 있어야 한다.
     #[test]
     fn rollup_이_내는_값은_전부_필터_목록에_있다() {
         for name in all_rollup_outputs() {
-            let s = DagStatus::from_name(name);
+            let s = WorkflowStatus::from_name(name);
             assert!(
-                DagStatus::ROLLUP_ALL.contains(&s),
+                WorkflowStatus::ROLLUP_ALL.contains(&s),
                 "rollup 이 내는 '{name}' 이 ROLLUP_ALL 에 없다"
             );
         }
@@ -931,11 +951,11 @@ mod tests {
     /// 필터의 모든 상태는 실제 rollup 결과로 나올 수 있어야 한다.
     #[test]
     fn 필터_목록의_각_항목은_rollup_이_실제로_낸다() {
-        let produced: Vec<DagStatus> = all_rollup_outputs()
+        let produced: Vec<WorkflowStatus> = all_rollup_outputs()
             .into_iter()
-            .map(DagStatus::from_name)
+            .map(WorkflowStatus::from_name)
             .collect();
-        for s in DagStatus::ROLLUP_ALL {
+        for s in WorkflowStatus::ROLLUP_ALL {
             assert!(
                 produced.contains(&s),
                 "{s:?} 는 rollup 이 내지 않는 죽은 선택지다"

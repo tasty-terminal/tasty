@@ -36,7 +36,6 @@ mod collapsed_popup;
 mod compact_state;
 mod control;
 pub mod crumb_alloc;
-mod dag_empty;
 mod dashed_edge;
 mod display_text;
 mod drilldown;
@@ -130,6 +129,7 @@ mod two_depth;
 mod ui_code;
 mod warning_callout;
 mod webview_page_tile;
+mod workflow_empty;
 pub use approval_choice::approval_choice;
 pub use attach_loading::{LoadingPlacement, PendingIndicator, paint_loading_overlay};
 pub use attach_refusal::{attach_refusal_mark, attach_refusal_mark_size};
@@ -180,7 +180,6 @@ pub use collapsed_popup::{
 };
 pub use compact_state::{CompactStateGlyph, CompactStateRow, compact_state_row};
 pub use control::{ControlSize, Ground};
-pub use dag_empty::{DAG_EMPTY_ICON_SIZE, DagEmptyView, paint_dag_empty};
 pub use dashed_edge::paint_dashed_outline;
 pub use display_text::nfc as display_nfc;
 pub use drilldown::{DrillDown, DrillDownActions, DrillDownOutput, DrillDownView};
@@ -231,20 +230,21 @@ pub use focus_ring::{
 };
 pub use folder_picker::FolderPickerFooter;
 pub use graph_view::{
-    DagCardView, DagStatus, EdgeInk, EdgeLink, GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM,
-    GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerSplit,
-    GraphEdgeData, GraphFrame, GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView,
-    Lod as GraphLod, NodeVisual as GraphNodeVisual, Transform as GraphTransform,
+    EdgeInk, EdgeLink, GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM, GraphCanvasProps,
+    GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerSplit, GraphEdgeData, GraphFrame,
+    GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView, Lod as GraphLod,
+    NodeVisual as GraphNodeVisual, Transform as GraphTransform, WorkflowCardView, WorkflowStatus,
     ZOOM_FIT_MAX as GRAPH_ZOOM_FIT_MAX, ZOOM_MAX as GRAPH_ZOOM_MAX, ZOOM_MIN as GRAPH_ZOOM_MIN,
-    ZOOM_STEP as GRAPH_ZOOM_STEP, dag_card_colors, dag_kind_icon, dag_status_border,
-    dag_status_colors, draw_graph_canvas, draw_zoom_cluster, drawer_body, drawer_heading,
-    drawer_mono_row, drawer_row, drawer_section, drawer_text_block, ellipsize as graph_ellipsize,
-    graph_with_drawer, machine_scoped_id, orientation_key as graph_orientation_key,
-    orthogonalize as graph_orthogonalize, paint_arrow as graph_paint_arrow, paint_dag_card,
-    paint_drawer_divider, paint_edge_line as graph_paint_edge_line, paint_graph_minimap,
+    ZOOM_STEP as GRAPH_ZOOM_STEP, draw_graph_canvas, draw_zoom_cluster, drawer_body,
+    drawer_heading, drawer_mono_row, drawer_row, drawer_section, drawer_text_block,
+    ellipsize as graph_ellipsize, graph_with_drawer, machine_scoped_id,
+    orientation_key as graph_orientation_key, orthogonalize as graph_orthogonalize,
+    paint_arrow as graph_paint_arrow, paint_drawer_divider,
+    paint_edge_line as graph_paint_edge_line, paint_graph_minimap,
     paint_lod_chip as graph_paint_lod_chip, paint_selection_ring as graph_paint_selection_ring,
-    round_corners as graph_round_corners, shape_key as graph_shape_key,
-    text_width as graph_text_width, zoom_cluster_rect as graph_zoom_cluster_rect,
+    paint_workflow_card, round_corners as graph_round_corners, shape_key as graph_shape_key,
+    text_width as graph_text_width, workflow_card_colors, workflow_kind_icon,
+    workflow_status_border, workflow_status_colors, zoom_cluster_rect as graph_zoom_cluster_rect,
     zoom_cluster_size as graph_zoom_cluster_size,
 };
 pub use help_hint::HelpHint;
@@ -443,6 +443,7 @@ pub use tooltip::{
     Tooltip, TooltipPlacement, hover_tooltip_above_end, hover_tooltip_toward, shown_tooltip_rect,
     tooltip_hover_delay_elapsed,
 };
+pub use workflow_empty::{WORKFLOW_EMPTY_ICON_SIZE, WorkflowEmptyView, paint_workflow_empty};
 
 pub use bar_reopen::{
     BarReopenEdge, BarReopenState, bar_reopen_button, bar_reopen_rect, paint_bar_reopen,

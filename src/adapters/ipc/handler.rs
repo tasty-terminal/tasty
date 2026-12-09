@@ -994,10 +994,14 @@ fn route_engine_handler(
         "agent.task_graph_submit" => {
             agent::handle_task_graph_submit(core, engine, caller, id, &request.params)
         }
-        "agent.workflow_list" => agent::handle_dag_list(core, engine, caller, id, &request.params),
-        "agent.workflow_get" => agent::handle_dag_get(core, engine, caller, id, &request.params),
+        "agent.workflow_list" => {
+            agent::handle_workflow_list(core, engine, caller, id, &request.params)
+        }
+        "agent.workflow_get" => {
+            agent::handle_workflow_get(core, engine, caller, id, &request.params)
+        }
         "agent.workflow_report" => {
-            agent::handle_dag_report(core, engine, caller, id, &request.params)
+            agent::handle_workflow_report(core, engine, caller, id, &request.params)
         }
         "agent.report_append" => {
             agent::handle_report_append(core, engine, caller, id, &request.params)

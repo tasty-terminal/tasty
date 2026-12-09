@@ -72,4 +72,4 @@ pub(crate) mod html_script;
 pub(crate) mod surface_binding;
 
 #[cfg(feature = "gui")]
-pub(crate) mod dag_query;
+pub(crate) mod workflow_query;

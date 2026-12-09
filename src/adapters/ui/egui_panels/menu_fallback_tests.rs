@@ -167,7 +167,7 @@ fn the_fallback_alone_opens_the_empty_area_menu_unless_the_folder_is_permission_
         logical_w: W,
         logical_h: H,
         explorer_cwd: Some(root.clone()),
-        dag_poll: None,
+        workflow_poll: None,
         webview_inset: [0.0; 3],
     }];
     let fallback = |state: &mut RequestContext| {

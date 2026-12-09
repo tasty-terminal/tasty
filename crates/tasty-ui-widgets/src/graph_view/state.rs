@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn fit_runs_once_per_dag_direction_and_viewport_bucket() {
+    fn fit_runs_once_per_workflow_direction_and_viewport_bucket() {
         let mut v = GraphView::default();
         let vp = egui::vec2(800.0, 600.0);
         let (lr, td) = (Orientation::LeftRight, Orientation::TopDown);

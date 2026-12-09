@@ -12,7 +12,6 @@ pub(crate) mod convert;
 #[cfg(test)]
 #[path = "popup/cx_keys_tests.rs"]
 mod cx_keys_tests;
-pub(crate) mod dag_list;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_view;
 pub(crate) mod defs;
@@ -55,6 +54,7 @@ mod scrim_scope_tests;
 pub(crate) mod script_confirm;
 pub(crate) mod transfer;
 mod view_local;
+pub(crate) mod workflow_list;
 
 #[cfg(all(test, feature = "gui"))]
 pub(crate) mod window_input_test_support;

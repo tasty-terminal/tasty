@@ -41,7 +41,7 @@ pub trait GraphData {
     {
         tasty_dag_layout::layout_dag(ids, edges, cfg)
     }
-    /// 스냅샷의 신원. 자동 맞춤·레이아웃 캐시 키에 들어간다(DAG는 DAG id).
+    /// 스냅샷의 신원. 자동 맞춤·레이아웃 캐시 키에 들어간다(workflow는 workflow id).
     fn graph_key(&self) -> &str;
     fn nodes(&self) -> &[Self::Node];
     fn edges(&self) -> &[Self::Edge];

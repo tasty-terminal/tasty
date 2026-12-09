@@ -222,7 +222,7 @@ fn all_matches_selects_every_true_case_and_the_join_waits_for_both() {
 }
 
 #[test]
-fn no_match_finish_selects_nothing_and_the_dag_still_succeeds() {
+fn no_match_finish_selects_nothing_and_the_workflow_still_succeeds() {
     let (_td, mut mem, seq) = fresh();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     submit(
@@ -244,13 +244,13 @@ fn no_match_finish_selects_nothing_and_the_dag_still_succeeds() {
     // fix·human 은 전이 대상이 아니라 그대로 실행 가능하다.
     run(&mut store, "fix", json!({}));
     run(&mut store, "human", json!({}));
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
-    assert_eq!(dags.len(), 1);
-    assert_eq!(dags[0].state_counts.not_selected, 1);
-    assert_eq!(dags[0].rollup_state, "succeeded");
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].state_counts.not_selected, 1);
+    assert_eq!(workflows[0].rollup_state, "succeeded");
     // 흐름의 시작은 경로를 고르는 쪽이다. 전이 대상이 아닌 fix·human 도 시작점이다.
     assert_eq!(
-        dags[0].root_task_ids,
+        workflows[0].root_task_ids,
         vec!["fix".to_string(), "human".to_string(), "review".to_string()]
     );
 }
@@ -327,9 +327,9 @@ fn a_selected_branch_that_fails_is_not_hidden_by_the_join() {
     );
     // 선택된 갈래의 실패는 합류에서 가려지지 않는다. 끝 d 가 건너뛰어졌으니 앞선 a 가
     // 성공했어도 끝까지 성공한 갈래가 없어 실패다.
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
-    assert_eq!(dags[0].state_counts.succeeded_ends, 0);
-    assert_eq!(dags[0].rollup_state, "failed");
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
+    assert_eq!(workflows[0].state_counts.succeeded_ends, 0);
+    assert_eq!(workflows[0].rollup_state, "failed");
 }
 
 #[test]
@@ -368,8 +368,8 @@ fn a_task_with_no_selected_incoming_path_is_not_selected_either() {
     for t in ["b", "c", "c2", "c3", "d"] {
         assert!(not_selected(&store, t), "{t}: {:?}", get(&store, t));
     }
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
-    assert_eq!(dags[0].rollup_state, "succeeded");
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
+    assert_eq!(workflows[0].rollup_state, "succeeded");
 }
 
 /// 선택 엣지가 확정되기 전에 다른 선행이 먼저 끝나도 합류하지 않는다. 순서를 바꿔 두 번 본다.
@@ -849,7 +849,7 @@ fn a_stored_route_and_skip_reason_survive_a_reload() {
 }
 
 /// 전이와 fallback 이 섞인 그래프: 선택된 a 가 실패하고 fallback 이 대신 성공하면, 선택되지 않은
-/// b 와 함께 DAG 는 성공이다.
+/// b 와 함께 workflow 는 성공이다.
 #[test]
 fn a_selected_branch_recovered_by_its_fallback_rolls_up_as_succeeded() {
     let (_td, mut mem, seq) = fresh();
@@ -870,7 +870,7 @@ fn a_selected_branch_recovered_by_its_fallback_rolls_up_as_succeeded() {
     run_fail(&mut store, "a");
     run(&mut store, "fb", json!({}));
     run(&mut store, "after", json!({}));
-    let d = &group_tasks_into_dags(&store.list(1).unwrap())[0];
+    let d = &group_tasks_into_workflows(&store.list(1).unwrap())[0];
     assert_eq!(d.state_counts.failed, 1);
     assert_eq!(d.state_counts.recovered, 1);
     assert_eq!(d.state_counts.not_selected, 1);
@@ -878,7 +878,7 @@ fn a_selected_branch_recovered_by_its_fallback_rolls_up_as_succeeded() {
 }
 
 /// 경로를 고르지 않고 끝난 성공 task 는 끝까지 성공한 갈래다. 선택되지 않아 건너뛴 하류는
-/// 하류로 보지 않으므로, 무관한 갈래가 실패해도 DAG 는 실패가 아니라 부분 오류다.
+/// 하류로 보지 않으므로, 무관한 갈래가 실패해도 workflow 는 실패가 아니라 부분 오류다.
 #[test]
 fn a_success_whose_downstream_was_not_selected_counts_as_a_succeeded_end() {
     let finish = json!({"cases": [{"when": verdict_is("pass"), "to": ["ship"]}],
@@ -903,9 +903,9 @@ fn a_success_whose_downstream_was_not_selected_counts_as_a_succeeded_end() {
     );
     run_fail(&mut store, "z");
     assert!(not_selected(&store, "ship"));
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
-    assert_eq!(dags[0].state_counts.succeeded_ends, 1);
-    assert_eq!(dags[0].rollup_state, "partially_failed");
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
+    assert_eq!(workflows[0].state_counts.succeeded_ends, 1);
+    assert_eq!(workflows[0].rollup_state, "partially_failed");
 
     // 반례 4: x 가 성공했고 그 하류 y 는 r 의 전이 대상인데 선택되지 않았다. 독립 z 가 실패한다.
     let (_td, mut mem, seq) = fresh();
@@ -929,8 +929,8 @@ fn a_success_whose_downstream_was_not_selected_counts_as_a_succeeded_end() {
     );
     run_fail(&mut store, "z");
     assert!(not_selected(&store, "y"));
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
     // 끝은 r(하류 y 미선택)과 x(하류 y 미선택)다.
-    assert_eq!(dags[0].state_counts.succeeded_ends, 2);
-    assert_eq!(dags[0].rollup_state, "partially_failed");
+    assert_eq!(workflows[0].state_counts.succeeded_ends, 2);
+    assert_eq!(workflows[0].rollup_state, "partially_failed");
 }

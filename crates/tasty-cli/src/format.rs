@@ -1127,9 +1127,9 @@ mod tests {
     #[test]
     fn timer_summary_names_what_is_waking_the_instance() {
         let line = timer_hard_deadline_line(&json!({
-            "hard_deadline": {"key": "DagGraph(41)", "hub": "app", "in_ms": 200},
+            "hard_deadline": {"key": "WorkflowGraph(41)", "hub": "app", "in_ms": 200},
         }));
-        assert_eq!(line, "\u{2500} hard deadline: +200ms (DagGraph(41))");
+        assert_eq!(line, "\u{2500} hard deadline: +200ms (WorkflowGraph(41))");
     }
 
     #[test]

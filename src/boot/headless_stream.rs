@@ -313,8 +313,8 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
                 }
             }
         }
-        for (peer, id, workspace) in hops::dags::requests() {
-            if !hops::dags::poll(
+        for (peer, id, workspace) in hops::workflows::requests() {
+            if !hops::workflows::poll(
                 engine,
                 app.services.memory_access(),
                 &app.stream_hub,
@@ -322,7 +322,7 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
                 id,
                 workspace,
             ) {
-                hops::dags::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
+                hops::workflows::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }
         }
         for (peer, msg) in hops::take_output(&app.stream_hub) {

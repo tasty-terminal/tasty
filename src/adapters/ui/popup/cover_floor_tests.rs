@@ -280,11 +280,11 @@ fn a_closed_floor_that_was_never_drawn_gives_way_to_the_live_cover() {
     );
 }
 
-/// 좁은 surface 에서 접힌 뒤 창 위로 펼친 DAG 목록(host Surface 팝업, Window 배치 덮개)을 연다.
-fn open_expanded_dag(
+/// 좁은 surface 에서 접힌 뒤 창 위로 펼친 workflow 목록(host Surface 팝업, Window 배치 덮개)을 연다.
+fn open_expanded_workflow(
     s: &mut crate::plugin_bridge::popup_render::cover_floor_tests::Scene,
 ) -> PopupInstanceId {
-    use crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID;
+    use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
     s.surface = Some(egui::Rect::from_min_size(
         egui::pos2(900.0, 0.0),
         egui::vec2(380.0, 300.0),
@@ -293,12 +293,12 @@ fn open_expanded_dag(
         .state
         .popups
         .open_request(
-            &OpenRequest::new(DAG_LIST_POPUP_ID, PopupScope::Surface(s.sid))
+            &OpenRequest::new(WORKFLOW_LIST_POPUP_ID, PopupScope::Surface(s.sid))
                 .centered()
                 .focused(),
             true,
         )
-        .expect("dag list opens");
+        .expect("workflow list opens");
     if let Some(p) = s.state.popups.instance_mut(iid) {
         p.arrange.fit = crate::adapters::ui::popup::PopupFit::Collapse;
         p.size_user_overridden = true;
@@ -318,20 +318,23 @@ fn open_expanded_dag(
     iid
 }
 
-fn dag_block(iid: PopupInstanceId) -> egui::LayerId {
-    cover_block(crate::adapters::ui::popup::dag_list::DAG_LIST_POPUP_ID, iid)
+fn workflow_block(iid: PopupInstanceId) -> egui::LayerId {
+    cover_block(
+        crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID,
+        iid,
+    )
 }
 
-/// T-PC-13: Given 펼친 host Surface 팝업(DAG 목록)이 창 하한이다, When 그 팝업을 다시 접으면, Then 다음 몫 시작
+/// T-PC-13: Given 펼친 host Surface 팝업(workflow 목록)이 창 하한이다, When 그 팝업을 다시 접으면, Then 다음 몫 시작
 /// 하한은 없고 첫 Tab 은 창 입력칸으로 간다. 펼친 패스 끝 하한은 그 팝업의 막이다.
 #[test]
 fn refolding_an_expanded_host_cover_returns_tab_to_the_window() {
     use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
     let mut s = Scene::new();
-    let iid = open_expanded_dag(&mut s);
+    let iid = open_expanded_workflow(&mut s);
     assert_eq!(
         s.pass().end_floor,
-        Some(dag_block(iid)),
+        Some(workflow_block(iid)),
         "the expanded floor"
     );
     assert!(s.state.popups.refold(iid), "refolds");
@@ -341,16 +344,16 @@ fn refolding_an_expanded_host_cover_returns_tab_to_the_window() {
     assert!(s.on_side(), "first Tab focused {:?}", s.focused());
 }
 
-/// T-PC-15: Given 펼친 host Surface 팝업(DAG 목록)이 창 하한이다, When 패스 사이에 그 범위를 숨기면(그 surface 가
+/// T-PC-15: Given 펼친 host Surface 팝업(workflow 목록)이 창 하한이다, When 패스 사이에 그 범위를 숨기면(그 surface 가
 /// 이 프레임 배치에 없다), Then 다음 몫의 시작 하한은 없고 첫 Tab 은 창 입력칸으로 간다. 다시 보이면 하한이 돌아온다.
 #[test]
 fn hiding_an_expanded_host_cover_returns_tab_to_the_window() {
     use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
     let mut s = Scene::new();
-    let iid = open_expanded_dag(&mut s);
+    let iid = open_expanded_workflow(&mut s);
     assert_eq!(
         s.pass().end_floor,
-        Some(dag_block(iid)),
+        Some(workflow_block(iid)),
         "the expanded floor"
     );
     let shown = s.surface.take();
@@ -362,7 +365,7 @@ fn hiding_an_expanded_host_cover_returns_tab_to_the_window() {
     s.normalize();
     assert_eq!(
         s.pass().start_floor,
-        Some(dag_block(iid)),
+        Some(workflow_block(iid)),
         "the floor returns"
     );
 }
@@ -391,14 +394,14 @@ fn the_stage_pass_puts_no_window_floor() {
     assert!(s.on_side(), "stage Tab focused {:?}", s.focused());
 }
 
-/// T-PC-17: Given 펼친 host 덮개(DAG 목록)가 등록한 자식 Foreground Area(파일 선택기 경로 메뉴와 같은 등록)의 입력칸이
+/// T-PC-17: Given 펼친 host 덮개(workflow 목록)가 등록한 자식 Foreground Area(파일 선택기 경로 메뉴와 같은 등록)의 입력칸이
 /// egui 포커스다, When 패스 사이에 그 범위를 숨겨 덮개가 후보에서 빠지고 자식도 그리지 않으면, Then 첫 Tab 은 창
 /// 입력칸으로 간다.
 #[test]
 fn hiding_a_cover_whose_child_layer_holds_focus_returns_tab_to_the_window() {
     use crate::plugin_bridge::popup_render::cover_floor_tests::Scene;
     let mut s = Scene::new();
-    let iid = open_expanded_dag(&mut s);
+    let iid = open_expanded_workflow(&mut s);
     let child = egui::Id::new("cover_floor_child_menu");
     let field = egui::Id::new("cover_floor_child_field");
     let mut text = String::new();

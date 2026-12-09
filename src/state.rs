@@ -413,7 +413,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             child_graph_views: Default::default(),
             #[cfg(feature = "gui")]
-            dag_graph_views: Default::default(),
+            workflow_graph_views: Default::default(),
             #[cfg(feature = "gui")]
             tool_registry: crate::plugin::tool_registry::ToolRegistry::new(),
             #[cfg(feature = "gui")]
@@ -814,7 +814,7 @@ impl RequestContext {
         self.terminal_views.remove(surface_id);
         self.explorer_views.drop_view(surface_id);
         self.child_graph_views.remove(&surface_id);
-        self.dag_graph_views.drop_view(surface_id);
+        self.workflow_graph_views.drop_view(surface_id);
         self.shell_integration_hint_shown.remove(&surface_id);
     }
 

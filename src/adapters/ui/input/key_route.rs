@@ -9,7 +9,7 @@ use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::keys::{BasicKey, consumes_key};
 use crate::adapters::ui::popup::{PopupEscape, PopupInstanceId, PopupKeyboard};
 
-/// egui surface(explorer·dag graph) 내용이 조상 바인딩에 양보하는지. 겹침 측정(키 경로 시험의
+/// egui surface(explorer·workflow graph) 내용이 조상 바인딩에 양보하는지. 겹침 측정(키 경로 시험의
 /// `egui_surface_content_keys_overlap_surface_bindings`)에서 내용 키와 Surface level 이상 기본 바인딩이 겹쳐서
 /// 거짓(내용 먼저)으로 둔다.
 pub(crate) const EGUI_SURFACE_YIELDS_TO_ANCESTOR_BINDINGS: bool = false;
@@ -91,7 +91,7 @@ pub(crate) enum ScopeContent {
     None,
     /// 조상 바인딩에 양보하고 남은 키를 모두 받는 egui가 아닌 내용(터미널 PTY·mesh·WebView).
     Yielding(u32),
-    /// egui surface(explorer·dag graph). `takes`는 내용이 사건 시점에 이 키를 쓰는지다.
+    /// egui surface(explorer·workflow graph). `takes`는 내용이 사건 시점에 이 키를 쓰는지다.
     Egui {
         sid: u32,
         takes: bool,

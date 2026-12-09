@@ -1,4 +1,4 @@
-//! DAG 요약의 막힌 대기. 선행 실패 뒤 대기로 남은 v1 task 와, 그 task 때문에 함께 영원히
+//! workflow 요약의 막힌 대기. 선행 실패 뒤 대기로 남은 v1 task 와, 그 task 때문에 함께 영원히
 //! 기다리는 task 가 진행 중으로 보이지 않는지를 저장소의 실제 상태 전이로 확인한다.
 
 use std::sync::atomic::AtomicU64;
@@ -55,10 +55,10 @@ fn state(store: &TaskStore, id: &TaskId) -> TaskState {
     store.get(1, id).unwrap().expect("task").state
 }
 
-fn summary(store: &TaskStore) -> DagSummary {
-    let dags = group_tasks_into_dags(&store.list(1).unwrap());
-    assert_eq!(dags.len(), 1);
-    dags[0].clone()
+fn summary(store: &TaskStore) -> WorkflowSummary {
+    let workflows = group_tasks_into_workflows(&store.list(1).unwrap());
+    assert_eq!(workflows.len(), 1);
+    workflows[0].clone()
 }
 
 /// main·other 와, main 이 실패하면 대기로 남는 `use`(자기 fallback 을 둔 v1 task)를 만든다.
@@ -155,7 +155,7 @@ fn tasks_waiting_on_a_stuck_task_are_blocked_too() {
 /// 기다리는 대기도 막힌 대기다. 실패가 있으면 실패 판정으로 넘어가고, 실패가 없으면 개입이
 /// 필요한 task 를 가리지 않도록 대기로 남는다.
 #[test]
-fn an_unknown_task_does_not_keep_a_failed_dag_in_progress() {
+fn an_unknown_task_does_not_keep_a_failed_workflow_in_progress() {
     let (_td, mut mem, seq) = fresh();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let lost = store

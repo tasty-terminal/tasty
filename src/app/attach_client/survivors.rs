@@ -310,13 +310,13 @@ fn restore_graph_targets(
             Some("workflow_graph") => objects.replace(
                 engine,
                 local,
-                Box::new(crate::model::DagGraphSurface::with_target(
+                Box::new(crate::model::WorkflowGraphSurface::with_target(
                     local,
                     params["workflow_id"].as_str().map(str::to_owned),
                     None,
                     params["direction"]
                         .as_str()
-                        .map(crate::model::DagDirection::from_str)
+                        .map(crate::model::WorkflowDirection::from_str)
                         .unwrap_or_default(),
                 )),
             ),

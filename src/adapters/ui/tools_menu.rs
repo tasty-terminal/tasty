@@ -71,7 +71,7 @@ const BUILTIN_TOOLS: &[BuiltinTool] = &[
     },
     BuiltinTool {
         label_key: "dag_list.tools_menu_item",
-        action: BuiltinAction::WorkspacePopup(super::popup::dag_list::DAG_LIST_POPUP_ID),
+        action: BuiltinAction::WorkspacePopup(super::popup::workflow_list::WORKFLOW_LIST_POPUP_ID),
     },
     BuiltinTool {
         label_key: "child_graph.tools_menu_item",

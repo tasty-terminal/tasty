@@ -223,7 +223,7 @@ fn the_explorer_and_address_inputs_read_the_pass_key_node() {
 
 /// surface 본문 키 문은 `draw_egui_panels` 의 surface 루프 안에 하나다. 그 문의 값은 그 surface 의 판정
 /// (`surface_body_takes_keys`)을 몫의 키 노드와 안내 포커스로 부른 값이고, 문의 클로저가 surface 가지 넷(빈 칸·탐색기·
-/// DAG·원격 webview)과 그 본문 영역 등록 넷을 모두 담는다. 등록한 영역은 문 뒤 같은 루프에서 그 surface id 로 적는다
+/// workflow·원격 webview)과 그 본문 영역 등록 넷을 모두 담는다. 등록한 영역은 문 뒤 같은 루프에서 그 surface id 로 적는다
 /// (그리기 전 판정 `focus_body_takes_keys` 가 읽는다). 가지 하나를 문 밖으로 빼거나 문을 가지 하나에만 걸거나 판정
 /// 인자를 바꾸면 실패한다. 동작은 `adapters::ui::popup::route::tests::pass_focus::two_explorer` 가 잰다.
 #[test]
@@ -263,7 +263,7 @@ fn one_surface_body_key_gate_wraps_every_surface_branch() {
         "ifletSome(empty)=surface.empty()",
         "elseifletSome(ex_panel)=surface.explorer()",
         "elseifletSome(panel)=surface.child_graph()",
-        "elseifletSome(dag)=surface.dag()",
+        "elseifletSome(workflow)=surface.workflow()",
         "elseifletSome(remote)=surface.remote_webview()",
     ] {
         let at = once(branch);

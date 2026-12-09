@@ -79,7 +79,7 @@ fn cluster_cell(
 ) -> bool {
     let resp = ui.interact(
         rect,
-        ui.id().with(("dag_zoom_cell", salt)),
+        ui.id().with(("workflow_zoom_cell", salt)),
         egui::Sense::click(),
     );
     if enabled && resp.hovered() {

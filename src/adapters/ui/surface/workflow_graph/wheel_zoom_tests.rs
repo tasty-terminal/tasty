@@ -2,22 +2,23 @@
 //! 판정은 그린 노드 이름 글자의 위치와 크기다. 휠 조작 표는 docs/surfaces/dag-graph/screens/graph.md에 있다.
 
 use egui::{Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, vec2};
-use tasty_model::DagDirection;
+use tasty_model::WorkflowDirection;
 use tasty_ui_widgets::{GRAPH_ZOOM_MAX, GRAPH_ZOOM_STEP};
 
 use super::model::{
-    DagData, DagEdgeData, DagGraphData, DagNodeData, DagRelation, DagStatus, RunnerBadgeData,
+    RunnerBadgeData, WorkflowData, WorkflowEdgeData, WorkflowGraphData, WorkflowNodeData,
+    WorkflowRelation, WorkflowStatus,
 };
-use super::view::DagGraphView;
-use super::{DagChrome, DagTarget, draw_dag_graph};
+use super::view::WorkflowGraphView;
+use super::{WorkflowChrome, WorkflowTarget, draw_workflow_graph};
 
 const NAMES: [&str; 2] = ["upstream", "downstream"];
 
-fn node(id: &str) -> DagNodeData {
-    DagNodeData {
+fn node(id: &str) -> WorkflowNodeData {
+    WorkflowNodeData {
         id: id.to_string(),
         name: id.to_string(),
-        status: DagStatus::Succeeded,
+        status: WorkflowStatus::Succeeded,
         command_kind: "agent",
         on_failure_kind: "abort",
         command_text: String::new(),
@@ -34,26 +35,26 @@ fn node(id: &str) -> DagNodeData {
 }
 
 /// `upstream` → `downstream` 두 노드.
-fn two_node_view() -> DagGraphView {
+fn two_node_view() -> WorkflowGraphView {
     let mut down = node(NAMES[1]);
-    down.incoming = vec![(0, DagRelation::DependsOn)];
-    let graph = DagGraphData {
+    down.incoming = vec![(0, WorkflowRelation::DependsOn)];
+    let graph = WorkflowGraphData {
         id: "m:wheel".to_string(),
         name: "wheel".to_string(),
         nodes: vec![node(NAMES[0]), down],
-        edges: vec![DagEdgeData {
+        edges: vec![WorkflowEdgeData {
             from: 0,
             to: 1,
-            relation: DagRelation::DependsOn,
+            relation: WorkflowRelation::DependsOn,
             selection: None,
         }],
         cycle: None,
         done: 2,
     };
-    let mut view = DagGraphView::default();
-    view.source.data = Some(DagData {
+    let mut view = WorkflowGraphView::default();
+    view.source.data = Some(WorkflowData {
         workspace_id: 1,
-        dags: Vec::new(),
+        workflows: Vec::new(),
         current: Some(graph),
         runner: RunnerBadgeData::default(),
         target_missing: false,
@@ -81,13 +82,13 @@ fn wheel(unit: MouseWheelUnit, dy: f32, modifiers: Modifiers) -> Event {
 /// 이 장면에는 상세가 없으므로 이름 글자는 카드에만 있다.
 fn frame(
     ctx: &egui::Context,
-    view: &mut DagGraphView,
+    view: &mut WorkflowGraphView,
     pointer: Pos2,
     modifiers: Modifiers,
     events: Vec<Event>,
 ) -> Vec<Rect> {
-    let mut dag_id = None;
-    let mut direction = DagDirection::LeftRight;
+    let mut workflow_id = None;
+    let mut direction = WorkflowDirection::LeftRight;
     let mut all = vec![Event::PointerMoved(pointer)];
     all.extend(events);
     let raw = RawInput {
@@ -101,11 +102,16 @@ fn frame(
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(c, |ui| {
-                let target = DagTarget {
-                    dag_id: &mut dag_id,
+                let target = WorkflowTarget {
+                    workflow_id: &mut workflow_id,
                     direction: &mut direction,
                 };
-                draw_dag_graph(ui, target, view, DagChrome::Surface { bed_focused: true });
+                draw_workflow_graph(
+                    ui,
+                    target,
+                    view,
+                    WorkflowChrome::Surface { bed_focused: true },
+                );
             });
     });
     let texts: Vec<(String, Rect)> = out
@@ -132,7 +138,7 @@ fn frame(
 }
 
 /// 자동 맞춤을 끝내고 배율을 100%(줌 단계 격자 위)로 둔 장면과 첫 카드 이름 글자 안쪽의 포인터 위치.
-fn settled(ctx: &egui::Context, view: &mut DagGraphView) -> (Pos2, Vec<Rect>) {
+fn settled(ctx: &egui::Context, view: &mut WorkflowGraphView) -> (Pos2, Vec<Rect>) {
     let rest = Pos2::new(5.0, 790.0);
     frame(ctx, view, rest, Modifiers::NONE, Vec::new());
     view.canvas.zoom = 1.0;

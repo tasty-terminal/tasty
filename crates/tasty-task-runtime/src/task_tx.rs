@@ -16,7 +16,8 @@ use tasty_agent::task::{
     TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan,
 };
 use tasty_agent::{
-    AgentError, DagSummary, ReducerInput, Task, TaskId, TaskState, TaskStore, group_tasks_into_dags,
+    AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary,
+    group_tasks_into_workflows,
 };
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
@@ -225,35 +226,35 @@ impl<'a> TaskTx<'a> {
         crate::task::task_list_in(&mut *self.mem, scope.agent_seq(), workspace_id)
     }
 
-    /// 받은 workspace만 순회한다. 화면의 DAG 목록과 같은 구현을 쓴다.
-    pub fn dag_list(
+    /// 받은 workspace만 순회한다. 화면의 workflow 목록과 같은 구현을 쓴다.
+    pub fn workflow_list(
         &mut self,
         scope: &TaskScope,
         workspace_ids: &[u32],
-    ) -> Result<Vec<DagSummary>, AgentError> {
-        crate::task::dag_list_in(&mut *self.mem, scope.agent_seq(), workspace_ids)
+    ) -> Result<Vec<WorkflowSummary>, AgentError> {
+        crate::task::workflow_list_in(&mut *self.mem, scope.agent_seq(), workspace_ids)
     }
 
     /// 받은 순서의 첫 일치를 반환한다.
-    pub fn dag_get(
+    pub fn workflow_get(
         &mut self,
         scope: &TaskScope,
         workspace_ids: &[u32],
-        dag_id: &str,
-    ) -> Result<Option<(DagSummary, Vec<Task>)>, AgentError> {
+        workflow_id: &str,
+    ) -> Result<Option<(WorkflowSummary, Vec<Task>)>, AgentError> {
         for wid in workspace_ids.iter().copied() {
             let tasks = self.task_list(scope, wid)?;
-            let Some(dag) = group_tasks_into_dags(&tasks)
+            let Some(workflow) = group_tasks_into_workflows(&tasks)
                 .into_iter()
-                .find(|d| d.id == dag_id)
+                .find(|d| d.id == workflow_id)
             else {
                 continue;
             };
             let subset = tasks
                 .into_iter()
-                .filter(|t| dag.task_ids.contains(&t.id))
+                .filter(|t| workflow.task_ids.contains(&t.id))
                 .collect();
-            return Ok(Some((dag, subset)));
+            return Ok(Some((workflow, subset)));
         }
         Ok(None)
     }
@@ -541,28 +542,30 @@ impl<'a> TaskTx<'a> {
         .map(|(outcome, _)| outcome)
     }
 
-    /// DAG 하나의 report. `task` 를 주면 그 task 만, `attempt` 는 그 task 의 회차 하나만 싣는다.
-    pub fn dag_report(
+    /// workflow 하나의 report. `task` 를 주면 그 task 만, `attempt` 는 그 task 의 회차 하나만 싣는다.
+    pub fn workflow_report(
         &mut self,
         scope: &TaskScope,
         workspace_ids: &[u32],
-        dag_id: &str,
+        workflow_id: &str,
         task: Option<&str>,
         attempt: Option<u32>,
         include_raw: bool,
     ) -> Result<Option<serde_json::Value>, AgentError> {
-        let Some((dag, tasks)) = self.dag_get(scope, workspace_ids, dag_id)? else {
+        let Some((workflow, tasks)) = self.workflow_get(scope, workspace_ids, workflow_id)? else {
             return Ok(None);
         };
         let selected: Vec<_> = match task {
-            None => dag
+            None => workflow
                 .task_ids
                 .iter()
                 .filter_map(|id| tasks.iter().find(|t| &t.id == id))
                 .collect(),
             Some(id) => {
                 let t = tasks.iter().find(|t| t.id == id).ok_or_else(|| {
-                    AgentError::InvalidArgument(format!("task {id} is not in workflow {dag_id}"))
+                    AgentError::InvalidArgument(format!(
+                        "task {id} is not in workflow {workflow_id}"
+                    ))
                 })?;
                 vec![t]
             }
@@ -582,9 +585,9 @@ impl<'a> TaskTx<'a> {
             })
             .collect::<Result<Vec<_>, AgentError>>()?;
         Ok(Some(serde_json::json!({
-            "workflow": dag.id,
-            "workspace_id": dag.workspace_id,
-            "name": dag.name,
+            "workflow": workflow.id,
+            "workspace_id": workflow.workspace_id,
+            "name": workflow.name,
             "tasks": entries,
         })))
     }

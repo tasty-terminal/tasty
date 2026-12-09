@@ -9,9 +9,9 @@ fn latte() -> Theme {
 }
 
 /// 노드 상태 아홉 가지(개별 여덟 + 집계 전용 PartiallyFailed).
-fn every_status() -> Vec<DagStatus> {
-    let mut all = DagStatus::ALL.to_vec();
-    all.push(DagStatus::PartiallyFailed);
+fn every_status() -> Vec<WorkflowStatus> {
+    let mut all = WorkflowStatus::ALL.to_vec();
+    all.push(WorkflowStatus::PartiallyFailed);
     all
 }
 
@@ -24,12 +24,12 @@ const NESTED_MIX_ROUNDING_SLACK: u8 = 1;
 
 /// block 채움의 잉크가 color-mix 식인 칸: Latte의 raised·strong 잉크(대기 중 단계 포함). 중립 상태(대기·취소·스킵)의
 /// glyph-dim-raised와 Mocha 잉크는 섞지 않은 색이다.
-fn ink_is_a_mix(theme: &Theme, status: DagStatus, awaiting: bool) -> bool {
+fn ink_is_a_mix(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> bool {
     theme.is_light
         && (awaiting
             || !matches!(
                 status,
-                DagStatus::Waiting | DagStatus::Cancelled | DagStatus::Skipped
+                WorkflowStatus::Waiting | WorkflowStatus::Cancelled | WorkflowStatus::Skipped
             ))
 }
 
@@ -40,12 +40,12 @@ fn block_fill_tokens_keep_the_previous_mix() {
     for theme in [tasty_themes::mocha_fallback(), latte()] {
         for status in every_status() {
             for awaiting in [false, true] {
-                let accent = dag_card_colors(&theme, status, awaiting).0;
+                let accent = workflow_card_colors(&theme, status, awaiting).0;
                 let before = theme
                     .surface_raised()
                     .to_egui()
                     .lerp_to_gamma(accent.to_egui(), BEFORE_BLOCK_FILL_MIX);
-                let after = dag_block_fill(&theme, status, awaiting).to_egui();
+                let after = workflow_block_fill(&theme, status, awaiting).to_egui();
                 if !ink_is_a_mix(&theme, status, awaiting) {
                     assert_eq!(after, before, "{status:?} awaiting={awaiting}");
                     continue;
@@ -80,7 +80,7 @@ fn block_fill_tokens_keep_the_previous_mix_for_a_translucent_accent_over_an_opaq
         colors.apply_partial(&file.to_partial().0);
     }
     let theme = Theme::with_colors(colors, false);
-    let accent = dag_card_colors(&theme, DagStatus::Ready, false).0;
+    let accent = workflow_card_colors(&theme, WorkflowStatus::Ready, false).0;
     assert!(
         accent.a() < u8::MAX,
         "the user accent must stay translucent"
@@ -97,7 +97,7 @@ fn block_fill_tokens_keep_the_previous_mix_for_a_translucent_accent_over_an_opaq
         .surface_raised()
         .to_egui()
         .lerp_to_gamma(canonical.to_egui(), BEFORE_BLOCK_FILL_MIX);
-    let after = dag_block_fill(&theme, DagStatus::Ready, false).to_egui();
+    let after = workflow_block_fill(&theme, WorkflowStatus::Ready, false).to_egui();
     assert_eq!(after.a(), before.a(), "alpha {after:?} vs {before:?}");
     for (a, b) in after.to_array().into_iter().zip(before.to_array()) {
         assert!(
@@ -108,12 +108,12 @@ fn block_fill_tokens_keep_the_previous_mix_for_a_translucent_accent_over_an_opaq
 }
 
 /// block 배율로 그린 카드 한 장의 채움색.
-fn painted_block_fill(theme: &Theme, status: DagStatus, awaiting: bool) -> egui::Color32 {
+fn painted_block_fill(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> egui::Color32 {
     let ctx = egui::Context::default();
     let rect = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(160.0, 48.0));
     let out = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            let card = DagCardView {
+            let card = WorkflowCardView {
                 name: "build",
                 status,
                 awaiting,
@@ -130,7 +130,7 @@ fn painted_block_fill(theme: &Theme, status: DagStatus, awaiting: bool) -> egui:
                 hovered: false,
                 dimmed: false,
             };
-            paint_dag_card(ui, ui.painter(), theme, rect, &card, &vis);
+            paint_workflow_card(ui, ui.painter(), theme, rect, &card, &vis);
         });
     });
     let fills: Vec<egui::Color32> = out
@@ -154,12 +154,12 @@ fn block_cards_fill_with_the_block_tokens() {
         for status in every_status() {
             assert_eq!(
                 painted_block_fill(&theme, status, false),
-                dag_block_fill(&theme, status, false).to_egui(),
+                workflow_block_fill(&theme, status, false).to_egui(),
                 "{status:?}"
             );
         }
         assert_eq!(
-            painted_block_fill(&theme, DagStatus::Running, true),
+            painted_block_fill(&theme, WorkflowStatus::Running, true),
             theme.dag_phase_awaiting_block_bg().to_egui(),
         );
     }

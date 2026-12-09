@@ -5,8 +5,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::model::{
-    DagDirection, DagGraphSurface, EmptySurface, ExplorerPanel, ExplorerPreview, ExplorerTab,
-    ExplorerViewMode, SortColumn, SortDir, Surface, resolve_root,
+    EmptySurface, ExplorerPanel, ExplorerPreview, ExplorerTab, ExplorerViewMode, SortColumn,
+    SortDir, Surface, WorkflowDirection, WorkflowGraphSurface, resolve_root,
 };
 
 use super::{
@@ -30,7 +30,7 @@ pub fn register_builtin_kinds(registry: &SurfaceKindRegistry) {
     register_terminal(registry);
     register_empty(registry);
     register_explorer(registry);
-    register_dag_graph(registry);
+    register_workflow_graph(registry);
     register_child_graph(registry);
 }
 
@@ -345,10 +345,10 @@ fn register_empty(registry: &SurfaceKindRegistry) {
     });
 }
 
-// DAG 데이터는 host가 보유하므로 내장 surface가 직접 조회한다.
+// workflow 데이터는 host가 보유하므로 내장 surface가 직접 조회한다.
 // 대상·방향은 저장하지만 달라진 그래프에 낡은 화면 위치를 적용하지 않도록 줌·팬·선택은 저장하지 않는다.
 
-fn register_dag_graph(registry: &SurfaceKindRegistry) {
+fn register_workflow_graph(registry: &SurfaceKindRegistry) {
     registry.register(SurfaceKindDef {
         kind: "workflow_graph",
         rendering: RegisteredRendering::HostEgui,
@@ -357,38 +357,38 @@ fn register_dag_graph(registry: &SurfaceKindRegistry) {
         icon: Some("git_tree".to_string()),
         create: Arc::new(|sid, _cwd, params| {
             Ok(crate::runtime::surface_registry::PreparedKind::local(
-                Box::new(DagGraphSurface::with_target(
+                Box::new(WorkflowGraphSurface::with_target(
                     sid,
-                    dag_id_param(params),
+                    workflow_id_param(params),
                     params.get("workspace_id").and_then(parse_workspace_id),
                     params
                         .get("direction")
                         .and_then(|v| v.as_str())
-                        .map(DagDirection::from_str)
+                        .map(WorkflowDirection::from_str)
                         .unwrap_or_default(),
                 )) as Box<dyn Surface>,
             ))
         }),
         restore: Arc::new(|sid, _cwd, data| {
             Ok(crate::runtime::surface_registry::PreparedKind::local(
-                Box::new(DagGraphSurface::with_target(
+                Box::new(WorkflowGraphSurface::with_target(
                     sid,
-                    dag_id_param(data),
+                    workflow_id_param(data),
                     data.get("workspace_id").and_then(parse_workspace_id),
                     data.get("direction")
                         .and_then(|v| v.as_str())
-                        .map(DagDirection::from_str)
+                        .map(WorkflowDirection::from_str)
                         .unwrap_or_default(),
                 )) as Box<dyn Surface>,
             ))
         }),
         snapshot: Arc::new(|s: &dyn Surface| {
-            let dag = s.as_any().downcast_ref::<DagGraphSurface>()?;
-            let mut obj = json!({ "direction": dag.direction.as_str() });
-            if let Some(id) = &dag.dag_id {
+            let workflow = s.as_any().downcast_ref::<WorkflowGraphSurface>()?;
+            let mut obj = json!({ "direction": workflow.direction.as_str() });
+            if let Some(id) = &workflow.workflow_id {
                 obj["workflow_id"] = json!(id);
             }
-            if let Some(ws) = dag.workspace_id {
+            if let Some(ws) = workflow.workspace_id {
                 obj["workspace_id"] = json!(ws);
             }
             Some(obj)
@@ -468,7 +468,7 @@ fn register_child_graph(registry: &SurfaceKindRegistry) {
     });
 }
 
-fn dag_id_param(v: &Value) -> Option<String> {
+fn workflow_id_param(v: &Value) -> Option<String> {
     v.get("workflow_id")
         .and_then(|x| x.as_str())
         .map(str::trim)

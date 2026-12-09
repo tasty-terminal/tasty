@@ -1208,9 +1208,9 @@ mod tests {
         }
     }
 
-    /// DAG 목록 팝업의 검색 칸은 bg-panel 셸 위에서 테두리로 구분된다. Latte의 채움은 셸과 같은 색이다.
+    /// workflow 목록 팝업의 검색 칸은 bg-panel 셸 위에서 테두리로 구분된다. Latte의 채움은 셸과 같은 색이다.
     #[test]
-    fn the_dag_list_shell_keeps_the_search_field_box_visible() {
+    fn the_workflow_list_shell_keeps_the_search_field_box_visible() {
         for text in [tasty_themes::MOCHA_TOML_TEXT, tasty_themes::LATTE_TOML_TEXT] {
             let file = tasty_themes::ThemeFile::parse(text).expect("built-in theme");
             let (partial, is_light) = file.to_partial();
@@ -1218,7 +1218,7 @@ mod tests {
             colors.apply_partial(&partial);
             let th =
                 tasty_type_appearance::theme::Theme::with_colors(colors, is_light.unwrap_or(false));
-            let shell = declared_bg(super::super::dag_list::DAG_LIST_POPUP_ID, &th);
+            let shell = declared_bg(super::super::workflow_list::WORKFLOW_LIST_POPUP_ID, &th);
             assert_eq!(shell, egui::Color32::from(th.bg_panel()));
             assert_ne!(
                 shell,

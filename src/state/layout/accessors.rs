@@ -52,7 +52,7 @@ impl RequestContext {
             let removed: std::collections::HashSet<_> = self
                 .explorer_views
                 .cached_surfaces()
-                .chain(self.dag_graph_views.cached_surfaces())
+                .chain(self.workflow_graph_views.cached_surfaces())
                 .chain(self.shell_integration_hint_shown.iter().copied())
                 .filter(|id| !engine.has_surface(*id))
                 .collect();

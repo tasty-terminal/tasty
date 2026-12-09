@@ -1,4 +1,4 @@
-//! DAG report 의 IPC. custom 기록 append(`agent.report_append`)와 조회(`agent.workflow_report`).
+//! Workflow report 의 IPC. custom 기록 append(`agent.report_append`)와 조회(`agent.workflow_report`).
 //! 저장 규칙은 `tasty_agent::task::report` 에 있다.
 
 use serde_json::{Value, json};
@@ -53,8 +53,8 @@ pub fn handle_report_append(
     )
 }
 
-/// DAG 하나의 report. `task` 로 task 하나, `attempt` 로 그 task 의 회차 하나를 고른다.
-pub fn handle_dag_report(
+/// workflow 하나의 report. `task` 로 task 하나, `attempt` 로 그 task 의 회차 하나를 고른다.
+pub fn handle_workflow_report(
     core: &AppServices,
     engine: &mut EngineMut<'_>,
     _caller: &CallerContext,
@@ -69,7 +69,7 @@ pub fn handle_dag_report(
         Ok(a) => a,
         Err(e) => return e,
     };
-    let Some(dag_id) = params.get("id").and_then(|v| v.as_str()) else {
+    let Some(workflow_id) = params.get("id").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'id' (workflow id)");
     };
     let task = params.get("task").and_then(Value::as_str);
@@ -80,12 +80,12 @@ pub fn handle_dag_report(
         .get("include_raw")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let workspaces = crate::app::task_completion::dag_workspaces(
+    let workspaces = crate::app::task_completion::workflow_workspaces(
         engine.workspaces().into_iter().map(|w| w.id),
         workspace_id,
     );
     let scope = engine.task_scope.clone();
-    let dag_id = dag_id.to_string();
+    let workflow_id = workflow_id.to_string();
     let task = task.map(str::to_string);
     reply_task(
         core,
@@ -93,23 +93,23 @@ pub fn handle_dag_report(
         params,
         move |tx| {
             Ok(
-                match tx.dag_report(
+                match tx.workflow_report(
                     &scope,
                     &workspaces,
-                    &dag_id,
+                    &workflow_id,
                     task.as_deref(),
                     attempt,
                     include_raw,
                 )? {
                     Some(report) => Ok(report),
-                    None => Err(dag_id.clone()),
+                    None => Err(workflow_id.clone()),
                 },
             )
         },
         |_, id, found| match found {
             Ok(report) => JsonRpcResponse::success(id, report),
-            Err(dag_id) => {
-                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {dag_id}"))
+            Err(workflow_id) => {
+                JsonRpcResponse::invalid_params(id, format!("unknown workflow id: {workflow_id}"))
             }
         },
     )

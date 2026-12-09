@@ -1,8 +1,8 @@
-//! App owns bounded DAG workers and validates live workspace ownership before publishing results.
-use crate::runtime::dag_query::{
+//! App owns bounded workflow workers and validates live workspace ownership before publishing results.
+use crate::runtime::engine_session::EngineId;
+use crate::runtime::workflow_query::{
     BindingKey, PendingRead, ReadError, ReadResult, ReadTicket, WorkspaceSnapshot,
 };
-use crate::runtime::engine_session::EngineId;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -44,10 +44,10 @@ impl Job {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return false,
             Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Err("DAG read worker disconnected".into()))
+                Some(Err("Workflow read worker disconnected".into()))
             }
         };
-        let request = self.request.take().expect("unconsumed DAG result");
+        let request = self.request.take().expect("unconsumed workflow result");
         if let Some(result) = result {
             let result = result.and_then(|mut snapshots| {
                 for target in &self.targets {
@@ -64,13 +64,13 @@ impl Job {
         true
     }
 }
-pub(crate) struct DagReads {
+pub(crate) struct WorkflowReads {
     jobs: Vec<Job>,
     stopping: Arc<AtomicBool>,
     wake: tasty_terminal::Waker,
     cursor: usize,
 }
-impl DagReads {
+impl WorkflowReads {
     pub(crate) fn new(wake: tasty_terminal::Waker) -> Self {
         Self {
             jobs: Vec::new(),
@@ -93,7 +93,7 @@ impl DagReads {
         targets: Vec<Target>,
     ) {
         if !self.available(engine) {
-            request.complete(Err("DAG read capacity exhausted".into()));
+            request.complete(Err("Workflow read capacity exhausted".into()));
             return;
         }
         let stopping = self.stopping.clone();
@@ -102,11 +102,11 @@ impl DagReads {
         let workspaces = request.workspaces.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
         match std::thread::Builder::new()
-            .name("dag-read".into())
+            .name("workflow-read".into())
             .spawn(move || {
                 let result = read(&ticket, &workspaces, &memory, &sequence, stopping.as_ref());
                 if sender.send(result).is_err() {
-                    tracing::debug!("DAG read owner closed before completion");
+                    tracing::debug!("Workflow read owner closed before completion");
                 }
                 wake();
             }) {
@@ -131,7 +131,7 @@ impl DagReads {
             if self.jobs[i].request.is_none() && self.jobs[i].handle.is_finished() {
                 let job = self.jobs.swap_remove(i);
                 if job.handle.join().is_err() {
-                    tracing::warn!("DAG read worker panicked");
+                    tracing::warn!("Workflow read worker panicked");
                 }
             } else {
                 i += 1;
@@ -148,15 +148,15 @@ impl DagReads {
         self.jobs.len()
     }
 }
-impl Drop for DagReads {
+impl Drop for WorkflowReads {
     fn drop(&mut self) {
         let remaining = self.poll_shutdown();
         if remaining != 0 {
-            tracing::warn!(remaining, "DAG reads remain unjoined at App drop");
+            tracing::warn!(remaining, "Workflow reads remain unjoined at App drop");
         }
     }
 }
-/// 화면 DAG 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
+/// 화면 workflow 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
 /// 기다림을 그만둔다. 요청은 읽기만 하므로 결과를 버려도 남는 것이 없다. writer 가 멈춰 있어도
 /// worker 는 종료 요청을 보고 끝난다.
 fn read(
@@ -206,11 +206,11 @@ fn read(
         Ok(listed) => listed
             .into_iter()
             .map(|(id, tasks)| {
-                let dags = tasty_agent::group_tasks_into_dags(&tasks);
+                let workflows = tasty_agent::group_tasks_into_workflows(&tasks);
                 WorkspaceSnapshot {
                     id,
                     tasks,
-                    dags,
+                    workflows,
                     runner: (false, false),
                 }
             })
@@ -220,14 +220,14 @@ fn read(
     live().then_some(Ok(snapshots))
 }
 impl super::App {
-    pub(crate) fn poll_dag_reads(&mut self) {
+    pub(crate) fn poll_workflow_reads(&mut self) {
         let registry = &self.engines;
-        let completed = self.dag_reads.reap(|old| {
+        let completed = self.workflow_reads.reap(|old| {
             (target(registry, old.workspace).as_ref() == Some(old)).then(|| {
                 registry
                     .all_sessions()
                     .find(|session| session.id == old.engine)
-                    .expect("validated DAG owner")
+                    .expect("validated workflow owner")
                     .task_scope
                     .runner_liveness(old.workspace)
             })
@@ -241,15 +241,15 @@ impl super::App {
         }
         let mut sessions: Vec<_> = self.engines.all_sessions().collect();
         if !sessions.is_empty() {
-            let offset = self.dag_reads.cursor % sessions.len();
+            let offset = self.workflow_reads.cursor % sessions.len();
             sessions.rotate_left(offset);
-            self.dag_reads.cursor = offset + 1;
+            self.workflow_reads.cursor = offset + 1;
         }
         for session in sessions {
-            if self.dag_reads.available(session.id)
+            if self.workflow_reads.available(session.id)
                 && let Some(request) = session
                     .runtime
-                    .dag_reads
+                    .workflow_reads
                     .take(session.journal_binding.as_ref())
             {
                 let targets: Option<Vec<_>> = request
@@ -258,7 +258,7 @@ impl super::App {
                     .map(|id| target(&self.engines, *id))
                     .collect();
                 if let Some(targets) = targets {
-                    self.dag_reads.start(
+                    self.workflow_reads.start(
                         session.id,
                         request,
                         self.services.memory_access().clone(),
@@ -275,7 +275,7 @@ impl super::App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::dag_query::DagReadQueue;
+    use crate::runtime::workflow_query::WorkflowReadQueue;
     use std::sync::Mutex;
     use tasty_utils::test_wait::{holds_by, holds_by_every};
     type Store = Arc<Mutex<dyn tasty_memory::MemoryStorage>>;
@@ -310,12 +310,12 @@ mod tests {
             "worker never observed the held store lock"
         );
     }
-    fn join(owner: &mut DagReads) {
+    fn join(owner: &mut WorkflowReads) {
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         // poll_shutdown 은 끝난 결과를 게시하고 끝난 worker 를 join 할 뿐 새 작업을 만들지 않는다.
         assert!(
             holds_by(deadline, || owner.poll_shutdown() == 0),
-            "DAG workers did not join"
+            "Workflow workers did not join"
         );
     }
     #[test]
@@ -324,10 +324,10 @@ mod tests {
         let store = memory();
         let (writer, memory) = queued(&store);
         let held = store.lock().unwrap();
-        let queue = DagReadQueue::default();
+        let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
         let mut query = source.request(vec![1]);
-        let mut owner = DagReads::new(Arc::new(|| {}));
+        let mut owner = WorkflowReads::new(Arc::new(|| {}));
         let request = queue.take(None).unwrap();
         let waiting = request.waiting.clone();
         owner.start(
@@ -351,9 +351,9 @@ mod tests {
         let store = memory();
         let (writer, memory) = queued(&store);
         let held = store.lock().unwrap();
-        let queue = DagReadQueue::default();
+        let queue = WorkflowReadQueue::default();
         let query = queue.source(None).request(vec![1]);
-        let mut owner = DagReads::new(Arc::new(|| {}));
+        let mut owner = WorkflowReads::new(Arc::new(|| {}));
         let request = queue.take(None).unwrap();
         let waiting = request.waiting.clone();
         owner.start(
@@ -405,8 +405,8 @@ mod tests {
         let store = memory();
         let (writer, memory) = queued(&store);
         let held = store.lock().unwrap();
-        let mut owner = DagReads::new(Arc::new(|| {}));
-        let queue = DagReadQueue::default();
+        let mut owner = WorkflowReads::new(Arc::new(|| {}));
+        let queue = WorkflowReadQueue::default();
         let mut queries = Vec::new();
         for _ in 0..MAX_RUNNING + 1 {
             let (_, engine) = crate::state::tests::test_state();
@@ -433,7 +433,7 @@ mod tests {
         drop(writer);
     }
     #[test]
-    fn dag_results_use_the_actual_owner_and_reject_retired_target_generations() {
+    fn workflow_results_use_the_actual_owner_and_reject_retired_target_generations() {
         let (_, origin) = crate::state::tests::test_state();
         let (_, destination) = crate::state::tests::test_state();
         assert_ne!(origin.id, destination.id);
@@ -443,8 +443,8 @@ mod tests {
         assert!(registry.insert_pending(destination).is_ok());
         let destination_target = target(&registry, workspace).unwrap();
         assert_eq!(destination_target.engine, destination_id);
-        let queue = DagReadQueue::default();
-        let mut owner = DagReads::new(Arc::new(|| {}));
+        let queue = WorkflowReadQueue::default();
+        let mut owner = WorkflowReads::new(Arc::new(|| {}));
         for retired in [false, true] {
             let mut query = queue.source(None).request(vec![workspace]);
             owner.start(

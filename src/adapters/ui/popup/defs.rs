@@ -464,7 +464,7 @@ pub fn all_defs() -> &'static [PopupDef] {
             // 소속 워크스페이스는 여는 시점의 WithScope에서 지정한다.
             super::child_graph::definition(&unzoomed),
             PopupDef {
-                id: super::dag_list::DAG_LIST_POPUP_ID,
+                id: super::workflow_list::WORKFLOW_LIST_POPUP_ID,
                 keymap: None,
                 decl: PopupDecl {
                     // 그래프 pan 드래그가 창 밖에서 끝나는 일이 흔하다 — 바깥 클릭으로
@@ -485,10 +485,10 @@ pub fn all_defs() -> &'static [PopupDef] {
                 title_key: "dag_list.title",
                 fullscreen_stage: None,
                 title_fn: None,
-                sizer: Some(super::dag_list::dag_list_sizer),
+                sizer: Some(super::workflow_list::workflow_list_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::dag_list::draw_dag_list_popup(
+                draw_fn: |ui, state, engine, cx| super::workflow_list::draw_workflow_list_popup(
                     ui,
                     state.active_workspace_index(engine),
                     |surface| state.reveal_surface(engine, surface),

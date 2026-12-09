@@ -46,7 +46,7 @@ fn create_single_task_starts_ready() {
 }
 
 #[test]
-fn linear_dag_transitions_downstream() {
+fn linear_workflow_transitions_downstream() {
     let (_td, mut mem, seq) = fresh_store();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
@@ -101,7 +101,7 @@ fn linear_dag_transitions_downstream() {
 }
 
 #[test]
-fn diamond_dag_parallel_then_join() {
+fn diamond_workflow_parallel_then_join() {
     let (_td, mut mem, seq) = fresh_store();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let a = store
@@ -2082,7 +2082,7 @@ fn plan_sweep_filters_by_state_name() {
     assert!(!plan.deleted.contains(&ready.id));
 }
 
-fn dag_task(id: &str, depends_on: &[&str], created_at: u64) -> Task {
+fn workflow_task(id: &str, depends_on: &[&str], created_at: u64) -> Task {
     Task {
         id: id.to_string(),
         workspace_id: 1,
@@ -2112,47 +2112,47 @@ fn dag_task(id: &str, depends_on: &[&str], created_at: u64) -> Task {
 
 fn two_disconnected_pairs() -> Vec<Task> {
     vec![
-        dag_task("t-a", &[], 1000),
-        dag_task("t-b", &["t-a"], 1001),
-        dag_task("t-c", &[], 1002),
-        dag_task("t-d", &["t-c"], 1003),
+        workflow_task("t-a", &[], 1000),
+        workflow_task("t-b", &["t-a"], 1001),
+        workflow_task("t-c", &[], 1002),
+        workflow_task("t-d", &["t-c"], 1003),
     ]
 }
 
 #[test]
-fn groups_disconnected_graphs_into_separate_dags() {
-    let dags = group_tasks_into_dags(&two_disconnected_pairs());
-    assert_eq!(dags.len(), 2);
-    assert!(dags.iter().all(|d| d.task_count == 2));
-    assert!(dags.iter().all(|d| d.source == "derived"));
-    assert!(dags.iter().all(|d| !d.has_cycle));
-    let ids: Vec<&str> = dags.iter().map(|d| d.id.as_str()).collect();
+fn groups_disconnected_graphs_into_separate_workflows() {
+    let workflows = group_tasks_into_workflows(&two_disconnected_pairs());
+    assert_eq!(workflows.len(), 2);
+    assert!(workflows.iter().all(|d| d.task_count == 2));
+    assert!(workflows.iter().all(|d| d.source == "derived"));
+    assert!(workflows.iter().all(|d| !d.has_cycle));
+    let ids: Vec<&str> = workflows.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(ids, vec!["c:t-a", "c:t-c"]);
-    assert_eq!(dags[0].root_task_ids, vec!["t-a".to_string()]);
-    assert_eq!(dags[1].root_task_ids, vec!["t-c".to_string()]);
+    assert_eq!(workflows[0].root_task_ids, vec!["t-a".to_string()]);
+    assert_eq!(workflows[1].root_task_ids, vec!["t-c".to_string()]);
 }
 
 /// fallback 은 main 이 참조하지만 흐름은 main 에서 fallback 으로 간다(`task_graph` 의 fallback
 /// 간선 방향). 그래프의 시작점은 main 이다.
 #[test]
-fn a_task_with_a_fallback_stays_a_dag_root() {
-    let mut main = dag_task("main", &[], 1000);
+fn a_task_with_a_fallback_stays_a_workflow_root() {
+    let mut main = workflow_task("main", &[], 1000);
     main.on_failure = OnFailure::Fallback {
         task: Some("fb".to_string()),
         inline: None,
     };
     let tasks = vec![
         main,
-        dag_task("fb", &[], 1001),
-        dag_task("use", &["main"], 1002),
+        workflow_task("fb", &[], 1001),
+        workflow_task("use", &["main"], 1002),
     ];
-    let dags = group_tasks_into_dags(&tasks);
-    assert_eq!(dags.len(), 1);
-    assert_eq!(dags[0].root_task_ids, vec!["main".to_string()]);
+    let workflows = group_tasks_into_workflows(&tasks);
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].root_task_ids, vec!["main".to_string()]);
 }
 
 fn failed_with(id: &str, fallback: Option<&str>, at: u64) -> Task {
-    let mut t = dag_task(id, &[], at);
+    let mut t = workflow_task(id, &[], at);
     t.state = TaskState::Failed {
         error: "boom".into(),
     };
@@ -2173,8 +2173,8 @@ fn with_state(mut t: Task, state: TaskState) -> Task {
 /// 자기 실패에 쓸 fallback 을 둔 v1 task 는 선행이 실패하면 건너뛰지 않고 대기에 남는다.
 /// 이 대기는 더 진행되지 않으므로 rollup 은 진행 상태로 두지 않는다.
 #[test]
-fn a_waiting_task_its_failed_upstream_blocks_does_not_keep_the_dag_running() {
-    let mut stuck = dag_task("use", &["main"], 1002);
+fn a_waiting_task_its_failed_upstream_blocks_does_not_keep_the_workflow_running() {
+    let mut stuck = workflow_task("use", &["main"], 1002);
     stuck.on_failure = OnFailure::Fallback {
         task: Some("use_fb".into()),
         inline: None,
@@ -2187,36 +2187,36 @@ fn a_waiting_task_its_failed_upstream_blocks_does_not_keep_the_dag_running() {
     };
     let tasks = in_g(vec![
         failed_with("main", None, 1000),
-        with_state(dag_task("other", &[], 1001), TaskState::Succeeded),
+        with_state(workflow_task("other", &[], 1001), TaskState::Succeeded),
         stuck.clone(),
     ]);
-    let d = &group_tasks_into_dags(&tasks)[0];
+    let d = &group_tasks_into_workflows(&tasks)[0];
     assert_eq!((d.state_counts.waiting, d.state_counts.blocked), (1, 1));
     assert_eq!(d.rollup_state, "partially_failed");
 
-    let d = &group_tasks_into_dags(&[failed_with("main", None, 1000), stuck.clone()])[0];
+    let d = &group_tasks_into_workflows(&[failed_with("main", None, 1000), stuck.clone()])[0];
     assert_eq!(d.rollup_state, "failed");
 
     // 선행이 아직 끝나지 않은 대기는 막힌 것이 아니다.
     let mut pending = in_g(vec![
         failed_with("x", None, 999),
-        with_state(dag_task("main", &[], 1000), TaskState::Running),
+        with_state(workflow_task("main", &[], 1000), TaskState::Running),
         stuck.clone(),
     ]);
-    let d = &group_tasks_into_dags(&pending)[0];
+    let d = &group_tasks_into_workflows(&pending)[0];
     assert_eq!(d.state_counts.blocked, 0);
     assert_eq!(d.rollup_state, "running");
     pending[1].state = TaskState::Succeeded;
-    let d = &group_tasks_into_dags(&pending)[0];
+    let d = &group_tasks_into_workflows(&pending)[0];
     assert_eq!(d.state_counts.blocked, 0);
     assert_eq!(d.rollup_state, "waiting");
 
     // 실패 없이 막힌 대기(선행 취소)는 이전처럼 대기로 보인다.
     let tasks = vec![
-        with_state(dag_task("main", &[], 1000), TaskState::Cancelled),
+        with_state(workflow_task("main", &[], 1000), TaskState::Cancelled),
         stuck,
     ];
-    let d = &group_tasks_into_dags(&tasks)[0];
+    let d = &group_tasks_into_workflows(&tasks)[0];
     assert_eq!(d.state_counts.blocked, 1);
     assert_eq!(d.rollup_state, "waiting");
 }
@@ -2224,22 +2224,22 @@ fn a_waiting_task_its_failed_upstream_blocks_does_not_keep_the_dag_running() {
 /// 부분 오류는 끝까지 성공한 갈래가 있을 때만이다. 앞단만 성공한 단일 사슬은 실패다.
 /// fallback 이 대신 성공한 끝은 성공한 끝으로 세고, 건너뛴 fallback 은 끝이 아니다.
 #[test]
-fn only_a_branch_that_succeeded_to_its_end_makes_the_dag_partially_failed() {
+fn only_a_branch_that_succeeded_to_its_end_makes_the_workflow_partially_failed() {
     let ok = TaskState::Succeeded;
     let skip = TaskState::Skipped;
 
     // a 성공 → b 실패 → c 건너뜀: 끝 c 가 성공하지 않았다.
     let chain = vec![
-        with_state(dag_task("a", &[], 1000), ok.clone()),
+        with_state(workflow_task("a", &[], 1000), ok.clone()),
         with_state(
             failed_with("b", None, 1001),
             TaskState::Failed { error: "x".into() },
         ),
-        with_state(dag_task("c", &["b"], 1002), skip.clone()),
+        with_state(workflow_task("c", &["b"], 1002), skip.clone()),
     ];
     let mut chain = chain;
     chain[1].depends_on = vec!["a".into()];
-    let d = &group_tasks_into_dags(&chain)[0];
+    let d = &group_tasks_into_workflows(&chain)[0];
     assert_eq!(d.state_counts.succeeded_ends, 0);
     assert_eq!(d.rollup_state, "failed");
 
@@ -2247,13 +2247,13 @@ fn only_a_branch_that_succeeded_to_its_end_makes_the_dag_partially_failed() {
     let mut b = failed_with("b", None, 1001);
     b.depends_on = vec!["a".into()];
     let two = vec![
-        with_state(dag_task("a", &[], 1000), ok.clone()),
+        with_state(workflow_task("a", &[], 1000), ok.clone()),
         b.clone(),
-        with_state(dag_task("c", &["b"], 1002), skip.clone()),
-        with_state(dag_task("x", &["a"], 1003), ok.clone()),
-        with_state(dag_task("y", &["x"], 1004), ok.clone()),
+        with_state(workflow_task("c", &["b"], 1002), skip.clone()),
+        with_state(workflow_task("x", &["a"], 1003), ok.clone()),
+        with_state(workflow_task("y", &["x"], 1004), ok.clone()),
     ];
-    let d = &group_tasks_into_dags(&two)[0];
+    let d = &group_tasks_into_workflows(&two)[0];
     assert_eq!(d.state_counts.succeeded_ends, 1);
     assert_eq!(d.rollup_state, "partially_failed");
 
@@ -2261,54 +2261,54 @@ fn only_a_branch_that_succeeded_to_its_end_makes_the_dag_partially_failed() {
     let mut m = failed_with("m", Some("fb"), 1001);
     m.depends_on = vec!["a".into()];
     let recovered_end = vec![
-        with_state(dag_task("a", &[], 1000), ok.clone()),
+        with_state(workflow_task("a", &[], 1000), ok.clone()),
         m,
-        with_state(dag_task("fb", &[], 1002), ok.clone()),
+        with_state(workflow_task("fb", &[], 1002), ok.clone()),
         b.clone(),
-        with_state(dag_task("c", &["b"], 1003), skip.clone()),
+        with_state(workflow_task("c", &["b"], 1003), skip.clone()),
     ];
-    let d = &group_tasks_into_dags(&recovered_end)[0];
+    let d = &group_tasks_into_workflows(&recovered_end)[0];
     assert_eq!(d.state_counts.succeeded_ends, 1);
     assert_eq!(d.rollup_state, "partially_failed");
 
     // 끝 m 이 성공해 fallback 은 건너뛰었다. 건너뛴 fallback 은 끝이 아니다.
-    let mut m = with_state(dag_task("m", &["a"], 1001), ok);
+    let mut m = with_state(workflow_task("m", &["a"], 1001), ok);
     m.on_failure = OnFailure::Fallback {
         task: Some("fb".into()),
         inline: None,
     };
     let fallback_skipped = vec![
-        with_state(dag_task("a", &[], 1000), TaskState::Succeeded),
+        with_state(workflow_task("a", &[], 1000), TaskState::Succeeded),
         m,
-        with_state(dag_task("fb", &[], 1002), skip.clone()),
+        with_state(workflow_task("fb", &[], 1002), skip.clone()),
         b,
-        with_state(dag_task("c", &["b"], 1003), skip),
+        with_state(workflow_task("c", &["b"], 1003), skip),
     ];
-    let d = &group_tasks_into_dags(&fallback_skipped)[0];
+    let d = &group_tasks_into_workflows(&fallback_skipped)[0];
     assert_eq!(d.state_counts.succeeded_ends, 1);
     assert_eq!(d.rollup_state, "partially_failed");
 }
 
-/// fallback 이 대신 성공한 실패는 DAG 를 실패로 만들지 않는다. fallback 도 실패하면 그 fallback 의
+/// fallback 이 대신 성공한 실패는 workflow 를 실패로 만들지 않는다. fallback 도 실패하면 그 fallback 의
 /// fallback 을 따라가고, 끝내 성공하지 못하면 실패다.
 #[test]
-fn a_failure_its_fallback_recovered_does_not_fail_the_dag() {
+fn a_failure_its_fallback_recovered_does_not_fail_the_workflow() {
     let ok = TaskState::Succeeded;
     let recovered = vec![
         failed_with("main", Some("fb"), 1000),
-        with_state(dag_task("fb", &[], 1001), ok.clone()),
-        with_state(dag_task("use", &["main"], 1002), ok.clone()),
+        with_state(workflow_task("fb", &[], 1001), ok.clone()),
+        with_state(workflow_task("use", &["main"], 1002), ok.clone()),
     ];
-    let d = &group_tasks_into_dags(&recovered)[0];
+    let d = &group_tasks_into_workflows(&recovered)[0];
     assert_eq!((d.state_counts.failed, d.state_counts.recovered), (1, 1));
     assert_eq!(d.rollup_state, "succeeded");
 
     let chained = vec![
         failed_with("main", Some("fb1"), 1000),
         failed_with("fb1", Some("fb2"), 1001),
-        with_state(dag_task("fb2", &[], 1002), ok.clone()),
+        with_state(workflow_task("fb2", &[], 1002), ok.clone()),
     ];
-    let d = &group_tasks_into_dags(&chained)[0];
+    let d = &group_tasks_into_workflows(&chained)[0];
     assert_eq!((d.state_counts.failed, d.state_counts.recovered), (2, 2));
     assert_eq!(d.rollup_state, "succeeded");
 
@@ -2316,7 +2316,7 @@ fn a_failure_its_fallback_recovered_does_not_fail_the_dag() {
         failed_with("main", Some("fb"), 1000),
         failed_with("fb", None, 1001),
     ];
-    let d = &group_tasks_into_dags(&unrecovered)[0];
+    let d = &group_tasks_into_workflows(&unrecovered)[0];
     assert_eq!((d.state_counts.failed, d.state_counts.recovered), (2, 0));
     assert_eq!(d.rollup_state, "failed");
 
@@ -2325,7 +2325,7 @@ fn a_failure_its_fallback_recovered_does_not_fail_the_dag() {
         failed_with("x", Some("y"), 1000),
         failed_with("y", Some("x"), 1001),
     ];
-    let d = &group_tasks_into_dags(&cyclic)[0];
+    let d = &group_tasks_into_workflows(&cyclic)[0];
     assert_eq!(d.state_counts.recovered, 0);
     assert_eq!(d.rollup_state, "failed");
 
@@ -2341,32 +2341,32 @@ fn a_failure_its_fallback_recovered_does_not_fail_the_dag() {
             metadata: serde_json::json!({}),
         })),
     };
-    let mut fb = with_state(dag_task("fb", &[], 1001), ok);
+    let mut fb = with_state(workflow_task("fb", &[], 1001), ok);
     fb.metadata = serde_json::json!({"fallback_of": "main"});
-    let d = &group_tasks_into_dags(&[main, fb])[0];
+    let d = &group_tasks_into_workflows(&[main, fb])[0];
     assert_eq!(d.state_counts.recovered, 1);
     assert_eq!(d.rollup_state, "succeeded");
 }
 
 /// 실패 뒤 만든 inline fallback 은 `metadata.fallback_of` 로 main 을 가리킨다. 이것도 시작점이 아니다.
 #[test]
-fn a_materialized_inline_fallback_is_not_a_dag_root() {
-    let mut fb = dag_task("fb", &[], 1001);
+fn a_materialized_inline_fallback_is_not_a_workflow_root() {
+    let mut fb = workflow_task("fb", &[], 1001);
     fb.metadata = serde_json::json!({"fallback_of": "main"});
-    let tasks = vec![dag_task("main", &[], 1000), fb];
-    let dags = group_tasks_into_dags(&tasks);
-    assert_eq!(dags.len(), 1);
-    assert_eq!(dags[0].root_task_ids, vec!["main".to_string()]);
+    let tasks = vec![workflow_task("main", &[], 1000), fb];
+    let workflows = group_tasks_into_workflows(&tasks);
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].root_task_ids, vec!["main".to_string()]);
 }
 
 #[test]
-fn dag_id_is_deterministic_across_calls() {
+fn workflow_id_is_deterministic_across_calls() {
     let tasks = two_disconnected_pairs();
-    let a: Vec<String> = group_tasks_into_dags(&tasks)
+    let a: Vec<String> = group_tasks_into_workflows(&tasks)
         .into_iter()
         .map(|d| d.id)
         .collect();
-    let b: Vec<String> = group_tasks_into_dags(&tasks)
+    let b: Vec<String> = group_tasks_into_workflows(&tasks)
         .into_iter()
         .map(|d| d.id)
         .collect();
@@ -2374,7 +2374,7 @@ fn dag_id_is_deterministic_across_calls() {
 
     let mut reversed = tasks.clone();
     reversed.reverse();
-    let c: Vec<String> = group_tasks_into_dags(&reversed)
+    let c: Vec<String> = group_tasks_into_workflows(&reversed)
         .into_iter()
         .map(|d| d.id)
         .collect();
@@ -2382,68 +2382,68 @@ fn dag_id_is_deterministic_across_calls() {
 }
 
 #[test]
-fn explicit_metadata_dag_overrides_connectivity() {
-    let mut x = dag_task("t-x", &[], 1000);
+fn explicit_metadata_workflow_overrides_connectivity() {
+    let mut x = workflow_task("t-x", &[], 1000);
     x.metadata = serde_json::json!({ "workflow": "build" });
-    let mut y = dag_task("t-y", &[], 1001);
+    let mut y = workflow_task("t-y", &[], 1001);
     y.metadata = serde_json::json!({ "workflow": "build" });
 
-    let dags = group_tasks_into_dags(&[x, y]);
-    assert_eq!(dags.len(), 1);
-    assert_eq!(dags[0].source, "explicit");
-    assert_eq!(dags[0].id, "m:build");
-    assert_eq!(dags[0].name, "build");
-    assert_eq!(dags[0].task_count, 2);
+    let workflows = group_tasks_into_workflows(&[x, y]);
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].source, "explicit");
+    assert_eq!(workflows[0].id, "m:build");
+    assert_eq!(workflows[0].name, "build");
+    assert_eq!(workflows[0].task_count, 2);
 }
 
 #[test]
-fn explicit_dag_name_overrides_group_key() {
-    let mut x = dag_task("t-x", &[], 1000);
+fn explicit_workflow_name_overrides_group_key() {
+    let mut x = workflow_task("t-x", &[], 1000);
     x.metadata = serde_json::json!({ "workflow": "build", "workflow_name": "Release build" });
-    let dags = group_tasks_into_dags(&[x]);
-    assert_eq!(dags[0].name, "Release build");
+    let workflows = group_tasks_into_workflows(&[x]);
+    assert_eq!(workflows[0].name, "Release build");
 }
 
 /// 이름을 workflow 로 바꾼 뒤 옛 키 `metadata.dag`·`dag_name` 은 그룹을 만들지 않는다.
 /// 옛 키만 가진 task 는 연결성 그룹(`c:`)으로 묶이고 이름도 root task 이름이다.
 #[test]
 fn old_metadata_dag_keys_no_longer_group() {
-    let mut x = dag_task("t-x", &[], 1000);
+    let mut x = workflow_task("t-x", &[], 1000);
     x.metadata = serde_json::json!({ "dag": "build", "dag_name": "Release build" });
-    let dags = group_tasks_into_dags(&[x]);
-    assert_eq!(dags.len(), 1);
-    assert_eq!(dags[0].source, "derived");
-    assert_eq!(dags[0].id, "c:t-x");
-    assert_eq!(dags[0].name, "t-x");
+    let workflows = group_tasks_into_workflows(&[x]);
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].source, "derived");
+    assert_eq!(workflows[0].id, "c:t-x");
+    assert_eq!(workflows[0].name, "t-x");
 }
 
 #[test]
-fn derived_dag_name_falls_back_to_root_task_name() {
-    let dags = group_tasks_into_dags(&two_disconnected_pairs());
-    assert_eq!(dags[0].name, "t-a");
+fn derived_workflow_name_falls_back_to_root_task_name() {
+    let workflows = group_tasks_into_workflows(&two_disconnected_pairs());
+    assert_eq!(workflows[0].name, "t-a");
 }
 
 #[test]
-fn reduce_fallback_and_fallback_of_edges_join_one_dag() {
-    let p = dag_task("t-p", &[], 1000);
-    let mut r = dag_task("t-r", &[], 1001);
+fn reduce_fallback_and_fallback_of_edges_join_one_workflow() {
+    let p = workflow_task("t-p", &[], 1000);
+    let mut r = workflow_task("t-r", &[], 1001);
     r.command = reduce_cmd(vec!["t-p".to_string()]);
 
-    let mut m = dag_task("t-m", &[], 1002);
+    let mut m = workflow_task("t-m", &[], 1002);
     m.on_failure = OnFailure::Fallback {
         task: Some("t-f".to_string()),
         inline: None,
     };
-    let f = dag_task("t-f", &[], 1003);
+    let f = workflow_task("t-f", &[], 1003);
 
-    let m2 = dag_task("t-m2", &[], 1004);
-    let mut i = dag_task("t-i", &[], 1005);
+    let m2 = workflow_task("t-m2", &[], 1004);
+    let mut i = workflow_task("t-i", &[], 1005);
     i.metadata = serde_json::json!({ "fallback_of": "t-m2" });
 
-    let dags = group_tasks_into_dags(&[p, r, m, f, m2, i]);
-    assert_eq!(dags.len(), 3);
-    let by_id: std::collections::HashMap<&str, &DagSummary> =
-        dags.iter().map(|d| (d.id.as_str(), d)).collect();
+    let workflows = group_tasks_into_workflows(&[p, r, m, f, m2, i]);
+    assert_eq!(workflows.len(), 3);
+    let by_id: std::collections::HashMap<&str, &WorkflowSummary> =
+        workflows.iter().map(|d| (d.id.as_str(), d)).collect();
     assert_eq!(by_id["c:t-p"].task_ids, vec!["t-p", "t-r"]);
     assert_eq!(by_id["c:t-m"].task_ids, vec!["t-m", "t-f"]);
     assert_eq!(by_id["c:t-m2"].task_ids, vec!["t-m2", "t-i"]);
@@ -2456,15 +2456,15 @@ fn rollup_state_precedence_progress_over_failure_over_terminal() {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let mut t = dag_task(&format!("t-{i}"), &[], 1000 + i as u64);
+                let mut t = workflow_task(&format!("t-{i}"), &[], 1000 + i as u64);
                 t.state = s.clone();
                 t.metadata = serde_json::json!({ "workflow": "g" });
                 t
             })
             .collect();
-        let dags = group_tasks_into_dags(&tasks);
-        assert_eq!(dags.len(), 1);
-        dags[0].rollup_state
+        let workflows = group_tasks_into_workflows(&tasks);
+        assert_eq!(workflows.len(), 1);
+        workflows[0].rollup_state
     };
     let failed = || TaskState::Failed {
         error: "x".to_string(),
@@ -2512,56 +2512,56 @@ fn rollup_state_precedence_progress_over_failure_over_terminal() {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let mut t = dag_task(&format!("t-{i}"), &[], 1000 + i as u64);
+            let mut t = workflow_task(&format!("t-{i}"), &[], 1000 + i as u64);
             t.state = s.clone();
             t.metadata = serde_json::json!({ "workflow": "g" });
             t
         })
         .collect();
-    let dags = group_tasks_into_dags(&tasks);
-    assert_eq!(dags[0].state_counts.running, 2);
-    assert_eq!(dags[0].state_counts.waiting, 1);
-    assert_eq!(dags[0].state_counts.succeeded, 0);
+    let workflows = group_tasks_into_workflows(&tasks);
+    assert_eq!(workflows[0].state_counts.running, 2);
+    assert_eq!(workflows[0].state_counts.waiting, 1);
+    assert_eq!(workflows[0].state_counts.succeeded, 0);
 }
 
 #[test]
-fn dag_timestamps_span_the_group() {
-    let mut a = dag_task("t-a", &[], 1000);
+fn workflow_timestamps_span_the_group() {
+    let mut a = workflow_task("t-a", &[], 1000);
     a.started_at = Some(1500);
     a.finished_at = Some(2000);
-    let b = dag_task("t-b", &["t-a"], 1200);
+    let b = workflow_task("t-b", &["t-a"], 1200);
 
-    let dags = group_tasks_into_dags(&[a, b]);
-    assert_eq!(dags.len(), 1);
-    assert_eq!(dags[0].created_at, 1000);
-    assert_eq!(dags[0].updated_at, 2000);
+    let workflows = group_tasks_into_workflows(&[a, b]);
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].created_at, 1000);
+    assert_eq!(workflows[0].updated_at, 2000);
 }
 
 #[test]
-fn dags_do_not_span_workspaces() {
-    let mut a = dag_task("t-a", &[], 1000);
+fn workflows_do_not_span_workspaces() {
+    let mut a = workflow_task("t-a", &[], 1000);
     a.metadata = serde_json::json!({ "workflow": "shared" });
-    let mut b = dag_task("t-b", &[], 1001);
+    let mut b = workflow_task("t-b", &[], 1001);
     b.workspace_id = 2;
     b.metadata = serde_json::json!({ "workflow": "shared" });
 
-    let dags = group_tasks_into_dags(&[a, b]);
-    assert_eq!(dags.len(), 2);
-    assert_eq!(dags[0].workspace_id, 1);
-    assert_eq!(dags[1].workspace_id, 2);
-    assert_eq!(dags[0].id, dags[1].id);
+    let workflows = group_tasks_into_workflows(&[a, b]);
+    assert_eq!(workflows.len(), 2);
+    assert_eq!(workflows[0].workspace_id, 1);
+    assert_eq!(workflows[1].workspace_id, 2);
+    assert_eq!(workflows[0].id, workflows[1].id);
 }
 
 #[test]
 fn has_cycle_is_scoped_to_the_group() {
-    let a = dag_task("t-a", &["t-b"], 1000);
-    let b = dag_task("t-b", &["t-a"], 1001);
-    let c = dag_task("t-c", &[], 1002);
+    let a = workflow_task("t-a", &["t-b"], 1000);
+    let b = workflow_task("t-b", &["t-a"], 1001);
+    let c = workflow_task("t-c", &[], 1002);
 
-    let dags = group_tasks_into_dags(&[a, b, c]);
-    assert_eq!(dags.len(), 2);
-    let by_id: std::collections::HashMap<&str, &DagSummary> =
-        dags.iter().map(|d| (d.id.as_str(), d)).collect();
+    let workflows = group_tasks_into_workflows(&[a, b, c]);
+    assert_eq!(workflows.len(), 2);
+    let by_id: std::collections::HashMap<&str, &WorkflowSummary> =
+        workflows.iter().map(|d| (d.id.as_str(), d)).collect();
     assert!(by_id["c:t-a"].has_cycle);
     assert!(!by_id["c:t-c"].has_cycle);
     assert!(by_id["c:t-a"].root_task_ids.is_empty());
@@ -2571,12 +2571,15 @@ fn has_cycle_is_scoped_to_the_group() {
 fn explicit_group_with_outside_dependency_is_not_a_cycle() {
     // explicit 그룹 밖의 task 를 depends_on 하면 부분집합 검출에서
     // `UnknownDependency` 가 나오는데, 그건 사이클이 아니다.
-    let outside = dag_task("t-out", &[], 1000);
-    let mut inside = dag_task("t-in", &["t-out"], 1001);
+    let outside = workflow_task("t-out", &[], 1000);
+    let mut inside = workflow_task("t-in", &["t-out"], 1001);
     inside.metadata = serde_json::json!({ "workflow": "g" });
 
-    let dags = group_tasks_into_dags(&[outside, inside]);
-    let g = dags.iter().find(|d| d.id == "m:g").expect("explicit group");
+    let workflows = group_tasks_into_workflows(&[outside, inside]);
+    let g = workflows
+        .iter()
+        .find(|d| d.id == "m:g")
+        .expect("explicit group");
     assert!(!g.has_cycle);
     assert_eq!(g.task_count, 1);
 }

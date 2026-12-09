@@ -138,9 +138,9 @@ impl App {
         self.image_jobs.begin_shutdown();
         self.explorer_files.begin_shutdown();
         self.tutorial_progress.stop();
-        self.dag_reads.begin_shutdown();
+        self.workflow_reads.begin_shutdown();
         for session in self.engines.all_sessions() {
-            session.runtime.dag_reads.clear();
+            session.runtime.workflow_reads.clear();
         }
 
         // Native child views sit above the GPU loading frame. Normal redraws no
@@ -511,7 +511,7 @@ impl App {
         let remaining = self.explorer_files.poll_shutdown()
             + self.image_jobs.poll_shutdown()
             + self.local_reads.poll_shutdown()
-            + self.dag_reads.poll_shutdown();
+            + self.workflow_reads.poll_shutdown();
         if let Some(state) = self.state.shutdown.as_mut() {
             return explorer_shutdown_wait::keep_waiting(
                 remaining,

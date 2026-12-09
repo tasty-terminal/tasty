@@ -21,8 +21,6 @@ pub(crate) mod boot_machine;
 pub(crate) mod busy;
 pub(crate) mod command;
 pub(crate) mod creation_intent;
-#[cfg(feature = "gui")]
-pub(crate) mod dag_reads;
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(crate) mod debug_info;
 #[cfg(feature = "gui")]
@@ -31,6 +29,8 @@ pub(crate) mod dispatch;
 pub(crate) mod dispatch_domain;
 #[cfg(feature = "gui")]
 pub(crate) mod edit_key_replay;
+#[cfg(feature = "gui")]
+pub(crate) mod workflow_reads;
 // 실제 X11 키를 App 입구로 넣는 앱 입력 하네스 시험. winit X11 이벤트 루프가 필요하다.
 #[cfg(feature = "gui")]
 mod egui_repaint;
@@ -193,7 +193,7 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) local_reads: local_reads::LocalReads,
     #[cfg(feature = "gui")]
-    pub(crate) dag_reads: dag_reads::DagReads,
+    pub(crate) workflow_reads: workflow_reads::WorkflowReads,
     #[cfg(feature = "gui")]
     pub(crate) tutorial_progress: tutorial_progress::TutorialProgress,
     /// state.db writer가 결과를 냈을 때 메인 루프를 깨운다. 부팅이 writer를 시작할 때 넘긴다.
@@ -429,11 +429,11 @@ impl App {
                     }
                 })
             },
-            dag_reads: dag_reads::DagReads::new({
+            workflow_reads: workflow_reads::WorkflowReads::new({
                 let proxy = proxy.clone();
                 Arc::new(move || {
                     if proxy.send_event(AppEvent::TimerTick).is_err() {
-                        tracing::debug!("DAG read wake after shutdown");
+                        tracing::debug!("Workflow read wake after shutdown");
                     }
                 })
             }),

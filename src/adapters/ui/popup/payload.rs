@@ -41,9 +41,9 @@ pub enum PopupPayload {
     },
     /// 변경된 Lua 스크립트 실행 확인.
     ScriptConfirm(Box<crate::state::PendingScriptConfirm>),
-    /// DAG 목록의 검색·필터·보기 상태.
+    /// workflow 목록의 검색·필터·보기 상태.
     ChildGraph(Box<crate::adapters::ui::surface::child_graph::ChildView>),
-    DagList(Box<super::dag_list::DagListState>),
+    WorkflowList(Box<super::workflow_list::WorkflowListState>),
     /// 승인 팝업이 보이는 요청과 그 코멘트.
     Approval(super::approval::ShownApproval),
     /// 명령 팔레트의 검색어와 선택.
@@ -157,7 +157,7 @@ impl std::fmt::Debug for PopupPayload {
                 .finish(),
             Self::ScriptConfirm(p) => f.debug_tuple("ScriptConfirm").field(&p.script_id).finish(),
             Self::ChildGraph(_) => f.write_str("ChildGraph"),
-            Self::DagList(_) => f.write_str("DagList"),
+            Self::WorkflowList(_) => f.write_str("WorkflowList"),
             Self::Approval(a) => f.debug_tuple("Approval").field(a).finish(),
             Self::CommandPalette(p) => f.debug_tuple("CommandPalette").field(p).finish(),
             Self::RemoteRow(r) => f.debug_tuple("RemoteRow").field(r).finish(),

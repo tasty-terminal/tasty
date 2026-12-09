@@ -1,7 +1,7 @@
 //! 과거 데드라인을 반복 등록하면 이벤트 루프가 즉시 깨기를 반복할 수 있다.
 //! 파생 데드라인은 arm_derived로 등록해 현재 또는 지난 시각만 다음 주기로 미룬다.
 //! 미래 데드라인은 다음 주기보다 가까워도 그대로 유지한다.
-//! 또한 DAG 요청이 비어도 poll을 호출해야 보이지 않는 뷰의 타이머를 정리할 수 있다.
+//! 또한 workflow 요청이 비어도 poll을 호출해야 보이지 않는 뷰의 타이머를 정리할 수 있다.
 //! 배경 탭으로 바뀔 때는 drop_view가 호출되지 않아 빈 요청 처리가 필요하다.
 //! 규칙은 docs/dev-guide/timer-hub.md에 있다.
 //!
@@ -65,13 +65,13 @@ fn derived_deadlines_go_through_the_floor_helper() {
 }
 
 #[test]
-fn dag_view_polling_is_not_skipped_on_an_empty_frame() {
+fn workflow_view_polling_is_not_skipped_on_an_empty_frame() {
     const FILE: &str = "src/adapters/ui/egui_panels.rs";
     let src = read(FILE);
 
     assert!(
-        src.contains("dag_views.poll(&engine.as_ref(), &requests);"),
-        "{FILE}: DAG 뷰 폴링 호출이 없다 — 옮겼다면 이 테스트도 함께 옮겨라."
+        src.contains("workflow_views.poll(&engine.as_ref(), &requests);"),
+        "{FILE}: workflow 뷰 폴링 호출이 없다 — 옮겼다면 이 테스트도 함께 옮겨라."
     );
     let offenders: Vec<usize> = code_lines(&src)
         .filter(|(_, l)| l.contains("requests.is_empty()"))
@@ -80,7 +80,7 @@ fn dag_view_polling_is_not_skipped_on_an_empty_frame() {
     assert!(
         offenders.is_empty(),
         "{FILE}:{offenders:?} — `requests` 가 비어도 `poll` 을 호출해야 한다. \
-         빈 목록은 '보이는 DAG 뷰 없음' 이고, 그때 `visible` 이 비워져야 호스트가 \
+         빈 목록은 '보이는 workflow 뷰 없음' 이고, 그때 `visible` 이 비워져야 호스트가 \
          폴링 타이머를 걷는다. 배경 탭 전환은 `drop_view` 를 부르지 않으므로 이 \
          경로가 유일한 정리 지점이다(docs/dev-guide/timer-hub.md)."
     );

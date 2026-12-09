@@ -485,9 +485,9 @@ fn cancelling_closes_the_postprocess_phase() {
 }
 
 /// 두 갈래 그래프에서 한 갈래의 후처리가 재시도 예산을 다 써 실패해도, 다른 갈래가 진행할
-/// 수 있는 동안 DAG 는 진행 상태다. 다른 갈래가 끝까지 성공하면 부분 오류로 끝난다.
+/// 수 있는 동안 workflow 는 진행 상태다. 다른 갈래가 끝까지 성공하면 부분 오류로 끝난다.
 #[test]
-fn a_branch_whose_postprocess_runs_out_leaves_the_dag_partially_failed() {
+fn a_branch_whose_postprocess_runs_out_leaves_the_workflow_partially_failed() {
     let (_td, mut mem, seq) = fresh();
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     let spec: TaskGraphSpec = serde_json::from_value(json!({
@@ -504,7 +504,8 @@ fn a_branch_whose_postprocess_runs_out_leaves_the_dag_partially_failed() {
     ]}))
     .expect("spec");
     store.submit_graph(1, spec, 0).expect("submit");
-    let rollup = |store: &TaskStore| group_tasks_into_dags(&store.list(1).unwrap())[0].rollup_state;
+    let rollup =
+        |store: &TaskStore| group_tasks_into_workflows(&store.list(1).unwrap())[0].rollup_state;
     let finish_ok = |store: &mut TaskStore, id: &str, now: u64| {
         let id = id.to_string();
         store
@@ -562,7 +563,7 @@ fn a_branch_whose_postprocess_runs_out_leaves_the_dag_partially_failed() {
 
     finish_ok(&mut store, "other_after", now + 10);
     assert_eq!(get(&store, "other_after").state, TaskState::Succeeded);
-    let d = &group_tasks_into_dags(&store.list(1).unwrap())[0];
+    let d = &group_tasks_into_workflows(&store.list(1).unwrap())[0];
     assert_eq!((d.state_counts.failed, d.state_counts.succeeded), (1, 2));
     // 끝 task 는 after(건너뜀)와 other_after(성공)다.
     assert_eq!(d.state_counts.succeeded_ends, 1);

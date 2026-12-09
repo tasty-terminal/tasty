@@ -228,7 +228,7 @@ fn a_button_under_the_edge_band_takes_the_click_without_a_resize() {
     );
 }
 
-/// Given 테두리로 크기를 바꾸는 팝업(작업 DAG 팝업이 아닌 시험용 정의)의 왼쪽 띠 바로 옆 버튼, When 버튼이 덮지 않은
+/// Given 테두리로 크기를 바꾸는 팝업(workflow 팝업이 아닌 시험용 정의)의 왼쪽 띠 바로 옆 버튼, When 버튼이 덮지 않은
 /// 띠 자리(버튼에서 egui 근접 판정 거리 안)를 눌러 끌면, Then 버튼은 눌리지 않고 왼쪽 변이 포인터를 따라온다.
 /// 띠는 `Edges` 크기 조절 팝업 전부에 켜진다. 띠가 없으면 근접 판정으로 버튼이 이 누름을 가져간다.
 #[test]

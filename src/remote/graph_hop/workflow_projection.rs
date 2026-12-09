@@ -1,4 +1,4 @@
-//! Only fields used to draw DAGs cross the holder stream. This data cannot dispatch or complete a task.
+//! Only fields used to draw workflows cross the holder stream. This data cannot dispatch or complete a task.
 use serde_json::{Value, json};
 use tasty_agent::{Task, TaskCommand};
 use tasty_ipc::graph_hop::{Gap, MAX_BYTES, MAX_NODES};
@@ -81,6 +81,9 @@ mod tests {
         assert!(row.get("report_token").is_none());
         let back: Task = serde_json::from_value(row).unwrap();
         assert_eq!(back.metadata["workflow"], "test");
-        assert_eq!(tasty_agent::group_tasks_into_dags(&[back])[0].id, "m:test");
+        assert_eq!(
+            tasty_agent::group_tasks_into_workflows(&[back])[0].id,
+            "m:test"
+        );
     }
 }

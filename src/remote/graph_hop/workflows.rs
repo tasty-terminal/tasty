@@ -6,7 +6,7 @@ use tasty_ipc::graph_hop::WorkspaceWorkflow;
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryTicket};
 
 #[derive(Default)]
-pub(super) struct Dags {
+pub(super) struct Workflows {
     incoming: VecDeque<(Peer, u64, u32)>,
     jobs: HashMap<(Peer, u64), (Instant, u32, MemoryTicket)>,
     #[cfg(feature = "gui")]
@@ -27,11 +27,13 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
             workspace,
         } if matches!(peer, Peer::Holder(..))
             && st.router.peers.contains_key(&peer)
-            && st.dags.incoming.len() < 32
-            && st.dags.jobs.len() < 32
+            && st.workflows.incoming.len() < 32
+            && st.workflows.jobs.len() < 32
             && instance == tasty_ipc::instance::instance_id() =>
         {
-            st.dags.incoming.push_back((peer, request_id, workspace));
+            st.workflows
+                .incoming
+                .push_back((peer, request_id, workspace));
         }
         #[cfg(feature = "gui")]
         GraphHopMsg::GraphWorkflowResult {
@@ -43,7 +45,7 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
                 return;
             }
             if let Some((_, r)) = st
-                .dags
+                .workflows
                 .client
                 .iter_mut()
                 .find(|((p, _), r)| *p == peer && r.id == request_id)
@@ -58,11 +60,11 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
 }
 pub(crate) fn requests() -> Vec<(Peer, u64, u32)> {
     let mut st = state();
-    st.dags.incoming.drain(..).collect()
+    st.workflows.incoming.drain(..).collect()
 }
 pub(crate) fn fail(peer: Peer, id: u64, reason: Gap) {
     let mut st = state();
-    st.dags.jobs.remove(&(peer, id));
+    st.workflows.jobs.remove(&(peer, id));
     reply(&mut st, peer, id, Err(reason));
 }
 fn reply(st: &mut State, peer: Peer, id: u64, result: Result<WorkspaceWorkflow, Gap>) {
@@ -94,7 +96,7 @@ pub(crate) fn poll(
     let mut st = state();
     let key = (peer, id);
     if st
-        .dags
+        .workflows
         .jobs
         .get(&key)
         .is_some_and(|(_, ws, _)| *ws != workspace)
@@ -105,12 +107,12 @@ pub(crate) fn poll(
     if holder(hub, client) != Some(peer)
         || engine.live.occupancy.workspace_holder(workspace) != Some(client)
     {
-        st.dags.jobs.remove(&key);
+        st.workflows.jobs.remove(&key);
         reply(&mut st, peer, id, Err(Gap::Refused));
         return true;
     }
-    if !st.dags.jobs.contains_key(&key) {
-        if st.dags.jobs.len() >= 32 {
+    if !st.workflows.jobs.contains_key(&key) {
+        if st.workflows.jobs.len() >= 32 {
             reply(&mut st, peer, id, Err(Gap::Limit));
             return true;
         }
@@ -121,16 +123,16 @@ pub(crate) fn poll(
             {
                 Ok(tasks) => tasks,
                 Err(e) => {
-                    tracing::warn!(workspace, "graph DAG read failed: {e}");
+                    tracing::warn!(workspace, "graph workflow read failed: {e}");
                     return Ok(Err(Gap::Gone));
                 }
             };
-            let data = super::dag_projection::tasks(&tasks);
+            let data = super::workflow_projection::tasks(&tasks);
             Ok(data)
         });
         match memory.submit(request) {
             Ok(ticket) => {
-                st.dags
+                st.workflows
                     .jobs
                     .insert(key, (Instant::now(), workspace, ticket));
             }
@@ -140,7 +142,7 @@ pub(crate) fn poll(
             }
         }
     }
-    let (start, _, ticket) = st.dags.jobs.get_mut(&key).expect("admitted read");
+    let (start, _, ticket) = st.workflows.jobs.get_mut(&key).expect("admitted read");
     let result = if start.elapsed() > Duration::from_secs(5) {
         Err(Gap::Timeout)
     } else if let Some(done) = ticket.try_take() {
@@ -156,24 +158,24 @@ pub(crate) fn poll(
                 runner: engine.task_scope.runner_liveness(workspace),
             })
     } else {
-        st.dags.incoming.push_back((peer, id, workspace));
+        st.workflows.incoming.push_back((peer, id, workspace));
         return true;
     };
-    st.dags.jobs.remove(&key);
+    st.workflows.jobs.remove(&key);
     reply(&mut st, peer, id, result);
     true
 }
 #[cfg(feature = "gui")]
 pub(crate) fn workspace(
     local_ws: u32,
-) -> Option<Result<crate::runtime::dag_query::WorkspaceSnapshot, Gap>> {
+) -> Option<Result<crate::runtime::workflow_query::WorkspaceSnapshot, Gap>> {
     workspace_in(&mut state(), local_ws)
 }
 #[cfg(feature = "gui")]
 fn workspace_in(
     st: &mut State,
     local_ws: u32,
-) -> Option<Result<crate::runtime::dag_query::WorkspaceSnapshot, Gap>> {
+) -> Option<Result<crate::runtime::workflow_query::WorkspaceSnapshot, Gap>> {
     let (peer, ws, capable, connected) = st.mirrors.workspace(local_ws)?;
     if !connected {
         return Some(Err(Gap::Disconnected));
@@ -186,13 +188,15 @@ fn workspace_in(
     };
     let key = (peer, ws);
     let now = Instant::now();
-    let State { dags, mirrors, .. } = &mut *st;
-    if let Some(read) = dags.client.get_mut(&key) {
+    let State {
+        workflows, mirrors, ..
+    } = &mut *st;
+    if let Some(read) = workflows.client.get_mut(&key) {
         if read.result.is_none() && read.at.elapsed() < Duration::from_secs(5) {
             return Some(Err(Gap::Pending));
         }
         if read.result.is_none() {
-            st.dags.client.remove(&key);
+            st.workflows.client.remove(&key);
             return Some(Err(Gap::Timeout));
         }
         if (!read.delivered || read.at.elapsed() < Duration::from_millis(500))
@@ -218,23 +222,23 @@ fn workspace_in(
                         attempt.agent = Some(agent);
                     }
                 }
-                let dags = tasty_agent::group_tasks_into_dags(&tasks);
-                Ok(crate::runtime::dag_query::WorkspaceSnapshot {
+                let workflows = tasty_agent::group_tasks_into_workflows(&tasks);
+                Ok(crate::runtime::workflow_query::WorkspaceSnapshot {
                     id: local_ws,
                     tasks,
-                    dags,
+                    workflows,
                     runner: data.runner,
                 })
             }));
         }
     }
     let active: std::collections::HashSet<_> = st.router.peers.keys().copied().collect();
-    st.dags.client.retain(|(p, _), _| active.contains(p));
-    if st.dags.client.len() >= 64 && !st.dags.client.contains_key(&key) {
+    st.workflows.client.retain(|(p, _), _| active.contains(p));
+    if st.workflows.client.len() >= 64 && !st.workflows.client.contains_key(&key) {
         return Some(Err(Gap::Limit));
     }
     let id = st.router.id();
-    st.dags.client.insert(
+    st.workflows.client.insert(
         key,
         Read {
             id,
@@ -317,7 +321,7 @@ mod mixed_version_tests {
         let past = Instant::now()
             .checked_sub(Duration::from_secs(6))
             .expect("monotonic clock is past six seconds");
-        for read in st.dags.client.values_mut() {
+        for read in st.workflows.client.values_mut() {
             read.at = past;
         }
         assert!(matches!(workspace_in(&mut st, 42), Some(Err(Gap::Timeout))));

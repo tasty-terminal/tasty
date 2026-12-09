@@ -13,7 +13,7 @@ use crate::runtime::terminal_store::TerminalStore;
 /// tasks.
 pub(crate) struct EngineRuntime {
     #[cfg(feature = "gui")]
-    pub(crate) dag_reads: super::dag_query::DagReadQueue,
+    pub(crate) workflow_reads: super::workflow_query::WorkflowReadQueue,
     /// Actual registered native window/backend readiness; parked/headless engines cannot render HTTP.
     #[cfg(feature = "gui")]
     pub(crate) http_viewer_available: bool,
@@ -112,7 +112,7 @@ impl EngineRuntime {
     ) -> Self {
         Self {
             #[cfg(feature = "gui")]
-            dag_reads: Default::default(),
+            workflow_reads: Default::default(),
             #[cfg(feature = "gui")]
             http_viewer_available: false,
             settings,

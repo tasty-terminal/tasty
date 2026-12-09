@@ -149,7 +149,7 @@ fn digit_on_an_unfocused_popup_does_not_answer() {
     let ctx = egui::Context::default();
     frame(&ctx, raw(vec![]), &mut state, &mut engine);
 
-    // explorer·dag_graph처럼 egui 입력을 받는 surface에 포커스가 있으면 숫자 키가 egui에 온다.
+    // explorer·workflow_graph처럼 egui 입력을 받는 surface에 포커스가 있으면 숫자 키가 egui에 온다.
     frame(
         &ctx,
         raw(vec![key(egui::Key::Num1)]),

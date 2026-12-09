@@ -1,7 +1,7 @@
 //! 상세 화면의 Esc. 창이 키 주인 팝업의 포커스를 풀어도(바깥 클릭 Unfocus 선언) 같은 Esc 는 입력 시점의 키
 //! 주인 본문이 받아 상세에서 목록으로 돌아간다.
 
-use super::{DAG_LIST_POPUP_ID, DagListState, DrillDownView};
+use super::{DrillDownView, WORKFLOW_LIST_POPUP_ID, WorkflowListState};
 use crate::adapters::ui::popup::{PopupPayload, defs};
 
 fn frame(
@@ -32,14 +32,14 @@ fn frame(
 fn view(state: &crate::state::MainViewState) -> Option<DrillDownView> {
     state
         .popups
-        .instances_of(DAG_LIST_POPUP_ID)
+        .instances_of(WORKFLOW_LIST_POPUP_ID)
         .find_map(|p| match &p.payload {
-            PopupPayload::DagList(dag) => Some(dag.view),
+            PopupPayload::WorkflowList(workflow) => Some(workflow.view),
             _ => None,
         })
 }
 
-/// Given 상세 화면을 보는 키 주인 DAG 목록 팝업, When 창이 Esc 를 처리하면(포커스 해제, 닫지 않음), Then 같은
+/// Given 상세 화면을 보는 키 주인 workflow 목록 팝업, When 창이 Esc 를 처리하면(포커스 해제, 닫지 않음), Then 같은
 /// Esc 로 본문이 목록으로 돌아가고 팝업은 열려 있다.
 #[test]
 fn one_escape_on_the_detail_view_returns_to_the_list() {
@@ -51,14 +51,14 @@ fn one_escape_on_the_detail_view_returns_to_the_list() {
         state.popups.register_def(def, 1.0);
     }
     state.popups.open_at_focused(
-        DAG_LIST_POPUP_ID,
+        WORKFLOW_LIST_POPUP_ID,
         crate::model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
     let ctx = egui::Context::default();
     frame(&ctx, &mut state, &read, Vec::new());
-    for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
-        p.payload = PopupPayload::DagList(Box::new(DagListState {
+    for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+        p.payload = PopupPayload::WorkflowList(Box::new(WorkflowListState {
             view: DrillDownView::Detail,
             ..Default::default()
         }));
@@ -86,14 +86,14 @@ fn one_escape_on_the_detail_view_returns_to_the_list() {
         )
     );
     assert!(
-        state.popups.is_open(DAG_LIST_POPUP_ID),
+        state.popups.is_open(WORKFLOW_LIST_POPUP_ID),
         "첫 Esc 뒤 팝업은 열려 있다"
     );
     // 창은 그 Esc 를 egui 입력에서 뺐다. 팝업 층이 묶인 키 주인 본문에 넘긴다.
     assert!(events.is_empty());
     frame(&ctx, &mut state, &read, events);
     assert!(
-        state.popups.is_open(DAG_LIST_POPUP_ID),
+        state.popups.is_open(WORKFLOW_LIST_POPUP_ID),
         "Esc 뒤 팝업은 열려 있다"
     );
     assert_eq!(
@@ -108,21 +108,21 @@ fn bare_escape_closes_the_drawer_before_returning_to_the_list() {
     let (mut state, mut session, ctx) = detail_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
-        if let PopupPayload::DagList(dag) = &mut p.payload {
-            dag.graph.canvas.selected = Some("selected".into());
+    for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+        if let PopupPayload::WorkflowList(workflow) = &mut p.payload {
+            workflow.graph.canvas.selected = Some("selected".into());
         }
     }
     let mut input = crate::adapters::ui::popup::window_input_test_support::WindowInput::default();
     assert!(input.escape(&ctx, &mut state, &read, true));
     window_frame(&ctx, &mut state, &read, &mut input);
     assert_eq!(view(&state), Some(DrillDownView::Detail));
-    assert!(state.popups.instances_of(DAG_LIST_POPUP_ID).any(
-        |p| matches!(&p.payload, PopupPayload::DagList(dag) if dag.graph.canvas.selected.is_none())
+    assert!(state.popups.instances_of(WORKFLOW_LIST_POPUP_ID).any(
+        |p| matches!(&p.payload, PopupPayload::WorkflowList(workflow) if workflow.graph.canvas.selected.is_none())
     ));
 }
 
-/// 상세 화면을 보는 키 주인 DAG 목록 팝업 장면. 한 번 그린 뒤 상세로 바꾼다.
+/// 상세 화면을 보는 키 주인 workflow 목록 팝업 장면. 한 번 그린 뒤 상세로 바꾼다.
 fn detail_scene() -> (
     crate::state::MainViewState,
     crate::runtime::engine_session::EngineSession,
@@ -134,7 +134,7 @@ fn detail_scene() -> (
         state.popups.register_def(def, 1.0);
     }
     state.popups.open_at_focused(
-        DAG_LIST_POPUP_ID,
+        WORKFLOW_LIST_POPUP_ID,
         crate::model::popup_kind::PopupScope::Window,
         egui::pos2(100.0, 100.0),
     );
@@ -143,8 +143,8 @@ fn detail_scene() -> (
         let mut session = session;
         let engine = session.borrow_mut();
         frame(&ctx, &mut state, &engine.read(), Vec::new());
-        for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
-            p.payload = PopupPayload::DagList(Box::new(DagListState {
+        for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+            p.payload = PopupPayload::WorkflowList(Box::new(WorkflowListState {
                 view: DrillDownView::Detail,
                 ..Default::default()
             }));
@@ -170,14 +170,14 @@ fn window_frame(
     state.close_input_pass(ctx);
 }
 
-fn dag_instance(
+fn workflow_instance(
     state: &crate::state::MainViewState,
 ) -> crate::adapters::ui::popup::PopupInstanceId {
     state
         .popups
-        .instances_of(DAG_LIST_POPUP_ID)
+        .instances_of(WORKFLOW_LIST_POPUP_ID)
         .next()
-        .expect("DAG 목록 팝업")
+        .expect("workflow 목록 팝업")
         .instance
 }
 
@@ -202,7 +202,7 @@ fn a_bare_escape_returns_from_the_detail_even_if_super_is_down_at_draw() {
     );
     window_frame(&ctx, &mut state, &read, &mut input);
     assert!(
-        state.popups.is_open(DAG_LIST_POPUP_ID),
+        state.popups.is_open(WORKFLOW_LIST_POPUP_ID),
         "Super Esc 뒤 팝업은 열려 있다"
     );
     assert_eq!(
@@ -236,7 +236,7 @@ fn a_super_escape_does_not_leave_the_detail_after_super_is_released() {
     );
     window_frame(&ctx, &mut state, &read, &mut input);
     assert!(
-        state.popups.is_open(DAG_LIST_POPUP_ID),
+        state.popups.is_open(WORKFLOW_LIST_POPUP_ID),
         "Super Esc 뒤 팝업은 열려 있다(K3b)"
     );
     assert_eq!(
@@ -246,7 +246,7 @@ fn a_super_escape_does_not_leave_the_detail_after_super_is_released() {
     );
 }
 
-/// T-4a3-9: Given 상세 화면, When Esc 로 목록으로 돌아오면, Then 키는 계속 DAG 목록이 받고(포커스 노드), 다음 Esc 에
+/// T-4a3-9: Given 상세 화면, When Esc 로 목록으로 돌아오면, Then 키는 계속 workflow 목록이 받고(포커스 노드), 다음 Esc 에
 /// 선언대로 닫힌다.
 #[test]
 fn the_list_keeps_the_keys_after_escape_leaves_the_detail() {
@@ -255,7 +255,7 @@ fn the_list_keeps_the_keys_after_escape_leaves_the_detail() {
     let (mut state, mut session, ctx) = detail_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let iid = dag_instance(&state);
+    let iid = workflow_instance(&state);
     let mut input = crate::adapters::ui::popup::window_input_test_support::WindowInput::default();
     assert!(input.escape(&ctx, &mut state, &read, true));
     window_frame(&ctx, &mut state, &read, &mut input);
@@ -268,7 +268,7 @@ fn the_list_keeps_the_keys_after_escape_leaves_the_detail() {
     assert!(input.escape(&ctx, &mut state, &read, true));
     window_frame(&ctx, &mut state, &read, &mut input);
     assert!(
-        !state.popups.is_open(DAG_LIST_POPUP_ID),
+        !state.popups.is_open(WORKFLOW_LIST_POPUP_ID),
         "둘째 Esc 에 닫힌다"
     );
 }
@@ -277,16 +277,16 @@ fn the_list_keeps_the_keys_after_escape_leaves_the_detail() {
 /// (창 Esc 가 아니다), Then 상세에 머물고 그래프 hover 읽기가 선택만 푼다.
 #[test]
 fn shift_escape_over_the_graph_clears_only_the_selection() {
-    use crate::adapters::ui::surface::dag_graph::model::{
-        DagData, DagGraphData, DagNodeData, DagStatus, RunnerBadgeData,
+    use crate::adapters::ui::surface::workflow_graph::model::{
+        RunnerBadgeData, WorkflowData, WorkflowGraphData, WorkflowNodeData, WorkflowStatus,
     };
     let (mut state, mut session, ctx) = detail_scene();
     let engine = session.borrow_mut();
     let read = engine.read();
-    let node = |id: &str| DagNodeData {
+    let node = |id: &str| WorkflowNodeData {
         id: id.to_string(),
         name: id.to_string(),
-        status: DagStatus::Running,
+        status: WorkflowStatus::Running,
         command_kind: "agent",
         on_failure_kind: "abort",
         command_text: String::new(),
@@ -300,10 +300,10 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         phase: None,
         unknown_reason: None,
     };
-    let data = DagData {
+    let data = WorkflowData {
         workspace_id: 1,
-        dags: Vec::new(),
-        current: Some(DagGraphData {
+        workflows: Vec::new(),
+        current: Some(WorkflowGraphData {
             id: "m:esc".to_string(),
             name: "esc".to_string(),
             nodes: vec![node("only")],
@@ -315,13 +315,13 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         target_missing: false,
     };
     let set_graph = |state: &mut crate::state::MainViewState, select: bool| {
-        for p in state.popups.entries_of_mut(DAG_LIST_POPUP_ID) {
-            if let PopupPayload::DagList(dag) = &mut p.payload {
-                dag.open_workspace = Some(1);
-                dag.open_dag = Some("m:esc".to_string());
-                dag.graph.source.data = Some(data.clone());
+        for p in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+            if let PopupPayload::WorkflowList(workflow) = &mut p.payload {
+                workflow.open_workspace = Some(1);
+                workflow.open_workflow = Some("m:esc".to_string());
+                workflow.graph.source.data = Some(data.clone());
                 if select {
-                    dag.graph.canvas.selected = Some("only".to_string());
+                    workflow.graph.canvas.selected = Some("only".to_string());
                 }
             }
         }
@@ -329,9 +329,11 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
     let selected = |state: &crate::state::MainViewState| {
         state
             .popups
-            .instances_of(DAG_LIST_POPUP_ID)
+            .instances_of(WORKFLOW_LIST_POPUP_ID)
             .find_map(|p| match &p.payload {
-                PopupPayload::DagList(dag) => Some(dag.graph.canvas.selected.clone()),
+                PopupPayload::WorkflowList(workflow) => {
+                    Some(workflow.graph.canvas.selected.clone())
+                }
                 _ => None,
             })
             .flatten()
@@ -342,7 +344,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
     set_graph(&mut state, true);
     let rect = state
         .popups
-        .instances_of(DAG_LIST_POPUP_ID)
+        .instances_of(WORKFLOW_LIST_POPUP_ID)
         .next()
         .unwrap()
         .popup_rect();
@@ -361,12 +363,15 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         "Shift+Esc 는 창 Esc 가 아니다"
     );
     window_frame(&ctx, &mut state, &read, &mut input);
-    assert!(state.popups.is_open(DAG_LIST_POPUP_ID), "팝업은 열려 있다");
+    assert!(
+        state.popups.is_open(WORKFLOW_LIST_POPUP_ID),
+        "팝업은 열려 있다"
+    );
     assert_eq!(view(&state), Some(DrillDownView::Detail), "상세에 머문다");
     assert_eq!(selected(&state), None, "그래프 선택이 풀린다");
 }
 
-/// 포커스 surface 에서 좁아 접힌 뒤 펼친 키 주인 DAG 목록 팝업(목록 화면).
+/// 포커스 surface 에서 좁아 접힌 뒤 펼친 키 주인 workflow 목록 팝업(목록 화면).
 fn expanded_list(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
@@ -382,14 +387,14 @@ fn expanded_list(
         .popups
         .open_request(
             &crate::intent::OpenRequest::new(
-                DAG_LIST_POPUP_ID,
+                WORKFLOW_LIST_POPUP_ID,
                 crate::model::popup_kind::PopupScope::Surface(surface),
             )
             .centered()
             .focused(),
             true,
         )
-        .expect("DAG 목록 팝업");
+        .expect("workflow 목록 팝업");
     if let Some(p) = state.popups.instance_mut(iid) {
         p.arrange.fit = crate::adapters::ui::popup::PopupFit::Collapse;
         p.size_user_overridden = true;
@@ -406,7 +411,7 @@ fn expanded_list(
     iid
 }
 
-/// T-4a4-1: Given 펼친 키 주인 DAG 목록 팝업(목록 화면), When Esc 가 오면, Then 닫히지 않고 다시 접힌다.
+/// T-4a4-1: Given 펼친 키 주인 workflow 목록 팝업(목록 화면), When Esc 가 오면, Then 닫히지 않고 다시 접힌다.
 #[test]
 fn escape_folds_the_expanded_list() {
     use crate::adapters::ui::popup::window_input_test_support::{layer_escape, layer_frame};
@@ -422,7 +427,7 @@ fn escape_folds_the_expanded_list() {
     assert!(p.collapsed(), "다시 접힌다");
 }
 
-/// T-4a4-2: Given 상태 필터가 열린 펼친 키 주인 DAG 목록 팝업, When Esc 가 두 패스에 하나씩 오면, Then 첫 Esc 는
+/// T-4a4-2: Given 상태 필터가 열린 펼친 키 주인 workflow 목록 팝업, When Esc 가 두 패스에 하나씩 오면, Then 첫 Esc 는
 /// 필터만 닫고 팝업은 펼친 채이며, 둘째 Esc 에 다시 접힌다.
 #[test]
 fn escape_on_an_expanded_list_closes_the_status_filter_first() {
