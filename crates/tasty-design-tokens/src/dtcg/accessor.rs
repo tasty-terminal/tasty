@@ -103,6 +103,10 @@ pub const SEMANTIC_DIM_TO_THEME_FIELD: &[(&str, &str)] = &[
     ("component.titlebar-traffic-size", "traffic_size"),
     ("component.titlebar-caption-width", "caption_width"),
     (
+        "component.titlebar-caption-glyph-size",
+        "caption_glyph_size",
+    ),
+    (
         "component.titlebar-window-button-size",
         "window_button_size",
     ),

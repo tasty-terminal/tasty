@@ -66,6 +66,7 @@ fn sizing_value(field: &str) -> f32 {
         "sidebar_collapsed_workspace_height" => SIZING.sidebar_collapsed_workspace_height.0,
         "traffic_size" => SIZING.traffic_size.0,
         "caption_width" => SIZING.caption_width.0,
+        "caption_glyph_size" => SIZING.caption_glyph_size.0,
         "window_button_size" => SIZING.window_button_size.0,
         "settings_l1_height" => SIZING.settings_l1_height.0,
         "settings_window_width" => SIZING.settings_window_width.0,

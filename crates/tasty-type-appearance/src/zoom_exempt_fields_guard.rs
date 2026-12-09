@@ -70,6 +70,7 @@ const EXEMPT: &[(&str, Reason)] = &[
     ("titlebar_height", Reason::Titlebar),
     ("traffic_size", Reason::Titlebar),
     ("caption_width", Reason::Titlebar),
+    ("caption_glyph_size", Reason::Titlebar),
     ("window_button_size", Reason::Titlebar),
     ("settings_l1_height", Reason::SettingsWindow),
     ("settings_window_width", Reason::SettingsWindow),

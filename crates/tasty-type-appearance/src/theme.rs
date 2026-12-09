@@ -321,6 +321,8 @@ pub struct ThemeSizing {
     pub traffic_size: LogicalPx,
     /// Windows 캡션 버튼(min·max·close) 폭.
     pub caption_width: LogicalPx,
+    /// Windows 캡션 버튼 안 글리프 크기.
+    pub caption_glyph_size: LogicalPx,
     /// Linux DE 버튼(min·max·close) 원형 지름.
     pub window_button_size: LogicalPx,
     // ── 설정창 고정 치수 (host UI zoom 영향 받지 않음) ──
@@ -427,6 +429,7 @@ pub const SIZING: ThemeSizing = ThemeSizing {
     titlebar_height: LogicalPx(36.0),
     traffic_size: LogicalPx(12.0),
     caption_width: LogicalPx(46.0),
+    caption_glyph_size: LogicalPx(10.0),
     window_button_size: LogicalPx(24.0),
     settings_l1_height: LogicalPx(44.0),
     settings_window_width: LogicalPx(1100.0),
@@ -960,6 +963,9 @@ pub struct Theme {
     /// Windows 캡션 버튼(min·max·close) 폭.
     /// CSD 타이틀바 크롬은 UI zoom 제외.
     pub caption_width: LogicalPx,
+    /// Windows 캡션 버튼 안 글리프 크기.
+    /// CSD 타이틀바 크롬은 UI zoom 제외.
+    pub caption_glyph_size: LogicalPx,
     /// Linux DE 버튼(min·max·close) 원형 지름.
     /// CSD 타이틀바 크롬은 UI zoom 제외.
     pub window_button_size: LogicalPx,
@@ -1161,6 +1167,7 @@ impl Theme {
             titlebar_height: SIZING.titlebar_height,
             traffic_size: SIZING.traffic_size,
             caption_width: SIZING.caption_width,
+            caption_glyph_size: SIZING.caption_glyph_size,
             window_button_size: SIZING.window_button_size,
             // 설정창 크롬 — 창 크기와 같이 zoom 미적용.
             settings_l1_height: SIZING.settings_l1_height,
@@ -2283,6 +2290,7 @@ mod tests {
         assert_eq!(base.titlebar_height, zoomed.titlebar_height);
         assert_eq!(base.traffic_size, zoomed.traffic_size);
         assert_eq!(base.caption_width, zoomed.caption_width);
+        assert_eq!(base.caption_glyph_size, zoomed.caption_glyph_size);
         assert_eq!(base.window_button_size, zoomed.window_button_size);
         assert_eq!(base.settings_l1_height, zoomed.settings_l1_height);
         assert_eq!(base.settings_window_width, zoomed.settings_window_width);
@@ -2345,6 +2353,8 @@ mod tests {
         assert_eq!(t_large.traffic_size, SIZING.traffic_size);
         assert_eq!(t_small.caption_width, SIZING.caption_width);
         assert_eq!(t_large.caption_width, SIZING.caption_width);
+        assert_eq!(t_small.caption_glyph_size, SIZING.caption_glyph_size);
+        assert_eq!(t_large.caption_glyph_size, SIZING.caption_glyph_size);
         assert_eq!(t_small.window_button_size, SIZING.window_button_size);
         assert_eq!(t_large.window_button_size, SIZING.window_button_size);
     }
@@ -2356,6 +2366,7 @@ mod tests {
         assert_eq!(t.titlebar_height.value(), 36.0);
         assert_eq!(t.traffic_size.value(), 12.0);
         assert_eq!(t.caption_width.value(), 46.0);
+        assert_eq!(t.caption_glyph_size.value(), 10.0);
         assert_eq!(t.window_button_size.value(), 24.0);
     }
 

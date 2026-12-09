@@ -6667,7 +6667,7 @@ impl crate::theme::Theme {
     /// `component.titlebar-caption-glyph-size` → `{semantic.icon-size-window-caption}` = 10px
     #[inline]
     pub fn titlebar_caption_glyph_size(&self) -> LogicalPx {
-        LogicalPx((10.0 * self.ui_zoom).round())
+        self.caption_glyph_size
     }
 
     /// `component.titlebar-caption-width` → `{primitive.size-46}` = 46px

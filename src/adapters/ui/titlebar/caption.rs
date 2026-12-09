@@ -5,8 +5,6 @@ use super::view::{TitlebarAction, TitlebarProps};
 use crate::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
-/// 글리프 크기. 대응 아이콘 토큰이 없어 글꼴 크기나 인접 아이콘 값으로 대체하지 않는다.
-const GLYPH: LogicalPx = LogicalPx(10.0);
 /// 글리프 스트로크 굵기 (logical points). UI kit 1px 보더 관습과 동일.
 const GLYPH_STROKE: LogicalPx = LogicalPx(1.0);
 
@@ -79,7 +77,16 @@ pub fn draw_caption_buttons(
         } else {
             th.titlebar_fg_inactive().to_egui()
         };
-        paint_glyph(painter, cell.center(), kind, props.maximized, glyph_color);
+        // 글리프 크기는 캡션 칸처럼 UI 배율을 따르지 않는다(`titlebar-caption-glyph-size`).
+        let glyph = th.titlebar_caption_glyph_size();
+        paint_glyph(
+            painter,
+            cell.center(),
+            glyph,
+            kind,
+            props.maximized,
+            glyph_color,
+        );
 
         if resp.clicked() {
             actions.push(match kind {
@@ -104,16 +111,17 @@ enum Glyph {
     Close,
 }
 
-/// 중심 `c` 기준으로 캡션 글리프를 벡터 스트로크로 그린다.
+/// 중심 `c` 기준으로 한 변 `size`인 캡션 글리프를 벡터 스트로크로 그린다.
 /// maximize 는 `maximized` 면 restore(겹친 두 사각형) 글리프로 토글한다.
 fn paint_glyph(
     painter: &egui::Painter,
     c: egui::Pos2,
+    size: LogicalPx,
     kind: Glyph,
     maximized: bool,
     color: egui::Color32,
 ) {
-    let h = GLYPH / 2.0;
+    let h = size / 2.0;
     let stroke = egui::Stroke::new(GLYPH_STROKE.value(), color);
     match kind {
         Glyph::Minimize => {
@@ -127,7 +135,7 @@ fn paint_glyph(
         }
         Glyph::Maximize if !maximized => {
             painter.rect_stroke(
-                egui::Rect::from_center_size(c, egui::vec2(GLYPH.value(), GLYPH.value())),
+                egui::Rect::from_center_size(c, egui::vec2(size.value(), size.value())),
                 0.0,
                 stroke,
                 egui::StrokeKind::Inside,
@@ -135,7 +143,7 @@ fn paint_glyph(
         }
         Glyph::Maximize => {
             // restore: 앞 사각형(좌하) + 뒤 사각형(우상)으로 겹침을 표현.
-            let s = GLYPH - LogicalPx(2.0);
+            let s = size - LogicalPx(2.0);
             let off = 2.0;
             let front = egui::Rect::from_min_size(
                 egui::pos2(c.x - h.value(), c.y - h.value() + off),
@@ -172,5 +180,64 @@ fn paint_glyph(
                 stroke,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `theme`으로 캡션 3버튼을 한 프레임 그려 최소화 글리프(첫 선분)의 가로 길이를 잰다.
+    fn minimize_glyph_width(theme: &Theme) -> f32 {
+        let props = TitlebarProps {
+            theme,
+            active: true,
+            height: theme.titlebar_height.value(),
+            left_inset: 0.0,
+            controls: None,
+            maximized: false,
+            keyboard_focus: false,
+            primary_drag_only: false,
+            popup_owns_keys: false,
+        };
+        let ctx = egui::Context::default();
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let rect = egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(cluster_width(theme), props.height),
+                );
+                drop(draw_caption_buttons(ui, rect, &props));
+            });
+        });
+        out.shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::LineSegment { points, .. } => Some(points[1].x - points[0].x),
+                _ => None,
+            })
+            .expect("the minimize glyph is a line segment")
+    }
+
+    /// 글리프 크기는 `titlebar-caption-glyph-size` 토큰 값이고, Theme의 그 값이 바뀌면 글리프가 따라 바뀐다.
+    /// UI 배율은 캡션 칸처럼 따르지 않는다.
+    #[test]
+    fn the_caption_glyph_follows_the_glyph_size_token() {
+        let theme = tasty_themes::mocha_fallback();
+        assert_eq!(
+            minimize_glyph_width(&theme),
+            theme.titlebar_caption_glyph_size().value()
+        );
+        let mut larger = theme.clone();
+        larger.caption_glyph_size = theme.caption_glyph_size + theme.caption_glyph_size;
+        assert_eq!(
+            minimize_glyph_width(&larger),
+            larger.caption_glyph_size.value()
+        );
+        let zoomed = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.5);
+        assert_eq!(
+            minimize_glyph_width(&zoomed),
+            theme.titlebar_caption_glyph_size().value()
+        );
     }
 }
