@@ -65,7 +65,7 @@ Surface의 `cwd`는 생성·변환 경로 전체에서 전달해야 한다. 빠�
 | `EguiMeshSurface`(plugin egui-mesh surface) | 자신이 연 절대 경로 파일의 부모 디렉터리. 파일이 없거나 상대 경로면 None |
 | `EmptySurface` | 전달받은 `self.cwd` (없으면 None) |
 | `ExplorerPanel` | 활성 탭의 **고정 cwd**(프로젝트 루트) — 현재 폴더(current)를 하위로 오가도 스폰 cwd 는 cwd 불변. cwd↔current 분리는 [explorer surface](../../surfaces/explorer/index.md) |
-| `AttachMeshSurface` / `DagGraphSurface` | `None` |
+| `AttachMeshSurface` / `WorkflowGraphSurface` | `None` |
 | `RemoteSurface`(plugin surface) | HTML 파일 source는 파일 부모가 우선한다. 그 외는 생성·복원 때 매니페스트 `derive_cwd` 필드의 절대 경로 부모를 쓰고, 없으면 생성 시 전달한 값이나 저장한 cwd를 쓴다. `surface.set_cwd`로 갱신할 수 있다. 값이 없으면 `None` |
 
 #### 2. carry 경로 강제 — `SurfaceKindDef::create` 시그니처

@@ -9,7 +9,7 @@
 | 디자인 토큰 | tasty Theme | mocha hex | 비고 |
 |---|---|---|---|
 | `bg-sidebar` | `mantle` | `#181825` | 사이드바·**탭 바** 등 한 단계 더 어두운 면 |
-| `bg-panel` | `base` | `#1e1e2e` | 패널형 팝업 본문 (remote_tool / port_scanner / file_handler_picker / file picker / 탐색기 Properties / 전송 진행·실패 / DAG 목록). DAG 목록의 검색 칸은 이 바탕 위 기본 바탕 Input 이다(시안 `DagWindow`). 팝업마다 배경은 정의의 `decl.shell`(셸 묶음)이 정하고 색은 `popup::draw::shell_colors`가 고른다 |
+| `bg-panel` | `base` | `#1e1e2e` | 패널형 팝업 본문 (remote_tool / port_scanner / file_handler_picker / file picker / 탐색기 Properties / 전송 진행·실패 / workflow 목록). workflow 목록의 검색 칸은 이 바탕 위 기본 바탕 Input 이다(시안 `DagWindow`). 팝업마다 배경은 정의의 `decl.shell`(셸 묶음)이 정하고 색은 `popup::draw::shell_colors`가 고른다 |
 | `surface-raised` | `surface0` | `#313244` | 카드·입력·메뉴·command_palette 본문, secondary 버튼 fill |
 | `border-default` | `surface0` | `#313244` | |
 | `border-strong` | `surface1` | `#45475a` | 팝업 외곽선·강한 구분 |
@@ -21,14 +21,14 @@
 | `state-disabled-fg` | `state_disabled_fg()` → `text-disabled` | `#7f849c` | disabled 컨트롤의 잉크(라벨·아이콘·체크·thumb). component `button-disabled-fg` 가 가리킨다 |
 | `state-disabled-fill` | `state_disabled_fill()` → `surface-raised` | `#313244` | disabled 컨트롤의 박스 채움. 모든 Button 변형(ghost 제외)·solid IconButton·Input·Select 트리거·Checkbox 박스·Switch 트랙이 같은 채움을 쓴다. component `button-disabled-bg` |
 | `state-disabled-border` | `state_disabled_border()` → `border-default` | — | disabled 컨트롤의 박스 테두리. component `button-disabled-border` |
-| `glyph-dim` | `overlay0` | `#6c7086` | 덜 강조할 창 아이콘(사이드바 dim chevron·dim 아이콘·상태바 글리프)과 DAG 빈 상태 글리프. `text-placeholder` 와 값만 같고 role 이 다르다 — **disabled 용이 아니다** |
+| `glyph-dim` | `overlay0` | `#6c7086` | 덜 강조할 창 아이콘(사이드바 dim chevron·dim 아이콘·상태바 글리프)과 workflow 빈 상태 글리프. `text-placeholder` 와 값만 같고 role 이 다르다 — **disabled 용이 아니다** |
 | `border-frame` | `surface2` | `#585b70` | 틀의 선 **넷**(popup 프레임 · titlebar 아래 선 · pane divider · GPU 비활성 보더). popup **내부** 구분선은 `border-strong` 에 남는다. 시안이 메뉴형으로 그리는 host 팝업(Tools 메뉴 · 검색 바 · 마우스 캡처 배너 더보기 메뉴)의 셸 테두리도 `border-strong` 이다(셸 묶음 `Menu`·`SearchBar`·`BannerMenu`, `popup/draw.rs` 의 `shell_colors`). `surface-active` 와 값만 같다 |
 | `accent-decorative` | `peach` | `#fab387` | 헤더 장식 accent(Plugins 창 헤더 glyph). `accent-attention`(주의 환기)과 값만 같다 |
 | `accent-primary` | `accent_primary()` | `#89b4fa` | primary 버튼·포커스·활성 탭 언더라인 |
 | `accent-danger` | `accent_danger()` | — | |
 | `accent-move` | `pink` | `#f5c2e7` | 이동 대기 대상 표시(`move-source-ring`·`move-source-glyph`). 상태나 알림 종류가 아닌 대기 중 동작 표시라 다른 accent와 겹치지 않는 색을 쓴다. Latte `#ea76cb` |
-| `accent-data` | `teal` | `#94e2d5` | DAG 입력 binding 엣지(`dag-edge-binding`). 한 task 의 값이 다른 task 로 넘어간다는 데이터 흐름 표시이며 상태색이 아니다 |
-| `accent-route` | `lavender` | `#b4befe` | DAG 전이 엣지(`dag-edge-transition`). 결과로 고른 경로 표시. `accent-attached`(`border_attached()`)와 primitive 가 같아도 역할이 다르다 |
+| `accent-data` | `teal` | `#94e2d5` | workflow 입력 binding 엣지(`dag-edge-binding`). 한 task 의 값이 다른 task 로 넘어간다는 데이터 흐름 표시이며 상태색이 아니다 |
+| `accent-route` | `lavender` | `#b4befe` | workflow 전이 엣지(`dag-edge-transition`). 결과로 고른 경로 표시. `accent-attached`(`border_attached()`)와 primitive 가 같아도 역할이 다르다 |
 | `os-macos-close` | `accent_macos_close()` | `#ec6a5e` | macOS 신호등 close (테마 불변 OS 리터럴, const `OS_MACOS_CLOSE`) |
 | `os-macos-min` | `accent_macos_min()` | `#f4bf4f` | macOS 신호등 minimize (const `OS_MACOS_MIN`) |
 | `os-macos-zoom` | `accent_macos_zoom()` | `#61c554` | macOS 신호등 zoom (const `OS_MACOS_ZOOM`) |
@@ -626,7 +626,7 @@ ANSI 16색은 개별 `th.*` 호출이 아니라 `theme.ansi_palette()` 배열로
 ### surface kind 색은 `surface_themes` map
 
 터미널/마크다운의 focused/unfocused × bg/fg 색은 `ThemeColors.surface_themes: BTreeMap<String, SurfaceTheme>` 에 들어가 `theme.surface("terminal")` / `theme.surface("markdown")` 헬퍼로 읽는다.
-Tasty가 바탕을 칠하는 kind의 포커스 바탕 쌍은 `surface-bed-focused`(Mocha `#000000`, Latte `#ffffff`)와 `surface-bed-unfocused`(Mocha base, Latte crust)다. 접근자는 `Theme::surface_bed_focused()`와 `Theme::surface_bed_unfocused()`이며 `crates/tasty-type-appearance/src/state_ink.rs`에 있다. `[surfaces.terminal]`과 `[surfaces.markdown]`의 bg 네 값은 내장 테마에서 이 쌍과 같다(`crates/tasty-design-tokens/tests/color_drift.rs`). 항목이 없는 kind(empty, explorer, dag_graph, image)는 `surface("<kind>")`가 `FALLBACK_SURFACE`를 돌려주므로 이 접근자를 읽어야 한다.
+Tasty가 바탕을 칠하는 kind의 포커스 바탕 쌍은 `surface-bed-focused`(Mocha `#000000`, Latte `#ffffff`)와 `surface-bed-unfocused`(Mocha base, Latte crust)다. 접근자는 `Theme::surface_bed_focused()`와 `Theme::surface_bed_unfocused()`이며 `crates/tasty-type-appearance/src/state_ink.rs`에 있다. `[surfaces.terminal]`과 `[surfaces.markdown]`의 bg 네 값은 내장 테마에서 이 쌍과 같다(`crates/tasty-design-tokens/tests/color_drift.rs`). 항목이 없는 kind(empty, explorer, workflow_graph, image)는 `surface("<kind>")`가 `FALLBACK_SURFACE`를 돌려주므로 이 접근자를 읽어야 한다.
 
 토큰 체인은 대칭이 아니다. 사용자 테마에는 어떤 값도 보정하지 않으며 결과는 다음과 같다.
 

@@ -1,5 +1,5 @@
 //! 캔버스 위 Ctrl(macOS Cmd)+휠이 그린 카드의 크기를 포인터 기준으로 바꾸는지 headless egui로 확인한다.
-//! 판정은 그린 노드 이름 글자의 위치와 크기다. 휠 조작 표는 docs/surfaces/dag-graph/screens/graph.md에 있다.
+//! 판정은 그린 노드 이름 글자의 위치와 크기다. 휠 조작 표는 docs/surfaces/workflow-graph/screens/graph.md에 있다.
 
 use egui::{Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, vec2};
 use tasty_model::WorkflowDirection;

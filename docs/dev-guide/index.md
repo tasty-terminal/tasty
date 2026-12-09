@@ -69,7 +69,7 @@ Tasty 개발자를 위한 가이드다. Tasty를 사용하는 에이전트용 �
 | [headless-build-boundaries](headless-build-boundaries.md) | GUI·헤드리스 컴파일 경계, 시험 helper의 OS 조건과 여덟 빌드 조합 검사 |
 | [app-state-ownership](app-state-ownership.md) | App·Engine·View 상태 소유권, EngineRead와 실행 대여, receipt 기반 정리와 headless 문맥 |
 | [attach-behavior](attach-behavior.md) | GUI client 모듈·접근 범위·대기 수명, attach(서버=loopback / 로컬-원격=클라이언트) · self-attach connector 진입/완료 검증 · raw 출력 오류 처리 |
-| [agent-runner](agent-runner.md) | task DAG executor + 동기화 primitive · 결과 불명 뒤 종결 의무 확인·알림 복구 |
+| [agent-runner](agent-runner.md) | workflow executor + 동기화 primitive · 결과 불명 뒤 종결 의무 확인·알림 복구 |
 
 ## 외부 프로그램 구동
 
@@ -98,7 +98,7 @@ Tasty 개발자를 위한 가이드다. Tasty를 사용하는 에이전트용 �
 | [plugin-permissions](plugin-permissions.md) | 호출자별 판정 · Agent 권한 토큰 · namespace owner 기동 범위 |
 | [plugin-packaging](plugin-packaging.md) | 서명 + staging 동기화 + 생태계 정책(자동 upgrade · 호환성 분류) |
 
-DAG 화면의 읽기 요청과 App 워커 소유 경계는 [Model + Host View 분리](model-view-split.md)에 설명한다.
+workflow 화면의 읽기 요청과 App 워커 소유 경계는 [Model + Host View 분리](model-view-split.md)에 설명한다.
 
 - [HTML entry 전송](html-transfer.md) — source 메타데이터, opt-in 협상, 같은 root의 파일 worker, Windows root fixture, native 응답 대기와 문서 세대.
 

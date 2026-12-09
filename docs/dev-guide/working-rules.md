@@ -42,7 +42,7 @@ Rust 기반 네이티브 GUI 앱으로 Windows, macOS, Linux를 모두 지원한
 | debug 전용 IPC를 더하기 전 | `docs/dev-guide/debug-ipc.md`(debug 빌드 전용 IPC와 격리 정책) |
 | Model·View를 나누는 코드를 고치기 전 | `docs/dev-guide/model-view-split.md` |
 | GPU 렌더링을 고치기 전 | `docs/dev-guide/gpu-rendering.md` |
-| agent 협업 기능을 고치기 전 | `docs/dev-guide/agent-runner.md`(작업 DAG 실행과 `agent.*` 협업 기능 6종: task DAG · barrier · semaphore · lease · reducer · rate-limit). 기능과 인터페이스는 `docs/features/agent-collaboration/index.md` |
+| agent 협업 기능을 고치기 전 | `docs/dev-guide/agent-runner.md`(workflow 실행과 `agent.*` 협업 기능 6종: workflow · barrier · semaphore · lease · reducer · rate-limit). 기능과 인터페이스는 `docs/features/agent-collaboration/index.md` |
 | Result를 다루거나 로그를 남기기 전 | `docs/dev-guide/error-handling.md` |
 | 기능을 없애거나 저장 형식을 바꾸기 전 | 이 문서 "1.0 전 저장 형식" |
 | 플러그인을 만들거나 권한·민감 데이터를 다루기 전 | `docs/dev-guide/plugin-development.md`(민감 데이터는 "민감 데이터 — regular · secret · keyring 선택" 절), `docs/dev-guide/plugin-permissions.md` |

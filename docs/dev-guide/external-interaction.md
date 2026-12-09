@@ -117,7 +117,7 @@ tasty 가 단일라인 tell 을 본문과 제출 `\r` 을 **한 문자열(`"{msg
 부모 종류와 무관하게 `<parent_home>/notify/<caller_surface>.log`에 한 줄씩 기록한다.
 완료 경로에는 PTY 입력 fallback이나 Codex App Server sender가 없다.
 일반 메시지 전달인 `tasty claude tell`과 `tasty codex tell`은 계속 사용한다.
-`surface.completion`의 attention 표시와 작업 DAG의 completion strategy도 별개 기능이다.
+`surface.completion`의 attention 표시와 workflow의 completion strategy도 별개 기능이다.
 
 부모 Claude는 `tasty claude install`이 설치한 완료 알림 mod로 이 파일의 새 줄을 받는다
 ([자동 mod 수신](#부모-claude-운영-규약--자동-mod-수신)). mod를 쓸 수 없을 때만

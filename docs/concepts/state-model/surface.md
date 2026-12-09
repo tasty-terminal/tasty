@@ -99,7 +99,7 @@ PTY·busy·자식 상태는 terminal의 축이다. 다른 kind에는 필수 공�
 | `terminal` | PTY 수명, 스크롤백, 전경 프로세스 | [terminal](../../surfaces/terminal/index.md) |
 | `empty` | 빈 자리·plugin 대기 자리·복원 자리, 활성화 실패 횟수(최대 5회) | [empty](../../surfaces/empty/index.md) |
 | `explorer` | 목록·선택·편집 | [explorer](../../surfaces/explorer/index.md) |
-| `dag_graph` | task 그래프 표시 | [dag_graph](../../surfaces/dag-graph/index.md) |
+| `workflow_graph` | task 그래프 표시 | [workflow_graph](../../surfaces/workflow-graph/index.md) |
 | `markdown`·`html` | WebView overlay 생성 시도(View마다, 최대 8회) | [WebView 호스트 계약](../../design/systems/webview.md) |
 | `image` 등 egui-mesh | plugin 프로세스의 mesh | [Surface 종류](../../surfaces/index.md) |
 

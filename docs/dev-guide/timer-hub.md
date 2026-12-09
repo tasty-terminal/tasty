@@ -293,7 +293,7 @@ wakeup 이 늘지 않는다.
 
 ## 파라미터화된 키는 수명을 반드시 동기화한다
 
-`Tick::DagGraph(surface_id)` 처럼 **키가 대상마다 하나씩 생기는** 타이머는 등록보다
+`Tick::WorkflowGraph(surface_id)` 처럼 **키가 대상마다 하나씩 생기는** 타이머는 등록보다
 해제가 어렵다. egui `request_repaint_after` 는 뷰가 그려질 때만 예약이 갱신돼 뷰가
 닫히면 자동 소멸했지만, 허브 등록은 저절로 사라지지 않는다 — 닫힌 뷰 하나가 500ms
 마다 영원히 호스트를 깨우는 누수가 된다.
@@ -305,28 +305,28 @@ wakeup 이 늘지 않는다.
 그래서 매 프레임 **"지금 실제로 보이는 대상" 집합으로 전체를 맞춘다**(선언적 동기화):
 
 ```rust
-hub.cancel_if(|key| matches!(key, Tick::DagGraph(sid) if !active.contains(sid)));
-for (sid, at) in active { hub.once_at(Tick::DagGraph(*sid), *at, Strict); }
+hub.cancel_if(|key| matches!(key, Tick::WorkflowGraph(sid) if !active.contains(sid)));
+for (sid, at) in active { hub.once_at(Tick::WorkflowGraph(*sid), *at, Strict); }
 ```
 
 **정리를 보장하는 것은 `drop_view` 가 아니라, 매 프레임 `poll()` 이 `visible` 을
 통째로 교체한다는 사실이다.** `drop_view` 는 surface 가 **닫히는** 경로에만 걸린다 —
-DAG 탭을 닫지 않고 배경 탭으로 밀어두는 흔한 조작은 `drop_view` 를 부르지 않는다.
+workflow 탭을 닫지 않고 배경 탭으로 밀어두는 흔한 조작은 `drop_view` 를 부르지 않는다.
 그 경로에서 예약이 걷히는 유일한 이유는 그 프레임의 요청 목록에 그 surface 가 없어
 `visible` 에서 빠지기 때문이다.
 
 따라서 호출부는 **요청 목록이 비어 있어도 반드시 `poll()` 을 호출해야 한다.** 빈
-목록은 "이 창에 보이는 DAG 뷰가 없다" 는 정보이고, 그걸 건너뛰면 `visible` 이 옛
+목록은 "이 창에 보이는 workflow 뷰가 없다" 는 정보이고, 그걸 건너뛰면 `visible` 이 옛
 surface id 를 그대로 들고 있게 된다(실제로 `if !requests.is_empty()` 가드 때문에
 배경 탭 전환 시 코어 하나가 100% 로 스핀하는 회귀가 있었다). `drop_view` 도 여전히
 `visible` 에서 빼지만, 그건 닫힘 경로의 보조 수단이지 정리의 주체가 아니다.
 
-DAG 목록 popup 은 surface 에 매이지 않으므로 `Tick::DagListPopup` 로 키가 따로다
-(같은 `DagGraphView` 를 쓰지만 수명 주체가 다르다). popup 이 닫히면 `None` 을
+workflow 목록 popup 은 surface 에 매이지 않으므로 `Tick::WorkflowListPopup` 로 키가 따로다
+(같은 `WorkflowGraphView` 를 쓰지만 수명 주체가 다르다). popup 이 닫히면 `None` 을
 넘겨 취소한다.
 
 탐색기 외부 변경 확인은 창 전체에서 가장 이른 확인 시각 하나로 `Tick::ExplorerPoll` 을 건다
-(`sync_explorer_poll_timer`). 확인 대상 표시도 DAG 와 같은 원리로, 패널을 그리기 전에
+(`sync_explorer_poll_timer`). 확인 대상 표시도 workflow 와 같은 원리로, 패널을 그리기 전에
 `ExplorerViewStore::begin_poll_frame` 이 모든 칸의 포커스 표시를 내리고 그 프레임에 포커스 창의 포커스
 탭으로 그려진 칸만 다시 올린다. 배경 탭으로 밀린 탐색기와 포커스를 잃은 창의 탐색기는 다음 프레임에
 빠져 깨움이 멈춘다. 주기 확인은 창을 그리지 않는다. 깨어난 App 이 `App::sync_surface_poll_timers` 에서
@@ -354,8 +354,8 @@ DAG 목록 popup 은 surface 에 매이지 않으므로 `Tick::DagListPopup` 로
 | 키 | 파생식 | 최소 지연 |
 |---|---|---|
 | `LayoutFlush` | `dirty_since + 디바운스` | `LAYOUT_FLUSH_DEBOUNCE` |
-| `DagGraph(sid)` | `last_poll + 폴링주기` | `POLL_INTERVAL` |
-| `DagListPopup` | `last_list_poll + 폴링주기` | `POLL_INTERVAL` |
+| `WorkflowGraph(sid)` | `last_poll + 폴링주기` | `POLL_INTERVAL` |
+| `WorkflowListPopup` | `last_list_poll + 폴링주기` | `POLL_INTERVAL` |
 | `ExplorerPoll` | 포커스 창의 포커스 탭 탐색기의 마지막 확인 시각 + 확인 주기 | `EXTERNAL_POLL_INTERVAL` |
 | `Reconnect(anchor)` | `slot.next_attempt` | `RECONNECT_MIN_BACKOFF` |
 
@@ -385,7 +385,7 @@ dirty 자체는 지우지 않는다. 사용자가 세션 중에 `restore_layout`
 쌓인 변경이 그대로 flush 되어야 하기 때문이다.
 
 egui의 `request_repaint_after`는 `Tick::EguiRepaint(창)`으로 예약돼 그 창을 다시 그린다.
-그러나 이 예약은 뷰가 그려질 때만 갱신되므로, 레이아웃 저장과 DAG 갱신처럼 그림과 관계없이
+그러나 이 예약은 뷰가 그려질 때만 갱신되므로, 레이아웃 저장과 workflow 갱신처럼 그림과 관계없이
 주기로 실행해야 하는 작업은 TimerHub의 자체 키에 등록한다.
 
 ## 타이머 취소 ≠ 상태 삭제
@@ -467,9 +467,9 @@ $ tasty list timers
 key           interval  next_due  precision       last_fired
 Busy          1s        +400ms    strict          600ms ago
 AttachView    3s        +2.1s     strict          900ms ago
-DagGraph(41)  500ms     +200ms    strict          300ms ago
+WorkflowGraph(41)  500ms     +200ms    strict          300ms ago
 PluginPing    15s       +7s       strict          8s ago       [plugin hub]
-─ hard deadline: +200ms (DagGraph(41))
+─ hard deadline: +200ms (WorkflowGraph(41))
 ```
 
 마지막 줄은 등록된 타이머 중 가장 이른 hard deadline을 보여 준다.
@@ -482,7 +482,7 @@ Strict는 `next_due`, Lax는 `next_due + slack`으로 계산하며 미래 시각
 | 관측 | 의미 |
 |---|---|
 | `next_due`가 음수 | 실행 가능한 시각이 지났다. Lax는 slack 안일 수 있으므로 hard deadline도 함께 본다. 매 프레임 지난 hard deadline을 재등록하면 스핀할 수 있다(위 "파생 데드라인은 반드시 최소 지연을 보정한다") |
-| 닫은 뷰의 `DagGraph(<sid>)` 가 남아 있음 | 파라미터화된 키 누수(위 "파라미터화된 키는 수명을 반드시 동기화한다") |
+| 닫은 뷰의 `WorkflowGraph(<sid>)` 가 남아 있음 | 파라미터화된 키 누수(위 "파라미터화된 키는 수명을 반드시 동기화한다") |
 | 요약 라인이 `lax` 항목을 지목 | 그 항목의 `next_due + slack`이 전체 hard deadline 중 가장 이르다는 뜻이다. 이 사실만으로 실행 지연이나 설정 오류를 판단하지 않는다 |
 | 껐는데도 남아 있는 항목 | flag off 경로가 `cancel` 을 빠뜨렸다(`set_auto_reload_enabled` 가 반례) |
 

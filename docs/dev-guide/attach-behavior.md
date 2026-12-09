@@ -184,7 +184,7 @@ surface에서 실행한다. 받지 않으면 액션 ID 처리(`dispatch_action_b
 Enter 대상으로 실행하므로, 넘기면 그 kind가 받지 않는 액션을 그 surface에 실행하게 되기 때문이다. info 로그만 남기고 끝내되, 그 surface에서 뜻이 있는 둘은
 그 surface로 실행한다. html·markdown의 `select_all`은 그 페이지의 전체 선택이고, 터미널이 아닌 surface의
 `enter_copy_mode`는 그 surface에 터미널이 아니라는 안내를 띄운다(단축키 경로와 같은 안내). surface
-하나를 대상으로 하지 않는 명령(닫기·이름 바꾸기·탭 이동·프리셋·dag 목록·파일 열기 등)도 Enter 때 정한
+하나를 대상으로 하지 않는 명령(닫기·이름 바꾸기·탭 이동·프리셋·workflow 목록·파일 열기 등)도 Enter 때 정한
 workspace·pane·탭으로 실행하고, 실행할 때 포커스를 다시 읽지 않는다. 그 사이 대상 workspace·pane·탭·surface가
 사라졌으면 다른 대상으로 넘기지 않고 info 로그만 남긴다.
 
@@ -1060,7 +1060,7 @@ Markdown 조회 대기 표시는 plugin의 `user_initiated` 출처를 함께 확
 
 capture·Git·markdown의 custom control event 태그 검사는 client wire 파서의 `control_event`가 공유한다. 태그가 없거나 다르면 해당 파서는 인식하지 않은 것으로 처리하고 다음 파서로 넘긴다.
 
-## 자식 그래프와 DAG 조회
+## 자식 그래프와 workflow 조회
 
 여러 응답을 합친 결과가 노드 또는 미러 별칭 상한에 닿으면, 새 항목이 상한을 넘기는 연결에 `limit`을 표시한다. 앞서 받은 노드와 간선은 유지한다.
 
@@ -1068,4 +1068,4 @@ capture·Git·markdown의 custom control event 태그 검사는 client wire 파�
 
 중계는 요청자에게 짧은 수명의 경로 식별자를 발급한다. 다음 요청 때 같은 연결 세대와 시작 기준의 점유를 다시 확인한다. 연결이 달라졌거나 예상한 프로세스가 응답하지 않으면 결과를 합치지 않는다. 그래프를 연 쪽이 조각과 mirror 별칭을 합친다. 한 조회의 상한은 8홉과 64개 요청이며 한 프레임은 512KiB 이하이다. 연결되지 않은 노드, 구버전, 거절과 시간 초과는 끊긴 구간으로 반환한다.
 
-원격 workflow 조회(`graph_workflow_request`·`graph_workflow_result`)는 `ipc.stream.graph-hop`과 같은 hello·peer를 쓰지만, descriptor에 `ipc.stream.graph-hop.workflow`를 함께 실은 서버에만 보낸다. 공용 graph-hop 버전은 그대로라 이 capability가 없는 이전 서버와도 자식 그래프 조회는 되고, workflow 조회만 `unsupported`로 보인다. 이전 client가 보내는 옛 이름의 조회는 새 서버가 알아보지 못해 버리므로 그 client에서는 응답 없이 `timeout`으로 보인다. 연결은 끊지 않는다. 원격 DAG 조회는 요청한 workspace의 holder만 사용할 수 있다. 결과를 보낼 때 점유를 다시 확인한다. UI는 원격 작업을 원래 workspace의 DAG로 묶고, 생성 터미널과 입력 대기 세션을 현재 mirror 번호에 대응시킨다.
+원격 workflow 조회(`graph_workflow_request`·`graph_workflow_result`)는 `ipc.stream.graph-hop`과 같은 hello·peer를 쓰지만, descriptor에 `ipc.stream.graph-hop.workflow`를 함께 실은 서버에만 보낸다. 공용 graph-hop 버전은 그대로라 이 capability가 없는 이전 서버와도 자식 그래프 조회는 되고, workflow 조회만 `unsupported`로 보인다. 이전 client가 보내는 옛 이름의 조회는 새 서버가 알아보지 못해 버리므로 그 client에서는 응답 없이 `timeout`으로 보인다. 연결은 끊지 않는다. 원격 workflow 조회는 요청한 workspace의 holder만 사용할 수 있다. 결과를 보낼 때 점유를 다시 확인한다. UI는 원격 작업을 원래 workspace의 workflow로 묶고, 생성 터미널과 입력 대기 세션을 현재 mirror 번호에 대응시킨다.

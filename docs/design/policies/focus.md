@@ -355,7 +355,7 @@ IPC에는 토스트 대신 사유를 담은 오류를 반환한다. `surface.clo
 |------|------|-----------|
 | 바탕 (`surface-bed-focused`·`-unfocused`) | terminal, empty | 칸 전체 |
 | | explorer | 파일 영역. 탭 바·툴바·사이드바·상태 줄·미리보기는 그대로다 |
-| | dag_graph | 탭 surface의 캔버스. 헤더·상세·노드는 그대로다 |
+| | workflow_graph | 탭 surface의 캔버스. 헤더·상세·노드는 그대로다 |
 | | markdown | 페이지 문서 바탕과 표 row·zebra. 페이지가 없을 때 대신 보이는 chrome 타일도 같다. no page 글리프는 `glyph-dim`이다. 문서 쪽 값은 호스트가 페이지에 넘긴다([WebView §바탕 포커스 상태](../systems/webview.md#바탕-포커스-상태)). Linux·macOS·Windows에서 구현했다 |
 | 바탕으로 분류, 아직 표시 없음 | image | 캔버스는 `bg-sidebar` 그대로다. `egui-mesh` 렌더링이라 chrome 타일을 쓰지 않는다 |
 | 띠 (`surface-focus-edge-focused`·`-unfocused`, 폭 `surface-focus-edge-width`) | html, `bed_focus`를 선언하지 않은 플러그인(webview·`egui-mesh`, mirror mesh 포함) | leaf 위쪽 행. 페이지·프레임·주소 띠는 그 아래에서 시작한다. chrome 타일은 `bg-panel`, no page 글리프는 `text-disabled`로 그대로다 |
@@ -372,7 +372,7 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 
 **띠가 구별을 보장하는 범위.** `bed_focus`를 선언하지 않은 plugin kind는 띠가 늘 구별을 보인다. 선언한 kind는 바탕으로 분류해 띠가 없고, 페이지가 약속대로 host 테마 값을 칠할 때만 포커스가 보인다. host는 그 페이지의 바탕을 확인하지 못한다.
 
-워크스페이스 팝업의 DAG 그래프는 surface가 아니므로 캔버스가 `dag-canvas-bg` 그대로다.
+워크스페이스 팝업의 workflow 그래프는 surface가 아니므로 캔버스가 `dag-canvas-bg` 그대로다.
 
 **포커스는 선택이 아니라 host 키 포커스다.** surface는 선택된 surface이면서 키가 그 본문이나 그 surface의 chrome(html 주소 띠)에 있을 때만 focused다. 키를 가진 팝업(범위·scrim과 무관), 무대, 복원 안내 안쪽 컨트롤, 튜토리얼 말풍선이 키를 가지면 focused surface가 없다. 복원 안내는 열리기만 하고 키를 가져가지 않으면 아무것도 바꾸지 않는다. 키를 가져가지 않는 팝업(agent가 연 passive 팝업, 컨텍스트 메뉴, Select·autocomplete 목록, 툴팁)은 아무것도 바꾸지 않는다. 판정은 `MainViewState::key_focus_surface`(`src/state/key_focus.rs`) 하나다. 이 판정은 창의 포커스 노드(`focus_node`, 키 경로의 출발점이 읽는 값)를 surface로 옮기는 대응표(`key_focus_of`)라 순서를 따로 판정하지 않는다. 설정 창 열기 요청은 선택 surface, 선택이 아닌 surface의 주소 띠는 없음으로 옮긴다. 이번 몫 키를 받은 팝업과 사건 시점 몫 값은 키 하나·몫 하나의 수신자라 대응표가 읽지 않는다. 이 값은 프레임마다 첫머리에 한 번 정한 값을 바탕·띠·터미널 커서·검색 잉크, 완료·입력 대기 강조 해제와 고아 soft 점유 정리, egui-mesh·attach mesh에 알리는 focused 값이 함께 읽는다. 키 포커스 값은 프레임 첫머리에 한 번 정하고, 그리기를 마칠 때 지금 값이 그 값과 다르면 다음 프레임을 그린다(`finish_redraw`의 `key_focus_moved_since_frame`). 그래서 프레임을 시작할 때 이미 키를 가진 팝업은 그 프레임부터 모든 표시와 동작이 따르고, 그리기 도중 키를 얻은 팝업(탭 바의 Find 버튼이 검색 바에 포커스를 주는 경우, 그리기 중 탭 전환)은 다음 프레임부터 따른다. 그 사이 한 프레임은 이미 정한 값으로 칠하므로 팝업 띠와 surface 표지가 함께 켜질 수 있다. 팝업 띠의 판정은 입력용(`popup_focus`)이라 프레임 값을 읽지 않는다. WebView 바탕과 plugin `surface.focused`·`surface.unfocused`는 화면에 낸 프레임의 값을 따른다. 입력 판단(`pass_key_node`, 팝업 키 주인)은 이 값을 읽지 않는다.
 

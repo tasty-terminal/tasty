@@ -9,7 +9,7 @@
 
 ## View에 제공하는 조회와 실행 요청
 
-`EngineRead::find_surface_by_id`는 내부 실행 객체를 숨긴 `SurfaceRead`를 반환한다. 이 wrapper는 `as_any`나 `Deref`로 원 `dyn Surface`를 꺼내는 출구를 제공하지 않는다. ID·kind·표시 이름·CWD 같은 조회와 내장 Empty·Explorer·DAG의 불변 표시 참조를 사용한다. 이 타입들은 값을 보유하며 변경에는 실행 owner의 가변 차용이 필요하다. mesh의 표시 정보도 실행 binding과 구분한다. `remote_webview()`는 kind·URL·NavState만 제공하며 RemoteSurface의 writer Arc나 sender를 노출하지 않는다.
+`EngineRead::find_surface_by_id`는 내부 실행 객체를 숨긴 `SurfaceRead`를 반환한다. 이 wrapper는 `as_any`나 `Deref`로 원 `dyn Surface`를 꺼내는 출구를 제공하지 않는다. ID·kind·표시 이름·CWD 같은 조회와 내장 Empty·Explorer·workflow의 불변 표시 참조를 사용한다. 이 타입들은 값을 보유하며 변경에는 실행 owner의 가변 차용이 필요하다. mesh의 표시 정보도 실행 binding과 구분한다. `remote_webview()`는 kind·URL·NavState만 제공하며 RemoteSurface의 writer Arc나 sender를 노출하지 않는다.
 
 View는 로컬 표시 상태를 직접 바꾸고, 실행 변경은 고정 대상의 `EngineAction`(일반 명령)·`FrameEffect`(프레임 단계 효과), Explorer 파일 요청 또는 journal 요청으로 App에 반환한다. App이 원 binding을 대조한 뒤 Engine 실행 owner를 빌려 적용한다. 읽기 위해 전체 surface 모델을 복제하거나, 화면 store를 빌리기 위해 도메인 writer를 View에 전달하지 않는다.
 
@@ -23,13 +23,13 @@ View에서 캡처하는 `runtime::surface_binding`과 HTML 요청 계약은 `gui
 - **테스트 용이성** — 모델 단위 테스트가 GUI 컨텍스트 없이 가능.
 - **정리 일관성** — View 가 store 에 모이면 surface 닫힘 시 한 곳에서 일괄 해제.
 
-> 적용 대상은 **host 내장 surface**(host 가 egui 로 그리는 surface, 현재 explorer·dag_graph·empty)다. `image` 같은 **egui-mesh plugin surface** 와 `html`/`markdown`([WebView 호스트 계약](../design/systems/webview.md)) 같은 **webview plugin surface** 는 plugin 프로세스가 자기 상태를 들고 그리므로 이 패턴 밖이다 (→ [concepts/plugins](../concepts/plugins.md)).
+> 적용 대상은 **host 내장 surface**(host 가 egui 로 그리는 surface, 현재 explorer·workflow_graph·empty)다. `image` 같은 **egui-mesh plugin surface** 와 `html`/`markdown`([WebView 호스트 계약](../design/systems/webview.md)) 같은 **webview plugin surface** 는 plugin 프로세스가 자기 상태를 들고 그리므로 이 패턴 밖이다 (→ [concepts/plugins](../concepts/plugins.md)).
 
 ## 어디에 무엇을 두나
 
 | 종류 | 위치 | 예 |
 |------|------|-----|
-| 식별 정보 | model | `id`, `tabs`, `active`, `dag_id` |
+| 식별 정보 | model | `id`, `tabs`, `active`, `workflow_id` |
 | 직렬화 영속 상태 | model | mtime, 트리 구조 |
 | egui 타입 | view | `egui::ColorImage`, `TextureHandle` |
 | 편집 세션 머신 | view | `EditState`, `DragState`, `ActionHistory` |
@@ -107,7 +107,7 @@ state.foo_views = foo_views;   // 반드시 복원 (이후 state 접근 전에)
 | Model | View | Store |
 |-------|------|-------|
 | `ExplorerPanel` (id, tabs, active) | `ExplorerView` (entries, …) | `MainViewState::explorer_views` |
-| `DagGraphSurface` (id, dag_id, workspace_id, direction) | `DagGraphView` (`source`: 조회·스냅샷, `canvas`: 공통 `GraphView` 배율·선택·layout cache) | `MainViewState::dag_graph_views` |
+| `WorkflowGraphSurface` (id, workflow_id, workspace_id, direction) | `WorkflowGraphView` (`source`: 조회·스냅샷, `canvas`: 공통 `GraphView` 배율·선택·layout cache) | `MainViewState::workflow_graph_views` |
 | `TerminalSurface` / `EmptySurface` | (없음 — GPU 렌더 또는 id-only) | — |
 
 신규 host surface 추가 시 이 표에 줄을 더한다. plugin surface(`image`/`html`/`markdown`)는 여기 들어오지 않는다.
@@ -140,7 +140,7 @@ Mirror는 원격 pane/tab ID에 안정된 로컬 ID를 대응시킨다. 재구�
 
 닫힌 구조를 복원하면 새 객체의 내부 선택과 legacy split hint는 origin과 무관하게 복원 자료로 초기화한다. 이미 존재하는 선택은 보존하며, 복원된 탭·pane·workspace로 사용자를 옮기는 후속 선택만 User origin에 제한한다. attach 전송 projection은 구조 결과의 보정값을 반영하고, 원격 사용자 생성의 일회성 active 값은 서버 View 선택으로 역수입하지 않는다. 새 구독은 그 시점 서버 View/명령 기본값으로 다시 캡처한다.
 
-ViewCtx의 EngineRead는 실행 owner 자체를 감싸거나 역으로 복원하는 포트가 아니다. 순수 구조와 Live 관측을 빌리고 Terminal 내용·kind 메타데이터를 조회한다. DAG는 제한된 읽기 요청과 취소 가능한 수신 핸들만 제공하며 저장소를 잠그지 않는다. App이 워커를 소유하고 완료 직전에 대상 workspace의 실제 소유 engine·세대를 검증한다. PTY 소유권·waker·ID 예약·Remote 전송 큐·TaskScope 제어는 전달하지 않는다. Terminal의 wake 재연결·mouse hint 소비·busy latch 갱신은 가변 실행 차용을 요구한다. mouse hint는 원 View·surface binding·전경 세대가 유지된 요청만 App이 소비해 배너로 돌려준다. 즐겨찾기는 저장 가능한 owner 대신 항목 slice만 빌린다. 렌더 중 계산한 Explorer/DAG 변경은 대상 activation/physical generation 또는 mirror projection identity를 붙인 App 명령으로 보낸다. 메뉴·드래그 탭 재정렬은 tab ID를 고정한 journal 요청이며 View가 pane의 순서를 쓰지 않는다. 프리셋 저장도 View에서 factory snapshot을 호출하지 않고 대상 ID와 presentation을 App에 전달한다.
+ViewCtx의 EngineRead는 실행 owner 자체를 감싸거나 역으로 복원하는 포트가 아니다. 순수 구조와 Live 관측을 빌리고 Terminal 내용·kind 메타데이터를 조회한다. workflow는 제한된 읽기 요청과 취소 가능한 수신 핸들만 제공하며 저장소를 잠그지 않는다. App이 워커를 소유하고 완료 직전에 대상 workspace의 실제 소유 engine·세대를 검증한다. PTY 소유권·waker·ID 예약·Remote 전송 큐·TaskScope 제어는 전달하지 않는다. Terminal의 wake 재연결·mouse hint 소비·busy latch 갱신은 가변 실행 차용을 요구한다. mouse hint는 원 View·surface binding·전경 세대가 유지된 요청만 App이 소비해 배너로 돌려준다. 즐겨찾기는 저장 가능한 owner 대신 항목 slice만 빌린다. 렌더 중 계산한 Explorer/workflow 변경은 대상 activation/physical generation 또는 mirror projection identity를 붙인 App 명령으로 보낸다. 메뉴·드래그 탭 재정렬은 tab ID를 고정한 journal 요청이며 View가 pane의 순서를 쓰지 않는다. 프리셋 저장도 View에서 factory snapshot을 호출하지 않고 대상 ID와 presentation을 App에 전달한다.
 
 IPC engine handler는 `RequestScope`로 선택/default ID와 필요한 권한 근거를 읽는다. 동기 요청은 presentation을 빌리고 전체 선택 맵을 복제하지 않는다. handler의 intents/approval 출력은 scope 종료 뒤 원 owner에 적용하며, GUI/debug 전용 호출은 별도 라우트다. 비동기 journal/live 요청은 이 scope를 보관하지 않고 고정 ID·owned 입력·원 View/실행 generation을 별도로 보관한다.
 

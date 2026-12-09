@@ -358,7 +358,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   바탕과 섞을 때는 바탕 색을 `b` 로 준다(결과는 두 색이 불투명할 때만 불투명하다). transparent 믹스는 `b` 를
   `CSS_TRANSPARENT`(`state_ink.rs`) 로 준다.
   transparent 믹스는 채널이 강조색 그대로이고 알파만 강조색 알파 × 비율이 된다.
-  항이 다른 color-mix 식인 중첩 식(DAG block 채움이 Latte raised·strong 잉크 식을 섞는다)은 정본처럼 안쪽
+  항이 다른 color-mix 식인 중첩 식(workflow block 채움이 Latte raised·strong 잉크 식을 섞는다)은 정본처럼 안쪽
   결과를 반올림하지 않는다. 안쪽 잉크를 반올림 전 값 `UnroundedMix`(`unrounded_mix.rs`)로 받아 섞고
   마지막에 한 번 반올림한다. `mix_srgb_premultiplied` 도 같은 타입으로 계산한다.
 - **근거**: 호출자는 `theme.rs`(`plugin_avatar_*`·`preset_split_zone_bg`·`explorer_drop_target_bg`·

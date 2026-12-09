@@ -14,7 +14,7 @@
 | **bundled plugin** (기본 플러그인) | `~/.tasty/plugins/<id>/` | ✓ | 첫 부팅 시 `BUILTINS` 자동 install | ✓ disable/remove |
 | **user plugin** (사용자 플러그인) | `~/.tasty/plugins/<id>/` | ✓ | `tasty plugin install <path>` | ✓ |
 
-- **host-native**는 플러그인 메커니즘을 거치지 않는 호스트 코드다. `explorer`와 `dag_graph`가 여기에 속한다([구조 계층](hierarchy.md)). 사용자가 교체할 수 없는 내장 기능으로 제공해야 할 때 선택한다.
+- **host-native**는 플러그인 메커니즘을 거치지 않는 호스트 코드다. `explorer`와 `workflow_graph`가 여기에 속한다([구조 계층](hierarchy.md)). 사용자가 교체할 수 없는 내장 기능으로 제공해야 할 때 선택한다.
 - **bundled plugin**은 Tasty에 동봉되어 첫 부팅에 자동 설치된다. 이후 활성·비활성·제거는 외부 플러그인과 같다. 제거한 번들은 `removed_builtins`에 기록해 자동으로 다시 설치하지 않는다.
 - **user plugin**은 사용자가 직접 설치한다. 자동 설치 대상이 아니라는 점 외에는 번들 플러그인과 같은 디렉터리·수명 관리를 사용한다.
 

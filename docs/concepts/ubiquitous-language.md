@@ -99,7 +99,7 @@
 
 ### Surface 종류 (→ [hierarchy.md](hierarchy.md#surface-타입) · [plugins.md](plugins.md))
 
-- **host 내장** — `terminal`(PTY·GPU 셰이더), `empty`, `dag_graph`, `explorer`.
+- **host 내장** — `terminal`(PTY·GPU 셰이더), `empty`, `workflow_graph`, `explorer`.
 - **egui-mesh plugin** — `image` (plugin 이 `rendering=egui-mesh` 선언, plugin 프로세스가 tessellate 한 mesh 를 host 가 합성).
 - **webview plugin** — `html` / `markdown`([WebView 호스트 계약](../design/systems/webview.md)) — `rendering=webview`, host 의 네이티브 WebView 오버레이로 그림.
 

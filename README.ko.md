@@ -28,7 +28,7 @@ Tasty 의 모든 API 는 **사용자 행동**(키보드/마우스/OS 네이티�
 
 터미널 위에 세 가지 시스템을 올렸다. 셋 다 GUI 와 CLI 양쪽에서 쓸 수 있다.
 
-### task DAG 기반 에이전트 오케스트레이션
+### workflow 기반 에이전트 오케스트레이션
 
 에이전트가 다른 에이전트에게 일을 맡기면 Tasty 가 순서대로 실행한다.
 
@@ -37,7 +37,7 @@ Tasty 의 모든 API 는 **사용자 행동**(키보드/마우스/OS 네이티�
 - 끝난 작업의 출력을 뒤 작업의 입력으로 넘길 수 있다. reduce 작업은 여러 결과를 하나로 합친다(첫 성공, 전체 수집, JSON 병합, 텍스트 이어붙이기, 사용자 명령).
 - semaphore 는 동시에 도는 에이전트 수를 제한하고, lease 는 자원을 사용 중으로 표시하고, barrier 는 여러 에이전트가 모일 때까지 기다리고, rate limit 은 호출 빈도를 제한한다.
 - 자식 Claude·Codex도 그래프의 노드가 된다. 기본 완료 기준은 Claude의 idle·needs_input, Codex의 idle이다. Codex의 승인 대기는 완료로 처리하지 않는다. 자식이 종료되면 실패 정책을 적용한다.
-- 진행 상황은 탭에서 실시간 그래프로 보고(`tasty new tab --type dag_graph`), CLI 에서는 JSON 이나 Graphviz dot 으로 받는다.
+- 진행 상황은 탭에서 실시간 그래프로 보고(`tasty new tab --type workflow_graph`), CLI 에서는 JSON 이나 Graphviz dot 으로 받는다.
 
 자세한 내용: [`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md)
 
@@ -45,7 +45,7 @@ Tasty 의 모든 API 는 **사용자 행동**(키보드/마우스/OS 네이티�
 
 - 플러그인은 각각 별도의 OS 프로세스로 실행되고 로컬 TCP 위의 JSON 메시지로 호스트와 통신한다. 호스트는 플러그인마다 응답을 확인하고, 응답이 끊긴 플러그인은 플러그인 창의 "확인 필요" 에 표시한다.
 - 호스트가 종료되면 플러그인도 종료하도록 Windows의 Job Object, Linux의 부모 종료 시그널, macOS SDK의 watchdog을 사용한다.
-- 플러그인은 CLI 서브커맨드, IPC 네임스페이스, 자체 서피스 종류(플러그인이 직접 렌더하거나 웹뷰로 표시), 팝업과 도구 메뉴 항목, 파일 핸들러, 설정 페이지, 훅 이벤트, DAG 작업의 완료 판정 규칙을 추가할 수 있다.
+- 플러그인은 CLI 서브커맨드, IPC 네임스페이스, 자체 서피스 종류(플러그인이 직접 렌더하거나 웹뷰로 표시), 팝업과 도구 메뉴 항목, 파일 핸들러, 설정 페이지, 훅 이벤트, workflow 작업의 완료 판정 규칙을 추가할 수 있다.
 - 매니페스트는 플러그인과 호스트의 계약이다. 플러그인이 더하는 기능과 구독·발행할 이벤트를 선언하고, 호스트는 설치·로드 때 충돌과 중복을 검사한다. 매니페스트는 ed25519 로 서명하며, 서명 키를 모르거나 인증되지 않은 플러그인은 설치하기 전에 확인을 받는다.
 - 기본으로 들어 있는 Markdown, Image, HTML, Git, Clipboard 뷰어와 Claude Code, Codex 연동은 모두 외부 플러그인과 같은 SDK 로 만든 플러그인이다.
 
@@ -77,7 +77,7 @@ cargo build --release
 
 ## 핵심 기능
 
-- **여러 AI 에이전트의 작업을 한 터미널에서 조율한다** — task DAG와 barrier·semaphore·lease·reduce·rate-limit으로 병렬 작업을 관리([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
+- **여러 AI 에이전트의 작업을 한 터미널에서 조율한다** — workflow와 barrier·semaphore·lease·reduce·rate-limit으로 병렬 작업을 관리([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
 - **GUI 없이도 완전히 동작한다** — CLI/IPC 만으로 surface 를 만들고 끄고 입출력까지 다룰 수 있어 CI/서버 환경에 그대로 올라간다(headless 빌드: `cargo build --no-default-features` — gui 빌드에 `--headless` 를 줘도 headless 가 되지 않는다, [`docs/features/headless-pty/index.md`](docs/features/headless-pty/index.md))
 - **키보드만으로 화면을 선택·복사한다** — vi 스타일 카피 모드(hjkl 이동·visual 선택·검색)와 GPU 커서 시각화([`docs/features/clipboard/index.md`](docs/features/clipboard/index.md))
 - **배포용 설치 파일을 한 번에 뽑는다** — `cargo build --profile dist` + Justfile 로 DMG / MSI / AppImage 를 자동 빌드

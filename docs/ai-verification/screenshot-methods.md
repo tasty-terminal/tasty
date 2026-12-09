@@ -7,7 +7,7 @@
 | 찍으려는 것 | `ui.screenshot`(CLI `tasty screenshot`) | OS 화면 캡처 |
 |---|---|---|
 | terminal surface | **있다** — `--surface` 로 grid 크기 오프스크린, `--window` 로도 | 있다 |
-| host egui(chrome · explorer · dag_graph · empty) | **있다** — `--window` | 있다 |
+| host egui(chrome · explorer · workflow_graph · empty) | **있다** — `--window` | 있다 |
 | 별도 winit 창(설정 · plugin · preset · 종료 확인) | **있다** — `--window <id>` 명시 | 있다 |
 | plugin egui-mesh(image surface · popup · banner) | **있다** — `--window` | 미측정 (surface 축만 쟀다) |
 | **native WebView(markdown · html)** | **없다** — host chrome 만 나온다 | **있다 — 여기뿐** |
@@ -81,7 +81,7 @@ tasty screenshot --path /abs/win.png --window 2
 | 렌더 경로 | 무엇이 그것으로 그려지나 | `ui.screenshot --window` | OS 화면 캡처 |
 |---|---|---|---|
 | GPU 셰이더 | `terminal` | 콘텐츠 나옴 | 콘텐츠 나옴 |
-| host egui | `empty` · `explorer` · `dag_graph` · chrome 전부 · 별도 winit 창(설정·plugin·preset·종료 확인) | 콘텐츠 나옴 | 콘텐츠 나옴 |
+| host egui | `empty` · `explorer` · `workflow_graph` · chrome 전부 · 별도 winit 창(설정·plugin·preset·종료 확인) | 콘텐츠 나옴 | 콘텐츠 나옴 |
 | plugin egui-mesh | `image` surface, plugin popup, plugin banner | 콘텐츠 나옴 | surface 확인. popup·banner는 미측정 |
 | **native WebView** | **`markdown` · `html`** | **안 나옴** — 아래 chrome 만 | 콘텐츠 나옴 |
 
@@ -301,7 +301,7 @@ PointerRoot 모델이 구해 주는 것은 **포인터**뿐이다. 클릭만으�
 
 **호스트 단축키(`xdotool key alt+w` 등)도 같다.** 포커스를 준 뒤에는 클릭한 surface 에
 `xdotool key` 로 보낸 단축키가 `KeybindingSettings` 경로로 처리된다. 포커스를 빼면
-WebView surface(html·markdown)와 Tasty 가 그리는 surface(터미널·image 같은 egui-mesh·DAG)의
+WebView surface(html·markdown)와 Tasty 가 그리는 surface(터미널·image 같은 egui-mesh·workflow)의
 결과가 갈린다. PointerRoot 에서 키는 포인터 아래 X 창으로 가는데 WebView 는 자기 X 창이라 키를
 받아 호스트로 넘기고, Tasty 가 그리는 surface 는 포커스 없는 main 창이라 키를 받지 못한다.
 그래서 "markdown 은 닫히는데 image 는 안 닫힌다" 같은 surface 종류별 결함처럼 보인다. 포커스를

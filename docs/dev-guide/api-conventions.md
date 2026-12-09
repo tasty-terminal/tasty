@@ -63,7 +63,7 @@ namespace 별 메서드 수는 `crates/tasty-ipc/tests/cli_naming_count_drift.rs
 |---|---|---|---|---|
 | `close workspace` | `--workspace`(`--id`) | u32, 필수 | workspace ID | `workspace.close`의 `id` |
 | `close window` | `--window`(`--id`) | u64, 필수 | window ID | `window.close`의 `id` |
-| `agent` 하위 명령 전체 | `--workspace`(`--workspace-id`) | u32. 명령마다 필수 또는 선택 | workspace ID. `dag-list` 등 선택인 명령은 생략 시 모든 live workspace | 각 메서드의 `workspace_id` |
+| `agent` 하위 명령 전체 | `--workspace`(`--workspace-id`) | u32. 명령마다 필수 또는 선택 | workspace ID. `workflow-list` 등 선택인 명령은 생략 시 모든 live workspace | 각 메서드의 `workspace_id` |
 | `approval request`·`list`·`history`·`summary set`·`summary get` | `--workspace`(`--workspace-id`) | u32. `summary set`·`get`은 필수, 나머지는 선택 | workspace ID. `request`는 생략 시 `--surface`의 workspace, 그다음 활성 workspace. `list`·`history`는 생략 시 필터 없음 | 각 메서드의 `workspace_id` |
 | `approval request` | `--surface`(`--surface-id`) | u32, 선택 | 요청을 묶을 surface ID | `approval.request`의 `surface_id` |
 | `split` | `--surface`(`--target-surface`) | 문자열, 선택 | 숫자 surface ID, `this`, nickname. 해석은 기존 resolver·서버 계약 | `split`의 `target_surface` |

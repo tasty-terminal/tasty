@@ -504,7 +504,7 @@ plugin ID 와 무관하다. 번들 plugin 과 커스텀 plugin 은 같은 조건
 - 매니페스트 `api_version` 이 호스트의 `HOST_API_VERSION` 과 같다. 매니페스트 검증이 이미
   같은 값을 요구하므로 설치된 plugin 은 보통 통과한다. 실행 중 선언한 egui-mesh popup도
   같은 비교만 한다.
-- kind 이름이 host 내장 kind(`terminal`·`empty`·`explorer`·`dag_graph`)가 아니다.
+- kind 이름이 host 내장 kind(`terminal`·`empty`·`explorer`·`workflow_graph`)가 아니다.
 - 다른 plugin 이 같은 kind 이름을 살아 있는 등록으로 갖고 있지 않다. 이미 있으면 **먼저 등록한
   소유자를 유지**하고 나중 선언을 warn 로그와 함께 버린다. 이 경우 `plugin.surface_kind_registered`
   이벤트도 내지 않는다. 같은 plugin 이 다시 등록하면 기존 정의를 유지하고 성공으로 본다. 앞

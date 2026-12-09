@@ -1,18 +1,18 @@
-# DAG 그래프 surface 화면
+# workflow 그래프 surface 화면
 
-- **부모 기획**: [dag-graph](../index.md)
+- **부모 기획**: [workflow-graph](../index.md)
 - **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/dag_view.jsx` · `vendor/ui_kits/terminal/overlays/dag_surfaces.jsx` · `vendor/gallery/dag/index.jsx`
-- **kind**: `dag_graph` (host builtin)
+- **kind**: `workflow_graph` (host builtin)
 
-workspace 의 task DAG 를 노드/엣지 그래프로 **관찰**하는 화면이다. 노드 편집기가 아니다 —
+workspace 의 workflow 를 노드/엣지 그래프로 **관찰**하는 화면이다. 노드 편집기가 아니다 —
 연결 포트나 소켓이 없으며 노드를 드래그하거나 연결할 수 없다. runner 가 진행하는 동안 스스로
-갱신되며, 사용자 조작은 pan / zoom / 선택 / 대상 DAG 전환 / 방향 전환뿐이다.
+갱신되며, 사용자 조작은 pan / zoom / 선택 / 대상 workflow 전환 / 방향 전환뿐이다.
 
 ## 트리거
 
 ```bash
-tasty new tab --pane <PANE> --type dag_graph
-tasty split --level surface --surface <SID> --type dag_graph
+tasty new tab --pane <PANE> --type workflow_graph
+tasty split --level surface --surface <SID> --type workflow_graph
 ```
 
 - 변환 팝업(`Alt+'`)에도 다른 kind 와 같이 나온다 — 파일 입력이 없어 즉시 변환된다
@@ -23,7 +23,7 @@ tasty split --level surface --surface <SID> --type dag_graph
 
 | 영역 | 요소 |
 |------|------|
-| 헤더 | DAG 선택(목록이 2 개 이상일 때만 드롭다운) · `완료/전체` 진척(`font-label` caption 글꼴, `dag-header-count-fg` 색. 건너뛴 task 가 있으면 뒤에 ` · {n} skipped ({k} not selected)`, 목록 행과 같은 규칙) · 러너 배지 · 재개 힌트 · 새로고침 |
+| 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · `완료/전체` 진척(`font-label` caption 글꼴, `dag-header-count-fg` 색. 건너뛴 task 가 있으면 뒤에 ` · {n} skipped ({k} not selected)`, 목록 행과 같은 규칙) · 러너 배지 · 재개 힌트 · 새로고침 |
 | 사이클 배너 | 의존성 사이클일 때만. 사이클을 이루는 task id 나열 |
 | 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `dag-canvas-bg`) · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
 | 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 + 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/종료코드/작업 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼) |
@@ -36,7 +36,7 @@ tasty split --level surface --surface <SID> --type dag_graph
   않는다. 선행 결과를 쓸 수 없어 건너뛴 task(`upstream_unavailable`)는 `SKIPPED` 라벨이다.
   어느 선행이 실패했는지는 상세의 의존성 행에서 읽는다.
 - **호버 툴팁**은 `이름 — 라벨` 한 줄 뒤에 이유 줄을 붙인다. 첫 줄의 라벨은 카드와 같은 경우를
-  고르지만 대문자가 아닌 문장형 문구(`dag.tooltip.*`, 예: `Needs input`, `Postprocess · run 1`)다. 미선택은 "Why: Not selected by the
+  고르지만 대문자가 아닌 문장형 문구(`workflow.tooltip.*`, 예: `Needs input`, `Postprocess · run 1`)다. 미선택은 "Why: Not selected by the
   upstream result", 선행 실패는 "Why: An upstream task did not succeed", 알 수 없음은 기록된
   이유(`Why: {reason}`)와 "Retry or cancel it to let the graph continue.", 입력 대기는 "Waiting for
   a person in the {provider} session · {대기 시간}" 이다. 이유가 없는 노드는 첫 줄만 보인다.
@@ -56,7 +56,7 @@ tasty split --level surface --surface <SID> --type dag_graph
   `agent.task_graph` JSON 엣지는 두 선언을 모두 낸다. `one_of` binding 은 원본마다 한 줄이다.
   전이 엣지는 선택 상태에 따라 굵기와 잉크만 바뀐다: `pending` 1px, `selected` 2px,
   `not_selected`·`unavailable` 은 죽은 경로와 같은 `dag-edge-dim` 실선 잉크로 둔다(숨기지 않는다). 관계는 파선 무늬가 알리고, 선택 노드의 강조색이 가장 앞선다.
-- 파선 배열은 vendor 토큰 `dag-edge-dash-*`(strokeStyle)를 본체 `DagRelation::dash` 와 갤러리
+- 파선 배열은 vendor 토큰 `dag-edge-dash-*`(strokeStyle)를 본체 `WorkflowRelation::dash` 와 갤러리
   `Rel::dash` 두 곳에 옮겨 둔 것이다. 루트 패키지 시험 `edge_dashes_match_the_vendor_tokens` 와
   갤러리 `dash_tokens` 시험(`crates/tasty-gallery/src/catalog/components/dag.rs`)이 각각 토큰 JSON 원본과 양방향으로 대조한다(토큰마다 관계 하나,
   실선 관계에는 토큰 없음). 색은 두 곳 모두 같은 Theme 접근자를 쓴다.
@@ -81,7 +81,7 @@ tasty split --level surface --surface <SID> --type dag_graph
 | 휠 | 세로 pan · `Shift`+휠 가로 pan · `Ctrl`(macOS `Cmd`)+휠 줌(포인터 아래 지점 고정) |
 | 노드 클릭 | 선택 → 상세 표시. 빈 곳 클릭 또는 `Esc` 로 해제 |
 | 상세의 의존성 행 클릭 | 그 노드로 선택 점프 |
-| 상세의 세션 열기 | 입력을 기다리는 agent 세션의 surface 가 보이도록 그 workspace·pane·탭·surface 를 선택한다. 사용자 조작으로만 일어나며 IPC·CLI 경로는 없다. DAG 목록 popup 에서 누르면 popup 을 닫는다 |
+| 상세의 세션 열기 | 입력을 기다리는 agent 세션의 surface 가 보이도록 그 workspace·pane·탭·surface 를 선택한다. 사용자 조작으로만 일어나며 IPC·CLI 경로는 없다. workflow 목록 popup 에서 누르면 popup 을 닫는다 |
 | 줌 클러스터 `fit` | 그래프 전체가 들어오게 맞춤(100% 를 넘겨 확대하지는 않는다) |
 | 줌 클러스터 방향 버튼 | 좌→우 ↔ 위→아래 전환. 선택은 유지된다. 전환 버튼은 양방향 화살표다 |
 | 헤더 새로고침 | 폴링 주기를 기다리지 않고 즉시 다시 읽는다 |
@@ -91,12 +91,12 @@ tasty split --level surface --surface <SID> --type dag_graph
 전부 `KeybindingSettings` 를 거쳐야 하므로([key-mapping](../../../design/policies/key-mapping.md)),
 캔버스가 자체 조합을 박으면 이미 배정된 전역 액션과 조용히 겹친다.
 
-포커스된 DAG의 상세가 열려 있으면 포인터 위치와 무관하게 `Esc`로 닫는다. 팝업 안에서는 상태 필터, 노드 상세, DAG 목록 순으로 돌아간다. 상세 위의 드래그와 휠은 그래프에 전달되지 않는다.
+포커스된 workflow의 상세가 열려 있으면 포인터 위치와 무관하게 `Esc`로 닫는다. 팝업 안에서는 상태 필터, 노드 상세, workflow 목록 순으로 돌아간다. 상세 위의 드래그와 휠은 그래프에 전달되지 않는다.
 
 상세를 열어도 맞춤 배율은 유지된다. 선택한 카드가 상세 뒤에 가려질 때만 카드를 보이는 영역으로 옮기고 미니맵과 줌 버튼은 상세 왼쪽에 배치한다.
 
 줌 클러스터가 헤더가 아니라 캔버스 위에 있는 것은 **조작 대상 옆에 붙어야 손이 왕복하지
-않기** 때문이다. 헤더 띠는 정체성(DAG 이름, 진행 상황, 러너 상태)만 싣는다.
+않기** 때문이다. 헤더 띠는 정체성(workflow 이름, 진행 상황, 러너 상태)만 싣는다.
 
 ### 좁은 폭
 
@@ -129,24 +129,24 @@ tasty split --level surface --surface <SID> --type dag_graph
 |------|------|
 | 첫 폴링 전 | 캔버스 배경만. 0.5 초짜리 스피너 깜빡임을 만들지 않는다 |
 | workspace 에 task 없음 | "No tasks in this workspace" + 해당 workspace id 가 박힌 `task-create` 명령 |
-| 지정한 DAG 가 사라짐 | "DAG not found: `<id>`" + 헤더에서 다른 DAG 를 고르라는 안내. **다른 DAG 로 자동 전환하지 않는다** |
+| 지정한 workflow 가 사라짐 | "workflow not found: `<id>`" + 헤더에서 다른 workflow 를 고르라는 안내. **다른 workflow 로 자동 전환하지 않는다** |
 | 사이클 | 배너 + 사이클 노드 테두리 경고색. 그래프는 그대로 그린다(레이아웃 엔진이 역엣지를 걷어내고 배치한다) |
 | 죽은 경로 | 실패/취소/스킵의 하류 중 아직 terminal 이 아닌 노드는 흐리게, 그 엣지는 불투명도 없이 `dag-edge-dim` 잉크로. `fallback` 엣지는 상류 실패가 발동 조건이라 전파하지 않는다 |
 | 폴링 실패 | 마지막으로 성공한 그래프를 그대로 둔다(일시적 실패로 그래프가 사라졌다 나타나면 더 혼란스럽다) |
 
-task 없음과 사라진 DAG 두 빈 상태는 공용 `tasty_ui_widgets::paint_dag_empty`로 그린다. 갤러리 `dag-states` 예제도 같은 함수와 같은 문구 키를 쓴다. 글리프(24, glyph-dim. 두 바탕과 popup이 같은 잉크) · 제목(body, text-secondary) · 안내(caption, text-muted, measure-sm 폭 줄바꿈)를 `spacing_sm` 간격으로 가운데에 쌓고, 안내의 백틱 구간은 code run으로 그린다. 안내는 줄마다 가운데에 맞추므로 다음 줄로 넘어간 명령도 가운데에 온다.
+task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::paint_workflow_empty`로 그린다. 갤러리 `dag-states` 예제도 같은 함수와 같은 문구 키를 쓴다. 글리프(24, glyph-dim. 두 바탕과 popup이 같은 잉크) · 제목(body, text-secondary) · 안내(caption, text-muted, measure-sm 폭 줄바꿈)를 `spacing_sm` 간격으로 가운데에 쌓고, 안내의 백틱 구간은 code run으로 그린다. 안내는 줄마다 가운데에 맞추므로 다음 줄로 넘어간 명령도 가운데에 온다.
 
 ## 갱신과 비용
 
 - **폴링 0.5 초.** runner tick 과 같은 주기다. 캔버스가 보이는 동안에만
   `request_repaint_after` 를 걸므로 배경 탭은 프레임을 소모하지 않는다.
-- **사용자 조작은 주기를 기다리지 않는다.** 헤더에서 다른 DAG 를 고르거나 새로고침을
+- **사용자 조작은 주기를 기다리지 않는다.** 헤더에서 다른 workflow 를 고르거나 새로고침을
   누르면 폴링 캐시를 무효화해 **다음 프레임에 즉시** 다시 읽는다. 기다리게 두면 고른
-  DAG 대신 이전 그래프가 최대 0.5 초 더 남아, 선택이 반영되지 않은 것처럼 보인다.
+  workflow 대신 이전 그래프가 최대 0.5 초 더 남아, 선택이 반영되지 않은 것처럼 보인다.
 - **레이아웃 캐시 키는 `(노드 id 나열, 엣지 나열, 방향, 치수)`.** `TaskState` 는 키에 들어가지
   않는다 — 상태만 바뀌었는데 좌표를 다시 계산하면 0.5 초마다 노드가 미세하게 튄다. 좌표
   계산은 [`dag-layout`](../../../dev-guide/dag-layout.md) 이 한다.
-- **auto-fit 은 `(DAG, 방향, 뷰포트 버킷)` 조합마다 한 번.** 폴링은 이 키의 어느 성분도
+- **auto-fit 은 `(workflow, 방향, 뷰포트 버킷)` 조합마다 한 번.** 폴링은 이 키의 어느 성분도
   건드리지 않으므로 데이터 갱신이 사용자의 시야를 리셋하지 못한다.
 
 ## 시각 소스

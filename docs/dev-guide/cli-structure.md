@@ -119,7 +119,7 @@ clap 이 첫 문단을 짧은 help(`-h`), 전체를 긴 help(`--help`)로 그대
   사용자 조작을 재현하는 명령이라 표에서 명시적으로 "기타 명령"에 둔다. 루트 첫 부분에는 시작 안내
   (`list surfaces` → `send text` → `read screen`, 개별 도움말과 전체 트리)를 둔다.
   시작 안내의 예시는 `start_examples_parse`가 실제 파서로 확인한다.
-- `tasty agent`: 작업·DAG / 배리어·세마포어 / 임대(lease) / 속도 제한. 명령 경로는 그대로다.
+- `tasty agent`: 작업·workflow / 배리어·세마포어 / 임대(lease) / 속도 제한. 명령 경로는 그대로다.
 - plugin 최상위 명령은 매니페스트의 `help_group`으로 그룹을 정한다. 생략하거나 모르는 값이면
   "플러그인 명령" 그룹이다. `internal = true`인 하위 명령은 그 plugin 도움말의 마지막
   "내부 연동" 그룹에 표시한다. 숨기거나 실행을 막지 않으며 `-a`와 직접 `--help`에도 나온다.
@@ -210,7 +210,7 @@ stderr에는 `errln!`을 사용한다. 쓰기 실패는 더 보고할 채널이 
 
 ## 부모 ID 표 (`format/parent_table.rs`)
 
-child 목록과 작업 DAG를 AI에게 주는 기본 텍스트 형식이다. 표는 CLI가 호스트의 JSON 응답으로 만든다. 호스트 IPC 응답은 표를 모른다.
+child 목록과 workflow를 AI에게 주는 기본 텍스트 형식이다. 표는 CLI가 호스트의 JSON 응답으로 만든다. 호스트 IPC 응답은 표를 모른다.
 
 ```text
 | id | parents | name | state |
@@ -227,7 +227,7 @@ child 목록과 작업 DAG를 AI에게 주는 기본 텍스트 형식이다. 표
 - 값 안의 `\`는 `\\`, `|`는 `\|`, 줄바꿈은 `\n`, 캐리지 리턴은 `\r`로 적고, 그 밖의 제어 문자는 지운다. `parents` 셀의 id 안 쉼표는 `\,`로 적는다.
 - 빈 표는 머리 두 줄이고 종료 코드는 0이다.
 
-DAG의 열은 [에이전트 러너](agent-runner.md)의 DAG 조회 절에, child의 열은 [child 터미널](../features/child-terminal/index.md#children-출력)에 있다. `terminal tree`는 같은 child 열로 여러 단계 트리를 낸다([트리 조회](../features/child-terminal/index.md#트리-조회)).
+workflow의 열은 [에이전트 러너](agent-runner.md)의 workflow 조회 절에, child의 열은 [child 터미널](../features/child-terminal/index.md#children-출력)에 있다. `terminal tree`는 같은 child 열로 여러 단계 트리를 낸다([트리 조회](../features/child-terminal/index.md#트리-조회)).
 
 ## 호스트 오류 출력 (`rpc_error.rs`)
 

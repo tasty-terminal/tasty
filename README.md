@@ -28,7 +28,7 @@ Every Tasty API strictly separates **user actions** (keyboard/mouse/native OS in
 
 Three systems are built on top of the terminal. All three work from both the GUI and the CLI.
 
-### Agent orchestration with a task DAG
+### Agent orchestration with a workflow
 
 Agents hand work to other agents, and Tasty runs it in order.
 
@@ -37,7 +37,7 @@ Agents hand work to other agents, and Tasty runs it in order.
 - A finished task's output can be passed into a later task as input. A reduce task merges several results into one: first success, all, JSON merge, text concatenation, or a custom command.
 - Semaphores limit how many agents run at once, leases mark a resource as taken, barriers wait until several agents have arrived, and rate limits throttle calls.
 - A Claude or Codex child can be a node in the graph. The default completion states are idle or needs_input for Claude, and idle for Codex. Codex approval waits do not complete the node. A child exit invokes the failure policy.
-- Progress shows as a live graph in a tab (`tasty new tab --type dag_graph`) and as JSON or Graphviz dot from the CLI.
+- Progress shows as a live graph in a tab (`tasty new tab --type workflow_graph`) and as JSON or Graphviz dot from the CLI.
 
 Details: [`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md)
 
@@ -45,7 +45,7 @@ Details: [`docs/features/agent-collaboration/index.md`](docs/features/agent-coll
 
 - Every plugin runs as a separate OS process and talks to the host over local TCP with JSON messages. The host checks that each plugin still responds, and one that stops responding is listed under "needs attention" in the plugin window.
 - Plugins are set up to exit when the host exits, using a Job Object on Windows, a parent-death signal on Linux, and an SDK watchdog on macOS.
-- A plugin can add CLI subcommands, IPC namespaces, its own surface types (rendered by the plugin itself or shown in a web view), popups and tool menu entries, file handlers, settings pages, hook events, and completion rules for DAG tasks.
+- A plugin can add CLI subcommands, IPC namespaces, its own surface types (rendered by the plugin itself or shown in a web view), popups and tool menu entries, file handlers, settings pages, hook events, and completion rules for workflow tasks.
 - The manifest is the plugin's contract with the host. It declares what the plugin adds and which events it subscribes to and publishes, and the host checks it for conflicts and duplicates at install and load time. Manifests are signed with ed25519, and a plugin with an unknown key or without verification asks for confirmation before it is installed.
 - The Markdown, Image, HTML, Git, and Clipboard viewers and the Claude Code and Codex integrations that ship with Tasty are plugins built on the same SDK as third-party ones.
 
@@ -77,7 +77,7 @@ cargo build --release
 
 ## Key Features
 
-- **Orchestrate multiple AI agents in one terminal** — a task DAG plus barrier / semaphore / lease / reduce / rate-limit collaboration primitives coordinate parallel work ([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
+- **Orchestrate multiple AI agents in one terminal** — a workflow plus barrier / semaphore / lease / reduce / rate-limit collaboration primitives coordinate parallel work ([`docs/features/agent-collaboration/index.md`](docs/features/agent-collaboration/index.md))
 - **Runs fully headless** — create, tear down, and drive surface I/O with CLI/IPC alone, so it drops straight into CI/server environments (headless build: `cargo build --no-default-features`; the flag `--headless` does not make a GUI build headless, [`docs/features/headless-pty/index.md`](docs/features/headless-pty/index.md))
 - **Select and copy with the keyboard alone** — vi-style copy mode (hjkl movement, visual selection, search) with GPU cursor visualization ([`docs/features/clipboard/index.md`](docs/features/clipboard/index.md))
 - **Produce installers in one step** — `cargo build --profile dist` plus a Justfile wrapper auto-builds DMG / MSI / AppImage

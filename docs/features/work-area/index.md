@@ -97,10 +97,10 @@ Tab 의 SurfaceLayout 트리 leaf, 최하위 컨테이너. 트리 leaf 는 고�
 | `markdown` | Remote | `com.tasty.markdown` plugin (`rendering=webview`) | 네이티브 WebView overlay — plugin 이 sanitize HTML 문서 생성(`RemoteSurface`) | [WebView 호스트 계약](../../design/systems/webview.md). 대용량/파일열기 확인 popup 2개는 surface 가 아니라 egui-mesh popup 기여 |
 | `image` | EguiMesh | `com.tasty.image` plugin (`rendering=egui-mesh`) | plugin 자가 렌더 mesh (비트맵=egui 텍스처) | egui-mesh 등록(api_version·이름 충돌) |
 | `explorer` | Explorer | **host 내장** | egui | host builtin surface |
-| `dag_graph` | DAG | **host 내장** | egui | agent task DAG 뷰 ([agent-collaboration](../agent-collaboration/index.md)) |
+| `workflow_graph` | workflow | **host 내장** | egui | agent workflow 뷰 ([agent-collaboration](../agent-collaboration/index.md)) |
 | `html` | Remote | `com.tasty.html` plugin (`rendering=webview`) | 네이티브 WebView overlay (`RemoteSurface`) | plugin 은 URL/navigation 만 제어 |
 
-- **host 내장**은 `register_builtin_kinds`(`terminal`/`empty`/`explorer`/`dag_graph`) 가 부팅 시 등록.
+- **host 내장**은 `register_builtin_kinds`(`terminal`/`empty`/`explorer`/`workflow_graph`) 가 부팅 시 등록.
 - **egui-mesh plugin surface**(`image`)는 매니페스트의 `[[surface_kinds]]` 가 `rendering="egui-mesh"` 로 선언하고 api_version 이 일치하며 kind 이름이 host 내장·다른 plugin 의 등록과 충돌하지 않으면 `EguiMeshSurface` stand-in 으로 등록된다. 커스텀 plugin 도 같은 조건이다 — 콘텐츠는 plugin 프로세스가 tessellate 한 mesh 를 host 가 합성 (docs/dev-guide/egui-mesh-channel.md). markdown 의 확인 popup 2개는 같은 egui-mesh 채널을 쓰지만 플러그인 시작 시 `popup.declare`로 등록하며 surface kind 로 등록되지 않는다([popup 구현](../../dev-guide/popup-implementation.md)).
 - **webview plugin**(`html`/`markdown`)은 `RemoteSurface` stand-in 위에 host 가 native WebView overlay 를 자동 관리한다. `html` 은 `webview.set_url` IPC 로 URL/navigation 만 제어하고, `markdown` 은 plugin 이 직접 sanitize 된 HTML 문서 전체를 생성해 로드시킨다([WebView 호스트 계약](../../design/systems/webview.md)).
   - **overlay 생성에 실패하면 그 surface 는 비어 있고, 앱은 계속 돈다.** 실패는 두 종류로 갈린다 — 다음 시도에 달라질 수 있는 것(서버 자원 고갈 등)은 상한까지 다시 시도하고, 이 프로세스에서 달라지지 않는 것(창 종류·라이브러리 부재 등)은 한 번에 포기한다. 어느 쪽이든 시도 횟수에 상한이 있어 실패가 무한히 반복되지 않는다. 로그에는 첫 실패와 포기하는 순간만 남고, 포기 줄이 실제로 몇 번 시도했는지를 적는다. 그 surface 를 닫았다 다시 열면 시도 예산도 새로 생긴다. 근거·재검토 조건은 [WebView 호스트 계약](../../design/systems/webview.md).
@@ -108,7 +108,7 @@ Tab 의 SurfaceLayout 트리 leaf, 최하위 컨테이너. 트리 leaf 는 고�
 - 새 kind 는 `SurfaceKindRegistry` 에 동적 등록 — plugin 이 hello 후 추가 가능.
 - **등록된 kind 는 `surface.kinds` / `tasty list surface-kinds` 로 묻는다.** 이 조회가 읽는 것은 매니페스트가 아니라 `SurfaceKindRegistry` — 런타임의 사실이다. 여기 나오는 kind 가 정확히 `--type <kind>` 로 만들 수 있는 kind 이고(끄거나 지운 plugin 의 kind 는 곧바로 빠진다 — [플러그인 제작 가이드](../../dev-guide/plugin-development.md)), host 내장 4 종도 함께 나온다(그쪽은 plugin 이 아니라 어느 `plugin.*` 조회에도 안 나온다). 칸은 kind · 표시명 i18n 키 · icon · **실제** 렌더 경로(`rendering`: `host-egui`/`egui-mesh`/`webview`/`remote`) · 출처(`source`: `host`/`plugin` + `plugin_id`) · 필수 params 다.
 - **`plugin.show` 는 선언과 사실을 갈라 낸다.** `declared_rendering` 이 매니페스트가 요청한 값이고, `registered` 가 그 선언이 **이 plugin 의 것으로** 등록됐는지, `effective_rendering` 이 등록됐을 때 host 가 실제로 쓰는 경로다. kind 이름이 registry 에 있는데 소유자가 다르면(host 내장 kind 를 remote 로 재선언 · 다른 plugin 이 먼저 등록) `registered` 는 false 이고 소유자가 `registered_by`로 나온다. 헤드리스도 `webview`·`remote`·`egui-mesh` 선언을 GUI 와 같이 모두 등록한다(`src/boot/headless_plugins.rs` 의 `register_one_surface_kind` — 서버는 원문·제어를 맡고 렌더는 attach 한 클라이언트가 할 수 있다). 그래서 이 갈림은 kind 소유가 겹칠 때만 난다. `plugin.list` 는 여전히 kind **이름만** 배열로 준다.
-- kind 각각의 동작은 [Surface 종류](../../surfaces/index.md)(terminal/empty/explorer/dag_graph/markdown/image/html). 분류 축·렌더 분기 개념은 [concepts/plugins](../../concepts/plugins.md).
+- kind 각각의 동작은 [Surface 종류](../../surfaces/index.md)(terminal/empty/explorer/workflow_graph/markdown/image/html). 분류 축·렌더 분기 개념은 [concepts/plugins](../../concepts/plugins.md).
 
 ## 인터페이스
 

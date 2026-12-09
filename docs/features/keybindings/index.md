@@ -22,7 +22,7 @@ ESC·Enter처럼 당연하게 쓰이는 기본 조작을 제외한 Tasty 자체 
 
 사이드바 도구 메뉴의 호스트 항목 일곱에는 각각 단축키 필드가 있다:
 `toggle_command_palette`, `open_port_scanner`, `open_remote_tool`, `open_preset_window`,
-`open_tutorial`, `toggle_dag_list`, `open_file_picker`. 팔레트와 DAG 목록을 제외한 다섯
+`open_tutorial`, `toggle_workflow_list`, `open_file_picker`. 팔레트와 workflow 목록을 제외한 다섯
 항목은 네 프리셋 모두 기본값이 비어 있다. 새 기본값을 넣으면 기존 사용자 조합과 충돌할
 수 있고, `remove_conflicts_from_defaults`가 충돌한 기본값을 제거할 수 있기 때문이다.
 plugin 도구의 단축키는 `[[contributes.commands]]`로 선언하고 Plugins 서브탭에서 관리한다.
@@ -378,7 +378,7 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 |------|-------|-----|---------|-------|
 | toggle_settings | ctrl+, | alt+, | ctrl+, | ctrl+, |
 | toggle_notifications | ctrl+shift+i | alt+shift+i | ctrl+shift+i | ctrl+shift+i |
-| toggle_dag_list | alt+y | alt+y | alt+y | alt+y |
+| toggle_workflow_list | alt+y | alt+y | alt+y | alt+y |
 | toggle_child_graph | alt+g | alt+g | alt+g | alt+g |
 | toggle_sidebar | ctrl+shift+b | alt+shift+b | (ctrl 계열) | (ctrl 계열) |
 | fullscreen_stage_exit | escape | escape | escape | escape |

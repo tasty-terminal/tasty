@@ -726,7 +726,7 @@ egui 글자 배치의 배경색은 여백과 반경을 줄 수 없어 위젯이 
 가운데 정렬 안내는 왼쪽 정렬로 배치한 뒤 `center_ui_copy_rows` 로 줄마다 가운데에 옮긴다. 줄 폭은 줄 끝 공백을 빼고 run 채움을 넣어 재므로 CSS `text-align: center` 처럼 채움까지 보이는 모양이 가운데에 온다. 이동 거리는 픽셀에 맞춘다.
 run 하나가 줄 폭보다 길면 egui 가 run 안에서도 자른다. 갤러리는 시안처럼 13 body(text-secondary)와 11 caption(text-muted) 두 예문을 그리며,
 Spec 설명 문장의 `--webhook-port`도 같은 위젯으로 그린다. 세 번째 Spec "Code runs — on raised containers · info modal chips · line start · centred hints"(`draw_followups`)는
-토스트 카드(`toast-bg` 위 `Raised` run), 안내 모달 문단(두 명령, 두 번째가 줄 머리), 가운데 정렬 caption 안내를 그린다. 가운데 안내는 DAG 빈 화면처럼 `measure-sm` 폭에서 줄을 바꾼다(시안 예문은 260). 시안 예문, 본체 문구(`dag.empty.none_hint`), 갤러리 예문은 모두 추천 표기 `--workspace 1` 을 쓴다. 카탈로그 등록은 Hint text Section 의 spec 하나가 세 Spec 을 이어 그린다.
+토스트 카드(`toast-bg` 위 `Raised` run), 안내 모달 문단(두 명령, 두 번째가 줄 머리), 가운데 정렬 caption 안내를 그린다. 가운데 안내는 workflow 빈 화면처럼 `measure-sm` 폭에서 줄을 바꾼다(시안 예문은 260). 시안 예문, 본체 문구(`workflow.empty.none_hint`), 갤러리 예문은 모두 추천 표기 `--workspace 1` 을 쓴다. 카탈로그 등록은 Hint text Section 의 spec 하나가 세 Spec 을 이어 그린다.
 
 ## warning-callout (Components)
 
@@ -1476,8 +1476,8 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 
 디자인 `gallery/dag/index.jsx` (카탈로그 페이지) + `ui_kits/terminal/overlays/dag_view.jsx`
 (상태 어휘 · 노드 카드 · 러너 배지 · 크롬 · 빈 상태) + `dag_surfaces.jsx` (캔버스 · 노드
-상세 · 풀탭 서피스 · 워크스페이스 popup) ↔ 본체 `src/adapters/ui/surface/dag_graph/` +
-`src/adapters/ui/popup/dag_list.rs` ↔ 갤러리 `catalog/components/dag/` (Layouts 페이지
+상세 · 풀탭 서피스 · 워크스페이스 popup) ↔ 본체 `src/adapters/ui/surface/workflow_graph/` +
+`src/adapters/ui/popup/workflow_list.rs` ↔ 갤러리 `catalog/components/dag/` (Layouts 페이지
 `dag-graph` · `dag-phase` · `dag-shell` · `dag-list` 네 섹션).
 디자인 회신(2026-10-07)의 부분 실패 rollup(`◒`·`dag-status-partially-failed*`·필터 7번째),
 실행 중 세부 단계와 이유 줄(`nodeLook`·`nodeTitle`·상세의 입력 대기 알림과 `Why unknown`·목록 행의
@@ -1485,33 +1485,33 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 
 | 디자인 jsx 컴포넌트 | tasty 함수 | 갤러리 항목 |
 |---|---|---|
-| `DagCanvas` | 공통 `tasty_ui_widgets::draw_graph_canvas` + `canvas::DagPainter` | `dag/canvas.rs::paint` → 같은 `draw_graph_canvas` + `SamplePainter` (`dag-canvas` spec). 상태별 모습은 `graph-view-one-component-two-graphs` spec |
+| `DagCanvas` | 공통 `tasty_ui_widgets::draw_graph_canvas` + `canvas::WorkflowPainter` | `dag/canvas.rs::paint` → 같은 `draw_graph_canvas` + `SamplePainter` (`dag-canvas` spec). 상태별 모습은 `graph-view-one-component-two-graphs` spec |
 | `dagLayout()` | `tasty_dag_layout::layout_dag` | 동 crate 직접 호출 (미러 아님 — 아래) |
 | `elbow()` | 공통 `graph_orthogonalize` + `graph_round_corners` | `dag/edges.rs::specimen` → 같은 함수 |
-| `DagNode` | `node::paint_node` → 공통 `paint_dag_card` | `dag/node.rs::paint_card` → 같은 `paint_dag_card` (`dag-node`/`dag-kinds`/`dag-lod` spec) |
-| `DAG_STATUS` / `DAG_KIND` / `DAG_REL` | `model::{DagStatus, DagRelation}` | `dag.rs::{Status, Kind, Rel}` |
-| `DAG_PHASE` / `nodeLook` (실행 중 세부 단계) | `model::NodePhase` + `DagNodeData::{status_label, glyph}` + `node::node_colors` | `dag/phase.rs` 의 `Phase` + `Node::{status_label, glyph, accent, bg, label_fg, border}` (`dag-running-phase` spec) |
-| `nodeTitle` (호버 이유 줄) | `DagNodeData::hover_text` (`DagPainter::hover_text` → 공통 캔버스의 노드 툴팁) | `Node::hover_text` (`dag-why` spec 에 펼쳐 전시) |
-| `DagDetail` 의 입력 대기 알림 · `Why unknown` | `detail::awaiting_notice` · `detail::unknown_reason`. 세션 열기는 `DetailAction::OpenSession` → `draw_dag_graph` 반환값 → `RequestContext::reveal_surface` | `dag/detail.rs::draw_body` (`dag-why` spec 의 두 상세) |
-| 전이 선택·미선택 노드(`routes` 섹션) | `model::{DagRelation, EdgeSelection}` + `node::paint_node` 의 skip 라벨·툴팁 | `dag/routes.rs::draw` (`dag-routes` spec) |
+| `DagNode` | `node::paint_node` → 공통 `paint_workflow_card` | `dag/node.rs::paint_card` → 같은 `paint_workflow_card` (`dag-node`/`dag-kinds`/`dag-lod` spec) |
+| `DAG_STATUS` / `DAG_KIND` / `DAG_REL` | `model::{WorkflowStatus, WorkflowRelation}` | `dag.rs::{Status, Kind, Rel}` |
+| `DAG_PHASE` / `nodeLook` (실행 중 세부 단계) | `model::NodePhase` + `WorkflowNodeData::{status_label, glyph}` + `node::node_colors` | `dag/phase.rs` 의 `Phase` + `Node::{status_label, glyph, accent, bg, label_fg, border}` (`dag-running-phase` spec) |
+| `nodeTitle` (호버 이유 줄) | `WorkflowNodeData::hover_text` (`WorkflowPainter::hover_text` → 공통 캔버스의 노드 툴팁) | `Node::hover_text` (`dag-why` spec 에 펼쳐 전시) |
+| `DagDetail` 의 입력 대기 알림 · `Why unknown` | `detail::awaiting_notice` · `detail::unknown_reason`. 세션 열기는 `DetailAction::OpenSession` → `draw_workflow_graph` 반환값 → `RequestContext::reveal_surface` | `dag/detail.rs::draw_body` (`dag-why` spec 의 두 상세) |
+| 전이 선택·미선택 노드(`routes` 섹션) | `model::{WorkflowRelation, EdgeSelection}` + `node::paint_node` 의 skip 라벨·툴팁 | `dag/routes.rs::draw` (`dag-routes` spec) |
 | `RunnerBadge` | `chrome::runner_badge` + `resume_hint` (헤더 우측) | `dag/runner.rs::paint_badge` + `row` (`dag-runner` spec) |
 | 재개 힌트 캡션 | `chrome::resume_hint` — lead 비례폭 + 명령 mono 2 조각 | `dag/runner.rs::row` (동일 2 조각) |
 | `ZoomCluster` | 공통 `tasty_ui_widgets::draw_zoom_cluster` (캔버스 우하단) | 같은 `draw_zoom_cluster` (`dag-chrome` spec) |
 | `Minimap` | 공통 `paint_graph_minimap` (줌 클러스터 바로 위, 흐린 노드는 `dag-minimap-node-dim`) | 같은 `paint_graph_minimap` (`dag-chrome` spec) |
 | `CycleBanner` | `chrome::draw_cycle_banner` | `dag/chrome.rs::paint_cycle_banner` (`dag-states` spec) |
 | LOD 힌트 칩 | 공통 `graph_paint_lod_chip` (캔버스 안) | 같은 함수 (공통 캔버스 안) |
-| `DagEmpty` | surface `chrome::draw_empty`, 목록 popup `popup/dag_list.rs::draw_empty` → 공용 `tasty_ui_widgets::paint_dag_empty` | `dag/chrome.rs::paint_empty` → 같은 `paint_dag_empty` (`dag-states` spec — surface는 포커스·비포커스 바탕 두 장, 사라진 DAG 한 장, popup·search·filter 변형은 `bg-panel` 위 세 장. 글리프는 모두 `glyph-dim`. 모두 본체 문구 키) |
+| `DagEmpty` | surface `chrome::draw_empty`, 목록 popup `popup/workflow_list.rs::draw_empty` → 공용 `tasty_ui_widgets::paint_workflow_empty` | `dag/chrome.rs::paint_empty` → 같은 `paint_workflow_empty` (`dag-states` spec — surface는 포커스·비포커스 바탕 두 장, 사라진 workflow 한 장, popup·search·filter 변형은 `bg-panel` 위 세 장. 글리프는 모두 `glyph-dim`. 모두 본체 문구 키) |
 | `DagDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `dag/detail.rs::draw_body` (`dag-detail` spec) |
-| `DagSurface` | `render::draw_dag_graph` + `DagChrome::Surface` (헤더는 `chrome::draw_header`) | `dag/surface.rs::paint` (`dag-surface` spec). `focused`를 넘기면 캔버스가 `surface_bed`를 쓰고, 워크스페이스 팝업은 `dag-canvas-bg`를 유지한다 |
+| `DagSurface` | `render::draw_workflow_graph` + `WorkflowChrome::Surface` (헤더는 `chrome::draw_header`) | `dag/surface.rs::paint` (`dag-surface` spec). `focused`를 넘기면 캔버스가 `surface_bed`를 쓰고, 워크스페이스 팝업은 `dag-canvas-bg`를 유지한다 |
 | `DagWindow` 디테일 back bar actions | `chrome::draw_detail_backbar_actions` (줌 클러스터 + 러너 배지) | `dag/window.rs::detail_view` (`dag-window-detail` spec) |
-| `dagRowItems` (DAG 목록 행) | `popup::dag_list::draw_row_trailing` | `dag/rows.rs::trailing` (`dag-rows` spec) |
-| `DagWindow` (워크스페이스 popup) | `popup::dag_list::draw_dag_list_popup` | `dag/window.rs::paint` (`dag-window` · `dag-window-detail` spec) |
+| `dagRowItems` (workflow 목록 행) | `popup::workflow_list::draw_row_trailing` | `dag/rows.rs::trailing` (`dag-rows` spec) |
+| `DagWindow` (워크스페이스 popup) | `popup::workflow_list::draw_workflow_list_popup` | `dag/window.rs::paint` (`dag-window` · `dag-window-detail` spec) |
 
 **공통 뷰와 남은 미러**: 캔버스·카드·미니맵·줌 클러스터·LOD 칩·Drawer 틀은
-[공통 그래프 뷰](graph-view.md)로 옮겨 본체와 갤러리가 같은 함수를 부른다. `render::draw_dag_graph`
-는 `(ui, DagTarget<'_>, &mut DagGraphView, DagChrome)` 로 호스트 상태(폴링 스냅샷)와 본체 문구에
-의존하고 갤러리는 main 바이너리를 의존할 수 없으므로, DAG 헤더 · 러너 배지 · 사이클 배너 · 상세
-내용 · 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다. 다만 DAG 는 **좌표 계산만은 미러가 아니라
+[공통 그래프 뷰](graph-view.md)로 옮겨 본체와 갤러리가 같은 함수를 부른다. `render::draw_workflow_graph`
+는 `(ui, WorkflowTarget<'_>, &mut WorkflowGraphView, WorkflowChrome)` 로 호스트 상태(폴링 스냅샷)와 본체 문구에
+의존하고 갤러리는 main 바이너리를 의존할 수 없으므로, workflow 헤더 · 러너 배지 · 사이클 배너 · 상세
+내용 · 간선 잉크 규칙은 갤러리가 같은 모양으로 다시 그린다. 다만 workflow 는 **좌표 계산만은 미러가 아니라
 같은 코드**다: `tasty-dag-layout` 이 egui/Theme 를 모르는 순수 계산 crate 라 갤러리가 그대로
 의존한다(`crates/tasty-gallery/Cargo.toml`). 디자인 jsx 의 `dagLayout()` 은 시안용 최단 구현
 (longest-path + 중앙정렬)이라 sugiyama 결과와 좌표가 다르고, 갤러리는 **본체가 실제로 그리는
@@ -1534,10 +1534,10 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
   다른 캡션(`Command`·`Dependencies`)과 같이 번역 문구 그대로(`Why unknown`) 그리고, 갤러리 상세는
   시안대로 대문자로 그린다.
 - **탭 머리글 숫자 문구**: 시안은 `{done}/{total} done`, 본체는 기존 번역 문구 `{} / {} done`
-  (`dag.header.progress`)을 유지하고 글꼴·색만 시안에 맞췄다.
+  (`workflow.header.progress`)을 유지하고 글꼴·색만 시안에 맞췄다.
 - **러너 재개 힌트 문구**: 시안은 `tasty dag runner start` 를 적지만 그런 CLI 는 없다. 본체와
   갤러리 모두 실제 명령(`tasty agent task-run --workspace <N> --action start`)을 쓴다.
-- **기본 방향**: 시안 기본은 top-down, 본체 기본은 left-right(`DagDirection::LeftRight` —
+- **기본 방향**: 시안 기본은 top-down, 본체 기본은 left-right(`WorkflowDirection::LeftRight` —
   `agent.task_graph --format dot` 의 `rankdir=LR` 과 멘탈 모델 일치, 168×48 카드가 가로로
   길어 화면 폭을 아낌). 갤러리 specimen 은 시안대로 top-down 으로 전시한다.
 - **줌 클러스터의 방향 아이콘**: fit 셀은 시안·specimen 과 같은 `move` 를 쓴다. 디자인의
@@ -1549,11 +1549,11 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 - **popup 디테일 뷰의 크롬**(차이 아님 — 같은 함수의 두 갈래): 디테일에는 헤더가 없다.
   `DrillDown` 의 **back bar 가 그 화면의 크롬**이고, 그 actions 슬롯이 줌 클러스터(읽는
   순서로 줌 → 러너이므로 슬롯이 오른쪽부터 채워지는 것을 뒤집어 넣는다)와 러너 배지를
-  든다. 캔버스 우하단 줌 클러스터도, DAG 선택기도 디테일에서는 안 그린다 — 한 DAG 를 이미
+  든다. 캔버스 우하단 줌 클러스터도, workflow 선택기도 디테일에서는 안 그린다 — 한 workflow 를 이미
   고르고 들어온 화면이라 고를 것이 없고, 같은 조작을 한 화면에 두 번 두지 않는다.
 
-  렌더는 여전히 한 벌이다(`render::draw_dag_graph`). 크롬을 누가 드는가만
-  [`DagChrome`](../../../src/adapters/ui/surface/dag_graph/render.rs)(공통 `GraphFrame` 의 DAG 판)로 갈라, 탭 surface 는
+  렌더는 여전히 한 벌이다(`render::draw_workflow_graph`). 크롬을 누가 드는가만
+  [`WorkflowChrome`](../../../src/adapters/ui/surface/workflow_graph/render.rs)(공통 `GraphFrame` 의 workflow 판)로 갈라, 탭 surface 는
   `Surface`(헤더 + 캔버스 오버레이), popup 디테일은 `Popup(이미 눌린 조작)` 을 받는다. back bar
   는 본문보다 먼저 그려지므로 조작은 그 프레임 안에 답이 나와 있고, popup 쪽이 그 값을 본문
   호출로 넘긴다.

@@ -29,7 +29,7 @@ tasty-ui-widgets     layout / 위젯 primitive (본 문서)
 | `DrillDown::show(ui, theme, list, detail, actions)` | master→detail content-swap idiom — controlled `view`, 디테일 back bar(←+제목+actions) + 내부 스크롤 |
 | `ListCtrl::show(ui, theme, items, selected)` | 행 선택형 내비게이션 리스트 — DrillDown 과 짝 (`clicked` 인덱스 반환) |
 
-사용 사이트: `DrillDown`/`ListCtrl` — 본체 settings Keybindings(프리셋·import/export)와 DAG 목록 popup, 갤러리 데모. 나머지 넷 — 갤러리 데모만.
+사용 사이트: `DrillDown`/`ListCtrl` — 본체 settings Keybindings(프리셋·import/export)와 workflow 목록 popup, 갤러리 데모. 나머지 넷 — 갤러리 데모만.
 
 ## Layout 토큰 (`tokens` 모듈)
 
@@ -175,7 +175,7 @@ Table 빌더의 길이 setter(`header_pad_x`·`header_pad_right`·`header_height
 
 ## 공통 그래프 뷰
 
-`graph_view` 모듈(crate 루트 재수출)은 노드·간선 그래프의 캔버스, 줌 클러스터, 미니맵, LOD 칩, 상세 Drawer 틀, DAG 카드를 제공한다. 데이터는 `GraphData` 계약으로, 카드 내용과 간선 잉크는 `GraphPainter`로, 문구는 `GraphChromeLabels`·`DagCardView`로 받는다. 본체 DAG surface·popup과 갤러리 DAG 예제가 함께 쓴다. 계약과 책임 경계는 [공통 그래프 뷰](../design/systems/graph-view.md)에 있다.
+`graph_view` 모듈(crate 루트 재수출)은 노드·간선 그래프의 캔버스, 줌 클러스터, 미니맵, LOD 칩, 상세 Drawer 틀, workflow 카드를 제공한다. 데이터는 `GraphData` 계약으로, 카드 내용과 간선 잉크는 `GraphPainter`로, 문구는 `GraphChromeLabels`·`WorkflowCardView`로 받는다. 본체 workflow surface·popup과 갤러리 workflow 예제가 함께 쓴다. 계약과 책임 경계는 [공통 그래프 뷰](../design/systems/graph-view.md)에 있다.
 
 ## 폴더 선택 footer
 

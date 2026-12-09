@@ -1,11 +1,11 @@
-# DAG 목록 popup
+# workflow 목록 popup
 
 - **부모 기획**: [../index.md](../index.md)
 - **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/dag_surfaces.jsx` 의 `DagWindow` · `dagRowItems`
-- **popup id**: `dag_list` · **스코프**: `PopupScope::Workspace`
+- **popup id**: `workflow_list` · **스코프**: `PopupScope::Workspace`
 
-DAG 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로 점유하는
-[DAG 그래프 surface](../../../surfaces/dag-graph/index.md) 와 같은 데이터를 보지만, 목록에서 시작해
+workflow 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로 점유하는
+[workflow 그래프 surface](../../../surfaces/workflow-graph/index.md) 와 같은 데이터를 보지만, 목록에서 시작해
 하나를 고르면 같은 영역이 그 그래프로 교체된다(`DrillDown`). back bar 로 목록에 돌아온다.
 
 `PopupScope::Workspace`에 속하므로 다른 workspace로 전환하면 숨겨지고, 돌아오면
@@ -13,8 +13,8 @@ DAG 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로
 
 ## 트리거
 
-- 도구 메뉴 → `Task DAGs`
-- 단축키 — `KeybindingSettings.toggle_dag_list`(기본 `Alt+Y`).
+- 도구 메뉴 → `Workflows`
+- 단축키 — `KeybindingSettings.toggle_workflow_list`(기본 `Alt+Y`).
   설정 → 단축키 → General 에서 바꾼다([../../keybindings/index.md](../../keybindings/index.md)).
 
 여는 경로는 둘 다 `UiIntent::OpenPopup` / `TogglePopup` +
@@ -23,42 +23,42 @@ DAG 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로
 
 release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사용자 조작을 재현하는
 기능은 [debug IPC](../../../dev-guide/debug-ipc.md)로 제한한다. 에이전트는
-`agent.dag_list` / `agent.dag_get`으로 같은 데이터를 조회한다.
+`agent.workflow_list` / `agent.workflow_get`으로 같은 데이터를 조회한다.
 
 ## UI 요소 인벤토리
 
 | 영역 | 요소 |
 |------|------|
-| 타이틀바 | gitTree 아이콘 · "Task DAGs" · 닫기. 드래그 핸들 |
+| 타이틀바 | gitTree 아이콘 · "Workflows" · 닫기. 드래그 핸들 |
 | 검색·필터 줄 | 검색 입력(이름 / workspace 이름) · 상태 **다중선택** 드롭다운(rollup 6 종) |
 | 토글 줄 | "이 워크스페이스만" 체크박스 |
-| 목록 | DAG 행(스크롤). 비면 빈 상태 2 종 |
-| 푸터 | `보이는 수 of 전체 수 DAGs`(mono) · 닫기 버튼 |
-| 디테일 | back bar(← + DAG 이름 + actions 슬롯에 줌 클러스터 · 러너 배지) + [그래프 화면 한 벌](../../../surfaces/dag-graph/screens/graph.md)의 캔버스·시트 |
+| 목록 | workflow 행(스크롤). 비면 빈 상태 2 종 |
+| 푸터 | `보이는 수 of 전체 수 workflows`(mono) · 닫기 버튼 |
+| 디테일 | back bar(← + workflow 이름 + actions 슬롯에 줌 클러스터 · 러너 배지) + [그래프 화면 한 벌](../../../surfaces/workflow-graph/screens/graph.md)의 캔버스·시트 |
 
 ### 목록 행
 
-`ListCtrl` 행 하나 = gitTree 아이콘 + DAG 이름 + `workspace · 마지막 갱신` 설명 +
+`ListCtrl` 행 하나 = gitTree 아이콘 + workflow 이름 + `workspace · 마지막 갱신` 설명 +
 trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
 
-- **출처 태그** — `source == "derived"` 일 때만. 사용자가 `metadata.dag` 로 선언한 그룹이
+- **출처 태그** — `source == "derived"` 일 때만. 사용자가 `metadata.workflow` 로 선언한 그룹이
   아니라 의존 연결성에서 도출됐다는 표시다(도출 규칙은 [부모 기획](../index.md)).
 - **입력 대기 수** — agent 세션이 사람의 입력을 기다리는 task(`state_counts.awaiting_input`)가
-  있을 때만 rollup 앞에 고정폭 caption 으로 `! {n} needs input`(`dag_list.awaiting`)을
+  있을 때만 rollup 앞에 고정폭 caption 으로 `! {n} needs input`(`workflow_list.awaiting`)을
   `dag-phase-awaiting-label` 색으로 붙인다. rollup 은 그대로 실행 중이다.
-- **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. DAG의 대표 상태는 아래의
+- **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. workflow의 대표 상태는 아래의
   7종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
   `-label` 색상에서 읽는다.
 - **`완료/전체`** — 고정폭 숫자로 정확한 수를 보여준다. 진행 막대는 쓰지 않는다.
   완료 수에는 성공뿐 아니라 실패·취소·건너뜀처럼 더 이상 진행되지 않는 task도 포함한다.
   건너뛴 task 가 있으면 같은 글자 뒤에 ` · {n} skipped ({k} not selected)` 를 붙인다. 괄호는
   경로가 선택되지 않아 건너뛴 task(`state_counts.not_selected`)가 있을 때만 붙고, 누를 수 없다.
-  문구는 `dag.count.skipped` · `dag.count.not_selected` 다.
+  문구는 `workflow.count.skipped` · `workflow.count.not_selected` 다.
 
 ### 상태 필터
 
-체크박스 **다중선택** 드롭다운이다. 한 상태만 고를 수 있으면 "아직 안 끝난 DAG"(대기 +
-준비 + 실행중)나 "끝난 DAG"(성공 + 건너뜀)를 한 번에 볼 수 없다 — 사람이 이 목록을 여는
+체크박스 **다중선택** 드롭다운이다. 한 상태만 고를 수 있으면 "아직 안 끝난 workflow"(대기 +
+준비 + 실행중)나 "끝난 workflow"(성공 + 건너뜀)를 한 번에 볼 수 없다 — 사람이 이 목록을 여는
 용건이 대개 그 둘이다.
 
 - **아무것도 안 켜면 전체 통과.** 기본값이 이것이라 "모든 상태" 를 따로 고르는 항목이 없다.
@@ -72,39 +72,39 @@ trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
   규약이라 상세는 `crates/tasty-ui-widgets/src/multi_select.rs`.
 
 필터에는 rollup의 7종을 대기·준비·실행중·성공·부분 실패·실패·건너뜀 순서로 표시한다.
-개별 task의 취소·알 수 없음은 DAG의 대표 상태로 나오지 않는다. 취소가 섞이면 건너뜀으로,
+개별 task의 취소·알 수 없음은 workflow의 대표 상태로 나오지 않는다. 취소가 섞이면 건너뜀으로,
 알 수 없음이 남으면 대기로 집계한다. 필터 값과 실제 rollup 값이 일치하는지는 시험으로 확인한다.
 
 부분 실패(`partially_failed`)는 더 진행할 수 없고 복구되지 않은 실패가 있지만 끝까지 성공한
-갈래도 있는 DAG 다. DAG 요약 전용 상태라 task 하나의 상태로는 나오지 않는다. 글리프 `◒`,
-색 `dag-status-partially-failed*`(accent-attention), 라벨 `dag.status.partially_failed`
-(en `PARTIALLY FAILED`, ko `일부 실패`, ja `一部失敗`)를 쓴다. DAG 화면의 DAG 선택 목록도 같은
+갈래도 있는 workflow 다. workflow 요약 전용 상태라 task 하나의 상태로는 나오지 않는다. 글리프 `◒`,
+색 `dag-status-partially-failed*`(accent-attention), 라벨 `workflow.status.partially_failed`
+(en `PARTIALLY FAILED`, ko `일부 실패`, ja `一部失敗`)를 쓴다. workflow 화면의 workflow 선택 목록도 같은
 글리프를 붙인다.
 
 ### 목록의 범위 — 전 workspace
 
 창이 workspace 스코프인 것과 **목록의 범위**는 별개다. 목록은 기본적으로 전 workspace 의
-DAG 를 나열하고 행마다 소속 workspace 를 보여준다:
+workflow 를 나열하고 행마다 소속 workspace 를 보여준다:
 
-- `agent.dag_list` 가 `workspace_id` 생략 시 살아있는 전 workspace 를 훑도록 설계돼 있고
+- `agent.workflow_list` 가 `workspace_id` 생략 시 살아있는 전 workspace 를 훑도록 설계돼 있고
   ([포커스 정책](../../../design/policies/focus.md) — 포커스 독립성), 화면이 그 설계를 좁힐 이유가 없다.
-- 사람이 DAG 를 찾을 때의 실제 질문이 "어느 워크스페이스에 뒀더라" 인 경우가 흔하다.
+- 사람이 workflow 를 찾을 때의 실제 질문이 "어느 워크스페이스에 뒀더라" 인 경우가 흔하다.
 
 좁히고 싶으면 "이 워크스페이스만" 토글을 쓴다.
 
 ### 표시 순서 — 최근 갱신순
 
-목록은 **가장 최근에 움직인 DAG 가 맨 위**다. 정렬 키는 `updated_at` 내림차순 — 소속 task 의
+목록은 **가장 최근에 움직인 workflow 가 맨 위**다. 정렬 키는 `updated_at` 내림차순 — 소속 task 의
 (`finished_at` ∪ `started_at` ∪ `created_at`) 최대값이라 "방금 만든 것" 과 "방금 움직인 것" 을
 둘 다 위로 올린다. 최근 작업을 찾기 위한 순서다. 정렬 방향을 바꾸는 UI 는 없다.
 
 동률은 `id` 내림차순, 그래도 같으면 소속 workspace id 오름차순으로 끊는다. explicit id
-(`d:<metadata.dag>`)는 사용자가 정한 키라 workspace 가 다르면 같은 값이 나올 수 있어 세 키를
+(`m:<metadata.workflow>`)는 사용자가 정한 키라 workspace 가 다르면 같은 값이 나올 수 있어 세 키를
 모두 써야 전순서가 된다 — 아무것도 안 움직이는 동안 폴링이 여러 번 돌아도 행이 자리를
 바꾸지 않는다.
 
-**`agent.dag_list` 응답 순서는 이와 다르고, 바뀌지 않는다.** 응답은 (workspace 순회 순서,
-DAG id 오름차순)이며 이 고정된 순서는 화면이 선택 상태를 id 로 들고 폴링마다 재계산하기 위한
+**`agent.workflow_list` 응답 순서는 이와 다르고, 바뀌지 않는다.** 응답은 (workspace 순회 순서,
+workflow id 오름차순)이며 이 고정된 순서는 화면이 선택 상태를 id 로 들고 폴링마다 재계산하기 위한
 계약이자 CLI/IPC 소비자가 함께 보는 값이다. 표시 순서는 화면의 관심사이므로 popup 이 받은
 목록을 자기 쪽에서 다시 정렬한다.
 
@@ -118,46 +118,46 @@ DAG id 오름차순)이며 이 고정된 순서는 화면이 선택 상태를 id
 | `Esc`(디테일) | 목록으로 한 걸음. 창이 바로 닫히지 않는다 |
 | `Esc`(목록) | 창을 닫는다 |
 | 단축키 재입력 | popup 이 **포커스를 쥐고 있는 동안에는 닫히지 않는다**(아래) |
-| 디테일 안 | pan / zoom / 선택 / 방향 전환. **대상 DAG 전환은 없다** — 목록에서 이미 골랐다 |
-| 테두리 드래그(목록·디테일) | 팝업 크기 조절. 테두리 위에서 리사이즈 커서만 바뀌고 그립은 그리지 않는다. 최소 크기는 선언(`defs.rs`의 `dag_list`)을 따르고 워크스페이스 범위 안에서 접히지 않을 만큼까지 커진다. 조절한 크기는 목록·디테일 왕복과 워크스페이스 전환 뒤에도 이어지고, 닫고 다시 열면 기본 크기다 |
+| 디테일 안 | pan / zoom / 선택 / 방향 전환. **대상 workflow 전환은 없다** — 목록에서 이미 골랐다 |
+| 테두리 드래그(목록·디테일) | 팝업 크기 조절. 테두리 위에서 리사이즈 커서만 바뀌고 그립은 그리지 않는다. 최소 크기는 선언(`defs.rs`의 `workflow_list`)을 따르고 워크스페이스 범위 안에서 접히지 않을 만큼까지 커진다. 조절한 크기는 목록·디테일 왕복과 워크스페이스 전환 뒤에도 이어지고, 닫고 다시 열면 기본 크기다 |
 
-`toggle_dag_list` 는 토글 바인딩이지만 실사용에서는 **여는 쪽으로만** 동작한다: 이
+`toggle_workflow_list` 는 토글 바인딩이지만 실사용에서는 **여는 쪽으로만** 동작한다: 이
 popup 은 workspace 범위를 덮으므로 포커스를 쥔 동안 덮인 범위의 단축키(workspace level 인
-`toggle_dag_list` 포함)는 돌지 않는다([입력 계층의 키 입력 경로](../../../architecture/input-layer.md#키-입력-경로)).
+`toggle_workflow_list` 포함)는 돌지 않는다([입력 계층의 키 입력 경로](../../../architecture/input-layer.md#키-입력-경로)).
 명령 팔레트도 같다. 포커스를 다른 곳에 준 뒤 다시 누르면 정상적으로 닫힌다. 닫는
 경로는 `Esc`(디테일에서는 목록으로 한 걸음) · 타이틀바 X · 푸터 Close 버튼이다.
 
 상태 필터가 열려 있으면 `Esc`는 필터만 닫는다. 창의 `Esc` 처리에서 본문 렌더링까지
 건너뛰면 드롭다운이 키를 처리할 수 없으므로 본문은 계속 그린다.
 
-디테일은 surface와 같은 `draw_dag_graph`를 사용하고, 대상 `dag_id`와 `direction`은
+디테일은 surface와 같은 `draw_workflow_graph`를 사용하고, 대상 `workflow_id`와 `direction`은
 popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽 288px를 덮고 본문 폭 480px 미만에서는 캔버스 전체를 덮는다. `Esc`를 누르면 노드 상세가 먼저 닫힌다. 그래프에서 다시 누르면 목록으로 돌아간다.
 
-`DagChrome::BackBar`에서는 그래프 헤더와 캔버스의 줌 버튼을 숨기고 back bar에 줌 버튼과
+`WorkflowChrome::BackBar`에서는 그래프 헤더와 캔버스의 줌 버튼을 숨기고 back bar에 줌 버튼과
 러너 배지를 배치한다. back bar는 본문보다 먼저 그리므로 조작 결과를 같은 프레임에
-본문에 전달한다. 대상 DAG는 목록에서 이미 골랐으므로 디테일에는 DAG 선택기가 없다.
+본문에 전달한다. 대상 workflow는 목록에서 이미 골랐으므로 디테일에는 workflow 선택기가 없다.
 
 ## 상태별 시각
 
 | 상태 | 화면 |
 |------|------|
-| DAG 가 하나도 없음 | gitTree 글리프 + "No DAGs yet" + 의존 관계로 묶인 task 가 여기 나타난다는 안내. 워크스페이스 id 가 든 명령은 넣지 않는다 |
-| 검색어에 맞는 DAG 가 없음 | search 글리프 + "No DAGs match “{검색어}”" + 필터를 지우거나 범위를 모든 워크스페이스로 넓히라는 안내 |
-| 검색어 없이 상태 필터·"이 워크스페이스만" 범위로 전부 걸러냄 | filter(funnel) 글리프 + "No DAGs match the current filters"(`dag.popup.no_match_filtered`) + 검색 무매치와 같은 안내(`dag.popup.no_match_hint`). 공백뿐인 검색어도 검색어 없음으로 본다 |
+| workflow 가 하나도 없음 | gitTree 글리프 + "No workflows yet" + 의존 관계로 묶인 task 가 여기 나타난다는 안내. 워크스페이스 id 가 든 명령은 넣지 않는다 |
+| 검색어에 맞는 workflow 가 없음 | search 글리프 + "No workflows match “{검색어}”" + 필터를 지우거나 범위를 모든 워크스페이스로 넓히라는 안내 |
+| 검색어 없이 상태 필터·"이 워크스페이스만" 범위로 전부 걸러냄 | filter(funnel) 글리프 + "No workflows match the current filters"(`workflow.popup.no_match_filtered`) + 검색 무매치와 같은 안내(`workflow.popup.no_match_hint`). 공백뿐인 검색어도 검색어 없음으로 본다 |
 | 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다(그래프 폴링과 같은 계약) |
 | 다른 workspace 활성 | popup 자체가 그려지지 않는다. 복귀 시 상태 그대로 다시 뜬다 |
-| 디테일 안의 상태들 | [그래프 surface 문서](../../../surfaces/dag-graph/screens/graph.md#상태별-시각) 와 동일 |
+| 디테일 안의 상태들 | [그래프 surface 문서](../../../surfaces/workflow-graph/screens/graph.md#상태별-시각) 와 동일 |
 
-빈 목록 세 경우는 DAG surface 와 같은 공용 `tasty_ui_widgets::paint_dag_empty`로 목록 영역(검색 줄·토글 줄과 푸터 사이)의 세로 가운데에 그린다. 갤러리 `dag-states` 예제가 DAG 없음과 검색 무매치 두 경우를 같은 함수와 같은 문구 키로 보여 준다.
+빈 목록 세 경우는 workflow surface 와 같은 공용 `tasty_ui_widgets::paint_workflow_empty`로 목록 영역(검색 줄·토글 줄과 푸터 사이)의 세로 가운데에 그린다. 갤러리 `dag-states` 예제가 workflow 없음과 검색 무매치 두 경우를 같은 함수와 같은 문구 키로 보여 준다.
 
 ## 갱신과 비용
 
 목록과 그래프 모두 **0.5 초** 주기로 다시 읽는다(runner tick 과 같은 주기). 열려 있는 동안만
 `request_repaint_after` 를 걸고, 스코프 밖 workspace 에서는 draw 자체가 돌지 않으므로 예약도
-남지 않는다. 그래프 쪽 폴링 게이트는 surface 와 **같은 함수**(`GraphSource::poll_if_stale` 의 DAG 구현 `DagGraphSource`)를
+남지 않는다. 그래프 쪽 폴링 게이트는 surface 와 **같은 함수**(`GraphSource::poll_if_stale` 의 workflow 구현 `WorkflowGraphSource`)를
 쓴다 — 주기와 실패 처리가 두 경로에서 갈라질 수 없게 한 지점으로 모았다.
 
-목록도 [그래프의 App 조회 서비스](../../../surfaces/dag-graph/index.md#조회-소유와-취소)를 사용한다.
+목록도 [그래프의 App 조회 서비스](../../../surfaces/workflow-graph/index.md#조회-소유와-취소)를 사용한다.
 그리는 함수에서 공유 task store를 잠그지 않는다. 현재 engine의 workspace 목록이
 바뀌면 이전 요청과 행을 버리고 다시 읽으며, 닫기·재열기는 이전 수신 핸들을 폐기한다.
 일시적 읽기 실패에는 마지막 정상 목록을 유지하고, 소유 세대가 달라진 응답은 버린다.
@@ -165,7 +165,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 ## 영속
 
 **없다.** popup 은 surface 가 아니라 레이아웃 snapshot/restore 대상이 아니고, 상태 전부가
-인스턴스 데이터(`PopupPayload::DagList`)라 닫으면 인스턴스와 함께 사라진다. 그래서 어떻게 닫든
+인스턴스 데이터(`PopupPayload::WorkflowList`)라 닫으면 인스턴스와 함께 사라진다. 그래서 어떻게 닫든
 다음 open 은 새 데이터로 **목록 뷰**에서 시작한다([popup-implementation](../../../dev-guide/popup-implementation.md)).
 
 ## 시각 소스
@@ -174,7 +174,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 레이아웃 수치의 단일 출처. 크기 560 × 460 은 `component.dag-popup-width` / `-height` 토큰이다.
 
 디테일 뷰의 배치는 시안과 같다 — 헤더 없음, back bar actions 슬롯이 줌 클러스터와 러너
-배지를 든다. 렌더는 여전히 그래프 화면 한 벌이고, **헤더와 조작 버튼의 위치**만 `DagChrome` 두
+배지를 든다. 렌더는 여전히 그래프 화면 한 벌이고, **헤더와 조작 버튼의 위치**만 `WorkflowChrome` 두
 갈래로 갈린다(탭 surface = `Own`, popup 디테일 = `BackBar`).
 
 ## 갤러리 specimen

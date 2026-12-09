@@ -337,4 +337,4 @@ explorer 칸마다 최근 10 단계(`history::MAX_STEPS`)의 되돌리기 이력
 
 - Given 복사 쓰기 중 디스크 공간 부족 오류가 발생한다, When 실패한 항목의 준비 중 사본을 정리한다, Then 원본과 기존 목적지 파일은 유지되고 부분 사본은 공개하지 않는다. 먼저 끝난 항목은 성공으로 남고 실패한 항목만 재시도 대상이다(`storage_failure_tests.rs`). 시험은 작업별 쓰기 실패를 주입하며 실제 디스크를 가득 채우지 않는다.
 
-- Given App 종료 중 Explorer·이미지·로컬 읽기·DAG 읽기 worker가 남아 있다, When 기존 종료 시한에 도달한다, Then 더 기다리지 않고 시한을 지우며 미회수 경고를 한 번 남긴다. 남은 worker를 join한 것으로 바꾸지는 않는다. `explorer_shutdown_wait_tests.rs`는 App이 위임하는 같은 시한 판정에 현재 시각과 남은 수를 주입한다. 실제 worker 회수와 취소 뒤 임시 사본 정리는 `explorer_files/tests.rs`에서 별도로 검사한다.
+- Given App 종료 중 Explorer·이미지·로컬 읽기·workflow 읽기 worker가 남아 있다, When 기존 종료 시한에 도달한다, Then 더 기다리지 않고 시한을 지우며 미회수 경고를 한 번 남긴다. 남은 worker를 join한 것으로 바꾸지는 않는다. `explorer_shutdown_wait_tests.rs`는 App이 위임하는 같은 시한 판정에 현재 시각과 남은 수를 주입한다. 실제 worker 회수와 취소 뒤 임시 사본 정리는 `explorer_files/tests.rs`에서 별도로 검사한다.

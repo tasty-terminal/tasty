@@ -20,7 +20,7 @@
   - Remote connections → 원격 접속 popup
   - Presets → 레이아웃 프리셋 창
   - Tutorial → 튜토리얼 토픽 popup
-  - Task DAGs → DAG 목록 popup (**workspace 스코프** — 아래 참조)
+  - Workflows → workflow 목록 popup (**workspace 스코프** — 아래 참조)
   - Open File → 네이티브 파일 피커
 - **플러그인 기여 항목**: 활성 plugin 이 `[[contributes.tool]]` 로 선언한 항목. `MainViewState::tool_registry` 에 동기화된다.
 
@@ -30,7 +30,7 @@
 
 ### 항목 실행 (`run_tool`)
 
-- **빌트인**: 해당 popup 을 연다 (`BuiltinAction::OpenPopup` — 중앙 정렬 + 포커스). 대상 스코프를 여는 시점에야 아는 항목은 `BuiltinAction::OpenWorkspacePopup` 으로 갈라져 `OpenRequest::new(id, PopupScope::Workspace(활성 workspace ID)).centered().focused()` 로 연다(현재 Task DAGs 하나). 별도 winit 창(`OpenWindow`)·파일 피커(`OpenFilePicker`)도 각각 자기 분기를 쓴다.
+- **빌트인**: 해당 popup 을 연다 (`BuiltinAction::OpenPopup` — 중앙 정렬 + 포커스). 대상 스코프를 여는 시점에야 아는 항목은 `BuiltinAction::OpenWorkspacePopup` 으로 갈라져 `OpenRequest::new(id, PopupScope::Workspace(활성 workspace ID)).centered().focused()` 로 연다(현재 Workflows 하나). 별도 winit 창(`OpenWindow`)·파일 피커(`OpenFilePicker`)도 각각 자기 분기를 쓴다.
 - **플러그인**: `ToolAction` 종류별 — 이벤트 발생 또는 `<plugin_id>/<popup_id>` 형식 popup open (활성 surface 의 상속 cwd 를 실어 전달).
 - **실행 대상**: 플러그인 항목의 대상 surface 는 누른 시점에 정한다(`MainViewState::command_surface_target`). 실행할 때 포커스를 다시 읽지 않는다.
 - **생성 대기 중인 항목**: mirror workspace 에서 새 탭·분할 결과를 기다리는 초안이 선택돼 있으면 그 초안이 대상이다. popup 을 여는 항목(`surface`·`window` 선언 모두)은 활성이고, 누르면 초안에 걸어 두었다가 생성된 surface 를 대상으로 연다. 대기 중 사용자가 다른 surface 를 골라도 생성된 surface 에서 연다. 같은 초안에 건 명령은 누른 순서대로 실행한다. 요청이 실패하거나 연결 세대가 끝나거나 기준 surface 가 사라지거나 합쳐진 결과에서 생성 surface 를 하나로 정할 수 없으면 실행하지 않고 info 로그만 남긴다. 실행 직전에 생성된 surface 가 이미 닫혔어도 같다. `event` 항목은 대상 surface 를 쓰지 않으므로 바로 실행한다. `open_surface` 항목은 pane 에 탭을 여는 명령이라 구조 명령과 같이 판정한다. 새 탭·surface 분할 초안이면 초안이 기댄 기존 pane 에 바로 열고(cwd 원본은 누른 때 초안 뒤 탭에서 골라져 있던 surface), 새 pane 초안이면 걸어 두었다가 생성된 surface 의 pane 에 연다([attach 동작](../../dev-guide/attach-behavior.md)). 초안이 이미 끝났으면 열지도 알리지도 않는다. 보관과 정산은 `state::attach_pending::deferred`, 실행은 `tools_menu::run_deferred_tools`(App 의 팝업 열기 단계가 팝업 요청을 꺼내기 전에 부른다)다.
@@ -45,7 +45,7 @@
   - Remote connections → [`features/remote-profiles/`](../remote-profiles/index.md)
   - Presets → [`features/layout-presets/`](../layout-presets/index.md)
   - Tutorial → [`features/tutorial/`](../tutorial/index.md)
-  - Task DAGs → [`features/agent-collaboration/screens/dag-list-popup.md`](../agent-collaboration/screens/dag-list-popup.md)
+  - Workflows → [`features/agent-collaboration/screens/workflow-list-popup.md`](../agent-collaboration/screens/workflow-list-popup.md)
   - Open File → [`features/native-file-picker/`](../native-file-picker/index.md)
   - 플러그인 기여 도구 → **[번들 플러그인 문서](../../plugins/index.md)** (예: [clipboard-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/clipboard-viewer/index.md) · [git-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/git-viewer/index.md)). 이 메뉴 문서에는 항목을 나열하지 않는다 — 공식 플러그인 메뉴는 해당 플러그인 쪽에서 다룬다.
 
@@ -56,7 +56,7 @@
 
 ## Acceptance Criteria
 
-- 사이드바 도구 버튼 클릭 시 빌트인 7개(Command palette / Listening ports / Remote connections / Presets / Tutorial / Task DAGs / Open File)가 표시된다.
+- 사이드바 도구 버튼 클릭 시 빌트인 7개(Command palette / Listening ports / Remote connections / Presets / Tutorial / Workflows / Open File)가 표시된다.
 - 활성 플러그인이 `[[contributes.tool]]` 로 선언한 항목이 빌트인 아래 구분선과 함께 추가된다.
 - 항목 클릭 시 해당 popup(빌트인) 또는 plugin action(플러그인)이 실행된다.
 - 등록 항목 수에 따라 메뉴 높이가 달라진다.
@@ -95,7 +95,7 @@
 │ Remote connections       │  → remote_tool
 │ Presets                  │  → preset
 │ Tutorial                 │  → tutorial
-│ Task DAGs                │  → dag-list (workspace 스코프)
+│ Workflows                │  → workflow-list (workspace 스코프)
 │ Open File                │  → file-picker
 ├─────────────────────────┤  (빌트인 ↔ 플러그인 구분선)
 │ Clipboard Viewer         │  → (플러그인 기여)
@@ -111,7 +111,7 @@
   - **Remote connections** — 원격 접속 도구를 연다. → [`features/remote-profiles/`](../remote-profiles/index.md)
   - **Presets** — 레이아웃 프리셋 창을 연다. → [`features/layout-presets/`](../layout-presets/index.md)
   - **Tutorial** — 튜토리얼 토픽 popup 을 연다. → [`features/tutorial/`](../tutorial/index.md)
-  - **Task DAGs** — 활성 워크스페이스의 DAG 목록 popup 을 연다. → [`features/agent-collaboration/`](../agent-collaboration/index.md)
+  - **Workflows** — 활성 워크스페이스의 workflow 목록 popup 을 연다. → [`features/agent-collaboration/`](../agent-collaboration/index.md)
   - **Open File** — 네이티브 파일 피커를 연다. → [`features/native-file-picker/`](../native-file-picker/index.md)
 - **구분선** — 빌트인과 플러그인 항목 사이 (둘 다 있을 때만).
 - **플러그인 기여 항목** — 활성 플러그인이 `[[contributes.tool]]` 로 추가한 항목 (예: Clipboard Viewer). **이 문서엔 항목을 나열하지 않는다** — 공식(번들) 플러그인 메뉴는 [번들 플러그인 문서](../../plugins/index.md)에서 다룬다.

@@ -16,7 +16,7 @@ plugin 전용 `webview.set_zoom`도 두 빌드에서 같은 확인과 응답으�
 
 ## memory writer 응답
 
-헤드리스의 `memory.*` · `memory.secret.*` · `surface.meta.*` · `approval.*` · `agent.barrier_*` · `agent.semaphore_*` · `agent.lease_*` · `agent.rate_limit_*` · `agent.task_*` · `agent.task_graph_*` · `agent.dag_*` · `agent.report_append` · `agent.task_submit` · telemetry 조회와 `telemetry.cap.*` · `plugin.audit_query` · `plugin.audit_summary` · `session.*` · `plugin.list_agent_permissions` · `surface.commands` · `surface.last_command` · `surface.command_at` 응답도 GUI와 같다. 핸들러가 memory writer에 요청을 넣고, headless 루프가 회차마다 결과를 거두어 IPC 연결이나 plugin 호출에 응답한다. writer가 끝나면 journal 깨우기 이벤트로 루프를 깨운다. 종료 때는 writer를 join하며 남은 응답을 보낸다. writer를 거치며 생기는 경우의 응답은 다음과 같다([저장 계약](../design/systems/storage-contract.md#ipc-응답)).
+헤드리스의 `memory.*` · `memory.secret.*` · `surface.meta.*` · `approval.*` · `agent.barrier_*` · `agent.semaphore_*` · `agent.lease_*` · `agent.rate_limit_*` · `agent.task_*` · `agent.task_graph_*` · `agent.workflow_*` · `agent.report_append` · `agent.task_submit` · telemetry 조회와 `telemetry.cap.*` · `plugin.audit_query` · `plugin.audit_summary` · `session.*` · `plugin.list_agent_permissions` · `surface.commands` · `surface.last_command` · `surface.command_at` 응답도 GUI와 같다. 핸들러가 memory writer에 요청을 넣고, headless 루프가 회차마다 결과를 거두어 IPC 연결이나 plugin 호출에 응답한다. writer가 끝나면 journal 깨우기 이벤트로 루프를 깨운다. 종료 때는 writer를 join하며 남은 응답을 보낸다. writer를 거치며 생기는 경우의 응답은 다음과 같다([저장 계약](../design/systems/storage-contract.md#ipc-응답)).
 
 | 경우 | 코드 | 메시지 | `error.data` |
 |---|---|---|---|
@@ -77,7 +77,7 @@ GUI 외부 IPC와 plugin host-call도 같은 경계를 사용한다.
 
 등록 시점은 다르다. GUI는 첫 창을 만들 때 `discover_and_start`를 호출하고
 (`app/window_lifecycle.rs`), 헤드리스는 필요한 plugin만 시작한다. 2026-09-09의
-격리 홈 측정에서는 부팅 직후 내장 kind 넷(`dag_graph`·`empty`·`explorer`·`terminal`),
+격리 홈 측정에서는 부팅 직후 내장 kind 넷(`workflow_graph`·`empty`·`explorer`·`terminal`),
 markdown 활성화 뒤 다섯, 당시 번들 9개가 실행된 뒤 여덟(`html`·`image`와 지금은 없는 개발용 kind 하나 추가)이었다.
 이 측정에서 네 plugin kind는 `registered: true`였고 `effective_rendering`도 선언과 같았다.
 
