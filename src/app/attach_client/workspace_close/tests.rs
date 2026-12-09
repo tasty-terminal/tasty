@@ -161,32 +161,46 @@ fn saved_row_workspace(id: u32, saved: bool) -> crate::model::Workspace {
     workspace
 }
 
+/// 저장 행과 에이전트 mirror의 workspace ID. 시험 엔진의 로컬 workspace·pane·tab·surface는 모두 같은 ID 하나를 쓰고,
+/// 그 값은 같은 시험 바이너리의 다른 시험이 fixture를 몇 번 불렀는지에 따라 달라진다. 고정 ID는 그 값과 겹치면
+/// 조회가 로컬 항목으로 풀리므로, 두 mirror의 ID 네 개씩(`saved_row_workspace`)이 로컬 ID와 겹치지 않게 그 값에서 띄운다.
+fn mirror_ids_beside_local(session: &crate::runtime::engine_session::EngineSession) -> (u32, u32) {
+    let local = session.core_state.local_workspaces()[0].id;
+    (local + 100, local + 200)
+}
+
 /// 저장된 원격 행을 비우는 사용자 닫기만 확인 대상이다. 마지막 탭·pane·surface 닫기는 그 한 줄을 더한다.
 #[test]
 fn closing_what_empties_a_saved_row_asks_and_a_partial_close_does_not() {
     use crate::app::command::DomainIntent as D;
     let (_, mut session) = crate::state::tests::test_state();
+    let (row, agent) = mirror_ids_beside_local(&session);
     session
         .core_state
-        .push_mirror_workspace(saved_row_workspace(900, true));
+        .push_mirror_workspace(saved_row_workspace(row, true));
     session
         .core_state
-        .push_mirror_workspace(saved_row_workspace(950, false));
+        .push_mirror_workspace(saved_row_workspace(agent, false));
     let core = &session.core_state;
     let ask = |intent: D| saved_row_close(core, &intent);
-    let closed = |last| Some(SavedRowClose { row: 900, last });
-    assert_eq!(ask(D::CloseWorkspace { workspace_id: 900 }), closed(false));
-    assert_eq!(ask(D::ClosePane { pane_id: 901 }), closed(true));
-    assert_eq!(ask(D::CloseTab { tab_id: 902 }), closed(true));
+    let closed = |last| Some(SavedRowClose { row, last });
+    assert_eq!(ask(D::CloseWorkspace { workspace_id: row }), closed(false));
+    assert_eq!(ask(D::ClosePane { pane_id: row + 1 }), closed(true));
+    assert_eq!(ask(D::CloseTab { tab_id: row + 2 }), closed(true));
     assert_eq!(
         ask(D::CloseSurface {
-            surface_id: 903,
+            surface_id: row + 3,
             presentation: None,
         }),
         closed(true)
     );
     // 에이전트 mirror와 로컬 workspace는 묻지 않는다.
-    assert_eq!(ask(D::CloseWorkspace { workspace_id: 950 }), None);
+    assert_eq!(
+        ask(D::CloseWorkspace {
+            workspace_id: agent
+        }),
+        None
+    );
     let local = core.local_workspaces()[0].id;
     assert_eq!(
         ask(D::CloseWorkspace {
@@ -201,18 +215,19 @@ fn closing_what_empties_a_saved_row_asks_and_a_partial_close_does_not() {
 fn closing_one_of_two_tabs_of_a_saved_row_does_not_ask() {
     use crate::app::command::DomainIntent as D;
     let (_, mut session) = crate::state::tests::test_state();
-    let mut workspace = saved_row_workspace(900, true);
-    let extra = crate::model::Pane::new_with_terminal_marker(1, 912, 913);
+    let (row, _) = mirror_ids_beside_local(&session);
+    let mut workspace = saved_row_workspace(row, true);
+    let extra = crate::model::Pane::new_with_terminal_marker(1, row + 12, row + 13);
     let tab = extra.tabs.into_iter().next().expect("one tab");
     workspace
         .pane_layout_mut()
-        .find_pane_mut(901)
+        .find_pane_mut(row + 1)
         .expect("the row's pane")
         .tabs
         .push(tab);
     session.core_state.push_mirror_workspace(workspace);
     assert_eq!(
-        saved_row_close(&session.core_state, &D::CloseTab { tab_id: 902 }),
+        saved_row_close(&session.core_state, &D::CloseTab { tab_id: row + 2 }),
         None
     );
 }
