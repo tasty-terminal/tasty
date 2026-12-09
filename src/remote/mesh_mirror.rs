@@ -125,6 +125,18 @@ impl MeshMirrorRegistry {
         }
     }
 
+    /// 플러그인이 입력 없이 다시 그려 달라고 한 surface의 구독을 dirty로 표시한다.
+    /// 창 없는 엔진은 이 표시를 보고 다음 context를 보낸다. 구독이 없으면 false다.
+    pub(crate) fn mark_invalidated(&mut self, surface_id: u32) -> bool {
+        match self.contexts.get_mut(&surface_id) {
+            Some(ctx) => {
+                ctx.dirty = true;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// dirty만 소비한다. 전체 texture 요청과 대기 입력은 별도 함수로 가져간다.
     pub(crate) fn take_dirty(&mut self, surface_id: u32) -> bool {
         self.contexts
@@ -312,6 +324,36 @@ mod tests {
         assert!(reg.request_full_resend(9));
         assert!(reg.take_need_full_textures(9));
         assert!(reg.take_dirty(9));
+    }
+
+    /// Given 구독 하나의 최초 표시를 소비함, When 그 ID와 구독 없는 ID를 invalidated로 표시하면,
+    /// Then 구독한 ID만 dirty가 되고 전체 texture 요청은 다시 서지 않으며, 없는 ID는 구독을 만들지 않는다.
+    #[test]
+    fn invalidation_marks_only_an_existing_subscription_dirty() {
+        let mut reg = MeshMirrorRegistry::default();
+        reg.upsert(
+            9,
+            1,
+            1,
+            std::sync::Weak::new(),
+            Some(1),
+            10,
+            10,
+            1.0,
+            None,
+            false,
+        );
+        reg.take_dirty(9);
+        reg.take_need_full_textures(9);
+
+        assert!(!reg.mark_invalidated(8));
+        assert!(reg.get(8).is_none());
+        assert!(!reg.take_dirty(9));
+
+        assert!(reg.mark_invalidated(9));
+        assert!(reg.take_dirty(9));
+        assert!(!reg.take_need_full_textures(9));
+        assert!(!reg.take_dirty(9));
     }
 
     #[test]

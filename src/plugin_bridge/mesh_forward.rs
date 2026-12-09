@@ -178,14 +178,14 @@ pub(crate) fn relay_mesh_frame_if_new(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::runtime::egui_mesh_surface::EguiMeshSurface;
     use std::sync::Arc;
     use tasty_terminal::waker_factory::NoopWakerFactory;
 
     /// 터미널 대신 mesh surface를 만들고 client가 hard 점유·구독한 engine을 준비한다.
-    fn make_parked_engine(
+    pub(crate) fn make_parked_engine(
         client_id: AttachClientId,
         hub: &StreamHub,
     ) -> (crate::runtime::engine_session::EngineSession, u32) {

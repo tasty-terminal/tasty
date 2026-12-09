@@ -284,6 +284,21 @@ prefix = "{prefix}"
         out.sort_by_key(|(id, _)| *id);
         out
     }
+
+    /// 플러그인이 surface 다시 그리기(`SurfaceInvalidated`)를 요청해 pump가 받은 것처럼 쌓는다.
+    pub fn invalidate_surface_for_test(&mut self, surface_id: u32) {
+        self.invalidated_surfaces.push(surface_id);
+    }
+
+    /// 플러그인이 popup 다시 그리기를 요청해 pump가 받은 것처럼 쌓는다.
+    pub fn invalidate_popup_for_test(&mut self, instance_id: u64) {
+        self.invalidated_popups.push(instance_id);
+    }
+
+    /// 플러그인이 banner 다시 그리기를 요청해 pump가 받은 것처럼 쌓는다.
+    pub fn invalidate_banner_for_test(&mut self, instance_id: u64) {
+        self.invalidated_banners.push(instance_id);
+    }
 }
 
 #[cfg(test)]

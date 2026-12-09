@@ -83,25 +83,33 @@ pub(crate) fn ensure_plugin_manager(app: &mut App, engine: &EngineRef<'_>) {
 }
 
 /// hello 등록·플러그인 IPC·mesh 전달을 처리한다. GUI popup·banner 처리는 포함하지 않는다.
+/// 플러그인의 다시 그리기 요청(SurfaceInvalidated)은 attach 미러에 표시해 같은 회차에 context를 보낸다.
 pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &mut EngineMut<'_>) {
     if app.plugin_manager.is_none() {
         return;
     }
-    let hello_pairs = {
+    let (hello_pairs, invalidated) = {
         let mgr = app.plugin_manager.as_mut().expect("checked Some above");
         let hello_pairs = mgr.pump(std::time::Instant::now());
         // headless에는 다시 그릴 창이 없다. 기록을 비워 쌓이지 않게 한다.
         drop(mgr.take_fresh_frame_surfaces());
+        // popup·banner도 창이 없어 다시 그릴 곳이 없다. 버려서 쌓이지 않게 한다.
+        drop(mgr.take_invalidated_popups());
+        drop(mgr.take_invalidated_banners());
         // 복사 결과를 쓸 GUI 클립보드가 없다. 버려서 쌓이지 않게 한다.
         drop(mgr.take_copied_texts());
         distribute_headless_edit_outcomes(mgr.take_edit_outcomes());
         crate::app::plugin_failure_notice::report_plugin_failures(mgr, engine);
-        hello_pairs
+        (hello_pairs, mgr.take_invalidated_surfaces())
     };
     if !hello_pairs.is_empty() {
         finalize_plugin_hello_headless(app, &engine.as_ref(), hello_pairs);
     }
     dispatch_plugin_ipc_calls_headless(app, state, engine);
+    // 입력 없이 다시 그려 달라는 요청은 attach 미러의 dirty로 옮겨 같은 회차에 context를 보낸다.
+    for sid in invalidated {
+        engine.remote.mesh_mirror.mark_invalidated(sid);
+    }
     forward_mesh_frames(app, engine);
 }
 
@@ -686,6 +694,8 @@ pub(crate) fn dispatch_plugin_call(
 mod cross_plugin_tests;
 #[cfg(test)]
 mod meta_closed_surface_tests;
+#[cfg(test)]
+mod mirror_invalidation_tests;
 
 #[cfg(test)]
 mod tests {
