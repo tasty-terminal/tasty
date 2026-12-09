@@ -1,6 +1,6 @@
 name: Cross-platform Check
 
-# Windows·Linux 컴파일과 테스트를 실행한다. Android는 터미널 코어 컴파일만 검사한다. macOS 잡은 crossplatform-check-macos.yml에 있다. ARM64(Linux·Windows) 검사는 release.yml의 빌드에서만 한다(docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만).
+# Windows·Linux 컴파일과 테스트를 실행한다. Android는 터미널 코어와 attach 프로토콜 컴파일만 검사한다. macOS 잡은 crossplatform-check-macos.yml에 있다. ARM64(Linux·Windows) 검사는 release.yml의 빌드에서만 한다(docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만).
 on:
   push:
     branches: [develop, release, main]
@@ -405,8 +405,8 @@ jobs:
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: cargo clippy -p tasty-cell-renderer --features gpu --all-targets --release --locked -- -D warnings
 
-  # Android(aarch64-linux-android) 타깃에서 터미널 코어(tasty-terminal·tasty-terminal-link)가 컴파일되는지 검사한다.
-  # 두 크레이트의 Android 컴파일 실패를 검출한다. 현재 의존 그래프는 NDK 없이 검사된다.
+  # Android(aarch64-linux-android) 타깃에서 터미널 코어(tasty-terminal·tasty-terminal-link)와 attach 프로토콜(tasty-attach-protocol)이 컴파일되는지 검사한다.
+  # 세 크레이트의 Android 컴파일 실패를 검출한다. 현재 의존 그래프는 NDK 없이 검사된다.
   # 링크·실행과 다른 크레이트의 Android 컴파일은 검사하지 않는다.
   check-android:
     # release 검사와 함께 headless가 끝난 뒤부터 배정할 수 있다.
@@ -435,5 +435,5 @@ jobs:
       - name: ensure aarch64-linux-android target
         run: rustup target add aarch64-linux-android
 
-      - name: cargo check (android, terminal core)
-        run: cargo check -p tasty-terminal -p tasty-terminal-link --target aarch64-linux-android --locked
+      - name: cargo check (android, terminal core, attach protocol)
+        run: cargo check -p tasty-terminal -p tasty-terminal-link -p tasty-attach-protocol --target aarch64-linux-android --locked
