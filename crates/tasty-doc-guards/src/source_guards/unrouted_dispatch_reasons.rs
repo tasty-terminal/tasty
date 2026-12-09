@@ -505,6 +505,11 @@ const ROSTER: &[(&str, Why, &str)] = &[
         "공유 global hook ID로 목록을 합친다. 대상은 Kind::GlobalHook으로 찾고 집계 정책은 window_owned_lists_are_classified 명부에서 확인한다.",
     ),
     (
+        "workspace.overview",
+        AggregatedList,
+        "이름은 list가 아니지만 창별 워크스페이스·서피스·점유를 합쳐 응답한다. 집계 정책은 window_owned_lists_are_classified 명부에서 확인한다.",
+    ),
+    (
         "attach.list",
         AggregatedList,
         "surface_id·workspace_id로 두 목록을 합친다. 집계 정책은 window_owned_lists_are_classified 명부에서 확인한다.",

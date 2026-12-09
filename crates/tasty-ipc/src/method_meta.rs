@@ -181,6 +181,8 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("timer.list", local_only(Read)),
         // ── workspace (read/write) ────────────────────────────────────
         ("workspace.list", plugin(Read, &[SurfaceRead])),
+        // 원격 client 가 워크스페이스·서피스·점유를 한 번의 상태 읽기로 받는다.
+        ("workspace.overview", plugin(Read, &[SurfaceRead])),
         (
             "workspace.create",
             plugin(Mutate, &[SurfaceWrite]).kept_in_structure_journal(),

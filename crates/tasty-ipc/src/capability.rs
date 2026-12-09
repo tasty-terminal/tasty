@@ -119,6 +119,11 @@ pub const CAPABILITIES: &[Capability] = &[
         name: crate::attach_record::CAPABILITY,
         version: crate::attach_record::VERSION,
     },
+    // 구 서버는 workspace.overview 를 모르고 -32601 로 답한다. client 는 이 선언으로 미리 확인할 수 있다.
+    Capability {
+        name: crate::workspace_overview::CAPABILITY,
+        version: crate::workspace_overview::VERSION,
+    },
 ];
 
 /// 서버 선언과 client의 지원 확인에 함께 쓰는 이름.

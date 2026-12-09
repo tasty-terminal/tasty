@@ -178,7 +178,23 @@ impl JsonRpcResponse {
     /// [`is_registered_name`]: crate::method_meta::is_registered_name
     /// [`method_meta`]: crate::method_meta::method_meta
     pub fn unrouted_for_external_caller(id: serde_json::Value, method: &str) -> Self {
-        match crate::method_meta::method_meta(method) {
+        Self::unrouted_in(
+            id,
+            method,
+            crate::method_meta::method_meta(method),
+            crate::method_meta::is_registered_name(method),
+        )
+    }
+
+    /// 메서드 표를 읽은 결과로 [`Self::unrouted_for_external_caller`]의 답을 고른다. 표에 그 이름이 없는
+    /// 서버(그 메서드보다 오래된 서버)의 답을 시험에서 만들 수 있게 표 조회와 나눈다.
+    pub(crate) fn unrouted_in(
+        id: serde_json::Value,
+        method: &str,
+        meta: Option<crate::method_meta::MethodMeta>,
+        registered: bool,
+    ) -> Self {
+        match meta {
             Some(m) if m.plugin_only => Self::error(
                 id,
                 -32016,
@@ -187,7 +203,7 @@ impl JsonRpcResponse {
                      dispatches it, so CLI and network IPC callers have no entry point"
                 ),
             ),
-            _ if crate::method_meta::is_registered_name(method) => Self::error(
+            _ if registered => Self::error(
                 id,
                 -32017,
                 format!(

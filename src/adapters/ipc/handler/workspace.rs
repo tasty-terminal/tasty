@@ -81,6 +81,71 @@ pub fn handle_workspace_list(
     JsonRpcResponse::success(id, json!(workspaces))
 }
 
+/// `workspace.overview`의 워크스페이스 행을 engine 하나에서 한 번 읽어 만든다. 서피스의 kind·title은 attach
+/// 트리(`build_workspace_tree_surfaces`)와 같은 surface 객체의 `kind`·`display_name`이고, 객체가 없으면
+/// 그 함수처럼 `unknown`과 kind로 채운다. 점유는 `attach.list`와 같은 hard 점유 장부에서 읽는다.
+pub(crate) fn overview_workspaces(
+    engine: &EngineRef<'_>,
+) -> Vec<tasty_ipc::workspace_overview::OverviewWorkspace> {
+    use tasty_ipc::workspace_overview::{OverviewSurface, OverviewWorkspace};
+    let read = engine.read();
+    let occupancy = &engine.live.occupancy;
+    engine
+        .workspaces()
+        .into_iter()
+        .map(|ws| {
+            let sids = ws.all_surface_ids();
+            let surfaces = sids
+                .iter()
+                .map(|&sid| {
+                    let object = engine.surface_object(sid);
+                    let kind = object.map_or("unknown", |surface| surface.kind());
+                    let lock = occupancy.surface_lock(sid);
+                    OverviewSurface {
+                        id: sid,
+                        kind: kind.to_string(),
+                        title: object.map_or_else(|| kind.to_string(), |s| s.display_name()),
+                        busy: read.is_surface_busy(sid),
+                        holder: lock.map(|l| l.holder),
+                        granted_seq: lock.map(|l| l.granted_seq),
+                    }
+                })
+                .collect();
+            OverviewWorkspace {
+                id: ws.id,
+                name: ws.name.clone(),
+                subtitle: ws.subtitle.clone(),
+                busy_count: read.busy_count(&sids),
+                mirror: ws.mirror,
+                ws_holder: occupancy.workspace_holder(ws.id),
+                surfaces,
+            }
+        })
+        .collect()
+}
+
+/// 모은 워크스페이스 행과 이 빌드의 capability 이름으로 `workspace.overview` 응답을 만든다.
+/// GUI는 모든 engine의 행을 한 번에 모아 넘긴다.
+pub(crate) fn overview_response(
+    id: serde_json::Value,
+    workspaces: Vec<tasty_ipc::workspace_overview::OverviewWorkspace>,
+) -> JsonRpcResponse {
+    let capabilities = super::host_capabilities()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["name"].as_str().map(str::to_string))
+        .collect();
+    let overview = tasty_ipc::workspace_overview::WorkspaceOverview {
+        workspaces,
+        capabilities,
+    };
+    match serde_json::to_value(&overview) {
+        Ok(value) => JsonRpcResponse::success(id, value),
+        Err(e) => JsonRpcResponse::internal_error(id, format!("workspace.overview: {e}")),
+    }
+}
+
 /// 명시한 상속 원본 surface의 cwd를 이 engine에서 찾는다. 이 engine에 그 surface가 없으면 None이다.
 /// 있으면 `Some(cwd)`이고, cwd는 로컬 상속과 같은 [`EngineRef::local_surface_cwd`]다. 터미널은 셸 위치,
 /// 비터미널은 `source_cwd`(explorer root, 파일의 부모 폴더 등)이고 모르면 `Some(None)`이다.
@@ -190,3 +255,7 @@ pub(crate) fn last_workspace_refusal() -> &'static str {
          cannot be closed (there is no window to close instead)"
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_overview_tests.rs"]
+mod overview_tests;

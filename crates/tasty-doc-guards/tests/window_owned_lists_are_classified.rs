@@ -103,6 +103,11 @@ const ROSTER: &[(&str, Class, &str)] = &[
         "추가 main window를 만드는 ensure_engine_and_plugins가 첫 engine의 approval_store Arc를 공유한다. 생성자만 보면 놓칠 수 있어 창 생성 경로도 확인해야 한다.",
     ),
     (
+        "workspace.overview",
+        Aggregated,
+        "창별 workspace·surface와 engine별 점유를 합친다. ID는 창 사이에 유일하고 모든 engine을 한 호출 안에서 읽는다. .list 접미사가 없어 별도로 등록한다.",
+    ),
+    (
         "attach.list",
         Aggregated,
         "OccupancyRegistry는 engine별이지만 surface/workspace ID가 공유돼 합칠 수 있다. 응답의 두 배열은 서로 다른 시점의 결과가 되지 않도록 한 순회에서 수집한다.",

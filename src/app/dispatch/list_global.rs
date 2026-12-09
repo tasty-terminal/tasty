@@ -154,6 +154,15 @@ impl App {
             "global_hook.list" => Some(self.collect_list(id, |_c, _s, e, id| {
                 hooks::handle_global_hook_list(&e.as_ref(), id)
             })),
+            // 모든 창·parked engine을 이 호출 안에서 읽는다. 사이에 다른 요청이 끼지 않아 한 시점의 상태다.
+            "workspace.overview" => {
+                let workspaces = self
+                    .engines()
+                    .sessions()
+                    .flat_map(|(_, engine)| workspace::overview_workspaces(&engine))
+                    .collect();
+                Some(workspace::overview_response(id, workspaces))
+            }
             "attach.list" => Some(self.collect_fields(
                 id,
                 ("attached", "workspaces"),

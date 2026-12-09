@@ -605,6 +605,9 @@ fn route_engine_handler(
         "system.info" => handle_system_info(window, &engine.read(), id),
         "system.pressure" => pressure::handle_system_pressure(&*core, &engine.as_ref(), id),
         "workspace.list" => workspace::handle_workspace_list(window, &engine.as_ref(), id),
+        "workspace.overview" => {
+            workspace::overview_response(id, workspace::overview_workspaces(&engine.as_ref()))
+        }
         "workspace_category.list" => {
             workspace_category::handle_list(window.presentation(), engine, id)
         }
@@ -1286,7 +1289,7 @@ fn handle_system_info(
 
 /// 이 빌드가 구현한 capability. 헤드리스는 `attach.into_gui`를 처리하지 않으므로(-32017) 그 인자인
 /// 연결 레코드 기능을 선언하지 않는다. 선언하면 새 CLI의 사전 확인이 통과해 본 요청을 보낸 뒤에야 거절된다.
-fn host_capabilities() -> serde_json::Value {
+pub(crate) fn host_capabilities() -> serde_json::Value {
     #[cfg_attr(feature = "gui", allow(unused_mut))]
     let mut caps = tasty_ipc::capability::capabilities_json();
     #[cfg(not(feature = "gui"))]
