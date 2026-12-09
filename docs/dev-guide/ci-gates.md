@@ -19,7 +19,7 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 | 포맷 | `cargo fmt --check` (+ `crates/tasty-plugin-sdk-wasm/` 매니페스트) | `format-check.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 | [실측] |
 | SemVer 가드 | `cargo test --locked -p tasty-ipc --no-default-features --no-fail-fast --test api_baseline_0_7 --test cli_naming_count_drift` · `cargo test --locked -p tasty-doc-guards --no-fail-fast --test changelog_unreleased` | `test.yml` 의 `semver-guards` (Linux X64-check — [Linux 러너 배치](#linux-러너-배치)) | develop·release·main push · 수동 | [배선] |
 | macOS 컴파일 + 단위테스트 | `cargo check --workspace --locked` · `cargo test --workspace --lib --bins --locked --no-fail-fast` | `crossplatform-check-macos.yml` 의 `check-macos` (self-hosted macOS) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| Windows lint(gui·headless·release) + 단위테스트 **+ 지목 통합** | `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings`(스텝 `cargo clippy (headless)` — Windows에서만 컴파일되는 headless 코드의 lint, [실측]) · `cargo clippy --workspace --all-targets --release --locked -- -D warnings`(스텝 `cargo clippy (release)` — debug_assertions가 꺼진 Windows gui 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [배선]) · `cargo test --workspace --exclude tasty-doc-guards --lib --bins --locked --no-fail-fast` · `cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast` | `crossplatform-check.yml` (self-hosted Windows) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| Windows lint(gui·headless·release) + 단위테스트 **+ 지목 통합** | `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings`(스텝 `cargo clippy (headless)` — Windows에서만 컴파일되는 headless 코드의 lint, [실측]) · `cargo clippy --workspace --all-targets --release --locked -- -D warnings`(스텝 `cargo clippy (release)` — debug_assertions가 꺼진 Windows gui 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) · `cargo test --workspace --exclude tasty-doc-guards --lib --bins --locked --no-fail-fast` · `cargo test -p tasty-shm -p tasty-doc-guards --locked --no-fail-fast` | `crossplatform-check.yml` (self-hosted Windows) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | headless 컴파일 · 갤러리를 제외한 전체 스위트 · lint(debug·release) | `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` · `cargo test --workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) | `crossplatform-check.yml` 의 `check-headless` (Linux, `[X64-check]`) | develop·release·main push(문서 제외) · PR · 수동 | [배선] |
 | Linux gui lint · 단위테스트 · 갤러리 · 관측용 E2E | `cargo clippy --workspace --all-targets --locked -- -D warnings`(스텝 `cargo clippy (linux, gui)` — 기본 feature, Linux에서만 컴파일되는 gui 코드의 lint) · `xvfb-run … cargo test --workspace --lib --bins --locked --no-fail-fast`(스텝 `cargo test (linux, gui, unit)` — 기본 feature, Xvfb 안에서 실행, 아래 [gui 단위 단계의 Xvfb](#gui-단위-단계의-xvfb)) · [갤러리 패키지 검사](#linux-갤러리-검사) · **관측(비차단)** `xvfb-run … cargo test --workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact`(스텝 `cargo test (linux, gui, e2e — 관측용)`, `continue-on-error: true` — 헤드리스 조합에서 컴파일하지 않는 이 시험을 돌리되 실패해도 잡을 차단하지 않는다) | `crossplatform-check.yml` 의 `check-linux-gui` (Linux, `[X64-check]`) | develop·release·main push(문서 제외) · PR · 수동 | [배선] |
 | **not-debug(release) 컴파일 · gui** | `cargo check --workspace --release --locked` · `cargo clippy -p tasty-cell-renderer --features gpu --all-targets --release --locked -- -D warnings`(셀 렌더러 GPU 경로, [배선]) | `crossplatform-check.yml` 의 `check-release` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
@@ -68,6 +68,7 @@ Plugin Version, Doc Guards와 공급망 검사다. 크로스플랫폼 네 잡은
 `34062607769`에서 모두 success였다. 나중에 더한 `check-windows-arm64`(2026-11-30 제거)·`check-android` 잡은 2026-11-19~2026-11-22
 develop push 30회(44436328087~44977329827)에서 모두 success였다. check-windows의 `cargo clippy (headless)`와
 check-headless의 `cargo clippy (headless, release)` 스텝은 44975153363·44977329827에서 success였다.
+check-windows의 `cargo clippy (release)` 스텝은 develop push 64회(45614745873~48207670328)에서 모두 success였다.
 이 기록은 현재 커밋의 통과를 뜻하지 않는다.
 현재 상태는 실행 이력에서 확인하고, 실행하지 못한 검사만 '미측정'으로 보고한다.
 실패한 검사를 미측정으로 바꾸어 부르지 않는다.
@@ -313,7 +314,7 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
     check-headless의 앞 20회에는 지금은 없는 WebView 레이아웃 관측 스텝이 있었고(최대 run 44488326649·44502227024 포함),
     `check official plugin fixtures`는 마지막 10회, `cargo clippy (linux, gui)`는 마지막 7회,
     `cargo clippy (headless, release)`와 check-windows의 `cargo clippy (headless)`는 마지막 2회에만 있다.
-    check-windows의 `cargo clippy (release)`는 이 30회 뒤에 더해 표본에 없다.
+    check-windows의 `cargo clippy (release)`는 이 30회 뒤에 더해 표본에 없고, check-windows 행은 아래 2026-12-09 측정으로 다시 쟀다.
     잡 전체 시간을 그대로 쓴다.
   - build-check는 현재 Windows 러너 배치 뒤의 수동 실행 2회(42752143294·42784461025, 2026-11-10)다.
     두 run 모두 같은 호스트의 두 Windows 빌드가 겹쳐 돌았다(42784461025에서 build-windows 28.7분은
@@ -322,6 +323,10 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
   - build-check·release의 패키징 수치는 그 뒤 바뀐 패키징 스크립트 이전 값이다. 표본 run 이후
     `scripts/build-windows.ps1`·`scripts/build-linux.sh`가 잠금 파일의 공식 플러그인 산출물 받기, PDB 동봉,
     RPM Requires 생성 방식 등으로 바뀌었다.
+- 측정 범위(2026-12-09에 다시 잰 check-windows 행): `cargo clippy (release)`를 더한 뒤의 develop push 완료 run 64회
+  (45614745873~48207670328, 2026-11-25~2026-12-09) 가운데 준비 스텝 로그가 `action=wipe`인 15회(성공 14, 실패 1)다.
+  최대는 31.4분(46105621503)이고, 그 15회의 `cargo clippy (release)` 스텝은 2.5~3.3분이었다. 표본에서 뺀 `action=keep`
+  49회는 잡 최대 20.8분(47085695909), 같은 스텝 0.0~2.7분이었다(2.7분은 `target/release`를 처음 만든 45614745873).
 - 측정 범위(옛 값을 유지한 행): supply-chain-check는 2026-09-17~2026-10-08의 전체 실행, 나머지는
   2026-10-07~2026-10-08의 최근 30회다. 이 행들은 2026-11-22에 develop push 최근 10회로 다시 계산해도
   상한이 바뀌지 않아 표를 그대로 두었다.
@@ -359,7 +364,7 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
 | build-check.yml | build-linux-x64 | 2 | 0 | 17.6 | 5 | 90 |
 | complexity-check.yml | check-file-size | 24 | 0 | 0.3 | 3 | 10 |
 | crossplatform-check-macos.yml | check-macos | 6 | 86 | 12.4 | 3 | 40 |
-| crossplatform-check.yml | check-windows | 28 | 2 | 26.9 | 3 | 85 |
+| crossplatform-check.yml | check-windows | 14 | 1 | 31.4 | 3 | 95 |
 | crossplatform-check.yml | check-headless | 0 | 0 | 미측정(분할 뒤 실행) | 미측정 | 115 |
 | crossplatform-check.yml | check-linux-gui | 0 | 0 | 미측정(분할 뒤 실행) | 미측정 | 115 |
 | crossplatform-check.yml | check-release | 30 | 0 | 2.9 (x64) | 3 | 10 |

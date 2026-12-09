@@ -23,8 +23,8 @@ concurrency:
 jobs:
   check-windows:
     runs-on: [self-hosted, Windows]
-    # 실측 최대 26.9분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 85
+    # 실측 최대 31.4분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
         with:
