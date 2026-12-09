@@ -133,6 +133,12 @@ impl RegistryData {
                 if self.parent_of_child(child.child_surface_id).is_some() {
                     return Err("surface already has a child relationship".into());
                 }
+                if self.is_self_or_descendant(&parent, child.child_surface_id) {
+                    return Err(format!(
+                        "surface {} is parent {parent} or one of its ancestors; adopting it would create a cycle",
+                        child.child_surface_id
+                    ));
+                }
                 child.index = self.allocate_index(&parent)?;
                 let index = child.index;
                 self.register_child(parent, child);
@@ -401,6 +407,57 @@ impl RegistryData {
         Some(std::mem::replace(&mut entry.nickname, nickname))
     }
 
+    /// `parent` 가 `child` 자신이거나 `child` 의 자손인지. surface 부모 사슬만 따라가고 External 부모에서
+    /// 멈춘다. 이전 버전이 저장한 순환에서도 끝나도록 지난 surface 를 기억한다.
+    fn is_self_or_descendant(&self, parent: &ParentKey, child: u32) -> bool {
+        let ParentKey::Surface(start) = parent else {
+            return false;
+        };
+        let mut at = *start;
+        let mut seen = HashSet::new();
+        while seen.insert(at) {
+            if at == child {
+                return true;
+            }
+            let Some(up) = self.parent_of.get(&at) else {
+                return false;
+            };
+            at = *up;
+        }
+        false
+    }
+
+    /// surface 부모 사슬의 순환에 든 surface(작은 것부터).
+    ///
+    /// surface 마다 걸음 하나에 한 번만 오르고, 걸음이 끝나면 지나온 surface 를 끝난 것으로 둔다. 끝난
+    /// surface 에 닿으면 그 위는 이미 본 사슬이라 멈춘다. 그래서 surface 수에 비례하는 조회로 끝난다.
+    fn surfaces_in_parent_cycles(&self) -> Vec<u32> {
+        let mut done: HashSet<u32> = HashSet::new();
+        let mut found = std::collections::BTreeSet::new();
+        for start in self.parent_of.keys() {
+            let mut path = Vec::new();
+            let mut position: HashMap<u32, usize> = HashMap::new();
+            let mut at = *start;
+            loop {
+                if done.contains(&at) {
+                    break;
+                }
+                if let Some(pos) = position.get(&at) {
+                    found.extend(path[*pos..].iter().copied());
+                    break;
+                }
+                position.insert(at, path.len());
+                path.push(at);
+                let Some(up) = self.parent_of.get(&at) else {
+                    break;
+                };
+                at = *up;
+            }
+            done.extend(path);
+        }
+        found.into_iter().collect()
+    }
+
     pub fn parent_of_child(&self, child_surface: u32) -> Option<ParentKey> {
         if let Some(parent) = self.parent_of.get(&child_surface) {
             return Some(ParentKey::Surface(*parent));
@@ -626,6 +683,7 @@ pub(super) fn read_file(path: &std::path::Path) -> RegistryData {
     persistence::read(path)
         .map(|mut value| {
             value.checkpoint();
+            warn_saved_parent_cycles(&value);
             value
         })
         .unwrap_or_else(|error| {
@@ -635,6 +693,17 @@ pub(super) fn read_file(path: &std::path::Path) -> RegistryData {
                 ..Default::default()
             }
         })
+}
+
+/// 이전 버전이 저장한 surface 부모 사슬의 순환은 끊지 않고 경고만 남긴다. 걷는 쪽은 지난 surface 를 기억해 멈춘다.
+fn warn_saved_parent_cycles(value: &RegistryData) {
+    let surfaces = value.surfaces_in_parent_cycles();
+    if !surfaces.is_empty() {
+        tracing::warn!(
+            ?surfaces,
+            "child-terminal registry has a saved parent cycle; keeping it"
+        );
+    }
 }
 
 /// 뺀 External 자식의 index 로 그 부모의 상한(index + 1 최댓값)을 올린다.
@@ -1389,6 +1458,49 @@ mod tests {
         first.release_owned();
         assert_eq!(external_on_disk(), []);
         assert!(RegistryData::load().external_next_index.is_empty());
+    }
+
+    fn adopt(reg: &mut RegistryData, parent: ParentKey, child: u32) -> Result<Option<u32>, String> {
+        reg.apply_operation(persistence::Operation::Adopt(parent, entry(child, 0)))
+    }
+
+    #[test]
+    fn adopt_refuses_a_parent_cycle_and_leaves_the_registry_unchanged() {
+        let mut reg = RegistryData::default();
+        adopt(&mut reg, 10.into(), 20).unwrap();
+        adopt(&mut reg, 20.into(), 30).unwrap();
+        let before = serde_json::to_value(&reg).unwrap();
+
+        assert!(adopt(&mut reg, 20.into(), 10).is_err());
+        assert!(adopt(&mut reg, 30.into(), 10).is_err());
+        assert!(adopt(&mut reg, 10.into(), 10).is_err());
+        assert_eq!(serde_json::to_value(&reg).unwrap(), before);
+
+        assert_eq!(adopt(&mut reg, 30.into(), 40), Ok(Some(0)));
+        assert_eq!(adopt(&mut reg, ext("codex:p"), 10), Ok(Some(0)));
+    }
+
+    /// 이전 버전이 저장한 순환이 있어도 부모 사슬 걷기는 끝나고, 순환 밖 자식은 받는다.
+    #[test]
+    fn adopt_terminates_on_a_cycle_already_saved() {
+        let mut reg = RegistryData::default();
+        reg.register_child(1, entry(2, 0));
+        reg.register_child(2, entry(1, 0));
+
+        assert_eq!(adopt(&mut reg, 1.into(), 5), Ok(Some(0)));
+    }
+
+    #[test]
+    fn a_deep_chain_ending_in_a_cycle_reports_only_the_cycle() {
+        let mut reg = RegistryData::default();
+        for child in 1..=1_000 {
+            reg.register_child(child + 1, entry(child, 0));
+        }
+        reg.register_child(1_002, entry(1_001, 0));
+        reg.register_child(1_003, entry(1_002, 0));
+        reg.register_child(1_001, entry(1_003, 0));
+
+        assert_eq!(reg.surfaces_in_parent_cycles(), [1_001, 1_002, 1_003]);
     }
 }
 

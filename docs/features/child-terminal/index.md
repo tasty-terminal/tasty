@@ -93,7 +93,11 @@ spawn은 지정한 workspace의 pane에 `terminal` 탭을 만들고 registry에 
 ### adopt와 release
 
 adopt는 새 PTY를 만들지 않고 기존 surface를 자식으로 등록한다. 대상 존재, 자기 자신인지,
-이미 등록됐는지, hard 점유 중인지를 순서대로 검사하고 soft 점유를 시도한다. 다른 부모의
+이미 등록됐는지, 부모의 조상인지, hard 점유 중인지를 순서대로 검사하고 soft 점유를 시도한다.
+부모-자식 관계는 트리이므로 대상이 부모의 surface 부모 사슬에 있으면 순환이 생겨 거절한다. registry가
+관계를 파일에 쓰는 자리도 같은 순환을 거절하므로 원격 spawn 결과 등록 같은 다른 adopt 경로도 순환을 만들지
+못한다. 이미 저장된 순환은 끊지 않는다. 시작 읽기가 그 surface를 경고 로그로 남기고, 사슬을 걷는 쪽이
+지난 surface를 기억해 멈춘다. 다른 부모의
 soft 점유 때문에 실패하면 registry는 변경하지 않는다. spawn과 달리 점유를 먼저 확보해
 자식 목록과 점유 목록이 어긋나지 않게 한다.
 
@@ -406,6 +410,7 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 - Given `restore_layout = false` When 윈도우를 닫는다 Then 그 윈도우의 관계·빈 부모 목록·다음 번호를 지우고 다른 윈도우의 것은 둔다(`a_released_window_removes_its_parent_keys`).
 - Given 이미 존재하는 임의의 surface(spawn 으로 만들지 않은 일반 터미널 탭 포함) When `terminal.adopt{surface=P, target}` Then `occupancy_of(target)==Soft`·`holder.parent==P`·`terminal.children` 목록에 나타남.
 - Given 이미 등록된 child 또는 hard 점유 중인 대상 When `terminal.adopt` Then 에러 반환 + registry 불변.
+- Given A가 B의 부모(또는 A→B→C 사슬) When `terminal.adopt{surface=B, target=A}`(또는 `surface=C`) Then 에러 반환 + registry·soft 점유 불변. 순환이 아닌 adopt는 그대로 성공한다(`terminal.rs`의 `adopt_rejects_direct_cycle`·`adopt_rejects_indirect_cycle`·`adopt_allows_non_cycle_after_chain`, registry 쪽 `adopt_refuses_a_parent_cycle_and_leaves_the_registry_unchanged`).
 - Given 점유된 child C When `terminal.release` Then `occupancy_of(C)==None` + `terminal.children` 목록에서 사라짐 + surface(탭)는 여전히 열려있음(닫히지 않음).
 - Given 등록되지 않은 child index When `terminal.release` Then 에러 반환.
 - Given 실행 중인 child C When `terminal.set_nickname`으로 nickname을 바꾸거나 `clear: true`로 지운다 Then `terminal.children`의 C 항목 `nickname`이 새 값(또는 `null`)이고 다른 필드는 그대로다(`set_nickname_updates_the_registry_and_children_output`). 없는 index·잘못된 nickname 인자는 `-32602`이고 값이 바뀌지 않는다. 저장이 접수되지 않으면 오류로 답하고 조회 값도 그대로다.

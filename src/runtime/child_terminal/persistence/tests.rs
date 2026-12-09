@@ -310,3 +310,48 @@ fn deletion_does_not_erase_a_pending_external_reservation_already_in_the_cache()
     );
     assert_eq!(live.reserve_index(&parent), Ok(2));
 }
+
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// 이 스레드에서 `f` 가 남긴 로그.
+fn logged(f: impl FnOnce()) -> String {
+    let buffer = LogBuffer::default();
+    let output = buffer.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_writer(move || output.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap()
+}
+
+/// 이전 버전이 저장한 surface 부모 순환은 시작 읽기가 끊지 않고 경고만 남긴다.
+#[test]
+fn the_initial_read_keeps_a_saved_parent_cycle_and_warns() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("children.json");
+    let mut saved = RegistryData::default();
+    saved.register_child(1, entry(2, 0));
+    saved.register_child(2, entry(1, 0));
+    saved.register_child(1, entry(3, 1));
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+
+    let mut loaded = None;
+    let log = logged(|| loaded = Some(registry(&path)));
+    let loaded = loaded.unwrap();
+    assert!(log.contains("saved parent cycle"), "{log}");
+    assert!(log.contains("[1, 2]"), "{log}");
+    assert_eq!(loaded.parent_of_child(1), Some(ParentKey::Surface(2)));
+    assert_eq!(loaded.parent_of_child(2), Some(ParentKey::Surface(1)));
+}

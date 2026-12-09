@@ -396,6 +396,14 @@ pub(crate) fn handle_adopt(
             ),
         );
     }
+    if is_ancestor(&engine.runtime.child_terminals, target, parent) {
+        return JsonRpcResponse::invalid_params(
+            id,
+            format!(
+                "surface {target} is an ancestor of {parent} — adopting it would create a cycle"
+            ),
+        );
+    }
     // soft 점유 함수는 hard 점유를 검사하지 않으므로 여기서 먼저 거절한다.
     if engine.live.occupancy.is_hard_occupied(target) {
         return JsonRpcResponse::invalid_params(
@@ -441,6 +449,24 @@ pub(crate) fn handle_adopt(
             Err(error) => JsonRpcResponse::internal_error(id, error),
         },
     )
+}
+
+/// `target` 이 `parent` 의 surface 부모 사슬에 있는지. 저장된 순환에서도 끝나게 지난 surface 를 기억한다.
+fn is_ancestor(
+    children: &crate::runtime::child_terminal::ChildTerminalRegistry,
+    target: u32,
+    parent: u32,
+) -> bool {
+    let mut at = parent;
+    let mut seen = std::collections::HashSet::new();
+    while seen.insert(at) {
+        match children.parent_of_child(at) {
+            Some(ParentKey::Surface(up)) if up == target => return true,
+            Some(ParentKey::Surface(up)) => at = up,
+            _ => return false,
+        }
+    }
+    false
 }
 
 pub(crate) fn handle_respawn(
@@ -1132,6 +1158,50 @@ mod tests {
         assert!(resp.error.is_some());
         assert!(e.runtime.child_terminals.parent_of_child(target).is_none());
         assert!(e.live.occupancy.is_hard_occupied(target)); // 기존 hard 점유는 건드리지 않음
+    }
+
+    fn adopt_under(e: &mut EngineMut<'_>, parent: u32, target: u32) -> JsonRpcResponse {
+        handle_adopt(e, json!(1), &json!({ "surface": parent, "target": target }))
+    }
+
+    #[test]
+    fn adopt_rejects_direct_cycle() {
+        let mut e_session = engine_with_extra(&[6111, 6112]);
+        let mut e = e_session.borrow_mut();
+        assert!(adopt_under(&mut e, 6111, 6112).error.is_none());
+
+        let resp = adopt_under(&mut e, 6112, 6111);
+        // soft 점유 전에 핸들러가 거절한다(registry 저장 단계의 거절은 내부 오류다).
+        assert_eq!(resp.error.expect("cycle refused").code, -32602);
+        assert!(e.runtime.child_terminals.parent_of_child(6111).is_none());
+        assert!(e.live.occupancy.occupancy_of(6111).is_none());
+    }
+
+    #[test]
+    fn adopt_rejects_indirect_cycle() {
+        let mut e_session = engine_with_extra(&[6121, 6122, 6123]);
+        let mut e = e_session.borrow_mut();
+        assert!(adopt_under(&mut e, 6121, 6122).error.is_none());
+        assert!(adopt_under(&mut e, 6122, 6123).error.is_none());
+
+        let resp = adopt_under(&mut e, 6123, 6121);
+        // soft 점유 전에 핸들러가 거절한다(registry 저장 단계의 거절은 내부 오류다).
+        assert_eq!(resp.error.expect("cycle refused").code, -32602);
+        assert!(e.runtime.child_terminals.parent_of_child(6121).is_none());
+        assert!(e.live.occupancy.occupancy_of(6121).is_none());
+    }
+
+    #[test]
+    fn adopt_allows_non_cycle_after_chain() {
+        let mut e_session = engine_with_extra(&[6131, 6132, 6133]);
+        let mut e = e_session.borrow_mut();
+        assert!(adopt_under(&mut e, 6131, 6132).error.is_none());
+
+        assert!(adopt_under(&mut e, 6131, 6133).error.is_none());
+        assert_eq!(
+            e.runtime.child_terminals.parent_of_child(6133),
+            Some(6131.into())
+        );
     }
 
     #[test]
