@@ -25,6 +25,7 @@ pub(super) unsafe extern "system" fn webview_window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     crate::host_api::webview::parent_press::dispatch(hwnd.0 as isize, msg, wparam.0);
+    super::retire::on_message(hwnd, msg, wparam);
     // SAFETY: 받은 인자를 그대로 기본 처리에 넘긴다.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }

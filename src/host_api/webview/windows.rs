@@ -19,6 +19,7 @@ mod navigation;
 mod overlay;
 mod parent_press;
 mod remote_block;
+mod retire;
 mod same_document;
 mod view_navigation;
 
@@ -75,6 +76,8 @@ pub struct PlatformWebView {
     nav_state: Rc<Cell<NavState>>,
     /// 렌더 process가 끝났고 동기화 루프가 아직 꺼내 가지 않았다.
     content_process_ended: Rc<Cell<bool>>,
+    /// view를 닫는 중이다(retire). 닫기 전 빈 문서 탐색이 끊은 옛 탐색의 끝은 실패로 알리지 않는다.
+    closing: Rc<Cell<bool>>,
     /// 마지막에 시작한 main frame 탐색의 NavigationId. chrome 상태는 이 탐색의 종료만 따른다.
     chrome_generation: Rc<Cell<Option<u64>>>,
     /// 마지막에 요청한 호스트 로드(`load_url`·`load_html`)의 번호. 거절된 호출이 새 로드를 덮지 않게 한다.
@@ -692,6 +695,8 @@ impl PlatformWebView {
             let http_done = http.as_ref().map(Rc::downgrade);
             let top_done = top_level.clone();
             let docs_done = host_documents.clone();
+            let closing = Rc::new(Cell::new(false));
+            let closing_done = closing.clone();
             let mut tok_done: i64 = 0;
             let h_done = NavigationCompletedEventHandler::create(Box::new(
                 move |sender, args| -> windows::core::Result<()> {
@@ -700,6 +705,10 @@ impl PlatformWebView {
                         && let Some(args) = &args
                         && http::proxy_challenge(args)
                     {
+                        return Ok(());
+                    }
+                    if closing_done.get() {
+                        tracing::debug!("WebView surface {surface_id}: load ended while closing");
                         return Ok(());
                     }
                     let nav_id = args.as_ref().and_then(|a| {
@@ -928,6 +937,7 @@ impl PlatformWebView {
                 top_level,
                 nav_state,
                 content_process_ended,
+                closing,
                 chrome_generation,
                 host_load,
                 host_documents,
@@ -1145,18 +1155,21 @@ impl Drop for PlatformWebView {
         // 창을 없애기 전에 메시지 훅 등록을 지운다.
         drop(self.host_input.take());
         self.key_replay.forget_posted();
-        // SAFETY: controller.Close()는 webview2 자원 해제, DestroyWindow는 child HWND 정리.
-        // 둘 다 self가 처음 만들어진 main thread에서 Drop이 호출된다는 전제 (PlatformWebView는
-        // !Send/!Sync 기본 — COM 객체 포함).
-        unsafe {
-            // 이미 닫힌 핸들 등 정리 오류도 trace에 남긴다.
-            if let Err(e) = self.controller.Close() {
-                tracing::trace!("WebView2 controller Close failed: {e}");
-            }
-            if let Err(e) = DestroyWindow(self.hwnd) {
-                tracing::trace!("DestroyWindow failed: {e}");
-            }
+        // 앱 종료 중에는 event loop가 끝나 retire의 탐색 완료·타이머가 오지 않으므로 바로 닫는다.
+        if crate::app::shutdown_trace::started_at().is_some() {
+            retire::close_now(self.hwnd, self.controller.clone(), self.surface_id);
+            return;
         }
+        // 바로 닫으면 걸려 있던 하위 요청이 차단 처리기를 거치지 않고 나갈 수 있어, 빈 문서로 바꾼 뒤
+        // controller와 child HWND를 닫는다(retire). Drop은 이 view를 만든 main thread에서 불린다.
+        self.closing.set(true);
+        retire::retire(
+            self.hwnd,
+            self.parent_hwnd,
+            self.controller.clone(),
+            &self.webview,
+            self.surface_id,
+        );
     }
 }
 
