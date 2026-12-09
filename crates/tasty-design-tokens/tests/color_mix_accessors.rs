@@ -830,6 +830,10 @@ const MIX_ACCESSORS: &[(&str, Accessor)] = &[
     ("component.approval-danger-bg", Theme::approval_danger_bg),
     ("component.tab-bg-hover", Theme::tab_bg_hover),
     (
+        "component.fp-host-badge-border",
+        Theme::fp_host_badge_border,
+    ),
+    (
         "component.tutorial-marker-glow-inner",
         Theme::tutorial_marker_glow_inner,
     ),
@@ -848,15 +852,17 @@ const MIX_TOKENS_WITHOUT_ACCESSOR: &[&str] = &[
     // 테마 필드(사용자 테마 TOML 값)라 정본 식이 아니라 사용자 값을 쓴다.
     "semantic.search-match-bg",
     "semantic.search-match-active-bg",
-    // 쓰는 Theme 접근자가 없다.
+    // brand 채움·광채 계열은 정본(`dtcg/SOURCE` 커밋의 page)에서도 semantic.css 정의뿐이고 갤러리 화면이 쓰지
+    // 않는다. 앱에도 그리는 자리가 없어 접근자를 두지 않는다. 쓰는 화면이 생기면 접근자를 만들고 위 표로 옮긴다.
     "semantic.brand-fill-hover",
     "semantic.brand-fill-press",
     "semantic.brand-wash",
     "semantic.brand-tint",
     "semantic.brand-glow",
+    // 주소 칸 포커스·invalid 후광도 정본에서 components.css 정의뿐이고 갤러리 화면이 쓰지 않는다. 앱 주소 칸
+    // (`html_address_bar`)은 공용 Input의 포커스·invalid 모양을 쓰므로 그리는 자리가 없다.
     "component.address-field-focus-halo",
     "component.address-field-invalid-halo",
-    "component.fp-host-badge-border",
 ];
 
 /// DTCG의 color-mix 토큰이 위 두 표에 빠짐없이, 한 번씩 들어 있다.

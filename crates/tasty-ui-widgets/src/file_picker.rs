@@ -544,8 +544,8 @@ pub fn row_height(th: &Theme) -> LogicalPx {
 }
 
 /// 원격 호스트 글자(attach 프로필 이름)를 mono 로 표시하는 배지. 프로필 이름이 없는 attach(빈 호스트)는 호스트
-/// 자리에 `attach.mirror_pill_label` 낱말을 label 글꼴로 쓴다. 채움·테두리는 accent-info 틴트, 글리프와 글자
-/// 잉크는 accent-info-raised 다(디자인 FpHostBadge).
+/// 자리에 `attach.mirror_pill_label` 낱말을 label 글꼴로 쓴다. 채움·테두리·잉크는 `fp-host-badge-*` 토큰이다
+/// (accent-info 틴트 짝과 accent-remote-raised, 디자인 FpHostBadge).
 pub fn host_badge(
     ui: &mut egui::Ui,
     th: &Theme,
@@ -553,8 +553,7 @@ pub fn host_badge(
     unnamed_label: &str,
     label_family: egui::FontFamily,
 ) {
-    let info = th.accent_info();
-    let ink: egui::Color32 = th.accent_info_raised().into();
+    let ink = th.fp_host_badge_fg().to_egui();
     let (text, font) = badge_text(th, host, unnamed_label, label_family);
     let galley = ui
         .painter()
@@ -566,20 +565,12 @@ pub fn host_badge(
     let w = pad_x * 2.0 + glyph + gap + galley.rect.width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
     let radius = th.corner_radius.value();
-    let info_color: egui::Color32 = info.into();
-    // tinted 채움/테두리 짝 — `tint-fill-alpha` / `tint-border-alpha`.
-    ui.painter().rect_filled(
-        rect,
-        radius,
-        info_color.gamma_multiply(th.tint_fill_alpha()),
-    );
+    ui.painter()
+        .rect_filled(rect, radius, th.fp_host_badge_bg().to_egui());
     ui.painter().rect_stroke(
         rect,
         radius,
-        egui::Stroke::new(
-            th.border_width.value(),
-            info_color.gamma_multiply(th.tint_border_alpha()),
-        ),
+        egui::Stroke::new(th.border_width.value(), th.fp_host_badge_border().to_egui()),
         egui::StrokeKind::Inside,
     );
     let gy = egui::Rect::from_min_size(

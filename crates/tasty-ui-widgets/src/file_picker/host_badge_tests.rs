@@ -1,8 +1,8 @@
 //! 원격 File Picker 머리 줄의 호스트 배지가 그리는 글자와 글꼴.
 use super::*;
 
-/// `host` 배지를 한 프레임 그리고 칠한 글자마다 (문자열, 글꼴)을 모은다.
-fn painted_badge(host: &str) -> Vec<(String, egui::FontId)> {
+/// `host` 배지를 그린 마지막 프레임의 도형.
+fn painted_shapes(host: &str) -> Vec<egui::Shape> {
     let th = tasty_themes::theme();
     let ctx = egui::Context::default();
     // 글리프는 SVG 그림이다. 로더가 없으면 글리프 자리에 경고 글자가 칠해진다.
@@ -24,19 +24,60 @@ fn painted_badge(host: &str) -> Vec<(String, egui::FontId)> {
                     )
                 });
         });
-        out = full
-            .shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) => {
-                    let font = text.galley.job.sections.first()?.format.font_id.clone();
-                    Some((text.galley.text().to_owned(), font))
-                }
-                _ => None,
-            })
-            .collect();
+        out = full.shapes.into_iter().map(|c| c.shape).collect();
     }
     out
+}
+
+/// `host` 배지를 한 프레임 그리고 칠한 글자마다 (문자열, 글꼴)을 모은다.
+fn painted_badge(host: &str) -> Vec<(String, egui::FontId)> {
+    painted_shapes(host)
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Text(text) => {
+                let font = text.galley.job.sections.first()?.format.font_id.clone();
+                Some((text.galley.text().to_owned(), font))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 배지의 채움·테두리·글자 잉크는 `fp-host-badge-bg`·`fp-host-badge-border`·`fp-host-badge-fg` 토큰 색이다.
+#[test]
+fn the_host_badge_paints_the_badge_tokens() {
+    let th = tasty_themes::theme();
+    let shapes = painted_shapes("work-laptop-attach");
+    let fills: Vec<_> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            // 글리프 그림도 텍스처를 입힌 사각형이라 텍스처 없는 사각형(배지 틀)만 본다.
+            egui::Shape::Rect(r)
+                if r.fill != egui::Color32::TRANSPARENT
+                    && r.fill_texture_id() == egui::TextureId::default() =>
+            {
+                Some(r.fill)
+            }
+            _ => None,
+        })
+        .collect();
+    let strokes: Vec<_> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if r.stroke.width > 0.0 => Some(r.stroke.color),
+            _ => None,
+        })
+        .collect();
+    let inks: Vec<_> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) => Some(t.fallback_color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fills, vec![th.fp_host_badge_bg().to_egui()], "fill");
+    assert_eq!(strokes, vec![th.fp_host_badge_border().to_egui()], "border");
+    assert_eq!(inks, vec![th.fp_host_badge_fg().to_egui()], "ink");
 }
 
 /// 프로필 이름이 없는 attach(빈 호스트)는 글리프만 남기지 않고 `attach.mirror_pill_label` 낱말을 label 글꼴로 그린다.
