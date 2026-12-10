@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::io::BufRead;
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use anyhow::Result;
@@ -144,9 +145,19 @@ fn run_with_env<P: Plugin>(
     let host = host.with_self_invoke(req_tx.clone());
     let worker_writer = writer.clone();
     let worker_host = host.clone();
+    // worker 가 초기화 끝을 알리지 못했다는 표지. worker 는 연결도 닫지만, 다른 스레드가 연 소켓을
+    // 닫아도 이 스레드의 읽기가 EOF·오류로 깨어나는지는 OS 마다 다르다(Windows CI 에서는 읽기 시간
+    // 초과만 이어졌다). 그래서 수신 루프는 이 표지를 직접 보고 빠진다.
+    let start_not_reported = Arc::new(AtomicBool::new(false));
+    let worker_start_not_reported = start_not_reported.clone();
     let worker_handle = std::thread::Builder::new()
         .name("plugin-worker".into())
-        .spawn(move || worker_loop(plugin, req_rx, worker_writer, worker_host, start_finished))?;
+        .spawn(move || {
+            let exit = worker_loop(plugin, req_rx, worker_writer, worker_host, start_finished);
+            if exit == WorkerExit::StartNotReported {
+                worker_start_not_reported.store(true, Ordering::SeqCst);
+            }
+        })?;
 
     // 메인 recv loop. 줄 버퍼는 루프 밖에 둔다 — read timeout 이 줄 중간에 걸리면
     // `read_until` 은 이미 소비한 앞부분을 버퍼에 남긴 채 에러를 돌려주므로, 다음 회가 그
@@ -155,6 +166,10 @@ fn run_with_env<P: Plugin>(
     // 조각을 UTF-8 검사로 **지워** 버린다.
     let mut line_buf: Vec<u8> = Vec::new();
     loop {
+        // 줄 하나를 처리한 뒤와 읽기 시간 초과 뒤 모두 여기로 돌아온다.
+        if start_not_reported.load(Ordering::SeqCst) {
+            break;
+        }
         match reader.read_until(b'\n', &mut line_buf) {
             Ok(0) => break, // host closed
             Ok(_) => {
@@ -449,23 +464,33 @@ fn close_orphan_handle(handle: u64) {
     }
 }
 
+/// [`worker_loop`] 가 끝난 이유.
+#[derive(Debug, PartialEq, Eq)]
+enum WorkerExit {
+    /// 초기화 끝을 호스트에 알리지 못해 요청을 하나도 받지 않고 끝났다.
+    StartNotReported,
+    /// 요청 큐가 닫혔거나 멈춤 표지·송신 실패로 끝났다.
+    Stopped,
+}
+
 fn worker_loop<P: Plugin>(
     mut plugin: P,
     req_rx: mpsc::Receiver<WorkerItem>,
     writer: Arc<Mutex<TcpStream>>,
     host: HostHandle,
     start_finished: StartFinishedSender,
-) {
+) -> WorkerExit {
     // 첫 요청 전에 플러그인을 초기화한다. 호스트 응답은 별도 메인 스레드가 읽는다.
     let bus = crate::bus::BusHandle::new(writer.clone(), plugin.id().to_string());
     plugin.on_start(host.clone(), bus);
     // 초기화가 끝났음을 같은 writer 로 알린다. on_start 안에서 응답을 기다려 보낸 호출 줄은 이
     // 줄보다 앞에 있다. 알리지 못하면 호스트가 초기화 단계를 닫지 못하므로 요청을 받지 않고
-    // 연결을 끊는다 — 메인 수신 루프가 EOF 로 깨어나 기존 정리로 끝난다.
+    // 연결을 끊는다 — 호스트는 연결 끊김을 보고, 메인 수신 루프는 돌려준 값으로 세운 표지를 보고
+    // 빠져 기존 정리로 끝난다.
     if let Err(e) = start_finished(&writer) {
         tracing::warn!("plugin could not report the end of on_start to the host: {e}; stopping");
         close_connection(&writer);
-        return;
+        return WorkerExit::StartNotReported;
     }
     for item in req_rx.iter() {
         match item {
@@ -504,6 +529,7 @@ fn worker_loop<P: Plugin>(
             WorkerItem::Stop => break,
         }
     }
+    WorkerExit::Stopped
 }
 
 fn handle_ipc_result_request(
@@ -537,7 +563,8 @@ fn handle_ipc_result_request(
     }
 }
 
-/// 연결을 양쪽 모두 닫아 메인 수신 루프의 읽기를 깨운다.
+/// 연결을 양쪽 모두 닫아 호스트에 끊김을 알린다. 이 프로세스의 수신 루프가 이것으로 깨어난다고
+/// 기대하지 않는다 — 루프는 [`WorkerExit::StartNotReported`] 로 세운 표지를 보고 끝난다.
 fn close_connection(writer: &Arc<Mutex<TcpStream>>) {
     let w = writer.lock().expect("writer lock");
     if let Err(e) = w.shutdown(std::net::Shutdown::Both) {
