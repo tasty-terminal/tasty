@@ -41,7 +41,7 @@ const AC_MANY: &[&str] = &[
     "~/work/tasty/crates/tasty-core",
     "~/work/tasty/crates/tasty-ui-widgets",
     "~/work/tasty/crates/tasty-gallery",
-    "~/work/tasty/docs/adr",
+    "~/work/tasty/docs/features",
     "~/work/tasty/docs/design/policies",
     "~/.config/tasty",
     "~/.local/share/tasty",
