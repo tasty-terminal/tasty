@@ -854,6 +854,7 @@ impl MainView {
                 target,
                 mirror_workspace: mirror_ws_id,
                 view: state.webview_identity.clone(),
+                destination: crate::app::screenshot_capture::CaptureDestination::Clipboard,
             })
             .from_user_shortcut("screenshot"),
         );

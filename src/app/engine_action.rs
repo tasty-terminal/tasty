@@ -124,6 +124,7 @@ pub(crate) enum EngineAction {
         target: Option<SurfaceBinding>,
         mirror_workspace: Option<u32>,
         view: std::sync::Weak<()>,
+        destination: crate::app::screenshot_capture::CaptureDestination,
     },
     #[cfg(feature = "gui")]
     Explorer(super::requests::explorer::BoundExplorerCommand),
@@ -223,15 +224,17 @@ impl EngineAction {
                 target,
                 mirror_workspace,
                 view,
+                destination,
             } => {
                 if target
                     .as_ref()
                     .is_none_or(|target| target.current(&engine.as_ref()))
                 {
-                    engine
-                        .remote
-                        .pending_screenshot_captures
-                        .push((*mirror_workspace, view.clone()));
+                    engine.remote.pending_screenshot_captures.push((
+                        *mirror_workspace,
+                        view.clone(),
+                        *destination,
+                    ));
                 }
             }
             #[cfg(feature = "gui")]

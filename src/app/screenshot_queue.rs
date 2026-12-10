@@ -90,10 +90,7 @@ pub(crate) enum CaptureRejected {
     /// 결과의 세션이 끝났거나 지금 세션과 다르다.
     SessionEnded,
     /// 대기열 폴더로 옮기지 못했다.
-    Store(
-        #[cfg_attr(not(test), expect(dead_code, reason = "logged by the capture results"))]
-        std::io::Error,
-    ),
+    Store(std::io::Error),
 }
 
 /// 캡처 worker가 만든 파일. 저장소가 넘겨받기 전에 버려지면(채널 전송 실패, 수신 전 종료, 세션
@@ -104,7 +101,6 @@ pub(crate) struct OwnedCaptureFile {
 }
 
 impl OwnedCaptureFile {
-    #[cfg_attr(not(test), expect(dead_code, reason = "made by the capture worker"))]
     pub(crate) fn new(path: PathBuf) -> Self {
         Self { path: Some(path) }
     }
@@ -208,7 +204,6 @@ impl ScreenshotQueue {
         })
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the capture popup"))]
     pub(crate) fn capture_session(&self) -> Option<CaptureSession> {
         self.session
     }
@@ -410,9 +405,15 @@ impl ScreenshotQueue {
         }
     }
 
+    /// 지금 세션의 캡처가 실패했다. 세션은 이어진다.
+    pub(crate) fn capture_failed(&mut self, session: SessionId, reason: String) {
+        if self.session.is_some_and(|current| current.id == session) {
+            self.emit(QueueEvent::CaptureFailed(reason));
+        }
+    }
+
     /// 캡처 결과를 대기열 끝에 넣는다. 결과는 worker가 PNG를 디코드해 확인한 파일이다. 대기열
     /// 폴더로 옮긴 뒤에만 `Added`를 낸다. 받지 않으면 파일을 지운다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called for queue captures"))]
     pub(crate) fn admit_capture(
         &mut self,
         session: SessionId,
