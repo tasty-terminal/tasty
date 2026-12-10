@@ -6,8 +6,8 @@
 
 use tasty_bay_layout::{BaySide, StackLength};
 use tasty_sidebar::{
-    BarAction, BarProps, BarWidgetKind, BarWidgetSpec, BayWidget, ItemAction, SidebarAnchor,
-    SidebarScope, SidebarWidgetSpec, ToolbarItemSpec, WorkAreaSide,
+    BarAction, BarProps, BarWidgetKind, BarWidgetSpec, BayWidget, SidebarAnchor, SidebarScope,
+    SidebarWidgetSpec, ToolbarItemSpec, WorkAreaSide,
 };
 
 use crate::i18n::t;
@@ -117,7 +117,7 @@ pub(crate) fn toolbar_items(
     ids: &[String],
     work_area: WorkAreaSide,
     plugin_alert: usize,
-) -> Vec<ToolbarItemSpec<'static>> {
+) -> Vec<ToolbarItemSpec<'_>> {
     tasty_sidebar::toolbar_item_specs(ids, work_area, plugin_alert, &item_labels())
 }
 
@@ -141,34 +141,51 @@ fn bay_widget(kind: WidgetKind) -> BayWidget {
     }
 }
 
-/// 사이드바 `side`에 그릴 위젯: 해석한 위젯과 그 도구 모음의 그리기 항목. [`sidebar_specs`]가 이 값을 빌려 쓴다.
+/// 사이드바 `side`에 그릴 위젯: 해석한 위젯과 그 도구 모음의 항목 id. 그리기 항목은 id를 빌려 [`Self::items`]가
+/// 만들고 [`Self::specs`]가 그것을 빌려 쓴다(모르는 항목의 툴팁이 id다).
 pub(crate) struct SidebarWidgets {
     widgets: Vec<BarWidget>,
-    items: Vec<Vec<ToolbarItemSpec<'static>>>,
+    ids: Vec<Vec<String>>,
+    work_area: WorkAreaSide,
+    plugin_alert: usize,
 }
 
 impl SidebarWidgets {
-    /// 설정에서 사이드바 `side`의 위젯과 항목을 만든다.
+    /// 설정에서 사이드바 `side`의 위젯과 항목 id를 읽는다.
     pub(crate) fn of(settings: &Settings, side: BaySide, plugin_alert: usize) -> Self {
         let resolved = settings.bars.resolve();
         let widgets = resolved.edge(edge_of(side)).to_vec();
-        let work_area = WorkAreaSide::facing(side);
-        let items = widgets
+        let ids = widgets
             .iter()
-            .map(|w| match w.n {
-                Some(n) => toolbar_items(resolved.items(n), work_area, plugin_alert),
-                None => Vec::new(),
-            })
+            .map(|w| w.n.map(|n| resolved.items(n).to_vec()).unwrap_or_default())
             .collect();
-        Self { widgets, items }
+        Self {
+            widgets,
+            ids,
+            work_area: WorkAreaSide::facing(side),
+            plugin_alert,
+        }
+    }
+
+    /// 위젯마다 그 도구 모음의 그리기 항목(도구 모음이 아니면 빈 목록).
+    pub(crate) fn items(&self) -> Vec<Vec<ToolbarItemSpec<'_>>> {
+        self.ids
+            .iter()
+            .map(|ids| toolbar_items(ids, self.work_area, self.plugin_alert))
+            .collect()
     }
 
     /// 공용 뷰 입력. 길이는 설정 값 × UI 배율, 워크스페이스의 채우기는 남은 길이다. `open_tools`는 열린 Tools 메뉴를
     /// 연 위젯의 목록 위치다.
-    pub(crate) fn specs(&self, zoom: f32, open_tools: Option<usize>) -> Vec<SidebarWidgetSpec<'_>> {
+    pub(crate) fn specs<'s>(
+        &'s self,
+        items: &'s [Vec<ToolbarItemSpec<'s>>],
+        zoom: f32,
+        open_tools: Option<usize>,
+    ) -> Vec<SidebarWidgetSpec<'s>> {
         self.widgets
             .iter()
-            .zip(&self.items)
+            .zip(items)
             .enumerate()
             .map(|(index, (w, items))| SidebarWidgetSpec {
                 kind: bay_widget(w.kind),
@@ -188,10 +205,9 @@ impl SidebarWidgets {
     /// 이 사이드바의 접기 버튼 원천: 머리 행의 접기 버튼(로고가 있고 Collapse 항목이 없음) 또는 목록 순서로 첫
     /// Collapse 항목(도구 모음 번호와 항목 위치). 둘 다 없으면 `None`이다.
     pub(crate) fn collapse_source(&self) -> Option<CollapseSource> {
-        let item = self.widgets.iter().zip(&self.items).find_map(|(w, items)| {
-            let index = items
-                .iter()
-                .position(|item| item.action == ItemAction::Collapse)?;
+        // 그리기 항목은 저장 목록과 같은 순서·같은 수다(모르는 id도 그린다).
+        let item = self.widgets.iter().zip(&self.ids).find_map(|(w, ids)| {
+            let index = ids.iter().position(|id| id == "collapse")?;
             Some(CollapseSource::Item { n: w.n?, index })
         });
         item.or_else(|| {
@@ -282,7 +298,7 @@ fn draw_band(
     let work_area = WorkAreaSide::facing(side);
     let resolved = engine.settings.bars.resolve();
     let list = resolved.edge(edge_of(side));
-    let items: Vec<Vec<ToolbarItemSpec<'static>>> = list
+    let items: Vec<Vec<ToolbarItemSpec<'_>>> = list
         .iter()
         .map(|w| match w.n {
             Some(n) => toolbar_items(resolved.items(n), work_area, plugin_alert),

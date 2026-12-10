@@ -124,7 +124,11 @@ fn the_head_collapse_button_gives_way_to_a_collapse_item() {
         Some(CollapseSource::Item { n: 1, index: 3 })
     );
     let with_item = SidebarWidgets::of(engine.read().settings, BaySide::Left, 0);
-    assert_eq!(with_item.specs(1.0, None)[3].items.map(<[_]>::len), Some(4));
+    let items = with_item.items();
+    assert_eq!(
+        with_item.specs(&items, 1.0, None)[3].items.map(<[_]>::len),
+        Some(4)
+    );
 
     engine
         .runtime

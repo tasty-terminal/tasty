@@ -1,7 +1,8 @@
 //! Toolbars 섹션(정본 `settings_bars.jsx` `ToolbarsPane`·`ToolbarPreview`): Toolbar Select, 미리보기, 항목 행, Add item.
 //!
 //! 미리보기는 그 도구 모음이 선 바가 그리는 모양 그대로다: 사이드바면 그 폭 단계로 세로, 상·하 바면 가로. UI 배율 1로
-//! 그리고 포인터와 키를 받지 않는다(입력을 받지 않는 층). Add item에는 앱 항목만 있다(계획 R8, U4 (나)).
+//! 그리고 포인터와 키를 받지 않는다(입력을 받지 않는 층). Add item에는 앱 항목만 있다. 앱이 모르는
+//! 항목 id는 미리보기와 행 모두 `unknownItem` 글리프로 보이고 행 조작은 저장 목록 위치로 한다.
 
 use std::collections::BTreeMap;
 
@@ -14,7 +15,7 @@ use tasty_ui_widgets::{
 
 use super::menu::{self, MenuEntry, MenuOutcome, MenuPanelProps};
 use super::{BarsCopy, edge_name, toolbar_name};
-use crate::{ItemLabels, ToolbarItemSpec, WorkAreaSide, app_item_spec};
+use crate::{ItemLabels, ToolbarItemSpec, WorkAreaSide, app_item_spec, toolbar_item_specs};
 
 /// 섹션이 그리는 놓인 도구 모음과 그 항목.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,11 +96,13 @@ pub struct ToolbarsFrame<'a> {
     pub tip: Option<&'a str>,
     /// Add item에 포커스 모양을 고정한다.
     pub focus_add: bool,
+    /// 툴팁(id 전체)을 열어 둘 모르는 항목의 id.
+    pub id_tip: Option<&'a str>,
 }
 
 impl ToolbarsFrame<'_> {
     fn pinned(&self) -> bool {
-        self.toolbar.is_some() || self.add_open || self.focus_add
+        self.toolbar.is_some() || self.add_open || self.focus_add || self.id_tip.is_some()
     }
 }
 
@@ -317,8 +320,8 @@ fn icon_button(
     response
 }
 
-/// 항목 행 하나(정본 Toolbars 행): 번호, 아이콘, 이름(드롭다운이면 Menu Tag), 위, 아래, 지우기. 앱이 모르는 id는 적힌
-/// 그대로 mono로 보인다.
+/// 항목 행 하나(정본 Toolbars 행): 번호, 아이콘, 이름(드롭다운이면 Menu Tag), 위, 아래, 지우기. 앱이 모르는 id는
+/// `unknownItem` 글리프와 적힌 그대로의 id(mono, 한 줄, 말줄임)이고 이름의 툴팁이 id 전체다.
 #[allow(clippy::too_many_arguments)] // 이유: 행 하나가 정본 행의 칸(번호·항목·개수·도구 모음)을 그대로 받는다
 fn draw_item_row(
     ui: &mut egui::Ui,
@@ -327,8 +330,8 @@ fn draw_item_row(
     n: i32,
     index: usize,
     count: usize,
-    id: &str,
-    spec: Option<&ToolbarItemSpec<'_>>,
+    spec: &ToolbarItemSpec<'_>,
+    id_tip: bool,
 ) -> Option<ToolbarsAction> {
     let mut action = None;
     let gap = th.spacing_sm.value();
@@ -352,30 +355,28 @@ fn draw_item_row(
         );
         let (icon_rect, _) =
             ui.allocate_exact_size(egui::vec2(icon_w, row_h), egui::Sense::hover());
-        if let Some(spec) = spec {
-            let glyph =
-                egui::Rect::from_center_size(icon_rect.center(), egui::vec2(icon_w, icon_w));
-            spec.icon
-                .image(icon_w, th.text_secondary().to_egui())
-                .paint_at(ui, glyph);
-        }
+        let glyph = egui::Rect::from_center_size(icon_rect.center(), egui::vec2(icon_w, icon_w));
+        spec.icon
+            .image(icon_w, th.text_secondary().to_egui())
+            .paint_at(ui, glyph);
         let name_w = (ui.available_width() - (gap + button) * 3.0).max(0.0);
         ui.allocate_ui_with_layout(
             egui::vec2(name_w, row_h),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_size(egui::vec2(name_w, row_h));
-                let font = match spec {
-                    Some(_) => egui::FontId::proportional(th.font_size_body.value()),
-                    None => egui::FontId::monospace(th.font_size_body.value()),
+                let font = if spec.unknown {
+                    egui::FontId::monospace(th.font_size_body.value())
+                } else {
+                    egui::FontId::proportional(th.font_size_body.value())
                 };
-                let name = spec.map_or(id, |s| s.label);
+                let name = spec.label;
                 let ink = th.text_secondary().to_egui();
                 let mut job = egui::text::LayoutJob::single_section(
                     name.to_string(),
                     egui::TextFormat::simple(font, ink),
                 );
-                let tag_room = if spec.is_some_and(|s| s.dropdown) {
+                let tag_room = if spec.dropdown {
                     ui.available_width() / 2.0
                 } else {
                     0.0
@@ -384,9 +385,25 @@ fn draw_item_row(
                     (ui.available_width() - tag_room).max(0.0),
                 );
                 let galley = ui.painter().layout_job(job);
-                let (text_rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                let (text_rect, text) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
                 ui.painter().galley(text_rect.min, galley, ink);
-                if spec.is_some_and(|s| s.dropdown) {
+                if spec.unknown {
+                    if id_tip {
+                        tasty_ui_widgets::Tooltip::new(name)
+                            .placement(TooltipPlacement::Top)
+                            .id_source(("toolbars-id-tip", n, index))
+                            .show(ui, th, text_rect);
+                    } else {
+                        tasty_ui_widgets::hover_tooltip_toward(
+                            ui,
+                            th,
+                            &text,
+                            name,
+                            TooltipPlacement::Top,
+                        );
+                    }
+                }
+                if spec.dropdown {
                     tasty_ui_widgets::tag(
                         ui,
                         th,
@@ -520,12 +537,8 @@ pub fn draw_toolbars_pane(
     mono_heading(ui, th, props.lang, &copy("settings.toolbars.preview"));
     let names = Names::new(copy);
     let labels = names.labels();
-    let specs: Vec<Option<ToolbarItemSpec<'_>>> = items
-        .iter()
-        .map(|id| app_item_spec(id, work_area(side), 0, &labels))
-        .collect();
-    let drawn: Vec<ToolbarItemSpec<'_>> = specs.iter().flatten().copied().collect();
-    draw_preview(ui, th, side, view.width(side), &drawn);
+    let specs = toolbar_item_specs(items, work_area(side), 0, &labels);
+    draw_preview(ui, th, side, view.width(side), &specs);
 
     mono_heading(ui, th, props.lang, &copy("settings.toolbars.items"));
     if items.is_empty() {
@@ -534,9 +547,10 @@ pub fn draw_toolbars_pane(
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (i, (id, spec)) in items.iter().zip(&specs).enumerate() {
+                let id_tip = frame.id_tip == Some(id.as_str());
                 let action = ui
                     .push_id(("toolbar-item", n, id.as_str()), |ui| {
-                        draw_item_row(ui, th, copy, n, i, items.len(), id, spec.as_ref())
+                        draw_item_row(ui, th, copy, n, i, items.len(), spec, id_tip)
                     })
                     .inner;
                 actions.extend(action);

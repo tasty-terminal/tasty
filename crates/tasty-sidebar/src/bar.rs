@@ -39,7 +39,7 @@ pub enum ItemAction {
     Settings,
     /// 이 바를 접는다(아이콘만 있는 항목).
     Collapse,
-    /// 표본 항목. 누름이 동작으로 이어지지 않는다.
+    /// 앱이 모르는 항목과 표본 항목. 누름이 동작으로 이어지지 않는다.
     None,
 }
 
@@ -66,6 +66,9 @@ pub struct ToolbarItemSpec<'a> {
     pub icon_only: bool,
     /// 고정 상태. `None`이면 입력에서 정한다.
     pub look: Option<ItemLook>,
+    /// 앱이 모르는 항목 id(정본 `unknown`): `unknownItem` 글리프의 아이콘 항목이고 라벨(툴팁)은 id다. 세로 바에서는
+    /// 행 시작에 선다.
+    pub unknown: bool,
 }
 
 /// 가로 바의 위젯 하나. `length`는 바 길이 방향의 논리 px(UI 배율을 곱한 값)이다.
@@ -598,8 +601,9 @@ fn draw_item(
     result: &mut BarDrawResult,
 ) -> egui::Response {
     let th = props.theme;
-    // 미리보기는 그림이라 툴팁을 띄우지 않는다.
-    let live = props.scope != SidebarScope::PREVIEW;
+    // 미리보기는 그림이라 툴팁을 띄우지 않는다. 모르는 항목만은 미리보기에서도 hover에 id를 보인다(누름·포커스·앵커는
+    // 미리보기 영역이 받지 않는다).
+    let tip = props.scope != SidebarScope::PREVIEW || item.unknown;
     let response = ui.allocate_rect(rect, egui::Sense::CLICK);
     let look = item.look.unwrap_or(if open {
         ItemLook::Open
@@ -623,7 +627,7 @@ fn draw_item(
         let glyph = ControlSize::Sm.icon_glyph(th);
         let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
         item.icon.image(glyph, color).paint_at(ui, icon);
-        if live {
+        if tip {
             result
                 .tooltips
                 .extend(tasty_ui_widgets::hover_tooltip_toward(
@@ -688,7 +692,7 @@ fn draw_item(
         icons::CHEVRON_DOWN.image(size, ink).paint_at(ui, glyph);
     }
     // 라벨이 줄어 말줄임되어도 이름을 읽을 수 있게, 아이콘 전용 항목처럼 작업 영역 쪽에 라벨 툴팁을 띄운다.
-    if live {
+    if tip {
         result
             .tooltips
             .extend(tasty_ui_widgets::hover_tooltip_toward(

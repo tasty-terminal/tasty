@@ -205,7 +205,12 @@ pub fn draw_full_sidebar(
     let open_tools = super::tools::opened_from(state, side);
     let widgets =
         crate::adapters::ui::bars::SidebarWidgets::of(engine.settings, side, plugin_alert);
-    let specs = widgets.specs(engine.settings.appearance.ui_scale_factor(), open_tools);
+    let items = widgets.items();
+    let specs = widgets.specs(
+        &items,
+        engine.settings.appearance.ui_scale_factor(),
+        open_tools,
+    );
     show_sidebar_bay(ctx, side, rect, th.bg_sidebar().to_egui(), |ui| {
         let props = SidebarFullProps {
             scope: crate::adapters::ui::bars::bar_scope(side),

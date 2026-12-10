@@ -11,7 +11,7 @@ use tasty_sidebar::bars_editor::{
 };
 use tasty_type_appearance::theme::Theme;
 
-use crate::catalog::spec;
+use crate::catalog::spec::{self, TokenChip};
 use crate::i18n::t_lang_key;
 
 fn ids(list: &[&str]) -> Vec<String> {
@@ -33,6 +33,12 @@ fn two(items: &[&str]) -> ToolbarsView {
 
 /// 정본 `TWO_ITEMS`의 도구 모음 2.
 const TWO_ITEMS: [&str; 2] = ["settings", "collapse"];
+
+/// 정본 `LONG_ID`: 손으로 적은 긴 id(표본).
+const LONG_ID: &str = "acme-cloud-dashboard-plugin/open-deployments-panel-for-the-current-cluster";
+
+/// 정본 `UNKNOWN_ITEMS`의 도구 모음 2: 앱 항목 사이에 앱이 모르는 id 둘(플러그인 id 하나, 긴 id 하나).
+const UNKNOWN_ITEMS: [&str; 4] = ["tools", "git-helper/git", LONG_ID, "collapse"];
 
 /// 정본 `NO_TOOLBAR`: 기본 배치에서 도구 모음 위젯을 뺐다.
 fn no_toolbar() -> ToolbarsView {
@@ -156,6 +162,41 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         th,
+        "settings-toolbars-unknown-id · ids that are not app items (git-helper/git and a long one) in Toolbar 2 · the preview draws the unknownItem glyph for each, a press does nothing · the rows: the glyph and the id in mono",
+        |ui| {
+            en(
+                ui,
+                th,
+                "Toolbar 2 · Top bar · two unknown ids",
+                &two(&UNKNOWN_ITEMS),
+                ToolbarsFrame {
+                    toolbar: Some(2),
+                    ..Default::default()
+                },
+            )
+        },
+    );
+    view(
+        ui,
+        th,
+        "settings-toolbars-unknown-id-tooltip · the long unknown id's row, cut with an ellipsis, with its tooltip open: the whole id",
+        |ui| {
+            en(
+                ui,
+                th,
+                "Toolbar 2 · the long id's tooltip open",
+                &two(&UNKNOWN_ITEMS),
+                ToolbarsFrame {
+                    toolbar: Some(2),
+                    id_tip: Some(LONG_ID),
+                    ..Default::default()
+                },
+            )
+        },
+    );
+    view(
+        ui,
+        th,
         "settings-toolbars-picker · the Toolbar select names each toolbar with its bar (the options, as text)",
         |ui| picker(ui, th),
     );
@@ -261,6 +302,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "the app's items only: Tools, Plugins, Settings, Collapse · one already in this toolbar: disabled, tooltip Already in this toolbar",
             ),
             (
+                "unknown id",
+                "an id that is not an app item, as written in the settings, shown only · bar and preview: the unknownItem glyph as the icon button (IconButton sm, as Collapse), the id as its tooltip and name, a press does nothing · row: the unknownItem glyph · the id in font-mono, one line, ellipsis, the whole id as its tooltip · up · down · remove · the settings keep it as written",
+            ),
+            (
                 "empty",
                 "No items in this toolbar. · with no toolbar placed: No toolbar is placed. Add one to a bar in Bars.",
             ),
@@ -273,12 +318,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "draft: the preview and the list follow each edit; the main window takes them on Save",
             ),
         ],
-        &[],
+        &[TokenChip::without_color("font-mono", "unknown id")],
     );
     spec::note(
         ui,
         th,
-        "Copy. settings.toolbars.* and settings.appearance.subtab.toolbars; the app's item names keep their keys (Tools, Plugins, Settings, Collapse).",
+        "Copy. settings.toolbars.* and settings.appearance.subtab.toolbars; the app's item names keep their keys (Tools, Plugins, Settings, Collapse). The unknown item's tooltip is its id alone, with no copy of its own; the ids drawn are examples.",
     );
     spec::dont(
         ui,

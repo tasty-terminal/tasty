@@ -1077,6 +1077,7 @@ fn item(
         count: 0,
         icon_only,
         look: None,
+        unknown: false,
     }
 }
 

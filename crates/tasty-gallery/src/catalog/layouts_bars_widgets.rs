@@ -1,6 +1,6 @@
 //! Layouts › Bars and widgets › `bar-widgets-logo-notifications-toolbar`. 정본 `layouts/bars.jsx`의 `WidgetsSpec`을
-//! 옮긴다: Stage(사이드바 아래로, 상단바 가로로)와 네 View(`notifications-forms`, `toolbar-items-down`,
-//! `toolbar-items-across`, `dropdown-directions`).
+//! 옮긴다: Stage(사이드바 아래로, 상단바 가로로)와 여섯 View(`default-sidebar-from-widgets`, `notifications-forms`,
+//! `toolbar-items-down`, `toolbar-items-across`, `toolbar-unknown-item`, `dropdown-directions`).
 //!
 //! 가로 바는 `tasty_sidebar::draw_bar_view`, 세로 사이드바는 `tasty_sidebar::SidebarFullProps::draw_with`가 그린다
 //! (`layouts_bars_band.rs`). 드롭다운 메뉴 자리는 본체와 같은 `tasty_sidebar::place_dropdown`이 정하고, 메뉴는
@@ -22,6 +22,12 @@ use crate::catalog::layouts_bars_band::{
 };
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
+
+/// 정본 `UNKNOWN_ITEM("git-helper/git")`: 설정에 손으로 적은, 앱이 모르는 항목 id(표본).
+const UNKNOWN_ID: &str = "git-helper/git";
+
+/// 정본 `toolbar-unknown-item` 상단바 액자의 높이(primitive size-96).
+const UNKNOWN_FRAME_H: LogicalPx = LogicalPx(96.0);
 
 /// 정본 Stage의 상단바 폭 760.
 const STAGE_BAND_W: LogicalPx = LogicalPx(760.0);
@@ -86,6 +92,52 @@ fn stage(ui: &mut egui::Ui, th: &Theme) {
             );
         });
     });
+}
+
+/// 정본 `SplitFrame`·기본 사이드바 액자의 높이 480.
+const SPLIT_FRAME_H: LogicalPx = LogicalPx(480.0);
+
+/// 정본 `default-sidebar-from-widgets`: 기본 사이드바(머리 행에 Collapse)와 같은 네 위젯(로고, 워크스페이스, 알림, 도구
+/// 모음)을 놓은 바. 둘 다 공용 사이드바 뷰가 위젯으로 그리므로 구분선이 같다(로고 줄 아래와 워크스페이스 위에는 없다).
+fn default_sidebar_from_widgets(ui: &mut egui::Ui, th: &Theme) {
+    let summary = band::summary(COUNTS, true, false);
+    let widgets = [
+        BayWidget::Header,
+        BayWidget::Workspaces,
+        BayWidget::Notifications,
+        BayWidget::Toolbar,
+    ];
+    for (label, scope) in [
+        (
+            "default sidebar (kit Sidebar), its head row with Collapse",
+            "gallery.bars.widgets.default_sidebar",
+        ),
+        (
+            "a bar of Logo, Workspaces, Notifications, toolbar",
+            "gallery.bars.widgets.default_split",
+        ),
+    ] {
+        spec::wrap_item(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
+            band::caption(ui, th, label);
+            band::framed_column(
+                ui,
+                th,
+                SPLIT_FRAME_H,
+                &Column {
+                    scope: SidebarScope(scope),
+                    side: BaySide::Left,
+                    width: th.sidebar_width_medium(),
+                    widgets: &widgets,
+                    summary: &summary,
+                    lengths: &[],
+                    items: None,
+                    plugin_alert: 0,
+                    tools_open: false,
+                },
+            );
+        });
+    }
 }
 
 /// 알림 위젯: 미확인 없음, 수, 수와 최신. 사이드바 아래로와 바 가로로.
@@ -288,6 +340,86 @@ fn toolbar_items_across(ui: &mut egui::Ui, th: &Theme) {
     });
 }
 
+/// 정본 View `toolbar-unknown-item`: Tools, 모르는 항목, Settings를 든 도구 모음. 상단바에서는 모르는 항목의 툴팁(id)을
+/// 열어 두고, 왼쪽 사이드바에서는 쉬는 모양이다. 항목은 본체와 같은 `tasty_sidebar::unknown_item_spec`이다.
+fn toolbar_unknown_item(ui: &mut egui::Ui, th: &Theme) {
+    let summary = band::summary(NONE_UNREAD, false, false);
+    let items = [
+        band::tools(),
+        tasty_sidebar::unknown_item_spec(UNKNOWN_ID),
+        band::settings(),
+    ];
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = th.spacing_lg.value();
+        spec::cluster(
+            ui,
+            th,
+            "top bar · Tools, git-helper/git (unknown), Settings · the tooltip open",
+            |ui| {
+                let row = band::widget_row(
+                    ui,
+                    th,
+                    SidebarScope("gallery.bars.unknown_across"),
+                    "top",
+                    Slot::toolbar(&items),
+                    &summary,
+                );
+                // 모르는 항목 자리: 바 여백, 도구 모음 여백, Tools 항목, 항목 사이 간격 뒤.
+                let xs = th.spacing_xs.value();
+                let tools = tasty_sidebar::across_content_length(
+                    ui,
+                    th,
+                    tasty_sidebar::BarWidgetKind::Toolbar,
+                    &items[..1],
+                    "",
+                    [0; 3],
+                ) - xs * 2.0;
+                let size = tasty_ui_widgets::ControlSize::Sm.height(th);
+                let x = row.left()
+                    + th.band_pad_x().value()
+                    + xs
+                    + tools
+                    + th.toolbar_item_gap_inline().value();
+                let item = egui::Rect::from_min_size(
+                    egui::pos2(x, row.center().y - size / 2.0),
+                    egui::vec2(size, size),
+                );
+                tasty_ui_widgets::Tooltip::new(UNKNOWN_ID)
+                    .placement(tasty_ui_widgets::TooltipPlacement::Bottom)
+                    .id_source("gallery.bars.unknown_tip")
+                    .show(ui, th, item);
+                // 정본 액자 높이(`size-96`)까지 자리를 두어 열어 둔 툴팁이 다음 표본을 덮지 않게 한다.
+                ui.allocate_space(egui::vec2(
+                    0.0,
+                    (UNKNOWN_FRAME_H.value() - row.height()).max(0.0),
+                ));
+            },
+        );
+        spec::cluster(
+            ui,
+            th,
+            "left sidebar · the same toolbar down the bar · at rest",
+            |ui| {
+                band::widget_column(
+                    ui,
+                    th,
+                    &Column {
+                        scope: SidebarScope("gallery.bars.unknown_down"),
+                        side: BaySide::Left,
+                        width: th.sidebar_width_medium(),
+                        widgets: &[BayWidget::Toolbar],
+                        lengths: &[],
+                        items: Some(&items),
+                        summary: &summary,
+                        plugin_alert: 0,
+                        tools_open: false,
+                    },
+                );
+            },
+        );
+    });
+}
+
 /// 직전 프레임에 그린 메뉴 크기. 첫 프레임은 Tools 메뉴 최대 폭과 열 높이 어림이다.
 fn menu_size(ui: &egui::Ui, th: &Theme, key: egui::Id) -> egui::Vec2 {
     ui.data(|d| d.get_temp::<egui::Vec2>(key))
@@ -442,6 +574,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         theme,
+        "default-sidebar-from-widgets · the default sidebar (kit Sidebar) and the same four widgets laid in a bar: the same lines, none under the logo row",
+        |ui| default_sidebar_from_widgets(ui, theme),
+    );
+    view(
+        ui,
+        theme,
         "notifications-forms · notifications: none unread, counts, counts and the latest; down a sidebar and across a bar",
         |ui| notifications_forms(ui, theme),
     );
@@ -456,6 +594,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         "toolbar-items-across · toolbar items across a top or bottom bar: the same kinds and states",
         |ui| toolbar_items_across(ui, theme),
+    );
+    view(
+        ui,
+        theme,
+        "toolbar-unknown-item · an item the app does not know (an id written by hand in the settings): the unknownItem glyph alone, the id as its tooltip; a press does nothing",
+        |ui| toolbar_unknown_item(ui, theme),
     );
     view(
         ui,
@@ -495,6 +639,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "icon-only item, label as tooltip and accessible name",
             ),
             (
+                "unknown item",
+                "an id the app does not know (written by hand): the unknownItem glyph as an icon-only item, the id as its tooltip and accessible name · shown only: a press does nothing · at the start of the row down a sidebar",
+            ),
+            (
                 "menu",
                 "left sidebar above, left-aligned · right sidebar above, right-aligned · top bar below · bottom bar above; kept inside the room, a sidebar item near the top opens below",
             ),
@@ -512,7 +660,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::do_(
         ui,
         theme,
-        "Do keep the label on toolbar items across a top or bottom bar: the bar is as wide as the window, and a label tells Tools from Plugins without a hover.",
+        "Do keep the label on the app's toolbar items across a top or bottom bar: the bar is as wide as the window, and a label tells Tools from Plugins without a hover. An unknown item has no label of its own and draws its glyph alone.",
     );
     spec::dont(
         ui,

@@ -20,7 +20,7 @@ pub use bay_view::{
     keep_in_room, paint_bay_separator, place_dropdown, place_notifications,
     place_notifications_from_keys, separator_line, show_bay,
 };
-pub use toolbar_items::{ItemLabels, app_item_spec, toolbar_item_specs};
+pub use toolbar_items::{ItemLabels, app_item_spec, toolbar_item_specs, unknown_item_spec};
 pub use view::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
     SidebarScope, WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,

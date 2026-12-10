@@ -380,3 +380,135 @@ fn the_preview_takes_no_pointer() {
             .is_none()
     );
 }
+
+/// 그린 글자와 말줄임 여부.
+fn texts(out: &egui::FullOutput) -> Vec<(String, bool)> {
+    fn walk(shape: &egui::Shape, into: &mut Vec<(String, bool)>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                into.push((text.galley.text().to_string(), text.galley.elided));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, into)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for clipped in &out.shapes {
+        walk(&clipped.shape, &mut all);
+    }
+    all
+}
+
+/// 모르는 id는 행에 적힌 그대로(mono, 길면 말줄임) 서고, 고정 프레임의 `id_tip`이 그 행의 툴팁(id 전체)을 연다. 행
+/// 조작은 저장 목록 위치다.
+#[test]
+fn an_unknown_id_row_shows_the_id_and_its_tooltip() {
+    let long = "acme-cloud-dashboard-plugin/open-deployments-panel-for-the-current-cluster";
+    let mut view = ToolbarsView::from_settings(&BarsSettings::default());
+    view.items.insert(
+        1,
+        vec!["tools".into(), "git-helper/git".into(), long.into()],
+    );
+    let ctx = egui::Context::default();
+    let mut state = ToolbarsPaneState::default();
+    let frame = || ToolbarsFrame {
+        toolbar: Some(1),
+        id_tip: Some(long),
+        ..Default::default()
+    };
+    pass(&ctx, &view, &mut state, frame(), vec![]);
+    let (_, out) = pass(&ctx, &view, &mut state, frame(), vec![]);
+    let drawn = texts(&out);
+    assert!(
+        drawn.iter().any(|(t, _)| t == "git-helper/git"),
+        "{drawn:?}"
+    );
+    let long_ones: Vec<bool> = drawn
+        .iter()
+        .filter(|(t, _)| t == long)
+        .map(|(_, elided)| *elided)
+        .collect();
+    assert!(
+        long_ones.contains(&true),
+        "the row cuts the long id: {drawn:?}"
+    );
+    assert!(
+        long_ones.contains(&false),
+        "the tooltip holds the whole id: {drawn:?}"
+    );
+}
+
+/// 미리보기에서도 모르는 항목은 hover에 id 툴팁을 띄운다. 누름은 조작을 내지 않고 앵커도 적지 않는다.
+#[test]
+fn the_preview_shows_an_unknown_items_id_on_hover() {
+    let mut view = ToolbarsView::from_settings(&with_top_toolbar());
+    view.items.insert(2, vec!["git-helper/git".into()]);
+    let ctx = egui::Context::default();
+    let mut state = ToolbarsPaneState {
+        toolbar: Some(2),
+        ..Default::default()
+    };
+    let before = state.clone();
+    pass(&ctx, &view, &mut state, ToolbarsFrame::default(), vec![]);
+    pass(&ctx, &view, &mut state, ToolbarsFrame::default(), vec![]);
+    let preview = ctx
+        .memory(|m| {
+            m.layer_ids()
+                .find(|l| l.order == egui::Order::Middle)
+                .and_then(|l| m.area_rect(l.id))
+        })
+        .expect("the preview is drawn on its own layer");
+    let (_, rest) = pass(&ctx, &view, &mut state, ToolbarsFrame::default(), vec![]);
+    let rows = texts(&rest)
+        .iter()
+        .filter(|(t, _)| t == "git-helper/git")
+        .count();
+    assert_eq!(rows, 1, "the row writes the id once");
+    // 가로 도구 모음의 유일한 항목은 왼쪽 끝 가까이에 선다. 가운데 줄을 따라 포인터를 옮기며 툴팁을 찾는다.
+    let mut tip = None;
+    let mut x = preview.left() + 1.0;
+    while tip.is_none() && x < preview.right() {
+        let at = egui::pos2(x, preview.center().y);
+        pass(
+            &ctx,
+            &view,
+            &mut state,
+            ToolbarsFrame::default(),
+            vec![egui::Event::PointerMoved(at)],
+        );
+        for _ in 0..3 {
+            let (_, out) = pass(&ctx, &view, &mut state, ToolbarsFrame::default(), vec![]);
+            // 행에도 id가 한 번 적힌다. 툴팁이 서면 둘이다.
+            let ids = texts(&out)
+                .iter()
+                .filter(|(t, _)| t == "git-helper/git")
+                .count();
+            if ids >= 2 {
+                tip = Some(at);
+            }
+        }
+        x += 4.0;
+    }
+    let at = tip.expect("the unknown item's id shows on hover over the preview");
+    assert!(ctx.memory(|m| m.layer_ids().any(|l| l.order == egui::Order::Tooltip)));
+    let click = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let (actions, _) = pass(
+        &ctx,
+        &view,
+        &mut state,
+        ToolbarsFrame::default(),
+        vec![click(true), click(false)],
+    );
+    assert!(actions.is_empty(), "a press on the preview does nothing");
+    assert_eq!(state, before);
+    assert!(
+        crate::SidebarAnchor::Tools
+            .rect_in(&ctx, crate::SidebarScope::PREVIEW)
+            .is_none()
+    );
+}

@@ -36,6 +36,7 @@ const ITEMS: [ToolbarItemSpec<'static>; 4] = [
         count: 0,
         icon_only: false,
         look: None,
+        unknown: false,
     },
     ToolbarItemSpec {
         action: ItemAction::Plugins,
@@ -45,6 +46,7 @@ const ITEMS: [ToolbarItemSpec<'static>; 4] = [
         count: 3,
         icon_only: false,
         look: None,
+        unknown: false,
     },
     ToolbarItemSpec {
         action: ItemAction::Settings,
@@ -54,6 +56,7 @@ const ITEMS: [ToolbarItemSpec<'static>; 4] = [
         count: 0,
         icon_only: false,
         look: None,
+        unknown: false,
     },
     ToolbarItemSpec {
         action: ItemAction::Collapse,
@@ -63,6 +66,7 @@ const ITEMS: [ToolbarItemSpec<'static>; 4] = [
         count: 0,
         icon_only: true,
         look: None,
+        unknown: false,
     },
 ];
 

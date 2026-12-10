@@ -236,7 +236,20 @@ fn anchor_of(action: ItemAction) -> Option<crate::SidebarAnchor> {
     }
 }
 
-/// 아이콘만 있는 항목: 행 끝에서 `space-xs` 들인 sm IconButton(정본 키트 `ToolbarItem iconOnly` 세로).
+/// 세로 도구 모음 행 `row` 안의 아이콘 항목 자리. 아이콘 항목은 행 끝에, 앱이 모르는 항목은 행 시작에 선다(둘 다
+/// `space-xs` 들임, 정본 `ToolbarItem iconOnly`).
+pub(crate) fn icon_item_rect(th: &Theme, row: egui::Rect, unknown: bool) -> egui::Rect {
+    let size = ControlSize::Sm.height(th);
+    let x = if unknown {
+        row.left() + th.spacing_xs.value()
+    } else {
+        row.right() - th.spacing_xs.value() - size
+    };
+    egui::Rect::from_min_size(egui::pos2(x, row.top()), egui::vec2(size, size))
+}
+
+/// 아이콘만 있는 항목: 행 끝(앱이 모르는 항목은 행 시작)에서 `space-xs` 들인 sm IconButton(정본 키트 `ToolbarItem
+/// iconOnly` 세로).
 fn draw_icon_item(
     ui: &mut egui::Ui,
     frame: ItemsFrame<'_>,
@@ -249,10 +262,7 @@ fn draw_icon_item(
     let size = ControlSize::Sm.height(th);
     let (row, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), size), egui::Sense::hover());
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(row.right() - th.spacing_xs.value() - size, row.top()),
-        egui::vec2(size, size),
-    );
+    let rect = icon_item_rect(th, row, item.unknown);
     let response = ui.interact(
         rect,
         ui.id().with(("toolbar-icon-item", index)),
@@ -279,8 +289,9 @@ fn draw_icon_item(
     let glyph = ControlSize::Sm.icon_glyph(th);
     let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
     item.icon.image(glyph, color).paint_at(ui, icon);
-    // 미리보기는 그림이라 툴팁을 띄우지 않는다.
-    if frame.scope != crate::SidebarScope::PREVIEW {
+    // 미리보기는 그림이라 툴팁을 띄우지 않는다. 모르는 항목만은 미리보기에서도 hover에 id를 보인다(누름·포커스·앵커는
+    // 미리보기 영역이 받지 않는다).
+    if frame.scope != crate::SidebarScope::PREVIEW || item.unknown {
         sink.tooltips.extend(tasty_ui_widgets::hover_tooltip_toward(
             ui,
             th,

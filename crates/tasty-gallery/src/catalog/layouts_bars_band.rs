@@ -74,6 +74,7 @@ fn item(
         count: 0,
         icon_only: false,
         look: None,
+        unknown: false,
     }
 }
 
