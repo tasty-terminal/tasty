@@ -137,6 +137,8 @@ pub struct PluginProcess {
     connect: Arc<connect::ConnectSlot>,
     /// 연결 완료 시각부터 요청 deadline을 계산한다. None이면 아직 연결 중이다.
     connected_at: Option<Instant>,
+    /// 이 프로세스의 초기화 단계. 새 프로세스는 처음부터 다시 잡는다.
+    start_phase: crate::start_phase::StartPhaseCell,
 }
 
 #[cfg(test)]
@@ -235,6 +237,7 @@ impl PluginProcess {
             dirty_rects: Arc::new(Mutex::new(HashMap::new())),
             connect: connect::ConnectSlot::reported(),
             connected_at: Some(Instant::now()),
+            start_phase: Default::default(),
         }
     }
 }
@@ -358,6 +361,7 @@ impl PluginProcess {
             dirty_rects: Arc::new(Mutex::new(HashMap::new())),
             connect,
             connected_at: None,
+            start_phase: Default::default(),
         })
     }
 
@@ -515,6 +519,15 @@ impl PluginProcess {
     }
 
     /// A non-owning token for replies delayed by a host commit or another asynchronous boundary.
+    /// 이 프로세스의 지금 초기화 단계.
+    pub fn start_phase(&self) -> crate::start_phase::PluginStartPhase {
+        self.start_phase.get()
+    }
+
+    pub(crate) fn start_phase_cell(&self) -> &crate::start_phase::StartPhaseCell {
+        &self.start_phase
+    }
+
     pub fn reply_binding(&self) -> std::sync::Weak<()> {
         Arc::downgrade(&self.reply_binding)
     }

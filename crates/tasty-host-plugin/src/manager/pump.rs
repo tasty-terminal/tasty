@@ -5,6 +5,8 @@
 
 mod healthcheck;
 mod retirement;
+#[cfg(test)]
+mod start_phase_tests;
 
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -444,6 +446,14 @@ impl PluginManager {
                 {
                     out.edit_capable.push(id.to_string());
                 }
+                // 단계는 분류 순간에 바꾼다 — 같은 묶음의 뒤 호출이 이 값을 싣는다.
+                if let Some(process) = self.processes.get(id) {
+                    process.start_phase_cell().note_hello(
+                        capabilities
+                            .iter()
+                            .any(|c| c == tasty_plugin_protocol::CAPABILITY_START_FINISHED),
+                    );
+                }
                 out.hello_log
                     .push((id.to_string(), plugin_id.clone(), version));
                 if !self.registered_plugins.contains(&plugin_id) {
@@ -554,6 +564,7 @@ impl PluginManager {
                     call_id,
                     method,
                     params,
+                    start_phase: process.start_phase(),
                 });
             }
             PluginEvent::EventPublish { envelope } => {
@@ -594,8 +605,9 @@ impl PluginManager {
                     copied,
                 }),
             PluginEvent::StartFinished => {
-                // 아직 단계를 들지 않는다 — 다음 커밋에서 프로세스 단계에 반영한다.
-                tracing::debug!("[plugin {}] start finished", id);
+                if let Some(process) = self.processes.get(id) {
+                    process.start_phase_cell().note_start_finished();
+                }
             }
             PluginEvent::Unknown => {
                 // forward-compat fallback — 신버전 plugin 의 미지 이벤트는 무시.

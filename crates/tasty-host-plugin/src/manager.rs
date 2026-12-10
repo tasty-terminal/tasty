@@ -552,6 +552,8 @@ pub struct PendingPluginCall {
     pub call_id: u64,
     pub method: String,
     pub params: serde_json::Value,
+    /// 호출을 분류한 순간 그 프로세스의 초기화 단계. 이후 대기·재개로 바뀌지 않는다.
+    pub start_phase: crate::start_phase::PluginStartPhase,
 }
 
 mod banner;

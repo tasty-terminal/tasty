@@ -209,13 +209,30 @@ prefix = "{prefix}"
     }
 
     /// 붙인 호출자 stub이 host call 을 보낸 것처럼 호출 하나를 대기열에 넣는다.
-    /// 수집한 호출과 같이 현재 process 결속을 싣는다.
+    /// 수집한 호출과 같이 현재 process 결속과 그 process 의 지금 단계를 싣는다.
     pub fn queue_plugin_call_for_test(
         &mut self,
         plugin_id: &str,
         call_id: u64,
         method: &str,
         params: serde_json::Value,
+    ) {
+        let phase = self
+            .processes
+            .get(plugin_id)
+            .expect("호출자 stub을 먼저 붙여야 한다")
+            .start_phase();
+        self.queue_plugin_call_in_phase_for_test(plugin_id, call_id, method, params, phase);
+    }
+
+    /// [`Self::queue_plugin_call_for_test`] 와 같되 호출에 실을 초기화 단계를 정한다.
+    pub fn queue_plugin_call_in_phase_for_test(
+        &mut self,
+        plugin_id: &str,
+        call_id: u64,
+        method: &str,
+        params: serde_json::Value,
+        start_phase: crate::start_phase::PluginStartPhase,
     ) {
         let binding = self
             .processes
@@ -228,7 +245,26 @@ prefix = "{prefix}"
             call_id,
             method: method.to_string(),
             params,
+            start_phase,
         });
+    }
+
+    /// 붙인 stub 프로세스가 hello 를 보낸 것처럼 단계를 연다. 끝 이벤트 기능을 알릴지 정한다.
+    pub fn receive_hello_for_test(&mut self, plugin_id: &str, announces_start_finished: bool) {
+        self.processes
+            .get(plugin_id)
+            .expect("stub을 먼저 붙여야 한다")
+            .start_phase_cell()
+            .note_hello(announces_start_finished);
+    }
+
+    /// 붙인 stub 프로세스가 초기화 끝 이벤트를 보낸 것처럼 단계를 닫는다.
+    pub fn receive_start_finished_for_test(&mut self, plugin_id: &str) {
+        self.processes
+            .get(plugin_id)
+            .expect("stub을 먼저 붙여야 한다")
+            .start_phase_cell()
+            .note_start_finished();
     }
 
     /// stub 소유자가 req_id 요청에 result 로 답한 것처럼 응답을 처리한다.
