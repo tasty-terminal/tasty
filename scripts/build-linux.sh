@@ -209,7 +209,14 @@ cat > "$1/tasty" <<'WRAPPER_EOF'
 #!/usr/bin/env bash
 # 실행 전에 ldd에서 누락된 공유 라이브러리를 찾는다. ldd가 없거나 검사 실패 시에도 실행을 시도한다.
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ~/.local/bin 같은 곳의 링크로 실행해도 원래 설치 폴더의 tasty.bin을 찾도록 링크를 끝까지 푼다.
+SELF="${BASH_SOURCE[0]}"
+while [[ -L "$SELF" ]]; do
+    LINK_DIR="$(cd -P "$(dirname "$SELF")" && pwd)"
+    SELF="$(readlink "$SELF")"
+    [[ "$SELF" == /* ]] || SELF="$LINK_DIR/$SELF"
+done
+HERE="$(cd -P "$(dirname "$SELF")" && pwd)"
 BIN="$HERE/tasty.bin"
 
 if command -v ldd &>/dev/null; then

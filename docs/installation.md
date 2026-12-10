@@ -45,6 +45,8 @@ tar -xzf tasty-{ver}-linux-x64.tar.gz && ./tasty-linux-x64/tasty
 - `.AppImage`: 실행에 쓰는 라이브러리 일부를 번들하고 glibc는 시스템 것을 쓴다. 데스크톱 메뉴 등록은 수동(`appimaged` 또는 `.desktop` 을 `~/.local/share/applications/`).
 - `.tar.gz`: PATH·메뉴 등록 사용자 직접. 편한 등록을 원하면 `.deb`/`.rpm`/`.AppImage` 권장. 필요 `.so` 가
   없으면 실행 전 `tasty` wrapper 가 감지해 안내 후 종료한다(`tasty.bin` 이 실제 바이너리).
+  wrapper 는 자기 링크를 끝까지 풀어 원래 폴더의 `tasty.bin` 을 실행하므로, `~/.local/bin/tasty` 처럼 PATH 폴더에
+  wrapper 를 가리키는 심볼릭 링크를 두고 실행해도 된다.
 - **최소 glibc**: 모든 Linux 산출물(deb·rpm·AppImage·tar.gz, x86_64·aarch64)은 빌드 환경(Ubuntu 24.04)의 glibc 2.39 이상이 필요하다.
   표에 없는 배포판에도 같은 조건이 적용되고, deb·rpm은 배포판 저장소가 필요한 라이브러리를 제공해야 설치된다.
   RHEL 10은 glibc 2.39라 조건을 충족하지만 기본 저장소에 rpm이 요구하는 WebKitGTK가 없다.

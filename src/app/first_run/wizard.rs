@@ -171,6 +171,8 @@ pub(crate) enum ExternalEffect {
     /// macOS·Linux만 셸 rc에 줄을 더한다.
     #[cfg(unix)]
     RcLineAppended(PathBuf),
+    /// Windows만 사용자 Path에 폴더를 더한다.
+    #[cfg(any(windows, test))]
     UserPathAppended,
     PluginsInstalled(Vec<String>),
 }

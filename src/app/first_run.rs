@@ -6,6 +6,14 @@
     not(test),
     expect(
         dead_code,
+        reason = "the wizard CLI PATH step calls it once the design lands"
+    )
+)]
+pub(crate) mod cli_path;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
         reason = "the boot path calls it once the wizard window lands"
     )
 )]
