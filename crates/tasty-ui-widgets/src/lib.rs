@@ -69,6 +69,7 @@ mod input;
 mod kb_ie_notice;
 mod kb_plugins;
 mod kb_record;
+mod key_recorder;
 mod keyboard_cursor;
 mod label_font;
 mod language_select;
@@ -288,6 +289,10 @@ pub use kb_plugins::{
     KbPluginsOutput, KbPluginsView, kb_plugins_subtab,
 };
 pub use kb_record::{KbRecordSlot, kb_record_slot, kb_record_slot_sized};
+pub use key_recorder::{
+    KeyRecorderAction, KeyRecorderLabels, KeyRecorderState, KeyRecorderView, key_recorder,
+    note_recorded_key, release_recording_lock,
+};
 pub use label_font::{label_font, label_font_family, label_font_family_for};
 pub use language_select::{LanguageOption, LanguageSelectLabels, language_select};
 pub use listctrl::{ListCtrl, ListCtrlItem, ListCtrlOutput, ListCtrlTrailing};

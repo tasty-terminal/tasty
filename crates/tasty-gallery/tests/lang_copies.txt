@@ -18,14 +18,14 @@ src/catalog/chrome_loading.rs	Restoring layout…	boot.phase_restoring_layout
 src/catalog/chrome_loading.rs	Saving layout…	shutdown.phase_saving_layout
 src/catalog/chrome_loading.rs	Stopping plugins…	shutdown.phase_stopping_plugins
 src/catalog/chrome_loading.rs	Use this shell	settings.terminal.shell_confirm
-src/catalog/components/apply_preset.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/apply_preset.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/apply_preset.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/apply_preset.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog/components/apply_preset.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/attach_loading.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/components/attach_loading/matrix.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
 src/catalog/components/attach_loading/matrix.rs	off	settings.file_handler.extension_mapping.off
-src/catalog/components/category_dialogs.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/category_dialogs.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/category_dialogs.rs	Delete category	workspace_category.delete_category
 src/catalog/components/category_dialogs.rs	Delete category?	workspace_category.delete_confirm_title
 src/catalog/components/clipboard_viewer.rs	Clipboard	settings.keybindings.subtab.clipboard
@@ -82,7 +82,7 @@ src/catalog/components/explorer_states.rs	This folder is empty	explorer.state.em
 src/catalog/components/explorer_states.rs	You don't have access to read this folder.	explorer.state.no_permission_sub
 src/catalog/components/explorer_states/popups.rs	Add	button.add,explorer.popup.add_favorite.add,settings.terminal.input_add,settings.terminal.mouse_capture_banner_blacklist_add_button,settings.terminal.mouse_capture_blacklist_add_button
 src/catalog/components/explorer_states/popups.rs	Add to favorites	explorer.popup.add_favorite.title
-src/catalog/components/explorer_states/popups.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/explorer_states/popups.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/explorer_states/popups.rs	Name	explorer.column.name,filepicker.column.name,remote_tool.field_name
 src/catalog/components/explorer_states/popups.rs	Path	explorer.props.path
 src/catalog/components/explorer_states/popups.rs	Rename	context_menu.rename_title,explorer.context_menu.rename,explorer.popup.rename.rename,explorer.popup.rename.title,preset.toolbar.rename
@@ -112,7 +112,7 @@ src/catalog/components/file_handler_picker.rs	reconnecting	status_bar.remote_rec
 src/catalog/components/file_handler_picker.rs	unknown	remote_tool.filter_unknown
 src/catalog/components/file_handler_picker.rs	yesterday	file_handler.picker.when_yesterday
 src/catalog/components/file_handler_picker/frame.rs	All handlers	file_handler.picker.fallback_heading
-src/catalog/components/file_handler_picker/frame.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/file_handler_picker/frame.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/file_handler_picker/frame.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
 src/catalog/components/file_handler_picker/frame.rs	Open file with…	file_handler.picker.header_title
 src/catalog/components/file_handler_picker/frame.rs	Recent	file_handler.picker.recent_heading
@@ -130,7 +130,7 @@ src/catalog/components/file_picker.rs	Retry	explorer.properties.retry,explorer.s
 src/catalog/components/file_picker.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/file_picker.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/file_picker/footer.rs	, 	explorer.properties.list_separator
-src/catalog/components/file_picker/footer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/file_picker/footer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/file_picker/footer.rs	File name	filepicker.name_field_label
 src/catalog/components/file_picker/footer.rs	No file selected	filepicker.no_file_selected
 src/catalog/components/file_picker/footer.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
@@ -143,7 +143,7 @@ src/catalog/components/git_viewer.rs	Refresh	explorer.nav.refresh,port_scanner.r
 src/catalog/components/html_chrome.rs	Failed to load	webview.error
 src/catalog/components/html_chrome.rs	Loading…	explorer.state.loading,filepicker.loading,loading.generic,webview.loading
 src/catalog/components/html_chrome.rs	No page loaded	webview.no_page
-src/catalog/components/image_viewer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/image_viewer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/image_viewer.rs	New Image	pane_context_menu.new_image
 src/catalog/components/image_viewer.rs	OK	button.ok
 src/catalog/components/image_viewer.rs	Permission denied	explorer.state.no_permission,filepicker.error_perm.title
@@ -182,7 +182,9 @@ src/catalog/components/kb_import_export/open_values.rs	Read with warnings	settin
 src/catalog/components/kb_import_export/open_values.rs	Try again	remote_attach.try_again,settings.keybindings.ie_export_retry
 src/catalog/components/kb_import_export/remaining_values.rs	Read with warnings	settings.keybindings.ie_notices_title
 src/catalog/components/kb_import_export/remaining_values.rs	Try again	remote_attach.try_again,settings.keybindings.ie_export_retry
-src/catalog/components/markdown_open.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/key_recorder.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
+src/catalog/components/key_recorder.rs	disabled	settings.file_handler.common.disabled
+src/catalog/components/markdown_open.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/markdown_viewer.rs	Failed to load	webview.error
 src/catalog/components/markdown_viewer.rs	Image	convert_popup.image
 src/catalog/components/markdown_viewer.rs	Loading…	explorer.state.loading,filepicker.loading,loading.generic,webview.loading
@@ -196,7 +198,7 @@ src/catalog/components/md_address.rs	No matching path	explorer.address.empty
 src/catalog/components/md_address.rs	Reload	html_address.reload
 src/catalog/components/md_address.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/md_address.rs	disconnected	status_bar.remote_disconnected
-src/catalog/components/md_large_file.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/md_large_file.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/md_large_file.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
 src/catalog/components/modifier_hint.rs	Apply workspace preset	preset.popup.apply_workspace_title
 src/catalog/components/modifier_hint.rs	Close tab	attach.pending.close_tab,explorer.tab.close
@@ -216,7 +218,7 @@ src/catalog/components/notification_panel.rs	Empty	surface.kind.empty
 src/catalog/components/notification_panel.rs	Error	workflow.detail.error
 src/catalog/components/notification_panel.rs	Info	notification_panel.info
 src/catalog/components/notification_panel.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
-src/catalog/components/occupancy_borders.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/occupancy_borders.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/occupancy_borders.rs	Force detach	attach.force_detach
 src/catalog/components/plugin_settings.rs	Dark	settings.appearance.theme.dark
 src/catalog/components/plugin_settings.rs	Light	settings.appearance.theme.light
@@ -229,7 +231,7 @@ src/catalog/components/plugins_window.rs	Attention	plugins.tab_attention
 src/catalog/components/plugins_window.rs	Filter installed…	plugins.filter_placeholder
 src/catalog/components/plugins_window.rs	Installed	plugins.tab_list
 src/catalog/components/plugins_window.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
-src/catalog/components/plugins_window/add.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/plugins_window/add.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/plugins_window/add.rs	Find folder…	plugins.add_browse
 src/catalog/components/plugins_window/add.rs	Homepage	plugins.homepage
 src/catalog/components/plugins_window/add.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
@@ -281,7 +283,7 @@ src/catalog/components/preset_editor.rs	Terminal	convert_popup.terminal,settings
 src/catalog/components/preset_editor.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
 src/catalog/components/preset_surface_settings.rs	(none)	remote_tool.passkey_none
 src/catalog/components/preset_surface_settings.rs	Browse…	preset.field.browse,settings.remote_transfer.browse,settings.scripts.browse
-src/catalog/components/preset_surface_settings.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/preset_surface_settings.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/preset_surface_settings.rs	Explorer	convert_popup.explorer,settings.appearance.subtab.explorer,settings.keybindings.subtab.explorer,surface.kind.explorer
 src/catalog/components/preset_surface_settings.rs	File	explorer.type.file,menu.macos.file,preset.field.file
 src/catalog/components/preset_surface_settings.rs	Host	remote_tool.field_host
@@ -300,7 +302,7 @@ src/catalog/components/preset_view.rs	Workspace	child_graph.drawer.workspace,por
 src/catalog/components/preset_view.rs	run	command_palette.hint_run
 src/catalog/components/preset_view.rs	{} presets	preset.header.count
 src/catalog/components/prim_autocomplete.rs	No matching path	explorer.address.empty
-src/catalog/components/prim_button.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/prim_button.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/prim_button.rs	Disabled	plugins.disabled
 src/catalog/components/prim_button.rs	Force detach	attach.force_detach
 src/catalog/components/prim_button.rs	Large	settings.appearance.ui_scale_large
@@ -322,7 +324,7 @@ src/catalog/components/prim_drilldown.rs	Active	settings.keybindings.preset_acti
 src/catalog/components/prim_drilldown.rs	Applied	settings.keybindings.preset_applied_button
 src/catalog/components/prim_drilldown.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/prim_drilldown.rs	Back	explorer.nav.back,html_address.back,settings.keybindings.preset_back,tutorial.btn_back
-src/catalog/components/prim_drilldown.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/prim_drilldown.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/prim_drilldown.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,workflow.detail.copy
 src/catalog/components/prim_drilldown.rs	Current	settings.keybindings.preset_col_before
 src/catalog/components/prim_drilldown.rs	Default	settings.appearance.colors.default
@@ -399,7 +401,7 @@ src/catalog/components/remote.rs	(select a profile)	remote_tool.ssh_ref_none
 src/catalog/components/remote.rs	Add attach	remote_tool.attach_add
 src/catalog/components/remote.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/remote.rs	Attach	remote_tool.tab_attach
-src/catalog/components/remote.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/remote.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/remote.rs	Connection	remote_tool.field_connection
 src/catalog/components/remote.rs	Deselect all	port_scanner.state_filter_deselect_all,remote_tool.filter_deselect_all
 src/catalog/components/remote.rs	Executable	remote_tool.field_executable
@@ -432,7 +434,7 @@ src/catalog/components/remote.rs	profile missing	remote_tool.attach_profile_miss
 src/catalog/components/remote.rs	unknown	remote_tool.filter_unknown
 src/catalog/components/remote.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/remote/forms.rs	(none)	remote_tool.passkey_none
-src/catalog/components/remote/forms.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/remote/forms.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/remote/forms.rs	FIELDS	remote_tool.fields_section
 src/catalog/components/remote/forms.rs	Host	remote_tool.field_host
 src/catalog/components/remote/forms.rs	Host is required.	remote_tool.err_host_empty
@@ -454,7 +456,7 @@ src/catalog/components/remote/passkeys.rs	Add passkey	remote_tool.passkey_add
 src/catalog/components/remote/passkeys.rs	Unknown kind.	remote_tool.kind_unknown_hint
 src/catalog/components/remote/passkeys.rs	inline	remote_tool.attach_tag_inline
 src/catalog/components/remote/passkeys.rs	{} · {}	workflow_list.row_meta
-src/catalog/components/remote_attach.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/remote_attach.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/remote_attach.rs	Connect	remote.row.popup.connect,remote_attach.connect
 src/catalog/components/remote_attach.rs	Create & connect	remote_attach.connect_create
 src/catalog/components/remote_attach.rs	Stop	explorer.find.stop,html_remote.stop,remote_attach.stop
@@ -491,7 +493,7 @@ src/catalog/components/segmented.rs	Preview	settings.appearance.preview_heading
 src/catalog/components/settings.rs	(not found)	settings.general.language_missing_suffix
 src/catalog/components/settings.rs	Appearance	settings.appearance.heading,settings.tab.appearance
 src/catalog/components/settings.rs	Background opacity:	settings.appearance.background_opacity_label
-src/catalog/components/settings.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/settings.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/settings.rs	Colors	settings.appearance.subtab.colors
 src/catalog/components/settings.rs	Default	settings.appearance.colors.default
 src/catalog/components/settings.rs	Filter…	port_scanner.search_placeholder
@@ -509,7 +511,7 @@ src/catalog/components/settings.rs	Theme	settings.appearance.subtab.theme
 src/catalog/components/settings_appearance_colors.rs	Default	settings.appearance.colors.default
 src/catalog/components/settings_appearance_colors.rs	Reset all	settings.appearance.colors.reset_all
 src/catalog/components/settings_appearance_colors.rs	disabled	settings.file_handler.common.disabled
-src/catalog/components/settings_file_handlers.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/settings_file_handlers.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/settings_file_handlers/copy.rs	IPC	settings.file_handler.handlers.action_ipc
 src/catalog/components/settings_file_handlers/copy.rs	Id	settings.file_handler.detectors.field_id
 src/catalog/components/settings_file_handlers/copy.rs	System	settings.file_handler.handlers.action_system
@@ -536,7 +538,7 @@ src/catalog/components/settings_general_grid.rs	pt	settings.number.unit_pt
 src/catalog/components/settings_handler.rs	Action:	settings.file_handler.hook_handlers.action_label
 src/catalog/components/settings_handler.rs	Add	button.add,explorer.popup.add_favorite.add,settings.terminal.input_add,settings.terminal.mouse_capture_banner_blacklist_add_button,settings.terminal.mouse_capture_blacklist_add_button
 src/catalog/components/settings_handler.rs	Add handler	settings.file_handler.handlers.add,settings.file_handler.hook_handlers.add_button
-src/catalog/components/settings_handler.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/settings_handler.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/settings_handler.rs	Copy edit command	settings.file_handler.hook_handlers.seq_copy_cli
 src/catalog/components/settings_handler.rs	Edit	explorer.props.perm.edit,preset.toolbar.edit,remote_tool.edit,settings.file_handler.hook_handlers.seq_edit
 src/catalog/components/settings_handler.rs	Edit with CLI	settings.file_handler.hook_handlers.seq_edit_with_cli
@@ -560,7 +562,7 @@ src/catalog/components/settings_hook_override.rs	Undo	explorer.menu.undo_none,ex
 src/catalog/components/settings_hook_override.rs	edited	settings.file_handler.hook_handlers.edited
 src/catalog/components/settings_hook_override.rs	reverts on save	settings.file_handler.hook_handlers.reverts_on_save
 src/catalog/components/settings_hook_seq.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
-src/catalog/components/settings_hook_seq.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/settings_hook_seq.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/settings_hook_seq.rs	you	file_handler.picker.origin_user
 src/catalog/components/settings_keybinding_rows.rs	Close active:	settings.keybindings.close_active_label
 src/catalog/components/settings_keybinding_rows.rs	Closes in order: tab → pane → workspace.	settings.keybindings.close_active_desc
@@ -605,7 +607,7 @@ src/catalog/components/tools_menu.rs	Remote connections…	remote_tool.tools_men
 src/catalog/components/tools_menu.rs	Tutorial…	tutorial.tools_menu_item
 src/catalog/components/tools_menu.rs	Workflows	workflow_list.title,workflow_list.tools_menu_item
 src/catalog/components/tools_menu.rs	built-in	file_handler.picker.origin_host,plugins.builtin_badge
-src/catalog/components/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/components/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/transfer.rs	Dismiss	explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
 src/catalog/components/transfer.rs	Receiving file	transfer.progress.title
 src/catalog/components/transfer.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
@@ -659,7 +661,7 @@ src/catalog/foundations_disabled_ink.rs	Copy address	port_scanner.copy_address
 src/catalog/foundations_disabled_ink.rs	disabled	settings.file_handler.common.disabled
 src/catalog/foundations_rolegaps.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
 src/catalog/foundations_rolegaps.rs	Listening ports	port_scanner.heading
-src/catalog/foundations_settled.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/foundations_settled.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/foundations_settled.rs	Delete	preset.toolbar.delete,remote_tool.delete
 src/catalog/foundations_settled.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/foundations_settled.rs	Split pane	attach.pending.split_pane
@@ -697,7 +699,7 @@ src/catalog/plugins_settled.rs	Focused	settings.appearance.colors.focused_headin
 src/catalog/plugins_settled.rs	Go	explorer.address.go
 src/catalog/plugins_settled.rs	Unfocused	settings.appearance.colors.unfocused_heading,settings.appearance.preview_unfocused
 src/catalog/popup_frame.rs	close	command_palette.hint_close
-src/catalog/spacing.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
+src/catalog/spacing.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/surface_focus.rs	mirror	remote_attach.chain_badge
 src/catalog/theme.rs	Delete	preset.toolbar.delete,remote_tool.delete
 src/catalog/theme.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button

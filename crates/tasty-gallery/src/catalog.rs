@@ -499,6 +499,14 @@ pub fn pages() -> Vec<Page> {
                             ),
                             components::prim_text_caret::draw,
                         ),
+                        spec(
+                            "key-recorder-one-key-any-key",
+                            "KeyRecorder — one key, any key",
+                            Some(
+                                "Records one key as a value a setting sends, where the key itself is the point: the key a Sub event sends to a display window. It takes what the shortcut slots refuse: a key with no modifier (q, Enter, Tab, F5), a key with modifiers (ctrl+c) and Escape itself. A modifier pressed alone is not a key, so the slot keeps waiting. Because every key is a value, clearing and cancelling are not keys: the button after the slot clears a set key, and while recording the same place cancels. Leaving the slot also cancels, and the old value stays. It is the Keybindings record slot widened, not a second look: same size, edge, fill and mono keycap, and a set key is drawn in the window's keycap form for its OS.",
+                            ),
+                            components::key_recorder::draw,
+                        ),
                     ],
                 ),
                 section(

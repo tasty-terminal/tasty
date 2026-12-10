@@ -42,6 +42,7 @@ pub mod image_viewer;
 pub mod info_modal;
 pub mod kb_import_export;
 pub mod kb_plugins;
+pub mod key_recorder;
 pub mod markdown_open;
 pub mod markdown_viewer;
 pub mod md_address;

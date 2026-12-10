@@ -4,12 +4,14 @@
 
 use std::sync::Arc;
 
+use tasty_gallery::catalog::components::key_recorder;
 use tasty_gallery::host_shell::{self, GalleryState};
 
 use wgpu::TextureViewDescriptor;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowAttributes, WindowId};
 
 fn main() -> anyhow::Result<()> {
@@ -105,6 +107,8 @@ struct Runtime {
     egui_state: egui_winit::State,
     egui_renderer: egui_wgpu::Renderer,
     gallery: GalleryState,
+    /// 마지막 `ModifiersChanged` 의 수식키. KeyRecorder 예제가 키 사건 순간의 수식키로 쓴다.
+    modifiers: ModifiersState,
 }
 
 impl ApplicationHandler for App {
@@ -136,6 +140,12 @@ impl ApplicationHandler for App {
             return;
         };
 
+        // KeyRecorder 예제: 녹화 중 키 누름은 egui-winit 이 복사·포커스 이동으로 바꾸기 전에 예제가 받는다.
+        // 수식키·창 포커스 상실·포인터 누름(마우스, 터치 시작)도 예제가 먼저 본다(`take_window_event`).
+        if key_recorder::take_window_event(&rt.egui_ctx, &mut rt.modifiers, &event) {
+            rt.window.request_redraw();
+            return;
+        }
         let response = rt.egui_state.on_window_event(&rt.window, &event);
         if response.repaint {
             rt.window.request_redraw();
@@ -278,6 +288,7 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
         egui_state,
         egui_renderer,
         gallery: GalleryState::new(),
+        modifiers: ModifiersState::empty(),
     })
 }
 

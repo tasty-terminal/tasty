@@ -30,7 +30,8 @@ tasty-egui-theme = { path = "../tasty-egui-theme" }
 tasty-font = { path = "../tasty-font" }
 # 본체 번역 파일의 문구를 사본 없이 그대로 보여준다.
 tasty-i18n = { path = "../tasty-i18n" }
-# Plugins 서브탭 예제가 본체와 같은 규칙으로 해석하지 못한 키를 고른다.
+# Plugins 서브탭 예제가 본체와 같은 규칙으로 해석하지 못한 키를 고르고, KeyRecorder 예제가 본체와 같은 함수로
+# 누른 키를 값으로 적는다(winit 사건).
 tasty-key-match = { path = "../tasty-key-match" }
 tasty-icons = { path = "../tasty-icons", features = ["egui"] }
 # 설정 파일을 읽지 않고 기본 키바인딩으로 전환 예제의 라벨을 만든다.

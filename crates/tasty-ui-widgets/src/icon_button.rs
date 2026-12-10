@@ -25,6 +25,8 @@ pub struct IconButton {
     ground: crate::Ground,
     /// 키보드 포커스 링을 버튼이 직접 그린다(기본). 링을 다른 조건으로 그리는 호출자는 끈다.
     focus_ring: bool,
+    /// 클릭·포커스·호버를 받는다(기본). 거짓이면 같은 모양만 그린다.
+    interactive: bool,
 }
 
 impl Default for IconButton {
@@ -36,6 +38,7 @@ impl Default for IconButton {
             enabled: true,
             ground: crate::Ground::Panel,
             focus_ring: true,
+            interactive: true,
         }
     }
 }
@@ -78,6 +81,12 @@ impl IconButton {
         self
     }
 
+    /// 거짓이면 같은 모양만 그리고 클릭·포커스·호버를 받지 않는다(기본 참). 갤러리의 고정 상태 표가 쓴다.
+    pub(crate) fn interactive(mut self, interactive: bool) -> Self {
+        self.interactive = interactive;
+        self
+    }
+
     /// 그리고 클릭 응답을 반환한다. `paint_icon` 으로 글리프를 주입.
     pub fn show(
         self,
@@ -86,7 +95,7 @@ impl IconButton {
         paint_icon: IconPainter<'_>,
     ) -> egui::Response {
         let side = self.size.height(theme);
-        let sense = if self.enabled {
+        let sense = if self.enabled && self.interactive {
             egui::Sense::click()
         } else {
             egui::Sense::hover()
@@ -119,8 +128,8 @@ impl IconButton {
                 variant: self.variant,
                 enabled: self.enabled,
                 active: self.active,
-                hovered: resp.hovered(),
-                pressed: resp.is_pointer_button_down_on(),
+                hovered: self.interactive && resp.hovered(),
+                pressed: self.interactive && resp.is_pointer_button_down_on(),
                 ground: self.ground,
             },
         );

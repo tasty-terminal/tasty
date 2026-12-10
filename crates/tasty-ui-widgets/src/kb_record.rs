@@ -18,6 +18,12 @@ pub enum KbRecordSlot<'a> {
     /// 해석하지 못한 설정 파일 원문. [`Binding`](Self::Binding) 과 같은 채움·글자에 오류 테두리
     /// (`kb-plugin-error-fg`)를 두르고, 호버해도 테두리를 바꾸지 않는다.
     Invalid(&'a str),
+    /// 키 하나를 녹화하는 슬롯(KeyRecorder)의 빈 슬롯. [`Binding`](Self::Binding) 과 같은 채움에
+    /// `kb-record-empty-fg` UI 글꼴 글자. 단축키 행의 [`Empty`](Self::Empty) 와 달리 채움이 있다.
+    AnyKeyEmpty(&'a str),
+    /// KeyRecorder 의 녹화 중 슬롯. [`Binding`](Self::Binding) 과 같은 채움에 `border-focus` 테두리(호버해도
+    /// 그대로)와 `text-muted-raised` UI 글꼴 안내 문구.
+    AnyKeyRecording(&'a str),
 }
 
 /// 슬롯을 그린다. 폭은 `width` 이상이고 글자가 더 길면 넓어진다. 높이는 `kb-record-height` 다.
@@ -42,16 +48,34 @@ pub fn kb_record_slot_sized(
     height: LogicalPx,
     enabled: bool,
 ) -> egui::Response {
+    kb_record_slot_drawn(ui, theme, slot, width, height, enabled, true)
+}
+
+/// [`kb_record_slot_sized`] 과 같다. `interactive` 가 거짓이면 같은 모양을 그리되 클릭·포커스·호버를 받지 않는다
+/// (갤러리의 고정 상태 표).
+pub(crate) fn kb_record_slot_drawn(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    slot: KbRecordSlot<'_>,
+    width: LogicalPx,
+    height: LogicalPx,
+    enabled: bool,
+    interactive: bool,
+) -> egui::Response {
     let caption = theme.font_size_caption.value();
     let font = match slot {
-        KbRecordSlot::Empty(_) => egui::FontId::proportional(caption),
+        KbRecordSlot::Empty(_)
+        | KbRecordSlot::AnyKeyEmpty(_)
+        | KbRecordSlot::AnyKeyRecording(_) => egui::FontId::proportional(caption),
         _ => egui::FontId::monospace(caption),
     };
     let text = match slot {
         KbRecordSlot::Binding(s)
         | KbRecordSlot::Recording(s)
         | KbRecordSlot::Empty(s)
-        | KbRecordSlot::Invalid(s) => s,
+        | KbRecordSlot::Invalid(s)
+        | KbRecordSlot::AnyKeyEmpty(s)
+        | KbRecordSlot::AnyKeyRecording(s) => s,
         KbRecordSlot::Add => "",
     };
     let galley = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER));
@@ -60,12 +84,13 @@ pub fn kb_record_slot_sized(
         width.value().max(galley.size().x + 2.0 * pad_x),
         height.value(),
     );
-    let sense = if enabled {
+    let sense = if enabled && interactive {
         egui::Sense::click()
     } else {
         egui::Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let hovered = interactive && resp.hovered();
 
     let (fill, border, fg) = if !enabled {
         (
@@ -74,7 +99,7 @@ pub fn kb_record_slot_sized(
             theme.state_disabled_fg(),
         )
     } else {
-        let border = if resp.hovered() {
+        let border = if hovered {
             theme.kb_record_border_hover()
         } else {
             theme.kb_record_border()
@@ -92,6 +117,16 @@ pub fn kb_record_slot_sized(
                 Some(theme.surface_raised()),
                 theme.kb_plugin_error_fg(),
                 theme.text_primary(),
+            ),
+            KbRecordSlot::AnyKeyEmpty(_) => (
+                Some(theme.surface_raised()),
+                border,
+                theme.kb_record_empty_fg(),
+            ),
+            KbRecordSlot::AnyKeyRecording(_) => (
+                Some(theme.surface_raised()),
+                theme.border_focus(),
+                theme.text_muted_raised(),
             ),
         }
     };
