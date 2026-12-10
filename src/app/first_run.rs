@@ -1,0 +1,12 @@
+//! 첫 실행 구성 마법사의 화면 없는 모델. 부팅 판정, 마법사 상태, CLI PATH 상태와 등록을 둔다.
+//! 마법사 창과 부팅 연결은 이 모듈 밖에서 이 모델을 부른다. 그 연결이 들어오기 전까지는
+//! 시험만 이 모델을 부르므로 시험 아닌 빌드에서 미사용 경고를 기대한다.
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the boot path calls it once the wizard window lands"
+    )
+)]
+pub(crate) mod probe;

@@ -44,6 +44,8 @@ pub(crate) mod file_consumers;
 mod file_dispatch;
 pub(crate) mod file_writer;
 #[cfg(feature = "gui")]
+pub(crate) mod first_run;
+#[cfg(feature = "gui")]
 pub(crate) mod font_rejection;
 #[cfg(feature = "gui")]
 pub(crate) mod global_hooks;
