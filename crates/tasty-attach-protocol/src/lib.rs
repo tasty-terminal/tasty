@@ -24,6 +24,20 @@ pub const RESIZE_ACK_VERSION: u32 = 1;
 /// Main-loop receipt of all Data/MeshInput frames preceding an input checkpoint.
 /// This does not acknowledge shell consumption, command completion, or rendering.
 pub const INPUT_ACK_CAPABILITY: &str = "ipc.stream.input-ack";
+/// 서버가 [`StreamControl::InputReceiptOptIn`]을 보낸 연결의 터미널 구독마다 [`StreamControl::InputTarget`]으로
+/// 대상 토큰을 알리고, 모든 [`StreamControl::ReceiptedPaste`]에 [`StreamControl::InputReceipt`]로 실제 접수 결과를
+/// 회신한다는 capability 이름. 회신이나 토큰을 송신 큐에 넣지 못하면 서버는 그 연결을 끝낸다. client는 이 이름이
+/// descriptor에 있는 연결에서만 사용을 밝히고 접수 회신 붙여넣기를 보낸다. [`INPUT_ACK_CAPABILITY`]의 확인 지점은 거절에도 오므로 접수 판정에 쓰지 않는다.
+pub const INPUT_RECEIPT_CAPABILITY: &str = "ipc.stream.input-receipt";
+/// [`StreamControl::InputReceipt`]의 거절 사유: 이 연결이 [`StreamControl::InputReceiptOptIn`]을 보내지 않았다.
+pub const INPUT_RECEIPT_UNSUPPORTED: &str = "unsupported";
+/// [`StreamControl::InputReceipt`]의 거절 사유: 토큰이 지금 구독의 것이 아니다(대상 터미널 교체·구독 해제·점유
+/// 해제·다른 연결). 점유자 검사보다 먼저 본다.
+pub const INPUT_RECEIPT_TARGET_RETIRED: &str = "target_retired";
+/// [`StreamControl::InputReceipt`]의 거절 사유: 구독은 지금 것이지만 이 연결이 대상의 준비된 holder가 아니다.
+pub const INPUT_RECEIPT_NOT_HOLDER: &str = "not_holder";
+/// [`StreamControl::InputReceipt`]의 거절 사유: 대상 PTY 입력 경로가 쓰기를 받지 않았다.
+pub const INPUT_RECEIPT_INPUT_CLOSED: &str = "input_closed";
 /// 서버가 [`StructuralOp::CloseWorkspace`]로 점유한 workspace 전체를 닫고 결과를 회신한다는 capability 이름.
 /// 이 기능이 없는 구 서버는 모르는 op를 회신 없이 버리므로 client는 보내지 않고 미지원으로 알린다.
 pub const WORKSPACE_CLOSE_CAPABILITY: &str = "ipc.stream.workspace-close";
@@ -177,6 +191,49 @@ pub enum StreamControl {
     /// Server→client: the main loop dispatched the input preceding this boundary.
     /// Rejected input still follows its existing error path; receipt is not success.
     InputProcessed { sequence: u64 },
+    /// 클라이언트→서버: 이 연결에서 접수 회신 붙여넣기를 쓰겠다고 밝힌다. 서버는 받은 순간 이 연결의 지금
+    /// 터미널 구독마다 [`StreamControl::InputTarget`]을 보내고, 이후 새 구독에도 보낸다. 표시는 연결이 끝나면
+    /// 사라진다. 밝히지 않은 연결(CLI attach, 구 client)은 토큰을 받지 않고, 그 연결의 요청은
+    /// [`INPUT_RECEIPT_UNSUPPORTED`]로 거절된다. 구 서버는 이 variant를 무시한다.
+    InputReceiptOptIn {},
+    /// 서버→클라이언트: 이 연결의 터미널 구독이 발급한 접수 회신 붙여넣기 대상 토큰.
+    /// [`StreamControl::InputReceiptOptIn`]을 보낸 연결에만 보낸다. 표시를 받은 순간의 구독, 그 뒤 구독을 만들
+    /// 때(attach, 새 터미널 tap, 같은 surface의 터미널 교체 뒤 다시 tap) 출력 snapshot 다음에 보낸다.
+    /// 앞서 받은 같은 surface의 토큰을 대신한다. 서버는 지금 구독의 토큰만 받는다. 이 알림을 송신 큐에 넣지
+    /// 못하면 서버는 그 연결을 끝낸다. 표시를 보내지 않는 구 client는 이 variant를 받지 않는다.
+    InputTarget {
+        /// Remote surface id, resolved the same way as [`StreamControl::Resize`].
+        surface_id: u32,
+        token: u64,
+    },
+    /// 클라이언트→서버: 서버 파일 경로 하나를 대상 PTY에 붙여넣고 접수 결과를 회신해 달라는 요청.
+    /// 같은 연결의 Data·MeshInput·InputCheckpoint와 같은 순서로 처리된다. client는 완성된 바이트를 보내지 않는다.
+    /// 서버가 접수 순간 대상 PTY의 bracketed paste 모드로 경로를 감싸 쓴다.
+    /// 서버는 받은 요청마다 같은 `epoch`·`sequence`의 [`StreamControl::InputReceipt`]를 정확히 한 번 보낸다.
+    /// [`INPUT_RECEIPT_CAPABILITY`]가 없는 서버에는 보내지 않는다.
+    ReceiptedPaste {
+        /// Client-chosen send epoch, echoed back unchanged.
+        epoch: u64,
+        /// Client-chosen sequence within the epoch, echoed back unchanged.
+        sequence: u64,
+        /// Remote surface id the token was issued for.
+        surface_id: u32,
+        /// The latest [`StreamControl::InputTarget`] token for `surface_id` on this connection.
+        target_token: u64,
+        /// Server file path to paste.
+        path: String,
+    },
+    /// 서버→클라이언트: [`StreamControl::ReceiptedPaste`] 하나의 접수 결과. `accepted`는 서버가 대상 PTY 입력
+    /// 경로에 쓰기를 넣었다는 뜻이다(셸 소비·명령 완료가 아니다). 거절이면 `reason`에 사유를 싣는다
+    /// ([`INPUT_RECEIPT_UNSUPPORTED`]·[`INPUT_RECEIPT_TARGET_RETIRED`]·[`INPUT_RECEIPT_NOT_HOLDER`]·
+    /// [`INPUT_RECEIPT_INPUT_CLOSED`], 앞의 것부터 검사한다).
+    InputReceipt {
+        epoch: u64,
+        sequence: u64,
+        accepted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     /// 서버→클라이언트: 원격 PTY에 적용된 크기. 클라이언트는 로컬 요청값이 아니라
     /// 이 응답으로 mirror 크기를 바꿔 원격 reflow 결과와 맞춘다.
     Resize {

@@ -890,3 +890,51 @@ fn every_public_read_of_a_force_detached_control_checks_the_event() {
         assert_eq!(force_detach_notice(text.as_bytes()), None, "notice {text}");
     }
 }
+
+#[test]
+fn receipted_paste_messages_roundtrip_with_their_event_tags() {
+    let opt_in = StreamControl::InputReceiptOptIn {};
+    let s = serde_json::to_string(&opt_in).unwrap();
+    assert_eq!(s, r#"{"event":"input_receipt_opt_in"}"#);
+    assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), opt_in);
+
+    let target = StreamControl::InputTarget {
+        surface_id: 4,
+        token: 11,
+    };
+    let s = serde_json::to_string(&target).unwrap();
+    assert!(s.contains(r#""event":"input_target""#));
+    assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), target);
+
+    let paste = StreamControl::ReceiptedPaste {
+        epoch: 2,
+        sequence: 7,
+        surface_id: 4,
+        target_token: 11,
+        path: "/srv/a b.png".to_string(),
+    };
+    let s = serde_json::to_string(&paste).unwrap();
+    assert!(s.contains(r#""event":"receipted_paste""#));
+    assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), paste);
+
+    let accepted = StreamControl::InputReceipt {
+        epoch: 2,
+        sequence: 7,
+        accepted: true,
+        reason: None,
+    };
+    let s = serde_json::to_string(&accepted).unwrap();
+    assert!(s.contains(r#""event":"input_receipt""#));
+    assert!(!s.contains("reason"), "수락 회신은 사유를 싣지 않는다: {s}");
+    assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), accepted);
+
+    let rejected = StreamControl::InputReceipt {
+        epoch: 2,
+        sequence: 8,
+        accepted: false,
+        reason: Some(INPUT_RECEIPT_TARGET_RETIRED.to_string()),
+    };
+    let s = serde_json::to_string(&rejected).unwrap();
+    assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), rejected);
+    assert_eq!(INPUT_RECEIPT_UNSUPPORTED, "unsupported");
+}
