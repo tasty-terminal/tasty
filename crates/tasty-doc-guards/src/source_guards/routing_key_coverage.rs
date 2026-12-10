@@ -40,6 +40,10 @@ pub(super) const NOT_A_ROUTING_TARGET: &[(&str, &str)] = &[
     ),
     ("extension_id", "plugin extension 식별자(문자열)"),
     ("plan_id", "memory.plan 의 계획 이름(문자열)"),
+    (
+        "run_id",
+        "agent.workflow_delete 의 workflow 실행 이름(문자열)이다. 같은 요청의 workspace_id 가 창을 정한다.",
+    ),
     ("plugin_id", "plugin 매니페스트 id(문자열)"),
     ("popup_id", "popup contribute id(문자열)"),
     ("requester_id", "approval 요청자 표기(문자열)"),

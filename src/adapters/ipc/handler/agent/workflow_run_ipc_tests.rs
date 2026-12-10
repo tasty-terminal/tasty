@@ -1,0 +1,490 @@
+//! `agent.workflow_submit`·`agent.workflow_get`(`w:<실행 id>`)·`agent.workflow_list --request-key`·
+//! `agent.workflow_delete` 와 실행 task 보호의 오류 코드를 IPC 로 본다.
+
+use serde_json::{Value, json};
+use tasty_ipc::caller::CallerContext;
+use tasty_ipc::protocol::JsonRpcResponse;
+
+use super::super::cli_entry_tests::test_core_builder;
+
+fn core() -> crate::app::services::AppServices {
+    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    test_core_builder()
+        .with_memory(memory)
+        .build()
+        .expect("core")
+}
+
+fn call_keyed(
+    core: &mut crate::app::services::AppServices,
+    method: &str,
+    params: Value,
+    key: Option<&str>,
+) -> JsonRpcResponse {
+    let (mut state, mut engine_session) = crate::state::tests::test_state();
+    let mut engine = engine_session.borrow_mut();
+    let req = tasty_ipc::protocol::JsonRpcRequest {
+        caller_agent_id: None,
+        response_timeout_ms: None,
+        idempotency_key: key.map(str::to_string),
+        session_token: None,
+        jsonrpc: "2.0".into(),
+        id: Some(json!(1)),
+        method: method.into(),
+        params,
+    };
+    super::super::handle_with_caller(core, &mut state, &mut engine, &req, &CallerContext::local())
+}
+
+fn call(
+    core: &mut crate::app::services::AppServices,
+    method: &str,
+    params: Value,
+) -> JsonRpcResponse {
+    call_keyed(core, method, params, None)
+}
+
+fn ok(resp: JsonRpcResponse) -> Value {
+    resp.result
+        .unwrap_or_else(|| panic!("expected success: {:?}", resp.error))
+}
+
+/// 오류 코드와 `data.reason`.
+fn refusal(resp: JsonRpcResponse) -> (i64, Value) {
+    let e = resp.error.expect("expected an error");
+    (
+        e.code.into(),
+        e.data.unwrap_or(Value::Null)["reason"].clone(),
+    )
+}
+
+fn workflow() -> Value {
+    let task =
+        |id: &str| json!({"id": id, "command": {"kind": "custom", "ipc_method": "system.ping"}});
+    json!({"contract_version": 2, "name": "batch", "jobs": [
+        {"id": "issue", "graph": {"tasks": [task("review")]}},
+        {"id": "merge", "needs": ["issue"], "graph": {"tasks": [task("decide")]}}
+    ]})
+}
+
+#[test]
+fn a_submitted_run_answers_with_its_job_layer_and_is_found_by_its_request_key() {
+    let mut core = core();
+    let submitted = ok(call_keyed(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+        Some("batch-key"),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+    assert_eq!(submitted["id"], json!(format!("w:{run_id}")));
+    assert_eq!(submitted["request_key"], json!("batch-key"));
+    assert_eq!(submitted["jobs"][1]["task_ids"], json!(["decide"]));
+
+    let got = ok(call(
+        &mut core,
+        "agent.workflow_get",
+        json!({"id": format!("w:{run_id}"), "workspace_id": 1}),
+    ));
+    assert_eq!(got["workflow"]["source"], json!("run"));
+    assert_eq!(got["workflow"]["name"], json!("batch"));
+    let jobs = got["run"]["jobs"].as_array().expect("job layer");
+    assert_eq!(jobs[1]["id"], json!("merge"));
+    assert_eq!(jobs[1]["state"], json!("pending"));
+    assert_eq!(jobs[1]["start_when"], json!("all_succeeded"));
+    assert_eq!(jobs[1]["judgment_pending"], json!(false));
+    assert_eq!(got["run"]["request_key"], json!("batch-key"));
+
+    let listed = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": "batch-key", "workspace_id": 1}),
+    ));
+    assert_eq!(listed["total"], json!(1));
+    assert_eq!(listed["workflows"][0]["id"], json!(format!("w:{run_id}")));
+    let none = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": "other", "workspace_id": 1}),
+    ));
+    assert_eq!(none["total"], json!(0));
+}
+
+#[test]
+fn run_tasks_and_unfinished_runs_are_refused_with_the_workflow_code() {
+    let mut core = core();
+    let submitted = ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+
+    let deleted = call(
+        &mut core,
+        "agent.task_delete",
+        json!({"workspace_id": 1, "id": "decide", "force": true}),
+    );
+    assert_eq!(refusal(deleted), (-32023, json!("workflow_owned")));
+    let cancelled = call(
+        &mut core,
+        "agent.task_cancel",
+        json!({"workspace_id": 1, "id": "decide"}),
+    );
+    assert_eq!(refusal(cancelled), (-32023, json!("job_not_open")));
+    let run = call(
+        &mut core,
+        "agent.workflow_delete",
+        json!({"workspace_id": 1, "run_id": run_id}),
+    );
+    assert_eq!(refusal(run), (-32023, json!("workflow_not_finished")));
+    let missing = call(
+        &mut core,
+        "agent.workflow_delete",
+        json!({"workspace_id": 1, "run_id": "w-1-000999"}),
+    );
+    assert_eq!(refusal(missing), (-32023, json!("run_not_found")));
+}
+
+#[test]
+fn an_invalid_run_stores_nothing() {
+    let mut core = core();
+    let mut bad = workflow();
+    bad["jobs"][1]["needs"] = json!(["nope"]);
+    let resp = call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": bad}),
+    );
+    assert!(resp.error.is_some());
+    let tasks = ok(call(
+        &mut core,
+        "agent.task_list",
+        json!({"workspace_id": 1}),
+    ));
+    assert_eq!(tasks["tasks"], json!([]), "{tasks}");
+}
+
+#[test]
+fn a_non_boolean_dry_run_is_refused_before_anything_is_deleted() {
+    let mut core = core();
+    let submitted = ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+    let resp = call(
+        &mut core,
+        "agent.workflow_delete",
+        json!({"workspace_id": 1, "run_id": run_id, "dry_run": "true"}),
+    );
+    let e = resp.error.expect("refused");
+    assert_eq!(i64::from(e.code), -32602, "{}", e.message);
+    assert!(e.message.contains("dry_run"), "{}", e.message);
+    let got = ok(call(
+        &mut core,
+        "agent.workflow_get",
+        json!({"id": format!("w:{run_id}"), "workspace_id": 1}),
+    ));
+    assert_eq!(got["run"]["run_id"], json!(run_id));
+}
+
+#[test]
+fn a_request_key_lookup_keeps_the_surface_filter() {
+    let mut core = core();
+    ok(call_keyed(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+        Some("k-1"),
+    ));
+    let other_surface = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": "k-1", "workspace_id": 1, "created_by_surface": 999}),
+    ));
+    assert_eq!(other_surface["total"], json!(0), "{other_surface}");
+    let any_surface = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": "k-1", "workspace_id": 1}),
+    ));
+    assert_eq!(any_surface["total"], json!(1));
+}
+
+#[test]
+fn an_unknown_key_inside_a_job_task_command_is_refused_with_its_location() {
+    let mut core = core();
+    let mut bad = workflow();
+    bad["jobs"][0]["graph"]["tasks"][0]["command"]["bogus"] = json!(1);
+    let resp = call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": bad}),
+    );
+    let e = resp.error.expect("refused");
+    assert!(
+        e.message.contains("/jobs/0/graph/tasks/0/command/bogus"),
+        "{}",
+        e.message
+    );
+    let tasks = ok(call(
+        &mut core,
+        "agent.task_list",
+        json!({"workspace_id": 1}),
+    ));
+    assert_eq!(tasks["tasks"], json!([]), "{tasks}");
+}
+
+#[test]
+fn task_reads_carry_the_run_and_job_state_and_the_run_counts_jobs() {
+    let mut core = core();
+    let submitted = ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+
+    let got = ok(call(
+        &mut core,
+        "agent.task_get",
+        json!({"workspace_id": 1, "id": "decide"}),
+    ));
+    assert_eq!(
+        got["workflow_run"],
+        json!({"run_id": run_id, "job_id": "merge", "job_state": "pending"})
+    );
+    let listed = ok(call(
+        &mut core,
+        "agent.task_list",
+        json!({"workspace_id": 1}),
+    ));
+    let rows = listed["tasks"].as_array().expect("rows");
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["workflow_run"]["run_id"], json!(run_id), "{row}");
+    }
+
+    // 실행 밖 task 에는 키가 없다.
+    ok(call(
+        &mut core,
+        "agent.task_create",
+        json!({"workspace_id": 1, "name": "plain",
+               "command": {"kind": "custom", "ipc_method": "system.ping"}}),
+    ));
+    let listed = ok(call(
+        &mut core,
+        "agent.task_list",
+        json!({"workspace_id": 1}),
+    ));
+    let plain = listed["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == json!("plain"))
+        .expect("plain task");
+    assert!(plain.get("workflow_run").is_none(), "{plain}");
+
+    let view = ok(call(
+        &mut core,
+        "agent.workflow_get",
+        json!({"id": format!("w:{run_id}"), "workspace_id": 1}),
+    ));
+    let counts = &view["run"]["job_state_counts"];
+    let total: u64 = counts
+        .as_object()
+        .expect("counts")
+        .values()
+        .map(|v| v.as_u64().unwrap())
+        .sum();
+    assert_eq!(total, 2, "{counts}");
+    assert_eq!(counts.as_object().unwrap().len(), 6, "{counts}");
+    assert!(counts["pending"].as_u64().unwrap() >= 1, "{counts}");
+}
+
+/// job 기록·실행 머리를 읽지 못해도 `task_list` 는 그 task 만 job 상태 없이 싣고, purge 는 그 실행을
+/// 남긴 채 나머지를 지운다.
+#[test]
+fn an_unreadable_job_record_or_run_head_leaves_task_list_and_purge_working() {
+    use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
+    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let mut core = test_core_builder()
+        .with_memory(memory.clone())
+        .build()
+        .expect("core");
+    let submitted = ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+    let plain = ok(call(
+        &mut core,
+        "agent.task_create",
+        json!({"workspace_id": 1, "name": "plain",
+               "command": {"kind": "custom", "ipc_method": "system.ping"}}),
+    ));
+    let plain = plain["id"].as_str().expect("plain id").to_string();
+    ok(call(
+        &mut core,
+        "agent.task_cancel",
+        json!({"workspace_id": 1, "id": plain}),
+    ));
+    let broken = MemoryValue::Json(json!({"record_format": "something/else"}));
+    for key in [
+        format!("tasty.agent.workflow_job.{run_id}.issue"),
+        format!("tasty.agent.workflow_run.{run_id}"),
+    ] {
+        memory
+            .lock()
+            .unwrap()
+            .put(
+                HOST_OWNER,
+                &Scope::Workspace(1),
+                &key,
+                &broken,
+                &PutOpts::default(),
+            )
+            .unwrap();
+    }
+
+    let listed = ok(call(
+        &mut core,
+        "agent.task_list",
+        json!({"workspace_id": 1}),
+    ));
+    let rows = listed["tasks"].as_array().expect("rows");
+    assert_eq!(rows.len(), 3, "{listed}");
+    let row = |id: &str| -> Value {
+        rows.iter()
+            .find(|r| r["id"] == json!(id))
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} missing from {listed}"))
+    };
+    assert_eq!(
+        row("review")["workflow_run"],
+        json!({"run_id": run_id, "job_id": "issue", "job_state": null})
+    );
+    assert_eq!(row("decide")["workflow_run"]["job_state"], json!("pending"));
+    assert!(row(&plain).get("workflow_run").is_none());
+
+    let purged = ok(call(
+        &mut core,
+        "agent.task_purge",
+        json!({"workspace_id": 1,
+               "states": ["waiting", "ready", "succeeded", "failed", "cancelled", "skipped"]}),
+    ));
+    assert_eq!(purged["deleted"], json!([plain]), "{purged}");
+    assert_eq!(purged["retained"], json!(["decide", "review"]), "{purged}");
+    assert_eq!(purged["runs"], json!([]), "{purged}");
+}
+
+/// 같은 `request_key` 의 실행 둘 가운데 하나의 job 기록을 읽지 못해도 키 조회는 두 실행을 모두
+/// 낸다(요약은 실행 머리와 task 로 만든다).
+#[test]
+fn a_request_key_lookup_lists_a_run_whose_job_record_is_unreadable() {
+    use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
+    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let mut core = test_core_builder()
+        .with_memory(memory.clone())
+        .build()
+        .expect("core");
+    let first = ok(call_keyed(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+        Some("unreadable-job-1"),
+    ));
+    let mut other = workflow();
+    other["jobs"][0]["graph"]["tasks"][0]["id"] = json!("review_2");
+    other["jobs"][1]["graph"]["tasks"][0]["id"] = json!("decide_2");
+    let second = ok(call_keyed(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": other}),
+        Some("unreadable-job-2"),
+    ));
+    let first_id = first["run_id"].as_str().expect("run id").to_string();
+    let second_id = second["run_id"].as_str().expect("run id").to_string();
+    {
+        let mut mem = memory.lock().unwrap();
+        let scope = Scope::Workspace(1);
+        // 둘째 실행을 같은 키로 둔다(재전송이 아닌 두 접수가 같은 키를 쓴 꼴).
+        let head_key = format!("tasty.agent.workflow_run.{second_id}");
+        let MemoryValue::Json(mut head) = mem.get(&scope, &head_key).unwrap().expect("head").value
+        else {
+            panic!("head is not json");
+        };
+        head["request_key"] = json!("unreadable-job-1");
+        mem.put(
+            HOST_OWNER,
+            &scope,
+            &head_key,
+            &MemoryValue::Json(head),
+            &PutOpts::default(),
+        )
+        .unwrap();
+        mem.put(
+            HOST_OWNER,
+            &scope,
+            &format!("tasty.agent.workflow_job.{second_id}.issue"),
+            &MemoryValue::Json(json!({"record_format": "something/else"})),
+            &PutOpts::default(),
+        )
+        .unwrap();
+    }
+    let found = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": "unreadable-job-1", "workspace_id": 1}),
+    ));
+    assert_eq!(found["total"], json!(2), "{found}");
+    let ids: Vec<&str> = found["workflows"]
+        .as_array()
+        .expect("workflows")
+        .iter()
+        .map(|w| w["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(
+        ids,
+        vec![format!("w:{first_id}"), format!("w:{second_id}")],
+        "{found}"
+    );
+}
+
+/// `request_key` 가 문자열이 아니면 거르지 않은 목록 대신 -32602 다.
+#[test]
+fn a_non_string_request_key_is_refused() {
+    let mut core = core();
+    ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let resp = call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": 123, "workspace_id": 1}),
+    );
+    let e = resp.error.expect("refused");
+    assert_eq!(i64::from(e.code), -32602, "{e:?}");
+    assert!(e.message.contains("request_key"), "{}", e.message);
+    // null 은 키를 주지 않은 것과 같은 목록을 낸다.
+    let with_null = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"request_key": null, "workspace_id": 1}),
+    ));
+    let without = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"workspace_id": 1}),
+    ));
+    assert_eq!(with_null, without);
+    assert_ne!(without["total"], json!(0), "{without}");
+}

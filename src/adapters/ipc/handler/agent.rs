@@ -242,6 +242,7 @@ mod semaphore;
 pub(crate) mod task;
 mod task_graph_submit;
 mod task_graph_view;
+mod workflow_run;
 
 pub use agent_turn::*;
 pub use barrier::*;
@@ -251,6 +252,7 @@ pub use report::*;
 pub use semaphore::*;
 pub use task::*;
 pub use task_graph_submit::*;
+pub use workflow_run::{handle_workflow_delete, handle_workflow_submit};
 
 #[path = "agent/postprocess_ipc_tests.rs"]
 #[cfg(test)]
@@ -279,6 +281,10 @@ mod task_run_stop_ipc_tests;
 #[path = "agent/creator_ipc_tests.rs"]
 #[cfg(test)]
 mod creator_ipc_tests;
+
+#[path = "agent/workflow_run_ipc_tests.rs"]
+#[cfg(test)]
+mod workflow_run_ipc_tests;
 
 #[cfg(test)]
 mod tests {

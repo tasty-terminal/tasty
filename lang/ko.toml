@@ -6299,17 +6299,45 @@ help = "한 워크스페이스로 좁힌다. 생략하면 살아 있는 워크�
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "각 워크플로의 task id 목록(`task_ids`)도 함께 낸다"
 
+[cli.help._root.agent.workflow-list.arg.request_key]
+help = "이 요청 키로 제출한 워크플로 실행만 낸다(`workflow-submit --request-key`)"
+
 [cli.help._root.agent.workflow-get]
 about = "(`workflow-list`에 나열된) 워크플로 하나를 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다. `task-graph`와 동일한 노드/간선 구조를 사용하며 해당 워크플로로 범위를 제한합니다"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "`workflow-list` 가 준 워크플로 id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`)"
+help = "`workflow-list` 가 준 워크플로 id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`), 또는 저장된 실행 `w:<실행 id>`. 실행이면 응답에 job 층(`run`)이 더해진다"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "조회할 워크스페이스를 지정합니다. 사용자가 정한 워크플로 ID가 다른 워크스페이스와 겹칠 때 대상을 구분하는 데 사용합니다."
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). 표는 모든 간선의 출발점을 부모로 나열합니다. 간선 종류를 확인하려면 `json` 또는 `dot`을 사용하세요"
+
+[cli.help._root.agent.workflow-submit]
+about = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다"
+long = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다.\n\n실행 전체를 먼저 검증하고 원자적 쓰기 한 번으로 저장합니다. 검증에 실패하면 아무것도 저장하지 않습니다. 앞선 job 이 없는 job 은 저장 직후 열립니다. `workspace_id` 가 없는 run·agent 명령에는 `task-graph-submit` 처럼 `--workspace` 를 넣습니다."
+
+[cli.help._root.agent.workflow-submit.arg.workspace_id]
+help = "워크스페이스 id (포커스 무관 — 필수)"
+
+[cli.help._root.agent.workflow-submit.arg.file]
+help = "워크플로 JSON 파일. `-` 이면 표준 입력에서 읽는다"
+
+[cli.help._root.agent.workflow-submit.arg.request_key]
+help = "제출에 실어 보낼 요청 키. 같은 키로 다시 보내면 두 번째 실행을 만들지 않고 첫 응답을 돌려주며, 실행이 키를 남겨 나중에 `workflow-list --request-key` 로 찾는다. 생략하면 이 호출의 새 키"
+
+[cli.help._root.agent.workflow-delete]
+about = "끝난 워크플로 실행을 통째로 지웁니다(task, job 기록, 실행 기록). 실행의 task 는 하나씩 지울 수 없습니다"
+
+[cli.help._root.agent.workflow-delete.arg.workspace_id]
+help = "워크스페이스 id (포커스 무관 — 필수)"
+
+[cli.help._root.agent.workflow-delete.arg.run_id]
+help = "실행 id (`w-<ms>-<순번>`, 또는 워크플로 id `w:<실행 id>`)"
+
+[cli.help._root.agent.workflow-delete.arg.dry_run]
+help = "지울 대상만 보고한다. 아무것도 지우지 않는다"
 
 [cli.help._root.agent.workflow-report]
 about = "워크플로의 report 를 낸다 — task 마다 저장된 상태에서 만든 자동 항목과 회차별 custom 기록이다. `--include-raw` 를 주지 않으면 표준 출력·오류는 빠진다"

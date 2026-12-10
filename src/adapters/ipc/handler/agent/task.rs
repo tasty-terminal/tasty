@@ -251,11 +251,15 @@ pub fn handle_task_list(
             let list = tx.task_list(&scope, workspace_id)?;
             let handles = tx.stored_handle_ids(workspace_id);
             let runner = tx.runner_status(&scope, workspace_id);
-            Ok((list, handles, runner))
+            let runs = tx.task_run_memberships(&scope, workspace_id, &list)?;
+            Ok((list, handles, runner, runs))
         },
-        move |_, id, (mut tasks, handles, runner)| {
+        move |_, id, (mut tasks, handles, runner, runs)| {
             retain_by_state(&mut tasks, state_filter.as_deref());
-            let rows: Vec<Value> = tasks.iter().map(|t| task_with_phase(t, &handles)).collect();
+            let rows: Vec<Value> = tasks
+                .iter()
+                .map(|t| with_run_membership(task_with_phase(t, &handles), runs.get(&t.id)))
+                .collect();
             JsonRpcResponse::success(
                 id,
                 json!({
@@ -277,10 +281,25 @@ fn task_with_phase(task: &Task, handles: &std::collections::HashSet<TaskId>) -> 
     v
 }
 
+/// 실행에 속한 task 면 소속과 job 상태(`workflow_run: {run_id, job_id, job_state}`)를 싣는다.
+/// 실행 밖 task 는 키를 싣지 않는다.
+fn with_run_membership(
+    mut v: Value,
+    membership: Option<&tasty_agent::task::RunMembership>,
+) -> Value {
+    if let (Some(m), Some(obj)) = (membership, v.as_object_mut()) {
+        obj.insert(
+            "workflow_run".to_string(),
+            serde_json::to_value(m).unwrap_or(Value::Null),
+        );
+    }
+    v
+}
+
 /// 러너가 꺼져 있어도 저장소를 조회해 실제 작업 수를 반환한다.
 /// 조회 실패 시 카운트는 0이 아니라 null이며 store_error에 원인이 담긴다.
 /// list_failures는 러너의 연속 조회 실패 횟수다. 스레드가 살아 있어도 작업이 진행되지 않을 수 있다.
-fn runner_status_value(status: &tasty_task_runtime::RunnerStatus) -> Value {
+pub(super) fn runner_status_value(status: &tasty_task_runtime::RunnerStatus) -> Value {
     json!({
         "running": status.running,
         "crashed": status.crashed,
@@ -338,12 +357,16 @@ pub fn handle_task_get(
             } else {
                 None
             };
+            let run = tx
+                .task_run_memberships(&scope, workspace_id, std::slice::from_ref(&t))?
+                .remove(&t.id);
             Ok(Ok(StoredTask {
                 task: t,
                 revision,
                 has_handle,
                 holding_warnings,
                 handle,
+                run,
             }))
         },
         |_, id, found| match found {
@@ -362,6 +385,7 @@ struct StoredTask {
     has_handle: bool,
     holding_warnings: Vec<Value>,
     handle: Option<DispatchHandle>,
+    run: Option<tasty_agent::task::RunMembership>,
 }
 
 fn stored_task_response(id: Value, stored: StoredTask) -> JsonRpcResponse {
@@ -371,6 +395,7 @@ fn stored_task_response(id: Value, stored: StoredTask) -> JsonRpcResponse {
         has_handle,
         holding_warnings,
         handle,
+        run,
     } = stored;
     {
         {
@@ -396,6 +421,7 @@ fn stored_task_response(id: Value, stored: StoredTask) -> JsonRpcResponse {
             {
                 obj.insert("awaiting_external".to_string(), info);
             }
+            let v = with_run_membership(v, run.as_ref());
             JsonRpcResponse::success(id, v)
         }
     }
@@ -627,6 +653,29 @@ pub fn handle_workflow_list(
             .map(|workspace| workspace.id),
         workspace_id,
     );
+    // 멱등 키로 접수한 실행을 찾는다(제출 응답을 잃은 호출자). 없거나 null 이면 키 필터 없이
+    // 목록을 낸다. 문자열이 아닌 값을 무시하면 거르지 않은 목록이 나가므로 거절한다.
+    let request_key = match params.get("request_key") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(key)) => Some(key.clone()),
+        Some(_) => {
+            return JsonRpcResponse::invalid_params(id, "'request_key' must be a string");
+        }
+    };
+    if let Some(key) = request_key {
+        return super::workflow_run::reply_runs_by_key(
+            core,
+            engine,
+            id,
+            params,
+            super::workflow_run::RunKeyQuery {
+                workspaces,
+                key,
+                include_tasks,
+                created_by,
+            },
+        );
+    }
     reply_task(
         core,
         id,
@@ -683,6 +732,12 @@ pub fn handle_workflow_get(
             .map(|workspace| workspace.id),
         workspace_id,
     );
+    if let Some(run_id) = workflow_id.strip_prefix("w:") {
+        let run_id = run_id.to_string();
+        return super::workflow_run::reply_run_get(
+            core, engine, id, params, workspaces, run_id, format,
+        );
+    }
     reply_task(
         core,
         id,

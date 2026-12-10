@@ -16,6 +16,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::super::contract::{FailureStage, TaskFailure};
+use super::super::workflow::run::WorkflowSpec;
 use super::super::{OnFailure, TaskCommand, TaskId};
 use super::TaskGraphSpec;
 use super::graph_submit::GraphTaskSpec;
@@ -46,6 +47,33 @@ impl TaskGraphSpec {
         let (location, message, task_id) =
             task_failure.unwrap_or_else(|| (narrow::<Self>(value), error, None));
         Err(located(location, message, task_id))
+    }
+}
+
+impl WorkflowSpec {
+    /// workflow JSON 을 읽는다. 형식 오류는 `InvalidArgument`, 각 job 그래프의 `command`·`on_failure`
+    /// 안 모르는 키는 그래프 제출과 같은 규칙으로 위치(`/jobs/<i>/graph/tasks/...`)를 실어 거절한다.
+    pub fn from_json(value: &Value) -> Result<Self> {
+        let spec: Self = serde_json::from_value(value.clone())
+            .map_err(|e| AgentError::InvalidArgument(format!("invalid 'workflow': {e}")))?;
+        let jobs = value
+            .get("jobs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        for (i, job) in jobs.enumerate() {
+            let Some(graph) = job.get("graph") else {
+                continue;
+            };
+            if let Some((location, key, task_id)) = first_ignored_key(graph) {
+                return Err(located(
+                    format!("/jobs/{i}/graph{location}"),
+                    format!("unknown field `{key}`"),
+                    task_id,
+                ));
+            }
+        }
+        Ok(spec)
     }
 }
 

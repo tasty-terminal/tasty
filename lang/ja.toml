@@ -6299,17 +6299,45 @@ help = "1 つのワークスペースに絞る。省略すると生きている�
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "各ワークフローの task id 一覧（`task_ids`）も一緒に出す"
 
+[cli.help._root.agent.workflow-list.arg.request_key]
+help = "このリクエストキーで提出したワークフロー実行だけを出す（`workflow-submit --request-key`）"
+
 [cli.help._root.agent.workflow-get]
 about = "（`workflow-list` に表示される）ワークフローを 1 つ、親 ID 表、JSON または Graphviz dot で出力します。`task-graph` と同じノード/エッジ構造を使用し、対象をそのワークフローに限定します"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "`workflow-list` が出したワークフロー id（`m:<metadata.workflow>` または `c:<ルート task id>`）"
+help = "`workflow-list` が出したワークフロー id（`m:<metadata.workflow>` または `c:<ルート task id>`）、または保存された実行 `w:<実行 id>`。実行なら応答に job 層（`run`）が加わる"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "照会するワークスペースを 1 つ指定します。ユーザーが指定したワークフロー ID が 2 つのワークスペースで重複した場合に、対象を区別するために使います。"
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表). 表では、すべてのエッジの始点を親として一覧表示します。エッジの種類を確認するには、`json` または `dot` を使用してください"
+
+[cli.help._root.agent.workflow-submit]
+about = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます"
+long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n実行全体を先に検証し、1 回のアトミックな書き込みで保存します。検証に失敗すると何も保存しません。前の job がない job は保存直後に開きます。`workspace_id` のない run・agent コマンドには `task-graph-submit` と同じく `--workspace` を入れます。"
+
+[cli.help._root.agent.workflow-submit.arg.workspace_id]
+help = "ワークスペース id（フォーカス非依存 — 必須）"
+
+[cli.help._root.agent.workflow-submit.arg.file]
+help = "ワークフロー JSON ファイル。`-` なら標準入力から読む"
+
+[cli.help._root.agent.workflow-submit.arg.request_key]
+help = "提出に付けて送るリクエストキー。同じキーで再送すると 2 つ目の実行を作らず最初の応答を返し、実行がキーを残すので後で `workflow-list --request-key` で見つけられる。省略するとこの呼び出し用の新しいキー"
+
+[cli.help._root.agent.workflow-delete]
+about = "終わったワークフロー実行をまとめて削除します（task、job 記録、実行記録）。実行の task は 1 つずつ削除できません"
+
+[cli.help._root.agent.workflow-delete.arg.workspace_id]
+help = "ワークスペース id（フォーカス非依存 — 必須）"
+
+[cli.help._root.agent.workflow-delete.arg.run_id]
+help = "実行 id（`w-<ms>-<連番>`、またはワークフロー id `w:<実行 id>`）"
+
+[cli.help._root.agent.workflow-delete.arg.dry_run]
+help = "削除対象を報告するだけ。何も削除しない"
 
 [cli.help._root.agent.workflow-report]
 about = "ワークフローの report を出す — task ごとに保存された状態から作る自動項目と、試行ごとの custom 記録だ。`--include-raw` を付けなければ標準出力・エラーは含まない"

@@ -6387,17 +6387,45 @@ help = "Restrict to one workspace. Omitted = every live workspace"
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "Also include each workflow's task id list (`task_ids`)"
 
+[cli.help._root.agent.workflow-list.arg.request_key]
+help = "List only the workflow runs submitted with this request key (`workflow-submit --request-key`)"
+
 [cli.help._root.agent.workflow-get]
 about = "Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot — the same node/edge shape as `task-graph`, restricted to that workflow"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`)"
+help = "Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`), or a stored run `w:<run id>`, whose answer adds the job layer (`run`)"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "Restrict the lookup to one workspace. Explicit ids are user-chosen, so two workspaces can carry the same one; pass this to disambiguate"
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "Format: table | json | dot. Default: table (parent ID table). The table lists every edge source as a parent; use json or dot to see edge kinds"
+
+[cli.help._root.agent.workflow-submit]
+about = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds"
+long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nThe whole run is validated first and stored in one atomic write; a run that fails validation stores nothing. Root jobs open right after the run is stored. Run and agent commands without a `workspace_id` get `--workspace`, as in `task-graph-submit`."
+
+[cli.help._root.agent.workflow-submit.arg.workspace_id]
+help = "Workspace id (focus-independent — required)"
+
+[cli.help._root.agent.workflow-submit.arg.file]
+help = "Workflow JSON file, or `-` to read standard input"
+
+[cli.help._root.agent.workflow-submit.arg.request_key]
+help = "Request key sent with the submission. Sending the same key again returns the first answer instead of a second run, and the run keeps the key so `workflow-list --request-key` finds it later. Omitted = a new key for this call"
+
+[cli.help._root.agent.workflow-delete]
+about = "Delete a finished workflow run as a whole: its tasks, job records and run record. Tasks of a run cannot be deleted one by one"
+
+[cli.help._root.agent.workflow-delete.arg.workspace_id]
+help = "Workspace id (focus-independent — required)"
+
+[cli.help._root.agent.workflow-delete.arg.run_id]
+help = "Run id (`w-<ms>-<seq>`, or the workflow id `w:<run id>`)"
+
+[cli.help._root.agent.workflow-delete.arg.dry_run]
+help = "Report what would be deleted. Nothing is deleted"
 
 [cli.help._root.agent.workflow-report]
 about = "Output a workflow's report: for each task, the automatic part projected from its stored state and the custom notes of every attempt. Standard output and error are left out unless `--include-raw` is given"

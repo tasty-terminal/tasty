@@ -313,6 +313,8 @@ fn agent_task_methods_require_agent_manage() {
         "agent.workflow_list",
         "agent.workflow_get",
         "agent.workflow_report",
+        "agent.workflow_submit",
+        "agent.workflow_delete",
         "agent.report_append",
         "agent.task_run",
         "agent.task_delete",

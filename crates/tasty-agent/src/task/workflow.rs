@@ -117,7 +117,7 @@ impl WorkflowStateCounts {
 /// 뜨지 않는다(그 정리는 부팅 시 자동 GC 의 책임이다).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkflowSummary {
-    /// 그룹 식별자. explicit 은 `m:<metadata.workflow 값>`, derived 는 `c:<root_task_id>`.
+    /// 그룹 식별자. explicit 은 `m:<metadata.workflow 값>`, derived 는 `c:<root_task_id>`, run 은 `w:<실행 id>`.
     /// 접두 덕에 두 출처가 섞여도 충돌하지 않는다.
     ///
     /// 완전한 신원은 `(workspace_id, id)` 다 — explicit 키는 사용자가 정하므로 서로 다른
@@ -126,7 +126,7 @@ pub struct WorkflowSummary {
     pub workspace_id: WorkspaceId,
     /// 표시 이름. `metadata.workflow_name` > explicit 그룹 키 > root task 의 `name` 순.
     pub name: String,
-    /// `"explicit"`(=`metadata.workflow` 로 명시) 또는 `"derived"`(=연결성에서 도출).
+    /// `"explicit"`(=`metadata.workflow` 로 명시), `"derived"`(=연결성에서 도출) 또는 `"run"`(=저장된 workflow 실행).
     pub source: &'static str,
     pub task_count: usize,
     pub state_counts: WorkflowStateCounts,
@@ -578,4 +578,32 @@ pub(crate) fn terminal_rollup(tasks: &[Task]) -> &'static str {
     let blocked = blocked_task_ids(tasks);
     let group: Vec<&Task> = tasks.iter().collect();
     summarize(&blocked, 0, String::new(), "derived", None, &group).rollup_state
+}
+
+/// 저장된 workflow 실행 하나의 요약. id 는 `w:<실행 id>`, 이름은 task 의 `metadata.workflow_name` >
+/// 실행 이름 > 실행 id 순이다. `all` 은 workspace 의 task 전체다(막힌 대기 판정이 그룹 밖 선행도 본다).
+pub fn summarize_run(
+    all: &[Task],
+    workspace_id: WorkspaceId,
+    run_id: &str,
+    name: Option<&str>,
+) -> WorkflowSummary {
+    let blocked = blocked_task_ids(all);
+    let group: Vec<&Task> = all
+        .iter()
+        .filter(|t| run::run_of(t) == Some(run_id))
+        .collect();
+    summarize(
+        &blocked,
+        workspace_id,
+        format!("w:{run_id}"),
+        "run",
+        Some(name.unwrap_or(run_id)),
+        &group,
+    )
+}
+
+/// 저절로는 더 실행되지 않는 Waiting task 의 id. 실행 조회의 `waiting_on` 이 쓴다.
+pub(crate) fn blocked_ids(all: &[Task]) -> BTreeSet<String> {
+    blocked_task_ids(all)
 }

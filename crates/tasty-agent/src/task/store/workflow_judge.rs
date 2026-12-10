@@ -143,7 +143,7 @@ impl TaskStore<'_> {
         Ok(out)
     }
 
-    fn judge_in_memory(
+    pub(super) fn judge_in_memory(
         &mut self,
         ws: WorkspaceId,
         run_id: &str,

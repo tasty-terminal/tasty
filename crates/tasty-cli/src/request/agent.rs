@@ -97,13 +97,32 @@ pub(super) fn agent_command_to_method_params(
         WorkflowList {
             workspace_id,
             include_tasks,
+            request_key,
         } => {
             let mut p = serde_json::json!({ "include_tasks": *include_tasks });
             if let Some(w) = workspace_id {
                 p["workspace_id"] = serde_json::Value::from(*w);
             }
+            if let Some(k) = request_key {
+                p["request_key"] = serde_json::Value::from(k.as_str());
+            }
             ("agent.workflow_list", p)
         }
+        WorkflowSubmit {
+            workspace_id, file, ..
+        } => build_workflow_submit_params(*workspace_id, file),
+        WorkflowDelete {
+            workspace_id,
+            run_id,
+            dry_run,
+        } => (
+            "agent.workflow_delete",
+            serde_json::json!({
+                "workspace_id": *workspace_id,
+                "run_id": run_id,
+                "dry_run": *dry_run,
+            }),
+        ),
         WorkflowGet {
             id,
             workspace_id,
@@ -471,21 +490,41 @@ fn build_task_graph_params(
 ) -> (&'static str, serde_json::Value) {
     let mut graph_val = parse_inline_or_file_json(graph, "--graph");
     let mut warnings = Vec::new();
-    if let Some(tasks) = graph_val.get_mut("tasks").and_then(|t| t.as_array_mut()) {
-        for task in tasks {
-            for pointer in ["/command", "/on_failure/inline/command"] {
-                let Some(command) = task.pointer_mut(pointer) else {
-                    continue;
-                };
-                let kind = command.get("kind").and_then(|k| k.as_str());
-                if kind.is_some_and(|k| COMMAND_KINDS_WITH_WORKSPACE_ID.contains(&k)) {
-                    warnings.extend(inject_command_workspace_id(command, workspace_id));
-                }
+    inject_graph_workspace_id(&mut graph_val, workspace_id, &mut warnings);
+    let mut p = serde_json::json!({ "workspace_id": workspace_id, "graph": graph_val });
+    put_caller_surface(&mut p);
+    put_cli_warnings(&mut p, warnings);
+    let method = if dry_run {
+        "agent.task_graph_validate"
+    } else {
+        "agent.task_graph_submit"
+    };
+    (method, p)
+}
+
+/// 그래프의 run·agent command(inline fallback 포함)에 빠진 workspace_id 를 넣는다.
+fn inject_graph_workspace_id(
+    graph: &mut serde_json::Value,
+    workspace_id: u32,
+    warnings: &mut Vec<String>,
+) {
+    let Some(tasks) = graph.get_mut("tasks").and_then(|t| t.as_array_mut()) else {
+        return;
+    };
+    for task in tasks {
+        for pointer in ["/command", "/on_failure/inline/command"] {
+            let Some(command) = task.pointer_mut(pointer) else {
+                continue;
+            };
+            let kind = command.get("kind").and_then(|k| k.as_str());
+            if kind.is_some_and(|k| COMMAND_KINDS_WITH_WORKSPACE_ID.contains(&k)) {
+                warnings.extend(inject_command_workspace_id(command, workspace_id));
             }
         }
     }
-    let mut p = serde_json::json!({ "workspace_id": workspace_id, "graph": graph_val });
-    put_caller_surface(&mut p);
+}
+
+fn put_cli_warnings(p: &mut serde_json::Value, warnings: Vec<String>) {
     if !warnings.is_empty() {
         p[super::CLI_WARNINGS_PARAMS_KEY] = serde_json::Value::Array(
             warnings
@@ -494,12 +533,61 @@ fn build_task_graph_params(
                 .collect(),
         );
     }
-    let method = if dry_run {
-        "agent.task_graph_validate"
+}
+
+/// `workflow-submit`: 파일(`-` 는 표준 입력)의 실행 정의를 읽고 job 마다 그래프 task 의 workspace_id 를
+/// 채운다.
+fn build_workflow_submit_params(
+    workspace_id: u32,
+    file: &str,
+) -> (&'static str, serde_json::Value) {
+    let text = if file == "-" {
+        let mut buf = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf).map(|_| buf)
     } else {
-        "agent.task_graph_submit"
+        std::fs::read_to_string(file)
     };
-    (method, p)
+    let text = text.unwrap_or_else(|e| {
+        crate::out::errln!(
+            "{}",
+            tasty_i18n::t_args(
+                "cli.agent.flag_file_read_failed",
+                &[file, "<file>", &e.to_string()]
+            )
+        );
+        std::process::exit(1);
+    });
+    let mut workflow: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| {
+        crate::out::errln!(
+            "{}",
+            tasty_i18n::t_fmt2("cli.agent.flag_not_json", "<file>", &e.to_string())
+        );
+        std::process::exit(1);
+    });
+    let mut warnings = Vec::new();
+    if let Some(jobs) = workflow.get_mut("jobs").and_then(|j| j.as_array_mut()) {
+        for job in jobs {
+            if let Some(graph) = job.get_mut("graph") {
+                inject_graph_workspace_id(graph, workspace_id, &mut warnings);
+            }
+        }
+    }
+    let mut p = serde_json::json!({ "workspace_id": workspace_id, "workflow": workflow });
+    put_caller_surface(&mut p);
+    put_cli_warnings(&mut p, warnings);
+    ("agent.workflow_submit", p)
+}
+
+/// `workflow-submit` 의 멱등 키. 주지 않으면 이 호출의 새 키를 만든다.
+pub(crate) fn workflow_submit_key(given: Option<&str>) -> String {
+    if let Some(k) = given {
+        return k.to_string();
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    format!("workflow-submit-{}-{nanos}", std::process::id())
 }
 
 /// `--strategy` 파싱:

@@ -463,12 +463,16 @@ pub(crate) fn reject_settling_targets(
             && !matches!(t.state, TaskState::Running)
     });
     match blocked {
-        Some(t) => Err(AgentError::InvalidArgument(format!(
-            "task {} is waiting for exit confirmation: the processes of its previous attempt have not been confirmed ended, and its semaphore and lease are returned after that; delete it once they end",
-            t.id
-        ))),
+        Some(t) => Err(settling_refusal(&t.id)),
         None => Ok(()),
     }
+}
+
+/// 이전 회차의 종료를 확인하는 중인 task 를 지우지 않는다. 지우면 점유를 반환할 정리가 없어진다.
+pub(crate) fn settling_refusal(task_id: &TaskId) -> AgentError {
+    AgentError::InvalidArgument(format!(
+        "task {task_id} is waiting for exit confirmation: the processes of its previous attempt have not been confirmed ended, and its semaphore and lease are returned after that; delete it once they end"
+    ))
 }
 
 #[cfg(test)]

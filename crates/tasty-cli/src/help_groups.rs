@@ -97,6 +97,8 @@ const HOST_AGENT: &[(&str, &str)] = &[
     ("workflow-list", "agent_tasks"),
     ("workflow-get", "agent_tasks"),
     ("workflow-report", "agent_tasks"),
+    ("workflow-submit", "agent_tasks"),
+    ("workflow-delete", "agent_tasks"),
     ("report", "agent_tasks"),
     ("task-run", "agent_tasks"),
     ("task-set-result", "agent_tasks"),

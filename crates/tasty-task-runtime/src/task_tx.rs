@@ -13,8 +13,9 @@ use std::sync::atomic::AtomicU64;
 use tasty_agent::task::report::{AppendOutcome, ReportAddress, project_task};
 use tasty_agent::task::workflow::run::WorkflowSpec;
 use tasty_agent::task::{
-    Completion, CompletionReceipt, GraphDurability, TaskCreateOpts, TaskDeleteOpts,
-    TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowPlan,
+    Completion, CompletionReceipt, GraphDurability, RunView, TaskCreateOpts, TaskDeleteOpts,
+    TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowDeleteReport,
+    WorkflowPlan,
 };
 use tasty_agent::{
     AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary,
@@ -331,6 +332,82 @@ impl<'a> TaskTx<'a> {
         Ok(None)
     }
 
+    /// 저장된 workflow 실행 하나. 받은 순서의 첫 일치를 반환한다. 판정 대기 표시는 판정을 메모리에서만
+    /// 돌려 계산하고 쓰지 않는다.
+    pub fn workflow_run_get(
+        &mut self,
+        scope: &TaskScope,
+        workspace_ids: &[u32],
+        run_id: &str,
+        now_ms: u64,
+    ) -> Result<Option<(WorkflowSummary, Vec<Task>, RunView)>, AgentError> {
+        let seq = scope.agent_seq().clone();
+        for wid in workspace_ids.iter().copied() {
+            if let Some(found) = self.store(&seq).workflow_run_view(wid, run_id, now_ms)? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// 실행에 속한 task 의 소속(실행·job id)과 그 job 상태. 목록·단건 조회가 함께 싣는다.
+    pub fn task_run_memberships(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        tasks: &[Task],
+    ) -> Result<std::collections::HashMap<TaskId, tasty_agent::task::RunMembership>, AgentError>
+    {
+        let seq = scope.agent_seq().clone();
+        self.store(&seq).run_memberships(workspace_id, tasks)
+    }
+
+    /// `request_key` 로 접수한 실행의 요약. workspace 순, 그 안에서 오래된 것부터. job 기록을 읽지
+    /// 않으므로 job 기록 하나를 읽지 못해도 그 실행이 남는다.
+    pub fn workflow_run_summaries_by_request_key(
+        &mut self,
+        scope: &TaskScope,
+        workspace_ids: &[u32],
+        key: &str,
+    ) -> Result<Vec<WorkflowSummary>, AgentError> {
+        let seq = scope.agent_seq().clone();
+        let mut out = Vec::new();
+        for wid in workspace_ids.iter().copied() {
+            out.extend(
+                self.store(&seq)
+                    .workflow_run_summaries_by_request_key(wid, key)?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// 종결된 실행을 통째로 지운다. 정리 중 handle 이 있는 task 가 있으면 개별 삭제와 같은 이유로
+    /// 거절한다. 지운 task 의 실행 결과도 commit 뒤 정리한다.
+    pub fn workflow_delete(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        run_id: &str,
+        dry_run: bool,
+    ) -> Result<WorkflowDeleteReport, AgentError> {
+        let seq = scope.agent_seq().clone();
+        let settling = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id);
+        let preview = self
+            .store(&seq)
+            .delete_workflow_run(workspace_id, run_id, true)?;
+        if let Some(t) = preview.deleted.iter().find(|t| settling.contains(*t)) {
+            return Err(crate::task::settling_refusal(t));
+        }
+        if dry_run {
+            return Ok(preview);
+        }
+        let report = self
+            .store(&seq)
+            .delete_workflow_run(workspace_id, run_id, false)?;
+        self.evict_side_keys(workspace_id, report.deleted.clone());
+        Ok(report)
+    }
+
     pub fn task_get(
         &mut self,
         scope: &TaskScope,
@@ -512,6 +589,8 @@ impl<'a> TaskTx<'a> {
         let seq = scope.agent_seq().clone();
         let settling = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id);
         let mut store = self.store(&seq);
+        // 실행 소유 거절(workflow_owned, 실행·job id)이 종료 대기 거절보다 먼저다.
+        store.refuse_owned_delete(workspace_id, task_id, opts.cascade)?;
         crate::task::reject_settling_targets(
             &store,
             workspace_id,

@@ -471,7 +471,15 @@ pub fn command_to_request(command: &Commands) -> JsonRpcRequest {
             }),
         ),
     };
-    rpc_request(method, params)
+    let mut request = rpc_request(method, params);
+    // workflow 제출은 늘 멱등 키를 싣는다. 실행 머리에 남아 응답을 잃은 호출자가 실행을 찾는다.
+    if let Commands::Agent {
+        command: crate::commands::AgentCommands::WorkflowSubmit { request_key, .. },
+    } = command
+    {
+        request.idempotency_key = Some(agent::workflow_submit_key(request_key.as_deref()));
+    }
+    request
 }
 
 /// 이 CLI가 보내는 단발 요청. 자식 agent가 띄운 CLI는 env의 호출자 신원을 함께 싣는다.
@@ -991,6 +999,8 @@ fn tool_command_to_method_params(command: &ToolCommands) -> (&'static str, serde
 
 #[cfg(test)]
 mod caller_agent_id_tests;
+#[cfg(test)]
+mod workflow_submit_tests;
 
 #[cfg(test)]
 mod tests {

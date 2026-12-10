@@ -176,11 +176,48 @@ pub enum AgentCommands {
         /// Also include each workflow's task id list (`task_ids`).
         #[arg(long, default_value_t = false)]
         include_tasks: bool,
+        /// List only the workflow runs submitted with this request key
+        /// (`workflow-submit --request-key`).
+        #[arg(long)]
+        request_key: Option<String>,
+    },
+    /// Submit a stored workflow run: jobs, each one task graph, that open when
+    /// the jobs they need have finished and their start condition holds.
+    ///
+    /// The whole run is validated first and stored in one atomic write; a run
+    /// that fails validation stores nothing. Root jobs open right after the
+    /// run is stored. Run and agent commands without a `workspace_id` get
+    /// `--workspace`, as in `task-graph-submit`.
+    WorkflowSubmit {
+        /// Workspace id (focus-independent — required).
+        #[arg(long = "workspace", visible_alias = "workspace-id")]
+        workspace_id: u32,
+        /// Workflow JSON file, or `-` to read standard input.
+        file: String,
+        /// Request key sent with the submission. Sending the same key again
+        /// returns the first answer instead of a second run, and the run keeps
+        /// the key so `workflow-list --request-key` finds it later. Omitted =
+        /// a new key for this call.
+        #[arg(long)]
+        request_key: Option<String>,
+    },
+    /// Delete a finished workflow run as a whole: its tasks, job records and
+    /// run record. Tasks of a run cannot be deleted one by one.
+    WorkflowDelete {
+        /// Workspace id (focus-independent — required).
+        #[arg(long = "workspace", visible_alias = "workspace-id")]
+        workspace_id: u32,
+        /// Run id (`w-<ms>-<seq>`, or the workflow id `w:<run id>`).
+        run_id: String,
+        /// Report what would be deleted. Nothing is deleted.
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
     },
     /// Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot —
     /// the same node/edge shape as `task-graph`, restricted to that workflow.
     WorkflowGet {
-        /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`).
+        /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`),
+        /// or a stored run `w:<run id>`, whose answer adds the job layer (`run`).
         #[arg(long)]
         id: String,
         /// Restrict the lookup to one workspace. Explicit ids are user-chosen,

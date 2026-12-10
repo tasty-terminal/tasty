@@ -6526,17 +6526,45 @@ help = "限制为单个工作区。省略 = 所有现存工作区"
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "同时包含每个工作流的任务 ID 列表（`task_ids`）"
 
+[cli.help._root.agent.workflow-list.arg.request_key]
+help = "只列出用此请求键提交的工作流运行（`workflow-submit --request-key`）"
+
 [cli.help._root.agent.workflow-get]
 about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该工作流"
 
 [cli.help._root.agent.workflow-get.arg.id]
-help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`）"
+help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`），或已存储的运行 `w:<运行 id>`，此时应答会附加 job 层（`run`）"
 
 [cli.help._root.agent.workflow-get.arg.workspace_id]
 help = "将查找限制为单个工作区。显式 ID 由用户指定，两个工作区可能具有相同 ID；传入此参数以消除歧义"
 
 [cli.help._root.agent.workflow-get.arg.format]
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
+
+[cli.help._root.agent.workflow-submit]
+about = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开"
+long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n先校验整个运行，再以一次原子写入保存；校验失败时不保存任何内容。没有前置 job 的 job 在保存后立即打开。没有 `workspace_id` 的 run 和 agent 命令会获得 `--workspace`，与 `task-graph-submit` 相同。"
+
+[cli.help._root.agent.workflow-submit.arg.workspace_id]
+help = "工作区 ID（不依赖焦点，必填）"
+
+[cli.help._root.agent.workflow-submit.arg.file]
+help = "工作流 JSON 文件，或用 `-` 从标准输入读取"
+
+[cli.help._root.agent.workflow-submit.arg.request_key]
+help = "随提交发送的请求键。用同一个键再次发送会返回第一次的应答而不是创建第二个运行；运行会保留该键，之后可用 `workflow-list --request-key` 找到。省略 = 为本次调用生成新键"
+
+[cli.help._root.agent.workflow-delete]
+about = "整体删除一个已结束的工作流运行：其任务、job 记录和运行记录。属于该工作流运行的任务不能逐个删除"
+
+[cli.help._root.agent.workflow-delete.arg.workspace_id]
+help = "工作区 ID（不依赖焦点，必填）"
+
+[cli.help._root.agent.workflow-delete.arg.run_id]
+help = "运行 ID（`w-<ms>-<seq>`，或工作流 ID `w:<run id>`）"
+
+[cli.help._root.agent.workflow-delete.arg.dry_run]
+help = "只报告将删除的内容，不删除任何东西"
 
 [cli.help._root.agent.workflow-report]
 about = "输出工作流报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"

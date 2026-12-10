@@ -322,3 +322,123 @@ fn a_cancelled_task_ends_its_job_and_lets_an_all_finished_successor_open() {
     assert_eq!(report.opened, vec!["merge"]);
     assert_eq!(job(&store, &run, "issue_b").state, JobState::Cancelled);
 }
+
+#[test]
+fn the_run_view_marks_jobs_awaiting_judgment_and_writes_nothing() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    let seq = AtomicU64::new(0);
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let run = submit(&mut store, spec("all_succeeded"));
+    // 접수만 하고 판정하지 않았다: 뿌리 job 둘이 판정을 기다린다.
+    let (summary, tasks, view) = store.workflow_run_view(WS, &run, 5).unwrap().expect("run");
+    assert_eq!(summary.id, format!("w:{run}"));
+    assert_eq!(summary.source, "run");
+    assert_eq!(tasks.len(), 4);
+    let pending: Vec<(&str, bool)> = view
+        .jobs
+        .iter()
+        .map(|j| (j.id.as_str(), j.judgment_pending))
+        .collect();
+    assert_eq!(
+        pending,
+        vec![("issue_a", true), ("issue_b", true), ("merge", false)]
+    );
+    assert_eq!(job(&store, &run, "issue_a").state, JobState::Pending);
+
+    store.judge_workflow_run(WS, &run, 10).unwrap();
+    run_to(&mut store, "b_review", TaskState::Succeeded);
+    let (_, _, view) = store.workflow_run_view(WS, &run, 11).unwrap().unwrap();
+    let issue_b = &view.jobs[1];
+    assert_eq!(issue_b.state, JobState::Active);
+    assert!(!issue_b.judgment_pending);
+    let waiting: Vec<(&str, &str)> = issue_b
+        .waiting_on
+        .iter()
+        .map(|w| (w.task.as_str(), w.state.as_str()))
+        .collect();
+    assert_eq!(waiting, vec![("b_check", "ready")]);
+    // 실행 집계는 job 상태 수다(상태 여섯을 모두 싣는다).
+    assert_eq!(view.job_state_counts.len(), 6);
+    assert_eq!(view.job_state_counts["active"], 2);
+    assert_eq!(view.job_state_counts["pending"], 1);
+    // task 조회가 싣는 소속과 job 상태.
+    let all = store.list(WS).unwrap();
+    let runs = store.run_memberships(WS, &all).unwrap();
+    assert_eq!(runs.len(), 4);
+    assert_eq!(runs["merge_decide"].job_id, "merge");
+    assert_eq!(runs["merge_decide"].job_state, Some(JobState::Pending));
+    assert_eq!(runs["b_check"].job_state, Some(JobState::Active));
+    assert_eq!(runs["b_check"].run_id, run);
+    assert!(
+        store
+            .workflow_run_view(WS, "w-1-000999", 11)
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// 머리 하나가 깨져도 같은 workspace 의 다른 실행은 판정·조회·목록에서 그대로 처리된다.
+#[test]
+fn a_broken_run_head_does_not_block_the_other_runs() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    // 형식 표지가 틀린 머리 하나(읽으면 단건 조회와 같은 오류가 난다).
+    let broken = "w-1-000999";
+    mem.put(
+        "_host",
+        &Scope::Workspace(WS),
+        &record::run_key(broken).unwrap(),
+        &tasty_memory::MemoryValue::Json(json!({"record_format": "something/else"})),
+        &Default::default(),
+    )
+    .unwrap();
+    let seq = AtomicU64::new(0);
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let single = |p: &str| -> WorkflowSpec {
+        serde_json::from_value(json!({"contract_version": 2, "jobs": [
+            {"id": "only", "graph": {"tasks": [{"id": format!("{p}_t"), "command": custom()}]}}]}))
+        .unwrap()
+    };
+    let mut first = single("one");
+    first.request_key = Some("key-one".into());
+    let run_one = submit(&mut store, first);
+    let run_two = submit(&mut store, single("two"));
+    // 실행 밖 일반 그룹.
+    let graph: TaskGraphSpec = serde_json::from_value(
+        json!({"contract_version": 2, "tasks": [{"id": "plain", "command": custom()}]}),
+    )
+    .unwrap();
+    store.submit_graph(WS, graph, 1).unwrap();
+
+    // tick 재판정: 깨진 실행만 오류이고 정상 실행 둘은 열린다.
+    let reports = store.judge_open_workflow_runs(WS, 5).unwrap();
+    assert_eq!(reports.len(), 3);
+    for (run, report) in &reports {
+        if run == broken {
+            let e = report.as_ref().unwrap_err();
+            assert!(e.to_string().contains("record_format"), "{e}");
+            let single = record::read_head(store.memory(), WS, broken).unwrap_err();
+            assert_eq!(e.to_string(), single.to_string());
+        } else {
+            assert_eq!(report.as_ref().unwrap().opened, vec!["only"], "{run}");
+        }
+    }
+    assert_eq!(job(&store, &run_one, "only").state, JobState::Active);
+    assert_eq!(job(&store, &run_two, "only").state, JobState::Active);
+
+    // request_key 조회.
+    assert_eq!(
+        store.workflow_runs_by_request_key(WS, "key-one").unwrap(),
+        vec![run_one.clone()]
+    );
+    // 목록: 정상 실행과 일반 그룹이 모두 보인다.
+    let all = store.list(WS).unwrap();
+    let summaries = group_tasks_into_workflows(&all);
+    let roots: Vec<&str> = summaries
+        .iter()
+        .flat_map(|s| s.root_task_ids.iter().map(String::as_str))
+        .collect();
+    for id in ["one_t", "two_t", "plain"] {
+        assert!(roots.contains(&id), "{id} missing from {roots:?}");
+    }
+    assert!(store.workflow_run_view(WS, &run_two, 6).unwrap().is_some());
+}

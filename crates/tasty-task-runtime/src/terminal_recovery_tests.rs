@@ -485,3 +485,110 @@ fn failed_confirmation_reads_leave_the_obligation_pending_without_fabricating_su
     assert_eq!(receive(&f, waiter).state, TaskState::Succeeded);
     assert_eq!(events(&f.scope).len(), 1);
 }
+
+/// 판정과 ack 를 확정하지 못해 남은 종결 알림은, 다음 tick 판정이 새 종결 task 를 만들지 않아도
+/// (마지막 job 의 결과와 실행 머리만 굳힘) 소비된다.
+#[test]
+fn a_notice_left_by_a_refused_judgment_is_consumed_by_the_next_tick() {
+    use tasty_agent::task::workflow::record::{RunState, read_head};
+
+    let f = fixture();
+    let ctx = f.service.runner_context(&f.scope);
+    let run = open_single_job_run(&f);
+    ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
+            .set_state(1, &"w_a".to_string(), TaskState::Succeeded, 4)
+            .unwrap()
+    });
+    let pending =
+        || ctx.with_store(|mem| tasty_agent::task::terminal::pending(mem, 1).unwrap().len());
+    let finished = || {
+        ctx.with_store(|mem| read_head(mem, 1, &run).unwrap().unwrap().state) == RunState::Finished
+    };
+
+    // 판정과 ack 를 담은 단위가 시작 전에 저장 실패로 끝난다(판정 거절과 같이 아무것도 확정하지
+    // 않고 다시 시도를 예약하지 않는다). 알림이 남고 실행은 열려 있다.
+    Faults::arm(&f.faults.units_before_body, 1);
+    super::terminal_recovery::reconcile(&ctx, 1);
+    assert_eq!(f.faults.units_before_body.load(Ordering::SeqCst), 0);
+    assert_eq!(pending(), 1);
+    assert!(!finished());
+
+    // 다음 tick 은 job 결과와 실행 머리만 굳힌다(새 종결 task 없음). 그래도 남은 알림이 소비된다.
+    crate::workflow_run::judge_open_runs(&ctx, 1);
+    assert!(finished());
+    assert_eq!(pending(), 0);
+}
+
+/// job 하나(task `w_a`)인 실행을 접수·판정하고 `w_a` 를 Running 으로 둔다. 실행 id 를 돌려준다.
+fn open_single_job_run(f: &Fixture) -> String {
+    let ctx = f.service.runner_context(&f.scope);
+    ctx.with_store(|mem| {
+        let mut store = TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq());
+        let spec: tasty_agent::task::workflow::run::WorkflowSpec =
+            serde_json::from_value(serde_json::json!({
+                "contract_version": 2,
+                "jobs": [{"id": "only", "graph": {"tasks": [{"id": "w_a", "command":
+                    {"kind": "custom", "ipc_method": "system.ping", "params": {}}}]}}]}))
+            .unwrap();
+        let plan = store.plan_workflow(1, spec, now_ms()).unwrap();
+        store.submit_workflow(&plan).unwrap();
+        store.judge_workflow_run(1, &plan.run_id, now_ms()).unwrap();
+        store
+            .set_state(1, &"w_a".to_string(), TaskState::Running, 3)
+            .unwrap();
+        plan.run_id
+    })
+}
+
+/// 취소 뒤 앞 회차의 종료를 기다리는 실행 task 를 지우면 종료 대기 거절이 아니라 실행 소유
+/// 거절(실행·job id 포함)을 받는다.
+#[test]
+fn deleting_a_settling_run_task_is_refused_as_workflow_owned() {
+    let f = fixture();
+    let ctx = f.service.runner_context(&f.scope);
+    let run = open_single_job_run(&f);
+    let id = "w_a".to_string();
+    ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, f.scope.agent_seq())
+            .cancel(1, &id, 4)
+            .unwrap();
+        mem.put(
+            HOST_OWNER,
+            &tasty_memory::Scope::Workspace(1),
+            &crate::runner_host::handle_key(&id),
+            &tasty_memory::MemoryValue::Json(
+                serde_json::json!({"kind":"shell_process", "data":{"pid":0xFFFF_FFFEu32}}),
+            ),
+            &Default::default(),
+        )
+        .unwrap();
+    });
+    for cascade in [false, true] {
+        let e = f
+            .service
+            .task_delete(
+                &f.scope,
+                1,
+                &id,
+                tasty_agent::task::TaskDeleteOpts {
+                    cascade,
+                    force: !cascade,
+                },
+            )
+            .unwrap_err();
+        match e {
+            tasty_agent::AgentError::WorkflowRefused {
+                run_id,
+                job_id,
+                reason,
+                ..
+            } => {
+                assert_eq!(run_id, run);
+                assert_eq!(job_id.as_deref(), Some("only"));
+                assert_eq!(reason, tasty_agent::WorkflowRefusal::WorkflowOwned);
+            }
+            other => panic!("expected workflow_owned, got {other:?}"),
+        }
+    }
+}

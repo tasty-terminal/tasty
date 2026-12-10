@@ -351,6 +351,7 @@ tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하�
 - **임계값**: `AGENT_TASK_GC_MIN_AGE_MS`(`runner_thread.rs`, 잠정 7일) — 상태와 무관하게 `now - 기준시각 >= 임계값` 인 task 가 후보. 기준시각은 terminal task 는 `finished_at`, 그 외(`waiting`/`ready`)는 `created_at`. 값 자체는 provisional — 실사용 데이터가 쌓이면 재검토 대상.
 - **상태를 terminal 로 제한하지 않는 이유**: 방치된 `waiting` task(예: 입력이 끝나지 않는 `Reduce`)를 terminal-only 로 제약하면 영원히 못 지우고, 그게 참조로 자기 입력들을 붙잡아 그 입력들도 영영 GC 대상에서 빠진다. `running` 은 `plan_sweep` 이 항상 후보에서 제외하므로 별도 처리가 필요 없다. handle 이 남은 task(종료 확인 중)도 `keep` 으로 넘겨 제외한다.
 - **`PutOpts.expires_at` 류의 memory 자체 TTL 은 쓰지 않는다** — TTL 만료는 참조 무결성·상태 검사를 완전히 우회한 채 그냥 지워버려, dangling 참조·자원 누수를 다시 끌어들이기 때문이다. 항상 `plan_sweep`(순수 함수, 후보 선정) → `apply_sweep_plan`(실제 삭제) 을 거치고, 실제로 지워진 task 마다 `tasty.agent.handle.<id>`/`tasty.agent.run_result.<id>` side-key 도 `evict_task_side_keys` 로 정리한다.
+- workflow 실행의 task 는 실행 단위로만 지운다. 실행이 끝났고 그 task 가 모두 임계값을 넘었고 정리 중이 아니며 실행 밖에서 참조하지 않을 때 task·job 기록·실행 기록을 함께 지우고, 아니면 실행 전체를 남긴다([workflow 실행](#workflow-실행)).
 - `plan_sweep` 은 fixed-point 로 "후보 집합 밖에서 참조되는 task"만 반복 제외한다 — 즉 서로를 참조하는 방치 task 끼리는(예: `waiting` `Reduce`(X)가 그 input(Y)을 참조) 후보 집합 안에서 함께 드레인되고, 후보 밖의 살아있는 task 가 참조하는 대상만 보존(`retained`)된다.
 
 ## host→plugin 동기 IPC (`HostIpcInjector`)
@@ -1108,6 +1109,32 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
   | 사슬 1000(새 workspace, 2회) | 0.354s / 0.391s | 0.247s / 0.285s |
 
   위 수치는 memory writer 이행 전 동기 IPC 경로의 과거 측정이며 현재 지연 보장이 아니다. 현재 경로의 상한은 1000이며 실행 위치는 위 writer 계약을 따른다. 이 문서에 현재 경로를 다시 실측한 값은 없다.
+
+### workflow 실행
+
+`agent.workflow_submit`(CLI `tasty agent workflow-submit --workspace N <file|->`)은 job 여러 개를 실행 하나로 접수한다. job 은 그래프 제출의 그래프 하나이고, 앞 job 이 끝나고 시작 조건이 참이면 열린다.
+
+```json
+{"contract_version": 2, "name": "batch",
+ "types": {"Verdict": {"type": "enum", "values": ["pass", "revise"]}},
+ "jobs": [
+   {"id": "issue_a", "graph": {"tasks": [{"id": "a_review", "...": "그래프 제출의 task 하나"}]},
+    "result": {"verdict": {"from_task": "a_review", "pointer": "/verdict"}}},
+   {"id": "merge", "needs": ["issue_a"], "start_when": "all_finished",
+    "graph": {"tasks": [{"id": "merge_decide", "...": "",
+      "bindings": {"a": {"from_job": "issue_a", "pointer": ""}}}]}}]}
+```
+
+- 키: `contract_version`(2), `name`, `types`(모든 job 이 함께 쓴다), `jobs`, `durability`. job 은 `id`(`[a-z0-9_-]` 1~64자), `needs`(같은 실행의 job id), `start_when`(`all_succeeded` 기본 · `all_finished`), `graph`(`tasks`), `result`(이름 → `{from_task, pointer?}`, 이름은 `[a-z0-9_]` 1~64자, 64개 이하). 모르는 키는 거절한다.
+- 검증: 그래프 제출의 검증을 job 마다 하고(`command`·`on_failure` 안의 모르는 키 거절 포함), 실행 전체에서 task id 가 서로 다르고 저장된 task 와도 겹치지 않는지, 지운 task 를 가리키던 참조가 저장된 task 에 남아 있는 id 가 아닌지(쓰면 실행 밖 참조가 새 task 에 다시 붙는다), job id 중복, `needs` 의 존재, job 사이 순환, task 합 1000 개 이하를 본다. 일반 참조(`depends_on`·`from_task`·전이·fallback·reduce 입력)는 같은 job 의 task 만 가리킨다. 다른 job 의 값은 `from_job` 으로만 받고 `from_job` 은 `needs` 안의 job 만 가리킨다. 저장 레코드 크기(결과 문서 골격 64 KiB, 실행 기록)도 미리 계산한다. 하나라도 실패하면 아무것도 저장하지 않고 `-32602` 와 `error.data.location`(제출 정의 안의 위치)으로 답한다. 메모리 저장소 대체 모드와 `durability`, 출력 placeholder, 점유 TTL 검사는 그래프 제출과 같다.
+- 예약 키: 실행의 task 에는 엔진이 `metadata.workflow_run`(실행 id)·`metadata.workflow_job`(job id)을 넣는다. `task_create`·`task_graph_submit`·`workflow_submit` 은 task 의 `metadata` 나 `on_failure.inline` 정의(중첩 포함)의 `metadata` 에 이 두 키가 있으면 생성 때 거절한다. 실행 밖 task 의 참조(`depends_on`·binding·fallback·reduce 입력과 inline fallback 정의의 `depends_on_override`·fallback·reduce 입력)는 실행의 task 를 가리킬 수 없다. 실행의 task 와 그 inline fallback 은 같은 job 의 task 만 가리키고, 실패 때 inline fallback 을 만드는 순간에도 저장된 행과 다시 대조한다. 실행의 task 에는 `metadata.workflow` 를 넣지 않고, 호출자가 job task 에 그 키를 주면 거절한다.
+- 접수: 모든 job 의 task 와 실행 기록(`tasty.agent.workflow_run.<실행 id>`, `tasty.workflow_run/v1`), job 기록(`tasty.agent.workflow_job.<실행 id>.<job id>`, `tasty.workflow_job/v1`, 처음엔 `pending`)을 원자 묶음 하나로 쓴다. 실패하면 아무 행도 남지 않는다. 실행 id 는 `w-<ms>-<순번>`, job 의 그래프 id 는 그래프 제출과 같은 `g-<ms>-<순번>` 이다. 요청의 멱등 키를 실행 기록의 `request_key` 로 남긴다. CLI 는 늘 멱등 키를 싣고(`--request-key` 로 정한다), 같은 키로 다시 보내면 첫 응답을 받는다. 보존 기간이 지난 뒤에는 `workflow-list --request-key <키>` 로 실행을 찾는다.
+- 판정: job 은 `needs` 가 모두 끝났을 때 한 번 판정한다. `all_succeeded` 는 모두 성공일 때, `all_finished` 는 늘 연다. 열면 그래프 활성화 레코드를 쓰고 readiness 를 평가한다. 열지 않으면 job 을 `not_started` 로 끝내고 막은 job 과 그 상태(`not_started.blocking`)를 남기며, 그 job 의 task 는 `skipped`(skip 이유 `job_not_started`)가 된다. "열렸다"의 정본은 활성화 레코드이고, 이미 활성화된 job 은 다시 열지 않는다. job 은 task 가 모두 종결일 때만 끝난다(`unknown`·막힌 대기는 종결이 아니다). 끝난 상태는 성공 → `succeeded`, 실패·부분 실패 → `failed`, 그 밖(취소·skip 섞임) → `cancelled` 다. 모든 job 이 끝나면 실행이 `finished` 가 된다. 판정 하나에 필요한 쓰기는 메모리에서 모두 계산해 원자 묶음 하나로 쓰고, 바뀐 것이 없을 때까지 다시 훑는다.
+- 판정이 도는 곳: 실행의 task 가 종결 알림을 남기면 알림 ack 와 같은 writer 단위에서 판정하고, 판정 묶음이 확정됐을 때만 ack 한다. 거절·저장 실패면 알림이 남는다. 러너는 5초마다 열린 실행을 다시 판정하고, 그 판정이 무언가 확정했으면 남은 종결 알림을 다시 전달해 ack 한다(새 종결 task 가 없어도). 호스트 시작 복원과 접수 직후에도 판정한다. 러너가 멈춘 workspace 는 다음 러너 시작이나 호스트 시작까지 판정이 미뤄진다.
+- 결과 문서: job 이 끝나면 job 기록에 `{state, outputs, output_missing}` 을 굳힌다. `outputs` 는 `result` 의 이름마다 그 task 출력의 값이고, 값이 없으면 `null` 과 함께 `output_missing` 에 `{name, reason}` 을 넣는다. 이유는 `not_succeeded`(task 가 성공하지 않음)·`absent`(출력에 그 위치가 없음)·`job_not_started`·`too_large` 다. 문서는 `min(256 KiB, memory 항목 상한 − 기록 봉투)` 안이어야 하며, 넘으면 직렬화 크기가 큰 출력부터(같으면 이름 순) `null` 로 비우고 `too_large` 와 원래 `bytes` 를 남긴다.
+- `from_job`: binding `{"from_job": "<job id>", "pointer": "<JSON Pointer>"}` 은 그 job 의 결과 문서를 읽는다. 문서 타입은 `state`(enum), `outputs`(이름마다 source 출력 타입의 nullable), `output_missing`(list)이다. 앞 job 이 실패해도 문서는 있다(`all_finished`). 문서는 있는데 pointer 자리가 없으면(null 출력 아래), 받는 필드가 선택 필드이거나 기본값이 있을 때 부재로 넘겨 생략·기본값을 받는다. 읽은 값이 `null` 이면 그대로 넘겨 받는 필드의 타입으로 검사한다. 문서가 없으면 입력 단계 실패다. 받는 task 의 입력 합이 256 KiB 를 넘으면 지금처럼 입력 단계 실패가 된다. 여러 문서를 받는 task 가 있으면 제출 응답 `warnings` 가 알린다.
+- 기존 명령: 아직 열리지 않은 job 의 task 는 취소·재시도·상태 변경을 `job_not_open`, 끝난 job 의 task 는 재시도·상태 변경을 `job_result_frozen` 으로 거절한다. 실행의 task 는 하나씩 지우지 않는다(`workflow_owned`, cascade·`--force` 포함, Running·종료 대기 거절보다 먼저 판정한다). `task_get`·`task_list` 는 실행 task 에 `workflow_run`(`run_id`·`job_id`·`job_state`)을 싣는다(job 기록을 읽지 못하면 그 task 만 `job_state` 가 `null`). purge 와 자동 GC 는 실행이 끝났고 그 task 가 모두 조건을 채우고 정리 중이 아니며 실행 밖에서 참조하지 않을 때만 실행 전체를 지운다. 남기는 실행은 task 전체를 보고하고, 실행 기록을 읽지 못한 실행은 남긴 채 나머지를 정리한다. `agent.workflow_delete`(CLI `tasty agent workflow-delete --workspace N <실행 id> [--dry-run]`)는 끝난 실행의 task·job 기록·실행 기록을 원자 묶음 하나로 지우고 task 가 사라진 job 그래프 레코드도 정리한다. 거절 코드는 `-32023` 이고 `error.data.reason` 에 사유가 실린다(`crates/tasty-agent/src/task/store/workflow_own.rs`).
+- 조회: `agent.workflow_get` 에 `w:<실행 id>` 를 주면 응답에 job 층 `run` 이 붙는다(job 상태·시작 조건·시작하지 않은 이유·결과 문서·`waiting_on`·`judgment_pending`)과 실행 집계 `job_state_counts`(job 상태별 job 수). 요약의 `state_counts` 는 지금처럼 task 수다. `judgment_pending` 은 판정을 메모리에서만 돌려 계산하고 쓰지 않는다. 형식은 [API 레퍼런스](../reference/api.md#에이전트-협업-agent)에 있다.
 
 ### 전이 조건과 경로 선택
 
