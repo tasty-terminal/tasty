@@ -24,7 +24,9 @@ use tasty_type_appearance::theme::Theme;
 
 use super::{AppearanceSubTab, PluginSubTab, SettingsTab, SettingsUiState};
 use crate::i18n::{t, t_count};
-use crate::plugin_bridge::setting_value::{neutral_setting_value, stored_plugin_values};
+use crate::plugin_bridge::setting_value::{
+    neutral_setting_value, same_stored_value, stored_plugin_values,
+};
 use crate::settings::{PluginSettingValue, Settings};
 
 /// 창 안의 항목 하나.
@@ -138,7 +140,10 @@ pub(crate) fn check_save(
         }
         // 어긋난 규칙 밖의 값도 모은다. 창 밖에서 규칙을 풀어 준 값이면 막힌 뒤 창이 그 규칙을 세지 않는다.
         for item in &entry.page.items {
-            if effective_in(&settings, plugin_id, item) == effective_in(edited, plugin_id, item) {
+            if same_effective(
+                effective_in(&settings, plugin_id, item),
+                effective_in(edited, plugin_id, item),
+            ) {
                 continue;
             }
             blocked.outside_in_rules |= broken
@@ -197,6 +202,38 @@ struct SavedNotice {
 type PluginValues =
     std::collections::BTreeMap<String, std::collections::BTreeMap<String, PluginSettingValue>>;
 
+// 아래 비교는 저장값이 바뀌었는가를 가른다. 파생 `PartialEq` 는 NaN 저장값을 자신과 다르게 보므로 같은 NaN 둘을
+// 같게 보는 비교(`same_stored_value`, `SettingValue::same_value`)를 쓴다.
+
+/// 두 플러그인 값 묶음이 같은가.
+fn same_plugin_values(a: &PluginValues, b: &PluginValues) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|((ka, va), (kb, vb))| {
+            ka == kb
+                && va.len() == vb.len()
+                && va
+                    .iter()
+                    .zip(vb)
+                    .all(|((ka, a), (kb, b))| ka == kb && same_stored_value(a, b))
+        })
+}
+
+/// 두 저장값(없을 수 있음)이 같은가.
+fn same_stored(a: Option<&PluginSettingValue>, b: Option<&PluginSettingValue>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_stored_value(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
+/// 두 유효 값(없을 수 있음)이 같은가.
+fn same_effective(a: Option<SettingValue>, b: Option<SettingValue>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.same_value(&b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 impl RelationState {
     /// 창의 판정에 쓰는 저장값: 초안 값이되, 막힌 Save 가 찾은 창 밖 값은 초안이 그 키를 열 때 값 그대로
     /// 두는 동안 그 값이다(다음 Save 의 병합도 그 값을 고른다).
@@ -211,9 +248,9 @@ impl RelationState {
 
     fn outside_for(&self, draft: &Settings, plugin_id: &str, key: &str) -> Option<&OutsideValue> {
         let raw = draft.plugin_setting(plugin_id, key);
-        self.outside
-            .iter()
-            .find(|o| o.plugin_id == plugin_id && o.storage_key == key && o.opened.as_ref() == raw)
+        self.outside.iter().find(|o| {
+            o.plugin_id == plugin_id && o.storage_key == key && same_stored(o.opened.as_ref(), raw)
+        })
     }
 
     /// 한 페이지의 판정과 행 표시. 페이지를 그릴 때 행 루프 앞에서 한 번 부른다.
@@ -266,7 +303,7 @@ impl RelationState {
         if self
             .saved
             .as_ref()
-            .is_some_and(|s| s.draft != draft.plugin_settings)
+            .is_some_and(|s| !same_plugin_values(&s.draft, &draft.plugin_settings))
         {
             self.saved = None;
         }
@@ -529,3 +566,7 @@ mod tests;
 #[cfg(test)]
 #[path = "plugin_rules_save_tests.rs"]
 mod save_tests;
+
+#[cfg(test)]
+#[path = "plugin_rules_nan_tests.rs"]
+mod nan_tests;
