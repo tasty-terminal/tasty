@@ -109,6 +109,25 @@ impl DisplayLedger {
             .map(|(id, _)| *id)
     }
 
+    /// 부팅 때 engine 없이 읽은 요약. 읽을 워크스페이스가 없으면 그 항목만 손상으로 두고 목록에서 뺀다.
+    /// 이미 더 새 요약이 있거나 은퇴한 항목은 바꾸지 않는다.
+    pub(crate) fn accept_boot_summary(&mut self, id: DisplayId, summary: Option<DisplaySummary>) {
+        let entry = self.entries.entry(id).or_default();
+        if entry.retired || entry.summary_rev > 0 {
+            return;
+        }
+        match summary {
+            Some(summary) => entry.summary = Some(summary),
+            None => {
+                tracing::warn!(
+                    display = id.0,
+                    "kept display layout has no readable workspace"
+                );
+                entry.damaged = true;
+            }
+        }
+    }
+
     /// 열린 engine이나 닫히던 engine의 확정 상태에서 읽은 요약을 쓴다.
     pub(crate) fn set_summary(&mut self, id: DisplayId, summary: Option<DisplaySummary>) {
         let entry = self.entries.entry(id).or_default();
@@ -153,6 +172,63 @@ mod tests {
         assert_eq!(ledger.reserve(), Some(DisplayId(4)));
         let kept: Vec<_> = ledger.kept().map(|(id, _)| id).collect();
         assert_eq!(kept, vec![DisplayId(1)]);
+    }
+
+    fn summary(name: &str) -> Option<DisplaySummary> {
+        Some(DisplaySummary {
+            name: name.into(),
+            subtitle: String::new(),
+        })
+    }
+
+    #[test]
+    fn damaged_display_stream_is_left_out_and_kept() {
+        let mut ledger = DisplayLedger::default();
+        ledger.note_stream(DisplayId(1), false);
+        ledger.mark_damaged(DisplayId(3));
+        assert_eq!(
+            ledger.kept().map(|(id, _)| id).collect::<Vec<_>>(),
+            vec![DisplayId(1)]
+        );
+        // 손상 항목의 관계와 원본은 남긴다.
+        assert_eq!(
+            ledger.live().collect::<Vec<_>>(),
+            vec![DisplayId(1), DisplayId(3)]
+        );
+        assert_eq!(ledger.reserve(), Some(DisplayId(4)));
+    }
+
+    #[test]
+    fn summary_read_failure_hides_only_that_entry() {
+        let mut ledger = DisplayLedger::default();
+        for id in [1, 2] {
+            ledger.note_stream(DisplayId(id), false);
+        }
+        ledger.accept_boot_summary(DisplayId(1), None);
+        ledger.accept_boot_summary(DisplayId(2), summary("logs"));
+        let kept: Vec<_> = ledger
+            .kept()
+            .map(|(id, e)| (id, e.summary.clone()))
+            .collect();
+        assert_eq!(kept, vec![(DisplayId(2), summary("logs"))]);
+        assert!(ledger.entry(DisplayId(1)).unwrap().damaged);
+    }
+
+    #[test]
+    fn late_boot_summary_never_overwrites_newer_or_retired() {
+        let mut ledger = DisplayLedger::default();
+        ledger.note_stream(DisplayId(1), false);
+        ledger.set_summary(DisplayId(1), summary("newer"));
+        ledger.accept_boot_summary(DisplayId(1), summary("older"));
+        assert_eq!(
+            ledger.entry(DisplayId(1)).unwrap().summary,
+            summary("newer")
+        );
+
+        ledger.note_stream(DisplayId(2), true);
+        ledger.accept_boot_summary(DisplayId(2), None);
+        let retired = ledger.entry(DisplayId(2)).unwrap();
+        assert!(!retired.damaged && retired.summary.is_none());
     }
 
     #[test]

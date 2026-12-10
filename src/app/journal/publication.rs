@@ -191,6 +191,11 @@ impl JournalApplication {
                 }
                 Some(LayoutStream::Display(id)) => {
                     self.known_displays.note_stream(id, model.engine_retired);
+                    if !model.engine_retired {
+                        // 보관 디스플레이는 engine 없이 여기서 받은 확정 구조로 요약을 한 번 읽는다.
+                        self.known_displays
+                            .accept_boot_summary(id, display_ledger::DisplaySummary::of(model));
+                    }
                 }
                 None => {}
             }

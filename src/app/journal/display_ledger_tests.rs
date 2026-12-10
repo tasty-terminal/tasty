@@ -180,7 +180,26 @@ fn known_displays_list_display_streams() {
         "{:?}",
         journal.display_ledger()
     );
+    for (_, entry) in journal.display_ledger().kept() {
+        assert!(
+            entry.summary.is_some(),
+            "kept layouts are summarized at boot"
+        );
+    }
     assert_eq!(journal.reserve_display_id(), Some(DisplayId(5)));
+}
+
+#[test]
+fn kept_display_summary_is_read_without_opening_an_engine() {
+    let mut session = session();
+    let name = write_display_stream(&mut session, DisplayId(6));
+    let journal = open_main(&mut session, true, false);
+    let entry = journal.display_ledger().entry(DisplayId(6)).unwrap();
+    assert_eq!(
+        entry.summary.as_ref().map(|s| s.name.as_str()),
+        Some(name.as_str())
+    );
+    assert!(!entry.damaged);
 }
 
 #[test]
