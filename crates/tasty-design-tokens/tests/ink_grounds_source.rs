@@ -23,12 +23,12 @@ const RENAMED: [(&str, &str); 1] = [("accent-attached", "border-attached")];
 /// 순수 별칭을 따라갈 최대 깊이.
 const MAX_ALIAS_DEPTH: usize = 16;
 
-/// page 정본(`dtcg/SOURCE`의 a7d460b) `ground-ink-rules.json`에서 센 잉크 접근자 수와 등급 있는 칸 수.
+/// page 정본(`dtcg/SOURCE`의 477be823) `ground-ink-rules.json`에서 센 잉크 접근자 수와 등급 있는 칸 수.
 /// `SOURCE_*`는 전체, `FIT_*`는 그중 맞춤 대상, 그 아래는 대상 하나의 칸 수다.
 const SOURCE_ACCESSORS: usize = 58;
-const SOURCE_PAIRS: usize = 1_010;
+const SOURCE_PAIRS: usize = 1_011;
 const FIT_ACCESSORS: usize = 47;
-const FIT_PAIRS: usize = 734;
+const FIT_PAIRS: usize = 735;
 const SUCCESS_INK_CELLS: usize = 48;
 const BORDER_CONTROL_CELLS: usize = 6;
 

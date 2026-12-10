@@ -5631,6 +5631,42 @@
       "$type": "dimension",
       "$value": "{primitive.size-32}"
     },
+    "bars-picture-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
+    "bars-picture-titlebar-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-12}"
+    },
+    "bars-picture-band": {
+      "$type": "dimension",
+      "$value": "{primitive.size-28}"
+    },
+    "bars-picture-sidebar-narrow": {
+      "$type": "dimension",
+      "$value": "{primitive.size-88}"
+    },
+    "bars-picture-sidebar-medium": {
+      "$type": "dimension",
+      "$value": "{primitive.size-108}"
+    },
+    "bars-picture-sidebar-wide": {
+      "$type": "dimension",
+      "$value": "{primitive.size-132}"
+    },
+    "bars-picture-off": {
+      "$type": "dimension",
+      "$value": "{primitive.size-20}"
+    },
+    "bars-picture-chip-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-20}"
+    },
+    "bars-toolbar-preview-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-200}"
+    },
     "bar-reopen-length": {
       "$type": "dimension",
       "$value": "{primitive.size-24}"

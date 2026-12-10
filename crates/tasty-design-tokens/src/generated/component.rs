@@ -230,6 +230,37 @@ pub mod bar {
     pub const WIDGET_DIVIDER_INSET: LogicalPx = crate::generated::primitive::SIZE_32;
 }
 
+pub mod bars {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.bars-picture-band` → `{primitive.size-28}` = 28px
+    pub const PICTURE_BAND: LogicalPx = crate::generated::primitive::SIZE_28;
+
+    /// `component.bars-picture-chip-height` → `{primitive.size-20}` = 20px
+    pub const PICTURE_CHIP_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_20;
+
+    /// `component.bars-picture-height` → `{primitive.size-240}` = 240px
+    pub const PICTURE_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_240;
+
+    /// `component.bars-picture-off` → `{primitive.size-20}` = 20px
+    pub const PICTURE_OFF: LogicalPx = crate::generated::primitive::SIZE_20;
+
+    /// `component.bars-picture-sidebar-medium` → `{primitive.size-108}` = 108px
+    pub const PICTURE_SIDEBAR_MEDIUM: LogicalPx = crate::generated::primitive::SIZE_108;
+
+    /// `component.bars-picture-sidebar-narrow` → `{primitive.size-88}` = 88px
+    pub const PICTURE_SIDEBAR_NARROW: LogicalPx = crate::generated::primitive::SIZE_88;
+
+    /// `component.bars-picture-sidebar-wide` → `{primitive.size-132}` = 132px
+    pub const PICTURE_SIDEBAR_WIDE: LogicalPx = crate::generated::primitive::SIZE_132;
+
+    /// `component.bars-picture-titlebar-height` → `{primitive.size-12}` = 12px
+    pub const PICTURE_TITLEBAR_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_12;
+
+    /// `component.bars-toolbar-preview-min-width` → `{primitive.size-200}` = 200px
+    pub const TOOLBAR_PREVIEW_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_200;
+}
+
 pub mod boot {
     use tasty_type_geometry::length::LogicalPx;
 

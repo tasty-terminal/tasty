@@ -640,6 +640,60 @@ impl crate::theme::Theme {
         LogicalPx((32.0 * self.ui_zoom).round())
     }
 
+    /// `component.bars-picture-band` → `{primitive.size-28}` = 28px
+    #[inline]
+    pub fn bars_picture_band(&self) -> LogicalPx {
+        LogicalPx((28.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-chip-height` → `{primitive.size-20}` = 20px
+    #[inline]
+    pub fn bars_picture_chip_height(&self) -> LogicalPx {
+        LogicalPx((20.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-height` → `{primitive.size-240}` = 240px
+    #[inline]
+    pub fn bars_picture_height(&self) -> LogicalPx {
+        LogicalPx((240.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-off` → `{primitive.size-20}` = 20px
+    #[inline]
+    pub fn bars_picture_off(&self) -> LogicalPx {
+        LogicalPx((20.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-sidebar-medium` → `{primitive.size-108}` = 108px
+    #[inline]
+    pub fn bars_picture_sidebar_medium(&self) -> LogicalPx {
+        LogicalPx((108.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-sidebar-narrow` → `{primitive.size-88}` = 88px
+    #[inline]
+    pub fn bars_picture_sidebar_narrow(&self) -> LogicalPx {
+        LogicalPx((88.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-sidebar-wide` → `{primitive.size-132}` = 132px
+    #[inline]
+    pub fn bars_picture_sidebar_wide(&self) -> LogicalPx {
+        LogicalPx((132.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-picture-titlebar-height` → `{primitive.size-12}` = 12px
+    #[inline]
+    pub fn bars_picture_titlebar_height(&self) -> LogicalPx {
+        LogicalPx((12.0 * self.ui_zoom).round())
+    }
+
+    /// `component.bars-toolbar-preview-min-width` → `{primitive.size-200}` = 200px
+    #[inline]
+    pub fn bars_toolbar_preview_min_width(&self) -> LogicalPx {
+        LogicalPx((200.0 * self.ui_zoom).round())
+    }
+
     /// `component.boot-error-glyph` → `{semantic.accent-danger}`
     #[inline]
     pub fn boot_error_glyph(&self) -> HexColor {
