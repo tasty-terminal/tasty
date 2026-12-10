@@ -332,6 +332,35 @@ mod tests {
     }
 
     #[test]
+    fn external_activation_keeps_focused_display_and_falls_back_to_main() {
+        let display = Some(WindowRole::Display);
+        // 포커스가 디스플레이 윈도우면 그 창을 올린다.
+        assert_eq!(
+            plan_activation(true, true, &[(1, display), (2, MAIN)], Some(1)),
+            ActivationPlan::Restore {
+                views: vec![1, 2],
+                target: 1
+            }
+        );
+        // 포커스가 없으면 id가 더 작은 디스플레이 윈도우가 아니라 메인 창이다.
+        assert_eq!(
+            plan_activation(true, true, &[(1, display), (2, MAIN)], None),
+            ActivationPlan::Restore {
+                views: vec![1, 2],
+                target: 2
+            }
+        );
+        // 디스플레이 윈도우만 있어도 새 창을 열지 않고 그 창을 올린다.
+        assert_eq!(
+            plan_activation(true, true, &[(3, display), (1, None)], None),
+            ActivationPlan::Restore {
+                views: vec![1, 3],
+                target: 3
+            }
+        );
+    }
+
+    #[test]
     fn wayland_raises_an_existing_view_only_with_a_token() {
         assert!(raises_existing_view(true, true));
         assert!(!raises_existing_view(true, false));

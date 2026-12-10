@@ -9,7 +9,13 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowRole {
     Main,
-    #[expect(dead_code, reason = "no window opens as a display window yet")]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no window opens as a display window yet; tests build the role directly"
+        )
+    )]
     Display,
 }
 
@@ -97,3 +103,7 @@ pub(crate) fn remaining_after_close<W: PartialEq>(
 pub(crate) fn parks_on_self_close(closed: Option<WindowRole>, remaining_main: usize) -> bool {
     closed == Some(WindowRole::Main) && remaining_main == 0
 }
+
+#[cfg(test)]
+#[path = "role_tests.rs"]
+mod tests;

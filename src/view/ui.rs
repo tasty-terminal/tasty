@@ -83,9 +83,13 @@ pub(crate) trait View: sealed::Sealed + std::any::Any {
     }
 
     /// 역할이 Main인 MainView. 디스플레이 윈도우는 `None`이다.
-    #[expect(
-        dead_code,
-        reason = "no caller needs a main-only MainView borrow until display windows open"
+    // 쓰는 곳은 Linux gui 시험(window_access_role_tests)뿐이다. 그 밖의 조합에서는 아직 부르는 곳이 없다.
+    #[cfg_attr(
+        not(all(test, target_os = "linux", feature = "gui")),
+        expect(
+            dead_code,
+            reason = "no caller needs a main-only MainView borrow until display windows open"
+        )
     )]
     fn as_main_window(&self) -> Option<&MainView> {
         self.main_in(crate::view::main::role::RoleScope::MainOnly)

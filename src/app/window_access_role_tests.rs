@@ -1,0 +1,307 @@
+//! App의 창 셈·닫기·대상 없는 요청 판정이 창 역할을 따르는지 잰다. 디스플레이 윈도우를 여는 제품 경로가 아직
+//! 없으므로 실제 MainView를 창으로 열고(`restore_hidden_window`) 디스플레이 몫은 시험 생성자
+//! `MainView::with_role`로 역할만 바꾼다. 모달·preset 같은 다른 창은 역할 없는 시험용 View(`OtherWindow`)로 둔다.
+//! `App`과 창을 만드는 데 X11 디스플레이가 필요하고 winit `EventLoop`는 프로세스에 하나뿐이라 시험마다 새
+//! 프로세스에서 혼자 돈다.
+
+use winit::event_loop::ActiveEventLoop;
+use winit::window::WindowId;
+
+use crate::app::App;
+use crate::view::main::role::{RoleScope, WindowRole};
+use crate::view::ui::View;
+use crate::view::{ViewAction, ViewBase, ViewCtx};
+
+/// 작업 공간이 없는 창(모달·preset의 자리). 창·GPU가 없어 `base`를 부르는 경로에는 쓰지 않는다.
+struct OtherWindow;
+
+impl crate::view::ui::sealed::Sealed for OtherWindow {}
+
+impl View for OtherWindow {
+    fn base(&self) -> &ViewBase {
+        unreachable!("a stand-in window has no native window")
+    }
+    fn base_mut(&mut self) -> &mut ViewBase {
+        unreachable!("a stand-in window has no native window")
+    }
+    fn handle_event(
+        &mut self,
+        _event: winit::event::WindowEvent,
+        _ctx: &mut ViewCtx<'_>,
+    ) -> ViewAction {
+        unreachable!("a stand-in window receives no window event")
+    }
+    fn render(&mut self) {}
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+/// `roles` 순서로 실제 MainView 창을 열고(Main이 아니면 시험 생성자로 역할을 바꾼다) 다른 창 `others`개를 더한
+/// App으로 `body`를 부른다. `body`는 연 순서대로의 창 ID(다른 창이 뒤)와 이벤트 루프를 받는다.
+fn with_windows(
+    roles: &[WindowRole],
+    others: u64,
+    body: impl FnOnce(&mut App, &[WindowId], &ActiveEventLoop),
+) {
+    use winit::platform::pump_events::EventLoopExtPumpEvents;
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut event_loop = crate::x11_test_loop::x11_event_loop();
+    let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
+    for _ in roles {
+        let (state, session) = crate::state::tests::test_state();
+        app.engines.park_for_test(state, session);
+    }
+    let mut body = Some(body);
+    // reason: One Resumed turn's ActiveEventLoop is enough; pump_app_events needs a handler.
+    #[allow(deprecated)]
+    event_loop.pump_events(Some(std::time::Duration::ZERO), |event, active| {
+        if !matches!(event, winit::event::Event::Resumed) {
+            return;
+        }
+        let Some(body) = body.take() else {
+            return;
+        };
+        let mut ids = Vec::new();
+        for role in roles {
+            let id = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+            if *role != WindowRole::Main {
+                let view = app.view.views.remove(&id).expect("restored window");
+                let view = crate::view::unbox_main(view)
+                    .expect("a MainView")
+                    .with_role(*role);
+                app.view.views.insert(id, view);
+            }
+            ids.push(id);
+        }
+        for n in 0..others {
+            let id = WindowId::from(u64::MAX / 2 + n);
+            app.view.views.insert(id, Box::new(OtherWindow));
+            ids.push(id);
+        }
+        body(&mut app, &ids, active);
+    });
+    assert!(body.is_none(), "the event loop never resumed");
+    app.view.views.clear();
+}
+
+fn window_close(app: &mut App, id: WindowId) -> serde_json::Value {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let request: crate::ipc::protocol::JsonRpcRequest = serde_json::from_value(serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "window.close", "params": { "id": u64::from(id) },
+    }))
+    .unwrap();
+    let cmd = crate::ipc::server::IpcCommand::new(request, tx);
+    app.ipc_step_app_methods(&cmd, &crate::ipc::caller::CallerContext::local());
+    serde_json::to_value(rx.try_recv().expect("window.close answers at once")).unwrap()
+}
+
+fn targetless_kill() -> crate::ipc::protocol::JsonRpcRequest {
+    serde_json::from_value(serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "terminal.kill", "params": {},
+    }))
+    .unwrap()
+}
+
+const MAIN: WindowRole = WindowRole::Main;
+const DISPLAY: WindowRole = WindowRole::Display;
+
+/// 메인 창 하나와 디스플레이 윈도우 하나(둘 다 실제 MainView)와 다른 창 하나. `main_window_count`가 MainView
+/// 전부를 세면 2가 나와 실패한다.
+#[test]
+fn main_window_count_ignores_display_windows() {
+    if crate::test_support::rerun_alone(module_path!(), "main_window_count_ignores_display_windows")
+    {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY], 1, |app, ids, _| {
+        let [main, display, other] = ids else {
+            unreachable!()
+        };
+        assert_eq!(app.main_window_count(), 1);
+        assert_eq!(app.workspace_window_count(), 2);
+        let views = &app.view.views;
+        assert!(views[main].as_main_window().is_some());
+        assert!(views[display].as_main_window().is_none());
+        assert!(views[display].main_in(RoleScope::Workspace).is_some());
+        assert!(views[other].main_in(RoleScope::Workspace).is_none());
+    });
+}
+
+#[test]
+fn ipc_close_refuses_when_nothing_would_remain() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "ipc_close_refuses_when_nothing_would_remain",
+    ) {
+        return;
+    }
+    // 작업 공간 창이 디스플레이 윈도우 하나뿐이면 닫은 뒤 남는 창이 없다. 다른 창은 세지 않는다.
+    with_windows(&[DISPLAY], 1, |app, ids, _| {
+        let answer = window_close(app, ids[0]);
+        assert_eq!(answer["error"]["code"], -32000, "{answer}");
+        assert_eq!(app.workspace_window_count(), 1);
+    });
+}
+
+#[test]
+fn ipc_close_of_display_allowed_when_a_window_remains() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "ipc_close_of_display_allowed_when_a_window_remains",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY], 0, |app, ids, _| {
+        let [main, display] = ids else { unreachable!() };
+        app.view.focused_view_id = Some(*display);
+        let answer = window_close(app, *display);
+        assert_eq!(answer["result"]["closed"], true, "{answer}");
+        assert_eq!(app.workspace_window_count(), 1);
+        // 포커스 창이 닫히면 남은 메인 창으로 간다.
+        assert_eq!(app.view.focused_view_id, Some(*main));
+    });
+}
+
+/// 메인 창 하나와 디스플레이 윈도우 하나가 열려 있으면 대상 없는 요청은 포커스로 창을 고르지 않고 대상을 요구한다.
+#[test]
+fn targetless_ipc_refused_with_main_and_display() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "targetless_ipc_refused_with_main_and_display",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY], 0, |app, ids, _| {
+        let refused = app
+            .find_request_owner("terminal.kill", &serde_json::json!({}))
+            .expect_err("two workspace windows need a target");
+        assert!(refused.contains("--surface"), "{refused}");
+        // 메인 창 하나만 남으면 지금처럼 포커스 경로로 넘긴다.
+        app.close_main_window(ids[1], tasty_plugin_protocol::LifecycleReason::Ipc);
+        assert_eq!(
+            app.find_request_owner("terminal.kill", &serde_json::json!({})),
+            Ok(None)
+        );
+    });
+}
+
+/// native owner가 Domain에 싣는 창 셈(`native_window_targets`)으로 구조 요청의 대상을 고르면, 메인 창 하나와
+/// 디스플레이 윈도우 하나에서 대상 없는 요청은 대상을 요구받는다. native owner의 작업 스레드는 App의 journal·
+/// services·sessions를 옮겨 가야 떠서, Domain에 넣는 값과 그 값으로 부르는 `structural_target`을 잰다.
+#[test]
+fn native_owner_targetless_request_refused_with_two_windows() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "native_owner_targetless_request_refused_with_two_windows",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY], 1, |app, ids, _| {
+        app.view.focused_view_id = Some(ids[0]);
+        let (windows, count, focus) = app.native_window_targets();
+        assert_eq!(count, 2);
+        let refused = app
+            .engines
+            .sessions
+            .structural_target(
+                windows.iter().copied(),
+                count,
+                focus,
+                None,
+                &targetless_kill(),
+            )
+            .expect_err("two workspace windows need a target");
+        assert!(refused.contains("--surface"), "{refused}");
+        // 메인 창 하나만 남으면 다중 창 거절은 없다.
+        app.close_main_window(ids[1], tasty_plugin_protocol::LifecycleReason::Ipc);
+        let (windows, count, focus) = app.native_window_targets();
+        assert_eq!(count, 1);
+        let single = app.engines.sessions.structural_target(
+            windows.iter().copied(),
+            count,
+            focus,
+            None,
+            &targetless_kill(),
+        );
+        assert!(
+            !matches!(&single, Err(message) if message.contains("--surface")),
+            "{single:?}"
+        );
+    });
+}
+
+/// 일반 닫기·halt 중 닫기·IPC 닫기가 같은 "닫은 뒤 남는 창" 판정을 쓴다. 남는 창이 있으면 셋 다 그 창만 닫는다.
+/// 남는 창이 없을 때 일반·halt 닫기는 종료 흐름(종료 확인 창)이라 판정 함수와 IPC 거절로 잰다.
+#[test]
+fn halt_close_uses_the_same_remaining_count() {
+    if crate::test_support::rerun_alone(module_path!(), "halt_close_uses_the_same_remaining_count")
+    {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY, DISPLAY], 1, |app, ids, active| {
+        let [main, first, second, other] = ids else {
+            unreachable!()
+        };
+        assert_eq!(app.remaining_workspace_windows_after_close(*first), 2);
+        // 작업 공간 창이 아닌 대상은 빼지 않는다.
+        assert_eq!(app.remaining_workspace_windows_after_close(*other), 3);
+        app.request_halted_close(*second, active);
+        app.request_close_window(*first, active);
+        assert_eq!(app.workspace_window_count(), 1);
+        assert!(app.state.shutdown.is_none());
+        // 남은 메인 창 하나는 닫으면 남는 창이 없다. IPC는 같은 판정으로 거절한다.
+        assert_eq!(app.remaining_workspace_windows_after_close(*main), 0);
+        assert!(!app.close_keeps_a_workspace_window(*main));
+        let answer = window_close(app, *main);
+        assert_eq!(answer["error"]["code"], -32000, "{answer}");
+    });
+}
+
+/// 메인 창 A·B에서 A를 닫은 뒤 A의 닫기 요청이 늦게 오면 일반·halt 닫기 모두 아무 일도 하지 않는다. B가 남고 종료
+/// 흐름(종료 확인 창·종료)에 들어가지 않으며, `window.closed`는 처음 닫기의 한 번뿐이다. 시험 App은 journal을 halt
+/// 상태로 만들 수 없어 halt 경로는 그 입구 `request_halted_close`를 바로 부르고, 이벤트 큐를 거치는 앞단 분기
+/// (`AppEvent::CloseWindow`·`CloseRequested`)는 이 두 입구로만 이어지므로 입구 판정 함수로 잰다.
+#[test]
+fn late_close_of_a_closed_window_does_nothing() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "late_close_of_a_closed_window_does_nothing",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN], 0, |app, ids, active| {
+        let [a, b] = ids else { unreachable!() };
+        app.plugin_manager = Some(crate::plugin::PluginManager::with_registries(
+            std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            app.services.registries.file_format.clone(),
+            app.services.registries.file_handler.clone(),
+        ));
+        let closed_notices = |app: &App| {
+            let manager = app.plugin_manager.as_ref().expect("plugin manager");
+            manager
+                .event_bus
+                .fetch(0, 64, Some("window.closed"))
+                .events
+                .len()
+        };
+        app.request_close_window(*a, active);
+        assert_eq!(closed_notices(app), 1);
+        assert!(!app.close_request_targets_an_open_window(*a));
+        assert!(app.close_request_targets_an_open_window(*b));
+        app.request_close_window(*a, active);
+        app.request_halted_close(*a, active);
+        assert!(app.view.views.contains_key(b));
+        assert_eq!(app.workspace_window_count(), 1);
+        assert!(app.state.shutdown.is_none());
+        assert!(app.view.active_modal_id().is_none(), "no quit confirmation");
+        assert_eq!(closed_notices(app), 1);
+        // 입구를 거치지 않고 닫기를 다시 불러도 통지는 다시 나지 않는다.
+        app.close_main_window(*a, tasty_plugin_protocol::LifecycleReason::User);
+        assert_eq!(closed_notices(app), 1);
+        assert!(app.view.views.contains_key(b));
+    });
+}

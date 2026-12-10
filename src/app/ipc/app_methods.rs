@@ -776,6 +776,23 @@ mod screenshot_target_tests {
     }
 
     #[test]
+    fn screenshot_default_is_main_window() {
+        let display = Some(WindowRole::Display);
+        // ID가 없으면 디스플레이 윈도우는 자동 대상이 아니다.
+        assert_eq!(
+            resolve_screenshot_window(&[(30, display), (10, MAIN)], None),
+            Ok(1)
+        );
+        let (code, _) = resolve_screenshot_window(&[(30, display)], None).unwrap_err();
+        assert_eq!(code, -32000);
+        // ID를 주면 디스플레이 윈도우도 고른다.
+        assert_eq!(
+            resolve_screenshot_window(&[(30, display), (10, MAIN)], Some(30)),
+            Ok(0)
+        );
+    }
+
+    #[test]
     fn no_window_at_all_is_an_error() {
         let (code, _) = resolve_screenshot_window(&[], None).unwrap_err();
         assert_eq!(code, -32000);

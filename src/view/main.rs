@@ -325,6 +325,14 @@ impl MainView {
         self.role
     }
 
+    /// 시험 생성자: 역할을 `role`로 둔 MainView. 생산 경로(`new`)는 늘 Main으로 만든다.
+    /// 쓰는 곳이 Linux gui 시험(window_access_role_tests)뿐이라 같은 조건으로 둔다.
+    #[cfg(all(test, target_os = "linux", feature = "gui"))]
+    pub(crate) fn with_role(mut self: Box<Self>, role: role::WindowRole) -> Box<Self> {
+        self.role = role;
+        self
+    }
+
     /// 아직 결과가 안 나온 네이티브 컨텍스트 메뉴가 이 창에 떠 있는지.
     /// 이벤트 루프가 폴링 주기를 예약할지 판단하는 데 쓴다
     /// (`app/event_handler.rs::about_to_wait`).
