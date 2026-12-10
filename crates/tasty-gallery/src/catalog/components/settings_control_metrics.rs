@@ -206,13 +206,15 @@ pub(crate) fn general_row_data(fields: &[&'static str]) -> Vec<(String, Vec<Stri
 /// 정본 `KeybindingsCrop`의 높이(primitive `size-320`).
 const CROP_H: LogicalPx = LogicalPx(320.0);
 
-/// 정본 `KeybindingsCrop`의 General 행: 정본 키트가 Keybindings › General에 둔 세 행과 두 바 명령.
-pub(crate) const CROP_FIELDS: [&str; 5] = [
+/// 정본 `KeybindingsCrop`의 General 행: 정본 키트가 Keybindings › General에 둔 세 행과 바·사이드바 명령 넷.
+pub(crate) const CROP_FIELDS: [&str; 7] = [
     "new_workspace",
     "toggle_settings",
     "toggle_command_palette",
     "toggle_top_bar",
     "toggle_bottom_bar",
+    "toggle_left_sidebar",
+    "toggle_right_sidebar",
 ];
 
 /// Keybindings L2 항목(Windows·Linux). 정본처럼 Import / Export 위에만 구분선이 선다.

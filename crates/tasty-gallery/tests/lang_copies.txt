@@ -680,9 +680,13 @@ src/catalog/icons_keys.rs	Option key display:	settings.general.option_display_st
 src/catalog/icons_keys.rs	Shift key display:	settings.general.shift_display_style_label
 src/catalog/icons_keys.rs	Symbol	settings.general.alt_display_style_symbol,settings.general.option_display_style_symbol,settings.general.shift_display_style_symbol
 src/catalog/layouts_bars.rs	UI scale	settings.appearance.ui_scale_label
+src/catalog/layouts_bars_commands.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/layouts_bars_commands.rs	Keybindings	settings.keybindings.heading,settings.tab.keybindings
+src/catalog/layouts_bars_commands.rs	Shift	settings.general.shift_display_style_shift
 src/catalog/layouts_bars_commands.rs	copy	explorer.remote.op_copy
 src/catalog/layouts_bars_commands_tests.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
+src/catalog/layouts_bars_commands_tests.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
+src/catalog/layouts_bars_commands_tests.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
 src/catalog/layouts_bars_tests.rs	99+	badge.overflow
 src/catalog/layouts_bars_window.rs	default	file_handler.picker.default_tag
 src/catalog/layouts_remote_row.rs	close	command_palette.hint_close

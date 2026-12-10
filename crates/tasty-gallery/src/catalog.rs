@@ -2284,9 +2284,9 @@ pub fn pages() -> Vec<Page> {
                         ),
                         spec(
                             "bar-toggle-commands",
-                            "Bar toggle commands — Toggle top bar, Toggle bottom bar",
+                            "Bar toggle commands — Toggle top bar, Toggle bottom bar, Toggle left sidebar, Toggle right sidebar",
                             Some(
-                                "Each bar has its own command: Toggle top bar (toggle_top_bar) and Toggle bottom bar (toggle_bottom_bar). Neither has a default key. Each is a row in Settings › Keybindings › General, with one None slot that records a key, and a command in the palette, with no keycap. The label says show or hide only, in the form of Toggle sidebar. The command collapses an open bar, as its Collapse button does: the bar's reopen tab stays, and the same command or the tab opens it again. It does not change the bar's on setting, and on a bar whose on is false it does nothing.",
+                                "Each bar has its own command: Toggle top bar (toggle_top_bar) and Toggle bottom bar (toggle_bottom_bar). Each sidebar has one too: Toggle left sidebar (toggle_left_sidebar) and Toggle right sidebar (toggle_right_sidebar). Toggle left sidebar keeps the default key of the former toggle_sidebar, which it renames: Ctrl+Shift+B (alt+shift+b in the macOS preset, drawn by the platform's keycap rule); the other three have no default key. Each is a row in Settings › Keybindings › General, with its key, or one None slot that records a key, and a command in the palette, with its keycap or none. The label says show or hide only, in the form of the app's other toggle labels. The command collapses an open bar, as its Collapse button does: the bar's reopen tab stays, and the same command or the tab opens it again. It does not change the bar's on setting, and on a bar whose on is false it does nothing. A sidebar is a bar here: each sidebar has its own command, and no command works both sidebars at once.",
                             ),
                             layouts_bars_commands::draw,
                         ),

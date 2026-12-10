@@ -1,5 +1,5 @@
 //! Layouts › Bars and widgets › `bar-toggle-commands`. 정본 `layouts/bars.jsx`의 `BarCommandsSpec`(Stage와 View
-//! `bar-toggle-keybindings`·`bar-toggle-copy`·`bar-toggle-what-it-does`)을 옮긴다.
+//! `bar-toggle-keybindings`·`bar-toggle-copy`·`bar-toggle-what-it-does`·`sidebar-toggle-what-it-does`)을 옮긴다.
 //!
 //! 명령 이름과 라벨은 본체 키 설정의 필드 표(`KeybindingSettings::label_key_for`)와 `lang/*.toml`에서 읽는다.
 //! 팔레트는 본체 팔레트처럼 라벨 끝의 `:`를 뺀 이름이고, 언어별 표는 `t_lang`이 같은 번역 파일을 읽는다. 팔레트
@@ -15,14 +15,27 @@ use crate::catalog::components::command_palette::{PaletteRow, palette_card_rows}
 use crate::catalog::components::settings_control_metrics::keybindings_general_crop;
 use crate::catalog::icons;
 use crate::catalog::layouts_bars_band::view;
+use crate::catalog::layouts_bars_band::{self as band, Column};
 use crate::catalog::layouts_bars_window::{
-    Bars, COLLAPSE_H, COLLAPSE_W, Edge, MainWindow, SIDES_OWN, labelled,
+    Bars, COLLAPSE_H, COLLAPSE_W, Edge, MainWindow, SIDES_OWN, labelled, main_window_with,
+    paint_bar, paint_side_column,
 };
 use crate::catalog::spec::{self, StageVariant};
 use crate::i18n::{t, t_lang, translated_languages};
+use tasty_bay_layout::BaySide;
+use tasty_sidebar::{BayWidget, SidebarScope};
+use tasty_type_geometry::length::LogicalPx;
 
-/// 상단바·하단바 명령의 키 설정 필드. 정본 `BAR_COMMAND_KEYS`는 이 필드의 라벨 키다.
-pub(crate) const BAR_COMMANDS: [&str; 2] = ["toggle_top_bar", "toggle_bottom_bar"];
+/// 바·사이드바 명령의 키 설정 필드(정본 순서). 정본 `BAR_COMMAND_KEYS`는 이 필드의 라벨 키다.
+pub(crate) const BAR_COMMANDS: [&str; 4] = [
+    "toggle_top_bar",
+    "toggle_bottom_bar",
+    "toggle_left_sidebar",
+    "toggle_right_sidebar",
+];
+
+/// 기본 키가 있는 유일한 명령. 옛 `toggle_sidebar`의 키를 이어받았다.
+const KEYED: &str = "toggle_left_sidebar";
 
 /// 정본 팔레트 Stage의 검색어.
 const QUERY: &str = "bar";
@@ -42,12 +55,15 @@ fn langs() -> impl Iterator<Item = &'static str> {
     std::iter::once("en").chain(translated_languages())
 }
 
-/// 정본 Stage: "bar"로 거른 팔레트. 두 명령만 남고 키캡이 없으며 첫 행이 강조된다.
+/// 정본 팔레트의 Toggle left sidebar 키캡(`Ctrl+Shift+B`).
+const KEYED_CAPS: [&str; 3] = ["Ctrl", "Shift", "B"];
+
+/// 정본 Stage: "bar"로 거른 팔레트. 네 명령이 남고 Toggle left sidebar만 키캡이 있으며 첫 행이 강조된다.
 fn palette(ui: &mut egui::Ui, th: &Theme) {
     let rows = BAR_COMMANDS.map(|field| PaletteRow {
         glyph: icons::COMMAND,
         label: palette_name(field),
-        keys: &[],
+        keys: if field == KEYED { &KEYED_CAPS } else { &[] },
     });
     palette_card_rows(ui, th, BoxEdge::NORMAL, true, QUERY, &rows, Some(0));
 }
@@ -184,7 +200,81 @@ fn what_it_does(ui: &mut egui::Ui, th: &Theme) {
     );
 }
 
-/// 정본 Note: 두 라벨의 네 언어 값과 바 이름(다시 여는 탭의 툴팁).
+/// 정본 `SIDEBAR_PAIR`의 오른쪽 사이드바: 앱 항목 도구 모음(Plugins·Settings·Collapse) 하나. 왼쪽은 기본 사이드바다.
+fn paint_pair(ui: &mut egui::Ui, th: &Theme, side: BaySide, rect: egui::Rect, scope: &'static str) {
+    if side != BaySide::Right {
+        paint_bar(ui, th, side, rect, scope);
+        return;
+    }
+    let items = [
+        band::plugins(0),
+        band::settings(),
+        band::collapse(BaySide::Right),
+    ];
+    let summary = band::summary(band::NONE_UNREAD, false, false);
+    paint_side_column(
+        ui,
+        th,
+        rect,
+        &Column {
+            scope: SidebarScope(scope),
+            side,
+            width: LogicalPx(rect.width()),
+            widgets: &[BayWidget::Toolbar],
+            summary: &summary,
+            lengths: &[],
+            items: Some(&items),
+            plugin_alert: 0,
+            tools_open: false,
+        },
+    );
+}
+
+/// 정본 View `sidebar-toggle-what-it-does`의 창 둘: 두 사이드바가 켜져 열린 창, Toggle left sidebar로 왼쪽만 접혀
+/// 그 탭이 남은 창(오른쪽은 그대로).
+fn sidebar_what_it_does(ui: &mut egui::Ui, th: &Theme) {
+    let size = egui::vec2(COLLAPSE_W.value(), COLLAPSE_H.value());
+    let win = |left, scopes| MainWindow {
+        bars: Bars {
+            left,
+            right: Edge::Open,
+            ..Bars::default()
+        },
+        corners: SIDES_OWN,
+        step: "narrow",
+        size,
+        title_bar: false,
+        scopes,
+    };
+    for (label, left, scopes) in [
+        (
+            "both sidebars on and open",
+            Edge::Open,
+            [
+                "gallery.bars.commands.pair.left",
+                "gallery.bars.commands.pair.right",
+                "gallery.bars.commands.pair.top",
+                "gallery.bars.commands.pair.bottom",
+            ],
+        ),
+        (
+            "Toggle left sidebar collapses the left one, as Collapse does: its reopen tab stays, and the command or the tab opens it again; the right one stays; on is unchanged",
+            Edge::Collapsed,
+            [
+                "gallery.bars.commands.pair_folded.left",
+                "gallery.bars.commands.pair_folded.right",
+                "gallery.bars.commands.pair_folded.top",
+                "gallery.bars.commands.pair_folded.bottom",
+            ],
+        ),
+    ] {
+        spec::cluster(ui, th, label, |ui| {
+            main_window_with(ui, th, &win(left, scopes), paint_pair);
+        });
+    }
+}
+
+/// 정본 Note: 네 라벨의 네 언어 값, 바 이름(다시 여는 탭의 툴팁), 사이드바 이름(Bars 화면의 변 이름).
 fn copy_note() -> String {
     let rows: Vec<String> = BAR_COMMANDS
         .into_iter()
@@ -201,7 +291,7 @@ fn copy_note() -> String {
         })
         .collect();
     format!(
-        "Copy — {}. The bar names are the reopen tab's ({}, {}).",
+        "Copy — {}. The bar names are the reopen tab's ({}, {}); the sidebar names are the Bars pane's (Left sidebar, Right sidebar).",
         rows.join("; "),
         t("sidebar.show_top_bar_button"),
         t("sidebar.show_bottom_bar_button"),
@@ -213,7 +303,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         theme,
-        "bar-toggle-keybindings · Keybindings › General: the two rows, no default key (one None slot each)",
+        "bar-toggle-keybindings · Keybindings › General: the four rows, Toggle left sidebar with Ctrl+Shift+B, the other three with no default key (one None slot each)",
         |ui| {
             let width = ui.available_width();
             keybindings_general_crop(ui, theme, width);
@@ -231,24 +321,40 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         "bar-toggle-what-it-does · what the command does to the top bar",
         |ui| what_it_does(ui, theme),
     );
+    view(
+        ui,
+        theme,
+        "sidebar-toggle-what-it-does · what Toggle left sidebar does, with both sidebars on: the left one only",
+        |ui| sidebar_what_it_does(ui, theme),
+    );
     spec::meta(
         ui,
         theme,
         &[
-            ("actions", "toggle_top_bar · toggle_bottom_bar, one per bar"),
-            ("default key", "none, in every preset"),
-            ("Keybindings", "General · the label · one None slot each"),
+            (
+                "actions",
+                "toggle_top_bar · toggle_bottom_bar · toggle_left_sidebar · toggle_right_sidebar, one per bar",
+            ),
+            ("sidebars", "one command each · none works both at once"),
+            (
+                "default key",
+                "toggle_left_sidebar: ctrl+shift+b (macOS preset alt+shift+b), from the former toggle_sidebar · the other three: none, in every preset",
+            ),
+            (
+                "Keybindings",
+                "General · the label · the key, or one None slot",
+            ),
             (
                 "palette",
-                "the en label less its colon · no keycap · the app's order of commands",
+                "the en label less its colon · the keycap of its key, or none · the app's order of commands",
             ),
             (
                 "copy",
-                "settings.keybindings.toggle_top_bar_label · settings.keybindings.toggle_bottom_bar_label (ui_kits/terminal/bar_commands_copy.js)",
+                "settings.keybindings.toggle_top_bar_label · settings.keybindings.toggle_bottom_bar_label · settings.keybindings.toggle_left_sidebar_label · settings.keybindings.toggle_right_sidebar_label (ui_kits/terminal/bar_commands_copy.js)",
             ),
             (
                 "zh-Hans terms",
-                "top-bar 顶部栏 · bottom-bar 底部栏 (glossary)",
+                "top-bar 顶部栏 · bottom-bar 底部栏 · left-sidebar 左侧边栏 · right-sidebar 右侧边栏 (glossary)",
             ),
             (
                 "what it does",

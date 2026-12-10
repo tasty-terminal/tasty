@@ -1,5 +1,5 @@
-//! 바 명령 표본: 팔레트 이름은 키 설정 라벨에서 끝 콜론을 뺀 것, Keybindings 행은 None 슬롯 하나, 문구 표는
-//! 네 언어의 번역 파일 값이다.
+//! 바 명령 표본: 팔레트 이름은 키 설정 라벨에서 끝 콜론을 뺀 것, Keybindings 행은 Toggle left sidebar만 기본 키이고
+//! 나머지는 None 슬롯 하나, 문구 표는 네 언어의 번역 파일 값이다.
 
 use super::*;
 use crate::catalog::components::painted::paint;
@@ -9,7 +9,12 @@ use crate::catalog::components::painted::paint;
 fn the_palette_names_are_the_labels_less_their_colon() {
     assert_eq!(
         BAR_COMMANDS.map(palette_name),
-        ["Toggle top bar", "Toggle bottom bar"]
+        [
+            "Toggle top bar",
+            "Toggle bottom bar",
+            "Toggle left sidebar",
+            "Toggle right sidebar"
+        ]
     );
     for field in BAR_COMMANDS {
         assert_eq!(
@@ -19,9 +24,10 @@ fn the_palette_names_are_the_labels_less_their_colon() {
     }
 }
 
-/// 팔레트 Stage는 거른 두 명령만 그리고 키캡이 없다: 그린 글자에 두 이름이 있고 기본 키가 없다.
+/// 팔레트 Stage는 거른 네 명령을 그리고 Toggle left sidebar만 키캡(`Ctrl`·`Shift`·`B`)을 단다. 그 키캡은 본체 기본
+/// 키이고, 나머지 셋은 기본 키가 없다.
 #[test]
-fn the_palette_stage_draws_the_two_commands() {
+fn the_palette_stage_draws_the_four_commands() {
     let th = crate::host_shell::latte_theme();
     let painted = paint(|ui| palette(ui, &th));
     for field in BAR_COMMANDS {
@@ -31,10 +37,21 @@ fn the_palette_stage_draws_the_two_commands() {
             1,
             "{name}"
         );
+        let keys = KeybindingSettings::default()
+            .get_bindings(field)
+            .unwrap_or_default()
+            .to_vec();
+        if field == KEYED {
+            assert_eq!(keys, ["ctrl+shift+b"], "{field}");
+        } else {
+            assert!(keys.is_empty(), "{field}: {keys:?}");
+        }
+    }
+    for cap in KEYED_CAPS {
         assert_eq!(
-            KeybindingSettings::default().get_bindings(field),
-            Some(&[][..]),
-            "{field}"
+            painted.texts.iter().filter(|p| p.text == cap).count(),
+            1,
+            "{cap}"
         );
     }
 }
@@ -78,9 +95,9 @@ fn the_keybindings_view_is_the_general_screen_cut_to_its_top() {
     }
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
     let nones = inside("None");
-    assert_eq!(nones.len(), BAR_COMMANDS.len(), "{nones:?}");
+    assert_eq!(nones.len(), BAR_COMMANDS.len() - 1, "{nones:?}");
     let half_row = th.kb_record_height().value() / 2.0;
-    for field in BAR_COMMANDS {
+    for field in BAR_COMMANDS.into_iter().filter(|f| *f != KEYED) {
         let row = inside(t(label_key(field)))[0];
         assert!(
             nones
@@ -128,4 +145,29 @@ fn the_copy_table_reads_each_language() {
             );
         }
     }
+}
+
+/// 정본 View `sidebar-toggle-what-it-does`: 두 창 모두 오른쪽 사이드바가 서고, 왼쪽은 앞 창에서 열리고 뒤 창에서
+/// 접힌다. 오른쪽 사이드바의 도구 모음은 Plugins·Settings·Collapse다: Plugins는 오른쪽 둘과 앞 창 왼쪽 하나, 왼쪽
+/// 기본 사이드바의 워드마크는 앞 창에만 있다.
+#[test]
+fn the_sidebar_view_folds_the_left_sidebar_only() {
+    let th = crate::host_shell::latte_theme();
+    let painted = paint(|ui| sidebar_what_it_does(ui, &th));
+    let count = |text: &str| painted.texts.iter().filter(|p| p.text == text).count();
+    assert_eq!(
+        count("Plugins"),
+        2 + 1,
+        "two right toolbars and the left one"
+    );
+    assert_eq!(count("Settings"), 2 + 1);
+    let wordmarks = painted
+        .texts
+        .iter()
+        .filter(|p| p.text.starts_with("tasty"))
+        .count();
+    assert_eq!(
+        wordmarks, 1,
+        "the left sidebar is open in the first window only"
+    );
 }
