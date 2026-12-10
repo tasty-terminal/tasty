@@ -843,23 +843,11 @@ impl App {
             if menu_id == ids.show_window {
                 #[cfg(target_os = "macos")]
                 {
-                    // 살아 있는 MainView가 있으면 그 창의 포커스를 요청하고, 없으면 CreateWindow를 보낸다.
-                    let target = self
-                        .view
-                        .focused_view_id
-                        .filter(|id| {
-                            self.view
-                                .views
-                                .get(id)
-                                .is_some_and(|w| w.as_main().is_some())
-                        })
-                        .or_else(|| {
-                            self.view
-                                .views
-                                .iter()
-                                .find(|(_, w)| w.as_main().is_some())
-                                .map(|(id, _)| *id)
-                        });
+                    // 포커스 창이 작업 공간 창이면 그 창, 아니면 첫 메인 창의 포커스를 요청한다. 없으면 CreateWindow를 보낸다.
+                    let target = crate::view::main::role::focused_or_first_main(
+                        self.view.focused_view_id,
+                        &self.window_roles(),
+                    );
                     if let Some(id) = target {
                         if let Some(w) = self.view.views.get(&id) {
                             w.base().winit.set_minimized(false);
@@ -1373,7 +1361,10 @@ impl App {
         self.pending_focus_hint_clear.remove(&id);
         // 조건식 안에서 drop되지 않게 먼저 꺼내 은퇴 처리를 수행한다.
         if let Some(w) = self.view.views.remove(&id) {
-            let was_last_main = self.view.views.values().all(|w| w.as_main().is_none());
+            let was_last_main = crate::view::main::role::parks_on_self_close(
+                w.window_role(),
+                self.main_window_count(),
+            );
             match crate::view::unbox_main(w) {
                 // 마지막 MainView는 engine을 park하므로 레이아웃 슬롯 점유도 유지한다.
                 Some(main_box) if was_last_main => {
@@ -1385,12 +1376,8 @@ impl App {
             }
         }
         if self.view.focused_view_id == Some(id) {
-            self.view.focused_view_id = self
-                .view
-                .views
-                .iter()
-                .find(|(_, w)| w.as_main().is_some())
-                .map(|(id, _)| *id);
+            self.view.focused_view_id =
+                crate::view::main::role::focus_after_close(&self.window_roles());
         }
     }
 
@@ -1459,13 +1446,17 @@ impl App {
         }
     }
 
-    /// PresetView는 바로 닫고 MainView는 남은 개수에 따라 해당 창 닫기 또는 종료 흐름으로 보낸다.
+    /// PresetView는 바로 닫고 MainView는 남은 작업 공간 창 수에 따라 해당 창 닫기 또는 종료 흐름으로 보낸다.
+    /// 이미 닫힌 창의 요청은 아무 일도 하지 않는다.
     pub(crate) fn request_close_window(&mut self, id: WindowId, event_loop: &ActiveEventLoop) {
+        if !self.close_request_targets_an_open_window(id) {
+            return;
+        }
         if self.state.preset_view_id == Some(id) {
             self.on_preset_window_closed(id);
             return;
         }
-        if self.main_window_count() > 1 {
+        if self.close_keeps_a_workspace_window(id) {
             self.close_main_window(id, tasty_plugin_protocol::LifecycleReason::User);
         } else {
             self.handle_quit_requested(event_loop);
@@ -1481,8 +1472,12 @@ impl App {
     ) {
         // engine이 drop되기 전에 슬롯을 마무리하고 닫기 통지를 보낸다.
         self.pending_focus_hint_clear.remove(&id);
-        let removed = self.view.views.remove(&id);
-        if let Some(main_box) = removed.and_then(crate::view::unbox_main) {
+        // 창 맵에 없던 창(이미 닫힘)이면 닫기 통지를 다시 내지 않는다. 입구 판정을 거치지 않은 호출자 몫의 방어다.
+        let Some(removed) = self.view.views.remove(&id) else {
+            tracing::debug!(window = ?id, "window already closed; no close notice");
+            return;
+        };
+        if let Some(main_box) = crate::view::unbox_main(removed) {
             self.retire_main_window(id, main_box);
         }
         let scripts = self.autofire_scripts();
@@ -1506,12 +1501,8 @@ impl App {
             );
         }
         if self.view.focused_view_id == Some(id) {
-            self.view.focused_view_id = self
-                .view
-                .views
-                .iter()
-                .find(|(_, w)| w.as_main().is_some())
-                .map(|(id, _)| *id);
+            self.view.focused_view_id =
+                crate::view::main::role::focus_after_close(&self.window_roles());
         }
     }
 

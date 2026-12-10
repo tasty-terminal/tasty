@@ -28,6 +28,7 @@ pub(crate) mod plugin_popup_keys;
 mod plugin_surface_keys;
 mod preset_actions;
 pub(crate) mod redraw;
+pub(crate) mod role;
 mod saved_row_menu;
 pub(crate) mod selection;
 mod shutdown;
@@ -62,6 +63,8 @@ use crate::view::{ViewAction, ViewBase, ViewCtx};
 /// `View` + `sealed::Sealed` 를 직접 구현한다.
 pub struct MainView {
     pub base: ViewBase,
+    /// 창 역할. 만들 때 정하고 바꾸지 않는다(`role.rs`).
+    role: role::WindowRole,
     pub(crate) state: MainViewState,
     pub(crate) cursor_position: Option<winit::dpi::PhysicalPosition<f64>>,
     /// 마지막 창 안 좌표. 창 밖에서 도착한 버튼 뗌에 쓴다.
@@ -254,6 +257,7 @@ impl MainView {
         let file_drag = file_drag::Gesture::new(base.winit.clone(), display_owner);
         Self {
             base,
+            role: role::WindowRole::Main,
             state,
             cursor_position: None,
             last_drag_position: None,
@@ -315,6 +319,10 @@ impl MainView {
             debug_opening_menu: None,
             stage_saved_window_mode: None,
         }
+    }
+
+    pub(crate) fn role(&self) -> role::WindowRole {
+        self.role
     }
 
     /// 아직 결과가 안 나온 네이티브 컨텍스트 메뉴가 이 창에 떠 있는지.

@@ -30,7 +30,7 @@ impl crate::app::App {
     }
 
     fn resolve_one_journal_request(&mut self, ticket: u64, request: &JsonRpcRequest) {
-        let count = self.main_window_count();
+        let count = self.workspace_window_count();
         let continuation = self.journal.advance_on_sessions(
             ticket,
             request,

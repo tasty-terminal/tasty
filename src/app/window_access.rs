@@ -377,18 +377,26 @@ impl App {
             .and_then(|w| w.as_main_mut())
     }
 
-    /// 안내는 포커스가 모달에 있어도 다른 MainView에 표시할 수 있다.
+    /// 안내는 포커스가 모달에 있어도 다른 MainView에 표시할 수 있다. 포커스 창이 작업 공간 창이면 그 창, 아니면
+    /// 첫 메인 창이다.
     pub(crate) fn notice_window_mut(&mut self) -> Option<&mut view::main::MainView> {
-        let id = match self.focused_window() {
-            Some(_) => self.view.focused_view_id,
-            None => self
-                .view
-                .views
-                .iter()
-                .find(|(_, w)| w.as_main().is_some())
-                .map(|(id, _)| *id),
-        }?;
+        let id = self.notice_window_id()?;
         self.view.views.get_mut(&id).and_then(|w| w.as_main_mut())
+    }
+
+    /// `notice_window_mut`의 대상 창 ID. 포커스 창은 engine이 붙은 작업 공간 창일 때만 쓴다.
+    pub(crate) fn notice_window_id(&self) -> Option<WindowId> {
+        let focused = self.focused_window().and(self.view.focused_view_id);
+        view::main::role::focused_or_first_main(focused, &self.window_roles())
+    }
+
+    /// 창마다 역할(작업 공간 창이 아니면 `None`). 순서는 창 맵의 순회 순서다.
+    pub(crate) fn window_roles(&self) -> Vec<(WindowId, Option<view::main::role::WindowRole>)> {
+        self.view
+            .views
+            .iter()
+            .map(|(id, w)| (*id, w.window_role()))
+            .collect()
     }
 
     pub(crate) fn main_windows_iter_mut(
@@ -397,12 +405,41 @@ impl App {
         self.view.views.values_mut().filter_map(|w| w.as_main_mut())
     }
 
+    /// 역할이 Main인 창 수. 디스플레이 윈도우는 세지 않는다.
     pub(crate) fn main_window_count(&self) -> usize {
-        self.view
-            .views
-            .values()
-            .filter(|w| w.as_main().is_some())
-            .count()
+        view::main::role::count_in(
+            view::main::role::RoleScope::MainOnly,
+            self.view.views.values().map(|w| w.window_role()),
+        )
+    }
+
+    /// 작업 공간을 가진 창(메인·디스플레이) 수. 마지막 창 판정이 쓴다.
+    pub(crate) fn workspace_window_count(&self) -> usize {
+        view::main::role::count_in(
+            view::main::role::RoleScope::Workspace,
+            self.view.views.values().map(|w| w.window_role()),
+        )
+    }
+
+    /// `target`을 닫은 뒤 남는 작업 공간 창 수. `target`이 작업 공간 창이면 1을 뺀다.
+    pub(crate) fn remaining_workspace_windows_after_close(&self, target: WindowId) -> usize {
+        view::main::role::remaining_after_close(target, &self.window_roles())
+    }
+
+    /// 닫기 요청(일반·halt)의 입구 판정. `target`이 창 맵에 없으면(이미 닫힌 창의 늦은 `CloseWindow`, IPC
+    /// `window.close`가 먼저 지운 창) 셈을 하지 않고 요청을 버린다. 종료 흐름에도, 닫기 통지에도 가지 않는다.
+    pub(crate) fn close_request_targets_an_open_window(&self, target: WindowId) -> bool {
+        let open = self.view.views.contains_key(&target);
+        if !open {
+            tracing::debug!(window = ?target, "close request for a window that is already closed; ignored");
+        }
+        open
+    }
+
+    /// `target`을 닫아도 작업 공간 창이 남는지. 일반 닫기·halt 닫기는 남지 않으면 종료 흐름으로 가고, IPC 닫기는
+    /// 거절한다.
+    pub(crate) fn close_keeps_a_workspace_window(&self, target: WindowId) -> bool {
+        self.remaining_workspace_windows_after_close(target) > 0
     }
 
     /// 새 engine이 공용 레지스트리·ID 발급기를 공유할 기존 engine을 찾는다. 창을 먼저, parked를 나중에 본다.

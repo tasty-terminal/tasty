@@ -310,23 +310,16 @@ impl crate::app::App {
         }
     }
 
-    /// 설정 결과 토스트는 포커스된 메인 창에, 없으면 첫 메인 창에 띄운다.
+    /// 설정 결과 토스트는 포커스된 작업 공간 창에, 없으면 첫 메인 창에 띄운다.
     pub(super) fn toast_settings_result(
         &mut self,
         message: String,
         kind: crate::adapters::ui::ToastKind,
     ) {
-        let focused = self.view.focused_view_id;
-        let main = match focused.and_then(|id| self.view.views.get(&id)) {
-            Some(view) if view.as_main().is_some() => focused,
-            _ => None,
-        }
-        .or_else(|| {
-            self.view
-                .views
-                .iter()
-                .find_map(|(id, view)| view.as_main().map(|_| *id))
-        });
+        let main = crate::view::main::role::focused_or_first_main(
+            self.view.focused_view_id,
+            &self.window_roles(),
+        );
         let Some(main) = main.and_then(|id| self.view.views.get_mut(&id)) else {
             tracing::warn!("settings result without a main window: {message}");
             return;

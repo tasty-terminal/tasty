@@ -331,13 +331,22 @@ impl Drop for NativeOwner {
 }
 
 impl super::App {
+    /// native owner가 요청 대상 창을 고를 때 쓰는 값: 창 순서, 작업 공간 창 수(메인·디스플레이 전부), 포커스 창.
+    /// 대상 없는 요청은 작업 공간 창이 둘 이상이면 거절된다.
+    pub(super) fn native_window_targets(&self) -> (Vec<WindowId>, usize, Option<WindowId>) {
+        let windows = self.view.views.keys().copied().collect();
+        (
+            windows,
+            self.workspace_window_count(),
+            self.view.focused_view_id,
+        )
+    }
+
     fn publish_domain(&mut self) {
         self.capture_published_input_targets();
         let inputs = self.journal_window_inputs();
         let presentations = self.capture_session_presentations();
-        let windows = self.view.views.keys().copied().collect();
-        let main_count = self.main_window_count();
-        let focus = self.view.focused_view_id;
+        let (windows, main_count, focus) = self.native_window_targets();
         let owner = &mut self.native_owner;
         let domain = Domain {
             startup: self.state.boot.take(),

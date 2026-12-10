@@ -137,7 +137,7 @@ impl App {
                 surface,
                 self.view.views.iter().map(|(id, view)| {
                     let drawn = view
-                        .as_main()
+                        .main_in(crate::view::main::role::RoleScope::Workspace)
                         .and_then(|main| main.egui_mesh_surface_plugin(surface));
                     (*id, drawn, engines.window_read(*id))
                 }),
@@ -174,7 +174,7 @@ impl App {
         owners: &HashMap<u64, String>,
     ) {
         let sent = self.view.views.iter().filter_map(|(id, view)| {
-            let main = view.as_main()?;
+            let main = view.main_in(crate::view::main::role::RoleScope::Workspace)?;
             Some((
                 *id,
                 main.state.plugin_popup_edit_sent.get(&instance).copied(),
@@ -317,7 +317,7 @@ mod tests {
         let src = squash(code);
         for needle in [
             "PluginCopyTarget::Surface(surface) => { self.deliver_surface_copy(&plugin_id, surface, &text); }",
-            "let engines = &self.engines; match surface_copy_window( plugin_id, surface_owners( surface, self.view.views.iter().map(|(id, view)| { let drawn = view .as_main() .and_then(|main| main.egui_mesh_surface_plugin(surface)); (*id, drawn, engines.window_read(*id)) }), |engine, surface| { engine? .find_surface_by_id(surface)? .mesh() .map(|mesh| mesh.plugin_id.as_str()) }, ), ) { Ok(id) => {",
+            "let engines = &self.engines; match surface_copy_window( plugin_id, surface_owners( surface, self.view.views.iter().map(|(id, view)| { let drawn = view .main_in(crate::view::main::role::RoleScope::Workspace) .and_then(|main| main.egui_mesh_surface_plugin(surface)); (*id, drawn, engines.window_read(*id)) }), |engine, surface| { engine? .find_surface_by_id(surface)? .mesh() .map(|mesh| mesh.plugin_id.as_str()) }, ), ) { Ok(id) => {",
             "crate::adapters::ui::ToastScope::Surface(surface),",
         ] {
             assert!(src.contains(&squash(needle)), "연결이 바뀌었다: {needle}");

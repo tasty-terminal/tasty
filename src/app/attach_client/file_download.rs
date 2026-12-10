@@ -89,7 +89,7 @@ impl App {
     /// 그 다운로드를 시작한 창의 상태에 적용한다. 창에서 시작하지 않았으면(debug IPC) false 다.
     fn with_download_owner(&mut self, id: u64, apply: impl FnOnce(&mut MainViewState)) -> bool {
         for view in self.view.views.values_mut() {
-            if let Some(main) = view.as_main_mut()
+            if let Some(main) = view.main_in_mut(crate::view::main::role::RoleScope::Workspace)
                 && main
                     .state
                     .dialogs

@@ -54,15 +54,7 @@ impl App {
     }
 
     fn system_notice_target(&self) -> Option<(EngineId, u32)> {
-        let wid = match self.focused_window() {
-            Some(_) => self.view.focused_view_id,
-            None => self
-                .view
-                .views
-                .iter()
-                .find(|(_, w)| w.as_main().is_some())
-                .map(|(id, _)| *id),
-        }?;
+        let wid = self.notice_window_id()?;
         let (main, engine) = self.engines().window_pair(wid)?;
         let index = main.state.active_workspace_index(engine.core);
         let ws_id = engine.core.workspace_at(index)?.id;

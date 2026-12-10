@@ -82,9 +82,12 @@ impl App {
     }
 
     /// halt 중 창 닫기. 종료 확인 창은 halt 중 입력을 받지 못하므로 마지막 창이면 확인 없이 종료한다.
-    /// 창이 여럿이면 그 창만 닫는다.
+    /// 창이 여럿이면 그 창만 닫는다. 이미 닫힌 창의 요청은 셈을 하기 전에 버린다.
     pub(crate) fn request_halted_close(&mut self, id: WindowId, event_loop: &ActiveEventLoop) {
-        if self.state.preset_view_id == Some(id) || self.main_window_count() > 1 {
+        if !self.close_request_targets_an_open_window(id) {
+            return;
+        }
+        if self.state.preset_view_id == Some(id) || self.close_keeps_a_workspace_window(id) {
             self.request_close_window(id, event_loop);
         } else {
             tracing::info!(

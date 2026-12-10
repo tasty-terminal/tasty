@@ -65,6 +65,32 @@ pub(crate) trait View: sealed::Sealed + std::any::Any {
         self.as_any_mut().downcast_mut::<MainView>()
     }
 
+    /// 작업 공간을 가진 창(MainView)의 역할. 모달·preset 같은 다른 창은 `None`이다. 창을 고르거나 세는 자리는
+    /// `as_main()` 대신 이 값과 `crate::view::main::role::RoleScope`로 범위를 밝힌다.
+    fn window_role(&self) -> Option<crate::view::main::role::WindowRole> {
+        self.as_main().map(MainView::role)
+    }
+
+    /// `scope`에 드는 작업 공간 창이면 그 MainView. 여러 창 가운데 하나를 고르는 자리는 `as_main()` 대신 이것으로
+    /// 범위를 밝힌다.
+    fn main_in(&self, scope: crate::view::main::role::RoleScope) -> Option<&MainView> {
+        self.as_main()
+            .filter(|main| scope.admits(Some(main.role())))
+    }
+    fn main_in_mut(&mut self, scope: crate::view::main::role::RoleScope) -> Option<&mut MainView> {
+        self.as_main_mut()
+            .filter(|main| scope.admits(Some(main.role())))
+    }
+
+    /// 역할이 Main인 MainView. 디스플레이 윈도우는 `None`이다.
+    #[expect(
+        dead_code,
+        reason = "no caller needs a main-only MainView borrow until display windows open"
+    )]
+    fn as_main_window(&self) -> Option<&MainView> {
+        self.main_in(crate::view::main::role::RoleScope::MainOnly)
+    }
+
     /// `std::any::Any` 다운캐스트용.
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;

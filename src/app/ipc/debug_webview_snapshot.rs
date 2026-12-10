@@ -36,7 +36,7 @@ impl App {
             .view
             .views
             .values()
-            .filter_map(|v| v.as_main())
+            .filter_map(|v| v.main_in(crate::view::main::role::RoleScope::Workspace))
             .find_map(|main| main.webviews.get(&sid))
         else {
             return Err(JsonRpcResponse::error(

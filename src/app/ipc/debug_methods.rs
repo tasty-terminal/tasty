@@ -470,7 +470,7 @@ impl App {
             .view
             .views
             .iter()
-            .filter(|(_, w)| w.as_main().is_some())
+            .filter(|(_, w)| crate::view::main::role::RoleScope::Workspace.admits(w.window_role()))
             .map(|(id, _)| *id)
             .collect();
         match requested {

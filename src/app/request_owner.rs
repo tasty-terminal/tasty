@@ -73,7 +73,7 @@ impl App {
     ) -> Result<Option<WindowId>, String> {
         self.engines.sessions.request_window(
             self.view.views.keys().copied(),
-            self.main_window_count(),
+            self.workspace_window_count(),
             method,
             params,
         )

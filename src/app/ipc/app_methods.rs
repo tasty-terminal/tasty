@@ -10,6 +10,7 @@ use crate::app::ipc::IpcStep;
 use crate::app::window_access::engines_mut;
 use crate::ipc as host_ipc;
 use crate::ipc::server::{IpcCommand, send_response};
+use crate::view::main::role::{RoleScope, WindowRole};
 
 impl App {
     pub(crate) fn ipc_step_app_methods(
@@ -205,21 +206,21 @@ impl App {
                 "Missing 'id' parameter (u64); specify the target window.",
             ),
             Ok(Some(id_u64)) => {
-                // 모달·preset은 window.list와 IPC 닫기 대상에 포함하지 않는다.
-                let mains: Vec<_> = self
-                    .view
-                    .views
-                    .iter()
-                    .filter(|(_, w)| w.as_main().is_some())
-                    .map(|(id, _)| *id)
-                    .collect();
-                let target = mains.iter().copied().find(|w| u64::from(*w) == id_u64);
+                // 모달·preset은 window.list와 IPC 닫기 대상에 포함하지 않는다. 대상은 작업 공간 창 전부이고, 닫은 뒤
+                // 남는 작업 공간 창이 없으면 거절한다.
+                let target = self
+                    .window_roles()
+                    .into_iter()
+                    .find(|(w, role)| u64::from(*w) == id_u64 && RoleScope::Workspace.admits(*role))
+                    .map(|(w, _)| w);
                 match target {
-                    Some(_) if mains.len() <= 1 => host_ipc::protocol::JsonRpcResponse::error(
-                        response_id,
-                        -32000,
-                        "Cannot close the last main window via IPC — quitting the app is a user action",
-                    ),
+                    Some(tid) if !self.close_keeps_a_workspace_window(tid) => {
+                        host_ipc::protocol::JsonRpcResponse::error(
+                            response_id,
+                            -32000,
+                            "Cannot close the last main window via IPC — quitting the app is a user action",
+                        )
+                    }
                     Some(tid) => {
                         self.close_main_window(tid, tasty_plugin_protocol::LifecycleReason::Ipc);
                         host_ipc::protocol::JsonRpcResponse::success(
@@ -344,15 +345,11 @@ impl App {
         }
 
         let ids: Vec<_> = self.view.views.keys().copied().collect();
-        let kinds: Vec<(u64, bool)> = ids
+        let kinds: Vec<(u64, Option<WindowRole>)> = ids
             .iter()
             .map(|id| {
-                let is_main = self
-                    .view
-                    .views
-                    .get(id)
-                    .is_some_and(|w| w.as_main().is_some());
-                (u64::from(*id), is_main)
+                let role = self.view.views.get(id).and_then(|w| w.window_role());
+                (u64::from(*id), role)
             })
             .collect();
         let response = match resolve_screenshot_window(&kinds, window_id) {
@@ -689,12 +686,12 @@ impl App {
     }
 }
 
-/// 명시한 창 ID는 모달·preset도 허용한다. ID가 없으면 MainView 하나만 자동 선택한다.
+/// 명시한 창 ID는 디스플레이 윈도우·모달·preset도 허용한다. ID가 없으면 메인 창 하나만 자동 선택한다.
 /// 포커스나 열린 모달을 대체 대상으로 쓰지 않는다. 반환값은 입력 목록의 인덱스다.
 /// 캡처 허용 범위가 window.list·window.close의 범위를 넓히는 것은 아니다.
 /// docs/ai-verification/screenshot-methods.md 참조.
 fn resolve_screenshot_window(
-    windows: &[(u64, bool)],
+    windows: &[(u64, Option<WindowRole>)],
     requested: Option<u64>,
 ) -> Result<usize, (i32, String)> {
     match requested {
@@ -706,7 +703,7 @@ fn resolve_screenshot_window(
             let mains: Vec<usize> = windows
                 .iter()
                 .enumerate()
-                .filter(|(_, (_, is_main))| *is_main)
+                .filter(|(_, (_, role))| RoleScope::MainOnly.admits(*role))
                 .map(|(i, _)| i)
                 .collect();
             match mains.len() {
@@ -724,11 +721,14 @@ fn resolve_screenshot_window(
 #[cfg(test)]
 mod screenshot_target_tests {
     use super::resolve_screenshot_window;
+    use crate::view::main::role::WindowRole;
+
+    const MAIN: Option<WindowRole> = Some(WindowRole::Main);
 
     /// MainView 두 개와 모달 두 개.
-    const MIXED: &[(u64, bool)] = &[(10, true), (20, false), (11, true), (21, false)];
+    const MIXED: &[(u64, Option<WindowRole>)] = &[(10, MAIN), (20, None), (11, MAIN), (21, None)];
     /// MainView 한 개와 모달 한 개.
-    const ONE_MAIN: &[(u64, bool)] = &[(10, true), (20, false)];
+    const ONE_MAIN: &[(u64, Option<WindowRole>)] = &[(10, MAIN), (20, None)];
 
     #[test]
     fn an_explicit_id_can_name_a_modal_window() {
@@ -760,7 +760,7 @@ mod screenshot_target_tests {
 
     #[test]
     fn without_an_id_a_modal_is_never_the_automatic_target() {
-        let only_modals: &[(u64, bool)] = &[(20, false), (21, false)];
+        let only_modals: &[(u64, Option<WindowRole>)] = &[(20, None), (21, None)];
         let (code, _) = resolve_screenshot_window(only_modals, None).unwrap_err();
         assert_eq!(code, -32000);
     }

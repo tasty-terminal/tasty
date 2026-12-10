@@ -42,6 +42,17 @@ View (sealed trait, : sealed::Sealed + std::any::Any)
 
 > 용어: 여기서 "윈도우"는 winit OS-level 윈도우다. Workspace·Pane·Tab·Surface 도메인 계층과 구분한다 — [구조 계층](../concepts/hierarchy.md).
 
+## 창 역할
+
+MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 역할은 창을 만들 때 정하고 바꾸지 않으며, 지금 여는 창은 모두 `Main`이다. 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
+
+창을 고르거나 세는 자리는 범위(`RoleScope`)를 밝힌다. MainView를 빌려 그 창 자신에게 일을 하는 자리(그리기·입력·그 창의 토스트)는 역할과 관계없다.
+
+- **메인 창만**(`RoleScope::MainOnly`): `App::main_window_count`, 마지막 창을 닫을 때 park할지(`close_self_requesting_window`, 마지막 메인 창만 park), 대상 없는 스크린샷의 기본 창.
+- **작업 공간 창 전부**(`RoleScope::Workspace`): `App::workspace_window_count`. 대상 없는 IPC 요청이 여러 창 중 하나를 골라야 하는지(GUI 경로와 native owner 경로)가 이 셈을 쓴다. 여러 창 가운데 하나를 찾는 자리(클립보드 전달 창, WebView를 가진 창, 결과를 받을 창 등)는 `View::main_in(RoleScope::Workspace)`로 고른다.
+- **닫은 뒤 남는 창**: `App::remaining_workspace_windows_after_close(target)`는 작업 공간 창 수에서 대상이 작업 공간 창이면 1을 뺀 값이다. 닫기 버튼·OS 닫기·halt 중 닫기는 이 값이 0이면 종료 흐름으로 가고, IPC `window.close`는 거절한다(`App::close_keeps_a_workspace_window`). 이 판정은 창 맵에 있는 창의 닫기 요청에만 적용된다. 이미 닫힌 창의 요청은 셈을 하기 전에 버린다(`App::close_request_targets_an_open_window`).
+- 안내·설정 결과 토스트·트레이 Show의 대상은 포커스 창이 작업 공간 창이면 그 창, 아니면 첫 메인 창이다(`role::focused_or_first_main`). 포커스 창이 닫히면 포커스는 메인 창 먼저, 없으면 다른 작업 공간 창으로 간다(`role::focus_after_close`).
+
 ## 모달 (Modal modality)
 
 프로세스 전역 최대 1개. 설정창·종료 다이얼로그가 대표.
@@ -99,7 +110,7 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
 
 ### 창이 스스로 닫히는 자리 — `close_requested`
 
-마지막 워크스페이스가 닫힌 MainView 는 `request_close()` 로 `ViewBase.close_requested` 만 세우고, App 이 그 플래그를 보고 창을 치운다(마지막 main 창이면 파킹, 아니면 은퇴). **플래그는 세운 경로 안에서 소비한다** — 세운 채 이벤트 루프로 돌아가면 워크스페이스가 빈 창이 다음 창 이벤트를 받고, 그것이 `RedrawRequested` 면 렌더 경로가 active workspace 를 묻다 죽는다.
+마지막 워크스페이스가 닫힌 MainView 는 `request_close()` 로 `ViewBase.close_requested` 만 세우고, App 이 그 플래그를 보고 창을 치운다(역할이 Main 인 마지막 창이면 파킹, 아니면 은퇴). **플래그는 세운 경로 안에서 소비한다** — 세운 채 이벤트 루프로 돌아가면 워크스페이스가 빈 창이 다음 창 이벤트를 받고, 그것이 `RedrawRequested` 면 렌더 경로가 active workspace 를 묻다 죽는다.
 
 - **창 이벤트 경로**(winit 키 · 마우스 · redraw 안의 메뉴 continuation): `App::dispatch_window_event_to_view` 가 handler 직후 그 창을 치운다.
 - **창 이벤트 밖의 App 경로**(`about_to_wait` 의 webview 포워딩 키 단축키 · 네이티브 메뉴 폴링): 그 App 함수가 MainView 를 부른 뒤 같은 함수 안에서 `App::close_self_requesting_windows` 를 부른다.

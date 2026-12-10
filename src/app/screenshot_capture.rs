@@ -287,7 +287,7 @@ impl App {
             .view
             .views
             .values_mut()
-            .filter_map(|view| view.as_main_mut())
+            .filter_map(|view| view.main_in_mut(crate::view::main::role::RoleScope::Workspace))
             .find(|main| main.base.state.matches_identity(origin));
         let Some(main) = main else {
             tracing::debug!("screenshot result for a closed View: {message}");

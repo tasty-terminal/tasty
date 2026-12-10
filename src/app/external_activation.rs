@@ -23,6 +23,8 @@ use crate::app::App;
 #[cfg(any(windows, target_os = "linux"))]
 use crate::app::event::WindowRequestOrigin;
 use crate::boot::single_instance::ExternalActivation;
+#[cfg(any(windows, target_os = "linux"))]
+use crate::view::main::role::{RoleScope, WindowRole};
 
 #[cfg(any(windows, target_os = "linux"))]
 /// 외부 활성화 요청으로 할 일.
@@ -37,13 +39,14 @@ pub(crate) enum ActivationPlan<W> {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-/// `views`는 (창, MainView 여부) 목록이다. 대상은 마지막으로 포커스를 가졌던 View이고, 그 값이 없거나
-/// 이미 닫힌 창이면 가장 작은 id의 MainView다. `raise_existing`이 거짓이면(Wayland에서 토큰이 없는 요청)
+/// `views`는 (창, 역할) 목록이다(작업 공간 창이 아니면 역할 `None`). 대상은 마지막으로 포커스를 가졌던
+/// View이고, 그 값이 없거나 이미 닫힌 창이면 가장 작은 id의 메인 창, 메인 창이 없으면 가장 작은 id의 작업 공간
+/// 창이다. 작업 공간 창이 없으면 새 창 경로로 간다. `raise_existing`이 거짓이면(Wayland에서 토큰이 없는 요청)
 /// 기존 창에 활성화를 요청할 수 없으므로 창이 있어도 새 창 경로를 고른다.
 pub(crate) fn plan_activation<W: Copy + Ord>(
     has_evidence: bool,
     raise_existing: bool,
-    views: &[(W, bool)],
+    views: &[(W, Option<WindowRole>)],
     focused: Option<W>,
 ) -> ActivationPlan<W> {
     if !has_evidence {
@@ -52,11 +55,14 @@ pub(crate) fn plan_activation<W: Copy + Ord>(
     if !raise_existing {
         return ActivationPlan::OpenWindow;
     }
-    let Some(first_main) = views
-        .iter()
-        .filter(|(_, main)| *main)
-        .map(|(id, _)| *id)
-        .min()
+    let lowest = |scope: RoleScope| {
+        views
+            .iter()
+            .filter(|(_, role)| scope.admits(*role))
+            .map(|(id, _)| *id)
+            .min()
+    };
+    let Some(first_main) = lowest(RoleScope::MainOnly).or_else(|| lowest(RoleScope::Workspace))
     else {
         return ActivationPlan::OpenWindow;
     };
@@ -104,12 +110,7 @@ impl App {
         event_loop: &ActiveEventLoop,
         request: ExternalActivation,
     ) {
-        let views: Vec<(WindowId, bool)> = self
-            .view
-            .views
-            .iter()
-            .map(|(id, view)| (*id, view.as_main().is_some()))
-            .collect();
+        let views = self.window_roles();
         let wayland = crate::boot::single_instance::is_wayland(event_loop);
         let raise_existing = can_raise_existing_view(wayland, &request);
         match plan_activation(
@@ -264,10 +265,12 @@ fn log_os_activation_error(
 mod tests {
     use super::*;
 
+    const MAIN: Option<WindowRole> = Some(WindowRole::Main);
+
     #[test]
     fn a_request_without_evidence_changes_nothing() {
         assert_eq!(
-            plan_activation(false, true, &[(1, true)], Some(1)),
+            plan_activation(false, true, &[(1, MAIN)], Some(1)),
             ActivationPlan::Ignore
         );
         assert_eq!(
@@ -284,7 +287,7 @@ mod tests {
         );
         // 모달 View만 남은 경우도 MainView가 없는 것으로 본다.
         assert_eq!(
-            plan_activation(true, true, &[(5, false)], Some(5)),
+            plan_activation(true, true, &[(5, None)], Some(5)),
             ActivationPlan::OpenWindow
         );
     }
@@ -293,7 +296,7 @@ mod tests {
     fn the_last_focused_hidden_view_wins_over_an_agent_window() {
         // 1 = 트레이로 숨긴 마지막 포커스 View, 2 = 그 뒤 에이전트가 만든 보이는 창(내부 포커스 불변).
         assert_eq!(
-            plan_activation(true, true, &[(2, true), (1, true)], Some(1)),
+            plan_activation(true, true, &[(2, MAIN), (1, MAIN)], Some(1)),
             ActivationPlan::Restore {
                 views: vec![1, 2],
                 target: 1
@@ -304,7 +307,7 @@ mod tests {
     #[test]
     fn a_focused_modal_view_is_the_target_and_is_restored_with_the_main_views() {
         assert_eq!(
-            plan_activation(true, true, &[(1, true), (9, false)], Some(9)),
+            plan_activation(true, true, &[(1, MAIN), (9, None)], Some(9)),
             ActivationPlan::Restore {
                 views: vec![1, 9],
                 target: 9
@@ -319,11 +322,11 @@ mod tests {
             target: 3,
         };
         assert_eq!(
-            plan_activation(true, true, &[(4, true), (8, false), (3, true)], Some(7)),
+            plan_activation(true, true, &[(4, MAIN), (8, None), (3, MAIN)], Some(7)),
             expected
         );
         assert_eq!(
-            plan_activation(true, true, &[(4, true), (8, false), (3, true)], None),
+            plan_activation(true, true, &[(4, MAIN), (8, None), (3, MAIN)], None),
             expected
         );
     }
@@ -350,7 +353,7 @@ mod tests {
     fn a_wayland_request_without_a_token_takes_the_new_window_path_only_with_evidence() {
         // 토큰 없는 Wayland 요청: 증거가 있으면 MainView가 있어도 OpenWindow(새 창 경로)다.
         assert_eq!(
-            plan_activation(true, false, &[(2, true), (1, true)], Some(1)),
+            plan_activation(true, false, &[(2, MAIN), (1, MAIN)], Some(1)),
             ActivationPlan::OpenWindow
         );
         assert_eq!(
@@ -359,7 +362,7 @@ mod tests {
         );
         // 증거가 없으면 백엔드와 무관하게 아무것도 바꾸지 않는다.
         assert_eq!(
-            plan_activation(false, false, &[(1, true)], Some(1)),
+            plan_activation(false, false, &[(1, MAIN)], Some(1)),
             ActivationPlan::Ignore
         );
     }

@@ -49,11 +49,11 @@ impl App {
     }
 }
 
-/// 창 종류 이름. `debug.toast` 응답의 `view` 와 같은 이름을 쓴다.
+/// 창 종류 이름. `debug.toast` 응답의 `view` 와 같은 이름을 쓴다. 작업 공간 창은 역할 이름(`main`·`display`)이다.
 fn view_kind(view: &dyn View) -> &'static str {
     let any = view.as_any();
-    if any.is::<crate::view::main::MainView>() {
-        "main"
+    if let Some(role) = view.window_role() {
+        role.as_str()
     } else if any.is::<crate::view::settings::SettingsView>() {
         "settings"
     } else if any.is::<crate::view::preset::PresetView>() {

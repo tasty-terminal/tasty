@@ -62,7 +62,8 @@ impl App {
                 .toasts
                 .push_with_hint(request.message, request.kind, request.hint, scope);
             main.mark_dirty();
-            return Ok(serde_json::json!({ "window_id": window_id, "view": "main" }));
+            let kind = main.role().as_str();
+            return Ok(serde_json::json!({ "window_id": window_id, "view": kind }));
         }
 
         if !matches!(request.scope, RequestedScope::Window) {
@@ -108,7 +109,7 @@ impl App {
             .view
             .views
             .iter()
-            .filter(|(_, w)| w.as_main().is_some())
+            .filter(|(_, w)| crate::view::main::role::RoleScope::Workspace.admits(w.window_role()))
             .map(|(id, _)| *id)
             .collect();
         match mains.as_slice() {
