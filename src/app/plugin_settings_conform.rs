@@ -8,7 +8,7 @@
 //! 새로 적용하지 않으므로 대기 중인 사용자 설정 작업을 밀어내지 않는다. 파일 쓰기와 변경 이벤트는 기존 writer 와
 //! 저장 정산이 맡는다.
 
-use tasty_plugin_manifest::{ConformedSetting, conform_pages};
+use tasty_plugin_manifest::{ConformedSetting, SettingsPageContribute, conform_pages};
 
 use crate::app::file_writer::PluginSettingsAll;
 use crate::plugin::manager::PluginStartRecord;
@@ -16,10 +16,12 @@ use crate::plugin::manager::PluginStartRecord;
 use crate::plugin_bridge::setting_value::same_stored_value;
 use crate::plugin_bridge::setting_value::{plugin_values, stored_setting_value};
 
-/// 한 플러그인에서 바뀐 저장값.
-#[derive(Debug, Clone, PartialEq)]
+/// 한 기동에서 바뀐 저장값.
+#[derive(Debug, Clone)]
 pub(crate) struct ConformedPlugin {
     pub(crate) plugin_id: String,
+    /// 그 기동의 선언. 경고가 항목 이름과 선택지 이름을 찾는다.
+    pub(crate) pages: Vec<SettingsPageContribute>,
     pub(crate) changes: Vec<ConformedSetting>,
 }
 
@@ -37,6 +39,7 @@ pub(crate) fn conform_records(
             );
             (!changes.is_empty()).then_some(ConformedPlugin {
                 plugin_id: record.plugin_id,
+                pages: record.settings_pages,
                 changes,
             })
         })

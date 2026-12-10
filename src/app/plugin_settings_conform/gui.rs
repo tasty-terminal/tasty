@@ -22,6 +22,7 @@ impl App {
             None => Vec::new(),
         };
         self.conform_started_plugin_settings();
+        self.deliver_plugin_settings_notices();
         hello
     }
 
@@ -88,6 +89,7 @@ fn conform_sessions<'s>(
             apply_where_untouched(&mut settings.plugin_settings, edited, &conformed);
         });
     }
+    services.plugin_settings_notices.replaced(&conformed);
     services
         .settings_saves_mut()
         .seed_plugin_baseline(&base.plugin_settings);

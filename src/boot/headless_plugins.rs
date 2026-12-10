@@ -105,6 +105,7 @@ pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &m
         (hello_pairs, mgr.take_invalidated_surfaces())
     };
     crate::app::plugin_settings_conform::conform_headless(app, engine);
+    app.services.plugin_settings_notices.deliver(engine);
     if !hello_pairs.is_empty() {
         finalize_plugin_hello_headless(app, &engine.as_ref(), hello_pairs);
     }

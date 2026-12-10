@@ -7210,6 +7210,9 @@ auto_disabled_title = "プラグイン '{}' をオフにしました"
 auto_disabled_body = "{} 回続けて起動できなかったため、再びオンにするまで Tasty はこのプラグインを起動しません。最後のエラー: {}。詳細は tasty plugin logs {} で確認してください。"
 reserved_id_title = "プラグイン '{}' を登録しませんでした"
 reserved_id_body = "id に公式 Tasty プラグイン専用の com.tasty. 接頭辞を使っています。プラグイン › 要確認 から削除してください。"
+settings_changed_title = "プラグイン '{}' の設定が変更されました"
+settings_changed_body = "Tasty がプラグインで使用できない値を以下のように置き換えました：\n{}"
+settings_changed_item = "{}: {} → {}"
 
 
 [notice]

@@ -800,7 +800,10 @@ impl Translations {
     /// `<lang>.toml` files — `en.toml` is loaded as the base, then the
     /// active language file and the host-root user override are overlaid on top.
     ///
-    /// If `namespace` was previously registered, its entries are replaced.
+    /// If `namespace` was previously registered, its entries are replaced. A
+    /// catalog equal to the registered one (same keys and values) is left as
+    /// is: the strings are leaked, so registering it again would only grow the
+    /// process.
     pub fn register_namespace(&self, namespace: &str, lang_dir: &Path) {
         let strings = plugin_catalog::load(
             lang_dir,
@@ -808,6 +811,23 @@ impl Translations {
             namespace,
             self.user_lang_dir.as_deref(),
         );
+
+        let unchanged = tasty_utils::poison::recover_read(
+            self.namespaces.read(),
+            NAMESPACES_WHAT,
+            &NAMESPACES_POISONED,
+        )
+        .get(namespace)
+        .is_some_and(|current| {
+            current.len() == strings.len()
+                && strings
+                    .iter()
+                    .all(|(k, v)| current.get(k).is_some_and(|c| *c == v.as_str()))
+        });
+        if unchanged {
+            tracing::debug!("i18n: namespace '{}' unchanged, kept", namespace);
+            return;
+        }
 
         let leaked: HashMap<String, &'static str> =
             strings.into_iter().map(|(k, v)| (k, leak_str(v))).collect();
@@ -1842,6 +1862,44 @@ mod tests {
         tr.register_namespace("com.example.x", &tmp);
 
         assert_eq!(tr.get("plugin.x.suffix"), "\u{2060}");
+    }
+
+    /// 같은 카탈로그를 다시 등록하면 앞에 넣은 문자열을 그대로 쓴다(새로 leak 하지 않는다).
+    /// 내용이 바뀐 카탈로그는 교체한다.
+    #[test]
+    fn registering_an_equal_catalog_again_keeps_the_strings_and_a_changed_one_replaces_them() {
+        let (_owned, tmp) = temp_dir("ns-again");
+        std::fs::write(tmp.join("en.toml"), "[plugin.x]\ntitle = \"Refresh\"\n").unwrap();
+
+        let tr = Translations {
+            base: HashMap::new(),
+            namespaces: RwLock::new(HashMap::new()),
+            language: "en".to_string(),
+            user_lang_dir: None,
+        };
+        tr.register_namespace("com.example.x", &tmp);
+        let first = tr.get("plugin.x.title");
+        tr.register_namespace("com.example.x", &tmp);
+        let second = tr.get("plugin.x.title");
+        assert_eq!(second, "Refresh");
+        assert!(
+            std::ptr::eq(first, second),
+            "같은 카탈로그를 다시 등록할 때마다 문자열을 새로 할당하면 프로세스가 커진다"
+        );
+
+        std::fs::write(
+            tmp.join("en.toml"),
+            "[plugin.x]\ntitle = \"Reload\"\nbody = \"New\"\n",
+        )
+        .unwrap();
+        tr.register_namespace("com.example.x", &tmp);
+        assert_eq!(tr.get("plugin.x.title"), "Reload");
+        assert_eq!(tr.get("plugin.x.body"), "New");
+
+        // 키 하나가 빠진 카탈로그도 바뀐 것이다.
+        std::fs::write(tmp.join("en.toml"), "[plugin.x]\ntitle = \"Reload\"\n").unwrap();
+        tr.register_namespace("com.example.x", &tmp);
+        assert_eq!(tr.get("plugin.x.body"), "plugin.x.body");
     }
 }
 

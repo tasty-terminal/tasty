@@ -164,3 +164,86 @@ fn a_plugin_enable_request_start_is_conformed_by_the_next_pump() {
     assert_eq!(plugin::wait_started_pids(&fx.dir, 1).len(), 1);
     assert_eq!(fx.submitted(), Some(PluginSettingValue::Integer(10)));
 }
+
+/// Given 전체 기동을 거치지 않은 헤드리스와, 항목 이름을 제 언어 파일로 번역한 시험 플러그인(저장값 `n` 은 범위 밖),
+/// When `plugin.enable` 요청이 그 플러그인을 띄워 맞춤이 값을 바꿈, Then 바꾼 값 경고의 항목 이름이 키가 아니라
+/// 플러그인의 번역이다.
+#[test]
+fn a_plugin_enable_start_warns_with_the_plugins_translation() {
+    crate::i18n::init("en");
+    // 언어 카탈로그는 프로세스 전체가 같이 쓰고 플러그인 id 로 나뉜다. 다른 시험과 겹치지 않는 id 와 키를 쓴다.
+    const OWN: &str = "com.example.start-conform-i18n";
+    const LABEL_KEY: &str = "x.start_conform_i18n_label";
+    const LABEL: &str = "Start conform limit";
+    let mut fx = fixture(false);
+    let dir = plugin::current_home().join("plugins").join(OWN);
+    plugin::write_plugin(&dir, 10);
+    let manifest = plugin::manifest(10)
+        .replace(&format!("id = \"{ID}\""), &format!("id = \"{OWN}\""))
+        .replace(
+            "label_key = \"x.n\"",
+            &format!("label_key = \"{LABEL_KEY}\""),
+        );
+    std::fs::write(dir.join("tasty-plugin.toml"), manifest).expect("manifest");
+    std::fs::create_dir_all(dir.join("lang")).expect("lang dir");
+    std::fs::write(
+        dir.join("lang").join("en.toml"),
+        format!("[x]\nstart_conform_i18n_label = \"{LABEL}\"\n"),
+    )
+    .expect("en.toml");
+    fx.session
+        .runtime
+        .settings
+        .set_plugin_setting(OWN, "n", PluginSettingValue::Number(15.5));
+    let stored = |fx: &Fixture| {
+        fx.session
+            .as_ref()
+            .read()
+            .settings
+            .plugin_setting(OWN, "n")
+            .cloned()
+    };
+
+    let server = crate::adapters::test::mock_ipc_server::MockIpcServer::new();
+    let injector = tasty_ipc::host_call::HostIpcInjector::new(server.tx_clone(), Arc::new(|| {}));
+    fx.app.hub.ipc_server = Some(Box::new(server));
+    let call = std::thread::spawn(move || {
+        injector.dispatch(
+            "plugin.enable",
+            serde_json::json!({ "id": OWN }),
+            Duration::from_secs(30),
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(1), |last| {
+            if !last {
+                fx.turn();
+            }
+            call.is_finished() && stored(&fx) == Some(PluginSettingValue::Integer(10))
+        }),
+        "plugin.enable 의 기동이 맞춰지지 않았다: {:?}",
+        stored(&fx)
+    );
+    call.join()
+        .expect("enable caller")
+        .expect("plugin.enable reply");
+
+    // 경고는 workspace 가 있는 엔진에 옮겨 본문을 읽는다.
+    let mut session = crate::state::tests::test_state().1;
+    let mut engine = session.borrow_mut();
+    fx.app.services.plugin_settings_notices.deliver(&mut engine);
+    let bodies: Vec<String> = engine
+        .live
+        .notifications
+        .all()
+        .chain(fx.session.as_ref().read().live.notifications.all())
+        .map(|n| n.body.clone())
+        .collect();
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert!(
+        bodies[0].contains(LABEL) && !bodies[0].contains(LABEL_KEY),
+        "the warning names the item with the plugin's translation: {}",
+        bodies[0]
+    );
+}

@@ -123,6 +123,8 @@ pub(crate) struct AppServices {
     settings_saves: crate::app::file_writer::SettingsSaves,
     /// 종료 때 확정하지 못한 설정을 한 번만 알린다.
     file_drain_reported: bool,
+    /// 플러그인 실행 시점 맞춤의 경고. 받을 workspace 가 생길 때까지 쌓아 둔다.
+    pub(crate) plugin_settings_notices: crate::app::plugin_settings_notice::PluginSettingsNotices,
 }
 
 /// 호스트의 memory.db writer.

@@ -56,8 +56,18 @@ pub struct Notification {
     pub source_surface: SurfaceId,
     pub title: String,
     pub body: String,
+    /// IPC(`notification.list` 응답, `notification.created` 이벤트)로 내보내는 본문. `None`이면 `body`를 그대로
+    /// 내보낸다. 다른 플러그인에 보이면 안 되는 값을 알림 패널에만 보일 때 쓴다.
+    pub ipc_body: Option<String>,
     pub timestamp: Instant,
     pub read: bool,
+}
+
+impl Notification {
+    /// IPC로 내보내는 본문.
+    pub fn ipc_body(&self) -> &str {
+        self.ipc_body.as_deref().unwrap_or(&self.body)
+    }
 }
 
 /// 알림을 합치고 개수 상한에 도달하면 오래된 항목부터 제거한다.
@@ -121,6 +131,13 @@ impl NotificationStore {
                 && now.duration_since(n.timestamp) < coalesce_window
         }) {
             if !body.is_empty() {
+                if let Some(ipc) = existing.ipc_body.as_mut() {
+                    *ipc = if ipc.is_empty() {
+                        body.clone()
+                    } else {
+                        format!("{ipc}\n{body}")
+                    };
+                }
                 if existing.body.is_empty() {
                     existing.body = body;
                 } else {
@@ -148,14 +165,31 @@ impl NotificationStore {
         body: String,
         level: NotificationLevel,
     ) -> u64 {
-        self.push_new(
+        self.add_separate_with_ipc_body(source_workspace, source_surface, title, body, None, level)
+    }
+
+    /// `add_separate`와 같고, IPC로 내보내는 본문을 따로 준다(`Notification::ipc_body`).
+    pub fn add_separate_with_ipc_body(
+        &mut self,
+        source_workspace: WorkspaceId,
+        source_surface: SurfaceId,
+        title: String,
+        body: String,
+        ipc_body: Option<String>,
+        level: NotificationLevel,
+    ) -> u64 {
+        let id = self.push_new(
             source_workspace,
             source_surface,
             title,
             body,
             level,
             Instant::now(),
-        )
+        );
+        if let Some(n) = self.notifications.back_mut() {
+            n.ipc_body = ipc_body;
+        }
+        id
     }
 
     fn push_new(
@@ -178,6 +212,7 @@ impl NotificationStore {
             source_surface,
             title,
             body,
+            ipc_body: None,
             timestamp: now,
             read: false,
         });

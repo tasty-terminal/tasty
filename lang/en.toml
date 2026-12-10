@@ -7298,6 +7298,9 @@ auto_disabled_title = "Plugin '{}' was turned off"
 auto_disabled_body = "It failed to start {} times in a row, so Tasty stopped starting it until you turn it on again. Last error: {}. See tasty plugin logs {} for details."
 reserved_id_title = "Plugin '{}' was not registered"
 reserved_id_body = "Its id uses the com.tasty. prefix, which is reserved for official Tasty plugins. Remove it from Plugins › Attention."
+settings_changed_title = "Plugin '{}' settings were changed"
+settings_changed_body = "Tasty replaced values the plugin can't use:\n{}"
+settings_changed_item = "{}: {} → {}"
 
 
 [notice]

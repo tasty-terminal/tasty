@@ -236,6 +236,7 @@ impl AppServicesBuilder {
             ),
             file_writer: self.file_writer,
             file_drain_reported: false,
+            plugin_settings_notices: Default::default(),
             preset_store,
             preset_files,
             host_ipc_injector,

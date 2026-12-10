@@ -188,5 +188,9 @@ fn the_boot_pump_conforms_before_it_registers_the_hello() {
         gui::submitted_value(&app),
         Some(PluginSettingValue::Integer(10))
     );
+    assert!(
+        app.services.plugin_settings_notices.has_pending(),
+        "부팅 중(workspace 전)의 변환 경고는 첫 창 뒤에 옮기도록 남는다"
+    );
     manager.shutdown_all();
 }

@@ -28,22 +28,38 @@ fn deliver(mgr: &mut PluginManager, engine: &mut EngineMut<'_>, ws_id: Option<u3
     let count = reports.len();
     for report in reports {
         let (level, title, body) = notice(&report);
-        // 서로 다른 plugin 의 실패나 같은 plugin 의 실패와 자동 비활성화는 각각 다른 사건이다.
-        // 병합 창 안에 이어 나와도 합치지 않아 제목과 본문을 잃지 않는다.
-        let id =
-            engine
-                .live
-                .notifications
-                .add_separate(ws_id, 0, title.clone(), body.clone(), level);
-        engine.enqueue_host_event(crate::state::PendingHostEvent::NotificationCreated {
-            id,
-            level,
-            title,
-            body,
-            source: "plugin".to_string(),
-        });
+        post_plugin_notice(engine, ws_id, level, title, body, None);
     }
     count
+}
+
+/// 플러그인 알림 하나를 이 engine 의 workspace 에 남긴다. 서로 다른 plugin 의 실패나 같은 plugin 의 실패와 자동
+/// 비활성화는 각각 다른 사건이다. 병합 창 안에 이어 나와도 합치지 않아 제목과 본문을 잃지 않는다.
+/// `ipc_body`가 있으면 알림 목록 IPC와 `NotificationCreated` 이벤트에는 `body` 대신 그것을 싣는다.
+pub(crate) fn post_plugin_notice(
+    engine: &mut EngineMut<'_>,
+    ws_id: u32,
+    level: NotificationLevel,
+    title: String,
+    body: String,
+    ipc_body: Option<String>,
+) {
+    let event_body = ipc_body.clone().unwrap_or_else(|| body.clone());
+    let id = engine.live.notifications.add_separate_with_ipc_body(
+        ws_id,
+        0,
+        title.clone(),
+        body,
+        ipc_body,
+        level,
+    );
+    engine.enqueue_host_event(crate::state::PendingHostEvent::NotificationCreated {
+        id,
+        level,
+        title,
+        body: event_body,
+        source: "plugin".to_string(),
+    });
 }
 
 /// GUI pump 경로. 포커스된 창의 engine, 없으면 창 engine을 먼저 고른 첫 engine에 남긴다.

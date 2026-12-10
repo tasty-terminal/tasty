@@ -745,6 +745,9 @@ impl PluginManager {
         }
 
         if !self.processes.contains_key(plugin_id) {
+            // 전체 기동(`discover_and_start`)을 거치지 않은 매니저(헤드리스의 메타데이터만 준비한 매니저)에서도 기동
+            // 기록으로 만드는 설정 경고가 이 플러그인의 문장·항목 이름을 쓰도록 번역을 먼저 준비한다.
+            self.register_package_i18n(&pkg);
             self.ensure_listener();
             self.start_plugin_internal(&pkg);
         }
@@ -868,6 +871,9 @@ impl PluginManager {
         if self.processes.contains_key(plugin_id) {
             return Ok(());
         }
+        // 교체한 번들은 언어 파일도 바뀌었을 수 있다. 기동 기록으로 만드는 설정 경고가 새 패키지의
+        // 항목 이름·규칙 문장을 쓰도록 띄우기 전에 그 번역을 등록한다. 내용이 같으면 등록은 아무것도 하지 않는다.
+        self.register_package_i18n(&pkg);
         self.ensure_listener();
         self.start_plugin_internal(&pkg);
         if !self.processes.contains_key(plugin_id) {

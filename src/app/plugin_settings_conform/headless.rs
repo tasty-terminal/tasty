@@ -19,6 +19,7 @@ pub(crate) fn conform_headless(app: &mut App, engine: &mut EngineMut<'_>) {
     if conformed.is_empty() {
         return;
     }
+    app.services.plugin_settings_notices.replaced(&conformed);
     app.services
         .settings_saves_mut()
         .seed_plugin_baseline(&engine.runtime.settings.plugin_settings);

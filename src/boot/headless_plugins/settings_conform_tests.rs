@@ -299,6 +299,51 @@ fn the_first_read_in_the_start_round_sees_the_conformed_values() {
     }
 }
 
+/// 헤드리스 엔진의 기동 회차 맞춤은 그 엔진의 workspace 에 경고 한 건을 남긴다. workspace 가 없으면 경고를 남겨 두고,
+/// workspace 가 있는 엔진의 다음 pump 가 옮긴다. 맞춘 값으로 다시 pump 해도 경고는 늘지 않는다.
+#[test]
+fn the_start_round_posts_one_warning_for_the_replaced_values() {
+    crate::i18n::init("en");
+    let mut fx = fixture();
+    assert!(
+        fx.session.borrow_mut().workspace_at(0).is_none(),
+        "the fixture engine starts without a workspace"
+    );
+    fx.store(&[
+        ("n", PluginSettingValue::Number(15.5)),
+        ("s", PluginSettingValue::Text("zzz".into())),
+    ]);
+    let _stub = fx.manager().start_caller_stub_for_test(&package());
+    fx.pump();
+    assert!(
+        fx.app.services.plugin_settings_notices.has_pending(),
+        "no workspace yet: the warning waits"
+    );
+    // workspace 가 있는 엔진(같은 저장값)으로 바꿔 다음 pump 가 경고를 옮기게 한다.
+    let values = fx.session.as_ref().read().settings.plugin_settings.clone();
+    let (state, mut session) = crate::state::tests::test_state();
+    session.borrow_mut().runtime.settings.plugin_settings = values;
+    fx.session = session;
+    fx.state = state;
+    fx.pump();
+    fx.pump();
+    let titles: Vec<String> = fx
+        .session
+        .borrow_mut()
+        .live
+        .notifications
+        .all()
+        .map(|n| n.title.clone())
+        .collect();
+    assert_eq!(
+        titles,
+        [crate::i18n::t_fmt(
+            "plugin_notice.settings_changed_title",
+            PLUGIN
+        )]
+    );
+}
+
 /// Given 이미 맞는 2^53 밖 정수와 i64 끝값, When 기동 pump, Then 첫 읽기가 그 정확한 정수이고 저장을 넣지 않는다.
 #[test]
 fn exact_integers_that_already_fit_are_read_back_unchanged() {

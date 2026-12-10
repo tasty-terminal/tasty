@@ -7506,6 +7506,9 @@ auto_disabled_title = "插件 '{}' 已停用"
 auto_disabled_body = "连续 {} 次启动失败，Tasty 已停止启动此插件，直到重新启用。最后一次错误：{}。运行 tasty plugin logs {} 查看详情。"
 reserved_id_title = "插件 '{}' 未注册"
 reserved_id_body = "其 id 使用了官方 Tasty 插件专用的 com.tasty. 前缀。从“插件 › 需处理”中将其移除。"
+settings_changed_title = "插件 '{}' 的设置已更改"
+settings_changed_body = "Tasty 已替换插件无法使用的值：\n{}"
+settings_changed_item = "{}：{} → {}"
 
 
 [notice]

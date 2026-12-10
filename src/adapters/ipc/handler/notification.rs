@@ -17,7 +17,7 @@ pub fn handle_notification_list(
                 "id": n.id,
                 "level": n.level,
                 "title": n.title,
-                "body": n.body,
+                "body": n.ipc_body(),
                 "workspace_id": n.source_workspace,
                 "surface_id": n.source_surface,
                 "read": n.read,

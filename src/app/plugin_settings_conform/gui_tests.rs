@@ -127,6 +127,10 @@ fn the_main_loop_pump_conforms_before_it_returns_the_hellos() {
     assert!(hello.is_empty());
     assert_eq!(pending_value(&app), Some(PluginSettingValue::Integer(3)));
     assert_eq!(submitted_value(&app), Some(PluginSettingValue::Integer(3)));
+    assert!(
+        app.services.plugin_settings_notices.has_pending(),
+        "창이 아직 없다: 변환 경고는 옮길 창을 기다린다"
+    );
 }
 
 fn parked_value(app: &crate::app::App) -> Option<PluginSettingValue> {
