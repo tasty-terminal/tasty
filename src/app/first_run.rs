@@ -10,3 +10,11 @@
     )
 )]
 pub(crate) mod probe;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the wizard window drives it once the design lands"
+    )
+)]
+pub(crate) mod wizard;
