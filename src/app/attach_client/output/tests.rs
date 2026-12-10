@@ -234,6 +234,7 @@ fn a_structural_failure_reason_reaches_the_toast_verbatim() {
             ok: false,
             reason: reason.map(str::to_string),
             history_omitted: None,
+            workspace_closed: None,
         })
         .unwrap();
         let ev = mirror_event_from_control(&payload).expect("실패 회신은 이벤트가 된다");

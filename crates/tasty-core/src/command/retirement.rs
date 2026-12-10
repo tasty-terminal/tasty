@@ -3,6 +3,16 @@ use crate::{
     CloseTarget, EntityId, IdKind, Operation, OperationOutcome, RetiredSurface, RetirementPlan,
     StructuralEffect,
 };
+impl RetirementPlan {
+    /// The plan's cascade removes a workspace: a workspace close, or a surface close that was the last
+    /// of its tab, pane and workspace.
+    pub fn removes_workspace(&self) -> bool {
+        self.removed
+            .iter()
+            .any(|entity| entity.kind == IdKind::Workspace)
+    }
+}
+
 pub(super) fn decide(
     model: &JournalModel,
     command: &StructuralCommand,
@@ -27,7 +37,10 @@ pub(super) fn decide(
                 return Ok(StructuralDecision {
                     events: Vec::new(),
                     effects: Vec::new(),
-                    result: StructuralResult::Closed { closed: false },
+                    result: StructuralResult::Closed {
+                        closed: false,
+                        workspace_removed: false,
+                    },
                     completed_command: None,
                 });
             };
@@ -149,7 +162,13 @@ pub(super) fn decide(
                     {
                         StructuralResult::Moved { moved: true }
                     } else {
-                        StructuralResult::Closed { closed: true }
+                        StructuralResult::Closed {
+                            closed: true,
+                            workspace_removed: record
+                                .retirement
+                                .as_ref()
+                                .is_some_and(RetirementPlan::removes_workspace),
+                        }
                     }
                 }
                 OperationOutcome::Uncertain { reason } => StructuralResult::Failed {

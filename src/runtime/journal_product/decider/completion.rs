@@ -84,7 +84,10 @@ pub(super) fn aggregate(
                                 if plan.replacement.is_some() {
                                     StructuralResult::Moved { moved: true }
                                 } else {
-                                    StructuralResult::Closed { closed: true }
+                                    StructuralResult::Closed {
+                                        closed: true,
+                                        workspace_removed: plan.removes_workspace(),
+                                    }
                                 }
                             } else if let Some(plan) = &operation.assembly {
                                 let surviving = plan

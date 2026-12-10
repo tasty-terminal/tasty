@@ -69,3 +69,29 @@ fn stored_retirement_does_not_delete_a_reused_slots_new_export() {
     assert_eq!(model.engine_incarnation, second.binding.incarnation);
     assert!(!model.engine_retired);
 }
+
+/// 표지 필드가 생기기 전의 저장 진행 기록은 workspace 를 없애지 않은 닫기로 읽는다. 표지가 없는 닫기 결과는
+/// 옛 형식 그대로 쓰고, 표지가 있는 결과는 왕복한다.
+#[test]
+fn a_progress_record_without_the_workspace_mark_reads_as_not_removed() {
+    use tasty_core::StructuralResult as R;
+    let old = br#"{"version":1,"results":[{"Closed":{"closed":true}}],"replies":[null]}"#;
+    let progress: super::super::response::ResponseProgress = serde_json::from_slice(old).unwrap();
+    assert_eq!(
+        progress.results,
+        [R::Closed {
+            closed: true,
+            workspace_removed: false,
+        }]
+    );
+    assert_eq!(
+        serde_json::to_string(&progress.results[0]).unwrap(),
+        r#"{"Closed":{"closed":true}}"#
+    );
+    let removed = R::Closed {
+        closed: true,
+        workspace_removed: true,
+    };
+    let written = serde_json::to_string(&removed).unwrap();
+    assert_eq!(serde_json::from_str::<R>(&written).unwrap(), removed);
+}

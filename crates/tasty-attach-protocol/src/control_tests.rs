@@ -500,6 +500,7 @@ fn stream_control_structural_result_roundtrip() {
         ok: true,
         reason: None,
         history_omitted: None,
+        workspace_closed: None,
     };
     let s = serde_json::to_string(&ok).unwrap();
     assert!(s.contains(r#""event":"structural_result""#));
@@ -512,6 +513,7 @@ fn stream_control_structural_result_roundtrip() {
         ok: false,
         reason: Some("unsupported kind: markdown".to_string()),
         history_omitted: None,
+        workspace_closed: None,
     };
     let s = serde_json::to_string(&fail).unwrap();
     assert!(s.contains("unsupported kind"));
@@ -524,6 +526,7 @@ fn stream_control_structural_result_roundtrip() {
         ok: true,
         reason: None,
         history_omitted: Some(2),
+        workspace_closed: None,
     };
     let s = serde_json::to_string(&omitted).unwrap();
     assert!(s.contains(r#""history_omitted":2"#), "{s}");
@@ -534,9 +537,28 @@ fn stream_control_structural_result_roundtrip() {
         older,
         StreamControl::StructuralResult {
             history_omitted: None,
+            workspace_closed: None,
             ..
         }
     ));
+
+    // An older client ignores the mark; an older server never sends it.
+    let closed = StreamControl::StructuralResult {
+        created_surface_id: None,
+        op_id: 9,
+        ok: true,
+        reason: None,
+        history_omitted: None,
+        workspace_closed: Some(true),
+    };
+    let s = serde_json::to_string(&closed).unwrap();
+    assert!(s.contains(r#""workspace_closed":true"#), "{s}");
+    assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), closed);
+    assert!(
+        !serde_json::to_string(&ok)
+            .unwrap()
+            .contains("workspace_closed")
+    );
 }
 
 #[test]

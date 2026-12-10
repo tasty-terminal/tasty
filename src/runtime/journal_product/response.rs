@@ -351,14 +351,23 @@ impl ResponseProgress {
                     success,
                     not_closed,
                 },
-                Some(R::Closed { closed }),
+                Some(R::Closed {
+                    closed,
+                    workspace_removed,
+                }),
             ) = (plan, result)
             {
-                return Ok(if *closed {
-                    success.clone()
-                } else {
-                    not_closed.clone()
-                });
+                if !*closed {
+                    return Ok(not_closed.clone());
+                }
+                let mut reply = success.clone();
+                if *workspace_removed
+                    && let Some(serde_json::Value::Object(result)) = reply.result.as_mut()
+                {
+                    // The attach reply tells the client this request closed its workspace.
+                    result.insert("workspace_closed".into(), serde_json::Value::Bool(true));
+                }
+                return Ok(reply);
             }
             let bytes = plan
                 .render(model, view)

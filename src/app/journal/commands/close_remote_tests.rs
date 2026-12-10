@@ -190,3 +190,102 @@ fn a_workspace_close_that_did_not_close_is_returned_as_a_failure() {
     );
     assert_eq!(outcome(&rx), (2, true, None));
 }
+
+/// Close `surface` as the remote path does and run it to its reply.
+fn close_surface(
+    journal: &mut JournalApplication,
+    session: &mut EngineSession,
+    surface: u32,
+) -> JsonRpcResponse {
+    let before = journal.commands.completed_intents.len();
+    journal.admit_intent_request(
+        session.id,
+        "intent.close",
+        serde_json::json!({
+            "target": tasty_core::CloseTarget::Surface(surface),
+            "capture": false,
+            "user_close": false,
+        }),
+        &crate::intent::IntentOrigin::System,
+        None,
+    );
+    let mut stall = crate::app::journal::stall_budget::StallBudget::new(journal);
+    while journal.commands.completed_intents.len() == before {
+        journal.poll_bootstrap(&mut [&mut *session], None).unwrap();
+        for (ticket, _) in journal.requests_needing_resolution() {
+            journal.resolve_ipc_for_engine(ticket, session);
+        }
+        stall.nap("surface close");
+    }
+    journal
+        .commands
+        .completed_intents
+        .last()
+        .unwrap()
+        .response
+        .clone()
+}
+
+/// A surface close reply carries `workspace_closed` only when that operation removed the workspace.
+/// A partial close whose reply is delivered after another close removed the workspace stays unmarked,
+/// because the mark comes from the operation's committed result and not from the tree at reply time.
+#[test]
+fn a_surface_close_reply_marks_only_the_close_that_removed_its_workspace() {
+    use tasty_ipc::stream::StreamControl;
+    let (mut session, mut journal) = boot();
+    let (workspace, terminals) = workspace_with_terminals(&mut journal, &mut session, 1);
+    let partial = close_surface(&mut journal, &mut session, terminals[0]);
+    assert!(partial.error.is_none(), "{partial:?}");
+    assert!(
+        session
+            .core_state
+            .find_workspace_index_for_id(workspace)
+            .is_some()
+    );
+    assert_eq!(inbound::workspace_closed(&partial), None, "{partial:?}");
+    let last = close_surface(&mut journal, &mut session, terminals[1]);
+    assert!(last.error.is_none(), "{last:?}");
+    assert!(
+        session
+            .core_state
+            .find_workspace_index_for_id(workspace)
+            .is_none(),
+        "the last surface close widened to the workspace"
+    );
+    assert_eq!(inbound::workspace_closed(&last), Some(true), "{last:?}");
+
+    let hub = tasty_ipc::stream_hub::StreamHub::new();
+    let client = hub.alloc_id();
+    let rx = hub.register(client);
+    let engine = session.id;
+    let reply = |op_id| inbound::RemoteReply {
+        engine,
+        ticket: op_id,
+        client,
+        op_id,
+        workspace,
+        binding: hub.client_binding(client).expect("registered client"),
+        user: false,
+        restore: false,
+        closes_workspace: false,
+        converted: None,
+        inherit_cwd: None,
+    };
+    let marked = |rx: &tasty_ipc::stream_hub::SinkReceiver| {
+        let frame = rx.recv().expect("structural result");
+        match serde_json::from_slice::<StreamControl>(&frame.payload).expect("control frame") {
+            StreamControl::StructuralResult {
+                op_id,
+                ok,
+                workspace_closed,
+                ..
+            } => (op_id, ok, workspace_closed),
+            other => panic!("unexpected control {other:?}"),
+        }
+    };
+    // The partial close's reply is sent after the workspace is already gone.
+    inbound::deliver_result(reply(1), partial, &mut session.borrow_mut(), None, &hub);
+    assert_eq!(marked(&rx), (1, true, None));
+    inbound::deliver_result(reply(2), last, &mut session.borrow_mut(), None, &hub);
+    assert_eq!(marked(&rx), (2, true, Some(true)));
+}

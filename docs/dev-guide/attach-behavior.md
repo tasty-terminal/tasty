@@ -238,6 +238,12 @@ terminal 수다([닫힌 항목 복원](../features/closed-tab-restore/index.md#�
 아직 정산하지 않은 사용자 요청의 View를 먼저 찾고, 그 View가 현재 창과 같을 때만 경고 toast로
 한 번 알린다. 요청한 View가 사라졌거나 바뀌었으면 생략하며, parked engine에도 표시하지 않는다.
 원 요청 View 확인은 결과 정산 전에 수행한다. 이 필드를 모르는 옛 client는 무시한다.
+
+`StructuralResult.workspace_closed`는 이 op의 적용이 대상 원격 workspace를 없앴을 때만 `true`로 싣는다.
+마지막 surface 닫기가 탭·pane을 거쳐 workspace까지 넓어진 경우와 workspace 닫기가 해당한다. 값은 그 op에
+커밋된 닫기 결과(`RetirementPlan.removed`)에서 오고, 회신 시점에 workspace가 없다는 관찰에서 오지 않는다.
+그래서 부분 닫기 뒤 다른 op가 남은 surface를 닫아 workspace가 없어져도 앞 op의 회신에는 싣지 않는다.
+옛 서버는 보내지 않고 옛 client는 무시한다.
 `output.rs`는 결과와 Delta를 받은 순서대로 `user_waits.rs`의 정산을 호출하고, 정산이 돌려준
 local surface만 포커스한다. 클라이언트의 사용자 입력 확인은 입력이 실제로 surface에
 전달됐을 때만 시작한다.

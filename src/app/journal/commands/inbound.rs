@@ -397,9 +397,10 @@ pub(crate) fn reply(
     ok: bool,
     reason: Option<String>,
 ) -> bool {
-    reply_with_created(hub, client, op_id, ok, reason, None, None)
+    reply_with_created(hub, client, op_id, ok, reason, None, None, None)
 }
 
+#[allow(clippy::too_many_arguments)] // reason: 프레임의 선택 필드를 그대로 받는다
 fn reply_with_created(
     hub: &StreamHub,
     client: u32,
@@ -408,6 +409,7 @@ fn reply_with_created(
     reason: Option<String>,
     created_surface_id: Option<u32>,
     history_omitted: Option<u32>,
+    workspace_closed: Option<bool>,
 ) -> bool {
     let result = StreamControl::StructuralResult {
         op_id,
@@ -415,6 +417,7 @@ fn reply_with_created(
         reason,
         created_surface_id,
         history_omitted,
+        workspace_closed,
     };
     match serde_json::to_vec(&result) {
         Ok(payload) => {
@@ -439,6 +442,17 @@ pub(super) fn history_omitted(response: &JsonRpcResponse) -> Option<u32> {
         .get("history_omitted")?
         .as_array()?;
     u32::try_from(omitted.len()).ok().filter(|count| *count > 0)
+}
+
+/// 이 op의 적용이 대상 workspace를 없앴는지. 회신 시점에 workspace가 없다는 관찰이 아니라 그 op에 커밋된
+/// 닫기 결과(`RetirementPlan.removed`)에서 온 값이다. 그래서 다른 op가 사이에 닫은 경우는 싣지 않는다.
+pub(super) fn workspace_closed(response: &JsonRpcResponse) -> Option<bool> {
+    response
+        .result
+        .as_ref()?
+        .get("workspace_closed")?
+        .as_bool()
+        .filter(|closed| *closed)
 }
 
 pub(crate) fn deliver_result(
@@ -502,6 +516,7 @@ pub(crate) fn deliver_result(
         None,
         created,
         history_omitted(&response),
+        workspace_closed(&response),
     ) {
         hub.unregister(remote.client);
         return;

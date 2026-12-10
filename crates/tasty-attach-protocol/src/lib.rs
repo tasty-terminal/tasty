@@ -255,6 +255,10 @@ pub enum StreamControl {
         /// 요청한 사용자가 경고를 받는다. idempotent replay 회신과 옛 서버는 보내지 않는다.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         history_omitted: Option<u32>,
+        /// 이 op의 적용이 대상 원격 workspace를 없앴다(마지막 surface 닫기가 workspace까지 넓어진 경우 포함).
+        /// 다른 op가 사이에 닫은 경우는 싣지 않는다. 옛 서버는 보내지 않고 옛 client는 무시한다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_closed: Option<bool>,
     },
     /// 서버→클라이언트: 구조 변경 후 workspace 전체 트리와 surface descriptor.
     /// handshake와 같은 형식이며, 클라이언트는 살아남은 터미널의 로컬 ID·스크롤백을 유지한다.

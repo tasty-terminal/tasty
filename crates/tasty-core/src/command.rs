@@ -189,6 +189,10 @@ impl StructuralCommand {
 pub enum StructuralResult {
     Closed {
         closed: bool,
+        /// The committed close removed its workspace, including a surface close that widened to it.
+        /// Records written before this field read as false; false is not written.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        workspace_removed: bool,
     },
     EngineOpened {
         incarnation: u64,
@@ -282,7 +286,13 @@ pub fn decide_structure(
                     evidence: *evidence,
                 }],
                 effects: Vec::new(),
-                result: StructuralResult::Closed { closed: true },
+                result: StructuralResult::Closed {
+                    closed: true,
+                    workspace_removed: previous
+                        .retirement
+                        .as_ref()
+                        .is_some_and(crate::RetirementPlan::removes_workspace),
+                },
                 completed_command: Some(previous.command_id.clone()),
             }
         }

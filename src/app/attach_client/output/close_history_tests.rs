@@ -13,6 +13,7 @@ fn result(op_id: u64, history_omitted: Option<u32>) -> MirrorEvent {
         ok: true,
         reason: None,
         history_omitted,
+        workspace_closed: None,
     })
     .unwrap();
     mirror_event_from_control(&payload).unwrap()
