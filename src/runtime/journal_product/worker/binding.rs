@@ -95,7 +95,12 @@ fn open(
         // Existing stream resume/recovery remains possible under pressure. Fresh structure
         // (including legacy import) is new admission; same-key results were returned above.
         let fresh = match (&selection, selection.layout_stream()) {
-            (EngineSelection::Slot { resume: false, .. }, _) | (_, None) => true,
+            (
+                EngineSelection::Slot { resume: false, .. }
+                | EngineSelection::Display { resume: false, .. },
+                _,
+            )
+            | (_, None) => true,
             (_, Some(layout)) => !inner.state.streams.contains_key(&layout.stream_name()),
         };
         if fresh {
@@ -134,9 +139,10 @@ fn open(
             inner = executor.inner.lock().map_err(|error| error.to_string())?;
         }
         let (stream, reset) = match (&selection, selection.layout_stream()) {
-            (EngineSelection::Slot { resume, .. }, Some(layout)) => {
-                (layout.stream_name(), !*resume)
-            }
+            (
+                EngineSelection::Slot { resume, .. } | EngineSelection::Display { resume, .. },
+                Some(layout),
+            ) => (layout.stream_name(), !*resume),
             (_, Some(layout)) => (layout.stream_name(), false),
             (_, None) => {
                 let reserved = inner
@@ -220,7 +226,9 @@ fn bound(
     let restore_legacy_metadata = legacy_view.is_some();
     let restored_view = if matches!(
         selection,
-        EngineSelection::Slot { resume: true, .. } | EngineSelection::ImportedSlot { .. }
+        EngineSelection::Slot { resume: true, .. }
+            | EngineSelection::Display { resume: true, .. }
+            | EngineSelection::ImportedSlot { .. }
     ) {
         let (view, issue) = super::super::view_record::load(store, home, &binding)?;
         // 읽지 못한 View checkpoint가 있으면 더 오래된 import 선택으로 돌아가지 않는다.

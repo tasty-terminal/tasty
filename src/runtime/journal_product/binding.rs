@@ -1,5 +1,5 @@
 //! Persistent stream selection is explicit. Runtime IDs, focus and file age never choose a journal.
-use crate::runtime::layout_stream::LayoutStream;
+use crate::runtime::layout_stream::{DisplayId, LayoutStream};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -9,6 +9,11 @@ pub(crate) enum EngineSelection {
         resume: bool,
     },
     FreshHeadless,
+    /// 디스플레이 윈도우 레이아웃. `resume`이 거짓이면 그 stream을 새 incarnation으로 비우고 시작한다.
+    Display {
+        id: DisplayId,
+        resume: bool,
+    },
     /// Explicit internal transfer; ordinary startup never selects another journal.
     ImportedSlot {
         source: crate::runtime::journal_payload::import::SourceImport,
@@ -21,6 +26,7 @@ impl EngineSelection {
         match self {
             Self::Slot { slot, .. } => Some(LayoutStream::Slot(*slot)),
             Self::ImportedSlot { source } => Some(LayoutStream::Slot(source.destination_slot)),
+            Self::Display { id, .. } => Some(LayoutStream::Display(*id)),
             Self::FreshHeadless => None,
         }
     }
@@ -54,7 +60,7 @@ pub(crate) struct BoundEngine {
 pub(crate) enum BindingIssue {
     /// 저장된 View 선택을 읽지 못해 기본 선택을 쓴다.
     ViewUnreadable {
-        slot: u32,
+        layout: crate::runtime::layout_stream::LayoutStream,
         preserved: String,
         cause: String,
     },

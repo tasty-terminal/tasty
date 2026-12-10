@@ -69,13 +69,17 @@ impl Drop for EngineSession {
 /// Engine binding and capture scheduling values, separate from the committed structure.
 /// SQLite and file execution remain owned by the App storage worker.
 pub(crate) struct EnginePersistence {
+    /// 메인 창 레이아웃 슬롯. `display`와 동시에 채워지지 않는다.
     pub(crate) slot: Option<crate::core::layout_persistence::LayoutSlotId>,
+    /// 디스플레이 윈도우 레이아웃. `slot`과 동시에 채워지지 않는다.
+    pub(crate) display: Option<crate::runtime::layout_stream::DisplayId>,
     pub(crate) dirty: crate::core::layout_persistence::LayoutDirtyTracker,
 }
 impl EnginePersistence {
     pub(crate) fn new(slot: Option<crate::core::layout_persistence::LayoutSlotId>) -> Self {
         Self {
             slot,
+            display: None,
             dirty: crate::core::layout_persistence::LayoutDirtyTracker::new(),
         }
     }

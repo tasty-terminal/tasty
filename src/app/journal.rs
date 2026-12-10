@@ -4,6 +4,7 @@ mod boot_recovery;
 mod capture;
 pub(crate) mod commands;
 mod creation;
+pub(crate) mod display_ledger;
 #[cfg(feature = "gui")]
 pub(crate) mod forward;
 mod id_reservations;
@@ -96,6 +97,8 @@ pub(crate) struct JournalApplication {
     #[cfg(feature = "gui")]
     retirements: retirement::Retirements,
     known_slots: std::collections::BTreeMap<u32, bool>,
+    /// 디스플레이 윈도우 레이아웃 장부. `known_slots`는 슬롯 stream만, 이 장부는 디스플레이 stream만 든다.
+    known_displays: display_ledger::DisplayLedger,
     /// 기록을 읽지 못한 슬롯. 원본 위에 이어 쓰지 않도록 이번 실행에서는 고르지 않는다.
     damaged_slots: std::collections::BTreeSet<u32>,
     started: bool,
@@ -228,6 +231,7 @@ impl JournalApplication {
             #[cfg(feature = "gui")]
             retirements: Default::default(),
             known_slots: Default::default(),
+            known_displays: Default::default(),
             damaged_slots: Default::default(),
             started: false,
             #[cfg(feature = "gui")]
@@ -318,6 +322,11 @@ impl JournalApplication {
             && session.persistence.slot != Some(source.destination_slot)
         {
             return Err("import destination must be claimed by the opening engine".into());
+        }
+        if let EngineSelection::Display { id, .. } = &selection
+            && session.persistence.display != Some(*id)
+        {
+            return Err("display layout must be claimed by the opening engine".into());
         }
         let surface_floor = crate::runtime::journal_product::SurfaceFloor::of(session);
         self.restorations.register(session.id);
@@ -454,17 +463,23 @@ impl JournalApplication {
         use crate::runtime::journal_product::BindingIssue;
         let notice = match issue {
             BindingIssue::ViewUnreadable {
-                slot,
+                layout,
                 preserved,
                 cause,
-            } => notices::RecoveryNotice::warning(
-                Some(engine),
-                crate::i18n::t("recovery.view_unreadable_title").to_owned(),
-                crate::i18n::t_args(
-                    "recovery.view_unreadable_body",
-                    &[&slot.to_string(), preserved, cause],
-                ),
-            ),
+            } => {
+                // 슬롯은 번호로, 디스플레이는 손상 알림과 같이 stream 이름으로 보인다.
+                let name = layout
+                    .slot()
+                    .map_or_else(|| layout.stream_name(), |slot| slot.to_string());
+                notices::RecoveryNotice::warning(
+                    Some(engine),
+                    crate::i18n::t("recovery.view_unreadable_title").to_owned(),
+                    crate::i18n::t_args(
+                        "recovery.view_unreadable_body",
+                        &[&name, preserved, cause],
+                    ),
+                )
+            }
             BindingIssue::LegacyUnparsable { path, cause } => notices::RecoveryNotice::warning(
                 Some(engine),
                 crate::i18n::t("recovery.legacy_unparsable_title").to_owned(),

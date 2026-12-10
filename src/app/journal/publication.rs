@@ -35,10 +35,14 @@ impl JournalApplication {
                     damage,
                     ..
                 } => {
-                    self.damaged_slots
-                        .extend(damage.damaged.keys().filter_map(|stream| {
-                            LayoutStream::parse(stream).and_then(LayoutStream::slot)
-                        }));
+                    for layout in damage.damaged.keys().filter_map(|s| LayoutStream::parse(s)) {
+                        match layout {
+                            LayoutStream::Slot(slot) => {
+                                self.damaged_slots.insert(slot);
+                            }
+                            LayoutStream::Display(id) => self.known_displays.mark_damaged(id),
+                        }
+                    }
                     self.report_load_damage(&damage);
                     self.accept_bootstrap(cut, bootstrap, runtime_epoch, sessions)?;
                 }
@@ -180,12 +184,17 @@ impl JournalApplication {
         sessions: &mut [&mut EngineSession],
     ) -> Result<(), String> {
         self.runtime_epoch = Some(runtime_epoch);
-        self.known_slots
-            .extend(bootstrap.streams.iter().filter_map(|(stream, model)| {
-                LayoutStream::parse(stream)
-                    .and_then(LayoutStream::slot)
-                    .map(|slot| (slot, model.engine_retired))
-            }));
+        for (stream, model) in &bootstrap.streams {
+            match LayoutStream::parse(stream) {
+                Some(LayoutStream::Slot(slot)) => {
+                    self.known_slots.insert(slot, model.engine_retired);
+                }
+                Some(LayoutStream::Display(id)) => {
+                    self.known_displays.note_stream(id, model.engine_retired);
+                }
+                None => {}
+            }
+        }
         let occupied: Vec<_> = sessions
             .iter()
             .map(|session| (session.id, session.persistence.slot))
@@ -231,19 +240,21 @@ impl JournalApplication {
                 *slot = fresh;
                 session.persistence.slot = Some(fresh);
             }
-            let model = match opening.selection {
-                EngineSelection::Slot { slot, resume: true } => bootstrap
+            let resumed = matches!(
+                opening.selection,
+                EngineSelection::Slot { resume: true, .. }
+                    | EngineSelection::Display { resume: true, .. }
+            );
+            let model = match opening.selection.layout_stream() {
+                Some(layout) if resumed => bootstrap
                     .streams
-                    .remove(&LayoutStream::Slot(slot).stream_name())
+                    .remove(&layout.stream_name())
                     .unwrap_or_default(),
                 _ => tasty_core::JournalModel::default(),
             };
             projection::bootstrap::initialize(&mut session.core_state, &model)?;
             crate::runtime::surface_restorer::initialize_instances(session, &model);
-            opening.projected = matches!(
-                opening.selection,
-                EngineSelection::Slot { resume: true, .. }
-            );
+            opening.projected = resumed;
         }
         drop(bootstrap);
         #[cfg(feature = "gui")]
@@ -520,7 +531,7 @@ impl JournalApplication {
                 _ => {}
             }
         }
-        if let Some(slot) = LayoutStream::parse(stream).and_then(LayoutStream::slot) {
+        if let Some(layout) = LayoutStream::parse(stream) {
             let mut retired = predecessor.engine_retired;
             for event in events {
                 match event.event {
@@ -529,7 +540,12 @@ impl JournalApplication {
                     _ => {}
                 }
             }
-            self.known_slots.insert(slot, retired);
+            match layout {
+                LayoutStream::Slot(slot) => {
+                    self.known_slots.insert(slot, retired);
+                }
+                LayoutStream::Display(id) => self.known_displays.note_stream(id, retired),
+            }
         }
         if events.iter().any(|recorded| {
             !matches!(
@@ -561,7 +577,9 @@ impl JournalApplication {
         let opening = self.opening.get_mut(&session.id);
         let stream = match opening.as_ref().map(|opening| &opening.selection) {
             Some(
-                selection @ (EngineSelection::Slot { .. } | EngineSelection::ImportedSlot { .. }),
+                selection @ (EngineSelection::Slot { .. }
+                | EngineSelection::ImportedSlot { .. }
+                | EngineSelection::Display { .. }),
             ) => selection.layout_stream().map(LayoutStream::stream_name),
             Some(EngineSelection::FreshHeadless) => engine_binding
                 .as_ref()
@@ -574,8 +592,14 @@ impl JournalApplication {
         let Some(stream) = stream else {
             return Ok(());
         };
-        if let Some(slot) = LayoutStream::parse(&stream).and_then(LayoutStream::slot) {
-            self.known_slots.entry(slot).or_insert(false);
+        match LayoutStream::parse(&stream) {
+            Some(LayoutStream::Slot(slot)) => {
+                self.known_slots.entry(slot).or_insert(false);
+            }
+            Some(LayoutStream::Display(id)) if self.known_displays.entry(id).is_none() => {
+                self.known_displays.note_stream(id, false);
+            }
+            Some(LayoutStream::Display(_)) | None => {}
         }
         let Some(events) = batch.streams.get(&stream) else {
             return Ok(());

@@ -5,12 +5,28 @@ use tasty_core::STRUCTURE_STREAM_PREFIX;
 use tasty_event_store::StreamId;
 
 const SLOT: &str = "slot-";
+const DISPLAY: &str = "display-";
 const VIEW_KEY_PREFIX: &str = "view:";
 
-/// 영속 레이아웃 하나의 식별. 메인 창 레이아웃은 슬롯 번호로 가린다.
+/// 디스플레이 윈도우 레이아웃의 영속 번호. 은퇴하거나 손상된 번호도 다시 쓰지 않는다.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub(crate) struct DisplayId(pub(crate) u32);
+
+impl std::fmt::Display for DisplayId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// 영속 레이아웃 하나의 식별. 메인 창 레이아웃은 슬롯 번호로, 디스플레이 윈도우 레이아웃은
+/// [`DisplayId`]로 가린다. 두 줄은 이름이 겹치지 않는다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum LayoutStream {
     Slot(u32),
+    Display(DisplayId),
 }
 
 impl LayoutStream {
@@ -18,13 +34,17 @@ impl LayoutStream {
     fn local_name(self) -> String {
         match self {
             Self::Slot(slot) => format!("{SLOT}{slot}"),
+            Self::Display(id) => format!("{DISPLAY}{id}"),
         }
     }
 
     fn parse_local(name: &str) -> Option<Self> {
-        name.strip_prefix(SLOT)
-            .and_then(|slot| slot.parse::<u32>().ok())
-            .map(Self::Slot)
+        if let Some(slot) = name.strip_prefix(SLOT) {
+            return slot.parse::<u32>().ok().map(Self::Slot);
+        }
+        name.strip_prefix(DISPLAY)
+            .and_then(|id| id.parse::<u32>().ok())
+            .map(|id| Self::Display(DisplayId(id)))
     }
 
     /// 구조 stream 이름.
@@ -62,13 +82,14 @@ impl LayoutStream {
     pub(crate) fn slot(self) -> Option<u32> {
         match self {
             Self::Slot(slot) => Some(slot),
+            Self::Display(_) => None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::LayoutStream;
+    use super::{DisplayId, LayoutStream};
 
     #[test]
     fn layout_stream_round_trips() {
@@ -82,5 +103,17 @@ mod tests {
         assert_eq!(LayoutStream::parse("structure:slot-x"), None);
         assert_eq!(LayoutStream::parse("view:slot-7"), None);
         assert_eq!(LayoutStream::parse_view_key("structure:slot-7"), None);
+
+        let display = LayoutStream::Display(DisplayId(7));
+        assert_eq!(display.stream_name(), "structure:display-7");
+        assert_eq!(display.view_key(), "view:display-7");
+        assert_eq!(display.view_folder(), "display-7");
+        assert_eq!(LayoutStream::parse(&display.stream_name()), Some(display));
+        assert_eq!(
+            LayoutStream::parse_view_key(&display.view_key()),
+            Some(display)
+        );
+        assert_ne!(display.stream_name(), slot.stream_name());
+        assert_eq!(display.slot(), None);
     }
 }

@@ -41,12 +41,12 @@ pub(super) fn load(
                 "saved View selection could not be read; using the default selection: {}",
                 unreadable.cause
             );
-            let slot =
-                slot(binding)?.ok_or("headless engines do not own a persistent View slot")?;
+            let layout = LayoutStream::parse(&binding.stream)
+                .ok_or("headless engines do not own a persistent View")?;
             Ok((
                 None,
                 Some(super::BindingIssue::ViewUnreadable {
-                    slot,
+                    layout,
                     preserved,
                     cause: unreadable.cause,
                 }),
@@ -303,10 +303,6 @@ pub(super) fn check_manifest(
     validate(saved, binding)
 }
 
-fn slot(binding: &EngineBinding) -> Result<Option<u32>, String> {
-    Ok(LayoutStream::parse(&binding.stream).and_then(LayoutStream::slot))
-}
-
 #[cfg(feature = "gui")]
 fn read_legacy(home: &Path, binding: &EngineBinding) -> Result<Option<StoredView>, String> {
     let Some(path) = path(home, binding)? else {
@@ -523,5 +519,60 @@ mod preserve_tests {
         assert_eq!(std::fs::read(directory.join("kept")).unwrap(), b"kept");
         let path = preserve_within(home.path()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"view");
+    }
+}
+
+#[cfg(test)]
+mod display_view_tests {
+    use super::*;
+    use crate::runtime::layout_stream::DisplayId;
+
+    /// 디스플레이 레이아웃의 View도 메인과 같이 읽지 못하면 원본을 남기고 그 레이아웃의 사실로 알린다.
+    #[test]
+    fn unreadable_display_view_is_preserved_and_reported_for_that_display() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("structure")).unwrap();
+        let store = tasty_event_store::EventStore::open(
+            &home.path().join("structure/journal.db"),
+            "journal",
+        )
+        .unwrap();
+        let layout = LayoutStream::Display(DisplayId(3));
+        let binding = EngineBinding {
+            journal_id: "journal".into(),
+            stream: layout.stream_name(),
+            incarnation: 1,
+            runtime_epoch: 1,
+            published_cut: None,
+            revision: None,
+        };
+        let sidecar = home
+            .path()
+            .join("structure/views")
+            .join(layout.view_folder())
+            .join("incarnation-1.json");
+        std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        std::fs::write(&sidecar, b"{unreadable display View}").unwrap();
+
+        let (view, issue) = load(&store, home.path(), &binding).unwrap();
+
+        assert!(view.is_none());
+        let Some(super::super::BindingIssue::ViewUnreadable {
+            layout: reported,
+            preserved,
+            ..
+        }) = issue
+        else {
+            panic!("expected an unreadable View issue, got {issue:?}");
+        };
+        assert_eq!(reported, layout);
+        assert_eq!(
+            std::fs::read(&sidecar).unwrap(),
+            b"{unreadable display View}"
+        );
+        assert_eq!(
+            std::fs::read(preserved).unwrap(),
+            b"{unreadable display View}"
+        );
     }
 }
