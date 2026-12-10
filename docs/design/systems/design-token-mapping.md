@@ -9,7 +9,7 @@
 | 디자인 토큰 | tasty Theme | mocha hex | 비고 |
 |---|---|---|---|
 | `bg-sidebar` | `mantle` | `#181825` | 사이드바·**탭 바** 등 한 단계 더 어두운 면 |
-| `bg-panel` | `base` | `#1e1e2e` | 패널형 팝업 본문 (remote_tool / port_scanner / file_handler_picker / file picker / 탐색기 Properties / 전송 진행·실패 / workflow 목록). workflow 목록의 검색 칸은 이 바탕 위 기본 바탕 Input 이다(시안 `DagWindow`). 팝업마다 배경은 정의의 `decl.shell`(셸 묶음)이 정하고 색은 `popup::draw::shell_colors`가 고른다 |
+| `bg-panel` | `base` | `#1e1e2e` | 패널형 팝업 본문 (remote_tool / port_scanner / file_handler_picker / file picker / 탐색기 Properties / 전송 진행·실패 / workflow 목록). workflow 목록의 검색 칸은 이 바탕 위 기본 바탕 Input 이다(시안 `WorkflowWindow`). 팝업마다 배경은 정의의 `decl.shell`(셸 묶음)이 정하고 색은 `popup::draw::shell_colors`가 고른다 |
 | `surface-raised` | `surface0` | `#313244` | 카드·입력·메뉴·command_palette 본문, secondary 버튼 fill |
 | `border-default` | `surface0` | `#313244` | |
 | `border-strong` | `surface1` | `#45475a` | 팝업 외곽선·강한 구분 |
@@ -27,8 +27,8 @@
 | `accent-primary` | `accent_primary()` | `#89b4fa` | primary 버튼·포커스·활성 탭 언더라인 |
 | `accent-danger` | `accent_danger()` | — | |
 | `accent-move` | `pink` | `#f5c2e7` | 이동 대기 대상 표시(`move-source-ring`·`move-source-glyph`). 상태나 알림 종류가 아닌 대기 중 동작 표시라 다른 accent와 겹치지 않는 색을 쓴다. Latte `#ea76cb` |
-| `accent-data` | `teal` | `#94e2d5` | workflow 입력 binding 엣지(`dag-edge-binding`). 한 task 의 값이 다른 task 로 넘어간다는 데이터 흐름 표시이며 상태색이 아니다 |
-| `accent-route` | `lavender` | `#b4befe` | workflow 전이 엣지(`dag-edge-transition`). 결과로 고른 경로 표시. `accent-attached`(`border_attached()`)와 primitive 가 같아도 역할이 다르다 |
+| `accent-data` | `teal` | `#94e2d5` | workflow 입력 binding 엣지(`workflow-edge-binding`). 한 task 의 값이 다른 task 로 넘어간다는 데이터 흐름 표시이며 상태색이 아니다 |
+| `accent-route` | `lavender` | `#b4befe` | workflow 전이 엣지(`workflow-edge-transition`). 결과로 고른 경로 표시. `accent-attached`(`border_attached()`)와 primitive 가 같아도 역할이 다르다 |
 | `os-macos-close` | `accent_macos_close()` | `#ec6a5e` | macOS 신호등 close (테마 불변 OS 리터럴, const `OS_MACOS_CLOSE`) |
 | `os-macos-min` | `accent_macos_min()` | `#f4bf4f` | macOS 신호등 minimize (const `OS_MACOS_MIN`) |
 | `os-macos-zoom` | `accent_macos_zoom()` | `#61c554` | macOS 신호등 zoom (const `OS_MACOS_ZOOM`) |
@@ -87,7 +87,7 @@ Tag는 모든 상태 variant가 `tag_bg()` 위에 그리고 테두리는 `tag_in
 
 | 디자인 토큰 | tasty Theme | 값 | 비고 |
 |---|---|---|---|
-| `state-dim-opacity` | `state_dim_opacity()` | `0.5` | 흐리게 표시하는 **항목**(preset 편집 중 비활성 영역)의 디밍. const `OPACITY_DISABLED`. `preset-cfg-dim-opacity`(`preset_cfg_dim_opacity()`)가 이 값을 가리킨다. 사용자가 읽는 글자는 곱하지 않는다. 꺼진 hook 행과 plugin 행은 `text-muted`, 잘라내기 대기는 `cut-pending-fg`(→ `text-muted`)와 `cut-pending-font-style`(italic)을 쓴다. `cut-pending-opacity`와 `dag-edge-dim-opacity`는 DEPRECATED이며 읽는 코드가 없다. **disabled 컨트롤 신호가 아니다** — disabled 컨트롤은 아래 `state-disabled-*` 박스와 잉크로 그리고 opacity를 곱하지 않는다 |
+| `state-dim-opacity` | `state_dim_opacity()` | `0.5` | 흐리게 표시하는 **항목**(preset 편집 중 비활성 영역)의 디밍. const `OPACITY_DISABLED`. `preset-cfg-dim-opacity`(`preset_cfg_dim_opacity()`)가 이 값을 가리킨다. 사용자가 읽는 글자는 곱하지 않는다. 꺼진 hook 행과 plugin 행은 `text-muted`, 잘라내기 대기는 `cut-pending-fg`(→ `text-muted`)와 `cut-pending-font-style`(italic)을 쓴다. `cut-pending-opacity`와 `workflow-edge-dim-opacity`는 DEPRECATED이며 읽는 코드가 없다. **disabled 컨트롤 신호가 아니다** — disabled 컨트롤은 아래 `state-disabled-*` 박스와 잉크로 그리고 opacity를 곱하지 않는다 |
 | `opacity-dimmed` | `opacity_dimmed()` | `0.75` | 진행 중이라 물러난 내용(재로드 중인 배너 본문). const `OPACITY_DIMMED`. 흐려져도 4.5:1 대비를 유지한다 |
 | `tint-fill-alpha` | `tint_fill_alpha()` | `0.12` | accent 로 옅게 깐 채움. const `TINT_FILL_ALPHA` |
 | `tint-border-alpha` | `tint_border_alpha()` | `0.36` | 같은 accent 의 테두리. const `TINT_BORDER_ALPHA`. **짝으로 쓰는 것이 기본**이고 승인된 부분 사용 하나(채움만: misc/script 배지) |

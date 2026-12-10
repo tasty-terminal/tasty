@@ -33,7 +33,7 @@ mod state_ink;
 /// 파생 잉크의 최소 대비 맞춤(합성·대비·탐색과 Theme의 맞춤 기록).
 pub mod ink_fit;
 
-/// DAG 표시 색의 color-mix 수기 접근자 (`impl Theme`).
+/// workflow 표시 색의 color-mix 수기 접근자 (`impl Theme`).
 mod workflow_mix;
 
 /// 중첩 color-mix를 정본처럼 마지막에 한 번 반올림하는 반올림 전 혼합 값.

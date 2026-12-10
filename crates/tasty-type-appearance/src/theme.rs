@@ -1671,7 +1671,7 @@ impl Theme {
         OPACITY_DIMMED
     }
 
-    /// 흐려진 DAG 노드의 opacity. `semantic.node-dim-opacity`.
+    /// 흐려진 workflow 노드의 opacity. `semantic.node-dim-opacity`.
     /// 노드는 선택할 수 있고 글자를 읽어야 해서 Latte에서는 흐리지 않는다.
     #[inline]
     pub fn node_dim_opacity(&self) -> f32 {

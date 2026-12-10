@@ -26,7 +26,7 @@ impl Theme {
     }
 
     /// Mocha는 `accent`, Latte는 `color-mix(accent percent%, ground)`인 잉크의 반올림 전 값. 이 잉크를 다시
-    /// 섞는 식(DAG block 채움)은 이 값을 섞고, 잉크 자신은 이 값을 반올림한다.
+    /// 섞는 식(workflow block 채움)은 이 값을 섞고, 잉크 자신은 이 값을 반올림한다.
     pub(crate) fn latte_mixed_ink(
         &self,
         accent: HexColor,
@@ -531,7 +531,7 @@ impl Theme {
         self.band(self.crust, BLACK)
     }
 
-    /// DAG binding 선처럼 데이터 흐름을 그리는 진한 글리프. `semantic.accent-data-strong`.
+    /// workflow binding 선처럼 데이터 흐름을 그리는 진한 글리프. `semantic.accent-data-strong`.
     #[inline]
     pub(crate) fn accent_data_strong_canonical(&self) -> HexColor {
         self.band(

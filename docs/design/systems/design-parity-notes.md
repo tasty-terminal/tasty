@@ -362,7 +362,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   결과를 반올림하지 않는다. 안쪽 잉크를 반올림 전 값 `UnroundedMix`(`unrounded_mix.rs`)로 받아 섞고
   마지막에 한 번 반올림한다. `mix_srgb_premultiplied` 도 같은 타입으로 계산한다.
 - **근거**: 호출자는 `theme.rs`(`plugin_avatar_*`·`preset_split_zone_bg`·`explorer_drop_target_bg`·
-  `file_drop_overlay_*`)·`state_ink.rs`(`tint()`·`tint_border()` 포함)·`dag_mix.rs`·`notification_ink.rs`·
+  `file_drop_overlay_*`)·`state_ink.rs`(`tint()`·`tint_border()` 포함)·`workflow_mix.rs`·`notification_ink.rs`·
   `approval_danger.rs`·`explorer_marquee.rs` 다.
   최종 변환 `HexColor::to_egui`(`crates/tasty-type-appearance/src/color.rs`)가
   sRGB 바이트에 알파를 곱해 premultiplied 색을 만든다. egui 렌더러가 sRGB 바이트 공간에서 합성하므로 CSS

@@ -5,7 +5,7 @@ Task DAG 를 화면에 그리기 전에 필요한 **"어느 노드를 어디에 
 
 - crate: [`crates/tasty-dag-layout`](../../crates/tasty-dag-layout)
 - 공개 API: `layout_dag(node_ids, edges, cfg) -> GraphLayout`
-- 소비처: DAG surface / popup / 미니맵 / 갤러리 specimen (렌더는 이 crate 밖)
+- 소비처: workflow surface / popup / 미니맵 / 갤러리 specimen (렌더는 이 crate 밖)
 
 ## 공개 API
 
@@ -54,8 +54,8 @@ pub struct EdgeRoute {
 
 ## Theme 를 의존하지 않는 이유
 
-`LayoutConfig` 기본값이 디자인 확정치(`component.dag-node-width/height` = 168×48,
-`dag-layer-gap` = 32, `dag-sibling-gap` = 24)와 같지만, crate 는 `Theme` 를 의존하지
+`LayoutConfig` 기본값이 디자인 확정치(`component.workflow-node-width/height` = 168×48,
+`workflow-layer-gap` = 32, `workflow-sibling-gap` = 24)와 같지만, crate 는 `Theme` 를 의존하지
 않고 **호출자가 토큰 값을 주입**한다. 순수 계산 crate 가 appearance 레이어를 끌어오면
 필요 없는 외부 의존성이 생긴다.
 
@@ -121,7 +121,7 @@ pub struct EdgeRoute {
 ## 엣지 라우팅
 
 `EdgeRoute.points` 는 **꺾임점 좌표까지만** 책임진다. 직교(orthogonal) 세그먼트와
-elbow 반경(`component.dag-edge-corner-radius`), 화살촉은 렌더가 이 폴리라인을 펴서
+elbow 반경(`component.workflow-edge-corner-radius`), 화살촉은 렌더가 이 폴리라인을 펴서
 만든다.
 
 꺾임점이 이 crate 의 책임인 이유: 레이어를 건너뛰는 엣지가 어디를 지나야 하는지는
@@ -161,7 +161,7 @@ elbow 반경(`component.dag-edge-corner-radius`), 화살촉은 렌더가 이 폴
 수십 노드라 그 구간에서는 품질 이득을 그대로 가져가고, 큰 그래프에서만 교차 일부를
 허용하고 계산 비용을 줄인다.
 
-> **소비처 주의**: 200 노드 구간이 한 프레임(16ms)에 아슬아슬하다. DAG 화면은
+> **소비처 주의**: 200 노드 구간이 한 프레임(16ms)에 아슬아슬하다. workflow 화면은
 > **매 프레임 재계산하지 말고 캐시**한다. 위치 안정성 불변식대로 캐시 키는
 > `(node_ids, edges, LayoutConfig)` 뿐이고 task 상태는 넣지 않는다 — 그래야 0.5 초
 > 폴링에서 상태만 바뀔 때 재계산이 아예 일어나지 않는다.

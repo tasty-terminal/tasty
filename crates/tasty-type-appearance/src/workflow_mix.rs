@@ -1,4 +1,4 @@
-//! DAG 표시 색의 수기 접근자. design 의 DAG 상태·block·주기·러너 채움은 accent 를 surface-raised 나
+//! workflow 표시 색의 수기 접근자. design 의 workflow 상태·block·주기·러너 채움은 accent 를 surface-raised 나
 //! bg-panel 에 섞는 color-mix 식이라 생성기가 건너뛴다. 디자인 JSON의 해당 식이 바뀌면 함께
 //! 갱신해야 한다. 채움과 transparent와 섞는 테두리 모두 반투명 강조색에서도 정본 color-mix의 알파 규칙을
 //! 따르도록 `mix_srgb_premultiplied`로 섞는다(테두리는 강조색 알파에 비율을 곱한다).

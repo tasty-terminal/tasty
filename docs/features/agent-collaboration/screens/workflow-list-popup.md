@@ -1,7 +1,7 @@
 # workflow 목록 popup
 
 - **부모 기획**: [../index.md](../index.md)
-- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/dag_surfaces.jsx` 의 `DagWindow` · `dagRowItems`
+- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` · `workflowRowItems`
 - **popup id**: `workflow_list` · **스코프**: `PopupScope::Workspace`
 
 workflow 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로 점유하는
@@ -45,7 +45,7 @@ trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
   아니라 의존 연결성에서 도출됐다는 표시다(도출 규칙은 [부모 기획](../index.md)).
 - **입력 대기 수** — agent 세션이 사람의 입력을 기다리는 task(`state_counts.awaiting_input`)가
   있을 때만 rollup 앞에 고정폭 caption 으로 `! {n} needs input`(`workflow_list.awaiting`)을
-  `dag-phase-awaiting-label` 색으로 붙인다. rollup 은 그대로 실행 중이다.
+  `workflow-phase-awaiting-label` 색으로 붙인다. rollup 은 그대로 실행 중이다.
 - **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. workflow의 대표 상태는 아래의
   7종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
   `-label` 색상에서 읽는다.
@@ -77,7 +77,7 @@ trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
 
 부분 실패(`partially_failed`)는 더 진행할 수 없고 복구되지 않은 실패가 있지만 끝까지 성공한
 갈래도 있는 workflow 다. workflow 요약 전용 상태라 task 하나의 상태로는 나오지 않는다. 글리프 `◒`,
-색 `dag-status-partially-failed*`(accent-attention), 라벨 `workflow.status.partially_failed`
+색 `workflow-status-partially-failed*`(accent-attention), 라벨 `workflow.status.partially_failed`
 (en `PARTIALLY FAILED`, ko `일부 실패`, ja `一部失敗`)를 쓴다. workflow 화면의 workflow 선택 목록도 같은
 글리프를 붙인다.
 
@@ -148,7 +148,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 | 다른 workspace 활성 | popup 자체가 그려지지 않는다. 복귀 시 상태 그대로 다시 뜬다 |
 | 디테일 안의 상태들 | [그래프 surface 문서](../../../surfaces/workflow-graph/screens/graph.md#상태별-시각) 와 동일 |
 
-빈 목록 세 경우는 workflow surface 와 같은 공용 `tasty_ui_widgets::paint_workflow_empty`로 목록 영역(검색 줄·토글 줄과 푸터 사이)의 세로 가운데에 그린다. 갤러리 `dag-states` 예제가 workflow 없음과 검색 무매치 두 경우를 같은 함수와 같은 문구 키로 보여 준다.
+빈 목록 세 경우는 workflow surface 와 같은 공용 `tasty_ui_widgets::paint_workflow_empty`로 목록 영역(검색 줄·토글 줄과 푸터 사이)의 세로 가운데에 그린다. 갤러리 `workflow-states` 예제가 workflow 없음과 검색 무매치 두 경우를 같은 함수와 같은 문구 키로 보여 준다.
 
 ## 갱신과 비용
 
@@ -170,8 +170,8 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 
 ## 시각 소스
 
-`ui_kits/terminal/overlays/dag_surfaces.jsx` 의 `DagWindow` / `dagRowItems` — 픽셀·토큰·
-레이아웃 수치의 단일 출처. 크기 560 × 460 은 `component.dag-popup-width` / `-height` 토큰이다.
+`ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` / `workflowRowItems` — 픽셀·토큰·
+레이아웃 수치의 단일 출처. 크기 560 × 460 은 `component.workflow-popup-width` / `-height` 토큰이다.
 
 디테일 뷰의 배치는 시안과 같다 — 헤더 없음, back bar actions 슬롯이 줌 클러스터와 러너
 배지를 든다. 렌더는 여전히 그래프 화면 한 벌이고, **헤더와 조작 버튼의 위치**만 `WorkflowChrome` 두
@@ -179,5 +179,5 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 
 ## 갤러리 specimen
 
-`cargo run -p tasty-gallery` → **Layouts** 페이지의 `Task DAG · list rows & workspace popup`
-섹션. 목록 행 5 종(`dag-rows`, 부분 실패 `docs-publish` 와 입력 대기 표시 포함), 560 × 460 popup 목록 뷰(`dag-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`dag-window-detail`)를 전시한다.
+`cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · list rows & workspace popup`
+섹션. 목록 행 5 종(`workflow-rows`, 부분 실패 `docs-publish` 와 입력 대기 표시 포함), 560 × 460 popup 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.

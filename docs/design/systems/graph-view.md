@@ -13,7 +13,7 @@
 | 틀과 Drawer | `graph_view/frame.rs` | `GraphFrame`(탭 surface 또는 popup), `graph_with_drawer`(폭 288의 오버레이, 480 미만에서 전체 폭), `drawer_body`와 상세 행 함수 |
 | workflow 카드 | `graph_view/workflow_card.rs` | `WorkflowStatus`, 상태 색, `paint_workflow_card`. 카드 문구는 `WorkflowCardView`로 받는다 |
 
-카드 내용, 간선 잉크, 흐림 판정은 `GraphPainter`가 정한다. 본체 workflow는 `src/adapters/ui/surface/workflow_graph/canvas.rs`의 `WorkflowPainter`, 갤러리는 `catalog/components/dag/canvas.rs`의 `SamplePainter`를 쓴다.
+카드 내용, 간선 잉크, 흐림 판정은 `GraphPainter`가 정한다. 본체 workflow는 `src/adapters/ui/surface/workflow_graph/canvas.rs`의 `WorkflowPainter`, 갤러리는 `catalog/components/workflow/canvas.rs`의 `SamplePainter`를 쓴다.
 
 ## 데이터 소스
 

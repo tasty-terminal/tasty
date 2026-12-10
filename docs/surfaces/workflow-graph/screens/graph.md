@@ -1,7 +1,7 @@
 # workflow 그래프 surface 화면
 
 - **부모 기획**: [workflow-graph](../index.md)
-- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/dag_view.jsx` · `vendor/ui_kits/terminal/overlays/dag_surfaces.jsx` · `vendor/gallery/dag/index.jsx`
+- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_view.jsx` · `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` · `vendor/gallery/workflow/index.jsx`
 - **kind**: `workflow_graph` (host builtin)
 
 workspace 의 workflow 를 노드/엣지 그래프로 **관찰**하는 화면이다. 노드 편집기가 아니다 —
@@ -23,9 +23,9 @@ tasty split --level surface --surface <SID> --type workflow_graph
 
 | 영역 | 요소 |
 |------|------|
-| 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · `완료/전체` 진척(`font-label` caption 글꼴, `dag-header-count-fg` 색. 건너뛴 task 가 있으면 뒤에 ` · {n} skipped ({k} not selected)`, 목록 행과 같은 규칙) · 러너 배지 · 재개 힌트 · 새로고침 |
+| 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · `완료/전체` 진척(`font-label` caption 글꼴, `workflow-header-count-fg` 색. 건너뛴 task 가 있으면 뒤에 ` · {n} skipped ({k} not selected)`, 목록 행과 같은 규칙) · 러너 배지 · 재개 힌트 · 새로고침 |
 | 사이클 배너 | 의존성 사이클일 때만. 사이클을 이루는 task id 나열 |
-| 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `dag-canvas-bg`) · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
+| 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `workflow-canvas-bg`) · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
 | 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 + 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/종료코드/작업 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼) |
 
 - **노드 상태**는 색·글리프·텍스트로 함께 표시한다. 축소하면 글리프와 텍스트가
@@ -42,7 +42,7 @@ tasty split --level surface --surface <SID> --type workflow_graph
   a person in the {provider} session · {대기 시간}" 이다. 이유가 없는 노드는 첫 줄만 보인다.
 - **실행 중 세부 단계**(v2 task 의 `phase`)는 카드에 이렇게 보인다. `executing` 은 일반 실행 중
   카드다. `awaiting_input`(agent 세션이 사람의 입력을 기다림)은 바·테두리·배경·글리프·라벨을 모두
-  needs-input 노랑(`dag-phase-awaiting*`)으로 바꾸고, 글리프 `!` 와 라벨 `NEEDS INPUT` 을 쓰며,
+  needs-input 노랑(`workflow-phase-awaiting*`)으로 바꾸고, 글리프 `!` 와 라벨 `NEEDS INPUT` 을 쓰며,
   소요 시간 자리에 기다린 시간을 보인다. compact 티어에서도 카드 색으로 읽힌다.
   `postprocessing`·`retry_wait` 는 실행 중 색 그대로 라벨만 `POSTPROCESS · RUN n`·`RETRY WAIT · RUN n`
   으로 바꾼다. n 은 후처리 실행 번호다. v1 task 는 세부 단계가 없다.
@@ -55,10 +55,10 @@ tasty split --level surface --surface <SID> --type workflow_graph
   binding 한 줄만 그린다(binding 이 순서를 이미 뜻한다). 이 축약은 그리기에서만 하고
   `agent.task_graph` JSON 엣지는 두 선언을 모두 낸다. `one_of` binding 은 원본마다 한 줄이다.
   전이 엣지는 선택 상태에 따라 굵기와 잉크만 바뀐다: `pending` 1px, `selected` 2px,
-  `not_selected`·`unavailable` 은 죽은 경로와 같은 `dag-edge-dim` 실선 잉크로 둔다(숨기지 않는다). 관계는 파선 무늬가 알리고, 선택 노드의 강조색이 가장 앞선다.
-- 파선 배열은 vendor 토큰 `dag-edge-dash-*`(strokeStyle)를 본체 `WorkflowRelation::dash` 와 갤러리
+  `not_selected`·`unavailable` 은 죽은 경로와 같은 `workflow-edge-dim` 실선 잉크로 둔다(숨기지 않는다). 관계는 파선 무늬가 알리고, 선택 노드의 강조색이 가장 앞선다.
+- 파선 배열은 vendor 토큰 `workflow-edge-dash-*`(strokeStyle)를 본체 `WorkflowRelation::dash` 와 갤러리
   `Rel::dash` 두 곳에 옮겨 둔 것이다. 루트 패키지 시험 `edge_dashes_match_the_vendor_tokens` 와
-  갤러리 `dash_tokens` 시험(`crates/tasty-gallery/src/catalog/components/dag.rs`)이 각각 토큰 JSON 원본과 양방향으로 대조한다(토큰마다 관계 하나,
+  갤러리 `dash_tokens` 시험(`crates/tasty-gallery/src/catalog/components/workflow.rs`)이 각각 토큰 JSON 원본과 양방향으로 대조한다(토큰마다 관계 하나,
   실선 관계에는 토큰 없음). 색은 두 곳 모두 같은 Theme 접근자를 쓴다.
   선택 노드에 연결된 엣지는 강조색으로 표시한다.
 - **러너 배지**는 `idle` / `active` / `stopped` / `crashed`를 구분한다.
@@ -131,10 +131,10 @@ tasty split --level surface --surface <SID> --type workflow_graph
 | workspace 에 task 없음 | "No tasks in this workspace" + 해당 workspace id 가 박힌 `task-create` 명령 |
 | 지정한 workflow 가 사라짐 | "workflow not found: `<id>`" + 헤더에서 다른 workflow 를 고르라는 안내. **다른 workflow 로 자동 전환하지 않는다** |
 | 사이클 | 배너 + 사이클 노드 테두리 경고색. 그래프는 그대로 그린다(레이아웃 엔진이 역엣지를 걷어내고 배치한다) |
-| 죽은 경로 | 실패/취소/스킵의 하류 중 아직 terminal 이 아닌 노드는 흐리게, 그 엣지는 불투명도 없이 `dag-edge-dim` 잉크로. `fallback` 엣지는 상류 실패가 발동 조건이라 전파하지 않는다 |
+| 죽은 경로 | 실패/취소/스킵의 하류 중 아직 terminal 이 아닌 노드는 흐리게, 그 엣지는 불투명도 없이 `workflow-edge-dim` 잉크로. `fallback` 엣지는 상류 실패가 발동 조건이라 전파하지 않는다 |
 | 폴링 실패 | 마지막으로 성공한 그래프를 그대로 둔다(일시적 실패로 그래프가 사라졌다 나타나면 더 혼란스럽다) |
 
-task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::paint_workflow_empty`로 그린다. 갤러리 `dag-states` 예제도 같은 함수와 같은 문구 키를 쓴다. 글리프(24, glyph-dim. 두 바탕과 popup이 같은 잉크) · 제목(body, text-secondary) · 안내(caption, text-muted, measure-sm 폭 줄바꿈)를 `spacing_sm` 간격으로 가운데에 쌓고, 안내의 백틱 구간은 code run으로 그린다. 안내는 줄마다 가운데에 맞추므로 다음 줄로 넘어간 명령도 가운데에 온다.
+task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::paint_workflow_empty`로 그린다. 갤러리 `workflow-states` 예제도 같은 함수와 같은 문구 키를 쓴다. 글리프(24, glyph-dim. 두 바탕과 popup이 같은 잉크) · 제목(body, text-secondary) · 안내(caption, text-muted, measure-sm 폭 줄바꿈)를 `spacing_sm` 간격으로 가운데에 쌓고, 안내의 백틱 구간은 code run으로 그린다. 안내는 줄마다 가운데에 맞추므로 다음 줄로 넘어간 명령도 가운데에 온다.
 
 ## 갱신과 비용
 
@@ -151,8 +151,8 @@ task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::pa
 
 ## 시각 소스
 
-`ui_kits/terminal/overlays/dag_view.jsx` · `dag_surfaces.jsx` · `gallery/dag.jsx` — 픽셀·토큰·
-레이아웃 수치의 단일 출처. 토큰은 `component.dag-*`([theme](../../../design/systems/theme.md)).
+`ui_kits/terminal/overlays/workflow_view.jsx` · `workflow_surfaces.jsx` · `gallery/workflow/index.jsx` — 픽셀·토큰·
+레이아웃 수치의 단일 출처. 토큰은 `component.workflow-*`([theme](../../../design/systems/theme.md)).
 
 디자인 시안은 위→아래를 기본 방향으로 그렸지만 구현 기본값은 **좌→우** 다 —
 `agent.task_graph --format dot` 이 `rankdir=LR` 을 내보내 CLI 출력과 방향이 일치하고,
@@ -160,13 +160,13 @@ task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::pa
 
 ## 갤러리 specimen
 
-`cargo run -p tasty-gallery` → **Layouts** 페이지의 `Task DAG · canvas & nodes` /
-`Task DAG · chrome, detail & surface` 두 섹션. 캔버스 · 노드 8 상태 · 종류 5 · LOD 3 티어 ·
+`cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · canvas & nodes` /
+`Workflows · chrome, detail & surface` 두 섹션. 캔버스 · 노드 8 상태 · 종류 5 · LOD 3 티어 ·
 엣지 5 관계 · 전이 선택 4 상태와 미선택 노드 · 줌 클러스터 + 미니맵 · 러너 배지 5 상태 · 노드 상세 · 빈 상태와 사이클 배너 ·
 풀탭 서피스(넓은/320px) 를 전시한다.
 
 갤러리는 main 바이너리를 의존할 수 없어 이 화면의 specimen 은 **별도 구현**이다(좌표 계산만은
 `tasty-dag-layout` 을 직접 불러 본체와 같은 코드를 쓴다). 미러가 본체와 어긋난 지점,
 시안 대비 의도적 차이(글리프 치환 · 재개 힌트 문구 · 기본 방향)는
-[design-gallery-mapping](../../../design/systems/design-gallery-mapping.md#task-dag--surface--canvas--node-layouts)
+[design-gallery-mapping](../../../design/systems/design-gallery-mapping.md#workflows--surface--canvas--node-layouts)
 의 3자 매핑 표에 기록한다.

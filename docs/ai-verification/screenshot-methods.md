@@ -348,9 +348,9 @@ B="${TMPDIR:-/tmp}/tasty-shots"; mkdir -p "$B"
 # 여러 페이지 한 방에 (init 1회): idx 1=Components(Button·Badge·MenuItem…), 3=Overlays, 6=Chrome
 TASTY_GALLERY_SHOT="1:$B/components.png,3:$B/overlays.png,6:$B/chrome.png" ./target/debug/tasty-gallery
 
-# 페이지 중간 섹션(Layouts 페이지의 Task DAG)을 전폭으로
+# 페이지 중간 섹션(Layouts 페이지의 Workflows)을 전폭으로
 TASTY_GALLERY_SIZE=1360x1000 \
-  TASTY_GALLERY_SHOT="4@5200:$B/dag-canvas.png,4@11000:$B/dag-surface.png" ./target/debug/tasty-gallery
+  TASTY_GALLERY_SHOT="4@5200:$B/workflow-canvas.png,4@11000:$B/workflow-surface.png" ./target/debug/tasty-gallery
 
 # 같은 페이지를 Latte 로
 TASTY_GALLERY_THEME=latte TASTY_GALLERY_SHOT="3:$B/overlays-latte.png" ./target/debug/tasty-gallery

@@ -271,7 +271,7 @@ fn tint_border_accessors_match_the_design_mix() {
     ]);
 }
 
-/// DAG block 티어 채움 `workflow-*-block-bg`(상태색 55% + surface-raised).
+/// workflow block 티어 채움 `workflow-*-block-bg`(상태색 55% + surface-raised).
 #[test]
 fn workflow_block_fill_accessors_match_the_design_mix() {
     assert_accessors_match(&[
@@ -420,7 +420,7 @@ fn design_mix_paths(set: &TokenSet) -> Vec<String> {
 }
 
 /// 계산기가 page 정본 계산과 같다. DTCG의 color-mix 토큰 전부를 Mocha·Latte에서 page `ground-ink-rules.json`
-/// 값과 대조한다. 중첩 식(DAG block 채움이 raised 잉크 식을 섞는다)은 안쪽 결과를 반올림하면 page와 갈린다.
+/// 값과 대조한다. 중첩 식(workflow block 채움이 raised 잉크 식을 섞는다)은 안쪽 결과를 반올림하면 page와 갈린다.
 #[test]
 fn the_mix_reader_matches_the_page_rules_values() {
     let set = dtcg::parse(DTCG_JSON).expect("vendor json must parse");
@@ -518,7 +518,7 @@ fn tint_border_multiplies_a_translucent_accent_alpha() {
     assert_eq!(th.tag_warning_border(), expected, "tag-warning-border");
 }
 
-/// DAG block 채움은 반투명 강조색의 알파를 color-mix 규칙대로 섞는다(바탕 알파를 그대로 쓰지 않는다).
+/// workflow block 채움은 반투명 강조색의 알파를 color-mix 규칙대로 섞는다(바탕 알파를 그대로 쓰지 않는다).
 #[test]
 fn workflow_block_fill_mixes_a_translucent_accent_alpha() {
     let th = user_theme(MOCHA_TOML_TEXT, false, TRANSLUCENT_SKY);

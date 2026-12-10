@@ -372,7 +372,7 @@ pub const SEMANTIC_COLOR_ACCESSOR_GEN: &[(&str, &str, &str)] = &[
     ("semantic.accent-attached", "border_attached", "lavender"),
     // 이동 대기 표시는 상태나 알림 종류가 아닌 별도 역할이다.
     ("semantic.accent-move", "accent_move", "pink"),
-    // DAG 입력 binding(값 전달)과 결과로 고른 전이 경로. 원격 연결·연결 표시와 색이 같아도 역할을 구분한다.
+    // workflow 입력 binding(값 전달)과 결과로 고른 전이 경로. 원격 연결·연결 표시와 색이 같아도 역할을 구분한다.
     ("semantic.accent-data", "accent_data", "teal"),
     ("semantic.accent-route", "accent_route", "lavender"),
     // 장식과 주의 환기는 색이 같아도 역할을 구분한다.
