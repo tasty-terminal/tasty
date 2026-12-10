@@ -44,7 +44,42 @@ impl App {
                     }
                 }
                 InputEvent::Checkpoint(sequence) => hub.acknowledge_input(client, sequence),
+                InputEvent::ReceiptedPaste(paste) => {
+                    // The engine holding the named subscription answers; without one the shared
+                    // admission decides the reason as it would for any absent target.
+                    let mut result = None;
+                    self.any_engine(|engine| {
+                        if !engine.has_input_target(paste.surface_id, client) {
+                            return false;
+                        }
+                        result = Some(crate::remote::subscription::admit_receipted_paste(
+                            hub,
+                            client,
+                            Some(engine),
+                            &paste,
+                        ));
+                        true
+                    });
+                    let result = result.unwrap_or_else(|| {
+                        crate::remote::subscription::admit_receipted_paste(
+                            hub, client, None, &paste,
+                        )
+                    });
+                    hub.reply_input_receipt(client, paste.epoch, paste.sequence, result);
+                }
+                InputEvent::InputReceiptOptIn => {
+                    if hub.enable_input_receipt(client) {
+                        self.any_engine(|engine| {
+                            engine.announce_input_targets(client, hub);
+                            false
+                        });
+                    }
+                }
             }
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "attach_input_tests.rs"]
+mod tests;

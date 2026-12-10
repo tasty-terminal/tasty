@@ -2,7 +2,7 @@
 use crate::runtime::engine_access::EngineMut;
 use std::sync::Weak;
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag, encode_mux};
-use tasty_ipc::stream_hub::{PushResult, StreamHub};
+use tasty_ipc::stream_hub::{PushResult, ReceiptedPaste, StreamHub};
 
 pub(crate) struct Subscription {
     surface: u32,
@@ -13,7 +13,16 @@ pub(crate) struct Subscription {
     hub: StreamHub,
     mux: bool,
     events: tasty_terminal::AttachEventReceiver,
+    /// Receipted paste target token, announced with `StreamControl::InputTarget` to a connection
+    /// that opted in ([`StreamHub::announce_input_target`]). A new
+    /// subscription for the same surface (terminal replaced, re-attach) gets a new token, so a
+    /// token from an earlier subscription no longer matches.
+    token: u64,
 }
+
+/// Tokens only need to differ between subscriptions; one counter for the process keeps them
+/// distinct across engines as well.
+static NEXT_INPUT_TARGET_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 impl Subscription {
     /// 이 구독이 지금 출력을 보낼 수 있는지: 같은 holder의 ready grant, 같은 터미널 세대, 같은 연결.
     fn is_current(
@@ -96,6 +105,12 @@ impl EngineMut<'_> {
             hub.unregister_bound(client, &binding);
             return;
         }
+        // After the snapshot, so the token never precedes the attach descriptor. A connection that
+        // did not opt in gets no frame here and is never dropped for it.
+        let token = NEXT_INPUT_TARGET_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if !hub.announce_input_target(client, &binding, surface, token) {
+            return;
+        }
         self.remote.attach_subscriptions.insert(
             (surface, client),
             Subscription {
@@ -107,9 +122,95 @@ impl EngineMut<'_> {
                 hub: hub.clone(),
                 mux,
                 events,
+                token,
             },
         );
     }
+
+    /// Whether this engine holds the subscription a receipted paste names. Picks the engine
+    /// that answers the request; [`admit_receipted_paste`] then decides the result.
+    /// Only the GUI host has several engines to choose from.
+    #[cfg(any(feature = "gui", test))]
+    pub(crate) fn has_input_target(&self, surface: u32, client: u32) -> bool {
+        self.remote
+            .attach_subscriptions
+            .contains_key(&(surface, client))
+    }
+
+    /// Announces the tokens of this connection's current subscriptions once it opts in to
+    /// receipted pastes. A subscription the output poll would drop (grant, terminal generation, or
+    /// connection no longer current) is skipped and left for that poll to remove. Stops when the
+    /// connection ends because a token could not be queued.
+    pub(crate) fn announce_input_targets(&self, client: u32, hub: &StreamHub) {
+        let occupancy = &self.live.occupancy;
+        let terminals = &self.runtime.terminals;
+        let subscriptions = self.remote.attach_subscriptions.values();
+        for subscription in subscriptions.filter(|subscription| {
+            subscription.client == client
+                && subscription.is_current(
+                    occupancy.surface_lock(subscription.surface).as_ref(),
+                    terminals,
+                )
+        }) {
+            if !hub.announce_input_target(
+                client,
+                &subscription.binding,
+                subscription.surface,
+                subscription.token,
+            ) {
+                return;
+            }
+        }
+    }
+
+    /// Steps 2 to 4 of [`admit_receipted_paste`] for the engine that holds the named subscription.
+    fn admit_subscribed_paste(
+        &mut self,
+        client: u32,
+        paste: &ReceiptedPaste,
+    ) -> Result<(), &'static str> {
+        use tasty_ipc::stream::{
+            INPUT_RECEIPT_INPUT_CLOSED, INPUT_RECEIPT_NOT_HOLDER, INPUT_RECEIPT_TARGET_RETIRED,
+        };
+        let surface = paste.surface_id;
+        let Some(subscription) = self
+            .remote
+            .attach_subscriptions
+            .get(&(surface, client))
+            .filter(|subscription| subscription.token == paste.target_token)
+        else {
+            return Err(INPUT_RECEIPT_TARGET_RETIRED);
+        };
+        let occupancy = &self.live.occupancy;
+        // The token belongs to this grant, terminal generation, and connection; the output poll
+        // drops the subscription once any of them changes, so the target is gone before holder
+        // checks apply.
+        if !subscription.is_current(
+            occupancy.surface_lock(surface).as_ref(),
+            &self.runtime.terminals,
+        ) {
+            return Err(INPUT_RECEIPT_TARGET_RETIRED);
+        }
+        let holder = if occupancy.client_holds_workspace(client) {
+            occupancy.workspace_of_surface(surface).is_some_and(|ws| {
+                occupancy.workspace_attachment_ready(ws)
+                    && occupancy.workspace_holder(ws) == Some(client)
+            })
+        } else {
+            occupancy.surface_held_by(client) == Some(surface)
+        };
+        if !holder {
+            return Err(INPUT_RECEIPT_NOT_HOLDER);
+        }
+        self.runtime
+            .terminals
+            .get_mut(surface)
+            .ok_or(INPUT_RECEIPT_TARGET_RETIRED)?
+            .try_send_paste_with_ack(&paste.path)
+            .map(drop)
+            .map_err(|_| INPUT_RECEIPT_INPUT_CLOSED)
+    }
+
     pub(crate) fn poll_attach_subscriptions(&mut self) {
         self.poll_html_transfers();
         let grants: std::collections::HashMap<_, _> =
@@ -201,3 +302,29 @@ impl EngineMut<'_> {
         }
     }
 }
+
+/// The admission result of one receipted paste, shared by the GUI and headless loops so the same
+/// request gets the same reason. Checked in order: the connection opted in (`unsupported`), the
+/// token names its subscription and that subscription's grant, terminal generation, and connection
+/// are still current (`target_retired`), the connection passes the attach input holder and
+/// readiness checks (`not_holder`), the terminal input took the write (`input_closed`). The write
+/// wraps `path` in the bracketed paste mode read under the same terminal lock. `engine` is the
+/// engine holding the subscription the request names, if any.
+pub(crate) fn admit_receipted_paste(
+    hub: &StreamHub,
+    client: u32,
+    engine: Option<&mut EngineMut<'_>>,
+    paste: &ReceiptedPaste,
+) -> Result<(), &'static str> {
+    if !hub.accepts_input_receipt(client) {
+        return Err(tasty_ipc::stream::INPUT_RECEIPT_UNSUPPORTED);
+    }
+    engine.map_or(
+        Err(tasty_ipc::stream::INPUT_RECEIPT_TARGET_RETIRED),
+        |engine| engine.admit_subscribed_paste(client, paste),
+    )
+}
+
+#[cfg(test)]
+#[path = "subscription_tests.rs"]
+pub(crate) mod tests;

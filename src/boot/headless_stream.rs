@@ -116,6 +116,21 @@ fn apply_input_events(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut P
                 }
             }
             InputEvent::Checkpoint(sequence) => app.stream_hub.acknowledge_input(client, sequence),
+            InputEvent::ReceiptedPaste(paste) => {
+                let result = crate::remote::subscription::admit_receipted_paste(
+                    &app.stream_hub,
+                    client,
+                    Some(&mut *engine),
+                    &paste,
+                );
+                app.stream_hub
+                    .reply_input_receipt(client, paste.epoch, paste.sequence, result);
+            }
+            InputEvent::InputReceiptOptIn => {
+                if app.stream_hub.enable_input_receipt(client) {
+                    engine.announce_input_targets(client, &app.stream_hub);
+                }
+            }
         }
     }
 }
@@ -475,6 +490,109 @@ fn apply_disconnects(engine: &mut EngineMut<'_>, outcome: &mut PumpOutcome) {
 mod tests {
     use super::*;
     use tasty_ipc::stream::StreamControl;
+
+    // make_headless는 X11 시험 도구와 같이 Linux에서만 있다.
+    #[cfg(target_os = "linux")]
+    fn receipted(client: u32, sequence: u64, surface: u32, token: u64) -> PumpOutcome {
+        let mut outcome = PumpOutcome::default();
+        outcome.input_events.push((
+            client,
+            tasty_ipc::stream_hub::InputEvent::ReceiptedPaste(
+                tasty_ipc::stream_hub::ReceiptedPaste {
+                    epoch: 1,
+                    sequence,
+                    surface_id: surface,
+                    target_token: token,
+                    path: format!("/srv/{sequence}.png"),
+                },
+            ),
+        ));
+        outcome
+    }
+
+    /// Given 헤드리스 엔진의 구독, When 맞는 토큰과 옛 토큰의 붙여넣기를 받는다, Then 앞은 쓰고 수락,
+    /// 뒤는 쓰지 않고 거절을 요청마다 회신한다. Given 송신 큐가 가득 참, When 붙여넣기를 받는다, Then 쓰기는
+    /// 하되 회신을 넣지 못해 연결을 끝낸다(client는 회신 대신 연결 끊김을 본다).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_headless_loop_answers_every_receipted_paste_or_ends_the_connection() {
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut app = crate::app::preset_shutdown_tests::make_headless();
+        let hub = app.stream_hub.clone();
+        let (_, mut session) = crate::state::tests::test_state();
+        let mut engine = session.borrow_mut();
+        let (sid, client, rx, input, token) =
+            crate::remote::subscription::tests::attach_with_input(&mut engine, &hub);
+
+        let mut outcome = receipted(client, 1, sid, token);
+        outcome
+            .input_events
+            .extend(receipted(client, 2, sid, token + 1000).input_events);
+        apply_input_events(&mut app, &mut engine, &mut outcome);
+        assert_eq!(input.try_recv().ok(), Some(b"/srv/1.png".to_vec()));
+        assert!(input.try_recv().is_err(), "거절한 요청을 썼다");
+        let replies: Vec<StreamControl> = std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|frame| serde_json::from_slice(&frame.payload).expect("control"))
+            .collect();
+        assert_eq!(
+            replies,
+            [
+                StreamControl::InputReceipt {
+                    epoch: 1,
+                    sequence: 1,
+                    accepted: true,
+                    reason: None
+                },
+                StreamControl::InputReceipt {
+                    epoch: 1,
+                    sequence: 2,
+                    accepted: false,
+                    reason: Some(tasty_ipc::stream::INPUT_RECEIPT_TARGET_RETIRED.into())
+                },
+            ]
+        );
+
+        while hub.push(
+            client,
+            tasty_ipc::stream::StreamFrame::new(tasty_ipc::stream::StreamTag::Data, b"x".to_vec()),
+        ) == tasty_ipc::stream_hub::PushResult::Sent
+        {}
+        apply_input_events(&mut app, &mut engine, &mut receipted(client, 3, sid, token));
+        assert_eq!(input.try_recv().ok(), Some(b"/srv/3.png".to_vec()));
+        assert_eq!(hub.client_count(), 0, "회신을 잃고도 연결이 남았다");
+    }
+
+    /// 헤드리스 루프가 GUI 루프와 같은 요청에 같은 회신을 하는지 공통 사례로 잰다(밝힘 전후, 대상 없음, 틀린
+    /// 토큰, 밝히지 않은 다른 연결, 수락).
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_headless_loop_gives_the_shared_receipt_reasons() {
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut app = crate::app::preset_shutdown_tests::make_headless();
+        let hub = app.stream_hub.clone();
+        let (_, mut session) = crate::state::tests::test_state();
+        let mut engine = session.borrow_mut();
+        let fixture = crate::remote::subscription::tests::attach_without_opt_in(&mut engine, &hub);
+        let engine = std::cell::RefCell::new(engine);
+        crate::remote::subscription::tests::the_loop_gives_the_shared_receipt_reasons(
+            &hub,
+            fixture,
+            |events| {
+                let mut outcome = PumpOutcome {
+                    input_events: events,
+                    ..PumpOutcome::default()
+                };
+                apply_input_events(&mut app, &mut engine.borrow_mut(), &mut outcome);
+            },
+            |sid, client| {
+                crate::remote::subscription::tests::retire_target(
+                    &mut engine.borrow_mut(),
+                    sid,
+                    client,
+                );
+            },
+        );
+    }
 
     /// 헤드리스 루프가 받지 않은 크기 요청에 거절을 회신하고, 받은 요청은 tap 몫으로 남기는지.
     #[test]

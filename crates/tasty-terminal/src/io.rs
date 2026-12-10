@@ -284,6 +284,33 @@ impl Terminal {
         })
     }
 
+    /// Queue `path` as one paste, reporting admission failure like [`Self::try_send_key_with_ack`].
+    /// The bracketed paste mode is read under the same state lock that queues the bytes, so the
+    /// PTY reader cannot switch the mode between the read and the write.
+    pub fn try_send_paste_with_ack(
+        &mut self,
+        path: &str,
+    ) -> Result<WriteAck, mpsc::SendError<Vec<u8>>> {
+        let mut state = self.lock_state();
+        let bytes = if state.bracketed_paste() {
+            format!("\x1b[200~{path}\x1b[201~").into_bytes()
+        } else {
+            path.as_bytes().to_vec()
+        };
+        let sink = state
+            .sink
+            .as_ref()
+            .ok_or_else(|| mpsc::SendError(bytes.clone()))?;
+        sink.send(bytes)?;
+        let progress = sink.progress().clone();
+        state.enqueued_count += 1;
+        state.last_input_at = std::time::Instant::now();
+        Ok(WriteAck {
+            progress,
+            target: state.enqueued_count,
+        })
+    }
+
     /// Send keyboard input to PTY (non-blocking, queued to writer thread).
     pub fn send_key(&mut self, text: &str) {
         self.lock_state().write_input(text.as_bytes().to_vec());
@@ -314,6 +341,31 @@ mod tests {
     use std::sync::{Arc, Condvar, Mutex};
 
     use super::*;
+
+    /// 모드가 켜진 동안 접수한 붙여넣기는 표지로 감싸고, 꺼진 동안은 그대로 입력 큐에 넣는다.
+    #[test]
+    fn a_paste_is_queued_in_the_bracketed_mode_it_was_admitted_in() {
+        let mut terminal = crate::Terminal::new_detached(40, 12);
+        let (tx, rx) = mpsc::channel();
+        terminal.set_input_sink(tx);
+        terminal.process_bytes(b"\x1b[?2004h");
+        terminal
+            .try_send_paste_with_ack("/srv/a.png")
+            .expect("open sink");
+        terminal.process_bytes(b"\x1b[?2004l");
+        terminal
+            .try_send_paste_with_ack("/srv/b.png")
+            .expect("open sink");
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            [
+                b"\x1b[200~/srv/a.png\x1b[201~".to_vec(),
+                b"/srv/b.png".to_vec()
+            ]
+        );
+        drop(rx);
+        assert!(terminal.try_send_paste_with_ack("/srv/c.png").is_err());
+    }
 
     /// Condvar 재획득에서 발생한 poison도 보고하는지 독립 플래그로 확인한다.
     #[test]

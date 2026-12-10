@@ -262,6 +262,7 @@ mod tests {
         let mut capabilities = vec![
             "ipc.stream.resize-ack",
             "ipc.stream.input-ack",
+            "ipc.stream.input-receipt",
             "ipc.stream.workspace-close",
             "ipc.stream.inherit-cwd",
             "ipc.stream.explorer-write",
@@ -310,6 +311,7 @@ mod tests {
         let mut expected = vec![
             tasty_ipc::stream::RESIZE_ACK_CAPABILITY,
             tasty_ipc::stream::INPUT_ACK_CAPABILITY,
+            tasty_ipc::stream::INPUT_RECEIPT_CAPABILITY,
             tasty_ipc::stream::WORKSPACE_CLOSE_CAPABILITY,
             tasty_ipc::stream::INHERIT_CWD_CAPABILITY,
             tasty_ipc::explorer_op::CAPABILITY,

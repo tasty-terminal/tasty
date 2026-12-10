@@ -110,6 +110,22 @@ pub enum InputEvent {
     },
     Checkpoint(u64),
     Context(MeshInputContext),
+    /// A server path to paste with an admission receipt. The main loop answers every one with
+    /// [`StreamHub::reply_input_receipt`].
+    ReceiptedPaste(ReceiptedPaste),
+    /// [`StreamControl::InputReceiptOptIn`](crate::stream::StreamControl::InputReceiptOptIn). The
+    /// main loop records it with [`StreamHub::enable_input_receipt`] and announces the tokens of the
+    /// connection's current subscriptions, in input order with the pastes around it.
+    InputReceiptOptIn,
+}
+/// [`StreamControl::ReceiptedPaste`](crate::stream::StreamControl::ReceiptedPaste) as classified input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceiptedPaste {
+    pub epoch: u64,
+    pub sequence: u64,
+    pub surface_id: u32,
+    pub target_token: u64,
+    pub path: String,
 }
 /// Context must precede the MeshInput that uses it, even in the same pump batch.
 #[derive(Debug, Clone, PartialEq)]
@@ -238,6 +254,8 @@ struct StreamSink {
     loss_notify: bool,
     /// ClientTerminalEffects를 받아 터미널 효과와 서버 알림음을 넘겨받겠다고 선언했는지.
     terminal_effects: bool,
+    /// InputReceiptOptIn을 받아 접수 회신 붙여넣기를 쓰겠다고 밝혔는지. 밝힌 연결만 대상 토큰을 받는다.
+    input_receipt: bool,
     /// 마지막 Loss 이후 유실한 프레임 수. 선언 전에도 세며 통지를 큐에 넣은 뒤에만 초기화한다.
     pending_loss: u64,
     /// loss_notify && pending_loss > 0의 캐시. 대기 중인 통지가 없으면
@@ -413,6 +431,7 @@ impl StreamHub {
                 lag: 0,
                 loss_notify: false,
                 terminal_effects: false,
+                input_receipt: false,
                 pending_loss: 0,
                 owes_notice: owes_notice.clone(),
                 queued: queued.clone(),
@@ -501,6 +520,48 @@ impl StreamHub {
         tasty_utils::poison::recover_mutex(self.sinks.lock(), SINKS_WHAT, &SINKS_POISONED)
             .get(&id)
             .is_some_and(|sink| sink.terminal_effects)
+    }
+
+    /// InputReceiptOptIn을 기록한다. 처음 기록했으면 true다. 반복이나 이미 끊긴 연결은 false다.
+    /// 표시는 연결 등록과 함께 사라진다.
+    pub fn enable_input_receipt(&self, id: StreamClientId) -> bool {
+        tasty_utils::poison::recover_mutex(self.sinks.lock(), SINKS_WHAT, &SINKS_POISONED)
+            .get_mut(&id)
+            .is_some_and(|sink| !std::mem::replace(&mut sink.input_receipt, true))
+    }
+
+    /// 이 연결이 접수 회신 붙여넣기를 쓰겠다고 밝혔는지. 끊긴 연결은 false다.
+    pub fn accepts_input_receipt(&self, id: StreamClientId) -> bool {
+        tasty_utils::poison::recover_mutex(self.sinks.lock(), SINKS_WHAT, &SINKS_POISONED)
+            .get(&id)
+            .is_some_and(|sink| sink.input_receipt)
+    }
+
+    /// 접수 회신을 쓰겠다고 밝힌 연결에 구독의 대상 토큰을 알린다. 밝히지 않은 연결에는 아무것도 넣지 않고
+    /// true다. 알림을 넣지 못하면 그 client의 뒤 요청이 낡은 토큰으로 거절만 받으므로 연결을 끝내고 false다.
+    pub fn announce_input_target(
+        &self,
+        id: StreamClientId,
+        binding: &Weak<()>,
+        surface_id: u32,
+        token: u64,
+    ) -> bool {
+        if !self.accepts_input_receipt(id) {
+            return true;
+        }
+        let target = crate::stream::StreamControl::InputTarget { surface_id, token };
+        let payload = serde_json::to_vec(&target).expect("input target is plain data");
+        let frame = StreamFrame::new(crate::stream::StreamTag::Control, payload);
+        if self.push_bound(id, binding, frame) == PushResult::Sent {
+            return true;
+        }
+        tracing::warn!(
+            client = id,
+            surface_id,
+            "input target could not be queued; ending the connection"
+        );
+        self.unregister_bound(id, binding);
+        false
     }
 
     /// Drop a client's sink (its write thread then exits when the sender drops).
@@ -756,6 +817,44 @@ impl StreamHub {
         );
     }
 
+    /// Called by the GUI/headless main loop once per [`InputEvent::ReceiptedPaste`], in input order.
+    /// `result` is the server's admission result (`Err` carries the rejection reason).
+    /// A receipt that cannot be queued would leave the client waiting on an answer that never
+    /// comes, so the connection ends instead; the client then sees the disconnect. Returns
+    /// whether the receipt was queued.
+    pub fn reply_input_receipt(
+        &self,
+        client: StreamClientId,
+        epoch: u64,
+        sequence: u64,
+        result: Result<(), &str>,
+    ) -> bool {
+        let receipt = crate::stream::StreamControl::InputReceipt {
+            epoch,
+            sequence,
+            accepted: result.is_ok(),
+            reason: result.err().map(str::to_string),
+        };
+        let payload = serde_json::to_vec(&receipt).expect("input receipt is plain data");
+        match self.push(
+            client,
+            StreamFrame::new(crate::stream::StreamTag::Control, payload),
+        ) {
+            PushResult::Sent => true,
+            PushResult::Dropped => {
+                tracing::warn!(
+                    client,
+                    sequence,
+                    "input receipt could not be queued; ending the connection"
+                );
+                self.unregister(client);
+                false
+            }
+            // Already gone: the client sees the disconnect.
+            PushResult::Unknown | PushResult::Disconnected => false,
+        }
+    }
+
     /// Number of currently connected stream clients.
     pub fn client_count(&self) -> usize {
         tasty_utils::poison::recover_mutex(self.sinks.lock(), SINKS_WHAT, &SINKS_POISONED).len()
@@ -894,6 +993,26 @@ impl StreamHub {
                                     out.input_events
                                         .push((client_id, InputEvent::Checkpoint(sequence)));
                                 }
+                                Ok(crate::stream::StreamControl::ReceiptedPaste {
+                                    epoch,
+                                    sequence,
+                                    surface_id,
+                                    target_token,
+                                    path,
+                                }) => out.input_events.push((
+                                    client_id,
+                                    InputEvent::ReceiptedPaste(ReceiptedPaste {
+                                        epoch,
+                                        sequence,
+                                        surface_id,
+                                        target_token,
+                                        path,
+                                    }),
+                                )),
+                                // 토큰 알림에 engine 구독이 필요해 메인 루프가 입력 순서대로 기록한다.
+                                Ok(crate::stream::StreamControl::InputReceiptOptIn {}) => out
+                                    .input_events
+                                    .push((client_id, InputEvent::InputReceiptOptIn)),
                                 // 연결별 선언이므로 허브에서 바로 기록한다.
                                 Ok(crate::stream::StreamControl::ClientLossNotify {}) => {
                                     self.enable_loss_notify(client_id);
@@ -1635,6 +1754,153 @@ mod tests {
         .unwrap();
         hub.pump_inbound(&inbound_rx);
         assert!(rx.try_recv().is_err(), "선언 안 한 연결에 통지를 넣었다");
+    }
+
+    /// 접수 회신 붙여넣기는 같은 연결의 앞뒤 입력과 받은 순서 그대로 입력 사건이 된다.
+    #[test]
+    fn a_receipted_paste_keeps_its_place_between_data_frames() {
+        let hub = StreamHub::new();
+        let (tx, rx) = mpsc::channel();
+        let send = |tag, payload| {
+            tx.send(StreamInbound::Frame {
+                client_id: 7,
+                frame: StreamFrame::new(tag, payload),
+            })
+            .unwrap()
+        };
+        send(StreamTag::Data, b"A".to_vec());
+        send(
+            StreamTag::Control,
+            serde_json::to_vec(&crate::stream::StreamControl::InputReceiptOptIn {}).unwrap(),
+        );
+        send(
+            StreamTag::Control,
+            serde_json::to_vec(&crate::stream::StreamControl::ReceiptedPaste {
+                epoch: 1,
+                sequence: 3,
+                surface_id: 5,
+                target_token: 9,
+                path: "/tmp/x.png".into(),
+            })
+            .unwrap(),
+        );
+        send(StreamTag::Data, b"B".to_vec());
+        assert_eq!(
+            hub.pump_inbound(&rx).input_events,
+            vec![
+                (7, InputEvent::Data(b"A".to_vec())),
+                (7, InputEvent::InputReceiptOptIn),
+                (
+                    7,
+                    InputEvent::ReceiptedPaste(ReceiptedPaste {
+                        epoch: 1,
+                        sequence: 3,
+                        surface_id: 5,
+                        target_token: 9,
+                        path: "/tmp/x.png".into(),
+                    })
+                ),
+                (7, InputEvent::Data(b"B".to_vec())),
+            ]
+        );
+    }
+
+    /// 회신은 요청의 epoch·sequence와 결과를 그대로 싣는다.
+    #[test]
+    fn an_input_receipt_echoes_the_request_and_carries_the_reason() {
+        let hub = StreamHub::new();
+        let rx = hub.register(4);
+        assert!(hub.reply_input_receipt(4, 2, 8, Ok(())));
+        assert!(hub.reply_input_receipt(4, 2, 9, Err("target_retired")));
+        let read = |rx: &SinkReceiver| {
+            serde_json::from_slice::<crate::stream::StreamControl>(&rx.try_recv().unwrap().payload)
+                .unwrap()
+        };
+        assert_eq!(
+            read(&rx),
+            crate::stream::StreamControl::InputReceipt {
+                epoch: 2,
+                sequence: 8,
+                accepted: true,
+                reason: None,
+            }
+        );
+        assert_eq!(
+            read(&rx),
+            crate::stream::StreamControl::InputReceipt {
+                epoch: 2,
+                sequence: 9,
+                accepted: false,
+                reason: Some("target_retired".into()),
+            }
+        );
+    }
+
+    /// 송신 큐가 차서 회신을 넣지 못하면 연결을 끝낸다. client는 기다리던 회신 대신 연결 끊김을 본다.
+    #[test]
+    fn a_receipt_that_cannot_be_queued_ends_the_connection() {
+        let hub = StreamHub::new();
+        let rx = hub.register(4);
+        for _ in 0..SINK_CAP {
+            assert_eq!(
+                hub.push(4, frame(StreamTag::Data, b"pre")),
+                PushResult::Sent
+            );
+        }
+        assert!(!hub.reply_input_receipt(4, 1, 1, Ok(())));
+        assert_eq!(hub.client_count(), 0, "연결 등록이 남았다");
+        let drained = std::iter::from_fn(|| rx.try_recv().ok()).count();
+        assert_eq!(drained, SINK_CAP, "회신이 큐 뒤에 끼어들었다");
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected)
+        ));
+        assert!(!hub.reply_input_receipt(4, 1, 2, Ok(())), "끝난 연결");
+    }
+
+    /// 밝히지 않은 연결에는 토큰을 넣지 않고 큐가 차도 연결을 둔다. 밝힌 연결은 토큰을 받고, 넣지 못하면 끝난다.
+    /// 표시는 처음 한 번만 새로 기록되고 연결과 함께 사라진다.
+    #[test]
+    fn input_targets_go_only_to_connections_that_opted_in() {
+        let hub = StreamHub::new();
+        let rx = hub.register(4);
+        let binding = hub.client_binding(4).unwrap();
+        assert!(hub.announce_input_target(4, &binding, 5, 9));
+        assert!(rx.try_recv().is_err(), "밝히지 않은 연결이 토큰을 받았다");
+
+        assert!(hub.enable_input_receipt(4));
+        assert!(!hub.enable_input_receipt(4), "반복은 새 기록이 아니다");
+        assert!(hub.announce_input_target(4, &binding, 5, 9));
+        assert_eq!(
+            serde_json::from_slice::<crate::stream::StreamControl>(&rx.try_recv().unwrap().payload)
+                .unwrap(),
+            crate::stream::StreamControl::InputTarget {
+                surface_id: 5,
+                token: 9
+            }
+        );
+
+        for _ in 0..SINK_CAP {
+            assert_eq!(
+                hub.push(4, frame(StreamTag::Data, b"pre")),
+                PushResult::Sent
+            );
+        }
+        assert!(!hub.announce_input_target(4, &binding, 5, 10));
+        assert_eq!(hub.client_count(), 0, "토큰을 잃고도 연결이 남았다");
+        assert!(!hub.accepts_input_receipt(4), "표시가 연결보다 오래 남았다");
+
+        let quiet = hub.register(6);
+        let binding = hub.client_binding(6).unwrap();
+        for _ in 0..SINK_CAP {
+            assert_eq!(
+                hub.push(6, frame(StreamTag::Data, b"pre")),
+                PushResult::Sent
+            );
+        }
+        assert!(hub.announce_input_target(6, &binding, 5, 11));
+        assert_eq!(hub.client_count(), 1, "밝히지 않은 연결이 끊겼다");
+        drop(quiet);
     }
 
     #[test]

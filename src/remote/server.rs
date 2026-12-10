@@ -1455,6 +1455,7 @@ fn descriptor_capabilities() -> Vec<&'static str> {
     let mut capabilities = vec![
         tasty_ipc::stream::RESIZE_ACK_CAPABILITY,
         tasty_ipc::stream::INPUT_ACK_CAPABILITY,
+        tasty_ipc::stream::INPUT_RECEIPT_CAPABILITY,
         tasty_ipc::stream::WORKSPACE_CLOSE_CAPABILITY,
         tasty_ipc::stream::INHERIT_CWD_CAPABILITY,
         tasty_ipc::explorer_op::CAPABILITY,
