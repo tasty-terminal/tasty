@@ -6633,6 +6633,62 @@ help = "워크스페이스 id (포커스 무관 — 필수)"
 [cli.help._root.agent.semaphore-delete.arg.name]
 help = "지울 세마포어 이름"
 
+[cli.help._root.agent.budget-reserve]
+about = "Tasty 밖의 작업을 위해 이 장비의 예산에서 CPU와 메모리를 예약한다"
+long = "Tasty 밖의 작업을 위해 이 장비의 예산에서 CPU와 메모리를 예약한다.\n\n예약을 JSON으로 출력한다. `--wait`가 없으면 `state`가 waiting 또는 granted인 채로 곧바로 돌아온다. `--wait`를 주면 승인될 때까지 계속 묻고 승인된 예약을 출력한다. 예산 전체보다 큰 요청은 곧바로 종료 코드 1로 끝난다. 예약은 명령이 끝난 뒤에도 남는다. `--owner-pid`(기본은 이 명령을 실행한 프로세스)가 주인이거나 `--ttl-ms` 동안 유지되며, `budget-release`로 반환한다. 예산이 없으면 모든 예약이 곧바로 승인된다."
+
+[cli.help._root.agent.budget-reserve.arg.cpu]
+help = "CPU 양: 코어(\"2\", \"0.5\") 또는 밀리코어(\"500m\")"
+
+[cli.help._root.agent.budget-reserve.arg.memory]
+help = "메모리 양: Ki, Mi, Gi, Ti를 붙인 정수 또는 바이트 수"
+
+[cli.help._root.agent.budget-reserve.arg.holder]
+help = "예약을 가진 쪽. `budget-list`에 보인다"
+
+[cli.help._root.agent.budget-reserve.arg.owner_pid]
+help = "예약의 주인 프로세스. 이 프로세스가 끝나면 예약을 반환한다. 기본은 이 명령을 실행한 프로세스"
+
+[cli.help._root.agent.budget-reserve.arg.ttl_ms]
+help = "이 밀리초가 지나면 예약을 반환한다"
+
+[cli.help._root.agent.budget-reserve.arg.wait]
+help = "예약이 승인될 때까지 기다린다"
+
+[cli.help._root.agent.budget-get]
+about = "예산 예약 하나와 기다리는 이유를 보여 준다"
+
+[cli.help._root.agent.budget-get.arg.id]
+help = "`budget-reserve`가 출력한 예약 id"
+
+[cli.help._root.agent.budget-release]
+about = "예산 예약을 반환한다. 이미 반환된 id는 아무것도 하지 않는다"
+
+[cli.help._root.agent.budget-release.arg.id]
+help = "`budget-reserve`가 출력한 예약 id"
+
+[cli.help._root.agent.budget-list]
+about = "이 장비의 예산, 사용 중인 양, 기다리거나 승인된 모든 항목을 보여 준다"
+
+[cli.help._root.agent.budget-set]
+about = "이 장비의 예산(`agent.budget_*` 설정)을 정한다"
+long = "이 장비의 예산(`agent.budget_*` 설정)을 정한다.\n\n축마다 따로 정한다. 값이 없는 축은 제한이 없고, 이것이 기본이다. 값은 밀리코어와 MiB 단위로 내림한다."
+
+[cli.help._root.agent.budget-set.arg.cpu]
+help = "CPU 예산: 코어(\"8\", \"0.5\") 또는 밀리코어(\"500m\")"
+
+[cli.help._root.agent.budget-set.arg.memory]
+help = "메모리 예산: Ki, Mi, Gi, Ti를 붙인 정수 또는 바이트 수"
+
+[cli.help._root.agent.budget-set.arg.clear_cpu]
+help = "CPU 예산을 지운다(CPU 제한 없음)"
+
+[cli.help._root.agent.budget-set.arg.clear_memory]
+help = "메모리 예산을 지운다(메모리 제한 없음)"
+
+[cli.help._root.agent.budget-set.arg.clear]
+help = "두 축을 모두 지운다(제한 없음)"
+
 [cli.help._root.agent.lease-acquire]
 about = "임의 resource 에 lease 를 잡는다 (권고적·협조적)"
 long = "리소스의 사용권을 표시하는 lease를 획득합니다. 참여자가 이 표시를 확인하고 따르는 방식이며 리소스 접근 자체를 강제로 막지는 않습니다.\n\n충돌 시 `--mode fail`은 오류를 반환합니다. `--mode block`은 기다리지 않고 성공 응답에 `acquired: false`와 현재 holder를 담습니다. 획득 여부는 종료 코드가 아니라 acquired로 확인하세요.\n\n`--ttl-ms`를 생략하면 자동 만료되지 않습니다. 같은 holder ID로 `lease-release`해야 해제되므로 holder가 종료되어도 lease는 남습니다. 재시작 때 정리하는 대상은 실행 중이던 작업이 자신의 작업 ID로 보유한 lease뿐입니다."
@@ -7095,6 +7151,7 @@ agent_tasks = "작업·워크플로:"
 agent_sync = "배리어·세마포어:"
 agent_lease = "임대(lease):"
 agent_rate_limit = "속도 제한:"
+agent_budget = "장비 예산:"
 
 [cli.help_start]
 title = "시작하기:"

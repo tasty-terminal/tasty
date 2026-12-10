@@ -1,6 +1,7 @@
 //! ClientCommand 실행 처리. 단발 JSON-RPC와의 구분은 crate::dispatch가 담당한다.
 
 pub mod attach;
+pub mod budget_wait;
 pub mod debug;
 pub mod file_dispatch;
 pub mod hook_dispatch;

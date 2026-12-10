@@ -250,6 +250,10 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
             "표가 Mutate 로 적지만 핸들러는 저장소를 읽기만 한다(export_regular)",
         ),
         (
+            "agent.budget_set",
+            "설정 변경 경계로 설정 파일에 저장한다. memory 저장소에 쓰지 않는다",
+        ),
+        (
             "agent.task_run",
             "runner 스레드를 켜고 끌 뿐 응답 전에 저장소에 쓰지 않는다",
         ),
@@ -276,6 +280,7 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
         include_str!("plan.rs"),
         include_str!("secret.rs"),
         include_str!("../agent/barrier.rs"),
+        include_str!("../agent/budget.rs"),
         include_str!("../agent/lease.rs"),
         include_str!("../agent/ratelimit.rs"),
         include_str!("../agent/report.rs"),

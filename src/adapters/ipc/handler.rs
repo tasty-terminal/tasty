@@ -1040,6 +1040,11 @@ fn route_engine_handler(
         "agent.barrier_state" => {
             agent::handle_barrier_state(core, engine, caller, id, &request.params)
         }
+        "agent.budget_reserve" => agent::budget::handle_budget_reserve(core, id, &request.params),
+        "agent.budget_get" => agent::budget::handle_budget_get(core, id, &request.params),
+        "agent.budget_release" => agent::budget::handle_budget_release(core, id, &request.params),
+        "agent.budget_list" => agent::budget::handle_budget_list(core, id, &request.params),
+        "agent.budget_set" => agent::budget::handle_budget_set(core, out, id, &request.params),
         "agent.semaphore_create" => {
             agent::handle_semaphore_create(core, engine, caller, id, &request.params)
         }

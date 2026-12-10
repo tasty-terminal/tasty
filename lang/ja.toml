@@ -6633,6 +6633,62 @@ help = "ワークスペース id（フォーカス非依存 — 必須）"
 [cli.help._root.agent.semaphore-delete.arg.name]
 help = "削除する semaphore 名"
 
+[cli.help._root.agent.budget-reserve]
+about = "Tasty 外の作業のために、このマシンの予算から CPU とメモリを予約する"
+long = "Tasty 外の作業のために、このマシンの予算から CPU とメモリを予約する。\n\n予約を JSON で出力する。`--wait` がなければ `state` が waiting か granted のまますぐに戻る。`--wait` を付けると承認されるまで問い合わせを続け、承認された予約を出力する。予算全体より大きい要求はすぐに終了コード 1 で終わる。予約はコマンド終了後も残る。`--owner-pid`(既定ではこのコマンドを実行したプロセス)が所有者になるか `--ttl-ms` の間保たれ、`budget-release` で返却する。予算がなければすべての予約がすぐに承認される。"
+
+[cli.help._root.agent.budget-reserve.arg.cpu]
+help = "CPU 量: コア数(\"2\", \"0.5\")またはミリコア(\"500m\")"
+
+[cli.help._root.agent.budget-reserve.arg.memory]
+help = "メモリ量: Ki, Mi, Gi, Ti を付けた整数またはバイト数"
+
+[cli.help._root.agent.budget-reserve.arg.holder]
+help = "予約の保持者。`budget-list` に表示される"
+
+[cli.help._root.agent.budget-reserve.arg.owner_pid]
+help = "予約を所有するプロセス。このプロセスが終わると予約を返却する。既定ではこのコマンドを実行したプロセス"
+
+[cli.help._root.agent.budget-reserve.arg.ttl_ms]
+help = "このミリ秒が過ぎたら予約を返却する"
+
+[cli.help._root.agent.budget-reserve.arg.wait]
+help = "予約が承認されるまで待つ"
+
+[cli.help._root.agent.budget-get]
+about = "予算の予約 1 件と待っている理由を表示する"
+
+[cli.help._root.agent.budget-get.arg.id]
+help = "`budget-reserve` が出力した予約 id"
+
+[cli.help._root.agent.budget-release]
+about = "予算の予約を返却する。返却済みの id では何もしない"
+
+[cli.help._root.agent.budget-release.arg.id]
+help = "`budget-reserve` が出力した予約 id"
+
+[cli.help._root.agent.budget-list]
+about = "このマシンの予算、使用中の量、待機中または承認済みのすべての項目を表示する"
+
+[cli.help._root.agent.budget-set]
+about = "このマシンの予算(`agent.budget_*` 設定)を設定する"
+long = "このマシンの予算(`agent.budget_*` 設定)を設定する。\n\n軸ごとに設定する。値のない軸は無制限で、これが既定。値はミリコアと MiB 単位に切り捨てる。"
+
+[cli.help._root.agent.budget-set.arg.cpu]
+help = "CPU 予算: コア数(\"8\", \"0.5\")またはミリコア(\"500m\")"
+
+[cli.help._root.agent.budget-set.arg.memory]
+help = "メモリ予算: Ki, Mi, Gi, Ti を付けた整数またはバイト数"
+
+[cli.help._root.agent.budget-set.arg.clear_cpu]
+help = "CPU 予算を消す(CPU 無制限)"
+
+[cli.help._root.agent.budget-set.arg.clear_memory]
+help = "メモリ予算を消す(メモリ無制限)"
+
+[cli.help._root.agent.budget-set.arg.clear]
+help = "両方の軸を消す(無制限)"
+
 [cli.help._root.agent.lease-acquire]
 about = "任意の resource に lease を取る（勧告的・協調的）"
 long = "リソースの使用権を示す lease を取得します。参加者がこの表示を確認して従う方式であり、リソースへのアクセス自体を強制的に防ぐものではありません。\n\n競合時に `--mode fail` はエラーを返します。`--mode block` は待たずに成功応答へ `acquired: false` と現在の holder を含めます。取得できたかどうかは終了コードではなく acquired で確認してください。\n\n`--ttl-ms` を省略すると自動で期限切れになりません。同じ holder ID での `lease-release` が必要なため、holder が終了しても lease は残ります。再起動で整理するのは、実行中だったタスクが自身のタスク ID で保持した lease だけです。"
@@ -7095,6 +7151,7 @@ agent_tasks = "タスク・ワークフロー:"
 agent_sync = "バリア・セマフォ:"
 agent_lease = "リース:"
 agent_rate_limit = "レート制限:"
+agent_budget = "マシンの予算:"
 
 [cli.help_start]
 title = "はじめに:"

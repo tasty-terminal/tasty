@@ -235,6 +235,7 @@ pub(super) fn name_param(params: &Value, id: &Value) -> Result<String, JsonRpcRe
 
 mod agent_turn;
 mod barrier;
+pub(super) mod budget;
 mod lease;
 mod ratelimit;
 mod report;

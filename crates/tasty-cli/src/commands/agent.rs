@@ -497,6 +497,72 @@ pub enum AgentCommands {
         #[arg(long)]
         name: String,
     },
+    /// Reserve CPU and memory from this machine's budget for work outside Tasty.
+    ///
+    /// Prints the reservation as JSON. Without `--wait` the call returns at
+    /// once with `state` waiting or granted. With `--wait` it keeps asking
+    /// until the reservation is granted and prints it; a request larger than
+    /// the whole budget ends at once with exit code 1. The reservation stays
+    /// after the command ends: it belongs to `--owner-pid` (by default the
+    /// process that ran this command) or lasts `--ttl-ms`, and
+    /// `budget-release` returns it. Without a budget every reservation is
+    /// granted at once.
+    BudgetReserve {
+        /// CPU amount: cores ("2", "0.5") or millicores ("500m").
+        #[arg(long)]
+        cpu: Option<String>,
+        /// Memory amount: an integer with Ki, Mi, Gi or Ti, or plain bytes.
+        #[arg(long)]
+        memory: Option<String>,
+        /// Who holds the reservation, shown by `budget-list`.
+        #[arg(long)]
+        holder: String,
+        /// Process that owns the reservation. When it ends the reservation
+        /// is returned. Defaults to the process that ran this command.
+        #[arg(long)]
+        owner_pid: Option<u32>,
+        /// Return the reservation after this many milliseconds.
+        #[arg(long)]
+        ttl_ms: Option<u64>,
+        /// Wait until the reservation is granted.
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Show one budget reservation and why it waits.
+    BudgetGet {
+        /// Reservation id, as printed by `budget-reserve`.
+        #[arg(long)]
+        id: String,
+    },
+    /// Return a budget reservation. An id that is already returned does nothing.
+    BudgetRelease {
+        /// Reservation id, as printed by `budget-reserve`.
+        #[arg(long)]
+        id: String,
+    },
+    /// Show this machine's budget, what is in use and every waiting or granted entry.
+    BudgetList,
+    /// Set this machine's budget (the `agent.budget_*` settings).
+    ///
+    /// Each axis is set on its own; an axis without a value has no limit,
+    /// which is the default. Values round down to millicores and MiB.
+    BudgetSet {
+        /// CPU budget: cores ("8", "0.5") or millicores ("500m").
+        #[arg(long, conflicts_with_all = ["clear_cpu", "clear"])]
+        cpu: Option<String>,
+        /// Memory budget: an integer with Ki, Mi, Gi or Ti, or plain bytes.
+        #[arg(long, conflicts_with_all = ["clear_memory", "clear"])]
+        memory: Option<String>,
+        /// Remove the CPU budget (no CPU limit).
+        #[arg(long, conflicts_with = "clear")]
+        clear_cpu: bool,
+        /// Remove the memory budget (no memory limit).
+        #[arg(long, conflicts_with = "clear")]
+        clear_memory: bool,
+        /// Remove both axes (no limit).
+        #[arg(long)]
+        clear: bool,
+    },
     /// Acquire a lease on an arbitrary resource (advisory, cooperative).
     ///
     /// Whether you got it is not the exit code. `--mode fail` turns a conflict

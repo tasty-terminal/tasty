@@ -6869,6 +6869,62 @@ help = "工作区 ID（不依赖焦点，必填）"
 [cli.help._root.agent.semaphore-delete.arg.name]
 help = "要删除的信号量名称"
 
+[cli.help._root.agent.budget-reserve]
+about = "为 Tasty 之外的工作，从本机预算中预留 CPU 和内存"
+long = "为 Tasty 之外的工作，从本机预算中预留 CPU 和内存。\n\n以 JSON 输出预留。不带 `--wait` 时立即返回，`state` 为 waiting 或 granted。带 `--wait` 时持续询问直到预留获批并输出它；大于整个预算的请求立即以退出码 1 结束。命令结束后预留仍然保留：它属于 `--owner-pid`(默认是运行此命令的进程)或持续 `--ttl-ms`，用 `budget-release` 归还。没有预算时所有预留立即获批。"
+
+[cli.help._root.agent.budget-reserve.arg.cpu]
+help = "CPU 数量：核数(\"2\"、\"0.5\")或毫核(\"500m\")"
+
+[cli.help._root.agent.budget-reserve.arg.memory]
+help = "内存数量：带 Ki、Mi、Gi 或 Ti 的整数，或字节数"
+
+[cli.help._root.agent.budget-reserve.arg.holder]
+help = "持有预留的一方，显示在 `budget-list` 中"
+
+[cli.help._root.agent.budget-reserve.arg.owner_pid]
+help = "拥有预留的进程。它结束时预留被归还。默认是运行此命令的进程"
+
+[cli.help._root.agent.budget-reserve.arg.ttl_ms]
+help = "经过这么多毫秒后归还预留"
+
+[cli.help._root.agent.budget-reserve.arg.wait]
+help = "等待直到预留获批"
+
+[cli.help._root.agent.budget-get]
+about = "显示一个预算预留及其等待原因"
+
+[cli.help._root.agent.budget-get.arg.id]
+help = "`budget-reserve` 输出的预留 id"
+
+[cli.help._root.agent.budget-release]
+about = "归还一个预算预留。已归还的 id 不做任何事"
+
+[cli.help._root.agent.budget-release.arg.id]
+help = "`budget-reserve` 输出的预留 id"
+
+[cli.help._root.agent.budget-list]
+about = "显示本机预算、已用量以及所有等待中或已获批的条目"
+
+[cli.help._root.agent.budget-set]
+about = "设置本机预算(`agent.budget_*` 设置)"
+long = "设置本机预算(`agent.budget_*` 设置)。\n\n每个轴单独设置；没有值的轴不限制，这是默认值。值向下取整到毫核和 MiB。"
+
+[cli.help._root.agent.budget-set.arg.cpu]
+help = "CPU 预算：核数(\"8\"、\"0.5\")或毫核(\"500m\")"
+
+[cli.help._root.agent.budget-set.arg.memory]
+help = "内存预算：带 Ki、Mi、Gi 或 Ti 的整数，或字节数"
+
+[cli.help._root.agent.budget-set.arg.clear_cpu]
+help = "删除 CPU 预算(不限制 CPU)"
+
+[cli.help._root.agent.budget-set.arg.clear_memory]
+help = "删除内存预算(不限制内存)"
+
+[cli.help._root.agent.budget-set.arg.clear]
+help = "删除两个轴(不限制)"
+
 [cli.help._root.agent.lease-acquire]
 about = "获取任意资源的租约（建议性、协作式）"
 long = """
@@ -7391,6 +7447,7 @@ agent_tasks = "任务与工作流："
 agent_sync = "屏障与信号量："
 agent_lease = "租约："
 agent_rate_limit = "速率限制："
+agent_budget = "本机预算："
 
 [cli.help_start]
 title = "入门："

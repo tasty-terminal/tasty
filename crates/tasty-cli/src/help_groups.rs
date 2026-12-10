@@ -82,6 +82,7 @@ pub const AGENT_GROUPS: &[&str] = &[
     "agent_sync",
     "agent_lease",
     "agent_rate_limit",
+    "agent_budget",
 ];
 
 /// `tasty agent` 하위 명령의 그룹. 이름의 접두가 아니라 명시 표로 정한다.
@@ -118,6 +119,11 @@ const HOST_AGENT: &[(&str, &str)] = &[
     ("semaphore-release", "agent_sync"),
     ("semaphore-list", "agent_sync"),
     ("semaphore-delete", "agent_sync"),
+    ("budget-reserve", "agent_budget"),
+    ("budget-get", "agent_budget"),
+    ("budget-release", "agent_budget"),
+    ("budget-list", "agent_budget"),
+    ("budget-set", "agent_budget"),
     ("lease-acquire", "agent_lease"),
     ("lease-release", "agent_lease"),
     ("lease-list", "agent_lease"),

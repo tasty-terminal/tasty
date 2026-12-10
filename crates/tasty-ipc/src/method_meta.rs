@@ -585,6 +585,13 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.barrier_delete", plugin(Idempotent, &[AgentManage])),
         ("agent.semaphore_list", plugin(Read, &[AgentManage])),
         ("agent.semaphore_delete", plugin(Idempotent, &[AgentManage])),
+        // 장비 예산 장부. 예약 등록·반환과 예산 설정은 다시 보내면 다른 결과가 나올 수 있어 Mutate 다.
+        // heartbeat 를 싣는 조회는 대기 항목의 시각만 새로 적어 다시 보내도 결과가 같다.
+        ("agent.budget_reserve", plugin(Mutate, &[AgentManage])),
+        ("agent.budget_get", plugin(Idempotent, &[AgentManage])),
+        ("agent.budget_release", plugin(Mutate, &[AgentManage])),
+        ("agent.budget_list", plugin(Read, &[AgentManage])),
+        ("agent.budget_set", plugin(Mutate, &[AgentManage])),
         ("agent.lease_acquire", plugin(Idempotent, &[AgentManage])),
         ("agent.lease_release", plugin(Idempotent, &[AgentManage])),
         ("agent.lease_list", plugin(Read, &[AgentManage])),

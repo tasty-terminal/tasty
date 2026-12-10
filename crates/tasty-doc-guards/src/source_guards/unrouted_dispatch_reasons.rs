@@ -380,6 +380,31 @@ const ROSTER: &[(&str, Why, &str)] = &[
         "core의 한도를 처리하며 state·engine 인자는 사용하지 않는다.",
     ),
     (
+        "agent.budget_reserve",
+        NotWindowOwned,
+        "장비 예산 장부는 모든 창이 같은 memory store의 전역 키에 있다. 핸들러는 core만 받고 state·engine 인자를 사용하지 않는다.",
+    ),
+    (
+        "agent.budget_get",
+        NotWindowOwned,
+        "장비 예산 장부는 모든 창이 같은 memory store의 전역 키에 있다. 핸들러는 core만 받고 state·engine 인자를 사용하지 않는다.",
+    ),
+    (
+        "agent.budget_release",
+        NotWindowOwned,
+        "장비 예산 장부는 모든 창이 같은 memory store의 전역 키에 있다. 핸들러는 core만 받고 state·engine 인자를 사용하지 않는다.",
+    ),
+    (
+        "agent.budget_list",
+        NotWindowOwned,
+        "장비 예산 장부는 모든 창이 같은 memory store의 전역 키에 있다. 핸들러는 core만 받고 state·engine 인자를 사용하지 않는다.",
+    ),
+    (
+        "agent.budget_set",
+        NotWindowOwned,
+        "예산 값은 core의 설정 변경 요청으로 저장한다. 핸들러는 state·engine 인자를 사용하지 않는다.",
+    ),
+    (
         "approval.get",
         NotWindowOwned,
         "창 생성 때 engine.approval_store를 첫 engine의 Arc로 맞춰 모든 창이 같은 저장소를 사용한다.",

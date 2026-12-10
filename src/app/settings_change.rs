@@ -27,6 +27,11 @@ pub(crate) enum SettingsChange {
         newline: bool,
     },
     WebhookAllowExternal(bool),
+    /// 장비 예산(`agent.budget_*`). 바깥 `None` 은 그 축을 그대로 두고, 안쪽 `None` 은 비운다.
+    AgentBudget {
+        cpu: Option<Option<u32>>,
+        memory: Option<Option<u32>>,
+    },
     /// debug 전용 전체 교체. 호출자가 이미 합친 설정이다.
     #[cfg(debug_assertions)]
     Replace(Box<Settings>),
@@ -71,6 +76,17 @@ impl SettingsChange {
             Self::WebhookAllowExternal(allow) => {
                 settings.webhook.allow_external = *allow;
                 Ok(true)
+            }
+            Self::AgentBudget { cpu, memory } => {
+                let agent = &mut settings.agent;
+                let before = agent.clone();
+                if let Some(cpu) = cpu {
+                    agent.budget_cpu_millicores = *cpu;
+                }
+                if let Some(memory) = memory {
+                    agent.budget_memory_mib = *memory;
+                }
+                Ok(*agent != before)
             }
             #[cfg(debug_assertions)]
             Self::Replace(new) => {

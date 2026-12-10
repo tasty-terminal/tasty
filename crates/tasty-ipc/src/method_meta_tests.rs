@@ -390,6 +390,28 @@ fn agent_barrier_semaphore_methods_require_agent_manage() {
 }
 
 #[test]
+fn agent_budget_methods_require_agent_manage_and_keep_their_keys() {
+    use crate::method_meta::{KeyContract, MethodEffect};
+    for (name, effect) in [
+        ("agent.budget_reserve", MethodEffect::Mutate),
+        ("agent.budget_get", MethodEffect::Idempotent),
+        ("agent.budget_release", MethodEffect::Mutate),
+        ("agent.budget_list", MethodEffect::Read),
+        ("agent.budget_set", MethodEffect::Mutate),
+    ] {
+        let m = method_meta(name).unwrap_or_else(|| panic!("registered: {name}"));
+        assert!(m.plugin_callable, "{name} should be plugin-callable");
+        assert!(m.required.contains(&Permission::AgentManage), "{name}");
+        assert_eq!(m.effect, effect, "{name}");
+    }
+    // 첫 등록 응답을 잃은 CLI 가 같은 키로 다시 보내 같은 예약 id 를 받는다.
+    assert!(matches!(
+        method_meta("agent.budget_reserve").unwrap().key_contract,
+        KeyContract::Kept { .. }
+    ));
+}
+
+#[test]
 fn agent_rate_limit_methods_require_agent_manage() {
     for name in [
         "agent.rate_limit_set",

@@ -58,7 +58,7 @@ impl BudgetRuntime {
     }
 
     /// 예산이 있을 때만 메모리를 잰다(예산이 없으면 압박 보류도 없다).
-    pub(crate) fn pressure(&self, budget: Budget) -> PressureReading {
+    pub fn pressure(&self, budget: Budget) -> PressureReading {
         if budget.is_unlimited() {
             return PressureReading::Unmeasured;
         }

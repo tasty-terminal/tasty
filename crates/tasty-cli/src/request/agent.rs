@@ -331,6 +331,11 @@ pub(super) fn agent_command_to_method_params(
             "agent.semaphore_delete",
             serde_json::json!({ "workspace_id": *workspace_id, "name": name }),
         ),
+        BudgetReserve { .. }
+        | BudgetGet { .. }
+        | BudgetRelease { .. }
+        | BudgetList
+        | BudgetSet { .. } => budget_command_params(command),
         LeaseAcquire {
             workspace_id,
             resource,
@@ -779,4 +784,93 @@ fn report_params(command: &ReportCommands) -> (&'static str, serde_json::Value) 
         "agent.report_append",
         serde_json::json!({ "address": address, "text": text }),
     )
+}
+
+/// `budget-*` 명령의 IPC 이름과 인자.
+fn budget_command_params(command: &AgentCommands) -> (&'static str, serde_json::Value) {
+    use AgentCommands::*;
+    match command {
+        BudgetReserve {
+            cpu,
+            memory,
+            holder,
+            owner_pid,
+            ttl_ms,
+            wait,
+        } => (
+            "agent.budget_reserve",
+            budget_reserve_params(
+                cpu.as_deref(),
+                memory.as_deref(),
+                holder,
+                owner_pid.or_else(tasty_agent::platform::parent::parent_pid),
+                *ttl_ms,
+                *wait,
+            ),
+        ),
+        BudgetGet { id } => ("agent.budget_get", serde_json::json!({ "id": id })),
+        BudgetRelease { id } => ("agent.budget_release", serde_json::json!({ "id": id })),
+        BudgetList => ("agent.budget_list", serde_json::json!({})),
+        BudgetSet {
+            cpu,
+            memory,
+            clear_cpu,
+            clear_memory,
+            clear,
+        } => {
+            let mut p = serde_json::Map::new();
+            if *clear {
+                p.insert("clear".into(), serde_json::Value::Bool(true));
+            }
+            for (key, value, cleared) in
+                [("cpu", cpu, *clear_cpu), ("memory", memory, *clear_memory)]
+            {
+                if let Some(v) = value {
+                    p.insert(key.into(), serde_json::Value::from(v.as_str()));
+                } else if cleared {
+                    p.insert(key.into(), serde_json::Value::Null);
+                }
+            }
+            ("agent.budget_set", serde_json::Value::Object(p))
+        }
+        _ => unreachable!("budget_command_params gets only budget-* commands"),
+    }
+}
+
+/// `budget-reserve` 의 IPC 인자. 주인 PID 의 시작 시각은 호스트가 등록 때 다시 읽어 확인한다.
+pub(crate) fn budget_reserve_params(
+    cpu: Option<&str>,
+    memory: Option<&str>,
+    holder: &str,
+    owner_pid: Option<u32>,
+    ttl_ms: Option<u64>,
+    wait: bool,
+) -> serde_json::Value {
+    // 실행마다 한 번 만드는 키. CLI 는 결과를 모르는 등록을 이 키를 멱등 키로 실어 다시 보내고
+    // (`local::budget_wait`), 호스트는 같은 키에 같은 항목을 돌려준다.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut p = serde_json::json!({
+        "holder": holder,
+        "wait": wait,
+        "request_key": format!("cli-{}-{nanos}", std::process::id()),
+    });
+    if let Some(c) = cpu {
+        p["cpu"] = serde_json::Value::from(c);
+    }
+    if let Some(m) = memory {
+        p["memory"] = serde_json::Value::from(m);
+    }
+    if let Some(pid) = owner_pid {
+        p["owner_pid"] = serde_json::Value::from(pid);
+        if let Some(start) = tasty_agent::platform::process_start::start_time(pid) {
+            p["owner_start"] = serde_json::Value::from(start);
+        }
+    }
+    if let Some(t) = ttl_ms {
+        p["ttl_ms"] = serde_json::Value::from(t);
+    }
+    p
 }
