@@ -14,6 +14,14 @@ pub(crate) mod cli_path;
     not(test),
     expect(
         dead_code,
+        reason = "the approved bundle install connects it after the OS authorization work"
+    )
+)]
+pub(crate) mod plugins_step;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
         reason = "the boot path calls it once the wizard window lands"
     )
 )]
