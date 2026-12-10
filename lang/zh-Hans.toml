@@ -4429,6 +4429,21 @@ about = "以物理像素为单位转储活动标签页中 Surface 的屏幕矩�
 [cli.help._root.debug.surface-rect.arg.surface]
 help = "Surface ID"
 
+[cli.help._root.debug.set-empty-reason]
+about = "为空 Surface 设置因插件而变空的原因（仅限调试构建）。在出现设置原因的用户路径之前复现响应和模型状态。该 Surface 必须已为空，原因不会保存"
+
+[cli.help._root.debug.set-empty-reason.arg.surface]
+help = "空 Surface 的 ID"
+
+[cli.help._root.debug.set-empty-reason.arg.cause]
+help = "原因代码：plugin_disabled、plugin_removed 或 plugin_disconnected"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_id]
+help = "原因所指插件的 ID"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_name]
+help = "该插件的显示名称"
+
 [cli.help._root.debug.selection]
 about = "转储当前获得焦点的窗口的当前选区（仅限调试构建）"
 

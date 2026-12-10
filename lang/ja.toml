@@ -4267,6 +4267,21 @@ about = "アクティブなタブにあるサーフェスの画面上の矩形�
 [cli.help._root.debug.surface-rect.arg.surface]
 help = "サーフェス ID"
 
+[cli.help._root.debug.set-empty-reason]
+about = "空のサーフェスに、プラグインが原因で空になった理由を設定する（debug ビルド専用）。理由を設定するユーザー経路ができる前に応答とモデルの状態を再現する。サーフェスはすでに空である必要があり、理由は保存されない"
+
+[cli.help._root.debug.set-empty-reason.arg.surface]
+help = "空のサーフェスの ID"
+
+[cli.help._root.debug.set-empty-reason.arg.cause]
+help = "理由コード: plugin_disabled、plugin_removed、plugin_disconnected のいずれか"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_id]
+help = "理由が指すプラグインの ID"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_name]
+help = "そのプラグインの表示名"
+
 [cli.help._root.debug.selection]
 about = "フォーカス中のウィンドウの現在の選択範囲をダンプ（debugビルド専用）"
 

@@ -4355,6 +4355,21 @@ about = "Dump the on-screen rect of a surface in the active tab, in physical pix
 [cli.help._root.debug.surface-rect.arg.surface]
 help = "Surface id"
 
+[cli.help._root.debug.set-empty-reason]
+about = "Give an empty surface the reason it became empty because of a plugin (debug builds only). Reproduces the response and model state before any user path sets a reason. The surface must already be empty; the reason is not saved"
+
+[cli.help._root.debug.set-empty-reason.arg.surface]
+help = "Surface id of an empty surface"
+
+[cli.help._root.debug.set-empty-reason.arg.cause]
+help = "Reason code: plugin_disabled, plugin_removed or plugin_disconnected"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_id]
+help = "Id of the plugin the reason names"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_name]
+help = "Display name of that plugin"
+
 [cli.help._root.debug.selection]
 about = "Dump the current selection of the focused window (debug builds only)"
 

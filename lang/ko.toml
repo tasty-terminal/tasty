@@ -4267,6 +4267,21 @@ about = "활성 탭에 있는 서피스의 화면 사각형을 물리 픽셀로 
 [cli.help._root.debug.surface-rect.arg.surface]
 help = "서피스 ID"
 
+[cli.help._root.debug.set-empty-reason]
+about = "빈 화면 서피스에 플러그인 때문에 비게 된 사유를 넣는다(debug 빌드 전용). 사유를 넣는 사용자 경로가 생기기 전에 응답·모델 상태를 재현한다. 서피스는 이미 빈 화면이어야 하며, 사유는 저장되지 않는다"
+
+[cli.help._root.debug.set-empty-reason.arg.surface]
+help = "빈 화면 서피스의 ID"
+
+[cli.help._root.debug.set-empty-reason.arg.cause]
+help = "사유 코드: plugin_disabled, plugin_removed, plugin_disconnected 중 하나"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_id]
+help = "사유가 가리키는 플러그인의 ID"
+
+[cli.help._root.debug.set-empty-reason.arg.plugin_name]
+help = "그 플러그인의 표시 이름"
+
 [cli.help._root.debug.selection]
 about = "포커스된 윈도우의 현재 선택 영역 덤프(debug 빌드 전용)"
 

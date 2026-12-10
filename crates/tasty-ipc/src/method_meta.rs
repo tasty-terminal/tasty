@@ -903,6 +903,11 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         "debug.remote_download.cancel",
         local_only(MethodEffect::Idempotent),
     ),
+    // plugin 때문에 빈 자리가 된 사유를 채운다 — 사유를 채우는 사용자 경로 전의 화면 재현. release 미노출.
+    (
+        "debug.surface.set_empty_reason",
+        local_only(MethodEffect::Idempotent),
+    ),
     // 배너 직접 발화/조회/닫기/카운트다운 — 사용자 조작 재현. release 미노출.
     ("debug.banner.list", local_only(MethodEffect::Read)),
     ("debug.banner.show", local_only(MethodEffect::Mutate)),

@@ -97,6 +97,20 @@ pub(super) fn debug_command_to_method_params(
             "debug.surface_rect",
             serde_json::json!({ "surface_id": surface }),
         ),
+        DebugCommands::SetEmptyReason {
+            surface,
+            cause,
+            plugin_id,
+            plugin_name,
+        } => (
+            "debug.surface.set_empty_reason",
+            serde_json::json!({
+                "surface_id": surface,
+                "cause": cause,
+                "plugin_id": plugin_id,
+                "plugin_name": plugin_name,
+            }),
+        ),
         DebugCommands::Selection => ("debug.selection", serde_json::json!({})),
         DebugCommands::PendingMenu => ("debug.pending_menu", serde_json::json!({})),
         DebugCommands::MenuAnswer {

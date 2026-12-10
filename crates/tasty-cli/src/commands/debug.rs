@@ -214,6 +214,23 @@ pub enum DebugCommands {
         #[arg(long)]
         surface: u32,
     },
+    /// Give an empty surface the reason it became empty because of a plugin (debug builds only).
+    /// Reproduces the response and model state before any user path sets a reason. The surface must
+    /// already be empty; the reason is not saved.
+    SetEmptyReason {
+        /// Surface id of an empty surface.
+        #[arg(long)]
+        surface: u32,
+        /// Reason code: plugin_disabled, plugin_removed or plugin_disconnected.
+        #[arg(long)]
+        cause: String,
+        /// Id of the plugin the reason names.
+        #[arg(long)]
+        plugin_id: String,
+        /// Display name of that plugin.
+        #[arg(long)]
+        plugin_name: String,
+    },
     /// Dump the current selection of the focused window (debug builds only).
     Selection,
     /// Dump the pending native menu action of the focused window (debug builds only).

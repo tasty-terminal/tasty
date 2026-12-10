@@ -11,6 +11,8 @@ mod completion_strategy;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug;
 #[cfg(all(debug_assertions, feature = "gui"))]
+mod debug_empty_reason;
+#[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_html_script;
 #[cfg(debug_assertions)]
 mod debug_nav;
@@ -1213,6 +1215,11 @@ fn route_debug_handler(
         #[cfg(feature = "gui")]
         "debug.modifier_hint.state" => {
             debug::handle_debug_modhint_state(state, &engine.as_ref(), id)
+        }
+        // plugin 때문에 빈 자리가 된 사유를 응답·모델에 재현한다(docs/surfaces/empty/index.md).
+        #[cfg(feature = "gui")]
+        "debug.surface.set_empty_reason" => {
+            debug_empty_reason::handle_set_empty_reason(engine, id, &request.params)
         }
         #[cfg(feature = "gui")]
         "debug.banner.list" => debug::handle_debug_banner_list(state, id),
