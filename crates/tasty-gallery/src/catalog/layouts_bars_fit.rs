@@ -1,5 +1,6 @@
 //! Layouts › Bars and widgets › `bar-and-widget-overflow`. 정본 `layouts/bars.jsx`의 `FitSpec`을 옮긴다: Stage(바보다
-//! 긴 위젯의 상단바)와 세 View(`sidebar-scrolls`, `bar-room-left`, `widget-content-fit`).
+//! 긴 위젯의 상단바)와 네 View(`sidebar-scrolls`, `bar-room-left`, `widget-content-fit`,
+//! `toolbar-start-length-across`).
 //!
 //! 가로 바는 `tasty_sidebar::draw_bar_view`가, 세로 사이드바는 `SidebarFullProps::draw_with`가 위젯 길이와 도구
 //! 모음 항목을 받아 그린다(넘치면 바 길이 방향으로 스크롤, 내용이 위젯보다 길면 위젯 끝에서 자름).
@@ -242,6 +243,45 @@ fn widget_content_fit(ui: &mut egui::Ui, th: &Theme) {
     );
 }
 
+/// 정본 `toolbar-start-length-across`: 상단바(폭 520)로 옮긴 도구 모음 1. 길이는 앱과 같은 규칙
+/// (`tasty_settings::start_length`: 표 길이 272와 UI 배율 1에서 잰 항목 길이를 4로 올린 값 중 큰 값)으로 정하므로
+/// 라벨이 모두 온전하다.
+fn toolbar_start_length_across(ui: &mut egui::Ui, th: &Theme) {
+    let counts = band::summary(COUNTS, false, false);
+    let toolbar = band::default_toolbar(0);
+    let measured = band::content_length(ui, th, &counts, 0, &Slot::toolbar(&toolbar)) / th.ui_zoom;
+    let content = |_: tasty_settings::WidgetKind, _: &[String]| measured;
+    let start = match tasty_settings::start_length(
+        tasty_settings::WidgetKind::Toolbar,
+        tasty_settings::BarEdge::Top,
+        &content,
+        &[],
+    ) {
+        tasty_settings::WidgetLength::Px(px) => px as f32,
+        tasty_settings::WidgetLength::Fill => measured,
+    };
+    captioned(
+        ui,
+        th,
+        "Toolbar 1 moved to the top bar: the app starts it at the larger of 272 and its items' length measured in the app, so every label starts whole",
+        |ui| {
+            band::framed_band(
+                ui,
+                th,
+                BAND_W,
+                &Band {
+                    scope: SidebarScope("gallery.bars.fit.start_across"),
+                    bar: "top",
+                    side: BaySide::Top,
+                    slots: &[Slot::toolbar(&toolbar).at(LogicalPx(start))],
+                    summary: &counts,
+                    open_tools: None,
+                },
+            );
+        },
+    );
+}
+
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Solo, |ui| stage(ui, theme));
     view(
@@ -264,6 +304,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         "widget-content-fit · inside a widget: content longer than its length is cut at its end, content shorter stands from its start",
         |ui| widget_content_fit(ui, theme),
     );
+    view(
+        ui,
+        theme,
+        "toolbar-start-length-across · a toolbar's start length across a top or bottom bar: the larger of 272 and its items' length in the app, so every label starts whole",
+        |ui| toolbar_start_length_across(ui, theme),
+    );
     spec::meta(
         ui,
         theme,
@@ -271,6 +317,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "widget length",
                 "the user's, inside the UI zoom; never follows the content",
+            ),
+            (
+                "start length across",
+                "Logo, Notifications and a toolbar start at the larger of their table length (Bars) and their content's length in the app, at UI scale 1, rounded up to 4px; after that the length is the user's",
             ),
             (
                 "bar too short",

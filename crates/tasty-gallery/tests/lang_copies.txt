@@ -138,7 +138,7 @@ src/catalog/components/file_picker/footer.rs	Overwrite	filepicker.save.overwrite
 src/catalog/components/file_picker/footer.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
 src/catalog/components/file_picker/footer.rs	Type a file name	filepicker.save.name_placeholder
 src/catalog/components/file_picker/footer.rs	{} selected	explorer.status.selected
-src/catalog/components/fullscreen_stage.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.notifications.heading,settings.tab.notifications
+src/catalog/components/fullscreen_stage.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.bars.widget_notifications,settings.notifications.heading,settings.tab.notifications
 src/catalog/components/git_viewer.rs	Refresh	explorer.nav.refresh,port_scanner.refresh
 src/catalog/components/html_chrome.rs	Failed to load	webview.error
 src/catalog/components/html_chrome.rs	Loading…	explorer.state.loading,filepicker.loading,loading.generic,webview.loading
@@ -150,7 +150,7 @@ src/catalog/components/image_viewer.rs	Permission denied	explorer.state.no_permi
 src/catalog/components/image_viewer.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/components/image_viewer.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
 src/catalog/components/image_viewer.rs	—	port_scanner.external_dash,workflow.detail.none
-src/catalog/components/info_modal.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.notifications.heading,settings.tab.notifications
+src/catalog/components/info_modal.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.bars.widget_notifications,settings.notifications.heading,settings.tab.notifications
 src/catalog/components/info_modal.rs	OK	button.ok
 src/catalog/components/info_modal.rs	Quit	button.quit,quit_modal.quit_button,settings.general.close_behavior_quit,tray.quit
 src/catalog/components/info_modal.rs	Theme not found	theme_error.title
@@ -306,7 +306,7 @@ src/catalog/components/prim_button.rs	Cancel	button.cancel,download_run.dialog.c
 src/catalog/components/prim_button.rs	Disabled	plugins.disabled
 src/catalog/components/prim_button.rs	Force detach	attach.force_detach
 src/catalog/components/prim_button.rs	Large	settings.appearance.ui_scale_large
-src/catalog/components/prim_button.rs	Medium	settings.appearance.ui_scale_medium
+src/catalog/components/prim_button.rs	Medium	settings.appearance.ui_scale_medium,settings.bars.width_medium
 src/catalog/components/prim_button.rs	New tab	attach.pending.new_tab,explorer.tab.new
 src/catalog/components/prim_button.rs	Open folder	plugins.open_folder
 src/catalog/components/prim_button.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
@@ -476,6 +476,7 @@ src/catalog/components/remote_row_menu.rs	Close locally	remote.row.menu.close_lo
 src/catalog/components/remote_row_menu.rs	Close remote workspace…	remote.row.menu.close_remote
 src/catalog/components/remote_row_menu.rs	Disconnect	remote.row.menu.disconnect
 src/catalog/components/remote_row_menu.rs	Force detach	attach.force_detach
+src/catalog/components/remote_row_menu.rs	Workspaces	settings.bars.widget_workspaces
 src/catalog/components/remote_row_menu.rs	connecting	remote.row.state.connecting
 src/catalog/components/remote_row_menu.rs	disconnected	status_bar.remote_disconnected
 src/catalog/components/remote_row_menu.rs	reconnecting	status_bar.remote_reconnecting
@@ -544,7 +545,7 @@ src/catalog/components/settings_handler.rs	Edit	explorer.props.perm.edit,preset.
 src/catalog/components/settings_handler.rs	Edit with CLI	settings.file_handler.hook_handlers.seq_edit_with_cli
 src/catalog/components/settings_handler.rs	Event id:	settings.file_handler.hook_handlers.field_event_id
 src/catalog/components/settings_handler.rs	New hook handler	settings.file_handler.hook_handlers.new_head
-src/catalog/components/settings_handler.rs	Remove	plugins.attn_remove,settings.file_handler.common.remove,settings.file_handler.extension_mapping.clear,settings.scripts.remove
+src/catalog/components/settings_handler.rs	Remove	plugins.attn_remove,settings.bars.remove,settings.file_handler.common.remove,settings.file_handler.extension_mapping.clear,settings.scripts.remove
 src/catalog/components/settings_handler.rs	Reset	remote_tool.filter_reset,settings.appearance.colors.reset,settings.file_handler.extension_mapping.reset,settings.keybindings.plugins.reset_button
 src/catalog/components/settings_handler.rs	Shell cmd:	settings.file_handler.hook_handlers.shell_cmd_label
 src/catalog/components/settings_handler.rs	Shell command:	settings.file_handler.hook_handlers.field_shell_command
@@ -594,8 +595,11 @@ src/catalog/components/sidebar_context_menu.rs	Delete category	workspace_categor
 src/catalog/components/sidebar_context_menu.rs	Move to category	workspace_category.move_to_category
 src/catalog/components/sidebar_context_menu.rs	New category	workspace_category.new_category
 src/catalog/components/sidebar_context_menu.rs	Rename category	workspace_category.rename_category
+src/catalog/components/sidebar_context_menu.rs	Workspaces	settings.bars.widget_workspaces
+src/catalog/components/sidebar_running_count.rs	Workspaces	settings.bars.widget_workspaces
 src/catalog/components/status_bar_theme_cell.rs	UI scale	settings.appearance.ui_scale_label
 src/catalog/components/switch_overlay.rs	WORKSPACES	sidebar.workspaces_heading
+src/catalog/components/switch_overlay.rs	Workspaces	settings.bars.widget_workspaces
 src/catalog/components/tab_bar.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/tab_bar/kit_strip.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/titlebar.rs	close	command_palette.hint_close
@@ -711,6 +715,7 @@ src/catalog/theme.rs	Delete	preset.toolbar.delete,remote_tool.delete
 src/catalog/theme.rs	Open	button.open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button
 src/catalog/theme.rs	plugin	file_handler.picker.origin_plugin
 src/catalog/typography.rs	Attach connections	settings.remote_attach.section
+src/catalog/typography.rs	Workspaces	settings.bars.widget_workspaces
 src/catalog/widgets/attach_size_sync.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/widgets/banner.rs	Add	button.add,explorer.popup.add_favorite.add,settings.terminal.input_add,settings.terminal.mouse_capture_banner_blacklist_add_button,settings.terminal.mouse_capture_blacklist_add_button
 src/catalog/widgets/banner.rs	Shift	settings.general.shift_display_style_shift
@@ -720,7 +725,7 @@ src/catalog/widgets/html_remote_banner.rs	Allow	html_remote.allow
 src/catalog/widgets/html_script_banner.rs	URL	preset.field.url
 src/catalog/widgets/html_script_banner.rs	plugin	file_handler.picker.origin_plugin
 src/catalog/widgets/layout_1depth.rs	Filter…	port_scanner.search_placeholder
-src/catalog/widgets/layout_1depth.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.notifications.heading,settings.tab.notifications
+src/catalog/widgets/layout_1depth.rs	Notifications	fullscreen.notifications.title,notification_panel.window_title,settings.bars.widget_notifications,settings.notifications.heading,settings.tab.notifications
 src/catalog/widgets/layout_2depth.rs	Appearance	settings.appearance.heading,settings.tab.appearance
 src/catalog/widgets/layout_2depth.rs	Colors	settings.appearance.subtab.colors
 src/catalog/widgets/layout_2depth.rs	Filter…	port_scanner.search_placeholder
@@ -736,4 +741,5 @@ src/catalog/widgets/toast.rs	Shift	settings.general.shift_display_style_shift
 src/catalog/widgets/toast.rs	Text cut	toast.cut
 src/catalog/widgets/tutorial.rs	Advanced	tutorial.track_advanced
 src/catalog/widgets/tutorial.rs	Basic	tutorial.track_basic
+src/host_shell.rs	Off	settings.bars.edge_off
 src/host_shell.rs	Theme	settings.appearance.subtab.theme

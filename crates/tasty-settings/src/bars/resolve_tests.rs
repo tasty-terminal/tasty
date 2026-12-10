@@ -1,5 +1,5 @@
 use super::*;
-use crate::{BarSettings, Settings};
+use crate::{BarCorner, BarSettings, Settings};
 
 fn parse(contents: &str) -> Settings {
     Settings::parse_with_migration(contents).expect("parses")
@@ -334,4 +334,51 @@ fn bars_survive_a_save_roundtrip() {
     let saved = toml::to_string_pretty(&settings).unwrap();
     let back = parse(&saved);
     assert_eq!(back.bars, settings.bars);
+}
+
+/// 설정 문서(Appearance › Bars 절)의 예: 로고와 도구 모음 1이 상단바에 그대로 서고 사이드바에는 워크스페이스와 알림만
+/// 남으며, 상단바가 위 두 모서리를 갖는다.
+#[test]
+fn the_settings_doc_example_shows_what_it_says() {
+    let settings = parse(
+        r#"
+[bars.left]
+widgets = [
+  { kind = "workspaces", length = "fill" },
+  { kind = "notifications", length = 60 },
+]
+
+[bars.top]
+on = true
+widgets = [
+  { kind = "logo", length = 100 },
+  { kind = "toolbar", length = 320, n = 1 },
+]
+
+[bars.toolbars]
+"1" = ["tools", "plugins", "settings"]
+
+[bars.corners]
+top_left = "top"
+top_right = "top"
+"#,
+    );
+    let bars = &settings.bars;
+    let resolved = bars.resolve();
+    assert!(bars.left.on && bars.top.on);
+    assert_eq!(
+        kinds(&resolved.left),
+        vec![
+            (WidgetKind::Workspaces, None),
+            (WidgetKind::Notifications, None)
+        ]
+    );
+    assert_eq!(
+        kinds(&resolved.top),
+        vec![(WidgetKind::Logo, None), (WidgetKind::Toolbar, Some(1))]
+    );
+    assert_eq!(resolved.top[1].length, WidgetLength::Px(320));
+    assert_eq!(resolved.items(1), ids(&["tools", "plugins", "settings"]));
+    assert_eq!(bars.corner_owner(BarCorner::TopLeft), BarEdge::Top);
+    assert_eq!(bars.corner_owner(BarCorner::TopRight), BarEdge::Top);
 }

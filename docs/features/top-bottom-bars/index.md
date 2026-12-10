@@ -58,12 +58,11 @@
 
 ## 인터페이스
 
-- **사용자**: 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`·`[bars.toolbars]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
+- **사용자**: 설정 창 Appearance › Bars([설정 — 바 배치](../settings/index.md#바-배치--appearance--bars)), 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`·`[bars.toolbars]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
 - **AI Agent**: 바를 조작하는 IPC는 없다. debug 빌드의 `debug.info`가 포커스된 메인 창의 `top_bar_height`·`bottom_bar_height`(논리 px, 접혔거나 꺼졌으면 0)를 낸다([debug IPC](../../dev-guide/debug-ipc.md)).
 
 ## 비-목표
 
-- 바 배치를 바꾸는 설정 화면. 지금 설정 창에는 바 항목이 없다.
 - 도구 모음 항목을 편집하는 화면. 항목은 설정 파일의 `[bars.toolbars]`로 정한다.
 - 플러그인 위젯, 매립형 팝업 위젯.
 - 바 두께 설정.

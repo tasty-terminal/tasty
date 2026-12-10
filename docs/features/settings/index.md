@@ -26,7 +26,7 @@
   - Display(macOS 전용 — Alt/Option/Shift 단축키 표시 스타일 드롭다운 3개. 텍스트("Alt"/"Option"/"Shift", 기본값)와 macOS 심볼("⌘"/"⌥"/"⇧") 중 독립 선택, `alt` 는 "Cmd" 텍스트도 선택 가능. 저장 포맷에는 영향 없음 → [key-mapping](../../design/policies/key-mapping.md))
   - Permissions(macOS 전용 — 권한 상태 표시, [모든 권한 요청하기](파일 폴더와 화면 기록을 한 번에 요청하며 요청 중에는 비활성), 전체 디스크 접근 권한 패널 바로가기. 권한 요청이 시작되는 유일한 화면이다 → [macos-permissions](../macos-permissions/index.md)).
 - **Terminal** — L2: General(터미널 동작 설정 — 셸/스타트업/스크롤백/벨 소리/링크 수식키, macOS 빌드는 "Use Option as Meta" 토글 추가 → [terminal](../../surfaces/terminal/index.md) 키보드 입력) / Input(앱 실행 파일명별 Shift+Enter LF 전송 토글·추가·삭제, 저장 시 적용) / Mouse Capture(마우스 캡처 안내 배너 토글 + Shift 우회 Note + 캡처 비활성화 블랙리스트 에디터) / TUI(OSC 52 클립보드 읽기 허용 토글 + 바로 아래 bordered warning callout → [clipboard](../clipboard/index.md)) / Performance / Frame rate(아래 [Frame rate](#frame-rate)).
-- **Appearance** — L2: Theme / Colors / General / Display / Tasty / Terminal / Explorer + 플러그인 기여 페이지(동적). Display = UI 스케일(sm/md/lg) 전용. Tasty = 앱 크롬 색상(accent / sidebar bg / active tab indicator). Explorer는 내장 파일 관리자 전용 폰트 override 섹션이다. surface 폰트 override 섹션(Terminal · Explorer · plugin `font_override`)은 행마다 라벨 · 자기 필드 폭의 컨트롤 · 뒤따르는 **Use default** 체크박스를 두는 색 override 행과 같은 형태다. 체크박스가 남은 폭에 들어가지 않으면 컨트롤 아래 줄로 내려간다. 미리보기는 창 폭과 관계없이 격자 아래에 있다. Focused · Unfocused 칸을 나란히 두되 한 칸이 200 보다 좁아지면 위아래로 쌓고, 칸마다 그 surface 의 실제 배경과 효과 글꼴로 표본 네 줄(라틴·한글·숫자·가나)을 그린다. 그 아래 글꼴 요약 한 줄을 둔다. General 의 기본 글꼴도 같은 미리보기를 글꼴 행 아래 콘텐츠 전폭에 두고, 그 뒤 구분선 아래에 합자·배경 투명도 행이 온다. HTML viewer 설정은 호스트 고정 탭이 아니라 `com.tasty.html` 플러그인이 기여하는 동적 페이지다.
+- **Appearance** — L2: Theme / Colors / General / Display / Bars / Tasty / Terminal / Explorer + 플러그인 기여 페이지(동적). Display = UI 스케일(sm/md/lg) 전용. Bars = 메인 창 바 배치(아래 ‘바 배치’). Tasty = 앱 크롬 색상(accent / sidebar bg / active tab indicator). Explorer는 내장 파일 관리자 전용 폰트 override 섹션이다. surface 폰트 override 섹션(Terminal · Explorer · plugin `font_override`)은 행마다 라벨 · 자기 필드 폭의 컨트롤 · 뒤따르는 **Use default** 체크박스를 두는 색 override 행과 같은 형태다. 체크박스가 남은 폭에 들어가지 않으면 컨트롤 아래 줄로 내려간다. 미리보기는 창 폭과 관계없이 격자 아래에 있다. Focused · Unfocused 칸을 나란히 두되 한 칸이 200 보다 좁아지면 위아래로 쌓고, 칸마다 그 surface 의 실제 배경과 효과 글꼴로 표본 네 줄(라틴·한글·숫자·가나)을 그린다. 그 아래 글꼴 요약 한 줄을 둔다. General 의 기본 글꼴도 같은 미리보기를 글꼴 행 아래 콘텐츠 전폭에 두고, 그 뒤 구분선 아래에 합자·배경 투명도 행이 온다. HTML viewer 설정은 호스트 고정 탭이 아니라 `com.tasty.html` 플러그인이 기여하는 동적 페이지다.
 - **Keybindings** — L2: General / Workspace / Pane / Tab / Surface / Clipboard / Zoom / Explorer / Scripts / Preset / Plugins / Import / Export(separator 아래). 단축키 편집 (아래).
 - **FileHandler**(표시 라벨 **Handler** — 내부 enum 키는 `FileHandler` 유지) — L2: File Extension Mapping / File Detectors / File Handlers / Hook Handlers. File Extension Mapping 은 확장자마다 머리줄과 detector 순서 목록을 그린다. 머리줄 오른쪽 끝에는 사용자 순서가 있는 확장자에 **Reset**(설치 순서로 되돌림, 툴팁 유지), 켜진 detector 가 없는 확장자에 **Remove** 가 ghost Button sm 으로 온다. 미설치 확장자는 머리줄만 남고(`.ext` 흐린 글자 + disabled Tag "not installed" + 아래 구분선) detector 행이 없다. 머리줄 높이는 버튼 높이 이상이라 Reset 이 나타나도 행이 움직이지 않는다. 두 버튼 모두 초안만 바꾸며 확인 창이 없다. 누른 뒤 Save 전까지 머리줄은 남고, 누른 버튼은 같은 자리의 **Undo** 가 되며 disabled Tag 가 Save 때 할 일("reset on save" · "removed on save")을 적는다. Remove 대기 중인 `.ext` 에는 취소선이 그어진다. Reset 대기 중에도 행은 이미 설치 순서로 보이고, 그 상태에서 순서를 다시 바꾸면 대기가 끝나 새 사용자 순서가 된다. Undo 는 그 확장자 하나의 초안을 누르기 전 값으로 되돌리고, Save 는 둘을 적용하며(미설치 묶음과 Reset 버튼이 사라진다) Cancel 은 대기 전부를 되돌린다. File Detectors · File Handlers 는 표 대신 두 줄 행 목록이다. detector 행은 판정과 같은 설치 순서(같으면 id 순)로 놓이고, 추가 대기 중인 새 id 는 맨 뒤에 온다. handler 행은 실행 순서(priority 오름차순 → owner `user > plugin > host` → id)로 놓여 한 detector 의 행을 위에서부터 읽으면 실행 순서이고, 추가 · 교체 · 삭제 대기 행도 저장 뒤 실행될 자리에 선다. 설명 문구도 이 규칙을 적는다. 첫 줄은 id · 출처 Tag · (handler 는 `prio N`) · Save 대기 Tag · Switch · 끝 칸이고, 둘째 줄은 mono 한 줄 요약(detector 는 출처별 규칙을 병합 순서 Host → Plugin → User 로 `  ·  ` 로 잇고, handler 는 `<detector>  →  <action>`)이며 잘리면 툴팁에 전체 값을 둔다. detector 는 출처마다 Tag 를 달고(규칙 없이 켜기만 바꾼 사용자 기여는 "user override") 있다. 첫 줄이 좁아 id 가 말줄임될 때는 정해진 순서로 자리를 내준다 — 여러 출처 Tag 를 "N sources" Tag 하나로 접고, 그래도 넘치면 Save 대기 Tag 를 첫 줄 아래 자기 줄로 내리며(그 줄도 좁으면 말줄임 + 툴팁), 그 뒤에야 id 를 96px(id 가 더 짧으면 그 폭) 하한까지 말줄임한다. 단계마다 밟을 때의 폭을 기억했다가 열이 그 폭으로 넓어져야 되돌려 폭 경계에서 흔들리지 않는다. Switch · 끝 칸 · `prio N` 은 줄지 않는다. 끝 칸은 사용자 기여가 있으면 Remove, Save 대기 중이면 같은 자리의 Undo, 사용자 기여가 없으면 자물쇠 글리프(툴팁에 제공 출처)다. detector 의 Remove 는 **사용자 기여만** 지운다 — 다른 출처가 남는 행은 사용자 Tag 와 사용자 규칙 조각에만 취소선을 긋고 Switch 는 Save 뒤 상태로 비활성이며, 사용자 기여뿐인 행은 id 전체에 취소선을 긋는다. 머리의 "Add detector" · "Add handler" 는 설명과 목록 사이에 추가 카드를 연다(카드가 열린 동안 버튼은 비활성). 카드는 surface-raised 라 그 위의 Input · Select 는 raised 바탕 상자(bg-panel · border-strong)이고 Cancel 은 raised ghost 글자, 오류 줄은 raised 위 오류 색이다. 카드의 필드 행은 라벨 열 `settings-label-width` 와 컨트롤 열이며, 컨트롤 아래 한 줄은 오류 > 안내 > caption 순으로 하나만 보인다. Add 는 필수 값(detector: Id, handler: Short name · Detector · 동작별 필수 값)이 차면 눌리고 형식 오류는 누른 뒤에 보인다. detector Id 는 입력 그대로 저장되며(`[a-z0-9-]`, 64자 이하) 이미 등록된 id 를 적으면 오류가 아니라 사용자 기여를 더하거나 바꾸는 patch 다 — 입력하는 동안 안내 줄이 뜨고 버튼이 "Update detector" 가 된다. patch 는 사용자 기여를 통째로 바꾸므로, 행의 켜짐 상태가 다른 출처의 병합 결과와 다르면 그 상태를 새 기여에 적어 유지한다(plugin 이 끈 detector 를 사용자가 켜 둔 경우 포함). host·plugin 기여는 끄기만 적을 수 있어(켜기는 설치 때 버린다) 하나라도 끄면 기본은 꺼짐이고, 이를 다시 켜는 것은 사용자 기여뿐이다. 등록되지 않은 새 `$` id 는 예약 오류다. handler 는 `user/<short>` 로 저장되고(`[a-z0-9-]`, 32자 이하, "Saved as" caption 이 입력 중 보인다) 같은 short name 은 앞선 사용자 handler 를 교체한다. 카드가 열린 동안 고른 detector 가 목록에서 사라지면 선택을 비우고 Add 를 막는다. Add 는 카드를 닫고 행을 정렬 위치에 "added on save" · "your rules added on save" 등의 대기 Tag 와 함께 넣으며, Undo 가 그 한 변경을 되돌리고 Save 가 추가 → 켜기 → 삭제 순서로 적용한다. Hook Handlers 는 공유 훅 핸들러 레지스트리(host 기본 + plugin 기여 + user 매핑) 편집 — 행별 enabled 토글(전 출처), ShellCommand 행 인라인 명령 편집, **user 행만** 제거, 인라인 추가 폼(신규 행 origin=user·max+10 priority·enabled). **출처가 지울 수 있는지를 정한다** — 레지스트리가 시작마다 host/plugin 기본값을 다시 심으므로 그 행에는 휴지통 대신 자물쇠 글리프가 온다(disabled 버튼이 아니다 — 보류된 것이 없다). 출처 Tag 는 모든 행이 달고 `host` · `you` · 그 plugin 의 id 를 찍는다. `IpcSequence` 행은 mono 한 줄 요약(스텝을 `→` 로 이음)과 오른쪽 끝 **Edit** 이다. Edit 은 그 행 둘째 줄을 인라인 편집기(공용 `CodeArea` — 줄 번호 거터, 한 줄에 호출 하나: method 뒤에 선택적 한 줄 JSON params, `#` 줄은 건너뛰고 보존하지 않는다)로 바꾸며 한 번에 한 행만 연다. 입력할 때마다 해석해 첫 오류 하나를 입력 아래 한 줄(번역 문장 + serde 원문 이유)과 거터 표시로 보이고, 오류가 있으면 Apply 가 비활성이다. 빈 시퀀스는 허용하고 "No calls" 안내를 붙인다. Apply(또는 단축키 `code_area_apply`, 기본 Mod+Enter)는 탭 초안에 넣고 창의 Save 가 저장하며, Cancel(또는 `code_area_cancel`, 기본 Esc)은 편집기를 닫는다([입력칸 바인딩](../keybindings/index.md#입력칸-바인딩--text_field_binding_fields)). host/plugin 행을 고치면 같은 id 의 user override 로 저장하되 source·priority·enabled 는 건드리지 않는다. 그 override 는 기본값보다 우선하므로 이후 host·plugin 이 기본 시퀀스를 바꿔도 **따라가지 않는다**. 행에는 편집했다는 표시가 없고(origin Tag·자물쇠 그대로) 설정 창에 되돌리는 버튼도 없다 — 기본값으로 되돌리려면 `tasty hook-handler remove --id <id>` 로 user 부분을 지운다. 한 줄 형식으로 쓸 수 없는 method 가 든 시퀀스는 Edit 대신 "Edit with CLI"(툴팁 = 명령)와 `tasty hook-handler get --id <id>` 복사 버튼이고, 그 시퀀스는 [`tasty hook-handler get`/`upsert`](../hooks/index.md#핸들러-레지스트리-hook_handler) 로 고친다(`~/.tasty/hook-handlers.toml` 손편집 + `tasty hook-handler reload` 도 그대로 된다). Add handler 카드는 ShellCommand 만 만든다. 이 카드도 surface-raised 라 라벨은 text-secondary-raised, Input 은 raised 바탕, Cancel 은 raised ghost 글자다. 웹훅 리스너(bind/port/secret) 설정은 여기 노출하지 않는다(CLI 전용).
 - **Misc** — L2: Scripts (최상단 — Lua 스크립트 관리, [lua-hooks](../lua-hooks/index.md)) / Task pipeline / Anomaly detection.
@@ -150,34 +150,56 @@ Terminal › Frame rate 는 다시 그리기 빈도 상한 두 행이다. 행마
 - 적용값은 창이 있는 모니터의 주사율을 넘지 않는다. 파일의 목록 밖 값은 읽을 때 기본값으로 바뀐다.
 - 동작 규칙: [GPU 렌더링 — 상한값](../../dev-guide/gpu-rendering.md#상한값). 시험: `src/view/settings/ui/tabs/frame_rate.rs`(트리거 문구, 고른 값 저장, 범위 밖 저장 값 보존), `crates/tasty-settings/src/redraw_cap.rs`(선택지 계산).
 
-### 설정 창에 없는 키 — 바 배치
+### 바 배치 — Appearance › Bars
 
-메인 창의 바 배치(최상위 표 `[bars]`)는 지금 설정 창에 항목이 없다. 네 변의 바 `[bars.left]`·`[bars.right]`(`on`·`width`·`widgets`, 기본 왼쪽만 켜짐)·`[bars.top]`·`[bars.bottom]`(`on`·`widgets`), 모서리 `[bars.corners]`, 도구 모음 번호마다의 항목 `[bars.toolbars]`(기본 `"1" = ["tools", "plugins", "settings"]`), 다음 도구 모음 번호 `[bars] next_toolbar`(기본 2)가 여기에 든다. 위젯 항목은 `{ kind, length, n }`이고 폭 단계는 `narrow`·`medium`·`wide`(기본 `medium`)다. 예전 `[bars] sidebar`는 은퇴한 키다(경고 로그, 값을 옮기지 않음, 다음 저장에서 빠짐). `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로 바꾼다. 설정 창 Save 는 `[bars]` 를 한 값으로 병합한다: 창이 `[bars]` 를 건드리지 않았으면 현재 값이 그대로 남고, 창과 현재가 다르게 바꿨으면 창의 `[bars]` 전체를 쓰고 충돌 `bars` 하나를 알린다. 동작 규칙: [사이드바 — 영역 구성](../sidebar/index.md#영역-구성), [상단바·하단바](../top-bottom-bars/index.md).
+메인 창의 바 배치(최상위 표 `[bars]`)는 Appearance › Bars 에서 고친다. 네 변의 바 `[bars.left]`·`[bars.right]`(`on`·`width`·`widgets`, 기본 왼쪽만 켜짐)·`[bars.top]`·`[bars.bottom]`(`on`·`widgets`), 모서리 `[bars.corners]`, 도구 모음 번호마다의 항목 `[bars.toolbars]`(기본 `"1" = ["tools", "plugins", "settings"]`), 다음 도구 모음 번호 `[bars] next_toolbar`(기본 2)가 여기에 든다. 위젯 항목은 `{ kind, length, n }`이고 폭 단계는 `narrow`·`medium`·`wide`(기본 `medium`)다. 예전 `[bars] sidebar`는 은퇴한 키다(경고 로그, 값을 옮기지 않음, 다음 저장에서 빠짐). `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로도 바꾼다.
+
+- 위에 메인 창 그림이 있다. 켜진 바는 위젯 칩과 함께, 꺼진 바는 점선 자리(`+`, 도움말 `{변}: Off`)로 그리고, 모서리는 그 모서리를 가진 바가 차지한다. 변을 누르면 그 바를 고르고(처음은 왼쪽 사이드바), 모서리 버튼(도움말 `모서리 이름` + `Taken by {바}`)은 그 모서리를 만나는 다른 바에 준다.
+- 고른 바의 이름 아래에 `Use this bar` 스위치, 사이드바면 `Width`(Narrow·Medium·Wide) 가 선다.
+- `Widgets` 는 놓인 순서대로 한 줄씩이다: 번호, 이름(플러그인 위젯은 점), 길이 선택(워크스페이스만 사이드바에서 Fill, 그 밖은 Fixed), px 입력(1 ~ 8192, 범위 밖은 맞추고 숫자가 아니면 버린다), 위·아래 이동, Move to 메뉴, 지우기. 바가 꺼져 있으면 `This bar is off…`, 위젯이 없으면 `No widgets on this bar.` 가 목록 대신 선다.
+- `Add widget` 메뉴와 Move to 메뉴는 놓을 수 없는 항목을 흐리게 두고 이유(`Sidebars only`·`This bar is off`·`Already placed`)를 도움말로 보인다. 메뉴는 ↑·↓·Enter·Space 로 고르고 Esc 로 닫는다(버튼에 포커스가 돌아온다). 새 도구 모음은 `next_toolbar` 번호를 받고 `[bars.toolbars]` 에 빈 목록으로 생기며, 도구 모음을 지우면 그 목록도 지운다.
+- 새 위젯의 길이: 사이드바에서는 표의 시작 길이(워크스페이스는 Fill), 위·아래 바에서는 표의 시작 길이와 UI 배율 1 에서 잰 내용 길이(4 의 배수로 올림) 중 큰 값이다. 워크스페이스는 사이드바에만 놓이고, 그 길이를 Fixed 로 바꾸면 240 에서 시작한다.
+- 다른 변으로 옮긴 위젯의 길이: 위·아래 바로 옮기면 어느 바에서 왔든(위에서 아래로도) 새 위젯과 같은 가로 시작 길이에서 다시 시작한다. 사이드바로 옮기면 Fill 은 Fill 로, 다른 사이드바에서 온 고정 길이는 그대로 남고, 위·아래 바에서 왔으면 표의 세로 시작 길이다.
+- 그리기만 해서는 `[bars]` 를 바꾸지 않는다. 편집(바 켬·폭·모서리 포함)은 성공하면 `[bars]` 를 정규화한 꼴로 쓴다. 고른 변은 창이 열린 동안 남고(Save 가 거절돼도 남는다), 다른 L1·L2 항목으로 가면 열린 메뉴와 입력 중인 길이를 버린다.
+
+설정 창 Save 는 `[bars]` 를 한 값으로 병합한다: 창이 `[bars]` 를 건드리지 않았으면 현재 값이 그대로 남고, 창과 현재가 다르게 바꿨으면 창의 `[bars]` 전체를 쓰고 충돌 `bars` 하나를 알린다. 동작 규칙: [사이드바 — 영역 구성](../sidebar/index.md#영역-구성), [상단바·하단바](../top-bottom-bars/index.md).
 
 상단바·하단바와 모서리도 같은 표의 하위 표다.
 
 | 키 | 값 | 기본값 |
 |---|---|---|
 | `[bars.top] on`·`[bars.bottom] on` | 불 | `false` |
-| `[bars.top] widgets`·`[bars.bottom] widgets` | 표 배열. 항목 하나는 `kind`(`"logo"`·`"notifications"`·`"toolbar"`)와 생략할 수 있는 `length`(UI 배율 1의 px, 정수) | 빈 배열 |
+| `[bars.top] widgets`·`[bars.bottom] widgets` | 표 배열. 항목 하나는 `kind`(`"logo"`·`"notifications"`·`"toolbar"`), 생략할 수 있는 `length`(UI 배율 1의 px, 정수), 도구 모음이면 `n`(그 번호의 `[bars.toolbars]` 목록) | 빈 배열 |
 | `[bars.corners] top_left`·`top_right`·`bottom_left`·`bottom_right` | 그 모서리에서 만나는 두 변 이름 중 하나(`top_left`는 `"top"`·`"left"` 등) | 좌·우 변(`"left"`·`"right"`) |
 
+아래 예는 기본 왼쪽 사이드바의 로고와 도구 모음 1을 상단바로 옮기고, 상단바가 위 두 모서리를 갖게 한다. 로고는 한 번만 놓이므로 사이드바 목록에서 뺐다.
+
 ```toml
+[bars.left]
+widgets = [
+  { kind = "workspaces", length = "fill" },
+  { kind = "notifications", length = 60 },
+]
+
 [bars.top]
 on = true
 widgets = [
-  { kind = "logo" },
-  { kind = "toolbar", length = 320 },
+  { kind = "logo", length = 100 },
+  { kind = "toolbar", length = 320, n = 1 },
 ]
+
+[bars.toolbars]
+"1" = ["tools", "plugins", "settings"]
 
 [bars.corners]
 top_left = "top"
 top_right = "top"
 ```
 
-- `length`가 없거나 1 미만(0·음수)이면 그 종류의 시작 길이(UI 배율 1에서 로고 100, 알림 232, 도구 모음 272)로 읽는다.
-- 모르는 `kind`와 `"workspaces"`(사이드바에만 놓임)는 버린다. 로고와 알림은 한 번만 남는다: 켜짐과 무관하게 상단 목록 → 하단 목록, 목록 안에서는 앞에서부터 첫 것만 남는다. 모르는 모서리 값은 기본 변으로 읽는다.
-- 위 규칙은 읽는 쪽(배치·그리기)과 설정 정규화(첫 GUI 부팅, 새 창)가 같은 함수로 적용하고, 정규화는 고친 값을 파일에 쓸 꼴로 바꾼다. `kind`·모서리 값은 문자열, `length`는 부호 있는 정수라 모르는 값·0·음수는 파일 읽기를 지난다. `length = "x"`·`on = 1`처럼 타입이 틀린 값만 파싱 오류(파일 전체를 기본값으로 읽음)가 된다.
+- `length`가 없거나 1 미만(0·음수)이거나 정수가 아니면(`length = "x"` 같은 글자, 상·하 바의 `"fill"`) 그 종류의 가로 시작 길이(UI 배율 1에서 로고 100, 알림 232, 도구 모음 272)로 읽는다.
+- 모르는 `kind`와 상·하 바의 `"workspaces"`(사이드바에만 놓임)는 버린다. 로고·워크스페이스·알림은 창 전체에서 한 번, 도구 모음은 번호마다 한 번만 남는다: 켜짐과 무관하게 변 순서 왼쪽 → 위 → 오른쪽 → 아래, 목록 안에서는 앞에서부터 첫 것만 남는다. 그래서 로고를 상단바에 놓으려면 사이드바 목록에서 빼야 한다. `n`이 없거나 범위 밖인 도구 모음은 새 번호(`[bars] next_toolbar`부터)와 빈 목록을 받는다. 모르는 폭 단계는 `medium`, 모르는 모서리 값은 기본 변으로 읽는다.
+- `kind`·모서리 값·`length`의 글자는 문자열이고 `length`·`n`의 숫자는 부호 있는 정수라, 모르는 값·0·음수는 파일 읽기를 지난다. `length = true`·`n = "1"`·`on = 1`처럼 타입이 틀린 값만 파싱 오류(파일 전체를 기본값으로 읽음)가 된다.
+- 위 규칙은 읽는 쪽(배치·그리기)과 설정 정규화(첫 GUI 부팅, 새 창)가 같은 함수로 적용하고, 정규화는 고친 값을 파일에 쓸 꼴로 바꾼다. 설정 창의 편집도 성공하면 같은 꼴로 되쓴다: 네 변의 `widgets`(버린 항목을 빼고 `length`와 도구 모음 `n`을 채운 꼴), `[bars.toolbars]`(놓인 번호의 목록만, 목록 안 중복 id는 첫 것만), `next_toolbar`, 모르는 `width`·모서리 값(기본으로)이다. `on`은 켜거나 끈 바의 것만 바뀐다.
 - 파일을 고치면 다시 시작한 뒤 적용된다. debug 빌드의 `tasty debug settings apply` 는 열린 메인 창의 다음 프레임 배치에 바로 들어간다.
 - 동작 규칙: [상단바·하단바](../top-bottom-bars/index.md).
 
@@ -216,7 +238,7 @@ top_right = "top"
 ## 구현
 
 - `src/view/settings.rs` — `SettingsView`, `SettingsUiState`(draft/active_tab/sub-tab 상태).
-- `src/view/settings/ui.rs` — `SettingsTab`(L1 7탭: General / Terminal / Appearance / Keybindings / FileHandler / Misc / Plugins), L2 enum 군 `GeneralSubTab` / `TerminalSubTab` / `AppearanceSubTab`(Theme / Colors / General / Display / Tasty / Terminal / Explorer / Plugin) / `MiscSubTab` / `PluginSubTab`, L2 필터. FileHandler 의 L2 는 `FileHandlerSubTab`(ExtensionMapping / Detectors / Handlers / HookHandlers).
+- `src/view/settings/ui.rs` — `SettingsTab`(L1 7탭: General / Terminal / Appearance / Keybindings / FileHandler / Misc / Plugins), L2 enum 군 `GeneralSubTab` / `TerminalSubTab` / `AppearanceSubTab`(Theme / Colors / General / Display / Bars / Tasty / Terminal / Explorer / Plugin) / `MiscSubTab` / `PluginSubTab`, L2 필터. FileHandler 의 L2 는 `FileHandlerSubTab`(ExtensionMapping / Detectors / Handlers / HookHandlers).
 - 언어 콤보: `src/view/settings/ui/tabs/general.rs` → `tasty_ui_widgets::language_select`(갤러리 Settings specimen 공유), 목록은 `SettingsUiState.languages`(창 오픈 시 `tasty_i18n::available_languages()` 1회).
 - `src/app/settings_change.rs` — 설정 변경 요청(`SettingsChange`)과 결과 채널(`SettingsDone`·`SettingsWait`), 결과 전달(적용·저장 결과와 거절을 기다리는 요청에 돌려주고 사용자 출처면 토스트). 바로 적용하는 경로와 category 초기화 뒤 journal 완료 경로가 같은 결과 전달을 쓴다. 단축키가 바뀌면 plugin에 `command.host_shortcut_changed`를 발행한다.
 - 탭별: `src/view/settings/ui/tabs/*` + `keybindings_tab.rs` + `file_handler_tab.rs`(+ `file_handler_tab/hook_handlers.rs` — 훅 핸들러 레지스트리 편집).

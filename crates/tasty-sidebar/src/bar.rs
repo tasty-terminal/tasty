@@ -146,6 +146,51 @@ pub fn bar_slots(th: &Theme, widgets: &[BarWidgetSpec<'_>]) -> (Vec<(f32, f32)>,
     (slots, splits)
 }
 
+/// 가로 바 위젯 하나가 말줄임 없이 그리는 내용 길이(이 Theme의 px). 상·하 바에 위젯을 새로 놓거나 옮길 때 시작
+/// 길이를 정하는 쪽이 UI 배율 1 Theme으로 잰다. 도구 모음은 `items`를, 알림은 알림이 없을 때의 라벨
+/// `notifications_label`을 잰다.
+pub fn across_content_length(
+    ui: &egui::Ui,
+    th: &Theme,
+    kind: BarWidgetKind,
+    items: &[ToolbarItemSpec<'_>],
+    notifications_label: &str,
+) -> f32 {
+    match kind {
+        BarWidgetKind::Logo => {
+            let mark = tasty_ui_widgets::brand::wordmark_size(
+                ui,
+                th,
+                th.sidebar_logo_size,
+                th.sidebar_wordmark_font_size,
+                th.sidebar_wordmark_tracking(th.sidebar_wordmark_font_size),
+            );
+            th.spacing_sm.value() + mark.x
+        }
+        BarWidgetKind::Notifications => {
+            th.spacing_xs.value() * 2.0
+                + tasty_ui_widgets::notification_summary_across_width(
+                    ui,
+                    th,
+                    notifications_label,
+                    [0; 3],
+                )
+        }
+        BarWidgetKind::Toolbar => {
+            let gap = th.toolbar_item_gap_inline().value();
+            let natural: f32 = items
+                .iter()
+                .map(|item| {
+                    let part = item_parts(ui, th, item);
+                    part.fixed + part.label
+                })
+                .sum::<f32>()
+                + gap * items.len().saturating_sub(1) as f32;
+            th.spacing_xs.value() * 2.0 + natural
+        }
+    }
+}
+
 /// 가로 바의 안쪽을 그린다. `ui`의 남은 영역이 바 사각형이다(바탕·구분선은 [`crate::show_bay`]·
 /// [`crate::paint_bay_separator`]가 그린다).
 ///

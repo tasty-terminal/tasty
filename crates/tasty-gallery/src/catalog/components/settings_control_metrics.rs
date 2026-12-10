@@ -252,10 +252,72 @@ pub(crate) struct GeneralCrop {
 /// (`settings-l1-height`, `settings-sidebar-width`, 콘텐츠 여백 `space-lg`, 최대 폭 `settings-content-max-width`)이고
 /// 행 라벨 열은 이 화면의 모든 행으로 잰다.
 pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f32) -> GeneralCrop {
+    let l2: Vec<(&str, bool)> = KB_L2
+        .iter()
+        .map(|key| (t(key), *key == "settings.keybindings.subtab.import_export"))
+        .collect();
+    let mut col = LogicalPx(0.0);
+    let (crop, l2, content) = window_crop(ui, th, crop_w, CROP_H, 3, &l2, 0, |rows_ui| {
+        rows_ui.spacing_mut().item_spacing.y = th.kb_row_gap().value();
+        col = general_rows(rows_ui, th, &general_row_data(&CROP_FIELDS), false);
+    });
+    GeneralCrop {
+        crop,
+        l2,
+        content,
+        col,
+    }
+}
+
+/// 정본 `WindowCrop`의 Bars 높이(primitive `size-480`).
+const APPEARANCE_CROP_H: LogicalPx = LogicalPx(480.0);
+
+/// Appearance L2 항목(앱 `build_appearance_sections`의 고정 항목 순서).
+const APPEARANCE_L2: [&str; 8] = [
+    "settings.appearance.subtab.theme",
+    "settings.appearance.subtab.colors",
+    "settings.appearance.subtab.general",
+    "settings.appearance.subtab.display",
+    "settings.appearance.subtab.bars",
+    "settings.appearance.subtab.tasty",
+    "settings.appearance.subtab.terminal",
+    "settings.appearance.subtab.explorer",
+];
+
+/// 정본 `WindowCrop`: 설정 창을 Appearance의 `selected` 섹션으로 열어 위에서 자른 칸. 콘텐츠는 `body`가 그린다.
+pub(crate) fn appearance_crop(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    crop_w: f32,
+    selected: &str,
+    body: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    let l2: Vec<(&str, bool)> = APPEARANCE_L2.iter().map(|key| (t(key), false)).collect();
+    let at = APPEARANCE_L2
+        .iter()
+        .position(|key| *key == selected)
+        .unwrap_or(0);
+    window_crop(ui, th, crop_w, APPEARANCE_CROP_H, 2, &l2, at, body).2
+}
+
+/// 설정 창(Windows 틀, 그림자 없음)을 L1 `l1_active`·L2 `l2_selected`로 열어 위에서 `crop_h` 높이로 자른 칸. 칸 폭
+/// (`crop_w`)이 창 폭보다 좁으면 오른쪽이 잘린다. L2 항목은 (라벨, 그 위에 구분선)이다. 돌려주는 값은 (칸, L2, 콘텐츠
+/// 열)이다.
+#[allow(clippy::too_many_arguments)] // 이유: 자를 높이와 두 단 탭의 선택을 한 번에 받아야 두 표본이 같은 틀을 쓴다
+fn window_crop(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    crop_w: f32,
+    crop_h: LogicalPx,
+    l1_active: usize,
+    l2_items: &[(&str, bool)],
+    l2_selected: usize,
+    body: impl FnOnce(&mut egui::Ui),
+) -> (egui::Rect, egui::Rect, egui::Rect) {
     let bw = th.border_width.value();
     let window_w = th.settings_window_width.value();
     let (crop, _) = ui.allocate_exact_size(
-        egui::vec2(crop_w.min(window_w), CROP_H.value()),
+        egui::vec2(crop_w.min(window_w), crop_h.value()),
         egui::Sense::hover(),
     );
     let window = egui::Rect::from_min_size(
@@ -266,10 +328,10 @@ pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f3
     let clip = crop.intersect(ui.clip_rect());
     let painter = ui.painter_at(crop).with_clip_rect(clip);
     painter.rect_filled(window, radius, th.bg_panel().to_egui());
-    let body = window.shrink(bw);
+    let frame_body = window.shrink(bw);
     let mut inner = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(body)
+            .max_rect(frame_body)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     inner.set_clip_rect(clip);
@@ -290,23 +352,25 @@ pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f3
         &L1Layout {
             title: t("settings.window.title"),
             tabs: &tabs,
-            active: 3,
+            active: l1_active,
             tab_pad_x: th.spacing_md,
             divider_margin_l: th.spacing_sm,
         },
     );
-    let (line, _) = inner.allocate_exact_size(egui::vec2(body.width(), bw), egui::Sense::hover());
+    let (line, _) =
+        inner.allocate_exact_size(egui::vec2(frame_body.width(), bw), egui::Sense::hover());
     let stroke = egui::Stroke::new(bw, th.separator.to_egui_premultiplied());
     let p = inner.painter();
     p.rect_filled(line, 0.0, th.bg_sidebar().to_egui());
     p.hline(line.x_range(), line.center().y, stroke);
 
-    let mid = egui::Rect::from_min_max(egui::pos2(body.left(), line.bottom()), body.max);
+    let mid =
+        egui::Rect::from_min_max(egui::pos2(frame_body.left(), line.bottom()), frame_body.max);
     let l2 = egui::Rect::from_min_size(
         mid.min,
         egui::vec2(th.settings_sidebar_width().value(), mid.height()),
     );
-    l2_column(&mut inner, th, l2, clip);
+    l2_column(&mut inner, th, l2, clip, l2_items, l2_selected);
     let content = egui::Rect::from_min_max(egui::pos2(l2.right(), mid.top()), mid.max)
         .shrink(th.spacing_lg.value());
     let content = egui::Rect::from_min_size(
@@ -322,24 +386,24 @@ pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f3
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     rows_ui.set_clip_rect(clip);
-    rows_ui.spacing_mut().item_spacing.y = th.kb_row_gap().value();
-    let col = general_rows(&mut rows_ui, th, &general_row_data(&CROP_FIELDS), false);
+    body(&mut rows_ui);
     painter.rect_stroke(
         window,
         radius,
         egui::Stroke::new(bw, th.border_frame().to_egui()),
         egui::StrokeKind::Inside,
     );
-    GeneralCrop {
-        crop,
-        l2,
-        content,
-        col,
-    }
+    (crop, l2, content)
 }
 
-/// L2 사이드바: mantle 바탕, 오른쪽 1px 구분선, 거르기 입력(안쪽 `space-sm`)과 아래 구분선, General을 고른 목록.
-fn l2_column(ui: &mut egui::Ui, th: &Theme, l2: egui::Rect, clip: egui::Rect) {
+fn l2_column(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    l2: egui::Rect,
+    clip: egui::Rect,
+    items: &[(&str, bool)],
+    selected: usize,
+) {
     let bw = th.border_width.value();
     let stroke = egui::Stroke::new(bw, th.separator.to_egui_premultiplied());
     let painter = ui.painter().with_clip_rect(clip);
@@ -368,11 +432,11 @@ fn l2_column(ui: &mut egui::Ui, th: &Theme, l2: egui::Rect, clip: egui::Rect) {
     });
     kit::hsep(&mut col, th);
     kit::region_sym(&mut col, th.spacing_sm, th.spacing_sm, |ui| {
-        for (i, key) in KB_L2.iter().enumerate() {
-            if *key == "settings.keybindings.subtab.import_export" {
+        for (i, (label, separated)) in items.iter().enumerate() {
+            if *separated {
                 l2_separator(ui, th);
             }
-            l2_row(ui, th, t(key), i == 0);
+            l2_row(ui, th, label, i == selected);
         }
     });
 }

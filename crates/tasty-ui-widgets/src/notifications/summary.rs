@@ -178,6 +178,35 @@ fn paint_summary(
     response
 }
 
+/// [`notification_summary_across`]가 말줄임 없이 그리는 폭: 좌우 여백, 벨, 라벨, 배지. 상·하 바에 알림 위젯을 놓을 때
+/// 시작 길이를 재는 쪽이 쓴다.
+pub fn notification_summary_across_width(
+    ui: &egui::Ui,
+    th: &Theme,
+    label: &str,
+    counts: [usize; 3],
+) -> f32 {
+    let badge = badges_size(ui, th, counts);
+    let glyph = th.icon_glyph_size_md.value();
+    let pad_x = th.notification_summary_pad_x().value();
+    let icon_gap = th.notification_summary_icon_gap().value();
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(th.font_size_body.value()),
+            egui::Color32::PLACEHOLDER,
+        )
+        .size()
+        .x;
+    let badges_part = if badge.x > 0.0 {
+        icon_gap + badge.x
+    } else {
+        0.0
+    };
+    pad_x * 2.0 + glyph + icon_gap + label_w + badges_part
+}
+
 /// 상단바·하단바의 알림 위젯이 그리는 가로 요약(정본 `axis="horizontal"`, `edge=false`): 1행만, 내용 폭이고 위쪽
 /// 가로선을 긋지 않는다(위젯 사이 선은 바가 긋는다). 바 높이 가운데에 선다. 받은 폭보다 길면 라벨이 먼저 말줄임된다.
 ///
@@ -194,21 +223,7 @@ pub fn notification_summary_across(
     let pad_x = th.notification_summary_pad_x().value();
     let icon_gap = th.notification_summary_icon_gap().value();
     let row_h = th.notification_summary_row_height().value();
-    let label_w = ui
-        .painter()
-        .layout_no_wrap(
-            props.label.to_owned(),
-            egui::FontId::proportional(th.font_size_body.value()),
-            egui::Color32::PLACEHOLDER,
-        )
-        .size()
-        .x;
-    let badges_part = if badge.x > 0.0 {
-        icon_gap + badge.x
-    } else {
-        0.0
-    };
-    let natural = pad_x * 2.0 + glyph + icon_gap + label_w + badges_part;
+    let natural = notification_summary_across_width(ui, th, props.label, props.counts);
     let width = natural.min(ui.available_width()).max(0.0);
     let area = ui.available_rect_before_wrap();
     let rect = egui::Rect::from_min_size(

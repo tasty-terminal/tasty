@@ -116,6 +116,8 @@ pub(crate) enum AppearanceSubTab {
     General,
     /// UI scale (sm/md/lg) 전용 섹션.
     Display,
+    /// 메인 창 네 변의 바와 위젯 배치(`[bars]`).
+    Bars,
     /// app-chrome 테마 (accent / sidebar bg / active tab indicator) 전용 섹션.
     Tasty,
     Terminal,
@@ -278,6 +280,10 @@ pub struct SettingsUiState {
     plugin_bundle: PluginBundleContext,
     /// 플러그인 설정 관계 규칙: 막힌 Save 의 결과와 이번 패스의 창 전체 어긋남.
     relation: plugin_rules::RelationState,
+    /// Appearance › Bars의 창 상태(고른 변, 열린 메뉴, 편집 중 길이 글자). 초안이 아니라 Save 병합에 들지 않는다.
+    pub(crate) bars: tasty_sidebar::bars_editor::BarsPaneState,
+    /// 직전 패스에 그린 섹션. 바뀌면 섹션의 편집 상태와 열린 팝업을 닫는다.
+    shown_section: Option<(SettingsTab, AppearanceSubTab)>,
 }
 
 impl SettingsUiState {
@@ -388,6 +394,7 @@ impl SettingsUiState {
                     "colors" => AppearanceSubTab::Colors,
                     "general" => AppearanceSubTab::General,
                     "display" => AppearanceSubTab::Display,
+                    "bars" => AppearanceSubTab::Bars,
                     "tasty" => AppearanceSubTab::Tasty,
                     "terminal" => AppearanceSubTab::Terminal,
                     "explorer" => AppearanceSubTab::Explorer,
@@ -482,6 +489,22 @@ impl SettingsUiState {
             import_export: ImportExportState::default(),
             plugin_bundle: PluginBundleContext::default(),
             relation: plugin_rules::RelationState::default(),
+            bars: Default::default(),
+            shown_section: None,
+        }
+    }
+
+    /// 이번 패스에 그릴 섹션을 적는다. L1 클릭, L2 클릭, 열린 창의 debug 전환 모두 섹션을 바꾼 뒤 콘텐츠를 그리기 전에
+    /// 여기를 지난다. 섹션이 바뀌었으면 Bars의 메뉴·편집 글자·포커스 요청과 열린 egui 팝업(Select 목록)을 닫는다
+    /// (계획 E19). 고른 변은 남는다.
+    fn note_shown_section(&mut self, ctx: &egui::Context) {
+        let now = (self.active_tab, self.appearance_sub_tab.clone());
+        if self.shown_section.as_ref() != Some(&now) {
+            if self.shown_section.is_some() {
+                self.bars.drop_editing();
+                ctx.memory_mut(|m| m.close_popup());
+            }
+            self.shown_section = Some(now);
         }
     }
 
@@ -744,6 +767,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                             .frame(egui::Frame::NONE)
                             .show_inside(ui, |ui| {
                                 let mut draft = ui_state.draft.take().unwrap();
+                                ui_state.note_shown_section(ui.ctx());
 
                                 // Keybindings › Preset 은 자체 padding + 내부 스크롤을
                                 // 가진 DrillDown 이라 표준 패딩/스크롤 래퍼 밖에서
@@ -1234,6 +1258,11 @@ fn build_appearance_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
         (
             AppearanceSubTab::Display,
             t("settings.appearance.subtab.display").to_string(),
+            false,
+        ),
+        (
+            AppearanceSubTab::Bars,
+            t("settings.appearance.subtab.bars").to_string(),
             false,
         ),
         (
@@ -1783,6 +1812,7 @@ fn draw_active_content(
             &mut ui_state.font_families,
             &mut ui_state.preview_fonts,
             (&ui_state.settings_pages, &ui_state.relation),
+            &mut ui_state.bars,
         ),
         SettingsTab::Keybindings => {
             draw_keybindings_tab(
@@ -1881,6 +1911,9 @@ mod file_chooser_popup_tests;
 
 #[cfg(test)]
 mod plugin_number_save_tests;
+
+#[cfg(all(test, debug_assertions))]
+mod bars_section_tests;
 
 #[cfg(all(test, debug_assertions))]
 mod tab_key_tests {

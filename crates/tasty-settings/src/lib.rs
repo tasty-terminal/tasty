@@ -31,10 +31,14 @@ pub use appearance::{
     PluginSettingValue, UI_SCALE_CHOICES,
 };
 pub use bars::{
-    APP_TOOLBAR_ITEMS, BandSettings, BarEdge, BarSettings, BarWidget, BarWidgetSettings,
+    APP_TOOLBAR_ITEMS, BandSettings, BarCorner, BarEdge, BarSettings, BarWidget, BarWidgetSettings,
     BarsSettings, CornerSettings, LengthSetting, ResolvedBars, SIDEBAR_WIDTH_CHOICES,
-    TOOLBAR_NUMBER_MAX, WIDGET_KIND_CHOICES, WIDGET_LENGTH_MAX, WidgetKind, WidgetLength,
-    sidebar_width_for,
+    TOOLBAR_NUMBER_MAX, WIDGET_KIND_CHOICES, WIDGET_LENGTH_MAX, WIDGET_LENGTH_MIN, WidgetKind,
+    WidgetLength, clamp_length, sidebar_width_for,
+};
+pub use bars::{
+    ContentLength, LengthChoice, PlaceRefusal, add_refusal, fixed_start, move_refusal, no_content,
+    start_length,
 };
 pub use general::{
     DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, IntegratedShell, LinkModifier,

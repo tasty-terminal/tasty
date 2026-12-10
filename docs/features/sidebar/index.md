@@ -28,11 +28,11 @@
 
 full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계는 `narrow` 176 · `medium` 212(기본) · `wide` 256 셋이고 값은 디자인 토큰 `sidebar-width-*`다(`tasty_settings::sidebar_width_for`). 폭은 UI 배율(`appearance.ui_scale`)과 관계없는 px이고, 배율은 사이드바 안쪽 내용(글자·행·간격)에만 적용된다. 숨김은 0 이다. 끌어서 폭을 바꾸는 경로는 없다(`resizable(false)`). 부팅은 펼친 상태로 시작하므로 첫 터미널 격자도 켜진 사이드바 모두의 폭을 뺀 영역으로 계산한다. 이 폭은 메인 창 배치의 Bay 두께로 들어가고(`adapters::ui::bay::main_layout`), 작업 영역과 부팅 격자가 그 배치에서 나온다([Bay 레이아웃](../../dev-guide/bay-layout.md)).
 
-폭 단계는 변마다 따로 저장한다(최상위 표 `[bars]`의 `[bars.left] width`, `[bars.right] width`, 기본 `"medium"`). 값은 문자열이며, 모르는 값은 medium으로 읽고 설정 정규화(첫 GUI 부팅, 파일 읽기, 새 창)가 medium으로 고친다. 설정 창에는 이 항목이 없다. `config.toml`을 고친 뒤 다시 시작하거나 debug 빌드의 `tasty debug settings apply`로 바꾼다([설정](../settings/index.md)).
+폭 단계는 변마다 따로 저장한다(최상위 표 `[bars]`의 `[bars.left] width`, `[bars.right] width`, 기본 `"medium"`). 값은 문자열이며, 모르는 값은 medium으로 읽고 설정 정규화(첫 GUI 부팅, 파일 읽기, 새 창)가 medium으로 고친다. 설정 창 Appearance › Bars의 `Width`에서 고르거나, `config.toml`을 고친 뒤 다시 시작하거나 debug 빌드의 `tasty debug settings apply`로 바꾼다([설정 — 바 배치](../settings/index.md#바-배치--appearance--bars)).
 
 ### 변 — 왼쪽 / 오른쪽
 
-사이드바는 `[bars.left] on`·`[bars.right] on`이 켠 변마다 선다(기본 왼쪽만 켜짐). 둘 다 켜면 두 사이드바가 함께 서고 작업 영역은 그 사이다. 둘 다 끄면 사이드바가 없다. 폭은 그 변의 단계(`[bars.right] width` 등)다. 설정 창에는 이 항목이 없다. 예전 `[bars] sidebar`는 은퇴한 키라 경고 로그를 남기고 무시하며(값을 옮기지 않으므로 그 키만 적은 파일은 왼쪽 사이드바로 시작한다) 다음 저장에서 빠진다.
+사이드바는 `[bars.left] on`·`[bars.right] on`이 켠 변마다 선다(기본 왼쪽만 켜짐). 둘 다 켜면 두 사이드바가 함께 서고 작업 영역은 그 사이다. 둘 다 끄면 사이드바가 없다. 폭은 그 변의 단계(`[bars.right] width` 등)다. 설정 창 Appearance › Bars의 `Use this bar`가 변마다 켜고 끈다. 예전 `[bars] sidebar`는 은퇴한 키라 경고 로그를 남기고 무시하며(값을 옮기지 않으므로 그 키만 적은 파일은 왼쪽 사이드바로 시작한다) 다음 저장에서 빠진다.
 
 - **내용.** 오른쪽 사이드바도 위젯 순서와 읽는 방향이 왼쪽과 같다. 변을 따라 바뀌는 것은 구분선 자리, 접기 글리프, 여는 것의 방향뿐이다.
 - **두 사이드바의 상태.** 두 사이드바는 한 패스에 각자 그린다(`adapters::ui::draw`의 `draw_sidebars`). 왼쪽 사이드바는 루트 id `workspace_sidebar`와 범위 `SidebarScope::MAIN`을 그대로 쓰고, 오른쪽 사이드바는 변을 넣은 새 값(`workspace_sidebar_right`, `bars::RIGHT_SIDEBAR_SCOPE`)을 쓴다. 그래서 스크롤 위치·카드 hover·활성 행 추적·앵커·도구 메뉴가 두 사이드바 사이에 섞이지 않는다. 튜토리얼은 왼쪽 → 오른쪽 → 위 → 아래 순으로 처음 그린 후보를 가리킨다.

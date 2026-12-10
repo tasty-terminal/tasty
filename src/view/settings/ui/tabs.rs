@@ -4,6 +4,7 @@
 mod accessibility;
 mod anomaly_detection;
 mod appearance;
+mod bars;
 mod choice;
 mod font_rows;
 mod frame_rate;

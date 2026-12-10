@@ -5,6 +5,7 @@
 //! [`crate::Settings::normalize`]가 모르는 값을 고치고, 읽는 쪽도 같은 해석 함수([`BarsSettings::resolve`])로 읽는다.
 
 mod band;
+mod edit;
 mod resolve;
 mod widget;
 
@@ -15,6 +16,10 @@ use tasty_type_appearance::theme::SIZING;
 use tasty_type_geometry::length::LogicalPx;
 
 pub use band::{BandSettings, CornerSettings};
+pub use edit::{
+    BarCorner, ContentLength, LengthChoice, PlaceRefusal, WIDGET_LENGTH_MIN, add_refusal,
+    clamp_length, fixed_start, move_refusal, no_content, start_length,
+};
 pub use resolve::{BarEdge, ResolvedBars};
 pub use widget::{
     BarWidget, BarWidgetSettings, LengthSetting, TOOLBAR_NUMBER_MAX, WIDGET_KIND_CHOICES,

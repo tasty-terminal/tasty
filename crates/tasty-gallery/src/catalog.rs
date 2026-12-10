@@ -1985,6 +1985,18 @@ pub fn pages() -> Vec<Page> {
                         ),
                     ].into_iter().chain(components::settings_frame_rate::specs()).chain(components::window_tab_focus::specs()).collect(),
                 ),
+                section(
+                    "settingsbars",
+                    "Settings › Appearance › Bars · Toolbars",
+                    vec![spec(
+                        "settings-bars-edit-the-layout",
+                        "Appearance › Bars — edit the bars where they are",
+                        Some(
+                            "a picture of the window, each edge one control · the chosen bar below: Use this bar, Width, its widgets with order and length · corner buttons · Add widget and Move to keep a place a widget cannot go, disabled with its reason · every layout allowed · the draft takes each edit, the main window takes it on Save",
+                        ),
+                        components::settings_bars::draw,
+                    )],
+                ),
                 single(
                     "kbplugins",
                     "Keybindings · Plugins",

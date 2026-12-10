@@ -2,6 +2,7 @@
 //! 펼친 사이드바는 위젯 목록(`widgets`)으로 조립하고, 상태를 읽어 props를 만드는 일은 호출부가 한다.
 
 mod bar;
+pub mod bars_editor;
 mod bay_view;
 mod keycap;
 mod loading;
@@ -12,7 +13,7 @@ pub use widgets::{BayWidget, DEFAULT_STACK, SidebarWidgetSpec, sidebar_bar_name}
 
 pub use bar::{
     BarAction, BarDrawResult, BarProps, BarWidgetKind, BarWidgetSpec, ItemAction, ItemLook,
-    ToolbarItemSpec, bar_content_width, bar_slots, draw_bar_view,
+    ToolbarItemSpec, across_content_length, bar_content_width, bar_slots, draw_bar_view,
 };
 pub use bay_view::{
     keep_in_room, paint_bay_separator, place_dropdown, place_notifications,

@@ -98,6 +98,7 @@ pub mod selected_row;
 pub mod settings;
 pub mod settings_anomaly_detection;
 pub mod settings_appearance_colors;
+pub mod settings_bars;
 pub mod settings_control_metrics;
 pub mod settings_file_handlers;
 pub mod settings_font_override;

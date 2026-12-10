@@ -359,6 +359,14 @@ const OUTSIDE_POPUPS: &[(&str, &str)] = &[
         "src/adapters/ui/preset/surface_settings.rs",
         "프리셋 편집 창",
     ),
+    (
+        "crates/tasty-sidebar/src/bars_editor/menu.rs",
+        "설정 창 Appearance › Bars·Toolbars 의 열린 메뉴(창 안 패널)가 Up·Down·Enter·Space·Escape·Tab 을 읽는다",
+    ),
+    (
+        "crates/tasty-sidebar/src/bars_editor/row.rs",
+        "설정 창 Appearance › Bars 위젯 행의 고정 길이 입력칸이 Enter 를 읽는다",
+    ),
 ];
 
 /// 공용 위젯. 팝업 본문 안에서 그리면 그 본문의 문을 따르고, surface·창에서 그리면 그쪽 입력 규칙을 따른다. 테마

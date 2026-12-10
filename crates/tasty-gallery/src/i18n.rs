@@ -79,13 +79,14 @@ pub fn translated_languages() -> impl Iterator<Item = &'static str> {
         .filter(|code| *code != "en")
 }
 
-/// `key`의 `code` 문자열. 한 화면에 여러 언어의 예제를 나란히 보일 때 쓴다.
-/// 본체와 같은 `lang/{code}.toml`을 읽으며 키가 없으면 영어로 돌아간다.
-pub fn t_lang(code: &str, key: &'static str) -> &'static str {
+type Tables = std::collections::HashMap<&'static str, std::collections::HashMap<String, String>>;
+
+/// 내장 언어마다 점 키로 펼친 번역 표.
+fn tables() -> &'static Tables {
     use std::collections::HashMap;
     use std::sync::OnceLock;
-    static TABLES: OnceLock<HashMap<&'static str, HashMap<String, String>>> = OnceLock::new();
-    let tables = TABLES.get_or_init(|| {
+    static TABLES: OnceLock<Tables> = OnceLock::new();
+    TABLES.get_or_init(|| {
         CATALOGS
             .iter()
             .map(|(code, text)| {
@@ -97,15 +98,29 @@ pub fn t_lang(code: &str, key: &'static str) -> &'static str {
                 (*code, map)
             })
             .collect()
-    });
-    match tables
+    })
+}
+
+/// `code`의 표에서, 없으면 영어 표에서 찾은 값.
+fn lookup(code: &str, key: &str) -> Option<&'static str> {
+    let tables = tables();
+    tables
         .get(code)
         .and_then(|table| table.get(key))
         .or_else(|| tables.get("en").and_then(|table| table.get(key)))
-    {
-        Some(value) => value.as_str(),
-        None => t(key),
-    }
+        .map(String::as_str)
+}
+
+/// `key`의 `code` 문자열. 한 화면에 여러 언어의 예제를 나란히 보일 때 쓴다.
+/// 본체와 같은 `lang/{code}.toml`을 읽으며 키가 없으면 영어로 돌아간다.
+pub fn t_lang(code: &str, key: &'static str) -> &'static str {
+    lookup(code, key).unwrap_or_else(|| t(key))
+}
+
+/// [`t_lang`]과 같되 키를 실행 중에 만든다(`settings.bars.edge_{변}`처럼 공용 그리기가 넘기는 키). 어느 표에도
+/// 없으면 키 그대로다.
+pub fn t_lang_key(code: &str, key: &str) -> String {
+    lookup(code, key).map_or_else(|| key.to_string(), str::to_string)
 }
 
 #[cfg(test)]

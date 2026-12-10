@@ -273,6 +273,18 @@ impl Harness {
         self.queue.push(egui::Event::PointerMoved(pos));
     }
 
+    /// 포인터를 `pos`로 옮기고 휠을 `delta`(point)만큼 굴린다(끊지 않는 사건). 쓰는 Bars 섹션 시험이 debug 빌드에만
+    /// 있어 함께 debug 빌드에만 둔다.
+    #[cfg(debug_assertions)]
+    pub(crate) fn wheel(&mut self, pos: egui::Pos2, delta: egui::Vec2) {
+        self.queue.push(egui::Event::PointerMoved(pos));
+        self.queue.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+
     /// 누른 버튼을 뗀다(끊지 않는 사건).
     pub(crate) fn release(&mut self, pos: egui::Pos2) {
         self.queue.push(button(pos, false));
