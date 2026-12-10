@@ -25,6 +25,7 @@
 - 구조 트리의 leaf는 다른 kind와 같이 `SurfaceDescriptor`와 실행 객체 칸을 든 `SurfaceLeaf`다([작업 영역](../../features/work-area/index.md#도메인-트리)).
 - 실행 객체(`EmptySurface`·`JournalPlaceholder`)는 그 leaf의 객체 칸에 있다.
 - `EmptySurface`는 생성 때 받은 시작 cwd(`cwd`)를 보관한다. 다른 kind로 변환할 때 그 cwd를 후보로 쓴다([cwd 정책](../../design/policies/cwd.md#surface-cwd-invariant)).
+- `EmptySurface`는 plugin 때문에 빈 자리가 됐을 때 그 사유(`reason`)를 가질 수 있다. 사유는 종류(`EmptyCause`: plugin 꺼짐·제거·연결 끊김)와 그 plugin의 id·표시 이름이며, 문구는 담지 않는다. 사유는 `deferred`와 별개 칸이라 둘이 함께 있을 수 있다. 다른 kind로 바꾸면 실행 객체가 새로 만들어지므로 사유는 남지 않는다. 지금 사유를 채우는 경로는 debug 빌드의 재현 메서드뿐이다.
 - 복원 자리는 목표 kind, 저장된 자료 참조(`data`·`creation_seed`), 직전 activation, 연속 실패 횟수(`attempts`), 마지막 실패 이유(`failure`), 자동 복구 차단 여부(`recovery_blocked`)를 가진다.
 
 ## 생성·갱신·종료
@@ -42,12 +43,14 @@
 ## 저장·복원
 
 - 빈 자리의 저장 자료는 빈 JSON 객체다. 복원하면 cwd 없이 새 빈 자리가 된다.
+- 빈 자리가 된 사유는 저장하지 않는다. 재시작하면 빈 자리와 대기 자리 모두 사유 없이 복원된다.
 - 복원 자리는 저장 대상이 아니라 목표 kind의 저장 자료를 가리킨다. 활성화 전에 다시 저장해도 원래 kind의 자료 참조를 유지한다([이벤트 저장소](../../architecture/event-store.md)).
 
 ## IPC·CLI
 
 - `tasty list tree`: 빈 자리는 `type:"Empty"`로 보고한다. plugin 대기 자리는 `type:"Pending"`, `kind:<목표 kind>`, `ready:false`, `pending_reason:"plugin_not_loaded"`로, 복원 자리는 `type:"Pending"`, `kind:<목표 kind>`, `pty_ready:false`, `restore_error:<실패 이유 또는 null>`로 보고한다.
 - `tasty list surfaces`(IPC `surface.list`): 복원 자리는 탭이 분할됐는지와 관계없이 `type:"Pending"`, `kind:<목표 kind>`, `pty_ready:false`, `restore_error:<실패 이유 또는 null>`로 보고한다(`list tree`와 같은 필드). plugin 대기 자리도 같은 모양으로 `type:"Pending"`, `kind:<목표 kind>`, `pty_ready:false`, `restore_error:null`이고, `list tree`와 같은 `pending_reason:"plugin_not_loaded"`가 붙는다. 빈 자리는 `type:"Empty"`로 보고한다.
+- 빈 자리가 된 사유가 있으면 `list tree`와 `list surfaces` 모두 빈 자리(`Empty`)와 plugin 대기 자리(`Pending`) 어느 형태에든 같은 두 필드를 더 싣는다: `empty_reason`(`plugin_disabled`·`plugin_removed`·`plugin_disconnected`)과 `empty_reason_plugin_id`(그 plugin의 id). 사유가 없으면 두 키를 싣지 않는다. plugin 표시 이름은 싣지 않는다.
 - `tasty list tabs`(IPC `tab.list`): 탭의 `type`은 plugin 대기 자리와 복원 자리 모두 `Pending`, 빈 자리는 `Empty`다. `kind`·`pending_reason` 같은 상세 필드는 싣지 않는다.
 - `tasty wake --surface <ID>`: 터미널 복원 자리만 받는다. 이미 PTY가 있으면 `{"woke":false,"pty_ready":true}`를 돌려준다. 터미널 복원 자리가 아니면 `Surface <ID> not found`로 거절한다.
 

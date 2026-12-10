@@ -51,6 +51,8 @@ Agent caller 는 메서드별 권한 토큰이 필요하다(`method_meta`). Loca
 ### 구조 — workspace / pane / tab / surface / split / tree
 `workspace.{list,create,update,move}` · `pane.{list,close}` · `split` · `tab.{list,create,close,move}` · `tree`. 도메인은 [work-area](../features/work-area/index.md).
 
+`tree`와 `surface.list`는 plugin 때문에 빈 자리가 된 surface(`type` `Empty`·`Pending`)에 사유가 있을 때만 `empty_reason`(`plugin_disabled`·`plugin_removed`·`plugin_disconnected`)과 `empty_reason_plugin_id`를 같은 키로 싣는다. 형태와 유지 규칙은 [Empty](../surfaces/empty/index.md#ipccli)에 있다.
+
 `workspace.overview`(read, 인자 없음)는 원격 client 가 워크스페이스 목록과 상태를 한 번에 받는 조회다. `workspace.list`·`surface.list`·`attach.list` 를 따로 부르면 호출마다 시점이 다르지만, 이 메서드는 한 번의 상태 읽기로 답한다. GUI 는 모든 창과 parked engine 을 그 호출 안에서 읽는다. 응답은 `{workspaces, capabilities}` 다. `workspaces` 의 각 항목은 `id`·`name`·`subtitle`·`busy_count`·`mirror`·`ws_holder`(워크스페이스째 점유한 attach client)·`surfaces` 이고, `surfaces` 의 각 항목은 `id`·`kind`·`title`(attach 트리와 같은 표시 이름)·`busy`·`holder`·`granted_seq` 다. 점유가 없으면 `ws_holder`·`holder`·`granted_seq` 키를 싣지 않는다. `capabilities` 는 `system.info` 가 선언하는 기능 이름 목록이다. 응답 형식은 `tasty-attach-protocol` 의 `WorkspaceOverview` 다. 지원 여부는 `system.info` 의 `ipc.workspace-overview` 로 미리 알 수 있고, 이 메서드를 모르는 구 서버는 `-32601`(`METHOD_NOT_FOUND`)로 답한다. client 는 오류 메시지가 아니라 이 코드로 미지원을 판정한다. 권한은 `workspace.list` 와 같은 `surface.read` 다. CLI 명령은 없다.
 
 ### Surface 상호작용

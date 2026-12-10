@@ -144,18 +144,20 @@ fn collect_surface_layout_info(
 /// `type:"Pending"`, 목표 `kind`, `pty_ready:false`, `restore_error`.
 /// plugin kind 등록을 기다리는 자리(EmptySurface의 deferred)는 type_name이 `Empty`라
 /// type을 덮어쓰고, 실패가 없으므로 `restore_error`는 null, 대기 이유는 `list tree`와 같은
-/// `pending_reason`으로 싣는다.
+/// `pending_reason`으로 싣는다. 빈 자리가 된 사유는 두 형태 모두에 `list tree`와 같은 키로 싣는다.
 fn add_restore_fields(surface: &dyn crate::model::Surface, entry: &mut serde_json::Value) {
-    if let Some(plugin) = surface
+    if let Some(empty) = surface
         .as_any()
         .downcast_ref::<crate::model::EmptySurface>()
-        .and_then(|empty| empty.deferred_plugin())
     {
-        entry["type"] = json!("Pending");
-        entry["kind"] = json!(plugin.kind);
-        entry["pty_ready"] = json!(false);
-        entry["restore_error"] = serde_json::Value::Null;
-        entry["pending_reason"] = json!("plugin_not_loaded");
+        if let Some(plugin) = empty.deferred_plugin() {
+            entry["type"] = json!("Pending");
+            entry["kind"] = json!(plugin.kind);
+            entry["pty_ready"] = json!(false);
+            entry["restore_error"] = serde_json::Value::Null;
+            entry["pending_reason"] = json!("plugin_not_loaded");
+        }
+        empty.write_reason_fields(entry);
         return;
     }
     let Some(slot) = surface
@@ -168,6 +170,9 @@ fn add_restore_fields(surface: &dyn crate::model::Surface, entry: &mut serde_jso
     entry["pty_ready"] = json!(false);
     entry["restore_error"] = json!(slot.failure);
 }
+
+#[cfg(test)]
+mod empty_reason_tests;
 
 #[cfg(test)]
 mod tests {
