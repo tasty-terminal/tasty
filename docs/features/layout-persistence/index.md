@@ -163,6 +163,23 @@ Parked engine은 슬롯을 점유하지만 윈도우 ID가 없어 `window.list`�
 
 윈도우 정리에서 legacy scrollback `.bin`을 따로 지우지는 않는다. 남아 있는 슬롯의 참조와 다음 부팅의 GC 결과에 따라 정리된다.
 
+### 디스플레이 윈도우 레이아웃 저장
+
+디스플레이 윈도우 레이아웃은 메인 슬롯과 섞이지 않는 자기 stream을 쓴다. 이름은 `LayoutStream`(`src/runtime/layout_stream.rs`) 하나가 만들고 해석한다.
+
+| 대상 | 메인 창 | 디스플레이 윈도우 |
+|---|---|---|
+| 구조 stream | `structure:slot-<n>` | `structure:display-<n>` |
+| View 기록 키 | `view:slot-<n>` | `view:display-<n>` |
+| View 파일 폴더 | `structure/views/slot-<n>/` | `structure/views/display-<n>/` |
+
+- 장부: journal은 슬롯 장부와 따로 디스플레이 장부를 둔다. 부팅 때 받은 확정 구조와 이후 publication이 채우고, 부팅 손상 명부에 든 디스플레이 stream은 손상으로 적는다. 슬롯 배정은 슬롯 장부만 보므로 디스플레이 stream을 메인 창 슬롯으로 고르지 않는다.
+- 번호: 새 디스플레이 번호는 장부에 있는 모든 번호(은퇴·손상 포함)와 예약 중인 번호보다 크다. 은퇴하거나 손상된 번호도 다시 쓰지 않는다. u32 끝에 닿으면 발급하지 않는다.
+- 보관 목록 요약: 창이 없는 디스플레이 레이아웃의 이름·부제는 부팅 때 받은 확정 구조에서 한 번 읽는다. 읽을 워크스페이스가 없으면 그 항목만 손상으로 두고 목록에서 뺀다. 손상 항목의 기록은 지우지 않는다.
+- 저장 자격: 저장 타이머와 capture는 슬롯이 아니라 engine의 영속 레이아웃 stream(슬롯이나 디스플레이)이 있는지로 판단한다. 영속 레이아웃이 없는 engine은 capture 이유와 관계없이 capture하지 않는다. 정기 저장 capture는 `general.restore_layout`을 따르고, 보관 capture(`PreserveClose`)는 디스플레이 레이아웃이면 `general.restore_layout`과 관계없이 한다. 메인 창의 규칙은 위 "창 닫힘 시 슬롯 처리" 그대로다.
+- 자식 터미널 관계: 관계 파일의 항목은 메인 슬롯(`slot_of`)이나 디스플레이 레이아웃(`display_of`) 중 한 곳에만 속한다. 부팅 정리는 은퇴하지 않은 슬롯과 장부의 디스플레이 레이아웃(손상 포함)에 속한 관계를 남기고, 두 표 어디에도 속하지 않은 이전 형식 항목만 첫 복원 engine에 넣는다.
+- `general.restore_layout`이 꺼져 있으면 종료할 때 창이 없는 보관 디스플레이 레이아웃도 은퇴하고, 레이아웃을 여는 부팅은 비정상 종료로 남은 보관 디스플레이 레이아웃을 은퇴한다. 종료의 판단은 마지막으로 적용한 설정을 쓰므로 engine이 모두 닫힌 뒤의 종료에도 같다. 여는 중이거나 engine이 가진 레이아웃은 고르지 않는다. 은퇴 전에 worker가 그 stream이 살아 있고 장부가 본 incarnation인지, 이번 실행에서 engine이 묶이지 않았는지, 요약을 읽을 수 있는지 확인하며, 하나라도 맞지 않으면 아무것도 기록하지 않는다.
+
 ### Surface 내용 복원 (현재: 터미널 scrollback)
 
 `general.restore_surface_content`(기본 on)가 켜져 있으면 터미널 capture가 scrollback과 화면 라인을 journal의 불변 surface payload에 담는다. payload는 cwd·`restore.command`와 함께 직렬화한 scrollback 바이트(`TSSB` 형식)를 가지며, 저장할 때마다 새 payload를 만들고 기존 payload를 고쳐 쓰지 않는다.
