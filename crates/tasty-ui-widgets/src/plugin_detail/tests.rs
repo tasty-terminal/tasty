@@ -745,3 +745,62 @@ fn only_a_wrapping_meta_line_grows_for_a_long_id() {
     };
     assert!(height(true) > height(false));
 }
+
+/// 그린 글자와 그 첫 조각의 family.
+fn text_families(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, egui::FontFamily)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::FontFamily)>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Text(t) => out.push((
+                t.galley.text().to_string(),
+                t.galley.job.sections[0].format.font_id.family.clone(),
+            )),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for c in shapes {
+        walk(&c.shape, &mut out);
+    }
+    out
+}
+
+/// 이름은 굵기 600이라 앱 글꼴에서는 굵은 UI family로, 그 family가 없는 컨텍스트에서는 Proportional로
+/// 그린다. 버전 Tag는 고정폭 그대로다.
+#[test]
+fn the_name_draws_in_the_bold_ui_family_when_the_app_fonts_have_it() {
+    let theme = theme();
+    for (app_fonts, expected) in [
+        (true, tasty_egui_theme::app_fonts::ui_bold_family()),
+        (false, egui::FontFamily::Proportional),
+    ] {
+        let ctx = egui::Context::default();
+        if app_fonts {
+            ctx.set_fonts(tasty_egui_theme::app_fonts::app_font_definitions("en", None).fonts);
+        }
+        let mut shapes = Vec::new();
+        // set_fonts는 다음 프레임부터 보인다.
+        for _ in 0..2 {
+            let out = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    plugin_detail_name_row(ui, &theme, "Clipboard", "1.2.3", None);
+                });
+            });
+            shapes = out.shapes;
+        }
+        let families = text_families(&shapes);
+        let family_of = |text: &str| {
+            families
+                .iter()
+                .find(|(t, _)| t == text)
+                .map(|(_, f)| f.clone())
+                .unwrap_or_else(|| panic!("{text} not drawn: {families:?}"))
+        };
+        assert_eq!(family_of("Clipboard"), expected, "app fonts {app_fonts}");
+        assert_eq!(
+            family_of("v1.2.3"),
+            egui::FontFamily::Monospace,
+            "app fonts {app_fonts}"
+        );
+    }
+}

@@ -257,7 +257,7 @@ Grid 셀은 모두 `explorer_grid_thumb_size`(40) 슬롯을 잡아 썸네일 유
   - **식별자를 못 읽음**: 같은 파일인지 알 수 없으므로 고른 항목이면 읽지 못한 항목(`failed`, Kinds 경고)으로, 폴더 안 파일이면 크기를 더하지 않고 부분 집계(`explorer.props.partial`)로 다룬다. Windows 에서는 `symlink_metadata` 는 읽혀도 식별자를 읽으려는 열기가 실패하는 파일이 있을 수 있다(예: 시스템이 공유 없이 연 파일). 그런 파일도 같은 규칙을 따라 고른 항목이면 목록·Kinds·합계에서 빠지고 폴더 안이면 크기가 빠진다. 이 경우는 재현해 확인하지 않았고, 식별 실패를 이렇게 처리하는 데서 오는 알려진 한계다.
   - **집계 비용 측정**: `file_info.rs` 의 무시된 시험 `properties_count_cost` 가 식별자 없는 걷기와 `count_folder` 시간을 같은 폴더(기본 20000 파일)에서 세 번씩 `TASTY_PROPS_COST_OUT` 파일에 적는다(`TASTY_PROPS_COST_OUT=<파일> cargo test -p tasty --lib --locked -- --ignored properties_count_cost`, 파일 수는 `TASTY_PROPS_COST_FILES`). Linux 에서는 두 값이 같은 범위다. Windows(NTFS, debug 빌드, 20000 파일)에서는 식별자 없는 걷기 약 0.32 초, `count_folder` 약 0.58 초로 파일마다 여는 비용 때문에 약 1.8 배다. 이 값은 배경 worker 의 집계 시간이며 Properties 팝업의 UI 응답 시간을 잰 것은 아니다. 집계는 worker 에서 돌아 UI 를 막지 않는다.
 - **읽기 실패**: 팝업 틀을 그대로 두고, 제목은 그 항목의 글리프(탐색기 목록에서 본 종류)와 이름이다. 본문은 alertTriangle 과 `explorer.properties.unreadable`("Can't read properties", explorer-error-fg), mono muted OS 이유, Retry(secondary sm, 같은 항목을 다시 읽는다)다.
-- **제목 굵기**: 제목은 14 regular 다. 테마에 semibold UI 글꼴이 없어 크기로 제목을 구분한다.
+- **제목 굵기**: 제목은 14 regular 다. 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 머리는 regular 이고 크기로 제목을 구분한다.
 - **원격(mirror)**: 원격 목록에 있는 Kind · Size · Modified · Path 만 보이고 그 아래 muted 안내를 붙인다. 원격 파일시스템을 다시 읽지 않는다. 원격 목록에는 폴더 크기가 없어, 폴더 하나의 Size 와 폴더가 섞인 여러 항목의 Total size 는 0 B 가 아니라 알 수 없음 "—"(`human_size` 의 폴더 규칙)이다. 파일만 고르면 파일 크기 합이다.
 - **다시 열기**: 같은 surface 에서 다시 요청하면 popup 을 그대로 두고 대상만 바꾸며 이전 읽기·집계를 멈춘다. 다른 surface 에서 요청하면 열린 popup 을 닫고 요청한 surface 범위로 다시 열어, 내용과 범위가 늘 같은 surface 를 가리킨다. Esc 로 포커스만 풀어 popup 이 다른 탭에 남아 있어도 누른 탭에 새 대상의 popup 이 보인다.
 

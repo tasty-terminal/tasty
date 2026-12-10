@@ -902,7 +902,7 @@ fn popup(
                     bottom: gap.value() as i8,
                 },
                 |ui| {
-                    // 시안 제목은 14 / semibold 다. egui 에 semibold 글꼴이 없어 굵기는 재현하지 않는다.
+                    // 시안 제목은 14 / semibold 다. 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리는 regular라 굵기는 재현하지 않는다.
                     ui.label(
                         egui::RichText::new(title)
                             .size(theme.image_popup_title_font_size().value())

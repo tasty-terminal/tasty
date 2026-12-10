@@ -28,7 +28,7 @@ use crate::chip::{KbdKey, TagVariant, kbd_parts, kbd_parts_width, split_keys, ta
 use crate::control::ControlSize;
 use crate::toggle::switch_with_label_color;
 
-/// 상세 이름 줄. 이름(font-size-max · text-primary · 보통 굵기), 버전 Tag, built-in 이면 기본 Tag 를
+/// 상세 이름 줄. 이름(font-size-max · text-primary · 굵기 600, 굵은 UI family), 버전 Tag, built-in 이면 기본 Tag 를
 /// `spacing_sm` 간격으로 잇는다. agent 색은 agent 플러그인 몫이라 built-in 표시에 쓰지 않는다.
 pub fn plugin_detail_name_row(
     ui: &mut egui::Ui,
@@ -42,6 +42,10 @@ pub fn plugin_detail_name_row(
         ui.label(
             egui::RichText::new(name)
                 .size(theme.font_size_max.value())
+                .family(tasty_egui_theme::app_fonts::ui_family_for_weight(
+                    ui.ctx(),
+                    tasty_design_tokens::generated::semantic::FONT_WEIGHT_SEMIBOLD,
+                ))
                 .color(theme.text_primary().to_egui()),
         );
         // 매니페스트를 보이지 않는 사유는 버전이 비어 있고 태그도 없다.

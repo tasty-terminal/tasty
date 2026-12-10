@@ -253,7 +253,7 @@ fn drill(ui: &mut egui::Ui, theme: &Theme, st: &mut DemoState, w: f32, h: f32) {
 }
 
 /// 상세 — 동작 · 현재 키 · 프리셋 키 비교 표. 달라진 프리셋 값은 text-primary.
-/// 시안의 semibold(600)는 갤러리 폰트에 굵은 꼴이 없어 색으로만 구분한다.
+/// 시안의 semibold(600)는 regular로 그리고 색으로만 구분한다(굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리는 regular다).
 fn diff_table(ui: &mut egui::Ui, th: &Theme, preset: &Preset) {
     egui::Frame::new()
         .inner_margin(egui::Margin::same(th.spacing_lg.value() as i8))

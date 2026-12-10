@@ -1,6 +1,7 @@
 //! 탐색기 파일 작업의 진행·충돌·결과·드래그 표시. 본체와 갤러리가 같은 함수를 부른다.
 //! 문구는 호출자가 번역해 넘기고, 배치와 색은 Theme 토큰에서 읽는다.
-//! 디자인의 semibold(충돌 제목, 드래그 대상 폴더)는 굵은 UI 글꼴이 없어 text-primary 색으로 근사한다.
+//! 디자인의 semibold(충돌 제목, 드래그 대상 폴더)는 regular로 그리고 text-primary 색으로 근사한다.
+//! 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리에는 아직 쓰지 않는다.
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;

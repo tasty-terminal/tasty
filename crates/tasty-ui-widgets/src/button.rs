@@ -1,6 +1,6 @@
 //! Theme 토큰으로 채움·외곽선·투명 버튼을 그린다.
 //! 호버와 누름 상태는 애니메이션 없이 바로 반영한다.
-//! 별도 굵은 글꼴을 등록하지 않으므로 글꼴 굵기 대신 색으로 강조를 구분한다.
+//! 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 버튼은 regular로 그리고, 강조는 글꼴 굵기 대신 색으로 구분한다.
 //! disabled는 opacity를 곱하지 않는다. 모든 variant가 같은 중립 상자와 disabled ink로 그려진다.
 
 use tasty_type_appearance::theme::Theme;

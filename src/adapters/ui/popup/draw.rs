@@ -750,7 +750,7 @@ impl PopupManager {
                 );
 
                 // 버튼 수와 관계없이 양쪽에 같은 폭을 비워 제목을 스트립 가운데에 둔다.
-                let title_font = tasty_ui_widgets::popup_title_font(&th);
+                let title_font = tasty_ui_widgets::popup_title_font(ctx, &th);
                 let title_avail_rect = popup.title_text_rect();
                 // headless 팝업이 펼쳐 받은 host 제목줄에는 제목이 없다.
                 let shown_title = if is_headless {

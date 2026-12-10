@@ -229,7 +229,7 @@ fn title_bar(
         ),
         egui::Vec2::splat(size.value()),
     );
-    let font = popup_title_font(theme);
+    let font = popup_title_font(ui.ctx(), theme);
     let area = popup_title_text_rect(rect, close.min.x, theme.popup_title_text_gap());
     let shown = elide_popup_title(ui.ctx(), view.title, font.clone(), area.width());
     painter.with_clip_rect(area).text(

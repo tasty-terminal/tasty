@@ -9,10 +9,17 @@ use tasty_type_geometry::length::LogicalPx;
 
 use crate::tooltip::Tooltip;
 
-/// popup 타이틀바 제목 글꼴. 디자인 PopupTitleBar의 `font-size-max`다. 디자인의 semibold는
-/// egui UI에 굵은 글꼴을 등록하지 않아 재현하지 않는다.
-pub fn popup_title_font(theme: &Theme) -> egui::FontId {
-    egui::FontId::proportional(theme.font_size_max.value())
+/// popup 타이틀바 제목 글꼴. 디자인 PopupTitleBar의 `font-size-max`, 굵기 600이다. 600은 앱 글꼴의
+/// 굵은 UI family(D2Coding Bold)로 그리고, 그 family를 설치하지 않은 컨텍스트에서는 Proportional이다
+/// ([`tasty_egui_theme::app_fonts::ui_family_for_weight`]).
+pub fn popup_title_font(ctx: &egui::Context, theme: &Theme) -> egui::FontId {
+    egui::FontId::new(
+        theme.font_size_max.value(),
+        tasty_egui_theme::app_fonts::ui_family_for_weight(
+            ctx,
+            tasty_design_tokens::generated::semantic::FONT_WEIGHT_SEMIBOLD,
+        ),
+    )
 }
 
 /// 제목을 그리고 말줄임할 사각형을 반환한다. 폭은 0 이상이며 버튼 영역과 겹치지 않는다.
@@ -127,6 +134,32 @@ mod tests {
     /// 버튼 N개일 때 가장 왼쪽 버튼의 왼쪽 경계.
     fn buttons_left(r: egui::Rect, n: usize) -> f32 {
         r.max.x - EDGE - n as f32 * BTN - n.saturating_sub(1) as f32 * GAP
+    }
+
+    /// 제목은 굵기 600이라 앱 글꼴에서는 굵은 UI family, 그 family가 없는 컨텍스트에서는 Proportional이다.
+    /// 크기는 `font-size-max` 그대로다.
+    #[test]
+    fn the_title_font_is_the_bold_ui_family_when_the_app_fonts_have_it() {
+        let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
+        for (app_fonts, expected) in [
+            (true, tasty_egui_theme::app_fonts::ui_bold_family()),
+            (false, egui::FontFamily::Proportional),
+        ] {
+            let ctx = egui::Context::default();
+            if app_fonts {
+                ctx.set_fonts(tasty_egui_theme::app_fonts::app_font_definitions("en", None).fonts);
+            }
+            let mut font = None;
+            // set_fonts는 다음 프레임부터 보인다.
+            for _ in 0..2 {
+                drop(ctx.run(egui::RawInput::default(), |ctx| {
+                    font = Some(popup_title_font(ctx, &theme));
+                }));
+            }
+            let font = font.expect("ran");
+            assert_eq!(font.family, expected, "app fonts {app_fonts}");
+            assert_eq!(font.size, theme.font_size_max.value());
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! 줄을 바꿔 감싸지 않는다. 테두리를 포함한 바깥 높이가 `codearea-max-height` 에 닿으면 상자 안에서
 //! 스크롤하며,
 //! 거터는 가로 스크롤에도 왼쪽에 남는다.
-//! 디자인의 오류 줄 번호 semibold 는 egui UI 에 굵은 글꼴을 등록하지 않아 재현하지 않는다.
+//! 디자인의 오류 줄 번호 semibold 는 재현하지 않는다. 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리는 regular다.
 
 use std::sync::Arc;
 

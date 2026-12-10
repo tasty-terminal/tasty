@@ -151,7 +151,7 @@ D2Coding 11px, 배율 1에서 확인한 예(`crates/tasty-gallery/tests/mono_met
 <a id="egui-세금-디자인--즉시모드-변환-시"></a>
 
 ### CSS와 egui의 표현 차이
-- **폰트 weight**(medium/semibold/bold): egui 는 별도 bold family 없이는 굵기 재현 불가. 워크스페이스 행의 running 개수(medium)도 크기와 색으로만 근사한다.
+- **폰트 weight**(medium/semibold/bold): egui 는 굵기를 family 로만 고른다. 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있고 popup 제목과 플러그인 상세 이름만 쓰며, 나머지 자리는 regular다. 워크스페이스 행의 running 개수(medium)도 크기와 색으로만 근사한다.
   크기+색(또는 `.strong()` 색 보정)만 따른다 — 디자인 weight 차이는 시각상 미세 손실.
 - **radius-pill**(완전 둥금): egui CornerRadius 로 `height/2` 사용.
 - **`color-mix(accent × tint-border-alpha, transparent)`**(Tag 상태 보더 `tag-*-border`): `Theme::tag_*_border()`가 accent에 그 알파를 얹는다.

@@ -6,7 +6,7 @@
 //! 제목은 팝업 타이틀바가 그리므로 여기에는 없다.
 //!
 //! 강조는 메시지가 직접 표시한 구간에만 준다(현재 macOS 권한 안내 하나). 표기는
-//! [`parse_emphasis`]를 따르며, 번호 목록 항목과 보조 문단도 같은 표기로 고른다. egui는 굵기를 고를 수 없어 도입부·경로는 색으로만 구분된다.
+//! [`parse_emphasis`]를 따르며, 번호 목록 항목과 보조 문단도 같은 표기로 고른다. 도입부·경로는 regular로 그리고 색으로만 구분한다(굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리는 regular다).
 //! 명령은 UI 문장의 code run 과 같은 모양이다(문장 크기 mono, `ui-code-*` 채움·여백·반경).
 
 use tasty_type_appearance::theme::Theme;

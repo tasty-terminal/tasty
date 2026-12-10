@@ -222,7 +222,7 @@ pub enum RemoteRowChip<'a> {
 
 /// 행 첫 줄. 이름(body · text-primary, 흐린 행은 text-muted)과 선택 라벨
 /// (`  (label)`, text-muted)을 한 칸에 두고 칩 폭을 뺀 나머지에서 끝을 말줄임한다.
-/// 시안의 이름 weight 600은 egui UI에 굵은 글꼴이 없어 색으로만 근사한다
+/// 시안의 이름 weight 600은 regular로 그리고 색으로만 근사한다(굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리는 regular다)
 /// ([디자인 정합 지침]의 폰트 weight 항목).
 pub fn remote_row_title(
     ui: &mut egui::Ui,

@@ -535,7 +535,7 @@ fn unreadable_body(ui: &mut egui::Ui, th: &Theme, reason: &str) -> bool {
 }
 
 /// 머리: 글리프 · 이름(14, regular, 말줄임) · 닫기 자리. 닫기 버튼은 Tab 순서 때문에 `draw` 가 마지막에
-/// 그 자리에 만든다. 제목은 regular 다. 테마에 semibold UI 글꼴이 없어 크기로 제목을 구분한다.
+/// 그 자리에 만든다. 제목은 regular 다. 굵은 UI family 는 등록돼 있지만 이 머리는 regular 이고 크기로 제목을 구분한다.
 fn header(ui: &mut egui::Ui, th: &Theme, glyph: Icon, name: &str, broken: bool) -> egui::Rect {
     let mut close = egui::Rect::NOTHING;
     ui.horizontal(|ui| {

@@ -60,7 +60,7 @@ pub fn draw_title_text(
     buttons_left_x: f32,
     title: &str,
 ) -> Option<egui::Rect> {
-    let font = popup_title_font(theme);
+    let font = popup_title_font(painter.ctx(), theme);
     let area = popup_title_text_rect(title_rect, buttons_left_x, theme.popup_title_text_gap());
     let shown = elide_popup_title(painter.ctx(), title, font.clone(), area.width());
     let cut = shown != title;
