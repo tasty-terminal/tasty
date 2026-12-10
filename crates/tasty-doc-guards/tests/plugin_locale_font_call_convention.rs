@@ -132,7 +132,7 @@ fn system_cjk_font_candidates_are_listed_in_one_file() {
 }
 
 /// 제품 코드(`#[cfg(test)]` 앞)에서 번들 D2Coding 바이트를 `FontData`로 등록하는 파일이 공유 함수 파일 하나인지
-/// 본다. 진입점마다 따로 등록하면 체인이 진입점마다 달라진다. 시험 fixture(시험 모듈, `tests/`)는 대상이 아니다.
+/// 본다. 진입점마다 따로 등록하면 체인이 진입점마다 달라진다. 시험 fixture(시험 모듈, `tests/`, 시험 모듈만 담은 `tests.rs`·`*_tests.rs`)는 대상이 아니다.
 #[test]
 fn the_bundled_d2coding_is_registered_in_one_place() {
     let root = repo_root();
@@ -152,7 +152,10 @@ fn the_bundled_d2coding_is_registered_in_one_place() {
     let mut mentions = 0usize;
     let mut registrars = Vec::new();
     for file in &walked {
-        if file.rel.contains("/tests/") {
+        if file.rel.contains("/tests/")
+            || file.rel.ends_with("/tests.rs")
+            || file.rel.ends_with("_tests.rs")
+        {
             continue;
         }
         let src = std::fs::read_to_string(&file.path)

@@ -35,7 +35,7 @@
 
 ## 라벨 글꼴의 언어 집합
 
-`font-label`이 UI sans를 읽는 언어(`ja`, `zh`)는 디자인 정본 `vendor/tokens/base.css`의 `:lang()` 규칙과 `crates/tasty-ui-widgets/src/label_font.rs`의 상수 두 곳에 있다. 내장 언어 목록의 부분 집합이므로 `BUILTIN_CODES`와 같은 집합을 요구하는 언어 목록 대조에는 넣지 않는다. 대조는 `label_font_languages_match_the_design_source`가 한다.
+`font-label`이 UI sans를 읽는 언어(`ja`, `zh`)는 디자인 정본 `vendor/tokens/base.css`의 `:lang()` 규칙과 `crates/tasty-egui-theme/src/ui_language.rs`의 `LABEL_UI_SANS_LANGUAGES` 두 곳에 있다. 같은 언어에서 `font-ui`의 D2Coding이 그리지 않는 CJK 범위도 이 파일의 `CJK_RANGES`이며 정본 RULES 8절 "CJK ranges"의 15구간을 옮긴 것이다. 정본 문서를 읽는 대조는 없고, 시험 `the_ranges_are_the_design_ranges_in_order`가 따로 옮긴 사본과 순서·경계를 대조하므로 정본 구간이 바뀌면 두 곳을 함께 고친다. 내장 언어 목록의 부분 집합이므로 `BUILTIN_CODES`와 같은 집합을 요구하는 언어 목록 대조에는 넣지 않는다. 대조는 `label_font_languages_match_the_design_source`가 한다.
 
 조회는 언어 코드만 받고 `BUILTIN_CODES`를 읽지 않으므로 언어를 등록해도 이 코드를 고치지 않는다. 대신 `a_language_the_mono_face_cannot_hold_reads_the_ui_font`가 내장 목록을 돌며, 카탈로그에 D2Coding에 없는 글자가 있는데 라벨이 고정폭인 언어를 찾는다.
 

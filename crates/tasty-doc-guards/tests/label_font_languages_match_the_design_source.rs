@@ -1,12 +1,12 @@
 //! `font-label`의 언어 규칙은 디자인 정본 vendor/tokens/base.css의 `:lang()` 규칙이고, 앱은 같은 집합을
-//! tasty-ui-widgets의 상수로 옮겨 둔다. 내장 언어 목록의 부분 집합이라 언어 목록 대조에 넣을 수 없어 여기서
+//! tasty-egui-theme의 상수로 옮겨 둔다(`font-ui`의 CJK 범위 제외도 같은 상수를 읽는다). 내장 언어 목록의 부분 집합이라 언어 목록 대조에 넣을 수 없어 여기서
 //! 두 사본을 비교한다. 정본 경로는 TASTY_PAGE_DIR로 받는다(tasty_doc_guards::design_source).
 
 use std::collections::BTreeSet;
 use tasty_doc_guards::design_source;
 
-const APP_FILE: &str = "crates/tasty-ui-widgets/src/label_font.rs";
-const APP_CONST: &str = "LABEL_UI_SANS_LANGUAGES: &[&str] = &[";
+const APP_FILE: &str = "crates/tasty-egui-theme/src/ui_language.rs";
+const APP_CONST: &str = "pub const LABEL_UI_SANS_LANGUAGES: &[&str] = &[";
 const SOURCE_FILE: &str = "vendor/tokens/base.css";
 const TOKEN: &str = "--tasty-font-label:";
 

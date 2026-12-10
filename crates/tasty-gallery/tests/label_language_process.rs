@@ -1,4 +1,4 @@
-//! 갤러리는 번역을 초기화한 실제 적용 언어로 글꼴을 설치하고 라벨 글꼴을 고른다. 요청값(`TASTY_LOCALE`)과
+//! 갤러리는 번역을 초기화한 실제 적용 언어로 글꼴을 설치하고(정본 CJK 범위를 거를지) 라벨 글꼴을 고른다. 요청값(`TASTY_LOCALE`)과
 //! 실제 적용 언어가 다른 경우(팩이 없는 `JA`는 영어로 내려간다)에 두 쪽이 같은 언어를 쓰는지 본다.
 //! 언어는 프로세스마다 한 번 정해지므로 값마다 이 시험 파일을 새 프로세스로 다시 실행한다.
 
@@ -16,6 +16,12 @@ fn the_gallery_labels_follow_the_language_it_loaded() {
             egui::FontFamily::Monospace
         };
         assert_eq!(family, expected);
+        // 글꼴 설치도 같은 언어다: 범위를 거르는 언어에서만 D2Coding UI 면이 정본 범위를 거른다.
+        let fonts = tasty_gallery::fonts::font_build().fonts;
+        let skips = &fonts.font_data[tasty_egui_theme::app_fonts::D2CODING_UI_FONT_KEY]
+            .tweak
+            .skip_chars;
+        assert_eq!(!skips.is_empty(), ui_sans == "1");
         return;
     }
     let exe = std::env::current_exe().expect("test binary path");

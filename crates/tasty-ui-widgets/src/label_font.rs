@@ -7,24 +7,19 @@
 //! UI sans 라벨의 글자는 Proportional 체인의 것이고 행 높이와 baseline은 같은 크기 mono의 값이다.
 //! 언어를 바꿔도 레이아웃이 움직이지 않게 하는 규칙이며(RULES 8절) 본문 UI sans는 움직이지 않는다.
 //! 값은 epaint가 family를 풀 때 mono에서 읽는다(`docs/dev-guide/dep-issues.md` epaint 절).
-//! 체인 전체에 없는 글자는 같은 mono로 그린다. 시스템 CJK 글꼴에 없는 ー·상태 글리프가 고정폭 라벨
-//! 시절처럼 나오게 하는 마지막 대체이며 앞선 글꼴의 글자를 빼앗지 않는다.
+//! 체인 전체에 없는 글자는 같은 mono로 그린다. 앞선 글꼴의 글자를 빼앗지 않는 마지막 대체다.
+//! 이 family를 쓰는 ja·zh에서는 이 대체도 체인 첫 글꼴처럼 정본 CJK 범위(RULES 8절)의 글자를 그리지
+//! 않으므로, 이 대체가 그리는 것은 범위 밖 상태 글리프뿐이다. ー(U+30FC)처럼 범위 안 글자는 언어의
+//! CJK 글꼴이 그리고, CJK 글꼴에 없으면 대체 글리프(□)가 된다.
 //!
 //! fontFamily 토큰은 생성기가 접근자를 만들지 않으므로 여기서 egui family로 옮긴다.
 
 use std::sync::OnceLock;
 
-/// `font-label`이 `font-ui`를 읽는 언어. 디자인 정본 `vendor/tokens/base.css`의 `:lang()` 규칙과
-/// 같은 집합이며 `label_font_languages_match_the_design_source`가 대조한다.
-const LABEL_UI_SANS_LANGUAGES: &[&str] = &["ja", "zh"];
-
-/// 언어 코드의 `font-label` 값. CSS `:lang()`처럼 첫 부분을 대소문자 없이 비교한다.
+/// 언어 코드의 `font-label` 값. `font-ui`가 정본 CJK 범위를 거르는 언어와 같은 판정이다
+/// (`tasty_egui_theme::ui_language`).
 pub fn label_font_family_for(language: &str) -> egui::FontFamily {
-    let primary = language.split(['-', '_']).next().unwrap_or_default();
-    if LABEL_UI_SANS_LANGUAGES
-        .iter()
-        .any(|listed| primary.eq_ignore_ascii_case(listed))
-    {
+    if tasty_egui_theme::ui_language::reads_the_cjk_ui_rule(language) {
         egui::FontFamily::Name(egui::epaint::text::MONO_LINE_SANS_FAMILY.into())
     } else {
         egui::FontFamily::Monospace

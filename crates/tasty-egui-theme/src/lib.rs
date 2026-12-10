@@ -7,6 +7,7 @@
 
 pub mod app_fonts;
 pub mod overlay_edge;
+pub mod ui_language;
 mod unfocused_popup;
 
 pub use unfocused_popup::popup_below_widget_unfocused;

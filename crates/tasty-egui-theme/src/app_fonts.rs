@@ -22,6 +22,15 @@ pub const D2CODING_UI_FONT_KEY: &str = "d2coding-ui";
 /// 굵은 family 맨 앞에 두는 번들 D2Coding Bold의 이름.
 pub const D2CODING_UI_BOLD_FONT_KEY: &str = "d2coding-ui-bold";
 
+/// 정본 CJK 범위를 거르는 언어에서 Proportional·굵은 family의 이모지 면을 바꿔 넣는 이름(원본 이름, 새 이름).
+/// 원본 이름은 Monospace도 쓰므로 같은 바이트·같은 tweak에 범위만 더한 면을 새 이름으로 등록한다. 새 이름은
+/// epaint의 내장 이름 규칙(`ignore_character`)을 받지 않는데, 그 규칙이 이 두 면에 거는 글자(U+534D, U+5350,
+/// Ｓ–Ｙ)는 모두 정본 범위라 범위로 빠지고, Ubuntu 전용 PUA 넷은 두 면에 없다.
+pub const EMOJI_UI_FONT_KEYS: [(&str, &str); 2] = [
+    ("NotoEmoji-Regular", "NotoEmoji-Regular-ui"),
+    ("emoji-icon-font", "emoji-icon-font-ui"),
+];
+
 /// 디자인 굵기 600·700을 그리는 family의 이름.
 pub const UI_BOLD_FAMILY: &str = "tasty-ui-bold";
 
@@ -95,6 +104,10 @@ pub fn app_font_definitions(language: &str, locale_pack: Option<LocalePackFont<'
         .or_default()
         .insert(0, D2CODING_UI_FONT_KEY.to_owned());
 
+    if crate::ui_language::reads_the_cjk_ui_rule(language) {
+        skip_the_cjk_ranges_before_the_cjk_font(&mut fonts);
+    }
+
     let has_cjk = crate::install_system_cjk_fallback_for(&mut fonts, language);
 
     let locale_pack_error = locale_pack.and_then(|pack| {
@@ -120,6 +133,38 @@ pub fn app_font_definitions(language: &str, locale_pack: Option<LocalePackFont<'
         locale_pack_error,
     }
 }
+
+/// ja·zh에서 Proportional 체인의 첫 시스템 CJK 면 앞에 오는 면이 정본 범위 글자를 그리지 않게 한다
+/// (`vendor/RULES.md` 8절 "CJK ranges"). D2Coding UI 면 둘은 tweak에 범위를 더하고, 이모지 면 둘은 범위를 더한
+/// 새 이름으로 바꾼다. Ubuntu-Light는 범위 글자가 없어 그대로 둔다(시험이 0개임을 단정한다). 굵은 family는
+/// 나중에 이 Proportional 꼬리를 받는다. Monospace는 바꾸지 않는다.
+fn skip_the_cjk_ranges_before_the_cjk_font(fonts: &mut egui::FontDefinitions) {
+    for key in [D2CODING_UI_FONT_KEY, D2CODING_UI_BOLD_FONT_KEY] {
+        if let Some(data) = fonts.font_data.get_mut(key) {
+            Arc::make_mut(data).tweak.skip_chars = crate::ui_language::CJK_RANGES;
+        }
+    }
+    for (original, renamed) in EMOJI_UI_FONT_KEYS {
+        let Some(data) = fonts.font_data.get(original) else {
+            continue;
+        };
+        let mut data = egui::FontData::clone(data);
+        data.tweak.skip_chars = crate::ui_language::CJK_RANGES;
+        fonts.font_data.insert(renamed.to_owned(), Arc::new(data));
+        for name in fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .iter_mut()
+            .filter(|name| *name == original)
+        {
+            *name = renamed.to_owned();
+        }
+    }
+}
+
+#[cfg(test)]
+mod cjk_tests;
 
 #[cfg(test)]
 mod tests {
@@ -149,18 +194,36 @@ mod tests {
     }
 
     /// 이 함수가 더하는 이름. 나머지는 손으로 만들던 구성과 같아야 한다.
-    const ADDED: [&str; 2] = [D2CODING_UI_FONT_KEY, D2CODING_UI_BOLD_FONT_KEY];
+    const ADDED: [&str; 4] = [
+        D2CODING_UI_FONT_KEY,
+        D2CODING_UI_BOLD_FONT_KEY,
+        EMOJI_UI_FONT_KEYS[0].1,
+        EMOJI_UI_FONT_KEYS[1].1,
+    ];
 
-    /// `got`이 `want`에 [`ADDED`]와 굵은 family만 더했는지 본다: family별 이름 목록 전체(더한 이름을 뺀 것),
-    /// 글꼴마다 이름·바이트·면 번호·tweak.
+    /// 범위를 더한 이모지 면 이름을 원본 이름으로 읽는다.
+    fn original_name(name: &str) -> &str {
+        EMOJI_UI_FONT_KEYS
+            .iter()
+            .find(|(_, renamed)| *renamed == name)
+            .map_or(name, |(original, _)| original)
+    }
+
+    /// `got`이 `want`에 [`ADDED`]와 굵은 family만 더했는지 본다: family별 이름 목록 전체(D2Coding UI 면을 빼고
+    /// 이모지 새 이름을 원본 이름으로 읽은 것), 글꼴마다 이름·바이트·면 번호·tweak.
     fn assert_adds_only(got: &egui::FontDefinitions, want: &egui::FontDefinitions, case: &str) {
         for (family, names) in &want.families {
-            let kept: Vec<&String> = got.families[family]
+            let kept: Vec<&str> = got.families[family]
                 .iter()
-                .filter(|name| !ADDED.contains(&name.as_str()))
+                .filter(|name| {
+                    ![D2CODING_UI_FONT_KEY, D2CODING_UI_BOLD_FONT_KEY].contains(&name.as_str())
+                })
+                .map(|name| original_name(name))
                 .collect();
-            assert_eq!(kept, names.iter().collect::<Vec<_>>(), "{case} {family:?}");
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            assert_eq!(kept, names, "{case} {family:?}");
         }
+
         let mut families: Vec<String> = got
             .families
             .keys()
@@ -188,8 +251,15 @@ mod tests {
     }
 
     /// 디자인 정본의 체인: Proportional은 D2Coding Regular가 첫 면, 굵은 family는 D2Coding Bold가 첫 면이고
-    /// 꼬리가 Proportional과 같다. Monospace 첫 면은 그대로다.
+    /// 꼬리가 Proportional과 같다. Monospace 첫 면은 그대로다. ja·zh(`skips`)에서는 D2Coding UI 면 둘과
+    /// Proportional의 이모지 면 둘이 정본 범위를 거르고, Monospace는 어느 언어에서도 거르지 않는다.
     fn assert_ui_faces(fonts: &egui::FontDefinitions, case: &str) {
+        let skips = crate::ui_language::reads_the_cjk_ui_rule(case);
+        let ranges: &[std::ops::RangeInclusive<char>] = if skips {
+            crate::ui_language::CJK_RANGES
+        } else {
+            &[]
+        };
         let proportional = &fonts.families[&egui::FontFamily::Proportional];
         let bold = &fonts.families[&ui_bold_family()];
         assert_eq!(proportional[0], D2CODING_UI_FONT_KEY, "{case}");
@@ -206,13 +276,47 @@ mod tests {
         assert_eq!(bold.font.as_ref(), tasty_font_assets::D2CODING_BOLD_TTF);
         for data in [ui, bold] {
             assert_eq!(data.index, 0, "{case}");
-            assert_eq!(data.tweak, egui::FontTweak::default(), "{case}");
+            let want = egui::FontTweak {
+                skip_chars: ranges,
+                ..Default::default()
+            };
+            assert_eq!(data.tweak, want, "{case}");
+        }
+        for (original, renamed) in EMOJI_UI_FONT_KEYS {
+            assert_eq!(
+                proportional.iter().any(|n| n == renamed),
+                skips,
+                "{case} {renamed}"
+            );
+            assert_eq!(
+                proportional.iter().any(|n| n == original),
+                !skips,
+                "{case} {original}"
+            );
+            if skips {
+                let base = &fonts.font_data[original];
+                let ui = &fonts.font_data[renamed];
+                assert_eq!(ui.font.as_ref(), base.font.as_ref(), "{case} {renamed}");
+                let want = egui::FontTweak {
+                    skip_chars: ranges,
+                    ..base.tweak
+                };
+                assert_eq!(ui.tweak, want, "{case} {renamed}");
+            }
+        }
+        for name in &fonts.families[&egui::FontFamily::Monospace] {
+            assert!(
+                fonts.font_data[name].tweak.skip_chars.is_empty(),
+                "{case} mono {name}"
+            );
         }
     }
 
     #[test]
     fn the_shared_build_is_the_one_the_entry_points_built_by_hand() {
-        for language in ["en", "ko", "ja", "zh-Hans", "zh-Hant", "JA", ""] {
+        for language in [
+            "en", "ko", "ja", "zh-Hans", "zh-Hant", "zh-CN", "ja_JP", "JA", "",
+        ] {
             let built = app_font_definitions(language, None);
             let (want, has_cjk) = hand_built(language, None);
             assert_adds_only(&built.fonts, &want, language);

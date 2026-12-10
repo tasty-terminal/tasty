@@ -16,6 +16,8 @@ tracing = "0.1"
 
 [dev-dependencies]
 tempfile = "3"
+toml = "0.8"
+ttf-parser = "0.25"
 tasty-themes = { path = "../tasty-themes" }
 
 # 설치된 Windows·macOS 글꼴의 글자 보유를 egui와 같은 파서로 재는 시험만 쓴다.
