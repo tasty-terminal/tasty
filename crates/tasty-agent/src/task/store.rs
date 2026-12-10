@@ -397,6 +397,7 @@ impl<'a> TaskStore<'a> {
         let task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        self.guard_run_task(workspace_id, &task, workflow_own::RunTaskOp::Cancel)?;
         if task.state.is_terminal() {
             return Err(AgentError::AlreadyTerminal(task.state.name().to_string()));
         }
@@ -557,6 +558,8 @@ mod workflow_judge;
 pub use workflow_judge::JudgeReport;
 mod workflow_submit;
 pub use workflow_submit::{JobPlan, WorkflowPlan};
+mod workflow_own;
+pub use workflow_own::WorkflowDeleteReport;
 
 fn decode_v1_record(value: MemoryValue, label: &str) -> Result<Task> {
     let MemoryValue::Json(v) = value else {

@@ -6,6 +6,7 @@ use super::super::{
     InlineFallbackSpec, OnFailure, Task, TaskGraph, TaskId, TaskResult, TaskState,
     is_valid_transition,
 };
+use super::workflow_own::RunTaskOp;
 use super::{
     TaskCreateOpts, TaskStore, WorkspaceId, record_result, settle_target, settle_typed_terminal,
 };
@@ -25,6 +26,7 @@ impl TaskStore<'_> {
         let mut task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        self.guard_run_task(workspace_id, &task, RunTaskOp::SetState)?;
         if !is_valid_transition(&task.state, &new_state) {
             return Err(AgentError::InvalidTransition {
                 from: task.state.name().to_string(),

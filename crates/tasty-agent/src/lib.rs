@@ -68,6 +68,15 @@ pub enum AgentError {
     /// `--force` 도 이 제약은 뚫지 못한다.
     #[error("cannot delete task {0} while it is Running — cancel it first")]
     TaskRunning(TaskId),
+    /// workflow 실행에 속한 task 나 실행 자체에 대한 요청을 거절했다. 사유는 `reason` 이다.
+    #[error("workflow run {run_id} refused the request ({reason}): {detail}")]
+    WorkflowRefused {
+        run_id: String,
+        job_id: Option<String>,
+        task_id: Option<TaskId>,
+        reason: WorkflowRefusal,
+        detail: String,
+    },
     /// v2 task 계약 위반. 실패 단계와 타입 오류(task·경로·기대·실제)를 싣는다.
     #[error("task contract: {0}")]
     TypeContract(Box<task::contract::TaskFailure>),
@@ -132,6 +141,40 @@ pub enum CompletionRejection {
     DifferentReport,
     /// 회차 지문 없이 이미 종결된 task 다.
     AlreadyTerminal,
+}
+
+/// [`AgentError::WorkflowRefused`] 의 사유.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowRefusal {
+    /// task 의 job 이 아직 열리지 않았다.
+    JobNotOpen,
+    /// task 의 job 이 종결되어 결과를 굳혔다.
+    JobResultFrozen,
+    /// 실행에 속한 task 는 하나씩 지우지 않는다. 실행 단위 삭제로만 지운다.
+    WorkflowOwned,
+    /// 실행이 아직 종결되지 않았다.
+    WorkflowNotFinished,
+    /// 그런 실행이 없다.
+    RunNotFound,
+}
+
+impl WorkflowRefusal {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::JobNotOpen => "job_not_open",
+            Self::JobResultFrozen => "job_result_frozen",
+            Self::WorkflowOwned => "workflow_owned",
+            Self::WorkflowNotFinished => "workflow_not_finished",
+            Self::RunNotFound => "run_not_found",
+        }
+    }
+}
+
+impl std::fmt::Display for WorkflowRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// [`AgentError::ReportRejected`] 의 사유.

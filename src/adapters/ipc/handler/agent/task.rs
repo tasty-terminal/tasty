@@ -997,6 +997,7 @@ pub fn handle_task_purge(
                         "retained": plan.retained,
                         "skipped_count": plan.skipped.len(),
                         "skipped": plan.skipped,
+                        "runs": plan.runs,
                         "dry_run": dry_run,
                     }),
                 ),

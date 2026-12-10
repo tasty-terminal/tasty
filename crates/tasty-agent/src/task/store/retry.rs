@@ -1,6 +1,7 @@
 //! 종결된 task 의 retry.
 
 use super::super::{OnFailure, Readiness, Task, TaskGraph, TaskId, TaskState, route};
+use super::workflow_own::RunTaskOp;
 use super::{TaskStore, WorkspaceId, settle_target};
 use crate::{AgentError, Result};
 
@@ -17,6 +18,7 @@ impl TaskStore<'_> {
         let mut task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        self.guard_run_task(workspace_id, &task, RunTaskOp::Retry)?;
         match &task.state {
             TaskState::Failed { .. }
             | TaskState::Cancelled

@@ -508,5 +508,9 @@ mod workflow_run_tests;
 mod workflow_judge_tests;
 
 #[cfg(test)]
+#[path = "task/workflow_own_tests.rs"]
+mod workflow_own_tests;
+
+#[cfg(test)]
 #[path = "task/workflow_result_tests.rs"]
 mod workflow_result_tests;

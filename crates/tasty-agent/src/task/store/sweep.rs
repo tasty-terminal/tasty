@@ -2,7 +2,12 @@
 
 use std::collections::HashSet;
 
-use super::super::{TaskId, TaskState, referencing_task_ids, transitive_referencing_task_ids};
+use super::super::workflow::record;
+use super::super::workflow::run::run_of;
+use super::super::{
+    Task, TaskId, TaskState, referencing_task_ids, transitive_referencing_task_ids,
+};
+use super::workflow_own::{RunSweep, refuse_owned_targets};
 use super::{TaskStore, WorkspaceId};
 use crate::{AgentError, Result};
 
@@ -47,6 +52,9 @@ pub struct TaskSweepPlan {
     pub retained: Vec<TaskId>,
     /// 필터는 만족했지만 호출자가 지키라고 넘긴(`plan_sweep` 의 `keep`) task id. Running 처럼 다룬다.
     pub skipped: Vec<TaskId>,
+    /// 통째로 지울 workflow 실행 id. 그 task 는 `deleted` 에 있고, job 레코드·실행 머리도 함께
+    /// 지운다.
+    pub runs: Vec<String>,
 }
 
 impl TaskStore<'_> {
@@ -62,6 +70,9 @@ impl TaskStore<'_> {
     ///   있으면 그 하나 때문에 통째로 거부한다(부분 cascade 없음).
     /// - `force`(비-cascade): 참조 검사만 생략. 대상 자체의 `Running` 제약은
     ///   여전히 적용된다.
+    /// - workflow 실행에 속한 task 가 대상(cascade 포함)에 하나라도 있으면 `force` 와 무관하게
+    ///   통째로 거부한다(`workflow_owned`). 이 판정은 Running 검사보다 먼저다. 실행은
+    ///   [`Self::delete_workflow_run`] 으로만 지운다.
     pub fn delete_checked(
         &mut self,
         workspace_id: WorkspaceId,
@@ -71,15 +82,14 @@ impl TaskStore<'_> {
         let task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        let all = self.list(workspace_id)?;
+        let seen = delete_targets(&all, id, opts.cascade);
+        refuse_owned_targets(&seen, &all)?;
         if matches!(task.state, TaskState::Running) {
             return Err(AgentError::TaskRunning(id.clone()));
         }
 
-        let all = self.list(workspace_id)?;
         let targets: Vec<TaskId> = if opts.cascade {
-            let mut seen: HashSet<TaskId> = HashSet::new();
-            seen.insert(id.clone());
-            seen.extend(transitive_referencing_task_ids(&all, id));
             for t_id in &seen {
                 if let Some(t) = all.iter().find(|t| &t.id == t_id)
                     && matches!(t.state, TaskState::Running)
@@ -87,7 +97,7 @@ impl TaskStore<'_> {
                     return Err(AgentError::TaskRunning(t_id.clone()));
                 }
             }
-            seen.into_iter().collect()
+            seen
         } else {
             if !opts.force {
                 let referencers = referencing_task_ids(&all, id);
@@ -108,12 +118,29 @@ impl TaskStore<'_> {
         Ok(TaskDeleteReport { deleted: targets })
     }
 
+    /// 삭제 대상(cascade 면 전이적 참조자 포함)에 workflow 실행 task 가 있으면 `workflow_owned` 로
+    /// 거절한다. 호스트가 Running·종료 대기 같은 다른 거절보다 먼저 부른다.
+    pub fn refuse_owned_delete(
+        &self,
+        workspace_id: WorkspaceId,
+        id: &TaskId,
+        cascade: bool,
+    ) -> Result<()> {
+        let all = self.list(workspace_id)?;
+        refuse_owned_targets(&delete_targets(&all, id, cascade), &all)
+    }
+
     /// `filter` 를 만족하는 task 중 안전하게 지울 수 있는 것만 골라낸다
     /// (순수 함수, 영속 변경 없음). Running 과 `keep`(`skipped` 로 보고)은 후보에서 제외되고,
     /// 후보 집합 밖에서 여전히 참조되는 task 는 fixed-point 로 반복 제외한다 —
     /// 그래야 "후보 A 를 참조하는 후보 B" 처럼 후보끼리의 참조는 함께 지워지되,
     /// 후보 밖 task 의 참조는 안전하게 보존된다. dry-run 은 이 결과를 그대로
     /// 보여주면 되고, 실제 삭제는 [`Self::apply_sweep_plan`] 이 이어받는다.
+    ///
+    /// workflow 실행에 속한 task 는 실행 단위로만 후보가 된다. 실행 머리가 종결이고 그 실행의 task 가
+    /// 모두 필터를 채우고 `keep` 에 없고 실행 밖 task 가 참조하지 않을 때만 실행 전체를 지운다.
+    /// 하나라도 빠지면 그 실행의 task 전체를 `retained`(`keep` 이면 `skipped`)로 둔다. 머리를 읽지 못한
+    /// 실행도 남기고, 나머지 정리는 계속한다.
     pub fn plan_sweep(
         &self,
         workspace_id: WorkspaceId,
@@ -121,7 +148,7 @@ impl TaskStore<'_> {
         keep: &HashSet<TaskId>,
     ) -> Result<TaskSweepPlan> {
         let all = self.list(workspace_id)?;
-        let mut candidates: HashSet<TaskId> = all
+        let passes: HashSet<TaskId> = all
             .iter()
             .filter(|t| !matches!(t.state, TaskState::Running))
             .filter(|t| match &filter.states {
@@ -137,13 +164,41 @@ impl TaskStore<'_> {
             })
             .map(|t| t.id.clone())
             .collect();
+        let run_task: HashSet<&TaskId> = all
+            .iter()
+            .filter(|t| run_of(t).is_some())
+            .map(|t| &t.id)
+            .collect();
+        let mut candidates: HashSet<TaskId> = passes
+            .iter()
+            .filter(|id| !run_task.contains(id))
+            .cloned()
+            .collect();
         let mut skipped: Vec<TaskId> = candidates.intersection(keep).cloned().collect();
-        skipped.sort();
         candidates.retain(|id| !keep.contains(id));
+        let mut retained: Vec<TaskId> = Vec::new();
+        // 실행 단위 후보: 실행 id 와 그 task 전체.
+        let mut units: Vec<(String, Vec<TaskId>)> = Vec::new();
+        for sweep in self.plan_run_sweep(workspace_id, &all, &passes, keep)? {
+            match sweep {
+                RunSweep::Delete(ids) => {
+                    let run = all
+                        .iter()
+                        .find(|t| t.id == ids[0])
+                        .and_then(|t| run_of(t))
+                        .unwrap_or_default()
+                        .to_string();
+                    candidates.extend(ids.iter().cloned());
+                    units.push((run, ids));
+                }
+                RunSweep::Retain(ids) => retained.extend(ids),
+                RunSweep::Skip(ids) => skipped.extend(ids),
+            }
+        }
 
         let mut eligible = candidates.clone();
         loop {
-            let blocked: Vec<TaskId> = eligible
+            let mut blocked: Vec<TaskId> = eligible
                 .iter()
                 .filter(|id| {
                     referencing_task_ids(&all, id)
@@ -155,6 +210,12 @@ impl TaskStore<'_> {
             if blocked.is_empty() {
                 break;
             }
+            // 실행의 task 하나가 막히면 실행 전체를 남긴다.
+            for (_, ids) in &units {
+                if ids.iter().any(|id| blocked.contains(id)) {
+                    blocked.extend(ids.iter().cloned());
+                }
+            }
             for id in blocked {
                 eligible.remove(&id);
             }
@@ -162,12 +223,20 @@ impl TaskStore<'_> {
 
         let mut deleted: Vec<TaskId> = eligible.iter().cloned().collect();
         deleted.sort();
-        let mut retained: Vec<TaskId> = candidates.difference(&eligible).cloned().collect();
+        retained.extend(candidates.difference(&eligible).cloned());
         retained.sort();
+        skipped.sort();
+        let mut runs: Vec<String> = units
+            .into_iter()
+            .filter(|(_, ids)| ids.iter().all(|id| eligible.contains(id)))
+            .map(|(run, _)| run)
+            .collect();
+        runs.sort();
         Ok(TaskSweepPlan {
             deleted,
             retained,
             skipped,
+            runs,
         })
     }
 
@@ -178,9 +247,38 @@ impl TaskStore<'_> {
         workspace_id: WorkspaceId,
         plan: &TaskSweepPlan,
     ) -> Result<()> {
-        for id in &plan.deleted {
+        let all = self.list(workspace_id)?;
+        let in_run: HashSet<&TaskId> = all
+            .iter()
+            .filter(|t| run_of(t).is_some())
+            .map(|t| &t.id)
+            .collect();
+        for id in plan.deleted.iter().filter(|id| !in_run.contains(id)) {
             self.delete(workspace_id, id)?;
+        }
+        for run in &plan.runs {
+            let Some(head) = record::read_head(&*self.mem, workspace_id, run)? else {
+                continue;
+            };
+            let tasks: Vec<TaskId> = all
+                .iter()
+                .filter(|t| run_of(t) == Some(run.as_str()))
+                .map(|t| t.id.clone())
+                .collect();
+            let jobs: Vec<String> = head.jobs.iter().map(|j| j.id.clone()).collect();
+            self.delete_run_records(workspace_id, run, &tasks, &jobs)?;
         }
         self.prune_graph_records(workspace_id)
     }
+}
+
+/// 지울 task id. cascade 면 `id` 와 그 전이적 참조자, 아니면 `id` 하나다.
+fn delete_targets(all: &[Task], id: &TaskId, cascade: bool) -> Vec<TaskId> {
+    if !cascade {
+        return vec![id.clone()];
+    }
+    let mut seen: HashSet<TaskId> = HashSet::new();
+    seen.insert(id.clone());
+    seen.extend(transitive_referencing_task_ids(all, id));
+    seen.into_iter().collect()
 }

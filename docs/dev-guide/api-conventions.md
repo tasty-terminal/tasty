@@ -255,6 +255,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32019` | approval.* | host 가 발행한 권한 상승 요청에 사용자가 아닌 caller 가 응답·취소했다(user_response_required) |
 | `-32020` | attach.*, terminal 점유 | 다른 소유자가 이미 점유했다 |
 | `-32021` | attach.release | 해제하지 못했다(점유자가 아니다 등) |
+| `-32023` | agent.* | workflow 실행이 요청을 받지 않았다. `data` 에 `reason`(`job_not_open`·`job_result_frozen`·`workflow_owned`·`workflow_not_finished`·`run_not_found`)·`run_id`·`job_id`·`task_id` |
 | `-32040` | passkey.*, remote.profile.* | 이름으로 찾지 못했다 |
 | `-32041` | remote.profile.* | 이름이 이미 쓰인다 |
 | `-32022` | surface.html_script_allow · surface.html_remote_allow | html 문서 스크립트·원격 콘텐츠 허용을 거절했다. `data` 에 `reason`(`document_changed`·`loading`·`no_document`·`no_fingerprint`, 원격 허용은 `unsupported_view`·`globally_allowed` 도)·`surface_id`·`document` |
