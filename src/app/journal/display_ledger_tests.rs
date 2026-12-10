@@ -182,3 +182,39 @@ fn known_displays_list_display_streams() {
     );
     assert_eq!(journal.reserve_display_id(), Some(DisplayId(5)));
 }
+
+#[test]
+fn display_preserve_close_captures_with_restore_layout_off() {
+    use crate::app::journal::CaptureCause;
+    let mut display = session();
+    display.persistence.display = Some(DisplayId(1));
+    display.runtime.settings.general.restore_layout = false;
+    let mut main = session();
+    main.persistence.slot = Some(1);
+    main.runtime.settings.general.restore_layout = false;
+    let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
+
+    journal.queue_surface_capture(&main, true, CaptureCause::PreserveClose);
+    assert!(
+        !journal.has_pending_capture(main.id),
+        "a main window follows the setting"
+    );
+    journal.queue_surface_capture(&display, true, CaptureCause::Save);
+    assert!(
+        !journal.has_pending_capture(display.id),
+        "only closing keeps a display layout regardless of the setting"
+    );
+    journal.queue_surface_capture(&display, true, CaptureCause::PreserveClose);
+    assert!(journal.has_pending_capture(display.id));
+
+    // 영속 레이아웃이 없는 engine은 설정과 원인에 관계없이 capture하지 않는다.
+    let mut unbound = session();
+    unbound.runtime.settings.general.restore_layout = true;
+    for cause in [CaptureCause::Save, CaptureCause::PreserveClose] {
+        journal.queue_surface_capture(&unbound, true, cause);
+        assert!(
+            !journal.has_pending_capture(unbound.id),
+            "{cause:?} without a layout stream"
+        );
+    }
+}

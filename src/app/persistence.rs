@@ -52,7 +52,11 @@ impl App {
             self.journal.queue_view(capture);
         }
         for session in self.engines.all_sessions_mut() {
-            self.journal.queue_surface_capture(session, force);
+            self.journal.queue_surface_capture(
+                session,
+                force,
+                crate::app::journal::CaptureCause::Save,
+            );
         }
     }
 
@@ -62,26 +66,35 @@ impl App {
         self.engines()
             .windowed_and_parked()
             .filter_map(|e| {
-                schedulable_dirty_since(
-                    e.runtime.settings.general.restore_layout,
-                    e.persistence.slot.is_some(),
-                    false,
-                    e.persistence.dirty.dirty_since(),
-                )
+                layout_dirty_since(e.runtime.settings.general.restore_layout, e.persistence)
             })
             .min()
     }
 }
 
+/// engine 하나의 저장 예약 시각. 저장 자격은 슬롯이 아니라 영속 레이아웃 stream(슬롯이나 디스플레이)이다.
+pub(crate) fn layout_dirty_since(
+    restore_layout: bool,
+    persistence: &crate::runtime::engine_session::EnginePersistence,
+) -> Option<std::time::Instant> {
+    schedulable_dirty_since(
+        restore_layout,
+        persistence.layout_stream().is_some(),
+        false,
+        persistence.dirty.dirty_since(),
+    )
+}
+
 /// 저장을 건너뛰면서 dirty를 남기는 engine에는 저장 타이머를 예약하지 않는다.
-/// apply_save_layout_now의 저장 꺼짐·슬롯 없음·보호된 슬롯 조건과 맞춰야 한다.
+/// apply_save_layout_now의 저장 꺼짐·영속 레이아웃 없음·보호된 슬롯 조건과 맞춰야 한다.
+/// 영속 레이아웃은 메인 슬롯이나 디스플레이 레이아웃이다(`EnginePersistence::layout_stream`).
 pub(crate) fn schedulable_dirty_since(
     restore_layout: bool,
-    has_slot: bool,
+    has_layout_stream: bool,
     slot_protected: bool,
     dirty_since: Option<std::time::Instant>,
 ) -> Option<std::time::Instant> {
-    if restore_layout && has_slot && !slot_protected {
+    if restore_layout && has_layout_stream && !slot_protected {
         dirty_since
     } else {
         None
@@ -123,6 +136,25 @@ mod schedulable_dirty_tests {
     fn a_dirty_engine_that_will_save_keeps_its_deadline() {
         let t = Instant::now();
         assert_eq!(schedulable_dirty_since(true, true, false, Some(t)), Some(t));
+    }
+
+    #[test]
+    fn display_save_eligibility_follows_stream() {
+        use super::layout_dirty_since;
+        let mut headless = crate::runtime::engine_session::EnginePersistence::new(None);
+        headless.dirty.mark_dirty();
+        assert_eq!(layout_dirty_since(true, &headless), None, "headless engine");
+        let mut display = crate::runtime::engine_session::EnginePersistence::new(None);
+        display.display = Some(crate::runtime::layout_stream::DisplayId(1));
+        display.dirty.mark_dirty();
+        assert!(
+            layout_dirty_since(true, &display).is_some(),
+            "a display layout has no slot but still saves"
+        );
+        assert_eq!(layout_dirty_since(false, &display), None);
+        let mut main = crate::runtime::engine_session::EnginePersistence::new(Some(2));
+        main.dirty.mark_dirty();
+        assert!(layout_dirty_since(true, &main).is_some());
     }
 
     #[test]

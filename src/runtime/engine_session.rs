@@ -83,6 +83,20 @@ impl EnginePersistence {
             dirty: crate::core::layout_persistence::LayoutDirtyTracker::new(),
         }
     }
+
+    /// 이 engine이 쓰는 영속 레이아웃 stream. headless·슬롯 없는 engine은 `None`이다. 저장 타이머와
+    /// capture는 슬롯이 아니라 이 값으로 저장 자격을 본다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn layout_stream(&self) -> Option<crate::runtime::layout_stream::LayoutStream> {
+        use crate::runtime::layout_stream::LayoutStream;
+        debug_assert!(
+            self.slot.is_none() || self.display.is_none(),
+            "an engine owns a slot layout or a display layout, never both"
+        );
+        self.slot
+            .map(LayoutStream::Slot)
+            .or(self.display.map(LayoutStream::Display))
+    }
 }
 
 impl EngineSession {

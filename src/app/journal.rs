@@ -26,6 +26,8 @@ use crate::runtime::engine_session::{EngineId, EngineSession};
 use crate::runtime::journal_product::{
     Completion, EngineSelection, JournalWorker, Request, ResultValue, Work,
 };
+#[cfg(feature = "gui")]
+pub(crate) use capture::CaptureCause;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use capture::PresetCaptureCompletion;
 #[cfg(feature = "gui")]

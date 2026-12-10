@@ -75,7 +75,7 @@ fn submit(journal: &mut JournalApplication, session: &mut EngineSession) -> Stri
         .finish();
     tracing::subscriber::with_default(subscriber, || {
         tracing::callsite::rebuild_interest_cache();
-        journal.queue_surface_capture(session, true);
+        journal.queue_surface_capture(session, true, super::CaptureCause::Save);
         journal.submit_captures(&mut [session]).unwrap();
     });
     String::from_utf8_lossy(&buf.0.lock().unwrap()).into_owned()
@@ -216,7 +216,7 @@ fn answer(
 
 /// Run one real capture through the worker so the engine has a successful save.
 fn save(journal: &mut JournalApplication, session: &mut EngineSession) {
-    journal.queue_surface_capture(session, true);
+    journal.queue_surface_capture(session, true, super::CaptureCause::Save);
     let mut stall = StallBudget::new(journal);
     loop {
         journal.poll_bootstrap(&mut [&mut *session], None).unwrap();

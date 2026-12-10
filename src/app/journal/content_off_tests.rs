@@ -168,7 +168,7 @@ fn content_off_does_not_restore_old_history_and_drops_it_from_lazy_tabs_too() {
 
     // The settings change marks the layout dirty; the next capture records the current sources.
     session.persistence.dirty.mark_dirty();
-    journal.queue_surface_capture(&session, true);
+    journal.queue_surface_capture(&session, true, super::CaptureCause::Save);
     loop {
         journal.poll_bootstrap(&mut [&mut session], None).unwrap();
         if !journal.has_pending_capture(session.id) {
