@@ -31,14 +31,21 @@ pub fn label_font_family_for(language: &str) -> egui::FontFamily {
     }
 }
 
-/// 현재 UI 언어의 `font-label`. 호스트가 넘긴 `TASTY_LOCALE`을 읽는다. 플러그인은 `tasty_i18n::init`을
-/// 부르지 않아 `current_language()`가 항상 `en`이기 때문이다. 언어는 재시작해야 바뀌므로 프로세스마다
-/// 한 번만 읽는다.
+static FAMILY: OnceLock<egui::FontFamily> = OnceLock::new();
+
+/// 현재 UI 언어의 `font-label`. [`set_label_language`]로 정하지 않았으면 호스트가 넘긴 `TASTY_LOCALE`을
+/// 읽는다. 플러그인은 `tasty_i18n::init`을 부르지 않아 `current_language()`가 항상 `en`이기 때문이다.
+/// 언어는 재시작해야 바뀌므로 프로세스마다 한 번만 정한다.
 pub fn label_font_family() -> egui::FontFamily {
-    static FAMILY: OnceLock<egui::FontFamily> = OnceLock::new();
     FAMILY
         .get_or_init(|| label_font_family_for(&std::env::var("TASTY_LOCALE").unwrap_or_default()))
         .clone()
+}
+
+/// 이 프로세스의 라벨 언어를 정한다. 요청값과 실제 적용 언어가 다를 수 있는 프로세스(갤러리)가 번역을
+/// 초기화한 직후 글꼴 설치와 같은 실제 적용 언어로 부른다. 이미 정해졌으면 바꾸지 않고 `false`다.
+pub fn set_label_language(language: &str) -> bool {
+    FAMILY.set(label_font_family_for(language)).is_ok()
 }
 
 /// `size` 크기의 `font-label` 글꼴.

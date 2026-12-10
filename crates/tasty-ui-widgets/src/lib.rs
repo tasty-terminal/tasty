@@ -293,7 +293,7 @@ pub use key_recorder::{
     KeyRecorderAction, KeyRecorderLabels, KeyRecorderState, KeyRecorderView, key_recorder,
     note_recorded_key, release_recording_lock,
 };
-pub use label_font::{label_font, label_font_family, label_font_family_for};
+pub use label_font::{label_font, label_font_family, label_font_family_for, set_label_language};
 pub use language_select::{LanguageOption, LanguageSelectLabels, language_select};
 pub use listctrl::{ListCtrl, ListCtrlItem, ListCtrlOutput, ListCtrlTrailing};
 pub use mac_permissions::{

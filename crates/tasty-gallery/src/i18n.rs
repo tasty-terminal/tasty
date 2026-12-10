@@ -1,6 +1,7 @@
 //! 갤러리의 번역 조회. 본체와 같은 `lang/en.toml` 문자열을 읽어 사본을 두지 않는다.
 //! 갤러리는 설정을 읽지 않는다. 처음 조회할 때 `TASTY_LOCALE`의 언어로 한 번 초기화하고, 값이 없으면
-//! 영어다. 라벨 글꼴과 같은 값을 읽어 표본의 글꼴과 번역 문구가 같은 언어로 나온다.
+//! 영어다. 번역을 읽지 못해 영어로 내려가면 그 영어가 실제 적용 언어이고, 글꼴 설치와 라벨 글꼴이
+//! 그 값을 함께 써서 표본의 글꼴과 번역 문구가 같은 언어로 나온다.
 
 fn ensure_init() {
     static INIT: std::sync::Once = std::sync::Once::new();
@@ -15,6 +16,8 @@ fn ensure_init() {
         if report.fell_back() {
             tracing::warn!("gallery i18n init fell back: {report:?}");
         }
+        // 라벨 글꼴도 글꼴 설치와 같은 실제 적용 언어를 쓴다(요청값이 아니다).
+        tasty_ui_widgets::set_label_language(tasty_i18n::current_language());
     });
 }
 

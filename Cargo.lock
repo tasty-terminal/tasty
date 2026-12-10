@@ -5914,6 +5914,7 @@ version = "0.1.1"
 dependencies = [
  "ab_glyph",
  "egui",
+ "tasty-font-assets",
  "tasty-i18n",
  "tasty-themes",
  "tasty-type-appearance",
@@ -6013,6 +6014,7 @@ dependencies = [
  "tasty-type-geometry",
  "tasty-ui-widgets",
  "tasty-utils",
+ "tempfile",
  "toml 0.8.2",
  "tracing",
  "tracing-subscriber",

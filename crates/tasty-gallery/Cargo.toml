@@ -51,6 +51,7 @@ toml = "0.8"
 
 [dev-dependencies]
 serde_json = "1"
+tempfile = "3"
 # lang_copies 시험의 소스 순회. 하한을 인자로 받는 공용 순회다. dev 전용이라 산출물에 들어가지 않는다.
 tasty-doc-guards = { path = "../tasty-doc-guards" }
 

@@ -5,6 +5,7 @@
 //! 본체와 갤러리에서 공유하는 Theme ↔ egui 어댑터.
 //! 테마의 밝기에 맞는 egui 기본값을 고른 뒤 위젯 색, 글꼴, 간격, 그림자를 적용한다.
 
+pub mod app_fonts;
 pub mod overlay_edge;
 mod unfocused_popup;
 
@@ -454,8 +455,12 @@ fn usable_cjk_fonts(slots: &[CjkSlot]) -> Vec<SystemCjkFont> {
 /// 언어는 호스트가 부팅 때 정해 자기 환경과 플러그인 환경에 넣은 `TASTY_LOCALE`을 읽는다.
 /// 쓸 수 있는 글꼴이 없으면 `fonts`를 그대로 두고 `false`를 돌려준다.
 pub fn install_system_cjk_fallback(fonts: &mut egui::FontDefinitions) -> bool {
-    let locale = std::env::var("TASTY_LOCALE").unwrap_or_default();
-    let found = usable_cjk_fonts(cjk_stack_for_os(std::env::consts::OS).slots_for(&locale));
+    install_system_cjk_fallback_for(fonts, &std::env::var("TASTY_LOCALE").unwrap_or_default())
+}
+
+/// [`install_system_cjk_fallback`]와 같되 언어를 인자로 받는다. 칸 순서를 그 언어로 고른다.
+pub fn install_system_cjk_fallback_for(fonts: &mut egui::FontDefinitions, language: &str) -> bool {
+    let found = usable_cjk_fonts(cjk_stack_for_os(std::env::consts::OS).slots_for(language));
     if found.is_empty() {
         return false;
     }

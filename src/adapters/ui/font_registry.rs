@@ -75,36 +75,10 @@ pub fn build_font_definitions(
 ) -> FontBuild {
     let mut lookup = FontLookup::default();
     let mut rejected = Vec::new();
-    let mut fonts = egui::FontDefinitions::default();
-
-    // set_fonts가 기존 구성을 덮으므로 부팅과 같은 D2Coding 우선순위도 다시 넣는다.
-    fonts.font_data.insert(
-        "d2coding".to_owned(),
-        Arc::new(egui::FontData::from_static(
-            crate::font::D2CODING_REGULAR_TTF,
-        )),
-    );
-    fonts
-        .families
-        .entry(egui::FontFamily::Monospace)
-        .or_default()
-        .insert(0, "d2coding".to_owned());
-
-    let has_cjk = tasty_egui_theme::install_system_cjk_fallback(&mut fonts);
-
-    // 부팅과 같은 헬퍼로 CJK 뒤에 언어팩 글꼴을 추가한다.
-    if let Some(path) = crate::boot::locale::font_env_path()
-        && let Err(e) = tasty_egui_theme::install_locale_font_fallback(
-            &mut fonts,
-            &path,
-            tasty_egui_theme::locale_font_face_from_env(),
-        )
-    {
-        tracing::warn!(
-            "locale font at {} could not be installed: {e}",
-            path.display()
-        );
-    }
+    // set_fonts가 기존 구성을 덮으므로 부팅과 같은 함수로 기본·CJK·언어팩 구성을 다시 만든다.
+    let tasty_egui_theme::app_fonts::AppFonts {
+        mut fonts, has_cjk, ..
+    } = crate::gfx::gpu::fonts::app_fonts();
 
     for kind in appearance.plugin_font_overrides.keys() {
         let eff = appearance.effective_font_for_kind(kind);

@@ -5,7 +5,7 @@ mod delayed_repaint;
 pub(crate) mod edit_keys;
 mod egui_bridge;
 mod egui_mesh_prepare;
-mod fonts;
+pub(crate) mod fonts;
 mod frame_timing;
 mod ime_field;
 #[cfg(any(not(windows), test))]
