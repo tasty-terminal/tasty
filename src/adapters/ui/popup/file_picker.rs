@@ -61,8 +61,8 @@ pub(crate) const POPUP_WIDTH: LogicalPx = LogicalPx(640.0);
 pub(crate) const POPUP_HEIGHT: LogicalPx = LogicalPx(480.0);
 
 // 원격 연결 화면과 같은 공용 중앙 안내 영역 치수.
-/// 원격 응답이 이 시간 안에 오지 않으면 `ErrorConn` 으로 전이(soft timeout — 세션의
-/// `disconnected` 플래그만으론 "서버는 살아있는데 응답이 안 오는" 케이스를 못 잡는다).
+/// 원격 응답이 이 시간 안에 오지 않으면 `ErrorConn` 으로 전이한다(soft timeout). 서버가 답하지 않는 경우와,
+/// 전송이 끝나도 mirror workspace 가 남는 저장 행처럼 workspace 소멸로는 잡히지 않는 경우를 기한으로 잡는다.
 const LIST_DIR_SOFT_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// PopupDef.sizer — 고정 640×480(gallery specimen `FRAME_W`/`FRAME_H`).
@@ -208,8 +208,8 @@ fn refresh_remote(
     data: &mut crate::state::FilePickerData,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
 ) {
-    // 원격 mirror 워크스페이스가 사라지면 연결 오류로 표시한다.
-    // 세션의 disconnected 플래그는 이 호출부에서 직접 읽을 수 없다.
+    // 원격 mirror 워크스페이스가 사라지면 연결 오류로 표시한다. 전송 끝(`TransportEnd`)은 App 소유라
+    // popup 에서 읽지 않고, mirror workspace 가 사라졌는지로 판별한다.
     if let Some(mirror_ws_id) = data.mirror_ws_id
         && engine.find_workspace_index_for_id(mirror_ws_id).is_none()
         && !matches!(data.load, FpLoadState::ErrorConn(_))

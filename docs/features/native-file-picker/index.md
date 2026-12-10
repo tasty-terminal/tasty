@@ -76,16 +76,20 @@ popup 이 닫히거나 다른 디렉토리로 옮기면 이전 요청의 receipt
    `list_dir_result` 로 회신.
 4. client 의 attach reader thread 가 `list_dir_result` 를 파싱해 `MirrorEvent::ListDirResult` 로
    변환하고, `apply_attach_client_output` 이 그 popup 상태(`request_id` 일치 확인 — stale reply
-   무시)에 직접 반영한다.
+   무시)에 직접 반영한다. 실패 응답은 서버가 보낸 `reason` 을 그대로 싣는다. `reason` 이
+   `"permission denied"` 면 `ErrorPerm`, 그 밖의 사유는 `ErrorConn` 이다
+   (`src/app/attach_client/output/list_dir.rs`).
 
 ### 타임아웃(soft timeout + mirror 소멸 관측)
 
 - `Loading` 상태에서 8초(`LIST_DIR_SOFT_TIMEOUT`) 안에 응답이 없으면 wrapper 가 매 프레임
-  `sent_at.elapsed()` 를 확인해 `ErrorConn` 으로 전이한다.
+  `sent_at.elapsed()` 를 확인해 `ErrorConn` 으로 전이한다. 서버가 답하지 않는 경우와, 저장된 원격 행처럼
+  전송이 끝나도 mirror workspace 가 남아 있는 경우(재연결을 기다리는 동안 형상을 남긴다,
+  `src/app/attach_client/connection.rs::enter_reconnecting`)를 이 기한이 잡는다.
 - 별도로, mirror workspace 자체가 사라지면(원격 disconnect 로 `cleanup_mirror_workspace` 가
   실행돼) `engine.find_workspace_index_for_id` 조회가 실패하는 것을 관측해 즉시 `ErrorConn` 으로
-  전이한다 — attach 세션의 raw `disconnected` 플래그는 App 소유라 popup wrapper 에서 직접 읽을
-  수 없어, 그 대신 이 "mirror workspace 소멸"이라는 상위 결과로 판별한다.
+  전이한다. 전송 끝(`TransportEnd`)은 App 소유라 popup wrapper 가 읽지 않고, 이 "mirror workspace
+  소멸"이라는 상위 결과로 판별한다.
 
 ### wire 포맷 (epoch ↔ SystemTime)
 

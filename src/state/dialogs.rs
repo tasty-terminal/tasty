@@ -355,8 +355,9 @@ pub(crate) enum FpLoadState {
     Empty,
     /// 권한 거부(로컬/원격 공통 — 파일시스템 자체의 read 실패).
     ErrorPerm(String),
-    /// 원격 연결 끊김/타임아웃(원격 전용 — mirror 세션의 `disconnected` 플래그 또는
-    /// soft timeout).
+    /// 원격 연결 오류(원격 전용). 출처 mirror workspace 가 사라졌을 때와 응답 기한(soft timeout)을 넘겼을 때
+    /// (`file_picker::refresh_remote`), 그리고 `list_dir_result` 실패 응답의 사유가 `"permission denied"` 가
+    /// 아닐 때(`attach_client::output::list_dir::apply_result`) 세운다.
     ErrorConn(String),
 }
 
