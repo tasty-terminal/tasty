@@ -343,8 +343,9 @@ impl MainView {
             return false;
         };
         let visible = engine.as_ref().visible_terminal(vi_sid).is_some();
+        let minimized = engine.live.display_modes.is_minimized(vi_sid);
         let focused = self.state.focused_surface_id(engine);
-        match vi_key_step(vi_sid, visible, receiver, overlay_open, focused) {
+        match vi_key_step(vi_sid, visible, minimized, receiver, overlay_open, focused) {
             ViKeyStep::End => {
                 self.presentation.selection.vi = None;
                 self.mark_dirty();
@@ -768,6 +769,9 @@ impl tasty_view::surface_key::SurfaceKeyPort for SurfaceKeyHost<'_, '_> {
     }
     fn record_typing(&mut self, id: u32) {
         self.view.record_typing_intent(self.engine, id);
+    }
+    fn body_input_closed(&self, id: u32) -> bool {
+        self.engine.live.display_modes.is_minimized(id)
     }
 }
 

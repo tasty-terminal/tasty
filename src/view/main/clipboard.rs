@@ -285,7 +285,11 @@ fn pending_target_is_current(
         target.map(|t| t.surface_id()),
         window_focused,
         focused,
-        || target.is_some_and(|t| t.current_in(engine)),
+        || {
+            target.is_some_and(|t| {
+                t.current_in(engine) && !engine.live.display_modes.is_minimized(t.surface_id())
+            })
+        },
     )
 }
 
@@ -406,6 +410,39 @@ mod tests {
         assert!(!still_targeted(Some(3), true, None, || true));
         assert!(!still_targeted(Some(3), true, Some(3), || false));
         assert!(!still_targeted(None, true, None, || true));
+    }
+
+    /// Given 붙여넣기를 읽는 중, When 대상 surface 를 최소화했다, Then 늦은 결과는 그 본문에 넣지 않는다.
+    #[test]
+    fn a_late_paste_is_dropped_once_its_surface_is_minimized() {
+        use crate::core::display_mode::SurfaceDisplayMode;
+        let (_state, mut session) = crate::state::tests::test_state();
+        let sid = session
+            .read()
+            .workspace_at(0)
+            .expect("workspace")
+            .all_surface_ids()[0];
+        let pending = PendingPaste {
+            target: crate::runtime::surface_binding::SurfaceBinding::capture(&session.read(), sid),
+            scope: crate::adapters::ui::ToastScope::Window,
+        };
+        assert!(pending_target_is_current(
+            &pending,
+            &session.read(),
+            true,
+            Some(sid)
+        ));
+        session
+            .borrow_mut()
+            .live
+            .display_modes
+            .set(sid, SurfaceDisplayMode::Minimized);
+        assert!(!pending_target_is_current(
+            &pending,
+            &session.read(),
+            true,
+            Some(sid)
+        ));
     }
 
     /// Given 창 A에서 붙여넣기를 읽는 중, When 키보드 포커스가 다른 창이나 앱으로 갔다(A 안의

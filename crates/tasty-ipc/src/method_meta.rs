@@ -860,6 +860,11 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         local_only(MethodEffect::Idempotent),
     ),
     ("debug.switch_tab", local_only(MethodEffect::Idempotent)),
+    // surface 공통 표시 모드 변경 — 사용자 명령(메뉴·단축키·CLI) 재현. 공개 진입은 아직 없다. release 미노출.
+    (
+        "debug.surface.set_display_mode",
+        local_only(MethodEffect::Idempotent),
+    ),
     // 마우스 라우팅 회귀 안전망용 read-only dump — 관찰 전용(사용자 상태 불변). release 미노출.
     ("debug.selection", local_only(MethodEffect::Read)),
     ("debug.pending_menu", local_only(MethodEffect::Read)),

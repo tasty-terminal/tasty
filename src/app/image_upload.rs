@@ -323,6 +323,14 @@ impl App {
             tracing::warn!("image upload: mirror surface {surface_id} gone before path insertion");
             return;
         };
+        if self.engines().window_pair(wid).is_some_and(|(_, engine)| {
+            !crate::app::image_jobs::paste::takes_finished_path(engine.live, surface_id)
+        }) {
+            tracing::debug!(
+                "image upload: mirror surface {surface_id} minimized; path not inserted"
+            );
+            return;
+        }
         if let Some(main) = self.view.views.get_mut(&wid).and_then(|w| w.as_main_mut()) {
             if let Some((_, _, generation)) = target.surface {
                 crate::view::main::clipboard::dispatch_bound_paste(

@@ -404,6 +404,20 @@ pub(crate) enum DomainIntent {
         kind: Option<crate::core::AttentionKind>,
     },
 
+    /// surface의 공통 표시 모드를 바꾼다. 휘발 상태이고 저장하지 않는다. 사용자 명령으로만 바꾸며, 지금 진입은
+    /// debug IPC뿐이다(`docs/concepts/state-model/surface.md` "상태 축").
+    #[cfg_attr(
+        not(debug_assertions),
+        expect(
+            dead_code,
+            reason = "only the debug IPC entry sends it until the public entry opens"
+        )
+    )]
+    SetSurfaceDisplayMode {
+        surface_id: u32,
+        mode: crate::core::display_mode::SurfaceDisplayMode,
+    },
+
     /// scope에 맞는 최신 항목을 꺼내 복원한다. workspace 자체를 복원할 때는 target_pane_id를 쓰지 않는다.
     /// 그 외에는 대상 pane이 필요하며, 꺼낸 뒤 대상이 없다고 실패해도 항목을 복원 목록에 돌려놓지 않는다.
     RestoreClosedItem {
@@ -599,6 +613,10 @@ pub(crate) enum CoreEvent {
         surface_id: u32,
         generation: tasty_terminal::ResourceGeneration,
     },
+
+    /// surface 의 표시 모드가 바뀌었다. 그 상태를 가진 창이 다시 그려야 한다(포커스 창이 아닐 수 있다).
+    #[cfg(feature = "gui")]
+    SurfaceDisplayModeChanged,
 
     /// 탭 표시를 다시 그리기 위한 결과. OSC 제목은 레이아웃 저장 대상이 아니다.
     #[cfg(feature = "gui")]

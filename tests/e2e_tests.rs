@@ -479,6 +479,51 @@ fn terminal_echo_and_mark_read() {
     assert!(output.contains("test_marker"));
 }
 
+/// 최소화는 이 창의 로컬 그리기·입력만 끊는다. debug 진입이 보낸 의도가 실제 인스턴스에서 적용되고, 그동안 에이전트
+/// 입력과 PTY 출력은 그대로 돈다. 일반으로 돌리면 기록이 풀린다. debug 진입은 debug 빌드에만 있다.
+#[cfg(debug_assertions)]
+#[test]
+fn a_minimized_terminal_keeps_running_and_takes_agent_input() {
+    let (tasty, _ws, sid, _pid, _lane) = scenario("e2e-minimized-terminal");
+    let set = |mode: &str| {
+        tasty.call(
+            "debug.surface.set_display_mode",
+            json!({"surface_id": sid, "mode": mode}),
+        )["previous"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(set("minimized"), "normal");
+    // 응답의 previous 는 요청 시점 값이다. 같은 요청을 다시 보내 의도가 적용됐는지 본다.
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_millis(50),
+            |_| set("minimized") == "minimized",
+        ),
+        "최소화 의도가 적용되지 않았다"
+    );
+    tasty.set_mark(sid);
+    let echo_cmd = if cfg!(windows) {
+        "echo minimized_ok\r\n"
+    } else {
+        "echo minimized_ok\n"
+    };
+    tasty.send_text(sid, echo_cmd);
+    let output = tasty.wait_for_output(sid, "minimized_ok", Duration::from_secs(5));
+    assert!(output.contains("minimized_ok"));
+    assert_eq!(set("normal"), "minimized");
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_millis(50),
+            |_| set("normal") == "normal",
+        ),
+        "일반 의도가 적용되지 않았다"
+    );
+}
+
 /// 실제 IPC로 출력 스캐너 커서의 전진과 에이전트 mark와의 독립성을 확인한다.
 #[test]
 fn terminal_scan_cursor_is_separate_from_the_agent_mark() {
@@ -5160,6 +5205,229 @@ fn popup_edit_keys_act_in_the_field_then_return_the_keyboard_to_the_pty() {
         Duration::from_millis(50),
         |_| app.call("window.list", json!({})).as_array().unwrap().len() == 2
     ));
+}
+
+/// 붙여넣기 바인딩은 끝 목적지보다 먼저 키를 끝낸다. 최소화한 터미널에는 그 바인딩이 아무것도 넣지 않고, 일반으로
+/// 돌리면 같은 키가 클립보드 글자를 넣는다.
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display and xdotool"]
+fn a_paste_binding_puts_nothing_into_a_minimized_terminal() {
+    let app = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let display = x11_harness_display().expect("private X11 display");
+    let sid = app.first_surface_id();
+    let wait = Duration::from_secs(6);
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .env("DISPLAY", &display)
+                .args(args)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        )
+    };
+    let set = |mode: &str| {
+        app.call(
+            "debug.surface.set_display_mode",
+            json!({"surface_id": sid, "mode": mode}),
+        )["previous"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let settle = |mode: &str| {
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + wait,
+                Duration::from_millis(50),
+                |_| set(mode) == mode,
+            ),
+            "{mode} 의도가 적용되지 않았다"
+        );
+    };
+    let applied = app.call(
+        "debug.settings.apply",
+        json!({"settings":{"keybindings":{"paste":["ctrl+j"]}}}),
+    );
+    assert_eq!(applied["applied"], true);
+    let mark = "MINIMIZED_PASTE_MARK";
+    app.call("clipboard.set_text", json!({ "text": mark }));
+    xdo(&["windowfocus", "--sync", &window]);
+
+    settle("minimized");
+    app.set_mark(sid);
+    xdo(&["key", "--clearmodifiers", "ctrl+j"]);
+    std::thread::sleep(Duration::from_millis(800));
+    let out = app.read_since_mark(sid);
+    assert!(
+        !out.contains(mark),
+        "최소화한 터미널에 붙여 넣었다: {out:?}"
+    );
+
+    settle("normal");
+    app.set_mark(sid);
+    xdo(&["key", "--clearmodifiers", "ctrl+j"]);
+    app.wait_for_output(sid, mark, wait);
+    app.send_text(sid, "\u{15}");
+}
+
+/// 최소화한 탐색기에서 파일 붙여넣기·휴지통 키는 파일 작업을 요청하지 않고, 그 키는 창 단위 단축키 판정으로 내려간다.
+/// 대조로 일반으로 돌린 같은 탐색기에서 같은 키가 작업을 한 번씩 한다.
+#[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]
+#[test]
+#[ignore = "requires a private X11 display and xdotool"]
+fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
+    fn until(what: &str, mut ok: impl FnMut() -> bool) {
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(10),
+                Duration::from_millis(50),
+                |_| ok(),
+            ),
+            "{what}"
+        );
+    }
+    let instance = TastyInstance::spawn_with_env(&[("WINIT_X11_SCALE_FACTOR", "1")]);
+    let app = &instance;
+    let display = x11_harness_display().expect("private X11 display");
+    let window = app.call("window.list", json!({}))[0]["id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let xdo = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("xdotool")
+                .env("DISPLAY", &display)
+                .args(args)
+                .status()
+                .unwrap()
+                .success(),
+            "{args:?}"
+        )
+    };
+    let key = |k: &str| xdo(&["key", "--clearmodifiers", k]);
+    let settle = |sid: u64, mode: &str| {
+        until(mode, || {
+            app.call(
+                "debug.surface.set_display_mode",
+                json!({"surface_id": sid, "mode": mode}),
+            )["previous"]
+                .as_str()
+                == Some(mode)
+        });
+    };
+    let applied = app.call(
+        "debug.settings.apply",
+        json!({"settings":{"keybindings":{
+            "select_all":["f9"], "copy":["f10"], "paste":["f11"],
+            "explorer_trash":["f12"], "new_tab":["f8"]
+        }}}),
+    );
+    assert_eq!(applied["applied"], true);
+
+    let source = app.user_home().join("minimized-explorer-source");
+    let first = app.user_home().join("minimized-explorer-first");
+    let destination = app.user_home().join("minimized-explorer-destination");
+    for dir in [&source, &first, &destination] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(source.join("a.txt"), b"a").unwrap();
+    let pane = app.first_pane_id();
+    let tabs = || {
+        app.call("tab.list", json!({"pane_id": pane}))["tabs"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    // 탐색기 탭을 만들고 목록이 보일 때까지 기다린다. 그 탭의 순서를 돌려준다.
+    let open = |folder: &std::path::Path| {
+        let created = app.call(
+            "tab.create",
+            json!({"pane_id": pane, "type": "explorer", "path": folder}),
+        );
+        let sid = created["surface_id"].as_u64().expect("explorer surface");
+        let index = created["tab_count"].as_u64().unwrap() - 1;
+        app.call("debug.switch_tab", json!({"index": index}));
+        let id = sid.to_string();
+        until("explorer listed", || {
+            app.call("ui.state", json!({}))["explorer_load_states"][id.as_str()] == json!("ok")
+        });
+        (sid, index)
+    };
+    // 그 탭으로 바꾸고 키보드 초점이 그 탐색기에 간 뒤 그 탭이 한 번 그려질 시간을 둔다.
+    let show = |index: u64, sid: u64| {
+        app.call("debug.switch_tab", json!({"index": index}));
+        until("explorer focused", || {
+            app.call("ui.state", json!({}))["focus_node"]
+                == json!({"kind": "surface", "surface": sid})
+        });
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    let (source_sid, source_tab) = open(&source);
+    let (first_sid, first_tab) = open(&first);
+    let (destination_sid, destination_tab) = open(&destination);
+    xdo(&["windowfocus", "--sync", &window]);
+
+    // 대조: 일반 탐색기에서 파일을 고르고 복사해 다른 일반 탐색기에 붙여 넣는다. 탭을 바꾼 직후의 키는 닿지 않을 수
+    // 있어 이 묶음만 다시 시도한다. 여기서 클립보드에 파일이 있음이 확인된다.
+    let copied = (0..3).any(|_| {
+        show(source_tab, source_sid);
+        key("F9");
+        key("F10");
+        show(first_tab, first_sid);
+        key("F11");
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + Duration::from_secs(6),
+            Duration::from_millis(50),
+            |_| first.join("a.txt").exists(),
+        )
+    });
+    assert!(
+        copied,
+        "일반 탐색기의 복사·붙여넣기: 원본 남음 {}\n{}",
+        source.join("a.txt").exists(),
+        app.stderr_tail()
+    );
+
+    // 붙여넣기: 최소화 중에는 0건, 일반으로 돌린 뒤 1건.
+    show(destination_tab, destination_sid);
+    settle(destination_sid, "minimized");
+    key("F11");
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(
+        !destination.join("a.txt").exists(),
+        "최소화한 탐색기에 붙여 넣었다"
+    );
+    settle(destination_sid, "normal");
+    key("F11");
+    until("일반으로 돌린 탐색기의 붙여넣기", || {
+        destination.join("a.txt").exists()
+    });
+
+    // 휴지통: 최소화 중에는 0건이고 창 단위 단축키는 실행된다. 일반으로 돌린 뒤 1건.
+    show(source_tab, source_sid);
+    settle(source_sid, "minimized");
+    key("F12");
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(
+        source.join("a.txt").exists(),
+        "최소화한 탐색기에서 휴지통으로 옮겼다"
+    );
+    let before = tabs();
+    key("F8");
+    until("창 단위 단축키(새 탭)", || tabs() == before + 1);
+    show(source_tab, source_sid);
+    settle(source_sid, "normal");
+    key("F12");
+    until("일반 탐색기의 휴지통", || {
+        !source.join("a.txt").exists()
+    });
 }
 
 /// The fixed-screen tour stays in place, while the layout tour creates a single example.

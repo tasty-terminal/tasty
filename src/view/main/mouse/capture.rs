@@ -3,6 +3,21 @@ use super::*;
 use crate::state::mesh_frames::MeshSide;
 use crate::state::pointer_grabs::report_button_code;
 
+/// 잡은 노드가 최소화한 surface 잎인지.
+fn hit_body_minimized(
+    engine: &EngineRead<'_>,
+    hit: crate::input::tree::pointer::PointerHit,
+) -> bool {
+    let crate::input::tree::pointer::PointerHit::Surface(key) = hit else {
+        return false;
+    };
+    let index = engine.tree_snapshot();
+    index
+        .address_of(key)
+        .and_then(|address| engine.surface_at(address, key))
+        .is_some_and(|leaf| engine.live.display_modes.is_minimized(leaf.descriptor().id))
+}
+
 impl MainView {
     pub(super) fn cancel_button(&mut self, button: MouseButton) {
         if button == MouseButton::Left {
@@ -31,10 +46,11 @@ impl MainView {
         if !matches!(grabs.of(button), Some(Grab::Content { .. } | Grab::Mesh(_))) {
             return false;
         }
+        // 잡은 뒤 그 surface 를 최소화했으면 잡기를 취소한다. 본문이 사라진 것과 같다.
         if !self.mouse_overlay_open()
-            && grabs
-                .node_of(button)
-                .is_some_and(|hit| hit.capture_visible(&self.state, engine))
+            && grabs.node_of(button).is_some_and(|hit| {
+                hit.capture_visible(&self.state, engine) && !hit_body_minimized(engine, hit)
+            })
         {
             return false;
         }

@@ -263,6 +263,9 @@ impl MainView {
         sid: u32,
         action: ExplorerAction,
     ) -> bool {
+        if super::copy_paste::body_hidden(engine, Some(sid)) {
+            return false;
+        }
         let mut paths: Vec<PathBuf> = self
             .state
             .explorer_views

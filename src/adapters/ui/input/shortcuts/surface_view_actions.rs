@@ -53,7 +53,7 @@ impl MainView {
             }
             // 팔레트 대상이 WebView 면 그 페이지의 전체 선택이다.
             "select_all" => {
-                self.run_webview_edit_on(sid, crate::webview::WebViewEditAction::SelectAll)
+                self.run_webview_edit_on(engine, sid, crate::webview::WebViewEditAction::SelectAll)
             }
             _ => false,
         }

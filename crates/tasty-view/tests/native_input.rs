@@ -58,6 +58,9 @@ impl SurfaceKeyPort for InputHost {
     fn record_typing(&mut self, id: u32) {
         self.receivers.push(("typing", id));
     }
+    fn body_input_closed(&self, _: u32) -> bool {
+        false
+    }
 }
 impl MainInputPort for InputHost {
     type AppEvent = ();

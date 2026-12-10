@@ -357,12 +357,13 @@ IPC·CLI 양면 기준은 debug 빌드에서 에이전트가 사용하는 기능
 아래 표는 `DEBUG_METHODS`에 있으면서 `tasty debug …`로 호출할 수 없는 메서드다.
 위 release 메서드 목록과는 빌드 조건이 달라 따로 정리한다.
 
-debug 표 기준 총 3개.
+debug 표 기준 총 4개.
 
 | 이유 | debug 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
 | 사용자 행동 | `system.shutdown` | 호스트 종료는 사용자가 직접 하는 동작이다. debug IPC 에 local 전용으로만 있고 CLI 진입점은 두지 않는다 |
 | 사용자 행동 | `window.focus` · `view.focus` | 포커스 전환은 사용자의 단축키/마우스 영역이다([포커스 정책](../design/policies/focus.md)). debug IPC 에 재현 수단이 있는 것과, 그것을 CLI 한 줄로 상시 노출하는 것은 다르다 |
+| 사용자 행동 | `debug.surface.set_display_mode` | surface 최소화는 사용자가 메뉴·단축키·CLI로 켜고 끄는 명령이다. 그 공개 진입은 요약 화면과 함께 열고, 그 전에는 debug IPC 로만 재현한다 |
 
 ## 응답 계약 — mirror 워크스페이스로 간 구조 op
 

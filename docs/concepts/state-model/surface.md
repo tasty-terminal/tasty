@@ -15,7 +15,7 @@ busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 
 | 점유 | 없음, soft, hard. 두 tier는 따로 저장된다 | 모든 kind. hard surface lock은 terminal | `LiveDomainState.occupancy` | 메모리 | 관계 기록 | child-terminal 처리(soft), attach 연결(hard), 강제 해제(로컬 사용자 GUI, IPC·CLI) |
 | 자식 상태 | `ChildState`의 5개 값과 근거·확신도 | child-terminal로 등록된 surface | 조회 시 계산 | 저장하지 않음. 훅 보고는 자식 목록 파일에 저장 | 파생 | 훅 보고, 출력·전경 관측 |
 | 선택·표시 | 탭에서 선택됨, 화면에 보임 | 모든 kind | Tab 노드의 surface 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
-| 공통 표시 모드 | 일반, 최소화. 기록이 없으면 일반 | 모든 kind | `LiveDomainState.display_modes`(`src/core/display_mode.rs`) | 저장하지 않음. 재시작하면 일반. 닫힌 surface의 기록은 점유 기록과 같은 자리(`forget_closed_surface`)에서 지운다 | — | 아직 바꾸는 진입점이 없다 |
+| 공통 표시 모드 | 일반, 최소화. 기록이 없으면 일반. 최소화는 로컬 본문 그리기와 로컬 본문 입력만 끊는다([아래](#공통-표시-모드)) | 모든 kind | `LiveDomainState.display_modes`(`src/core/display_mode.rs`) | 저장하지 않음. 재시작하면 일반. 닫힌 surface의 기록은 점유 기록과 같은 자리(`forget_closed_surface`)에서 지운다 | — | 사용자 명령. 공개 진입(메뉴·단축키·CLI)은 아직 없고 debug IPC `debug.surface.set_display_mode`만 있다 |
 
 "N/A"인 조합은 [가능한 조합](#가능한-조합과-적용되지-않는-조합)에 따로 적는다.
 
@@ -91,6 +91,14 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 - 입력 `terminal.set_state`는 `idle`·`active`·`needs_input` 세 값만 받는다(`src/adapters/ipc/handler/terminal.rs`). `exited`·`stale`은 입력이 아니라 조회가 계산하는 값이다.
 - 원격 자식은 연결이 끊긴 동안 마지막 관측을 쓰지 않는다. 조회는 `liveness`·`state`를 `unknown`, 근거를 `remote_disconnected`, 확신도를 `unobserved`로 보고한다(`remote_connection_fields`). 이것은 관측 불가이며 원격 자식의 종료가 아니다.
 
+### 공통 표시 모드
+
+최소화한 surface는 이 창에서 종류별 본문을 그리지 않고 바탕만 칠한다. 요약 화면은 아직 없다. 실행과 원격 쪽은 그대로다.
+
+- 그리지 않는 것: terminal의 로컬 paint 대상(캡처와 합성), mesh의 이 창 합성(로컬 plugin과 attach로 받은 원격 surface 모두), WebView의 native 표시(활성 표시 집합에서 빠지고 숨기기 전 키를 회수한다), egui 본문. 선택은 `src/gfx/gpu/surface_frame.rs`·`src/app/webview_sync.rs`·`src/adapters/ui/egui_panels.rs`가 한다.
+- 그대로인 것: 레이아웃·resize, PTY·VT 상태·질의 응답, mesh 프레임 요청과 attach로 받은 프레임의 디코드, WebView 등록과 페이지, attach 전송, 점유 판정(`is_content_hidden`). 탭 바·사이드바·팝업·배너·토스트는 숨기지 않는다.
+- 버리는 로컬 입력: 끝 목적지가 최소화한 surface인 키(`tasty_view::surface_key::deliver_key`), IME 조합·확정(`view::main::ime::route`), plugin 편집 요청과 팔레트 복사·잘라내기·붙여넣기(`view::main::plugin_surface_keys`), 포인터 누름·뗌·휠과 터미널 마우스 보고(`view::main::mouse`), mesh 포인터 대상(`view::main::egui_mesh`의 `mesh_regions`). 최소화 전에 시작한 포인터 잡기는 취소한다(`view::main::mouse::capture`). 원격(attach) 입력과 resize는 이 경계를 지나지 않는다. 선택되지 않은 surface를 눌러 선택을 옮기는 것은 본문 입력이 아니라 막지 않는다.
+
 ### kind별 상태
 
 PTY·busy·자식 상태는 terminal의 축이다. 다른 kind에는 필수 공통 상태로 요구하지 않는다. kind마다의 로딩·실패·편집 상태는 kind 문서가 정본이다.
@@ -110,8 +118,10 @@ PTY·busy·자식 상태는 terminal의 축이다. 다른 kind에는 필수 공�
 |---|---|---|---|---|
 | 없음 | 생성 명령 확정 | leaf 생김, 활성화 `Ready` 또는 `Deferred`, 실행 객체 또는 복원 자리 | 생성 거절(예: 분할 공간 부족)이면 구조 불변 | 탭 하위 레이아웃 변경. 사용자 생성이면 새 surface 선택, 에이전트 생성이면 선택 불변([포커스 정책](../../design/policies/focus.md#에이전트가-만든-탭과-선택)) |
 | 복원 자리 | 부팅 활성화, 화면 표시, `tasty wake` | 목표 kind 실행 객체 | 실패하면 `attempts` 증가. 5회 연속이면 자동 재시도 중지 | 없음 |
-| leaf 있음 | 닫기 확정 | leaf 제거. `cleanup_surface_observations`(`src/runtime/surface_cleanup.rs`)가 busy·전경 관측·점유·mirror 관측과 attention을 정리 | hard 점유 대상은 UI 닫기에서 거절한다. IPC 경계는 [포커스 정책](../../design/policies/focus.md#hard-점유-대상의-닫기-보호) | 마지막 surface면 탭, 이어서 pane·workspace 닫기로 올라간다 |
+| leaf 있음 | 닫기 확정 | leaf 제거. `cleanup_surface_observations`(`src/runtime/surface_cleanup.rs`)가 busy·전경 관측·점유·표시 모드·mirror 관측과 attention을 정리 | hard 점유 대상은 UI 닫기에서 거절한다. IPC 경계는 [포커스 정책](../../design/policies/focus.md#hard-점유-대상의-닫기-보호) | 마지막 surface면 탭, 이어서 pane·workspace 닫기로 올라간다 |
 | 실행 객체 있음 | 변환 | kind 변경 | 변환 규칙은 [surface 변환](../../features/convert-surface/index.md) | 없음 |
+| 일반 | 최소화 명령 | 최소화. 로컬 본문 그리기와 로컬 본문 입력만 끊는다 | 없는 surface면 거절, 기록을 남기지 않는다 | 없음 |
+| 최소화 | 일반 명령 | 일반 | 없는 surface면 거절 | 없음 |
 | 점유·attention·busy | 위 각 절 | — | — | 탭·workspace 집계가 다음 표시에서 바뀐다 |
 
 닫기의 응답 시점과 실행 자원 회수 완료는 다르다. 단계와 결과 불명 처리는 [닫기와 실행 자원 회수](../../architecture/close-sequence.md)에 있다.

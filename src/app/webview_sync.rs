@@ -315,7 +315,9 @@ fn collect_html_surfaces(
                             continue;
                         }
 
-                        if is_visible {
+                        // 최소화한 surface는 활성 표시 집합에서 빠져 native 창을 숨기고, 숨김 전 키 회수 대상이 된다.
+                        // 전체 등록(`all_html_ids`)에는 남아 페이지는 그대로 돈다.
+                        if is_visible && !engine.live.display_modes.is_minimized(sid) {
                             // 패널 바깥쪽 변에는 divider 드래그 영역만큼 여백을 둔다.
                             // egui chrome도 같은 여백 안쪽으로 내용을 자른다.
                             let [left, right, bottom] =

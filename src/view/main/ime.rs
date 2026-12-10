@@ -41,6 +41,15 @@ impl CompositionTarget {
             leaf,
         }
     }
+    /// 확정 문자열을 `sid` 로 보낼지. 조합을 시작한 leaf 가 그대로여야 하고, 그 surface 를 최소화했으면 조합과 타이핑
+    /// 기록을 버린다.
+    fn flushes_to(&self, engine: &EngineRead<'_>, sid: u32) -> bool {
+        let leaf = engine.node_of_surface(sid).map(|node| node.key());
+        self.surface == Some(sid)
+            && leaf.is_some()
+            && self.leaf == leaf
+            && !engine.live.display_modes.is_minimized(sid)
+    }
     /// 조합을 시작한 surface. 시험이 조합 대상을 확인한다.
     #[cfg(test)]
     pub(crate) fn surface(&self) -> Option<u32> {
@@ -63,6 +72,8 @@ pub(crate) enum ImeRoute {
     Dropped,
     /// 창이 고른 갈래(`MainViewState::input_destination`).
     To(InputDestination),
+    /// 창이 고른 갈래의 surface 가 로컬 본문 입력을 닫았다(최소화). 조합·확정을 보내지 않는다.
+    Closed,
 }
 
 /// 창의 IME 사건 하나의 갈래를 고르고 조합 대상(`target`, 창의 `ime_request_target`)을 갱신한다. 창의 IME 처리
@@ -100,7 +111,75 @@ pub(crate) fn route(
         _ => {}
     }
     // 팝업·무대가 있으면 조합 문자를 배경 터미널에 보내지 않는다.
+    // 고른 갈래의 surface 를 최소화했으면 조합·확정을 보내지 않는다.
+    let chosen = state.input_destination(engine, state.window_keys_to_overlay());
+    if tasty_view::surface_key::body_surface(chosen, None)
+        .is_some_and(|sid| engine.live.display_modes.is_minimized(sid))
+    {
+        return ImeRoute::Closed;
+    }
     ImeRoute::To(state.input_destination(engine, state.window_keys_to_overlay()))
+}
+
+/// 최소화한 surface 가 고른 갈래면 조합·확정을 보내지 않는다. 일반으로 돌리면 같은 갈래로 간다.
+#[cfg(test)]
+#[test]
+fn a_minimized_surface_takes_no_composition() {
+    use crate::core::display_mode::SurfaceDisplayMode;
+    let (state, mut session) = crate::state::tests::test_state();
+    let sid = session
+        .read()
+        .workspace_at(0)
+        .expect("workspace")
+        .all_surface_ids()[0];
+    let route_now = |session: &crate::runtime::engine_session::EngineSession, event: &Ime| {
+        route(&state, &mut None, &session.read(), event, false)
+    };
+    let preedit = Ime::Preedit("가".into(), Some((3, 3)));
+    assert_eq!(
+        route_now(&session, &preedit),
+        ImeRoute::To(InputDestination::Terminal(sid))
+    );
+    session
+        .borrow_mut()
+        .live
+        .display_modes
+        .set(sid, SurfaceDisplayMode::Minimized);
+    assert_eq!(route_now(&session, &preedit), ImeRoute::Closed);
+    assert_eq!(
+        route_now(&session, &Ime::Commit("가".into())),
+        ImeRoute::Closed
+    );
+    session
+        .borrow_mut()
+        .live
+        .display_modes
+        .set(sid, SurfaceDisplayMode::Normal);
+    assert_eq!(
+        route_now(&session, &preedit),
+        ImeRoute::To(InputDestination::Terminal(sid))
+    );
+}
+
+/// 조합 중인 leaf 를 최소화하면 단축키 앞의 확정(`flush_preedit`)이 그 surface 로 보내지 않는다.
+#[cfg(test)]
+#[test]
+fn a_minimized_leaf_takes_no_flushed_composition() {
+    use crate::core::display_mode::SurfaceDisplayMode;
+    let (state, mut session) = crate::state::tests::test_state();
+    let sid = session
+        .read()
+        .workspace_at(0)
+        .expect("workspace")
+        .all_surface_ids()[0];
+    let target = CompositionTarget::capture(&state, &session.read());
+    assert!(target.flushes_to(&session.read(), sid), "일반이면 보낸다");
+    session
+        .borrow_mut()
+        .live
+        .display_modes
+        .set(sid, SurfaceDisplayMode::Minimized);
+    assert!(!target.flushes_to(&session.read(), sid));
 }
 
 #[cfg(test)]
@@ -183,6 +262,8 @@ pub(crate) fn handle_event(
             return;
         }
         ImeRoute::To(destination) => destination,
+        // 최소화한 surface 는 오버레이처럼 켜짐·꺼짐만 기록한다.
+        ImeRoute::Closed => InputDestination::Overlay,
     };
 
     // Enabled/Disabled는 상태 추적에 사용한다. plugin 팝업 입력은 egui 수집기가 이미 전달하므로 여기서 반복하지 않는다.
@@ -310,10 +391,7 @@ pub(super) fn flush_preedit(w: &mut MainView, engine: &EngineRead<'_>) {
     if let Some(target) = &mut w.ime_request_target {
         target.preedit_ended = true;
         target.flushed = true;
-        let leaf = engine
-            .node_of_surface(preedit.surface_id)
-            .map(|node| node.key());
-        if target.surface == Some(preedit.surface_id) && leaf.is_some() && target.leaf == leaf {
+        if target.flushes_to(engine, preedit.surface_id) {
             dispatch_send_text(w, &engine.as_ref(), Some(preedit.surface_id), &preedit.text);
             w.record_typing_intent(engine, preedit.surface_id);
         }

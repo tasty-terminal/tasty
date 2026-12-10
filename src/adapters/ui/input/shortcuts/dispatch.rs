@@ -54,7 +54,7 @@ impl MainView {
         if let Some(action) = crate::webview::WebViewEditAction::from_field_id(action_id) {
             if target
                 .surface_id()
-                .is_some_and(|sid| self.run_webview_edit_on(sid, action))
+                .is_some_and(|sid| self.run_webview_edit_on(engine, sid, action))
             {
                 return true;
             }
@@ -577,20 +577,25 @@ impl MainView {
     ) -> bool {
         let picks_copy =
             !edit_judged && commands.level == KeyLevel::Surface && commands.has("copy");
+        // 최소화한 surface 의 본문 갈래(복사·탐색기 키)는 건너뛰고 창 단위 단축키 판정으로 내려간다.
+        let body = !super::copy_paste::body_hidden(engine, target.surface_id());
         if commands.level == KeyLevel::Surface {
             if !edit_judged
                 && let Some(sid) = target.surface_id()
                 && let Some(action) = super::webview_edit::webview_edit_order()
                     .find(|action| commands.has(action.field_id()))
-                && self.run_webview_edit_on(sid, action)
+                && self.run_webview_edit_on(engine, sid, action)
             {
                 return true;
             }
-            if !edit_judged && commands.has("copy") && self.run_copy_on(engine, target.surface_id())
+            if body
+                && !edit_judged
+                && commands.has("copy")
+                && self.run_copy_on(engine, target.surface_id())
             {
                 return true;
             }
-            if self.handle_explorer_shortcut(engine, commands, edit_judged, target) {
+            if body && self.handle_explorer_shortcut(engine, commands, edit_judged, target) {
                 self.base.state.dirty = true;
                 return true;
             }

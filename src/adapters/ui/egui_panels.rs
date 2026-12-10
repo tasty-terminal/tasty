@@ -87,8 +87,9 @@ pub fn draw_egui_panels(
                     .max(tasty_type_geometry::length::PhysicalPx(1.0)),
             };
             // 점유된 터미널도 GPU가 읽기 전용으로 그린다. 비터미널은 숨기지 않고 내용을 표시한다.
+            // 최소화한 터미널은 GPU가 그리지 않으므로 바탕을 칠할 패널로 넣는다.
             for r in state.tab_surface_regions(engine, tab, content_rect, scale_factor) {
-                if r.surface.kind() == "terminal" {
+                if r.surface.kind() == "terminal" && !engine.live.display_modes.is_minimized(r.id) {
                     continue;
                 }
                 // 일반 surface 메뉴로 대체되지 않도록 탐색기의 현재 폴더를 함께 보관한다.
@@ -250,6 +251,15 @@ pub fn draw_egui_panels(
         };
         let bed_focused =
             crate::state::surface_focus::bed_focused(key_focus, sid, &engine.live.occupancy);
+        // 최소화한 surface는 종류별 본문을 그리지 않고 바탕만 칠한다. 본문 위젯이 없으므로 egui 본문 입력도 없다.
+        // 요약 화면은 화면 몫이다.
+        if engine.live.display_modes.is_minimized(sid) {
+            let bed = tasty_ui_widgets::surface_bed(&theme::theme(), bed_focused);
+            draw_panel_frame_no_margin(ctx, &format!("minimized_panel_{sid}"), info, |ui| {
+                ui.painter().rect_filled(ui.max_rect(), 0.0, bed);
+            });
+            continue;
+        }
         let key = engine
             .tree_snapshot()
             .surface_in_tab(tab.key(), sid)
@@ -1097,6 +1107,8 @@ pub(crate) fn draw_occupied_overlays(
 
 #[cfg(test)]
 mod menu_fallback_tests;
+#[cfg(test)]
+mod minimized_tests;
 
 #[cfg(test)]
 mod explorer_open_tests {

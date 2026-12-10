@@ -10,6 +10,8 @@ mod attach_into_gui_headless_tests;
 mod completion_strategy;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug;
+#[cfg(debug_assertions)]
+mod debug_display_mode;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_empty_reason;
 #[cfg(all(debug_assertions, feature = "gui"))]
@@ -1217,6 +1219,9 @@ fn route_debug_handler(
         }
         "debug.switch_tab" => {
             debug_nav::handle_debug_switch_tab(state, engine, id, &request.params)
+        }
+        "debug.surface.set_display_mode" => {
+            debug_display_mode::handle_set_display_mode(state, engine, id, &request.params)
         }
         #[cfg(feature = "gui")]
         "debug.tool.list" => tool::handle_list(state, engine, id),

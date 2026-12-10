@@ -147,6 +147,10 @@ impl MainView {
         edit: EditKey,
         sid: Option<u32>,
     ) -> bool {
+        // 최소화한 surface 의 본문은 편집하지 않는다. 맡은 것으로 끝내 붙여넣기·복사가 다른 경로로 그 본문에 닿지 않게 한다.
+        if sid.is_some_and(|sid| engine.live.display_modes.is_minimized(sid)) {
+            return true;
+        }
         let target = self.surface_edit_target_on(engine, sid);
         let (clip, format_paste) = match (&target, edit) {
             (Some(SurfaceEditTarget::Local { format_paste, .. }), EditKey::Paste) => {
@@ -176,7 +180,10 @@ impl MainView {
     /// 덮는 팝업이 있으면 없다. 보류의 대상이 아직 키를 받는지 App 이 이것으로 확인한다.
     pub(crate) fn plugin_surface_key_target(&self, engine: &EngineRead<'_>) -> Option<u32> {
         let sid = crate::adapters::ui::input::key_nodes::edit_key_surface(&self.state, engine)?;
-        (self.focused_egui_mesh_surface_id(engine) == Some(sid)).then_some(sid)
+        // 최소화한 surface 는 키를 받지 않는다. 보류 중이던 편집도 대상을 잃는다.
+        (self.focused_egui_mesh_surface_id(engine) == Some(sid)
+            && !engine.live.display_modes.is_minimized(sid))
+        .then_some(sid)
     }
 
     /// 호스트 egui(팝업·모달·무대)가 키를 받는지. 무대는 키보드 오버레이 술어에 없어 함께 본다.
@@ -229,6 +236,10 @@ impl MainView {
             return None;
         };
         if self.base.gpu.edit_keys_busy() {
+            return None;
+        }
+        // 최소화한 surface 에는 편집 요청을 만들지 않는다. 키는 끝 목적지에서 버려진다.
+        if engine.live.display_modes.is_minimized(port.id) {
             return None;
         }
         let surface = match port.key {
@@ -471,6 +482,7 @@ mod tests {
                 "&mut self, engine: &EngineRead<'_>, event: &WindowEvent, port: crate::input::tree::SurfacePort, ) -> Option<EguiKey> {
                 let WindowEvent::KeyboardInput { event: key, .. } = event else { return None; };
                 if self.base.gpu.edit_keys_busy() { return None; }
+                if engine.live.display_modes.is_minimized(port.id) { return None; }
                 let surface = match port.key {
             Some(key) => engine.read_surface_key(key),
             None => engine.find_surface_by_id(port.id),

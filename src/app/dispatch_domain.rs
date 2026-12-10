@@ -388,6 +388,8 @@ impl App {
             } => {
                 self.cascade_terminal_process_exited(source, surface_id, generation);
             }
+            // 표시 모드는 이 engine 의 상태라 그 창이 소유 창이다. 포커스 창이 아니어도 다시 그리기를 요청한다.
+            CoreEvent::SurfaceDisplayModeChanged => self.mark_source_window_dirty(source),
             CoreEvent::TabNameUpdated { .. } => {
                 // OSC 제목은 저장 대상이 아니므로 레이아웃 저장 대신 화면 갱신만 요청한다.
                 self.mark_source_window_dirty(source);

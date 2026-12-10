@@ -8,12 +8,19 @@ use crate::webview::WebViewEditAction;
 use winit::keyboard::{Key, ModifiersState};
 
 impl MainView {
-    /// `sid` 가 WebView 면 그 페이지에 편집을 실행한다.
-    pub(crate) fn run_webview_edit_on(&self, sid: u32, action: WebViewEditAction) -> bool {
+    /// `sid` 가 WebView 면 그 페이지에 편집을 실행한다. 최소화한 WebView 는 편집을 받지 않고 키만 끝낸다.
+    pub(crate) fn run_webview_edit_on(
+        &self,
+        engine: &EngineRead<'_>,
+        sid: u32,
+        action: WebViewEditAction,
+    ) -> bool {
         let Some(webview) = self.webviews.get(&sid) else {
             return false;
         };
-        webview.execute_edit(action);
+        if !engine.live.display_modes.is_minimized(sid) {
+            webview.execute_edit(action);
+        }
         true
     }
 }

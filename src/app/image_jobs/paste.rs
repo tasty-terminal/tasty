@@ -83,6 +83,8 @@ pub(crate) enum PasteDelivery {
     InputClosed,
     /// 붙여넣기를 시작한 창이 닫혔다(대기열 붙여넣기만 판정한다). 파일은 회수했다.
     OriginClosed,
+    /// 그 터미널을 최소화했다. 파일은 회수했다.
+    Minimized,
 }
 
 /// 대기열 번호표의 결과. 입력 경로가 쓰기를 받았을 때만 받아진 것이다.
@@ -94,9 +96,16 @@ pub(crate) fn ticket_outcome(
         PasteDelivery::Delivered => TicketOutcome::Accepted,
         PasteDelivery::TargetRetired => TicketOutcome::Rejected(PasteRejection::TargetRetired),
         PasteDelivery::HardOccupied => TicketOutcome::Rejected(PasteRejection::HardOccupied),
+        PasteDelivery::Minimized => TicketOutcome::Rejected(PasteRejection::Unsupported),
         PasteDelivery::InputClosed => TicketOutcome::Rejected(PasteRejection::InputClosed),
         PasteDelivery::OriginClosed => TicketOutcome::Rejected(PasteRejection::Shutdown),
     }
+}
+
+/// 저장·업로드를 마친 이미지 경로를 `surface` 본문에 넣는지. 최소화한 대상에는 넣지 않는다. 로컬 저장 완료와 mirror
+/// 업로드 완료가 같은 판정을 쓴다.
+pub(crate) fn takes_finished_path(live: &crate::core::live::LiveDomainState, surface: u32) -> bool {
+    !live.display_modes.is_minimized(surface)
 }
 
 /// 원 대상의 세대와 현재 점유를 다시 확인한 뒤에만 경로를 입력한다.
@@ -117,6 +126,9 @@ pub(crate) fn deliver(
     }
     if engine.live.occupancy.is_hard_occupied(surface) {
         return PasteDelivery::HardOccupied;
+    }
+    if !takes_finished_path(engine.live, surface) {
+        return PasteDelivery::Minimized;
     }
     let Some(terminal) = engine.runtime.terminals.get_mut(surface) else {
         return PasteDelivery::TargetRetired;

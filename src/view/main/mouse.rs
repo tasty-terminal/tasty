@@ -334,6 +334,15 @@ impl MainView {
             _ => {}
         }
 
+        // 최소화한 surface 의 본문은 누름·뗌을 받지 않는다(선택·클릭 보고·우클릭 메뉴 모두). 선택 이동(`Activate`)과 위 층·
+        // 주변 UI 는 위에서 이미 갈렸다.
+        if let PointerRoute::Content(Some((sid, _))) = delivered.route
+            && engine.live.display_modes.is_minimized(sid)
+        {
+            self.cancel_button(button);
+            return;
+        }
+
         // 뗌은 누름이 간 곳으로 간다. 위(팝업·egui·배너)가 가져간 press 의 release 는 같은 곳이 받는다. 그 사이
         // 팝업이 닫혀도 짝 없는 release 가 surface 로 새지 않는다. 아래(surface·분할선)가 받은 press 의 release
         // 는 지금 포인터가 팝업·배너·egui 위여도 아래가 받는다.
@@ -1151,6 +1160,10 @@ impl MainView {
         motion: bool,
         release: bool,
     ) {
+        // 최소화한 surface 에는 마우스 보고(누름·이동·뗌)를 보내지 않는다. 보고하는 모든 경로가 이 함수를 지난다.
+        if engine.live.display_modes.is_minimized(surface_id) {
+            return;
+        }
         let (col, row) = self.mouse_cell_for_report(&engine.as_ref(), surface_id, x, y);
         let sgr = engine
             .find_terminal_by_id(surface_id)
@@ -1223,6 +1236,10 @@ impl MainView {
             }
 
             let target_id = hit_surface.or_else(|| self.state.focused_surface_id(&*engine));
+            // 최소화한 surface 는 휠로 스크롤하거나 앱에 보고하지 않는다.
+            if target_id.is_some_and(|sid| engine.live.display_modes.is_minimized(sid)) {
+                return;
+            }
 
             if let Some(surface_id) = target_id {
                 // hard 점유에서는 휠을 막는다. 표시 중인 mirror 대신 live 터미널에

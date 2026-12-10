@@ -18,6 +18,12 @@ pub(crate) enum ExplorerAction {
     Trash,
 }
 
+/// `sid` 가 최소화한 surface 라 단축키·팔레트가 그 본문에 효과를 내지 않는지. 판정은 표시 모드의
+/// `is_minimized` 하나다.
+pub(super) fn body_hidden(engine: &EngineRead<'_>, sid: Option<u32>) -> bool {
+    sid.is_some_and(|sid| engine.live.display_modes.is_minimized(sid))
+}
+
 impl MainView {
     /// `sid` 를 대상으로 복사한다. 실제로 복사하지 못하면(선택 없음·추출 글자 빔·쓰기 실패) false 라서 원래 키가
     /// 다음 처리자로 간다. 붙여넣기 직후 쿨다운의 안내만은 예외로 소비한다. 포커스를 다시 읽지 않는다.
@@ -45,6 +51,9 @@ impl MainView {
         if selection_targets_focus && self.copy_selection_to_clipboard(engine) {
             self.mark_dirty();
             return true;
+        }
+        if body_hidden(engine, sid) {
+            return false;
         }
         let Some(sid) = sid else {
             return false;
@@ -132,6 +141,9 @@ impl MainView {
         action: ExplorerAction,
         sid: Option<u32>,
     ) -> bool {
+        if body_hidden(engine, sid) {
+            return false;
+        }
         let Some(sid) = sid else {
             return false;
         };
@@ -211,6 +223,10 @@ impl MainView {
     /// `sid` 에 붙여 넣는다. 포커스를 다시 읽지 않는다. 붙여 넣었거나 읽기를 시작했을 때만 true다. 빈 클립보드·읽기
     /// 실패(토스트는 띄운다)·넣을 터미널 없음은 false라서 원래 키가 다음 처리자로 간다.
     pub(crate) fn run_paste_on(&mut self, engine: &EngineRead<'_>, sid: Option<u32>) -> bool {
+        // 최소화한 본문에는 넣지 않는다. 키는 여기서 끝난다.
+        if body_hidden(engine, sid) {
+            return true;
+        }
         let at = std::time::Instant::now();
         let st = sid.map_or(crate::state::FocusedSurfaceType::None, |sid| {
             self.state.surface_type_of(engine, sid)

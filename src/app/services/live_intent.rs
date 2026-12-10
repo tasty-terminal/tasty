@@ -106,6 +106,12 @@ impl AppServices {
                     kind,
                 }])
             }
+            DomainIntent::SetSurfaceDisplayMode { surface_id, mode } => {
+                // 닫힌 surface에는 기록을 남기지 않는다. 같은 값이면 바뀐 것이 없어 다시 그리지 않는다.
+                let changed = engine.has_surface(surface_id)
+                    && engine.live.display_modes.set(surface_id, mode);
+                Ok(display_mode_events(changed))
+            }
             DomainIntent::SendToSurface {
                 surface_id,
                 payload,
@@ -181,4 +187,19 @@ impl AppServices {
             _ => anyhow::bail!("structural intent requires committed journal admission"),
         }
     }
+}
+
+/// 표시 모드가 실제로 바뀌었을 때 창에 알릴 결과. 헤드리스에는 다시 그릴 창이 없다.
+#[cfg(feature = "gui")]
+fn display_mode_events(changed: bool) -> Vec<CoreEvent> {
+    if changed {
+        vec![CoreEvent::SurfaceDisplayModeChanged]
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(not(feature = "gui"))]
+fn display_mode_events(_changed: bool) -> Vec<CoreEvent> {
+    Vec::new()
 }

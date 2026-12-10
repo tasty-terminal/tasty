@@ -74,6 +74,7 @@ fn the_window_key_path_picks_its_branch_through_the_input_destination() {
 
 /// IME: 갈래 판정 함수(`ime::route`)가 키·IME 오버레이 게이트(`window_keys_to_overlay`)를 넘긴 판정으로 갈래를 고르고,
 /// 창의 IME 처리(`handle_event`)는 그 함수의 값으로만 갈래를 고른다. 오버레이·mesh 갈래가 아니면 터미널 조합으로 간다.
+/// 고른 갈래의 surface 를 최소화했으면 판정이 `Closed` 를 돌려주고 창은 오버레이처럼 멈춘다.
 #[test]
 fn the_window_ime_path_picks_its_branch_through_the_input_destination() {
     let src = read("src/view/main/ime.rs");
@@ -85,10 +86,18 @@ fn the_window_ime_path_picks_its_branch_through_the_input_destination() {
         1,
         "IME 판정"
     );
+    // 고른 갈래의 surface 가 본문 입력을 닫았으면(최소화) 보내지 않는다. 그 밖에는 같은 판정으로 고른 갈래다.
+    for arm in [
+        "letchosen=state.input_destination(engine,state.window_keys_to_overlay());",
+        "returnImeRoute::Closed;",
+    ] {
+        assert_eq!(route.matches(arm).count(), 1, "IME 판정 `{arm}`");
+    }
     let body = squeeze(&fn_body(&src, "fn handle_event(").expect("handle_event"));
     for arm in [
         "letdestination=matchroute(&w.state,&mutw.ime_request_target,engine,&event,egui_consumed,){",
         "ImeRoute::To(destination)=>destination,",
+        "ImeRoute::Closed=>InputDestination::Overlay,",
         "matchdestination{",
         "InputDestination::EguiMesh(sid)=>{forward_ime_to_egui_mesh(w,sid,event);",
         "InputDestination::AttachMesh(sid)=>{forward_ime_to_attach_mesh(w,sid,event);",

@@ -962,7 +962,7 @@ fn webview_edit_routed_ids(dispatch_src: &str) -> Vec<String> {
         body[..dispatch_match].find(head).is_some_and(|k| {
             let open = b.start + k + head.len() - 1;
             matching_close(&s.code, open).is_some_and(|close| {
-                s.code[open..close].contains("self.run_webview_edit_on(sid, action)")
+                s.code[open..close].contains("self.run_webview_edit_on(engine, sid, action)")
             })
         })
     });
@@ -981,12 +981,75 @@ fn webview_edit_route_requires_the_executing_call() {
     const SRC: &str = include_str!("dispatch.rs");
     assert!(webview_edit_routed_ids(SRC).contains(&"page_undo".to_string()));
     let without_call = SRC.replacen(
-        "self.run_webview_edit_on(sid, action)",
+        "self.run_webview_edit_on(engine, sid, action)",
         "self.has_webview_edit_on(sid, action)",
         1,
     );
     assert_ne!(without_call, SRC, "변이 대상 호출을 찾지 못했다");
     assert!(webview_edit_routed_ids(&without_call).is_empty());
+}
+
+/// 붙여넣기·복사·탐색기 파일 단축키와 팔레트, WebView 편집 단축키가 본문을 바꾸는 자리는 대상이 최소화됐는지 먼저
+/// 본다. 이 자리들은 끝 목적지(`deliver_key`)보다 먼저 키를 끝내므로 거기의 차단을 거치지 않는다. 실제 키로는 private
+/// X11 e2e(`a_paste_binding_puts_nothing_into_a_minimized_terminal`,
+/// `explorer_keys_on_a_minimized_explorer_request_no_file_work`)가 본다.
+#[test]
+fn body_edits_check_the_minimized_target_before_their_effect() {
+    use tasty_doc_guards::match_arms::Source;
+    let gate_before = |src: &str, name: &str, gate: &str, effects: &[&str]| {
+        let source = Source::new(src);
+        let bodies = source.fn_bodies(name);
+        assert_eq!(bodies.len(), 1, "{name}");
+        let body = &source.code[bodies[0].clone()];
+        let gate = body.find(gate).unwrap_or_else(|| panic!("{name}: no gate"));
+        for effect in effects {
+            let at = body
+                .find(effect)
+                .unwrap_or_else(|| panic!("{name}: {effect}"));
+            assert!(gate < at, "{name}: {effect} runs before the gate");
+        }
+    };
+    let copy_paste = include_str!("copy_paste.rs");
+    gate_before(
+        copy_paste,
+        "run_paste_on",
+        "body_hidden(engine, sid)",
+        &[
+            "self.egui_mesh_push_paste(sid)",
+            "self.paste_to_terminal_on(engine, sid)",
+        ],
+    );
+    gate_before(
+        copy_paste,
+        "run_copy_on",
+        "body_hidden(engine, sid)",
+        &["self.egui_mesh_push_copy(sid)"],
+    );
+    gate_before(
+        copy_paste,
+        "run_explorer_action_on",
+        "body_hidden(engine, sid)",
+        &["self.explorer_menu_paste(", "self.run_explorer_item_key("],
+    );
+    gate_before(
+        include_str!("explorer_keys.rs"),
+        "run_explorer_item_key",
+        "body_hidden(engine, Some(sid))",
+        &["self.explorer_key_trash(", "self.explorer_menu_rename("],
+    );
+    // 키 경로는 본문 갈래만 건너뛰고 창 단위 단축키(`run_target_shortcuts`)로 내려간다.
+    gate_before(
+        include_str!("dispatch.rs"),
+        "run_node_host_binding",
+        "body_hidden(engine, target.surface_id())",
+        &["if body\n", "body && self.handle_explorer_shortcut("],
+    );
+    gate_before(
+        include_str!("webview_edit.rs"),
+        "run_webview_edit_on",
+        "engine.live.display_modes.is_minimized(sid)",
+        &[".execute_edit(action)"],
+    );
 }
 
 // 등록된 액션이 실행 경로에도 있는지 확인한다.

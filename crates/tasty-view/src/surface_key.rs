@@ -32,6 +32,20 @@ pub trait SurfaceKeyPort {
     fn local_mesh(&mut self, id: u32, event: &KeyEvent);
     fn remote_mesh(&mut self, id: u32, event: &KeyEvent);
     fn record_typing(&mut self, id: u32);
+    /// 이 surface 의 로컬 본문 입력이 닫혀 있는지(최소화). 닫혀 있으면 키를 보내지도 입력 기록을 남기지도 않는다.
+    fn body_input_closed(&self, id: u32) -> bool;
+}
+
+/// 이 사건이 본문 입력으로 닿을 surface. 목적지 surface 가 없으면 입력을 기록할 surface 다. 오버레이는 surface 본문이
+/// 아니다.
+pub fn body_surface(destination: InputDestination, typing: Option<u32>) -> Option<u32> {
+    match destination {
+        InputDestination::Overlay => None,
+        InputDestination::Terminal(id)
+        | InputDestination::EguiMesh(id)
+        | InputDestination::AttachMesh(id) => Some(id),
+        InputDestination::Other(id) => id.or(typing),
+    }
 }
 
 impl MainView {
@@ -46,6 +60,10 @@ impl MainView {
             KeyTarget::Other => return,
             KeyTarget::Focused => port.focused_destination(overlay),
         };
+        // 최종 대상이 정해진 뒤 본다. 수신자를 지정한 경로와 포커스 surface 로 가는 경로가 같은 판정을 거친다.
+        if body_surface(destination, typing).is_some_and(|id| port.body_input_closed(id)) {
+            return;
+        }
         if let InputDestination::Terminal(id)
         | InputDestination::EguiMesh(id)
         | InputDestination::AttachMesh(id) = destination
@@ -62,5 +80,30 @@ impl MainView {
         if let Some(id) = typing {
             port.record_typing(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_body_surface_is_the_destination_surface_and_never_an_overlay() {
+        assert_eq!(
+            body_surface(InputDestination::Terminal(3), Some(9)),
+            Some(3)
+        );
+        assert_eq!(body_surface(InputDestination::EguiMesh(4), None), Some(4));
+        assert_eq!(body_surface(InputDestination::AttachMesh(5), None), Some(5));
+        assert_eq!(
+            body_surface(InputDestination::Other(Some(6)), Some(9)),
+            Some(6)
+        );
+        assert_eq!(
+            body_surface(InputDestination::Other(None), Some(9)),
+            Some(9)
+        );
+        assert_eq!(body_surface(InputDestination::Other(None), None), None);
+        assert_eq!(body_surface(InputDestination::Overlay, Some(9)), None);
     }
 }

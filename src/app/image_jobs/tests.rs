@@ -276,6 +276,73 @@ fn a_hard_occupied_terminal_does_not_receive_the_path() {
     assert!(!dir.exists());
 }
 
+/// 저장을 기다리는 동안 최소화한 터미널에는 경로도 bracketed 표지도 보내지 않고 파일을 회수한다. 대조: 일반으로
+/// 돌린 같은 터미널(세대 유효)에는 경로가 들어간다.
+#[test]
+fn a_terminal_minimized_while_the_image_saves_receives_nothing() {
+    use crate::core::display_mode::SurfaceDisplayMode;
+    let (_state, mut engine) = crate::state::tests::test_state();
+    let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
+    let input = terminal_with_sink(&mut engine, sid);
+    let target = SurfaceBinding::capture(&engine.read(), sid).expect("binding");
+    let set = |engine: &mut crate::runtime::engine_session::EngineSession, mode| {
+        engine.borrow_mut().live.display_modes.set(sid, mode);
+    };
+
+    set(&mut engine, SurfaceDisplayMode::Minimized);
+    let saved = paste::save("paste-6.png", b"png").expect("saved");
+    let dir = saved.path().parent().expect("own dir").to_path_buf();
+    let _cleanup = RemoveDirOnDrop(dir.clone());
+    let delivery = paste::deliver(
+        &mut engine.borrow_mut(),
+        &request(target.clone(), true),
+        saved,
+    );
+    assert_eq!(delivery, PasteDelivery::Minimized);
+    assert!(input.try_recv().is_err(), "경로와 표지 모두 0바이트다");
+    assert!(!dir.exists());
+
+    set(&mut engine, SurfaceDisplayMode::Normal);
+    let saved = paste::save("paste-7.png", b"png").expect("saved");
+    let path = saved.path().to_path_buf();
+    let _cleanup_normal = RemoveDirOnDrop(path.parent().expect("own dir").to_path_buf());
+    let delivery = paste::deliver(&mut engine.borrow_mut(), &request(target, true), saved);
+    assert_eq!(delivery, PasteDelivery::Delivered);
+    let mut expected = b"\x1b[200~".to_vec();
+    expected.extend_from_slice(path.to_string_lossy().as_bytes());
+    expected.extend_from_slice(b"\x1b[201~");
+    assert_eq!(input.try_recv().expect("path written"), expected);
+}
+
+/// mirror 업로드 완료도 같은 판정으로 최소화한 대상에 경로 삽입 의도를 큐에 넣지 않는다.
+#[test]
+fn a_finished_path_goes_only_into_a_surface_that_is_not_minimized() {
+    use crate::core::display_mode::SurfaceDisplayMode;
+    let (_state, mut engine) = crate::state::tests::test_state();
+    let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
+    assert!(paste::takes_finished_path(engine.read().live, sid));
+    engine
+        .borrow_mut()
+        .live
+        .display_modes
+        .set(sid, SurfaceDisplayMode::Minimized);
+    assert!(!paste::takes_finished_path(engine.read().live, sid));
+}
+
+/// mirror 업로드 완료는 경로 삽입 의도를 큐에 넣기 전에 같은 판정을 본다. 완료 처리는 창이 있는 App 이 해서 단위 시험으로
+/// 만들 수 없으므로 순서를 소스로 고정한다.
+#[test]
+fn an_uploaded_path_checks_the_display_mode_before_it_is_queued() {
+    use tasty_doc_guards::match_arms::Source;
+    let source = Source::new(include_str!("../image_upload.rs"));
+    let bodies = source.fn_bodies("paste_uploaded_image_path");
+    assert_eq!(bodies.len(), 1);
+    let body = &source.code[bodies[0].clone()];
+    let gate = body.find("takes_finished_path(").expect("gate");
+    let queued = body.find("dispatch_bound_paste(").expect("queued intent");
+    assert!(gate < queued);
+}
+
 /// 붙여넣기 실행은 파일을 만들거나 경로를 입력하지 않고 저장 요청만 남긴다.
 #[test]
 fn applying_a_local_image_paste_leaves_file_work_to_the_app() {

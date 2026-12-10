@@ -115,14 +115,18 @@ impl MainView {
         taken
     }
 
-    /// 이번 배치의 mesh 프레임 영역(로컬·attach).
+    /// 이번 배치에서 포인터를 받는 mesh 프레임 영역(로컬·attach). 최소화한 surface 는 그리지 않으므로 누름·이동·휠
+    /// 대상에서 뺀다. 프레임 요청·컨텍스트 크기는 이 목록을 쓰지 않는다.
     pub(super) fn mesh_regions(
         &self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
     ) -> Vec<crate::state::mesh_frames::MeshFrameRegion> {
         let terminal_rect = self.compute_terminal_rect();
-        self.state
-            .mesh_frame_regions(engine, terminal_rect, self.base.gpu.scale_factor())
+        let mut regions =
+            self.state
+                .mesh_frame_regions(engine, terminal_rect, self.base.gpu.scale_factor());
+        regions.retain(|region| !engine.live.display_modes.is_minimized(region.id));
+        regions
     }
 
     /// wire에 전달할 색·is_light·UI 배율. 현재 reduced_motion은 포함하지 않는다.
