@@ -679,6 +679,10 @@ pub(crate) fn dispatch_plugin_call(
                 .defer_reply(deferred, crate::ipc::handler::ReplyTo::plugin(&call));
             return;
         }
+        crate::ipc::handler::Handled::Accepted(accepted) => {
+            run_accepted(app, state, engine, &call, accepted);
+            return;
+        }
     };
     // 오류 코드도 함께 전달해 플러그인이 원래 실패 종류를 알 수 있게 한다.
     let (result, error, code) = match response.error {
@@ -690,6 +694,46 @@ pub(crate) fn dispatch_plugin_call(
     }
 }
 
+/// 즉시 접수의 성공 회신을 송신 큐에 넣고, 넣었을 때만 실어 둔 Intent를 상태의 큐에 넣어 적용한다.
+/// 넣지 못하면 그 Intent만 버린다(경고는 매니저가 남긴다).
+fn run_accepted(
+    app: &mut App,
+    state: &mut RequestContext,
+    engine: &mut EngineMut<'_>,
+    call: &PendingPluginCall,
+    accepted: crate::ipc::handler::Accepted,
+) {
+    let sent = match app.plugin_manager.as_mut() {
+        Some(mgr) => mgr
+            .try_send_plugin_call_response(call, accepted.response.clone())
+            .is_ok(),
+        None => {
+            tracing::warn!(
+                "plugin {}: accepted call {} has no plugin manager to reply through",
+                call.plugin_id,
+                call.call_id
+            );
+            false
+        }
+    };
+    if !sent {
+        accepted.withdraw();
+        return;
+    }
+    for intent in accepted.into_intents() {
+        state.dispatch_intent(intent);
+    }
+    crate::intent::headless::drain_pending_intents_in_app(
+        &mut app.services,
+        state,
+        engine,
+        &mut app.journal,
+    );
+    crate::intent::headless::drain_pending_host_events(&app.services, engine);
+}
+
+#[cfg(test)]
+mod accept_tests;
 #[cfg(test)]
 mod cross_plugin_tests;
 #[cfg(test)]

@@ -148,6 +148,20 @@ prefix = "{prefix}"
         }
     }
 
+    /// 요청 큐를 `capacity` 개만 받는 호출자 stub 을 붙인다. 회신 큐 포화를 잴 때 쓴다.
+    pub fn attach_caller_stub_with_capacity_for_test(
+        &mut self,
+        plugin_id: &str,
+        capacity: usize,
+    ) -> CallerStub {
+        let (process, tap) = PluginProcess::stub_with_request_rx_capacity(plugin_id, capacity);
+        self.processes.insert(plugin_id.to_string(), process);
+        CallerStub {
+            plugin_id: plugin_id.to_string(),
+            tap,
+        }
+    }
+
     /// `surface_id` 를 소유한 연결된 stub 플러그인을 붙인다. 요청 큐는 `capacity` 개만 받으므로
     /// 그 surface 로 가는 이벤트의 순서와 큐 포화를 잴 수 있다.
     pub fn attach_surface_owner_stub_for_test(
@@ -362,6 +376,47 @@ mod tests {
         let mut calls = mgr.take_pending_plugin_calls();
         assert_eq!(calls.len(), 1);
         calls.remove(0)
+    }
+
+    /// 회신을 큐에 넣은 결과를 돌려준다: 넣음, 큐 포화, 수신단 끊김, 처리 사이에 process 가 바뀜.
+    /// 넣지 못한 회신은 어느 큐에도 남지 않는다.
+    #[test]
+    fn a_reply_reports_whether_it_reached_the_request_queue() {
+        use crate::manager::PluginReplyError;
+        use crate::process::RequestSendError;
+        let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
+        let caller = mgr.attach_caller_stub_with_capacity_for_test(CALLER, 1);
+        mgr.queue_plugin_call_for_test(CALLER, 7, "settings.initialize_input_rule", json());
+        let call = take_one_call(&mut mgr);
+        let ok = serde_json::json!({ "changed": true });
+        assert!(
+            mgr.try_send_plugin_call_result(&call, Some(ok.clone()), None, None)
+                .is_ok()
+        );
+        assert!(matches!(
+            mgr.try_send_plugin_call_result(&call, Some(ok.clone()), None, None),
+            Err(PluginReplyError::Send(RequestSendError::Full))
+        ));
+        let sent = caller.drain_requests();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].1["call_id"], 7);
+
+        drop(caller);
+        assert!(matches!(
+            mgr.try_send_plugin_call_result(&call, Some(ok.clone()), None, None),
+            Err(PluginReplyError::Send(RequestSendError::Disconnected))
+        ));
+
+        let fresh = mgr.attach_caller_stub_for_test(CALLER);
+        assert!(matches!(
+            mgr.try_send_plugin_call_result(&call, Some(ok), None, None),
+            Err(PluginReplyError::BindingChanged)
+        ));
+        assert!(fresh.drain_requests().is_empty());
+    }
+
+    fn json() -> serde_json::Value {
+        serde_json::json!({ "app": "claude", "shift_enter_newline": true })
     }
 
     /// 다른 플러그인의 namespace 호출은 소유자에 한 번 가고, 소유자의 답이 호출자에

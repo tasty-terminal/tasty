@@ -372,13 +372,33 @@ impl App {
         call: &PendingPluginCall,
         checked: &ipc::handler::CheckedRequest<'_>,
     ) {
-        let handled = self.dispatch_checked(checked);
+        let (handled, root) = self.dispatch_checked(checked);
+        if let ipc::handler::Handled::Accepted(accepted) = handled {
+            self.finish_accepted(call, accepted, root);
+            return;
+        }
         finish_plugin_call(
             &mut self.services,
             self.plugin_manager.as_mut(),
             call,
             handled,
         );
+    }
+
+    /// 회신을 큐에 넣은 뒤에만 실어 둔 Intent를 요청을 처리한 문맥(`root`)에서 실행한다. 넣지 못하면
+    /// 그 Intent만 버린다 — 실패는 회신 쪽 경고 한 줄로 남는다.
+    pub(in crate::app) fn finish_accepted(
+        &mut self,
+        call: &PendingPluginCall,
+        accepted: ipc::handler::Accepted,
+        root: Option<crate::app::engine_registry::RootId>,
+    ) {
+        let response = accepted.response.clone();
+        if send_accepted_reply(self.plugin_manager.as_mut(), call, response) {
+            self.run_accepted_intents(root, accepted.into_intents());
+        } else {
+            accepted.withdraw();
+        }
     }
 
     /// 사전 검사와 실제 라우팅에서 같은 caller를 사용한다.
@@ -416,6 +436,8 @@ pub(in crate::app) fn finish_plugin_call(
             services.defer_reply(deferred, ipc::handler::ReplyTo::plugin(call));
             return;
         }
+        // 기본 처리 경로(`handle_ipc_default_dispatch`)만 접수 결과를 받는다.
+        ipc::handler::Handled::Accepted(accepted) => accepted.outside_plugin_call(),
     };
     // 원래 오류 코드를 보존해야 인자 오류가 일반 서버 오류로 바뀌지 않는다.
     let (result, error, code) = match response.error {
@@ -425,6 +447,25 @@ pub(in crate::app) fn finish_plugin_call(
     if let Some(mgr) = manager {
         mgr.send_plugin_call_result(call, result, error, code);
     }
+}
+
+/// 즉시 접수의 성공 회신을 송신 큐에 넣는다. 넣었으면 true다. 실패 경고는 매니저가 남긴다.
+pub(in crate::app) fn send_accepted_reply(
+    manager: Option<&mut crate::plugin::PluginManager>,
+    call: &PendingPluginCall,
+    response: ipc::protocol::JsonRpcResponse,
+) -> bool {
+    let Some(manager) = manager else {
+        tracing::warn!(
+            "plugin {}: accepted call {} has no plugin manager to reply through",
+            call.plugin_id,
+            call.call_id
+        );
+        return false;
+    };
+    manager
+        .try_send_plugin_call_response(call, response)
+        .is_ok()
 }
 
 #[cfg(test)]
@@ -605,3 +646,7 @@ mod tests {
 #[cfg(all(test, target_os = "linux"))]
 #[path = "plugin_ipc_redraw_tests.rs"]
 mod redraw_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "plugin_ipc_accept_tests.rs"]
+mod accept_tests;

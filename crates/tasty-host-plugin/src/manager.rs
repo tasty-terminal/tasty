@@ -543,6 +543,15 @@ pub struct BannerInstance {
     pub surface_id: u32,
 }
 
+/// 회신을 송신 큐에 넣지 못한 이유.
+#[derive(Debug)]
+pub enum PluginReplyError {
+    /// 처리하는 사이에 호출한 process가 바뀌었거나 없어졌다.
+    BindingChanged,
+    /// 송신 큐가 거절했다(개수·바이트 상한, writer 끊김).
+    Send(crate::process::RequestSendError),
+}
+
 /// plugin → host IPC 호출 한 건. 라우팅 후 결과를 plugin에 회신해야 함.
 #[derive(Debug, Clone)]
 pub struct PendingPluginCall {

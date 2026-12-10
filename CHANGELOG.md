@@ -51,6 +51,7 @@
 - **복사·붙여넣기·탐색기 파일 단축키가 실제로 아무것도 하지 않았으면 원래 키를 다음 처리로 넘긴다(대상이 터미널이면 터미널 입력).** 선택이 없는 Ctrl+C는 그대로, 클립보드 쓰기에 실패한 Ctrl+C는 실패 토스트 뒤 SIGINT가 되고, 빈 클립보드나 읽기 실패의 Ctrl+V는 터미널에 0x16으로 간다(셸 기본 모드에서는 다음 글자를 그대로 넣는 키다). 네이티브 Wayland에서 다른 앱의 선택을 읽기 시작한 붙여넣기는 결과를 기다리지 않고 키를 소비한다. 탐색기에서 선택 없이 누른 복사·잘라내기, 붙여넣을 목록이 없거나 받지 못한 붙여넣기, 선택 수가 맞지 않거나 받지 못한 이름 바꾸기·휴지통 키도 넘긴다. 붙여넣기 직후 500ms 안의 Ctrl+C 보호는 그대로 키를 소비한다. [편집 키 판정 — 터미널·탐색기 단축키](docs/design/policies/key-mapping.md#터미널탐색기-단축키).
 - **복사 성공 토스트가 Success 토스트로 뜨고, Tasty 입력칸에서 글자를 잘라내면 "Text cut"(ko "잘라냄")이 뜬다.** 터미널 선택 복사·경로 복사·입력칸 복사의 "Copied"·"Path copied"가 Info에서 Success로 바뀐다. 프로그램이 OSC 52로 쓴 "Copied (OSC 52)"는 Info 그대로다. 설정 창·주소 띠 같은 Tasty 자체 입력칸에서 잘라내기가 고른 글자를 지웠을 때만 "Text cut"이고, 선택 가능한 글자나 읽기 전용 입력칸의 잘라내기는 지우는 글자가 없어 "Copied"다. [클립보드 — 텍스트 복사의 공통 경로](docs/features/clipboard/index.md#텍스트-복사의-공통-경로).
 - **attach mirror에서 원격 웹 페이지가 macOS 26에서도 보인다.** 원격 HTML surface가 연 HTTP(S) 주소를 macOS 26 GUI client도 native WebView로 보인다. 전에는 macOS 27 이상에서만 보였고 macOS 26에서는 페이지 자리에 이 macOS 버전에서는 원격 웹 페이지를 볼 수 없다는 안내가 떴다. macOS 14·15는 측정하지 않아 안내를 그대로 보인다. [macOS HTTP context](docs/dev-guide/macos-http-context.md).
+- **(BREAK) plugin이 부르는 `settings.initialize_input_rule`은 변경을 적용하기 전에 접수 회신을 받는다.** 응답 모양 `{"changed": bool}`은 그대로이지만 `changed`는 접수 시점 설정으로 정하고, 성공 회신은 적용·저장 확인이 아니다. 적용·저장 결과는 plugin에 다시 보내지 않고 실패는 host 로그에만 남는다. 회신을 plugin 회신 큐에 넣지 못하면 그 변경은 적용하지 않는다. CLI·Agent 호출은 그대로 적용·저장 뒤 응답한다. [완료 의미](docs/architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미).
 
 ### Removed
 

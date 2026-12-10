@@ -224,6 +224,8 @@ impl App {
                 );
                 return;
             }
+            // 플러그인 호출자만 접수 결과를 받는다.
+            host_ipc::handler::Handled::Accepted(accepted) => accepted.outside_plugin_call(),
         };
         #[cfg(debug_assertions)]
         let response = self.project_active_modal(&cmd.request.method, response);

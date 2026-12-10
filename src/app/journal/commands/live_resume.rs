@@ -152,6 +152,8 @@ impl Resume {
                     services.defer_reply(deferred, self.reply.into_reply_to());
                     return;
                 }
+                // 미룬 입력은 터미널 입력 메서드만 다시 실행하므로 접수 결과가 오지 않는다.
+                crate::ipc::handler::Handled::Accepted(accepted) => accepted.outside_plugin_call(),
             }
         };
         self.reply.answer(response, manager);

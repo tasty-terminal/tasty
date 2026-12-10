@@ -182,6 +182,10 @@ fn dispatch_command(
             deferred,
             crate::ipc::handler::ReplyTo::Ipc(cmd.response_tx.clone()),
         ),
+        // 플러그인 호출자만 접수 결과를 받는다.
+        crate::ipc::handler::Handled::Accepted(accepted) => {
+            send_response(&cmd.response_tx, accepted.outside_plugin_call());
+        }
     }
     std::ops::ControlFlow::Continue(())
 }

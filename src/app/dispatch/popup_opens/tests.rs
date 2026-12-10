@@ -481,7 +481,7 @@ fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_ro
         let (state, mut engine) = app.engines.parked_session_mut(first).unwrap();
         let checked = gate::check_request(&mut app.services, state, &mut engine, &request, &caller)
             .expect("call admitted");
-        let Handled::Now(reply) = app.dispatch_checked(&checked) else {
+        let (Handled::Now(reply), _) = app.dispatch_checked(&checked) else {
             panic!("immediate picker reply")
         };
         if caller_id == PLUGIN {

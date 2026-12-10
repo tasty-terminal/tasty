@@ -363,14 +363,20 @@ impl App {
 
     /// 대상을 지정했으면 소유 창·parked engine을 찾고 없으면 오류를 반환한다.
     /// 대상이 없을 때만 workspace 이름·포커스 창·첫 parked 상태로 선택한다.
+    /// 요청을 처리한 문맥(창 또는 parked engine)을 함께 돌려준다. 즉시 접수 결과의 Intent는
+    /// 그 문맥의 큐에 넣는다.
     pub(crate) fn dispatch_checked(
         &mut self,
         checked: &ipc::handler::CheckedRequest<'_>,
-    ) -> ipc::handler::Handled {
+    ) -> (
+        ipc::handler::Handled,
+        Option<crate::app::engine_registry::RootId>,
+    ) {
+        use crate::app::engine_registry::RootId;
         use ipc::handler::Handled;
         let request = checked.request();
         if let Some(resp) = self.dispatch_list_global(request) {
-            return Handled::Now(resp);
+            return (Handled::Now(resp), None);
         }
         let with_open_surfaces = self.with_open_surfaces_if_needed(checked);
         let checked = with_open_surfaces.as_ref().unwrap_or(checked);
@@ -381,13 +387,16 @@ impl App {
             Ok(id) => id.or(self.view.focused_view_id),
             Err(msg) => {
                 let id = request.id.clone().unwrap_or(serde_json::Value::Null);
-                return Handled::Now(ipc::protocol::JsonRpcResponse::invalid_params(id, msg));
+                return (
+                    Handled::Now(ipc::protocol::JsonRpcResponse::invalid_params(id, msg)),
+                    None,
+                );
             }
         };
         let popup_owner = self.picker_popup_owner(checked);
         let target_id = match popup_owner {
-            Some(crate::app::engine_registry::RootId::Window(wid)) => Some(wid),
-            Some(crate::app::engine_registry::RootId::Parked(_)) => None,
+            Some(RootId::Window(wid)) => Some(wid),
+            Some(RootId::Parked(_)) => None,
             _ => target_id,
         };
         if let Some(id) = target_id {
@@ -407,16 +416,23 @@ impl App {
             });
             if let Some(response) = resp_opt {
                 self.dispatch_pending_intents();
-                return response;
+                return (response, Some(RootId::Window(id)));
             }
         }
         let owner_in_parked = match popup_owner {
-            Some(crate::app::engine_registry::RootId::Parked(engine)) => {
-                engines_mut!(self).parked_session(engine)
-            }
-            _ => named.and_then(|rid| engines_mut!(self).parked_session_with_resource(rid)),
+            Some(RootId::Parked(engine)) => Some(engine),
+            _ => named.and_then(|rid| {
+                engines_mut!(self)
+                    .parked_sessions_with_ids()
+                    .find(|(_, _, e)| {
+                        crate::core::request_target::engine_has_resource(&e.as_ref(), rid)
+                    })
+                    .map(|(engine, _, _)| engine)
+            }),
         };
-        if let Some((state, mut engine)) = owner_in_parked {
+        if let Some(parked) = owner_in_parked
+            && let Some((state, mut engine)) = engines_mut!(self).parked_session(parked)
+        {
             #[cfg(feature = "gui")]
             crate::plugin_bridge::popup_scope::refresh_for_request(
                 state,
@@ -430,17 +446,26 @@ impl App {
                 checked,
             );
             self.dispatch_pending_intents();
-            return response;
+            return (response, Some(RootId::Parked(parked)));
         }
         if let Some(rid) = named {
             let id = request.id.clone().unwrap_or(serde_json::Value::Null);
-            return Handled::Now(ipc::protocol::JsonRpcResponse::invalid_params(
-                id,
-                crate::core::request_target::unowned_target_message(rid, &request.method),
-            ));
+            return (
+                Handled::Now(ipc::protocol::JsonRpcResponse::invalid_params(
+                    id,
+                    crate::core::request_target::unowned_target_message(rid, &request.method),
+                )),
+                None,
+            );
         }
         let mgr = self.plugin_manager.as_ref();
-        if let Some((state, mut engine)) = engines_mut!(self).first_parked_session() {
+        let first_parked = engines_mut!(self)
+            .parked_sessions_with_ids()
+            .next()
+            .map(|(engine, _, _)| engine);
+        if let Some(parked) = first_parked
+            && let Some((state, mut engine)) = engines_mut!(self).parked_session(parked)
+        {
             #[cfg(feature = "gui")]
             crate::plugin_bridge::popup_scope::refresh_for_request(
                 state,
@@ -454,14 +479,46 @@ impl App {
                 checked,
             );
             self.dispatch_pending_intents();
-            return response;
+            return (response, Some(RootId::Parked(parked)));
         }
         let id = request.id.clone().unwrap_or(serde_json::Value::Null);
-        Handled::Now(ipc::protocol::JsonRpcResponse::error(
-            id,
-            -32000,
-            "no application state available",
-        ))
+        (
+            Handled::Now(ipc::protocol::JsonRpcResponse::error(
+                id,
+                -32000,
+                "no application state available",
+            )),
+            None,
+        )
+    }
+
+    /// 즉시 접수 결과의 Intent를 그 요청을 처리한 문맥의 큐에 넣고 실행한다. 회신을 큐에 넣은 뒤에만 부른다.
+    pub(crate) fn run_accepted_intents(
+        &mut self,
+        root: Option<crate::app::engine_registry::RootId>,
+        intents: Vec<crate::intent::DispatchedIntent>,
+    ) {
+        use crate::app::engine_registry::RootId;
+        let state = match root {
+            Some(RootId::Window(wid)) => self
+                .view
+                .views
+                .get_mut(&wid)
+                .and_then(|view| view.as_main_mut())
+                .map(|main| &mut main.state),
+            Some(RootId::Parked(engine)) => engines_mut!(self)
+                .parked_session(engine)
+                .map(|(state, _)| state),
+            _ => None,
+        };
+        let Some(state) = state else {
+            tracing::warn!("the context of an accepted request is gone; its intents were dropped");
+            return;
+        };
+        for intent in intents {
+            state.dispatch_intent(intent);
+        }
+        self.dispatch_pending_intents();
     }
 }
 

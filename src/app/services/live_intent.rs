@@ -20,6 +20,8 @@ impl AppServices {
             }
             DomainIntent::ChangeSettings { change, done } => {
                 use crate::app::settings_change::SettingsOutcome;
+                #[cfg(test)]
+                crate::app::settings_change::apply_probe::fire();
                 let mut new_settings = engine.runtime.settings.clone();
                 let checked = change.apply(&mut new_settings).and_then(|changed| {
                     new_settings.validate_runtime()?;
@@ -35,6 +37,7 @@ impl AppServices {
                         Ok(Vec::new())
                     }
                     Err(reason) => {
+                        done.note_rejected(&reason);
                         done.finish(SettingsOutcome::Rejected(reason));
                         Ok(Vec::new())
                     }

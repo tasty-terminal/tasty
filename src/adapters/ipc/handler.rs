@@ -110,7 +110,7 @@ pub mod session;
 #[cfg(feature = "gui")]
 pub(crate) use checked::check_without_engine;
 pub(crate) use checked::{AdmittedIpc, CheckedRequest, IpcAdmission, OwnedCheckedRequest};
-pub(crate) use deferred::{Handled, ReplyTo};
+pub(crate) use deferred::{Accepted, Handled, ReplyTo};
 #[cfg(test)]
 pub(crate) use gate::check_request;
 
@@ -246,6 +246,9 @@ pub(crate) fn dispatch_engine<'a>(
     if let Some(stale) = core.memory_replies().take_parked() {
         tracing::error!(id = %stale.id(), "a deferred memory reply was parked outside a request");
     }
+    if let Some(stale) = core.memory_replies().take_accepted() {
+        tracing::error!(id = %stale.response.id, "an accepted reply was left outside a request");
+    }
     let mut out = crate::ipc::window_port::IntentOutbox::default();
     let response = crate::remote::agent_children::driving_scope(checked.caller(), || {
         route_engine_handler(core, &mut scope, &mut out, engine, checked, &request, id)
@@ -267,6 +270,9 @@ fn finish_dispatch(
         return Handled::Later(deferred.with_idempotency(pending));
     }
     idempotency::finish(core.now_instant(), pending, &response);
+    if let Some(accepted) = core.memory_replies().take_accepted() {
+        return Handled::Accepted(accepted);
+    }
     Handled::Now(response)
 }
 
@@ -930,6 +936,7 @@ fn route_engine_handler(
         | "settings.initialize_input_rule" => terminal_input::handle_input_rule_update(
             core,
             out,
+            &engine.read(),
             caller,
             id,
             &request.params,

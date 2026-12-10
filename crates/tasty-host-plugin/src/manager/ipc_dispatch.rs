@@ -13,7 +13,7 @@ use tasty_plugin_manifest::{HookMode, IpcHookDecl};
 
 use super::{
     FinalCaller, HOOK_FAIL_BACKOFF, HOOK_FAIL_LIMIT, NAMESPACE_CALL_TIMEOUT, PendingPluginCall,
-    PendingRequest, PendingRequestKind, PluginManager,
+    PendingRequest, PendingRequestKind, PluginManager, PluginReplyError,
 };
 
 impl PluginManager {
@@ -65,6 +65,67 @@ impl PluginManager {
         }
     }
 
+    /// 호출의 회신을 송신 큐에 넣고 그 결과를 돌려준다. 회신을 보낸 뒤에만 할 일이 있는 호출자가 쓴다.
+    /// 처리하는 사이에 process가 바뀌었으면 넣지 않는다. 실패는 경고 한 줄을 남긴다.
+    pub fn try_send_plugin_call_result(
+        &mut self,
+        call: &PendingPluginCall,
+        result: Option<serde_json::Value>,
+        error: Option<String>,
+        code: Option<i32>,
+    ) -> Result<(), PluginReplyError> {
+        let plugin_id = &call.plugin_id;
+        let Some(process) = self
+            .processes
+            .get(plugin_id)
+            .filter(|process| process.reply_binding().ptr_eq(&call.binding))
+        else {
+            tracing::warn!(
+                "plugin {plugin_id}: ipc.result for call {} not sent: the plugin process changed",
+                call.call_id
+            );
+            return Err(PluginReplyError::BindingChanged);
+        };
+        let req = self.ipc_result_request(call.call_id, result, error, code);
+        process.try_send_request(req).map_err(|e| {
+            tracing::warn!("plugin {plugin_id}: failed to send ipc.result: {e}");
+            PluginReplyError::Send(e)
+        })
+    }
+
+    /// [`Self::try_send_plugin_call_result`]에 라우터 응답을 그대로 넘긴다. 오류 코드도 유지한다.
+    pub fn try_send_plugin_call_response(
+        &mut self,
+        call: &PendingPluginCall,
+        response: JsonRpcResponse,
+    ) -> Result<(), PluginReplyError> {
+        let (result, error, code) = match response.error {
+            Some(error) => (None, Some(error.message), Some(error.code)),
+            None => (response.result, None, None),
+        };
+        self.try_send_plugin_call_result(call, result, error, code)
+    }
+
+    fn ipc_result_request(
+        &self,
+        call_id: u64,
+        result: Option<serde_json::Value>,
+        error: Option<String>,
+        error_code: Option<i32>,
+    ) -> PluginRequest {
+        PluginRequest::new(
+            protocol::METHOD_IPC_RESULT,
+            serde_json::to_value(IpcCallResult {
+                call_id,
+                result,
+                error,
+                error_code,
+            })
+            .unwrap_or(serde_json::Value::Null),
+            self.next_request_id.fetch_add(1, Ordering::Relaxed),
+        )
+    }
+
     /// 라우터 결과를 plugin에 전달한다. 원래 JSON-RPC 오류 코드도 유지한다.
     /// 코드 없는 내부 오류에만 None을 사용한다.
     pub fn send_ipc_result(
@@ -75,17 +136,7 @@ impl PluginManager {
         error: Option<String>,
         error_code: Option<i32>,
     ) {
-        let req = PluginRequest::new(
-            protocol::METHOD_IPC_RESULT,
-            serde_json::to_value(IpcCallResult {
-                call_id,
-                result,
-                error,
-                error_code,
-            })
-            .unwrap_or(serde_json::Value::Null),
-            self.next_request_id.fetch_add(1, Ordering::Relaxed),
-        );
+        let req = self.ipc_result_request(call_id, result, error, error_code);
         if let Some(proc) = self.processes.get(plugin_id)
             && let Err(e) = proc.try_send_request(req)
         {

@@ -361,6 +361,10 @@ impl Domain {
                 deferred,
                 crate::ipc::handler::ReplyTo::Ipc(command.response_tx.clone()),
             ),
+            // 플러그인 호출자만 접수 결과를 받는다.
+            Handled::Accepted(accepted) => {
+                send_response(&command.response_tx, accepted.outside_plugin_call());
+            }
         }
     }
 

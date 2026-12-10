@@ -11,7 +11,10 @@
 //!   그렇고, 운영 writer에서도 수집 창 없이 실행되는 barrier 요청(Section·Read)은 제출 직후
 //!   결과가 나와 있을 수 있다.
 
+mod accepted;
 mod file;
+
+pub(crate) use accepted::Accepted;
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -60,9 +63,11 @@ pub(crate) struct Deferred {
 }
 
 /// 검사한 요청을 실행한 결과. `Later`는 원 호출자를 붙여 [`MemoryReplies::push`]에 넘긴다.
+/// `Accepted`는 플러그인 호출자만 받는다 — 회신을 큐에 넣은 뒤 실어 둔 Intent를 실행한다.
 pub(crate) enum Handled {
     Now(JsonRpcResponse),
     Later(Deferred),
+    Accepted(Accepted),
 }
 
 impl Handled {
@@ -71,6 +76,7 @@ impl Handled {
     pub(crate) fn wait(self, core: &AppServices) -> JsonRpcResponse {
         match self {
             Self::Now(response) => response,
+            Self::Accepted(accepted) => accepted.response,
             Self::Later(mut deferred) => {
                 let ready = match &mut deferred.wait {
                     Wait::Memory { ticket, .. } => Ready::Memory(
@@ -165,6 +171,8 @@ static SLOT_POISONED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 pub(crate) struct MemoryReplies {
     /// 핸들러가 이번 요청에 등록한 continuation. `handle_checked_request`가 바로 꺼낸다.
     slot: Mutex<Option<Deferred>>,
+    /// 핸들러가 이번 요청에 남긴 즉시 접수 결과. `handle_checked_request`가 바로 꺼낸다.
+    accepted: Mutex<Option<Accepted>>,
     pending: Mutex<VecDeque<PendingReply>>,
 }
 
@@ -188,6 +196,24 @@ impl MemoryReplies {
 
     pub(super) fn take_parked(&self) -> Option<Deferred> {
         self.slot().take()
+    }
+
+    fn accepted_slot(&self) -> std::sync::MutexGuard<'_, Option<Accepted>> {
+        crate::poison::recover_mutex(self.accepted.lock(), "accepted reply slot", &SLOT_POISONED)
+    }
+
+    /// 핸들러가 즉시 접수한 결과를 남긴다. 응답은 핸들러가 돌려준 값과 같다.
+    pub(crate) fn accept(&self, accepted: Accepted) {
+        if let Some(previous) = self.accepted_slot().replace(accepted) {
+            tracing::error!(
+                id = %previous.response.id,
+                "a handler accepted twice; the earlier intents are dropped"
+            );
+        }
+    }
+
+    pub(super) fn take_accepted(&self) -> Option<Accepted> {
+        self.accepted_slot().take()
     }
 
     pub(crate) fn push(&self, deferred: Deferred, to: ReplyTo) {
@@ -723,6 +749,7 @@ pub(crate) mod tests {
                 );
                 (response.expect("checked above"), true)
             }
+            Handled::Accepted(_) => panic!("the request was accepted instead of answered"),
         }
     }
 
@@ -1385,6 +1412,7 @@ pub(crate) mod tests {
         match second {
             Handled::Now(response) => response,
             Handled::Later(_) => panic!("a retry in flight reached the writer"),
+            Handled::Accepted(_) => panic!("a retry in flight was accepted"),
         }
     }
 }
