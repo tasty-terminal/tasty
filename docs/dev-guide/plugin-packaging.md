@@ -121,7 +121,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 (e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 epaint 소스의 사본 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 지금 잠금 릴리스는 이 저장소에 있던 epaint 사본(트리 `37251c43…`)으로 빌드됐다. 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 표지를 되돌린 뒤 행의 목록과 비교하고 빌드 입력까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
 
-포크 rev를 올린 커밋부터 그 rev로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`(그 릴리스가 빌드에 쓴 트리)와 행의 트리가 다르다. 그 구간에도 develop이 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다.
+포크 rev를 올린 커밋부터 그 rev로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`(그 릴리스가 빌드에 쓴 트리)와 행의 트리가 다르다. 그 구간에도 develop이 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다. 지금 행의 트리는 `06bada4c…`이고 잠금의 트리는 `37251c43…`이라, 잠금을 행의 포크 rev로 빌드한 릴리스로 올리기 전까지 릴리스 검사는 (e)축에서 실패한다.
 
 릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크 소스를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
 

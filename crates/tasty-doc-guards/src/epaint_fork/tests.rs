@@ -293,7 +293,7 @@ fn lock_with(source: &str) -> String {
 #[test]
 fn the_row_is_chosen_by_the_whole_source() {
     assert_eq!(select_row(&lock_with(ACTIVE.source)).unwrap(), ACTIVE);
-    let other = ACTIVE.source.replacen("4d78a485", "5f4480c8", 1);
+    let other = ACTIVE.source.replacen("10b7a48b", "5f4480c8", 1);
     assert!(
         select_row(&lock_with(&other))
             .unwrap_err()

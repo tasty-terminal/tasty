@@ -47,12 +47,12 @@ pub struct ForkRow {
 /// 지금 고른 행. 포크 rev를 바꾸면 이 행을 통째로 바꾼다.
 pub const ACTIVE: ForkRow = ForkRow {
     version: "0.31.1",
-    source: "git+https://github.com/tasty-terminal/egui-fix.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66",
-    vendor_tree: "37251c43b1d13d12fb6d4c81f3589ace67a0ac12",
-    vendor_listing: include_str!("epaint_fork/epaint-tree-37251c43.txt"),
+    source: "git+https://github.com/tasty-terminal/egui-fix.git?rev=10b7a48bd137497e5c8d9c275b276136f6b8228c#10b7a48bd137497e5c8d9c275b276136f6b8228c",
+    vendor_tree: "06bada4c7459a837904e9a5d99edb816c18d1739",
+    vendor_listing: include_str!("epaint_fork/epaint-tree-06bada4c.txt"),
     epaint_manifest: "7201888728dfb12b26ccb322bfdcddacb938984f",
     root_manifest: "3e4449cd74fe5c3b1103e8775f142416a5c38394",
-    markers: 7,
+    markers: 15,
 };
 
 /// 포크 epaint가 workspace 경로로 가리키다 레지스트리로 돌린 crate와 대조한 값(name, version, source, checksum).

@@ -1208,7 +1208,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.31.1"
-source = "git+https://github.com/tasty-terminal/egui-fix.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66"
+source = "git+https://github.com/tasty-terminal/egui-fix.git?rev=10b7a48bd137497e5c8d9c275b276136f6b8228c#10b7a48bd137497e5c8d9c275b276136f6b8228c"
 dependencies = [
  "ahash",
  "bitflags 2.13.2",
@@ -1367,7 +1367,7 @@ checksum = "c7f84e12ccf0a7ddc17a6c41c93326024c42920d7ee630d04950e6926645c0fe"
 [[package]]
 name = "epaint"
 version = "0.31.1"
-source = "git+https://github.com/tasty-terminal/egui-fix.git?rev=4d78a4857128b960236b1c777b8effd5b0bd4d66#4d78a4857128b960236b1c777b8effd5b0bd4d66"
+source = "git+https://github.com/tasty-terminal/egui-fix.git?rev=10b7a48bd137497e5c8d9c275b276136f6b8228c#10b7a48bd137497e5c8d9c275b276136f6b8228c"
 dependencies = [
  "ab_glyph",
  "ahash",
