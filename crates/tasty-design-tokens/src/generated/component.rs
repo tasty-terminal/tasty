@@ -5,6 +5,28 @@
 //! 위젯의 치수는 Theme 필드나 접근자로 읽어 UI 배율 정책을 따른다.
 //! 색 접근자는 tasty-type-appearance에 생성한다.
 
+pub mod account {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.account-footer-pad-y` → `{semantic.space-sm}` = 8px
+    pub const FOOTER_PAD_Y: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.account-gap` → `{semantic.space-sm}` = 8px
+    pub const GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.account-header-pad-y` → `{semantic.space-md}` = 12px
+    pub const HEADER_PAD_Y: LogicalPx = crate::generated::semantic::SPACE_MD;
+
+    /// `component.account-pad-x` → `{semantic.space-md}` = 12px
+    pub const PAD_X: LogicalPx = crate::generated::semantic::SPACE_MD;
+
+    /// `component.account-popup-width` → `{primitive.size-440}` = 440px
+    pub const POPUP_WIDTH: LogicalPx = crate::generated::primitive::SIZE_440;
+
+    /// `component.account-row-pad-y` → `{semantic.space-sm}` = 8px
+    pub const ROW_PAD_Y: LogicalPx = crate::generated::semantic::SPACE_SM;
+}
+
 pub mod android {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -428,6 +450,19 @@ pub mod drilldown {
     pub const TITLE_FONT_WEIGHT: u16 = crate::generated::semantic::FONT_WEIGHT_SEMIBOLD;
 }
 
+pub mod empty {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.empty-surface-padding` → `{semantic.space-lg}` = 16px
+    pub const SURFACE_PADDING: LogicalPx = crate::generated::semantic::SPACE_LG;
+
+    /// `component.empty-surface-reason-gap` → `{semantic.space-md}` = 12px
+    pub const SURFACE_REASON_GAP: LogicalPx = crate::generated::semantic::SPACE_MD;
+
+    /// `component.empty-surface-reason-max-width` → `{semantic.measure-sm}` = 300px
+    pub const SURFACE_REASON_MAX_WIDTH: LogicalPx = crate::generated::semantic::MEASURE_SM;
+}
+
 pub mod explorer {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -607,8 +642,8 @@ pub mod fh {
     /// `component.fh-remote-max-width` → `{primitive.size-160}` = 160px
     pub const REMOTE_MAX_WIDTH: LogicalPx = crate::generated::primitive::SIZE_160;
 
-    /// `component.fh-when-width` → `{primitive.size-56}` = 56px
-    pub const WHEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_56;
+    /// `component.fh-when-width` → `{primitive.size-64}` = 64px
+    pub const WHEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_64;
 }
 
 pub mod file {
@@ -2051,6 +2086,12 @@ pub mod surface {
 
     /// `component.surface-occupied-border-width` → `{semantic.border-width}` = 1px
     pub const OCCUPIED_BORDER_WIDTH: LogicalPx = crate::generated::semantic::BORDER_WIDTH;
+
+    /// `component.surface-state-card-padding` → `{semantic.space-md}` = 12px
+    pub const STATE_CARD_PADDING: LogicalPx = crate::generated::semantic::SPACE_MD;
+
+    /// `component.surface-state-line-width` → `{primitive.size-200}` = 200px
+    pub const STATE_LINE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_200;
 }
 
 pub mod swatch {
@@ -2424,11 +2465,32 @@ pub mod workflow {
     /// `component.workflow-edge-dim-opacity` → `{semantic.state-recessed-opacity}` = 0.4
     pub const EDGE_DIM_OPACITY: f32 = crate::generated::semantic::STATE_RECESSED_OPACITY;
 
+    /// `component.workflow-edge-frame-gap` → `{semantic.space-sm}` = 8px
+    pub const EDGE_FRAME_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-edge-lane-from-job` → `{primitive.size-20}` = 20px
+    pub const EDGE_LANE_FROM_JOB: LogicalPx = crate::generated::primitive::SIZE_20;
+
+    /// `component.workflow-edge-lane-needs` → `{semantic.space-md}` = 12px
+    pub const EDGE_LANE_NEEDS: LogicalPx = crate::generated::semantic::SPACE_MD;
+
+    /// `component.workflow-edge-lane-step` → `{semantic.space-sm}` = 8px
+    pub const EDGE_LANE_STEP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-edge-port-gap` → `{semantic.space-sm}` = 8px
+    pub const EDGE_PORT_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
     /// `component.workflow-edge-selected-width` → `{semantic.focus-ring-width}` = 2px
     pub const EDGE_SELECTED_WIDTH: LogicalPx = crate::generated::semantic::FOCUS_RING_WIDTH;
 
     /// `component.workflow-edge-width` → `{primitive.size-1}` = 1px
     pub const EDGE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_1;
+
+    /// `component.workflow-job-head-height` → `{primitive.size-24}` = 24px
+    pub const JOB_HEAD_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_24;
+
+    /// `component.workflow-job-padding` → `{semantic.space-md}` = 12px
+    pub const JOB_PADDING: LogicalPx = crate::generated::semantic::SPACE_MD;
 
     /// `component.workflow-layer-gap` → `{primitive.size-32}` = 32px
     pub const LAYER_GAP: LogicalPx = crate::generated::primitive::SIZE_32;

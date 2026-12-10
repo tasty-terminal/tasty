@@ -50,6 +50,7 @@ const CREDITS: &[(&str, &str, Kind)] = &[
     ("EYE", "eye", Kind::Adapted),                    // design `eye`
     ("GLOBE", "globe", Kind::Adapted),                // design `globe`
     ("GLOBE_OFF", "globe", Kind::Adapted),            // design `globeOff`
+    ("POWER", "power", Kind::Same),                   // design `power`
     ("ALERT_CIRCLE", "circle-alert", Kind::Adapted),  // design `alertCircle`
     ("HELP_CIRCLE", "circle-help", Kind::Same),       // design `helpCircle`
     ("BELL", "bell", Kind::Adapted),                  // design `bell`

@@ -4980,6 +4980,50 @@
       "$type": "dimension",
       "$value": "{semantic.space-md}"
     },
+    "empty-surface-reason-fg": {
+      "$type": "color",
+      "$value": "{semantic.text-secondary}"
+    },
+    "empty-surface-reason-max-width": {
+      "$type": "dimension",
+      "$value": "{semantic.measure-sm}"
+    },
+    "empty-surface-reason-gap": {
+      "$type": "dimension",
+      "$value": "{semantic.space-md}"
+    },
+    "empty-surface-padding": {
+      "$type": "dimension",
+      "$value": "{semantic.space-lg}"
+    },
+    "surface-state-error-fg": {
+      "$type": "color",
+      "$value": "{semantic.accent-danger-raised}"
+    },
+    "surface-state-line-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-200}"
+    },
+    "surface-state-dim-bg": {
+      "$type": "color",
+      "$value": "{semantic.scrim-bg}"
+    },
+    "surface-state-card-bg": {
+      "$type": "color",
+      "$value": "{semantic.surface-raised}"
+    },
+    "surface-state-card-border": {
+      "$type": "color",
+      "$value": "{semantic.border-default}"
+    },
+    "surface-state-card-fg": {
+      "$type": "color",
+      "$value": "{semantic.text-primary}"
+    },
+    "surface-state-card-padding": {
+      "$type": "dimension",
+      "$value": "{semantic.space-md}"
+    },
     "kb-ie-select-column-width": {
       "$type": "dimension",
       "$value": "{primitive.size-32}"
@@ -5166,7 +5210,7 @@
     },
     "fh-when-width": {
       "$type": "dimension",
-      "$value": "{primitive.size-56}"
+      "$value": "{primitive.size-64}"
     },
     "fh-remote-fg": {
       "$type": "color",
@@ -5250,6 +5294,30 @@
     "transfer-well-pad-x": {
       "$type": "dimension",
       "$value": "{semantic.space-md}"
+    },
+    "account-popup-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-440}"
+    },
+    "account-pad-x": {
+      "$type": "dimension",
+      "$value": "{semantic.space-md}"
+    },
+    "account-header-pad-y": {
+      "$type": "dimension",
+      "$value": "{semantic.space-md}"
+    },
+    "account-row-pad-y": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
+    },
+    "account-footer-pad-y": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
+    },
+    "account-gap": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
     },
     "progress-height": {
       "$type": "dimension",
@@ -6614,6 +6682,42 @@
     "workflow-edge-selected-width": {
       "$type": "dimension",
       "$value": "{semantic.focus-ring-width}"
+    },
+    "workflow-edge-from-job": {
+      "$type": "color",
+      "$value": "{component.workflow-edge-binding}"
+    },
+    "workflow-edge-dash-from-job": {
+      "$type": "strokeStyle",
+      "$value": "8 2 2 2 2 2"
+    },
+    "workflow-job-padding": {
+      "$type": "dimension",
+      "$value": "{semantic.space-md}"
+    },
+    "workflow-job-head-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-24}"
+    },
+    "workflow-edge-lane-needs": {
+      "$type": "dimension",
+      "$value": "{semantic.space-md}"
+    },
+    "workflow-edge-lane-from-job": {
+      "$type": "dimension",
+      "$value": "{primitive.size-20}"
+    },
+    "workflow-edge-port-gap": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
+    },
+    "workflow-edge-frame-gap": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
+    },
+    "workflow-edge-lane-step": {
+      "$type": "dimension",
+      "$value": "{semantic.space-sm}"
     },
     "toast-stack-offset-bottom-settings": {
       "$type": "dimension",

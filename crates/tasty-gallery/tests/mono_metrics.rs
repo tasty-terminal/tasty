@@ -107,7 +107,7 @@ fn the_reserved_when_column_holds_the_widest_word() {
         false,
     );
     let reserved = theme.fh_when_width().value();
-    assert_eq!(reserved, 56.0);
+    assert_eq!(reserved, 64.0);
     let font = egui::FontId::proportional(CAPTION_PX);
     for word in [
         "just now",

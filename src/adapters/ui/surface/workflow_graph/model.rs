@@ -810,6 +810,8 @@ mod tests {
                 None => assert_eq!(rel.dash(), None, "{rel:?} is drawn solid"),
             }
         }
+        // 관계 미구현 토큰. workflow job 선을 그리는 lane이 관계를 더할 때 이 목록에서 뺀다.
+        seen.extend(["from-job"].map(String::from));
         seen.sort();
         assert_eq!(tokens.into_keys().collect::<Vec<_>>(), seen);
     }

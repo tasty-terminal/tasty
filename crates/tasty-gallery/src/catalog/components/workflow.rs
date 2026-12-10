@@ -856,6 +856,8 @@ mod dash_tokens {
     use super::Rel;
 
     const PREFIX: &str = "workflow-edge-dash-";
+    /// 관계 미구현 토큰. workflow job 선을 그리는 lane이 관계를 더할 때 이 목록에서 뺀다.
+    const UNDRAWN: &[&str] = &["from-job"];
 
     fn dash_tokens() -> BTreeMap<String, Vec<f32>> {
         let path = concat!(
@@ -915,6 +917,7 @@ mod dash_tokens {
                 None => assert_eq!(rel.dash(), None, "{rel:?} is drawn solid"),
             }
         }
+        seen.extend(UNDRAWN.iter().map(|s| s.to_string()));
         seen.sort();
         assert_eq!(
             tokens.keys().cloned().collect::<Vec<_>>(),

@@ -394,6 +394,13 @@ stroke_icon!(
     "globe_off",
     r#"<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/><path d="M3 3l18 18"/>"#
 );
+// 꺼진 surface 상태 화면의 글리프(design `power`).
+// 출처: Lucide "power", 같은 도형. lucide-static 0.460.0, ISC·Feather 부분 MIT(LICENSES/Lucide-ISC.txt, LICENSES/Feather-MIT.txt).
+stroke_icon!(
+    POWER,
+    "power",
+    r#"<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"#
+);
 
 // ── Status & alerts ──
 stroke_icon!(

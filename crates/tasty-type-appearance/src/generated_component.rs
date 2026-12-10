@@ -10,6 +10,42 @@ use crate::motion::Millis;
 use tasty_type_geometry::length::LogicalPx;
 
 impl crate::theme::Theme {
+    /// `component.account-footer-pad-y` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn account_footer_pad_y(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.account-gap` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn account_gap(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.account-header-pad-y` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn account_header_pad_y(&self) -> LogicalPx {
+        self.spacing_md
+    }
+
+    /// `component.account-pad-x` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn account_pad_x(&self) -> LogicalPx {
+        self.spacing_md
+    }
+
+    /// `component.account-popup-width` → `{primitive.size-440}` = 440px
+    #[inline]
+    pub fn account_popup_width(&self) -> LogicalPx {
+        LogicalPx((440.0 * self.ui_zoom).round())
+    }
+
+    /// `component.account-row-pad-y` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn account_row_pad_y(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
     /// `component.android-popup-font-size` → `{semantic.font-size-max}` = 14px
     #[inline]
     pub fn android_popup_font_size(&self) -> LogicalPx {
@@ -1144,6 +1180,30 @@ impl crate::theme::Theme {
         self.font_size_body
     }
 
+    /// `component.empty-surface-padding` → `{semantic.space-lg}` = 16px
+    #[inline]
+    pub fn empty_surface_padding(&self) -> LogicalPx {
+        self.spacing_lg
+    }
+
+    /// `component.empty-surface-reason-fg` → `{semantic.text-secondary}`
+    #[inline]
+    pub fn empty_surface_reason_fg(&self) -> HexColor {
+        self.text_secondary()
+    }
+
+    /// `component.empty-surface-reason-gap` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn empty_surface_reason_gap(&self) -> LogicalPx {
+        self.spacing_md
+    }
+
+    /// `component.empty-surface-reason-max-width` → `{semantic.measure-sm}` = 300px
+    #[inline]
+    pub fn empty_surface_reason_max_width(&self) -> LogicalPx {
+        self.measure_sm
+    }
+
     /// `component.explorer-address-pending-delay` → `{semantic.motion-busy-delay}` = 200ms
     #[inline]
     pub fn explorer_address_pending_delay(&self) -> Millis {
@@ -1626,10 +1686,10 @@ impl crate::theme::Theme {
         LogicalPx((160.0 * self.ui_zoom).round())
     }
 
-    /// `component.fh-when-width` → `{primitive.size-56}` = 56px
+    /// `component.fh-when-width` → `{primitive.size-64}` = 64px
     #[inline]
     pub fn fh_when_width(&self) -> LogicalPx {
-        LogicalPx((56.0 * self.ui_zoom).round())
+        LogicalPx((64.0 * self.ui_zoom).round())
     }
 
     /// `component.file-drop-overlay-fg` → `{semantic.accent-primary-strong}`
@@ -5716,6 +5776,42 @@ impl crate::theme::Theme {
         self.accent_success_raised()
     }
 
+    /// `component.surface-state-card-bg` → `{semantic.surface-raised}`
+    #[inline]
+    pub fn surface_state_card_bg(&self) -> HexColor {
+        self.surface_raised()
+    }
+
+    /// `component.surface-state-card-border` → `{semantic.border-default}`
+    #[inline]
+    pub fn surface_state_card_border(&self) -> HexColor {
+        self.border_default()
+    }
+
+    /// `component.surface-state-card-fg` → `{semantic.text-primary}`
+    #[inline]
+    pub fn surface_state_card_fg(&self) -> HexColor {
+        self.text_primary()
+    }
+
+    /// `component.surface-state-card-padding` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn surface_state_card_padding(&self) -> LogicalPx {
+        self.spacing_md
+    }
+
+    /// `component.surface-state-error-fg` → `{semantic.accent-danger-raised}`
+    #[inline]
+    pub fn surface_state_error_fg(&self) -> HexColor {
+        self.accent_danger_raised()
+    }
+
+    /// `component.surface-state-line-width` → `{primitive.size-200}` = 200px
+    #[inline]
+    pub fn surface_state_line_width(&self) -> LogicalPx {
+        LogicalPx((200.0 * self.ui_zoom).round())
+    }
+
     /// `component.swatch-border` → `{semantic.border-control}`
     #[inline]
     pub fn swatch_border(&self) -> HexColor {
@@ -6878,10 +6974,46 @@ impl crate::theme::Theme {
         self.accent_attention_raised()
     }
 
+    /// `component.workflow-edge-frame-gap` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_edge_frame_gap(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-edge-from-job` → `{component.workflow-edge-binding}`
+    #[inline]
+    pub fn workflow_edge_from_job(&self) -> HexColor {
+        self.workflow_edge_binding()
+    }
+
     /// `component.workflow-edge-highlight` → `{semantic.accent-primary}`
     #[inline]
     pub fn workflow_edge_highlight(&self) -> HexColor {
         self.accent_primary()
+    }
+
+    /// `component.workflow-edge-lane-from-job` → `{primitive.size-20}` = 20px
+    #[inline]
+    pub fn workflow_edge_lane_from_job(&self) -> LogicalPx {
+        LogicalPx((20.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-edge-lane-needs` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn workflow_edge_lane_needs(&self) -> LogicalPx {
+        self.spacing_md
+    }
+
+    /// `component.workflow-edge-lane-step` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_edge_lane_step(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-edge-port-gap` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_edge_port_gap(&self) -> LogicalPx {
+        self.spacing_sm
     }
 
     /// `component.workflow-edge-reduce` → `{semantic.accent-info-raised}`
@@ -6912,6 +7044,18 @@ impl crate::theme::Theme {
     #[inline]
     pub fn workflow_header_count_fg(&self) -> HexColor {
         self.workflow_row_count_fg()
+    }
+
+    /// `component.workflow-job-head-height` → `{primitive.size-24}` = 24px
+    #[inline]
+    pub fn workflow_job_head_height(&self) -> LogicalPx {
+        LogicalPx((24.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-job-padding` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn workflow_job_padding(&self) -> LogicalPx {
+        self.spacing_md
     }
 
     /// `component.workflow-layer-gap` → `{primitive.size-32}` = 32px

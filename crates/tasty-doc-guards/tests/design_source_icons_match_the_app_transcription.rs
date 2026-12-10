@@ -78,6 +78,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("lock", "lock"),
     ("globe", "globe"),
     ("globeOff", "globe_off"),
+    ("power", "power"),
     ("alertTriangle", "alert_triangle"),
     ("alertCircle", "alert_circle"),
     ("helpCircle", "help_circle"),
