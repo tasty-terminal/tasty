@@ -74,4 +74,25 @@ mod tests {
         assert_eq!(e.mirror_surface_foreground(4242), None);
         assert_eq!(e.foreground_generation(4242), 0);
     }
+
+    /// 닫은 surface의 표시 모드 기록은 점유 기록과 같은 자리에서 지워진다. 같은 ID가 다시 쓰여도 일반으로 시작한다.
+    #[test]
+    fn closing_a_surface_forgets_its_display_mode() {
+        use crate::core::display_mode::SurfaceDisplayMode;
+        let mut e_session = crate::state::tests::test_state().1;
+        let mut e = e_session.borrow_mut();
+        e.live
+            .display_modes
+            .set(4243, SurfaceDisplayMode::Minimized);
+        e.live
+            .display_modes
+            .set(4244, SurfaceDisplayMode::Minimized);
+        e.cleanup_surface_observations(4243);
+        assert_eq!(e.live.display_modes.get(4243), SurfaceDisplayMode::Normal);
+        assert_eq!(
+            e.live.display_modes.get(4244),
+            SurfaceDisplayMode::Minimized,
+            "닫지 않은 surface는 그대로"
+        );
+    }
 }

@@ -15,6 +15,7 @@ busy·attention과 surface 점유처럼 상위 계층에도 표시되는 실행 
 | 점유 | 없음, soft, hard. 두 tier는 따로 저장된다 | 모든 kind. hard surface lock은 terminal | `LiveDomainState.occupancy` | 메모리 | 관계 기록 | child-terminal 처리(soft), attach 연결(hard), 강제 해제(로컬 사용자 GUI, IPC·CLI) |
 | 자식 상태 | `ChildState`의 5개 값과 근거·확신도 | child-terminal로 등록된 surface | 조회 시 계산 | 저장하지 않음. 훅 보고는 자식 목록 파일에 저장 | 파생 | 훅 보고, 출력·전경 관측 |
 | 선택·표시 | 탭에서 선택됨, 화면에 보임 | 모든 kind | Tab 노드의 surface 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
+| 공통 표시 모드 | 일반, 최소화. 기록이 없으면 일반 | 모든 kind | `LiveDomainState.display_modes`(`src/core/display_mode.rs`) | 저장하지 않음. 재시작하면 일반. 닫힌 surface의 기록은 점유 기록과 같은 자리(`forget_closed_surface`)에서 지운다 | — | 아직 바꾸는 진입점이 없다 |
 
 "N/A"인 조합은 [가능한 조합](#가능한-조합과-적용되지-않는-조합)에 따로 적는다.
 

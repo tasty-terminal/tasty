@@ -213,6 +213,7 @@ impl EngineMut<'_> {
         })
     }
     pub(crate) fn forget_closed_surface(&mut self, id: u32) -> bool {
+        self.live.display_modes.forget(id);
         let workspace = self.live.occupancy.workspace_of_surface(id);
         let changed = self.live.occupancy.forget_closed_surface(id);
         if let Some(workspace) = workspace

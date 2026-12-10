@@ -4,6 +4,7 @@
 pub(crate) mod attach;
 pub(crate) mod child_parent;
 pub(crate) mod command_index;
+pub(crate) mod display_mode;
 #[cfg(feature = "gui")]
 pub(crate) mod explorer_favorites;
 pub(crate) mod file_kind;
