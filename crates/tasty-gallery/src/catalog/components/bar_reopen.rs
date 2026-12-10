@@ -2,7 +2,8 @@
 //! 정본 표본 `bar-reopen-button-one-tab-on-each-edge`의 `edges`(변마다 작업 영역 프레임 하나)·`open`(네 변의 바가
 //! 열린 프레임)·`states`(네 변의 rest·hover·press)와 `bar-reopen-button-place-along-the-edge`의 프레임을 옮긴다.
 //! 작업 영역은 정본 `WorkArea`처럼 탭 줄·터미널 바탕·상태 바다. 프레임의 네 변 사각형은 본체와 같은
-//! `tasty_bay_layout::solve`가 정한다(사이드바가 모서리를 갖는다).
+//! `tasty_bay_layout::solve`가 정한다(사이드바가 모서리를 갖는다). 하단바의 두 프레임은 상태 바 자리에 본체와 같은
+//! `draw_status_bar_view`를 그리고, 하단바가 접힌 프레임은 첫 칸을 탭 끝과 `space-xs` 뒤로 민다(정본 `leadInset`).
 
 use tasty_bay_layout::{BayCorners, BaySide, CornerOwner};
 use tasty_sidebar::{SidebarScope, WorkAreaSide, paint_bay_separator};
@@ -38,12 +39,14 @@ enum Button {
     None,
 }
 
-/// 프레임 하나: 네 변의 바 상태와 왼쪽·오른쪽 사이드바의 접기 버튼 자리.
+/// 프레임 하나: 네 변의 바 상태와 왼쪽·오른쪽 사이드바의 접기 버튼 자리. `status`면 상태 바 자리에 공용 상태
+/// 표시줄을 그린다(정본 `status`).
 struct Frame {
     label: &'static str,
     bars: Bars,
     left: Button,
     right: Button,
+    status: bool,
 }
 
 const fn frame_of(label: &'static str, bars: Bars) -> Frame {
@@ -52,6 +55,7 @@ const fn frame_of(label: &'static str, bars: Bars) -> Frame {
         bars,
         left: Button::Head,
         right: Button::Head,
+        status: false,
     }
 }
 
@@ -83,7 +87,7 @@ const OPEN: [Frame; 4] = [
 ];
 
 /// 정본 `bar-reopen-button-place-along-the-edge`의 Stage 프레임.
-const PLACE: [Frame; 9] = [
+const PLACE: [Frame; 11] = [
     frame_of(
         "open — the collapse button stands in the sidebar's head",
         bars(P, O, O, O),
@@ -126,7 +130,36 @@ const PLACE: [Frame; 9] = [
         )
     },
     frame_of("all four collapsed", bars(C, C, C, C)),
+    Frame {
+        status: true,
+        ..frame_of(
+            "bottom bar collapsed, the status bar — the first cell shown (here the branch) starts after the tab (its end and space-xs), so it shows whole",
+            bars(O, O, O, C),
+        )
+    },
+    Frame {
+        status: true,
+        ..frame_of(
+            "bottom bar open — the status bar, its first cell at its own place",
+            bars(O, O, O, P),
+        )
+    },
 ];
+
+/// 상태 바를 그리는 프레임의 표시 값(정본 `StatusBar surfaceId="s_01HX"`의 자리에 앱 표본 값).
+fn status_data(theme: &Theme, aside: bool) -> tasty_ui_widgets::StatusBarData {
+    tasty_ui_widgets::StatusBarData {
+        branch: Some("main".into()),
+        surface_id: Some(3),
+        pane_id: Some(1),
+        shell: Some("zsh".into()),
+        grid: Some((80, 24)),
+        theme_is_light: theme.is_light,
+        palette_keys: "Ctrl+Shift+P".into(),
+        lead_inset: aside.then(|| tasty_ui_widgets::bar_reopen_status_lead(theme)),
+        ..Default::default()
+    }
+}
 
 /// 정본 `WorkArea`: 탭 줄(활성 "zsh", "build")·터미널 바탕·위 구분선이 있는 상태 바. 상태 바 사각형을 돌려준다.
 pub(crate) fn paint_work_area(ui: &egui::Ui, theme: &Theme, rect: egui::Rect) -> egui::Rect {
@@ -263,7 +296,22 @@ fn frame(
     let layout = layout(f.bars, SIDES_OWN, SIDE_W, theme.band_height());
     let solved = solve_in(&layout, bounds);
     let work = to_rect(solved.center, bounds);
-    paint_work_area(ui, theme, work);
+    let status = paint_work_area(ui, theme, work);
+    if f.status {
+        // 고정 표본이라 돌려받은 동작은 버린다. 하단바가 접혔을 때만 첫 칸을 탭 뒤로 민다.
+        let aside = f.bars.bottom == Edge::Collapsed;
+        let mut bar = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(status)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        drop(tasty_ui_widgets::draw_status_bar_view(
+            &mut bar,
+            theme,
+            LogicalPx(status.width()),
+            &status_data(theme, aside),
+        ));
+    }
     for side in SIDES {
         let Some(bay) = solved.bay(side) else {
             continue;
@@ -327,7 +375,7 @@ const OPEN_SCOPES: [&str; 4] = [
     "gallery.bar_reopen.open.2",
     "gallery.bar_reopen.open.3",
 ];
-const PLACE_SCOPES: [&str; 9] = [
+const PLACE_SCOPES: [&str; 11] = [
     "gallery.bar_reopen.place.0",
     "gallery.bar_reopen.place.1",
     "gallery.bar_reopen.place.2",
@@ -337,6 +385,8 @@ const PLACE_SCOPES: [&str; 9] = [
     "gallery.bar_reopen.place.6",
     "gallery.bar_reopen.place.7",
     "gallery.bar_reopen.place.8",
+    "gallery.bar_reopen.place.9",
+    "gallery.bar_reopen.place.10",
 ];
 
 /// 정본 `states`: 변마다 한 줄에 rest·hover·press. 탭 하나 크기의 자리에 그린다.
@@ -402,6 +452,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "layer",
                 "over the tab strips, surfaces and status bar, under every popup layer",
+            ),
+            (
+                "bottom bar tab and the status bar",
+                "while the tab stands, the first cell the status bar shows (the branch; the remote cell on a remote mirror; outside a repo, the next cell) starts at the tab's end (bar-reopen-corner-inset + bar-reopen-length, inside the UI zoom) + space-xs; back at its own place when the bottom bar opens",
             ),
         ],
         &[

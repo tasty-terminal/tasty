@@ -75,6 +75,13 @@ pub fn bar_reopen_rect(
     }
 }
 
+/// 하단바 탭이 서 있는 동안 상태 표시줄의 보이는 첫 칸이 시작하는 자리(상태 표시줄 왼쪽 끝에서). 탭 끝
+/// (`bar-reopen-corner-inset` + `bar-reopen-length`)과 `space-xs`이고 모두 UI 배율 안이다(배율 1에서 48).
+/// 탭이 작업 영역을 덮는 규칙의 유일한 예외다.
+pub fn bar_reopen_status_lead(theme: &Theme) -> tasty_type_geometry::length::LogicalPx {
+    theme.bar_reopen_corner_inset() + theme.bar_reopen_length() + theme.spacing_xs
+}
+
 /// 탭의 겉모양 상태. 갤러리 표본은 상태를 고정해 그린다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarReopenState {

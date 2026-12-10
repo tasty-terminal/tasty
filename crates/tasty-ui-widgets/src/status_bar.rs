@@ -60,6 +60,9 @@ pub struct StatusBarData {
     pub palette_tooltip: String,
     /// 테마 글리프 hover tooltip.
     pub theme_tooltip: String,
+    /// 보이는 첫 칸이 시작하는 자리(바 왼쪽 끝에서). 하단바가 접혀 그 다시 여는 탭이 바 왼쪽 끝에 서 있는 동안 탭 끝과
+    /// `space-xs`다([`crate::bar_reopen_status_lead`]). `None`이면 바깥 여백에서 시작한다.
+    pub lead_inset: Option<LogicalPx>,
 }
 
 /// view 가 보고하는 사용자 클릭 액션.
@@ -130,14 +133,15 @@ pub fn draw_status_bar_view(
     bar.spacing_mut().item_spacing.x = 0.0;
 
     let widths = measure_items(&bar, th, &text, &mono, glyph_size, data);
-    let level = drop_level(&widths, width);
+    let lead = lead_pad(data);
+    let level = drop_level(&widths, lead, width);
     let shown = items_at(&widths, level);
 
     let left_w = cluster_width(&shown[..LEFT_COUNT]).unwrap_or_default();
     let right_w = cluster_width(&shown[LEFT_COUNT..]).unwrap_or_default();
-    let spacer = (width - BAR_PAD_X * 2.0 - left_w - right_w).max(LogicalPx::default());
+    let spacer = (width - lead - BAR_PAD_X - left_w - right_w).max(LogicalPx::default());
 
-    bar.add_space(BAR_PAD_X.value());
+    bar.add_space(lead.value());
 
     // ── 좌측 클러스터 (읽기 전용) ──
     let mut drawn = 0usize;
@@ -288,10 +292,16 @@ fn cluster_width(items: &[Option<LogicalPx>]) -> Option<LogicalPx> {
     Some(sum(items.iter().flatten().copied()) + ITEM_GAP * (shown - 1) as f32)
 }
 
-/// `level` 에서 바 전체가 요구하는 최소 폭(바깥 여백 + 항목 + 그 사이 gap).
+/// 바 왼쪽 끝에서 첫 칸까지. 하단바의 다시 여는 탭이 서 있으면 그 탭 끝과 `space-xs`(호출자가 준 값), 아니면
+/// 바깥 여백이다.
+fn lead_pad(data: &StatusBarData) -> LogicalPx {
+    data.lead_inset.unwrap_or(BAR_PAD_X)
+}
+
+/// `level` 에서 바 전체가 요구하는 최소 폭(왼쪽 `lead` + 항목 + 그 사이 gap + 오른쪽 바깥 여백).
 /// 좌우 클러스터 **둘 다** 있으면 그 사이 gap 도 한 번 든다 — 그 자리가 flex spacer
 /// 이고, 최소가 gap 이다.
-fn total_at(w: &ItemWidths, level: u8) -> LogicalPx {
+fn total_at(w: &ItemWidths, lead: LogicalPx, level: u8) -> LogicalPx {
     let items = items_at(w, level);
     let left = cluster_width(&items[..LEFT_COUNT]);
     let right = cluster_width(&items[LEFT_COUNT..]);
@@ -300,14 +310,14 @@ fn total_at(w: &ItemWidths, level: u8) -> LogicalPx {
     } else {
         None
     };
-    sum([left, right, between].into_iter().flatten()) + BAR_PAD_X * 2.0
+    sum([left, right, between].into_iter().flatten()) + lead + BAR_PAD_X
 }
 
 /// 주어진 폭에 **들어가는 가장 작은** 축소 단계. 어느 단계도 안 들어가면 마지막 단계
 /// 에서 멈춘다 — 더 접을 것이 없고, 그때는 테마 글리프가 잘릴지언정 빠지지는 않는다.
-fn drop_level(w: &ItemWidths, available: LogicalPx) -> u8 {
+fn drop_level(w: &ItemWidths, lead: LogicalPx, available: LogicalPx) -> u8 {
     (0..=MAX_DROP_LEVEL)
-        .find(|&l| total_at(w, l) <= available)
+        .find(|&l| total_at(w, lead, l) <= available)
         .unwrap_or(MAX_DROP_LEVEL)
 }
 
@@ -662,7 +672,7 @@ mod tests {
             branch_glyph: None,
             ..with
         };
-        let delta = total_at(&with, 0) - total_at(&without, 0);
+        let delta = total_at(&with, BAR_PAD_X, 0) - total_at(&without, BAR_PAD_X, 0);
         assert_eq!(delta, with.branch.unwrap() + ITEM_GAP);
     }
 
@@ -671,17 +681,27 @@ mod tests {
         let w = full();
         // 딱 맞는 폭에서는 그 단계가 고른다.
         for level in 0..=MAX_DROP_LEVEL {
-            let exact = total_at(&w, level);
-            assert_eq!(drop_level(&w, exact), level, "level {level} 이 딱 맞는 폭");
+            let exact = total_at(&w, BAR_PAD_X, level);
+            assert_eq!(
+                drop_level(&w, BAR_PAD_X, exact),
+                level,
+                "level {level} 이 딱 맞는 폭"
+            );
         }
     }
 
     #[test]
     fn below_the_floor_it_stops_at_the_last_level() {
         let w = full();
-        let floor = total_at(&w, MAX_DROP_LEVEL);
-        assert_eq!(drop_level(&w, floor - LogicalPx(0.5)), MAX_DROP_LEVEL);
-        assert_eq!(drop_level(&w, LogicalPx::default()), MAX_DROP_LEVEL);
+        let floor = total_at(&w, BAR_PAD_X, MAX_DROP_LEVEL);
+        assert_eq!(
+            drop_level(&w, BAR_PAD_X, floor - LogicalPx(0.5)),
+            MAX_DROP_LEVEL
+        );
+        assert_eq!(
+            drop_level(&w, BAR_PAD_X, LogicalPx::default()),
+            MAX_DROP_LEVEL
+        );
     }
 
     #[test]

@@ -225,6 +225,7 @@ pub(crate) fn draw_bar_reopen_tabs(
             ctx.request_repaint();
         }
     }
+    super::super::status_bar::settle_lead(ctx, state);
     // 탭이 포인터 아래에서 사라지면 포인터가 움직이지 않아도 창이 리사이즈 커서를 다시 판정한다.
     if let Some(pos) = ctx.pointer_latest_pos()
         && was_shown

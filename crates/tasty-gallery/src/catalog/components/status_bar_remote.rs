@@ -50,6 +50,7 @@ fn mirror_bar(theme: &Theme, remote: Option<StatusBarRemote>) -> StatusBarData {
         palette_keys: "Ctrl+K".into(),
         palette_tooltip: crate::i18n::t("status_bar.palette_tooltip").into(),
         theme_tooltip: crate::i18n::t("status_bar.theme_tooltip").into(),
+        lead_inset: None,
     }
 }
 

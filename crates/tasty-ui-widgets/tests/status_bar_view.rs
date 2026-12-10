@@ -29,6 +29,7 @@ fn data() -> StatusBarData {
         palette_keys: PALETTE_KEYS.into(),
         palette_tooltip: "Open the command palette".into(),
         theme_tooltip: "Toggle theme".into(),
+        lead_inset: None,
     }
 }
 
@@ -213,5 +214,57 @@ fn the_palette_cap_drops_before_the_theme_glyph() {
             .actions
             .is_empty(),
         "키캡이 접혔는데 그 자리가 여전히 클릭을 먹는다"
+    );
+}
+
+/// 한 패스를 그리고 `text`를 담은 글자 모양의 왼쪽 x를 돌려준다.
+fn text_left(ctx: &egui::Context, theme: &Theme, d: &StatusBarData, text: &str) -> Option<f32> {
+    let out = ctx.run(raw(vec![]), |c| {
+        egui::Area::new(egui::Id::new("host"))
+            .fixed_pos(Pos2::ZERO)
+            .show(c, |ui| {
+                draw_status_bar_view(ui, theme, LogicalPx(BAR_W), d);
+            });
+    });
+    out.shapes.iter().find_map(|clipped| match &clipped.shape {
+        egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x),
+        _ => None,
+    })
+}
+
+/// 하단바 탭이 서 있는 동안(`lead_inset`) 보이는 첫 칸은 그 자리에서 시작하고, 없으면 바깥 여백에서 시작한다.
+/// 저장소 밖이라 브랜치가 없으면 다음 보이는 칸(surface id)이 같은 자리로 밀린다. 오른쪽 클러스터는 그대로다.
+#[test]
+fn the_first_cell_shown_starts_past_the_bottom_bar_tab() {
+    let theme = tasty_themes::mocha_fallback();
+    let ctx = warmed_ctx(&theme);
+    let lead = tasty_ui_widgets::bar_reopen_status_lead(&theme);
+    assert_eq!(lead, LogicalPx(48.0), "배율 1에서 탭 끝 44와 space-xs 4");
+    let aside = StatusBarData {
+        lead_inset: Some(lead),
+        ..data()
+    };
+    let branch_open = text_left(&ctx, &theme, &data(), "main").expect("branch name");
+    let branch_aside = text_left(&ctx, &theme, &aside, "main").expect("branch name");
+    assert_eq!(branch_aside - branch_open, lead.value() - BAR_PAD_X);
+
+    let no_repo = StatusBarData {
+        branch: None,
+        ..data()
+    };
+    let no_repo_aside = StatusBarData {
+        lead_inset: Some(lead),
+        ..no_repo.clone()
+    };
+    let surface_open = text_left(&ctx, &theme, &no_repo, "s3·p1").expect("surface id");
+    let surface_aside = text_left(&ctx, &theme, &no_repo_aside, "s3·p1").expect("surface id");
+    assert_eq!(surface_open, BAR_PAD_X);
+    assert_eq!(surface_aside, lead.value());
+
+    let (_, theme_x) = right_cluster_centers(&ctx, &theme, Pos2::ZERO, BAR_W);
+    assert_eq!(
+        click_at_w(&ctx, &theme, Pos2::ZERO, BAR_W, pos2(theme_x, 12.0)).actions,
+        vec![StatusBarAction::ToggleTheme],
+        "오른쪽 클러스터는 첫 칸 여백과 무관하다"
     );
 }

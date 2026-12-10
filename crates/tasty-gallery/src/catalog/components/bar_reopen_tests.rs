@@ -65,3 +65,32 @@ fn open_top_and_bottom_bars_take_one_band_height() {
         );
     }
 }
+
+/// 상태 바를 그리는 두 프레임: 하단바가 접힌 프레임만 첫 칸을 탭 끝과 `space-xs` 뒤로 민다(정본 `leadInset`).
+#[test]
+fn only_the_collapsed_bottom_bar_frame_moves_the_first_cell() {
+    let th = theme();
+    let status: Vec<&Frame> = PLACE.iter().filter(|f| f.status).collect();
+    assert_eq!(status.len(), 2);
+    let lead = tasty_ui_widgets::bar_reopen_status_lead(&th);
+    for f in status {
+        let collapsed = f.bars.bottom == Edge::Collapsed;
+        let data = status_data(&th, collapsed);
+        assert_eq!(
+            data.lead_inset,
+            collapsed.then_some(lead),
+            "frame {}",
+            f.label
+        );
+        let (work, tabs) = drawn(f);
+        if collapsed {
+            let (_, tab) = tabs[0];
+            assert_eq!(
+                tab.right() - work.left() + th.spacing_xs.value(),
+                lead.value()
+            );
+        } else {
+            assert!(tabs.is_empty(), "frame {}", f.label);
+        }
+    }
+}

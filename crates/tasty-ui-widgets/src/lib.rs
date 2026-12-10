@@ -456,7 +456,8 @@ pub use tooltip::{
 pub use workflow_empty::{WORKFLOW_EMPTY_ICON_SIZE, WorkflowEmptyView, paint_workflow_empty};
 
 pub use bar_reopen::{
-    BarReopenEdge, BarReopenState, bar_reopen_button, bar_reopen_rect, paint_bar_reopen,
+    BarReopenEdge, BarReopenState, bar_reopen_button, bar_reopen_rect, bar_reopen_status_lead,
+    paint_bar_reopen,
 };
 pub use tree_row::{
     italicize_name, tree_row, tree_row_cut, tree_row_icon_center, tree_row_matching,

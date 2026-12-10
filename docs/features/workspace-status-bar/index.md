@@ -38,6 +38,8 @@ view 는 본체 binary 가 아니라 공용 crate `tasty-ui-widgets` 에 있어 
 - **surface id** — focus surface 의 숫자 ID("Copy Terminal ID" 와 동일 값)를 그 surface 를 담은 pane 과 함께 mono 로 찍는다(`s3·p1`). pane 을 못 찾으면 앞마디만(`s3`).
 - **shell** 과 **grid** — terminal 한정이고 **서로 독립한 두 항목**이다(포그라운드 프로세스명 · `120×32`). 하나만 있으면 그 하나만 나온다. 프로세스명은 매 프레임 OS 조회가 아니라 1Hz busy-poll 캐시(`CoreState::foreground_name`)에서 읽는다(최대 1초 지연). Windows 에선 셸의 *가장 얕은 non-shell 자손*을 표시 — 선택·플랫폼 메커니즘은 [busy-indicator](../../design/policies/busy-indicator.md). 그리드는 lock-free 핸들 캐시 read.
 
+하단바가 접혀 그 다시 여는 탭이 상태바 왼쪽 끝에 서 있는 동안, 보이는 첫 칸(위 순서에서 값이 있는 첫 항목)은 바깥 여백 대신 탭 끝과 `space-xs`(UI 배율 1에서 48px, `tasty_ui_widgets::bar_reopen_status_lead`)에서 시작한다. 하단바를 다시 열면 바깥 여백으로 돌아간다. 접는 단계는 이 여백을 넣어 고른다([상단바·하단바](../top-bottom-bars/index.md)).
+
 ### 우측 액션 (clickable)
 
 - **팔레트 단축키** — 라벨 단어 없이 **Kbd 키캡**으로만 그린다. 값은 `KeybindingSettings`(`toggle_command_palette`) 에서 오고, 바인딩이 없으면 값이 없는 항목이라 **자리째 없다**. 누르면 명령 팔레트가 토글된다.
