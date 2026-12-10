@@ -359,6 +359,29 @@ pub fn runner_set_stopped(ledger: &mut Ledger, workspace_id: u32, stopped: bool)
     n
 }
 
+/// 부팅 정리: 모든 workspace 의 runner 대기 항목을 멈춤으로 표시한다. 그 workspace 의 runner 가
+/// 다시 시작하면 [`runner_set_stopped`] 로 지운다. runner 항목이 보호 대상이면 보호를 푼다.
+pub fn runner_stop_all(ledger: &mut Ledger) -> usize {
+    let mut n = 0;
+    for e in &mut ledger.entries {
+        if let EntryOrigin::Runner { runner_stopped, .. } = &mut e.origin
+            && e.state == EntryState::Waiting
+            && !*runner_stopped
+        {
+            *runner_stopped = true;
+            n += 1;
+        }
+    }
+    if let Some(p) = ledger.state.protected.clone()
+        && ledger
+            .get(&p)
+            .is_some_and(|e| matches!(e.origin, EntryOrigin::Runner { .. }))
+    {
+        ledger.state.protected = None;
+    }
+    n
+}
+
 /// 외부 예약 요청.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReserveRequest {

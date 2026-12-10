@@ -7,10 +7,26 @@ use tasty_agent::runner::DispatchOutcome;
 use tasty_agent::{Task, TaskId};
 use tasty_memory::writer::Blocked;
 
-use super::HostExecutor;
+use tasty_agent::TaskStore;
+use tasty_agent::budget::{EntryOrigin, EntryState, LedgerStore};
+use tasty_memory::HOST_OWNER;
+
+use super::holdings::{BudgetResume, budget_resumes_after_restart};
+use super::{HostExecutor, RunnerContext};
 use crate::budget::{task_demand, transact};
 
 impl HostExecutor {
+    /// 이 executor 가 아직 쥐거나 지켜보는 task: 예산 표지, 저장·넘겨받은 handle, 종료를 기다리는
+    /// Run. 그 회차는 끝난 것을 이 executor 가 확인한 뒤 반환하므로 tick 정리가 먼저 반환하지 않는다.
+    pub(crate) fn owned_runs(&self) -> std::collections::HashSet<TaskId> {
+        self.held_budget
+            .keys()
+            .chain(self.held_handles.keys())
+            .chain(&self.stopping_runs)
+            .cloned()
+            .collect()
+    }
+
     /// 앞 게이트를 통과한 뒤 예산 게이트를 지난다. 기다리거나 실패하면 lease·permit 을 돌려준다.
     pub(super) fn pass_budget_gate(&mut self, task: &Task) -> Result<(), DispatchOutcome> {
         let outcome = match self.try_acquire_budget(task) {
@@ -107,5 +123,93 @@ impl HostExecutor {
         for task_id in due {
             self.release_budget(&task_id);
         }
+    }
+
+    /// 재시작 뒤 복원한 회차가 승인 예약을 쥐고 있으면 이 executor 의 기록으로 넘겨받는다. 그래야
+    /// 회차가 끝날 때 `release_resources` 가 반환한다.
+    pub(crate) fn adopt_budget(&mut self, workspace_id: u32, task_id: &TaskId) {
+        let id = task_id.clone();
+        // 저장소를 기다리다 못 읽으면(None) 넘겨받지 않는다. 그 예약은 다음 재시작 대조가 다시 판정한다.
+        let granted = self.ctx.with_memory(move |mem| {
+            Some(LedgerStore::new(mem, HOST_OWNER).load().is_ok_and(|l| {
+                l.entries.iter().any(|e| {
+                    e.state == EntryState::Granted
+                        && matches!(&e.origin, EntryOrigin::Runner { workspace_id: w, task_id: t, .. }
+                            if *w == workspace_id && *t == id)
+                })
+            }))
+        });
+        if granted == Some(true) {
+            self.held_budget.insert(task_id.clone(), workspace_id);
+        }
+    }
+}
+
+/// runner 시작 때 이 workspace 의 runner 승인 예약을 실제 task·handle 과 맞추고, 부팅이 바뀌었으면 외부
+/// 예약을, 주인이 사라진 외부 예약을 반환한다. 판정할 수 없는 항목은 남긴다.
+pub(crate) fn reconcile_after_restart(ctx: &RunnerContext, workspace_id: u32) {
+    reconcile(ctx, Some(workspace_id));
+}
+
+/// 부팅 정리: 장부 전체를 맞춘다. 복원하지 않은 workspace 의 승인 예약도 판정하고, 모든 runner 대기
+/// 항목을 멈춤으로 표시한다(그 workspace 의 runner 가 시작하면 지운다).
+pub(crate) fn reconcile_on_boot(ctx: &RunnerContext) {
+    reconcile(ctx, None);
+}
+
+fn reconcile(ctx: &RunnerContext, only: Option<u32>) {
+    let runtime = ctx.budget.clone();
+    let boot = crate::budget::boot_id();
+    let seq = ctx.agent_seq.clone();
+    let res = ctx.with_memory(move |mem| {
+        let ledger = LedgerStore::new(&mut *mem, HOST_OWNER)
+            .load()
+            .map_err(|e| e.to_string())?;
+        let mut gone = Vec::new();
+        for e in &ledger.entries {
+            let EntryOrigin::Runner {
+                workspace_id,
+                task_id,
+                ..
+            } = &e.origin
+            else {
+                continue;
+            };
+            if only.is_some_and(|w| w != *workspace_id) || e.state != EntryState::Granted {
+                continue;
+            }
+            let store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
+            let resume = match store.get(*workspace_id, task_id) {
+                Ok(Some(task)) => budget_resumes_after_restart(&*mem, *workspace_id, &task),
+                Ok(None) => BudgetResume::Return,
+                Err(_) => BudgetResume::Unknown,
+            };
+            if resume == BudgetResume::Return {
+                gone.push((*workspace_id, task_id.clone()));
+            }
+        }
+        let ctx = runtime.snapshot(super::clock::now_ms()).context();
+        transact(mem, |l| {
+            let stopped = if only.is_none() {
+                budget::runner_stop_all(l)
+            } else {
+                0
+            };
+            let externals = budget::external_boot_check(l, boot.as_deref());
+            let dead = budget::sweep(l, &ctx).len();
+            for (ws, id) in &gone {
+                budget::runner_forget(l, *ws, id);
+            }
+            budget::settle(l, &ctx, None);
+            (gone.len(), externals + dead, stopped)
+        })
+    });
+    let scope = only.map_or_else(|| "boot".to_string(), |w| format!("ws{w}"));
+    match res {
+        Ok((0, 0, _)) => {}
+        Ok((runners, externals, _)) => tracing::info!(
+            "budget {scope}: returned {runners} runner and {externals} external reservation(s) after restart"
+        ),
+        Err(e) => tracing::warn!("budget {scope}: restart reconcile failed: {e}"),
     }
 }

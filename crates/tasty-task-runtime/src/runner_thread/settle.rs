@@ -112,14 +112,15 @@ fn settle_captured(ctx: &RunnerContext, workspace: u32, captured: &CapturedSettl
     let captured = captured.clone();
     let result: tasty_agent::Result<()> = ctx.with_memory(move |mem| {
         // Revalidate both identities in the same unit as CAS deletion and holdings release.
+        // 점유를 먼저 돌려준다. 예산 반환이 실패하면 handle 을 남겨 다음 정리가 다시 한다.
         if captured.matches(mem, workspace)? {
+            release_own_holdings(mem, workspace, &captured.task)?;
             mem.delete(
                 HOST_OWNER,
                 &Scope::Workspace(workspace),
                 &captured.handle.key,
                 Some(captured.handle.version),
             )?;
-            release_own_holdings(mem, workspace, &captured.task);
         }
         Ok(())
     });
@@ -325,8 +326,9 @@ pub(crate) fn finalize(ctx: &RunnerContext, workspace_id: u32, task_id: &str, ex
             .flatten();
         if let Some(task) = task
             && !matches!(task.state, TaskState::Running)
+            && let Err(error) = release_own_holdings(mem, workspace_id, &task)
         {
-            release_own_holdings(mem, workspace_id, &task);
+            tracing::warn!(%error, "ended task budget release failed; the runner tick returns it");
         }
     });
 }

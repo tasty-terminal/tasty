@@ -18,6 +18,8 @@ use crate::{
 pub struct Faults {
     /// `read_prefix`로 시작하는 키의 `get`.
     pub key_reads: AtomicU32,
+    /// `key_reads` 실패를 내기 전에 그대로 통과시킬 대상 키 `get` 수. 두 번째 읽기만 실패시킬 때 쓴다.
+    pub key_reads_passed: AtomicU32,
     read_prefix: Option<String>,
     /// `list_prefix`로 시작하는 접두어 목록 읽기.
     pub prefix_lists: AtomicU32,
@@ -137,7 +139,10 @@ macro_rules! faulty_storage {
                 self.inner.put(owner, scope, key, value, opts)
             }
             fn get(&self, scope: &Scope, key: &str) -> Result<Option<MemoryEntry>> {
-                if self.faults.reads(key) && Faults::take(&self.faults.key_reads) {
+                if self.faults.reads(key)
+                    && !Faults::take(&self.faults.key_reads_passed)
+                    && Faults::take(&self.faults.key_reads)
+                {
                     return Err(io_failure());
                 }
                 self.inner.get(scope, key)

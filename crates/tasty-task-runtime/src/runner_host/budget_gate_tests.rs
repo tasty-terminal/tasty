@@ -213,7 +213,7 @@ fn the_runner_tick_drops_waiting_entries_of_tasks_that_left_ready() {
     });
     let mut exec = HostExecutor::new(ctx.clone());
     assert_eq!(exec.try_acquire_budget(&task), Ok(false));
-    crate::budget::prune_waiting(&ctx, 1);
+    crate::budget::prune_waiting(&ctx, 1, Default::default());
     ctx.with_store(|mem| assert_eq!(runner_entries(mem).len(), 1, "still Ready"));
     ctx.with_store(|mem| {
         let seq = AtomicU64::new(0);
@@ -221,7 +221,7 @@ fn the_runner_tick_drops_waiting_entries_of_tasks_that_left_ready() {
             .cancel(1, &task.id, 2)
             .unwrap();
     });
-    crate::budget::prune_waiting(&ctx, 1);
+    crate::budget::prune_waiting(&ctx, 1, Default::default());
     ctx.with_store(|mem| assert!(runner_entries(mem).is_empty()));
 }
 
@@ -304,4 +304,130 @@ fn memory_pressure_holds_new_grants_until_the_release_line() {
     );
     *probe.0.lock().unwrap() = 6_144;
     assert_eq!(exec.try_acquire_budget(&task), Ok(true));
+}
+
+/// 지금 회차의 handle 을 저장한다.
+fn put_handle(
+    mem: &mut dyn MemoryStorage,
+    task: &Task,
+    handle: &tasty_agent::runner::DispatchHandle,
+) {
+    let attempt = task.attempt.as_ref().map(|a| a.id.as_str());
+    mem.put(
+        HOST_OWNER,
+        &tasty_memory::Scope::Workspace(1),
+        &super::handle_key(&task.id),
+        &super::handle_value(serde_json::to_value(handle).unwrap(), attempt),
+        &tasty_memory::PutOpts::default(),
+    )
+    .unwrap();
+}
+
+fn granted_tasks(mem: &mut dyn MemoryStorage) -> Vec<String> {
+    LedgerStore::new(mem, HOST_OWNER)
+        .load()
+        .unwrap()
+        .entries
+        .into_iter()
+        .filter(|e| e.state == EntryState::Granted)
+        .filter_map(|e| match e.origin {
+            EntryOrigin::Runner { task_id, .. } => Some(task_id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 승인 예약을 받고 Running 으로 둔 task.
+fn granted_running(ctx: &super::RunnerContext, exec: &mut HostExecutor) -> Task {
+    let task =
+        ctx.with_store(|mem| create(mem, serde_json::json!({"resources": {"memory": "1Gi"}})));
+    assert_eq!(exec.try_acquire_budget(&task), Ok(true));
+    ctx.with_store(|mem| {
+        let seq = AtomicU64::new(100);
+        TaskStore::new(mem, HOST_OWNER, &seq)
+            .set_state(1, &task.id, tasty_agent::TaskState::Running, 2)
+            .unwrap()
+            .0
+    })
+}
+
+#[test]
+fn a_restart_keeps_reservations_of_restored_waits_and_returns_the_rest() {
+    let (_td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(8));
+    let mut exec = HostExecutor::new(ctx.clone());
+    let waiting = granted_running(&ctx, &mut exec);
+    let lost = granted_running(&ctx, &mut exec);
+    ctx.with_store(|mem| {
+        put_handle(
+            mem,
+            &waiting,
+            &tasty_agent::runner::DispatchHandle::AwaitExternal {
+                wait_key: "hook-1".into(),
+                deadline_ms: u64::MAX,
+            },
+        );
+    });
+    super::budget_gate::reconcile_after_restart(&ctx, 1);
+    ctx.with_store(|mem| assert_eq!(granted_tasks(mem), vec![waiting.id.clone()]));
+    let mut restarted = HostExecutor::new(ctx.clone());
+    restarted.adopt_budget(1, &waiting.id);
+    restarted.adopt_budget(1, &lost.id);
+    assert_eq!(restarted.held_budget.len(), 1, "only the kept reservation");
+    restarted.release_resources(&waiting.id);
+    ctx.with_store(|mem| assert!(granted_tasks(mem).is_empty()));
+}
+
+#[test]
+fn a_restart_keeps_a_reservation_whose_task_cannot_be_read() {
+    let (_td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(8));
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = granted_running(&ctx, &mut exec);
+    // 키 형식을 복제하지 않고 실제 저장된 task 키의 값만 손상시킨다.
+    let (key, saved) = ctx.with_store(|mem| {
+        let scope = tasty_memory::Scope::Workspace(1);
+        let entry = mem
+            .list(&scope, &tasty_memory::ListOpts::default())
+            .unwrap()
+            .into_iter()
+            .find(|e| e.key.contains("task") && e.key.contains(task.id.as_str()))
+            .expect("task key");
+        mem.put(
+            HOST_OWNER,
+            &scope,
+            &entry.key,
+            &tasty_memory::MemoryValue::Json(serde_json::json!({"not": "a task"})),
+            &tasty_memory::PutOpts::default(),
+        )
+        .unwrap();
+        (entry.key, entry.value)
+    });
+    super::budget_gate::reconcile_after_restart(&ctx, 1);
+    ctx.with_store(|mem| assert_eq!(granted_tasks(mem), vec![task.id.clone()]));
+    // 다음 복원이 다시 판정한다: handle 이 없는 Running 회차는 반환한다.
+    ctx.with_store(|mem| {
+        mem.put(
+            HOST_OWNER,
+            &tasty_memory::Scope::Workspace(1),
+            &key,
+            &saved,
+            &tasty_memory::PutOpts::default(),
+        )
+        .unwrap();
+    });
+    super::budget_gate::reconcile_after_restart(&ctx, 1);
+    ctx.with_store(|mem| assert!(granted_tasks(mem).is_empty()));
+}
+
+#[test]
+fn the_cleanup_without_a_runner_returns_the_reservation() {
+    let (_td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(8));
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = granted_running(&ctx, &mut exec);
+    ctx.with_store(|mem| {
+        super::release_own_holdings(mem, 1, &task).unwrap();
+        assert!(granted_tasks(mem).is_empty());
+    });
 }

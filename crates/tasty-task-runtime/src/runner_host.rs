@@ -5,7 +5,7 @@ mod acquire;
 mod agent;
 mod agent_spawn;
 mod attempt_record;
-mod budget_gate;
+pub(crate) mod budget_gate;
 mod child_env;
 mod clock;
 mod command_inputs;
@@ -39,7 +39,10 @@ pub(crate) use clock::now_ms;
 use command_inputs::{substitute_lease_resource, substitute_task_outputs};
 use dispatch::DispatchFailure;
 pub(crate) use holding_warning::current_holding_warnings;
-pub(crate) use holdings::{own_lease, own_semaphore, release_own_holdings, resumes_after_restart};
+pub(crate) use holdings::{
+    BudgetResume, budget_resumes_after_restart, own_lease, own_semaphore, release_own_holdings,
+    resumes_after_restart,
+};
 pub(crate) use late_answer::DISPATCH_OUTCOME_UNKNOWN;
 #[cfg(all(test, unix))]
 pub(crate) use postprocess::postprocess_result_key;

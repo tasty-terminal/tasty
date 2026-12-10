@@ -6,7 +6,7 @@ use tasty_agent::task::postprocess::{PostprocessOutcome, PostprocessReport};
 use tasty_agent::task::{Completion, TaskGraphSpec};
 use tasty_memory::{MemoryValue, PutOpts};
 
-use super::super::runner_host::{handle_value, postprocess_result_key};
+use super::super::runner_host::{handle_value, postprocess_result_key, resumes_after_restart};
 use super::*;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;

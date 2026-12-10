@@ -3,6 +3,7 @@
 //! 예산 값은 설정(`agent.budget_*`)이 정하고 App 이 바뀔 때마다 넣는다. 장부 쓰기는 memory writer
 //! 순서 안에서 한 번에 읽고 판정하고 쓴다.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use tasty_agent::budget::{
@@ -10,7 +11,9 @@ use tasty_agent::budget::{
 };
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
+mod boot;
 mod memory;
+pub(crate) use boot::boot_id;
 pub use memory::SystemMemory;
 
 /// 이 장비의 메모리를 잰다. 시험은 가짜 값을 넣는다.
@@ -141,33 +144,51 @@ pub(crate) fn runner_presence(
     }
 }
 
+/// 그 task 의 저장 handle 이 없는가(읽지 못하면 아니다).
+fn no_handle(mem: &dyn MemoryStorage, workspace_id: u32, task_id: &str) -> bool {
+    let key = crate::runner_host::handle_key(task_id);
+    matches!(
+        mem.get(&tasty_memory::Scope::Workspace(workspace_id), &key),
+        Ok(None)
+    )
+}
+
 /// 예산 장부 정리 간격.
 const PRUNE_INTERVAL_MS: u64 = 5_000;
 
-/// runner tick 마다 부른다. 간격이 지났으면 [`prune_waiting`] 하고 다음 시각을 적는다.
+/// runner tick 마다 부른다. 간격이 지났으면 [`prune_waiting`] 하고 다음 시각을 적은 뒤 `true` 다.
+/// `owned` 는 그때 executor 가 아직 쥐거나 지켜보는 task 다.
 pub(crate) fn prune_waiting_due(
     ctx: &crate::runner_host::RunnerContext,
     workspace_id: u32,
     now_ms: u64,
     next_at: &mut u64,
-) {
-    if now_ms >= *next_at {
-        prune_waiting(ctx, workspace_id);
-        *next_at = now_ms + PRUNE_INTERVAL_MS;
+    owned: &dyn Fn() -> HashSet<String>,
+) -> bool {
+    if now_ms < *next_at {
+        return false;
     }
+    prune_waiting(ctx, workspace_id, owned());
+    *next_at = now_ms + PRUNE_INTERVAL_MS;
+    true
 }
 
 /// runner tick 의 정리. 이 workspace 의 대기 항목 가운데 task 가 Ready 가 아니게 된 것(취소·상태
 /// 변경·삭제)을 지우고, 승인 항목 가운데 task 가 끝났거나 지워진 것을 반환한다(반환 저장이 실패해
-/// 남은 몫). task 를 읽지 못하면 남긴다.
-pub(crate) fn prune_waiting(ctx: &crate::runner_host::RunnerContext, workspace_id: u32) {
+/// 남은 몫). 반환은 그 회차의 종료를 확인한 뒤에만 한다: executor 가 그 task 를 쥐거나 지켜보지
+/// 않고(`owned` 밖) 저장 handle 도 없어야 한다. task·handle 을 읽지 못하면 남긴다.
+pub(crate) fn prune_waiting(
+    ctx: &crate::runner_host::RunnerContext,
+    workspace_id: u32,
+    owned: HashSet<String>,
+) {
     let seq = ctx.agent_seq.clone();
     let runtime = ctx.budget.clone();
     let res = ctx.with_memory(move |mem| {
         let ledger = LedgerStore::new(&mut *mem, HOST_OWNER)
             .load()
             .map_err(|e| e.to_string())?;
-        let mut gone = std::collections::HashSet::new();
+        let mut gone = HashSet::new();
         let mut ended = Vec::new();
         for e in &ledger.entries {
             let budget::EntryOrigin::Runner {
@@ -193,8 +214,12 @@ pub(crate) fn prune_waiting(ctx: &crate::runner_host::RunnerContext, workspace_i
                 },
                 budget::EntryState::Granted => match task {
                     Ok(Some(t)) if !t.state.is_terminal() => {}
-                    Ok(_) => ended.push(task_id.clone()),
-                    Err(_) => {}
+                    Ok(_)
+                        if !owned.contains(task_id) && no_handle(&*mem, workspace_id, task_id) =>
+                    {
+                        ended.push(task_id.clone())
+                    }
+                    _ => {}
                 },
             }
         }

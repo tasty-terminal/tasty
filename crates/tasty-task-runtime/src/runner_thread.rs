@@ -28,8 +28,7 @@ use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 use super::runner_host::{
     DISPATCH_OUTCOME_UNKNOWN, HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, HostExecutor,
     RUN_RESULT_LOST, RunnerContext, evict_run_result, evict_task_side_keys, handle_key,
-    load_run_result, process_of_record, release_own_holdings, restored_postprocess_handle,
-    resumes_after_restart,
+    load_run_result, process_of_record, restored_postprocess_handle,
 };
 use tasty_agent::runner::PollOutcome;
 use tasty_agent::task::postprocess::PostprocessCause;
@@ -548,6 +547,9 @@ fn reload_persistent_handles(
             }
             HandleClassification::Dead(task_id, attempt, err) => dead.push((task_id, attempt, err)),
             HandleClassification::Stale(task_id) => stale.push(task_id),
+            HandleClassification::Unread(task_id) => {
+                tracing::warn!("agent runner ws{workspace_id}: task {task_id} unread, handle kept")
+            }
             HandleClassification::NotRunning(task) => settled.push(*task),
             HandleClassification::Precise(task_id, attempt, outcome) => {
                 precise.push((task_id, attempt, outcome))
@@ -559,7 +561,7 @@ fn reload_persistent_handles(
     for task in &settled {
         settle_ended_task(ctx, workspace_id, task);
     }
-    mark_dead_tasks(ctx, workspace_id, &scope, now, &dead);
+    restart_holders::mark_dead_tasks(ctx, workspace_id, &scope, now, &dead);
     finalize_precise_tasks(ctx, workspace_id, &scope, now, &precise);
 
     if !alive.is_empty()
@@ -587,6 +589,8 @@ enum HandleClassification {
     AwaitingExternal(TaskId, Option<String>, DispatchHandle),
     Dead(TaskId, Option<String>, String),
     Stale(TaskId),
+    /// task 를 읽지 못했다. handle 을 지우지 않고 다음 복원·정리가 다시 판정한다.
+    Unread(TaskId),
     /// handle 이 남았는데 task 는 이미 Running 이 아니다(러너가 꺼진 동안 취소 등). 남은 프로세스를
     /// 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 점유도 반환한다
     /// ([`settle_ended_task`]). 반환할 러너가 그때 없었기 때문이다.
@@ -622,14 +626,16 @@ fn classify_persisted_handle(
         }
     };
 
-    // task 가 없으면(조회 오류 포함) handle 만 지운다. Running 이 아니면 쥔 점유도 반환한다.
+    // task 가 없으면 handle 만 지운다. 읽지 못하면 handle 을 남겨 다음 판정에 맡긴다. Running 이
+    // 아니면 쥔 점유도 반환한다.
     let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
-    let task_opt = ctx.with_memory(move |mem| {
-        let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        store.get(workspace_id, &id).ok().flatten()
+    let read = ctx.with_memory(move |mem| {
+        Some(TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id))
     });
-    let Some(task) = task_opt else {
-        return HandleClassification::Stale(task_id);
+    let task = match read {
+        Some(Ok(Some(task))) => task,
+        Some(Ok(None)) => return HandleClassification::Stale(task_id),
+        _ => return HandleClassification::Unread(task_id),
     };
     if !matches!(task.state, TaskState::Running) {
         return HandleClassification::NotRunning(Box::new(task));
@@ -727,21 +733,6 @@ fn evict_stale_handles(ctx: &RunnerContext, scope: &Scope, stale: &[TaskId]) {
     });
 }
 
-fn mark_dead_tasks(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-    scope: &Scope,
-    now: u64,
-    dead: &[(TaskId, Option<String>, String)],
-) {
-    for (task_id, attempt, err) in dead {
-        let completion = Completion::failed(attempt.clone(), err.clone());
-        if record_reload_completion(ctx, workspace_id, task_id, completion, now) {
-            evict_handle(ctx, scope, task_id);
-        }
-    }
-}
-
 /// 재시작 복구의 완료 보고를 기록한다. 기록하지 못했으면 handle 을 남겨 다음 reload 가 다시
 /// 보고하게 `false` 를 돌려준다. 받아들여지지 않는 보고는 다시 내도 같아 handle 을 지운다.
 fn record_reload_completion(
@@ -809,22 +800,12 @@ fn finalize_precise_tasks(
         let held = load_task(ctx, workspace_id, task_id);
         if record_reload_completion(ctx, workspace_id, task_id, completion, now) {
             if let Some(task) = held {
-                ctx.with_memory(move |mem| release_own_holdings(mem, workspace_id, &task));
+                restart_holders::release_reloaded_holdings(ctx, workspace_id, task);
             }
             evict_handle(ctx, scope, task_id);
             evict_run_result(ctx, workspace_id, task_id);
         }
     }
-}
-
-/// 복원한 Run·후처리가 부팅 정리가 남긴 점유를 이어받는가. 읽지 못하면 이어받지 않는다.
-fn resumes(ctx: &RunnerContext, workspace_id: u32, task: &tasty_agent::Task) -> bool {
-    let task = task.clone();
-    ctx.store(move |mem| resumes_after_restart(mem, workspace_id, &task))
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, workspace_id, "restored holdings not checked");
-            false
-        })
 }
 
 fn load_task(ctx: &RunnerContext, workspace_id: u32, task_id: &str) -> Option<tasty_agent::Task> {
@@ -926,6 +907,7 @@ fn purge_and_reload_on_restart(
     purge_stale_semaphore_holders(ctx, workspace_id);
     purge_stale_lease_holders(ctx, workspace_id);
     let reloaded = reload_persistent_handles(ctx, workspace_id);
+    crate::runner_host::budget_gate::reconcile_after_restart(ctx, workspace_id);
     resettle_waiting_tasks(ctx, workspace_id);
     // 종결되지 않은 workflow 실행 전체를 다시 판정한다. 결과를 굳힌 직후 멈췄어도 뒤 job 은
     // 활성화 레코드 기준으로 한 번만 열린다.
@@ -955,6 +937,9 @@ pub(crate) fn purge_stale_agent_state_on_boot(ctx: &RunnerContext, workspace_ids
         let _ = purge_and_reload_on_restart(ctx, workspace_id);
         gc_stale_tasks(ctx, workspace_id);
     }
+    // 장부는 인스턴스 하나다. 복원하지 않은 workspace 의 항목까지 맞추고, runner 가 없는 동안
+    // 모든 runner 대기 항목을 순서·보호에서 뺀다.
+    crate::runner_host::budget_gate::reconcile_on_boot(ctx);
 }
 
 /// 사용자가 며칠 안에 결과를 확인한다는 가정으로 정한 잠정 보존 기간. 실사용 측정에 근거한 값은 아니다.
@@ -1092,12 +1077,7 @@ fn run_loop(
     let mut runner = RunnerLoop::new(executor);
     let mut reports = CompletionReports::default();
     for (task_id, handle) in reloaded {
-        // 복원한 Run·후처리는 부팅 정리가 남겨 둔 점유를 쥐고 있다. 끝날 때 반환하도록 넘겨받는다.
-        if let Some(task) = load_task(&ctx, workspace_id, &task_id)
-            && resumes(&ctx, workspace_id, &task)
-        {
-            runner.executor.adopt_restored_run(workspace_id, &task);
-        }
+        restart_holders::adopt_reloaded(&ctx, workspace_id, &mut runner.executor, &task_id);
         runner.running.insert(task_id, handle);
     }
     let mut last_judge = std::time::Instant::now();
@@ -1122,7 +1102,7 @@ fn run_loop(
         settle::settle_unwatched_handles(&ctx, workspace_id, |id| runner.executor.watches(id));
 
         let snapshot = tick_snapshot(&ctx, workspace_id, list_failures);
-        crate::budget::prune_waiting_due(&ctx, workspace_id, now, &mut budget_prune_at);
+        restart_holders::prune_budget_due(&ctx, workspace_id, now, &mut budget_prune_at, &runner);
 
         let ctx_for_set = ctx.clone();
         let ctx_for_res = ctx.clone();

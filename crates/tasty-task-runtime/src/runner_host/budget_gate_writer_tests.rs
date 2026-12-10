@@ -136,7 +136,7 @@ fn the_runner_tick_returns_the_granted_share_of_a_task_that_ended() {
     let task = ctx.with_store(|mem| create(mem, "1Gi"));
     let mut exec = HostExecutor::new(ctx.clone());
     assert_eq!(exec.try_acquire_budget(&task), Ok(true));
-    crate::budget::prune_waiting(&ctx, 1);
+    crate::budget::prune_waiting(&ctx, 1, Default::default());
     ctx.with_store(|mem| assert_eq!(states(mem), vec![EntryState::Granted]));
     ctx.with_store(|mem| {
         let seq = AtomicU64::new(0);
@@ -144,6 +144,48 @@ fn the_runner_tick_returns_the_granted_share_of_a_task_that_ended() {
             .cancel(1, &task.id, 2)
             .unwrap();
     });
-    crate::budget::prune_waiting(&ctx, 1);
+    crate::budget::prune_waiting(&ctx, 1, Default::default());
+    ctx.with_store(|mem| assert!(states(mem).is_empty()));
+}
+
+#[test]
+fn a_cancelled_run_keeps_its_share_until_its_end_is_confirmed() {
+    let (_td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(8));
+    let task = ctx.with_store(|mem| create(mem, "1Gi"));
+    let mut exec = HostExecutor::new(ctx.clone());
+    assert_eq!(exec.try_acquire_budget(&task), Ok(true));
+    let handle = serde_json::json!({"kind": "shell_process", "data": {"pid": std::process::id()}});
+    ctx.with_store(|mem| {
+        mem.put(
+            HOST_OWNER,
+            &tasty_memory::Scope::Workspace(1),
+            &super::handle_key(&task.id),
+            &tasty_memory::MemoryValue::Json(handle),
+            &Default::default(),
+        )
+        .unwrap();
+        let seq = AtomicU64::new(0);
+        TaskStore::new(mem, HOST_OWNER, &seq)
+            .cancel(1, &task.id, 2)
+            .unwrap();
+    });
+    // 취소는 저장됐지만 Run 이 끝난 것은 확인하지 못했다. 이 runner 가 쥔 몫도, 다른 runner 가
+    // 남긴 handle 의 몫도 tick 정리가 먼저 반환하지 않는다.
+    crate::budget::prune_waiting(&ctx, 1, exec.owned_runs());
+    ctx.with_store(|mem| assert_eq!(states(mem), vec![EntryState::Granted]));
+    crate::budget::prune_waiting(&ctx, 1, Default::default());
+    ctx.with_store(|mem| assert_eq!(states(mem), vec![EntryState::Granted]));
+    // 종료를 확인해 handle 을 지운 뒤에는 남은 몫을 반환한다.
+    ctx.with_store(|mem| {
+        mem.delete(
+            HOST_OWNER,
+            &tasty_memory::Scope::Workspace(1),
+            &super::handle_key(&task.id),
+            None,
+        )
+        .unwrap();
+    });
+    crate::budget::prune_waiting(&ctx, 1, Default::default());
     ctx.with_store(|mem| assert!(states(mem).is_empty()));
 }

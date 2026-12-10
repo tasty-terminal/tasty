@@ -44,18 +44,19 @@ pub(crate) fn resumes_after_restart(
     workspace_id: u32,
     task: &Task,
 ) -> bool {
+    match mem.get(&Scope::Workspace(workspace_id), &handle_key(&task.id)) {
+        Ok(Some(entry)) => handle_resumes(entry.value, task),
+        _ => false,
+    }
+}
+
+/// 읽은 handle 값이 [`resumes_after_restart`] 의 규칙(지금 회차의 Run·후처리 handle)에 맞는가.
+fn handle_resumes(value: MemoryValue, task: &Task) -> bool {
     let attempt = task.attempt.as_ref();
     let phase = attempt
         .and_then(|a| a.postprocess.as_ref())
         .map(|p| p.phase);
-    let Some(entry) = mem
-        .get(&Scope::Workspace(workspace_id), &handle_key(&task.id))
-        .ok()
-        .flatten()
-    else {
-        return false;
-    };
-    let MemoryValue::Json(value) = entry.value else {
+    let MemoryValue::Json(value) = value else {
         return false;
     };
     let saved_attempt = value.get(HANDLE_ATTEMPT_FIELD).and_then(Value::as_str);
@@ -76,9 +77,61 @@ pub(crate) fn resumes_after_restart(
     }
 }
 
+/// 재시작 뒤 runner task 의 예산 예약을 어떻게 할지. 프로세스 없이 살아 있는 대기도 유지하고,
+/// 판정할 수 없으면 반환하지 않는다(예산을 넘는 쪽보다 대기가 길어지는 쪽이 안전하다).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BudgetResume {
+    /// 지금 회차의 복원 대상 handle 로 이어 간다.
+    Keep,
+    /// handle 이 없거나 다른 회차의 것이거나 기한이 지난 대기다.
+    Return,
+    /// memory 를 읽지 못했거나 종결한 task 의 handle 이 남았다. 다음 복원이나 정리가 다시 판정한다.
+    Unknown,
+}
+
+/// 예산용 재시작 판정. [`resumes_after_restart`] 가 인정하는 Run·후처리 handle 에 더해 기한 안의
+/// `AwaitExternal`·`PolledDispatch`·`BarrierPoll` 도 복원되므로 유지한다. 기한이 지난
+/// `AwaitExternal` 은 복원하지 않고 실패로 확정하므로 반환한다. 종결한 task 라도 handle 이 남았으면
+/// 그 프로세스가 끝난 것을 아직 확인하지 못했으므로 판정하지 않는다. handle 은 한 번만 읽는다.
+pub(crate) fn budget_resumes_after_restart(
+    mem: &dyn MemoryStorage,
+    workspace_id: u32,
+    task: &Task,
+) -> BudgetResume {
+    let running = matches!(task.state, tasty_agent::TaskState::Running);
+    let value = match mem.get(&Scope::Workspace(workspace_id), &handle_key(&task.id)) {
+        Err(_) => return BudgetResume::Unknown,
+        Ok(None) => return BudgetResume::Return,
+        Ok(Some(_)) if !running => return BudgetResume::Unknown,
+        Ok(Some(entry)) => entry.value,
+    };
+    let MemoryValue::Json(json) = &value else {
+        return BudgetResume::Return;
+    };
+    let saved_attempt = json.get(HANDLE_ATTEMPT_FIELD).and_then(Value::as_str);
+    if saved_attempt != task.attempt.as_ref().map(|a| a.id.as_str()) {
+        return BudgetResume::Return;
+    }
+    let waits = match serde_json::from_value::<DispatchHandle>(json.clone()) {
+        Ok(DispatchHandle::AwaitExternal { deadline_ms, .. }) => deadline_ms > super::now_ms(),
+        Ok(DispatchHandle::PolledDispatch { .. } | DispatchHandle::BarrierPoll { .. }) => true,
+        _ => false,
+    };
+    if waits || handle_resumes(value, task) {
+        BudgetResume::Keep
+    } else {
+        BudgetResume::Return
+    }
+}
+
 /// 끝난 것을 확인한 회차의 점유를 반환한다. 그 사이 TTL 이 지나 다른 holder 가 쥔 자원은
-/// holder 가 달라 건드리지 않는다.
-pub(crate) fn release_own_holdings(mem: &mut dyn MemoryStorage, workspace_id: u32, task: &Task) {
+/// holder 가 달라 건드리지 않는다. 예산 예약을 지우지 못하면 오류를 돌려준다. 호출자가 그 오류를
+/// 남겨 다음 정리(runner tick 의 끝난 task 예약 반환)가 다시 반환한다.
+pub(crate) fn release_own_holdings(
+    mem: &mut dyn MemoryStorage,
+    workspace_id: u32,
+    task: &Task,
+) -> tasty_agent::Result<()> {
     if let Some(name) = own_semaphore(task)
         && let Err(e) =
             SemaphoreStore::new(&mut *mem, HOST_OWNER).release(workspace_id, &name, &task.id)
@@ -91,6 +144,10 @@ pub(crate) fn release_own_holdings(mem: &mut dyn MemoryStorage, workspace_id: u3
     {
         tracing::warn!("lease '{resource}' release for {} failed: {e}", task.id);
     }
+    let id = task.id.clone();
+    tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
+        .transact(|l| tasty_agent::budget::runner_forget(l, workspace_id, &id))
+        .map(|_| ())
 }
 
 impl HostExecutor {
