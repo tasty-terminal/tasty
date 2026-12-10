@@ -276,7 +276,7 @@ GitHub Actions에서 headless 잡을 재실행하면 두 보조 잡도 다시 �
 
 #### ARM64 잡은 릴리스에서만
 
-Linux ARM64·Windows ARM64의 빌드·검사 잡은 `release.yml`에만 둔다. push·PR 워크플로와 수동 점검
+Linux ARM64·Windows ARM64의 빌드·검사 잡은 `release.yml`에만 둔다. push·PR 워크플로와 수동 점검·릴리스 후보 패키징
 워크플로(`build-check.yml` 등)에는 ARM64 잡을 두지 않고, x64 러너에서 ARM64 타깃을 지정하는 교차 검사(`--target aarch64-*`)도
 두지 않는다. 그래서 ARM64에서만 깨지는 컴파일·패키징 회귀는 태그 release 실행(또는 release의 수동 실행)에서 처음 드러난다.
 
@@ -416,6 +416,8 @@ self-hosted 잡들은 러너를 공유하므로 실행 대기와 빌드 시간�
   대기하다 교체된다. 분리하면 Windows·Linux 잡은 macOS 러너 상태와 관계없이 끝까지 가고, macOS
   대기 run은 새 push가 취소하므로 쌓이지 않는다. 대신 macOS 잡도 실행 도중 다음 push에
   취소될 수 있다.
+- build-check는 잡이 길지만 release push와 수동 실행에서만 돈다. release에 새 push가 오면 앞선 후보의 패키징은
+  더 볼 필요가 없으므로 취소한다.
 - 다른 워크플로는 잡이 몇 분 안에 끝나 실행 도중 취소되는 일이 드물어 그대로 취소한다.
   잡이 push 간격만큼 길어지면 같은 방식을 검토한다.
 
@@ -550,7 +552,7 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
   `target`이 없던 실행이다. `clean: false`여도 checkout은 원격 URL이 다르거나 기존 저장소를 준비하지 못하면
   작업 폴더를 통째로 지우고(로그 `Deleting the contents of …`) 다시 받는다. 그때도 `Removing target/` 줄 없이
   `target-absent`로 시작한다.
-- 처음부터 빌드하는 잡: `build-check.yml`(수동 패키징)은 checkout에 `clean: true`를 적어 둔다. `release.yml`은
+- 처음부터 빌드하는 잡: `build-check.yml`(release push·수동 패키징)은 checkout에 `clean: true`를 적어 둔다. `release.yml`은
   기본값(`clean: true`)으로 태그 push와 수동 실행 모두 `target`을 지운다. 패키징 스크립트가 이전 실행의 산출물을
   고를 수 있어서다(`scripts/build-linux.sh`의 `ls -t target/debian/…`, `scripts/build-windows.ps1`의 DLL 수집).
   Windows x64 패키징 두 잡은 `windows-package/`에 체크아웃한다. 빌드는 러너 임시 폴더의 새 Git worktree에서
@@ -812,7 +814,7 @@ ASCII 중심 `strings`는 한글 이름을 놓친다. 로그에서 ignored와 �
 | Linux 기본 feature clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` (`check-linux-gui` 의 `cargo clippy (linux, gui)` 스텝과 같은 명령) | 해당 작업의 최종 검증. 패키지만 지정한 결과로 대신하지 않음 |
 | headless clippy | `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings` (`check-windows`와 같은 선택 범위, Linux CI는 `--exclude tasty-gallery` 추가) | headless 경로나 `cfg(not(feature = "gui"))` 코드를 바꿨을 때. 그 코드는 위 기본 feature clippy 에 보이지 않는다. `-D warnings` 라 workspace 멤버의 rustc·Clippy lint 경고는 하나라도 실패다. Cargo 자체 메시지(future-incompat 보고, build script 의 `cargo:warning`)는 실패로 바뀌지 않는다. `let_underscore_must_use` 도 같다 — 사유를 주석으로만 남기면 lint 가 발동할 수 있고, 충족된 문장 단위 `expect` 는 그 진단을 억제한다([error-handling](error-handling.md)의 「`clippy::let_underscore_must_use` 는 무엇을 세는가」) |
 | headless release clippy | `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings` (Linux CI는 `--exclude tasty-gallery` 추가) | debug 핸들러만 쓰는 정의나 `cfg(debug_assertions)` 경계를 바꿨을 때. 그 정의의 미사용 진단은 debug 조합의 clippy 에 보이지 않는다([headless 빌드 경계](headless-build-boundaries.md)). 판정 기준은 위 headless clippy 행과 같다 |
-| dist 빌드 | `bash scripts/build-macos-dmg.sh` · `./scripts/build-windows.ps1` · `bash scripts/build-linux.sh` | build-check.yml 수동 실행 |
+| dist 빌드 | `bash scripts/build-macos-dmg.sh` · `./scripts/build-windows.ps1` · `bash scripts/build-linux.sh` | build-check.yml: release 브랜치 push(머리 커밋과 관계없이)와 수동 실행. 태그 push는 부르지 않는다. develop push·PR에서는 돌지 않는다([릴리스 단계](release.md#릴리스-단계)) |
 
 ### 크레이트를 지목한 clippy 는 push 와 다른 feature 집합을 잰다
 

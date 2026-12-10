@@ -1,10 +1,14 @@
 name: Build Check
 
 # 패키지 빌드를 검사하고 산출물은 삭제한다.
-# self-hosted 러너의 부하를 제한하기 위해 수동으로만 실행한다.
+# self-hosted 러너의 부하를 제한하기 위해 평상시 push·PR에서는 돌지 않는다. 수동 실행과 release 브랜치 push에서만 돈다.
+# release push는 릴리스 후보다. 머리 커밋이 무엇이든(버전 커밋 포함) 패키징 결함을 태그 전에 드러내려고 여기서 돈다.
+# 태그 push는 브랜치 push가 아니라 이 워크플로를 부르지 않으므로 release.yml과 러너를 겹쳐 잡지 않는다. 기준: docs/dev-guide/release.md#릴리스-단계
 # ARM64(Linux·Windows) 패키지는 여기서 빌드하지 않고 release.yml에서만 빌드한다. 기준: docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만
 
 on:
+  push:
+    branches: [release]
   workflow_dispatch:
 
 # 같은 ref의 이전 실행을 취소해 러너가 중복 작업을 하지 않게 한다.

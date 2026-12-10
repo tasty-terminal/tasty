@@ -30,20 +30,17 @@
 
 ## main과 태그
 
-1. `main`을 `release`로 fast-forward한다(`git merge --ff-only release`). 릴리스 노트는 태그 커밋의 본문에서 만들므로 태그는 merge 커밋이 아니라 버전 커밋에 붙인다. `main`에 `release`에 없는 hotfix가 있어 fast-forward가 되지 않으면 먼저 `main`을 `release`에 역병합하고 그 위에서 버전 커밋을 만든다.
-2. 버전 커밋에 태그를 붙이고 `release`·`main`과 태그를 한 번에 push한다. `--atomic`이라 하나라도 거부되면 셋 다 갱신되지 않는다.
+릴리스 노트는 태그 커밋의 본문에서 만들므로 태그는 merge 커밋이 아니라 버전 커밋에 붙인다. 명령은 [릴리스 절차 §5](release.md#5-태그--push)에 있다.
 
-   ```bash
-   git tag vX.Y.Z
-   git push --atomic origin release main vX.Y.Z
-   ```
-
-3. 태그 push가 릴리스 워크플로(`release.yml`)를 시작한다. `create-release` 잡은 태그 커밋이 `origin/main`의 조상인지 먼저 확인하고, 아니면 실패한다. `main`에 반영하지 않은 커밋에 태그를 붙여도 릴리스되지 않는다.
+1. 버전 커밋을 `release`에 push하기 전에 `main`이 그 커밋으로 fast-forward되는지 확인한다(`git merge-base --is-ancestor origin/main <release sha>`). `main`에 `release`에 없는 hotfix가 있어 실패하면 먼저 `main`을 `release`에 역병합하고 그 위에서 버전 커밋을 만든다.
+2. 버전 커밋을 `release`에 push하고 그 SHA를 남긴다. 그 SHA의 Build Check 세 잡이 성공할 때까지 기다린다([릴리스 단계](release.md#릴리스-단계)). 실패하면 고침과 새 버전 커밋을 push하고 그 새 SHA로 다시 기다린다.
+3. 세 잡이 성공하면 로컬 `main`을 그 SHA로 fast-forward하고(`git merge --ff-only <sha>`) 그 SHA에 태그를 붙인다(`git tag -a vX.Y.Z <sha>`). push 직전에 `main` 끝·태그 대상·`origin/release` 끝이 그 SHA와 같은지 확인하고, `main`과 태그를 한 번에 push한다(`git push --atomic origin main vX.Y.Z`). `--atomic`이라 하나라도 거부되면 둘 다 갱신되지 않는다. 기다리는 사이 `release`에 새 커밋이 들어와 끝이 다르면 push하지 않고, 그 새 SHA로 세 잡 확인부터 다시 한다.
+4. 태그 push가 릴리스 워크플로(`release.yml`)를 시작한다. `create-release` 잡은 태그 커밋이 `origin/main`의 조상인지 먼저 확인하고, 아니면 실패한다. `main`에 반영하지 않은 커밋에 태그를 붙여도 릴리스되지 않는다.
 
 ## hotfix
 
 1. `main`에서 갈라 수정하고 `main`에 반영한다.
-2. `main`에서 본체 patch 버전을 올리고 그 버전 커밋에 태그를 붙여 `main`과 태그를 한 번에 push한다(`git push --atomic origin main vX.Y.Z`). `release`는 이 push에 넣지 않는다. 태그 커밋 확인은 [main과 태그](#main과-태그)의 3번과 같다.
+2. `main`에서 본체 patch 버전을 올리고 그 버전 커밋에 태그를 붙여 `main`과 태그를 한 번에 push한다(`git push --atomic origin main vX.Y.Z`). `release`는 이 push에 넣지 않는다. 태그 커밋 확인은 [main과 태그](#main과-태그)의 4번과 같다.
 3. `main`을 `release`와 `develop`에 역병합한다. 대상이 앞서 있으면 merge 커밋이 된다.
 4. 사이트를 승격한다. tasty-page `release` 검사가 Tasty `release`와 대조하므로 3번 뒤에 한다([사이트 게시](release.md#8-사이트-게시)).
 
@@ -70,7 +67,7 @@ merge 커밋은 아래 다섯 경우에만 만든다. 그 밖의 merge(작업 �
 
 ## CI
 
-`develop`·`release`·`main` push와 이 세 브랜치를 base로 한 PR에서 같은 검사가 돈다. 같은 커밋을 `develop`에서 `release`, `main`으로 fast-forward하면 그 커밋의 검사가 브랜치마다 한 번씩 다시 돈다. 실행 그룹은 ref마다 나뉘므로 한 브랜치의 push가 다른 브랜치의 실행을 취소하지 않는다. 트리거별 검사 목록은 [CI 가이드](ci-gates.md)에 있다.
+`develop`·`release`·`main` push와 이 세 브랜치를 base로 한 PR에서 같은 검사가 돈다. 예외로 `release` push는 패키징 빌드(`build-check.yml`의 Build Check 세 잡)도 시작한다([CI 가이드](ci-gates.md#사람이-실행하는-검사)의 dist 빌드 행, [릴리스 단계](release.md#릴리스-단계)). 같은 커밋을 `develop`에서 `release`, `main`으로 fast-forward하면 그 커밋의 검사가 브랜치마다 한 번씩 다시 돈다. 실행 그룹은 ref마다 나뉘므로 한 브랜치의 push가 다른 브랜치의 실행을 취소하지 않는다. 트리거별 검사 목록은 [CI 가이드](ci-gates.md)에 있다.
 
 ## tasty-page와의 관계
 
