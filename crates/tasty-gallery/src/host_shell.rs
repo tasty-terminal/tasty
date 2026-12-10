@@ -476,10 +476,13 @@ fn main_ui(ui: &mut egui::Ui, state: &GalleryState) {
     });
 }
 
-/// pagehead — h1 + intro + (Foundations 만) HowTo 3컬럼 배너.
-fn page_head(ui: &mut egui::Ui, theme: &Theme, category: Category) {
+/// pagehead — h1 + intro + (Foundations 만) HowTo 3컬럼 배너. 세 묶음 모두 갤러리 설명이라
+/// prose family로 그린다(tasty-page `vendor/gallery/parts/specimen.css`의 `.g-intro`, 사이트 `.design-head`).
+pub(crate) fn page_head(ui: &mut egui::Ui, theme: &Theme, category: Category) {
+    let prose = crate::fonts::prose_family(ui.ctx());
     ui.label(
         egui::RichText::new(category.label())
+            .family(prose.clone())
             .size(theme.font_size_prose_h1.value())
             .strong()
             .color(egui::Color32::from(theme.text_primary())),
@@ -487,6 +490,7 @@ fn page_head(ui: &mut egui::Ui, theme: &Theme, category: Category) {
     ui.add_space(theme.spacing_sm.value());
     ui.label(
         egui::RichText::new(category.intro())
+            .family(prose.clone())
             .size(theme.font_size_max.value())
             .color(egui::Color32::from(theme.text_secondary())),
     );
@@ -519,12 +523,14 @@ fn page_head(ui: &mut egui::Ui, theme: &Theme, category: Category) {
                     for (i, (k, v)) in cells.iter().enumerate() {
                         cols[i].label(
                             egui::RichText::new(k.to_uppercase())
+                                .family(prose.clone())
                                 .size(theme.font_size_micro.value())
                                 .color(egui::Color32::from(theme.accent_primary())),
                         );
                         cols[i].add_space(theme.spacing_xs.value());
                         cols[i].label(
                             egui::RichText::new(*v)
+                                .family(prose.clone())
                                 .size(theme.font_size_term_sm.value())
                                 .color(egui::Color32::from(theme.text_secondary())),
                         );

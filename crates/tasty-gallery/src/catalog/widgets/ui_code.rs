@@ -49,22 +49,41 @@ const MODAL_SAMPLE: &str = "Reset the permission with `tccutil reset`, then sign
 const CENTRED_SAMPLE: &str = "Create one with: `tasty agent task-create --workspace 1 ...`";
 
 /// `spec::spec`와 같은 제목·설명 배치. 설명 문장의 CLI 조각도 code run 으로 그린다.
+/// 제목과 설명 글자는 `spec::spec`처럼 prose family로 그리고, code run 은 mono 그대로 둔다.
 fn heading(ui: &mut egui::Ui, theme: &Theme, title: &str, when: &str) {
+    let prose = crate::fonts::prose_family(ui.ctx());
     ui.add_space(theme.spacing_xl.value());
     ui.label(
         egui::RichText::new(title)
+            .family(prose.clone())
             .size(theme.font_size_term_lg.value())
             .strong()
             .color(egui::Color32::from(theme.text_primary())),
     );
     ui.add_space(theme.spacing_xs.value());
-    ui_copy(
-        ui,
+    let mut job = ui_copy_job(
         theme,
         when,
         theme.font_size_body,
         egui::Color32::from(theme.text_secondary()),
+        ui.available_width(),
     );
+    for section in &mut job.sections {
+        if section.format.font_id.family == egui::FontFamily::Proportional {
+            section.format.font_id.family = prose.clone();
+        }
+    }
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let (rect, _) = ui.allocate_exact_size(ui_copy_size(theme, &galley), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        paint_ui_copy(
+            ui.painter(),
+            theme,
+            UiCodeContainer::Panel,
+            rect.min,
+            galley,
+        );
+    }
     ui.add_space(theme.spacing_md.value());
 }
 

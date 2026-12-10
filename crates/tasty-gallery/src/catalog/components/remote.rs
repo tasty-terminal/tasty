@@ -609,9 +609,9 @@ const FORM_WIDTH: LogicalPx = LogicalPx(460.0);
 pub fn draw_attach_form(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         for inline in [false, true] {
-            // 같은 폼을 두 개 그리므로 위젯 ID의 범위를 나눈다.
+            // 같은 폼을 두 개 그리므로 위젯 ID의 범위를 나눈다. 두 폼이 칸을 넘으면 다음 줄로 간다.
             ui.push_id(inline, |ui| {
-                ui.vertical(|ui| {
+                spec::wrap_item(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
                     kit::caption(
                         ui,
@@ -801,12 +801,17 @@ fn attach_form_card(ui: &mut egui::Ui, theme: &Theme, inline: bool) {
             // hint — 입력 컬럼(112+12)에 맞춰 들여쓴 캡션.
             ui.horizontal(|ui| {
                 ui.add_space((LABEL_COL + theme.spacing_md).value());
-                ui.label(
-                    egui::RichText::new(
-                        "Optional — an explicit path takes precedence over the port mode.",
+                // 시안 카드(maxWidth 460)처럼 입력 컬럼 안에서 줄을 바꾼다. 가로 배치의 글자는 기본으로
+                // 줄을 바꾸지 않아 카드를 넓힌다.
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "Optional — an explicit path takes precedence over the port mode.",
+                        )
+                        .size(theme.font_size_caption.value())
+                        .color(theme.text_muted().to_egui()),
                     )
-                    .size(theme.font_size_caption.value())
-                    .color(theme.text_muted().to_egui()),
+                    .wrap(),
                 );
             });
         });

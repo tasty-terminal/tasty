@@ -124,7 +124,8 @@ fn draw_form(
     ui.spacing_mut().item_spacing = egui::vec2(0.0, gap);
     let line_ui = theme.line_height_ui;
 
-    // 600 굵기는 굵은 UI 글꼴이 없어 크기와 색으로 근사한다(디자인 정합 지침 §타이포그래피).
+    // 600 굵기는 크기와 색으로 근사한다(디자인 정합 지침 §타이포그래피). 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는
+    // 등록돼 있지만 이 자리는 regular다.
     ui.label(
         egui::RichText::new(view.title)
             .size(theme.font_size_max.value())

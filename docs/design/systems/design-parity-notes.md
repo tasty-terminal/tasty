@@ -305,10 +305,11 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   넘긴다. em 자간 토큰은 생성 Theme 접근자(`generated_tracking.rs` 의 `letter_spacing_caps(font_size)`
   등)가 그 곱을 돌려준다. `LogicalPx` 상수로는 생성하지 않는다(`Skip::EmUnit`). 자간이
   빠진 자리가 남아 있다면 값이 아니라 그 자리에 아직 적용하지 않은 것이다.
-- **처방**: weight 는 크기+색으로 근사한다. 자간은 생성 접근자로, line-height 는 값이 준비되면 해당 API로 적용한다.
+- **처방**: 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)를 쓰는 자리(popup 제목, 플러그인 상세 이름) 밖의 weight 는 크기+색으로 근사한다. 자간은 생성 접근자로, line-height 는 값이 준비되면 해당 API로 적용한다.
 - **디자인 확인**: 권한 안내 모달의 제목(600)·도입부(semibold)·경로(medium)는 굵기 없이
-  `text-primary` 색으로만 본문과 구분하며, 디자인이 이 근사를 받아들였다. 굵은 UI 글꼴을
-  등록하기 전까지 다른 자리도 같은 근사를 쓴다.
+  `text-primary` 색으로만 본문과 구분하며, 디자인이 이 근사를 받아들였다. 굵은 UI family
+  (`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리들은 regular이고, 다른 regular
+  자리도 같은 근사를 쓴다.
 - **근거**: `crates/tasty-gallery/src/catalog/typography.rs` — specimen 은 지금 weight 축만
   기록하고 letter-spacing·line-height 토큰 값은 아직 싣지 않는다.
 

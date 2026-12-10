@@ -52,11 +52,16 @@ fn col(h: impl Into<egui::Color32>) -> egui::Color32 {
     h.into()
 }
 
+/// 설명 글자. 측정과 그리기가 같은 family를 쓰도록 설명은 모두 이 함수로 만든다.
+fn prose(ui: &egui::Ui, text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text).family(crate::fonts::prose_family(ui.ctx()))
+}
+
 /// 구역 제목과 아래 구분선을 그린다.
 pub fn section(ui: &mut egui::Ui, theme: &Theme, title: &str) {
     ui.add_space(theme.spacing_xl.value() + theme.spacing_lg.value());
     ui.label(
-        egui::RichText::new(title.to_uppercase())
+        prose(ui, title.to_uppercase())
             .size(theme.font_size_term_sm.value())
             .color(col(theme.text_muted())),
     );
@@ -72,7 +77,7 @@ pub fn spec(ui: &mut egui::Ui, theme: &Theme, title: &str, when: Option<&str>) {
     body_column(ui, |ui| {
         ui.add(
             egui::Label::new(
-                egui::RichText::new(title)
+                prose(ui, title)
                     .size(theme.font_size_term_lg.value())
                     .strong()
                     .color(col(theme.text_primary())),
@@ -83,7 +88,7 @@ pub fn spec(ui: &mut egui::Ui, theme: &Theme, title: &str, when: Option<&str>) {
             ui.add_space(theme.spacing_xs.value());
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(w)
+                    prose(ui, w)
                         .size(theme.font_size_body.value())
                         .color(col(theme.text_secondary())),
                 )
@@ -199,7 +204,7 @@ fn cluster_body(
 ) {
     ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
     ui.label(
-        egui::RichText::new(label.to_uppercase())
+        prose(ui, label.to_uppercase())
             .size(theme.font_size_micro.value())
             .color(col(theme.text_muted())),
     );
@@ -265,7 +270,10 @@ const META_STACK_MAX_W: LogicalPx = LogicalPx(900.0);
 /// 시안 `.dl`처럼 키 열은 가장 긴 키의 폭, 값 열은 남은 폭이다. 긴 값은 값 열 안에서 줄바꿈한다.
 fn meta_specs(ui: &mut egui::Ui, theme: &Theme, specs: &[(&str, &str)]) {
     meta_head(ui, theme, "Layout spec");
-    let font = egui::FontId::proportional(theme.font_size_term_sm.value());
+    let font = egui::FontId::new(
+        theme.font_size_term_sm.value(),
+        crate::fonts::prose_family(ui.ctx()),
+    );
     let key_w = ui.fonts(|f| {
         specs
             .iter()
@@ -288,7 +296,7 @@ fn meta_specs(ui: &mut egui::Ui, theme: &Theme, specs: &[(&str, &str)]) {
                     ui.set_min_width(key_w);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(*k)
+                            prose(ui, *k)
                                 .size(theme.font_size_term_sm.value())
                                 .color(col(theme.text_muted())),
                         )
@@ -303,7 +311,7 @@ fn meta_specs(ui: &mut egui::Ui, theme: &Theme, specs: &[(&str, &str)]) {
                 |ui| {
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(*v)
+                            prose(ui, *v)
                                 .size(theme.font_size_term_sm.value())
                                 .color(col(theme.text_primary())),
                         )
@@ -398,7 +406,7 @@ fn token_chip(ui: &mut egui::Ui, theme: &Theme, t: &TokenChip, font: &egui::Font
 
 fn meta_head(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.label(
-        egui::RichText::new(text.to_uppercase())
+        prose(ui, text.to_uppercase())
             .size(theme.font_size_micro.value())
             .color(col(theme.text_muted())),
     );
@@ -435,7 +443,7 @@ pub fn note(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     body_column(ui, |ui| {
         ui.add(
             egui::Label::new(
-                egui::RichText::new(text)
+                prose(ui, text)
                     .size(theme.font_size_term_sm.value())
                     .color(col(theme.text_muted())),
             )
@@ -470,7 +478,7 @@ fn accent_bar(ui: &mut egui::Ui, theme: &Theme, text: &str, accent: egui::Color3
             })
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(text)
+                    prose(ui, text)
                         .size(theme.font_size_term_sm.value())
                         .color(col(theme.text_secondary())),
                 );
@@ -495,3 +503,6 @@ fn hline(ui: &mut egui::Ui, theme: &Theme, color: egui::Color32) {
         egui::Stroke::new(theme.border_width.value(), color),
     );
 }
+
+#[cfg(test)]
+mod prose_tests;

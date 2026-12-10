@@ -7,6 +7,7 @@ description = "Theme ↔ egui adapter helpers (Visuals/Style apply, hint_text wr
 
 [dependencies]
 egui = "0.31"
+tasty-design-tokens = { path = "../tasty-design-tokens" }
 tasty-font-assets = { path = "../tasty-font-assets" }
 tasty-i18n = { path = "../tasty-i18n" }
 tasty-type-appearance = { path = "../tasty-type-appearance", features = ["egui-compat"] }

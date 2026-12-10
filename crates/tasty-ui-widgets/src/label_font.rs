@@ -224,6 +224,43 @@ mod tests {
         });
     }
 
+    /// 위 시험들은 sans와 mono의 첫 면이 다른 고정 fixture에서 `MONO_LINE_SANS_FAMILY` 계약을 잰다. 앱 구성
+    /// (공유 함수)에서는 Proportional과 mono의 첫 면이 같은 D2Coding이라 그 대조가 뜻이 없으므로, CJK 글자가
+    /// 섞인 라벨 galley가 같은 크기 mono의 행 높이와 baseline을 갖는지 잰다.
+    #[test]
+    fn in_the_app_fonts_a_ui_sans_label_keeps_the_mono_row_and_baseline() {
+        for language in ["ja", "zh-Hans"] {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(tasty_egui_theme::app_fonts::app_font_definitions(language, None).fonts);
+            let _full_output = ctx.run(egui::RawInput::default(), |ctx| {
+                for size in LABEL_SIZES {
+                    let galley = |family: egui::FontFamily, text: &str| {
+                        ctx.fonts(|f| {
+                            f.layout_no_wrap(
+                                text.to_owned(),
+                                egui::FontId::new(size, family),
+                                egui::Color32::WHITE,
+                            )
+                        })
+                    };
+                    let mono = galley(egui::FontFamily::Monospace, "H");
+                    let label = galley(label_font_family_for(language), "\u{8a2d}\u{5b9a} H");
+                    let row = |g: &egui::Galley| g.rows[0].height();
+                    assert!(
+                        (row(&label) - row(&mono)).abs() < 0.001,
+                        "{language} {size}px: label {} mono {}",
+                        row(&label),
+                        row(&mono)
+                    );
+                    let y = mono.rows[0].glyphs[0].pos.y;
+                    for glyph in &label.rows[0].glyphs {
+                        assert_eq!(glyph.pos.y, y, "{language} {size}px {:?}", glyph.chr);
+                    }
+                }
+            });
+        }
+    }
+
     /// 다른 언어의 라벨은 Monospace family 그대로라 체인이 달라지지 않는다.
     #[test]
     fn other_languages_do_not_take_the_ui_sans_chain() {

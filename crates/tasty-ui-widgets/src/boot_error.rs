@@ -209,7 +209,8 @@ fn title_row(ui: &mut egui::Ui, theme: &Theme, title: &str) {
                 .image(glyph, theme.boot_error_glyph().to_egui())
                 .paint_at(ui, rect);
         });
-        // 600 굵기는 굵은 UI 글꼴이 없어 크기와 색으로 근사한다(디자인 정합 지침 §타이포그래피).
+        // 600 굵기는 크기와 색으로 근사한다(디자인 정합 지침 §타이포그래피). 굵은 UI family(`tasty-ui-bold`, D2Coding Bold)는
+        // 등록돼 있지만 이 자리는 regular다.
         ui.add(
             egui::Label::new(
                 egui::RichText::new(title)

@@ -88,9 +88,13 @@ fn copy_hint() -> Vec<String> {
 }
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
+    // 표본에 관한 설명과 Case 제목은 갤러리 설명이라 prose family로 그린다(`spec`의 설명과 같다).
+    // 예제 안 toast 글자는 앱 글꼴 그대로다.
+    let prose = crate::fonts::prose_family(ui.ctx());
     ui.label(
         egui::RichText::new("ToastViewProps + draw_toast_scopes — 본체와 공유하는 그리기 함수.")
             .small()
+            .family(prose.clone())
             .color(egui::Color32::from(theme.text_muted())),
     );
     vspace(ui, theme.spacing_xs);
@@ -99,6 +103,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             "Wrapper: src/adapters/ui/toast.rs::ToastManager::draw (상태 관리 + view 호출)",
         )
         .small()
+        .family(prose.clone())
         .color(egui::Color32::from(theme.text_muted())),
     );
     vspace(ui, theme.spacing_md);
@@ -108,6 +113,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui.label(
             egui::RichText::new("Case 1 — Info (blue accent, alpha=1.0)")
                 .strong()
+                .family(prose.clone())
                 .color(egui::Color32::from(theme.text_primary())),
         );
         vspace(ui, STRUCT_GAP_2);
@@ -129,6 +135,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui.label(
             egui::RichText::new("Case 2 — Success (green accent)")
                 .strong()
+                .family(prose.clone())
                 .color(egui::Color32::from(theme.text_primary())),
         );
         vspace(ui, STRUCT_GAP_2);
@@ -150,6 +157,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui.label(
             egui::RichText::new("Case 3 — Warning (yellow accent)")
                 .strong()
+                .family(prose.clone())
                 .color(egui::Color32::from(theme.text_primary())),
         );
         vspace(ui, STRUCT_GAP_2);
@@ -171,6 +179,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui.label(
             egui::RichText::new("Case 4 — Error (red accent)")
                 .strong()
+                .family(prose.clone())
                 .color(egui::Color32::from(theme.text_primary())),
         );
         vspace(ui, STRUCT_GAP_2);
@@ -192,6 +201,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui.label(
             egui::RichText::new("Case 5 — 긴 본문 (카드 폭 상한 toast-max-width 320 안에서 줄바꿈 wrap)")
                 .strong()
+                .family(prose.clone())
                 .color(egui::Color32::from(theme.text_primary())),
         );
         vspace(ui, STRUCT_GAP_2);
@@ -221,6 +231,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                      여섯 번째가 오면 가장 오래된 것이 빠지며 \"+N more\" 행은 없다.",
             )
             .strong()
+            .family(prose.clone())
             .color(egui::Color32::from(theme.text_primary())),
         );
         vspace(ui, STRUCT_GAP_2);
@@ -276,6 +287,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                      불투명도는 등장·소멸 페이드에만 쓴다. 그리기 함수는 시간을 재지 않는다.",
             )
             .small()
+            .family(prose.clone())
             .color(egui::Color32::from(theme.text_muted())),
         );
     });
