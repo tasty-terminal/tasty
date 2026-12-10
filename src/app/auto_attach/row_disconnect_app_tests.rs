@@ -820,3 +820,149 @@ fn after_a_restart_a_force_detached_row_shows_the_held_copy() {
     assert!(!app.remote.active.contains(&ROW));
     assert_eq!(popup_kind_of(&mut app, ROW), K::Held);
 }
+
+/// 원격 workspace 가 다른 행인 정상 단절 행. 세션은 끊긴 단계다.
+const PLAIN_ROW: u32 = 9_300;
+
+/// 다른 곳에서 닫힌 행 `ROW`(형상 유무는 `with_shape`)와 정상 단절 행 `PLAIN_ROW` 를 둔다. `ROW` 의
+/// 세션이 있으면 그 연결로 나간 프레임을 돌려준다.
+fn closed_and_plain_rows(
+    event_loop: &winit::event_loop::EventLoop<crate::AppEvent>,
+    with_shape: bool,
+) -> (
+    App,
+    Option<std::sync::mpsc::Receiver<tasty_remote::connection::QueuedFrame>>,
+) {
+    let mut app = saved_row_app(event_loop, None);
+    let mut plain = crate::model::Workspace::new_with_terminal_marker(
+        PLAIN_ROW,
+        "remote plain".to_string(),
+        PLAIN_ROW + 1,
+        PLAIN_ROW + 2,
+        PLAIN_ROW + 3,
+    );
+    plain.mirror = true;
+    plain.remote_row = Some(crate::model::RemoteBinding {
+        profile: binding().profile,
+        remote_workspace: 4,
+    });
+    let engine = app.saved_remote_row_engine(ROW).expect("the row engine");
+    app.engines
+        .get_mut(engine)
+        .expect("the row engine")
+        .push_mirror_workspace(plain);
+    let mut session = crate::app::attach_client::tests::test_session(PLAIN_ROW, HashMap::new());
+    session.state.saved_row = Some(PLAIN_ROW);
+    session.state.remote_workspace = 4;
+    session.state.phase = SessionState::Disconnected;
+    app.remote.sessions.push(session);
+    let frames = with_shape.then(|| {
+        let (mut session, frames) =
+            crate::app::attach_client::tests::test_session_with_frames(ROW, HashMap::new());
+        session.state.saved_row = Some(ROW);
+        session.state.remote_workspace = binding().remote_workspace;
+        session.state.phase = SessionState::Disconnected;
+        app.remote.sessions.push(session);
+        frames
+    });
+    app.remote.refusals.note(
+        ROW,
+        tasty_remote::refusal::RowNoticeKind::RemoteWorkspaceMissing,
+        &binding(),
+    );
+    (app, frames)
+}
+
+/// 저장 행을 지우는 journal 요청을 들인 행 ID. 재시작 뒤 복원하지 않을 행이다.
+fn removed_saved_rows(app: &App) -> Vec<u64> {
+    app.journal
+        .pending_requests()
+        .into_iter()
+        .filter(|(method, params)| method == "intent.remote-row" && params["remove"] == true)
+        .filter_map(|(_, params)| params["id"].as_u64())
+        .collect()
+}
+
+/// 다른 곳에서 닫힌 행의 연결 팝업을 누른 것처럼 팝업이 고른 동작을 그 행 ID 로 보낸다.
+fn press_popup_button(app: &mut App, row: u32) -> crate::intent::SavedRowAction {
+    let action =
+        crate::adapters::ui::popup::remote_row::remote_row_popup_action(popup_kind_of(app, row));
+    assert!(app.take_saved_row_intent(&crate::intent::Intent::SavedRow {
+        workspace_id: row,
+        action,
+    }));
+    action
+}
+
+/// Given 다른 곳에서 닫힌 행(형상 있음·없음)과 정상 단절 행, When 닫힌 행의 연결 팝업 버튼을 누르면,
+/// Then 그 행만 이 Tasty 에서 없어지고 저장 항목도 지운다. 새 연결과 원격 닫기는 보내지 않는다.
+/// 정상 단절 행은 남고, 그 팝업의 같은 버튼은 연결이다.
+fn closing_a_closed_row_from_its_popup(with_shape: bool) {
+    use crate::intent::SavedRowAction as A;
+    use tasty_ui_widgets::RemoteRowPopupKind as K;
+    let event_loop = event_loop();
+    let (mut app, frames) = closed_and_plain_rows(&event_loop, with_shape);
+    assert_eq!(popup_kind_of(&mut app, ROW), K::Closed);
+    let plain_kind = popup_kind_of(&mut app, PLAIN_ROW);
+    assert_ne!(plain_kind, K::Closed);
+    assert_eq!(
+        crate::adapters::ui::popup::remote_row::remote_row_popup_action(plain_kind),
+        A::Connect,
+        "the same button of a plainly disconnected row connects"
+    );
+    park_row_window(&mut app);
+
+    assert_eq!(press_popup_button(&mut app, ROW), A::CloseLocally);
+    assert!(
+        app.saved_row_binding(ROW).is_none(),
+        "the pressed row is gone"
+    );
+    assert!(
+        app.saved_row_binding(PLAIN_ROW).is_some(),
+        "the other row stays"
+    );
+    assert!(
+        app.remote
+            .sessions
+            .iter()
+            .all(|session| session.state.local_workspace != ROW)
+    );
+    assert_eq!(
+        app.remote.sessions.len(),
+        1,
+        "the plain row keeps its session"
+    );
+    assert_eq!(removed_saved_rows(&app), [u64::from(ROW)]);
+    assert!(app.state.mirror_attempts.connection_snapshot().is_empty());
+    assert!(app.state.mirror_attempts.endpoint_snapshot().is_empty());
+    assert!(!app.remote.active.contains(&ROW));
+    assert!(!app.remote.active.contains(&PLAIN_ROW));
+    if let Some(frames) = frames {
+        let structural = frames
+            .try_iter()
+            .filter_map(|queued| {
+                serde_json::from_slice::<tasty_ipc::stream::StreamControl>(&queued.frame.payload)
+                    .ok()
+            })
+            .filter(|control| {
+                matches!(
+                    control,
+                    tasty_ipc::stream::StreamControl::StructuralOp { .. }
+                )
+            })
+            .count();
+        assert_eq!(structural, 0, "no server close is sent");
+    }
+}
+
+#[test]
+fn a_closed_row_with_its_shape_closes_locally_from_its_popup() {
+    alone!("a_closed_row_with_its_shape_closes_locally_from_its_popup");
+    closing_a_closed_row_from_its_popup(true);
+}
+
+#[test]
+fn a_closed_row_without_a_shape_closes_locally_from_its_popup() {
+    alone!("a_closed_row_without_a_shape_closes_locally_from_its_popup");
+    closing_a_closed_row_from_its_popup(false);
+}

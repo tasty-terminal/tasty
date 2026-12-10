@@ -691,6 +691,21 @@ impl JournalApplication {
             .collect()
     }
 
+    /// 아직 끝나지 않은 요청의 메서드와 인자. 접수 순서다. App 시험이 무엇을 들였는지 본다.
+    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    pub(crate) fn pending_requests(&self) -> Vec<(String, serde_json::Value)> {
+        self.commands
+            .pending
+            .values()
+            .map(|pending| {
+                (
+                    pending.request.method.clone(),
+                    pending.request.params.clone(),
+                )
+            })
+            .collect()
+    }
+
     pub(crate) fn requests_needing_resolution(&self) -> Vec<(u64, JsonRpcRequest)> {
         self.commands
             .pending

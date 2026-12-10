@@ -203,6 +203,24 @@ pub(crate) fn popup_kind(
     }
 }
 
+/// 팝업 버튼을 눌렀을 때 행에 할 동작. 다른 곳에서 닫힌 행은 같은 원격 workspace 로 다시 붙을 수 없어
+/// 행을 이 Tasty 에서 없앤다(연결도 원격 닫기도 시작하지 않는다). 나머지는 연결한다.
+pub(crate) fn remote_row_popup_action(kind: RemoteRowPopupKind) -> crate::intent::SavedRowAction {
+    use crate::intent::SavedRowAction as A;
+    use RemoteRowPopupKind as K;
+    match kind {
+        K::Closed => A::CloseLocally,
+        K::Connecting
+        | K::Idle
+        | K::Failed
+        | K::Reconnecting
+        | K::GaveUp
+        | K::User
+        | K::Server
+        | K::Held => A::Connect,
+    }
+}
+
 fn width() -> LogicalPx {
     let th = theme::theme();
     let zoomed = REMOTE_ROW_POPUP_WIDTH * th.ui_zoom;
@@ -324,7 +342,7 @@ fn draw(
         dispatch(
             crate::intent::Intent::SavedRow {
                 workspace_id: row,
-                action: crate::intent::SavedRowAction::Connect,
+                action: remote_row_popup_action(kind),
             }
             .from_user_menu(REMOTE_ROW_POPUP_ID),
         );
@@ -445,6 +463,26 @@ mod tests {
             popup_kind(RemoteRowState::Reconnecting, RowView::default(), false),
             K::Reconnecting
         );
+    }
+
+    /// 버튼 동작은 종류만으로 정해진다. 다른 곳에서 닫힌 행만 로컬 닫기이고 나머지는 연결이다.
+    #[test]
+    fn only_a_closed_row_popup_closes_the_row_locally() {
+        use crate::intent::SavedRowAction as A;
+        let table = [
+            (K::Connecting, A::Connect),
+            (K::Idle, A::Connect),
+            (K::Failed, A::Connect),
+            (K::Reconnecting, A::Connect),
+            (K::GaveUp, A::Connect),
+            (K::User, A::Connect),
+            (K::Server, A::Connect),
+            (K::Held, A::Connect),
+            (K::Closed, A::CloseLocally),
+        ];
+        for (kind, action) in table {
+            assert_eq!(remote_row_popup_action(kind), action, "{kind:?}");
+        }
     }
 
     fn layout(workspace_id: u32) -> crate::adapters::ui::LayoutContext {
