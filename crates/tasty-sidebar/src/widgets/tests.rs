@@ -7,6 +7,8 @@ use super::*;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{NotificationSummary, NotificationTone};
 
+mod splits;
+
 /// 제품의 세 UI 배율.
 const ZOOMS: [f32; 3] = [0.85, 1.0, 1.2];
 const WIDTH: f32 = 180.0;

@@ -1,4 +1,4 @@
-//! 도구 모음 위젯: 구분선 아래에 항목 목록의 버튼을 차례로 놓는다.
+//! 도구 모음 위젯: 위 여백 아래에 항목 목록의 버튼을 차례로 놓는다. 위젯 사이 선은 사이드바 목록이 긋는다.
 
 use super::super::view::{
     DrawSink, DropdownTail, SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_item,
@@ -12,8 +12,8 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::STRUCT_GAP_2;
 use tasty_ui_widgets::{ControlSize, vspace};
 
-/// 구분선이 차지하는 세로 길이. egui `Separator`의 기본값과 같다.
-const SEPARATOR_SPACING: LogicalPx = LogicalPx(6.0);
+/// 항목 앞 위 여백. 예전 egui `Separator`가 차지하던 길이(기본값)와 같다.
+const TOP_SPACE: LogicalPx = LogicalPx(6.0);
 
 /// 도구 모음에 넣는 항목.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,10 +33,10 @@ pub(crate) const DEFAULT_ITEMS: [ToolbarItem; 3] = [
     ToolbarItem::Settings,
 ];
 
-/// 도구 모음의 길이: 구분선, 항목마다 위 간격과 버튼 높이, 아래 여백.
+/// 도구 모음의 길이: 위 여백, 항목마다 위 간격과 버튼 높이, 아래 여백.
 pub(crate) fn length(th: &Theme, items: &[ToolbarItem]) -> LogicalPx {
     LogicalPx(
-        SEPARATOR_SPACING.value()
+        TOP_SPACE.value()
             + items.len() as f32 * (STRUCT_GAP_2.value() + btn_height(th))
             + th.spacing_sm.value(),
     )
@@ -53,7 +53,7 @@ pub(crate) fn draw(
 ) {
     let th = props.theme;
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.add(egui::Separator::default().spacing(SEPARATOR_SPACING.value()));
+    vspace(ui, TOP_SPACE);
 
     for item in items {
         vspace(ui, STRUCT_GAP_2);
@@ -104,10 +104,10 @@ fn spec_height(th: &Theme, item: &ToolbarItemSpec<'_>) -> f32 {
     }
 }
 
-/// 항목 목록을 받은 도구 모음의 길이: 구분선, 항목마다 위 간격과 항목 높이, 아래 여백.
+/// 항목 목록을 받은 도구 모음의 길이: 위 여백, 항목마다 위 간격과 항목 높이, 아래 여백.
 pub(crate) fn spec_length(th: &Theme, items: &[ToolbarItemSpec<'_>]) -> LogicalPx {
     LogicalPx(
-        SEPARATOR_SPACING.value()
+        TOP_SPACE.value()
             + items
                 .iter()
                 .map(|item| STRUCT_GAP_2.value() + spec_height(th, item))
@@ -132,7 +132,7 @@ pub(crate) fn draw_specs(
     }
     let th = props.theme;
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.add(egui::Separator::default().spacing(SEPARATOR_SPACING.value()));
+    vspace(ui, TOP_SPACE);
     for (index, item) in items.iter().enumerate() {
         vspace(ui, STRUCT_GAP_2);
         let open = item.action == ItemAction::Tools && tools_open;

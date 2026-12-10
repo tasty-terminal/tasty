@@ -147,6 +147,13 @@ impl BayWidget {
         }
     }
 
+    /// 사이드바 목록의 `position`번째(0부터)에 선 이 위젯 위 끝에 위젯 사이 선을 그을지. 첫 위젯 앞에는 긋지 않고,
+    /// 워크스페이스 목록은 제 머리(heading과 그 아래 선, 또는 첫 카테고리 머리의 위 테두리)로 시작하므로 긋지 않는다.
+    /// 마지막 위젯 뒤에도 긋지 않는다(정본 `bay.jsx` 위젯 사이 선 규칙, tasty-page 6a46b01ddd).
+    pub(super) const fn split_above(self, position: usize) -> bool {
+        position > 0 && !matches!(self, Self::Workspaces)
+    }
+
     /// 받은 자리 밖으로 그리지 않게 자를지. 워크스페이스 목록은 안쪽 스크롤 영역이 자른다.
     const fn clips_to_slot(self) -> bool {
         !matches!(self, Self::Workspaces)
@@ -186,6 +193,19 @@ impl BayWidget {
     }
 }
 
+/// 사이드바 위젯 사이 선: 위젯 자리 위 끝의 1px(`border-width`, `separator`, 바 전폭, 들임 없음). 선은 그리기만
+/// 하고 포인터를 받지 않는다.
+fn paint_split(ui: &egui::Ui, th: &tasty_type_appearance::theme::Theme, slot: egui::Rect) {
+    ui.painter().hline(
+        slot.x_range(),
+        slot.top(),
+        egui::Stroke::new(
+            th.border_width.value(),
+            th.separator.to_egui_premultiplied(),
+        ),
+    );
+}
+
 /// `side` 변의 Bay에 위젯 목록(`specs`)을 세로로 그린다. `ui`의 남은 영역이 Bay다.
 ///
 /// 고정 길이의 합이 Bay보다 길면 Bay 전체를 스크롤한다. 넘치지 않으면 스크롤 영역을 만들지 않는다. 스크롤 영역을
@@ -220,12 +240,12 @@ pub(super) fn draw_stack(
         ui.advance_cursor_after_rect(content);
         // 자리는 목록 순서로 정하고, 그리기는 고정 위젯 다음에 워크스페이스 목록 순서다. 목록의
         // 스크롤 영역은 클립을 위아래로 조금 넓히므로 경계에서 겹칠 때의 우선순위를 그대로 둔다.
-        let slots = stack.iter().zip(&solved.spans);
+        let slots = stack.iter().enumerate().zip(&solved.spans);
         let fixed_first = slots
             .clone()
-            .filter(|((_, spec), _)| spec.kind.clips_to_slot())
-            .chain(slots.filter(|((_, spec), _)| !spec.kind.clips_to_slot()));
-        for ((index, spec), span) in fixed_first {
+            .filter(|((_, (_, spec)), _)| spec.kind.clips_to_slot())
+            .chain(slots.filter(|((_, (_, spec)), _)| !spec.kind.clips_to_slot()));
+        for ((position, (index, spec)), span) in fixed_first {
             let kind = spec.kind;
             let slot = egui::Rect::from_min_size(
                 egui::pos2(origin.x, origin.y + span.offset.value()),
@@ -250,6 +270,9 @@ pub(super) fn draw_stack(
                 header_collapse,
             };
             kind.draw(&mut child, props, spec, place, sink);
+            if kind.split_above(position) {
+                paint_split(ui, props.theme, slot);
+            }
         }
     };
 

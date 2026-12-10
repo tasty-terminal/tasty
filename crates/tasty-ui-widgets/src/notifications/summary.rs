@@ -45,22 +45,29 @@ pub fn notification_summary(
     th: &Theme,
     props: &NotificationSummary<'_>,
 ) -> egui::Response {
-    paint_summary(ui, th, props).on_hover_text(props.tooltip)
+    paint_summary(ui, th, props, true).on_hover_text(props.tooltip)
 }
 
 /// 알림 요약을 그리고 툴팁을 `placement` 쪽(작업 영역 쪽)에 띄운다. 이번 패스에 보인 툴팁 사각형을 함께 돌려준다.
+/// 위 끝 선은 그리지 않는다. 사이드바 위젯 사이 선은 사이드바 목록이 긋는다.
 pub fn notification_summary_toward(
     ui: &mut egui::Ui,
     th: &Theme,
     props: &NotificationSummary<'_>,
     placement: crate::TooltipPlacement,
 ) -> (egui::Response, Option<egui::Rect>) {
-    let response = paint_summary(ui, th, props);
+    let response = paint_summary(ui, th, props, false);
     let tip = crate::hover_tooltip_toward(ui, th, &response, props.tooltip, placement);
     (response, tip)
 }
 
-fn paint_summary(ui: &mut egui::Ui, th: &Theme, props: &NotificationSummary<'_>) -> egui::Response {
+/// `top_rule`이면 위 끝에 1px 선(`separator`)을 긋는다.
+fn paint_summary(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    props: &NotificationSummary<'_>,
+    top_rule: bool,
+) -> egui::Response {
     let any = props.counts.iter().any(|n| *n > 0);
     let badge = badges_size(ui, th, props.counts);
     let pad = th.notification_summary_pad().value();
@@ -71,14 +78,16 @@ fn paint_summary(ui: &mut egui::Ui, th: &Theme, props: &NotificationSummary<'_>)
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let button = rect.shrink(pad);
-    ui.painter().hline(
-        rect.x_range(),
-        rect.top(),
-        egui::Stroke::new(
-            th.border_width.value(),
-            th.separator.to_egui_premultiplied(),
-        ),
-    );
+    if top_rule {
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top(),
+            egui::Stroke::new(
+                th.border_width.value(),
+                th.separator.to_egui_premultiplied(),
+            ),
+        );
+    }
     if props.open || props.hover || response.hovered() {
         let color = if props.open {
             th.notification_summary_bg_open()
