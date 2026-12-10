@@ -10,11 +10,8 @@ use tasty_type_geometry::length::PhysicalPx;
 /// (lowercase `l`, single space — verified against NAVER Ver 1.3.2).
 pub const D2CODING_FAMILY: &str = "D2Coding ligature";
 
-/// D2Coding ligature Regular ttf bytes embedded at compile time (OFL 1.1).
-pub const D2CODING_REGULAR_TTF: &[u8] = include_bytes!("../assets/D2Coding-ligature-Regular.ttf");
-
-/// D2Coding ligature Bold ttf bytes embedded at compile time (OFL 1.1).
-pub const D2CODING_BOLD_TTF: &[u8] = include_bytes!("../assets/D2Coding-ligature-Bold.ttf");
+/// D2Coding ligature Regular·Bold ttf bytes (OFL 1.1). 바이트는 의존 없는 `tasty-font-assets`가 갖는다.
+pub use tasty_font_assets::{D2CODING_BOLD_TTF, D2CODING_REGULAR_TTF};
 
 /// Font metrics for monospace grid layout.
 pub struct FontMetrics {

@@ -11,12 +11,12 @@ fn font_bytes_are_validated_before_they_leave_the_reader() {
         tasty_i18n::font::read_validated(&path, 0),
         Err(tasty_i18n::font::LocaleFontError::Parse)
     ));
-    let valid = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
+    let valid = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
     std::fs::write(&path, valid).unwrap();
     assert_eq!(tasty_i18n::font::read_validated(&path, 0).unwrap(), valid);
 }
 
-const VALID: &[u8] = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
+const VALID: &[u8] = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
 
 /// Returns the font with its `hhea` ascender and descender replaced.
 fn with_hhea_height(ascender: i16, descender: i16) -> Vec<u8> {

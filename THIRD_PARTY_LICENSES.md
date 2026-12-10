@@ -32,7 +32,7 @@ crates.io `epaint_default_fonts` 0.31.1 패키지의 `fonts/` 폴더에 있는 �
 
 - 출처: NAVER Corporation — https://github.com/naver/d2-coding-font (옛 이름 `naver/d2codingfont` 는 이 주소로 넘어갑니다)
 - 버전: Ver 1.3.2 (2018-05-24)
-- 적용 범위: `crates/tasty-font/assets/D2Coding-ligature-Regular.ttf`, `crates/tasty-font/assets/D2Coding-ligature-Bold.ttf`
+- 적용 범위: `crates/tasty-font-assets/assets/D2Coding-ligature-Regular.ttf`, `crates/tasty-font-assets/assets/D2Coding-ligature-Bold.ttf`
 - 라이선스: SIL Open Font License, Version 1.1 (OFL 1.1)
 - 라이선스 본문: [`LICENSES/D2Coding-OFL.txt`](LICENSES/D2Coding-OFL.txt) — upstream 태그 `VER1.3.3`
   (커밋 `d95bc36438113099566bb39064334608955c2612`)의 `OFL.txt` 와 바이트 동일

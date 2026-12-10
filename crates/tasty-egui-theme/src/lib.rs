@@ -538,7 +538,8 @@ pub fn install_locale_font_fallback(
 mod system_cjk_tests {
     use super::*;
 
-    const D2CODING: &[u8] = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
+    const D2CODING: &[u8] =
+        include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
     const OTHER_LOCALES: &[&str] = &["en", "ko", "ja", "zh-CN", ""];
 
     #[test]
@@ -812,7 +813,7 @@ mod locale_font_tests {
             .tempdir()
             .unwrap();
         let path = valid_dir.path().join("valid.ttf");
-        let bytes = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
+        let bytes = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
         std::fs::write(&path, bytes).unwrap();
         let mut fonts = egui::FontDefinitions::default();
         let before = fonts.families.clone();
@@ -852,7 +853,7 @@ mod locale_font_tests {
     fn the_locale_font_face_number_reaches_egui() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("collection.ttc");
-        let font = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
+        let font = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
         std::fs::write(&path, collection_of_two(font)).unwrap();
         let mut fonts = egui::FontDefinitions::default();
         install_locale_font_fallback(&mut fonts, &path, 1).unwrap();
@@ -865,7 +866,7 @@ mod locale_font_tests {
         let path = dir.path().join("valid.ttf");
         std::fs::write(
             &path,
-            include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf"),
+            include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf"),
         )
         .unwrap();
         let mut fonts = egui::FontDefinitions::default();

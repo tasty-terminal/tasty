@@ -10,7 +10,7 @@ use egui::epaint::text::{FontData, FontDefinitions, FontFamily};
 use egui::epaint::{Primitive, TextureAtlas};
 use egui::{Color32, Context, FontId, RawInput};
 
-const VALID: &[u8] = include_bytes!("../../tasty-font/assets/D2Coding-ligature-Regular.ttf");
+const VALID: &[u8] = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
 
 const ATLAS_SIDE: usize = 2048;
 const FAMILY: &str = "probe";

@@ -13,6 +13,7 @@ wgpu = { version = "24", optional = true }
 
 tracing = "0.1"
 
+tasty-font-assets = { path = "../tasty-font-assets" }
 tasty-type-geometry = { path = "../tasty-type-geometry" }
 tasty-utils = { path = "../tasty-utils" }
 

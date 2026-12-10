@@ -1,0 +1,9 @@
+[package]
+name = "tasty-font-assets"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Bundled D2Coding font bytes shared by the font registry, the egui theme, and plugins"
+
+[lints]
+workspace = true

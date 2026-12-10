@@ -5969,6 +5969,7 @@ version = "0.1.0"
 dependencies = [
  "cosmic-text",
  "rustc-hash 2.1.1",
+ "tasty-font-assets",
  "tasty-type-geometry",
  "tasty-utils",
  "tempfile",
@@ -5976,6 +5977,10 @@ dependencies = [
  "unicode-script",
  "wgpu",
 ]
+
+[[package]]
+name = "tasty-font-assets"
+version = "0.1.0"
 
 [[package]]
 name = "tasty-gallery"
