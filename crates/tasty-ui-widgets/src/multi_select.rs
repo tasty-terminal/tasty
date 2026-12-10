@@ -106,7 +106,7 @@ fn take_nav_keys(ui: &egui::Ui) -> NavKeys {
 }
 
 /// 팝업 안을 누르면 트리거 포커스를 되찾아 키보드 조작을 이어갈 수 있도록 감지한다.
-fn pressed_inside_popup(ui: &egui::Ui, popup_id: egui::Id) -> bool {
+pub(crate) fn pressed_inside_popup(ui: &egui::Ui, popup_id: egui::Id) -> bool {
     let Some(rect) = ui.memory(|m| m.area_rect(popup_id)) else {
         return false;
     };

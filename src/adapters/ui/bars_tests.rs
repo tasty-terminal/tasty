@@ -887,3 +887,63 @@ fn the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away() {
         Some(CollapseSource::Item { n: 1, index: 0 })
     );
 }
+
+/// 같은 사이드바에 Tools가 둘이고 앞의 것이 스크롤로 완전히 가려지면, 튜토리얼은 그 변을 건너뛰지 않고 보이는 뒤의
+/// Tools를 가리킨다. 앞의 것이 보이는 동안은 앞의 것이다.
+#[test]
+fn the_tutorial_finds_the_visible_tools_in_list_order() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    {
+        // 도구 모음 1·2(Tools 하나씩)를 긴 로고 앞뒤에 둔다.
+        let bars = &mut engine.runtime.settings.bars;
+        bars.left.widgets = vec![
+            BarWidgetSettings::toolbar(1, crate::settings::WidgetLength::Px(92)),
+            BarWidgetSettings::new(
+                crate::settings::WidgetKind::Logo,
+                crate::settings::WidgetLength::Px(1500),
+            ),
+            BarWidgetSettings::new(
+                crate::settings::WidgetKind::Workspaces,
+                crate::settings::WidgetLength::Px(40),
+            ),
+            BarWidgetSettings::toolbar(2, crate::settings::WidgetLength::Px(92)),
+        ];
+        bars.toolbars
+            .insert("1".to_string(), vec!["tools".to_string()]);
+        bars.toolbars
+            .insert("2".to_string(), vec!["tools".to_string()]);
+        bars.next_toolbar = 3;
+    }
+    let ctx = egui::Context::default();
+    let read = |ctx: &egui::Context, engine: &EngineRead<'_>| {
+        tutorial_anchor(ctx, engine.settings, SidebarAnchor::Tools)
+    };
+    frame(&ctx, &mut state, &engine.read(), vec![], read);
+    let (first, _) = frame(&ctx, &mut state, &engine.read(), vec![], read);
+    let first = first.expect("the first Tools shows before any scroll");
+    let over_logo = egui::pos2(100.0, 400.0);
+    frame(
+        &ctx,
+        &mut state,
+        &engine.read(),
+        vec![
+            egui::Event::PointerMoved(over_logo),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -100_000.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        read,
+    );
+    let mut last = None;
+    for _ in 0..30 {
+        last = frame(&ctx, &mut state, &engine.read(), vec![], read).0;
+    }
+    let second = last.expect("the second Tools stands in for the scrolled-away first");
+    assert!(
+        second.top() > first.bottom(),
+        "the anchor is the later Tools: {first:?} {second:?}"
+    );
+}

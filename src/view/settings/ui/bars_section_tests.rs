@@ -1,5 +1,5 @@
-//! Appearance › Bars를 설정 창 전체로 그린다: 자리(L2 순서), 초안 쓰기 규칙, 메뉴의 포인터·키 경로, 섹션 전환과 막힌
-//! Save가 창 상태에 하는 일.
+//! Appearance › Bars·Toolbars를 설정 창 전체로 그린다: 자리(L2 순서), 초안 쓰기 규칙, 메뉴의 포인터·키 경로, 섹션
+//! 전환과 막힌 Save가 창 상태에 하는 일.
 
 use super::*;
 use crate::settings::{BarWidgetSettings, BarsSettings};
@@ -25,11 +25,16 @@ struct Window {
 impl Window {
     /// Appearance › Bars를 연 설정 창.
     fn open(settings: Settings) -> Self {
+        Self::open_at(settings, "bars")
+    }
+
+    /// Appearance의 `section`을 연 설정 창.
+    fn open_at(settings: Settings, section: &str) -> Self {
         crate::i18n::init("en");
         let mut st = SettingsUiState::new();
         st.font_families = Some(Vec::new());
         assert!(st.select_tab_by_key("appearance"));
-        assert!(st.select_section_by_key("bars"));
+        assert!(st.select_section_by_key(section));
         Self {
             h: Harness::new(),
             settings,
@@ -106,6 +111,16 @@ impl Window {
         self.settle().0
     }
 
+    /// Bars에서 끝까지 내린 창을 Toolbars로 바꾼 뒤 맨 위로 올린다.
+    fn scroll_to_top(&mut self) -> egui::FullOutput {
+        self.h
+            .wheel(egui::pos2(500.0, 300.0), egui::vec2(0.0, 4000.0));
+        for _ in 0..30 {
+            self.pass();
+        }
+        self.settle().0
+    }
+
     fn draft_bars(&self) -> &BarsSettings {
         &self.st.draft.as_ref().expect("the window has a draft").bars
     }
@@ -127,7 +142,7 @@ fn center_of(out: &egui::FullOutput, wanted: &str) -> egui::Pos2 {
         .unwrap_or_else(|| panic!("{wanted:?} is not drawn: {all:?}"))
 }
 
-/// Appearance L2는 정본 `settings_window.jsx`의 고정 항목 순서다: Display 다음에 Bars.
+/// Appearance L2는 정본 `settings_window.jsx`의 고정 항목 순서다: Display, Bars, Toolbars, Tasty.
 #[test]
 fn bars_follows_display_in_the_appearance_list() {
     crate::i18n::init("en");
@@ -147,8 +162,12 @@ fn bars_follows_display_in_the_appearance_list() {
         at("settings.appearance.subtab.display") + 1
     );
     assert_eq!(
-        at("settings.appearance.subtab.tasty"),
+        at("settings.appearance.subtab.toolbars"),
         at("settings.appearance.subtab.bars") + 1
+    );
+    assert_eq!(
+        at("settings.appearance.subtab.tasty"),
+        at("settings.appearance.subtab.toolbars") + 1
     );
 }
 
@@ -166,6 +185,13 @@ fn the_bars_key_opens_the_section_inside_appearance() {
     );
     assert_eq!(st.appearance_sub_tab, AppearanceSubTab::Bars);
     assert!(!st.select_tab_by_key("terminal") || !st.select_section_by_key("bars"));
+    let mut st = SettingsUiState::new();
+    assert_eq!(
+        st.apply_debug_tabs(Some("appearance"), Some("toolbars"))
+            .subtab,
+        Some(true)
+    );
+    assert_eq!(st.appearance_sub_tab, AppearanceSubTab::Toolbars);
 }
 
 /// 섹션을 열어 그리기만 하고 Save하면 `[bars]`는 연 값 그대로다. 해석 전 꼴(번호 없는 도구 모음, 길이 없음, 모르는
@@ -267,4 +293,62 @@ fn a_refused_save_keeps_the_sections_window_state() {
     w.settle();
     assert_eq!(w.st.bars, state);
     assert_eq!(w.draft_bars(), &draft);
+}
+
+/// Bars에서 더한 도구 모음은 같은 초안이라 Toolbars Select에 바로 있다. 고른 번호가 사라지면 첫 번호다.
+#[test]
+fn a_toolbar_added_in_bars_is_offered_in_toolbars() {
+    let mut w = Window::open(Settings::default());
+    w.settle();
+    let out = w.scroll_to_end();
+    w.click(&out, t("settings.bars.add_widget"));
+    w.key(egui::Key::Enter);
+    assert_eq!(w.draft_bars().toolbars.get("2"), Some(&Vec::new()));
+    w.st.apply_debug_tabs(None, Some("toolbars"));
+    w.st.toolbars.toolbar = Some(2);
+    w.settle();
+    let out = w.scroll_to_top();
+    let two = format!(
+        "{} · {}",
+        tasty_i18n::fill_args(t("settings.bars.widget_toolbar"), &["2"]),
+        t("settings.bars.edge_left")
+    );
+    assert!(
+        drawn(&out, &two),
+        "the select shows {two}: {:?}",
+        texts(&out)
+    );
+    assert!(drawn(&out, t("settings.toolbars.no_items")));
+    w.st.toolbars.toolbar = Some(9);
+    let (out, _) = w.settle();
+    let one = format!(
+        "{} · {}",
+        tasty_i18n::fill_args(t("settings.bars.widget_toolbar"), &["1"]),
+        t("settings.bars.edge_left")
+    );
+    assert!(
+        drawn(&out, &one),
+        "a number that left falls back to Toolbar 1"
+    );
+}
+
+/// Toolbars를 그리기만 하면 초안은 그대로다. Add item을 누르고 Enter를 치면 첫 사용 가능 항목(Collapse)이 도구 모음
+/// 1의 끝에 붙는다.
+#[test]
+fn add_item_puts_the_first_free_item_at_the_end_of_the_toolbar() {
+    let settings = Settings::default();
+    let opened = settings.bars.clone();
+    let mut w = Window::open_at(settings, "toolbars");
+    w.settle();
+    let out = w.scroll_to_end();
+    assert!(drawn(&out, t("settings.toolbars.add_item")));
+    assert_eq!(w.draft_bars(), &opened);
+    w.click(&out, t("settings.toolbars.add_item"));
+    assert!(w.st.toolbars.menu.is_some());
+    w.key(egui::Key::Enter);
+    assert_eq!(w.st.toolbars.menu, None);
+    assert_eq!(
+        w.draft_bars().resolve().items(1),
+        ["tools", "plugins", "settings", "collapse"]
+    );
 }

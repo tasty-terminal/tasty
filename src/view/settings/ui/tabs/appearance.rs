@@ -37,7 +37,11 @@ pub fn draw_appearance_tab(
     font_families: &mut Option<Vec<String>>,
     preview_fonts: &mut PreviewFonts,
     (settings_pages, relation): super::plugin::PluginPages<'_>,
-    bars: &mut tasty_sidebar::bars_editor::BarsPaneState,
+    (bars, toolbars, badges): (
+        &mut tasty_sidebar::bars_editor::BarsPaneState,
+        &mut tasty_sidebar::bars_editor::ToolbarsPaneState,
+        super::bars::BarBadges,
+    ),
 ) {
     use crate::settings_ui::AppearanceSubTab;
     match sub_tab {
@@ -54,7 +58,10 @@ pub fn draw_appearance_tab(
             draw_appearance_display(ui, settings);
         }
         AppearanceSubTab::Bars => {
-            super::bars::draw_bars_tab(ui, settings, bars);
+            super::bars::draw_bars_tab(ui, settings, bars, badges);
+        }
+        AppearanceSubTab::Toolbars => {
+            super::toolbars::draw_toolbars_tab(ui, settings, toolbars);
         }
         AppearanceSubTab::Tasty => {
             draw_appearance_tasty(ui, settings);

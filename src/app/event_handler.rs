@@ -1189,7 +1189,15 @@ impl App {
     fn handle_active_modal_window_event(&mut self, id: WindowId, event: WindowEvent) {
         self.sync_auxiliary_toast_lifetime(id);
         self.sync_auxiliary_edit_bindings(id);
+        let bar_badges = self.bar_badges();
         let action = if let Some(modal) = self.view.views.get_mut(&id) {
+            // 설정 창 Bars는 본체가 지금 그리는 배지(Plugins·알림)까지 넣어 가로 시작 길이를 잰다.
+            if let Some(settings) = modal
+                .as_any_mut()
+                .downcast_mut::<crate::view::SettingsView>()
+            {
+                settings.set_bar_badges(bar_badges);
+            }
             #[cfg(target_os = "linux")]
             if let Some(settings) = modal
                 .as_any_mut()

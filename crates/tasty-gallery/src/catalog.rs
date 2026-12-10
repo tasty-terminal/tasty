@@ -1995,6 +1995,13 @@ pub fn pages() -> Vec<Page> {
                             "a picture of the window, each edge one control · the chosen bar below: Use this bar, Width, its widgets with order and length · corner buttons · Add widget and Move to keep a place a widget cannot go, disabled with its reason · every layout allowed · the draft takes each edit, the main window takes it on Save",
                         ),
                         components::settings_bars::draw,
+                    ), spec(
+                        "settings-toolbars-edit-a-toolbars-items",
+                        "Appearance › Toolbars — a toolbar's items",
+                        Some(
+                            "choose a placed toolbar (Toolbar N · its bar) · a preview drawn as its bar draws it · its items in order, up, down, remove · Add item offers the app's items, one already in this toolbar disabled with its reason · the draft takes each edit, the main window takes it on Save",
+                        ),
+                        components::settings_toolbars::draw,
                     )],
                 ),
                 single(

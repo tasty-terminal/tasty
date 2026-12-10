@@ -107,6 +107,7 @@ impl App {
         modal.set_plugin_shortcuts(self.snapshot_plugin_shortcuts());
         modal.set_plugin_bundle_context(self.plugin_bundle_context());
         modal.set_plugin_settings_pages(init.plugin_pages);
+        modal.set_bar_badges(self.bar_badges());
         self.apply_pending_tab_overrides(&mut modal);
         crate::view::ui::present_first_frame(&mut modal);
         self.open_modal(
@@ -115,6 +116,21 @@ impl App {
             crate::view::ModalKind::Settings,
         );
         tracing::info!("opened settings modal {:?}", modal_window_id);
+    }
+
+    /// 본체 바가 그리는 배지: Plugins 배지 수와 포커스 창의 알림 미확인 개수(메인 창 그리기와 같은 값).
+    pub(crate) fn bar_badges(&self) -> crate::settings_ui::BarBadges {
+        let unread = self.focused_pair().map_or([0; 3], |(_, engine)| {
+            let n = engine.live.notifications.unread_counts(None);
+            [n.error, n.warning, n.info]
+        });
+        crate::settings_ui::BarBadges {
+            plugins: self
+                .plugin_manager
+                .as_ref()
+                .map_or(0, |m| m.attention_count()),
+            unread,
+        }
     }
 
     /// 포커스 창의 설정·레지스트리를 사용한다. 없으면 설정 파일을 읽고 빈 파일 레지스트리를 만든다.

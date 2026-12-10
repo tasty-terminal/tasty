@@ -10,7 +10,7 @@ mod tab_focus;
 mod tabs;
 
 pub(crate) use crate::view::file_chooser;
-pub(crate) use tabs::install_monitor_probe;
+pub(crate) use tabs::{BarBadges, install_monitor_probe};
 
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 
@@ -118,6 +118,8 @@ pub(crate) enum AppearanceSubTab {
     Display,
     /// 메인 창 네 변의 바와 위젯 배치(`[bars]`).
     Bars,
+    /// 놓인 도구 모음의 항목(`[bars.toolbars]`).
+    Toolbars,
     /// app-chrome 테마 (accent / sidebar bg / active tab indicator) 전용 섹션.
     Tasty,
     Terminal,
@@ -282,6 +284,11 @@ pub struct SettingsUiState {
     relation: plugin_rules::RelationState,
     /// Appearance › Bars의 창 상태(고른 변, 열린 메뉴, 편집 중 길이 글자). 초안이 아니라 Save 병합에 들지 않는다.
     pub(crate) bars: tasty_sidebar::bars_editor::BarsPaneState,
+    /// Appearance › Toolbars의 창 상태(고른 도구 모음, 열린 메뉴).
+    pub(crate) toolbars: tasty_sidebar::bars_editor::ToolbarsPaneState,
+    /// 본체 바가 지금 그리는 배지(Plugins 배지 수, 알림 미확인 개수). App이 창 사건마다 넣는다. Bars가 가로 시작 길이를
+    /// 잴 때 쓴다.
+    pub(crate) bar_badges: BarBadges,
     /// 직전 패스에 그린 섹션. 바뀌면 섹션의 편집 상태와 열린 팝업을 닫는다.
     shown_section: Option<(SettingsTab, AppearanceSubTab)>,
 }
@@ -395,6 +402,7 @@ impl SettingsUiState {
                     "general" => AppearanceSubTab::General,
                     "display" => AppearanceSubTab::Display,
                     "bars" => AppearanceSubTab::Bars,
+                    "toolbars" => AppearanceSubTab::Toolbars,
                     "tasty" => AppearanceSubTab::Tasty,
                     "terminal" => AppearanceSubTab::Terminal,
                     "explorer" => AppearanceSubTab::Explorer,
@@ -490,18 +498,21 @@ impl SettingsUiState {
             plugin_bundle: PluginBundleContext::default(),
             relation: plugin_rules::RelationState::default(),
             bars: Default::default(),
+            toolbars: Default::default(),
+            bar_badges: Default::default(),
             shown_section: None,
         }
     }
 
     /// 이번 패스에 그릴 섹션을 적는다. L1 클릭, L2 클릭, 열린 창의 debug 전환 모두 섹션을 바꾼 뒤 콘텐츠를 그리기 전에
-    /// 여기를 지난다. 섹션이 바뀌었으면 Bars의 메뉴·편집 글자·포커스 요청과 열린 egui 팝업(Select 목록)을 닫는다
-    /// (계획 E19). 고른 변은 남는다.
+    /// 여기를 지난다. 섹션이 바뀌었으면 Bars·Toolbars의 메뉴·편집 글자·포커스 요청과 열린 egui 팝업(Select 목록)을
+    /// 닫는다. 고른 변과 도구 모음은 남는다.
     fn note_shown_section(&mut self, ctx: &egui::Context) {
         let now = (self.active_tab, self.appearance_sub_tab.clone());
         if self.shown_section.as_ref() != Some(&now) {
             if self.shown_section.is_some() {
                 self.bars.drop_editing();
+                self.toolbars.drop_editing();
                 ctx.memory_mut(|m| m.close_popup());
             }
             self.shown_section = Some(now);
@@ -1266,6 +1277,11 @@ fn build_appearance_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
             false,
         ),
         (
+            AppearanceSubTab::Toolbars,
+            t("settings.appearance.subtab.toolbars").to_string(),
+            false,
+        ),
+        (
             AppearanceSubTab::Tasty,
             t("settings.appearance.subtab.tasty").to_string(),
             false,
@@ -1812,7 +1828,11 @@ fn draw_active_content(
             &mut ui_state.font_families,
             &mut ui_state.preview_fonts,
             (&ui_state.settings_pages, &ui_state.relation),
-            &mut ui_state.bars,
+            (
+                &mut ui_state.bars,
+                &mut ui_state.toolbars,
+                ui_state.bar_badges,
+            ),
         ),
         SettingsTab::Keybindings => {
             draw_keybindings_tab(

@@ -133,7 +133,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 |-------|------------------|
 | `general` | `general` · `notifications` · `accessibility` · `overlay` · `remote_transfer` · `remote_attach` · `display`(macOS 전용 UI — 키 자체는 크로스플랫폼으로 강제 선택 가능) · `macos_permissions` |
 | `terminal` | `general` · `input` · `mouse_capture` · `tui` · `performance` · `frame_rate` / `frame-rate` |
-| `appearance` | `theme` · `colors` · `general` · `display` · `bars` · `tasty` · `terminal` · `explorer` |
+| `appearance` | `theme` · `colors` · `general` · `display` · `bars` · `toolbars` · `tasty` · `terminal` · `explorer` |
 | `keybindings` | `general` · `workspace` · `pane` · `tab` · `surface` · `clipboard` · `zoom` · `explorer` · `scripts` · `preset` · `plugins` · `import_export` |
 | `file_handler` | `extension_mapping` · `detectors` · `handlers` · `hook_handlers` |
 | `misc` | `scripts` · `task_pipeline` / `task-pipeline` · `anomaly_detection` / `anomaly-detection` |

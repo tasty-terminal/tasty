@@ -11,8 +11,22 @@ use tasty_sidebar::{BarWidgetKind, WorkAreaSide};
 use crate::i18n::t;
 use crate::settings::Settings;
 
-/// 상·하 바에 놓거나 옮긴 위젯의 내용 길이를 이 창의 글꼴과 지금 언어, UI 배율 1로 잰다.
-fn across_content(ctx: &egui::Context, kind: WidgetKind, items: &[String]) -> f32 {
+/// 본체 바가 지금 그리는 배지: Plugins 항목의 배지 수와 알림 요약의 수준별 미확인 개수(오류·경고·정보). App이 설정
+/// 창에 넣고, Bars가 가로 시작 길이를 잴 때 쓴다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BarBadges {
+    pub plugins: usize,
+    pub unread: [usize; 3],
+}
+
+/// 상·하 바에 놓거나 옮긴 위젯의 내용 길이를 이 창의 글꼴과 지금 언어, UI 배율 1로 잰다. 본체가 그리는 배지
+/// (`badges`) 폭까지 넣어 재야 놓은 첫 프레임부터 라벨이 줄지 않는다.
+fn across_content(
+    ctx: &egui::Context,
+    kind: WidgetKind,
+    items: &[String],
+    badges: BarBadges,
+) -> f32 {
     let unzoomed = crate::theme::Theme::with_colors_and_zoom(
         crate::theme::mocha_fallback_colors(),
         false,
@@ -24,7 +38,8 @@ fn across_content(ctx: &egui::Context, kind: WidgetKind, items: &[String]) -> f3
         WidgetKind::Toolbar => BarWidgetKind::Toolbar,
         WidgetKind::Workspaces => return 0.0,
     };
-    let specs = crate::adapters::ui::bars::toolbar_items(items, WorkAreaSide::Below, 0);
+    let specs =
+        crate::adapters::ui::bars::toolbar_items(items, WorkAreaSide::Below, badges.plugins);
     // 재기만 하므로 화면 밖 Ui에서 글꼴만 쓴다.
     let ui = egui::Ui::new(
         ctx.clone(),
@@ -40,6 +55,7 @@ fn across_content(ctx: &egui::Context, kind: WidgetKind, items: &[String]) -> f3
         bar_kind,
         &specs,
         t("notification_panel.window_title"),
+        badges.unread,
     )
 }
 
@@ -77,8 +93,13 @@ fn apply_bars_action(
     }
 }
 
-/// Appearance › Bars를 그린다.
-pub fn draw_bars_tab(ui: &mut egui::Ui, settings: &mut Settings, state: &mut BarsPaneState) {
+/// Appearance › Bars를 그린다. `badges`는 본체 바가 지금 그리는 배지다(가로 시작 길이를 잴 때 쓴다).
+pub fn draw_bars_tab(
+    ui: &mut egui::Ui,
+    settings: &mut Settings,
+    state: &mut BarsPaneState,
+    badges: BarBadges,
+) {
     let th = crate::theme::theme();
     tasty_ui_widgets::vspace(ui, th.spacing_sm);
     let view = BarsView::from_settings(&settings.bars);
@@ -93,8 +114,109 @@ pub fn draw_bars_tab(ui: &mut egui::Ui, settings: &mut Settings, state: &mut Bar
     let edge = state.chosen();
     let actions = draw_bars_pane(ui, &th, &props, state);
     let ctx = ui.ctx().clone();
-    let content = |kind: WidgetKind, items: &[String]| across_content(&ctx, kind, items);
+    let content = |kind: WidgetKind, items: &[String]| across_content(&ctx, kind, items, badges);
     for action in actions {
         apply_bars_action(&mut settings.bars, edge, action, &content);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLUGINS: BarBadges = BarBadges {
+        plugins: 3,
+        unread: [0; 3],
+    };
+    const UNREAD: BarBadges = BarBadges {
+        plugins: 0,
+        // 배지 글자가 가장 넓은 꼴(표시 상한을 넘는 개수)이다.
+        unread: [usize::MAX; 3],
+    };
+
+    /// 기본 왼쪽 사이드바의 `kind` 위젯을 켠 위 바로 옮기고 위 바에서 받은 길이.
+    fn moved_length(kind: WidgetKind, badges: BarBadges) -> WidgetLength {
+        let mut bars = BarsSettings::default();
+        bars.set_bar_on(BarEdge::Top, true);
+        let row = bars
+            .resolve()
+            .edge(BarEdge::Left)
+            .iter()
+            .position(|w| w.kind == kind)
+            .expect("the default left sidebar holds the widget");
+        let ctx = egui::Context::default();
+        // 글꼴은 패스 안에서만 잴 수 있다. 출력 도형은 읽지 않는다.
+        drop(ctx.run(egui::RawInput::default(), |ctx| {
+            let content =
+                |kind: WidgetKind, items: &[String]| across_content(ctx, kind, items, badges);
+            apply_bars_action(
+                &mut bars,
+                BarEdge::Left,
+                BarsAction::MoveTo {
+                    row,
+                    to: BarEdge::Top,
+                },
+                &content,
+            );
+        }));
+        bars.resolve()
+            .edge(BarEdge::Top)
+            .iter()
+            .find(|w| w.kind == kind)
+            .map(|w| w.length)
+            .expect("the widget moved to the top bar")
+    }
+
+    /// 알림 요약의 내용 길이(배지 포함, UI 배율 1).
+    fn notifications_content(badges: BarBadges) -> f32 {
+        let ctx = egui::Context::default();
+        let mut out = 0.0;
+        // 글꼴은 패스 안에서만 잴 수 있다. 출력 도형은 읽지 않는다.
+        drop(ctx.run(egui::RawInput::default(), |ctx| {
+            out = across_content(ctx, WidgetKind::Notifications, &[], badges);
+        }));
+        out
+    }
+
+    /// 본체 Plugins 항목이 배지를 그리고 있으면 위 바로 옮긴 도구 모음은 배지 폭까지 담는 더 긴 길이로 시작한다.
+    #[test]
+    fn a_toolbar_moved_under_a_plugins_badge_starts_longer() {
+        let plain = moved_length(WidgetKind::Toolbar, BarBadges::default());
+        let badged = moved_length(WidgetKind::Toolbar, PLUGINS);
+        match (plain, badged) {
+            (WidgetLength::Px(plain), WidgetLength::Px(badged)) => assert!(
+                badged > plain,
+                "the badge widens the start length: {plain} -> {badged}"
+            ),
+            other => panic!("a moved toolbar starts at a fixed length, got {other:?}"),
+        }
+    }
+
+    /// 알림 요약이 미확인 배지를 그리고 있으면 그 폭까지 재고, 위 바로 옮긴 알림은 그 길이(4로 올림)와 표의 시작 길이
+    /// 중 큰 값에서 시작한다. 배지 폭이 표 길이를 넘으면 배지 없을 때보다 길게 시작한다.
+    #[test]
+    fn notifications_moved_under_unread_badges_start_from_their_width() {
+        let plain = notifications_content(BarBadges::default());
+        let badged = notifications_content(UNREAD);
+        assert!(
+            badged > plain,
+            "the badges widen the content: {plain} -> {badged}"
+        );
+        let table = WidgetKind::Notifications.start_length(false);
+        let start = |content: f32| match table {
+            WidgetLength::Px(px) => WidgetLength::Px(px.max((content / 4.0).ceil() as i64 * 4)),
+            WidgetLength::Fill => WidgetLength::Fill,
+        };
+        assert_eq!(
+            moved_length(WidgetKind::Notifications, BarBadges::default()),
+            start(plain)
+        );
+        let badged_start = moved_length(WidgetKind::Notifications, UNREAD);
+        assert_eq!(badged_start, start(badged));
+        assert_ne!(
+            badged_start,
+            start(plain),
+            "the badges ({badged}) pass the table length and start it longer than without ({plain})"
+        );
     }
 }

@@ -333,6 +333,45 @@ impl BarsSettings {
         self.set_widget_length(edge, i, length);
     }
 
+    /// 도구 모음 `n`의 `i`번째와 `j`번째 항목을 맞바꾼다(설정 창 Toolbars). 모르는 id도 저장 목록 자리로 다룬다.
+    pub fn swap_toolbar_items(&mut self, n: i32, i: usize, j: usize) {
+        let mut resolved = self.resolve();
+        let Some(items) = placed_items_mut(&mut resolved, n) else {
+            return;
+        };
+        if i < items.len() && j < items.len() && i != j {
+            items.swap(i, j);
+            self.write_resolved(&resolved);
+        }
+    }
+
+    /// 도구 모음 `n`의 `i`번째 항목을 지운다.
+    pub fn remove_toolbar_item(&mut self, n: i32, i: usize) {
+        let mut resolved = self.resolve();
+        let Some(items) = placed_items_mut(&mut resolved, n) else {
+            return;
+        };
+        if i < items.len() {
+            items.remove(i);
+            self.write_resolved(&resolved);
+        }
+    }
+
+    /// 도구 모음 `n`의 끝에 항목 `id`를 더한다. 놓이지 않은 번호이거나 그 도구 모음에 이미 있으면 아무것도 하지
+    /// 않고 거짓이다(정본 `reason_in_toolbar`, 같은 항목은 한 도구 모음 안에서만 막는다).
+    pub fn add_toolbar_item(&mut self, n: i32, id: &str) -> bool {
+        let mut resolved = self.resolve();
+        let Some(items) = placed_items_mut(&mut resolved, n) else {
+            return false;
+        };
+        if items.iter().any(|x| x == id) {
+            return false;
+        }
+        items.push(id.to_string());
+        self.write_resolved(&resolved);
+        true
+    }
+
     /// 해석 결과의 네 변 목록·도구 모음 항목·다음 번호를 디스크 꼴로 쓰고, 모르는 폭 단계·모서리 값을 기본으로
     /// 고친다(설정 정규화와 같은 규칙). 켬은 그대로다.
     fn write_resolved(&mut self, resolved: &ResolvedBars) {
@@ -367,6 +406,30 @@ impl BarsSettings {
             .collect();
         self.next_toolbar = resolved.next_toolbar;
     }
+}
+
+impl ResolvedBars {
+    /// 놓인 도구 모음과 그 변, 번호 순서(정본 `toolbarPlaces`). 꺼진 바에 놓인 것도 든다.
+    pub fn placed_toolbars(&self) -> Vec<(i32, BarEdge)> {
+        let mut out: Vec<(i32, BarEdge)> = BarEdge::ORDER
+            .iter()
+            .flat_map(|edge| {
+                self.edge(*edge)
+                    .iter()
+                    .filter_map(move |w| w.n.map(|n| (n, *edge)))
+            })
+            .collect();
+        out.sort_by_key(|(n, _)| *n);
+        out
+    }
+}
+
+/// 놓인 도구 모음 `n`의 항목 목록. 목록 키가 없던 번호는 빈 목록을 만든다. 놓이지 않은 번호는 `None`이다.
+fn placed_items_mut(resolved: &mut ResolvedBars, n: i32) -> Option<&mut Vec<String>> {
+    if !resolved.placed_toolbars().iter().any(|(k, _)| *k == n) {
+        return None;
+    }
+    Some(resolved.toolbars.entry(n).or_default())
 }
 
 fn edge_mut(resolved: &mut ResolvedBars, edge: BarEdge) -> &mut Vec<BarWidget> {

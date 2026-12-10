@@ -112,61 +112,23 @@ pub(crate) fn widget_list(settings: &Settings, side: BaySide) -> Vec<WidgetKey> 
         .collect()
 }
 
-/// 도구 모음의 항목 id를 그리기 항목으로. 앱 항목은 Tools(드롭다운)·Plugins(배지)·Settings·Collapse(아이콘만, 놓인
-/// 변의 접기 글리프)다. 앱이 모르는 id는 저장 목록에만 남고 아직 그리지 않는다.
+/// 도구 모음의 항목 id를 앱 문구로 그리기 항목으로(공용 [`tasty_sidebar::toolbar_item_specs`]).
 pub(crate) fn toolbar_items(
     ids: &[String],
     work_area: WorkAreaSide,
     plugin_alert: usize,
 ) -> Vec<ToolbarItemSpec<'static>> {
-    ids.iter()
-        .filter_map(|id| {
-            let (action, icon, label, dropdown, count, icon_only) = match id.as_str() {
-                "tools" => (
-                    ItemAction::Tools,
-                    tasty_icons::TOOLS,
-                    t("sidebar.tools_button"),
-                    true,
-                    0,
-                    false,
-                ),
-                "plugins" => (
-                    ItemAction::Plugins,
-                    tasty_icons::PLUG,
-                    t("button.plugins"),
-                    false,
-                    plugin_alert,
-                    false,
-                ),
-                "settings" => (
-                    ItemAction::Settings,
-                    tasty_icons::SETTINGS,
-                    t("button.settings"),
-                    false,
-                    0,
-                    false,
-                ),
-                "collapse" => (
-                    ItemAction::Collapse,
-                    work_area.collapse_glyph(),
-                    t("sidebar.collapse_button"),
-                    false,
-                    0,
-                    true,
-                ),
-                _ => return None,
-            };
-            Some(ToolbarItemSpec {
-                action,
-                icon,
-                label,
-                dropdown,
-                count,
-                icon_only,
-                look: None,
-            })
-        })
-        .collect()
+    tasty_sidebar::toolbar_item_specs(ids, work_area, plugin_alert, &item_labels())
+}
+
+/// 앱 항목의 이름(앱 문구).
+pub(crate) fn item_labels() -> tasty_sidebar::ItemLabels<'static> {
+    tasty_sidebar::ItemLabels {
+        tools: t("sidebar.tools_button"),
+        plugins: t("button.plugins"),
+        settings: t("button.settings"),
+        collapse: t("sidebar.collapse_button"),
+    }
 }
 
 /// 사이드바 위젯 종류를 공용 뷰의 종류로. 로고는 사이드바의 머리 행이다.

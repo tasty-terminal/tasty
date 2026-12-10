@@ -490,7 +490,7 @@ src/catalog/components/script_manager.rs	Scripts	settings.misc.scripts
 src/catalog/components/script_manager.rs	Unbound	settings.scripts.unbound
 src/catalog/components/script_manager.rs	changed	script.confirm.changed_tag,settings.scripts.changed_badge
 src/catalog/components/segmented.rs	Edit	explorer.props.perm.edit,preset.toolbar.edit,remote_tool.edit,settings.file_handler.hook_handlers.seq_edit
-src/catalog/components/segmented.rs	Preview	settings.appearance.preview_heading
+src/catalog/components/segmented.rs	Preview	settings.appearance.preview_heading,settings.toolbars.preview
 src/catalog/components/settings.rs	(not found)	settings.general.language_missing_suffix
 src/catalog/components/settings.rs	Appearance	settings.appearance.heading,settings.tab.appearance
 src/catalog/components/settings.rs	Background opacity:	settings.appearance.background_opacity_label
@@ -524,7 +524,7 @@ src/catalog/components/settings_font_override.rs	Font DPI scaling	settings.appea
 src/catalog/components/settings_font_override.rs	Font family	settings.appearance.font.override_family_label
 src/catalog/components/settings_font_override.rs	Font size	settings.appearance.font.override_size_label
 src/catalog/components/settings_font_override.rs	Line height	settings.appearance.font.override_line_height_label
-src/catalog/components/settings_font_override.rs	Preview	settings.appearance.preview_heading
+src/catalog/components/settings_font_override.rs	Preview	settings.appearance.preview_heading,settings.toolbars.preview
 src/catalog/components/settings_font_override.rs	Unfocused	settings.appearance.colors.unfocused_heading,settings.appearance.preview_unfocused
 src/catalog/components/settings_font_override.rs	Use default	settings.appearance.font.use_default_label,settings.appearance.terminal.use_default
 src/catalog/components/settings_font_rejected.rs	Custom font file	settings.appearance.font.override_custom_font_label
@@ -588,6 +588,7 @@ src/catalog/components/settings_remote_transfer.rs	Received files	settings.remot
 src/catalog/components/settings_remote_transfer.rs	Save folder	settings.remote_transfer.dir
 src/catalog/components/settings_remote_transfer.rs	~/.tasty/transfers/	settings.remote_transfer.dir_placeholder
 src/catalog/components/settings_task_pipeline.rs	{}	remote.size_sync.names
+src/catalog/components/settings_toolbars_tests.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/sidebar.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
 src/catalog/components/sidebar.rs	mirror	remote_attach.chain_badge
 src/catalog/components/sidebar_context_menu.rs	Add workspace	workspace_category.add_workspace

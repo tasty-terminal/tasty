@@ -273,12 +273,13 @@ pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f3
 const APPEARANCE_CROP_H: LogicalPx = LogicalPx(480.0);
 
 /// Appearance L2 항목(앱 `build_appearance_sections`의 고정 항목 순서).
-const APPEARANCE_L2: [&str; 8] = [
+const APPEARANCE_L2: [&str; 9] = [
     "settings.appearance.subtab.theme",
     "settings.appearance.subtab.colors",
     "settings.appearance.subtab.general",
     "settings.appearance.subtab.display",
     "settings.appearance.subtab.bars",
+    "settings.appearance.subtab.toolbars",
     "settings.appearance.subtab.tasty",
     "settings.appearance.subtab.terminal",
     "settings.appearance.subtab.explorer",

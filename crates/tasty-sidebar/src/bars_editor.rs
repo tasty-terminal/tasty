@@ -1,5 +1,5 @@
-//! 설정 창 Appearance › Bars의 공용 그리기(정본 `settings_bars.jsx` `BarsPane`·`BarsPicture`·`WidgetRow`·
-//! `LengthInput`·`MenuPanel`). 본체 설정 창과 갤러리가 같은 함수를 부른다(계획 C10).
+//! 설정 창 Appearance › Bars·Toolbars의 공용 그리기(정본 `settings_bars.jsx` `BarsPane`·`BarsPicture`·`WidgetRow`·
+//! `LengthInput`·`MenuPanel`·`ToolbarsPane`·`ToolbarPreview`). 본체 설정 창과 갤러리가 같은 함수를 부른다.
 //!
 //! 그리기는 설정 파일 꼴이 아니라 [`BarsView`]를 받는다. 갤러리 표본은 앱에 없는 플러그인 위젯을 [`RowWidget::Plugin`]
 //! 으로 넣는다. 사용자 조작은 [`BarsAction`]으로 돌려주고 초안에 쓰는 일은 호출부가 한다. 고른 변, 열린 메뉴, 편집
@@ -9,6 +9,7 @@ mod menu;
 mod pane;
 mod picture;
 mod row;
+mod toolbars;
 
 use tasty_settings::{BarCorner, BarEdge, BarsSettings, WidgetKind, WidgetLength};
 
@@ -16,6 +17,10 @@ pub use menu::{MenuEntry, MenuOutcome, MenuPanelProps, draw_menu_panel, first_en
 pub use pane::{BarsFrame, BarsPaneProps, FrameFocus, draw_bars_pane};
 pub use picture::{PictureLayout, picture_layout};
 pub use row::parse_length;
+pub use toolbars::{
+    ToolbarsAction, ToolbarsFrame, ToolbarsPaneProps, ToolbarsPaneState, ToolbarsView,
+    draw_toolbars_pane, toolbar_options,
+};
 
 /// 문구 키를 지금 언어의 값으로 읽는다. 본체는 `tasty_i18n::t`, 갤러리는 언어를 고른 표를 준다.
 pub type BarsCopy<'a> = &'a dyn Fn(&str) -> String;

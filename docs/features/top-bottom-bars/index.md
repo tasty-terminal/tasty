@@ -36,7 +36,7 @@
 - 여백과 선을 포함한 내용 폭이 바보다 길면 바가 가로로 스크롤한다. 스크롤바는 앱의 다른 스크롤 영역과 같은 얇은 스크롤바이고 다른 표시는 없다. 짧으면 위젯이 바 시작에 서고 나머지는 바 바탕이다.
 - 위젯 안 내용이 길이보다 길면 위젯 끝에서 자른다. 도구 모음은 라벨이 먼저 말줄임되고 아이콘·개수·chevron은 크기를 지킨다.
 - **한 번만 놓는 위젯.** 로고·워크스페이스·알림은 창 전체에서 한 번, 도구 모음은 번호마다 한 번만 놓인다. 변 순서 왼쪽 → 위 → 오른쪽 → 아래, 목록 앞에서부터 보고 두 번째부터 버린다. 바의 켜짐과 무관하다. 그래서 로고를 상단바에 놓으려면 사이드바 목록에서 빼야 한다(앞선 사이드바의 로고가 남는다).
-- **도구 모음 항목.** 도구 모음은 `[bars.toolbars]`의 그 번호(`n`) 목록을 그린다. 앱 항목은 `tools`·`plugins`·`settings`·`collapse`(그 바를 접음)이고, 같은 항목이 여러 도구 모음에 있어도 된다. 모르는 id는 저장 목록에 남고 아직 그리지 않는다. 번호가 없거나 범위 밖인 도구 모음은 새 번호(`[bars] next_toolbar`부터)와 빈 목록을 받는다.
+- **도구 모음 항목.** 도구 모음은 `[bars.toolbars]`의 그 번호(`n`) 목록을 그린다. 앱 항목은 `tools`·`plugins`·`settings`·`collapse`(그 바를 접음)이고, 같은 항목이 여러 도구 모음에 있어도 된다. 항목은 설정 창 Appearance › Toolbars에서 고친다. 모르는 id는 저장 목록에 남고 아직 그리지 않는다. 번호가 없거나 범위 밖인 도구 모음은 새 번호(`[bars] next_toolbar`부터)와 빈 목록을 받는다.
 
 ### 바가 여는 것
 
@@ -58,12 +58,11 @@
 
 ## 인터페이스
 
-- **사용자**: 설정 창 Appearance › Bars([설정 — 바 배치](../settings/index.md#바-배치--appearance--bars)), 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`·`[bars.toolbars]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
+- **사용자**: 설정 창 Appearance › Bars·Toolbars([설정 — 바 배치](../settings/index.md#바-배치--appearance--bars)), 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`·`[bars.toolbars]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
 - **AI Agent**: 바를 조작하는 IPC는 없다. debug 빌드의 `debug.info`가 포커스된 메인 창의 `top_bar_height`·`bottom_bar_height`(논리 px, 접혔거나 꺼졌으면 0)를 낸다([debug IPC](../../dev-guide/debug-ipc.md)).
 
 ## 비-목표
 
-- 도구 모음 항목을 편집하는 화면. 항목은 설정 파일의 `[bars.toolbars]`로 정한다.
 - 플러그인 위젯, 매립형 팝업 위젯.
 - 바 두께 설정.
 

@@ -176,6 +176,11 @@ impl SettingsView {
         self.settings_ui_state.set_plugin_bundle_context(ctx);
     }
 
+    /// 본체 바가 그리는 배지(Plugins 배지 수, 알림 미확인 개수)를 넣는다. App이 창을 열 때와 창 사건마다 부른다.
+    pub(crate) fn set_bar_badges(&mut self, badges: crate::settings_ui::BarBadges) {
+        self.settings_ui_state.bar_badges = badges;
+    }
+
     /// Plugin 이 contribute 한 settings sub-page 스냅샷을 주입한다. 모달 오픈 직전에
     /// host App 이 호출. 빈 vec 으로 호출하면 plugin sub-tab 이 사라진다.
     pub fn set_plugin_settings_pages(&mut self, pages: Vec<tasty_host_plugin::SettingsPageEntry>) {

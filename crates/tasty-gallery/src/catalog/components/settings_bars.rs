@@ -8,7 +8,8 @@
 use tasty_settings::{BarCorner, BarEdge, BarsSettings, LengthChoice, WidgetKind, WidgetLength};
 use tasty_sidebar::bars_editor::{
     BarsAction, BarsFrame, BarsPaneProps, BarsPaneState, BarsView, EdgeView, FrameFocus, RowWidget,
-    WidgetView, draw_bars_pane,
+    ToolbarsAction, ToolbarsFrame, ToolbarsPaneProps, ToolbarsPaneState, ToolbarsView, WidgetView,
+    draw_bars_pane, draw_toolbars_pane,
 };
 use tasty_type_appearance::theme::Theme;
 
@@ -196,14 +197,53 @@ fn menu_room(th: &Theme, frame: &BarsFrame<'_>) -> f32 {
         + th.border_width.value() * 2.0
 }
 
-/// 정본 Stage `LiveSections`: 한 초안 위에서 실제로 편집되는 섹션. 조작은 갤러리 안의 초안에만 쓴다.
+/// 정본 Stage `LiveSections`: 한 초안 위에서 실제로 편집되는 Bars와 Toolbars. 조작은 갤러리 안의 초안에만 쓴다.
 fn live(ui: &mut egui::Ui, th: &Theme) {
     let id = ui.id().with("settings-bars-live");
-    let (mut bars, mut state) = ui
-        .data(|d| d.get_temp::<(BarsSettings, BarsPaneState)>(id))
+    let (mut bars, mut state, mut toolbars) = ui
+        .data(|d| d.get_temp::<(BarsSettings, BarsPaneState, ToolbarsPaneState)>(id))
         .unwrap_or_default();
+    let lang = crate::i18n::current_language();
+    let copy = |key: &str| crate::i18n::t_lang_key(lang, key);
+    live_frame(ui, th, "Appearance › Bars · live", |ui| {
+        let view = BarsView::from_settings(&bars);
+        let props = BarsPaneProps {
+            view: &view,
+            copy: &copy,
+            lang,
+            plugin_widgets: &[],
+            frame: BarsFrame::default(),
+        };
+        let chosen = state.chosen();
+        for action in draw_bars_pane(ui, th, &props, &mut state) {
+            apply(&mut bars, chosen, action);
+        }
+    });
+    live_frame(ui, th, "Appearance › Toolbars · live", |ui| {
+        let view = ToolbarsView::from_settings(&bars);
+        let props = ToolbarsPaneProps {
+            view: &view,
+            copy: &copy,
+            lang,
+            frame: ToolbarsFrame::default(),
+        };
+        for action in draw_toolbars_pane(ui, th, &props, &mut toolbars) {
+            match action {
+                ToolbarsAction::Swap { n, row, with } => bars.swap_toolbar_items(n, row, with),
+                ToolbarsAction::Remove { n, row } => bars.remove_toolbar_item(n, row),
+                ToolbarsAction::Add { n, id } => {
+                    bars.add_toolbar_item(n, id);
+                }
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, (bars, state, toolbars)));
+}
+
+/// Stage 한 칸: 라벨과 창 콘텐츠 열(panel 바탕, space-lg 안쪽, 콘텐츠 최대 폭).
+fn live_frame(ui: &mut egui::Ui, th: &Theme, label: &str, body: impl FnOnce(&mut egui::Ui)) {
     ui.label(
-        egui::RichText::new("Appearance › Bars · live")
+        egui::RichText::new(label)
             .size(th.font_size_micro.value())
             .color(th.text_muted()),
     );
@@ -223,21 +263,8 @@ fn live(ui: &mut egui::Ui, th: &Theme) {
             ui.set_width(
                 (width - 2.0 * (th.spacing_lg.value() + th.border_width.value())).max(0.0),
             );
-            let view = BarsView::from_settings(&bars);
-            let copy = |key: &str| crate::i18n::t_lang_key(crate::i18n::current_language(), key);
-            let props = BarsPaneProps {
-                view: &view,
-                copy: &copy,
-                lang: crate::i18n::current_language(),
-                plugin_widgets: &[],
-                frame: BarsFrame::default(),
-            };
-            let chosen = state.chosen();
-            for action in draw_bars_pane(ui, th, &props, &mut state) {
-                apply(&mut bars, chosen, action);
-            }
+            body(ui);
         });
-    ui.data_mut(|d| d.insert_temp(id, (bars, state)));
 }
 
 /// 갤러리 초안에 조작 하나를 쓴다. 갤러리는 글꼴로 재지 않아 가로 시작 길이는 표 길이다(정본 키트와 같다).

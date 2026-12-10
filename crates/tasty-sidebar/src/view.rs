@@ -53,6 +53,9 @@ impl SidebarScope {
     /// 본체 메인 창 사이드바의 범위.
     pub const MAIN: Self = Self("main");
 
+    /// 설정 창 Toolbars 미리보기의 범위. 그림이라 앵커를 적지 않는다.
+    pub const PREVIEW: Self = Self("preview");
+
     pub(crate) fn id(self) -> egui::Id {
         egui::Id::new(("tasty_sidebar_scope", self.0))
     }

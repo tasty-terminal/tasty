@@ -134,9 +134,9 @@ const EXCLUDED: &[(&str, Kind, &str)] = &[
         "crates 바로 아래 디렉터리 실측 수 54이며 공용 순회 래칫 상한이 아니다",
     ),
     (
-        "docs/design/systems/design-gallery-mapping.md",
+        "crates/tasty-doc-guards/tests/automation_runners_do_not_reach_inbound_adapters.rs",
         Kind::OtherMeaning,
-        "HtmlRemoteMarker 칸 크기 20(html_remote_marker_hit)이며 doc 주석 계측 편향이 아니다",
+        "수집 누락을 찾는 하한의 2026-09-30 실측 21개이며 doc 주석 계측 편향이 아니다",
     ),
     (
         "src/app/anomaly_settings.rs",

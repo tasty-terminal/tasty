@@ -88,10 +88,43 @@ pub fn pick(
     let out = frame(ctx, draw);
     let trigger = trigger_around(&out, trigger_text)
         .unwrap_or_else(|| panic!("no Select trigger around {trigger_text:?}"));
-    let opened = click(ctx, trigger.center(), draw);
+    // 연 장면은 읽지 않는다. 목록을 맨 위로 올린 뒤의 장면에서 옵션을 찾는다.
+    click(ctx, trigger.center(), draw);
+    // 목록이 창 아래 끝에서 잘리면 스크롤한다. 목록은 앞서 연 스크롤 위치를 기억하므로 먼저 맨 위로 올린 뒤, 휠을
+    // 내리며 옵션이 보일 때까지 찾는다.
+    let over_list = trigger.center_bottom() + egui::vec2(0.0, trigger.height());
+    let wheel = |delta: f32| {
+        vec![
+            egui::Event::PointerMoved(over_list),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, delta),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    run(ctx, wheel(100_000.0), draw);
+    frame(ctx, draw);
+    let mut opened = frame(ctx, draw);
+    for _ in 0..20 {
+        if text_rects(&opened, option)
+            .iter()
+            .any(|r| !trigger.contains(r.center()))
+        {
+            break;
+        }
+        run(ctx, wheel(-60.0), draw);
+        frame(ctx, draw);
+        opened = frame(ctx, draw);
+    }
     let row = *text_rects(&opened, option)
         .iter()
         .find(|r| !trigger.contains(r.center()))
-        .unwrap_or_else(|| panic!("option {option:?} not in the open list"));
+        .unwrap_or_else(|| {
+            panic!(
+                "option {option:?} not in the open list: {:?}",
+                visible_text_rects(&opened, SCREEN)
+            )
+        });
     click(ctx, row.center(), draw)
 }

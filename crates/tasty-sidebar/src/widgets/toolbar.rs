@@ -127,17 +127,62 @@ pub(crate) fn draw_specs(
     place: WidgetPlace,
     sink: &mut DrawSink,
 ) {
+    let frame = ItemsFrame {
+        theme: props.theme,
+        scope: props.scope,
+        work_area: props.work_area,
+    };
+    draw_items(ui, frame, items, tools_open, place, sink);
+}
+
+/// 항목을 그리는 데 쓰는 사이드바 입력: Theme, 앵커 범위, 툴팁 방향.
+#[derive(Clone, Copy)]
+struct ItemsFrame<'a> {
+    theme: &'a Theme,
+    scope: crate::SidebarScope,
+    work_area: crate::WorkAreaSide,
+}
+
+/// 설정 창 Toolbars 미리보기: 사이드바 도구 모음 위젯과 같은 그리기로 항목을 그린다. 앵커를 적지 않고 동작을 버린다
+/// (입력을 받지 않는 층에 그리는 것은 호출부다). 길이는 [`spec_length`]다.
+pub(crate) fn draw_preview(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    work_area: crate::WorkAreaSide,
+    items: &[ToolbarItemSpec<'_>],
+) {
+    let frame = ItemsFrame {
+        theme: th,
+        scope: crate::SidebarScope::PREVIEW,
+        work_area,
+    };
+    let place = WidgetPlace {
+        index: 0,
+        bar: "preview",
+        header_collapse: false,
+    };
+    draw_items(ui, frame, items, false, place, &mut DrawSink::default());
+}
+
+fn draw_items(
+    ui: &mut egui::Ui,
+    frame: ItemsFrame<'_>,
+    items: &[ToolbarItemSpec<'_>],
+    tools_open: bool,
+    place: WidgetPlace,
+    sink: &mut DrawSink,
+) {
     if items.is_empty() {
         return;
     }
-    let th = props.theme;
+    let th = frame.theme;
     ui.spacing_mut().item_spacing.y = 0.0;
     vspace(ui, TOP_SPACE);
     for (index, item) in items.iter().enumerate() {
         vspace(ui, STRUCT_GAP_2);
         let open = item.action == ItemAction::Tools && tools_open;
         let response = if item.icon_only {
-            draw_icon_item(ui, props, index, item, open, sink)
+            draw_icon_item(ui, frame, index, item, open, sink)
         } else {
             draw_ghost_block_item_with(
                 ui,
@@ -150,7 +195,8 @@ pub(crate) fn draw_specs(
             )
         };
         if let Some(anchor) = anchor_of(item.action) {
-            record_anchor(ui, props, anchor, place, response.rect);
+            anchor.record(ui, frame.scope, response.rect);
+            anchor.record_in_bar(ui, frame.scope, place.bar, place.index, response.rect);
         }
         sink.resize_priority_hovered |= response.hovered();
         if response.clicked() {
@@ -193,13 +239,13 @@ fn anchor_of(action: ItemAction) -> Option<crate::SidebarAnchor> {
 /// 아이콘만 있는 항목: 행 끝에서 `space-xs` 들인 sm IconButton(정본 키트 `ToolbarItem iconOnly` 세로).
 fn draw_icon_item(
     ui: &mut egui::Ui,
-    props: &SidebarFullProps<'_>,
+    frame: ItemsFrame<'_>,
     index: usize,
     item: &ToolbarItemSpec<'_>,
     open: bool,
     sink: &mut DrawSink,
 ) -> egui::Response {
-    let th = props.theme;
+    let th = frame.theme;
     let size = ControlSize::Sm.height(th);
     let (row, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), size), egui::Sense::hover());
@@ -233,12 +279,15 @@ fn draw_icon_item(
     let glyph = ControlSize::Sm.icon_glyph(th);
     let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
     item.icon.image(glyph, color).paint_at(ui, icon);
-    sink.tooltips.extend(tasty_ui_widgets::hover_tooltip_toward(
-        ui,
-        th,
-        &response,
-        item.label,
-        props.work_area.tooltip_placement(),
-    ));
+    // 미리보기는 그림이라 툴팁을 띄우지 않는다.
+    if frame.scope != crate::SidebarScope::PREVIEW {
+        sink.tooltips.extend(tasty_ui_widgets::hover_tooltip_toward(
+            ui,
+            th,
+            &response,
+            item.label,
+            frame.work_area.tooltip_placement(),
+        ));
+    }
     response
 }

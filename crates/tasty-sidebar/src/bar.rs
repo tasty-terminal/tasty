@@ -147,14 +147,15 @@ pub fn bar_slots(th: &Theme, widgets: &[BarWidgetSpec<'_>]) -> (Vec<(f32, f32)>,
 }
 
 /// 가로 바 위젯 하나가 말줄임 없이 그리는 내용 길이(이 Theme의 px). 상·하 바에 위젯을 새로 놓거나 옮길 때 시작
-/// 길이를 정하는 쪽이 UI 배율 1 Theme으로 잰다. 도구 모음은 `items`를, 알림은 알림이 없을 때의 라벨
-/// `notifications_label`을 잰다.
+/// 길이를 정하는 쪽이 UI 배율 1 Theme으로 잰다. 도구 모음은 `items`를, 알림은 라벨 `notifications_label`과
+/// 수준별 미확인 개수 `unread`(오류·경고·정보, 본체가 그리는 배지)를 잰다.
 pub fn across_content_length(
     ui: &egui::Ui,
     th: &Theme,
     kind: BarWidgetKind,
     items: &[ToolbarItemSpec<'_>],
     notifications_label: &str,
+    unread: [usize; 3],
 ) -> f32 {
     match kind {
         BarWidgetKind::Logo => {
@@ -173,7 +174,7 @@ pub fn across_content_length(
                     ui,
                     th,
                     notifications_label,
-                    [0; 3],
+                    unread,
                 )
         }
         BarWidgetKind::Toolbar => {
@@ -231,6 +232,53 @@ pub fn draw_bar_view(ui: &mut egui::Ui, props: &BarProps<'_>) -> BarDrawResult {
         draw_at(ui, bar.min, &mut result);
     }
     result
+}
+
+/// 설정 창 Toolbars 미리보기: 상단바처럼 도구 모음 하나를 놓은 바의 안쪽을 그린다. 도구 모음 길이는 항목의 내용
+/// 길이다. 앵커를 적지 않고 동작을 버린다(입력을 받지 않는 층에 그리는 것은 호출부다).
+pub(crate) fn draw_preview_across(ui: &mut egui::Ui, th: &Theme, items: &[ToolbarItemSpec<'_>]) {
+    let notifications = tasty_ui_widgets::NotificationSummary {
+        counts: [0; 3],
+        label: "",
+        tooltip: "",
+        level_labels: ["", "", ""],
+        latest: None,
+        open: false,
+        hover: false,
+    };
+    let widgets = [preview_widget(ui, th, items)];
+    let props = BarProps {
+        theme: th,
+        scope: SidebarScope::PREVIEW,
+        bar: "preview",
+        work_area: WorkAreaSide::Below,
+        widgets: &widgets,
+        notifications: &notifications,
+        open_tools: None,
+    };
+    drop(draw_bar_view(ui, &props));
+}
+
+/// 미리보기 바의 도구 모음 위젯: 항목의 내용 길이.
+fn preview_widget<'a>(
+    ui: &egui::Ui,
+    th: &Theme,
+    items: &'a [ToolbarItemSpec<'a>],
+) -> BarWidgetSpec<'a> {
+    BarWidgetSpec {
+        kind: BarWidgetKind::Toolbar,
+        length: across_content_length(ui, th, BarWidgetKind::Toolbar, items, "", [0; 3]),
+        items,
+    }
+}
+
+/// 미리보기 바의 내용 폭(양 끝 여백 포함).
+pub(crate) fn preview_across_width(
+    ui: &egui::Ui,
+    th: &Theme,
+    items: &[ToolbarItemSpec<'_>],
+) -> f32 {
+    bar_content_width(th, &[preview_widget(ui, th, items)])
 }
 
 /// 넘친 가로 바의 스크롤 트랙과 손잡이(바 아래 끝 띠). 포인터만 받는다(키보드 포커스 없음). 손잡이를 끌면 잡은 점을
@@ -550,6 +598,8 @@ fn draw_item(
     result: &mut BarDrawResult,
 ) -> egui::Response {
     let th = props.theme;
+    // 미리보기는 그림이라 툴팁을 띄우지 않는다.
+    let live = props.scope != SidebarScope::PREVIEW;
     let response = ui.allocate_rect(rect, egui::Sense::CLICK);
     let look = item.look.unwrap_or(if open {
         ItemLook::Open
@@ -573,15 +623,17 @@ fn draw_item(
         let glyph = ControlSize::Sm.icon_glyph(th);
         let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
         item.icon.image(glyph, color).paint_at(ui, icon);
-        result
-            .tooltips
-            .extend(tasty_ui_widgets::hover_tooltip_toward(
-                ui,
-                th,
-                &response,
-                item.label,
-                props.work_area.tooltip_placement(),
-            ));
+        if live {
+            result
+                .tooltips
+                .extend(tasty_ui_widgets::hover_tooltip_toward(
+                    ui,
+                    th,
+                    &response,
+                    item.label,
+                    props.work_area.tooltip_placement(),
+                ));
+        }
         return response;
     }
     let radius = th.button_radius().value();
@@ -636,15 +688,17 @@ fn draw_item(
         icons::CHEVRON_DOWN.image(size, ink).paint_at(ui, glyph);
     }
     // 라벨이 줄어 말줄임되어도 이름을 읽을 수 있게, 아이콘 전용 항목처럼 작업 영역 쪽에 라벨 툴팁을 띄운다.
-    result
-        .tooltips
-        .extend(tasty_ui_widgets::hover_tooltip_toward(
-            ui,
-            th,
-            &response,
-            item.label,
-            props.work_area.tooltip_placement(),
-        ));
+    if live {
+        result
+            .tooltips
+            .extend(tasty_ui_widgets::hover_tooltip_toward(
+                ui,
+                th,
+                &response,
+                item.label,
+                props.work_area.tooltip_placement(),
+            ));
+    }
     response
 }
 

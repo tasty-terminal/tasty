@@ -327,3 +327,44 @@ fn an_edit_writes_unknown_widths_and_corners_as_their_defaults() {
     assert_eq!(bars.corners.top_left, "left");
     assert_eq!(bars.corners.top_right, "top");
 }
+
+/// 놓인 도구 모음은 번호 순서이고 꺼진 바에 놓인 것도 든다(정본 `toolbarPlaces`).
+#[test]
+fn placed_toolbars_follow_their_numbers_on_every_bar() {
+    let mut bars = BarsSettings::default();
+    bars.set_bar_on(BarEdge::Top, true);
+    bars.add_widget(BarEdge::Top, WidgetKind::Toolbar, &no_content);
+    assert_eq!(
+        bars.resolve().placed_toolbars(),
+        vec![(1, BarEdge::Left), (2, BarEdge::Top)]
+    );
+    bars.swap_widgets(BarEdge::Left, 0, 3);
+    bars.remove_widget(BarEdge::Left, 0);
+    assert_eq!(bars.resolve().placed_toolbars(), vec![(2, BarEdge::Top)]);
+}
+
+/// Toolbars 행 조작: 같은 항목은 한 도구 모음 안에서 막고, 놓이지 않은 번호는 건드리지 않으며, 모르는 id는 저장
+/// 목록 자리 그대로 옮기고 지운다.
+#[test]
+fn a_toolbars_items_move_and_go_by_their_stored_place() {
+    let mut bars = BarsSettings::default();
+    bars.toolbars.insert(
+        "1".into(),
+        vec!["tools".into(), "git/x".into(), "settings".into()],
+    );
+    assert!(!bars.add_toolbar_item(1, "tools"));
+    assert!(!bars.add_toolbar_item(7, "tools"));
+    assert!(!bars.toolbars.contains_key("7"));
+    assert!(bars.add_toolbar_item(1, "collapse"));
+    bars.swap_toolbar_items(1, 0, 1);
+    assert_eq!(
+        bars.resolve().items(1),
+        ["git/x", "tools", "settings", "collapse"]
+    );
+    bars.remove_toolbar_item(1, 0);
+    assert_eq!(bars.resolve().items(1), ["tools", "settings", "collapse"]);
+    let added = bars.add_widget(BarEdge::Left, WidgetKind::Toolbar, &no_content);
+    let n = added.and_then(|w| w.n).expect("a new toolbar number");
+    assert!(bars.add_toolbar_item(n, "plugins"));
+    assert_eq!(bars.resolve().items(n), ["plugins"]);
+}

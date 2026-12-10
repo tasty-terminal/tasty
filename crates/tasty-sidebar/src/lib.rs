@@ -6,6 +6,7 @@ pub mod bars_editor;
 mod bay_view;
 mod keycap;
 mod loading;
+mod toolbar_items;
 mod view;
 mod widgets;
 
@@ -19,6 +20,7 @@ pub use bay_view::{
     keep_in_room, paint_bay_separator, place_dropdown, place_notifications,
     place_notifications_from_keys, separator_line, show_bay,
 };
+pub use toolbar_items::{ItemLabels, app_item_spec, toolbar_item_specs};
 pub use view::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullDrawResult, SidebarFullProps,
     SidebarScope, WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,
@@ -40,19 +42,27 @@ impl SidebarAnchor {
         scope.id().with(("sidebar-anchor", self))
     }
 
-    /// `scope`의 사이드바 자리로 적는다. 한 패스에 같은 앵커가 여럿이면(도구 모음 둘의 Tools 등) 목록 앞의 첫 것을
-    /// 지킨다. 보임 판정은 클립된 사각형으로 하고, 클립 전 사각형도 함께 적는다([`Self::unclipped_rect_in`]).
+    /// `scope`의 사이드바 자리로 적는다. 한 패스에 같은 앵커가 여럿이면(도구 모음 둘의 Tools 등) 목록 순서로 첫
+    /// 보이는 것을 지킨다 — 앞의 것이 스크롤로 완전히 가려졌으면 뒤의 보이는 것이 자리를 잇는다. 보임 판정은 클립된
+    /// 사각형으로 한다. 클립 전 사각형은 목록 앞의 첫 것만 따로 적는다([`Self::unclipped_rect_in`]).
     pub(crate) fn record(self, ui: &egui::Ui, scope: SidebarScope, rect: egui::Rect) {
+        if scope == SidebarScope::PREVIEW {
+            return;
+        }
         let clipped = rect.intersect(ui.clip_rect());
         let pass = ui.ctx().cumulative_pass_nr();
         let id = self.id(scope);
         ui.data_mut(|data| {
-            let taken = data
-                .get_temp::<(u64, egui::Rect)>(id)
-                .is_some_and(|(painted, _)| painted == pass);
-            if !taken {
-                data.insert_temp(id, (pass, clipped));
+            let this_pass = |got: Option<(u64, egui::Rect)>| got.filter(|(p, _)| *p == pass);
+            let first = this_pass(data.get_temp::<(u64, egui::Rect)>(id.with("first")));
+            if first.is_none() {
+                data.insert_temp(id.with("first"), (pass, clipped));
                 data.insert_temp(id.with("unclipped"), rect);
+            }
+            let shown = this_pass(data.get_temp::<(u64, egui::Rect)>(id))
+                .is_some_and(|(_, r)| r.is_positive());
+            if first.is_none() || !shown {
+                data.insert_temp(id, (pass, clipped));
             }
         });
     }
@@ -72,6 +82,9 @@ impl SidebarAnchor {
         widget: usize,
         rect: egui::Rect,
     ) {
+        if scope == SidebarScope::PREVIEW {
+            return;
+        }
         let rect = rect.intersect(ui.clip_rect());
         let pass = ui.ctx().cumulative_pass_nr();
         ui.data_mut(|data| data.insert_temp(self.bar_id(scope, bar, widget), (pass, rect)));
@@ -103,10 +116,17 @@ impl SidebarAnchor {
         (painted == pass && rect.is_positive()).then_some(rect)
     }
 
-    /// `scope`로 그린 사이드바가 이번 패스에 일부라도 보이게 그린 이 앵커의 클립 전 사각형. 스크롤로 윗부분만 가려진
-    /// 접기 버튼의 위 끝처럼 보이는 부분이 아니라 버튼 자체의 자리가 필요할 때 읽는다. 완전히 가려졌으면 `None`이다.
+    /// `scope`로 그린 사이드바에서 목록 앞의 첫 이 앵커가 이번 패스에 일부라도 보이면 그 클립 전 사각형. 스크롤로
+    /// 윗부분만 가려진 접기 버튼의 위 끝처럼 보이는 부분이 아니라 버튼 자체의 자리가 필요할 때 읽는다. 첫 것이
+    /// 완전히 가려졌으면(뒤의 같은 앵커가 보여도) `None`이다.
     pub fn unclipped_rect_in(self, ctx: &egui::Context, scope: SidebarScope) -> Option<egui::Rect> {
-        self.rect_in(ctx, scope)?;
-        ctx.data(|data| data.get_temp::<egui::Rect>(self.id(scope).with("unclipped")))
+        let pass = ctx.cumulative_pass_nr();
+        let id = self.id(scope);
+        let (painted, first) =
+            ctx.data(|data| data.get_temp::<(u64, egui::Rect)>(id.with("first")))?;
+        if painted != pass || !first.is_positive() {
+            return None;
+        }
+        ctx.data(|data| data.get_temp::<egui::Rect>(id.with("unclipped")))
     }
 }

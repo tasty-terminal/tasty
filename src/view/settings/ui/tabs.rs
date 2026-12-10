@@ -24,10 +24,12 @@ mod remote_transfer;
 mod task_pipeline;
 mod terminal;
 mod terminal_input;
+mod toolbars;
 
 pub use accessibility::draw_accessibility_tab;
 pub use anomaly_detection::draw_anomaly_detection_tab;
 pub use appearance::draw_appearance_tab;
+pub(crate) use bars::BarBadges;
 pub use font_rows::PreviewFonts;
 pub use frame_rate::{draw_frame_rate_tab, install_monitor_probe};
 pub use general::draw_general_tab;
