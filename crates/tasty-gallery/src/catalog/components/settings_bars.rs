@@ -321,6 +321,46 @@ fn in_the_window(ui: &mut egui::Ui, th: &Theme) {
     );
 }
 
+/// `settings-display-ui-scale-note`가 자르는 높이(정본 `crop="var(--tasty-size-300)"`, primitive size-300).
+const DISPLAY_CROP_H: tasty_type_geometry::length::LogicalPx =
+    tasty_type_geometry::length::LogicalPx(300.0);
+
+/// 정본 View `settings-display-ui-scale-note`: 설정 창을 Appearance › Display로 열어 위에서 자른 칸. 섹션은 본체와 같은
+/// 공용 그리기(`tasty_ui_widgets::display_section`)이고 Medium이 골라져 있다.
+fn display_note(ui: &mut egui::Ui, th: &Theme) {
+    let width = ui.available_width();
+    let lang = crate::i18n::current_language();
+    super::settings_control_metrics::appearance_crop_to(
+        ui,
+        th,
+        width,
+        DISPLAY_CROP_H,
+        "settings.appearance.subtab.display",
+        |ui| {
+            let labels = ["small", "medium", "large"]
+                .map(|key| t_lang_key(lang, &format!("settings.appearance.ui_scale_{key}")));
+            let choices: Vec<tasty_ui_widgets::ScaleChoice<'_>> = ["small", "medium", "large"]
+                .into_iter()
+                .zip(&labels)
+                .map(|(key, label)| tasty_ui_widgets::ScaleChoice {
+                    key,
+                    label,
+                    factor: tasty_settings::AppearanceSettings::ui_scale_factor_for(key),
+                })
+                .collect();
+            let heading = t_lang_key(lang, "settings.appearance.ui_scale_label");
+            let note = t_lang_key(lang, "settings.appearance.ui_scale_note");
+            let copy = tasty_ui_widgets::DisplayCopy {
+                heading: &heading,
+                note: &note,
+                lang,
+            };
+            // 고정 표본이라 고른 카드는 버린다.
+            tasty_ui_widgets::display_section(ui, th, &copy, &choices, "medium");
+        },
+    );
+}
+
 fn en(ui: &mut egui::Ui, th: &Theme, label: &str, view: &BarsView, frame: BarsFrame<'_>) {
     pane(ui, th, label, "en", view, frame);
 }
@@ -661,6 +701,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         th,
         "settings-bars-in-the-window · where it sits: Appearance › Bars after Display in the L2 list",
         |ui| in_the_window(ui, th),
+    );
+    view(
+        ui,
+        th,
+        "settings-display-ui-scale-note · Appearance › Display: the UI scale note says what the scale zooms and that a sidebar keeps its width step",
+        |ui| display_note(ui, th),
     );
     spec::meta(
         ui,

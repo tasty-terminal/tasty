@@ -293,12 +293,24 @@ pub(crate) fn appearance_crop(
     selected: &str,
     body: impl FnOnce(&mut egui::Ui),
 ) -> egui::Rect {
+    appearance_crop_to(ui, th, crop_w, APPEARANCE_CROP_H, selected, body)
+}
+
+/// [`appearance_crop`]를 `crop_h` 높이로 자른다.
+pub(crate) fn appearance_crop_to(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    crop_w: f32,
+    crop_h: LogicalPx,
+    selected: &str,
+    body: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
     let l2: Vec<(&str, bool)> = APPEARANCE_L2.iter().map(|key| (t(key), false)).collect();
     let at = APPEARANCE_L2
         .iter()
         .position(|key| *key == selected)
         .unwrap_or(0);
-    window_crop(ui, th, crop_w, APPEARANCE_CROP_H, 2, &l2, at, body).2
+    window_crop(ui, th, crop_w, crop_h, 2, &l2, at, body).2
 }
 
 /// 설정 창(Windows 틀, 그림자 없음)을 L1 `l1_active`·L2 `l2_selected`로 열어 위에서 `crop_h` 높이로 자른 칸. 칸 폭

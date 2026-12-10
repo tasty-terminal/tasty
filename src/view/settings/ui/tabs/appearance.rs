@@ -285,129 +285,29 @@ fn draw_appearance_general(
     });
 }
 
-/// UI 배율 선택 카드의 고정 치수.
-const DISPLAY_CARD_WIDTH: LogicalPx = LogicalPx(96.0);
-const DISPLAY_CARD_HEIGHT: LogicalPx = LogicalPx(76.0);
-
-/// UI 배율 선택 카드. 실제 배율의 글자 샘플과 선택 표시를 그린다.
+/// Appearance › Display: UI scale 머리글, 안내, 배율 카드(공용 [`tasty_ui_widgets::display_section`]).
 fn draw_appearance_display(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
-    vspace(ui, th.spacing_sm);
-    ui.label(t("settings.appearance.ui_scale_label"));
-    vspace(ui, th.spacing_sm);
-
-    // (scale_key, label_key) — 순서대로 가로 배치.
-    let cards = [
-        ("small", "settings.appearance.ui_scale_small"),
-        ("medium", "settings.appearance.ui_scale_medium"),
-        ("large", "settings.appearance.ui_scale_large"),
+    let choice = |key: &'static str, label_key: &'static str| tasty_ui_widgets::ScaleChoice {
+        key,
+        label: t(label_key),
+        factor: crate::settings::AppearanceSettings::ui_scale_factor_for(key),
+    };
+    let choices = [
+        choice("small", "settings.appearance.ui_scale_small"),
+        choice("medium", "settings.appearance.ui_scale_medium"),
+        choice("large", "settings.appearance.ui_scale_large"),
     ];
-
-    let mut selected: Option<&str> = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
-        for (scale_key, label_key) in cards {
-            if display_scale_card(ui, &th, settings, scale_key, label_key) {
-                selected = Some(scale_key);
-            }
-        }
-    });
-    if let Some(scale_key) = selected {
-        settings.appearance.ui_scale = scale_key.to_string();
+    let copy = tasty_ui_widgets::DisplayCopy {
+        heading: t("settings.appearance.ui_scale_label"),
+        note: t("settings.appearance.ui_scale_note"),
+        lang: crate::i18n::current_language(),
+    };
+    if let Some(key) =
+        tasty_ui_widgets::display_section(ui, &th, &copy, &choices, &settings.appearance.ui_scale)
+    {
+        settings.appearance.ui_scale = key.to_string();
     }
-}
-
-/// 한 UI-scale 토글 카드 — surface-raised 배경 + 실제 배율의 "Aa" 프리뷰 +
-/// 라벨. 활성 카드는 accent 보더 + 1px ring. 클릭되면 `true`.
-fn display_scale_card(
-    ui: &mut egui::Ui,
-    th: &Theme,
-    settings: &Settings,
-    scale_key: &str,
-    label_key: &str,
-) -> bool {
-    let is_active = settings.appearance.ui_scale == scale_key;
-    let factor = crate::settings::AppearanceSettings::ui_scale_factor_for(scale_key);
-
-    let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(DISPLAY_CARD_WIDTH.value(), DISPLAY_CARD_HEIGHT.value()),
-        egui::Sense::click(),
-    );
-
-    // 배경 (surface-raised).
-    let radius = th.corner_radius.value();
-    ui.painter()
-        .rect_filled(rect, radius, egui::Color32::from(th.surface_raised()));
-
-    // 보더 / ring.
-    if is_active {
-        // accent 보더 (내측 1px) + 바깥 1px accent ring.
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(
-                th.border_width.value(),
-                egui::Color32::from(th.border_focus()),
-            ),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().rect_stroke(
-            rect.expand(th.border_width.value()),
-            radius,
-            egui::Stroke::new(
-                th.border_width.value(),
-                egui::Color32::from(th.border_focus()),
-            ),
-            egui::StrokeKind::Outside,
-        );
-    } else {
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(
-                th.border_width.value(),
-                egui::Color32::from(th.border_strong()),
-            ),
-            egui::StrokeKind::Inside,
-        );
-    }
-
-    let text_color = egui::Color32::from(if is_active {
-        th.text_primary()
-    } else {
-        th.text_muted_raised()
-    });
-
-    // "Aa" 프리뷰 — 실제 배율로 스케일된 글리프 샘플 (자연어 아님 → i18n 예외).
-    let preview_size = th.font_size_heading.value() * factor;
-    ui.painter().text(
-        egui::pos2(
-            rect.center().x,
-            rect.min.y + DISPLAY_CARD_HEIGHT.value() * 0.4,
-        ),
-        egui::Align2::CENTER_CENTER,
-        "Aa",
-        egui::FontId::proportional(preview_size),
-        text_color,
-    );
-
-    // 라벨 (Small / Medium / Large).
-    ui.painter().text(
-        egui::pos2(
-            rect.center().x,
-            rect.max.y - DISPLAY_CARD_HEIGHT.value() * 0.2,
-        ),
-        egui::Align2::CENTER_CENTER,
-        t(label_key),
-        egui::FontId::proportional(th.font_size_body.value()),
-        text_color,
-    );
-
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-
-    resp.clicked()
 }
 
 /// Reset the Tasty curated overrides (accent / sidebar bg) + active tab
@@ -2554,15 +2454,18 @@ mod display_scale_card_tests {
             settings.appearance.ui_scale = "medium".into();
             for (key, want) in [("small", th.border_strong()), ("medium", th.border_focus())] {
                 let p = crate::painted_test_support::paint(|ui| {
-                    display_scale_card(
+                    tasty_ui_widgets::display_scale_card(
                         ui,
                         &th,
-                        &settings,
-                        key,
-                        "settings.appearance.ui_scale_small",
+                        settings.appearance.ui_scale == key,
+                        t("settings.appearance.ui_scale_small"),
+                        1.0,
                     );
                 });
-                let card = egui::vec2(DISPLAY_CARD_WIDTH.value(), DISPLAY_CARD_HEIGHT.value());
+                let card = egui::vec2(
+                    tasty_ui_widgets::DISPLAY_CARD_WIDTH.value(),
+                    tasty_ui_widgets::DISPLAY_CARD_HEIGHT.value(),
+                );
                 let edges: Vec<_> = p
                     .stroked_rects()
                     .into_iter()

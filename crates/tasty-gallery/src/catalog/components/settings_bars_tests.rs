@@ -92,3 +92,14 @@ fn the_languages_view_draws_each_language() {
     let ko = crate::i18n::t_lang("ko", "settings.bars.edge_top");
     assert!(p.texts.iter().any(|t| t.text == ko), "{ko}");
 }
+
+/// Display 표본은 UI scale 머리글과 배율이 무엇을 키우는지 말하는 안내를 그린다.
+#[test]
+fn the_display_view_draws_the_ui_scale_note() {
+    let th = crate::host_shell::latte_theme();
+    let p = paint(|ui| display_note(ui, &th));
+    let note = crate::i18n::t("settings.appearance.ui_scale_note");
+    let heading = crate::i18n::t("settings.appearance.ui_scale_label").to_uppercase();
+    assert!(p.texts.iter().any(|t| t.text == note), "the note");
+    assert!(p.texts.iter().any(|t| t.text == heading), "the heading");
+}

@@ -216,7 +216,9 @@ const AREAS: &[(&str, Option<usize>, &str)] = &[
         // 그래프 뷰의 상세 패널을 하단 시트로 바꾸는 폭 640(GRAPH_NARROW_HEADER)은 size-640과 숫자만 같다.
         // size-640은 PresetView 창 높이의 별칭 대상이고 이 폭의 역할 토큰은 없다.
         // 원격 호스트 배지의 글리프 크기 13은 FpHostBadge 고유 치수다.
-        Some(38),
+        // +2: 설정 창 Display 배율 카드 96×76(DISPLAY_CARD_WIDTH·HEIGHT)은 본체 설정 화면에서 공용 위젯으로 옮긴
+        // 카드 고정 치수다. 본체와 갤러리가 함께 쓰고 역할 토큰이 없다.
+        Some(40),
         "공용 위젯",
     ),
     (
