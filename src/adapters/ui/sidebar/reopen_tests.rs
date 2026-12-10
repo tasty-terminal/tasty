@@ -14,10 +14,7 @@ enum Pointer {
 
 /// `side` 변에 사이드바를 두는 바 설정.
 fn bars(side: &str) -> crate::settings::BarsSettings {
-    crate::settings::BarsSettings {
-        sidebar: side.to_string(),
-        ..Default::default()
-    }
+    crate::adapters::ui::bars::sidebar_on(side)
 }
 
 /// 한 패스를 돈다: 프레임 앞에서 배치를 확정하고(`prepare_redraw`와 같다) 탭을 그린다. 그렸는지를 돌려준다.
@@ -643,7 +640,7 @@ fn a_folded_top_or_bottom_bar_reopens_from_its_own_tab() {
 
 /// (ㄱ) 상단바가 왼쪽 위 모서리를 가지면 사이드바와 그 접기 버튼이 밴드 아래에서 시작하고, 접은 사이드바의 탭은 버튼과
 /// 같은 창 안 높이에 선다. (ㄴ) 사이드바가 모서리를 가지면 버튼이 작업 영역 위 끝보다 위일 수 있어 탭은 작업 영역 위
-/// 끝 안쪽(`bar-reopen-edge-inset`)에 선다. 사이드바에 머리 행이 없으면 기록과 무관하게 기본 자리다.
+/// 끝 안쪽(`bar-reopen-edge-inset`)에 선다. 사이드바에 접기 버튼(머리 행·Collapse 항목)이 없으면 기록과 무관하게 기본 자리다.
 #[test]
 fn the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar() {
     let ctx = egui::Context::default();
@@ -673,10 +670,12 @@ fn the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar() {
         titlebar + band + th.bar_reopen_edge_inset().value()
     );
 
-    settings.bars.top.widgets = vec![crate::settings::BandWidgetSettings {
+    settings.bars.top.widgets = vec![crate::settings::BarWidgetSettings {
         kind: "logo".to_string(),
         length: None,
+        n: None,
     }];
+    crate::adapters::ui::bars::place_band_widgets(&mut settings.bars);
     state.sidebar_reopen_along = Some(band + 200.0);
     for _ in 0..2 {
         bars_frame(&ctx, &mut state, &settings, Vec::new());

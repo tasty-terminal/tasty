@@ -26,10 +26,17 @@ pub(crate) fn length(ui: &egui::Ui, th: &Theme) -> LogicalPx {
     LogicalPx(th.spacing_md.value() + row + ui.spacing().item_spacing.y + th.spacing_xs.value())
 }
 
-pub(crate) fn draw(ui: &mut egui::Ui, props: &SidebarFullProps<'_>, sink: &mut DrawSink) {
+/// 머리 행을 그린다. `collapse`가 거짓이면(그 사이드바의 도구 모음에 Collapse 항목이 있음) 접기 버튼 없이 로고만
+/// 그린다.
+pub(crate) fn draw(
+    ui: &mut egui::Ui,
+    props: &SidebarFullProps<'_>,
+    collapse: bool,
+    sink: &mut DrawSink,
+) {
     let th = props.theme;
     vspace(ui, th.spacing_md);
-    let (collapsed, hovered) = draw_sidebar_header(ui, props, props.collapse_label, sink);
+    let (collapsed, hovered) = draw_sidebar_header(ui, props, collapse, sink);
     sink.resize_priority_hovered |= hovered;
     if collapsed {
         sink.actions.push(SidebarFullAction::Collapse);
@@ -44,9 +51,10 @@ pub(crate) fn draw(ui: &mut egui::Ui, props: &SidebarFullProps<'_>, sink: &mut D
 fn draw_sidebar_header(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
-    collapse_hover: &str,
+    with_collapse: bool,
     sink: &mut DrawSink,
 ) -> (bool, bool) {
+    let collapse_hover = props.collapse_label;
     let th = props.theme;
     let mut collapse = false;
     let mut hovered = false;
@@ -60,6 +68,9 @@ fn draw_sidebar_header(
             th.sidebar_wordmark_tracking(th.sidebar_wordmark_font_size),
         );
 
+        if !with_collapse {
+            return;
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             hspace(ui, th.spacing_md);
             // 시안 사이드바 머리의 접기 버튼은 IconButton sm(chevrons)이다.

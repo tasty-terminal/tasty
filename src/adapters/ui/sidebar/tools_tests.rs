@@ -5,11 +5,11 @@ use crate::runtime::engine_read::EngineRead;
 use crate::state::tests::test_state;
 
 fn bars(side: &str) -> crate::settings::BarsSettings {
-    crate::settings::BarsSettings {
-        sidebar: side.to_string(),
-        ..Default::default()
-    }
+    crate::adapters::ui::bars::sidebar_on(side)
 }
+
+/// 기본 사이드바 목록에서 도구 모음의 자리.
+const SIDEBAR_TOOLBAR: usize = 3;
 
 fn side_of(name: &str) -> BaySide {
     if name == "right" {
@@ -53,11 +53,11 @@ fn pass(
 /// 사이드바에서 메뉴를 연 상태로 만든다.
 fn open(ctx: &egui::Context, state: &mut MainViewState, button: egui::Rect, side: &str) {
     let list = crate::adapters::ui::bars::widget_list(
-        &crate::settings::Settings::default(),
+        &crate::adapters::ui::bay::with_bars(&bars(side)),
         side_of(side),
     );
     // 이 도우미는 이미 연 메뉴의 자리만 본다. 실제 누름 경로는 `a_real_press_*` 시험이 본다.
-    open_tools_menu(ctx, state, button, side_of(side), None, list);
+    open_tools_menu(ctx, state, button, side_of(side), SIDEBAR_TOOLBAR, list);
     take_open(state);
 }
 
@@ -108,6 +108,7 @@ fn the_menu_opens_above_its_item_lined_up_on_the_bar_side() {
     for side in ["left", "right"] {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
+        engine.runtime.settings.bars = bars(side);
         let ctx = egui::Context::default();
         state.bay_layout = crate::adapters::ui::bay::main_layout(
             true,
@@ -115,13 +116,13 @@ fn the_menu_opens_above_its_item_lined_up_on_the_bar_side() {
         );
         let button = pass(&ctx, &mut state, &engine.read(), side, screen).expect("painted");
         open(&ctx, &mut state, button, side);
-        assert!(opened_from(&state, side_of(side)));
+        assert_eq!(opened_from(&state, side_of(side)), Some(SIDEBAR_TOOLBAR));
         let other = if side == "left" {
             BaySide::Right
         } else {
             BaySide::Left
         };
-        assert!(!opened_from(&state, other));
+        assert_eq!(opened_from(&state, other), None);
         pass(&ctx, &mut state, &engine.read(), side, screen);
         let outer = menu(&mut state).expand(border());
         assert_eq!(outer.bottom(), button.top(), "{side}");
@@ -246,10 +247,11 @@ fn bar_pass_with(
     tools
 }
 
-fn toolbar(length: Option<i64>) -> crate::settings::BandWidgetSettings {
-    crate::settings::BandWidgetSettings {
+fn toolbar(length: Option<i64>) -> crate::settings::BarWidgetSettings {
+    crate::settings::BarWidgetSettings {
         kind: "toolbar".to_string(),
-        length,
+        length: length.map(crate::settings::LengthSetting::Px),
+        n: None,
     }
 }
 
@@ -269,13 +271,14 @@ fn a_bar_opens_the_menu_toward_the_work_area() {
         };
         band.on = true;
         band.widgets = vec![toolbar(None), toolbar(None)];
+        crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
         let ctx = egui::Context::default();
         let button = bar_pass(&ctx, &mut state, &engine.read(), side, 1, screen).expect("painted");
         let list = crate::adapters::ui::bars::widget_list(engine.read().settings, side);
-        open_tools_menu(&ctx, &mut state, button, side, Some(1), list);
+        open_tools_menu(&ctx, &mut state, button, side, 1, list);
         take_open(&mut state);
-        assert_eq!(opened_from_bar(&state, side), Some(1));
-        assert!(!opened_from(&state, BaySide::Left));
+        assert_eq!(opened_from(&state, side), Some(1));
+        assert_eq!(opened_from(&state, BaySide::Left), None);
         bar_pass(&ctx, &mut state, &engine.read(), side, 1, screen);
         let outer = menu(&mut state).expand(border());
         assert_eq!(outer.left(), button.left(), "{side:?}");
@@ -294,33 +297,32 @@ fn changing_or_collapsing_the_bar_that_opened_the_menu_closes_it() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![toolbar(None), toolbar(None)];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
     let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
-    open_tools_menu(
-        &ctx,
-        &mut state,
-        button,
-        BaySide::Top,
-        Some(1),
-        list.clone(),
-    );
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, 1, list);
     take_open(&mut state);
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
     assert!(state.popups.is_open(TOOLS_MENU));
 
     // 앞 도구 모음을 지우면 위치 1이 다른 위젯을 가리킬 수 있으므로 닫는다.
     engine.runtime.settings.bars.top.widgets = vec![toolbar(None)];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
     assert!(!state.popups.is_open(TOOLS_MENU));
     assert!(state.tools_menu_anchor.is_none());
 
     engine.runtime.settings.bars.top.widgets = vec![toolbar(None), toolbar(None)];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
-    open_tools_menu(&ctx, &mut state, button, BaySide::Top, Some(1), list);
+    let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, 1, list);
     take_open(&mut state);
+    bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
+    assert!(state.popups.is_open(TOOLS_MENU));
     state.top_bar_visible = false;
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
     assert!(!state.popups.is_open(TOOLS_MENU));
@@ -335,6 +337,7 @@ fn a_real_press_on_a_bar_tools_item_keeps_its_anchor_until_the_menu_opens() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![toolbar(None)];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     let mut button = None;
     for _ in 0..2 {
@@ -370,7 +373,7 @@ fn a_real_press_on_a_bar_tools_item_keeps_its_anchor_until_the_menu_opens() {
     );
     take_open(&mut state);
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 0, screen);
-    assert_eq!(opened_from_bar(&state, BaySide::Top), Some(0));
+    assert_eq!(opened_from(&state, BaySide::Top), Some(0));
     assert_eq!(
         state
             .tools_menu_anchor
@@ -396,27 +399,30 @@ fn swapping_two_toolbars_of_different_lengths_closes_the_menu() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![toolbar(Some(180)), toolbar(Some(272))];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen).expect("painted");
     let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
-    open_tools_menu(&ctx, &mut state, button, BaySide::Top, Some(1), list);
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, 1, list);
     take_open(&mut state);
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
     assert!(state.popups.is_open(TOOLS_MENU));
 
     engine.runtime.settings.bars.top.widgets = vec![toolbar(Some(272)), toolbar(Some(180))];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, screen);
     assert!(!state.popups.is_open(TOOLS_MENU));
 
-    // 귀속 키는 그리기용 `f32`가 아니라 설정 정수 길이로 잰다. 2^24와 2^24+1은 `f32`로는 같은 값이다.
-    assert_eq!(16_777_216_f32, 16_777_217_i64 as f32);
-    let list = |first: i64, second: i64| {
-        let mut settings = crate::settings::Settings::default();
-        settings.bars.top.widgets = vec![toolbar(Some(first)), toolbar(Some(second))];
-        crate::adapters::ui::bars::widget_list(&settings, BaySide::Top)
-    };
-    assert_ne!(list(16_777_216, 16_777_217), list(16_777_217, 16_777_216));
+    // 종류·길이·번호가 같아도 그 도구 모음의 항목이 바뀌면 다른 목록이다(연 Tools를 옮기거나 지움).
+    let mut settings = crate::adapters::ui::bay::with_bars(&engine.read().settings.bars.clone());
+    let before = crate::adapters::ui::bars::widget_list(&settings, BaySide::Top);
+    let n = before[1].n.expect("numbered").to_string();
+    settings.bars.toolbars.get_mut(&n).expect("items").reverse();
+    assert_ne!(
+        crate::adapters::ui::bars::widget_list(&settings, BaySide::Top),
+        before
+    );
 }
 
 /// 창을 줄여 메뉴를 연 Tools 항목이 다 잘린 패스에도 메뉴는 room(타이틀바 아래 창) 안에 남는다.
@@ -426,18 +432,20 @@ fn the_menu_stays_in_the_room_when_its_item_is_clipped_away() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![
-        crate::settings::BandWidgetSettings {
+        crate::settings::BarWidgetSettings {
             kind: "logo".to_string(),
             length: None,
+            n: None,
         },
         toolbar(None),
     ];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     let wide = egui::vec2(1280.0, 800.0);
     let button =
         bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, wide).expect("painted");
     let list = crate::adapters::ui::bars::widget_list(engine.read().settings, BaySide::Top);
-    open_tools_menu(&ctx, &mut state, button, BaySide::Top, Some(1), list);
+    open_tools_menu(&ctx, &mut state, button, BaySide::Top, 1, list);
     take_open(&mut state);
     bar_pass(&ctx, &mut state, &engine.read(), BaySide::Top, 1, wide);
 
@@ -547,4 +555,77 @@ fn the_menu_takes_presses_on_its_border() {
         !state.popups.is_open(TOOLS_MENU),
         "a press past the border is outside"
     );
+}
+
+/// 같은 사이드바의 도구 모음 둘(각각 Tools): 뒤 도구 모음의 Tools를 실제로 누르면 그 위젯 자리에서 메뉴가 열리고
+/// 그 위젯만 연 쪽이다. 두 도구 모음을 서로 바꾸면 위치 키가 다른 인스턴스를 가리키므로 메뉴가 닫힌다.
+#[test]
+fn two_toolbars_in_one_sidebar_keep_their_own_tools_menu() {
+    let screen = egui::vec2(1280.0, 800.0);
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    {
+        let bars = &mut engine.runtime.settings.bars;
+        bars.left
+            .widgets
+            .push(crate::settings::BarWidgetSettings::toolbar(
+                2,
+                crate::settings::WidgetLength::Px(92),
+            ));
+        bars.toolbars.insert(
+            "2".to_string(),
+            ["tools", "plugins", "settings"]
+                .map(str::to_string)
+                .to_vec(),
+        );
+        bars.next_toolbar = 3;
+    }
+    let ctx = egui::Context::default();
+    let run = |state: &mut MainViewState, engine: &EngineRead<'_>, events: Vec<egui::Event>| {
+        state.settle_bay_layout(engine.settings);
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+            events,
+            ..Default::default()
+        };
+        let mut seen = None;
+        drop(ctx.run(raw, |ctx| {
+            crate::adapters::ui::draw_ui(ctx, state, engine, 1.0, 0);
+            seen = Some([3, 4].map(|widget| {
+                tasty_sidebar::SidebarAnchor::Tools.bar_rect(
+                    ctx,
+                    tasty_sidebar::SidebarScope::MAIN,
+                    "left",
+                    widget,
+                )
+            }));
+            follow_tools_anchor(ctx, state, engine.settings);
+        }));
+        seen.expect("ran")
+    };
+    run(&mut state, &engine.read(), Vec::new());
+    let tools = run(&mut state, &engine.read(), Vec::new());
+    assert!(tools[0].is_some(), "{tools:?}");
+    let at = tools[1].expect("the second toolbar's tools").center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(at)],
+        vec![press(true)],
+        vec![press(false)],
+    ] {
+        run(&mut state, &engine.read(), events);
+    }
+    take_open(&mut state);
+    run(&mut state, &engine.read(), Vec::new());
+    assert!(state.popups.is_open(TOOLS_MENU));
+    assert_eq!(opened_from(&state, BaySide::Left), Some(4));
+
+    engine.runtime.settings.bars.left.widgets.swap(3, 4);
+    run(&mut state, &engine.read(), Vec::new());
+    assert!(!state.popups.is_open(TOOLS_MENU));
 }

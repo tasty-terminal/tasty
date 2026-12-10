@@ -9,7 +9,7 @@ use crate::theme;
 use tasty_bay_layout::BaySide;
 use tasty_sidebar::{
     CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, SidebarScope,
-    WorkAreaSide, WorkspaceEntryView, draw_full_sidebar_view,
+    WorkAreaSide, WorkspaceEntryView,
 };
 
 /// 워크스페이스 1개를 `WorkspaceEntryView` snapshot 으로 변환.
@@ -87,7 +87,7 @@ pub struct FullSidebarResult {
     pub collapse_clicked: bool,
     pub plugins_clicked: bool,
     pub settings_clicked: bool,
-    pub tools_rect: Option<egui::Rect>,
+    pub tools_rect: Option<(egui::Rect, usize)>,
 }
 
 /// 이번 프레임 배치의 `side` 변에 펼친 사이드바를 그린다. 폭은 배치에 적힌 값이다.
@@ -183,13 +183,15 @@ pub fn draw_full_sidebar(
         return result;
     };
     let work_area = WorkAreaSide::facing(side);
-    let tools_open = super::tools::opened_from(state, side);
-    let widgets = crate::adapters::ui::bars::sidebar_widgets(engine.settings);
+    let open_tools = super::tools::opened_from(state, side);
+    let widgets =
+        crate::adapters::ui::bars::SidebarWidgets::of(engine.settings, side, plugin_alert);
+    let specs = widgets.specs(engine.settings.appearance.ui_scale_factor(), open_tools);
     show_sidebar_bay(ctx, side, rect, th.bg_sidebar().to_egui(), |ui| {
         let props = SidebarFullProps {
             scope: SidebarScope::MAIN,
             work_area,
-            widgets: &widgets,
+            widgets: &[],
             notifications: &notifications,
             theme: &th,
             kb: &engine.settings.keybindings,
@@ -206,11 +208,11 @@ pub fn draw_full_sidebar(
             mirror_hover,
             mirror_pill_label,
             plugin_alert,
-            tools_open,
+            tools_open: false,
             workspace_switch_held,
             category_switch_held,
         };
-        let result = draw_full_sidebar_view(ui, &props, side);
+        let result = props.draw_specs(ui, side, &specs);
         deferred_actions = result.actions;
         resize_priority_hovered = result.resize_priority_hovered;
         tooltips = result.tooltips;
@@ -235,7 +237,9 @@ pub fn draw_full_sidebar(
             SidebarFullAction::Collapse => result.collapse_clicked = true,
             SidebarFullAction::Plugins => result.plugins_clicked = true,
             SidebarFullAction::Settings => result.settings_clicked = true,
-            SidebarFullAction::ToolsClicked(rect) => result.tools_rect = Some(rect),
+            SidebarFullAction::ToolsClicked(rect, widget) => {
+                result.tools_rect = Some((rect, widget));
+            }
             SidebarFullAction::NotificationsClicked(rect) => {
                 crate::adapters::ui::notification::toggle_from_summary(state, rect, side)
             }

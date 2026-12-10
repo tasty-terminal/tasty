@@ -120,11 +120,14 @@ impl Settings {
 
     /// 더 이상 읽지 않는 설정 키(`[테이블, 키, 대신 정하는 설정]`). 남아 있어도 읽기는 실패하지
     /// 않으며 경고를 남기고 무시한다. 저장은 현재 필드만 쓰므로 다음 저장에서 빠진다.
-    pub const RETIRED_KEYS: &'static [(&'static str, &'static str, &'static str)] = &[(
-        "appearance",
-        "sidebar_width",
-        "bars.left.width, bars.right.width",
-    )];
+    pub const RETIRED_KEYS: &'static [(&'static str, &'static str, &'static str)] = &[
+        (
+            "appearance",
+            "sidebar_width",
+            "bars.left.width, bars.right.width",
+        ),
+        ("bars", "sidebar", "bars.left.on, bars.right.on"),
+    ];
 
     /// 파일에 남아 있는 폐기 키를 `(테이블.키, 대신 정하는 설정)`으로 돌려준다.
     pub(super) fn retired_keys_in(raw: &toml::Value) -> Vec<(String, &'static str)> {

@@ -244,7 +244,7 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             bottom_bar_visible: true,
             #[cfg(feature = "gui")]
-            sidebar_has_header: true,
+            sidebar_collapse_source: Some(crate::adapters::ui::bars::CollapseSource::Header),
             #[cfg(feature = "gui")]
             bar_reopen_shown: [None; 2],
             #[cfg(feature = "gui")]

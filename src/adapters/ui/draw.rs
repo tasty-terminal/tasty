@@ -27,9 +27,19 @@ fn draw_sidebar(
     scale_factor: f32,
     plugin_alert: usize,
 ) {
-    let Some(side) = super::bay::sidebar_side(&state.bay_layout)
-        .filter(|_| super::bay::sidebar_shown(&state.bay_layout))
-    else {
+    let side = super::bay::sidebar_side(&state.bay_layout)
+        .filter(|_| super::bay::sidebar_shown(&state.bay_layout));
+    // 카드 드래그를 시작한 워크스페이스 위젯이 이번 프레임에 그려지지 않으면(지움·다른 변으로 옮김·바를 끔·접음)
+    // 드롭 없이 드래그를 끝낸다. 해제 액션은 그 위젯만 보낸다.
+    let workspaces_drawn = side.is_some_and(|side| {
+        super::bars::bar_widgets(engine.settings, side)
+            .iter()
+            .any(|w| w.kind == crate::settings::WidgetKind::Workspaces)
+    });
+    if !workspaces_drawn {
+        state.dialogs.ws_drag = None;
+    }
+    let Some(side) = side else {
         return;
     };
     let r = sidebar::draw_full_sidebar(ctx, state, engine, side, scale_factor, plugin_alert);
@@ -50,8 +60,8 @@ fn draw_sidebar(
     if r.settings_clicked {
         state.settings_open_requested = true;
     }
-    if let Some(btn_rect) = r.tools_rect {
+    if let Some((btn_rect, widget)) = r.tools_rect {
         let list = super::bars::widget_list(engine.settings, side);
-        sidebar::tools::open_tools_menu(ctx, state, btn_rect, side, None, list);
+        sidebar::tools::open_tools_menu(ctx, state, btn_rect, side, widget, list);
     }
 }

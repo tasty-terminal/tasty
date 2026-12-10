@@ -6,17 +6,18 @@ use tasty_bay_layout::BaySide;
 
 use crate::runtime::engine_access::EngineMut;
 use crate::runtime::engine_read::EngineRead;
-use crate::settings::BandWidgetSettings;
+use crate::settings::BarWidgetSettings;
 use crate::state::MainViewState;
 use crate::state::tests::test_state;
 
 const SCREEN: egui::Vec2 = egui::vec2(1280.0, 800.0);
 const ID: &str = "notifications";
 
-fn widget(kind: &str) -> BandWidgetSettings {
-    BandWidgetSettings {
+fn widget(kind: &str) -> BarWidgetSettings {
+    BarWidgetSettings {
         kind: kind.to_string(),
         length: None,
+        n: None,
     }
 }
 
@@ -173,6 +174,7 @@ fn the_notifications_shortcut_opens_by_a_bar_summary() {
         };
         on.widgets = vec![widget("notifications")];
         off.widgets = Vec::new();
+        crate::adapters::ui::bars::place_band_widgets(bars);
         let at = shortcut_pass(&ctx, &mut state, &mut engine);
         let (summary, drawn_on) = state
             .notifications_summary
@@ -202,6 +204,7 @@ fn the_notifications_shortcut_opens_above_the_status_bar_without_a_summary() {
     let ctx = egui::Context::default();
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.bottom.widgets = vec![widget("notifications")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
 
     // 요약이 있는 하단바가 접혔다. 단축키는 바를 다시 열지 않는다.
     state.bottom_bar_visible = false;
@@ -241,6 +244,7 @@ fn folding_the_bar_and_opening_notifications_in_one_batch_uses_the_next_layout()
     let ctx = egui::Context::default();
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.bottom.widgets = vec![widget("notifications")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     for _ in 0..2 {
         pass(&ctx, &mut state, &engine.read());
     }

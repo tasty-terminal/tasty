@@ -15,24 +15,24 @@ pub(crate) const TOOLS_MENU: &str = "tools_menu";
 pub(crate) struct ToolsMenuAnchor {
     /// 연 항목이 놓인 바의 변.
     pub(crate) side: BaySide,
-    /// 상·하 바에서 열었으면 그 도구 모음의 목록 위치. 사이드바는 `None`이다.
-    pub(crate) widget: Option<usize>,
-    /// 열 때 그 바의 유효 위젯 목록(종류와 길이). 목록이 바뀌면(위치 키가 다른 위젯 인스턴스를 가리킬 수 있어)
-    /// 메뉴를 닫는다.
+    /// 연 도구 모음의 그 바 목록 위치.
+    pub(crate) widget: usize,
+    /// 열 때 그 바의 유효 위젯 목록(종류·길이·도구 모음 번호와 항목). 목록이 바뀌면(위치 키가 다른 위젯 인스턴스를
+    /// 가리킬 수 있어) 메뉴를 닫는다.
     pub(crate) list: Vec<crate::adapters::ui::bars::WidgetKey>,
     /// 열기 요청을 보낸 패스 번호. 요청이 Intent로 반영되기 전(그 패스와 다음 패스)에는 메뉴가 아직 닫혀 있어도
     /// 출처를 지운다고 보지 않는다. 메뉴가 열린 것을 본 뒤 `None`이다.
     pub(crate) requested_pass: Option<u64>,
 }
 
-/// 항목 `btn_rect`에서 도구 메뉴를 연다. 첫 프레임부터 지금 항목으로 잰 크기의 자리에 연다. `widget`은 상·하 바
-/// 도구 모음의 목록 위치(사이드바는 `None`), `list`는 그 바의 지금 유효 위젯 목록이다.
+/// 항목 `btn_rect`에서 도구 메뉴를 연다. 첫 프레임부터 지금 항목으로 잰 크기의 자리에 연다. `widget`은 그 바에서
+/// 도구 모음의 목록 위치, `list`는 그 바의 지금 유효 위젯 목록이다.
 pub(crate) fn open_tools_menu(
     ctx: &egui::Context,
     state: &mut MainViewState,
     btn_rect: egui::Rect,
     side: BaySide,
-    widget: Option<usize>,
+    widget: usize,
     list: Vec<crate::adapters::ui::bars::WidgetKey>,
 ) {
     let payload = crate::adapters::ui::tools_menu::measure_on_open(ctx, state);
@@ -57,17 +57,9 @@ pub(crate) fn open_tools_menu(
     );
 }
 
-/// 이 바(`side`)의 Tools 항목이 연 메뉴가 지금 열려 있는지. 열린 동안 그 항목을 누름 바탕으로 그린다.
-pub(crate) fn opened_from(state: &MainViewState, side: BaySide) -> bool {
-    state.popups.is_open(TOOLS_MENU)
-        && state
-            .tools_menu_anchor
-            .as_ref()
-            .is_some_and(|anchor| anchor.side == side)
-}
-
-/// 상·하 바 `side`의 도구 모음이 연 메뉴가 지금 열려 있으면 그 도구 모음의 목록 위치.
-pub(crate) fn opened_from_bar(state: &MainViewState, side: BaySide) -> Option<usize> {
+/// 바 `side`의 도구 모음이 연 메뉴가 지금 열려 있으면 그 도구 모음의 목록 위치. 열린 동안 그 위젯의 Tools 항목만
+/// 누름 바탕으로 그린다.
+pub(crate) fn opened_from(state: &MainViewState, side: BaySide) -> Option<usize> {
     if !state.popups.is_open(TOOLS_MENU) {
         return None;
     }
@@ -75,7 +67,7 @@ pub(crate) fn opened_from_bar(state: &MainViewState, side: BaySide) -> Option<us
         .tools_menu_anchor
         .as_ref()
         .filter(|anchor| anchor.side == side)
-        .and_then(|anchor| anchor.widget)
+        .map(|anchor| anchor.widget)
 }
 
 /// 항목 자리를 모르는 패스: 메뉴의 지금 바깥 사각형을 지금 필요 크기로 room 안에 둔다(창 전체가 아니라 타이틀바
@@ -172,15 +164,12 @@ pub(crate) fn follow_tools_anchor(
         state.tools_menu_anchor = None;
         return;
     }
-    let button = match anchor.widget {
-        None => tasty_sidebar::SidebarAnchor::Tools.rect(ctx),
-        Some(widget) => tasty_sidebar::SidebarAnchor::Tools.bar_rect(
-            ctx,
-            tasty_sidebar::SidebarScope::MAIN,
-            crate::adapters::ui::bars::bar_name(anchor.side),
-            widget,
-        ),
-    };
+    let button = tasty_sidebar::SidebarAnchor::Tools.bar_rect(
+        ctx,
+        tasty_sidebar::SidebarScope::MAIN,
+        crate::adapters::ui::bars::bar_name(anchor.side),
+        anchor.widget,
+    );
     let payload = crate::adapters::ui::tools_menu::measure_on_open(ctx, state);
     let Some(button) = button else {
         // 항목이 잘려 이번 패스에 그리지 않았다. 자리는 그대로 두되 지금 크기와 room 안에 둔다.

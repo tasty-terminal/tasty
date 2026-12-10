@@ -133,14 +133,14 @@ fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, scale_factor: f32) -
     let th = crate::theme::theme();
     let area = area(ctx, state, scale_factor);
     // 기록은 접기 버튼 위 끝을 타이틀바 아래 끝에서 잰 값이다. 탭은 작업 영역 변을 따라 서므로 작업 영역 위 끝과
-    // 타이틀바 아래 끝의 차이(보이는 상단바의 두께)를 뺀다. 사이드바에 머리 행(접기 버튼)이 없으면 기본 자리다.
+    // 타이틀바 아래 끝의 차이(보이는 상단바의 두께)를 뺀다. 사이드바에 접기 버튼(머리 행 버튼이나 Collapse 항목)이 없으면 기본 자리다.
     let titlebar = super::super::titlebar::top_inset(scale_factor)
         .to_logical(scale_factor)
         .value();
     let below = area.top() - ctx.screen_rect().top() - titlebar;
     let along = state
         .sidebar_reopen_along
-        .filter(|_| state.sidebar_has_header)
+        .filter(|_| state.sidebar_collapse_source.is_some())
         .map(|along| along - below);
     let tab = Tab {
         id: REOPEN_AREA_ID,

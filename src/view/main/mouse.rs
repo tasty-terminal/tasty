@@ -2277,10 +2277,7 @@ mod os_resize_yield_tests {
     }
 
     fn bars() -> crate::settings::BarsSettings {
-        crate::settings::BarsSettings {
-            sidebar: "right".to_string(),
-            ..Default::default()
-        }
+        crate::adapters::ui::bars::sidebar_on("right")
     }
 
     /// 오른쪽 변에 펼친 사이드바를 `pointer` 아래로 두 패스 그리고(hover가 다음 패스에 반영된다) 도구 버튼 자리를
@@ -2291,10 +2288,12 @@ mod os_resize_yield_tests {
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         pointer: egui::Pos2,
     ) -> Option<egui::Rect> {
-        state.bay_layout = crate::adapters::ui::bay::main_layout(
-            true,
-            &crate::adapters::ui::bay::with_bars(&bars()),
-        );
+        let settings = crate::adapters::ui::bay::with_bars(&bars());
+        state.bay_layout = crate::adapters::ui::bay::main_layout(true, &settings);
+        // 오른쪽 사이드바는 그 변의 설정 위젯을 그린다.
+        let mut engine: crate::runtime::engine_read::EngineRead<'_> = engine.clone();
+        engine.settings = &settings;
+        let engine = &engine;
         let mut tools = None;
         for _ in 0..2 {
             state.resize_edge_widget_hovered = false;
@@ -2391,10 +2390,12 @@ mod os_resize_yield_tests {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
         engine.runtime.settings.bars.bottom.on = true;
-        engine.runtime.settings.bars.bottom.widgets = vec![crate::settings::BandWidgetSettings {
+        engine.runtime.settings.bars.bottom.widgets = vec![crate::settings::BarWidgetSettings {
             kind: "toolbar".to_string(),
             length: None,
+            n: None,
         }];
+        crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
         let ctx = egui::Context::default();
         let tools = draw_bottom_bar(&ctx, &mut state, &engine.read(), egui::Pos2::ZERO)
             .expect("the tools item is painted");

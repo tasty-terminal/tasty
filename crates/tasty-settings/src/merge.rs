@@ -105,6 +105,15 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
     }
 }
 
+/// 안으로 내려가지 않고 한 값으로 병합하는 표. 세 동등성 가드를 지난 뒤에는 창의 값 전체를 쓰고 충돌 하나를 보고한다.
+const WHOLE_TABLES: &[&[&str]] = &[&["bars"]];
+
+fn whole_value(path: &[String]) -> bool {
+    WHOLE_TABLES
+        .iter()
+        .any(|table| table.len() == path.len() && table.iter().zip(path).all(|(a, b)| a == b))
+}
+
 /// 값 하나를 병합한다. `None` 은 그 필드가 없다는 뜻이다.
 fn merge_value(
     o: Option<&Value>,
@@ -117,6 +126,11 @@ fn merge_value(
         return c.cloned();
     }
     if same(c, o) {
+        return e.cloned();
+    }
+    if whole_value(path) {
+        // 서로를 참조하는 값(한 번만 놓는 위젯, 도구 모음 번호 ↔ 항목 목록)이 섞이지 않게 창의 값 전체를 쓴다.
+        conflicts.push(render(path));
         return e.cloned();
     }
     match (e, c) {
@@ -291,25 +305,21 @@ mod tests {
         );
     }
 
-    /// 설정 창은 `[bars]`를 고치지 않는다. 창을 연 뒤 바뀐 바 설정은 저장에서 현재 값을 지킨다.
+    /// 설정 창이 `[bars]`를 고치지 않았으면 창을 연 뒤 바뀐 바 설정은 저장에서 현재 값을 지킨다.
     #[test]
     fn bars_the_window_did_not_touch_keep_their_current_values() {
         let opened = Settings::default();
         let mut current = opened.clone();
-        current.bars.sidebar = "right".into();
+        current.bars.right.on = true;
         current.bars.left.width = "wide".into();
         current.bars.right.width = "narrow".into();
         // 상·하 바와 모서리도 기본이 아닌 값으로 둔다(이 하위 표가 병합에서 빠지면 기본값으로 돌아간다).
         current.bars.top.on = true;
-        current.bars.top.widgets = vec![crate::BandWidgetSettings {
-            kind: "toolbar".into(),
-            length: Some(180),
-        }];
+        current.bars.top.widgets = vec![crate::BarWidgetSettings::toolbar(
+            2,
+            crate::WidgetLength::Px(180),
+        )];
         current.bars.bottom.on = true;
-        current.bars.bottom.widgets = vec![crate::BandWidgetSettings {
-            kind: "notifications".into(),
-            length: None,
-        }];
         current.bars.corners.top_left = "top".into();
         current.bars.corners.bottom_right = "bottom".into();
         assert_ne!(current.bars.top, opened.bars.top);
@@ -370,6 +380,36 @@ mod tests {
         let out = merge(&nan, &nan.clone(), &nan.clone());
         assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
         assert!(matches!(plugin_value(&out.settings), Number(v) if v.is_nan()));
+    }
+
+    /// 창과 현재가 `[bars]`를 서로 다르게 바꾸면 하위 키마다 섞지 않고 창의 `[bars]` 전체를 쓰며 충돌 `bars` 하나를
+    /// 보고한다. 창은 로고를 왼쪽에서 위로, 현재는 왼쪽에서 오른쪽으로 옮겼다: 키마다 섞으면 로고가 위와 오른쪽에
+    /// 둘 남는다.
+    #[test]
+    fn bars_changed_on_both_sides_take_the_windows_whole_table() {
+        let opened = Settings::default();
+        let logo = opened.bars.left.widgets[0].clone();
+        let mut edited = opened.clone();
+        edited.bars.left.widgets.remove(0);
+        edited.bars.top.on = true;
+        edited.bars.top.widgets = vec![crate::BarWidgetSettings::new(
+            crate::WidgetKind::Logo,
+            crate::WidgetLength::Px(100),
+        )];
+        let mut current = opened.clone();
+        current.bars.left.widgets.remove(0);
+        current.bars.right.on = true;
+        current.bars.right.widgets = vec![logo];
+
+        let out = merge(&opened, &edited, &current);
+        assert_eq!(out.conflicts, vec!["bars".to_string()]);
+        assert_eq!(out.settings.bars, edited.bars);
+        assert!(out.settings.bars.right.widgets.is_empty());
+
+        // 양쪽이 같은 결과로 바꿨으면 충돌이 없다.
+        let out = merge(&opened, &edited, &edited);
+        assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
+        assert_eq!(out.settings.bars, edited.bars);
     }
 
     /// 양쪽이 같은 필드를 다르게 바꾸면 창 값을 쓰고 그 경로를 충돌로 보고한다.

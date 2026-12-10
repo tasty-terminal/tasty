@@ -140,6 +140,8 @@ pub struct SidebarFullProps<'a> {
     /// "확인 필요" plugin 개수. >0 이면 Plugins 버튼에 danger 배지를 그린다.
     pub plugin_alert: usize,
     /// 이 사이드바의 Tools 항목이 연 메뉴가 열려 있는지. 열린 동안 그 항목을 누름 바탕으로 그린다.
+    /// [`draw_full_sidebar_view`]·[`SidebarFullProps::draw_with`]만 읽고, [`SidebarFullProps::draw_specs`]는 위젯마다의
+    /// [`crate::SidebarWidgetSpec::tools_open`]을 읽는다.
     pub tools_open: bool,
     /// 워크스페이스 전환 modifier가 눌렸는지. 상태 점 대신 설정된 슬롯 키캡을 표시한다.
     pub workspace_switch_held: bool,
@@ -160,7 +162,8 @@ pub enum SidebarFullAction {
     Collapse,
     Plugins,
     Settings,
-    ToolsClicked(egui::Rect),
+    /// Tools 항목을 눌렀다: 항목 사각형과 그 도구 모음의 위젯 목록 위치.
+    ToolsClicked(egui::Rect, usize),
     NotificationsClicked(egui::Rect),
     WorkspaceClicked(usize),
     WorkspaceContextMenu {
@@ -284,17 +287,7 @@ pub fn draw_full_sidebar_view(
     props: &SidebarFullProps<'_>,
     side: tasty_bay_layout::BaySide,
 ) -> SidebarFullDrawResult {
-    let mut sink = DrawSink::default();
-
-    let scrolls = widgets::draw_stack(ui, side, props, &widgets::StackInput::DEFAULT, &mut sink);
-
-    SidebarFullDrawResult {
-        actions: sink.actions,
-        resize_priority_hovered: sink.resize_priority_hovered,
-        tooltips: sink.tooltips,
-        scrolls,
-        notifications: sink.notifications,
-    }
+    props.draw_with(ui, side, &[], None)
 }
 
 impl SidebarFullProps<'_> {
@@ -312,9 +305,52 @@ impl SidebarFullProps<'_> {
         lengths: &[Option<f32>],
         toolbar: Option<&[crate::ToolbarItemSpec<'_>]>,
     ) -> SidebarFullDrawResult {
+        let specs: Vec<crate::SidebarWidgetSpec<'_>> = self
+            .widgets
+            .iter()
+            .enumerate()
+            .map(|(i, kind)| crate::SidebarWidgetSpec {
+                kind: *kind,
+                length: lengths.get(i).copied().flatten().map(|px| {
+                    tasty_bay_layout::StackLength::Fixed(tasty_type_geometry::length::LogicalPx(px))
+                }),
+                items: toolbar,
+                n: None,
+                tools_open: self.tools_open,
+            })
+            .collect();
+        self.draw_stack(ui, side, &specs, true)
+    }
+
+    /// 위젯 한 건씩의 입력(종류·길이·도구 모음 항목·번호·열린 Tools)으로 그린다. `self.widgets`와 `self.tools_open`은
+    /// 읽지 않는다. 머리 행의 접기 버튼은 어느 도구 모음에도 Collapse 항목이 없을 때만 그린다(Collapse 항목이 그
+    /// 사이드바의 접기 버튼이 된다).
+    pub fn draw_specs(
+        &self,
+        ui: &mut egui::Ui,
+        side: tasty_bay_layout::BaySide,
+        specs: &[crate::SidebarWidgetSpec<'_>],
+    ) -> SidebarFullDrawResult {
+        let collapse_item = specs.iter().any(|spec| {
+            spec.kind == crate::BayWidget::Toolbar
+                && spec.items.is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|i| i.action == crate::ItemAction::Collapse)
+                })
+        });
+        self.draw_stack(ui, side, specs, !collapse_item)
+    }
+
+    fn draw_stack(
+        &self,
+        ui: &mut egui::Ui,
+        side: tasty_bay_layout::BaySide,
+        specs: &[crate::SidebarWidgetSpec<'_>],
+        header_collapse: bool,
+    ) -> SidebarFullDrawResult {
         let mut sink = DrawSink::default();
-        let input = widgets::StackInput { lengths, toolbar };
-        let scrolls = widgets::draw_stack(ui, side, self, &input, &mut sink);
+        let scrolls = widgets::draw_stack(ui, side, self, specs, header_collapse, &mut sink);
         SidebarFullDrawResult {
             actions: sink.actions,
             resize_priority_hovered: sink.resize_priority_hovered,

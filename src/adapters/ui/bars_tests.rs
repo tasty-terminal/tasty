@@ -1,15 +1,16 @@
 //! 상단바·하단바 본체 래퍼: 사이드바 목록 거르기, 바 사각형·구분선, 접기, 튜토리얼 조회, 접기 높이 기록.
 
 use super::*;
-use crate::settings::BandWidgetSettings;
+use crate::settings::BarWidgetSettings;
 use crate::state::tests::test_state;
 
 const SCREEN: egui::Vec2 = egui::vec2(1280.0, 800.0);
 
-fn widget(kind: &str) -> BandWidgetSettings {
-    BandWidgetSettings {
+fn widget(kind: &str) -> BarWidgetSettings {
+    BarWidgetSettings {
         kind: kind.to_string(),
         length: None,
+        n: None,
     }
 }
 
@@ -49,25 +50,125 @@ fn top_rect(state: &MainViewState) -> egui::Rect {
     .expect("shown")
 }
 
-/// 상·하 바(꺼진 바 포함)에 놓인 로고와 알림은 사이드바 목록에서 빠진다. 없으면 기본 목록 그대로다.
+/// 사이드바는 설정의 위젯 목록을 설정 길이 × UI 배율로 쌓는다. 로고 길이를 바꾸면 워크스페이스 자리가 그만큼
+/// 옮긴다(설정 → 사이드바 위젯 목록·길이 배선).
 #[test]
-fn a_widget_placed_on_a_top_or_bottom_bar_leaves_the_sidebar() {
-    let mut settings = Settings::default();
+fn the_sidebar_stacks_the_settings_widgets_at_their_lengths() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    let top = crate::adapters::ui::titlebar::top_inset(1.0).value();
+    for (scale, zoom) in [("small", 0.85_f32), ("medium", 1.0), ("large", 1.2)] {
+        engine.runtime.settings.appearance.ui_scale = scale.to_string();
+        for logo in [40_i64, 64] {
+            engine.runtime.settings.bars.left.widgets[0].length =
+                Some(crate::settings::LengthSetting::Px(logo));
+            let mut workspaces = None;
+            for _ in 0..2 {
+                workspaces = frame(&ctx, &mut state, &engine.read(), Vec::new(), |ctx, _| {
+                    SidebarAnchor::Workspaces.rect(ctx)
+                })
+                .0;
+            }
+            let at = workspaces.expect("drawn").top() - top;
+            assert!(
+                (at - logo as f32 * zoom).abs() <= 1.0 / 32.0,
+                "{scale} {logo}: {at}"
+            );
+        }
+    }
+}
+
+/// 머리 행의 접기 버튼: 로고가 있고 Collapse 항목이 없으면 머리 행(기본), Collapse 항목이 있으면 그 항목만,
+/// 둘 다 없으면 없다. 다시 여는 탭 높이의 원천이 따라 바뀌고, 원천이 바뀌면 옛 기록을 버린다.
+#[test]
+fn the_head_collapse_button_gives_way_to_a_collapse_item() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    let top = crate::adapters::ui::titlebar::top_inset(1.0).value();
+    let collapse = |state: &mut MainViewState, engine: &EngineRead<'_>| {
+        let mut seen = None;
+        for _ in 0..2 {
+            seen = frame(&ctx, state, engine, Vec::new(), |ctx, _| {
+                SidebarAnchor::Collapse.rect(ctx)
+            })
+            .0;
+        }
+        seen
+    };
+
+    let head = collapse(&mut state, &engine.read()).expect("head button");
+    assert!(head.bottom() <= top + 40.0, "{head:?}");
+    assert_eq!(state.sidebar_collapse_source, Some(CollapseSource::Header));
+    assert!(state.sidebar_reopen_along.is_some());
+
+    engine
+        .runtime
+        .settings
+        .bars
+        .toolbars
+        .get_mut("1")
+        .expect("toolbar 1")
+        .push("collapse".to_string());
+    // 네 항목이 다 보이게 도구 모음을 늘린다(기본 92는 세 항목 길이다).
+    engine.runtime.settings.bars.left.widgets[3].length =
+        Some(crate::settings::LengthSetting::Px(124));
+    let item = collapse(&mut state, &engine.read()).expect("collapse item");
+    assert!(item.top() > head.bottom() + 100.0, "{item:?}");
     assert_eq!(
-        sidebar_widgets(&settings),
-        tasty_sidebar::DEFAULT_STACK.to_vec()
+        state.sidebar_collapse_source,
+        Some(CollapseSource::Item { n: 1, index: 3 })
     );
-    settings.bars.top.widgets = vec![widget("logo")];
-    settings.bars.bottom.on = true;
-    settings.bars.bottom.widgets = vec![widget("notifications"), widget("toolbar")];
-    assert_eq!(
-        sidebar_widgets(&settings),
-        vec![BayWidget::Workspaces, BayWidget::Toolbar]
+    let with_item = SidebarWidgets::of(engine.read().settings, BaySide::Left, 0);
+    assert_eq!(with_item.specs(1.0, None)[3].items.map(<[_]>::len), Some(4));
+
+    engine
+        .runtime
+        .settings
+        .bars
+        .toolbars
+        .insert("1".to_string(), vec!["tools".to_string()]);
+    engine.runtime.settings.bars.left.widgets.remove(0);
+    state.settle_bay_layout(engine.read().settings);
+    assert_eq!(state.sidebar_collapse_source, None);
+    assert_eq!(state.sidebar_reopen_along, None);
+    assert_eq!(collapse(&mut state, &engine.read()), None);
+}
+
+/// 사이드바 도구 모음은 `[bars.toolbars]`의 그 번호 목록을 그린다. 빈 목록은 아무 항목도 그리지 않는다. 같은
+/// 사이드바의 도구 모음 둘은 각자 항목을 그리고, 앵커는 위젯 자리로 갈린다.
+#[test]
+fn a_sidebar_toolbar_draws_its_own_items() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    let bars = &mut engine.runtime.settings.bars;
+    bars.left
+        .widgets
+        .push(crate::settings::BarWidgetSettings::toolbar(
+            2,
+            crate::settings::WidgetLength::Px(40),
+        ));
+    bars.toolbars.insert("1".to_string(), Vec::new());
+    bars.toolbars.insert(
+        "2".to_string(),
+        vec!["settings".to_string(), "zoom".to_string()],
     );
-    assert_eq!(
-        widget_list(&settings, BaySide::Bottom),
-        vec![("notifications", Some(232)), ("toolbar", Some(272))]
-    );
+    bars.next_toolbar = 3;
+    let read = |ctx: &egui::Context, _: &EngineRead<'_>| {
+        [3, 4].map(|widget| {
+            [SidebarAnchor::Tools, SidebarAnchor::Settings].map(|a| {
+                a.bar_rect(ctx, SidebarScope::MAIN, "left", widget)
+                    .is_some()
+            })
+        })
+    };
+    let mut seen = [[false; 2]; 2];
+    for _ in 0..2 {
+        seen = frame(&ctx, &mut state, &engine.read(), Vec::new(), read).0;
+    }
+    assert_eq!(seen, [[false, false], [false, true]]);
 }
 
 /// 켜진 상단바는 타이틀바 아래 밴드 사각형에 그려지고, 작업 영역 쪽(아래) 변에 구분선이 선다. 그 바의 도구 모음
@@ -78,6 +179,7 @@ fn the_top_bar_stands_below_the_titlebar_with_its_separator_below() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("logo"), widget("toolbar")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     for sidebar in [true, false] {
         state.sidebar_visible = sidebar;
@@ -119,6 +221,7 @@ fn the_collapse_item_folds_its_own_bar() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("toolbar")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     let mut collapse = None;
     for _ in 0..2 {
@@ -169,6 +272,7 @@ fn the_tutorial_reads_the_sidebar_first_then_the_first_toolbar_across() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("toolbar"), widget("toolbar")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     let read = |ctx: &egui::Context, engine: &EngineRead<'_>| {
         (
@@ -197,7 +301,7 @@ fn the_tutorial_reads_the_sidebar_first_then_the_first_toolbar_across() {
 }
 
 /// 다시 여는 탭의 높이 기록은 사이드바 Collapse만 읽는다. 로고를 상단바로 옮겨 사이드바에 머리 행이 없으면
-/// 상단바에 Collapse가 있어도 기록이 바뀌지 않는다.
+/// 상단바에 Collapse가 있어도 기록하지 않는다.
 #[test]
 fn the_reopen_height_reads_only_the_sidebar_collapse() {
     let (mut state, mut session) = test_state();
@@ -209,6 +313,7 @@ fn the_reopen_height_reads_only_the_sidebar_collapse() {
 
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("logo"), widget("toolbar")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     state.sidebar_reopen_along = Some(-1.0);
     for _ in 0..2 {
         let (top_collapse, _) = frame(&ctx, &mut state, &engine.read(), Vec::new(), |ctx, _| {
@@ -220,7 +325,8 @@ fn the_reopen_height_reads_only_the_sidebar_collapse() {
         .0;
         assert!(top_collapse.is_some());
     }
-    assert_eq!(state.sidebar_reopen_along, Some(-1.0));
+    // 머리 행이 빠져 원천이 바뀌었으므로 옛 기록을 버리고, 상단바 Collapse는 기록하지 않는다.
+    assert_eq!(state.sidebar_reopen_along, None);
 }
 
 /// 실제 타이틀바 패널을 먼저 그린 패스에서, 바·사이드바가 잡은 빈 패널을 뺀 egui의 남은 자리는 배치(`solve`)의
@@ -232,12 +338,15 @@ fn the_egui_room_left_by_the_bars_is_the_solved_work_area() {
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.bottom.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("logo"), widget("toolbar")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     engine.runtime.settings.bars.bottom.widgets = vec![widget("notifications")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let th = crate::theme::theme();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN);
     let ctx = egui::Context::default();
     for (sidebar, top_left) in [("left", "left"), ("left", "top"), ("right", "left")] {
-        engine.runtime.settings.bars.sidebar = sidebar.to_string();
+        engine.runtime.settings.bars.left.on = sidebar == "left";
+        engine.runtime.settings.bars.right.on = sidebar == "right";
         engine.runtime.settings.bars.corners.top_left = top_left.to_string();
         let mut room = egui::Rect::NOTHING;
         for _ in 0..2 {
@@ -283,6 +392,7 @@ fn a_bar_item_tooltip_opens_below_and_cuts_a_webview_hole_while_shown() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("toolbar")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let delay = crate::theme::theme().tooltip_delay().to_secs_f64();
     let ctx = egui::Context::default();
     let mut item: Option<egui::Rect> = None;
@@ -329,6 +439,7 @@ fn a_press_on_a_top_bar_summary_opens_the_popup_below_it() {
     let engine = session.borrow_mut();
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("notifications")];
+    crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     for _ in 0..2 {
         frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
@@ -389,4 +500,43 @@ fn a_press_on_a_top_bar_summary_opens_the_popup_below_it() {
         }
         _ => panic!("the press places the popup"),
     }
+}
+
+/// 카드 드래그 중 워크스페이스 위젯이 그려지지 않게 되면(설정에서 지움, 사이드바를 접음) 드롭 없이 드래그가 끝난다.
+/// 위젯이 그대로 그려지는 동안은 드래그가 남는다.
+#[test]
+fn a_card_drag_ends_when_its_workspaces_widget_is_not_drawn() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    let drag = || {
+        Some(crate::state::WsDragState {
+            ws_idx: 0,
+            current_y: 200.0,
+        })
+    };
+    // 포인터를 누른 채로 둔다(뗀 패스에는 위젯이 드롭을 낸다).
+    let at = egui::pos2(900.0, 400.0);
+    let hold = vec![
+        egui::Event::PointerMoved(at),
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    state.dialogs.ws_drag = drag();
+    frame(&ctx, &mut state, &engine.read(), hold, |_, _| ());
+    assert!(state.dialogs.ws_drag.is_some());
+
+    state.sidebar_visible = false;
+    frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
+    assert!(state.dialogs.ws_drag.is_none());
+
+    state.sidebar_visible = true;
+    state.dialogs.ws_drag = drag();
+    engine.runtime.settings.bars.left.widgets.remove(1);
+    frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
+    assert!(state.dialogs.ws_drag.is_none());
 }

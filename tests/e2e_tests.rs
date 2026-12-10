@@ -3242,7 +3242,7 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
     );
 }
 
-/// 오른쪽 변의 사이드바(`[bars] sidebar = "right"`) 옆 단일 pane WebView. WebView 는 창 왼쪽 끝에서 시작한다.
+/// 오른쪽 변의 사이드바(`[bars.left] on = false`, `[bars.right] on = true`와 기본 위젯) 옆 단일 pane WebView. WebView 는 창 왼쪽 끝에서 시작한다.
 /// - WebView X 창이 `debug.surface_rect`를 채운다.
 /// - 서쪽 창 리사이즈 밴드는 입력 영역 밖이고, 사이드바와 닿는 동쪽 끝과 가운데는 안이다.
 ///
@@ -3255,7 +3255,11 @@ fn webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host() {
     const LINK: u32 = 0x808000;
     let display = x11_harness_display()
         .expect("X11 디스플레이가 필요하다(inherit + Wayland 는 측정하지 않는다)");
-    let tasty = TastyInstance::spawn_with_config("\n[bars]\nsidebar = \"right\"\n");
+    let tasty = TastyInstance::spawn_with_config(
+        "\n[bars.left]\non = false\nwidgets = []\n[bars.right]\non = true\nwidgets = [\
+         { kind = \"logo\", length = 40 }, { kind = \"workspaces\", length = \"fill\" }, \
+         { kind = \"notifications\", length = 60 }, { kind = \"toolbar\", n = 1, length = 92 }]\n",
+    );
     let page = tasty.tasty_home().join("webview-input.html");
     std::fs::write(
         &page,

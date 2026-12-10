@@ -4,6 +4,7 @@ use super::super::view::{
     DrawSink, DropdownTail, SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_item,
     draw_ghost_block_item_with, paint_alert_badge,
 };
+use super::WidgetPlace;
 use crate::{ItemAction, ItemLook, ToolbarItemSpec};
 use tasty_icons as icons;
 use tasty_type_appearance::theme::Theme;
@@ -45,6 +46,8 @@ pub(crate) fn draw(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
     items: &[ToolbarItem],
+    tools_open: bool,
+    place: WidgetPlace,
     actions: &mut Vec<SidebarFullAction>,
     resize_priority_hovered: &mut bool,
 ) {
@@ -70,16 +73,17 @@ pub(crate) fn draw(
             ),
         };
         // Tools는 메뉴를 여는 드롭다운 항목이다. 메뉴가 열린 동안 누름 바탕으로 그린다.
-        let dropdown = (*item == ToolbarItem::ToolsMenu).then_some(DropdownTail {
-            open: props.tools_open,
-        });
+        let dropdown =
+            (*item == ToolbarItem::ToolsMenu).then_some(DropdownTail { open: tools_open });
         let response = draw_ghost_block_item(ui, th, Some(icon), label, dropdown);
-        anchor.record(ui, props.scope, response.rect);
+        record_anchor(ui, props, anchor, place, response.rect);
         *resize_priority_hovered |= response.hovered();
         if response.clicked() {
             actions.push(match item {
                 // 메뉴는 버튼 자리를 기준으로 열린다.
-                ToolbarItem::ToolsMenu => SidebarFullAction::ToolsClicked(response.rect),
+                ToolbarItem::ToolsMenu => {
+                    SidebarFullAction::ToolsClicked(response.rect, place.index)
+                }
                 ToolbarItem::Plugins => SidebarFullAction::Plugins,
                 ToolbarItem::Settings => SidebarFullAction::Settings,
             });
@@ -113,19 +117,25 @@ pub(crate) fn spec_length(th: &Theme, items: &[ToolbarItemSpec<'_>]) -> LogicalP
 }
 
 /// 항목 목록을 받은 도구 모음(정본 키트 `Toolbar` 세로). 항목은 전폭 행이고, 아이콘만 있는 항목은 행 끝(`space-xs`
-/// 들여)의 sm IconButton이며 라벨은 작업 영역 쪽 툴팁이다. 항목의 `look`이 있으면 그 상태로 고정해 그린다.
+/// 들여)의 sm IconButton이며 라벨은 작업 영역 쪽 툴팁이다. 항목의 `look`이 있으면 그 상태로 고정해 그린다. 빈 목록은
+/// 바탕과 받은 길이만 차지하고 아무것도 그리지 않는다.
 pub(crate) fn draw_specs(
     ui: &mut egui::Ui,
     props: &SidebarFullProps<'_>,
     items: &[ToolbarItemSpec<'_>],
+    tools_open: bool,
+    place: WidgetPlace,
     sink: &mut DrawSink,
 ) {
+    if items.is_empty() {
+        return;
+    }
     let th = props.theme;
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.add(egui::Separator::default().spacing(SEPARATOR_SPACING.value()));
     for (index, item) in items.iter().enumerate() {
         vspace(ui, STRUCT_GAP_2);
-        let open = item.action == ItemAction::Tools && props.tools_open;
+        let open = item.action == ItemAction::Tools && tools_open;
         let response = if item.icon_only {
             draw_icon_item(ui, props, index, item, open, sink)
         } else {
@@ -140,14 +150,14 @@ pub(crate) fn draw_specs(
             )
         };
         if let Some(anchor) = anchor_of(item.action) {
-            anchor.record(ui, props.scope, response.rect);
+            record_anchor(ui, props, anchor, place, response.rect);
         }
         sink.resize_priority_hovered |= response.hovered();
         if response.clicked() {
             match item.action {
                 ItemAction::Tools => sink
                     .actions
-                    .push(SidebarFullAction::ToolsClicked(response.rect)),
+                    .push(SidebarFullAction::ToolsClicked(response.rect, place.index)),
                 ItemAction::Plugins => sink.actions.push(SidebarFullAction::Plugins),
                 ItemAction::Settings => sink.actions.push(SidebarFullAction::Settings),
                 ItemAction::Collapse => sink.actions.push(SidebarFullAction::Collapse),
@@ -156,6 +166,18 @@ pub(crate) fn draw_specs(
         }
     }
     vspace(ui, th.spacing_sm);
+}
+
+/// 항목 앵커를 사이드바 범위(그 패스의 첫 것)와 위젯 자리(바 이름·목록 위치) 둘로 적는다.
+fn record_anchor(
+    ui: &egui::Ui,
+    props: &SidebarFullProps<'_>,
+    anchor: crate::SidebarAnchor,
+    place: WidgetPlace,
+    rect: egui::Rect,
+) {
+    anchor.record(ui, props.scope, rect);
+    anchor.record_in_bar(ui, props.scope, place.bar, place.index, rect);
 }
 
 fn anchor_of(action: ItemAction) -> Option<crate::SidebarAnchor> {

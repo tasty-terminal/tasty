@@ -267,10 +267,7 @@ fn settling_the_same_layout_reports_no_change() {
 }
 
 fn bars_on(side: &str) -> BarsSettings {
-    BarsSettings {
-        sidebar: side.to_string(),
-        ..BarsSettings::default()
-    }
+    crate::adapters::ui::bars::sidebar_on(side)
 }
 
 /// 같은 폭으로 사이드바를 왼쪽에서 오른쪽으로 옮긴 프레임에, 작업 영역이 창 왼쪽 끝으로 옮기고 기본 격자를 한 번

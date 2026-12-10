@@ -281,7 +281,8 @@ fn declared_and_used(
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
-                    let StackLength::Fixed(declared) = kind.length(ui, props, &StackInput::DEFAULT)
+                    let StackLength::Fixed(declared) =
+                        kind.length(ui, props, &SidebarWidgetSpec::of(kind))
                     else {
                         panic!("{kind:?} has no fixed length");
                     };
@@ -296,7 +297,13 @@ fn declared_and_used(
                             .layout(egui::Layout::top_down(egui::Align::Min)),
                     );
                     let mut sink = crate::view::DrawSink::default();
-                    kind.draw(&mut child, props, &StackInput::DEFAULT, &mut sink);
+                    kind.draw(
+                        &mut child,
+                        props,
+                        &SidebarWidgetSpec::of(kind),
+                        WidgetPlace::LONE,
+                        &mut sink,
+                    );
                     measured = (declared.value(), child.min_rect().height());
                 });
         }));
@@ -377,7 +384,7 @@ fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
 
     let pos = inside("Tools");
     let drawn = click(&ctx, &props, HEIGHT, pos, primary);
-    let [SidebarFullAction::ToolsClicked(rect)] = drawn.actions.as_slice() else {
+    let [SidebarFullAction::ToolsClicked(rect, _)] = drawn.actions.as_slice() else {
         panic!("tools click gave {:?}", drawn.actions);
     };
     assert!(rect.contains(pos), "{rect:?} does not hold {pos:?}");

@@ -114,13 +114,8 @@ mod tests {
         assert_eq!(info["sidebar_side"], "left");
         assert_eq!(info["sidebar_width"], 212.0);
 
-        let bars = crate::settings::BarsSettings {
-            sidebar: "right".to_string(),
-            right: crate::settings::BarSettings {
-                width: "wide".to_string(),
-            },
-            ..Default::default()
-        };
+        let mut bars = crate::adapters::ui::bars::sidebar_on("right");
+        bars.right.width = "wide".to_string();
         state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
         assert_eq!(info["sidebar_side"], "right");

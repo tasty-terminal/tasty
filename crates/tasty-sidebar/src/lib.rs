@@ -8,7 +8,7 @@ mod loading;
 mod view;
 mod widgets;
 
-pub use widgets::{BayWidget, DEFAULT_STACK};
+pub use widgets::{BayWidget, DEFAULT_STACK, SidebarWidgetSpec, sidebar_bar_name};
 
 pub use bar::{
     BarAction, BarDrawResult, BarProps, BarWidgetKind, BarWidgetSpec, ItemAction, ItemLook,
@@ -39,10 +39,20 @@ impl SidebarAnchor {
         scope.id().with(("sidebar-anchor", self))
     }
 
+    /// `scope`의 사이드바 자리로 적는다. 한 패스에 같은 앵커가 여럿이면(도구 모음 둘의 Tools 등) 목록 앞의 첫 것을
+    /// 지킨다.
     pub(crate) fn record(self, ui: &egui::Ui, scope: SidebarScope, rect: egui::Rect) {
         let rect = rect.intersect(ui.clip_rect());
         let pass = ui.ctx().cumulative_pass_nr();
-        ui.data_mut(|data| data.insert_temp(self.id(scope), (pass, rect)));
+        let id = self.id(scope);
+        ui.data_mut(|data| {
+            let taken = data
+                .get_temp::<(u64, egui::Rect)>(id)
+                .is_some_and(|(painted, _)| painted == pass);
+            if !taken {
+                data.insert_temp(id, (pass, rect));
+            }
+        });
     }
 
     /// 본체 사이드바([`SidebarScope::MAIN`])가 이번 패스에 그린 자리.
@@ -50,7 +60,7 @@ impl SidebarAnchor {
         self.rect_in(ctx, SidebarScope::MAIN)
     }
 
-    /// 가로 바 `bar`의 `widget`번째 위젯 안에서 이 앵커를 기록한다. 같은 종류가 여러 바나 한 바의 여러 위젯에
+    /// 바 `bar`(가로 바, 또는 사이드바 변 이름)의 `widget`번째 위젯 안에서 이 앵커를 기록한다. 같은 종류가 여러 바나 한 바의 여러 위젯에
     /// 있어도 덮어쓰지 않는다.
     pub(crate) fn record_in_bar(
         self,
@@ -69,7 +79,7 @@ impl SidebarAnchor {
         scope.id().with(("bar-anchor", self, bar, widget))
     }
 
-    /// 가로 바 `bar`의 `widget`번째 위젯이 이번 패스에 그린 이 앵커의 자리.
+    /// 바 `bar`의 `widget`번째 위젯이 이번 패스에 그린 이 앵커의 자리.
     pub fn bar_rect(
         self,
         ctx: &egui::Context,

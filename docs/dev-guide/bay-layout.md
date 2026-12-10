@@ -85,8 +85,8 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 - `main_layout_shown`이 바마다의 보임(`BarsShown`: 사이드바·상단바·하단바)과 설정 전체(`Settings`)에서 배치를
   만든다. `main_layout`·`boot_layout`은 상·하 바를 보임으로 두는 단축이다.
-  - **사이드바**: 변은 `[bars] sidebar`(좌 또는 우)이고 두께는 그 변의 폭 단계(UI 배율과 무관한 px)다. 사이드바
-    Bay는 늘 있고 접으면 숨김이다. 배치를 읽는 쪽은 `sidebar_side`로 변을 얻는다. 사이드바 읽기(`sidebar_side`·
+  - **사이드바**: 변은 `[bars.left] on`·`[bars.right] on`이 켠 변(지금은 하나, 둘 다 켜면 왼쪽)이고 두께는 그 변의
+    폭 단계(UI 배율과 무관한 px)다. 둘 다 끄면 사이드바 Bay가 없고, 접으면 숨김이다. 배치를 읽는 쪽은 `sidebar_side`로 변을 얻는다. 사이드바 읽기(`sidebar_side`·
     `sidebar_shown`·`sidebar_width`·`sidebar_edge_x`)는 좌·우만 보므로 상·하 Bay와 무관하다.
   - **상단바·하단바**: 그 바가 켜졌을 때(`[bars.top] on`·`[bars.bottom] on`)만 Bay가 있고, 꺼진 바는 보임과
     무관하게 배치에 없다. 두께는 `band_thickness`, 곧 디자인 토큰 `band-height`에 UI 배율을 곱해 반올림한 논리 px
@@ -126,8 +126,8 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
   길면 바가 가로로 스크롤하고, 짧으면 위젯이 바 시작에 선다([상단바·하단바](../features/top-bottom-bars/index.md)).
 - 펼친 사이드바의 안쪽은 위젯 목록이다. `crates/tasty-sidebar/src/widgets.rs`의 등록부가 위젯의
   id, 놓을 수 있는 변, 길이를 갖고 `draw_stack`이 `solve_stack`의 결과대로 위젯을 그린다
-  ([사이드바](../features/sidebar/index.md#영역-구성)). 그리는 목록은 본체가 기본 목록에서 상·하 바에 놓인 로고·알림을
-  뺀 것(`bars::sidebar_widgets`)이고, 사이드바 crate는 받은 목록만 그린다.
+  ([사이드바](../features/sidebar/index.md#영역-구성)). 그리는 목록은 본체가 설정 해석(`BarsSettings::resolve`)에서 그 변의
+  위젯·길이·도구 모음 항목을 위젯 한 건씩 넘긴 것(`bars::SidebarWidgets`)이고, 사이드바 crate는 받은 목록만 그린다.
 
 ## 다른 창의 골격
 

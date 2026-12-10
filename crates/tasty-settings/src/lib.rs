@@ -31,9 +31,10 @@ pub use appearance::{
     PluginSettingValue, UI_SCALE_CHOICES,
 };
 pub use bars::{
-    BAND_WIDGET_KIND_CHOICES, BandSettings, BandWidget, BandWidgetKind, BandWidgetSettings,
-    BarSettings, BarsSettings, CornerSettings, SIDEBAR_SIDE_CHOICES, SIDEBAR_WIDTH_CHOICES,
-    SidebarSide, sidebar_width_for,
+    APP_TOOLBAR_ITEMS, BandSettings, BarEdge, BarSettings, BarWidget, BarWidgetSettings,
+    BarsSettings, CornerSettings, LengthSetting, ResolvedBars, SIDEBAR_WIDTH_CHOICES,
+    TOOLBAR_NUMBER_MAX, WIDGET_KIND_CHOICES, WIDGET_LENGTH_MAX, WidgetKind, WidgetLength,
+    sidebar_width_for,
 };
 pub use general::{
     DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, IntegratedShell, LinkModifier,
@@ -100,7 +101,7 @@ pub struct Settings {
     pub remote_transfer: RemoteTransferSettings,
     /// 원격 attach 연결의 무응답 끊김 시간.
     pub remote_attach: RemoteAttachSettings,
-    /// 메인 창 바 배치. 변마다 사이드바 폭 단계를 둔다.
+    /// 메인 창 바 배치. 네 변의 바와 위젯, 도구 모음 항목, 모서리를 둔다.
     pub bars: BarsSettings,
     /// 웹훅 리스너의 외부 수신 허용. `#[serde(default)]`로 누락 시 loopback만 받는다.
     pub webhook: WebhookSettings,
@@ -207,14 +208,7 @@ impl Settings {
             &mut report.changed,
         );
 
-        // 사이드바가 선 변과 변마다의 사이드바 폭 단계.
-        normalize_choice(
-            &mut self.bars.sidebar,
-            SIDEBAR_SIDE_CHOICES,
-            "left",
-            "bars.sidebar",
-            &mut report.changed,
-        );
+        // 사이드바마다의 폭 단계.
         for (label, width) in [
             ("bars.left.width", &mut self.bars.left.width),
             ("bars.right.width", &mut self.bars.right.width),
@@ -227,8 +221,8 @@ impl Settings {
                 &mut report.changed,
             );
         }
-        // 상단바·하단바 위젯 목록(종류·길이·한 번만 놓는 위젯)과 모서리.
-        self.bars.normalize_bands(&mut report.changed);
+        // 네 변의 위젯 목록(종류·길이·한 번만 놓는 위젯·도구 모음 번호), 도구 모음 항목, 다음 번호, 모서리.
+        self.bars.normalize_bars(&mut report.changed);
 
         // appearance.default_font.font_scale_mode
         normalize_choice(
@@ -473,23 +467,7 @@ mod tests {
         }
     }
 
-    /// 변을 바꾸면 그 변에 저장한 폭 단계가 적용된다.
-    #[test]
-    fn the_sidebar_takes_the_width_stored_for_its_edge() {
-        let contents = "[bars]\nsidebar = \"right\"\n[bars.left]\nwidth = \"narrow\"\n[bars.right]\nwidth = \"wide\"\n";
-        let mut settings = Settings::parse_with_migration(contents).unwrap();
-        assert_eq!(
-            settings.bars.sidebar_width(),
-            tasty_type_geometry::length::LogicalPx(256.0)
-        );
-        settings.bars.sidebar = "left".to_string();
-        assert_eq!(
-            settings.bars.sidebar_width(),
-            tasty_type_geometry::length::LogicalPx(176.0)
-        );
-    }
-
-    /// 키가 없거나 일부 표만 있으면 나머지는 기본(left·medium)이다.
+    /// 키가 없거나 일부 표만 있으면 나머지는 그 변의 기본값이다. 좌·우 기본값은 다르다(정본 `DEFAULT_BARS`).
     #[test]
     fn missing_bars_keys_take_their_defaults() {
         for contents in [
@@ -500,30 +478,34 @@ mod tests {
         ] {
             let settings = Settings::parse_with_migration(contents).unwrap();
             assert_eq!(settings.bars, BarsSettings::default(), "{contents:?}");
-            assert_eq!(settings.bars.sidebar, "left");
+            assert!(settings.bars.left.on);
+            assert!(!settings.bars.right.on);
             assert_eq!(settings.bars.left.width, "medium");
             assert_eq!(settings.bars.right.width, "medium");
         }
         let settings = Settings::parse_with_migration("[bars.left]\nwidth = \"wide\"\n").unwrap();
         assert_eq!(settings.bars.left.width, "wide");
-        assert_eq!(settings.bars.right.width, "medium");
-        assert_eq!(settings.bars.sidebar, "left");
-        let settings = Settings::parse_with_migration("[bars]\nsidebar = \"right\"\n").unwrap();
-        assert_eq!(settings.bars.sidebar_side(), crate::SidebarSide::Right);
-        assert_eq!(settings.bars.right, BarSettings::default());
+        assert_eq!(
+            settings.bars.left.widgets,
+            BarSettings::left_default().widgets
+        );
+        assert_eq!(settings.bars.right, BarSettings::right_default());
+        // 오른쪽만 켠 파일: 오른쪽은 빈 목록이고 왼쪽 기본 위젯을 받지 않는다.
+        let settings = Settings::parse_with_migration("[bars.right]\non = true\n").unwrap();
+        assert!(settings.bars.right.on);
+        assert!(settings.bars.right.widgets.is_empty());
+        assert_eq!(settings.bars.left, BarSettings::left_default());
     }
 
     /// 파일의 모르는 단계는 읽기를 막지 않는다. 읽는 쪽은 기본 단계로 읽고, 정규화는 기본값으로 고친다.
     #[test]
     fn an_unknown_bars_value_reads_as_the_default_and_normalize_fixes_it() {
-        let contents = "[bars]\nsidebar = \"top\"\n[bars.left]\nwidth = \"huge\"\n[bars.right]\nwidth = \"tiny\"\n";
+        let contents = "[bars.left]\nwidth = \"huge\"\n[bars.right]\nwidth = \"tiny\"\n";
         let mut settings = Settings::parse_with_migration(contents).expect("still parses");
-        assert_eq!(settings.bars.sidebar, "top");
-        assert_eq!(settings.bars.sidebar_side(), crate::SidebarSide::Left);
         assert_eq!(settings.bars.left.width, "huge");
         assert_eq!(
             settings.bars.left.width_px(),
-            BarSettings::default().width_px()
+            BarSettings::left_default().width_px()
         );
         let report = settings.normalize();
         assert!(report.changed);
@@ -533,17 +515,45 @@ mod tests {
 
     /// 타입이 틀린 값은 지금처럼 역직렬화에서 거절된다(debug apply의 patch도 같은 타입을 거친다).
     #[test]
-    fn a_bars_width_of_the_wrong_type_is_rejected() {
+    fn a_bars_value_of_the_wrong_type_is_rejected() {
         assert!(toml::from_str::<Settings>("[bars.left]\nwidth = 3\n").is_err());
-        assert!(toml::from_str::<Settings>("[bars]\nsidebar = true\n").is_err());
+        assert!(toml::from_str::<Settings>("[bars.left]\non = 1\n").is_err());
+        assert!(toml::from_str::<Settings>("[bars]\nnext_toolbar = \"2\"\n").is_err());
+    }
+
+    /// 은퇴한 `bars.sidebar`는 경고만 남기고 읽히며(변환 없음) 다음 저장에서 빠진다.
+    #[test]
+    fn the_retired_bars_sidebar_key_is_read_without_error_and_dropped_on_save() {
+        let contents = "[bars]\nsidebar = \"right\"\n";
+        let settings = Settings::parse_with_migration(contents).expect("still parses");
+        assert_eq!(settings.bars, BarsSettings::default());
+        let raw: toml::Value = toml::from_str(contents).unwrap();
+        assert_eq!(
+            Settings::retired_keys_in(&raw),
+            vec![("bars.sidebar".to_string(), "bars.left.on, bars.right.on")]
+        );
+        let saved: toml::Value =
+            toml::from_str(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        assert!(saved["bars"].get("sidebar").is_none(), "got: {saved}");
+        assert!(saved["bars"].get("left").is_some(), "got: {saved}");
     }
 
     #[test]
     fn bars_survive_a_save_roundtrip() {
         let mut settings = Settings::default();
-        settings.bars.sidebar = "right".to_string();
+        settings.bars.left.on = false;
+        settings.bars.right.on = true;
         settings.bars.left.width = "narrow".to_string();
         settings.bars.right.width = "wide".to_string();
+        settings.bars.right.widgets = vec![
+            BarWidgetSettings::new(WidgetKind::Workspaces, WidgetLength::Fill),
+            BarWidgetSettings::toolbar(3, WidgetLength::Px(120)),
+        ];
+        settings.bars.toolbars.insert(
+            "3".to_string(),
+            vec!["collapse".to_string(), "git/x".to_string()],
+        );
+        settings.bars.next_toolbar = 4;
         let saved = toml::to_string_pretty(&settings).unwrap();
         let back = Settings::parse_with_migration(&saved).unwrap();
         assert_eq!(back.bars, settings.bars);
@@ -834,7 +844,6 @@ ui_scale = "large"
     fn normalize_silent_enum_fields_get_fixed() {
         let mut settings = Settings::default();
         settings.appearance.ui_scale = "huge".to_string();
-        settings.bars.sidebar = "bottom".to_string();
         settings.bars.left.width = "huge".to_string();
         settings.bars.right.width = "slim".to_string();
         settings.appearance.default_font.font_scale_mode = "bogus".to_string();
@@ -849,7 +858,6 @@ ui_scale = "large"
         assert!(report.changed);
         assert!(report.invalid_theme_name.is_none());
         assert_eq!(settings.appearance.ui_scale, "medium");
-        assert_eq!(settings.bars.sidebar, "left");
         assert_eq!(settings.bars.left.width, "medium");
         assert_eq!(settings.bars.right.width, "medium");
         assert_eq!(settings.appearance.default_font.font_scale_mode, "auto");

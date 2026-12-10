@@ -6,10 +6,7 @@ use crate::state::tests::test_state;
 const SCREEN: egui::Vec2 = egui::vec2(1280.0, 800.0);
 
 fn bars(side: &str, width: &str) -> crate::settings::BarsSettings {
-    let mut bars = crate::settings::BarsSettings {
-        sidebar: side.to_string(),
-        ..Default::default()
-    };
+    let mut bars = crate::adapters::ui::bars::sidebar_on(side);
     bars.left.width = width.to_string();
     bars.right.width = width.to_string();
     bars
@@ -46,10 +43,12 @@ fn frame(
     time: f64,
     pointer: Option<egui::Pos2>,
 ) -> Anchors {
-    state.bay_layout = crate::adapters::ui::bay::main_layout(
-        true,
-        &crate::adapters::ui::bay::with_bars(&bars(side, "medium")),
-    );
+    let settings = crate::adapters::ui::bay::with_bars(&bars(side, "medium"));
+    state.bay_layout = crate::adapters::ui::bay::main_layout(true, &settings);
+    // 사이드바는 그 변의 설정 위젯을 그린다. 시험이 고른 변의 설정으로 읽는다.
+    let mut engine: EngineRead<'_> = engine.clone();
+    engine.settings = &settings;
+    let engine = &engine;
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
         time: Some(time),
@@ -283,6 +282,7 @@ fn drawing_the_ui_records_the_collapse_height_on_either_edge() {
     for side in ["left", "right"] {
         let (mut state, mut session) = test_state();
         let engine = session.borrow_mut();
+        engine.runtime.settings.bars = bars(side, "medium");
         let ctx = egui::Context::default();
         state.bay_layout = crate::adapters::ui::bay::main_layout(
             true,
@@ -418,6 +418,7 @@ fn the_sidebar_and_its_separator_stand_in_the_layout_rect() {
         for side in ["left", "right"] {
             let (mut state, mut session) = test_state();
             let engine = session.borrow_mut();
+            engine.runtime.settings.bars = bars(side, "medium");
             let ctx = egui::Context::default();
             state.bay_layout = crate::adapters::ui::bay::main_layout(
                 true,

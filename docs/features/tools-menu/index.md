@@ -79,7 +79,7 @@
 
 화면정의서 — **도구 메뉴 화면**.
 
-- **트리거 위치**: [사이드바](../sidebar/index.md#화면) 하단 **도구 버튼**, [상단바·하단바](../top-bottom-bars/index.md#화면) 도구 모음의 **Tools** 항목
+- **트리거 위치**: 도구 모음의 **Tools** 항목. 도구 모음은 [사이드바](../sidebar/index.md#화면)(왼쪽·오른쪽)와 [상단바·하단바](../top-bottom-bars/index.md#화면) 어디에든 놓이고 놓인 자리는 `[bars]` 설정이 정한다. 기본 배치는 왼쪽 사이드바 맨 아래의 도구 모음 1이다
 - **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/tools_menu.jsx`
 
 아래에서는 메뉴의 배치를 설명한다. 항목별 동작은 연결된 기능 문서를 참고한다.

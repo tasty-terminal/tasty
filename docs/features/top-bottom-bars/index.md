@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자
 - **설계**: 없음
-- **코드**: `crates/tasty-settings/src/bars/band.rs`(설정과 위젯 목록 해석), `src/adapters/ui/bay.rs`(배치), `src/adapters/ui/bars.rs`(본체 래퍼), `crates/tasty-sidebar/src/bar.rs`(공용 뷰)
+- **코드**: `crates/tasty-settings/src/bars/`(설정과 위젯 목록 해석 `resolve.rs`), `src/adapters/ui/bay.rs`(배치), `src/adapters/ui/bars.rs`(본체 래퍼), `crates/tasty-sidebar/src/bar.rs`(공용 뷰)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -18,7 +18,7 @@
 - 켜진 바의 보임은 창마다의 상태(`MainViewState::top_bar_visible`·`bottom_bar_visible`)다. 새 창은 보임으로 시작하고, 이 값은 저장하지 않는다. 주차된 엔진을 다시 붙인 창은 그 뷰 상태의 값을 그대로 쓴다(사이드바와 같다).
 - 바의 Collapse 항목을 누르면 그 바가 접힌다. 접힌 바는 자리를 차지하지 않고 작업 영역이 그 자리를 쓴다. 배치는 다음 프레임 앞에서 다시 정하고, 바뀌면 PTY 격자와 새 터미널의 기본 격자가 사이드바 접기와 같은 경로로 따라간다([Bay 레이아웃](../../dev-guide/bay-layout.md#메인-창)).
 - 접힌 바는 작업 영역 변에 다시 여는 탭을 남긴다. 상단바 탭은 작업 영역 위 변 오른쪽 끝, 하단바 탭은 아래 변 왼쪽 끝에서 `bar-reopen-corner-inset`만큼 들어가 선다(`tasty_ui_widgets::bar_reopen_rect`). 탭을 누르면 그 바가 다시 보인다. 툴팁(상단 탭은 아래, 하단 탭은 위)은 "Show top bar"·"Show bottom bar"(4언어, `sidebar.show_top_bar_button`·`sidebar.show_bottom_bar_button`)다. 꺼진 바(`on = false`)는 Bay가 없으므로 접힘 값과 무관하게 탭도 없다. 상단 탭은 맨 오른쪽 pane 탭 줄 오른쪽 끝 빈 칸 안에 놓여, 탭이 넘치든 아니든 빈 칸만 덮고 스크롤 화살표·`+`·탭은 덮지 않는다. 탭 층·누름 양보·WebView 구멍은 사이드바 탭과 같은 규칙을 바마다 적용한다(`sidebar::reopen::draw_reopen_tabs`). 하단 탭은 상태바 왼쪽 끝에 서므로, 하단바가 접힌 동안 상태바의 보이는 첫 칸(브랜치, 원격 미러면 원격 칸, 저장소 밖이면 그다음 보이는 칸)은 탭 끝과 `space-xs` 뒤(UI 배율 1에서 48px, `tasty_ui_widgets::bar_reopen_status_lead`)에서 시작하고 바를 다시 열면 제자리로 돌아간다. 탭이 작업 영역을 덮는 규칙의 유일한 예외다.
-- 상단바가 왼쪽 위 모서리를 가져 사이드바가 밴드 아래에서 시작하면, 접은 사이드바의 탭은 접기 버튼과 같은 창 안 높이에 선다. 사이드바가 모서리를 가지면 탭은 작업 영역 위 끝 안쪽에 선다. 사이드바에 머리 행이 없으면 탭은 변의 위 끝 기본 자리다.
+- 상단바가 왼쪽 위 모서리를 가져 사이드바가 밴드 아래에서 시작하면, 접은 사이드바의 탭은 접기 버튼과 같은 창 안 높이에 선다. 사이드바가 모서리를 가지면 탭은 작업 영역 위 끝 안쪽에 선다. 사이드바에 접기 버튼(머리 행 버튼·Collapse 항목)이 없으면 탭은 변의 위 끝 기본 자리다.
 - 명령 `toggle_top_bar`·`toggle_bottom_bar`는 Collapse 항목과 같이 그 바를 접고, 접힌 바를 다시 연다. 설정의 `on`은 바꾸지 않고, 꺼진 바에서는 아무것도 하지 않는다(키를 받지 않고 넘긴다). 기본 키는 없고 키 설정 탭의 General과 명령 팔레트("Toggle top bar"·"Toggle bottom bar")에서 쓴다. 키 진입점과 팔레트는 같은 상태 변경 함수(`MainViewState::toggle_bar`)를 부른다.
 - 사이드바 접기(`toggle_sidebar`)는 사이드바만 바꾸고 상·하 바에는 닿지 않는다. 사이드바를 접어도 상·하 바와 그 툴팁은 그대로 그린다.
 
@@ -32,11 +32,11 @@
 ### 위젯
 
 - 놓을 수 있는 위젯은 로고(`logo`), 알림(`notifications`), 도구 모음(`toolbar`)이다. 워크스페이스 목록은 사이드바에만 놓인다.
-- 위젯 길이는 UI 배율 1의 px이고, 그리는 길이는 그 값 × UI 배율이다. 바 양 끝 여백과 위젯 사이 1px 선은 위젯 길이와 따로 자리를 차지한다.
+- 위젯 항목은 `{ kind, length, n }`이다. 길이는 UI 배율 1의 px(1 ~ 8192, 위는 8192)이고, 그리는 길이는 그 값 × UI 배율이다. 없거나 1 미만이거나 정수가 아니면 종류의 가로 시작 길이(로고 100, 알림 232, 도구 모음 272)로 읽는다. 바 양 끝 여백과 위젯 사이 1px 선은 위젯 길이와 따로 자리를 차지한다.
 - 여백과 선을 포함한 내용 폭이 바보다 길면 바가 가로로 스크롤한다. 스크롤바는 앱의 다른 스크롤 영역과 같은 얇은 스크롤바이고 다른 표시는 없다. 짧으면 위젯이 바 시작에 서고 나머지는 바 바탕이다.
 - 위젯 안 내용이 길이보다 길면 위젯 끝에서 자른다. 도구 모음은 라벨이 먼저 말줄임되고 아이콘·개수·chevron은 크기를 지킨다.
-- **한 번만 놓는 위젯.** 로고와 알림은 한 창에 한 번만 놓인다. 상단 목록 → 하단 목록, 목록 안에서는 앞에서부터 보고, 같은 종류가 두 번째로 나오면 버린다. 바의 켜짐과 무관하다.
-- **사이드바에서 빠짐.** 상·하 바(꺼진 바 포함)에 놓인 로고와 알림은 사이드바에 그리지 않는다. 로고가 빠지면 사이드바 머리 행(워드마크와 접기 버튼)이 통째로 빠지고, 그때 사이드바는 `toggle_sidebar`와 명령 팔레트로 접는다. 바를 끄더라도 놓인 위젯은 바에 남으므로 사이드바로 돌아오지 않는다. 위젯을 바 목록에서 지워야 돌아온다.
+- **한 번만 놓는 위젯.** 로고·워크스페이스·알림은 창 전체에서 한 번, 도구 모음은 번호마다 한 번만 놓인다. 변 순서 왼쪽 → 위 → 오른쪽 → 아래, 목록 앞에서부터 보고 두 번째부터 버린다. 바의 켜짐과 무관하다. 그래서 로고를 상단바에 놓으려면 사이드바 목록에서 빼야 한다(앞선 사이드바의 로고가 남는다).
+- **도구 모음 항목.** 도구 모음은 `[bars.toolbars]`의 그 번호(`n`) 목록을 그린다. 앱 항목은 `tools`·`plugins`·`settings`·`collapse`(그 바를 접음)이고, 같은 항목이 여러 도구 모음에 있어도 된다. 모르는 id는 저장 목록에 남고 아직 그리지 않는다. 번호가 없거나 범위 밖인 도구 모음은 새 번호(`[bars] next_toolbar`부터)와 빈 목록을 받는다.
 
 ### 바가 여는 것
 
@@ -58,13 +58,13 @@
 
 ## 인터페이스
 
-- **사용자**: 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
+- **사용자**: 설정 파일의 `[bars.top]`·`[bars.bottom]`·`[bars.corners]`·`[bars.toolbars]`. 바의 Collapse 항목(접기), Tools·Plugins·Settings 항목, 알림 요약. 명령 `toggle_top_bar`·`toggle_bottom_bar`(키 설정·명령 팔레트).
 - **AI Agent**: 바를 조작하는 IPC는 없다. debug 빌드의 `debug.info`가 포커스된 메인 창의 `top_bar_height`·`bottom_bar_height`(논리 px, 접혔거나 꺼졌으면 0)를 낸다([debug IPC](../../dev-guide/debug-ipc.md)).
 
 ## 비-목표
 
 - 바 배치를 바꾸는 설정 화면. 지금 설정 창에는 바 항목이 없다.
-- 도구 모음 항목 편집. 상·하 바 도구 모음의 항목은 Tools·Plugins·Settings·Collapse로 정해져 있다.
+- 도구 모음 항목을 편집하는 화면. 항목은 설정 파일의 `[bars.toolbars]`로 정한다.
 - 사이드바 두 개를 동시에 두는 배치, 플러그인 위젯, 매립형 팝업 위젯.
 - 바 두께 설정.
 
@@ -73,10 +73,10 @@
 - Given 기본 설정 When 메인 창을 연다 Then 상단바·하단바가 없고 `debug.info`의 `top_bar_height`·`bottom_bar_height`는 0이다.
 - Given `[bars.top] on = true` When 메인 창을 연다 Then 타이틀바 아래에 상단바가 서고 `top_bar_height`는 UI 배율 small·medium·large에서 27·32·38이다.
 - Given `[bars.bottom] on = true` When 메인 창을 연다 Then 상태바가 하단바 바로 위에 선다.
-- Given 상단바의 알림 위젯 When 사이드바를 본다 Then 사이드바에 알림 요약이 없다. 상단바가 꺼져 있어도 같다.
-- Given 상단바의 로고 위젯 When 사이드바를 본다 Then 사이드바에 머리 행(워드마크와 접기 버튼)이 없다.
-- Given 꺼진 상단바와 켜진 하단바에 로고가 하나씩 When 설정을 읽는다 Then 상단바의 로고가 남고 하단바의 로고는 버려진다.
-- Given `length`가 없거나 0·음수인 위젯 When 설정을 읽는다 Then 그 종류의 시작 길이로 읽는다. `length = "x"`·`on = 1`처럼 타입이 틀린 값은 다른 설정 키와 같은 파싱 오류 경로(파일 전체를 기본값으로 읽음)로 간다.
+- Given 사이드바와 상단바에 알림 위젯이 하나씩 When 설정을 읽는다 Then 사이드바의 알림이 남고 상단바의 알림은 버려진다. 사이드바가 꺼져 있어도 같다.
+- Given 꺼진 상단바와 켜진 하단바에 로고가 하나씩, 사이드바에 로고가 없음 When 설정을 읽는다 Then 상단바의 로고가 남고 하단바의 로고는 버려진다.
+- Given 번호 없는 상단바 도구 모음 When 설정을 읽는다 Then 새 번호의 빈 도구 모음이고 `next_toolbar`가 오른다.
+- Given `length`가 없거나 0·음수이거나 `"fill"`이 아닌 글자(`length = "x"`, 상·하 바의 `"fill"`)인 위젯 When 설정을 읽는다 Then 그 종류의 시작 길이로 읽는다. `length = true`·`n = "1"`·`on = 1`처럼 타입이 틀린 값은 다른 설정 키와 같은 파싱 오류 경로(파일 전체를 기본값으로 읽음)로 간다.
 - Given 상단바의 Collapse 항목 When 누른다 Then 상단바가 접히고 작업 영역이 그 자리를 차지하며 `top_bar_height`는 0이다.
 - Given 상단바의 Tools 항목 When 누른다 Then 도구 메뉴가 항목 아래에 왼쪽 끝을 맞춰 열리고 그 항목만 누른 바탕으로 남는다.
 - Given 상단바 항목 When 포인터를 올린다 Then 툴팁이 항목 아래에 뜬다. 하단바 항목은 위에 뜬다.
@@ -87,9 +87,9 @@
 
 ## 구현
 
-- 설정: `crates/tasty-settings/src/bars/band.rs`(`BandSettings`, `CornerSettings`, 위젯 목록 해석 `BarsSettings::band_widgets`, 디스크 정규화 `BarsSettings::normalize_bands`). 디스크 정규화와 라이브 값 해석이 같은 해석 함수를 쓴다.
+- 설정: `crates/tasty-settings/src/bars/`(`BandSettings`, `CornerSettings`, 위젯 항목 `widget.rs`, 네 변·도구 모음 해석 `BarsSettings::resolve`와 디스크 정규화 `BarsSettings::normalize_bars`, `resolve.rs`). 디스크 정규화와 라이브 값 해석이 같은 해석 함수를 쓴다.
 - 배치: `src/adapters/ui/bay.rs`(`main_layout_shown`, `BarsShown`, `band_thickness`, `bay_rect`), 프레임 확정 `src/state/frame_layout.rs`(`settle_bay_layout`).
-- 그리기: `src/adapters/ui/bars.rs`(`draw_bars`, 사이드바 목록 거르기 `sidebar_widgets`, `tutorial_anchor`), 공용 뷰 `crates/tasty-sidebar/src/bar.rs`(`draw_bar_view`). 갤러리 표본도 같은 공용 뷰를 쓴다.
+- 그리기: `src/adapters/ui/bars.rs`(`draw_bars`, 도구 모음 항목 `toolbar_items`, 사이드바 입력 `SidebarWidgets`, `tutorial_anchor`), 공용 뷰 `crates/tasty-sidebar/src/bar.rs`(`draw_bar_view`). 갤러리 표본도 같은 공용 뷰를 쓴다.
 
 ## 화면
 

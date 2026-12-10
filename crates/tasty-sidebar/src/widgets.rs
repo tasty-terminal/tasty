@@ -29,19 +29,72 @@ pub enum BayWidget {
     Toolbar,
 }
 
-/// 위젯 목록에 더하는 입력: 위젯마다의 길이와 도구 모음 항목. 본체는 [`StackInput::DEFAULT`]를 쓴다.
-pub(super) struct StackInput<'s> {
-    /// 위젯 목록과 같은 순서의 길이(세로 논리 px). `None`이면 위젯이 제 길이를 쓴다.
-    pub(super) lengths: &'s [Option<f32>],
-    /// 도구 모음 위젯의 항목. `None`이면 기본 세 항목이다.
-    pub(super) toolbar: Option<&'s [crate::ToolbarItemSpec<'s>]>,
+/// 사이드바 위젯 한 건의 입력(정본 키트 `Widget`): 종류, 길이, 도구 모음이면 그 항목·번호·열린 Tools. 그리기·동작·
+/// 앵커가 같은 인스턴스를 가리키도록 위젯마다 묶어 넘긴다.
+#[derive(Clone, Copy)]
+pub struct SidebarWidgetSpec<'a> {
+    pub kind: BayWidget,
+    /// 세로 길이(논리 px, UI 배율을 곱한 값) 또는 채우기. `None`이면 위젯이 제 내용 길이를 쓴다. 길이를 받은 위젯은
+    /// 그 길이를 차지하고 내용이 더 길면 위젯 끝에서 잘린다.
+    pub length: Option<StackLength>,
+    /// 도구 모음 위젯의 항목(위에서부터). `None`이면 기본 세 항목이다. 빈 목록은 빈 위젯이다.
+    pub items: Option<&'a [crate::ToolbarItemSpec<'a>]>,
+    /// 도구 모음 번호. 같은 사이드바의 도구 모음 둘을 위젯 정체(자식 id)로 가른다.
+    pub n: Option<i32>,
+    /// 이 위젯의 Tools 항목이 연 메뉴가 열려 있는지. 열린 동안 그 항목을 누름 바탕으로 그린다.
+    pub tools_open: bool,
 }
 
-impl StackInput<'_> {
-    pub(super) const DEFAULT: StackInput<'static> = StackInput {
-        lengths: &[],
-        toolbar: None,
+impl SidebarWidgetSpec<'_> {
+    /// 길이·항목 없이 종류만 준 위젯(제 내용 길이, 기본 항목).
+    pub const fn of(kind: BayWidget) -> Self {
+        Self {
+            kind,
+            length: None,
+            items: None,
+            n: None,
+            tools_open: false,
+        }
+    }
+
+    /// 위젯 정체를 salt로 넣은 자식 UI 설정. 한 번만 놓는 위젯은 종류 id 그대로(지금 id 값 유지), 번호가 있는 도구
+    /// 모음은 번호를 더한다.
+    fn child_builder(&self) -> egui::UiBuilder {
+        match self.n {
+            Some(n) if self.kind == BayWidget::Toolbar => {
+                egui::UiBuilder::new().id_salt((self.kind.id(), n))
+            }
+            _ => egui::UiBuilder::new().id_salt(self.kind.id()),
+        }
+    }
+}
+
+/// 위젯이 목록에서 선 자리: 목록 위치, 바 이름(앵커 키), 머리 행 접기 버튼을 그릴지.
+#[derive(Clone, Copy)]
+pub(super) struct WidgetPlace {
+    pub(super) index: usize,
+    pub(super) bar: &'static str,
+    pub(super) header_collapse: bool,
+}
+
+impl WidgetPlace {
+    /// 시험용: 왼쪽 사이드바 첫 자리, 머리 행 접기 버튼 있음.
+    #[cfg(test)]
+    pub(super) const LONE: Self = Self {
+        index: 0,
+        bar: "left",
+        header_collapse: true,
     };
+}
+
+/// 사이드바 변의 바 이름. 위젯 앵커 키에 쓴다(본체 상·하 바 이름과 같은 꼴).
+pub fn sidebar_bar_name(side: BaySide) -> &'static str {
+    match side {
+        BaySide::Left => "left",
+        BaySide::Right => "right",
+        BaySide::Top => "top",
+        BaySide::Bottom => "bottom",
+    }
 }
 
 /// 메인 창 사이드바(사이드바가 선 좌·우 변의 Bay)의 기본 위젯 목록. 위에서 아래 순서다. 본체는 상·하 바에 놓인
@@ -76,18 +129,18 @@ impl BayWidget {
         self.allowed_sides().contains(&side)
     }
 
-    /// 위젯이 축 방향으로 차지하는 길이. 고정 길이는 Theme 토큰과 `ui`의 간격·글꼴에서 계산한다.
+    /// 위젯이 축 방향으로 차지하는 제 내용 길이. 고정 길이는 Theme 토큰과 `ui`의 간격·글꼴에서 계산한다.
     pub(super) fn length(
         self,
         ui: &egui::Ui,
         props: &SidebarFullProps<'_>,
-        input: &StackInput<'_>,
+        spec: &SidebarWidgetSpec<'_>,
     ) -> StackLength {
         match self {
             Self::Header => StackLength::Fixed(header::length(ui, props.theme)),
             Self::Workspaces => StackLength::Fill(1.0),
             Self::Notifications => StackLength::Fixed(notifications::length(props.theme)),
-            Self::Toolbar => StackLength::Fixed(match input.toolbar {
+            Self::Toolbar => StackLength::Fixed(match spec.items {
                 Some(items) => toolbar::spec_length(props.theme, items),
                 None => toolbar::length(props.theme, &toolbar::DEFAULT_ITEMS),
             }),
@@ -99,15 +152,16 @@ impl BayWidget {
         !matches!(self, Self::Workspaces)
     }
 
-    fn draw(
+    pub(super) fn draw(
         self,
         ui: &mut egui::Ui,
         props: &SidebarFullProps<'_>,
-        input: &StackInput<'_>,
+        spec: &SidebarWidgetSpec<'_>,
+        place: WidgetPlace,
         sink: &mut DrawSink,
     ) {
         match self {
-            Self::Header => header::draw(ui, props, sink),
+            Self::Header => header::draw(ui, props, place.header_collapse, sink),
             Self::Workspaces => workspaces::draw(
                 ui,
                 props,
@@ -116,12 +170,14 @@ impl BayWidget {
                 &mut sink.tooltips,
             ),
             Self::Notifications => notifications::draw(ui, props, sink),
-            Self::Toolbar => match input.toolbar {
-                Some(items) => toolbar::draw_specs(ui, props, items, sink),
+            Self::Toolbar => match spec.items {
+                Some(items) => toolbar::draw_specs(ui, props, items, spec.tools_open, place, sink),
                 None => toolbar::draw(
                     ui,
                     props,
                     &toolbar::DEFAULT_ITEMS,
+                    spec.tools_open,
+                    place,
                     &mut sink.actions,
                     &mut sink.resize_priority_hovered,
                 ),
@@ -130,29 +186,29 @@ impl BayWidget {
     }
 }
 
-/// `side` 변의 Bay에 위젯 목록을 세로로 그린다. `ui`의 남은 영역이 Bay다.
+/// `side` 변의 Bay에 위젯 목록(`specs`)을 세로로 그린다. `ui`의 남은 영역이 Bay다.
 ///
 /// 고정 길이의 합이 Bay보다 길면 Bay 전체를 스크롤한다. 넘치지 않으면 스크롤 영역을 만들지 않는다. 스크롤 영역을
-/// 만들었는지 돌려준다.
-/// `input.lengths`가 길이를 준 위젯은 그 길이를 고정으로 차지한다(워크스페이스 목록도 채우기 대신 그 길이).
+/// 만들었는지 돌려준다. 길이를 준 위젯은 그 길이를 차지한다(워크스페이스 목록도 채우기 대신 그 길이).
+/// `header_collapse`가 거짓이면 머리 행은 접기 버튼 없이 로고만 그린다.
 pub(super) fn draw_stack(
     ui: &mut egui::Ui,
     side: BaySide,
     props: &SidebarFullProps<'_>,
-    input: &StackInput<'_>,
+    specs: &[SidebarWidgetSpec<'_>],
+    header_collapse: bool,
     sink: &mut DrawSink,
 ) -> bool {
-    let (stack, lengths): (Vec<BayWidget>, Vec<StackLength>) = props
-        .widgets
+    let bar = sidebar_bar_name(side);
+    let (stack, lengths): (Vec<(usize, &SidebarWidgetSpec<'_>)>, Vec<StackLength>) = specs
         .iter()
         .enumerate()
-        .filter(|(_, kind)| kind.allows(side))
-        .map(|(i, kind)| {
-            let length = match input.lengths.get(i).copied().flatten() {
-                Some(length) => StackLength::Fixed(LogicalPx(length)),
-                None => kind.length(ui, props, input),
-            };
-            (*kind, length)
+        .filter(|(_, spec)| spec.kind.allows(side))
+        .map(|(i, spec)| {
+            let length = spec
+                .length
+                .unwrap_or_else(|| spec.kind.length(ui, props, spec));
+            ((i, spec), length)
         })
         .unzip();
     let bay = ui.available_rect_before_wrap();
@@ -167,27 +223,32 @@ pub(super) fn draw_stack(
         let slots = stack.iter().zip(&solved.spans);
         let fixed_first = slots
             .clone()
-            .filter(|(kind, _)| kind.clips_to_slot())
-            .chain(slots.filter(|(kind, _)| !kind.clips_to_slot()));
-        for (kind, span) in fixed_first {
+            .filter(|((_, spec), _)| spec.kind.clips_to_slot())
+            .chain(slots.filter(|((_, spec), _)| !spec.kind.clips_to_slot()));
+        for ((index, spec), span) in fixed_first {
+            let kind = spec.kind;
             let slot = egui::Rect::from_min_size(
                 egui::pos2(origin.x, origin.y + span.offset.value()),
                 egui::vec2(bay.width(), span.length.value()),
             );
             let slot = egui::emath::GuiRounding::round_ui(slot);
-            if *kind == BayWidget::Workspaces {
+            if kind == BayWidget::Workspaces {
                 crate::SidebarAnchor::Workspaces.record(ui, props.scope, slot);
             }
             let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(kind.id())
+                spec.child_builder()
                     .max_rect(slot)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             if kind.clips_to_slot() {
                 child.set_clip_rect(slot.intersect(ui.clip_rect()));
             }
-            kind.draw(&mut child, props, input, sink);
+            let place = WidgetPlace {
+                index: *index,
+                bar,
+                header_collapse,
+            };
+            kind.draw(&mut child, props, spec, place, sink);
         }
     };
 

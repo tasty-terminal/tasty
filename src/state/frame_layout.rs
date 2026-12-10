@@ -38,8 +38,15 @@ impl MainViewState {
         );
         let changed = layout != self.bay_layout;
         self.bay_layout = layout;
-        self.sidebar_has_header = crate::adapters::ui::bars::sidebar_widgets(settings)
-            .contains(&tasty_sidebar::BayWidget::Header);
+        // 다시 여는 탭은 그 사이드바 접기 버튼의 마지막 높이에 선다. 원천(머리 행 버튼, 첫 Collapse 항목)이 설정으로
+        // 바뀌면 옛 기록을 버린다.
+        let source = crate::adapters::ui::bay::sidebar_side(&self.bay_layout).and_then(|side| {
+            crate::adapters::ui::bars::SidebarWidgets::of(settings, side, 0).collapse_source()
+        });
+        if source != self.sidebar_collapse_source {
+            self.sidebar_reopen_along = None;
+        }
+        self.sidebar_collapse_source = source;
         changed
     }
 

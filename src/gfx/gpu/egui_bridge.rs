@@ -675,10 +675,7 @@ mod tests {
         visible: bool,
     ) -> Vec<egui::LayerId> {
         let screen = egui::vec2(1280.0, 800.0);
-        let bars = crate::settings::BarsSettings {
-            sidebar: "right".to_string(),
-            ..Default::default()
-        };
+        let bars = crate::adapters::ui::bars::sidebar_on("right");
         state.sidebar_visible = visible;
         state.bay_layout =
             ui::bay::main_layout(visible, &crate::adapters::ui::bay::with_bars(&bars));

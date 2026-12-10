@@ -59,10 +59,10 @@ pub struct MainViewState {
     pub(crate) top_bar_visible: bool,
     #[cfg(feature = "gui")]
     pub(crate) bottom_bar_visible: bool,
-    /// 지금 설정에서 사이드바 목록에 머리 행(접기 버튼)이 있는지. 없으면 사이드바 다시 여는 탭은 기본 자리에 선다.
-    /// 프레임 앞 배치 확정(`settle_bay_layout`)이 정한다.
+    /// 지금 설정에서 사이드바 접기 버튼의 원천(머리 행 버튼 또는 첫 Collapse 항목). 없으면 사이드바 다시 여는 탭은
+    /// 기본 자리에 선다. 프레임 앞 배치 확정(`settle_bay_layout`)이 정하고, 원천이 바뀌면 `sidebar_reopen_along`을 버린다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_has_header: bool,
+    pub(crate) sidebar_collapse_source: Option<crate::adapters::ui::bars::CollapseSource>,
     /// 직전 패스에 상단바(0)·하단바(1)의 다시 여는 탭을 보이게 그린 사각형.
     #[cfg(feature = "gui")]
     pub(crate) bar_reopen_shown: [Option<egui::Rect>; 2],
